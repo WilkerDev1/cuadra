@@ -269,4 +269,12 @@ describe('planes de consulta y viajes al motor', () => {
       expect(p.plan, p.sql).not.toMatch(/SCAN (transactions|t|s|o|i|p|d|b|c)( |$)(?!.*USING)/);
     }
   });
+
+  it('los archivos de un movimiento salen del índice, también con los quitados', async () => {
+    const { id } = (await cuadra.transactions.create({ accountId: cash, kind: 'expense', amountMinor: 70, date: '2026-06-11', description: 'Hielo' })).value;
+    for (const read of [() => cuadra.attachments.list(id), () => cuadra.attachments.list(id, { includeRemoved: true }), () => cuadra.attachments.counts([id])]) {
+      const { plans } = await watch(read);
+      expect(planOf(plans, 'attachments a')).toMatch(/SEARCH a USING INDEX attachments_tx \(transaction_id=\?\)/);
+    }
+  });
 });
