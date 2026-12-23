@@ -161,6 +161,8 @@ export function buildLentRoutes(features: readonly FeatureModule[]): RouteObject
       hydrateFallbackElement: <LoadingScreen />,
       children: [
         { ...workspace, element: <LentShell routes={[workspace]} /> },
+        // El índice hace falta: sin él «/» se queda en el marco vacío, sin llegar a «*».
+        { index: true, element: <ToLent /> },
         { path: '*', element: <ToLent /> },
       ],
     },
