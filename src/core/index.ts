@@ -393,7 +393,7 @@ export type {
   BudgetState,
   UnbudgetedRow,
 } from './services/budgets';
-export type { BulkChangeResult, BulkSelection, BulkService, BulkSkip, BulkSkipReason, ReclassifyInput, SimilarMovements } from './services/bulk';
+export type { BulkChangeResult, BulkMove, BulkMoveInput, BulkSelection, BulkService, BulkSkip, BulkSkipReason, ReclassifyInput, SimilarMovements } from './services/bulk';
 export type { CashCountInput, CashExpectation, CashService } from './services/cash';
 export type { ClosingAttention, ClosingPreview, ClosingsService, ClosingSuggestion } from './services/closings';
 export type {

@@ -165,7 +165,18 @@ export interface TransactionsService {
     workspaceId: Id,
     prefix: string,
     opts?: { kind?: TxKind; limit?: number },
-  ): Promise<Array<{ description: string; uses: number; lastValues: FieldValues; /** Tipo y cuenta del último uso. */ kind: 'income' | 'expense'; accountId: Id }>>;
+  ): Promise<
+    Array<{
+      description: string;
+      uses: number;
+      lastValues: FieldValues;
+      /** Tipo y cuenta del último uso. */
+      kind: 'income' | 'expense';
+      accountId: Id;
+      /** El monto que más se repite con ese concepto, si se repite (3 veces o más): «Café · 75». */
+      usualMinor: Minor | null;
+    }>
+  >;
   /** Los 500 conceptos más usados, con lo último que se hizo con cada uno. */
   habits(workspaceId: Id): Promise<Habit[]>;
   /** Todo lo que pide `autofill` para rellenar un movimiento de este espacio. Se lee una vez y vale para cada tecla. */
@@ -679,6 +690,9 @@ function auditTarget(l: Sides): { entityType: 'transaction' | 'transfer'; entity
 const messageKey = (l: Sides, verb: 'create' | 'edit' | 'void' | 'restore') =>
   `audit.${l.tx.kind === 'transfer' ? 'transfer' : l.tx.kind === 'opening' ? 'opening' : 'tx'}.${verb}`;
 
+/** Desde cuántas veces un monto repetido es «lo de siempre». */
+const USUAL_TIMES = 3;
+
 const cleanReason = (reason: unknown): string | null => {
   const text = typeof reason === 'string' ? reason.trim() : '';
   assertMaxLength(text, MAX_NOTES_LENGTH, 'notes');
@@ -1035,7 +1049,26 @@ export function createTransactionsService(deps: CoreDeps): TransactionsService {
         if (rows.length === 0) return [];
         const ids = rows.map((r) => r.id);
         const values = await lastValuesOf(tx, ids);
-        return rows.map((r) => ({ description: r.description, uses: Number(r.uses), lastValues: values.get(r.id) ?? {}, kind: r.kind, accountId: r.account_id }));
+        const amounts = await tx.all<{ id: string; amount: number }>(
+          `SELECT id, amount FROM (
+             SELECT h.id, t.amount_minor AS amount, COUNT(*) AS n, ROW_NUMBER() OVER (PARTITION BY h.id ORDER BY COUNT(*) DESC, MAX(t.date) DESC) AS rn
+             FROM transactions t CROSS JOIN (SELECT x.id, x.kind, lower(x.description) AS text FROM json_each(?) j JOIN transactions x ON x.id = j.value) h
+             WHERE t.workspace_id = ? AND t.status = 'active' AND t.amount_minor > 0 AND t.search_text LIKE ? ESCAPE '\\'
+               AND h.kind = t.kind AND h.text = lower(t.description)
+               AND NOT EXISTS (SELECT 1 FROM transaction_groups g WHERE g.transaction_id = t.id)
+             GROUP BY h.id, t.amount_minor
+           ) WHERE rn = 1 AND n >= ${USUAL_TIMES}`,
+          [JSON.stringify(ids), workspaceId, pattern],
+        );
+        const usual = new Map(amounts.map((a) => [a.id, Number(a.amount)]));
+        return rows.map((r) => ({
+          description: r.description,
+          uses: Number(r.uses),
+          lastValues: values.get(r.id) ?? {},
+          kind: r.kind,
+          accountId: r.account_id,
+          usualMinor: usual.get(r.id) ?? null,
+        }));
       });
     },
 
