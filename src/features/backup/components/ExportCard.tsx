@@ -1,6 +1,7 @@
 import { CircleAlert, Download, Share2 } from 'lucide-react';
 import { useEffect, useId, useMemo, useState, type FormEvent } from 'react';
 import { useAuth, useSetting, useWorkspaces } from '../../../app/data/hooks';
+import { ageText, backupAge } from '../../../app/data/backupAge';
 import { useCuadra } from '../../../app/data/CuadraProvider';
 import { saveBackup } from '../../../app/data/backupFile';
 import { canShareFile, shareFile } from '../../../app/data/download';
@@ -11,7 +12,7 @@ import { isCryptoAvailable, type BackupScope } from '../../../core';
 import { formatDate, getLocale } from '../../../i18n/format';
 import { useT } from '../../../i18n';
 import { Button, Card, Field, InfoTip, Segmented, Select, StampSlot, Switch } from '../../../ui';
-import { backupAge, formatBytes, localIsoDate } from '../logic';
+import { formatBytes, localIsoDate } from '../logic';
 
 interface ExportResult {
   name: string;
@@ -53,14 +54,6 @@ export function ExportCard() {
   const age = backupAge(lastAt ?? null, new Date(), reminderDays);
   const showWarn = age.overdue && !loadingLast;
   const lastDate = lastAt === null || lastAt === undefined ? null : localIsoDate(lastAt);
-
-  const ageText = loadingLast
-    ? '—'
-    : age.kind === 'never'
-      ? t('backup.last.never')
-      : age.kind === 'today'
-        ? t('backup.age.today')
-        : t(`backup.age.${age.kind}`, { n: age.n });
 
   const noSpaces = scope === 'workspace' && list.length === 0;
   const withPassword = encrypt && canEncrypt && cryptoOk;
@@ -109,7 +102,7 @@ export function ExportCard() {
         <p className={showWarn ? 'bk-age bk-age--warn' : 'bk-age'} data-testid="backup-age">
           {/* Cada cuánto se pidió está justo debajo, en «Recordar cada» */}
           {showWarn ? <CircleAlert role="img" aria-label={t('backup.last.overdueLabel')} /> : null}
-          <span>{ageText}</span>
+          <span>{loadingLast ? '—' : ageText(age.days)}</span>
         </p>
         {lastDate === null && !loadingLast ? null : <p className="bk-status__meta">{lastDate === null ? '' : t('backup.last.on', { date: formatDate(lastDate, getLocale()) })}</p>}
       </div>

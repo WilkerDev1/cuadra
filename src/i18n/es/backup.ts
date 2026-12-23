@@ -77,7 +77,6 @@ export default {
   'backup.restore.done': 'Datos restaurados',
   'backup.restore.doneBody': '{ws, plural, one {# espacio} other {# espacios}} · {tx, plural, one {# movimiento} other {# movimientos}}',
   'backup.restore.doneCopy': 'Lo que había antes quedó en «Copias de este equipo».',
-  'backup.restore.fail': 'No se pudo leer el archivo.',
 
   // Copias automáticas
   'backup.copies.title': 'Copias de este equipo',

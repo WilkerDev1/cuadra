@@ -9,7 +9,7 @@ import { formatDate } from '../../../i18n/format';
 import { AmountText, InfoTip, MoneyNotes, Sparkline } from '../../../ui';
 import { BalanceChart } from '../components/BalanceChart';
 import { PaydaySlab, usePayday } from '../components/Payday';
-import { useCompare, useWidth } from '../components/shared';
+import { useCompare, useWidth, type Against } from '../components/shared';
 import { useHomeLinks } from '../useHomeModel';
 import { useCardData, usePanel } from './data';
 import '../home.css';
@@ -48,7 +48,7 @@ function Slab({ d, period }: { d: DashboardData; period: DateRange }) {
   const t = useT();
   const compare = useCompare();
   const links = useHomeLinks();
-  const { chart, prevName, label } = usePanel(d);
+  const { chart, prevName, against, label } = usePanel(d);
   const month = useHomeCards().some((c) => c.id === 'month');
   const before = d.previousPeriod?.totals;
   const prevChange = before === undefined ? null : before.inMinor - before.outMinor + before.transfersInMinor - before.transfersOutMinor + before.openingsMinor;
@@ -62,9 +62,9 @@ function Slab({ d, period }: { d: DashboardData; period: DateRange }) {
           <AmountText minor={Math.abs(d.balance.periodChangeMinor)} kind={d.balance.periodChangeMinor < 0 ? 'expense' : 'income'} size="m" onForest currency={d.currency} />
           <span>{t('home.balance.change', { period: label })}</span>
         </p>
-        {prevChange === null ? null : <p className="home-slab__meta">{prevName === null ? '' : compare(d.balance.periodChangeMinor, prevChange, prevName)}</p>}
+        {prevChange === null || against === null ? null : <p className="home-slab__meta">{compare(d.balance.periodChangeMinor, prevChange, against)}</p>}
         {month ? (
-          <Kpis d={d} periodName={label} prevName={prevName} hrefIn={links.movements({ period, kinds: ['income'] })} hrefOut={links.movements({ period, kinds: ['expense'] })} />
+          <Kpis d={d} periodName={label} against={against} hrefIn={links.movements({ period, kinds: ['income'] })} hrefOut={links.movements({ period, kinds: ['expense'] })} />
         ) : null}
       </div>
       <div className="home-slab__chart">
@@ -74,23 +74,23 @@ function Slab({ d, period }: { d: DashboardData; period: DateRange }) {
   );
 }
 
-function Kpis({ d, periodName, prevName, hrefIn, hrefOut }: { d: DashboardData; periodName: string; prevName: string | null; hrefIn: string; hrefOut: string }) {
+function Kpis({ d, periodName, against, hrefIn, hrefOut }: { d: DashboardData; periodName: string; against: Against | null; hrefIn: string; hrefOut: string }) {
   const t = useT();
   const compare = useCompare();
   const cur = d.period.totals;
-  const prev = d.previousPeriod;
-  const line = (c: number, p: number | undefined) => (prev === null || prevName === null || p === undefined ? null : <span className="home-kpi__cmp">{compare(c, p, prevName)}</span>);
+  const prev = d.previousPeriod?.totals;
+  const line = (c: number, p: number | undefined) => (against === null || p === undefined ? null : <span className="home-kpi__cmp">{compare(c, p, against)}</span>);
   return (
     <div className="home-kpis">
       <Link to={hrefIn} className="home-kpi" aria-label={t('home.kpi.open', { what: t('home.kpi.in').toLowerCase(), period: periodName })}>
         <span className="home-kpi__label">{t('home.kpi.in')}</span>
         <AmountText minor={cur.inMinor} kind="income" size="m" onForest currency={d.currency} />
-        {line(cur.inMinor, prev?.totals.inMinor)}
+        {line(cur.inMinor, prev?.inMinor)}
       </Link>
       <Link to={hrefOut} className="home-kpi" aria-label={t('home.kpi.open', { what: t('home.kpi.out').toLowerCase(), period: periodName })}>
         <span className="home-kpi__label">{t('home.kpi.out')}</span>
         <AmountText minor={cur.outMinor} kind="expense" size="m" onForest currency={d.currency} />
-        {line(cur.outMinor, prev?.totals.outMinor)}
+        {line(cur.outMinor, prev?.outMinor)}
       </Link>
       <InfoTip className="home-kpi__info">{t('home.kpi.info')}</InfoTip>
     </div>
