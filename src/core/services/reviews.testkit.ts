@@ -23,7 +23,7 @@ export interface TwoBooks {
   opt(label: string): FieldValue;
   cat(label: string): FieldValues;
   /** El libro del cliente tal como lo manda. */
-  book(opts?: { password?: string }): Promise<string>;
+  book(opts?: { password?: string }): Promise<Blob>;
   /** El contador abre lo que hay ahora en el libro del cliente. */
   send(): ReturnType<Cuadra['reviews']['openBook']>;
   /** El contador devuelve y el cliente lo lee. */
@@ -59,7 +59,7 @@ export async function twoBooks(): Promise<TwoBooks> {
   };
   const books: TwoBooks = {
     client, office, ws, bank, cash, category: cat.id, contact: who.id, o, tx, opt, cat: catOf,
-    book: async (opts = {}) => (await c.backup.export({ scope: 'workspace', workspaceId: ws, ...opts })).text,
+    book: async (opts = {}) => (await c.backup.export({ scope: 'workspace', workspaceId: ws, ...opts })).blob,
     send: async () => office.cuadra.reviews.openBook(await books.book()),
     async giveBack() {
       const { text } = await office.cuadra.reviews.export(ws, { from: 'Ana Contadora', period: '2026-06' });

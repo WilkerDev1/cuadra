@@ -9,6 +9,7 @@ import { useAttention } from '../data/hooks';
 import { useBottomBar } from '../registry/hooks';
 import { hrefOf, resolveTo } from '../registry/links';
 import { useGo } from '../registry/navigation';
+import { SettingsGroupList } from '../settings/SettingsList';
 import { useUiStore } from '../state/uiStore';
 import { buildMoreGroups } from './more';
 import { NavBadge } from './NavItem';
@@ -23,7 +24,8 @@ export function MorePage() {
   const ids = useId();
   const { data: badges } = useAttention(attentionBadges);
   const waiting = (id: string) => <NavBadge n={(badges as Record<string, number> | undefined)?.[id] ?? 0} />;
-  const groups = buildMoreGroups(useBottomBar(wsId).overflow);
+  const { overflow } = useBottomBar(wsId);
+  const groups = buildMoreGroups(overflow);
   return (
     <div className="more">
       <PageHeader title={t('common.more.title')} />
@@ -43,6 +45,8 @@ export function MorePage() {
           </List>
         </section>
       ))}
+      {/* Con Ajustes aquí dentro, lo suyo queda a tres toques: lo que se hace seguido se adelanta. */}
+      {overflow.some((d) => d.id === 'settings') ? <SettingsGroupList id="carry" wsId={wsId} /> : null}
       <List className="more__app">
         {auth.enabled ? <ListItem icon={Lock} title={t('common.palette.lock')} onOpen={() => void auth.lock()} /> : null}
         {/* En un teléfono sin teclado físico los atajos no sirven de nada (shell.css los oculta). */}

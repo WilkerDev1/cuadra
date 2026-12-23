@@ -177,6 +177,8 @@ export default {
   // ── Impuestos ──
   'audit.tax.set_default': 'Se eligieron los impuestos de «{label}»',
   'audit.tax.clear_default': '«{label}» ya no propone impuestos',
+  'audit.fiscal.profile': 'Se cambió el perfil fiscal',
+  'audit.fiscal.profile_from': 'Se cambió el perfil fiscal desde el {from}',
   'audit.tax.enable': 'Se activaron los impuestos',
   'audit.tax.create': 'Se creó el impuesto «{name}»',
   'audit.tax.edit': 'Se cambió el impuesto «{name}»',

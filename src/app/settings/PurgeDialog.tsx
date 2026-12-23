@@ -3,7 +3,7 @@ import type { Id } from '../../core';
 import { useT } from '../../i18n';
 import { Checkbox, Dialog, Field, Input } from '../../ui';
 import { useCuadra } from '../data/CuadraProvider';
-import { saveTextFile } from '../data/download';
+import { saveFile } from '../data/download';
 import { errorMessage } from '../data/errorMessage';
 import { useUiStore } from '../state/uiStore';
 
@@ -44,7 +44,7 @@ export function PurgeDialog({ ws, open, onClose, onDone }: { ws: { id: Id; name:
     try {
       if (copy) {
         const out = await cuadra.backup.export({ scope: 'workspace', workspaceId: ws.id });
-        if ((await saveTextFile(out.text, out.suggestedName)) !== 'saved') {
+        if ((await saveFile(out.blob, out.suggestedName)) !== 'saved') {
           setError(t('workspaces.purge.noCopy'));
           return;
         }

@@ -324,7 +324,7 @@ describe('identidad de saldos con operaciones aleatorias deterministas', () => {
       // I-15: exportar → restaurar deja los mismos saldos.
       const before = await c.queries.balances(ws);
       const ex = await c.backup.export({ scope: 'all' });
-      await c.backup.restoreAll(ex.text, { confirm: true });
+      await c.backup.restoreAll(ex.blob, { confirm: true });
       expect(await c.queries.balances(ws)).toEqual(before);
     }, 60_000);
   }

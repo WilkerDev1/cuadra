@@ -1,6 +1,18 @@
 /// Declarar los comandos hace que cada uno necesite permiso en `capabilities/`; sin esto, cualquier ventana los usaría.
-const COMMANDS: &[&str] =
-    &["db_open", "db_all", "db_run", "db_run_many", "db_run_series", "db_exec", "db_export", "db_close", "save_file"];
+const COMMANDS: &[&str] = &[
+    "db_open",
+    "db_all",
+    "db_run",
+    "db_run_many",
+    "db_run_series",
+    "db_exec",
+    "db_export",
+    "db_close",
+    "save_begin",
+    "save_chunk",
+    "save_end",
+    "save_cancel",
+];
 
 fn main() {
     // Hay teléfonos con páginas de memoria de 16 KB que no cargan una biblioteca alineada a 4 KB (NDK 27 usa 4 por defecto).

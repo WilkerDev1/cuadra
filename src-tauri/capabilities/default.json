@@ -12,6 +12,9 @@
     "allow-db-exec",
     "allow-db-export",
     "allow-db-close",
-    "allow-save-file"
+    "allow-save-begin",
+    "allow-save-chunk",
+    "allow-save-end",
+    "allow-save-cancel"
   ]
 }

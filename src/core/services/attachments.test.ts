@@ -232,7 +232,7 @@ describe('verificación', () => {
     const [, b] = (await files.add(t.id, [file(1), file(2)])).value;
     await files.remove(b!.id);
     const out = await cuadra.backup.export({ scope: 'workspace', workspaceId: ws.id });
-    const copy = (await cuadra.backup.importWorkspace(out.text, ws.id)).value;
+    const copy = (await cuadra.backup.importWorkspace(out.blob, ws.id)).value;
     expect(await cuadra.integrity.verify(copy.id)).toMatchObject({ ok: true, attachments: 2, problems: [] });
     expect(await files.usage(copy.id)).toMatchObject({ files: 1, removedFiles: 1 });
     expect(await files.usage()).toMatchObject({ files: 2, storedBytes: 1200 });

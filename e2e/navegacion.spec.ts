@@ -21,7 +21,8 @@ test('cada destino está a un toque y dice dónde estás', async ({ page, colmad
   const names = await nav.getByRole('link').allInnerTexts();
   if (mobile) {
     expect(names.length).toBeLessThanOrEqual(5);
-    // El resto, a dos toques: «Más» y la pantalla. La barra sigue ahí en las páginas que no son del espacio.
+    // El resto, a dos toques: «Más» y la pantalla, también traer datos y el respaldo aunque sean de Ajustes. La barra
+    // sigue ahí en las páginas que no son del espacio.
     await nav.getByRole('link', { name: 'Más' }).click();
     await page.getByRole('main').getByRole('link', { name: 'Respaldo' }).click();
     await expect(h1(page, 'Respaldo')).toBeVisible();
@@ -120,4 +121,17 @@ test('las rutas de siempre siguen llevando a su pantalla', async ({ page, colmad
     await go(page, `/e/${colmado}/${path}`);
     await expect(h1(page, title), path).toBeAttached();
   }
+});
+
+test('una dirección sin pantalla lo dice y no se queda sin navegación', async ({ page, colmado }) => {
+  for (const path of [`/e/${colmado}/no-existe`, '/no-existe']) {
+    await go(page, path);
+    await expect(h1(page, 'No encontramos esa página')).toBeVisible();
+    await expect(primary(page).locator('[aria-current]')).toHaveCount(0);
+    await primary(page).getByRole('link', { name: 'Movimientos' }).click();
+    await expect(h1(page, 'Movimientos')).toBeAttached();
+  }
+  await go(page, '/no-existe');
+  await page.getByRole('main').getByRole('link', { name: 'Ir al inicio' }).click();
+  await expect(page).toHaveURL(new RegExp(`/e/${colmado}$`));
 });

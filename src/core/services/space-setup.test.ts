@@ -146,7 +146,7 @@ describe('apagar un módulo no borra', () => {
     const frame = { modules: { goals: false, san: true, modulo_futuro: true }, 'nav.bar': ['home', 'people'] as ('home' | 'people')[], 'nav.order': ['home', 'people', 'movements'] as ('home' | 'people' | 'movements')[], 'home.cards': ['movements'] };
     await c.settings.patchWs(ws.id, frame);
     const file = await c.backup.export({ scope: 'workspace', workspaceId: ws.id });
-    const copy = (await c.backup.importWorkspace(file.text, ws.id)).value;
+    const copy = (await c.backup.importWorkspace(file.blob, ws.id)).value;
     expect(copy.id).not.toBe(ws.id);
     expect(await c.settings.allWs(copy.id)).toMatchObject(frame);
     expect((await c.usage.byModule(copy.id)).goals).toBe(1);

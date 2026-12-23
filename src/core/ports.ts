@@ -1,7 +1,7 @@
 // Puerto de datos del núcleo (ARCHITECTURE.md 3.1). Vive aquí por inversión de dependencias:
 // los servicios dependen del puerto y los adaptadores de src/data lo implementan.
 import type { PeriodRules } from './dates';
-import type { IsoDate } from './types';
+import type { Id, IsoDate, Timestamp } from './types';
 
 export type SqlValue = string | number | null | Uint8Array;
 export type SqlParams = readonly SqlValue[] | Readonly<Record<string, SqlValue>>;
@@ -91,4 +91,36 @@ export interface Clock {
 
 export interface IdGen {
   next(): string; // uuidv7
+}
+
+// ── Copias automáticas ───────────────────────────────────────────────────────────────
+
+export type CopyReason =
+  /** Antes de restaurar un respaldo o de volver a una copia. */
+  | 'restore'
+  /** Antes de abrir encima el libro nuevo de un cliente. */
+  | 'review'
+  /** El archivo tal como estaba antes de actualizar su esquema. */
+  | 'migration'
+  /** Un libro que apareció en otro sitio del navegador y no es el que está abierto. */
+  | 'other_book';
+
+export interface SafetyCopy {
+  id: Id;
+  createdAt: Timestamp;
+  reason: CopyReason;
+  bytes: number;
+  /** null: no se contó al guardarla. */
+  workspaces: number | null;
+  transactions: number | null;
+}
+
+/** Dónde guarda la cáscara las copias. Fuera de la base: una copia dentro del libro se pierde con él. */
+export interface CopyStore {
+  save(copy: SafetyCopy, file: Blob): Promise<void>;
+  /** De la más reciente a la más antigua. */
+  list(): Promise<SafetyCopy[]>;
+  /** El respaldo guardado. `not_found` si ya no está. */
+  open(id: Id): Promise<Blob>;
+  remove(id: Id): Promise<void>;
 }

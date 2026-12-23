@@ -186,7 +186,7 @@ const FIGURES: Record<string, (b: Book) => Promise<Paths>> = {
     const month = monthRange(MONTH);
     const panel = await cuadra.queries.dashboard(b.ws, { period: month });
     const home = await cuadra.queries.home(b.ws);
-    const total = async (by: 'account' | 'kind') => (await cuadra.queries.summarize(b.ws, { filter: { period: thisMonth, kinds: ['income', 'expense'] }, groupBy: { by } })).groups;
+    const total = async (by: 'account' | 'kind') => (await cuadra.queries.summarize(b.ws, { filter: { period: month, kinds: ['income', 'expense'] }, groupBy: { by } })).groups;
     const added = (rows: ReadonlyArray<{ inMinor: Minor; outMinor: Minor; netMinor: Minor }>) => [sum(rows.map((r) => r.inMinor)), sum(rows.map((r) => r.outMinor)), sum(rows.map((r) => r.netMinor))];
     const last = home.monthly.at(-1)!;
     return {
@@ -425,6 +425,10 @@ async function addEverything(b: Book): Promise<void> {
 
   const san = (await cuadra.sans.create({ workspaceId, name: 'San de prueba', accountId: bank, quotaMinor: 500_00, numbers: 6, mine: [4], freq: 'month', startDate: TODAY })).value.id;
   await cuadra.sans.put(san);
+  // Otro que se cayó: lo que se da por perdido sí es un gasto.
+  const lost = (await cuadra.sans.create({ workspaceId, name: 'San que se cayó', accountId: bank, quotaMinor: 350_00, numbers: 6, mine: [4], freq: 'month', startDate: TODAY })).value.id;
+  await cuadra.sans.put(lost);
+  await cuadra.sans.close(lost, { writeOff: true });
 
   const option = b.category?.options.find((o) => o.active && o.appliesTo !== 'in');
   if (option !== undefined) {
