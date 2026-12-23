@@ -11,6 +11,8 @@ export interface MoneyNotesProps {
   /** Lo que queda en cuentas archivadas, que no está en el total. */
   archivedMinor?: Minor;
   currency?: Currency;
+  /** Cuando no va pegada a su cifra (el pie de un estado en papel), qué es lo que queda así. */
+  scheduledLabel?: string;
   /** `parens` en los informes: los negativos, como en sus tablas. */
   notation?: 'sign' | 'parens';
   onForest?: boolean;
@@ -21,7 +23,7 @@ export interface MoneyNotesProps {
  * Letra pequeña bajo un saldo. El saldo es siempre lo que hay hoy; aquí va, solo si difiere, en cuánto queda con lo
  * ya fechado y cuánto hay fuera, en cuentas archivadas. Sin nada que decir no pinta nada.
  */
-export function MoneyNotes({ todayMinor, scheduledMinor = 0, archivedMinor = 0, currency, notation = 'sign', onForest, className }: MoneyNotesProps) {
+export function MoneyNotes({ todayMinor, scheduledMinor = 0, archivedMinor = 0, currency, scheduledLabel, notation = 'sign', onForest, className }: MoneyNotesProps) {
   const t = useT();
   if (scheduledMinor === 0 && archivedMinor === 0) return null;
   const line = (label: string, minor: Minor) => (
@@ -31,7 +33,7 @@ export function MoneyNotes({ todayMinor, scheduledMinor = 0, archivedMinor = 0, 
   );
   return (
     <span className={cx('ui-money-notes', onForest === true && 'ui-money-notes--forest', className)}>
-      {scheduledMinor === 0 ? null : line(t('ui.money.scheduled'), todayMinor + scheduledMinor)}
+      {scheduledMinor === 0 ? null : line(scheduledLabel ?? t('ui.money.scheduled'), todayMinor + scheduledMinor)}
       {archivedMinor === 0 ? null : line(t('ui.money.archived'), archivedMinor)}
     </span>
   );
