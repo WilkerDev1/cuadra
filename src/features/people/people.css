@@ -117,6 +117,11 @@
   .ppl-lines[data-one]:not([data-taxes], [data-discounts]) .ppl-item__sum { display: none; }
   .ppl-lines[data-one]:not([data-taxes], [data-discounts]) .ppl-item__price { grid-column: 2 / -1; }
 }
+/* Letra al 200 % en el teléfono: cada dato, su renglón. */
+@container ppllines (width < 14rem) {
+  .ppl-lines .ppl-item:is(*, [data-folded]) { grid-template-columns: minmax(0, 1fr); }
+  .ppl-lines[data-one]:not([data-taxes], [data-discounts]) .ppl-item > *, .ppl-lines .ppl-item.ppl-item > * { grid-column: 1; }
+}
 @container ppllines (width >= 40rem) {
   .ppl-item { --price: 8.5rem; --cols: minmax(0, 1fr) 3.5rem var(--price); grid-template-columns: var(--cols) 7rem; align-items: start; }
   .ppl-lines[data-discounts] .ppl-item { --cols: minmax(0, 1fr) 3.5rem var(--price) 5rem; }
@@ -158,5 +163,5 @@
 
 /* Ajustes: los datos a un lado y el papel que sale al otro. */
 .ppl-docs { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: var(--s-6); min-inline-size: 0; }
-.ppl-logo.ui-field { flex-direction: row; align-items: center; gap: var(--s-1); min-block-size: calc(var(--ctl-h) + var(--s-4)); padding-block: var(--s-2); padding-inline-end: var(--s-2); }
+.ppl-logo.ui-field { flex-flow: row wrap; align-items: center; gap: var(--s-1); min-block-size: calc(var(--ctl-h) + var(--s-4)); padding-block: var(--s-2); padding-inline-end: var(--s-2); }
 .ppl-logo__name { margin-inline-end: auto; font: var(--type-title-md); }
