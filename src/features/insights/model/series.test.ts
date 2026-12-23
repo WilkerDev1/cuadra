@@ -45,11 +45,16 @@ describe('medidas y puntos', () => {
     expect(groups.map((x) => measureOf(x, 'count'))).toEqual([3, 2]);
   });
 
-  it('el anterior se alinea por posición desde el final en el tiempo y por clave en dimensiones', () => {
-    const prev = [g('2025-11', 'n', 0, 1, 1), g('2025-12', 'd', 0, 50, 1), g('2026-01', 'e', 0, 70, 1)];
-    expect(buildPoints(groups, 'out', prev, true).map((p) => p.prev)).toEqual([50, 70]);
+  it('el anterior se alinea en el tiempo por posición desde el principio y en dimensiones por clave', () => {
+    const prev = [g('2025-01', 'e', 0, 1, 1), g('2025-02', 'f', 0, 50, 1), g('2026-01', 'e', 0, 70, 1)];
+    expect(buildPoints(groups, 'out', prev, true).map((p) => p.prev)).toEqual([1, 50]);
     expect(buildPoints(groups, 'out', prev, false).map((p) => p.prev)).toEqual([70, 0]);
     expect(buildPoints(groups, 'out', null, true).map((p) => p.prev)).toEqual([null, null]);
+  });
+
+  it('con el periodo a medias, lo que aún no ha llegado no se compara con nada', () => {
+    // Los mismos días: el anterior llega hasta donde llega hoy.
+    expect(buildPoints(groups, 'out', [g('2025-01', 'e', 0, 20, 1)], true).map((p) => p.prev)).toEqual([20, null]);
   });
 
   it('el total anterior cuenta también los grupos que ya no aparecen', () => {
