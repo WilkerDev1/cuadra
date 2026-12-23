@@ -55,6 +55,22 @@ describe('datos fiscales', () => {
     expect(await codeOf(fiscal().saveProfile(k.ws, { regime: 'rst_income' }, { from: '2026-05-01' }))).toBe('period_closed');
   });
 
+  it('con meses cerrados, un cambio vale desde el primer día abierto y el RNC se corrige en su sitio', async () => {
+    await k.cuadra.closings.close(k.ws, { throughDate: '2026-05-31' });
+    expect((await fiscal().saveProfile(k.ws, { paysAbroad: true })).value).toMatchObject({ from: '2026-06-01', paysAbroad: true });
+    expect((await fiscal().profile(k.ws, '2026-05-31'))?.paysAbroad ?? false).toBe(false);
+    expect((await fiscal().month(k.ws, '2026-05')).obligations.map((o) => o.key)).not.toContain('609');
+    expect((await fiscal().month(k.ws, '2026-06')).obligations.map((o) => o.key)).toContain('609');
+    // Deshacer y volver a cambiar no abre otro.
+    await fiscal().saveProfile(k.ws, { paysAbroad: false });
+    expect(await fiscal().profileHistory(k.ws)).toHaveLength(2);
+
+    const other = await fiscalKit();
+    await other.cuadra.closings.close(other.ws, { throughDate: '2026-05-31' });
+    await other.cuadra.fiscal.saveProfile(other.ws, { legalName: 'Otro Nombre SRL' });
+    expect(await other.cuadra.fiscal.profileHistory(other.ws)).toMatchObject([{ from: null, legalName: 'Otro Nombre SRL' }]);
+  });
+
   it('sin datos fiscales el mes sale igual, sin plazos', async () => {
     const bare = await fiscalKit({ profile: null });
     const m = await bare.cuadra.fiscal.month(bare.ws, '2026-06');

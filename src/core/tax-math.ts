@@ -408,13 +408,13 @@ export function resolveTaxes(
 export function printedTaxes(amountMinor: Minor, lines: readonly TaxAmount[], vat: ReadonlyMap<Id, Minor>, rules: Pick<ReadonlyMap<Id, Pick<Tax, 'kind' | 'key' | 'rateBp'>>, 'get'>): TaxInput[] {
   const rate = (id: Id) => rules.get(id)?.rateBp ?? 0;
   const isVat = (id: Id) => rules.get(id)?.kind === 'vat';
-  const vats = [...new Set([...lines.filter((l) => isVat(l.taxId)).map((l) => l.taxId), ...vat.keys()])].flatMap((taxId): TaxAmount[] => {
+  const written = [...new Set([...lines.filter((l) => isVat(l.taxId)).map((l) => l.taxId), ...vat.keys()])].flatMap((taxId): TaxAmount[] => {
     const old = lines.find((l) => l.taxId === taxId);
     const amount = vat.get(taxId) ?? old?.amountMinor ?? 0;
     if (rate(taxId) === 0) return old === undefined ? [] : [old];
     return amount === 0 ? [] : [{ taxId, baseMinor: Math.round((amount * 10_000) / rate(taxId)), amountMinor: amount }];
   });
-  const total = vats.reduce((s, l) => s + l.amountMinor, 0);
+  const total = written.reduce((s, l) => s + l.amountMinor, 0);
   const held = lines.filter((l) => !isVat(l.taxId));
   const isVatHeld = (id: Id) => {
     const rule = rules.get(id);
@@ -425,5 +425,12 @@ export function printedTaxes(amountMinor: Minor, lines: readonly TaxAmount[], va
   const isrBp = isr.reduce((s, l) => s + rate(l.taxId), 0);
   // pagado = neto + ITBIS − ITBIS retenido − tasa × neto
   const net = Math.round(((amountMinor - total + vatHeld.reduce((s, l) => s + l.amountMinor, 0)) * 10_000) / (10_000 - isrBp));
-  return [...vats, ...vatHeld, ...isr.map((l): TaxAmount => ({ taxId: l.taxId, baseMinor: net, amountMinor: applyRateHalfDown(net, rate(l.taxId)) }))];
+  const isrHeld = isr.map((l): TaxAmount => ({ taxId: l.taxId, baseMinor: net, amountMinor: applyRateHalfDown(net, rate(l.taxId)) }));
+  // Un ITBIS redondeado hacia arriba sale de varias bases: vale la que cabe en lo pagado. Si ni así da ese ITBIS, no cabe y se dice al guardar.
+  const gross = amountMinor + [...vatHeld, ...isrHeld].reduce((s, l) => s + l.amountMinor, 0);
+  const vats = written.map((l): TaxAmount => {
+    const room = gross - l.amountMinor;
+    return l.baseMinor > room && room > 0 && applyRate(room, rate(l.taxId)) === l.amountMinor ? { ...l, baseMinor: room } : l;
+  });
+  return [...vats, ...vatHeld, ...isrHeld];
 }

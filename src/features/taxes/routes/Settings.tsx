@@ -10,6 +10,7 @@ import { useGo } from '../../../app/registry/navigation';
 import { AutoText, ChoiceRow, ControlRow, SettingGroup, SettingsPage } from '../../../app/settings';
 import { formatTaxId, guessTaxId, type FiscalProfileInput, type Minor, type ProfileQuestion, type StoredFiscalProfile } from '../../../core';
 import { useT } from '../../../i18n';
+import { formatShortDate } from '../../../i18n/format';
 import { Button, EmptyState, Field, FieldGroup, ListItem, Select, Skeleton } from '../../../ui';
 import { useToday } from '../../../app/state/day';
 import { Failed } from '../components/bits';
@@ -25,15 +26,20 @@ export function Component() {
   const cuadra = useCuadra();
   const ws = useWorkspaceId();
   const go = useGo();
+  const today = useToday();
   const act = useReversible();
   const q = useTax(taxDefs.profile(ws));
   const p = q.data;
-  const save: Save = (input) =>
-    act(async () => {
+  const save: Save = (input) => {
+    const toast: { key: string; params?: { date: string } } = { key: 'taxes.toast.profile' };
+    return act(async () => {
       const before = Object.fromEntries((Object.keys(input) as Array<keyof FiscalProfileInput>).map((k) => [k, wasOf(p ?? null, k)])) as FiscalProfileInput;
-      await cuadra.fiscal.saveProfile(ws, input);
+      const { value } = await cuadra.fiscal.saveProfile(ws, input);
+      // Con meses cerrados, lo nuevo empieza después: se dice, porque el mes que se mire puede no haber cambiado.
+      if (value.from !== null && value.from !== (p?.from ?? null)) Object.assign(toast, { key: 'taxes.toast.profileFrom', params: { date: formatShortDate(value.from, today) } });
       return () => cuadra.fiscal.saveProfile(ws, before);
-    }, { key: 'taxes.toast.profile' });
+    }, toast);
+  };
   return (
     <SettingsPage section="taxes">
       {q.isError ? <Failed retry={() => void q.refetch()} /> : p === undefined ? <Skeleton rows={6} /> : p === null ? (

@@ -13,7 +13,7 @@ import { useT } from '../../../i18n';
 import { Button, DateField, DetailData, DoneMark, EmptyState, Field, FieldGroup, Input, SheetSave, Skeleton } from '../../../ui';
 import { Failed, focusBad, useFocusWhenLost } from '../components/bits';
 import { taxDefs, taxHref, useFiscalMonth, useTax } from '../data';
-import { firstOf } from '../model';
+import { firstOf, isEmpty, skipsMonth } from '../model';
 import { useTaxWords } from '../words';
 import '../taxes.css';
 
@@ -68,7 +68,8 @@ function Mark({ obligation, period, o, m }: { obligation: ObligationKey; period:
   const today = useToday();
   const words = useTaxWords();
   const act = useReversible();
-  const zero = o?.figures?.['count'] === 0;
+  const zero = o !== undefined && isEmpty(o);
+  const canSkip = o === undefined || o.figures === null || skipsMonth(o);
   const [date, setDate] = useState<string>(today);
   const [reference, setReference] = useState('');
   // El mes siguiente arrastra lo que se declaró, que puede no ser lo que da el libro.
@@ -126,7 +127,7 @@ function Mark({ obligation, period, o, m }: { obligation: ObligationKey; period:
       <SheetSave>
         <div className="tx-do">
           <Button type="submit" variant="primary" size="lg" fullWidth loading={busy}>{t(zero ? 'taxes.file.markZero' : 'taxes.file.mark')}</Button>
-          {o?.figures === null || o === undefined ? <Button variant="ghost" fullWidth disabled={busy} onClick={() => void save('not_applicable')}>{t('taxes.file.skip')}</Button> : null}
+          {canSkip ? <Button variant="ghost" fullWidth disabled={busy} onClick={() => void save('not_applicable')}>{t('taxes.file.skip')}</Button> : null}
         </div>
       </SheetSave>
     </form>

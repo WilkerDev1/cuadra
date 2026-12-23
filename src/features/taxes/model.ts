@@ -39,6 +39,11 @@ export function dueGroups<T extends Obligation>(list: readonly T[]): DueGroup<T>
   }
   return [...out.values()];
 }
+/** Nada que declarar. El consumo del 607 no va en su archivo, pero se declara. */
+export const isEmpty = (o: Pick<MonthObligation, 'figures'>): boolean => o.figures?.['count'] === 0 && (o.figures['consumers'] ?? 0) === 0;
+/** Sin nada este mes, esa hoja ni se presenta. */
+export const skipsMonth = (o: Pick<MonthObligation, 'figures' | 'whenEmpty'>): boolean => isEmpty(o) && o.whenEmpty === 'skip';
+
 export const toFile = (m: FiscalMonth): MonthObligation[] => m.obligations.filter((o) => o.state !== 'filed');
 export const filed = (m: FiscalMonth): MonthObligation[] => m.obligations.filter((o) => o.state === 'filed');
 

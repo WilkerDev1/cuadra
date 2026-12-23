@@ -3,7 +3,7 @@ import { useMemo } from 'react';
 import { useCuadra } from '../../app/data/CuadraProvider';
 import { useFields, useWorkspaceId } from '../../app/data/hooks';
 import { useReversible, type Undo } from '../../app/data/useReversible';
-import type { Cuadra, Id, Minor, TaxIdValue, TaxInput, VoucherExtra, VoucherTarget } from '../../core';
+import type { Cuadra, Id, Minor, MonthObligation, TaxIdValue, TaxInput, VoucherExtra, VoucherTarget } from '../../core';
 import { useT } from '../../i18n';
 
 export interface ForeignInput {
@@ -27,6 +27,19 @@ async function saveForeign(cuadra: Cuadra, voucherId: Id, { foreign, taxId }: Fo
     await cuadra.contacts.update(taxId.contactId, { taxId: was }, { acceptTaxId: true });
     await cuadra.vouchers.update(voucherId, { extra: { foreign: before } });
   };
+}
+
+/** «No me toca este mes»: la hoja vacía que no se presenta queda hecha, y se puede deshacer. */
+export function useSkip() {
+  const cuadra = useCuadra();
+  const ws = useWorkspaceId();
+  const act = useReversible();
+  const t = useT();
+  return ({ key, period }: Pick<MonthObligation, 'key' | 'period'>) =>
+    act(async () => {
+      const { value } = await cuadra.fiscal.file(ws, { obligation: key, period, status: 'not_applicable' });
+      return () => cuadra.fiscal.unfile(value.id, t('taxes.undo.reason'));
+    }, { key: 'taxes.toast.skipped', params: { name: t(`fiscal.obligation.${key}`) } });
 }
 
 export function useFixes() {

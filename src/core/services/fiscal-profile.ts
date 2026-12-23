@@ -3,8 +3,9 @@
 //
 // - Tiene vigencia: cambiar de régimen en julio no reescribe junio. Lo cerrado lo protege la base.
 // - «No sé» es una respuesta. Se guarda lo más probable para poder enseñar algo, y lo que dependa de ello sale sin confirmar.
-import { isIsoDate, monthKey } from '../dates';
+import { addDays, isIsoDate, monthKey } from '../dates';
 import { DomainError } from '../errors';
+import { closedThrough } from '../integrity/period';
 import { checkTaxId, normalizeTaxId, type TaxIdValue } from '../fiscal/tax-id';
 import { obligationsOfMonth } from '../clients/pending';
 import { shiftMonth } from '../fiscal/do/holidays';
@@ -173,9 +174,13 @@ export async function wouldFile(tx: SqlExecutor, workspaceId: Id, input: FiscalP
   return { obligations: obligationsOfMonth(profile, month), exemptions: exemptionsFor(profile, shiftMonth(month, 1)) };
 }
 
+/** Lo que se corrige aunque haya meses cerrados: no cambia lo que se declaró en ellos. */
+const CORRECTABLE: ReadonlySet<string> = new Set(['legalName', 'taxId', 'hasEmployees']);
+
 /**
  * Guarda el perfil. Sin `from`, corrige el que vale hoy; con `from`, empieza otro ese día y lo de antes se queda. Los
- * datos que cambian lo declarado no se tocan en un periodo cerrado: lo impide la base (`period_closed`).
+ * datos que cambian lo declarado no se tocan en un periodo cerrado (lo impide la base, `period_closed`): sin `from`, el
+ * cambio vale desde el primer día abierto.
  */
 export async function saveProfile(ctx: UowCtx, workspaceId: Id, input: FiscalProfileInput, from?: IsoDate): Promise<StoredFiscalProfile> {
   if (from !== undefined && !isIsoDate(from)) throw new DomainError('invalid_date', { field: 'from' });
@@ -184,22 +189,30 @@ export async function saveProfile(ctx: UowCtx, workspaceId: Id, input: FiscalPro
   const date = from ?? ctx.clock.today();
   const before = history.findLast((p) => p.from === null || p.from <= date) ?? history[0] ?? null;
   // El primero vale desde siempre: lo que ya había también es de esa persona.
-  const target: IsoDate = before === null ? ALWAYS : (from ?? before.from ?? ALWAYS);
-  const existing = history.find((p) => (p.from ?? ALWAYS) === target) ?? null;
+  let target: IsoDate = before === null ? ALWAYS : (from ?? before.from ?? ALWAYS);
+  let existing = history.find((p) => (p.from ?? ALWAYS) === target) ?? null;
   const start: FiscalProfile = before ?? NEW(await yearEndFromBooks(ctx.tx, workspaceId));
   const { from: _from, ...base } = { from: null, ...start };
   const next = apply(base, input);
+  const values = (p: FiscalProfile | null) => ({ ...(p ?? {}), from: undefined }) as Record<string, unknown>;
+  const changed = (p: FiscalProfile | null) => {
+    const [old, now_] = [values(p), values(next)];
+    return [...new Set([...Object.keys(old), ...Object.keys(now_)])]
+      .filter((k) => JSON.stringify(old[k]) !== JSON.stringify(now_[k]))
+      .map((k) => ({ entityId: workspaceId, path: k, old: old[k] ?? null, new: now_[k] ?? null }));
+  };
+  if (from === undefined && existing !== null && changed(existing).some((c) => !CORRECTABLE.has(c.path))) {
+    const closed = await closedThrough(ctx.tx, workspaceId);
+    if (closed !== null && closed >= target && closed < date) [target, existing] = [addDays(closed, 1), null];
+  }
   const details = Object.fromEntries(DETAILS.flatMap((k) => (next[k] === undefined ? [] : [[k, next[k]]])));
   const record: FiscalProfileRecord = {
     workspace_id: workspaceId, from_date: target, legal_name: next.legalName, tax_id_kind: next.taxId?.kind ?? null, tax_id: next.taxId?.value ?? null,
     person: next.person, regime: next.regime, size: next.size, fiscal_year_end: next.fiscalYearEnd, billing: next.billing, has_employees: next.hasEmployees ? 1 : 0,
     created_at: now, updated_at: now, details: JSON.stringify(details),
   };
-  const values = (p: FiscalProfile | null) => ({ ...(p ?? {}), from: undefined }) as Record<string, unknown>;
-  const [old, new_] = [values(existing), values(next)];
-  const changes = [...new Set([...Object.keys(old), ...Object.keys(new_)])]
-    .filter((k) => JSON.stringify(old[k]) !== JSON.stringify(new_[k]))
-    .map((k) => ({ entityId: workspaceId, path: k, old: old[k] ?? null, new: new_[k] ?? null }));
+  // Uno nuevo cuenta solo lo que cambia respecto del que había.
+  const changes = changed(existing ?? before);
   const saved: StoredFiscalProfile = { from: target === ALWAYS ? null : target, ...next };
   if (existing !== null && changes.length === 0) return saved;
   if (existing === null) await ctx.tx.run(insertSql('fiscal_profiles'), recordValues('fiscal_profiles', record));

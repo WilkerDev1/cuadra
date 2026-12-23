@@ -3,6 +3,7 @@ import { addDays } from './dates';
 import { isDomainError } from './errors';
 import { MAX_MINOR, Money } from './money';
 import { prng } from './services/ledger.fixture';
+import { applyRate } from './fiscal/do/rounding';
 import { DOMINICAN_TAX_SET } from './fiscal/tax-set';
 import { computeTaxes, followsRates, inForce, readBreakdown, rescaleTaxes, resolveTaxes, shareTaxes, type TaxInput, type TaxRule, printedTaxes } from './tax-math';
 
@@ -113,6 +114,17 @@ describe('el ITBIS como lo trae la factura', () => {
   it('se guarda el escrito, con la base que le toca, y con 0 la línea se quita', () => {
     expect(printedTaxes(128_000, [{ taxId: 'v', baseMinor: 108_475, amountMinor: 19_525 }], new Map([['v', 18_000]]), rules)).toEqual([{ taxId: 'v', baseMinor: 100_000, amountMinor: 18_000 }]);
     expect(printedTaxes(128_000, [{ taxId: 'v', baseMinor: 108_475, amountMinor: 19_525 }], new Map([['v', 0]]), rules)).toEqual([]);
+  });
+  it('un ITBIS que redondeó hacia arriba se puede guardar: su base cabe en lo pagado', () => {
+    const vat18 = new Map([['v', { ...RULES.get('itbis_18')!, id: 'v' }]]);
+    const saved = (amount: number, vat: number) => computeTaxes('total', amount, printedTaxes(amount, [], new Map([['v', vat]]), vat18), vat18).lines;
+    expect(saved(118_004, 18_001)).toEqual([{ taxId: 'v', baseMinor: 100_003, amountMinor: 18_001 }]);
+    for (let net = 1; net < 1_200; net += 1) {
+      const vat = applyRate(net, 1800);
+      if (vat > 0) for (const tip of [0, 7]) expect(saved(net + vat + tip, vat)).toMatchObject([{ amountMinor: vat }]);
+    }
+    // Más ITBIS del que cabe no se disimula.
+    expect(reasonOf(() => saved(100_000, 18_000))).toBe('over_amount');
   });
   it('lo pagado no cambia: lo retenido se calcula sobre el ITBIS escrito y sobre lo que queda sin él', () => {
     // 1,000 + 180 de ITBIS, con todo el ITBIS y el 10 % de ISR retenidos: se pagan 900.

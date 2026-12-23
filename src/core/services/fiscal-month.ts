@@ -9,7 +9,7 @@ import { DomainError } from '../errors';
 import { isFiled, obligationsOfMonth, pendingFilter, readFiled } from '../clients/pending';
 import type { FilingFile, FilingForm, FilingRequest } from '../fiscal/do/exports/common';
 import { export606, purchasesFor, type PurchaseTotals } from '../fiscal/do/exports/f606';
-import { export607, salesFor, type SaleTotals } from '../fiscal/do/exports/f607';
+import { consumerSummary, export607, salesFor, type SaleTotals } from '../fiscal/do/exports/f607';
 import { export608 } from '../fiscal/do/exports/f608';
 import { export609, type ForeignPaymentTotals } from '../fiscal/do/exports/f609';
 import { shiftMonth } from '../fiscal/do/holidays';
@@ -303,7 +303,11 @@ export function contentHash(key: Deliverable, b: MonthBook): string {
     return sha256Hex(JSON.stringify([used(s.annex), used(s.boxes), used(s.paid.local), used(s.paid.services), used(s.paid.imports)]));
   }
   if (key === 'ir17') return sha256Hex(JSON.stringify(used(ir17Of(b)?.boxes ?? [])));
-  return sha256Hex(fileOfMonth(key, b).file.content);
+  const { content } = fileOfMonth(key, b).file;
+  if (key !== '607') return sha256Hex(content);
+  // El 607 se declara con el resumen de consumo, que no va en el archivo.
+  const { count, baseMinor, vatMinor, totalMinor } = consumerSummary(b.month, b.rows.sales);
+  return sha256Hex(count === 0 ? content : JSON.stringify([content, count, baseMinor, vatMinor, totalMinor]));
 }
 
 /** Lo que dice la hoja en pocas cifras: se guarda al presentarla y con ellas se cuenta qué cambió después. */
@@ -317,7 +321,11 @@ export function figuresOf(key: Deliverable, b: MonthBook, previousCreditMinor: M
     return s === null ? null : { toPayMinor: s.toPayMinor, newCreditMinor: s.newCreditMinor };
   }
   const { file, totals } = fileOfMonth(key, b);
-  return { count: file.count, ...(totals === null || !('vatMinor' in totals) ? {} : { vatMinor: totals.vatMinor }) };
+  const summary = key === '607' ? consumerSummary(b.month, b.rows.sales) : null;
+  return {
+    count: file.count, ...(totals === null || !('vatMinor' in totals) ? {} : { vatMinor: totals.vatMinor }),
+    ...(summary === null ? {} : { consumers: summary.count, consumersMinor: summary.totalMinor }),
+  };
 }
 const changesOf = (before: Record<string, Minor> | null, after: Record<string, Minor> | null): FigureChange[] =>
   before === null || after === null ? [] : Object.keys(after).flatMap((figure) => (before[figure] === undefined || before[figure] === after[figure] ? [] : [{ figure, before: before[figure], after: after[figure]! }]));
@@ -362,7 +370,7 @@ const CHAIN_MONTHS = 24;
 /** El saldo a favor con el que se llega a `month`: el último que se sabe, y desde ahí mes a mes con la misma hoja. */
 export async function carriedInto(tx: SqlExecutor, workspaceId: Id, month: string, profile: FiscalProfile | null, today: IsoDate): Promise<CarriedCredit> {
   const filed = (await loadFilings(tx, workspaceId, { obligation: 'it1' }))
-    .filter((f) => f.period < month && f.figures?.['newCreditMinor'] !== undefined)
+    .filter((f) => f.period < month && f.status !== 'not_applicable' && f.figures?.['newCreditMinor'] !== undefined)
     .reduce<Filing | null>((best, f) => (best === null || f.period > best.period ? f : best), null);
   const since = profile?.since;
   let start: { from: CarriedCredit['from']; month: string; next: string; amountMinor: Minor } | null = null;
@@ -715,16 +723,19 @@ export async function fiscalMonth(tx: SqlExecutor, workspaceId: Id, month: strin
   const filings = await loadFilings(tx, workspaceId);
   const latest = (key: string, period: string) => filings.find((f) => f.obligation === key && f.period === period) ?? null;
   const differs = (f: Filing | null): boolean => f !== null && f.contentHash !== null && f.period === month && isDeliverable(f.obligation) && contentHash(f.obligation, b) !== f.contentHash;
-  const changed = DELIVERABLES.flatMap((key) => {
+  const altered = DELIVERABLES.flatMap((key) => {
     const f = latest(key, month);
     return f !== null && differs(f) ? [f] : [];
   });
+  // Se dijo que no tocaba y ahora la hoja lleva algo: no hay nada que rectificar, hay que presentarla.
+  const reopened = altered.filter((f) => f.status === 'not_applicable');
+  const changed = altered.filter((f) => f.status !== 'not_applicable');
   const carried = await carriedInto(tx, workspaceId, month, profile, today);
   const obligations = due.map((o): MonthObligation => {
     const filing = latest(o.key, o.period);
     // Sin fecha confirmada se enseña el mes, y no se da por vencido hasta que acabe.
     const late = o.confirmed ? o.dueDate < today : o.dueDate.slice(0, 7) < today.slice(0, 7);
-    const state = filing === null ? (late ? 'overdue' : 'pending') : changed.includes(filing) ? 'changed' : 'filed';
+    const state = filing === null || reopened.includes(filing) ? (late ? 'overdue' : 'pending') : changed.includes(filing) ? 'changed' : 'filed';
     const figures = isDeliverable(o.key) ? figuresOf(o.key, b, carried.amountMinor) : null;
     return { ...o, state, filing, deliverable: isDeliverable(o.key), figures, changes: state === 'changed' ? changesOf(filing!.figures, figures) : [] };
   });

@@ -6,7 +6,7 @@ import { boxName, type FiscalIssue, type IsoDate, type Minor, type MonthObligati
 import { useT } from '../../i18n';
 import { dayDiff, formatDate, formatLongDay, formatMonthName, formatPeriod, formatRelativeDay, formatShortDate } from '../../i18n/format';
 import type { SelectOption } from '../../ui';
-import { firstOf, ir17Total, type Fix } from './model';
+import { dots, firstOf, ir17Total, isEmpty, type Fix } from './model';
 
 /** «noviembre 2026». */
 export const monthText = (month: string): string => formatPeriod(firstOf(month), 'month');
@@ -42,11 +42,15 @@ export function useTaxWords() {
       if (o.figures === null) return null;
       const count = o.figures['count'];
       if (count === undefined) return null;
-      if (count > 0) return t(o.key === '608' ? 'taxes.carries.voided' : 'taxes.carries', { n: count });
-      return t(o.whenEmpty === 'skip' ? 'taxes.empty.skip' : 'taxes.empty.zero');
+      if (isEmpty(o)) return t(o.whenEmpty === 'skip' ? 'taxes.empty.skip' : 'taxes.empty.zero');
+      const consumers = o.figures['consumers'] ?? 0;
+      return dots([
+        count === 0 ? null : t(o.key === '608' ? 'taxes.carries.voided' : 'taxes.carries', { n: count }),
+        consumers === 0 ? null : t('taxes.carries.consumers', { n: consumers }),
+      ]);
     };
     const pays = (o: MonthObligation): Minor | null => (o.key === 'it1' ? (o.figures?.['totalMinor'] ?? null) : o.key === 'ir17' ? (o.figures?.['toPayMinor'] ?? null) : null);
-    const figure = (key: string, minor: Minor) => (key === 'count' ? String(minor) : money(minor));
+    const figure = (key: string, minor: Minor) => (key === 'count' || key === 'consumers' ? String(minor) : money(minor));
     /** «De 9 a 10 comprobantes». */
     const changed = (o: MonthObligation): string[] => o.changes.map((c) => t('taxes.changed.figure', { what: t(`taxes.figure.${c.figure}`), before: figure(c.figure, c.before), after: figure(c.figure, c.after) }));
     const issue = (i: FiscalIssue) => t(issueKey(i));

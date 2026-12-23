@@ -12,8 +12,9 @@ import { useUiStore } from '../../../app/state/uiStore';
 import type { FiscalMonth, MonthObligation } from '../../../core';
 import { useT } from '../../../i18n';
 import { Button, Disclosure, DoneMark, List, ListItem, Skeleton } from '../../../ui';
+import { useSkip } from '../actions';
 import { taxDefs, taxHref, useTax } from '../data';
-import { fixesOf, isFileForm, whyBlocked, type FormId } from '../model';
+import { fixesOf, isEmpty, isFileForm, skipsMonth, whyBlocked, type FormId } from '../model';
 import { useFocusWhenLost } from './bits';
 import { useTaxWords } from '../words';
 
@@ -42,15 +43,19 @@ export function Steps({ form, m, o }: { form: FormId; m: FiscalMonth; o: MonthOb
     );
   }
   const mark = (again = false) => go(taxHref(ws, `presentado/${form}`, m.month, { de: o.period, ...(again ? { otra: '1' } : {}) }));
-  const zero = o.figures?.['count'] === 0;
+  const zero = isEmpty(o);
+  const lines = (o.figures?.['count'] ?? 0) > 0;
+  const consumers = o.figures?.['consumers'] ?? 0;
+  // Solo consumo: se escriben los totales del mes, y no hay archivo que bajar.
+  const byHand = consumers > 0 && !lines;
   if (o.state === 'filed') {
     const f = o.filing!;
     return (
       <aside ref={steps} className="tx-steps tx-steps--done">
-        <p className="tx-alldone"><DoneMark size="3rem" /><strong className="t-title-lg">{t(f.status === 'filed_zero' ? 'taxes.filed.zeroOn' : 'taxes.filed.on', { date: words.date(f.filedAt) })}</strong></p>
+        <p className="tx-alldone"><DoneMark size="3rem" /><strong className="t-title-lg">{f.status === 'not_applicable' ? t('taxes.filed.skipped') : t(f.status === 'filed_zero' ? 'taxes.filed.zeroOn' : 'taxes.filed.on', { date: words.date(f.filedAt) })}</strong></p>
         {f.reference === '' ? null : <p className="num">{t('taxes.filed.reference', { reference: f.reference })}</p>}
         <div className="tx-do"><Button fullWidth onClick={() => mark()}>{t('taxes.file.see')}</Button></div>
-        {isFileForm(form) && !zero ? <Again form={form} month={m.month} /> : null}
+        {isFileForm(form) && lines ? <Again form={form} month={m.month} /> : null}
       </aside>
     );
   }
@@ -60,8 +65,10 @@ export function Steps({ form, m, o }: { form: FormId; m: FiscalMonth; o: MonthOb
       <aside ref={steps} className="tx-steps">
         {due}
         <ol>
-          <Step title={t(o.whenEmpty === 'skip' ? 'taxes.steps.skip' : o.whenEmpty === 'file_zero' ? 'taxes.steps.zero' : 'taxes.steps.zeroUnknown')} />
-          {o.whenEmpty === 'skip' ? null : <Step title={t('taxes.steps.mark')}><Button variant="filled" size="lg" fullWidth onClick={() => mark()}>{t('taxes.file.markZero')}</Button></Step>}
+          <Step title={t(skipsMonth(o) ? 'taxes.steps.skip' : o.whenEmpty === 'file_zero' ? 'taxes.steps.zero' : 'taxes.steps.zeroUnknown')}>
+            {skipsMonth(o) ? <Skip o={o} /> : null}
+          </Step>
+          {skipsMonth(o) ? null : <Step title={t('taxes.steps.mark')}><Button variant="filled" size="lg" fullWidth onClick={() => mark()}>{t('taxes.file.markZero')}</Button></Step>}
         </ol>
       </aside>
     );
@@ -70,16 +77,37 @@ export function Steps({ form, m, o }: { form: FormId; m: FiscalMonth; o: MonthOb
     <aside ref={steps} className="tx-steps">
       {o.state === 'changed' ? <Changed o={o} m={m} /> : due}
       <ol>
-        {isFileForm(form) ? <FileStep form={form} m={m} /> : blocking.length > 0 ? <SheetBlocked m={m} checks={blocking} /> : <Step title={t('taxes.steps.copy')} />}
-        <Step title={t(isFileForm(form) ? 'taxes.steps.upload' : 'taxes.steps.type')}>
-          {isFileForm(form) && !stuck ? <Button icon={ExternalLink} onClick={() => openExternal(PREVALIDATOR)}>{t('taxes.steps.check')}</Button> : null}
-        </Step>
+        {!isFileForm(form) ? (
+          <>
+            {blocking.length > 0 ? <SheetBlocked m={m} checks={blocking} /> : <Step title={t('taxes.steps.copy')} />}
+            <Step title={t('taxes.steps.type')} />
+          </>
+        ) : byHand ? null : (
+          <>
+            <FileStep form={form} m={m} />
+            <Step title={t('taxes.steps.upload')}>{stuck ? null : <Button icon={ExternalLink} onClick={() => openExternal(PREVALIDATOR)}>{t('taxes.steps.check')}</Button>}</Step>
+          </>
+        )}
+        {consumers > 0 ? <Step title={t('taxes.steps.consumers')} /> : null}
         <Step title={t('taxes.steps.mark')}>
-          <Button {...(isFileForm(form) ? {} : { variant: 'filled' as const, size: 'lg' as const, fullWidth: true })} onClick={() => mark(o.state === 'changed')}>{t(o.state === 'changed' ? 'taxes.file.markAgain' : 'taxes.file.mark')}</Button>
+          <Button {...(isFileForm(form) && !byHand ? {} : { variant: 'filled' as const, size: 'lg' as const, fullWidth: true })} onClick={() => mark(o.filing !== null)}>{t(o.state === 'changed' ? 'taxes.file.markAgain' : 'taxes.file.mark')}</Button>
         </Step>
       </ol>
     </aside>
   );
+}
+
+/** Una hoja vacía que no se presenta: con decirlo aquí, el mes queda hecho. */
+function Skip({ o }: { o: MonthObligation }) {
+  const t = useT();
+  const skip = useSkip();
+  const [busy, setBusy] = useState(false);
+  const run = async () => {
+    setBusy(true);
+    await skip(o);
+    setBusy(false);
+  };
+  return <Button variant="filled" size="lg" fullWidth loading={busy} onClick={() => void run()}>{t('taxes.file.skip')}</Button>;
 }
 
 function Step({ title, children }: { title: string; children?: ReactNode }) {
