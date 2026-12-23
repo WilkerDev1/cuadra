@@ -1,0 +1,36 @@
+name: Fallo
+description: Algo no funciona como debería
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Usa datos de ejemplo. No pegues montos, nombres, respaldos ni capturas de un libro real.
+  - type: textarea
+    id: pasos
+    attributes:
+      label: Pasos
+      placeholder: |
+        1. Abrí…
+        2. Pulsé…
+    validations:
+      required: true
+  - type: textarea
+    id: esperado
+    attributes:
+      label: Qué esperaba y qué pasó
+    validations:
+      required: true
+  - type: input
+    id: donde
+    attributes:
+      label: Dónde
+      description: Equipo, sistema, navegador y versión.
+      placeholder: iPhone 13, iOS 19, Safari
+    validations:
+      required: true
+  - type: input
+    id: caso
+    attributes:
+      label: Caso de prueba
+      description: El código de docs/PRUEBAS-MANUALES.md, si salió de ahí.
+      placeholder: IOS-03
