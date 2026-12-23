@@ -11,7 +11,7 @@ async function personal(page: Page): Promise<string> {
   return wsFromUrl(page);
 }
 
-const overflow = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+const overflow = (page: Page) => page.evaluate(() => Math.max(document.documentElement.scrollWidth - window.innerWidth, ...[...document.querySelectorAll('main, .ui-sheet[open] .ui-sheet__body')].map((el) => el.scrollWidth - el.clientWidth)));
 
 test('suscripciones: anotar una con el teclado, cancelarla y volver', async ({ page, colmado: _ }) => {
   const ws = await personal(page);
@@ -61,6 +61,18 @@ test('hasta que cobres: la cuenta se abre y cuadra', async ({ page, colmado: _ }
   await expect(page.getByRole('heading', { name: 'Sale antes de cobrar' })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page).toHaveURL(new RegExp(`/e/${ws}$`));
+});
+
+test('gastos hormiga: la sección de Resumen abre el detalle y Atrás vuelve', async ({ page, colmado: _ }) => {
+  const ws = await personal(page);
+  await go(page, `/e/${ws}/resumen`);
+  const section = page.getByRole('region', { name: 'Gastos hormiga' });
+  await expect(section.getByRole('link', { name: /Colmado/ })).toBeVisible();
+  await expect(section.getByText('Plataforma de series')).toHaveCount(0); // una vez al mes: es un fijo
+  await section.getByRole('link', { name: /Colmado/ }).click();
+  await expect(page.getByText(/ veces, /)).toBeVisible();
+  await page.goBack();
+  await expect(section).toBeVisible();
 });
 
 test('letra al 200 %: nada se sale de la pantalla', async ({ page, colmado: _ }) => {

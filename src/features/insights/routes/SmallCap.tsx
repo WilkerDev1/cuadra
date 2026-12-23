@@ -35,7 +35,7 @@ function CapForm({ now, auto, own }: { now: number | null; auto: number | null; 
     else setBad(true);
   };
   return (
-    <form className="small" onSubmit={submit}>
+    <form className="hormiga" onSubmit={submit}>
       <Field label={t('insights.small.cap.label')} {...(bad ? { error: t('insights.small.cap.bad') } : {})}>
         <Input inputMode="decimal" prefix={currency.symbol ?? currency.code} value={text} autoComplete="off" onChange={(e) => { setText(e.target.value); setBad(false); }} />
       </Field>

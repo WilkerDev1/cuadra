@@ -38,8 +38,8 @@ export function Component() {
   if (q.data === undefined) return <Skeleton rows={6} />;
   if (group === undefined) return <Banner tone="info">{t('insights.small.missing')}</Banner>;
   return (
-    <div className="small">
-      <header className="small__sum">
+    <div className="hormiga">
+      <header className="hormiga__sum">
         <AmountText minor={group.totalMinor} currency={currency} size="l" neutral />
         <p className="t-body">{t('insights.small.times', { count: t('insights.small.count', { n: group.count }), amount: money(group.averageMinor) })}</p>
         <p className="t-body-sm">{t('insights.small.yearly', { amount: money(group.yearlyMinor) })}</p>

@@ -37,8 +37,8 @@ function Groups({ range, limit, showEmpty = false }: { range: Range; limit?: num
   const base = `/e/${ws}/resumen/hormiga`;
   const open = (g: SmallSpendView['groups'][number]) => `${base}/${encodeURIComponent(g.key)}?periodo=${range.from}..${range.to}`;
   return (
-    <section className="small" aria-labelledby="small-h">
-      <div className="small__head">
+    <section className="hormiga" aria-labelledby="small-h">
+      <div className="hormiga__head">
         <h2 id="small-h" className="t-title-lg">{t('insights.small.title')}</h2>
         {data.groups.length === 0 ? null : <AmountText minor={data.totalMinor} currency={currency} size="m" neutral />}
       </div>
@@ -60,7 +60,7 @@ function Groups({ range, limit, showEmpty = false }: { range: Range; limit?: num
         </List>
       )}
       {limit === undefined ? (
-        <Button variant="ghost" className="small__cap" onClick={() => go(base)}>
+        <Button variant="ghost" className="hormiga__cap" onClick={() => go(base)}>
           {t('insights.small.until', { amount: money(data.capMinor) })}
         </Button>
       ) : null}
