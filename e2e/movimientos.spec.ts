@@ -1,6 +1,6 @@
 // Anotar con lo mínimo, repartir desde el mismo formulario y retomar un lote que quedó a medias.
 import { expect, go, test } from './fixtures';
-import { keypad, sheet } from './helpers';
+import { keypad, searchList, sheet } from './helpers';
 
 const incomplete = Buffer.from(JSON.stringify({ incomplete: true })).toString('base64url');
 
@@ -76,4 +76,32 @@ test('un lote a medias se retoma aunque se cierre la app', async ({ page, colmad
   await go(page, `/e/${colmado}/lotes`);
   await expect(main.getByRole('listitem').first()).toBeVisible();
   await expect(main.getByText('Lote sin guardar')).toHaveCount(0);
+});
+
+test('buscar y elegir varios están a un toque, y soltar lo buscado devuelve la lista', async ({ page, colmado, mobile }) => {
+  await go(page, `/e/${colmado}/movimientos`);
+  const main = page.getByRole('main');
+  await searchList(page, mobile, 'ventas de la');
+  const phrase = main.getByRole('button', { name: /«ventas de la»/ }).first();
+  await expect(phrase).toBeVisible();
+  // En el teléfono el campo vuelve a ser un icono, y tocar la frase lo abre con lo escrito.
+  if (mobile) {
+    await expect(main.getByRole('searchbox')).toBeHidden();
+    await phrase.click();
+    await expect(main.getByRole('searchbox')).toBeFocused();
+    await expect(main.getByRole('searchbox')).toHaveValue('ventas de la');
+    await main.getByRole('searchbox').press('Escape');
+    await expect(main.getByRole('button', { name: 'Buscar en la lista' })).toBeFocused();
+    await page.getByRole('button', { name: 'Más de Movimientos' }).click();
+    await page.getByRole('menuitem', { name: 'Elegir varios' }).click();
+  } else await main.getByRole('button', { name: 'Elegir', exact: true }).click();
+  const boxes = main.getByRole('checkbox', { name: /Ventas de la/ });
+  await boxes.nth(0).click();
+  await boxes.nth(1).click();
+  const bar = page.getByRole('toolbar', { name: 'Acciones sobre lo marcado' });
+  await expect(bar).toContainText('2 marcados');
+  await page.keyboard.press('Escape');
+  await expect(bar).toBeHidden();
+  await main.getByRole('button', { name: /^Quitar.*«?ventas de la/ }).first().click();
+  await expect(phrase).toHaveCount(0);
 });
