@@ -7,7 +7,7 @@ import type { DateRange, FieldValue, TxKind } from '../../../core/types';
 import { useT } from '../../../i18n';
 import {
   ACCOUNT_ICON, AccountChip, AmountKeypad, AmountText, Banner, Bars, Button, ButtonGroup, Card, Checkbox, Chip, ChoiceTiles, Combobox, DateField, DateRulesProvider,
-  Detail, DetailData, DetailHistory, Dialog, Disclosure, DoneMark, DoubleRule, EditableValue, EmptyState, Fab, Field, FieldGroup, FieldInput, FilterChips, HeroAmount,
+  Detail, DetailData, DetailHistory, Dialog, Disclosure, DoneMark, DoubleRule, EditableRows, EditableValue, EmptyState, Fab, Field, FieldGroup, FieldInput, FilterChips, HeroAmount,
   IconButton, InfoTip, InOut, Input,
   KIND_TONE, KindBadge, Ladder, Line, List, ListGroup, ListItem, LoadingIndicator, Menu, Meter, MovementRow, PageCreateButton, PageHeader,
   PeriodPicker, PersonMark, Progress, Projection, Radio, Select, SelectionBar, Sheet, Skeleton, SpaceMark, Sparkline, SplitButton, Stamp, StampSlot, Switch, Table, Textarea, TextList,
@@ -235,6 +235,12 @@ function Fields() {
   const [on, setOn] = useState(true);
   const [values, setValues] = useState<Record<string, FieldValue | undefined>>({ 'f-qty': { type: 'number', value: 40 } });
   const [options, setOptions] = useState<string[]>(['Obra norte', 'Obra sur', 'Taller']);
+  const [lines, setLines] = useState([{ id: 'l1', name: 'Cemento gris', price: '450' }, { id: 'l2', name: '', price: '' }]);
+  const put = (id: string, change: { name?: string; price?: string }) =>
+    setLines((all) => {
+      const next = all.map((l) => (l.id === id ? { ...l, ...change } : l));
+      return next.at(-1)?.name === '' ? next : [...next, { id: crypto.randomUUID(), name: '', price: '' }];
+    });
   return (
     <DateRulesProvider value={{ weekStart: 1, closedThrough: '2026-10-31' }}>
       <div className="gal-forms">
@@ -297,6 +303,19 @@ function Fields() {
         <div className="gal-column">
           <p className="t-meta">Una lista de textos</p>
           <TextList label="Opciones" values={options} onChange={setOptions} placeholder="Escribe otra opción" />
+          <p className="t-meta">Filas con varios datos: el concepto se escribe y sugiere</p>
+          <EditableRows label="Conceptos" rows={lines.slice(0, -1)} blank={lines.at(-1)!} onChange={(rows) => setLines([...rows, lines.at(-1)!])}>
+            {(line) => (
+              <div className="gal-line">
+                <Field label="Concepto">
+                  <Combobox options={MANY} value={null} text={line.name} onText={(name) => put(line.id, { name })} onChange={(id) => put(line.id, { name: MANY.find((m) => m.value === id)?.label ?? '' })} />
+                </Field>
+                <Field label="Precio">
+                  <Input className="num" inputMode="decimal" value={line.price} onChange={(e) => put(line.id, { price: e.currentTarget.value })} />
+                </Field>
+              </div>
+            )}
+          </EditableRows>
           <p className="t-meta">Sueltos, sin rótulo encima</p>
           <Input aria-label="Concepto" placeholder="Compra de cemento" />
           <Input type="search" aria-label="Buscar" placeholder="Buscar" />
