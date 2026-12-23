@@ -10,7 +10,7 @@ interface Heard {
   toasts: string[];
   /** Animaciones que cambian de sitio, tamaño o forma y duran algo. */
   moved: string[];
-  /** Nombres de las animaciones que empezaron. */
+  /** Animaciones que empezaron; las del formulario llevan « en hoja». */
   started: string[];
 }
 
@@ -27,7 +27,7 @@ async function listen(page: Page) {
         return true;
       },
     });
-    document.addEventListener('animationstart', (e) => heard.started.push(e.animationName), true);
+    document.addEventListener('animationstart', (e) => heard.started.push(e.animationName + (e.target instanceof Element && e.target.closest('dialog, form') !== null ? ' en hoja' : '')), true);
     const seen = new WeakSet<Animation>();
     const look = () => {
       for (const a of document.getAnimations()) {
@@ -229,8 +229,10 @@ test('a medianoche «Hoy» pasa a «Ayer» sin tocar nada', async ({ page, mobil
   await go(page, `/e/${ws}/movimientos`);
   const main = page.getByRole('main');
   await expect(main.getByText('Antes de medianoche').first()).toBeVisible();
-  await expect(main.getByRole('heading', { name: 'Hoy' })).toBeVisible();
+  // En la tabla de escritorio el día es la cabecera de su fila.
+  const day = (name: RegExp) => main.getByRole(mobile ? 'heading' : 'rowheader', { name });
+  await expect(day(/^Hoy/)).toBeVisible();
   await page.clock.runFor('10:00');
-  await expect(main.getByRole('heading', { name: 'Hoy' })).toHaveCount(0);
-  await expect(main.getByRole('heading', { name: 'Ayer' })).toBeVisible();
+  await expect(day(/^Hoy/)).toHaveCount(0);
+  await expect(day(/^Ayer/)).toBeVisible();
 });
