@@ -42,6 +42,8 @@ export interface WorkspaceSettingsMap {
   'subscriptions.dismissed': string[];
   /** Hasta cuánto es un gasto hormiga. null: el que sale de lo que gasta cada quien. */
   'smallSpend.capMinor': Minor | null;
+  /** Esperar el doble sueldo en diciembre si hay un sueldo fijo. */
+  'salary.bonus': boolean;
 }
 
 /** Lo que un espacio decide de su marco al crearlo. Lo que falte lo pone la plantilla. */
@@ -121,6 +123,7 @@ export const WORKSPACE_SETTINGS_SPEC: { [K in keyof WorkspaceSettingsMap]: Spec<
   modules: { fallback: {}, valid: isByModule(isBool) },
   'modules.offered': { fallback: {}, valid: isByModule(isDate) },
   'subscriptions.dismissed': { fallback: [], valid: isStringArray },
+  'salary.bonus': { fallback: true, valid: isBool },
   'smallSpend.capMinor': { fallback: null, valid: (v): v is Minor | null => v === null || (Money.isValidAmount(v) && v > 0) },
   'books.fiscalYearStart': { fallback: 1, valid: isFiscalMonth },
 };

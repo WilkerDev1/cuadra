@@ -15,6 +15,7 @@ import { createBulkService, type BulkService } from './services/bulk';
 import { createBudgetsService, type BudgetsService } from './services/budgets';
 import { createCashService, type CashService } from './services/cash';
 import { createClientsService, type ClientsService } from './services/clients';
+import { createCardsService, type CardsService } from './services/cards';
 import { createClosingsService, type ClosingsService } from './services/closings';
 import { createDebtsService, type DebtsService } from './services/debts';
 import { createDemoService, type DemoService } from './services/demo';
@@ -31,6 +32,9 @@ import { createReportsService, type ReportsService } from './services/reports';
 import { createReviewsService, type ReviewsService } from './services/reviews';
 import { createSchedulesService, type SchedulesService } from './services/schedules';
 import { createSettingsService, type SettingsService } from './services/settings';
+import { createPaydayService, type PaydayService } from './services/payday';
+import { createShareService, type ShareService } from './services/share';
+import { createSmallSpendService, type SmallSpendService } from './services/small-spend';
 import { createSignalsService, type SignalsService } from './services/signals';
 import { createSplitsService, type SplitsService } from './services/splits';
 import { createSubscriptionsService, type SubscriptionsService } from './services/subscriptions';
@@ -90,6 +94,14 @@ export interface Cuadra {
   readonly schedules: SchedulesService;
   /** Fijos de salida que se pagan por estar suscrito. */
   readonly subscriptions: SubscriptionsService;
+  /** Corte y límite de las tarjetas. */
+  readonly cards: CardsService;
+  /** Lo que queda para gastar hasta el próximo ingreso fijo. */
+  readonly payday: PaydayService;
+  /** Gastos hormiga. */
+  readonly smallSpend: SmallSpendService;
+  /** Partir una cuenta con alguien. */
+  readonly share: ShareService;
   /** Lo que debo y lo que me deben. */
   readonly debts: DebtsService;
   /** Hacia dónde va el saldo, y cuánto está comprometido al mes. */
@@ -164,6 +176,10 @@ export function createCuadra(deps: CuadraDeps): Cuadra {
     demo: createDemoService(core),
     schedules: createSchedulesService(core),
     subscriptions: createSubscriptionsService(core),
+    cards: createCardsService(core),
+    payday: createPaydayService(core),
+    smallSpend: createSmallSpendService(core),
+    share: createShareService(core),
     debts: createDebtsService(core),
     forecast: createForecastService(core),
     budgets: createBudgetsService(core),
