@@ -166,6 +166,8 @@ export const queryDefs = {
   reviewDraft: (ws: Id) =>
     def(['reviews.draft', ws], [...TX_TABLES, 'questions', 'question_items', 'journal_entries', 'period_closings', 'audit_log', 'settings'], (c) => c.reviews.draft(ws)),
   questionCounts: (ws: Id) => def(['questions.counts', ws], ['questions', 'question_items'], (c) => c.questions.counts(ws)),
+  /** El último cierre en pie: hasta ahí no se escribe. */
+  closing: (ws: Id) => def(['closings.current', ws], ['period_closings'], async (c) => ({ closing: await c.closings.current(ws) })),
   closingSuggestion: (ws: Id) => def(['closings.suggest', ws], ['period_closings', 'transactions'], (c) => c.closings.suggest(ws)),
   /** Lo guardado de cada módulo («3 facturas»). */
   moduleUsage: (ws: Id) => def(['usage.byModule', ws], ['invoices', 'vouchers', 'journal_entries', 'budget_lines', 'goals', 'subscriptions', 'schedules', 'sans'], (c) => c.usage.byModule(ws)),

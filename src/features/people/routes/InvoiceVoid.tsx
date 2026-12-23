@@ -8,6 +8,7 @@ import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { useSheet } from '../../../app/registry/sheet';
 import type { InvoiceDetail } from '../../../core';
 import { useT } from '../../../i18n';
+import { formatDate } from '../../../i18n/format';
 import { Banner, Button, Field, Input, List, ListItem, Select, SheetSave, Skeleton } from '../../../ui';
 import { invoiceTitle } from '../paper/invoicePaper';
 import { usePlace } from '../use';
@@ -19,10 +20,31 @@ const CODES = [4, 5, 6, 7, 8, 1, 2, 3, 9, 10] as const;
 export function Component() {
   const t = useT();
   const { invoiceId = '' } = useParams();
-  const q = useCuadraQuery(queryDefs.invoice(useWorkspaceId(), invoiceId));
+  const ws = useWorkspaceId();
+  const q = useCuadraQuery(queryDefs.invoice(ws, invoiceId));
+  const last = useCuadraQuery(queryDefs.closing(ws)).data;
   if (q.isError) return <Banner tone="info">{t('contacts.gone')}</Banner>;
-  if (q.data === undefined) return <Skeleton rows={3} />;
-  return q.data.status !== 'issued' ? <Banner tone="info">{t('invoices.void.already')}</Banner> : <Form i={q.data} />;
+  if (q.data === undefined || last === undefined) return <Skeleton rows={3} />;
+  return q.data.status !== 'issued' ? <Banner tone="info">{t('invoices.void.already')}</Banner> : last.closing !== null && q.data.kind !== 'quote' && q.data.issueDate <= last.closing.throughDate ? <Closed i={q.data} /> : <Form i={q.data} />;
+}
+
+/** Su mes ya se cerró: no se toca. Lo de hoy sí, y una nota de crédito la deja en nada igual. */
+function Closed({ i }: { i: InvoiceDetail }) {
+  const t = useT();
+  const { go } = usePlace();
+  const credit = useCuadraMutation((c) => c.invoices.creditNote(i.id));
+  return (
+    <div className="ppl-form">
+      <p>{t(i.kind === 'invoice' ? 'invoices.void.closed' : 'invoices.void.closedNote', { date: formatDate(i.issueDate) })}</p>
+      <SheetSave>
+        {i.kind === 'invoice' ? (
+          <Button variant="primary" size="lg" fullWidth loading={credit.isPending} onClick={() => credit.mutate(undefined, { onSuccess: (r) => go(`facturas/${r.value.id}/editar`, true) })}>{t('invoices.credit')}</Button>
+        ) : (
+          <Button variant="primary" size="lg" fullWidth onClick={() => go('cierres')}>{t('invoices.void.closings')}</Button>
+        )}
+      </SheetSave>
+    </div>
+  );
 }
 
 function Form({ i }: { i: InvoiceDetail }) {
