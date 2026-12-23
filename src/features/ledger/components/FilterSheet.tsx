@@ -1,7 +1,8 @@
 // Hoja de filtros: todos los criterios combinables (AND). Se edita un borrador y se aplica de una vez.
 import { useState, type ReactNode } from 'react';
 import type { Account, Field, FieldCondition, TxFilter, TxKind } from '../../../core';
-import { Money, systemClock } from '../../../core';
+import { useToday } from '../../../app/state/day';
+import { Money } from '../../../core';
 import { useMoneyParse } from '../../../app/data/hooks';
 import { useT } from '../../../i18n';
 import { Button, Chip, cssColor, DateField, Field as FormField, Input, Segmented, Sheet } from '../../../ui';
@@ -43,7 +44,7 @@ function minorToText(minor: number | undefined, digits: number): string {
 function FilterSheetBody({ filter, accounts, fields, fixedAccount, minorDigits, onApply, onClose }: FilterSheetProps) {
   const t = useT();
   const parse = useMoneyParse();
-  const today = systemClock.today();
+  const today = useToday();
   const [draft, setDraft] = useState<TxFilter>(filter);
   const [min, setMin] = useState(minorToText(filter.amount?.min, minorDigits));
   const [max, setMax] = useState(minorToText(filter.amount?.max, minorDigits));

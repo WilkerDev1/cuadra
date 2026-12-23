@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { clearSharedText, peekSharedText, receiveSharedText } from './sharedText';
+import { clearSharedText, deliverSharedText, peekSharedText, receiveSharedText } from './sharedText';
 
 function fakeWindow(href: string, broken = false) {
   const data = new Map<string, string>();
@@ -51,5 +51,14 @@ describe('texto compartido', () => {
     const g = fakeWindow('https://x.test/#/compartir');
     g.data.set('cuadra.shared', 'agua 200');
     expect(peekSharedText(g.win)).toBe('agua 200');
+  });
+  it('la app de Android lo entrega sin pasar por la dirección', () => {
+    const f = fakeWindow('https://x.test/');
+    deliverSharedText('   ', f.win);
+    expect(f.win.location.hash).toBeUndefined();
+    deliverSharedText(' luz & agua, 50% ', f.win);
+    expect(peekSharedText(f.win)).toBe('luz & agua, 50%');
+    expect(f.data.get('cuadra.shared')).toBe('luz & agua, 50%');
+    expect(f.win.location.hash).toBe('/compartir');
   });
 });

@@ -4,6 +4,7 @@ import init001 from './001_init.sql?raw';
 import porvenir002 from './002_porvenir_y_control.sql?raw';
 import perfIndexes003 from './003_perf_indexes.sql?raw';
 import contabilidad004 from './004_contabilidad.sql?raw';
+import tejido005 from './005_tejido.sql?raw';
 
 export interface Migration {
   readonly version: number;
@@ -16,6 +17,7 @@ export const MIGRATIONS: readonly Migration[] = [
   { version: 2, name: 'porvenir_y_control', sql: porvenir002 },
   { version: 3, name: 'perf_indexes', sql: perfIndexes003 },
   { version: 4, name: 'contabilidad', sql: contabilidad004 },
+  { version: 5, name: 'tejido', sql: tejido005 },
 ];
 
 /** Versión de esquema que espera esta compilación de la app. */

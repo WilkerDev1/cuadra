@@ -59,6 +59,20 @@ const SCHEMA_4_TABLES = [
   'transaction_groups',
 ] as const satisfies readonly BackupTable[];
 
+const SCHEMA_5_TABLES = [
+  'option_taxes',
+  'option_fiscal',
+  'debt_entry_taxes',
+  'fiscal_profiles',
+  'vouchers',
+  'voucher_links',
+  'fiscal_sequences',
+  'filings',
+  'questions',
+  'question_items',
+  'ledger_notes',
+] as const satisfies readonly BackupTable[];
+
 /** Versión actual del sobre del respaldo. */
 export const CURRENT_FORMAT_VERSION = 1;
 
@@ -83,6 +97,19 @@ export const SCHEMA_UPGRADERS: readonly BackupUpgrader[] = [
       addColumn(file, 'debts', 'contact_option_id', null);
       addColumn(file, 'debt_entries', 'category_option_id', null);
       for (const table of SCHEMA_4_TABLES) file.tables[table] = { columns: [...COLUMNS[table]], rows: [] };
+      return file;
+    },
+  },
+  {
+    // 005 da fecha a los enlaces contables y vigencia a los impuestos. Lo que había vale desde siempre.
+    from: 4,
+    to: 5,
+    upgrade(file) {
+      addColumn(file, 'ledger_links', 'from_date', '1000-01-01');
+      addColumn(file, 'taxes', 'valid_from', null);
+      addColumn(file, 'taxes', 'valid_to', null);
+      addColumn(file, 'invoices', 'related_invoice_id', null);
+      for (const table of SCHEMA_5_TABLES) file.tables[table] = { columns: [...COLUMNS[table]], rows: [] };
       return file;
     },
   },

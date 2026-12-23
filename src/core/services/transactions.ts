@@ -39,6 +39,7 @@ import type {
   Warning,
 } from '../types';
 import { mutate, readTx, type CoreDeps, type UowCtx } from '../uow';
+import { receiptHeadSql } from './receipts';
 import { OPENING_DESCRIPTION, type OpeningInput } from './accounts';
 import { diffTransaction, transactionHistory, type AuditRecordInput } from './audit';
 import {
@@ -47,11 +48,13 @@ import {
   assertDate,
   assertLeg,
   assertWorkspaceCapacity,
+  balancesOf,
   computeWarnings,
   createValidationService,
   draftLegs,
   fieldValueEquals,
   loadWorkspaceContext,
+  lowBalance,
   normalizeValues,
   resolveForeignAccounts,
   sumAmountsOrThrow,
@@ -79,6 +82,19 @@ export interface TransferDraft {
   description: string;
   notes?: string;
   values?: FieldValues;
+}
+/** Una parte de un recibo dividido. */
+export interface SplitPartInput {
+  /** Movimiento que ya es parte del recibo. Sin él, la parte ocupa el primero libre o nace. */
+  id?: Id;
+  amountMinor: Minor;
+  /** Lo propio de la parte (su categoría). Se suma a los valores del recibo; null vacía. */
+  values?: Record<Id, FieldValue | null>;
+  notes?: string;
+}
+/** Una compra que va a varias categorías. `amountMinor` es el total del recibo y las partes lo suman. */
+export interface SplitDraft extends TxDraft {
+  parts: SplitPartInput[];
 }
 export type TxPatch = Partial<Pick<TxDraft, 'kind' | 'amountMinor' | 'date' | 'description' | 'notes'>> & {
   values?: Record<Id, FieldValue | null>; // null = vaciar
@@ -113,13 +129,20 @@ export interface TransactionsService {
   createTransfer(draft: TransferDraft): Promise<Mutation<{ out: Transaction; in: Transaction }>>;
   /** Crea o edita el único saldo inicial de la cuenta. */
   setOpening(accountId: Id, input: OpeningInput): Promise<Mutation<Transaction>>;
-  /** En transferencias aplica a los dos lados (monto, fecha, descripción, notas, valores). */
+  /**
+   * En transferencias aplica a los dos lados (monto, fecha, descripción, notas, valores). En una compra dividida, fecha,
+   * descripción y tipo van a todas las partes, y notas y valores solo a esta; su monto se cambia con split.
+   */
   update(id: Id, patch: TxPatch): Promise<Mutation<Transaction>>;
   /** 'account_change_forbidden': para mover de cuenta, la UI ofrece "anular y registrar en otra". */
+  /** Anular o restaurar una parte de una compra dividida anula o restaura la compra entera. */
   void(id: Id, reason?: string): Promise<Mutation<Transaction>>;
   restore(id: Id): Promise<Mutation<Transaction>>;
-  /** Devuelve un borrador (no guarda, no consume seq) con fecha de hoy y los mismos valores activos. */
-  duplicate(id: Id, opts?: { date?: IsoDate }): Promise<TxDraft | TransferDraft>;
+  /**
+   * Devuelve un borrador (no guarda, no consume seq) con fecha de hoy y los mismos valores activos. De una compra
+   * dividida, el recibo entero con sus `parts`, listo para createSplit (también en otra cuenta).
+   */
+  duplicate(id: Id, opts?: { date?: IsoDate }): Promise<TxDraft | TransferDraft | SplitDraft>;
   history(id: Id): Promise<AuditEntry[]>; // incluye el otro lado si es transferencia
   suggestDescriptions(
     workspaceId: Id,
@@ -133,51 +156,74 @@ export interface TransactionsService {
 
 // ── Lectura ──────────────────────────────────────────────────────────────────────────
 
-interface Loaded {
+export interface Loaded {
   tx: Transaction;
   /** El otro lado si es transferencia. */
   other: { tx: Transaction } | null;
+  /** Si alguna vez se dividió: su grupo y todas sus partes por número, también las juntadas (monto 0). */
+  receipt: { groupId: Id; members: Transaction[] } | null;
 }
 
 const TX_COLUMNS = selectColumns('transactions');
 
-async function loadOne(ex: SqlExecutor, id: Id): Promise<Loaded> {
-  const record = await ex.get<TransactionRecord>(`SELECT ${TX_COLUMNS} FROM transactions WHERE id = ?`, [id]);
+/** Dos viajes: el movimiento con los que van con él (otro lado o partes), y los valores de todos. */
+export async function loadOne(ex: SqlExecutor, id: Id): Promise<Loaded> {
+  const records = await ex.all<TransactionRecord & { split_group: string | null }>(
+    `SELECT ${TX_COLUMNS}, (SELECT g.group_id FROM transaction_groups g WHERE g.transaction_id = transactions.id) AS split_group
+     FROM transactions WHERE id IN (
+       SELECT :id
+       UNION SELECT o.id FROM transactions t JOIN transactions o ON o.transfer_group_id = t.transfer_group_id WHERE t.id = :id
+       UNION SELECT m.transaction_id FROM transaction_groups g JOIN transaction_groups m ON m.group_id = g.group_id WHERE g.transaction_id = :id
+     ) ORDER BY account_id, seq`,
+    { id },
+  );
+  const record = records.find((r) => r.id === id);
   if (!record) throw new DomainError('not_found', { entity: 'transaction', id });
-  const otherRecord =
-    record.transfer_group_id === null
-      ? undefined
-      : await ex.get<TransactionRecord>(`SELECT ${TX_COLUMNS} FROM transactions WHERE transfer_group_id = ? AND id <> ?`, [
-          record.transfer_group_id,
-          id,
-        ]);
-  const ids = otherRecord ? [id, otherRecord.id] : [id];
   const values = groupFieldValues(
     await ex.all<FieldValueRecord>(
       `SELECT ${selectColumns('transaction_field_values')} FROM transaction_field_values
-       WHERE transaction_id IN (${ids.map(() => '?').join(', ')})`,
-      ids,
+       WHERE transaction_id IN (${records.map(() => '?').join(', ')})`,
+      records.map((r) => r.id),
     ),
   );
   const cp = (r: TransactionRecord) => ({ accountId: r.account_id, transactionId: r.id, seq: Number(r.seq) });
-  const tx = toTransaction(record, values.get(id) ?? {}, otherRecord ? cp(otherRecord) : null);
-  const other = otherRecord ? { tx: toTransaction(otherRecord, values.get(otherRecord.id) ?? {}, cp(record)) } : null;
-  return { tx, other };
+  if (record.transfer_group_id !== null) {
+    const pair = records.find((r) => r.id !== id);
+    const tx = toTransaction(record, values.get(id) ?? {}, pair ? cp(pair) : null);
+    return { tx, other: pair ? { tx: toTransaction(pair, values.get(pair.id) ?? {}, cp(record)) } : null, receipt: null };
+  }
+  const members = records.map((r) => toTransaction(r, values.get(r.id) ?? {}, null));
+  return {
+    tx: members.find((m) => m.id === id)!,
+    other: null,
+    receipt: record.split_group === null ? null : { groupId: record.split_group, members },
+  };
 }
 
 /** Espacio de un movimiento (inmutable: se puede leer fuera de la transacción). */
-async function workspaceOfTransaction(ex: Pick<SqlExecutor, 'get'>, id: Id): Promise<Id> {
+export async function workspaceOfTransaction(ex: Pick<SqlExecutor, 'get'>, id: Id): Promise<Id> {
   const row = await ex.get<{ workspace_id: string }>('SELECT workspace_id FROM transactions WHERE id = ?', [id]);
   if (!row) throw new DomainError('not_found', { entity: 'transaction', id });
   return row.workspace_id;
 }
 
-const legsOf = (l: Loaded): Transaction[] => (l.other ? [l.tx, l.other.tx] : [l.tx]);
+/** El movimiento y todo lo que cambia con él: el otro lado, o las demás partes de su recibo. */
+const legsOf = (l: Loaded): Transaction[] =>
+  l.other ? [l.tx, l.other.tx] : [l.tx, ...(l.receipt?.members ?? []).filter((m) => m.id !== l.tx.id)];
 
-const contributionOf = (t: Pick<Transaction, 'accountId' | 'amountMinor' | 'direction' | 'status'>): Contribution[] =>
+/** Las partes vivas de un recibo. Las que se juntaron quedaron con monto 0 (receipts.ts). */
+export const livePartsOf = (members: readonly Transaction[]): Transaction[] => members.filter((m, i) => i === 0 || m.amountMinor > 0);
+
+/** ¿Está dividido ahora mismo? */
+const isDivided = (l: Loaded): boolean => l.receipt !== null && livePartsOf(l.receipt.members).length > 1;
+
+/** Una parte que se juntó con las demás: existe para que no falte su número. */
+const isJoined = (l: Loaded, t: Transaction): boolean => t.amountMinor === 0 && l.receipt !== null && l.receipt.members[0]!.id !== t.id;
+
+export const contributionOf = (t: Pick<Transaction, 'accountId' | 'amountMinor' | 'direction' | 'status'>): Contribution[] =>
   t.status === 'active' ? [{ accountId: t.accountId, signedMinor: Money.signed(t.amountMinor, t.direction) }] : [];
 
-const asLeg = (t: Transaction): Leg => ({
+export const asLeg = (t: Transaction): Leg => ({
   accountId: t.accountId,
   kind: t.kind,
   direction: t.direction,
@@ -191,7 +237,7 @@ const asLeg = (t: Transaction): Leg => ({
 // ── Escritura de filas nuevas ────────────────────────────────────────────────────────
 
 /** Fila nueva aún sin seq. */
-interface PendingRow extends Leg {
+export interface PendingRow extends Leg {
   id: Id;
   transferGroupId: Id | null;
   status: 'active' | 'voided';
@@ -291,7 +337,7 @@ async function assertItems(tx: SqlExecutor, ctx: WorkspaceContext, items: readon
  * escritura) y todos los pares van en UNA ida al worker con runSeries; los valores de campos en un runMany.
  * Si algo no cuadra, el trigger aborta y la transacción entera se deshace. Devuelve los registros.
  */
-async function insertRows(
+export async function insertRows(
   uow: Pick<UowCtx, 'tx' | 'clock' | 'touch'>,
   workspace: WorkspaceContext,
   rows: readonly PendingRow[],
@@ -373,7 +419,7 @@ async function insertRows(
 }
 
 /** Instantánea para la línea '*' del historial al crear. */
-function snapshot(r: TransactionRecord, values: FieldValues): Record<string, unknown> {
+export function snapshot(r: TransactionRecord, values: FieldValues): Record<string, unknown> {
   return {
     accountId: r.account_id,
     seq: Number(r.seq),
@@ -388,7 +434,7 @@ function snapshot(r: TransactionRecord, values: FieldValues): Record<string, unk
   };
 }
 
-function toTransactions(records: readonly TransactionRecord[], rows: readonly PendingRow[]): Transaction[] {
+export function toTransactions(records: readonly TransactionRecord[], rows: readonly PendingRow[]): Transaction[] {
   return records.map((r, i) => {
     const other = r.transfer_group_id === null ? undefined : records.find((o) => o.transfer_group_id === r.transfer_group_id && o.id !== r.id);
     return toTransaction(r, rows[i]!.values, other ? { accountId: other.account_id, transactionId: other.id, seq: Number(other.seq) } : null);
@@ -511,16 +557,8 @@ export async function insertBatch(
   }
   const accountIds = [...deltas.keys()].filter((id) => (deltas.get(id) ?? 0) < 0);
   if (accountIds.length > 0) {
-    const balances = await ctx.tx.all<{ account_id: string; b: number }>(
-      `SELECT account_id, SUM(CASE direction WHEN 'in' THEN amount_minor ELSE -amount_minor END) AS b
-       FROM transactions WHERE status = 'active' AND account_id IN (${accountIds.map(() => '?').join(', ')})
-       GROUP BY account_id`,
-      accountIds,
-    );
-    for (const b of balances) {
-      if ((deltas.get(b.account_id) ?? 0) < 0 && Number(b.b) < 0) {
-        ctx.warn({ code: 'negative_balance', accountId: b.account_id, balanceAfterMinor: Number(b.b) });
-      }
+    for (const b of await balancesOf(ctx.tx, accountIds)) {
+      for (const w of lowBalance(b.accountId, b.balanceMinor, b.reservedMinor)) ctx.warn(w);
     }
   }
 
@@ -535,7 +573,7 @@ export async function insertBatch(
 // ── Actualizaciones ──────────────────────────────────────────────────────────────────
 
 /** Escribe el estado `after` de un lado (y sus valores de campos que cambiaron). */
-async function writeEdits(
+export async function writeEdits(
   uow: Pick<UowCtx, 'tx' | 'touch'>,
   before: Transaction,
   after: Transaction,
@@ -583,6 +621,10 @@ async function writeEdits(
   uow.touch('transactions');
 }
 
+/** Los lados activos para avisar: un recibo dividido es una sola compra, con su total. */
+export const asOneLeg = (parts: readonly Transaction[]): Leg[] =>
+  parts.length === 0 ? [] : [{ ...asLeg(parts[0]!), amountMinor: sumAmountsOrThrow(parts.map((p) => p.amountMinor)) }];
+
 /** Un movimiento y, si es transferencia, su otro lado. */
 type Sides = { tx: Transaction; other: { tx: Transaction } | null };
 
@@ -597,7 +639,7 @@ function auditTarget(l: Sides): { entityType: 'transaction' | 'transfer'; entity
 const messageKey = (l: Sides, verb: 'create' | 'edit' | 'void' | 'restore') =>
   `audit.${l.tx.kind === 'transfer' ? 'transfer' : l.tx.kind === 'opening' ? 'opening' : 'tx'}.${verb}`;
 
-function auditParams(t: Transaction, extra: Record<string, unknown> = {}): Record<string, unknown> {
+export function auditParams(t: Transaction, extra: Record<string, unknown> = {}): Record<string, unknown> {
   return { seq: t.seq, kind: t.kind, amountMinor: t.amountMinor, description: t.description, date: t.date, ...extra };
 }
 
@@ -651,8 +693,10 @@ export function createTransactionsService(deps: CoreDeps): TransactionsService {
         sumAmountsOrThrow(afters.map((a) => a.amountMinor)) - sumAmountsOrThrow(befores.map((b) => b.amountMinor));
       await assertWorkspaceCapacity(ctx.tx, workspaceId, grown);
 
+      const active = afters.filter((a) => a.status === 'active');
+      const divided = isDivided(loaded);
       const item: WarnItem = {
-        legs: afters.filter((a) => a.status === 'active').map(asLeg),
+        legs: divided ? asOneLeg(active) : active.map(asLeg),
         previous: befores.flatMap(contributionOf),
         excludeIds: befores.map((b) => b.id),
       };
@@ -663,15 +707,20 @@ export function createTransactionsService(deps: CoreDeps): TransactionsService {
       });
       for (const w of warnings) ctx.warn(w);
 
-      for (const [i, b] of befores.entries()) await writeEdits(ctx, b, afters[i]!, now);
+      const touched = new Set(changes.map((c) => c.entityId));
+      for (const [i, b] of befores.entries()) if (touched.has(b.id)) await writeEdits(ctx, b, afters[i]!, now);
       const target = auditTarget(loaded);
+      // Cambiar la categoría de una parte es cosa de esa parte; lo demás le pasa a la compra entera.
+      const whole = divided && [...touched].some((x) => x !== id);
       await ctx.audit.record(ctx.tx, {
         workspaceId,
         action: verb,
         ...target,
         batchId: loaded.tx.batchId,
-        message: messageKey(loaded, verb),
-        params: auditParams(afters[0]!, params),
+        message: whole ? `audit.split.${verb}` : messageKey(loaded, verb),
+        params: whole
+          ? auditParams(afters[0]!, { ...params, amountMinor: sumAmountsOrThrow(afters.map((a) => a.amountMinor)), parts: livePartsOf(loaded.receipt!.members).length })
+          : auditParams(afters[0]!, params),
         changes,
       });
       const counterpart = loaded.tx.counterpart;
@@ -747,8 +796,13 @@ export function createTransactionsService(deps: CoreDeps): TransactionsService {
           }
           kind = p.kind;
         }
-        const rawValues = normalizeValues(p.values);
+        if (p.amountMinor !== undefined && p.amountMinor !== l.tx.amountMinor && isDivided(l)) {
+          throw new DomainError('split_mismatch', { reason: 'part', id });
+        }
         const afters = legsOf(l).map((b) => {
+          // De un recibo, las notas y los valores son de cada parte; en una transferencia, de los dos lados.
+          const own = l.receipt === null || b.id === id;
+          const rawValues = own ? normalizeValues(p.values) : {};
           const values: FieldValues = { ...b.values };
           for (const [fieldId, v] of Object.entries(rawValues)) {
             if (v === null) delete values[fieldId];
@@ -759,10 +813,10 @@ export function createTransactionsService(deps: CoreDeps): TransactionsService {
             ...b,
             kind,
             direction,
-            amountMinor: p.amountMinor ?? b.amountMinor,
+            amountMinor: own ? (p.amountMinor ?? b.amountMinor) : b.amountMinor,
             date: p.date ?? b.date,
             description: p.description !== undefined ? (typeof p.description === 'string' ? p.description.trim() : '') : b.description,
-            notes: p.notes !== undefined ? (p.notes ?? '').trim() : b.notes,
+            notes: own && p.notes !== undefined ? (p.notes ?? '').trim() : b.notes,
             values,
             updatedAt: now,
           };
@@ -777,7 +831,7 @@ export function createTransactionsService(deps: CoreDeps): TransactionsService {
       const why = typeof reason === 'string' && reason.trim() !== '' ? reason.trim() : null;
       return change(id, 'transactions.void', 'void', (l, _ws, now) => {
         if (l.tx.status === 'voided') throw new DomainError('already_voided', { id });
-        const afters = legsOf(l).map((b) => ({ ...b, status: 'voided' as const, voidReason: why, voidedAt: now, updatedAt: now }));
+        const afters = legsOf(l).map((b) => (b.status === 'voided' ? b : { ...b, status: 'voided' as const, voidReason: why, voidedAt: now, updatedAt: now }));
         return { afters, params: { reason: why } };
       });
     },
@@ -785,7 +839,10 @@ export function createTransactionsService(deps: CoreDeps): TransactionsService {
     async restore(id) {
       return change(id, 'transactions.restore', 'restore', (l, _ws, now) => {
         if (l.tx.status === 'active') throw new DomainError('not_voided', { id });
-        const afters = legsOf(l).map((b) => ({ ...b, status: 'active' as const, voidReason: null, voidedAt: null, updatedAt: now }));
+        if (isJoined(l, l.tx)) throw new DomainError('split_mismatch', { reason: 'joined', id });
+        const afters = legsOf(l).map((b) =>
+          b.status === 'active' || isJoined(l, b) ? b : { ...b, status: 'active' as const, voidReason: null, voidedAt: null, updatedAt: now },
+        );
         return { afters };
       });
     },
@@ -796,13 +853,13 @@ export function createTransactionsService(deps: CoreDeps): TransactionsService {
         const l = await loadOne(tx, id);
         if (l.tx.kind === 'opening') throw new DomainError('opening_exists', { accountId: l.tx.accountId, transactionId: id });
         const ws = await loadWorkspaceContext(tx, l.tx.workspaceId);
-        const values: FieldValues = {};
-        for (const [fieldId, v] of Object.entries(l.tx.values)) {
-          const field = ws.fields.get(fieldId);
-          if (!field || field.deactivated_at !== null) continue;
-          if (v.type === 'list' && ws.options.get(v.optionId)?.deactivated_at !== null) continue;
-          values[fieldId] = v;
-        }
+        const usable = (all: FieldValues): FieldValues =>
+          Object.fromEntries(
+            Object.entries(all).filter(
+              ([fieldId, v]) => ws.fields.get(fieldId)?.deactivated_at === null && (v.type !== 'list' || ws.options.get(v.optionId)?.deactivated_at === null),
+            ),
+          );
+        const values = usable(l.tx.values);
         const date = opts.date ?? deps.clock.today();
         const common = { amountMinor: l.tx.amountMinor, date, description: l.tx.description, notes: l.tx.notes, values };
         if (l.tx.kind === 'transfer') {
@@ -810,7 +867,12 @@ export function createTransactionsService(deps: CoreDeps): TransactionsService {
           const inn = l.tx.direction === 'in' ? l.tx : l.other!.tx;
           return { fromAccountId: out.accountId, toAccountId: inn.accountId, ...common } satisfies TransferDraft;
         }
-        return { accountId: l.tx.accountId, kind: l.tx.kind as 'income' | 'expense', ...common } satisfies TxDraft;
+        const single = { accountId: l.tx.accountId, kind: l.tx.kind as 'income' | 'expense', ...common } satisfies TxDraft;
+        if (!isDivided(l)) return single;
+        const parts = livePartsOf(l.receipt!.members).map((m) => ({ amountMinor: m.amountMinor, notes: m.notes, values: usable(m.values) }));
+        const [first, ...rest] = parts.map((p) => p.values);
+        const shared = Object.fromEntries(Object.entries(first!).filter(([fieldId, v]) => rest.every((o) => fieldValueEquals(o[fieldId], v))));
+        return { ...single, amountMinor: sumAmountsOrThrow(parts.map((p) => p.amountMinor)), notes: '', values: shared, parts } satisfies SplitDraft;
       });
     },
 
@@ -833,7 +895,7 @@ export function createTransactionsService(deps: CoreDeps): TransactionsService {
                ROW_NUMBER() OVER (PARTITION BY lower(t.description)
                                   ORDER BY t.date DESC, t.recorded_at DESC, t.id DESC) AS rn
              FROM transactions t
-             WHERE t.workspace_id = ? AND t.status = 'active'
+             WHERE t.workspace_id = ? AND t.status = 'active' AND ${receiptHeadSql('t')}
                AND t.kind IN (${kinds.map(() => '?').join(', ')})
                AND t.search_text LIKE ? ESCAPE '\\'
            ) WHERE rn = 1

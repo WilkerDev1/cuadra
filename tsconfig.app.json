@@ -21,5 +21,5 @@
     "noEmit": true
   },
   "include": ["src"],
-  "exclude": ["src/data/node/**", "src/test/**", "src/**/*.test.ts", "src/**/*.test.tsx"]
+  "exclude": ["src/data/node/**", "src/test/**", "src/**/*.test.ts", "src/**/*.testkit.ts", "src/**/*.test.tsx"]
 }

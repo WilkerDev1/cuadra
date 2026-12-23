@@ -25,6 +25,7 @@ import { insertSql, recordValues, type SignalReviewRecord } from '../sql/rows';
 import { normalizeSearch } from '../text';
 import type { Id, IsoDate, Mutation, Signal } from '../types';
 import { mutate, readTx, type CoreDeps } from '../uow';
+import { receiptHeadIdSql, receiptHeadSql, receiptMinorSql } from './receipts';
 import { assertMaxLength, MAX_NOTES_LENGTH } from './validation';
 import { requireWorkspace } from './workspaces';
 
@@ -45,9 +46,16 @@ type Subject = {
   id: string; account_id: string; seq: number; kind: string; direction: string; amount_minor: number; date: string;
   description: string; recorded_at: string; batch_id: string | null;
 };
-const SUBJECT = 't.id, t.account_id, t.seq, t.kind, t.direction, t.amount_minor, t.date, t.description, t.recorded_at, t.batch_id';
-/** Una transferencia son dos filas y una sola cosa que mirar: el lado de salida. */
-const ONE_SIDE = "(t.kind <> 'transfer' OR t.direction = 'out')";
+const columns = (amount: string) => `t.id, t.account_id, t.seq, t.kind, t.direction, ${amount} AS amount_minor, t.date, t.description, t.recorded_at, t.batch_id`;
+const ROW = columns('t.amount_minor');
+/** De una compra dividida se señala la compra: su primer movimiento con el total del recibo. */
+const SUBJECT = columns(receiptMinorSql('t'));
+/** Una transferencia son dos filas y una sola cosa que mirar: el lado de salida. Una compra dividida, también una. */
+const ONE_THING = `(t.kind <> 'transfer' OR t.direction = 'out') AND ${receiptHeadSql('t')}`;
+/** Cuánto cambió el monto de un recibo en una acción. Repartirlo de otra manera da cero. */
+const DELTA = `SUM(CASE c.path WHEN 'amount_minor' THEN CAST(c.new_value AS INTEGER) - CAST(c.old_value AS INTEGER)
+  WHEN '*' THEN CAST(c.new_value ->> '$.amountMinor' AS INTEGER) ELSE 0 END)`;
+const AMOUNT_LINES = "(c.path = 'amount_minor' OR (c.path = '*' AND l.entity_type = 'split'))";
 /** Lo que trae una importación o los datos de ejemplo tiene por fuerza fechas de antes. */
 const BY_HAND = "NOT EXISTS (SELECT 1 FROM batches b WHERE b.id = t.batch_id AND b.source IN ('import', 'demo'))";
 
@@ -75,7 +83,7 @@ async function backdated(tx: SqlExecutor, ws: Id): Promise<Signal[]> {
   // julianday acota en UTC con un día de margen; el día local exacto se mira después.
   const rows = await tx.all<Subject & { account_created: string }>(
     `SELECT ${SUBJECT}, a.created_at AS account_created FROM transactions t JOIN accounts a ON a.id = t.account_id
-     WHERE t.workspace_id = ? AND t.status = 'active' AND t.kind <> 'opening' AND ${ONE_SIDE}
+     WHERE t.workspace_id = ? AND t.status = 'active' AND t.kind <> 'opening' AND ${ONE_THING}
        AND julianday(t.recorded_at) - julianday(t.date) >= ${BACKDATED_DAYS - 1}
        AND julianday(t.recorded_at) - julianday(a.created_at) >= ${SETUP_DAYS} AND ${BY_HAND}
      ORDER BY t.date, t.id`,
@@ -94,15 +102,15 @@ async function backdated(tx: SqlExecutor, ws: Id): Promise<Signal[]> {
 async function lowered(tx: SqlExecutor, ws: Id): Promise<Signal[]> {
   // El primer valor que tuvo y la última vez que cambió: rebajar en varios pasos es lo mismo que de una.
   const rows = await tx.all<Subject & { original: number; at: string }>(
-    `SELECT ${SUBJECT}, e.original, e.at FROM (
-       SELECT c.entity_id AS id, CAST(FIRST_VALUE(c.old_value) OVER w AS INTEGER) AS original, l.at AS at,
-         ROW_NUMBER() OVER (PARTITION BY c.entity_id ORDER BY l.at DESC, l.id DESC) AS last
-       FROM audit_log l JOIN audit_log_changes c ON c.action_id = l.id
-       WHERE l.workspace_id = :ws AND l.action = 'edit' AND c.path = 'amount_minor'
-       WINDOW w AS (PARTITION BY c.entity_id ORDER BY l.at, l.id)
-     ) e JOIN transactions t ON t.id = e.id
-     WHERE e.last = 1 AND t.status = 'active' AND t.kind <> 'opening' AND ${ONE_SIDE}
-       AND t.amount_minor <= e.original * (1 - ${LOWERED_MIN_SHARE}) ORDER BY t.date, t.id`,
+    `SELECT s.*, s.amount_minor - s.change AS original FROM (
+       SELECT ${SUBJECT}, e.change, e.at FROM (
+         SELECT id, SUM(delta) AS change, MAX(at) AS at FROM (
+           SELECT ${receiptHeadIdSql('c.entity_id')} AS id, l.at, ${DELTA} AS delta
+           FROM audit_log l JOIN audit_log_changes c ON c.action_id = l.id
+           WHERE l.workspace_id = :ws AND l.action = 'edit' AND ${AMOUNT_LINES} GROUP BY l.id, 1
+         ) WHERE delta <> 0 GROUP BY id
+       ) e JOIN transactions t ON t.id = e.id WHERE t.status = 'active' AND t.kind <> 'opening' AND ${ONE_THING}
+     ) s WHERE s.change < 0 AND s.amount_minor <= (s.amount_minor - s.change) * (1 - ${LOWERED_MIN_SHARE}) ORDER BY s.date, s.id`,
     { ws },
   );
   return rows
@@ -119,7 +127,7 @@ async function lowered(tx: SqlExecutor, ws: Id): Promise<Signal[]> {
 async function lateVoid(tx: SqlExecutor, ws: Id): Promise<Signal[]> {
   const rows = await tx.all<Subject & { voided_at: string; void_reason: string | null; voided_with_batch: number }>(
     `SELECT ${SUBJECT}, t.voided_at, t.void_reason, t.voided_with_batch FROM transactions t
-     WHERE t.workspace_id = ? AND t.status = 'voided' AND t.kind <> 'opening' AND ${ONE_SIDE}
+     WHERE t.workspace_id = ? AND t.status = 'voided' AND t.kind <> 'opening' AND ${ONE_THING}
        AND julianday(t.voided_at) - julianday(t.recorded_at) >= ${LATE_VOID_DAYS} ORDER BY t.date, t.id`,
     [ws],
   );
@@ -141,11 +149,11 @@ async function changedAfterCount(tx: SqlExecutor, ws: Id): Promise<Signal[]> {
   // Cambios de algo que ya entraba en el saldo contado, con el arqueo inmediatamente anterior al cambio.
   const changes = await tx.all<Subject & { status: string; at: string; action: string; count_id: string; count_date: string; old_date: string | null }>(
     `SELECT ${SUBJECT}, t.status, x.at, x.action, k.id AS count_id, k.date AS count_date, x.old_date FROM (
-       SELECT c.entity_id AS id, l.at, l.id AS action_id, l.action, MAX(CASE WHEN c.path = 'date' THEN c.old_value ->> '$' END) AS old_date
+       SELECT ${receiptHeadIdSql('c.entity_id')} AS id, l.at, l.id AS action_id, l.action, MAX(CASE WHEN c.path = 'date' THEN c.old_value ->> '$' END) AS old_date
        FROM audit_log l JOIN audit_log_changes c ON c.action_id = l.id
        WHERE l.workspace_id = :ws AND l.action IN ('edit', 'void', 'restore', 'batch_void', 'batch_restore')
-         AND c.path IN ('amount_minor', 'date', 'kind', 'direction', 'status')
-       GROUP BY l.id, c.entity_id
+         AND (c.path IN ('date', 'kind', 'direction', 'status') OR ${AMOUNT_LINES})
+       GROUP BY l.id, 1 HAVING l.entity_type IS NOT 'split' OR ${DELTA} <> 0
      ) x JOIN transactions t ON t.id = x.id
        JOIN cash_counts k ON k.id = (SELECT y.id FROM cash_counts y WHERE y.account_id = t.account_id AND y.created_at < x.at ORDER BY y.created_at DESC, y.id DESC LIMIT 1)
      WHERE t.recorded_at < k.created_at AND min(t.date, COALESCE(x.old_date, t.date)) <= k.date
@@ -168,7 +176,7 @@ async function changedAfterCount(tx: SqlExecutor, ws: Id): Promise<Signal[]> {
   const added = await tx.all<Subject & { status: string; count_id: string; count_date: string }>(
     `SELECT ${SUBJECT}, t.status, k.id AS count_id, k.date AS count_date FROM transactions t
      JOIN cash_counts k ON k.id = (SELECT y.id FROM cash_counts y WHERE y.account_id = t.account_id AND y.created_at < t.recorded_at ORDER BY y.created_at DESC, y.id DESC LIMIT 1)
-     WHERE t.workspace_id = :ws AND t.status = 'active' AND t.kind <> 'opening' AND ${BY_HAND}
+     WHERE t.workspace_id = :ws AND t.status = 'active' AND t.kind <> 'opening' AND ${receiptHeadSql('t')} AND ${BY_HAND}
        AND julianday(k.date) - julianday(t.date) > ${COUNT_GRACE_DAYS} ORDER BY t.date, t.id`,
     { ws },
   );
@@ -197,7 +205,7 @@ async function unusual(tx: SqlExecutor, ws: Id): Promise<Signal[]> {
     const range = unusualAmounts(JSON.parse(g.amounts) as number[]);
     if (range === null || range.unusual.size === 0) continue;
     const rows = await tx.all<Subject>(
-      `SELECT ${SUBJECT} FROM transaction_field_values v JOIN transactions t ON t.id = v.transaction_id
+      `SELECT ${ROW} FROM transaction_field_values v JOIN transactions t ON t.id = v.transaction_id
        WHERE v.value_option_id = ? AND t.direction = ? AND t.status = 'active' AND t.kind IN ('income', 'expense')
          AND t.amount_minor IN (SELECT value FROM json_each(?)) ORDER BY t.date, t.id`,
       [g.option_id, g.direction, JSON.stringify([...range.unusual])],
@@ -216,11 +224,12 @@ async function unusual(tx: SqlExecutor, ws: Id): Promise<Signal[]> {
 
 async function duplicates(tx: SqlExecutor, ws: Id): Promise<Signal[]> {
   const rows = await tx.all<Subject & { reference: string | null }>(
-    `SELECT ${SUBJECT},
+    `SELECT ${ROW},
        (SELECT group_concat(COALESCE(v.value_text, v.value_number), ' ') FROM transaction_field_values v JOIN fields f ON f.id = v.field_id
         WHERE v.transaction_id = t.id AND f.role = 'reference') AS reference
-     FROM (SELECT t.*, LAG(t.date) OVER w AS prev, LEAD(t.date) OVER w AS next FROM transactions t
-           WHERE t.workspace_id = ? AND t.status = 'active' AND t.kind <> 'opening' AND t.amount_minor > 0 AND ${ONE_SIDE}
+     FROM (SELECT t.*, LAG(t.date) OVER w AS prev, LEAD(t.date) OVER w AS next FROM (
+             SELECT ${SUBJECT} FROM transactions t WHERE t.workspace_id = ? AND t.status = 'active' AND t.kind <> 'opening' AND ${ONE_THING}
+           ) t WHERE t.amount_minor > 0
            WINDOW w AS (PARTITION BY t.account_id, t.direction, t.amount_minor ORDER BY t.date)) t
      WHERE julianday(t.date) - julianday(t.prev) <= ${DUPLICATE_DAYS} OR julianday(t.next) - julianday(t.date) <= ${DUPLICATE_DAYS}`,
     [ws],
@@ -238,8 +247,8 @@ async function duplicates(tx: SqlExecutor, ws: Id): Promise<Signal[]> {
   const spread = pairs.filter((p) => p.days > 0);
   const habits = new Map(
     (spread.length === 0 ? [] : await tx.all<{ account_id: string; description: string; n: number; first: string; last: string }>(
-      `SELECT account_id, description, COUNT(*) AS n, MIN(date) AS first, MAX(date) AS last FROM transactions
-       WHERE workspace_id = ? AND status = 'active' AND description IN (SELECT value FROM json_each(?)) GROUP BY account_id, description`,
+      `SELECT account_id, description, COUNT(*) AS n, MIN(date) AS first, MAX(date) AS last FROM transactions t
+       WHERE workspace_id = ? AND status = 'active' AND ${receiptHeadSql('t')} AND description IN (SELECT value FROM json_each(?)) GROUP BY account_id, description`,
       [ws, JSON.stringify([...new Set(spread.map((p) => p.later.description))])],
     )).map((h) => [`${h.account_id}:${h.description}`, isRoutine(h.n, diffDays(h.first, h.last))]),
   );

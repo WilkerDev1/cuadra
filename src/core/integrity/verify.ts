@@ -13,6 +13,8 @@ import {
   type AuditSealRecord,
   type CashCountRecord,
   type FieldValueRecord,
+  type JournalEntryRecord,
+  type FilingRecord,
   type PeriodClosingRecord,
   type TransactionRecord,
   type TransactionTaxRecord,
@@ -260,6 +262,56 @@ async function checkCounts(tx: SqlExecutor, workspaceId: Id, problems: ProblemSi
   for (const cashCountId of copies.keys()) problems.add({ code: 'count_changed', cashCountId });
 }
 
+/**
+ * Asientos de ajuste. Su contenido no cambia nunca y anularlos deja rastro, así que cada uno tiene que ser igual a la
+ * copia que guardó el historial. Con ella delante, un asiento descuadrado solo puede venir de fuera.
+ */
+async function checkJournals(tx: SqlExecutor, workspaceId: Id, problems: ProblemSink): Promise<void> {
+  const rows = await tx.all<JournalEntryRecord & { lines: string }>(
+    `SELECT ${selectColumns('journal_entries', 'j')},
+       (SELECT json_group_array(json_array(l.ord, l.ledger_account_id, l.debit_minor, l.credit_minor, l.note) ORDER BY l.ord) FROM journal_lines l WHERE l.entry_id = j.id) AS lines
+     FROM journal_entries j WHERE j.workspace_id = ? ORDER BY j.number`,
+    [workspaceId],
+  );
+  const recorded = await tx.all<{ id: string; path: string; copy: string | null }>(
+    `SELECT a.entity_id AS id, c.path, c.new_value AS copy FROM audit_log a CROSS JOIN audit_log_changes c ON c.action_id = a.id AND c.entity_id = a.entity_id
+     WHERE a.workspace_id = ? AND a.action = 'journal' AND a.entity_type = 'journal_entry' AND c.path IN ('*', 'voided')`,
+    [workspaceId],
+  );
+  const copies = new Map<Id, Record<string, unknown>>();
+  // Los dos trozos suman la fila: lo que se creó y, si se anuló, cuándo y por qué.
+  for (const r of [...recorded].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))) copies.set(r.id, { ...copies.get(r.id), ...parse<Record<string, unknown>>(r.copy) });
+  for (const row of rows) {
+    const copy = copies.get(row.id);
+    copies.delete(row.id);
+    const same = copy !== undefined && COLUMNS.journal_entries.every((c) => copy[c] === row[c]) && JSON.stringify(copy['lines']) === row.lines;
+    if (!same) problems.add({ code: 'journal_changed', journalEntryId: row.id });
+  }
+  for (const journalEntryId of copies.keys()) problems.add({ code: 'journal_changed', journalEntryId });
+}
+
+/**
+ * Lo presentado: lo firma alguien, así que se compara con la copia que lleva su acción ('file' sobre 'filing', con la
+ * fila entera en '*'). Anularlo es otra acción ('void'); el resto de la fila no cambia nunca.
+ */
+async function checkFilings(tx: SqlExecutor, workspaceId: Id, problems: ProblemSink): Promise<void> {
+  const rows = await tx.all<FilingRecord>(`SELECT ${selectColumns('filings')} FROM filings WHERE workspace_id = ? ORDER BY created_at, id`, [workspaceId]);
+  const history = await tx.all<{ action: string; id: string; copy: string | null }>(
+    `SELECT a.action, a.entity_id AS id, (SELECT c.new_value FROM audit_log_changes c WHERE c.action_id = a.id AND c.path = '*') AS copy
+     FROM audit_log a WHERE a.workspace_id = ? AND a.entity_type = 'filing' AND a.action IN ('file', 'void')`,
+    [workspaceId],
+  );
+  const copies = new Map(history.filter((h) => h.action === 'file').map((h) => [h.id, parse<Record<string, SqlValue>>(h.copy)]));
+  const voided = new Set(history.filter((h) => h.action === 'void').map((h) => h.id));
+  for (const row of rows) {
+    const copy = copies.get(row.id);
+    copies.delete(row.id);
+    const faithful = copy && COLUMNS.filings.every((c) => c === 'voided_at' || c === 'void_reason' || copy[c] === row[c]);
+    if (!faithful || voided.has(row.id) !== (row.voided_at !== null)) problems.add({ code: 'filing_changed', filingId: row.id });
+  }
+  for (const filingId of copies.keys()) problems.add({ code: 'filing_changed', filingId });
+}
+
 /** El desglose es JSON dentro de JSON: se compara por contenido. */
 const sameBreakdown = (a: SqlValue | undefined, b: string | null): boolean =>
   JSON.stringify(parse(a as string | null)) === JSON.stringify(parse(b));
@@ -287,6 +339,8 @@ const FINGERPRINT_TABLES = [
   'schedule_occurrences', 'period_closings', 'cash_counts', 'contacts', 'taxes', 'invoices', 'invoice_lines',
   'invoice_payments', 'statements', 'statement_lines', 'statement_items', 'ledger_accounts', 'ledger_links',
   'journal_entries', 'journal_lines', 'budget_lines', 'goals', 'goal_moves', 'attachments', 'transaction_groups',
+  'option_taxes', 'option_fiscal', 'debt_entry_taxes', 'fiscal_profiles', 'vouchers', 'voucher_links', 'fiscal_sequences',
+  'filings', 'ledger_notes',
 ] as const;
 const COSMETIC = new Set(['color', 'icon', 'sort_order', 'show_in_list', 'updated_at']);
 const PARENT: Partial<Record<(typeof FINGERPRINT_TABLES)[number], string>> = {
@@ -301,14 +355,20 @@ const PARENT: Partial<Record<(typeof FINGERPRINT_TABLES)[number], string>> = {
   journal_lines: 'entry_id IN (SELECT id FROM journal_entries WHERE workspace_id = ?)',
   goal_moves: 'goal_id IN (SELECT id FROM goals WHERE workspace_id = ?)',
   transaction_groups: 'transaction_id IN (SELECT id FROM transactions WHERE workspace_id = ?)',
+  option_taxes: 'tax_id IN (SELECT id FROM taxes WHERE workspace_id = ?)',
+  option_fiscal: 'option_id IN (SELECT o.id FROM field_options o JOIN fields f ON f.id = o.field_id WHERE f.workspace_id = ?)',
+  debt_entry_taxes: 'tax_id IN (SELECT id FROM taxes WHERE workspace_id = ?)',
+  voucher_links: 'voucher_id IN (SELECT id FROM vouchers WHERE workspace_id = ?)',
+  ledger_notes: 'ledger_account_id IN (SELECT id FROM ledger_accounts WHERE workspace_id = ?)',
 };
 
 /**
  * Huella corta del libro, para comparar dos dispositivos o un respaldo restaurado leyéndola en voz alta. Cubre lo
  * que hay ahora: moneda, cuentas, campos y opciones, todos los movimientos (también anulados) con sus números y
  * valores e impuestos, deudas, fijos, cierres, arqueos y contabilidad (facturas, conciliaciones, asientos, fotos por
- * su huella). No cubre lo que es de cada equipo (colores, orden, vistas, ajustes,
- * contraseña) ni el historial: imprimir un informe deja una acción, y eso no hace distintos dos libros iguales. Un
+ * su huella; perfil fiscal, comprobantes y lo presentado). No cubre lo que es de cada equipo (colores, orden, vistas,
+ * ajustes, contraseña), ni las preguntas del contador (hablan del libro, no lo cambian), ni el historial: imprimir un
+ * informe deja una acción, y eso no hace distintos dos libros iguales. Un
  * espacio importado estrena ids, así que su huella no es la del original. Son 40 bits: basta para notar una
  * diferencia, no para resistir a quien busque a propósito dos libros con la misma.
  */
@@ -316,8 +376,10 @@ async function fingerprintOf(tx: SqlExecutor, workspaceId: Id, current: Readonly
   const parts: unknown[] = [1, await tx.get('SELECT id, name, currency_code, minor_digits FROM workspaces WHERE id = ?', [workspaceId])];
   for (const table of FINGERPRINT_TABLES) {
     const columns = COLUMNS[table].filter((c) => !COSMETIC.has(c));
+    // Las claves van delante y la más larga tiene cuatro columnas: el orden no depende de cómo se guardaron.
+    const order = columns.slice(0, 4).map((_, i) => i + 1).join(', ');
     const rows = await tx.all(
-      `SELECT ${columns.join(', ')} FROM ${table} WHERE ${PARENT[table] ?? 'workspace_id = ?'} ORDER BY 1, 2, 3`, [workspaceId]);
+      `SELECT ${columns.join(', ')} FROM ${table} WHERE ${PARENT[table] ?? 'workspace_id = ?'} ORDER BY ${order}`, [workspaceId]);
     // Una tabla vacía no cuenta: así, una tabla nueva no cambia la huella de los libros que no la usan.
     if (rows.length > 0) parts.push([table, rows.map((r) => columns.map((c) => r[c] ?? null))]);
   }
@@ -380,6 +442,8 @@ async function attempt(driver: SqlDriver, clock: Clock, workspaceId: Id | null, 
       await checkSeq(tx, workspaceId, problems);
       await checkClosings(tx, workspaceId, problems);
       await checkCounts(tx, workspaceId, problems);
+      await checkJournals(tx, workspaceId, problems);
+      await checkFilings(tx, workspaceId, problems);
       await checkCodes(tx, workspaceId, problems);
     }
     // La cadena cubre desde que se activó sobre datos previos; si nació con el espacio, desde el principio.

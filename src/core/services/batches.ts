@@ -10,6 +10,7 @@ import type { SqlExecutor } from '../ports';
 import { selectColumns, toBatch, type BatchRecord } from '../sql/rows';
 import type { Batch, FieldValues, Id, IsoDate, Minor, Mutation, Warning } from '../types';
 import { mutate, readTx, type CoreDeps } from '../uow';
+import { receiptHeadSql } from './receipts';
 import { insertBatch, type TxDraft } from './transactions';
 import {
   assertAccount,
@@ -166,14 +167,14 @@ async function parseCapture(tx: SqlExecutor, deps: Pick<CoreDeps, 'locale'>, inp
 
 // ── Lectura de lotes ─────────────────────────────────────────────────────────────────
 
-/** Conteos lógicos: una transferencia cuenta como un movimiento. */
+/** Conteos lógicos: una transferencia o una compra dividida cuentan como un movimiento. */
 const BATCH_SELECT = `SELECT ${selectColumns('batches', 'b')},
   (SELECT COUNT(DISTINCT COALESCE(t.transfer_group_id, t.id)) FROM transactions t
-     WHERE t.batch_id = b.id AND t.status = 'active') AS active_count,
+     WHERE t.batch_id = b.id AND t.status = 'active' AND ${receiptHeadSql('t')}) AS active_count,
   (SELECT COUNT(DISTINCT COALESCE(t.transfer_group_id, t.id)) FROM transactions t
-     WHERE t.batch_id = b.id AND t.status = 'voided') AS voided_count,
+     WHERE t.batch_id = b.id AND t.status = 'voided' AND ${receiptHeadSql('t')}) AS voided_count,
   (SELECT COUNT(DISTINCT COALESCE(t.transfer_group_id, t.id)) FROM transactions t
-     WHERE t.batch_id = b.id AND t.status = 'voided' AND t.voided_with_batch = 1) AS restorable_count
+     WHERE t.batch_id = b.id AND t.status = 'voided' AND t.voided_with_batch = 1 AND ${receiptHeadSql('t')}) AS restorable_count
   FROM batches b`;
 
 type BatchRow = BatchRecord & { active_count: number; voided_count: number; restorable_count: number };
@@ -190,7 +191,9 @@ async function workspaceOfBatch(ex: Pick<SqlExecutor, 'get'>, id: Id): Promise<I
   return r.workspace_id;
 }
 
-type BatchTxRow = { id: string; account_id: string; direction: 'in' | 'out'; amount_minor: number; date: IsoDate; transfer_group_id: string | null };
+type BatchTxRow = { id: string; account_id: string; direction: 'in' | 'out'; amount_minor: number; date: IsoDate; group_id: string | null };
+/** Lo que va junto: los dos lados de una transferencia o las partes de una compra. */
+const TOGETHER = 'COALESCE(transfer_group_id, (SELECT g.group_id FROM transaction_groups g WHERE g.transaction_id = transactions.id)) AS group_id';
 
 /** Lado mínimo para calcular el saldo tras restaurar (solo cuenta, sentido y monto importan). */
 const restoredLeg = (r: BatchTxRow): Leg => ({
@@ -204,7 +207,7 @@ const restoredLeg = (r: BatchTxRow): Leg => ({
   values: {},
 });
 
-const logicalCount = (rows: readonly BatchTxRow[]) => new Set(rows.map((r) => r.transfer_group_id ?? r.id)).size;
+const logicalCount = (rows: readonly BatchTxRow[]) => new Set(rows.map((r) => r.group_id ?? r.id)).size;
 
 // ── Servicio ─────────────────────────────────────────────────────────────────────────
 
@@ -308,7 +311,7 @@ export function createBatchesService(deps: CoreDeps): BatchesService {
       return mutate(deps, workspaceId, 'batches.void', async (ctx) => {
         const batch = await loadBatch(ctx.tx, id);
         const rows = await ctx.tx.all<BatchTxRow>(
-          `SELECT id, account_id, direction, amount_minor, date, transfer_group_id FROM transactions
+          `SELECT id, account_id, direction, amount_minor, date, ${TOGETHER} FROM transactions
            WHERE batch_id = ? AND status = 'active' ORDER BY account_id, seq`,
           [id],
         );
@@ -348,7 +351,7 @@ export function createBatchesService(deps: CoreDeps): BatchesService {
       return mutate(deps, workspaceId, 'batches.restore', async (ctx) => {
         const batch = await loadBatch(ctx.tx, id);
         const rows = await ctx.tx.all<BatchTxRow>(
-          `SELECT id, account_id, direction, amount_minor, date, transfer_group_id FROM transactions
+          `SELECT id, account_id, direction, amount_minor, date, ${TOGETHER} FROM transactions
            WHERE batch_id = ? AND status = 'voided' AND voided_with_batch = 1 ORDER BY account_id, seq`,
           [id],
         );
