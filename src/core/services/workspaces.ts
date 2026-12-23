@@ -165,6 +165,11 @@ const PURGE_STATEMENTS: readonly string[] = [
   'DELETE FROM workspaces WHERE id = :ws',
 ];
 
+/** Borra todas las filas de un espacio. Solo en modo mantenimiento; quien llama deja constancia en el historial. */
+export async function purgeRows(tx: SqlExecutor, id: Id): Promise<void> {
+  for (const sql of PURGE_STATEMENTS) await tx.run(sql, { ws: id });
+}
+
 // ── Servicio ─────────────────────────────────────────────────────────────────────────
 
 export function createWorkspacesService(deps: CoreDeps): WorkspacesService {
@@ -349,7 +354,7 @@ export function createWorkspacesService(deps: CoreDeps): WorkspacesService {
           JSON.stringify({ reason: 'workspace_purge', workspaceId: id }),
           now,
         ]);
-        for (const sql of PURGE_STATEMENTS) await ctx.tx.run(sql, { ws: id });
+        await purgeRows(ctx.tx, id);
         await ctx.tx.run(
           "UPDATE settings SET value = 'null', updated_at = ? WHERE scope_id = '' AND key = 'workspace.lastOpened' AND value = ?",
           [now, JSON.stringify(id)],

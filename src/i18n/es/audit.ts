@@ -31,6 +31,16 @@ export default {
   'audit.backup.restore': 'Se restauró un respaldo del {backupCreatedAt}',
   'audit.workspace.import': 'Se importó el espacio «{sourceName}» desde un respaldo como «{name}»',
 
+  // ── Contador ──
+  'audit.question.ask': 'Se preguntó: {text}',
+  'audit.question.answer': 'Se contestó «{text}»: {answer}',
+  'audit.question.close': '{count, plural, one {Se cerró una pregunta} other {Se cerraron # preguntas}}',
+  'audit.question.reopen': 'Se volvió a abrir una pregunta',
+  'audit.review.open': 'Se abrió el libro de «{name}» para revisarlo',
+  'audit.review.renew': 'Llegó un libro más nuevo de «{name}»',
+  'audit.review.reapply': '{count, plural, one {Llegó un libro más nuevo y se volvió a poner # cambio} other {Llegó un libro más nuevo y se volvieron a poner # cambios}}',
+  'audit.review.apply': '{applied, plural, =0 {Se revisó lo que devolvió {from} sin aplicar nada} one {Se aplicó # cambio de {from}} other {Se aplicaron # cambios de {from}}}',
+
   // ── Espacios ──
   'audit.workspace.create': 'Se creó el espacio «{name}»',
   'audit.workspace.edit': 'Se cambió la configuración del espacio «{name}»',

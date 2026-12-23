@@ -21,7 +21,9 @@ import { createGoalsService, type GoalsService } from './services/goals';
 import { createImportCsvService, type ImportCsvService } from './services/importCsv';
 import { createIntegrityService, type IntegrityService } from './services/integrity';
 import { createQueriesService, type QueriesService } from './services/queries';
+import { createQuestionsService, type QuestionsService } from './services/questions';
 import { createReportsService, type ReportsService } from './services/reports';
+import { createReviewsService, type ReviewsService } from './services/reviews';
 import { createSchedulesService, type SchedulesService } from './services/schedules';
 import { createSettingsService, type SettingsService } from './services/settings';
 import { createSignalsService, type SignalsService } from './services/signals';
@@ -69,6 +71,10 @@ export interface Cuadra {
   readonly settings: SettingsService;
   readonly templates: TemplatesService;
   readonly backup: BackupService;
+  /** Lo que el contador pregunta sobre un movimiento y lo que le contestan. */
+  readonly questions: QuestionsService;
+  /** Abrir el libro de un cliente como copia, devolverle propuestas y, en su lado, aceptarlas. */
+  readonly reviews: ReviewsService;
   readonly importCsv: ImportCsvService;
   readonly demo: DemoService;
   /** Lo que se repite: fijos, agenda y registro de lo que vence. */
@@ -106,6 +112,12 @@ export function createCuadra(deps: CuadraDeps): Cuadra {
   };
   const iterations = deps.pbkdf2Iterations;
   const reports = createReportsService(core);
+  const backup = createBackupService(core, {
+    ...(deps.appVersion === undefined ? {} : { appVersion: deps.appVersion }),
+    ...(deps.backupAutoCopy === undefined ? {} : { autoCopy: deps.backupAutoCopy }),
+    ...(deps.schemaVersion === undefined || deps.schemaVersion === 0 ? {} : { schemaVersion: deps.schemaVersion }),
+    ...(iterations === undefined ? {} : { encryption: { iterations } }),
+  });
   const signals = createSignalsService(core);
   return {
     workspaces: createWorkspacesService(core),
@@ -121,12 +133,9 @@ export function createCuadra(deps: CuadraDeps): Cuadra {
     auth: createAuthService(core, iterations === undefined ? {} : { hashIterations: iterations, encryptionIterations: iterations }),
     settings: createSettingsService(core),
     templates: createTemplatesService(core),
-    backup: createBackupService(core, {
-      ...(deps.appVersion === undefined ? {} : { appVersion: deps.appVersion }),
-      ...(deps.backupAutoCopy === undefined ? {} : { autoCopy: deps.backupAutoCopy }),
-      ...(deps.schemaVersion === undefined || deps.schemaVersion === 0 ? {} : { schemaVersion: deps.schemaVersion }),
-      ...(iterations === undefined ? {} : { encryption: { iterations } }),
-    }),
+    backup,
+    questions: createQuestionsService(core),
+    reviews: createReviewsService(core, backup, iterations === undefined ? {} : { encryption: { iterations } }),
     importCsv: createImportCsvService(core),
     demo: createDemoService(core),
     schedules: createSchedulesService(core),
@@ -320,7 +329,31 @@ export type {
   HomeData,
   QueriesService,
 } from './services/queries';
+export { MAX_QUESTION_MOVEMENTS, questionState, type Question, type QuestionAnswer, type QuestionsService, type QuestionState } from './services/questions';
+export { MAX_ANSWER_LENGTH, MAX_QUESTION_LENGTH } from './review/parse';
+export type { MovementRef } from './review/types';
 export type { ReportDocument, ReportRecipe, ReportsService } from './services/reports';
+export type {
+  BookCheck,
+  BookCopy,
+  ChainPoint,
+  FileKind,
+  NotReturned,
+  OpenedBook,
+  Proposal,
+  ProposalLine,
+  ProposalState,
+  ReviewDecisions,
+  ReviewDraft,
+  ReviewExport,
+  ReviewFile,
+  ReviewOp,
+  ReviewOption,
+  ReviewOutcome,
+  ReviewPreview,
+  ReviewQuestion,
+  ReviewsService,
+} from './services/reviews';
 export type { ScheduleSuggestion, SuggestedPattern } from './services/schedule-suggest';
 export { MAX_AUTO_POSTS } from './services/schedules';
 export type {

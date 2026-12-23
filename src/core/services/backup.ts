@@ -252,6 +252,10 @@ export interface BackupService {
   markVerified(at?: Timestamp): Promise<void>;
   /** Sin escribir nada. Un respaldo cifrado sin contraseña da ok:false, encrypted:true, password_required. */
   inspect(text: string, opts?: { password?: string }): Promise<BackupInspection>;
+  /** El archivo leído, comprobado y subido a la versión actual. Lanza lo mismo que `inspect` dice en `error`. */
+  read(text: string, opts?: { password?: string }): Promise<BackupFile>;
+  /** Copia de todo lo que hay ahora, antes de cambiar algo por el contenido de un archivo. `keep` va dentro de esa transacción. */
+  copyBefore(): Promise<{ name: string; storedIn: 'external' | 'database'; keep(tx: SqlExecutor): Promise<void> }>;
   /** F-87: reemplaza TODO. Antes guarda copia automática (destino externo o, si no hay, dentro de la BD). */
   restoreAll(
     text: string,
@@ -528,7 +532,7 @@ function stamp(at: Date): string {
 
 // ── Modo mantenimiento ───────────────────────────────────────────────────────────────
 
-async function enterMaintenance(tx: SqlExecutor, now: string): Promise<void> {
+export async function enterMaintenance(tx: SqlExecutor, now: string): Promise<void> {
   await tx.run(
     `INSERT INTO settings (scope_id, key, value, updated_at) VALUES ('', ?, 'true', ?)
      ON CONFLICT (scope_id, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
@@ -608,7 +612,7 @@ async function assertLedgerIntegrity(tx: SqlExecutor, workspaceIds: readonly Id[
   }
 }
 
-async function leaveMaintenance(tx: SqlExecutor, workspaceIds: readonly Id[] | null): Promise<void> {
+export async function leaveMaintenance(tx: SqlExecutor, workspaceIds: readonly Id[] | null): Promise<void> {
   const fk = await tx.all('PRAGMA foreign_key_check');
   if (fk.length > 0) throw invalid('foreign_keys', { violations: fk.slice(0, 5) });
   await assertLedgerIntegrity(tx, workspaceIds);
@@ -621,7 +625,7 @@ async function leaveMaintenance(tx: SqlExecutor, workspaceIds: readonly Id[] | n
  */
 const ROWS_PER_INSERT = 200;
 
-async function insertRows(tx: SqlExecutor, table: BackupTable, t: { columns: string[]; rows: SqlValue[][] }): Promise<void> {
+export async function insertRows(tx: SqlExecutor, table: BackupTable, t: { columns: string[]; rows: SqlValue[][] }): Promise<void> {
   if (t.rows.length === 0) return;
   const known = COLUMNS[table] as readonly string[];
   for (const c of t.columns) if (!known.includes(c)) throw invalid('unknown_column', { table, column: c });
@@ -812,8 +816,14 @@ function createRemapper(map: ReadonlyMap<string, string>) {
   return { str, json };
 }
 
-/** Filas del espacio `ws` dentro de un respaldo (sea de todo o de un espacio). */
-function rowsOfWorkspace(file: BackupFile, ws: Id): Record<BackupTable, { columns: string[]; rows: SqlValue[][] }> {
+/** Ajuste de un espacio que es una copia del libro de un cliente (services/reviews.ts). Es de este equipo: importar no lo trae. */
+export const COPY_KEY = 'review.copy';
+
+/**
+ * Filas del espacio `ws` dentro de un respaldo (sea de todo o de un espacio). Con `chain`, también su cadena, sus
+ * sellos y sus códigos: solo valen si entran con los mismos ids.
+ */
+export function rowsOfWorkspace(file: BackupFile, ws: Id, opts: { chain?: boolean } = {}): Record<BackupTable, { columns: string[]; rows: SqlValue[][] }> {
   const t = file.tables;
   const pick = (table: BackupTable, keep: (row: SqlValue[]) => boolean) => ({
     columns: [...t[table].columns],
@@ -860,6 +870,7 @@ function rowsOfWorkspace(file: BackupFile, ws: Id): Record<BackupTable, { column
   const ledgerAccounts = byWs('ledger_accounts');
   const vouchers = byWs('vouchers');
   const questions = byWs('questions');
+  const chainScope = col(t.audit_chain, 'scope');
   const setScope = col(t.settings, 'scope_id');
   const setKey = col(t.settings, 'key');
   return {
@@ -873,18 +884,18 @@ function rowsOfWorkspace(file: BackupFile, ws: Id): Record<BackupTable, { column
     saved_views: byWs('saved_views'),
     audit_log: audit,
     audit_log_changes: pick('audit_log_changes', (r) => actionIds.has(cell(r, chAction))),
-    settings: pick('settings', (r) => cell(r, setScope) === ws && !isLocalOnlySetting(String(cell(r, setKey)))),
+    settings: pick('settings', (r) => cell(r, setScope) === ws && !isLocalOnlySetting(String(cell(r, setKey))) && cell(r, setKey) !== COPY_KEY),
     debts,
     debt_entries: debtEntries,
     schedules,
     schedule_field_values: byParent('schedule_field_values', 'schedule_id', scheduleIds),
     schedule_occurrences: byParent('schedule_occurrences', 'schedule_id', scheduleIds),
-    audit_chain: none('audit_chain'),
-    audit_seals: none('audit_seals'),
+    audit_chain: opts.chain ? pick('audit_chain', (r) => cell(r, chainScope) === ws) : none('audit_chain'),
+    audit_seals: opts.chain ? byParent('audit_seals', 'action_id', actionIds) : none('audit_seals'),
     period_closings: byWs('period_closings'),
     cash_counts: byWs('cash_counts'),
     signal_reviews: byWs('signal_reviews'),
-    verification_codes: none('verification_codes'),
+    verification_codes: opts.chain ? byWs('verification_codes') : none('verification_codes'),
     contacts: byWs('contacts'),
     taxes: byWs('taxes'),
     transaction_taxes: byParent('transaction_taxes', 'transaction_id', txIds),
@@ -1023,8 +1034,32 @@ export function createBackupService(deps: CoreDeps, options: BackupServiceOption
     };
   }
 
+  async function copyBefore(): Promise<{ name: string; storedIn: 'external' | 'database'; keep(tx: SqlExecutor): Promise<void> }> {
+    const at = deps.clock.now();
+    const createdAt = at.toISOString();
+    const name = `cuadra-antes-de-restaurar-${stamp(at)}.cuadra.json`;
+    const { json } = await exportBackup({ scope: 'all' });
+    if (options.autoCopy) {
+      await options.autoCopy({ name, createdAt, bytes: await deps.driver.exportBytes(), json });
+      return { name, storedIn: 'external', keep: async () => undefined };
+    }
+    const keep = async (tx: SqlExecutor) => {
+      await tx.run(
+        `INSERT INTO settings (scope_id, key, value, updated_at) VALUES ('', ?, ?, ?)
+         ON CONFLICT (scope_id, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+        [AUTO_COPY_KEY, JSON.stringify({ name, createdAt, backup: JSON.parse(json) }), createdAt],
+      );
+    };
+    return { name, storedIn: 'database', keep };
+  }
+
   return {
     export: exportBackup,
+    copyBefore,
+
+    async read(text, opts = {}) {
+      return (await load(text, opts.password, freshInfo())).file;
+    },
 
     async markVerified(at) {
       const value = at ?? deps.clock.now().toISOString();
