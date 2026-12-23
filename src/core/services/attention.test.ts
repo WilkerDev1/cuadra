@@ -93,16 +93,12 @@ describe('fijos', () => {
 describe('deudas y facturas', () => {
   const debt = async (side: 'owe' | 'owed', name: string, amountMinor: number, dueDate: string) =>
     (await h.cuadra.debts.create({ workspaceId: ws, side, name, dueDate, initial: { amountMinor, date: '2026-05-01' } })).value.id;
-  const chargeOf = async (debtId: Id) => (await h.driver.get<{ id: string }>('SELECT id FROM debt_entries WHERE debt_id = ?', [debtId]))!.id;
-  const invoice = async (debtId: Id, totalMinor: number, due: string, number: number) => {
-    const id = h.ids.next();
-    const charge = number === 1 ? await chargeOf(debtId) : h.ids.next();
-    if (number !== 1) await run("INSERT INTO debt_entries (id, debt_id, kind, amount_minor, date, created_at) VALUES (?, ?, 'charge', ?, '2026-05-02', ?)", [charge, debtId, totalMinor, T]);
-    await run(
-      `INSERT INTO invoices (id, workspace_id, kind, number, status, issue_date, due_date, subtotal_minor, total_minor, debt_entry_id, issued_at, created_at, updated_at)
-       VALUES (?, ?, 'invoice', ?, 'issued', '2026-05-01', ?, ?, ?, ?, ?, ?, ?)`, [id, ws, number, due, totalMinor, totalMinor, charge, T, T, T]);
-    return id;
+  /** Factura a crédito, con su cargo en la libreta de ese contacto. */
+  const invoice = async (contactId: Id, totalMinor: number, dueDate: string) => {
+    const draft = await h.cuadra.invoices.create({ workspaceId: ws, contactId, issueDate: '2026-05-01', dueDate, lines: [{ description: 'Trabajo', unitPriceMinor: totalMinor }] });
+    return (await h.cuadra.invoices.issue(draft.value.id)).value;
   };
+  const contact = async (name: string) => (await h.cuadra.contacts.create({ workspaceId: ws, name })).value.id;
 
   it('lo que debo sale en Por venir; lo que me deben, en Personas; lo que vence después, en ninguno', async () => {
     const mine = await debt('owe', 'Suplidor', 30_000, '2026-06-15');
@@ -116,24 +112,31 @@ describe('deudas y facturas', () => {
   });
 
   it('una factura vencida se dice una vez: su parte no se repite en la deuda', async () => {
-    const juana = await debt('owed', 'Juana', 20_000, '2026-06-01');
-    const first = await invoice(juana, 20_000, '2026-06-01', 1);
-    expect(await list()).toMatchObject([{ key: `invoice_overdue:${first}`, destination: 'people', amountMinor: 20_000, facts: { name: 'Juana', number: 1 } }]);
+    const { id, debtId } = await invoice(await contact('Juana'), 20_000, '2026-06-01');
+    expect(await list()).toMatchObject([{ key: `invoice_overdue:${id}`, destination: 'people', amountMinor: 20_000, facts: { name: 'Juana', number: 1 } }]);
     // Fía 5,000 más sin factura: eso sí es de la deuda.
-    await h.cuadra.debts.addCharge(juana, { amountMinor: 5_000, date: '2026-05-20' });
+    await h.cuadra.debts.addCharge(debtId!, { amountMinor: 5_000, date: '2026-05-20' });
+    await h.cuadra.debts.update(debtId!, { dueDate: '2026-06-01' });
     expect((await list()).map((i) => [i.kind, i.amountMinor])).toEqual([['debt_due', 5_000], ['invoice_overdue', 20_000]]);
   });
 
-  it('un cobro baja la factura, y nunca se pide más de lo que la persona debe', async () => {
-    const juana = await debt('owed', 'Juana', 20_000, '2026-06-01');
-    const first = await invoice(juana, 20_000, '2026-06-01', 1);
-    const paid = (await h.cuadra.debts.addPayment(juana, { accountId: cash, amountMinor: 8_000 })).value;
-    expect(await list()).toMatchObject([{ kind: 'invoice_overdue', amountMinor: 12_000 }]);
-    // El abono queda atado a su factura, y no se descuenta dos veces.
-    expect(await h.driver.all('SELECT invoice_id, amount_minor FROM invoice_payments')).toEqual([{ invoice_id: first, amount_minor: 8_000 }]);
-    expect(paid).toBeDefined();
-    await h.cuadra.debts.addPayment(juana, { accountId: cash, amountMinor: 12_000 });
-    expect(of(await list(), 'invoice_overdue')).toEqual([]);
+  it('un abono baja la factura más vieja, y lo que se dice es lo mismo que dice Facturas', async () => {
+    const juana = await contact('Juana');
+    const first = await invoice(juana, 20_000, '2026-06-01');
+    const second = await invoice(juana, 9_000, '2026-06-10');
+    await h.cuadra.debts.addPayment(first.debtId!, { accountId: cash, amountMinor: 8_000 });
+    expect((await list()).map((i) => [i.ref, i.amountMinor])).toEqual([
+      [{ type: 'invoice', id: first.id }, 12_000],
+      [{ type: 'invoice', id: second.id }, 9_000],
+    ]);
+    expect((await h.cuadra.invoices.list(ws, { states: ['overdue'] })).totals.overdueMinor).toBe(21_000);
+    await h.cuadra.debts.addPayment(first.debtId!, { accountId: cash, amountMinor: 12_000 });
+    expect(of(await list(), 'invoice_overdue').map((i) => i.amountMinor)).toEqual([9_000]);
+  });
+
+  it('una factura vence al día siguiente de su fecha', async () => {
+    await invoice(await contact('Juana'), 20_000, '2026-06-15');
+    expect(await list()).toEqual([]);
   });
 });
 

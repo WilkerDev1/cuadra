@@ -13,7 +13,6 @@ import type { Clock, SqlExecutor } from '../ports';
 import type { AccountType, AttentionItem, AttentionKind, DestinationKey, Id, IsoDate, Minor, Signal } from '../types';
 import { readTx, type CoreDeps } from '../uow';
 import { isOverdrawn, spaceMoney } from './balances';
-import { DEBT_LINE_AMOUNT, DEBT_LINE_COUNTS } from './debts';
 import { findDuplicates } from './duplicates';
 import { debtItems, loadUpcoming, scheduleItems, type AgendaReason, type ScheduleAgendaItem, type UpcomingState } from './schedules';
 import type { SignalsService } from './signals';
@@ -112,14 +111,13 @@ interface Rest {
   integrity: { checkedAt: string; problemCount: number } | null;
   batches: Array<{ id: Id; label: string; difference: Minor }>;
   statements: Array<{ id: Id; accountId: Id; through: IsoDate; since: IsoDate }>;
-  invoices: Array<{ id: Id; number: number; due: IsoDate; debtId: Id; pending: Minor }>;
   /** Sin contestar. En la copia de un cliente contesta él, no quien la revisa: ahí es 0. */
   questions: number;
   declares: boolean;
 }
 
-async function loadRest(tx: SqlExecutor, workspaceId: Id, today: IsoDate): Promise<Rest> {
-  const row = await tx.get<Record<'used' | 'questions' | 'declares' | 'integrity' | 'backup' | 'batches' | 'statements' | 'invoices', string | null>>(
+async function loadRest(tx: SqlExecutor, workspaceId: Id): Promise<Rest> {
+  const row = await tx.get<Record<'used' | 'questions' | 'declares' | 'integrity' | 'backup' | 'batches' | 'statements', string | null>>(
     `SELECT
        EXISTS (SELECT 1 FROM transactions t WHERE t.workspace_id = :ws) AS used,
        (SELECT value FROM settings WHERE scope_id = :ws AND key = 'integrity.last') AS integrity,
@@ -131,13 +129,8 @@ async function loadRest(tx: SqlExecutor, workspaceId: Id, today: IsoDate): Promi
           FROM statements s WHERE s.workspace_id = :ws AND s.status = 'open') AS statements,
        (SELECT COUNT(*) FROM questions q WHERE q.workspace_id = :ws AND q.closed_at IS NULL AND q.answer IS NULL
           AND NOT EXISTS (SELECT 1 FROM settings c WHERE c.scope_id = :ws AND c.key = 'review.copy')) AS questions,
-       EXISTS (SELECT 1 FROM fiscal_profiles p WHERE p.workspace_id = :ws) AS declares,
-       (SELECT json_group_array(json_object('id', i.id, 'number', i.number, 'due', i.due_date, 'debtId', c.debt_id, 'pending', i.total_minor - COALESCE((
-            SELECT SUM(min(p.amount_minor, ${DEBT_LINE_AMOUNT})) FROM invoice_payments p JOIN debt_entries e ON e.id = p.debt_entry_id LEFT JOIN transactions t ON t.id = e.transaction_id
-            WHERE p.invoice_id = i.id AND ${DEBT_LINE_COUNTS}), 0)))
-          FROM invoices i JOIN debt_entries c ON c.id = i.debt_entry_id JOIN debts d ON d.id = c.debt_id
-          WHERE i.workspace_id = :ws AND i.kind = 'invoice' AND i.status = 'issued' AND i.due_date < :today AND c.voided_at IS NULL) AS invoices`,
-    { ws: workspaceId, today },
+       EXISTS (SELECT 1 FROM fiscal_profiles p WHERE p.workspace_id = :ws) AS declares`,
+    { ws: workspaceId },
   );
   const parse = <T>(v: string | null | undefined, fallback: T): T => (typeof v === 'string' ? (JSON.parse(v) as T) : fallback);
   return {
@@ -146,7 +139,6 @@ async function loadRest(tx: SqlExecutor, workspaceId: Id, today: IsoDate): Promi
     integrity: parse(row?.integrity, null),
     batches: parse(row?.batches, []),
     statements: parse(row?.statements, []),
-    invoices: parse(row?.invoices, []),
     questions: Number(row?.questions ?? 0),
     declares: Number(row?.declares) === 1,
   };
@@ -166,37 +158,20 @@ export function backupState(settings: Record<string, unknown>, isEmpty: boolean,
 // ── Deudas y facturas ────────────────────────────────────────────────────────────────
 
 /**
- * Una factura deja su cargo en la deuda de esa persona: lo que la factura ya dice no se repite en la deuda. Nunca se pide
- * más de lo que la deuda tiene pendiente.
+ * Lo vencido, de la misma agenda que Por venir: cada factura con lo que le falta tras repartir los abonos, y de la deuda
+ * solo lo que no tiene factura. Una factura vence al día siguiente de su fecha; una deuda, ese mismo día.
  */
-function owedAttention(st: UpcomingState, scheduled: readonly ScheduleAgendaItem[], invoices: Rest['invoices']): AttentionItem[] {
-  const out: AttentionItem[] = [];
-  const billed = new Map<Id, Minor>();
-  for (const i of [...invoices].sort((a, b) => (a.due < b.due ? -1 : 1))) {
-    const debt = st.debts.get(i.debtId);
-    if (debt === undefined || debt.settledAt !== null) continue;
-    const before = billed.get(i.debtId) ?? 0;
-    const amountMinor = Math.min(i.pending, debt.balanceMinor - before);
-    if (amountMinor <= 0) continue;
-    billed.set(i.debtId, before + amountMinor);
-    out.push(item('invoice_overdue', i.id, { amountMinor, date: i.due, ref: { type: 'invoice', id: i.id }, facts: { name: debt.name, number: i.number } }));
-  }
-  for (const it of debtItems(st, scheduled, st.today)) {
+function owedAttention(st: UpcomingState, scheduled: readonly ScheduleAgendaItem[]): AttentionItem[] {
+  return debtItems(st, scheduled, st.today).flatMap((it): AttentionItem[] => {
     const id = it.debtId as Id;
     const debt = st.debts.get(id)!;
-    const amountMinor = it.amountMinor - (billed.get(id) ?? 0);
-    if (amountMinor <= 0) continue;
-    out.push(
-      item('debt_due', id, {
-        destination: debt.side === 'owe' ? 'upcoming' : 'people',
-        amountMinor,
-        date: it.date,
-        ref: { type: 'debt', id },
-        facts: { name: debt.name, side: debt.side },
-      }),
-    );
-  }
-  return out;
+    const { amountMinor, date } = it;
+    if (it.invoice !== undefined) {
+      if (date >= st.today) return [];
+      return [item('invoice_overdue', it.invoice.id, { amountMinor, date, ref: { type: 'invoice', id: it.invoice.id }, facts: { name: debt.name, number: it.invoice.number } })];
+    }
+    return [item('debt_due', id, { destination: debt.side === 'owe' ? 'upcoming' : 'people', amountMinor, date, ref: { type: 'debt', id }, facts: { name: debt.name, side: debt.side } })];
+  });
 }
 
 const signalAttention = (s: Signal): AttentionItem =>
@@ -244,13 +219,13 @@ export function createAttentionService(deps: CoreDeps, signals: Pick<SignalsServ
         const today = clock.today();
         const st = await loadUpcoming(tx, workspaceId, today);
         if (st.ws.workspace.archived_at !== null) return [];
-        const rest = await loadRest(tx, workspaceId, today);
+        const rest = await loadRest(tx, workspaceId);
         const money = await spaceMoney(tx, workspaceId, today);
         const duplicates = await findDuplicates(tx, workspaceId, { since: addDays(today, 1 - DUPLICATE_WINDOW_DAYS), pending: true });
 
         const scheduled = scheduleItems(st, today);
         // Un automático sin motivo se registra solo al abrir (runDue): no hay nada que pedir.
-        const out = [...scheduleAttention(scheduled.filter((it) => it.reason !== null)), ...owedAttention(st, scheduled, rest.invoices)];
+        const out = [...scheduleAttention(scheduled.filter((it) => it.reason !== null)), ...owedAttention(st, scheduled)];
 
         for (const m of money.accounts) {
           const account = st.ws.accounts.get(m.accountId);

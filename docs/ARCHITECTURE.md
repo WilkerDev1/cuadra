@@ -2272,7 +2272,7 @@ Ningún servicio se da por terminado sin sus pruebas en verde. Todas usan `creat
 20. `checksum distinto de una migración aplicada → migration_checksum`
 21. `foreign_keys está activo al abrir (PRAGMA foreign_keys = 1)`
 
-**`src/core/services/convergence.test.ts`**: la misma cifra sale igual por todos los caminos. Recorre los cuatro libros de ejemplo, tal como vienen y con de todo encima (lo fechado, una cuenta archivada con dinero, apartados, tarjeta, préstamo con intereses, fijos vencidos, un san y un presupuesto con devolución). Cada cifra es una fila de `FIGURES`: el nombre que se ve en pantalla y cada camino que la calcula. Una pieza que enseñe una cifra que ya existe añade su camino; una que traiga una nueva, su fila.
+**`src/core/services/convergence.test.ts`**: la misma cifra sale igual por todos los caminos. Recorre los cuatro libros de ejemplo, tal como vienen y con de todo encima (lo fechado, una cuenta archivada con dinero, apartados, tarjeta, préstamo con intereses, fijos vencidos, un san, facturas con abono sin repartir, ITBIS y un presupuesto con devolución). Cada cifra es una fila de `FIGURES`: el nombre que se ve en pantalla y cada camino que la calcula. Una pieza que enseñe una cifra que ya existe añade su camino; una que traiga una nueva, su fila.
 
 **`src/core/services/balances.test.ts`**: el dinero, definido una vez en `services/balances.ts` (`accountMoney`, `spaceMoney`). Con un movimiento futuro, una cuenta archivada con dinero y una tarjeta con deuda, Cuentas, Inicio, Espacios, arqueo, proyección y avisos dicen lo mismo. Lo disponible es el saldo menos los apartados abiertos; en una tarjeta no existe, así que en el total ni suma ni resta. Ninguna pantalla suma ni ninguna consulta reescribe esas definiciones.
 
