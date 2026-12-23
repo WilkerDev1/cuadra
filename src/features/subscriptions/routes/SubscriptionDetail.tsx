@@ -3,6 +3,7 @@ import { useEffect } from 'react';
 import { useParams } from 'react-router';
 import { useAccounts, useCurrency, useMoneyFormat, useWorkspaceId } from '../../../app/data/hooks';
 import { queryDefs } from '../../../app/data/queryDefs';
+import { useAsked } from '../../../app/data/useAsked';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { hrefOf } from '../../../app/registry/links';
@@ -26,12 +27,12 @@ export function Component() {
   const all = [...q.data.active, ...q.data.cancelled];
   const sub = all.find((s) => s.scheduleId === scheduleId);
   if (sub === undefined) return <Banner tone="info">{t('subscriptions.detail.missing')}</Banner>;
-  return <Detail key={sub.scheduleId} sub={sub} all={all} />;
+  return <Detail key={sub.scheduleId} sub={sub} all={all} reread={q.refetch} />;
 }
 
 const SHOWN_CHARGES = 12;
 
-function Detail({ sub, all }: { sub: SubscriptionView; all: readonly SubscriptionView[] }) {
+function Detail({ sub, all, reread }: { sub: SubscriptionView; all: readonly SubscriptionView[]; reread: () => Promise<unknown> }) {
   const t = useT();
   const go = useGo();
   const ws = useWorkspaceId();
@@ -53,6 +54,7 @@ function Detail({ sub, all }: { sub: SubscriptionView; all: readonly Subscriptio
   });
   const resume = useCuadraMutation((c, _: undefined) => c.subscriptions.resume(id), { successToast: { key: 'subscriptions.toast.resumed', params: { name } } });
   const setTrial = useCuadraMutation((c, on: string | null) => c.subscriptions.setTrial(id, on));
+  const trial = useAsked((_: 'trial', on: boolean) => setTrial.mutateAsync(on ? (sub.next?.date ?? today) : null), reread);
   const pause = useCuadraMutation((c, on: boolean) => (on ? c.schedules.pause(id) : c.schedules.resume(id)), { successToast: { key: 'subscriptions.toast.saved', params: { name } } });
   const unmark = useCuadraMutation((c, _: undefined) => c.subscriptions.unmark(id), { successToast: { key: 'subscriptions.toast.unmarked', params: { name } }, undo: (c) => c.subscriptions.mark(id) });
 
@@ -116,7 +118,7 @@ function Detail({ sub, all }: { sub: SubscriptionView; all: readonly Subscriptio
 
       {over ? null : (
         <div className="subs-trial">
-          <Switch label={t('subscriptions.detail.trial.set')} checked={sub.status === 'trial'} onChange={(on) => setTrial.mutate(on ? (sub.next?.date ?? today) : null)} />
+          <Switch label={t('subscriptions.detail.trial.set')} checked={trial.shown('trial', sub.status === 'trial')} onChange={(on) => void trial.ask('trial', on)} />
           {sub.status === 'trial' ? (
             <Field label={t('subscriptions.detail.trial')}>
               <DateField quick={false} future="ok" value={sub.trial!.endsOn} today={today} min={today} onChange={(d) => d !== '' && setTrial.mutate(d)} />
