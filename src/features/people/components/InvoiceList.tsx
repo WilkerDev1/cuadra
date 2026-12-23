@@ -27,6 +27,7 @@ export function InvoiceList({ items, currency, label, withPerson = true, selecte
           <ListItem
             key={i.id}
             rowId={i.id}
+            wrap
             title={withPerson ? who : i.description === '' ? number : i.description}
             name={`${number}, ${who}`}
             meta={[number, late ?? formatDateShort(i.issueDate, today)].join(' · ')}

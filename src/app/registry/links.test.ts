@@ -26,7 +26,7 @@ const REFS: { [T in EntityRef['type']]: Extract<EntityRef, { type: T }> | Entity
   signal: { type: 'signal', id: 'x' },
 };
 /** Sin pantalla todavía. Al registrar la suya, se quita de aquí. */
-const PENDING = ['invoice', 'schedule', 'statement', 'goal', 'closing', 'count', 'journal', 'ledger_account', 'signal'];
+const PENDING = ['schedule', 'statement', 'goal', 'closing', 'count', 'journal', 'ledger_account', 'signal'];
 
 const paths = features.flatMap((f) => f.routes ?? []).filter((r) => r.scope === 'workspace').map((r) => `/e/:wsId/${r.path}`);
 const opens = (href: string) => paths.some((path) => matchPath(path, href.split('?')[0]!) !== null);

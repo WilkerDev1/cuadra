@@ -21,6 +21,8 @@ import '../people.css';
 const VIEWS = { all: { kinds: ['invoice', 'credit_note'] }, pending: { kinds: ['invoice'], states: ['open', 'partial', 'overdue'] }, quotes: { kinds: ['quote'] } } as const satisfies Record<string, InvoiceFilter>;
 type View = keyof typeof VIEWS;
 const PAGE = 100;
+/** Con menos, se ven todas de un vistazo. */
+const SEARCH_FROM = 9;
 
 export function Component() {
   const t = useT();
@@ -93,7 +95,7 @@ export function Component() {
           onChange={(v) => set({ ver: v === 'pending' ? 'pendientes' : v === 'quotes' ? 'cotizaciones' : null })}
         />
         {person === null ? null : <Chip variant="filter" value={contact?.name ?? '…'} onRemove={() => set({ persona: null })}>{t('invoices.customer')}</Chip>}
-        <Input type="search" className="ppl-search" aria-label={t('invoices.search')} placeholder={t('invoices.search')} value={text} suffix={<Search aria-hidden="true" />} onChange={(e) => { setText(e.currentTarget.value); setLimit(PAGE); }} />
+        {all.data.count < SEARCH_FROM ? null : <Input type="search" className="ppl-search" aria-label={t('invoices.search')} placeholder={t('invoices.search')} value={text} suffix={<Search aria-hidden="true" />} onChange={(e) => { setText(e.currentTarget.value); setLimit(PAGE); }} />}
       </div>
       <div ref={keys.ref}>
         {items.length === 0 ? (

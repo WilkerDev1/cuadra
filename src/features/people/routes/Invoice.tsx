@@ -58,13 +58,15 @@ function Document({ i, doc }: { i: InvoiceDetail; doc: InvoiceDocument }) {
     ...(i.dueDate === null ? [] : [{ id: 'due', label: t(i.kind === 'quote' ? 'invoices.paper.validUntil' : 'invoices.paper.due'), value: formatDate(i.dueDate) }]),
     ...(i.quote === null ? [] : [{ id: 'quote', label: t('invoices.fromQuote'), value: invoiceTitle(i.quote, t), href: hrefOf(hrefFor({ type: 'invoice', id: i.quote.id }, ws)) }]),
     ...(i.related === null ? [] : [{ id: 'related', label: t('invoices.paper.corrects'), value: invoiceTitle(i.related, t), href: hrefOf(hrefFor({ type: 'invoice', id: i.related.id }, ws)) }]),
-    ...(i.debtId === null || !live ? [] : [{ id: 'debt', label: t('contacts.account'), value: t('invoices.inAccount'), href: hrefOf(hrefFor({ type: 'debt', id: i.debtId }, ws)) }]),
     ...(i.voidedAt === null ? [] : [{ id: 'void', label: t('invoices.voidReason'), value: i.voidReason ?? '' }]),
   ];
+  const bills = i.kind === 'quote' && live && i.invoices.length === 0;
+  /** Con otra cosa que hacer antes, el papel es lo segundo. */
+  const principal = owed || bills;
   const born = [...i.invoices, ...i.creditNotes];
   return (
     <div className="ppl-doc">
-      <PageHeader lead={<IconButton icon={ArrowLeft} label={t('invoices.back')} onClick={() => go('facturas')} />} title={title} actions={<Menu label={t('ui.detail.more')} icon={Ellipsis} items={more} />} />
+      <PageHeader lead={<IconButton className="ppl-back" icon={ArrowLeft} label={t('invoices.back')} onClick={() => go('facturas')} />} title={title} actions={<Menu label={t('ui.detail.more')} icon={Ellipsis} items={more} />} />
       <section className="ppl-doc__side" aria-label={t('invoices.state')}>
         <div className="ppl-doc__sum">
           <StateWord state={i.state} />
@@ -73,8 +75,8 @@ function Document({ i, doc }: { i: InvoiceDetail; doc: InvoiceDocument }) {
         </div>
         <div className="ppl-doc__do">
           {owed ? <Button variant="filled" size="lg" icon={Wallet} onClick={() => go(`personas/cobrar?factura=${i.id}`)}>{t('contacts.collect')}</Button> : null}
-          {i.kind === 'quote' && live && i.invoices.length === 0 ? <Button variant="filled" size="lg" icon={FileText} loading={bill.isPending} onClick={() => bill.mutate(undefined, toEditor)}>{t('invoices.bill')}</Button> : null}
-          <PaperActions paper={paper} />
+          {bills ? <Button variant="filled" size="lg" icon={FileText} loading={bill.isPending} onClick={() => bill.mutate(undefined, toEditor)}>{t('invoices.bill')}</Button> : null}
+          <PaperActions paper={paper} variant={principal ? 'secondary' : 'filled'} />
         </div>
         {i.payments.length === 0 ? null : (
           <DetailSection title={t('invoices.payments')}>

@@ -37,3 +37,83 @@
 .ppl-share__text { font: var(--type-body-md); field-sizing: content; min-block-size: 12rem; }
 .ppl-share__do { display: flex; flex-wrap: wrap; gap: var(--s-2); }
 .ppl-share__do > :first-child { flex: 1 1 12rem; }
+
+/* Deudas y sus plazos. */
+.ppl-total { display: inline-grid; gap: var(--s-1); }
+.ppl-plan { display: grid; gap: var(--s-1); margin: 0; font: var(--type-body-lg); }
+.ppl-more { justify-self: center; }
+.ppl-home { display: grid; gap: var(--s-3); }
+
+/* La lista de facturas: qué ver, de quién y buscar, en una línea que baja si no cabe. */
+.ppl-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-3); }
+.ppl-bar .ppl-search { flex: 1 1 16rem; }
+
+/* Una factura. El papel manda en ancho; en estrecho, primero lo que falta y qué hacer. */
+.ppl-doc { container: ppldoc / inline-size; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--section-gap); }
+.ppl-doc__side { display: grid; align-content: start; gap: var(--s-6); min-inline-size: 0; }
+.ppl-back { margin-inline-start: calc(var(--s-3) * -1); }
+.ppl-doc__sum { display: grid; justify-items: start; gap: var(--s-1); }
+.ppl-doc__sum > p { color: var(--c-on-surface-variant); font: var(--type-body-md); }
+.ppl-doc__sum > p:empty { display: none; }
+.ppl-doc__do { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+.ppl-doc__do > .ui-btn--filled { flex: 1 1 100%; }
+.ppl-doc__paper { min-inline-size: 0; max-inline-size: 48rem; }
+@container page (width >= 56rem) {
+  .ppl-doc { grid-template-columns: minmax(0, 1fr) minmax(18rem, 24rem); column-gap: var(--s-10); }
+  .ppl-doc > .ui-pagehead { grid-column: 1 / -1; }
+  .ppl-doc__paper { grid-area: 2 / 1; }
+  .ppl-doc__side { grid-area: 2 / 2; }
+}
+
+/* Escribirla: el papel al lado, a un ancho en que se lee. */
+.task__main--aside:has(> .task__aside > .ppl-preview) { --task-aside: minmax(20rem, 25rem); }
+.task:has(.ppl-preview) { max-inline-size: 84rem; }
+.ppl-preview { display: grid; gap: var(--s-3); }
+.ppl-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); gap: var(--s-3); align-items: start; }
+.ppl-lines { container: ppllines / inline-size; display: grid; gap: var(--s-3); min-inline-size: 0; }
+.ppl-lines ol { display: grid; margin: 0; padding: 0; list-style: none; }
+.ppl-lines__do { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+.ppl-lineform { --head: calc(1.25rem + 0.375rem); position: relative; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-3); align-items: start; }
+.ppl-lineform.is-next { margin-block-start: var(--s-4); padding-block-start: var(--s-4); border-block-start: 1px solid var(--c-outline-variant); }
+.ppl-lineform__what { grid-column: 1 / -1; }
+.ppl-lineform__sum { align-self: center; min-block-size: 1lh; }
+.ppl-lineform__drop { justify-self: end; }
+.ppl-lineform:not(:has(.ppl-lineform__sum > .ui-amount)) .ppl-lineform__sum { visibility: hidden; }
+@container ppllines (width >= 34rem) {
+  .ppl-lineform { --cols: minmax(0, 1fr) 4.5rem 7.5rem; grid-template-columns: var(--cols) minmax(5.5rem, max-content) var(--touch); gap: var(--s-2); }
+  .ppl-lines[data-discounts] .ppl-lineform { --cols: minmax(0, 1fr) 4.5rem 7rem 5.5rem; }
+  .ppl-lines[data-taxes] .ppl-lineform { --cols: minmax(0, 1fr) 4.5rem 7rem 8.5rem; }
+  .ppl-lineform__what { grid-column: auto; }
+  .ppl-lineform.is-next { margin-block-start: var(--s-2); padding-block-start: 0; border: 0; }
+  /* Los rótulos, una vez arriba, como en una tabla; en las demás filas los sigue leyendo el lector. */
+  .ppl-lineform.is-next .ui-field__head { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
+  .ppl-lineform__sum { align-self: start; justify-self: end; text-align: end; min-block-size: var(--ctl-h); align-content: center; }
+  .ppl-lineform:not(.is-next) > .ppl-lineform__sum { margin-block-start: var(--head); }
+  .ppl-lineform__drop { align-self: start; margin-block-start: calc((var(--ctl-h) - var(--touch)) / 2); }
+  .ppl-lineform:not(.is-next) > .ppl-lineform__drop { margin-block-start: calc(var(--head) + (var(--ctl-h) - var(--touch)) / 2); }
+}
+/* Con descuento e impuesto a la vez, el concepto necesita su renglón hasta que hay sitio de verdad. */
+@container ppllines (34rem <= width < 50rem) {
+  .ppl-lines[data-taxes][data-discounts] .ppl-lineform { --cols: 5rem minmax(0, 1fr) 6rem 8.5rem; }
+  .ppl-lines[data-taxes][data-discounts] .ppl-lineform__what { grid-column: 1 / -1; }
+  .ppl-lines[data-taxes][data-discounts] .ppl-lineform.is-next { margin-block-start: var(--s-4); }
+}
+@container ppllines (width >= 50rem) {
+  .ppl-lines[data-taxes][data-discounts] .ppl-lineform { --cols: minmax(0, 1fr) 4.5rem 7rem 6rem 8.5rem; }
+}
+.ppl-sums { display: grid; gap: var(--s-1); margin: 0; justify-self: end; inline-size: min(100%, 20rem); }
+.ppl-sums > div { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 var(--s-4); color: var(--c-on-surface-variant); }
+.ppl-sums dd { margin: 0; margin-inline-start: auto; }
+.ppl-sums__total { padding-block-start: var(--s-2); border-block-start: 1px solid var(--c-outline-variant); color: var(--c-on-surface); font: var(--type-title-md); }
+.ppl-paid { display: grid; gap: var(--s-3); }
+.ppl-more-data > summary { min-block-size: var(--touch); align-content: center; color: var(--c-primary); font: var(--type-label-lg); cursor: pointer; }
+.ppl-more-data[open] > .ppl-form { padding-block-start: var(--s-2); }
+.ppl-discard { justify-self: start; color: var(--c-error); }
+
+/* Ajustes: los datos a un lado y el papel que sale al otro. */
+.ppl-docs { container: ppldocs / inline-size; display: grid; gap: var(--s-8); min-inline-size: 0; }
+.ppl-docs__form { display: grid; align-content: start; gap: var(--s-5); min-inline-size: 0; }
+.ppl-logo { block-size: 2.5rem; max-inline-size: 6rem; object-fit: contain; border-radius: var(--shape-xs); background: #fff; }
+.ppl-start { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); gap: var(--s-3); margin: 0; padding: 0; border: 0; min-inline-size: 0; }
+.ppl-start legend { padding: 0; margin-block-end: var(--s-2); font: var(--type-title-sm); }
+@container ajpage (width >= 44rem) { .ppl-docs { grid-template-columns: minmax(0, 1fr) minmax(0, 22rem); } }

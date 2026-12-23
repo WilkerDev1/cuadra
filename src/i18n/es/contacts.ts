@@ -86,7 +86,7 @@ export default {
   'contacts.col.name': 'Persona',
   'contacts.col.due': 'Vence',
   'contacts.col.last': 'Última vez',
-  'contacts.col.act': 'Hacer',
+  'contacts.col.act': 'Acción',
   'contacts.search': 'Buscar persona',
   'contacts.none.owe': 'No le debes a nadie',
   'contacts.none.owed': 'Nadie te debe',

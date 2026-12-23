@@ -9,7 +9,7 @@ export default {
   backup_first: 'Respaldo comprobado. Guárdalo fuera de este equipo.',
   debt_cleared: '{name} está al día',
   debt_cleared_owe: 'Ya no le debes a {name}',
-  invoice_paid: 'Factura {number} cobrada',
+  invoice_paid: 'Factura n.º {number} cobrada',
   debt_settled: 'Saldada',
   setup_done: 'Todo listo para anotar',
 } as const;

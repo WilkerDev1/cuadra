@@ -1,6 +1,6 @@
 // La ficha de una persona: lo que falta entre los dos, qué se hace con eso, su cuenta y sus datos.
 import { useParams } from 'react-router';
-import { BellRing, Eye, EyeOff, FileText, HandCoins, Handshake, Share2, ShoppingBasket, UserRound, Wallet } from 'lucide-react';
+import { BellRing, CalendarClock, Eye, EyeOff, FileText, HandCoins, Handshake, Share2, ShoppingBasket, UserRound, Wallet } from 'lucide-react';
 import { useCuadra } from '../../../app/data/CuadraProvider';
 import { EditableField } from '../../../app/data/EditableField';
 import { EntityHistory } from '../../../app/data/EntityHistory';
@@ -47,6 +47,7 @@ function Person({ c }: { c: ContactDetail }) {
   const retire = useRetire();
   const [reminded] = useWorkspaceSetting('contacts.reminded');
   const position = positionOf(c);
+  const openDebts = c.debts.filter((d) => d.settledAt === null && (d.chargedMinor > 0 || d.paidMinor > 0));
   const statement = useCuadraQuery({ ...queryDefs.contactStatement(ws, c.id), enabled: c.debts.length > 0 }).data;
   const limit = limitState(c);
   const both = c.owedMinor > 0 && c.oweMinor > 0;
@@ -61,6 +62,7 @@ function Person({ c }: { c: ContactDetail }) {
     ...(c.debts.length > 0 ? [{ id: 'share', label: t('contacts.share'), icon: Share2, onSelect: () => go(`personas/${c.id}/estado`) }] : []),
     ...(invoicing && position !== null ? [bill] : []),
     ...(both ? [{ id: 'pay', label: t('contacts.payWhatIOwe'), icon: Wallet, onSelect: () => go(`personas/cobrar?persona=${c.id}&lado=owe`) }] : []),
+    ...(openDebts.length === 1 && position !== null ? [{ id: 'plan', label: t('debts.plan'), icon: CalendarClock, onSelect: () => go(`deudas/${openDebts[0]!.id}/plazos`) }] : []),
     { id: 'owe', label: t('contacts.owe.do.long'), icon: ShoppingBasket, onSelect: () => go(`personas/fiar?persona=${c.id}&lado=owe`) },
     { id: 'retire', label: t(c.active ? 'contacts.retire' : 'contacts.bring'), icon: c.active ? EyeOff : Eye, onSelect: () => void retire(c) },
   ];
@@ -71,7 +73,6 @@ function Person({ c }: { c: ContactDetail }) {
     credit ? t('contacts.credit', { amount: money(c.owedCreditMinor) }) : null,
     c.active ? null : t('contacts.retired'),
   ].filter((x) => x !== null);
-  const openDebts = c.debts.filter((d) => d.settledAt === null && (d.chargedMinor > 0 || d.paidMinor > 0));
 
   return (
     <Detail
@@ -94,11 +95,12 @@ function Person({ c }: { c: ContactDetail }) {
           )}
         </DetailSection>
       )}
-      {openDebts.length === 0 ? null : (
+      {/* Con una sola, su cuenta es la de arriba: repetirla no dice nada. */}
+      {openDebts.length < 2 ? null : (
         <DetailSection title={t('debts.title')}>
           <List label={t('debts.title')}>
             {openDebts.map((d) => (
-              <ListItem key={d.id} icon={Handshake} title={d.name} meta={[sideWord(d.side), dueText(d.dueDate, today, t)].filter((x) => x !== null).join(' · ')} trailing={<AmountText minor={Math.max(d.balanceMinor, 0)} currency={currency} neutral />} chevron {...open(`deudas/${d.id}`)} />
+              <ListItem key={d.id} wrap icon={Handshake} title={d.name} meta={[sideWord(d.side), dueText(d.dueDate, today, t)].filter((x) => x !== null).join(' · ')} trailing={<AmountText minor={Math.max(d.balanceMinor, 0)} currency={currency} neutral />} chevron {...open(`deudas/${d.id}`)} />
             ))}
           </List>
         </DetailSection>

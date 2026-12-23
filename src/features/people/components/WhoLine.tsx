@@ -14,6 +14,7 @@ export function WhoLine({ contact, side, onChange }: { contact: ContactSummary |
   return (
     <List>
       <ListItem
+        wrap
         title={contact?.name ?? '…'}
         meta={contact === undefined ? undefined : meta.filter((x) => x !== null).join(' · ')}
         {...(onChange === undefined ? {} : { control: <Button size="sm" variant="ghost" onClick={onChange}>{t('contacts.change')}</Button> })}

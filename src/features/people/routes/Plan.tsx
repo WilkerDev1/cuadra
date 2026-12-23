@@ -85,7 +85,7 @@ function Form({ d }: { d: DebtDetail }) {
         <ButtonGroup label={t('debts.plan.every')} options={(['week', 'fortnight', 'month'] as const).map((v) => ({ value: v, label: t(`debts.plan.${v}`) }))} value={every} onChange={dirty(setEvery)} fullWidth />
       </Field>
       <Field label={t('debts.plan.first')}>
-        <DateField value={from} today={today} min={today} future="ok" onChange={(v) => v !== '' && dirty(setStart)(v)} />
+        <DateField value={from} today={today} min={today} future="ok" quick={false} onChange={(v) => v !== '' && dirty(setStart)(v)} />
       </Field>
       <Field label={t(d.side === 'owed' ? 'contacts.account.in' : 'contacts.account.out')}>
         <AccountPicker accounts={accounts} value={accountId} onChange={dirty(setPicked)} />

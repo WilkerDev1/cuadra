@@ -28,7 +28,7 @@ export function usePlace(): { go: (path: string, replace?: boolean) => void; hre
 
 /** Las palabras del papel. En lo que se entrega los montos van siempre a la vista, también con «Esconder montos». */
 export function paperWords(t: PaperWords['t'], currency: Currency): PaperWords {
-  const plain = (minor: Minor) => Money.format(minor, { locale: getLocale(), currency: { ...currency, symbol: '' } }).trim();
+  const plain = (minor: Minor) => Money.format(minor, { locale: getLocale(), currency, display: 'none' });
   return { t, plain, money: (minor) => Money.format(minor, { locale: getLocale(), currency }), date: (iso) => formatDate(iso) };
 }
 export function usePaperWords(): PaperWords {

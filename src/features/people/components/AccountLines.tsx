@@ -32,6 +32,7 @@ function Lines({ lines, currency, label }: { lines: readonly Line[]; currency: C
       {lines.map((l) => (
         <ListItem
           key={l.key}
+          wrap
           title={l.title}
           meta={l.meta}
           voided={l.voided === true}

@@ -158,6 +158,7 @@ export function Component() {
                     <ListItem
                       key={c.id}
                       rowId={c.id}
+                      wrap
                       title={c.name}
                       muted={!c.active}
                       selected={opened === c.id}

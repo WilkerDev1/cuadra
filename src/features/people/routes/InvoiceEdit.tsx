@@ -12,7 +12,7 @@ import { useSheet } from '../../../app/registry/sheet';
 import { TaskFrame, useTask } from '../../../app/registry/task';
 import { atLeast, useBreakpoint } from '../../../app/state/breakpoint';
 import { useToday } from '../../../app/state/day';
-import { isOpenAccount, paperOf, type Id, type InvoiceDefaults, type InvoiceDetail, type InvoiceKind, type Tax } from '../../../core';
+import { isOpenAccount, inForce, paperOf, type Id, type InvoiceDefaults, type InvoiceDetail, type InvoiceKind, type Tax } from '../../../core';
 import { useT } from '../../../i18n';
 import { AmountText, Banner, Button, Checkbox, DateField, Field, Input, Skeleton, Switch, Textarea } from '../../../ui';
 import { LineEditor, lineFieldId } from '../components/LineEditor';
@@ -79,7 +79,7 @@ function Editor({ kind, initial, saved, taxes, start }: { kind: InvoiceKind; ini
   const contact = useCuadraQuery({ ...queryDefs.contact(ws, d.contactId ?? ''), enabled: d.contactId !== null }).data ?? null;
   const suggestions = useCuadraQuery({ ...queryDefs.invoiceLines(ws, { contactId: d.contactId, limit: 60 }), keepPrevious: true }).data ?? [];
   const taxMap = useMemo(() => new Map(taxes.map((x) => [x.id, x])), [taxes]);
-  const sells = taxes.filter((x) => x.kind === 'vat' && x.active && x.appliesTo !== 'out');
+  const sells = taxes.filter((x) => x.kind === 'vat' && x.appliesTo !== 'out' && inForce(x, d.issueDate));
   const offered = taxModule || defaults?.taxId != null || d.lines.some((l) => l.taxId !== null) ? sells : [];
   const draft: Draft = ownDue ? d : { ...d, dueDate: defaults?.dueDate ?? null };
   const problems = asked ? draftProblems(draft, taxMap) : [];
@@ -195,11 +195,11 @@ function Editor({ kind, initial, saved, taxes, start }: { kind: InvoiceKind; ini
           </Field>
           <div className="ppl-two">
             <Field label={t('contacts.date')}>
-              <DateField value={d.issueDate} today={today} onChange={(v) => v !== '' && change({ issueDate: v })} />
+              <DateField value={d.issueDate} today={today} quick={false} onChange={(v) => v !== '' && change({ issueDate: v })} />
             </Field>
             {note ? null : (
               <Field label={t(kind === 'quote' ? 'invoices.paper.validUntil' : 'contacts.dueDate')}>
-                <DateField value={draft.dueDate ?? ''} today={today} min={d.issueDate} future="ok" onChange={(v) => { setOwnDue(true); change({ dueDate: v === '' ? null : v }); }} />
+                <DateField value={draft.dueDate ?? ''} today={today} min={d.issueDate} future="ok" quick={false} onChange={(v) => { setOwnDue(true); change({ dueDate: v === '' ? null : v }); }} />
               </Field>
             )}
           </div>

@@ -81,7 +81,7 @@ export function Component() {
         <DateField value={date} today={today} onChange={(d) => d !== '' && touched(setDate)(d)} />
       </Field>
       <Field label={t('contacts.dueDate')}>
-        <DateField value={due} today={today} min={date} future="ok" onChange={touched(setDue)} />
+        <DateField value={due} today={today} min={date} future="ok" quick={false} onChange={touched(setDue)} />
       </Field>
       <SheetSave>
         <Button type="submit" variant="primary" size="lg" fullWidth loading={create.isPending}>{t('debts.create')}</Button>

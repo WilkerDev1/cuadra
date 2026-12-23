@@ -84,7 +84,7 @@ export function Component() {
               <ListGroup key={g.id} label={t(g.id === 'closed' ? 'debts.group.closed' : g.id === 'clear' ? 'debts.zero' : `contacts.group.${g.id}`)}>
                 {g.items.map((d) => (
                   <ListItem
-                    key={d.id} rowId={d.id} title={d.name} meta={when(d)} muted={g.id === 'closed'} selected={opened === d.id}
+                    key={d.id} rowId={d.id} wrap title={d.name} meta={when(d)} muted={g.id === 'closed'} selected={opened === d.id}
                     trailing={<AmountText minor={d.settledAt === null ? Math.max(d.balanceMinor, 0) : d.chargedMinor} currency={currency} neutral />}
                     trailingMeta={sideWord(d.side)}
                     control={act(d)}

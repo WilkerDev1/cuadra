@@ -1,4 +1,5 @@
 // La ficha de una deuda: lo que falta, abonarla, ponerle plazos y cerrarla.
+import { useState } from 'react';
 import { useParams } from 'react-router';
 import { BadgeCheck, CalendarClock, CirclePlus, HeartHandshake, Handshake, RotateCcw, Wallet } from 'lucide-react';
 import { useCuadra } from '../../../app/data/CuadraProvider';
@@ -15,7 +16,7 @@ import { useToday } from '../../../app/state/day';
 import type { DebtDetail } from '../../../core';
 import { useT } from '../../../i18n';
 import { formatDate } from '../../../i18n/format';
-import { AmountText, Banner, DateField, Detail, DetailData, DetailSection, DoubleRule, Progress, Skeleton, type DetailAction, type DetailRow, type MenuItem } from '../../../ui';
+import { AmountText, Banner, Button, DateField, Detail, DetailData, DetailSection, DoubleRule, Progress, Skeleton, type DetailAction, type DetailRow, type MenuItem } from '../../../ui';
 import { DebtLines } from '../components/AccountLines';
 import { dueText } from '../logic/people';
 import { sideWord, usePlace } from '../use';
@@ -29,12 +30,15 @@ export function Component() {
   return q.data === undefined ? <Skeleton rows={8} /> : <Card d={q.data} />;
 }
 
+const LINES = 8;
+
 function Card({ d }: { d: DebtDetail }) {
   const t = useT();
   const ws = useWorkspaceId();
   const today = useToday();
   const { go } = usePlace();
   const cuadra = useCuadra();
+  const [whole, setWhole] = useState(false);
   const money = useMoneyFormat();
   const currency = useCurrency();
   const related = useCuadraQuery(queryDefs.related(ws, { type: 'debt', id: d.id })).data?.related ?? [];
@@ -81,7 +85,7 @@ function Card({ d }: { d: DebtDetail }) {
             <EditableField
               label={t('contacts.dueDate')} value={d.dueDate ?? ''} {...(d.dueDate === null ? {} : { display: formatDate(d.dueDate) })} placeholder={t('contacts.dueDate.none')}
               say={(v) => formatDate(v)}
-              editor={({ save }) => <DateField value={d.dueDate ?? ''} today={today} future="ok" onChange={save} />}
+              editor={({ save }) => <DateField value={d.dueDate ?? ''} today={today} future="ok" quick={false} onChange={save} />}
               onSave={(v) => cuadra.debts.update(d.id, { dueDate: v === '' ? null : v })}
             />
           ),
@@ -108,7 +112,8 @@ function Card({ d }: { d: DebtDetail }) {
     >
       {d.entries.length === 0 ? null : (
         <DetailSection title={t('contacts.account')}>
-          <DebtLines debtId={d.id} lines={d.entries.toReversed()} currency={currency} label={t('contacts.account')} locked={closed} />
+          <DebtLines debtId={d.id} lines={whole ? d.entries.toReversed() : d.entries.slice(-LINES).toReversed()} currency={currency} label={t('contacts.account')} locked={closed} />
+          {whole || d.entries.length <= LINES ? null : <Button variant="ghost" onClick={() => setWhole(true)}>{t('contacts.seeAll', { n: d.entries.length })}</Button>}
         </DetailSection>
       )}
       <DetailData rows={rows} label={t('contacts.facts')} />
