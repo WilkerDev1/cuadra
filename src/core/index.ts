@@ -131,6 +131,7 @@ export {
 } from './dates';
 export { isUuidV7, SeqIdGen, uuidv7 } from './ids';
 export { normalizeSearch } from './text';
+export * from './quicktext';
 export { TABLE_NAMES, type ChangeEvent, type TableName } from './events';
 export {
   describeFilter,

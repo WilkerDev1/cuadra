@@ -124,7 +124,7 @@ export interface TransactionsService {
     workspaceId: Id,
     prefix: string,
     opts?: { kind?: TxKind; limit?: number },
-  ): Promise<Array<{ description: string; uses: number; lastValues: FieldValues }>>;
+  ): Promise<Array<{ description: string; uses: number; lastValues: FieldValues; /** Tipo y cuenta del último uso. */ kind: 'income' | 'expense'; accountId: Id }>>;
   /** Interno-público: inserción masiva en UNA transacción SQL y UNA acción de historial.
    *  Lo usan batches, importCsv y demo. */
   createMany(input: CreateManyInput): Promise<Mutation<{ batchId: Id; ids: Id[] }>>;
@@ -793,9 +793,9 @@ export function createTransactionsService(deps: CoreDeps): TransactionsService {
       const kinds: TxKind[] = opts.kind ? [opts.kind] : ['income', 'expense'];
       const pattern = `${escapeLike(normalizeSearch(prefix))}%`;
       return readTx(deps, async (tx) => {
-        const rows = await tx.all<{ id: string; description: string; uses: number }>(
-          `SELECT id, description, uses FROM (
-             SELECT t.id, t.description, t.date, t.recorded_at,
+        const rows = await tx.all<{ id: string; description: string; uses: number; kind: 'income' | 'expense'; account_id: string }>(
+          `SELECT id, description, uses, kind, account_id FROM (
+             SELECT t.id, t.description, t.date, t.recorded_at, t.kind, t.account_id,
                COUNT(*) OVER (PARTITION BY lower(t.description)) AS uses,
                ROW_NUMBER() OVER (PARTITION BY lower(t.description)
                                   ORDER BY t.date DESC, t.recorded_at DESC, t.id DESC) AS rn
@@ -820,7 +820,7 @@ export function createTransactionsService(deps: CoreDeps): TransactionsService {
             ids,
           ),
         );
-        return rows.map((r) => ({ description: r.description, uses: Number(r.uses), lastValues: values.get(r.id) ?? {} }));
+        return rows.map((r) => ({ description: r.description, uses: Number(r.uses), lastValues: values.get(r.id) ?? {}, kind: r.kind, accountId: r.account_id }));
       });
     },
 
