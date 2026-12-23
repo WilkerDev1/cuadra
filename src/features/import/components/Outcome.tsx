@@ -87,7 +87,7 @@ export function Outcome({ brought, onAgain }: { brought: Brought; onAgain: () =>
             title={t('import.expected', { n: waiting.length })}
             meta={[...new Set(waiting.map(({ match }) => (match.as === 'schedule' ? match.description : match.name)))].join(', ')}
             control={
-              <Button size="sm" loading={busy === 'link'} onClick={() => void link()}>
+              <Button size="sm" loading={busy === 'link'} disabled={busy === 'undo'} onClick={() => void link()}>
                 {t('import.expected.link')}
               </Button>
             }
@@ -98,10 +98,11 @@ export function Outcome({ brought, onAgain }: { brought: Brought; onAgain: () =>
         <Button variant="primary" size="lg" onClick={() => go(entityPath(ws, 'batch', result.batchId) ?? `/e/${ws}/movimientos`)}>
           {t('import.done.open')}
         </Button>
-        <Button size="lg" icon={Undo2} loading={busy === 'undo'} onClick={() => void undo()}>
+        {/* Deshacer a mitad de enlazar dejaría pagado un fijo sin su movimiento. */}
+        <Button size="lg" icon={Undo2} loading={busy === 'undo'} disabled={busy === 'link'} onClick={() => void undo()}>
           {t('import.done.undo')}
         </Button>
-        <Button size="lg" variant="ghost" onClick={onAgain}>
+        <Button size="lg" variant="ghost" disabled={busy !== null} onClick={onAgain}>
           {t('import.done.another')}
         </Button>
       </div>

@@ -101,6 +101,13 @@ function fits(fields: readonly Field[], fieldId: Id, v: FieldValue, kind: 'incom
   return applies === undefined || applies === 'both' || applies === (kind === 'income' ? 'in' : 'out');
 }
 
+/** Lo que se esperaba era de otra persona: ofrecer su pago le bajaría la deuda a quien no es. */
+function ofAnother({ match }: ImportPreviewRow, fieldId: Id, value: FieldValue | null, fields: readonly Field[]): boolean {
+  if (match == null || fields.find((f) => f.id === fieldId)?.role !== 'contact') return false;
+  const own = match.as === 'debt' ? match.contactId : (match.values[fieldId]?.type === 'list' ? match.values[fieldId].optionId : null);
+  return own !== null && !(value?.type === 'list' && value.optionId === own);
+}
+
 function changed(r: ImportPreviewRow, change: RowChange, fields: readonly Field[]): ImportPreviewRow {
   if (r.draft === null) return r;
   if ('date' in change) return calm({ ...r, draft: { ...r.draft, date: change.date } }, ['date_from_above', 'date_assumed', 'far_date']);
@@ -128,6 +135,7 @@ function changed(r: ImportPreviewRow, change: RowChange, fields: readonly Field[
     ...r,
     pendingOptions: r.pendingOptions.filter((p) => p.fieldId !== fieldId),
     draft: { ...r.draft, values: value === null ? values : { ...values, [fieldId]: value } },
+    ...(ofAnother(r, fieldId, value, fields) ? { match: null } : {}),
     ...(filled === undefined ? {} : { filled }),
   };
 }

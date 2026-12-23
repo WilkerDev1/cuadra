@@ -138,6 +138,22 @@ describe('revisar lo leído', () => {
     expect(say('income')).toBeNull();
   });
 
+  it('al decir que es de otra persona deja de ser el pago de su deuda', async () => {
+    const c = h.cuadra;
+    const pedro = (await c.contacts.create({ workspaceId: ws, name: 'Pedro Rosario' })).value.id;
+    const ana = (await c.contacts.create({ workspaceId: ws, name: 'Ana Beltré' })).value.id;
+    await c.debts.create({ workspaceId: ws, side: 'owe', name: 'Arreglo del techo', contactId: pedro, initial: { amountMinor: 80_000, date: '2026-05-01' } });
+    fields = await c.fields.list(ws);
+    const person = fields.find((f) => f.role === 'contact')!.id;
+    const p = await previewOf('Fecha,Concepto,Monto\n06/06/2026,PAGO PEDRO ROSARIO,-500\n');
+    expect(p.rows[0]!.match).toMatchObject({ as: 'debt', contactId: pedro });
+    const say = (fieldId: Id, value: ReturnType<typeof list> | null) => run(startReview(p), { do: 'change', rows: [0], change: { fieldId, value } }).rows[0]!.match ?? null;
+    expect(say(person, list(ana))).toBeNull();
+    expect(say(person, null)).toBeNull();
+    expect(say(person, list(pedro))).toMatchObject({ as: 'debt' });
+    expect(say(cat.id, list(cat.options['Comida']!))).toMatchObject({ as: 'debt' });
+  });
+
   it('decir de qué lado es una transferencia le da la vuelta', async () => {
     const bank = await seedAccount(h, ws, { name: 'Banco' });
     const p = await previewOf('Fecha,Concepto,Tipo,Monto,Cuenta destino\n01/06/2026,a,Transferencia,40,Banco\n');
