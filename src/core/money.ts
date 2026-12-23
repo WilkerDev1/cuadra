@@ -284,8 +284,11 @@ function format(minor: Minor, opts: MoneyFormatOptions): string {
   const nf = formatter(opts);
   const symbol = opts.currency.symbol;
   if ((opts.display ?? 'symbol') === 'symbol' && symbol !== undefined && symbol !== '') {
-    return nf
-      .formatToParts(decimal)
+    const parts = nf.formatToParts(decimal);
+    return parts
+      // Sin símbolo propio en el idioma, Intl escribe el código y un espacio («COP 1,500»). Con el del espacio van
+      // pegados, como los pinta AmountText: la misma cifra no puede leerse de dos maneras en una pantalla.
+      .filter((p, i) => !(p.type === 'literal' && p.value.trim() === '' && parts[i - 1]?.type === 'currency'))
       .map((p) => (p.type === 'currency' ? symbol : p.value))
       .join('');
   }
