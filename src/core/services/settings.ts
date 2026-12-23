@@ -65,6 +65,8 @@ export interface WorkspaceSettingsMap {
   'invoices.start': Partial<Record<InvoiceKind, number>>;
   /** Cuándo se le escribió a cada quien para recordarle lo que debe, por contacto. */
   'contacts.reminded': Record<Id, Timestamp>;
+  /** Pares que se parecen y ya se dijo que son personas distintas: los dos ids en orden, con «+» en medio. */
+  'contacts.distinct': string[];
 }
 
 export interface InvoiceIssuerSettings {
@@ -180,6 +182,7 @@ export const WORKSPACE_SETTINGS_SPEC: { [K in keyof WorkspaceSettingsMap]: Spec<
   'invoices.issuer': { fallback: { legalName: '', taxId: '', address: '', phone: '', email: '', footer: '' }, valid: isIssuer },
   'invoices.start': { fallback: {}, valid: isStartNumbers },
   'contacts.reminded': { fallback: {}, valid: isByContact },
+  'contacts.distinct': { fallback: [], valid: (v): v is string[] => Array.isArray(v) && v.length <= 2_000 && v.every((x) => typeof x === 'string') },
 };
 
 function specOf(table: Record<string, Spec<unknown>>, key: string): Spec<unknown> {

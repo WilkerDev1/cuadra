@@ -168,6 +168,45 @@ describe('lo suyo', () => {
   });
 });
 
+describe('deshacer haberlas juntado', () => {
+  const field = async () => (await t.cuadra.fields.list(ws))[0]!.id;
+  const paid = async (who: Id, date = '2026-06-01') => (await t.cuadra.transactions.create({ accountId: caja, kind: 'income', amountMinor: 10, date, description: 'x', values: { [await field()]: { type: 'list', optionId: who } } })).value.id;
+  const whoOf = async (id: Id) => {
+    const v = (await t.cuadra.transactions.get(id)).values[await field()];
+    return v?.type === 'list' ? v.optionId : null;
+  };
+
+  it('cada una vuelve con lo suyo: movimientos, deudas y ficha', async () => {
+    const a = await add('Carmen', { taxId: '131246796', phone: '809-555-0101' });
+    const b = await add('Carmen Luisa', { creditDays: 15 });
+    const [one, two] = [await paid(a.id), await paid(b.id)];
+    await fiar(a.id, 500);
+    await fiar(b.id, 80);
+    await t.cuadra.fields.mergeOptions(a.id, b.id);
+    expect(await C().get(b.id)).toMatchObject({ owedMinor: 580, phone: '809-555-0101', taxId: { value: '131246796' } });
+    const back = await C().unmerge(a.id);
+    expect(back.value).toMatchObject({ id: a.id, name: 'Carmen', active: true, taxId: { kind: 'rnc', value: '131246796' }, phone: '809-555-0101' });
+    expect(await C().get(a.id)).toMatchObject({ id: a.id, owedMinor: 500, movementCount: 1 });
+    expect(await C().get(b.id)).toMatchObject({ id: b.id, owedMinor: 80, taxId: null, phone: '', creditDays: 15, movementCount: 1 });
+    expect([await whoOf(one), await whoOf(two)]).toEqual([a.id, b.id]);
+    expect((await t.cuadra.integrity.verify(ws)).problems).toEqual([]);
+  });
+
+  it('lo que se cambió después se queda, y no vuelve dos veces', async () => {
+    const [a, b, c] = [await add('Ana'), await add('Anita'), await add('Luis')];
+    const [one, two] = [await paid(a.id), await paid(a.id)];
+    await t.cuadra.fields.mergeOptions(a.id, b.id);
+    await t.cuadra.transactions.update(two, { values: { [await field()]: { type: 'list', optionId: c.id } } });
+    await C().unmerge(a.id);
+    expect([await whoOf(one), await whoOf(two)]).toEqual([a.id, c.id]);
+    expect((await failure(C().unmerge(a.id)))?.code).toBe('not_found');
+    // Y se pueden volver a juntar y a separar.
+    await t.cuadra.fields.mergeOptions(a.id, b.id);
+    await C().unmerge(a.id);
+    expect(await whoOf(one)).toBe(a.id);
+  });
+});
+
 describe('estado de cuenta', () => {
   it('sale listo para mandar', async () => {
     await t.cuadra.settings.setWs(ws, 'invoices.issuer', { legalName: 'Mi Negocio SRL', taxId: '', address: '', phone: '', email: '', footer: 'Gracias' });

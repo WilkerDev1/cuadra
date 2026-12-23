@@ -6,6 +6,7 @@
 //   da lo mismo que `debts.totals`.
 // - Juntar dos fichas y desactivar una es cosa del campo (fields.ts): `mergeOptions(otra, esta)`, `deactivateOption`.
 import { DomainError } from '../errors';
+import { closedThrough } from '../integrity/period';
 import { buildStatement, matchesContact, possibleDuplicates, type DuplicateReason, type ContactStatementData, type StatementLedger } from '../contacts';
 import { checkTaxId, guessTaxId, normalizeTaxId, type TaxIdValue } from '../fiscal/tax-id';
 import { Money } from '../money';
@@ -19,6 +20,7 @@ import { CONTACT_COLUMNS, CONTACT_TABLES, loadContact, sameContactSql, toContact
 import { loadDebts, loadLedgers, type DebtLedger } from './debt-store';
 import { insertFieldTx, insertOptionsTx, labelKey } from './fields';
 import { listInvoices, loadIssuer, type InvoicePage, type Issuer } from './invoices';
+import { splitOptionLinks } from './option-links';
 import type { QueriesService } from './queries';
 import { loadSchedules, localDay } from './schedule-store';
 import { assertDate, assertMaxLength, loadWorkspaceContext, MAX_DESCRIPTION_LENGTH, MAX_LABEL_LENGTH, MAX_NOTES_LENGTH } from './validation';
@@ -123,6 +125,11 @@ export interface ContactsService {
   statement(id: Id, opts?: { side?: DebtSide; from?: IsoDate | null; to?: IsoDate }): Promise<ContactStatement>;
   /** Pares que pueden ser el mismo. */
   duplicates(workspaceId: Id): Promise<DuplicatePair[]>;
+  /**
+   * Deshace haberla juntado con otra (`fields.mergeOptions`): vuelve a la lista con sus movimientos, sus deudas y sus
+   * datos. Lo que se cambió después se respeta.
+   */
+  unmerge(id: Id): Promise<Mutation<Contact>>;
   /** Con el nombre basta. Si el espacio no tiene dónde anotar personas, crea el campo en el mismo paso. */
   create(input: ContactPatch & { workspaceId: Id; name: string }, opts?: ContactOptions): Promise<Mutation<Contact>>;
   update(id: Id, patch: ContactPatch, opts?: ContactOptions): Promise<Mutation<Contact>>;
@@ -393,6 +400,37 @@ export function createContactsService(deps: CoreDeps, queries: Pick<QueriesServi
           const [first, second] = [byId.get(a)!, byId.get(b)!];
           return second.movementCount > first.movementCount ? { reason, keep: second, drop: first } : { reason, keep: first, drop: second };
         });
+      });
+    },
+
+    async unmerge(id) {
+      const found = await readTx(deps, (tx) => tx.get<{ workspace_id: Id }>("SELECT f.workspace_id FROM field_options o JOIN fields f ON f.id = o.field_id WHERE o.id = ? AND f.role = 'contact'", [id]));
+      if (found === undefined) throw new DomainError('not_found', { entity: 'contact', id });
+      const workspaceId = found.workspace_id;
+      return mutate(deps, workspaceId, 'contacts.unmerge', async (ctx) => {
+        const option = await ctx.tx.get<{ label: string; target: Id | null; target_label: string | null }>('SELECT o.label, o.merged_into_id AS target, t.label AS target_label FROM field_options o LEFT JOIN field_options t ON t.id = o.merged_into_id WHERE o.id = ?', [id]);
+        if (option?.target == null) throw new DomainError('not_found', { entity: 'contact', id });
+        // Juntarla de nuevo tras reabrir un periodo pasa lo que había quedado: son varias acciones de una misma fusión.
+        const merges = await ctx.tx.all<{ entity_id: Id | null; path: string; old_value: string | null; new_value: string | null }>(
+          `SELECT c.entity_id, c.path, c.old_value, c.new_value FROM audit_log a JOIN audit_log_changes c ON c.action_id = a.id
+           WHERE a.entity_type = 'option' AND a.entity_id = :id AND a.action = 'merge'
+             AND a.id > COALESCE((SELECT MAX(r.id) FROM audit_log r WHERE r.entity_type = 'option' AND r.entity_id = :id AND r.action = 'restore'), '')
+           ORDER BY a.id DESC, c.ord`,
+          { id },
+        );
+        const read = (v: string | null): unknown => (v === null ? null : JSON.parse(v));
+        const moved = await splitOptionLinks(ctx, {
+          source: id, target: option.target, closed: await closedThrough(ctx.tx, workspaceId),
+          merged: merges.map((c) => ({ entityId: c.entity_id, path: c.path, old: read(c.old_value), new: read(c.new_value) })),
+        });
+        await ctx.tx.run('UPDATE field_options SET deactivated_at = NULL, merged_into_id = NULL, updated_at = ? WHERE id = ?', [ctx.clock.now().toISOString(), id]);
+        ctx.touch('field_options');
+        const contact = await requireContact(ctx.tx, id);
+        await ctx.audit.record(ctx.tx, {
+          workspaceId, action: 'restore', entityType: 'option', entityId: id, accountId: null, batchId: null, message: 'audit.contact.unmerge',
+          params: { name: option.label, target: option.target_label ?? '' }, changes: [{ path: 'merged_into_id', old: option.target, new: null }, ...moved],
+        });
+        return contact;
       });
     },
 
