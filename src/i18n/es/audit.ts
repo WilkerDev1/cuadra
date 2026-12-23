@@ -27,6 +27,12 @@ export default {
   'audit.subscription.cancel': 'Se marcó como cancelada «{description}» desde el {on}',
   'audit.subscription.resume': 'Volvió la suscripción «{description}»',
 
+  // ── Tarjetas y cuentas partidas ──
+  'audit.card.terms': 'Se puso el corte de «{name}»: corta el {closingDay} y se paga antes del {dueDay}',
+  'audit.card.clear': 'Se quitó el corte de «{name}»',
+  'audit.share.mine': 'Se partió «{description}» con {names}',
+  'audit.share.theirs': 'Se anotó mi parte de «{description}», que pagó {names}',
+
   // ── Compras divididas ──
   'audit.split.create': 'Se anotó el n.º {seq}, dividido en {parts} partes: {description}',
   'audit.split.split': 'Se dividió el n.º {seq} en {parts} partes: {description}',
