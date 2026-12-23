@@ -1,54 +1,29 @@
-/* La barra del navegador, en grande, y dentro lo único que hay que tocar. */
 .install > .wrap { display: grid; grid-template-rows: auto auto 1fr auto; gap: clamp(1.25rem, 3.6svh, 2rem); }
 .ways { display: flex; gap: 0.25rem; min-inline-size: 0; margin: 0; padding: 0; border: 0; }
 .ways label { position: relative; cursor: pointer; }
-.ways input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
+.ways input { position: absolute; z-index: 1; inset: 0; appearance: none; margin: 0; border-radius: 1.5rem; cursor: pointer; }
 .ways span { display: flex; align-items: center; min-block-size: 3rem; padding-inline: 1.35rem; border-radius: 0.5rem; background: var(--c-surface-container-high); font-size: 1.0625rem; font-weight: var(--w-medium); transition: border-radius var(--motion-spatial), background-color var(--motion-effects); }
 .ways label:nth-child(2) span { border-start-start-radius: 1.5rem; border-end-start-radius: 1.5rem; }
 .ways label:last-child span { border-start-end-radius: 1.5rem; border-end-end-radius: 1.5rem; }
 .ways label:hover span { background: var(--c-surface-container-highest); }
 .ways label:active span { opacity: 0.75; }
 .ways :checked + span { border-radius: 1.5rem; background: var(--c-highlight); color: var(--c-on-highlight); font-weight: var(--w-strong); }
-.ways :focus-visible + span { outline: 3px solid var(--focus-ring); outline-offset: 3px; }
 
 .scenes { display: grid; }
-.scene { --bar: clamp(4.5rem, 14svh, 8rem); grid-area: 1 / 1; display: grid; grid-template: "bar bar" var(--bar) "steps pop" 1fr / minmax(0, 7fr) minmax(0, 5fr); gap: 0 clamp(2rem, 5vw, 5rem); visibility: hidden; }
-.install:has([value="computadora"]:checked) .scene--computadora,
-.install:has([value="android"]:checked) .scene--android,
-.install:has([value="iphone"]:checked) .scene--iphone { visibility: visible; }
-.bar { grid-area: bar; display: flex; align-items: center; gap: calc(var(--bar) * 0.14); padding: calc(var(--bar) * 0.14); border-radius: calc(var(--bar) / 2); background: var(--c-surface-container-highest); }
-.bar-url { flex: 1; min-inline-size: 0; display: flex; align-items: center; gap: 0.6em; block-size: 100%; padding-inline: 0.9em; border-radius: 99rem; background: var(--c-surface-container-lowest); font-size: clamp(1.125rem, 2.9vw, 2.75rem); letter-spacing: -0.02em; white-space: nowrap; }
-.bar-url span { overflow: hidden; text-overflow: ellipsis; }
-.bar-url svg { flex: none; inline-size: 0.9em; block-size: 0.9em; }
-.bar-url rect { fill: var(--c-highlight); stroke: var(--c-on-highlight); stroke-width: 3; }
-.bar-key { flex: none; display: grid; place-items: center; block-size: 100%; aspect-ratio: 1; border-radius: 50%; background: var(--c-highlight); color: var(--c-on-highlight); }
-.bar-key svg { inline-size: 56%; block-size: 56%; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
-.scene--android .bar-key svg { stroke-width: 3.4; }
-
-.steps { grid-area: steps; align-self: center; margin: 0; padding: 0; list-style: none; counter-reset: paso; }
-.steps li { counter-increment: paso; position: relative; margin: 0; padding-block: clamp(0.4rem, 1.5svh, 0.9rem); padding-inline-start: 1.5em; font-size: clamp(1.25rem, 2.2vw, 2rem); line-height: 1.25; }
-.steps li::before { content: counter(paso); position: absolute; inset-inline-start: 0; font-weight: var(--w-bold); }
-.steps li > span { color: var(--c-on-surface-variant); }
-
-/* Lo que se abre al tocarlo cuelga justo debajo del botón. */
-.pop { grid-area: pop; justify-self: end; align-self: start; display: grid; inline-size: min(100%, 23rem); margin-block-start: 0.75rem; padding: 0.75rem; border-radius: 1.75rem 0.5rem 1.75rem 1.75rem; background: var(--c-forest); color: var(--c-on-forest); font-size: clamp(1.0625rem, 1.5vw, 1.375rem); }
-.pop > * { display: flex; align-items: center; min-block-size: clamp(2.75rem, 6.6svh, 3.75rem); padding-inline: 1.1rem; }
-.pop b { border-radius: 1.1rem; background: var(--c-highlight); color: var(--c-on-highlight); font-weight: var(--w-strong); }
-.pop-app + b { justify-content: center; }
-.pop-app { gap: 0.6em; min-block-size: clamp(4.5rem, 13svh, 7.5rem); font-size: 1.5em; font-weight: var(--w-bold); letter-spacing: -0.02em; }
-.pop-app svg { inline-size: 1.5em; block-size: 1.5em; }
-.pop-app rect { fill: var(--c-highlight); }
+.way { grid-area: 1 / 1; display: grid; visibility: hidden; }
+.install:has([value="computadora"]:checked) .way--computadora,
+.install:has([value="android"]:checked) .way--android,
+.install:has([value="iphone"]:checked) .way--iphone { visibility: visible; }
 
 .install-more { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem 1.5rem; margin: 0; }
 .install-more a:not(.button) { display: inline-flex; align-items: center; min-block-size: 3rem; font-size: 1.0625rem; }
 
-@media (max-width: 56rem) {
-  .scene { grid-template: "bar" var(--bar) "pop" auto "steps" 1fr / minmax(0, 1fr); --bar: 4.5rem; }
-  .steps { margin-block-start: 1rem; }
+@media (max-width: 40rem) {
+  .install > .wrap { gap: 1.25rem; }
 }
 @media (max-width: 26rem) {
   .ways span { padding-inline: 1rem; }
 }
-@media (forced-colors: active) {
-  .bar, .bar-url, .bar-key, .pop, .pop b { border: 1px solid CanvasText; }
+@media (max-width: 24rem) {
+  .ways span { padding-inline: 0.8rem; font-size: 1rem; }
 }
