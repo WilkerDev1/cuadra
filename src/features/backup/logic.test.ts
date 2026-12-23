@@ -4,6 +4,7 @@ import { createTestCuadra } from '../../test/harness';
 import {
   backupAge,
   calendarDaysBetween,
+  formatMoment,
   lastVerifiedAfterRestore,
   nearlyFull,
   formatBytes,
@@ -59,6 +60,13 @@ describe('formatBytes', () => {
     expect(formatBytes(1_258_291)).toBe('1.2 MB');
     expect(formatBytes(1_258_291, 'es-ES')).toBe('1,2 MB');
     expect(formatBytes(-1)).toBe('—');
+  });
+});
+
+describe('formatMoment', () => {
+  it('la hora no se parte entre dos líneas', () => {
+    expect(formatMoment(new Date(2026, 11, 23, 8, 11).toISOString())).toMatch(/8:11\u00a0a\.\u00a0m\.$/);
+    expect(formatMoment('x')).toBe('—');
   });
 });
 

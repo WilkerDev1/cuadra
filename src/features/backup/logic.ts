@@ -45,7 +45,9 @@ export const nearlyFull = (ratio: number | null): boolean => ratio !== null && r
 export function formatMoment(timestamp: string, locale = 'es-DO'): string {
   const d = new Date(timestamp);
   if (Number.isNaN(d.getTime())) return '—';
-  return new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }).format(d);
+  return new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' })
+    .format(d)
+    .replace(/(\d) ([ap])\. m\./u, '$1\u00a0$2.\u00a0m.'); // la hora no se parte entre dos líneas
 }
 
 // ── Tamaños ────────────────────────────────────────────────────────────────────────────
