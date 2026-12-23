@@ -385,8 +385,8 @@ export const normHeader = (h: string): string => normalizeSearch(h).replace(/[^a
 
 export const DATE_WORDS = ['fecha', 'date', 'dia', 'f operacion', 'f valor'];
 export const AMOUNT_WORDS = ['monto', 'importe', 'valor', 'amount', 'total'];
-export const IN_WORDS = ['credito', 'creditos', 'abono', 'abonos', 'deposito', 'depositos', 'entrada', 'entradas', 'ingreso', 'ingresos', 'cobro', 'cobros', 'venta', 'ventas', 'entro', 'entra', 'recibido', 'debe'];
-export const OUT_WORDS = ['debito', 'debitos', 'cargo', 'cargos', 'retiro', 'retiros', 'salida', 'salidas', 'egreso', 'egresos', 'gasto', 'gastos', 'pago', 'pagos', 'compra', 'compras', 'consumo', 'consumos', 'salio', 'sale', 'gastado', 'haber'];
+export const IN_WORDS = ['credito', 'creditos', 'abono', 'abonos', 'deposito', 'depositos', 'entrada', 'entradas', 'ingreso', 'ingresos', 'cobro', 'cobros', 'venta', 'ventas', 'entro', 'entra', 'recibido', 'debe', 'deposit', 'deposits', 'credit', 'credits', 'money in', 'paid in'];
+export const OUT_WORDS = ['debito', 'debitos', 'cargo', 'cargos', 'retiro', 'retiros', 'salida', 'salidas', 'egreso', 'egresos', 'gasto', 'gastos', 'pago', 'pagos', 'compra', 'compras', 'consumo', 'consumos', 'salio', 'sale', 'gastado', 'haber', 'withdrawal', 'withdrawals', 'debit', 'debits', 'money out', 'paid out'];
 export const TYPE_WORDS = ['tipo', 'naturaleza', 'movimiento', 'd c', 'dc', 'db cr', 'type'];
 export const DESC_WORDS = ['descripcion', 'concepto', 'detalle', 'glosa', 'description', 'motivo', 'transaccion', 'beneficiario', 'nombre'];
 export const NOTES_WORDS = ['notas', 'nota', 'observaciones', 'observacion', 'comentario', 'comentarios', 'memo', 'notes'];

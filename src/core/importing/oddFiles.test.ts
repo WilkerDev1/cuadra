@@ -339,6 +339,12 @@ describe('bancos y pasarelas de fuera', () => {
     ]));
     expect(lines(p)).toEqual(['2026-06-01 -100 Luz', '2026-06-02 +50 Venta']);
   });
+
+  it('«Withdrawals» y «Deposits», «Money out» y «Money in» son dos columnas', async () => {
+    for (const [out, into] of [['Withdrawals', 'Deposits'], ['Money out', 'Money in'], ['Debit', 'Credit']]) {
+      expect(await sides(`Date,Description,${out},${into}\n01/06/2026,a,45.10,\n02/06/2026,b,,100\n`)).toEqual(['-45.1', '+100']);
+    }
+  });
 });
 
 describe('un archivo del banco solo con entradas', () => {
