@@ -1,7 +1,11 @@
-// Sacar un respaldo a un archivo: preparar, guardar y, solo si se escribió, anotar que hay respaldo. Lo usan la pantalla
-// de Respaldo y el diálogo de eliminar un espacio.
+// El archivo de un respaldo. Al sacarlo: preparar, guardar y, solo si se escribió, anotar que hay respaldo (Respaldo y
+// eliminar un espacio). Al elegirlo: qué se admite (Restaurar y Abrir archivo).
 import { isCryptoAvailable, type BackupExport, type BackupScope, type Cuadra } from '../../core';
 import { saveFile, type SaveOutcome } from './download';
+
+/** Se lee por partes, así que el tope solo descarta lo que no puede ser un respaldo (un disco, un vídeo). */
+export const MAX_BACKUP_BYTES = 8 * 1024 * 1024 * 1024;
+export const BACKUP_ACCEPT = '.zip,.cuadra,.json,application/zip,application/json,application/octet-stream,text/plain';
 
 export interface SaveBackupOptions {
   /** Cifrarlo con la contraseña de la sesión. Sin WebCrypto (http en la red local) sale en claro. */

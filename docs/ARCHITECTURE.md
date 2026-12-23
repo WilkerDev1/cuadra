@@ -2218,7 +2218,9 @@ El libro bueno es siempre el del cliente. El contador trabaja sobre una copia y 
 | `monthClose` | Agrupa en pasos lo que dice `attention.closing` (§3.10): cuántos faltan y cuánto suman. Avisa; cerrar es `closings.close` |
 | `clients` | La cartera: los libros de clientes por urgencia. Cuenta con `core/clients/pending.ts`, igual que el registro. Las cajas sin contar se dicen, pero no retrasan el paso: para presentar no hacen falta |
 
-**El archivo de revisión** (`core/review/`, formato `cuadra-review` 1) lleva el espacio, el último eslabón que recibió el contador y una lista de propuestas: clasificar, cambiar concepto o notas, anular, añadir un movimiento y asiento de ajuste. Cada una señala su movimiento por id y dice qué sello tenía. Monto, fecha y cuenta no se proponen: para eso están la pregunta, o anular y volver a anotar.
+**El archivo de revisión** (`core/review/`, formato `cuadra-review`) lleva el espacio, el último eslabón que recibió el contador y una lista de propuestas: clasificar, poner o quitar impuestos, cambiar concepto o notas, anular, añadir un movimiento, asiento de ajuste, y el nombre de una opción con la ficha del contacto. Cada una señala su movimiento por id y dice qué sello tenía; las opciones no tienen sello y dicen qué ponía antes (`was`). Monto, fecha y cuenta no se proponen: para eso están la pregunta, o anular y volver a anotar. Lo que no viaja sale en `left` con su cuenta. Una compra del cliente que el contador divide, reparte de nuevo o junta no viaja en ninguna de sus partes (los montos no se proponen, y una parte sola descuadraría el dinero): sale en `left` como `split`. La que nació dividida en la copia va entera, como altas.
+
+La versión es 1 mientras no lleve impuestos ni fichas y 2 si los lleva: una app anterior los perdería sin decirlo, y así avisa de que el archivo es más nuevo. Las de versión 1 se siguen abriendo. Un impuesto se reconoce por su id o por su clave y tasa; el que el cliente no tiene se bloquea y se dice por su nombre.
 
 | Al leerlo | Estado |
 |---|---|

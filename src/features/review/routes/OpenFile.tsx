@@ -4,6 +4,7 @@ import { FolderOpen, KeyRound } from 'lucide-react';
 import { useEffect, useRef, useState, type ChangeEvent, type DragEvent, type FormEvent } from 'react';
 import { DomainError, isDomainError, type BookCheck, type Id, type OpenedBook, type ReviewOutcome, type ReviewPreview } from '../../../core';
 import { useCuadra } from '../../../app/data/CuadraProvider';
+import { BACKUP_ACCEPT, MAX_BACKUP_BYTES } from '../../../app/data/backupFile';
 import { errorMessage } from '../../../app/data/errorMessage';
 import { useAuth } from '../../../app/data/hooks';
 import { useGo } from '../../../app/registry/navigation';
@@ -25,8 +26,6 @@ type View =
   | { kind: 'applied'; wsId: Id; outcome: ReviewOutcome; closeThrough: string | null }
   | { kind: 'failed'; message: string; yours: boolean };
 
-const MAX_FILE_BYTES = 200 * 1024 * 1024;
-
 export function Component() {
   const t = useT();
   const cuadra = useCuadra();
@@ -37,8 +36,9 @@ export function Component() {
   const [busy, setBusy] = useState(false);
   const picker = useRef<HTMLInputElement>(null);
   const password = useRef<HTMLInputElement>(null);
-  // Fuera del estado de React: el contenido y la contraseña no llegan al DOM ni a las herramientas de desarrollo.
-  const secret = useRef<{ text: string; password?: string } | null>(null);
+  // Fuera del estado de React: el archivo y la contraseña no llegan al DOM ni a las herramientas de desarrollo.
+  // El archivo va tal cual al núcleo, que lo lee por partes: un respaldo es un ZIP con las fotos dentro.
+  const secret = useRef<{ file: File; password?: string } | null>(null);
   const attempt = useRef(0);
 
   const reset = () => {
@@ -54,28 +54,28 @@ export function Component() {
   const fail = (error: unknown) =>
     setView({ kind: 'failed', message: errorMessage(error, t), yours: isDomainError(error) && error.code === 'book_is_yours' });
 
-  const look = async (text: string, pass: string | undefined, workspaceId?: Id) => {
+  const look = async (file: File, pass: string | undefined, workspaceId?: Id) => {
     const mine = attempt.current;
     const live = () => mine === attempt.current;
     const opts = pass === undefined ? {} : { password: pass };
     try {
-      const kind = await cuadra.reviews.kindOf(text, opts);
+      const kind = await cuadra.reviews.kindOf(file, opts);
       if (!live()) return;
-      secret.current = { text, ...opts };
+      secret.current = { file, ...opts };
       if (kind === 'locked') return setView({ kind: 'locked', error: null });
       if (kind === 'unknown') throw new DomainError('review_invalid');
       if (kind === 'review') {
-        const preview = await cuadra.reviews.read(text, opts);
+        const preview = await cuadra.reviews.read(file, opts);
         if (live()) setView({ kind: 'review', preview });
         return;
       }
       if (workspaceId === undefined) {
-        const info = await cuadra.backup.inspect(text, opts);
+        const info = await cuadra.backup.inspect(file, opts);
         if (!live()) return;
         if (!info.ok) throw new DomainError(info.error ?? 'backup_invalid');
         if (info.workspaces.length > 1) return setView({ kind: 'choose', spaces: info.workspaces });
       }
-      const check = await cuadra.reviews.checkBook(text, { ...opts, ...(workspaceId === undefined ? {} : { workspaceId }) });
+      const check = await cuadra.reviews.checkBook(file, { ...opts, ...(workspaceId === undefined ? {} : { workspaceId }) });
       if (live()) setView({ kind: 'book', check });
     } catch (error) {
       if (!live()) return;
@@ -87,15 +87,9 @@ export function Component() {
   const take = async (file: File | undefined) => {
     if (file === undefined) return;
     attempt.current += 1;
-    const mine = attempt.current;
-    if (file.size > MAX_FILE_BYTES) return fail(new DomainError('review_invalid'));
+    if (file.size > MAX_BACKUP_BYTES) return fail(new DomainError('review_invalid'));
     setView({ kind: 'reading' });
-    try {
-      const text = await file.text();
-      if (mine === attempt.current) await look(text, undefined);
-    } catch (error) {
-      if (mine === attempt.current) fail(error);
-    }
+    await look(file, undefined);
   };
   const pick = () => {
     if (picker.current === null) return;
@@ -112,7 +106,7 @@ export function Component() {
       return setView({ kind: 'locked', error: t('review.open.passwordMissing') });
     }
     setBusy(true);
-    await look(secret.current.text, value);
+    await look(secret.current.file, value);
     setBusy(false);
   };
 
@@ -120,8 +114,8 @@ export function Component() {
     if (secret.current === null) return;
     setBusy(true);
     try {
-      const { text, password: pass } = secret.current;
-      const book = await cuadra.reviews.openBook(text, { workspaceId: check.workspaceId, ...(pass === undefined ? {} : { password: pass }) });
+      const { file, password: pass } = secret.current;
+      const book = await cuadra.reviews.openBook(file, { workspaceId: check.workspaceId, ...(pass === undefined ? {} : { password: pass }) });
       secret.current = null;
       if (book.clashes.length === 0) go(`/e/${book.workspaceId}`, { replace: true });
       else setView({ kind: 'opened', book });
@@ -140,7 +134,7 @@ export function Component() {
 
   return (
     <div className="rev rev--root" onDragOver={(e) => e.dataTransfer.types.includes('Files') && e.preventDefault()} onDrop={drop}>
-      <input ref={picker} type="file" accept=".json,application/json" className="visually-hidden" tabIndex={-1} aria-label={t('review.open.pick')} onChange={(e: ChangeEvent<HTMLInputElement>) => void take(e.target.files?.[0])} />
+      <input ref={picker} type="file" accept={BACKUP_ACCEPT} className="visually-hidden" tabIndex={-1} aria-label={t('review.open.pick')} onChange={(e: ChangeEvent<HTMLInputElement>) => void take(e.target.files?.[0])} />
       {view.kind === 'review' ? (
         <ReviewAccept
           preview={view.preview}
@@ -197,7 +191,7 @@ export function Component() {
                       const now = secret.current;
                       if (now === null) return;
                       setView({ kind: 'reading' });
-                      void look(now.text, now.password, s.id);
+                      void look(now.file, now.password, s.id);
                     }}
                   />
                 ))}
