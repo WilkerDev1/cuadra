@@ -66,7 +66,8 @@ function Charge() {
         return { ...r, value: { ...r.value, leftMinor: r.value.debt.balanceMinor } };
       }
       const r = await c.debts.chargeContact({ workspaceId: ws, side, contactId: who!, ...line, ...(dueDate === null ? {} : { dueDate }) });
-      const all = await c.debts.totals(ws, { contactId: who! });
+      // Con quien quedó en el libro: si su ficha se juntó con otra mientras tanto, `who` ya no tiene nada.
+      const all = await c.debts.totals(ws, { contactId: r.value.debt.contactId! });
       return { ...r, value: { ...r.value, leftMinor: side === 'owed' ? all.owedMinor : all.oweMinor } };
     },
     {
