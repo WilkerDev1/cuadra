@@ -110,6 +110,18 @@ function Picker({ list }: { list: readonly WorkspaceSummary[] }) {
     return ws === undefined ? [] : menuFor(ws, false);
   };
   const create = () => go('/bienvenida');
+  // Ordena la lista de espacios: con cartera, los que no son de clientes, que ya vienen por urgencia.
+  const sorter = showsTools(active.length).sort ? (
+    <Segmented
+      label={t('workspaces.sort')}
+      options={[
+        { value: 'recent', label: t('workspaces.sort.recent') },
+        { value: 'name', label: t('workspaces.sort.name') },
+      ]}
+      value={sort}
+      onChange={setSort}
+    />
+  ) : null;
 
   return (
     <div className={hasPortfolio ? 'wsp wsp--clients' : 'wsp'}>
@@ -130,7 +142,7 @@ function Picker({ list }: { list: readonly WorkspaceSummary[] }) {
         </div>
       </header>
 
-      {tools.search || tools.sort ? (
+      {tools.search || (!hasPortfolio && sorter !== null) ? (
         <div className="wsp-tools">
           {tools.search ? (
             <Input
@@ -143,22 +155,17 @@ function Picker({ list }: { list: readonly WorkspaceSummary[] }) {
               autoComplete="off"
             />
           ) : null}
-          {tools.sort ? (
-            <Segmented
-              label={t('workspaces.sort')}
-              options={[
-                { value: 'recent', label: t('workspaces.sort.recent') },
-                { value: 'name', label: t('workspaces.sort.name') },
-              ]}
-              value={sort}
-              onChange={setSort}
-            />
-          ) : null}
+          {hasPortfolio ? null : sorter}
         </div>
       ) : null}
 
       {hasPortfolio ? <Portfolio rows={clients} month={month} query={query} menuFor={menuOf} /> : null}
-      {hasPortfolio && active.length > 0 ? <h2 className="wsp-clients__title">{t('workspaces.others')}</h2> : null}
+      {hasPortfolio && active.length > 0 ? (
+        <div className="wsp-clients__head">
+          <h2 className="wsp-clients__title">{t('workspaces.others')}</h2>
+          {sorter}
+        </div>
+      ) : null}
 
       {hasPortfolio && active.length === 0 ? null : active.length === 0 ? (
         <EmptyState

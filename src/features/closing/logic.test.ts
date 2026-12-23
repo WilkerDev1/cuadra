@@ -27,6 +27,9 @@ describe('pasos del cierre', () => {
   it('nombra cada cosa una vez', () => {
     expect(stepNames(step('schedules', [item('schedule_due', { facts: { description: 'Alquiler' } }), item('schedule_due', { facts: { description: 'Alquiler' } }), item('schedule_due', { facts: { description: 'Luz' } })]))).toEqual(['Alquiler', 'Luz']);
   });
+  it('una señal habla de un movimiento, pero se cuenta: no se nombra', () => {
+    expect(stepNames(step('signals', [item('signal', { facts: { description: 'Compra de hielo' } })]))).toEqual([]);
+  });
   it('fin de mes', () => {
     expect([isMonthEnd('2026-11-30'), isMonthEnd('2028-02-28'), isMonthEnd('2028-02-29'), isMonthEnd('2026-12-15')]).toEqual([true, false, true, false]);
   });

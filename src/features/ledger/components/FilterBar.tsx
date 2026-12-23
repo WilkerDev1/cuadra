@@ -1,13 +1,11 @@
 // Barra de filtros: periodo, búsqueda, chips de criterios, hoja de filtros, vistas guardadas y exportar.
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { ListChecks, Search, SlidersHorizontal } from 'lucide-react';
-import { useLocation } from 'react-router';
+import { Search, SlidersHorizontal } from 'lucide-react';
 import { transactionsToSheet, type DateRange, type SavedView, type TxFilter } from '../../../core';
 import { ExportButton, type ExportSource } from '../../../app/data/ExportButton';
 import { useMoneyFormat, useViews, useWorkspaceId } from '../../../app/data/hooks';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
 import { errorMessage } from '../../../app/data/errorMessage';
-import { useGo } from '../../../app/registry/navigation';
 import { useToday } from '../../../app/state/day';
 import { useT } from '../../../i18n';
 import { formatDate } from '../../../i18n/format';
@@ -35,9 +33,6 @@ export function FilterBar({ filter, setFilter, defaultPeriod, fixedAccountId, vi
   const currency = useCurrency();
   const today = useToday();
   const { accounts, fields } = useLookups();
-  const go = useGo();
-  const ws = useWorkspaceId();
-  const { search } = useLocation();
   const [sheet, setSheet] = useState(false);
   const money = useMoneyFormat();
   const chips = filterChips(filter, {
@@ -64,11 +59,6 @@ export function FilterBar({ filter, setFilter, defaultPeriod, fixedAccountId, vi
           {chips.length > 0 ? t('ledger.filter.buttonN', { n: chips.length }) : t('ledger.filter.button')}
         </Chip>
         <ExportFiltered filter={filter} name={exportName} />
-        {views && chips.length > 0 ? (
-          <Button variant="ghost" icon={ListChecks} onClick={() => go({ pathname: `/e/${ws}/cambiar`, search })}>
-            {t('ledger.bulk.all')}
-          </Button>
-        ) : null}
       </div>
       {chips.length > 0 ? (
         <FilterChips

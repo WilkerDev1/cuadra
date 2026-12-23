@@ -1,8 +1,8 @@
 // Las teclas de una lista (RECORRIDOS §5), sin React ni DOM. `Enter` no está: la fila enfocada es un enlace o un botón.
 import { create } from 'zustand';
 
-/** Categoría, persona, duplicar y anular, sobre la fila o lo marcado. */
-export type ListActionKey = 'c' | 'p' | 'd' | 'a';
+/** Categoría, persona, duplicar, anular y preguntar, sobre la fila o lo marcado. */
+export type ListActionKey = 'c' | 'p' | 'd' | 'a' | 'q';
 
 export type ListCommand =
   | { type: 'move'; by: 1 | -1; extend: boolean }
@@ -34,7 +34,7 @@ export interface ListKeyContext {
   singleKey: boolean;
 }
 
-const isAction = (key: string): key is ListActionKey => key === 'c' || key === 'p' || key === 'd' || key === 'a';
+const isAction = (key: string): key is ListActionKey => key === 'c' || key === 'p' || key === 'd' || key === 'a' || key === 'q';
 
 export function resolveListKey(e: ListKeyInput, ctx: ListKeyContext): ListCommand | null {
   if (e.typing || e.modalOpen || e.altKey) return null;

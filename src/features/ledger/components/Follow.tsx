@@ -43,19 +43,25 @@ export function Similar({ tx, fields }: { tx: Transaction; fields: readonly Fiel
   );
 }
 
-/** Solo donde alguien revisa el libro: copias, negocios que declaran o movimientos ya preguntados. */
+/** ¿Se pregunta aquí? Donde alguien revisa el libro: las copias y los negocios que declaran. */
+export function useAsks(): boolean {
+  const copy = useCuadraQuery(queryDefs.bookCopy(useWorkspaceId())).data;
+  const declares = useModule('taxes');
+  return declares || (copy !== undefined && copy !== null);
+}
+
+/** Lo preguntado sobre este movimiento, y preguntar. */
 export function Asked({ tx }: { tx: Transaction }) {
   const t = useT();
   const ws = useWorkspaceId();
   const go = useGo();
-  const copy = useCuadraQuery(queryDefs.bookCopy(ws)).data;
-  const declares = useModule('taxes');
+  const asks = useAsks();
   const questions = useCuadraQuery({
     key: ['questions.list', ws, tx.id],
     tables: ['questions', 'question_items'],
     fn: (c) => c.questions.list(ws, { state: 'all', transactionId: tx.id }),
   }).data;
-  if (questions === undefined || (questions.length === 0 && !declares && (copy === undefined || copy === null))) return null;
+  if (questions === undefined || (questions.length === 0 && !asks)) return null;
   return (
     <section className="lg-asked" aria-labelledby="lg-asked">
       <h2 id="lg-asked" className={questions.length === 0 ? 'visually-hidden' : undefined}>

@@ -291,4 +291,12 @@ a.wsp-lomo:active {
 .wsp-clients__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-3); }
 .wsp-clients__title { margin: 0; font: var(--type-title-md); }
 .wsp-client { display: inline-flex; align-items: center; gap: var(--s-3); min-block-size: var(--touch); color: inherit; font: var(--type-body-lg-em); text-decoration: none; }
+.wsp-client__lines { display: grid; white-space: normal; }
+.wsp-late { color: var(--c-warn); }
+/* Toda la fila es el enlace; el menú queda encima. */
+.wsp-clients__table tbody tr { position: relative; }
+.wsp-clients__table .wsp-client::after { content: ""; position: absolute; inset: 0; }
+.wsp-clients__table tbody tr:has(.wsp-client:focus-visible) { outline: 3px solid var(--c-focus); outline-offset: -3px; }
+.wsp-clients__table .wsp-client:focus-visible { outline: none; }
+.wsp-client__menu { position: relative; z-index: 1; }
 .wsp-first { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--s-2); }

@@ -14,8 +14,12 @@ export function stepHref(step: CloseStep, ws: Id, landingOf: Landing, opens: (hr
   return href === `/e/${ws}/cierres` || !opens(href) ? null : href;
 }
 
-/** Nombres de lo que falta («Popular y BHD»), sin repetir. Solo cuando el paso habla de cosas con nombre. */
+/** Los pasos que hablan de cosas con nombre: cuentas, cajas y fijos. */
+const NAMED: ReadonlySet<CloseStep['key']> = new Set(['banks', 'cash', 'schedules']);
+
+/** Nombres de lo que falta («Popular y BHD»), sin repetir. Vacío en los pasos que solo se cuentan. */
 export function stepNames(step: CloseStep): string[] {
+  if (!NAMED.has(step.key)) return [];
   return [...new Set(step.items.flatMap((i) => i.facts['name'] ?? i.facts['description'] ?? []).map(String))];
 }
 

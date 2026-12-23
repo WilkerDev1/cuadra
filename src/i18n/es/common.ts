@@ -134,6 +134,7 @@ export default {
   'common.shortcuts.row.p': 'Cambiar la persona',
   'common.shortcuts.row.d': 'Duplicar',
   'common.shortcuts.row.a': 'Anular',
+  'common.shortcuts.row.q': 'Preguntar',
   'common.shortcuts.help': 'Ver esta lista',
   'common.shortcuts.then': 'y luego',
   'common.shortcuts.singleKey': 'Atajos de una tecla',

@@ -62,6 +62,8 @@ export default {
   'workspaces.client.next': 'Lo próximo',
   'workspaces.client.pending': 'Pendiente',
   'workspaces.client.more': 'Opciones',
+  'workspaces.client.due': '{name}, el {date}',
+  'workspaces.client.late': '{name}, venció el {date}',
   'workspaces.client.receivedSince': 'Sin libro desde el {date}',
   'workspaces.client.lastMovement': 'Sin movimientos desde el {date}',
   'workspaces.client.empty': 'Sin movimientos',

@@ -219,9 +219,8 @@ export default {
 
   // ── Cambiar muchos a la vez ──
   'ledger.bulk.title': 'Cambiar en bloque',
-  'ledger.bulk.all': 'Cambiar todos',
+  'ledger.bulk.titleOf': 'Cambiar {field}',
   'ledger.bulk.count': '{n, plural, one {# movimiento} other {# movimientos}}',
-  'ledger.bulk.field': 'Qué cambiar',
   'ledger.bulk.value': 'Pasar a',
   'ledger.bulk.empty': 'Dejar vacío',
   'ledger.bulk.missing': 'Elige qué poner.',
@@ -235,9 +234,10 @@ export default {
   'ledger.bulk.withReconciledOn': 'Cambiar también los conciliados',
   'ledger.bulk.nothing': 'No hay nada que cambiar.',
   'ledger.bulk.change': 'Cambiar',
-  'ledger.bulk.changeN': '{n, plural, one {Cambiar #} other {Cambiar #}}',
+  'ledger.bulk.changeN': '{n, plural, one {Cambiar} other {Cambiar #}}',
   'ledger.bulk.done': '{n, plural, one {# movimiento cambiado a {value}} other {# movimientos cambiados a {value}}}',
   'ledger.similar': '{n, plural, one {Poner {value} al otro de {name}} other {Poner {value} a los otros # de {name}}}',
+  'ledger.marked.contact': 'Persona',
   'ledger.asked.title': 'Preguntas',
   'ledger.asked.open': 'Sin contestar',
   'ledger.asked.ask': 'Preguntar',

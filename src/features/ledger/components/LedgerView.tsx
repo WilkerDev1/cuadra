@@ -1,6 +1,6 @@
 // Lista de libro virtualizada (ventana completa: la página es quien hace scroll). Móvil: filas por día con
 // cabecera pegada y acciones al deslizar. Escritorio: tabla densa con columnas de campos y subtotales por día.
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { Link } from 'react-router';
 import { defaultRangeExtractor, useWindowVirtualizer, type Range } from '@tanstack/react-virtual';
 import type { Field, Id, TransactionRow, TxFilter } from '../../../core';
@@ -8,16 +8,19 @@ import { useInfiniteTransactions, useTotals, useWorkspaceId } from '../../../app
 import { useGo } from '../../../app/registry/navigation';
 import { useMomentIn } from '../../../app/moments';
 import { useToday } from '../../../app/state/day';
+import { useListKeys } from '../../../app/state/useListKeys';
+import { useSelection, type Selection } from '../../../app/state/useSelection';
 import { atLeast, useBreakpoint } from '../../../app/state/breakpoint';
 import { errorMessage } from '../../../app/data/errorMessage';
 import { useT } from '../../../i18n';
 import { formatDate, getLocale } from '../../../i18n/format';
-import { AmountText, Banner, Button, EmptyState, ListRow, Skeleton, amountParts, cx } from '../../../ui';
+import { AmountText, Banner, Button, EmptyState, ListRow, RowMark, Skeleton, amountParts, cx } from '../../../ui';
 import { activeDayIndex, collapseTransfers, groupByDay, padSeq, type DayItem, type LedgerItem } from '../logic/days';
 import { isDateLimited } from '../logic/filterChips';
 import { useCurrency, useLookups } from '../data';
 import { dayHeader } from './format';
 import { fieldText, RowAmount, useRowActions, useRowText, VoidDialog, type RowCtx } from './rowParts';
+import { MarkedBar, useBulkActions, type BulkActions } from './Marked';
 import { TotalsBar } from './TotalsBar';
 
 const PAGE = 200;
@@ -51,6 +54,14 @@ export function LedgerView({ filter, filtered, onClearFilters, onAllDates, total
   const firstPage = query.data?.pages[0];
   const ctx: RowCtx = { accounts, fields, currency, singleAccount: single };
 
+  // Solo lo que se ve: un día a medias por la paginación todavía no está en la lista.
+  const shown = useMemo(() => items.flatMap((it) => (it.type === 'row' ? [it.row] : [])), [items]);
+  const ids = useMemo(() => shown.map((r) => r.id), [shown]);
+  const total = firstPage?.totals.count ?? ids.length;
+  const selection = useSelection(ids, { total: Math.max(total, ids.length), resetKey: JSON.stringify(filter) });
+  const bulk = useBulkActions(filter, selection);
+  useStaleMarks(selection, ids, total);
+
   const more = useCallback(() => {
     if (query.hasNextPage && !query.isFetchingNextPage) void query.fetchNextPage();
   }, [query]);
@@ -74,9 +85,9 @@ export function LedgerView({ filter, filtered, onClearFilters, onAllDates, total
         {...(onAllDates === undefined ? {} : { onAllDates })}
       />
     ) : wide ? (
-      <LedgerTable items={items} ctx={ctx} fields={fields} entering={entering} onOpen={open} onEnd={more} />
+      <LedgerTable items={items} ctx={ctx} fields={fields} entering={entering} selection={selection} ids={ids} bulk={bulk} onOpen={open} onEnd={more} />
     ) : (
-      <LedgerRows items={items} ctx={ctx} entering={entering} onOpen={open} onEnd={more} onVoid={(r) => setVoiding({ id: r.id, label: r.description })} />
+      <LedgerRows items={items} ctx={ctx} entering={entering} selection={selection} ids={ids} bulk={bulk} onOpen={open} onEnd={more} onVoid={(r) => setVoiding({ id: r.id, label: r.description })} />
     );
 
   return (
@@ -85,8 +96,31 @@ export function LedgerView({ filter, filtered, onClearFilters, onAllDates, total
       {list}
       {query.isFetchingNextPage ? <p className="lg-more">{t('ledger.loadingMore')}</p> : null}
       <VoidDialog target={voiding} onClose={() => setVoiding(null)} />
+      <MarkedBar selection={selection} rows={shown} totals={firstPage?.totals ?? null} currency={currency} bulk={bulk} />
     </div>
   );
+}
+
+/** Tras un cambio, una fila marcada puede salir del filtro («sin categoría»): entonces no queda nada marcado a ciegas. */
+function useStaleMarks(selection: Selection, ids: readonly Id[], total: number) {
+  const before = useRef(total);
+  const { active, whole, clear } = selection;
+  const here = useMemo(() => new Set(ids), [ids]);
+  const gone = active && (whole ? before.current !== total : selection.ids.some((id) => !here.has(id)));
+  useEffect(() => {
+    before.current = total;
+    if (gone) clear();
+  }, [gone, clear, total]);
+}
+
+/** Teclas y marcas de la lista, igual en filas que en tabla. */
+function useLedgerKeys(items: readonly LedgerItem[], ids: readonly Id[], selection: Selection, bulk: BulkActions, scrollTo: (index: number) => void) {
+  return useListKeys({
+    rows: ids,
+    selection,
+    actions: bulk.keys,
+    scrollTo: (i) => scrollTo(items.findIndex((it) => it.type === 'row' && it.row.id === ids[i])),
+  });
 }
 
 /** La fila que se acaba de anotar, o `null`. De una transferencia se ve un solo lado, y puede ser cualquiera de los dos. */
@@ -153,8 +187,7 @@ function EmptyLedger({
 
 // ── Virtualizador de ventana con margen de scroll medido ─────────────────────────────────
 
-function useScrollMargin() {
-  const ref = useRef<HTMLDivElement>(null);
+function useScrollMargin(ref: RefObject<HTMLElement | null>): number {
   const [margin, setMargin] = useState(0);
   useLayoutEffect(() => {
     const el = ref.current;
@@ -168,8 +201,8 @@ function useScrollMargin() {
     ro.observe(document.body);
     if (el.parentElement !== null) ro.observe(el.parentElement);
     return () => ro.disconnect();
-  }, []);
-  return { ref, margin };
+  }, [ref]);
+  return margin;
 }
 
 function useLedgerVirtualizer(items: LedgerItem[], opts: { margin: number; estimate: number; sticky: boolean; onEnd: () => void }) {
@@ -234,6 +267,9 @@ function LedgerRows({
   items,
   ctx,
   entering,
+  selection,
+  ids,
+  bulk,
   onOpen,
   onEnd,
   onVoid,
@@ -241,13 +277,17 @@ function LedgerRows({
   items: LedgerItem[];
   ctx: RowCtx;
   entering: Id | null;
+  selection: Selection;
+  ids: readonly Id[];
+  bulk: BulkActions;
   onOpen: (row: TransactionRow) => void;
   onEnd: () => void;
   onVoid: (row: TransactionRow) => void;
 }) {
   const t = useT();
   const today = useToday();
-  const { ref, margin } = useScrollMargin();
+  const keys = useLedgerKeys(items, ids, selection, bulk, (i) => v.scrollToIndex(i));
+  const margin = useScrollMargin(keys.ref);
   const rowPx = useRowPx();
   const { v, virtual, active } = useLedgerVirtualizer(items, { margin, estimate: rowPx, sticky: true, onEnd });
   const text = useRowText();
@@ -256,7 +296,7 @@ function LedgerRows({
   const money = (m: number) => amountParts(m, { locale: getLocale(), currency: ctx.currency }).text;
 
   return (
-    <div ref={ref} role="list" aria-label={t('ledger.list.label')} className="lg-vlist" style={{ blockSize: v.getTotalSize() }}>
+    <div ref={keys.ref} role="list" aria-label={t('ledger.list.label')} className="lg-vlist" style={{ blockSize: v.getTotalSize() }} {...selection.listProps}>
       {virtual.map((vi) => {
         const item = items[vi.index];
         if (item === undefined) return null;
@@ -290,6 +330,8 @@ function LedgerRows({
               voided={row.status === 'voided'}
               trailing={<RowAmount row={row} currency={ctx.currency} />}
               {...(ctx.singleAccount && row.runningMinor !== null && row.status === 'active' ? { trailingMeta: money(row.runningMinor) } : {})}
+              rowId={row.id}
+              mark={selection.mark(row.id)}
               onOpen={() => onOpen(row)}
               actions={actions(row)}
             />
@@ -313,6 +355,9 @@ function LedgerTable({
   ctx,
   fields,
   entering,
+  selection,
+  ids,
+  bulk,
   onOpen,
   onEnd,
 }: {
@@ -320,50 +365,47 @@ function LedgerTable({
   ctx: RowCtx;
   fields: Field[];
   entering: Id | null;
+  selection: Selection;
+  ids: readonly Id[];
+  bulk: BulkActions;
   onOpen: (row: TransactionRow) => void;
   onEnd: () => void;
 }) {
   const t = useT();
   const ws = useWorkspaceId();
   const today = useToday();
-  const go = useGo();
-  const { ref, margin } = useScrollMargin();
+  const keys = useLedgerKeys(items, ids, selection, bulk, (i) => v.scrollToIndex(i));
+  const margin = useScrollMargin(keys.ref);
   const rowPx = useRowPx();
   const { v, virtual } = useLedgerVirtualizer(items, { margin, estimate: rowPx, sticky: false, onEnd });
   const text = useRowText();
   const listFields = fields.filter((f) => f.showInList && (f.active || items.some((i) => i.type === 'row' && i.row.values[f.id] !== undefined)));
-  const colCount = 3 + (ctx.singleAccount ? 0 : 1) + listFields.length + 2 + 1;
+  const colCount = 4 + (ctx.singleAccount ? 0 : 1) + listFields.length + 2 + 1;
   const padTop = virtual.length > 0 ? (virtual[0]?.start ?? margin) - margin : 0;
   const padBottom = virtual.length > 0 ? v.getTotalSize() - ((virtual.at(-1)?.end ?? margin) - margin) : 0;
 
-  // J/K (DESIGN §8.3): mover el foco entre filas; Enter abre (el enlace).
-  const onKey = (e: KeyboardEvent<HTMLTableElement>) => {
-    if (e.ctrlKey || e.metaKey || e.altKey) return;
-    // C cambia la categoría de la fila con el foco; P pregunta por ella.
-    if (e.key === 'c' || e.key === 'p') {
-      const id = (document.activeElement as HTMLElement | null)?.dataset['tx'];
-      if (id === undefined) return;
-      e.preventDefault();
-      go(`/e/${ws}/${e.key === 'c' ? 'cambiar' : 'preguntar'}?mov=${id}`);
-      return;
-    }
-    if (e.key !== 'j' && e.key !== 'k') return;
-    const links = Array.from(e.currentTarget.querySelectorAll<HTMLAnchorElement>('a.lg-t__link'));
-    const i = links.indexOf(document.activeElement as HTMLAnchorElement);
-    const next = links[i === -1 ? 0 : Math.max(0, Math.min(links.length - 1, i + (e.key === 'j' ? 1 : -1)))];
-    if (next !== undefined) {
-      e.preventDefault();
-      next.focus();
-      next.scrollIntoView({ block: 'nearest' });
-    }
-  };
+  const marked = ids.filter((id) => selection.has(id)).length;
 
   return (
-    <div ref={ref} className="lg-table">
-      <table className="lg-t" onKeyDown={onKey} aria-rowcount={items.length + 1}>
+    <div ref={keys.ref} className="lg-table">
+      <table className="lg-t" aria-rowcount={items.length + 1} data-picking={selection.active || undefined} {...selection.listProps}>
         <caption className="visually-hidden">{t('ledger.list.label')}</caption>
         <thead>
           <tr>
+            <th scope="col" className="lg-t__mark">
+              <label className="ui-mark">
+                <input
+                  type="checkbox"
+                  className="ui-check"
+                  ref={(el) => {
+                    if (el !== null) el.indeterminate = marked > 0 && marked < ids.length;
+                  }}
+                  checked={ids.length > 0 && marked === ids.length}
+                  aria-label={t('ui.mark.all')}
+                  onChange={selection.toggleAll}
+                />
+              </label>
+            </th>
             <th scope="col" className="lg-t__date">{t('ledger.col.date')}</th>
             <th scope="col" className="lg-t__seq is-end">{t('ledger.col.seq')}</th>
             <th scope="col" className="lg-t__concept">{t('ledger.col.concept')}</th>
@@ -410,14 +452,19 @@ function LedgerTable({
                 ref={v.measureElement}
                 data-index={vi.index}
                 aria-rowindex={vi.index + 2}
+                data-row={row.id}
+                data-marked={selection.has(row.id) || undefined}
                 data-voided={voided || undefined}
                 className={cx('lg-t__row', row.id === entering && 'ui-enter')}
                 onClick={() => onOpen(row)}
               >
+                <td className="lg-t__mark">
+                  <RowMark {...selection.mark(row.id)} name={text.title(row)} />
+                </td>
                 <td className="lg-t__date num">{formatDate(row.date)}</td>
                 <td className="lg-t__seq num is-end">{padSeq(row.seq)}</td>
                 <td className="lg-t__concept">
-                  <Link className="lg-t__link truncate" data-tx={row.id} to={`/e/${ws}/movimientos/${row.id}`} onClick={(e) => e.stopPropagation()}>
+                  <Link className="lg-t__link truncate" to={`/e/${ws}/movimientos/${row.id}`} onClick={(e) => e.stopPropagation()}>
                     {text.title(row)}
                   </Link>
                   {voided ? <span className="lg-void">{t('ledger.status.voided')}</span> : null}

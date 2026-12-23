@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ClientRow } from '../../core';
-import { pendingParts, workMonth } from './portfolio';
+import { pendingParts, shortDate, workMonth } from './portfolio';
 
 const row = (over: Partial<ClientRow>): ClientRow => ({
   workspaceId: 'w', name: 'Ferretería Ejemplo', color: '', step: 'sorting', next: null, unclassified: 0, receiptsMissing: 0, openQuestions: 0, unreconciled: 0, uncounted: 0,
@@ -10,6 +10,10 @@ const row = (over: Partial<ClientRow>): ClientRow => ({
 describe('cartera', () => {
   it('se trabaja el mes que ya terminó', () => {
     expect([workMonth('2026-12-23'), workMonth('2027-01-04'), workMonth('2026-10-01')]).toEqual(['2026-11', '2026-12', '2026-09']);
+  });
+  it('una fecha solo lleva año si no es el de hoy', () => {
+    const date = (iso: string) => `10 dic ${iso.slice(0, 4)}`;
+    expect([shortDate('2026-12-10', '2026-12-23', date), shortDate('2025-12-10', '2026-12-23', date)]).toEqual(['10 dic', '10 dic 2025']);
   });
   it('dice las dos cosas que más frenan', () => {
     expect(pendingParts(row({ openQuestions: 3, unclassified: 23, unreconciled: 1 }), '2026-11')).toEqual([{ key: 'questions', n: 3 }, { key: 'unclassified', n: 23 }]);

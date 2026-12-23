@@ -7,6 +7,12 @@ export function workMonth(today: IsoDate): string {
   return month === 1 ? `${year - 1}-12` : `${year}-${String(month - 1).padStart(2, '0')}`;
 }
 
+/** «10 dic», y con el año solo si no es el de hoy. `date` es el formato de la app. */
+export function shortDate(iso: IsoDate, today: IsoDate, date: (iso: IsoDate) => string): string {
+  const year = iso.slice(0, 4);
+  return year === today.slice(0, 4) ? date(iso).replace(` ${year}`, '') : date(iso);
+}
+
 export type PendingPart = { key: 'receivedSince' | 'lastMovement'; date: IsoDate } | { key: 'empty' } | { key: 'questions' | 'unclassified' | 'receipts' | 'banks' | 'cash'; n: number };
 
 /** Lo que le falta, de lo que más frena a lo que menos. Dos cosas: el resto se ve al entrar. */
