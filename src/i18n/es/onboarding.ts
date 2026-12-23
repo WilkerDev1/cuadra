@@ -115,4 +115,15 @@ export default {
   'onboarding.demo.title': 'Escribiendo los ejemplos',
   'onboarding.demo.error': 'No se pudieron crear los ejemplos. Lo tuyo no se tocó.',
   'onboarding.demo.retry': 'Reintentar',
+
+  'onboarding.use.title': 'Para qué lo uso',
+  'onboarding.use.for': 'Este espacio es de',
+  'onboarding.use.personal': 'Mi dinero',
+  'onboarding.use.business': 'Mi negocio',
+  'onboarding.use.save': 'Guardar',
+  'onboarding.use.error': 'No se pudo leer para qué es este espacio.',
+  'onboarding.use.saved': 'Guardado',
+  'onboarding.use.on': 'Ahora lleva {list}',
+  'onboarding.use.off': 'Ya no lleva {list}',
+  'onboarding.use.both': 'Ahora lleva {on}. Ya no: {off}',
 } as const;
