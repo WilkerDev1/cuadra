@@ -54,31 +54,33 @@ export function Frame({ book, source = null, action, children }: FrameProps) {
   const wide = atLeast(size, 'expanded');
   const compact = size === 'compact';
   const actions = action ?? (source === null ? null : <ExportButton source={source} bare={!wide} />);
+  const when = TIMELESS.includes(book) ? null : (
+    <div className="lb-when">
+      <PeriodPicker value={period} onChange={setPeriod} today={today} presets={ANALYSIS_PRESETS} />
+      {COMPARABLE.includes(book) && from !== null ? (
+        <Select
+          className="lb-compare"
+          aria-label={t('books.compare')}
+          value={COMPARES[parseCompare(search.get('comparar')) ?? 'previous']}
+          onChange={setCompare}
+          options={(['previous', 'last_year', 'none'] as const).map((c) => ({ value: COMPARES[c], label: t(`books.compare.${c}`) }))}
+        />
+      ) : null}
+      {wide || compact ? null : action}
+    </div>
+  );
   return (
     <>
-      {/* En ancho siempre lleva su hueco, aunque no haya nada que hacer: así el libro no salta de sitio al cambiar. */}
-      <PageHeader title={t('books.title')} {...(wide || compact ? { actions } : {})} />
+      {/* En ancho siempre lleva su hueco, aunque no haya nada que hacer: así el libro no salta de sitio al cambiar. El periodo
+          sube con lo demás: una sola fila de controles antes de la primera cifra. */}
+      <PageHeader title={t('books.title')} {...(wide ? { tools: when, actions } : compact ? { actions } : {})} />
       <div className="lb-frame">
         <div className="lb">
           <BookIndex current={book} review={review} />
           <div className="lb-doc">
             <header className="lb-bar">
               <BookTitle book={book} review={review} {...(EXPLAINED.includes(book) ? { tip: t(`books.tip.${book}`) } : {})} />
-              {TIMELESS.includes(book) ? null : (
-                <div className="lb-when">
-                  <PeriodPicker value={period} onChange={setPeriod} today={today} presets={ANALYSIS_PRESETS} />
-                  {COMPARABLE.includes(book) && from !== null ? (
-                    <Select
-                      className="lb-compare"
-                      aria-label={t('books.compare')}
-                      value={COMPARES[parseCompare(search.get('comparar')) ?? 'previous']}
-                      onChange={setCompare}
-                      options={(['previous', 'last_year', 'none'] as const).map((c) => ({ value: COMPARES[c], label: t(`books.compare.${c}`) }))}
-                    />
-                  ) : null}
-                  {wide || compact ? null : action}
-                </div>
-              )}
+              {wide ? null : when}
               {!compact && !wide && action === undefined ? actions : null}
               {TIMELESS.includes(book) && !wide && !compact ? action : null}
             </header>
