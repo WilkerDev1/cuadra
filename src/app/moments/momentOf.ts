@@ -23,6 +23,7 @@ const LEVEL = {
   debt_cleared: 'confirm',
   invoice_paid: 'confirm',
   debt_settled: 'celebrate',
+  month_ready: 'confirm',
 } as const satisfies Record<string, MomentLevel>;
 
 export type MomentKind = keyof typeof LEVEL;
@@ -80,6 +81,9 @@ export const statementDone = (statementId: Id, params: { name: string; date: str
 
 /** Se dio por pagada una deuda: se acabó. La que se perdona no se celebra. */
 export const debtSettled = (debtId: Id): Moment => moment('debt_settled', { subjectId: debtId });
+
+/** Al mes de Impuestos no le queda nada por arreglar. */
+export const monthReady = (name: string): Moment => moment('month_ready', { params: { name } });
 
 // ── Lo que dice el libro ──────────────────────────────────────────────────────────────
 

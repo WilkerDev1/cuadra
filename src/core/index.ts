@@ -564,6 +564,8 @@ export type { SheetBox } from './fiscal/do/sheets/sheet';
 export type { EcfWarning } from './fiscal/do/ecf/draft';
 export type { FiscalYearEnd, ProfileQuestion } from './fiscal/do/types';
 export { fiscalPackToSheets } from './export/fiscal';
+export { boxName } from './export/fiscal-labels';
+export type { VoucherTarget } from './services/voucher-store';
 export type { DemoPhase, DemoProfile, DemoProfileId, DemoProgress, DemoSeedOptions, DemoSeedResult, DemoService } from './services/demo';
 export type { ForecastService, ForecastView, MonthlyOverview } from './services/forecast';
 export type { GoalDetail, GoalMoveInput, GoalPlan, GoalProposal, GoalsService, GoalState, GoalView } from './services/goals';

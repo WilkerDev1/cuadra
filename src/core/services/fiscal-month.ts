@@ -28,6 +28,7 @@ import type { EntityRef, Id, IsoDate, Minor, Timestamp } from '../types';
 import { profileOn, type StoredFiscalProfile } from './fiscal-profile';
 import { groupByVoucher, loadFiscalRows, refOf, type FiscalRows, type OutsideReason, type VoucherGroup } from './fiscal-rows';
 import { isOwn, loadSequences } from './fiscal-sequences';
+import type { VoucherTarget } from './voucher-store';
 import { loadTaxDocuments, loadUses, positionOf, receivedNumbers, repeatedUses, reportMonthOf, type TaxDocument, type TaxPositionLine } from './taxes';
 
 // ── Tipos ────────────────────────────────────────────────────────────────────────────
@@ -162,6 +163,8 @@ export interface FiscalIssue {
   fix: IssueFix;
   /** Qué abrir. null: es un número que no respalda nada. */
   ref: EntityRef | null;
+  /** Dónde se pone el comprobante, para `vouchers.attach`. */
+  target: VoucherTarget | null;
   voucherId: Id | null;
   /** Lo demás que forma el problema. */
   others: EntityRef[];
@@ -415,9 +418,12 @@ function withheldSide(lines: readonly TaxPositionLine[], vat: TaxPositionLine['f
 
 // ── Comprobantes con problemas ───────────────────────────────────────────────────────
 
+const targetOf = (d: Pick<TaxDocument, 'source' | 'id'>): VoucherTarget => (d.source === 'transaction' ? { transactionId: d.id } : d.source === 'debt_entry' ? { debtEntryId: d.id } : { invoiceId: d.id });
+
 interface Known {
   entry: VoucherEntry;
   ref: EntityRef | null;
+  target: VoucherTarget | null;
   voucherId: Id | null;
   contact: { id: Id; name: string } | null;
   description: string;
@@ -435,7 +441,7 @@ function knownOf(g: VoucherGroup, isVat: (id: Id) => boolean): Known {
       vat: g.docs.flatMap((d) => (d.alreadyTaxed ? [] : d.breakdown.lines.filter((l) => isVat(l.taxId)).map((l) => ({ baseMinor: l.baseMinor, amountMinor: l.amountMinor })))),
       vatToCostMinor: g.voucher?.vatToCostMinor ?? 0, totalMinor: g.docs.reduce((s, d) => s + d.breakdown.grossMinor, 0), modifies: g.voucher?.modifies ?? null, changedAt: g.voucher?.updatedAt ?? '',
     },
-    ref: g.ref, voucherId: g.voucher?.id ?? null, contact: first.contact === null ? null : { id: first.contact.id, name: first.contact.name }, description: first.description,
+    ref: g.ref, target: targetOf(first), voucherId: g.voucher?.id ?? null, contact: first.contact === null ? null : { id: first.contact.id, name: first.contact.name }, description: first.description,
   };
 }
 
@@ -463,7 +469,7 @@ async function ownNeighbours(tx: SqlExecutor, workspaceId: Id, entries: readonly
   );
   return rows.map((r) => ({
     entry: { id: r.id, side: r.side, number: r.number, declined: false, voided: Number(r.voided) === 1, party: null, date: r.doc_date, reportMonth: r.report_month, expenseType: null, vat: [], vatToCostMinor: 0, totalMinor: 0, modifies: null, changedAt: r.updated_at },
-    ref: r.invoice !== null ? { type: 'invoice', id: r.invoice } : r.tx !== null ? { type: 'movement', id: r.tx } : null, voucherId: r.id, contact: null, description: '',
+    ref: r.invoice !== null ? { type: 'invoice', id: r.invoice } : r.tx !== null ? { type: 'movement', id: r.tx } : null, target: null, voucherId: r.id, contact: null, description: '',
   }));
 }
 
@@ -501,7 +507,7 @@ async function issuesOf(tx: SqlExecutor, clock: Clock, workspaceId: Id, b: Month
   if (loose.length > 0) {
     add(loose.map((r): Known => ({
       entry: { id: r.id, side: 'received', number: null, declined: false, voided: false, party: null, date: r.date, reportMonth: month, expenseType: 0, vat: [], vatToCostMinor: 0, totalMinor: Number(r.amount), modifies: null, changedAt: r.at },
-      ref: { type: 'movement', id: r.id }, voucherId: null, contact: null, description: r.description,
+      ref: { type: 'movement', id: r.id }, target: { transactionId: r.id }, voucherId: null, contact: null, description: r.description,
     })));
   }
   add(await ownNeighbours(tx, workspaceId, [...known.values()].map((k) => k.entry).filter((e) => e.reportMonth === month)));
@@ -513,7 +519,7 @@ async function issuesOf(tx: SqlExecutor, clock: Clock, workspaceId: Id, b: Month
   const out = found.map((i): FiscalIssue => {
     const k = known.get(i.id)!;
     return {
-      code: i.code, fix: fixOf(i, k), ref: k.ref, voucherId: k.voucherId, others: i.others.flatMap((id) => known.get(id)?.ref ?? []), date: k.entry.date, contact: k.contact, description: k.description, totalMinor: k.entry.totalMinor, data: i.data,
+      code: i.code, fix: fixOf(i, k), ref: k.ref, target: k.target, voucherId: k.voucherId, others: i.others.flatMap((id) => known.get(id)?.ref ?? []), date: k.entry.date, contact: k.contact, description: k.description, totalMinor: k.entry.totalMinor, data: i.data,
     };
   });
   for (const g of rows.groups) {
@@ -521,7 +527,7 @@ async function issuesOf(tx: SqlExecutor, clock: Clock, workspaceId: Id, b: Month
     if (estimated.length === 0 || g.voucher?.id == null) continue;
     const k = known.get(g.id)!;
     out.push({
-      code: 'unconfirmed', fix: { do: 'confirm_estimate', voucherId: g.voucher.id }, ref: g.ref, voucherId: g.voucher.id, others: [], date: k.entry.date, contact: k.contact, description: k.description, totalMinor: k.entry.totalMinor,
+      code: 'unconfirmed', fix: { do: 'confirm_estimate', voucherId: g.voucher.id }, ref: g.ref, target: k.target, voucherId: g.voucher.id, others: [], date: k.entry.date, contact: k.contact, description: k.description, totalMinor: k.entry.totalMinor,
       data: { number: g.voucher.number, vat: k.entry.vat.reduce((s, l) => s + l.amountMinor, 0), estimated: estimated.join() },
     });
   }
@@ -543,7 +549,7 @@ function untypedOf(b: MonthBook, known: ReadonlyMap<Id, Known>): FiscalIssue[] {
     const k = known.get(first.id);
     const category = first.docs[0]!.categoryOptionId;
     return {
-      code: 'untyped', fix: category === null ? { do: 'open' } : { do: 'set_type', optionId: key }, ref: first.ref, voucherId: first.voucher?.id ?? null, others: list.slice(1).map((g) => g.ref),
+      code: 'untyped', fix: category === null ? { do: 'open' } : { do: 'set_type', optionId: key }, ref: first.ref, target: targetOf(first.docs[0]!), voucherId: first.voucher?.id ?? null, others: list.slice(1).map((g) => g.ref),
       date: first.voucher?.docDate ?? first.docs[0]!.date, contact: k?.contact ?? null, description: first.docs[0]!.description,
       totalMinor: list.reduce((n, g) => n + g.docs.reduce((m, d) => m + d.breakdown.grossMinor, 0), 0), data: { count: list.length },
     };

@@ -94,4 +94,9 @@ export const FISCAL_LABELS: Readonly<Record<string, string>> = {
   'export.it1.44': 'Compras al RST, 18 %', 'export.it1.45': 'Compras al RST, 16 %', 'export.it1.46': 'Total de compras al RST', 'export.it1.47': 'Comprobantes de compras, 18 %', 'export.it1.48': 'Comprobantes de compras, 16 %', 'export.it1.49': 'Total con comprobante de compras',
   'export.it1.50': 'Retención de la 41', 'export.it1.51': 'Retención de la 42', 'export.it1.52': 'Retención de la 43', 'export.it1.53': 'Retención de la 44', 'export.it1.54': 'Retención de la 45', 'export.it1.55': 'Retención al RST', 'export.it1.56': 'Retención de la 47', 'export.it1.57': 'Retención de la 48', 'export.it1.58': 'Retención con comprobante de compras',
   'export.it1.59': 'Percibido en ventas', 'export.it1.60': 'Total retenido a otros', 'export.it1.61': 'Pagos a cuenta', 'export.it1.62': 'Diferencia a pagar', 'export.it1.63': 'Saldo a favor', 'export.it1.64': 'Recargos', 'export.it1.65': 'Interés', 'export.it1.66': 'Sanciones', 'export.it1.67': 'Total a pagar por retenciones', 'export.it1.68': 'Total general',
+  'export.ir17.1': 'Alquileres', 'export.ir17.2': 'Honorarios', 'export.ir17.5': 'Dividendos', 'export.ir17.6': 'Intereses al exterior', 'export.ir17.8': 'Intereses a entidades del exterior', 'export.ir17.10': 'Pagos al exterior', 'export.ir17.11': 'Intereses a personas físicas',
+  'export.ir17.12': 'Pagos del Estado', 'export.ir17.13': 'Juegos telefónicos', 'export.ir17.16': 'Otras rentas', 'export.ir17.17': 'Servicios técnicos', 'export.ir17.19': 'Intereses a sociedades', 'export.ir17.21': 'Compras de ganado', 'export.ir17.22': 'Regalías al exterior', 'export.ir17.23': 'Servicios digitales del exterior',
 };
+
+/** Cómo se llama una casilla. `null`: no tiene nombre en Cuadra y se enseña solo su número. */
+export const boxName = (form: 'it1' | 'ir17', box: string): string | null => FISCAL_LABELS[`export.${form}.${box}`] ?? null;

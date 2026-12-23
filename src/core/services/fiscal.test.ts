@@ -192,6 +192,15 @@ describe('lo que pide la pantalla', () => {
     expect(await untyped()).toEqual([]);
   });
 
+  it('de cada compra sin comprobante dice dónde se pone', async () => {
+    const id = await k.buy(10_000, { who: supplier });
+    const missing = async () => (await fiscal().month(k.ws, '2026-06')).issues.find((i) => i.code === 'missing');
+    const target = (await missing())?.target;
+    expect(target).toEqual({ transactionId: id });
+    await k.cuadra.vouchers.attach(target!, { number: ncf('B01', 7) });
+    expect(await missing()).toBeUndefined();
+  });
+
   it('detrás de cada cifra están sus documentos, y suman lo que dice la hoja', async () => {
     const buy = await k.buy(100_000, { who: supplier, voucher: ncf('B01', 1), taxes: ['itbis_18', 'ret_itbis_100', 'ret_isr_10'] });
     await k.sell(200_000, { who: customer, voucher: ncf('B01', 900) });

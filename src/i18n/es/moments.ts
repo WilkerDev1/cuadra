@@ -15,4 +15,5 @@ export default {
   cash_matched: 'La caja cuadra',
   statement_balanced: 'Diferencia cero',
   statement_done: '{name} conciliada hasta el {date}',
+  month_ready: 'Nada por arreglar en {name}',
 } as const;
