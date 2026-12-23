@@ -36,6 +36,7 @@ import { createSchedulesService, type SchedulesService } from './services/schedu
 import { createSettingsService, type SettingsService } from './services/settings';
 import { createPaydayService, type PaydayService } from './services/payday';
 import { createShareService, type ShareService } from './services/share';
+import { createTransferTaxService, type TransferTaxService } from './services/transfer-tax';
 import { createSmallSpendService, type SmallSpendService } from './services/small-spend';
 import { createSignalsService, type SignalsService } from './services/signals';
 import { createSplitsService, type SplitsService } from './services/splits';
@@ -108,6 +109,8 @@ export interface Cuadra {
   readonly smallSpend: SmallSpendService;
   /** Partir una cuenta con alguien. */
   readonly share: ShareService;
+  /** El 0.20 % de una transferencia a otra persona. */
+  readonly transferTax: TransferTaxService;
   /** Lo que debo y lo que me deben. */
   readonly debts: DebtsService;
   /** Hacia dónde va el saldo, y cuánto está comprometido al mes. */
@@ -189,6 +192,7 @@ export function createCuadra(deps: CuadraDeps): Cuadra {
     payday: createPaydayService(core),
     smallSpend: createSmallSpendService(core),
     share: createShareService(core),
+    transferTax: createTransferTaxService(core),
     debts: createDebtsService(core),
     forecast: createForecastService(core),
     budgets: createBudgetsService(core),
@@ -543,6 +547,8 @@ export type { SmallMovement, SmallSpendView } from './services/small-spend';
 export { isOpenAccount } from './accounts';
 export { invalidSanField, MAX_SAN_NUMBERS, sanBoard, sanPot, sanShare, sanState, sanTurns, type SanBoard, type SanRound, type SanState, type SanTerms, type SanTurn } from './san';
 export type { CreateSanInput, SanView } from './services/sans';
+export type { ShareInput } from './services/share';
+export { transferTax } from './fiscal/do/rates';
 export { cardCycle, installments, type CardBill, type CardTerms } from './card-cycle';
 export type { CardView } from './services/cards';
 export type { PaydayView } from './services/payday';

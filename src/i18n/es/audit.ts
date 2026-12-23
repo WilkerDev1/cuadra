@@ -44,6 +44,7 @@ export default {
   // ── Tarjetas y cuentas partidas ──
   'audit.card.terms': 'Se puso el corte de «{name}»: corta el {closingDay} y se paga antes del {dueDay}',
   'audit.card.clear': 'Se quitó el corte de «{name}»',
+  'audit.transferTax': 'Se anotó «{description}» con el impuesto de la transferencia',
   'audit.share.mine': 'Se partió «{description}» con {names}',
   'audit.share.theirs': 'Se anotó mi parte de «{description}», que pagó {names}',
 

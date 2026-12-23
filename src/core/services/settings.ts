@@ -25,6 +25,8 @@ export interface SettingsMap {
 export interface WorkspaceSettingsMap {
   'capture.lastKind': 'income' | 'expense';
   'capture.lastAccountId': Id | null;
+  /** El 0.20 % al pagar por transferencia. ask: se ofrece; on: ya viene marcado; off: no se ofrece. */
+  'capture.transferTax': 'ask' | 'on' | 'off';
   'home.cards': string[]; // ids de HomeCardDef visibles y su orden; vacío: las de la plantilla
   'ledger.columns': Id[];
   /** Por cuenta: cómo se leyó su último estado de cuenta (3.12). Lo escribe `reconciliation.start`. */
@@ -121,6 +123,7 @@ export const WORKSPACE_SETTINGS_SPEC: { [K in keyof WorkspaceSettingsMap]: Spec<
     valid: (v): v is WorkspaceSettingsMap['capture.lastKind'] => v === 'income' || v === 'expense',
   },
   'capture.lastAccountId': { fallback: null, valid: isNullableString },
+  'capture.transferTax': { fallback: 'ask', valid: (v): v is WorkspaceSettingsMap['capture.transferTax'] => v === 'ask' || v === 'on' || v === 'off' },
   'home.cards': { fallback: [], valid: isStringArray },
   'ledger.columns': { fallback: [], valid: isStringArray },
   'reconciliation.accounts': {

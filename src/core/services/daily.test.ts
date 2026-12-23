@@ -205,3 +205,21 @@ describe('partir una cuenta', () => {
     expect((await totalsOf(h.driver, ws)).count).toBe(0);
   });
 });
+
+describe('pagar por transferencia', () => {
+  const pay = (date: string, amountMinor = 1_000_000) => h.cuadra.transferTax.pay({ accountId: bank, kind: 'expense', amountMinor, date, description: 'Alquiler' }, { description: '0.20 % por transferencia' });
+  it('el impuesto va en su línea, con la tasa de esa fecha, y en una sola acción', async () => {
+    const { value } = await pay('2026-07-10');
+    expect(value).toMatchObject({ payment: { amountMinor: 1_000_000, description: 'Alquiler' }, tax: { amountMinor: 2_000, accountId: bank, kind: 'expense', description: '0.20 % por transferencia' } });
+    expect((await pay('2026-06-10')).value.tax!.amountMinor).toBe(1_500);
+    expect((await h.cuadra.audit.list(ws, {})).items[0]).toMatchObject({ message: 'audit.transferTax' });
+  });
+  it('sin tasa conocida o por centavos, solo el pago', async () => {
+    expect((await pay('1999-01-01')).value.tax).toBeNull();
+    expect((await pay('2026-07-10', 100)).value.tax).toBeNull();
+  });
+  it('un cobro no lleva', async () => {
+    const { value } = await h.cuadra.transferTax.pay({ accountId: bank, kind: 'income', amountMinor: 1_000_000, date: '2026-07-10', description: 'Cobro' }, { description: 'x' });
+    expect(value.tax).toBeNull();
+  });
+});
