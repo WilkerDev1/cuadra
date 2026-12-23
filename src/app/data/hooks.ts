@@ -269,7 +269,7 @@ export function useCurrency(): Currency {
 }
 
 /** Montos dentro de un texto. Con «Esconder montos», tapados como los demás. */
-export function useMoneyFormat(): (minor: Minor, o?: { sign?: 'auto' | 'always'; compact?: boolean }) => string {
+export function useMoneyFormat(): (minor: Minor, o?: { sign?: 'auto' | 'always'; compact?: boolean; whole?: boolean }) => string {
   const currency = useCurrency();
   const hidden = useAmountsHidden();
   return useCallback(
@@ -279,6 +279,7 @@ export function useMoneyFormat(): (minor: Minor, o?: { sign?: 'auto' | 'always';
         currency,
         ...(o?.sign === undefined ? {} : { sign: o.sign }),
         ...(o?.compact === undefined ? {} : { compact: o.compact }),
+        ...(o?.whole === undefined ? {} : { whole: o.whole }),
       }),
     [currency, hidden],
   );

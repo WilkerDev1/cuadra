@@ -9,10 +9,10 @@ import { hrefOf } from '../../../app/registry/links';
 import { useGo } from '../../../app/registry/navigation';
 import { useToday } from '../../../app/state/day';
 import { sanPot, sanShare, type SanView } from '../../../core';
-import { t as tGlobal, useT } from '../../../i18n';
-import { formatDate } from '../../../i18n/format';
+import { useT } from '../../../i18n';
+import { formatDate, formatShortDate } from '../../../i18n/format';
 import { AmountText, Banner, Button, Dialog, HeroAmount, IconButton, List, ListItem, Menu, PageHeader, Skeleton } from '../../../ui';
-import { NumberMark, shortDate, Track, useSanLine } from '../components/parts';
+import { NumberMark, Track, useSanLine } from '../components/parts';
 import { nextMove } from '../logic';
 import '../sans.css';
 
@@ -42,7 +42,7 @@ function San({ san }: { san: SanView }) {
   const next = nextMove(san, today);
   const position = state === null ? 0 : state.owedMinor - state.owingMinor;
 
-  const undoMove = (c: Parameters<Parameters<typeof useCuadraMutation<undefined, SanView>>[0]>[0], s: SanView) => c.transactions.void(s.moves[0]!.transactionId, tGlobal('sans.undoReason'));
+  const undoMove = (c: Parameters<Parameters<typeof useCuadraMutation<undefined, SanView>>[0]>[0], s: SanView) => c.sans.undoMove(id, s.moves[0]!.transactionId);
   const put = useCuadraMutation((c, _: undefined) => c.sans.put(id), { successToast: (s) => ({ key: 'sans.toast.put', params: { amount: money(s.moves[0]?.amountMinor ?? share) } }), undo: undoMove });
   const receive = useCuadraMutation((c, _: undefined) => c.sans.receive(id), { successToast: (s) => ({ key: 'sans.toast.receive', params: { amount: money(s.moves[0]?.amountMinor ?? pot) } }), undo: undoMove });
   const close = useCuadraMutation((c, writeOff: boolean) => c.sans.close(id, { writeOff }), { successToast: { key: 'sans.toast.closed', params: { name } }, undo: (c) => c.sans.reopen(id) });
@@ -152,7 +152,7 @@ function San({ san }: { san: SanView }) {
                 key={r.number}
                 lead={<NumberMark n={r.number} mine={r.mine} past={r.date < today} />}
                 title={labelOf(r)}
-                meta={r.date === today ? t('sans.turn.today') : shortDate(r.date, today)}
+                meta={r.date === today ? t('sans.turn.today') : formatShortDate(r.date, today)}
                 {...(round !== undefined && round.state !== 'later' ? { trailing: <span className="num">{t('sans.turn.board', { n: terms.numbers - round.missing.length, total: terms.numbers })}</span> } : r.mine ? { trailing: <AmountText minor={pot} currency={currency} neutral /> } : {})}
                 {...(round === undefined ? {} : { href: hrefOf(to), onOpen: () => go(to) })}
               />

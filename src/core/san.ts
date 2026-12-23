@@ -129,13 +129,20 @@ export interface SanBoard {
   late: Array<{ number: number; rounds: number[] }>;
 }
 
-export function sanBoard(t: SanTerms, paid: ReadonlyArray<{ round: number; number: number }>, today: IsoDate): SanBoard {
+/**
+ * `paid`: lo que se apunta de los demás. Mis números no se apuntan: salen de `putMinor`, lo que ya puse (con lo de antes de
+ * llevarlo), que paga primero la ronda más vieja. Así el tablero y «Has puesto» no pueden decir cosas distintas.
+ */
+export function sanBoard(t: SanTerms, paid: ReadonlyArray<{ round: number; number: number }>, today: IsoDate, putMinor: Minor = 0): SanBoard {
   const marks = new Set(paid.map((p) => `${p.round}:${p.number}`));
+  const mine = new Set(t.mine);
+  const myRounds = mine.size === 0 ? 0 : Math.floor(putMinor / sanShare(t));
+  const put = (round: number, n: number) => (mine.has(n) ? round <= myRounds : marks.has(`${round}:${n}`));
   const all = Array.from({ length: t.numbers }, (_, i) => i + 1);
   const turns = sanTurns(t);
   const next = turns.find((x) => x.date >= today)?.number ?? null;
   const rounds = turns.map((turn): SanRound => {
-    const missing = turn.number <= t.priorRounds ? [] : all.filter((n) => !marks.has(`${turn.number}:${n}`));
+    const missing = turn.number <= t.priorRounds ? [] : all.filter((n) => !put(turn.number, n));
     const state = missing.length === 0 ? 'complete' : turn.date < today ? 'late' : turn.number === next ? 'next' : 'later';
     return { ...turn, collectedMinor: t.quotaMinor * (t.numbers - missing.length), missing, state };
   });

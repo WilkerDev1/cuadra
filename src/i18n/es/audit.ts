@@ -37,6 +37,8 @@ export default {
   'audit.san.unpaid': 'En el san «{name}», se quitó la marca del número {number} en la ronda {round}',
   'audit.san.put': 'Se puso una cuota en el san «{name}»',
   'audit.san.receive': 'Se cobró la mano del san «{name}»',
+  'audit.san.put_undo': 'Se deshizo una cuota del san «{name}»',
+  'audit.san.receive_undo': 'Se deshizo el cobro de la mano del san «{name}»',
   'audit.san.close': 'Se cerró el san «{name}»',
   'audit.san.write_off': 'Se cerró el san «{name}» y se dio por perdido lo pendiente',
   'audit.san.reopen': 'Se volvió a abrir el san «{name}»',

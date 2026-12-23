@@ -9,9 +9,9 @@ import { useToday } from '../../../app/state/day';
 import { useListKeys } from '../../../app/state/useListKeys';
 import { isMonthDone, type ClientRow } from '../../../core';
 import { useT } from '../../../i18n';
-import { formatDate, formatPeriod } from '../../../i18n/format';
+import { formatPeriod, formatShortDate } from '../../../i18n/format';
 import { ButtonGroup, EmptyState, List, ListItem, Menu, SpaceMark, Table, type MenuItem } from '../../../ui';
-import { pendingParts, shortDate, type PendingPart } from '../portfolio';
+import { pendingParts, type PendingPart } from '../portfolio';
 
 export interface PortfolioProps {
   rows: readonly ClientRow[];
@@ -33,7 +33,7 @@ export function Portfolio({ rows, month, query, menuFor }: PortfolioProps) {
   }, [rows, show, query]);
 
   const to = (r: ClientRow) => `/e/${r.workspaceId}/cierres`;
-  const day = (iso: string) => shortDate(iso, today, formatDate);
+  const day = (iso: string) => formatShortDate(iso, today);
   const next = (r: ClientRow) => {
     if (r.next === null) return '';
     const name = t(`attention.filing.${r.next.key}`);
