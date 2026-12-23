@@ -27,8 +27,9 @@ export default {
   'attention.later.monday': 'El lunes',
   'attention.later.pick': 'Elegir día',
   'attention.later.when': '¿Qué día vuelve?',
-  'attention.later.done': '{name} vuelve el {date}',
-  'attention.later.doneTomorrow': '{name} vuelve mañana',
+  // Sin verbo que concuerde: el nombre puede ser «5 facturas vencidas».
+  'attention.later.done': 'Pospuesto hasta el {date}: {name}',
+  'attention.later.doneTomorrow': 'Pospuesto hasta mañana: {name}',
 
   'attention.schedule_due': '{description}',
   'attention.schedule_due.since': 'Sin anotar desde el {date}',

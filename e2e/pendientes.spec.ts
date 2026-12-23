@@ -21,7 +21,7 @@ test('de Inicio a la hoja: posponer quita la fila y baja el número; deshacer la
   await list.getByRole('button', { name: /^Más acciones de Cobrar a Julio/ }).click();
   await page.getByRole('menuitem', { name: 'Mañana' }).click();
   await expect(debt).toHaveCount(0);
-  await expect(page.getByText(/^Cobrar a Julio.* vuelve mañana$/).last()).toBeVisible();
+  await expect(page.getByText(/^Pospuesto hasta mañana: Cobrar a Julio/).last()).toBeVisible();
   await undo(page).click();
   await expect(debt).toBeVisible();
 

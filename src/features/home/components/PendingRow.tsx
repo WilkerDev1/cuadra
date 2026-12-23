@@ -37,7 +37,9 @@ export function PendingRow({ line, dates, dated = true, brief = false }: Pending
       {t(doneKey(line.flow ?? 'expense'))}
     </Button>
   ) : null;
-  const later = brief || line.kind === 'integrity_failed' ? null : <LaterMenu line={line} skip={single?.ref?.type === 'schedule' ? { scheduleId: single.ref.id, dueDate: single.ref.dueDate ?? single.date! } : null} />;
+  // Omitir vale para cualquier fecha suelta de un fijo, también la que no se pudo anotar.
+  const fixedDate = line.items.length === 1 && only?.ref?.type === 'schedule' ? { scheduleId: only.ref.id, dueDate: only.ref.dueDate ?? only.date! } : null;
+  const later = brief || line.kind === 'integrity_failed' ? null : <LaterMenu line={line} skip={fixedDate} />;
   const facts: ReactNode[] = [...(amount === null ? [] : [amount]), ...(detail === null ? [] : [<span key="d">{detail}</span>])];
   return (
     <ListItem
