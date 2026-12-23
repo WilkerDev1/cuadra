@@ -18,7 +18,7 @@ export function BootView({ state }: { state: BootState }) {
     case 'loading':
       return <LoadingScreen />;
     case 'blocked':
-      return <LockScreen kind="tabLock" onAction={state.takeOver} />;
+      return <LockScreen kind={state.denied ? 'tabLockDenied' : 'tabLock'} onAction={state.takeOver} />;
     case 'released':
       return <LockScreen kind="released" onAction={state.reopen} />;
     case 'error':
@@ -32,7 +32,7 @@ export function BootView({ state }: { state: BootState }) {
   }
 }
 
-function LockScreen({ kind, onAction }: { kind: 'tabLock' | 'released'; onAction: () => void }) {
+function LockScreen({ kind, onAction }: { kind: 'tabLock' | 'tabLockDenied' | 'released'; onAction: () => void }) {
   const t = useT('common');
   return (
     <main className="shell-center">
@@ -50,10 +50,12 @@ function BootError({ error }: { error: unknown }) {
   const t = useT();
   const updateReady = useUiStore((s) => s.updateReady);
   const detail = isDomainError(error) ? t(`errors.${error.code}`) : error instanceof Error ? error.message : String(error);
+  // El libro está aquí y el navegador no lo deja abrir: probar con otro navegador enseñaría uno vacío.
+  const storage = (error as { code?: unknown } | null)?.code === 'storage_unavailable';
   return (
     <main className="shell-center">
       <h1 className="shell-title">{t('common.bootError.title')}</h1>
-      <p className="shell-lede">{t('common.bootError.body')}</p>
+      <p className="shell-lede">{t(storage ? 'common.bootError.storage' : 'common.bootError.body')}</p>
       <details className="shell-details">
         <summary>{t('common.bootError.details')}</summary>
         <p>{detail}</p>

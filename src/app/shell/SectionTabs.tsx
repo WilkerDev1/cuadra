@@ -1,10 +1,10 @@
 import { useEffect, useRef } from 'react';
-import { Link } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { useT } from '../../i18n';
 import { setNavDirection } from '../../ui';
-import { resolveTo } from '../registry/links';
 import type { Destination } from '../registry/select';
 import type { NavEntry } from '../registry/types';
+import { tabHref } from './navigation';
 
 /**
  * Pestañas de un destino con varias pantallas (Movimientos · Captura · Lotes). Hacen de título: el `h1` de la página
@@ -12,6 +12,7 @@ import type { NavEntry } from '../registry/types';
  */
 export function SectionTabs({ destination, sections, current, wsId }: { destination: Destination; sections: readonly NavEntry[]; current: NavEntry; wsId: string }) {
   const t = useT();
+  const [search] = useSearchParams();
   const list = useRef<HTMLUListElement>(null);
   const at = sections.indexOf(current);
   useEffect(() => {
@@ -34,7 +35,7 @@ export function SectionTabs({ destination, sections, current, wsId }: { destinat
         {sections.map((s, i) => (
           <li key={s.id}>
             <Link
-              to={resolveTo('workspace', s.to, wsId)}
+              to={tabHref(destination, s, wsId, search)}
               aria-current={s === current ? 'page' : undefined}
               viewTransition
               onClick={() => setNavDirection(i < at ? 'back' : 'forward', 'x')}

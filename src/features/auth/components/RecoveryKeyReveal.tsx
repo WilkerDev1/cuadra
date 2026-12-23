@@ -57,7 +57,7 @@ export function RecoveryKeyReveal({ recoveryKey, profileName, onDone }: Recovery
     const file = buildRecoveryFile({ recoveryKey, profileName, dateLabel: formatDate(iso), isoDate: iso, t });
     void saveTextFile(file.text, file.name).then(
       (outcome) => {
-        if (outcome === 'saved') setFeedback({ key: 'auth.recovery.downloaded', tone: 'ok' });
+        if (outcome !== 'cancelled') setFeedback({ key: 'auth.recovery.downloaded', tone: 'ok' });
       },
       () => setFeedback({ key: 'auth.recovery.downloadFailed', tone: 'warn' }),
     );

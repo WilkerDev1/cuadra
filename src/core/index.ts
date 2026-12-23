@@ -49,6 +49,7 @@ import { createTaxesService, type TaxesService } from './services/taxes';
 import { createSplitsService, type SplitsService } from './services/splits';
 import { createSubscriptionsService, type SubscriptionsService } from './services/subscriptions';
 import { createTemplatesService, type TemplatesService } from './services/templates';
+import { createFiscalService, type FiscalService } from './services/fiscal';
 import { createVouchersService, type VouchersService } from './services/vouchers';
 import { createTransactionsService, type TransactionsService } from './services/transactions';
 import { createViewsService, type ViewsService } from './services/views';
@@ -130,6 +131,8 @@ export interface Cuadra {
   readonly invoices: InvoicesService;
   /** Qué documento respalda qué: NCF recibidos y propios. */
   readonly vouchers: VouchersService;
+  /** Lo que se declara a la DGII: perfil, mes, archivos, lo presentado, e-CF y numeración propia. */
+  readonly fiscal: FiscalService;
   /** Hacia dónde va el saldo, y cuánto está comprometido al mes. */
   readonly forecast: ForecastService;
   /** Topes por categoría y lo que queda este mes. */
@@ -177,6 +180,7 @@ export function createCuadra(deps: CuadraDeps): Cuadra {
   };
   const iterations = deps.pbkdf2Iterations;
   const reports = createReportsService(core);
+  const books = createBooksService(core, reports);
   const backup = createBackupService(core, {
     ...(deps.appVersion === undefined ? {} : { appVersion: deps.appVersion }),
     ...(deps.copies === undefined ? {} : { copies: deps.copies }),
@@ -187,6 +191,7 @@ export function createCuadra(deps: CuadraDeps): Cuadra {
   const signals = createSignalsService(core);
   const queries = createQueriesService(core);
   const transactions = { ...createTransactionsService(core), ...createSplitsService(core) };
+  const vouchers = createVouchersService(core, transactions);
   const attention = createAttentionService(core, signals);
   const closings = createClosingsService(core, attention);
   return {
@@ -222,13 +227,14 @@ export function createCuadra(deps: CuadraDeps): Cuadra {
     taxes: createTaxesService(core),
     contacts: createContactsService(core, queries),
     invoices: createInvoicesService(core),
-    vouchers: createVouchersService(core, transactions),
+    vouchers,
+    fiscal: createFiscalService(core, transactions, vouchers),
     forecast: createForecastService(core),
     budgets: createBudgetsService(core),
     goals: createGoalsService(core),
     attachments: createAttachmentsService(core),
     relations: createRelationsService(core),
-    integrity: createIntegrityService(core, reports),
+    integrity: createIntegrityService(core, reports, books),
     closings,
     monthClose: createMonthCloseService(closings),
     clients: createClientsService(core),
@@ -236,7 +242,7 @@ export function createCuadra(deps: CuadraDeps): Cuadra {
     reconciliation: createReconciliationService(core),
     signals,
     attention,
-    books: createBooksService(core),
+    books,
     usage: createUsageService(core),
     subscribe: (listener) => events.subscribe(listener),
     info: Object.freeze({ driver: deps.driver.info, schemaVersion: deps.schemaVersion ?? 0 }),
@@ -367,7 +373,7 @@ export {
   type Translate,
 } from './export/tabular';
 export { formatCode, normalizeCode } from './integrity/codes';
-export { denominationsOf, type Denomination } from './denominations';
+export { denominationsOf, piecesTotal, type Denomination } from './denominations';
 export {
   computeTaxes,
   followsRates,
@@ -401,6 +407,7 @@ export {
   type InvoiceState,
   type InvoiceTotals,
 } from './invoice-math';
+export { paperOf, type PaperInput } from './invoice-paper';
 export {
   matchesContact,
   statementText,
@@ -442,7 +449,8 @@ export {
   AUTH_MIN_PASSWORD_LENGTH,
 } from './services/auth';
 
-export type { AccountsService, OpeningInput } from './services/accounts';
+export type { AccountArchiveCheck, AccountsService, OpeningInput } from './services/accounts';
+export type { AccountsOverview, AccountStanding } from './services/account-overview';
 export type { Attachment, AttachmentsService, AttachmentUsage, NewAttachment } from './services/attachments';
 export type { AuditService } from './services/audit';
 export type { AuthErrorCode, AuthService, AuthStatus } from './services/auth';
@@ -476,7 +484,7 @@ export type {
   UnbudgetedRow,
 } from './services/budgets';
 export type { BulkChangeResult, BulkSelection, BulkService, BulkSkip, BulkSkipReason, ReclassifyInput, SimilarMovements } from './services/bulk';
-export type { CashCountInput, CashExpectation, CashService } from './services/cash';
+export type { CashClue, CashComparison, CashCounted, CashCountInput, CashDay, CashDayPart, CashDeposit, CashExpectation, CashExplanation, CashMovement, CashService } from './services/cash';
 export type { ClosingPreview, ClosingsService, ClosingSuggestion } from './services/closings';
 export type {
   DebtChargeInput,
@@ -491,6 +499,8 @@ export type {
   DebtsService,
   DebtTotals,
 } from './services/debts';
+export { MAX_CREDIT_DAYS } from './services/contacts';
+export { debtMovementKind } from './services/debts';
 export type {
   ContactBalance,
   ContactDetail,
@@ -537,6 +547,21 @@ export type {
   TaxVoucher,
 } from './services/taxes';
 export type { VouchersService } from './services/vouchers';
+export type { CategoryType, FileInput, FileProblem, FiscalFile, FiscalFilePreview, FiscalPack, FiscalService } from './services/fiscal';
+export type {
+  BridgeReason, BridgeStep, CarriedCredit, Filing, FiscalIssue, FiscalIssueCode, FiscalMonth, FormTotals, IssueFix, MonthObligation, MonthVat, ObligationState, WithheldLine, WithheldSide,
+} from './services/fiscal-month';
+export type { EcfCandidate, EcfReading, SaveEcfInput } from './services/fiscal-ecf';
+export type { FiscalProfileInput, StoredFiscalProfile } from './services/fiscal-profile';
+export type { FiscalSequence, NewSequence } from './services/fiscal-sequences';
+export type { FilingForm, FilingProblem, FilingProblemCode } from './fiscal/do/exports/common';
+export type { ConsumerSummary } from './fiscal/do/exports/f607';
+export type { Ir17Sheet } from './fiscal/do/sheets/ir17';
+export type { It1Check, It1Sheet } from './fiscal/do/sheets/it1';
+export type { SheetBox } from './fiscal/do/sheets/sheet';
+export type { EcfWarning } from './fiscal/do/ecf/draft';
+export type { FiscalYearEnd, ProfileQuestion } from './fiscal/do/types';
+export { fiscalPackToSheets } from './export/fiscal';
 export type { DemoPhase, DemoProfile, DemoProfileId, DemoProgress, DemoSeedOptions, DemoSeedResult, DemoService } from './services/demo';
 export type { ForecastService, ForecastView, MonthlyOverview } from './services/forecast';
 export type { GoalDetail, GoalMoveInput, GoalPlan, GoalProposal, GoalsService, GoalState, GoalView } from './services/goals';
@@ -607,6 +632,7 @@ export type {
   Proposal,
   ProposalLine,
   ProposalState,
+  ProposalValue,
   ReviewDecisions,
   ReviewDraft,
   ReviewExport,

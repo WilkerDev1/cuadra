@@ -43,6 +43,14 @@ function setup() {
 const backup = backupVerified({ verified: true, first: false });
 
 describe('una voz por hecho', () => {
+  it('lo que llega del libro y de la pantalla es uno solo: sale el aviso de la pantalla, el que se puede deshacer', () => {
+    const s = setup();
+    s.stage.play(backup);
+    s.stage.play({ ...backup }, () => s.voice.push('aviso con Deshacer'));
+    s.tick(CLAIM_MS);
+    expect(s.voice).toEqual(['aviso con Deshacer']);
+  });
+
   it('montar, desmontar y montar: play y luego still, con un solo anuncio y sin aviso', () => {
     const s = setup();
     s.stage.play(backup);

@@ -26,6 +26,8 @@ export interface AmountKeypadProps {
   /** Expresión canónica (`1500+350`). Controlada si se pasa. */
   expression?: string;
   onExpressionChange?: (expression: string, result: Minor | null) => void;
+  /** `expression` es una propuesta (lo que falta por cobrar): la primera cifra la sustituye y borrar la quita entera. */
+  proposed?: boolean;
   /** Guardar con el monto resultante (> 0). */
   onSubmit: (minor: Minor) => void;
   /** «+ otro»: guarda y deja la hoja abierta (Ráfaga). Si falta, la tecla no aparece. */
@@ -62,6 +64,7 @@ export const AmountKeypad = forwardRef<AmountKeypadHandle, AmountKeypadProps>(fu
     locale,
     expression,
     onExpressionChange,
+    proposed = false,
     onSubmit,
     onAnother,
     submitLabel,
@@ -103,7 +106,10 @@ export const AmountKeypad = forwardRef<AmountKeypadHandle, AmountKeypadProps>(fu
     onExpressionChange?.(next, r.ok ? r.minor : null);
     if (zeroMsg) setZeroMsg(false);
   };
-  const press = (key: KeypadKey) => update(appendKey(expr, key, digits));
+  const press = (key: KeypadKey) => {
+    const over = proposed && !['+', '-', '*'].includes(key);
+    update(over && key === 'backspace' ? '' : appendKey(over ? '' : expr, key, digits));
+  };
   useImperativeHandle(ref, () => ({ focus: () => inputRef.current?.focus(), clear: () => update('') }));
 
   const submit = (another: boolean) => {

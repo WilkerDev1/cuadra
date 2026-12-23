@@ -1,9 +1,9 @@
 // Lecturas de esta feature. Las cuentas y campos se piden por espacio: al abrir un archivo aún no hay ninguno en la ruta.
-import type { Account, Field, Id } from '../../core';
+import type { Account, Currency, Field, Id } from '../../core';
 import { queryDefs, TX_TABLES } from '../../app/data/queryDefs';
 import { useCuadraQuery } from '../../app/data/useCuadraQuery';
 import { useT } from '../../i18n';
-import { formatDate } from '../../i18n/format';
+import { formatDate, formatMoney } from '../../i18n/format';
 import type { ValueCtx } from './logic/proposals';
 
 export interface Book {
@@ -19,9 +19,9 @@ export function useBook(ws: Id): Book {
   return { accounts: accounts.data ?? [], fields: fields.data ?? [], ready: accounts.data !== undefined && fields.data !== undefined };
 }
 
-export function useValueCtx(book: Book): ValueCtx {
+export function useValueCtx(book: Book, currency: Currency): ValueCtx {
   const t = useT();
-  return { fields: book.fields, date: (d) => formatDate(d), t };
+  return { fields: book.fields, date: (d) => formatDate(d), money: (n) => formatMoney(n, { currency: currency.code, decimals: currency.minorDigits }), t };
 }
 
 export function useCopy(ws: Id) {

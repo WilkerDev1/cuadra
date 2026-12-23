@@ -6,6 +6,7 @@
 //   da lo mismo que `debts.totals`.
 // - Juntar dos fichas y desactivar una es cosa del campo (fields.ts): `mergeOptions(otra, esta)`, `deactivateOption`.
 import { DomainError } from '../errors';
+import { closedThrough } from '../integrity/period';
 import { buildStatement, matchesContact, possibleDuplicates, type DuplicateReason, type ContactStatementData, type StatementLedger } from '../contacts';
 import { checkTaxId, guessTaxId, normalizeTaxId, type TaxIdValue } from '../fiscal/tax-id';
 import { Money } from '../money';
@@ -19,6 +20,7 @@ import { CONTACT_COLUMNS, CONTACT_TABLES, loadContact, sameContactSql, toContact
 import { loadDebts, loadLedgers, type DebtLedger } from './debt-store';
 import { insertFieldTx, insertOptionsTx, labelKey } from './fields';
 import { listInvoices, loadIssuer, type InvoicePage, type Issuer } from './invoices';
+import { splitOptionLinks } from './option-links';
 import type { QueriesService } from './queries';
 import { loadSchedules, localDay } from './schedule-store';
 import { assertDate, assertMaxLength, loadWorkspaceContext, MAX_DESCRIPTION_LENGTH, MAX_LABEL_LENGTH, MAX_NOTES_LENGTH } from './validation';
@@ -69,7 +71,7 @@ export interface ContactSummary extends Contact, ContactBalance {
   /** La última vez que se anotó algo con él, sin contar lo que tenga fecha por venir. */
   lastDate: IsoDate | null;
   movementCount: number;
-  /** Lo que entró de él y lo que salió hacia él este año, en dinero. */
+  /** Lo que entró de él y lo que salió hacia él este año, en dinero y hasta hoy: lo fechado después aún no ha pasado (I-1). */
   yearInMinor: Minor;
   yearOutMinor: Minor;
 }
@@ -123,6 +125,11 @@ export interface ContactsService {
   statement(id: Id, opts?: { side?: DebtSide; from?: IsoDate | null; to?: IsoDate }): Promise<ContactStatement>;
   /** Pares que pueden ser el mismo. */
   duplicates(workspaceId: Id): Promise<DuplicatePair[]>;
+  /**
+   * Deshace haberla juntado con otra (`fields.mergeOptions`): vuelve a la lista con sus movimientos, sus deudas y sus
+   * datos. Lo que se cambió después se respeta.
+   */
+  unmerge(id: Id): Promise<Mutation<Contact>>;
   /** Con el nombre basta. Si el espacio no tiene dónde anotar personas, crea el campo en el mismo paso. */
   create(input: ContactPatch & { workspaceId: Id; name: string }, opts?: ContactOptions): Promise<Mutation<Contact>>;
   update(id: Id, patch: ContactPatch, opts?: ContactOptions): Promise<Mutation<Contact>>;
@@ -153,8 +160,8 @@ async function loadSummaries(tx: SqlExecutor, workspaceId: Id, today: IsoDate): 
     `WITH who AS (SELECT o.id, COALESCE(o.merged_into_id, o.id) AS contact FROM field_options o JOIN fields f ON f.id = o.field_id WHERE f.workspace_id = :ws AND f.role = 'contact'),
        moved AS (
          SELECT w.contact, MAX(CASE WHEN t.date <= :today THEN t.date END) AS last, COUNT(*) AS n,
-           SUM(CASE WHEN t.kind = 'income' AND substr(t.date, 1, 4) = :year THEN t.amount_minor ELSE 0 END) AS year_in,
-           SUM(CASE WHEN t.kind = 'expense' AND substr(t.date, 1, 4) = :year THEN t.amount_minor ELSE 0 END) AS year_out
+           SUM(CASE WHEN t.kind = 'income' AND t.date BETWEEN :year AND :today THEN t.amount_minor ELSE 0 END) AS year_in,
+           SUM(CASE WHEN t.kind = 'expense' AND t.date BETWEEN :year AND :today THEN t.amount_minor ELSE 0 END) AS year_out
          FROM who w CROSS JOIN transaction_field_values v ON v.value_option_id = w.id CROSS JOIN transactions t ON t.id = v.transaction_id
          WHERE t.status = 'active' GROUP BY w.contact),
        noted AS (
@@ -163,7 +170,7 @@ async function loadSummaries(tx: SqlExecutor, workspaceId: Id, today: IsoDate): 
      SELECT ${CONTACT_COLUMNS}, NULLIF(MAX(COALESCE(m.last, ''), COALESCE(n.last, '')), '') AS last_date, COALESCE(m.n, 0) AS movements, COALESCE(m.year_in, 0) AS year_in, COALESCE(m.year_out, 0) AS year_out
      FROM ${CONTACT_TABLES} LEFT JOIN moved m ON m.contact = o.id LEFT JOIN noted n ON n.contact = o.id
      WHERE f.workspace_id = :ws AND o.merged_into_id IS NULL`,
-    { ws: workspaceId, today, year: today.slice(0, 4) },
+    { ws: workspaceId, today, year: `${today.slice(0, 4)}-01-01` },
   );
   const balances = new Map<Id, ContactBalance>();
   const totals = noBalance();
@@ -231,7 +238,7 @@ function parseTaxId(input: string | TaxIdValue | null, accept: boolean): TaxIdVa
 }
 
 /** La ficha como se guarda: solo lo que trae el parche. */
-function columnsOf(patch: ContactPatch, opts: ContactOptions): Partial<ContactRecord> {
+export function columnsOf(patch: ContactPatch, opts: ContactOptions): Partial<ContactRecord> {
   const out: Partial<ContactRecord> = {};
   if (patch.kind !== undefined) {
     if (!KINDS.includes(patch.kind)) throw new RangeError(`tipo de contacto inválido: ${String(patch.kind)}`);
@@ -298,6 +305,33 @@ async function saveSheet(ctx: UowCtx, workspaceId: Id, id: Id, before: Contact |
   );
   ctx.touch('contacts');
   return changed.map((c) => ({ entityId: id, path: `contact:${c}`, old: old[c], new: next[c] }));
+}
+
+/** Le cambia el nombre, y a las libretas que se llamaban como él. */
+async function rename(ctx: UowCtx, contact: Contact, name: string): Promise<AuditRecordInput['changes']> {
+  if (name === '') throw new DomainError('name_required', { field: 'name' });
+  assertMaxLength(name, MAX_LABEL_LENGTH, 'label');
+  const { field_id } = (await ctx.tx.get<{ field_id: Id }>('SELECT field_id FROM field_options WHERE id = ?', [contact.id]))!;
+  if (contact.active) await assertNameFree(ctx.tx, field_id, name, contact.id);
+  const now = ctx.clock.now().toISOString();
+  await ctx.tx.run('UPDATE field_options SET label = ?, updated_at = ? WHERE id = ?', [name, now, contact.id]);
+  ctx.touch('field_options');
+  const debts = await ctx.tx.all<{ id: Id }>(`SELECT id FROM debts WHERE contact_option_id IN ${sameContactSql('contact')} AND name = :name`, { contact: contact.id, name: contact.name });
+  if (debts.length > 0) {
+    await ctx.tx.runMany('UPDATE debts SET name = ?, updated_at = ? WHERE id = ?', debts.map((d) => [name, now, d.id]));
+    ctx.touch('debts');
+  }
+  return [{ entityId: contact.id, path: 'label', old: contact.name, new: name }, ...debts.map((d) => ({ entityId: d.id, path: 'name', old: contact.name, new: name }))];
+}
+
+/** Cambia lo que traiga el parche y devuelve sus líneas de historial, dentro de la transacción de quien llama. */
+export async function patchContact(ctx: UowCtx, current: Contact, patch: ContactPatch, opts: ContactOptions = {}): Promise<AuditRecordInput['changes']> {
+  const { name, ...sheet } = patch;
+  // El mismo documento que ya tenía no se vuelve a discutir.
+  const same = sheet.taxId != null && normalizeSearch(typeof sheet.taxId === 'string' ? sheet.taxId : sheet.taxId.value) === normalizeSearch(current.taxId?.value ?? '');
+  const changes = await saveSheet(ctx, current.workspaceId, current.id, current, columnsOf(sheet, { acceptTaxId: opts.acceptTaxId === true || same }));
+  const label = name === undefined ? current.name : name.trim();
+  return label === current.name ? changes : [...(await rename(ctx, current, label)), ...changes];
 }
 
 // ── Servicio ─────────────────────────────────────────────────────────────────────────
@@ -378,7 +412,7 @@ export function createContactsService(deps: CoreDeps, queries: Pick<QueriesServi
         return {
           ...buildStatement(own.map((l) => ({ ...l, settled: settledOf(l) })), { side, to: opts.to ?? last, from: opts.from }),
           contact,
-          issuer: await loadIssuer(tx, contact.workspaceId, today()),
+          issuer: await loadIssuer(tx, workspace, today()),
           currency: toCurrency(workspace),
         };
       });
@@ -393,6 +427,37 @@ export function createContactsService(deps: CoreDeps, queries: Pick<QueriesServi
           const [first, second] = [byId.get(a)!, byId.get(b)!];
           return second.movementCount > first.movementCount ? { reason, keep: second, drop: first } : { reason, keep: first, drop: second };
         });
+      });
+    },
+
+    async unmerge(id) {
+      const found = await readTx(deps, (tx) => tx.get<{ workspace_id: Id }>("SELECT f.workspace_id FROM field_options o JOIN fields f ON f.id = o.field_id WHERE o.id = ? AND f.role = 'contact'", [id]));
+      if (found === undefined) throw new DomainError('not_found', { entity: 'contact', id });
+      const workspaceId = found.workspace_id;
+      return mutate(deps, workspaceId, 'contacts.unmerge', async (ctx) => {
+        const option = await ctx.tx.get<{ label: string; target: Id | null; target_label: string | null }>('SELECT o.label, o.merged_into_id AS target, t.label AS target_label FROM field_options o LEFT JOIN field_options t ON t.id = o.merged_into_id WHERE o.id = ?', [id]);
+        if (option?.target == null) throw new DomainError('not_found', { entity: 'contact', id });
+        // Juntarla de nuevo tras reabrir un periodo pasa lo que había quedado: son varias acciones de una misma fusión.
+        const merges = await ctx.tx.all<{ entity_id: Id | null; path: string; old_value: string | null; new_value: string | null }>(
+          `SELECT c.entity_id, c.path, c.old_value, c.new_value FROM audit_log a JOIN audit_log_changes c ON c.action_id = a.id
+           WHERE a.entity_type = 'option' AND a.entity_id = :id AND a.action = 'merge'
+             AND a.id > COALESCE((SELECT MAX(r.id) FROM audit_log r WHERE r.entity_type = 'option' AND r.entity_id = :id AND r.action = 'restore'), '')
+           ORDER BY a.id DESC, c.ord`,
+          { id },
+        );
+        const read = (v: string | null): unknown => (v === null ? null : JSON.parse(v));
+        const moved = await splitOptionLinks(ctx, {
+          source: id, target: option.target, closed: await closedThrough(ctx.tx, workspaceId),
+          merged: merges.map((c) => ({ entityId: c.entity_id, path: c.path, old: read(c.old_value), new: read(c.new_value) })),
+        });
+        await ctx.tx.run('UPDATE field_options SET deactivated_at = NULL, merged_into_id = NULL, updated_at = ? WHERE id = ?', [ctx.clock.now().toISOString(), id]);
+        ctx.touch('field_options');
+        const contact = await requireContact(ctx.tx, id);
+        await ctx.audit.record(ctx.tx, {
+          workspaceId, action: 'restore', entityType: 'option', entityId: id, accountId: null, batchId: null, message: 'audit.contact.unmerge',
+          params: { name: option.label, target: option.target_label ?? '' }, changes: [{ path: 'merged_into_id', old: option.target, new: null }, ...moved],
+        });
+        return contact;
       });
     },
 
@@ -414,37 +479,15 @@ export function createContactsService(deps: CoreDeps, queries: Pick<QueriesServi
     },
 
     async update(id, patch, opts = {}) {
-      const { name, ...sheet } = patch;
       const { workspaceId } = await readTx(deps, (tx) => requireContact(tx, id));
       return mutate(deps, workspaceId, 'contacts.update', async (ctx) => {
         const current = await requireContact(ctx.tx, id);
-        // El mismo documento que ya tenía no se vuelve a discutir.
-        const same = sheet.taxId != null && normalizeSearch(typeof sheet.taxId === 'string' ? sheet.taxId : sheet.taxId.value) === normalizeSearch(current.taxId?.value ?? '');
-        const changes = await saveSheet(ctx, workspaceId, current.id, current, columnsOf(sheet, { acceptTaxId: opts.acceptTaxId === true || same }));
-        const label = name === undefined ? current.name : name.trim();
-        if (label !== current.name) changes.unshift(...(await rename(ctx, current, label)));
+        const changes = await patchContact(ctx, current, patch, opts);
         if (changes.length === 0) return current;
         const next = await requireContact(ctx.tx, current.id);
-        await record(ctx, next, 'edit', 'audit.contact.edit', changes, label === current.name ? {} : { oldName: current.name });
+        await record(ctx, next, 'edit', 'audit.contact.edit', changes, next.name === current.name ? {} : { oldName: current.name });
         return next;
       });
     },
   };
-
-  /** Le cambia el nombre, y a las libretas que se llamaban como él. */
-  async function rename(ctx: UowCtx, contact: Contact, name: string): Promise<AuditRecordInput['changes']> {
-    if (name === '') throw new DomainError('name_required', { field: 'name' });
-    assertMaxLength(name, MAX_LABEL_LENGTH, 'label');
-    const { field_id } = (await ctx.tx.get<{ field_id: Id }>('SELECT field_id FROM field_options WHERE id = ?', [contact.id]))!;
-    if (contact.active) await assertNameFree(ctx.tx, field_id, name, contact.id);
-    const now = ctx.clock.now().toISOString();
-    await ctx.tx.run('UPDATE field_options SET label = ?, updated_at = ? WHERE id = ?', [name, now, contact.id]);
-    ctx.touch('field_options');
-    const debts = await ctx.tx.all<{ id: Id }>(`SELECT id FROM debts WHERE contact_option_id IN ${sameContactSql('contact')} AND name = :name`, { contact: contact.id, name: contact.name });
-    if (debts.length > 0) {
-      await ctx.tx.runMany('UPDATE debts SET name = ?, updated_at = ? WHERE id = ?', debts.map((d) => [name, now, d.id]));
-      ctx.touch('debts');
-    }
-    return [{ entityId: contact.id, path: 'label', old: contact.name, new: name }, ...debts.map((d) => ({ entityId: d.id, path: 'name', old: contact.name, new: name }))];
-  }
 }

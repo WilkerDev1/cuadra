@@ -29,7 +29,7 @@ Cuadra es una demo funcional de una libreta financiera (libro de caja, no partid
 - **Plantillas.** Negocio pequeño, despacho contable, organización, finanzas personales y en blanco. Un espacio se guarda como plantilla y se exporta o importa como archivo.
 - **Importar CSV y Excel.** Archivos `.csv`, `.txt`, `.tsv` y `.xlsx`, con asignación de columnas y vista previa. Hay plantilla modelo descargable.
 - **Exportar CSV y XLSX.** Desde Movimientos y desde los informes.
-- **Respaldo y restauración.** Respaldo completo a un archivo `.cuadra.json` y restauración desde ese archivo. Si el acceso tiene contraseña, el respaldo sale cifrado con ella; si no, sale en claro.
+- **Respaldo y restauración.** Respaldo completo a un ZIP con el libro y las fotos aparte, que se abre con cualquier programa. Si el acceso tiene contraseña, sale cifrado con ella (`.cuadra`); si no, en claro. Antes de restaurar, Cuadra guarda una copia de lo que había y se puede volver a ella.
 - **Acceso local.** Contraseña, pantalla de bloqueo, clave de recuperación, espera creciente tras intentos fallidos y bloqueo automático por inactividad configurable.
 - **Historial.** Cada edición, anulación (con motivo) y restauración queda registrada, por movimiento y en general. Los movimientos no se borran, se anulan. Borrar un espacio entero sí elimina sus datos y su historial.
 - **Informes.** Resumido y detallado, con vistas guardables, impresión a PDF, CSV y Excel.
@@ -101,7 +101,7 @@ Se partió de unos documentos de origen (inventario, especificación v2 y su an�
 
 - **La base local no va cifrada.** La contraseña protege la entrada a la app y cifra los respaldos, pero quien tenga acceso al almacenamiento del dispositivo puede leer los datos.
 - **El historial es honesto contra errores, no contra fraude.** Quien tenga el archivo puede alterarlo.
-- **Tauri solo tiene prueba de humo en Linux (Wayland).** El binario arranca, carga la app incrustada y crea la base con las 12 tablas. No se recorrió la interfaz dentro de Tauri (no hay WebDriver de WebKitGTK), no se probó `save_file` con un clic real y no se probó Windows ni macOS.
+- **Tauri solo tiene prueba de humo en Linux (Wayland).** El binario arranca, carga la app incrustada y crea la base con las 12 tablas. No se recorrió la interfaz dentro de Tauri (no hay WebDriver de WebKitGTK), no se probó guardar un archivo con un clic real y no se probó Windows ni macOS.
 - **No se probó la impresión real a PDF** (existe la vista imprimible con CSS `@media print`) **ni Safari/WebKit**. Las pruebas E2E corren en Chromium.
 - **Una sola pestaña a la vez.** OPFS admite una sola conexión: la segunda pestaña muestra «Cuadra está abierta en otra pestaña» y ofrece tomar la base, con lo que la primera la cede. Sin OPFS, la base cae a memoria con volcado a IndexedDB.
 - **El respaldo es un JSON de tablas**, no el archivo `.sqlite`. Las migraciones que cambien la forma de una tabla deberán traer su convertidor de respaldos (por ahora no hay ninguno registrado).

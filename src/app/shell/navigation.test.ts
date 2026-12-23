@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Destination } from '../registry/select';
 import type { DestinationId, NavEntry, SettingsSectionDef } from '../registry/types';
-import { locate, tabFor, tabsOf } from './navigation';
+import { locate, tabFor, tabHref, tabsOf } from './navigation';
 
 const icon = (() => null) as unknown as NavEntry['icon'];
 const dest = (id: DestinationId, ...to: string[]): Destination => {
@@ -35,6 +35,23 @@ describe('locate', () => {
   });
   it('«Más» y lo desconocido no son ningún destino', () => {
     expect(at('/e/w/mas')).toBeNull();
+  });
+});
+
+describe('lo que cubre y lo que comparte una sección', () => {
+  const books = dest('analysis', 'resumen', 'libros');
+  books.sections[1]!.covers = ['mayor', 'asientos'];
+  it('una ruta cubierta es de su destino, sin pestañas', () => {
+    const where = (path: string) => locate([...all, books], settings, path, 'w');
+    expect(where('/e/w/mayor/a1')).toEqual({ destination: 'analysis', section: null });
+    expect(where('/e/w/mayoreo')).toBeNull();
+  });
+  it('las pestañas se pasan solo lo que el destino comparte', () => {
+    const shared = { ...books, carries: ['periodo'] };
+    const search = new URLSearchParams('periodo=2026-01-01..2026-03-31&vista=v1');
+    expect(tabHref(shared, shared.sections[1]!, 'w', search)).toBe('/e/w/libros?periodo=2026-01-01..2026-03-31');
+    expect(tabHref(books, books.sections[1]!, 'w', search)).toBe('/e/w/libros');
+    expect(tabHref(shared, shared.sections[1]!, 'w', new URLSearchParams())).toBe('/e/w/libros');
   });
 });
 

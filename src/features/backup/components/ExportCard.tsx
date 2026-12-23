@@ -3,7 +3,8 @@ import { useEffect, useId, useMemo, useState, type FormEvent } from 'react';
 import { useAuth, useSetting, useWorkspaces } from '../../../app/data/hooks';
 import { ageText, backupAge } from '../../../app/data/backupAge';
 import { useCuadra } from '../../../app/data/CuadraProvider';
-import { canShareFile, saveFile, shareFile } from '../../../app/data/download';
+import { saveBackup } from '../../../app/data/backupFile';
+import { canShareFile, shareFile } from '../../../app/data/download';
 import { errorMessage } from '../../../app/data/errorMessage';
 import { backupVerified, playMoment, useMoment } from '../../../app/moments';
 import { useUiStore } from '../../../app/state/uiStore';
@@ -66,13 +67,11 @@ export function ExportCard() {
     try {
       const target: BackupScope = scope === 'all' ? { scope: 'all' } : { scope: 'workspace', workspaceId: wsId };
       // El núcleo lo escribe, lo vuelve a leer entero y lo compara antes de entregarlo.
-      const out = await cuadra.backup.export({ ...target, ...(withPassword ? { password: cuadra.auth.fileKey } : {}) });
-      const saved = await saveFile(out.blob, out.suggestedName, { ask: t('backup.export.download') });
-      if (saved === 'cancelled') {
+      const out = await saveBackup(cuadra, target, { encrypt: withPassword, ask: t('backup.export.download'), mark: true });
+      if (out.outcome === 'cancelled') {
         toast({ message: 'backup.export.cancelled' });
         return;
       }
-      await cuadra.backup.markVerified();
       const first = lastAt === null;
       setResult({ name: out.suggestedName, bytes: out.bytes, encrypted: out.encrypted, blob: out.blob, first });
       playMoment(backupVerified({ verified: out.verified, first }));
@@ -101,13 +100,9 @@ export function ExportCard() {
       <div className="bk-status">
         <p className="bk-status__label">{t('backup.last.label')}</p>
         <p className={showWarn ? 'bk-age bk-age--warn' : 'bk-age'} data-testid="backup-age">
-          {showWarn ? <CircleAlert aria-hidden="true" /> : null}
+          {/* Cada cuánto se pidió está justo debajo, en «Recordar cada» */}
+          {showWarn ? <CircleAlert role="img" aria-label={t('backup.last.overdueLabel')} /> : null}
           <span>{loadingLast ? '—' : ageText(age.days)}</span>
-          {showWarn ? (
-            <InfoTip tone="warn" label={t('backup.last.overdueLabel')}>
-              {t('backup.last.overdue', { n: reminderDays })}
-            </InfoTip>
-          ) : null}
         </p>
         {lastDate === null && !loadingLast ? null : <p className="bk-status__meta">{lastDate === null ? '' : t('backup.last.on', { date: formatDate(lastDate, getLocale()) })}</p>}
       </div>
