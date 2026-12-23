@@ -92,7 +92,7 @@ describe('planes de consulta y viajes al motor', () => {
     expect(n).toBeLessThanOrEqual(8);
   });
 
-  it('lo que pide atención: un puñado de viajes aunque haya de todo, y sin recorrer el libro', async () => {
+  it('lo pendiente: un puñado de viajes aunque haya de todo, y sin recorrer el libro', async () => {
     const own = await createTestCuadra();
     const fx = ledgerFixture(own.driver, own.ids);
     const id = await fx.workspace();

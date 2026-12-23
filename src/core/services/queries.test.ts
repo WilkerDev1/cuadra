@@ -702,7 +702,7 @@ describe('queries: inicio y panel', () => {
     const cats = d.top.find((t) => t.role === 'category');
     expect(cats?.byOut.map((x) => [x.label, x.minor, x.count])).toEqual([['Servicios', 29000, 2]]);
 
-    // La tarjeta debe 9000, y es lo normal: no pide atención.
+    // La tarjeta debe 9000, y es lo normal: no queda pendiente.
     expect((await h!.cuadra.attention.list(ws)).map((i) => [i.kind, i.ref, i.amountMinor, i.facts['daysSince']])).toEqual([
       ['batch_unbalanced', { type: 'batch', id: lote }, -500, undefined],
       ['backup_overdue', null, null, 45],

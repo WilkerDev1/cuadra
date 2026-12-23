@@ -72,7 +72,7 @@ describe('definiciones de consultas', () => {
     expect(queryDefs.workspaces().tables).toEqual(expect.arrayContaining(['workspaces', 'accounts', 'transactions']));
     expect(queryDefs.views('w', 'summary').tables).toEqual(['saved_views']);
     expect(queryDefs.audit('w', {}).tables).toEqual(['audit_log']);
-    // Lo que pide atención cambia con un ajuste (respaldo, verificación), un fijo, una deuda o una revisión.
+    // Lo pendiente cambia con un ajuste (respaldo, verificación), un fijo, una deuda o una revisión.
     expect(queryDefs.attention('w').tables).toEqual(expect.arrayContaining([...TX_TABLES, 'settings', 'schedule_occurrences', 'debt_entries', 'signal_reviews', 'goal_moves', 'card_terms']));
   });
 

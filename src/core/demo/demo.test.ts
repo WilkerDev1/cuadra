@@ -619,7 +619,7 @@ describe('demo.seedAll', () => {
     const dup = ministerio.options.find((o) => o.label === 'Ministerio juvenil')!;
     expect(dup.active).toBe(false);
     expect(dup.mergedIntoId).toBe(ministerio.options.find((o) => o.label === 'Jóvenes')!.id);
-    // El aviso de respaldo vencido es lo único que pide atención (ninguna cuenta en negativo).
+    // El aviso de respaldo vencido es lo único pendiente (ninguna cuenta en negativo).
     expect(await kindsIn(id)).not.toContain('account_negative');
   });
 

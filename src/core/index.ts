@@ -156,7 +156,7 @@ export interface Cuadra {
   /** Conciliación bancaria: leer el estado de cuenta, emparejarlo y anotar lo que falta. */
   readonly reconciliation: ReconciliationService;
   readonly signals: SignalsService;
-  /** Lo que pide atención, una sola lista para Inicio, insignias, avisos y cierre. */
+  /** Lo pendiente: una sola lista para Inicio, insignias, avisos y cierre. */
   readonly attention: AttentionService;
   readonly notices: NoticesService;
   /** Contabilidad derivada: catálogo, diario, mayor, balanza y estados. */

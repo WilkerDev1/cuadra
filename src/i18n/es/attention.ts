@@ -1,4 +1,4 @@
-// Lo que pide atención (core/services/attention.ts), en palabras: Pendientes, Inicio y cierre. Por asunto, su título y su
+// Lo pendiente (core/services/attention.ts), en palabras: Pendientes, Inicio y cierre. Por asunto, su título y su
 // detalle; con `.many`, la línea que junta varios del mismo tipo. Lo que dice el sistema está en `notices.ts`.
 export default {
   'attention.title': 'Pendientes',

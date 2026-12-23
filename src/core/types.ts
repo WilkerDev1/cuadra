@@ -672,7 +672,7 @@ export interface Signal {
   reviewed: { at: Timestamp; note: string } | null;
 }
 
-// ── Lo que pide atención: un registro para Inicio, las insignias, los avisos y el cierre (services/attention.ts) ──
+// ── Lo pendiente: un registro para Inicio, las insignias, los avisos y el cierre (services/attention.ts) ──
 
 /** Destino de la navegación donde se atiende. */
 export type DestinationKey = 'movements' | 'upcoming' | 'people' | 'accounts' | 'analysis' | 'control' | 'settings';

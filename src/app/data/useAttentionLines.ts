@@ -1,4 +1,4 @@
-// Lo que pide atención en este espacio, listo para pintar. Lo leen la tarjeta de Inicio y la hoja de Pendientes: las
+// Lo pendiente en este espacio, listo para pintar. Lo leen la tarjeta de Inicio y la hoja de Pendientes: las
 // mismas líneas y el mismo número.
 import { useMemo } from 'react';
 import type { AttentionItem, IsoDate, OccurrenceRef, ScheduleAgendaItem } from '../../core';

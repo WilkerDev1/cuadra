@@ -216,7 +216,7 @@ export function useDashboard(opts?: DashboardOptions) {
 }
 
 /**
- * Lo que pide atención en este espacio, lo más urgente primero. Todos leen la misma consulta y toman su parte con `select`
+ * Lo pendiente en este espacio, lo más urgente primero. Todos leen la misma consulta y toman su parte con `select`
  * (una función fija, no una nueva por pintado): Inicio, las insignias de la navegación y los avisos. La navegación dice de
  * qué espacio (`wsId`): también acompaña a Respaldo o Seguridad, que no cuelgan de ninguno.
  */
