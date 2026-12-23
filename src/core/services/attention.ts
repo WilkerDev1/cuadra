@@ -1,5 +1,8 @@
-// Lo que pide atención (docs/ARCHITECTURE.md 3.10): el ÚNICO registro. Inicio, las insignias de la navegación y los
+// Lo pendiente (docs/ARCHITECTURE.md 3.10): el ÚNICO registro. Pendientes, las insignias de la navegación y los
 // avisos leen `list`; la hoja de cierre, `closing`. Nadie más decide qué está atrasado, descuadrado o por revisar.
+//
+// Lo que depende de la fecha (fijos, deudas, plazos, respaldo) sale de `datedItems(datos, día)`: la lista lo pide para
+// hoy y los avisos (services/notices.ts) para cada uno de los próximos días. Así lo que suena es siempre lo que se verá.
 //
 // Cada línea dice qué pasa con datos (`facts`), no con texto, y a dónde se va a arreglar (`ref`, `destination`). Solo
 // `now` cuenta en la insignia: un número que nunca baja a cero se deja de mirar. Las señales salen únicamente al
@@ -7,25 +10,44 @@
 import { FIRST_DAY } from '../books/facts';
 import { CARD_SOON_DAYS } from '../card-cycle';
 import { isFiled, obligationsOfMonth, readFiled, readPending, readProfiles } from '../clients/pending';
-import { addDays, diffDays, monthKey, toIsoDate } from '../dates';
+import { addDays, diffDays, isIsoDate, monthKey, toIsoDate } from '../dates';
+import { DomainError } from '../errors';
 import { shiftMonth } from '../fiscal/do/holidays';
 import { obligationsFor, type Obligation } from '../fiscal/do/obligations';
-import type { Clock, SqlExecutor } from '../ports';
-import type { AccountType, AttentionItem, AttentionKind, DestinationKey, Id, IsoDate, Minor, Signal } from '../types';
-import { readTx, type CoreDeps } from '../uow';
+import type { FiscalProfile } from '../fiscal/do/types';
+import { LEAD_DAYS, type RingSource } from '../notices/rings';
+import type { SqlExecutor } from '../ports';
+import { addCapped } from '../projection';
+import type { AccountType, AttentionItem, AttentionKind, DestinationKey, Id, IsoDate, Minor, Mutation, Signal } from '../types';
+import { mutate, readTx, type CoreDeps } from '../uow';
 import { isOverdrawn, spaceMoney } from './balances';
 import { findDuplicates } from './duplicates';
+import { cardsWithTerms } from './cards';
+import { firstShortDay } from './forecast';
 import { agendaItems, debtItems, loadUpcoming, scheduleItems, type AgendaReason, type ScheduleAgendaItem, type UpcomingState } from './schedules';
+import { MAX_SNOOZED, readSetting, writeSetting } from './settings';
 import type { SignalsService } from './signals';
+import { requireWorkspace } from './workspaces';
 
 /** Días hacia atrás en que un posible duplicado todavía se avisa. Los más viejos quedan entre las señales. */
 export const DUPLICATE_WINDOW_DAYS = 30;
-/** Con cuántos días de adelanto se avisa de lo que hay que presentar. */
-export const FILING_NOTICE_DAYS = 7;
+/** Más lejos no se pospone: una semana es «ahora no», y más es olvidarlo. */
+export const MAX_SNOOZE_DAYS = 7;
+/** Sin ningún respaldo, se pide cuando ya hay algo que perder. */
+const FIRST_BACKUP = { movements: 20, days: 7 } as const;
+/** Con ventas casi todos los días, la proyección no las conoce y siempre se hunde: ahí no dice nada. */
+const DAILY_SALES = { of: 30, days: 15 } as const;
 
 export interface AttentionService {
-  /** Lo de ahora, lo más urgente primero. Un espacio archivado no pide nada. */
-  list(workspaceId: Id): Promise<AttentionItem[]>;
+  /** Lo de ahora, lo más urgente primero. Un espacio archivado no pide nada. Con `snoozed`, también lo pospuesto, marcado. */
+  list(workspaceId: Id, opts?: { snoozed?: boolean }): Promise<AttentionItem[]>;
+  /** Cuánto espera en cada espacio activo que avisa, sin este. Solo lo de ahora, lo mismo que cuenta su insignia. */
+  waiting(opts?: { except?: Id }): Promise<Array<{ workspaceId: Id; name: string; count: number }>>;
+  /**
+   * Vuelve solo ese día, como mucho en una semana; `null` lo trae ya. No mueve ningún vencimiento. Devuelve hasta cuándo
+   * estaba antes cada uno. Una verificación fallida no se pospone.
+   */
+  snooze(workspaceId: Id, keys: readonly string[], until: IsoDate | null): Promise<Mutation<Record<string, IsoDate | null>>>;
   /** Lo que conviene mirar antes de cerrar un periodo. Nada de esto impide cerrar. */
   closing(workspaceId: Id, period: { from: IsoDate | null; to: IsoDate }): Promise<ClosingAttention>;
 }
@@ -48,10 +70,12 @@ const KINDS: Record<AttentionKind, readonly [destination: DestinationKey, urgenc
   integrity_failed: ['control', 'now'],
   question_open: ['control', 'now'],
   filing_due: ['analysis', 'soon'], // now desde el día en que vence
+  forecast_short: ['upcoming', 'soon'],
   goal_over_balance: ['upcoming', 'soon'],
   statement_open: ['accounts', 'soon'],
   batch_unbalanced: ['movements', 'soon'],
   duplicate: ['movements', 'soon'],
+  period_open: ['control', 'soon'],
   backup_overdue: ['settings', 'soon'],
   account_unreconciled: ['accounts', 'closing'],
   cash_uncounted: ['accounts', 'closing'],
@@ -69,47 +93,45 @@ function item(kind: AttentionKind, id: string, draft: Draft): AttentionItem {
   return { key: `${kind}:${id}`, kind, destination, urgency, count: 1, amountMinor: null, date: null, ref: null, facts: {}, ...draft };
 }
 
-const compare = (a: AttentionItem, b: AttentionItem): number =>
-  URGENCY.indexOf(a.urgency) - URGENCY.indexOf(b.urgency) ||
-  ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind) ||
-  (a.date ?? '').localeCompare(b.date ?? '') ||
-  (a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
+const NO_DATE = '9999';
+/** Un libro dañado va delante de todo. Lo de ahora, por fecha; lo demás, por clase. */
+const compare = (a: AttentionItem, b: AttentionItem): number => {
+  const kind = ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind);
+  const date = (a.date ?? NO_DATE).localeCompare(b.date ?? NO_DATE);
+  return (
+    URGENCY.indexOf(a.urgency) - URGENCY.indexOf(b.urgency) ||
+    Number(b.kind === 'integrity_failed') - Number(a.kind === 'integrity_failed') ||
+    (a.urgency === 'now' ? date || kind : kind || date) ||
+    (a.key < b.key ? -1 : a.key > b.key ? 1 : 0)
+  );
+};
 
 // ── Fijos ────────────────────────────────────────────────────────────────────────────
 
 /** Esperan a la persona sin que nada lo impida. Cualquier otro motivo hay que resolverlo antes. */
 const WAITS: ReadonlySet<AgendaReason | null> = new Set([null, 'confirm', 'estimate', 'held']);
 
-/** Una línea por fijo con todas sus fechas sin resolver, de la misma agenda que Por venir. Los fijos en pausa no insisten. */
+/** Una por fecha sin resolver, de la misma agenda que Por venir. Los fijos en pausa no insisten. */
 function scheduleAttention(items: readonly ScheduleAgendaItem[]): AttentionItem[] {
-  const out = new Map<string, AttentionItem>();
-  for (const it of items) {
-    if (it.reason === 'paused') continue;
-    const kind = WAITS.has(it.reason) ? 'schedule_due' : 'schedule_held';
-    const id = it.scheduleId as Id;
-    const seen = out.get(`${kind}:${id}`);
-    if (seen !== undefined) {
-      // Vienen por fecha: la primera es la más atrasada y la que se abre.
-      seen.count += 1;
-      seen.amountMinor = (seen.amountMinor as Minor) + it.amountMinor;
-      continue;
-    }
-    const line = item(kind, id, {
-      amountMinor: it.amountMinor,
-      date: it.date,
-      ref: { type: 'schedule', id, dueDate: it.dueDate },
-      facts: { description: it.description, kind: it.kind, estimate: it.amountIsEstimate ? 1 : 0, reason: it.reason ?? 'confirm' },
-    });
-    out.set(line.key, line);
-  }
-  return [...out.values()];
+  return items
+    .filter((it) => it.reason !== 'paused')
+    .map((it) =>
+      item(WAITS.has(it.reason) ? 'schedule_due' : 'schedule_held', `${it.scheduleId!}:${it.dueDate}`, {
+        amountMinor: it.amountMinor,
+        date: it.date,
+        ref: { type: 'schedule', id: it.scheduleId!, dueDate: it.dueDate },
+        facts: { description: it.description, kind: it.kind, estimate: it.amountIsEstimate ? 1 : 0, reason: it.reason ?? 'confirm' },
+      }),
+    );
 }
 
 // ── Lo que no tiene su propia lectura, en una sentencia ──────────────────────────────
 
 interface Rest {
-  used: boolean;
+  /** Movimientos del espacio, contando hasta los que hacen falta para pedir el primer respaldo. */
+  movements: number;
   backup: Record<string, unknown>;
+  snoozed: Record<string, IsoDate>;
   integrity: { checkedAt: string; problemCount: number } | null;
   batches: Array<{ id: Id; label: string; difference: Minor }>;
   statements: Array<{ id: Id; accountId: Id; through: IsoDate; since: IsoDate }>;
@@ -118,12 +140,23 @@ interface Rest {
   declares: boolean;
   /** Alguna tarjeta tiene corte: sin él no hay nada que pagar y no se arma la agenda. */
   cards: boolean;
+  /** Cierra sus meses: es un negocio, declara o ya cerró alguno. */
+  closes: boolean;
+  /** Fecha del primer movimiento posterior al último cierre. */
+  firstOpen: IsoDate | null;
+  /** Días distintos con ventas en el último mes. */
+  salesDays: number;
 }
 
-async function loadRest(tx: SqlExecutor, workspaceId: Id): Promise<Rest> {
-  const row = await tx.get<Record<'used' | 'questions' | 'declares' | 'cards' | 'integrity' | 'backup' | 'batches' | 'statements', string | null>>(
+async function loadRest(tx: SqlExecutor, workspaceId: Id, today: IsoDate, closed: IsoDate | null): Promise<Rest> {
+  const row = await tx.get<Record<'movements' | 'questions' | 'declares' | 'cards' | 'closes' | 'firstOpen' | 'salesDays' | 'snoozed' | 'integrity' | 'backup' | 'batches' | 'statements', string | null>>(
     `SELECT
-       EXISTS (SELECT 1 FROM transactions t WHERE t.workspace_id = :ws) AS used,
+       (SELECT COUNT(*) FROM (SELECT 1 FROM transactions t WHERE t.workspace_id = :ws LIMIT :enough)) AS movements,
+       (SELECT MIN(t.date) FROM transactions t WHERE t.workspace_id = :ws AND t.status = 'active' AND t.date > :closed) AS firstOpen,
+       (SELECT COUNT(DISTINCT t.date) FROM transactions t WHERE t.workspace_id = :ws AND t.status = 'active' AND t.kind = 'income' AND t.date > :monthAgo AND t.date <= :today) AS salesDays,
+       EXISTS (SELECT 1 FROM workspaces w WHERE w.id = :ws AND w.template_id IN ('negocio', 'despacho'))
+         OR EXISTS (SELECT 1 FROM period_closings p WHERE p.workspace_id = :ws) AS closes,
+       (SELECT json_group_array(json(s.value)) FROM settings s WHERE s.scope_id IN ('', :ws) AND s.key = 'attention.snoozed') AS snoozed,
        (SELECT value FROM settings WHERE scope_id = :ws AND key = 'integrity.last') AS integrity,
        (SELECT json_group_object(s.key, json(s.value)) FROM settings s WHERE s.scope_id = '' AND s.key IN ('backup.lastVerifiedAt', 'backup.reminderDays')) AS backup,
        (SELECT json_group_array(json_object('id', y.id, 'label', y.label, 'difference', y.s - y.control)) FROM (
@@ -136,11 +169,12 @@ async function loadRest(tx: SqlExecutor, workspaceId: Id): Promise<Rest> {
        EXISTS (SELECT 1 FROM fiscal_profiles p WHERE p.workspace_id = :ws) AS declares,
        EXISTS (SELECT 1 FROM accounts a JOIN card_terms c ON c.account_id = a.id
           WHERE a.workspace_id = :ws AND a.archived_at IS NULL AND c.closing_day IS NOT NULL) AS cards`,
-    { ws: workspaceId },
+    { ws: workspaceId, today, closed: closed ?? '', monthAgo: addDays(today, -DAILY_SALES.of), enough: FIRST_BACKUP.movements },
   );
   const parse = <T>(v: string | null | undefined, fallback: T): T => (typeof v === 'string' ? (JSON.parse(v) as T) : fallback);
   return {
-    used: Number(row?.used) === 1,
+    movements: Number(row?.movements ?? 0),
+    snoozed: Object.assign({}, ...parse<Array<Record<string, IsoDate>>>(row?.snoozed, [])) as Record<string, IsoDate>,
     backup: parse(row?.backup, {}),
     integrity: parse(row?.integrity, null),
     batches: parse(row?.batches, []),
@@ -148,31 +182,36 @@ async function loadRest(tx: SqlExecutor, workspaceId: Id): Promise<Rest> {
     questions: Number(row?.questions ?? 0),
     declares: Number(row?.declares) === 1,
     cards: Number(row?.cards) === 1,
+    closes: Number(row?.closes) === 1 || Number(row?.declares) === 1,
+    firstOpen: row?.firstOpen ?? null,
+    salesDays: Number(row?.salesDays ?? 0),
   };
 }
 
 /** ¿Toca otro respaldo? Al cumplirse el plazo que eligió la persona, o si no hay ninguno. */
 export const isBackupOverdue = (daysSince: number | null, reminderDays: number): boolean => daysSince === null || daysSince >= reminderDays;
 
-/** Cuándo se comprobó el último respaldo y si ya toca otro. En un libro vacío no hay nada que respaldar. */
-export function backupState(settings: Record<string, unknown>, isEmpty: boolean, clock: Clock) {
+/** Desde cuándo toca un respaldo: al cumplirse el plazo o, si no hay ninguno, cuando el libro ya vale la pena. `null`: aún no. */
+export function backupDue(settings: Record<string, unknown>, book: { movements: number; createdAt: string }) {
   const raw = settings['backup.lastVerifiedAt'];
-  const lastVerifiedAt = typeof raw === 'string' && !Number.isNaN(Date.parse(raw)) ? raw : null;
+  const last = typeof raw === 'string' && !Number.isNaN(Date.parse(raw)) ? toIsoDate(new Date(raw)) : null;
   const days = settings['backup.reminderDays'];
   const reminderDays = typeof days === 'number' && Number.isFinite(days) && days > 0 ? days : 30;
-  const daysSince = lastVerifiedAt === null ? null : Math.max(0, diffDays(toIsoDate(new Date(lastVerifiedAt)), clock.today()));
-  const overdue = !isEmpty && isBackupOverdue(daysSince, reminderDays);
-  return { lastVerifiedAt, reminderDays, daysSince, overdue };
+  if (book.movements === 0) return { last, reminderDays, since: null }; // en un libro vacío no hay nada que respaldar
+  if (last !== null) return { last, reminderDays, since: addDays(last, reminderDays) };
+  return { last, reminderDays, since: book.movements < FIRST_BACKUP.movements ? null : addDays(toIsoDate(new Date(book.createdAt)), FIRST_BACKUP.days) };
 }
 
 // ── Deudas y facturas ────────────────────────────────────────────────────────────────
 
 /**
  * Lo vencido, de la misma agenda que Por venir: cada factura con lo que le falta tras repartir los abonos, y de la deuda
- * solo lo que no tiene factura. Una factura vence al día siguiente de su fecha; una deuda, ese mismo día.
+ * solo lo que no tiene factura. Una factura vence al día siguiente de su fecha; una deuda, ese mismo día. Lo que debo se
+ * dice unos días antes, que es cuando todavía se puede juntar.
  */
-function owedAttention(st: UpcomingState, scheduled: readonly ScheduleAgendaItem[]): AttentionItem[] {
-  return debtItems(st, scheduled, st.today).flatMap((it): AttentionItem[] => {
+function owedAttention(st: UpcomingState): AttentionItem[] {
+  const to = addDays(st.today, LEAD_DAYS.owe);
+  return debtItems(st, scheduleItems(st, to), to).flatMap((it): AttentionItem[] => {
     const id = it.debtId as Id;
     const debt = st.debts.get(id)!;
     const { amountMinor, date } = it;
@@ -180,18 +219,46 @@ function owedAttention(st: UpcomingState, scheduled: readonly ScheduleAgendaItem
       if (date >= st.today) return [];
       return [item('invoice_overdue', it.invoice.id, { amountMinor, date, ref: { type: 'invoice', id: it.invoice.id }, facts: { name: debt.name, number: it.invoice.number } })];
     }
-    return [item('debt_due', id, { destination: debt.side === 'owe' ? 'upcoming' : 'people', amountMinor, date, ref: { type: 'debt', id }, facts: { name: debt.name, side: debt.side } })];
+    const ahead = date > st.today;
+    if (ahead && debt.side !== 'owe') return [];
+    return [item('debt_due', id, { ...(ahead ? { urgency: 'soon' } : {}), destination: debt.side === 'owe' ? 'upcoming' : 'people', amountMinor, date, ref: { type: 'debt', id }, facts: { name: debt.name, side: debt.side } })];
   });
 }
 
-/** El corte por pagar, de la misma agenda que Por venir, que ya descuenta las transferencias programadas. */
-async function cardAttention(tx: SqlExecutor, st: UpcomingState): Promise<AttentionItem[]> {
-  const agenda = await agendaItems(tx, st, { from: st.today, to: addDays(st.today, CARD_SOON_DAYS) });
-  return agenda
-    .filter((it) => it.source === 'card')
+// ── Tarjetas ─────────────────────────────────────────────────────────────────────────
+
+/** Los cortes por pagar que habrá desde `from`, hasta que alguna tarjeta vuelva a cortar. */
+interface CardBills {
+  from: IsoDate;
+  items: readonly ScheduleAgendaItem[];
+}
+
+/** De hoy a `until`, una lectura por ciclo de la misma agenda que Por venir, que ya descuenta las transferencias programadas. */
+async function loadCardBills(tx: SqlExecutor, st: UpcomingState, until: IsoDate): Promise<CardBills[]> {
+  const out: CardBills[] = [];
+  let from = st.today;
+  while (from <= until) {
+    const day = from === st.today ? st : { ...st, today: from };
+    // Un corte vence como mucho un mes largo después: con eso se ve hasta el siguiente.
+    const agenda = await agendaItems(tx, day, { from, to: addDays(from, 45) });
+    out.push({ from, items: agenda.filter((it) => it.source === 'card') });
+    if (from === until) break;
+    const cuts = (await cardsWithTerms(tx, st.ws.workspace.id, from)).flatMap((c) => (c.bill === null ? [] : [addDays(c.bill.nextClosing, 1)]));
+    if (cuts.length === 0) break;
+    from = cuts.sort()[0]!;
+  }
+  return out;
+}
+
+/** El último corte que se conocerá ese día, si vence en una semana o ya venció. */
+function cardAttention(bills: readonly CardBills[], day: IsoDate): AttentionItem[] {
+  const soon = addDays(day, CARD_SOON_DAYS);
+  const current = bills.filter((b) => b.from <= day).at(-1)?.items ?? [];
+  return current
+    .filter((it) => it.date <= soon)
     .map((it) => {
       const id = it.toAccountId as Id;
-      return item('card_due', id, { urgency: it.date <= st.today ? 'now' : 'soon', amountMinor: it.amountMinor, date: it.date, ref: { type: 'account', id }, facts: { name: it.description } });
+      return item('card_due', id, { urgency: it.date <= day ? 'now' : 'soon', amountMinor: it.amountMinor, date: it.date, ref: { type: 'account', id }, facts: { name: it.description } });
     });
 }
 
@@ -206,25 +273,108 @@ const signalAttention = (s: Signal): AttentionItem =>
 // ── Lo que se declara y se pregunta ──────────────────────────────────────────────────
 
 const filing = (o: Obligation, urgency: AttentionItem['urgency']): AttentionItem =>
-  item('filing_due', `${o.key}:${o.period}`, { urgency, date: o.dueDate, facts: { obligation: o.key, period: o.period, confirmed: o.confirmed ? 1 : 0 } });
+  item('filing_due', `${o.key}:${o.period}`, { urgency, date: o.dueDate, facts: { obligation: o.key, period: o.period, confirmed: o.confirmed ? 1 : 0, nominal: o.nominalDate } });
 
 /**
  * Lo que vence este mes o en los próximos días y no se ha marcado como presentado. Más atrás no se mira: no se sabe qué se
  * presentó antes de llevarlo aquí. Con la fecha sin confirmar no se puede decir que ya venció.
  */
-async function filingAttention(tx: SqlExecutor, workspaceId: Id, today: IsoDate): Promise<AttentionItem[]> {
-  const profile = (await readProfiles(tx, [workspaceId], today)).get(workspaceId);
-  if (profile === undefined) return [];
-  const filed = (await readFiled(tx, [workspaceId])).get(workspaceId)!;
-  const month = monthKey(today);
-  const limit = addDays(today, FILING_NOTICE_DAYS);
+function filingAttention(profile: FiscalProfile | null, filed: ReadonlySet<string>, day: IsoDate): AttentionItem[] {
+  if (profile === null) return [];
+  const month = monthKey(day);
+  const limit = addDays(day, LEAD_DAYS.filing);
   return [month, shiftMonth(month, 1)]
     .flatMap((m) => obligationsFor(profile, m))
-    .filter((o) => o.dueDate <= limit && !isFiled(filed, o))
-    .map((o) => filing(o, o.confirmed && o.dueDate <= today ? 'now' : 'soon'));
+    .filter((o) => o.nominalDate <= limit && !isFiled(filed, o))
+    .map((o) => filing(o, o.confirmed && o.dueDate <= day ? 'now' : 'soon'));
 }
 
 const questionLine = (n: number): AttentionItem[] => (n === 0 ? [] : [item('question_open', 'all', { count: n })]);
+
+// ── Lo que depende del día ───────────────────────────────────────────────────────────
+
+/** De un espacio, lo que hace falta para saber qué pediría cualquier día si nada cambia. */
+export interface DatedFacts {
+  st: UpcomingState;
+  rest: Rest;
+  profile: FiscalProfile | null;
+  filed: ReadonlySet<string>;
+  cards: readonly CardBills[];
+  /** El primer día en que el dinero no alcanza. */
+  shortOn: IsoDate | null;
+}
+
+/** `days`: hasta dónde mira la proyección. `until`: el último día por el que se va a preguntar. */
+async function loadDated(tx: SqlExecutor, workspaceId: Id, today: IsoDate, days: number, until: IsoDate = today) {
+  const st = await loadUpcoming(tx, workspaceId, today);
+  if (st.ws.workspace.archived_at !== null) return null;
+  const rest = await loadRest(tx, workspaceId, today, st.closed);
+  const money = await spaceMoney(tx, workspaceId, today);
+  return {
+    st,
+    rest,
+    money,
+    profile: rest.declares ? ((await readProfiles(tx, [workspaceId], today)).get(workspaceId) ?? null) : null,
+    filed: rest.declares ? (await readFiled(tx, [workspaceId])).get(workspaceId)! : new Set<string>(),
+    cards: rest.cards ? await loadCardBills(tx, st, until) : [],
+    // En un libro sin nada anotado no se sabe cuánto hay: cualquier fijo parecería que no alcanza.
+    shortOn: rest.movements === 0 || rest.salesDays >= DAILY_SALES.days ? null : await firstShortDay(tx, st, money, days),
+  };
+}
+
+/** Lo que pedirá la lista ese día, sin mirar aún qué se pospuso: por eso los avisos no pueden decir otra cosa. */
+export function datedItems({ st: now, rest, profile, filed, cards, shortOn }: DatedFacts, day: IsoDate): AttentionItem[] {
+  const st = day === now.today ? now : { ...now, today: day };
+  const workspaceId = st.ws.workspace.id;
+  // Un automático sin motivo se registra solo al abrir (runDue): no hay nada que pedir.
+  const out = [
+    ...scheduleAttention(scheduleItems(st, day).filter((it) => it.reason !== null)),
+    ...owedAttention(st),
+    ...cardAttention(cards, day),
+    ...filingAttention(profile, filed, day),
+  ];
+  // Se llama siempre igual aunque el día se mueva con cada gasto: es el mismo aviso.
+  if (shortOn !== null && day <= shortOn && diffDays(day, shortOn) <= LEAD_DAYS.short) out.push(item('forecast_short', workspaceId, { date: shortOn }));
+  const monthEnd = addDays(`${monthKey(day)}-01`, -1);
+  if (rest.closes && rest.firstOpen !== null && rest.firstOpen <= monthEnd) {
+    const month = monthKey(monthEnd);
+    out.push(item('period_open', month, { date: `${monthKey(day)}-01`, facts: { month } }));
+  }
+  const backup = backupDue(rest.backup, { movements: rest.movements, createdAt: st.ws.workspace.created_at });
+  if (backup.since !== null && backup.since <= day) {
+    // El respaldo es de toda la instalación, no de un espacio.
+    const daysSince = backup.last === null ? {} : { daysSince: Math.max(0, diffDays(backup.last, day)) };
+    out.push(item('backup_overdue', 'app', { date: backup.since, facts: { reminderDays: backup.reminderDays, ...daysSince } }));
+  }
+  return out;
+}
+
+/** Con el día en que vuelve, si se pospuso y aún no ha llegado. Una verificación fallida se dice siempre. */
+function markSnoozed({ snoozed }: Rest, it: AttentionItem, day: IsoDate): AttentionItem {
+  const until = it.kind === 'integrity_failed' ? undefined : snoozed[it.key];
+  return until === undefined || until <= day ? it : { ...it, snoozedUntil: until };
+}
+/** Lo que se ve: lo que no está pospuesto. */
+export const isWaiting = (it: AttentionItem): boolean => it.snoozedUntil === undefined;
+
+/** Lo que necesitan los avisos: qué pedirá cada uno de los próximos días. `null`: está archivado o no avisa. */
+export async function datedSource(tx: SqlExecutor, workspaceId: Id, today: IsoDate, days: number): Promise<Pick<RingSource, 'itemsOn' | 'snoozed'> | null> {
+  const facts = await loadDated(tx, workspaceId, today, days + LEAD_DAYS.short, addDays(today, days - 1));
+  return facts === null ? null : { itemsOn: (day) => datedItems(facts, day).filter((it) => isWaiting(markSnoozed(facts.rest, it, day))), snoozed: facts.rest.snoozed };
+}
+
+/** Los espacios en uso que avisan, en su orden. */
+export const loudSpaces = (tx: Pick<SqlExecutor, 'all'>): Promise<Array<{ id: Id; name: string }>> =>
+  tx.all(
+    `SELECT w.id, w.name FROM workspaces w WHERE w.archived_at IS NULL
+       AND NOT EXISTS (SELECT 1 FROM settings s WHERE s.scope_id = w.id AND s.key = 'attention.muted' AND s.value = 'true') ORDER BY w.sort_order, w.created_at, w.id`,
+  );
+
+/** Lo que suman las fechas de un mismo asunto. */
+export const attentionAmount = (items: readonly AttentionItem[]): Minor => items.reduce((sum, it) => addCapped(sum, it.amountMinor ?? 0), 0);
+
+/** Lo que cuenta la insignia. */
+export const waitingCount = (items: readonly AttentionItem[]): number => items.reduce((n, it) => (it.urgency === 'now' ? n + it.count : n), 0);
 
 // ── Servicio ─────────────────────────────────────────────────────────────────────────
 
@@ -234,19 +384,14 @@ export function createAttentionService(deps: CoreDeps, signals: Pick<SignalsServ
   const statementLine = (name: string, s: Rest['statements'][number]): AttentionItem =>
     item('statement_open', s.id, { date: s.through, ref: { type: 'statement', id: s.id }, facts: { name, accountId: s.accountId, since: s.since } });
 
-  return {
-    list: (workspaceId) =>
+  const listOf = (workspaceId: Id): Promise<AttentionItem[]> =>
       readTx(deps, async (tx) => {
         const today = clock.today();
-        const st = await loadUpcoming(tx, workspaceId, today);
-        if (st.ws.workspace.archived_at !== null) return [];
-        const rest = await loadRest(tx, workspaceId);
-        const money = await spaceMoney(tx, workspaceId, today);
+        const dated = await loadDated(tx, workspaceId, today, LEAD_DAYS.short);
+        if (dated === null) return [];
+        const { st, rest, money } = dated;
         const duplicates = await findDuplicates(tx, workspaceId, { since: addDays(today, 1 - DUPLICATE_WINDOW_DAYS), pending: true });
-
-        const scheduled = scheduleItems(st, today);
-        // Un automático sin motivo se registra solo al abrir (runDue): no hay nada que pedir.
-        const out = [...scheduleAttention(scheduled.filter((it) => it.reason !== null)), ...owedAttention(st, scheduled)];
+        const out = datedItems(dated, today);
 
         for (const m of money.accounts) {
           const account = st.ws.accounts.get(m.accountId);
@@ -269,8 +414,6 @@ export function createAttentionService(deps: CoreDeps, signals: Pick<SignalsServ
           out.push(item('integrity_failed', workspaceId, { count: rest.integrity.problemCount, date: toIsoDate(new Date(rest.integrity.checkedAt)) }));
         }
         out.push(...questionLine(rest.questions));
-        if (rest.cards) out.push(...(await cardAttention(tx, st)));
-        if (rest.declares) out.push(...(await filingAttention(tx, workspaceId, today)));
         out.push(...rest.statements.map((s) => statementLine(st.ws.accounts.get(s.accountId)?.name ?? '', s)));
         for (const b of rest.batches) out.push(item('batch_unbalanced', b.id, { amountMinor: b.difference, ref: { type: 'batch', id: b.id }, facts: { label: b.label } }));
         for (const { key, later, earlier, count } of duplicates) {
@@ -291,13 +434,39 @@ export function createAttentionService(deps: CoreDeps, signals: Pick<SignalsServ
           // La clave de la señal, que ya empieza por «duplicate:»: con ella se dice «está bien» (signals.review).
           out.push({ ...line, key });
         }
-        const backup = backupState(rest.backup, !rest.used, clock);
-        if (backup.overdue) {
-          // El respaldo es de toda la instalación, no de un espacio.
-          out.push(item('backup_overdue', 'app', { facts: { reminderDays: backup.reminderDays, ...(backup.daysSince === null ? {} : { daysSince: backup.daysSince }) } }));
+        return out.map((it) => markSnoozed(rest, it, today)).sort(compare);
+      });
+  const list: AttentionService['list'] = async (workspaceId, { snoozed = false } = {}) => (await listOf(workspaceId)).filter((it) => snoozed || isWaiting(it));
+
+  return {
+    list,
+
+    async waiting({ except } = {}) {
+      const out = [];
+      for (const { id, name } of await loudSpaces(deps.driver)) if (id !== except) out.push({ workspaceId: id, name, count: waitingCount(await list(id)) });
+      return out;
+    },
+
+    async snooze(workspaceId, keys, until) {
+      const today = clock.today();
+      if (until !== null && (!isIsoDate(until) || until <= today || until > addDays(today, MAX_SNOOZE_DAYS))) throw new DomainError('invalid_date', { date: until });
+      // El respaldo es de todos: si se pospone, el cambio no es de un solo espacio y los demás también se releen.
+      const shared = keys.some((k) => k.startsWith('backup_overdue:'));
+      return mutate(deps, shared ? null : workspaceId, 'attention.snooze', async (ctx) => {
+        await requireWorkspace(ctx.tx, workspaceId);
+        const before: Record<string, IsoDate | null> = {};
+        // El respaldo es de todos los espacios: pospuesto en uno, pospuesto en todos.
+        for (const scope of ['', workspaceId]) {
+          const mine = keys.filter((k) => k.startsWith('backup_overdue:') === (scope === '') && !k.startsWith('integrity_failed:'));
+          if (mine.length === 0) continue;
+          const saved = await readSetting(ctx.tx, scope, 'attention.snoozed');
+          for (const k of mine) before[k] = (saved[k] ?? '') > today ? saved[k]! : null;
+          const kept = Object.entries(saved).filter(([k, day]) => day >= today && !mine.includes(k));
+          await writeSetting(ctx, scope, 'attention.snoozed', Object.fromEntries([...kept, ...(until === null ? [] : mine.map((k) => [k, until] as const))].slice(-MAX_SNOOZED)));
         }
-        return out.sort(compare);
-      }),
+        return before;
+      });
+    },
 
     async closing(workspaceId, { from, to }) {
       const known = await readTx(deps, async (tx): Promise<ClosingAttention> => {

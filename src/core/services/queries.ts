@@ -1375,7 +1375,7 @@ export function createQueriesService(deps: CoreDeps): QueriesService {
     const measure = opts.measure ?? 'out';
     if (!['in', 'out', 'net'].includes(measure)) throw new DomainError('invalid_recipe', { path: 'measure' });
     return readTx(deps, async (tx) => {
-      // 1 · Contexto. Lo que pide atención no está aquí: es de attention.list.
+      // 1 · Contexto. Lo pendiente no está aquí: es de attention.list.
       const all = await loadContext(tx, workspaceId);
       const { rules } = all;
       const today = clock.today();

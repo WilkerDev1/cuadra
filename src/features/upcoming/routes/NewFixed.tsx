@@ -1,5 +1,6 @@
 // Nuevo fijo: en blanco, con lo que diga la dirección o con lo que se vio repetido en el libro.
 import { useSearchParams } from 'react-router';
+import { undoAction } from '../../../app/data/answers';
 import { useWorkspaceId } from '../../../app/data/hooks';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
 import { useSheet } from '../../../app/registry/sheet';
@@ -7,7 +8,7 @@ import { useToday } from '../../../app/state/day';
 import { nextOccurrence, type Minor, type Mutation, type ScheduleRule } from '../../../core';
 import { Skeleton } from '../../../ui';
 import { FixedForm } from '../components/FixedForm';
-import { undoAction, type Made } from '../components/answers';
+import type { Made } from '../components/answers';
 import { useIdeas } from '../components/Ideas';
 import { useAmountField } from '../components/words';
 import { askOf, createInput, draftOfIdea, emptyFixed, type FixedDraft } from '../logic/form';

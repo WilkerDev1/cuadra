@@ -2,10 +2,9 @@
 import { useMemo } from 'react';
 import { useCurrency, useMoneyFormat, useMoneyParse } from '../../../app/data/hooks';
 import { useToday } from '../../../app/state/day';
-import { onceOn, type IsoDate, type Minor, type ScheduleKind, type ScheduleRule } from '../../../core';
+import { onceOn, type IsoDate, type Minor, type ScheduleRule } from '../../../core';
 import { useT } from '../../../i18n';
 import { formatLongDay, formatShortDate, isNearDate, minorToDecimalString } from '../../../i18n/format';
-import { AmountText, type AmountSize } from '../../../ui';
 import { ruleWords } from '../../../app/data/ruleWords';
 
 export function useWords() {
@@ -29,23 +28,6 @@ export function useWords() {
       money: (minor: Minor, estimate = false) => (estimate ? `${t('upcoming.about')} ${money(minor)}` : money(minor)),
     }),
     [t, today, money],
-  );
-}
-
-/** El monto de un fijo. Con «aprox.» delante si cambia cada vez: así los decimales siguen en columna. */
-export function FixedAmount({ minor, kind, estimate = false, size = 'row', plain = false }: { minor: Minor; kind: ScheduleKind; estimate?: boolean; size?: AmountSize; plain?: boolean }) {
-  const t = useT();
-  const currency = useCurrency();
-  return (
-    <span className="up-amount">
-      {estimate ? (
-        <>
-          <span aria-hidden="true" className="up-amount__about">{t('upcoming.about')} </span>
-          <span className="visually-hidden">{t('upcoming.about.say')} </span>
-        </>
-      ) : null}
-      <AmountText minor={minor} currency={currency} size={size} {...(plain || kind === 'transfer' ? { neutral: true } : { kind })} />
-    </span>
   );
 }
 

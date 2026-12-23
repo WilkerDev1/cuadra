@@ -325,10 +325,11 @@ const MAINTENANCE_KEY = 'sys.maintenance';
  * (hashes de la contraseña local). Restaurar conserva los del equipo: un respaldo no cambia la contraseña.
  */
 // Ajustes que son de este equipo y no viajan en el respaldo: los del sistema, los de la sesión y la marca del
-// último respaldo comprobado (restaurar un archivo viejo no debe hacer creer que el último respaldo es ese).
-const LOCAL_ONLY_SQL = "key NOT LIKE 'sys.%' AND key NOT LIKE 'auth.%' AND key <> 'backup.lastVerifiedAt'";
+// último respaldo comprobado (restaurar un archivo viejo no debe hacer creer que el último respaldo es ese). Tampoco los
+// avisos: un libro abierto en otro aparato no empieza a sonar allí.
+const LOCAL_ONLY_SQL = "key NOT LIKE 'sys.%' AND key NOT LIKE 'auth.%' AND key NOT LIKE 'notices.%' AND key <> 'backup.lastVerifiedAt'";
 export const isLocalOnlySetting = (key: string): boolean =>
-  key.startsWith('sys.') || key.startsWith('auth.') || key === 'backup.lastVerifiedAt';
+  key.startsWith('sys.') || key.startsWith('auth.') || key.startsWith('notices.') || key === 'backup.lastVerifiedAt';
 
 // ── Checksum ─────────────────────────────────────────────────────────────────────────
 

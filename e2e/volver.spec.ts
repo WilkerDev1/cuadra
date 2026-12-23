@@ -29,8 +29,11 @@ test('Movimientos, ficha, cuenta y Atrás: detrás de la ficha está Movimientos
 test('volver de otra pantalla deja la lista donde estaba y el foco en su fila', async ({ page, colmado, mobile }) => {
   await go(page, `/e/${colmado}/movimientos`);
   await expect(rows(page).first()).toBeVisible();
-  await page.mouse.wheel(0, 2400);
-  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(1500);
+  // Insiste: con la lista recién pintada, el primer giro puede dar todavía en el esqueleto, que no tiene a dónde bajar.
+  await expect(async () => {
+    await page.mouse.wheel(0, 2400);
+    await expect.poll(() => page.evaluate(() => window.scrollY), { timeout: 1_000 }).toBeGreaterThan(1500);
+  }).toPass();
   // Una fila de en medio, que solo existe porque la lista está desplazada.
   const at = Math.floor((await rows(page).count()) / 2);
   const row = rows(page).nth(at);

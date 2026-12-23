@@ -15,7 +15,7 @@ export function CardMini({ card, workspaceId }: { card: HomeCardDef; workspaceId
           <HomeCardView card={card} workspaceId={workspaceId} layout={card.wide === true ? 'wide' : 'narrow'} />
         </Suspense>
       </div>
-      {/* Una tarjeta callada (nada pide atención hoy) no pinta nada: aquí dice al menos cómo se llama. */}
+      {/* Una tarjeta callada (hoy no hay nada pendiente) no pinta nada: aquí dice al menos cómo se llama. */}
       <p className="ajmini__name">{t(card.titleKey)}</p>
     </div>
   );

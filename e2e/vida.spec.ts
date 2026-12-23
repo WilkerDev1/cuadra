@@ -103,7 +103,7 @@ test('letra al 200 %: nada se sale de la pantalla', async ({ page, colmado: _ })
   const ws = await personal(page);
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
-  for (const path of ['', '/por-venir/suscripciones', '/por-venir/fijos/nuevo', '/personas/sanes', '/personas/sanes/nuevo', '/resumen/hormiga', '/hasta-cobrar', '/partir', '/ajustes/uso']) {
+  for (const path of ['', '/pendientes', '/por-venir/suscripciones', '/por-venir/fijos/nuevo', '/personas/sanes', '/personas/sanes/nuevo', '/resumen/hormiga', '/hasta-cobrar', '/partir', '/ajustes/uso']) {
     await go(page, `/e/${ws}${path}`);
     await page.waitForTimeout(700);
     expect.soft(await overflow(page), path).toEqual([]);

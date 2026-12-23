@@ -1188,7 +1188,7 @@ export interface QueriesService {
   home(workspaceId: Id, input?: { month?: string /* 'YYYY-MM' */ }): Promise<{
     totalBalanceMinor: Minor; month: Totals; previousMonth: Totals;
     monthly: Array<{ key: string; inMinor: Minor; outMinor: Minor }>;   // últimos 12 meses
-    isEmpty: boolean;   // lo que pide atención, en attention.list (§3.10)
+    isEmpty: boolean;   // lo pendiente, en attention.list (§3.10)
   }>;
   /** Panel de escritorio completo en una llamada (una transacción de lectura; tope de viajes en queryPlans.test.ts). */
   dashboard(workspaceId: Id, opts?: DashboardOptions): Promise<DashboardData>;
@@ -1666,8 +1666,11 @@ export interface SignalsService {
   unreview(key: string): Promise<Mutation<void>>;
 }
 export interface AttentionService {
-  list(workspaceId: Id): Promise<AttentionItem[]>;               // lo de ahora, lo más urgente primero
+  list(workspaceId: Id, opts?: { snoozed?: boolean }): Promise<AttentionItem[]>; // lo de ahora, lo más urgente primero; con `snoozed`, también lo pospuesto, con su `snoozedUntil`
   closing(workspaceId: Id, period: { from: IsoDate | null; to: IsoDate }): Promise<AttentionItem[]>;
+  /** Hasta 7 días. Devuelve cómo estaba cada clave: pasárselo otra vez deshace. `null` lo devuelve a la lista ya. */
+  snooze(workspaceId: Id, keys: readonly string[], until: IsoDate | null): Promise<Mutation<Record<string, IsoDate | null>>>;
+  waiting(opts?: { except?: Id }): Promise<Array<{ workspaceId: Id; name: string; count: number }>>; // lo de ahora en los demás espacios
 }
 // reports.issueCode(workspaceId, doc, título): código de un ReportDocument ya armado, para imprimirlo en él.
 ```
@@ -1700,13 +1703,16 @@ export interface AttentionService {
 
 **Duplicados.** Hay una sola regla (`core/duplicates.ts`; las consultas, en `services/duplicates.ts`) para los cinco sitios que avisan: anotar, la tabla de captura, importar, las señales e Inicio. No se avisa dentro de una misma tanda, ni con números de factura distintos, ni con números distintos en la descripción, ni de lo que se anota casi cada día. Una transferencia cuenta una vez y una compra dividida, entera. Revisar la señal quita el aviso en los demás sitios, también al corregir cualquiera de los dos; si después cambian el monto o la fecha, vuelve a salir. Importar distingue además lo idéntico, que se salta por defecto, y lo repetido dentro del archivo. `services/duplicates.test.ts` pasa cada caso por los cinco sitios.
 
-**Lo que pide atención.** `services/attention.ts` es el único sitio que decide qué está atrasado, descuadrado o por revisar. Inicio, las insignias y los avisos leen `list`; la hoja de cierre, `closing`. Cada línea trae `kind`, `facts` para componer el texto, `ref` y `destination` para el enlace, `count`, `amountMinor` (lo que falta o lo que está en juego), `date` (la más atrasada) y una `key` que no cambia mientras el asunto sea el mismo. `urgency` dice cuánto apura, y solo `now` cuenta en la insignia.
+**Lo pendiente.** `services/attention.ts` es el único sitio que decide qué está atrasado, descuadrado o por revisar. Inicio, las insignias y los avisos leen `list`; la hoja de cierre, `closing`. Cada línea trae `kind`, `facts` para componer el texto, `ref` y `destination` para el enlace, `count`, `amountMinor` (lo que falta o lo que está en juego), `date` (la más atrasada) y una `key` que no cambia mientras el asunto sea el mismo. `urgency` dice cuánto apura, y solo `now` cuenta en la insignia.
 
 | `kind` | Sale cuando | Urgencia |
 |---|---|---|
-| `schedule_due` | Un fijo tiene fechas hasta hoy sin registrar ni omitir. Una línea por fijo | `now` |
+| `schedule_due` | Un fijo tiene una fecha hasta hoy sin registrar ni omitir. Un asunto por fecha: la de enero no hereda lo que se pospuso en diciembre | `now` |
 | `schedule_held` | Lo mismo, pero algo impide registrarlo; `facts.reason` dice qué | `now` |
-| `debt_due`, `invoice_overdue` | Una deuda venció o vence hoy, o una factura emitida pasó su fecha. Lo que ya dice la factura no se repite en la deuda | `now` |
+| `debt_due`, `invoice_overdue` | Una deuda venció o vence hoy, o una factura emitida pasó su fecha. Lo que se debe sale tres días antes. Lo que ya dice la factura no se repite en la deuda | `now`; antes de su fecha, `soon` |
+| `card_due` | El corte de una tarjeta que queda por pagar, una semana antes de su fecha límite | `soon`; `now` desde la fecha límite |
+| `forecast_short` | Con lo anotado y lo que viene, el dinero no llega a un día de los próximos 7. No sale donde se anotan ventas casi todos los días (la proyección no las conoce) ni en un libro sin ningún movimiento | `soon` |
+| `period_open` | Un mes terminado sigue sin cerrar. Solo a quien lleva un negocio, declara o ya cerró alguna vez | `soon` |
 | `account_negative` | Saldo de hoy por debajo de cero, salvo tarjetas | `now` |
 | `integrity_failed` | La última verificación (`integrity.last`) encontró problemas | `now` |
 | `question_open` | Preguntas sin contestar. En la copia de un cliente solo sale al cerrar: contesta él, no quien la revisa | `now` |
@@ -1714,13 +1720,13 @@ export interface AttentionService {
 | `goal_over_balance` | Hay más apartado que saldo | `soon` |
 | `statement_open`, `batch_unbalanced` | Una conciliación a medias; un lote que no da su total | `soon` |
 | `duplicate` | Posible duplicado de los últimos 30 días. Su `key` es la de la señal: `signals.review(key)` lo quita | `soon` |
-| `backup_overdue` | Toca respaldar | `soon` |
+| `backup_overdue` | Toca respaldar. Si nunca se ha hecho, con 20 movimientos y una semana de libro | `soon` |
 | `book_missing` | En el mes que se cierra no hay ni un movimiento | `closing` |
 | `account_unreconciled`, `cash_uncounted` | Una cuenta sin conciliar; una caja sin contar | `closing` |
 | `receipt_missing`, `movement_unclassified` | Movimientos sin comprobante; sin categoría | `closing` |
 | `signal` | Señales del periodo sin revisar | `closing` |
 
-`app/data/attention.ts` pone en palabras cada línea y dice qué abre (`attentionLines`: con más de dos del mismo tipo, una sola) y cuenta lo que espera en cada destino (`attentionBadges`). Los textos están en `i18n/es/attention.ts`. Un asunto cuyo destino no tiene pantallas en ese espacio no se enseña. La interfaz lee todo con `useAttention`, una sola consulta (`['attention', ws]`).
+`app/data/attention.ts` pone en palabras cada línea y dice qué abre (`attentionLines`: con más de cuatro del mismo asunto, una sola que abre su lista filtrada) y cuenta lo que espera en cada destino (`attentionBadges`). Los textos están en `i18n/es/attention.ts`. Un asunto cuyo destino no tiene pantallas en ese espacio no se enseña. La interfaz lee todo con `useAttention`, una sola consulta (`['attention', ws]`).
 
 `closing` devuelve `items` (lo que falta) y `applies` (qué clases le tocan a ese espacio, falte algo o no): con eso `monthClose` tacha los pasos hechos. `closings.preview` trae las dos cosas.
 
@@ -1736,6 +1742,19 @@ export interface AttentionService {
 Al cerrar varios meses de una vez, conciliar, contar y presentar se miran en el último.
 
 Los fijos salen de la misma agenda que Por venir, así que las dos pantallas dicen siempre lo mismo. En pausa no insisten; los automáticos se registran solos y `list` no los pide, pero `closing` sí los cuenta. Un espacio archivado no pide nada. Un módulo nuevo que tenga algo que avisar añade aquí su `kind`, con su prueba en `attention.test.ts`.
+
+**Dónde se lee.** Las dos vistas salen de las mismas líneas (`useAttentionLines`), por grupos: el libro dañado, lo atrasado, lo de hoy, lo que viene y lo demás.
+
+- La hoja `/e/:ws/pendientes` (`features/home/routes/Pending.tsx`) las enseña todas, y debajo cuánto espera en cada otro espacio (`attention.waiting`). Un grupo con dos o más fijos que se pueden anotar tal cual ofrece «Registrar los N»: una sola acción, con su «Deshacer».
+- La tarjeta de Inicio (`cards/Attention.tsx`) enseña las tres primeras, el número de la insignia y el acceso a la hoja. Sin nada pendiente no está; si se vacía delante de la persona, lo dice. Sale también en un libro sin movimientos.
+- La fila (`components/PendingRow.tsx`) abre donde se resuelve. Un fijo de una sola fecha se anota con «Pagado» o «Cobrado» sin salir; con monto estimado, pregunta antes cuánto fue. En la hoja, su menú pospone, y en un fijo omite esa fecha.
+- Una verificación fallida se ve además en una banda en todas las pantallas del espacio (`app/shell/IntegrityBanner.tsx`), menos donde la hoja o la tarjeta ya la dicen.
+- Con la tarjeta puesta, «Lo que viene» empieza hoy: lo atrasado es de Pendientes, así que lo pospuesto no vuelve por ahí. Lo de hoy en adelante que la tarjeta ya dice tampoco se repite (`toldIn`).
+- Contestar a una fecha (anotar, anotar varias, omitir o dar por hecha con lo ya anotado) vive solo en `app/data/answers.ts`, con su «Deshacer»; Por venir y Pendientes usan lo mismo, y el monto de un fijo sale de `app/data/FixedAmount.tsx`.
+
+**Posponer.** Quita el asunto de la lista, de las insignias y de los avisos hasta su día, como mucho una semana. Vive en los ajustes del espacio (`attention.snoozed`; el del respaldo, en los de la instalación), no en el historial: no cambia el libro. El cierre no lo mira, porque el mes se cierra con lo que hay. Una verificación fallida no se pospone.
+
+**Cualquier día.** `datedItems(facts, día)` es el registro para lo que depende de una fecha: `list` lo pide para hoy y los avisos (3.17) para los 35 próximos. Una regla que cambie cambia en los dos.
 
 **Respaldo.** Restaurar todo trae la cadena tal cual. Importar un espacio le da ids nuevos, así que empieza otra cadena; en la acción `workspace_import` quedan el último hash del original y si cuadraba (`sourceChainHash`, `sourceChainPos`, `sourceChainOk`). Sus cierres llegan sin código (`PeriodClosing.code` es `null`), porque el del papel es del libro original. Al borrar un espacio, el historial de instalación guarda el hash con el que acababa (`chainPos`, `chainHash`).
 
@@ -2186,7 +2205,7 @@ export interface InvoicesService {
 | `state` | Cuándo |
 |---|---|
 | `draft`, `voided` | Borrador, anulada |
-| `overdue` | Venció y le falta algo. Gana a `partial`: es lo que pide atención |
+| `overdue` | Venció y le falta algo. Gana a `partial`: es lo urgente |
 | `partial`, `open`, `paid` | Cobrada en parte, por cobrar, cobrada |
 | `uncollectible` | Su deuda se cerró perdonándola con algo pendiente |
 | `open`, `accepted`, `expired` | Una cotización: enviada, ya es factura, pasó su fecha |
@@ -2251,6 +2270,8 @@ La versión es 1 mientras no lleve impuestos ni fichas y 2 si los lleva: una app
 
 Llega por mensajería, así que `parse.ts` lo trata como entrada hostil: tipos, tamaños, ids, repetidos y caracteres que engañan, y el objeto se arma de nuevo solo con lo conocido. Que un valor sea válido en este libro lo deciden las mismas comprobaciones que al anotar a mano, y anular pasa por la guarda de vínculos. Un asiento de ajuste toma el número que sigue en el libro del cliente; `integrity/verify.ts` lo compara con la línea `journal` de la acción que lo trajo.
 
+---
+
 ### 3.16 Impuestos: el mes fiscal (0.2)
 
 `cuadra.fiscal` une las reglas puras de `core/fiscal/do` ([FISCAL.md](FISCAL.md)) con el libro. No calcula ningún impuesto: lee, junta y explica. Cuadra no presenta nada: prepara los archivos y las hojas, y la persona los sube a la Oficina Virtual.
@@ -2286,6 +2307,26 @@ Llega por mensajería, así que `parse.ts` lo trata como entrada hostil: tipos, 
 - El ITBIS de una factura de consumo sigue adelantado hasta que se lleva al costo: es el problema `no_credit`.
 
 **Coste.** El mes cuesta los mismos viajes tenga las compras que tenga (tope 16 en `queryPlans.test.ts`). En un libro de 100 000 movimientos, el tope es de 300 ms de procesador en calma (`fiscal.perf.test.ts`). Cada mes sin presentar que haya que arrastrar se lee entero.
+
+---
+
+### 3.17 Avisos (0.2)
+
+`services/notices.ts` responde de qué avisar en los próximos 35 días, en todos los espacios que avisan. No hay otra lista: recorre los días y pregunta al registro (3.10) qué pediría cada uno; `core/notices/rings.ts` solo dice en cuáles suena. Es de lectura.
+
+| Asunto | Suena |
+|---|---|
+| Un fijo por confirmar | Su día, y tres después si sigue ahí |
+| Lo que se debe | Tres días antes y su día |
+| El corte de una tarjeta | Tres días antes de la fecha límite y ese día |
+| Lo que deben | Su día y una semana después |
+| Factura vencida | Al día siguiente y a los 15 |
+| El dinero no alcanza | Tres días antes |
+| Lo que se declara | Cinco días antes y el día laborable anterior, contando desde la fecha de la regla |
+| Un mes sin cerrar | El día 5 |
+| Respaldo | El día que toca |
+
+Lo pospuesto suena el día que vuelve. Lo demás se ve en Pendientes y no suena. Un `Ring` lleva nombres, números y periodos, nunca un monto: la lista de lo que puede llevar está en `FACTS`.
 
 ---
 
@@ -2349,7 +2390,7 @@ Ningún servicio se da por terminado sin sus pruebas en verde. Todas usan `creat
 
 **`src/core/services/balances.test.ts`**: el dinero, definido una vez en `services/balances.ts` (`accountMoney`, `spaceMoney`). Con un movimiento futuro, una cuenta archivada con dinero y una tarjeta con deuda, Cuentas, Inicio, Espacios, arqueo, proyección y avisos dicen lo mismo. Lo disponible es el saldo menos los apartados abiertos; en una tarjeta no existe, así que en el total ni suma ni resta. Ninguna pantalla suma ni ninguna consulta reescribe esas definiciones.
 
-**`src/core/services/attention.test.ts`**: cada `kind` del registro de atención sale cuando debe y se calla al resolverse; el cierre y Por venir dicen los mismos fijos; una factura vencida no se repite en su deuda; las claves no se repiten.
+**`src/core/services/attention.test.ts`**: cada `kind` del registro de lo pendiente sale cuando debe y se calla al resolverse; el cierre y Por venir dicen los mismos fijos; una factura vencida no se repite en su deuda; las claves no se repiten.
 
 **`src/core/services/accounts.test.ts`**
 22. `saldo = inicial + entradas − salidas ± transferencias, sin anulados`

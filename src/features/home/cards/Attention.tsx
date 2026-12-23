@@ -1,11 +1,59 @@
-import type { HomeCardProps } from '../../../app/registry/types';
-import { Attention } from '../components/Side';
-import { useAttentionLines } from '../useHomeModel';
-import { useCardData } from './data';
+// Lo que hay que decidir ahora, en tres filas. Sin nada pendiente no está; si se vacía delante de la persona, se dice.
+import { useRef } from 'react';
+import { Link } from 'react-router';
+import { useWorkspaceId } from '../../../app/data/hooks';
+import { useAttentionLines, usePostable } from '../../../app/data/useAttentionLines';
+import { useT } from '../../../i18n';
+import { DoneMark, List } from '../../../ui';
+import { PendingRow } from '../components/PendingRow';
 import '../home.css';
 
-export function Component({ layout }: HomeCardProps) {
-  const d = useCardData(layout)?.d;
-  const items = useAttentionLines();
-  return d === undefined || items === undefined ? null : <Attention items={items} currency={d.currency} {...(layout === 'narrow' ? { className: 'home-att--mob' } : {})} />;
+const SHOWN = 3;
+
+export function Component() {
+  const t = useT();
+  const ws = useWorkspaceId();
+  const { data } = useAttentionLines();
+  const dates = usePostable();
+  // De qué espacio se vio algo pendiente: al cambiar de espacio la tarjeta sigue montada y no debe heredarlo.
+  const had = useRef<string | null>(null);
+  if (data === undefined) return null;
+  const { lines, waiting } = data;
+  if (lines.length > 0) had.current = ws;
+  if (had.current !== ws) return null;
+  return (
+    <section className="pend" aria-labelledby="pend-h">
+      <div className="pend__head">
+        {/* El nombre va entero en un solo texto: partido entre piezas, el lector mete un espacio antes de la coma. */}
+        <h2 id="pend-h" className="t-title-lg">
+          {waiting === 0 ? (
+            t('attention.title')
+          ) : (
+            <>
+              <span aria-hidden="true">{t('attention.title')}</span>
+              <span className="pend__count num" aria-hidden="true">{waiting}</span>
+              <span className="visually-hidden">{`${t('attention.title')}, ${t('attention.badge', { n: waiting })}`}</span>
+            </>
+          )}
+        </h2>
+        {lines.length === 0 ? null : (
+          <Link to={`/e/${ws}/pendientes`} className="home-link" aria-label={t('attention.seeLong', { n: lines.length })} viewTransition>
+            {t('attention.see', { n: lines.length })}
+          </Link>
+        )}
+      </div>
+      {lines.length === 0 ? (
+        <p className="pend__none" role="status">
+          <DoneMark size="2rem" play />
+          {t('attention.none')}
+        </p>
+      ) : (
+        <List label={t('attention.title')}>
+          {lines.slice(0, SHOWN).map((line) => (
+            <PendingRow key={line.id} line={line} dates={dates(line)} brief />
+          ))}
+        </List>
+      )}
+    </section>
+  );
 }

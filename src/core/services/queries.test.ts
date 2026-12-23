@@ -604,7 +604,7 @@ describe('queries: vistas guardadas', () => {
 });
 
 describe('queries: inicio y panel', () => {
-  it('home junta saldo, mes, mes anterior y 12 meses; las cuentas en negativo y el respaldo los dice el registro de atención', async () => {
+  it('home junta saldo, mes, mes anterior y 12 meses; las cuentas en negativo y el respaldo los dice el registro de lo pendiente', async () => {
     const { q, ws, fx, banco } = await seedBase();
     const tarjeta = await fx.account(ws, 'Tarjeta', { type: 'card' });
     await fx.opening(tarjeta, 75000, '2026-05-01', 'out');
@@ -622,7 +622,7 @@ describe('queries: inicio y panel', () => {
     // Una tarjeta con deuda es lo normal; una billetera por debajo de cero, no.
     const asks = async (kind: string, id = ws) => (await h!.cuadra.attention.list(id)).filter((i) => i.kind === kind);
     expect((await asks('account_negative')).map((i) => [i.facts['name'], i.amountMinor])).toEqual([['Billetera', -1000]]);
-    expect((await asks('backup_overdue'))[0]?.facts).toEqual({ reminderDays: 30 });
+    expect(await asks('backup_overdue')).toEqual([]); // nunca hubo, pero con cuatro movimientos aún no se pide
 
     await fx.setting('backup.lastVerifiedAt', '2026-06-01T10:00:00.000Z');
     await fx.setting('backup.reminderDays', 30);
@@ -702,7 +702,7 @@ describe('queries: inicio y panel', () => {
     const cats = d.top.find((t) => t.role === 'category');
     expect(cats?.byOut.map((x) => [x.label, x.minor, x.count])).toEqual([['Servicios', 29000, 2]]);
 
-    // La tarjeta debe 9000, y es lo normal: no pide atención.
+    // La tarjeta debe 9000, y es lo normal: no queda pendiente.
     expect((await h!.cuadra.attention.list(ws)).map((i) => [i.kind, i.ref, i.amountMinor, i.facts['daysSince']])).toEqual([
       ['batch_unbalanced', { type: 'batch', id: lote }, -500, undefined],
       ['backup_overdue', null, null, 45],
