@@ -27,6 +27,8 @@ export default {
   'audit.subscription.cancel': 'Se marcó como cancelada «{description}» desde el {on}',
   'audit.subscription.resume': 'Volvió la suscripción «{description}»',
 
+  'audit.profile.change': 'Se cambió para qué se usa «{name}»',
+
   // ── San ──
   'audit.san.create': 'Se anotó el san «{name}», de {numbers} números',
   'audit.san.edit': 'Se cambió el san «{name}»',
