@@ -50,6 +50,7 @@ export const GOAL_TABLES: TableName[] = ['goals', 'goal_moves'];
 /** Lo que mueve la agenda y lo que sale de ella. */
 export const UPCOMING_TABLES: TableName[] = [
   'transactions', 'transaction_groups', 'accounts', 'schedules', 'schedule_field_values', 'schedule_occurrences', 'debts', 'debt_entries', 'card_terms', 'goals', 'goal_moves', 'settings',
+  'period_closings', // lo cerrado deja de poderse registrar
 ];
 /** Un conteo y con qué se compara. */
 const CASH_TABLES: TableName[] = ['cash_counts', 'transactions', 'accounts'];

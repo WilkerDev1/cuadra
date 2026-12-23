@@ -76,6 +76,12 @@ describe('definiciones de consultas', () => {
     expect(queryDefs.attention('w').tables).toEqual(expect.arrayContaining([...TX_TABLES, 'settings', 'schedule_occurrences', 'debt_entries', 'signal_reviews', 'goal_moves', 'card_terms']));
   });
 
+  it('cerrar o reabrir un mes vuelve a leer Por venir: lo cerrado no se registra', () => {
+    for (const d of [queryDefs.agenda('w', { from: '2026-06-01', to: '2026-06-30' }), queryDefs.schedules('w'), queryDefs.payday('w'), queryDefs.accountsOverview('w')]) {
+      expect(d.tables, String(d.key[0])).toContain('period_closings');
+    }
+  });
+
   it('llama al servicio correcto con los argumentos del hook', async () => {
     const { cuadra, calls } = fakeCuadra();
     await run(queryDefs.accounts('w1', { includeArchived: true }), cuadra);
