@@ -7,6 +7,7 @@ import type {
   DateRange,
   GroupBy,
   Id,
+  Profile,
   IsoDate,
   TableName,
   TxFilter,
@@ -86,6 +87,16 @@ export const queryDefs = {
   fieldDimensions: (ws: Id) => def(['fields.dimensions', ws], ['fields', 'field_options'], (c) => c.fields.dimensions(ws)),
   formSchema: (ws: Id, kind: 'income' | 'expense' | 'transfer') =>
     def(['fields.formSchema', ws, kind], ['fields', 'field_options'], (c) => c.fields.formSchema(ws, kind)),
+  /** Con qué abre Nuevo: lo que el espacio decidió o, si no, lo último que se usó. Y los campos que exige. */
+  captureDefaults: (ws: Id) =>
+    def(['capture.defaults', ws], ['settings'], async (c) => {
+      const s = await c.settings.allWs(ws);
+      return {
+        kind: s['capture.kind'] === 'last' ? s['capture.lastKind'] : s['capture.kind'],
+        accountIds: [s['capture.accountId'], s['capture.lastAccountId']],
+        required: s['capture.required'],
+      };
+    }),
   transactions: (ws: Id, filter: TxFilter, page: TxPage = {}) =>
     def(['transactions.list', ws, filter, page], TX_TABLES, (c) =>
       c.queries.listTransactions(ws, {
@@ -138,9 +149,14 @@ export const queryDefs = {
     ws: Id,
     input: { from?: IsoDate; to?: IsoDate; accountId?: Id; actions?: AuditAction[]; entityType?: string; limit?: number; cursor?: string },
   ) => def(['audit.list', ws, input], ['audit_log'], (c) => c.audit.list(ws, input)),
-  /** Lo que queda por poner tras las preguntas del principio. */
+  /** Lo guardado de cada módulo («3 facturas»). */
+  moduleUsage: (ws: Id) => def(['usage.byModule', ws], ['invoices', 'vouchers', 'journal_entries', 'budget_lines', 'goals'], (c) => c.usage.byModule(ws)),
   /** Lo contestado en las preguntas del principio; `profile` null si el espacio nació de otra manera. */
   profile: (ws: Id) => def(['profile.get', ws], ['settings'], async (c) => ({ profile: await c.profile.get(ws) })),
+  /** Qué cambiaría al contestar esto. `modules`: los puestos, también los que vienen de la plantilla. */
+  profilePreview: (ws: Id, next: Profile, modules: readonly string[]) =>
+    def(['profile.preview', ws, next, modules], ['settings', 'field_options', 'transactions', 'schedule_field_values', 'budget_lines'], (c) => c.profile.preview(ws, next, { modules })),
+  /** Lo que queda por poner tras contestarlas. */
   setupTasks: (ws: Id) =>
     def(['profile.tasks', ws], ['settings', 'accounts', 'transactions', 'field_options', 'schedules', 'schedule_field_values', 'subscriptions', 'card_terms', 'sans'], (c) => c.profile.tasks(ws)),
   payday: (ws: Id) => def(['payday.get', ws], UPCOMING_TABLES, (c) => c.payday.get(ws)),

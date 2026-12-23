@@ -4,23 +4,24 @@ import { useState } from 'react';
 import { Link } from 'react-router';
 import type { Field } from '../../../core';
 import { useFields, useWorkspaceId } from '../../../app/data/hooks';
+import { SettingsPage } from '../../../app/settings';
 import { useT } from '../../../i18n';
 import { Banner, Button, EmptyState, FIELD_TYPE_ICON, LedgerList, Switch } from '../../../ui';
-import { Frame } from '../components/Frame';
 import { Load } from '../components/Load';
 import { NewFieldDialog } from '../components/NewFieldDialog';
 import { OrderToggle, ReorderButtons, useAnnouncer } from '../components/Reorder';
 import { splitActive } from '../lib/fieldRules';
 import { fullOrder, moveId, positionOf } from '../lib/reorder';
 import { useRun } from '../lib/useRun';
+import '../settings.css';
 
 export function Component() {
   const t = useT('settings');
   const query = useFields({ includeInactive: true });
   const [creating, setCreating] = useState(false);
   return (
-    <Frame
-      title={t('sec.fields')}
+    <SettingsPage
+      section="fields"
       actions={
         <Button variant="primary" icon={Plus} onClick={() => setCreating(true)}>
           {t('fields.new')}
@@ -35,7 +36,7 @@ export function Component() {
           </>
         )}
       </Load>
-    </Frame>
+    </SettingsPage>
   );
 }
 

@@ -668,7 +668,8 @@ button.ui-chip:active:not(:disabled) { border-radius: var(--shape-xs); }
 .ui-sheet__title { flex: 1; min-inline-size: 0; font: var(--type-title-lg); }
 .ui-sheet__title:focus { outline: none; }
 .ui-sheet__action, .ui-sheet__close { flex: none; }
-.ui-sheet__body { flex: 1 1 auto; overflow: auto; overscroll-behavior: contain; padding: var(--s-1) var(--gutter) var(--s-4); }
+/* `isolation`: una barra fija (sticky) de dentro no tapa el pie ni la pregunta de descartar. */
+.ui-sheet__body { flex: 1 1 auto; isolation: isolate; overflow: auto; overscroll-behavior: contain; padding: var(--s-1) var(--gutter) var(--s-4); }
 .ui-sheet__footer { flex: none; display: flex; gap: var(--s-2); justify-content: flex-end; padding: var(--s-3) var(--gutter) var(--s-4); }
 .ui-sheet__save {
   position: sticky; inset-block-end: calc(-1 * var(--s-4)); z-index: 1;

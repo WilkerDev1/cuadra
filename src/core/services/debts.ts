@@ -722,8 +722,8 @@ export function createDebtsService(deps: CoreDeps): DebtsService {
       const workspaceId = await workspaceOf(id);
       return mutate(deps, workspaceId, 'debts.reopen', async (ctx) => {
         const debt = await requireDebt(ctx.tx, id);
-        // Lo perdonado ese día ya está en un cierre como pérdida: primero se reabre el periodo.
-        if (debt.settledAs === 'forgiven') assertOpenDates(await closedThrough(ctx.tx, workspaceId), [localDay(debt.settledAt!)], { debtId: id });
+        // Lo que quedó al cerrarla (perdonado, o pagado de más) es un asiento de ese día: primero se reabre el periodo.
+        if (debt.balanceMinor !== 0) assertOpenDates(await closedThrough(ctx.tx, workspaceId), [localDay(debt.settledAt!)], { debtId: id });
         const { scheduleIds, changes } = await reopenDebt(ctx, debt);
         await record(ctx, debt, {
           action: 'reopen',

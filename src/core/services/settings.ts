@@ -25,6 +25,12 @@ export interface SettingsMap {
 export interface WorkspaceSettingsMap {
   'capture.lastKind': 'income' | 'expense';
   'capture.lastAccountId': Id | null;
+  /** Con qué tipo abre Nuevo. `last`: el último que se usó. */
+  'capture.kind': 'last' | 'income' | 'expense';
+  /** Con qué cuenta abre Nuevo. null: la última que se usó. */
+  'capture.accountId': Id | null;
+  /** Campos sin los que no se guarda un movimiento nuevo. */
+  'capture.required': Id[];
   /** El 0.20 % al pagar por transferencia. ask: se ofrece; on: ya viene marcado; off: no se ofrece. */
   'capture.transferTax': 'ask' | 'on' | 'off';
   'home.cards': string[]; // ids de HomeCardDef visibles y su orden; vacío: las de la plantilla
@@ -149,6 +155,9 @@ export const WORKSPACE_SETTINGS_SPEC: { [K in keyof WorkspaceSettingsMap]: Spec<
     valid: (v): v is WorkspaceSettingsMap['capture.lastKind'] => v === 'income' || v === 'expense',
   },
   'capture.lastAccountId': { fallback: null, valid: isNullableString },
+  'capture.kind': { fallback: 'last', valid: (v): v is WorkspaceSettingsMap['capture.kind'] => v === 'last' || v === 'income' || v === 'expense' },
+  'capture.accountId': { fallback: null, valid: isNullableString },
+  'capture.required': { fallback: [], valid: isStringArray },
   'capture.transferTax': { fallback: 'ask', valid: (v): v is WorkspaceSettingsMap['capture.transferTax'] => v === 'ask' || v === 'on' || v === 'off' },
   'home.cards': { fallback: [], valid: isStringArray },
   'ledger.columns': { fallback: [], valid: isStringArray },

@@ -1,5 +1,5 @@
 // Estados del inicio: cargando (sin shimmer), error de carga y libro en blanco.
-import type { ReactNode } from 'react';
+import { Suspense, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { useWorkspaceId } from '../../../app/data/hooks';
 import { queryDefs } from '../../../app/data/queryDefs';
@@ -8,7 +8,7 @@ import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
 import { useGo } from '../../../app/registry/navigation';
 import { useT } from '../../../i18n';
 import { Button, EmptyState, Skeleton } from '../../../ui';
-import { HomeCards } from './HomeCards';
+import { PassingCards } from './HomeCards';
 
 export function HomeLoading({ heading }: { heading: ReactNode }) {
   return (
@@ -52,7 +52,9 @@ export function HomeEmpty({ heading, recordHref }: { heading: ReactNode; recordH
     return (
       <div className="home home--state">
         {heading}
-        <HomeCards />
+        <Suspense fallback={null}>
+          <PassingCards />
+        </Suspense>
       </div>
     );
   }

@@ -4,7 +4,7 @@ import { useT } from '../../i18n';
 import { formatDate, getLocale } from '../../i18n/format';
 import { cx } from '../lib';
 import { AmountText, DEFAULT_CURRENCY } from '../domain/AmountText';
-import { amountParts } from '../domain/amountLogic';
+import { useAmountString } from '../domain/hidden';
 import { ladderSeries, linePath, niceCeil, sparkPoints, stepPath, type DayFlow } from './chartMath';
 
 /** Ancho real del contenedor para dibujar en píxeles (trazos nítidos, sin deformar). */
@@ -179,7 +179,8 @@ export function Ladder({ title, days, openingMinor, currency = DEFAULT_CURRENCY,
   const barW = Math.max(2, Math.min(18, slot * 0.6));
   const yBal = (v: Minor) => padTop + (1 - (v - bMin) / bSpan) * (height - padTop * 2);
   const stepPts = series.map((d, i) => ({ x: i * slot, y: yBal(d.balance) }));
-  const money = (m: Minor, kind?: 'income' | 'expense') => amountParts(m, { locale: getLocale(), currency, kind }).text;
+  const amountString = useAmountString();
+  const money = (m: Minor, kind?: 'income' | 'expense') => amountString(m, { locale: getLocale(), currency, kind });
 
   const pickAt = (e: PointerEvent<SVGSVGElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();

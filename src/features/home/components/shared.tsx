@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type CSSProperties, type RefObject } from 
 import { useMoneyFormat } from '../../../app/data/hooks';
 import { monthRange, type IsoDate, type Minor } from '../../../core';
 import { useT } from '../../../i18n';
-import { getLocale } from '../../../i18n/format';
+import { formatDayMonth, formatLongDay, getLocale } from '../../../i18n/format';
 import { cx } from '../../../ui';
 import { bucketMonth, type BucketRange, type Grain } from '../logic/buckets';
 import { changeRatio } from '../logic/chart';
@@ -98,17 +98,10 @@ export function longMonth(key: string): string {
   return new Intl.DateTimeFormat(getLocale(), { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(d).replace(' de ', ' ');
 }
 
-const dayFmt = (opts: Intl.DateTimeFormatOptions) => (iso: IsoDate) =>
-  new Intl.DateTimeFormat(getLocale(), { ...opts, timeZone: 'UTC' })
-    .format(new Date(`${iso}T12:00:00Z`))
-    .replace(/\./g, '')
-    .replace(/,/g, '')
-    .replace(/ de /g, ' ');
-
 /** «3 nov». */
-export const shortDay = (iso: IsoDate): string => dayFmt({ day: 'numeric', month: 'short' })(iso);
+export const shortDay = (iso: IsoDate): string => formatDayMonth(iso);
 /** «martes 3 nov». */
-export const longDay = (iso: IsoDate): string => dayFmt({ weekday: 'long', day: 'numeric', month: 'short' })(iso);
+export const longDay = (iso: IsoDate): string => formatLongDay(iso);
 
 /** Título de un cubo: «martes 3 nov», «3 – 9 nov» / «26 oct – 1 nov», «noviembre 2026». */
 export function bucketTitle(b: BucketRange, grain: Grain): string {

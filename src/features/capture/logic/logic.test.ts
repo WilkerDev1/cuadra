@@ -14,6 +14,7 @@ import {
   resolveDescription,
   staleValues,
   topOptions,
+  missingFields,
   validateEntry,
   visibleSuggestions,
   type EntryState,
@@ -223,6 +224,12 @@ describe('borrador de movimiento', () => {
     expect(validateEntry(state(), 5000, FIELDS)).toEqual(['description']);
     expect(validateEntry(state({ accountId: null }), 0, FIELDS)).toEqual(['amount', 'account', 'description']);
   });
+  it('lo que el espacio exige: falta si está vacío, y un sí/no nunca falta', () => {
+    const s = state({ description: 'Cemento', values: { ref: { type: 'text', value: 'B01' } } });
+    expect(validateEntry(s, 5000, FIELDS, ['cat', 'ref', 'paid', 'due'])).toEqual(['field:cat', 'field:due']);
+    expect(validateEntry(s, 5000, [CATEGORY], ['ref'])).toEqual([]);
+    expect(missingFields({}, [{ ...CATEGORY, active: false }], ['cat'])).toEqual([]);
+  });
   it('arma el TxDraft solo con lo que hay', () => {
     const d = buildTxDraft(state({ description: 'Cemento', values: { cat: { type: 'list', optionId: 'o1' }, gone: { type: 'text', value: 'x' } } }), 185_000, FIELDS);
     expect(d).toEqual({ accountId: 'caja', kind: 'expense', amountMinor: 185_000, date: TODAY, description: 'Cemento', values: { cat: { type: 'list', optionId: 'o1' } } });
@@ -388,6 +395,12 @@ describe('tabla de captura', () => {
     expect(bad.capture).toBeNull();
     expect(bad.issues.map((i) => `${i.col}:${i.issue}`)).toEqual(['date:date', 'amount:amount_missing', 'cat:option', 'paid:bool', 'qty:number', 'description:description']);
     expect(evaluateRow(row({ description: '  ' }), 0, columns, ctx).blank).toBe(true);
+  });
+
+  it('una celda exigida y vacía se señala; con dato, pasa', () => {
+    const must = { ...ctx, required: ['cat', 'paid'] };
+    expect(evaluateRow(row({ description: 'Clavos', amount: '100' }), 0, columns, must).issues).toEqual([{ col: 'cat', issue: 'required' }]);
+    expect(evaluateRow(row({ description: 'Clavos', amount: '100', cat: 'mat' }), 0, columns, must).issues).toEqual([]);
   });
 
   it('suma en vivo solo de las válidas', () => {

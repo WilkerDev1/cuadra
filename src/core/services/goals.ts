@@ -7,6 +7,7 @@
 // - Cerrar devuelve el dinero al disponible y conserva lo que se había juntado; reabrir lo vuelve a apartar.
 import { addMonths, monthKey } from '../dates';
 import { DomainError } from '../errors';
+import { goalReached } from '../facts';
 import { assertOpenDates, closedThrough } from '../integrity/period';
 import { Money } from '../money';
 import type { SqlExecutor } from '../ports';
@@ -293,6 +294,7 @@ export function createGoalsService(deps: CoreDeps): GoalsService {
         params: { name: goal.name, amountMinor: input.amountMinor, savedMinor: after.savedMinor, date, note },
         changes: [change],
       });
+      ctx.fact(goalReached(goal, goal.savedMinor, after.savedMinor));
       return after;
     });
   }
@@ -412,9 +414,11 @@ export function createGoalsService(deps: CoreDeps): GoalsService {
         const today = ctx.clock.today();
         assertOpenDates(await closedThrough(ctx.tx, workspaceId), items.length > 0 ? [today] : []);
         const changes: AuditRecordInput['changes'] = [];
+        const before = new Map<Id, Minor>();
         let sumMinor = 0;
         for (const { goalId, amountMinor } of items) {
           const goal = await requireOpen(ctx, goalId);
+          if (!before.has(goalId)) before.set(goalId, goal.savedMinor);
           if (goal.workspaceId !== workspaceId) throw new DomainError('workspace_mismatch', { goalId });
           assertPositive(amountMinor);
           await assertHolder(ctx.tx, workspaceId, goal.accountId);
@@ -424,6 +428,7 @@ export function createGoalsService(deps: CoreDeps): GoalsService {
         }
         const ids = [...new Set(items.map((i) => i.goalId))];
         const after = new Map((await loadGoals(ctx.tx, { ids }, today)).map((g) => [g.id, g]));
+        for (const g of after.values()) ctx.fact(goalReached(g, before.get(g.id)!, g.savedMinor));
         if (items.length > 0) {
           await ctx.audit.record(ctx.tx, {
             workspaceId, action: 'reserve', entityType: 'goal', entityId: ids.length === 1 ? ids[0]! : null, accountId: null, batchId: null,

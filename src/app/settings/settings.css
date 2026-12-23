@@ -1,0 +1,137 @@
+/* Ajustes: el marco, la lista y las filas. Las pantallas de cada feature solo añaden lo suyo. Solo tokens. */
+
+.ajustes { display: grid; grid-template-columns: minmax(0, 1fr); inline-size: 100%; max-inline-size: var(--content-max); margin-inline: auto; align-items: start; }
+.ajustes__page {
+  container: ajpage / inline-size;
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-6); align-content: start;
+  min-inline-size: 0; inline-size: 100%; max-inline-size: var(--form-max); margin-inline: auto;
+}
+.ajustes__page > .ui-pagehead { margin-block-end: calc(var(--s-2) * -1); }
+.ajustes__back { margin-inline-start: calc(var(--s-3) * -1); }
+
+/* Sin ningún espacio no hay marco alrededor: el margen lo pone la propia pantalla */
+.shell-main--root > :is(.ajustes, :has(> .ajustes)) { padding: var(--s-4) var(--gutter) var(--s-16); }
+
+/* Lista y tema, uno al lado del otro */
+.ajustes[data-panes="2"] { grid-template-columns: clamp(17rem, 34%, 21rem) minmax(0, 1fr); gap: var(--s-10); }
+.ajustes[data-panes="2"] > .ajustes__page { margin-inline: 0; view-transition-name: ajustes-tema; }
+/* Con algo al lado que mirar mientras se cambia (la vista previa de un campo) */
+.ajustes__page[data-wide] { max-inline-size: 52rem; }
+.ajustes__side {
+  position: sticky; inset-block-start: 0;
+  max-block-size: 100dvh; margin-block: calc(var(--s-6) * -1); padding-block: var(--s-6);
+  /* el foco de las filas no se corta contra el borde de lo que se desplaza */
+  margin-inline: calc(var(--s-1) * -1); padding-inline: var(--s-1);
+  overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--c-outline-variant) transparent;
+  view-transition-name: ajustes-lista;
+}
+.ajustes__title { margin: 0; display: flex; align-items: center; min-block-size: 3rem; font: var(--type-headline-lg-em); letter-spacing: var(--track-headline); }
+/* Entre un tema y otro la lista no se mueve; el tema entra. */
+::view-transition-group(ajustes-lista) { animation: none; }
+::view-transition-old(ajustes-lista) { display: none; }
+::view-transition-new(ajustes-lista) { animation: none; }
+
+/* ---------- La lista ---------- */
+.ajlist, .ajlist__groups { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-6); min-inline-size: 0; }
+.ajlist { gap: var(--s-5); }
+.ajlist__space.ajgroup__head { justify-content: flex-start; flex-wrap: nowrap; padding-inline: var(--s-4); color: var(--c-on-surface); }
+.ajlist__name { min-inline-size: 0; overflow-wrap: anywhere; }
+
+.ajsearch { position: relative; display: flex; align-items: center; }
+.ajsearch__input.ui-input { flex: 1; --in-h: var(--touch); border-color: transparent; border-radius: calc(var(--touch) / 2); background-color: var(--c-surface-container-highest); }
+.ajsearch__input .ui-input__control { padding-inline: calc(var(--s-4) + var(--icon-row) + var(--s-3)) var(--touch); }
+.ajsearch__input .ui-input__control::-webkit-search-cancel-button { display: none; }
+.ajsearch__icon { position: absolute; z-index: 1; inset-inline-start: var(--s-4); inline-size: var(--icon-row); block-size: var(--icon-row); color: var(--c-on-surface-variant); pointer-events: none; }
+.ajsearch__clear { position: absolute; inset-inline-end: var(--s-1); }
+.ajhits { display: grid; }
+.ajform { display: grid; gap: var(--s-4); }
+.ajhits__none { margin: 0; padding: var(--s-4); font: var(--type-title-md); }
+
+/* Nombre a la izquierda y lo que hay puesto a la derecha; sin sitio para los dos, lo puesto baja. */
+.ajnav .ui-row__title { white-space: normal; overflow-wrap: anywhere; }
+.ajnav .ui-row__text { flex: 1 0 auto; max-inline-size: 100%; }
+.ajnav .ui-row__trail { flex: 0 1 auto; min-inline-size: 0; font: var(--type-body-md); color: var(--c-on-surface-variant); }
+.ajnav[data-selected] .ui-row__trail { color: inherit; }
+.ajnav[data-selected] :is(.ui-row__title, .ui-row__icon) { color: inherit; font-weight: var(--w-strong); }
+.ajnav__value { max-inline-size: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@container (width < 15rem) {
+  .ajnav .ui-row__main { flex-wrap: wrap; row-gap: 0; }
+  .ajnav .ui-row__text { flex: 1 1 60%; }
+  .ajnav .ui-row__trail { flex-basis: 100%; align-items: flex-start; padding-inline-start: calc(var(--icon-nav) + var(--s-3)); }
+  .ajnav .ui-row__go { display: none; }
+}
+
+/* ---------- Grupos y filas ---------- */
+.ajgroup { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-2); min-inline-size: 0; }
+.ajgroup__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-1) var(--s-3); min-block-size: 1.5rem; padding-inline: var(--s-4); }
+.ajgroup__title { margin: 0; font: var(--type-title-sm); color: var(--c-on-surface-variant); }
+.ajgroup__note { margin: 0; padding-inline: var(--s-4); font: var(--type-body-md); color: var(--c-on-surface-variant); text-wrap: pretty; }
+
+.ajrow {
+  position: relative; scroll-margin-block: var(--s-16);
+  display: flex; align-items: center; gap: var(--s-2) var(--s-3);
+  min-block-size: var(--row-h); padding: var(--s-2) var(--s-4);
+  transition: border-radius var(--motion-spatial-fast);
+}
+.ajrow__icon { flex-shrink: 0; inline-size: var(--icon-nav); block-size: var(--icon-nav); color: var(--c-on-surface-variant); }
+.ajrow__text { flex: 1 1 auto; min-inline-size: 0; display: grid; }
+.ajrow__title { font: var(--type-body-lg); font-weight: var(--w-medium); overflow-wrap: anywhere; }
+.ajrow__hint, .ajrow .ui-switch__desc { font: var(--type-body-sm); color: var(--c-on-surface-variant); text-wrap: pretty; }
+.ajrow__control { display: flex; align-items: center; gap: var(--s-2); min-inline-size: 0; max-inline-size: 100%; }
+
+/* La etiqueta cubre la fila: se toca en cualquier parte */
+.ajrow--switch .ui-switch { flex: 1; min-inline-size: 0; min-block-size: 0; }
+.ajrow--switch .ui-switch__label { font-weight: var(--w-medium); overflow-wrap: anywhere; }
+.ajrow--switch .ui-switch__label::after {
+  content: ""; position: absolute; inset: 0; border-radius: inherit;
+  background-color: color-mix(in srgb, currentColor var(--state, 0%), transparent);
+  transition: --state var(--motion-effects-fast);
+}
+@media (hover: hover) { .ajrow--switch:hover:not(:has(:disabled)) .ui-switch__label { --state: var(--state-hover); } }
+.ajrow--switch:active:not(:has(:disabled)) { border-radius: var(--shape-lg); .ui-switch__label { --state: var(--state-press); } }
+.ajrow--switch:has(:disabled) .ui-switch__label { cursor: default; }
+
+/* Elegir una: al lado si cabe; si no, debajo y a todo lo ancho */
+.ajrow--choice { flex-wrap: wrap; }
+.ajrow--choice .ajrow__text { flex: 1 1 9rem; }
+.ajrow--choice .ajrow__control { flex: 0 1 auto; }
+.ajrow--choice .ui-group { flex-wrap: wrap; }
+
+/* Lo que se buscó, señalado al llegar */
+@keyframes ajrow-arrived { from { box-shadow: inset 0 0 0 var(--bw-2) var(--c-primary); } to { box-shadow: inset 0 0 0 var(--bw-2) transparent; } }
+.ajrow[data-arrived] { animation: ajrow-arrived 1.6s var(--ease-effects-slow) 0.6s both; }
+
+@container ajpage (width < 30rem) {
+  .ajrow--choice .ajrow__control { flex: 1 0 100%; }
+  .ajrow--choice .ajrow__control > .ui-group { display: flex; inline-size: 100%; }
+  .ajrow--choice .ui-group__opt { flex: 1 1 auto; padding-inline: var(--s-2); }
+}
+/* En la columna de la lista (buscando), igual que en el móvil */
+.ajlist .ajrow--choice .ajrow__control { flex: 1 0 100%; }
+.ajlist .ajrow--choice .ajrow__control > .ui-group { display: flex; inline-size: 100%; }
+.ajlist .ajrow--choice .ui-group__opt { flex: 1 1 auto; padding-inline: var(--s-2); }
+@media (forced-colors: active) { .ajnav[data-selected] .ui-row { outline: var(--bw-2) solid Highlight; outline-offset: -2px; } }
+
+/* ---------- Ordenar ---------- */
+.ajgrip {
+  display: grid; place-items: center; inline-size: var(--touch); block-size: var(--touch); padding: 0; border: 0; border-radius: 50%;
+  background: color-mix(in srgb, currentColor var(--state, 0%), transparent); color: var(--c-on-surface-variant);
+  cursor: grab; touch-action: none; -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; user-select: none;
+  transition: --state var(--motion-effects-fast);
+}
+.ajgrip svg { inline-size: var(--icon-nav); block-size: var(--icon-nav); }
+@media (hover: hover) { .ajgrip:hover { --state: var(--state-hover); } }
+.ajgrip:active { --state: var(--state-press); cursor: grabbing; }
+/* Lo que se lleva en la mano, por encima; la raya dice dónde caerá. */
+[data-lifted] { z-index: 3; cursor: grabbing; filter: drop-shadow(0 6px 14px rgb(0 0 0 / .22)); }
+[data-drop] { position: relative; }
+[data-drop]::after {
+  content: ""; position: absolute; z-index: 2; pointer-events: none; background: var(--c-primary); border-radius: 2px;
+  inset-inline: 0; block-size: 4px;
+}
+[data-drop="before"]::after { inset-block-start: calc(var(--s-1) / -2 - 2px); }
+[data-drop="after"]::after { inset-block-end: calc(var(--s-1) / -2 - 2px); }
+[data-sort-axis="x"] [data-drop]::after { inset-block: 0; block-size: auto; inline-size: 4px; }
+[data-sort-axis="x"] [data-drop="before"]::after { inset-inline: -2px auto; }
+[data-sort-axis="x"] [data-drop="after"]::after { inset-inline: auto -2px; }
+@media (forced-colors: active) { [data-drop]::after { background: Highlight; } }

@@ -447,7 +447,7 @@ async function checkCodes(tx: SqlExecutor, workspaceId: Id, problems: ProblemSin
 }
 
 /** Tablas que entran en la huella además de los movimientos, sin lo que solo es aspecto u orden en pantalla. */
-const FINGERPRINT_TABLES = [
+export const FINGERPRINT_TABLES = [
   'accounts', 'fields', 'field_options', 'debts', 'debt_entries', 'schedules', 'schedule_field_values',
   'schedule_occurrences', 'period_closings', 'cash_counts', 'contacts', 'taxes', 'invoices', 'invoice_lines',
   'invoice_payments', 'statements', 'statement_lines', 'statement_items', 'ledger_accounts', 'ledger_links',

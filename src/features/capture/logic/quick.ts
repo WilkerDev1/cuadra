@@ -90,6 +90,9 @@ export function unseen(d: QuickDraft): Array<{ part: QuickPart; source: 'text' |
 
 const fits = (applies: Field['appliesTo'], kind: QuickKind) => applies === 'both' || kind === 'transfer' || (applies === 'in') === (kind === 'income');
 
+/** ¿Sale este campo en el formulario de ese tipo? */
+export const fitsKind = (f: Field, kind: QuickKind): boolean => f.active && fits(f.appliesTo, kind);
+
 /** ¿Sirve este valor para este tipo? (el campo y, si es una lista, la opción). */
 export function valueFits(fields: readonly Field[], id: Id, value: FieldValue, kind: QuickKind): boolean {
   const f = fields.find((x) => x.id === id);
