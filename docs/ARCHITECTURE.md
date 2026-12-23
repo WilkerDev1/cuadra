@@ -2080,6 +2080,7 @@ Diseño de [PLAN-0.2.md](PLAN-0.2.md) §9. El esquema está en `004_contabilidad
 | Cifra | De dónde sale |
 |---|---|
 | «Te deben» y «Debes» | `debts.totals`. La lista de contactos y la antigüedad dan la misma (prueba de propiedad) |
+| Lo vencido y lo próximo que vence | `duesOf` (`debt-store.ts`): cada factura con su fecha y lo demás con la de la deuda. La usan `contacts.list`, `debts.list` y `debts.get` |
 | Lo cobrado y lo que falta de una factura | `settleLedger` (`invoice-math.ts`): el reparto de los abonos activos de su deuda. No se guarda |
 | En qué está una factura | `invoiceState` |
 | ITBIS del mes, por fecha | `taxes.position`. El del IT-1 va por mes de informe y sale de `fiscal.month` (3.16), que explica la diferencia |
