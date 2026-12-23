@@ -2,7 +2,7 @@
 import { Copy, CreditCard, Save, TrendingDown } from 'lucide-react';
 import type { AttentionLine } from '../../../app/data/attention';
 import { thingMark, type ThingMark } from '../../../app/registry/marks';
-import type { AttentionKind } from '../../../core';
+import type { AgendaItem, AttentionKind } from '../../../core';
 import { PersonMark, TintMark } from '../../../ui';
 
 /** De qué cosa va cada asunto. Lo que no es de ninguna trae lo suyo. */
@@ -24,6 +24,17 @@ const LOOK: Partial<Record<AttentionKind, ThingMark>> = {
   backup_overdue: { icon: Save, tint: 8 },
 };
 const OTHER = thingMark('');
+
+/** La misma marca para una fecha que aún no pide nada: de dónde sale. */
+const SOURCE: Record<AgendaItem['source'], ThingMark> = {
+  schedule: thingMark('schedule'),
+  bonus: thingMark('schedule'),
+  debt: thingMark('debt'),
+  invoice: thingMark('invoice'),
+  transaction: thingMark('transaction'),
+  card: LOOK.card_due!,
+};
+export const SourceMark = ({ source }: { source: AgendaItem['source'] }) => <TintMark {...SOURCE[source]} />;
 
 /** Sin color: una tarea del libro que puede esperar. */
 export function PendingIcon({ kind }: { kind: AttentionKind }) {

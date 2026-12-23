@@ -282,6 +282,8 @@
 /* Sobre bosque, el botón principal se invierte: el bosque de siempre no se vería. */
 .ui-card--forest .ui-btn--filled { background-color: var(--c-on-forest); color: var(--c-forest); }
 .ui-card--forest .ui-iconbtn--ghost { color: var(--c-on-forest); }
+/* El anillo de foco de siempre es casi del color del bosque. */
+.ui-card--forest :focus-visible { outline-color: var(--c-on-forest); }
 .ui-card--sunken { background: var(--c-surface-container-high); }
 .ui-card .ui-card { /* prohibido anidar: se aplana */ background: transparent; border-radius: 0; padding: 0; }
 

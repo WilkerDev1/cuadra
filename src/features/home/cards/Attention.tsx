@@ -49,8 +49,8 @@ function Now({ ws, data: { lines: now, later, waiting } }: { ws: string; data: P
       </div>
       {lines.length === 0 ? (
         <p className="pend__none" role="status">
-          <DoneMark size="2rem" play />
-          {t('attention.none')}
+          {later.length > 0 ? null : <DoneMark size="2rem" play />}
+          {t(later.length > 0 ? 'attention.later.only' : 'attention.none')}
         </p>
       ) : (
         <List label={t('attention.title')}>

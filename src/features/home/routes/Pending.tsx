@@ -19,6 +19,7 @@ import { useT } from '../../../i18n';
 import { formatLongDay, formatRelativeDay } from '../../../i18n/format';
 import { Banner, Button, cx, Disclosure, DoneMark, InOut, List, ListGroup, ListItem, PageHeader, Skeleton, SpaceMark } from '../../../ui';
 import { FirstUp } from '../components/FirstUp';
+import { PendingIcon, PendingMark, SourceMark } from '../components/PendingMark';
 import { PendingRow } from '../components/PendingRow';
 import { useSettling } from '../components/useSettling';
 import { arrange, isWorthTotalling, type Side } from '../logic/pending';
@@ -128,14 +129,15 @@ function PostAll({ refs }: { refs: Parameters<ReturnType<typeof usePostMany>['mu
   );
 }
 
-/** Nada por hacer. Si se acaba de terminar, la marca se dibuja. */
+/** Nada por hacer. Si se acaba de terminar, la marca se dibuja; lo dejado para otro día no está hecho. */
 function AllDone({ data }: { data: Pending }) {
   const t = useT();
   if (data.lines.length > 0) return null;
+  const snoozed = data.later.length > 0;
   return (
     <div className="pend-alldone" role="status">
-      <DoneMark size="4rem" play />
-      <p className="t-headline">{t('attention.none')}</p>
+      {snoozed ? null : <DoneMark size="4rem" play />}
+      <p className="t-headline">{t(snoozed ? 'attention.later.only' : 'attention.none')}</p>
     </div>
   );
 }
@@ -153,6 +155,9 @@ function Next() {
     <List label={t('attention.next')} className="pend-groups">
       <ListGroup label={t('attention.next')}>
         <ListItem
+          className="pend-row"
+          wrap
+          lead={<SourceMark source={item.source} />}
           title={item.description}
           meta={formatLongDay(item.date)}
           trailing={<FixedAmount minor={item.amountMinor} kind={item.kind} estimate={item.amountIsEstimate} />}
@@ -176,11 +181,14 @@ function Snoozed({ lines }: { lines: readonly AttentionLine[] }) {
         {lines.map((line) => (
           <ListItem
             key={line.id}
+            rowId={line.id}
+            className="pend-row"
             wrap
+            lead={line.group === 'whenever' ? <PendingIcon kind={line.kind} /> : <PendingMark line={line} />}
             title={line.title}
             meta={t('attention.later.back', { when: formatRelativeDay(line.items[0]?.snoozedUntil ?? today, today) })}
             control={
-              <Button size="sm" variant="ghost" loading={snooze.isPending} aria-label={t('attention.later.nowOf', { name: line.title })} onClick={() => snooze.mutate({ keys: line.items.map((it) => it.key), until: null, toast: { key: 'attention.later.returned', params: { name: line.title } } })}>
+              <Button size="sm" variant="ghost" className="nowrap" loading={snooze.isPending} aria-label={t('attention.later.nowOf', { name: line.title })} onClick={() => snooze.mutate({ keys: line.items.map((it) => it.key), until: null, toast: { key: 'attention.later.returned', params: { name: line.title } } })}>
                 {t('attention.later.now')}
               </Button>
             }
@@ -209,6 +217,8 @@ function Others() {
           return (
             <ListItem
               key={w.workspaceId}
+              className="pend-space pend-row"
+              wrap
               lead={<SpaceMark id={w.workspaceId} name={w.name} color={space?.color ?? null} />}
               title={w.name}
               trailing={

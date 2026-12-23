@@ -66,7 +66,7 @@ test('lo del día se anota de una vez con los montos a la vista, y otro espacio 
   // El nombre del enlace dice la cifra en palabras; a la vista están los dígitos.
   await expect(row(list, /^Fumigación E2E/)).toContainText('317.00');
   await expect(row(list, /^Toldo E2E/)).toContainText('1,213.00');
-  await list.getByRole('button', { name: 'Registrar los 2' }).click();
+  await list.getByRole('button', { name: 'Anotar los 2' }).click();
   await expect(row(list, /E2E/)).toHaveCount(0);
   await undo(page).click();
   await expect(row(list, /E2E/)).toHaveCount(2);
