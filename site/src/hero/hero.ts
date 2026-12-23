@@ -175,14 +175,15 @@ export function mountHero(root: HTMLElement, { parse }: HeroOptions): void {
     const [fx, fy, turn] = spot;
     paper.rest = turn;
     const frame = root.getBoundingClientRect();
-    if (narrow) {
-      const from = actions.getBoundingClientRect().bottom - frame.top + 6;
-      return [clamp(fx * width, paper.w * 0.42, width - paper.w * 0.42), from + fy * (box.top - from)];
-    }
+    const from = actions.getBoundingClientRect().bottom - frame.top;
     const text = say.getBoundingClientRect();
-    const from = text.right - frame.left;
-    const x = fx >= 0 ? from + fx * Math.max(150, box.left - from) : from + fx * text.width * 0.62;
-    return [clamp(x, paper.w / 2 + 8, width), 64 + fy * (Math.min(height, innerHeight) - 100)];
+    const [left, right] = narrow ? [box.left, box.right] : [text.left - frame.left, box.left - 14];
+    const [top, bottom] = [from + 10, narrow ? box.top : Math.min(height, innerHeight) - 14];
+    const inside = (value: number, min: number, max: number) => (min > max ? (min + max) / 2 : clamp(value, min, max));
+    return [
+      inside(left + fx * (right - left), left + paper.w * 0.5, right - paper.w * 0.5),
+      inside(top + fy * (bottom - top), top + paper.h * 0.5, bottom - paper.h * 0.5),
+    ];
   }
 
   // ── Papeles ─────────────────────────────────────────────────────────────

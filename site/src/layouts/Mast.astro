@@ -1,0 +1,15 @@
+---
+// Título de las páginas que no son la portada: la cuadrícula del bosque y, debajo, el borde de la hoja.
+interface Props {
+  title: string;
+}
+const { title } = Astro.props;
+---
+
+<div class="mast">
+  <div class="wrap">
+    <h1>{title}</h1>
+    <slot />
+  </div>
+</div>
+<div class="torn" aria-hidden="true"></div>
