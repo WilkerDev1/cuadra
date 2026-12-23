@@ -2,7 +2,7 @@
 // cada propuesta señala un movimiento por su id y dice qué sello tenía cuando el contador lo vio.
 import type { TransferDraft, TxDraft } from '../services/transactions';
 import type { TransactionRecord } from '../sql/rows';
-import type { AppliesTo, Direction, FieldValue, Id, IsoDate, Minor, Timestamp, TxKind } from '../types';
+import type { AppliesTo, Direction, FieldValue, Id, IsoDate, LedgerClass, Minor, Timestamp, TxKind } from '../types';
 import type { ErrorCode } from '../errors';
 
 export interface ChainPoint {
@@ -19,7 +19,20 @@ export type ReviewOp =
   | { op: 'note'; transactionId: Id; seal: string; description?: string; notes?: string }
   | { op: 'void'; transactionId: Id; seal: string; reason: string | null }
   /** `otherId`: el lado de entrada de una transferencia. */
-  | { op: 'add'; id: Id; otherId?: Id; draft: TxDraft | TransferDraft };
+  | { op: 'add'; id: Id; otherId?: Id; draft: TxDraft | TransferDraft }
+  /** Asiento de ajuste. El número lo pone el libro del cliente. */
+  | { op: 'journal'; id: Id; date: IsoDate; memo: string; lines: ReviewEntryLine[] };
+
+/** Lleva el código y el nombre de la cuenta: si el contador la creó, el cliente aún no la tiene. */
+export interface ReviewEntryLine {
+  ledgerAccountId: Id;
+  code: string;
+  name: string;
+  class: LedgerClass;
+  debitMinor: Minor;
+  creditMinor: Minor;
+  note: string;
+}
 
 /** Opción que usa alguna propuesta. Si el cliente no la tiene, se busca por su nombre o se crea. */
 export interface ReviewOption {
@@ -99,11 +112,13 @@ export interface Proposal {
   /** En una transferencia nueva, a qué cuenta entra. */
   toAccountId: Id | null;
   lines: ProposalLine[];
+  /** Solo en un asiento de ajuste, que no tiene movimiento. */
+  entry: { id: Id; date: IsoDate; memo: string; totalMinor: Minor; lines: ReviewEntryLine[] } | null;
 }
 
 /** Lo que el contador cambió en su copia y no viaja en la devolución. */
 export interface NotReturned {
-  /** amount, date, kind, restore, opening: de un movimiento. Lo demás es el tipo de cosa que tocó ('account', 'debt'…). */
+  /** amount, date, kind, restore, opening, new_account: de un movimiento. journal_void: un asiento suyo. Lo demás es el tipo de cosa que tocó ('account', 'debt'…). */
   what: string;
   count: number;
   transactionIds: Id[];

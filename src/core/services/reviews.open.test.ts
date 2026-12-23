@@ -137,3 +137,19 @@ describe('las siguientes', () => {
     expect((await reviews().draft(b.ws)).proposals.map((p) => p.op).sort()).toEqual(['add', 'classify']);
   });
 });
+
+it('sin fotos el libro pesa menos y se abre igual', async () => {
+  const bytes = new Uint8Array(3_000).fill(7);
+  const sha = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), (x) => x.toString(16).padStart(2, '0')).join('');
+  await b.client.driver.run('INSERT INTO attachment_blobs (sha256, bytes) VALUES (?, ?)', [sha, bytes]);
+  await b.client.driver.run(
+    "INSERT INTO attachments (id, workspace_id, transaction_id, sha256, name, mime, size, width, height, removed_at, created_at) VALUES (?, ?, ?, ?, 'recibo.jpg', 'image/jpeg', 3000, 10, 10, NULL, '2026-06-10T00:00:00.000Z')",
+    [b.client.ids.next(), b.ws, b.tx.luz, sha],
+  );
+  const send = (photos: boolean) => b.client.cuadra.backup.export({ scope: 'workspace', workspaceId: b.ws, photos });
+  const [whole, light] = [await send(true), await send(false)];
+  expect([whole.file.counts.attachments, light.file.counts.attachments, light.file.counts.attachment_blobs]).toEqual([1, 0, 0]);
+  expect(light.bytes).toBeLessThan(whole.bytes - 3_000);
+  await b.office.cuadra.reviews.openBook(light.text);
+  expect((await b.verify(b.office)).ok).toBe(true);
+});

@@ -5,10 +5,11 @@ import { DomainError } from '../errors';
 import { isIsoDate } from '../dates';
 import { isUuidV7 } from '../ids';
 import { Money } from '../money';
-import type { FieldValue, Id } from '../types';
+import { CLASS_DIGIT, isLedgerCode } from '../books/catalog';
+import type { FieldValue, Id, LedgerClass } from '../types';
 import type { TransferDraft, TxDraft } from '../services/transactions';
 import { charLength, isStorableDate, MAX_DESCRIPTION_LENGTH, MAX_LABEL_LENGTH, MAX_NOTES_LENGTH } from '../services/validation';
-import type { ReviewFile, ReviewOp, ReviewOption, ReviewQuestion } from './types';
+import type { ReviewEntryLine, ReviewFile, ReviewOp, ReviewOption, ReviewQuestion } from './types';
 
 export const REVIEW_FORMAT = 'cuadra-review';
 export const REVIEW_VERSION = 1;
@@ -20,6 +21,7 @@ export const MAX_ANSWER_LENGTH = 2_000;
 const MAX_ITEMS = 1_000;
 const MAX_OPTIONS = 5_000;
 const MAX_FIELDS_PER_OP = 100;
+const MAX_ENTRY_LINES = 200;
 
 const invalid = (reason: string, extra: Record<string, unknown> = {}) => new DomainError('review_invalid', { reason, ...extra });
 
@@ -102,8 +104,29 @@ function draftOf(x: unknown): TxDraft | TransferDraft {
   return { accountId: id(x['accountId'], 'draft'), kind, ...common };
 }
 
+/** Los ids del catálogo que propone Cuadra salen de una clave y no son uuidv7 (books/chart.stableId). */
+const isLedgerId = (x: unknown): x is Id => typeof x === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[78][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(x);
+
+function entryLineOf(x: unknown): ReviewEntryLine {
+  check(isObj(x), 'entry');
+  const { ledgerAccountId, code, class: cls, debitMinor, creditMinor } = x;
+  check(isLedgerId(ledgerAccountId) && isLedgerCode(code) && typeof cls === 'string' && Object.hasOwn(CLASS_DIGIT, cls), 'entry');
+  check(code.startsWith(CLASS_DIGIT[cls as LedgerClass]), 'entry');
+  check(Number.isSafeInteger(debitMinor) && Number.isSafeInteger(creditMinor) && (debitMinor === 0) !== (creditMinor === 0), 'entry');
+  check(Money.isValidAmount(debitMinor === 0 ? creditMinor : debitMinor), 'entry');
+  const name = text(x['name'], MAX_LABEL_LENGTH, 'entry').trim();
+  check(name !== '', 'entry');
+  return { ledgerAccountId, code, name, class: cls as LedgerClass, debitMinor: debitMinor as number, creditMinor: creditMinor as number, note: text(x['note'] ?? '', MAX_NOTES_LENGTH, 'entry').trim() };
+}
+
 function opOf(x: unknown): ReviewOp {
   check(isObj(x), 'op');
+  if (x['op'] === 'journal') {
+    const memo = text(x['memo'], MAX_NOTES_LENGTH, 'entry').trim();
+    const date = x['date'];
+    check(memo !== '' && isStorableDate(date), 'entry');
+    return { op: 'journal', id: id(x['id'], 'entry'), date, memo, lines: list(x['lines'], MAX_ENTRY_LINES, 'entry').map(entryLineOf) };
+  }
   if (x['op'] === 'add') {
     const draft = draftOf(x['draft']);
     const own = id(x['id'], 'op');
@@ -180,7 +203,7 @@ export function parseReview(raw: unknown): ReviewFile {
   const options = list(raw['options'], MAX_OPTIONS, 'options').map(optionOf);
   const questions = list(raw['questions'], MAX_QUESTIONS, 'questions').map(questionOf);
   // Dos propuestas para lo mismo no tienen orden: el archivo no lo hizo Cuadra.
-  unique(ops.map((o) => (o.op === 'add' ? `add:${o.id}` : `${o.op}:${o.transactionId}`)), 'repeated');
+  unique(ops.map((o) => (o.op === 'add' || o.op === 'journal' ? `${o.op}:${o.id}` : `${o.op}:${o.transactionId}`)), 'repeated');
   unique(ops.flatMap((o) => (o.op === 'add' ? [o.id, ...(o.otherId === undefined ? [] : [o.otherId])] : [])), 'repeated');
   unique(options.map((o) => o.id), 'repeated');
   unique(questions.map((q) => q.id), 'repeated');

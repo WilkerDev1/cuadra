@@ -1,17 +1,22 @@
 // Las propuestas frente al libro de hoy: qué se puede aplicar, qué ya está, qué chocó y qué no se puede. Y ponerlas.
 // Lo usan los dos lados: el cliente al abrir la devolución y el contador cuando le llega un libro más nuevo.
+import { loadBooks } from '../books/context';
+import type { Chart } from '../books/chart';
+import { accountRecord, storeCatalog } from '../books/start';
 import { DomainError, type ErrorCode } from '../errors';
 import { runSeries, type SqlExecutor } from '../ports';
-import { groupFieldValues, selectColumns, type FieldOptionRecord, type FieldValueRecord, type TransactionRecord } from '../sql/rows';
+import { groupFieldValues, insertSql, recordValues, selectColumns, type FieldOptionRecord, type FieldValueRecord, type TransactionRecord } from '../sql/rows';
 import { buildSearchText, normalizeSearch } from '../text';
 import type { AuditRecordInput } from '../services/audit';
+import { checkEntry, insertEntry } from '../services/books';
 import { writeValues, type FieldWrite } from '../services/bulk';
 import { insertOptionsTx } from '../services/fields';
+import { applyEffects, linksOf, rulesFor, type MovementChange, type MovementLinks } from '../services/movement-guard';
 import { insertMovements } from '../services/transactions';
 import { assertLeg, assertValues, draftLegs, fieldValueEquals, normalizeValues, type WorkspaceContext } from '../services/validation';
-import type { FieldValue, FieldValues, Id } from '../types';
+import type { Direction, FieldValue, FieldValues, Id, LedgerAccount } from '../types';
 import type { UowCtx } from '../uow';
-import { movementRef, type MovementRef, type Proposal, type ProposalLine, type ReviewOp, type ReviewOption, type ReviewQuestion } from './types';
+import { movementRef, type MovementRef, type Proposal, type ProposalLine, type ReviewEntryLine, type ReviewOp, type ReviewOption, type ReviewQuestion } from './types';
 
 interface Leg {
   row: TransactionRecord;
@@ -30,6 +35,8 @@ export interface Judgement {
   options: ReadonlyMap<Id, Id>;
   /** Opciones que habría que crear, por id. */
   missing: ReadonlyMap<Id, ReviewOption>;
+  /** De qué dependen los movimientos que se anularían. */
+  links: ReadonlyMap<Id, MovementLinks>;
 }
 
 const codeOf = (fn: () => void): ErrorCode | null => {
@@ -61,11 +68,33 @@ function matchOptions(ws: WorkspaceContext, options: readonly ReviewOption[]): {
   return { map, missing };
 }
 
+const voiding = (legs: readonly Leg[]): MovementChange[] =>
+  legs.filter((l) => l.row.status === 'active').map(({ row }) => {
+    const before = { id: row.id, direction: row.direction as Direction, amountMinor: Number(row.amount_minor), date: row.date, status: 'active' as const };
+    return { before, after: { ...before, status: 'voided' as const } };
+  });
+
+/** Las cuentas de un asiento en este catálogo: la misma, la de igual código y clase, o una por crear. */
+function matchLedger(chart: Chart, lines: readonly ReviewEntryLine[]): { chart: Chart; lines: ReviewEntryLine[]; create: LedgerAccount[] } {
+  const byId = new Map(chart.byId);
+  const create: LedgerAccount[] = [];
+  const matched = lines.map((l) => {
+    if (byId.has(l.ledgerAccountId)) return l;
+    const same = [...byId.values()].find((a) => a.code === l.code);
+    // El mismo código con otra clase es otra cuenta: checkEntry dirá que no existe.
+    if (same !== undefined) return same.class === l.class ? { ...l, ledgerAccountId: same.id } : l;
+    const account: LedgerAccount = { id: l.ledgerAccountId, workspaceId: chart.workspaceId, code: l.code, name: l.name, class: l.class, systemKey: null, archivedAt: null };
+    byId.set(account.id, { ...account, stored: false, moneyAccountIds: [] });
+    create.push(account);
+    return l;
+  });
+  return { chart: { ...chart, byId }, lines: matched, create };
+}
+
 async function loadMovements(tx: SqlExecutor, workspaceId: Id, ids: readonly Id[]) {
   const json = JSON.stringify(ids);
-  const rows = await tx.all<TransactionRecord & { asked: Id; reconciled: 0 | 1 }>(
-    `SELECT DISTINCT ${selectColumns('transactions', 't')}, j.value AS asked,
-       EXISTS (SELECT 1 FROM statement_items i JOIN statements s ON s.id = i.statement_id WHERE i.transaction_id = t.id AND s.status = 'done') AS reconciled
+  const rows = await tx.all<TransactionRecord & { asked: Id }>(
+    `SELECT DISTINCT ${selectColumns('transactions', 't')}, j.value AS asked
      FROM json_each(?) j CROSS JOIN transactions p ON p.id = j.value
      JOIN transactions t ON t.id = p.id OR (p.transfer_group_id IS NOT NULL AND t.transfer_group_id = p.transfer_group_id)
      WHERE p.workspace_id = ?`,
@@ -78,15 +107,13 @@ async function loadMovements(tx: SqlExecutor, workspaceId: Id, ids: readonly Id[
     ),
   );
   const legs = new Map<Id, Leg[]>();
-  const reconciled = new Set<Id>();
-  for (const { asked, reconciled: done, ...row } of rows) {
+  for (const { asked, ...row } of rows) {
     const leg: Leg = { row, values: values.get(row.id) ?? {} };
     const list = legs.get(asked) ?? [];
     legs.set(asked, list);
     // Primero el que se nombra.
     if (row.id === asked) list.unshift(leg);
     else list.push(leg);
-    if (done) reconciled.add(asked);
   }
   // Último sello que puso alguien del libro: los que dejó aplicar otra devolución no cuentan como cambio suyo.
   const seals = new Map(
@@ -99,17 +126,33 @@ async function loadMovements(tx: SqlExecutor, workspaceId: Id, ids: readonly Id[
       )
     ).map((r) => [r.id, r.hash]),
   );
-  return { legs, seals, reconciled };
+  return { legs, seals };
 }
 
 export async function judge(tx: SqlExecutor, ws: WorkspaceContext, ops: readonly ReviewOp[], fileOptions: readonly ReviewOption[]): Promise<Judgement> {
   const workspaceId = ws.workspace.id;
   const { map, missing } = matchOptions(ws, fileOptions);
-  const targets = [...new Set(ops.flatMap((o) => (o.op === 'add' ? [] : [o.transactionId])))];
-  const { legs, seals, reconciled } = await loadMovements(tx, workspaceId, targets);
+  const targets = [...new Set(ops.flatMap((o) => (o.op === 'add' || o.op === 'journal' ? [] : [o.transactionId])))];
+  const { legs, seals } = await loadMovements(tx, workspaceId, targets);
   const addIds = ops.flatMap((o) => (o.op === 'add' ? [o.id, ...(o.otherId === undefined ? [] : [o.otherId])] : []));
   const taken = new Map(
     (await tx.all<{ id: Id; w: Id }>('SELECT t.id, t.workspace_id AS w FROM json_each(?) j CROSS JOIN transactions t ON t.id = j.value', [JSON.stringify(addIds)])).map((r) => [r.id, r.w]),
+  );
+
+  // Anular pasa por la misma guarda que a mano: deudas, conciliaciones y compras divididas, que se anulan enteras.
+  const voids = ops.flatMap((o) => (o.op === 'void' ? voiding(legs.get(o.transactionId) ?? []) : []));
+  const links = await linksOf(tx, voids.map((v) => v.before.id));
+  const voidReason = (own: readonly Leg[]): ErrorCode | null => {
+    const parts = new Set(own.flatMap((l) => links.get(l.row.id)?.split?.partIds ?? []));
+    const ids = new Set(own.map((l) => l.row.id));
+    return codeOf(() => rulesFor(links, voids.filter((v) => ids.has(v.before.id) || parts.has(v.before.id)), ws.closedThrough));
+  };
+  const entryIds = ops.flatMap((o) => (o.op === 'journal' ? [o.id] : []));
+  const chart = entryIds.length === 0 ? null : (await loadBooks(tx, workspaceId)).chart;
+  const entries = new Map(
+    entryIds.length === 0
+      ? []
+      : (await tx.all<{ id: Id; w: Id }>('SELECT j.id, j.workspace_id AS w FROM json_each(?) x CROSS JOIN journal_entries j ON j.id = x.value', [JSON.stringify(entryIds)])).map((r) => [r.id, r.w]),
   );
 
   const translate = (values: Readonly<Record<Id, FieldValue | null>>): Record<Id, FieldValue | null> =>
@@ -133,7 +176,16 @@ export async function judge(tx: SqlExecutor, ws: WorkspaceContext, ops: readonly
   };
 
   const items = ops.map((op, index): Judged => {
-    const base = { index, op: op.op, source: op, reason: null, toAccountId: null, legs: [] as Leg[], values: {} as Record<Id, FieldValue | null>, lines: [] as ProposalLine[], movement: null };
+    const base = { index, op: op.op, source: op, reason: null, toAccountId: null, legs: [] as Leg[], values: {} as Record<Id, FieldValue | null>, lines: [] as ProposalLine[], movement: null, entry: null };
+    if (op.op === 'journal') {
+      const { id, date, memo } = op;
+      const match = matchLedger(chart!, op.lines);
+      const entry = { id, date, memo, lines: match.lines, totalMinor: match.lines.reduce((n, l) => n + l.debitMinor, 0) };
+      const own = entries.get(id);
+      if (own !== undefined) return { ...base, entry, state: own === workspaceId ? 'already' : 'blocked', reason: own === workspaceId ? null : 'workspace_mismatch' };
+      const reason = codeOf(() => checkEntry(match.chart, ws.closedThrough, entry));
+      return { ...base, entry, state: reason === null ? 'ready' : 'blocked', reason };
+    }
     if (op.op === 'add') {
       const values = translate(op.draft.values ?? {});
       const [first, second] = draftLegs({ ...op.draft, values: op.draft.values ?? {} });
@@ -175,7 +227,7 @@ export async function judge(tx: SqlExecutor, ws: WorkspaceContext, ops: readonly
     } else {
       item.lines = [line('status', row.status, 'voided'), ...(op.reason === null ? [] : [line('void_reason', row.void_reason, op.reason)])];
       already = row.status === 'voided';
-      if (reconciled.has(op.transactionId)) reason = 'movement_reconciled';
+      if (!already) reason = voidReason(found);
     }
     if (already) return { ...item, values, state: 'already' };
     if (ws.closedThrough !== null && found.some((l) => l.row.date <= ws.closedThrough!)) reason = 'period_closed';
@@ -184,7 +236,7 @@ export async function judge(tx: SqlExecutor, ws: WorkspaceContext, ops: readonly
     const own = seals.get(op.transactionId);
     return { ...item, values, state: own === undefined || own === op.seal ? 'ready' : 'conflict' };
   });
-  return { items, options: map, missing };
+  return { items, options: map, missing, links };
 }
 
 /** Solo lo que se enseña. */
@@ -224,6 +276,8 @@ export async function applyJudged(ctx: UowCtx, ws: WorkspaceContext, judgement: 
   }
   const settle = (v: FieldValue | null): FieldValue | null => (v?.type === 'list' && renamed.has(v.optionId) ? { type: 'list', optionId: renamed.get(v.optionId)! } : v);
 
+  const voids = chosen.flatMap((c) => (c.source.op === 'void' ? voiding(c.legs) : []));
+  const effects = rulesFor(judgement.links, voids, ws.closedThrough);
   const writes: FieldWrite[] = [];
   const steps: Array<{ sql: string; params: Array<string | null> }> = [];
   for (const c of chosen) {
@@ -259,6 +313,7 @@ export async function applyJudged(ctx: UowCtx, ws: WorkspaceContext, judgement: 
   if (writes.length > 0) await writeValues(ctx, writes);
   for (let i = 0; i < steps.length; i += 500) await runSeries(ctx.tx, steps.slice(i, i + 500));
   if (steps.length > 0) ctx.touch('transactions');
+  changes.push(...(await applyEffects(ctx, effects)));
 
   const adds = chosen.flatMap((c) => (c.source.op === 'add' ? [{ op: c.source, values: c.values }] : []));
   if (adds.length > 0) {
@@ -271,6 +326,26 @@ export async function applyJudged(ctx: UowCtx, ws: WorkspaceContext, judgement: 
     }));
     const inserted = await insertMovements({ ...ctx, ids: { next: () => queue.shift() ?? ctx.ids.next() } }, ws, drafts);
     changes.push(...inserted.changes);
+  }
+
+  const journal = chosen.flatMap((c) => (c.source.op === 'journal' ? [c.source] : []));
+  if (journal.length > 0) {
+    const { chart } = await loadBooks(ctx.tx, ws.workspace.id);
+    changes.push(...(await storeCatalog(ctx, chart)));
+    let known = chart;
+    for (const op of journal) {
+      const match = matchLedger(known, op.lines);
+      known = match.chart;
+      for (const a of match.create) {
+        const record = accountRecord(a, now);
+        await ctx.tx.run(insertSql('ledger_accounts'), recordValues('ledger_accounts', record));
+        changes.push({ entityId: a.id, path: '*', new: record });
+        ctx.touch('ledger_accounts');
+      }
+      const copy = await insertEntry(ctx, ws.workspace.id, op.id, op.date, checkEntry(known, ws.closedThrough, { ...op, lines: match.lines }));
+      // Su ruta es 'journal' y no '*': así verificar sabe que es un asiento (integrity/verify.ts).
+      changes.push({ entityId: op.id, path: 'journal', new: copy });
+    }
   }
   return changes;
 }

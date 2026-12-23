@@ -230,7 +230,8 @@ export interface AutoCopy {
 /** Dónde guarda la cáscara la copia automática (IDB en web, app data en Tauri). Si lanza, no se restaura. */
 export type AutoCopySink = (copy: AutoCopy) => Promise<void>;
 
-export type BackupScope = { scope: 'all' } | { scope: 'workspace'; workspaceId: Id };
+/** `photos: false`: sin las fotos, para que quepa en un mensaje. La huella del libro las cuenta: sin ellas es otra. */
+export type BackupScope = { scope: 'all' } | { scope: 'workspace'; workspaceId: Id; photos?: boolean };
 
 export interface BackupExport {
   file: BackupFile;
@@ -497,7 +498,8 @@ async function readTables(tx: SqlExecutor, scope: BackupScope): Promise<BackupFi
   for (const table of BACKUP_TABLES) {
     const columns = [...COLUMNS[table]];
     const { where, params } = scopeFilter(table, scope);
-    const rows = await tx.all(`SELECT ${columns.join(', ')} FROM ${table} ${where} ORDER BY ${ORDER_BY[table]}`, params);
+    const skip = scope.scope === 'workspace' && scope.photos === false && (table === 'attachments' || table === 'attachment_blobs');
+    const rows = skip ? [] : await tx.all(`SELECT ${columns.join(', ')} FROM ${table} ${where} ORDER BY ${ORDER_BY[table]}`, params);
     tables[table] = {
       columns,
       rows: rows.map((r) =>
@@ -1005,7 +1007,7 @@ export function createBackupService(deps: CoreDeps, options: BackupServiceOption
   }
 
   async function exportBackup(opts: BackupScope & { password?: string }): Promise<BackupExport> {
-    const scope: BackupScope = opts.scope === 'all' ? { scope: 'all' } : { scope: 'workspace', workspaceId: opts.workspaceId };
+    const scope: BackupScope = opts.scope === 'all' ? { scope: 'all' } : { scope: 'workspace', workspaceId: opts.workspaceId, photos: opts.photos !== false };
     const file = await buildFile(scope);
     const json = JSON.stringify(file);
     const password = opts.password !== undefined && opts.password !== '' ? opts.password : undefined;

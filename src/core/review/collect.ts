@@ -3,6 +3,8 @@
 import type { SqlExecutor, SqlValue } from '../ports';
 import { groupFieldValues, selectColumns, type FieldValueRecord, type QuestionRecord, type TransactionRecord } from '../sql/rows';
 import type { AppliesTo, FieldValue, Id } from '../types';
+import { loadBooks } from '../books/context';
+import { readJournal } from '../books/facts';
 import { fieldValueEquals, type WorkspaceContext } from '../services/validation';
 import { movementRef, type ChainPoint, type NotReturned, type Proposal, type ProposalLine, type ReviewOp, type ReviewOption, type ReviewQuestion } from './types';
 
@@ -16,7 +18,7 @@ export interface Collected {
 }
 
 /** Acciones que son del equipo del contador o que ya viajan de otra forma: no se echan de menos en la devolución. */
-const NOT_BOOK = new Set(['transaction', 'transfer', 'batch', 'option', 'question', 'closing', 'view', 'code', 'report', 'review', 'workspace', 'settings', 'signal']);
+const NOT_BOOK = new Set(['transaction', 'transfer', 'batch', 'option', 'question', 'closing', 'view', 'code', 'report', 'review', 'workspace', 'settings', 'signal', 'journal_entry']);
 
 /** Valor de una línea del historial: un objeto, o solo el id de la opción si fue una fusión. */
 const historyValue = (json: string | null): FieldValue | null => {
@@ -90,7 +92,7 @@ export async function collectChanges(tx: SqlExecutor, ws: WorkspaceContext, base
   const proposals: Proposal[] = [];
   const propose = (op: ReviewOp, t: TransactionRecord, lines: ProposalLine[], toAccountId: Id | null = null) => {
     proposals.push({
-      index: ops.length, op: op.op, state: 'ready', reason: null, toAccountId, lines,
+      index: ops.length, op: op.op, state: 'ready', reason: null, toAccountId, lines, entry: null,
       movement: movementRef(t),
     });
     ops.push(op);
@@ -165,6 +167,27 @@ export async function collectChanges(tx: SqlExecutor, ws: WorkspaceContext, base
     const texts = (['description', 'notes'] as const).filter((k) => was(k, t[k]) !== t[k]);
     if (texts.length > 0) {
       propose({ op: 'note', ...target, ...Object.fromEntries(texts.map((k) => [k, t[k]])) }, t, texts.map((k) => ({ path: k, old: was(k, t[k]), new: t[k] })));
+    }
+  }
+
+  // Asientos de ajuste: los que anotó y siguen en pie. Anular uno del cliente no viaja.
+  const entries = await tx.all<{ id: Id; path: string }>(
+    `SELECT DISTINCT l.entity_id AS id, l.path FROM audit_chain c JOIN audit_log a ON a.id = c.action_id JOIN audit_log_changes l ON l.action_id = a.id
+     WHERE c.scope = :ws AND c.pos > :since AND ((a.entity_type = 'journal_entry' AND l.path IN ('*', 'voided')) OR (a.entity_type = 'review' AND l.path = 'journal'))`,
+    at,
+  );
+  if (entries.length > 0) {
+    const mine = new Set(entries.filter((e) => e.path !== 'voided').map((e) => e.id));
+    for (const e of entries) if (e.path === 'voided' && !mine.has(e.id)) leave('journal_void');
+    const { chart } = await loadBooks(tx, scope);
+    for (const j of await readJournal(tx, 'j.id IN (SELECT value FROM json_each(?)) AND j.voided_at IS NULL ORDER BY j.date, j.number', [JSON.stringify([...mine])])) {
+      const lines = j.lines.map((l) => {
+        const { code, name, class: cls } = chart.byId.get(l.ledgerAccountId)!;
+        return { ledgerAccountId: l.ledgerAccountId, code, name, class: cls, debitMinor: l.debitMinor, creditMinor: l.creditMinor, note: l.note };
+      });
+      const { id, date, memo, totalMinor } = j;
+      proposals.push({ index: ops.length, op: 'journal', state: 'ready', reason: null, movement: null, toAccountId: null, lines: [], entry: { id, date, memo, totalMinor, lines } });
+      ops.push({ op: 'journal', id, date, memo, lines });
     }
   }
 
