@@ -13,6 +13,9 @@
 .gal-demo { display: grid; gap: var(--s-2); min-inline-size: 0; }
 .gal-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-3); min-inline-size: 0; }
 .gal-column { display: grid; gap: var(--s-3); min-inline-size: 0; }
+.gal-forms { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(22rem, 100%), 1fr)); gap: var(--s-6); align-items: start; }
+.gal-filters { display: flex; gap: var(--s-2); overflow-x: auto; scrollbar-width: none; margin-inline: calc(-1 * var(--s-4)); padding: var(--s-1) var(--s-4); }
+.gal-line { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: var(--s-3); }
 .gal-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr)); gap: var(--s-4); align-items: start; }
 .gal-keypad { display: grid; gap: var(--s-3); max-inline-size: 26rem; padding: var(--s-4); border-radius: var(--shape-xl); }
 .gal-roles { display: grid; grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr)); gap: var(--seg-gap); }

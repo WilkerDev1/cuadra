@@ -20,6 +20,30 @@ function Drawn({ mark }: { mark: Mark }) {
   }
 }
 
+export interface Strip {
+  marks: readonly Mark[];
+  /** Qué trozo de la hoja se ve, en puntos. */
+  y: number;
+  height: number;
+}
+
+/** Trozos de una hoja recortados del papel de verdad: el membrete, el pie. En estrecho se ve su lado izquierdo, legible. */
+export function PaperStrips({ strips, label }: { strips: readonly Strip[]; label: string }) {
+  return (
+    <div className="paper-strips" role="img" aria-label={label}>
+      {strips.map(({ marks, y, height }, i) => (
+        <div key={i} className="paper-strip">
+          <svg className="paper__page" viewBox={`24 ${y} ${PAGE.width - 48} ${height}`} style={{ aspectRatio: `${PAGE.width - 48} / ${height}` }} aria-hidden="true">
+            {marks.map((m, j) => (
+              <Drawn key={j} mark={m} />
+            ))}
+          </svg>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 /** Las hojas, una debajo de otra. `label` dice qué es para quien no la ve; los datos están también en la pantalla. */
 export function PaperView({ paper, label }: { paper: Paper; label: string }) {
   return (

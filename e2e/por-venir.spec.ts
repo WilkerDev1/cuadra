@@ -1,6 +1,7 @@
 // Por venir: pagar lo que toca, llevar los fijos, ver hasta dónde baja el saldo, ponerse topes y apartar.
 import type { Page } from '@playwright/test';
 import { expect, go, minorOf, test, wsFromUrl } from './fixtures';
+import { choose } from './helpers';
 
 /** De los espacios de ejemplo, el personal: tiene sueldo, fijos, suscripciones y una deuda. */
 async function personal(page: Page): Promise<string> {
@@ -47,7 +48,7 @@ test('fijos: crear uno con el teclado, moverlo de día, pausarlo y volver', asyn
 
   await row.click();
   await page.getByRole('button', { name: 'Editar', exact: true }).click();
-  await page.getByRole('combobox', { name: 'Qué día' }).selectOption({ label: 'Día 12' });
+  await choose(page.getByRole('combobox', { name: 'Qué día' }), 'Día 12');
   await page.getByRole('button', { name: 'Guardar', exact: true }).click();
   await expect(page.getByText(/Cada día 12/).last()).toBeVisible();
   await page.getByRole('button', { name: 'Pausar', exact: true }).click();
