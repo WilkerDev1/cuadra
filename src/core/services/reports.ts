@@ -9,6 +9,7 @@
 // así que la identidad se comprueba, no se asume. Con filtros (cuenta, categoría, texto…) el estado es el de
 // los movimientos que cumplen el filtro: antes del periodo (saldo inicial) y dentro (líneas).
 import { addDays, fromIsoDate } from '../dates';
+import { heldFlow } from './balances';
 import { DomainError } from '../errors';
 import { issueVerificationCode } from '../integrity/codes';
 import type { Clock, SqlExecutor, SqlValue } from '../ports';
@@ -278,8 +279,10 @@ export function createReportsService(deps: CoreDeps): ReportsService {
       // Con filtro de cuentas, solo esas (aunque ninguna sea de este espacio); si no, las no archivadas y las
       // archivadas que tengan algo en el informe.
       const byAccountFilter = (filter.accountIds?.length ?? 0) > 0;
+      // La de un san no es de la persona: de ella solo cuenta lo que se perdió al cerrarlo.
+      if (!byAccountFilter) for (const { id, heldFor } of ctx.accounts) if (heldFor !== undefined) lines.set(id, { ...emptyStatement(), ...heldFlow(lines.get(id) ?? emptyStatement()) });
       const shown = ctx.accounts.filter((a) =>
-        byAccountFilter ? accountFilter.includes(a.id) : a.archivedAt === null || nonZero(lines.get(a.id)),
+        byAccountFilter ? accountFilter.includes(a.id) : (a.archivedAt === null && a.heldFor === undefined) || nonZero(lines.get(a.id)),
       );
       const byAccount = shown.map((account) => ({ account, ...(lines.get(account.id) ?? emptyStatement()) }));
       // El total suma TODAS las líneas, también las de cuentas que no se muestran (no puede haberlas con
