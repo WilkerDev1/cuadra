@@ -8,6 +8,7 @@ import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { useModule } from '../../../app/registry/hooks';
 import { useToday } from '../../../app/state/day';
 import { useT } from '../../../i18n';
+import { amountExample } from '../../../i18n/format';
 import { Button, Chip, cssColor, DateField, Field as FormField, Input, Segmented, Sheet } from '../../../ui';
 import { setFieldCondition, toggle } from '../logic/filterChips';
 import { SearchBox } from './SearchBox';
@@ -188,7 +189,7 @@ function AmountFilter({ amount, minorDigits, onChange }: { amount: TxFilter['amo
     for (const side of ['min', 'max'] as const) {
       if (now[side].trim() === '') continue;
       const r = parse(now[side]);
-      if (!r.ok) return setError(t(`ledger.filter.amountError.${r.error}`));
+      if (!r.ok) return setError(t(`ledger.filter.amountError.${r.error}`, { example: amountExample(minorDigits) }));
       next[side] = r.value;
     }
     if (next.min !== undefined && next.max !== undefined && next.min > next.max) return setError(t('ledger.filter.amountError.order'));

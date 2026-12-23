@@ -11,7 +11,25 @@ async function personal(page: Page): Promise<string> {
   return wsFromUrl(page);
 }
 
-const overflow = (page: Page) => page.evaluate(() => Math.max(document.documentElement.scrollWidth - window.innerWidth, ...[...document.querySelectorAll('main, .ui-sheet[open] .ui-sheet__body')].map((el) => el.scrollWidth - el.clientWidth)));
+/** Lo que se sale por el lado, y quién: para arreglarlo sin adivinar. */
+const overflow = (page: Page) =>
+  page.evaluate(() => {
+    const boxes = [document.documentElement, ...document.querySelectorAll('main, .ui-sheet[open] .ui-sheet__body')];
+    return boxes.flatMap((box) => {
+      const over = box.scrollWidth - box.clientWidth;
+      if (over <= 0) return [];
+      // El culpable es el que no puede encoger más, no todo lo que empuja.
+      const wide = [...box.querySelectorAll<HTMLElement>('*')].filter((el) => {
+        const own = el.style.inlineSize;
+        el.style.inlineSize = 'min-content';
+        const min = el.getBoundingClientRect().width;
+        el.style.inlineSize = own;
+        return min > box.clientWidth && getComputedStyle(el).overflowX === 'visible' && getComputedStyle(el).position !== 'absolute';
+      });
+      const who = wide.filter((el) => !wide.some((w) => w !== el && el.contains(w))).map((el) => `${el.tagName.toLowerCase()}.${el.getAttribute('class') ?? ''} «${el.textContent.slice(0, 30)}»`);
+      return [`${box.tagName.toLowerCase()} +${over}: ${who.slice(0, 6).join(' | ')}`];
+    });
+  });
 
 test('suscripciones: anotar una con el teclado, cancelarla y volver', async ({ page, colmado: _ }) => {
   const ws = await personal(page);
@@ -22,7 +40,7 @@ test('suscripciones: anotar una con el teclado, cancelarla y volver', async ({ p
   await main.getByRole('button', { name: 'Sí: Gimnasio' }).click();
   await expect(main.getByRole('link', { name: /Gimnasio/ })).toBeVisible();
 
-  await main.getByRole('button', { name: 'Nueva', exact: true }).focus();
+  await page.getByRole('button', { name: 'Nueva', exact: true }).focus();
   await page.keyboard.press('Enter');
   // Es el formulario de cualquier fijo, con la suscripción ya marcada.
   await expect(page.getByRole('switch', { name: 'Es una suscripción' })).toBeChecked();
@@ -45,6 +63,11 @@ test('san: poner la cuota baja el banco y sube lo que te deben', async ({ page, 
   await go(page, `/e/${ws}/personas/sanes`);
   await page.getByRole('main').getByRole('link', { name: /San de la oficina/ }).click();
   const main = page.getByRole('main');
+  await expect(main.getByText('4,000').first()).toBeVisible();
+  await main.getByRole('button', { name: /^Puse/ }).click();
+  await expect(main.getByText('5,000').first()).toBeVisible();
+  // Deshacer la vuelve a pedir, y se puede poner otra vez.
+  await page.getByRole('button', { name: 'Deshacer' }).click();
   await expect(main.getByText('4,000').first()).toBeVisible();
   await main.getByRole('button', { name: /^Puse/ }).click();
   await expect(main.getByText('5,000').first()).toBeVisible();
@@ -80,9 +103,9 @@ test('letra al 200 %: nada se sale de la pantalla', async ({ page, colmado: _ })
   const ws = await personal(page);
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
-  for (const path of ['', '/por-venir/suscripciones', '/personas/sanes', '/personas/sanes/nuevo', '/resumen/hormiga', '/hasta-cobrar', '/partir', '/ajustes/uso']) {
+  for (const path of ['', '/por-venir/suscripciones', '/por-venir/fijos/nuevo', '/personas/sanes', '/personas/sanes/nuevo', '/resumen/hormiga', '/hasta-cobrar', '/partir', '/ajustes/uso']) {
     await go(page, `/e/${ws}${path}`);
     await page.waitForTimeout(700);
-    expect(await overflow(page), path).toBeLessThanOrEqual(0);
+    expect.soft(await overflow(page), path).toEqual([]);
   }
 });

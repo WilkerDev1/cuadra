@@ -24,18 +24,18 @@
 .lg-search .ui-input__control { padding-inline-start: calc(var(--s-3) + var(--icon-row) + var(--s-2)); }
 .lg-export { margin-inline-start: auto; }
 /* En el móvil se busca desde Filtros: aquí el sitio es de la lista. */
-@container page (width < 600px) { .lg-bar .lg-search { display: none; } }
+@container page (width < 37.5rem) { .lg-bar .lg-search { display: none; } }
 .lg-views { display: flex; flex: 1 0 100%; align-items: center; gap: var(--s-2); min-inline-size: 0; }
 .lg-views > :not(.lg-views__scroll) { flex-shrink: 0; }
 .lg-views__scroll { display: flex; gap: var(--s-2); min-inline-size: 0; }
 .lg-views__scroll > * { flex-shrink: 0; }
 /* En el móvil el periodo, los filtros y las vistas son una sola fila que se desliza, y la frase otra; a lo ancho, solo las vistas. */
-@container page (width < 600px) {
+@container page (width < 37.5rem) {
   .lg-bar__row { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
   .lg-bar__row > * { flex: none; }
   .lg-bar__row > .ui-filters { overflow: visible; }
 }
-@container page (width >= 600px) { .lg-views__scroll { overflow-x: auto; scrollbar-width: none; } }
+@container page (width >= 37.5rem) { .lg-views__scroll { overflow-x: auto; scrollbar-width: none; } }
 /* Con más vistas de las que caben, se desvanecen por el lado donde quedan. Sin animaciones ligadas al desplazamiento, el
    corte también avisa. */
 @property --lg-fade-start { syntax: "<length>"; inherits: false; initial-value: 0px; }
@@ -76,14 +76,14 @@
 .lg-totals__net .ui-amount { font: var(--type-title-sm); color: var(--c-on-surface); }
 .lg-tools { display: flex; justify-content: flex-end; gap: var(--s-1); margin-inline-end: calc(-1 * var(--s-2)); }
 .lg-columns { display: grid; gap: var(--s-1); min-inline-size: 16rem; padding: var(--s-2) var(--s-4); }
-@container lg (width < 600px) {
+@container lg (width < 37.5rem) {
   /* «Elegir» comparte la línea del neto. */
   .lg-over { gap: 0; }
   .lg-totals__line { min-block-size: var(--touch); padding-inline-end: 6.5rem; align-content: center; }
   .lg-totals ~ .lg-tools { margin-block-start: calc(-1 * var(--touch)); min-block-size: var(--touch); align-items: center; justify-self: end; }
 }
-@container lg (width >= 600px) { .lg-over { grid-template-columns: minmax(0, 1fr) auto; } }
-@container lg (width >= 900px) {
+@container lg (width >= 37.5rem) { .lg-over { grid-template-columns: minmax(0, 1fr) auto; } }
+@container lg (width >= 56.25rem) {
   .lg-totals { grid-template-columns: minmax(24rem, 34rem) minmax(0, 1fr); align-items: center; gap: var(--s-6); }
   .lg-totals__line { flex-direction: column; align-items: flex-start; }
 }
@@ -158,7 +158,7 @@
   padding-block: var(--s-4);
 }
 /* Con ratón la fila mide 40px: título y meta, y monto y cuadre, van en una sola línea (DESIGN §Ledger list). */
-@container lg (width >= 600px) {
+@container lg (width >= 37.5rem) {
   .lg-batches .ui-row__text,
   .lg-batches .ui-row__trail {
     flex-direction: row;

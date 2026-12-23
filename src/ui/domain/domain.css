@@ -102,7 +102,7 @@
 .ui-hero__meta { font: var(--type-body-md); color: var(--c-on-surface-variant); margin-block-start: var(--s-1); }
 .ui-hero--forest :is(.ui-hero__label, .ui-hero__meta, .ui-infotip__btn) { color: var(--c-on-forest-variant); }
 .ui-hero__aside { min-inline-size: 0; }
-@container page (width >= 1024px) { .ui-hero { padding: var(--s-8); } }
+@container page (width >= 64rem) { .ui-hero { padding: var(--s-8); } }
 
 /* Entró y salió: dos mitades conectadas */
 .ui-inout { display: grid; grid-template-columns: 1fr 1fr; gap: var(--seg-gap); }

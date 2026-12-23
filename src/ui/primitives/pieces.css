@@ -38,7 +38,7 @@
 @media (hover: hover) { .ui-table tr:hover td.ui-table__mark .ui-check { opacity: 1; } }
 @media (hover: none) { .ui-table:not([data-picking]) .ui-table__mark { display: none; } }
 .ui-table tr[data-marked] td { background: var(--c-secondary-container); color: var(--c-on-secondary-container); }
-@container (width < 640px) { .ui-table .ui-table__mark { display: none; } }
+@container (width < 40rem) { .ui-table .ui-table__mark { display: none; } }
 
 /* ---------- Barra de lo marcado ---------- */
 .ui-selbar {

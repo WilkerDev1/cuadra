@@ -9,19 +9,23 @@ import { dayDiff } from '../../i18n/format';
 
 /** Grupos de acciones que ofrece el filtro (varias acciones del núcleo se juntan en un solo concepto). */
 export const ACTION_GROUPS = {
-  record: ['create', 'batch_create', 'import', 'issue', 'post'],
-  edit: ['edit', 'merge', 'budget', 'reserve', 'attach', 'detach', 'settle', 'skip', 'pause', 'resume', 'end'],
+  record: ['create', 'batch_create', 'import', 'issue', 'post', 'journal', 'file'],
+  edit: ['edit', 'merge', 'budget', 'reserve', 'attach', 'detach', 'settle', 'skip', 'pause', 'resume', 'end', 'review_apply'],
   void: ['void', 'batch_void'],
-  restore: ['restore', 'batch_restore'],
-  check: ['count', 'reconcile'],
+  restore: ['restore', 'batch_restore', 'reopen'],
+  check: ['count', 'reconcile', 'close', 'review'],
   structure: ['config', 'archive', 'unarchive', 'template_apply'],
-  system: ['demo_seed', 'backup_restore', 'workspace_import'],
+  system: ['demo_seed', 'backup_restore', 'workspace_import', 'seal'],
 } as const satisfies Record<string, readonly AuditAction[]>;
 export type ActionGroup = keyof typeof ACTION_GROUPS;
 export const ACTION_GROUP_KEYS = Object.keys(ACTION_GROUPS) as ActionGroup[];
 
-/** Tipos de elemento que escribe el núcleo en el historial. */
-export const ENTITY_TYPES = ['transaction', 'transfer', 'batch', 'account', 'cash_count', 'statement', 'schedule', 'budget', 'goal', 'debt', 'invoice', 'field', 'option', 'view', 'workspace', 'settings'] as const;
+/** Tipos de elemento que escribe el núcleo en el historial de un espacio. */
+export const ENTITY_TYPES = [
+  'transaction', 'transfer', 'split', 'batch', 'account', 'cash_count', 'statement', 'closing', 'schedule', 'budget', 'goal', 'debt', 'invoice', 'san',
+  'ledger_account', 'journal_entry', 'tax', 'voucher', 'filing', 'fiscal_profile', 'fiscal_sequence', 'field_option', 'question', 'review', 'signal', 'code',
+  'field', 'option', 'view', 'workspace', 'settings',
+] as const;
 export type EntityKey = (typeof ENTITY_TYPES)[number];
 
 export interface AuditFilters {
@@ -157,7 +161,7 @@ export function dayHeading(day: IsoDate, today: IsoDate): string {
   return new Intl.DateTimeFormat('es-DO', { weekday: 'long', timeZone: 'UTC' }).format(new Date(Date.UTC(y, m - 1, d, 12)));
 }
 
-export type LinkKind = 'transaction' | 'transfer' | 'batch' | 'account' | 'count' | 'schedule' | 'goal' | 'debt' | 'invoice' | 'contact';
+export type LinkKind = 'transaction' | 'transfer' | 'batch' | 'account' | 'count' | 'schedule' | 'goal' | 'debt' | 'invoice' | 'contact' | 'journal';
 
 /** A qué pantalla lleva la entrada; `null` si no hay a dónde. */
 export function entryTarget(e: AuditEntry, wsId: Id): { to: string; kind: LinkKind } | null {
@@ -180,6 +184,8 @@ export function entryTarget(e: AuditEntry, wsId: Id): { to: string; kind: LinkKi
       return e.entityId === null ? null : { to: hrefFor({ type: 'schedule', id: e.entityId }, wsId), kind: 'schedule' };
     case 'goal':
       return e.entityId === null ? null : { to: hrefFor({ type: 'goal', id: e.entityId }, wsId), kind: 'goal' };
+    case 'journal_entry':
+      return e.entityId === null ? null : { to: hrefFor({ type: 'journal', id: e.entityId }, wsId), kind: 'journal' };
     case 'cash_count':
       return e.entityId === null ? null : { to: hrefFor({ type: 'count', id: e.entityId }, wsId), kind: 'count' };
     case 'debt':

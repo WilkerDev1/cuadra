@@ -22,7 +22,7 @@
 /* ── Días y entradas ─────────────────────────────────────────────────────────────── */
 .aud-list { border-block-start: var(--bw) solid var(--rule-strong); }
 .aud-list .ui-listgroup__head { padding-inline: var(--s-1); }
-@container page (width < 600px) { .aud-list .ui-listgroup__head { inset-block-start: 3.5rem; } }
+@container page (width < 37.5rem) { .aud-list .ui-listgroup__head { inset-block-start: 3.5rem; } }
 .aud-day__date { font-weight: var(--w-body); color: var(--ink-3); }
 
 .aud-entry {

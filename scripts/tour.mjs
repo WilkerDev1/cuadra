@@ -8,7 +8,8 @@
 // --size, --scheme, --base  como en shot.mjs        --full  página completa, hasta tres pantallas de alto
 //
 // Además de la imagen, avisa de lo que no se ve en ella: errores de consola, contenido más ancho que la pantalla,
-// claves de texto sin traducir y valores rotos (`undefined`, `NaN`).
+// claves de texto sin traducir y valores rotos (`undefined`, `NaN`). Y de los botones que empujan lo que se vino a ver:
+// dos o más filas de controles, o más del 15 % del alto, antes del primer dato; y grupos de botones partidos en dos.
 import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { openApp } from './shot.mjs';
@@ -20,6 +21,41 @@ const out = one('out', 'tour');
 const [width, height] = size.split('x').map(Number);
 const suffix = `${width < 600 ? 'm' : 'd'}${one('scheme', 'light') === 'dark' ? '-oscuro' : ''}`;
 const routes = readFileSync(args[0], 'utf8').split('\n').map((l) => l.trim()).filter((l) => l !== '' && !l.startsWith('#'));
+
+/** En la página: qué ocupan los controles antes del primer dato. Una hoja abierta es un formulario y no cuenta. */
+function crowding() {
+  const main = document.querySelector('main');
+  if (main === null || document.querySelector('dialog[open]') !== null) return null;
+  const box = (el) => el.getBoundingClientRect();
+  const shown = (el) => box(el).height > 1 && box(el).width > 1 && getComputedStyle(el).visibility !== 'hidden';
+  const flows = (el) => { for (let n = el; n !== null && n !== main; n = n.parentElement) if (getComputedStyle(n).position === 'fixed') return false; return true; };
+  const CONTROL = 'button, .ui-btn, .ui-chip, .ui-input, .ui-select, input, [role="radio"], [role="switch"]';
+  const rowsOf = (els) => {
+    const rows = [];
+    for (const r of els.map(box).sort((a, b) => a.top - b.top)) {
+      const row = rows.at(-1);
+      if (row !== undefined && r.top + r.height / 2 < row.bottom) row.bottom = Math.max(row.bottom, r.bottom);
+      else rows.push({ top: r.top, bottom: r.bottom });
+    }
+    return rows;
+  };
+  const words = document.createTreeWalker(main, NodeFilter.SHOW_TEXT);
+  let first = Infinity;
+  while (words.nextNode()) {
+    const el = words.currentNode.parentElement;
+    if (words.currentNode.data.trim() === '' || el.closest(`${CONTROL}, label, legend, h1, h2, nav, .sections, .visually-hidden`) !== null || !shown(el) || !flows(el)) continue;
+    first = Math.min(first, box(el).top);
+  }
+  if (first === Infinity) return null;
+  const all = [...main.querySelectorAll(CONTROL)].filter((el) => shown(el) && flows(el) && el.closest('nav') === null);
+  const before = rowsOf(all.filter((el) => box(el).bottom <= first));
+  const used = before.length === 0 ? 0 : first - before[0].top;
+  const split = [...new Set(all.map((el) => el.parentElement))]
+    .map((group) => ({ group, items: [...group.children].filter((c) => shown(c) && c.matches(`${CONTROL}, .ui-split, .ui-menu`)) }))
+    .filter(({ group, items }) => items.length > 1 && getComputedStyle(group).flexWrap === 'wrap' && rowsOf(items).length > 1)
+    .map(({ group, items }) => `.${group.className.split(' ')[0]} (${items.length} en ${rowsOf(items).length} filas)`);
+  return { rows: before.length, used: Math.round(used), share: Math.round((used / innerHeight) * 100), split: [...new Set(split)] };
+}
 
 mkdirSync(out, { recursive: true });
 const app = await openApp({ size, scheme: one('scheme', 'light'), base: one('base', 'http://localhost:5199') });
@@ -50,6 +86,9 @@ try {
       const wide = document.documentElement.scrollWidth - document.documentElement.clientWidth;
       return { wide, keys: [...new Set(text.match(/\b[a-z]+(?:\.[a-zA-Z]+){2,}\b/g) ?? [])].filter((k) => !/\.(com|do|org|net|app)\b/.test(k)), broken: text.match(/\b(undefined|NaN|\[object Object\])\b/g) ?? [], tall: document.documentElement.scrollHeight };
     });
+    const crowd = await page.evaluate(crowding);
+    if (crowd !== null && (crowd.rows > 1 || crowd.share > 15)) notes.push(`${crowd.rows} filas de controles antes del contenido (${crowd.used}px, ${crowd.share} %)`);
+    if (crowd !== null && crowd.split.length > 0) notes.push(`botones partidos: ${crowd.split.join(', ')}`);
     if (seen.wide > 0) notes.push(`${seen.wide}px más ancho que la pantalla`);
     if (seen.keys.length > 0) notes.push(`sin traducir: ${seen.keys.slice(0, 5).join(', ')}`);
     if (seen.broken.length > 0) notes.push(`valor roto: ${seen.broken[0]}`);

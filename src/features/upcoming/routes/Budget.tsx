@@ -44,7 +44,7 @@ export function Component() {
   const header = (
     <PageHeader
       title={t('upcoming.budget')}
-      actions={
+      tools={
         <span className="up-month">
           <IconButton icon={ChevronLeft} label={t('upcoming.month.prev')} onClick={() => step(-1)} />
           <span aria-live="polite">{month.slice(0, 4) === current.slice(0, 4) ? name : `${name} ${month.slice(0, 4)}`}</span>

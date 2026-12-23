@@ -122,8 +122,8 @@
 .navbar li { min-inline-size: 0; }
 .navbar .navitem { block-size: 100%; }
 /* «Movimientos» cabe entero en los cinco sitios a 320 px */
-@container page (width < 480px) { .navbar .navitem .navitem__label { font-stretch: var(--wd-table); } }
-@container page (width < 375px) { .navbar .navitem .navitem__label { font-size: 0.75rem; font-stretch: var(--wd-tight); } }
+@container page (width < 30rem) { .navbar .navitem .navitem__label { font-stretch: var(--wd-table); } }
+@container page (width < 23.4375rem) { .navbar .navitem .navitem__label { font-size: 0.75rem; font-stretch: var(--wd-tight); } }
 
 /* ───────────────────────── Anotar ───────────────────────── */
 .anotar--float { position: fixed; z-index: var(--z-fab); inset: auto var(--gutter) calc(var(--nav-h) + var(--s-4) + env(safe-area-inset-bottom)) auto; view-transition-name: cuadra-fab; }
@@ -142,6 +142,11 @@
   .topbar::before { animation: topbar-tone linear both; animation-timeline: scroll(root); animation-range: 0 3rem; }
 }
 @keyframes topbar-tone { to { opacity: 1; } }
+/* Los botones de la pantalla: con icono, solo el icono; el nombre queda para el lector de pantalla */
+.topbar__actions { display: flex; align-items: center; margin-inline-start: auto; }
+.topbar__actions:empty { display: none; }
+.topbar__actions .ui-btn:has(.ui-btn__icon) { inline-size: var(--touch); block-size: var(--touch); padding: 0; background: none; color: var(--c-on-surface); }
+.topbar__actions .ui-btn:has(.ui-btn__icon) .ui-btn__label { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 /* Disparador del cambio de espacio */
 .ws-trigger {
@@ -209,7 +214,7 @@
 
 /* ───────────────────────── Riel ───────────────────────── */
 .rail, .inspector { display: none; }
-@container page (width >= 600px) {
+@container page (width >= 37.5rem) {
   .shell, .shell-center { --gutter: var(--s-6); }
   .shell { --topbar-h: 0px; --fab-space: 0px; --toast-bottom: 0px; --toolbar-bottom: 0px; }
   .topbar, .navbar, .anotar--float { display: none; }
@@ -235,7 +240,7 @@
   .rail__nav li[data-destination="settings"] { margin-block-start: auto; }
   .rail__foot { inline-size: 100%; }
 }
-@container page (width >= 1024px) {
+@container page (width >= 64rem) {
   .shell, .shell-center { --gutter: var(--s-8); }
   .rail__brand { display: flex; align-items: center; gap: var(--s-2); }
   .shell:not(.shell--root) > .shell-main { padding-block: var(--s-6) var(--s-16); }
@@ -277,14 +282,15 @@
 }
 
 /* ───────────────────────── Inspector (≥ 1280 px) ───────────────────────── */
-@container page (width >= 1280px) {
+@container page (width >= 80rem) {
   .shell[data-inspector]:not(.shell--root) { --content-end: var(--inspector-w); grid-template-columns: var(--rail-w) minmax(0, 1fr) var(--inspector-w); }
   .shell[data-inspector][data-rail="open"]:not(.shell--root) { grid-template-columns: var(--rail-w-open) minmax(0, 1fr) var(--inspector-w); }
   .shell[data-inspector] > .inspector { grid-area: 1 / 3; display: block; position: sticky; inset-block-start: 0; block-size: 100dvh; padding: var(--s-2) var(--s-2) var(--s-2) 0; }
 }
 .inspector__panel {
   display: flex; flex-direction: column; block-size: 100%; min-block-size: 0; overflow: hidden;
-  --sheet-bg: light-dark(var(--c-surface-container), var(--c-surface-container-low)); border-radius: var(--shape-xl); background: var(--sheet-bg);
+  --sheet-bg: light-dark(var(--c-surface-container), var(--c-surface-container-low));
+  border-radius: var(--shape-xl); background: var(--sheet-bg);
   animation: ui-fade-in var(--motion-effects) both;
 }
 .inspector__bar { flex: none; display: flex; align-items: center; gap: var(--s-2); min-block-size: 4rem; padding-inline: var(--s-5) var(--s-2); }
@@ -345,7 +351,7 @@
 
 /* ───────────────────────── Avisos ───────────────────────── */
 /* Un solo aviso a la vez en el teléfono: el último. Apilados tapaban el teclado y la lista. */
-@container page (width < 600px) { .ui-toasts__list > :not(:last-child) { display: none; } }
+@container page (width < 37.5rem) { .ui-toasts__list > :not(:last-child) { display: none; } }
 /* Dentro de una hoja van arriba, bajo la barra del título: abajo tapaban el botón principal y el teclado. */
 dialog[open] .ui-toasts { inset-block: calc(4rem + env(safe-area-inset-top)) auto; }
 

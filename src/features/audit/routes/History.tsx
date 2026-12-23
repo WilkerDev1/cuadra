@@ -80,7 +80,7 @@ export function Component() {
       return [
         historySheet(
           all,
-          { accounts: accounts.data ?? [], currency, amountHeader: t('export.amount'), actionLabel: (e) => t(`action.${e.action}`), change: ctx, emptyValue: t('empty.value') },
+          { accounts: accounts.data ?? [], currency, amountHeader: t('export.amount'), change: ctx, emptyValue: t('empty.value') },
           exportTranslate(tAll),
         ),
       ];

@@ -1,16 +1,16 @@
 // Cartera: qué se lee de cada cliente. Sin React: se prueba en portfolio.test.ts.
-import type { ClientRow, IsoDate } from '../../core';
+import { TX_TABLES } from '../../app/data/queryDefs';
+import type { ClientRow, IsoDate, TableName } from '../../core';
+
+/** De qué tablas sale lo que le falta a cada cliente: un cambio en cualquiera vuelve a leer la cartera. */
+export const CLIENT_TABLES: TableName[] = [
+  ...TX_TABLES, 'workspaces', 'questions', 'period_closings', 'statements', 'cash_counts', 'fiscal_profiles', 'filings', 'vouchers', 'voucher_links', 'settings',
+];
 
 /** El mes en que se trabaja: el que ya terminó. */
 export function workMonth(today: IsoDate): string {
   const [year, month] = [Number(today.slice(0, 4)), Number(today.slice(5, 7))];
   return month === 1 ? `${year - 1}-12` : `${year}-${String(month - 1).padStart(2, '0')}`;
-}
-
-/** «10 dic», y con el año solo si no es el de hoy. `date` es el formato de la app. */
-export function shortDate(iso: IsoDate, today: IsoDate, date: (iso: IsoDate) => string): string {
-  const year = iso.slice(0, 4);
-  return year === today.slice(0, 4) ? date(iso).replace(` ${year}`, '') : date(iso);
 }
 
 export type PendingPart = { key: 'receivedSince' | 'lastMovement'; date: IsoDate } | { key: 'empty' } | { key: 'questions' | 'unclassified' | 'receipts' | 'banks' | 'cash'; n: number };

@@ -1,9 +1,9 @@
 import { Download, FileDown, FileSpreadsheet, Printer, Share2, type LucideIcon } from 'lucide-react';
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import type { Sheet } from '../../core';
 import { useT } from '../../i18n';
-import { Menu, SplitButton, type ButtonSize, type MenuItem } from '../../ui';
+import { ActionsInBar, Menu, SplitButton, type ButtonSize, type MenuItem } from '../../ui';
 import { useUiStore } from '../state/uiStore';
 import { canShareFile, fileStem, saveFileOrWarn, shareFile } from './download';
 import { errorMessage } from './errorMessage';
@@ -46,7 +46,7 @@ export interface ExportButtonProps {
   source: ExportSource;
   variant?: 'filled' | 'secondary';
   size?: ButtonSize;
-  /** Un solo icono que abre todas las formas: para la línea del título en estrecho. */
+  /** Un solo icono que abre todas las formas: para la línea del título en estrecho. En la barra del teléfono, siempre. */
   bare?: boolean;
   /** Nada que exportar todavía. */
   disabled?: boolean;
@@ -115,11 +115,12 @@ export function useExport(source: ExportSource): Exporter {
 export function ExportButton({ source, variant = 'secondary', size = 'md', bare = false, disabled = false, className }: ExportButtonProps) {
   const t = useT('common');
   const tAll = useT();
+  const inBar = useContext(ActionsInBar);
   const exporter = useExport(source);
   const { main, rest, busy, run, print } = exporter;
   return (
     <>
-      {bare ? (
+      {bare || inBar ? (
         <Menu label={t('export.menu')} icon={Download} items={exportItems(exporter, tAll).map((x) => ({ ...x, disabled: busy || disabled }))} {...(className === undefined ? {} : { className })} />
       ) : (
         <SplitButton

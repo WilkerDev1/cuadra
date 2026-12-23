@@ -8,17 +8,14 @@ import { useToday } from '../../../app/state/day';
 import { useGo } from '../../../app/registry/navigation';
 import { PurgeDialog, settingsHome } from '../../../app/settings';
 import { useUiStore } from '../../../app/state/uiStore';
-import { TX_TABLES } from '../../../app/data/queryDefs';
-import type { TableName, WorkspaceSummary } from '../../../core';
+import type { WorkspaceSummary } from '../../../core';
 import { useT } from '../../../i18n';
 import { Banner, BootScreen, Button, EmptyState, Input, Segmented, Skeleton, Wordmark, type MenuItem } from '../../../ui';
 import { ActiveRow, ArchivedRow } from '../components/WorkspaceRow';
 import { Portfolio } from '../components/Portfolio';
 import { filterAndSort, resolveRoot, showsTools, splitWorkspaces, type WorkspaceSort } from '../logic';
-import { workMonth } from '../portfolio';
+import { CLIENT_TABLES, workMonth } from '../portfolio';
 import '../workspaces.css';
-
-const CLIENT_TABLES: TableName[] = [...TX_TABLES, 'workspaces', 'questions', 'period_closings', 'statements', 'fiscal_profiles', 'filings', 'vouchers', 'voucher_links', 'settings'];
 
 /**
  * ¿Es esta la primera entrada de la sesión (se acaba de abrir la app en `/`)? React Router marca con `idx: 0` el
