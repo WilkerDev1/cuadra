@@ -111,7 +111,7 @@ export default {
   'common.entity.closing': 'Cierre',
   'common.entity.batch': 'Lote',
   'common.picker.accountCreated': 'Cuenta «{name}» creada',
-  'common.picker.optionCreated': '«{name}» creada',
+  'common.picker.optionCreated': 'Se añadió «{name}»',
   'common.picker.inactive': '{name} (inactiva)',
   'common.export.more': 'Otras formas de exportar',
   'common.export.saved': 'Guardado: {name}',
