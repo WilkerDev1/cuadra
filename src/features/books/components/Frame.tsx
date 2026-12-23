@@ -7,7 +7,7 @@ import { useWorkspace, useWorkspaceId } from '../../../app/data/hooks';
 import { ANALYSIS_PRESETS, useAnalysisPeriod } from '../../../app/data/period';
 import { atLeast, useBreakpoint } from '../../../app/state/breakpoint';
 import { useToday } from '../../../app/state/day';
-import type { Sheet, TrialBalance } from '../../../core';
+import { cashEnd, type Sheet, type TrialBalance } from '../../../core';
 import { useT } from '../../../i18n';
 import { Banner, Button, EmptyState, PageHeader, PeriodPicker, Select } from '../../../ui';
 import { booksDefs, rangeText, useBook, type Range } from '../data';
@@ -135,7 +135,7 @@ export function useBookSource(name: string, range: Range): (sheets: () => Promis
   const ws = useWorkspaceId();
   const today = useToday();
   const space = useWorkspace().data?.name ?? '';
-  const full = `${name} ${space} ${rangeText(range.from, range.to)}`;
+  const full = `${name} ${space} ${rangeText(range.from, cashEnd(range, today)!)}`;
   return (sheets, paper, trial) => ({
     name: full,
     sheets,

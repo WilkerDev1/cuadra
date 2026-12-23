@@ -21,8 +21,8 @@ export interface Range {
   from: IsoDate | null;
   to: IsoDate;
 }
-/** «2026», «noviembre 2026» o «hasta el 30 jun 2026». */
-export const rangeText = (from: IsoDate | null, to: IsoDate): string => periodText(from === null || from <= EVER ? null : from, to);
+/** «2026», «noviembre 2026», «1–23 dic 2026» o «hasta el 30 jun 2026». Con `today`, sin el año si es este. */
+export const rangeText = (from: IsoDate | null, to: IsoDate, today?: IsoDate): string => periodText(from === null || from <= EVER ? null : from, to, today);
 export const asOfText = (date: IsoDate): string => t('books.asOf', { date: formatDate(date) });
 
 /** Comparar necesita un principio. Sin él, solo la cifra de ahora. */

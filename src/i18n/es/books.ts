@@ -130,6 +130,10 @@ export default {
   'books.hero.more': '{amount} más que en {before}',
   'books.hero.less': '{amount} menos que en {before}',
   'books.hero.same': 'Igual que en {before}',
+  'books.hero.period': '{label} · {period}',
+  'books.hero.until.more': '{amount} más que al {date}',
+  'books.hero.until.less': '{amount} menos que al {date}',
+  'books.hero.until.same': 'Igual que al {date}',
 
   'books.verdict.yes': 'Cuadra',
   'books.verdict.balance': 'Lo que hay es igual a lo que se debe más el patrimonio.',

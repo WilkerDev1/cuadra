@@ -11,6 +11,8 @@ export interface MoneyNotesProps {
   /** Lo que queda en cuentas archivadas, que no está en el total. */
   archivedMinor?: Minor;
   currency?: Currency;
+  /** `parens` en los informes: los negativos, como en sus tablas. */
+  notation?: 'sign' | 'parens';
   onForest?: boolean;
   className?: string;
 }
@@ -19,12 +21,12 @@ export interface MoneyNotesProps {
  * Letra pequeña bajo un saldo. El saldo es siempre lo que hay hoy; aquí va, solo si difiere, en cuánto queda con lo
  * ya fechado y cuánto hay fuera, en cuentas archivadas. Sin nada que decir no pinta nada.
  */
-export function MoneyNotes({ todayMinor, scheduledMinor = 0, archivedMinor = 0, currency, onForest, className }: MoneyNotesProps) {
+export function MoneyNotes({ todayMinor, scheduledMinor = 0, archivedMinor = 0, currency, notation = 'sign', onForest, className }: MoneyNotesProps) {
   const t = useT();
   if (scheduledMinor === 0 && archivedMinor === 0) return null;
   const line = (label: string, minor: Minor) => (
     <span className="ui-money-notes__line">
-      <span>{label}</span> <AmountText minor={minor} size="row" neutral {...(currency === undefined ? {} : { currency })} {...(onForest === true ? { onForest } : {})} />
+      <span>{label}</span> <AmountText minor={minor} size="row" notation={notation} neutral {...(currency === undefined ? {} : { currency })} {...(onForest === true ? { onForest } : {})} />
     </span>
   );
   return (
