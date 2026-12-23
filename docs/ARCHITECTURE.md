@@ -2150,7 +2150,7 @@ export interface InvoicesService {
 
 ---
 
-### 3.12 El contador y su cliente (0.2)
+### 3.15 El contador y su cliente (0.2)
 
 El libro bueno es siempre el del cliente. El contador trabaja sobre una copia y devuelve propuestas; dos libros nunca se funden.
 

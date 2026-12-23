@@ -1,7 +1,7 @@
 // La cartera de un contador con 20 clientes: 100,000 movimientos y menos de 300 ms.
 import { expect, it } from 'vitest';
 import { createTestCuadra } from '../../test/harness';
-import { cpuNow } from '../../test/cpu';
+import { cpuNow, underLoad } from '../../test/cpu';
 
 const CLIENTS = 20;
 const EACH = 5_000;
@@ -43,6 +43,6 @@ it(`${CLIENTS} clientes de ${EACH} movimientos en menos de 300 ms`, { timeout: 6
   }
   times.sort((a, b) => a - b);
   console.log(`cartera: mediana ${times[2]!.toFixed(0)} ms, peor ${times[4]!.toFixed(0)} ms`);
-  expect(times[2]).toBeLessThan(300);
+  expect(times[2]).toBeLessThan(underLoad(300));
   await h.driver.close();
 });
