@@ -1,0 +1,123 @@
+// Navegación: barra inferior y «Más» en el móvil, riel en el escritorio, pestañas de sección, Anotar, búsqueda y cambio
+// de espacio. Todo a dos toques como mucho, y las rutas de siempre siguen llevando a su pantalla.
+import type { Page } from '@playwright/test';
+import { expect, go, test } from './fixtures';
+
+const primary = (page: Page) => page.getByRole('navigation', { name: 'Principal' }).filter({ visible: true });
+const h1 = (page: Page, name: string | RegExp) => page.getByRole('heading', { level: 1, name });
+const noSideScroll = async (page: Page) =>
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 'desborde horizontal').toBeLessThanOrEqual(0);
+
+test('cada destino está a un toque y dice dónde estás', async ({ page, colmado, mobile }) => {
+  const nav = primary(page);
+  await expect(nav.getByRole('link', { name: 'Inicio' })).toHaveAttribute('aria-current', 'page');
+  await nav.getByRole('link', { name: 'Movimientos' }).click();
+  await expect(h1(page, 'Movimientos')).toBeAttached();
+  await expect(nav.getByRole('link', { name: 'Movimientos' })).toHaveAttribute('aria-current', 'page');
+  await expect(nav.getByRole('link', { name: 'Inicio' })).not.toHaveAttribute('aria-current', 'page');
+  await nav.getByRole('link', { name: 'Cuentas' }).click();
+  await expect(h1(page, 'Cuentas')).toBeVisible();
+
+  const names = await nav.getByRole('link').allInnerTexts();
+  if (mobile) {
+    expect(names.length).toBeLessThanOrEqual(5);
+    // El resto, a dos toques: «Más» y la pantalla. La barra sigue ahí en las páginas que no son del espacio.
+    await nav.getByRole('link', { name: 'Más' }).click();
+    await page.getByRole('main').getByRole('link', { name: 'Respaldo' }).click();
+    await expect(h1(page, 'Respaldo')).toBeVisible();
+    await expect(primary(page).getByRole('link', { name: 'Más' })).toHaveAttribute('aria-current', 'true');
+    await primary(page).getByRole('link', { name: 'Más' }).click();
+    await page.getByRole('main').locator('a[href$="/historial"]').click();
+    await expect(h1(page, 'Historial')).toBeAttached();
+  } else {
+    expect(names.map((n) => n.trim())).toEqual(expect.arrayContaining(['Inicio', 'Movimientos', 'Análisis', 'Cuentas', 'Control', 'Ajustes']));
+    await nav.getByRole('link', { name: 'Ajustes' }).click();
+    await page.getByRole('main').getByRole('link', { name: 'Respaldo' }).click();
+    await expect(h1(page, 'Respaldo')).toBeVisible();
+    await expect(primary(page).getByRole('link', { name: 'Ajustes' })).toHaveAttribute('aria-current', 'page');
+  }
+  await primary(page).getByRole('link', { name: 'Inicio' }).click();
+  await expect(page).toHaveURL(new RegExp(`/e/${colmado}$`));
+});
+
+test('las pantallas de un destino son pestañas y el detalle no las lleva', async ({ page, colmado }) => {
+  await go(page, `/e/${colmado}/movimientos`);
+  const tabs = page.getByRole('navigation', { name: 'Pantallas de Movimientos' });
+  await expect(tabs.getByRole('link', { name: 'Movimientos' })).toHaveAttribute('aria-current', 'page');
+  await tabs.getByRole('link', { name: 'Lotes' }).click();
+  await expect(tabs.getByRole('link', { name: 'Lotes' })).toHaveAttribute('aria-current', 'page');
+  await expect(primary(page).getByRole('link', { name: 'Movimientos' })).toHaveAttribute('aria-current', 'page');
+  await tabs.getByRole('link', { name: 'Captura' }).click();
+  await expect(page).toHaveURL(/\/captura$/);
+  await page.goBack();
+  await expect(page).toHaveURL(/\/lotes$/);
+  await page.getByRole('main').locator('a[href*="/lotes/"]').first().click();
+  await expect(page).toHaveURL(/\/lotes\/[\w-]+$/);
+  await expect(tabs).toBeHidden();
+  await expect(h1(page, /./)).toBeVisible();
+});
+
+test('Anotar abre el formulario; su menú, las demás formas', async ({ page, colmado, mobile }) => {
+  const anotar = page.getByRole('button', { name: 'Anotar', exact: true });
+  await anotar.click();
+  await expect(page).toHaveURL(/\/nuevo\?tipo=/);
+  await go(page, `/e/${colmado}/cuentas`);
+  await expect(h1(page, 'Cuentas')).toBeVisible();
+  if (mobile) await anotar.dispatchEvent('contextmenu');
+  else await page.keyboard.press('n');
+  const menu = page.getByRole('menu');
+  await expect(menu.getByRole('menuitem')).toHaveCount(4);
+  await expect(menu.getByRole('menuitem').first()).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeHidden();
+  await expect(anotar).toBeVisible();
+});
+
+test('buscar lleva a cualquier pantalla y cambiar de espacio conserva el marco', async ({ page, colmado, mobile }) => {
+  if (mobile) await page.getByRole('button', { name: 'Buscar' }).click();
+  else await page.keyboard.press('Control+k');
+  await page.getByRole('combobox', { name: /^Buscar una pantalla/ }).fill('histor');
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/\/historial$/);
+
+  await page.getByRole('button', { name: /^Cambiar de espacio/ }).click();
+  await page.getByRole('link', { name: /^Mis finanzas/ }).click();
+  await expect(h1(page, /Mis finanzas/)).toBeVisible();
+  expect(page.url()).not.toContain(colmado);
+  await expect(primary(page).getByRole('link', { name: 'Inicio' })).toHaveAttribute('aria-current', 'page');
+});
+
+test('el marco cabe en pantallas pequeñas', async ({ page, colmado, mobile }) => {
+  if (mobile) {
+    await page.setViewportSize({ width: 320, height: 640 });
+    for (const path of ['movimientos', 'resumen', 'mas']) {
+      await go(page, `/e/${colmado}/${path}`);
+      await expect(h1(page, /./)).toBeAttached();
+      await noSideScroll(page);
+    }
+    const cut = await primary(page).locator('.navitem__label').evaluateAll((els) => els.filter((e) => e.scrollWidth > e.clientWidth).map((e) => e.textContent));
+    expect(cut, 'nombres cortados en la barra').toEqual([]);
+    return;
+  }
+  // El riel entero, sin cortar nada, en un portátil bajo.
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await expect(primary(page).getByRole('link', { name: 'Ajustes' })).toBeInViewport({ ratio: 1 });
+  await expect(page.locator('.rail').getByRole('button', { name: /^Buscar/ })).toBeInViewport({ ratio: 1 });
+  expect(await page.locator('.rail__nav').evaluate((e) => e.scrollHeight - e.clientHeight)).toBeLessThanOrEqual(0);
+  // Plegado se recuerda.
+  await page.getByRole('button', { name: 'Plegar el menú' }).click();
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Abrir el menú' })).toHaveAttribute('aria-expanded', 'false');
+  await expect(primary(page).getByRole('link', { name: 'Movimientos' })).toBeVisible();
+});
+
+test('las rutas de siempre siguen llevando a su pantalla', async ({ page, colmado }) => {
+  const routes: ReadonlyArray<readonly [string, RegExp]> = [
+    ['captura', /Captura/], ['lotes', /Lotes/], ['resumen', /Resumen/], ['informes', /Informes/], ['historial', /Historial/],
+    ['ajustes', /Ajustes/], ['ajustes/campos', /Campos/], ['ajustes/vistas', /Vistas/], ['importar', /Importar/],
+  ];
+  for (const [path, title] of routes) {
+    await go(page, `/e/${colmado}/${path}`);
+    await expect(h1(page, title), path).toBeAttached();
+  }
+});
