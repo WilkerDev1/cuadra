@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { saveFile, saveTextFile, setNativeSaver } from './download';
+import { useUiStore } from '../state/uiStore';
+import { saveFile, saveFileOrWarn, saveTextFile, setNativeSaver } from './download';
 
 afterEach(() => setNativeSaver(null));
 
@@ -17,5 +18,12 @@ describe('saveFile con el diálogo nativo (Tauri)', () => {
   it('devuelve cancelled si se cierra el diálogo sin guardar', async () => {
     setNativeSaver(async () => null);
     expect(await saveFile(new Blob(['x']), 'b.json')).toBe('cancelled');
+  });
+
+  it('un fallo de escritura avisa y no cuenta como guardado', async () => {
+    setNativeSaver(async () => Promise.reject(new Error('disco lleno')));
+    await expect(saveFile(new Blob(['x']), 'c.csv')).rejects.toThrow('disco lleno');
+    expect(await saveFileOrWarn(new Blob(['x']), 'c.csv')).toBe('cancelled');
+    expect(useUiStore.getState().toasts.at(-1)).toMatchObject({ message: 'common.saveFailed', params: { name: 'c.csv' }, tone: 'warn' });
   });
 });

@@ -19,6 +19,7 @@ export default {
   'common.update.later': 'Más tarde',
   'common.error.unknown': 'Algo salió mal y no se pudo completar. Tus datos no se tocaron.',
   'common.error.toast': '{message}',
+  'common.saveFailed': 'No se pudo guardar «{name}».',
   'common.theme.label': 'Apariencia',
   'common.theme.system': 'Sistema',
   'common.theme.light': 'Claro',

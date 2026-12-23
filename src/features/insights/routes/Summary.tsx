@@ -71,7 +71,7 @@ import {
   type SummaryState,
 } from '../model/state';
 import '../insights.css';
-import { saveFile } from '../../../app/data/download';
+import { saveFileOrWarn } from '../../../app/data/download';
 
 type Dimension = Field & { groupable: boolean; filterable: boolean };
 type NameDialog = { mode: 'save' | 'rename'; name: string; error: string | null } | null;
@@ -310,7 +310,7 @@ export function Component() {
       ...(prevGroups === null ? {} : { compare: { header: `${t('insights.table.previous')} (${measureLabel(state.measure)})`, points, money: state.measure !== 'count' } }),
     });
     const blob = new Blob(['﻿', sheetToCsv(sheet)], { type: 'text/csv;charset=utf-8' });
-    void saveFile(blob, csvFileName(title, today)).then((outcome) => {
+    void saveFileOrWarn(blob, csvFileName(title, today)).then((outcome) => {
       if (outcome === 'saved') toast('insights.export.done');
     });
   };
