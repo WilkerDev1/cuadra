@@ -1,74 +1,113 @@
-// Lista de libro virtualizada (ventana completa: la página es quien hace scroll). Móvil: filas por día con
-// cabecera pegada y acciones al deslizar. Escritorio: tabla densa con columnas de campos y subtotales por día.
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
-import { Link } from 'react-router';
-import { defaultRangeExtractor, useWindowVirtualizer, type Range } from '@tanstack/react-virtual';
-import type { Field, Id, TransactionRow, TxFilter } from '../../../core';
-import { useInfiniteTransactions, useTotals, useWorkspaceId } from '../../../app/data/hooks';
-import { useGo } from '../../../app/registry/navigation';
+// Los movimientos de un filtro: su total y sus filas, por día. En pantallas estrechas, una lista con acciones al
+// deslizar (`LedgerRows`); a lo ancho, una tabla (`LedgerTable`). Se pueden marcar varias y cambiarlas juntas.
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import type { Id, TransactionRow, TxFilter } from '../../../core';
+import { errorMessage } from '../../../app/data/errorMessage';
+import { useInfiniteTransactions, useWorkspaceId } from '../../../app/data/hooks';
 import { useMomentIn } from '../../../app/moments';
-import { useToday } from '../../../app/state/day';
+import { useOpenDetail } from '../../../app/registry/inspector';
+import { useGo } from '../../../app/registry/navigation';
+import { atLeast, useBreakpoint } from '../../../app/state/breakpoint';
 import { useListKeys } from '../../../app/state/useListKeys';
 import { useSelection, type Selection } from '../../../app/state/useSelection';
-import { atLeast, useBreakpoint } from '../../../app/state/breakpoint';
-import { errorMessage } from '../../../app/data/errorMessage';
-import { useChangeContext } from '../../../app/record/ChangeHistory';
 import { useT } from '../../../i18n';
-import { formatDate, getLocale } from '../../../i18n/format';
-import { AmountText, Banner, Button, EmptyState, ListRow, RowMark, Skeleton, cx, useAmountString } from '../../../ui';
-import { activeDayIndex, collapseTransfers, groupByDay, padSeq, type DayItem, type LedgerItem } from '../logic/days';
-import { isDateLimited } from '../logic/filterChips';
+import { Banner, Button, Skeleton } from '../../../ui';
 import { useCurrency, useLookups } from '../data';
-import { dayHeader } from './format';
-import { fieldText, RowAmount, useRowActions, useRowText, type RowCtx } from './rowParts';
-import { useVoid } from './useVoid';
+import { collapseTransfers, groupByDay, withParts, type LedgerItem } from '../logic/days';
+import { rowItems } from '../logic/select';
+import { EmptyLedger } from './EmptyLedger';
+import type { FilterSection } from './FilterSheet';
+import { LedgerRows } from './LedgerRows';
+import { LedgerTable } from './LedgerTable';
+import { ListTools } from './ListTools';
 import { useMarked } from './Marked';
+import type { RowCtx } from './rowParts';
 import { TotalsBar } from './TotalsBar';
+import { useVoid } from './useVoid';
 
 const PAGE = 200;
+/** Desde cuántos rem es una tabla. */
+const TABLE_MIN = 40;
 
 export interface LedgerViewProps {
   filter: TxFilter;
-  /** Estado vacío cuando no hay filtros (primer uso) o con filtros (sin resultados). */
+  /** Hay algo que quitar: sin movimientos se ofrece quitarlo, no anotar el primero. */
   filtered: boolean;
   onClearFilters?: () => void;
   /** Quita solo el límite de fechas (conserva los demás filtros). Sin él no se ofrece. */
   onAllDates?: () => void;
   /** Muestra la barra de totales del filtro. */
   totals?: boolean;
+  /** Tocar «Entró» o «Salió» deja solo eso, y tocarlo otra vez lo quita. */
+  onFilter?: (filter: TxFilter) => void;
+  /** Abre los filtros por uno: las cabeceras de la tabla. */
+  onFilterBy?: (section: FilterSection) => void;
   emptyMessage?: string;
 }
 
-export function LedgerView({ filter, filtered, onClearFilters, onAllDates, totals = true, emptyMessage }: LedgerViewProps) {
+/** Lo que necesitan la lista y la tabla. */
+export interface LedgerListProps {
+  items: readonly LedgerItem[];
+  ids: readonly Id[];
+  ctx: RowCtx;
+  /** La fila que se acaba de anotar. */
+  entering: Id | null;
+  selection: Selection;
+  keys: { ref: RefObject<HTMLElement | null>; scrollTo: RefObject<(index: number) => void> };
+  openParts: ReadonlySet<Id>;
+  onToggleParts: (id: Id) => void;
+  onOpen: (row: TransactionRow) => void;
+  onEnd: () => void;
+}
+
+export function LedgerView({ filter, filtered, onClearFilters, onAllDates, totals = true, onFilter, onFilterBy, emptyMessage }: LedgerViewProps) {
   const t = useT();
   const ws = useWorkspaceId();
   const go = useGo();
   const currency = useCurrency();
   const { accounts, fields } = useLookups();
-  const wide = atLeast(useBreakpoint(), 'expanded');
+  // Tabla solo si cabe: con la ficha al lado o la letra grande puede no llegar.
+  const [box, width] = useWidthRem();
+  const wide = atLeast(useBreakpoint(), 'expanded') && width >= TABLE_MIN;
   const query = useInfiniteTransactions(filter, { limit: PAGE });
   const { askVoid, voidDialog } = useVoid();
+  const beside = useOpenDetail() !== null;
 
-  const single = filter.accountIds?.length === 1;
   const rows = useMemo(() => collapseTransfers(query.data?.pages.flatMap((p) => p.items) ?? [], filter.accountIds), [query.data, filter.accountIds]);
-  const items = useMemo(() => groupByDay(rows, { hasMore: query.hasNextPage }), [rows, query.hasNextPage]);
-  const entering = useEntering(rows);
-  const firstPage = query.data?.pages[0];
-  const ctx: RowCtx = { accounts, fields, currency, singleAccount: single };
-
   // Solo lo que se ve: un día a medias por la paginación todavía no está en la lista.
-  const shown = useMemo(() => items.flatMap((it) => (it.type === 'row' ? [it.row] : [])), [items]);
-  const ids = useMemo(() => shown.map((r) => r.id), [shown]);
-  const total = firstPage?.totals.count ?? ids.length;
-  const selection = useSelection(ids, { total: Math.max(total, ids.length), resetKey: JSON.stringify(filter) });
-  const marked = useMarked({ filter, items, selection, netMinor: firstPage?.totals.netMinor ?? 0, onVoid: (x) => void askVoid(x) });
+  const days = useMemo(() => groupByDay(rows, { hasMore: query.hasNextPage }), [rows, query.hasNextPage]);
+  const [openParts, setOpenParts] = useState<ReadonlySet<Id>>(() => new Set());
+  const items = useMemo(() => withParts(days, openParts), [days, openParts]);
+  const ids = useMemo(() => rowItems(days).map((it) => it.row.id), [days]);
+  const first = query.data?.pages[0];
+  const total = Math.max(first?.totals.count ?? 0, ids.length);
+  const selection = useSelection(ids, { total, resetKey: JSON.stringify(filter) });
   useStaleMarks(selection, ids, total);
+  const marked = useMarked({ filter, items: days, selection, netMinor: first?.totals.netMinor ?? 0, onVoid: (x) => void askVoid(x) });
 
+  const open = useCallback((row: { id: Id }, options?: { replace: boolean }) => go(`/e/${ws}/movimientos/${row.id}`, options), [go, ws]);
+  const scrollTo = useRef<(index: number) => void>(() => undefined);
+  const { ref } = useListKeys<HTMLElement>({
+    rows: ids,
+    selection,
+    actions: marked.keys,
+    scrollTo: (i) => scrollTo.current(items.findIndex((it) => it.type === 'row' && it.row.id === ids[i])),
+    // Con la ficha al lado, `J` y `K` la van cambiando.
+    ...(beside ? { onMove: (id) => open({ id }, { replace: true }) } : {}),
+  });
+  const { hasNextPage, isFetchingNextPage, fetchNextPage } = query;
   const more = useCallback(() => {
-    if (query.hasNextPage && !query.isFetchingNextPage) void query.fetchNextPage();
-  }, [query]);
+    if (hasNextPage && !isFetchingNextPage) void fetchNextPage();
+  }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
+  const toggleParts = useCallback((id: Id) => setOpenParts((now) => (now.has(id) ? new Set([...now].filter((x) => x !== id)) : new Set([...now, id]))), []);
+  const entering = useEntering(rows);
 
-  if (query.isPending) return <Skeleton rows={8} />;
+  if (query.isPending)
+    return (
+      <div ref={box}>
+        <Skeleton rows={8} />
+      </div>
+    );
   if (query.isError)
     return (
       <Banner tone="warn" title={t('ledger.error.load')} action={<Button onClick={() => void query.refetch()}>{t('ledger.retry')}</Button>}>
@@ -76,31 +115,58 @@ export function LedgerView({ filter, filtered, onClearFilters, onAllDates, total
       </Banner>
     );
 
-  const open = (row: TransactionRow) => go(`/e/${ws}/movimientos/${row.id}`);
-  const list =
-    items.length === 0 ? (
-      <EmptyLedger
-        filter={filter}
-        filtered={filtered}
-        message={emptyMessage ?? t('ledger.empty.first')}
-        {...(onClearFilters === undefined ? {} : { onClearFilters })}
-        {...(onAllDates === undefined ? {} : { onAllDates })}
-      />
-    ) : wide ? (
-      <LedgerTable items={items} ctx={ctx} fields={fields} entering={entering} selection={selection} ids={ids} bulk={marked.keys} onOpen={open} onEnd={more} />
-    ) : (
-      <LedgerRows items={items} ctx={ctx} entering={entering} selection={selection} ids={ids} bulk={marked.keys} onOpen={open} onEnd={more} onVoid={(r) => void askVoid({ id: r.id, label: r.description })} />
-    );
-
+  const list: LedgerListProps = {
+    items,
+    ids,
+    ctx: { accounts, fields, currency, singleAccount: filter.accountIds?.length === 1 },
+    entering,
+    selection,
+    keys: { ref, scrollTo },
+    openParts,
+    onToggleParts: toggleParts,
+    onOpen: open,
+    onEnd: more,
+  };
   return (
-    <div className="lg-view">
-      {totals && firstPage !== undefined ? <TotalsBar cash={firstPage.cash} totals={firstPage.totals} currency={currency} /> : null}
-      {list}
-      {query.isFetchingNextPage ? <p className="lg-more">{t('ledger.loadingMore')}</p> : null}
+    <div ref={box} className="lg-view">
+      {items.length === 0 ? null : (
+        <div className="lg-over">
+          {totals && first !== undefined ? <TotalsBar cash={first.cash} totals={first.totals} currency={currency} filter={filter} {...(onFilter === undefined ? {} : { onFilter })} /> : null}
+          <ListTools selection={selection} columns={wide} />
+        </div>
+      )}
+      {items.length === 0 ? (
+        <EmptyLedger
+          filter={filter}
+          filtered={filtered}
+          message={emptyMessage ?? t('ledger.empty.first')}
+          {...(onClearFilters === undefined ? {} : { onClearFilters })}
+          {...(onAllDates === undefined ? {} : { onAllDates })}
+        />
+      ) : wide ? (
+        <LedgerTable {...list} width={width} {...(onFilterBy === undefined ? {} : { onFilter: onFilterBy })} />
+      ) : (
+        <LedgerRows {...list} onVoid={(r) => void askVoid({ id: r.id, label: r.description })} />
+      )}
+      {isFetchingNextPage ? <p className="lg-more">{t('ledger.loadingMore')}</p> : null}
       {voidDialog}
       {marked.bar}
     </div>
   );
+}
+
+/** Lo que mide de ancho un elemento, en rem: cuenta el panel abierto y el texto grande. */
+function useWidthRem(): [(el: HTMLElement | null) => (() => void) | undefined, number] {
+  const [width, setWidth] = useState(0);
+  const ref = useCallback((el: HTMLElement | null) => {
+    if (el === null) return undefined;
+    const read = () => setWidth(Math.floor(el.clientWidth / parseFloat(getComputedStyle(document.documentElement).fontSize)));
+    read();
+    const watch = new ResizeObserver(read);
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, []);
+  return [ref, width];
 }
 
 /** Tras un cambio, una fila marcada puede salir del filtro («sin categoría»): entonces no queda nada marcado a ciegas. */
@@ -115,392 +181,9 @@ function useStaleMarks(selection: Selection, ids: readonly Id[], total: number) 
   }, [gone, clear, total]);
 }
 
-/** Teclas y marcas de la lista, igual en filas que en tabla. */
-function useLedgerKeys(items: readonly LedgerItem[], ids: readonly Id[], selection: Selection, bulk: ReturnType<typeof useMarked>['keys'], scrollTo: (index: number) => void) {
-  return useListKeys({
-    rows: ids,
-    selection,
-    actions: bulk,
-    scrollTo: (i) => scrollTo(items.findIndex((it) => it.type === 'row' && it.row.id === ids[i])),
-  });
-}
-
 /** La fila que se acaba de anotar, o `null`. De una transferencia se ve un solo lado, y puede ser cualquiera de los dos. */
 function useEntering(rows: readonly TransactionRow[]): Id | null {
   const ids = useMemo(() => new Set(rows.flatMap((r) => (r.counterpart === null ? [r.id] : [r.id, r.counterpart.transactionId]))), [rows]);
   const saved = useMomentIn('record_saved', ids);
   return saved === null ? null : (rows.find((r) => r.id === saved || r.counterpart?.transactionId === saved)?.id ?? null);
-}
-
-// ── Lista vacía ──────────────────────────────────────────────────────────────────────
-
-/**
- * Nada que enseñar. Antes de decir «aquí van tus movimientos» se mira si los hay en otras fechas: con el mes en curso
- * vacío (día 1, o recién importado un extracto del mes pasado) el libro parecía haber perdido los datos.
- */
-function EmptyLedger({
-  filter,
-  filtered,
-  message,
-  onClearFilters,
-  onAllDates,
-}: {
-  filter: TxFilter;
-  filtered: boolean;
-  message: string;
-  onClearFilters?: () => void;
-  onAllDates?: () => void;
-}) {
-  const t = useT();
-  const ws = useWorkspaceId();
-  const go = useGo();
-  const everywhere = useTotals({ ...filter, period: { preset: 'all' } });
-  const elsewhere = onAllDates !== undefined && isDateLimited(filter) ? everywhere : null;
-
-  if (elsewhere !== null && elsewhere.isPending) return <Skeleton rows={3} />;
-  const others = elsewhere?.data?.count ?? 0;
-  if (others > 0 && onAllDates !== undefined)
-    return (
-      <EmptyState
-        variant="no-results"
-        message={t('ledger.empty.otherDates', { n: others })}
-        action={<Button onClick={onAllDates}>{t('ledger.empty.allDates')}</Button>}
-      />
-    );
-  if (filtered)
-    return (
-      <EmptyState
-        variant="no-results"
-        message={t('ledger.empty.filtered')}
-        {...(onClearFilters === undefined ? {} : { action: <Button onClick={onClearFilters}>{t('ledger.filter.clear')}</Button> })}
-      />
-    );
-  return (
-    <EmptyState
-      message={message}
-      action={
-        <Button variant="secondary" onClick={() => go(`/e/${ws}/nuevo`)}>
-          {t('ledger.empty.firstAction')}
-        </Button>
-      }
-    />
-  );
-}
-
-// ── Virtualizador de ventana con margen de scroll medido ─────────────────────────────────
-
-function useScrollMargin(ref: RefObject<HTMLElement | null>): number {
-  const [margin, setMargin] = useState(0);
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (el === null) return;
-    const measure = () => {
-      const top = el.getBoundingClientRect().top + window.scrollY;
-      setMargin((m) => (Math.abs(m - top) < 1 ? m : top));
-    };
-    measure();
-    const ro = new ResizeObserver(measure);
-    ro.observe(document.body);
-    if (el.parentElement !== null) ro.observe(el.parentElement);
-    return () => ro.disconnect();
-  }, [ref]);
-  return margin;
-}
-
-function useLedgerVirtualizer(items: LedgerItem[], opts: { margin: number; estimate: number; sticky: boolean; onEnd: () => void }) {
-  const dayIndexes = useMemo(() => items.flatMap((it, i) => (it.type === 'day' ? [i] : [])), [items]);
-  const active = useRef<number | null>(null);
-  const rangeExtractor = useCallback(
-    (range: Range) => {
-      if (!opts.sticky) return defaultRangeExtractor(range);
-      active.current = activeDayIndex(items, dayIndexes, range.startIndex);
-      const next = new Set([...(active.current === null ? [] : [active.current]), ...defaultRangeExtractor(range)]);
-      return [...next].sort((a, b) => a - b);
-    },
-    [items, dayIndexes, opts.sticky],
-  );
-  const v = useWindowVirtualizer({
-    count: items.length,
-    estimateSize: (i) => (items[i]?.type === 'day' ? opts.estimate : opts.estimate),
-    overscan: 10,
-    scrollMargin: opts.margin,
-    rangeExtractor,
-    getItemKey: (i) => items[i]?.key ?? i,
-  });
-  const virtual = v.getVirtualItems();
-  const last = virtual.at(-1)?.index ?? -1;
-  const { onEnd } = opts;
-  useEffect(() => {
-    if (last >= items.length - 20) onEnd();
-  }, [last, items.length, onEnd]);
-  return { v, virtual, active };
-}
-
-/** Alto de `--fila` en píxeles (cambia con `pointer: fine`). */
-function useRowPx(): number {
-  const [px, setPx] = useState(56);
-  useLayoutEffect(() => {
-    const probe = document.createElement('div');
-    probe.style.blockSize = 'var(--fila)';
-    probe.style.position = 'absolute';
-    probe.style.visibility = 'hidden';
-    document.body.append(probe);
-    setPx(probe.getBoundingClientRect().height || 56);
-    probe.remove();
-  }, []);
-  return px;
-}
-
-function DayTotal({ day, currency }: { day: DayItem; currency: RowCtx['currency'] }) {
-  const t = useT();
-  // Un día con solo transferencias o saldos iniciales no tiene neto que mostrar.
-  if (day.inMinor === 0 && day.outMinor === 0) return null;
-  return (
-    <span className="lg-daytotal">
-      <span className="lg-daytotal__label">{t('ledger.day.net')}</span>
-      <AmountText minor={Math.abs(day.netMinor)} kind={day.netMinor < 0 ? 'expense' : 'income'} currency={currency} />
-    </span>
-  );
-}
-
-// ── Móvil: filas por día ───────────────────────────────────────────────────────────────
-
-function LedgerRows({
-  items,
-  ctx,
-  entering,
-  selection,
-  ids,
-  bulk,
-  onOpen,
-  onEnd,
-  onVoid,
-}: {
-  items: LedgerItem[];
-  ctx: RowCtx;
-  entering: Id | null;
-  selection: Selection;
-  ids: readonly Id[];
-  bulk: ReturnType<typeof useMarked>['keys'];
-  onOpen: (row: TransactionRow) => void;
-  onEnd: () => void;
-  onVoid: (row: TransactionRow) => void;
-}) {
-  const t = useT();
-  const today = useToday();
-  const keys = useLedgerKeys(items, ids, selection, bulk, (i) => v.scrollToIndex(i));
-  const margin = useScrollMargin(keys.ref);
-  const rowPx = useRowPx();
-  const { v, virtual, active } = useLedgerVirtualizer(items, { margin, estimate: rowPx, sticky: true, onEnd });
-  const text = useRowText();
-  const actions = useRowActions(onVoid);
-  const amountString = useAmountString();
-  // Saldo corrido bajo el monto: texto en --ink-3 (DESIGN §10.5), con el signo menos tipográfico.
-  const money = (m: number) => amountString(m, { locale: getLocale(), currency: ctx.currency });
-
-  return (
-    <div ref={keys.ref} role="list" aria-label={t('ledger.list.label')} className="lg-vlist" style={{ blockSize: v.getTotalSize() }} {...selection.listProps}>
-      {virtual.map((vi) => {
-        const item = items[vi.index];
-        if (item === undefined) return null;
-        const stuck = vi.index === active.current;
-        const style = stuck ? undefined : { transform: `translateY(${vi.start - margin}px)` };
-        if (item.type === 'day') {
-          return (
-            <div
-              key={vi.key}
-              ref={v.measureElement}
-              data-index={vi.index}
-              role="listitem"
-              className={cx('lg-day', stuck ? 'lg-day--stuck' : 'lg-abs')}
-              style={style}
-            >
-              <span className="lg-day__date" role="heading" aria-level={2}>
-                {dayHeader(item.date, today, t)}
-              </span>
-              <DayTotal day={item} currency={ctx.currency} />
-            </div>
-          );
-        }
-        const row = item.row;
-        return (
-          <div key={vi.key} ref={v.measureElement} data-index={vi.index} role="listitem" className="lg-abs lg-item" style={style}>
-            <ListRow
-              {...(row.id === entering ? { className: 'ui-enter' } : {})}
-              title={text.title(row)}
-              name={text.title(row)}
-              meta={text.meta(row, ctx)}
-              voided={row.status === 'voided'}
-              trailing={<RowAmount row={row} currency={ctx.currency} />}
-              {...(ctx.singleAccount && row.runningMinor !== null && row.status === 'active' ? { trailingMeta: money(row.runningMinor) } : {})}
-              rowId={row.id}
-              mark={selection.mark(row.id)}
-              onOpen={() => onOpen(row)}
-              actions={actions(row)}
-            />
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
-// ── Escritorio: tabla densa ─────────────────────────────────────────────────────────────
-
-/** «Caja → Banco» bajo el concepto, salvo que el concepto ya lo diga («Transferencia Caja → Banco»). */
-function TableSub({ title, sub }: { title: string; sub: string }) {
-  if (sub === '' || title.includes(sub)) return null;
-  return <span className="lg-t__sub truncate">{sub}</span>;
-}
-
-function LedgerTable({
-  items,
-  ctx,
-  fields,
-  entering,
-  selection,
-  ids,
-  bulk,
-  onOpen,
-  onEnd,
-}: {
-  items: LedgerItem[];
-  ctx: RowCtx;
-  fields: Field[];
-  entering: Id | null;
-  selection: Selection;
-  ids: readonly Id[];
-  bulk: ReturnType<typeof useMarked>['keys'];
-  onOpen: (row: TransactionRow) => void;
-  onEnd: () => void;
-}) {
-  const t = useT();
-  const change = useChangeContext();
-  const ws = useWorkspaceId();
-  const today = useToday();
-  const keys = useLedgerKeys(items, ids, selection, bulk, (i) => v.scrollToIndex(i));
-  const margin = useScrollMargin(keys.ref);
-  const rowPx = useRowPx();
-  const { v, virtual } = useLedgerVirtualizer(items, { margin, estimate: rowPx, sticky: false, onEnd });
-  const text = useRowText();
-  const listFields = fields.filter((f) => f.showInList && (f.active || items.some((i) => i.type === 'row' && i.row.values[f.id] !== undefined)));
-  const colCount = 4 + (ctx.singleAccount ? 0 : 1) + listFields.length + 2 + 1;
-  const padTop = virtual.length > 0 ? (virtual[0]?.start ?? margin) - margin : 0;
-  const padBottom = virtual.length > 0 ? v.getTotalSize() - ((virtual.at(-1)?.end ?? margin) - margin) : 0;
-
-  const marked = ids.filter((id) => selection.has(id)).length;
-
-  return (
-    <div ref={keys.ref} className="lg-table">
-      <table className="lg-t" aria-rowcount={items.length + 1} data-picking={selection.active || undefined} {...selection.listProps}>
-        <caption className="visually-hidden">{t('ledger.list.label')}</caption>
-        <thead>
-          <tr>
-            <th scope="col" className="lg-t__mark">
-              <label className="ui-mark">
-                <input
-                  type="checkbox"
-                  className="ui-check"
-                  ref={(el) => {
-                    if (el !== null) el.indeterminate = marked > 0 && marked < ids.length;
-                  }}
-                  checked={ids.length > 0 && marked === ids.length}
-                  aria-label={t('ui.mark.all')}
-                  onChange={selection.toggleAll}
-                />
-              </label>
-            </th>
-            <th scope="col" className="lg-t__date">{t('ledger.col.date')}</th>
-            <th scope="col" className="lg-t__seq is-end">{t('ledger.col.seq')}</th>
-            <th scope="col" className="lg-t__concept">{t('ledger.col.concept')}</th>
-            {ctx.singleAccount ? null : <th scope="col">{t('ledger.col.account')}</th>}
-            {listFields.map((f, i) => (
-              <th scope="col" key={f.id} className={cx('lg-t__field', i > 0 && 'lg-t__extra')}>
-                {f.label}
-              </th>
-            ))}
-            <th scope="col" className="lg-t__money is-end">{t('ledger.col.in')}</th>
-            <th scope="col" className="lg-t__money is-end">{t('ledger.col.out')}</th>
-            <th scope="col" className="lg-t__money is-end">{ctx.singleAccount ? t('ledger.col.balance') : t('ledger.col.other')}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {padTop > 0 ? (
-            <tr aria-hidden="true" className="lg-t__pad">
-              <td colSpan={colCount} style={{ blockSize: padTop }} />
-            </tr>
-          ) : null}
-          {virtual.map((vi) => {
-            const item = items[vi.index];
-            if (item === undefined) return null;
-            if (item.type === 'day') {
-              return (
-                <tr key={vi.key} ref={v.measureElement} data-index={vi.index} className="lg-t__day" aria-rowindex={vi.index + 2}>
-                  <th scope="rowgroup" colSpan={colCount}>
-                    <span className="lg-t__dayin">
-                      <span>{dayHeader(item.date, today, t)}</span>
-                      <DayTotal day={item} currency={ctx.currency} />
-                    </span>
-                  </th>
-                </tr>
-              );
-            }
-            const row = item.row;
-            const voided = row.status === 'voided';
-            const inCol = row.direction === 'in' && (ctx.singleAccount ? row.kind !== 'opening' : row.kind === 'income');
-            const outCol = row.direction === 'out' && (ctx.singleAccount ? row.kind !== 'opening' : row.kind === 'expense');
-            const otherCol = !ctx.singleAccount && (row.kind === 'transfer' || row.kind === 'opening');
-            return (
-              <tr
-                key={vi.key}
-                ref={v.measureElement}
-                data-index={vi.index}
-                aria-rowindex={vi.index + 2}
-                data-row={row.id}
-                data-marked={selection.has(row.id) || undefined}
-                data-voided={voided || undefined}
-                className={cx('lg-t__row', row.id === entering && 'ui-enter')}
-                onClick={() => onOpen(row)}
-              >
-                <td className="lg-t__mark">
-                  <RowMark {...selection.mark(row.id)} name={text.title(row)} />
-                </td>
-                <td className="lg-t__date num">{formatDate(row.date)}</td>
-                <td className="lg-t__seq num is-end">{padSeq(row.seq)}</td>
-                <td className="lg-t__concept">
-                  <Link className="lg-t__link truncate" to={`/e/${ws}/movimientos/${row.id}`} onClick={(e) => e.stopPropagation()}>
-                    {text.title(row)}
-                  </Link>
-                  {voided ? <span className="lg-void">{t('ledger.status.voided')}</span> : null}
-                  {row.kind === 'transfer' || row.kind === 'opening' ? <TableSub title={text.title(row)} sub={text.meta(row, { ...ctx, singleAccount: true }).split(' · ')[0] ?? ''} /> : null}
-                </td>
-                {ctx.singleAccount ? null : <td className="truncate">{ctx.accounts.find((a) => a.id === row.accountId)?.name ?? '—'}</td>}
-                {listFields.map((f, i) => (
-                  <td key={f.id} className={cx('truncate', i > 0 && 'lg-t__extra')}>
-                    {fieldText(row, f, change) ?? ''}
-                  </td>
-                ))}
-                <td className="is-end">{inCol ? <AmountText minor={row.amountMinor} currency={ctx.currency} size="table" notation="columns" kind={row.kind} voided={voided} symbol={false} /> : null}</td>
-                <td className="is-end">{outCol ? <AmountText minor={row.amountMinor} currency={ctx.currency} size="table" notation="columns" kind={row.kind} voided={voided} symbol={false} /> : null}</td>
-                <td className="is-end">
-                  {ctx.singleAccount ? (
-                    row.runningMinor !== null && !voided ? (
-                      <AmountText minor={row.runningMinor} currency={ctx.currency} size="table" notation="parens" symbol={false} />
-                    ) : null
-                  ) : otherCol ? (
-                    <RowAmount row={row} currency={ctx.currency} size="table" />
-                  ) : null}
-                </td>
-              </tr>
-            );
-          })}
-          {padBottom > 0 ? (
-            <tr aria-hidden="true" className="lg-t__pad">
-              <td colSpan={colCount} style={{ blockSize: padBottom }} />
-            </tr>
-          ) : null}
-        </tbody>
-      </table>
-    </div>
-  );
 }

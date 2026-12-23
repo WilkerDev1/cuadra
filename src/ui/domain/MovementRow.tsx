@@ -22,6 +22,10 @@ export interface MovementRowProps {
   mark?: RowMarkState;
   rowId?: string;
   onOpen?: () => void;
+  /** Con él la fila es un enlace: se abre en otra pestaña con el botón del medio. */
+  href?: string;
+  /** A la derecha, fuera de lo que abre la fila: desplegar una compra dividida. */
+  control?: ReactNode;
   actions?: readonly RowAction[];
   place?: 'first' | 'middle' | 'last' | 'only';
   className?: string;

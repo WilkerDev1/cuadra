@@ -18,6 +18,7 @@ import { formatDate } from '../../../i18n/format';
 import { Banner, Button, Checkbox, Chip, Combobox, DateField, Field, FieldInput, InOut, List, ListItem, SheetSave, Skeleton } from '../../../ui';
 import { sendBulk, useBulkApply, useCurrency, useLookups, type BulkCall } from '../data';
 import { readBulkSearch } from '../logic/bulk';
+import { inline } from '../logic/filterChips';
 import '../ledger.css';
 
 /** Vacía el dato. Ninguna opción se llama así: los ids son UUID. */
@@ -25,8 +26,6 @@ const EMPTY = 'empty';
 /** Todavía sin decidir: solo se cuentan. */
 const NOTHING: BulkCall = { set: {} };
 
-/** «Categoría» en medio de una frase; «ITBIS» se queda igual. */
-const inline = (label: string) => (/^\p{Lu}\p{Ll}/u.test(label) ? label[0]!.toLocaleLowerCase() + label.slice(1) : label);
 
 /** Lo elegido y cómo se cuenta después. */
 interface Draft {

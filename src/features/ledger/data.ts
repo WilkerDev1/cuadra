@@ -104,6 +104,34 @@ export function useExportSource() {
   };
 }
 
+/** Los nombres de lo que un filtro solo trae por su id: «de la deuda Juana», «del lote Caja 22 dic». */
+export function useFilterNames(filter: TxFilter): ReadonlyMap<string, string> {
+  const ws = useWorkspaceId();
+  const { taxIds = [], debtId, invoiceId, scheduleId, batchId } = filter;
+  const names = useCuadraQuery({
+    key: ['ledger.filterNames', ws, taxIds, debtId ?? '', invoiceId ?? '', scheduleId ?? '', batchId ?? ''],
+    tables: ['taxes', 'debts', 'invoices', 'schedules', 'batches', 'field_options'],
+    fn: async (c) => {
+      const found = new Map<string, string>();
+      // Un enlace viejo puede traer un id que ya no está: ese se queda sin nombre.
+      const add = async (id: Id | undefined, read: (id: Id) => Promise<string | null>) => {
+        const name = id === undefined ? null : await read(id).catch(() => null);
+        if (id !== undefined && name !== null && name !== '') found.set(id, name);
+      };
+      if (taxIds.length > 0) for (const x of await c.taxes.list(ws, { includeInactive: true })) found.set(x.id, x.name);
+      await add(debtId, async (id) => (await c.debts.get(id)).name);
+      await add(invoiceId, async (id) => ((n) => (n === null ? null : String(n)))((await c.invoices.get(id)).number));
+      await add(scheduleId, async (id) => (await c.schedules.get(id)).description);
+      await add(batchId, async (id) => (await c.batches.get(id)).label);
+      return found;
+    },
+    enabled: taxIds.length > 0 || [debtId, invoiceId, scheduleId, batchId].some((x) => x !== undefined),
+    keepPrevious: true,
+  }).data;
+  return names ?? NO_NAMES;
+}
+const NO_NAMES: ReadonlyMap<string, string> = new Map();
+
 export function useBatches() {
   const ws = useWorkspaceId();
   return useCuadraQuery<Batch[]>({ key: ['ledger.batches', ws], tables: ['batches', 'transactions'], fn: (c) => c.batches.list(ws, { limit: 1000 }) });

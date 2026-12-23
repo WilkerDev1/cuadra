@@ -41,16 +41,16 @@ export function Component() {
     return <Navigate to={`/e/${ws}/transferencia?${q.toString()}`} replace />;
   }
   if (params.fromTxId !== null) return <DuplicateEntry id={params.fromTxId} />;
-  return <NewEntry params={params} monto={search.get('monto')} textMode={search.get('modo') === 'texto'} />;
+  return <NewEntry params={params} monto={search.get('monto')} textMode={search.get('modo') === 'texto'} text={search.get('texto')} />;
 }
 
-function NewEntry({ params, monto, textMode }: { params: EntryParams; monto: string | null; textMode: boolean }) {
+function NewEntry({ params, monto, textMode, text }: { params: EntryParams; monto: string | null; textMode: boolean; text: string | null }) {
   const ws = useWorkspaceId();
   const today = useToday();
   const accounts = useAccounts();
   // Lo que trae otra pantalla o comparte otra app. Lo compartido se olvida cuando ya se leyó, no antes.
   const [delivered] = useState(() => peekInbox(ws, 'entry'));
-  const [incoming] = useState(() => (delivered === null ? peekSharedText() : null));
+  const [incoming] = useState(() => (delivered === null ? (peekSharedText() ?? text) : null));
   useEffect(() => clearInbox(delivered), [delivered]);
   const defaults = useCuadraQuery(queryDefs.captureDefaults(ws));
   if (accounts.isPending || defaults.isPending) return <Loading />;

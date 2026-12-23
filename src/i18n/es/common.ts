@@ -74,7 +74,6 @@ export default {
   'common.settings.back': 'Volver a {name}',
   'common.link.copied': 'Dirección copiada: {url}',
   'common.link.manual': 'Está en {url}',
-  'common.section.capture': 'Captura',
   'common.fab.label': 'Anotar',
   'common.fab.menu': 'Qué quieres anotar',
   'common.undo': 'Deshacer',

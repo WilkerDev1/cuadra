@@ -1,4 +1,4 @@
-// Piezas comunes de una fila de libro: meta, monto y acciones.
+// Lo que dice una fila de movimientos, igual en la lista y en la tabla, y lo que se puede hacer con ella.
 import { Ban, Copy, Pencil, RotateCcw } from 'lucide-react';
 import type { Account, Currency, Field, Id, TransactionRow } from '../../../core';
 import { fieldValueText, type ChangeContext } from '../../../app/data/changes';
@@ -7,7 +7,7 @@ import { useWorkspaceId } from '../../../app/data/hooks';
 import { useGo } from '../../../app/registry/navigation';
 import { useT } from '../../../i18n';
 import { AmountText, type RowAction } from '../../../ui';
-import { padSeq } from '../logic/days';
+import type { RowItem } from '../logic/days';
 
 export interface RowCtx {
   accounts: readonly Account[];
@@ -21,7 +21,7 @@ export function accountName(accounts: readonly Account[], id: Id): string {
   return accounts.find((a) => a.id === id)?.name ?? '—';
 }
 
-/** Primer campo de lista con rol categoría que tenga valor. */
+/** El nombre de su categoría, si la tiene. */
 export function categoryOf(row: TransactionRow, fields: readonly Field[]): string | null {
   const cat = fields.find((f) => f.role === 'category' && row.values[f.id] !== undefined);
   if (cat === undefined) return null;
@@ -32,37 +32,41 @@ export function categoryOf(row: TransactionRow, fields: readonly Field[]): strin
 
 export function useRowText() {
   const t = useT();
+  const route = (row: TransactionRow, ctx: RowCtx): string | null => {
+    if (row.kind !== 'transfer' || row.counterpart === null) return null;
+    const [from, to] = row.direction === 'out' ? [row.accountId, row.counterpart.accountId] : [row.counterpart.accountId, row.accountId];
+    return `${accountName(ctx.accounts, from)} → ${accountName(ctx.accounts, to)}`;
+  };
+  const title = (row: TransactionRow) => (row.description.trim() === '' ? t(`ledger.kind.${row.kind}`) : row.description);
   return {
-    title: (row: TransactionRow) => (row.description.trim() === '' ? t(`ledger.kind.${row.kind}`) : row.description),
-    meta: (row: TransactionRow, ctx: RowCtx) => {
-      const parts: string[] = [];
-      if (row.kind === 'transfer' && row.counterpart !== null) {
-        const from = row.direction === 'out' ? row.accountId : row.counterpart.accountId;
-        const to = row.direction === 'out' ? row.counterpart.accountId : row.accountId;
-        parts.push(`${accountName(ctx.accounts, from)} → ${accountName(ctx.accounts, to)}`);
-      } else {
-        if (row.kind === 'opening') parts.push(t('ledger.kind.opening'));
-        const cat = categoryOf(row, ctx.fields);
-        if (cat !== null) parts.push(cat);
-        if (!ctx.singleAccount) parts.push(accountName(ctx.accounts, row.accountId));
-      }
-      parts.push(t('ledger.seq', { seq: padSeq(row.seq) }));
-      return parts.join(' · ');
+    title,
+    /** La cuenta, o de cuál a cuál. */
+    accounts: (row: TransactionRow, ctx: RowCtx) => route(row, ctx) ?? accountName(ctx.accounts, row.accountId),
+    /** Bajo el concepto: categoría y cuenta. */
+    meta: (item: RowItem, ctx: RowCtx): Array<string | null> => {
+      const { row, parts } = item;
+      const way = route(row, ctx);
+      if (way !== null) return [title(row).includes(way) ? null : way];
+      const what = parts !== undefined ? t('ledger.parts.count', { n: parts.length }) : row.kind === 'opening' && row.description.trim() !== '' ? t('ledger.kind.opening') : categoryOf(row, ctx.fields);
+      return [what, ctx.singleAccount ? null : accountName(ctx.accounts, row.accountId)];
+    },
+    /** Junto al concepto en la tabla, si no hay columna que lo diga ni lo dice el concepto. */
+    sub: (row: TransactionRow, ctx: RowCtx): string => {
+      const way = ctx.singleAccount ? route(row, ctx) : null;
+      return way === null || title(row).includes(way) ? '' : way;
     },
   };
 }
 
-export function RowAmount({ row, currency, size = 'row', notation = 'sign' }: { row: TransactionRow; currency: Currency; size?: 'row' | 'table'; notation?: 'sign' | 'columns' }) {
-  const kind = row.kind === 'opening' ? undefined : row.kind;
-  const minor = row.kind === 'opening' ? (row.direction === 'out' ? -row.amountMinor : row.amountMinor) : row.amountMinor;
+export function RowAmount({ row, currency, size = 'row', symbol = true }: { row: TransactionRow; currency: Currency; size?: 'row' | 'table'; symbol?: boolean }) {
   return (
     <AmountText
-      minor={minor}
+      minor={row.kind === 'opening' && row.direction === 'out' ? -row.amountMinor : row.amountMinor}
       currency={currency}
       size={size}
-      notation={notation}
+      symbol={symbol}
       voided={row.status === 'voided'}
-      {...(kind === undefined ? { neutral: true } : { kind })}
+      {...(row.kind === 'opening' ? { neutral: true } : { kind: row.kind })}
     />
   );
 }

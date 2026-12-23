@@ -29,6 +29,6 @@ export const feature: FeatureModule = {
   ],
   nav: [
     { id: 'movements', destination: 'movements', to: 'movimientos', labelKey: 'ledger.nav', icon: Rows3, order: 10, goKey: 'm' },
-    { id: 'batches', destination: 'movements', to: 'lotes', labelKey: 'ledger.batches.title', icon: Layers, order: 30 },
+    { id: 'batches', destination: 'movements', to: 'lotes', labelKey: 'ledger.batches.title', tab: false, icon: Layers, order: 30 },
   ],
 };

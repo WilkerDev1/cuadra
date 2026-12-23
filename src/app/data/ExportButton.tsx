@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import type { Sheet } from '../../core';
 import { useT } from '../../i18n';
-import { SplitButton, type ButtonSize } from '../../ui';
+import { SplitButton, type ButtonSize, type MenuItem } from '../../ui';
 import { useUiStore } from '../state/uiStore';
 import { canShareFile, fileStem, saveFileOrWarn, shareFile } from './download';
 import { errorMessage } from './errorMessage';
@@ -48,8 +48,15 @@ export interface ExportButtonProps {
   className?: string;
 }
 
+type Exporter = { main: ExportFormat; rest: ExportFormat[]; busy: boolean; run: (format: ExportFormat) => Promise<void>; print: ReactNode };
+
+/** Las formas de exportar como acciones de un menú, lo último usado primero. */
+export function exportItems({ main, rest, busy, run }: Exporter, t: (key: `common.export.${ExportFormat}Label`) => string): MenuItem[] {
+  return [main, ...rest].map((f) => ({ id: `export-${f}`, label: t(`common.export.${f}Label`), icon: ICON[f], disabled: busy, onSelect: () => void run(f) }));
+}
+
 /** Exportar algo desde donde no cabe `ExportButton`: el ⋯ de lo marcado. `print` se pinta siempre. */
-export function useExport(source: ExportSource): { main: ExportFormat; rest: ExportFormat[]; busy: boolean; run: (format: ExportFormat) => Promise<void>; print: ReactNode } {
+export function useExport(source: ExportSource): Exporter {
   const t = useT();
   const last = useUiStore((s) => s.exportAs);
   const setLast = useUiStore((s) => s.setExportAs);
