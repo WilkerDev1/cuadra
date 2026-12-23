@@ -7,6 +7,8 @@ import { join } from 'node:path';
 import { sheetsToXlsxBlob } from '../../app/data/sheets';
 import { reportToSheets, transactionsToSheet, type AccountWithBalance, type ColumnMapping, type Decision, type ImportPreview, type ImportPreviewRow } from '../../core';
 import { createTestCuadra, type TestCuadra } from '../../test/harness';
+import importTexts from '../../i18n/es/import';
+import { issueKey } from './components/Rows';
 import { feature } from './index';
 import { assignTarget, byDay, decided, mappingFromTargets, optionsOf, readingOf, shownCell, targetsFromMapping, undone, type Reading, type Target } from './logic';
 import { bring, MAX_IMPORT_ROWS, pickSheet, previewOf, readFile, readText, reread, type ReadContext, type Source } from './source';
@@ -90,6 +92,11 @@ describe('lo que se está revisando', () => {
 
 it('lo que se queda fuera no se atenúa: el texto quedaría por debajo del contraste', () => {
   expect(readFileSync('src/features/import/import.css', 'utf8')).not.toMatch(/opacity\s*:/);
+});
+
+it('cada motivo con frase propia sale con ella en su fila', () => {
+  const codes = Object.keys(importTexts).flatMap((k) => (k.startsWith('import.issue.') && k !== 'import.issue.other' ? [k.slice('import.issue.'.length)] : []));
+  expect(codes.filter((c) => issueKey(c) !== `import.issue.${c}`)).toEqual([]);
 });
 
 it('la pantalla pregunta por el módulo de impuestos', () => {
