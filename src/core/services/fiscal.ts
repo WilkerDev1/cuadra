@@ -4,7 +4,7 @@ import { isIsoDate } from '../dates';
 import { DomainError } from '../errors';
 import { consumerSummary, type ConsumerSummary } from '../fiscal/do/exports/f607';
 import type { FilingFile, FilingForm, FilingProblem } from '../fiscal/do/exports/common';
-import type { ObligationKey } from '../fiscal/do/obligations';
+import type { Obligation, ObligationKey } from '../fiscal/do/obligations';
 import type { Ir17Sheet } from '../fiscal/do/sheets/ir17';
 import type { It1Purchase, It1Sale } from '../fiscal/do/sheets/it1';
 import type { VoidedRow } from '../fiscal/do/exports/f608';
@@ -15,7 +15,7 @@ import { COLUMNS, insertSql, recordValues, selectColumns, toCurrency, type Filin
 import type { AppliesTo, Currency, EntityRef, Id, IsoDate, Minor, Mutation, Voucher } from '../types';
 import { mutate, readTx, type CoreDeps } from '../uow';
 import { readEcf, saveEcf, type EcfReading, type SaveEcfInput } from './fiscal-ecf';
-import { carriedInto, contentHash, documentsOf, figuresOf, fileOfMonth, fiscalMonth, ir17Of, isDeliverable, loadFilings, loadMonthBook, monthToFile, toFiling, type Filing, type FiscalDocument, type FiscalMonth, type FormTotals } from './fiscal-month';
+import { carriedInto, contentHash, documentsOf, figuresOf, fileOfMonth, fiscalMonth, ir17Of, isDeliverable, loadFilings, loadMonthBook, monthToFile, nextDue, toFiling, type Filing, type FiscalDocument, type FiscalMonth, type FormTotals } from './fiscal-month';
 import { profileHistory, profileOn, saveProfile, wouldFile, type FiscalOutlook, type FiscalProfileInput, type StoredFiscalProfile } from './fiscal-profile';
 import { addSequence, advanceSequences, closeSequence, loadSequences, voidUnused, type FiscalSequence, type NewSequence } from './fiscal-sequences';
 import type { TransactionsService } from './transactions';
@@ -97,6 +97,8 @@ export interface FiscalService {
 
   /** El mes que se está presentando: el pasado mientras le quede algo; si no, el que corre. */
   monthToFile(workspaceId: Id): Promise<string>;
+  /** Lo primero que vence de hoy en adelante y no está presentado, hasta dentro de un año. null: nada, o no hay datos fiscales. */
+  nextDue(workspaceId: Id): Promise<Obligation | null>;
   /** Todo lo del mes: plazos, ITBIS, retenciones y comprobantes por arreglar. */
   month(workspaceId: Id, month: string): Promise<FiscalMonth>;
   /** Los comprobantes y pagos que hay detrás de cada cifra del mes. */
@@ -191,6 +193,7 @@ export function createFiscalService(deps: CoreDeps, transactions: Pick<Transacti
 
     outlook: (workspaceId, input, month) => read(workspaceId, (tx) => wouldFile(tx, workspaceId, input, month, today())),
     monthToFile: (workspaceId) => read(workspaceId, (tx) => monthToFile(tx, workspaceId, today())),
+    nextDue: (workspaceId) => read(workspaceId, (tx) => nextDue(tx, workspaceId, today())),
     documents: (workspaceId, month) => read(workspaceId, async (tx) => documentsOf(await loadMonthBook(tx, workspaceId, month, today()))),
     month: (workspaceId, month) => read(workspaceId, (tx) => fiscalMonth(tx, workspaceId, month, deps.clock)),
 

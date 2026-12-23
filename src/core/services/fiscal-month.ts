@@ -6,14 +6,14 @@
 // hasta el centavo.
 import { isIsoDate, monthRange } from '../dates';
 import { DomainError } from '../errors';
-import { obligationsOfMonth, pendingFilter } from '../clients/pending';
+import { isFiled, obligationsOfMonth, pendingFilter, readFiled } from '../clients/pending';
 import type { FilingFile, FilingForm, FilingRequest } from '../fiscal/do/exports/common';
 import { export606, purchasesFor, type PurchaseTotals } from '../fiscal/do/exports/f606';
 import { export607, salesFor, type SaleTotals } from '../fiscal/do/exports/f607';
 import { export608 } from '../fiscal/do/exports/f608';
 import { export609, type ForeignPaymentTotals } from '../fiscal/do/exports/f609';
 import { shiftMonth } from '../fiscal/do/holidays';
-import { exemptionsFor, type Exemption, type Obligation, type ObligationKey } from '../fiscal/do/obligations';
+import { exemptionsFor, obligationsBetween, type Exemption, type Obligation, type ObligationKey } from '../fiscal/do/obligations';
 import { ir17Sheet, type Ir17Sheet } from '../fiscal/do/sheets/ir17';
 import { it1Sheet, type It1Sheet } from '../fiscal/do/sheets/it1';
 import type { FiscalProfile } from '../fiscal/do/types';
@@ -588,8 +588,16 @@ export async function monthToFile(tx: SqlExecutor, workspaceId: Id, today: IsoDa
   const before = shiftMonth(now, -1);
   const profile = await profileOn(tx, workspaceId, monthRange(before).to);
   if (profile === null) return before;
-  const done = new Set((await loadFilings(tx, workspaceId)).map((f) => `${f.obligation}:${f.period}`));
-  return obligationsOfMonth(profile, before).some((o) => !done.has(`${o.key}:${o.period}`)) ? before : now;
+  const done = (await readFiled(tx, [workspaceId])).get(workspaceId)!;
+  return obligationsOfMonth(profile, before).some((o) => !isFiled(done, o)) ? before : now;
+}
+
+export async function nextDue(tx: SqlExecutor, workspaceId: Id, today: IsoDate): Promise<Obligation | null> {
+  const profile = await profileOn(tx, workspaceId, today);
+  if (profile === null) return null;
+  const done = (await readFiled(tx, [workspaceId])).get(workspaceId)!;
+  const month = today.slice(0, 7);
+  return obligationsBetween(profile, month, shiftMonth(month, 12)).find((o) => o.dueDate >= today && !isFiled(done, o)) ?? null;
 }
 
 // ── El mes ───────────────────────────────────────────────────────────────────────────

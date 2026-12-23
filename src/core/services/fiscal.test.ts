@@ -234,6 +234,19 @@ describe('lo que pide la pantalla', () => {
     expect(await fiscal().monthToFile(k.ws)).toBe('2026-06');
   });
 
+  it('dice lo primero que vence aunque sea de dentro de varios meses', async () => {
+    const next = async () => (await fiscal().nextDue(k.ws))!;
+    const first = await next();
+    expect(first.dueDate >= '2026-06-30').toBe(true);
+    await fiscal().file(k.ws, { obligation: first.key, period: first.period, status: 'filed_zero' });
+    expect((await next()).key).not.toBe(first.key);
+    // En el RST casi todos los meses están vacíos: lo próximo es de otro mes.
+    await fiscal().saveProfile(k.ws, { regime: 'rst_income' });
+    expect((await next()).key).toMatch(/^(rst|rst_quota|tss|ir3|infotep)$/);
+    const bare = await fiscalKit({ profile: null });
+    expect(await bare.cuadra.fiscal.nextDue(bare.ws)).toBeNull();
+  });
+
   it('enseña lo que tocaría con unas respuestas sin guardarlas', async () => {
     const bare = await fiscalKit({ profile: null });
     const keys = async (input: Parameters<typeof bare.cuadra.fiscal.outlook>[1]) => (await bare.cuadra.fiscal.outlook(bare.ws, input, '2026-06')).obligations.map((o) => o.key);
