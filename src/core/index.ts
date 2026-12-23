@@ -203,6 +203,16 @@ export {
   type EncryptedEnvelope,
 } from './crypto';
 export {
+  balanceSheetToSheet,
+  booksToSheets,
+  cashFlowToSheet,
+  incomeStatementToSheet,
+  journalToSheet,
+  ledgersToSheet,
+  trialBalanceToSheet,
+  type BookSheetOptions,
+} from './export/books';
+export {
   auditToSheet,
   csvSafeText,
   reportToSheets,

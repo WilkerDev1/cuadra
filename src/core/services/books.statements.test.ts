@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { BookOpen, LedgerBook, Figure } from '../books/types';
 import type { Id } from '../types';
-import { addTax, booksKit, expense, income, invoice, taxed, type BooksKit } from './books.testkit';
+import { addTax, booksKit, expense, income, invoice, taxed, type BooksKit } from '../../test/booksKit';
 import { codeOf } from './movements.testkit';
 
 let k: BooksKit;
@@ -105,6 +105,25 @@ describe('estados', () => {
     for (const line of [...f.operating.lines, ...f.investing.lines, ...f.financing.lines, f.operating.total, f.financing.total]) {
       const book = await openLedger(line.open);
       expect(book.creditMinor - book.debitMinor, JSON.stringify(line.open)).toBe(line.minor);
+      expect(book.lines.reduce((s, l) => s + l.creditMinor - l.debitMinor, 0)).toBe(line.minor);
+    }
+  });
+});
+
+describe('flujo con una categoría que va a por cobrar', () => {
+  it('cada línea abre lo suyo: el préstamo en inversión y lo demás en operación', async () => {
+    k = await booksKit();
+    const { books, debts } = k.cuadra;
+    await books.link({ workspaceId: k.ws, source: 'option_in', sourceId: k.cat['otros_ingresos']!, ledgerAccountId: await accountId('receivable') });
+    await income(k, 70, 'otros_ingresos', { date: '2026-06-01' });
+    const id = (await debts.create({ workspaceId: k.ws, side: 'owed', name: 'Primo', initial: { accountId: k.acc['caja']!, amountMinor: 100, date: '2026-06-02' } })).value.id;
+    // Devuelve 60, y de eso 45 a la deuda: lo demás va a la categoría, que también cae en por cobrar.
+    await debts.addPayment(id, { accountId: k.acc['caja']!, amountMinor: 60, principalMinor: 45, date: '2026-06-03', values: { [k.categoryField]: { type: 'list', optionId: k.cat['otros_ingresos']! } } });
+    const f = await books.cashFlow(k.ws);
+    expect([brief(f.operating), brief(f.investing)]).toEqual([[['Cuentas por cobrar', 70]], [['Cuentas por cobrar', -40]]]);
+    for (const line of [...f.operating.lines, ...f.investing.lines]) {
+      const book = await openLedger(line.open);
+      expect(book.creditMinor - book.debitMinor).toBe(line.minor);
       expect(book.lines.reduce((s, l) => s + l.creditMinor - l.debitMinor, 0)).toBe(line.minor);
     }
   });

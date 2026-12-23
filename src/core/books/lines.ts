@@ -8,7 +8,7 @@ import {
   type DebtRow, type Head, type HeadNeeds, type HeadType, type JournalRow, type MovementRow, type Place, type Settlement,
 } from './facts';
 import { postDebt, postDebtTaxes, postJournal, postMovement, postSettlement, postTaxes, type Posting, type Ref } from './rules';
-import { isControl, refOf } from './statements';
+import { isControl, loanOf, refOf } from './statements';
 import { accountOf } from './sums';
 import type { AccountRef, BookEntry, EntryKind, EntryLine, LineSource } from './types';
 
@@ -212,7 +212,7 @@ export async function readLedgerLines(tx: SqlExecutor, books: Books, q: LedgerSc
     return f.postings.flatMap((p, i) => {
       if (!q.accountIds.has(p.account.id)) return [];
       if (q.cash !== null && p.ref.to === 'money' && m!.kind !== 'transfer') return [];
-      if (q.loans !== null && isControl(p.ref) && m !== null && m.loan !== q.loans) return [];
+      if (q.loans !== null && loanOf(p.account, p.ref, m?.loan ?? false) === !q.loans) return [];
       // El otro lado: en una transferencia, la otra cuenta; si no, los apuntes de signo contrario.
       const against =
         m?.kind === 'transfer'

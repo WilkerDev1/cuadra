@@ -184,6 +184,12 @@ interface FlowLine {
 }
 
 export const isControl = (ref: Ref): boolean => ref.to === 'system' && (ref.key === 'receivable' || ref.key === 'payable');
+/**
+ * En por cobrar y por pagar, si el dinero era de un préstamo o no; en las demás, null. Manda la cuenta donde cae, no de
+ * dónde viene: también se puede enlazar una categoría a ellas.
+ */
+export const loanOf = (account: BookAccount, ref: Ref, loan: boolean): boolean | null =>
+  account.systemKey === 'receivable' || account.systemKey === 'payable' ? loan && ref.to !== 'tax' : null;
 
 function flowSection(a: BookAccount, loan: boolean | null): CashFlowSection {
   if (loan === true) return a.systemKey === 'receivable' ? 'investing' : 'financing';
@@ -204,9 +210,10 @@ export interface CashPeriod {
 export function* cashPostings(
   chart: Chart, p: Pick<CashPeriod, 'movements' | 'taxes' | 'slots'>, cash: ReadonlySet<Id>, documentDate: IsoDate,
 ): Generator<{ account: BookAccount; minor: Minor; loan: boolean | null }> {
-  const place = (posting: Posting, slot: number, loan: boolean) => ({
-    account: accountOf(chart, posting, p.slots.at[slot]!.date, documentDate), minor: posting.minor, loan: isControl(posting.ref) ? loan : null,
-  });
+  const place = (posting: Posting, slot: number, loan: boolean) => {
+    const account = accountOf(chart, posting, p.slots.at[slot]!.date, documentDate);
+    return { account, minor: posting.minor, loan: loanOf(account, posting.ref, loan) };
+  };
   for (const c of p.movements) {
     if (!cash.has(c.accountId) || c.kind === 'opening') continue;
     if (c.kind === 'transfer') {

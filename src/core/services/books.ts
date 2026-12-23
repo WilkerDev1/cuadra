@@ -7,6 +7,7 @@ import { canonicalCategory, isArchivable, type BookAccount, type Chart, type Lin
 import { checkBooks } from '../books/check';
 import { loadBooks, type Books } from '../books/context';
 import { FIRST_DAY, readCells, readJournal, type HeadType, type JournalRow, type Place } from '../books/facts';
+import { naturalDirection } from '../books/propose';
 import { fiscalYearOf, lastYearRange, type FiscalYear } from '../books/fiscal';
 import { readEntries, readLedgerLines, type RawLedgerLine } from '../books/lines';
 import { accountRecord, changeLink, storeCatalog, type Changes } from '../books/start';
@@ -361,13 +362,16 @@ export function createBooksService(deps: CoreDeps): BooksService {
         ];
       }),
 
-    link: ({ workspaceId, source, sourceId: given, ledgerAccountId }) =>
+    link: ({ workspaceId, source: asked, sourceId: given, ledgerAccountId }) =>
       change(workspaceId, 'books.link', async (ctx, { chart }, store) => {
-        const kind = LINK_KINDS[source];
-        if (kind === undefined) throw new DomainError('not_found', { entity: 'link_source', id: source });
+        const kind = LINK_KINDS[asked];
+        if (kind === undefined) throw new DomainError('not_found', { entity: 'link_source', id: asked });
         const sourceId = kind === 'option' ? canonicalCategory(chart.categories, given) : given;
         const known = kind === 'money' ? chart.money : kind === 'tax' ? chart.taxes : chart.categories;
         if (!known.has(sourceId)) throw new DomainError('not_found', { entity: kind === 'money' ? 'account' : kind === 'tax' ? 'tax' : 'category', id: sourceId });
+        // Una categoría de un solo sentido tiene un solo enlace: sus devoluciones van a la misma cuenta.
+        const natural = kind === 'option' ? naturalDirection(chart.categories.get(sourceId)!) : null;
+        const source: LinkSource = natural === null ? asked : `option_${natural}`;
         const open = await openFrom(ctx.tx, workspaceId);
         const date = linkDate(open);
         const before = viewLink(chart, source, sourceId, date);

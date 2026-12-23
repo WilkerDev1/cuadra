@@ -1,10 +1,10 @@
 // Ayudas de PRUEBA para los libros. No lo importa ningún módulo de la app.
 // Los impuestos y las facturas todavía no tienen servicio en esta rama: se siembran con SQL, como lo harán ellos.
-import { createTestCuadra, type TestCuadra } from '../../test/harness';
-import type { BookAccount, BookEntry, TrialBalance } from '../books/types';
-import type { SqlExecutor } from '../ports';
-import { insertSql, recordValues } from '../sql/rows';
-import type { Id, IsoDate, Minor } from '../types';
+import { createTestCuadra, type TestCuadra } from './harness';
+import type { BookAccount, BookEntry, TrialBalance } from '../core/books/types';
+import type { SqlExecutor } from '../core/ports';
+import { insertSql, recordValues } from '../core/sql/rows';
+import type { Id, IsoDate, Minor } from '../core/types';
 
 export interface BooksKit extends TestCuadra {
   ws: Id;
