@@ -158,7 +158,7 @@ function optionFinder(field: Field, aliases: Readonly<Record<string, Id>>) {
   };
 }
 
-type Kind = 'total' | 'dated_total' | 'title' | 'voided' | 'pending' | 'opening' | 'movement';
+type Kind = 'total' | 'dated_total' | 'carried' | 'title' | 'voided' | 'pending' | 'opening' | 'movement';
 /** Lo que separa el pie de nuestro Excel: lo que entra y sale, lo que cambia de cuenta, los saldos iniciales y lo programado. */
 type Bucket = 'flow' | 'transfer' | 'opening' | 'scheduled';
 const OWN_TOTALS: Readonly<Record<string, Bucket>> = { 'total transferencias': 'transfer', 'total saldos iniciales': 'opening', 'total programado': 'scheduled' };
@@ -212,6 +212,7 @@ export async function readTable(raw: RawTable, mapping: ColumnMapping, ctx: Read
   const headerText = raw.headers.map(normHeader).filter((x) => x !== '').join('|');
   const typeColumn = amount.mode === 'with_type' ? amount.typeColumn : raw.headers.findIndex((h) => headerKind(normHeader(h)) === 'type');
   const partColumn = raw.headers.findIndex((h) => normHeader(h) === 'parte');
+  const balanceColumn = raw.headers.findIndex((h, i) => !amountColumns.includes(i) && headerKind(normHeader(h)) === 'balance');
   const parts = new Map<number, string>();
   const rows: ImportPreviewRow[] = [];
   // Lo que suman las filas leídas: en total, desde el último subtotal y sin saldos iniciales ni otras monedas.
@@ -272,7 +273,10 @@ export async function readTable(raw: RawTable, mapping: ColumnMapping, ctx: Read
     if (VOIDED_RE.test(status)) return is('voided');
     if (PENDING_RE.test(status)) return is('pending');
     if (date !== null && DATED_TOTAL_RE.test(label)) return is('dated_total');
-    return is(OPENING_RE.test(normalizeSearch(description)) || normalizeSearch(textAt(row, typeColumn)) === 'saldo inicial' ? 'opening' : 'movement');
+    if (!OPENING_RE.test(normalizeSearch(description)) && normalizeSearch(textAt(row, typeColumn)) !== 'saldo inicial') return is('movement');
+    // Un saldo cuya cifra solo está en la columna del saldo dice lo que había: no es un movimiento ni un saldo en cero.
+    const nothing = money === 'amount_empty' || (typeof money === 'object' && money.written.value === 0);
+    return is(nothing && !isBlank(at(row, balanceColumn)) ? 'carried' : 'opening');
   };
   const scanned = raw.rows.map(scan);
 
@@ -353,6 +357,7 @@ export async function readTable(raw: RawTable, mapping: ColumnMapping, ctx: Read
         return ignored(base, 'total_row');
       }
     }
+    if (s.kind === 'carried') return ignored(base, 'total_row');
     if (s.kind === 'title') return ignored(base, 'title_row');
     if (s.kind === 'voided') return ignored(base, 'voided_row');
     if (s.kind === 'pending') return ignored(base, 'pending');

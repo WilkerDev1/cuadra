@@ -251,6 +251,7 @@ describe('entró o salió', () => {
     ['si no cuadra es un movimiento: la gasolinera', 'Concepto,Monto', ['Hielo,-100', 'Total,-1500'], '-100 -1500'],
     ['el total no cuenta el saldo inicial', 'Concepto,Monto', ['Saldo inicial,10000', 'Venta,500', 'Venta lunes,300', 'Total,800'], 'S+10000 +500 +300 total_row'],
     ['ni lo que está en otra moneda', 'Concepto,Monto,Moneda', ['Pan,-50,DOP', 'Hosting,-10,USD', 'Total,-50,DOP'], '-50 foreign_currency total_row'],
+    ['un saldo que solo viene en la columna del saldo no es un movimiento', 'Concepto,Débito,Crédito,Balance', ['BALANCE ANTERIOR,,,10000', 'BALANCE INICIAL,0.00,0.00,10000', 'Luz,100,,9900'], 'total_row total_row -100'],
     // Las gasolineras no contaron para saber cómo escribe su columna: si la contradicen, se pregunta.
     ['solo gasolineras en una columna de gasto', 'Concepto,Gasto', ['Total,-1500', 'Total,-1400'], '-1500? -1400?'],
     ['una gasolinera junto a una devolución', 'Concepto,Débito', ['Total,-1500', 'Reverso,20'], '-1500? -20'],
