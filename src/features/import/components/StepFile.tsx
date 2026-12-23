@@ -51,8 +51,8 @@ export function StepFile({ workspaceId, loaded, file, onLoaded }: StepFileProps)
   const template = async (kind: 'csv' | 'xlsx') => {
     try {
       const name = t('import.template.fileName');
-      if (kind === 'csv') downloadBlob(csvBlob(await cuadra.importCsv.templateCsv(workspaceId)), `${name}.csv`);
-      else downloadBlob(await xlsxBlob(await cuadra.importCsv.templateTable(workspaceId), t('import.template.sheet')), `${name}.xlsx`);
+      if (kind === 'csv') await downloadBlob(csvBlob(await cuadra.importCsv.templateCsv(workspaceId)), `${name}.csv`);
+      else await downloadBlob(await xlsxBlob(await cuadra.importCsv.templateTable(workspaceId), t('import.template.sheet')), `${name}.xlsx`);
     } catch (error) {
       toast({ message: 'common.error.toast', params: { message: errorMessage(error, t) }, tone: 'warn' });
     }

@@ -113,6 +113,7 @@ export default {
   'auth.recovery.print': 'Imprimir',
   'auth.recovery.copyFailed': 'No se pudo copiar. Selecciónala y cópiala a mano.',
   'auth.recovery.downloaded': 'Archivo guardado.',
+  'auth.recovery.downloadFailed': 'No se pudo guardar el archivo. Copia la clave o anótala en papel.',
   'auth.recovery.mustConfirm': 'Marca la casilla para seguir.',
   'auth.recovery.done2': 'Listo',
   'auth.recovery.created': 'Clave nueva creada. La anterior ya no sirve.',
