@@ -7,7 +7,7 @@ export function workMonth(today: IsoDate): string {
   return month === 1 ? `${year - 1}-12` : `${year}-${String(month - 1).padStart(2, '0')}`;
 }
 
-export type PendingPart = { key: 'receivedSince' | 'lastMovement'; date: IsoDate } | { key: 'empty' } | { key: 'questions' | 'unclassified' | 'vouchers' | 'banks'; n: number };
+export type PendingPart = { key: 'receivedSince' | 'lastMovement'; date: IsoDate } | { key: 'empty' } | { key: 'questions' | 'unclassified' | 'receipts' | 'banks' | 'cash'; n: number };
 
 /** Lo que le falta, de lo que más frena a lo que menos. Dos cosas: el resto se ve al entrar. */
 export function pendingParts(row: ClientRow, month: string): PendingPart[] {
@@ -18,7 +18,7 @@ export function pendingParts(row: ClientRow, month: string): PendingPart[] {
     else if (row.lastMovementDate !== null && row.lastMovementDate < `${month}-01`) parts.push({ key: 'lastMovement', date: row.lastMovementDate });
     else if (row.lastMovementDate === null) parts.push({ key: 'empty' });
   }
-  const counts = [['questions', row.openQuestions], ['unclassified', row.unclassified], ['vouchers', row.voucherIssues], ['banks', row.unreconciled]] as const;
+  const counts = [['questions', row.openQuestions], ['unclassified', row.unclassified], ['receipts', row.receiptsMissing], ['banks', row.unreconciled], ['cash', row.uncounted]] as const;
   for (const [key, n] of counts) if (n > 0) parts.push({ key, n });
   return parts.slice(0, 2);
 }

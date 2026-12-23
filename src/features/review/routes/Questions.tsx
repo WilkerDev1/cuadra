@@ -3,6 +3,7 @@
 import { Check, Share2 } from 'lucide-react';
 import { useState } from 'react';
 import { questionState } from '../../../core';
+import { shareText } from '../../../app/data/download';
 import { errorMessage } from '../../../app/data/errorMessage';
 import { useMoneyFormat, usePushToast, useWorkspace, useWorkspaceId } from '../../../app/data/hooks';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
@@ -38,11 +39,9 @@ export function Component() {
       date: (d) => formatDate(d), money, more: (n) => t('review.andMore', { n }), untitled: t('review.untitled'),
     });
     try {
-      if (typeof navigator.share === 'function') return await navigator.share({ text });
-      await navigator.clipboard.writeText(text);
-      toast({ message: 'review.questions.copied' });
-    } catch (e) {
-      if (!(e instanceof DOMException && e.name === 'AbortError')) toast({ message: 'review.questions.shareFailed', tone: 'warn' });
+      if ((await shareText(text)) === 'copied') toast({ message: 'review.questions.copied' });
+    } catch {
+      toast({ message: 'review.questions.shareFailed', tone: 'warn' });
     }
   };
 

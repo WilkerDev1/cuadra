@@ -96,6 +96,25 @@ const incompleteSql = (t: string, ws: string): string => {
     AND ${t}.id NOT IN (SELECT cc.adjustment_transaction_id FROM cash_counts cc WHERE cc.workspace_id = ${ws} AND cc.adjustment_transaction_id IS NOT NULL))`;
 };
 
+/**
+ * Sin comprobante: una salida que debe llevarlo (tiene ITBIS, o su categoría va en el 606) y a la que nadie se lo ha puesto.
+ * Otros impuestos no cuentan: una retención o el 0.15 % del banco no traen comprobante. Vale el del propio movimiento, el de
+ * otra parte de la misma compra, el del abono que paga y el número escrito en el campo de referencia. «No tiene» (un
+ * comprobante sin número) también es una respuesta; uno anulado, no.
+ */
+const receiptMissingSql = (t: string): string => {
+  const voucher = (link: string) => `EXISTS (SELECT 1 FROM voucher_links vl JOIN vouchers vc ON vc.id = vl.voucher_id WHERE vc.voided_at IS NULL AND ${link})`;
+  // Lo primero no depende de la fila: en un libro sin nada fiscal, que es el de casi todos, se mira una vez y ya.
+  return `((EXISTS (SELECT 1 FROM taxes k WHERE k.kind = 'vat') OR EXISTS (SELECT 1 FROM option_fiscal o WHERE o.purchase_type IS NOT NULL))
+    AND ${t}.kind = 'expense'
+    AND (EXISTS (SELECT 1 FROM transaction_taxes x JOIN taxes k ON k.id = x.tax_id WHERE x.transaction_id = ${t}.id AND k.kind = 'vat')
+      OR EXISTS (SELECT 1 FROM transaction_field_values cv JOIN option_fiscal o ON o.option_id = cv.value_option_id WHERE cv.transaction_id = ${t}.id AND o.purchase_type IS NOT NULL))
+    AND NOT EXISTS (SELECT 1 FROM transaction_field_values rv JOIN fields rf ON rf.id = rv.field_id WHERE rv.transaction_id = ${t}.id AND rf.role = 'reference' AND trim(rv.value_text) <> '')
+    AND NOT ${voucher(`vl.transaction_id = ${t}.id`)}
+    AND NOT ${voucher(`vl.transaction_id IN (SELECT go.transaction_id FROM transaction_groups g JOIN transaction_groups go ON go.group_id = g.group_id WHERE g.transaction_id = ${t}.id)`)}
+    AND NOT ${voucher(`vl.debt_entry_id IN (SELECT de.id FROM debt_entries de WHERE de.transaction_id = ${t}.id AND de.voided_at IS NULL)`)})`;
+};
+
 /** De una cifra a sus movimientos (docs/ARCHITECTURE.md 3.4): lo que liga un movimiento con otra cosa. */
 function linkConditions(f: TxFilter, t: string, ws: string, p: Params): string[] {
   const out: string[] = [];
@@ -120,6 +139,7 @@ function linkConditions(f: TxFilter, t: string, ws: string, p: Params): string[]
   flag(f.reconciled, reconciledSql(t));
   flag(f.hasAttachment, attachedSql(t));
   flag(f.incomplete, incompleteSql(t, ws));
+  flag(f.receiptMissing, receiptMissingSql(t));
   return out;
 }
 

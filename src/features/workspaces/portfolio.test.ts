@@ -3,7 +3,7 @@ import type { ClientRow } from '../../core';
 import { pendingParts, workMonth } from './portfolio';
 
 const row = (over: Partial<ClientRow>): ClientRow => ({
-  workspaceId: 'w', name: 'Ferretería Ejemplo', color: '', step: 'sorting', next: null, unclassified: 0, voucherIssues: 0, openQuestions: 0, unreconciled: 0,
+  workspaceId: 'w', name: 'Ferretería Ejemplo', color: '', step: 'sorting', next: null, unclassified: 0, receiptsMissing: 0, openQuestions: 0, unreconciled: 0, uncounted: 0,
   bookReceivedAt: null, lastMovementDate: '2026-11-30', ...over,
 });
 

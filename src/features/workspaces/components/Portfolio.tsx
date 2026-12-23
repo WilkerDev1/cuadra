@@ -33,7 +33,7 @@ export function Portfolio({ rows, month, query, menuFor }: PortfolioProps) {
   const next = (r: ClientRow) => {
     if (r.next === null) return '';
     const day = r.next.confirmed ? formatDate(r.next.dueDate) : formatPeriod(r.next.dueDate, 'month');
-    return `${t(`closing.tax.${r.next.key}`)} · ${day}`;
+    return `${t(`attention.filing.${r.next.key}`)} · ${day}`;
   };
   const part = (p: PendingPart) =>
     'date' in p ? t(`workspaces.client.${p.key}`, { date: formatDate(p.date) }) : t(`workspaces.client.${p.key}`, 'n' in p ? { n: p.n } : {});

@@ -1,7 +1,9 @@
 import { Lock, PanelLeftClose, PanelLeftOpen, Search } from 'lucide-react';
 import { useT } from '../../i18n';
 import { IconButton, setNavDirection, withTransition, Wordmark } from '../../ui';
+import { attentionBadges } from '../data/attention';
 import { useAuth } from '../data/auth';
+import { useAttention } from '../data/hooks';
 import { useDestinations } from '../registry/hooks';
 import type { DestinationId } from '../registry/types';
 import { useUiStore } from '../state/uiStore';
@@ -19,6 +21,7 @@ export function Rail({ wsId, active, open }: { wsId: string; active: Destination
   const destinations = useDestinations();
   const openOverlay = useUiStore((s) => s.openOverlay);
   const setRailOpen = useUiStore((s) => s.setRailOpen);
+  const { data: badges } = useAttention(attentionBadges);
   const at = destinations.findIndex((d) => d.id === active);
   const toggle = () => {
     setNavDirection('none');
@@ -41,7 +44,7 @@ export function Rail({ wsId, active, open }: { wsId: string; active: Destination
       <nav className="rail__nav" aria-label={t('common.nav.primary')}>
         <ul>
           {destinations.map((d, i) => (
-            <NavItem key={d.id} destination={d} wsId={wsId} active={d.id === active} backwards={i < at} axis="y" />
+            <NavItem key={d.id} destination={d} wsId={wsId} active={d.id === active} backwards={i < at} axis="y" waiting={badges?.[d.id]} />
           ))}
         </ul>
       </nav>

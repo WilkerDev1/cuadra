@@ -1,15 +1,18 @@
 // /e/:wsId/cierres — lo que falta antes de cerrar, cada cosa con su enlace, y los cierres anteriores.
 import { CalendarDays, CircleCheck, CircleDashed } from 'lucide-react';
 import { useRef, useState } from 'react';
+import { matchPath } from 'react-router';
 import { formatCode, type CloseStep, type IsoDate, type MonthClose, type PeriodClosing } from '../../../core';
 import { useCuadra } from '../../../app/data/CuadraProvider';
+import { obligationName, type Landing } from '../../../app/data/attention';
 import { errorMessage } from '../../../app/data/errorMessage';
 import { useAuth, useWorkspace, useWorkspaceId } from '../../../app/data/hooks';
 import { queryDefs } from '../../../app/data/queryDefs';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { features } from '../../../app/registry/collect';
-import { hrefOf } from '../../../app/registry/links';
+import { useDestinations } from '../../../app/registry/hooks';
+import { hrefOf, resolveTo } from '../../../app/registry/links';
 import { useGo } from '../../../app/registry/navigation';
 import { useToday } from '../../../app/state/day';
 import { useT } from '../../../i18n';
@@ -19,9 +22,9 @@ import { isMonthEnd, stepHref, stepNames } from '../logic';
 import '../closing.css';
 
 /** Lo que cambia algún paso: casi cualquier escritura del libro deja historial. */
-const TABLES = ['audit_log', 'transactions', 'questions', 'period_closings', 'signal_reviews', 'statements', 'cash_counts'] as const;
+const TABLES = ['audit_log', 'transactions', 'questions', 'period_closings', 'signal_reviews', 'statements', 'cash_counts', 'schedules', 'filings', 'vouchers', 'voucher_links'] as const;
 
-const hasScreen = (path: string) => features.some((f) => f.routes?.some((r) => r.scope === 'workspace' && r.path === path) === true);
+const opens = (href: string) => features.some((f) => f.routes?.some((r) => r.scope === 'workspace' && matchPath(`/e/:wsId/${r.path}`, href.split('?')[0]!) !== null) === true);
 
 export function Component() {
   const t = useT();
@@ -77,7 +80,7 @@ function useStepText() {
   return (s: CloseStep): string => {
     const names = stepNames(s);
     const list = new Intl.ListFormat(getLocale(), { type: 'conjunction' });
-    if (s.key === 'taxes') return t('closing.pending.taxes', { names: list.format(s.items.map((i) => t(`closing.tax.${String(i.facts['obligation'])}`))) });
+    if (s.key === 'taxes') return t('closing.pending.taxes', { names: list.format(s.items.map((i) => obligationName(i))) });
     if (names.length > 0 && names.length <= 3) return t(`closing.named.${s.key}`, { n: s.count, names: list.format(names) });
     return t(`closing.pending.${s.key}`, { n: s.count });
   };
@@ -91,6 +94,11 @@ function Now({ review, bounds, onDate, onClosed }: { review: MonthClose; bounds:
   const currency = useWorkspace().data?.currency ?? DEFAULT_CURRENCY;
   const nameOf = useClosingName();
   const textOf = useStepText();
+  const destinations = useDestinations();
+  const landingOf: Landing = (id) => {
+    const d = destinations.find((x) => x.id === id);
+    return d === undefined ? undefined : resolveTo('workspace', d.landing.to, ws);
+  };
   const [asking, setAsking] = useState(false);
   const [dates, setDates] = useState(false);
   const name = nameOf(review.throughDate);
@@ -105,7 +113,7 @@ function Now({ review, bounds, onDate, onClosed }: { review: MonthClose; bounds:
       </h2>
       <List label={t('closing.steps')}>
         {review.steps.map((s) => {
-          const to = stepHref(s, ws, hasScreen);
+          const to = stepHref(s, ws, landingOf, opens);
           return (
             <ListItem
               key={s.key}

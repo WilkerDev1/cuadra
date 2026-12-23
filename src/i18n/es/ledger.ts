@@ -89,6 +89,7 @@ export default {
   'ledger.filter.reconciled': 'Conciliado con el banco',
   'ledger.filter.hasAttachment': 'Con foto o recibo',
   'ledger.filter.incomplete': 'Por completar',
+  'ledger.filter.receiptMissing': 'Sin comprobante',
   'ledger.filter.any': 'Cualquiera',
   'ledger.filter.empty': 'Sin valor',
   'ledger.filter.notEmpty': 'Con valor',

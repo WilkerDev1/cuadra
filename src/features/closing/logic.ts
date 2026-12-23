@@ -1,35 +1,22 @@
 // De un paso de la lista a lo que se lee y a dónde lleva. Sin React: se prueba en logic.test.ts.
 import type { CloseStep, Id } from '../../core';
-import { movementsHref } from '../../app/data/txFilterUrl';
+import { attentionHref, type Landing } from '../../app/data/attention';
 
-/** Pantallas de otras features a las que lleva un paso. Si aún no existen, el paso se enseña sin enlace. */
-const SCREENS = { signals: 'senales', questions: 'preguntas', taxes: 'impuestos', schedule: 'fijos', import: 'importar', accounts: 'cuentas' } as const;
-
-export function stepHref(step: CloseStep, ws: Id, has: (path: string) => boolean): string | null {
+/**
+ * A dónde lleva un paso: con una sola cosa, a ella; con varias, a su destino. Sin enlace si está hecho, si su pantalla aún
+ * no existe (`opens`) o si es esta misma.
+ */
+export function stepHref(step: CloseStep, ws: Id, landingOf: Landing, opens: (href: string) => boolean): string | null {
   const first = step.items[0];
   if (step.done || first === undefined) return null;
-  const to = (path: string, known = path) => (has(known) ? `/e/${ws}/${path}` : null);
-  const { target } = first;
-  switch (target.to) {
-    case 'movements':
-      return movementsHref(ws, target.filter);
-    case 'movements_of':
-      return to('cierres/comprobantes');
-    case 'account':
-      return step.items.length === 1 ? to(`${SCREENS.accounts}/${target.id}`, SCREENS.accounts) : to(SCREENS.accounts);
-    case 'schedule':
-      return to(SCREENS.schedule);
-    case 'taxes':
-    case 'signals':
-    case 'questions':
-    case 'import':
-      return to(SCREENS[target.to]);
-  }
+  const landing = landingOf(first.destination) ?? '';
+  const href = step.items.length === 1 || step.key === 'taxes' ? attentionHref(ws, first, landing) : landing;
+  return href === `/e/${ws}/cierres` || !opens(href) ? null : href;
 }
 
 /** Nombres de lo que falta («Popular y BHD»), sin repetir. Solo cuando el paso habla de cosas con nombre. */
 export function stepNames(step: CloseStep): string[] {
-  return [...new Set(step.items.flatMap((i) => (typeof i.facts['name'] === 'string' ? [i.facts['name']] : [])))];
+  return [...new Set(step.items.flatMap((i) => i.facts['name'] ?? i.facts['description'] ?? []).map(String))];
 }
 
 /** ¿Es el último día de su mes? Entonces el cierre se llama por el mes; si no, por el día. */

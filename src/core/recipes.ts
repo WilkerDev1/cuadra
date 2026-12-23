@@ -63,7 +63,7 @@ export const REPORT_SECTIONS = [
 
 /** Criterios de TxFilter que apuntan a una cosa del espacio, y los de sí o no. */
 export const FILTER_LINKS = ['groupId', 'statementId', 'debtId', 'invoiceId', 'scheduleId', 'ledgerAccountId'] as const satisfies ReadonlyArray<keyof TxFilter>;
-export const FILTER_FLAGS = ['reconciled', 'hasAttachment', 'incomplete'] as const satisfies ReadonlyArray<keyof TxFilter>;
+export const FILTER_FLAGS = ['reconciled', 'hasAttachment', 'incomplete', 'receiptMissing'] as const satisfies ReadonlyArray<keyof TxFilter>;
 
 const TX_KINDS = ['income', 'expense', 'transfer', 'opening'] as const satisfies readonly TxKind[];
 
@@ -473,6 +473,7 @@ const FLAG_LINES: Record<(typeof FILTER_FLAGS)[number], string> = {
   reconciled: 'Conciliado con el banco',
   hasAttachment: 'Con foto o recibo',
   incomplete: 'Por completar',
+  receiptMissing: 'Sin comprobante',
 };
 const chosen = (n: number): string => (n === 0 ? 'ninguno' : n === 1 ? '1 elegido' : `${n} elegidos`);
 

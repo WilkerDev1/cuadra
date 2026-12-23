@@ -102,6 +102,14 @@
 .navitem:focus-visible { outline: none; }
 .navitem:focus-visible .navitem__pill { outline: var(--bw-3, 3px) solid var(--c-focus); outline-offset: 2px; }
 @media (forced-colors: active) { .navitem[aria-current] .navitem__pill { outline: 2px solid Highlight; } }
+/* Cuántas cosas esperan ahí: sobre el hombro del icono; con el nombre al lado, al final de la fila */
+.navitem { position: relative; }
+.navitem__badge {
+  display: inline-grid; place-items: center; min-inline-size: 1.25rem; block-size: 1.25rem; padding-inline: var(--s-1);
+  border-radius: var(--shape-full); background: var(--c-warn); color: var(--c-on-warn); font: var(--type-label-sm-em);
+}
+.navitem .navitem__badge { position: absolute; inset-block-start: calc(50% - 1.625rem); inset-inline-start: calc(50% + 0.25rem); }
+@media (forced-colors: active) { .navitem__badge { background: CanvasText; color: Canvas; } }
 
 /* ───────────────────────── Barra inferior (compacta) ───────────────────────── */
 .navbar {
@@ -190,7 +198,7 @@
 .more { display: grid; gap: var(--s-6); inline-size: 100%; max-inline-size: var(--form-max); margin-inline: auto; }
 .more > .ui-pagehead { margin-block-end: calc(-1 * var(--s-4)); }
 .more__group { display: grid; gap: var(--s-2); }
-.more__group h2 { padding-inline: var(--s-4); color: var(--c-on-surface-variant); }
+.more__group h2 { display: flex; align-items: center; gap: var(--s-2); padding-inline: var(--s-4); color: var(--c-on-surface-variant); }
 @media not (any-pointer: fine) { .more__keyboard { display: none; } }
 
 /* ───────────────────────── Riel ───────────────────────── */
@@ -244,6 +252,7 @@
   [data-rail="open"] .navitem__pill { position: static; inline-size: auto; block-size: auto; background: none; }
   [data-rail="open"] .navitem__label { position: relative; font: var(--type-title-md); font-weight: var(--w-medium); }
   [data-rail="open"] .navitem[aria-current] .navitem__label { font: var(--type-title-md-em); }
+  [data-rail="open"] .navitem .navitem__badge { position: relative; inset: auto; margin-inline-start: auto; }
   [data-rail="open"] .navitem[aria-current] { color: var(--c-on-secondary-container); }
   [data-rail="open"] .navitem:focus-visible { outline: 3px solid var(--c-focus); outline-offset: -3px; }
   [data-rail="open"] .navitem:focus-visible .navitem__pill { outline: none; }

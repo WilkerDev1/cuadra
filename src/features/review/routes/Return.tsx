@@ -2,7 +2,7 @@
 import { useMemo, useRef, useState, type FormEvent } from 'react';
 import { isCryptoAvailable, type ReviewDraft, type ReviewExport } from '../../../core';
 import { useCuadra } from '../../../app/data/CuadraProvider';
-import { saveFileOrWarn } from '../../../app/data/download';
+import { canShareFile, saveFileOrWarn, shareFile } from '../../../app/data/download';
 import { errorMessage } from '../../../app/data/errorMessage';
 import { useAuth, usePushToast, useWorkspace, useWorkspaceId } from '../../../app/data/hooks';
 import { useGo } from '../../../app/registry/navigation';
@@ -140,8 +140,7 @@ function SendForm({ draft }: { draft: ReviewDraft }) {
     }
   };
 
-  const shareable = ready === null ? null : new File([blobOf(ready)], ready.suggestedName, { type: 'application/json' });
-  const canShare = shareable !== null && typeof navigator.canShare === 'function' && navigator.canShare({ files: [shareable] });
+  const canShare = ready !== null && canShareFile(ready.suggestedName, 'application/json');
   return (
     <form className="rev-form rev-send" onSubmit={(e) => void send(e)} aria-label={t('review.return.form')} noValidate>
       <Field label={t('review.return.from')} error={missing.from === true ? t('review.return.fromMissing') : undefined}>
@@ -162,7 +161,7 @@ function SendForm({ draft }: { draft: ReviewDraft }) {
         <div className="rev-sent" role="status">
           <p>{t('review.return.saved', { name: ready.suggestedName })}</p>
           {canShare ? (
-            <Button fullWidth onClick={() => void navigator.share({ files: [shareable] }).catch(() => undefined)}>
+            <Button fullWidth onClick={() => void shareFile(blobOf(ready), ready.suggestedName).catch(() => toast({ message: 'review.questions.shareFailed', tone: 'warn' }))}>
               {t('review.share')}
             </Button>
           ) : null}
