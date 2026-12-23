@@ -1,6 +1,6 @@
 // Lo que decide la zona Personas sin pintar nada: en qué grupo va cada quien, qué dice su fila, y los mensajes que se
 // preparan para enviar. El dinero llega sumado del núcleo; aquí no se suma ni se resta.
-import { addDays, lastDueDate, Money, nextOccurrence, type ContactBalance, type ContactStatementLine, type ContactSummary, type DebtLine, type DebtSide, type DebtSummary, type IsoDate, type Minor, type ScheduleRule } from '../../../core';
+import { addDays, lastDueDate, Money, nextOccurrence, type ContactBalance, type ContactStatementLine, type ContactSummary, type DebtLine, type DebtSide, type DebtStatus, type IsoDate, type Minor, type ScheduleRule, type SideBalance } from '../../../core';
 import type { TFunction } from '../../../i18n';
 import { dayDiff, formatRelativeDay, formatShortDate } from '../../../i18n/format';
 
@@ -25,6 +25,23 @@ export function standingOf(c: ContactBalance): Standing {
   return c.owedMinor > 0 || c.oweMinor > 0 ? 'pending' : 'clear';
 }
 
+/** Lo pagado de más, dicho: a favor de quien lo pagó. `amount` llega ya escrito. */
+export const creditText = (side: DebtSide, amount: string, t: TFunction): string => t(side === 'owed' ? 'contacts.credit' : 'contacts.credit.mine', { amount });
+
+/** Lo que una persona tiene a su favor y lo que tienes tú con ella. */
+export const creditTexts = (c: ContactBalance, money: (minor: Minor) => string, t: TFunction): string[] => [
+  ...(c.owedCreditMinor > 0 ? [creditText('owed', money(c.owedCreditMinor), t)] : []),
+  ...(c.oweCreditMinor > 0 ? [creditText('owe', money(c.oweCreditMinor), t)] : []),
+];
+
+/** Bajo «Te deben» y «Debes»: cuánto de eso ya venció. */
+export function overdueMeta(b: ContactBalance, money: (minor: Minor) => string, t: TFunction): { inMeta?: string; outMeta?: string } {
+  return {
+    ...(b.owedOverdueMinor > 0 ? { inMeta: t('contacts.overdue', { amount: money(b.owedOverdueMinor) }) } : {}),
+    ...(b.oweOverdueMinor > 0 ? { outMeta: t('contacts.overdue', { amount: money(b.oweOverdueMinor) }) } : {}),
+  };
+}
+
 export interface PeopleGroup {
   id: Standing;
   items: ContactSummary[];
@@ -45,6 +62,12 @@ export function dueText(due: IsoDate | null, today: IsoDate, t: TFunction): stri
   return t('contacts.due.on', { date: formatShortDate(due, today) });
 }
 
+/** Lo mismo bajo un título que ya dice «Vence»: solo la fecha, y lo atrasado con sus días. */
+export function dueCell(due: IsoDate | null, today: IsoDate, t: TFunction): string {
+  if (due === null) return '';
+  return due < today ? dueText(due, today, t)! : due === today ? t('ui.date.today') : formatShortDate(due, today);
+}
+
 /** Una línea de la cuenta. Lo que escribió la persona («Arroz y aceite») dice más que «Cargo». */
 export function statementLabel(l: Pick<ContactStatementLine, 'what' | 'number' | 'note'>, t: TFunction): string {
   const label = t(`contacts.statement.${l.what}`, { number: l.number ?? '' }).trim();
@@ -60,18 +83,18 @@ export function debtLineLabel(l: Pick<DebtLine, 'kind' | 'note' | 'invoice' | 'm
 // ── Deudas ───────────────────────────────────────────────────────────────────────────
 
 export type DebtGroupId = Standing | 'closed';
-export function debtStanding(d: Pick<DebtSummary, 'settledAt' | 'balanceMinor' | 'dueDate'>, today: IsoDate): DebtGroupId {
+export function debtStanding(d: Pick<DebtStatus, 'settledAt' | 'balanceMinor' | 'overdueMinor'>): DebtGroupId {
   if (d.settledAt !== null) return 'closed';
   if (d.balanceMinor <= 0) return 'clear';
-  return d.dueDate !== null && d.dueDate < today ? 'overdue' : 'pending';
+  return d.overdueMinor > 0 ? 'overdue' : 'pending';
 }
 /** Con alguna línea que cuente. La que se abrió y se deshizo no se enseña. */
-export const isRealDebt = (d: Pick<DebtSummary, 'chargedMinor' | 'paidMinor'>): boolean => d.chargedMinor > 0 || d.paidMinor > 0;
+export const isRealDebt = (d: Pick<DebtStatus, 'chargedMinor' | 'paidMinor'>): boolean => d.chargedMinor > 0 || d.paidMinor > 0;
 
 /** Lo vencido, lo pendiente, lo que ya está en cero y lo cerrado. Dentro, primero lo que vence antes. */
-export function groupDebts(items: readonly DebtSummary[], today: IsoDate): { id: DebtGroupId; items: DebtSummary[] }[] {
+export function groupDebts(items: readonly DebtStatus[]): { id: DebtGroupId; items: DebtStatus[] }[] {
   const real = items.filter(isRealDebt);
-  return (['overdue', 'pending', 'clear', 'closed'] as const).map((id) => ({ id, items: real.filter((d) => debtStanding(d, today) === id) })).filter((g) => g.items.length > 0);
+  return (['overdue', 'pending', 'clear', 'closed'] as const).map((id) => ({ id, items: real.filter((d) => debtStanding(d) === id) })).filter((g) => g.items.length > 0);
 }
 
 export type PlanEvery = 'week' | 'fortnight' | 'month';
@@ -117,9 +140,15 @@ export function remindedText(at: string | undefined, today: IsoDate, t: TFunctio
 // ── Límite ───────────────────────────────────────────────────────────────────────────
 
 export type LimitState = { limitMinor: Minor; over: boolean } | null;
-/** En cuánto queda si se anota esto: más al fiar, menos al cobrar. Nunca por debajo de cero. */
-export function balanceAfter(pendingMinor: Minor, minor: Minor, how: 'charge' | 'collect'): Minor {
-  return how === 'charge' ? Money.sum([pendingMinor, minor]) : Money.sub(pendingMinor, Math.min(minor, pendingMinor));
+/** Lo de un lado en una sola cifra: lo que falta o, si no falta nada, lo pagado de más en negativo. */
+export const netPending = (pendingMinor: Minor, creditMinor: Minor): Minor => (pendingMinor > 0 ? pendingMinor : Money.sub(0, creditMinor));
+/** En cuánto queda si se cobra esto: no baja de cero. Al fiar depende de la libreta (`afterCharge`, en el núcleo). */
+export const balanceAfter = (pendingMinor: Minor, minor: Minor): Minor => Money.sub(pendingMinor, Math.min(minor, pendingMinor));
+/** Lo de un lado, dicho con lo que falta y, si además tiene algo pagado de más en otra libreta, con eso aparte. */
+export function afterText(side: DebtSide, next: SideBalance, money: (minor: Minor) => string, t: TFunction): string {
+  const credit = next.creditMinor > 0 ? creditText(side, money(next.creditMinor), t) : null;
+  if (credit !== null && next.pendingMinor > 0) return t('contacts.after.apart', { amount: money(next.pendingMinor), credit });
+  return t('contacts.after', { amount: credit ?? money(next.pendingMinor) });
 }
 /** Cuándo fue la última vez, como se dice: «Hoy», «Hace 3 días» y, pasado un mes, «12 oct». */
 export function lastText(date: IsoDate | null, today: IsoDate): string | null {

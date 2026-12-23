@@ -1,4 +1,6 @@
 // Al pagar por transferencia se ofrece el impuesto como línea aparte, con la tasa de la fecha del pago.
+import { useState } from 'react';
+import { useAuth } from '../../../app/data/auth';
 import { useWorkspaceSetting } from '../../../app/data/hooks';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
 import { transferTax, type AccountWithBalance, type Field, type FieldOption, type Minor, type TxDraft } from '../../../core';
@@ -13,7 +15,16 @@ export function useTransferTax(i: { enabled: boolean; state: EntryState; minor: 
   const t = useT('capture');
   const money = useSignedAmount();
   const dominican = useCurrency().code === 'DOP';
-  const [mode, setMode] = useWorkspaceSetting('capture.transferTax');
+  const [usual, setUsual] = useWorkspaceSetting('capture.transferTax');
+  // Con el aparato prestado, lo que se marque vale para lo que se anota y no cambia la costumbre de quien lo presta.
+  const lent = useAuth().lent !== null;
+  const [own, setOwn] = useState<'ask' | 'on'>();
+  const mode = own ?? usual;
+  const choose = (on: boolean) => {
+    const next = on ? 'on' : 'ask';
+    if (lent) setOwn(next);
+    else void setUsual(next);
+  };
   const method = i.fields.find((f) => f.role === 'payment_method');
   const picked = method === undefined ? undefined : i.state.values[method.id];
   const byTransfer = picked?.type === 'list' && method?.options.find((o) => o.id === picked.optionId)?.key === 'transferencia';
@@ -34,6 +45,6 @@ export function useTransferTax(i: { enabled: boolean; state: EntryState; minor: 
     on: shown && mode === 'on',
     busy: pay.isPending,
     pay: pay.mutateAsync,
-    view: shown ? <Switch label={label} description={money(tax.amountMinor)} checked={mode === 'on'} onChange={(on) => void setMode(on ? 'on' : 'ask')} /> : null,
+    view: shown ? <Switch label={label} description={money(tax.amountMinor)} checked={mode === 'on'} onChange={choose} /> : null,
   };
 }

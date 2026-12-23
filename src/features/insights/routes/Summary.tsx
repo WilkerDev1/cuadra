@@ -154,11 +154,12 @@ export function Component() {
   if (!summary.isPlaceholderData) answered.current = input;
   const { filter: shownFilter, groupBy: shownBy, split: shownSplit = null } = answered.current;
   const time = isTime(shownBy);
+  const unit = time ? shownBy.unit : null;
   const result: SummaryResult | undefined = summary.data;
   const prevGroups = state.compare && prevRange !== null ? (prev.data?.groups ?? null) : null;
   const points: Point[] = useMemo(
-    () => (result === undefined ? [] : buildPoints(result.groups, state.measure, prevGroups, time)),
-    [result, state.measure, prevGroups, time],
+    () => (result === undefined ? [] : buildPoints(result.groups, state.measure, prevGroups, unit)),
+    [result, state.measure, prevGroups, unit],
   );
   // Un periodo con hoy dentro está contado hasta hoy, y se nombra así («1–23 dic»).
   const shown = result?.period;

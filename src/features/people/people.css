@@ -23,6 +23,7 @@
 .ppl-chip svg { inline-size: 1rem; block-size: 1rem; flex: none; }
 .ppl-panel { display: grid; gap: var(--s-4); padding-block: var(--s-3); }
 .ppl-error { color: var(--c-error); font: var(--type-body-md); text-align: center; }
+.ppl-hint { color: var(--c-warn); font: var(--type-body-md); text-align: center; }
 
 /* Con quién: la misma cara que en la lista donde se eligió. */
 .ppl-person.ui-field { flex-direction: row; align-items: center; gap: var(--s-3); padding-block: var(--s-3); }
@@ -38,41 +39,44 @@
 .ppl-line { display: inline-flex; align-items: baseline; gap: 0.15em; }
 .ppl-line[data-down], .ppl-line[data-down] .ui-amount { color: var(--c-in); }
 .ppl-badge { inline-size: 1.5rem; block-size: 1.5rem; }
-.ppl-limit[data-over] { color: var(--c-error); }
 .ppl-state { color: var(--c-on-surface-variant); }
 .ppl-state[data-state="overdue"] { color: var(--c-error); }
 .ppl-state[data-state="paid"] { color: var(--c-in); }
 
 /* Compartir: el mensaje como se manda, y sus dos botones. */
-.ppl-share__text { font: var(--type-body-md); field-sizing: content; min-block-size: 12rem; }
+/* El renglón y la letra van juntos: con otra altura, las rayas tachan el mensaje. */
+.ppl-share__text.ui-textarea { --lh: 1.5rem; font: 400 0.875rem/var(--lh) var(--font); min-block-size: 12rem; }
 .ppl-share__do { display: flex; flex-wrap: wrap; gap: var(--s-2); }
 .ppl-share__do > :first-child { flex: 1 1 12rem; }
+.ppl-stack { display: grid; gap: var(--s-2); }
 
 /* Deudas y sus plazos. */
 .ppl-total { display: inline-grid; gap: var(--s-1); }
-.ppl-plan { display: grid; gap: var(--s-1); margin: 0; font: var(--type-body-lg); }
+.ppl-plan { display: grid; justify-items: start; gap: var(--s-1); margin: 0; font: var(--type-body-lg); }
 .ppl-more { justify-self: center; }
 .ppl-home { display: grid; gap: var(--s-3); }
 
 /* La lista de facturas: qué ver, de quién y buscar, en una línea que baja si no cabe. */
 .ppl-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-3); }
 .ppl-bar .ppl-search { flex: 1 1 16rem; }
+/* Junto a «Fiar», en el teléfono cabe en la misma fila. */
+.ppl-bar--find .ppl-search { flex: 1 1 10rem; min-inline-size: 0; max-inline-size: 24rem; }
 
-/* Una factura. El papel manda en ancho; en estrecho, primero lo que falta y qué hacer. */
-.ppl-doc { container: ppldoc / inline-size; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--section-gap); }
+/* Una factura. El papel manda en ancho; en estrecho o con un panel al lado, primero lo que falta y qué hacer. */
+.ppl-doc { container: ppldoc / inline-size; display: grid; gap: var(--section-gap); inline-size: 100%; max-inline-size: var(--content-max); margin-inline: auto; }
+.ppl-doc__grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--section-gap); }
 .ppl-doc__side { display: grid; align-content: start; gap: var(--s-6); min-inline-size: 0; }
 .ppl-back { margin-inline-start: calc(var(--s-3) * -1); }
 .ppl-doc__sum { display: grid; justify-items: start; gap: var(--s-1); }
 .ppl-doc__sum > p { color: var(--c-on-surface-variant); font: var(--type-body-md); }
 .ppl-doc__sum > p:empty { display: none; }
 .ppl-doc__do { display: flex; flex-wrap: wrap; gap: var(--s-2); }
-.ppl-doc__do > .ui-btn--filled { flex: 1 1 100%; }
+.ppl-doc__do > .ui-btn--filled { flex: 1 1 auto; }
 .ppl-doc__paper { min-inline-size: 0; max-inline-size: 48rem; }
-@container page (width >= 56rem) {
-  .ppl-doc { grid-template-columns: minmax(0, 1fr) minmax(18rem, 24rem); column-gap: var(--s-10); }
-  .ppl-doc > .ui-pagehead { grid-column: 1 / -1; }
-  .ppl-doc__paper { grid-area: 2 / 1; }
-  .ppl-doc__side { grid-area: 2 / 2; }
+@container ppldoc (width >= 48rem) {
+  .ppl-doc__grid { grid-template-columns: minmax(0, 1fr) minmax(18rem, 24rem); column-gap: var(--s-10); }
+  .ppl-doc__paper { grid-area: 1 / 1; }
+  .ppl-doc__side { grid-area: 1 / 2; }
 }
 
 /* Escribirla: la hoja se rellena donde se va a leer. Lo que no sale en el papel, debajo o al lado. */
@@ -116,6 +120,8 @@
   /* Con un solo concepto, su importe es el total, que va justo debajo. */
   .ppl-lines[data-one]:not([data-taxes], [data-discounts]) .ppl-item__sum { display: none; }
   .ppl-lines[data-one]:not([data-taxes], [data-discounts]) .ppl-item__price { grid-column: 2 / -1; }
+  /* Con descuento e impuesto, el importe queda solo: el renglón entero, o se sale de la columna de la cantidad. */
+  .ppl-lines[data-taxes][data-discounts] .ppl-item__sum { grid-column: 1 / -1; }
 }
 /* Letra al 200 % en el teléfono: cada dato, su renglón. */
 @container ppllines (width < 14rem) {
@@ -123,11 +129,15 @@
   .ppl-lines[data-one]:not([data-taxes], [data-discounts]) .ppl-item > *, .ppl-lines .ppl-item.ppl-item > * { grid-column: 1; }
 }
 @container ppllines (width >= 40rem) {
-  .ppl-item { --price: 8.5rem; --cols: minmax(0, 1fr) 3.5rem var(--price); grid-template-columns: var(--cols) 7rem; align-items: start; }
+  /* La última, el importe: caben nueve cifras y sus centavos sin pisar la × de la fila. */
+  .ppl-item { --price: 8.5rem; --cols: minmax(0, 1fr) 3.5rem var(--price); grid-template-columns: var(--cols) 8rem; align-items: start; }
   .ppl-lines[data-discounts] .ppl-item { --cols: minmax(0, 1fr) 3.5rem var(--price) 5rem; }
-  .ppl-lines[data-taxes] .ppl-item { --price: 7.5rem; --cols: minmax(0, 1fr) 3.5rem var(--price) 7rem; }
-  .ppl-lines[data-taxes][data-discounts] .ppl-item { --cols: minmax(0, 1fr) 3rem 7rem 4.5rem 6.5rem; gap: var(--s-3); }
-  .ppl-lines .ppl-item > * { grid-column: auto; order: 0; }
+  .ppl-lines[data-taxes] .ppl-item { --price: 7.5rem; --cols: minmax(0, 1fr) 3.5rem var(--price) 8.5rem; }
+  .ppl-lines[data-taxes][data-discounts] .ppl-item { --cols: minmax(0, 1fr) 3rem 6.5rem 3.5rem 8.5rem; gap: var(--s-3); }
+  /* La clase repetida: sin ella, el sitio del impuesto en estrecho gana también aquí y lo baja de renglón. */
+  .ppl-lines .ppl-item.ppl-item > * { grid-column: auto; order: 0; }
+  /* Que el aro de la × no toque la cifra. */
+  .ppl-item__sum { padding-inline-end: var(--s-1); }
   .ppl-lines .ppl-item[data-folded] { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
   /* Las columnas no se mueven porque una fila tenga asa o × y otra no. */
   .ppl-lines .ui-rowedit__grip[data-off] { inline-size: var(--touch); }
@@ -145,6 +155,13 @@
     --row: 3.25rem; display: block; margin-block-start: var(--seg-gap); block-size: calc(var(--row) * var(--left)); cursor: text;
     background: repeating-linear-gradient(transparent 0 calc(var(--row) - 1px), var(--c-outline-variant) calc(var(--row) - 1px) var(--row)) var(--s-4) 0 / calc(100% - 2 * var(--s-4)) 100% no-repeat var(--field-bg);
   }
+}
+/* Con descuento o impuesto, el concepto necesita su renglón hasta que hay sitio de verdad. */
+@container ppllines (40rem <= width < 50rem) {
+  .ppl-lines[data-discounts] .ppl-item { --cols: 3.5rem minmax(0, 1fr) 5rem; }
+  .ppl-lines[data-taxes] .ppl-item { --cols: 3.5rem minmax(0, 1fr) 8.5rem; }
+  .ppl-lines[data-taxes][data-discounts] .ppl-item { --cols: 3rem minmax(0, 1fr) 3.5rem 8.5rem; }
+  .ppl-lines:is([data-taxes], [data-discounts]) .ppl-item:not([data-folded]) > .ppl-item__what { grid-column: 1 / -1; }
 }
 .ppl-sums { margin: 0; justify-content: end; gap: var(--s-1); }
 .ppl-sums > div { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 var(--s-4); color: var(--c-on-surface-variant); }

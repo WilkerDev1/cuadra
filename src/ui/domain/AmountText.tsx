@@ -16,7 +16,7 @@ export type AmountSize = 'hero' | 'l' | 'm' | 'row' | 'table';
 export interface AmountTextProps {
   /** Entero en unidad menor. Con `kind` llega positivo; sin `kind` es un saldo con signo. */
   minor: Minor;
-  currency?: Currency;
+  currency: Currency;
   locale?: string;
   /** `hero` protagonista (usa `HeroAmount`), `l` saldo de una cuenta, `m` totales y fichas, `row` filas, `table` tablas. */
   size?: AmountSize;
@@ -38,6 +38,8 @@ export interface AmountTextProps {
   neutral?: boolean;
   /** Mostrar el símbolo de moneda (por defecto sí; tablas con la moneda en la cabecera: no). */
   symbol?: boolean;
+  /** Lo acaba de escribir quien mira: «Esconder montos» no lo tapa. */
+  reveal?: boolean;
   /** Lectura completa para lectores de pantalla; por defecto se genera en palabras. */
   label?: string;
   className?: string;
@@ -97,7 +99,7 @@ function rolling(text: string, roll: Roll, after = 0): ReactNode {
 /** Toda cifra de dinero de la app: signo antes que color, tabular, nunca truncada, leída en palabras. */
 export function AmountText({
   minor,
-  currency = DEFAULT_CURRENCY,
+  currency,
   locale,
   size = 'row',
   notation = 'sign',
@@ -109,6 +111,7 @@ export function AmountText({
   onForest = false,
   neutral = false,
   symbol = true,
+  reveal = false,
   label,
   className,
   rule = 'none',
@@ -116,7 +119,7 @@ export function AmountText({
   const t = useT();
   const loc = locale ?? getLocale();
   const mode: AmountNotation = notation === 'columns' ? 'plain' : notation;
-  const hidden = useAmountsHidden();
+  const hidden = useAmountsHidden() && !reveal;
   const real = amountParts(minor, { locale: loc, currency, kind, notation: mode, symbol });
   // Tapado no deja pistas: ni signo, ni color, ni cuántas cifras tiene.
   const parts = hidden ? { ...real, sign: '', integer: MASK, decimal: '', fraction: '', parens: false, chars: MASK.length } : real;

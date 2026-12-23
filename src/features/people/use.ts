@@ -1,18 +1,23 @@
 // Lo que comparten las pantallas de Personas, Deudas y Facturas: a dónde se va, cómo se dicen las cosas en un papel y las
 // acciones que se hacen desde más de un sitio.
-import { useCallback, useMemo, type MouseEvent } from 'react';
+import { useCallback, useLayoutEffect, useMemo, type MouseEvent } from 'react';
+import { useSearchParams } from 'react-router';
 import { useCuadra } from '../../app/data/CuadraProvider';
 import { useCurrency, useFields, useWorkspaceId, useWorkspaceSetting } from '../../app/data/hooks';
 import { openExternal } from '../../app/data/openExternal';
 import { useReversible } from '../../app/data/useReversible';
 import { hrefOf, resolveTo } from '../../app/registry/links';
 import { useGo } from '../../app/registry/navigation';
+import { useSheet } from '../../app/registry/sheet';
 import { Money, type Currency, type DebtSide, type Id, type Minor } from '../../core';
 import { t as tGlobal, useT } from '../../i18n';
 import { formatDate, getLocale } from '../../i18n/format';
 import { useUiStore } from '../../app/state/uiStore';
 import { whatsAppUrl } from './logic/people';
 import type { PaperWords } from './paper/sheet';
+
+/** Con menos sitio, la tabla no cabe entera y van filas. */
+export const TABLE_REM = 52;
 
 /** Ir a una pantalla del espacio y su `href`, para las filas que son enlaces. */
 export function usePlace(): { go: (path: string, replace?: boolean) => void; href: (path: string) => string; open: (path: string) => { href: string; onOpen: () => void } } {
@@ -35,6 +40,16 @@ export function usePaperWords(): PaperWords {
   const t = useT();
   const currency = useCurrency();
   return useMemo(() => paperWords(t, currency), [t, currency]);
+}
+
+/** La clave de un formulario de la hoja: con la lista al lado se pide otra persona sin cerrarla. Lo escrito era para la
+ *  anterior, así que se empieza de cero y cerrar ya no pregunta por ello. */
+export function useAskedFor(): string {
+  const [params] = useSearchParams();
+  const { setDirty } = useSheet();
+  const asked = params.toString();
+  useLayoutEffect(() => setDirty(false), [asked]);
+  return asked;
 }
 
 /** La lista de categorías y la de personas del espacio. */

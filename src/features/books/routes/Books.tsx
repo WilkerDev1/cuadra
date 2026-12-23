@@ -53,7 +53,7 @@ export function Component() {
     case 'links':
       return <Links />;
     case 'review':
-      return <Review to={to} />;
+      return <Review range={range} />;
     case 'deliver':
       return <Deliver range={range} />;
   }
@@ -70,7 +70,7 @@ function Income({ range, chosen }: StatementOf) {
   const t = useT();
   const ws = useWorkspaceId();
   const query = useBook(booksDefs.income(ws, range, compareOf({ range, chosen })));
-  const check = useBook(booksDefs.check(ws, range.to)).data;
+  const check = useBook(booksDefs.check(ws, range)).data;
   const kind = useBook(booksDefs.catalog(ws)).data?.kind;
   const d = query.data;
   return (

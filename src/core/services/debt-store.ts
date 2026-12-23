@@ -1,7 +1,7 @@
 // Lectura y escritura de deudas que comparten deudas, fijos y la guarda de vínculos (movement-guard.ts). Interno: la
 // interfaz usa el servicio (debts.ts).
 import { DomainError } from '../errors';
-import { invoicePaid } from '../facts';
+import { debtCleared, invoicePaid } from '../facts';
 import { planLinks, settleLedger, type LedgerCharge, type LedgerPayment, type Settlement } from '../invoice-math';
 import { Money } from '../money';
 import type { SqlExecutor } from '../ports';
@@ -9,6 +9,8 @@ import { insertSql, recordValues, selectColumns, type DebtRecord } from '../sql/
 import type { Debt, DebtEntry, DebtSide, DebtSummary, Id, IsoDate, Minor, TaxAmount } from '../types';
 import type { UowCtx } from '../uow';
 import type { AuditRecordInput } from './audit';
+import { loadContact, sameContactSql } from './contact-store';
+import type { DebtTotals } from './debts';
 import { localDay, marks, requireSchedule, skipIdleDates } from './schedule-store';
 
 // Alias fijos en todas las consultas: d = debts, e = debt_entries, t = transactions (LEFT JOIN).
@@ -101,6 +103,45 @@ export interface DebtLedger {
   charges: Array<LedgerCharge & { dueDate: IsoDate | null; note: string; invoiceNumber: number | null }>;
   payments: Array<LedgerPayment & { transactionId: Id | null; note: string; creditNote: { id: Id; number: number | null } | null }>;
   settlement: Settlement;
+}
+
+/** Lo que falta de una libreta y, de eso, lo vencido. Cada factura con su fecha; lo demás, con la de la deuda. */
+export interface DebtDues {
+  pendingMinor: Minor;
+  overdueMinor: Minor;
+  /** Lo que vence antes de lo que falta; si ya pasó, desde cuándo se espera. */
+  nextDueDate: IsoDate | null;
+}
+/** La única definición de «vencido»: por persona, por deuda y en los totales. */
+export function duesOf(l: DebtLedger | undefined, today: IsoDate): DebtDues {
+  const out: DebtDues = { pendingMinor: 0, overdueMinor: 0, nextDueDate: null };
+  for (const c of l?.charges ?? []) {
+    const left = l!.settlement.pending.get(c.id) ?? 0;
+    if (left === 0) continue;
+    out.pendingMinor = Money.add(out.pendingMinor, left);
+    if (c.dueDate === null) continue;
+    if (c.dueDate < today) out.overdueMinor = Money.add(out.overdueMinor, left);
+    if (out.nextDueDate === null || c.dueDate < out.nextDueDate) out.nextDueDate = c.dueDate;
+  }
+  return out;
+}
+
+/** Una deuda como se enseña: con lo que ya venció y lo próximo que vence. Cerrada, nada. */
+export interface DebtStatus extends DebtSummary {
+  overdueMinor: Minor;
+  nextDueDate: IsoDate | null;
+}
+/** Abiertas primero, por lo que vence antes; luego las cerradas. `open`: las libretas abiertas, si quien llama ya las trajo. */
+export async function loadDebtStatus(tx: SqlExecutor, where: Parameters<typeof loadDebts>[1], today: IsoDate, open?: ReadonlyMap<Id, DebtLedger>): Promise<DebtStatus[]> {
+  const debts = await loadDebts(tx, where);
+  const ledgers = open ?? await loadLedgers(tx, 'ids' in where ? { debtIds: where.ids } : { workspaceId: where.workspaceId }, { open: true, ...('ids' in where || where.side === undefined ? {} : { side: where.side }) });
+  const rank = (d: DebtStatus): string => (d.settledAt !== null ? '~~' : (d.nextDueDate ?? '~'));
+  return debts
+    .map((d): DebtStatus => {
+      const { overdueMinor, nextDueDate } = duesOf(ledgers.get(d.id), today);
+      return { ...d, overdueMinor, nextDueDate };
+    })
+    .sort((a, b) => (rank(a) < rank(b) ? -1 : rank(a) > rank(b) ? 1 : 0));
 }
 
 /** El reparto de unas deudas, en una consulta. Con `withInvoices`, solo las que tienen alguna factura emitida; con `open`, las que siguen abiertas. */
@@ -232,6 +273,37 @@ async function linkPayments(
     ctx.touch('invoice_payments');
   }
   return out;
+}
+
+/** La ÚNICA cifra de «te deben» y «debes» (docs/ARCHITECTURE.md 3.14). */
+export async function debtTotals(tx: SqlExecutor, workspaceId: Id, opts: { contactId?: Id } = {}): Promise<DebtTotals> {
+  const rows = await tx.all<{ side: string; above: number; below: number }>(
+    `SELECT side, SUM(MAX(b, 0)) AS above, SUM(MAX(-b, 0)) AS below FROM (
+       SELECT d.side AS side, COALESCE(SUM(CASE WHEN ${COUNTS} THEN CASE e.kind WHEN 'charge' THEN 1 ELSE -1 END * ${AMOUNT} END), 0) AS b
+       FROM debts d LEFT JOIN debt_entries e ON e.debt_id = d.id LEFT JOIN transactions t ON t.id = e.transaction_id
+       WHERE d.workspace_id = :ws AND d.settled_at IS NULL${opts.contactId === undefined ? '' : ` AND d.contact_option_id IN ${sameContactSql('contact')}`}
+       GROUP BY d.id
+     ) GROUP BY side`,
+    { ws: workspaceId, ...(opts.contactId === undefined ? {} : { contact: opts.contactId }) },
+  );
+  const of = (side: DebtSide) => rows.find((r) => r.side === side);
+  return {
+    owedMinor: Number(of('owed')?.above ?? 0),
+    oweMinor: Number(of('owe')?.above ?? 0),
+    owedCreditMinor: Number(of('owed')?.below ?? 0),
+    oweCreditMinor: Number(of('owe')?.below ?? 0),
+  };
+}
+
+/** Anota el hecho si con esto quedó en cero. Se nombra a la persona; sin ella, o si aún falta otra de ese lado, la deuda. */
+export async function noteDebtCleared(ctx: UowCtx, after: DebtSummary, before: Pick<DebtSummary, 'balanceMinor' | 'paidMinor'>): Promise<void> {
+  const fact = debtCleared(after, before, after);
+  if (fact?.fact !== 'debt_cleared') return;
+  const who = after.contactId === null ? null : await loadContact(ctx.tx, after.contactId);
+  if (who === null) return ctx.fact(fact);
+  const all = await debtTotals(ctx.tx, after.workspaceId, { contactId: who.id });
+  const rest = (after.side === 'owed' ? all.owedMinor : all.oweMinor) > 0;
+  ctx.fact(rest ? { ...fact, rest: true } : { ...fact, name: who.name });
 }
 
 /** Avisa si con lo que se acaba de abonar la deuda quedó por debajo de cero. */

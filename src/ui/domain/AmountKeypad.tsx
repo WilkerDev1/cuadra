@@ -5,7 +5,7 @@ import { useT } from '../../i18n';
 import { getLocale } from '../../i18n/format';
 import { haptic } from '../haptics';
 import { cx } from '../lib';
-import { AmountText, DEFAULT_CURRENCY } from './AmountText';
+import { AmountText } from './AmountText';
 import { appendKey, evaluateExpression, formatExpression, localeSeparators, sanitizePastedAmount, type KeypadKey } from './amountLogic';
 import { pastedAmountExpr } from './amountText';
 import { KIND_TONE } from './Marks';
@@ -21,7 +21,7 @@ export interface AmountKeypadProps {
   /** `amount` Nuevo movimiento; `opening` saldos iniciales (sin «+ otro»). */
   variant?: 'amount' | 'opening';
   kind?: TxKind;
-  currency?: Currency;
+  currency: Currency;
   locale?: string;
   /** Expresión canónica (`1500+350`). Controlada si se pasa. */
   expression?: string;
@@ -60,7 +60,7 @@ export const AmountKeypad = forwardRef<AmountKeypadHandle, AmountKeypadProps>(fu
   {
     variant = 'amount',
     kind = 'expense',
-    currency = DEFAULT_CURRENCY,
+    currency,
     locale,
     expression,
     onExpressionChange,
@@ -211,7 +211,7 @@ export const AmountKeypad = forwardRef<AmountKeypadHandle, AmountKeypadProps>(fu
           <span className="ui-keypad__row">
             {showKindWord ? <span className="ui-keypad__kind">{t(`ui.kind.${kind}`)}</span> : null}
             <span key={shake} className={cx('ui-keypad__value', shake > 0 && 'is-shaking')}>
-              <AmountText minor={minor} size="hero" highlight={minor > 0} currency={currency} locale={loc} neutral />
+              <AmountText minor={minor} size="hero" reveal highlight={minor > 0} currency={currency} locale={loc} neutral />
             </span>
           </span>
           <span id={msgId} className="ui-keypad__msg" data-visible={msgText !== '' || undefined}>

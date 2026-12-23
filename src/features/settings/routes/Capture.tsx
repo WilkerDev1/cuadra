@@ -3,7 +3,7 @@
 import { CalendarDays, Check, Minus, Plus } from 'lucide-react';
 import type { AccountWithBalance, Field, Id } from '../../../core';
 import { useCuadra } from '../../../app/data/CuadraProvider';
-import { useAccounts, useFields, useWorkspace, useWorkspaceId } from '../../../app/data/hooks';
+import { useAccounts, useCurrency, useFields, useWorkspace, useWorkspaceId } from '../../../app/data/hooks';
 import { queryDefs } from '../../../app/data/queryDefs';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { useReversible } from '../../../app/data/useReversible';
@@ -146,7 +146,7 @@ function FormEditor({ fields, accounts }: { fields: readonly Field[]; accounts: 
 function FixedPart({ accounts }: { accounts: readonly AccountWithBalance[] }) {
   const t = useT();
   const ws = useWorkspaceId();
-  const currency = useWorkspace().data?.currency;
+  const currency = useCurrency();
   const defaults = useCuadraQuery(queryDefs.captureDefaults(ws)).data;
   const open = accounts.filter((a) => a.archivedAt === null);
   const account = defaults?.accountIds.flatMap((id) => open.find((a) => a.id === id) ?? [])[0] ?? open[0];
@@ -156,7 +156,7 @@ function FixedPart({ accounts }: { accounts: readonly AccountWithBalance[] }) {
       <span className="set-form__kind" data-kind={defaults?.kind}>
         {t(`ui.kind.${defaults?.kind ?? 'expense'}`)}
       </span>
-      <AmountText minor={0} size="l" neutral {...(currency === undefined ? {} : { currency })} />
+      <AmountText minor={0} size="l" neutral currency={currency} />
       <div className="set-form__chips">
         {account === undefined || Icon === null ? null : (
           <Chip variant="info" icon={Icon}>

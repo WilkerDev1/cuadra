@@ -270,6 +270,7 @@ export const Textarea = forwardRef<HTMLTextAreaElement, TextareaProps>(function 
       className={cx('ui-textarea', className)}
       data-bare={field === null ? undefined : ''}
       {...control}
+      {...(rest.autoFocus === true ? { 'data-autofocus': '' } : {})}
       {...rest}
       readOnly={readOnly === true || field?.locked === true}
     />

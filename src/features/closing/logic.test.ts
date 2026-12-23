@@ -16,6 +16,9 @@ describe('pasos del cierre', () => {
     expect(href(step('banks', [bank('a1')]))).toBe('/e/w/cuentas/a1');
     expect(href(step('cash', [item('cash_uncounted', { ref: { type: 'account', id: 'c1' }, facts: { name: 'Caja' } })]))).toBe('/e/w/cuentas/c1/contar');
     expect(href(step('banks', [bank('a1'), bank('a2')]))).toBe('/e/w/accounts');
+    // Dos fechas del mismo fijo: es un fijo, y se abre él.
+    const date = (dueDate: string) => item('schedule_due', { key: dueDate, destination: 'upcoming', ref: { type: 'schedule', id: 's', dueDate } });
+    expect(href(step('schedules', [date('2026-05-05'), date('2026-06-05')]))).toBe('/e/w/fijos/s?fecha=2026-05-05');
     expect(href(step('questions', [item('question_open', { destination: 'control' })]))).toBe('/e/w/preguntas');
     expect(href(step('taxes', [item('filing_due'), item('filing_due')]))).toBe('/e/w/impuestos');
     expect(href(step('receipts', [item('receipt_missing', { facts: { to: '2026-05-31' } })]))).toBe(movementsHref('w', { receiptMissing: true, period: { to: '2026-05-31' } }));

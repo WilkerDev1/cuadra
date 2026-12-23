@@ -10,7 +10,7 @@ export interface MoneyNotesProps {
   scheduledMinor?: Minor;
   /** Lo que queda en cuentas archivadas, que no está en el total. */
   archivedMinor?: Minor;
-  currency?: Currency;
+  currency: Currency;
   /** Cuando no va pegada a su cifra (el pie de un estado en papel), qué es lo que queda así. */
   scheduledLabel?: string;
   /** `parens` en los informes: los negativos, como en sus tablas. */
@@ -28,7 +28,7 @@ export function MoneyNotes({ todayMinor, scheduledMinor = 0, archivedMinor = 0, 
   if (scheduledMinor === 0 && archivedMinor === 0) return null;
   const line = (label: string, minor: Minor) => (
     <span className="ui-money-notes__line">
-      <span>{label}</span> <AmountText minor={minor} size="row" notation={notation} neutral {...(currency === undefined ? {} : { currency })} {...(onForest === true ? { onForest } : {})} />
+      <span>{label}</span> <AmountText minor={minor} size="row" notation={notation} neutral currency={currency} {...(onForest === true ? { onForest } : {})} />
     </span>
   );
   return (

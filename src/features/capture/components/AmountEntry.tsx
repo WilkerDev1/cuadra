@@ -154,7 +154,7 @@ function FieldEntry({ expr, onExprChange, onSubmit, onAnother, submitLabel, anot
       <output id={resultId} className="cap-form__result" aria-live="polite" htmlFor={inputId}>
         {parsed.status === 'ok' && parsed.hasOps ? (
           <>
-            {formatExpression(parsed.expr, locale)} = <AmountText minor={parsed.minor} neutral currency={currency} />
+            {formatExpression(parsed.expr, locale)} = <AmountText reveal minor={parsed.minor} neutral currency={currency} />
           </>
         ) : null}
       </output>

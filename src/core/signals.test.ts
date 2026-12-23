@@ -1,6 +1,6 @@
 // Umbrales y cálculo puro de las señales.
 import { describe, expect, it } from 'vitest';
-import { onePerBatch, parseSignalKey, signalKey, unusualAmounts, usualRange } from './signals';
+import { onePerBatch, parseSignalKey, signalAmount, signalKey, unusualAmounts, usualRange } from './signals';
 import type { Signal } from './types';
 
 describe('clave', () => {
@@ -34,4 +34,13 @@ it('un lote entero es una sola señal con cuántas representa', () => {
   const signal = (key: string): Signal => ({ key, rule: 'late_void', weight: 'normal', date: '2026-05-01', transactionId: key, cashCountId: null, accountId: null, facts: {}, reviewed: null });
   const out = onePerBatch([{ signal: signal('a'), group: 'x' }, { signal: signal('b'), group: null }, { signal: signal('c'), group: 'x' }, { signal: signal('d'), group: null }]);
   expect(out.map((s) => [s.key, s.facts['batchCount']])).toEqual([['a', 2], ['b', undefined], ['d', undefined]]);
+});
+
+it('el dinero de un lote es el de todo lo suyo, no el del primero', () => {
+  const signal = (key: string, facts: Signal['facts']): Signal => ({ key, rule: 'late_void', weight: 'normal', date: '2026-05-01', transactionId: key, cashCountId: null, accountId: null, facts, reviewed: null });
+  const out = onePerBatch([
+    { signal: signal('a', { amountMinor: 5_000 }), group: 'x' }, { signal: signal('b', { amountMinor: 700 }), group: null },
+    { signal: signal('c', { amountMinor: 500_000 }), group: 'x' }, { signal: signal('d', { amountMinor: 1_000 }), group: 'x' },
+  ]);
+  expect(out.map((s) => [s.key, signalAmount(s), s.facts['amountMinor']])).toEqual([['a', 506_000, 5_000], ['b', 700, 700]]);
 });

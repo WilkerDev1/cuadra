@@ -1,5 +1,5 @@
 // Los módulos de Cuadra (PLAN-0.2). Añadir uno es una entrada en `MODULES` y sus tres textos en `i18n/es/common.ts`
-// (nombre, qué añade y cómo lo busca la gente): «Qué lleva» en Ajustes, el buscador, los valores por plantilla y el tipo
+// (nombre, qué añade y cómo lo busca la gente): «Módulos» en Ajustes, el buscador, los valores por plantilla y el tipo
 // `ModuleId` salen de aquí. Qué módulos pide cada perfil lo dicen las preguntas del principio (`core/profile.ts`).
 //
 // Un módulo quita o pone pantallas y campos, nunca datos: apagado, lo suyo sigue en el libro, en las sumas y en el
@@ -9,7 +9,7 @@ import { ChartPie, Coffee, HandCoins, LibraryBig, Percent, PiggyBank, ReceiptTex
 import { cardFits, isFreeCard, orderDestinations, pickHomeCards, selectDestinations, selectHomeCards, selectNav, selectQuickActions, selectSettingsSections, splitBottomBar, type Destination } from './select';
 import type { DestinationId, FeatureModule, HomeCardDef, NavEntry, Scope } from './types';
 
-/** Para qué sirve, no cómo está hecho: así se agrupan en «Qué lleva». */
+/** Para qué sirve, no cómo está hecho: así se agrupan en «Módulos». */
 export const MODULE_GROUPS = ['money', 'sell', 'accountant'] as const;
 export type ModuleGroup = (typeof MODULE_GROUPS)[number];
 
@@ -87,7 +87,7 @@ export function usedModules(features: readonly FeatureModule[]): ModuleDef[] {
 
 // ── Dónde se nota ───────────────────────────────────────────────────────────────────────
 
-/** Un sitio donde un módulo pone algo. Con esto «Qué lleva» enseña el efecto antes de tocarlo. */
+/** Un sitio donde un módulo pone algo. Con esto «Módulos» enseña el efecto antes de tocarlo. */
 export type ModulePlace =
   | { kind: 'tab'; destination: DestinationId; entry: NavEntry }
   | { kind: 'quick' | 'card'; id: string; labelKey: string }

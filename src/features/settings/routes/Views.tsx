@@ -1,20 +1,24 @@
-// ajustes/vistas: las vistas guardadas de los tres tipos (filtros, resúmenes, informes): renombrar, duplicar,
-// reordenar y eliminar. Eliminar solo las saca de la lista: queda en el historial.
-import { Copy, Pencil, Trash2 } from 'lucide-react';
+// ajustes/vistas: las guardadas en Movimientos, Resumen e Informes. Al tocar una se abre lo suyo; del asa se ordenan.
+import { Bookmark, Copy, ExternalLink, FileText, PieChart, Trash2, TriangleAlert, type LucideIcon } from 'lucide-react';
 import { useState } from 'react';
-import { describeFilter, type Account, type Field, type SavedView, type TxFilter, type Warning } from '../../../core';
-import { useAccounts, useFields, useViews, useWorkspaceId } from '../../../app/data/hooks';
-import { SettingsPage } from '../../../app/settings';
+import { describeFilter, type Account, type Currency, type Field, type Id, type SavedView, type TxFilter, type Warning } from '../../../core';
+import { useCuadra } from '../../../app/data/CuadraProvider';
+import { useAccounts, useFields, useSetting, useViews, useWorkspace, useWorkspaceId } from '../../../app/data/hooks';
+import { useReversible } from '../../../app/data/useReversible';
+import { useGo } from '../../../app/registry/navigation';
+import { AutoText, FoldRow, SettingGroup, SettingsPage, SortGrip, useSortable } from '../../../app/settings';
 import { useT } from '../../../i18n';
-import { Banner, Dialog, EmptyState, Field as FormField, InfoTip, Input, LedgerList, Menu } from '../../../ui';
+import { Button, EmptyState, FieldGroup } from '../../../ui';
 import { Gate } from '../components/Load';
-import { ReorderButtons, useAnnouncer } from '../components/Reorder';
-import { fullOrder, moveId, positionOf } from '../lib/reorder';
-import { useRun } from '../lib/useRun';
+import { labelKey } from '../lib/fieldRules';
 import '../settings.css';
 
-const KINDS = ['filter', 'summary', 'report'] as const;
-type Kind = (typeof KINDS)[number];
+type Kind = 'filter' | 'summary' | 'report';
+const KIND: Record<Kind, { icon: LucideIcon; path: (id: Id) => string }> = {
+  filter: { icon: Bookmark, path: (id) => `movimientos?vista=${encodeURIComponent(id)}` },
+  summary: { icon: PieChart, path: (id) => `resumen?vista=${encodeURIComponent(id)}` },
+  report: { icon: FileText, path: (id) => `informes/${encodeURIComponent(id)}` },
+};
 
 export function Component() {
   const t = useT('settings');
@@ -23,19 +27,21 @@ export function Component() {
   const reports = useViews('report');
   const fields = useFields({ includeInactive: true });
   const accounts = useAccounts({ includeArchived: true });
-  const empty = [filters, summaries, reports].every((q) => (q.data?.length ?? 0) === 0);
-  const ctx = { fields: fields.data ?? [], accounts: accounts.data ?? [] };
+  const currency = useWorkspace().data?.currency;
+  const [locale] = useSetting('locale');
+  const empty = [filters, summaries, reports].every((q) => q.data?.length === 0);
+  const ctx = { fields: fields.data ?? [], accounts: accounts.data ?? [], ...(currency === undefined ? {} : { currency }), ...(locale === undefined ? {} : { locale }) };
   return (
     <SettingsPage section="views">
       <Gate queries={[filters, summaries, reports, fields, accounts]}>
         {empty ? (
           <EmptyState message={t('views.empty')} />
         ) : (
-          <div className="set-stack">
-            <ViewsKind kind="filter" views={toRows(filters.data)} {...ctx} />
-            <ViewsKind kind="summary" views={toRows(summaries.data)} {...ctx} />
-            <ViewsKind kind="report" views={toRows(reports.data)} {...ctx} />
-          </div>
+          <>
+            <ViewsOf kind="filter" views={toRows(filters.data)} ctx={ctx} />
+            <ViewsOf kind="summary" views={toRows(summaries.data)} ctx={ctx} />
+            <ViewsOf kind="report" views={toRows(reports.data)} ctx={ctx} />
+          </>
         )}
       </Gate>
     </SettingsPage>
@@ -46,140 +52,92 @@ export function Component() {
 interface ViewRow {
   id: string;
   name: string;
-  source: 'user' | 'template';
   warnings: Warning[];
   filter: TxFilter;
 }
+type AnyView = Pick<SavedView, 'id' | 'name' | 'warnings'> & { recipe: { filter: TxFilter } };
+const toRows = (views: readonly AnyView[] | undefined): ViewRow[] => (views ?? []).map((v) => ({ id: v.id, name: v.name, warnings: v.warnings, filter: v.recipe.filter }));
+/** Le falta un campo o una opción que ya no existe: enseña menos de lo que dice. Un campo apagado sigue filtrando bien. */
+const isBroken = (view: ViewRow) => view.warnings.some((w) => w.code === 'field_missing' || w.code === 'option_missing');
 
-type AnyView = Pick<SavedView, 'id' | 'name' | 'source' | 'warnings'> & { recipe: { filter: TxFilter } };
-const toRows = (views: readonly AnyView[] | undefined): ViewRow[] =>
-  (views ?? []).map((v) => ({ id: v.id, name: v.name, source: v.source, warnings: v.warnings, filter: v.recipe.filter }));
-
-function recipeSummary(view: ViewRow, ctx: { fields: Field[]; accounts: Account[] }, none: string): string {
-  const lines = describeFilter(view.filter, ctx);
-  return lines.length === 0 ? none : lines.slice(0, 2).join(' · ');
-}
-
-function ViewsKind({ kind, views, fields, accounts }: { kind: Kind; views: ViewRow[]; fields: Field[]; accounts: Account[] }) {
+function ViewsOf({ kind, views, ctx }: { kind: Kind; views: ViewRow[]; ctx: { fields: Field[]; accounts: Account[]; currency?: Currency; locale?: string } }) {
   const t = useT('settings');
-  const wsId = useWorkspaceId();
-  const { run, error } = useRun();
-  const [live, announce] = useAnnouncer();
-  const [renaming, setRenaming] = useState<ViewRow | null>(null);
-  const [deleting, setDeleting] = useState<ViewRow | null>(null);
-  const ids = views.map((v) => v.id);
+  const ws = useWorkspaceId();
+  const go = useGo();
+  const cuadra = useCuadra();
+  const reversible = useReversible();
+  const [open, setOpen] = useState<string | null>(null);
+  const sort = useSortable({
+    items: views,
+    onOrder: (next) =>
+      reversible(async () => {
+        await cuadra.views.reorder(ws, kind, next);
+        return () => cuadra.views.reorder(ws, kind, views.map((v) => v.id));
+      }),
+  });
   if (views.length === 0) return null;
+  const { icon: Icon, path } = KIND[kind];
 
-  const move = async (view: ViewRow, delta: -1 | 1) => {
-    const next = moveId(ids, view.id, delta);
-    if (next === null) return;
-    const where = positionOf(next, view.id);
-    const r = await run((c) => c.views.reorder(wsId, kind, fullOrder(next, [])));
-    if (r.ok && where !== null) announce(t('moved', { name: view.name, position: where.position, total: where.total }));
-  };
+  const rename = (view: ViewRow, name: string) =>
+    reversible(
+      async () => {
+        await cuadra.views.update(view.id, { name });
+        return () => cuadra.views.update(view.id, { name: view.name });
+      },
+      { key: 'settings.views.renamed', params: { name } },
+    );
   const duplicate = (view: ViewRow) =>
-    run(
-      (c) => c.views.duplicate(view.id),
-      (m) => ({ key: 'settings.views.duplicated', params: { name: m.value.name } }),
+    reversible(async () => {
+      const { value } = await cuadra.views.duplicate(view.id);
+      setOpen(value.id);
+      return () => cuadra.views.remove(value.id);
+    });
+  const remove = (view: ViewRow) =>
+    reversible(
+      async () => {
+        await cuadra.views.remove(view.id);
+        return () => cuadra.views.restore(view.id);
+      },
+      { key: 'settings.views.deleted', params: { name: view.name } },
     );
 
   return (
-    <section className="set-sec" aria-labelledby={`set-views-${kind}`}>
-      <h2 id={`set-views-${kind}`} className="set-h2">
-        {t(`views.kind.${kind}`)}
-      </h2>
-      {error === null ? null : <Banner tone="warn">{error}</Banner>}
-      {live}
-      <LedgerList label={t(`views.kind.${kind}`)}>
-        {views.map((view, i) => (
-          <div key={view.id} role="listitem" className="set-row">
-            <span className="set-row__text">
-              <span className="set-row__title truncate">
-                {view.name}
-                {view.warnings.length > 0 ? (
-                  <>
-                    {' '}
-                    <InfoTip tone="warn" label={view.name}>
-                      {t('views.warn')}
-                    </InfoTip>
-                  </>
-                ) : null}
-              </span>
-              <span className="set-row__meta truncate">
-                {recipeSummary(view, { fields, accounts }, t('views.noFilters'))}
-              </span>
-            </span>
-            <ReorderButtons name={view.name} canUp={i > 0} canDown={i < views.length - 1} onMove={(d) => void move(view, d)} />
-            <Menu
-              label={t('views.more', { name: view.name })}
-              items={[
-                { id: 'rename', label: t('views.rename'), icon: Pencil, onSelect: () => setRenaming(view) },
-                { id: 'duplicate', label: t('views.duplicate'), icon: Copy, onSelect: () => void duplicate(view) },
-                { id: 'delete', label: t('views.delete'), icon: Trash2, tone: 'danger', onSelect: () => setDeleting(view) },
-              ]}
-            />
-          </div>
+    <>
+      <SettingGroup title={t(`views.kind.${kind}`)}>
+        {sort.items.map((view) => (
+          <FoldRow
+            key={view.id}
+            lead={isBroken(view) ? <TriangleAlert aria-hidden="true" className="ajfold__icon ajfold__warn" /> : <Icon aria-hidden="true" className="ajfold__icon" />}
+            title={view.name}
+            hint={isBroken(view) ? t('views.warn') : describeFilter(view.filter, ctx).join(' · ') || t('views.noFilters')}
+            open={open === view.id}
+            onOpen={(on) => setOpen(on ? view.id : null)}
+            sort={sort.itemProps(view.id)}
+            {...(views.length > 1 ? { control: <SortGrip bind={sort.grip(view.id)} /> } : {})}
+          >
+            <FieldGroup>
+              <AutoText
+                label={t('field.name')}
+                value={view.name}
+                check={(v) => (v === '' ? t('new.nameRequired') : views.some((o) => o.id !== view.id && labelKey(o.name) === labelKey(v)) ? t('views.duplicateName') : null)}
+                onSave={(name) => rename(view, name)}
+              />
+            </FieldGroup>
+            <div className="set-actions">
+              <Button variant="secondary" icon={ExternalLink} onClick={() => go(`/e/${ws}/${path(view.id)}`)}>
+                {t('views.open')}
+              </Button>
+              <Button variant="secondary" icon={Copy} onClick={() => void duplicate(view)}>
+                {t('views.duplicate')}
+              </Button>
+              <Button variant="danger" icon={Trash2} onClick={() => void remove(view)}>
+                {t('views.delete')}
+              </Button>
+            </div>
+          </FoldRow>
         ))}
-      </LedgerList>
-      <RenameDialog view={renaming} onClose={() => setRenaming(null)} />
-      <Dialog
-        open={deleting !== null}
-        onClose={() => setDeleting(null)}
-        variant="destructive"
-        title={t('views.deleteTitle', { name: deleting?.name ?? '' })}
-        description={t('views.deleteBody')}
-        confirmLabel={t('views.delete')}
-        onConfirm={() => {
-          const view = deleting;
-          setDeleting(null);
-          if (view !== null) {
-            void run(
-              (c) => c.views.remove(view.id),
-              () => ({ key: 'settings.views.deleted', params: { name: view.name } }),
-            );
-          }
-        }}
-      />
-    </section>
-  );
-}
-
-function RenameDialog({ view, onClose }: { view: ViewRow | null; onClose: () => void }) {
-  return view === null ? null : <RenameBody key={view.id} view={view} onClose={onClose} />;
-}
-
-function RenameBody({ view, onClose }: { view: ViewRow; onClose: () => void }) {
-  const t = useT('settings');
-  const { run, error, busy } = useRun();
-  const [name, setName] = useState(view.name);
-  const save = async () => {
-    const next = name.trim();
-    if (next === view.name) return onClose();
-    const r = await run(
-      (c) => c.views.update(view.id, { name: next }),
-      (m) => ({ key: 'settings.views.renamed', params: { name: m.value.name } }),
-    );
-    if (r.ok) onClose();
-  };
-  return (
-    <Dialog open onClose={onClose} title={t('views.renameTitle')} confirmLabel={t('save')} onConfirm={() => void save()} confirmLoading={busy}>
-      <div className="set-dialog">
-        {error === null ? null : <Banner tone="warn">{error}</Banner>}
-        <FormField label={t('views.renameLabel')}>
-          <Input
-            value={name}
-            autoFocus
-            autoComplete="off"
-            onChange={(e) => setName(e.currentTarget.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') {
-                e.preventDefault();
-                void save();
-              }
-            }}
-          />
-        </FormField>
-      </div>
-    </Dialog>
+      </SettingGroup>
+      {sort.status}
+    </>
   );
 }

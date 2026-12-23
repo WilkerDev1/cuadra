@@ -42,6 +42,7 @@ import { createShareService, type ShareService } from './services/share';
 import { createTransferTaxService, type TransferTaxService } from './services/transfer-tax';
 import { createSmallSpendService, type SmallSpendService } from './services/small-spend';
 import { createAttentionService, type AttentionService } from './services/attention';
+import { createNoticesService, type NoticesService } from './services/notices';
 import { createSignalsService, type SignalsService } from './services/signals';
 import { createContactsService, type ContactsService } from './services/contacts';
 import { createInvoicesService, type InvoicesService } from './services/invoices';
@@ -155,8 +156,9 @@ export interface Cuadra {
   /** Conciliación bancaria: leer el estado de cuenta, emparejarlo y anotar lo que falta. */
   readonly reconciliation: ReconciliationService;
   readonly signals: SignalsService;
-  /** Lo que pide atención, una sola lista para Inicio, insignias, avisos y cierre. */
+  /** Lo pendiente: una sola lista para Inicio, insignias, avisos y cierre. */
   readonly attention: AttentionService;
+  readonly notices: NoticesService;
   /** Contabilidad derivada: catálogo, diario, mayor, balanza y estados. */
   readonly books: BooksService;
   /** Cuánto hay guardado de cada módulo del espacio. */
@@ -242,6 +244,7 @@ export function createCuadra(deps: CuadraDeps): Cuadra {
     reconciliation: createReconciliationService(core),
     signals,
     attention,
+    notices: createNoticesService(core),
     books,
     usage: createUsageService(core),
     subscribe: (listener) => events.subscribe(listener),
@@ -287,6 +290,7 @@ export {
 } from './dates';
 export { isUuidV7, SeqIdGen, uuidv7 } from './ids';
 export { normalizeSearch } from './text';
+export { requiredFields } from './required';
 export {
   dateWithWeekendRule,
   describeRule,
@@ -413,6 +417,7 @@ export {
 } from './invoice-math';
 export { paperOf, type PaperInput } from './invoice-paper';
 export {
+  afterCharge,
   matchesContact,
   statementText,
   type DuplicateReason,
@@ -420,6 +425,7 @@ export {
   type ContactStatementLine,
   type ContactStatementPending,
   type ContactStatementWhat,
+  type SideBalance,
   type StatementTextFormat,
 } from './contacts';
 export { groupFilter } from './services/queries';
@@ -451,6 +457,7 @@ export {
   AUTH_MAX_PASSWORD_LENGTH,
   AUTH_MAX_PROFILE_NAME_LENGTH,
   AUTH_MIN_PASSWORD_LENGTH,
+  AUTH_PIN_PATTERN,
 } from './services/auth';
 
 export type { AccountArchiveCheck, AccountsService, OpeningInput } from './services/accounts';
@@ -502,6 +509,7 @@ export type {
   DebtPaymentInput,
   DebtPlainInput,
   DebtsService,
+  DebtStatus,
   DebtTotals,
 } from './services/debts';
 export { MAX_CREDIT_DAYS } from './services/contacts';
@@ -572,7 +580,8 @@ export type { VoucherTarget } from './services/voucher-store';
 export type { DemoPhase, DemoProfile, DemoProfileId, DemoProgress, DemoSeedOptions, DemoSeedResult, DemoService } from './services/demo';
 export type { ForecastService, ForecastView, MonthlyOverview } from './services/forecast';
 export type { GoalDetail, GoalMoveInput, GoalPlan, GoalProposal, GoalsService, GoalState, GoalView } from './services/goals';
-export type { FieldsService, FormSchema } from './services/fields';
+export type { FieldsService, FormSchema, OptionUse } from './services/fields';
+export { OPTION_USE_TABLES } from './services/option-links';
 export type {
   Cell,
   ColumnGuess,
@@ -672,7 +681,10 @@ export type {
   ScheduleStatus,
   ScheduleView,
 } from './services/schedules';
-export { DUPLICATE_WINDOW_DAYS, isBackupOverdue } from './services/attention';
+export { attentionAmount, DUPLICATE_WINDOW_DAYS, isBackupOverdue, isWaiting, MAX_SNOOZE_DAYS, waitingCount } from './services/attention';
+export { NOTICE_HOURS } from './services/settings';
+export { PLAN_DAYS, ringDays, type Ring } from './notices/rings';
+export type { NoticesService } from './services/notices';
 export type { AttentionService } from './services/attention';
 export type { SignalsService } from './services/signals';
 export type { CaptureDrafts, InvoiceIssuerSettings, SettingsMap, SettingsService, SpaceSetup, WorkspaceSettingsMap } from './services/settings';

@@ -176,7 +176,7 @@ describe('la misma cifra en todas las pantallas', () => {
     expect(page.items[0]!.runningMinor).toBe(60_000);
   });
 
-  it('una tarjeta con deuda no pide atención; una caja en negativo, sí', async () => {
+  it('una tarjeta con deuda no queda pendiente; una caja en negativo, sí', async () => {
     const negatives = async () => (await h.cuadra.attention.list(ws)).filter((i) => i.kind === 'account_negative').map((i) => i.facts['name']);
     expect(await negatives()).toEqual([]);
     expect((await h.cuadra.accounts.get(tarjeta)).isNegative).toBe(false);

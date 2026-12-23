@@ -7,8 +7,6 @@
 .up-part[data-rest] :is(td, td a) { color: var(--c-on-surface-variant); }
 .up-block { display: grid; gap: var(--s-3); }
 .up-warn { color: var(--c-warn); font-weight: var(--w-medium); }
-.up-amount { white-space: nowrap; }
-.up-amount__about { font: var(--type-body-sm); color: var(--c-on-surface-variant); }
 /* El nombre es lo que se reconoce: antes dos líneas que cortado. */
 .up-row :is(.ui-row__title, .ui-row__meta).truncate { white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
 .up-row .ui-row__title { hyphens: auto; }
@@ -138,6 +136,8 @@ td .up-cap { display: flex; justify-content: flex-end; min-inline-size: max-cont
 .up-form, .up-rule { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-5); }
 .up-rule { gap: var(--s-4); }
 .up-form--in { padding-block: var(--s-3); }
+/* Cinco cadencias a partes iguales dejan «Quincena» de borde a borde en un teléfono: cada una ocupa lo que pide su palabra. */
+.up-rule .ui-group--full .ui-group__opt { flex: 1 1 auto; padding-inline: var(--s-2); }
 .up-week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: var(--s-1); }
 .up-week .ui-chip { justify-content: center; padding-inline: 0; }
 .up-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(9rem, 100%), 1fr)); gap: var(--s-4); }

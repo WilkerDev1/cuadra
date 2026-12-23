@@ -112,7 +112,7 @@ const FIGURES: Record<string, (b: Book) => Promise<Paths>> = {
     const items = (await b.h.cuadra.attention.list(b.ws)).filter((i) => i.kind === 'account_negative');
     if (items.length === 0) return null;
     return {
-      'Pide atención': byId(items.map((i) => [i.ref!.id, i.amountMinor!])),
+      'Pendientes': byId(items.map((i) => [i.ref!.id, i.amountMinor!])),
       Cuentas: byId(active(b).filter((a) => a.isNegative).map((a) => [a.id, a.balanceMinor])),
     };
   },
@@ -275,7 +275,7 @@ const FIGURES: Record<string, (b: Book) => Promise<Paths>> = {
     const from = addDays(TODAY, 1 - DUPLICATE_WINDOW_DAYS);
     const items = (await b.h.cuadra.attention.list(b.ws)).filter((i) => i.kind === 'duplicate');
     if (items.length === 0) return null;
-    return { 'Pide atención': items.map((i) => i.key).sort(), señales: (await b.h.cuadra.signals.list(b.ws, { from, to: TODAY })).filter((s) => s.rule === 'duplicate').map((s) => s.key).sort() };
+    return { 'Pendientes': items.map((i) => i.key).sort(), señales: (await b.h.cuadra.signals.list(b.ws, { from, to: TODAY })).filter((s) => s.rule === 'duplicate').map((s) => s.key).sort() };
   },
   'Usado del presupuesto': async (b) => {
     const month = await b.h.cuadra.budgets.month(b.ws, MONTH);
@@ -299,6 +299,18 @@ const FIGURES: Record<string, (b: Book) => Promise<Paths>> = {
     if (debts.length === 0) return null;
     return { Deudas: sum(debts.map((d) => Math.max(0, d.balanceMinor))), ...(await owedBySide(b, 'owe')), 'el mes de un vistazo': (await b.h.cuadra.forecast.monthly(b.ws)).oweMinor };
   },
+  'Vencido de lo que te deben y de lo que debes': async (b) => {
+    const debts = await b.h.cuadra.debts.list(b.ws);
+    const { items, totals, unnamed } = await b.h.cuadra.contacts.list(b.ws, { includeInactive: true });
+    if (totals.owedOverdueMinor + totals.oweOverdueMinor === 0) return null;
+    const pair = (owed: Minor, owe: Minor) => ({ owed, owe });
+    const late = (side: 'owed' | 'owe') => sum(debts.filter((d) => d.side === side).map((d) => d.overdueMinor));
+    return {
+      Personas: pair(totals.owedOverdueMinor, totals.oweOverdueMinor),
+      'cada persona': pair(sum(items.map((c) => c.owedOverdueMinor)) + unnamed.owedOverdueMinor, sum(items.map((c) => c.oweOverdueMinor)) + unnamed.oweOverdueMinor),
+      'cada deuda': pair(late('owed'), late('owe')),
+    };
+  },
   'Falta por cobrar de las facturas': async (b) => {
     const { items, totals } = await b.h.cuadra.invoices.list(b.ws, { kinds: ['invoice'] });
     if (totals.pendingMinor === 0) return null;
@@ -316,7 +328,7 @@ const FIGURES: Record<string, (b: Book) => Promise<Paths>> = {
     const agenda = (await b.h.cuadra.schedules.agenda(b.ws, { from: TODAY, to: TODAY })).filter((i) => i.source === 'invoice' && i.date < TODAY);
     return {
       Facturas: byId(items.map((i) => [i.id, i.pendingMinor])),
-      'Pide atención': byId(asked.map((i) => [i.ref!.id, i.amountMinor!])),
+      'Pendientes': byId(asked.map((i) => [i.ref!.id, i.amountMinor!])),
       agenda: byId(agenda.map((i) => [i.invoice!.id, i.amountMinor])),
     };
   },
@@ -361,7 +373,7 @@ const FIGURES: Record<string, (b: Book) => Promise<Paths>> = {
   'Lo que espera que lo registres': async (b) => {
     const due = (await b.h.cuadra.schedules.agenda(b.ws, { from: TODAY, to: TODAY })).filter((i) => i.source === 'schedule' && i.reason !== null && i.reason !== 'paused');
     if (due.length === 0) return null;
-    return { agenda: due.length, 'Pide atención': waiting(await b.h.cuadra.attention.list(b.ws), 'schedule_due', 'schedule_held') };
+    return { agenda: due.length, 'Pendientes': waiting(await b.h.cuadra.attention.list(b.ws), 'schedule_due', 'schedule_held') };
   },
   'Suscripciones al mes': async (b) => {
     const { active: running, monthlyMinor } = await b.h.cuadra.subscriptions.overview(b.ws);

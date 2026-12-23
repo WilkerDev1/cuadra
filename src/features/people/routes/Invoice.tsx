@@ -60,53 +60,56 @@ function Document({ i, doc }: { i: InvoiceDetail; doc: InvoiceDocument }) {
     ...(i.related === null ? [] : [{ id: 'related', label: t('invoices.paper.corrects'), value: invoiceTitle(i.related, t), href: hrefOf(hrefFor({ type: 'invoice', id: i.related.id }, ws)) }]),
     ...(i.voidedAt === null ? [] : [{ id: 'void', label: t('invoices.voidReason'), value: i.voidReason ?? '' }]),
   ];
-  const bills = i.kind === 'quote' && live && i.invoices.length === 0;
+  // Con la factura anulada, la cotización se puede facturar otra vez.
+  const bills = i.kind === 'quote' && live && i.invoices.every((x) => x.status === 'voided');
   /** Con otra cosa que hacer antes, el papel es lo segundo. */
   const principal = owed || bills;
   const born = [...i.invoices, ...i.creditNotes];
   return (
     <div className="ppl-doc">
       <PageHeader lead={<IconButton className="ppl-back" icon={ArrowLeft} label={t('invoices.back')} onClick={() => go('facturas')} />} title={title} actions={<Menu label={t('ui.detail.more')} icon={Ellipsis} items={more} />} />
-      <section className="ppl-doc__side" aria-label={t('invoices.state')}>
-        <div className="ppl-doc__sum">
-          <StateWord state={i.state} />
-          <AmountText minor={owed || i.state === 'paid' ? i.pendingMinor : i.totalMinor} currency={currency} size="l" neutral animate voided={!live} />
-          <p>{[owed && i.paidMinor > 0 ? t('invoices.of', { amount: money(i.totalMinor) }) : null, owed ? dueText(i.dueDate, today, t) : null, i.state === 'paid' ? t('invoices.wasFor', { amount: money(i.totalMinor) }) : null].filter((x) => x !== null).join(' · ')}</p>
+      <div className="ppl-doc__grid">
+        <section className="ppl-doc__side" aria-label={t('invoices.state')}>
+          <div className="ppl-doc__sum">
+            <StateWord state={i.state} kind={i.kind} />
+            <AmountText minor={owed || i.state === 'paid' ? i.pendingMinor : i.totalMinor} currency={currency} size="l" neutral animate voided={!live} />
+            <p>{[owed && i.paidMinor > 0 ? t('invoices.of', { amount: money(i.totalMinor) }) : null, owed ? dueText(i.dueDate, today, t) : null, i.state === 'paid' ? t('invoices.wasFor', { amount: money(i.totalMinor) }) : null].filter((x) => x !== null).join(' · ')}</p>
+          </div>
+          <div className="ppl-doc__do">
+            {owed ? <Button variant="filled" size="lg" icon={Wallet} onClick={() => go(`personas/cobrar?factura=${i.id}`)}>{t('contacts.collect')}</Button> : null}
+            {bills ? <Button variant="filled" size="lg" icon={FileText} loading={bill.isPending} onClick={() => bill.mutate(undefined, toEditor)}>{t('invoices.bill')}</Button> : null}
+            <PaperActions paper={paper} variant={principal ? 'secondary' : 'filled'} />
+          </div>
+          {i.payments.length === 0 ? null : (
+            <DetailSection title={t('invoices.payments')}>
+              <List label={t('invoices.payments')}>
+                {i.payments.map((p) => (
+                  <ListItem
+                    key={p.entryId}
+                    title={p.creditNote === null ? t('invoices.payment') : invoiceTitle(p.creditNote, t)}
+                    meta={formatShortDate(p.date, today)}
+                    trailing={<AmountText minor={p.amountMinor} currency={currency} neutral />}
+                    {...(p.creditNote !== null ? open(`facturas/${p.creditNote.id}`) : p.transactionId !== null ? open(`movimientos/${p.transactionId}`) : {})}
+                  />
+                ))}
+              </List>
+            </DetailSection>
+          )}
+          <DetailData rows={facts} label={t('contacts.facts')} />
+          {born.length === 0 ? null : (
+            <DetailSection title={t(i.kind === 'quote' ? 'invoices.title' : 'invoices.credits')}>
+              <List label={t('invoices.credits')}>
+                {born.map((x) => (
+                  <ListItem key={x.id} title={invoiceTitle(x, t)} meta={x.status === 'draft' ? t('invoices.state.draft') : formatShortDate(x.issueDate, today)} voided={x.status === 'voided'} trailing={<AmountText minor={x.totalMinor} currency={currency} neutral />} {...open(x.status === 'draft' ? `facturas/${x.id}/editar` : `facturas/${x.id}`)} />
+                ))}
+              </List>
+            </DetailSection>
+          )}
+          <EntityHistory entityType="invoice" id={i.id} />
+        </section>
+        <div className="ppl-doc__paper">
+          <PaperView paper={paper} label={t('invoices.paper.says', { title, name: i.contact?.name ?? t('invoices.noCustomer'), amount: money(i.totalMinor) })} />
         </div>
-        <div className="ppl-doc__do">
-          {owed ? <Button variant="filled" size="lg" icon={Wallet} onClick={() => go(`personas/cobrar?factura=${i.id}`)}>{t('contacts.collect')}</Button> : null}
-          {bills ? <Button variant="filled" size="lg" icon={FileText} loading={bill.isPending} onClick={() => bill.mutate(undefined, toEditor)}>{t('invoices.bill')}</Button> : null}
-          <PaperActions paper={paper} variant={principal ? 'secondary' : 'filled'} />
-        </div>
-        {i.payments.length === 0 ? null : (
-          <DetailSection title={t('invoices.payments')}>
-            <List label={t('invoices.payments')}>
-              {i.payments.map((p) => (
-                <ListItem
-                  key={p.entryId}
-                  title={p.creditNote === null ? t('invoices.payment') : invoiceTitle(p.creditNote, t)}
-                  meta={formatShortDate(p.date, today)}
-                  trailing={<AmountText minor={p.amountMinor} currency={currency} neutral />}
-                  {...(p.creditNote !== null ? open(`facturas/${p.creditNote.id}`) : p.transactionId !== null ? open(`movimientos/${p.transactionId}`) : {})}
-                />
-              ))}
-            </List>
-          </DetailSection>
-        )}
-        <DetailData rows={facts} label={t('contacts.facts')} />
-        {born.length === 0 ? null : (
-          <DetailSection title={t(i.kind === 'quote' ? 'invoices.title' : 'invoices.credits')}>
-            <List label={t('invoices.credits')}>
-              {born.map((x) => (
-                <ListItem key={x.id} title={invoiceTitle(x, t)} meta={x.status === 'draft' ? t('invoices.state.draft') : formatShortDate(x.issueDate, today)} voided={x.status === 'voided'} trailing={<AmountText minor={x.totalMinor} currency={currency} neutral />} {...open(x.status === 'draft' ? `facturas/${x.id}/editar` : `facturas/${x.id}`)} />
-              ))}
-            </List>
-          </DetailSection>
-        )}
-        <EntityHistory entityType="invoice" id={i.id} />
-      </section>
-      <div className="ppl-doc__paper">
-        <PaperView paper={paper} label={t('invoices.paper.says', { title, name: i.contact?.name ?? t('invoices.noCustomer'), amount: money(i.totalMinor) })} />
       </div>
     </div>
   );

@@ -122,7 +122,7 @@ Todo lo anterior entra en el historial, en la huella del libro y en el respaldo,
 
 ### 9.3 Dónde vive cada cosa
 
-- **Inicio** · qué tengo, qué viene y qué pide atención.
+- **Inicio** · qué tengo, qué viene y qué hay pendiente.
 - **Movimientos** · lista, captura rápida, tabla, lotes. El detalle tiene la foto, los impuestos y dividir.
 - **Por venir** · agenda, fijos, proyección, presupuesto y apartados.
 - **Cuentas** · saldos y disponible, arqueo y conciliación de cada una.
@@ -153,7 +153,7 @@ Cada pieza nueva se conecta con las demás por los mismos sitios. Sin bus de eve
 |---|---|---|
 | **Cuánto hay.** El saldo es hasta hoy; lo ya fechado va aparte | `services/balances.ts` | Inicio, Cuentas, Espacios, arqueo, conciliación, proyección y libros |
 | **Qué se repite.** Una regla de duplicado | `core/duplicates.ts` | Anotar, importar, señales y cierre |
-| **Qué pide atención.** Una lista con su urgencia y su enlace | `services/attention.ts` | Inicio, insignias, avisos del sistema y cierre |
+| **Qué hay pendiente.** Una lista con su urgencia y su enlace | `services/attention.ts` | Inicio, insignias, avisos del sistema y cierre |
 | **Qué acaba de pasar.** Acción y hechos tras cada escritura | `ChangeEvent` | Refresco, momentos y avisos |
 | **Qué no se puede romper.** Lo contado, conciliado, facturado o cerrado | `services/movement-guard.ts` | Anular, editar y restaurar, uno a uno y en lote |
 | **Qué se rellena solo.** La costumbre, el impuesto y el contacto | `core/autofill.ts` | Formulario, tabla, texto e importación |

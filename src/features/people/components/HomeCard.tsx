@@ -1,4 +1,4 @@
-// La tarjeta de Personas en Inicio: lo que te deben y lo que debes. Quién y cuándo venció lo dice lo que pide atención.
+// La tarjeta de Personas en Inicio: lo que te deben y lo que debes. Quién y cuándo venció lo dice Pendientes.
 import { useCurrency, useMoneyFormat } from '../../../app/data/hooks';
 import { queryDefs } from '../../../app/data/queryDefs';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';

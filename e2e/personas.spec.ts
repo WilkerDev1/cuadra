@@ -1,6 +1,6 @@
 // Fiar y cobrar (RECORRIDOS R2), y la factura de principio a fin (R6), a 390 y a 1440.
 import type { Locator, Page } from '@playwright/test';
-import { expect, go, minorOf, test } from './fixtures';
+import { expect, go, minorOf, test, wsFromUrl } from './fixtures';
 import { keypad, sheet } from './helpers';
 
 /** Escribe el monto donde toque, en el teclado propio del móvil o en el campo, y lo guarda. */
@@ -47,6 +47,37 @@ test('fiar en tres toques, cobrar una parte y deshacerlo', async ({ page, colmad
   await toast.getByRole('button', { name: 'Deshacer' }).click();
   await open();
   await expect.poll(() => owed(page)).toBe(before + 35_000);
+});
+
+test('con la hoja de cobrar abierta, pedir cobrarle a otro cambia a quién se le cobra', async ({ page, colmado, mobile }) => {
+  // En el teléfono la hoja tapa la lista.
+  test.skip(mobile);
+  await go(page, `/e/${colmado}/personas`);
+  const main = page.getByRole('main');
+  const form = sheet(page, mobile, 'Cobrar');
+  const person = form.locator('.ppl-person');
+  await main.getByRole('button', { name: 'Cobrar a Doña Carmen' }).click();
+  await expect(person).toContainText('Doña Carmen');
+  await form.getByRole('textbox', { name: 'Monto' }).fill('75');
+  await main.getByRole('button', { name: 'Cobrar a Don Rafelito' }).click();
+  await expect(person).toContainText('Don Rafelito');
+  // Lo tecleado era para ella: con él no se cobra, y cerrar no pregunta.
+  await expect(form.getByRole('textbox', { name: 'Monto' })).not.toHaveValue('75');
+  await form.getByRole('button', { name: 'Cerrar' }).click();
+  await expect(form).toHaveCount(0);
+});
+
+test('un RNC cuyo último dígito no cuadra avisa una vez y a la segunda se guarda', async ({ page, colmado, mobile }) => {
+  await go(page, `/e/${colmado}/personas/nueva`);
+  const form = sheet(page, mobile, 'Nueva persona');
+  await form.getByRole('textbox', { name: 'Nombre' }).fill('Proveedor de prueba');
+  const rnc = form.getByRole('textbox', { name: 'Cédula o RNC' });
+  await rnc.fill('101000001');
+  // Con Enter va sin guiones; el campo se los pone al salir de él, y sigue siendo el mismo documento.
+  await rnc.press('Enter');
+  await expect(form.getByText('Si está bien escrito, guarda otra vez.')).toBeVisible();
+  await form.getByRole('button', { name: 'Guardar' }).click();
+  await expect(page).toHaveURL(/\/personas\/(?!nueva)[^/?]+$/);
 });
 
 test('una factura: escribirla, emitirla, cobrar una parte y no poder anularla con el cobro puesto', async ({ page, colmado, mobile }) => {
@@ -99,7 +130,7 @@ test('una cotización se vuelve factura y se anula con su motivo', async ({ page
   await task.getByRole('button', { name: 'Emitir n.º 1' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Cotización n.º 1' })).toBeVisible();
 
-  await page.getByRole('button', { name: 'Facturar esta cotización' }).click();
+  await page.getByRole('main').getByRole('button', { name: 'Facturar', exact: true }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Emitir n.º 1' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Factura n.º 1' })).toBeVisible();
 
@@ -110,4 +141,18 @@ test('una cotización se vuelve factura y se anula con su motivo', async ({ page
   await annul.getByRole('textbox', { name: 'Motivo' }).fill('Se arrepintió');
   await annul.getByRole('button', { name: 'Anular', exact: true }).click();
   await expect(money(page)).toContainText('Anulada');
+});
+
+test('en ancho, el concepto con impuesto va en un solo renglón', async ({ page, colmado: _, mobile }) => {
+  test.skip(mobile);
+  // El que lleva ITBIS en el ejemplo es el estudio.
+  await go(page, '/');
+  await page.getByRole('main').getByText('Estudio Creativo Brisa').first().click();
+  await page.waitForURL(/#\/e\/[^/]+$/);
+  await go(page, `/e/${wsFromUrl(page)}/facturas/nueva`);
+  const line = page.getByRole('dialog').getByRole('group', { name: 'Concepto 1' });
+  await describe(line).fill('Asesoría');
+  const top = async (label: string) => (await line.locator('.ui-field', { has: page.getByText(label, { exact: true }) }).boundingBox())!.y;
+  // En otro renglón estaría una fila entera más abajo.
+  expect(Math.abs((await top('Impuesto')) - (await top('Precio')))).toBeLessThan(16);
 });

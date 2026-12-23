@@ -1,6 +1,7 @@
 // Lo que se repite en lo anotado y aún no es un fijo, con su «Sí». Y, sin nada de eso, lo que casi todo el mundo paga.
 import { useState } from 'react';
 import { Plus, X } from 'lucide-react';
+import { FixedAmount } from '../../../app/data/FixedAmount';
 import { useWorkspaceId } from '../../../app/data/hooks';
 import { queryDefs } from '../../../app/data/queryDefs';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
@@ -16,7 +17,7 @@ import { useAcceptIdea } from './answers';
 import { useRowParts } from './rowParts';
 import { FIXED_LOOK } from './looks';
 import { FEW, MORE, Starts, type StartItem } from './Starts';
-import { FixedAmount, useWords } from './words';
+import { useWords } from './words';
 
 /** Dos a la vez: al contestar una, entra la siguiente. */
 const MAX = 2;

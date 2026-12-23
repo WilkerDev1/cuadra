@@ -1,5 +1,5 @@
 // Por venir → Presupuesto: lo que queda del mes, y cada categoría contra su tope. El tope se cambia en la fila.
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router';
 import { useCurrency, useFieldOptions, useSpaceProfile, useWorkspaceId } from '../../../app/data/hooks';
 import { queryDefs } from '../../../app/data/queryDefs';
@@ -216,12 +216,19 @@ function Proposal({ b, items, from, loose }: { b: BudgetMonth; items: BudgetProp
   const chosen = rows.filter((r) => r.amountMinor > 0);
   const inside = new Set(items.map((i) => i.optionId));
   const title = t('upcoming.budget.normal', { n: from });
+  const part = useRef<HTMLDivElement>(null);
+  const use = () => {
+    // Un tope mal escrito sigue abierto con su motivo: se arregla antes, y no se guarda el que se quería cambiar.
+    const wrong = part.current?.querySelector<HTMLElement>('[aria-invalid="true"]');
+    if (wrong != null) wrong.focus();
+    else apply.mutate(chosen.map(({ optionId, direction, amountMinor }) => ({ optionId, direction, amountMinor })));
+  };
   return (
     <>
-      <div className="up-part">
+      <div ref={part} className="up-part">
         <div className="up-part__head up-part__head--do">
           <h2 className="t-title-lg">{title}</h2>
-          <Button variant="filled" loading={apply.isPending} disabled={chosen.length === 0} onClick={() => apply.mutate(chosen.map(({ optionId, direction, amountMinor }) => ({ optionId, direction, amountMinor })))}>
+          <Button variant="filled" loading={apply.isPending} disabled={chosen.length === 0} onClick={use}>
             {t('upcoming.budget.use')}
           </Button>
         </div>

@@ -1,4 +1,5 @@
 // Dónde se abre cada cosa. Una sola tabla: lo relacionado, los enlaces de una ficha y el buscador salen de aquí.
+import { matchPath } from 'react-router';
 import { CalendarClock, CalendarCheck2, Calculator, FileText, Handshake, Layers, Percent, PiggyBank, Receipt, RotateCw, Scale, UserRound, Wallet, type LucideIcon } from 'lucide-react';
 import type { Id } from '../../core';
 import { features } from './collect';
@@ -37,4 +38,10 @@ export function entityPath(wsId: Id, kind: EntityKind, id: Id): string | null {
   if (kind === 'tax_month') return hrefFor({ type: 'tax_month', id }, wsId);
   const { path } = ENTITIES[kind];
   return opens(path) ? `/e/${wsId}/${path}/${id}` : null;
+}
+
+/** ¿Hay una pantalla registrada para este enlace? Lo que aún no la tiene no se ofrece como destino. */
+export function hasScreen(href: string): boolean {
+  const path = href.split('?')[0]!;
+  return features.some((f) => f.routes?.some((r) => matchPath(r.scope === 'workspace' ? `/e/:wsId/${r.path}` : `/${r.path}`, path) !== null) === true);
 }

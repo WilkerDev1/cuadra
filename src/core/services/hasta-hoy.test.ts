@@ -86,6 +86,10 @@ describe('hoy 23 dic, un gasto fechado el 30', () => {
     expect([result.to, result.net.minor, result.scheduledMinor]).toEqual([dates.to, inMinor - outMinor, 0]);
     const flow = await books.cashFlow(k.ws, dates);
     expect([flow.to, flow.net.minor, flow.scheduledMinor]).toEqual([dates.to, inMinor - outMinor, 0]);
+    // El balance acaba donde acaban los demás libros, suelto y dentro del paquete.
+    const sheet = await books.balanceSheet(k.ws, { from: dates.from, asOf: dates.to, compareTo: 'last_year' });
+    expect([sheet.to, sheet.assets.total.minor]).toEqual([dates.to, flow.closing.minor]);
+    expect((await books.pack(k.ws, { ...dates, compare: 'last_year' })).balanceSheet).toEqual(sheet);
   });
 
   it('un código de informe y uno de libros emitidos hoy siguen valiendo cuando llega el 30', async () => {

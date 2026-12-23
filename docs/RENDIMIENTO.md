@@ -53,13 +53,13 @@ Filtros que llevan de una cifra a sus movimientos, con el mismo libro (primera p
 | Por completar, todo el libro | 0 | 182 |
 | Por completar, este mes | 0 | 6 |
 
-El dinero y lo que pide atención, con el mismo libro más 40 fijos y 40 deudas (ms de CPU). `useAttention` se lee en todas las pantallas, después de lo que la persona vino a ver:
+El dinero y lo pendiente, con el mismo libro más 40 fijos y 40 deudas (ms de CPU). `useAttention` se lee en todas las pantallas, después de lo que la persona vino a ver:
 
 | Operación | ms |
 | --- | ---: |
 | Saldo, apartado y disponible de todas las cuentas (`spaceMoney`) | 12 |
 | Lista de cuentas / de espacios | 16 / 12 |
-| Lo que pide atención (`attention.list`) | 20 |
+| Lo pendiente (`attention.list`) | 20 |
 | Posibles duplicados de 30 días | 11 |
 | Lo que conviene mirar al cerrar un mes (`attention.closing`) | 506, de ellos 496 de señales |
 

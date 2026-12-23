@@ -1,7 +1,7 @@
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useBlocker, useLocation, useNavigate, type BlockerFunction } from 'react-router';
 import { useT } from '../../i18n';
-import { Dialog, Sheet } from '../../ui';
+import { Dialog, enterFocus, Sheet } from '../../ui';
 import { InspectorContext, InspectorPanel } from '../registry/inspector';
 import { SheetContext, type SheetApi } from '../registry/sheet';
 import { entryKey, type Trail } from '../registry/trail';
@@ -108,7 +108,7 @@ export function RouteSheet({ trail, handle, main, children }: { trail: Trail; ha
     known.current = pathname;
     const place = placeOf(entry);
     let returning: ReturnType<typeof returnTo> | null = null;
-    const focusTitle = () => body.parentElement?.querySelector<HTMLElement>('h1[tabindex], h2[tabindex]')?.focus({ preventScroll: true });
+    const focusTitle = () => enterFocus(el, body.parentElement?.querySelector<HTMLElement>('h1[tabindex], h2[tabindex]'));
     if (way === 'back' && place !== undefined) {
       returning = returnTo(place, el, scroller, { focus: true, onMissing: focusTitle });
       if (place.focus === null) focusTitle();

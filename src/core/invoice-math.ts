@@ -236,7 +236,7 @@ export type InvoiceState =
   | 'accepted' // cotización que ya es factura
   | 'expired'; // cotización cuya fecha pasó
 
-/** La ÚNICA definición del estado. Vencida gana a cobrada en parte: es lo que pide atención. */
+/** La ÚNICA definición del estado. Vencida gana a cobrada en parte: es lo urgente. */
 export function invoiceState(
   i: {
     kind: InvoiceKind;

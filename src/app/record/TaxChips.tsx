@@ -20,6 +20,8 @@ export interface TaxChipsProps {
   help?: string;
   /** El comprobante escrito: hay retenciones que solo van con algunos. */
   voucher?: string;
+  /** El monto se está escribiendo ahora: «Esconder montos» no lo tapa. */
+  reveal?: boolean;
 }
 
 /** Los que hoy se pueden poner en ese movimiento, más los que ya lleva. */
@@ -28,9 +30,9 @@ export function offered(taxes: readonly Tax[], kind: 'income' | 'expense', date:
   return taxes.filter((x) => chosen.includes(x.id) || (x.active && (x.appliesTo === 'both' || x.appliesTo === side) && (x.from === null || date >= x.from) && (x.to === null || date <= x.to)));
 }
 
-export function TaxChips({ kind, date, amountMinor, taxIds, onChange, saved, help, voucher = '' }: TaxChipsProps) {
+export function TaxChips({ kind, date, amountMinor, taxIds, onChange, saved, help, voucher = '', reveal = false }: TaxChipsProps) {
   const t = useT('common');
-  const money = useMoneyFormat();
+  const money = useMoneyFormat({ reveal });
   const all = useCuadraQuery(queryDefs.allTaxes(useWorkspaceId())).data;
   const lines = useMemo((): readonly TaxAmount[] | null => {
     if (saved !== undefined) return saved;
