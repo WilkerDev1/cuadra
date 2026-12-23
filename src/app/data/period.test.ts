@@ -23,7 +23,7 @@ describe('con el mes desde el 25', () => {
     expect(periodDates({ preset: 'this_month' }, TODAY, rules)).toEqual(month);
     expect(namedPeriod(month, TODAY, rules)).toEqual({ preset: 'this_month' });
     expect(namedPeriod({ from: '2026-12-01', to: '2026-12-31' }, TODAY, rules)).toEqual({ from: '2026-12-01', to: '2026-12-31' });
-    expect(periodText(month.from, month.to)).toBe('25 nov 2026 al 24 dic 2026');
+    expect(periodText(month.from, month.to)).toBe('25 nov al 24 dic 2026');
   });
 });
 
@@ -31,7 +31,13 @@ describe('namedPeriod', () => {
   it('unas fechas que son las de un preset llevan su nombre', () => {
     expect(namedPeriod({ from: '2026-01-01', to: '2026-12-31' }, TODAY)).toEqual({ preset: 'this_year' });
     expect(namedPeriod({ to: TODAY }, TODAY)).toEqual({ preset: 'all' });
-    expect(namedPeriod({ from: '2026-01-01', to: TODAY }, TODAY)).toEqual({ from: '2026-01-01', to: TODAY });
+    expect(namedPeriod({ from: '2026-01-02', to: TODAY }, TODAY)).toEqual({ from: '2026-01-02', to: TODAY });
+  });
+  it('cortado en hoy también lo es: se cuenta hasta ahí', () => {
+    expect(namedPeriod({ from: '2026-01-01', to: TODAY }, TODAY)).toEqual({ preset: 'this_year' });
+    expect(namedPeriod({ from: '2026-12-01', to: TODAY }, TODAY)).toEqual({ preset: 'this_month' });
+    // Ayer ya no: son fechas sueltas.
+    expect(namedPeriod({ from: '2026-12-01', to: '2026-12-22' }, TODAY)).toEqual({ from: '2026-12-01', to: '2026-12-22' });
   });
 });
 
@@ -40,8 +46,15 @@ describe('periodText', () => {
     expect(periodText('2026-01-01', '2026-12-31')).toBe('2026');
     expect(periodText('2026-11-01', '2026-11-30')).toBe('noviembre 2026');
     expect(periodText('2026-10-01', '2026-12-31')).toBe('T4 2026');
-    expect(periodText('2026-02-01', '2026-04-30')).toBe('1 feb 2026 al 30 abr 2026');
-    expect(periodText('2026-03-01', '2026-04-15')).toBe('1 mar 2026 al 15 abr 2026');
+    expect(periodText('2026-02-01', '2026-04-30')).toBe('1 feb al 30 abr 2026');
+    expect(periodText('2026-03-01', '2026-04-15')).toBe('1 mar al 15 abr 2026');
     expect(periodText(null, '2026-06-30')).toBe('hasta el 30 jun 2026');
+  });
+  it('un periodo cortado dice hasta qué día, con el año una sola vez', () => {
+    expect(periodText('2026-12-01', TODAY)).toBe('1–23 dic 2026');
+    expect(periodText('2026-12-01', TODAY, TODAY)).toBe('1–23 dic');
+    expect(periodText('2026-01-01', TODAY, TODAY)).toBe('1 ene al 23 dic');
+    expect(periodText('2025-01-01', '2025-12-23', TODAY)).toBe('1 ene al 23 dic 2025');
+    expect(periodText('2025-12-01', '2026-01-15', TODAY)).toBe('1 dic 2025 al 15 ene 2026');
   });
 });

@@ -96,14 +96,19 @@ function Form({ select, initial = null, verb = 'change', children }: { select: B
   // Lo conciliado se ofrece aparte: con un campo, es lo único que se puede cambiar si se pide.
   const offered = byField ? p.skipped.find((s) => s.reason === 'reconciled') : undefined;
   const stay = p.skipped.filter((s) => s !== offered);
-  const left = p.skipped.reduce((n, s) => n + s.count, 0);
+  /** Lo que se ve es la cuenta de lo de antes: la de lo recién elegido está en camino. */
+  const waiting = preview.isPlaceholderData;
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (draft === null) return setMissing(true);
-    if (p.changed === 0 || preview.isError || busy) return;
+    if (busy) return;
     setBusy(true);
-    const ok = await apply(select, draft.call, { key: draft.done, params: { ...draft.params, n: p.changed, rest: left === 0 ? '' : t('ledger.bulk.left', { n: left }) } }, { reconciled });
+    // Quien elige y guarda sin parar llega antes que la cuenta de lo que eligió: se espera a ella.
+    const seen = waiting ? (await preview.refetch({ cancelRefetch: false })).data : preview.isError ? undefined : p;
+    if (seen === undefined || seen.changed === 0) return setBusy(false);
+    const rest = seen.skipped.reduce((n, s) => n + s.count, 0);
+    const ok = await apply(select, draft.call, { key: draft.done, params: { ...draft.params, n: seen.changed, rest: rest === 0 ? '' : t('ledger.bulk.left', { n: rest }) } }, { reconciled });
     setBusy(false);
     if (ok) close();
   };
@@ -146,8 +151,8 @@ function Form({ select, initial = null, verb = 'change', children }: { select: B
         </div>
       )}
       <SheetSave>
-        <Button type="submit" variant={verb === 'void' ? 'danger' : 'primary'} size="lg" fullWidth loading={busy} {...(draft !== null && p.changed === 0 ? { disabled: true, disabledReason: t('ledger.bulk.nothing') } : {})}>
-          {draft === null ? t('ledger.bulk.change') : t(verb === 'void' ? 'ledger.bulk.voidN' : 'ledger.bulk.changeN', { n: p.changed })}
+        <Button type="submit" variant={verb === 'void' ? 'danger' : 'primary'} size="lg" fullWidth loading={busy} {...(draft !== null && !waiting && p.changed === 0 ? { disabled: true, disabledReason: t('ledger.bulk.nothing') } : {})}>
+          {verb === 'void' ? t('ledger.bulk.voidN', { n: waiting ? 1 : p.changed }) : draft === null || waiting ? t('ledger.bulk.change') : t('ledger.bulk.changeN', { n: p.changed })}
         </Button>
       </SheetSave>
     </form>

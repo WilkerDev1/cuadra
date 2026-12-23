@@ -84,22 +84,24 @@ function ToastView({ toast, onDismiss }: { toast: ToastItem; onDismiss: (id: num
     >
       {tone === 'warn' ? <CircleAlert aria-hidden="true" className="ui-toast__icon" /> : null}
       <span className="ui-toast__msg">{toast.message}</span>
-      {toast.action === undefined ? null : (
-        <button
-          type="button"
-          className="ui-toast__action"
-          aria-keyshortcuts={tone === 'undo' ? 'Control+Z Meta+Z' : undefined}
-          onClick={() => {
-            toast.action?.onAction();
-            dismiss();
-          }}
-        >
-          {actionLabel}
+      <span className="ui-toast__end">
+        {toast.action === undefined ? null : (
+          <button
+            type="button"
+            className="ui-toast__action"
+            aria-keyshortcuts={tone === 'undo' ? 'Control+Z Meta+Z' : undefined}
+            onClick={() => {
+              toast.action?.onAction();
+              dismiss();
+            }}
+          >
+            {actionLabel}
+          </button>
+        )}
+        <button type="button" className="ui-toast__close" aria-label={t('ui.close')} onClick={dismiss}>
+          <X aria-hidden="true" />
         </button>
-      )}
-      <button type="button" className="ui-toast__close" aria-label={t('ui.close')} onClick={dismiss}>
-        <X aria-hidden="true" />
-      </button>
+      </span>
     </li>
   );
 }

@@ -264,6 +264,8 @@ En las E2E, `choose(select, 'Banco')` y `fillDate(campo, '15/12/2026')` de `e2e/
 
 **Panel** (Inicio, Análisis). Una pieza protagonista y luego dos a cuatro grupos, de más a menos importante. En ancho, dos columnas como mucho. Cada bloque lleva a algún sitio. No repitas una cifra que ya está en pantalla.
 
+**Pendientes.** Una sola lista de lo que toca, en la tarjeta de Inicio (tres líneas) y en su hoja (todas, por cuándo). La cabecera de grupo dice cuándo; solo lo atrasado va en tinta de aviso y solo el libro dañado en tinta de error. La respuesta de un toque va en la fila, lo demás en su ⋯. Nada se marca como leído: se vacía al resolverlo o al posponerlo. Con letra grande, el botón y el menú bajan a su renglón.
+
 **Ajustes.** `List` de `ListItem` con el valor actual a la derecha. Lo que se decide en un toque se cambia ahí mismo (`Switch`, `ButtonGroup`) y se guarda solo. Ancho `--form-max`.
 
 **Vacío.** `EmptyState variant="first-use"` con una frase y la acción que lo llena. Con filtros, `no-results` y «Quitar filtros».
@@ -366,7 +368,7 @@ Español claro, de tú, para quien no sabe contabilidad.
 - Un `h1` por pantalla, `h2` por grupo. Listas con `List`, tablas con `Table`.
 - El monto se lee en palabras («menos cuatro mil pesos»): lo hace `AmountText`.
 - Un gesto siempre tiene su botón. Un color, su palabra o su signo. Un icono, su `label`.
-- Al abrir una hoja el foco entra; al cerrarla vuelve. Lo hace el marco.
+- Al abrir una hoja o un panel el foco entra: al campo con `autoFocus` o, si no hay, al título. A quien ya está escribiendo dentro no se le quita. Al cerrar vuelve. Lo hace el marco (`enterFocus`).
 - A 320 px y con el texto al 200 % no hay desplazamiento lateral ni texto cortado que importe.
 
 ## 9. Prohibido

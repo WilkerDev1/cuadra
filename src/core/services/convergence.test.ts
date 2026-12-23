@@ -5,7 +5,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createTestCuadra, type TestCuadra } from '../../test/harness';
 import { addDays, monthKey, monthRange } from '../dates';
-import type { AccountWithBalance, AttentionItem, AttentionKind, Field, Id, IsoDate, Minor, TxFilter } from '../types';
+import type { AccountWithBalance, AttentionItem, AttentionKind, DateRange, Field, Id, IsoDate, Minor, TxFilter } from '../types';
 import { DUPLICATE_WINDOW_DAYS } from './attention';
 import { accountMoney, spaceMoney } from './balances';
 import type { DemoProfileId } from './demo';
@@ -28,9 +28,12 @@ type Paths = Record<string, unknown> | null;
 const sum = (values: Iterable<Minor>): Minor => [...values].reduce((s, v) => s + v, 0);
 const byId = (pairs: Iterable<readonly [Id, Minor]>) => Object.fromEntries([...pairs].sort(([a], [b]) => (a < b ? -1 : 1)));
 const thisMonth = { from: monthRange(MONTH).from, to: TODAY };
+/** Los periodos en curso, como los pide la pantalla: con su nombre o con sus fechas enteras. Terminan después de hoy. */
+const YEAR = { from: `${TODAY.slice(0, 4)}-01-01`, to: `${TODAY.slice(0, 4)}-12-31` };
+const RUNNING: ReadonlyArray<readonly [string, DateRange]> = [['Este mes', { preset: 'this_month' }], ['Este año', { preset: 'this_year' }], ['el año con sus fechas', YEAR], ['Todo', { preset: 'all' }]];
 const flow = (t: { inMinor: Minor; outMinor: Minor; netMinor: Minor }) => [t.inMinor, t.outMinor, t.netMinor];
 const active = (b: Book) => b.accounts.filter((a) => a.archivedAt === null);
-const summaryReport = (b: Book, period: { from: IsoDate; to: IsoDate }) => b.h.cuadra.reports.build(b.ws, b.h.cuadra.reports.preset('summary', period));
+const summaryReport = (b: Book, period: DateRange) => b.h.cuadra.reports.build(b.ws, b.h.cuadra.reports.preset('summary', period));
 
 /** Cuántas cosas de esas clases hay en una lista de pendientes. */
 const waiting = (items: readonly AttentionItem[], ...kinds: AttentionKind[]) => sum(items.filter((i) => kinds.includes(i.kind)).map((i) => i.count));
@@ -80,7 +83,12 @@ const FIGURES: Record<string, (b: Book) => Promise<Paths>> = {
     const report = await summaryReport(b, thisMonth);
     const closing = await cuadra.closings.preview(b.ws, TODAY);
     const mine = new Set(ids);
+    const running = await Promise.all(RUNNING.map(async ([name, period]) => {
+      const { byAccount } = await summaryReport(b, period);
+      return [`informe, ${name}`, byId(ids.map((id) => [id, byAccount.find((l) => l.account.id === id)?.closingMinor ?? 0]))] as const;
+    }));
     return {
+      ...Object.fromEntries(running),
       cuenta: byId([...one].map(([id, m]) => [id, m.balanceMinor])),
       espacio: byId(space.accounts.filter((m) => mine.has(m.accountId)).map((m) => [m.accountId, m.balanceMinor])),
       Cuentas: byId(b.accounts.map((a) => [a.id, a.balanceMinor])),
@@ -104,7 +112,7 @@ const FIGURES: Record<string, (b: Book) => Promise<Paths>> = {
     const items = (await b.h.cuadra.attention.list(b.ws)).filter((i) => i.kind === 'account_negative');
     if (items.length === 0) return null;
     return {
-      'Pide atención': byId(items.map((i) => [i.ref!.id, i.amountMinor!])),
+      'Pendientes': byId(items.map((i) => [i.ref!.id, i.amountMinor!])),
       Cuentas: byId(active(b).filter((a) => a.isNegative).map((a) => [a.id, a.balanceMinor])),
     };
   },
@@ -200,6 +208,31 @@ const FIGURES: Record<string, (b: Book) => Promise<Paths>> = {
       'Análisis por cuenta': added(await total('account')),
       'Análisis por tipo': added(await total('kind')),
       'informe hasta hoy': flow((await summaryReport(b, thisMonth)).totals),
+      'informe, Este mes': flow((await summaryReport(b, { preset: 'this_month' })).totals),
+    };
+  },
+  'Entró, Salió y Quedó este año': async (b) => {
+    const { cuadra } = b.h;
+    const filter: TxFilter = { period: { preset: 'this_year' }, kinds: ['income', 'expense'] };
+    const report = await summaryReport(b, { preset: 'this_year' });
+    const fields = report.byField.map(({ groups }) => [sum(groups.map((g) => g.inMinor)), sum(groups.map((g) => g.outMinor)), sum(groups.map((g) => g.netMinor))]);
+    return {
+      totales: flow(await cuadra.queries.totals(b.ws, { period: YEAR }, { untilToday: true })),
+      Movimientos: flow((await cuadra.queries.listTransactions(b.ws, { filter: { period: YEAR }, limit: 1 })).cash),
+      Resumen: flow((await cuadra.queries.summarize(b.ws, { filter, groupBy: { by: 'period', unit: 'month' } })).totals),
+      informe: flow(report.totals),
+      'informe, estado': [report.statement.inMinor, report.statement.outMinor, report.statement.inMinor - report.statement.outMinor],
+      ...Object.fromEntries(fields.map((f, i) => [`informe, reparto ${i + 1}`, f])),
+    };
+  },
+  'Lo ya fechado, aparte': async (b) => {
+    const { cuadra } = b.h;
+    const { scheduled } = await summaryReport(b, { preset: 'this_year' });
+    if (scheduled === null) return null;
+    return {
+      informe: flow(scheduled),
+      Movimientos: flow((await cuadra.queries.listTransactions(b.ws, { filter: { period: YEAR }, limit: 1 })).cash.scheduled!),
+      'sus movimientos': flow(await cuadra.queries.totals(b.ws, { period: { from: addDays(TODAY, 1), to: YEAR.to } })),
     };
   },
   'Entró, Salió y Quedó el mes pasado': async (b) => {
@@ -223,6 +256,8 @@ const FIGURES: Record<string, (b: Book) => Promise<Paths>> = {
     const { previousPeriod, breakdown } = await queries.dashboard(b.ws, { period: monthRange(MONTH), breakdown: by });
     const { through } = previousPeriod!;
     const from = previousPeriod!.from!;
+    const { compare } = await b.h.cuadra.books.incomeStatement(b.ws, { ...monthRange(MONTH), compare: 'previous' });
+    expect(compare, 'Libros compara con los mismos días').toEqual({ with: 'previous', from, to: through });
     expect([from, through]).toEqual([`${LAST_MONTH}-01`, `${LAST_MONTH}-${TODAY.slice(8)}`]);
     const sum = (side: 'inMinor' | 'outMinor') => breakdown.groups.reduce((n, g) => n + g.previous![side], 0);
     const [inMinor, outMinor] = [sum('inMinor'), sum('outMinor')];
@@ -240,7 +275,7 @@ const FIGURES: Record<string, (b: Book) => Promise<Paths>> = {
     const from = addDays(TODAY, 1 - DUPLICATE_WINDOW_DAYS);
     const items = (await b.h.cuadra.attention.list(b.ws)).filter((i) => i.kind === 'duplicate');
     if (items.length === 0) return null;
-    return { 'Pide atención': items.map((i) => i.key).sort(), señales: (await b.h.cuadra.signals.list(b.ws, { from, to: TODAY })).filter((s) => s.rule === 'duplicate').map((s) => s.key).sort() };
+    return { 'Pendientes': items.map((i) => i.key).sort(), señales: (await b.h.cuadra.signals.list(b.ws, { from, to: TODAY })).filter((s) => s.rule === 'duplicate').map((s) => s.key).sort() };
   },
   'Usado del presupuesto': async (b) => {
     const month = await b.h.cuadra.budgets.month(b.ws, MONTH);
@@ -293,7 +328,7 @@ const FIGURES: Record<string, (b: Book) => Promise<Paths>> = {
     const agenda = (await b.h.cuadra.schedules.agenda(b.ws, { from: TODAY, to: TODAY })).filter((i) => i.source === 'invoice' && i.date < TODAY);
     return {
       Facturas: byId(items.map((i) => [i.id, i.pendingMinor])),
-      'Pide atención': byId(asked.map((i) => [i.ref!.id, i.amountMinor!])),
+      'Pendientes': byId(asked.map((i) => [i.ref!.id, i.amountMinor!])),
       agenda: byId(agenda.map((i) => [i.invoice!.id, i.amountMinor])),
     };
   },
@@ -338,7 +373,7 @@ const FIGURES: Record<string, (b: Book) => Promise<Paths>> = {
   'Lo que espera que lo registres': async (b) => {
     const due = (await b.h.cuadra.schedules.agenda(b.ws, { from: TODAY, to: TODAY })).filter((i) => i.source === 'schedule' && i.reason !== null && i.reason !== 'paused');
     if (due.length === 0) return null;
-    return { agenda: due.length, 'Pide atención': waiting(await b.h.cuadra.attention.list(b.ws), 'schedule_due', 'schedule_held') };
+    return { agenda: due.length, 'Pendientes': waiting(await b.h.cuadra.attention.list(b.ws), 'schedule_due', 'schedule_held') };
   },
   'Suscripciones al mes': async (b) => {
     const { active: running, monthlyMinor } = await b.h.cuadra.subscriptions.overview(b.ws);
@@ -361,8 +396,37 @@ const FIGURES: Record<string, (b: Book) => Promise<Paths>> = {
     const accounts = await b.h.cuadra.accounts.list(b.ws, { includeArchived: true });
     const grouped = new Map<Id, Minor>();
     for (const a of accounts) grouped.set(target.get(a.id)!, (grouped.get(target.get(a.id)!) ?? 0) + a.balanceMinor);
-    const books = await bookBalances(b, TODAY);
-    return { Cuentas: byId(grouped), 'balanza de comprobación': byId([...grouped.keys()].map((id) => [id, books.get(id) ?? 0])) };
+    const at = async (to: IsoDate) => {
+      const books = await bookBalances(b, to);
+      return byId([...grouped.keys()].map((id) => [id, books.get(id) ?? 0]));
+    };
+    return { Cuentas: byId(grouped), 'balanza de comprobación': await at(TODAY), 'balanza, Este mes': await at(monthRange(MONTH).to), 'balanza, Este año': await at(YEAR.to) };
+  },
+  'Efectivo al cierre, en los libros': async (b) => {
+    const { books } = b.h.cuadra;
+    const assets = new Set((await books.catalog(b.ws)).accounts.filter((a) => a.class === 'asset').map((a) => a.id));
+    const cash = new Set((await books.links(b.ws)).filter((l) => l.source === 'account' && assets.has(l.target.accountId)).map((l) => l.sourceId));
+    const closing = async (range: { from: IsoDate; to: IsoDate }) => (await books.cashFlow(b.ws, range)).closing.minor;
+    return {
+      Cuentas: sum((await b.h.cuadra.accounts.list(b.ws, { includeArchived: true })).filter((a) => cash.has(a.id) && a.heldFor === undefined).map((a) => a.balanceMinor)),
+      'flujo hasta hoy': await closing(thisMonth),
+      'flujo, Este mes': await closing(monthRange(MONTH)),
+      'flujo, Este año': await closing(YEAR),
+    };
+  },
+  'Resultado del año, en los libros': async (b) => {
+    const { books } = b.h.cuadra;
+    const income = await books.incomeStatement(b.ws, YEAR);
+    const sheet = await books.balanceSheet(b.ws, { asOf: YEAR.to });
+    const pack = await books.pack(b.ws, YEAR);
+    expect([income.to, sheet.to, pack.trialBalance.to, sheet.balanced]).toEqual([TODAY, TODAY, TODAY, true]);
+    return {
+      'resultados, Este año': income.net.minor,
+      'resultados hasta hoy': (await books.incomeStatement(b.ws, { from: YEAR.from, to: TODAY })).net.minor,
+      balance: sheet.equity.lines.find((l) => l.key === 'year_result')?.minor ?? 0,
+      'paquete del contador': pack.incomeStatement.net.minor,
+      'el mayor que abre': (await books.ledger(b.ws, { accountIds: income.net.open.type === 'ledger' ? income.net.open.accountIds : [], ...YEAR })).netMinor,
+    };
   },
   'Por cobrar y por pagar, en los libros': async (b) => {
     const debts = await b.h.cuadra.debts.list(b.ws);

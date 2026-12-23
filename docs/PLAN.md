@@ -58,7 +58,7 @@ Los documentos de origen (inventario, especificación v2 y su análisis crítico
 
 **Panel de escritorio.** El inicio en pantallas anchas no es la vista móvil estirada: es un panel propio, la pieza estrella del escritorio. Requisitos:
 
-- Pocas piezas y bien jerarquizadas: una cifra protagonista (saldo), flujo de entradas y salidas por mes, evolución del saldo, reparto por categoría, cuentas con su tendencia, lo que pide atención (negativos, descuadres, respaldo vencido) y los últimos movimientos.
+- Pocas piezas y bien jerarquizadas: una cifra protagonista (saldo), flujo de entradas y salidas por mes, evolución del saldo, reparto por categoría, cuentas con su tendencia, lo pendiente (negativos, descuadres, respaldo vencido) y los últimos movimientos.
 - Gráficas detalladas y con las que se puede interactuar: valores al pasar el cursor, cambio de periodo, comparación con el periodo anterior, y clic en una barra o categoría para abrir los movimientos que la forman.
 - Los datos hablan y el texto calla: sin títulos de relleno, sin subtítulos que repiten el título, sin tarjetas idénticas en rejilla, sin párrafos explicativos. Cada rótulo que quede debe ganarse su sitio.
 - Se revisa con capturas reales a 1440 y 1920 px, en claro y oscuro, con los datos de ejemplo, y se itera hasta que se vea bien.

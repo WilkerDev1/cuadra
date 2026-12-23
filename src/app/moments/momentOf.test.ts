@@ -91,6 +91,15 @@ describe('momentOf', () => {
     expect(debtSettled('d')).toMatchObject({ level: 'celebrate', stamp: false });
   });
 
+  it('un apartado completo se celebra, sin sello: no hay dos cuentas que comparar', () => {
+    const goal = { fact: 'goal_reached', goalId: 'g', name: 'Viaje' } as const;
+    expect(factOf([goal])).toMatchObject({ kind: 'goal_reached', level: 'celebrate', stamp: false, subjectId: 'g', params: { name: 'Viaje' } });
+  });
+
+  it('un lote que cuadra no se dice al guardarlo: ya lo dijo la cinta', () => {
+    expect(factOf([{ fact: 'batch_balanced', batchId: 'b' }])).toBeNull();
+  });
+
   it('lo automático y lo que llega de una vez nunca celebra', () => {
     for (const r of ['schedules.runDue', 'importCsv.commit', 'import.options', 'demo.seed', 'backup.restore', 'backup.markVerified', 'template.apply']) expect(isUnattended(r), r).toBe(true);
     for (const r of ['schedules.post', 'batches.capture', 'transactions.createMany', 'debts.settle']) expect(isUnattended(r), r).toBe(false);

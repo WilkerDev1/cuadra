@@ -56,6 +56,7 @@ export const LABELS_ES: Readonly<Record<string, string>> = {
   'export.sheet.transfers': 'Transferencias',
   'export.sheet.audit': 'Historial',
   'export.col.date': 'Fecha',
+  'export.col.scheduled': 'Con lo ya fechado',
   'export.col.seq': 'Nº',
   'export.col.account': 'Cuenta',
   'export.col.kind': 'Tipo',
@@ -154,6 +155,7 @@ export const LABELS_ES: Readonly<Record<string, string>> = {
   'books.income.other_income': 'Otros ingresos',
   'books.income.expense': 'Gastos',
   'books.income.net': 'Resultado',
+  'books.income.net.scheduled': 'Resultado con lo ya fechado',
   'books.balance.current': 'Corriente',
   'books.balance.non_current': 'No corriente',
   'books.balance.assets': 'Total activo',
@@ -168,6 +170,7 @@ export const LABELS_ES: Readonly<Record<string, string>> = {
   'books.cash.financing': 'Financiación',
   'books.cash.openingBalances': 'Saldos iniciales anotados en el periodo',
   'books.cash.net': 'Aumento o disminución',
+  'books.cash.net.scheduled': 'Aumento o disminución con lo ya fechado',
   'books.cash.closing': 'Dinero al terminar',
   'export.unknownAccount': '(cuenta desconocida)',
   'export.unknownOption': '(opción desconocida)',
@@ -461,6 +464,7 @@ export function reportToSheets(doc: ReportDocument, t?: Translate): Sheet[] {
     [label(t, 'export.col.transfersIn'), s.transfersInMinor],
     [label(t, 'export.col.transfersOut'), s.transfersOutMinor],
     [label(t, 'export.col.closing'), s.closingMinor],
+    ...(doc.scheduled === null || doc.scheduled.balanceMinor === 0 ? [] : [[label(t, 'export.col.scheduled'), s.closingMinor + doc.scheduled.balanceMinor]]),
   ];
   sheets.push({
     name: sheetName(label(t, 'export.sheet.summary'), taken),

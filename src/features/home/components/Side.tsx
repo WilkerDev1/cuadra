@@ -1,38 +1,10 @@
-// Columna lateral del panel y bloques que comparte con el móvil: cuentas con tendencia, lo que pide atención y
-// los últimos movimientos.
-import { ChevronRight, CircleAlert } from 'lucide-react';
+// Columna lateral del panel y bloques que comparte con el móvil: cuentas con tendencia y los últimos movimientos.
 import { Link } from 'react-router';
 import { useMomentIn } from '../../../app/moments';
-import type { AttentionLine } from '../../../app/data/attention';
 import type { AccountWithBalance, Currency, Field, Id, IsoDate, Minor, TransactionRow } from '../../../core';
 import { useT } from '../../../i18n';
 import { formatDate, formatDayHeader } from '../../../i18n/format';
 import { ACCOUNT_ICON, AmountText, DoubleRule, KIND_ICON, Sparkline, cx } from '../../../ui';
-
-export function Attention({ items, currency, className }: { items: readonly AttentionLine[]; currency: Currency; className?: string }) {
-  const t = useT();
-  if (items.length === 0) return null;
-  return (
-    <section className={cx('home-att', className)} aria-labelledby="home-att-h">
-      <h2 id="home-att-h" className="home-h2 home-att__h">
-        <CircleAlert aria-hidden="true" />
-        {t('attention.title')}
-        <span className="home-att__count num">{items.length}</span>
-      </h2>
-      <ul className="home-att__list" role="list">
-        {items.map((it) => (
-          <li key={it.id}>
-            <Link to={it.href} className="home-att__item">
-              <span className="home-att__text">{it.text}</span>
-              {it.minor === null ? null : <AmountText minor={it.minor} size="row" currency={currency} {...(it.flow === null ? {} : { kind: it.flow })} />}
-              <ChevronRight aria-hidden="true" className="home-att__go" />
-            </Link>
-          </li>
-        ))}
-      </ul>
-    </section>
-  );
-}
 
 export interface AccountsListProps {
   accounts: readonly AccountWithBalance[];

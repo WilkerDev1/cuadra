@@ -10,7 +10,9 @@ export function stepHref(step: CloseStep, ws: Id, landingOf: Landing, opens: (hr
   const first = step.items[0];
   if (step.done || first === undefined) return null;
   const landing = landingOf(first.destination) ?? '';
-  const href = step.items.length === 1 || step.key === 'taxes' ? attentionHref(ws, first, landing) : landing;
+  // Varias fechas de un mismo fijo son una sola cosa: se abre ella.
+  const one = new Set(step.items.map((i) => i.ref?.id ?? i.key)).size === 1;
+  const href = one || step.key === 'taxes' ? attentionHref(ws, first, landing) : landing;
   return href === `/e/${ws}/cierres` || !opens(href) ? null : href;
 }
 

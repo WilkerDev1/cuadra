@@ -124,6 +124,7 @@ test('el marco cabe en pantallas pequeñas', async ({ page, colmado, mobile }) =
   expect(await page.locator('.rail__nav').evaluate((e) => e.scrollHeight - e.clientHeight)).toBeLessThanOrEqual(0);
   // Plegado se recuerda.
   await page.getByRole('button', { name: 'Plegar el menú' }).click();
+  await expect(page.getByRole('button', { name: 'Abrir el menú' })).toBeVisible();
   await page.reload();
   await expect(page.getByRole('button', { name: 'Abrir el menú' })).toHaveAttribute('aria-expanded', 'false');
   await expect(primary(page).getByRole('link', { name: 'Movimientos' })).toBeVisible();

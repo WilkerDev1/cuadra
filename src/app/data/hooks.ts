@@ -12,6 +12,7 @@ import {
 import { useCallback, useEffect, useMemo } from 'react';
 import { useParams } from 'react-router';
 import {
+  isWaiting,
   Money,
   systemClock,
   type Currency,
@@ -27,7 +28,7 @@ import {
   type WorkspaceSettingsMap,
 } from '../../core';
 import type { AttentionItem, CashTotals, DashboardOptions, DomainError, Page, Totals, TransactionRow, TxFilter, TxSort, ViewRecipe } from '../../core';
-import { getLocale } from '../../i18n/format';
+import { getLocale, typographicMinus } from '../../i18n/format';
 import { useCuadra } from './CuadraProvider';
 import { queryDefs, TX_TABLES } from './queryDefs';
 import { DEFAULT_PROFILE, type SpaceProfile } from './spaceProfile';
@@ -216,14 +217,21 @@ export function useDashboard(opts?: DashboardOptions) {
 }
 
 /**
- * Lo que pide atención en este espacio, lo más urgente primero. Todos leen la misma consulta y toman su parte con `select`
+ * Lo pendiente en este espacio, lo más urgente primero. Todos leen la misma consulta y toman su parte con `select`
  * (una función fija, no una nueva por pintado): Inicio, las insignias de la navegación y los avisos. La navegación dice de
- * qué espacio (`wsId`): también acompaña a Respaldo o Seguridad, que no cuelgan de ninguno.
+ * qué espacio (`wsId`): también acompaña a Respaldo o Seguridad, que no cuelgan de ninguno. Lo pospuesto no llega aquí.
  */
 export function useAttention(): Q<AttentionItem[]>;
 export function useAttention<R>(select: (items: AttentionItem[]) => R, wsId?: Id): Q<R>;
 export function useAttention<R>(select?: (items: AttentionItem[]) => R, wsId?: Id): Q<AttentionItem[] | R> {
-  return useCuadraQuery<AttentionItem[], AttentionItem[] | R>({ ...queryDefs.attention(useWorkspaceId(wsId)), ...(select === undefined ? {} : { select }) });
+  const visible = useCallback(
+    (all: AttentionItem[]) => {
+      const items = all.filter(isWaiting);
+      return select === undefined ? items : select(items);
+    },
+    [select],
+  );
+  return useCuadraQuery<AttentionItem[], AttentionItem[] | R>({ ...queryDefs.attention(useWorkspaceId(wsId)), select: visible });
 }
 
 // ── Vistas guardadas e historial ────────────────────────────────────────────────────────
@@ -274,13 +282,13 @@ export function useMoneyFormat(): (minor: Minor, o?: { sign?: 'auto' | 'always';
   const hidden = useAmountsHidden();
   return useCallback(
     (minor, o) =>
-      hidden ? maskedAmount(currency) : Money.format(minor, {
+      hidden ? maskedAmount(currency) : typographicMinus(Money.format(minor, {
         locale: getLocale(),
         currency,
         ...(o?.sign === undefined ? {} : { sign: o.sign }),
         ...(o?.compact === undefined ? {} : { compact: o.compact }),
         ...(o?.whole === undefined ? {} : { whole: o.whole }),
-      }),
+      })),
     [currency, hidden],
   );
 }

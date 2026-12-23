@@ -218,6 +218,15 @@ describe('cobrar', () => {
     off();
   });
 
+  it('cobrar desde la factura lo último que se debía da cada hecho una sola vez', async () => {
+    const a = await issued();
+    const seen: string[] = [];
+    const off = t.cuadra.subscribe((e) => seen.push(...(e.facts ?? []).map((f) => f.fact)));
+    await I().collect(a.id, { accountId: caja });
+    expect(seen).toEqual(['invoice_paid', 'debt_cleared']);
+    off();
+  });
+
   it('un fiado anotado después con fecha anterior no cambia qué factura quedó cobrada', async () => {
     const a = await issued();
     await t.cuadra.debts.addPayment(a.debtId!, { accountId: caja, amountMinor: 11_800 });

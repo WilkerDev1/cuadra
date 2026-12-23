@@ -5,6 +5,7 @@ import { Banner, Button } from '../../ui';
 import { useBootInfo } from '../data/bootInfo';
 import { useUiStore } from '../state/uiStore';
 import { CopyStrip } from './CopyStrip';
+import { IntegrityBanner } from './IntegrityBanner';
 
 /** El aviso de un libro que falta o que sobra se dice una vez por arranque, aunque se cambie de marco. */
 let bookNoticeSeen = false;
@@ -24,7 +25,14 @@ export function ShellBanners() {
     bookNoticeSeen = true;
     setSeen(true);
   };
-  if (storage.persistent && !showUpdate && book === null) return <CopyStrip />;
+  // Una banda por pantalla: que los datos no se guardan pesa más que todo lo demás.
+  if (storage.persistent && !showUpdate && book === null)
+    return (
+      <>
+        <CopyStrip />
+        <IntegrityBanner />
+      </>
+    );
   return (
     <div className="shell-banners">
       <CopyStrip />

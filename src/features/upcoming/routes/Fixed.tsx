@@ -1,4 +1,5 @@
 // Por venir → Fijos: lo que se repite, cuánto suma al mes y la próxima fecha de cada uno.
+import { FixedAmount } from '../../../app/data/FixedAmount';
 import { useAccounts, useCurrency, useWorkspaceId } from '../../../app/data/hooks';
 import { queryDefs } from '../../../app/data/queryDefs';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
@@ -9,10 +10,10 @@ import { atLeast, useBreakpoint } from '../../../app/state/breakpoint';
 import { onceOn, type ScheduleView } from '../../../core';
 import { useT } from '../../../i18n';
 import { AmountText, Banner, Button, HeroAmount, List, ListGroup, ListItem, PageHeader, Skeleton, Table, type TableColumn } from '../../../ui';
-import { blockText } from '../components/AgendaRow';
+import { blockText } from '../../../app/data/blockText';
 import { Ideas, MoreFixed, StartFixed } from '../components/Ideas';
 import { useRowParts } from '../components/rowParts';
-import { FixedAmount, useWords } from '../components/words';
+import { useWords } from '../components/words';
 import { groupFixed, isMonthly, type FixedGroup } from '../logic/fixed';
 import { newFixedPath } from '../logic/form';
 import '../upcoming.css';
@@ -41,7 +42,7 @@ export function Component() {
       </div>
     );
   if (list.data === undefined || monthly.data === undefined) return <div className="up">{header}<Skeleton rows={7} /></div>;
-  if (list.data.length === 0) return <div className="up">{header}<StartFixed /></div>;
+  if (list.data.length === 0) return <div className="up">{header}<Subscriptions /><StartFixed /></div>;
 
   const { outMinor, inMinor, netMinor, approximate } = monthly.data;
   const groups = groupFixed(list.data);

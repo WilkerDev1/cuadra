@@ -13,7 +13,7 @@ import { ArrowLeft, X } from 'lucide-react';
 import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useT } from '../../i18n';
-import { Dialog, IconButton, morphTo, Sheet } from '../../ui';
+import { Dialog, enterFocus, IconButton, morphTo, Sheet } from '../../ui';
 
 export interface InspectorContextValue {
   mode: 'sheet' | 'inspector';
@@ -100,15 +100,16 @@ function InspectorFrame({ title, onClose, onBack, dirty, headerAction, footer, c
   // La fila tocada se convierte en el panel.
   useLayoutEffect(() => void morphTo(panel.current), []);
 
-  // Al abrir, el foco pasa al título (como en las hojas); al cerrar vuelve a donde estaba.
+  // Al abrir, el foco entra como en las hojas; al cerrar vuelve a donde estaba.
   // El panel se hace visible un instante después de montarse (la columna se abre al reclamarla): se enfoca en el
   // fotograma siguiente, cuando el título ya se puede enfocar.
   useEffect(() => {
     const previous = document.activeElement;
-    const frame = requestAnimationFrame(() => titleRef.current?.focus({ preventScroll: true }));
+    const frame = requestAnimationFrame(() => enterFocus(panel.current?.querySelector('.inspector__body'), titleRef.current));
     return () => {
       cancelAnimationFrame(frame);
-      if (previous instanceof HTMLElement && previous.isConnected) previous.focus({ preventScroll: true });
+      const free = document.activeElement === null || document.activeElement === document.body;
+      if (free && previous instanceof HTMLElement && previous.isConnected) previous.focus({ preventScroll: true });
     };
   }, []);
 
@@ -116,6 +117,16 @@ function InspectorFrame({ title, onClose, onBack, dirty, headerAction, footer, c
     if (dirty === true) setPending(() => leave);
     else leave();
   };
+  // Sin el foco en ninguna parte (recién abierto, o se fue lo que lo tenía), Esc también cierra el panel.
+  const leave = useRef(() => {});
+  leave.current = () => request(onClose);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !e.defaultPrevented && document.activeElement === document.body && document.querySelector('dialog:modal') === null) leave.current();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
   return (
     <section
       ref={panel}

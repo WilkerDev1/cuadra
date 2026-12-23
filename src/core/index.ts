@@ -42,6 +42,7 @@ import { createShareService, type ShareService } from './services/share';
 import { createTransferTaxService, type TransferTaxService } from './services/transfer-tax';
 import { createSmallSpendService, type SmallSpendService } from './services/small-spend';
 import { createAttentionService, type AttentionService } from './services/attention';
+import { createNoticesService, type NoticesService } from './services/notices';
 import { createSignalsService, type SignalsService } from './services/signals';
 import { createContactsService, type ContactsService } from './services/contacts';
 import { createInvoicesService, type InvoicesService } from './services/invoices';
@@ -155,8 +156,9 @@ export interface Cuadra {
   /** Conciliación bancaria: leer el estado de cuenta, emparejarlo y anotar lo que falta. */
   readonly reconciliation: ReconciliationService;
   readonly signals: SignalsService;
-  /** Lo que pide atención, una sola lista para Inicio, insignias, avisos y cierre. */
+  /** Lo pendiente: una sola lista para Inicio, insignias, avisos y cierre. */
   readonly attention: AttentionService;
+  readonly notices: NoticesService;
   /** Contabilidad derivada: catálogo, diario, mayor, balanza y estados. */
   readonly books: BooksService;
   /** Cuánto hay guardado de cada módulo del espacio. */
@@ -242,6 +244,7 @@ export function createCuadra(deps: CuadraDeps): Cuadra {
     reconciliation: createReconciliationService(core),
     signals,
     attention,
+    notices: createNoticesService(core),
     books,
     usage: createUsageService(core),
     subscribe: (listener) => events.subscribe(listener),
@@ -277,6 +280,7 @@ export {
   periodLabel,
   presetRange,
   previousRange,
+  sameDaysBefore,
   shiftMonth,
   systemClock,
   toIsoDate,
@@ -331,6 +335,7 @@ export { shareOut, splitBalance, type SplitBalance } from './split';
 export { TABLE_NAMES, type ChangeEvent, type EventAction, type TableName } from './events';
 export type { DomainFact } from './facts';
 export {
+  cashEnd,
   describeFilter,
   FILTER_FLAGS,
   FILTER_LINKS,
@@ -667,7 +672,10 @@ export type {
   ScheduleStatus,
   ScheduleView,
 } from './services/schedules';
-export { DUPLICATE_WINDOW_DAYS, isBackupOverdue } from './services/attention';
+export { attentionAmount, DUPLICATE_WINDOW_DAYS, isBackupOverdue, isWaiting, MAX_SNOOZE_DAYS, waitingCount } from './services/attention';
+export { NOTICE_HOURS } from './services/settings';
+export { PLAN_DAYS, ringDays, type Ring } from './notices/rings';
+export type { NoticesService } from './services/notices';
 export type { AttentionService } from './services/attention';
 export type { SignalsService } from './services/signals';
 export type { CaptureDrafts, InvoiceIssuerSettings, SettingsMap, SettingsService, SpaceSetup, WorkspaceSettingsMap } from './services/settings';
