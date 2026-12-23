@@ -120,8 +120,14 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
         {...(shown === undefined ? {} : { value: shown })}
         onFocus={(e) => {
           setWriting(true);
-          // Ya, y no en el siguiente pintado: quien lo selecciona todo al entrar perdería la selección.
-          if (typeof value === 'string' && e.currentTarget.value !== value) e.currentTarget.value = value;
+          // Ya, y no en el siguiente pintado. Cambiar el texto suelta la selección: si estaba todo marcado sigue así, o lo
+          // que se teclee se añadiría a lo que había y 500 sobre 1,200 serían 1200500.
+          const el = e.currentTarget;
+          if (typeof value === 'string' && el.value !== value) {
+            const all = el.selectionStart === 0 && el.selectionEnd === el.value.length;
+            el.value = value;
+            if (all) el.select();
+          }
           onFocus?.(e);
         }}
         onBlur={(e) => {
