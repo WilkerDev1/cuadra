@@ -44,6 +44,8 @@ export function ToastHost() {
     [toasts, t],
   );
   const host = useModalHost(items.length > 0);
-  const region = <ToastRegion toasts={items} onDismiss={dismiss} />;
+  // Al abrir o cerrar una hoja la región se monta en otro sitio: el aviso sigue siendo el mismo y no se repite.
+  const [announced] = useState(() => new Set<number>());
+  const region = <ToastRegion toasts={items} onDismiss={dismiss} announced={announced} />;
   return host === null ? region : createPortal(region, host, 'toasts-in-dialog');
 }
