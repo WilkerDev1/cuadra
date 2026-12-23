@@ -67,7 +67,6 @@ export default {
   'accounts.page.trend': 'Saldo de los últimos 90 días',
   'accounts.page.goals': 'Apartado aquí',
   'accounts.page.goalOf': 'de {amount}',
-  'accounts.page.checks': 'Comprobaciones',
   'accounts.page.checksAll': 'Ver todas',
   'accounts.page.movements': 'Movimientos',
   'accounts.page.filter': 'Buscar y filtrar',
