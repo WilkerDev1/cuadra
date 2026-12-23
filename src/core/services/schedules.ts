@@ -251,6 +251,8 @@ const UNDO_WHOLE: Record<string, { action: 'end' | 'pause'; message: string }> =
   'audit.subscription.resume': { action: 'end', message: 'audit.schedule.undo_reopen' },
 };
 const UNDOABLE = ['post', 'auto', 'post_many', 'link', 'skip', 'skip_many'].map((verb) => `audit.schedule.${verb}`);
+/** Cambiar de cuenta sustituye el movimiento por otro: la fecha sigue cumplida por lo mismo. */
+const ACCOUNT_MOVES = ['audit.tx.move', 'audit.bulk.account', 'audit.bulk.revert'];
 const MAX_DISMISSED = 200;
 /** Más atrás no se busca si algo atrasado ya se anotó. */
 const NOTED_DAYS = 120;
@@ -282,6 +284,24 @@ export async function loadUpcoming(tx: SqlExecutor, workspaceId: Id, today: IsoD
     ledgers: invoiced ? await loadLedgers(tx, { workspaceId }, { withInvoices: true, open: true }) : new Map(),
     closed: ws.closedThrough,
   };
+}
+
+/** Lo que le pasó a cada fecha de un fijo después de una acción, en orden. La clave es `fijo/fecha`. */
+async function sinceAction(tx: SqlExecutor, workspaceId: Id, actionId: Id) {
+  const rows = await tx.all<{ entity_id: Id; path: string; old_value: string | null; new_value: string | null; message: string; reverts: Id | null }>(
+    `SELECT c.entity_id, c.path, c.old_value, c.new_value, a.message, a.params ->> '$.reverts' AS reverts
+     FROM audit_chain k JOIN audit_log a ON a.id = k.action_id JOIN audit_log_changes c ON c.action_id = a.id
+     WHERE k.scope = :ws AND k.pos > (SELECT pos FROM audit_chain WHERE action_id = :action) AND c.path LIKE 'occurrence:%'
+     ORDER BY k.pos, c.ord`,
+    { ws: workspaceId, action: actionId },
+  );
+  const read = (json: string | null): unknown => (json === null ? null : JSON.parse(json));
+  const out = new Map<string, Array<{ old: unknown; new: unknown; message: string; reverts: Id | null }>>();
+  for (const r of rows) {
+    const key = `${r.entity_id}/${r.path.slice('occurrence:'.length)}`;
+    out.set(key, [...(out.get(key) ?? []), { old: read(r.old_value), new: read(r.new_value), message: r.message, reverts: r.reverts }]);
+  }
+  return out;
 }
 
 /** Lo que impide registrar el fijo tal como está, con independencia de la fecha. */
@@ -1230,16 +1250,30 @@ export function createSchedulesService(deps: CoreDeps): SchedulesService {
       return mutate(deps, past.workspaceId, 'schedules.undo', async (ctx) => {
         const st = await loadUpcoming(ctx.tx, past.workspaceId, today(), { includeEnded: true });
         const linked = past.message === 'audit.schedule.link';
-        const open = past.lines.flatMap((l): Array<OccurrenceRef & { row: OccurrenceRow }> => {
-          if (l.entityId === null || !l.path.startsWith('occurrence:')) return [];
-          const dueDate = l.path.slice('occurrence:'.length);
-          const row = rowsOf(st.rows, l.entityId).get(dueDate);
+        const since = await sinceAction(ctx.tx, past.workspaceId, actionId);
+        const open: Array<OccurrenceRef & { row: OccurrenceRow }> = [];
+        const failed: BulkResult<OccurrenceRef>['failed'] = [];
+        for (const l of past.lines) {
+          if (l.entityId === null || !l.path.startsWith('occurrence:')) continue;
+          const ref = { scheduleId: l.entityId, dueDate: l.path.slice('occurrence:'.length) };
+          let current = l.new;
+          let changed = false;
+          let undone = false;
+          for (const x of since.get(`${ref.scheduleId}/${ref.dueDate}`) ?? []) {
+            if (x.reverts === actionId) undone = true;
+            else if (!linked && x.old === current && ACCOUNT_MOVES.includes(x.message)) current = x.new;
+            else changed = true;
+          }
+          if (undone) continue;
+          const row = rowsOf(st.rows, ref.scheduleId).get(ref.dueDate);
           // Si desde entonces pasó otra cosa con ella, ya no es esto lo que hay que deshacer.
-          const same = row !== undefined && (l.new === 'skipped' ? row.status === 'skipped' : row.status === 'posted' && (row.transactionId === l.new || !linked));
-          return same ? [{ scheduleId: l.entityId, dueDate, row }] : [];
-        });
-        if (open.length === 0) return { done: [], failed: [] };
+          const same = !changed && row !== undefined && (current === 'skipped' ? row.status === 'skipped' : row.status === 'posted' && row.transactionId === current);
+          if (same) open.push({ ...ref, row });
+          else failed.push({ ...ref, reason: 'occurrence_resolved' });
+        }
+        if (open.length === 0) return { done: [], failed };
         const changes: AuditRecordInput['changes'] = [];
+        let voided = false;
         if (linked) {
           // El movimiento ya estaba: solo se quita el abono que añadió enlazarlo.
           const entries = past.lines.filter((l) => l.path.startsWith('entry:'));
@@ -1253,22 +1287,24 @@ export function createSchedulesService(deps: CoreDeps): SchedulesService {
           }
         } else {
           changes.push(...(await voidMovements(ctx, st.closed, open.flatMap((o) => o.row.transactionId ?? []))));
+          voided = changes.length > 0;
         }
         await writeOccurrences(ctx, open.map((o) => ({ ...pick(o), status: 'pending' })));
         changes.unshift(...open.map((o) => occurrenceLine(o, o.row.transactionId ?? o.row.status, 'pending')));
         const one = open.length === 1 ? st.schedules.find((s) => s.id === open[0]!.scheduleId)! : null;
         await ctx.audit.record(ctx.tx, {
           workspaceId: past.workspaceId,
-          action: 'restore',
+          // Si anula movimientos, es una anulación: así sale en «Anulado» y en lo cambiado después de un conteo.
+          action: voided ? 'void' : 'restore',
           entityType: 'schedule',
           entityId: one?.id ?? null,
           accountId: one?.accountId ?? null,
           batchId: null,
           message: 'audit.schedule.undo',
-          params: { count: open.length, ...(one === null ? {} : { description: one.description, dueDate: open[0]!.dueDate }) },
+          params: { count: open.length, reverts: actionId, ...(failed.length > 0 ? { left: failed.length } : {}), ...(one === null ? {} : { description: one.description, dueDate: open[0]!.dueDate }) },
           changes,
         });
-        return { done: open.map(pick), failed: [] };
+        return { done: open.map(pick), failed };
       });
     },
 
