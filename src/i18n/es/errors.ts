@@ -83,6 +83,7 @@ export default {
   'errors.tax_not_applicable.repeated': 'Ese impuesto ya está puesto.',
   'errors.tax_not_applicable.exceeds_amount': 'Los impuestos no caben en el monto.',
   'errors.tax_not_applicable.needs_vat': 'Para retener ITBIS hace falta poner primero el ITBIS.',
+  'errors.tax_not_applicable.on_payment': 'La retención se anota al pagar, no al comprar a crédito.',
   'errors.tax_not_applicable.movement': 'Este movimiento no lleva impuestos.',
   'errors.invoice_issued': 'Ya está emitida. Para corregirla, anúlala y haz otra.',
   'errors.invoice_not_issued': 'Primero hay que emitirla.',

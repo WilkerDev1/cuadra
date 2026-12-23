@@ -70,6 +70,7 @@ import {
   type WarnItem,
   type WorkspaceContext,
 } from './validation';
+import { insertVouchers, syncMovementVoucher, vouchersOf } from './voucher-store';
 
 export interface TxDraft {
   accountId: Id;
@@ -347,7 +348,7 @@ const taxToRecord = (transactionId: Id, x: TaxAmount): TransactionTaxRecord => (
  * Si algo no cuadra, el trigger aborta y la transacción entera se deshace. Devuelve los registros.
  */
 async function insertRows(
-  uow: Pick<UowCtx, 'tx' | 'clock' | 'touch'>,
+  uow: Pick<UowCtx, 'tx' | 'clock' | 'touch' | 'ids'>,
   workspace: WorkspaceContext,
   rows: readonly PendingRow[],
   batchId: Id | null,
@@ -430,6 +431,7 @@ async function insertRows(
     uow.touch('transaction_taxes');
   }
   uow.touch('transactions', 'accounts');
+  await insertVouchers(uow, workspaceId, vouchersOf(workspace, rows));
   return records;
 }
 
@@ -744,7 +746,10 @@ export function createTransactionsService(deps: CoreDeps): TransactionsService {
       for (const w of warnings) ctx.warn(w);
       if (verb === 'edit') for (const w of await voucherWarnings(ctx.tx, workspaceId, afters, befores.map((b) => b.id))) ctx.warn(w);
 
-      for (const [i, b] of befores.entries()) await writeEdits(ctx, b, afters[i]!, now);
+      for (const [i, b] of befores.entries()) {
+        await writeEdits(ctx, b, afters[i]!, now);
+        if (verb === 'edit') await syncMovementVoucher(ctx, ws, b, afters[i]!);
+      }
       const target = auditTarget(loaded);
       await ctx.audit.record(ctx.tx, {
         workspaceId,

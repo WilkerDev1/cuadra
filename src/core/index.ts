@@ -26,6 +26,7 @@ import { createSettingsService, type SettingsService } from './services/settings
 import { createSignalsService, type SignalsService } from './services/signals';
 import { createTaxesService, type TaxesService } from './services/taxes';
 import { createTemplatesService, type TemplatesService } from './services/templates';
+import { createVouchersService, type VouchersService } from './services/vouchers';
 import { createTransactionsService, type TransactionsService } from './services/transactions';
 import { createViewsService, type ViewsService } from './services/views';
 import { createWorkspacesService, type WorkspacesService } from './services/workspaces';
@@ -75,6 +76,8 @@ export interface Cuadra {
   readonly debts: DebtsService;
   /** ITBIS y retenciones: tasas, lo que se propone y la posición del mes. */
   readonly taxes: TaxesService;
+  /** Qué documento respalda qué: NCF recibidos y propios. */
+  readonly vouchers: VouchersService;
   /** Hacia dónde va el saldo, y cuánto está comprometido al mes. */
   readonly forecast: ForecastService;
   /** Topes por categoría y lo que queda este mes. */
@@ -107,10 +110,11 @@ export function createCuadra(deps: CuadraDeps): Cuadra {
   const iterations = deps.pbkdf2Iterations;
   const reports = createReportsService(core);
   const signals = createSignalsService(core);
+  const transactions = createTransactionsService(core);
   return {
     workspaces: createWorkspacesService(core),
     accounts: createAccountsService(core),
-    transactions: createTransactionsService(core),
+    transactions,
     batches: createBatchesService(core),
     fields: createFieldsService(core),
     queries: createQueriesService(core),
@@ -131,6 +135,7 @@ export function createCuadra(deps: CuadraDeps): Cuadra {
     schedules: createSchedulesService(core),
     debts: createDebtsService(core),
     taxes: createTaxesService(core),
+    vouchers: createVouchersService(core, transactions),
     forecast: createForecastService(core),
     budgets: createBudgetsService(core),
     goals: createGoalsService(core),

@@ -247,7 +247,7 @@ describe('posición del mes', () => {
     expect(d).toMatchObject({
       source: 'transaction',
       direction: 'out',
-      voucher: 'B1300000001',
+      voucher: { number: 'B1300000001', reportMonth: '2026-06', links: 1 },
       categoryOptionId: cat.options['Compras'],
       contact: { name: 'Ferretería', taxId: { kind: 'rnc', value: '101010632' } },
       breakdown: { baseMinor: 1_000, vatMinor: 0 },

@@ -650,7 +650,38 @@ export interface TaxAmount {
   amountMinor: Minor;
 }
 
-export type InvoiceKind = 'quote' | 'invoice';
+/** Comprobante: qué documento respalda qué. Lo que se puede deducir de lo enlazado (contacto, tipo) va en null. */
+export interface Voucher {
+  id: Id;
+  workspaceId: Id;
+  /** Me lo dieron o lo di yo. */
+  side: 'received' | 'issued';
+  /** 'B0100000123', 'E310000000001'. null: la persona dijo que no tiene. */
+  number: string | null;
+  docDate: IsoDate;
+  /** Mes en que se informa ('YYYY-MM'). */
+  reportMonth: string;
+  contactId: Id | null;
+  modifies: string | null;
+  purchaseType: number | null;
+  incomeType: number | null;
+  goodsMinor: Minor;
+  servicesMinor: Minor;
+  selectiveMinor: Minor;
+  otherTaxesMinor: Minor;
+  tipMinor: Minor;
+  vatToCostMinor: Minor;
+  /** 'typed', 'invoice', 'qr', 'xml'… */
+  source: string;
+  links: Array<{ transactionId: Id | null; debtEntryId: Id | null; invoiceId: Id | null }>;
+  voidedAt: Timestamp | null;
+  voidCode: number | null;
+  voidReason: string | null;
+  createdAt: Timestamp;
+}
+
+/** 'credit_note': nota de crédito. Tiene las mismas líneas, pero resta. */
+export type InvoiceKind = 'quote' | 'invoice' | 'credit_note';
 export interface InvoiceLine {
   description: string;
   /** Milésimas: 1.5 = 1500. */
@@ -680,6 +711,8 @@ export interface Invoice {
   taxMinor: Minor;
   totalMinor: Minor;
   quoteId: Id | null;
+  /** En una nota de crédito, la factura que corrige. */
+  relatedInvoiceId: Id | null;
   debtEntryId: Id | null;
   issuedAt: Timestamp | null;
   voidedAt: Timestamp | null;

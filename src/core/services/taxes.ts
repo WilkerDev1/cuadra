@@ -3,8 +3,9 @@
 // - Los impuestos se activan por espacio: sin filas en `taxes` nada de esto se ve ni cuesta un viaje.
 // - Una tasa no se edita: cambiarla crea otra fila y le pone fin a la anterior. Lo ya anotado no se mueve, y un
 //   movimiento de antes se puede anotar con la tasa de su día.
-// - `position` es la ÚNICA cifra de ITBIS del mes. La factura cuenta en su fecha de emisión; el movimiento sin
-//   factura, en la suya; un cobro de factura no lleva ITBIS (ya se contó), pero sí lo que el cliente retuvo.
+// - `position` es la ÚNICA cifra de ITBIS del mes. La factura cuenta en su fecha de emisión; la compra o venta a
+//   crédito, el día en que se hizo; lo demás, en la fecha del movimiento. Abonar algo que ya contó su ITBIS no lo cuenta
+//   otra vez (aunque el movimiento lo traiga para calcular una retención), pero sí lo que se retuvo.
 import { addDays, isIsoDate, monthRange } from '../dates';
 import { DomainError } from '../errors';
 import { parseVoucher, looksLikeVoucher, type VoucherType } from '../fiscal/voucher';
@@ -12,7 +13,7 @@ import { DOMINICAN_TAX_SET } from '../fiscal/tax-set';
 import { Money } from '../money';
 import type { SqlExecutor } from '../ports';
 import { insertSql, parseTaxes, recordValues, selectColumns, taxesJsonSql, toTax, type TaxRecord } from '../sql/rows';
-import { inForce, isVatWithholding, readBreakdown, taxInForce, VAT_WITHHOLDING_PREFIX, type TaxBreakdown, type TaxInput } from '../tax-math';
+import { inForce, isVatWithholding, readBreakdown, taxInForce, taxRejected, VAT_WITHHOLDING_PREFIX, type TaxBreakdown, type TaxInput } from '../tax-math';
 import type { AppliesTo, Direction, Id, IsoDate, Minor, Mutation, Tax, TaxIdKind, TaxKind } from '../types';
 import { mutate, readTx, type CoreDeps, type UowCtx } from '../uow';
 import type { AuditRecordInput } from './audit';
@@ -26,22 +27,49 @@ export interface TaxHint {
   contactId?: Id | null;
 }
 
+/** El papel que respalda una venta o una compra. */
+export interface TaxVoucher {
+  /** null: está escrito en el movimiento y no llegó a `vouchers` (se anotó antes, o no tiene forma de NCF). */
+  id: Id | null;
+  /** NCF, e-NCF u otra referencia, tal como está anotada. null: la persona dijo que no tiene. */
+  number: string | null;
+  docDate: IsoDate;
+  /** Mes en que se informa. */
+  reportMonth: string;
+  modifies: string | null;
+  /** Tipo de gasto (606) o de ingreso (607): el del comprobante o, si no, el de la categoría. */
+  purchaseType: number | null;
+  incomeType: number | null;
+  goodsMinor: Minor;
+  servicesMinor: Minor;
+  selectiveMinor: Minor;
+  otherTaxesMinor: Minor;
+  tipMinor: Minor;
+  vatToCostMinor: Minor;
+  /** Cuántas cosas respalda: con más de una, el documento es la suma de ellas. */
+  links: number;
+}
+
 /** Una venta o una compra con todo lo que un impuesto necesita saber de ella. La base de los reportes y de los envíos. */
 export interface TaxDocument {
-  source: 'transaction' | 'invoice';
+  /** 'debt_entry': compra o venta a crédito, sin movimiento todavía. */
+  source: 'transaction' | 'invoice' | 'credit_note' | 'debt_entry';
   id: Id;
-  /** N.º del movimiento en su cuenta, o el de la factura. */
+  /** N.º del movimiento en su cuenta, o el de la factura. 0 en los cargos. */
   number: number;
   accountId: Id | null;
+  /** La deuda del cargo, para abrirla. */
+  debtId: Id | null;
   date: IsoDate;
   direction: Direction;
+  /** −1 en una nota de crédito: resta de lo que suma una venta. `breakdown` va siempre en positivo. */
+  sign: 1 | -1;
   description: string;
   categoryOptionId: Id | null;
   contact: { id: Id; name: string; legalName: string; taxId: { kind: TaxIdKind; value: string } | null } | null;
-  /** NCF, e-NCF u otra referencia, tal como está anotada. */
-  voucher: string | null;
-  /** El movimiento cobra una factura de aquí: su ITBIS ya se contó al emitirla. */
-  paysInvoice: boolean;
+  voucher: TaxVoucher | null;
+  /** El movimiento abona una venta o compra a crédito cuyo ITBIS ya se contó el día en que se hizo. */
+  alreadyTaxed: boolean;
   breakdown: TaxBreakdown;
 }
 
@@ -56,6 +84,7 @@ export type TaxFigure =
 export interface TaxPositionLine {
   figure: TaxFigure;
   taxId: Id;
+  /** Con signo: lo de una nota de crédito resta. */
   baseMinor: Minor;
   amountMinor: Minor;
   document: TaxDocument;
@@ -99,6 +128,13 @@ export interface TaxPosition {
   doubtfulMinor: Minor;
 }
 
+export type TaxRange = { from: IsoDate; to: IsoDate } | { reportMonth: string };
+export interface OptionTaxes {
+  optionId: Id;
+  direction: Direction;
+  taxIds: Id[];
+}
+
 export interface TaxesService {
   /** Los que valen en `date` (por defecto hoy), por orden del juego. Vacío: el espacio no usa impuestos. */
   list(workspaceId: Id, opts?: { date?: IsoDate; includeInactive?: boolean }): Promise<Tax[]>;
@@ -118,8 +154,15 @@ export interface TaxesService {
   suggest(workspaceId: Id, hints: readonly TaxHint[]): Promise<TaxInput[][]>;
   /** El ITBIS del mes ('YYYY-MM') y lo que forma cada cifra. */
   position(workspaceId: Id, month: string): Promise<TaxPosition>;
-  /** Todas las ventas y compras con impuesto o comprobante entre dos fechas. */
-  documents(workspaceId: Id, range: { from: IsoDate; to: IsoDate }): Promise<TaxDocument[]>;
+  /** Los impuestos puestos a mano en cada categoría. */
+  defaults(workspaceId: Id): Promise<OptionTaxes[]>;
+  /** Qué impuestos se proponen al anotar con esa categoría en ese sentido. [] los quita. */
+  setDefaults(input: OptionTaxes): Promise<Mutation<OptionTaxes>>;
+  /**
+   * Todas las ventas y compras con impuesto o comprobante: de contado, a crédito y facturadas. Por la fecha de cada una
+   * (`from`, `to`) o por el mes en que se informa su comprobante (`reportMonth`), que es lo que piden los envíos.
+   */
+  documents(workspaceId: Id, range: TaxRange): Promise<TaxDocument[]>;
 }
 
 // ── Lectura ──────────────────────────────────────────────────────────────────────────
@@ -133,15 +176,22 @@ export async function loadTaxes(tx: SqlExecutor, workspaceId: Id): Promise<Tax[]
 }
 
 /**
- * La ÚNICA lectura de «qué impuestos le tocan a esto». Hoy sale de la costumbre: los del último movimiento activo con
- * esa categoría y ese sentido (antes, si lo hay, el que además es del mismo contacto); sin categoría, el último del
- * contacto. Cuando la categoría traiga su impuesto (`option_taxes`), se lee aquí y manda sobre la costumbre.
+ * La ÚNICA lectura de «qué impuestos le tocan a esto». Por orden:
+ *   1. los del último movimiento con esa categoría y ese contacto, si llevaba alguno (a esta persona se le retiene);
+ *   2. los que la categoría tiene puestos para ese sentido (`option_taxes`);
+ *   3. la costumbre: los del último movimiento con esa categoría o, sin categoría, con ese contacto.
+ * Cada uno con la tasa que vale en su fecha.
  */
 export async function defaultTaxes(tx: SqlExecutor, taxes: ReadonlyMap<Id, Tax>, workspaceId: Id, hints: readonly TaxHint[]): Promise<TaxInput[][]> {
   if (taxes.size === 0 || hints.length === 0) return hints.map(() => []);
-  const rows = await tx.all<{ i: number; taxes: string | null }>(
+  const rows = await tx.all<{ i: number; own: string; same_contact: number | null; taxes: string | null }>(
     `SELECT CAST(j.key AS INTEGER) AS i,
-       (SELECT ${taxesJsonSql('t.id')}
+       (SELECT json_group_array(o.tax_id) FROM option_taxes o
+        WHERE o.option_id = json_extract(j.value, '$.category') AND o.direction = json_extract(j.value, '$.direction')) AS own,
+       json_extract(j.value, '$.contact') IS NOT NULL AND EXISTS (SELECT 1 FROM transaction_field_values c WHERE c.transaction_id = l.id
+         AND c.value_option_id = json_extract(j.value, '$.contact')) AS same_contact,
+       CASE WHEN l.id IS NOT NULL THEN ${taxesJsonSql('l.id')} END AS taxes
+     FROM json_each(:hints) j LEFT JOIN transactions l ON l.id = (SELECT t.id
         FROM transaction_field_values v JOIN transactions t ON t.id = v.transaction_id
         WHERE v.value_option_id = COALESCE(json_extract(j.value, '$.category'), json_extract(j.value, '$.contact'))
           AND t.workspace_id = :ws AND t.status = 'active' AND t.kind IN ('income', 'expense')
@@ -150,12 +200,15 @@ export async function defaultTaxes(tx: SqlExecutor, taxes: ReadonlyMap<Id, Tax>,
         ORDER BY EXISTS (SELECT 1 FROM transaction_field_values c
                          WHERE c.transaction_id = t.id AND c.value_option_id = json_extract(j.value, '$.contact')) DESC,
           t.date DESC, t.recorded_at DESC, t.id DESC
-        LIMIT 1) AS taxes
-     FROM json_each(:hints) j ORDER BY i`,
+        LIMIT 1)
+     ORDER BY i`,
     { ws: workspaceId, hints: JSON.stringify(hints.map((h) => ({ category: h.categoryOptionId ?? null, contact: h.contactId ?? null, direction: h.direction }))) },
   );
   return hints.map((h, i) => {
-    const ids = parseTaxes(rows[i]?.taxes).flatMap(({ taxId }) => {
+    const last = parseTaxes(rows[i]?.taxes).map((x) => x.taxId);
+    const own = JSON.parse(rows[i]?.own ?? '[]') as Id[];
+    const personal = Number(rows[i]?.same_contact ?? 0) === 1 && last.length > 0;
+    const ids = (own.length === 0 || personal ? last : own).flatMap((taxId) => {
       const now = taxInForce(taxes, taxId, h.date);
       return now === null ? [] : [now];
     });
@@ -164,10 +217,11 @@ export async function defaultTaxes(tx: SqlExecutor, taxes: ReadonlyMap<Id, Tax>,
 }
 
 type DocumentRow = {
-  source: 'transaction' | 'invoice';
+  source: TaxDocument['source'];
   id: Id;
   number: number;
   account_id: Id | null;
+  debt_id: Id | null;
   date: IsoDate;
   direction: Direction;
   description: string;
@@ -175,9 +229,13 @@ type DocumentRow = {
   category: Id | null;
   contact: string | null;
   voucher: string | null;
-  pays_invoice: number;
+  reference: string | null;
+  purchase_type: number | null;
+  income_type: number | null;
+  already_taxed: number;
   taxes: string;
 };
+type VoucherJson = Omit<TaxVoucher, 'links'> & { contact: Id | null; links: number };
 
 // La opción de un campo con papel en un movimiento, y la ficha del contacto siguiendo la fusión (un salto).
 const roleOption = (role: 'category' | 'contact'): string =>
@@ -186,72 +244,153 @@ const contactJson = (option: string): string =>
   `(SELECT json_object('id', o.id, 'name', o.label, 'legalName', COALESCE(c.legal_name, ''), 'kind', c.tax_id_kind, 'value', c.tax_id)
     FROM field_options s JOIN field_options o ON o.id = COALESCE(s.merged_into_id, s.id) LEFT JOIN contacts c ON c.option_id = o.id WHERE s.id = ${option})`;
 
-/** El comprobante de un movimiento: el campo con papel de referencia; si hay varios, el que parece un NCF. */
-const VOUCHER = `(SELECT v.value_text FROM transaction_field_values v JOIN fields f ON f.id = v.field_id AND f.role = 'reference'
-  WHERE v.transaction_id = t.id AND v.value_text IS NOT NULL ORDER BY v.value_text GLOB '[BE][0-9]*' DESC, f.sort_order LIMIT 1)`;
+/** Lo escrito en el campo con papel de referencia; si hay varios, el que parece un NCF. Con comprobante enlazado, manda él. */
+const REFERENCE = `(SELECT v.value_text FROM transaction_field_values v JOIN fields f ON f.id = v.field_id AND f.role = 'reference'
+  WHERE v.transaction_id = t.id AND v.value_text IS NOT NULL AND NOT EXISTS (SELECT 1 FROM voucher_links l WHERE l.transaction_id = t.id) ORDER BY v.value_text GLOB '[BE][0-9]*' DESC, f.sort_order LIMIT 1)`;
+/** El comprobante vigente de algo: el primero que se le enlazó. */
+const voucherJson = (column: 'transaction_id' | 'debt_entry_id' | 'invoice_id', id: string): string =>
+  `(SELECT json_object('id', v.id, 'number', v.number, 'docDate', v.doc_date, 'reportMonth', v.report_month, 'contact', v.contact_option_id,
+      'modifies', v.modifies, 'purchaseType', v.purchase_type, 'incomeType', v.income_type, 'goodsMinor', v.goods_minor, 'servicesMinor', v.services_minor,
+      'selectiveMinor', v.selective_minor, 'otherTaxesMinor', v.other_taxes_minor, 'tipMinor', v.tip_minor, 'vatToCostMinor', v.vat_to_cost_minor,
+      'links', (SELECT COUNT(*) FROM voucher_links x WHERE x.voucher_id = v.id))
+    FROM voucher_links l JOIN vouchers v ON v.id = l.voucher_id WHERE l.${column} = ${id} AND v.voided_at IS NULL ORDER BY v.created_at, v.id LIMIT 1)`;
 
-export async function loadTaxDocuments(tx: SqlExecutor, taxes: ReadonlyMap<Id, Tax>, workspaceId: Id, range: { from: IsoDate; to: IsoDate }): Promise<TaxDocument[]> {
+export async function loadTaxDocuments(tx: SqlExecutor, taxes: ReadonlyMap<Id, Tax>, workspaceId: Id, range: TaxRange): Promise<TaxDocument[]> {
+  const month = 'reportMonth' in range ? range.reportMonth : null;
+  if (month !== null && !isIsoDate(`${month}-01`)) throw new DomainError('invalid_date', { month });
+  const { from, to } = 'reportMonth' in range ? monthRange(range.reportMonth) : range;
+  // Por mes de informe entran además los de otra fecha que se informan en él; los de aquí que se informan en otro salen al final.
+  const within = (date: string, id: string, column: 'transaction_id' | 'debt_entry_id' | 'invoice_id'): string =>
+    month === null
+      ? `${date} BETWEEN :from AND :to`
+      : `(${date} BETWEEN :from AND :to OR ${id} IN (SELECT l.${column} FROM vouchers v JOIN voucher_links l ON l.voucher_id = v.id
+           WHERE v.workspace_id = :ws AND v.report_month = :month AND v.voided_at IS NULL AND l.${column} IS NOT NULL))`;
   const rows = await tx.all<DocumentRow>(
-    `SELECT * FROM (
-       SELECT 'transaction' AS source, t.id, t.seq AS number, t.account_id, t.date, t.direction, t.description, t.amount_minor AS total,
-         ${roleOption('category')} AS category, ${contactJson(roleOption('contact'))} AS contact, ${VOUCHER} AS voucher,
-         EXISTS (SELECT 1 FROM debt_entries e JOIN invoice_payments p ON p.debt_entry_id = e.id
-                 WHERE e.transaction_id = t.id AND e.voided_at IS NULL) AS pays_invoice,
+    `SELECT d.source, d.id, d.number, d.account_id, d.debt_id, d.date, d.direction, d.description, d.total, d.category, d.voucher, d.reference,
+       d.already_taxed, d.taxes, ${contactJson("COALESCE(json_extract(d.voucher, '$.contact'), d.contact_id)")} AS contact, of.purchase_type, of.income_type
+     FROM (
+       SELECT 'transaction' AS source, t.id, t.seq AS number, t.account_id, NULL AS debt_id, t.date, t.direction, t.description, t.amount_minor AS total,
+         ${roleOption('category')} AS category, ${roleOption('contact')} AS contact_id, ${voucherJson('transaction_id', 't.id')} AS voucher, ${REFERENCE} AS reference,
+         EXISTS (SELECT 1 FROM debt_entries e JOIN debt_entries c ON c.debt_id = e.debt_id AND c.kind = 'charge' AND c.voided_at IS NULL
+                 WHERE e.transaction_id = t.id AND e.voided_at IS NULL AND e.kind = 'payment'
+                   AND (EXISTS (SELECT 1 FROM debt_entry_taxes y JOIN taxes k ON k.id = y.tax_id AND k.kind = 'vat' WHERE y.debt_entry_id = c.id)
+                     OR EXISTS (SELECT 1 FROM invoice_lines n JOIN invoices i ON i.id = n.invoice_id WHERE i.debt_entry_id = c.id AND n.tax_id IS NOT NULL))) AS already_taxed,
          ${taxesJsonSql('t.id')} AS taxes
        FROM transactions t
-       WHERE t.workspace_id = :ws AND t.status = 'active' AND t.kind IN ('income', 'expense') AND t.date BETWEEN :from AND :to
+       WHERE t.workspace_id = :ws AND t.status = 'active' AND t.kind IN ('income', 'expense') AND ${within('t.date', 't.id', 'transaction_id')}
        UNION ALL
-       SELECT 'invoice', i.id, i.number, NULL, i.issue_date, 'in', COALESCE((SELECT l.description FROM invoice_lines l WHERE l.invoice_id = i.id ORDER BY l.ord LIMIT 1), ''),
-         i.total_minor, i.category_option_id, ${contactJson('i.contact_option_id')}, i.fiscal_number, 0,
+       SELECT i.kind, i.id, i.number, NULL, NULL, i.issue_date, 'in', COALESCE((SELECT l.description FROM invoice_lines l WHERE l.invoice_id = i.id ORDER BY l.ord LIMIT 1), ''),
+         i.total_minor, i.category_option_id, i.contact_option_id, ${voucherJson('invoice_id', 'i.id')}, i.fiscal_number, 0,
          (SELECT json_group_array(json_array(y.tax_id, y.base, y.tax)) FROM (
             SELECT l.tax_id, SUM(l.total_minor - l.tax_minor) AS base, SUM(l.tax_minor) AS tax
             FROM invoice_lines l WHERE l.invoice_id = i.id AND l.tax_id IS NOT NULL GROUP BY l.tax_id) y)
-       FROM invoices i WHERE i.workspace_id = :ws AND i.kind = 'invoice' AND i.status = 'issued' AND i.issue_date BETWEEN :from AND :to
-     ) WHERE source = 'invoice' OR voucher IS NOT NULL OR taxes <> '[]' ORDER BY date, source, number, id`,
-    { ws: workspaceId, from: range.from, to: range.to },
+       FROM invoices i WHERE i.workspace_id = :ws AND i.kind IN ('invoice', 'credit_note') AND i.status = 'issued' AND ${within('i.issue_date', 'i.id', 'invoice_id')}
+       UNION ALL
+       SELECT 'debt_entry', e.id, 0, NULL, e.debt_id, e.date, CASE b.side WHEN 'owe' THEN 'out' ELSE 'in' END, COALESCE(NULLIF(e.note, ''), b.name),
+         e.amount_minor, e.category_option_id, b.contact_option_id, ${voucherJson('debt_entry_id', 'e.id')}, NULL, 0,
+         (SELECT json_group_array(json_array(y.tax_id, y.base_minor, y.amount_minor)) FROM debt_entry_taxes y WHERE y.debt_entry_id = e.id)
+       FROM debts b JOIN debt_entries e ON e.debt_id = b.id
+       WHERE b.workspace_id = :ws AND e.kind = 'charge' AND e.transaction_id IS NULL AND e.voided_at IS NULL
+         AND NOT EXISTS (SELECT 1 FROM invoices i WHERE i.debt_entry_id = e.id) AND ${within('e.date', 'e.id', 'debt_entry_id')}
+     ) d LEFT JOIN option_fiscal of ON of.option_id = d.category
+     WHERE d.source IN ('invoice', 'credit_note') OR d.voucher IS NOT NULL OR d.reference IS NOT NULL OR d.taxes <> '[]'
+     ORDER BY d.date, d.source, d.number, d.id`,
+    { ws: workspaceId, from, to, ...(month === null ? {} : { month }) },
   );
-  return rows.map((r): TaxDocument => {
+  const documents = rows.map((r): TaxDocument => {
     const c = r.contact === null ? null : (JSON.parse(r.contact) as { id: Id; name: string; legalName: string; kind: TaxIdKind | null; value: string | null });
     return {
       source: r.source,
       id: r.id,
       number: Number(r.number),
       accountId: r.account_id,
+      debtId: r.debt_id,
       date: r.date,
       direction: r.direction,
+      sign: r.source === 'credit_note' ? -1 : 1,
       description: r.description,
       categoryOptionId: r.category,
       contact: c === null ? null : { id: c.id, name: c.name, legalName: c.legalName, taxId: c.kind === null || c.value === null ? null : { kind: c.kind, value: c.value } },
-      voucher: r.voucher,
-      paysInvoice: Number(r.pays_invoice) === 1,
+      voucher: voucherOf(r),
+      alreadyTaxed: Number(r.already_taxed) === 1,
       breakdown: readBreakdown(Number(r.total), parseTaxes(r.taxes), taxes),
     };
   });
+  return month === null ? documents : documents.filter((d) => (d.voucher?.reportMonth ?? d.date.slice(0, 7)) === month);
 }
 
-/** Otros movimientos activos, de cualquier fecha, con alguno de esos comprobantes. */
-async function loadTwins(tx: SqlExecutor, workspaceId: Id, vouchers: readonly string[]): Promise<Array<{ id: Id; voucher: string; contact: Id | null; group: Id | null }>> {
-  if (vouchers.length === 0) return [];
-  return tx.all(
-    `SELECT t.id, v.value_text AS voucher, ${roleOption('contact')} AS contact,
-       (SELECT g.group_id FROM transaction_groups g WHERE g.transaction_id = t.id) AS "group"
-     FROM fields f JOIN transaction_field_values v ON v.field_id = f.id JOIN transactions t ON t.id = v.transaction_id
-     WHERE f.workspace_id = ? AND f.role = 'reference' AND t.status = 'active' AND t.direction = 'out'
-       AND v.value_text IN (SELECT value FROM json_each(?))`,
-    [workspaceId, JSON.stringify(vouchers)],
+function voucherOf(r: DocumentRow): TaxVoucher | null {
+  if (r.voucher !== null) {
+    const { contact: _contact, ...v } = JSON.parse(r.voucher) as VoucherJson;
+    return { ...v, purchaseType: v.purchaseType ?? r.purchase_type, incomeType: v.incomeType ?? r.income_type };
+  }
+  if (r.reference === null) return null;
+  return {
+    id: null, number: r.reference, docDate: r.date, reportMonth: r.date.slice(0, 7), modifies: null, purchaseType: r.purchase_type, incomeType: r.income_type,
+    goodsMinor: 0, servicesMinor: 0, selectiveMinor: 0, otherTaxesMinor: 0, tipMinor: 0, vatToCostMinor: 0, links: 1,
+  };
+}
+
+/** Algo que lleva un comprobante recibido, para ver si ese número está en más de un sitio. */
+export type VoucherUse = {
+  source: 'transaction' | 'debt_entry';
+  id: Id;
+  number: string;
+  /** Con el mismo comprobante enlazado no es una repetición: es una compra pagada en partes. */
+  voucherId: Id | null;
+  contact: Id | null;
+  group: Id | null;
+  /** La deuda que sube (cargo) o la que baja (abono): pagar una compra a crédito citando su NCF tampoco es repetirlo. */
+  debtId: Id | null;
+};
+
+async function loadUses(tx: SqlExecutor, workspaceId: Id, numbers: readonly string[]): Promise<VoucherUse[]> {
+  if (numbers.length === 0) return [];
+  const linked = (column: string): string =>
+    `SELECT l.transaction_id, l.debt_entry_id, x.number, x.id AS voucher_id, x.contact_option_id FROM vouchers x JOIN voucher_links l ON l.voucher_id = x.id
+     WHERE x.workspace_id = :ws AND x.side = 'received' AND x.voided_at IS NULL AND l.${column} IS NOT NULL AND x.number IN (SELECT value FROM json_each(:numbers))`;
+  return tx.all<VoucherUse>(
+    `SELECT 'transaction' AS source, t.id, u.number, u.voucher_id AS voucherId, COALESCE(u.contact_option_id, ${roleOption('contact')}) AS contact,
+       (SELECT g.group_id FROM transaction_groups g WHERE g.transaction_id = t.id) AS "group",
+       (SELECT e.debt_id FROM debt_entries e WHERE e.transaction_id = t.id AND e.voided_at IS NULL) AS debtId
+     FROM (${linked('transaction_id')}
+           UNION ALL
+           SELECT v.transaction_id, NULL, v.value_text, NULL, NULL FROM fields f JOIN transaction_field_values v ON v.field_id = f.id
+           WHERE f.workspace_id = :ws AND f.role = 'reference' AND v.value_text IN (SELECT value FROM json_each(:numbers))
+             AND NOT EXISTS (SELECT 1 FROM voucher_links l WHERE l.transaction_id = v.transaction_id)
+          ) u JOIN transactions t ON t.id = u.transaction_id AND t.status = 'active' AND t.direction = 'out'
+     UNION ALL
+     SELECT 'debt_entry', e.id, u.number, u.voucher_id, COALESCE(u.contact_option_id, d.contact_option_id), NULL, e.debt_id
+     FROM (${linked('debt_entry_id')}) u JOIN debt_entries e ON e.id = u.debt_entry_id AND e.voided_at IS NULL JOIN debts d ON d.id = e.debt_id`,
+    { ws: workspaceId, numbers: JSON.stringify(numbers) },
   );
 }
 
+/** Los otros sitios donde está el comprobante de `mine`. El mismo número de otro proveedor es otro papel. */
+export const repeatedUses = (mine: VoucherUse, uses: readonly VoucherUse[]): VoucherUse[] =>
+  uses.filter(
+    (x) =>
+      x.id !== mine.id &&
+      x.number === mine.number &&
+      (x.voucherId === null || x.voucherId !== mine.voucherId) &&
+      (x.contact === null || mine.contact === null || x.contact === mine.contact) &&
+      (x.group === null || x.group !== mine.group) &&
+      (x.debtId === null || x.debtId !== mine.debtId),
+  );
+
+const signed = (d: Pick<TaxDocument, 'sign'>, amount: Minor): Minor => (d.sign === -1 && amount !== 0 ? -amount : amount);
+
 const figureOf = (d: TaxDocument, tax: Tax): TaxFigure | null => {
-  if (tax.kind === 'vat') return d.paysInvoice ? null : d.direction === 'in' ? 'charged' : 'advanced';
+  if (tax.kind === 'vat') return d.alreadyTaxed ? null : d.direction === 'in' ? 'charged' : 'advanced';
   const vat = isVatWithholding(tax);
   if (d.direction === 'in') return vat ? 'withheld' : 'isr_withheld';
   return vat ? 'vat_to_remit' : 'isr_to_remit';
 };
 
-function doubtsOf(d: TaxDocument): TaxDoubtCode[] {
+/** Lo dudoso de una compra con ITBIS, sin mirar las demás. */
+export function doubtsOf(d: Pick<TaxDocument, 'voucher' | 'contact'>): TaxDoubtCode[] {
   const out: TaxDoubtCode[] = [];
-  const text = d.voucher?.trim() ?? '';
+  const text = d.voucher?.number?.trim() ?? '';
   if (text === '') out.push('no_voucher');
   else {
     const parsed = parseVoucher(text);
@@ -265,31 +404,26 @@ function doubtsOf(d: TaxDocument): TaxDoubtCode[] {
 }
 
 /** Las cifras del mes a partir de los documentos. Pura: la misma cuenta para la pantalla, el cierre y los envíos. */
-export function positionOf(
-  documents: readonly TaxDocument[],
-  taxes: ReadonlyMap<Id, Tax>,
-  twins: ReadonlyArray<{ id: Id; voucher: string; contact: Id | null; group: Id | null }>,
-): Omit<TaxPosition, 'month' | 'from' | 'to'> {
+export function positionOf(documents: readonly TaxDocument[], taxes: ReadonlyMap<Id, Tax>, uses: readonly VoucherUse[]): Omit<TaxPosition, 'month' | 'from' | 'to'> {
   const lines: TaxPositionLine[] = [];
   for (const document of documents) {
     for (const x of document.breakdown.lines) {
       const tax = taxes.get(x.taxId);
       const figure = tax === undefined ? null : figureOf(document, tax);
-      if (figure !== null) lines.push({ figure, taxId: x.taxId, baseMinor: x.baseMinor, amountMinor: x.amountMinor, document });
+      if (figure !== null) lines.push({ figure, taxId: x.taxId, baseMinor: signed(document, x.baseMinor), amountMinor: signed(document, x.amountMinor), document });
     }
   }
   const sum = (figure: TaxFigure): Minor => lines.reduce((s, l) => (l.figure === figure ? Money.add(s, l.amountMinor) : s), 0);
 
   const doubts: TaxDoubt[] = [];
   let doubtfulMinor = 0;
+  const byId = new Map(uses.map((u) => [u.id, u]));
   for (const document of documents) {
+    if (document.direction !== 'out') continue;
     const amountMinor = lines.reduce((s, l) => (l.document === document && l.figure === 'advanced' ? Money.add(s, l.amountMinor) : s), 0);
     if (amountMinor === 0) continue;
-    const mine = twins.find((x) => x.id === document.id);
-    // El mismo número de otro proveedor no es el mismo comprobante. Las partes de una compra dividida, tampoco se repiten.
-    const others = mine
-      ? twins.filter((x) => x.id !== mine.id && x.voucher === mine.voucher && (x.contact === null || mine.contact === null || x.contact === mine.contact) && (x.group === null || x.group !== mine.group))
-      : [];
+    const mine = byId.get(document.id);
+    const others = mine === undefined ? [] : repeatedUses(mine, uses);
     const codes = [...doubtsOf(document), ...(others.length > 0 ? (['voucher_repeated'] as const) : [])];
     for (const code of codes) doubts.push({ code, document, amountMinor, otherIds: code === 'voucher_repeated' ? others.map((o) => o.id) : [] });
     if (codes.length > 0) doubtfulMinor = Money.add(doubtfulMinor, amountMinor);
@@ -297,7 +431,10 @@ export function positionOf(
 
   // La base es lo que se vendió o compró sin ITBIS, no la suma de las bases: dos impuestos sobre lo mismo no la doblan.
   const baseOf = (direction: Direction): Minor =>
-    documents.reduce((s, d) => (d.direction === direction && !d.paysInvoice && d.breakdown.lines.some((l) => taxes.get(l.taxId)?.kind === 'vat') ? Money.add(s, d.breakdown.baseMinor) : s), 0);
+    documents.reduce(
+      (s, d) => (d.direction === direction && !d.alreadyTaxed && d.breakdown.lines.some((l) => taxes.get(l.taxId)?.kind === 'vat') ? Money.add(s, signed(d, d.breakdown.baseMinor)) : s),
+      0,
+    );
   const chargedMinor = sum('charged');
   const advancedMinor = sum('advanced');
   const withheldMinor = sum('withheld');
@@ -322,8 +459,8 @@ export async function taxPosition(tx: SqlExecutor, workspaceId: Id, month: strin
   const range = monthRange(month);
   const taxes = new Map((await loadTaxes(tx, workspaceId)).map((x) => [x.id, x]));
   const documents = taxes.size === 0 ? [] : await loadTaxDocuments(tx, taxes, workspaceId, range);
-  const vouchers = documents.flatMap((d) => (d.source === 'transaction' && d.direction === 'out' && d.voucher !== null && looksLikeVoucher(d.voucher) ? [d.voucher] : []));
-  return { month, ...range, ...positionOf(documents, taxes, await loadTwins(tx, workspaceId, vouchers)) };
+  const numbers = documents.flatMap((d) => (d.direction === 'out' && d.voucher?.number != null && looksLikeVoucher(d.voucher.number) ? [d.voucher.number] : []));
+  return { month, ...range, ...positionOf(documents, taxes, await loadUses(tx, workspaceId, numbers)) };
 }
 
 // ── Escritura ────────────────────────────────────────────────────────────────────────
@@ -523,6 +660,48 @@ export function createTaxesService(deps: CoreDeps): TaxesService {
 
     async suggest(workspaceId, hints) {
       return readTx(deps, async (tx) => defaultTaxes(tx, new Map((await loadTaxes(tx, workspaceId)).map((t) => [t.id, t])), workspaceId, hints));
+    },
+
+    async defaults(workspaceId) {
+      return readTx(deps, async (tx) => {
+        await requireWorkspace(tx, workspaceId);
+        const rows = await tx.all<{ option_id: Id; direction: Direction; ids: string }>(
+          `SELECT o.option_id, o.direction, json_group_array(o.tax_id) AS ids FROM option_taxes o JOIN taxes t ON t.id = o.tax_id
+           WHERE t.workspace_id = ? GROUP BY o.option_id, o.direction ORDER BY o.option_id, o.direction`,
+          [workspaceId],
+        );
+        return rows.map((r) => ({ optionId: r.option_id, direction: r.direction, taxIds: JSON.parse(r.ids) as Id[] }));
+      });
+    },
+
+    async setDefaults({ optionId, direction, taxIds }) {
+      const option = await deps.driver.get<{ workspace_id: string; label: string; role: string | null }>(
+        'SELECT f.workspace_id, f.role, o.label FROM field_options o JOIN fields f ON f.id = o.field_id WHERE o.id = ?',
+        [optionId],
+      );
+      if (!option || option.role !== 'category') throw new DomainError('not_found', { entity: 'category', id: optionId });
+      const next = [...new Set(taxIds)].sort();
+      return mutate(deps, option.workspace_id, 'taxes.setDefaults', async (ctx) => {
+        const rules = new Map((await loadTaxes(ctx.tx, option.workspace_id)).map((t) => [t.id, t]));
+        for (const taxId of next) {
+          const tax = rules.get(taxId);
+          if (tax === undefined) throw new DomainError('not_found', { entity: 'tax', id: taxId });
+          if (tax.appliesTo !== 'both' && tax.appliesTo !== direction) throw taxRejected('direction', { taxId });
+        }
+        const old = (await ctx.tx.all<{ tax_id: string }>('SELECT tax_id FROM option_taxes WHERE option_id = ? AND direction = ? ORDER BY tax_id', [optionId, direction])).map((r) => r.tax_id);
+        const value = { optionId, direction, taxIds: next };
+        if (old.join() === next.join()) return value;
+        await ctx.tx.run('DELETE FROM option_taxes WHERE option_id = ? AND direction = ?', [optionId, direction]);
+        if (next.length > 0) await ctx.tx.runMany(insertSql('option_taxes'), next.map((taxId) => recordValues('option_taxes', { option_id: optionId, direction, tax_id: taxId })));
+        ctx.touch('option_taxes');
+        await record(ctx, option.workspace_id, optionId, {
+          action: 'config',
+          message: next.length === 0 ? 'audit.tax.clear_default' : 'audit.tax.set_default',
+          params: { label: option.label },
+          changes: [{ entityId: optionId, path: `taxes:${direction}`, old, new: next }],
+        });
+        return value;
+      });
     },
 
     async position(workspaceId, month) {

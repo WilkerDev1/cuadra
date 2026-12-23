@@ -93,6 +93,8 @@ export default {
   'audit.debt.reopen': 'Se reabrió la deuda «{name}»',
 
   // ── Impuestos ──
+  'audit.tax.set_default': 'Se eligieron los impuestos de «{label}»',
+  'audit.tax.clear_default': '«{label}» ya no propone impuestos',
   'audit.tax.enable': 'Se activaron los impuestos',
   'audit.tax.create': 'Se creó el impuesto «{name}»',
   'audit.tax.edit': 'Se cambió el impuesto «{name}»',
@@ -113,6 +115,14 @@ export default {
   'audit.signal.review': 'Se marcó una señal como revisada',
   'audit.signal.review_note': 'Se marcó una señal como revisada: {note}',
   'audit.signal.unreview': 'Una señal volvió a quedar sin revisar',
+
+  // ── Comprobantes ──
+  'audit.voucher.add': 'Se puso el comprobante {number}',
+  'audit.voucher.none': 'Se dijo que no tiene comprobante',
+  'audit.voucher.edit': 'Se cambió el comprobante {number}',
+  'audit.voucher.link': 'El comprobante {number} respalda algo más',
+  'audit.voucher.unlink': 'El comprobante {number} dejó de respaldar algo',
+  'audit.voucher.void': 'Se anuló el comprobante {number}: {reason}',
 
   // ── Presupuesto ──
   'audit.budget.set': 'Se puso un tope a «{label}»',
