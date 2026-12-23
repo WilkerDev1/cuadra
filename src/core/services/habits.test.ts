@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { autofill } from '../autofill';
 import type { FieldValues, Id } from '../types';
+import { insertAccountTx } from './accounts';
 import { createTestCuadra, type TestCuadra } from '../../test/harness';
 import { seedAccount, seedField, seedWorkspace, type SeededField } from './movements.testkit';
 
@@ -53,5 +54,12 @@ describe('habits', () => {
     await add('Recibo', '2026-04-01', as('Luz'));
     await h.cuadra.fields.deactivateOption(cat.options['Luz']!);
     expect(await propose('Recibo')).toBeUndefined();
+  });
+
+  it('una cuenta que guarda un san no se propone', async () => {
+    const san = await h.driver.transaction((tx) => insertAccountTx({ tx, clock: h.clock, ids: h.ids }, { workspaceId: ws, name: 'San', type: 'other', color: null, icon: null, heldFor: 'san' }));
+    const { accounts } = await T().fillContext(ws);
+    expect(accounts.map((a) => a.id)).toContain(cash);
+    expect(accounts.map((a) => a.id)).not.toContain(san.id);
   });
 });

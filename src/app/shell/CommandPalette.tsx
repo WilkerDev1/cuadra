@@ -8,7 +8,7 @@ import { cx, SpaceMark } from '../../ui';
 import { htmlAttrs, lightDismissFallback } from '../../ui/lib';
 import { useAuth } from '../data/auth';
 import { useWorkspaces } from '../data/hooks';
-import { useNav, useQuickActions, useSettingsSections } from '../registry/hooks';
+import { useModules, useNav, useQuickActions, useSetModule, useSettingsSections } from '../registry/hooks';
 import { useGo } from '../registry/navigation';
 import { useUiStore } from '../state/uiStore';
 import { buildPaletteItems, filterPalette, groupBySection, type PaletteItem, type PaletteRun } from './palette';
@@ -30,6 +30,8 @@ function PaletteDialog({ open }: { open: boolean }) {
   const wsSections = useSettingsSections('workspace');
   const rootSections = useSettingsSections('root');
   const workspaces = useWorkspaces();
+  const modules = useModules();
+  const setModule = useSetModule();
   const theme = useUiStore((s) => s.theme);
   const setTheme = useUiStore((s) => s.setTheme);
   const openOverlay = useUiStore((s) => s.openOverlay);
@@ -52,9 +54,10 @@ function PaletteDialog({ open }: { open: boolean }) {
             formatMoney: (minor, currency) => Money.format(minor, { locale: getLocale(), currency }),
             authEnabled: auth.enabled,
             theme,
+            modules,
           })
         : [],
-    [open, t, wsId, quickActions, nav, wsSections, rootSections, workspaces.data, auth.enabled, theme],
+    [open, t, wsId, quickActions, nav, wsSections, rootSections, workspaces.data, auth.enabled, theme, modules],
   );
   const results = useMemo(() => filterPalette(items, query), [items, query]);
 
@@ -76,6 +79,7 @@ function PaletteDialog({ open }: { open: boolean }) {
     closeOverlay('palette');
     if (action.type === 'navigate') go(action.to);
     else if (action.type === 'theme') setTheme(action.value);
+    else if (action.type === 'module') void setModule(action.id, action.on);
     else if (action.type === 'lock') void auth.lock();
     else openOverlay('help');
   };

@@ -42,7 +42,7 @@ import type {
 } from '../types';
 import { mutate, readTx, type CoreDeps, type UowCtx } from '../uow';
 import { lastValuesOf, loadFillContext, loadHabits } from './habits';
-import { receiptHeadSql } from './receipts';
+import { kinSql, receiptHeadSql } from './receipts';
 import { OPENING_DESCRIPTION, type OpeningInput } from './accounts';
 import { diffTransaction, transactionHistory, type AuditRecordInput } from './audit';
 import { applyEffects, applyRules, inheritLinks, linksOf, NO_LINKS, rulesFor, type MovementLinks } from './movement-guard';
@@ -190,11 +190,7 @@ const TX_COLUMNS = selectColumns('transactions');
 export async function loadOne(ex: SqlExecutor, id: Id): Promise<Loaded> {
   const records = await ex.all<TransactionRecord & { split_group: string | null }>(
     `SELECT ${TX_COLUMNS}, (SELECT g.group_id FROM transaction_groups g WHERE g.transaction_id = transactions.id) AS split_group
-     FROM transactions WHERE id IN (
-       SELECT :id
-       UNION SELECT o.id FROM transactions t JOIN transactions o ON o.transfer_group_id = t.transfer_group_id WHERE t.id = :id
-       UNION SELECT m.transaction_id FROM transaction_groups g JOIN transaction_groups m ON m.group_id = g.group_id WHERE g.transaction_id = :id
-     ) ORDER BY account_id, seq`,
+     FROM transactions WHERE id IN (${kinSql(':id')}) ORDER BY account_id, seq`,
     { id },
   );
   const record = records.find((r) => r.id === id);

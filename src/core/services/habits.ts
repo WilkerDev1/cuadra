@@ -57,7 +57,7 @@ export async function loadFillContext(tx: Pick<SqlExecutor, 'all'>, workspaceId:
     'SELECT o.* FROM field_options o JOIN fields f ON f.id = o.field_id WHERE f.workspace_id = ? ORDER BY o.sort_order, o.id',
     [workspaceId],
   );
-  const accounts = await tx.all<{ id: string; archived_at: string | null }>('SELECT id, archived_at FROM accounts WHERE workspace_id = ?', [workspaceId]);
+  const accounts = await tx.all<{ id: string; archived_at: string | null }>('SELECT id, archived_at FROM accounts WHERE workspace_id = ? AND held_for IS NULL', [workspaceId]);
   return {
     habits: await loadHabits(tx, workspaceId),
     fields: fields.map((f) => toField(f, options)),

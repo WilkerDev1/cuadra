@@ -243,6 +243,17 @@ describe('usos de una opción (H20)', () => {
     expect(OPTION_USES.map(([table, column]) => `${table}.${column}`).sort()).toEqual([...refs, 'ledger_links.source_id'].sort());
   });
 
+  it('quien lleva un san cuenta como uso y al fusionar pasa al destino', async () => {
+    const id = k.ids.next();
+    await k.driver.run(insertSql('sans'), recordValues('sans', {
+      id, workspace_id: k.ws, account_id: null, name: 'San de la oficina', holder_option_id: anita, organizer: 1, quota_minor: 100_000, numbers: 10, mine: '[]', freq: 'month', every: 1,
+      days: null, start_date: '2026-06-01', prior_rounds: 0, notes: '', closed_at: null, created_at: T, updated_at: T,
+    }));
+    expect(await countOptionUses(k.driver, anita)).toBe(1);
+    await merge(anita, ana);
+    expect(await k.driver.get('SELECT holder_option_id AS who FROM sans WHERE id = ?', [id])).toEqual({ who: ana });
+  });
+
   it('una opción que solo está en una deuda, una ficha o un tope no se borra', async () => {
     await k.cuadra.debts.create({ workspaceId: k.ws, side: 'owed', name: 'Fiado', contactId: ana, initial: { amountMinor: 1, date: '2026-06-01' } });
     await card(anita);

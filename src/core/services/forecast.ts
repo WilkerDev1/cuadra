@@ -3,7 +3,8 @@
 //
 // - Hoy = saldo de todo lo activo con fecha hasta hoy. Lo anotado con fecha futura entra en su día, no antes.
 // - Lo atrasado cuenta hoy: sigue haciendo falta ese dinero. Lo atrasado de un fijo en pausa, no.
-// - Una transferencia no mueve el total. Mirando solo unas cuentas, sí mueve la de cada lado.
+// - Una transferencia no mueve el total. Mirando solo unas cuentas, sí mueve la de cada lado. Poner en un san sí lo
+//   baja, y cobrar la mano lo sube: ese dinero no está entre las cuentas (held_for).
 // - Lo apartado no se resta del saldo: es un piso. Se dice qué día la línea baja de él.
 // - Una deuda con vencimiento aún no tiene cuenta: cuenta en el total, no al mirar unas cuentas concretas.
 import { addDays } from '../dates';
@@ -54,11 +55,20 @@ async function balancesAsOf(tx: SqlExecutor, workspaceId: Id, today: IsoDate, ac
   return new Map(rows.map((r) => [r.account_id, Number(r.b)]));
 }
 
-/** Lo que una línea mete y saca de las cuentas que se miran (null: todas). null si no las toca. */
-function effectOf(it: ScheduleAgendaItem, accounts: ReadonlySet<Id> | null): DayMove | null {
-  const from = accounts === null || (it.accountId !== null && accounts.has(it.accountId));
+/** Las cuentas que se miran: unas concretas o, con `only` null, todas las de la persona. */
+interface Scope {
+  only: ReadonlySet<Id> | null;
+  /** Las que guardan un san: solo cuentan si se piden. */
+  held: ReadonlySet<Id>;
+}
+
+/** Lo que una línea mete y saca de las cuentas que se miran. null si no las toca. */
+function effectOf(it: ScheduleAgendaItem, { only, held }: Scope): DayMove | null {
+  // Sin cuenta decidida (una deuda con vencimiento) cuenta en el total, no al mirar unas concretas.
+  const inScope = (id: Id | null) => (only === null ? id === null || !held.has(id) : id !== null && only.has(id));
+  const from = inScope(it.accountId);
   if (it.kind === 'transfer') {
-    const to = accounts === null || (it.toAccountId !== null && accounts.has(it.toAccountId));
+    const to = inScope(it.toAccountId);
     if (!from && !to) return null;
     return from && to ? { in: 0, out: 0 } : from ? { in: 0, out: it.amountMinor } : { in: it.amountMinor, out: 0 };
   }
@@ -76,10 +86,11 @@ export function createForecastService(deps: CoreDeps): ForecastService {
         const st = await loadUpcoming(tx, workspaceId, from);
         const only = accountIds === undefined ? null : [...new Set(accountIds)];
         for (const id of only ?? []) if (!st.ws.accounts.has(id)) throw new DomainError('not_found', { entity: 'account', id });
-        const accounts = only === null ? null : new Set(only);
+        const held = new Set([...st.ws.accounts.values()].filter((a) => a.held_for !== null).map((a) => a.id));
+        const scope: Scope = { only: only === null ? null : new Set(only), held };
         const balances = await balancesAsOf(tx, workspaceId, from, only);
         const reserved = await reservedByAccount(tx, workspaceId);
-        const money = [...st.ws.accounts.values()].filter((a) => accounts === null || accounts.has(a.id)).map((a) => {
+        const money = [...st.ws.accounts.values()].filter((a) => (scope.only === null ? !held.has(a.id) : scope.only.has(a.id))).map((a) => {
           const reservedMinor = reserved.get(a.id) ?? 0;
           return { balanceMinor: balances.get(a.id) ?? 0, reservedMinor, availableMinor: availableOf(a.type, balances.get(a.id) ?? 0, reservedMinor) };
         });
@@ -91,7 +102,7 @@ export function createForecastService(deps: CoreDeps): ForecastService {
         let approximate = false;
         for (const it of await agendaItems(tx, st, { from, to })) {
           if (it.reason === 'paused') continue;
-          const effect = effectOf(it, accounts);
+          const effect = effectOf(it, scope);
           if (effect === null) continue;
           items.push(it);
           if (it.amountIsEstimate && effect.in !== effect.out) approximate = true;

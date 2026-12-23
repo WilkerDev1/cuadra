@@ -329,7 +329,7 @@ async function loadCtx(tx: SqlExecutor, workspaceId: Id, accountId: Id): Promise
   if (account === undefined) throw new DomainError('not_found', { entity: 'account', id: accountId });
   if (account.workspace_id !== workspaceId) throw new DomainError('workspace_mismatch', { accountId });
   if (account.archived_at !== null) throw new DomainError('account_archived', { accountId });
-  const accounts = await tx.all<AccountRecord>('SELECT * FROM accounts WHERE workspace_id = ? ORDER BY sort_order, id', [workspaceId]);
+  const accounts = await tx.all<AccountRecord>('SELECT * FROM accounts WHERE workspace_id = ? AND held_for IS NULL ORDER BY sort_order, id', [workspaceId]);
   const fieldRows = await tx.all<FieldRecord>('SELECT * FROM fields WHERE workspace_id = ? ORDER BY sort_order, id', [workspaceId]);
   const options = await tx.all<FieldOptionRecord>(
     'SELECT o.* FROM field_options o JOIN fields f ON f.id = o.field_id WHERE f.workspace_id = ? ORDER BY o.sort_order, o.id',

@@ -1,5 +1,5 @@
 // Todo lo que cuelga de una opción de lista, además de los movimientos: fijos, ficha del contacto, deudas, facturas,
-// comprobantes, presupuesto, enlace contable e impuestos. Lo usan borrar, desactivar, cambiar de papel y fusionar.
+// comprobantes, presupuesto, enlace contable, impuestos y san. Lo usan borrar, desactivar, cambiar de papel y fusionar.
 import { addDays } from '../dates';
 import { DomainError } from '../errors';
 import { loadBooks } from '../books/context';
@@ -26,6 +26,7 @@ export const OPTION_USES: ReadonlyArray<readonly [table: string, column: string,
   ['budget_lines', 'option_id'],
   ['option_taxes', 'option_id'],
   ['option_fiscal', 'option_id'],
+  ['sans', 'holder_option_id'],
   ['ledger_links', 'source_id', "source IN ('option_in', 'option_out')"],
 ];
 /** Lo que solo tiene sentido con el papel que tiene su campo: valores y fijos valen con cualquiera. */
@@ -82,7 +83,7 @@ export async function mergeOptionLinks(ctx: UowCtx, input: { workspaceId: Id; so
   const { workspaceId, source, target, closed } = input;
   const changes: Changes = [];
   const pair = { source: source.id, target: target.id };
-  const move = async (table: 'debts' | 'invoices' | 'vouchers', column: string, where: string, params: Record<string, string | null> = {}) => {
+  const move = async (table: 'debts' | 'invoices' | 'vouchers' | 'sans', column: string, where: string, params: Record<string, string | null> = {}) => {
     const rows = await ctx.tx.all<{ id: string }>(`SELECT id FROM ${table} WHERE ${column} = :source AND ${where} ORDER BY id`, { source: source.id, ...params });
     if (rows.length === 0) return;
     await ctx.tx.runMany(`UPDATE ${table} SET ${column} = ?, updated_at = ? WHERE id = ?`, rows.map((r) => [target.id, ctx.clock.now().toISOString(), r.id]));
@@ -101,6 +102,7 @@ export async function mergeOptionLinks(ctx: UowCtx, input: { workspaceId: Id; so
     ctx.touch('schedule_field_values');
   }
   await move('debts', 'contact_option_id', '1');
+  await move('sans', 'holder_option_id', '1');
   await move('invoices', 'contact_option_id', "status = 'draft'");
   await move('invoices', 'category_option_id', "status = 'draft'");
   // El de una factura propia es copia de ella: se queda como se emitió.
