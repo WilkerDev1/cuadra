@@ -11,6 +11,7 @@ test-results/
 src-tauri/gen/
 .claude/worktrees/
 dist-pages/
+.cq/
 .astro/
 
 # Respaldos de Cuadra: pueden traer datos reales
