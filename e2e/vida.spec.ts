@@ -66,6 +66,11 @@ test('san: poner la cuota baja el banco y sube lo que te deben', async ({ page, 
   await expect(main.getByText('4,000').first()).toBeVisible();
   await main.getByRole('button', { name: /^Puse/ }).click();
   await expect(main.getByText('5,000').first()).toBeVisible();
+  // Deshacer la vuelve a pedir, y se puede poner otra vez.
+  await page.getByRole('button', { name: 'Deshacer' }).click();
+  await expect(main.getByText('4,000').first()).toBeVisible();
+  await main.getByRole('button', { name: /^Puse/ }).click();
+  await expect(main.getByText('5,000').first()).toBeVisible();
   // El tablero de una ronda abre encima y Atrás vuelve al san.
   await main.getByRole('link', { name: /Junior/ }).click();
   await expect(page.getByRole('checkbox', { name: /Yohanna/ })).not.toBeChecked();
