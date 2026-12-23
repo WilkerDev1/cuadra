@@ -516,7 +516,7 @@
 /* La escala va en la etiqueta: en el span crearía un contexto de apilamiento encima del radio */
 .auth-auto__opt:active {
   scale: var(--press-scale);
-  transition: scale var(--d-press) var(--ease-out);
+  transition: scale var(--motion-spatial-fast);
 }
 @media (hover: hover) {
   .auth-auto__opt:hover input:not(:checked) + span {
@@ -567,7 +567,7 @@
   border-block-end: var(--bw-2) solid var(--ink-2);
   rotate: 45deg;
   translate: 0 -0.125rem;
-  transition: rotate var(--d-micro) var(--ease-out);
+  transition: rotate var(--motion-spatial-fast);
 }
 .auth-act[open] > .auth-act__summary::after {
   rotate: 225deg;

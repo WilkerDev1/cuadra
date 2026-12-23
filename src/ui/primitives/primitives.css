@@ -186,6 +186,7 @@
 .ui-fabmenu__item svg { inline-size: var(--icon-row); block-size: var(--icon-row); }
 .ui-fabmenu__item kbd { font: var(--type-label-md); opacity: .7; }
 @keyframes ui-fab-item { from { translate: var(--from, 1.5rem) 0; scale: .8; } }
+@media (prefers-reduced-motion: reduce) { @keyframes ui-fab-item {} }
 
 /* ---------- Barra de herramientas flotante ---------- */
 .ui-toolbar {
@@ -203,6 +204,7 @@
   animation: ui-fade-in var(--motion-effects) both, ui-rise var(--motion-spatial) both;
 }
 @keyframes ui-rise { from { translate: 0 var(--s-8); } }
+@media (prefers-reduced-motion: reduce) { @keyframes ui-rise {} }
 
 /* ---------- Carga y progreso ---------- */
 .ui-loading { display: inline-grid; place-items: center; inline-size: var(--size, 3rem); block-size: var(--size, 3rem); flex-shrink: 0; }
@@ -223,7 +225,11 @@
   100% { clip-path: var(--morph-square); }
 }
 @keyframes ui-spin { to { rotate: 1turn; } }
-@media (prefers-reduced-motion: reduce) { .ui-loading__shape { animation: none; opacity: .7; } }
+@media (prefers-reduced-motion: reduce) {
+  @keyframes ui-morph {}
+  @keyframes ui-spin {}
+  .ui-loading__shape { animation: none; opacity: .7; }
+}
 
 .ui-progress { display: grid; gap: var(--s-1); inline-size: 100%; }
 .ui-progress__head { display: flex; justify-content: space-between; gap: var(--s-2); font: var(--type-label-lg); }
@@ -240,7 +246,11 @@
 @keyframes ui-wave { from { transform: none; } to { transform: translateX(40px); } }
 .ui-progress__bar[data-done] .ui-progress__track { visibility: hidden; }
 .ui-progress__bar[data-done] .ui-progress__wave { mask: none; inset: calc(50% - 2px) 0; border-radius: 2px; animation: none; }
-@media (prefers-reduced-motion: reduce) { .ui-progress__wave { animation: none; } }
+@media (prefers-reduced-motion: reduce) {
+  @keyframes ui-wave {}
+  .ui-progress__wave { animation: none; }
+  .ui-progress__track, .ui-progress__done { transition: none; }
+}
 @media (forced-colors: active) { .ui-progress__wave { background: Highlight; } .ui-progress__track { background: GrayText; } }
 
 /* ---------- Tarjeta ---------- */
@@ -675,6 +685,7 @@ button.ui-chip:active:not(:disabled) { border-radius: var(--shape-xs); }
   animation: ui-fade-in var(--motion-effects) both, ui-toast-in var(--motion-spatial-fast) both;
 }
 @keyframes ui-toast-in { from { translate: 0 var(--s-8); scale: .92; } }
+@media (prefers-reduced-motion: reduce) { @keyframes ui-toast-in {} }
 .ui-toast__icon { inline-size: var(--icon-row); block-size: var(--icon-row); flex-shrink: 0; }
 .ui-toast__msg { flex: 1 1 auto; min-inline-size: 0; font: var(--type-body-md); }
 .ui-toast__msg .ui-amount { color: inherit; }
@@ -778,6 +789,7 @@ button.ui-chip:active:not(:disabled) { border-radius: var(--shape-xs); }
 .ui-strike { background: linear-gradient(currentColor 0 0) no-repeat 0 55% / 100% 1.5px; }
 .ui-strike--draw { animation: ui-strike var(--motion-spatial-slow) both; }
 @keyframes ui-strike { from { background-size: 0 1.5px; } }
+@media (prefers-reduced-motion: reduce) { @keyframes ui-strike { from { opacity: .4; } } }
 
 /* ---------- Cabecera de pantalla ---------- */
 .ui-pagehead { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-3); min-block-size: 3rem; }

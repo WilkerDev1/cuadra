@@ -113,7 +113,7 @@
   inline-size: var(--icon-row);
   block-size: var(--icon-row);
   color: var(--ink-3);
-  transition: rotate var(--d-micro) var(--ease-out);
+  transition: rotate var(--motion-spatial-fast);
 }
 .acc-archived[open] .acc-archived__chev {
   rotate: 90deg;
@@ -122,7 +122,7 @@
   .acc-archived::details-content {
     block-size: 0;
     overflow: clip;
-    transition: block-size var(--d-micro) var(--ease-out), content-visibility var(--d-micro) allow-discrete;
+    transition: block-size var(--motion-spatial), content-visibility var(--dur-spatial) allow-discrete;
   }
   .acc-archived[open]::details-content {
     block-size: auto;
