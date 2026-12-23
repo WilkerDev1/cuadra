@@ -85,9 +85,11 @@ export interface FeatureRoute {
   lazy: () => Promise<{ Component: ComponentType }>;
   /**
    * `page` (por defecto): ocupa el área de contenido. `sheet`: hoja inferior en móvil, hoja lateral en tableta y
-   * escritorio e inspector fijo en pantallas amplias; la página anterior queda detrás. Solo en `scope: 'workspace'`.
+   * escritorio e inspector fijo en pantallas amplias; la página anterior queda detrás. `task`: una tarea con pasos, a
+   * pantalla completa y sin el marco (`TaskFrame`); al cerrar se vuelve a la página de detrás. Las dos, solo en
+   * `scope: 'workspace'`.
    */
-  presentation?: 'page' | 'sheet';
+  presentation?: 'page' | 'sheet' | 'task';
   /** Altura de la hoja inferior en móvil (50 / 85 / 100dvh). Por defecto `tall`. Solo con `presentation: 'sheet'`. */
   sheetHeight?: 'half' | 'tall' | 'full';
   /** Clave i18n del título: encabezado de la hoja y título del documento. */
@@ -103,7 +105,7 @@ export interface FeatureRoute {
 
 /** Lo que cada ruta lleva en `handle` (lo pone `router.tsx` a partir de `FeatureRoute`). */
 export interface RouteHandle extends Pick<FeatureRoute, 'titleKey' | 'sheetHeight' | 'fab' | 'behind'> {
-  presentation: 'page' | 'sheet';
+  presentation: 'page' | 'sheet' | 'task';
   /** La pantalla de una página, para pintarla también detrás de una hoja. */
   screen?: () => ComponentType;
 }

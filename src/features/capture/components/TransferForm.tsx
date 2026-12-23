@@ -2,6 +2,7 @@
 // de los saldos resultantes. Al editar, las cuentas quedan fijas y solo cambia monto, fecha, nota y notas.
 import { ArrowDownUp, ArrowLeftRight, CalendarDays, ChevronDown, StickyNote } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { AccountPicker } from '../../../app/data/pickers';
 import { errorMessage } from '../../../app/data/errorMessage';
 import { useAccounts, useWorkspaceId } from '../../../app/data/hooks';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
@@ -16,7 +17,6 @@ import { useCurrency, useKeypadMode, useSignedAmount, useSoftWarnings, useToday 
 import { exprFromMinor } from '../logic/amount';
 import { fillTransfer, unfill, type QuickPart, type Reading, type TransferState } from '../logic/quick';
 import { choose, defaultPair, previewBalances, swap, validateTransfer, type TransferPair } from '../logic/transfer';
-import { AccountPicker } from './AccountPicker';
 import { AmountEntry } from './AmountEntry';
 import { DateGroup } from './DateGroup';
 import { focusPart } from './focusPart';
@@ -297,7 +297,7 @@ export function TransferForm({ initial, original, reading: delivered = null }: T
             accounts={accounts}
             value={picking === 'from' ? pair.fromId : pair.toId}
             label={picking === 'from' ? t('transfer.from') : t('transfer.to')}
-            variant={keypad ? 'list' : 'chips'}
+            layout="inline"
             onChange={(id) => {
               setPair((p) => choose(p, picking, id));
               setPicking(null);

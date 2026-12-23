@@ -1,8 +1,10 @@
 // Atajos de teclado del shell (DESIGN §5). Lógica pura: recibe un evento aplanado y devuelve qué hacer.
 // Las teclas de una letra solo actúan fuera de campos de texto y sin diálogos modales abiertos;
-// Ctrl/⌘+K funciona siempre. `j`/`k`/`Enter`/`d`/`a` (filas) los atiende cada pantalla, no el shell.
+// Ctrl/⌘+K funciona siempre. Las de filas (`j` `k` `x` `c`…) las atiende `useListKeys`, no el shell.
 import { findNavByGoKey, findQuickActionByShortcut } from '../registry/select';
 import type { NavEntry, QuickAction } from '../registry/types';
+
+export { isTypingTarget, type TypingTargetLike } from '../state/typing';
 
 export interface KeyInput {
   key: string;
@@ -48,26 +50,6 @@ export interface ShortcutResult {
   state: ShortcutState;
   /** El llamador debe hacer `preventDefault()`. */
   consumed: boolean;
-}
-
-const NON_TEXT_INPUT = new Set(['checkbox', 'radio', 'button', 'submit', 'reset', 'range', 'color', 'file', 'image']);
-
-export interface TypingTargetLike {
-  tagName?: string;
-  type?: string;
-  isContentEditable?: boolean;
-  getAttribute?: (name: string) => string | null;
-}
-
-/** ¿El foco está donde se escribe texto? Casillas, botones y demás controles no cuentan. */
-export function isTypingTarget(target: TypingTargetLike | null | undefined): boolean {
-  if (target === null || target === undefined) return false;
-  if (target.isContentEditable === true) return true;
-  const tag = target.tagName?.toUpperCase();
-  if (tag === 'TEXTAREA' || tag === 'SELECT') return true;
-  if (tag === 'INPUT') return !NON_TEXT_INPUT.has((target.type ?? 'text').toLowerCase());
-  const role = target.getAttribute?.('role');
-  return role === 'textbox' || role === 'combobox' || role === 'searchbox';
 }
 
 const none = (state: ShortcutState, consumed = false): ShortcutResult => ({ action: null, state, consumed });

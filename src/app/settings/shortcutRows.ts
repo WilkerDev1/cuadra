@@ -1,5 +1,6 @@
 // Los atajos que de verdad hay, sacados del registro: los pintan la hoja «?» y la pantalla de Ajustes.
 import type { NavEntry, QuickAction } from '../registry/types';
+import type { ShownList } from '../state/listKeys';
 
 /** Cada fila es una combinación y su etiqueta (clave i18n). */
 export interface ShortcutHelpRow {
@@ -7,7 +8,7 @@ export interface ShortcutHelpRow {
   labelKey: string;
 }
 
-export function buildShortcutHelp(ctx: { quickActions: readonly QuickAction[]; goEntries: readonly NavEntry[] }): ShortcutHelpRow[] {
+export function buildShortcutHelp(ctx: { quickActions: readonly QuickAction[]; goEntries: readonly NavEntry[]; list?: ShownList | null }): ShortcutHelpRow[] {
   const rows: ShortcutHelpRow[] = [
     { keys: ['Ctrl', 'K'], labelKey: 'common.shortcuts.palette' },
     { keys: ['/'], labelKey: 'common.shortcuts.search' },
@@ -18,6 +19,11 @@ export function buildShortcutHelp(ctx: { quickActions: readonly QuickAction[]; g
   }
   for (const entry of ctx.goEntries) {
     if (entry.goKey !== undefined) rows.push({ keys: ['G', entry.goKey.toUpperCase()], labelKey: entry.labelKey });
+  }
+  if (ctx.list != null) {
+    rows.push({ keys: ['J'], labelKey: 'common.shortcuts.rowDown' }, { keys: ['K'], labelKey: 'common.shortcuts.rowUp' });
+    if (ctx.list.marks) rows.push({ keys: ['X'], labelKey: 'common.shortcuts.mark' }, { keys: ['Ctrl', 'A'], labelKey: 'common.shortcuts.markAll' });
+    for (const key of ctx.list.actions) rows.push({ keys: [key.toUpperCase()], labelKey: `common.shortcuts.row.${key}` });
   }
   rows.push({ keys: ['?'], labelKey: 'common.shortcuts.help' });
   return rows;

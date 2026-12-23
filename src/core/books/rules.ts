@@ -35,9 +35,9 @@ export interface ContraFact {
   debt: { side: DebtSide; kind: DebtEntryKind } | null;
   /** Lo que se movió de verdad: el total, ya sin lo que se retuvo. */
   amountMinor: Minor;
-  /** Parte que va a la deuda. */
+  /** Parte que va a la deuda. Lo retenido también la salda. */
   principalMinor: Minor;
-  /** ITBIS dentro del total. */
+  /** ITBIS dentro del total. El de un abono cuyo cargo ya lo llevaba no cuenta: facts.ts lo deja en cero. */
   vatMinor: Minor;
   /** Retenido: forma parte del precio y no pasó por la cuenta. */
   withheldMinor: Minor;
@@ -101,8 +101,9 @@ export function postContra(f: ContraFact): Posting[] {
       if (f.categoryId !== null || f.debt.kind === 'charge') {
         out.push({ ref: categoryRef(f.categoryId, f.direction), minor: -s * (price - f.principalMinor) });
       } else {
-        out.push({ ref: system(f.direction === 'in' ? 'interest_income' : 'interest_expense'), minor: -s * (f.amountMinor - f.principalMinor) });
-        out.push({ ref: unclassified(f.direction), minor: -s * (f.withheldMinor - f.vatMinor) });
+        out.push({ ref: system(f.direction === 'in' ? 'interest_income' : 'interest_expense'), minor: -s * (f.amountMinor + f.withheldMinor - f.principalMinor) });
+        // ITBIS que nadie anotó en el cargo: sale de lo que se registró entonces.
+        out.push({ ref: unclassified(f.direction), minor: s * f.vatMinor });
       }
     } else out.push({ ref: f.counted ? system('cash_over_short') : categoryRef(f.categoryId, f.direction), minor: -s * price });
   }

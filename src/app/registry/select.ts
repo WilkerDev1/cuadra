@@ -152,7 +152,7 @@ export function findRegistryProblems(features: readonly FeatureModule[]): string
   for (const d of features.flatMap((f) => f.settings ?? [])) if (!sections.has(d.section)) problems.push(`ajuste sin pantalla: ${d.id}`);
   for (const f of features) {
     for (const r of f.routes ?? []) {
-      if (r.presentation === 'sheet' && r.scope === 'root') problems.push(`ruta sheet en scope root: ${f.id}/${r.path}`);
+      if ((r.presentation === 'sheet' || r.presentation === 'task') && r.scope === 'root') problems.push(`ruta sheet en scope root: ${f.id}/${r.path}`);
     }
   }
   return problems;

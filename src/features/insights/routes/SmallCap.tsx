@@ -3,6 +3,7 @@ import { useCurrency, useMoneyFormat, useMoneyParse, useSpaceClock, useWorkspace
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { useSheet } from '../../../app/registry/sheet';
+import { Money } from '../../../core';
 import { useT } from '../../../i18n';
 import { Button, Field, Input, Skeleton } from '../../../ui';
 import { smallQuery, thisMonth } from '../components/SmallSpend';
@@ -20,7 +21,7 @@ function CapForm({ now, auto, own }: { now: number | null; auto: number | null; 
   const money = useMoneyFormat();
   const parse = useMoneyParse();
   const currency = useCurrency();
-  const [text, setText] = useState(now === null ? '' : String(now / 10 ** currency.minorDigits));
+  const [text, setText] = useState(now === null ? '' : Money.toDecimalString(now, currency.minorDigits).replace(/\.0+$/, ''));
   const [bad, setBad] = useState(false);
   const save = useCuadraMutation(async (c, cap: number | null) => {
     await c.smallSpend.setCap(ws, cap);

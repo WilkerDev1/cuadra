@@ -10,7 +10,7 @@ interface Heard {
   toasts: string[];
   /** Animaciones que cambian de sitio, tamaño o forma y duran algo. */
   moved: string[];
-  /** Nombres de las animaciones que empezaron. */
+  /** Animaciones que empezaron; las del formulario llevan « en hoja». */
   started: string[];
 }
 
@@ -27,7 +27,7 @@ async function listen(page: Page) {
         return true;
       },
     });
-    document.addEventListener('animationstart', (e) => heard.started.push(e.animationName), true);
+    document.addEventListener('animationstart', (e) => heard.started.push(e.animationName + (e.target instanceof Element && e.target.closest('dialog, form') !== null ? ' en hoja' : '')), true);
     const seen = new WeakSet<Animation>();
     const look = () => {
       for (const a of document.getAnimations()) {
@@ -137,22 +137,18 @@ test('salir antes de que termine el respaldo: lo dice un aviso', async ({ page, 
   expect(h.buzz).toBe(0);
 });
 
-test('terminar la configuración: lo dice el título, que recibe el foco, y nada más', async ({ page }) => {
+test('terminar las preguntas: lo oye el lector una vez, sin aviso', async ({ page }) => {
   await page.goto('/');
-  await page.getByRole('button', { name: 'Empezar' }).click();
-  await page.getByRole('textbox', { name: 'Nombre del espacio' }).fill('Ferretería Momento');
-  await page.getByText('Finanzas personales', { exact: true }).click();
-  await page.getByRole('button', { name: 'Continuar' }).click();
-  await expect(page.getByRole('heading', { level: 1, name: '¿Con cuánto empiezas?' })).toBeVisible();
+  await page.getByRole('radio', { name: 'Mi dinero' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: '¿Cómo te llega el dinero?' })).toBeFocused();
   await forget(page);
-  await page.getByRole('button', { name: 'Crear espacio' }).click();
-  await expect(page.getByRole('heading', { level: 1, name: 'Todo listo para anotar' })).toBeFocused();
-  await expect(page.locator('.ui-donemark--play')).toHaveCount(1);
+  await page.getByRole('button', { name: 'Saltar' }).click();
   await page.waitForURL(/#\/e\/[^/]+$/, { timeout: 30_000 });
+  await expect(page.getByRole('region', { name: 'Para empezar' })).toBeVisible();
   await page.waitForTimeout(600);
   const h = await heard(page);
   expect(h.toasts).toEqual([]);
-  expect(h.said.filter((s) => s.includes('Todo listo'))).toEqual([]);
+  expect(h.said.filter((s) => s.includes('Todo listo'))).toHaveLength(1);
   expect(h.buzz).toBe(0); // no había nada que comparar
 });
 
@@ -233,8 +229,10 @@ test('a medianoche «Hoy» pasa a «Ayer» sin tocar nada', async ({ page, mobil
   await go(page, `/e/${ws}/movimientos`);
   const main = page.getByRole('main');
   await expect(main.getByText('Antes de medianoche').first()).toBeVisible();
-  await expect(main.getByRole('heading', { name: 'Hoy' })).toBeVisible();
+  // En la tabla de escritorio el día es la cabecera de su fila.
+  const day = (name: RegExp) => main.getByRole(mobile ? 'heading' : 'rowheader', { name });
+  await expect(day(/^Hoy/)).toBeVisible();
   await page.clock.runFor('10:00');
-  await expect(main.getByRole('heading', { name: 'Hoy' })).toHaveCount(0);
-  await expect(main.getByRole('heading', { name: 'Ayer' })).toBeVisible();
+  await expect(day(/^Hoy/)).toHaveCount(0);
+  await expect(day(/^Ayer/)).toBeVisible();
 });

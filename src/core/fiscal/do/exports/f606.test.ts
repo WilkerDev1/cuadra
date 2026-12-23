@@ -156,7 +156,7 @@ describe('606: comprobaciones', () => {
       ['monto negativo', { goodsMinor: -1, vatMinor: 0 }, 'amount_invalid', 'blocks', 9],
       ['monto que no cabe', { goodsMinor: 100_000_000_000 }, 'amount_too_long', 'blocks', 9],
       ['ITBIS por encima del 18 %', { vatMinor: 180_056 }, 'vat_rate_exceeded', 'blocks', 11],
-      ['ITBIS mayor que el monto', { vatMinor: 1_000_001 }, 'vat_exceeds_amount', 'blocks', 11],
+      ['ITBIS mayor que el monto', { vatMinor: 1_000_001 }, 'vat_over_amount', 'blocks', 11],
       ['al costo más que lo facturado', { vatToCostMinor: 180_001 }, 'vat_part_exceeds', 'blocks', 14],
       ['proporcionalidad de más', { vatProportionalMinor: 180_001 }, 'vat_part_exceeds', 'blocks', 13],
       ['retenido de más', { vatWithheldMinor: 180_001 }, 'vat_part_exceeds', 'blocks', 12],

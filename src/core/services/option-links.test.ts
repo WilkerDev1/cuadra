@@ -4,6 +4,7 @@ import { isDomainError } from '../errors';
 import { insertSql, recordValues, type ContactRecord } from '../sql/rows';
 import type { Field, FieldRole, Id, IsoDate, Minor, TxFilter } from '../types';
 import { addTax, booksKit, expense, income, maintain, netByKey, type BooksKit } from '../../test/booksKit';
+import { seedInvoice } from '../../test/invoices';
 import { codeOf } from './movements.testkit';
 import { countOptionUses, OPTION_USES } from './option-links';
 
@@ -41,13 +42,8 @@ const card = (option_id: Id, data: Partial<ContactRecord> = {}) =>
     option_id, workspace_id: k.ws, kind: 'other', legal_name: '', tax_id_kind: null, tax_id: null, phone: '', email: '', address: '', notes: '', credit_days: null, credit_limit_minor: null, created_at: T, updated_at: T, ...data,
   }));
 const cardOf = (id: Id) => k.driver.get<ContactRecord>('SELECT * FROM contacts WHERE option_id = ?', [id]);
-const invoice = (status: 'draft' | 'issued', contact: Id, number: number | null) => {
-  const id = k.ids.next();
-  return maintain(k, (tx) => tx.run(insertSql('invoices'), recordValues('invoices', {
-    id, workspace_id: k.ws, kind: 'invoice', number, status, contact_option_id: contact, issue_date: '2026-06-05', due_date: null, fiscal_number: null, category_option_id: null, notes: '',
-    subtotal_minor: 0, discount_minor: 0, tax_minor: 0, total_minor: 0, quote_id: null, debt_entry_id: null, issued_at: status === 'draft' ? null : T, voided_at: null, void_reason: null, created_at: T, updated_at: T,
-  })).then(() => undefined)).then(() => id);
-};
+const invoice = (status: 'draft' | 'issued', contact: Id, number: number | null) =>
+  seedInvoice(k, k.ws, { number, status, contact_option_id: contact, issue_date: '2026-06-05', totalMinor: 0 });
 const voucher = async (doc_date: IsoDate, source = 'typed') => {
   const id = k.ids.next();
   await maintain(k, (tx) => tx.run('INSERT INTO vouchers (id, workspace_id, side, number, doc_date, report_month, contact_option_id, source, created_at, updated_at) VALUES (?, ?, ?, NULL, ?, ?, ?, ?, ?, ?)', [id, k.ws, 'received', doc_date, doc_date.slice(0, 7), anita, source, T, T]).then(() => undefined));

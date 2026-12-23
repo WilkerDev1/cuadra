@@ -55,7 +55,7 @@ export function SetupCard({ workspaceId }: { workspaceId: Id }) {
             title={nameOf(task)}
             name={nameOf(task)}
             chevron
-            {...(asksAmount(task) ? { trailing: <span className="setup__ask">{t(task.kind === 'opening' ? 'onboarding.setup.have' : 'onboarding.setup.howMuch')}</span> } : {})}
+            {...(asksAmount(task) ? { trailing: <span className="setup__ask">{t(task.kind === 'fixed' ? 'onboarding.setup.howMuch' : task.type === 'card' ? 'onboarding.setup.owe' : 'onboarding.setup.have')}</span> } : {})}
             onOpen={() => {
               if (asksAmount(task)) setOpen(task.key);
               else go(SCREEN_OF[task.kind](workspaceId, 'accountId' in task ? task.accountId : null));
