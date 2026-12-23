@@ -194,6 +194,20 @@ test('volver al primer paso no pierde la revisión, y un solo «Atrás» basta t
   await expect(row).toBeVisible();
 });
 
+test('el saldo inicial que ya tienes se queda fuera y su fila dice por qué', async ({ page, colmado }) => {
+  const file = test.info().outputPath('saldo.csv');
+  await writeFile(file, `Fecha,Concepto,Monto\n${lastMonth(1)},Saldo anterior,1000\n${lastMonth(2)},Venta de hielo,500\n`, 'utf8');
+  const task = await openImport(page, colmado);
+  await choose(page, task, file);
+  const out = task.getByRole('list', { name: 'Por revisar' }).getByRole('button', { name: /se queda fuera/ });
+  await expect(out).toContainText('1 saldo inicial que ya tienes');
+  await out.click();
+  // El motivo va delante de todo: en el teléfono, detrás de «No se trae», no cabía.
+  const row = task.getByRole('button', { name: /^Entrada Saldo anterior/ });
+  await expect(row).toContainText('Ya tienes el saldo inicial');
+  await expect(row).not.toContainText('No se trae');
+});
+
 test('lo escrito o compartido no se pierde sin preguntar ni al recargar', async ({ page, colmado }) => {
   const task = await openImport(page, colmado);
   await task.getByLabel('O pega una lista').fill('hielo 300');

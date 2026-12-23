@@ -102,7 +102,7 @@ export default {
 
   // Las filas
   'import.rows.label': 'Lo que va a entrar',
-  'import.rows.noDate': 'Sin leer',
+  'import.rows.noDate': 'No entran',
   'import.row.out': 'No se trae',
   'import.row.known': 'Ya está: n.º {seq} del {date}',
   'import.row.new': '{label} (nueva)',

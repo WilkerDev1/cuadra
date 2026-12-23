@@ -49,7 +49,8 @@ export function Rows({ rows, include, fields, accounts, currency, accountId, onO
   const nameOf = (id: string) => accounts.find((a) => a.id === id)?.name;
 
   const metaOf = (r: ImportPreviewRow): string[] => {
-    if (r.draft === null) return r.issues.map((i) => t(issueKey(i)));
+    // Lo que no se puede traer dice solo por qué: detrás de «No se trae», en el teléfono no cabía.
+    if (r.draft === null || !canBring(r)) return r.issues.map((i) => t(issueKey(i)));
     const out = include.has(r.index) ? [] : [t('import.row.out')];
     if (r.transfer !== null) return [...out, `${nameOf(r.transfer.fromAccountId) ?? ''} → ${nameOf(r.transfer.toAccountId) ?? ''}`];
     if (r.status === 'duplicate' && r.duplicateOf !== null) return [...out, t('import.row.known', { seq: r.duplicateOf.seq, date: formatDate(r.duplicateOf.date) })];
