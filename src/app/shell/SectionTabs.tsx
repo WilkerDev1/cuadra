@@ -11,8 +11,8 @@ export interface SectionTabsProps {
   sections: readonly NavEntry[];
   current: NavEntry;
   wsId: string;
-  /** El hueco, en la misma fila, donde la pantalla pone sus botones. */
-  actions: (slot: HTMLElement | null) => void;
+  /** El hueco, en la misma fila, donde la pantalla pone sus botones. Sin él, van en la barra de arriba. */
+  actions?: (slot: HTMLElement | null) => void;
 }
 
 /**
@@ -61,7 +61,7 @@ export function SectionTabs({ destination, sections, current, wsId, actions }: S
           </li>
         ))}
       </ul>
-      <div ref={actions} className="sections__actions" />
+      {actions === undefined ? null : <div ref={actions} className="sections__actions" />}
     </nav>
   );
 }

@@ -36,7 +36,7 @@ test('fijos: crear uno con el teclado, moverlo de día, pausarlo y volver', asyn
   const ws = await personal(page);
   await go(page, `/e/${ws}/por-venir/fijos`);
   const main = page.getByRole('main');
-  await main.getByRole('button', { name: 'Nuevo fijo' }).focus();
+  await page.getByRole('button', { name: 'Nuevo fijo' }).focus();
   await page.keyboard.press('Enter');
   await page.getByRole('textbox', { name: 'Nombre' }).fill('Gas E2E');
   await page.getByRole('textbox', { name: 'Monto', exact: true }).fill('1200');
