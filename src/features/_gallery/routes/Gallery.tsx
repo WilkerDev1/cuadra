@@ -390,6 +390,7 @@ function Lists() {
           <ListItem icon={Tag} title="Campos y listas" meta="8 activos" chevron onOpen={noop} />
           <ListItem icon={History} title="Respaldo" trailing="Hace 3 días" chevron onOpen={noop} />
           <ListItem icon={Lock} title="Bloqueo" control={<Switch label={<span className="visually-hidden">Bloqueo</span>} defaultChecked />} />
+          <ListItem wrap title="Distribuidora de Alimentos y Provisiones del Este (ejemplo)" meta="Vence el 30 de diciembre · le debes RD$1,200.00" trailing={<AmountText minor={435000} neutral />} trailingMeta="Te debe" control={<Button size="sm">Cobrar</Button>} />
           <ListItem icon={Layers} title="Lotes antiguos" muted control={<Menu label="Más acciones de Lotes antiguos" items={MENU} />} />
         </List>
       </Row>
@@ -405,6 +406,7 @@ function Amounts() {
         <Sparkline values={SPARK} width={280} height={56} label="Saldo de los últimos días" onForest />
       </HeroAmount>
       <InOut inMinor={100247000} outMinor={83961000} inMeta="1.7 % más que noviembre" outMeta="27 % menos que noviembre" onOpenIn={noop} onOpenOut={noop} />
+      <InOut inLabel="Te deben" outLabel="Debes" inMinor={1829000} outMinor={640000} inMeta="RD$4,350.00 vencido" pressed="in" onOpenIn={noop} onOpenOut={noop} />
       <Row>
         <Button size="sm" onClick={() => setN((v) => (v === 34653000 ? 1289047525 : v === 1289047525 ? 90000 : 34653000))}>
           Cambiar la cifra
