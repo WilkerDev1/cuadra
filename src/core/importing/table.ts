@@ -493,15 +493,18 @@ export function suggestMapping(raw: RawTable, fields: readonly Field[]): Partial
     const column = amount ?? inColumn ?? outColumn;
     if (column !== undefined) {
       amountCells = columnCells(raw, column);
-      if (type !== undefined && typed * 2 > typeCells.length) {
+      const locale = detectNumberLocale(amountCells);
+      const signs = amountCells.some((c) => {
+        const r = parseAmountCell(c, locale, PROBE_CURRENCY);
+        return r.ok && r.value < 0;
+      });
+      // Sin signos, «Tipo» es lo único que dice el lado: basta que se reconozca algo y lo demás se pregunta. Con ellos
+      // tiene que reconocerse casi siempre. «Contado» o «Crédito» es cómo se pagó.
+      const paid = typeCells.some((c) => normalizeSearch(c) === 'contado');
+      if (type !== undefined && !paid && typed > 0 && (!signs || typed * 2 > typeCells.length)) {
         const seen = new Map(typeCells.filter((c) => IN_TYPE_VALUES.has(normalizeSearch(c))).map((c) => [normalizeSearch(c), c]));
         out.amount = { mode: 'with_type', column, typeColumn: type, inValues: [...seen.values()] };
       } else {
-        const locale = detectNumberLocale(amountCells);
-        const signs = amountCells.some((c) => {
-          const r = parseAmountCell(c, locale, PROBE_CURRENCY);
-          return r.ok && r.value < 0;
-        });
         // Una columna «Gasto» sola son gastos. Un «Monto» sin ningún signo no lo dice: se mira cada fila.
         const positive = amount === undefined ? (inColumn !== undefined ? 'in' : 'out') : signs ? undefined : 'each';
         out.amount = { mode: 'signed', column, ...(positive === undefined ? {} : { positive }) };

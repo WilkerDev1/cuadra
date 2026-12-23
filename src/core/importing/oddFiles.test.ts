@@ -237,6 +237,8 @@ describe('entró o salió', () => {
     ['y «DR/CR»', 'Concepto,DR/CR,Monto', ['DEPOSITO DEVUELTO,DR,100', 'PAGO RECIBIDO,CR,200'], '-100 +200'],
     ['y «Débito/Crédito»', 'Concepto,Débito/Crédito,Monto', ['DEPOSITO DEVUELTO,D,100', 'PAGO RECIBIDO,C,200'], '-100 +200'],
     ['y «Debit/Credit»', 'Concepto,Debit/Credit,Amount', ['DEPOSITO DEVUELTO,Debit,100', 'PAGO RECIBIDO,Credit,200'], '-100 +200'],
+    ['«Tipo» reconocido a medias: eso decide y lo demás se pregunta', 'Concepto,Tipo,Monto', ['Venta devuelta,Débito,100', 'Pago de Juan,Crédito,200', 'Cargo mensual,ND,5', 'x,NC,6'], '-100 +200 -5? -6?'],
+    ['«Contado» o «Crédito» dice cómo se pagó, no el lado', 'Concepto,Tipo,Monto', ['Compra de harina,Crédito,100', 'Compra de azúcar,Crédito,200', 'Compra de sal,Contado,5'], '-100 -200 -5'],
     // 4. Saldo inicial.
     ['saldo inicial sin signo: a favor', 'Concepto,Monto', ['Saldo inicial,10000', 'Venta,500'], 'S+10000 +500'],
     ['saldo inicial con menos', 'Concepto,Monto', ['Saldo inicial,-100', 'Venta,500', 'Hielo,-20'], 'S-100 +500 -20'],
