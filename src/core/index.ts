@@ -315,7 +315,7 @@ export type {
   ScheduleView,
 } from './services/schedules';
 export type { SignalsService } from './services/signals';
-export type { SettingsMap, SettingsService, WorkspaceSettingsMap } from './services/settings';
+export type { SettingsMap, SettingsService, SpaceSetup, WorkspaceSettingsMap } from './services/settings';
 export type {
   AppliedTemplate,
   ApplyTemplateInput,
