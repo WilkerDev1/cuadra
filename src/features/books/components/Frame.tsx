@@ -38,7 +38,7 @@ export function Frame({ book, source = null, action, children }: FrameProps) {
   const [search, setSearch] = useSearchParams();
   const today = useToday();
   const { period, from, to, setPeriod } = useAnalysisPeriod();
-  const check = useBook(booksDefs.check(ws, to)).data;
+  const check = useBook(booksDefs.check(ws, { from, to })).data;
   const review = check === undefined ? 0 : fixesOf(check).length + reviewsOf(check).length;
   const setCompare = (value: string) =>
     setSearch(

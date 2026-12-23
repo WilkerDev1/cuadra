@@ -34,3 +34,23 @@ describe('«Todo» en Libros', () => {
     expect([pack.incomeStatement.net.minor, pack.incomeStatement.scheduledMinor, pack.incomeStatement.to]).toEqual([300_000, -10_000, TODAY]);
   });
 });
+
+describe('un periodo que aún no empieza', () => {
+  const FEBRUARY: Range = { from: '2027-02-01', to: '2027-02-28' };
+
+  it('el balance de la pantalla es el del paquete, con lo que cae en esas fechas', async () => {
+    const sheet = await booksDefs.balance(k.ws, FEBRUARY, 'last_year', '2027-01-31').fn(k.cuadra);
+    expect([sheet.to, sheet.assets.total.minor]).toEqual([FEBRUARY.to, 290_000]);
+    expect((await booksDefs.pack(k.ws, FEBRUARY)(k.cuadra)).balanceSheet).toEqual(sheet);
+  });
+
+  it('la revisión mira también lo que entra en él', async () => {
+    const id = await expense(k, 500, null, { date: '2027-02-02', account: 'banco' });
+    try {
+      const loose = async (range: Range) => (await booksDefs.check(k.ws, range).fn(k.cuadra)).issues.find((i) => i.code === 'unclassified_movements')?.count ?? 0;
+      expect([await loose(FEBRUARY), await loose({ from: '2026-12-01', to: '2026-12-31' }), await loose(ALL)]).toEqual([1, 0, 0]);
+    } finally {
+      await k.cuadra.transactions.void(id, 'prueba');
+    }
+  });
+});

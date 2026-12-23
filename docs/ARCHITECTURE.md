@@ -1794,11 +1794,11 @@ export interface BooksService {
   ledger(workspaceId: Id, opts: BookRange & { accountIds: Id[]; limit?; cursor? }): Promise<LedgerBook>;   // con saldo corrido
   trialBalance(workspaceId: Id, opts?: BookRange): Promise<TrialBalance>;
   incomeStatement(workspaceId: Id, opts?: BookRange & { compare?: 'previous' | 'last_year' }): Promise<IncomeStatement>;
-  balanceSheet(workspaceId: Id, opts?: { asOf?: IsoDate; compareTo?: IsoDate | 'last_year' }): Promise<BalanceSheet>;
+  balanceSheet(workspaceId: Id, opts?: { from?; asOf?: IsoDate; compareTo?: IsoDate | 'last_year' }): Promise<BalanceSheet>;
   cashFlow(workspaceId: Id, opts?: { from?; to?; compare? }): Promise<CashFlow>;
   fiscalYear(workspaceId: Id, date?: IsoDate): Promise<{ startMonth: number; current: FiscalYear; previous: FiscalYear }>;
   pack(workspaceId: Id, opts?: BookRange & { compare? }): Promise<BooksPack>;       // todo lo anterior, del mismo instante
-  check(workspaceId: Id, opts?: { asOf?: IsoDate }): Promise<BooksCheck>;
+  check(workspaceId: Id, opts?: { from?; asOf?: IsoDate }): Promise<BooksCheck>;
 
   adjust(input: AdjustmentInput): Promise<Mutation<Adjustment>>;
   voidAdjustment(id: Id, reason: string): Promise<Mutation<Adjustment>>;
@@ -1810,7 +1810,7 @@ export interface BooksService {
 **Para pintarlos.** Los tipos están en `src/core/books/types.ts` y los textos, en `src/i18n/es/books.ts`.
 
 - Sin `from`, desde que empieza el año fiscal de `to`; con `null`, desde siempre. Sin `to`, hoy. El año fiscal sale del perfil fiscal (`fiscalYearEnd`). Sin perfil, o si a eso se contestó «no sé», empieza el mes que diga el ajuste del espacio `books.fiscalYearStart` (1 a 12, enero si no se toca).
-- Un periodo que incluye hoy se cuenta hasta hoy en el estado de resultados y en el flujo (`cashEnd`); lo fechado después va aparte, «Con lo ya fechado» (`scheduled`). Un periodo entero pasado o por venir se cuenta completo. Con «Todo», la pantalla pide hasta `9999-12-31` para que lo fechado después salga también, y su paquete pasa `from: null`.
+- Un periodo que incluye hoy se cuenta hasta hoy en el estado de resultados y en el flujo (`cashEnd`); lo fechado después va aparte, «Con lo ya fechado» (`scheduled`). Un periodo entero pasado o por venir se cuenta completo; por eso el balance y la revisión reciben también el `from` del periodo que cierran. Con «Todo», la pantalla pide hasta `9999-12-31` para que lo fechado después salga también, y su paquete pasa `from: null`.
 - Cada documento dice su `basis`: `accrual` (cuando nace la obligación) o `cash` (cuando se mueve el dinero). Solo el flujo de efectivo es `cash`.
 - Los montos vienen con el signo con el que se leen: un ingreso y un gasto son positivos, y un saldo corrido sigue la naturaleza de su cuenta. Nadie tiene que restar.
 - Toda cifra lleva `open`: qué abrir para ver lo que la forma (el mayor con ese filtro, movimientos, deudas, facturas o enlaces). Toda línea del diario y del mayor lleva `source`: el movimiento, la deuda, la factura o el asiento. `LedgerBook.netMinor` es lo que se movió en el rango: en ventas, costos y gastos es la cifra del estado que lo abre, y es la que encabeza el mayor; en las demás cuentas manda `closingMinor`.

@@ -38,14 +38,14 @@ export const booksDefs = {
   /** Con el periodo anterior, el balance se compara con el del día antes de empezar. */
   balance: (ws: Id, range: Range, compare: Compare, dayBefore: IsoDate | null) =>
     def(ws, 'balance', { ...range, compare }, BOOK_TABLES, (c) =>
-      c.books.balanceSheet(ws, { asOf: range.to, ...(compare === 'last_year' ? { compareTo: 'last_year' as const } : compare === 'previous' && dayBefore !== null ? { compareTo: dayBefore } : {}) }),
+      c.books.balanceSheet(ws, { from: range.from, asOf: range.to, ...(compare === 'last_year' ? { compareTo: 'last_year' as const } : compare === 'previous' && dayBefore !== null ? { compareTo: dayBefore } : {}) }),
     ),
   cash: (ws: Id, range: Range, compare: Compare) =>
     def(ws, 'cash', { ...range, compare }, BOOK_TABLES, (c) => c.books.cashFlow(ws, { from: range.from ?? EVER, to: endOf(range), ...withCompare(range, compare) })),
   trial: (ws: Id, range: Range) => def(ws, 'trial', range, BOOK_TABLES, (c) => c.books.trialBalance(ws, range)),
   /** El paquete del contador, con las mismas fechas que las pantallas. */
   pack: (ws: Id, range: Range) => (c: Cuadra) => c.books.pack(ws, { from: range.from, to: endOf(range), ...(range.from === null ? {} : { compare: 'last_year' }) }),
-  check: (ws: Id, asOf: IsoDate) => def(ws, 'check', asOf, BOOK_TABLES, (c) => c.books.check(ws, { asOf })),
+  check: (ws: Id, { from, to }: Range) => def(ws, 'check', { from, to }, BOOK_TABLES, (c) => c.books.check(ws, { from, asOf: to })),
   catalog: (ws: Id) => def(ws, 'catalog', null, CHART, (c) => c.books.catalog(ws)),
   links: (ws: Id) => def(ws, 'links', null, CHART, (c) => c.books.links(ws)),
   /** El último cierre: los cambios de cuenta valen desde el día siguiente. */

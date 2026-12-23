@@ -21,7 +21,7 @@ export function Deliver({ range }: { range: Range }) {
   const today = useToday();
   const space = useWorkspace().data?.name ?? '';
   const [code, setCode] = useState<{ display: string; of: string } | null>(null);
-  const check = useBook(booksDefs.check(ws, range.to));
+  const check = useBook(booksDefs.check(ws, range));
   const trial = useBook(booksDefs.trial(ws, range)).data;
   if (check.isError) return <Frame book="deliver"><Failed retry={() => void check.refetch()} /></Frame>;
   if (check.data === undefined || trial === undefined) return <Frame book="deliver"><Skeleton rows={4} /></Frame>;
