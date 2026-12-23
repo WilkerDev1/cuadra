@@ -50,9 +50,17 @@ Solo se usan para compilar, probar y generar iconos; no se distribuyen en la apl
 | tauri | 2.12.7 | Apache-2.0 OR MIT | https://tauri.app/ |
 | tauri-build (build-dependency) | 2.7.6 | Apache-2.0 OR MIT | https://tauri.app/ |
 | tauri-plugin-dialog | 2.8.4 | Apache-2.0 OR MIT | https://github.com/tauri-apps/plugins-workspace |
-| rusqlite (feature `bundled`) | 0.43.0 | MIT | https://github.com/rusqlite/rusqlite |
+| tauri-plugin-fs (solo Android) | 2.7.1 | Apache-2.0 OR MIT | https://github.com/tauri-apps/plugins-workspace |
+| tauri-plugin-single-instance (solo escritorio) | 2.5.5 | Apache-2.0 OR MIT | https://github.com/tauri-apps/plugins-workspace |
+| tauri-plugin-window-state (solo escritorio) | 2.5.0 | Apache-2.0 OR MIT | https://github.com/tauri-apps/plugins-workspace |
+| percent-encoding | 2.3.2 | MIT OR Apache-2.0 | https://github.com/servo/rust-url |
+| rusqlite (features `bundled`, `limits`) | 0.43.0 | MIT | https://github.com/rusqlite/rusqlite |
 | serde | 1.0.229 | MIT OR Apache-2.0 | https://serde.rs |
 | serde_json | 1.0.154 | MIT OR Apache-2.0 | https://github.com/serde-rs/json |
+
+## Bibliotecas de Android (`src-tauri/gen/android/app/build.gradle.kts`)
+
+Las pone la plantilla de Tauri: `androidx.webkit` 1.14.0, `androidx.appcompat` 1.7.1, `androidx.activity` 1.10.1, `androidx.lifecycle` 2.10.0 y `com.google.android.material` 1.12.0, todas Apache-2.0. El envoltorio de Gradle (`gradlew`, `gradle-wrapper.jar`) también es Apache-2.0 y solo se usa para compilar.
 
 ## Recursos incluidos
 

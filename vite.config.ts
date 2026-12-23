@@ -3,6 +3,9 @@ import { defineConfig, type HtmlTagDescriptor, type Plugin } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 import pkg from './package.json' with { type: 'json' };
 
+/** La CLI de Tauri pone esta variable al compilar para escritorio o Android: allí la web viaja dentro del ejecutable. */
+const NATIVE = process.env['TAURI_ENV_PLATFORM'] !== undefined;
+
 /**
  * Política de contenido para la compilación: todo es local (SQLite WASM en un worker, fuentes empaquetadas, logos
  * `data:`), así que nada necesita red y una XSS no podría sacar datos del equipo. `wasm-unsafe-eval` es para compilar
@@ -41,6 +44,8 @@ function bootHints(): Plugin {
         const tags: HtmlTagDescriptor[] = [
           { tag: 'meta', attrs: { 'http-equiv': 'Content-Security-Policy', content: CSP }, injectTo: 'head-prepend' },
         ];
+        // En la app nativa SQLite es el de Rust: ni worker ni wasm.
+        if (NATIVE) return tags;
         const files = Object.keys(ctx.bundle ?? {});
         const wasm = files.find((f) => /(^|\/)sqlite3-[\w-]+\.wasm$/.test(f));
         const worker = files.find((f) => /(^|\/)db\.worker-[\w-]+\.js$/.test(f));
@@ -126,7 +131,7 @@ export default defineConfig({
   },
   build: {
     target: 'es2023',
-    sourcemap: true,
+    sourcemap: !NATIVE,
     rolldownOptions: {
       output: {
         // El bloque de entrada solo arranca (boot, loading); React y el núcleo van en bloques propios que se piden

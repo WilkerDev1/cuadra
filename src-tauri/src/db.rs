@@ -1,13 +1,18 @@
-//! Conexión SQLite única para el escritorio. Recibe el MISMO SQL que el núcleo envía al worker WASM;
+//! Conexión SQLite única para el escritorio y Android. Recibe el MISMO SQL que el núcleo envía al worker WASM;
 //! aquí no hay reglas de negocio (ARCHITECTURE.md 7.3). Las funciones libres trabajan sobre `&Connection`
 //! para poder probarlas sin Tauri; `DbState` solo guarda la conexión detrás de un `Mutex`.
 
+use rusqlite::config::DbConfig;
+use rusqlite::limits::Limit;
 use rusqlite::types::{Value as SqlValue, ValueRef};
 use rusqlite::{Connection, Statement};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Number, Value};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+
+/// Mayor entero que JavaScript representa sin perder precisión (2^53 - 1).
+const MAX_SAFE_INTEGER: i64 = 9_007_199_254_740_991;
 
 /// Error serializable que llega a JS como `{ message, code }` (code = código extendido de SQLite).
 #[derive(Debug, Serialize)]
@@ -58,23 +63,52 @@ pub struct RunResult {
 
 pub type JsonRow = Map<String, Value>;
 
+/// La conexión y su ruta van juntas: o hay libro abierto o no lo hay.
+pub struct OpenDb {
+    pub conn: Connection,
+    pub path: PathBuf,
+}
+
 /// Conexión única, abierta de forma perezosa por `db_open`.
 #[derive(Default)]
-pub struct DbState {
-    pub conn: Mutex<Option<Connection>>,
-    pub path: Mutex<Option<PathBuf>>,
+pub struct DbState(pub Mutex<Option<OpenDb>>);
+
+impl DbState {
+    /// Pasa el WAL al archivo y cierra. Se puede llamar varias veces (al cerrar desde JS y al salir).
+    pub fn close(&self) -> Result<(), DbError> {
+        let mut guard = self.0.lock().map_err(|_| DbError::msg("la conexión SQLite quedó inutilizable"))?;
+        match guard.take() {
+            Some(db) => close_connection(db.conn),
+            None => Ok(()),
+        }
+    }
 }
 
 /// Abre (o crea) la base con las pragmas de Cuadra.
 pub fn open_connection(path: &Path) -> Result<Connection, DbError> {
-    if let Some(dir) = path.parent() {
-        if !dir.as_os_str().is_empty() {
-            std::fs::create_dir_all(dir)?;
-        }
+    if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
+        std::fs::create_dir_all(dir)?;
+        restrict(dir, 0o700)?;
     }
     let conn = Connection::open(path)?;
+    // El -wal y el -shm heredan los permisos del archivo principal.
+    restrict(path, 0o600)?;
     configure(&conn)?;
     Ok(conn)
+}
+
+/// El libro es dinero ajeno a los demás usuarios del equipo: solo lo lee su dueño.
+#[cfg(unix)]
+fn restrict(path: &Path, mode: u32) -> Result<(), DbError> {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode))?;
+    Ok(())
+}
+
+/// En Windows la carpeta de datos ya cuelga del perfil del usuario.
+#[cfg(not(unix))]
+fn restrict(_path: &Path, _mode: u32) -> Result<(), DbError> {
+    Ok(())
 }
 
 #[cfg(test)]
@@ -88,7 +122,23 @@ fn configure(conn: &Connection) -> Result<(), DbError> {
     conn.pragma_update(None, "foreign_keys", "ON")?;
     // journal_mode devuelve una fila; en memoria queda en "memory" y es correcto.
     conn.query_row("PRAGMA journal_mode = WAL", [], |_| Ok(()))?;
+    // Con WAL, FULL sincroniza en cada COMMIT: un apagón no se lleva el último movimiento anotado.
+    conn.pragma_update(None, "synchronous", "FULL")?;
     conn.busy_timeout(std::time::Duration::from_millis(3000))?;
+    // El SQL llega del webview: que no pueda estropear el archivo por dentro ni abrir o escribir otros.
+    conn.set_db_config(DbConfig::SQLITE_DBCONFIG_DEFENSIVE, true)?;
+    conn.set_db_config(DbConfig::SQLITE_DBCONFIG_TRUSTED_SCHEMA, false)?;
+    conn.set_limit(Limit::SQLITE_LIMIT_ATTACHED, 0)?;
+    // El núcleo repite las mismas consultas: prepararlas una vez.
+    conn.set_prepared_statement_cache_capacity(128);
+    Ok(())
+}
+
+/// Si el webview se recargó a mitad de una transacción, su BEGIN sigue abierto: se deshace.
+pub fn reset(conn: &Connection) -> Result<(), DbError> {
+    if !conn.is_autocommit() {
+        conn.execute_batch("ROLLBACK")?;
+    }
     Ok(())
 }
 
@@ -105,6 +155,9 @@ pub fn to_sql_value(v: &Value) -> Result<SqlValue, DbError> {
         Value::Number(n) => {
             if let Some(i) = n.as_i64() {
                 SqlValue::Integer(i)
+            } else if n.is_u64() {
+                // Caer a REAL cambiaría la cifra sin avisar.
+                return Err(DbError::msg(format!("entero fuera de rango: {n}")));
             } else if let Some(f) = n.as_f64() {
                 SqlValue::Real(f)
             } else {
@@ -127,18 +180,24 @@ pub fn to_sql_value(v: &Value) -> Result<SqlValue, DbError> {
     })
 }
 
-pub fn from_value_ref(v: ValueRef<'_>) -> Value {
-    match v {
+/// Valor SQLite → JSON. Un entero que JS redondearía es un error, como en `node:sqlite`.
+pub fn from_value_ref(v: ValueRef<'_>) -> Result<Value, DbError> {
+    Ok(match v {
         ValueRef::Null => Value::Null,
+        ValueRef::Integer(i) if !(-MAX_SAFE_INTEGER..=MAX_SAFE_INTEGER).contains(&i) => {
+            return Err(DbError::msg(format!("entero fuera de rango: {i}")));
+        }
         ValueRef::Integer(i) => Value::Number(i.into()),
         ValueRef::Real(f) => Number::from_f64(f).map(Value::Number).unwrap_or(Value::Null),
         ValueRef::Text(t) => Value::String(String::from_utf8_lossy(t).into_owned()),
         ValueRef::Blob(b) => Value::Array(b.iter().map(|x| Value::Number((*x).into())).collect()),
-    }
+    })
 }
 
 /// Enlaza posicionales (array) o con nombre (objeto, con o sin prefijo `:`/`@`/`$`).
 fn bind(stmt: &mut Statement<'_>, params: &Value) -> Result<(), DbError> {
+    // La sentencia se reutiliza: un parámetro que falte es NULL, no el de la vez anterior.
+    stmt.clear_bindings();
     match params {
         Value::Null => Ok(()),
         Value::Array(items) => {
@@ -165,15 +224,15 @@ fn bind(stmt: &mut Statement<'_>, params: &Value) -> Result<(), DbError> {
 }
 
 pub fn all(conn: &Connection, sql: &str, params: &Value) -> Result<Vec<JsonRow>, DbError> {
-    let mut stmt = conn.prepare(sql)?;
+    let mut stmt = conn.prepare_cached(sql)?;
     bind(&mut stmt, params)?;
-    let names: Vec<String> = stmt.column_names().into_iter().map(|s| s.to_string()).collect();
+    let names: Vec<String> = stmt.column_names().map(|s| s.to_string()).collect();
     let mut rows = stmt.raw_query();
     let mut out = Vec::new();
     while let Some(row) = rows.next()? {
         let mut map = JsonRow::new();
         for (i, name) in names.iter().enumerate() {
-            map.insert(name.clone(), from_value_ref(row.get_ref(i)?));
+            map.insert(name.clone(), from_value_ref(row.get_ref(i)?)?);
         }
         out.push(map);
     }
@@ -181,34 +240,58 @@ pub fn all(conn: &Connection, sql: &str, params: &Value) -> Result<Vec<JsonRow>,
 }
 
 pub fn run(conn: &Connection, sql: &str, params: &Value) -> Result<RunResult, DbError> {
-    let mut stmt = conn.prepare(sql)?;
+    let mut stmt = conn.prepare_cached(sql)?;
     bind(&mut stmt, params)?;
     let changes = stmt.raw_execute()?;
     Ok(RunResult { changes })
 }
 
-/// Atómico: un SAVEPOINT envuelve todas las filas (como `runMany` de los otros adaptadores).
+/// O se aplica todo lo de `f` o nada, dentro o fuera de una transacción.
+fn atomic<T>(conn: &Connection, f: impl FnOnce() -> Result<T, DbError>) -> Result<T, DbError> {
+    conn.execute_batch("SAVEPOINT cuadra_atomic")?;
+    match f() {
+        Ok(value) => {
+            conn.execute_batch("RELEASE cuadra_atomic")?;
+            Ok(value)
+        }
+        Err(err) => {
+            let _ = conn.execute_batch("ROLLBACK TO cuadra_atomic; RELEASE cuadra_atomic");
+            Err(err)
+        }
+    }
+}
+
+/// La misma sentencia con muchas filas de parámetros, atómica.
 pub fn run_many(conn: &Connection, sql: &str, rows: &[Value]) -> Result<RunResult, DbError> {
-    conn.execute_batch("SAVEPOINT cuadra_run_many")?;
-    let result = (|| -> Result<usize, DbError> {
-        let mut stmt = conn.prepare(sql)?;
+    atomic(conn, || {
+        let mut stmt = conn.prepare_cached(sql)?;
         let mut changes = 0;
         for params in rows {
             bind(&mut stmt, params)?;
             changes += stmt.raw_execute()?;
         }
-        Ok(changes)
-    })();
-    match result {
-        Ok(changes) => {
-            conn.execute_batch("RELEASE cuadra_run_many")?;
-            Ok(RunResult { changes })
-        }
-        Err(err) => {
-            let _ = conn.execute_batch("ROLLBACK TO cuadra_run_many; RELEASE cuadra_run_many");
-            Err(err)
-        }
-    }
+        Ok(RunResult { changes })
+    })
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Step {
+    pub sql: String,
+    #[serde(default)]
+    pub params: Value,
+}
+
+#[derive(Debug, Serialize, PartialEq, Eq)]
+pub struct SeriesResult {
+    pub changes: Vec<usize>,
+}
+
+/// Sentencias distintas en orden y en una sola llamada, atómicas.
+pub fn run_series(conn: &Connection, steps: &[Step]) -> Result<SeriesResult, DbError> {
+    atomic(conn, || {
+        let changes = steps.iter().map(|s| run(conn, &s.sql, &s.params).map(|r| r.changes)).collect::<Result<_, _>>()?;
+        Ok(SeriesResult { changes })
+    })
 }
 
 /// Varias sentencias sin parámetros (migraciones, BEGIN IMMEDIATE, COMMIT, ROLLBACK).
@@ -220,20 +303,46 @@ pub fn exec(conn: &Connection, sql: &str) -> Result<(), DbError> {
 /// Archivo SQLite completo: VACUUM INTO a un temporal y lectura.
 pub fn export(conn: &Connection, tmp_dir: &Path) -> Result<Vec<u8>, DbError> {
     std::fs::create_dir_all(tmp_dir)?;
+    restrict(tmp_dir, 0o700)?;
     let target = tmp_dir.join(format!("cuadra-export-{}.sqlite3", std::process::id()));
+    // VACUUM INTO falla si el destino existe (un cierre brusco pudo dejarlo).
     let _ = std::fs::remove_file(&target);
-    let literal = target.to_string_lossy().replace('\'', "''");
+    // VACUUM adjunta el destino por dentro: el límite se abre solo aquí.
+    conn.set_limit(Limit::SQLITE_LIMIT_ATTACHED, 1)?;
     let result = conn
-        .execute_batch(&format!("VACUUM INTO '{literal}'"))
+        .execute("VACUUM INTO ?1", [target.to_string_lossy()])
         .map_err(DbError::from)
-        .and_then(|()| std::fs::read(&target).map_err(DbError::from));
+        .and_then(|_| std::fs::read(&target).map_err(DbError::from));
+    let _ = conn.set_limit(Limit::SQLITE_LIMIT_ATTACHED, 0);
     let _ = std::fs::remove_file(&target);
     result
 }
 
-/// Pasa el WAL al archivo principal (al cerrar).
-pub fn checkpoint(conn: &Connection) -> Result<(), DbError> {
-    conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))?;
+/// Pasa el WAL al archivo principal y cierra, así la copia de un solo archivo está completa. Si el checkpoint
+/// falla no se pierde nada: el WAL queda en disco y se aplica al volver a abrir.
+pub fn close_connection(conn: Connection) -> Result<(), DbError> {
+    reset(&conn)?;
+    let _ = conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()));
+    conn.close().map_err(|(_, err)| err.into())
+}
+
+/// Escribe `data` en `path` sin dejar a medias lo que hubiera: temporal en la misma carpeta y renombrado.
+#[cfg(any(desktop, test))]
+pub fn write_atomic(path: &Path, data: &[u8]) -> Result<(), DbError> {
+    let mut name = path.file_name().ok_or_else(|| DbError::msg("ruta sin nombre de archivo"))?.to_os_string();
+    name.push(format!(".{}.tmp", std::process::id()));
+    let tmp = path.with_file_name(name);
+    let written = std::fs::File::create(&tmp)
+        .and_then(|mut file| {
+            use std::io::Write;
+            file.write_all(data)?;
+            file.sync_all()
+        })
+        .and_then(|()| std::fs::rename(&tmp, path));
+    if let Err(err) = written {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(err.into());
+    }
     Ok(())
 }
 
@@ -332,6 +441,35 @@ mod tests {
     }
 
     #[test]
+    fn run_series_is_ordered_and_atomic() {
+        let conn = open_memory().unwrap();
+        exec(&conn, "CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT)").unwrap();
+        let steps = |v: Value| serde_json::from_value::<Vec<Step>>(v).unwrap();
+        let ok = run_series(
+            &conn,
+            &steps(json!([
+                {"sql": "INSERT INTO t VALUES (?, ?)", "params": [1, "a"]},
+                {"sql": "INSERT INTO t VALUES (?, ?)", "params": [2]},
+                {"sql": "UPDATE t SET v = 'z'"}
+            ])),
+        );
+        assert!(ok.is_ok());
+        assert_eq!(ok.unwrap().changes, vec![1, 1, 2]);
+        run_series(&conn, &steps(json!([{"sql": "DELETE FROM t"}, {"sql": "INSERT INTO t VALUES (1, 'a')"}, {"sql": "INSERT INTO t VALUES (1, 'b')"}])))
+            .unwrap_err();
+        assert_eq!(all(&conn, "SELECT count(*) AS n FROM t", &Value::Null).unwrap()[0]["n"], json!(2));
+    }
+
+    #[test]
+    fn a_reused_statement_does_not_remember_old_params() {
+        let conn = open_memory().unwrap();
+        exec(&conn, "CREATE TABLE t (a, b)").unwrap();
+        run(&conn, "INSERT INTO t VALUES (:a, :b)", &json!({"a": 1, "b": 2})).unwrap();
+        run(&conn, "INSERT INTO t VALUES (:a, :b)", &json!({"a": 3})).unwrap();
+        assert_eq!(all(&conn, "SELECT b FROM t WHERE a = 3", &Value::Null).unwrap()[0]["b"], Value::Null);
+    }
+
+    #[test]
     fn explicit_transaction_rolls_back() {
         let conn = open_memory().unwrap();
         exec(&conn, "CREATE TABLE t (v)").unwrap();
@@ -379,8 +517,8 @@ mod tests {
         let reopened = open_connection(&copy).unwrap();
         let n = all(&reopened, "SELECT count(*) AS n FROM sqlite_master WHERE name = 'extra'", &Value::Null).unwrap();
         assert_eq!(n[0]["n"], json!(1));
-        checkpoint(&conn).unwrap();
-        drop((conn, reopened));
+        close_connection(conn).unwrap();
+        drop(reopened);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -392,6 +530,94 @@ mod tests {
         let mode = all(&conn, "PRAGMA journal_mode", &Value::Null).unwrap();
         assert_eq!(mode[0]["journal_mode"], json!("wal"));
         drop(conn);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn temp_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("cuadra-rs-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        dir
+    }
+
+    #[test]
+    fn close_leaves_a_single_complete_file() {
+        let dir = temp_dir("close");
+        let path = dir.join("cuadra.sqlite3");
+        let conn = open_connection(&path).unwrap();
+        exec(&conn, "CREATE TABLE t (v); INSERT INTO t VALUES (7)").unwrap();
+        assert!(dir.join("cuadra.sqlite3-wal").exists());
+        let state = DbState(Mutex::new(Some(OpenDb { conn, path: path.clone() })));
+        state.close().unwrap();
+        state.close().unwrap();
+        assert!(!dir.join("cuadra.sqlite3-wal").exists());
+        let again = open_connection(&path).unwrap();
+        assert_eq!(all(&again, "SELECT v FROM t", &Value::Null).unwrap()[0]["v"], json!(7));
+        drop(again);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_transaction_left_open_by_a_reload_is_rolled_back() {
+        let conn = open_memory().unwrap();
+        exec(&conn, "CREATE TABLE t (v)").unwrap();
+        exec(&conn, "BEGIN IMMEDIATE; INSERT INTO t VALUES (1)").unwrap();
+        reset(&conn).unwrap();
+        reset(&conn).unwrap();
+        assert_eq!(all(&conn, "SELECT count(*) AS n FROM t", &Value::Null).unwrap()[0]["n"], json!(0));
+        exec(&conn, "BEGIN IMMEDIATE; COMMIT").unwrap();
+    }
+
+    #[test]
+    fn webview_sql_cannot_reach_other_files() {
+        let dir = temp_dir("attach");
+        std::fs::create_dir_all(&dir).unwrap();
+        let conn = open_memory().unwrap();
+        for sql in ["ATTACH DATABASE '{}' AS x", "VACUUM INTO '{}'"] {
+            let target = dir.join("otro.sqlite3");
+            assert!(exec(&conn, &sql.replace("{}", &target.to_string_lossy())).is_err(), "{sql}");
+            assert!(!target.exists(), "{sql}");
+        }
+        export(&conn, &dir).unwrap();
+        assert!(exec(&conn, "ATTACH DATABASE ':memory:' AS x").is_err(), "export debe volver a cerrar el límite");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn integers_never_lose_precision_in_silence() {
+        let conn = open_memory().unwrap();
+        assert!(run(&conn, "SELECT ?", &json!([u64::MAX])).is_err());
+        assert!(all(&conn, "SELECT 9007199254740992 AS n", &Value::Null).is_err());
+        let ok = all(&conn, "SELECT -9007199254740991 AS n", &Value::Null).unwrap();
+        assert_eq!(ok[0]["n"], json!(-9_007_199_254_740_991_i64));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn only_the_owner_can_read_the_book() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = temp_dir("mode");
+        let path = dir.join("cuadra.sqlite3");
+        let conn = open_connection(&path).unwrap();
+        exec(&conn, "CREATE TABLE t (v)").unwrap();
+        let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(&dir), 0o700);
+        assert_eq!(mode(&path), 0o600);
+        assert_eq!(mode(&dir.join("cuadra.sqlite3-wal")), 0o600);
+        drop(conn);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn write_atomic_replaces_and_keeps_the_old_file_on_failure() {
+        let dir = temp_dir("write");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("respaldo.cuadra.json");
+        write_atomic(&path, b"uno").unwrap();
+        write_atomic(&path, b"dos").unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"dos");
+        assert!(write_atomic(&dir.join("no-existe").join("x.json"), b"x").is_err());
+        assert!(write_atomic(Path::new("/"), b"x").is_err());
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1, "no quedan temporales");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
