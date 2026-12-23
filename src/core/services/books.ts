@@ -12,7 +12,7 @@ import { naturalDirection } from '../books/propose';
 import { fiscalYearOf, lastYearRange, type FiscalYear } from '../books/fiscal';
 import { readEntries, readLedgerLines, type RawLedgerLine } from '../books/lines';
 import { accountRecord, changeLink, storeCatalog, type Changes } from '../books/start';
-import { balanceSheet, cashAccountIds, cashFlow, cashPostings, incomeStatement, isDebitNature, refOf, trialBalance, type BalancePoint, type CashPeriod } from '../books/statements';
+import { balanceSheet, cashAccountIds, cashFlow, cashPostings, incomeStatement, isDebitNature, refOf, trialBalance, type BalancePoint, type CashPeriod, resultOf } from '../books/statements';
 import { addPosting, mergeSums, netOf, slotsFor, sumBook, type AccountSum, type Sums } from '../books/sums';
 import type {
   Adjustment, AdjustmentInput, BalanceSheet, BookEntry, BooksCheck, CashFlow, Catalog, CatalogAccount, CompareWith, ComparePeriod,
@@ -218,10 +218,17 @@ export function createBooksService(deps: CoreDeps, reports: Pick<ReportsService,
     return trialBalance(books.chart, headerOf(books), range, before, during);
   }
 
+  /** Los días pedidos que aún no llegan: lo que hay en ellos se dice aparte. `null` si el periodo entró entero. */
+  const laterOf = ({ to, asked }: Counted): { from: IsoDate; to: IsoDate } | null => (to < asked ? { from: addDays(to, 1), to: asked } : null);
+
   async function income(tx: SqlExecutor, books: Books, range: Counted, compare: CompareWith | undefined): Promise<IncomeStatement> {
     const now = await sumOnce(tx, books, range.from, range.to);
     const other = await compareRange(tx, books, compare, range);
-    return incomeStatement(books.chart, headerOf(books), range, now, other === null ? null : { ...other, sums: await sumOnce(tx, books, other.from, other.to) });
+    const later = laterOf(range);
+    return {
+      ...incomeStatement(books.chart, headerOf(books), range, now, other === null ? null : { ...other, sums: await sumOnce(tx, books, other.from, other.to) }),
+      scheduledMinor: later === null ? 0 : resultOf(books.chart, await sumOnce(tx, books, later.from, later.to)),
+    };
   }
 
   async function balance(tx: SqlExecutor, books: Books, asOf: IsoDate, compareTo: IsoDate | null): Promise<BalanceSheet> {
@@ -251,7 +258,11 @@ export function createBooksService(deps: CoreDeps, reports: Pick<ReportsService,
     };
     const now = await period(range.from, range.to);
     const other = await compareRange(tx, books, compare, range);
-    return cashFlow(books.chart, headerOf(books), range, now, other === null ? null : { ...other, period: await period(other.from, other.to) });
+    const later = laterOf(range);
+    return {
+      ...cashFlow(books.chart, headerOf(books), range, now, other === null ? null : { ...other, period: await period(other.from, other.to) }),
+      scheduledMinor: later === null ? 0 : cashFlow(books.chart, headerOf(books), later, await period(later.from, later.to), null).net.minor,
+    };
   }
 
   // ── Escritura ──

@@ -138,6 +138,7 @@ describe('CSV', () => {
     groups: [g('a', '=Caja', 12345, 0, 1, [g('2026-01', 'enero 2026', 12345, 0, 1)]), g('b', 'Banco', 0, 500, 2, [g('2026-01', 'enero 2026', 0, 500, 2)])],
     totals: { inMinor: 12345, outMinor: 500, netMinor: 11845, transfersInMinor: 0, transfersOutMinor: 0, openingsMinor: 0, count: 3, voidedCount: 0 },
     period: { from: '2026-01-01', to: '2026-01-31', label: 'enero 2026' },
+    scheduled: null,
     filtered: false,
     filterDescription: [],
     warnings: [],

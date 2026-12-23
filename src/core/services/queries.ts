@@ -926,10 +926,12 @@ export async function summarizeWith(
   const second = validated.recipe.split ? buildDimension(validated.recipe.split, dimCtx, 'g2') : undefined;
   const groups = await queryGroups(exec, { workspaceId, filter: counted, clock, first, second });
   const totals = await queryTotals(exec, workspaceId, withStatus(counted, 'active'), clock);
+  const { scheduled } = (await queryMoney(exec, workspaceId, withStatus(filter, 'active'), clock)).cash;
   return {
     groups,
     totals,
     period,
+    scheduled,
     filtered: isFiltered(filter),
     filterDescription: describeFilter(filter, {
       fields: ctx.fields,

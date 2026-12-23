@@ -70,7 +70,7 @@ describe('código de los libros', () => {
     await income(k, 700, 'ventas', { date: '2026-06-20' });
     const doc = await k.cuadra.reports.build(k.ws, k.cuadra.reports.preset('summary', { preset: 'this_month' }));
     expect(doc.meta.period).toEqual({ from: '2026-06-01', to: '2026-06-15', label: '1 jun 2026 – 15 jun 2026' });
-    expect([doc.totals.inMinor, doc.statement.inMinor, doc.scheduled]).toEqual([250, 250, { inMinor: 700, outMinor: 0, netMinor: 700 }]);
+    expect([doc.totals.inMinor, doc.statement.inMinor, doc.scheduled]).toEqual([250, 250, { inMinor: 700, outMinor: 0, netMinor: 700, balanceMinor: 700 }]);
     const { code } = await k.cuadra.reports.issueCode(k.ws, doc, 'Junio');
     k.clock.setToday('2026-06-30');
     expect(await k.cuadra.integrity.verifyCode(code)).toMatchObject({ status: 'match' });

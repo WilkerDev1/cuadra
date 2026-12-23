@@ -277,6 +277,7 @@ export {
   periodLabel,
   presetRange,
   previousRange,
+  sameDaysBefore,
   shiftMonth,
   systemClock,
   toIsoDate,
@@ -330,6 +331,7 @@ export { shareOut, splitBalance, type SplitBalance } from './split';
 export { TABLE_NAMES, type ChangeEvent, type EventAction, type TableName } from './events';
 export type { DomainFact } from './facts';
 export {
+  cashEnd,
   describeFilter,
   FILTER_FLAGS,
   FILTER_LINKS,
