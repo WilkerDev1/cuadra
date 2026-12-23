@@ -8,13 +8,14 @@ import { useAccounts, useFields, usePushToast, useWorkspace, useWorkspaceId } fr
 import { AccountPicker } from '../../../app/data/pickers';
 import { importDone, playMoment } from '../../../app/moments';
 import { entityPath } from '../../../app/registry/entities';
+import { useModule } from '../../../app/registry/hooks';
 import { useGo } from '../../../app/registry/navigation';
 import { useSheet } from '../../../app/registry/sheet';
 import { TaskFrame, useTask } from '../../../app/registry/task';
 import { useBreakpoint } from '../../../app/state/breakpoint';
 import { leaveFile, takeFile } from '../../../app/state/openedFile';
 import { clearSharedText, peekSharedText } from '../../../app/state/sharedText';
-import { doubtsOf, isDomainError, rowTotals, type AccountWithBalance, type ColumnMapping, type Currency, type Decision, type Field as SpaceField, type Id } from '../../../core';
+import { doubtsOf, isDomainError, rowTotals, type AccountWithBalance, type Currency, type Decision, type DomainError, type Field as SpaceField, type Id } from '../../../core';
 import { useT } from '../../../i18n';
 import { formatDate, getLocale } from '../../../i18n/format';
 import { Banner, Button, Chip, EmptyState, Field, IconButton, InOut, Progress, Select, Sheet, Skeleton } from '../../../ui';
@@ -24,8 +25,8 @@ import { FileStep } from '../components/FileStep';
 import { Outcome, type Brought } from '../components/Outcome';
 import { Rows } from '../components/Rows';
 import { RowSheet } from '../components/RowSheet';
-import { mappingFromTargets, optionsOf, outOf, targetsFromMapping, type MapOptions, type Showing, type Target } from '../logic';
-import { pickSheet, readFile, readText, type ReadContext, type ReadFailure, type ReadResult, type Source } from '../source';
+import { mappingFromTargets, optionsOf, outOf, targetsFromMapping, type MapOptions, type Reading, type Showing, type Target } from '../logic';
+import { bring, pickSheet, readFile, readText, type ReadContext, type ReadFailure, type ReadResult, type Source } from '../source';
 import { useReview } from '../useReview';
 import '../import.css';
 
@@ -43,6 +44,12 @@ export function Component() {
   return <Bring key={ws} accounts={accounts.data} fields={fields.data} currency={workspace.data.currency} />;
 }
 
+interface Open {
+  source: Source;
+  targets: Target[];
+  options: MapOptions;
+}
+
 function Bring({ accounts, fields, currency }: { accounts: readonly AccountWithBalance[]; fields: readonly SpaceField[]; currency: Currency }) {
   const t = useT();
   const ws = useWorkspaceId();
@@ -55,61 +62,96 @@ function Bring({ accounts, fields, currency }: { accounts: readonly AccountWithB
 
   const [text, setText] = useState('');
   const [opening, setOpening] = useState(false);
-  const [failure, setFailure] = useState<ReadFailure | null>(null);
+  const [failure, setFailure] = useState<ReadFailure | DomainError | null>(null);
   const [book, setBook] = useState<{ file: File; review: boolean } | null>(null);
-  const [source, setSource] = useState<Source | null>(null);
+  /** Lo que está abierto en «Revisar», se haya podido leer ya o falten columnas. */
+  const [open, setOpen] = useState<Open | null>(null);
   const [accountId, setAccountId] = useState<Id>(accounts[0]!.id);
-  const [targets, setTargets] = useState<Target[]>([]);
-  const [options, setOptions] = useState<MapOptions>(optionsOf({}));
-  const [accountMap, setAccountMap] = useState<Record<string, Id>>({});
   const [columnsOpen, setColumnsOpen] = useState(false);
   const [showing, setShowing] = useState<Showing>('all');
   const [openRow, setOpenRow] = useState<number | null>(null);
   const [taxes, setTaxes] = useState(true);
+  const withTaxes = useModule('taxes');
   const [brought, setBrought] = useState<Brought | null>(null);
+  /** Se dijeron a mano las columnas o una cuenta: también es algo que perder. */
+  const edited = useRef(false);
+  const received = useRef(false);
+  /** El texto compartido que tomó esta pantalla. */
+  const taken = useRef<string | null>(null);
+  /** Cuál es la última apertura: una que se quedó atrás no toca la pantalla. */
+  const latest = useRef(0);
   const review = useReview(ws, fields, warn);
   const { reading, busy } = review;
-  const task = useTask(['archivo', 'revisar'] as const, { reachable: (s) => s === 'archivo' || source !== null });
+  const source = open?.source ?? null;
+  // La cuenta con la que se leyó es la que se enseña y donde se guarda.
+  const account = reading?.accountId ?? accountId;
+  // Una lista compartida que aún no se ha leído: recargar en «Revisar» se queda en «Revisar».
+  const task = useTask(['archivo', 'revisar'] as const, { reachable: (s) => s === 'archivo' || open !== null || (!received.current && peekSharedText() !== null) });
 
-  const ctx: ReadContext = { cuadra, accountId, fields, currency };
-  const mapped = useMemo(() => mappingFromTargets(targets, options), [targets, options]);
+  const ctx: ReadContext = { cuadra, accountId: account, fields, currency };
+  const mapped = useMemo(() => mappingFromTargets(open?.targets ?? [], open?.options ?? optionsOf({})), [open]);
   const { setDirty } = sheet;
-  useEffect(() => setDirty(source !== null && brought === null), [source, brought, setDirty]);
+  const dirty = brought === null && (open !== null || text.trim() !== '');
+  useEffect(() => setDirty(dirty), [dirty, setDirty]);
+  // Recargar o cerrar la pestaña no pasa por la hoja: que lo pregunte el navegador.
+  useEffect(() => {
+    if (!dirty) return;
+    const ask = (e: Event) => e.preventDefault();
+    window.addEventListener('beforeunload', ask);
+    return () => window.removeEventListener('beforeunload', ask);
+  }, [dirty]);
 
-  const withAccounts = (mapping: ColumnMapping, names: Record<string, Id>): ColumnMapping => (Object.keys(names).length === 0 ? mapping : { ...mapping, accountMap: names });
+  // Solo el que se tomó aquí: uno que llegó después espera su turno.
+  const forgetShared = () => {
+    if (taken.current !== null && peekSharedText() === taken.current) clearSharedText();
+    taken.current = null;
+  };
 
   const reset = () => {
     review.clear();
-    setSource(null);
+    forgetShared();
+    setOpen(null);
     setText('');
     setBook(null);
     setFailure(null);
     setBrought(null);
-    setAccountMap({});
     setShowing('all');
     task.go('archivo');
   };
 
-  const start = async (next: Source, account = accountId) => {
-    setSource(next);
+  const start = async (next: Source) => {
+    const turn = ++latest.current;
+    const before = { open, reading, edited: edited.current };
+    const suggested = next.kind === 'table' ? next.suggested : {};
+    const columns: Open = { source: next, targets: next.kind === 'table' ? targetsFromMapping(next.raw.headers.length, suggested) : [], options: optionsOf(suggested) };
+    setOpen(columns);
     setShowing('all');
-    setAccountMap({});
-    task.go('revisar');
-    let mapping: ColumnMapping | null = null;
-    if (next.kind === 'table') {
-      const suggested = cuadra.importCsv.suggestMapping(next.raw, [...fields]);
-      const nextTargets = targetsFromMapping(next.raw.headers.length, suggested);
-      const nextOptions = optionsOf(suggested);
-      setTargets(nextTargets);
-      setOptions(nextOptions);
-      const result = mappingFromTargets(nextTargets, nextOptions);
-      if (!result.ok) return review.clear();
-      mapping = result.mapping;
+    edited.current = false;
+    if (task.step !== 'revisar') task.go('revisar');
+    const result = mappingFromTargets(columns.targets, columns.options);
+    const mapping = next.kind === 'table' && result.ok ? result.mapping : null;
+    // Sin saber qué es cada columna, se pregunta antes de leer.
+    if (next.kind === 'table' && mapping === null) review.clear();
+    else if ((await review.read(next, mapping, account)) !== 'done') {
+      if (turn !== latest.current) return;
+      setOpen(before.open);
+      edited.current = before.edited;
+      if (before.open === null) task.go('archivo');
+      return;
     }
-    if ((await review.read(next, mapping, account, false)) !== 'done') {
-      setSource(null);
-      task.go('archivo');
-    }
+    const left: Reading | null = before.reading;
+    if (left === null || (left.log.length === 0 && !before.edited)) return;
+    pushToast({
+      message: 'import.replaced',
+      undo: () => {
+        // Lo que se estuviera leyendo ya no toca la pantalla.
+        latest.current += 1;
+        setOpen(before.open);
+        review.restore(left);
+        edited.current = before.edited;
+        setShowing('all');
+      },
+    });
   };
   const take = (result: ReadResult) => {
     setFailure('reason' in result ? result.reason : null);
@@ -123,7 +165,6 @@ function Bring({ accounts, fields, currency }: { accounts: readonly AccountWithB
   };
 
   // Lo que se compartió con Cuadra espera aquí desde antes de abrir esta pantalla.
-  const received = useRef(false);
   useEffect(() => {
     if (received.current) return;
     received.current = true;
@@ -131,48 +172,55 @@ function Bring({ accounts, fields, currency }: { accounts: readonly AccountWithB
     const shared = peekSharedText();
     if (file !== null) void openFile(file);
     else if (shared !== null) {
-      clearSharedText();
+      // Se olvida al traerlo o al salir, no antes: una recarga no lo pierde.
+      taken.current = shared;
       setText(shared);
       take(readText(ctx, shared, t('import.text.name')));
     }
   }, []);
+  // Salir de Traer es descartar. Si lo que llega es otra cosa compartida, la dirección aún es de Traer o ya de /compartir.
+  useEffect(
+    () => () => {
+      if (!/\/(importar|compartir)/.test(window.location.hash)) forgetShared();
+    },
+    [],
+  );
 
-  const again = (mapping: ColumnMapping | null, account: Id, keep: boolean) => source !== null && void review.read(source, mapping, account, keep);
-  const chooseAccount = (id: Id) => {
+  const chooseAccount = async (id: Id) => {
+    // Cancelar o fallar deja la cuenta como estaba, la de las filas que se ven.
+    if (reading !== null && (await review.read(reading.source, reading.mapping, id)) !== 'done') return;
     setAccountId(id);
-    if (source?.kind === 'text') again(null, id, true);
-    else if (mapped.ok) again(withAccounts(mapped.mapping, accountMap), id, true);
   };
   const nameAccount = (name: string, id: Id) => {
-    const names = { ...accountMap, [name]: id };
-    setAccountMap(names);
-    if (mapped.ok) again(withAccounts(mapped.mapping, names), accountId, true);
+    if (reading?.mapping == null) return;
+    edited.current = true;
+    void review.read(reading.source, { ...reading.mapping, accountMap: { ...reading.mapping.accountMap, [name]: id } }, account);
   };
-  const setColumns = (nextTargets: Target[], nextOptions: MapOptions) => {
-    setTargets(nextTargets);
-    setOptions(nextOptions);
-  };
+  const setColumns = (targets: Target[], options: MapOptions) => setOpen((was) => was && { ...was, targets, options });
   const readColumns = () => {
     setColumnsOpen(false);
+    if (source === null || !mapped.ok) return;
+    const names = reading?.mapping?.accountMap;
+    const mapping = names === undefined ? mapped.mapping : { ...mapped.mapping, accountMap: names };
+    // Solo mirar las columnas no relee nada.
+    if (JSON.stringify(mapping) === JSON.stringify(reading?.mapping)) return;
+    edited.current = true;
     setShowing('all');
-    if (mapped.ok) again(withAccounts(mapped.mapping, accountMap), accountId, false);
+    void review.read(source, mapping, account);
   };
 
   const decide = (...ds: Decision[]) => {
     review.decide(...ds);
     const n = ds.reduce((most, d) => Math.max(most, d.rows.length), 0);
-    if (n > 1) pushToast({ message: 'import.decided', params: { n }, undo: () => review.undo(ds.length) });
+    if (n > 1) pushToast({ message: 'import.decided', params: { n }, undo: () => review.undo(ds) });
   };
 
   const commit = async () => {
-    if (reading === null || source === null) return;
-    const { base, review: { rows, include } } = reading;
-    const out = await review.run('save', (pace) =>
-      cuadra.importCsv.commit(ws, accountId, { ...base, rows: [...rows], fileTotals: rowTotals(rows, () => true) }, {
-        include: [...include], fill: [...include], taxes, fileName: source.name, ...(source.kind === 'table' && mapped.ok ? { mapping: withAccounts(mapped.mapping, accountMap) } : {}), ...pace,
-      }),
-    );
+    if (reading === null) return;
+    const { review: { rows, include } } = reading;
+    const out = await review.run('save', (pace) => bring(cuadra, ws, reading, { taxes: withTaxes && taxes, ...pace }));
     if (out === null) return;
+    forgetShared();
     const totals = rowTotals(rows, (r) => include.has(r.index));
     const matches = new Map(rows.flatMap((r) => (r.match == null ? [] : [[r.index, r.match] as const])));
     setBrought({
@@ -194,7 +242,7 @@ function Bring({ accounts, fields, currency }: { accounts: readonly AccountWithB
     try {
       const sheetRows = source.sheets.find((s) => s.sheet === source.sheet);
       const { value } = await cuadra.reconciliation.start({
-        accountId,
+        accountId: account,
         fileName: source.name,
         source: sheetRows !== undefined ? { kind: 'rows', rows: sheetRows.data } : { kind: 'bytes', bytes: new Uint8Array(await source.file.arrayBuffer()) },
       });
@@ -218,13 +266,27 @@ function Bring({ accounts, fields, currency }: { accounts: readonly AccountWithB
   if (brought !== null) return <Outcome brought={brought} onAgain={reset} />;
 
   const labels = { archivo: t('import.step.file'), revisar: t('import.step.review') };
-  if (task.step === 'archivo')
+  // En cualquier paso: con una lectura a medias no se empieza otra.
+  if (busy !== null)
     return (
-      <TaskFrame
-        task={task}
-        labels={labels}
-        {...(text.trim() === '' ? {} : { primary: { label: t('import.text.read'), onSelect: () => take(readText(ctx, text, t('import.text.name'))) } })}
-      >
+      <TaskFrame task={task} labels={labels} secondary={<Button size="lg" onClick={review.cancel}>{t('import.cancel')}</Button>}>
+        <Busy busy={busy} />
+      </TaskFrame>
+    );
+  if (task.step === 'archivo') {
+    const readIt = () => take(readText(ctx, text, t('import.text.name')));
+    // La lista que ya está abierta no se vuelve a leer: se sigue donde se estaba.
+    const fresh = text.trim() !== '' && !(source?.kind === 'text' && source.text === text);
+    // Mientras se abre un archivo no se sigue ni se lee otra cosa: lo que llegue lo sustituiría.
+    const foot = opening
+      ? {}
+      : open !== null
+        ? { primary: { label: t('import.resume'), onSelect: () => task.go('revisar') }, ...(fresh ? { secondary: <Button size="lg" onClick={readIt}>{t('import.text.read')}</Button> } : {}) }
+        : fresh
+          ? { primary: { label: t('import.text.read'), onSelect: readIt } }
+          : {};
+    return (
+      <TaskFrame task={task} labels={labels} {...foot}>
         {book === null ? null : (
           <Banner
             title={t(book.review ? 'import.book.review' : 'import.book.title')}
@@ -241,13 +303,14 @@ function Bring({ accounts, fields, currency }: { accounts: readonly AccountWithB
         <FileStep workspaceId={ws} text={text} onText={setText} onFile={(f) => void openFile(f)} reading={opening} failure={failure} />
       </TaskFrame>
     );
+  }
 
   const aside = (
     <div className="imp-aside">
       {reading === null ? null : <Totals reading={reading} currency={currency} />}
       <div className="imp-aside__set">
         <Field label={t('import.account')}>
-          <AccountPicker accounts={accounts} value={accountId} onChange={chooseAccount} />
+          <AccountPicker accounts={accounts} value={account} onChange={(id) => void chooseAccount(id)} />
         </Field>
         {source?.kind === 'table' && source.sheets.length > 1 ? (
           <Field label={t('import.sheet')}>
@@ -266,19 +329,13 @@ function Bring({ accounts, fields, currency }: { accounts: readonly AccountWithB
       </div>
     </div>
   );
-  const columns = source?.kind === 'table' ? <Columns raw={source.raw} fields={fields} targets={targets} options={options} missing={mapped.ok ? [] : mapped.missing} onChange={setColumns} /> : null;
+  const columns = open?.source.kind === 'table' ? <Columns raw={open.source.raw} fields={fields} targets={open.targets} options={open.options} missing={mapped.ok ? [] : mapped.missing} onChange={setColumns} /> : null;
 
-  if (busy !== null)
-    return (
-      <TaskFrame task={task} labels={labels} secondary={<Button size="lg" onClick={review.cancel}>{t('import.cancel')}</Button>}>
-        <Busy busy={busy} />
-      </TaskFrame>
-    );
   // No se entendió qué es cada columna: se pregunta aquí mismo.
   if (reading === null)
     return (
-      <TaskFrame task={task} labels={labels} aside={aside} primary={{ label: t('import.columns.read'), onSelect: () => mapped.ok && readColumns() }}>
-        {columns}
+      <TaskFrame task={task} labels={labels} aside={aside} primary={{ label: t('import.columns.read'), onSelect: readColumns }}>
+        {open === null ? <Skeleton rows={6} /> : columns}
       </TaskFrame>
     );
 
@@ -295,7 +352,7 @@ function Bring({ accounts, fields, currency }: { accounts: readonly AccountWithB
       ) : canReconcile ? (
         <Banner action={<Button onClick={() => void reconcile()}>{t('import.statement.go')}</Button>}>{t('import.statement')}</Banner>
       ) : null}
-      <Doubts preview={base} review={now} taxes={taxes} onTaxes={setTaxes} onShow={setShowing} onDecide={decide} onAccount={nameAccount} />
+      <Doubts preview={base} review={now} unlisted={source?.kind === 'table' ? source.unlisted : 0} taxes={withTaxes ? taxes : null} onTaxes={setTaxes} onShow={setShowing} onDecide={decide} onAccount={nameAccount} />
       {showing === 'all' ? null : (
         <div>
           <Chip variant="filter" onRemove={() => setShowing('all')}>
@@ -306,10 +363,10 @@ function Bring({ accounts, fields, currency }: { accounts: readonly AccountWithB
       {rows.length === 0 ? (
         showing === 'all' ? <EmptyState variant="no-results" message={t(earlier === null ? 'import.nothing' : 'import.nothing.known')} /> : <EmptyState variant="no-results" message={t('import.showing.none')} action={<Button onClick={() => setShowing('all')}>{t('import.showing.all')}</Button>} />
       ) : (
-        <Rows key={JSON.stringify(showing).slice(0, 80)} rows={rows} include={now.include} fields={fields} accounts={accounts} currency={currency} accountId={accountId} onOpen={(r) => setOpenRow(r.index)} onInclude={(r, on) => review.decide({ do: 'include', rows: [r.index], on })} />
+        <Rows key={JSON.stringify(showing).slice(0, 80)} rows={rows} include={now.include} fields={fields} accounts={accounts} currency={currency} accountId={account} onOpen={(r) => setOpenRow(r.index)} onInclude={(r, on) => review.decide({ do: 'include', rows: [r.index], on })} />
       )}
       <RowSheet row={selected} review={now} fields={fields} headers={source?.kind === 'table' ? source.raw.headers : []} onDecide={decide} onClose={() => setOpenRow(null)} />
-      <Sheet open={columnsOpen} onClose={() => setColumnsOpen(false)} title={t('import.columns')} footer={<Button variant="primary" size="lg" fullWidth onClick={() => mapped.ok && readColumns()}>{t('import.columns.read')}</Button>}>
+      <Sheet open={columnsOpen} onClose={() => setColumnsOpen(false)} title={t('import.columns')} footer={<Button variant="primary" size="lg" fullWidth onClick={readColumns}>{t('import.columns.read')}</Button>}>
         {columns}
       </Sheet>
     </TaskFrame>

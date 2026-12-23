@@ -1,24 +1,21 @@
-// Leer y revisar: cada lectura se puede cancelar, y las decisiones se guardan como lista para poder deshacer la última o
+// Leer y revisar: cada lectura se puede cancelar, y las decisiones se guardan como lista para poder deshacer una o
 // repetirlas si hay que volver a leer (al decir qué cuenta es «Popular», por ejemplo).
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useCuadra } from '../../app/data/CuadraProvider';
-import { decide, startReview, wasCancelled, type ColumnMapping, type Decision, type Field, type Id, type ImportPreview, type Progress, type Review } from '../../core';
-import type { Source } from './source';
-
-interface Reading {
-  base: ImportPreview;
-  log: readonly Decision[];
-  review: Review;
-}
+import { wasCancelled, type ColumnMapping, type Decision, type Field, type Id, type Progress } from '../../core';
+import { decided, readingOf, undone, type Reading } from './logic';
+import { previewOf, type Source } from './source';
 
 export interface UseReview {
   reading: Reading | null;
   /** Leyendo o guardando; con cuánto va si se sabe. */
   busy: { what: 'read' | 'save'; progress: Progress | null } | null;
-  read(source: Source, mapping: ColumnMapping | null, accountId: Id, keep: boolean): Promise<'done' | 'cancelled' | 'failed'>;
+  /** Si se cancela o falla, sigue lo que ya había. */
+  read(source: Source, mapping: ColumnMapping | null, accountId: Id): Promise<'done' | 'cancelled' | 'failed'>;
   decide(...ds: Decision[]): void;
-  /** Quita las últimas `n` decisiones. */
-  undo(n: number): void;
+  undo(ds: readonly Decision[]): void;
+  /** Vuelve a una lectura que se había dejado. */
+  restore(reading: Reading): void;
   /** Algo largo que informa de su avance y se puede cancelar. */
   run<T>(what: 'read' | 'save', job: (pace: { onProgress: (p: Progress) => void; signal: AbortSignal }) => Promise<T>): Promise<T | null>;
   cancel(): void;
@@ -61,31 +58,25 @@ export function useReview(workspaceId: Id, fields: readonly Field[], onError: (e
       cancel();
       setReading(null);
     },
-    async read(source, mapping, accountId, keep) {
+    async read(source, mapping, accountId) {
       let failed = false;
       const base = await run('read', async (pace) => {
         try {
-          return source.kind === 'text'
-            ? await cuadra.importCsv.previewText(workspaceId, accountId, source.text, pace)
-            : mapping === null ? null : await cuadra.importCsv.preview(workspaceId, accountId, source.raw, mapping, pace);
+          return await previewOf(cuadra, workspaceId, accountId, source, mapping, pace);
         } catch (error) {
           failed = !wasCancelled(error);
           throw error;
         }
       });
       if (base === null) return failed ? 'failed' : 'cancelled';
-      setReading((was) => {
-        const log = keep ? (was?.log ?? []) : [];
-        return { base, log, review: log.reduce((r, d) => decide(r, d, fields), startReview(base)) };
-      });
+      setReading((was) => readingOf(was, { source, mapping, accountId, base }, fields));
       return 'done';
     },
-    decide: (...ds) => setReading((was) => was && { ...was, log: [...was.log, ...ds], review: ds.reduce((r, d) => decide(r, d, fields), was.review) }),
-    undo: (n) =>
-      setReading((was) => {
-        if (was === null) return was;
-        const log = was.log.slice(0, Math.max(0, was.log.length - n));
-        return { ...was, log, review: log.reduce((r, d) => decide(r, d, fields), startReview(was.base)) };
-      }),
+    decide: (...ds) => setReading((was) => was && decided(was, ds, fields)),
+    undo: (ds) => setReading((was) => was && undone(was, ds, fields)),
+    restore: (was) => {
+      cancel();
+      setReading(was);
+    },
   };
 }

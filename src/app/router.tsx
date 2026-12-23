@@ -12,7 +12,7 @@ import { PageFailed } from './shell/PageFailed';
 import { RootShell } from './shell/RootShell';
 import { WorkspaceStatus } from './shell/WorkspaceStatus';
 import { leaveFile } from './state/openedFile';
-import { collectShared, looksLikeList, SHARE_PATH, trimSharedText } from './state/sharedText';
+import { collectShared, looksLikeList, SHARE_PATH, trimSharedText, type ShareFailure } from './state/sharedText';
 import { useUiStore } from './state/uiStore';
 
 /** Falló el propio marco: no hay navegación que conservar. */
@@ -59,6 +59,8 @@ function ShortcutRedirect() {
   return <Navigate to={`/e/${last}/nuevo?tipo=${encodeURIComponent(tipo ?? 'entrada')}`} replace />;
 }
 
+const SHARE_FAILED: Record<ShareFailure, string> = { read: 'common.shared.failed', long: 'common.shared.long', big: 'common.shared.big' };
+
 /**
  * Lo compartido desde otra app, cuando ya se quitó la contraseña: un archivo o una lista van a Traer, y una frase a
  * «Nuevo». Sin ningún espacio todavía, un respaldo se restaura y lo demás espera a que se cree el primero.
@@ -76,7 +78,7 @@ function SharedRedirect() {
       const home = last === null ? '/' : `/e/${last}`;
       if (shared === null) return setTo(home);
       if ('failed' in shared) {
-        pushToast({ message: 'common.shared.failed', tone: 'warn' });
+        pushToast({ message: SHARE_FAILED[shared.failed], tone: 'warn' });
         return setTo(home);
       }
       if ('file' in shared) {

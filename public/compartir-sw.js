@@ -14,11 +14,12 @@ async function receiveShared(request) {
   const back = (result) => Response.redirect(`${self.registration.scope}?compartido=${result}`, 303);
   try {
     const form = await request.formData();
-    const files = form.getAll('archivos').filter((f) => typeof f !== 'string' && f.size > 0);
+    const files = form.getAll('archivos').filter((f) => typeof f !== 'string' && (f.size > 0 || f.name !== ''));
     const text = ['texto', 'titulo'].map((name) => form.get(name)).find((v) => typeof v === 'string' && v.trim() !== '');
-    const [file] = files;
+    // Uno con algo antes que uno vacío. Vacío y solo también se entrega: Traer dice que no trae nada.
+    const file = files.find((f) => f.size > 0) ?? (text === undefined ? files[0] : undefined);
     if (file === undefined && text === undefined) return back('nada');
-    if (file !== undefined && file.size > MAX_FILE) return back('no');
+    if (file !== undefined && file.size > MAX_FILE) return back('grande');
     await caches.delete(SHARED_CACHE);
     const cache = await caches.open(SHARED_CACHE);
     const headers = { 'content-type': (file === undefined ? '' : file.type) || 'application/octet-stream', 'x-nombre': file === undefined ? '' : encodeURIComponent(file.name), 'x-mas': String(Math.max(0, files.length - 1)) };

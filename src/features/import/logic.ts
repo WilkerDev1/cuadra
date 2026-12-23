@@ -1,5 +1,7 @@
-// Lo que la pantalla de traer calcula sin React: qué es cada columna y las filas puestas por días. Se prueba en logic.test.ts.
-import type { Cell, ColumnMapping, DateFormat, Direction, Doubt, ImportPreviewRow, IsoDate, RawTable, Review } from '../../core';
+// Lo que la pantalla de traer calcula sin React: qué es cada columna, lo que se está revisando y las filas por días. Se
+// prueba en logic.test.ts.
+import { decide, startReview, type Cell, type ColumnMapping, type DateFormat, type Decision, type Direction, type Doubt, type Field, type Id, type ImportPreview, type ImportPreviewRow, type IsoDate, type RawTable, type Review } from '../../core';
+import type { Source } from './source';
 
 // ── Qué es cada columna ─────────────────────────────────────────────────────────────
 
@@ -82,6 +84,34 @@ export function mappingFromTargets(targets: readonly Target[], opts: MapOptions)
     if (column !== undefined) mapping[key] = { column };
   }
   return { ok: true, mapping };
+}
+
+// ── Lo que se está revisando ────────────────────────────────────────────────────────
+
+/** Lo leído y con qué se leyó, para que lo que se enseña sea lo que se guarda, y las decisiones tomadas sobre ello. */
+export interface Reading {
+  source: Source;
+  mapping: ColumnMapping | null;
+  accountId: Id;
+  base: ImportPreview;
+  log: readonly Decision[];
+  review: Review;
+}
+
+const replay = (base: ImportPreview, log: readonly Decision[], fields: readonly Field[]): Review => log.reduce((r, d) => decide(r, d, fields), startReview(base));
+
+/** Releer lo mismo (otra cuenta, otras columnas) conserva lo corregido, fila por fila; otra cosa empieza de cero. */
+export function readingOf(was: Reading | null, read: Omit<Reading, 'log' | 'review'>, fields: readonly Field[]): Reading {
+  const log = was?.source === read.source ? was.log : [];
+  return { ...read, log, review: replay(read.base, log, fields) };
+}
+
+export const decided = (r: Reading, ds: readonly Decision[], fields: readonly Field[]): Reading => ({ ...r, log: [...r.log, ...ds], review: ds.reduce((now, d) => decide(now, d, fields), r.review) });
+
+/** Deshace esas decisiones, aunque después se hayan tomado otras. */
+export function undone(r: Reading, ds: readonly Decision[], fields: readonly Field[]): Reading {
+  const log = r.log.filter((d) => !ds.includes(d));
+  return { ...r, log, review: replay(r.base, log, fields) };
 }
 
 // ── Celdas ───────────────────────────────────────────────────────────────────────────

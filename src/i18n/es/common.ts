@@ -206,6 +206,8 @@ export default {
   'common.released.body': 'Esta pestaña soltó el libro para que la otra pudiera usarlo. Tus datos están a salvo.',
   'common.released.action': 'Usar aquí',
   'common.shared.failed': 'No se pudo recibir lo que compartiste. Elige el archivo desde Traer datos.',
+  'common.shared.long': 'Ese texto es demasiado largo para recibirlo entero. Compártelo como archivo.',
+  'common.shared.big': 'Ese archivo pasa de 200 MB y no se puede recibir.',
   'common.shared.first': 'Cuadra abre los archivos de uno en uno. Este es {name}.',
   'common.storage.memoryOnly.title': 'Los datos no se guardarán',
   'common.storage.memoryOnly.body':

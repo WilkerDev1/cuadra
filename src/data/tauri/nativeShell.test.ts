@@ -45,10 +45,11 @@ describe('nativeShell', () => {
     const seen: string[] = [];
     shell.onSharedText((text) => seen.push(text));
     target.dispatchEvent(new Event(SHARED_EVENT));
-    expect(seen).toEqual(['pagué 500 de luz']);
+    // Sin recortar: quien lo recibe mide el texto entero y lo recorta él.
+    expect(seen).toEqual(['  pagué 500 de luz ']);
     pending = 'otro';
     target.dispatchEvent(new Event(SHARED_EVENT));
-    expect(seen).toEqual(['pagué 500 de luz', 'otro']);
+    expect(seen).toEqual(['  pagué 500 de luz ', 'otro']);
 
     shell.haptic?.('stamp');
     expect(bridge.haptic).toHaveBeenCalledExactlyOnceWith('stamp');
@@ -77,11 +78,11 @@ describe('nativeShell', () => {
       dropSharedFile: vi.fn(),
     };
     const shell = createNativeShell({ bridge, target, app: fakeApp().load });
-    const seen: Array<File | null> = [];
+    const seen: Array<File | 'big' | null> = [];
     shell.onSharedFile((file) => seen.push(file));
     await vi.waitFor(() => expect(seen).toHaveLength(1));
     expect(seen[0]).toMatchObject({ name: 'ventas.xlsx', type: 'application/x', size: 700 });
-    expect(new Uint8Array(await seen[0]!.arrayBuffer())).toEqual(bytes);
+    expect(new Uint8Array(await (seen[0] as File).arrayBuffer())).toEqual(bytes);
     expect(bridge.dropSharedFile).toHaveBeenCalledOnce();
     info = JSON.stringify({ name: 'x', type: '', size: -1 });
     target.dispatchEvent(new Event(SHARED_EVENT));
@@ -92,5 +93,11 @@ describe('nativeShell', () => {
     target.dispatchEvent(new Event(SHARED_EVENT));
     await vi.waitFor(() => expect(seen).toHaveLength(3));
     expect(seen[2]).toBeNull();
+    // Enorme: Android no lo copió, y se sabe por qué.
+    info = JSON.stringify({ name: 'x', type: '', size: -2 });
+    target.dispatchEvent(new Event(SHARED_EVENT));
+    await vi.waitFor(() => expect(seen).toHaveLength(4));
+    expect(seen[3]).toBe('big');
+    expect(bridge.dropSharedFile).toHaveBeenCalledTimes(4);
   });
 });

@@ -1,13 +1,15 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import writeXlsx from 'write-excel-file/node';
+import { readFileSync } from 'node:fs';
 import { mkdtemp, readFile as readDisk, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { sheetsToXlsxBlob } from '../../app/data/sheets';
-import { reportToSheets, transactionsToSheet, type ColumnMapping, type ImportPreviewRow } from '../../core';
+import { reportToSheets, transactionsToSheet, type ColumnMapping, type Decision, type ImportPreview, type ImportPreviewRow } from '../../core';
 import { createTestCuadra, type TestCuadra } from '../../test/harness';
-import { assignTarget, byDay, shownCell, mappingFromTargets, optionsOf, targetsFromMapping, type Target } from './logic';
-import { readFile, readText, type ReadContext } from './source';
+import { feature } from './index';
+import { assignTarget, byDay, decided, mappingFromTargets, optionsOf, readingOf, shownCell, targetsFromMapping, undone, type Target } from './logic';
+import { bring, MAX_IMPORT_ROWS, pickSheet, previewOf, readFile, readText, type ReadContext, type Source } from './source';
 
 describe('qué es cada columna', () => {
   it('un destino está en una sola columna, y el monto suelta a Entra y Sale', () => {
@@ -53,6 +55,39 @@ it('por días, lo último primero; suma solo lo que entra', () => {
   ]);
 });
 
+describe('lo que se está revisando', () => {
+  const rows = [row(0, '2026-06-01'), row(1, '2026-06-03')];
+  const base = { rows } as unknown as ImportPreview;
+  const source: Source = { kind: 'text', name: 'Lista', text: 'x' };
+  const read = { source, mapping: null, accountId: 'banco', base };
+  const change: Decision = { do: 'change', rows: [0, 1], change: { kind: 'income' } };
+  const out: Decision = { do: 'include', rows: [0], on: false };
+  const state = (r: ReturnType<typeof readingOf>) => ({ kinds: r.review.rows.map((x) => x.draft?.kind), include: [...r.review.include] });
+
+  it('deshacer un aviso deshace ese, aunque después se decidiera otra cosa', () => {
+    const r = decided(decided(readingOf(null, read, []), [change], []), [out], []);
+    expect(state(undone(r, [change], []))).toEqual({ kinds: ['expense', 'expense'], include: [1] });
+  });
+
+  it.each([
+    ['otra cuenta u otras columnas del mismo archivo conservan lo corregido', source, { kinds: ['income', 'income'], include: [1] }],
+    ['otro archivo u otra hoja empiezan de cero', { ...source }, { kinds: ['expense', 'expense'], include: [0, 1] }],
+  ])('%s', (_, next, expected) => {
+    const was = decided(readingOf(null, read, []), [change, out], []);
+    const again = readingOf(was, { ...read, source: next, accountId: 'caja' }, []);
+    expect(again.accountId).toBe('caja');
+    expect(state(again)).toEqual(expected);
+  });
+});
+
+it('lo que se queda fuera no se atenúa: el texto quedaría por debajo del contraste', () => {
+  expect(readFileSync('src/features/import/import.css', 'utf8')).not.toMatch(/opacity\s*:/);
+});
+
+it('la pantalla pregunta por el módulo de impuestos', () => {
+  expect(feature.uses).toContain('taxes');
+});
+
 describe('reconocer lo que llega', () => {
   let h: TestCuadra;
   let ctx: ReadContext;
@@ -69,6 +104,123 @@ describe('reconocer lo que llega', () => {
     await rm(dir, { recursive: true });
   });
   const file = (name: string, content: string | Uint8Array<ArrayBuffer>, type = '') => new File([content], name, { type });
+  /** El estado de una cuenta dentro de un OFX: [monto, concepto] por línea. */
+  const statement = (currency: string, id: string, lines: Array<[string, string]>) =>
+    `<STMTTRNRS><STMTRS><CURDEF>${currency}<BANKACCTFROM><ACCTID>${id}</BANKACCTFROM><BANKTRANLIST>${lines
+      .map(([amount, name], i) => `<STMTTRN><DTPOSTED>2026060${i + 1}<TRNAMT>${amount}<FITID>${id}-${i}<NAME>${name}</STMTTRN>`)
+      .join('')}</BANKTRANLIST><LEDGERBAL><BALAMT>-100.00<DTASOF>20260610</LEDGERBAL></STMTRS></STMTTRNRS>`;
+  const ofx = (...parts: string[]) => `OFXHEADER:100\nDATA:OFXSGML\n\n<OFX><BANKMSGSRSV1>${parts.join('')}</BANKMSGSRSV1></OFX>`;
+  const tableOf = async (name: string, content: string) => {
+    const result = await readFile(ctx, file(name, content));
+    if (!result.ok || result.source.kind !== 'table') throw new Error('no se leyó como tabla');
+    return result.source;
+  };
+  /** Las columnas como las pone la pantalla al abrir. */
+  const mappingOf = (source: Awaited<ReturnType<typeof tableOf>>, accountMap?: Record<string, string>): ColumnMapping => {
+    const result = mappingFromTargets(targetsFromMapping(source.raw.headers.length, source.suggested), optionsOf(source.suggested));
+    if (!result.ok) throw new Error(`faltan columnas: ${result.missing.join()}`);
+    return accountMap === undefined ? result.mapping : { ...result.mapping, accountMap };
+  };
+  const workspaceId = async () => (await ctx.cuadra.accounts.get(ctx.accountId)).workspaceId;
+  const inBook = async () => (await ctx.cuadra.queries.listTransactions(await workspaceId(), { filter: {} })).items.map((t) => [t.accountId, t.description]).sort();
+
+  it.each([
+    ['con contraseña', 'cuentas.xlsx', new Uint8Array([0xd0, 0xcf, 0x11, 0xe0]), 'password'],
+    ['antiguo', 'viejo.xls', new Uint8Array([0xd0, 0xcf, 0x11, 0xe0]), 'xls'],
+    ['vacío', 'nada.csv', '', 'empty'],
+  ])('un archivo %s se dice como lo que es', async (_, name, content, reason) => {
+    expect(await readFile(ctx, file(name, content))).toEqual({ ok: false, reason });
+  });
+
+  it.each([
+    ['demasiado grande', () => `OFXHEADER:100\n<OFX>${' '.repeat(12_100_000)}</OFX>`, 'too_large'],
+    ['de inversiones', () => '!Type:Invst\nD01/06/2026\nT-10\n^\n', 'investment'],
+    ['sin movimientos', () => ofx(), 'no_lines'],
+  ])('un archivo del banco %s dice por qué no se puede leer', async (_, content, reason) => {
+    expect(await readFile(ctx, file('banco.ofx', content()))).toMatchObject({ ok: false, reason: { code: 'statement_file_invalid', details: { reason } } });
+  });
+
+  it('un extracto ya conciliado dice que ya lo está', async () => {
+    const content = ofx(statement('DOP', '1', [['-100.00', 'SUPER']]));
+    const { reconciliation } = ctx.cuadra;
+    const { value } = await reconciliation.start({ accountId: ctx.accountId, source: { kind: 'bytes', bytes: new TextEncoder().encode(content) } });
+    await reconciliation.record(value.statement.id, [{ lineId: value.lines[0]!.id }]);
+    await reconciliation.finish(value.statement.id);
+    expect(await readFile(ctx, file('banco.ofx', content))).toMatchObject({ ok: false, reason: { details: { reason: 'already_imported' } } });
+  });
+
+  it('un extracto en otra moneda no entra con las mismas cifras', async () => {
+    expect(await readFile(ctx, file('usd.ofx', ofx(statement('USD', '1', [['-100.00', 'HOTEL MIAMI']]))))).toMatchObject({
+      ok: false, reason: { details: { reason: 'currency', currency: 'USD', expected: 'DOP' } },
+    });
+  });
+
+  it('de varias cuentas, las líneas en otra moneda y las ilegibles se enseñan fuera y no se traen', async () => {
+    const source = await tableOf('banco.ofx', ofx(statement('DOP', '1', [['-100.00', 'SUPER'], ['abc', 'RARO']]), statement('USD', '2', [['-40.00', 'HOTEL MIAMI']])));
+    const mapping = mappingOf(source, { '1': ctx.accountId });
+    const ws = await workspaceId();
+    const base = await previewOf(ctx.cuadra, ws, ctx.accountId, source, mapping);
+    expect(base.rows.map((r) => [r.index, r.status, r.issues[0] ?? '', r.draft?.description ?? r.raw[1]])).toEqual([
+      [0, 'ok', '', 'SUPER'],
+      [1, 'error', 'not_a_number', '20260602 abc RARO'],
+      [2, 'error', 'foreign_currency', 'HOTEL MIAMI'],
+    ]);
+    const reading = readingOf(null, { source, mapping, accountId: ctx.accountId, base }, ctx.fields);
+    const { value } = await bring(ctx.cuadra, ws, reading, { taxes: false });
+    expect(value).toMatchObject({ imported: 1, skipped: 2 });
+    expect(await inBook()).toEqual([[ctx.accountId, 'SUPER']]);
+  });
+
+  it('con la segunda cuenta recordada, cada cuenta del archivo entra una vez', async () => {
+    const content = ofx(statement('DOP', '1', [['-100.00', 'SUPER']]), statement('DOP', '2', [['-40.00', 'PAN']]));
+    const { reconciliation } = ctx.cuadra;
+    const { value } = await reconciliation.start({ accountId: ctx.accountId, index: 1, source: { kind: 'bytes', bytes: new TextEncoder().encode(content) } });
+    await reconciliation.discard(value.statement.id);
+    expect((await tableOf('banco.ofx', content)).raw.rows.map((r) => r[1])).toEqual(['SUPER', 'PAN']);
+  });
+
+  it('se guarda en la cuenta con la que se leyó y con sus columnas', async () => {
+    const source = await tableOf('gastos.csv', 'Fecha,Concepto,Monto\n01/06/2026,Gasolina,-500\n02/06/2026,Luz,-900\n');
+    const [, other] = await ctx.cuadra.accounts.list(await workspaceId());
+    const mapping = mappingOf(source);
+    const ws = await workspaceId();
+    const base = await previewOf(ctx.cuadra, ws, other!.id, source, mapping);
+    await bring(ctx.cuadra, ws, readingOf(null, { source, mapping, accountId: other!.id, base }, ctx.fields), { taxes: false });
+    expect(await inBook()).toEqual([[other!.id, 'Gasolina'], [other!.id, 'Luz']]);
+  });
+
+  it('una portada sin filas ni se abre ni se ofrece, aunque ninguna hoja se entienda entera', () => {
+    const sheets = [{ sheet: 'Portada', data: [['Gastos 2026']] }, { sheet: 'Datos', data: [['Concepto', 'Monto'], ['Pan', -50], ['Luz', -90]] }, { sheet: 'Resumen', data: [['Total del año']] }];
+    for (const wanted of [undefined, 'Resumen']) {
+      expect(pickSheet(ctx, sheets, null, 'libro', wanted)).toMatchObject({ ok: true, source: { sheet: 'Datos', sheets: [{ sheet: 'Datos' }] } });
+    }
+  });
+
+  const huge = () => `Fecha,Concepto,Monto\n${'01/06/2026,Pan,-50\n'.repeat(MAX_IMPORT_ROWS + 100)}`;
+
+  it.each([
+    ['un CSV', () => readFile(ctx, file('todo.csv', huge()))],
+    ['un texto pegado', async () => readText(ctx, huge(), 'Lista')],
+    ['un Excel', async () => pickSheet(ctx, [{ sheet: 'Todo', data: Array.from({ length: MAX_IMPORT_ROWS + 100 }, () => ['Pan']) }], null, 'libro')],
+  ])('%s enorme se rechaza sin analizarlo', async (_, run) => {
+    const { importCsv } = ctx.cuadra;
+    const spies = (['parse', 'pastedTable', 'fromRows', 'suggestMapping'] as const).map((name) => vi.spyOn(importCsv, name));
+    expect(await run()).toEqual({ ok: false, reason: 'tooMany' });
+    for (const spy of spies) expect(spy).not.toHaveBeenCalled();
+  });
+
+  it('el tope es de filas: justo en él entra y una más no', async () => {
+    const csv = (n: number) => `Fecha,Concepto,Monto\n${'01/06/2026,Pan,-50\n'.repeat(n)}`;
+    expect(await readFile(ctx, file('a.csv', csv(MAX_IMPORT_ROWS)))).toMatchObject({ ok: true });
+    expect(await readFile(ctx, file('b.csv', csv(MAX_IMPORT_ROWS + 1)))).toEqual({ ok: false, reason: 'tooMany' });
+  });
+
+  it('un CSV se analiza una sola vez', async () => {
+    const { importCsv } = ctx.cuadra;
+    const [parse, pasted, suggest] = [vi.spyOn(importCsv, 'parse'), vi.spyOn(importCsv, 'pastedTable'), vi.spyOn(importCsv, 'suggestMapping')];
+    await tableOf('gastos.csv', 'Fecha,Concepto,Monto\n01/06/2026,Pan,-50\n');
+    expect([parse.mock.calls.length, pasted.mock.calls.length, suggest.mock.calls.length]).toEqual([1, 0, 1]);
+  });
 
   it('una lista escrita y una tabla pegada', () => {
     expect(readText(ctx, '3 junio gasolina 1,500\nAna me pagó 2,000', 'Lista')).toMatchObject({ ok: true, source: { kind: 'text' } });

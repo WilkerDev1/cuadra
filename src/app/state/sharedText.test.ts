@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it } from 'vitest';
 import { MAX_TEXT } from '../../core/quicktext/limits';
-import { clearSharedText, collectShared, deliverSharedFile, deliverSharedText, looksLikeList, peekSharedText, receiveSharedText, SHARED_CACHE, trimSharedText } from './sharedText';
+import { clearSharedText, collectShared, deliverSharedFile, deliverSharedText, looksLikeList, MAX_SHARED_TEXT, peekSharedText, receiveSharedText, SHARED_CACHE, trimSharedText } from './sharedText';
 
 function fakeWindow(href: string, broken = false) {
   const data = new Map<string, string>();
@@ -66,7 +66,7 @@ describe('texto compartido', () => {
 });
 
 /** El service worker de verdad, con una caché de mentira. */
-function worker(broken = false) {
+function worker(broken = false, maxFile?: number) {
   const boxes = new Map<string, Map<string, Response>>();
   const caches = {
     has: async (name: string) => boxes.has(name),
@@ -84,10 +84,12 @@ function worker(broken = false) {
   } as unknown as CacheStorage;
   let listener: (event: unknown) => void = () => undefined;
   const self = { registration: { scope: 'https://x.test/app/' }, addEventListener: (_: string, fn: typeof listener) => void (listener = fn) };
-  new Function('self', 'caches', readFileSync('public/compartir-sw.js', 'utf8'))(self, caches);
-  const send = async (url: string, init: RequestInit) => {
+  const code = readFileSync('public/compartir-sw.js', 'utf8');
+  // El tope real son 200 MB: para probarlo se baja.
+  new Function('self', 'caches', maxFile === undefined ? code : code.replace('200 * 1024 * 1024', String(maxFile)))(self, caches);
+  const send = async (url: string, init: RequestInit, request: unknown = new Request(url, init)) => {
     let answer: Promise<Response> | undefined;
-    listener({ request: new Request(url, init), respondWith: (r: Promise<Response>) => void (answer = r) });
+    listener({ request, respondWith: (r: Promise<Response>) => void (answer = r) });
     return answer === undefined ? null : (await answer).headers.get('location');
   };
   const share = (parts: Record<string, string | File | File[]>) => {
@@ -122,7 +124,7 @@ describe('lo compartido por POST', () => {
   it('si no se pudo guardar, se dice; sin nada, se abre la app y ya', async () => {
     const f = fakeWindow((await worker(true).share({ texto: 'luz 300' }))!);
     receiveSharedText(f.win);
-    expect(await collectShared(f.win)).toEqual({ failed: true });
+    expect(await collectShared(f.win)).toEqual({ failed: 'read' });
     expect(await collectShared(f.win)).toBeNull();
     const g = fakeWindow((await worker().share({ texto: ' ' }))!);
     receiveSharedText(g.win);
@@ -148,7 +150,61 @@ describe('lo compartido por POST', () => {
     expect(f.win.location.hash).toBe('/compartir');
     expect(await collectShared(f.win)).toEqual({ file: { file, more: 0 } });
     deliverSharedFile(null, f.win);
-    expect(await collectShared(f.win)).toEqual({ failed: true });
+    expect(await collectShared(f.win)).toEqual({ failed: 'read' });
+    deliverSharedFile('big', f.win);
+    expect(await collectShared(f.win)).toEqual({ failed: 'big' });
+  });
+  it.each([
+    ['solo: se entrega y Traer dice que no trae nada', { archivos: [new File([], 'vacio.csv')] }, { file: { file: { name: 'vacio.csv', size: 0 } } }],
+    ['junto a otro: gana el que trae algo', { archivos: [new File([], 'vacio.csv'), new File(['a'], 'lleno.csv')] }, { file: { file: { name: 'lleno.csv' } } }],
+    ['junto a un texto: gana el texto', { archivos: [new File([], 'vacio.csv')], texto: 'luz 300' }, { text: 'luz 300' }],
+  ])('un archivo vacío %s', async (_, parts, expected) => {
+    const sw = worker();
+    const f = fakeWindow((await sw.share(parts))!);
+    receiveSharedText(f.win, sw.caches);
+    expect(await collectShared(f.win, sw.caches)).toMatchObject(expected);
+  });
+  it('un archivo sin nombre pero con algo dentro se entrega', async () => {
+    const sw = worker();
+    // El formulario sin serializar: Node, al leer el cuerpo, convierte en texto un archivo sin nombre.
+    const form = new FormData();
+    form.append('archivos', new File(['a'], ''));
+    const url = 'https://x.test/app/compartir';
+    const f = fakeWindow((await sw.send(url, {}, { method: 'POST', url, formData: async () => form }))!);
+    receiveSharedText(f.win, sw.caches);
+    expect(await collectShared(f.win, sw.caches)).toMatchObject({ file: { file: { size: 1 } } });
+  });
+  it('un archivo por encima del tope dice que es enorme', async () => {
+    const sw = worker(false, 3);
+    const f = fakeWindow((await sw.share({ archivos: [new File(['1234'], 'todo.csv')] }))!);
+    receiveSharedText(f.win, sw.caches);
+    expect(await collectShared(f.win, sw.caches)).toEqual({ failed: 'big' });
+  });
+
+  const long = `${'3 junio gasolina 1,500\n'.repeat(30_000)}`;
+  it.each([
+    ['por POST', async () => {
+      const sw = worker();
+      const f = fakeWindow((await sw.share({ texto: long }))!);
+      receiveSharedText(f.win, sw.caches);
+      return { win: f.win, caches: sw.caches };
+    }],
+    ['en la dirección', async () => {
+      const f = fakeWindow(`https://x.test/?texto=${encodeURIComponent(long)}`);
+      receiveSharedText(f.win, worker().caches);
+      return { win: f.win, caches: worker().caches };
+    }],
+    ['desde Android', async () => {
+      const f = fakeWindow('https://x.test/');
+      deliverSharedText(long.slice(0, MAX_SHARED_TEXT + 1), f.win);
+      expect(f.win.location.hash).toBe('/compartir');
+      return { win: f.win, caches: worker().caches };
+    }],
+  ])('un texto que no cabe entero (%s) no se corta: se dice', async (_, arrive) => {
+    const { win, caches } = await arrive();
+    expect(await collectShared(win, caches)).toEqual({ failed: 'long' });
+    expect(peekSharedText(win)).toBeNull();
+    expect(await collectShared(win, caches)).toBeNull();
   });
 });
 
