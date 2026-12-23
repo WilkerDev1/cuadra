@@ -14,7 +14,7 @@ import { Button, EmptyState, Field, FieldGroup, ListItem, Select, Skeleton } fro
 import { useToday } from '../../../app/state/day';
 import { Failed } from '../components/bits';
 import { taxDefs, useTax } from '../data';
-import { sinceMonths } from '../model';
+import { sinceMonths, typeOf, typeRows } from '../model';
 import { monthText } from '../words';
 import '../taxes.css';
 
@@ -151,7 +151,7 @@ function Lists() {
   const ws = useWorkspaceId();
   const categories = useTax(taxDefs.categories(ws)).data;
   const sequences = useTax(taxDefs.sequences(ws)).data;
-  const without = (categories ?? []).filter((c) => c.active && (c.appliesTo === 'in' ? c.incomeType : c.purchaseType) === null).length;
+  const without = typeRows(categories ?? []).filter(({ c, side }) => typeOf(c, side) === null).length;
   const active = (sequences ?? []).filter((s) => s.state === 'active').length;
   const row = (path: string) => {
     const to = resolveTo('workspace', `ajustes/impuestos/${path}`, ws);

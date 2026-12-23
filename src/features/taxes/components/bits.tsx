@@ -1,13 +1,16 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
-import { ArrowLeft, Check, Copy } from 'lucide-react';
+import { ArrowLeft, Check, Copy, Lock } from 'lucide-react';
+import { Link } from 'react-router';
 import { useWorkspaceId } from '../../../app/data/hooks';
+import { resolveTo } from '../../../app/registry/links';
 import { useGo } from '../../../app/registry/navigation';
 import { useUiStore } from '../../../app/state/uiStore';
-import type { IsoDate } from '../../../core';
+import type { FiscalMonth, IsoDate } from '../../../core';
 import { useT } from '../../../i18n';
 import { formatMonthName } from '../../../i18n/format';
-import { Banner, Button, IconButton } from '../../../ui';
+import { Banner, Button, EmptyState, IconButton } from '../../../ui';
 import { taxHref } from '../data';
+import { monthText } from '../words';
 
 /** El día en grande, como en un calendario de pared. Sin día seguro, solo el mes. */
 export function DateLeaf({ date, confirmed, late = false }: { date: IsoDate; confirmed: boolean; late?: boolean }) {
@@ -58,7 +61,7 @@ export function focusBad(form: HTMLFormElement): void {
 
 /** Lo que se puede enfocar dentro, o el primer título: así se oye dónde quedó uno. */
 function landing(el: HTMLElement): HTMLElement | null {
-  if (el.matches('h1, h2, h3, button, input, select')) return el;
+  if (el.matches('[tabindex], h1, h2, h3, button, input, select')) return el;
   return el.querySelector<HTMLElement>('h1, h2, h3') ?? el.querySelector<HTMLElement>('input, select, button, a[href]');
 }
 
@@ -88,4 +91,37 @@ export function useFocusWhenLost<E extends HTMLElement>(when: unknown = null, on
     return () => timers.forEach(clearTimeout);
   }, [when, onMount]);
   return ref;
+}
+
+/** Un mes anterior al primero que se declara: no hay nada en cero que presentar, no es suyo. */
+export function Before({ since, onGo }: { since: string; onGo: () => void }) {
+  const t = useT();
+  const go = useGo();
+  const ws = useWorkspaceId();
+  const month = monthText(since);
+  return (
+    <EmptyState
+      variant="no-results"
+      message={t('taxes.before', { month })}
+      action={
+        <>
+          <Button variant="filled" onClick={onGo}>{t('taxes.before.go', { month })}</Button>
+          <Button variant="ghost" onClick={() => go(resolveTo('workspace', 'ajustes/impuestos', ws))}>{t('taxes.before.change')}</Button>
+        </>
+      }
+    />
+  );
+}
+
+/** El libro está cerrado hasta más allá del mes: se ve, pero ya no se cambia. */
+export function ClosedNote({ m }: { m: Pick<FiscalMonth, 'to' | 'closedThrough'> }) {
+  const t = useT();
+  const ws = useWorkspaceId();
+  if (m.closedThrough === null || m.to > m.closedThrough) return null;
+  return (
+    <span className="tx-closed">
+      <Lock aria-hidden="true" />
+      <Link to={resolveTo('workspace', 'cierres', ws)} viewTransition>{t('taxes.closed')}</Link>
+    </span>
+  );
 }

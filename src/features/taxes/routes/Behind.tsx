@@ -10,7 +10,7 @@ import { useT } from '../../../i18n';
 import { AmountText, Button, EmptyState, List, ListItem, SheetSave, Skeleton } from '../../../ui';
 import { Failed } from '../components/bits';
 import { taxDefs, taxHref, useFiscalMonth, useTax } from '../data';
-import { cited, isBalance, it1Ids, it1Measure, signed, withheldLabel, type Measure } from '../model';
+import { cited, dots, isBalance, it1Ids, it1Measure, signed, withheldLabel, without, type Measure } from '../model';
 import { useBoxName, useTaxWords } from '../words';
 import '../taxes.css';
 
@@ -20,7 +20,8 @@ const LINE: Record<string, string> = { '21': 'charged', '25': 'advanced', '30': 
 
 interface Row {
   key: string;
-  ref: EntityRef;
+  /** Qué abre: un movimiento o, lo anotado a mano, su hoja. */
+  to: { movement: EntityRef } | { path: string };
   title: string;
   meta: string;
   minor: Minor;
@@ -47,7 +48,9 @@ export function Component() {
   const { sheet } = m.data.vat;
   const list = box.startsWith('A') ? sheet.annex : sheet.boxes;
   const found = list.find((b) => b.box === box);
-  return found === undefined ? <Gone /> : <Box form="it1" box={found} list={list} m={m.data} docs={cited(docs.data, it1Ids(sheet, box))} measure={it1Measure(box)} />;
+  if (found === undefined) return <Gone />;
+  const ids = it1Ids(sheet, box);
+  return <Box form="it1" box={found} list={list} m={m.data} docs={cited(docs.data, ids)} measure={it1Measure(box)} card={ids.has(`card:${m.data.month}`)} />;
 }
 
 function Gone() {
@@ -60,7 +63,7 @@ function useTitle(title: string) {
   useEffect(() => setTitle(title), [setTitle, title]);
 }
 
-function Box({ form, box, list, m, docs, measure }: { form: 'it1' | 'ir17'; box: SheetBox; list: readonly SheetBox[]; m: FiscalMonth; docs: readonly FiscalDocument[]; measure: Measure }) {
+function Box({ form, box, list, m, docs, measure, card = false }: { form: 'it1' | 'ir17'; box: SheetBox; list: readonly SheetBox[]; m: FiscalMonth; docs: readonly FiscalDocument[]; measure: Measure; /** Lleva lo que retuvo la tarjeta, que no es de ningún movimiento. */ card?: boolean }) {
   const t = useT();
   const go = useGo();
   const ws = useWorkspaceId();
@@ -74,8 +77,12 @@ function Box({ form, box, list, m, docs, measure }: { form: 'it1' | 'ir17'; box:
   const rows = docs.filter((d) => d[measure] !== 0).map((d): Row => {
     const who = d.contact?.name ?? '';
     const title = who === '' ? d.description : who;
-    return { key: d.id, ref: d.ref, title, meta: [title === d.description ? null : d.description, d.number, words.date(d.date)].filter(Boolean).join(' · '), minor: signed(d, measure) };
+    return { key: d.id, to: { movement: d.ref }, title, meta: dots([who === '' ? null : without(d.description, who), d.number, words.date(d.date)]), minor: signed(d, measure) };
   });
+  if (card && m.cardWithheldMinor !== null && m.cardWithheldMinor !== 0) rows.push({ key: 'card', to: { path: taxHref(ws, 'tarjeta', m.month) }, title: t('taxes.card.title'), meta: t('taxes.card.noted'), minor: m.cardWithheldMinor });
+  // La hoja calcula sobre el total y cada comprobante por su lado: lo que sobra o falta, en su línea.
+  const off = box.amountMinor - rows.reduce((n, r) => n + r.minor, 0);
+  const rounding = rows.length > 0 && Math.abs(off) <= rows.length ? off : 0;
   return (
     <div className="tx-behind">
       <Total name={t('taxes.behind.of', { box: box.box, month: words.month(m.month) })} minor={box.amountMinor} />
@@ -87,7 +94,7 @@ function Box({ form, box, list, m, docs, measure }: { form: 'it1' | 'ir17'; box:
           })}
         </List>
       ) : (
-        <Rows rows={rows} label={name} />
+        <Rows rows={rows} label={name} rounding={rounding} />
       )}
     </div>
   );
@@ -103,7 +110,7 @@ function Total({ name, minor }: { name: string; minor: Minor }) {
   );
 }
 
-function Rows({ rows, label }: { rows: readonly Row[]; label: string }) {
+function Rows({ rows, label, rounding = 0 }: { rows: readonly Row[]; label: string; rounding?: Minor }) {
   const t = useT();
   const go = useGo();
   const ws = useWorkspaceId();
@@ -113,9 +120,11 @@ function Rows({ rows, label }: { rows: readonly Row[]; label: string }) {
   return (
     <>
       <List label={label}>
-        {rows.slice(0, shown).map((r) => (
-          <ListItem key={r.key} className="tx-row" title={r.title} meta={r.meta} trailing={<AmountText minor={r.minor} currency={currency} neutral />} href={hrefOf(hrefFor(r.ref, ws))} onOpen={() => go(hrefFor(r.ref, ws))} />
-        ))}
+        {rows.slice(0, shown).map((r) => {
+          const to = 'path' in r.to ? r.to.path : hrefFor(r.to.movement, ws);
+          return <ListItem key={r.key} className="tx-row" title={r.title} meta={r.meta} trailing={<AmountText minor={r.minor} currency={currency} neutral />} href={hrefOf(to)} onOpen={() => go(to)} />;
+        })}
+        {rounding === 0 || rows.length > shown ? null : <ListItem className="tx-row" title={t('fiscal.bridge.rounding')} trailing={<AmountText minor={rounding} currency={currency} neutral notation="sign" />} />}
       </List>
       {rows.length <= shown ? null : <Button variant="ghost" onClick={() => setShown(shown + PAGE)}>{t('taxes.more.rows', { n: rows.length - shown })}</Button>}
     </>
@@ -127,7 +136,7 @@ function Withheld({ m, side }: { m: FiscalMonth; side: 'made' | 'suffered' }) {
   const words = useTaxWords();
   const { vat, isr, vatMinor, isrMinor } = m.withheld[side];
   useTitle(t(withheldLabel(side, m.withheld[side])));
-  const rows = (list: typeof vat, name: string) => list.map((l, i): Row => ({ key: `${name}${l.ref.id}${i}`, ref: l.ref, title: l.contact?.name ?? l.description, meta: [l.contact === null ? null : l.description, words.date(l.date)].filter(Boolean).join(' · '), minor: l.amountMinor }));
+  const rows = (list: typeof vat, name: string) => list.map((l, i): Row => ({ key: `${name}${l.ref.id}${i}`, to: { movement: l.ref }, title: l.contact?.name ?? l.description, meta: dots([l.contact === null ? null : without(l.description, l.contact.name), words.date(l.date)]), minor: l.amountMinor }));
   return (
     <div className="tx-behind">
       {([['vat', vat, vatMinor], ['isr', isr, isrMinor]] as const).map(([name, list, minor]) =>
@@ -155,7 +164,12 @@ function Carried({ m }: { m: FiscalMonth }) {
       <Total name={t(`taxes.carried.${carried.from}`, { month: carried.month === null ? '' : words.month(carried.month) })} minor={carried.amountMinor} />
       {carried.confirmed ? null : <p>{t('taxes.carried.check')}</p>}
       <SheetSave>
-        <Button variant="primary" size="lg" fullWidth onClick={() => go(resolveTo('workspace', 'ajustes/impuestos', ws))}>{t('taxes.carried.fix')}</Button>
+        {carried.from === 'filed' && carried.month !== null ? (
+          // Sale de lo que se declaró: se corrige donde se anotó.
+          <Button variant="primary" size="lg" fullWidth onClick={() => go(taxHref(ws, 'presentado/it1', m.month, { de: carried.month! }))}>{t('taxes.carried.see', { month: words.month(carried.month) })}</Button>
+        ) : (
+          <Button variant="primary" size="lg" fullWidth onClick={() => go(resolveTo('workspace', 'ajustes/impuestos', ws))}>{t('taxes.carried.fix')}</Button>
+        )}
       </SheetSave>
     </div>
   );

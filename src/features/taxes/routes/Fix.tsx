@@ -9,16 +9,21 @@ import { useGo } from '../../../app/registry/navigation';
 import { useSheet } from '../../../app/registry/sheet';
 import { guessTaxId, parseVoucher, shiftMonth, suggestPurchaseType, type ContactDetail, type FiscalIssue, type FiscalMonth, type Id, type Minor, type VoucherExtra } from '../../../core';
 import { useT } from '../../../i18n';
-import { AmountText, Button, DoneMark, Field, FieldGroup, Input, List, ListItem, Meter, Select, SheetSave, Skeleton } from '../../../ui';
+import { AmountText, Button, DoneMark, EmptyState, Field, FieldGroup, Input, List, ListItem, Meter, Select, SheetSave, Skeleton } from '../../../ui';
 import { useFixes } from '../actions';
 import { Failed, useFocusWhenLost } from '../components/bits';
 import { BoxField, ForeignFields, useForeign } from '../components/VoucherData';
 import { useVoucherEntry, VoucherField } from '../components/VoucherField';
 import { obligationHref, taxDefs, taxHref, useFiscalMonth, useTax } from '../data';
-import { correctable, currentFix, fixesOf, fixKey, isForm, paperOf, subjectOf, toFile, type Fix } from '../model';
+import { correctable, currentFix, dots, fixesOf, fixKey, isForm, paperOf, subjectOf, toFile, type Fix } from '../model';
 import { VOID_CODES, useTypeOptions, useTaxWords } from '../words';
 import '../taxes.css';
 
+interface Shown {
+  keys: ReadonlySet<string>;
+  key: string | null;
+  paper: string | null;
+}
 /** Lo que frena un archivo y se corrige en los datos del comprobante. */
 const PRINTED = /^(vat_|tip_)/;
 /** Lo dejado para luego, por espacio y mes: abrir un movimiento y volver no lo olvida. */
@@ -48,19 +53,23 @@ export function Component() {
   // La cuenta es por movimiento, no por aviso: poner un comprobante puede destapar el dato que le falta, y eso es el mismo
   // que se estaba mirando. Así se sigue con él y la barra no vuelve atrás.
   const seen = useRef(new Set<string>());
-  const here = useRef<string | null>(null);
+  const before = useRef<Shown>({ keys: new Set(), key: null, paper: null });
   if (q.isError) return <Failed retry={() => void q.refetch()} />;
   if (q.data === undefined || month === undefined) return <Skeleton rows={4} />;
+  // Sin datos fiscales no se sabe qué hay que completar.
+  if (q.data.profile === null) return <NoProfile month={month} />;
   const list = fixesOf(q.data);
   for (const f of list) seen.current.add(paperOf(f));
-  const fix = currentFix(list, later, asked, here.current);
-  here.current = fix === null ? null : paperOf(fix);
+  // Si vuelve algo de otro papel es que se deshizo lo último: se va a ello, como la primera vez.
+  const came = before.current.keys.size > 0 && list.some((f) => !before.current.keys.has(fixKey(f)) && paperOf(f) !== before.current.paper);
+  const fix = currentFix(list, later, asked, came ? undefined : before.current);
+  before.current = { keys: new Set(list.map(fixKey)), key: fix === null ? null : fixKey(fix), paper: fix === null ? null : paperOf(fix) };
   const open = new Set(list.map(paperOf));
   if (fix === null) return <Finished m={q.data} left={list.length} worked={seen.current.size > open.size} again={() => { LATER.delete(place); setLater(new Set()); }} />;
   const skip = () => {
     const next = new Set([...later, fixKey(fix)]);
     LATER.set(place, next);
-    here.current = null;
+    before.current = { keys: before.current.keys, key: null, paper: null };
     setLater(next);
   };
   const waiting = list.filter((f) => later.has(fixKey(f)));
@@ -77,6 +86,13 @@ export function Component() {
       <Step key={fixKey(fix)} fix={fix} m={q.data} skip={skip} last={list.length - waiting.length === 1} />
     </div>
   );
+}
+
+function NoProfile({ month }: { month: string }) {
+  const t = useT();
+  const go = useGo();
+  const ws = useWorkspaceId();
+  return <EmptyState message={t('taxes.steps.noProfile')} action={<Button variant="filled" onClick={() => go(taxHref(ws, '', month))}>{t('taxes.settings.start')}</Button>} />;
 }
 
 function Finished({ m, left, worked, again }: { m: FiscalMonth; left: number; worked: boolean; again: () => void }) {
@@ -191,7 +207,7 @@ function Paper({ i }: { i: FiscalIssue }) {
     <div className="tx-paper">
       <p className="tx-paper__what">{subject.name}</p>
       <AmountText minor={i.totalMinor} currency={currency} size="m" neutral />
-      <p className="tx-paper__meta num">{[who, words.date(i.date), typeof number === 'string' && number !== '' && number !== subject.name ? number : null].filter(Boolean).join(' · ')}</p>
+      <p className="tx-paper__meta num">{dots([who, words.date(i.date), typeof number === 'string' && number !== '' && number !== subject.name ? number : null])}</p>
     </div>
   );
 }
@@ -330,7 +346,7 @@ function ModifiesStep({ fix, m, skip, last, voucherId }: StepProps<FiscalIssue> 
       {near.length === 0 ? null : (
         <List label={t('taxes.fix.modifies.of', { name: fix.contact?.name ?? '' })}>
           {near.map((d) => (
-            <ListItem key={d.id} title={<span className="num">{d.number}</span>} meta={[words.date(d.date), d.description].filter((x) => x !== '').join(' · ')} trailing={<AmountText minor={d.totalMinor} currency={currency} neutral />} onOpen={() => void put(d.number!)} />
+            <ListItem key={d.id} title={<span className="num">{d.number}</span>} meta={dots([words.date(d.date), d.description])} trailing={<AmountText minor={d.totalMinor} currency={currency} neutral />} onOpen={() => void put(d.number!)} />
           ))}
         </List>
       )}

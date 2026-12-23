@@ -38,6 +38,9 @@ export function Lines({ form, month }: { form: FilingForm; month: string }) {
   const when = (l: Line) => words.date(l.doc?.date ?? fileDate(l.columns[1] ?? ''));
   const voided = form === '608';
   const reason = (l: Line) => t(`invoices.void.code.${Number(l.columns[2] ?? 4)}`);
+  // Lo que ya se informó en su mes vuelve a salir por lo retenido después: se dice, para que no parezca repetido.
+  const again = (l: Line) =>
+    l.doc === null || l.doc.reportMonth >= month ? null : t('taxes.lines.again', { month: words.month(l.doc.reportMonth), amount: words.money(l.doc.vatWithheldMinor + l.doc.isrWithheldMinor) });
   const columns: TableColumn<Line>[] = voided
     ? [
         { key: 'number', header: t('taxes.col.number'), numeric: true, render: (l) => l.columns[0] },
@@ -46,7 +49,7 @@ export function Lines({ form, month }: { form: FilingForm; month: string }) {
       ]
     : [
         { key: 'date', header: t('taxes.col.date'), numeric: true, render: when },
-        { key: 'who', header: t(form === '607' ? 'taxes.col.customer' : 'taxes.col.supplier'), grow: true, render: (l) => <>{who(l)}{l.problem === null ? null : <small className="tx-warn">{l.problem}</small>}</> },
+        { key: 'who', header: t(form === '607' ? 'taxes.col.customer' : 'taxes.col.supplier'), grow: true, render: (l) => <>{who(l)}{again(l) === null ? null : <small className="tx-again">{again(l)}</small>}{l.problem === null ? null : <small className="tx-warn">{l.problem}</small>}</> },
         { key: 'number', header: t('taxes.col.number'), numeric: true, render: (l) => l.doc?.number ?? '' },
         { key: 'base', header: t('taxes.col.base'), align: 'end', numeric: true, render: (l) => (l.doc === null ? null : amount(signed(l.doc, 'baseMinor'))) },
         { key: 'vat', header: t('taxes.col.vat'), align: 'end', numeric: true, render: (l) => (l.doc === null ? null : amount(signed(l.doc, 'vatMinor'))) },
@@ -61,10 +64,10 @@ export function Lines({ form, month }: { form: FilingForm; month: string }) {
           {lines.map((l) => (
             <ListItem
               key={l.n}
-              className="tx-row"
+              className={again(l) === null ? 'tx-row' : 'tx-row tx-row--again'}
               title={who(l)}
               wrap
-              meta={voided ? `${when(l)} · ${reason(l)}` : <>{when(l)} · <span className="num">{l.doc?.number ?? t('taxes.noNumber')}</span>{l.problem === null ? null : <span className="tx-warn tx-block">{l.problem}</span>}</>}
+              meta={voided ? `${when(l)} · ${reason(l)}` : <>{when(l)} · <span className="num">{l.doc?.number ?? t('taxes.noNumber')}</span>{again(l) === null ? null : <span className="tx-again tx-block">{again(l)}</span>}{l.problem === null ? null : <span className="tx-warn tx-block">{l.problem}</span>}</>}
               {...(l.doc === null ? {} : { trailing: <AmountText minor={signed(l.doc, 'baseMinor')} currency={currency} neutral />, ...(l.doc.vatMinor === 0 ? {} : { trailingMeta: t('taxes.vatOf', { amount: words.money(signed(l.doc, 'vatMinor')) }) }) })}
               {...open(l)}
             />
@@ -73,7 +76,8 @@ export function Lines({ form, month }: { form: FilingForm; month: string }) {
       )}
       {p.count <= shown ? null : <Button variant="ghost" onClick={() => setShown(shown + PAGE)}>{t('taxes.more.rows', { n: p.count - shown })}</Button>}
       {p.text === null ? null : (
-        <Disclosure label={t('taxes.raw')} aside={p.fileName}>
+        <Disclosure label={t('taxes.raw')}>
+          <p className="tx-file num">{p.fileName}</p>
           <pre className="tx-raw" tabIndex={0}>{p.text.split('\r\n').slice(0, PAGE).join('\n')}</pre>
         </Disclosure>
       )}

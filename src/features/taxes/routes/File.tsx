@@ -5,13 +5,14 @@ import { useCuadra } from '../../../app/data/CuadraProvider';
 import { useWorkspaceId } from '../../../app/data/hooks';
 import { MoneyInput } from '../../../app/data/MoneyInput';
 import { useReversible } from '../../../app/data/useReversible';
+import { useGo } from '../../../app/registry/navigation';
 import { useSheet } from '../../../app/registry/sheet';
 import { useToday } from '../../../app/state/day';
-import type { FileInput, Filing, FiscalMonth, Minor, MonthObligation, ObligationKey } from '../../../core';
+import { OBLIGATION_KEYS, type FileInput, type Filing, type FiscalMonth, type Minor, type MonthObligation, type ObligationKey } from '../../../core';
 import { useT } from '../../../i18n';
-import { Button, DateField, DetailData, DoneMark, Field, FieldGroup, Input, SheetSave, Skeleton } from '../../../ui';
-import { Failed, focusBad } from '../components/bits';
-import { taxDefs, useFiscalMonth, useTax } from '../data';
+import { Button, DateField, DetailData, DoneMark, EmptyState, Field, FieldGroup, Input, SheetSave, Skeleton } from '../../../ui';
+import { Failed, focusBad, useFocusWhenLost } from '../components/bits';
+import { taxDefs, taxHref, useFiscalMonth, useTax } from '../data';
 import { firstOf } from '../model';
 import { useTaxWords } from '../words';
 import '../taxes.css';
@@ -24,22 +25,39 @@ export function Component() {
   const words = useTaxWords();
   const { setTitle } = useSheet();
   const { month } = useFiscalMonth();
+  const today = useToday();
   const obligation = key as ObligationKey;
-  const period = search.get('de') ?? month;
-  const q = useTax(taxDefs.month(ws, month ?? ''), month !== undefined);
-  const filings = useTax(taxDefs.filings(ws, obligation, period ?? ''), period !== undefined);
+  const asked = search.get('de');
+  // La dirección se puede escribir a mano: lo que no sea una obligación o un periodo no se anota.
+  const known = (OBLIGATION_KEYS as readonly string[]).includes(key) && (asked === null || /^\d{4}(-(0[1-9]|1[0-2]))?$/.test(asked));
+  const period = asked ?? month;
+  // De un mes anterior, sus cifras y no las del que se está mirando: el saldo a favor que se pide es el de ese.
+  const of = period?.length === 7 ? period : month;
+  const q = useTax(taxDefs.month(ws, of ?? ''), known && of !== undefined);
+  const filings = useTax(taxDefs.filings(ws, obligation, period ?? ''), known && period !== undefined);
   // «Marcar otra vez» va directo al formulario.
   const [again, setAgain] = useState(search.get('otra') === '1');
-  const when = period === undefined ? '' : period.length === 4 ? period : words.month(period);
+  const when = !known || period === undefined ? '' : period.length === 4 ? period : words.month(period);
   useEffect(() => {
     if (when !== '') setTitle(t('taxes.file.title', { name: words.name({ key: obligation }), month: when }));
   }, [setTitle, t, words, obligation, when]);
+  if (!known) return <EmptyState variant="no-results" message={t('taxes.form.unknown')} />;
   if (q.isError || filings.isError) return <Failed retry={() => { void q.refetch(); void filings.refetch(); }} />;
-  if (q.data === undefined || filings.data === undefined || period === undefined) return <Skeleton rows={3} />;
+  if (q.data === undefined || filings.data === undefined || period === undefined || of === undefined) return <Skeleton rows={3} />;
   const o = q.data.obligations.find((x) => x.key === obligation && x.period === period);
   const filing = filings.data[0];
   if (filing !== undefined && !again) return <Done filing={filing} redo={() => setAgain(true)} />;
+  // Sin datos fiscales no se sabe si toca: primero eso.
+  if (q.data.profile === null) return <NoProfile month={of} />;
+  if (period > today.slice(0, period.length)) return <EmptyState variant="no-results" message={t('taxes.file.future')} />;
   return <Mark obligation={obligation} period={period} {...(o === undefined ? {} : { o })} m={q.data} />;
+}
+
+function NoProfile({ month }: { month: string }) {
+  const t = useT();
+  const go = useGo();
+  const ws = useWorkspaceId();
+  return <EmptyState message={t('taxes.steps.noProfile')} action={<Button variant="filled" onClick={() => go(taxHref(ws, '', month))}>{t('taxes.settings.start')}</Button>} />;
 }
 
 function Mark({ obligation, period, o, m }: { obligation: ObligationKey; period: string; o?: MonthObligation; m: FiscalMonth }) {
@@ -87,8 +105,10 @@ function Mark({ obligation, period, o, m }: { obligation: ObligationKey; period:
     focusBad(e.currentTarget);
     void save(zero ? 'filed_zero' : 'filed');
   };
+  // Al pasar de lo anotado al formulario, el botón que se pulsó ya no está.
+  const form = useFocusWhenLost<HTMLFormElement>(null, true);
   return (
-    <form className="tx-step" onSubmit={submit} noValidate>
+    <form ref={form} className="tx-step" onSubmit={submit} noValidate>
       <FieldGroup>
         <Field label={t('taxes.file.date')} {...(tried && badDate ? { error: t('taxes.file.bad.date') } : {})}>
           <DateField value={date} onChange={(v) => { setDate(v); sheet.setDirty(true); }} today={today} min={min} max={today} />

@@ -14,6 +14,7 @@ import { useT } from '../../../i18n';
 import { Button, Disclosure, DoneMark, List, ListItem, Skeleton } from '../../../ui';
 import { taxDefs, taxHref, useTax } from '../data';
 import { fixesOf, isFileForm, whyBlocked, type FormId } from '../model';
+import { useFocusWhenLost } from './bits';
 import { useTaxWords } from '../words';
 
 /** La herramienta de la DGII que revisa el archivo antes de subirlo (docs/FISCAL.md). */
@@ -27,6 +28,8 @@ export function Steps({ form, m, o }: { form: FormId; m: FiscalMonth; o: MonthOb
   const file = useTax(taxDefs.preview(ws, isFileForm(form) ? form : '606', m.month), isFileForm(form)).data;
   // Sin archivo no hay nada que revisar todavía: ese paso se lee, sin botón.
   const stuck = file?.text === null;
+  // Al volver de marcarlo, el botón que abrió la hoja ya no está.
+  const steps = useFocusWhenLost<HTMLElement>(o?.state ?? null);
   // Con la 60 por debajo de lo retenido, la Oficina Virtual no deja enviar el IT-1: se dice antes de copiar nada.
   const blocking = form === 'it1' ? m.vat.sheet.checks.filter((c) => c.code === 'withheld_differs' && c.blocks) : [];
   if (o === undefined) {
@@ -43,7 +46,7 @@ export function Steps({ form, m, o }: { form: FormId; m: FiscalMonth; o: MonthOb
   if (o.state === 'filed') {
     const f = o.filing!;
     return (
-      <aside className="tx-steps tx-steps--done">
+      <aside ref={steps} className="tx-steps tx-steps--done">
         <p className="tx-alldone"><DoneMark size="3rem" /><strong className="t-title-lg">{t(f.status === 'filed_zero' ? 'taxes.filed.zeroOn' : 'taxes.filed.on', { date: words.date(f.filedAt) })}</strong></p>
         {f.reference === '' ? null : <p className="num">{t('taxes.filed.reference', { reference: f.reference })}</p>}
         <div className="tx-do"><Button fullWidth onClick={() => mark()}>{t('taxes.file.see')}</Button></div>
@@ -54,7 +57,7 @@ export function Steps({ form, m, o }: { form: FormId; m: FiscalMonth; o: MonthOb
   const due = <p className="tx-steps__due" data-late={o.state === 'overdue' || undefined}>{words.due(o)}</p>;
   if (zero && o.state !== 'changed') {
     return (
-      <aside className="tx-steps">
+      <aside ref={steps} className="tx-steps">
         {due}
         <ol>
           <Step title={t(o.whenEmpty === 'skip' ? 'taxes.steps.skip' : o.whenEmpty === 'file_zero' ? 'taxes.steps.zero' : 'taxes.steps.zeroUnknown')} />
@@ -64,7 +67,7 @@ export function Steps({ form, m, o }: { form: FormId; m: FiscalMonth; o: MonthOb
     );
   }
   return (
-    <aside className="tx-steps">
+    <aside ref={steps} className="tx-steps">
       {o.state === 'changed' ? <Changed o={o} m={m} /> : due}
       <ol>
         {isFileForm(form) ? <FileStep form={form} m={m} /> : blocking.length > 0 ? <SheetBlocked m={m} checks={blocking} /> : <Step title={t('taxes.steps.copy')} />}

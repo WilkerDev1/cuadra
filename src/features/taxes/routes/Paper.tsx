@@ -11,6 +11,7 @@ import { useSheet } from '../../../app/registry/sheet';
 import { formatTaxId, isVatWithholding, printedTaxes, type Id, type Minor, type Tax, type Voucher } from '../../../core';
 import { useT } from '../../../i18n';
 import { AmountText, Button, EmptyState, Field, FieldGroup, SheetSave, Skeleton } from '../../../ui';
+import { dots } from '../model';
 import { useFixes, type PaperInput } from '../actions';
 import { Failed, focusBad } from '../components/bits';
 import { BoxField, ForeignFields, useForeign } from '../components/VoucherData';
@@ -105,7 +106,7 @@ function Form({ tx, voucher, taxes, contact, closedThrough }: PaperData & { vouc
       <div className="tx-paper">
         <p className="tx-paper__what">{tx.description === '' ? (contact?.name ?? voucher.number) : tx.description}</p>
         <AmountText minor={tx.amountMinor} currency={currency} size="m" neutral />
-        <p className="tx-paper__meta num">{[contact === null ? null : contact.taxId === null ? contact.name : `${contact.name} · ${formatTaxId(contact.taxId)}`, words.date(tx.date), voucher.number].filter(Boolean).join(' · ')}</p>
+        <p className="tx-paper__meta num">{dots([contact?.name, contact?.taxId == null ? null : formatTaxId(contact.taxId), words.date(tx.date), voucher.number])}</p>
       </div>
       <FieldGroup>
         {offered.map((taxId, i) => (

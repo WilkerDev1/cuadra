@@ -48,7 +48,7 @@ function Form({ m }: { m: FiscalMonth }) {
   };
   return (
     <form className="tx-step" onSubmit={(e) => void submit(e)} noValidate>
-      <p>{t('taxes.card.why', { collected: words.money(collected) })}</p>
+      <p>{collected > 0 ? t('taxes.card.why', { collected: words.money(collected) }) : t('taxes.card.none', { month: words.month(m.month) })}</p>
       <FieldGroup>
         <Field label={t('taxes.card.amount')} {...(tried && bad ? { error: t('taxes.card.bad') } : {})}>
           <MoneyInput value={amount.minor} onChange={(minor, ok) => { setAmount({ minor, ok }); sheet.setDirty(true); }} />

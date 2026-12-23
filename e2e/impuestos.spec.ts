@@ -37,6 +37,15 @@ test('datos fiscales: con una pieza y dos respuestas ya se sabe qué toca', asyn
   await sheet(page).getByRole('button', { name: 'Ver lo que me toca' }).click();
   await expect(main(page).getByRole('heading', { name: 'Lo que te toca' })).toBeVisible();
   await expect(main(page).getByRole('link', { name: /Compras · 606/ })).toBeVisible();
+  // Antes del primer mes que se declara no hay nada vencido ni en cero.
+  await go(page, `/e/${colmado}/impuestos?periodo=2020-01-01..2020-01-31`);
+  await expect(main(page).getByText(/^Declaras desde /)).toBeVisible();
+  // Una dirección escrita a mano no enseña texto de dentro.
+  await go(page, `/e/${colmado}/impuestos/presentado/zzz`);
+  await expect(sheet(page).getByText('Ese formulario no está en Cuadra')).toBeVisible();
+  await expect(page.getByText('⟦')).toHaveCount(0);
+  await go(page, `/e/${colmado}/impuestos`);
+  await expect(main(page).getByRole('heading', { name: 'Lo que te toca' })).toBeVisible();
   // Y al anotar ya se puede marcar el ITBIS: sin eso el mes saldría siempre en cero.
   await page.keyboard.press('s');
   if (mobile) await page.getByRole('button', { name: 'Más campos' }).click();
@@ -50,6 +59,8 @@ test('por arreglar: uno tras otro sin volver a la lista, y se deshace', async ({
   const before = Number.parseInt((await count.textContent())!, 10);
   await main(page).getByRole('button', { name: 'Arreglar' }).click();
   await expect(sheet(page).getByRole('heading', { name: 'Falta el comprobante', exact: true })).toBeVisible();
+  // Se escribe de una vez: el foco está en el número y no en el título, donde la E abriría otra cosa.
+  await expect(sheet(page).getByRole('textbox', { name: /Número, enlace del QR o XML/ })).toBeFocused();
   // Uno mal escrito no se guarda; el número bueno pasa solo al siguiente.
   await sheet(page).getByRole('textbox', { name: /Número, enlace del QR o XML/ }).fill('B01');
   await sheet(page).getByRole('button', { name: 'Guardar y seguir' }).click();
@@ -60,6 +71,7 @@ test('por arreglar: uno tras otro sin volver a la lista, y se deshace', async ({
   await expect(sheet(page).getByRole('heading', { name: 'Falta el comprobante', exact: true })).toBeVisible();
   await sheet(page).getByRole('button', { name: 'Cerrar' }).first().click();
   await expect(count).toHaveText(new RegExp(`^${before} `));
+  await expect(main(page).getByRole('button', { name: 'Arreglar' })).toBeFocused();
 });
 
 test('606: arreglado, se baja con su nombre, se marca presentado y se deshace', async ({ page, colmado: _ }) => {
@@ -72,6 +84,8 @@ test('606: arreglado, se baja con su nombre, se marca presentado y se deshace', 
     const asked = (await title.textContent()) ?? '';
     if (asked.startsWith('Nada por arreglar')) break;
     if (asked === 'Falta el comprobante') await sheet(page).getByRole('button', { name: 'No me dieron' }).click();
+    // La tarjeta viene propuesta: se guarda lo que propone.
+    else if (asked === 'Falta lo que te retuvo la tarjeta') await sheet(page).getByRole('button', { name: /^Guardar/ }).click();
     else {
       await sheet(page).getByRole('textbox').first().fill(asked === '¿Qué comprobante corrige?' ? 'B0100000777' : '130555011');
       await sheet(page).getByRole('button', { name: /^Guardar/ }).click();
@@ -94,4 +108,20 @@ test('606: arreglado, se baja con su nombre, se marca presentado y se deshace', 
   await expect(main(page).getByText('n.º E2E-606')).toBeVisible();
   await undo(page).click();
   await expect(main(page).getByRole('button', { name: 'Marcar presentado' })).toBeVisible();
+});
+
+test('con la letra al doble, nada se sale de la pantalla del teléfono', async ({ page, colmado: _, mobile }) => {
+  test.skip(!mobile);
+  const ws = await studio(page);
+  const size = page.viewportSize()!;
+  for (const path of ['', '/it1', '/606', '/607', '/608', '/ir17', '/arreglar']) {
+    await go(page, `/e/${ws}/impuestos${path}`);
+    await page.reload();
+    await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
+    // Chromium no vuelve a medir las consultas de contenedor por cambiar la letra a mitad: hay que moverle el ancho.
+    await page.setViewportSize({ ...size, width: size.width - 1 });
+    await page.setViewportSize(size);
+    await expect(main(page).getByRole('heading').first()).toBeAttached();
+    await expect.poll(() => page.locator('.shell-main').evaluate((e) => e.scrollWidth - e.clientWidth), { message: path }).toBeLessThanOrEqual(1);
+  }
 });

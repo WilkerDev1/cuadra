@@ -69,6 +69,17 @@ Salen de la [Ley 30-26][ley], el [Aviso 10-26][aviso] y, la última, la [Norma 0
 
 Las reglas de la herramienta de prevalidación salen de leerla, no de ejecutarla: es un programa de Windows. **Antes de fiarse de un archivo, hay que pasar uno real por ella.** Aún no se ha hecho.
 
+## Lo que se decide al armar cada formulario
+
+- **Pagos al exterior en el 606.** En un comprobante B17 o E47 las columnas 17 y 18 (tipo y monto de ISR retenido) van vacías: ningún tipo admite el 27 % y la [herramienta][prevalidador] rechazaría la línea. Lo retenido se paga con el IR-17 y se informa en el 609.
+- **Pagos al exterior en el IR-17.** Desde julio de 2026, las regalías van en la casilla 22 y el software, la publicidad y los datos, en la 23, al 15 % ([Ley 30-26][ley], [formulario][ir17]). Antes de julio, y todo lo demás, en la 10.
+- **609.** Un pago al exterior en el libro hace que toque, aunque los datos fiscales no digan que se paga fuera.
+- **Retenciones del 27 % y del 5 %.** La primera se ofrece en un pago al exterior (B17, E47) y la segunda en una venta al Estado (B15, E45).
+- **Lo que retiene la tarjeta.** No sale del libro: se anota el monto del estado de cuenta y va en la casilla 27 del Anexo A. Se propone el 2 % de lo cobrado con tarjeta ([instructivo del IT-1][it1]).
+- **Todo el ITBIS retenido a alguien con RNC.** La casilla depende de qué es (régimen simplificado, ONG o vigilancia): se pregunta y se recuerda por suplidor.
+- **Retener a quien factura con e-CF.** Desde el 16 de septiembre de 2026, entre sociedades, se avisa y no se impide: Cuadra no sabe si quien cobra está autorizado como emisor electrónico ([Norma 02-26][ng0226]).
+- **Centavos del IT-1.** La casilla 60 sale del total de cada base y lo retenido, factura a factura, así que el redondeo puede dejarla corta. Se suman los centavos justos a la base mayor de la sección A y la hoja lo dice. Una diferencia de más de un centavo por factura no se toca y se avisa.
+
 ## Sin confirmar
 
 Nada de esto se aplica como regla cerrada.

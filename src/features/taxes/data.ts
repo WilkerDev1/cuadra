@@ -50,6 +50,7 @@ export const taxDefs = {
     }),
   voucher: (ws: Id, id: Id, contactId: Id | null) =>
     def(ws, 'voucher', { id, contactId }, ['vouchers', 'contacts', 'voucher_links'], async (c) => ({ voucher: await c.vouchers.get(id), contact: contactId === null ? null : await c.contacts.get(contactId) })),
+  newReceipts: (ws: Id, optionIds: readonly Id[]) => def(ws, 'newReceipts', optionIds, BOOK, (c) => c.fiscal.newReceipts(ws, optionIds)),
   sequences: (ws: Id) => def(ws, 'sequences', null, ['fiscal_sequences', 'vouchers'], (c) => c.fiscal.sequences(ws)),
 };
 

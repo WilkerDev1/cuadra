@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { ChevronRight } from 'lucide-react';
 import { Link } from 'react-router';
 import { useCurrency, useWorkspaceId } from '../../../app/data/hooks';
+import { useGo } from '../../../app/registry/navigation';
 import type { FiscalMonth, SheetBox } from '../../../core';
 import { useT } from '../../../i18n';
 import { AmountText, Banner, Button, Disclosure, Skeleton } from '../../../ui';
@@ -15,6 +16,7 @@ export function Boxes({ form, m }: { form: 'it1' | 'ir17'; m: FiscalMonth }) {
   const t = useT();
   const ws = useWorkspaceId();
   const words = useTaxWords();
+  const go = useGo();
   const [all, setAll] = useState(false);
   const q = useTax(taxDefs.ir17(ws, m.month), form === 'ir17');
   if (form === 'ir17' && q.isError) return <Failed retry={() => void q.refetch()} />;
@@ -24,11 +26,14 @@ export function Boxes({ form, m }: { form: 'it1' | 'ir17'; m: FiscalMonth }) {
   const ir17Boxes = sheet?.boxes ?? [];
   const parts: Array<{ id: SheetPart['id'] | 'ir17'; rows: readonly SheetBox[] }> = form === 'it1' ? it1Parts(m.vat.sheet, all) : [{ id: 'ir17' as const, rows: all ? ir17Boxes : ir17Boxes.filter((b) => b.amountMinor !== 0) }].filter((p) => p.rows.length > 0);
   const differs = (sheet?.checks ?? []).flatMap((c) => (c.code === 'withheld_differs' ? [c] : []));
+  const card = form === 'it1' && (m.vat.sheet.annex.find((b) => b.box === 'A14')?.amountMinor ?? 0) > 0;
   return (
     <>
       {differs.map((c) => <Banner key={c.box} tone="warn">{t('taxes.ir17.differs', { box: c.box, tax: words.money(c.taxMinor), withheld: words.money(c.withheldMinor) })}</Banner>)}
+      {form === 'it1' ? <Checks m={m} /> : null}
       {parts.length === 0 ? <p className="tx-doc__none">{t('taxes.none.ir17', { month: words.month(m.month) })}</p> : null}
       {parts.map((p) => <Part key={p.id} form={form} id={p.id} rows={p.rows} all={form === 'it1' ? [...m.vat.sheet.annex, ...m.vat.sheet.boxes] : ir17Boxes} month={m.month} />)}
+      {card ? <Button variant="ghost" className="tx-all" onClick={() => go(taxHref(ws, 'tarjeta', m.month))}>{t('taxes.card.go')}</Button> : null}
       <Button variant="ghost" className="tx-all" onClick={() => setAll(!all)}>{t(all ? 'taxes.boxes.some' : 'taxes.boxes.all')}</Button>
     </>
   );
@@ -63,6 +68,22 @@ function Part({ form, id, rows, all, month }: { form: 'it1' | 'ir17'; id: SheetP
         })}
       </ul>
     </section>
+  );
+}
+
+/** Lo que la hoja no ve claro, cada cosa una vez. Los centavos sumados solo se cuentan: no hay nada que hacer. */
+function Checks({ m }: { m: FiscalMonth }) {
+  const t = useT();
+  const words = useTaxWords();
+  const seen = new Map(m.vat.sheet.checks.map((c) => [c.code, c]));
+  // Sin casilla para una retención, la 60 no cuadra por eso: se dice solo la causa.
+  if (seen.has('withholding_box_missing')) seen.delete('withheld_differs');
+  return [...seen.values()].map((c) =>
+    c.code === 'withheld_rounded' ? (
+      <p key={c.code} className="tx-note">{t('fiscal.check.withheld_rounded', { amount: words.money(c.addedMinor), box: c.box })}</p>
+    ) : (
+      <Banner key={c.code} tone="warn">{t(`fiscal.check.${c.code}`)}</Banner>
+    ),
   );
 }
 

@@ -8,8 +8,9 @@ import type { CategoryType, FiscalMonth, Minor } from '../../../core';
 import { useT } from '../../../i18n';
 import { AmountText, Button, Disclosure, DoneMark, InOut, List, ListItem } from '../../../ui';
 import { taxDefs, taxHref, useTax } from '../data';
-import { firstFixes, fixesOf, fixKey, subjectOf, toFile, withheldLabel, type Fix } from '../model';
+import { dots, firstFixes, fixesOf, fixKey, subjectOf, toFile, withheldLabel, type Fix } from '../model';
 import { issueKey, useTaxWords } from '../words';
+import { useFocusWhenLost } from './bits';
 
 export function ToFix({ m }: { m: FiscalMonth }) {
   const t = useT();
@@ -19,10 +20,12 @@ export function ToFix({ m }: { m: FiscalMonth }) {
   const fixes = fixesOf(m);
   // El tipo de gasto se pregunta por categoría: lo que se nombra es ella, no la primera de sus compras.
   const categories = useTax(taxDefs.categories(ws), fixes.some((f) => 'data' in f && f.fix.do === 'set_type')).data;
+  // Arreglado lo último, el botón que abrió la hoja ya no está.
+  const done = useFocusWhenLost<HTMLParagraphElement>(fixes.length === 0);
   if (fixes.length === 0) {
     // Presentado todo, ya lo dice la agenda.
     if (toFile(m).length === 0 || m.vat.sheet.boxes.every((b) => b.amountMinor === 0)) return null;
-    return <p className="tx-ok"><DoneMark size="1.75rem" />{t('taxes.fix.none')}</p>;
+    return <p ref={done} tabIndex={-1} className="tx-ok"><DoneMark size="1.75rem" />{t('taxes.fix.none')}</p>;
   }
   const { shown, more } = firstFixes(fixes);
   return (
@@ -51,7 +54,7 @@ function FixRow({ f, categories, to, open }: { f: Fix; categories: readonly Cate
     title = categories?.find((c) => c.optionId === optionId)?.label ?? title;
     facts = [what, t('taxes.fix.purchases', { n: Number(f.data['count'] ?? 1) })];
   }
-  const meta = facts.filter(Boolean).join(' · ');
+  const meta = dots(facts);
   return (
     <ListItem
       className="tx-row"

@@ -5,7 +5,7 @@ import type { FiscalMonth, MonthObligation, ObligationKey, StoredFiscalProfile }
 import { formatTaxId, shiftMonth } from '../../../core';
 import { useT } from '../../../i18n';
 import { EmptyState, MonthStepper, PageHeader, Skeleton } from '../../../ui';
-import { BackToMonth, Failed } from '../components/bits';
+import { BackToMonth, Before, ClosedNote, Failed } from '../components/bits';
 import { Boxes, Bridge } from '../components/Boxes';
 import { Consumers, Lines } from '../components/Lines';
 import { Steps } from '../components/Steps';
@@ -25,10 +25,18 @@ export function Component() {
   const header = month === undefined ? null : <PageHeader className="tx-formhead" lead={<BackToMonth month={month} />} title={words.name({ key: form })} tools={<MonthStepper label={monthText(month)} onStep={(by) => setMonth(shiftMonth(month, by))} nextDisabled={month >= last} />} />;
   if (q.isError) return <div className="tx">{header}<Failed retry={() => void q.refetch()} /></div>;
   if (q.data === undefined) return <div className="tx">{header}<Skeleton rows={6} /></div>;
+  const since = q.data.profile?.since;
   return (
     <div className="tx" data-loading={q.isPlaceholderData || undefined}>
       {header}
-      <Sheet key={form} form={form} m={q.data} o={q.data.obligations.find((x) => x.key === form)} />
+      {since !== undefined && q.data.month < since ? (
+        <Before since={since} onGo={() => setMonth(since)} />
+      ) : (
+        <>
+          <ClosedNote m={q.data} />
+          <Sheet key={form} form={form} m={q.data} o={q.data.obligations.find((x) => x.key === form)} />
+        </>
+      )}
     </div>
   );
 }

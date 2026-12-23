@@ -114,6 +114,7 @@ export default {
   'common.tax.label': 'Impuestos',
   'common.tax.line': '{name}: {amount}',
   'common.tax.tooMuch': 'Estos impuestos no caben en el monto.',
+  'common.tax.electronic': 'Con factura electrónica ya no toca retener el ITBIS entre empresas.',
 
   'common.receipt.title': 'Recibo',
   'common.receipt.camera': 'Hacer foto',

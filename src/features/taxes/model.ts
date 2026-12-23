@@ -1,5 +1,5 @@
 // La lógica de la pantalla de Impuestos, sin React y sin cuentas: las cifras las da `cuadra.fiscal`.
-import { addDays, isIsoDate, shiftMonth, suggestIncomeType, suggestPurchaseType, type CategoryType, type FileProblem, type FiscalDocument, type FiscalFilePreview, type FiscalIssue, type FiscalMonth, type FiscalProfileInput, type FiscalSequence, type Id, type IsoDate, type It1Sheet, type Minor, type MonthObligation, type Obligation, type SheetBox } from '../../core';
+import { addDays, isIsoDate, shiftMonth, outsideFormats, suggestIncomeType, suggestPurchaseType, type CategoryType, type FileProblem, type FiscalDocument, type FiscalFilePreview, type FiscalIssue, type FiscalMonth, type FiscalProfileInput, type FiscalSequence, type Id, type IsoDate, type It1Sheet, type Minor, type MonthObligation, type Obligation, type SheetBox } from '../../core';
 
 // ── El mes ───────────────────────────────────────────────────────────────────────────
 
@@ -108,6 +108,12 @@ export function subjectOf(f: Fix): { name: string | null; who: string | null; to
   const name = f.description !== '' ? f.description : (contact ?? (typeof number === 'string' && number !== '' ? number : null));
   return { name, who: contact !== null && name !== null && !name.includes(contact) ? contact : null, totalMinor: f.totalMinor === 0 ? null : f.totalMinor };
 }
+/** Varios datos en una línea. El punto va pegado a lo de antes: nunca abre renglón. */
+export const dots = (parts: ReadonlyArray<string | null | false | undefined>): string => parts.filter(Boolean).join('\u00a0· ');
+/** El concepto sin el nombre de la persona, que ya va de título: «Cobro de factura — Cooperativa» → «Cobro de factura». */
+export function without(description: string, name: string): string {
+  return name === '' ? description : description.replace(name, '').replace(/^[\s—–·:-]+|[\s—–·:-]+$/g, '');
+}
 /** Las primeras que se enseñan y cuántas quedan. Nunca «y 1 más»: en su sitio cabe esa. */
 export function firstFixes(list: readonly Fix[], most = 3): { shown: Fix[]; more: number } {
   const shown = list.slice(0, list.length === most + 1 ? list.length : most);
@@ -120,12 +126,12 @@ export function fixKey(f: Fix): string {
 /** De qué movimiento es: con eso se cuenta el avance y se encadena lo que queda del mismo. */
 export const paperOf = (f: Fix): string => ('data' in f && f.fix.do !== 'set_type' ? (f.ref?.id ?? f.voucherId ?? fixKey(f)) : fixKey(f));
 /**
- * El que toca: el que se pidió, si sigue ahí; si no, lo que le quede al movimiento en el que se estaba (`here`) y si no,
- * el primero que no se haya dejado para luego.
+ * El que toca: el que se pidió, si sigue ahí; si no, el que se estaba mirando (`here`), o lo que le quede a su movimiento,
+ * y si no, el primero que no se haya dejado para luego.
  */
-export function currentFix(list: readonly Fix[], skipped: ReadonlySet<string>, asked: string | null, here: string | null = null): Fix | null {
+export function currentFix(list: readonly Fix[], skipped: ReadonlySet<string>, asked: string | null, here?: { key: string | null; paper: string | null }): Fix | null {
   const open = list.filter((f) => !skipped.has(fixKey(f)));
-  return open.find((f) => fixKey(f) === asked) ?? open.find((f) => paperOf(f) === here) ?? open[0] ?? null;
+  return open.find((f) => fixKey(f) === asked) ?? open.find((f) => fixKey(f) === here?.key) ?? open.find((f) => paperOf(f) === here?.paper) ?? open[0] ?? null;
 }
 
 /** Los comprobantes que esa nota puede estar corrigiendo: los de la misma persona, del mismo lado y no posteriores. */
@@ -256,6 +262,13 @@ export const fileDate = (text: string): IsoDate => text.replace(/^(\d{4})(\d{2})
 export type Side = 'purchase' | 'income';
 export const sidesOf = (c: Pick<CategoryType, 'appliesTo'>): Side[] => (c.appliesTo === 'both' ? ['purchase', 'income'] : c.appliesTo === 'in' ? ['income'] : ['purchase']);
 export const typeOf = (c: CategoryType, side: Side): number | null => (side === 'purchase' ? c.purchaseType : c.incomeType);
+/**
+ * Las categorías de cada formato, una por lado. Las que por su nombre no son compra ni venta (nómina, impuestos) no
+ * salen, salvo que ya tengan un tipo puesto. La pantalla de tipos y la cuenta de Ajustes leen de aquí.
+ */
+export function typeRows(list: readonly CategoryType[]): Array<{ c: CategoryType; side: Side }> {
+  return list.filter((c) => c.active).flatMap((c) => sidesOf(c).filter((side) => typeOf(c, side) !== null || !outsideFormats(c.label)).map((side) => ({ c, side })));
+}
 /** Las que no tienen tipo y cuyo nombre lo dice. */
 export function proposals(list: readonly CategoryType[]): Array<{ optionId: Id; side: Side; type: number }> {
   return list.flatMap((c) =>

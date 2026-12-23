@@ -747,7 +747,7 @@ export { isOfferedWith } from './fiscal/tax-set';
 export { abroadConcept, electronicExempts, type AbroadConcept } from './fiscal/do/withholding';
 export { COUNTRY_CODES, countryNumeric } from './fiscal/do/exports/countries';
 export { SERVICE_DETAILS } from './fiscal/do/exports/f609';
-export { suggestIncomeType, suggestPurchaseType } from './fiscal/do/category-types';
+export { suggestIncomeType, outsideFormats, suggestPurchaseType } from './fiscal/do/category-types';
 export { cardCycle, installments, type CardBill, type CardTerms } from './card-cycle';
 export type { CardView } from './services/cards';
 export type { PaydayView } from './services/payday';

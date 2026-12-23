@@ -9,7 +9,7 @@ import { AmountText, DoneMark, HeroAmount } from '../../../ui';
 import { obligationHref, taxHref } from '../data';
 import { accountOf, isForm, toFile, type AccountLine } from '../model';
 import { useTaxWords } from '../words';
-import { DateLeaf } from './bits';
+import { ClosedNote, DateLeaf } from './bits';
 
 /** Lo que hay detrás de cada línea. */
 const BEHIND: Record<AccountLine, string> = { charged: 'it1-21', advanced: 'it1-25', withheld: 'it1-30', carried: 'saldo', made: 'it1-60' };
@@ -38,6 +38,7 @@ export function Hero({ m, running }: { m: FiscalMonth; /** El mes no ha terminad
           ) : (
             <span data-late={it1.state === 'overdue' || undefined}>{words.due(it1)}</span>
           )}
+          <ClosedNote m={m} />
           {account.alsoCreditMinor > 0 ? <span>{t('taxes.hero.alsoCredit', { amount: words.money(account.alsoCreditMinor) })}</span> : null}
           {before === undefined || done ? null : <span>{t('taxes.hero.before', { name: words.name(before), date: before.confirmed ? words.date(before.dueDate) : words.month(before.dueDate.slice(0, 7)) })}</span>}
         </>

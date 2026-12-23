@@ -10,9 +10,9 @@ import type { CategoryType } from '../../../core';
 import { useT } from '../../../i18n';
 import { Button, EmptyState, Select, Skeleton } from '../../../ui';
 import { useFixes } from '../actions';
-import { Failed } from '../components/bits';
+import { Failed, useFocusWhenLost } from '../components/bits';
 import { taxDefs, useTax } from '../data';
-import { proposals, sidesOf, typeOf, type Side } from '../model';
+import { proposals, typeOf, typeRows, type Side } from '../model';
 import { useTypeOptions } from '../words';
 import '../taxes.css';
 
@@ -25,6 +25,11 @@ export function Component() {
   const [busy, setBusy] = useState(false);
   const list = (q.data ?? []).filter((c) => c.active);
   const offered = proposals(list);
+  const rows = typeRows(list);
+  // Con tipo de gasto, lo ya anotado sin comprobante pasa a pedirlo: se dice antes, no después.
+  const asking = useTax(taxDefs.newReceipts(ws, offered.filter((p) => p.side === 'purchase').map((p) => p.optionId)), offered.length > 0).data ?? 0;
+  // Puestos todos, el aviso y su botón se van.
+  const groups = useFocusWhenLost<HTMLDivElement>(offered.length === 0);
   const useAll = async () => {
     setBusy(true);
     await act(
@@ -39,10 +44,9 @@ export function Component() {
     setBusy(false);
   };
   const group = (side: Side) => {
-    const rows = list.filter((c) => sidesOf(c).includes(side));
     // Lo que falta, delante.
-    const sorted = rows.toSorted((a, b) => Number(typeOf(a, side) !== null) - Number(typeOf(b, side) !== null));
-    return rows.length === 0 ? null : (
+    const sorted = rows.flatMap((r) => (r.side === side ? [r.c] : [])).toSorted((a, b) => Number(typeOf(a, side) !== null) - Number(typeOf(b, side) !== null));
+    return sorted.length === 0 ? null : (
       <SettingGroup title={t(`taxes.types.${side}s`)}>
         {sorted.map((c) => <Row key={c.optionId} c={c} side={side} />)}
       </SettingGroup>
@@ -55,11 +59,14 @@ export function Component() {
           {offered.length === 0 ? null : (
             <div className="tx-propose">
               <p>{t('taxes.types.propose', { n: offered.length })}</p>
+              {asking === 0 ? null : <p className="tx-note">{t('taxes.types.asking', { n: asking })}</p>}
               <Button variant="filled" icon={WandSparkles} loading={busy} onClick={() => void useAll()}>{t('taxes.types.useAll')}</Button>
             </div>
           )}
-          {group('purchase')}
-          {group('income')}
+          <div ref={groups} className="tx-types">
+            {group('purchase')}
+            {group('income')}
+          </div>
         </>
       )}
     </SettingsPage>

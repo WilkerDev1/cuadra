@@ -31,6 +31,13 @@ const INCOME: readonly Rule[] = [
  */
 const PAYROLL = /\b(nominas?|sueldos?|salarios?|tss|seguridad social|infotep|regalia|vacaciones|bonificacion(es)?|dietas?|personal)\b/;
 
+/** Lo que nunca es una compra ni una venta: la nómina, los impuestos que se pagan y lo que saca el dueño. */
+const NOT_A_PURCHASE = /\b(impuestos?|itbis pagado|retencion(es)?|retiros?)\b/;
+export function outsideFormats(label: string): boolean {
+  const text = normalizeSearch(label);
+  return !/\bseguros? (?!social)/.test(text) && (PAYROLL.test(text) || NOT_A_PURCHASE.test(text));
+}
+
 const match = (rules: readonly Rule[], label: string): number | null => {
   const text = normalizeSearch(label);
   return rules.find(([, words]) => words.test(text))?.[0] ?? null;

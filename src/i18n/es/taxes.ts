@@ -104,6 +104,7 @@ export default {
   'taxes.carried.unknown': 'No se sabe: hay muchos meses sin marcar',
   'taxes.carried.check': 'Compáralo con la casilla 34 de tu último IT-1. Si no es el mismo, corrígelo en tus datos fiscales.',
   'taxes.carried.fix': 'Corregir el saldo',
+  'taxes.carried.see': 'Ver lo que anotaste de {month}',
 
   // ── Arreglar ──
   'taxes.fix.title': 'Por arreglar',
@@ -152,6 +153,10 @@ export default {
 
   // ── Un formulario ──
   'taxes.form.unknown': 'Ese formulario no está en Cuadra',
+  'taxes.before': 'Declaras desde {month}: antes de eso no hay nada que presentar',
+  'taxes.before.go': 'Ir a {month}',
+  'taxes.before.change': 'Cambiar el primer mes',
+  'taxes.closed': 'Mes cerrado',
   'taxes.doc.606': 'Compras de bienes y servicios',
   'taxes.doc.607': 'Ventas de bienes y servicios',
   'taxes.doc.608': 'Comprobantes anulados',
@@ -164,6 +169,7 @@ export default {
   'taxes.none.609': 'En {month} no se pagó nada al exterior',
   'taxes.none.ir17': 'En {month} no se retuvo nada',
   'taxes.noNumber': 'sin comprobante',
+  'taxes.lines.again': 'Ya declarada en {month}; aquí va por la retención de {amount}',
   'taxes.vatOf': 'ITBIS {amount}',
   'taxes.col.date': 'Fecha',
   'taxes.col.supplier': 'Suplidor',
@@ -261,6 +267,7 @@ export default {
   'taxes.file.remove': 'Quitar la marca',
   'taxes.file.bad.date': 'Pon un día entre ese mes y hoy.',
   'taxes.file.bad.credit': 'Escribe un monto.',
+  'taxes.file.future': 'Ese periodo todavía no ha pasado',
 
   // ── Los datos fiscales ──
   'taxes.start.dates': 'Lo que presenta una empresa por {month}',
@@ -349,6 +356,7 @@ export default {
   'taxes.types.allSet': 'Completo',
   'taxes.types.propose': '{n, plural, one {Por su nombre, se sabe el tipo de # categoría} other {Por su nombre, se sabe el tipo de # categorías}}',
   'taxes.types.useAll': 'Ponerlos',
+  'taxes.types.asking': '{n, plural, one {Al ponerlos, # movimiento ya anotado pasará a pedir comprobante.} other {Al ponerlos, # movimientos ya anotados pasarán a pedir comprobante.}}',
   'taxes.types.empty': 'Aquí salen tus categorías cuando las crees',
   'taxes.type.purchase.1': 'Personal',
   'taxes.type.purchase.2': 'Trabajos, suministros y servicios',
@@ -492,9 +500,11 @@ export default {
   'taxes.card.title': 'Lo que retuvo la tarjeta',
   'taxes.card.amount': 'ITBIS que te retuvo la tarjeta',
   'taxes.card.why': 'Cobraste {collected} con tarjeta. La retención sale en el estado de cuenta de la tarjeta; lo propuesto es el 2 % de lo cobrado.',
+  'taxes.card.none': 'No hay cobros con tarjeta anotados en {month}. Si te retuvieron ITBIS, escríbelo como sale en el estado de cuenta de la tarjeta.',
   'taxes.card.save': 'Guardar',
   'taxes.card.go': 'Anotar lo que retuvo la tarjeta',
   'taxes.card.bad': 'Escribe un monto. Si no te retuvo nada, pon 0.',
+  'taxes.card.noted': 'Anotado a mano',
 
   'taxes.toast.box': 'Casilla anotada',
   'taxes.toast.foreign': 'Datos del pago al exterior guardados',

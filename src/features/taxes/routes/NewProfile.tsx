@@ -5,13 +5,14 @@ import { errorMessage } from '../../../app/data/errorMessage';
 import { useWorkspaceId } from '../../../app/data/hooks';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
 import { useSheet } from '../../../app/registry/sheet';
-import { guessTaxId, type FiscalProfileInput } from '../../../core';
+import { useToday } from '../../../app/state/day';
+import { guessTaxId, shiftMonth, type FiscalProfileInput } from '../../../core';
 import { useT } from '../../../i18n';
-import { Banner, Button, ButtonGroup, Field, FieldGroup, Input, SheetSave } from '../../../ui';
+import { Banner, Button, ButtonGroup, Field, FieldGroup, Input, Select, SheetSave } from '../../../ui';
 import { focusBad } from '../components/bits';
 import { taxDefs, useFiscalMonth, useTax } from '../data';
-import { isWho, startOf } from '../model';
-import { useTaxWords } from '../words';
+import { isWho, sinceMonths, startOf } from '../model';
+import { monthText, useTaxWords } from '../words';
 import '../taxes.css';
 
 type Answer = Pick<FiscalProfileInput, 'person' | 'regime' | 'hasEmployees' | 'billing'>;
@@ -31,6 +32,13 @@ export function Component() {
   // Sin tocar es lo mismo que «no sé»: se guarda como pregunta pendiente y nada de lo que dependa de ello va seguro.
   const [answers, setAnswers] = useState<Answer>({ hasEmployees: 'unknown', ...(who === 'rst' ? { regime: 'unknown' as const } : { billing: 'unknown' as const }) });
   const [error, setError] = useState<string | null>(null);
+  // Sin preguntarlo, un espacio recién abierto sale con todo lo de antes vencido. Se propone el que se está presentando:
+  // el pasado durante la primera quincena y este después.
+  const today = useToday();
+  const now = today.slice(0, 7);
+  const stored = useTax(taxDefs.profile(ws)).data;
+  const [chosen, setChosen] = useState<string | null>(null);
+  const since = chosen ?? stored?.since ?? (Number(today.slice(8)) <= 15 ? shiftMonth(now, -1) : now);
   const answer = (patch: Answer) => {
     setAnswers((a) => ({ ...a, ...patch }));
     sheet.setDirty(true);
@@ -38,7 +46,7 @@ export function Component() {
   const id = taxId.trim() === '' ? null : guessTaxId(taxId);
   const base = startOf(who);
   // En el RST sin saber cuál, se enseña el de ingresos, que es el de quien da servicios.
-  const input: FiscalProfileInput = { ...base, ...answers, ...(who === 'rst' && answers.regime === 'unknown' ? { regime: 'rst_income' as const } : {}) };
+  const input: FiscalProfileInput = { ...base, ...answers, ...(who === 'rst' && answers.regime === 'unknown' ? { regime: 'rst_income' as const } : {}), since };
   // Sin las tasas no hay ITBIS que marcar al anotar, y el mes saldría en cero. Solo crea las que falten.
   const save = useCuadraMutation(async (c, i: FiscalProfileInput) => {
     await c.taxes.enable(ws);
@@ -78,7 +86,12 @@ export function Component() {
         <Ask label={t('taxes.profile.hasEmployees')} value={yes(answers.hasEmployees)} options={['yes', 'no', 'unknown']} name="taxes.yes" onChange={(v) => answer({ hasEmployees: v === 'unknown' ? 'unknown' : v === 'yes' })} />
         {who === 'rst' ? null : <Ask label={t('taxes.profile.billing')} value={(answers.billing ?? 'unknown') as string} options={['paper', 'electronic', 'none', 'unknown']} name="taxes.billing" onChange={(v) => answer({ billing: v as NonNullable<Answer['billing']> })} />}
       </FieldGroup>
-      {month === undefined ? null : <Outlook ws={ws} input={input} month={month} />}
+      <FieldGroup>
+        <Field label={t('taxes.profile.since')}>
+          <Select value={since} onChange={(v) => { setChosen(v); sheet.setDirty(true); }} options={sinceMonths(now, since).map((m) => ({ value: m, label: monthText(m) }))} />
+        </Field>
+      </FieldGroup>
+      {month === undefined ? null : <Outlook ws={ws} input={input} month={since > month ? since : month} />}
       {save.error === null ? null : <Banner tone="error">{errorMessage(save.error, t)}</Banner>}
       <SheetSave>
         <Button type="submit" variant="primary" size="lg" fullWidth loading={save.isPending}>{t('taxes.profile.save')}</Button>

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { CategoryType, FiscalDocument, FiscalIssue, FiscalMonth, It1Sheet, MonthObligation, SheetBox } from '../../core';
-import { accountOf, boxText, correctable, currentFix, dueGroups, firstFixes, fixesOf, fixKey, ir17Total, isBalance, it1Ids, looksLikeEcf, monthIn, proposals, rangeNumber, sequenceTone, sinceMonths, subjectOf, whyBlocked, withheldLabel } from './model';
+import { accountOf, boxText, correctable, currentFix, dueGroups, firstFixes, fixesOf, fixKey, ir17Total, isBalance, it1Ids, it1Parts, looksLikeEcf, monthIn, proposals, rangeNumber, sequenceTone, sinceMonths, subjectOf, whyBlocked, withheldLabel, without } from './model';
 
 const obligation = (o: Partial<MonthObligation>): MonthObligation =>
   ({ key: '606', period: '2026-11', dueDate: '2026-12-15', confirmed: true, whenEmpty: 'file_zero', installment: null, note: null, state: 'pending', filing: null, deliverable: true, figures: null, changes: [], ...o }) as MonthObligation;
@@ -57,6 +57,20 @@ describe('arreglar de uno en uno', () => {
     expect(currentFix(list, new Set([a]), null)).toBe(list[1]);
     expect(currentFix(list, new Set(), b)).toBe(list[1]);
     expect(currentFix(list, new Set([a, b]), null)).toBeNull();
+  });
+  it('arreglado algo, sigue con lo que le quede a ese movimiento antes de pasar a otro', () => {
+    const list = fixesOf(month([issue({}), issue({ code: 'no_tax_id', fix: { do: 'add_tax_id', contactId: 'c1' }, ref: { type: 'movement', id: 'm2' } })], { kind: 'rnc', value: '130555011' }));
+    // El que se miraba ya no está: se arregló, y era de «m2».
+    expect(currentFix(list, new Set(), null, { key: 'missing:m2:', paper: 'm2' })).toBe(list[1]);
+    expect(currentFix(list, new Set(), null, { key: fixKey(list[1]!), paper: 'm2' })).toBe(list[1]);
+  });
+  it('las partes del IT-1 van por número de casilla, como el formulario', () => {
+    const boxes = [box({ box: '30', amountMinor: 1 }), box({ box: '21', amountMinor: 1 }), box({ box: '25', amountMinor: 1 })];
+    expect(it1Parts({ annex: [], boxes, paid: { local: [], services: [], imports: [] } }, false).flatMap((p) => p.rows.map((b) => b.box))).toEqual(['21', '25', '30']);
+  });
+  it('el nombre no se repite debajo del título', () => {
+    expect(without('Cobro de factura — Cooperativa', 'Cooperativa')).toBe('Cobro de factura');
+    expect(without('Tóner', '')).toBe('Tóner');
   });
   it('cada una dice de cuál es: el concepto y la persona, o lo que haya', () => {
     const who = { id: 'c1', name: 'Ferretería Ejemplo' };

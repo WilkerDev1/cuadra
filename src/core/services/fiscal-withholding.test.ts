@@ -41,6 +41,16 @@ describe('todo el ITBIS retenido a una sociedad: en qué casilla del IT-1 va', (
   });
 });
 
+describe('la hoja del IT-1 que no cuadra', () => {
+  it('sale también por arreglar, con lo que la hoja dice', async () => {
+    const k = await august();
+    const id = await k.sell(100_000, { voucher: ncf('B02', 1), date: '2026-08-05' });
+    await k.cuadra.transactions.update(id, { amountMinor: 115_000, taxes: [{ taxId: k.tax['itbis_18']!, baseMinor: 100_000, amountMinor: 15_000 }] });
+    expect((await month(k)).vat.sheet.checks.map((c) => c.code)).toContain('charged_differs');
+    expect(await issuesOf(k, 'it1_check')).toMatchObject([{ fix: { do: 'review_sheet' }, data: { check: 'charged_differs' } }]);
+  });
+});
+
 describe('lo que retiene la tarjeta', () => {
   it('se pregunta cuánto, se propone el 2 % de lo cobrado y va en la casilla 27 del Anexo A', async () => {
     const k = await august();

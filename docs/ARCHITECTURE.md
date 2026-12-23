@@ -2272,16 +2272,21 @@ Llega por mensajería, así que `parse.ts` lo trata como entrada hostil: tipos, 
 
 **Presentar** (`file`) guarda las cifras y la huella de lo que se presentó. Si el libro cambia después, la obligación pasa a `changed`. Volver a presentar es otra fila, y manda la última. La huella del IT-1 no incluye el saldo anterior: corregir enero obliga a rehacer enero, no todo el año. No lleva ids, así que un libro importado sigue presentado.
 
-**Problemas.** Cada uno trae `fix`, la acción que lo arregla, y `ref`, lo que hay que abrir. «Falta comprobante» usa el mismo filtro que el cierre y que la lista de Movimientos.
+**Problemas.** Cada uno trae `fix`, la acción que lo arregla, y `ref`, lo que hay que abrir. «Falta comprobante» usa el mismo filtro que el cierre y que la lista de Movimientos. Los descuadres de la hoja del IT-1 salen también aquí (`it1_check`, con `review_sheet`). `closedThrough` dice hasta dónde está cerrado, para no ofrecer lo que la base va a rechazar.
+
+**Lo que no está en el libro.** La casilla de un ITBIS retenido entero, los datos de un pago al exterior (`extra.foreign`) y el ITBIS tal como viene impreso se guardan con el comprobante. Lo que retuvo la tarjeta se guarda por mes (`setCardWithheld`). En las pantallas, `impuestos/comprobante/:id` edita los datos de un comprobante y `impuestos/tarjeta`, la retención de la tarjeta.
+
+**Antes de poner tipos.** `newReceipts` cuenta los movimientos que pasarían a pedir comprobante, con el mismo filtro que después los marca.
 
 **e-CF.** `readEcf` no guarda nada. La firma no se comprueba nunca (`signature: 'not_checked'`). Del enlace solo salen el total y un ITBIS calculado, que queda en `extra.estimated` hasta que se confirme o llegue el XML: entonces `saveEcf` completa el mismo comprobante. Anotar y poner el papel son dos acciones del historial.
 
-**Numeración.** Un rango por tipo (`addSequence`). La factura toma B01 si el cliente tiene RNC y B02 si no; la nota de crédito, B04, solo si la factura llevaba comprobante de papel. Escribir un número a mano también mueve el rango. Sin rangos se factura como siempre. Si los hay y ninguno sirve, `fiscal_sequence_unavailable`. Los números perdidos se anulan con `voidUnused` y van al 608.
+**Numeración.** Un rango por tipo (`addSequence`). La factura toma B01 si el cliente tiene RNC y B02 si no; la nota de crédito, B04, solo si la factura llevaba comprobante de papel. Escribir un número a mano también mueve el rango. Sin rangos se factura como siempre. Si los hay y ninguno sirve, `fiscal_sequence_unavailable`. Los números perdidos se anulan con `voidUnused` y van al 608; los que ya están en una factura se saltan y se devuelven, con la factura de cada uno.
 
 **Límites.**
 
 - Las categorías nacen sin tipo de gasto. Hasta que se elijan con `setCategory`, el 606 no sale y dice por qué.
-- Con todo el ITBIS retenido a alguien con RNC no se sabe la casilla (vigilancia, RST u ONG): se pregunta en `extra.withholdingBox`.
+- Con todo el ITBIS retenido a alguien con RNC no se sabe la casilla (vigilancia, RST u ONG): se pregunta en `extra.withholdingBox` y vale para los siguientes comprobantes de ese contacto.
+- Los datos del comprobante solo se editan desde un movimiento, no desde una factura ni desde un apunte de deuda.
 - La nota de crédito de un proveedor anotada como abono sin dinero no lleva ITBIS. Hay que anotarla como movimiento.
 - El ITBIS de una factura de consumo sigue adelantado hasta que se lleva al costo: es el problema `no_credit`.
 
