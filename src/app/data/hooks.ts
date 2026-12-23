@@ -269,9 +269,10 @@ export function useCurrency(): Currency {
 }
 
 /** Montos dentro de un texto. Con «Esconder montos», tapados como los demás. */
-export function useMoneyFormat(): (minor: Minor, o?: { sign?: 'auto' | 'always'; compact?: boolean; whole?: boolean }) => string {
+export function useMoneyFormat({ reveal = false }: { reveal?: boolean } = {}): (minor: Minor, o?: { sign?: 'auto' | 'always'; compact?: boolean; whole?: boolean }) => string {
   const currency = useCurrency();
-  const hidden = useAmountsHidden();
+  // `reveal`: lo acaba de escribir quien mira (`AmountText.reveal`).
+  const hidden = useAmountsHidden() && !reveal;
   return useCallback(
     (minor, o) =>
       hidden ? maskedAmount(currency) : Money.format(minor, {

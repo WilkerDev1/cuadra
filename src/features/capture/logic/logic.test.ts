@@ -6,6 +6,7 @@ import { isoToDmy, parseLooseDate } from './dates';
 import {
   buildPatch,
   hideBalances,
+  lentFields,
   buildTxDraft,
   frequent,
   isDirty,
@@ -508,4 +509,9 @@ describe('con el aparato prestado', () => {
     ]);
     expect(shown.map((w) => w.code)).toEqual(['possible_duplicate', 'far_date']);
   });
+});
+
+it('con el aparato prestado no hay campo de persona: ni se ve la lista ni se exige', () => {
+  const fields = [{ id: 'quien', role: 'contact' }, { id: 'cat', role: 'category' }, { id: 'nota', role: null }] as const;
+  expect(lentFields(fields).map((f) => f.id)).toEqual(['cat', 'nota']);
 });

@@ -67,19 +67,27 @@ export function useSoftWarnings(draft: TxDraft | TransferDraft | null, editingId
 export function useSuggestions(prefix: string, kind: 'income' | 'expense'): DescriptionSuggestion[] {
   const ws = useWorkspaceId();
   const debounced = useDebounced(prefix.trim(), 150);
+  // Con el aparato prestado no sale: los conceptos de antes llevan nombres y deudas de quien lo presta.
+  const lent = useAuth().lent !== null;
   const q = useCuadraQuery({
     key: ['capture.suggest', ws, debounced, kind],
     tables: ['transactions', 'transaction_field_values'],
     fn: (c) => c.transactions.suggestDescriptions(ws, debounced, { kind, limit: 8 }),
+    enabled: !lent,
     keepPrevious: true,
   });
-  return q.data ?? [];
+  return lent ? NO_SUGGESTIONS : (q.data ?? NO_SUGGESTIONS);
 }
+
+const NO_SUGGESTIONS: DescriptionSuggestion[] = [];
 
 /** Las costumbres del espacio, para rellenar solo. Se leen una vez y se consultan en cada tecla. */
 export function useFillContext(enabled: boolean): FillContext | undefined {
   const ws = useWorkspaceId();
-  return useCuadraQuery({ key: ['capture.fill', ws], tables: [...TX_TABLES, 'taxes', 'option_taxes'], fn: (c) => c.transactions.fillContext(ws), enabled, keepPrevious: true }).data;
+  // Prestado no se propone nada: lo habitual cuenta a quién se le paga y qué se suele hacer.
+  const on = useAuth().lent === null && enabled;
+  const { data } = useCuadraQuery({ key: ['capture.fill', ws], tables: [...TX_TABLES, 'taxes', 'option_taxes'], fn: (c) => c.transactions.fillContext(ws), enabled: on, keepPrevious: true });
+  return on ? data : undefined;
 }
 
 const NONE: readonly Id[] = [];

@@ -26,6 +26,7 @@ import {
   categoryField,
   frequent,
   isDirty,
+  lentFields,
   isEmptyPatch,
   nextEntry,
   staleValues,
@@ -128,7 +129,7 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
   const { attach } = useAttach();
 
   const schema = useFormSchema(said.kind);
-  const fields = useMemo(() => schema.data?.fields ?? [], [schema.data]);
+  const fields = useMemo(() => (lent ? lentFields(schema.data?.fields ?? []) : (schema.data?.fields ?? [])), [schema.data, lent]);
   const category = categoryField(fields);
   const taxesOn = useModule('taxes');
   const ctx = useFillContext(quick !== undefined);
@@ -463,7 +464,7 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
   const splitView =
     lines === null || editing ? null : (
       <div className="cap-split">
-        <SplitParts totalMinor={minor ?? 0} lines={lines} category={category} kind={state.kind} tried={tried} onChange={(next) => { setLines(next); setSaveError(null); }} />
+        <SplitParts reveal totalMinor={minor ?? 0} lines={lines} category={category} kind={state.kind} tried={tried} onChange={(next) => { setLines(next); setSaveError(null); }} />
         <Button variant="ghost" size="sm" onClick={join}>
           {t('split.join')}
         </Button>
@@ -478,6 +479,7 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
   const unchanged = original !== undefined && minor === original.amountMinor && (state.taxes ?? []).join() === original.taxes.map((x) => x.taxId).join();
   const taxesView = taxesOn ? (
     <TaxChips
+      reveal={!editing}
       kind={state.kind}
       date={state.date}
       amountMinor={minor}
@@ -534,7 +536,7 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
           {description}
           <div className="cap-group" data-part="account">
             <Field label={t('account.label')} {...(moves !== null ? { help: moves } : proposed('account') ? { help: t('fill.usual') } : {})}>
-              <AccountPicker accounts={accounts} value={state.accountId} onChange={setAccount} create={!lent} />
+              <AccountPicker accounts={accounts} value={state.accountId} onChange={setAccount} />
             </Field>
           </div>
           <div data-part="date">
@@ -642,7 +644,6 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
               value={state.accountId}
               layout="inline"
               label={t('account.label')}
-              create={!lent}
               onChange={(accountId) => {
                 setAccount(accountId);
                 setErrors((e) => e.filter((x) => x !== 'account'));

@@ -96,6 +96,18 @@ test('prestar para anotar: solo se anota, sigue prestado al recargar y vuelve co
   await page.getByRole('button', { name: 'Entrada', exact: true }).click();
   const form = page.getByRole('dialog', { name: 'Nuevo movimiento' });
   await expect(form.getByRole('radio', { name: 'Transferencia' })).toHaveCount(0);
+  // Nada de la costumbre de quien lo presta: ni conceptos de antes, ni lo que se rellena solo, ni a quién.
+  const nothingFromBefore = async () => {
+    await expect(form.getByRole('group', { name: 'Conceptos recientes' })).toHaveCount(0);
+    await expect(form.getByText('Como otras veces', { exact: false })).toHaveCount(0);
+    await expect(form.getByText('Cliente o proveedor')).toHaveCount(0);
+  };
+  if (mobile) {
+    await form.getByRole('button', { name: /^Más campos/ }).click();
+    await nothingFromBefore();
+    await form.getByRole('button', { name: 'Listo' }).click();
+  }
+  await nothingFromBefore();
   if (mobile) await keypad(page, '350');
   else await form.getByRole('textbox', { name: 'Monto' }).fill('350');
   await form.getByRole('textbox', { name: 'Concepto' }).fill('Venta prestada');

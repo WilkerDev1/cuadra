@@ -124,6 +124,9 @@ export function resolveDescription(description: string, values: FieldValues, fie
 /** `field:<id>`: un campo que el espacio exige y está vacío. */
 export type EntryError = 'amount' | 'account' | `field:${string}`;
 
+/** Con el aparato prestado no se elige persona: la lista de clientes y de quién debe es de quien lo presta. */
+export const lentFields = <F extends Pick<Field, 'role'>>(fields: readonly F[]): F[] => fields.filter((f) => f.role !== 'contact');
+
 /** Los campos exigidos que están vacíos, en el orden del formulario. Un sí/no nunca lo está. */
 export function missingFields<F extends Field>(values: FieldValues, fields: readonly F[], required: readonly Id[]): F[] {
   return requiredFields(fields, required).filter((f) => values[f.id] === undefined);
