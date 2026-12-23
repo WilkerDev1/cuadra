@@ -40,7 +40,8 @@ export async function enablePassword(page: Page, password = PASSWORD): Promise<s
   const main = page.getByRole('main');
   await main.getByRole('button', { name: 'Proteger con contraseña' }).click();
   await main.getByRole('textbox', { name: 'Tu nombre o el del negocio' }).fill('Colmado E2E');
-  await main.getByLabel('Contraseña', { exact: true }).fill(password);
+  // Por su papel: la sección de Seguridad que lo contiene se llama igual.
+  await main.getByRole('textbox', { name: 'Contraseña', exact: true }).fill(password);
   await main.getByLabel('Repite la contraseña', { exact: true }).fill(password);
   await main.getByRole('button', { name: 'Activar contraseña' }).click();
   await expect(main.getByRole('heading', { name: 'Guarda tu clave de recuperación' })).toBeVisible();
