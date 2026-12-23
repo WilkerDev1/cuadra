@@ -25,14 +25,24 @@ export interface UseAuth {
 
 /** Cada cuánto se comprueba la inactividad (el plazo lo fija el usuario en minutos). */
 export const IDLE_CHECK_MS = 15_000;
+const FIRST_READ_RETRY_MS = 1_000;
 const ACTIVITY_EVENTS = ['pointerdown', 'keydown', 'wheel', 'touchstart'] as const;
 
 /** Lee el estado una vez por servicio, aunque haya varias instancias del hook. */
 const firstRead = new WeakMap<AuthService, Promise<unknown>>();
-function ensureRead(auth: AuthService): void {
+export function ensureRead(auth: AuthService): void {
   if (firstRead.has(auth)) return;
-  // Un fallo al leer no bloquea ni desbloquea por sorpresa: el siguiente evento vuelve a intentarlo.
-  firstRead.set(auth, auth.status().catch(() => undefined));
+  // Un fallo al leer no bloquea ni desbloquea por sorpresa, pero hasta tener estado solo se ve la pantalla de carga:
+  // se vuelve a intentar.
+  firstRead.set(
+    auth,
+    auth.status().catch(() => {
+      setTimeout(() => {
+        firstRead.delete(auth);
+        ensureRead(auth);
+      }, FIRST_READ_RETRY_MS);
+    }),
+  );
 }
 
 export function getAuthService(cuadra: Cuadra): AuthService {

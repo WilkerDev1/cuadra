@@ -1,5 +1,5 @@
 // Descarga de un CSV desde el navegador, y nombre de archivo sin caracteres problemáticos.
-import { saveTextFile } from '../../app/data/download';
+import { saveTextFile, type SaveOutcome } from '../../app/data/download';
 
 /** «Historial-Colmado-La-Esquina-2026-11-27.csv» */
 export function fileName(...parts: readonly string[]): string {
@@ -15,6 +15,6 @@ export function fileName(...parts: readonly string[]): string {
   return `${clean.join('-').slice(0, 80) || 'historial'}.csv`;
 }
 
-export function downloadCsv(content: string, filename: string): void {
-  void saveTextFile(content, filename, 'text/csv;charset=utf-8');
+export function downloadCsv(content: string, filename: string): Promise<SaveOutcome> {
+  return saveTextFile(content, filename, 'text/csv;charset=utf-8');
 }

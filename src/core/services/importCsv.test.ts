@@ -253,6 +253,63 @@ describe('importCsv: lectura de archivos', () => {
   });
 });
 
+describe('importCsv: archivos de banco difíciles', () => {
+  const split = { mode: 'split', inColumn: 2, outColumn: 3 } as const;
+  const kinds = (p: { rows: Array<{ draft: { kind: string; amountMinor: number } | null }> }) =>
+    p.rows.map((r) => r.draft && [r.draft.kind, r.draft.amountMinor]);
+
+  it('columna de salidas con montos en negativo (o con sufijo DB): siguen siendo salidas', async () => {
+    const { imp } = await setup();
+    const headers = ['Fecha', 'Concepto', 'Crédito', 'Débito'];
+    const negative = table(headers, [
+      ['01/06/2026', 'Venta', '1,500.00', ''],
+      ['02/06/2026', 'Luz', '', '-450.25'],
+      ['03/06/2026', 'Agua', '0.00', '(80.00)'],
+    ]);
+    const p = await imp.preview(S.ws, S.cash, negative, base({ amount: split }));
+    expect(kinds(p)).toEqual([['income', 150000], ['expense', 45025], ['expense', 8000]]);
+    expect(p.totals).toMatchObject({ inMinor: 150000, outMinor: 53025 });
+
+    const suffix = table(headers, [['02/06/2026', 'Luz', '', '450.25 DB'], ['03/06/2026', 'Venta', '10.00 CR', '']]);
+    expect(kinds(await imp.preview(S.ws, S.cash, suffix, base({ amount: split })))).toEqual([['expense', 45025], ['income', 1000]]);
+  });
+
+  it('un negativo suelto entre salidas positivas es una devolución y entra', async () => {
+    const { imp } = await setup();
+    const raw = table(['Fecha', 'Concepto', 'Crédito', 'Débito'], [
+      ['02/06/2026', 'Luz', '', '450.25'],
+      ['03/06/2026', 'Reverso de cargo', '', '-20.00'],
+    ]);
+    expect(kinds(await imp.preview(S.ws, S.cash, raw, base({ amount: split })))).toEqual([['expense', 45025], ['income', 2000]]);
+  });
+
+  it('fecha de Excel con hora: el día es el que muestra Excel, sin correrse por la zona horaria', () => {
+    expect(parseDateCell(new Date(Date.UTC(2026, 2, 15, 0, 30)), 'auto')).toBe('2026-03-15');
+    expect(parseDateCell(new Date(Date.UTC(2026, 2, 15, 23, 45)), 'auto')).toBe('2026-03-15');
+  });
+
+  it('una comilla sin cerrar no se traga las filas siguientes', () => {
+    const csv = ['Fecha,Concepto,Monto', '01/05/2026,Venta,100.00', '02/05/2026,"Tubo 1/2,200.00', '03/05/2026,Luz,300.00', '04/05/2026,"Agua, hielo",400.00', '05/05/2026,Gas,500.00'].join('\r\n');
+    const t = parseCsvText(csv);
+    expect(t.rows.map((r) => r[2])).toEqual(['100.00', '200.00', '300.00', '400.00', '500.00']);
+    expect(t.rows[3]![1]).toBe('Agua, hielo');
+    // Un texto entre comillas con saltos de línea sigue siendo una sola celda.
+    expect(parseCsvText('Fecha,Concepto,Monto\n01/05/2026,"Venta\nde contado",100\n').rows).toEqual([['01/05/2026', 'Venta\nde contado', '100']]);
+  });
+
+  it('detectNumberLocale no se confunde con el punto final de «CR.»', () => {
+    expect(detectNumberLocale(['1.500,00 CR.', '2.300,50 DB.'])).toBe('es-ES');
+  });
+
+  it('una opción nueva más larga que lo permitido no se crea: avisa y deja el campo vacío', async () => {
+    const { imp } = await setup();
+    const long = 'x'.repeat(200);
+    const p = await imp.preview(S.ws, S.cash, table(['Fecha', 'Concepto', 'Monto', 'Categoría'], [['01/06/2026', 'Venta', '10', long]]), base({ fields: { [S.fCat]: { column: 3 } } }));
+    expect(p.newOptions).toEqual([]);
+    expect(p.rows[0]).toMatchObject({ status: 'warning', issues: ['invalid_value'], pendingOptions: [] });
+  });
+});
+
 describe('importCsv: mapeo', () => {
   it('suggestMapping reconoce Fecha, Monto/Importe, Débito/Crédito y Concepto/Descripción', async () => {
     const { imp } = await setup();

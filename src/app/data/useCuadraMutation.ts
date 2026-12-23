@@ -30,6 +30,9 @@ export function useCuadraMutation<I, O>(
 ): UseMutationResult<Mutation<O>, DomainError, I> {
   const cuadra = useCuadra();
   const pushToast = useUiStore((s) => s.pushToast);
+  const warn = (error: unknown) => {
+    pushToast({ message: 'common.error.toast', params: { message: errorMessage(error, t) }, tone: 'warn' });
+  };
   return useMutation<Mutation<O>, DomainError, I>({
     mutationFn: (input) => fn(cuadra, input),
     onSuccess: (result, input) => {
@@ -39,13 +42,14 @@ export function useCuadraMutation<I, O>(
       const undo = opts?.undo;
       pushToast({
         ...spec,
-        ...(undo === undefined ? {} : { undo: () => void undo(cuadra, result.value) }),
+        // Si deshacer falla se dice: en silencio, la persona cree que el movimiento ya no está.
+        ...(undo === undefined ? {} : { undo: () => void undo(cuadra, result.value).catch(warn) }),
       });
     },
     onError: (error) => {
       if (opts?.errorToast === false) return;
       // El mensaje se traduce aquí (el toast guarda una clave): se usa una clave sintética que `t` devuelve tal cual.
-      pushToast({ message: 'common.error.toast', params: { message: errorMessage(error, t) }, tone: 'warn' });
+      warn(error);
     },
   });
 }

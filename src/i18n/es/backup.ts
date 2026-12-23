@@ -49,6 +49,7 @@ export default {
   'backup.restore.pick': 'Elegir archivo',
   'backup.restore.pickAnother': 'Elegir otro archivo',
   'backup.restore.empty': 'Elige un archivo de respaldo para ver qué trae antes de tocar nada.',
+  'backup.restore.discarded': 'Cuadra se bloqueó y cerró el respaldo que tenías abierto. No se cambió nada: elige el archivo otra vez.',
   'backup.restore.reading': 'Leyendo el archivo…',
   'backup.restore.summary':
     '{ws, plural, one {# espacio} other {# espacios}} · {acc, plural, one {# cuenta} other {# cuentas}} · {tx, plural, one {# movimiento} other {# movimientos}} · creado el {date}',

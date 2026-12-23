@@ -49,31 +49,29 @@ test('filtro y vista guardada', async ({ page, colmado }) => {
 test.describe('panel de escritorio', () => {
   test.skip(({ isMobile }) => isMobile, 'el panel con gráfica de flujo es de escritorio');
 
-test('panel: clic en una barra abre sus movimientos con el mismo total', async ({ page, colmado }) => {
+test('panel: un mes de la gráfica abre sus movimientos con el mismo total', async ({ page, colmado }) => {
   expect(colmado).not.toBe(''); // el fixture deja la página en el Inicio del colmado
-  const chart = page.locator('svg.home-flow__svg');
-  await expect(chart).toBeVisible();
-  // En modo Mes la gráfica va día a día: como mucho una barra por día del mes, hasta hoy.
-  const bars = page.locator('.home-flow__m');
-  await expect.poll(() => bars.count()).toBeGreaterThan(0);
-  expect(await bars.count()).toBeLessThanOrEqual(31);
-  // En 12 meses, una barra por mes; el penúltimo es un mes completo del ejemplo.
   await page.getByRole('radiogroup', { name: 'Periodo' }).getByRole('radio', { name: '12 meses' }).click();
-  await expect(page.getByRole('heading', { level: 2, name: /^Entradas y salidas · \S+ \d{4} – / })).toBeVisible();
-  await expect.poll(() => bars.count()).toBe(12);
-  const n = await bars.count();
-  const box = await bars.nth(n - 2).locator('.home-flow__in').boundingBox();
-  if (box === null) throw new Error('sin barra');
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-  const tip = page.locator('.home-tip__title').locator('..');
-  await expect(tip).toBeVisible();
-  const [tipIn = 0, tipOut = 0] = amounts(await tip.innerText()).map(Math.abs);
-  expect(tipIn).toBeGreaterThan(0);
-  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  // El título lleva el periodo, que cambia de forma según la fecha («2026» o «ene 2026 – dic 2026»): no se mira.
+  const chart = page.getByRole('img', { name: /^Entradas y salidas de .*por mes/ });
+  await expect(chart).toBeVisible();
+  // La tabla equivalente da la cifra que la persona ve; el penúltimo mes está completo en el ejemplo.
+  await page.getByText('Ver como tabla', { exact: true }).click();
+  const table = page.getByRole('table', { name: /^Entradas y salidas/ });
+  const rows = table.getByRole('row').filter({ has: page.getByRole('link') });
+  await expect(rows).toHaveCount(12);
+  const row = rows.nth(10);
+  const [inMinor = 0, outMinor = 0] = (await row.getByRole('cell').allInnerTexts()).flatMap(amounts).map(Math.abs);
+  expect(inMinor).toBeGreaterThan(0);
+  // Teclado: Fin lleva al mes en curso; una flecha atrás, al anterior; Intro lo abre.
+  await chart.focus();
+  await page.keyboard.press('End');
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/\/movimientos\?/);
   const totals = await filterTotals(page);
-  expect(totals.inMinor).toBe(tipIn);
-  expect(totals.outMinor).toBe(tipOut);
+  expect(totals.inMinor).toBe(inMinor);
+  expect(totals.outMinor).toBe(outMinor);
 });
 });
 

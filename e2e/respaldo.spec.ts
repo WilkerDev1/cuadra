@@ -1,34 +1,48 @@
 // Respaldo cifrado con la contraseña de la sesión → cambio posterior → restaurar deja todo como estaba.
 import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
+import type { Page } from '@playwright/test';
 import { expect, go, test } from './fixtures';
-import { balanceOf, enablePassword, expectBalance, quickExpense } from './helpers';
+import { balanceOf, enablePassword, expectBalance, PASSWORD, quickExpense } from './helpers';
 
-test('respaldo cifrado y restauración', async ({ page, colmado, mobile }) => {
-  test.setTimeout(240_000);
-  await enablePassword(page);
-  const before = await balanceOf(page, colmado, 'Caja');
-
+/** Descarga un respaldo cifrado con la contraseña de la sesión y lo guarda en la carpeta de la prueba. */
+async function downloadBackup(page: Page): Promise<string> {
   await go(page, '/respaldo');
   const card = page.getByRole('region', { name: 'Descargar respaldo' });
   await expect(card.getByRole('switch', { name: 'Cifrar con tu contraseña' })).toBeChecked();
   const [download] = await Promise.all([page.waitForEvent('download'), card.getByRole('button', { name: 'Descargar respaldo' }).click()]);
   const file = join(test.info().outputDir, download.suggestedFilename());
   await download.saveAs(file);
+  return file;
+}
+
+/** Elige un archivo en «Restaurar» y espera a que la tarjeta enseñe qué trae. */
+async function pickBackup(page: Page, file: string) {
+  await go(page, '/respaldo');
+  const restore = page.getByRole('region', { name: 'Restaurar' });
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), restore.getByRole('button', { name: 'Elegir archivo' }).click()]);
+  await chooser.setFiles(file);
+  await expect(restore.getByRole('button', { name: 'Restaurar todo' })).toBeVisible({ timeout: 60_000 });
+  return restore;
+}
+
+test('respaldo cifrado y restauración', async ({ page, colmado, mobile }) => {
+  test.setTimeout(240_000);
+  await enablePassword(page);
+  const before = await balanceOf(page, colmado, 'Caja');
+
+  const file = await downloadBackup(page);
   const text = await readFile(file, 'utf8');
   expect(text).toContain('"format":"cuadra-encrypted"');
   expect(text).not.toContain('Colmado');
-  expect(download.suggestedFilename()).not.toMatch(/colmado/i);
+  expect(basename(file)).not.toMatch(/colmado/i);
 
   // Un cambio después del respaldo…
   await quickExpense(page, colmado, mobile, '777', 'Después del respaldo');
   await expectBalance(page, colmado, 'Caja', before - 77_700);
 
   // …desaparece al restaurar (se abre con la contraseña de la sesión, sin pedirla).
-  await go(page, '/respaldo');
-  const restore = page.getByRole('region', { name: 'Restaurar' });
-  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), restore.getByRole('button', { name: 'Elegir archivo' }).click()]);
-  await chooser.setFiles(file);
+  const restore = await pickBackup(page, file);
   await restore.getByRole('button', { name: 'Restaurar todo' }).click();
   const confirm = page.getByRole('dialog', { name: '¿Reemplazar todos los datos actuales?' });
   const started = Date.now();
@@ -37,4 +51,24 @@ test('respaldo cifrado y restauración', async ({ page, colmado, mobile }) => {
   await expect(page.getByText('Datos restaurados').first()).toBeVisible({ timeout: 150_000 });
   test.info().annotations.push({ type: 'restaurar-ms', description: String(Date.now() - started) });
   await expectBalance(page, colmado, 'Caja', before);
+});
+
+test('si Cuadra se bloquea con un respaldo abierto, lo dice y se puede volver a elegir', async ({ page, colmado }) => {
+  expect(colmado).not.toBe('');
+  await page.clock.install();
+  await page.reload();
+  await enablePassword(page);
+  const file = await downloadBackup(page);
+  const restore = await pickBackup(page, file);
+  // Más que el plazo del bloqueo automático (5 minutos) sin tocar nada.
+  await page.clock.runFor('06:00');
+  const lock = page.getByRole('dialog').filter({ has: page.getByRole('heading', { name: 'Cuadra está bloqueada' }) });
+  await lock.getByLabel('Contraseña', { exact: true }).fill(PASSWORD);
+  await lock.getByRole('button', { name: 'Entrar', exact: true }).click();
+  await expect(lock).toBeHidden();
+  // El respaldo descifrado no sobrevive al bloqueo, pero la tarjeta no vuelve al principio en silencio.
+  await expect(restore.getByText(/cerró el respaldo que tenías abierto/)).toBeVisible();
+  await expect(restore.getByRole('button', { name: 'Restaurar todo' })).toHaveCount(0);
+  await pickBackup(page, file);
+  await expect(restore.getByText(/cerró el respaldo que tenías abierto/)).toHaveCount(0);
 });

@@ -1,7 +1,7 @@
 // Descarga de archivos generados en el navegador (plantilla CSV y XLSX).
-import { saveFile } from '../../app/data/download';
-export function downloadBlob(blob: Blob, name: string): void {
-  void saveFile(blob, name);
+import { saveFile, type SaveOutcome } from '../../app/data/download';
+export function downloadBlob(blob: Blob, name: string): Promise<SaveOutcome> {
+  return saveFile(blob, name);
 }
 
 /** CSV con BOM para que Excel lo abra en UTF-8 y respete tildes. */

@@ -10,6 +10,7 @@ import {
   labelStep,
   measureOf,
   movementsHref,
+  previousTotal,
   shortPeriodLabel,
   span,
   sumGroups,
@@ -47,6 +48,15 @@ describe('medidas y puntos', () => {
     expect(buildPoints(groups, 'out', prev, true).map((p) => p.prev)).toEqual([50, 70]);
     expect(buildPoints(groups, 'out', prev, false).map((p) => p.prev)).toEqual([70, 0]);
     expect(buildPoints(groups, 'out', null, true).map((p) => p.prev)).toEqual([null, null]);
+  });
+
+  it('el total anterior cuenta también los grupos que ya no aparecen', () => {
+    // El mes pasado hubo reparaciones y este no: su gasto sigue siendo gasto del mes pasado.
+    const now = [g('luz', 'Luz', 0, 100, 1)];
+    const before = [g('luz', 'Luz', 0, 80, 1), g('rep', 'Reparaciones', 0, 1000, 1)];
+    expect(buildPoints(now, 'out', before, false).map((p) => p.prev)).toEqual([80]);
+    expect(previousTotal(before, 'out')).toBe(1080);
+    expect(previousTotal(null, 'out')).toBeNull();
   });
 
   it('suma de grupos y variación entera', () => {
@@ -142,12 +152,13 @@ describe('CSV', () => {
 
   it('con comparación añade la columna del anterior en grupos y total', () => {
     const points = buildPoints(result.groups, 'out', [g('a', 'A', 0, 100, 1), g('b', 'B', 0, 300, 1)], false);
-    const sheet = summarySheet({ result, currency, groupHeader: 'Cuenta', splitHeader: 'Mes', name: 'R', compare: { header: 'Anterior', points, money: true } });
+    const sheet = summarySheet({ result, currency, groupHeader: 'Cuenta', splitHeader: 'Mes', name: 'R', compare: { header: 'Anterior', points, total: 700, money: true } });
     const rows = sheetToCsv(sheet).split('\r\n');
     expect(rows[0]?.endsWith(',Anterior')).toBe(true);
     expect(rows[1]?.endsWith(',1.00')).toBe(true);
     expect(rows[2]?.endsWith(',')).toBe(true);
-    expect(rows.at(-1)?.endsWith(',4.00')).toBe(true);
+    // El total es el del periodo anterior entero, no la suma de las filas que siguen existiendo.
+    expect(rows.at(-1)?.endsWith(',7.00')).toBe(true);
   });
 
   it('nombre de archivo', () => {

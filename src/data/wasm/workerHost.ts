@@ -10,7 +10,7 @@ import type { Database, PreparedStatement, SAHPoolUtil, Sqlite3Static } from '@s
 import { DomainError } from '../../core/errors';
 import type { Row, SqlParams, SqlValue } from '../../core/ports';
 import { assertSqliteVersion, DataError, SqlError } from '../errors';
-import type { ByteStore } from './idbStore';
+import { saveSnapshot, type ByteStore } from './idbStore';
 import type {
   OpenResult,
   SerializedError,
@@ -168,6 +168,28 @@ export function createWorkerHost(options: WorkerHostOptions): WorkerHost {
     return sqlite3!.capi.sqlite3_changes(requireDb().pointer!);
   }
 
+  /**
+   * OPFS vacío pero con un libro en IndexedDB: el navegador no tenía OPFS (o falló) y ahora sí. Se copia a OPFS antes
+   * de abrir; sin esto la app arrancaría con un libro en blanco y los datos seguirían, invisibles, en IndexedDB.
+   */
+  async function adoptMemoryBook(target: SAHPoolUtil, filename: string): Promise<{ store: ByteStore; bytes: Uint8Array } | null> {
+    const from = await options.openByteStore().catch(() => null);
+    const bytes = from === null ? undefined : await from.get(memoryKey);
+    if (from === null || bytes === undefined || bytes.byteLength === 0) return null;
+    await target.importDb(filename, bytes);
+    return { store: from, bytes };
+  }
+
+  /** El libro ya vive en OPFS: el de IndexedDB pasa a copia automática para que nunca se abra como un segundo libro. */
+  async function retireMemoryBook(book: { store: ByteStore; bytes: Uint8Array }): Promise<void> {
+    try {
+      await saveSnapshot(book.store, 'antes-de-pasar-a-opfs', book.bytes);
+      await book.store.delete(memoryKey);
+    } catch {
+      // Se queda donde estaba: OPFS ya tiene el libro y es el que se abre.
+    }
+  }
+
   async function open(body: Extract<WorkerRequestBody, { op: 'open' }>): Promise<OpenResult> {
     if (db) throw new Error('La base ya está abierta en este worker');
     sqlite3 ??= await options.loadSqlite();
@@ -183,8 +205,22 @@ export function createWorkerHost(options: WorkerHostOptions): WorkerHost {
         preserveOnInitFailure: true,
       });
       if (pool.isPaused()) await pool.unpauseVfs();
+      const adopted = pool.getFileNames().includes(body.filename) ? null : await adoptMemoryBook(pool, body.filename);
       db = new pool.OpfsSAHPoolDb(body.filename);
       mode = 'opfs';
+      if (adopted !== null) {
+        try {
+          db.selectValue('PRAGMA schema_version');
+        } catch (err) {
+          // La copia no se lee: fuera de OPFS, para no tomarla por el libro la próxima vez. El original no se tocó.
+          db.close();
+          db = null;
+          pool.unlink(body.filename);
+          throw err;
+        }
+        restored = true;
+        await retireMemoryBook(adopted);
+      }
     } else {
       store = await options.openByteStore().catch(() => null);
       db = new sqlite3.oo1.DB(':memory:', 'c');

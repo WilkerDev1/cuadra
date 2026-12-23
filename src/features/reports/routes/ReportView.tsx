@@ -145,8 +145,8 @@ export function Component() {
       if (kind === 'share') {
         if (await shareFile(blob, file)) pushToast({ message: 'reports.shared', params: { name: file } });
       } else {
-        downloadBlob(blob, file);
-        pushToast({ message: 'reports.exported', params: { name: file } });
+        const outcome = await downloadBlob(blob, file);
+        if (outcome === 'saved') pushToast({ message: 'reports.exported', params: { name: file } });
       }
     } catch {
       pushToast({ message: 'reports.exportFailed', tone: 'warn' });

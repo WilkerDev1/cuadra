@@ -89,8 +89,8 @@ export function Component() {
         exportTranslate(tAll),
       );
       const name = fileName(t('export.base'), workspace.data?.name ?? '', today);
-      downloadCsv(historyCsv(sheet), name);
-      pushToast({ message: 'auditlog.exported', params: { name } });
+      const outcome = await downloadCsv(historyCsv(sheet), name);
+      if (outcome === 'saved') pushToast({ message: 'auditlog.exported', params: { name } });
     } catch {
       pushToast({ message: 'auditlog.exportFailed', tone: 'warn' });
     } finally {

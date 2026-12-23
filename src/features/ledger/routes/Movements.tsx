@@ -45,7 +45,7 @@ export function Component() {
       </header>
       {invalid ? <Banner tone="info">{t('ledger.filter.invalidLink')}</Banner> : null}
       <FilterBar filter={filter} setFilter={setFilter} defaultPeriod={DEFAULT_PERIOD} views exportName={`${t('ledger.export.base')} ${workspace.data?.name ?? ''}`} />
-      <LedgerView filter={filter} filtered={filtered} onClearFilters={() => setFilter({ period: DEFAULT_PERIOD })} />
+      <LedgerView filter={filter} filtered={filtered} onClearFilters={() => setFilter({ period: DEFAULT_PERIOD })} onAllDates={() => setFilter({ ...filter, period: { preset: 'all' } })} />
     </div>
   );
 }

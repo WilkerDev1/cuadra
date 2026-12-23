@@ -16,7 +16,7 @@ import { MAX_MINOR } from '../money';
 import { TABLE_NAMES } from '../events';
 import { ensureSealed } from '../integrity/start';
 import { verifyTables } from '../integrity/verify';
-import type { SqlExecutor, SqlValue } from '../ports';
+import { ROWS_PER_TRIP, runManyInTrips, type SqlExecutor, type SqlValue } from '../ports';
 import { COLUMNS, toWorkspace, type WorkspaceRecord } from '../sql/rows';
 import { sha256Hex } from '../sha256';
 import { normalizeSearch } from '../text';
@@ -579,7 +579,7 @@ async function insertRows(tx: SqlExecutor, table: BackupTable, t: { columns: str
   const blocks: SqlValue[][] = [];
   for (let at = 0; at < whole; at += ROWS_PER_INSERT) blocks.push(t.rows.slice(at, at + ROWS_PER_INSERT).flat());
   try {
-    if (blocks.length > 0) await tx.runMany(insert(ROWS_PER_INSERT), blocks);
+    await runManyInTrips(tx, insert(ROWS_PER_INSERT), blocks, ROWS_PER_TRIP / ROWS_PER_INSERT);
     if (whole < t.rows.length) await tx.run(insert(t.rows.length - whole), t.rows.slice(whole).flat());
   } catch (e) {
     // Un trigger o una restricción rechaza una fila: el archivo no es coherente. Se informa como respaldo
@@ -1005,14 +1005,10 @@ export function createBackupService(deps: CoreDeps, options: BackupServiceOption
       const counts = { workspaces: file.counts.workspaces, transactions: file.counts.transactions };
       await mutate(deps, null, 'backup.restore', async (ctx) => {
         const now = ctx.clock.now().toISOString();
+        // La copia guardada en `settings` pesa varios MB y los triggers miran esa tabla en cada fila (SQLite lee el
+        // registro entero para comparar la clave): la anterior sale antes de empezar y la nueva entra al final.
+        if (!options.autoCopy) await ctx.tx.run("DELETE FROM settings WHERE scope_id = '' AND key = ?", [AUTO_COPY_KEY]);
         await enterMaintenance(ctx.tx, now);
-        if (!options.autoCopy) {
-          await ctx.tx.run(
-            `INSERT INTO settings (scope_id, key, value, updated_at) VALUES ('', ?, ?, ?)
-             ON CONFLICT (scope_id, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
-            [AUTO_COPY_KEY, JSON.stringify({ name: copy.name, createdAt: copy.createdAt, backup: JSON.parse(copy.json) }), now],
-          );
-        }
         await ctx.tx.run('DELETE FROM sys_unsealed');
         for (const table of [...BACKUP_TABLES].reverse()) {
           await ctx.tx.run(table === 'settings' ? `DELETE FROM settings WHERE ${LOCAL_ONLY_SQL}` : `DELETE FROM ${table}`);
@@ -1021,6 +1017,13 @@ export function createBackupService(deps: CoreDeps, options: BackupServiceOption
           await insertRows(ctx.tx, table, table === 'settings' ? withoutSys(file.tables.settings) : file.tables[table]);
         }
         await leaveMaintenance(ctx.tx, null);
+        if (!options.autoCopy) {
+          await ctx.tx.run("INSERT INTO settings (scope_id, key, value, updated_at) VALUES ('', ?, ?, ?)", [
+            AUTO_COPY_KEY,
+            JSON.stringify({ name: copy.name, createdAt: copy.createdAt, backup: JSON.parse(copy.json) }),
+            now,
+          ]);
+        }
         await ctx.audit.record(ctx.tx, {
           workspaceId: null,
           action: 'backup_restore',

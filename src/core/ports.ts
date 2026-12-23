@@ -26,6 +26,29 @@ export interface SqlStep {
 }
 
 /**
+ * Filas por ida al restaurar. Cada ida es un SAVEPOINT y dentro de él el tiempo crece con el cuadrado de las
+ * filas: reinsertar 8 600 movimientos con sus 30 000 valores tardaba 84 s de una vez y 2,6 s en tandas.
+ */
+export const ROWS_PER_TRIP = 1_000;
+
+/**
+ * `runMany` en tandas. SOLO dentro de una transacción que se deshace entera si algo falla: la atomicidad la da
+ * ella, no cada tanda.
+ */
+export async function runManyInTrips(
+  tx: SqlExecutor,
+  sql: string,
+  rows: readonly SqlParams[],
+  perTrip = ROWS_PER_TRIP,
+): Promise<{ changes: number }> {
+  let changes = 0;
+  for (let i = 0; i < rows.length; i += perTrip) {
+    changes += (await tx.runMany(sql, rows.slice(i, i + perTrip))).changes;
+  }
+  return { changes };
+}
+
+/**
  * Ejecuta `steps` con `exec.runSeries` si el adaptador lo tiene (una ida) o, si no, una a una. Dentro de una
  * transacción el resultado es el mismo: si una falla, la transacción entera se deshace.
  */

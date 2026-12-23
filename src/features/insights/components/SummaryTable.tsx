@@ -16,6 +16,8 @@ export interface SummaryTableProps {
   points: readonly Point[];
   measure: Measure;
   compare: boolean;
+  /** Total del periodo anterior (null sin comparación). */
+  prevTotal: number | null;
   currency: Currency;
   groupHeader: string;
   /** Agrupado por tiempo: la ventana muestra los grupos más recientes. */
@@ -25,14 +27,14 @@ export interface SummaryTableProps {
   diffText: (v: number) => string;
 }
 
-export function SummaryTable({ points, measure, compare, currency, groupHeader, time, hrefFor, diffText }: SummaryTableProps) {
+export function SummaryTable({ points, measure, compare, prevTotal: previous, currency, groupHeader, time, hrefFor, diffText }: SummaryTableProps) {
   const t = useT();
   const [budget, setBudget] = useState(TABLE_ROW_BUDGET);
   const win = tableWindow(tableRows(points), budget, time);
   const rows = win.rows;
   const nf = new Intl.NumberFormat(getLocale());
   const total = sumGroups(points.map((p) => p.group));
-  const prevTotal = points.reduce((s, p) => s + (p.prev ?? 0), 0);
+  const prevTotal = previous ?? 0;
   const curTotal = points.reduce((s, p) => s + p.value, 0);
   const pct = (r: number | null) =>
     r === null ? '' : new Intl.NumberFormat(getLocale(), { style: 'percent', maximumFractionDigits: 0, signDisplay: 'exceptZero' }).format(r);

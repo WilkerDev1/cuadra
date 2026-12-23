@@ -118,8 +118,10 @@ export function Component() {
       c.templates.apply(input.source, input.payload),
     { errorToast: false },
   );
+  const creating = useRef(false);
   const createSpace = async () => {
-    if (selected === undefined) return;
+    if (selected === undefined || creating.current) return;
+    creating.current = true;
     setCreateError(null);
     const payload = buildApplyInput(
       { name: draft.name, currencyCode: draft.currencyCode, openings: draft.openings },
@@ -130,6 +132,7 @@ export function Component() {
       const res = await create.mutateAsync({ source: selected.choice.kind === 'bundled' ? selected.choice.id : selected.choice.file, payload });
       finish(res.value.id, res.value.name);
     } catch (e) {
+      creating.current = false;
       setCreateError(errorMessage(e, t));
     }
   };

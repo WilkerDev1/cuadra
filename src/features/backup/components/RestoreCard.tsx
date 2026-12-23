@@ -13,7 +13,8 @@ import { isCryptoAvailable } from '../../../core';
 import { lastVerifiedAfterRestore, localIsoDate, MAX_BACKUP_BYTES, openBackupText } from '../logic';
 
 type View =
-  | { kind: 'idle' }
+  /** `discarded`: había un respaldo abierto y se cerró solo (bloqueo de la sesión). Se dice: volver en silencio al inicio parece un fallo. */
+  | { kind: 'idle'; discarded?: true }
   | { kind: 'reading'; name: string }
   | { kind: 'locked'; name: string; triedSession: boolean; error: string | null }
   | { kind: 'ready'; name: string; encrypted: boolean; info: BackupInspection }
@@ -35,6 +36,8 @@ interface Secret {
   password?: string;
 }
 
+const DISCARDED: View = { kind: 'idle', discarded: true };
+
 /** Restaurar: elegir archivo, ver qué trae, y reemplazar todo o sumar un espacio. */
 export function RestoreCard() {
   const t = useT();
@@ -45,6 +48,11 @@ export function RestoreCard() {
   const auth = useAuth();
   const [view, setView] = useState<View>({ kind: 'idle' });
   const secret = useRef<Secret | null>(null);
+  // Sube al elegir archivo y al bloquear: una lectura o un descifrado que termina después ya no vale, y su texto en
+  // claro no debe quedarse en memoria con la sesión bloqueada.
+  const attempt = useRef(0);
+  // Una restauración o una suma en marcha no se detiene con el bloqueo: decir «no se cambió nada» sería falso.
+  const working = useRef(false);
   // Campo no controlado: la contraseña no pasa por el estado de React ni queda en el atributo value.
   const pwInput = useRef<HTMLInputElement>(null);
   const [hasPassword, setHasPassword] = useState(false);
@@ -64,13 +72,16 @@ export function RestoreCard() {
   // Al bloquearse la sesión no queda nada del respaldo abierto: ni el texto descifrado ni la contraseña.
   useEffect(() => {
     if (!auth.locked) return;
+    attempt.current += 1;
     forget();
     setConfirmOpen(false);
-    setView((v) => (v.kind === 'locked' || v.kind === 'ready' ? { kind: 'idle' } : v));
+    if (working.current) return;
+    setView((v) => (v.kind === 'reading' || v.kind === 'locked' || v.kind === 'ready' ? DISCARDED : v));
   }, [auth.locked]);
 
-  const inspect = async (name: string, next: Secret, encrypted: boolean, triedSession: boolean) => {
+  const inspect = async (mine: number, name: string, next: Secret, encrypted: boolean, triedSession: boolean) => {
     const info = await cuadra.backup.inspect(next.text, next.password === undefined ? undefined : { password: next.password });
+    if (mine !== attempt.current) return;
     if (info.ok) {
       secret.current = next;
       if (pwInput.current !== null) pwInput.current.value = '';
@@ -88,10 +99,20 @@ export function RestoreCard() {
     setView({ kind: 'failed', name, message: t(`errors.${code}`) });
   };
 
+  // El campo se vacía al abrir el selector, no al recibir el archivo: así se puede volver a elegir el mismo y el
+  // navegador conserva el archivo mientras se lee.
+  const pick = () => {
+    const el = picker.current;
+    if (el === null) return;
+    el.value = '';
+    el.click();
+  };
+
   const onFile = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    e.target.value = '';
     if (file === undefined) return;
+    attempt.current += 1;
+    const mine = attempt.current;
     setAdded({});
     forget();
     if (file.size > MAX_BACKUP_BYTES) {
@@ -101,16 +122,18 @@ export function RestoreCard() {
     setView({ kind: 'reading', name: file.name });
     try {
       const text = await file.text();
+      if (mine !== attempt.current) return;
       // Con la contraseña activada se prueba primero la de la sesión: lo normal es que el respaldo sea de aquí.
       const session = auth.enabled && !auth.locked && isCryptoAvailable() ? cuadra.auth : null;
       const opened = await openBackupText(text, session);
-      if (opened.kind === 'open') await inspect(file.name, { text: opened.text }, opened.encrypted, false);
+      if (mine !== attempt.current) return;
+      if (opened.kind === 'open') await inspect(mine, file.name, { text: opened.text }, opened.encrypted, false);
       else {
         secret.current = { text };
         setView({ kind: 'locked', name: file.name, triedSession: opened.triedSession, error: null });
       }
     } catch (error) {
-      setView({ kind: 'failed', name: file.name, message: errorMessage(error, t) });
+      if (mine === attempt.current) setView({ kind: 'failed', name: file.name, message: errorMessage(error, t) });
     }
   };
 
@@ -119,7 +142,7 @@ export function RestoreCard() {
     const password = pwInput.current?.value ?? '';
     if (view.kind !== 'locked' || password === '' || secret.current === null) return;
     try {
-      await inspect(view.name, { text: secret.current.text, password }, true, view.triedSession);
+      await inspect(attempt.current, view.name, { text: secret.current.text, password }, true, view.triedSession);
     } catch (error) {
       fail(error);
     }
@@ -127,7 +150,13 @@ export function RestoreCard() {
 
   const restoreAll = async () => {
     const sec = secret.current;
-    if (view.kind !== 'ready' || sec === null) return;
+    if (view.kind !== 'ready') return;
+    if (sec === null) {
+      setConfirmOpen(false);
+      setView(DISCARDED);
+      return;
+    }
+    working.current = true;
     setBusy('restore');
     try {
       const localBefore = await cuadra.settings.get('backup.lastVerifiedAt');
@@ -142,14 +171,21 @@ export function RestoreCard() {
     } catch (error) {
       setConfirmOpen(false);
       fail(error);
+      if (secret.current === null) setView(DISCARDED); // se bloqueó mientras tanto: hay que volver a elegir el archivo
     } finally {
+      working.current = false;
       setBusy(null);
     }
   };
 
   const addWorkspace = async (id: string, name: string) => {
     const sec = secret.current;
-    if (view.kind !== 'ready' || sec === null) return;
+    if (view.kind !== 'ready') return;
+    if (sec === null) {
+      setView(DISCARDED);
+      return;
+    }
+    working.current = true;
     setBusy(id);
     try {
       const out = await cuadra.backup.importWorkspace(sec.text, id, sec.password === undefined ? undefined : { password: sec.password });
@@ -158,6 +194,7 @@ export function RestoreCard() {
     } catch (error) {
       fail(error);
     } finally {
+      working.current = false;
       setBusy(null);
     }
   };
@@ -195,7 +232,10 @@ export function RestoreCard() {
       />
 
       {view.kind === 'idle' ? (
-        <EmptyState message={t('backup.restore.empty')} rows={3} action={<PickButton onClick={() => picker.current?.click()} label={t('backup.restore.pick')} />} />
+        <>
+          {view.discarded === true ? <Banner tone="info">{t('backup.restore.discarded')}</Banner> : null}
+          <EmptyState message={t('backup.restore.empty')} rows={3} action={<PickButton onClick={pick} label={t('backup.restore.pick')} />} />
+        </>
       ) : null}
 
       {view.kind === 'reading' ? (
@@ -210,7 +250,7 @@ export function RestoreCard() {
             {view.message}
           </Banner>
           <div>
-            <PickButton onClick={() => picker.current?.click()} label={t('backup.restore.pickAnother')} />
+            <PickButton onClick={pick} label={t('backup.restore.pickAnother')} />
           </div>
         </div>
       ) : null}
@@ -236,7 +276,7 @@ export function RestoreCard() {
             <Button type="submit" variant="secondary" icon={KeyRound} disabled={!hasPassword}>
               {t('backup.restore.unlock')}
             </Button>
-            <PickButton onClick={() => picker.current?.click()} label={t('backup.restore.pickAnother')} ghost />
+            <PickButton onClick={pick} label={t('backup.restore.pickAnother')} ghost />
           </div>
         </form>
       ) : null}
@@ -289,7 +329,7 @@ export function RestoreCard() {
             ) : (
               <p className="bk-note">{t('backup.restore.single')}</p>
             )}
-            <PickButton onClick={() => picker.current?.click()} label={t('backup.restore.pickAnother')} ghost />
+            <PickButton onClick={pick} label={t('backup.restore.pickAnother')} ghost />
           </div>
 
           <Dialog
@@ -314,7 +354,7 @@ export function RestoreCard() {
             <p className="bk-note">
               {t('backup.restore.doneCopy', { name: view.copyName })} · {t(`backup.restore.doneIn.${view.storedIn}`)}
             </p>
-            <PickButton onClick={() => picker.current?.click()} label={t('backup.restore.pickAnother')} ghost />
+            <PickButton onClick={pick} label={t('backup.restore.pickAnother')} ghost />
           </div>
         </div>
       ) : null}

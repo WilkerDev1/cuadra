@@ -5,7 +5,7 @@
 import Papa from 'papaparse';
 import { Money, csvSafeText, sheetToRows } from '../../core';
 import type { Sheet, SheetCell, SheetColumn, Translate } from '../../core';
-import { saveFile } from '../../app/data/download';
+import { saveFile, type SaveOutcome } from '../../app/data/download';
 
 // ── CSV ─────────────────────────────────────────────────────────────────────────────────
 
@@ -117,8 +117,8 @@ export function fileStem(...parts: readonly string[]): string {
   return clean.join('-').slice(0, 80) || 'informe';
 }
 
-export function downloadBlob(blob: Blob, filename: string): void {
-  void saveFile(blob, filename);
+export function downloadBlob(blob: Blob, filename: string): Promise<SaveOutcome> {
+  return saveFile(blob, filename);
 }
 
 /** ¿Se pueden compartir archivos desde este navegador? (Web Share nivel 2) */

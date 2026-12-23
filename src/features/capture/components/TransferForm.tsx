@@ -1,7 +1,7 @@
 // Transferencia (DESIGN §10.7): fichas Desde/Hacia con su saldo, invertir, monto, fecha y nota, y la vista previa
 // de los saldos resultantes. Al editar, las cuentas quedan fijas y solo cambia monto, fecha, nota y notas.
 import { ArrowDownUp, ArrowLeftRight, CalendarDays, ChevronDown, StickyNote } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { errorMessage } from '../../../app/data/errorMessage';
 import { useAccounts, useWorkspaceId } from '../../../app/data/hooks';
@@ -60,6 +60,8 @@ export function TransferForm({ initial, original }: TransferFormProps) {
   const [panel, setPanel] = useState<'date' | 'note' | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [showErrors, setShowErrors] = useState(false);
+  // `busy` llega un render tarde: dos toques seguidos transferían dos veces.
+  const saving = useRef(false);
 
   // La primera vez que llegan las cuentas (enlace directo), se arma el par por defecto.
   useEffect(() => {
@@ -106,10 +108,12 @@ export function TransferForm({ initial, original }: TransferFormProps) {
   const busy = create.isPending || update.isPending;
 
   const save = async (amount: Minor) => {
+    if (saving.current) return;
     setShowErrors(true);
     const errs = validateTransfer(pair, amount);
     if (errs.length > 0 || pair.fromId === null || pair.toId === null) return;
     setSaveError(null);
+    saving.current = true;
     try {
       if (original !== undefined) {
         const p: TxPatch = {};
@@ -131,6 +135,7 @@ export function TransferForm({ initial, original }: TransferFormProps) {
       setDirty(false);
       sheet.close();
     } catch (e) {
+      saving.current = false;
       setSaveError(errorMessage(e, tGlobal));
     }
   };
