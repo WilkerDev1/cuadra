@@ -1,4 +1,4 @@
-// El perfil fiscal de un espacio (ARCHITECTURE.md 3.15): quién declara y cómo. ÚNICA lectura de `fiscal_profiles`: la usan
+// El perfil fiscal de un espacio (ARCHITECTURE.md 3.16): quién declara y cómo. ÚNICA lectura de `fiscal_profiles`: la usan
 // los plazos, el cierre, la cartera, las facturas y los libros.
 //
 // - Tiene vigencia: cambiar de régimen en julio no reescribe junio. Lo cerrado lo protege la base.

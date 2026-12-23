@@ -24,6 +24,7 @@ import { mutate, readTx, type CoreDeps, type UowCtx } from '../uow';
 import type { AuditRecordInput } from './audit';
 import { loadContact, sameContactSql } from './contact-store';
 import { profileOn } from './fiscal-profile';
+import { loadSequences, nextVoucher, usualPrefix } from './fiscal-sequences';
 import { insertDebtEntries, loadLedgers, reopenDebt, requireDebt } from './debt-store';
 import { addEntry, assertDebtCapacity, assertOption, currentOption, debtTotals, insertDebt, openDebtOf, warnCreditLimit } from './debts';
 import { loadInvoices, NOT_BLANK, requireInvoice, standingOf, type Standing, type StoredInvoice } from './invoice-store';
@@ -204,6 +205,8 @@ export interface InvoiceDocument {
 export interface InvoiceDefaults {
   /** El número que tendrá al emitirlo, si nadie emite otro antes. */
   nextNumber: number;
+  /** El comprobante que tomará de su rango. null: no hay rangos de ese tipo, o los que hay se acabaron o vencieron. */
+  fiscalNumber: string | null;
   issueDate: IsoDate;
   dueDate: IsoDate | null;
   categoryOptionId: Id | null;
@@ -241,8 +244,11 @@ export interface InvoicesService {
   update(id: Id, patch: InvoiceContent): Promise<Mutation<InvoiceDetail>>;
   /** Tira un borrador. */
   discard(id: Id): Promise<Mutation<void>>;
-  /** Le da número y la fija. `patch`: los últimos cambios. `paid`: de contado, con su cobro en el mismo paso. */
-  issue(id: Id, opts?: { patch?: InvoiceContent; paid?: InvoicePaymentInput }): Promise<Mutation<InvoiceDetail>>;
+  /**
+   * Le da número y la fija. `patch`: los últimos cambios. `paid`: de contado, con su cobro en el mismo paso. Sin comprobante
+   * escrito toma el siguiente de su rango; `voucher` elige el tipo ('B14') y con null sale sin él.
+   */
+  issue(id: Id, opts?: { patch?: InvoiceContent; paid?: InvoicePaymentInput; voucher?: string | null }): Promise<Mutation<InvoiceDetail>>;
   /** Cobra una factura, entera o en parte. Lo que pase de lo que falta va a la más vieja y luego queda a favor. */
   collect(id: Id, input: InvoicePaymentInput): Promise<Mutation<InvoiceDetail>>;
   /** Corrige a qué facturas de esa libreta fue un cobro. Lo que no se reparta cubre lo más viejo. */
@@ -544,6 +550,14 @@ const draftColumns = (d: Draft) => {
   };
 };
 
+/** El comprobante de su rango. Una nota solo lo lleva si lo llevaba la factura que corrige. */
+async function takeVoucher(tx: SqlExecutor, workspaceId: Id, d: Draft, related: StoredInvoice | null, asked: string | null | undefined): Promise<string | null> {
+  if (asked === null || (d.kind === 'credit_note' && related?.fiscalNumber == null)) return null;
+  const prefix = d.kind === 'credit_note' ? 'B04' : (asked?.toUpperCase() ?? usualPrefix(d.kind, (d.contactId === null ? null : await loadContact(tx, d.contactId))?.taxId?.kind === 'rnc'));
+  if (prefix === null || (related?.fiscalNumber?.startsWith('E') ?? false)) return null; // a un e-CF solo lo corrige otro, y Cuadra no los emite
+  return nextVoucher(tx, workspaceId, prefix, d.issueDate);
+}
+
 async function insertDraft(ctx: UowCtx, workspaceId: Id, d: Draft, links: { quoteId?: Id; relatedInvoiceId?: Id } = {}): Promise<Id> {
   const now = ctx.clock.now().toISOString();
   const id = ctx.ids.next();
@@ -801,6 +815,7 @@ export function createInvoicesService(deps: CoreDeps): InvoicesService {
         const taxId = own.map((t) => t.taxId).find(isVat) ?? (lastLine?.tax == null ? null : taxInForce(ws.taxes, lastLine.tax, issueDate));
         return {
           nextNumber: await nextInvoiceNumber(tx, workspaceId, kind),
+          fiscalNumber: (await loadSequences(tx, workspaceId, issueDate)).find((s) => s.prefix === usualPrefix(kind, contact?.taxId?.kind === 'rnc') && s.state === 'active')?.nextNumber ?? null,
           issueDate,
           dueDate: kind === 'credit_note' ? null : dueAfter(issueDate, contact?.creditDays ?? null),
           categoryOptionId: category,
@@ -892,7 +907,7 @@ export function createInvoicesService(deps: CoreDeps): InvoicesService {
       });
     },
 
-    async issue(id, { patch = {}, paid } = {}) {
+    async issue(id, { patch = {}, paid, voucher } = {}) {
       const workspaceId = await workspaceOf(id);
       return mutate(deps, workspaceId, 'invoices.issue', async (ctx) => {
         const prev = await requireDraft(ctx.tx, id);
@@ -913,6 +928,7 @@ export function createInvoicesService(deps: CoreDeps): InvoicesService {
           if (totalMinor > max) throw new DomainError('invalid_amount', { amount: totalMinor, max, reason: 'credit_exceeds_invoice' });
         } else assertOption(ws, 'contact', d.contactId);
         if (d.kind !== 'quote') assertOpenDates(ws.closedThrough, [d.issueDate]);
+        if (d.fiscalNumber === null) d.fiscalNumber = await takeVoucher(ctx.tx, workspaceId, d, related, voucher);
         if (d.fiscalNumber !== null) await assertIssuedFree(ctx.tx, workspaceId, d.fiscalNumber);
 
         const posted = d.kind === 'quote' ? null : await postToDebt(ctx, ws, d, related);

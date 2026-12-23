@@ -433,7 +433,7 @@ describe('listas, antigüedad y papel', () => {
     // Con perfil fiscal, el nombre legal y el RNC son los que van a la DGII.
     await t.driver.run(insertSql('fiscal_profiles'), recordValues('fiscal_profiles', {
       workspace_id: ws, from_date: '2026-01-01', legal_name: 'Perfil SRL', tax_id_kind: 'rnc', tax_id: '130000001', person: 'company', regime: 'ordinary', size: null, fiscal_year_end: '12-31', billing: 'electronic', has_employees: 0,
-      created_at: '2026-01-01T00:00:00.000Z', updated_at: '2026-01-01T00:00:00.000Z',
+      created_at: '2026-01-01T00:00:00.000Z', updated_at: '2026-01-01T00:00:00.000Z', details: '{}',
     }));
     expect((await I().document(a.id)).issuer).toMatchObject({ legalName: 'Perfil SRL', taxId: '130000001', address: 'Av. 2', electronic: true });
   });
