@@ -1,0 +1,33 @@
+import { describe, expect, it } from 'vitest';
+import { resolveListKey, type ListKeyContext, type ListKeyInput } from './listKeys';
+
+const press = (key: string, over: Partial<ListKeyInput> = {}): ListKeyInput => ({ key, ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, repeat: false, typing: false, modalOpen: false, ...over });
+const ctx = (over: Partial<ListKeyContext> = {}): ListKeyContext => ({ marks: true, edits: true, actions: new Set(['c', 'a']), aimed: true, singleKey: true, ...over });
+
+describe('teclas de una lista', () => {
+  it('J y K mueven, también al mantenerlas; con Mayús extienden lo marcado', () => {
+    expect(resolveListKey(press('j'), ctx())).toEqual({ type: 'move', by: 1, extend: false });
+    expect(resolveListKey(press('k', { repeat: true }), ctx())).toEqual({ type: 'move', by: -1, extend: false });
+    expect(resolveListKey(press('J', { shiftKey: true }), ctx())).toEqual({ type: 'move', by: 1, extend: true });
+    expect(resolveListKey(press('J', { shiftKey: true }), ctx({ marks: false }))).toEqual({ type: 'move', by: 1, extend: false });
+  });
+  it('marcar, marcar todo, editar y actuar', () => {
+    expect(resolveListKey(press('x'), ctx())).toEqual({ type: 'mark' });
+    expect(resolveListKey(press('a', { ctrlKey: true }), ctx())).toEqual({ type: 'markAll' });
+    expect(resolveListKey(press('a', { metaKey: true }), ctx({ singleKey: false }))).toEqual({ type: 'markAll' });
+    expect(resolveListKey(press('F2'), ctx({ singleKey: false }))).toEqual({ type: 'edit' });
+    expect(resolveListKey(press('c'), ctx())).toEqual({ type: 'act', key: 'c' });
+  });
+  it('sin fila ni nada marcado, las letras quedan para el marco', () => {
+    for (const key of ['x', 'c', 'a', 'F2']) expect(resolveListKey(press(key), ctx({ aimed: false }))).toBeNull();
+    expect(resolveListKey(press('p'), ctx())).toBeNull();
+  });
+  it('escribiendo, con un diálogo o con los atajos apagados no hace nada', () => {
+    expect(resolveListKey(press('j', { typing: true }), ctx())).toBeNull();
+    expect(resolveListKey(press('a', { ctrlKey: true, typing: true }), ctx())).toBeNull();
+    expect(resolveListKey(press('j', { modalOpen: true }), ctx())).toBeNull();
+    expect(resolveListKey(press('j'), ctx({ singleKey: false }))).toBeNull();
+    expect(resolveListKey(press('c', { ctrlKey: true }), ctx())).toBeNull();
+    expect(resolveListKey(press('a', { repeat: true }), ctx())).toBeNull();
+  });
+});

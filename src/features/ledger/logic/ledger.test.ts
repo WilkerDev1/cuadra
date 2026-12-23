@@ -1,9 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import type { AuditEntry, Batch, Field, Totals, TransactionRow } from '../../../core';
+import type { AuditEntry, Batch, Field, Totals, TransactionRow, TxFilter } from '../../../core';
 import { batchBalance, batchRowSummary } from './batch';
 import { belongsTo } from './workspace';
 import { activeDayIndex, collapseTransfers, groupByDay, padSeq } from './days';
-import { exportFileName, moneyFormat, sheetToCsv, sheetToXlsxData } from './exportFile';
 import { filterChips, isDateLimited, setFieldCondition, toggle } from './filterChips';
 import { actionKey, changeLines } from './history';
 import {
@@ -33,9 +32,11 @@ function row(p: Partial<TransactionRow> & { id: string; date: string }): Transac
     batchId: null,
     transferGroupId: null,
     counterpart: null,
+    statement: null,
     recordedAt: '2026-01-01T00:00:00Z',
     updatedAt: '2026-01-01T00:00:00Z',
     values: {},
+    taxes: [],
     runningMinor: null,
     split: null,
     ...p,
@@ -226,6 +227,22 @@ describe('filterChips', () => {
     expect(chips[2]?.value).toBe('ledger.filter.between{"min":"$100","max":"$900"}');
   });
 
+  it('cada criterio que trae un enlace sale con su × y se quita solo', () => {
+    const filter: TxFilter = {
+      ids: ['t1', 't2'], taxIds: ['x'], groupId: 'g', statementId: 's', debtId: 'd', invoiceId: 'i', scheduleId: 'f', ledgerAccountId: 'l',
+      reconciled: false, hasAttachment: true, incomplete: true,
+    };
+    const chips = filterChips(filter, { accounts: [], fields: [], money, date: (d) => d, t, names: new Map([['d', 'Juana']]) });
+    expect(chips.map((c) => c.id)).toEqual(Object.keys(filter));
+    for (const c of chips) {
+      const { [c.id as keyof TxFilter]: _gone, ...rest } = filter;
+      expect(c.without, c.id).toEqual(rest);
+    }
+    const value = (id: string) => chips.find((c) => c.id === id)?.value;
+    expect([value('ids'), value('debtId'), value('reconciled'), value('hasAttachment')]).toEqual(['ledger.filter.chosen{"n":2}', 'Juana', 'ledger.value.no', 'ledger.value.yes']);
+    expect(filterChips({ ids: [], taxIds: [] }, { accounts: [], fields: [], money, date: (d) => d, t }).map((c) => c.id)).toEqual(['ids']);
+  });
+
   it('la cuenta fija de la pantalla no sale', () => {
     const chips = filterChips({ accountIds: ['a1'] }, { accounts: [], fields: [], money, date: (d) => d, t, fixedAccountId: 'a1' });
     expect(chips).toEqual([]);
@@ -237,35 +254,6 @@ describe('filterChips', () => {
     expect(setFieldCondition(f, 'f1', null).fields).toBeUndefined();
     expect(toggle(['a'], 'b')).toEqual(['a', 'b']);
     expect(toggle(['a', 'b'], 'a')).toEqual(['b']);
-  });
-});
-
-describe('export', () => {
-  const sheet = {
-    name: 'Movimientos',
-    columns: [
-      { key: 'description', header: 'Descripción', type: 'text' as const },
-      { key: 'in', header: 'Entrada', type: 'money' as const },
-      { key: 'seq', header: 'Nº', type: 'integer' as const },
-    ],
-    rows: [
-      ['=SUMA(A1)', 185050, 7],
-      ['Pan', null, 8],
-    ],
-    currency: { code: 'DOP', minorDigits: 2 as const, symbol: 'RD$' },
-  };
-  it('CSV con BOM, dinero decimal y protección de fórmulas', () => {
-    const csv = sheetToCsv(sheet, (rows) => rows.map((r) => r.map((c) => (c === null ? '' : String(c))).join(',')).join('\n'));
-    expect(csv.startsWith('﻿')).toBe(true);
-    expect(csv).toContain("'=SUMA(A1),1850.50,7");
-  });
-  it('XLSX con número y formato de moneda', () => {
-    const data = sheetToXlsxData(sheet);
-    expect(data[0]?.[0]).toMatchObject({ value: 'Descripción', fontWeight: 'bold' });
-    expect(data[1]?.[1]).toEqual({ value: 1850.5, type: Number, format: '#,##0.00' });
-    expect(data[2]?.[1]).toEqual({ value: null });
-    expect(moneyFormat(0)).toBe('#,##0');
-    expect(exportFileName('Colmado La Esquina (Ejemplo)', '2026-11-27', 'csv')).toBe('colmado-la-esquina-ejemplo-2026-11-27.csv');
   });
 });
 

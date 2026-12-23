@@ -127,11 +127,9 @@ const cacheNames = (page: Page): Promise<string[]> => page.evaluate(() => caches
 /** Crea un espacio en la versión vieja, anota y espera a que su service worker controle la página. */
 async function useOldVersion(page: Page): Promise<string> {
   await page.goto(`${ROOT}#/bienvenida`);
-  await page.getByRole('button', { name: 'Empezar' }).click();
-  await page.getByRole('textbox', { name: 'Nombre del espacio' }).fill('Ferretería de prueba');
-  await page.getByRole('main').getByText('Negocio pequeño').first().click();
-  await page.getByRole('button', { name: 'Continuar' }).click();
-  await page.getByRole('button', { name: 'Lo hago después' }).click();
+  await page.getByRole('radio', { name: 'Mi negocio' }).click();
+  await page.getByRole('button', { name: 'Seguir' }).click();
+  await page.getByRole('button', { name: 'Abrir mi libreta' }).click();
   await page.waitForURL(/#\/e\/[^/]+$/);
   const ws = /#\/e\/([^/?]+)/.exec(page.url())?.[1] ?? '';
   await page.goto(`${ROOT}#/e/${ws}/nuevo?tipo=entrada`);
@@ -267,7 +265,7 @@ test('visita nueva: la portada se queda en la portada, sin service worker, y los
   await page.goto('about:blank');
   await page.goto(`${ROOT}#/bienvenida`); // el enlace fijado en el grupo del equipo
   await expect(page).toHaveURL(`${APP}#/bienvenida`);
-  await expect(page.getByRole('button', { name: 'Empezar' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: '¿Para qué la quieres?' })).toBeVisible();
   // Volver atrás no rebota: la portada no queda en el historial.
   await page.goBack();
   expect(page.url()).toBe('about:blank');
@@ -304,7 +302,7 @@ test('la app instalada conserva su identidad: el manifest nuevo actualiza al vie
   };
   const cdp = await context.newCDPSession(page);
   await page.goto(`${ROOT}#/bienvenida`);
-  await expect(page.getByRole('button', { name: 'Empezar' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: '¿Para qué la quieres?' })).toBeVisible();
   const before = await manifest(cdp);
   expect(before).toMatchObject({ start: ROOT, scope: ROOT });
   await page.evaluate(async () => {
@@ -313,7 +311,7 @@ test('la app instalada conserva su identidad: el manifest nuevo actualiza al vie
   published = NEW;
   await page.goto('about:blank');
   await page.goto(`${APP}#/bienvenida`);
-  await expect(page.getByRole('button', { name: 'Empezar' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: '¿Para qué la quieres?' })).toBeVisible();
   const after = await manifest(cdp);
   expect(after).toEqual({ appId: before.appId, start: APP, scope: APP });
 });

@@ -109,29 +109,40 @@ Todo sale de `src/ui`. Si existe aquí, no lo escribas en tu feature. Las propie
 | Acción principal de una página | `Button variant="filled"` (bosque) | Una como mucho |
 | Acción normal / de poco peso | `secondary` / `ghost` | |
 | Anular, borrar | `danger`, tras un `Dialog variant="destructive"` | |
-| Acción con variantes (Exportar CSV, XLSX…) | `SplitButton` | |
+| Acción con variantes | `SplitButton` | |
+| Exportar, imprimir, compartir | `ExportButton` (`app/data/ExportButton`) | Siempre este. Recuerda el último formato. Un archivo suelto, `saveFileOrWarn` de `app/data/download` |
 | Acción solo con icono | `IconButton` | Únicamente iconos conocidos; `label` obligatorio |
 | Más de dos acciones | `Menu` | |
+| Contestar una pregunta que ocupa la pantalla | `ChoiceTiles` | No dentro de un formulario |
 | Elegir 1 de 2 a 5, a la vista | `ButtonGroup` | No para navegar entre pantallas |
-| Elegir 1 de muchas | `Select`; con búsqueda, `Combobox` | |
+| Elegir 1 de muchas | `Select` si son pocas y fijas; `Combobox` si crecen | Con `onCreate` crea al vuelo, sin diálogo y con las parecidas arriba |
+| Elegir cuenta | `AccountPicker` (`app/data/pickers`) | `Combobox` con saldo, por uso, y crear |
+| Elegir persona, categoría u otra lista | `OptionPicker` (`app/data/pickers`) | `Combobox` por uso, y crear en el campo |
 | Sí o no, con efecto inmediato | `Switch` | |
 | Marcar varias, o aceptar | `Checkbox`; una de varias con texto, `Radio` | Nunca un `<input>` suelto |
 | Filtros activos | `FilterChips`, `PeriodPicker` | |
 | Etiqueta pequeña | `Chip variant="info"` | |
 | Campo con su etiqueta | `Field` + `Input`, `Textarea`, `DateField`, `FieldInput` | |
 | Monto en móvil | `AmountKeypad` | |
-| Formulario o detalle | Ruta con `presentation: 'sheet'` | El marco pone hoja en móvil y panel en ancho |
+| Formulario o detalle | Ruta con `presentation: 'sheet'` | El marco pone hoja en móvil y panel en ancho. Si es largo, el botón va en `SheetSave` |
 | Pregunta o confirmación | `Dialog` | El título nombra la consecuencia |
 | Resultado de una acción | `useToast` | Con «Deshacer» si se puede |
 | Algo que la persona debe resolver | `Banner` | Uno por pantalla |
 | Explicación imprescindible | `InfoTip` | Una frase |
 | Vacío | `EmptyState` | Una frase y una acción |
 | Espera corta / con avance | `Skeleton`, `LoadingIndicator` / `Progress` | |
-| Acciones sobre lo marcado | `Toolbar floating` | |
+| Marcar filas | `useSelection`, y `mark={selection.mark(id)}` en la fila | Ver §4 «Marcar» |
+| Acciones sobre lo marcado | `SelectionBar` | Con la suma. Dos o tres a la vista, el resto en `more` |
+| Teclado de una lista | `useListKeys` | `data-row` en cada fila (`rowId` lo pone) |
+| Cambiar un dato sin abrir el formulario | `EditableField` (`app/data`), que es `EditableValue` con aviso y «Deshacer» | Esc deshace; Enter, Tab o salir guardan |
+| La ficha de algo | `Detail` + `DetailData` + `Related` + `DetailHistory` | Ver §4 «Detalle» |
+| Tarea larga con pasos | Ruta con `presentation: 'task'`, `useTask` y `TaskFrame` | Ver §4 «Tarea» |
 | Bloque destacado | `Card` | `forest` una por pantalla. Nunca dentro de otra |
 | Un espacio | `SpaceMark` | |
 | La marca | `Wordmark` | |
-| Algo cuadró o se anuló | `Stamp` | |
+| Dos cuentas dieron lo mismo, o algo se anuló | `Stamp` | Nunca para «listo» ni «guardado» |
+| Se está comprobando y luego coincide | `StampSlot` | El sello ocupa el sitio del indicador |
+| Algo terminó y no había qué comparar | `DoneMark` | El texto de al lado dice qué |
 | Tipo de movimiento, cuenta | `KindBadge`, `AccountChip` | |
 | Gráficas | `Bars`, `Line`, `Ladder`, `Sparkline` | |
 
@@ -147,7 +158,20 @@ El marco pone margen, ancho y aire arriba y abajo: la página empieza en `PageHe
 
 **Lista.** `PageHeader` → filtros en una fila que se desliza → totales si los hay → `ListGroup` por día o `List`. Tocar abre el detalle; deslizar o ⋯ da las acciones. Más de cien filas, virtualiza y pasa `place`.
 
-**Detalle.** Ruta `sheet`. Orden: qué es, cifra (`AmountText size="l"`), fecha, hasta tres acciones, datos en pares etiqueta y valor, historial al final. Los campos vacíos no se enseñan.
+**Detalle.** Ruta `sheet` y `Detail`, igual para un movimiento, una persona, una factura o una deuda: qué es, cifra (`AmountText size="l"`), nombre, fecha, dos o tres acciones y ⋯, datos, relacionado, historial. Los campos vacíos no se enseñan. Un dato que lleva a algún sitio es un enlace en toda la fila (`href`). `Related` recibe los datos hechos y sabe a dónde va cada cosa (`app/registry/entities`); lo que todavía no tiene pantalla se enseña sin enlace.
+
+**Marcar.** Con ratón, la casilla sale al pasar por encima, donde estaba el distintivo; con el dedo, al mantener pulsado; con teclado, `X`. Desde ahí tocar la fila marca. `SelectionBar` ocupa el sitio de «Anotar». Con todo lo cargado marcado y más en el filtro, ofrece el resto en una línea: `selection.target(filter)` da entonces el filtro y no una lista de ids. Esc o Atrás sueltan la selección antes de salir de la pantalla.
+
+```tsx
+const selection = useSelection(ids, { total });
+const keys = useListKeys({ rows: ids, selection, actions: { c: category, a: voidAll } });
+<div ref={keys.ref} {...selection.listProps}>
+  <List>{rows.map((r) => <MovementRow key={r.id} rowId={r.id} mark={selection.mark(r.id)} … />)}</List>
+</div>
+{selection.active ? <SelectionBar count={selection.count} netMinor={net} … onClose={selection.clear} /> : null}
+```
+
+**Tarea.** Traer, conciliar, contar, cerrar: ruta `task`, a pantalla completa. El paso va en la dirección (`?paso=columnas`): recargar no lo pierde y Atrás vuelve al anterior. Un paso al que todavía no se puede llegar (`reachable`) devuelve al último posible. El botón dice lo que pasa: «Traer 48 movimientos», no «Siguiente». Lo que hay que tener a la vista (el total, la foto) va en `aside`.
 
 **Formulario.** Ruta `sheet`, una columna. Primero lo que casi siempre cambia; lo opcional, tras «Más datos». Etiqueta encima, error debajo del campo. Un botón principal al pie, siempre a la vista. No lo deshabilites: al pulsarlo, señala lo que falta y lleva el foco allí. `useSheet().setDirty(true)` al editar.
 
@@ -196,11 +220,13 @@ nav: [
 - Lo que se configura va en `settingsSections`, no en `nav`.
 - Ids, atajos y órdenes repetidos rompen `realRegistry.test.ts`.
 
-**Moverse por código:** `const go = useGo(); go(resolveTo('workspace', 'cuentas', wsId))`, de `app/registry/navigation` y `app/registry/links`. No uses `useNavigate` a secas: pierde la transición. Un enlace es `<Link viewTransition>`.
+**Volver.** Una hoja lleva ‹, que vuelve un paso, y ×, que la cierra entera; el botón y el gesto Atrás hacen lo mismo que ‹. Debajo queda la pantalla de la que se vino, con su filtro, su desplazamiento y el foco en la misma fila. Con un enlace directo, detrás va la lista natural: decláralo en la ruta con `behind` si no es la portada de su destino. Para salir de una hoja por código, `useSheet().back()` (un paso) o `.close()`; nunca `go('/…')` a la lista.
+
+**Moverse por código:** `const go = useGo(); go(resolveTo('workspace', 'cuentas', wsId))`, de `app/registry/navigation` y `app/registry/links`. `useNavigate` a secas pierde la transición y el camino de vuelta: una prueba (`architecture.test.ts`) lo impide en las features. Un enlace es `<Link viewTransition>`.
 
 **Detalle sin cambiar de ruta:** `InspectorPanel` (`app/registry/inspector`).
 
-**Teclas:** `N` anotar · `E` `S` `T` `R` entrada, salida, transferencia, captura en lote · `/` y `Ctrl K` buscar · `?` ayuda · `G` y letra, ir. En Movimientos, `J` `K` y `Enter`. En un formulario, `Ctrl Enter` guarda. `Ctrl Z` deshace lo que ofrezca el aviso.
+**Teclas:** `N` anotar · `E` `S` `T` `R` entrada, salida, transferencia, captura en lote · `/` y `Ctrl K` buscar · `?` ayuda · `G` y letra, ir. En una lista con `useListKeys`: `J` `K` mueven, `Enter` abre, `X` marca, `Mayús J` `K` extienden, `Ctrl A` marca todo, `F2` edita y `C` `P` `D` `A` cambian categoría, persona, duplican y anulan la fila enfocada o lo marcado. Con una fila enfocada esas letras son de la lista; sin ella, del marco. En un formulario, `Ctrl Enter` guarda. `Ctrl Z` deshace lo que ofrezca el aviso.
 
 ## 6. Movimiento
 
@@ -220,11 +246,15 @@ transition: translate var(--motion-spatial), opacity var(--motion-effects);
 | Entre destinos y pestañas | El marco. En navegación propia, `setNavDirection('forward' \| 'back', 'x' \| 'y')` antes de ir |
 | Cambio grande dentro de la página | `withTransition(() => setState(…))` |
 | Cifra que cambia | `<AmountText animate>` |
-| Resaltador que se traza | `HeroAmount`, o `highlight` en `AmountText` |
-| Algo cuadró | `<Stamp animate>`; un total nuevo, `<DoubleRule animate animateKey={total}>` |
+| Resaltador que se traza | `HeroAmount`, o `highlight` en `AmountText`. Se traza al llegar; si la cifra cambia, se queda quieto. `highlightKey` lo vuelve a trazar al cambiar de periodo |
+| Algo cuadró delante de la persona | `<Stamp play={useMoment(…) === 'play'}>`: se dibuja y vibra una vez; al volver ya está puesto |
+| Un total nuevo | `<DoubleRule animate animateKey={total}>` |
+| Fila recién anotada | `ui-enter`, con `useMomentIn('record_saved', ids)` |
 | Algo se anuló | `voided` en la fila: el tachado se traza |
 
-Con movimiento reducido todo se queda en un fundido de 120 ms. Lo hace `base.css`: no lo repitas, pero compruébalo.
+Con movimiento reducido nada cambia de sitio, tamaño ni forma: queda un fundido o el resultado puesto. Las transiciones se paran solas si usan los tokens espaciales. Un `@keyframes` que mueve algo lleva debajo, en la misma hoja, su versión quieta con el mismo nombre dentro de `@media (prefers-reduced-motion: reduce)`; lo comprueba `src/ui/reducedMotion.test.ts`.
+
+**En la mano.** `haptic('key' | 'hold' | 'stamp' | 'warn')` dice qué pasó y el sistema decide cómo se nota. Vibran el teclado de montos, la pulsación larga, el sello al caer y un rechazo. Nada más.
 
 ## 7. Textos
 
@@ -268,6 +298,7 @@ Español claro, de tú, para quien no sabe contabilidad.
 14. Botón deshabilitado sin decir por qué. Diálogo para avisar de un éxito.
 15. Animar alto, ancho o márgenes; rebote en opacidad o color.
 16. Iconos de adorno: si no ayuda a reconocer, fuera.
+17. El sello sin dos cuentas que coincidan: ni en «guardado», ni en una bienvenida, ni en una deuda en cero.
 
 ## 10. Antes de dar por buena una pantalla
 

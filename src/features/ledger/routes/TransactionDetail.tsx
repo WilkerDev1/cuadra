@@ -1,11 +1,12 @@
 // /e/:wsId/movimientos/:txId (hoja o inspector) — detalle con todos los campos, historial y acciones (DESIGN §10.10).
 import { useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router';
+import { Link, useParams } from 'react-router';
 import { Ban, Copy, Pencil, RotateCcw } from 'lucide-react';
 import type { AuditEntry, Field, Transaction } from '../../../core';
 import { useMoneyFormat, useTransaction, useTransactionHistory, useWorkspaceId } from '../../../app/data/hooks';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
 import { errorMessage } from '../../../app/data/errorMessage';
+import { useGo } from '../../../app/registry/navigation';
 import { useT } from '../../../i18n';
 import { formatDate } from '../../../i18n/format';
 import { AmountText, Banner, Button, Skeleton, Stamp } from '../../../ui';
@@ -33,7 +34,7 @@ export function Component() {
 function Detail({ tx }: { tx: Transaction }) {
   const t = useT();
   const ws = useWorkspaceId();
-  const navigate = useNavigate();
+  const go = useGo();
   const currency = useCurrency();
   const { accounts, fields } = useLookups();
   const [voiding, setVoiding] = useState(false);
@@ -84,10 +85,10 @@ function Detail({ tx }: { tx: Transaction }) {
           <>
             {tx.kind !== 'opening' ? (
               <>
-                <Button icon={Pencil} onClick={() => void navigate(`/e/${ws}/nuevo?editar=${tx.id}`)}>
+                <Button icon={Pencil} onClick={() => go(`/e/${ws}/nuevo?editar=${tx.id}`)}>
                   {t('ledger.action.editOne')}
                 </Button>
-                <Button icon={Copy} onClick={() => void navigate(`/e/${ws}/nuevo?desde=${tx.id}`)}>
+                <Button icon={Copy} onClick={() => go(`/e/${ws}/nuevo?desde=${tx.id}`)}>
                   {t('ledger.action.duplicate')}
                 </Button>
               </>

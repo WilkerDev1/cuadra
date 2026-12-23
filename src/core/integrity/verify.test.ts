@@ -229,6 +229,80 @@ describe('manipulación por fuera de la app', () => {
     }
   });
 
+  it('invoice_changed: un documento emitido que se retocó, se borró o se anuló por fuera', async () => {
+    const who = (await t.cuadra.contacts.create({ workspaceId: ws.id, name: 'Ana' })).value;
+    const issue = async (kind: 'invoice' | 'quote' = 'invoice') => {
+      const { id } = (await t.cuadra.invoices.create({ workspaceId: ws.id, kind, contactId: who.id, lines: [{ description: 'Trabajo', quantityMilli: 1500, unitPriceMinor: 333 }, { description: 'Pieza', unitPriceMinor: 200, discountMinor: 10 }] })).value;
+      return (await t.cuadra.invoices.issue(id)).value;
+    };
+    const a = await issue();
+    const b = await issue();
+    const q = await issue('quote');
+    const draft = (await t.cuadra.invoices.duplicate(a.id)).value;
+    await t.cuadra.invoices.void(b.id, { reason: 'Se repitió' });
+    await t.cuadra.invoices.discard(draft.id);
+    expect(await verify()).toMatchObject({ ok: true, problems: [] });
+
+    const changed = (i: typeof a) => ({ code: 'invoice_changed', invoiceId: i.id, kind: i.kind, number: i.number });
+    // Cada cambio, y cómo se deshace: así se ve que lo que señala es ese y no el anterior.
+    const cases: Array<[sql: string, undo: string, found: unknown]> = [
+      [`UPDATE invoices SET notes = 'x' WHERE id = '${a.id}'`, `UPDATE invoices SET notes = '' WHERE id = '${a.id}'`, changed(a)],
+      [`UPDATE invoices SET total_minor = total_minor + 1, subtotal_minor = subtotal_minor + 1 WHERE id = '${a.id}'`, `UPDATE invoices SET total_minor = total_minor - 1, subtotal_minor = subtotal_minor - 1 WHERE id = '${a.id}'`, changed(a)],
+      [`UPDATE invoice_lines SET description = 'Otra cosa' WHERE invoice_id = '${q.id}' AND ord = 1`, `UPDATE invoice_lines SET description = 'Pieza' WHERE invoice_id = '${q.id}' AND ord = 1`, changed(q)],
+      [`UPDATE invoices SET status = 'draft', number = NULL, issued_at = NULL WHERE id = '${a.id}'`, `UPDATE invoices SET status = 'issued', number = 1, issued_at = '${a.issuedAt!}' WHERE id = '${a.id}'`, changed(a)],
+      [`UPDATE invoices SET status = 'voided', voided_at = '2026-06-15', void_reason = 'x' WHERE id = '${a.id}'`, `UPDATE invoices SET status = 'issued', voided_at = NULL, void_reason = NULL WHERE id = '${a.id}'`, changed(a)],
+      [`UPDATE invoices SET void_reason = 'Otro motivo' WHERE id = '${b.id}'`, `UPDATE invoices SET void_reason = 'Se repitió' WHERE id = '${b.id}'`, changed(b)],
+      [`UPDATE invoices SET status = 'issued', voided_at = NULL, void_reason = NULL WHERE id = '${b.id}'`, `UPDATE invoices SET status = 'voided', voided_at = '2026-06-15', void_reason = 'Se repitió' WHERE id = '${b.id}'`, changed(b)],
+    ];
+    for (const [sql, undo, found] of cases) {
+      await tamper(t.driver, sql);
+      expect(await problems(), sql).toEqual([found]);
+      await tamper(t.driver, undo);
+      expect(await problems(), undo).toEqual([]);
+    }
+    await tamper(t.driver, `DELETE FROM invoice_lines WHERE invoice_id = '${q.id}'`, `DELETE FROM invoices WHERE id = '${q.id}'`);
+    expect(await problems()).toEqual([changed(q)]);
+  });
+
+  it('statement_changed: una conciliación terminada que se retocó, se vació, se reabrió o se borró por fuera', async () => {
+    const R = t.cuadra.reconciliation;
+    await sale(25_000);
+    await sale(5_000);
+    const text = 'Fecha,Descripción,Monto\n2026-06-10,VENTA,250.00\n2026-06-10,DEPOSITO,50.00';
+    const v = (await R.start({ accountId: caja.id, source: { kind: 'text', text }, closingMinor: 1 })).value;
+    const { id } = v.statement;
+    await R.markBefore(id, v.statement.throughDate);
+    const s = (await R.get(id)).lines.filter((l) => l.state === 'pending').map((l) => l.id);
+    if (s.length > 0) await R.ignore(id, s, 'Ya está anotado');
+    await R.update(id, { closingMinor: (await R.get(id)).reconciledMinor });
+    expect(await problems()).toEqual([]); // abierta
+    await R.finish(id);
+    expect(await problems()).toEqual([]);
+    const { text: good } = await t.cuadra.backup.export({ scope: 'all' });
+    const changed = [{ code: 'statement_changed', statementId: id }];
+    for (const sql of [
+      'UPDATE statements SET closing_minor = closing_minor + 1',
+      "UPDATE statements SET status = 'open', done_at = NULL",
+      "UPDATE statements SET status = 'discarded', done_at = NULL",
+      'UPDATE statement_lines SET amount_minor = amount_minor + 1 WHERE ord = 1',
+      "UPDATE statement_lines SET description = 'OTRA COSA' WHERE ord = 2",
+      'DELETE FROM statement_items WHERE transaction_id = (SELECT MIN(transaction_id) FROM statement_items)',
+    ]) {
+      await tamper(t.driver, sql);
+      expect(await problems(), sql).toEqual(changed);
+      await t.cuadra.backup.restoreAll(good, { confirm: true });
+      expect(await problems(), 'restaurar').toEqual([]);
+    }
+    // Reabrirla desde la app sí deja constancia; el espacio importado llega entero.
+    await R.reopen(id);
+    expect(await problems()).toEqual([]);
+    await R.finish(id);
+    const copy = (await t.cuadra.backup.importWorkspace((await t.cuadra.backup.export({ scope: 'all' })).text, ws.id)).value.id;
+    expect((await t.cuadra.integrity.verify(copy)).problems).toEqual([]);
+    await tamper(t.driver, 'DELETE FROM statement_items', 'DELETE FROM statement_lines', 'DELETE FROM statements');
+    expect(await problems()).toEqual(changed);
+  });
+
   it('code_orphan: código retocado, borrado o sobre una cadena reescrita', async () => {
     const issue = async (title: string) =>
       (await t.cuadra.reports.issueCode(ws.id, await t.cuadra.reports.build(ws.id, t.cuadra.reports.preset('summary', { preset: 'all' })), title)).code;

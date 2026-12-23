@@ -39,6 +39,7 @@ export interface Workspace {
   updatedAt: Timestamp;
 }
 export interface WorkspaceSummary extends Workspace {
+  /** Total de las cuentas activas, hasta hoy (services/balances.ts). */
   balanceMinor: Minor;
   accountCount: number;
   lastMovementDate: IsoDate | null;
@@ -58,15 +59,20 @@ export interface Account {
   /** Guarda el dinero de un san: no es una cuenta de la persona, ni sale entre ellas ni suma en el total. */
   heldFor?: 'san';
 }
+/** Cuenta con su dinero. Las definiciones están en services/balances.ts. */
 export interface AccountWithBalance extends Account {
+  /** Lo que hay hoy. */
   balanceMinor: Minor;
-  lastMovementDate: IsoDate | null;
-  isNegative: boolean;
-  openingTransactionId: Id | null;
+  /** Lo ya anotado con fecha posterior, con signo. Se enseña aparte y solo si no es 0. */
+  scheduledMinor: Minor;
   /** Lo apartado dentro de esta cuenta (apartados abiertos). */
   reservedMinor: Minor;
   /** Lo que se puede usar: balanceMinor − reservedMinor. Negativo: el saldo bajó de lo apartado. null en tarjetas. */
   availableMinor: Minor | null;
+  lastMovementDate: IsoDate | null;
+  /** Saldo por debajo de cero, salvo en tarjetas: ahí deber es lo normal. */
+  isNegative: boolean;
+  openingTransactionId: Id | null;
 }
 
 export type FieldValue =
@@ -95,9 +101,13 @@ export interface Transaction {
   transferGroupId: Id | null;
   /** Solo en transferencias: la cuenta del otro lado y el id del otro movimiento. */
   counterpart: { accountId: Id; transactionId: Id; seq: number } | null;
+  /** La conciliación donde está marcado. Con `done`, monto y fecha quedan fijos hasta reabrirla. */
+  statement: { id: Id; done: boolean; throughDate: IsoDate } | null;
   recordedAt: Timestamp;
   updatedAt: Timestamp;
   values: FieldValues;
+  /** ITBIS incluido y retenciones, en el orden del juego. Vacío: no se separó ninguno. */
+  taxes: TaxAmount[];
 }
 /** Fila de listado: añade saldo corrido cuando el listado es de una sola cuenta. */
 export interface TransactionRow extends Transaction {
@@ -157,12 +167,20 @@ export type Warning =
   | { code: 'field_missing'; fieldKeyOrId: string }
   | { code: 'option_inactive'; fieldId: Id; optionId: Id }
   | { code: 'option_missing'; fieldId: Id; optionId: Id }
+  | { code: 'option_has_links'; optionId: Id; schedules: number } // se desactivó y la siguen usando fijos, presupuesto, impuestos o libros
+  | { code: 'merge_links_differ'; optionId: Id; name: string } // las dos tenían cuenta contable o impuestos distintos: quedaron los del destino
   | { code: 'debt_overpaid'; debtId: Id; balanceMinor: Minor } // se abonó más de lo que quedaba (saldo negativo)
   | { code: 'debt_balance'; debtId: Id; name: string; balanceMinor: Minor } // cambió lo que falta de una deuda abierta
   | { code: 'debt_reopened'; debtId: Id; name: string; balanceMinor: Minor } // se anuló un pago de una deuda ya pagada: vuelve a estar abierta
   | { code: 'invoice_unpaid'; invoiceId: Id; number: number | null } // se anuló o rebajó un cobro: vuelve a faltarle dinero
   | { code: 'schedule_date_kept'; scheduleId: Id; dueDate: IsoDate } // se anuló lo que registró un fijo: esa fecha no se vuelve a pedir sola
+  | { code: 'schedules_paused'; count: number } // se importó un espacio con fijos automáticos: no anotan nada hasta reanudarlos
   | { code: 'account_has_schedules'; accountId: Id; count: number } // se archivó una cuenta que usan fijos en marcha
+  | { code: 'voucher_invalid'; reason: string; suggestion: string | null } // parece un NCF y no lo es
+  | { code: 'voucher_repeated'; transactionId: Id; seq: number } // ese comprobante ya está en otro movimiento
+  | { code: 'contact_has_balance'; contactId: Id; owedMinor: Minor; oweMinor: Minor } // se desactivó y hay deuda abierta
+  | { code: 'contact_needs_tax_id'; contactId: Id } // un comprobante de crédito fiscal sin el RNC de quien lo recibe
+  | { code: 'credit_limit_exceeded'; contactId: Id; limitMinor: Minor; balanceMinor: Minor }
   | { code: 'reserved_over_balance'; accountId: Id; availableMinor: Minor }; // el saldo quedó por debajo de lo apartado
 
 /** Resultado de toda mutación: lo creado/cambiado + avisos que no bloquearon. */
@@ -206,6 +224,28 @@ export interface TxFilter {
   text?: string; // descripción + notas, normalizado
   status?: 'active' | 'voided' | 'all'; // por defecto 'active'
   batchId?: Id;
+  /** Estos y no otros: una selección, los que fallaron. Vacía es «ninguno», no «sin restricción». */
+  ids?: Id[];
+  /** Con alguno de estos impuestos. */
+  taxIds?: Id[];
+  /** Las partes de una compra dividida. */
+  groupId?: Id;
+  /** Lo marcado en una conciliación, terminada o no. */
+  statementId?: Id;
+  /** Los movimientos ligados a una deuda: préstamos y abonos que siguen contando. */
+  debtId?: Id;
+  /** Los cobros de una factura. */
+  invoiceId?: Id;
+  /** Lo que registró un fijo: uno por fecha; en una transferencia, el lado que sale. */
+  scheduleId?: Id;
+  /** Los que tocan una cuenta de los libros. Lo resuelve sql/ledger-account-filter.ts. */
+  ledgerAccountId?: Id;
+  /** true: está en una conciliación terminada. false: no lo está (tampoco cuenta la que siga abierta). */
+  reconciled?: boolean;
+  /** Tiene (o no) alguna foto o PDF. */
+  hasAttachment?: boolean;
+  /** Le falta (o no) la categoría: entradas y salidas que no son de una deuda ni el ajuste de un arqueo. */
+  incomplete?: boolean;
   fields?: FieldCondition[];
 }
 
@@ -291,6 +331,18 @@ export type AuditAction =
   | 'review_apply' // devolución del contador aplicada (entity_id = id del archivo; la base no deja repetirla)
   | 'seal'; // la cadena del historial empezó a cubrir datos anteriores a ella
 
+/** Una cosa de la libreta que se puede abrir. A dónde lleva lo sabe `hrefFor` (app/registry/links.ts). */
+export type EntityRef =
+  | {
+      type: 'movement' | 'batch' | 'account' | 'contact' | 'debt' | 'invoice' | 'statement' | 'goal' | 'closing' | 'count' | 'journal' | 'ledger_account' | 'view';
+      id: Id;
+    }
+  /** Una categoría se abre como filtro de Movimientos, y el filtro necesita su campo. */
+  | { type: 'category'; id: Id; fieldId: Id }
+  | { type: 'schedule'; id: Id; dueDate?: IsoDate }
+  /** El id de una señal es su clave. */
+  | { type: 'signal'; id: string };
+
 export interface AuditEntry {
   id: Id;
   workspaceId: Id | null;
@@ -316,6 +368,16 @@ export interface Totals {
   openingsMinor: Minor; // aparte (F-18)
   count: number;
   voidedCount: number;
+}
+/**
+ * Entró, Salió y Quedó: el dinero que ya se movió. Si el periodo incluye hoy, llega hasta hoy; lo fechado después
+ * va en `scheduled` (null si no hay) y nunca se suma sin decirlo.
+ */
+export interface CashTotals {
+  inMinor: Minor;
+  outMinor: Minor;
+  netMinor: Minor;
+  scheduled: { inMinor: Minor; outMinor: Minor; netMinor: Minor } | null;
 }
 export interface Page<T> {
   items: T[];
@@ -410,7 +472,11 @@ export interface Occurrence {
 /** Una línea de la agenda: algo que entra o sale en una fecha por venir (o atrasada). */
 export interface AgendaItem {
   key: string; // estable para listas
-  source: 'schedule' | 'debt' | 'transaction'; // transaction: movimiento ya anotado con fecha futura
+  /**
+   * transaction: movimiento ya anotado con fecha futura. invoice: una factura por cobrar, por su vencimiento. card: el
+   * corte de una tarjeta. bonus: el doble sueldo que se espera.
+   */
+  source: 'schedule' | 'debt' | 'invoice' | 'transaction' | 'card' | 'bonus';
   date: IsoDate;
   dueDate: IsoDate;
   description: string;
@@ -421,6 +487,8 @@ export interface AgendaItem {
   toAccountId: Id | null;
   scheduleId: Id | null;
   debtId: Id | null;
+  /** source 'invoice': lo que falta de esa factura. */
+  invoice?: { id: Id; number: number };
   transactionId: Id | null;
   mode: ScheduleMode | null;
   /** overdue: su fecha ya pasó y sigue sin registrar. */
@@ -508,7 +576,9 @@ export type IntegrityProblem =
   | { code: 'seq_gap'; accountId: Id; seq: number } // falta un número de la cuenta
   | { code: 'count_changed'; cashCountId: Id } // un arqueo ya no dice lo que se anotó, o falta
   | { code: 'journal_changed'; journalEntryId: Id } // un asiento de ajuste cambió por fuera, falta o sobra
+  | { code: 'statement_changed'; statementId: Id } // una conciliación terminada ya no dice lo que se terminó, o falta
   | { code: 'filing_changed'; filingId: Id } // lo presentado ya no dice lo que se anotó, o falta
+  | { code: 'invoice_changed'; invoiceId: Id; kind: InvoiceKind; number: number | null } // un documento emitido ya no dice lo que decía, o falta
   | { code: 'attachment_changed'; attachmentId: Id; transactionId: Id } // la foto no es la que se guardó, o su ficha no es la del historial
   | { code: 'attachment_missing'; attachmentId: Id } // el historial la nombra y ya no está
   | { code: 'closing_drift'; closingId: Id; throughDate: IsoDate } // lo cerrado ya no suma lo que sumaba
@@ -644,15 +714,51 @@ export interface Tax {
   rateBp: number;
   appliesTo: AppliesTo;
   sortOrder: number;
+  /** false: ya no se ofrece. Lo que la llevaba la conserva. */
   active: boolean;
+  /** Primer y último día en que vale. null: sin límite. Manda la fecha de lo que se anota, no la de hoy. */
+  from: IsoDate | null;
+  to: IsoDate | null;
 }
+/** Un impuesto dentro de un movimiento: sobre cuánto y cuánto. */
 export interface TaxAmount {
   taxId: Id;
   baseMinor: Minor;
   amountMinor: Minor;
 }
 
-export type InvoiceKind = 'quote' | 'invoice';
+/** Comprobante: qué documento respalda qué. Lo que se puede deducir de lo enlazado (contacto, tipo) va en null. */
+export interface Voucher {
+  id: Id;
+  workspaceId: Id;
+  /** Me lo dieron o lo di yo. */
+  side: 'received' | 'issued';
+  /** 'B0100000123', 'E310000000001'. null: la persona dijo que no tiene. */
+  number: string | null;
+  docDate: IsoDate;
+  /** Mes en que se informa ('YYYY-MM'). */
+  reportMonth: string;
+  contactId: Id | null;
+  modifies: string | null;
+  purchaseType: number | null;
+  incomeType: number | null;
+  goodsMinor: Minor;
+  servicesMinor: Minor;
+  selectiveMinor: Minor;
+  otherTaxesMinor: Minor;
+  tipMinor: Minor;
+  vatToCostMinor: Minor;
+  /** 'typed', 'invoice', 'qr', 'xml'… */
+  source: string;
+  links: Array<{ transactionId: Id | null; debtEntryId: Id | null; invoiceId: Id | null }>;
+  voidedAt: Timestamp | null;
+  voidCode: number | null;
+  voidReason: string | null;
+  createdAt: Timestamp;
+}
+
+/** 'credit_note': nota de crédito. Tiene las mismas líneas, pero resta. */
+export type InvoiceKind = 'quote' | 'invoice' | 'credit_note';
 export interface InvoiceLine {
   description: string;
   /** Milésimas: 1.5 = 1500. */
@@ -682,6 +788,8 @@ export interface Invoice {
   taxMinor: Minor;
   totalMinor: Minor;
   quoteId: Id | null;
+  /** En una nota de crédito, la factura que corrige. */
+  relatedInvoiceId: Id | null;
   debtEntryId: Id | null;
   issuedAt: Timestamp | null;
   voidedAt: Timestamp | null;

@@ -1,9 +1,10 @@
-// Totales del filtro: entradas, salidas y neto. Transferencias y saldos iniciales van aparte (no suman aquí).
-import type { Currency, Totals } from '../../../core';
+// Totales del filtro: entradas, salidas y neto de lo que ya se movió. Lo fechado después de hoy va en letra pequeña;
+// transferencias y saldos iniciales, aparte (no suman aquí).
+import type { CashTotals, Currency, Totals } from '../../../core';
 import { useT } from '../../../i18n';
-import { AmountText, InfoTip } from '../../../ui';
+import { AmountText, InfoTip, MoneyNotes } from '../../../ui';
 
-export function TotalsBar({ totals, currency }: { totals: Totals; currency: Currency }) {
+export function TotalsBar({ cash, totals, currency }: { cash: CashTotals; totals: Totals; currency: Currency }) {
   const t = useT();
   return (
     <section className="lg-totals" aria-label={t('ledger.totals.label')}>
@@ -12,13 +13,13 @@ export function TotalsBar({ totals, currency }: { totals: Totals; currency: Curr
           <dt>{t('ledger.totals.in')}</dt>
           <dd>
             {/* Un cero no es una entrada ni una salida: va en tinta neutra, sin signo ni color */}
-            <AmountText minor={totals.inMinor} {...(totals.inMinor === 0 ? { neutral: true } : { kind: 'income' as const })} currency={currency} size="m" />
+            <AmountText minor={cash.inMinor} {...(cash.inMinor === 0 ? { neutral: true } : { kind: 'income' as const })} currency={currency} size="m" />
           </dd>
         </div>
         <div className="lg-totals__item">
           <dt>{t('ledger.totals.out')}</dt>
           <dd>
-            <AmountText minor={totals.outMinor} {...(totals.outMinor === 0 ? { neutral: true } : { kind: 'expense' as const })} currency={currency} size="m" />
+            <AmountText minor={cash.outMinor} {...(cash.outMinor === 0 ? { neutral: true } : { kind: 'expense' as const })} currency={currency} size="m" />
           </dd>
         </div>
         <div className="lg-totals__item lg-totals__item--net">
@@ -27,10 +28,13 @@ export function TotalsBar({ totals, currency }: { totals: Totals; currency: Curr
             <InfoTip>{t('ledger.totals.tip')}</InfoTip>
           </dt>
           <dd>
-            <AmountText minor={totals.netMinor} currency={currency} size="m" rule="double" animate />
+            <AmountText minor={cash.netMinor} currency={currency} size="m" rule="double" animate />
           </dd>
         </div>
       </dl>
+      {cash.scheduled === null ? null : (
+        <MoneyNotes todayMinor={cash.netMinor} scheduledMinor={cash.scheduled.netMinor} currency={currency} />
+      )}
       <p className="lg-totals__count">
         {t('ledger.totals.count', { n: totals.count })}
         {totals.voidedCount > 0 ? ` · ${t('ledger.totals.voided', { n: totals.voidedCount })}` : ''}

@@ -1,12 +1,23 @@
 import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { Ellipsis, Info, X, type LucideIcon } from 'lucide-react';
+import { ArrowLeft, Ellipsis, Info, X, type LucideIcon } from 'lucide-react';
 import { useT } from '../../i18n';
 import { closeTopLayer, cx, htmlAttrs, lightDismissFallback } from '../lib';
 import { morphTo } from '../motion';
 import { Button } from './Button';
 
-/** Abre o cierra un `<dialog>` modal según `open`, con salida animada y clic fuera de respaldo. */
-function useModal(open: boolean, onRequestClose: () => void) {
+// Un `<dialog>` avisa igual (`cancel`) con Esc, al tocar fuera y con el gesto o el botón Atrás del teléfono. Los dos
+// primeros cierran; Atrás retrocede un paso. Se distinguen por lo que acaba de pasar: Esc y el toque dejan su evento.
+let lastInput = -Infinity;
+if (typeof window !== 'undefined') {
+  const note = () => (lastInput = performance.now());
+  window.addEventListener('keydown', (e) => (e.key === 'Escape' ? note() : undefined), true);
+  window.addEventListener('pointerup', note, true);
+  window.addEventListener('click', note, true);
+}
+const isBackGesture = () => performance.now() - lastInput > 300;
+
+/** Abre o cierra un `<dialog>` modal según `open`, con salida animada y clic fuera de respaldo. `step`: qué enseña. */
+function useModal(open: boolean, onRequestClose: () => void, step?: string) {
   const ref = useRef<HTMLDialogElement>(null);
   const closeRef = useRef(onRequestClose);
   closeRef.current = onRequestClose;
@@ -22,7 +33,8 @@ function useModal(open: boolean, onRequestClose: () => void) {
       opener.current = null;
       if (el.open) void closeTopLayer(el);
     }
-  }, [open]);
+    // Atrás puede cerrar el diálogo sin preguntar; si queda otra ficha debajo, se vuelve a abrir con ella.
+  }, [open, step]);
   useEffect(
     () => () => {
       const back = opener.current;
@@ -53,8 +65,12 @@ function useModal(open: boolean, onRequestClose: () => void) {
 
 export interface SheetProps {
   open: boolean;
-  /** Se llama al pedir cierre (×, Esc, Atrás, tocar fuera). El padre pone `open=false`. */
+  /** Se llama al pedir cierre (×, Esc, tocar fuera; también Atrás si no hay `onBack`). El padre pone `open=false`. */
   onClose: () => void;
+  /** Un paso atrás sin cerrar la hoja: enseña ‹ en la cabecera, y el gesto o el botón Atrás vienen aquí. */
+  onBack?: () => void;
+  /** Cambia cuando la misma hoja pasa a enseñar otra cosa (de una ficha a otra). */
+  step?: string;
   title: ReactNode;
   /** `bottom` hoja inferior (compacta), `side` hoja lateral derecha, `full` pantalla completa, `auto` bottom < 600px y side encima. */
   variant?: 'bottom' | 'side' | 'full' | 'auto';
@@ -62,7 +78,7 @@ export interface SheetProps {
   height?: 'half' | 'tall' | 'full';
   /** Hay cambios sin guardar: Esc/Atrás/fuera piden confirmación antes de cerrar. */
   dirty?: boolean;
-  /** Acción a la derecha de la barra superior. */
+  /** Acción a la derecha de la barra superior, antes de la ×. */
   headerAction?: ReactNode;
   /** Pie fijo (acciones). */
   footer?: ReactNode;
@@ -75,22 +91,24 @@ export interface SheetProps {
 }
 
 /** Hoja sobre `<dialog>` + `showModal()`; entra con muelle, sale con fundido, guarda cambios sin guardar. */
-export function Sheet({ open, onClose, title, variant = 'auto', height = 'tall', dirty = false, headerAction, footer, tint, hideTitle, children, className }: SheetProps) {
+export function Sheet({ open, onClose, onBack, step, title, variant = 'auto', height = 'tall', dirty = false, headerAction, footer, tint, hideTitle, children, className }: SheetProps) {
   const t = useT();
   const titleId = useId();
   const titleRef = useRef<HTMLHeadingElement>(null);
-  const [confirming, setConfirming] = useState(false);
-  const request = () => {
-    if (dirty) setConfirming(true);
-    else onClose();
+  /** Lo que se pidió con cambios sin guardar, a la espera de la respuesta. */
+  const [pending, setPending] = useState<(() => void) | null>(null);
+  const request = (leave: () => void) => {
+    if (dirty) setPending(() => leave);
+    else leave();
   };
-  const ref = useModal(open, request);
+  const ref = useModal(open, () => request(onClose), step);
   useEffect(() => {
     if (open) {
-      setConfirming(false);
+      setPending(null);
       requestAnimationFrame(() => titleRef.current?.focus());
     }
   }, [open]);
+  useEffect(() => setPending(null), [step]);
   // La fila tocada se convierte en esta hoja: entonces la hoja no hace además su propia entrada.
   useEffect(() => {
     const el = ref.current;
@@ -109,26 +127,36 @@ export function Sheet({ open, onClose, title, variant = 'auto', height = 'tall',
       onCancel={(e) => {
         if (e.target !== e.currentTarget) return;
         e.preventDefault();
-        request();
+        request(onBack !== undefined && isBackGesture() ? onBack : onClose);
       }}
       onClose={(e) => {
-        if (open && e.target === e.currentTarget) onClose();
+        if (!open || e.target !== e.currentTarget) return;
+        // El navegador puede cerrar sin admitir un «espera»: con cambios sin guardar se vuelve a abrir para preguntar.
+        if (dirty) {
+          setPending((p) => p ?? onClose);
+          e.currentTarget.showModal();
+        } else onClose();
       }}
       {...htmlAttrs({ closedby: 'any' })}
     >
       <div className="ui-sheet__handle" aria-hidden="true" />
       <header className="ui-sheet__bar">
-        <button type="button" className="ui-iconbtn ui-iconbtn--ghost" aria-label={t('ui.close')} onClick={request}>
-          <X aria-hidden="true" />
-        </button>
+        {onBack === undefined ? null : (
+          <button type="button" className="ui-iconbtn ui-iconbtn--ghost ui-sheet__back" aria-label={t('ui.back')} onClick={() => request(onBack)}>
+            <ArrowLeft aria-hidden="true" />
+          </button>
+        )}
         <h1 id={titleId} ref={titleRef} tabIndex={-1} className={cx('ui-sheet__title', hideTitle === true && 'visually-hidden')}>
           {title}
         </h1>
-        <div className="ui-sheet__action">{headerAction}</div>
+        {headerAction === undefined ? null : <div className="ui-sheet__action">{headerAction}</div>}
+        <button type="button" className="ui-iconbtn ui-iconbtn--ghost ui-sheet__close" aria-label={t('ui.close')} onClick={() => request(onClose)}>
+          <X aria-hidden="true" />
+        </button>
       </header>
       <div className="ui-sheet__body">{children}</div>
       {footer === undefined ? null : <footer className="ui-sheet__footer">{footer}</footer>}
-      {confirming ? (
+      {pending !== null ? (
         <div className="ui-sheet__guard" role="alertdialog" aria-labelledby={`${titleId}-g`} aria-describedby={`${titleId}-gd`}>
           <p id={`${titleId}-g`} className="ui-sheet__guard-title">
             {t('ui.unsaved.title')}
@@ -137,10 +165,10 @@ export function Sheet({ open, onClose, title, variant = 'auto', height = 'tall',
             {t('ui.unsaved.body')}
           </p>
           <div className="ui-sheet__guard-actions">
-            <Button variant="danger" onClick={onClose}>
+            <Button variant="danger" onClick={pending}>
               {t('ui.unsaved.discard')}
             </Button>
-            <Button variant="secondary" autoFocus onClick={() => setConfirming(false)}>
+            <Button variant="secondary" autoFocus onClick={() => setPending(null)}>
               {t('ui.unsaved.keep')}
             </Button>
           </div>
@@ -151,6 +179,11 @@ export function Sheet({ open, onClose, title, variant = 'auto', height = 'tall',
 }
 
 // ── Dialog ──────────────────────────────────────────────────────────────────────────────
+
+/** El botón de guardar de un formulario largo: siempre a la vista al pie de la hoja, sobre su mismo fondo. */
+export function SheetSave({ children }: { children: ReactNode }) {
+  return <div className="ui-sheet__save">{children}</div>;
+}
 
 export interface DialogProps {
   open: boolean;

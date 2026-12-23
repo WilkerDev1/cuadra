@@ -1,0 +1,185 @@
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useBlocker, useLocation, useNavigate, type BlockerFunction } from 'react-router';
+import { useT } from '../../i18n';
+import { Dialog, Sheet } from '../../ui';
+import { InspectorContext, InspectorPanel } from '../registry/inspector';
+import { SheetContext, type SheetApi } from '../registry/sheet';
+import type { Trail } from '../registry/trail';
+import type { RouteHandle } from '../registry/types';
+import { elementScroller, find, locate, placeOf, remember, returnTo } from './placeMemory';
+import { useDocumentTitle } from './useRouteEffects';
+
+interface Meta {
+  path: string;
+  dirty: boolean;
+  title: string | null;
+}
+
+/**
+ * Hoja o inspector de las rutas `presentation: 'sheet'`: el shell pone el marco, el título, ‹ y ×. El marco es uno
+ * mientras se va de ficha en ficha (persona → factura → cobro): solo se mueve el contenido, hacia dentro al avanzar y
+ * hacia fuera al volver, y cada ficha recuerda su desplazamiento y su foco.
+ */
+export function RouteSheet({ trail, handle, main, children }: { trail: Trail; handle: RouteHandle | undefined; main: { current: HTMLElement | null }; children: ReactNode }) {
+  const t = useT();
+  const navigate = useNavigate();
+  const { pathname, key } = useLocation();
+  const { mode } = useContext(InspectorContext);
+
+  // Lo que dice cada ficha de sí misma. Una que ya se fue no puede tocar lo de la siguiente.
+  const live = useRef(pathname);
+  live.current = pathname;
+  const [meta, setMeta] = useState<Meta>({ path: pathname, dirty: false, title: null });
+  const { dirty, title } = meta.path === pathname ? meta : { dirty: false, title: null };
+  // El bloqueador lee la referencia: `setDirty(false)` y salir en el mismo tic (guardar) no debe preguntar.
+  const unsaved = useRef<string | null>(null);
+  /** La entrada de la que ya se pidió salir: un segundo aviso del navegador no retrocede dos veces. */
+  const leaving = useRef<string | null>(null);
+
+  const [gone, setGone] = useState(false);
+
+  const leave = useCallback(
+    (whole: boolean) => {
+      if (leaving.current === key) return;
+      leaving.current = key;
+      const steps = whole ? trail.below + (trail.linked ? 1 : 0) : trail.below > 0 || trail.linked ? 1 : 0;
+      const toPage = () => void navigate(trail.bg, { replace: true });
+      if (steps === 0) toPage();
+      else if (whole && !trail.linked) {
+        // Enlace directo con fichas encima: se baja hasta la primera y se cambia por su lista, sin enseñarla.
+        setGone(true);
+        void Promise.resolve(navigate(-steps)).then(toPage);
+      } else void navigate(-steps);
+    },
+    [key, navigate, trail],
+  );
+  const close = useCallback(() => leave(true), [leave]);
+  const back = useCallback(() => leave(false), [leave]);
+
+  const api = useMemo<SheetApi>(() => {
+    const patch = (part: Partial<Meta>) => {
+      if (live.current === pathname) setMeta((m) => ({ ...(m.path === pathname ? m : { path: pathname, dirty: false, title: null }), ...part }));
+    };
+    return {
+      depth: trail.below,
+      mode,
+      close,
+      back,
+      setDirty(value) {
+        if (value) unsaved.current = pathname;
+        else if (unsaved.current === pathname) unsaved.current = null;
+        patch({ dirty: value });
+      },
+      setTitle: (value) => patch({ title: value }),
+    };
+  }, [mode, close, back, pathname, trail.below]);
+
+  // Salir con cambios sin guardar por otro camino (barra lateral, cambio de espacio, Atrás del navegador) pregunta como
+  // lo hace la ×. Cambiar solo la búsqueda (?tipo=…) no sale de la hoja.
+  const shouldBlock = useCallback<BlockerFunction>(
+    ({ currentLocation, nextLocation }) =>
+      unsaved.current === currentLocation.pathname && leaving.current !== currentLocation.key && currentLocation.pathname !== nextLocation.pathname,
+    [],
+  );
+  const blocker = useBlocker(shouldBlock);
+  const shownTitle = title ?? t(handle?.titleKey ?? 'common.sheet.default');
+  // La página de detrás no cambia, pero la pestaña dice lo que está abierto («Nuevo movimiento · Cuadra»).
+  useDocumentTitle(shownTitle);
+
+  // Avanzar o volver entre fichas; sustituir una por otra (J y K en la lista) no se mueve hacia ningún lado.
+  const steps = useRef({ key, below: trail.below, way: 'none' as 'forward' | 'back' | 'none' });
+  if (steps.current.key !== key) {
+    const delta = trail.below - steps.current.below;
+    steps.current = { key, below: trail.below, way: delta > 0 ? 'forward' : delta < 0 ? 'back' : 'none' };
+  }
+  const { way } = steps.current;
+
+  const content = useRef<HTMLDivElement>(null);
+  const known = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    const el = content.current;
+    const body = el?.parentElement;
+    if (el === null || body === null || body === undefined) return;
+    const scroller = elementScroller(body);
+    const before = known.current;
+    known.current = pathname;
+    const place = placeOf(key);
+    let returning: ReturnType<typeof returnTo> | null = null;
+    const focusTitle = () => body.parentElement?.querySelector<HTMLElement>('h1[tabindex], h2[tabindex]')?.focus({ preventScroll: true });
+    if (way === 'back' && place !== undefined) {
+      returning = returnTo(place, el, scroller, { focus: true, onMissing: focusTitle });
+      if (place.focus === null) focusTitle();
+    } else if (before !== null && before !== pathname) {
+      scroller.to(0);
+      if (way !== 'none') focusTitle();
+    }
+    const onScroll = () => {
+      if (returning?.done() !== false) remember(key, { top: scroller.top() });
+    };
+    const onTouch = (e: Event) => {
+      const focus = e.target instanceof Element ? locate(el, e.target) : null;
+      if (focus !== null) remember(key, { focus });
+    };
+    body.addEventListener('scroll', onScroll, { passive: true });
+    el.addEventListener('focusin', onTouch);
+    el.addEventListener('click', onTouch, true);
+    return () => {
+      returning?.cancel();
+      body.removeEventListener('scroll', onScroll);
+      el.removeEventListener('focusin', onTouch);
+      el.removeEventListener('click', onTouch, true);
+    };
+    // `mode`: al pasar de hoja a panel el contenido cambia de sitio en el documento.
+  }, [key, pathname, way, mode]);
+
+  // Al cerrar, el foco vuelve a lo que abrió la hoja; si la lista se repintó entre tanto, a la misma fila.
+  const opener = useRef<Element | null>(document.activeElement);
+  const pageKey = useRef(trail.key);
+  pageKey.current = trail.key;
+  useEffect(
+    () => () => {
+      const el = opener.current;
+      if (el instanceof HTMLElement && el !== document.body && el.isConnected && el.checkVisibility()) {
+        el.focus({ preventScroll: true });
+        return;
+      }
+      const place = pageKey.current === null ? undefined : placeOf(pageKey.current);
+      if (place?.focus != null && main.current !== null) find(main.current, place.focus)?.focus({ preventScroll: true });
+    },
+    [main],
+  );
+
+  if (gone) return null;
+  const body = (
+    <div key={pathname} ref={content} className="sheet-step" data-way={way}>
+      {children}
+    </div>
+  );
+  const frame = { title: shownTitle, onClose: close, ...(trail.below > 0 ? { onBack: back } : {}), step: key, dirty };
+  return (
+    <SheetContext.Provider value={api}>
+      {handle?.presentation === 'task' ? (
+        <Sheet open variant="full" {...frame}>
+          {body}
+        </Sheet>
+      ) : (
+        <InspectorPanel {...frame} height={handle?.sheetHeight ?? 'tall'}>
+          {body}
+        </InspectorPanel>
+      )}
+      <Dialog
+        open={blocker.state === 'blocked'}
+        variant="destructive"
+        title={t('ui.unsaved.title')}
+        description={t('ui.unsaved.body')}
+        confirmLabel={t('ui.unsaved.discard')}
+        cancelLabel={t('ui.unsaved.keep')}
+        onClose={() => blocker.reset?.()}
+        onConfirm={() => {
+          leaving.current = key;
+          blocker.proceed?.();
+        }}
+      />
+    </SheetContext.Provider>
+  );
+}

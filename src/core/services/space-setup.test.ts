@@ -126,7 +126,7 @@ describe('apagar un módulo no borra', () => {
     const before = await c.accounts.get(account.id);
     await c.settings.setWs(ws.id, 'modules', { goals: false });
     expect(await c.accounts.get(account.id)).toEqual(before);
-    expect(await c.usage.byModule(ws.id)).toEqual({ invoices: 0, taxes: 0, books: 0, budget: 0, goals: 1 });
+    expect(await c.usage.byModule(ws.id)).toEqual({ invoices: 0, taxes: 0, books: 0, budget: 0, goals: 1, subscriptions: 0, san: 0 });
   });
 
   it('un tope que cambió de monto es uno, y puesto a cero ya no está', async () => {

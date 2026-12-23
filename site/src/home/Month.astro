@@ -1,0 +1,45 @@
+---
+import './month.css';
+import { money } from '../hero/motion';
+import { ABOVE, BELOW, BILLS, DAYS, isWeekend, lowest, monthAfter, PAY, plan, UNIT, verdict, weekday } from './month';
+
+// Al compilar se dibuja el mes que viene; si la página se abre más tarde, month-play.ts lo vuelve a dibujar.
+const month = monthAfter(new Date());
+const start = plan(month, [PAY, ...BILLS]);
+const low = lowest(start);
+---
+
+<section class="screen on-forest month" data-month aria-labelledby="mes">
+  <div class="wrap">
+    <h2 id="mes" data-verdict>{verdict(month, start)}</h2>
+    <p>Cuadra adelanta el saldo de cada día con los pagos que ya conoces. Arrastra el alquiler al día 16.</p>
+    <div class="cal" data-cal data-ui="proyección">
+      <div class="slips" data-slips data-theme="light">
+        {BILLS.map(({ id, name, cents, days: [day = 1] }) => (
+          <button
+            type="button" class={`slip slip--${id}`} data-slip={id} role="slider" aria-label={`Día del pago: ${name}, ${money(-cents)}`}
+            aria-valuemin={1} aria-valuemax={month.length} aria-valuenow={day} aria-valuetext={`${weekday(month, day)} ${day}`}
+          >{name}<b>{money(-cents).slice(0, -3)}</b></button>
+        ))}
+      </div>
+      <div class="pins" aria-hidden="true">{BILLS.map(({ id }) => <i class={`slip--${id}`} data-pin={id}></i>)}</div>
+      <div class="chart">
+        <svg viewBox={`0 0 ${DAYS} ${ABOVE + BELOW}`} preserveAspectRatio="none" aria-hidden="true" data-bars>
+          {Array.from({ length: DAYS }, (_, i) => {
+            const cents = start.balances[i] ?? 0;
+            return <rect class:list={{ under: cents < 0 }} x={i} width="1" height="1" transform={`translate(0 ${ABOVE}) scale(1 ${(-cents / UNIT).toFixed(4)})`} />;
+          })}
+        </svg>
+        <p class="low" data-low><span>{low.word}</span> <b>{money(low.cents)}</b></p>
+        <p class="unit">Un cuadro, 5,000</p>
+      </div>
+      <ol class="days" data-days aria-hidden="true">
+        {Array.from({ length: DAYS }, (_, i) => (
+          <li class:list={{ rest: i < month.length && isWeekend(month, i + 1), pay: i === 14 || i === month.length - 1, none: i >= month.length }}>
+            <span>{i + 1}</span>{(i === 14 || i === month.length - 1) && <small>Cobras</small>}
+          </li>
+        ))}
+      </ol>
+    </div>
+  </div>
+</section>

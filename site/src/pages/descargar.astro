@@ -1,5 +1,8 @@
 ---
-import Text from '../layouts/Text.astro';
+import Base from '../layouts/Base.astro';
+import Mast from '../layouts/Mast.astro';
+import WayScene from '../home/WayScene.astro';
+import { ways } from '../home/ways';
 import { latestRelease } from '../lib/releases';
 import { APP, path } from '../lib/site';
 
@@ -7,40 +10,37 @@ const release = await latestRelease();
 const size = new Intl.NumberFormat('es-DO', { maximumFractionDigits: 1 });
 ---
 
-<Text title="Instalar Cuadra" description="Instala Cuadra en Android, Windows, macOS o Linux desde el navegador, sin tienda de aplicaciones." at="descargar/">
-  <p>Cuadra se instala desde el navegador y después abre sin conexión. No hace falta instalarla para usarla.</p>
-  <p class="actions"><a class="button" href={APP}>Abrir Cuadra</a></p>
-
-  <h2>Android</h2>
-  <ol>
-    <li>Abre Cuadra en Chrome.</li>
-    <li>Toca el menú <strong>⋮</strong> y elige <strong>Agregar a la pantalla principal</strong> o <strong>Instalar app</strong>.</li>
-    <li>Confirma. El icono queda con tus otras apps.</li>
-  </ol>
-
-  <h2>Windows, macOS y Linux</h2>
-  <ol>
-    <li>Abre Cuadra en Chrome o Edge.</li>
-    <li>Pulsa el icono de instalar, a la derecha de la barra de direcciones.</li>
-    <li>Confirma con <strong>Instalar</strong>.</li>
-  </ol>
-
-  <p>
-    La app instalada y la pestaña del mismo navegador comparten los datos. Otro navegador, u otro equipo, empieza vacío:
-    para pasar los datos usa <a href={path('docs/respaldo/')}>un respaldo</a>.
-  </p>
-
-  {release && (
-    <>
-    <h2>Instaladores</h2>
-    <p>
-      Versión {release.version}, publicada en <a href={release.url}>GitHub</a>. Estas apps guardan sus datos aparte de los del navegador.
-    </p>
-    <ul>
-      {release.downloads.map(({ system, file, url, megabytes }) => (
-        <li><a href={url}>{system}: {file}</a> ({size.format(megabytes)} MB)</li>
-      ))}
-    </ul>
-    </>
-  )}
-</Text>
+<Base title="Instalar Cuadra" description="Instala Cuadra en Android, Windows, macOS o Linux desde el navegador, sin tienda de aplicaciones." at="descargar/">
+  <Mast title="Instalar Cuadra">
+    <p>Se instala desde el navegador y después abre sin internet. También puedes usarla sin instalarla.</p>
+    <p class="actions"><a class="button" href={APP}>Abrir Cuadra</a></p>
+  </Mast>
+  <div class="wrap reading ways-all">
+    {ways.map((way) => (
+      <section id={way.id} aria-labelledby={`en-${way.id}`}>
+        <h2 id={`en-${way.id}`}>{way.label}</h2>
+        <WayScene {way} />
+      </section>
+    ))}
+    <section class="text" aria-labelledby="datos">
+      <h2 id="datos">Dónde quedan tus datos</h2>
+      <p>
+        La app instalada y la pestaña del mismo navegador comparten los datos. Otro navegador, u otro equipo, empieza vacío:
+        para pasar los datos usa <a href={path('docs/respaldo/')}>un respaldo</a>.
+      </p>
+    </section>
+    {release && (
+      <section class="text" aria-labelledby="instaladores">
+        <h2 id="instaladores">Instaladores</h2>
+        <p>
+          Versión {release.version}, publicada en <a href={release.url}>GitHub</a>. Estas apps guardan sus datos aparte de los del navegador.
+        </p>
+        <ul>
+          {release.downloads.map(({ system, file, url, megabytes }) => (
+            <li><a href={url}>{system}: {file}</a> ({size.format(megabytes)} MB)</li>
+          ))}
+        </ul>
+      </section>
+    )}
+  </div>
+</Base>

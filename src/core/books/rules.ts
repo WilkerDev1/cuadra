@@ -24,8 +24,8 @@ export interface Posting {
 
 export type DebtEntryKind = 'charge' | 'payment';
 
-export interface MovementFact {
-  accountId: Id;
+/** La mitad de un movimiento que no es la cuenta de dinero. */
+export interface ContraFact {
   kind: TxKind;
   direction: Direction;
   categoryId: Id | null;
@@ -35,12 +35,15 @@ export interface MovementFact {
   debt: { side: DebtSide; kind: DebtEntryKind } | null;
   /** Lo que se movió de verdad: el total, ya sin lo que se retuvo. */
   amountMinor: Minor;
-  /** Parte que va a la deuda. */
+  /** Parte que va a la deuda. Lo retenido también la salda. */
   principalMinor: Minor;
-  /** ITBIS dentro del total. */
+  /** ITBIS dentro del total. El de un abono cuyo cargo ya lo llevaba no cuenta: facts.ts lo deja en cero. */
   vatMinor: Minor;
   /** Retenido: forma parte del precio y no pasó por la cuenta. */
   withheldMinor: Minor;
+}
+export interface MovementFact extends ContraFact {
+  accountId: Id;
 }
 
 export type TaxKind = 'vat' | 'withholding';
@@ -80,9 +83,14 @@ const isFlow = (kind: TxKind): boolean => kind === 'income' || kind === 'expense
 const nonZero = (list: Posting[]): Posting[] => list.filter((p) => p.minor !== 0);
 
 /** Todo menos los impuestos, que van por `postTaxes` (en las sumas se agrupan por impuesto, no por categoría). */
-export function postMovement(f: MovementFact): Posting[] {
+export const postMovement = (f: MovementFact): Posting[] => [...postMoney(f), ...postContra(f)];
+
+export const postMoney = (f: Pick<MovementFact, 'accountId' | 'direction' | 'amountMinor'>): Posting[] =>
+  nonZero([{ ref: { to: 'money', id: f.accountId }, minor: signOf(f.direction) * f.amountMinor }]);
+
+export function postContra(f: ContraFact): Posting[] {
   const s = signOf(f.direction);
-  const out: Posting[] = [{ ref: { to: 'money', id: f.accountId }, minor: s * f.amountMinor }];
+  const out: Posting[] = [];
   if (f.kind === 'opening') out.push({ ref: system('opening_equity'), minor: -s * f.amountMinor });
   // Una transferencia son dos movimientos: cada uno pone su lado.
   else if (isFlow(f.kind)) {
@@ -93,8 +101,9 @@ export function postMovement(f: MovementFact): Posting[] {
       if (f.categoryId !== null || f.debt.kind === 'charge') {
         out.push({ ref: categoryRef(f.categoryId, f.direction), minor: -s * (price - f.principalMinor) });
       } else {
-        out.push({ ref: system(f.direction === 'in' ? 'interest_income' : 'interest_expense'), minor: -s * (f.amountMinor - f.principalMinor) });
-        out.push({ ref: unclassified(f.direction), minor: -s * (f.withheldMinor - f.vatMinor) });
+        out.push({ ref: system(f.direction === 'in' ? 'interest_income' : 'interest_expense'), minor: -s * (f.amountMinor + f.withheldMinor - f.principalMinor) });
+        // ITBIS que nadie anotó en el cargo: sale de lo que se registró entonces.
+        out.push({ ref: unclassified(f.direction), minor: s * f.vatMinor });
       }
     } else out.push({ ref: f.counted ? system('cash_over_short') : categoryRef(f.categoryId, f.direction), minor: -s * price });
   }

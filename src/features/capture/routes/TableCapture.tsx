@@ -1,5 +1,6 @@
 // /e/:wsId/captura?cuenta=&tipo= — Captura en tabla (escritorio primero, DESIGN §10.8) y, en móvil, la Ráfaga
 // (§10.9). Debajo, los lotes recientes con [Anular lote].
+import { isOpenAccount } from '../../../core';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { useAccounts, useFormSchema, useWorkspaceId } from '../../../app/data/hooks';
@@ -196,7 +197,7 @@ function GridCapture({ initialAccountId, initialKind }: { initialAccountId: Id; 
           <Select
             value={accountId}
             onChange={(v) => setAccountId(v)}
-            options={accounts.filter((a) => a.archivedAt === null).map((a) => ({ value: a.id, label: a.name }))}
+            options={accounts.filter((a) => isOpenAccount(a)).map((a) => ({ value: a.id, label: a.name }))}
           />
         </Field>
         <div className="cap-group">

@@ -2,11 +2,13 @@
 // de los saldos resultantes. Al editar, las cuentas quedan fijas y solo cambia monto, fecha, nota y notas.
 import { ArrowDownUp, ArrowLeftRight, CalendarDays, ChevronDown, StickyNote } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router';
+import { AccountPicker } from '../../../app/data/pickers';
 import { errorMessage } from '../../../app/data/errorMessage';
 import { useAccounts, useWorkspaceId } from '../../../app/data/hooks';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
+import { recordSaved } from '../../../app/moments';
 import { useSheet } from '../../../app/registry/sheet';
+import { useGo } from '../../../app/registry/navigation';
 import { addDays, type Id, type IsoDate, type Minor, type Transaction, type TransferDraft, type TxPatch } from '../../../core';
 import { formatDate } from '../../../i18n/format';
 import { t as tGlobal, useT } from '../../../i18n';
@@ -15,7 +17,6 @@ import { useCurrency, useKeypadMode, useSignedAmount, useSoftWarnings, useToday 
 import { exprFromMinor } from '../logic/amount';
 import { fillTransfer, unfill, type QuickPart, type Reading, type TransferState } from '../logic/quick';
 import { choose, defaultPair, previewBalances, swap, validateTransfer, type TransferPair } from '../logic/transfer';
-import { AccountPicker } from './AccountPicker';
 import { AmountEntry } from './AmountEntry';
 import { DateGroup } from './DateGroup';
 import { focusPart } from './focusPart';
@@ -44,7 +45,7 @@ type SegValue = 'income' | 'expense' | 'transfer';
 export function TransferForm({ initial, original, reading: delivered = null }: TransferFormProps) {
   const t = useT('capture');
   const ws = useWorkspaceId();
-  const navigate = useNavigate();
+  const go = useGo();
   const sheet = useSheet();
   const keypad = useKeypadMode();
   const today = useToday();
@@ -125,6 +126,7 @@ export function TransferForm({ initial, original, reading: delivered = null }: T
       params: { amount: money(r.out.amountMinor), from: from?.name ?? '', to: to?.name ?? '' },
     }),
     undo: (c, r) => c.transactions.void(r.out.id, tGlobal('capture.undoReason')),
+    moment: (r) => recordSaved(r.out.id),
     errorToast: false,
   });
   const update = useCuadraMutation((c, input: { id: Id; patch: TxPatch }) => c.transactions.update(input.id, input.patch), {
@@ -159,7 +161,7 @@ export function TransferForm({ initial, original, reading: delivered = null }: T
         });
       }
       setDirty(false);
-      sheet.close();
+      sheet.back();
     } catch (e) {
       saving.current = false;
       setSaveError(errorMessage(e, tGlobal));
@@ -172,7 +174,7 @@ export function TransferForm({ initial, original, reading: delivered = null }: T
     if (expr !== '') q.set('monto', expr);
     if (pair.fromId !== null) q.set('cuenta', pair.fromId);
     setDirty(false);
-    void navigate(`/e/${ws}/nuevo?${q.toString()}`, { replace: true });
+    go(`/e/${ws}/nuevo?${q.toString()}`, { replace: true });
   };
 
   // ── Captura por texto ──
@@ -295,7 +297,7 @@ export function TransferForm({ initial, original, reading: delivered = null }: T
             accounts={accounts}
             value={picking === 'from' ? pair.fromId : pair.toId}
             label={picking === 'from' ? t('transfer.from') : t('transfer.to')}
-            variant={keypad ? 'list' : 'chips'}
+            layout="inline"
             onChange={(id) => {
               setPair((p) => choose(p, picking, id));
               setPicking(null);

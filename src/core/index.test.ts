@@ -36,7 +36,7 @@ describe('createCuadra y createTestCuadra', () => {
     const services = {
       workspaces: ['list', 'get', 'create', 'update', 'reorder', 'archive', 'unarchive', 'purge'],
       accounts: ['list', 'get', 'create', 'update', 'reorder', 'archive', 'unarchive'],
-      transactions: ['get', 'check', 'create', 'createTransfer', 'setOpening', 'update', 'void', 'restore', 'duplicate', 'history', 'suggestDescriptions', 'createMany'],
+      transactions: ['get', 'check', 'create', 'createTransfer', 'setOpening', 'update', 'void', 'restore', 'duplicate', 'history', 'habits', 'fillContext', 'suggestDescriptions', 'createMany'],
       batches: ['capture', 'previewCapture', 'list', 'get', 'void', 'restore'],
       fields: ['list', 'formSchema', 'dimensions', 'create', 'update', 'deactivate', 'reactivate', 'addOption', 'updateOption', 'mergeOptions', 'similarOptions'],
       queries: ['listTransactions', 'listByDay', 'totals', 'balances', 'balanceSeries', 'summarize', 'home', 'dashboard'],
@@ -50,7 +50,7 @@ describe('createCuadra y createTestCuadra', () => {
       backup: ['export', 'markVerified', 'inspect', 'restoreAll', 'importWorkspace', 'lastAutoCopy'],
       importCsv: ['parse', 'decode', 'fromRows', 'detectColumns', 'suggestMapping', 'preview', 'commit', 'templateCsv', 'templateTable'],
       demo: ['profiles', 'plan', 'seed'],
-      schedules: ['list', 'get', 'create', 'update', 'pause', 'resume', 'end', 'agenda', 'post', 'postMany', 'skip', 'skipMany', 'unskip', 'runDue', 'suggest'],
+      schedules: ['list', 'get', 'create', 'update', 'pause', 'resume', 'end', 'agenda', 'post', 'link', 'linkCandidates', 'postMany', 'skip', 'skipMany', 'unskip', 'runDue', 'suggest'],
       debts: ['list', 'get', 'create', 'update', 'addCharge', 'addPayment', 'voidEntry', 'settle', 'reopen'],
       forecast: ['get', 'monthly'],
       books: [

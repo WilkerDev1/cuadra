@@ -1,0 +1,234 @@
+// Buscar o crear al vuelo: la misma pieza para persona, categoría, cuenta y cualquier lista. Escribir filtra; Enter
+// elige; si no existe, la última fila la crea. Nunca abre un diálogo.
+import { useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
+import { Check, ChevronsUpDown, Plus, Search, X, type LucideIcon } from 'lucide-react';
+import { useT } from '../../i18n';
+import { cx, htmlAttrs, supports } from '../lib';
+import { exactOption, rankOptions } from './comboRank';
+import { useControlProps, type SelectOption } from './Form';
+
+export interface ComboOption extends SelectOption {
+  icon?: LucideIcon;
+  /** A la derecha, alineado: el saldo de la cuenta, un conteo. */
+  detail?: ReactNode;
+  /** Cuántas veces se ha usado: lo más usado sale primero. */
+  uses?: number;
+}
+
+export interface ComboboxProps {
+  options: readonly ComboOption[];
+  value: string | null;
+  onChange: (value: string) => void;
+  /** Con él se puede dejar vacío (× o borrar el texto). */
+  onClear?: () => void;
+  /** Ofrece «Crear «X»» si no hay ninguna igual. Mientras la promesa no termine, el texto se queda. */
+  onCreate?: (label: string) => void | Promise<unknown>;
+  /** Nombre accesible si no va dentro de un `Field`. */
+  label?: string;
+  placeholder?: string;
+  /**
+   * `popover`: la lista se abre bajo el campo. `inline`: la lista está siempre a la vista, para el hueco del teclado o
+   * una hoja; el buscador va encima y no saca el teclado hasta que se toca.
+   */
+  layout?: 'popover' | 'inline';
+  disabled?: boolean;
+  autoFocus?: boolean;
+  id?: string;
+  invalid?: boolean;
+  className?: string;
+  'aria-describedby'?: string;
+}
+
+export function Combobox({
+  options, value, onChange, onClear, onCreate, label, placeholder, layout = 'popover', disabled = false, autoFocus = false, id, invalid, className, 'aria-describedby': describedBy,
+}: ComboboxProps) {
+  const t = useT();
+  const control = useControlProps(id, describedBy, invalid);
+  const listId = useId();
+  const anchor = `--cb${useId().replace(/[^a-zA-Z0-9]/g, '')}`;
+  const inline = layout === 'inline';
+  const inputRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const selected = options.find((o) => o.value === value);
+  /** Lo que se está escribiendo; `null`: el campo enseña lo elegido. */
+  const [typed, setTyped] = useState<string | null>(null);
+  /** Lo recién creado, mientras la lista llega con ello. */
+  const [created, setCreated] = useState('');
+  const creating = useRef(false);
+  const [open, setOpen] = useState(false);
+  const [moved, setMoved] = useState<number | null>(null);
+  const resting = inline ? '' : (selected?.label ?? (value === null || value === '' ? '' : created));
+  const text = typed ?? resting;
+  const shown = open || inline;
+  const { rows, canCreate, initial } = rankOptions(options, typed ?? '', { create: onCreate !== undefined, value });
+  const total = rows.length + (canCreate ? 1 : 0);
+  const active = moved === null ? initial : Math.min(moved, total - 1);
+  const optionId = (i: number) => `${listId}-${i}`;
+
+  const show = () => {
+    if (disabled) return;
+    setOpen(true);
+    const el = listRef.current;
+    if (!inline && el !== null && !el.matches(':popover-open')) el.showPopover();
+  };
+  const hide = () => {
+    setOpen(false);
+    setMoved(null);
+    const el = listRef.current;
+    if (!inline && el !== null && el.matches(':popover-open')) el.hidePopover();
+  };
+  const pick = (option: ComboOption) => {
+    if (option.value !== value) onChange(option.value);
+    setTyped(null);
+    hide();
+  };
+  const create = () => {
+    const name = (typed ?? '').trim();
+    if (onCreate === undefined || name === '' || creating.current) return;
+    creating.current = true;
+    setCreated(name);
+    hide();
+    void Promise.resolve(onCreate(name))
+      .catch(() => undefined)
+      .finally(() => {
+        creating.current = false;
+        setTyped(null);
+      });
+  };
+  const choose = (index: number) => {
+    const option = rows[index];
+    if (option !== undefined) pick(option);
+    else if (canCreate && index === rows.length) create();
+  };
+  /** Salir sin elegir: vale lo que coincide justo; vacío, vacía; lo demás se descarta, que nada se crea sin querer. */
+  const leave = () => {
+    if (typed !== null && !creating.current) {
+      const same = exactOption(options, typed);
+      if (same !== undefined) pick(same);
+      else if (typed.trim() === '' && !inline && value !== null) onClear?.();
+      setTyped(null);
+    }
+    hide();
+  };
+
+  const onKey = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.nativeEvent.isComposing || e.keyCode === 229 || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (!shown) show();
+      else if (total > 0) setMoved((active + (e.key === 'ArrowDown' ? 1 : -1) + total) % total);
+    } else if (e.key === 'Enter' && shown && active >= 0 && (!inline || typed !== null || moved !== null)) {
+      e.preventDefault();
+      choose(active);
+    } else if (e.key === 'Tab' && !e.shiftKey && typed !== null && typed.trim() !== '' && active >= 0) {
+      // Escribir y pasar al campo siguiente es elegir: lo mismo que Enter, sin quedarse.
+      choose(active);
+    } else if (e.key === 'Escape' && (open || typed !== null)) {
+      // Esc cierra la lista, no la hoja que la contiene.
+      e.preventDefault();
+      e.stopPropagation();
+      setTyped(null);
+      hide();
+    }
+  };
+
+  const activeId = shown && active >= 0 ? optionId(active) : undefined;
+  useEffect(() => {
+    if (activeId !== undefined && (open || moved !== null)) document.getElementById(activeId)?.scrollIntoView({ block: 'nearest' });
+  }, [activeId, open, moved]);
+
+  const clearable = onClear !== undefined && selected !== undefined && !disabled && !inline;
+  const rowProps = (i: number) => ({
+    id: optionId(i),
+    role: 'option',
+    'data-active': (i === active && (open || typed !== null || moved !== null)) || undefined,
+    onClick: () => choose(i),
+  });
+  const SelectedIcon = selected?.icon;
+  const list = (
+    <div
+      ref={listRef}
+      id={listId}
+      role="listbox"
+      aria-label={label ?? t('ui.select.list')}
+      className="ui-combobox__list"
+      // El foco se queda en el campo al tocar una fila; con el dedo, la lista se desplaza sin elegir.
+      onMouseDown={(e) => e.preventDefault()}
+      {...(inline ? {} : { style: { positionAnchor: anchor } as CSSProperties, 'data-anchored': supports.anchor() || undefined, ...htmlAttrs({ popover: 'manual' }) })}
+    >
+      {rows.map((o, i) => (
+        <div key={o.value} {...rowProps(i)} aria-selected={o.value === value}>
+          {o.icon === undefined ? null : <o.icon aria-hidden="true" className="ui-combobox__icon" />}
+          <span className="ui-combobox__label">{o.label}</span>
+          {o.detail === undefined ? null : <span className="ui-combobox__detail">{o.detail}</span>}
+          <Check aria-hidden="true" className="ui-combobox__check" />
+        </div>
+      ))}
+      {canCreate ? (
+        <div {...rowProps(rows.length)} aria-selected={false} className="ui-combobox__create">
+          <Plus aria-hidden="true" className="ui-combobox__icon" />
+          <span className="ui-combobox__label">{t('ui.select.createNamed', { name: (typed ?? '').trim() })}</span>
+        </div>
+      ) : null}
+      {total === 0 ? (
+        <p className="ui-combobox__empty">{onCreate !== undefined && options.length === 0 ? t('ui.select.first') : t('ui.select.empty')}</p>
+      ) : null}
+    </div>
+  );
+
+  return (
+    <span className={cx('ui-combobox', inline && 'ui-combobox--inline', className)} style={{ anchorName: anchor } as CSSProperties}>
+      <span className="ui-input">
+        {inline ? <Search aria-hidden="true" className="ui-combobox__lead" /> : SelectedIcon !== undefined && typed === null ? <SelectedIcon aria-hidden="true" className="ui-combobox__lead" /> : null}
+        <input
+          ref={inputRef}
+          className="ui-input__control"
+          role="combobox"
+          aria-expanded={shown}
+          aria-controls={listId}
+          aria-autocomplete="list"
+          aria-activedescendant={activeId}
+          aria-label={label}
+          autoComplete="off"
+          autoCorrect="off"
+          spellCheck={false}
+          enterKeyHint="done"
+          disabled={disabled}
+          autoFocus={autoFocus}
+          value={text}
+          placeholder={placeholder ?? t(onCreate === undefined ? 'ui.select.search' : 'ui.select.searchOrCreate')}
+          onChange={(e) => {
+            setTyped(e.currentTarget.value);
+            setMoved(null);
+            show();
+          }}
+          onClick={() => {
+            if (!shown) inputRef.current?.select();
+            show();
+          }}
+          onBlur={leave}
+          onKeyDown={onKey}
+          {...control}
+        />
+        {clearable ? (
+          <button
+            type="button"
+            className="ui-combobox__clear"
+            aria-label={t('ui.remove', { name: selected.label })}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => {
+              setTyped(null);
+              onClear();
+              inputRef.current?.focus();
+            }}
+          >
+            <X aria-hidden="true" />
+          </button>
+        ) : inline ? null : (
+          <ChevronsUpDown aria-hidden="true" className="ui-select__chevron" />
+        )}
+      </span>
+      {list}
+    </span>
+  );
+}

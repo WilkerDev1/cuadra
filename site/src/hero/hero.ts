@@ -357,7 +357,7 @@ export function mountHero(root: HTMLElement, { parse }: HeroOptions): void {
       status.textContent = `Anotado ${money(noted)}. En la gaveta ${money(drawer)}. Cuadra.`;
       if (calm) return;
       setTimeout(() => {
-        ripple = { t: 0, x: box.left + cell * 5, y: narrow ? box.top : box.top + cell * 9 };
+        ripple = { t: 0, x: box.left + cell * 5, y: narrow ? box.top : box.top + cell * 8 };
         for (const letter of letters) letter.hit = false;
         buzz([10, 40, 16]);
         wake();
@@ -528,10 +528,12 @@ export function mountHero(root: HTMLElement, { parse }: HeroOptions): void {
 
   function frame(now: number): void {
     raf = 0;
-    const dt = Math.min(0.034, (now - last) / 1000 || 0.016);
+    const dt = Math.min(0.12, (now - last) / 1000 || 0.016);
     last = now;
-    // Dos pasos por cuadro: los muelles no se disparan cuando el equipo va justo.
-    const live = [step(dt / 2), step(dt / 2)].some(Boolean);
+    // Pasos cortos: los muelles no se disparan y, si el equipo va justo, se pierden cuadros pero no tiempo.
+    const steps = Math.max(2, Math.ceil(dt / 0.016));
+    let live = false;
+    for (let i = 0; i < steps; i++) live = step(dt / steps) || live;
     draw();
     if (live) wake();
   }

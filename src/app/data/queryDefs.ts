@@ -37,10 +37,18 @@ export const TX_TABLES: TableName[] = [
   'field_options',
   'batches',
   'transaction_groups',
+  'statements',
+  'statement_items',
 ];
 
 /** Lo que cambia lo apartado y, con ello, el disponible de las cuentas. */
 export const GOAL_TABLES: TableName[] = ['goals', 'goal_moves'];
+
+/** Lo que mueve la agenda y lo que sale de ella. */
+export const UPCOMING_TABLES: TableName[] = [
+  'transactions', 'transaction_groups', 'accounts', 'schedules', 'schedule_field_values', 'schedule_occurrences', 'debts', 'debt_entries', 'card_terms', 'goals', 'goal_moves', 'settings',
+];
+const SAN_TABLES: TableName[] = ['sans', 'san_members', 'san_payments', 'schedules', 'schedule_occurrences', 'transactions', 'accounts'];
 
 export interface TxPage {
   limit?: number;
@@ -125,6 +133,19 @@ export const queryDefs = {
     ws: Id,
     input: { from?: IsoDate; to?: IsoDate; accountId?: Id; actions?: AuditAction[]; entityType?: string; limit?: number; cursor?: string },
   ) => def(['audit.list', ws, input], ['audit_log'], (c) => c.audit.list(ws, input)),
+  /** Lo que queda por poner tras las preguntas del principio. */
+  /** Lo contestado en las preguntas del principio; `profile` null si el espacio nació de otra manera. */
+  profile: (ws: Id) => def(['profile.get', ws], ['settings'], async (c) => ({ profile: await c.profile.get(ws) })),
+  setupTasks: (ws: Id) =>
+    def(['profile.tasks', ws], ['settings', 'accounts', 'transactions', 'field_options', 'schedules', 'schedule_field_values', 'subscriptions', 'card_terms', 'sans'], (c) => c.profile.tasks(ws)),
+  payday: (ws: Id) => def(['payday.get', ws], UPCOMING_TABLES, (c) => c.payday.get(ws)),
+  subscriptions: (ws: Id) => def(['subscriptions.overview', ws], ['subscriptions', 'schedules', 'schedule_occurrences', 'transactions', 'transaction_groups'], (c) => c.subscriptions.overview(ws)),
+  subscriptionIdeas: (ws: Id) => def(['subscriptions.suggest', ws], ['subscriptions', 'schedules', 'transactions', 'settings'], (c) => c.subscriptions.suggest(ws)),
+  smallSpend: (ws: Id, range: { from: IsoDate; to: IsoDate }, limit?: number) =>
+    def(['smallSpend.get', ws, range, limit ?? null], [...TX_TABLES, 'settings', 'schedule_occurrences'], (c) => c.smallSpend.get(ws, range, limit === undefined ? {} : { limit })),
+  sans: (ws: Id, opts?: { includeClosed?: boolean }) => def(['sans.list', ws, opts?.includeClosed ?? false], SAN_TABLES, (c) => c.sans.list(ws, opts)),
+  san: (ws: Id, id: Id) => def(['sans.get', ws, id], SAN_TABLES, (c) => c.sans.get(id)),
+  card: (ws: Id, accountId: Id) => def(['cards.get', ws, accountId], ['card_terms', 'accounts', 'transactions'], (c) => c.cards.get(accountId)),
   setting: <K extends Parameters<Cuadra['settings']['get']>[0]>(key: K) =>
     def(['settings.get', undefined, key], ['settings'], (c) => c.settings.get(key)),
   workspaceSetting: <K extends Parameters<Cuadra['settings']['getWs']>[1]>(ws: Id, key: K) =>

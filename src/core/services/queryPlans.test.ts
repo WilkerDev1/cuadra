@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createTestCuadra, type TestCuadra } from '../../test/harness';
 import { createCuadra, type Cuadra } from '../index';
 import type { SqlDriver, SqlExecutor, SqlParams } from '../ports';
-import type { Id } from '../types';
+import type { Id, TxFilter } from '../types';
 import { ledgerFixture } from './ledger.fixture';
 
 let h: TestCuadra;
@@ -102,6 +102,15 @@ describe('planes de consulta y viajes al motor', () => {
     for (const p of [...all.plans, ...one.plans]) expect(p.plan, p.sql).not.toMatch(FULL_SCAN);
   });
 
+  it('de una deuda, una factura o una selección se va directo a sus movimientos, sin recorrer el espacio', async () => {
+    const filters: TxFilter[] = [{ ids: ['x'] }, { taxIds: ['x'] }, { groupId: 'x' }, { statementId: 'x' }, { debtId: 'x' }, { invoiceId: 'x' }, { scheduleId: 'x' }];
+    for (const filter of filters) {
+      const { trips: n, plans } = await watch(() => cuadra.queries.listTransactions(ws, { filter: { ...filter, period: { preset: 'this_year' } } }));
+      for (const needle of ['ws_exists', 'LIMIT :lim']) expect(planOf(plans, needle), JSON.stringify(filter)).toMatch(/SEARCH t USING (COVERING )?INDEX sqlite_autoindex_transactions_1 \(id=\?\)/);
+      expect(n).toBeLessThanOrEqual(3);
+    }
+  });
+
   it('saber si una fila es parte de una compra dividida es una búsqueda por clave, sin viajes extra', async () => {
     const t = await cuadra.transactions.create({ accountId: cash, kind: 'expense', amountMinor: 900, date: '2026-06-12', description: 'Mercado' });
     await cuadra.transactions.split(t.value.id, { parts: [{ amountMinor: 500 }, { amountMinor: 400 }] });
@@ -133,6 +142,83 @@ describe('planes de consulta y viajes al motor', () => {
     expect(n).toBeLessThanOrEqual(20);
   });
 
+  it('los libros: cada pasada empieza por su índice y ninguna recorre movimientos, impuestos ni valores enteros', async () => {
+    // Con de todo, para que no se salte ninguna pasada: impuestos, deudas, facturas, arqueos y asientos.
+    const { books, debts, fields, cash: counts } = cuadra;
+    const at = '2026-06-15T00:00:00.000Z';
+    await h.driver.run(
+      "INSERT INTO taxes (id, workspace_id, key, name, kind, rate_bp, applies_to, sort_order, created_at, updated_at) VALUES ('itbis', ?, 'itbis', 'ITBIS', 'vat', 1800, 'both', 0, ?, ?)", [ws, at, at]);
+    const option = (await fields.list(ws)).find((f) => f.role === 'category')!.options[0]!.id;
+    const debt = (await debts.create({ workspaceId: ws, side: 'owed', name: 'Ana', initial: { amountMinor: 500, categoryOptionId: option } })).value.id;
+    await debts.addPayment(debt, { accountId: cash, amountMinor: 200 });
+    await counts.count({ accountId: cash, countedMinor: 1_000, adjustment: {} });
+    const { accounts } = await books.catalog(ws);
+    const id = (key: string) => accounts.find((a) => a.systemKey === key)!.id;
+    await books.adjust({ workspaceId: ws, date: '2026-06-14', memo: 'Ajuste', lines: [{ ledgerAccountId: id('bad_debts'), debitMinor: 5 }, { ledgerAccountId: id('other_income'), creditMinor: 5 }] });
+
+    const read: Record<string, [maxTrips: number, fn: () => Promise<unknown>]> = {
+      balanza: [21, () => books.trialBalance(ws, { from: null })],
+      'balanza del mes': [21, () => books.trialBalance(ws, { from: '2026-06-01' })],
+      resultados: [21, () => books.incomeStatement(ws, { from: '2026-06-01' })],
+      balance: [21, () => books.balanceSheet(ws, { compareTo: 'last_year' })],
+      flujo: [17, () => books.cashFlow(ws)],
+      diario: [17, () => books.journal(ws)],
+      'mayor de una cuenta de dinero': [21, () => books.ledger(ws, { accountIds: [accounts.find((a) => a.moneyAccountIds.includes(cash))!.id] })],
+      'mayor de una categoría': [23, () => books.ledger(ws, { accountIds: [id('sales')] })],
+      comprobador: [27, () => books.check(ws)],
+    };
+    // Alias de facts.ts: t movimientos, x impuestos, v y w valores, e líneas de deuda, l líneas de factura o de asiento.
+    const SCAN = /SCAN (t|o|x|v\d*|w|e|l|i|g|h|transactions|transaction_taxes|transaction_field_values|debt_entries)\b(?! VIRTUAL)/;
+    for (const [name, [max, fn]] of Object.entries(read)) {
+      const { trips: n, plans } = await watch(fn);
+      for (const p of plans) expect(p.plan, `${name}: ${p.sql}`).not.toMatch(SCAN);
+      expect(n, name).toBeLessThanOrEqual(max);
+    }
+
+    const all = (await watch(() => books.trialBalance(ws, { from: null }))).plans;
+    // El dinero sale del índice, sin abrir los movimientos.
+    expect(planOf(all, 't.account_id, t.kind, t.direction, COUNT(*)')).toMatch(/SEARCH t USING COVERING INDEX tx_ws_book/);
+    expect(planOf(all, 'FROM transaction_field_values v CROSS JOIN')).toMatch(/SEARCH v USING COVERING INDEX tfv_field_option \(field_id=\?/);
+    expect(planOf(all, 'FROM taxes k CROSS JOIN')).toMatch(/SEARCH x USING INDEX transaction_taxes_tax/);
+    // Una página del diario va por sus ids, no por el libro entero.
+    expect(planOf((await watch(() => books.journal(ws))).plans, ') want CROSS JOIN transactions t')).toMatch(/SEARCH t USING INDEX sqlite_autoindex_transactions_1 \(id=\?\)/);
+    // De un mes, por sus fechas.
+    const month = (await watch(() => books.incomeStatement(ws, { from: '2026-06-01' }))).plans;
+    expect(planOf(month, 'AS category, COUNT(*)')).toMatch(/SEARCH t USING INDEX tx_ws_status \(workspace_id=\? AND status=\? AND date>\? AND date<\?\)/);
+    // El mayor de una caja no mira categorías ni impuestos.
+    const box = (await watch(read['mayor de una cuenta de dinero']![1])).plans;
+    expect(box.some((p) => p.sql.includes('FROM taxes k CROSS JOIN') || p.sql.includes('FROM transaction_field_values v'))).toBe(false);
+  });
+
+  it('«sin conciliar» y el dato de cada fila salen por clave, en los mismos viajes', async () => {
+    const plain = await watch(() => cuadra.queries.listTransactions(ws, { filter: { accountIds: [cash] } }));
+    const open = await watch(() => cuadra.queries.listTransactions(ws, { filter: { accountIds: [cash], reconciled: false } }));
+    expect(open.trips).toBe(plain.trips);
+    for (const p of open.plans) {
+      expect(p.plan, p.sql).not.toMatch(FULL_SCAN);
+      expect(p.plan, p.sql).not.toMatch(/SCAN (si|st|statements|statement_items)\b/);
+    }
+    expect(planOf(open.plans, 'AS mark')).toMatch(/SEARCH si USING PRIMARY KEY \(transaction_id=\?\)/);
+    const id = (await cuadra.queries.listTransactions(ws, { filter: {}, limit: 1 })).items[0]!.id;
+    expect((await watch(() => cuadra.transactions.get(id))).trips).toBeLessThanOrEqual(4); // con BEGIN y COMMIT
+  });
+
+  it('una conciliación se lee entera en pocos viajes, tenga las líneas que tenga', async () => {
+    const text = (n: number) => ['Fecha,Descripción,Monto,Balance', ...Array.from({ length: n }, (_, i) => `2026-06-10,VENTA ${i},${((100 + i) / 100).toFixed(2)},${(i * 10).toFixed(2)}`)].join('\n');
+    const counts: number[] = [];
+    for (const n of [5, 60]) {
+      const v = (await cuadra.reconciliation.start({ accountId: cash, source: { kind: 'text', text: text(n) }, closingMinor: 1 })).value;
+      const { trips: read, plans } = await watch(() => cuadra.reconciliation.get(v.statement.id));
+      counts.push(read);
+      for (const p of plans) expect(p.plan, p.sql).not.toMatch(FULL_SCAN);
+      const lines = v.lines.filter((l) => l.state === 'matched').slice(0, 1).map((l) => l.id);
+      if (lines.length > 0) expect((await watch(() => cuadra.reconciliation.unmatch(v.statement.id, lines))).trips).toBeLessThanOrEqual(15);
+      await cuadra.reconciliation.discard(v.statement.id);
+    }
+    expect(counts[1]).toBe(counts[0]);
+    expect(counts[0]).toBeLessThanOrEqual(20);
+  });
+
   it('editar y anular miran los vínculos en un solo viaje y sin recorrer el libro', async () => {
     const { id } = (await cuadra.transactions.create({ accountId: cash, kind: 'expense', amountMinor: 70, date: '2026-06-11', description: 'Leche' })).value;
     const text = await watch(() => cuadra.transactions.update(id, { description: 'Leche fresca' }));
@@ -144,5 +230,43 @@ describe('planes de consulta y viajes al motor', () => {
     expect(voided.trips).toBeLessThanOrEqual(20 + 1);
     for (const p of [...amount.plans, ...voided.plans]) expect(p.plan, p.sql).not.toMatch(FULL_SCAN);
     expect(planOf(voided.plans, 'schedule_occurrences')).not.toMatch(/SCAN (e|o|si|s|g|d)\b/);
+  });
+
+  it('facturas y contactos: el listado cuesta dos lecturas, haya los que haya, y nada recorre el libro', async () => {
+    const field = (await cuadra.fields.create({ workspaceId: ws, label: 'Contacto', type: 'list', role: 'contact', options: [{ label: 'Ana' }, { label: 'Luis' }] })).value;
+    const issue = async (n: number) => {
+      const lines = [{ description: 'Trabajo', unitPriceMinor: 1_000 + n }];
+      const { id } = (await cuadra.invoices.create({ workspaceId: ws, contactId: field.options[n % 2]!.id, issueDate: '2026-06-01', dueDate: '2026-06-12', lines })).value;
+      return (await cuadra.invoices.issue(id)).value.id;
+    };
+    for (let i = 0; i < 12; i += 1) await issue(i);
+    const list = await watch(() => cuadra.invoices.list(ws));
+    const aging = await watch(() => cuadra.invoices.aging(ws));
+    const { id } = (await cuadra.invoices.duplicate((await cuadra.invoices.list(ws)).items[0]!.id)).value;
+    const issued = await watch(() => cuadra.invoices.issue(id));
+    const collected = await watch(() => cuadra.invoices.collect(id, { accountId: cash }));
+    const detail = await watch(() => cuadra.invoices.get(id));
+    const people = await watch(() => cuadra.contacts.list(ws));
+    const person = await watch(() => cuadra.contacts.get(field.options[0]!.id));
+    const statement = await watch(() => cuadra.contacts.statement(field.options[0]!.id));
+    expect(list.trips).toBeLessThanOrEqual(4); // BEGIN, documentos, sus deudas, COMMIT
+    expect(aging.trips).toBeLessThanOrEqual(3);
+    expect(detail.trips).toBeLessThanOrEqual(7);
+    expect(people.trips).toBeLessThanOrEqual(4);
+    expect(person.trips).toBeLessThanOrEqual(14);
+    expect(statement.trips).toBeLessThanOrEqual(8);
+    expect(issued.trips).toBeLessThanOrEqual(28);
+    expect(collected.trips).toBeLessThanOrEqual(34);
+    for (const p of [...list.plans, ...aging.plans, ...detail.plans, ...issued.plans, ...collected.plans, ...people.plans, ...person.plans, ...statement.plans]) expect(p.plan, p.sql).not.toMatch(FULL_SCAN);
+  });
+
+  it('lo relacionado con un movimiento son dos lecturas, por índice', async () => {
+    const { id } = (await cuadra.transactions.create({ accountId: cash, kind: 'expense', amountMinor: 70, date: '2026-06-11', description: 'Leche' })).value;
+    const { trips: n, plans } = await watch(() => cuadra.relations.of({ type: 'movement', id }));
+    expect(n).toBeLessThanOrEqual(4); // BEGIN, lo relacionado, los vínculos de la guarda y COMMIT
+    for (const p of plans) {
+      expect(p.plan, p.sql).not.toMatch(FULL_SCAN);
+      expect(p.plan, p.sql).not.toMatch(/SCAN (transactions|t|s|o|i|p|d|b|c)( |$)(?!.*USING)/);
+    }
   });
 });

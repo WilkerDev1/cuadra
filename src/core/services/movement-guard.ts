@@ -11,9 +11,10 @@
 //   const changes = await applyEffects(ctx, effects);           // líneas para la acción de quien llama
 import { attachmentCopy } from '../attachments';
 import { DomainError } from '../errors';
+import { debtCleared } from '../facts';
 import { assertOpenDates } from '../integrity/period';
 import { Money } from '../money';
-import { runSeries, type SqlExecutor, type SqlStep, type SqlValue } from '../ports';
+import { runSeries, type SqlExecutor, type SqlStep } from '../ports';
 import { insertSql, recordValues, selectColumns, type AttachmentRecord } from '../sql/rows';
 import type { DebtEntry, DebtSide, Id, IsoDate, Minor, TaxAmount, TaxKind, Transaction, Warning } from '../types';
 import type { UowCtx } from '../uow';
@@ -22,7 +23,10 @@ import { loadDebts, reopenDebt } from './debt-store';
 import { localDay } from './schedule-store';
 
 /** Lo que la guarda necesita de un movimiento: vale una `Transaction` entera o la fila corta de un lote. */
-export type MovementState = Pick<Transaction, 'id' | 'direction' | 'amountMinor' | 'date' | 'status'>;
+export type MovementState = Pick<Transaction, 'id' | 'direction' | 'amountMinor' | 'date' | 'status'> & {
+  /** Lo que se le retuvo. Sin darlo, lo que dicen sus impuestos guardados: vale si no cambian. */
+  withheldMinor?: Minor;
+};
 export interface MovementChange {
   before: MovementState;
   after: MovementState;
@@ -61,8 +65,7 @@ export type LinkEffect =
   /** Se anuló parte de lo que la saldó: vuelve a estar abierta, con sus fijos. */
   | { reopenDebt: Id }
   /** Su saldo cambió: se dice, y si estaba pagada y vuelve a faltar, se reabre. */
-  | { debtChanged: Id }
-  | { taxes: { transactionId: Id; before: LinkedTax[]; after: TaxAmount[] } };
+  | { debtChanged: Id; paidMinor: Minor; chargedMinor: Minor };
 
 export const NO_LINKS: MovementLinks = { debt: null, schedule: null, statement: null, invoices: [], split: null, cashCountId: null, taxes: [] };
 
@@ -151,44 +154,12 @@ export async function linksOf(tx: Pick<SqlExecutor, 'all'>, ids: readonly Id[]):
 
 // ── Reglas ───────────────────────────────────────────────────────────────────────────
 
-const HALF = 5_000n;
-const atRate = (base: Minor, rateBp: number): Minor => Number((BigInt(base) * BigInt(rateBp) + HALF) / 10_000n);
-
-/**
- * Impuestos de un movimiento que pasa de `from` a `to`. Si seguían la tasa, se calculan otra vez sobre la base nueva;
- * si alguien los escribió a mano, se quedan mientras quepan. Si no caben, `tax_not_applicable`.
- */
-export function rescaleTaxes(transactionId: Id, taxes: readonly LinkedTax[], from: Minor, to: Minor): TaxAmount[] {
-  const plain = taxes.map(({ taxId, baseMinor, amountMinor }) => ({ taxId, baseMinor, amountMinor }));
-  // Un centavo de holgura: base e impuesto pudieron redondearse por separado.
-  const follows = from > 0 && taxes.every((x) => Math.abs(x.amountMinor - atRate(x.baseMinor, x.rateBp)) <= 1);
-  if (follows) {
-    const vat = taxes.filter((x) => x.kind === 'vat');
-    const base = vat[0]?.baseMinor;
-    const whole = base !== undefined && vat.every((x) => x.baseMinor === base) && vat.reduce((n, x) => n + x.amountMinor, base) === from;
-    // Lo normal: base + ITBIS = total. Se parte el total nuevo igual, y las retenciones siguen a su base.
-    const divisor = 10_000n + BigInt(vat.reduce((n, x) => n + x.rateBp, 0));
-    const newBase = whole ? Number((BigInt(to) * 10_000n + divisor / 2n) / divisor) : 0;
-    const parts = whole && vat.some((x) => x.rateBp > 0) ? Money.allocate(to - newBase, vat.map((x) => x.rateBp)) : vat.map(() => 0);
-    return taxes.map((x) => {
-      const scaled = whole && x.baseMinor === base ? newBase : Number((BigInt(x.baseMinor) * BigInt(to) + BigInt(from) / 2n) / BigInt(from));
-      const amountMinor = whole && x.kind === 'vat' ? parts[vat.indexOf(x)]! : atRate(scaled, x.rateBp);
-      return { taxId: x.taxId, baseMinor: scaled, amountMinor };
-    });
-  }
-  const included = taxes.filter((x) => x.kind === 'vat').reduce((n, x) => n + x.amountMinor, 0);
-  const widest = Math.max(0, ...taxes.filter((x) => x.kind === 'vat').map((x) => x.baseMinor));
-  if (widest + included > to || taxes.some((x) => x.kind === 'withholding' && x.amountMinor > to)) {
-    throw new DomainError('tax_not_applicable', { id: transactionId, reason: 'over_amount', taxIds: taxes.map((x) => x.taxId) });
-  }
-  return plain;
-}
-
-/** Cuánto pone este movimiento en su deuda: nada si está anulado o va en el sentido contrario. */
-function countsForDebt(debt: NonNullable<MovementLinks['debt']>, m: MovementState): Minor {
+/** Cuánto pone este movimiento en su deuda, con lo retenido (como debt-store.AMOUNT): nada si está anulado o va al revés. */
+function countsForDebt({ debt, taxes }: { debt: NonNullable<MovementLinks['debt']>; taxes: readonly LinkedTax[] }, m: MovementState): Minor {
   const direction = (debt.side === 'owe') === (debt.kind === 'charge') ? 'in' : 'out';
   if (m.status !== 'active' || m.direction !== direction) return 0;
-  return Math.min(debt.principalMinor ?? m.amountMinor, m.amountMinor);
+  const settles = Money.add(m.amountMinor, m.withheldMinor ?? taxes.reduce((n, x) => n + (x.kind === 'withholding' ? x.amountMinor : 0), 0));
+  return Math.min(debt.principalMinor ?? settles, settles);
 }
 
 /** Lanza lo que impide el cambio de un movimiento y devuelve lo que hay que escribir en la misma acción. */
@@ -205,20 +176,16 @@ export function applyRules(links: MovementLinks, before: MovementState, after: M
   }
   const effects: LinkEffect[] = [];
   if (debt !== null) {
-    const was = countsForDebt(debt, before);
-    const is = countsForDebt(debt, after);
+    const was = countsForDebt({ debt, taxes: links.taxes }, before);
+    const is = countsForDebt({ debt, taxes: links.taxes }, after);
     // Darle la vuelta lo sacaría de la deuda sin decirlo. Al revés sí: es arreglar uno que ya estaba mal.
     if (turned && was > 0) throw new DomainError('debt_side_mismatch', { id, debtId: debt.debtId });
     if (was !== is) {
       // Lo que se perdonó es lo que faltaba ese día: si cambia lo pagado, lo perdonado sería otra cifra.
       if (debt.settledAs === 'forgiven') throw new DomainError('debt_settled', { id, debtId: debt.debtId, reason: 'forgiven' });
-      effects.push(voided && debt.settledAs === 'paid' ? { reopenDebt: debt.debtId } : { debtChanged: debt.debtId });
+      effects.push(voided && debt.settledAs === 'paid' ? { reopenDebt: debt.debtId } : { debtChanged: debt.debtId, paidMinor: debt.kind === 'payment' ? is - was : 0, chargedMinor: debt.kind === 'charge' ? is - was : 0 });
       if (is < was) for (const i of links.invoices) effects.push({ warn: { code: 'invoice_unpaid', invoiceId: i.id, number: i.number } });
     }
-  }
-  if (links.taxes.length > 0) {
-    if (turned) throw new DomainError('tax_not_applicable', { id, reason: 'direction', taxIds: links.taxes.map((x) => x.taxId) });
-    if (resized) effects.push({ taxes: { transactionId: id, before: links.taxes, after: rescaleTaxes(id, links.taxes, before.amountMinor, after.amountMinor) } });
   }
   // La fecha del fijo se queda cumplida: si volviera a pedirse, un automático la registraría otra vez, y otra.
   if (voided && links.schedule !== null) effects.push({ warn: { code: 'schedule_date_kept', ...links.schedule } });
@@ -251,37 +218,28 @@ export function rulesFor(links: ReadonlyMap<Id, MovementLinks>, changes: readonl
  */
 export async function applyEffects(ctx: UowCtx, effects: readonly LinkEffect[]): Promise<AuditRecordInput['changes']> {
   const changes: AuditRecordInput['changes'] = [];
-  const taxRows: SqlValue[][] = [];
   const debts = new Set<Id>();
   const reopen = new Set<Id>();
+  const moved = new Map<Id, { paidMinor: Minor; chargedMinor: Minor }>();
   for (const e of effects) {
     if ('warn' in e) ctx.warn(e.warn);
     else if ('reopenDebt' in e) {
       debts.add(e.reopenDebt);
       reopen.add(e.reopenDebt);
-    } else if ('debtChanged' in e) debts.add(e.debtChanged);
-    else {
-      const { transactionId, before, after } = e.taxes;
-      after.forEach((x, i) => {
-        const old = before[i]!;
-        if (old.baseMinor === x.baseMinor && old.amountMinor === x.amountMinor) return;
-        taxRows.push([x.baseMinor, x.amountMinor, transactionId, x.taxId]);
-        changes.push({
-          entityId: transactionId,
-          path: `tax:${x.taxId}`,
-          old: { baseMinor: old.baseMinor, amountMinor: old.amountMinor },
-          new: { baseMinor: x.baseMinor, amountMinor: x.amountMinor },
-        });
-      });
+    } else {
+      debts.add(e.debtChanged);
+      const sum = moved.get(e.debtChanged) ?? { paidMinor: 0, chargedMinor: 0 };
+      moved.set(e.debtChanged, { paidMinor: sum.paidMinor + e.paidMinor, chargedMinor: sum.chargedMinor + e.chargedMinor });
     }
-  }
-  if (taxRows.length > 0) {
-    await ctx.tx.runMany('UPDATE transaction_taxes SET base_minor = ?, amount_minor = ? WHERE transaction_id = ? AND tax_id = ?', taxRows);
-    ctx.touch('transaction_taxes');
   }
   if (debts.size > 0) {
     for (const debt of await loadDebts(ctx.tx, { ids: [...debts] })) {
-      const { id: debtId, name, balanceMinor } = debt;
+      const { id: debtId, name, balanceMinor, paidMinor } = debt;
+      const delta = moved.get(debtId);
+      // Cómo estaba antes, sin volver a leerla: lo de ahora menos lo que acaba de cambiar.
+      if (delta !== undefined) {
+        ctx.fact(debtCleared(debt, { balanceMinor: balanceMinor - delta.chargedMinor + delta.paidMinor, paidMinor: paidMinor - delta.paidMinor }, debt));
+      }
       if (debt.settledAs === 'paid' && (reopen.has(debtId) || balanceMinor > 0)) {
         changes.push(...(await reopenDebt(ctx, debt)).changes);
         ctx.warn({ code: 'debt_reopened', debtId, name, balanceMinor });

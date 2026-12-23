@@ -1,9 +1,4 @@
-// Descarga de archivos generados en el navegador (plantilla CSV y XLSX).
-import { saveFile, type SaveOutcome } from '../../app/data/download';
-export function downloadBlob(blob: Blob, name: string): Promise<SaveOutcome> {
-  return saveFile(blob, name);
-}
-
+// Los dos formatos de la plantilla para importar.
 /** CSV con BOM para que Excel lo abra en UTF-8 y respete tildes. */
 export function csvBlob(text: string): Blob {
   return new Blob([`﻿${text}`], { type: 'text/csv;charset=utf-8' });

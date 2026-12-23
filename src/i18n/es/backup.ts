@@ -35,7 +35,7 @@ export default {
   'backup.export.noCrypto': 'Este navegador no permite cifrar en esta dirección. Usa https o la app de escritorio.',
   'backup.export.plainTip':
     'El archivo sale sin cifrar y cualquiera que lo tenga puede leerlo. Con la contraseña de Cuadra activada puedes cifrarlo.',
-  'backup.export.saved': 'Respaldo guardado',
+  'backup.export.takeOut': 'Guárdalo fuera de este equipo.',
   'backup.export.cancelled': 'No se guardó el respaldo.',
   'backup.export.result': '{name} · {size}',
   'backup.export.encryptedTag': 'cifrado',

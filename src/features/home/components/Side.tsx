@@ -2,6 +2,7 @@
 // los últimos movimientos.
 import { ChevronRight, CircleAlert } from 'lucide-react';
 import { Link } from 'react-router';
+import { useMomentIn } from '../../../app/moments';
 import type { AccountWithBalance, Currency, Field, Id, IsoDate, Minor, TransactionRow } from '../../../core';
 import { useT } from '../../../i18n';
 import { formatDate, formatDayHeader } from '../../../i18n/format';
@@ -126,12 +127,13 @@ export function Recent({ rows, currency, today, accounts, category, hrefFor, all
   const once = (r: TransactionRow) => r.kind !== 'transfer' || r.direction === 'out';
   rows = rows.filter(once).slice(0, max);
   const keep = new Set(rows.map((r) => r.id));
+  const entering = useMomentIn('record_saved', keep);
   groups = groups?.map((g) => ({ ...g, items: g.items.filter((r) => keep.has(r.id)) })).filter((g) => g.items.length > 0);
   const row = (r: TransactionRow, withDate: boolean) => {
     const Icon = KIND_ICON[r.kind];
     const parts = meta(r);
     return (
-      <li key={r.id}>
+      <li key={r.id} className={r.id === entering ? 'ui-enter' : undefined}>
         <Link to={hrefFor(r.id)} className={cx('home-rec__row', `home-rec__row--${r.kind}`)}>
           <Icon aria-hidden="true" className="home-rec__icon" />
           <span className="home-rec__text">

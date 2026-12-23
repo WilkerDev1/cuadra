@@ -14,7 +14,7 @@
 // Todo corre con un reloj guionizado: cada acción queda fechada el día en que ocurre en el plan. Los
 // eventos de cambio se acumulan y salen UNO por espacio al terminar (la UI no recalcula a cada bloque);
 // el progreso se informa con onProgress. Si algo falla, el espacio se borra entero (workspaces.purge).
-import { FixedClock } from '../dates';
+import { addDays, FixedClock } from '../dates';
 import { countPlanTransactions, recordedOn, type DemoItem, type DemoPlan, type DemoProfileId, type DemoValue, type DemoValues } from '../demo/plan';
 import { DEMO_PROFILES, isDemoProfileId, type DemoProfile } from '../demo/profiles';
 import { DomainError } from '../errors';
@@ -30,7 +30,11 @@ import { createBatchesService } from './batches';
 import { createDebtsService } from './debts';
 import { createFieldsService } from './fields';
 import { createImportCsvService, type Cell, type ColumnMapping } from './importCsv';
+import { createReconciliationService } from './reconciliation';
+import { createSansService } from './sans';
 import { createSchedulesService } from './schedules';
+import { createSubscriptionsService } from './subscriptions';
+import { createCardsService } from './cards';
 import { createSettingsService } from './settings';
 import { createTemplatesService } from './templates';
 import { createTransactionsService, type CreateManyDraft } from './transactions';
@@ -249,7 +253,7 @@ export function createDemoService(deps: CoreDeps): DemoService {
     });
   };
 
-  const planUnits = (p: DemoPlan): number => countPlanTransactions(p) + p.steps.length + p.views.length + p.debts.length + p.schedules.length;
+  const planUnits = (p: DemoPlan): number => countPlanTransactions(p) + p.steps.length + p.views.length + p.debts.length + p.schedules.length + p.cards.length + p.reconciled.length;
 
   async function seedPlan(
     p: DemoPlan,
@@ -269,6 +273,10 @@ export function createDemoService(deps: CoreDeps): DemoService {
     const settings = createSettingsService(scripted);
     const debts = createDebtsService(scripted);
     const schedules = createSchedulesService(scripted);
+    const subscriptions = createSubscriptionsService(scripted);
+    const sans = createSansService(scripted);
+    const cards = createCardsService(scripted);
+    const reconciliation = createReconciliationService(scripted);
     const total = planUnits(p);
     let done = 0;
 
@@ -490,7 +498,7 @@ export function createDemoService(deps: CoreDeps): DemoService {
         done += 1;
       }
       for (const s of p.schedules) {
-        await schedules.create({
+        const made = await schedules.create({
           workspaceId,
           kind: s.kind,
           accountId: lookup(keys.accounts, s.account, 'account'),
@@ -503,6 +511,32 @@ export function createDemoService(deps: CoreDeps): DemoService {
           mode: s.mode,
           rule: s.rule,
         });
+        if (s.subscription !== undefined) {
+          await subscriptions.mark(made.value.id);
+          if (s.subscription.trialEndsOn !== undefined) await subscriptions.setTrial(made.value.id, s.subscription.trialEndsOn);
+        }
+        done += 1;
+      }
+      for (const c of p.cards) {
+        await cards.setTerms(lookup(keys.accounts, c.account, 'account'), { closingDay: c.closingDay, dueDay: c.dueDay });
+        done += 1;
+      }
+      for (const { account, members, ...san } of p.sans) {
+        await sans.create({ workspaceId, ...san, accountId: lookup(keys.accounts, account, 'account'), members: members.flatMap((name, i) => (name === '' ? [] : [{ number: i + 1, name }])) });
+        if (san.priorRounds > 0) {
+          transactionCount += 1;
+          done += 1;
+        }
+      }
+
+      // ── Conciliadas hasta el mes pasado, a mano: así «sin conciliar» enseña lo de este mes ──
+      const lastMonth = addDays(`${p.anchor.slice(0, 8)}01`, -1);
+      for (const key of p.reconciled) {
+        const accountId = lookup(keys.accounts, key, 'account');
+        const { statement } = (await reconciliation.start({ accountId, closingMinor: 0, throughDate: lastMonth })).value;
+        const marked = await reconciliation.markBefore(statement.id);
+        await reconciliation.update(statement.id, { closingMinor: marked.value.reconciledMinor });
+        await reconciliation.finish(statement.id);
         done += 1;
       }
       report('history', done, total);

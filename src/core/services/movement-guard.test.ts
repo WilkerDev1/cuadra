@@ -2,14 +2,16 @@
 // otra cosa. Anular y restaurar, además, por lote: las reglas son las mismas. Todo termina con el libro verificado.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createTestCuadra, type TestCuadra } from '../../test/harness';
+import { seedInvoice } from '../../test/invoices';
 import { isDomainError } from '../errors';
 import { createEventBus } from '../events';
 import { insertSql, recordValues } from '../sql/rows';
 import type { AuditEntry, Id, IsoDate, Minor, Mutation, Transaction, Warning } from '../types';
 import { mutate } from '../uow';
 import { createAuditWriter } from './audit';
-import { linksOf, rescaleTaxes, type LinkedTax } from './movement-guard';
+import { linksOf } from './movement-guard';
 import { balanceOf, codeOf, countRows, deactivateOption, seedAccount, seedField, seedWorkspace } from './movements.testkit';
+import { seedStatement } from './statements.testkit';
 
 const T = '2026-06-01T00:00:00.000Z';
 let h: TestCuadra;
@@ -71,21 +73,12 @@ async function debtPaidBy(m: Made, owed: Minor = 50_000): Promise<Id> {
   await debts().addPayment(debt, { transactionId: m.id });
   return debt;
 }
-async function statementWith(txId: Id, status: 'open' | 'done', accountId = cash): Promise<Id> {
-  const id = h.ids.next();
-  await h.driver.run('INSERT INTO statements (id, workspace_id, account_id, source, through_date, closing_minor, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 0, ?, ?)', [id, ws, accountId, 'manual', '2026-06-30', T, T]);
-  await h.driver.run('INSERT INTO statement_items (transaction_id, statement_id, created_at) VALUES (?, ?, ?)', [txId, id, T]);
-  if (status === 'done') await h.driver.run("UPDATE statements SET status = 'done', done_at = ? WHERE id = ?", [T, id]);
-  return id;
-}
+const statementWith = (txId: Id, status: 'open' | 'done', accountId = cash): Promise<Id> =>
+  seedStatement(h, { workspaceId: ws, accountId, transactionIds: [txId], status });
+const reopenStatement = (id: Id) => h.cuadra.reconciliation.reopen(id);
 /** Factura emitida que cobra parte del abono de `txId`. */
 async function invoicePaidBy(txId: Id, amountMinor: Minor, number = 7): Promise<Id> {
-  const id = h.ids.next();
-  await h.driver.run(
-    `INSERT INTO invoices (id, workspace_id, kind, number, status, issue_date, subtotal_minor, total_minor, issued_at, created_at, updated_at)
-     VALUES (?, ?, 'invoice', ?, 'issued', '2026-06-01', ?, ?, ?, ?, ?)`,
-    [id, ws, number, amountMinor, amountMinor, T, T, T],
-  );
+  const id = await seedInvoice(h, ws, { number, totalMinor: amountMinor });
   const entry = await h.driver.get<{ id: string }>('SELECT id FROM debt_entries WHERE transaction_id = ? AND voided_at IS NULL', [txId]);
   await h.driver.run('INSERT INTO invoice_payments (invoice_id, debt_entry_id, amount_minor, created_at) VALUES (?, ?, ?, ?)', [id, entry!.id, amountMinor, T]);
   return id;
@@ -129,7 +122,7 @@ describe.each<Via>(['movimiento', 'lote'])('anular por %s', (via) => {
     const m = await made(via);
     const statement = await statementWith(m.id, 'done');
     expect(await detailsOf(m.void())).toMatchObject({ code: 'movement_reconciled', id: m.id, statementId: statement });
-    await h.driver.run("UPDATE statements SET status = 'open', done_at = NULL WHERE id = ?", [statement]);
+    await reopenStatement(statement);
     await m.void();
     expect(await statusOf(m.id)).toBe('voided');
   });
@@ -294,7 +287,7 @@ describe.each<Via>(['movimiento', 'lote'])('restaurar por %s', (via) => {
     await m.void();
     const statement = await statementWith(m.id, 'done');
     expect(await codeOf(m.restore())).toBe('movement_reconciled');
-    await h.driver.run("UPDATE statements SET status = 'open', done_at = NULL WHERE id = ?", [statement]);
+    await reopenStatement(statement);
     await close('2026-05-31');
     expect(await codeOf(m.restore())).toBe('period_closed');
     await reopenPeriod();
@@ -335,7 +328,7 @@ describe('editar el monto', () => {
     expect(await codeOf(tx().update(m.id, { amountMinor: 1 }))).toBe('movement_reconciled');
     // Lo que no cambia lo que dice el banco, sí.
     await tx().update(m.id, { description: 'Pago de mayo' });
-    await h.driver.run("UPDATE statements SET status = 'open', done_at = NULL WHERE id = ?", [s]);
+    await reopenStatement(s);
     await tx().update(m.id, { amountMinor: 40_000 });
     await close('2026-05-31');
     expect(await codeOf(tx().update(m.id, { amountMinor: 1 }))).toBe('period_closed');
@@ -469,7 +462,7 @@ describe('deudas: cerrar, reabrir y quitar líneas', () => {
     await seal(m.id, [{ sql: 'INSERT INTO transaction_taxes VALUES (?, ?, ?, ?)', params: [m.id, isr, 49_990, 4_999] }]);
     expect(await codeOf(debts().settle(debt, 'paid'))).toBe('debt_has_balance');
     await seal(m.id, [{ sql: 'UPDATE transaction_taxes SET base_minor = ?, amount_minor = ? WHERE transaction_id = ?', params: [50_000, 5_000, m.id] }]);
-    expect((await debts().settle(debt, 'paid')).value.debt).toMatchObject({ settledAs: 'paid', balanceMinor: 5_000 });
+    expect((await debts().settle(debt, 'paid')).value.debt).toMatchObject({ settledAs: 'paid', balanceMinor: 0 });
   });
 
   it('con saldo a favor sí se cierra como pagada', async () => {
@@ -600,7 +593,7 @@ describe('pasar a otra cuenta', () => {
     expect(await codeOf(tx().moveToAccount(m.id, await seedAccount(h, await seedWorkspace(h))))).toBe('workspace_mismatch');
     const s = await statementWith(m.id, 'done');
     expect(await codeOf(tx().moveToAccount(m.id, bank))).toBe('movement_reconciled');
-    await h.driver.run("UPDATE statements SET status = 'open', done_at = NULL WHERE id = ?", [s]);
+    await reopenStatement(s);
     await close('2026-05-31');
     expect(await codeOf(tx().moveToAccount(m.id, bank))).toBe('period_closed');
     await reopenPeriod();
@@ -609,30 +602,5 @@ describe('pasar a otra cuenta', () => {
     expect(await detailsOf(tx().moveToAccount(m.id, bank))).toMatchObject({ code: 'split_mismatch', reason: 'part_account' });
     await m.void();
     expect(await codeOf(tx().moveToAccount(m.id, bank))).toBe('already_voided');
-  });
-});
-
-describe('impuestos al cambiar el total', () => {
-  const vat = (baseMinor: Minor, amountMinor: Minor, rateBp = 1800, taxId = 'v'): LinkedTax => ({ taxId, kind: 'vat', rateBp, baseMinor, amountMinor });
-  const held = (baseMinor: Minor, amountMinor: Minor, rateBp: number, taxId = 'r'): LinkedTax => ({ taxId, kind: 'withholding', rateBp, baseMinor, amountMinor });
-  const run = (taxes: LinkedTax[], from: Minor, to: Minor) => rescaleTaxes('t', taxes, from, to).map((x) => [x.baseMinor, x.amountMinor]);
-
-  it('base más ITBIS suma siempre el total, sin perder un centavo', () => {
-    for (const to of [0, 1, 7, 99, 118, 119, 12_345, 1_000_001, Number.MAX_SAFE_INTEGER]) {
-      const [[base, tax]] = run([vat(100_000, 18_000)], 118_000, to) as [[number, number]];
-      expect(base + tax, String(to)).toBe(to);
-      expect(Math.abs(tax - Math.round(base * 0.18)), String(to)).toBeLessThanOrEqual(1);
-    }
-  });
-  it('dos impuestos sobre la misma base y una retención que la sigue', () => {
-    expect(run([vat(100_000, 18_000), vat(100_000, 10_000, 1000, 'propina'), held(100_000, 15_000, 1500), held(18_000, 5_400, 3000, 'itbis')], 128_000, 64_000)).toEqual([
-      [50_000, 9_000], [50_000, 5_000], [50_000, 7_500], [9_000, 2_700],
-    ]);
-  });
-  it('una compra con parte exenta conserva la proporción', () => {
-    expect(run([vat(50_000, 9_000)], 109_000, 54_500)).toEqual([[25_000, 4_500]]);
-  });
-  it('desde cero no hay proporción que seguir', () => {
-    expect(run([vat(0, 0)], 0, 118)).toEqual([[0, 0]]);
   });
 });

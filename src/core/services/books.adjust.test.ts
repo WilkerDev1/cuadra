@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { tamper } from '../../test/tamper';
 import type { AdjustmentInput } from '../books/types';
 import type { Id, IntegrityProblem } from '../types';
-import { booksKit, income, netByKey, type BooksKit } from './books.testkit';
+import { booksKit, income, netByKey, type BooksKit } from '../../test/booksKit';
 import { codeOf } from './movements.testkit';
 
 let k: BooksKit;

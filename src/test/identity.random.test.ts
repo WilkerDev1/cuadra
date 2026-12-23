@@ -173,7 +173,7 @@ async function run(seed: number, steps: number) {
       }
     }
   }
-  return { c, ws, accounts, model, fields: { cat, fondo, conc, ref, units, when } };
+  return { c, ws, accounts, archived, model, fields: { cat, fondo, conc, ref, units, when } };
 }
 
 function modelBalance(model: Map<Id, ModelTx>, accountId: Id | null, asOf?: IsoDate): bigint {
@@ -211,7 +211,8 @@ const identity = (l: StatementLine) =>
 describe('identidad de saldos con operaciones aleatorias deterministas', () => {
   for (const seed of [7, 2026, 31337]) {
     it(`semilla ${seed}: saldos, estado de cuenta y resúmenes cuadran con un modelo independiente`, async () => {
-      const { c, ws, accounts, model, fields } = await run(seed, 260);
+      const { c, ws, accounts, archived, model, fields } = await run(seed, 260);
+      const today = h!.clock.today();
       expect(model.size).toBeGreaterThan(150);
       const all = [...model.values()];
       // La mezcla ejercita de verdad cada camino: si una semilla deja alguno sin tocar, la prueba lo dice.
@@ -222,15 +223,19 @@ describe('identidad de saldos con operaciones aleatorias deterministas', () => {
       expect(all.filter((t) => t.batchId !== null).length).toBeGreaterThan(30);
       expect(all.some((t) => t.amount === 0)).toBe(true);
 
-      // I-1 / I-2, también con asOf.
+      // I-1 / I-2, también con asOf: sin fecha, hoy. El total son las cuentas activas; lo archivado, aparte.
       for (const asOf of [undefined, '2025-03-31', '2025-12-31', '2026-02-28']) {
         const b = await c.queries.balances(ws, asOf ? { asOf } : {});
-        for (const a of accounts) expect(b.byAccount[a] ?? 0, `cuenta ${a} asOf ${asOf}`).toBe(Number(modelBalance(model, a, asOf)));
-        expect(b.totalMinor).toBe(Number(modelBalance(model, null, asOf)));
-        expect(b.totalMinor).toBe(Object.values(b.byAccount).reduce((x, y) => x + y, 0));
+        for (const a of accounts) expect(b.byAccount[a] ?? 0, `cuenta ${a} asOf ${asOf}`).toBe(Number(modelBalance(model, a, asOf ?? today)));
+        const sum = (ids: Id[]) => ids.reduce((s, a) => s + Number(modelBalance(model, a, asOf ?? today)), 0);
+        expect(b.totalMinor).toBe(sum(accounts.filter((a) => !archived.has(a))));
+        expect(b.archivedMinor).toBe(sum([...archived]));
       }
       const listed = await c.accounts.list(ws, { includeArchived: true });
-      for (const a of listed) expect(a.balanceMinor).toBe(Number(modelBalance(model, a.id)));
+      for (const a of listed) {
+        expect(a.balanceMinor).toBe(Number(modelBalance(model, a.id, today)));
+        expect(a.balanceMinor + a.scheduledMinor).toBe(Number(modelBalance(model, a.id)));
+      }
 
       // I-3 / I-4
       const totals = await c.queries.totals(ws, {});

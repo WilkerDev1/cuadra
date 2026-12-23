@@ -4,14 +4,19 @@
 //   la comprobación dentro de la misma transacción que anota el movimiento: ni dos pestañas ni un corte duplican.
 // - 'pending' es una fecha que debía registrarse sola y espera a la persona (eran demasiadas, algo lo impidió, o
 //   se recuperó tras omitirla). Desde ahí nunca se registra sola.
-// - Registrar es definitivo para la fecha: si después se anula el movimiento, la fecha no vuelve a pedirse.
+// - Registrar es definitivo para la fecha: si después se anula el movimiento, la fecha no vuelve a pedirse sola. A
+//   mano sí se puede registrar de nuevo, o enlazar con el movimiento que se anotó en su lugar.
+// - Quien ya anotó el pago no lo anota otra vez: `link` da la fecha por registrada con ese movimiento.
 import { addDays, diffDays } from '../dates';
 import { DomainError, isDomainError, type ErrorCode } from '../errors';
+import { debtCleared } from '../facts';
 import { Money } from '../money';
 import type { SqlExecutor } from '../ports';
+import { LINK_DAYS, matchSchedules, scheduleMismatch, type MatchableMovement, type ScheduleMatch } from '../schedule-match';
 import { invalidRuleField, monthlyEquivalent, occurrenceOn, occurrencesBetween, rebaseRule, ruleDays, type RuleOccurrence } from '../schedule-rule';
-import { closedThrough } from '../integrity/period';
-import { fieldValueToRecord, insertSql, recordValues } from '../sql/rows';
+import { assertOpenDates, closedThrough } from '../integrity/period';
+import { fieldValueToRecord, insertSql, parseTaxes, recordValues, taxesJsonSql } from '../sql/rows';
+import { taxInForce, taxRejected, type TaxInput } from '../tax-math';
 import type {
   AgendaItem,
   DebtSummary,
@@ -30,7 +35,7 @@ import type {
 } from '../types';
 import { mutate, readTx, type CoreDeps, type UowCtx } from '../uow';
 import type { AuditRecordInput } from './audit';
-import { debtMovementKind, insertDebtEntries, loadDebts, principalToStore, requireDebt, warnOverpaid, type NewDebtEntry } from './debts';
+import { debtMovementKind, insertDebtEntries, loadDebts, loadLedgers, principalToStore, requireDebt, warnOverpaid, type DebtLedger, type NewDebtEntry } from './debts';
 import {
   loadOccurrences,
   loadSchedules,
@@ -46,9 +51,11 @@ import {
   type OccurrenceRow,
   type OccurrenceRows,
 } from './schedule-store';
+import { bonusItem, cardItems } from './agenda-extras';
 import { receiptHeadSql, receiptMinorSql } from './receipts';
 import { suggestSchedules, type ScheduleSuggestion } from './schedule-suggest';
-import { insertMovements, type TransferDraft, type TxDraft } from './transactions';
+import { defaultTaxes, type TaxHint } from './taxes';
+import { insertMovements, livePartsOf, loadOne, workspaceOfTransaction, type Loaded, type TransferDraft, type TxDraft } from './transactions';
 import {
   assertDate,
   assertLeg,
@@ -132,7 +139,12 @@ export interface ScheduleOccurrence extends Occurrence {
 export type AgendaReason = 'confirm' | 'estimate' | 'held' | 'paused' | 'debt_overpaid' | ErrorCode;
 export interface ScheduleAgendaItem extends AgendaItem {
   reason: AgendaReason | null;
+  /** Campos del fijo, para rellenar un movimiento que lo cumpla. Solo en fechas de fijos. */
+  values?: FieldValues;
 }
+
+/** Una fecha de un fijo en la agenda. */
+export type LinkableItem = ScheduleAgendaItem & { scheduleId: Id };
 
 export interface PostOverrides {
   amountMinor?: Minor;
@@ -144,6 +156,8 @@ export interface PostOverrides {
   values?: Record<Id, FieldValue | null>; // se suman a los del fijo; null = vaciar
   /** En fijos que pagan una deuda: cuánto va a la deuda. El resto son intereses. */
   principalMinor?: Minor;
+  /** Los impuestos de esta vez. Sin darlos, los de la última; `[]`, ninguno. */
+  taxes?: readonly TaxInput[];
 }
 export interface OccurrenceRef {
   scheduleId: Id;
@@ -184,6 +198,14 @@ export interface SchedulesService {
   agenda(workspaceId: Id, range: { from: IsoDate; to: IsoDate }): Promise<ScheduleAgendaItem[]>;
   /** Registra una fecha: vencida, futura u omitida antes. */
   post(scheduleId: Id, dueDate: IsoDate, overrides?: PostOverrides): Promise<Mutation<PostedOccurrence>>;
+  /**
+   * Da una fecha por registrada con un movimiento que ya está anotado, sin anotar otro. Tiene que ser de la misma
+   * cuenta y tipo, a 5 días o menos y del mismo monto (o a menos de un 35 % si es estimado): `link_mismatch` dice qué
+   * no encaja. Si el fijo paga una deuda, el movimiento la abona, salvo que ya la abonara.
+   */
+  link(scheduleId: Id, dueDate: IsoDate, transactionId: Id, opts?: { principalMinor?: Minor }): Promise<Mutation<PostedOccurrence>>;
+  /** Fechas pendientes que un movimiento ya anotado podría cumplir, la más probable primero. Solo propone. */
+  linkCandidates(transactionId: Id): Promise<Array<ScheduleMatch<LinkableItem>>>;
   postMany(workspaceId: Id, items: ReadonlyArray<OccurrenceRef & PostOverrides>): Promise<Mutation<BulkResult<PostedOccurrence>>>;
   skip(scheduleId: Id, dueDate: IsoDate): Promise<Mutation<Occurrence>>;
   skipMany(workspaceId: Id, items: readonly OccurrenceRef[]): Promise<Mutation<BulkResult<OccurrenceRef>>>;
@@ -206,18 +228,23 @@ export interface UpcomingState {
   schedules: Schedule[];
   rows: ReadonlyMap<Id, OccurrenceRows>;
   debts: ReadonlyMap<Id, DebtSummary>;
+  /** Por dentro, las que llevan facturas: cada una vence cuando dice ella, no su libreta. */
+  ledgers: ReadonlyMap<Id, DebtLedger>;
   closed: IsoDate | null;
 }
 
 export async function loadUpcoming(tx: SqlExecutor, workspaceId: Id, today: IsoDate, opts: { includeEnded?: boolean } = {}): Promise<UpcomingState> {
   const ws = await loadWorkspaceContext(tx, workspaceId);
   const debts = await loadDebts(tx, { workspaceId, includeSettled: true });
+  // Solo factura quien tiene clientes que deben: los demás no pagan otro viaje.
+  const invoiced = debts.some((d) => d.side === 'owed' && d.contactId !== null && d.settledAt === null && d.balanceMinor > 0);
   return {
     today,
     ws,
     schedules: await loadSchedules(tx, workspaceId, { includeEnded: opts.includeEnded ?? false }),
     rows: await loadOccurrences(tx, { workspaceId }),
     debts: new Map(debts.map((d) => [d.id, d])),
+    ledgers: invoiced ? await loadLedgers(tx, { workspaceId }, { withInvoices: true, open: true }) : new Map(),
     closed: await closedThrough(tx, workspaceId),
   };
 }
@@ -278,6 +305,7 @@ export function scheduleItems(st: UpcomingState, to: IsoDate): ScheduleAgendaIte
       mode: s.mode,
       state: stateOf(o.date, st.today),
       reason: reasonOf(st, s, o, rows.get(o.dueDate)),
+      values: s.values,
     }));
   });
   items.sort(byDate);
@@ -293,33 +321,55 @@ export function scheduleItems(st: UpcomingState, to: IsoDate): ScheduleAgendaIte
   });
 }
 
-/** Deudas abiertas con vencimiento hasta `to`: solo lo que sus propios fijos no llegan a cubrir para esa fecha. */
+/** Lo que vence de una deuda: cada factura en su fecha y lo demás en la de la deuda. Sin fecha no vence. */
+function dueParts(st: UpcomingState, d: DebtSummary): Array<{ date: IsoDate; amountMinor: Minor; invoice?: { id: Id; number: number } }> {
+  const ledger = st.ledgers.get(d.id);
+  if (ledger === undefined) return d.dueDate === null ? [] : [{ date: d.dueDate, amountMinor: d.balanceMinor }];
+  const parts: ReturnType<typeof dueParts> = [];
+  let rest: Minor = 0;
+  for (const c of ledger.charges) {
+    const amountMinor = ledger.settlement.pending.get(c.id) ?? 0;
+    if (amountMinor === 0) continue;
+    if (c.invoiceId === null) rest = Money.add(rest, amountMinor);
+    else if (c.dueDate !== null) parts.push({ date: c.dueDate, amountMinor, invoice: { id: c.invoiceId, number: c.invoiceNumber ?? 0 } });
+  }
+  if (rest > 0 && d.dueDate !== null) parts.push({ date: d.dueDate, amountMinor: rest });
+  return parts.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+}
+
+/** Deudas y facturas abiertas que vencen hasta `to`: solo lo que los fijos de esa deuda no llegan a cubrir para esa fecha. */
 export function debtItems(st: UpcomingState, scheduled: readonly ScheduleAgendaItem[], to: IsoDate): ScheduleAgendaItem[] {
   const out: ScheduleAgendaItem[] = [];
   for (const d of st.debts.values()) {
-    if (d.settledAt !== null || d.dueDate === null || d.dueDate > to || d.balanceMinor <= 0) continue;
-    const limit = d.dueDate > st.today ? d.dueDate : st.today;
-    let amountMinor = d.balanceMinor;
-    for (const it of scheduled) if (it.debtId === d.id && it.date <= limit) amountMinor -= it.amountMinor;
-    if (amountMinor <= 0) continue;
-    out.push({
-      key: `d:${d.id}`,
-      source: 'debt',
-      date: d.dueDate,
-      dueDate: d.dueDate,
-      description: d.name,
-      kind: debtMovementKind(d.side, 'payment'),
-      amountMinor,
-      amountIsEstimate: false,
-      accountId: null,
-      toAccountId: null,
-      scheduleId: null,
-      debtId: d.id,
-      transactionId: null,
-      mode: null,
-      state: stateOf(d.dueDate, st.today),
-      reason: 'confirm',
-    });
+    if (d.settledAt !== null || d.balanceMinor <= 0) continue;
+    const planned = scheduled.filter((it) => it.debtId === d.id);
+    let used: Minor = 0;
+    for (const part of dueParts(st, d)) {
+      if (part.date > to) break;
+      const limit = part.date > st.today ? part.date : st.today;
+      const covered = Math.min(part.amountMinor, Math.max(0, planned.reduce((sum, it) => (it.date <= limit ? sum + it.amountMinor : sum), 0) - used));
+      used += covered;
+      if (covered === part.amountMinor) continue;
+      out.push({
+        key: part.invoice === undefined ? `d:${d.id}` : `i:${part.invoice.id}`,
+        source: part.invoice === undefined ? 'debt' : 'invoice',
+        date: part.date,
+        dueDate: part.date,
+        description: d.name,
+        kind: debtMovementKind(d.side, 'payment'),
+        amountMinor: part.amountMinor - covered,
+        amountIsEstimate: false,
+        accountId: null,
+        toAccountId: null,
+        scheduleId: null,
+        debtId: d.id,
+        ...(part.invoice === undefined ? {} : { invoice: part.invoice }),
+        transactionId: null,
+        mode: null,
+        state: stateOf(part.date, st.today),
+        reason: 'confirm',
+      });
+    }
   }
   return out;
 }
@@ -381,10 +431,11 @@ export async function agendaItems(tx: SqlExecutor, st: UpcomingState, range: { f
   // Lo que cubren los fijos de una deuda se mira hasta hoy aunque la ventana sea anterior.
   const scheduled = scheduleItems(st, to > today ? to : today);
   const withOverdue = from <= today && today <= to;
-  const items = [...scheduled, ...debtItems(st, scheduled, to)].filter(
-    (it) => it.date <= to && (it.date >= from || (withOverdue && it.state === 'overdue')),
-  );
+  const inWindow = (it: ScheduleAgendaItem) => it.date <= to && (it.date >= from || (withOverdue && it.state === 'overdue'));
+  const items = [...scheduled, ...debtItems(st, scheduled, to)].filter(inWindow);
   items.push(...(await futureMovementItems(tx, st.ws.workspace.id, today, range)));
+  const bonus = await bonusItem(tx, st, to);
+  items.push(...[...(await cardItems(tx, st, [...scheduled, ...items.filter((it) => it.source === 'transaction')], to)), ...(bonus === null ? [] : [bonus])].filter(inWindow));
   return items.sort(byDate);
 }
 
@@ -508,7 +559,7 @@ const occurrenceLine = (ref: OccurrenceRef, old: string | null, next: string) =>
 
 // ── Registrar ────────────────────────────────────────────────────────────────────────
 
-interface PostPlan {
+export interface PostPlan {
   schedule: Schedule;
   dueDate: IsoDate;
   draft: TxDraft | TransferDraft;
@@ -516,13 +567,13 @@ interface PostPlan {
   previous: string | null;
 }
 
-/** La fecha existe en el fijo y sigue sin registrar. */
-function requireOccurrence(st: UpcomingState, ref: OccurrenceRef): { schedule: Schedule; occurrence: RuleOccurrence; row: OccurrenceRow | undefined } {
+/** La fecha existe en el fijo y sigue sin registrar. `reopened`: su movimiento se anuló y se registra de nuevo. */
+function requireOccurrence(st: UpcomingState, ref: OccurrenceRef, reopened = false): { schedule: Schedule; occurrence: RuleOccurrence; row: OccurrenceRow | undefined } {
   const schedule = st.schedules.find((s) => s.id === ref.scheduleId);
   if (!schedule) throw new DomainError('not_found', { entity: 'schedule', id: ref.scheduleId });
   assertDate(ref.dueDate, { field: 'dueDate' });
   const row = rowsOf(st.rows, schedule.id).get(ref.dueDate);
-  if (row?.status === 'posted') throw new DomainError('occurrence_resolved', { ...pick(ref), transactionId: row.transactionId });
+  if (row?.status === 'posted' && !reopened) throw new DomainError('occurrence_resolved', { ...pick(ref), transactionId: row.transactionId });
   if (schedule.endedAt !== null) throw new DomainError('schedule_ended', { scheduleId: schedule.id });
   const occurrence = occurrenceOn(schedule.rule, ref.dueDate);
   if (occurrence === null) throw new DomainError('occurrence_not_due', pick(ref));
@@ -530,9 +581,16 @@ function requireOccurrence(st: UpcomingState, ref: OccurrenceRef): { schedule: S
 }
 const pick = (ref: OccurrenceRef): { scheduleId: Id; dueDate: IsoDate } => ({ scheduleId: ref.scheduleId, dueDate: ref.dueDate });
 
+/** ¿Consta como registrada, pero con un movimiento que se anuló? */
+async function postedThenVoided(tx: SqlExecutor, st: UpcomingState, ref: OccurrenceRef): Promise<boolean> {
+  const row = rowsOf(st.rows, ref.scheduleId).get(ref.dueDate);
+  if (row?.status !== 'posted') return false;
+  return (await tx.get<{ status: string }>('SELECT status FROM transactions WHERE id = ?', [row.transactionId]))?.status === 'voided';
+}
+
 /** Comprueba una fecha y arma su movimiento, sin escribir. Todo lo previsible sale aquí como DomainError. */
-async function planPost(tx: SqlExecutor, st: UpcomingState, ref: OccurrenceRef & PostOverrides): Promise<PostPlan> {
-  const { schedule: s, occurrence, row } = requireOccurrence(st, ref);
+export async function planPost(tx: SqlExecutor, st: UpcomingState, ref: OccurrenceRef & PostOverrides): Promise<PostPlan> {
+  const { schedule: s, occurrence, row } = requireOccurrence(st, ref, await postedThenVoided(tx, st, ref));
   const values = { ...s.values } as Record<Id, FieldValue | null>;
   for (const [fieldId, v] of Object.entries(normalizeValues(ref.values))) values[fieldId] = v;
   const common = {
@@ -543,10 +601,11 @@ async function planPost(tx: SqlExecutor, st: UpcomingState, ref: OccurrenceRef &
     values: presentValues(values),
   };
   const accountId = ref.accountId ?? s.accountId;
+  if (s.kind === 'transfer' && ref.taxes !== undefined && ref.taxes.length > 0) throw taxRejected('movement', pick(ref));
   const draft: TxDraft | TransferDraft =
     s.kind === 'transfer'
       ? { fromAccountId: accountId, toAccountId: ref.toAccountId ?? (s.toAccountId as Id), ...common }
-      : { accountId, kind: s.kind, ...common };
+      : { accountId, kind: s.kind, ...common, ...(ref.taxes === undefined ? {} : { taxes: ref.taxes }) };
   const legs = draftLegs(draft);
   await resolveForeignAccounts(tx, st.ws, legs.map((l) => l.accountId));
   if (legs.length === 2 && legs[0]!.accountId === legs[1]!.accountId) throw new DomainError('transfer_same_account', { accountId });
@@ -558,12 +617,55 @@ async function planPost(tx: SqlExecutor, st: UpcomingState, ref: OccurrenceRef &
     if (st.debts.get(s.debtId)?.settledAt !== null) throw new DomainError('debt_settled', { debtId: s.debtId });
     if (common.amountMinor > 0) principalMinor = principalToStore(common.amountMinor, ref.principalMinor);
   }
-  return { schedule: s, dueDate: ref.dueDate, draft, principalMinor, previous: row?.status ?? null };
+  return { schedule: s, dueDate: ref.dueDate, draft, principalMinor, previous: row?.transactionId ?? row?.status ?? null };
+}
+
+/** Tras abonar: avisa si se pagó de más y dice si con esto quedó en cero. */
+async function afterPayment(ctx: UowCtx, st: UpcomingState, debtId: Id): Promise<void> {
+  const after = await requireDebt(ctx.tx, debtId);
+  warnOverpaid(ctx, after);
+  const before = st.debts.get(debtId);
+  if (before !== undefined) ctx.fact(debtCleared(after, before, after));
+}
+
+/**
+ * Los impuestos que no se dijeron: los que llevó este fijo la última vez que se registró (también si fue ninguno) y,
+ * la primera vez, los que le tocarían a un movimiento igual. Siempre con la tasa de su fecha y calculados sobre lo que
+ * se paga ahora. Lo que abona una deuda no lleva: los llevó la compra. Sin impuestos en el espacio no hay viaje.
+ */
+async function withTaxes(tx: SqlExecutor, ws: WorkspaceContext, plans: readonly PostPlan[]): Promise<Array<TxDraft | TransferDraft>> {
+  const drafts = plans.map((p) => p.draft);
+  const asking = plans.flatMap((p, i) => ('accountId' in p.draft && p.draft.taxes === undefined && p.schedule.debtId === null && p.draft.amountMinor > 0 ? [{ i, draft: p.draft, s: p.schedule }] : []));
+  if (ws.taxes.size === 0 || asking.length === 0) return drafts;
+  const rows = await tx.all<{ schedule_id: Id; taxes: string }>(
+    `SELECT s.value AS schedule_id, ${taxesJsonSql('t.id')} AS taxes FROM json_each(?) s JOIN transactions t ON t.id = (
+       SELECT x.id FROM schedule_occurrences o JOIN transactions x ON x.id = o.transaction_id
+       WHERE o.schedule_id = s.value AND x.status = 'active' AND x.kind IN ('income', 'expense') ORDER BY o.due_date DESC LIMIT 1)`,
+    [JSON.stringify([...new Set(asking.map((a) => a.s.id))])],
+  );
+  const last = new Map(rows.map((r) => [r.schedule_id, parseTaxes(r.taxes).map((x) => x.taxId)]));
+  const optionOf = (draft: TxDraft, role: 'category' | 'contact'): Id | null => {
+    const v = Object.entries(draft.values ?? {}).find(([fieldId, x]) => x?.type === 'list' && ws.fields.get(fieldId)?.role === role)?.[1];
+    return v?.type === 'list' ? v.optionId : null;
+  };
+  const first = asking.filter((a) => !last.has(a.s.id));
+  const hints = first.map(({ draft }): TaxHint => ({
+    direction: draft.kind === 'income' ? 'in' : 'out', date: draft.date, categoryOptionId: optionOf(draft, 'category'), contactId: optionOf(draft, 'contact'),
+  }));
+  const usual = await defaultTaxes(tx, ws.taxes, ws.workspace.id, hints);
+  for (const { i, draft, s } of asking) {
+    const direction = draft.kind === 'income' ? 'in' : 'out';
+    const ids = (last.get(s.id) ?? []).flatMap((id) => taxInForce(ws.taxes, id, draft.date) ?? []);
+    const mine = ids.filter((id) => ['both', direction].includes(ws.taxes.get(id)!.appliesTo)).map((taxId) => ({ taxId }));
+    const taxes = last.has(s.id) ? mine : usual[first.findIndex((f) => f.i === i)]!;
+    if (taxes.length > 0) drafts[i] = { ...draft, taxes };
+  }
+  return drafts;
 }
 
 /** Anota lo planeado: movimientos, estado de cada fecha y abonos a deudas. Sin historial: lo escribe quien llama. */
-async function writePosts(ctx: UowCtx, st: UpcomingState, plans: readonly PostPlan[]): Promise<{ posted: PostedOccurrence[]; changes: AuditRecordInput['changes'] }> {
-  const inserted = await insertMovements(ctx, st.ws, plans.map((p) => p.draft));
+export async function writePosts(ctx: UowCtx, st: UpcomingState, plans: readonly PostPlan[]): Promise<{ posted: PostedOccurrence[]; changes: AuditRecordInput['changes'] }> {
+  const inserted = await insertMovements(ctx, st.ws, await withTaxes(ctx.tx, st.ws, plans));
   const posted = plans.map((p, i) => ({ scheduleId: p.schedule.id, dueDate: p.dueDate, transaction: inserted.items[i]![0]! }));
   await writeOccurrences(ctx, posted.map((p) => ({ scheduleId: p.scheduleId, dueDate: p.dueDate, status: 'posted', transactionId: p.transaction.id })));
   const entries = plans.flatMap((p, i): NewDebtEntry[] => {
@@ -572,11 +674,66 @@ async function writePosts(ctx: UowCtx, st: UpcomingState, plans: readonly PostPl
     return [{ debtId: p.schedule.debtId, kind: 'payment', amountMinor: p.principalMinor, date: t.date, note: '', transactionId: t.id }];
   });
   const debts = await insertDebtEntries(ctx, entries);
-  for (const debtId of new Set(entries.map((e) => e.debtId))) warnOverpaid(ctx, await requireDebt(ctx.tx, debtId));
+  for (const debtId of new Set(entries.map((e) => e.debtId))) await afterPayment(ctx, st, debtId);
   return {
     posted,
     changes: [...inserted.changes, ...plans.map((p, i) => occurrenceLine({ scheduleId: p.schedule.id, dueDate: p.dueDate }, p.previous, posted[i]!.transaction.id)), ...debts.changes],
   };
+}
+
+// ── Enlazar con lo ya anotado ────────────────────────────────────────────────────────
+
+/** El movimiento tal como se compara con un fijo. En transferencias manda el lado de salida. */
+function asMatchable(l: Loaded): { head: Transaction; movement: MatchableMovement } {
+  const head = l.other !== null && l.tx.direction === 'in' ? l.other.tx : l.tx;
+  const other = l.other === null ? null : head === l.tx ? l.other.tx : l.tx;
+  const { accountId, amountMinor, date, description } = head;
+  return { head, movement: { kind: head.kind as ScheduleKind, accountId, toAccountId: other?.accountId ?? null, amountMinor, date, description } };
+}
+const isDivided = (l: Loaded): boolean => l.receipt !== null && livePartsOf(l.receipt.members).length > 1;
+
+async function linkedDate(tx: SqlExecutor, transactionId: Id): Promise<OccurrenceRef | null> {
+  const row = await tx.get<{ schedule_id: string; due_date: string }>('SELECT schedule_id, due_date FROM schedule_occurrences WHERE transaction_id = ?', [transactionId]);
+  return row ? { scheduleId: row.schedule_id, dueDate: row.due_date } : null;
+}
+
+async function linkOne(ctx: UowCtx, st: UpcomingState, ref: OccurrenceRef, transactionId: Id, principal: Minor | undefined): Promise<{ schedule: Schedule; head: Transaction; changes: AuditRecordInput['changes'] } | Transaction> {
+  if (st.ws.workspace.archived_at !== null) throw new DomainError('workspace_archived', { workspaceId: st.ws.workspace.id });
+  const loaded = await loadOne(ctx.tx, transactionId);
+  const { head, movement } = asMatchable(loaded);
+  if (head.workspaceId !== st.ws.workspace.id) throw new DomainError('workspace_mismatch', { transactionId });
+  if (head.status !== 'active') throw new DomainError('already_voided', { id: transactionId });
+  const has = await linkedDate(ctx.tx, head.id);
+  if (has !== null && has.scheduleId === ref.scheduleId && has.dueDate === ref.dueDate) return head;
+  const { schedule: s, occurrence, row } = requireOccurrence(st, ref, await postedThenVoided(ctx.tx, st, ref));
+  if (has !== null) throw new DomainError('occurrence_resolved', { ...has, transactionId: head.id });
+  // Un fijo registrado no se divide (splits.ts), así que lo dividido tampoco se enlaza.
+  if (isDivided(loaded)) throw new DomainError('split_mismatch', { reason: 'link', transactionId });
+  const mismatch = scheduleMismatch(movement, { ...s, date: occurrence.date });
+  if (mismatch !== null) throw new DomainError('link_mismatch', { ...pick(ref), transactionId: head.id, reason: mismatch });
+
+  await writeOccurrences(ctx, [{ ...pick(ref), status: 'posted', transactionId: head.id }]);
+  const changes: AuditRecordInput['changes'] = [
+    occurrenceLine(ref, row?.transactionId ?? row?.status ?? null, head.id),
+    // La misma línea vista desde el movimiento, para que salga en su historial.
+    { entityId: head.id, path: 'schedule', old: null, new: pick(ref) },
+  ];
+  if (s.debtId !== null) {
+    const entry = await ctx.tx.get<{ debt_id: string; kind: string }>('SELECT debt_id, kind FROM debt_entries WHERE transaction_id = ? AND voided_at IS NULL', [head.id]);
+    if (entry !== undefined && (entry.debt_id !== s.debtId || entry.kind !== 'payment')) {
+      throw new DomainError('debt_transaction_linked', { transactionId: head.id, debtId: entry.debt_id });
+    }
+    if (entry === undefined) {
+      if (st.debts.get(s.debtId)?.settledAt !== null) throw new DomainError('debt_settled', { debtId: s.debtId });
+      assertOpenDates(st.closed, [head.date]);
+      const added = await insertDebtEntries(ctx, [
+        { debtId: s.debtId, kind: 'payment', amountMinor: principalToStore(head.amountMinor, principal), date: head.date, note: '', transactionId: head.id },
+      ]);
+      changes.push(...added.changes);
+      await afterPayment(ctx, st, s.debtId);
+    }
+  }
+  return { schedule: s, head, changes };
 }
 
 /** Valida y escribe un fijo dentro de la transacción de quien llama. Sin historial: devuelve sus líneas. */
@@ -853,6 +1010,34 @@ export function createSchedulesService(deps: CoreDeps): SchedulesService {
 
     async post(scheduleId, dueDate, overrides = {}) {
       return postOne({ ...overrides, scheduleId, dueDate }, await workspaceOf(scheduleId));
+    },
+
+    async link(scheduleId, dueDate, transactionId, opts = {}) {
+      const workspaceId = await workspaceOf(scheduleId);
+      return mutate(deps, workspaceId, 'schedules.link', async (ctx) => {
+        const st = await loadUpcoming(ctx.tx, workspaceId, today(), { includeEnded: true });
+        const done = await linkOne(ctx, st, { scheduleId, dueDate }, transactionId, opts.principalMinor);
+        if (!('head' in done)) return { scheduleId, dueDate, transaction: done }; // ya estaba
+        const { schedule, head: t, changes } = done;
+        await record(ctx, { ...schedule, accountId: t.accountId }, {
+          action: 'edit',
+          message: 'audit.schedule.link',
+          params: { seq: t.seq, kind: t.kind, amountMinor: t.amountMinor, description: schedule.description, date: t.date, dueDate },
+          changes,
+        });
+        return { scheduleId, dueDate, transaction: t };
+      });
+    },
+
+    async linkCandidates(transactionId) {
+      return readTx(deps, async (tx) => {
+        const workspaceId = await workspaceOfTransaction(tx, transactionId);
+        const loaded = await loadOne(tx, transactionId);
+        const { head, movement } = asMatchable(loaded);
+        if (head.status !== 'active' || head.kind === 'opening' || isDivided(loaded) || (await linkedDate(tx, head.id)) !== null) return [];
+        const items = scheduleItems(await loadUpcoming(tx, workspaceId, today()), addDays(head.date, LINK_DAYS));
+        return matchSchedules(movement, items as LinkableItem[]);
+      });
     },
 
     async postMany(workspaceId, items) {

@@ -13,6 +13,7 @@ import { escapeLike, normalizeSearch } from '../text';
 import type { Direction, FieldValue, FieldValues, Id, IsoDate, Minor, Mutation, TxFilter, TxKind } from '../types';
 import { mutate, readTx, type CoreDeps, type UowCtx } from '../uow';
 import { assertValues, fieldValueEquals, loadWorkspaceContext, normalizeValues, type WorkspaceContext } from './validation';
+import { canonicalVouchers, syncVoucherWrites } from './voucher-store';
 
 /**
  * Por qué un movimiento se queda como está:
@@ -135,15 +136,17 @@ async function loadUnits(tx: SqlExecutor, where: string, params: Record<string, 
   return [...units.values()];
 }
 
+async function loadByIds(tx: SqlExecutor, workspaceId: Id, asked: readonly Id[]): Promise<Unit[]> {
+  const ids = [...new Set(asked)];
+  const units = await loadUnits(tx, 't.workspace_id = :ws AND t.id IN (SELECT value FROM json_each(:ids))', { ws: workspaceId, ids: JSON.stringify(ids) });
+  const found = new Set(units.flatMap((u) => u.rows.filter((r) => r.picked === 1).map((r) => r.id)));
+  const missing = ids.find((id) => !found.has(id));
+  if (missing !== undefined) throw new DomainError('not_found', { entity: 'transaction', id: missing });
+  return units;
+}
+
 async function select(tx: SqlExecutor, deps: Pick<CoreDeps, 'clock'>, workspaceId: Id, selection: BulkSelection): Promise<Unit[]> {
-  if ('ids' in selection) {
-    const ids = [...new Set(selection.ids)];
-    const units = await loadUnits(tx, 't.workspace_id = :ws AND t.id IN (SELECT value FROM json_each(:ids))', { ws: workspaceId, ids: JSON.stringify(ids) });
-    const found = new Set(units.flatMap((u) => u.rows.filter((r) => r.picked === 1).map((r) => r.id)));
-    const missing = ids.find((id) => !found.has(id));
-    if (missing !== undefined) throw new DomainError('not_found', { entity: 'transaction', id: missing });
-    return units;
-  }
+  if ('ids' in selection) return loadByIds(tx, workspaceId, selection.ids);
   const { where, params } = compileFilter(selection.filter, { workspaceId, clock: deps.clock });
   const units = await loadUnits(tx, where, params);
   if (selection.except === undefined || selection.except.length === 0) return units;
@@ -154,15 +157,15 @@ async function select(tx: SqlExecutor, deps: Pick<CoreDeps, 'clock'>, workspaceI
 // ── Qué cambia ───────────────────────────────────────────────────────────────────────
 
 type Wanted = Readonly<Record<Id, FieldValue | null>>;
-interface Write {
+export interface FieldWrite {
   id: Id;
   fieldId: Id;
   old: FieldValue | null;
   value: FieldValue | null;
 }
-interface Plan {
+export interface Plan {
   result: BulkChangeResult;
-  writes: Write[];
+  writes: FieldWrite[];
   /** Los que cambian, con el id que se pidió. */
   changedIds: Id[];
 }
@@ -199,10 +202,10 @@ async function planChange(
   const values = await valuesOf(tx, units.flatMap((u) => u.rows.map((r) => r.id)), fieldIds);
   const result: BulkChangeResult = { matched: units.length, changed: 0, unchanged: 0, totalMinor: 0, inMinor: 0, outMinor: 0, skipped: [] };
   const skipped = new Map<BulkSkipReason, BulkSkip>();
-  const writes: Write[] = [];
+  const writes: FieldWrite[] = [];
   const changedIds: Id[] = [];
 
-  const reasonFor = (u: Unit, changes: readonly Write[]): BulkSkipReason | null => {
+  const reasonFor = (u: Unit, changes: readonly FieldWrite[]): BulkSkipReason | null => {
     const row = u.rows[0]!;
     if (row.status !== 'active') return 'voided';
     if (ws.closedThrough !== null && row.date <= ws.closedThrough) return 'period_closed';
@@ -214,7 +217,7 @@ async function planChange(
   };
 
   for (const [i, u] of units.entries()) {
-    const changes: Write[] = [];
+    const changes: FieldWrite[] = [];
     for (const [j, row] of u.rows.entries()) {
       for (const [fieldId, value] of Object.entries(wanted[i]![j]!)) {
         const old = values.get(row.id)?.[fieldId] ?? null;
@@ -244,8 +247,15 @@ async function planChange(
   return { result, writes, changedIds };
 }
 
+/** El mismo plan que `reclassify` para unos movimientos, dentro de la unidad de trabajo de otro servicio. */
+export async function planValues(tx: SqlExecutor, ws: WorkspaceContext, ids: readonly Id[], set: Wanted): Promise<Plan> {
+  assertValues(ws, set);
+  // Quien contesta por un movimiento conciliado no cambia nada de lo que dijo el banco.
+  return planChange(tx, ws, await loadByIds(tx, ws.workspace.id, ids), () => set, { include: ['reconciled'], checkApplies: true });
+}
+
 /** Escribe los valores: una sentencia por campo y valor distinto, sean cuantos sean los movimientos. */
-async function writeValues(ctx: UowCtx, writes: readonly Write[]): Promise<void> {
+export async function writeValues(ctx: Pick<UowCtx, 'tx' | 'clock' | 'touch'>, writes: readonly FieldWrite[]): Promise<void> {
   const groups = new Map<string, { fieldId: Id; value: FieldValue | null; ids: Id[] }>();
   for (const w of writes) {
     const key = JSON.stringify([w.fieldId, w.value]);
@@ -274,11 +284,12 @@ async function writeValues(ctx: UowCtx, writes: readonly Write[]): Promise<void>
   ctx.touch('transactions', 'transaction_field_values');
 }
 
-async function save(ctx: UowCtx, workspaceId: Id, plan: Plan, message: string, params: Record<string, unknown>): Promise<void> {
+async function save(ctx: UowCtx, ws: WorkspaceContext, plan: Plan, message: string, params: Record<string, unknown>): Promise<void> {
   if (plan.writes.length === 0) return;
   await writeValues(ctx, plan.writes);
+  await syncVoucherWrites(ctx, ws, plan.writes);
   await ctx.audit.record(ctx.tx, {
-    workspaceId,
+    workspaceId: ws.workspace.id,
     action: 'edit',
     entityType: 'transaction',
     entityId: null,
@@ -320,17 +331,18 @@ function historyValue(json: string | null): FieldValue | null {
 export function createBulkService(deps: CoreDeps): BulkService {
   return {
     async reclassify(input) {
-      const set = normalizeValues(input.set);
+      const asked = normalizeValues(input.set);
       const plan = async (tx: SqlExecutor) => {
         const ws = await loadWorkspaceContext(tx, input.workspaceId);
+        const set = canonicalVouchers(ws, asked);
         assertValues(ws, set);
         const units = await select(tx, deps, input.workspaceId, input.select);
-        return { ws, plan: await planChange(tx, ws, units, () => set, { ...(input.include ? { include: input.include } : {}), checkApplies: true }) };
+        return { ws, set, plan: await planChange(tx, ws, units, () => set, { ...(input.include ? { include: input.include } : {}), checkApplies: true }) };
       };
       if (input.dryRun === true) return { value: (await readTx(deps, plan)).plan.result, warnings: [], auditActionId: null };
       return mutate(deps, input.workspaceId, 'bulk.reclassify', async (ctx) => {
-        const { ws, plan: p } = await plan(ctx.tx);
-        await save(ctx, input.workspaceId, p, MESSAGE.set, { what: describe(ws, set) });
+        const { ws, set, plan: p } = await plan(ctx.tx);
+        await save(ctx, ws, p, MESSAGE.set, { what: describe(ws, set) });
         return p.result;
       });
     },
@@ -363,10 +375,10 @@ export function createBulkService(deps: CoreDeps): BulkService {
           wanted[l.path.slice('field:'.length)] = followMerge(ws.options, historyValue(l.old_value));
           if (l.later) later.add(l.entity_id);
         }
-        const units = await select(ctx.tx, deps, workspaceId, { ids: [...before.keys()] });
+        const units = await loadByIds(ctx.tx, workspaceId, [...before.keys()]);
         // Lo conciliado entra: su categoría ya se cambió con este mismo bloque.
         const p = await planChange(ctx.tx, ws, units, (r) => before.get(r.id) ?? {}, { include: ['reconciled'], touchedLater: (r) => later.has(r.id), checkApplies: false });
-        await save(ctx, workspaceId, p, MESSAGE.revert, { reverts: actionId, ...(typeof what === 'string' ? { what } : {}) });
+        await save(ctx, ws, p, MESSAGE.revert, { reverts: actionId, ...(typeof what === 'string' ? { what } : {}) });
         return p.result;
       });
     },
@@ -412,7 +424,7 @@ export function createBulkService(deps: CoreDeps): BulkService {
           return now === null || fieldValueEquals(now, previous);
         });
         if (candidates.length === 0) return null;
-        const units = await select(tx, deps, row.workspace_id, { ids: candidates });
+        const units = await loadByIds(tx, row.workspace_id, candidates);
         const { result, changedIds } = await planChange(tx, ws, units, () => ({ [fieldId]: value }), { checkApplies: true });
         if (changedIds.length === 0) return null;
         const label = contact?.type === 'list' ? (ws.options.get(contact.optionId)?.label ?? '') : row.description;

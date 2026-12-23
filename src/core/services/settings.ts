@@ -5,7 +5,9 @@ import { TEMPLATE_DESTINATIONS, type TemplateDestination } from '../../templates
 import { isFiscalMonth } from '../books/fiscal';
 import { DomainError } from '../errors';
 import { Money } from '../money';
-import type { Id, Minor, Timestamp } from '../types';
+import type { StatementLayout } from '../statements/types';
+import { parseProfile, PAY_CADENCES, type PayCadence, type Profile } from '../profile';
+import type { Id, InvoiceKind, Minor, Timestamp } from '../types';
 import { mutate, type CoreDeps, type UowCtx } from '../uow';
 
 export interface SettingsMap {
@@ -23,8 +25,12 @@ export interface SettingsMap {
 export interface WorkspaceSettingsMap {
   'capture.lastKind': 'income' | 'expense';
   'capture.lastAccountId': Id | null;
+  /** El 0.20 % al pagar por transferencia. ask: se ofrece; on: ya viene marcado; off: no se ofrece. */
+  'capture.transferTax': 'ask' | 'on' | 'off';
   'home.cards': string[]; // ids de HomeCardDef visibles y su orden; vacío: las de la plantilla
   'ledger.columns': Id[];
+  /** Por cuenta: cómo se leyó su último estado de cuenta (3.12). Lo escribe `reconciliation.start`. */
+  'reconciliation.accounts': Record<Id, StatementMemory>;
   /** Mes en que empieza el año fiscal, 1 a 12. */
   'books.fiscalYearStart': number;
   /** Destinos de la barra inferior del móvil; vacío: los de la plantilla. */
@@ -39,6 +45,28 @@ export interface WorkspaceSettingsMap {
   'subscriptions.dismissed': string[];
   /** Hasta cuánto es un gasto hormiga. null: el que sale de lo que gasta cada quien. */
   'smallSpend.capMinor': Minor | null;
+  /** Lo que se contestó al empezar (core/profile). null: el espacio nació sin preguntas. */
+  profile: Profile | null;
+  /** De qué cobro a qué cobro se mira el dinero. */
+  'period.unit': PayCadence;
+  /** Tareas del principio que ya no hay que enseñar (ProfileService.tasks). */
+  'setup.done': string[];
+  /** Esperar el doble sueldo en diciembre si hay un sueldo fijo. */
+  'salary.bonus': boolean;
+  /** Quién factura, como sale en el papel. Con perfil fiscal, el nombre legal y el RNC son los suyos (invoices.ts, `loadIssuer`). */
+  'invoices.issuer': InvoiceIssuerSettings;
+  /** Por qué número empieza cada documento cuando todavía no hay ninguno: quien viene de un talonario sigue su cuenta. */
+  'invoices.start': Partial<Record<InvoiceKind, number>>;
+}
+
+export interface InvoiceIssuerSettings {
+  legalName: string;
+  taxId: string;
+  address: string;
+  phone: string;
+  email: string;
+  /** Nota al pie: cuenta para transferir, garantía, gracias. */
+  footer: string;
 }
 
 /** Lo que un espacio decide de su marco al crearlo. Lo que falte lo pone la plantilla. */
@@ -46,6 +74,17 @@ export interface SpaceSetup {
   modules?: Record<string, boolean>;
   navBar?: TemplateDestination[];
   homeCards?: string[];
+  /** Lo que se contestó, y de qué cobro a qué cobro se mira. */
+  profile?: Profile;
+  period?: PayCadence;
+}
+
+export interface StatementMemory {
+  /** Número de cuenta que traía el archivo. */
+  number: string | null;
+  /** Cabeceras de la tabla a la que vale `layout`. */
+  signature: string | null;
+  layout: StatementLayout | null;
 }
 
 export interface SettingsService {
@@ -78,6 +117,14 @@ const isByModule = <T>(ok: (v: unknown) => v is T) => (v: unknown): v is Record<
 const isBool = (v: unknown): v is boolean => typeof v === 'boolean';
 const isDate = (v: unknown): v is Timestamp => isTimestamp(v) && v !== null;
 
+const ISSUER_FIELDS: Record<keyof InvoiceIssuerSettings, number> = { legalName: 200, taxId: 40, address: 300, phone: 60, email: 120, footer: 1_000 };
+const isIssuer = (v: unknown): v is InvoiceIssuerSettings =>
+  typeof v === 'object' && v !== null && Object.keys(v).length === Object.keys(ISSUER_FIELDS).length &&
+  Object.entries(ISSUER_FIELDS).every(([k, max]) => typeof (v as Record<string, unknown>)[k] === 'string' && (v as Record<string, string>)[k]!.length <= max);
+const isStartNumbers = (v: unknown): v is Partial<Record<InvoiceKind, number>> =>
+  typeof v === 'object' && v !== null && !Array.isArray(v) &&
+  Object.entries(v).every(([k, n]) => ['quote', 'invoice', 'credit_note'].includes(k) && Number.isInteger(n) && (n as number) >= 1 && (n as number) <= 1_000_000_000);
+
 export const SETTINGS_SPEC: { [K in keyof SettingsMap]: Spec<SettingsMap[K]> } = {
   locale: { fallback: 'es-DO', valid: (v): v is string => typeof v === 'string' && /^[a-z]{2,3}(-[A-Z]{2})?$/.test(v) },
   theme: { fallback: 'system', valid: (v): v is SettingsMap['theme'] => v === 'system' || v === 'light' || v === 'dark' },
@@ -98,15 +145,27 @@ export const WORKSPACE_SETTINGS_SPEC: { [K in keyof WorkspaceSettingsMap]: Spec<
     valid: (v): v is WorkspaceSettingsMap['capture.lastKind'] => v === 'income' || v === 'expense',
   },
   'capture.lastAccountId': { fallback: null, valid: isNullableString },
+  'capture.transferTax': { fallback: 'ask', valid: (v): v is WorkspaceSettingsMap['capture.transferTax'] => v === 'ask' || v === 'on' || v === 'off' },
   'home.cards': { fallback: [], valid: isStringArray },
   'ledger.columns': { fallback: [], valid: isStringArray },
+  'reconciliation.accounts': {
+    fallback: {},
+    valid: (v): v is Record<Id, StatementMemory> =>
+      typeof v === 'object' && v !== null && !Array.isArray(v) && Object.values(v).every((m) => typeof m === 'object' && m !== null && 'layout' in m && 'signature' in m),
+  },
   'nav.bar': { fallback: [], valid: isDestinations },
   'nav.order': { fallback: [], valid: isDestinations },
   modules: { fallback: {}, valid: isByModule(isBool) },
   'modules.offered': { fallback: {}, valid: isByModule(isDate) },
   'subscriptions.dismissed': { fallback: [], valid: isStringArray },
+  profile: { fallback: null, valid: (v): v is Profile | null => v === null || parseProfile(v) !== null },
+  'period.unit': { fallback: 'month', valid: (v): v is PayCadence => (PAY_CADENCES as readonly unknown[]).includes(v) },
+  'setup.done': { fallback: [], valid: isStringArray },
+  'salary.bonus': { fallback: true, valid: isBool },
   'smallSpend.capMinor': { fallback: null, valid: (v): v is Minor | null => v === null || (Money.isValidAmount(v) && v > 0) },
   'books.fiscalYearStart': { fallback: 1, valid: isFiscalMonth },
+  'invoices.issuer': { fallback: { legalName: '', taxId: '', address: '', phone: '', email: '', footer: '' }, valid: isIssuer },
+  'invoices.start': { fallback: {}, valid: isStartNumbers },
 };
 
 function specOf(table: Record<string, Spec<unknown>>, key: string): Spec<unknown> {
@@ -128,6 +187,13 @@ function valueOf(spec: Spec<unknown>, json: string): unknown {
   }
 }
 
+/** Un ajuste de un espacio dentro de una transacción ajena. */
+export async function readWsSetting<K extends keyof WorkspaceSettingsMap>(tx: Pick<CoreDeps['driver'], 'get'>, workspaceId: Id, key: K): Promise<WorkspaceSettingsMap[K]> {
+  const row = await tx.get<{ value: string }>('SELECT value FROM settings WHERE scope_id = ? AND key = ?', [workspaceId, key]);
+  const spec = WORKSPACE_SETTINGS_SPEC[key] as Spec<unknown>;
+  return (row === undefined ? fallbackOf(spec) : valueOf(spec, row.value)) as WorkspaceSettingsMap[K];
+}
+
 /** Escribe un ajuste ya dentro de una transacción (crear un espacio con su marco). */
 async function writeTx(ctx: UowCtx, scope: string, key: string, value: unknown, table: Record<string, Spec<unknown>>): Promise<void> {
   if (!specOf(table, key).valid(value)) throw new DomainError('invalid_setting', { key, reason: 'invalid_value' });
@@ -146,6 +212,8 @@ export async function writeSpaceSetupTx(ctx: UowCtx, workspaceId: Id, setup: Spa
   if (setup.modules !== undefined) await writeTx(ctx, workspaceId, 'modules', setup.modules, WORKSPACE_SETTINGS_SPEC);
   if (setup.navBar !== undefined) await writeTx(ctx, workspaceId, 'nav.bar', setup.navBar, WORKSPACE_SETTINGS_SPEC);
   if (setup.homeCards !== undefined) await writeTx(ctx, workspaceId, 'home.cards', setup.homeCards, WORKSPACE_SETTINGS_SPEC);
+  if (setup.profile !== undefined) await writeTx(ctx, workspaceId, 'profile', setup.profile, WORKSPACE_SETTINGS_SPEC);
+  if (setup.period !== undefined) await writeTx(ctx, workspaceId, 'period.unit', setup.period, WORKSPACE_SETTINGS_SPEC);
 }
 
 export function createSettingsService(deps: CoreDeps): SettingsService {

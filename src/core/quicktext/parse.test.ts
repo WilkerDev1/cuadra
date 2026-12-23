@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { brief, CTX, field, list, one, read } from './quicktext.fixture';
 import { QUICK_TEXT_MAX_ENTRIES } from './index';
+import { cpuNow } from '../../test/cpu';
 
 describe('una frase', () => {
   it('«pagué 1,500 de luz ayer con Banco» queda completo y señala cada trozo', () => {
@@ -289,9 +290,9 @@ describe('robustez', () => {
   });
   it('sin cuentas, campos ni sugerencias también lee', () => expect(brief(one('pagué 300 de fundas con Banco', { accounts: [], fields: [], suggestions: [] }))).toMatchObject({ kind: 'expense', amount: 30_000, account: null }));
   it.each(['1'.repeat(20_000), 'a '.repeat(10_000), '1,'.repeat(10_000), 'de '.repeat(6_000), 'mil '.repeat(5_000), 'en a de por '.repeat(1_600), 'consumo tarjeta balance en '.repeat(700)])('un texto enorme no se atasca', (text) => {
-    const t0 = performance.now();
+    const t0 = cpuNow();
     read(text);
     // Tarda décimas de segundo; el margen es para máquinas muy cargadas y aun así delata un coste cuadrático grave.
-    expect(performance.now() - t0).toBeLessThan(4_000);
+    expect(cpuNow() - t0).toBeLessThan(4_000);
   });
 });

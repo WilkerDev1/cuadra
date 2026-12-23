@@ -1,8 +1,9 @@
 // Tira horizontal de cuentas (móvil): fichas de cuenta con scroll-snap, saldo y línea de 30 días.
 import { Plus } from 'lucide-react';
-import { Link, useNavigate } from 'react-router';
+import { Link } from 'react-router';
 import type { AccountWithBalance, Currency, Id, Minor } from '../../../core';
 import { useWorkspaceId } from '../../../app/data/hooks';
+import { useGo } from '../../../app/registry/navigation';
 import { useT } from '../../../i18n';
 import { AccountChip, Sparkline } from '../../../ui';
 
@@ -16,7 +17,7 @@ export interface AccountsStripProps {
 export function AccountsStrip({ accounts, series, currency, hrefFor }: AccountsStripProps) {
   const t = useT();
   const ws = useWorkspaceId();
-  const navigate = useNavigate();
+  const go = useGo();
   return (
     <section className="home-strip" aria-labelledby="home-strip-h">
       <h2 id="home-strip-h" className="home-h2">
@@ -35,7 +36,7 @@ export function AccountsStrip({ accounts, series, currency, hrefFor }: AccountsS
                 balanceMinor={a.balanceMinor}
                 currency={currency}
                 aria-label={t('home.accounts.open', { name: a.name })}
-                onClick={() => void navigate(hrefFor(a.id))}
+                onClick={() => go(hrefFor(a.id))}
                 extra={
                   values.length > 1 ? (
                     <span className="home-strip__spark" aria-hidden="true">

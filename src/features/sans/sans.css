@@ -1,0 +1,23 @@
+.sans { display: grid; gap: var(--section-gap); }
+.sans-part { display: grid; gap: var(--s-3); }
+
+/* El número de cada quien, como en la libreta de quien lo lleva. */
+.san-number { inline-size: 2.5rem; block-size: 2.5rem; display: grid; place-items: center; flex: none; border-radius: var(--shape-md); background: var(--c-surface-container-high); color: var(--c-on-surface); font: var(--type-title-sm); }
+.san-number.is-past { background: transparent; box-shadow: inset 0 0 0 1px var(--c-outline-variant); color: var(--c-on-surface-variant); }
+.san-number.is-mine { background: var(--c-primary-container); color: var(--c-on-primary-container); }
+
+.san-track { display: flex; align-items: flex-end; gap: clamp(1px, calc(24px / var(--n)), 4px); inline-size: 100%; block-size: 2rem; }
+.san-track > span { flex: 1; block-size: 45%; border-radius: var(--shape-xs); background: currentColor; opacity: 0.28; }
+.san-track > .is-past { opacity: 0.85; }
+.san-track > .is-mine { block-size: 100%; }
+
+.san-actions { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+.san-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); gap: var(--s-4); }
+.san-facts dt { font: var(--type-body-sm); color: var(--c-on-surface-variant); }
+.san-facts dd { font: var(--type-title-sm); }
+
+.san-round, .sans-form { display: grid; gap: var(--s-5); }
+.san-round__head { display: grid; justify-items: start; gap: var(--s-1); }
+.san-round__who { display: grid; gap: var(--s-1); border: 0; padding: 0; margin: 0; }
+.san-round__who legend { padding: 0; margin-block-end: var(--s-2); }
+.san-pick { display: flex; flex-wrap: wrap; gap: var(--s-2); }

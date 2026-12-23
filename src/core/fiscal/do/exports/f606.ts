@@ -63,6 +63,7 @@ const CREDIT_NOTES: ReadonlySet<string> = new Set(['04', '34']);
 const PURCHASE_VOUCHERS: ReadonlySet<string> = new Set(['11', '41']);
 const CREDIT_PURCHASE = 4;
 const INSURANCE = 11;
+const ABROAD_SINCE: IsoDate = '2019-04-01';
 
 /** Tasa máxima de cada tipo de retención, y sobre qué. */
 const ISR_CAP: Readonly<Record<number, { rate: Parameters<typeof rateOn>[0]; base: 'services' | 'goods' | 'total' }>> = {
@@ -119,7 +120,7 @@ const columns = (r: PurchaseRow): string[] => [
   writesZeroWithheld(r) ? amount(0) : optional(r.vatWithheldMinor),
   optional(r.vatProportionalMinor),
   optional(r.vatToCostMinor),
-  optional(credit(r)),
+  amount(credit(r)), // la plantilla la calcula siempre, aunque dé cero, y la herramienta la comprueba
   '', // ITBIS percibido: no habilitado
   code2(r.isrType),
   optional(r.isrWithheldMinor),
@@ -191,6 +192,7 @@ function checkRow(r: PurchaseRow, c: Checker, request: FilingRequest<PurchaseRow
   }
   if ((r.vatWithheldMinor > 0 || r.isrWithheldMinor > 0 || r.isrType !== null) && r.paidOn === null) c.block('payment_date_missing', 7);
   if (type === '17' || type === '47') {
+    if (r.date < ABROAD_SINCE) c.block('voucher_too_old', 6, { value: r.voucher, since: ABROAD_SINCE });
     for (const [column, value] of [[12, r.vatWithheldMinor], [13, r.vatProportionalMinor], [14, r.vatToCostMinor], [20, r.selectiveMinor], [21, r.otherTaxesMinor], [22, r.tipMinor]] as const) {
       if (value > 0) c.block('amount_not_allowed', column, { amount: value, type });
     }
