@@ -139,6 +139,12 @@ describe('revisar varias filas', () => {
     expect(check('Categoría', 'Agua')).toEqual([{ col: 'Categoría', issue: 'applies' }]);
     expect(check(COL_KIND, 'Salida')).toContainEqual({ col: COL_TO, issue: 'applies' });
   });
+  it('lo exigido se pide donde aplica: no en una transferencia', () => {
+    const r = review('pasé 500 de Caja a Banco\ntornillos 300', 'expense');
+    const id = FIELDS.find((f) => f.type === 'text')!.id;
+    const must = { ...r.ctx, required: [id] };
+    expect(evaluateReview(r.rows, r.columns, must).results.map((x) => x.issues)).toEqual([[], [{ col: id, issue: 'required' }]]);
+  });
   it('una categoría de entrada en una salida se señala', () => {
     const r = review('luz 300\nagua 200', 'expense');
     expect(evaluateReviewRow(setCell(r.rows, 0, 'Categoría', 'Ventas')[0]!, 0, r.columns, r.ctx).issues).toEqual([{ col: 'Categoría', issue: 'applies' }]);

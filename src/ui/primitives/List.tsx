@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ChevronRight, Ellipsis, type LucideIcon } from 'lucide-react';
 import { useT } from '../../i18n';
-import { cx } from '../lib';
+import { cx, prefersReducedMotion } from '../lib';
 import { morphFrom } from '../motion';
+import { RowMark, type RowMarkState } from './RowMark';
 
 export interface RowAction {
   id: string;
@@ -33,7 +34,11 @@ export interface ListItemProps {
   voided?: boolean;
   /** Inactivo o archivado. */
   muted?: boolean;
-  /** Abierto en el panel o marcado. */
+  /** Se puede marcar: `selection.mark(id)` de `useSelection`, con `rowId`. */
+  mark?: RowMarkState;
+  /** `id` de la fila para la selección y el teclado de la lista (`data-row`). */
+  rowId?: string;
+  /** Abierto en el panel. */
   selected?: boolean;
   /** Tocar la fila. */
   onOpen?: () => void;
@@ -49,7 +54,7 @@ export interface ListItemProps {
 }
 
 /** Fila de lista: datos a la izquierda, cifra a la derecha. Vive dentro de `List`. */
-export function ListItem({ title, meta, trailing, trailingMeta, icon: Icon, lead, control, chevron, voided, muted, selected, onOpen, href, actions, name, place, className }: ListItemProps) {
+export function ListItem({ title, meta, trailing, trailingMeta, icon: Icon, lead, control, chevron, voided, muted, mark, rowId, selected, onOpen, href, actions, name, place, className }: ListItemProps) {
   const t = useT();
   const scroller = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLDivElement>(null);
@@ -82,8 +87,7 @@ export function ListItem({ title, meta, trailing, trailingMeta, icon: Icon, lead
   const toggle = () => {
     const el = scroller.current;
     if (el === null) return;
-    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    el.scrollTo({ left: revealed ? 0 : el.scrollWidth, behavior: reduce ? 'auto' : 'smooth' });
+    el.scrollTo({ left: revealed ? 0 : el.scrollWidth, behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
     setRevealed(!revealed);
     if (!revealed) requestAnimationFrame(() => panel.current?.querySelector('button')?.focus());
   };
@@ -115,7 +119,10 @@ export function ListItem({ title, meta, trailing, trailingMeta, icon: Icon, lead
       className={cx('ui-row-swipe', hasActions && 'ui-row-swipe--actions', className)}
       data-voided={voided === true || undefined}
       data-muted={muted === true || undefined}
-      data-selected={selected === true || undefined}
+      data-selected={selected === true || mark?.checked === true || undefined}
+      data-row={rowId}
+      data-picking={mark?.picking === true || undefined}
+      data-markable={mark === undefined ? undefined : ''}
       data-place={place}
       onKeyDown={(e) => {
         if (e.key !== 'Escape' || !revealed) return;
@@ -134,6 +141,7 @@ export function ListItem({ title, meta, trailing, trailingMeta, icon: Icon, lead
           }
         }}
       >
+        {mark === undefined ? null : <RowMark {...mark} name={label} />}
         {href !== undefined ? (
           <a
             className="ui-row__main"

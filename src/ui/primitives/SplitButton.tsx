@@ -33,7 +33,7 @@ export function SplitButton({ children, onClick, icon, variant = 'secondary', si
         label={menuLabel}
         items={items}
         trigger={(props) => (
-          <button type="button" className={cx('ui-btn', `ui-btn--${variant}`, size !== 'md' && `ui-btn--${size}`, 'ui-split__more')} disabled={disabled || loading} {...props}>
+          <button type="button" className={cx('ui-btn', `ui-btn--${variant}`, size !== 'md' && `ui-btn--${size}`, 'ui-btn--square ui-split__more')} disabled={disabled || loading} {...props}>
             <ChevronDown aria-hidden="true" className="ui-btn__icon" />
           </button>
         )}

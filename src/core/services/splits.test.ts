@@ -313,7 +313,8 @@ describe('impuestos', () => {
     expect(shared).toEqual([{ base_minor: 5_932, amount_minor: 1_068 }, { base_minor: 4_068, amount_minor: 732 }]);
     expect(shared.map((x) => x.base_minor + x.amount_minor)).toEqual([7_000, 4_800]);
     const [entry] = await c.transactions.history(m.value.parts[1]!.id);
-    expect(entry!.changes.map((x) => x.path)).toEqual(['*', 'tax:itbis']);
+    // Nace con ellos: van en su copia íntegra, como en cualquier alta.
+    expect(entry!.changes.map((x) => [x.path, (x.new as Transaction).taxes])).toEqual([['*', [{ taxId: 'itbis', baseMinor: 4_068, amountMinor: 732 }]]]);
     // Con partes iguales el redondeo no separa la base de su impuesto.
     await c.transactions.split(t.id, { parts: parts([3_933, food], [3_933, cleaning], [3_934, toys]) });
     expect((await taxes()).map((x) => x.base_minor + x.amount_minor)).toEqual([3_933, 3_933, 3_934]);

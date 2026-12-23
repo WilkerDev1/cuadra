@@ -3,6 +3,7 @@
 // formulario vertical (Tipo, Monto, Concepto, Cuenta, Fecha, campos, Notas) con Ctrl+Enter / Ctrl+Shift+Enter.
 import { CalendarDays, ChevronDown, Lock, SlidersHorizontal } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AccountPicker } from '../../../app/data/pickers';
 import { errorMessage } from '../../../app/data/errorMessage';
 import { useAccounts, useFormSchema, useWorkspaceId, useWorkspaceSetting } from '../../../app/data/hooks';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
@@ -13,7 +14,7 @@ import { addDays, type FieldValue, type Id, type Minor, type Transaction, type T
 import { t as tGlobal, useT } from '../../../i18n';
 import { formatDate } from '../../../i18n/format';
 import { AccountChip, Button, Chip, Field, InfoTip, Segmented, Textarea, cx, evaluateExpression, type SegmentedOption } from '../../../ui';
-import { useCurrency, useKeypadMode, useOptionCounts, useSignedAmount, useSoftWarnings, useToday } from '../hooks';
+import { useCurrency, useKeypadMode, useOptionCounts, useRequiredFields, useSignedAmount, useSoftWarnings, useToday } from '../hooks';
 import {
   applySuggestion,
   buildPatch,
@@ -30,7 +31,6 @@ import {
 } from '../logic/entry';
 import { exprFromMinor } from '../logic/amount';
 import { fillEntry, unfill, type QuickPart, type Reading } from '../logic/quick';
-import { AccountPicker } from './AccountPicker';
 import { AmountEntry } from './AmountEntry';
 import { DateGroup } from './DateGroup';
 import { DescriptionInput } from './DescriptionInput';
@@ -98,7 +98,6 @@ export function EntryForm({ initial, original, quick }: EntryFormProps) {
   const [errors, setErrors] = useState<EntryError[]>([]);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [tape, setTape] = useState<TapeLine[]>([]);
-  const [rev, setRev] = useState(0);
   const [focusSignal, setFocusSignal] = useState(0);
   const descRef = useRef<HTMLInputElement>(null);
   // `busy` llega un render tarde: dos toques seguidos anotaban el movimiento dos veces.
@@ -113,6 +112,7 @@ export function EntryForm({ initial, original, quick }: EntryFormProps) {
   const fromSchema = useFormSchema(originalKind);
   const fromFields = fromSchema.data?.fields;
   const stale = editing && state.kind !== originalKind && fromFields !== undefined && schema.data !== undefined ? staleValues(state.values, fromFields, fields) : [];
+  const required = useRequiredFields();
   const category = categoryField(fields);
   const counts = useOptionCounts(category?.id, state.kind);
   const topCats = category === undefined ? [] : topOptions(category.options, counts, 6);
@@ -161,7 +161,6 @@ export function EntryForm({ initial, original, quick }: EntryFormProps) {
     if (kind === state.kind) return;
     // Al crear, las categorías de un tipo no sirven para el otro: se vacían. Al editar se conservan.
     patch(editing ? { kind } : { kind, values: {} });
-    setRev((n) => n + 1);
   };
 
   // ── Captura por texto ──
@@ -180,7 +179,6 @@ export function EntryForm({ initial, original, quick }: EntryFormProps) {
       setErrors([]);
       setSaveError(null);
       setPanel(null);
-      setRev((n) => n + 1);
     },
     [currency.minorDigits, minorOf],
   );
@@ -243,7 +241,8 @@ export function EntryForm({ initial, original, quick }: EntryFormProps) {
 
   const save = async (amount: Minor, another: boolean) => {
     if (saving.current) return;
-    const errs = validateEntry(state, amount, fields);
+    // Lo ya anotado se corrige sin que falte de pronto un campo que entonces no se pedía.
+    const errs = validateEntry(state, amount, fields, editing ? [] : required);
     setErrors(errs);
     if (errs.includes('description')) {
       setPanel(null);
@@ -252,6 +251,10 @@ export function EntryForm({ initial, original, quick }: EntryFormProps) {
     }
     if (errs.length > 0) {
       if (errs.includes('account')) setPanel('account');
+      else if (missingOf(errs).size > 0) {
+        if (keypad) setPanel('fields');
+        requestAnimationFrame(() => focusPart(root.current, errs.find((e) => e.startsWith('field:')) as QuickPart));
+      }
       return;
     }
     setSaveError(null);
@@ -319,7 +322,6 @@ export function EntryForm({ initial, original, quick }: EntryFormProps) {
         }}
         onPick={(s) => {
           setState((st) => applySuggestion(st, s, fields));
-          setRev((n) => n + 1);
           if (keypad) setFocusSignal((n) => n + 1);
         }}
         kind={state.kind}
@@ -356,7 +358,10 @@ export function EntryForm({ initial, original, quick }: EntryFormProps) {
       <SoftWarnings warnings={warnings} />
     </>
   );
-  const saveErr = saveError ?? (errors.includes('account') ? t('account.required') : null);
+  const missing = new Set(fields.filter((f) => missingOf(errors).has(f.id) && state.values[f.id] === undefined).map((f) => f.id));
+  const saveErr =
+    saveError ??
+    (errors.includes('account') ? t('account.required') : missing.size > 0 ? t('fields.required', { list: fields.filter((f) => missing.has(f.id)).map((f) => f.label).join(', ') }) : null);
   const submitLabel = editing ? t('saveChanges') : keypad ? tGlobal(`ui.keypad.submit.${state.kind}`) : t('save');
 
   if (!keypad) {
@@ -383,15 +388,21 @@ export function EntryForm({ initial, original, quick }: EntryFormProps) {
           {tape.length === 0 ? null : <MiniTape lines={tape} />}
           {description}
           <div className="cap-group" data-part="account">
-            <span className="cap-label">{t('account.label')}</span>
-            {fixedAccount ?? (
-              <AccountPicker accounts={accounts} value={state.accountId} onChange={(accountId) => patch({ accountId })} label={t('account.label')} />
+            {fixedAccount === null ? (
+              <Field label={t('account.label')}>
+                <AccountPicker accounts={accounts} value={state.accountId} onChange={(accountId) => patch({ accountId })} />
+              </Field>
+            ) : (
+              <>
+                <span className="cap-label">{t('account.label')}</span>
+                {fixedAccount}
+              </>
             )}
           </div>
           <div data-part="date">
             <DateGroup label={t('date.label')} value={state.date} onChange={(date) => date !== '' && patch({ date })} today={today} />
           </div>
-          <FieldsPanel fields={fields} values={state.values} onChange={setValue} today={today} rev={rev} />
+          <FieldsPanel fields={fields} values={state.values} onChange={setValue} today={today} kind={state.kind} missing={missing} />
           <NotesField value={state.notes} onChange={(notes) => patch({ notes })} />
           {warningsView}
         </AmountEntry>
@@ -471,7 +482,7 @@ export function EntryForm({ initial, original, quick }: EntryFormProps) {
             <AccountPicker
               accounts={accounts}
               value={state.accountId}
-              variant="list"
+              layout="inline"
               label={t('account.label')}
               onChange={(accountId) => {
                 patch({ accountId });
@@ -492,7 +503,7 @@ export function EntryForm({ initial, original, quick }: EntryFormProps) {
         ) : null}
         {panel === 'fields' ? (
           <div className="cap-panel">
-            <FieldsPanel fields={fields} values={state.values} onChange={setValue} today={today} rev={rev} />
+            <FieldsPanel fields={fields} values={state.values} onChange={setValue} today={today} kind={state.kind} missing={missing} />
             <NotesField value={state.notes} onChange={(notes) => patch({ notes })} />
             <Button variant="secondary" onClick={() => { setPanel(null); setFocusSignal((n) => n + 1); }}>
               {t('done')}
@@ -504,6 +515,9 @@ export function EntryForm({ initial, original, quick }: EntryFormProps) {
     </div>
   );
 }
+
+/** Los campos exigidos que faltan, por su id. */
+const missingOf = (errors: readonly EntryError[]): ReadonlySet<Id> => new Set(errors.flatMap((e) => (e.startsWith('field:') ? [e.slice(6)] : [])));
 
 function NotesField({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   const t = useT('capture');

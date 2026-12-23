@@ -8,6 +8,7 @@
 //   negative_balance). Se calculan por lotes: pocas consultas aunque haya miles de filas.
 import { diffDays, isIsoDate } from '../dates';
 import { DomainError } from '../errors';
+import { looksLikeVoucher, parseVoucher } from '../fiscal/voucher';
 import { assertOpenDates } from '../integrity/period';
 import { MAX_MINOR, Money } from '../money';
 import type { SqlExecutor } from '../ports';
@@ -19,9 +20,11 @@ import {
   type FieldValueRecord,
   type FieldOptionRecord,
   type FieldRecord,
+  type TaxRecord,
+  toTax,
   type WorkspaceRecord,
 } from '../sql/rows';
-import type { Direction, FieldValue, FieldValues, Id, IsoDate, Minor, TxKind, Warning } from '../types';
+import type { Direction, FieldValue, FieldValues, Id, IsoDate, Minor, Tax, TxKind, Warning } from '../types';
 import type { CoreDeps } from '../uow';
 import { accountMoney, type AccountMoney } from './balances';
 import { matchExisting, type ExistingCharge } from './duplicates';
@@ -45,6 +48,7 @@ export interface WorkspaceContext {
   accounts: Map<Id, AccountRecord>;
   fields: Map<Id, FieldRecord>;
   options: Map<Id, FieldOptionRecord>;
+  taxes: Map<Id, Tax>;
   /** Cuentas pedidas que existen pero son de otro espacio. */
   foreignAccounts: Set<Id>;
   /** Última fecha cerrada, o null. */
@@ -52,18 +56,19 @@ export interface WorkspaceContext {
 }
 
 /**
- * UNA consulta (una ida al worker), sea cual sea el tamaño del lote: espacio, cuentas, campos y opciones como
- * JSON. Toda escritura empieza por aquí, así que leerlas por separado eran cuatro viajes por guardado.
+ * UNA consulta (una ida al worker), sea cual sea el tamaño del lote: espacio, cuentas, campos, opciones e impuestos
+ * como JSON. Toda escritura empieza por aquí, así que leerlas por separado eran cuatro viajes por guardado.
  * `not_found` si el espacio no existe. Las columnas son TEXT/INTEGER (sin BLOB ni REAL): JSON las conserva.
  */
 export async function loadWorkspaceContext(tx: SqlExecutor, workspaceId: Id): Promise<WorkspaceContext> {
-  const row = await tx.get<{ workspace: string | null; accounts: string; fields: string; options: string; closed: string | null }>(
+  const row = await tx.get<{ workspace: string | null; accounts: string; fields: string; options: string; taxes: string; closed: string | null }>(
     `SELECT
        (SELECT ${jsonObjectSql('workspaces', 'w')} FROM workspaces w WHERE w.id = :ws) AS workspace,
        (SELECT json_group_array(${jsonObjectSql('accounts', 'a')}) FROM accounts a WHERE a.workspace_id = :ws) AS accounts,
        (SELECT json_group_array(${jsonObjectSql('fields', 'f')}) FROM fields f WHERE f.workspace_id = :ws) AS fields,
        (SELECT json_group_array(${jsonObjectSql('field_options', 'o')})
           FROM field_options o JOIN fields f ON f.id = o.field_id WHERE f.workspace_id = :ws) AS options,
+       (SELECT json_group_array(${jsonObjectSql('taxes', 'x')}) FROM taxes x WHERE x.workspace_id = :ws) AS taxes,
        (SELECT MAX(c.through_date) FROM period_closings c WHERE c.workspace_id = :ws AND c.reopened_at IS NULL) AS closed`,
     { ws: workspaceId },
   );
@@ -72,11 +77,13 @@ export async function loadWorkspaceContext(tx: SqlExecutor, workspaceId: Id): Pr
   const accounts = JSON.parse(row.accounts) as AccountRecord[];
   const fields = JSON.parse(row.fields) as FieldRecord[];
   const options = JSON.parse(row.options) as FieldOptionRecord[];
+  const taxes = JSON.parse(row.taxes) as TaxRecord[];
   return {
     workspace,
     accounts: new Map(accounts.map((a) => [a.id, a])),
     fields: new Map(fields.map((f) => [f.id, f])),
     options: new Map(options.map((o) => [o.id, o])),
+    taxes: new Map(taxes.map((x) => [x.id, toTax(x)])),
     foreignAccounts: new Set(),
     closedThrough: row.closed,
   };
@@ -427,6 +434,61 @@ export async function computeWarnings(tx: SqlExecutor, items: readonly WarnItem[
   return out;
 }
 
+/**
+ * Comprobantes mal escritos o que ya están en otro movimiento. Va a la base (una consulta) solo si algún lado trae
+ * algo que parece un NCF. Un número que recibo se repite solo si es del mismo contacto: dos proveedores pueden tener el
+ * mismo; los que doy yo, no.
+ */
+export async function voucherWarnings(
+  tx: Pick<SqlExecutor, 'all'>,
+  workspaceId: Id,
+  legs: ReadonlyArray<Pick<Leg, 'values' | 'direction'>>,
+  excludeIds: readonly Id[] = [],
+): Promise<Warning[]> {
+  const found = legs.flatMap((leg) =>
+    Object.entries(leg.values).flatMap(([fieldId, v]) => (v.type === 'text' && looksLikeVoucher(v.value) ? [{ leg, fieldId, parsed: parseVoucher(v.value) }] : [])),
+  );
+  if (found.length === 0) return [];
+  const told = new Set<string>(); // las partes de un recibo traen el mismo papel: se avisa una vez
+  const numbers = [...new Set(found.flatMap((f) => (f.parsed.ok ? [f.parsed.value.value] : [])))];
+  const rows = await tx.all<{ field_id: Id; contact_field: Id | null; id: Id | null; seq: number; direction: string; value: string; contact: Id | null }>(
+    `SELECT f.id AS field_id, cf.id AS contact_field, t.id, t.seq, t.direction, v.value_text AS value,
+       (SELECT c.value_option_id FROM transaction_field_values c WHERE c.transaction_id = t.id AND c.field_id = cf.id) AS contact
+     FROM fields f
+     LEFT JOIN fields cf ON cf.workspace_id = f.workspace_id AND cf.role = 'contact'
+     LEFT JOIN transaction_field_values v ON v.field_id = f.id AND v.value_text IN (${placeholders(numbers.length)})
+     LEFT JOIN transactions t ON t.id = v.transaction_id AND t.status = 'active'
+     WHERE f.workspace_id = ? AND f.role = 'reference'`,
+    [...numbers, workspaceId],
+  );
+  const excluded = new Set(excludeIds);
+  const out: Warning[] = [];
+  for (const { leg, fieldId, parsed } of found) {
+    if (!rows.some((r) => r.field_id === fieldId)) continue; // un texto cualquiera, no el campo del comprobante
+    const text = parsed.ok ? parsed.value.value : JSON.stringify(leg.values[fieldId]);
+    if (told.has(text)) continue;
+    told.add(text);
+    if (!parsed.ok) {
+      out.push({ code: 'voucher_invalid', reason: parsed.error.reason, suggestion: parsed.error.suggestion });
+      continue;
+    }
+    const contactOf = (r: { contact_field: Id | null }) => {
+      const v = r.contact_field === null ? undefined : leg.values[r.contact_field];
+      return v?.type === 'list' ? v.optionId : null;
+    };
+    const twin = rows.find(
+      (r) =>
+        r.id !== null &&
+        !excluded.has(r.id) &&
+        r.value === parsed.value.value &&
+        r.direction === leg.direction &&
+        (leg.direction === 'in' || r.contact === null || contactOf(r) === null || r.contact === contactOf(r)),
+    );
+    if (twin) out.push({ code: 'voucher_repeated', transactionId: twin.id!, seq: Number(twin.seq) });
+  }
+  return out;
+}
+
 // ── Borrador → lados (para assertDraft/warnings y para el servicio de movimientos) ───────
 
 /** Lados de un borrador de entrada/salida o de transferencia (sin validar). */
@@ -527,7 +589,7 @@ export function createValidationService(deps: Pick<CoreDeps, 'clock'>): Validati
         [{ legs, previous: editing?.previous ?? [], excludeIds: editing?.ids ?? [] }],
         { today: deps.clock.today() },
       );
-      return warnings ?? [];
+      return [...(warnings ?? []), ...(await voucherWarnings(tx, workspaceId, legs, editing?.ids))];
     },
   };
 }

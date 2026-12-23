@@ -5,7 +5,7 @@ import type { Account, CreateManyDraft, Field, FieldValue, Id, IsoDate, Minor, Q
 import { exprFromMinor } from './amount';
 import { isoToDmy } from './dates';
 import { COL_AMOUNT, COL_DATE, COL_DESCRIPTION, evaluateRow, isRowBlank, optionLabel, resolveChoice, resolveOption, type EvalContext, type GridChoice, type GridColumn, type GridRow, type RowResult } from './grid';
-import { valueFits, type Reading } from './quick';
+import { fitsKind, valueFits, type Reading } from './quick';
 
 export const COL_KIND = 'kind';
 export const COL_ACCOUNT = 'account';
@@ -166,7 +166,9 @@ export function evaluateReviewRow(row: GridRow, index: number, columns: readonly
   }
   if (kind === 'transfer' && cell(COL_DESCRIPTION) === '') cells[COL_DESCRIPTION] = ctx.transferDescription(account?.label ?? '', to?.label ?? '');
 
-  const base = evaluateRow({ id: row.id, cells }, index, columns, ctx);
+  // Lo que el espacio exige se pide solo donde aplica: no a una transferencia ni a un campo del otro tipo.
+  const required = (ctx.required ?? []).filter((id) => kind !== null && kind !== 'transfer' && fields.some((f) => f.id === id && fitsKind(f, kind)));
+  const base = evaluateRow({ id: row.id, cells }, index, columns, { ...ctx, required });
   const order = new Map(columns.map((c, i) => [c.key, i]));
   const all = [...issues, ...base.issues].sort((a, b) => (order.get(a.col) ?? 0) - (order.get(b.col) ?? 0));
   const c = base.capture;

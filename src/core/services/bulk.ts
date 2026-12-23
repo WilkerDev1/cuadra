@@ -13,6 +13,7 @@ import { escapeLike, normalizeSearch } from '../text';
 import type { Direction, FieldValue, FieldValues, Id, IsoDate, Minor, Mutation, TxFilter, TxKind } from '../types';
 import { mutate, readTx, type CoreDeps, type UowCtx } from '../uow';
 import { assertValues, fieldValueEquals, loadWorkspaceContext, normalizeValues, type WorkspaceContext } from './validation';
+import { canonicalVouchers, syncVoucherWrites } from './voucher-store';
 
 /**
  * Por qué un movimiento se queda como está:
@@ -283,11 +284,12 @@ export async function writeValues(ctx: Pick<UowCtx, 'tx' | 'clock' | 'touch'>, w
   ctx.touch('transactions', 'transaction_field_values');
 }
 
-async function save(ctx: UowCtx, workspaceId: Id, plan: Plan, message: string, params: Record<string, unknown>): Promise<void> {
+async function save(ctx: UowCtx, ws: WorkspaceContext, plan: Plan, message: string, params: Record<string, unknown>): Promise<void> {
   if (plan.writes.length === 0) return;
   await writeValues(ctx, plan.writes);
+  await syncVoucherWrites(ctx, ws, plan.writes);
   await ctx.audit.record(ctx.tx, {
-    workspaceId,
+    workspaceId: ws.workspace.id,
     action: 'edit',
     entityType: 'transaction',
     entityId: null,
@@ -329,17 +331,18 @@ function historyValue(json: string | null): FieldValue | null {
 export function createBulkService(deps: CoreDeps): BulkService {
   return {
     async reclassify(input) {
-      const set = normalizeValues(input.set);
+      const asked = normalizeValues(input.set);
       const plan = async (tx: SqlExecutor) => {
         const ws = await loadWorkspaceContext(tx, input.workspaceId);
+        const set = canonicalVouchers(ws, asked);
         assertValues(ws, set);
         const units = await select(tx, deps, input.workspaceId, input.select);
-        return { ws, plan: await planChange(tx, ws, units, () => set, { ...(input.include ? { include: input.include } : {}), checkApplies: true }) };
+        return { ws, set, plan: await planChange(tx, ws, units, () => set, { ...(input.include ? { include: input.include } : {}), checkApplies: true }) };
       };
       if (input.dryRun === true) return { value: (await readTx(deps, plan)).plan.result, warnings: [], auditActionId: null };
       return mutate(deps, input.workspaceId, 'bulk.reclassify', async (ctx) => {
-        const { ws, plan: p } = await plan(ctx.tx);
-        await save(ctx, input.workspaceId, p, MESSAGE.set, { what: describe(ws, set) });
+        const { ws, set, plan: p } = await plan(ctx.tx);
+        await save(ctx, ws, p, MESSAGE.set, { what: describe(ws, set) });
         return p.result;
       });
     },
@@ -375,7 +378,7 @@ export function createBulkService(deps: CoreDeps): BulkService {
         const units = await loadByIds(ctx.tx, workspaceId, [...before.keys()]);
         // Lo conciliado entra: su categoría ya se cambió con este mismo bloque.
         const p = await planChange(ctx.tx, ws, units, (r) => before.get(r.id) ?? {}, { include: ['reconciled'], touchedLater: (r) => later.has(r.id), checkApplies: false });
-        await save(ctx, workspaceId, p, MESSAGE.revert, { reverts: actionId, ...(typeof what === 'string' ? { what } : {}) });
+        await save(ctx, ws, p, MESSAGE.revert, { reverts: actionId, ...(typeof what === 'string' ? { what } : {}) });
         return p.result;
       });
     },

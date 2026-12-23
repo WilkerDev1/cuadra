@@ -4,7 +4,7 @@ import { useParams } from 'react-router';
 import { useT } from '../../i18n';
 import { List, ListItem, PageHeader } from '../../ui';
 import { useAuth } from '../data/auth';
-import { useBottomBar, useSettingsSections } from '../registry/hooks';
+import { useBottomBar } from '../registry/hooks';
 import { hrefOf, resolveTo } from '../registry/links';
 import { useGo } from '../registry/navigation';
 import { useUiStore } from '../state/uiStore';
@@ -18,8 +18,7 @@ export function MorePage() {
   const auth = useAuth();
   const openOverlay = useUiStore((s) => s.openOverlay);
   const ids = useId();
-  const settings = [...useSettingsSections('workspace'), ...useSettingsSections('root')].sort((a, b) => a.order - b.order);
-  const groups = buildMoreGroups(useBottomBar(wsId).overflow, settings);
+  const groups = buildMoreGroups(useBottomBar(wsId).overflow);
   return (
     <div className="more">
       <PageHeader title={t('common.more.title')} />

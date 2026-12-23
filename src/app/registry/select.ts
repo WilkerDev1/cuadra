@@ -58,13 +58,21 @@ export function selectHomeCards(features: readonly FeatureModule[]): HomeCardDef
   return features.flatMap((f) => f.homeCards ?? []).sort(byOrder);
 }
 
+/** Las que la persona pone, quita y ordena: ni la fija ni las que vienen de paso. */
+export const isFreeCard = (c: Pick<HomeCardDef, 'pinned' | 'passing'>): boolean => c.pinned !== true && c.passing !== true;
+
+/** ¿Tiene sentido en un espacio de esta plantilla? */
+export const cardFits = (c: Pick<HomeCardDef, 'in'>, templateId: string | null): boolean => c.in === undefined || c.in.includes(templateId ?? '');
+
 /**
- * Las que el espacio o su plantilla eligieron, en ese orden; si nadie eligió, las visibles por defecto en el suyo. Si de
- * las elegidas no queda ninguna (eran de un módulo apagado o de otra versión), también: Inicio nunca sale vacío.
+ * Primero la fija, luego las de paso y luego las que el espacio o su plantilla eligieron, en ese orden; si nadie eligió,
+ * las visibles por defecto en el suyo. Si de las elegidas no queda ninguna (eran de un módulo apagado o de otra versión),
+ * también: Inicio nunca sale vacío.
  */
 export function pickHomeCards(cards: readonly HomeCardDef[], chosen: readonly string[] | null): HomeCardDef[] {
-  const picked = (chosen ?? []).flatMap((id) => cards.find((c) => c.id === id) ?? []);
-  return picked.length > 0 ? picked : cards.filter((c) => c.defaultVisible);
+  const free = cards.filter(isFreeCard);
+  const picked = (chosen ?? []).flatMap((id) => free.find((c) => c.id === id) ?? []);
+  return [...cards.filter((c) => c.pinned === true), ...cards.filter((c) => c.passing === true), ...(picked.length > 0 ? picked : free.filter((c) => c.defaultVisible))];
 }
 
 export function selectSettingsSections(features: readonly FeatureModule[], scope: Scope): SettingsSectionDef[] {
@@ -127,6 +135,7 @@ export function findRegistryProblems(features: readonly FeatureModule[]): string
   seen('id de acción rápida', features.flatMap((f) => f.quickActions ?? []).map((q) => q.id));
   seen('id de tarjeta de inicio', features.flatMap((f) => f.homeCards ?? []).map((c) => c.id));
   seen('id de sección de ajustes', features.flatMap((f) => f.settingsSections ?? []).map((s) => `${s.scope}:${s.id}`));
+  seen('id de ajuste', features.flatMap((f) => f.settings ?? []).map((d) => d.id));
   seen(
     'ruta',
     features.flatMap((f) => f.routes ?? []).map((r) => `${r.scope}:${r.path}`),
@@ -139,9 +148,11 @@ export function findRegistryProblems(features: readonly FeatureModule[]): string
   }
   seen('orden en el destino', features.flatMap((f) => f.nav ?? []).map((n) => `${n.destination}:${n.order}`));
   if (features.filter((f) => f.lockScreen !== undefined && !f.id.startsWith('_')).length > 1) problems.push('más de una lockScreen');
+  const sections = new Set(features.flatMap((f) => f.settingsSections ?? []).map((s) => s.id));
+  for (const d of features.flatMap((f) => f.settings ?? [])) if (!sections.has(d.section)) problems.push(`ajuste sin pantalla: ${d.id}`);
   for (const f of features) {
     for (const r of f.routes ?? []) {
-      if (r.presentation === 'sheet' && r.scope === 'root') problems.push(`ruta sheet en scope root: ${f.id}/${r.path}`);
+      if ((r.presentation === 'sheet' || r.presentation === 'task') && r.scope === 'root') problems.push(`ruta sheet en scope root: ${f.id}/${r.path}`);
     }
   }
   return problems;

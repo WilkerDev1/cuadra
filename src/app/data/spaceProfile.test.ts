@@ -11,7 +11,7 @@ describe('perfil del espacio', () => {
     for (const id of ['personal', 'despacho', 'organizacion', 'blanco']) expect(of(id).navBar, id).toEqual(DEFAULT_NAV_BAR);
   });
   it('sin plantilla, o con una que ya no viene con la app, el de siempre y sin módulos', () => {
-    for (const id of [null, 'mi_taller']) expect(of(id)).toEqual({ navBar: DEFAULT_NAV_BAR, modules: [], homeCards: null, navOrder: [] });
+    for (const id of [null, 'mi_taller']) expect(of(id)).toEqual({ templateId: id, navBar: DEFAULT_NAV_BAR, modules: [], homeCards: null, navOrder: [] });
   });
   it('cada plantilla trae sus módulos', () => {
     expect(of('negocio').modules).toEqual(['invoices']);

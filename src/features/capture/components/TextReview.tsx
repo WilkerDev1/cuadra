@@ -11,7 +11,7 @@ import type { CreateManyDraft, Id, IsoDate, Minor } from '../../../core';
 import { t as tGlobal, useT } from '../../../i18n';
 import { formatDate, getLocale } from '../../../i18n/format';
 import { AmountText, Button, Chip, Dialog, Field, KIND_ICON, ListRow, Select, formatExpression } from '../../../ui';
-import { useCurrency, useDebounced, useSignedAmount, useToday } from '../hooks';
+import { useCurrency, useDebounced, useRequiredFields, useSignedAmount, useToday } from '../hooks';
 import { exprFromMinor } from '../logic/amount';
 import { isoToDmy } from '../logic/dates';
 import { COL_AMOUNT, COL_DESCRIPTION, ensureTrailingRow, isRowBlank, keepUnsaved, setCell, type GridRow } from '../logic/grid';
@@ -84,6 +84,7 @@ export function TextReview({ reading, initialAccountId, onDone }: TextReviewProp
     today,
     locale,
     minorDigits: currency.minorDigits,
+    required: useRequiredFields(),
     defaults,
     transferDescription: (from: string, to: string) => t('transfer.defaultDescription', { from, to }),
   };

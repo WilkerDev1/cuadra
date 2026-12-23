@@ -1,6 +1,7 @@
 // Cambiar en bloque: varios movimientos, una sola acción de historial, y volver atrás sin pisar lo que se tocó después.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createTestCuadra, type TestCuadra } from '../../test/harness';
+import { seedInvoice } from '../../test/invoices';
 import type { Cuadra } from '../index';
 import type { FieldValue, FieldValues, Id } from '../types';
 import type { BulkChangeResult, BulkSkipReason } from './bulk';
@@ -57,12 +58,7 @@ const payInvoice = async (id: Id) => {
   const at = '2026-06-15T12:00:00.000Z';
   const debt = (await c.debts.create({ workspaceId: ws, side: 'owed', name: 'Ana', initial: { amountMinor: 50_000, date: '2026-06-01' } })).value.id;
   const entryId = (await c.debts.addPayment(debt, { transactionId: id })).value.entry.id;
-  const invoice = h.ids.next();
-  await h.driver.run(
-    `INSERT INTO invoices (id, workspace_id, kind, number, status, issue_date, subtotal_minor, total_minor, issued_at, created_at, updated_at)
-     VALUES (?, ?, 'invoice', 1, 'issued', '2026-06-01', 50000, 50000, ?, ?, ?)`,
-    [invoice, ws, at, at, at],
-  );
+  const invoice = await seedInvoice(h, ws);
   await h.driver.run('INSERT INTO invoice_payments (invoice_id, debt_entry_id, amount_minor, created_at) VALUES (?, ?, 100, ?)', [invoice, entryId, at]);
 };
 

@@ -3,6 +3,7 @@ import { useParams } from 'react-router';
 import { useNav, useQuickActions } from '../registry/hooks';
 import { resolveTo } from '../registry/links';
 import { useGo } from '../registry/navigation';
+import { listClaims } from '../state/listKeys';
 import { useUiStore } from '../state/uiStore';
 import { INITIAL_SHORTCUT_STATE, isTypingTarget, resolveShortcut, type ShortcutState } from './shortcuts';
 
@@ -41,6 +42,8 @@ export function ShortcutsHost() {
         Date.now(),
       );
       state.current = result.state;
+      // Con una fila enfocada, la letra es de la lista (`useListKeys`), no una forma de anotar.
+      if (result.action?.type === 'quick' && listClaims(event.key)) return;
       if (result.consumed) event.preventDefault();
       const action = result.action;
       if (action === null) return;

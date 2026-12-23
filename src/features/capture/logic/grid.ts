@@ -219,7 +219,7 @@ export function completeOption(typed: string, options: readonly FieldOption[]): 
 // ── Fila → CaptureRow ─────────────────────────────────────────────────────────────────
 
 export type CellIssue =
-  | 'date' | 'amount' | 'amount_missing' | 'description' | 'option' | 'number' | 'bool'
+  | 'date' | 'amount' | 'amount_missing' | 'description' | 'option' | 'number' | 'bool' | 'required'
   // Solo en la revisión de lo pegado (logic/review.ts):
   | 'kind' | 'account' | 'to' | 'same' | 'applies';
 
@@ -236,6 +236,8 @@ export interface EvalContext {
   today: IsoDate;
   locale: string;
   minorDigits: number;
+  /** Campos que el espacio exige. */
+  required?: readonly Id[];
 }
 
 const YES = new Set(['si', 's', 'x', '1', 'true', 'yes', 'y', 'verdadero']);
@@ -296,6 +298,7 @@ export function evaluateRow(row: GridRow, index: number, columns: readonly GridC
     const v = fieldValue(col.field, cell(col.key), ctx);
     if (v === 'bad') issues.push({ col: col.key, issue: FIELD_ISSUE[col.field.type] });
     else if (v !== undefined) values[col.field.id] = v;
+    else if (col.field.type !== 'bool' && ctx.required?.includes(col.field.id) === true) issues.push({ col: col.key, issue: 'required' });
   }
 
   const description = resolveDescription(cell(COL_DESCRIPTION), values, fields);

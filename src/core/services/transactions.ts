@@ -10,6 +10,7 @@
 // del esquema llegue como SqlError.
 import type { FillContext, Habit } from '../autofill';
 import { DomainError } from '../errors';
+import { looksLikeVoucher } from '../fiscal/voucher';
 import { batchBalanced } from '../facts';
 import { assertOpenDates, closedThrough } from '../integrity/period';
 import { Money } from '../money';
@@ -18,13 +19,17 @@ import {
   fieldValueToRecord,
   groupFieldValues,
   insertSql,
+  parseTaxes,
   recordValues,
   selectColumns,
+  taxesJsonSql,
   toJson,
   toTransaction,
   type FieldValueRecord,
   type TransactionRecord,
+  type TransactionTaxRecord,
 } from '../sql/rows';
+import { followsRates, readBreakdown, rescaleTaxes, resolveTaxes, sameTaxes, taxInForce, taxRejected, type TaxInput } from '../tax-math';
 import { statementOfRowSql, toStatementMark } from '../sql/statements';
 import { buildSearchText, escapeLike, normalizeSearch } from '../text';
 import type {
@@ -37,6 +42,7 @@ import type {
   IsoDate,
   Minor,
   Mutation,
+  TaxAmount,
   Transaction,
   TxKind,
   Warning,
@@ -65,12 +71,14 @@ import {
   normalizeValues,
   resolveForeignAccounts,
   sumAmountsOrThrow,
+  voucherWarnings,
   workspaceOfAccount,
   type Contribution,
   type Leg,
   type WarnItem,
   type WorkspaceContext,
 } from './validation';
+import { canonicalVouchers, insertVouchers, syncVouchers, vouchersOf } from './voucher-store';
 
 export interface TxDraft {
   accountId: Id;
@@ -80,6 +88,11 @@ export interface TxDraft {
   description: string;
   notes?: string;
   values?: FieldValues;
+  /**
+   * ITBIS que va dentro del monto y retenciones que se le descontaron. Sin montos se calculan con su tasa; con ellos,
+   * el recibo manda (ver core/tax-math). `amountMinor` es siempre lo que se movió de verdad.
+   */
+  taxes?: readonly TaxInput[];
 }
 export interface TransferDraft {
   fromAccountId: Id;
@@ -98,13 +111,23 @@ export interface SplitPartInput {
   /** Lo propio de la parte (su categoría). Se suma a los valores del recibo; null vacía. */
   values?: Record<Id, FieldValue | null>;
   notes?: string;
+  /**
+   * Los impuestos de esta parte sola ([] ninguno). Sin darlos se le reparten los del recibo: los de una tasa se calculan
+   * sobre su monto y la última parte cuadra el centavo, de modo que la suma es la del recibo.
+   */
+  taxes?: readonly TaxInput[];
 }
-/** Una compra que va a varias categorías. `amountMinor` es el total del recibo y las partes lo suman. */
+/** Una compra que va a varias categorías. `amountMinor` es el total del recibo y las partes lo suman; `taxes`, los de las partes que no traen los suyos. */
 export interface SplitDraft extends TxDraft {
   parts: SplitPartInput[];
 }
 export type TxPatch = Partial<Pick<TxDraft, 'kind' | 'amountMinor' | 'date' | 'description' | 'notes'>> & {
   values?: Record<Id, FieldValue | null>; // null = vaciar
+  /**
+   * Los impuestos que quedan ([] los quita). Sin darlos, si cambia el monto se recalculan los que seguían su tasa y se
+   * respetan los escritos a mano.
+   */
+  taxes?: readonly TaxInput[];
 };
 
 /** Un elemento de createMany: movimiento, transferencia o saldo inicial. */
@@ -128,6 +151,17 @@ export interface CreateManyInput {
   audit: { action: 'batch_create' | 'import' | 'demo_seed'; message: string; params?: unknown };
 }
 
+/** Algo ya anotado antes con esa descripción, y cómo fue la última vez. El comprobante no se propone: es de aquel papel. */
+export interface DescriptionSuggestion {
+  description: string;
+  uses: number;
+  kind: 'income' | 'expense';
+  accountId: Id;
+  lastValues: FieldValues;
+  /** Los impuestos que llevó, sin montos: con el nuevo se calculan. */
+  lastTaxes: TaxInput[];
+}
+
 export interface TransactionsService {
   get(id: Id): Promise<Transaction>;
   /** Avisos suaves sin guardar (el formulario los muestra mientras se escribe). */
@@ -138,8 +172,8 @@ export interface TransactionsService {
   setOpening(accountId: Id, input: OpeningInput): Promise<Mutation<Transaction>>;
   /**
    * En transferencias aplica a los dos lados (monto, fecha, descripción, notas, valores). En una compra dividida, fecha,
-   * descripción y tipo van a todas las partes, y notas y valores solo a esta; su monto se cambia con split.
-   * Cambiar de cuenta es `account_change_forbidden`: para eso está `moveToAccount`.
+   * descripción, tipo y comprobante van a todas las partes, y notas, impuestos y los demás valores solo a esta; su monto
+   * se cambia con split. Cambiar de cuenta es `account_change_forbidden`: para eso está `moveToAccount`.
    */
   update(id: Id, patch: TxPatch): Promise<Mutation<Transaction>>;
   /**
@@ -165,7 +199,7 @@ export interface TransactionsService {
     workspaceId: Id,
     prefix: string,
     opts?: { kind?: TxKind; limit?: number },
-  ): Promise<Array<{ description: string; uses: number; lastValues: FieldValues; /** Tipo y cuenta del último uso. */ kind: 'income' | 'expense'; accountId: Id }>>;
+  ): Promise<DescriptionSuggestion[]>;
   /** Los 500 conceptos más usados, con lo último que se hizo con cada uno. */
   habits(workspaceId: Id): Promise<Habit[]>;
   /** Todo lo que pide `autofill` para rellenar un movimiento de este espacio. Se lee una vez y vale para cada tecla. */
@@ -189,9 +223,9 @@ const TX_COLUMNS = selectColumns('transactions');
 
 /** Dos viajes: el movimiento con los que van con él (otro lado o partes), y los valores de todos. */
 export async function loadOne(ex: SqlExecutor, id: Id): Promise<Loaded> {
-  const records = await ex.all<TransactionRecord & { split_group: string | null; mark: string | null }>(
+  const records = await ex.all<TransactionRecord & { split_group: string | null; taxes: string; mark: string | null }>(
     `SELECT ${TX_COLUMNS}, (SELECT g.group_id FROM transaction_groups g WHERE g.transaction_id = transactions.id) AS split_group,
-       ${statementOfRowSql('transactions')} AS mark
+       ${taxesJsonSql('transactions.id')} AS taxes, ${statementOfRowSql('transactions')} AS mark
      FROM transactions WHERE id IN (${kinSql(':id')}) ORDER BY account_id, seq`,
     { id },
   );
@@ -207,10 +241,10 @@ export async function loadOne(ex: SqlExecutor, id: Id): Promise<Loaded> {
   const cp = (r: TransactionRecord) => ({ accountId: r.account_id, transactionId: r.id, seq: Number(r.seq) });
   if (record.transfer_group_id !== null) {
     const pair = records.find((r) => r.id !== id);
-    const tx = toTransaction(record, values.get(id) ?? {}, pair ? cp(pair) : null, toStatementMark(record.mark));
-    return { tx, other: pair ? { tx: toTransaction(pair, values.get(pair.id) ?? {}, cp(record), toStatementMark(pair.mark)) } : null, receipt: null };
+    const tx = toTransaction(record, values.get(id) ?? {}, pair ? cp(pair) : null, [], toStatementMark(record.mark));
+    return { tx, other: pair ? { tx: toTransaction(pair, values.get(pair.id) ?? {}, cp(record), [], toStatementMark(pair.mark)) } : null, receipt: null };
   }
-  const members = records.map((r) => toTransaction(r, values.get(r.id) ?? {}, null, toStatementMark(r.mark)));
+  const members = records.map((r) => toTransaction(r, values.get(r.id) ?? {}, null, parseTaxes(r.taxes), toStatementMark(r.mark)));
   return {
     tx: members.find((m) => m.id === id)!,
     other: null,
@@ -260,6 +294,8 @@ export interface PendingRow extends Leg {
   transferGroupId: Id | null;
   status: 'active' | 'voided';
   voidReason: string | null;
+  /** Ya calculados: los pone assertItems, que es quien tiene las tasas del espacio. */
+  taxes: TaxAmount[];
 }
 
 /** Elemento normalizado: 1 fila (entrada/salida/saldo inicial) o 2 (transferencia, out primero). */
@@ -267,17 +303,19 @@ interface PendingItem {
   type: 'tx' | 'transfer' | 'opening';
   rows: PendingRow[];
   rawValues: Record<Id, FieldValue | null>;
+  taxInputs: readonly TaxInput[];
 }
 
 function normalizeItem(draft: CreateManyDraft | TxDraft | TransferDraft, ids: UowCtx['ids']): PendingItem {
   const rawValues = normalizeValues('values' in draft ? draft.values : undefined);
-  const base = { status: 'active' as const, voidReason: null };
+  const base = { status: 'active' as const, voidReason: null, taxes: [] };
   if ('fromAccountId' in draft) {
     const groupId = ids.next();
     const [out, inn] = draftLegs(draft) as [Leg, Leg];
     return {
       type: 'transfer',
       rawValues,
+      taxInputs: [],
       rows: [
         { ...out, ...base, id: ids.next(), transferGroupId: groupId },
         { ...inn, ...base, id: ids.next(), transferGroupId: groupId },
@@ -289,6 +327,7 @@ function normalizeItem(draft: CreateManyDraft | TxDraft | TransferDraft, ids: Uo
     return {
       type: 'opening',
       rawValues,
+      taxInputs: [],
       rows: [
         {
           accountId: draft.accountId,
@@ -310,10 +349,10 @@ function normalizeItem(draft: CreateManyDraft | TxDraft | TransferDraft, ids: Uo
     throw new DomainError('kind_change_forbidden', { kind: (draft as { kind: unknown }).kind });
   }
   const [leg] = draftLegs(draft) as [Leg];
-  return { type: 'tx', rawValues, rows: [{ ...leg, ...base, id: ids.next(), transferGroupId: null }] };
+  return { type: 'tx', rawValues, taxInputs: draft.taxes ?? [], rows: [{ ...leg, ...base, id: ids.next(), transferGroupId: null }] };
 }
 
-/** Validación dura de todos los elementos en memoria (más una consulta para saldos iniciales). */
+/** Validación dura de todos los elementos en memoria (más una consulta para saldos iniciales) y cálculo de sus impuestos. */
 async function assertItems(tx: SqlExecutor, ctx: WorkspaceContext, items: readonly PendingItem[], opts: { inherited?: boolean } = {}): Promise<void> {
   await resolveForeignAccounts(tx, ctx, items.flatMap((it) => it.rows.map((r) => r.accountId)));
   const openingAccounts = new Set<Id>();
@@ -330,6 +369,8 @@ async function assertItems(tx: SqlExecutor, ctx: WorkspaceContext, items: readon
       }
       for (const row of it.rows) {
         assertLeg(ctx, row, { isNew: true, rawValues: it.rawValues, ...(opts.inherited === true ? { previousValues: row.values } : {}) });
+        row.values = canonicalVouchers(ctx, row.values);
+        row.taxes = resolveTaxes({ ...row, taxes: it.taxInputs }, ctx.taxes);
       }
     } catch (error) {
       if (error instanceof DomainError && items.length > 1) throw new DomainError(error.code, { ...error.details, index });
@@ -350,6 +391,8 @@ async function assertItems(tx: SqlExecutor, ctx: WorkspaceContext, items: readon
   await assertWorkspaceCapacity(tx, ctx.workspace.id, sumAmountsOrThrow(items.flatMap((it) => it.rows.map((r) => r.amountMinor))));
 }
 
+const taxToRecord = (transactionId: Id, x: TaxAmount): TransactionTaxRecord => ({ transaction_id: transactionId, tax_id: x.taxId, base_minor: x.baseMinor, amount_minor: x.amountMinor });
+
 /**
  * Inserta las filas. El trigger tx_seq_reserved exige que cada INSERT lleve seq = next_seq − 1 de su cuenta,
  * así que cada fila sigue siendo «reservar (UPDATE next_seq + 1) y luego insertar», en ese orden. Pero los
@@ -358,12 +401,14 @@ async function assertItems(tx: SqlExecutor, ctx: WorkspaceContext, items: readon
  * Si algo no cuadra, el trigger aborta y la transacción entera se deshace. Devuelve los registros.
  */
 export async function insertRows(
-  uow: Pick<UowCtx, 'tx' | 'clock' | 'touch'>,
+  uow: Pick<UowCtx, 'tx' | 'clock' | 'touch' | 'ids'>,
   workspace: WorkspaceContext,
   rows: readonly PendingRow[],
   batchId: Id | null,
   /** Sentencias que deben ir antes en el mismo viaje (el INSERT del lote, al que apuntan las filas). */
   before: readonly SqlStep[] = [],
+  /** El papel de un recibo dividido es uno para todas sus partes: `shared` si nace ahora, `later` si ya existe y lo enlaza quien llama. */
+  vouchers: 'each' | 'shared' | 'later' = 'each',
 ): Promise<TransactionRecord[]> {
   const workspaceId = workspace.workspace.id;
   const now = uow.clock.now().toISOString();
@@ -385,6 +430,7 @@ export async function insertRows(
   }
   const records: TransactionRecord[] = [];
   const values: FieldValueRecord[] = [];
+  const taxes: TransactionTaxRecord[] = [];
   const steps: SqlStep[] = [...before];
   const reserve = 'UPDATE accounts SET next_seq = next_seq + 1 WHERE id = ?';
   const insert = insertSql('transactions');
@@ -416,6 +462,7 @@ export async function insertRows(
     steps.push({ sql: reserve, params: [row.accountId] }, { sql: insert, params: recordValues('transactions', record) });
     records.push(record);
     for (const [fieldId, v] of Object.entries(row.values)) values.push(fieldValueToRecord(row.id, fieldId, v));
+    for (const x of row.taxes) taxes.push(taxToRecord(row.id, x));
   }
   const { changes } = await runSeries(uow.tx, steps);
   // Cada reserva debe tocar exactamente su cuenta (si no, el trigger ya habría abortado el INSERT). Y el
@@ -434,12 +481,17 @@ export async function insertRows(
     );
     uow.touch('transaction_field_values');
   }
+  if (taxes.length > 0) {
+    await uow.tx.runMany(insertSql('transaction_taxes'), taxes.map((x) => recordValues('transaction_taxes', x)));
+    uow.touch('transaction_taxes');
+  }
   uow.touch('transactions', 'accounts');
+  if (vouchers !== 'later') await insertVouchers(uow, workspaceId, vouchersOf(workspace, rows), { shared: vouchers === 'shared' });
   return records;
 }
 
 /** Instantánea para la línea '*' del historial al crear. */
-export function snapshot(r: TransactionRecord, values: FieldValues): Record<string, unknown> {
+export function snapshot(r: TransactionRecord, { values, taxes }: Pick<PendingRow, 'values' | 'taxes'>): Record<string, unknown> {
   return {
     accountId: r.account_id,
     seq: Number(r.seq),
@@ -451,13 +503,15 @@ export function snapshot(r: TransactionRecord, values: FieldValues): Record<stri
     notes: r.notes,
     status: r.status,
     values,
+    ...(taxes.length > 0 ? { taxes } : {}),
   };
 }
 
 export function toTransactions(records: readonly TransactionRecord[], rows: readonly PendingRow[]): Transaction[] {
   return records.map((r, i) => {
     const other = r.transfer_group_id === null ? undefined : records.find((o) => o.transfer_group_id === r.transfer_group_id && o.id !== r.id);
-    return toTransaction(r, rows[i]!.values, other ? { accountId: other.account_id, transactionId: other.id, seq: Number(other.seq) } : null);
+    const { values, taxes } = rows[i]!;
+    return toTransaction(r, values, other ? { accountId: other.account_id, transactionId: other.id, seq: Number(other.seq) } : null, taxes);
   });
 }
 
@@ -479,20 +533,20 @@ export async function insertMovements(
   ctx: UowCtx,
   ws: WorkspaceContext,
   drafts: ReadonlyArray<TxDraft | TransferDraft | CreateManyDraft>,
-  /** inherited: son copia de otros, así que pueden llevar una opción o un campo que ya está desactivado. */
+  /** inherited: son copia de otros, así que pueden llevar una opción o un campo que ya está desactivado, y su comprobante ya existe. */
   opts: { inherited?: boolean } = {},
 ): Promise<InsertedMovements> {
   const items = drafts.map((d) => normalizeItem(d, ctx.ids));
   await assertItems(ctx.tx, ws, items, opts);
   const warnings = await computeWarnings(ctx.tx, items.map((it) => ({ legs: it.rows })), { today: ctx.clock.today() });
-  for (const w of warnings.flat()) ctx.warn(w);
+  for (const w of [...warnings.flat(), ...(await voucherWarnings(ctx.tx, ws.workspace.id, items.flatMap((it) => it.rows)))]) ctx.warn(w);
   const rows = items.flatMap((it) => it.rows);
-  const records = await insertRows(ctx, ws, rows, null);
+  const records = await insertRows(ctx, ws, rows, null, [], opts.inherited === true ? 'later' : 'each');
   const created = toTransactions(records, rows);
   let at = 0;
   return {
     items: items.map((it) => created.slice(at, (at += it.rows.length))),
-    changes: records.map((r, i) => ({ entityId: r.id, path: '*', new: snapshot(r, rows[i]!.values) })),
+    changes: records.map((r, i) => ({ entityId: r.id, path: '*', new: snapshot(r, rows[i]!) })),
   };
 }
 
@@ -658,6 +712,21 @@ export async function writeEdits(
     }
     uow.touch('transaction_field_values');
   }
+  const kept = new Set(after.taxes.map((x) => x.taxId));
+  for (const { taxId } of before.taxes) {
+    if (kept.has(taxId)) continue;
+    await uow.tx.run('DELETE FROM transaction_taxes WHERE transaction_id = ? AND tax_id = ?', [after.id, taxId]);
+    uow.touch('transaction_taxes');
+  }
+  for (const x of after.taxes) {
+    const old = before.taxes.find((b) => b.taxId === x.taxId);
+    if (old?.baseMinor === x.baseMinor && old.amountMinor === x.amountMinor) continue;
+    await uow.tx.run(
+      `${insertSql('transaction_taxes')} ON CONFLICT (transaction_id, tax_id) DO UPDATE SET base_minor = excluded.base_minor, amount_minor = excluded.amount_minor`,
+      recordValues('transaction_taxes', taxToRecord(after.id, x)),
+    );
+    uow.touch('transaction_taxes');
+  }
   uow.touch('transactions');
 }
 
@@ -687,10 +756,20 @@ const cleanReason = (reason: unknown): string | null => {
 
 /** ¿Cambia algo de lo que depende otra cosa? El concepto, las notas y los campos, no. */
 const movesLinks = (b: Transaction, a: Transaction): boolean =>
-  b.amountMinor !== a.amountMinor || b.date !== a.date || b.direction !== a.direction || b.status !== a.status;
+  b.amountMinor !== a.amountMinor || b.date !== a.date || b.direction !== a.direction || b.status !== a.status || !sameTaxes(b.taxes, a.taxes);
 
 export function auditParams(t: Transaction, extra: Record<string, unknown> = {}): Record<string, unknown> {
   return { seq: t.seq, kind: t.kind, amountMinor: t.amountMinor, description: t.description, date: t.date, ...extra };
+}
+
+/** Los impuestos de un movimiento, pedidos otra vez para otra fecha: con su tasa de ese día, o tal cual si eran a mano. */
+function taxesAt(t: Pick<Transaction, 'amountMinor' | 'taxes'>, ws: WorkspaceContext, date: IsoDate): TaxInput[] {
+  const calculated = followsRates(t.amountMinor, t.taxes, ws.taxes);
+  return t.taxes.flatMap((x): TaxInput[] => {
+    const taxId = taxInForce(ws.taxes, x.taxId, date);
+    if (taxId === null) return [];
+    return [calculated || taxId !== x.taxId ? { taxId } : { ...x }];
+  });
 }
 
 // ── Servicio ─────────────────────────────────────────────────────────────────────────
@@ -739,7 +818,9 @@ export function createTransactionsService(deps: CoreDeps): TransactionsService {
       if (moved.length === 0) return loaded.tx;
       // Corregir el concepto o la categoría no mueve nada de lo enlazado: ahí no hace falta ni mirarlo.
       const links = befores.some((b, i) => movesLinks(b, afters[i]!)) ? await linksOf(ctx.tx, befores.map((b) => b.id)) : new Map<Id, MovementLinks>();
-      const effects = rulesFor(links, befores.map((before, i) => ({ before, after: afters[i]! })), ws.closedThrough);
+      // Lo retenido también salda la deuda: la guarda necesita cuánto era y cuánto es.
+      const state = (t: Transaction) => ({ ...t, withheldMinor: readBreakdown(t.amountMinor, t.taxes, ws.taxes).withheldMinor });
+      const effects = rulesFor(links, befores.map((before, i) => ({ before: state(before), after: state(afters[i]!) })), ws.closedThrough);
       const grown =
         sumAmountsOrThrow(afters.map((a) => a.amountMinor)) - sumAmountsOrThrow(befores.map((b) => b.amountMinor));
       await assertWorkspaceCapacity(ctx.tx, workspaceId, grown);
@@ -757,9 +838,11 @@ export function createTransactionsService(deps: CoreDeps): TransactionsService {
         duplicates: verb !== 'void', // al restaurar, puede que mientras tanto se anotara otra vez
       });
       for (const w of warnings) ctx.warn(w);
+      if (verb === 'edit') for (const w of await voucherWarnings(ctx.tx, workspaceId, afters, befores.map((b) => b.id))) ctx.warn(w);
 
       const touched = new Set(moved.map((c) => c.entityId));
       for (const [i, b] of befores.entries()) if (touched.has(b.id)) await writeEdits(ctx, b, afters[i]!, now);
+      if (verb === 'edit') await syncVouchers(ctx, ws, befores, afters);
       const changes = [...moved, ...(await applyEffects(ctx, effects))];
       const target = auditTarget(loaded);
       // Cambiar la categoría de una parte es cosa de esa parte; lo demás le pasa a la compra entera.
@@ -851,10 +934,19 @@ export function createTransactionsService(deps: CoreDeps): TransactionsService {
         if (p.amountMinor !== undefined && p.amountMinor !== l.tx.amountMinor && isDivided(l)) {
           throw new DomainError('split_mismatch', { reason: 'part', id });
         }
+        const asked = canonicalVouchers(ws, normalizeValues(p.values));
+        // El papel es del recibo entero: en una compra dividida se corrige en todas sus partes.
+        const shared = Object.fromEntries(Object.entries(asked).filter(([fieldId]) => ws.fields.get(fieldId)?.role === 'reference'));
+        // Al quitar los impuestos con el cambio de tipo, se quitan de la compra entera.
+        const stripped = kind !== l.tx.kind && p.taxes?.length === 0;
+        if (p.taxes !== undefined && p.taxes.length > 0 && l.tx.kind !== 'income' && l.tx.kind !== 'expense') throw taxRejected('movement', { id });
+        // El impuesto de una venta no es el de una compra: al cambiar el sentido, la persona dice cuál va.
+        const held = kind === l.tx.kind || stripped ? undefined : legsOf(l).find((b) => b.taxes.length > 0 && (b.id !== id || p.taxes === undefined));
+        if (held) throw taxRejected('direction', { id: held.id, taxIds: held.taxes.map((x) => x.taxId) });
         const afters = legsOf(l).map((b) => {
           // De un recibo, las notas y los valores son de cada parte; en una transferencia, de los dos lados.
           const own = l.receipt === null || b.id === id;
-          const rawValues = own ? normalizeValues(p.values) : {};
+          const rawValues = own ? asked : shared;
           const values: FieldValues = { ...b.values };
           for (const [fieldId, v] of Object.entries(rawValues)) {
             if (v === null) delete values[fieldId];
@@ -873,6 +965,10 @@ export function createTransactionsService(deps: CoreDeps): TransactionsService {
             updatedAt: now,
           };
           assertLeg(ws, asLeg(after), { isNew: false, previousValues: b.values, rawValues });
+          after.taxes =
+            stripped || (own && p.taxes !== undefined)
+              ? resolveTaxes({ ...after, taxes: p.taxes!, keep: new Set(b.taxes.map((x) => x.taxId)) }, ws.taxes)
+              : rescaleTaxes(b.amountMinor, after.amountMinor, b.taxes, ws.taxes);
           return after;
         });
         return { afters };
@@ -960,7 +1056,7 @@ export function createTransactionsService(deps: CoreDeps): TransactionsService {
         const created = inserted.items[0]!;
         const twin = (b: Transaction) => created.find((t) => t.direction === b.direction)!;
         const inherited = await inheritLinks(ctx, befores.map((b) => ({ from: b.id, to: twin(b).id, links: links.get(b.id) ?? NO_LINKS })));
-        const moved = twin(tx);
+        const moved = { ...twin(tx), taxes: tx.taxes };
         await ctx.audit.record(ctx.tx, {
           workspaceId,
           action: 'edit',
@@ -984,9 +1080,12 @@ export function createTransactionsService(deps: CoreDeps): TransactionsService {
         const current = (v: FieldValue): FieldValue => (v.type === 'list' ? { ...v, optionId: ws.options.get(v.optionId)?.merged_into_id ?? v.optionId } : v);
         const usable = (all: FieldValues): FieldValues =>
           Object.fromEntries(
-            Object.entries(all).map(([fieldId, v]): [Id, FieldValue] => [fieldId, current(v)]).filter(
-              ([fieldId, v]) => ws.fields.get(fieldId)?.deactivated_at === null && (v.type !== 'list' || ws.options.get(v.optionId)?.deactivated_at === null),
-            ),
+            Object.entries(all).map(([fieldId, v]): [Id, FieldValue] => [fieldId, current(v)]).filter(([fieldId, v]) => {
+              const field = ws.fields.get(fieldId);
+              if (field?.deactivated_at !== null || (v.type === 'list' && ws.options.get(v.optionId)?.deactivated_at !== null)) return false;
+              // El comprobante es de aquel papel: repetirlo sería declararlo dos veces.
+              return !(v.type === 'text' && field.role === 'reference' && looksLikeVoucher(v.value));
+            }),
           );
         const values = usable(l.tx.values);
         const date = opts.date ?? deps.clock.today();
@@ -996,12 +1095,23 @@ export function createTransactionsService(deps: CoreDeps): TransactionsService {
           const inn = l.tx.direction === 'in' ? l.tx : l.other!.tx;
           return { fromAccountId: out.accountId, toAccountId: inn.accountId, ...common } satisfies TransferDraft;
         }
+        const withTaxes = (taxes: TaxInput[]) => (taxes.length > 0 ? { taxes } : {});
         const single = { accountId: l.tx.accountId, kind: l.tx.kind as 'income' | 'expense', ...common } satisfies TxDraft;
-        if (!isDivided(l)) return single;
-        const parts = livePartsOf(l.receipt!.members).map((m) => ({ amountMinor: m.amountMinor, notes: m.notes, values: usable(m.values) }));
+        if (!isDivided(l)) return { ...single, ...withTaxes(taxesAt(l.tx, ws, date)) };
+        const live = livePartsOf(l.receipt!.members);
+        const parts = live.map((m) => ({ amountMinor: m.amountMinor, notes: m.notes, values: usable(m.values), taxes: taxesAt(m, ws, date) }));
         const [first, ...rest] = parts.map((p) => p.values);
         const shared = Object.fromEntries(Object.entries(first!).filter(([fieldId, v]) => rest.every((o) => fieldValueEquals(o[fieldId], v))));
-        return { ...single, amountMinor: sumAmountsOrThrow(parts.map((p) => p.amountMinor)), notes: '', values: shared, parts } satisfies SplitDraft;
+        // Si todas llevan los mismos, son los del recibo: se reparten al guardar y suman lo que él dice.
+        const same = parts.every((p) => JSON.stringify(p.taxes) === JSON.stringify(parts[0]!.taxes)) && parts[0]!.taxes.every((x) => x.amountMinor === undefined && x.baseMinor === undefined);
+        return {
+          ...single,
+          amountMinor: sumAmountsOrThrow(parts.map((p) => p.amountMinor)),
+          notes: '',
+          values: shared,
+          ...(same ? withTaxes(parts[0]!.taxes) : {}),
+          parts: same ? parts.map(({ taxes: _own, ...p }) => p) : parts,
+        } satisfies SplitDraft;
       });
     },
 
@@ -1017,8 +1127,8 @@ export function createTransactionsService(deps: CoreDeps): TransactionsService {
       const kinds: TxKind[] = opts.kind ? [opts.kind] : ['income', 'expense'];
       const pattern = `${escapeLike(normalizeSearch(prefix))}%`;
       return readTx(deps, async (tx) => {
-        const rows = await tx.all<{ id: string; description: string; uses: number; kind: 'income' | 'expense'; account_id: string }>(
-          `SELECT id, description, uses, kind, account_id FROM (
+        const rows = await tx.all<{ id: string; description: string; uses: number; kind: 'income' | 'expense'; account_id: string; taxes: string }>(
+          `SELECT s.id, s.description, s.uses, s.kind, s.account_id, ${taxesJsonSql('s.id')} AS taxes FROM (
              SELECT t.id, t.description, t.date, t.recorded_at, t.kind, t.account_id,
                COUNT(*) OVER (PARTITION BY lower(t.description)) AS uses,
                ROW_NUMBER() OVER (PARTITION BY lower(t.description)
@@ -1027,15 +1137,22 @@ export function createTransactionsService(deps: CoreDeps): TransactionsService {
              WHERE t.workspace_id = ? AND t.status = 'active' AND ${receiptHeadSql('t')}
                AND t.kind IN (${kinds.map(() => '?').join(', ')})
                AND t.search_text LIKE ? ESCAPE '\\'
-           ) WHERE rn = 1
-           ORDER BY uses DESC, date DESC, recorded_at DESC
+           ) s WHERE s.rn = 1
+           ORDER BY s.uses DESC, s.date DESC, s.recorded_at DESC
            LIMIT ?`,
           [workspaceId, ...kinds, pattern, limit],
         );
         if (rows.length === 0) return [];
         const ids = rows.map((r) => r.id);
         const values = await lastValuesOf(tx, ids);
-        return rows.map((r) => ({ description: r.description, uses: Number(r.uses), lastValues: values.get(r.id) ?? {}, kind: r.kind, accountId: r.account_id }));
+        return rows.map((r) => ({
+          description: r.description,
+          uses: Number(r.uses),
+          kind: r.kind,
+          accountId: r.account_id,
+          lastValues: values.get(r.id) ?? {},
+          lastTaxes: parseTaxes(r.taxes).map(({ taxId }) => ({ taxId })),
+        }));
       });
     },
 

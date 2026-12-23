@@ -1,0 +1,141 @@
+// Teclado de una lista: `J` `K` bajan y suben, `X` marca, Mayús `J` `K` extienden, `Ctrl A` marca todo, `C` `P` `D` `A`
+// actúan sobre la fila o lo marcado y `F2` edita en el sitio. Necesita `data-row={id}` en cada fila y `ref` en el
+// contenedor. Lo que la lista ofrece sale solo en la hoja de atajos («?»).
+//
+//   const keys = useListKeys({ rows: ids, selection, actions: { c: (ids) => … }, scrollTo: (i) => v.scrollToIndex(i) });
+//   <div ref={keys.ref} {...selection.listProps}>…</div>
+import { useEffect, useRef, type RefObject } from 'react';
+import { listClaims, resolveListKey, useListKeysStore, type ListActionKey } from './listKeys';
+import { isTypingTarget } from './typing';
+import { useUiStore } from './uiStore';
+import type { Selection } from './useSelection';
+
+export { listClaims };
+
+export interface ListKeysOptions {
+  /** Los `id` de las filas, en su orden. */
+  rows: readonly string[];
+  selection?: Selection;
+  /** Reciben lo marcado o, si no hay nada, la fila enfocada. */
+  actions?: Partial<Record<ListActionKey, (ids: readonly string[]) => void>>;
+  /** Editar en el sitio. Sin decirlo, `F2` abre el primer `EditableValue` de la fila. */
+  onEdit?: (id: string) => void;
+  /** Con la ficha abierta al lado, `J` y `K` la van cambiando: `go(ficha(id), { replace: true })`. */
+  onMove?: (id: string) => void;
+  /** Lista virtualizada: trae la fila a la pantalla antes de enfocarla. */
+  scrollTo?: (index: number) => void;
+}
+
+const FOCUSABLE = 'a[href], button:not([data-mark]), [tabindex="0"]';
+
+export function useListKeys<E extends HTMLElement = HTMLDivElement>(options: ListKeysOptions): { ref: RefObject<E | null> } {
+  const ref = useRef<E>(null);
+  const now = useRef(options);
+  now.current = options;
+  /** La última fila enfocada: `J` sigue desde ahí aunque el foco esté en otra parte. */
+  const last = useRef<string | null>(null);
+
+  const marks = options.selection !== undefined;
+  const actionKeys = (['c', 'p', 'd', 'a'] as const).filter((k) => options.actions?.[k] !== undefined).join('');
+
+  useEffect(() => {
+    const rowEl = (id: string) => ref.current?.querySelector<HTMLElement>(`[data-row="${CSS.escape(id)}"]`) ?? null;
+    const focused = (): string | null => {
+      const row = document.activeElement?.closest<HTMLElement>('[data-row]');
+      return row != null && ref.current?.contains(row) === true ? (row.dataset['row'] ?? null) : null;
+    };
+    let frame = 0;
+    const focusRow = (id: string, index: number) => {
+      cancelAnimationFrame(frame);
+      last.current = id;
+      const attempt = (tries: number) => {
+        const el = rowEl(id);
+        const target = el?.matches(FOCUSABLE) === true ? el : el?.querySelector<HTMLElement>(FOCUSABLE);
+        if (target != null) {
+          target.focus({ preventScroll: true });
+          el?.scrollIntoView({ block: 'nearest' });
+          return;
+        }
+        if (tries === 0) return;
+        now.current.scrollTo?.(index);
+        frame = requestAnimationFrame(() => attempt(tries - 1));
+      };
+      attempt(20);
+    };
+    const aim = (): readonly string[] => {
+      const { selection } = now.current;
+      if (selection !== undefined && selection.count > 0) return selection.ids;
+      const id = focused();
+      return id === null ? [] : [id];
+    };
+    const shown = { marks, edits: true, actions: new Set([...actionKeys] as ListActionKey[]) };
+    const claims = (key: string) => shown.actions.has(key as ListActionKey) && aim().length > 0;
+    useListKeysStore.setState({ shown, claims });
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || document.documentElement.dataset['locked'] === 'true') return;
+      const id = focused();
+      // Ctrl A con el foco en otra parte (un informe al lado) selecciona su texto, como siempre.
+      const near = id !== null || document.activeElement === document.body || ref.current?.contains(document.activeElement) === true;
+      if ((e.ctrlKey || e.metaKey) && !near) return;
+      const command = resolveListKey(
+        {
+          key: e.key, ctrlKey: e.ctrlKey, metaKey: e.metaKey, altKey: e.altKey, shiftKey: e.shiftKey, repeat: e.repeat,
+          typing: isTypingTarget(e.target as HTMLElement | null),
+          modalOpen: document.querySelector('dialog:modal') !== null,
+        },
+        { ...shown, aimed: aim().length > 0, singleKey: useUiStore.getState().singleKeyShortcuts },
+      );
+      if (command === null) return;
+      const { rows, selection, actions, onEdit, onMove } = now.current;
+      if (command.type === 'move') {
+        const from = rows.indexOf(id ?? last.current ?? '');
+        const index = from < 0 ? firstVisible(rows, rowEl) : Math.min(rows.length - 1, Math.max(0, from + command.by));
+        const next = rows[index];
+        if (next === undefined) return;
+        e.preventDefault();
+        if (command.extend && selection !== undefined) {
+          const here = rows[from];
+          if (!selection.active && here !== undefined) selection.toggle(here);
+          selection.extend(next);
+        }
+        focusRow(next, index);
+        if (from !== index && !command.extend) onMove?.(next);
+        return;
+      }
+      e.preventDefault();
+      if (command.type === 'markAll') selection?.toggleAll();
+      else if (command.type === 'mark') {
+        const target = id ?? last.current;
+        if (target !== null) selection?.toggle(target);
+      } else if (command.type === 'act') actions?.[command.key]?.(aim());
+      else {
+        const target = id ?? last.current;
+        if (target === null) return;
+        if (onEdit !== undefined) onEdit(target);
+        else rowEl(target)?.querySelector<HTMLElement>('[data-editable]')?.click();
+      }
+    };
+    // En `window`: el marco escucha en `document` y va antes (la segunda tecla de `G` es suya).
+    window.addEventListener('keydown', onKeyDown);
+    const onFocus = () => {
+      last.current = focused() ?? last.current;
+    };
+    const el = ref.current;
+    el?.addEventListener('focusin', onFocus);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener('keydown', onKeyDown);
+      el?.removeEventListener('focusin', onFocus);
+      if (useListKeysStore.getState().claims === claims) useListKeysStore.setState({ shown: null, claims: () => false });
+    };
+  }, [marks, actionKeys]);
+
+  return { ref };
+}
+
+/** La primera fila que se ve, para empezar a moverse desde lo que se está mirando. */
+function firstVisible(rows: readonly string[], rowEl: (id: string) => HTMLElement | null): number {
+  const index = rows.findIndex((id) => (rowEl(id)?.getBoundingClientRect().top ?? -1) >= 0);
+  return Math.max(0, index);
+}
