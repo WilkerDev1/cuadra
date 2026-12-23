@@ -79,7 +79,7 @@ export function TemplateImport() {
   return (
     <Card as="section" aria-labelledby={`${ids}-h`} className="bk-card">
       <h2 id={`${ids}-h`} className="bk-h2">
-        {t('backup.tpl.import')}
+        {t('backup.tpl.importTitle')}
       </h2>
       <input
         ref={picker}
