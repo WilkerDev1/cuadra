@@ -30,6 +30,7 @@ for (const size of sizes) for (const scheme of schemes) {
       routes.push(`/e/${w}/${r}`);
     }
   }
+  if (ids.personal) for (const r of ['por-venir/suscripciones', 'por-venir/suscripciones/nueva', 'personas/sanes', 'personas/sanes/nuevo', 'resumen/hormiga', 'hasta-cobrar', 'partir', 'ajustes/uso']) routes.push(`/e/${ids.personal}/${r}`);
   if (extra.tx) routes.push(`/e/${ws}/movimientos/${extra.tx}`);
   if (extra.acc) routes.push(`/e/${ws}/cuentas/${extra.acc}`);
   if (extra.field) routes.push(`/e/${ws}/ajustes/campos/${extra.field}`);

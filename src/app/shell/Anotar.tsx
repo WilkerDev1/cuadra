@@ -30,7 +30,7 @@ function useScrollingDown(enabled: boolean): boolean {
 }
 
 /**
- * «Anotar»: tocar abre Nuevo con el último tipo usado; mantener pulsado, clic derecho, flecha arriba o la tecla `n`
+ * «Anotar»: tocar abre Nuevo con el último tipo usado o el que elija el espacio; mantener pulsado, clic derecho, flecha arriba o la tecla `n`
  * abren las demás formas de anotar. `float` flota en el móvil y se queda en el icono al bajar; `rail` va en el riel.
  */
 export function Anotar({ variant, extended = true, wsId: given }: { variant: 'float' | 'rail'; extended?: boolean; wsId?: string }) {
@@ -40,7 +40,7 @@ export function Anotar({ variant, extended = true, wsId: given }: { variant: 'fl
   const wsId = given ?? routeId;
   const actions = useQuickActions();
   // En las páginas de la raíz no hay espacio en la ruta: se consulta con el que da el marco.
-  const { data: lastKind } = useCuadraQuery({ ...queryDefs.workspaceSetting(wsId ?? '', 'capture.lastKind'), enabled: wsId !== undefined });
+  const { data: defaults } = useCuadraQuery({ ...queryDefs.captureDefaults(wsId ?? ''), enabled: wsId !== undefined });
   const overlay = useUiStore((s) => s.overlay);
   const closeOverlay = useUiStore((s) => s.closeOverlay);
   const box = useRef<HTMLDivElement>(null);
@@ -55,7 +55,7 @@ export function Anotar({ variant, extended = true, wsId: given }: { variant: 'fl
   }, [overlay, closeOverlay]);
 
   if (actions.length === 0 || wsId === undefined) return null;
-  const main = pickDefaultAction(actions, lastKind);
+  const main = pickDefaultAction(actions, defaults?.kind);
   const open = (to: string) => go(resolveTo('workspace', to, wsId));
   return (
     <div className={`anotar anotar--${variant}`} ref={box}>

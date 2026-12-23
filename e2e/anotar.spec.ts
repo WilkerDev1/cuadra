@@ -19,6 +19,22 @@ test('anotar una salida con aritmética y ver bajar el saldo', async ({ page, co
   await expect(page.getByRole('main').getByText('Prueba E2E: compra de fundas').first()).toBeVisible();
 });
 
+test('cerrar con cambios pregunta, y la pregunta queda por encima de los botones de guardar', async ({ page, colmado, mobile }) => {
+  test.skip(!mobile, 'en escritorio es una pantalla, no una hoja');
+  await go(page, `/e/${colmado}/nuevo?tipo=salida`);
+  const form = page.getByRole('dialog', { name: 'Nuevo movimiento' });
+  await keypad(page, '1500');
+  await form.getByRole('button', { name: 'Cerrar' }).click();
+  const ask = form.getByRole('alertdialog', { name: '¿Descartar los cambios?' });
+  // `click` falla si otro elemento está encima: pasaba con la barra fija de «Anotar salida».
+  await ask.getByRole('button', { name: 'Seguir editando' }).click();
+  await expect(ask).toBeHidden();
+  await expect(form.getByRole('status').first()).toContainText('1,500.00');
+  await form.getByRole('button', { name: 'Cerrar' }).click();
+  await ask.getByRole('button', { name: 'Descartar' }).click();
+  await expect(form).toBeHidden();
+});
+
 test('transferencia entre cuentas mueve el saldo de las dos', async ({ page, colmado, mobile }) => {
   const caja = await balanceOf(page, colmado, 'Caja');
   const banco = await balanceOf(page, colmado, 'Banco');

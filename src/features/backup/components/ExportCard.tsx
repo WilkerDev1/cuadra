@@ -1,6 +1,5 @@
 import { CircleAlert, Download, Share2 } from 'lucide-react';
 import { useEffect, useId, useMemo, useState, type FormEvent } from 'react';
-import { Link } from 'react-router';
 import { useAuth, useSetting, useWorkspaces } from '../../../app/data/hooks';
 import { useCuadra } from '../../../app/data/CuadraProvider';
 import { canShareFile, saveTextFile, shareFile } from '../../../app/data/download';
@@ -113,8 +112,8 @@ export function ExportCard() {
           {showWarn ? <CircleAlert aria-hidden="true" /> : null}
           <span>{ageText}</span>
           {showWarn ? (
-            <InfoTip tone="warn" label={t('backup.last.overdueLink')}>
-              {t('backup.last.overdue', { n: reminderDays })} <Link to="/ajustes">{t('backup.last.overdueLink')}</Link>
+            <InfoTip tone="warn" label={t('backup.last.overdueLabel')}>
+              {t('backup.last.overdue', { n: reminderDays })}
             </InfoTip>
           ) : null}
         </p>
