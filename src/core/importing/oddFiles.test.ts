@@ -305,6 +305,15 @@ describe('otra moneda', () => {
   });
 });
 
+describe('bancos y pasarelas de fuera', () => {
+  const sides = async (text: string) => (await read(imp().parse(text))).rows.map(side);
+
+  it('con «Bruto» y «Neto», lo que se movió es el neto: la comisión no se pierde', async () => {
+    expect(await sides('Date,Name,Gross,Fee,Net\n13/06/2026,Cliente,"1,000.00",-54.00,946.00\n14/06/2026,Host,-200.00,0.00,-200.00\n')).toEqual(['+946', '-200']);
+    expect(await sides('Fecha,Concepto,Monto bruto,Comisión,Monto neto\n13/06/2026,Cliente,1000,-54,946\n14/06/2026,Host,-200,0,-200\n')).toEqual(['+946', '-200']);
+  });
+});
+
 describe('un archivo del banco solo con entradas', () => {
   it('el signo es el del banco: no se adivina por las palabras', async () => {
     const lines = ['TRF 001', 'Pago de intereses'].map((description) => ({ date: '2026-06-01', description, amountMinor: 50_000, reference: '' }));

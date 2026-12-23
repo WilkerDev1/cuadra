@@ -466,6 +466,12 @@ export function detectColumns(raw: RawTable, fields: readonly Field[] = []): Col
     if (cells.length > 0 && ratio(cells, fits) < 0.5) kind = 'unknown';
     return { column, header, kind, confidence: kind === 'unknown' ? 'none' : 'header' };
   });
+  // Con «Bruto» y «Neto», lo que se movió es el neto: tomar el bruto pierde la comisión.
+  const [gross, net] = [/(^| )(bruto|gross)$/, /(^| )(neto|net)$/].map((re) => guesses.find((g) => g.kind !== 'balance' && re.test(normHeader(g.header))));
+  if (gross !== undefined && net !== undefined) {
+    if (net.kind === 'unknown') Object.assign(net, { kind: 'amount', confidence: 'header' });
+    Object.assign(gross, { kind: 'unknown', confidence: 'none' });
+  }
   const has = (k: ColumnKind) => guesses.some((g) => g.kind === k);
   for (const g of guesses) {
     if (g.kind !== 'unknown') continue;
