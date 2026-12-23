@@ -4,7 +4,8 @@ import Mast from '../layouts/Mast.astro';
 import WayScene from '../home/WayScene.astro';
 import { ways } from '../home/ways';
 import { latestRelease } from '../lib/releases';
-import { APP, path } from '../lib/site';
+import Open from '../layouts/Open.astro';
+import { path } from '../lib/site';
 
 const release = await latestRelease();
 const size = new Intl.NumberFormat('es-DO', { maximumFractionDigits: 1 });
@@ -13,7 +14,7 @@ const size = new Intl.NumberFormat('es-DO', { maximumFractionDigits: 1 });
 <Base title="Instalar Cuadra" description="Instala Cuadra en Android, Windows, macOS o Linux desde el navegador, sin tienda de aplicaciones." at="descargar/">
   <Mast title="Instalar Cuadra">
     <p>Se instala desde el navegador y después abre sin internet. También puedes usarla sin instalarla.</p>
-    <p class="actions"><a class="button" href={APP}>Abrir Cuadra</a></p>
+    <p class="actions"><Open /></p>
   </Mast>
   <div class="wrap reading ways-all">
     {ways.map((way) => (
