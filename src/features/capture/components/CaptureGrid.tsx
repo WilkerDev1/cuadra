@@ -8,6 +8,7 @@ import { useT } from '../../../i18n';
 import { IconButton, cx } from '../../../ui';
 import {
   applyPaste,
+  completeChoice,
   completeOption,
   copyFromAbove,
   duplicateAbove,
@@ -43,11 +44,13 @@ export interface CaptureGridProps {
   onSave: () => void;
   /** Pide enfocar la primera celda con error (tras un guardado fallido). */
   focusErrorSignal: number;
+  /** Al entrar en una fila (para enseñar de dónde salió). */
+  onRowFocus?: (index: number) => void;
 }
 
 const cellKey = (rowId: string, col: string) => `${rowId}|${col}`;
 
-export function CaptureGrid({ caption, columns, rows, onRowsChange, results, serverErrors, showAll, ctx, defaultDate, makeId, onSave, focusErrorSignal }: CaptureGridProps) {
+export function CaptureGrid({ caption, columns, rows, onRowsChange, results, serverErrors, showAll, ctx, defaultDate, makeId, onSave, focusErrorSignal, onRowFocus }: CaptureGridProps) {
   const t = useT('capture');
   const captionId = useId();
   const cells = useRef(new Map<string, HTMLInputElement>());
@@ -206,7 +209,7 @@ export function CaptureGrid({ caption, columns, rows, onRowsChange, results, ser
             const blank = isRowBlank(row);
             const rowLabel = t('grid.row', { n: ri + 1 });
             return (
-              <tr key={row.id} className={cx(hasError && 'is-error', blank && 'is-blank')}>
+              <tr key={row.id} className={cx(hasError && 'is-error', blank && 'is-blank')} onFocus={() => onRowFocus?.(ri)}>
                 <th scope="row" className="cap-grid__n">
                   <span className="num">{ri + 1}</span>
                   {hasError ? (
@@ -219,6 +222,8 @@ export function CaptureGrid({ caption, columns, rows, onRowsChange, results, ser
                 {columns.map((col, ci) => {
                   const issue = issues.find((i) => i.col === col.key);
                   const errId = `${captionId}-${row.id}-${col.key}-e`;
+                  const guessed = issue === undefined && row.check?.includes(col.key) === true;
+                  const note = issue !== undefined ? issueText(issue.issue) : guessed ? t('grid.guessed') : null;
                   const value = row.cells[col.key] ?? '';
                   const register = (el: HTMLInputElement | null) => {
                     const k = cellKey(row.id, col.key);
@@ -229,16 +234,16 @@ export function CaptureGrid({ caption, columns, rows, onRowsChange, results, ser
                     ref: register,
                     'aria-label': `${col.label}, ${rowLabel}`,
                     'aria-invalid': issue !== undefined,
-                    ...(issue === undefined ? {} : { 'aria-describedby': errId, title: issueText(issue.issue) }),
+                    ...(note === null ? {} : { 'aria-describedby': errId, title: note }),
                     onKeyDown: (e: KeyboardEvent<HTMLInputElement>) => onKey(e, ri, ci),
                     onPaste: (e: ClipboardEvent<HTMLInputElement>) => onPaste(e, ri, ci),
                     onBlur: (e: FocusEvent<HTMLInputElement>) => onBlurCell(e, row, ri, col),
                   };
                   const isBool = col.kind === 'field' && col.field?.type === 'bool';
-                  const isList = col.kind === 'field' && col.field?.type === 'list';
+                  const isList = col.kind === 'choice' || (col.kind === 'field' && col.field?.type === 'list');
                   const numeric = col.kind === 'amount' || (col.kind === 'field' && col.field?.type === 'number');
                   return (
-                    <td key={col.key} className={cx('cap-cell', `cap-cell--${col.kind}`, isList && 'cap-cell--list', isBool && 'cap-cell--bool', numeric && 'cap-cell--num', issue !== undefined && 'cap-cell--warn')}>
+                    <td key={col.key} className={cx('cap-cell', `cap-cell--${col.kind}`, isList && 'cap-cell--list', isBool && 'cap-cell--bool', numeric && 'cap-cell--num', issue !== undefined && 'cap-cell--warn', guessed && 'cap-cell--guessed')}>
                       {isBool ? (
                         <input
                           {...common}
@@ -257,13 +262,13 @@ export function CaptureGrid({ caption, columns, rows, onRowsChange, results, ser
                           spellCheck={col.kind === 'description' || (col.kind === 'field' && col.field?.type === 'text')}
                           inputMode={numeric ? 'decimal' : undefined}
                           enterKeyHint="next"
-                          placeholder={col.kind === 'date' ? defaultDate : undefined}
+                          placeholder={col.kind === 'date' ? defaultDate : col.placeholder}
                           onChange={(e) => {
                             let v = e.currentTarget.value;
                             const typing = !(e.nativeEvent as InputEvent).inputType?.startsWith('delete');
                             let completed: { from: number; to: number } | null = null;
-                            if (isList && typing && col.field !== undefined) {
-                              const label = completeOption(v, col.field.options);
+                            if (isList && typing) {
+                              const label = col.field === undefined ? completeChoice(v, col.choices ?? []) : completeOption(v, col.field.options);
                               if (label !== null && label.length > v.length) {
                                 completed = { from: v.length, to: label.length };
                                 v = v + label.slice(v.length);
@@ -274,9 +279,9 @@ export function CaptureGrid({ caption, columns, rows, onRowsChange, results, ser
                           }}
                         />
                       )}
-                      {issue === undefined ? null : (
+                      {note === null ? null : (
                         <span id={errId} className="visually-hidden">
-                          {issueText(issue.issue)}
+                          {note}
                         </span>
                       )}
                     </td>

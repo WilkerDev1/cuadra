@@ -6,18 +6,29 @@ import { parseAmountText } from './amount';
 import { isoToDmy, parseLooseDate } from './dates';
 import { resolveDescription } from './entry';
 
-export type ColumnKind = 'date' | 'description' | 'field' | 'amount';
+/** `choice`: elegir de una lista corta que no es un campo (tipo y cuentas, en la revisión de lo pegado). */
+export type ColumnKind = 'date' | 'description' | 'field' | 'amount' | 'choice';
+
+export interface GridChoice {
+  id: string;
+  label: string;
+}
 
 export interface GridColumn {
   key: string;
   kind: ColumnKind;
   label: string;
   field?: Field;
+  choices?: readonly GridChoice[];
+  /** Lo que vale la celda vacía. */
+  placeholder?: string;
 }
 
 export interface GridRow {
   id: string;
   cells: Readonly<Record<string, string>>;
+  /** Columnas deducidas con poca seguridad: se señalan hasta que se editan. */
+  check?: readonly string[];
 }
 
 export const COL_DATE = 'date';
@@ -51,7 +62,11 @@ export function ensureTrailingRow(rows: readonly GridRow[], makeId: () => string
 }
 
 export function setCell(rows: readonly GridRow[], index: number, key: string, value: string): GridRow[] {
-  return rows.map((r, i) => (i === index ? { ...r, cells: { ...r.cells, [key]: value } } : r));
+  return rows.map((r, i) => {
+    if (i !== index) return r;
+    const next = { ...r, cells: { ...r.cells, [key]: value } };
+    return r.check?.includes(key) === true ? { ...next, check: r.check.filter((k) => k !== key) } : next;
+  });
 }
 
 // ── Pegado ────────────────────────────────────────────────────────────────────────────
@@ -111,6 +126,7 @@ const SYNONYMS: Record<ColumnKind, string[]> = {
   description: ['concepto', 'descripcion', 'detalle', 'description'],
   amount: ['monto', 'importe', 'valor', 'total', 'amount'],
   field: [],
+  choice: [],
 };
 
 function headerIndex(cell: string, columns: readonly GridColumn[]): number {
@@ -177,6 +193,21 @@ export function resolveOption(text: string, options: readonly FieldOption[]): Fi
   return starts.length === 1 ? starts[0] : undefined;
 }
 
+/** Lo mismo para una lista corta (tipo, cuenta). */
+export function resolveChoice(text: string, choices: readonly GridChoice[]): GridChoice | undefined {
+  const k = normalizeSearch(text);
+  if (k === '') return undefined;
+  const exact = choices.find((c) => normalizeSearch(c.label) === k);
+  if (exact !== undefined) return exact;
+  const starts = choices.filter((c) => normalizeSearch(c.label).startsWith(k));
+  return starts.length === 1 ? starts[0] : undefined;
+}
+
+export function completeChoice(typed: string, choices: readonly GridChoice[]): string | null {
+  const k = normalizeSearch(typed);
+  return k === '' ? null : (choices.find((c) => normalizeSearch(c.label).startsWith(k))?.label ?? null);
+}
+
 /** Autocompletado en línea: la primera opción que empieza por lo tecleado, o `null`. */
 export function completeOption(typed: string, options: readonly FieldOption[]): string | null {
   const k = normalizeSearch(typed);
@@ -187,7 +218,10 @@ export function completeOption(typed: string, options: readonly FieldOption[]): 
 
 // ── Fila → CaptureRow ─────────────────────────────────────────────────────────────────
 
-export type CellIssue = 'date' | 'amount' | 'amount_missing' | 'description' | 'option' | 'number' | 'bool';
+export type CellIssue =
+  | 'date' | 'amount' | 'amount_missing' | 'description' | 'option' | 'number' | 'bool'
+  // Solo en la revisión de lo pegado (logic/review.ts):
+  | 'kind' | 'account' | 'to' | 'same' | 'applies';
 
 export interface RowResult {
   index: number;
@@ -207,7 +241,7 @@ export interface EvalContext {
 const YES = new Set(['si', 's', 'x', '1', 'true', 'yes', 'y', 'verdadero']);
 const NO = new Set(['no', 'n', '0', 'false', 'falso']);
 
-function fieldValue(field: Field, text: string, ctx: EvalContext): FieldValue | 'bad' | undefined {
+export function fieldValue(field: Field, text: string, ctx: EvalContext): FieldValue | 'bad' | undefined {
   const raw = text.trim();
   if (raw === '') return undefined;
   switch (field.type) {
@@ -308,6 +342,7 @@ export function normalizeCell(col: GridColumn, text: string, ctx: EvalContext): 
     const d = parseLooseDate(raw, ctx.today);
     return d === null ? text : isoToDmy(d);
   }
+  if (col.kind === 'choice') return resolveChoice(raw, col.choices ?? [])?.label ?? text;
   if (col.kind === 'field' && col.field?.type === 'list') return resolveOption(raw, col.field.options)?.label ?? text;
   return text;
 }

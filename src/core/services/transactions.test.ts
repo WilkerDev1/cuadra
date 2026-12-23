@@ -141,7 +141,7 @@ describe('sugerencias, check y eventos', () => {
       ['Café negro', 1],
     ]);
     expect(s[0]!.lastValues).toEqual({ [cat.id]: { type: 'list', optionId: cat.options['Bebidas'] } });
-    expect((await t.cuadra.transactions.suggestDescriptions(ws, 'car')).map((x) => x.description)).toEqual(['Caramelos']);
+    expect((await t.cuadra.transactions.suggestDescriptions(ws, 'car')).map((x) => [x.description, x.kind, x.accountId])).toEqual([['Caramelos', 'expense', cash]]);
     expect(await t.cuadra.transactions.suggestDescriptions(ws, '100%_')).toEqual([]);
     expect(await t.cuadra.transactions.suggestDescriptions(ws, '', { limit: 1 })).toHaveLength(1);
   });
