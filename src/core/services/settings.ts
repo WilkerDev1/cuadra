@@ -5,7 +5,7 @@ import { TEMPLATE_DESTINATIONS, type TemplateDestination } from '../../templates
 import { isFiscalMonth } from '../books/fiscal';
 import { DomainError } from '../errors';
 import { Money } from '../money';
-import type { Id, Minor, Timestamp } from '../types';
+import type { Id, InvoiceKind, Minor, Timestamp } from '../types';
 import { mutate, type CoreDeps, type UowCtx } from '../uow';
 
 export interface SettingsMap {
@@ -39,6 +39,20 @@ export interface WorkspaceSettingsMap {
   'subscriptions.dismissed': string[];
   /** Hasta cuánto es un gasto hormiga. null: el que sale de lo que gasta cada quien. */
   'smallSpend.capMinor': Minor | null;
+  /** Quién factura, como sale en el papel. Con perfil fiscal, el nombre legal y el RNC son los suyos (invoices.ts, `loadIssuer`). */
+  'invoices.issuer': InvoiceIssuerSettings;
+  /** Por qué número empieza cada documento cuando todavía no hay ninguno: quien viene de un talonario sigue su cuenta. */
+  'invoices.start': Partial<Record<InvoiceKind, number>>;
+}
+
+export interface InvoiceIssuerSettings {
+  legalName: string;
+  taxId: string;
+  address: string;
+  phone: string;
+  email: string;
+  /** Nota al pie: cuenta para transferir, garantía, gracias. */
+  footer: string;
 }
 
 /** Lo que un espacio decide de su marco al crearlo. Lo que falte lo pone la plantilla. */
@@ -78,6 +92,14 @@ const isByModule = <T>(ok: (v: unknown) => v is T) => (v: unknown): v is Record<
 const isBool = (v: unknown): v is boolean => typeof v === 'boolean';
 const isDate = (v: unknown): v is Timestamp => isTimestamp(v) && v !== null;
 
+const ISSUER_FIELDS: Record<keyof InvoiceIssuerSettings, number> = { legalName: 200, taxId: 40, address: 300, phone: 60, email: 120, footer: 1_000 };
+const isIssuer = (v: unknown): v is InvoiceIssuerSettings =>
+  typeof v === 'object' && v !== null && Object.keys(v).length === Object.keys(ISSUER_FIELDS).length &&
+  Object.entries(ISSUER_FIELDS).every(([k, max]) => typeof (v as Record<string, unknown>)[k] === 'string' && (v as Record<string, string>)[k]!.length <= max);
+const isStartNumbers = (v: unknown): v is Partial<Record<InvoiceKind, number>> =>
+  typeof v === 'object' && v !== null && !Array.isArray(v) &&
+  Object.entries(v).every(([k, n]) => ['quote', 'invoice', 'credit_note'].includes(k) && Number.isInteger(n) && (n as number) >= 1 && (n as number) <= 1_000_000_000);
+
 export const SETTINGS_SPEC: { [K in keyof SettingsMap]: Spec<SettingsMap[K]> } = {
   locale: { fallback: 'es-DO', valid: (v): v is string => typeof v === 'string' && /^[a-z]{2,3}(-[A-Z]{2})?$/.test(v) },
   theme: { fallback: 'system', valid: (v): v is SettingsMap['theme'] => v === 'system' || v === 'light' || v === 'dark' },
@@ -107,6 +129,8 @@ export const WORKSPACE_SETTINGS_SPEC: { [K in keyof WorkspaceSettingsMap]: Spec<
   'subscriptions.dismissed': { fallback: [], valid: isStringArray },
   'smallSpend.capMinor': { fallback: null, valid: (v): v is Minor | null => v === null || (Money.isValidAmount(v) && v > 0) },
   'books.fiscalYearStart': { fallback: 1, valid: isFiscalMonth },
+  'invoices.issuer': { fallback: { legalName: '', taxId: '', address: '', phone: '', email: '', footer: '' }, valid: isIssuer },
+  'invoices.start': { fallback: {}, valid: isStartNumbers },
 };
 
 function specOf(table: Record<string, Spec<unknown>>, key: string): Spec<unknown> {
@@ -126,6 +150,13 @@ function valueOf(spec: Spec<unknown>, json: string): unknown {
   } catch {
     return fallbackOf(spec);
   }
+}
+
+/** Un ajuste de un espacio dentro de una transacción ajena. */
+export async function readWsSetting<K extends keyof WorkspaceSettingsMap>(tx: Pick<CoreDeps['driver'], 'get'>, workspaceId: Id, key: K): Promise<WorkspaceSettingsMap[K]> {
+  const row = await tx.get<{ value: string }>('SELECT value FROM settings WHERE scope_id = ? AND key = ?', [workspaceId, key]);
+  const spec = WORKSPACE_SETTINGS_SPEC[key] as Spec<unknown>;
+  return (row === undefined ? fallbackOf(spec) : valueOf(spec, row.value)) as WorkspaceSettingsMap[K];
 }
 
 /** Escribe un ajuste ya dentro de una transacción (crear un espacio con su marco). */

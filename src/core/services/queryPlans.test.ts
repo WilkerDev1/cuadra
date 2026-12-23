@@ -145,4 +145,26 @@ describe('planes de consulta y viajes al motor', () => {
     for (const p of [...amount.plans, ...voided.plans]) expect(p.plan, p.sql).not.toMatch(FULL_SCAN);
     expect(planOf(voided.plans, 'schedule_occurrences')).not.toMatch(/SCAN (e|o|si|s|g|d)\b/);
   });
+
+  it('las facturas: el listado cuesta dos lecturas, haya las que haya, y emitir no recorre el libro', async () => {
+    const field = (await cuadra.fields.create({ workspaceId: ws, label: 'Contacto', type: 'list', role: 'contact', options: [{ label: 'Ana' }, { label: 'Luis' }] })).value;
+    const issue = async (n: number) => {
+      const lines = [{ description: 'Trabajo', unitPriceMinor: 1_000 + n }];
+      const { id } = (await cuadra.invoices.create({ workspaceId: ws, contactId: field.options[n % 2]!.id, issueDate: '2026-06-01', dueDate: '2026-06-12', lines })).value;
+      return (await cuadra.invoices.issue(id)).value.id;
+    };
+    for (let i = 0; i < 12; i += 1) await issue(i);
+    const list = await watch(() => cuadra.invoices.list(ws));
+    const aging = await watch(() => cuadra.invoices.aging(ws));
+    const { id } = (await cuadra.invoices.duplicate((await cuadra.invoices.list(ws)).items[0]!.id)).value;
+    const issued = await watch(() => cuadra.invoices.issue(id));
+    const collected = await watch(() => cuadra.invoices.collect(id, { accountId: cash }));
+    const detail = await watch(() => cuadra.invoices.get(id));
+    expect(list.trips).toBeLessThanOrEqual(4); // BEGIN, documentos, sus deudas, COMMIT
+    expect(aging.trips).toBeLessThanOrEqual(3);
+    expect(detail.trips).toBeLessThanOrEqual(7);
+    expect(issued.trips).toBeLessThanOrEqual(28);
+    expect(collected.trips).toBeLessThanOrEqual(34);
+    for (const p of [...list.plans, ...aging.plans, ...detail.plans, ...issued.plans, ...collected.plans]) expect(p.plan, p.sql).not.toMatch(FULL_SCAN);
+  });
 });

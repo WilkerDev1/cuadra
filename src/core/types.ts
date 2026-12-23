@@ -168,6 +168,7 @@ export type Warning =
   | { code: 'voucher_invalid'; reason: string; suggestion: string | null } // parece un NCF y no lo es
   | { code: 'voucher_repeated'; transactionId: Id; seq: number } // ese comprobante ya está en otro movimiento
   | { code: 'contact_has_balance'; contactId: Id; owedMinor: Minor; oweMinor: Minor } // se desactivó y hay deuda abierta
+  | { code: 'contact_needs_tax_id'; contactId: Id } // un comprobante de crédito fiscal sin el RNC de quien lo recibe
   | { code: 'credit_limit_exceeded'; contactId: Id; limitMinor: Minor; balanceMinor: Minor }
   | { code: 'reserved_over_balance'; accountId: Id; availableMinor: Minor }; // el saldo quedó por debajo de lo apartado
 
@@ -416,7 +417,7 @@ export interface Occurrence {
 /** Una línea de la agenda: algo que entra o sale en una fecha por venir (o atrasada). */
 export interface AgendaItem {
   key: string; // estable para listas
-  source: 'schedule' | 'debt' | 'transaction'; // transaction: movimiento ya anotado con fecha futura
+  source: 'schedule' | 'debt' | 'invoice' | 'transaction'; // transaction: movimiento ya anotado con fecha futura
   date: IsoDate;
   dueDate: IsoDate;
   description: string;
@@ -427,6 +428,8 @@ export interface AgendaItem {
   toAccountId: Id | null;
   scheduleId: Id | null;
   debtId: Id | null;
+  /** source 'invoice': lo que falta de esa factura. */
+  invoice?: { id: Id; number: number };
   transactionId: Id | null;
   mode: ScheduleMode | null;
   /** overdue: su fecha ya pasó y sigue sin registrar. */

@@ -28,6 +28,7 @@ import { mutate, readTx, type CoreDeps, type UowCtx } from '../uow';
 import { assertOpenDates, closedThrough } from '../integrity/period';
 import { cleanName } from './accounts';
 import type { AuditRecordInput } from './audit';
+import { sameContactSql } from './contact-store';
 import { AMOUNT, COUNTS, insertDebtEntries, loadDebts, reopenDebt, requireDebt, warnOverpaid, WITHHELD, type NewDebtEntry } from './debt-store';
 import { localDay } from './schedule-store';
 import { insertMovements } from './transactions';
@@ -237,8 +238,7 @@ async function loadEntries(tx: SqlExecutor, debtId: Id): Promise<DebtLine[]> {
   });
 }
 
-/** Un contacto y los que se fundieron en él. */
-const SAME_CONTACT = '(SELECT id FROM field_options WHERE id = :contact OR merged_into_id = :contact)';
+const SAME_CONTACT = sameContactSql('contact');
 
 /** La ÚNICA cifra de «te deben» y «debes» (docs/ARCHITECTURE.md 3.14). */
 export async function debtTotals(tx: SqlExecutor, workspaceId: Id, opts: { contactId?: Id } = {}): Promise<DebtTotals> {
@@ -302,7 +302,7 @@ export function principalToStore(amountMinor: Minor, principalMinor: Minor | und
 }
 
 /** Techo de las líneas sin movimiento: su suma en el espacio cabe en un entero seguro (como assertWorkspaceCapacity). */
-async function assertDebtCapacity(tx: SqlExecutor, workspaceId: Id, added: Minor): Promise<void> {
+export async function assertDebtCapacity(tx: SqlExecutor, workspaceId: Id, added: Minor): Promise<void> {
   const row = await tx.get<{ over: number }>(
     `SELECT (COALESCE(SUM(e.amount_minor), 0) + ?) > ? AS over FROM debt_entries e JOIN debts d ON d.id = e.debt_id
      WHERE d.workspace_id = ? AND e.transaction_id IS NULL`,
@@ -311,7 +311,7 @@ async function assertDebtCapacity(tx: SqlExecutor, workspaceId: Id, added: Minor
   if (Number(row?.over ?? 0) !== 0) throw invalidAmount(added, { reason: 'workspace_total_too_large', max: MAX_MINOR });
 }
 
-const cleanNote = (note: unknown): string => {
+export const cleanNote = (note: unknown): string => {
   const text = typeof note === 'string' ? note.trim() : '';
   assertMaxLength(text, MAX_NOTES_LENGTH, 'notes');
   return text;
@@ -323,7 +323,7 @@ function cleanDebtName(name: unknown): string {
 }
 
 /** Una opción activa del campo con ese papel. */
-function assertOption(ws: WorkspaceContext, role: 'contact' | 'category', optionId: Id | null): void {
+export function assertOption(ws: WorkspaceContext, role: 'contact' | 'category', optionId: Id | null): void {
   if (optionId === null) return;
   const option = ws.options.get(optionId);
   const field = option && ws.fields.get(option.field_id);

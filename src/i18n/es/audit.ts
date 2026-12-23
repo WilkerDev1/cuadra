@@ -112,6 +112,25 @@ export default {
   'audit.debt.paid': 'Se saldó la deuda «{name}»',
   'audit.debt.forgiven': 'Se perdonó la deuda «{name}»',
   'audit.debt.reopen': 'Se reabrió la deuda «{name}»',
+  'audit.debt.apply_payment': 'Se cambió a qué facturas fue un abono de «{name}»',
+
+  // ── Facturas, cotizaciones y notas de crédito ──
+  'audit.invoice.create': 'Se empezó una factura para «{name}»',
+  'audit.invoice.edit': 'Se cambió el borrador de factura de «{name}»',
+  'audit.invoice.discard': 'Se descartó el borrador de factura de «{name}»',
+  'audit.invoice.issue': 'Se emitió la factura n.º {number} a «{name}»',
+  'audit.invoice.collect': 'Se cobró la factura n.º {number} de «{name}»',
+  'audit.invoice.void': 'Se anuló la factura n.º {number} de «{name}»: {reason}',
+  'audit.quote.create': 'Se empezó una cotización para «{name}»',
+  'audit.quote.edit': 'Se cambió el borrador de cotización de «{name}»',
+  'audit.quote.discard': 'Se descartó el borrador de cotización de «{name}»',
+  'audit.quote.issue': 'Se emitió la cotización n.º {number} a «{name}»',
+  'audit.quote.void': 'Se anuló la cotización n.º {number} de «{name}»: {reason}',
+  'audit.credit.create': 'Se empezó una nota de crédito para «{name}»',
+  'audit.credit.edit': 'Se cambió el borrador de nota de crédito de «{name}»',
+  'audit.credit.discard': 'Se descartó el borrador de nota de crédito de «{name}»',
+  'audit.credit.issue': 'Se emitió la nota de crédito n.º {number} a «{name}»',
+  'audit.credit.void': 'Se anuló la nota de crédito n.º {number} de «{name}»: {reason}',
 
   // ── Impuestos ──
   'audit.tax.set_default': 'Se eligieron los impuestos de «{label}»',

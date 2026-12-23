@@ -31,7 +31,7 @@ import type {
 } from '../types';
 import { mutate, readTx, type CoreDeps, type UowCtx } from '../uow';
 import type { AuditRecordInput } from './audit';
-import { debtMovementKind, insertDebtEntries, loadDebts, principalToStore, requireDebt, warnOverpaid, type NewDebtEntry } from './debts';
+import { debtMovementKind, insertDebtEntries, loadDebts, loadLedgers, principalToStore, requireDebt, warnOverpaid, type DebtLedger, type NewDebtEntry } from './debts';
 import {
   loadOccurrences,
   loadSchedules,
@@ -210,18 +210,23 @@ export interface UpcomingState {
   schedules: Schedule[];
   rows: ReadonlyMap<Id, OccurrenceRows>;
   debts: ReadonlyMap<Id, DebtSummary>;
+  /** Por dentro, las que llevan facturas: cada una vence cuando dice ella, no su libreta. */
+  ledgers: ReadonlyMap<Id, DebtLedger>;
   closed: IsoDate | null;
 }
 
 export async function loadUpcoming(tx: SqlExecutor, workspaceId: Id, today: IsoDate, opts: { includeEnded?: boolean } = {}): Promise<UpcomingState> {
   const ws = await loadWorkspaceContext(tx, workspaceId);
   const debts = await loadDebts(tx, { workspaceId, includeSettled: true });
+  // Solo factura quien tiene clientes que deben: los demás no pagan otro viaje.
+  const invoiced = debts.some((d) => d.side === 'owed' && d.contactId !== null && d.settledAt === null && d.balanceMinor > 0);
   return {
     today,
     ws,
     schedules: await loadSchedules(tx, workspaceId, { includeEnded: opts.includeEnded ?? false }),
     rows: await loadOccurrences(tx, { workspaceId }),
     debts: new Map(debts.map((d) => [d.id, d])),
+    ledgers: invoiced ? await loadLedgers(tx, { workspaceId }, { withInvoices: true, open: true }) : new Map(),
     closed: await closedThrough(tx, workspaceId),
   };
 }
@@ -297,33 +302,55 @@ export function scheduleItems(st: UpcomingState, to: IsoDate): ScheduleAgendaIte
   });
 }
 
-/** Deudas abiertas con vencimiento hasta `to`: solo lo que sus propios fijos no llegan a cubrir para esa fecha. */
+/** Lo que vence de una deuda: cada factura en su fecha y lo demás en la de la deuda. Sin fecha no vence. */
+function dueParts(st: UpcomingState, d: DebtSummary): Array<{ date: IsoDate; amountMinor: Minor; invoice?: { id: Id; number: number } }> {
+  const ledger = st.ledgers.get(d.id);
+  if (ledger === undefined) return d.dueDate === null ? [] : [{ date: d.dueDate, amountMinor: d.balanceMinor }];
+  const parts: ReturnType<typeof dueParts> = [];
+  let rest: Minor = 0;
+  for (const c of ledger.charges) {
+    const amountMinor = ledger.settlement.pending.get(c.id) ?? 0;
+    if (amountMinor === 0) continue;
+    if (c.invoiceId === null) rest = Money.add(rest, amountMinor);
+    else if (c.dueDate !== null) parts.push({ date: c.dueDate, amountMinor, invoice: { id: c.invoiceId, number: c.invoiceNumber ?? 0 } });
+  }
+  if (rest > 0 && d.dueDate !== null) parts.push({ date: d.dueDate, amountMinor: rest });
+  return parts.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+}
+
+/** Deudas y facturas abiertas que vencen hasta `to`: solo lo que los fijos de esa deuda no llegan a cubrir para esa fecha. */
 export function debtItems(st: UpcomingState, scheduled: readonly ScheduleAgendaItem[], to: IsoDate): ScheduleAgendaItem[] {
   const out: ScheduleAgendaItem[] = [];
   for (const d of st.debts.values()) {
-    if (d.settledAt !== null || d.dueDate === null || d.dueDate > to || d.balanceMinor <= 0) continue;
-    const limit = d.dueDate > st.today ? d.dueDate : st.today;
-    let amountMinor = d.balanceMinor;
-    for (const it of scheduled) if (it.debtId === d.id && it.date <= limit) amountMinor -= it.amountMinor;
-    if (amountMinor <= 0) continue;
-    out.push({
-      key: `d:${d.id}`,
-      source: 'debt',
-      date: d.dueDate,
-      dueDate: d.dueDate,
-      description: d.name,
-      kind: debtMovementKind(d.side, 'payment'),
-      amountMinor,
-      amountIsEstimate: false,
-      accountId: null,
-      toAccountId: null,
-      scheduleId: null,
-      debtId: d.id,
-      transactionId: null,
-      mode: null,
-      state: stateOf(d.dueDate, st.today),
-      reason: 'confirm',
-    });
+    if (d.settledAt !== null || d.balanceMinor <= 0) continue;
+    const planned = scheduled.filter((it) => it.debtId === d.id);
+    let used: Minor = 0;
+    for (const part of dueParts(st, d)) {
+      if (part.date > to) break;
+      const limit = part.date > st.today ? part.date : st.today;
+      const covered = Math.min(part.amountMinor, Math.max(0, planned.reduce((sum, it) => (it.date <= limit ? sum + it.amountMinor : sum), 0) - used));
+      used += covered;
+      if (covered === part.amountMinor) continue;
+      out.push({
+        key: part.invoice === undefined ? `d:${d.id}` : `i:${part.invoice.id}`,
+        source: part.invoice === undefined ? 'debt' : 'invoice',
+        date: part.date,
+        dueDate: part.date,
+        description: d.name,
+        kind: debtMovementKind(d.side, 'payment'),
+        amountMinor: part.amountMinor - covered,
+        amountIsEstimate: false,
+        accountId: null,
+        toAccountId: null,
+        scheduleId: null,
+        debtId: d.id,
+        ...(part.invoice === undefined ? {} : { invoice: part.invoice }),
+        transactionId: null,
+        mode: null,
+        state: stateOf(part.date, st.today),
+        reason: 'confirm',
+      });
+    }
   }
   return out;
 }
