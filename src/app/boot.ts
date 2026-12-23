@@ -2,7 +2,7 @@
 // entre pestañas → OPFS → respaldo :memory:+IndexedDB → migrar) y crea la fachada del núcleo.
 import { createCuadra, type Cuadra } from '../core';
 import { setLocale } from '../i18n/format';
-import { createRestoreCopySink, DataError, nativeFileSaver, openDatabase, type OpenDatabaseOptions, type OpenedDatabase, type StorageStatus } from '../data';
+import { createDeviceCopies, DataError, nativeFileSaver, openDatabase, openImage, type OpenDatabaseOptions, type OpenedDatabase, type StorageStatus } from '../data';
 import { setNativeSaver } from './data/download';
 
 export interface BootInfo {
@@ -31,6 +31,16 @@ export interface BootHooks {
   takeOverImmediately?: boolean;
 }
 
+/** Una copia que se guardó como imagen de SQLite, convertida en un respaldo que se puede restaurar. */
+export async function imageToArchive(image: Uint8Array, open: typeof openImage = openImage): Promise<Blob> {
+  const { driver, schemaVersion } = await open(image);
+  try {
+    return (await createCuadra({ driver, locale: 'es-DO', schemaVersion }).backup.export({ scope: 'all' })).blob;
+  } finally {
+    await driver.close();
+  }
+}
+
 export async function boot(hooks: BootHooks): Promise<void> {
   const open = hooks.open ?? openDatabase;
   let released = false;
@@ -57,14 +67,15 @@ export async function boot(hooks: BootHooks): Promise<void> {
       },
       ...(hooks.onPersistError === undefined ? {} : { onPersistError: hooks.onPersistError }),
     });
-    const autoCopy = createRestoreCopySink();
+    // La app nativa no lleva el SQLite del navegador: allí no puede convertir imágenes, y no las enseña.
+    const copies = createDeviceCopies({ toArchive: db.info.kind === 'tauri' ? null : (image) => imageToArchive(image) });
     const cuadra = createCuadra({
       driver: db,
       locale: 'es-DO',
       schemaVersion: db.schema.to,
       // Versión de package.json (define de vite.config). En Vitest no existe y el núcleo usa la suya.
       ...(typeof import.meta.env.VITE_APP_VERSION === 'string' ? { appVersion: import.meta.env.VITE_APP_VERSION } : {}),
-      ...(autoCopy === undefined ? {} : { backupAutoCopy: autoCopy }),
+      ...(copies === undefined ? {} : { copies }),
     });
     // En Tauri, las descargas van por el diálogo nativo «Guardar como».
     if (db.info.kind === 'tauri') {

@@ -222,10 +222,10 @@ export function createWorkerHost(options: WorkerHostOptions): WorkerHost {
         await retireMemoryBook(adopted);
       }
     } else {
-      store = await options.openByteStore().catch(() => null);
+      store = body.mode === 'image' ? null : await options.openByteStore().catch(() => null);
       db = new sqlite3.oo1.DB(':memory:', 'c');
       mode = store ? 'memory-idb' : 'memory';
-      const bytes = store ? await store.get(memoryKey) : undefined;
+      const bytes = store ? await store.get(memoryKey) : body.image;
       if (bytes && bytes.byteLength > 0) {
         const p = sqlite3.wasm.allocFromTypedArray(bytes);
         const rc = sqlite3.capi.sqlite3_deserialize(

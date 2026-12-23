@@ -160,11 +160,23 @@ describe('tauriDriver', () => {
     await expect(db.all('SELECT 1')).rejects.toBeInstanceOf(DataError);
   });
 
-  it('saveFileDialog manda los bytes como cuerpo y el nombre en la cabecera, y devuelve la ruta (o null al cancelar)', async () => {
-    const { calls, invoke } = fake(() => '/home/u/respaldo.json');
-    expect(await saveFileDialog('año.json', 'ñ', { invoke })).toBe('/home/u/respaldo.json');
-    expect(calls[0]).toEqual({ cmd: 'save_file', args: new Uint8Array([195, 177]), options: { headers: { 'x-name': 'a%C3%B1o.json' } } });
+  it('saveFileDialog manda el archivo por partes y en orden, y devuelve la ruta (o null al cancelar)', async () => {
+    const { calls, invoke } = fake((cmd) => (cmd === 'save_begin' ? '/home/u/año.cuadra.zip' : undefined));
+    const bytes = new Uint8Array(2 * 1024 * 1024 + 5).map((_, i) => i % 251);
+    expect(await saveFileDialog('año.cuadra.zip', new Blob([bytes]), { invoke })).toBe('/home/u/año.cuadra.zip');
+    expect(calls.map((c) => c.cmd)).toEqual(['save_begin', 'save_chunk', 'save_chunk', 'save_chunk', 'save_end']);
+    expect(calls[0]).toEqual({ cmd: 'save_begin', args: { name: 'año.cuadra.zip' } });
+    const parts = calls.slice(1, 4).map((c) => c.args as Uint8Array<ArrayBuffer>);
+    expect(parts.map((p) => p.byteLength)).toEqual([1024 * 1024, 1024 * 1024, 5]);
+    expect(Buffer.compare(new Uint8Array(await new Blob(parts).arrayBuffer()), bytes)).toBe(0);
     const cancelled = fake(() => null);
-    expect(await saveFileDialog('x.csv', new Uint8Array([1]), { invoke: cancelled.invoke })).toBeNull();
+    expect(await saveFileDialog('x.csv', new Blob(['x']), { invoke: cancelled.invoke })).toBeNull();
+    expect(cancelled.calls).toHaveLength(1);
+  });
+
+  it('si se llena el disco a mitad, abandona el archivo y el fallo llega a quien guarda', async () => {
+    const { calls, invoke } = fake((cmd) => (cmd === 'save_begin' ? '/x' : cmd === 'save_chunk' ? Promise.reject({ message: 'disco lleno' }) : undefined));
+    await expect(saveFileDialog('x.zip', new Blob(['abc']), { invoke })).rejects.toThrow('disco lleno');
+    expect(calls.map((c) => c.cmd)).toEqual(['save_begin', 'save_chunk', 'save_cancel']);
   });
 });
