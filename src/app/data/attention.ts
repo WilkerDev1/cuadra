@@ -257,8 +257,12 @@ function togetherKey(it: AttentionItem): string {
 }
 
 /** Los del mismo tipo que se juntan cuando son muchos. Un fijo no: su monto tiene que verse antes de anotarlo. */
-const crowdKey = (it: AttentionItem): string | null =>
-  it.kind === 'schedule_due' || it.kind === 'filing_due' || isRepeatedBatch(it) ? null : it.kind === 'debt_due' ? `${it.kind}.${it.facts['side']}` : it.kind;
+function crowdKey(it: AttentionItem): string | null {
+  if (it.kind === 'schedule_due' || it.kind === 'filing_due' || isRepeatedBatch(it)) return null;
+  // Lo que entra y lo que sale no se suman en una misma cifra.
+  if (it.kind === 'debt_due') return `${it.kind}.${it.facts['side']}`;
+  return it.kind === 'schedule_held' ? `${it.kind}.${it.facts['kind']}` : it.kind;
+}
 
 function groupBy<T>(list: readonly T[], keyOf: (it: T) => string): Map<string, T[]> {
   const out = new Map<string, T[]>();
@@ -289,7 +293,7 @@ export function attentionLines(ws: Id, items: readonly AttentionItem[], landing:
       const n = COUNTED.has(first.kind) ? group.reduce((sum, it) => sum + it.count, 0) : things(group);
       // Lo que se cobra o se paga se suma: es lo que cuenta la cifra de arriba.
       const money = side === null ? { minor: null, flow: null } : { minor: attentionAmount(group), flow: moneyOf(first).flow };
-      return { ...base, ...money, title: t(`attention.${crowdKey(first)}.many`, { n }), detail: null, onlyToday: false, who: null, href, step: { does: 'open', word: t('attention.step.see'), href }, estimate: false };
+      return { ...base, ...money, title: t(`attention.${crowdKey(first)}.many`, { n }), detail: null, onlyToday: false, who: null, href, step: { does: 'open', word: t('attention.step.see'), href }, estimate: group.some((it) => it.facts['estimate'] === 1) };
     }
     const money = moneyOf(first);
     const href = attentionHref(ws, first, to);

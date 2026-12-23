@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { matchPath } from 'react-router';
+import { attentionTotals } from '../../core/services/attention';
 import type { AttentionItem, AttentionKind } from '../../core';
 import { hasKey } from '../../i18n';
 import { features } from '../registry/collect';
@@ -102,7 +103,17 @@ describe('cada asunto, en una línea que se lee y se abre', () => {
     const months = ['07', '08', '09', '10', '11'].map((m) => held('Alquiler', `2026-${m}-17`));
     expect(lines(months)).toMatchObject([{ title: 'Alquiler', detail: '5 fechas sin anotar solas: Esta cuenta está archivada. Desarchívala para anotar en ella.', minor: 500, href: '/e/w/fijos/Alquiler?fecha=2026-07-17' }]);
     expect(lines([...months, ...['a', 'b', 'c'].map((id) => held(id, TODAY))])).toHaveLength(4);
-    expect(lines([...months, ...['a', 'b', 'c', 'd'].map((id) => held(id, TODAY))])).toMatchObject([{ title: '5 fijos que no se pudieron anotar', href: '/e/w/upcoming' }]);
+    expect(lines([...months, ...['a', 'b', 'c', 'd'].map((id) => held(id, TODAY))])).toMatchObject([{ title: '5 pagos fijos que no se pudieron anotar', href: '/e/w/upcoming' }]);
+  });
+
+  it('los fijos retenidos no suman en una cifra lo que entra con lo que sale, y un estimado se dice', () => {
+    const held = (id: string, kind: string, estimate = 0) => ({ ...fixed(id, TODAY, { kind, estimate, reason: 'account_archived' }), kind: 'schedule_held' as const });
+    const items = ['income', 'expense'].flatMap((kind) => [1, 2, 3, 4, 5].map((i) => held(`${kind}${i}`, kind, kind === 'income' && i === 3 ? 1 : 0)));
+    const totals = attentionTotals(items);
+    expect(lines(items)).toMatchObject([
+      { title: '5 ingresos fijos que no se pudieron anotar', flow: 'income', minor: totals.inMinor, estimate: true },
+      { title: '5 pagos fijos que no se pudieron anotar', flow: 'expense', minor: totals.outMinor, estimate: false },
+    ]);
   });
 
   it('nada abre una pantalla que aún no existe: se va a donde sí se puede mirar', () => {
@@ -227,7 +238,7 @@ describe('cada asunto, en una línea que se lee y se abre', () => {
   it('todos los tipos tienen texto', () => {
     // Un objeto y no una lista: si falta un tipo, no compila.
     const kinds: Record<AttentionKind, readonly string[]> = {
-      schedule_due: ['', '.dates'], schedule_held: ['', '.why', '.dates', '.many'], debt_due: ['', '.owe.many', '.owed.many'], card_due: ['', '.many'],
+      schedule_due: ['', '.dates'], schedule_held: ['', '.why', '.dates', '.expense.many', '.income.many', '.transfer.many'], debt_due: ['', '.owe.many', '.owed.many'], card_due: ['', '.many'],
       invoice_overdue: ['', '.many'], account_negative: ['', '.detail', '.many'], integrity_failed: ['', '.detail', '.open'], goal_over_balance: ['', '.detail', '.many'], statement_open: ['', '.since', '.many'],
       batch_unbalanced: ['', '.detail', '.many'], duplicate: ['', '.detail', '.batch', '.batch.detail', '.many'], backup_overdue: ['', '.last', '.never'],
       account_unreconciled: ['', '.many'], cash_uncounted: ['', '.many'], receipt_missing: [''], movement_unclassified: [''], signal: ['', '.many'], book_missing: [''],
