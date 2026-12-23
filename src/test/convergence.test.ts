@@ -52,7 +52,7 @@ describe('funciones', () => {
   /** Del núcleo y sin pantalla todavía. Al usarla, se quita. */
   const PENDING: Partial<Record<keyof Cuadra, readonly string[]>> = {
     accounts: ['get'],
-    attachments: ['counts', 'list', 'read', 'remove', 'restore', 'usage'],
+    attachments: ['counts', 'list', 'read', 'remove', 'restore'],
     attention: ['closing'],
     audit: ['forEntity'],
     backup: ['copyBefore', 'read'],

@@ -12,11 +12,16 @@ export function localIsoDate(timestamp: string): string | null {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
 }
 
+/** Desde el 80 % de lo que da el navegador: queda sitio para descargar un respaldo y decidir con calma. */
+export const nearlyFull = (ratio: number | null): boolean => ratio !== null && ratio >= 0.8;
+
 /** «23 dic 2026, 7:48 a. m.»: dos copias del mismo día se distinguen por la hora. */
 export function formatMoment(timestamp: string, locale = 'es-DO'): string {
   const d = new Date(timestamp);
   if (Number.isNaN(d.getTime())) return '—';
-  return new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }).format(d);
+  return new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' })
+    .format(d)
+    .replace(/(\d) ([ap])\. m\./u, '$1\u00a0$2.\u00a0m.'); // la hora no se parte entre dos líneas
 }
 
 // ── Tamaños ────────────────────────────────────────────────────────────────────────────
