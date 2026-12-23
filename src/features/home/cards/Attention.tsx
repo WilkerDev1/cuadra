@@ -23,12 +23,15 @@ export function Component() {
   return (
     <section className="pend" aria-labelledby="pend-h">
       <div className="pend__head">
+        {/* El nombre va entero en un solo texto: partido entre piezas, el lector mete un espacio antes de la coma. */}
         <h2 id="pend-h" className="t-title-lg">
-          {t('attention.title')}
-          {waiting === 0 ? null : (
+          {waiting === 0 ? (
+            t('attention.title')
+          ) : (
             <>
+              <span aria-hidden="true">{t('attention.title')}</span>
               <span className="pend__count num" aria-hidden="true">{waiting}</span>
-              <span className="visually-hidden">, {t('attention.badge', { n: waiting })}</span>
+              <span className="visually-hidden">{`${t('attention.title')}, ${t('attention.badge', { n: waiting })}`}</span>
             </>
           )}
         </h2>

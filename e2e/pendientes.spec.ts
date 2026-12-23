@@ -48,8 +48,9 @@ test('lo del día se anota de una vez con los montos a la vista, y otro espacio 
   }
   await go(page, `/e/${ws}/pendientes`);
   const list = sheet(page, mobile, 'Pendientes');
-  await expect(row(list, /^Hielo E2E.*300\.00/)).toBeVisible();
-  await expect(row(list, /^Gas E2E.*1,200\.00/)).toBeVisible();
+  // El nombre del enlace dice la cifra en palabras; a la vista están los dígitos.
+  await expect(row(list, /^Hielo E2E/)).toContainText('300.00');
+  await expect(row(list, /^Gas E2E/)).toContainText('1,200.00');
   await list.getByRole('button', { name: 'Registrar los 2' }).click();
   await expect(row(list, /E2E/)).toHaveCount(0);
   await undo(page).click();
