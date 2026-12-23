@@ -3,11 +3,12 @@ import { readFile } from 'node:fs/promises';
 import type { Page } from '@playwright/test';
 import readXlsxFile from 'read-excel-file/node';
 import { expect, go, minorOf, test } from './fixtures';
+import { chooseItem } from './helpers';
 
 /** Exporta por el menú de «Otras formas de exportar». */
 async function exportAs(page: Page, format: string) {
   await page.getByRole('button', { name: 'Otras formas de exportar' }).click();
-  await page.getByRole('menuitem', { name: format }).click();
+  await chooseItem(page, format);
 }
 
 test('informe: descarga CSV y XLSX con el contenido correcto', async ({ page, colmado }) => {

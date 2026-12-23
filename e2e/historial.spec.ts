@@ -1,6 +1,7 @@
 // Editar, anular y restaurar un movimiento: cada paso queda en su historial y en el historial general.
 import type { Locator, Page } from '@playwright/test';
 import { expect, go, test } from './fixtures';
+import { chooseItem } from './helpers';
 
 function detail(page: Page, mobile: boolean) {
   return mobile ? page.getByRole('dialog').last() : page.getByRole('complementary', { name: 'Detalle' });
@@ -36,7 +37,7 @@ test('editar, anular y restaurar con historial', async ({ page, colmado, mobile 
 
   // Anular no pregunta si nada lo impide; el motivo se pone después, en la misma ficha.
   await panel.getByRole('button', { name: 'Más acciones' }).click();
-  await page.getByRole('menuitem', { name: 'Anular' }).click();
+  await chooseItem(page, 'Anular');
   await panel.getByRole('button', { name: /Motivo/ }).click();
   await panel.getByRole('textbox', { name: 'Motivo' }).fill('Prueba E2E');
   await panel.getByRole('textbox', { name: 'Motivo' }).press('Enter');

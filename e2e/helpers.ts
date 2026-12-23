@@ -16,6 +16,16 @@ export async function balanceOf(page: Page, ws: string, name: string): Promise<n
   return minorOf(await chip.innerText());
 }
 
+/**
+ * Elige una opción del menú abierto. Espera a que termine de abrirse: con la máquina cargada, los reintentos del clic
+ * sobre algo que aún crece desplazan la página, y el clic cae fuera y lo cierra.
+ */
+export async function chooseItem(page: Page, name: string): Promise<void> {
+  const item = page.getByRole('menuitem', { name });
+  await item.evaluate((el) => Promise.allSettled((el.closest('[popover]')?.getAnimations() ?? []).map((a) => a.finished)));
+  await item.click();
+}
+
 const KEY_NAMES: Record<string, string> = {
   '0': 'cero', '1': 'uno', '2': 'dos', '3': 'tres', '4': 'cuatro', '5': 'cinco', '6': 'seis', '7': 'siete', '8': 'ocho', '9': 'nueve',
   '+': 'más', '-': 'menos', '*': 'por', '.': 'punto decimal',
@@ -48,6 +58,8 @@ export async function enablePassword(page: Page, password = PASSWORD): Promise<s
   await main.getByRole('checkbox').check();
   await main.locator('.auth-key__confirm').getByRole('button').click();
   await expect(main.getByText('Contraseña activada').first()).toBeVisible();
+  // El aviso sale bajo el puntero, que lo detiene, y taparía lo que toque la prueba después.
+  await page.mouse.move(0, 0);
   return key;
 }
 
