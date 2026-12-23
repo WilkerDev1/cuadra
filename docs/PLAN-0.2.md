@@ -133,7 +133,15 @@ Todo lo anterior entra en el historial, en la huella del libro y en el respaldo,
 
 Las piezas que un espacio personal no necesita (libros, impuestos, facturas) no estorban: un espacio las tiene puestas o no, lo decide la plantilla con la que nace y se cambia con un interruptor.
 
-### 9.4 Límites dichos
+### 9.4 Para quien solo quiere ordenar su dinero
+
+- **Unas preguntas al empezar.** Para qué la quieres, cómo te llega el dinero, en qué se te va. Se tocan, se pueden saltar y nada sale del aparato. De ahí salen los módulos, la barra del teléfono, las categorías y las tarjetas de Inicio. Quien organiza su sueldo no ve facturas; quien vende sola no ve lo pensado para un contador. Se vuelve a contestar en Ajustes y nunca borra nada.
+- **Suscripciones.** Se detectan en lo ya anotado. Cuánto suman al mes y al año, cuál subió de precio y qué prueba está por acabarse.
+- **Gastos hormiga.** Lo pequeño que se repite, con su total del mes y del año. Un dato, nunca un regaño.
+- **Hasta que cobres.** Cuánto queda para gastar hasta el próximo ingreso, y cuánto es por día.
+- **Lo de aquí.** El san con sus turnos, el corte y la fecha límite de la tarjeta, el doble sueldo y el 0.20 % por transferir a otros.
+
+### 9.5 Límites dichos
 
 Cuadra prepara y ordena; no declara por nadie. Los formatos para la DGII se generan con lo anotado y los revisa quien los firma. Un NCF se valida en su forma, no contra la DGII, porque eso necesita red.
 
@@ -176,7 +184,7 @@ Un hecho del libro tiene dos salidas. Si pide algo, es un **aviso**: una fila en
 |---|---|---|
 | **1. Cimientos** | Núcleo con integridad, fijos, deudas y proyección; captura por texto; sistema visual nuevo; escritorio y Android; sitio público | Unido y con sus pruebas en verde |
 | **2. Tejido** | La sección 10 entera, la migración 005, ocho destinos, volver siempre a donde estabas, una sola pieza por función | La prueba de convergencia pasa sobre cada libro de ejemplo |
-| **3. Oficio** | Libros, conciliación, contactos, facturas, presupuesto, apartados, fotos y dividir. Perfil fiscal, comprobantes, 606, 607 y 608, IR-17 y reglas con fecha. Cartera de clientes, abrir el libro de un cliente y devolvérselo con propuestas. Cerrar el día y fiar en tres toques | Un contador recibe un libro, encuentra lo dudoso, lo corrige y lo devuelve sin salir de Cuadra |
+| **3. Oficio** | Libros, conciliación, contactos, facturas, presupuesto, apartados, fotos y dividir. Perfil fiscal, comprobantes, 606, 607 y 608, IR-17 y reglas con fecha. Cartera de clientes, abrir el libro de un cliente y devolvérselo con propuestas. Cerrar el día y fiar en tres toques. Perfil al empezar, suscripciones, gastos hormiga, san | Un contador recibe un libro, encuentra lo dudoso, lo corrige y lo devuelve sin salir de Cuadra |
 | **4. Pantallas** | Cada área rehecha sobre las piezas comunes, buscador universal, primera vez y llegada desde Excel | Los doce recorridos, a 390 y a 1440, con teclado y con lector |
 | **5. Avisos y momentos** | La sección 11 en las tres plataformas | Un aviso real en un teléfono con la app cerrada |
 | **6. Calidad** | Datos de ejemplo de todo lo nuevo, pruebas de punta a punta, rendimiento con 100 000 movimientos, revisión de gente y modelos que no lo construyeron, guía y textos legales al día | Nada abierto que haga perder datos, dé una cifra falsa o deje a alguien sin salida |
