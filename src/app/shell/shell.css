@@ -108,7 +108,7 @@
   display: inline-grid; place-items: center; min-inline-size: 1.25rem; block-size: 1.25rem; padding-inline: var(--s-1);
   border-radius: var(--shape-full); background: var(--c-warn); color: var(--c-on-warn); font: var(--type-label-sm-em);
 }
-.navitem .navitem__badge { position: absolute; inset-block-start: calc(50% - 1.625rem); inset-inline-start: calc(50% + 0.25rem); }
+.navitem .navitem__badge { position: absolute; inset-block-start: calc(50% - 1.75rem); inset-inline-start: calc(50% + 0.5rem); }
 @media (forced-colors: active) { .navitem__badge { background: CanvasText; color: Canvas; } }
 
 /* ───────────────────────── Barra inferior (compacta) ───────────────────────── */
