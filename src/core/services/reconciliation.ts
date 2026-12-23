@@ -8,6 +8,7 @@
 // - Que un movimiento conciliado no cambie lo guardan movement-guard.ts y el trigger `reconciled_movement` (005).
 import { addDays } from '../dates';
 import { DomainError, isDomainError, isErrorCode, type ErrorCode } from '../errors';
+import { statementBalanced } from '../facts';
 import { EMPTY_STATEMENT_DIGEST, statementDigests } from '../integrity/statement';
 import type { SqlExecutor, SqlValue } from '../ports';
 import { fromJson, insertSql, recordValues, selectColumns, toCurrency, type AccountRecord, type StatementLineRowRecord, type StatementRecord, type WorkspaceRecord } from '../sql/rows';
@@ -770,16 +771,25 @@ async function loadView(tx: SqlExecutor, id: Id, today: IsoDate): Promise<Statem
 export function createReconciliationService(deps: CoreDeps): ReconciliationService {
   const workspaceOf = async (id: Id): Promise<Id> => (await requireStatement(deps.driver, id)).workspace_id;
 
-  /** Una escritura sobre una conciliación abierta. */
+  /** Una escritura sobre una conciliación abierta. Con la cuenta archivada está en pausa: se lee y no se cambia. */
   async function change<T>(id: Id, reason: string, fn: (ctx: UowCtx, core: Core) => Promise<T>): Promise<Mutation<T>> {
     return mutate(deps, await workspaceOf(id), reason, async (ctx) => {
       const core = await loadCore(ctx.tx, id);
       requireOpen(core);
       if (core.workspaceArchived) throw new DomainError('workspace_archived', { workspaceId: core.row.workspace_id });
+      if (core.account.archived_at !== null) throw new DomainError('account_archived', { accountId: core.account.id });
+      before.set(ctx, summaryOf(core));
       return fn(ctx, core);
     });
   }
-  const summary = async (ctx: UowCtx, id: Id): Promise<StatementSummary> => summaryOf(await loadCore(ctx.tx, id));
+  /** Cómo estaba al empezar cada escritura, para saber si con ella llegó a cero. */
+  const before = new WeakMap<UowCtx, StatementSummary>();
+  const summary = async (ctx: UowCtx, id: Id): Promise<StatementSummary> => {
+    const now = summaryOf(await loadCore(ctx.tx, id));
+    const was = before.get(ctx);
+    if (was !== undefined) ctx.fact(statementBalanced(now.statement, was, now));
+    return now;
+  };
 
   async function markItems(ctx: UowCtx, core: Core, ids: readonly Id[]): Promise<void> {
     if (ids.length === 0) return;
@@ -978,7 +988,7 @@ export function createReconciliationService(deps: CoreDeps): ReconciliationServi
         return summary(ctx, id);
       }),
 
-    record: (id, items) => change(id, 'reconciliation.record', (ctx, core) => recordItems(ctx, core, items)),
+    record: (id, items) => change(id, 'reconciliation.record', async (ctx, core) => ({ ...(await recordItems(ctx, core, items)), summary: await summary(ctx, id) })),
 
     update: (id, patch) =>
       change(id, 'reconciliation.update', async (ctx, core) => {
@@ -1104,7 +1114,7 @@ async function assertThrough(tx: SqlExecutor, accountId: Id, through: IsoDate | 
 }
 
 /** Acepta lo propuesto o anota lo que falta. Comprueba todo antes de escribir, y deja UNA acción. */
-async function recordItems(ctx: UowCtx, core: Core, items: readonly StatementRecordItem[]): Promise<StatementRecordResult> {
+async function recordItems(ctx: UowCtx, core: Core, items: readonly StatementRecordItem[]): Promise<Omit<StatementRecordResult, 'summary'>> {
   const { tx } = ctx;
   const done: StatementRecordResult['done'] = [];
   const failed: StatementRecordResult['failed'] = [];
@@ -1238,5 +1248,5 @@ async function recordItems(ctx: UowCtx, core: Core, items: readonly StatementRec
   }
   const order = new Map(items.map((i, n) => [i.lineId, n]));
   done.sort((a, b) => order.get(a.lineId)! - order.get(b.lineId)!);
-  return { done, failed, summary: summaryOf(await loadCore(tx, core.row.id)) };
+  return { done, failed };
 }

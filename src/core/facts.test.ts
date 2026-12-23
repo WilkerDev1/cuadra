@@ -22,9 +22,14 @@ describe('umbrales', () => {
     expect(invoicePaid({ id: 'i', number: 7 }, 0, 0)).toBeNull();
     expect(invoicePaid({ id: 'i', number: null }, 5, 0)).toBeNull();
 
-    expect(statementBalanced({ id: 's', accountId: 'a' }, -3, 0)).toEqual({ fact: 'statement_balanced', statementId: 's', accountId: 'a' });
-    expect(statementBalanced({ id: 's', accountId: 'a' }, 0, 0)).toBeNull();
-    expect(statementBalanced({ id: 's', accountId: 'a' }, 3, 1)).toBeNull();
+    const gap = (differenceMinor: number, pendingLines = 0) => ({ differenceMinor, pendingLines });
+    const bank = { id: 's', accountId: 'a' };
+    const balanced = { fact: 'statement_balanced', statementId: 's', accountId: 'a' };
+    expect(statementBalanced(bank, gap(-3), gap(0))).toEqual(balanced);
+    expect(statementBalanced(bank, gap(0, 2), gap(0))).toEqual(balanced);
+    expect(statementBalanced(bank, gap(0), gap(0))).toBeNull();
+    expect(statementBalanced(bank, gap(3), gap(1))).toBeNull();
+    expect(statementBalanced(bank, gap(-3, 2), gap(0, 1))).toBeNull();
 
     const goal = { id: 'g', name: 'Viaje', targetMinor: 100 };
     expect(goalReached(goal, 90, 100)).toEqual({ fact: 'goal_reached', goalId: 'g', name: 'Viaje' });

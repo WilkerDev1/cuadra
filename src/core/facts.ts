@@ -7,7 +7,7 @@ import type { DebtSide, Id, Minor } from './types';
 export type DomainFact =
   | { fact: 'debt_cleared'; debtId: Id; name: string; side: DebtSide } // se terminó de pagar; sigue abierta hasta que se cierre
   | { fact: 'invoice_paid'; invoiceId: Id; number: number }
-  | { fact: 'statement_balanced'; statementId: Id; accountId: Id } // sin diferencia, aún sin terminar
+  | { fact: 'statement_balanced'; statementId: Id; accountId: Id } // sin diferencia ni líneas pendientes, aún sin terminar
   | { fact: 'goal_reached'; goalId: Id; name: string }
   | { fact: 'batch_balanced'; batchId: Id };
 
@@ -24,9 +24,12 @@ export function invoicePaid(invoice: { id: Id; number: number | null }, dueBefor
   return invoice.number !== null && dueBefore > 0 && dueAfter <= 0 ? { fact: 'invoice_paid', invoiceId: invoice.id, number: invoice.number } : null;
 }
 
-/** La diferencia con el banco llegó a cero, aún abierta. */
-export function statementBalanced(statement: { id: Id; accountId: Id }, differenceBefore: Minor, differenceAfter: Minor): DomainFact | null {
-  return differenceBefore !== 0 && differenceAfter === 0 ? { fact: 'statement_balanced', statementId: statement.id, accountId: statement.accountId } : null;
+type BankGap = { differenceMinor: Minor; pendingLines: number };
+const squares = (s: BankGap): boolean => s.differenceMinor === 0 && s.pendingLines === 0;
+
+/** Ya no hay diferencia con el banco ni líneas suyas por resolver, aún abierta. Dos líneas que se compensan no cuadran nada. */
+export function statementBalanced(statement: { id: Id; accountId: Id }, before: BankGap, after: BankGap): DomainFact | null {
+  return !squares(before) && squares(after) ? { fact: 'statement_balanced', statementId: statement.id, accountId: statement.accountId } : null;
 }
 
 /** Lo apartado llegó a la meta. */
