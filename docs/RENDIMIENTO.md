@@ -1,0 +1,98 @@
+# Rendimiento
+
+Medidas de la versión 0.2 con un libro ficticio de 100 000 movimientos (3 años, 5 cuentas, unos 160 MB). Equipo: PC con Linux y 16 hilos, compartido con otros trabajos.
+
+**Las cifras de tiempo se tomaron con la máquina muy cargada.** Sirven para comparar antes y después, no como tiempos absolutos. Donde el resultado no es concluyente, se dice.
+
+## Cómo repetirlas
+
+```bash
+pnpm bench                               # todo
+pnpm bench --solo nucleo                 # o arranque, o navegador
+pnpm bench --json antes.json             # guarda las cifras
+pnpm bench --contra antes.json           # añade la columna «antes»
+```
+
+`nucleo` usa el SQLite de Node; `navegador`, Chromium con el worker WASM y OPFS reales; `arranque`, la compilación de producción con CPU 4 veces más lenta y red de 1,6 Mbit/s con 150 ms. Respaldo y restauración usan un libro de 20 000. El medidor nació en el commit `a9f1215`, con el código aún sin optimizar.
+
+## Antes y después
+
+### Núcleo (Node, ms de CPU)
+
+Las dos versiones corrieron a la vez. El tiempo de CPU depende mucho menos de la carga que el de reloj.
+
+| Operación | Antes | Después |
+| --- | ---: | ---: |
+| Movimientos, primera página | 336 | 55 |
+| Una cuenta, con saldo corrido | 399 | 30 |
+| Ordenados por monto | 405 | 101 |
+| Búsqueda de texto | 307 | 65 |
+| Lista de espacios con saldo | 70 | 22 |
+| Cuentas con saldo | 109 | 19 |
+| Resumen de todo por mes | 392 | 123 |
+| Informe detallado del mes, una cuenta | 590 | 91 |
+| Anotar un movimiento | 304 | 27 |
+| Importar 5000 filas: revisar | 781 | 259 |
+| Panel de inicio, móvil | 187 | 150 |
+| Panel de inicio, año | 369 | 400 |
+| Resumen del año por categoría | 89 | 95 |
+| Informe detallado del mes | 144 | 145 |
+| **Importar 5000 filas: guardar** | 1592 | **1889** |
+| **Respaldo (20 000)** | 834 | **1047** |
+| Restaurar (20 000) | 4946 | 4694 |
+
+Página siguiente, movimientos por día y filtro por categoría no cambian. Guardar una importación sale algo peor: hay un índice más ancho que mantener.
+
+El informe detallado de 12 meses de una cuenta con 10 000 movimientos no terminaba (se cortó tras más de 30 s) y ahora tarda unos 0,2 s: cruzaba cada fila con toda la cuenta.
+
+### Navegador (WASM y OPFS, ms de reloj)
+
+Una corrida de cada versión, seguidas. La segunda es anterior al último cambio de índices y al del saldo corrido.
+
+| Operación | Antes | Después |
+| --- | ---: | ---: |
+| Movimientos, primera página | 762 | 358 |
+| Una cuenta, con saldo corrido | 691 | 185 |
+| Búsqueda de texto | 554 | 237 |
+| Cuentas con saldo | 210 | 28 |
+| Panel de inicio, móvil | 749 | 419 |
+| Panel de inicio, año | 1239 | 647 |
+| Anotar un movimiento | 395 | 41 |
+| Importar 5000 filas: guardar | 1039 | 905 |
+
+- **Últimos movimientos del panel, en frío:** de 450-2000 ms a 2-6 ms dentro del worker.
+- **Restaurar:** con 100 000 movimientos, la versión anterior no acabó en más de 6 minutos. La actual restaura 20 000 en 4-7 s. No hay medida de las dos con el mismo tamaño.
+- **Caché de 16 MB** (dos pares con 20 000): restaurar baja de 9,4-11,4 s a 3,9-6,8 s y respaldar de 2,6-3,9 s a 1,3-1,8 s. En las consultas no se nota.
+
+### Arranque
+
+| | Antes | Después |
+| --- | ---: | ---: |
+| Descargado hasta ver el saldo (KB) | 945-1050 | 866 |
+| Peticiones hasta ver el saldo | 58-67 | 21 |
+| Bloque `core` (KB, gzip) | 101 | 84 |
+| En frío (s), dos corridas | 8,7 y 7,4 | 7,7 y 7,6 |
+| En caliente (s), dos corridas | 3,7 y 3,8 | 3,7 y 3,0 |
+| Memoria de la pestaña (MB) | 67-74 | 68-71 |
+
+La bajada de descarga y peticiones es firme; **la mejora en segundos no está demostrada**. Con la máquina menos cargada, la versión anterior dio 6,6 s en frío y 2,0 s en caliente. Estas corridas usan un libro de 5000 movimientos y son anteriores a que el saldo dejara de esperar a la lista de espacios. El service worker guarda lo mismo que antes (3 MB).
+
+## Qué se cambió
+
+- **Índices (`002_perf_indexes.sql`).** Saldos, totales y saldo corrido salen del índice sin abrir cada fila, y el listado por fecha sale ya ordenado. Se quitó `tx_ws_desc`, que nadie usaba.
+- **Saldo corrido.** Parte del acumulado de la cuenta y abre solo las filas de la página.
+- **Restauración.** Inserta en bloques de 200 filas. En un ensayo aislado bajó los temporales escritos de 572 MB a entre 20 y 52 MB por cada 20 000 filas; en Node el total apenas cambia.
+- **Primera pantalla.** Los libros de ejemplo se descargan al cargarlos, los bloques de la app se piden desde el HTML, el service worker se instala 5 s después de abrir el libro y la lista de espacios deja pasar antes al panel.
+
+## Qué lo vigila
+
+`src/core/services/queryPlans.test.ts` comprueba índices y viajes al motor, sin cronómetro. `queries.perf.test.ts` tiene un tope holgado de 1 s con 20 000 movimientos.
+
+## Límites conocidos
+
+- Falta repetir todo con la máquina libre, sobre todo el arranque. Tampoco se ha medido en un teléfono real.
+- La parte `navegador` del medidor no se ha vuelto a ejecutar desde que respaldo y restauración usan un libro aparte, y no está comprobado que `pnpm bench` completo quepa en un minuto.
+- Buscar texto y ordenar por monto recorren todo el espacio: crecen con el libro.
+- La primera lectura del panel tras abrir la app lee el índice entero desde disco (0,5-1,5 s con 100 000 movimientos y la máquina cargada).
+- El Inicio pide aparte hasta 500 movimientos para avisar de duplicados que `dashboard` ya calcula.
+- La caché ampliada solo está en el worker web, no en el escritorio.

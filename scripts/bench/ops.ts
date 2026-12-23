@@ -11,6 +11,8 @@ export interface OpResult {
   ms: number;
   /** Viajes al motor (postMessage en la web) de una ejecución. */
   trips: number;
+  /** Mediana de CPU del proceso, en milisegundos (solo en Node): apenas depende de la carga de la máquina. */
+  cpu?: number;
 }
 
 /** Cuenta los viajes: cada llamada al driver o a su transacción, más el BEGIN y el COMMIT. */
@@ -45,6 +47,8 @@ export interface OpsOptions {
   /** Solo respaldo y restauración (lo más largo): va aparte, con un libro menor. */
   backupOnly?: boolean;
   onProgress?: (name: string) => void;
+  /** Milisegundos de CPU consumidos por el proceso hasta ahora. */
+  cpu?: () => number;
 }
 
 export async function runOps(cuadra: Cuadra, trips: () => number, book: BenchBook, opts: OpsOptions): Promise<OpResult[]> {
@@ -55,16 +59,19 @@ export async function runOps(cuadra: Cuadra, trips: () => number, book: BenchBoo
     opts.onProgress?.(name);
     if (warm) await fn(-1);
     const times: number[] = [];
+    const cpu: number[] = [];
     let last!: T;
     let used = 0;
     for (let i = 0; i < reps; i++) {
       const before = trips();
+      const c0 = opts.cpu?.() ?? 0;
       const t0 = performance.now();
       last = await fn(i);
       times.push(performance.now() - t0);
+      cpu.push((opts.cpu?.() ?? 0) - c0);
       used = trips() - before;
     }
-    out.push({ name, ms: Math.round(median(times) * 10) / 10, trips: used });
+    out.push({ name, ms: Math.round(median(times) * 10) / 10, trips: used, ...(opts.cpu === undefined ? {} : { cpu: Math.round(median(cpu) * 10) / 10 }) });
     return last;
   };
 

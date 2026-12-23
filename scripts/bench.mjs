@@ -4,7 +4,7 @@
 //   arranque   compilación de producción: de abrir la dirección a ver el saldo, con CPU y red limitadas
 //   navegador  los mismos servicios en Chromium con el worker WASM y OPFS reales
 //
-//   pnpm bench                        todo (menos de un minuto)
+//   pnpm bench                        todo
 //   pnpm bench --solo arranque        una parte (repetible)
 //   pnpm bench --json salida.json     además, guarda las cifras
 //   pnpm bench --contra base.json     compara con una medición guardada
@@ -241,7 +241,7 @@ function measureBuild(dist) {
 // ── Principal ────────────────────────────────────────────────────────────────────────
 
 const result = { filas: COUNT, equipo: { nucleos: cpus().length }, nucleo: {}, navegador: {}, arranque: {}, compilacion: {} };
-const table = (ops) => Object.fromEntries(ops.map((o) => [o.name, { ms: o.ms, viajes: o.trips }]));
+const table = (ops) => Object.fromEntries(ops.map((o) => [o.name, { ms: o.ms, ...(o.cpu === undefined ? {} : { cpu: o.cpu }), viajes: o.trips }]));
 let server = null;
 let context = null;
 try {
@@ -313,7 +313,7 @@ try {
         Object.entries(values).map(([k, v]) => {
           const flat = typeof v === 'object' ? v : { valor: v };
           const old = before?.[k];
-          return [k, { ...(old === undefined ? {} : { antes: typeof old === 'object' ? old.ms : old }), ...flat }];
+          return [k, { ...(old === undefined ? {} : { antes: typeof old === 'object' ? (old.cpu ?? old.ms) : old }), ...flat }];
         }),
       ),
     );
