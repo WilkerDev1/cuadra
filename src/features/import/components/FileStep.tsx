@@ -7,7 +7,7 @@ import { errorMessage } from '../../../app/data/errorMessage';
 import { sheetsToXlsxBlob } from '../../../app/data/sheets';
 import type { DomainError, Id } from '../../../core';
 import { useT } from '../../../i18n';
-import { Banner, Button, cx, Field, Textarea } from '../../../ui';
+import { Banner, Button, cx, Field, FieldGroup, Textarea } from '../../../ui';
 import { IMPORT_ACCEPT, type ReadFailure } from '../source';
 
 /** Paso 1: un archivo o una lista pegada, en el mismo sitio. */
@@ -48,9 +48,11 @@ export function FileStep({ workspaceId, text, onText, onFile, reading, failure }
         <span className="imp-drop__kinds">{t('import.file.kinds')}</span>
       </div>
       {failure === null ? null : <Banner tone="error">{typeof failure === 'string' ? t(`import.file.${failure}`) : errorMessage(failure, t)}</Banner>}
-      <Field label={t('import.text.label')}>
-        <Textarea rows={8} value={text} onChange={(e) => onText(e.currentTarget.value)} placeholder={t('import.text.example')} spellCheck={false} />
-      </Field>
+      <FieldGroup>
+        <Field label={t('import.text.label')}>
+          <Textarea rows={8} value={text} onChange={(e) => onText(e.currentTarget.value)} placeholder={t('import.text.example')} spellCheck={false} />
+        </Field>
+      </FieldGroup>
       <div>
         <Button variant="ghost" icon={Download} onClick={() => void template()}>
           {t('import.template')}

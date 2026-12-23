@@ -18,7 +18,7 @@ import { clearSharedText, peekSharedText } from '../../../app/state/sharedText';
 import { doubtsOf, isDomainError, rowTotals, type AccountWithBalance, type ColumnMapping, type Currency, type Decision, type DomainError, type Field as SpaceField, type Id } from '../../../core';
 import { useT } from '../../../i18n';
 import { formatDate, getLocale } from '../../../i18n/format';
-import { Banner, Button, Chip, EmptyState, Field, IconButton, InOut, Progress, Select, Sheet, Skeleton } from '../../../ui';
+import { Banner, Button, Chip, EmptyState, Field, FieldGroup, IconButton, InOut, Progress, Select, Sheet, Skeleton } from '../../../ui';
 import { Columns } from '../components/Columns';
 import { Doubts } from '../components/Doubts';
 import { FileStep } from '../components/FileStep';
@@ -320,18 +320,22 @@ function Bring({ accounts, fields, currency }: { accounts: readonly AccountWithB
     );
   }
 
+  // Un libro con varias hojas: cuál se lee.
+  const sheets = source?.kind === 'table' && source.sheets.length > 1 ? source : null;
   const aside = (
     <div className="imp-aside">
       {reading === null ? null : <Totals reading={reading} currency={currency} />}
       <div className="imp-aside__set">
-        <Field label={t('import.account')}>
-          <AccountPicker accounts={accounts} value={account} onChange={(id) => void chooseAccount(id)} />
-        </Field>
-        {source?.kind === 'table' && source.sheets.length > 1 ? (
-          <Field label={t('import.sheet')}>
-            <Select options={source.sheets.map((s) => ({ value: s.sheet, label: s.sheet }))} value={source.sheet ?? ''} onChange={(v) => take(pickSheet(ctx, source.sheets, source.file, source.name, v))} />
+        <FieldGroup>
+          <Field label={t('import.account')} half={sheets !== null}>
+            <AccountPicker accounts={accounts} value={account} onChange={(id) => void chooseAccount(id)} />
           </Field>
-        ) : null}
+          {sheets === null ? null : (
+            <Field label={t('import.sheet')} half>
+              <Select options={sheets.sheets.map((s) => ({ value: s.sheet, label: s.sheet }))} value={sheets.sheet ?? ''} onChange={(v) => take(pickSheet(ctx, sheets.sheets, sheets.file, sheets.name, v))} />
+            </Field>
+          )}
+        </FieldGroup>
         {source?.kind === 'table' && reading !== null ? (
           compact ? (
             <IconButton label={t('import.columns')} icon={Columns3} onClick={() => setColumnsOpen(true)} />

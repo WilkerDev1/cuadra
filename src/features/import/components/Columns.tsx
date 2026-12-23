@@ -1,7 +1,7 @@
 import { useCurrency } from '../../../app/data/hooks';
 import type { DateFormat, Field as SpaceField, RawTable } from '../../../core';
 import { useT } from '../../../i18n';
-import { Chip, Field, maskedAmount, Select, useAmountsHidden } from '../../../ui';
+import { Chip, Field, FieldGroup, maskedAmount, Select, useAmountsHidden } from '../../../ui';
 import { assignTarget, BASE_TARGETS, shownCell, sampleOf, type MapOptions, type Missing, type Target } from '../logic';
 
 const DATE_FORMATS: DateFormat[] = ['auto', 'dd/MM/yyyy', 'MM/dd/yyyy', 'yyyy-MM-dd', 'dd-MM-yyyy', 'd/M/yy', 'excel_serial'];
@@ -32,13 +32,13 @@ export function Columns({ raw, fields, targets, options, missing, onChange }: Co
           ))}
         </ul>
       )}
-      <div className="imp-columns__list">
+      <FieldGroup>
         {raw.headers.map((header, column) => (
           <Field key={column} label={header === '' ? t('import.columns.unnamed', { n: column + 1 }) : header} help={sampleOf(raw, column, 3).map((x) => shownCell(x, mask)).join(' · ')}>
             <Select options={choices} value={targets[column] ?? 'ignore'} onChange={(v) => onChange(assignTarget(targets, column, v as Target), options)} />
           </Field>
         ))}
-      </div>
+      </FieldGroup>
       {type < 0 ? null : (
         <div role="group" aria-label={t('import.columns.inValues')} className="imp-columns__types">
           <span className="t-label">{t('import.columns.inValues')}</span>
@@ -49,7 +49,7 @@ export function Columns({ raw, fields, targets, options, missing, onChange }: Co
           ))}
         </div>
       )}
-      <div className="imp-columns__list">
+      <FieldGroup>
         {targets.includes('amount') && type < 0 ? (
           <Field label={t('import.columns.signs')}>
             <Select options={(['file', 'each', 'in', 'out'] as const).map((v) => ({ value: v, label: t(`import.signs.${v}`) }))} value={options.positive ?? 'file'} onChange={(v) => set({ positive: v === 'file' ? null : (v as 'each' | 'in' | 'out') })} />
@@ -61,7 +61,7 @@ export function Columns({ raw, fields, targets, options, missing, onChange }: Co
         <Field label={t('import.columns.numbers')}>
           <Select options={['auto', 'es-DO', 'es-ES'].map((l) => ({ value: l, label: t(`import.locale.${l}`) }))} value={options.amountLocale} onChange={(v) => set({ amountLocale: v })} />
         </Field>
-      </div>
+      </FieldGroup>
     </div>
   );
 }

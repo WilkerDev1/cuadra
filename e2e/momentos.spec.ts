@@ -75,7 +75,7 @@ async function importCsv(page: Page, ws: string, rows: number, skip: number) {
   for (let i = 0; i < skip; i += 1) {
     await list.getByRole('button', { name: new RegExp(`línea ${i + 1}`) }).first().click();
     const sheet = page.getByRole('dialog', { name: new RegExp(`línea ${i + 1}`) });
-    await sheet.getByRole('checkbox', { name: 'Traer este movimiento' }).uncheck();
+    await sheet.getByRole('switch', { name: 'Traer este movimiento' }).uncheck();
     await sheet.getByRole('button', { name: 'Cerrar' }).click();
   }
   await forget(page);

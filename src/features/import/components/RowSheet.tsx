@@ -3,7 +3,7 @@ import { OptionPicker } from '../../../app/data/pickers';
 import { useToday } from '../../../app/state/day';
 import { canBring, equalRows, valueOf, type Decision, type Field as SpaceField, type ImportPreviewRow, type RawTable, type Review, type RowChange } from '../../../core';
 import { useT } from '../../../i18n';
-import { AmountText, Button, ButtonGroup, Checkbox, DateField, Field, maskedAmount, Sheet, useAmountsHidden } from '../../../ui';
+import { AmountText, Button, ButtonGroup, DateField, Field, FieldGroup, maskedAmount, Sheet, Switch, useAmountsHidden } from '../../../ui';
 import { shownCell } from '../logic';
 import { issueKey } from './Rows';
 
@@ -76,39 +76,41 @@ function Edit({ row, draft, review, fields, onDecide }: { row: ImportPreviewRow;
           ]}
         />
       ) : null}
-      {lists.map((f) => {
-        const now = valueOf(row, f.id);
-        const why = now !== null && 'value' in now && now.from !== 'said' ? row.filled?.values[f.id]?.why : undefined;
-        const value = now !== null && 'value' in now && now.value.type === 'list' ? now.value.optionId : null;
-        return (
-          <Field
-            key={f.id}
-            label={f.label}
-            aside={
-              now?.from === 'alike' ? (
-                <Button size="sm" variant="ghost" onClick={() => change({ fieldId: f.id, value: now.value })}>
-                  {t('import.answer.right')}
-                </Button>
-              ) : undefined
-            }
-            {...(why !== undefined ? { help: t(`import.why.${why}`) } : now !== null && 'label' in now ? { help: t('import.row.new', { label: now.label }) } : {})}
-          >
-            <OptionPicker
-              field={{ ...f, options: f.options.filter((o) => o.id === value || o.appliesTo === 'both' || o.appliesTo === side) }}
-              value={value}
-              kinds={[draft.kind]}
-              onChange={(optionId) => change({ fieldId: f.id, value: { type: 'list', optionId } })}
-              onClear={() => change({ fieldId: f.id, value: null })}
-            />
+      <FieldGroup>
+        {lists.map((f) => {
+          const now = valueOf(row, f.id);
+          const why = now !== null && 'value' in now && now.from !== 'said' ? row.filled?.values[f.id]?.why : undefined;
+          const value = now !== null && 'value' in now && now.value.type === 'list' ? now.value.optionId : null;
+          return (
+            <Field
+              key={f.id}
+              label={f.label}
+              aside={
+                now?.from === 'alike' ? (
+                  <Button size="sm" variant="ghost" onClick={() => change({ fieldId: f.id, value: now.value })}>
+                    {t('import.answer.right')}
+                  </Button>
+                ) : undefined
+              }
+              {...(why !== undefined ? { help: t(`import.why.${why}`) } : now !== null && 'label' in now ? { help: t('import.row.new', { label: now.label }) } : {})}
+            >
+              <OptionPicker
+                field={{ ...f, options: f.options.filter((o) => o.id === value || o.appliesTo === 'both' || o.appliesTo === side) }}
+                value={value}
+                kinds={[draft.kind]}
+                onChange={(optionId) => change({ fieldId: f.id, value: { type: 'list', optionId } })}
+                onClear={() => change({ fieldId: f.id, value: null })}
+              />
+            </Field>
+          );
+        })}
+        {row.opening === null ? (
+          <Field label={t('import.date')}>
+            <DateField value={draft.date} today={today} onChange={(date) => date !== '' && change({ date })} />
           </Field>
-        );
-      })}
-      {row.opening === null ? (
-        <Field label={t('import.date')}>
-          <DateField value={draft.date} today={today} onChange={(date) => date !== '' && change({ date })} />
-        </Field>
-      ) : null}
-      <Checkbox label={t('import.bringRow')} checked={review.include.has(row.index)} onChange={(on) => onDecide({ do: 'include', rows: [row.index], on })} />
+        ) : null}
+        <Switch label={t('import.bringRow')} checked={review.include.has(row.index)} onChange={(on) => onDecide({ do: 'include', rows: [row.index], on })} />
+      </FieldGroup>
     </div>
   );
 }
