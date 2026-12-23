@@ -158,7 +158,7 @@ export interface Figure {
   minor: Minor;
   compareMinor: Minor | null;
   changeMinor: Minor | null;
-  /** Cambio sobre la cifra anterior (0.25 = 25 % más). null si antes era cero o no se compara. */
+  /** Cambio sobre la cifra anterior (0.25 = 25 % más). null si antes era cero, si cambió de signo o si no se compara. */
   changeShare: number | null;
   open: BookOpen;
 }

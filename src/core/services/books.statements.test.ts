@@ -54,6 +54,9 @@ describe('estados', () => {
     expect(s.gross).toMatchObject({ minor: 4_900, compareMinor: 2_500, changeMinor: 2_400, changeShare: 0.96 });
     expect(s.net).toMatchObject({ minor: 4_250, compareMinor: 2_500 });
     expect(s.expense.lines[0]).toMatchObject({ minor: 600, compareMinor: 0, changeShare: null });
+    // De ganar a perder no hay porcentaje que valga: −1,098 % no dice nada.
+    const loss = await books.incomeStatement(k.ws, { from: '2026-02-01', to: '2026-02-28', compare: 'previous' });
+    expect(loss.net).toMatchObject({ minor: -2_000, compareMinor: 6_000, changeMinor: -8_000, changeShare: null });
     const quarter = await books.incomeStatement(k.ws, { from: '2026-04-01', to: '2026-06-30', compare: 'previous' });
     expect(quarter.compare).toEqual({ with: 'previous', from: '2026-01-01', to: '2026-03-31' });
     expect([quarter.net.minor, quarter.net.compareMinor]).toEqual([850, 3_400]);
@@ -103,7 +106,8 @@ describe('estados', () => {
     const f = await books.cashFlow(k.ws, { compare: 'last_year' });
     expect(f.basis).toBe('cash');
     expect(brief(f.operating)).toEqual([
-      ['Cuentas por cobrar', 400], ['Tarjeta de crédito', -250], ['ITBIS por pagar', 18], ['Ventas', 6_000], ['Servicios', 100], ['Compra de mercancía', -2_000], ['Intereses pagados', -50],
+      // Primero lo que se vendió y se gastó; después lo que se cobró de antes, la tarjeta y los impuestos.
+      ['Ventas', 6_000], ['Servicios', 100], ['Compra de mercancía', -2_000], ['Intereses pagados', -50], ['Cuentas por cobrar', 400], ['Tarjeta de crédito', -250], ['ITBIS por pagar', 18],
     ]);
     expect(brief(f.investing)).toEqual([['Cuentas por cobrar', -100]]);
     expect(brief(f.financing)).toEqual([['Cuentas por pagar', 2_500], ['Aportes del dueño', 700]]);
