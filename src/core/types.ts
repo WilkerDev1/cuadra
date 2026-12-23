@@ -518,6 +518,7 @@ export type IntegrityProblem =
   | { code: 'count_changed'; cashCountId: Id } // un arqueo ya no dice lo que se anotó, o falta
   | { code: 'journal_changed'; journalEntryId: Id } // un asiento de ajuste cambió por fuera, falta o sobra
   | { code: 'filing_changed'; filingId: Id } // lo presentado ya no dice lo que se anotó, o falta
+  | { code: 'invoice_changed'; invoiceId: Id; kind: InvoiceKind; number: number | null } // un documento emitido ya no dice lo que decía, o falta
   | { code: 'attachment_changed'; attachmentId: Id; transactionId: Id } // la foto no es la que se guardó, o su ficha no es la del historial
   | { code: 'attachment_missing'; attachmentId: Id } // el historial la nombra y ya no está
   | { code: 'closing_drift'; closingId: Id; throughDate: IsoDate } // lo cerrado ya no suma lo que sumaba

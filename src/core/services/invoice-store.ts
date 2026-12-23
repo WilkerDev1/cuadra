@@ -5,6 +5,7 @@
 // la lista, la ficha, el papel, la agenda y la ficha del contacto dicen lo mismo porque preguntan ahí.
 import { diffDays } from '../dates';
 import { DomainError } from '../errors';
+import { linesJsonSql } from '../invoice-copy';
 import { invoiceState, type InvoiceState } from '../invoice-math';
 import type { SqlExecutor } from '../ports';
 import { selectColumns, type InvoiceRecord } from '../sql/rows';
@@ -29,9 +30,6 @@ export const parseLines = (json: string): InvoiceLine[] =>
   (JSON.parse(json) as Array<[string, number, number, number, Id | null, number, number]>).map(([description, quantityMilli, unitPriceMinor, discountMinor, taxId, taxMinor, totalMinor]) => ({
     description, quantityMilli, unitPriceMinor, discountMinor, taxId, taxMinor, totalMinor,
   }));
-export const linesJsonSql = (invoiceId: string): string =>
-  `(SELECT json_group_array(json_array(l.description, l.quantity_milli, l.unit_price_minor, l.discount_minor, l.tax_id, l.tax_minor, l.total_minor) ORDER BY l.ord)
-    FROM invoice_lines l WHERE l.invoice_id = ${invoiceId})`;
 
 export async function loadInvoices(tx: Pick<SqlExecutor, 'all'>, ids: readonly Id[]): Promise<Map<Id, StoredInvoice>> {
   if (ids.length === 0) return new Map();
