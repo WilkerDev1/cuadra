@@ -4,11 +4,12 @@
 // (arts. 314, 353 y 405), Ley 30-26 (art. 23), Decreto 265-19 y guías de la DGII. El calendario de la DGII llega hasta enero de
 // 2027: lo que viene después es la misma regla con los feriados publicados, y sale con `basis: 'calculated'`.
 import { addDays, monthRange } from '../../dates';
-import { holidaysOf, lastBusinessDay, nthBusinessDay, onOrNextBusinessDay, shiftMonth } from './holidays';
+import { holidaysOf, isBusinessDay, lastBusinessDay, nthBusinessDay, onOrNextBusinessDay, shiftMonth } from './holidays';
 import type { FiscalProfile, IsoDate } from './types';
 
 export type ObligationKey =
   | 'tss' // seguridad social
+  | 'infotep'
   | 'ir3' // retenciones de salarios
   | 'ir13' // su resumen anual
   | 'ir17' // otras retenciones
@@ -31,6 +32,7 @@ export type ObligationNote =
   | 'advance_day_pending' // la ley dice el mes y no el día, o no se sabe cómo empieza en ese cierre
   | 'assets_day_pending' // el día 30 sale del calendario de 2026, no de la ley
   | 'sole_proprietor_form' // la fecha es oficial; con qué formulario y tasa, hay que verlo con el contador
+  | 'infotep_weekend' // cae en día no laborable y no se sabe si se corre: se recuerda sin correrlo
   | 'rst_rules_pending'; // el reglamento de la Ley 30-26 puede cambiar cuotas y topes
 
 export interface Installment {
@@ -117,11 +119,15 @@ function monthly(p: FiscalProfile, month: string): Draft[] {
     const third = nthBusinessDay(month, 3);
     out.push({ key: 'tss', period, covers: period, nominalDate: third, dueDate: third, source: 'TSS: tercer día laborable del mes siguiente', whenEmpty: 'unknown' });
     out.push(on('ir3', 10, 'unknown'));
+    const tenth = `${month}-10`;
+    const pending = isBusinessDay(tenth) ? {} : { confirmed: false, note: 'infotep_weekend' as const };
+    out.push({ ...on('infotep', 10, 'unknown', 'Ley 116-80, arts. 24 y 25: los primeros diez días del mes'), dueDate: tenth, ...pending });
   }
   if (p.regime === 'none') return out;
   if (isBusiness(p)) out.push(on('ir17', 10, 'unknown'));
   if (p.regime !== 'ordinary') return out;
-  out.push(on('606', 15, 'file_zero', 'Norma General 07-18, arts. 3 y 8'));
+  // La DGII ha dicho en su comunidad de ayuda que un emisor electrónico no lo envía en cero. No citó la norma.
+  out.push(on('606', 15, p.billing === 'electronic' ? 'unknown' : 'file_zero', 'Norma General 07-18, arts. 3 y 8'));
   if (p.billing !== 'electronic') {
     out.push(on('607', 15, 'file_zero', 'Normas Generales 07-18, arts. 4 y 8, y 10-18'));
     out.push(on('608', 15, 'file_zero', 'Norma General 07-18, arts. 5 y 8'));
@@ -229,6 +235,7 @@ function finish(d: Draft): Obligation {
   const dueDate = override?.dueDate ?? d.dueDate ?? onOrNextBusinessDay(d.nominalDate);
   const confirmed = (override?.confirmed ?? d.confirmed ?? true) && holidaysOf(Number(dueDate.slice(0, 4))).confirmed;
   const calendar = d.key === 'tss' ? CALENDARS.tss : CALENDARS.dgii;
+  const published = d.key !== 'infotep';
   const month = d.nominalDate.slice(0, 7);
   return {
     key: d.key,
@@ -237,14 +244,14 @@ function finish(d: Draft): Obligation {
     dueDate,
     source: override?.source ?? d.source,
     confirmed,
-    basis: confirmed && month >= calendar.from && month <= calendar.to ? 'official' : 'calculated',
+    basis: published && confirmed && month >= calendar.from && month <= calendar.to ? 'official' : 'calculated',
     whenEmpty: d.whenEmpty ?? null,
     installment: d.installment ?? null,
     note: override?.note ?? d.note ?? null,
   };
 }
 
-const ORDER: readonly ObligationKey[] = ['tss', 'ir3', 'ir17', 'ir13', '606', '607', '608', '609', 'it1', 'advance', 'ir1', 'ir2', 'assets', 'rst', 'rst_quota'];
+const ORDER: readonly ObligationKey[] = ['tss', 'ir3', 'infotep', 'ir17', 'ir13', '606', '607', '608', '609', 'it1', 'advance', 'ir1', 'ir2', 'assets', 'rst', 'rst_quota'];
 
 function assertMonth(month: string): void {
   if (!MONTH.test(month)) throw new RangeError(`mes inválido: ${month}`);

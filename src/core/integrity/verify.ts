@@ -34,9 +34,6 @@ const BATCH = 1_000;
 /** Para el avance: resumir 4 KB de una foto cuesta más o menos lo que comprobar una fila. */
 const BYTES_PER_STEP = 4_096;
 
-/** Línea del historial con la copia de un adjunto: 'attachment:<id>'. */
-const ATTACHMENT = 'attachment:';
-
 export interface VerifyOptions {
   onProgress?: (p: { done: number; total: number }) => void;
   /** Cancela entre lotes: lanza signal.reason. */
@@ -81,13 +78,12 @@ export class ProblemSink {
   }
 }
 
-/** Recorre los eslabones en orden y recuerda el último sello de cada movimiento y la última copia de cada adjunto. No toca la base. */
+/** Recorre los eslabones en orden y recuerda el último sello de cada movimiento. No toca la base. */
 export class ChainWalk {
   pos = 0;
   hash = '';
   actions = 0;
   readonly latest = new Map<Id, string>();
-  readonly attachments = new Map<Id, string | null>();
 
   constructor(
     private readonly scope: string,
@@ -107,7 +103,6 @@ export class ChainWalk {
       chainHash({ scope: this.scope, pos: link.pos, prevHash: link.prev_hash }, action, changes, seals) === link.hash;
     if (!sound) this.problems.add({ code: 'chain_broken', pos: link.pos, actionId: link.action_id });
     for (const [id, hash] of seals) this.latest.set(id, hash);
-    for (const c of changes) if (c.path.startsWith(ATTACHMENT)) this.attachments.set(c.path.slice(ATTACHMENT.length), c.new_value);
     this.pos = link.pos;
     this.hash = link.hash;
     this.actions += 1;
@@ -346,17 +341,25 @@ async function checkContents(
   }
 }
 
-/** Fichas de los adjuntos: contra la última copia que lleva el historial, sea cual sea la acción que la dejó. */
-async function checkAttachments(tx: SqlExecutor, workspaceId: Id, copies: ReadonlyMap<Id, string | null>, bad: ReadonlySet<string>, problems: ProblemSink): Promise<number> {
+/** Fichas de los adjuntos: contra la última copia que lleva el historial del movimiento. */
+async function checkAttachments(tx: SqlExecutor, workspaceId: Id, bad: ReadonlySet<string>, problems: ProblemSink): Promise<number> {
   const rows = await tx.all<AttachmentRecord>(`SELECT ${selectColumns('attachments')} FROM attachments WHERE workspace_id = ? ORDER BY id`, [workspaceId]);
+  const recorded = await tx.all<{ path: string; copy: string | null }>(
+    `SELECT c.path, c.new_value AS copy FROM audit_log a JOIN audit_chain k ON k.action_id = a.id AND k.scope = a.workspace_id
+       JOIN audit_log_changes c ON c.action_id = a.id
+     WHERE a.workspace_id = ? AND (a.action IN ('attach', 'detach') OR a.message = 'audit.tx.move')
+       AND c.path LIKE 'attachment:%' ORDER BY k.pos`, // pasar un movimiento a otra cuenta se lleva sus fotos
+    [workspaceId],
+  );
+  const copies = new Map(recorded.map((r) => [r.path.slice('attachment:'.length), r.copy]));
   for (const row of rows) {
     const copy = parse<Record<string, unknown>>(copies.get(row.id));
+    copies.delete(row.id);
     if (bad.has(row.sha256) || copy === null || canonicalJson(copy) !== canonicalJson(attachmentCopy(row))) {
       problems.add({ code: 'attachment_changed', attachmentId: row.id, transactionId: row.transaction_id });
     }
   }
-  const known = new Set(rows.map((r) => r.id));
-  for (const attachmentId of copies.keys()) if (!known.has(attachmentId)) problems.add({ code: 'attachment_missing', attachmentId });
+  for (const attachmentId of copies.keys()) problems.add({ code: 'attachment_missing', attachmentId });
   return rows.length;
 }
 
@@ -384,7 +387,7 @@ const FINGERPRINT_TABLES = [
   'invoice_payments', 'statements', 'statement_lines', 'statement_items', 'ledger_accounts', 'ledger_links',
   'journal_entries', 'journal_lines', 'budget_lines', 'goals', 'goal_moves', 'attachments', 'transaction_groups',
   'option_taxes', 'option_fiscal', 'debt_entry_taxes', 'fiscal_profiles', 'vouchers', 'voucher_links', 'fiscal_sequences',
-  'filings', 'ledger_notes',
+  'filings', 'ledger_notes', 'subscriptions', 'card_terms', 'sans', 'san_members', 'san_payments',
 ] as const;
 const COSMETIC = new Set(['color', 'icon', 'sort_order', 'show_in_list', 'updated_at']);
 const PARENT: Partial<Record<(typeof FINGERPRINT_TABLES)[number], string>> = {
@@ -404,13 +407,17 @@ const PARENT: Partial<Record<(typeof FINGERPRINT_TABLES)[number], string>> = {
   debt_entry_taxes: 'tax_id IN (SELECT id FROM taxes WHERE workspace_id = ?)',
   voucher_links: 'voucher_id IN (SELECT id FROM vouchers WHERE workspace_id = ?)',
   ledger_notes: 'ledger_account_id IN (SELECT id FROM ledger_accounts WHERE workspace_id = ?)',
+  subscriptions: 'schedule_id IN (SELECT id FROM schedules WHERE workspace_id = ?)',
+  card_terms: 'account_id IN (SELECT id FROM accounts WHERE workspace_id = ?)',
+  san_members: 'san_id IN (SELECT id FROM sans WHERE workspace_id = ?)',
+  san_payments: 'san_id IN (SELECT id FROM sans WHERE workspace_id = ?)',
 };
 
 /**
  * Huella corta del libro, para comparar dos dispositivos o un respaldo restaurado leyéndola en voz alta. Cubre lo
  * que hay ahora: moneda, cuentas, campos y opciones, todos los movimientos (también anulados) con sus números y
  * valores e impuestos, deudas, fijos, cierres, arqueos y contabilidad (facturas, conciliaciones, asientos, fotos por
- * su huella; perfil fiscal, comprobantes y lo presentado). No cubre lo que es de cada equipo (colores, orden, vistas,
+ * su huella; perfil fiscal, comprobantes y lo presentado), suscripciones, cortes de tarjeta y sanes. No cubre lo que es de cada equipo (colores, orden, vistas,
  * ajustes, contraseña), ni las preguntas del contador (hablan del libro, no lo cambian), ni el historial: imprimir un
  * informe deja una acción, y eso no hace distintos dos libros iguales. Un
  * espacio importado estrena ids, así que su huella no es la del original. Son 40 bits: basta para notar una
@@ -499,7 +506,7 @@ async function attempt(driver: SqlDriver, clock: Clock, workspaceId: Id | null, 
       await checkFilings(tx, workspaceId, problems);
       await checkCodes(tx, workspaceId, problems);
       await checkContents(tx, workspaceId, checkedFiles, badFiles, () => undefined);
-      attachments = await checkAttachments(tx, workspaceId, walk.attachments, badFiles, problems);
+      attachments = await checkAttachments(tx, workspaceId, badFiles, problems);
     }
     // La cadena cubre desde que se activó sobre datos previos; si nació con el espacio, desde el principio.
     const since = await tx.get<{ at: string }>(

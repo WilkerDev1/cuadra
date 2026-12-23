@@ -99,7 +99,7 @@ describe('periodo que se declara', () => {
 
 describe('quién tiene qué', () => {
   it.each<[string, FiscalProfile, ObligationKey[]]>([
-    ['sociedad con empleados', profile(), ['606', '607', '608', 'advance', 'assets', 'ir13', 'ir17', 'ir2', 'ir3', 'it1', 'tss']],
+    ['sociedad con empleados', profile(), ['606', '607', '608', 'advance', 'assets', 'infotep', 'ir13', 'ir17', 'ir2', 'ir3', 'it1', 'tss']],
     ['sociedad sin empleados', profile({ hasEmployees: false }), ['606', '607', '608', 'advance', 'assets', 'ir17', 'ir2', 'it1']],
     ['paga servicios al exterior', profile({ hasEmployees: false, paysAbroad: true }), ['606', '607', '608', '609', 'advance', 'assets', 'ir17', 'ir2', 'it1']],
     ['emisor electrónico: 606 sí, 607 y 608 no', profile({ hasEmployees: false, billing: 'electronic' }), ['606', 'advance', 'assets', 'ir17', 'ir2', 'it1']],
@@ -108,9 +108,9 @@ describe('quién tiene qué', () => {
     ['negocio de único dueño: sí retiene', { ...PROFESSIONAL, soleProprietor: true, size: 'small' }, ['606', '607', '608', 'advance', 'assets', 'ir17', 'ir2', 'it1']],
     ['RST por compras, persona física', { ...PROFESSIONAL, regime: 'rst_purchases' }, ['rst', 'rst_quota']],
     ['RST por ingresos, persona física', { ...PROFESSIONAL, regime: 'rst_income' }, ['rst', 'rst_quota']],
-    ['RST, sociedad con empleados', profile({ regime: 'rst_income' }), ['ir13', 'ir17', 'ir3', 'rst', 'rst_quota', 'tss']],
+    ['RST, sociedad con empleados', profile({ regime: 'rst_income' }), ['infotep', 'ir13', 'ir17', 'ir3', 'rst', 'rst_quota', 'tss']],
     ['sin régimen', { ...PROFESSIONAL, regime: 'none' }, []],
-    ['sin régimen, con empleados', { ...PROFESSIONAL, regime: 'none', hasEmployees: true }, ['ir13', 'ir3', 'tss']],
+    ['sin régimen, con empleados', { ...PROFESSIONAL, regime: 'none', hasEmployees: true }, ['infotep', 'ir13', 'ir3', 'tss']],
   ])('%s', (_name, p, expected) => {
     expect(keys(year(p, 2026))).toEqual(expected);
   });
@@ -226,5 +226,23 @@ describe('anticipos', () => {
     // Ejercicio de julio de 2026 a junio de 2027: meses 6, 9 y 12 son diciembre, marzo y junio.
     expect(list.map((o) => o.nominalDate)).toEqual(['2027-03-31', '2027-06-30', '2027-12-31']);
     expect(list.every((o) => !o.confirmed)).toBe(true);
+  });
+});
+
+describe('INFOTEP', () => {
+  const at = (month: string) => obligationsFor(profile(), month).find((o) => o.key === 'infotep');
+  it('es el día 10, sin correrlo', () => {
+    expect(at('2027-02')).toMatchObject({ dueDate: '2027-02-10', period: '2027-01', confirmed: true, basis: 'calculated', note: null });
+    // El 10 de abril de 2027 es sábado.
+    expect(at('2027-04')).toMatchObject({ dueDate: '2027-04-10', confirmed: false, note: 'infotep_weekend' });
+  });
+});
+
+describe('un mes sin movimientos', () => {
+  const empty = (billing: FiscalProfile['billing'], key: string) => obligationsFor(profile({ billing }), '2027-02').find((o) => o.key === key)?.whenEmpty;
+  it('se envía en cero, salvo donde la DGII lo ha dicho sin citar la norma', () => {
+    expect(empty('paper', '606')).toBe('file_zero');
+    expect(empty('electronic', '606')).toBe('unknown');
+    expect(empty('electronic', 'it1')).toBe('file_zero');
   });
 });

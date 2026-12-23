@@ -14,7 +14,7 @@ import { DomainError } from '../errors';
 import { assertOpenDates } from '../integrity/period';
 import { Money } from '../money';
 import { runSeries, type SqlExecutor, type SqlStep, type SqlValue } from '../ports';
-import { selectColumns, type AttachmentRecord } from '../sql/rows';
+import { insertSql, recordValues, selectColumns, type AttachmentRecord } from '../sql/rows';
 import type { DebtEntry, DebtSide, Id, IsoDate, Minor, TaxAmount, TaxKind, Transaction, Warning } from '../types';
 import type { UowCtx } from '../uow';
 import type { AuditRecordInput } from './audit';
@@ -304,7 +304,6 @@ export async function inheritLinks(ctx: UowCtx, pairs: ReadonlyArray<{ from: Id;
   const steps: SqlStep[] = [];
   const now = ctx.clock.now().toISOString();
   const toOf = new Map(pairs.map((p) => [p.from, p.to]));
-  const photos: Id[] = [];
   const extras = await ctx.tx.all<{ what: 'attachment' | 'voucher' | 'question' | 'invoice'; id: string; of: string }>(
     `WITH m AS (SELECT value AS id FROM json_each(?)), e AS (SELECT value AS id FROM json_each(?))
      SELECT 'attachment' AS what, a.id, a.transaction_id AS of FROM m JOIN attachments a ON a.transaction_id = m.id AND a.removed_at IS NULL
@@ -348,17 +347,19 @@ export async function inheritLinks(ctx: UowCtx, pairs: ReadonlyArray<{ from: Id;
       ctx.touch('debt_entries', 'invoice_payments');
     }
   }
+  const photoIds = extras.filter((x) => x.what === 'attachment').map((x) => x.id);
+  const photos = new Map(
+    photoIds.length === 0
+      ? []
+      : (await ctx.tx.all<AttachmentRecord>(`SELECT ${selectColumns('attachments')} FROM attachments WHERE id IN (SELECT value FROM json_each(?))`, [JSON.stringify(photoIds)])).map((r) => [r.id, r]),
+  );
   for (const x of extras) {
     const to = toOf.get(x.of);
     if (x.what === 'invoice') throw new DomainError('invoice_issued', { invoiceId: x.id }); // es su cargo: se corrige anulándola
     else if (x.what === 'attachment') {
-      const newId = ctx.ids.next();
-      photos.push(newId);
-      steps.push({
-        sql: `INSERT INTO attachments (id, workspace_id, transaction_id, sha256, name, mime, size, width, height, removed_at, created_at)
-          SELECT ?, workspace_id, ?, sha256, name, mime, size, width, height, NULL, ? FROM attachments WHERE id = ?`,
-        params: [newId, to!, now, x.id],
-      });
+      const record: AttachmentRecord = { ...photos.get(x.id)!, id: ctx.ids.next(), transaction_id: to!, created_at: now };
+      steps.push({ sql: insertSql('attachments'), params: recordValues('attachments', record) });
+      changes.push({ entityId: to!, path: `attachment:${record.id}`, new: attachmentCopy(record) });
       ctx.touch('attachments');
     } else if (x.what === 'voucher') {
       steps.push({
@@ -372,10 +373,5 @@ export async function inheritLinks(ctx: UowCtx, pairs: ReadonlyArray<{ from: Id;
     }
   }
   if (steps.length > 0) await runSeries(ctx.tx, steps);
-  if (photos.length > 0) {
-    // La verificación compara cada adjunto con la copia que guarda el historial.
-    const rows = await ctx.tx.all<AttachmentRecord>(`SELECT ${selectColumns('attachments')} FROM attachments WHERE id IN (SELECT value FROM json_each(?))`, [JSON.stringify(photos)]);
-    changes.push(...rows.map((r) => ({ entityId: r.transaction_id, path: `attachment:${r.id}`, new: attachmentCopy(r) })));
-  }
   return changes;
 }

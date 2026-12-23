@@ -19,6 +19,14 @@ export default {
   'audit.opening.void': 'Se anuló el saldo inicial',
   'audit.opening.restore': 'Se restauró el saldo inicial',
 
+  // ── Suscripciones ──
+  'audit.subscription.create': 'Se anotó la suscripción «{description}»',
+  'audit.subscription.mark': '«{description}» ahora se lleva como suscripción',
+  'audit.subscription.unmark': '«{description}» dejó de llevarse como suscripción',
+  'audit.subscription.trial': 'Se cambió hasta cuándo es gratis «{description}»',
+  'audit.subscription.cancel': 'Se marcó como cancelada «{description}» desde el {on}',
+  'audit.subscription.resume': 'Volvió la suscripción «{description}»',
+
   // ── Compras divididas ──
   'audit.split.create': 'Se anotó el n.º {seq}, dividido en {parts} partes: {description}',
   'audit.split.split': 'Se dividió el n.º {seq} en {parts} partes: {description}',
