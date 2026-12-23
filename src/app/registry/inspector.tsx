@@ -108,7 +108,8 @@ function InspectorFrame({ title, onClose, onBack, dirty, headerAction, footer, c
     const frame = requestAnimationFrame(() => titleRef.current?.focus({ preventScroll: true }));
     return () => {
       cancelAnimationFrame(frame);
-      if (previous instanceof HTMLElement && previous.isConnected) previous.focus({ preventScroll: true });
+      const free = document.activeElement === null || document.activeElement === document.body;
+      if (free && previous instanceof HTMLElement && previous.isConnected) previous.focus({ preventScroll: true });
     };
   }, []);
 
@@ -116,6 +117,16 @@ function InspectorFrame({ title, onClose, onBack, dirty, headerAction, footer, c
     if (dirty === true) setPending(() => leave);
     else leave();
   };
+  // Sin el foco en ninguna parte (recién abierto, o se fue lo que lo tenía), Esc también cierra el panel.
+  const leave = useRef(() => {});
+  leave.current = () => request(onClose);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !e.defaultPrevented && document.activeElement === document.body && document.querySelector('dialog:modal') === null) leave.current();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
   return (
     <section
       ref={panel}
