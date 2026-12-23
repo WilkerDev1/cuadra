@@ -88,6 +88,8 @@ export const queryDefs = {
   accountsOverview: (ws: Id) => def(['accounts.overview', ws], [...UPCOMING_TABLES, 'cash_counts', 'statements'], (c) => c.accounts.overview(ws)),
   archiveCheck: (ws: Id, accountId: Id) => def(['accounts.archiveCheck', ws, accountId], [...UPCOMING_TABLES, 'statements'], (c) => c.accounts.archiveCheck(accountId)),
   cashExpected: (ws: Id, accountId: Id) => def(['cash.expected', ws, accountId], CASH_TABLES, (c) => c.cash.expected(accountId)),
+  /** Lo contado frente al libro, sin guardar. */
+  cashCompare: (ws: Id, accountId: Id, countedMinor: number) => def(['cash.compare', ws, accountId, countedMinor], [...CASH_TABLES, 'transaction_field_values', 'debt_entries', 'fields', 'field_options'], (c) => c.cash.compare(accountId, countedMinor)),
   cashExplain: (ws: Id, accountId: Id, differenceMinor: number) => def(['cash.explain', ws, accountId, differenceMinor], CASH_TABLES, (c) => c.cash.explain(accountId, differenceMinor)),
   cashDeposit: (ws: Id, accountId: Id) => def(['cash.deposit', ws, accountId], CASH_TABLES, (c) => c.cash.deposit(accountId)),
   cashCount: (ws: Id, id: Id) => def(['cash.get', ws, id], CASH_TABLES, (c) => c.cash.get(id)),

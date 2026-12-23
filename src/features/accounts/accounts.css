@@ -59,3 +59,30 @@
 .card-bill__actions { display: flex; flex-wrap: wrap; gap: var(--s-2); }
 .card-bill__set { justify-self: start; align-self: start; }
 .card-terms { display: grid; gap: var(--s-5); }
+
+/* Contar la caja */
+.count-pieces { display: grid; gap: var(--s-5); }
+.count-pieces > section { display: grid; gap: var(--s-2); }
+.count-list { display: grid; gap: var(--seg-gap); }
+.count-piece {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: var(--s-2);
+  min-block-size: 3.5rem; padding-inline: var(--s-4); background: var(--card); border-radius: var(--shape-xs);
+}
+.count-piece:first-child { border-start-start-radius: var(--shape-lg); border-start-end-radius: var(--shape-lg); }
+.count-piece:last-child { border-end-start-radius: var(--shape-lg); border-end-end-radius: var(--shape-lg); }
+.count-piece:focus-within { background: var(--c-secondary-container); color: var(--c-on-secondary-container); }
+.count-piece__value { font: var(--type-title-md); }
+.count-piece__qty { display: inline-flex; align-items: center; }
+.count-piece__input {
+  inline-size: 4.5ch; block-size: var(--touch); padding: 0; border: 0; border-radius: var(--shape-md); background: transparent; color: inherit;
+  font: var(--type-title-lg); text-align: center;
+}
+.count-piece__input::placeholder { color: var(--c-on-surface-variant); opacity: 1; }
+.count-piece__sum { text-align: end; overflow-wrap: anywhere; }
+.count-error { color: var(--c-warn); font: var(--type-body-md); }
+.count-total { font: var(--type-title-lg); }
+.count-other { display: grid; gap: var(--s-4); }
+.count-hero { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+.count-clue { background: var(--card); }
+.count-clue__why { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--s-2) var(--s-3); padding: 0 var(--s-4) var(--s-3); }
+.count-clue__why > p { flex: 1 1 12rem; color: var(--c-on-surface-variant); font: var(--type-body-md); }

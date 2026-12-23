@@ -335,6 +335,8 @@ dialog[open] .ui-toasts { inset-block: calc(4rem + env(safe-area-inset-top)) aut
 /* ───────────────────────── Tarea a pantalla completa (`presentation: 'task'`) ───────────────────────── */
 .ui-sheet--full .ui-sheet__handle { display: none; }
 .task { container: task / inline-size; display: grid; grid-template-rows: auto 1fr auto; gap: var(--s-6); min-block-size: 100%; inline-size: 100%; max-inline-size: 72rem; margin-inline: auto; }
+/* Una tarea de un solo paso no lleva la barra de pasos: el pie sigue abajo. */
+.task:not(:has(> .task__steps)) { grid-template-rows: 1fr auto; }
 .sheet-step:has(> .task) { min-block-size: 100%; display: grid; }
 .task__steps ol { display: flex; gap: var(--s-1); margin: 0; padding: 0; list-style: none; }
 .task__steps li { flex: 1 1 0; min-inline-size: 0; }
