@@ -198,6 +198,17 @@ export {
   type ScheduleMatch,
   type ScheduleMismatch,
 } from './schedule-match';
+export {
+  autofill,
+  matchExpected,
+  type ExpectedMatch,
+  type FillContext,
+  type Filled,
+  type FillResult,
+  type Habit,
+  type OptionTax,
+  type PartialDraft,
+} from './autofill';
 export * from './quicktext';
 export { shareOut, splitBalance, type SplitBalance } from './split';
 export { TABLE_NAMES, type ChangeEvent, type EventAction, type TableName } from './events';

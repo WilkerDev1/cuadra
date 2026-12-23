@@ -36,7 +36,7 @@ describe('createCuadra y createTestCuadra', () => {
     const services = {
       workspaces: ['list', 'get', 'create', 'update', 'reorder', 'archive', 'unarchive', 'purge'],
       accounts: ['list', 'get', 'create', 'update', 'reorder', 'archive', 'unarchive'],
-      transactions: ['get', 'check', 'create', 'createTransfer', 'setOpening', 'update', 'void', 'restore', 'duplicate', 'history', 'suggestDescriptions', 'createMany'],
+      transactions: ['get', 'check', 'create', 'createTransfer', 'setOpening', 'update', 'void', 'restore', 'duplicate', 'history', 'habits', 'fillContext', 'suggestDescriptions', 'createMany'],
       batches: ['capture', 'previewCapture', 'list', 'get', 'void', 'restore'],
       fields: ['list', 'formSchema', 'dimensions', 'create', 'update', 'deactivate', 'reactivate', 'addOption', 'updateOption', 'mergeOptions', 'similarOptions'],
       queries: ['listTransactions', 'listByDay', 'totals', 'balances', 'balanceSeries', 'summarize', 'home', 'dashboard'],

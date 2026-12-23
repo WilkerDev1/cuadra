@@ -12,6 +12,7 @@ describe('scheduleMismatch', () => {
     expect(scheduleMismatch(paid, rent)).toBeNull();
     expect(scheduleMismatch({ ...paid, kind: 'income' }, rent)).toBe('kind');
     expect(scheduleMismatch({ ...paid, accountId: 'caja' }, rent)).toBe('account');
+    expect(scheduleMismatch({ ...paid, accountId: null }, rent)).toBeNull(); // aún sin elegir
     expect(scheduleMismatch({ ...paid, date: '2026-05-31' }, rent)).toBeNull();
     expect(scheduleMismatch({ ...paid, date: '2026-06-10' }, rent)).toBeNull();
     expect(scheduleMismatch({ ...paid, date: '2026-05-30' }, rent)).toBe('date');

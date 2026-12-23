@@ -136,6 +136,8 @@ export interface ScheduleOccurrence extends Occurrence {
 export type AgendaReason = 'confirm' | 'estimate' | 'held' | 'paused' | 'debt_overpaid' | ErrorCode;
 export interface ScheduleAgendaItem extends AgendaItem {
   reason: AgendaReason | null;
+  /** Campos del fijo, para rellenar un movimiento que lo cumpla. Solo en fechas de fijos. */
+  values?: FieldValues;
 }
 
 /** Una fecha de un fijo en la agenda. */
@@ -293,6 +295,7 @@ export function scheduleItems(st: UpcomingState, to: IsoDate): ScheduleAgendaIte
       mode: s.mode,
       state: stateOf(o.date, st.today),
       reason: reasonOf(st, s, o, rows.get(o.dueDate)),
+      values: s.values,
     }));
   });
   items.sort(byDate);

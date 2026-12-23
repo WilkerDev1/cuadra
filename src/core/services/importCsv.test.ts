@@ -768,6 +768,97 @@ describe('importCsv: confirmación (usa createMany de 2A)', () => {
     expect(Number(used?.n)).toBe(3);
   });
 
+  it('opciones y movimientos entran en la misma acción; si algo falla no queda nada', async () => {
+    const { imp, events } = await setup();
+    const raw = table(['Fecha', 'Concepto', 'Monto', 'Categoría'], [['01/06/2026', 'a', '-1.00', 'Teléfono'], ['02/06/2026', 'b', '-2.00', 'Internet']]);
+    const mapping = base({ fields: { [S.fCat]: { column: 3 } } });
+    const p = await imp.preview(S.ws, S.cash, raw, mapping);
+    const go = () => imp.commit(S.ws, S.cash, p, { include: [0, 1], fileName: 'gastos.xlsx', mapping });
+    const before = await counts();
+    await h!.driver.exec("CREATE TEMP TRIGGER corte BEFORE INSERT ON main.transactions WHEN NEW.description = 'b' BEGIN SELECT RAISE(ABORT, 'corte'); END");
+    await expect(go()).rejects.toThrow();
+    expect(await counts()).toEqual(before);
+    expect(events).toEqual([]);
+    await h!.driver.exec('DROP TRIGGER corte');
+
+    const m = await go();
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({ reason: 'import.commit', action: { id: m.auditActionId, action: 'import' } });
+    expect(await counts()).toMatchObject({ field_options: before.field_options! + 2, audit_log: before.audit_log! + 1 });
+    const [entry] = await h!.cuadra.transactions.history(m.value.rows[0]!.transactionId);
+    expect(entry).toMatchObject({ action: 'import', params: { count: 2, sumMinor: 300, createdOptions: 2 } });
+    expect((await h!.driver.all<{ new_value: string }>('SELECT new_value FROM audit_log_changes WHERE action_id = ? ORDER BY ord', [m.auditActionId])).map((r) => JSON.parse(r.new_value) as unknown)).toEqual([
+      { fieldId: S.fCat, label: 'Teléfono' }, { fieldId: S.fCat, label: 'Internet' },
+    ]);
+    expect((await h!.cuadra.integrity.verify(S.ws)).problems.filter((x) => x.code !== 'movement_unsealed')).toEqual([]);
+  });
+
+  it('propone lo que falta por costumbre, y solo entra en las filas aceptadas', async () => {
+    const { imp } = await setup();
+    const c = h!.cuadra;
+    await c.transactions.create({ accountId: S.cash, kind: 'expense', amountMinor: 100, date: '2026-05-20', description: 'Recibo de luz', values: { [S.fCat]: { type: 'list', optionId: S.oElectricidad } } });
+    const raw = table(['Fecha', 'Concepto', 'Monto', 'Categoría'], [
+      ['01/06/2026', 'RECIBO DE LUZ', '-10.00', ''],
+      ['02/06/2026', 'Recibo de luz', '-20.00', ''],
+      ['03/06/2026', 'Recibo de luz', '-30.00', 'Alquiler'],
+      ['04/06/2026', 'Recibo de luz', '-40.00', 'Bombillas'],
+      ['05/06/2026', 'Algo nunca visto', '-50.00', ''],
+    ]);
+    const mapping = base({ fields: { [S.fCat]: { column: 3 } } });
+    const p = await imp.preview(S.ws, S.cash, raw, mapping);
+    const power = { value: { type: 'list', optionId: S.oElectricidad }, source: 'habit', confidence: 'medium' };
+    expect(p.rows.map((r) => r.filled?.values[S.fCat])).toEqual([power, power, { value: { type: 'list', optionId: S.oAlquiler }, source: 'said', confidence: 'high' }, undefined, undefined]);
+    expect(p.rows[0]!.draft!.values).toEqual({}); // proponer no cambia lo que se importaría
+    const m = await imp.commit(S.ws, S.cash, p, { include: [0, 1, 2, 3, 4], fill: [0, 2, 3, 4], fileName: 'junio.csv', mapping });
+    const used = await Promise.all(m.value.rows.map(async (r) => (await c.transactions.get(r.transactionId)).values[S.fCat]));
+    const label = async (v: (typeof used)[number]) => (v?.type === 'list' ? (await h!.driver.get<{ label: string }>('SELECT label FROM field_options WHERE id = ?', [v.optionId]))!.label : null);
+    expect(await Promise.all(used.map(label))).toEqual(['Electricidad', null, 'Alquiler', 'Bombillas', null]);
+  });
+
+  it('reconoce el fijo y la deuda que una fila cumple, una sola vez, y se aceptan con el movimiento importado', async () => {
+    const { imp } = await setup();
+    const c = h!.cuadra;
+    const fijo = (await c.schedules.create({ workspaceId: S.ws, kind: 'expense', accountId: S.cash, amountMinor: 200_000, amountIsEstimate: true, description: 'Edeeste', values: { [S.fCat]: { type: 'list', optionId: S.oElectricidad } }, rule: { freq: 'month', startDate: '2026-06-05' } })).value.id;
+    const debt = (await c.debts.create({ workspaceId: S.ws, side: 'owed', name: 'Marcos Peña', initial: { amountMinor: 80_000, date: '2026-05-01' } })).value.id;
+    const raw = table(['Fecha', 'Concepto', 'Monto'], [
+      ['06/06/2026', 'PAGO EDEESTE 5512', '-2,150.00'],
+      ['04/06/2026', 'EDEESTE', '-1,500.00'],
+      ['08/06/2026', 'TRANSF DE MARCOS PENA', '500.00'],
+      ['09/06/2026', 'TRANSF DE MARCOS PENA', '400.00'],
+    ]);
+    const p = await imp.preview(S.ws, S.cash, raw, base({}));
+    // Dos filas podrían ser el mismo recibo: solo una se lo lleva. Marcos debe 800: el segundo abono ya no cabe.
+    expect(p.rows.map((r) => r.match?.as ?? null)).toEqual(['schedule', null, 'debt', null]);
+    expect(p.rows[0]!.match).toMatchObject({ scheduleId: fijo, dueDate: '2026-06-05', expectedMinor: 200_000 });
+    expect(p.rows[0]!.filled!.values[S.fCat]).toMatchObject({ source: 'expected', value: { optionId: S.oElectricidad } });
+    const m = await imp.commit(S.ws, S.cash, p, { include: [0, 1, 2, 3], fill: [0], fileName: 'junio.csv', mapping: base({}) });
+    const idOf = (i: number) => m.value.rows.find((r) => r.index === i)!.transactionId;
+    await c.schedules.link(fijo, '2026-06-05', idOf(0));
+    await c.debts.addPayment(debt, { transactionId: idOf(2) });
+    expect((await c.debts.get(debt)).balanceMinor).toBe(30_000);
+    expect((await c.schedules.get(fijo)).occurrences).toMatchObject([{ status: 'posted', transactionId: idOf(0) }]);
+  });
+
+  it('proponer cuesta lo mismo con tres filas que con trescientas', async () => {
+    await setup();
+    let reads = 0;
+    const driver = h!.driver;
+    const spied = createImportCsvService({
+      ...coreDeps(h!, []),
+      driver: new Proxy(driver, {
+        get(target, key) {
+          const v = Reflect.get(target, key) as unknown;
+          if (key !== 'transaction') return typeof v === 'function' ? (...a: unknown[]) => { reads += 1; return (v as (...x: unknown[]) => unknown).apply(target, a); } : v;
+          return (fn: (tx: SqlExecutor) => Promise<unknown>) =>
+            target.transaction((tx) => fn(new Proxy(tx, { get: (t, k) => { const m = Reflect.get(t, k) as unknown; return typeof m === 'function' ? (...a: unknown[]) => { reads += 1; return (m as (...x: unknown[]) => unknown).apply(t, a); } : m; } })));
+        },
+      }),
+    });
+    const file = (n: number) => table(['Fecha', 'Concepto', 'Monto'], Array.from({ length: n }, (_, i) => ['06/06/2026', `Compra ${i}`, `-${i + 1}.00`]));
+    const cost = async (n: number) => { reads = 0; await spied.preview(S.ws, S.cash, file(n), base({})); return reads; };
+    expect(await cost(300)).toBe(await cost(3));
+  });
+
   it('commit importa la fila de saldo inicial como saldo inicial si la cuenta no tenía', async () => {
     const { imp } = await setup();
     const raw = table(['Fecha', 'Concepto', 'Monto'], [

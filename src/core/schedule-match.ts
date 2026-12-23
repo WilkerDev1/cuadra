@@ -11,8 +11,8 @@ export const LINK_SPREAD_PERCENT = 35;
 
 export interface MatchableMovement {
   kind: ScheduleKind;
-  /** En transferencias, de dónde sale. */
-  accountId: Id;
+  /** En transferencias, de dónde sale. null: aún no se sabe, y entonces no se mira. */
+  accountId: Id | null;
   toAccountId: Id | null;
   amountMinor: Minor;
   date: IsoDate;
@@ -27,7 +27,7 @@ export type ScheduleMismatch = 'kind' | 'account' | 'date' | 'amount';
 /** Lo que impide que `m` cumpla esa fecha, o null si puede. */
 export function scheduleMismatch(m: Omit<MatchableMovement, 'description'>, p: Omit<PendingDate, 'description' | 'scheduleId' | 'dueDate'>): ScheduleMismatch | null {
   if (m.kind !== p.kind) return 'kind';
-  if (m.accountId !== p.accountId || m.toAccountId !== p.toAccountId) return 'account';
+  if ((m.accountId !== null && m.accountId !== p.accountId) || (m.toAccountId !== null && m.toAccountId !== p.toAccountId)) return 'account';
   if (Math.abs(diffDays(p.date, m.date)) > LINK_DAYS) return 'date';
   const gap = Math.abs(m.amountMinor - p.amountMinor);
   return gap === 0 || (p.amountIsEstimate && gap * 100 < p.amountMinor * LINK_SPREAD_PERCENT) ? null : 'amount';
