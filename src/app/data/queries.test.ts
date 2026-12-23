@@ -73,7 +73,7 @@ describe('definiciones de consultas', () => {
     expect(queryDefs.views('w', 'summary').tables).toEqual(['saved_views']);
     expect(queryDefs.audit('w', {}).tables).toEqual(['audit_log']);
     // Lo que pide atención cambia con un ajuste (respaldo, verificación), un fijo, una deuda o una revisión.
-    expect(queryDefs.attention('w').tables).toEqual(expect.arrayContaining([...TX_TABLES, 'settings', 'schedule_occurrences', 'debt_entries', 'signal_reviews', 'goal_moves']));
+    expect(queryDefs.attention('w').tables).toEqual(expect.arrayContaining([...TX_TABLES, 'settings', 'schedule_occurrences', 'debt_entries', 'signal_reviews', 'goal_moves', 'card_terms']));
   });
 
   it('llama al servicio correcto con los argumentos del hook', async () => {

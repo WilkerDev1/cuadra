@@ -13,7 +13,8 @@ const href = (s: CloseStep, opens = () => true) => stepHref(s, 'w', landing, ope
 describe('pasos del cierre', () => {
   it('cada paso lleva a donde se resuelve', () => {
     const bank = (id: string) => item('account_unreconciled', { ref: { type: 'account', id }, facts: { name: id } });
-    expect(href(step('banks', [bank('a1')]))).toBe(movementsHref('w', { accountIds: ['a1'] }));
+    expect(href(step('banks', [bank('a1')]))).toBe('/e/w/cuentas/a1');
+    expect(href(step('cash', [item('cash_uncounted', { ref: { type: 'account', id: 'c1' }, facts: { name: 'Caja' } })]))).toBe('/e/w/cuentas/c1/contar');
     expect(href(step('banks', [bank('a1'), bank('a2')]))).toBe('/e/w/accounts');
     expect(href(step('questions', [item('question_open', { destination: 'control' })]))).toBe('/e/w/preguntas');
     expect(href(step('taxes', [item('filing_due'), item('filing_due')]))).toBe('/e/w/impuestos');
