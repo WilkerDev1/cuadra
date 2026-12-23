@@ -1,0 +1,500 @@
+// El mes fiscal (ARCHITECTURE.md 3.16): qué toca presentar, cuánto ITBIS sale, de dónde viene cada diferencia y qué
+// comprobantes hay que arreglar. Aquí se junta; las reglas están en fiscal/do y las filas en fiscal-rows.ts.
+//
+// Hay dos cifras de ITBIS y las dos son ciertas: la de `taxes.position` y los libros, por la fecha de cada cosa, y la del
+// IT-1, por el mes en que se informa su comprobante y solo con lo que la DGII admite. `vat.bridge` lleva de una a la otra
+// hasta el centavo.
+import { isIsoDate, monthRange } from '../dates';
+import { DomainError } from '../errors';
+import { obligationsOfMonth, receiptsMissing } from '../clients/pending';
+import type { FilingFile, FilingForm, FilingRequest } from '../fiscal/do/exports/common';
+import { export606, purchasesFor, type PurchaseTotals } from '../fiscal/do/exports/f606';
+import { export607, salesFor, type SaleTotals } from '../fiscal/do/exports/f607';
+import { export608 } from '../fiscal/do/exports/f608';
+import { export609, type ForeignPaymentTotals } from '../fiscal/do/exports/f609';
+import { shiftMonth } from '../fiscal/do/holidays';
+import { exemptionsFor, type Exemption, type Obligation, type ObligationKey } from '../fiscal/do/obligations';
+import { ir17Sheet, type Ir17Sheet } from '../fiscal/do/sheets/ir17';
+import { it1Sheet, type It1Sheet } from '../fiscal/do/sheets/it1';
+import type { FiscalProfile } from '../fiscal/do/types';
+import { voucherIssues, type SequenceRange, type VoucherEntry, type VoucherIssueCode } from '../fiscal/do/voucher-issues';
+import { isCreditNote, looksLikeVoucher, parseVoucher } from '../fiscal/voucher';
+import type { SqlExecutor } from '../ports';
+import { sha256Hex } from '../sha256';
+import { selectColumns, type FilingRecord } from '../sql/rows';
+import type { EntityRef, Id, IsoDate, Minor, Timestamp } from '../types';
+import { profileOn, type StoredFiscalProfile } from './fiscal-profile';
+import { groupByVoucher, loadFiscalRows, refOf, type FiscalRows, type OutsideReason, type VoucherGroup } from './fiscal-rows';
+import { isOwn, loadSequences } from './fiscal-sequences';
+import { loadTaxDocuments, loadUses, positionOf, receivedNumbers, repeatedUses, reportMonthOf, type TaxDocument, type TaxPositionLine } from './taxes';
+
+// ── Tipos ────────────────────────────────────────────────────────────────────────────
+
+export interface Filing {
+  id: Id;
+  obligation: ObligationKey;
+  period: string;
+  status: 'filed' | 'filed_zero' | 'not_applicable';
+  filedAt: IsoDate;
+  reference: string;
+  /** Lo que decía la hoja al presentarla. null: esa obligación no tiene hoja en Cuadra. */
+  figures: Record<string, Minor> | null;
+  /** null: no se puede saber si cambió. */
+  contentHash: string | null;
+  voidedAt: Timestamp | null;
+  voidReason: string | null;
+  createdAt: Timestamp;
+}
+
+export type ObligationState =
+  | 'pending'
+  | 'overdue'
+  | 'filed'
+  | 'changed'; // se presentó y el libro ya dice otra cosa
+export interface MonthObligation extends Obligation {
+  state: ObligationState;
+  /** La última vigente. */
+  filing: Filing | null;
+  /** Cuadra saca su archivo o su hoja. */
+  deliverable: boolean;
+}
+
+export interface CarriedCredit {
+  amountMinor: Minor;
+  /**
+   * filed: casilla 34 del último IT-1 marcado como presentado. opening: el que se puso en el perfil. book: desde el
+   * principio del libro, empezando en cero. unknown: hay demasiados meses sin presentar y hay que preguntarlo.
+   */
+  from: 'filed' | 'opening' | 'book' | 'unknown';
+  /** Mes del que sale (`filed`), en que se puso (`opening`) o en que empieza el libro. */
+  month: string | null;
+  /** Meses sin presentar que hubo que calcular después. */
+  computedMonths: number;
+  /** false: enseñarlo como «según tu libro» y ofrecer corregirlo. */
+  confirmed: boolean;
+}
+
+export type BridgeReason =
+  | 'reported_later' // es de este mes y se informa en otro
+  | 'reported_here' // es de otro mes y se informa en este
+  | OutsideReason
+  | 'other';
+/** Un paso de la cifra por fecha a la de la hoja. */
+export interface BridgeStep {
+  reason: BridgeReason;
+  /** Lo que suma o resta al ITBIS del mes. */
+  effectMinor: Minor;
+  /** Lo que lo forma. */
+  refs: EntityRef[];
+}
+
+export interface WithheldLine {
+  ref: EntityRef;
+  date: IsoDate;
+  description: string;
+  contact: { id: Id; name: string } | null;
+  taxId: Id;
+  baseMinor: Minor;
+  amountMinor: Minor;
+}
+export interface WithheldSide {
+  vatMinor: Minor;
+  isrMinor: Minor;
+  vat: WithheldLine[];
+  isr: WithheldLine[];
+}
+
+export interface MonthVat {
+  /** false: su régimen no presenta IT-1, o dijo que no es contribuyente. Las cifras salen igual. */
+  applies: boolean;
+  /** Casillas 21, 25 y 30. */
+  chargedMinor: Minor;
+  advancedMinor: Minor;
+  withheldMinor: Minor;
+  /** Casilla 29. */
+  carried: CarriedCredit;
+  /** Casilla 38: lo que se paga por las ventas. */
+  toPayMinor: Minor;
+  /** Casilla 34: lo que queda a favor para el mes que viene. */
+  newCreditMinor: Minor;
+  /** Casilla 67: lo retenido a otros, que se paga aunque haya saldo a favor. */
+  withholdingToPayMinor: Minor;
+  /** Casilla 68. */
+  totalMinor: Minor;
+  sheet: It1Sheet;
+  /** cobrado − adelantado − retenido por fecha: la misma de `taxes.position` y de los libros. */
+  byDateMinor: Minor;
+  /** La misma cuenta con lo que admite la hoja, sin el saldo anterior: casillas 21 − 25 − 30. */
+  bySheetMinor: Minor;
+  /** `byDateMinor` más la suma de los pasos es `bySheetMinor`. Vacío: son el mismo número. */
+  bridge: BridgeStep[];
+}
+
+export type FiscalIssueCode = VoucherIssueCode | 'unconfirmed'; // el ITBIS se calculó y nadie lo ha mirado
+/** Qué lo arregla. Cada uno es una acción que ya existe. */
+export type IssueFix =
+  | { do: 'add_voucher' } // vouchers.attach, o `number: null` si no tiene
+  | { do: 'edit_number'; suggestion: string | null } // en el campo Comprobante
+  | { do: 'add_tax_id'; contactId: Id | null } // contacts.update
+  | { do: 'vat_to_cost'; voucherId: Id; amountMinor: Minor } // vouchers.update({ vatToCostMinor })
+  | { do: 'edit_tax' } // los impuestos del movimiento
+  | { do: 'void_unused'; from: string; to: string } // fiscal.voidUnused
+  | { do: 'confirm_estimate'; voucherId: Id } // vouchers.update(voucherId, { extra: { estimated: undefined } })
+  | { do: 'refile'; obligation: ObligationKey } // fiscal.file otra vez
+  | { do: 'open' };
+export interface FiscalIssue {
+  code: FiscalIssueCode;
+  fix: IssueFix;
+  /** Qué abrir. null: es un número que no respalda nada. */
+  ref: EntityRef | null;
+  voucherId: Id | null;
+  /** Lo demás que forma el problema. */
+  others: EntityRef[];
+  date: IsoDate;
+  contact: { id: Id; name: string } | null;
+  /** Para escribir la frase. Los importes, en unidad menor. */
+  data: Record<string, string | number | null>;
+}
+
+export interface FiscalMonth {
+  month: string;
+  from: IsoDate;
+  to: IsoDate;
+  /** El que valía el último día. null: todavía no se han puesto los datos fiscales. */
+  profile: StoredFiscalProfile | null;
+  obligations: MonthObligation[];
+  /** Lo que otros presentan y este no, y por qué. */
+  exemptions: Exemption[];
+  vat: MonthVat;
+  withheld: { made: WithheldSide; suffered: WithheldSide };
+  issues: FiscalIssue[];
+}
+
+// ── Lo presentado ────────────────────────────────────────────────────────────────────
+
+export const toFiling = (r: FilingRecord): Filing => ({
+  id: r.id, obligation: r.obligation as ObligationKey, period: r.period, status: r.status as Filing['status'], filedAt: r.filed_at, reference: r.reference,
+  figures: r.figures === null ? null : (JSON.parse(r.figures) as Record<string, Minor>), contentHash: r.content_hash, voidedAt: r.voided_at, voidReason: r.void_reason, createdAt: r.created_at,
+});
+
+/** De la más nueva a la más vieja. */
+export async function loadFilings(tx: SqlExecutor, workspaceId: Id, opts: { period?: string; obligation?: string; includeVoided?: boolean } = {}): Promise<Filing[]> {
+  const rows = await tx.all<FilingRecord>(
+    `SELECT ${selectColumns('filings')} FROM filings WHERE workspace_id = :ws ${opts.period === undefined ? '' : 'AND period = :period'} ${opts.obligation === undefined ? '' : 'AND obligation = :obligation'}
+     ${opts.includeVoided === true ? '' : 'AND voided_at IS NULL'} ORDER BY created_at DESC, id DESC`,
+    { ws: workspaceId, ...(opts.period === undefined ? {} : { period: opts.period }), ...(opts.obligation === undefined ? {} : { obligation: opts.obligation }) },
+  );
+  return rows.map(toFiling);
+}
+
+/** Lo que Cuadra sabe sacar. */
+export const DELIVERABLES = ['606', '607', '608', '609', 'it1', 'ir17'] as const satisfies readonly ObligationKey[];
+export type Deliverable = (typeof DELIVERABLES)[number];
+export const isDeliverable = (key: string): key is Deliverable => (DELIVERABLES as readonly string[]).includes(key);
+
+/** Un mes leído del libro, con todo lo que hace falta para sus archivos y sus hojas. */
+export interface MonthBook {
+  month: string;
+  today: IsoDate;
+  profile: StoredFiscalProfile | null;
+  rows: FiscalRows;
+}
+export async function loadMonthBook(tx: SqlExecutor, workspaceId: Id, month: string, today: IsoDate): Promise<MonthBook> {
+  if (!isIsoDate(`${month}-01`)) throw new DomainError('invalid_date', { month });
+  const profile = await profileOn(tx, workspaceId, monthRange(month).to);
+  return { month, today, profile, rows: await loadFiscalRows(tx, workspaceId, month, profile) };
+}
+
+/** Un archivo con de dónde sale cada línea y lo que suma. */
+export interface MonthFile {
+  file: FilingFile;
+  ids: Id[];
+  totals: FormTotals | null;
+}
+export type FormTotals = PurchaseTotals | SaleTotals | ForeignPaymentTotals;
+export function fileOfMonth(form: FilingForm, { month, today, profile, rows }: MonthBook): MonthFile {
+  const request = <T extends { id: Id }>(list: readonly T[]) => ({ taxpayer: profile?.taxId ?? null, period: month, today, rows: list });
+  const made = <T extends { id: Id }>(list: readonly T[], write: (r: FilingRequest<T>) => FilingFile & { totals?: FormTotals }): MonthFile => {
+    const file = write(request(list));
+    return { file, ids: list.map((r) => r.id), totals: file.totals ?? null };
+  };
+  switch (form) {
+    case '606': return made(purchasesFor(month, rows.purchases), export606);
+    case '607': return made(salesFor(month, rows.sales), export607);
+    case '608': return made(rows.voided, export608);
+    case '609': return made(rows.foreign, export609);
+  }
+}
+
+export const it1Of = ({ month, rows }: MonthBook, previousCreditMinor: Minor): It1Sheet =>
+  it1Sheet({ period: month, sales: rows.sales, purchases: purchasesFor(month, rows.purchases), withheld: rows.withheld, otherPositive: rows.otherPositive, otherNegative: rows.otherNegative, previousCreditMinor });
+/** null: el formulario de ese mes no se conoce. */
+export const ir17Of = ({ month, rows }: MonthBook): Ir17Sheet | null => ir17Sheet({ period: month, entries: rows.isr });
+
+/**
+ * La huella de lo que se presenta. En el IT-1 no entra el saldo anterior: si cambia enero, lo que hay que volver a
+ * presentar es enero, y no todos los meses que siguen.
+ */
+export function contentHash(key: Deliverable, b: MonthBook): string {
+  const used = (boxes: ReadonlyArray<{ box: string; amountMinor: Minor }>) => boxes.filter((x) => x.amountMinor !== 0).map((x) => [x.box, x.amountMinor]);
+  if (key === 'it1') {
+    const s = it1Of(b, 0);
+    return sha256Hex(JSON.stringify([used(s.annex), used(s.boxes), used(s.paid.local), used(s.paid.services), used(s.paid.imports)]));
+  }
+  if (key === 'ir17') return sha256Hex(JSON.stringify(used(ir17Of(b)?.boxes ?? [])));
+  return sha256Hex(fileOfMonth(key, b).file.content);
+}
+
+// ── Saldo a favor ────────────────────────────────────────────────────────────────────
+
+/** Más atrás no se calcula: sería adivinar, y cada mes cuesta leerlo entero. */
+const CHAIN_MONTHS = 24;
+
+/** El saldo a favor con el que se llega a `month`: el último que se sabe, y desde ahí mes a mes con la misma hoja. */
+export async function carriedInto(tx: SqlExecutor, workspaceId: Id, month: string, profile: FiscalProfile | null, today: IsoDate): Promise<CarriedCredit> {
+  const filed = (await loadFilings(tx, workspaceId, { obligation: 'it1' }))
+    .filter((f) => f.period < month && f.figures?.['newCreditMinor'] !== undefined)
+    .reduce<Filing | null>((best, f) => (best === null || f.period > best.period ? f : best), null);
+  const since = profile?.since;
+  let start: { from: CarriedCredit['from']; month: string; next: string; amountMinor: Minor } | null = null;
+  if (filed !== null) start = { from: 'filed', month: filed.period, next: shiftMonth(filed.period, 1), amountMinor: filed.figures!['newCreditMinor']! };
+  if (since !== undefined && since <= month && (profile?.openingCreditMinor !== undefined) && (start === null || start.next < since)) start = { from: 'opening', month: since, next: since, amountMinor: profile.openingCreditMinor };
+  if (start === null) {
+    const first = await tx.get<{ d: IsoDate | null }>(
+      `SELECT MIN(d) AS d FROM (SELECT MIN(date) AS d FROM transactions WHERE workspace_id = :ws UNION ALL SELECT MIN(issue_date) FROM invoices WHERE workspace_id = :ws AND status = 'issued'
+         UNION ALL SELECT MIN(e.date) FROM debts b JOIN debt_entries e ON e.debt_id = b.id WHERE b.workspace_id = :ws)`,
+      { ws: workspaceId },
+    );
+    const begin = [first?.d?.slice(0, 7) ?? month, since ?? ''].sort().at(-1)!;
+    start = { from: 'book', month: begin, next: begin, amountMinor: 0 };
+  }
+  const computedMonths = Math.max(0, monthsBetween(start.next, month));
+  if (computedMonths > CHAIN_MONTHS) return { amountMinor: 0, from: 'unknown', month: start.from === 'book' ? null : start.month, computedMonths: 0, confirmed: false };
+  let amountMinor = start.amountMinor;
+  for (let m = start.next; m < month; m = shiftMonth(m, 1)) amountMinor = it1Of(await loadMonthBook(tx, workspaceId, m, today), amountMinor).newCreditMinor;
+  return { amountMinor, from: start.from, month: start.month, computedMonths, confirmed: start.from !== 'book' && computedMonths === 0 };
+}
+const monthsBetween = (a: string, b: string): number => (Number(b.slice(0, 4)) - Number(a.slice(0, 4))) * 12 + Number(b.slice(5)) - Number(a.slice(5));
+
+// ── Del número por fecha al de la hoja ───────────────────────────────────────────────
+
+const boxOf = (s: It1Sheet, box: string): Minor => s.boxes.find((b) => b.box === box)?.amountMinor ?? 0;
+const uniqueRefs = (documents: readonly TaxDocument[]): EntityRef[] => [...new Map(documents.map((d) => [d.id, refOf(d)])).values()];
+
+function bridgeOf(b: MonthBook, sheet: It1Sheet): Pick<MonthVat, 'byDateMinor' | 'bySheetMinor' | 'bridge'> & { reported: ReturnType<typeof positionOf> } {
+  const { documents, taxes, purchases, outside } = b.rows;
+  const { from, to } = monthRange(b.month);
+  const dated = documents.filter((d) => d.date >= from && d.date <= to);
+  const byDateMinor = positionOf(dated, taxes, []).payableMinor;
+  const reported = positionOf(documents, taxes, [], b.month);
+  const bySheetMinor = boxOf(sheet, '21') - boxOf(sheet, '25') - boxOf(sheet, '30');
+
+  const steps: BridgeStep[] = [];
+  const step = (reason: BridgeReason, effectMinor: Minor, refs: EntityRef[]) => {
+    if (effectMinor !== 0) steps.push({ reason, effectMinor, refs });
+  };
+  // El ITBIS de cada cosa cuenta en el mes en que se informa; lo retenido, en el que se pagó, y no se mueve.
+  const vatOf = (list: readonly TaxDocument[]): Minor => {
+    const p = positionOf(list, taxes, []);
+    return p.chargedMinor - p.advancedMinor;
+  };
+  const later = dated.filter((d) => reportMonthOf(d) !== b.month);
+  const here = documents.filter((d) => reportMonthOf(d) === b.month && (d.date < from || d.date > to));
+  step('reported_later', -vatOf(later), uniqueRefs(later));
+  step('reported_here', vatOf(here), uniqueRefs(here));
+  // Un papel que respalda cosas de dos meses se informa entero en uno: el reparto de lo que va al costo puede variar.
+  for (const reason of ['no_voucher', 'not_deductible'] as const) {
+    const list = outside.filter((o) => o.reason === reason);
+    step(reason, list.reduce((s, o) => s + o.amountMinor, 0), list.flatMap((o) => o.ref ?? []));
+  }
+  const proportional = purchases.filter((p) => p.reportMonth === b.month && p.vatProportionalMinor !== 0);
+  const kept = Object.values(sheet.paid).reduce((s, column) => s + (column.find((x) => x.box === 'A55')?.amountMinor ?? 0), 0);
+  step('proportional', proportional.reduce((s, p) => s + (isCreditNote(p.voucher) ? -1 : 1) * p.vatProportionalMinor, 0) - kept, proportional.flatMap((p) => b.rows.refs.get(p.id) ?? []));
+  const left = bySheetMinor - byDateMinor - steps.reduce((s, x) => s + x.effectMinor, 0);
+  // La hoja calcula sobre el total del mes y cada comprobante, por su lado: medio centavo por línea.
+  step(Math.abs(left) <= Math.max(1, Math.ceil(reported.lines.length / 2)) ? 'rounding' : 'other', left, []);
+  return { byDateMinor, bySheetMinor, bridge: steps, reported };
+}
+
+function withheldSide(lines: readonly TaxPositionLine[], vat: TaxPositionLine['figure'], isr: TaxPositionLine['figure']): WithheldSide {
+  const pick = (figure: TaxPositionLine['figure']) =>
+    lines.filter((l) => l.figure === figure && l.amountMinor !== 0).map((l): WithheldLine => ({
+      ref: refOf(l.document), date: l.document.date, description: l.document.description, contact: l.document.contact === null ? null : { id: l.document.contact.id, name: l.document.contact.name },
+      taxId: l.taxId, baseMinor: l.baseMinor, amountMinor: l.amountMinor,
+    }));
+  const sides = { vat: pick(vat), isr: pick(isr) };
+  const total = (list: WithheldLine[]) => list.reduce((s, l) => s + l.amountMinor, 0);
+  return { vatMinor: total(sides.vat), isrMinor: total(sides.isr), ...sides };
+}
+
+// ── Comprobantes con problemas ───────────────────────────────────────────────────────
+
+interface Known {
+  entry: VoucherEntry;
+  ref: EntityRef | null;
+  voucherId: Id | null;
+  contact: { id: Id; name: string } | null;
+}
+
+function knownOf(g: VoucherGroup, isVat: (id: Id) => boolean): Known {
+  const first = g.docs[0]!;
+  const text = g.voucher?.number ?? null;
+  // «Recibo 45» no es un NCF mal escrito: es que no lo hay.
+  const number = text !== null && looksLikeVoucher(text) ? text : null;
+  return {
+    entry: {
+      id: g.id, side: first.direction === 'out' ? 'received' : 'issued', number, declined: g.voucher !== null && text === null, voided: false, party: first.contact?.taxId ?? null,
+      date: g.voucher?.docDate ?? first.date, reportMonth: reportMonthOf(first), expenseType: text !== null && number === null ? null : (g.voucher?.purchaseType ?? null),
+      vat: g.docs.flatMap((d) => (d.alreadyTaxed ? [] : d.breakdown.lines.filter((l) => isVat(l.taxId)).map((l) => ({ baseMinor: l.baseMinor, amountMinor: l.amountMinor })))),
+      vatToCostMinor: g.voucher?.vatToCostMinor ?? 0, totalMinor: g.docs.reduce((s, d) => s + d.breakdown.grossMinor, 0), modifies: g.voucher?.modifies ?? null, changedAt: g.voucher?.updatedAt ?? '',
+    },
+    ref: g.ref, voucherId: g.voucher?.id ?? null, contact: first.contact === null ? null : { id: first.contact.id, name: first.contact.name },
+  };
+}
+
+/** Los propios de al lado: los del mes, el anterior a ellos y los que se anularon. Sin ellos no se ve un hueco. */
+async function ownNeighbours(tx: SqlExecutor, workspaceId: Id, entries: readonly VoucherEntry[]): Promise<Known[]> {
+  const ranges = new Map<string, { side: string; from: string; to: string }>();
+  for (const e of entries) {
+    const p = e.number === null ? null : parseVoucher(e.number);
+    if (p?.ok !== true || !isOwn(e.side, p.value)) continue;
+    const key = p.value.value.slice(0, 3);
+    const r = ranges.get(key);
+    ranges.set(key, { side: e.side, from: r === undefined || p.value.value < r.from ? p.value.value : r.from, to: r === undefined || p.value.value > r.to ? p.value.value : r.to });
+  }
+  if (ranges.size === 0) return [];
+  const USED = '(v.voided_at IS NULL OR v.void_code IS NOT NULL OR v.void_reason IS NOT NULL)'; // el que solo se soltó dejó libre su número
+  const rows = await tx.all<{ id: Id; side: VoucherEntry['side']; number: string; doc_date: IsoDate; report_month: string; voided: number; updated_at: string; tx: Id | null; invoice: Id | null }>(
+    `SELECT v.id, v.side, v.number, v.doc_date, v.report_month, v.voided_at IS NOT NULL AS voided, v.updated_at,
+       (SELECT l.transaction_id FROM voucher_links l WHERE l.voucher_id = v.id AND l.transaction_id IS NOT NULL LIMIT 1) AS tx,
+       (SELECT l.invoice_id FROM voucher_links l WHERE l.voucher_id = v.id AND l.invoice_id IS NOT NULL LIMIT 1) AS invoice
+     FROM json_each(:ranges) r CROSS JOIN vouchers v ON v.workspace_id = :ws AND v.number BETWEEN COALESCE(
+         (SELECT MAX(v.number) FROM vouchers v WHERE v.workspace_id = :ws AND v.number >= substr(r.value ->> 'from', 1, 3) AND v.number < r.value ->> 'from' AND v.side = r.value ->> 'side' AND ${USED}),
+         r.value ->> 'from') AND r.value ->> 'to'
+     WHERE v.side = r.value ->> 'side' AND ${USED}`,
+    { ws: workspaceId, ranges: JSON.stringify([...ranges.values()]) },
+  );
+  return rows.map((r) => ({
+    entry: { id: r.id, side: r.side, number: r.number, declined: false, voided: Number(r.voided) === 1, party: null, date: r.doc_date, reportMonth: r.report_month, expenseType: null, vat: [], vatToCostMinor: 0, totalMinor: 0, modifies: null, changedAt: r.updated_at },
+    ref: r.invoice !== null ? { type: 'invoice', id: r.invoice } : r.tx !== null ? { type: 'movement', id: r.tx } : null, voucherId: r.id, contact: null,
+  }));
+}
+
+/** Lo que tiene un papel relacionado con los del mes y está en otro: el mismo número, lo que corrige una nota y sus otras notas. */
+async function relatedDocuments(tx: SqlExecutor, workspaceId: Id, rows: FiscalRows): Promise<TaxDocument[]> {
+  const have = new Set(rows.documents.map((d) => d.id));
+  const numbers = receivedNumbers(rows.documents);
+  const uses = await loadUses(tx, workspaceId, numbers);
+  const ids = new Set(uses.filter((u) => have.has(u.id)).flatMap((u) => repeatedUses(u, uses).map((x) => x.id)));
+  const corrected = [...new Set(rows.groups.flatMap((g) => (isCreditNote(g.voucher?.number ?? null) && g.voucher!.modifies !== null ? [g.voucher!.modifies] : [])))];
+  if (corrected.length > 0) {
+    for (const r of await tx.all<{ id: Id }>(
+      `SELECT COALESCE(l.transaction_id, l.debt_entry_id, l.invoice_id) AS id FROM vouchers v JOIN voucher_links l ON l.voucher_id = v.id
+       WHERE v.workspace_id = :ws AND v.voided_at IS NULL AND (v.number IN (SELECT value FROM json_each(:n)) OR (substr(v.number, 2, 2) IN ('04', '34') AND v.modifies IN (SELECT value FROM json_each(:n))))`,
+      { ws: workspaceId, n: JSON.stringify(corrected) },
+    )) ids.add(r.id);
+  }
+  const missing = [...ids].filter((id) => !have.has(id));
+  return missing.length === 0 ? [] : loadTaxDocuments(tx, rows.taxes, workspaceId, { ids: missing });
+}
+
+async function issuesOf(tx: SqlExecutor, workspaceId: Id, b: MonthBook, changed: readonly Filing[]): Promise<FiscalIssue[]> {
+  const { rows, month } = b;
+  const isVat = (id: Id) => rows.taxes.get(id)?.kind === 'vat';
+  const known = new Map<Id, Known>();
+  const add = (list: readonly Known[]) => {
+    for (const k of list) if (!known.has(k.entry.id)) known.set(k.entry.id, k);
+  };
+  add(rows.groups.map((g) => knownOf(g, isVat)));
+  add(groupByVoucher(await relatedDocuments(tx, workspaceId, rows), rows.taxes).map((g) => knownOf(g, isVat)));
+  // Salidas de una categoría del 606 que no llevan impuesto ni comprobante: no son un documento, y también lo piden.
+  const loose = (await receiptsMissing(tx, { workspaceId, ...monthRange(month) })).filter((id) => !known.has(id));
+  if (loose.length > 0) {
+    const list = await tx.all<{ id: Id; date: IsoDate; amount: number; at: string }>('SELECT id, date, amount_minor AS amount, updated_at AS at FROM transactions WHERE id IN (SELECT value FROM json_each(?)) ORDER BY date, recorded_at, id', [JSON.stringify(loose)]);
+    add(list.map((r): Known => ({
+      entry: { id: r.id, side: 'received', number: null, declined: false, voided: false, party: null, date: r.date, reportMonth: month, expenseType: 0, vat: [], vatToCostMinor: 0, totalMinor: Number(r.amount), modifies: null, changedAt: r.at },
+      ref: { type: 'movement', id: r.id }, voucherId: null, contact: null,
+    })));
+  }
+  add(await ownNeighbours(tx, workspaceId, [...known.values()].map((k) => k.entry).filter((e) => e.reportMonth === month)));
+  if (changed.length > 0) await touchedAt(tx, rows, known);
+
+  const ranges: SequenceRange[] = (await loadSequences(tx, workspaceId, b.today)).map(({ prefix, from, to }) => ({ prefix, from, to }));
+  const filed = changed.flatMap((f) => (f.obligation === '606' || f.obligation === '607' || f.obligation === '608' ? [{ form: f.obligation, period: f.period, filedAt: f.createdAt }] : []));
+  const found = voucherIssues({ month, entries: [...known.values()].map((k) => k.entry), filed, ranges });
+  const out = found.map((i): FiscalIssue => {
+    const k = known.get(i.id)!;
+    return {
+      code: i.code, fix: fixOf(i, k), ref: k.ref, voucherId: k.voucherId, others: i.others.flatMap((id) => known.get(id)?.ref ?? []), date: k.entry.date, contact: k.contact, data: i.data,
+    };
+  });
+  for (const g of rows.groups) {
+    const estimated = g.voucher?.extra.estimated ?? [];
+    if (estimated.length === 0 || g.voucher?.id == null) continue;
+    const k = known.get(g.id)!;
+    out.push({
+      code: 'unconfirmed', fix: { do: 'confirm_estimate', voucherId: g.voucher.id }, ref: g.ref, voucherId: g.voucher.id, others: [], date: k.entry.date, contact: k.contact,
+      data: { number: g.voucher.number, vat: k.entry.vat.reduce((s, l) => s + l.amountMinor, 0), estimated: estimated.join() },
+    });
+  }
+  return out;
+}
+
+/** El comprobante no cambia cuando cambia el monto de su movimiento: cuenta lo último que se tocó de los dos. */
+async function touchedAt(tx: SqlExecutor, rows: FiscalRows, known: Map<Id, Known>): Promise<void> {
+  const owner = new Map(rows.groups.flatMap((g) => g.docs.filter((d) => d.source === 'transaction').map((d) => [d.id, g.id] as const)));
+  for (const r of await tx.all<{ id: Id; at: string }>('SELECT id, updated_at AS at FROM transactions WHERE id IN (SELECT value FROM json_each(?))', [JSON.stringify([...owner.keys()])])) {
+    const k = known.get(owner.get(r.id)!)!;
+    if (r.at > k.entry.changedAt) k.entry = { ...k.entry, changedAt: r.at };
+  }
+}
+
+function fixOf(i: { code: VoucherIssueCode; data: FiscalIssue['data'] }, k: Known): IssueFix {
+  switch (i.code) {
+    case 'missing': return { do: 'add_voucher' };
+    case 'malformed': return { do: 'edit_number', suggestion: (i.data['suggestion'] as string | null) ?? null };
+    case 'no_tax_id': return { do: 'add_tax_id', contactId: k.contact?.id ?? null };
+    // Lo que ya estaba al costo se queda: se propone el total.
+    case 'no_credit': return k.voucherId === null ? { do: 'open' } : { do: 'vat_to_cost', voucherId: k.voucherId, amountMinor: k.entry.vat.reduce((s, l) => s + l.amountMinor, 0) };
+    case 'vat_unusual': return { do: 'edit_tax' };
+    case 'own_gap': return i.data['form'] === null ? { do: 'open' } : { do: 'void_unused', from: String(i.data['from']), to: String(i.data['to']) };
+    case 'month_filed': return { do: 'refile', obligation: i.data['form'] as ObligationKey };
+    case 'repeated': case 'notes_exceed': return { do: 'open' };
+  }
+}
+
+// ── El mes ───────────────────────────────────────────────────────────────────────────
+
+/** `cuadra.fiscal.month` dentro de una transacción ajena: lo que puede usar la lista de cierre o los avisos. */
+export async function fiscalMonth(tx: SqlExecutor, workspaceId: Id, month: string, today: IsoDate): Promise<FiscalMonth> {
+  const b = await loadMonthBook(tx, workspaceId, month, today);
+  const { profile } = b;
+  const due = profile === null ? [] : obligationsOfMonth(profile, month);
+  const filings = await loadFilings(tx, workspaceId);
+  const latest = (key: string, period: string) => filings.find((f) => f.obligation === key && f.period === period) ?? null;
+  const differs = (f: Filing | null): boolean => f !== null && f.contentHash !== null && f.period === month && isDeliverable(f.obligation) && contentHash(f.obligation, b) !== f.contentHash;
+  const changed = DELIVERABLES.flatMap((key) => {
+    const f = latest(key, month);
+    return f !== null && differs(f) ? [f] : [];
+  });
+  const obligations = due.map((o): MonthObligation => {
+    const filing = latest(o.key, o.period);
+    // Sin fecha confirmada se enseña el mes, y no se da por vencido hasta que acabe.
+    const late = o.confirmed ? o.dueDate < today : o.dueDate.slice(0, 7) < today.slice(0, 7);
+    return { ...o, state: filing === null ? (late ? 'overdue' : 'pending') : changed.includes(filing) ? 'changed' : 'filed', filing, deliverable: isDeliverable(o.key) };
+  });
+
+  const carried = await carriedInto(tx, workspaceId, month, profile, today);
+  const sheet = it1Of(b, carried.amountMinor);
+  const { reported, ...bridge } = bridgeOf(b, sheet);
+  return {
+    month, ...monthRange(month), profile, obligations, exemptions: profile === null ? [] : exemptionsFor(profile, shiftMonth(month, 1)),
+    vat: {
+      applies: profile !== null && profile.regime === 'ordinary' && profile.vatPayer !== false,
+      chargedMinor: boxOf(sheet, '21'), advancedMinor: boxOf(sheet, '25'), withheldMinor: boxOf(sheet, '30'), carried,
+      toPayMinor: sheet.toPayMinor, newCreditMinor: sheet.newCreditMinor, withholdingToPayMinor: sheet.withholdingToPayMinor, totalMinor: sheet.totalMinor, sheet, ...bridge,
+    },
+    withheld: { made: withheldSide(reported.lines, 'vat_to_remit', 'isr_to_remit'), suffered: withheldSide(reported.lines, 'withheld', 'isr_withheld') },
+    issues: await issuesOf(tx, workspaceId, b, changed),
+  };
+}

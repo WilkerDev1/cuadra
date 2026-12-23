@@ -178,6 +178,16 @@ export default {
   'audit.tax.deactivate': 'Se desactivó el impuesto «{name}»',
   'audit.tax.reactivate': 'Se reactivó el impuesto «{name}»',
 
+  // ── Datos fiscales, numeración y lo que se presenta ──
+  'audit.fiscal.profile': 'Se cambiaron los datos fiscales',
+  'audit.fiscal.profile_from': 'Se cambiaron los datos fiscales desde el {from}',
+  'audit.fiscal.category': 'Se eligió a qué va «{label}» en los envíos a la DGII',
+  'audit.fiscal.sequence': 'Se registraron los comprobantes del {from} al {to}',
+  'audit.fiscal.sequence_close': 'Se dejó de usar un rango de comprobantes {prefix}',
+  'audit.fiscal.unused': '{count, plural, one {Se anuló # comprobante sin usar} other {Se anularon # comprobantes sin usar}}, del {from} al {to}',
+  'audit.filing.file': 'Se marcó como presentado: {obligation} de {period}',
+  'audit.filing.void': 'Se quitó la marca de presentado de {obligation} de {period}: {reason}',
+
   // ── Verificación ──
   'audit.integrity.start': '{movements, plural, =0 {Se activó la verificación} one {Se activó la verificación con # movimiento} other {Se activó la verificación con # movimientos}}',
   'audit.code.issue': 'Se emitió el código {display} para «{title}»',

@@ -1,0 +1,296 @@
+// `cuadra.fiscal` (ARCHITECTURE.md 3.16): el perfil, el mes, los archivos y las hojas, lo presentado, los e-CF y la
+// numeración propia. Une las reglas de fiscal/do con el libro; aquí no se calcula ningún impuesto.
+import { isIsoDate } from '../dates';
+import { DomainError } from '../errors';
+import { consumerSummary, type ConsumerSummary } from '../fiscal/do/exports/f607';
+import type { FilingFile, FilingForm, FilingProblem } from '../fiscal/do/exports/common';
+import type { ObligationKey } from '../fiscal/do/obligations';
+import type { Ir17Sheet } from '../fiscal/do/sheets/ir17';
+import type { It1Purchase, It1Sale } from '../fiscal/do/sheets/it1';
+import type { VoidedRow } from '../fiscal/do/exports/f608';
+import type { ForeignPaymentRow } from '../fiscal/do/exports/f609';
+import { purchasesFor } from '../fiscal/do/exports/f606';
+import type { SqlExecutor } from '../ports';
+import { COLUMNS, insertSql, recordValues, selectColumns, toCurrency, type FilingRecord } from '../sql/rows';
+import type { Currency, EntityRef, Id, IsoDate, Minor, Mutation, Voucher } from '../types';
+import { mutate, readTx, type CoreDeps } from '../uow';
+import { readEcf, saveEcf, type EcfReading, type SaveEcfInput } from './fiscal-ecf';
+import { carriedInto, contentHash, fileOfMonth, fiscalMonth, ir17Of, isDeliverable, it1Of, loadFilings, loadMonthBook, toFiling, type Filing, type FiscalMonth, type FormTotals } from './fiscal-month';
+import { profileHistory, profileOn, saveProfile, type FiscalProfileInput, type StoredFiscalProfile } from './fiscal-profile';
+import { addSequence, advanceSequences, closeSequence, loadSequences, voidUnused, type FiscalSequence, type NewSequence } from './fiscal-sequences';
+import type { TransactionsService } from './transactions';
+import { assertMaxLength, MAX_LABEL_LENGTH, MAX_NOTES_LENGTH } from './validation';
+import { voucherRecord } from './voucher-store';
+import type { VouchersService } from './vouchers';
+import { requireWorkspace } from './workspaces';
+
+/** Un problema del archivo y qué abrir para arreglarlo. */
+export type FileProblem = FilingProblem & { ref: EntityRef | null };
+export interface FiscalFile {
+  form: FilingForm;
+  period: string;
+  fileName: string;
+  /** null: hay algo con `severity: 'blocks'` en `problems`. */
+  text: string | null;
+  problems: FileProblem[];
+}
+export interface FiscalFilePreview extends FiscalFile {
+  count: number;
+  /** null en el 608, que no suma nada. */
+  totals: FormTotals | null;
+  /** Las líneas tal como saldrían, sin el encabezado, y qué abre cada una. */
+  lines: Array<{ columns: string[]; ref: EntityRef | null }>;
+}
+
+/** Todo lo del mes para el Excel de trabajo: `fiscalPackToSheets`. */
+export interface FiscalPack {
+  workspaceId: Id;
+  currency: Currency;
+  month: FiscalMonth;
+  purchases: It1Purchase[];
+  /** Todas las ventas, también las que no van al 607. */
+  sales: It1Sale[];
+  voided: VoidedRow[];
+  foreign: ForeignPaymentRow[];
+  consumers: ConsumerSummary;
+  ir17: Ir17Sheet | null;
+}
+
+export interface CategoryType {
+  optionId: Id;
+  label: string;
+  /** 1 a 11, del 606. */
+  purchaseType: number | null;
+  /** 1 a 6, del 607. */
+  incomeType: number | null;
+}
+
+export interface FileInput {
+  obligation: ObligationKey;
+  /** 'YYYY-MM', o 'YYYY' en las anuales. */
+  period: string;
+  status?: Filing['status'];
+  /** Por defecto, hoy. */
+  filedAt?: IsoDate;
+  /** El número que dio la Oficina Virtual. */
+  reference?: string;
+  /** Solo IT-1: la casilla 34 que se declaró, si no es la que calcula Cuadra. El mes siguiente arrastra esta. */
+  newCreditMinor?: Minor;
+}
+
+export interface FiscalService {
+  /** El que vale ese día (por defecto, hoy). null: sin poner. */
+  profile(workspaceId: Id, date?: IsoDate): Promise<StoredFiscalProfile | null>;
+  profileHistory(workspaceId: Id): Promise<StoredFiscalProfile[]>;
+  /** Sin `from` corrige el vigente; con `from` empieza otro ese día. 'unknown' es «no sé». */
+  saveProfile(workspaceId: Id, input: FiscalProfileInput, opts?: { from?: IsoDate }): Promise<Mutation<StoredFiscalProfile>>;
+
+  /** A qué tipo de gasto o de ingreso va cada categoría. */
+  categories(workspaceId: Id): Promise<CategoryType[]>;
+  setCategory(optionId: Id, types: { purchaseType?: number | null; incomeType?: number | null }): Promise<Mutation<CategoryType>>;
+
+  /** Todo lo del mes: plazos, ITBIS, retenciones y comprobantes por arreglar. */
+  month(workspaceId: Id, month: string): Promise<FiscalMonth>;
+  preview(workspaceId: Id, form: FilingForm, month: string): Promise<FiscalFilePreview>;
+  export(workspaceId: Id, form: FilingForm, month: string): Promise<FiscalFile>;
+  /** La hoja del IT-1 está en `month().vat.sheet`. null: ese formulario no se conoce para ese mes. */
+  ir17(workspaceId: Id, month: string): Promise<Ir17Sheet | null>;
+  /** El resumen de facturas de consumo que se escribe a mano en la Oficina Virtual. */
+  consumers(workspaceId: Id, month: string): Promise<ConsumerSummary>;
+  pack(workspaceId: Id, month: string): Promise<FiscalPack>;
+
+  /** De la más nueva a la más vieja. */
+  filings(workspaceId: Id, opts?: { period?: string; obligation?: ObligationKey; includeVoided?: boolean }): Promise<Filing[]>;
+  /** Marca algo como presentado. Volver a presentar es llamarlo otra vez: manda la última. */
+  file(workspaceId: Id, input: FileInput): Promise<Mutation<Filing>>;
+  /** Se marcó por error. */
+  unfile(id: Id, reason: string): Promise<Mutation<Filing>>;
+
+  /** El enlace del QR o el XML entero. No guarda nada. */
+  readEcf(workspaceId: Id, text: string): Promise<EcfReading>;
+  saveEcf(workspaceId: Id, input: SaveEcfInput): Promise<Mutation<Voucher>>;
+
+  sequences(workspaceId: Id): Promise<FiscalSequence[]>;
+  addSequence(workspaceId: Id, input: NewSequence): Promise<Mutation<FiscalSequence>>;
+  /** Dejar de usar un rango antes de que se acabe. */
+  closeSequence(workspaceId: Id, prefix: string, from: number): Promise<Mutation<FiscalSequence>>;
+  /** Números propios que se perdieron: van al 608 del mes de `date`. Devuelve cuántos eran. */
+  voidUnused(workspaceId: Id, input: { from: string; to: string; date: IsoDate; code: number }): Promise<Mutation<number>>;
+}
+
+/** Cómo se llama cada cosa en la DGII y la TSS. Es lo que queda escrito en el historial. */
+const NAMES: Readonly<Record<ObligationKey, string>> = {
+  tss: 'TSS', infotep: 'INFOTEP', ir3: 'IR-3', ir13: 'IR-13', ir17: 'IR-17', '606': '606', '607': '607', '608': '608', '609': '609', it1: 'IT-1', advance: 'Anticipo de ISR', ir1: 'IR-1', ir2: 'IR-2', assets: 'Impuesto a los activos',
+  rst: 'RST', rst_quota: 'Cuota del RST',
+};
+const STATUSES: readonly Filing['status'][] = ['filed', 'filed_zero', 'not_applicable'];
+
+const fileOf = (f: FilingFile, refs: ReadonlyMap<Id, EntityRef>): FiscalFile => ({
+  form: f.form, period: f.period, fileName: f.fileName, text: f.text, problems: f.problems.map((p) => ({ ...p, ref: p.id === null ? null : (refs.get(p.id) ?? null) })),
+});
+
+export function createFiscalService(deps: CoreDeps, transactions: Pick<TransactionsService, 'get' | 'create' | 'update'>, vouchers: Pick<VouchersService, 'attach' | 'update'>): FiscalService {
+  const today = () => deps.clock.today();
+  const read = <T>(workspaceId: Id, fn: (tx: SqlExecutor) => Promise<T>): Promise<T> =>
+    readTx(deps, async (tx) => {
+      await requireWorkspace(tx, workspaceId);
+      return fn(tx);
+    });
+  const write = <T>(workspaceId: Id, reason: string, fn: Parameters<typeof mutate<T>>[3]): Promise<Mutation<T>> =>
+    mutate(deps, workspaceId, reason, async (ctx) => {
+      if ((await requireWorkspace(ctx.tx, workspaceId)).archived_at !== null) throw new DomainError('workspace_archived', { workspaceId });
+      return fn(ctx);
+    });
+  const categoryOf = (tx: SqlExecutor, where: string, id: Id) =>
+    tx.all<{ workspace_id: Id; id: Id; label: string; purchase_type: number | null; income_type: number | null }>(
+      `SELECT f.workspace_id, o.id, o.label, x.purchase_type, x.income_type FROM fields f JOIN field_options o ON o.field_id = f.id LEFT JOIN option_fiscal x ON x.option_id = o.id
+       WHERE ${where} = ? AND f.role = 'category' AND o.merged_into_id IS NULL ORDER BY o.sort_order, o.id`, [id]);
+
+  return {
+    profile: (workspaceId, date) => read(workspaceId, (tx) => profileOn(tx, workspaceId, date ?? today())),
+    profileHistory: (workspaceId) => read(workspaceId, (tx) => profileHistory(tx, workspaceId)),
+    saveProfile: (workspaceId, input, opts = {}) => write(workspaceId, 'fiscal.saveProfile', (ctx) => saveProfile(ctx, workspaceId, input, opts.from)),
+
+    categories: (workspaceId) =>
+      read(workspaceId, async (tx) => (await categoryOf(tx, 'f.workspace_id', workspaceId)).map((r) => ({ optionId: r.id, label: r.label, purchaseType: r.purchase_type, incomeType: r.income_type }))),
+
+    async setCategory(optionId, types) {
+      const [option] = await categoryOf(deps.driver, 'o.id', optionId);
+      if (option === undefined) throw new DomainError('not_found', { entity: 'category', id: optionId });
+      for (const [field, max] of [['purchaseType', 11], ['incomeType', 6]] as const) {
+        const v = types[field];
+        if (v != null && (!Number.isInteger(v) || v < 1 || v > max)) throw new DomainError('invalid_amount', { field, amount: v });
+      }
+      return write(option.workspace_id, 'fiscal.setCategory', async (ctx) => {
+        const old = (await categoryOf(ctx.tx, 'o.id', optionId))[0]!;
+        const next = {
+          purchase_type: types.purchaseType === undefined ? old.purchase_type : types.purchaseType,
+          income_type: types.incomeType === undefined ? old.income_type : types.incomeType,
+        };
+        const changes = (['purchase_type', 'income_type'] as const).filter((k) => old[k] !== next[k]).map((k) => ({ entityId: optionId, path: k, old: old[k], new: next[k] }));
+        if (changes.length > 0) {
+          await ctx.tx.run(
+            'INSERT INTO option_fiscal (option_id, purchase_type, income_type, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT (option_id) DO UPDATE SET purchase_type = excluded.purchase_type, income_type = excluded.income_type, updated_at = excluded.updated_at',
+            [optionId, next.purchase_type, next.income_type, ctx.clock.now().toISOString()]);
+          ctx.touch('option_fiscal');
+          await ctx.audit.record(ctx.tx, { workspaceId: option.workspace_id, action: 'config', entityType: 'field_option', entityId: optionId, accountId: null, batchId: null, message: 'audit.fiscal.category', params: { label: old.label }, changes });
+        }
+        return { optionId, label: old.label, purchaseType: next.purchase_type, incomeType: next.income_type };
+      });
+    },
+
+    month: (workspaceId, month) => read(workspaceId, (tx) => fiscalMonth(tx, workspaceId, month, today())),
+
+    preview: (workspaceId, form, month) =>
+      read(workspaceId, async (tx) => {
+        const b = await loadMonthBook(tx, workspaceId, month, today());
+        const { file, ids, totals } = fileOfMonth(form, b);
+        return {
+          ...fileOf(file, b.rows.refs), count: file.count, totals,
+          lines: file.content.split('\r\n').slice(1).map((line, i) => ({ columns: line.split('|'), ref: b.rows.refs.get(ids[i]!) ?? null })),
+        };
+      }),
+    export: (workspaceId, form, month) =>
+      read(workspaceId, async (tx) => {
+        const b = await loadMonthBook(tx, workspaceId, month, today());
+        return fileOf(fileOfMonth(form, b).file, b.rows.refs);
+      }),
+    ir17: (workspaceId, month) => read(workspaceId, async (tx) => ir17Of(await loadMonthBook(tx, workspaceId, month, today()))),
+    consumers: (workspaceId, month) => read(workspaceId, async (tx) => consumerSummary(month, (await loadMonthBook(tx, workspaceId, month, today())).rows.sales)),
+    pack: (workspaceId, month) =>
+      readTx(deps, async (tx) => {
+        const ws = await requireWorkspace(tx, workspaceId);
+        const b = await loadMonthBook(tx, workspaceId, month, today());
+        return {
+          workspaceId, currency: toCurrency(ws), month: await fiscalMonth(tx, workspaceId, month, today()), purchases: purchasesFor(month, b.rows.purchases), sales: b.rows.sales,
+          voided: b.rows.voided, foreign: b.rows.foreign, consumers: consumerSummary(month, b.rows.sales), ir17: ir17Of(b),
+        };
+      }),
+
+    filings: (workspaceId, opts = {}) => read(workspaceId, (tx) => loadFilings(tx, workspaceId, opts)),
+
+    async file(workspaceId, input) {
+      const { obligation, period, status = 'filed' } = input;
+      const filedAt = input.filedAt ?? today();
+      const reference = (input.reference ?? '').trim();
+      assertMaxLength(reference, MAX_LABEL_LENGTH, 'label');
+      if (NAMES[obligation] === undefined || !STATUSES.includes(status)) throw new RangeError(`obligación inválida: ${String(obligation)}, ${String(status)}`);
+      const monthly = /^\d{4}-\d{2}$/.test(period);
+      if (!isIsoDate(monthly ? `${period}-01` : `${period}-01-01`) || period.slice(0, 7) > today().slice(0, period.length) || (isDeliverable(obligation) && !monthly)) throw new DomainError('invalid_date', { field: 'period' });
+      if (!isIsoDate(filedAt) || filedAt > today() || filedAt.slice(0, period.length) < period) throw new DomainError('invalid_date', { field: 'filedAt' });
+      if (input.newCreditMinor !== undefined && (obligation !== 'it1' || !Number.isSafeInteger(input.newCreditMinor) || input.newCreditMinor < 0)) throw new DomainError('invalid_amount', { field: 'newCreditMinor', amount: input.newCreditMinor });
+      return write(workspaceId, 'fiscal.file', async (ctx) => {
+        let figures: Record<string, Minor> | null = null;
+        let hash: string | null = null;
+        if (isDeliverable(obligation) && status !== 'not_applicable') {
+          const b = await loadMonthBook(ctx.tx, workspaceId, period, today());
+          hash = contentHash(obligation, b);
+          if (obligation === 'it1') {
+            const s = it1Of(b, (await carriedInto(ctx.tx, workspaceId, period, b.profile, today())).amountMinor);
+            figures = { toPayMinor: s.toPayMinor, newCreditMinor: input.newCreditMinor ?? s.newCreditMinor, withholdingToPayMinor: s.withholdingToPayMinor, totalMinor: s.totalMinor };
+          } else if (obligation === 'ir17') {
+            const s = ir17Of(b);
+            figures = s === null ? null : { toPayMinor: s.toPayMinor, newCreditMinor: s.newCreditMinor };
+          } else {
+            const f = fileOfMonth(obligation, b);
+            figures = { count: f.file.count, ...(f.totals === null || !('vatMinor' in f.totals) ? {} : { vatMinor: f.totals.vatMinor }) };
+          }
+        }
+        const row: FilingRecord = {
+          id: ctx.ids.next(), workspace_id: workspaceId, obligation, period, status, filed_at: filedAt, reference, content_hash: hash, voided_at: null, void_reason: null,
+          created_at: ctx.clock.now().toISOString(), figures: figures === null ? null : JSON.stringify(figures),
+        };
+        await ctx.tx.run(insertSql('filings'), recordValues('filings', row));
+        ctx.touch('filings');
+        await ctx.audit.record(ctx.tx, {
+          workspaceId, action: 'file', entityType: 'filing', entityId: row.id, accountId: null, batchId: null, message: 'audit.filing.file', params: { obligation: NAMES[obligation], period },
+          changes: [{ entityId: row.id, path: '*', new: Object.fromEntries(COLUMNS.filings.map((c) => [c, row[c]])) }],
+        });
+        return toFiling(row);
+      });
+    },
+
+    async unfile(id, why) {
+      const reason = why.trim();
+      if (reason === '') throw new DomainError('reason_required');
+      assertMaxLength(reason, MAX_NOTES_LENGTH, 'notes');
+      const load = async (tx: SqlExecutor) => {
+        const r = await tx.get<FilingRecord>(`SELECT ${selectColumns('filings')} FROM filings WHERE id = ?`, [id]);
+        if (r === undefined) throw new DomainError('not_found', { entity: 'filing', id });
+        if (r.voided_at !== null) throw new DomainError('already_voided', { id });
+        return r;
+      };
+      return write((await load(deps.driver)).workspace_id, 'fiscal.unfile', async (ctx) => {
+        const r = await load(ctx.tx);
+        const now = ctx.clock.now().toISOString();
+        await ctx.tx.run('UPDATE filings SET voided_at = ?, void_reason = ? WHERE id = ?', [now, reason, id]);
+        ctx.touch('filings');
+        await ctx.audit.record(ctx.tx, {
+          workspaceId: r.workspace_id, action: 'void', entityType: 'filing', entityId: id, accountId: null, batchId: null, message: 'audit.filing.void',
+          params: { obligation: NAMES[r.obligation as ObligationKey], period: r.period, reason }, changes: [{ entityId: id, path: 'voided_at', old: null, new: now }],
+        });
+        return toFiling({ ...r, voided_at: now, void_reason: reason });
+      });
+    },
+
+    readEcf: (workspaceId, text) => read(workspaceId, (tx) => readEcf(tx, workspaceId, text, today())),
+    saveEcf: (workspaceId, input) => saveEcf(deps, { transactions, vouchers }, workspaceId, input),
+
+    sequences: (workspaceId) => read(workspaceId, (tx) => loadSequences(tx, workspaceId, today())),
+    addSequence: (workspaceId, input) => write(workspaceId, 'fiscal.addSequence', (ctx) => addSequence(ctx, workspaceId, input)),
+    closeSequence: (workspaceId, prefix, from) => write(workspaceId, 'fiscal.closeSequence', (ctx) => closeSequence(ctx, workspaceId, prefix, from)),
+    voidUnused: (workspaceId, input) =>
+      write(workspaceId, 'fiscal.voidUnused', (ctx) =>
+        voidUnused(ctx, workspaceId, input, async (list) => {
+          const at = ctx.clock.now().toISOString();
+          const records = list.map((v) => ({ ...voucherRecord(ctx, workspaceId, { ...v, docDate: input.date, source: 'unused' }, at), voided_at: at, void_code: input.code }));
+          await ctx.tx.runMany(insertSql('vouchers'), records.map((r) => recordValues('vouchers', r)));
+          ctx.touch('vouchers');
+          await advanceSequences(ctx, workspaceId, records);
+          await ctx.audit.record(ctx.tx, {
+            workspaceId, action: 'void', entityType: 'voucher', entityId: records[0]!.id, accountId: null, batchId: null, message: 'audit.fiscal.unused',
+            params: { count: records.length, from: records[0]!.number!, to: records.at(-1)!.number! }, changes: records.map((r) => ({ entityId: r.id, path: 'voided_at', old: null, new: at })),
+          });
+        })),
+  };
+}
