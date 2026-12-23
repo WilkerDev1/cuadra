@@ -857,6 +857,8 @@ button.ui-chip:active:not(:disabled) { border-radius: var(--shape-xs); }
 .ui-pagehead { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-3); min-block-size: 3rem; }
 .ui-pagehead__title { flex: 1 1 auto; min-inline-size: 0; max-inline-size: 100%; hyphens: auto; overflow-wrap: break-word; font: var(--type-headline-md-em); letter-spacing: var(--track-headline); }
 .ui-pagehead__title:focus { outline: none; }
+/* Con flecha de volver, un título largo se parte a su lado: antes bajaba entero y la flecha gastaba un renglón. */
+.ui-pagehead__title:not(:first-child) { flex-basis: 12rem; }
 .ui-pagehead__meta { font: var(--type-body-md); letter-spacing: 0; color: var(--c-on-surface-variant); display: block; }
 .ui-pagehead__actions { display: flex; align-items: center; gap: var(--s-2); }
 @container page (width >= 64rem) { .ui-pagehead__title { font: var(--type-headline-lg-em); } }

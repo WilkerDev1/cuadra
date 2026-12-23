@@ -71,11 +71,7 @@ export function Component() {
       <PageHeader
         title={t('ledger.batches.title')}
         lead={<IconButton icon={ArrowLeft} label={t('ledger.batches.toMovements')} onClick={() => go(`/e/${ws}/movimientos`)} />}
-        actions={
-          <Button icon={Rows3} onClick={() => go(`/e/${ws}/captura`)}>
-            {t('ledger.batches.new')}
-          </Button>
-        }
+        create={{ label: t('ledger.batches.new'), icon: Rows3, onSelect: () => go(`/e/${ws}/captura`) }}
       />
       <Unfinished />
       {/* Con todo cuadrado no hay nada que separar. */}
