@@ -112,6 +112,7 @@ export default {
   'audit.option.deactivate': 'Se desactivó la opción «{label}»',
   'audit.option.reactivate': 'Se reactivó la opción «{label}»',
   'audit.option.delete': 'Se borró la opción sin usar «{label}»',
+  'audit.contact.unmerge': '«{name}» volvió a ir aparte de «{target}»',
   'audit.option.merge': '{movedCount, plural, =0 {«{sourceLabel}» se fusionó con «{targetLabel}»} one {«{sourceLabel}» se fusionó con «{targetLabel}» (# movimiento)} other {«{sourceLabel}» se fusionó con «{targetLabel}» (# movimientos)}}',
 
   // ── Vistas guardadas ──

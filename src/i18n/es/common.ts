@@ -100,6 +100,8 @@ export default {
   'common.task.where': 'Paso {n} de {total}',
   'common.task.back': 'Anterior',
   'common.related.title': 'Relacionado',
+  'common.history.none': 'Sin cambios todavía.',
+  'common.history.error': 'No se pudo leer su historial. Cierra y vuelve a abrir la ficha.',
   'common.entity.transaction': 'Movimiento',
   'common.entity.contact': 'Persona',
   'common.entity.account': 'Cuenta',

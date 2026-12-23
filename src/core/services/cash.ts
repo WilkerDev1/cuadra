@@ -46,7 +46,7 @@ export interface CashCountInput {
 }
 
 /** Ventas ya anotadas, fiado cobrado, otras entradas, salidas y lo llevado a otra cuenta. */
-export type CashFlow = 'sold' | 'collected' | 'other' | 'out' | 'moved';
+export type CashDayPart = 'sold' | 'collected' | 'other' | 'out' | 'moved';
 
 /**
  * La venta del día por diferencia, con todo lo que entra en la cuenta. Los montos van sin signo y suman:
@@ -68,7 +68,7 @@ export interface CashDay {
   outMinor: Minor;
   movedMinor: Minor;
   /** Los movimientos que suman cada parte. null: no hay o son demasiados para llevarlos en un enlace. */
-  ids: Record<CashFlow, Id[] | null>;
+  ids: Record<CashDayPart, Id[] | null>;
   /** Aquí no se anota cada venta: así se cerró la última vez, o en un mes no hay ninguna anotada. */
   usual: boolean;
 }
@@ -229,7 +229,7 @@ export function createCashService(deps: CoreDeps): CashService {
   async function dayOf(tx: SqlExecutor, accountId: Id, sales: Id, expected: Minor, sale: Minor): Promise<CashDay> {
     const today = deps.clock.today();
     const before = await last(tx, accountId);
-    const flows = await tx.all<{ what: CashFlow; n: number; total: number; ids: string }>(
+    const flows = await tx.all<{ what: CashDayPart; n: number; total: number; ids: string }>(
       `SELECT CASE WHEN t.kind = 'transfer' AND t.direction = 'out' THEN 'moved' WHEN t.direction = 'out' THEN 'out'
            WHEN EXISTS (SELECT 1 FROM debt_entries e JOIN debts d ON d.id = e.debt_id WHERE e.transaction_id = t.id AND e.voided_at IS NULL AND d.side = 'owed') THEN 'collected'
            WHEN t.kind = 'income' AND EXISTS (SELECT 1 FROM transaction_field_values v WHERE v.transaction_id = t.id AND v.value_option_id = ?) THEN 'sold'
@@ -237,9 +237,9 @@ export function createCashService(deps: CoreDeps): CashService {
        FROM transactions t WHERE t.account_id = ? AND t.status = 'active' AND t.kind <> 'opening' AND t.date <= ? AND ${before === null ? 't.date >= ?' : 't.recorded_at > ?'} GROUP BY 1`,
       [sales, accountId, today, before === null ? today : before.createdAt],
     );
-    const of = (what: CashFlow) => Number(flows.find((f) => f.what === what)?.total ?? 0);
-    const idsOf = (what: CashFlow) => flows.find((f) => f.what === what)?.ids.split(',').filter(Boolean) ?? [];
-    const linked = (what: CashFlow) => (idsOf(what).length === 0 ? null : idsOf(what));
+    const of = (what: CashDayPart) => Number(flows.find((f) => f.what === what)?.total ?? 0);
+    const idsOf = (what: CashDayPart) => flows.find((f) => f.what === what)?.ids.split(',').filter(Boolean) ?? [];
+    const linked = (what: CashDayPart) => (idsOf(what).length === 0 ? null : idsOf(what));
     const [soldMinor, collectedMinor, otherInMinor, outMinor, movedMinor] = [of('sold'), of('collected'), of('other'), of('out'), of('moved')];
     const recorded = await tx.get(
       `SELECT 1 AS x FROM transactions t JOIN transaction_field_values v ON v.transaction_id = t.id AND v.value_option_id = ?

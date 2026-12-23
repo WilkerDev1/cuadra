@@ -838,7 +838,7 @@ export type Warning =
   | { code: 'option_inactive'; fieldId: Id; optionId: Id };
 
 /** Resultado de toda mutación: lo creado/cambiado + avisos que no bloquearon. */
-export interface Mutation<T> { value: T; warnings: Warning[]; auditActionId: Id | null }
+export interface Mutation<T> { value: T; warnings: Warning[]; auditActionId: Id | null; facts?: readonly DomainFact[] }   // facts: los mismos del evento, para quien guardó
 ```
 
 ```ts
@@ -2195,7 +2195,10 @@ export interface InvoicesService {
 - **Corregir a qué factura fue un cobro:** el `entryId` está en `InvoiceDetail.payments`. `explicit: false` quiere decir que nadie lo eligió y cubrió lo más viejo.
 - **Descartar** es para borradores y no pide motivo; **anular**, para lo emitido.
 - **El papel:** si `InvoiceDocument.fiscal` es `null`, no puede llamarse comprobante fiscal. El emisor sale del perfil fiscal y de `invoices.issuer` (`settings.setWs`); el logotipo, del espacio.
-- **Hechos tras guardar** (`ChangeEvent.facts`): `invoice_paid`, una por factura que ese cobro dejó sin pendiente, también al emitir de contado; `debt_cleared`, si la persona ya no debe nada. Pueden venir los dos. Solo sale al anotar o enlazar un cobro: restaurarlo o corregir su monto no lo repite.
+- **Hechos tras guardar** (`ChangeEvent.facts`): `invoice_paid`, una por factura que ese cobro dejó sin pendiente, también al emitir de contado; `debt_cleared`, si la persona ya no debe nada. Pueden venir los dos. Solo sale al anotar o enlazar un cobro: restaurarlo o corregir su monto no lo repite. Quien guardó los tiene en `Mutation.facts`, y `useCuadraMutation` dice con ellos una sola cosa en lugar del aviso normal, con el mismo «Deshacer».
+- **«Este año» de una persona** (`contacts.get`) cuenta hasta hoy: lo fechado después no suma, como en Inicio y Análisis.
+- **Juntar dos personas se deshace** con `contacts.unmerge(id)`: devuelve a cada una lo suyo leyendo el historial de la fusión.
+- **Pantallas:** `personas`, `personas/:id`, `personas/:id/estado`, `personas/fiar`, `personas/cobrar` (`?persona`, `?deuda`, `?factura`, `?lado=owe`), `deudas`, `deudas/:id`, `deudas/:id/plazos`, `facturas`, `facturas/nueva` (`?tipo=cotizacion`, `?persona`), `facturas/:id`, `facturas/:id/editar`, `facturas/:id/anular` y `ajustes/documentos`. La vista, la impresión y el PDF salen de la misma maquetación (`features/people/paper`, `app/paper`).
 - **Errores que llevan a otro sitio:** `invoice_has_payments` (lo que hay que anular antes), `contact_exists` (`contactId`), `fiscal_number_used` (`transactionId` o `invoiceId`), `debt_settled` (`debtId`). `invoice_empty` dice en `reason` qué falta: `contact`, `lines`, `total` o `content`.
 - **De qué tablas depende cada lectura**, para `queryDefs.ts`: lo cobrado depende de `transactions`, `debts`, `debt_entries` e `invoice_payments`, no solo de `invoices`. Anular un movimiento cambia el estado de una factura. El nombre de una persona está en `field_options`.
 

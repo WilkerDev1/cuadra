@@ -60,6 +60,11 @@ const STATEMENT_TABLES: TableName[] = [
 const RELATED_TABLES: TableName[] = [
   'transactions', 'transaction_groups', 'accounts', 'batches', 'schedules', 'schedule_occurrences', 'debts', 'debt_entries', 'invoices', 'invoice_payments', 'statements', 'statement_items', 'cash_counts', 'period_closings', 'goals', 'field_options',
 ];
+/** Lo que mueve una deuda, una factura o la ficha de alguien. */
+export const PEOPLE_TABLES: TableName[] = [
+  'contacts', 'fields', 'field_options', 'debts', 'debt_entries', 'debt_entry_taxes', 'transactions', 'transaction_taxes', 'transaction_field_values', 'transaction_groups', 'accounts',
+  'invoices', 'invoice_lines', 'invoice_payments', 'schedules', 'taxes', 'fiscal_profiles', 'workspaces', 'settings',
+];
 const SAN_TABLES: TableName[] = ['sans', 'san_members', 'san_payments', 'schedules', 'schedule_occurrences', 'transactions', 'accounts'];
 /** De todo esto depende lo que pide atención: fijos, deudas, facturas, saldos, lotes, cierres y revisiones. */
 const ATTENTION_TABLES: TableName[] = [
@@ -187,6 +192,8 @@ export const queryDefs = {
   reviewDraft: (ws: Id) =>
     def(['reviews.draft', ws], [...TX_TABLES, 'questions', 'question_items', 'journal_entries', 'period_closings', 'audit_log', 'settings'], (c) => c.reviews.draft(ws)),
   questionCounts: (ws: Id) => def(['questions.counts', ws], ['questions', 'question_items'], (c) => c.questions.counts(ws)),
+  /** El último cierre en pie: hasta ahí no se escribe. */
+  closing: (ws: Id) => def(['closings.current', ws], ['period_closings'], async (c) => ({ closing: await c.closings.current(ws) })),
   closingSuggestion: (ws: Id) => def(['closings.suggest', ws], ['period_closings', 'transactions'], (c) => c.closings.suggest(ws)),
   /** Lo guardado de cada módulo («3 facturas»). */
   moduleUsage: (ws: Id) => def(['usage.byModule', ws], ['invoices', 'vouchers', 'journal_entries', 'budget_lines', 'goals', 'subscriptions', 'schedules', 'sans'], (c) => c.usage.byModule(ws)),
@@ -205,6 +212,24 @@ export const queryDefs = {
     def(['smallSpend.get', ws, range, limit ?? null], [...TX_TABLES, 'settings', 'schedule_occurrences'], (c) => c.smallSpend.get(ws, range, limit === undefined ? {} : { limit })),
   sans: (ws: Id, opts?: { includeClosed?: boolean }) => def(['sans.list', ws, opts?.includeClosed ?? false], SAN_TABLES, (c) => c.sans.list(ws, opts)),
   san: (ws: Id, id: Id) => def(['sans.get', ws, id], SAN_TABLES, (c) => c.sans.get(id)),
+  /** Personas con lo que falta entre los dos; `totals` es de todo el espacio aunque se filtre. */
+  contacts: (ws: Id, filter: Parameters<Cuadra['contacts']['list']>[1] = {}) => def(['contacts.list', ws, filter], PEOPLE_TABLES, (c) => c.contacts.list(ws, filter)),
+  contact: (ws: Id, id: Id) => def(['contacts.get', ws, id], PEOPLE_TABLES, (c) => c.contacts.get(id)),
+  contactStatement: (ws: Id, id: Id, opts: NonNullable<Parameters<Cuadra['contacts']['statement']>[1]> = {}) =>
+    def(['contacts.statement', ws, id, opts], PEOPLE_TABLES, (c) => c.contacts.statement(id, opts)),
+  contactDuplicates: (ws: Id) => def(['contacts.duplicates', ws], PEOPLE_TABLES, (c) => c.contacts.duplicates(ws)),
+  debts: (ws: Id, opts: NonNullable<Parameters<Cuadra['debts']['list']>[1]> = {}) => def(['debts.list', ws, opts], PEOPLE_TABLES, (c) => c.debts.list(ws, opts)),
+  debt: (ws: Id, id: Id) => def(['debts.get', ws, id], PEOPLE_TABLES, (c) => c.debts.get(id)),
+  debtTotals: (ws: Id) => def(['debts.totals', ws], PEOPLE_TABLES, (c) => c.debts.totals(ws)),
+  invoices: (ws: Id, filter: NonNullable<Parameters<Cuadra['invoices']['list']>[1]> = {}) => def(['invoices.list', ws, filter], PEOPLE_TABLES, (c) => c.invoices.list(ws, filter)),
+  invoice: (ws: Id, id: Id) => def(['invoices.get', ws, id], PEOPLE_TABLES, (c) => c.invoices.get(id)),
+  /** El papel: con qué se pinta, se imprime y se hace el PDF. */
+  invoiceDocument: (ws: Id, id: Id) => def(['invoices.document', ws, id], PEOPLE_TABLES, (c) => c.invoices.document(id)),
+  invoiceDefaults: (ws: Id, input: NonNullable<Parameters<Cuadra['invoices']['defaults']>[1]>) => def(['invoices.defaults', ws, input], PEOPLE_TABLES, (c) => c.invoices.defaults(ws, input)),
+  invoiceLines: (ws: Id, input: Parameters<Cuadra['invoices']['suggestLines']>[1]) => def(['invoices.suggestLines', ws, input], PEOPLE_TABLES, (c) => c.invoices.suggestLines(ws, input)),
+  taxes: (ws: Id) => def(['taxes.list', ws], ['taxes'], (c) => c.taxes.list(ws)),
+  related: (ws: Id, ref: Parameters<Cuadra['relations']['of']>[0]) => def(['relations.of', ws, ref], [...PEOPLE_TABLES, ...TX_TABLES, 'schedule_occurrences', 'goals'], (c) => c.relations.of(ref)),
+  entityHistory: (ws: Id, entityType: string, id: Id) => def(['audit.forEntity', ws, entityType, id], ['audit_log'], (c) => c.audit.forEntity(entityType, id)),
   card: (ws: Id, accountId: Id) => def(['cards.get', ws, accountId], ['card_terms', 'accounts', 'transactions'], (c) => c.cards.get(accountId)),
   setting: <K extends Parameters<Cuadra['settings']['get']>[0]>(key: K) =>
     def(['settings.get', undefined, key], ['settings'], (c) => c.settings.get(key)),

@@ -2,6 +2,9 @@
 //
 //   play  → alguien lo enseña (`claim`)            → se anuncia una vez y el aviso no sale
 //         → nadie en 400 ms (la persona ya se fue) → sale un aviso con el mismo texto
+//
+// Un hecho llega dos veces: del libro y, si quien lo provocó trae «Deshacer», de su pantalla. Es uno solo: se queda el
+// aviso de la segunda.
 import { grade, type Moment, type MomentContext, type MomentKind } from './momentOf';
 
 /** Cuánto espera un momento a que una pantalla lo enseñe antes de caer a un aviso. */
@@ -41,6 +44,7 @@ interface Turn {
   claimant: object | null;
   /** Se acabó la espera: ya nadie puede enseñarlo. */
   over: boolean;
+  fallback: (() => void) | undefined;
   /** Deja de esperar y, si hacía falta una voz, la da. */
   close(): void;
   stopWaiting(): void;
@@ -62,6 +66,10 @@ export function createStage(deps: StageDeps): Stage {
 
   return {
     play(raw, fallback) {
+      if (turn !== null && !turn.over && turn.moment.kind === raw.kind && turn.moment.subjectId === raw.subjectId && fallback !== undefined) {
+        turn.fallback = fallback;
+        return;
+      }
       // Dos seguidos: el primero no se pierde, dice lo suyo en un aviso.
       if (turn !== null && turn.claimant === null && !turn.over) turn.close();
       const moment = grade(raw, context());
@@ -70,10 +78,11 @@ export function createStage(deps: StageDeps): Stage {
         moment,
         claimant: null,
         over: false,
+        fallback,
         close() {
           next.stopWaiting();
           next.over = true;
-          if (moment.level !== 'response') (fallback ?? (() => deps.toast(moment)))();
+          if (moment.level !== 'response') (next.fallback ?? (() => deps.toast(moment)))();
         },
         stopWaiting: () => undefined,
       };

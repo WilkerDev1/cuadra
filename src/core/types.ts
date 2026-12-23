@@ -5,6 +5,8 @@
 // core/dates (regla 1.3). Sus módulos de origen (recipes.ts, services/*.ts) las reexportan, así que
 // `import type { TxFilter } from './recipes'` y `from './types'` son equivalentes.
 
+import type { DomainFact } from './facts';
+
 export type Id = string; // uuidv7
 export type IsoDate = string; // 'YYYY-MM-DD'
 export type Timestamp = string; // ISO-8601 UTC
@@ -188,6 +190,8 @@ export interface Mutation<T> {
   value: T;
   warnings: Warning[];
   auditActionId: Id | null;
+  /** Los umbrales que se cruzaron al guardar (facts.ts): los mismos del evento, para que quien guardó diga eso y no otra cosa. */
+  facts?: readonly DomainFact[];
 }
 
 // ── Recetas (3.4): solo las formas de datos; la lógica vive en recipes.ts ─────────────

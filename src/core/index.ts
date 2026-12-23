@@ -403,6 +403,7 @@ export {
   type InvoiceState,
   type InvoiceTotals,
 } from './invoice-math';
+export { paperOf, type PaperInput } from './invoice-paper';
 export {
   matchesContact,
   statementText,
@@ -479,7 +480,7 @@ export type {
   UnbudgetedRow,
 } from './services/budgets';
 export type { BulkChangeResult, BulkSelection, BulkService, BulkSkip, BulkSkipReason, ReclassifyInput, SimilarMovements } from './services/bulk';
-export type { CashClue, CashComparison, CashCounted, CashFlow, CashCountInput, CashDay, CashDeposit, CashExpectation, CashExplanation, CashMovement, CashService } from './services/cash';
+export type { CashClue, CashComparison, CashCounted, CashCountInput, CashDay, CashDayPart, CashDeposit, CashExpectation, CashExplanation, CashMovement, CashService } from './services/cash';
 export type { ClosingPreview, ClosingsService, ClosingSuggestion } from './services/closings';
 export type {
   DebtChargeInput,
@@ -494,6 +495,8 @@ export type {
   DebtsService,
   DebtTotals,
 } from './services/debts';
+export { MAX_CREDIT_DAYS } from './services/contacts';
+export { debtMovementKind } from './services/debts';
 export type {
   ContactBalance,
   ContactDetail,
