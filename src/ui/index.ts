@@ -19,6 +19,8 @@ export { PageHeader, Stack, Card, Banner, EmptyState, Skeleton } from './primiti
 export type { PageHeaderProps, StackProps, CardProps, BannerProps, EmptyStateProps, SkeletonProps } from './primitives/Layout';
 export { List, ListItem, ListGroup, ListRow, LedgerList, LedgerDay } from './primitives/List';
 export type { ListProps, ListItemProps, ListGroupProps, RowAction } from './primitives/List';
+export { RowMark } from './primitives/RowMark';
+export type { RowMarkProps, RowMarkState } from './primitives/RowMark';
 export { Table } from './primitives/Table';
 export type { TableProps, TableColumn } from './primitives/Table';
 
@@ -27,6 +29,8 @@ export { Chip, ButtonGroup, Segmented, Switch, Checkbox, Radio } from './primiti
 export type { ChipProps, ButtonGroupProps, GroupOption, GroupOption as SegmentedOption, SwitchProps, CheckboxProps, RadioProps } from './primitives/Choice';
 export { Field, Input, Textarea, Select, DateField, useFieldControl } from './primitives/Form';
 export { Combobox } from './primitives/Combobox';
+export { EditableValue } from './primitives/EditableValue';
+export type { EditableValueProps } from './primitives/EditableValue';
 export { normalizeForSearch } from './primitives/text';
 export type { ComboboxProps, ComboOption } from './primitives/Combobox';
 export type { FieldProps, InputProps, TextareaProps, SelectProps, SelectOption, DateFieldProps } from './primitives/Form';
@@ -46,6 +50,10 @@ export { HeroAmount, InOut } from './domain/HeroAmount';
 export type { HeroAmountProps, InOutProps } from './domain/HeroAmount';
 export { MovementRow } from './domain/MovementRow';
 export type { MovementRowProps } from './domain/MovementRow';
+export { SelectionBar } from './domain/SelectionBar';
+export type { SelectionAction, SelectionBarProps } from './domain/SelectionBar';
+export { Detail, DetailData, DetailHistory, DetailSection } from './domain/Detail';
+export type { DetailAction, DetailProps, DetailRow } from './domain/Detail';
 export { Wordmark } from './domain/Wordmark';
 export { SpaceMark } from './domain/SpaceMark';
 export type { SpaceMarkProps } from './domain/SpaceMark';

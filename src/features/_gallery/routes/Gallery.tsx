@@ -1,16 +1,20 @@
 // Galería del sistema de diseño (#/_ui): cada pieza con sus estados, en claro y en oscuro a la vez.
 // Los datos son de ejemplo. Si cambias una pieza de src/ui, compruébala aquí.
 import { useId, useState, type ReactNode } from 'react';
-import { ArrowLeft, Ban, Check, Copy, Download, Eye, History, Layers, Lock, Pencil, Plus, Search, Tag, Trash2 } from 'lucide-react';
+import { ArrowLeft, Ban, Check, Copy, Download, Eye, History, Layers, Lock, Pencil, Plus, Search, Split, Tag, Trash2, UserRound } from 'lucide-react';
 import type { DateRange, FieldValue, TxKind } from '../../../core/types';
 import { useT } from '../../../i18n';
 import {
-  AccountChip, AmountKeypad, AmountText, Banner, Bars, Button, ButtonGroup, Card, Checkbox, Chip, Combobox, DateField,
-  Dialog, DoubleRule, EmptyState, Fab, Field, FieldInput, FilterChips, HeroAmount, IconButton, InOut, InfoTip, Input,
+  ACCOUNT_ICON, AccountChip, AmountKeypad, AmountText, Banner, Bars, Button, ButtonGroup, Card, Checkbox, Chip, Combobox, DateField,
+  Detail, DetailData, DetailHistory, Dialog, DoubleRule, EditableValue, EmptyState, Fab, Field, FieldInput, FilterChips, HeroAmount, IconButton, InOut, InfoTip, Input,
   KIND_TONE, KindBadge, Ladder, Line, List, ListGroup, ListItem, LoadingIndicator, Menu, MovementRow, PageHeader,
-  PeriodPicker, Progress, Radio, Select, Sheet, Skeleton, SpaceMark, Sparkline, SplitButton, Stamp, Switch, Table, Textarea,
+  PeriodPicker, Progress, Radio, Select, SelectionBar, Sheet, Skeleton, SpaceMark, Sparkline, SplitButton, Stamp, Switch, Table, Textarea,
   ToastProvider, Toolbar, Total, useToast, Wordmark, type ButtonSize, type ButtonVariant,
 } from '../../../ui';
+import { Related } from '../../../app/registry/related';
+import { TaskFrame, useTask } from '../../../app/registry/task';
+import { useListKeys } from '../../../app/state/useListKeys';
+import { useSelection } from '../../../app/state/useSelection';
 import { BARS, FIELDS, FLOWS, LINE, ROWS, SPARK, TODAY } from './sample';
 import '../gallery.css';
 
@@ -195,10 +199,8 @@ function Choices() {
 }
 
 function Fields() {
-  const [combo, setCombo] = useState<string | null>(null);
   const [date, setDate] = useState(TODAY);
   const [values, setValues] = useState<Record<string, FieldValue | undefined>>({ 'f-qty': { type: 'number', value: 40 } });
-  const options = ['Distribuidora Norte', 'Ferretería Central', 'Banco Popular'].map((label, i) => ({ value: `c${i}`, label }));
   return (
     <div className="gal-fields">
       <Field label="Concepto" help="Sale en el informe.">
@@ -210,9 +212,6 @@ function Fields() {
       <Field label="Cuenta">
         <Select value="caja" onChange={noop} options={[{ value: 'caja', label: 'Caja' }, { value: 'banco', label: 'Banco' }]} />
       </Field>
-      <Field label="Contacto">
-        <Combobox options={options} value={combo} onChange={setCombo} onCreate={noop} placeholder="Escribe para buscar" />
-      </Field>
       <Field label="Fecha">
         <DateField value={date} onChange={setDate} today={TODAY} />
       </Field>
@@ -223,6 +222,140 @@ function Fields() {
         <FieldInput key={f.id} field={f} today={TODAY} value={values[f.id]} onChange={(v) => setValues((s) => ({ ...s, [f.id]: v }))} />
       ))}
     </div>
+  );
+}
+
+const ACCOUNTS = [
+  { value: 'caja', label: 'Caja', icon: ACCOUNT_ICON.cash, uses: 90, detail: <AmountText minor={2_845_000} size="row" /> },
+  { value: 'banco', label: 'Banco Popular', icon: ACCOUNT_ICON.bank, uses: 40, detail: <AmountText minor={18_420_050} size="row" /> },
+  { value: 'tarjeta', label: 'Tarjeta de crédito', icon: ACCOUNT_ICON.card, uses: 12, detail: <AmountText minor={-1_290_000} size="row" /> },
+];
+const PEOPLE = ['Distribuidora Norte', 'Ferretería Central', 'Colmado Los Primos', 'Transporte Peña', 'Electricidad del Este'].map((label, i) => ({ value: `p${i}`, label, uses: 9 - i }));
+
+function Finders() {
+  const [account, setAccount] = useState<string | null>('caja');
+  const [person, setPerson] = useState<string | null>(null);
+  const [people, setPeople] = useState(PEOPLE);
+  const [inline, setInline] = useState<string | null>('banco');
+  return (
+    <div className="gal-fields">
+      <Field label="Cuenta">
+        <Combobox options={ACCOUNTS} value={account} onChange={setAccount} onClear={() => setAccount(null)} />
+      </Field>
+      <Field label="Persona" help="Escribe un nombre nuevo, o uno con una letra cambiada.">
+        <Combobox
+          options={people}
+          value={person}
+          onChange={setPerson}
+          onClear={() => setPerson(null)}
+          onCreate={(label) => {
+            setPeople((list) => [...list, { value: label, label, uses: 0 }]);
+            setPerson(label);
+          }}
+        />
+      </Field>
+      <Card>
+        <Combobox layout="inline" label="Cuenta" options={ACCOUNTS} value={inline} onChange={setInline} onCreate={noop} />
+      </Card>
+    </div>
+  );
+}
+
+/** Seleccionar, barra y teclas, sobre las mismas filas de ejemplo. */
+function Marking() {
+  const [voided, setVoided] = useState<readonly string[]>([]);
+  const rows = ROWS.map((r) => ({ ...r, voided: r.voided === true || voided.includes(r.id) }));
+  const [log, setLog] = useState('');
+  const [open, setOpen] = useState<string | null>(null);
+  const selection = useSelection(rows.map((r) => r.id), { total: 812 });
+  const keys = useListKeys({ rows: rows.map((r) => r.id), selection, actions: { c: (ids) => setLog(`Categoría de ${ids.length}`), a: (ids) => setVoided((all) => [...all, ...ids]) } });
+  const net = rows.filter((r) => selection.has(r.id) && !r.voided).reduce((sum, r) => sum + (r.kind === 'income' ? r.minor : r.kind === 'expense' ? -r.minor : 0), 0);
+  return (
+    <>
+      <Row>
+        <Button variant="secondary" icon={Check} onClick={selection.start}>
+          Seleccionar
+        </Button>
+        <span className="t-meta">{log}</span>
+      </Row>
+      <div ref={keys.ref} {...selection.listProps}>
+        <List label="Para marcar">
+          {rows.map((r) => (
+            <MovementRow key={r.id} rowId={r.id} mark={selection.mark(r.id)} title={r.title} meta={[r.category, r.account]} kind={r.kind} minor={r.minor} voided={r.voided} selected={open === r.id} onOpen={() => setOpen(r.id)} actions={MENU} />
+          ))}
+        </List>
+      </div>
+      <Row label="Barra de lo marcado" column>
+        <SelectionBar
+          count={selection.active ? selection.count : 5}
+          netMinor={selection.active ? net : -342_000}
+          offer={selection.offer === null ? null : { count: selection.offer, onAccept: selection.markAll }}
+          actions={[
+            { id: 'c', label: 'Categoría', icon: Tag, onSelect: noop },
+            { id: 'p', label: 'Persona', icon: UserRound, onSelect: noop },
+          ]}
+          more={MENU}
+          onClose={selection.clear}
+        />
+      </Row>
+    </>
+  );
+}
+
+function Sheets() {
+  const [values, setValues] = useState({ title: 'Compra de cemento', amount: '3420.00', note: '' });
+  const set = (key: keyof typeof values) => (value: string) => new Promise<void>((resolve) => setTimeout(() => resolve(setValues((v) => ({ ...v, [key]: value }))), 300));
+  return (
+    <div className="gal-detail">
+      <Detail
+        badge={<KindBadge kind="expense" iconOnly size="mark" />}
+        kind="Salida"
+        code="n.º 1284"
+        amount={<AmountText minor={342_000} kind="expense" size="l" />}
+        title={<EditableValue label="Concepto" value={values.title} onSave={set('title')} validate={(v) => (v === '' ? 'Escribe un concepto.' : null)} />}
+        meta="martes 24 de noviembre de 2026"
+        actions={[
+          { id: 'e', label: 'Editar', icon: Pencil, onSelect: noop },
+          { id: 's', label: 'Dividir', icon: Split, onSelect: noop },
+        ]}
+        more={MENU}
+      >
+        <DetailData
+          rows={[
+            { id: 'a', label: 'Cuenta', value: 'Banco Popular', href: '#/_ui' },
+            { id: 'c', label: 'Categoría', value: 'Materiales', href: '#/_ui' },
+            { id: 'p', label: 'Persona', value: 'Ferretería Central', href: '#/_ui' },
+            { id: 'v', label: 'Presupuestado', value: <EditableValue label="Presupuestado" type="decimal" value={values.amount} display={<AmountText minor={Math.round(Number(values.amount) * 100)} />} onSave={set('amount')} validate={(v) => (/^\d+(\.\d{1,2})?$/.test(v) ? null : 'Escribe un monto, por ejemplo 1500.')} /> },
+            { id: 'n', label: 'Nota', value: <EditableValue label="Nota" type="multiline" value={values.note} placeholder="Añadir nota" onSave={set('note')} /> },
+          ]}
+        />
+        <Related
+          wsId=""
+          items={[
+            { kind: 'invoice', id: 'f', label: 'Factura n.º 42', amountMinor: 1_850_000, date: '2026-11-30', state: 'Falta por pagar' },
+            { kind: 'contact', id: 'p', label: 'Ferretería Central' },
+          ]}
+        />
+        <DetailHistory count={3}>
+          <p>Anotado el 24 nov 2026, 9:12</p>
+        </DetailHistory>
+      </Detail>
+    </div>
+  );
+}
+
+const TASK = ['archivo', 'columnas', 'revisar', 'listo'] as const;
+function Tasks() {
+  const task = useTask(TASK);
+  return (
+      <TaskFrame
+        task={task}
+        labels={{ archivo: 'Elige el archivo', columnas: 'Di qué es cada columna', revisar: 'Revisa', listo: 'Listo' }}
+        primary={{ label: task.last ? 'Traer 48 movimientos' : 'Continuar', onSelect: task.next }}
+        aside={<Total label="En el archivo" minor={18_420_050} />}
+      >
+        <p>Estado de ejemplo, noviembre 2026. 48 líneas.</p>
+      </TaskFrame>
   );
 }
 
@@ -447,8 +580,12 @@ const SECTIONS: ReadonlyArray<readonly [title: string, render: () => ReactNode]>
   ['Botones', () => <Buttons />],
   ['Elegir', () => <Choices />],
   ['Listas', () => <Lists />],
+  ['Marcar', () => <Marking />],
+  ['Ficha', () => <Sheets />],
+  ['Tarea con pasos', () => <Tasks />],
   ['Teclado de montos', () => <Keypad />],
   ['Campos', () => <Fields />],
+  ['Buscar o crear', () => <Finders />],
   ['Encima de la pantalla', () => <Overlays />],
   ['Avisos, vacío y espera', () => <States />],
   ['Sello, tipo y cuenta', () => <Marks />],

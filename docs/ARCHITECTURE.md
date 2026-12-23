@@ -1866,7 +1866,8 @@ export interface FeatureRoute {
   path: string;                                    // relativo al scope: 'cuentas/:accountId'
   scope: Scope;
   lazy: () => Promise<{ Component: React.ComponentType }>;
-  presentation?: 'page' | 'sheet';                 // sheet: hoja inferior en móvil, panel lateral en escritorio
+  presentation?: 'page' | 'sheet' | 'task';        // sheet: hoja inferior en móvil, panel lateral en escritorio; task: a pantalla completa
+  behind?: string;                                 // lista natural detrás de una hoja abierta con un enlace directo
   titleKey?: string;
   fab?: false;                                     // sin el botón flotante «Anotar»
 }
@@ -1928,7 +1929,12 @@ Las tarjetas del inicio (saldo, flujo mensual, cuentas, recordatorio de respaldo
 **Añadidos de la Oleada 2 al registro** (`src/app/registry/types.ts`, cuya cabecera trae un ejemplo completo):
 
 - `lockScreen?: LockScreenDef` en `FeatureModule` (`{ lazy: () => import(...) }` con `Component(props: LockScreenProps)`). Solo la feature `auth` debería registrarla; el shell (`LockGate`) la muestra a pantalla completa cuando `auth.mustLock`, oculta la app sin desmontarla y engancha el auto-bloqueo. Sin `lockScreen` registrada no se bloquea nada.
-- `InspectorPanel` (`app/registry/inspector`): portal al inspector fijo desde 1280 px, hoja lateral o inferior en anchos menores. `useSheet()` (`app/registry/sheet`) da `close` y `setDirty` a las rutas `presentation: 'sheet'`.
+- `InspectorPanel` (`app/registry/inspector`): portal al inspector fijo desde 1280 px, hoja lateral o inferior en anchos menores. `useSheet()` (`app/registry/sheet`) da `back`, `close`, `depth` y `setDirty` a las rutas `sheet` y `task`.
+- `useGo` es la única forma de navegar desde una feature (lo comprueba `architecture.test.ts`): lleva el rastro de vuelta (`registry/trail.ts`) en el estado de cada entrada del historial.
+- `entityPath(wsId, kind, id)` (`app/registry/entities`) da la ficha de cualquier cosa, o `null` si ninguna feature registró `cosa/:id`. Las rutas previstas: `personas`, `facturas`, `deudas`, `fijos`, `apartados`, `conciliaciones`, `arqueos`, `cierres`, `lotes`.
+- `useTask` y `TaskFrame` (`app/registry/task`): los pasos de una ruta `task`, en `?paso=`.
+- `useSelection` y `useListKeys` (`app/state`): lo marcado y el teclado de una lista. La lógica pura está en `marks.ts` y `listKeys.ts`, con pruebas.
+- `ExportButton`, `pickers` y `EditableField` (`app/data`): exportar, elegir o crear, y editar en el sitio con «Deshacer».
 - `findRegistryProblems` avisa en desarrollo de ids o atajos repetidos.
 
 **Añadidos de la Oleada 3 al registro y al shell:**
@@ -1990,6 +1996,8 @@ Navegación (derivada del registro, sin listas fijas en el shell):
 - **Pestañas:** un destino con dos pantallas o más las enseña como título (`SectionTabs`); en un detalle no salen (`shell/navigation.ts`).
 - **Paleta (Ctrl+K):** las `quickActions`, todas las entradas de navegación más las secciones de ajustes que no tengan ya entrada propia, hasta 5 espacios sin buscar, y las acciones de la app.
 - **Atajos `g` + letra:** `i` Inicio, `m` Movimientos, `c` Cuentas, `r` Resumen, `n` Informes, `h` Historial. Anotar: `e`/`s`/`t` y `r` (Ráfaga, sin `g` delante). `realRegistry.test.ts` comprueba que `findRegistryProblems` no avisa con el registro real.
+
+**Volver.** Cada entrada del historial guarda qué pantalla queda debajo de la hoja y cuántos pasos se han dado dentro. ‹ y el Atrás del sistema vuelven un paso; × los deshace todos. Al volver, la lista recupera su dirección con el filtro, su desplazamiento y el foco en la fila de la que se salió. Sin historial (enlace directo), detrás va `behind` o la portada del destino.
 
 View Transitions al navegar donde `document.startViewTransition` exista. El shell también resuelve: pantalla de arranque, `TabLockScreen` ("Cuadra está abierta en otra pestaña · Usar aquí"), `UpdatePrompt` del service worker (`registerType: 'prompt'`), `BootError` (sin OPFS ni IndexedDB → modo solo memoria con banner rojo "los datos no se guardarán").
 

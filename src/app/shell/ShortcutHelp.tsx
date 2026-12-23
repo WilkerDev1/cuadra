@@ -2,6 +2,7 @@ import { useParams } from 'react-router';
 import { useT } from '../../i18n';
 import { Sheet } from '../../ui';
 import { useNav, useQuickActions } from '../registry/hooks';
+import { useListKeysStore } from '../state/listKeys';
 import { useUiStore } from '../state/uiStore';
 import { buildShortcutHelp } from './shortcuts';
 import { SingleKeySwitch } from './SingleKeySwitch';
@@ -14,7 +15,9 @@ export function ShortcutHelp() {
   const close = useUiStore((s) => s.closeOverlay);
   const quickActions = useQuickActions();
   const wsNav = useNav();
+  const list = useListKeysStore((s) => s.shown);
   const rows = buildShortcutHelp({
+    list,
     quickActions: wsId === undefined ? [] : quickActions,
     goEntries: wsId === undefined ? [] : wsNav.filter((n) => n.goKey !== undefined),
   });
