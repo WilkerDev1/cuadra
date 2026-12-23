@@ -1,4 +1,5 @@
 // Formato regional con Intl cacheado por locale. Locale por defecto es-DO; moneda por defecto DOP.
+import { dateStyle, dayLabel, dayMonthLabel } from '../core/dates';
 import type { IsoDate, Minor } from '../core/types';
 
 export type { IsoDate, Minor };
@@ -89,11 +90,24 @@ function cleanMonth(text: string): string {
   return text.replace(/\./g, '');
 }
 
-/** `26 nov 2026` */
+/** `26 nov 2026`, o en números si así se eligió en Ajustes. */
 export function formatDate(iso: IsoDate, locale: string = activeLocale): string {
+  if (dateStyle() !== 'words') return dayLabel(iso);
   return cleanMonth(
     dateFormatter(locale, 'date', { day: 'numeric', month: 'short', year: 'numeric' }).format(utcNoon(iso)),
   ).replace(/ de /g, ' ');
+}
+
+/** `26 nov`, `26/11` o `11-26`. */
+export function formatDayMonth(iso: IsoDate, locale: string = activeLocale): string {
+  if (dateStyle() !== 'words') return dayMonthLabel(iso);
+  return cleanMonth(dateFormatter(locale, 'dayMonth', { day: 'numeric', month: 'short' }).format(utcNoon(iso))).replace(/ de /g, ' ');
+}
+
+/** `martes 26 nov`, y con `year`, `martes 26 nov 2026`. */
+export function formatLongDay(iso: IsoDate, options: { year?: boolean } = {}, locale: string = activeLocale): string {
+  const weekday = dateFormatter(locale, 'weekday', { weekday: 'long' }).format(utcNoon(iso));
+  return `${weekday} ${options.year === true ? formatDate(iso, locale) : formatDayMonth(iso, locale)}`;
 }
 
 export function dayDiff(a: IsoDate, b: IsoDate): number {

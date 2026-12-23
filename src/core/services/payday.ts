@@ -22,12 +22,10 @@ export function createPaydayService(deps: CoreDeps): PaydayService {
         const today = deps.clock.today();
         const st = await loadUpcoming(tx, workspaceId, today);
         const agenda = await agendaItems(tx, st, { from: today, to: addDays(today, HORIZON_DAYS) });
-        const money = await spaceMoney(tx, workspaceId, today);
-        const accounts = money.accounts.flatMap((m) => {
-          const account = st.ws.accounts.get(m.accountId);
-          if (account === undefined || account.archived_at !== null) return [];
-          return [{ id: m.accountId, type: account.type as AccountType, availableMinor: m.availableMinor, apart: money.held.has(m.accountId) }];
-        });
+        const { accounts: money } = await spaceMoney(tx, workspaceId, today);
+        const accounts = money
+          .filter((m) => m.inTotal)
+          .map((m) => ({ id: m.accountId, type: st.ws.accounts.get(m.accountId)!.type as AccountType, availableMinor: m.availableMinor }));
         return untilPayday({ today, accounts, agenda });
       }),
   };

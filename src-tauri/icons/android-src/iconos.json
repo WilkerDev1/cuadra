@@ -3,6 +3,6 @@
   "bg_color": "#123d27",
   "android_bg": "bg.svg",
   "android_fg": "fg.svg",
-  "android_fg_scale": 90,
+  "android_fg_scale": 60,
   "android_monochrome": "mono.svg"
 }

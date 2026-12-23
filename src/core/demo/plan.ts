@@ -135,6 +135,8 @@ export interface DemoSchedule {
   /** Clave de la deuda que abona. */
   debt?: string;
   mode: 'auto' | 'confirm';
+  /** Es una suscripción; con `trialEndsOn`, todavía a prueba. */
+  subscription?: { trialEndsOn?: IsoDate };
   rule: { freq: 'week' | 'month'; startDate: IsoDate; days?: number[]; weekend?: 'keep' | 'before' | 'after'; maxTimes?: number };
 }
 
@@ -149,6 +151,20 @@ export interface DemoDebt {
   charges: Array<{ amountMinor: Minor; date: IsoDate; note?: string }>;
   /** Movimientos del plan que la abonan (`ref`) y cuánto de cada uno es capital. */
   payments: Array<{ ref: string; principalMinor: Minor }>;
+}
+
+/** Un san que ya va por la mitad: lo puesto antes de llevarlo aquí no está en el libro. */
+export interface DemoSan {
+  account: string;
+  name: string;
+  organizer: boolean;
+  quotaMinor: Minor;
+  numbers: number;
+  mine: number[];
+  freq: 'week' | 'month';
+  startDate: IsoDate;
+  priorRounds: number;
+  members: string[];
 }
 
 export interface DemoPlan {
@@ -173,6 +189,9 @@ export interface DemoPlan {
   /** «Por venir»: los pone demo/upcoming.ts a partir del plan. */
   debts: DemoDebt[];
   schedules: DemoSchedule[];
+  sans: DemoSan[];
+  /** Corte y fecha de pago de las tarjetas. */
+  cards: Array<{ account: string; closingDay: number; dueDay: number }>;
   /** Cuentas conciliadas con el banco hasta el fin del mes anterior al ancla. */
   reconciled: string[];
   /** Días desde el último respaldo verificado que se registra si no había ninguno (vencido a propósito). */
@@ -204,14 +223,14 @@ export function recordedOn(it: DemoItem, anchor: IsoDate): IsoDate {
 }
 
 /** El plan de un perfil, todavía sin fijos ni deudas. */
-export type LedgerPlan = Omit<DemoPlan, 'debts' | 'schedules'>;
+export type LedgerPlan = Omit<DemoPlan, 'debts' | 'schedules' | 'sans' | 'cards'>;
 
 export function sortPlan(plan: LedgerPlan): DemoPlan {
   const items = plan.items.map((it, i) => ({ it, i }));
   items.sort((a, b) => compareIsoDate(itemDate(a.it), itemDate(b.it)) || a.i - b.i);
   const steps = plan.steps.map((s, i) => ({ s, i }));
   steps.sort((a, b) => compareIsoDate(a.s.at, b.s.at) || a.i - b.i);
-  return { ...plan, items: items.map((x) => x.it), steps: steps.map((x) => x.s), debts: [], schedules: [] };
+  return { ...plan, items: items.map((x) => x.it), steps: steps.map((x) => x.s), debts: [], schedules: [], sans: [], cards: [] };
 }
 
 /** Huella determinista del plan (prueba 104). */
@@ -224,6 +243,8 @@ export function hashPlan(plan: DemoPlan): string {
 /** Número de movimientos (filas de `transactions`) que crea el plan, contando saldos iniciales y los dos lados. */
 export function countPlanTransactions(plan: DemoPlan): number {
   let n = Object.keys(plan.openings).length + plan.extraAccounts.filter((a) => a.opening).length;
+  // Lo ya puesto en un san entra como saldo inicial de su cuenta.
+  n += plan.sans.filter((s) => s.priorRounds > 0).length;
   for (const it of plan.items) {
     if (it.t === 'tx') n += 1;
     else if (it.t === 'transfer') n += 2;

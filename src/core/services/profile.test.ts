@@ -113,4 +113,20 @@ describe('volver a contestar', () => {
     await h.cuadra.profile.change(ws.id, personalProfile({ spending: ['housing', 'san'] }));
     expect(await h.cuadra.settings.getWs(ws.id, 'modules')).toMatchObject({ invoices: true, budget: false, san: true });
   });
+  it('dice antes lo que haría, sin tocar nada', async () => {
+    const ws = await start(personalProfile({ spending: ['housing', 'going_out'] }));
+    const next = personalProfile({ spending: ['housing', 'san'] });
+    const before = await h.cuadra.settings.allWs(ws.id);
+    const said = await h.cuadra.profile.preview(ws.id, next);
+    expect(said).toMatchObject({ turnOn: ['san'], hide: ['restaurantes'] });
+    expect(await h.cuadra.settings.allWs(ws.id)).toEqual(before);
+    expect((await h.cuadra.profile.change(ws.id, next)).value).toEqual(said);
+  });
+  it('un espacio de plantilla no «enciende» lo que ya llevaba', async () => {
+    const ws = (await h.cuadra.templates.apply('personal', { name: 'De plantilla' })).value;
+    const lleva = { modules: ['budget', 'goals', 'subscriptions', 'small_spend'] };
+    expect((await h.cuadra.profile.preview(ws.id, personalProfile({ spending: ['san'] }), lleva)).turnOn).toEqual(['san']);
+    // Nació sin preguntas: contestarlas por primera vez no apaga nada.
+    expect((await h.cuadra.profile.change(ws.id, businessProfile({ does: ['invoices'] }), lleva)).value).toMatchObject({ turnOn: ['invoices'], turnOff: [] });
+  });
 });

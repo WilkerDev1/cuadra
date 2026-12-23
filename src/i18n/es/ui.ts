@@ -1,5 +1,6 @@
 // Cadenas del sistema de diseño (src/ui) y de su galería (#/_ui).
 export default {
+  'ui.amountHidden': 'Monto escondido',
   'ui.brand': 'Cuadra',
   'ui.close': 'Cerrar',
   'ui.back': 'Atrás',

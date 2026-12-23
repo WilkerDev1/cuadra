@@ -1,0 +1,32 @@
+// Impuestos y comprobantes (dueño: núcleo, docs/ARCHITECTURE.md 3.14). Las pantallas añaden aquí las suyas.
+export default {
+  // ── Tipos de comprobante (core/fiscal/voucher.ts). Los nombres son los de la DGII ──
+  'fiscal.voucher.01': 'Factura de crédito fiscal',
+  'fiscal.voucher.02': 'Factura de consumo',
+  'fiscal.voucher.03': 'Nota de débito',
+  'fiscal.voucher.04': 'Nota de crédito',
+  'fiscal.voucher.11': 'Comprobante de compras',
+  'fiscal.voucher.12': 'Registro único de ingresos',
+  'fiscal.voucher.13': 'Gastos menores',
+  'fiscal.voucher.14': 'Regímenes especiales',
+  'fiscal.voucher.15': 'Gubernamental',
+  'fiscal.voucher.16': 'Exportaciones',
+  'fiscal.voucher.17': 'Pagos al exterior',
+  'fiscal.voucher.31': 'Factura de crédito fiscal electrónica',
+  'fiscal.voucher.32': 'Factura de consumo electrónica',
+  'fiscal.voucher.33': 'Nota de débito electrónica',
+  'fiscal.voucher.34': 'Nota de crédito electrónica',
+  'fiscal.voucher.41': 'Compras electrónico',
+  'fiscal.voucher.43': 'Gastos menores electrónico',
+  'fiscal.voucher.44': 'Regímenes especiales electrónico',
+  'fiscal.voucher.45': 'Gubernamental electrónico',
+  'fiscal.voucher.46': 'Exportaciones electrónico',
+  'fiscal.voucher.47': 'Pagos al exterior electrónico',
+  // ── Por qué conviene mirar un ITBIS adelantado (services/taxes.ts, TaxDoubtCode) ──
+  'fiscal.doubt.no_voucher': 'No tiene comprobante',
+  'fiscal.doubt.voucher_invalid': 'El comprobante no tiene la forma de un NCF',
+  'fiscal.doubt.voucher_repeated': 'Ese comprobante está en otro movimiento',
+  'fiscal.doubt.no_credit': 'Ese tipo de comprobante no da crédito',
+  'fiscal.doubt.credit_unclear': 'Puede que no dé crédito: pregúntale a tu contador',
+  'fiscal.doubt.no_tax_id': 'Falta el RNC o la cédula de quien vendió',
+} as const;

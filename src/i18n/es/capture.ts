@@ -44,6 +44,8 @@ export default {
   'capture.keys.saveAnother': 'Ctrl+Enter guarda · Ctrl+Mayús+Enter guarda y abre otro.',
   'capture.undoReason': 'Deshecho',
 
+  'capture.fields.required': 'Falta: {list}.',
+  'capture.fields.missing': 'Este espacio lo pide.',
 
   'capture.warn.duplicate': 'Se parece al n.º {seq}. ¿Está repetido?',
   'capture.warn.negative': '{account} quedará en {amount}.',
@@ -114,6 +116,7 @@ export default {
   'capture.grid.issue.option': 'No existe esa opción en la lista.',
   'capture.grid.issue.number': 'No es un número.',
   'capture.grid.issue.bool': 'Escribe sí o no.',
+  'capture.grid.issue.required': 'Este espacio pide este dato.',
   'capture.grid.issue.kind': 'Falta el tipo.',
   'capture.grid.issue.account': 'No existe esa cuenta.',
   'capture.grid.issue.to': 'Falta la cuenta de destino.',

@@ -113,6 +113,7 @@ Todo sale de `src/ui`. Si existe aquí, no lo escribas en tu feature. Las propie
 | Exportar, imprimir, compartir | `ExportButton` (`app/data/ExportButton`) | Siempre este. Recuerda el último formato. Un archivo suelto, `saveFileOrWarn` de `app/data/download` |
 | Acción solo con icono | `IconButton` | Únicamente iconos conocidos; `label` obligatorio |
 | Más de dos acciones | `Menu` | |
+| Contestar una pregunta que ocupa la pantalla | `ChoiceTiles` | No dentro de un formulario |
 | Elegir 1 de 2 a 5, a la vista | `ButtonGroup` | No para navegar entre pantallas |
 | Elegir 1 de muchas | `Select` si son pocas y fijas; `Combobox` si crecen | Con `onCreate` crea al vuelo, sin diálogo y con las parecidas arriba |
 | Elegir cuenta | `AccountPicker` (`app/data/pickers`) | `Combobox` con saldo, por uso, y crear |
@@ -123,7 +124,7 @@ Todo sale de `src/ui`. Si existe aquí, no lo escribas en tu feature. Las propie
 | Etiqueta pequeña | `Chip variant="info"` | |
 | Campo con su etiqueta | `Field` + `Input`, `Textarea`, `DateField`, `FieldInput` | |
 | Monto en móvil | `AmountKeypad` | |
-| Formulario o detalle | Ruta con `presentation: 'sheet'` | El marco pone hoja en móvil y panel en ancho |
+| Formulario o detalle | Ruta con `presentation: 'sheet'` | El marco pone hoja en móvil y panel en ancho. Si es largo, el botón va en `SheetSave` |
 | Pregunta o confirmación | `Dialog` | El título nombra la consecuencia |
 | Resultado de una acción | `useToast` | Con «Deshacer» si se puede |
 | Algo que la persona debe resolver | `Banner` | Uno por pantalla |

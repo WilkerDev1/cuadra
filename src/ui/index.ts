@@ -4,7 +4,7 @@ import './styles.css';
 
 // Utilidades
 export { cx, cssColor, tintOf, supports, closeTopLayer, prefersReducedMotion, useLongPress } from './lib';
-export { haptic, setHapticEngine } from './haptics';
+export { canVibrate, haptic, setHapticEngine } from './haptics';
 export type { HapticKind } from './haptics';
 export { holdStill, isSkippedTransition, morphFrom, morphTo, setNavDirection, startMorph, withTransition } from './motion';
 
@@ -40,7 +40,7 @@ export { ChoiceTiles } from './primitives/ChoiceTiles';
 export type { ChoiceTilesProps, TileOption } from './primitives/ChoiceTiles';
 
 // Encima de la pantalla
-export { Sheet, Dialog, InfoTip, Menu } from './primitives/Overlay';
+export { Sheet, SheetSave, Dialog, InfoTip, Menu } from './primitives/Overlay';
 export type { SheetProps, DialogProps, InfoTipProps, MenuProps, MenuItem } from './primitives/Overlay';
 export { announce, ToastRegion, ToastProvider, useToast } from './primitives/Toast';
 export type { ToastItem, ToastRegionProps } from './primitives/Toast';
@@ -50,6 +50,7 @@ export type { LoadingIndicatorProps, ProgressProps } from './primitives/Progress
 // Dominio
 export { AmountText, DEFAULT_CURRENCY } from './domain/AmountText';
 export type { AmountTextProps, AmountSize } from './domain/AmountText';
+export { maskedAmount, useAmountsHidden, useAmountString } from './domain/hidden';
 export { HeroAmount, InOut } from './domain/HeroAmount';
 export type { HeroAmountProps, InOutProps } from './domain/HeroAmount';
 export { MovementRow } from './domain/MovementRow';

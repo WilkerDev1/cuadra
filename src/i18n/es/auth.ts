@@ -60,7 +60,7 @@ export default {
   'auth.recovery.back': 'Volver a la contraseña',
 
   // ── Ajustes ──
-  'auth.settings.title': 'Contraseña y bloqueo',
+  'auth.settings.title': 'Seguridad',
   'auth.settings.statusOn': 'Contraseña activada',
   'auth.settings.statusOff': 'Sin contraseña',
   'auth.settings.enable': 'Activar contraseña',
@@ -94,8 +94,16 @@ export default {
   'auth.audit.autoLockChanged': 'Bloqueo por inactividad: {minutes} min',
 
   // ── Interfaz de la feature auth (Ola 3) ──
-  'auth.nav': 'Contraseña y bloqueo',
-  'auth.back': 'Espacios',
+  'auth.nav': 'Seguridad',
+  'auth.nav.words': 'huella, clave, pin, privacidad, bloqueo, proteger, acceso',
+  'auth.value.on': 'Con contraseña',
+  'auth.value.off': 'Sin contraseña',
+  'auth.password': 'Contraseña',
+  'auth.password.words': 'clave, cambiar contraseña, quitar contraseña, clave de recuperación, olvidé',
+  'auth.autoLock.words': 'bloquear sola, inactividad, minutos',
+  'auth.hideAmounts': 'Esconder los montos',
+  'auth.hideAmounts.hint': 'Se ven con el ojo de arriba, hasta que salgas de la app',
+  'auth.hideAmounts.words': 'ocultar saldos, tapar cifras, privacidad, que no vean cuánto tengo, discreto',
   'auth.lock.locked': 'Bloqueada',
   'auth.lock.waitShort': 'Espera {time}',
   'auth.lock.waitReason': 'Demasiados intentos seguidos.',

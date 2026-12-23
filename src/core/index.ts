@@ -40,9 +40,13 @@ import { createShareService, type ShareService } from './services/share';
 import { createTransferTaxService, type TransferTaxService } from './services/transfer-tax';
 import { createSmallSpendService, type SmallSpendService } from './services/small-spend';
 import { createSignalsService, type SignalsService } from './services/signals';
+import { createContactsService, type ContactsService } from './services/contacts';
+import { createInvoicesService, type InvoicesService } from './services/invoices';
+import { createTaxesService, type TaxesService } from './services/taxes';
 import { createSplitsService, type SplitsService } from './services/splits';
 import { createSubscriptionsService, type SubscriptionsService } from './services/subscriptions';
 import { createTemplatesService, type TemplatesService } from './services/templates';
+import { createVouchersService, type VouchersService } from './services/vouchers';
 import { createTransactionsService, type TransactionsService } from './services/transactions';
 import { createViewsService, type ViewsService } from './services/views';
 import { createUsageService, type UsageService } from './services/usage';
@@ -114,6 +118,13 @@ export interface Cuadra {
   readonly transferTax: TransferTaxService;
   /** Lo que debo y lo que me deben. */
   readonly debts: DebtsService;
+  /** ITBIS y retenciones: tasas, lo que se propone y la posición del mes. */
+  readonly taxes: TaxesService;
+  /** Facturas, cotizaciones y notas de crédito: emitir, cobrar, anular y lo que falta por cobrar. */
+  readonly contacts: ContactsService;
+  readonly invoices: InvoicesService;
+  /** Qué documento respalda qué: NCF recibidos y propios. */
+  readonly vouchers: VouchersService;
   /** Hacia dónde va el saldo, y cuánto está comprometido al mes. */
   readonly forecast: ForecastService;
   /** Topes por categoría y lo que queda este mes. */
@@ -167,15 +178,17 @@ export function createCuadra(deps: CuadraDeps): Cuadra {
   });
   const templates = createTemplatesService(core);
   const signals = createSignalsService(core);
+  const queries = createQueriesService(core);
+  const transactions = { ...createTransactionsService(core), ...createSplitsService(core) };
   const closings = createClosingsService(core, signals);
   return {
     workspaces: createWorkspacesService(core),
     accounts: createAccountsService(core),
-    transactions: { ...createTransactionsService(core), ...createSplitsService(core) },
+    transactions,
     batches: createBatchesService(core),
     bulk: createBulkService(core),
     fields: createFieldsService(core),
-    queries: createQueriesService(core),
+    queries,
     reports,
     views: createViewsService(core),
     audit: createAuditService(core),
@@ -197,6 +210,10 @@ export function createCuadra(deps: CuadraDeps): Cuadra {
     share: createShareService(core),
     transferTax: createTransferTaxService(core),
     debts: createDebtsService(core),
+    taxes: createTaxesService(core),
+    contacts: createContactsService(core, queries),
+    invoices: createInvoicesService(core),
+    vouchers: createVouchersService(core, transactions),
     forecast: createForecastService(core),
     budgets: createBudgetsService(core),
     goals: createGoalsService(core),
@@ -333,6 +350,49 @@ export {
 } from './export/tabular';
 export { formatCode, normalizeCode } from './integrity/codes';
 export { denominationsOf, type Denomination } from './denominations';
+export {
+  computeTaxes,
+  followsRates,
+  inForce,
+  isVatWithholding,
+  readBreakdown,
+  rescaleTaxes,
+  sameTaxes,
+  shareTaxes,
+  taxInForce,
+  type TaxAnchor,
+  type TaxBreakdown,
+  type TaxInput,
+  type TaxRejection,
+  type TaxRule,
+  type TaxRules,
+} from './tax-math';
+export { looksLikeVoucher, parseVoucher, VOUCHER_TYPES, voucherKey, type Voucher as ParsedVoucher, type VoucherError, type VoucherProblem, type VoucherSupport, type VoucherType } from './fiscal/voucher';
+export { checkTaxId, formatTaxId, guessTaxId, normalizeTaxId, type TaxIdProblem, type TaxIdValue } from './fiscal/tax-id';
+export {
+  AGING_BUCKETS,
+  agingBucket,
+  collectionOf,
+  computeLine,
+  invoiceState,
+  invoiceTotals,
+  MAX_QUANTITY_MILLI,
+  type AgingBucket,
+  type Collection,
+  type InvoiceLineInput,
+  type InvoiceState,
+  type InvoiceTotals,
+} from './invoice-math';
+export {
+  matchesContact,
+  statementText,
+  type DuplicateReason,
+  type ContactStatementData,
+  type ContactStatementLine,
+  type ContactStatementPending,
+  type ContactStatementWhat,
+  type StatementTextFormat,
+} from './contacts';
 export { groupFilter, previousRange } from './services/queries';
 export { serializeTemplate, templateFileName } from '../templates/schema';
 export {
@@ -407,7 +467,54 @@ export type {
   DebtPaymentInput,
   DebtPlainInput,
   DebtsService,
+  DebtTotals,
 } from './services/debts';
+export type {
+  ContactBalance,
+  ContactDetail,
+  ContactFilter,
+  ContactList,
+  ContactOptions,
+  ContactPatch,
+  ContactsService,
+  ContactStatement,
+  ContactSummary,
+  DuplicatePair,
+} from './services/contacts';
+export type {
+  Aging,
+  AgingAmounts,
+  AgingRow,
+  CreateInvoiceInput,
+  InvoiceContent,
+  InvoiceDefaults,
+  InvoiceDetail,
+  InvoiceDocument,
+  InvoiceFilter,
+  InvoicePage,
+  InvoicePayment,
+  InvoicePaymentInput,
+  InvoiceRef,
+  InvoicesService,
+  InvoiceSummary,
+  Issuer,
+  LineSuggestion,
+  Standing,
+} from './services/invoices';
+export type {
+  OptionTaxes,
+  TaxDocument,
+  TaxDoubt,
+  TaxDoubtCode,
+  TaxesService,
+  TaxFigure,
+  TaxHint,
+  TaxPosition,
+  TaxPositionLine,
+  TaxRange,
+  TaxVoucher,
+} from './services/taxes';
+export type { VouchersService } from './services/vouchers';
 export type { DemoPhase, DemoProfile, DemoProfileId, DemoProgress, DemoSeedOptions, DemoSeedResult, DemoService } from './services/demo';
 export type { ForecastService, ForecastView, MonthlyOverview } from './services/forecast';
 export type { GoalDetail, GoalMoveInput, GoalPlan, GoalProposal, GoalsService, GoalState, GoalView } from './services/goals';
@@ -510,7 +617,7 @@ export type {
   ScheduleView,
 } from './services/schedules';
 export type { SignalsService } from './services/signals';
-export type { SettingsMap, SettingsService, SpaceSetup, WorkspaceSettingsMap } from './services/settings';
+export type { InvoiceIssuerSettings, SettingsMap, SettingsService, SpaceSetup, WorkspaceSettingsMap } from './services/settings';
 export type { SplitReceipt, SplitsService } from './services/splits';
 export type {
   AppliedTemplate,
@@ -530,6 +637,7 @@ export type {
 export type {
   CreateManyDraft,
   CreateManyInput,
+  DescriptionSuggestion,
   SplitDraft,
   SplitPartInput,
   TransactionsService,
@@ -567,7 +675,7 @@ export {
   type SpendingArea,
   type StartAnswers,
 } from './profile';
-export type { ProfileService, SetupTask } from './services/profile';
+export type { ProfileChangeOptions, ProfileService, SetupTask } from './services/profile';
 export { COMMON_SERVICES, matchService, type Service, type ServiceKind } from './service-catalog';
 export type { SubscriptionsOverview, SubscriptionStatus, SubscriptionView } from './services/subscriptions';
 export { isKnownGroup, type KnownGroup, type SmallGroup } from './small-spend';
