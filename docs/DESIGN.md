@@ -71,7 +71,7 @@ Cada uno tiene su variante enfatizada `-em` para lo elegido o lo que manda. Las 
 
 ### 2.5 Tamaños de pantalla
 
-Container queries sobre `page`: `@container page (width >= 600px)`. Compacta < 600 · media 600 · expandida 1024 · amplia 1280 (panel de detalle fijo). En JavaScript, `useBreakpoint()`. Diseña primero a 360 y comprueba a 390, 820, 1440×900 y 1920.
+Container queries sobre `page`, en rem: `@container page (width >= 37.5rem)`. Con la letra normal: compacta < 600 px · media 600 (37.5rem) · expandida 1024 (64rem) · amplia 1280 (80rem, panel de detalle fijo). En rem porque las columnas también lo están: con la letra al 200 %, una pantalla de 1440 px se arma como una de 720. En JavaScript, `useBreakpoint()`. Diseña primero a 360 y comprueba a 390, 820, 1440×900 y 1920.
 
 ### 2.6 Nombres viejos
 

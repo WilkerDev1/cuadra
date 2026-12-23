@@ -4,6 +4,7 @@
 .ins {
   container: ins / inline-size;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--s-4);
   inline-size: 100%;
   max-inline-size: var(--content-max);

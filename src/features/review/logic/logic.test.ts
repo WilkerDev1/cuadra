@@ -1,5 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { createElement } from 'react';
+import { renderToString } from 'react-dom/server';
+import { describe, expect, it, vi } from 'vitest';
 import type { Field, Proposal, Question } from '../../../core';
+import { useValueCtx } from '../data';
 import { beforeAfter, groupProposals, lineLabel, reviewPeriod, type ValueCtx } from './proposals';
 import { questionsText } from './questionText';
 
@@ -15,6 +18,19 @@ function classify(index: number, to: string, extra: Partial<Proposal> = {}): Pro
     ...extra,
   };
 }
+
+// En el servidor de pruebas la llave se lee siempre apagada: aquí se pone encendida.
+vi.mock('../../../ui/domain/hidden', async (original) => ({ ...(await original<object>()), useAmountsHidden: () => true }));
+
+it('con «Esconder montos», el antes y el después tampoco enseñan cifras', () => {
+  let written = '';
+  const Read = () => {
+    written = useValueCtx({ accounts: [], fields: [], ready: true }, { code: 'DOP', minorDigits: 2, symbol: 'RD$' }).money(123_456);
+    return null;
+  };
+  renderToString(createElement(Read));
+  expect(written).toBe('RD$••••');
+});
 
 describe('propuestas', () => {
   it('junta las que llevan al mismo valor y pone primero el grupo grande', () => {

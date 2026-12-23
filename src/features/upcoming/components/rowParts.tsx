@@ -17,6 +17,6 @@ export function useRowParts(): (p: RowParts) => Pick<ListItemProps, 'className' 
     const said = when === undefined || when === '' ? {} : { meta: when };
     if (control === undefined) return { className: 'up-row', ...said, trailing: amount('row') };
     if (wide) return { className: 'up-row', ...said, trailing: amount('row'), control };
-    return { className: 'up-row', meta: <>{amount('table')}{said.meta === undefined ? null : <> · {when}</>}</>, control };
+    return { className: 'up-row', meta: <>{amount('table')}{said.meta === undefined ? null : <> · <span className="up-when">{when}</span></>}</>, control };
   };
 }

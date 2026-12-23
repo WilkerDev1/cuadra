@@ -79,17 +79,25 @@ describe('qué no es un san', () => {
 
 describe('quien lo organiza: quién pagó cada ronda', () => {
   const small = san({ numbers: 4, mine: [1] });
-  const paid = [1, 2, 3, 4].map((number) => ({ round: 1, number })).concat([{ round: 2, number: 1 }, { round: 2, number: 3 }]);
+  const paid = [2, 3, 4].map((number) => ({ round: 1, number })).concat([{ round: 2, number: 3 }]);
+  const put = 400_000; // mis dos primeras cuotas
   it('cuánto hay reunido y quién falta', () => {
-    const board = sanBoard(small, paid, '2026-04-01');
+    const board = sanBoard(small, paid, '2026-04-01', put);
     expect(board.rounds.map((r) => [r.number, r.collectedMinor, r.missing, r.state])).toEqual([
       [1, 800_000, [], 'complete'], [2, 400_000, [2, 4], 'late'], [3, 0, [1, 2, 3, 4], 'next'], [4, 0, [1, 2, 3, 4], 'later'],
     ]);
     expect(board.late).toEqual([{ number: 2, rounds: [2] }, { number: 4, rounds: [2] }]);
     expect(board.potMinor).toBe(800_000);
   });
+  it('mis números salen de lo que puse, no de una marca; media cuota no cubre la ronda', () => {
+    const two = san({ numbers: 4, mine: [1, 3] });
+    const marks = [{ round: 1, number: 1 }, { round: 1, number: 2 }];
+    expect(sanBoard(two, marks, '2026-01-01', 0).rounds[0]!.missing).toEqual([1, 3, 4]);
+    expect(sanBoard(two, marks, '2026-01-01', 799_999).rounds.map((r) => r.missing)).toEqual([[4], [1, 2, 3, 4], [1, 2, 3, 4], [1, 2, 3, 4]]);
+    expect(sanBoard(two, marks, '2026-01-01', 800_000).rounds[1]!.missing).toEqual([2, 4]);
+  });
   it('la ronda de hoy aún no es un retraso', () => {
-    const board = sanBoard(small, paid, '2026-03-31');
+    const board = sanBoard(small, paid, '2026-03-31', put);
     expect(board.rounds[1]!.state).toBe('next');
     expect(board.late).toEqual([]);
   });

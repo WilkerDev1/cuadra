@@ -13,7 +13,7 @@ import { TaskFrame, useTask } from '../../../app/registry/task';
 import { useToday } from '../../../app/state/day';
 import type { AccountWithBalance, CashCounted, CashCountInput, CashDeposit, CashExpectation, Cuadra, Id, Mutation } from '../../../core';
 import { t as tGlobal, useT } from '../../../i18n';
-import { getLocale } from '../../../i18n/format';
+import { amountExample, getLocale } from '../../../i18n/format';
 import { Banner, Button, ButtonGroup, Field, HeroAmount, Input, Skeleton } from '../../../ui';
 import { useArchive } from '../components/archive';
 import { CountPieces } from '../components/CountPieces';
@@ -98,7 +98,7 @@ function Count({ account, expectation }: { account: AccountWithBalance; expectat
 
   const other = draft.other.trim() === '' ? null : parse(draft.other);
   const otherMinor = other !== null && other.ok ? other.value : 0;
-  const otherError = asked && other !== null && !other.ok ? t(`accounts.error.${other.error}`) : null;
+  const otherError = asked && other !== null && !other.ok ? t(`accounts.error.${other.error}`, { example: amountExample(currency.minorDigits) }) : null;
   const compare = () => {
     setAsked(true);
     if (reading.countedMinor === null) {
@@ -186,7 +186,7 @@ function Count({ account, expectation }: { account: AccountWithBalance; expectat
             draft={draft}
             patch={patch}
             denominations={denominations}
-            error={!asked || reading.error === null ? null : reading.error === 'empty' ? t('cash.empty') : t(`accounts.error.${reading.error}`)}
+            error={!asked || reading.error === null ? null : reading.error === 'empty' ? t('cash.empty') : t(`accounts.error.${reading.error}`, { example: amountExample(currency.minorDigits) })}
             onDone={compare}
           />
         </>
@@ -235,7 +235,7 @@ function Take({ account, deposit }: { account: AccountWithBalance; deposit: Cash
       }
       aside={<HeroAmount label={t('cash.take.title')} minor={takeMinor} currency={currency} />}
     >
-      <Field id="count-keep" label={t('cash.take.keep')} error={!asked || error === null ? undefined : error === 'nothing' ? t('cash.take.nothing') : t(`accounts.error.${error}`)}>
+      <Field id="count-keep" label={t('cash.take.keep')} error={!asked || error === null ? undefined : error === 'nothing' ? t('cash.take.nothing') : t(`accounts.error.${error}`, { example: amountExample(currency.minorDigits) })}>
         <Input
           value={keep}
           inputMode="decimal"

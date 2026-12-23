@@ -128,7 +128,7 @@ export function QuestionCard({ question: q, book, currency, onDone }: { question
         ) : null}
         {q.movements.length === 1 ? (
           <>
-            <input ref={camera} type="file" accept="image/*,application/pdf" className="visually-hidden" tabIndex={-1} aria-label={t('review.questions.photo')} onChange={(e) => void onPhoto(e.target.files?.[0])} />
+            <input ref={camera} type="file" accept="image/*,application/pdf" className="visually-hidden" tabIndex={-1} aria-hidden="true" onChange={(e) => void onPhoto(e.target.files?.[0])} />
             <Button size="sm" variant="ghost" icon={Camera} loading={sending} onClick={() => camera.current?.click()}>
               {t('review.questions.photo')}
             </Button>

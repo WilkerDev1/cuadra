@@ -64,6 +64,10 @@ function Account({ account }: { account: AccountWithBalance }) {
   const check = checkOf(type);
   const checkTo = checkPath(ws, account);
   const short = standing?.shortMinor ?? 0;
+  // La que guarda el dinero de un san no se edita ni se archiva: se lleva desde el san.
+  const held = account.heldFor !== undefined;
+  const san = useCuadraQuery({ ...queryDefs.sans(ws, { includeClosed: true }), enabled: held }).data?.find((s) => s.accountId === id);
+  const sanPath = san === undefined ? null : entityPath(ws, 'san', san.id);
 
   const menu: MenuItem[] = [
     { id: 'edit', label: t('accounts.action.edit'), icon: Pencil, onSelect: () => go(`${base}/editar`) },
@@ -83,7 +87,7 @@ function Account({ account }: { account: AccountWithBalance }) {
       <PageHeader
         lead={<IconButton icon={ArrowLeft} label={t('accounts.back')} onClick={() => go(`/e/${ws}/cuentas`)} />}
         title={account.name}
-        actions={<Menu label={t('accounts.more')} items={menu} />}
+        {...(held ? {} : { actions: <Menu label={t('accounts.more')} items={menu} /> })}
       />
       {archived ? (
         <Banner
@@ -106,7 +110,14 @@ function Account({ account }: { account: AccountWithBalance }) {
           </div>
         )}
       </HeroAmount>
-      {archived ? null : (
+      {sanPath === null ? null : (
+        <div className="acc-actions">
+          <Button size="lg" variant="filled" onClick={() => go(sanPath)}>
+            {t('accounts.action.san')}
+          </Button>
+        </div>
+      )}
+      {archived || held ? null : (
         <div className="acc-actions">
           {checkTo === null ? null : (
             <Button size="lg" variant={owes ? 'secondary' : 'filled'} onClick={() => go(checkTo)}>
@@ -149,7 +160,7 @@ function Account({ account }: { account: AccountWithBalance }) {
               <section className="acc-part" aria-labelledby="acc-checks">
                 <div className="acc-part__head">
                   <h2 id="acc-checks" className="t-title-lg">
-                    {t('accounts.page.checks')}
+                    {t('accounts.checks.title')}
                   </h2>
                   {checks.length > CHECKS_SHOWN ? (
                     <a className="acc-link" href={hrefOf(`${base}/comprobaciones`)}>
@@ -157,7 +168,7 @@ function Account({ account }: { account: AccountWithBalance }) {
                     </a>
                   ) : null}
                 </div>
-                <CheckList checks={checks.slice(0, CHECKS_SHOWN)} label={t('accounts.page.checks')} />
+                <CheckList checks={checks.slice(0, CHECKS_SHOWN)} label={t('accounts.checks.title')} />
               </section>
             )}
           </div>
