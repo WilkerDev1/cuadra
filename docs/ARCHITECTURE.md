@@ -83,6 +83,8 @@ cuadra/
     │   ├── recipes.ts           # TxFilter, GroupBy, ViewRecipe (v1) + validación/resolución
     │   ├── denominations.ts     # billetes y monedas por moneda, para el arqueo
     │   ├── signals.ts           # umbrales de las señales y su cálculo puro
+    │   ├── split.ts             # repartir un total sin perder un centavo
+    │   ├── attachments.ts       # topes, tipo por contenido y nombre de fotos y PDF
     │   ├── integrity/           # cadena del historial, verificación, códigos y periodos cerrados (3.10)
     │   ├── books/               # los libros: catálogo, reglas de la partida doble, sumas y estados (3.11)
     │   ├── sql/                 # SQL compartido (fragmentos y compilador de filtros)
@@ -107,6 +109,12 @@ cuadra/
     │   │   ├── cash.ts          # arqueo de caja
     │   │   ├── signals.ts       # señales y su revisión
     │   │   ├── books.ts         # diario, mayor, balanza, estados y asientos de ajuste
+    │   │   ├── available.ts     # disponible = saldo − apartado, en un solo sitio (3.13)
+    │   │   ├── goals.ts         # apartados
+    │   │   ├── budgets.ts       # topes y metas por categoría
+    │   │   ├── receipts.ts      # SQL: qué es un recibo y qué movimientos van juntos
+    │   │   ├── splits.ts        # dividir una compra y volver a juntarla
+    │   │   ├── attachments.ts   # fotos y PDF
     │   │   └── importCsv.ts     # mapeo, vista previa, confirmación
     │   ├── tabular/             # celdas, fechas, montos y columnas de CSV y Excel (importar y conciliar)
     │   ├── statements/          # leer estados de cuenta, emparejar y proponer (3.12). Puro
@@ -1554,6 +1562,7 @@ Los libros de antes de la 0.2 estrenan la cadena con `integrity.ensureSealed()`,
 | `closing_drift` | Un periodo cerrado ya no suma lo que sumaba |
 | `count_changed` | Un arqueo ya no dice lo que se anotó, o falta |
 | `journal_changed` | Un asiento de ajuste se cambió, se borró o se metió (3.11) |
+| `attachment_changed`, `attachment_missing` | Se cambió, se ocultó, se metió o se borró una foto o un PDF (3.13) |
 | `code_orphan` | Un código emitido se cambió, se borró o apunta a un punto de la cadena que ya no es ese |
 
 **Qué no detecta.** No hay clave secreta: el libro está en el equipo de quien lo usa, y quien sepa programar puede calcular los mismos hashes.
@@ -1734,6 +1743,125 @@ export interface BooksService {
 - Al cobrar con retención, lo retenido queda en por cobrar, con su contrapartida en sin clasificar, hasta que se da la deuda por pagada. Es lo que dice `debts`.
 - `fiscal_profiles.fiscal_year_end` no se usa: manda `books.fiscalYearStart`.
 - Los libros ordenan lo anotado. No declaran impuestos ni sustituyen a quien los firma.
+### 3.13 Presupuesto, apartados, fotos y compras divididas (0.2)
+
+Diseño de [PLAN-0.2.md](PLAN-0.2.md) §9. El esquema está en `004_contabilidad.sql`; el código, en los servicios `budgets`, `goals`, `attachments` y `splits`, más `available.ts` y `receipts.ts`, que definen una sola vez lo que usan los demás. Quien pinta no calcula nada: cada respuesta trae ya lo que falta, lo que queda y el estado.
+
+| Pieza | Fachada | Acción del historial | Tablas |
+|---|---|---|---|
+| Presupuesto | `cuadra.budgets` | `budget` | `budget_lines` |
+| Apartados | `cuadra.goals` | `reserve` al meter y sacar; `create`, `edit`, `end`, `resume` | `goals`, `goal_moves` |
+| Fotos y PDF | `cuadra.attachments` | `attach`, `detach` | `attachments`, `attachment_blobs` |
+| Dividir | `cuadra.transactions.split…` | `create`, `edit`, `void`, `restore`, sobre la compra entera | `transaction_groups` |
+
+```ts
+export interface BudgetsService {
+  month(workspaceId: Id, month?: string): Promise<BudgetMonth>;                       // el mes entero, ya calculado
+  set(workspaceId: Id, input: { optionId: Id; amountMinor: Minor; direction?: Direction; fromMonth?: string }): Promise<Mutation<void>>;
+  setMany(workspaceId: Id, input: { fromMonth?: string; items: BudgetItemInput[] }): Promise<Mutation<void>>;
+  propose(workspaceId: Id, opts: { from: 'last_month' | 'last_month_used' | 'median'; month?: string }): Promise<BudgetProposal>;
+}
+export interface GoalsService {
+  list(workspaceId: Id, opts?: { includeClosed?: boolean; accountId?: Id }): Promise<GoalView[]>;
+  get(id: Id): Promise<GoalDetail>;                              // con sus líneas
+  create(input): Promise<Mutation<GoalView>>;
+  update(id: Id, patch): Promise<Mutation<GoalView>>;            // cambiar la cuenta lleva consigo lo apartado
+  put(id: Id, input: { amountMinor: Minor; date?: IsoDate; note?: string }): Promise<Mutation<GoalView>>;
+  take(id: Id, input): Promise<Mutation<GoalView>>;
+  putMany(workspaceId: Id, items: Array<{ goalId: Id; amountMinor: Minor }>): Promise<Mutation<GoalView[]>>;
+  propose(workspaceId: Id, input: { accountId: Id; amountMinor: Minor }): Promise<GoalProposal[]>;
+  close(id: Id): Promise<Mutation<GoalView>>;
+  reopen(id: Id): Promise<Mutation<GoalView>>;
+}
+export interface AttachmentsService {
+  add(transactionId: Id, files: Array<{ name: string; bytes: Uint8Array; width?: number; height?: number }>): Promise<Mutation<Attachment[]>>;
+  list(transactionId: Id, opts?: { includeRemoved?: boolean }): Promise<Attachment[]>;  // sin contenido
+  read(id: Id): Promise<{ attachment: Attachment; bytes: Uint8Array }>;                 // de uno en uno
+  remove(id: Id): Promise<Mutation<Attachment>>;                 // se oculta
+  restore(id: Id): Promise<Mutation<Attachment>>;
+  counts(transactionIds: Id[]): Promise<Map<Id, number>>;        // para el clip de un listado
+  usage(workspaceId?: Id): Promise<AttachmentUsage>;
+}
+export interface SplitsService {                                 // dentro de cuadra.transactions
+  createSplit(draft: TxDraft & { parts: SplitPartInput[] }): Promise<Mutation<SplitReceipt>>;
+  split(id: Id, input: { parts: SplitPartInput[]; amountMinor?: Minor }): Promise<Mutation<SplitReceipt>>;
+  unsplit(id: Id): Promise<Mutation<Transaction>>;
+  splitOf(id: Id): Promise<SplitReceipt | null>;
+}
+// Puro, para el formulario: shareOut(total, pesos) reparte sin perder un centavo; splitBalance(total, montos) dice lo que falta.
+```
+
+**Presupuesto.** Base de efectivo: un fiado cuenta el día que se paga. La cuenta es `queda = tope − usado − comprometido`. Comprometido es lo que ya tiene dueño en lo que resta del mes: los fijos sin registrar (`agendaItems()`, la misma lista de la agenda) y lo anotado con fecha por venir.
+
+- Un tope se guarda con el mes desde el que rige y vale hasta el siguiente cambio. Ponerlo a 0 lo quita desde ese mes, sin tocar los anteriores.
+- Una devolución (una entrada en una categoría de gasto) resta de lo usado. Transferencias, saldos iniciales y anulados no cuentan.
+- Lo que se movió sin tope sale en `unbudgeted`, de mayor a menor. Sin categoría, las entradas no compensan salidas.
+- Una categoría desactivada conserva su tope hasta que se quite. La fusionada suma el suyo al del destino, mes a mes. Se resuelve al leer: fusionar no mueve líneas de `budget_lines`.
+- `propose` no guarda nada; su resultado va directo a `setMany`. La mediana mira los últimos 6 meses completos.
+- Un tope no entra en la proyección: lo que viene ya está en los fijos.
+
+| `state` | Regla |
+|---|---|
+| `over` | Lo usado pasa del tope |
+| `committed_over` | Con lo comprometido, pasa |
+| `at_risk` | A este ritmo, pasa |
+| `on_track` | Nada de lo anterior |
+| `reached`, `behind` | En una meta de ingreso: se llegó, o a este ritmo no se llega |
+
+El ritmo es una regla de tres: lo gastado suelto hasta hoy, repetido los días que faltan, más lo ya gastado y lo comprometido. Lo que registró un fijo no se repite, porque el alquiler se paga una vez. Antes del día 7 o con menos de 3 compras sueltas no se dice nada (`projectedMinor` es `null`).
+
+**Apartados y disponible.** Un apartado no es un movimiento: no toca el saldo, ni el arqueo, ni la conciliación, ni los informes. `disponible = saldo − apartados abiertos` está definido en `availableOf` (`services/available.ts`) y lo usan las cuentas, el inicio, el panel, la proyección y los avisos al anotar. Para una sentencia mayor está `reservedSql`, y para todas las cuentas a la vez, `reservedByAccount`. En una tarjeta es `null`: su saldo es deuda.
+
+- No se aparta más de lo disponible hoy, ni se saca más de lo que había en esa fecha (`goal_exceeds_balance`). Tampoco con fecha futura.
+- Si el saldo baja después de lo apartado, se avisa (`reserved_over_balance`) y no se impide: el gasto ya pasó. La proyección dice qué día se cruzaría (`firstBelowReserved`).
+- La cuota al mes parte de cómo empezó el mes. Meter dinero no la mueve: baja lo que falta de este mes (`dueThisMonthMinor`).
+- Cerrar devuelve el dinero al disponible y recuerda lo que se juntó; reabrir lo vuelve a apartar.
+- Una cuenta con apartados abiertos no se archiva ni pasa a ser tarjeta. El error trae la lista en `goals`.
+- En un periodo cerrado no se mete ni se saca.
+- **Apartar solo una parte de cada ingreso** no está. Guardar la regla necesita una columna o una tabla. `goals.propose` calcula cuánto tocaría tras una entrada, y `putMany` lo guarda con un toque.
+
+**Dividir.** Una compra que va a varias categorías son varios movimientos de la misma cuenta, fecha, tipo y concepto con el mismo grupo. La suma es siempre la del recibo (prueba de propiedad con secuencias al azar de dividir, repartir, juntar, editar, anular y restaurar).
+
+- El original se conserva con su número y baja de monto. Los demás nacen con los suyos. Todo es una acción.
+- Al juntar, la parte que sobra queda anulada con monto 0. Así la suma de **todas** las filas del grupo da el recibo, y una parte juntada se distingue de una compra anulada. Dividir otra vez la reutiliza.
+- Fecha, concepto, tipo, anular y restaurar son de la compra entera, se pida desde la parte que se pida. Categoría y notas son de cada una. El monto se cambia con `split`. La cuenta no se cambia en ningún movimiento.
+- Para deshacer un cambio de reparto se pide `splitOf` antes y se vuelve a pasar a `split`.
+- No se divide el abono o cargo de una deuda, el cumplimiento de un fijo ni una transferencia (`split_mismatch` con `reason`), ni lo que está en una conciliación terminada (`movement_reconciled`). Las guardas están en `assertCanSplit`.
+- Los impuestos se reparten en proporción al monto. Si base e impuesto suman el monto, también lo hacen en cada parte. Al cambiar el reparto, la parte que no cambia de monto conserva los suyos.
+
+Quien lea movimientos para **contar compras** (duplicados, señales, sugerencias de fijos, importar, lotes) usa `receiptHeadSql` y `receiptMinorSql` (`services/receipts.ts`): el recibo entero cuenta una vez, por su total. Quien **suma dinero** no hace nada especial. `TransactionRow.split` trae `{ groupId, part, parts, totalMinor }` en la misma consulta del listado. El CSV añade la columna «Parte» solo si hay alguna.
+
+**Fotos y PDF.** El contenido va aparte de la ficha y se guarda una vez por huella SHA-256, aunque la misma foto esté en varios movimientos. El tipo se saca del contenido, no del nombre.
+
+| Tope | Valor | Error |
+|---|---|---|
+| Por archivo | 8 MB (también en el esquema) | `attachment_too_large`, `file` |
+| Por movimiento o compra dividida | 20 archivos y 32 MB, sin contar lo quitado | `count`, `movement` |
+| Dispositivo lleno | Lo que diga SQLite al escribir | `storage` |
+| Formato | WebP, JPEG, PNG y PDF | `attachment_type`; con `heic`, `empty` o `damaged` si se sabe por qué |
+
+- Quitar oculta, no borra, y sigue ocupando: `usage` lo da aparte (`removedBytes`). Volver a añadir la misma foto la recupera.
+- En una compra dividida la foto es del recibo: queda en la primera parte y se ve desde todas. En una transferencia, desde los dos lados.
+- En un periodo cerrado se puede añadir el recibo que faltaba, porque no cambia ninguna cifra. Quitarlo, no. A un movimiento anulado no se le añade.
+- `verify` lee cada archivo, de uno en uno, y lo compara con su huella, y cada ficha con la copia que lleva el historial. Un archivo cambiado, ocultado o metido por fuera sale como `attachment_changed`; uno borrado, como `attachment_missing`.
+
+`prepareAttachment(file)` (`src/app/data/photo.ts`) deja listo en el dispositivo lo que se elige o se fotografía. Una foto se vuelve a dibujar siempre: sale derecha, sin metadatos ni ubicación, con 2000 px de lado mayor, en WebP o, donde no se pueda escribir, en JPEG. Un recibo largo conserva 1000 px de ancho, porque a 2000 de alto no se leería. HEIC entra si el navegador lo lee. Un PDF va tal cual, **con sus metadatos**.
+
+Un BLOB cruza los tres adaptadores como `Uint8Array`. En Tauri viaja en base64 dentro de `{ "$blob": … }`: como lista de números, `serde_json` gastaba 32 bytes por cada byte.
+
+**Respaldo con muchas fotos.** Van en base64 dentro del JSON. Medido en Node con fotos de 300 KB que no se pueden comprimir más:
+
+| Fotos | Archivo | Exportar | Restaurar |
+|---|---|---|---|
+| 100 (29 MB) | 39 MB | 2,3 s, pico de 0,6 GB | 5,0 s, pico de 1,1 GB |
+| 250 (73 MB) | 98 MB | 6,1 s, pico de 1,1 GB | 9,3 s, pico de 1,7 GB |
+| 500 (146 MB) | 197 MB | 10,6 s, pico de 1,9 GB | Sin medir; por la pendiente, unos 2,8 GB |
+
+La memoria crece con el tamaño de las fotos porque el archivo entero existe varias veces a la vez: tablas, texto, suma y la relectura que lo comprueba. En un teléfono esto se queda sin memoria mucho antes que en un equipo de escritorio, y en Chromium un texto no puede pasar de 512 MB (unas 1 300 fotos). **Propuesta, sin hacer:** un respaldo que sea un ZIP sin comprimir, con `libro.json` (el formato actual sin la columna `bytes`) y cada foto en `fotos/<sha256>`. El nombre ya es su comprobación, y se escribe y se lee de una en una. Pide subir `formatVersion`, que `backup.inspect` y `restoreAll` reciban un archivo y no un texto, y cifrar por entradas. Hasta entonces, la pantalla de respaldo puede avisar con `attachments.usage()` a partir de unos 50 MB.
+
+Donde no hay OPFS, la base entera se vuelca a IndexedDB tras cada cambio: con muchas fotos, anotar se hace lento.
+
+**Coste.** Con 50 000 movimientos y ninguna compra dividida, en Node, listar, resumir, anotar e importar tardan lo mismo que antes de poder dividir, dentro del ruido de la medida. Anotar sigue en 21 viajes y el listado en 3. Verificar un libro con 500 fotos (146 MB) lleva 1,5 s.
 
 ---
 
@@ -1760,6 +1888,8 @@ Ningún servicio se da por terminado sin sus pruebas en verde. Todas usan `creat
 | I-13 | La suma de los grupos de cualquier resumen = los totales del mismo filtro |
 | I-14 | Nada se escribe en importación ni en captura con total descuadrado sin confirmación explícita |
 | I-15 | Exportar → restaurar produce las mismas filas en todas las tablas respaldadas |
+| I-16 | La suma de todas las filas de una compra dividida, anuladas o no, es la de su recibo |
+| I-17 | Disponible de una cuenta = saldo − apartados abiertos; lo dicen igual cuentas, inicio y proyección |
 
 ### 4.2 Lista de pruebas
 
