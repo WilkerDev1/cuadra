@@ -144,7 +144,10 @@ Todo sale de `src/ui`. Si existe aquí, no lo escribas en tu feature. Las propie
 | Se está comprobando y luego coincide | `StampSlot` | El sello ocupa el sitio del indicador |
 | Algo terminó y no había qué comparar | `DoneMark` | El texto de al lado dice qué |
 | Tipo de movimiento, cuenta | `KindBadge`, `AccountChip` | |
+| Cuánto va de un tope o de una meta | `Meter` | `pending` es lo que ya tiene dueño. La cifra siempre al lado, escrita |
+| Lo que casi nunca hace falta | `Disclosure` | «Más» en un formulario, «Historial» en una ficha |
 | Gráficas | `Bars`, `Line`, `Ladder`, `Sparkline` | |
+| Saldo de aquí a unas semanas | `Projection` | Marca el día más bajo con su cifra; con flechas o el dedo, el día elegido |
 
 `Fab` es solo de «Anotar» y lo pone el marco.
 
@@ -193,7 +196,7 @@ Ocho destinos fijos, en este orden: **Inicio · Movimientos · Por venir · Cuen
 |---|---|---|
 | Inicio (`home`) | Inicio | |
 | Movimientos (`movements`) | Movimientos, Captura, Lotes | |
-| Por venir (`upcoming`) | Agenda, Fijos, Proyección | Presupuesto, Apartados |
+| Por venir (`upcoming`) | Agenda, Fijos, Proyección | Presupuesto, Apartados, Suscripciones |
 | Cuentas (`accounts`) | Cuentas | |
 | Personas (`people`) | Personas, Deudas | Facturas |
 | Análisis (`analysis`) | Resumen, Informes | Libros, Impuestos |
@@ -206,11 +209,11 @@ Ocho destinos fijos, en este orden: **Inicio · Movimientos · Por venir · Cuen
 - Un destino con varias pantallas las enseña como **pestañas que hacen de título**. Las pinta el marco; el `h1` de `PageHeader` queda para lectores de pantalla y sus acciones suben a la altura de las pestañas en ancho.
 - Buscar (`Ctrl K`, `/` o la lupa) llega a todo.
 
-**Una feature no crea destinos: registra pantallas dentro de uno**, en su `index.ts`. Un destino sin pantallas no aparece, y en la barra del móvil su sitio lo toma el siguiente. «Por venir» y «Personas» están vacíos a la espera de las suyas; «Control» solo tiene Historial.
+**Una feature no crea destinos: registra pantallas dentro de uno**, en su `index.ts`. Un destino sin pantallas no aparece, y en la barra del móvil su sitio lo toma el siguiente. «Personas» está a la espera de las suyas; «Control» solo tiene Historial.
 
 ```ts
 nav: [
-  { id: 'agenda', destination: 'upcoming', to: 'por-venir', labelKey: 'upcoming.nav', icon: CalendarClock, order: 10, goKey: 'v' },
+  { id: 'agenda', destination: 'upcoming', to: 'por-venir', labelKey: 'upcoming.agenda', icon: CalendarClock, order: 10, goKey: 'v' },
   { id: 'debts', destination: 'people', to: 'deudas', labelKey: 'debts.nav', icon: HandCoins, order: 20 },
 ],
 ```

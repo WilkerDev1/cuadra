@@ -213,6 +213,7 @@ cuadra/
     │   ├── accounts/            # P-04 lista de cuentas, orden, archivo
     │   ├── ledger/              # P-05 libro/movimientos, P-09 detalle + historial, filtros guardados
     │   ├── capture/             # P-06 formulario + teclado, P-07 tabla, P-08 transferencia
+    │   ├── upcoming/            # Por venir: agenda, fijos y suscripciones (un formulario y una ficha), proyección, presupuesto, apartados, repartir
     │   ├── insights/            # P-10 resumen configurable con gráficas
     │   ├── reports/             # P-11 informes + exportación
     │   ├── audit/               # P-12 historial general
