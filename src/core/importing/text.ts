@@ -87,8 +87,8 @@ function draftRow(base: ImportPreviewRow, d: QuickDraft, text: string, ctx: Read
   const said = category === undefined ? undefined : d.values[category.id]?.value;
   const label = said?.type === 'list' ? category?.options.find((o) => o.id === said.optionId)?.label : undefined;
   const description = d.description?.value ?? label ?? base.raw[0]!.replace(/\s+/g, ' ').slice(0, 80);
-  // Un saldo final o disponible no es un movimiento: se queda como total.
-  if (isBalanceLabel(description)) return base;
+  // Un saldo final o disponible no es un movimiento: se queda como total. Con su verbo («pagué 300 del saldo final») sí lo es.
+  if (d.kind?.source !== 'text' && isBalanceLabel(description)) return base;
   let kind = d.kind?.value ?? null;
   if (OPENING_RE.test(normalizeSearch(description))) {
     const negative = (d.kind?.source === 'text' && kind === 'expense') || /\(\s*(?:(?:rd|us)?\$)?\s*\d[\d.,]*\s*\)/i.test(base.raw[0]!);

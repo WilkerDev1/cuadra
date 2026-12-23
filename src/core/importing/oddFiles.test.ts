@@ -221,6 +221,7 @@ describe('entró o salió', () => {
     ['saldo inicial -500', 'S-500'],
     ['saldo inicial (500)', 'S-500'],
     ['saldo al cierre: 900', 'total_row'],
+    ['pagué 300 del saldo final de la nevera', '-300'],
   ])('en un texto pegado, «%s»', async (text, want) => {
     expect((await imp().previewText(ws, cash, text)).rows.map(side)).toEqual([want]);
   });
