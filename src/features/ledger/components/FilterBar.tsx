@@ -56,7 +56,7 @@ export function FilterBar({ filter, setFilter, defaultPeriod, fixedAccountId, vi
         {views ? <SavedViews filter={filter} onPick={(f) => setFilter(f ?? { period: defaultPeriod })} /> : null}
       </div>
       {chips.length > 0 ? (
-        <div className="lg-bar__row">
+        <div className="lg-bar__row lg-scroll">
           <FilterChips
             filters={chips.map((c) => ({ id: c.id, label: c.lead, value: c.value, onOpen: () => setSection(sectionOf(c.id)), onRemove: () => setFilter(c.without) }))}
             onClear={clear}

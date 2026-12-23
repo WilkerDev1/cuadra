@@ -81,7 +81,7 @@
 }
 
 /* ── Qué se está viendo ────────────────────────────────────────── */
-.lg-bar { display: grid; gap: var(--s-3); min-inline-size: 0; }
+.lg-bar { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-3); min-inline-size: 0; }
 .lg-bar__row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); }
 .lg-search { position: relative; display: block; flex: 1 1 12rem; min-inline-size: 0; max-inline-size: 24rem; }
 .lg-search__icon {
@@ -92,22 +92,22 @@
 .lg-search .ui-input__control { padding-inline-start: calc(var(--s-3) + var(--icon-row) + var(--s-2)); }
 .lg-export { margin-inline-start: auto; }
 /* En el móvil se busca desde Filtros: aquí el sitio es de la lista. */
-@container lg (width < 600px) { .lg-bar .lg-search { display: none; } }
+@container page (width < 600px) { .lg-bar .lg-search { display: none; } }
 .lg-views { display: flex; flex: 1 0 100%; align-items: center; gap: var(--s-2); min-inline-size: 0; }
 .lg-views > :not(.lg-views__scroll) { flex-shrink: 0; }
 .lg-views__scroll { display: flex; gap: var(--s-2); min-inline-size: 0; }
 .lg-views__scroll > * { flex-shrink: 0; }
-/* En el móvil el periodo, los filtros y las vistas son una sola fila que se desliza; a lo ancho, solo las vistas. */
-@container lg (width < 600px) {
-  .lg-bar__row.lg-scroll { flex-wrap: nowrap; }
-  .lg-bar__row.lg-scroll > * { flex: none; }
+/* En el móvil el periodo, los filtros y las vistas son una sola fila que se desliza, y la frase otra; a lo ancho, solo las vistas. */
+@container page (width < 600px) {
+  .lg-bar__row { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .lg-bar__row > * { flex: none; }
+  .lg-bar__row > .ui-filters { overflow: visible; }
 }
+@container page (width >= 600px) { .lg-views__scroll { overflow-x: auto; scrollbar-width: none; } }
 /* Con más vistas de las que caben, se desvanecen por el lado donde quedan. Sin animaciones ligadas al desplazamiento, el
    corte también avisa. */
 @property --lg-fade-start { syntax: "<length>"; inherits: false; initial-value: 0px; }
 @property --lg-fade-end { syntax: "<length>"; inherits: false; initial-value: 0px; }
-@container lg (width < 600px) { .lg-bar__row.lg-scroll { overflow-x: auto; scrollbar-width: none; } }
-@container lg (width >= 600px) { .lg-views__scroll { overflow-x: auto; scrollbar-width: none; } }
 @supports (animation-timeline: scroll()) {
   .lg-scroll {
     --lg-fade: 2.5rem;
