@@ -162,6 +162,7 @@ export type Warning =
   | { code: 'debt_reopened'; debtId: Id; name: string; balanceMinor: Minor } // se anuló un pago de una deuda ya pagada: vuelve a estar abierta
   | { code: 'invoice_unpaid'; invoiceId: Id; number: number | null } // se anuló o rebajó un cobro: vuelve a faltarle dinero
   | { code: 'schedule_date_kept'; scheduleId: Id; dueDate: IsoDate } // se anuló lo que registró un fijo: esa fecha no se vuelve a pedir sola
+  | { code: 'schedules_paused'; count: number } // se importó un espacio con fijos automáticos: no anotan nada hasta reanudarlos
   | { code: 'account_has_schedules'; accountId: Id; count: number } // se archivó una cuenta que usan fijos en marcha
   | { code: 'reserved_over_balance'; accountId: Id; availableMinor: Minor }; // el saldo quedó por debajo de lo apartado
 

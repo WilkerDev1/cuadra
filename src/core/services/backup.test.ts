@@ -1057,7 +1057,14 @@ describe('backup con los servicios reales', () => {
     expect(await h.driver.transaction((tx) => dump(tx, { skipRestoreAction: true }))).toEqual(before);
     expect(await seen(h, ws)).toEqual(was);
 
-    const copy = (await backup.importWorkspace(out.text, ws)).value.id;
+    const imported = await backup.importWorkspace(out.text, ws);
+    const copy = imported.value.id;
+    // Los automáticos llegan en pausa (la copia no anota sola); lo demás, igual. Reanudado el mismo día, idéntico.
+    expect(imported.warnings).toEqual([{ code: 'schedules_paused', count: 1 }]);
+    const saving = (await c.schedules.list(copy)).find((x) => x.description === 'Ahorro')!;
+    expect(saving).toMatchObject({ mode: 'auto', status: 'paused', next: null });
+    expect((await c.audit.forEntity('workspace', copy)).find((e) => e.action === 'workspace_import')).toMatchObject({ message: 'audit.workspace.import_paused', changes: [{ entityId: saving.id, path: 'paused_at' }] });
+    await c.schedules.resume(saving.id);
     expect(await seen(h, copy)).toEqual(was);
     const ids = async (sql: string, id: string) => (await h!.driver.all<{ id: string }>(sql, [id])).map((r) => r.id);
     for (const sql of [
@@ -1088,6 +1095,21 @@ describe('backup con los servicios reales', () => {
     expect((await c.debts.get(debt)).balanceMinor).toBe(820_000);
     // El historial importado nombra al fijo nuevo.
     expect((await c.audit.forEntity('schedule', quota2.id)).map((e) => e.action)).toEqual(expect.arrayContaining(['create', 'post', 'skip']));
+  });
+
+  it('un espacio importado no anota solo, por más días que pasen; al reanudarlo, tampoco lo que cayó en medio', async () => {
+    h = await createTestCuadra();
+    const c = h.cuadra;
+    const { ws } = await upcoming(h);
+    const backup = createBackupService(coreDeps(h));
+    const copy = (await backup.importWorkspace((await backup.export({ scope: 'workspace', workspaceId: ws })).text, ws)).value.id;
+    h.clock.setToday('2026-06-25');
+    expect((await c.schedules.runDue(ws)).posted.map((p) => p.dueDate)).toEqual(['2026-06-18', '2026-06-22', '2026-06-25']);
+    expect((await c.schedules.runDue(copy)).posted).toEqual([]);
+    const saving = (await c.schedules.list(copy)).find((x) => x.description === 'Ahorro')!;
+    await c.schedules.resume(saving.id);
+    expect((await c.schedules.runDue(copy)).posted.map((p) => p.dueDate)).toEqual(['2026-06-25']);
+    expect((await c.integrity.verify(copy)).problems).toEqual([]);
   });
 
   it('un respaldo del esquema 1 (sin las tablas nuevas) se abre, se restaura y se importa sin fijos ni deudas', async () => {

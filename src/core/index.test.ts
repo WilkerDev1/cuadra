@@ -49,7 +49,7 @@ describe('createCuadra y createTestCuadra', () => {
       backup: ['export', 'markVerified', 'inspect', 'restoreAll', 'importWorkspace', 'lastAutoCopy'],
       importCsv: ['parse', 'decode', 'fromRows', 'detectColumns', 'suggestMapping', 'preview', 'commit', 'templateCsv', 'templateTable'],
       demo: ['profiles', 'plan', 'seed'],
-      schedules: ['list', 'get', 'create', 'update', 'pause', 'resume', 'end', 'agenda', 'post', 'postMany', 'skip', 'skipMany', 'unskip', 'runDue', 'suggest'],
+      schedules: ['list', 'get', 'create', 'update', 'pause', 'resume', 'end', 'agenda', 'post', 'link', 'linkCandidates', 'postMany', 'skip', 'skipMany', 'unskip', 'runDue', 'suggest'],
       debts: ['list', 'get', 'create', 'update', 'addCharge', 'addPayment', 'voidEntry', 'settle', 'reopen'],
       forecast: ['get', 'monthly'],
       books: [

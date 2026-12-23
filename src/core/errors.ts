@@ -75,6 +75,7 @@ export const ERROR_CODES = [
   'schedule_ended',
   'occurrence_resolved', // esa fecha del fijo ya se registró
   'occurrence_not_due', // esa fecha no pertenece al fijo
+  'link_mismatch', // el movimiento no encaja con esa fecha del fijo: details.reason ('kind' | 'account' | 'date' | 'amount')
   'debt_settled',
   'debt_not_settled',
   'debt_side_mismatch', // el movimiento no va en el sentido de la deuda (abonar lo que debo es una salida)

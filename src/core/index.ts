@@ -188,6 +188,16 @@ export {
   type RuleDescription,
   type RuleOccurrence,
 } from './schedule-rule';
+export {
+  LINK_DAYS,
+  LINK_SPREAD_PERCENT,
+  matchSchedules,
+  scheduleMismatch,
+  type MatchableMovement,
+  type PendingDate,
+  type ScheduleMatch,
+  type ScheduleMismatch,
+} from './schedule-match';
 export * from './quicktext';
 export { shareOut, splitBalance, type SplitBalance } from './split';
 export { TABLE_NAMES, type ChangeEvent, type TableName } from './events';
@@ -338,6 +348,7 @@ export type {
   AgendaReason,
   BulkResult,
   CreateScheduleInput,
+  LinkableItem,
   OccurrenceRef,
   PostedOccurrence,
   PostOverrides,

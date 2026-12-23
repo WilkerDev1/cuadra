@@ -812,6 +812,14 @@ function createRemapper(map: ReadonlyMap<string, string>) {
   return { str, json };
 }
 
+/** Deja en pausa los fijos automáticos en marcha de unas filas aún sin insertar. Devuelve cuáles. */
+function pauseAutomatic(t: { columns: string[]; rows: SqlValue[][] }, now: Timestamp): string[] {
+  const [id, mode, paused, ended, updated] = ['id', 'mode', 'paused_at', 'ended_at', 'updated_at'].map((c) => col(t, c)) as [number, number, number, number, number];
+  const running = t.rows.filter((r) => cell(r, mode) === 'auto' && cell(r, paused) === null && cell(r, ended) === null);
+  for (const r of running) r[paused] = r[updated] = now;
+  return running.map((r) => String(cell(r, id)));
+}
+
 /** Filas del espacio `ws` dentro de un respaldo (sea de todo o de un espacio). */
 function rowsOfWorkspace(file: BackupFile, ws: Id): Record<BackupTable, { columns: string[]; rows: SqlValue[][] }> {
   const t = file.tables;
@@ -1197,9 +1205,12 @@ export function createBackupService(deps: CoreDeps, options: BackupServiceOption
         const updatedAt = col(ws, 'updated_at');
         if (updatedAt >= 0) row[updatedAt] = now;
 
+        // Es una copia: si sus fijos automáticos siguieran en marcha, anotaría sola y se apartaría del libro original.
+        const paused = pauseAutomatic(rows.schedules, now);
         await enterMaintenance(ctx.tx, now);
         for (const table of BACKUP_TABLES) await insertRows(ctx.tx, table, rows[table]);
         await leaveMaintenance(ctx.tx, [newId]);
+        if (paused.length > 0) ctx.warn({ code: 'schedules_paused', count: paused.length });
         await ctx.audit.record(ctx.tx, {
           workspaceId: newId,
           action: 'workspace_import',
@@ -1207,7 +1218,7 @@ export function createBackupService(deps: CoreDeps, options: BackupServiceOption
           entityId: newId,
           accountId: null,
           batchId: null,
-          message: 'audit.workspace.import',
+          message: paused.length === 0 ? 'audit.workspace.import' : 'audit.workspace.import_paused',
           params: {
             name,
             sourceName,
@@ -1218,7 +1229,7 @@ export function createBackupService(deps: CoreDeps, options: BackupServiceOption
             sourceChainHash: chain?.hash ?? null,
             sourceChainOk: chain?.ok ?? null, // null: el respaldo no traía cadena
           },
-          changes: [],
+          changes: paused.map((id) => ({ entityId: id, path: 'paused_at', old: null, new: now })),
         });
         ctx.touch(...TABLE_NAMES);
         const created = await ctx.tx.get<WorkspaceRecord>('SELECT * FROM workspaces WHERE id = ?', [newId]);
