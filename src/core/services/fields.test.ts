@@ -358,6 +358,26 @@ describe('opciones', () => {
     await expect(t.cuadra.fields.deleteOption(source)).rejects.toMatchObject({ code: 'option_in_use' });
   });
 
+  it('optionUses cuenta de cualquier fecha y los anulados, y lo fusionado por su destino', async () => {
+    const { t, ws, caja } = await setup();
+    const field = (
+      await t.cuadra.fields.create({ workspaceId: ws.id, label: 'Categoría', type: 'list', options: [{ label: 'Luz' }, { label: 'Agua' }, { label: 'Gas' }] })
+    ).value;
+    const [luz, agua] = [opt(field, 'Luz'), opt(field, 'Agua')];
+    const use = (optionId: Id, extra: { date?: string; status?: 'voided' } = {}) =>
+      rawTx(t, ws.id, caja.id, { ...extra, values: { [field.id]: { type: 'list', optionId } } });
+    await use(luz, { date: '2025-01-01' });
+    await use(luz, { status: 'voided' });
+    await use(luz, { date: '2099-01-01' });
+    await use(agua);
+
+    expect(await t.cuadra.fields.optionUses(field.id)).toEqual({ [luz]: 3, [agua]: 1 });
+    // Lo de un periodo cerrado conserva su valor, pero ya cuenta por el destino.
+    await t.cuadra.closings.close(ws.id, { throughDate: '2025-12-31' });
+    await t.cuadra.fields.mergeOptions(luz, agua);
+    expect(await t.cuadra.fields.optionUses(field.id)).toEqual({ [agua]: 4 });
+  });
+
   it('filtro sí/no "No" incluye los movimientos sin valor (F-65)', async () => {
     const { t, ws, caja } = await setup();
     const field = (await t.cuadra.fields.create({ workspaceId: ws.id, label: 'Conciliado', type: 'bool', role: 'reconciled' })).value;

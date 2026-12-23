@@ -63,6 +63,11 @@ export interface FieldsService {
   /** Opciones parecidas al escribir (F-35 resuelto como "punto medio"): sin tildes, distancia ≤ 2. */
   similarOptions(fieldId: Id, label: string): Promise<FieldOption[]>;
   /**
+   * Cuántos movimientos lleva cada opción: de cualquier fecha y anulados incluidos, que son los que mueve una fusión y
+   * los que impiden eliminarla. Lo fusionado cuenta por su destino; la opción sin movimientos no sale.
+   */
+  optionUses(fieldId: Id): Promise<Record<Id, number>>;
+  /**
    * F-36: junta el origen en el destino y lo desactiva, en una acción. Pasa lo abierto (movimientos, fijos, deudas,
    * borradores, ficha); lo cerrado y lo emitido se queda como estaba y cuenta por el destino (canonical.ts). Dos
    * documentos distintos son dos contribuyentes: `contact_exists`. Repetirla tras reabrir un periodo pasa lo que quedó.
@@ -697,6 +702,19 @@ export function createFieldsService(deps: CoreDeps): FieldsService {
           changes: [{ path: '*', old: { fieldId: current.field_id, label: current.label } }],
         });
         ctx.touch('field_options');
+      });
+    },
+
+    async optionUses(fieldId) {
+      return readTx(deps, async (tx) => {
+        await requireField(tx, fieldId);
+        const rows = await tx.all<{ id: string; n: number }>(
+          `SELECT COALESCE(o.merged_into_id, o.id) AS id, COUNT(*) AS n
+           FROM transaction_field_values v JOIN field_options o ON o.id = v.value_option_id
+           WHERE v.field_id = ? GROUP BY 1`,
+          [fieldId],
+        );
+        return Object.fromEntries(rows.map((r) => [r.id, Number(r.n)]));
       });
     },
 

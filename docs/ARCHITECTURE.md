@@ -1142,6 +1142,8 @@ export interface FieldsService {
   deleteOption(optionId: Id): Promise<void>;          // solo nunca usada
   /** Opciones parecidas al escribir (F-35 resuelto como "punto medio"): sin tildes, distancia ≤ 2. */
   similarOptions(fieldId: Id, label: string): Promise<FieldOption[]>;
+  /** Movimientos por opción, de cualquier fecha y con los anulados; lo fusionado, en su destino. */
+  optionUses(fieldId: Id): Promise<Record<Id, number>>;
   /** F-36: pasa lo abierto al destino, desactiva el origen con merged_into_id, una acción de historial. */
   mergeOptions(sourceId: Id, targetId: Id): Promise<Mutation<{ movedCount: number; keptCount: number }>>;
 }

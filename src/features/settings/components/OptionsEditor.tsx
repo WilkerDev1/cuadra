@@ -1,7 +1,7 @@
 // Las opciones de una lista: una sola casilla las busca y las añade; al tocar una se abre lo suyo, y del asa se ordenan.
 import { Combine, Eye, EyeOff, Plus, Trash2 } from 'lucide-react';
 import { useState, type CSSProperties, type FormEvent } from 'react';
-import type { Cuadra, Field, FieldOption } from '../../../core';
+import type { Cuadra, Field, FieldOption, Id } from '../../../core';
 import { useCuadra } from '../../../app/data/CuadraProvider';
 import { useWorkspaceId } from '../../../app/data/hooks';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
@@ -59,7 +59,7 @@ export function OptionsEditor({ field }: { field: Field }) {
 
   const row = (option: FieldOption, grip?: ReturnType<typeof sort.grip>) => {
     const target = option.mergedIntoId === null ? undefined : field.options.find((o) => o.id === option.mergedIntoId)?.label;
-    const n = uses?.get(option.id) ?? 0;
+    const n = uses?.[option.id] ?? 0;
     const hint = [uses === undefined ? '' : t('options.uses', { n }), option.appliesTo === 'both' ? '' : t(`applies.${option.appliesTo}`)].filter((x) => x !== '').join(' · ');
     if (target !== undefined) {
       return (
@@ -123,17 +123,15 @@ const Dot = ({ color }: { color: string | null }) => {
   return <span className="set-dot" data-none={tint === null || undefined} aria-hidden="true" style={tint === null ? undefined : ({ '--set-tint': tint } as CSSProperties)} />;
 };
 
-/** Cuántos movimientos, anulados incluidos, lleva cada opción. Lo fusionado cuenta por su destino. */
-function useOptionUses(field: Field): ReadonlyMap<string, number> | undefined {
+/** Cuántos movimientos lleva cada opción (`fields.optionUses`). */
+function useOptionUses(field: Field): Record<Id, number> | undefined {
   const ws = useWorkspaceId();
   return useCuadraQuery({
     key: ['fields.optionUses', ws, field.id],
     tables: ['transactions', 'transaction_field_values', 'field_options'],
-    fn: (c) => c.queries.summarize(ws, { filter: { status: 'all' }, groupBy: { by: 'field', fieldId: field.id } }),
-    select: usesOf,
+    fn: (c) => c.fields.optionUses(field.id),
   }).data;
 }
-const usesOf = (r: Awaited<ReturnType<Cuadra['queries']['summarize']>>) => new Map(r.groups.flatMap((g) => (g.key === null ? [] : [[g.key, g.count] as const])));
 
 function OptionDetail({ field, option, uses, act, onMerge }: { field: Field; option: FieldOption; uses: number | undefined; act: Act; onMerge?: () => void }) {
   const t = useT('settings');
