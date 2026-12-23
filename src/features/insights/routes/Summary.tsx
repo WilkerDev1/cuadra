@@ -43,7 +43,7 @@ import { FiltersSheet } from '../components/FiltersSheet';
 import { ViewList } from '../components/ViewList';
 import { csvFileName, sheetToCsv, summarySheet } from '../model/csv';
 import { boolValue, removeField, selectedOptions } from '../model/filters';
-import { buildPoints, change, groupTxFilter, measureOf, movementsHref, sumGroups, type Point, type TableRow } from '../model/series';
+import { buildPoints, change, groupTxFilter, measureOf, previousTotal, movementsHref, sumGroups, type Point, type TableRow } from '../model/series';
 import {
   CHARTS,
   chartAllowed,
@@ -295,7 +295,7 @@ export function Component() {
 
   const flows = sumGroups(points.map((p) => p.group));
   const totalValue = measureOf(flows, state.measure);
-  const prevTotal = prevGroups === null ? null : points.reduce((s, p) => s + (p.prev ?? 0), 0);
+  const prevTotal = previousTotal(prevGroups, state.measure);
   const empty = result !== undefined && flows.count === 0;
 
   // ── CSV ────────────────────────────────────────────────────────────────────────────
@@ -307,7 +307,7 @@ export function Component() {
       groupHeader: groupLabel(state.groupBy),
       ...(state.split === null ? {} : { splitHeader: groupLabel(state.split) }),
       name: title,
-      ...(prevGroups === null ? {} : { compare: { header: `${t('insights.table.previous')} (${measureLabel(state.measure)})`, points, money: state.measure !== 'count' } }),
+      ...(prevTotal === null ? {} : { compare: { header: `${t('insights.table.previous')} (${measureLabel(state.measure)})`, points, total: prevTotal, money: state.measure !== 'count' } }),
     });
     const blob = new Blob(['﻿', sheetToCsv(sheet)], { type: 'text/csv;charset=utf-8' });
     void saveFile(blob, csvFileName(title, today)).then((outcome) => {
@@ -351,6 +351,7 @@ export function Component() {
       points={points}
       measure={state.measure}
       compare={prevGroups !== null}
+      prevTotal={prevTotal}
       currency={currency}
       groupHeader={state.split === null ? groupLabel(state.groupBy) : `${groupLabel(state.groupBy)} · ${groupLabel(state.split)}`}
       time={time}

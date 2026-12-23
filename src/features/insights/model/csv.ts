@@ -11,7 +11,7 @@ export interface SummarySheetInput {
   groupHeader: string;
   splitHeader?: string;
   /** Con comparación: una columna con el valor anterior de la medida (solo grupos de primer nivel). */
-  compare?: { header: string; points: readonly Point[]; money: boolean };
+  compare?: { header: string; points: readonly Point[]; total: number; money: boolean };
   name: string;
 }
 
@@ -32,16 +32,14 @@ export function summarySheet(input: SummarySheetInput, t?: Translate): Sheet {
   // Filas en el orden de summaryToSheet: grupo, sus subgrupos, …, total.
   const rows: Sheet['rows'] = [];
   let pi = 0;
-  let prevTotal = 0;
   for (const row of sheet.rows) {
     const isTotal = rows.length === sheet.rows.length - 1;
     const isSub = hasSplit && row[1] !== null && !isTotal;
-    if (isTotal) rows.push([...row, prevTotal]);
+    if (isTotal) rows.push([...row, cmp.total]);
     else if (isSub) rows.push([...row, null]);
     else {
       const prev = cmp.points[pi]?.prev ?? null;
       pi += 1;
-      if (prev !== null) prevTotal += prev;
       rows.push([...row, prev]);
     }
   }

@@ -62,6 +62,14 @@ export function sumGroups(groups: readonly SummaryGroup[]): Flows {
   return { inMinor, outMinor, netMinor: inMinor - outMinor, count };
 }
 
+/**
+ * Total del periodo anterior. Sale de SUS grupos, no de los puntos: una categoría sin movimientos ahora, o los días de
+ * más de un mes más largo, no tienen punto con el que alinearse y faltarían en la comparación.
+ */
+export function previousTotal(prev: readonly SummaryGroup[] | null, measure: Measure): number | null {
+  return prev === null ? null : measureOf(sumGroups(prev), measure);
+}
+
 /** Variación: diferencia entera y proporción (null si el anterior es 0). */
 export function change(cur: number, prev: number): { diff: number; ratio: number | null } {
   return { diff: cur - prev, ratio: prev === 0 ? null : (cur - prev) / Math.abs(prev) };
