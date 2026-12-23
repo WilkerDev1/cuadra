@@ -105,7 +105,13 @@ export function Sheet({ open, onClose, onBack, step, title, variant = 'auto', he
   useEffect(() => {
     if (open) {
       setPending(null);
-      requestAnimationFrame(() => titleRef.current?.focus());
+      // El título, para que se oiga dónde se está; si hay algo que rellenar ya (`autoFocus`), eso. Lo que ya tomó el foco
+      // dentro (un campo que llegó entre tanto) se lo queda.
+      requestAnimationFrame(() => {
+        const el = ref.current;
+        if (el === null || el.querySelector('.ui-sheet__body')?.contains(document.activeElement) === true) return;
+        (el.querySelector<HTMLElement>('[data-autofocus]') ?? titleRef.current)?.focus();
+      });
     }
   }, [open]);
   useEffect(() => setPending(null), [step]);

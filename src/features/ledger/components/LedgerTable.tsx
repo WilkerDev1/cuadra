@@ -29,7 +29,8 @@ export function LedgerTable({ items, ctx, entering, selection, ids, keys, openPa
 
   const filled = useMemo(() => new Set(items.flatMap((it) => (it.type === 'day' ? [] : Object.keys(it.row.values)))), [items]);
   const columns = useMemo(() => columnsFor({ width, single: ctx.singleAccount, fields: ctx.fields, filled }), [width, ctx.singleAccount, ctx.fields, filled]);
-  const span = columns.length + 2;
+  // Todo menos la casilla: cuando no se enseña, cada fila pierde la misma celda y las columnas no se corren.
+  const span = columns.length + 1;
   const marked = ids.filter((id) => selection.has(id)).length;
 
   // Lo que queda fuera de la vista, en una fila vacía arriba y otra abajo. La cabecera del día que toca puede venir
@@ -42,6 +43,7 @@ export function LedgerTable({ items, ctx, entering, selection, ids, keys, openPa
   const pad = (key: string, blockSize: number) =>
     blockSize > 0 ? (
       <tr key={key} aria-hidden="true" className="lg-t__pad">
+        <td className="ui-table__mark" />
         <td colSpan={span} style={{ blockSize }} />
       </tr>
     ) : null;
@@ -160,6 +162,7 @@ export function LedgerTable({ items, ctx, entering, selection, ids, keys, openPa
             const line =
               item.type === 'day' ? (
                 <tr key={vi.key} ref={v.measureElement} data-index={vi.index} className={cx('lg-t__day', vi.index === active && 'lg-t__day--stuck')} aria-rowindex={vi.index + 2}>
+                  <td className="ui-table__mark" />
                   <th scope="rowgroup" colSpan={span}>
                     <span>
                       <span>{dayHeader(item.date, today, t)}</span>

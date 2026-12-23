@@ -5,7 +5,7 @@ import { PageActionsSlot } from '../../ui';
 import { useRememberProfile, useWorkspace } from '../data/hooks';
 import { useDestinations, useSettingsSections } from '../registry/hooks';
 import { InspectorContext } from '../registry/inspector';
-import { trailOf } from '../registry/trail';
+import { entryKey, trailOf } from '../registry/trail';
 import type { RouteHandle } from '../registry/types';
 import { useBreakpoint, type Breakpoint } from '../state/breakpoint';
 import { useUiStore } from '../state/uiStore';
@@ -131,7 +131,7 @@ export function AppShell({ routes }: { routes: RouteObject[] }) {
  */
 function usePageLocation(location: Location, trail: ReturnType<typeof trailOf> | null): Location {
   const { pathname, search, hash } = trail === null ? location : { pathname: '/', search: '', hash: '', ...parsePath(trail.bg) };
-  const key = trail === null ? location.key : (trail.key ?? `detras:${trail.bg}`);
+  const key = trail === null ? entryKey(location) : (trail.key ?? `detras:${trail.bg}`);
   const state: unknown = trail === null ? location.state : null;
   const last = useRef<unknown>(state);
   if (trail === null) last.current = state;

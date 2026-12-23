@@ -64,7 +64,7 @@ test('cerrar el día: lo que sobra es venta; al deshacer se anula y el conteo se
   await page.getByRole('textbox', { name: 'Cuánto hay' }).fill(typed(expectedMinor + 500_000));
   await page.getByRole('button', { name: 'Comparar' }).click();
   await page.getByRole('radio', { name: 'Son ventas', exact: true }).click();
-  await expect(page.getByText('Vendiste hoy')).toBeVisible();
+  await expect(page.getByText(/^Vendiste (hoy|desde el \d)/)).toBeVisible();
   await page.getByRole('button', { name: 'Anotar RD$5,000.00 en Ventas' }).click();
   const said = page.locator('.ui-toast').filter({ hasText: 'Día cerrado y venta anotada' });
   await expect(said).toBeVisible();

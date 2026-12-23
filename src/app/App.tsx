@@ -10,6 +10,7 @@ import { buildRoutes, createRouter } from './router';
 import { features } from './registry/collect';
 import { BootInfoContext } from './data/bootInfo';
 import { MomentProvider } from './moments';
+import { followLinks } from './shell/linkClicks';
 import { LockGate } from './shell/LockGate';
 import { isSkippedTransition } from '../ui';
 
@@ -20,6 +21,7 @@ function quietSkippedTransition(event: PromiseRejectionEvent): void {
 
 export function App({ cuadra, info }: { cuadra: Cuadra; info: BootInfo }) {
   const router = useMemo(() => createRouter(), []);
+  useEffect(() => followLinks(router), [router]);
   useEffect(() => {
     window.addEventListener('unhandledrejection', quietSkippedTransition);
     return () => window.removeEventListener('unhandledrejection', quietSkippedTransition);
