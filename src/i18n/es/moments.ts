@@ -11,7 +11,7 @@ export default {
   debt_cleared_owe: 'Ya no le debes a {name}',
   invoice_paid: 'Factura n.º {number} cobrada',
   debt_settled: 'Saldada',
-  goal_reached: '{name} completo',
+  goal_reached: 'Meta completa: {name}',
   setup_done: 'Todo listo para anotar',
   cash_matched: 'La caja cuadra',
   statement_balanced: 'Diferencia cero',
