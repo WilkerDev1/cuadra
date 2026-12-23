@@ -55,8 +55,10 @@ export interface ReadRows {
   unknownAccounts: Array<{ name: string; rowCount: number }>;
   statedTotals: StatedTotal[];
   resolved: { dateFormat: ResolvedDateFormat; amountLocale: string };
-  /** Las filas que dicen ser una parte de una compra dividida («1 de 2», como las exporta Cuadra). */
-  parts: ReadonlySet<number>;
+  /** Las filas que dicen ser una parte de una compra dividida, y cuál («1 de 2», como las exporta Cuadra). */
+  parts: ReadonlyMap<number, string>;
+  /** Las filas de saldo inicial: por su concepto o por su columna Tipo. */
+  openings: ReadonlySet<number>;
 }
 
 export const OPENING_RE =
@@ -152,9 +154,14 @@ function optionFinder(field: Field, aliases: Readonly<Record<string, Id>>) {
 }
 
 type Kind = 'total' | 'dated_total' | 'title' | 'voided' | 'opening' | 'movement';
+/** Lo que separa el pie de nuestro Excel: lo que entra y sale, lo que cambia de cuenta, los saldos iniciales y lo programado. */
+type Bucket = 'flow' | 'transfer' | 'opening' | 'scheduled';
+const OWN_TOTALS: Readonly<Record<string, Bucket>> = { 'total transferencias': 'transfer', 'total saldos iniciales': 'opening', 'total programado': 'scheduled' };
 /** Una fila a la primera pasada: qué es y lo que dice. */
 interface Scanned {
   kind: Kind;
+  /** El texto con el que se presenta: «total», «venta de hielo»… */
+  label: string;
   dateCell: Cell;
   date: IsoDate | null;
   /** `column`: cuál de las columnas de monto lo trae. */
@@ -198,14 +205,16 @@ export async function readTable(raw: RawTable, mapping: ColumnMapping, ctx: Read
   const unknownAccounts = new Map<string, ReadRows['unknownAccounts'][number]>();
   const statedTotals: StatedTotal[] = [];
   const headerText = raw.headers.map(normHeader).filter((x) => x !== '').join('|');
+  const typeColumn = amount.mode === 'with_type' ? amount.typeColumn : raw.headers.findIndex((h) => headerKind(normHeader(h)) === 'type');
   const partColumn = raw.headers.findIndex((h) => normHeader(h) === 'parte');
-  const parts = new Set<number>();
+  const parts = new Map<number, string>();
   const rows: ImportPreviewRow[] = [];
   // Lo que suman las filas leídas: en total, desde el último subtotal y sin saldos iniciales ni otras monedas.
   const zero = (): Sums => ({ columns: amountColumns.map(() => 0), in: 0, out: 0 });
   const all = zero();
   let block = zero();
   const moved = zero();
+  const buckets: Record<Bucket, Sums> = { flow: zero(), transfer: zero(), opening: zero(), scheduled: zero() };
   /** Transferencias a la espera de su otro lado, por cuentas y monto. */
   const waiting = new Map<string, Array<{ side: Direction; date: IsoDate }>>();
   let above: IsoDate | null = null;
@@ -246,8 +255,8 @@ export async function readTable(raw: RawTable, mapping: ColumnMapping, ctx: Read
     const money = moneyOf(row);
     const firstText = written.find((c): c is string => typeof c === 'string' && /\p{L}/u.test(c)) ?? '';
     const description = 'fixed' in mapping.description ? mapping.description.fixed.trim() : textAt(row, mapping.description.column);
-    const is = (kind: Kind): Scanned => ({ kind, dateCell, date, money, description });
     const label = normalizeSearch(date === null ? firstText : description || firstText);
+    const is = (kind: Kind): Scanned => ({ kind, label, dateCell, date, money, description });
     if (isBalanceLabel(label)) return is('total');
     if (date === null) {
       // «Total», un título en medio, la cabecera repetida en cada página: hablan de la tabla, no son un movimiento.
@@ -256,7 +265,7 @@ export async function readTable(raw: RawTable, mapping: ColumnMapping, ctx: Read
     }
     if (mapping.status !== undefined && /^(?:anulad|cancelad|void)/.test(normalizeSearch(textAt(row, mapping.status.column)))) return is('voided');
     if (date !== null && DATED_TOTAL_RE.test(label)) return is('dated_total');
-    return is(OPENING_RE.test(normalizeSearch(description)) ? 'opening' : 'movement');
+    return is(OPENING_RE.test(normalizeSearch(description)) || normalizeSearch(textAt(row, typeColumn)) === 'saldo inicial' ? 'opening' : 'movement');
   };
   const scanned = raw.rows.map(scan);
 
@@ -293,7 +302,7 @@ export async function readTable(raw: RawTable, mapping: ColumnMapping, ctx: Read
   };
 
   /** Un total del archivo frente a lo que tiene encima. null: no trae cifra. */
-  const compare = (row: readonly Cell[], index: number): (StatedTotal & { good: boolean }) | null => {
+  const compare = (row: readonly Cell[], index: number, label: string): (StatedTotal & { good: boolean }) | null => {
     const stated = amountColumns.map((c) => {
       const r = parseAmount(at(row, c));
       return r.ok ? Math.abs(r.value) : null;
@@ -303,8 +312,11 @@ export async function readTable(raw: RawTable, mapping: ColumnMapping, ctx: Read
     const net = (s: Sums) => Math.abs(s.in - s.out);
     // Lo que suma cada columna, o el neto si solo trae una cifra.
     const fits = (s: Sums) => stated.every((v, i) => v === null || v === Math.abs(s.columns[i]!)) || (given.length === 1 && given[0] === net(s));
-    const good = fits(block) || fits(all) || fits(moved);
-    const sumOf = (i: number) => (amountColumns.length === 1 ? net(all) : Math.abs(all.columns[i]!));
+    // Nuestro pie suma cada cosa en su renglón; el de otro archivo, lo que tenga encima.
+    const own = OWN_TOTALS[label];
+    const good = fits(buckets[own ?? 'flow']) || fits(block) || fits(all) || fits(moved);
+    const base = own === undefined ? all : buckets[own];
+    const sumOf = (i: number) => (amountColumns.length === 1 ? net(base) : Math.abs(base.columns[i]!));
     const worst = Math.max(0, stated.findIndex((v, i) => v !== null && v !== sumOf(i)));
     const statedMinor = stated[worst] ?? 0;
     return { index, statedMinor, sumMinor: good ? statedMinor : sumOf(worst), good };
@@ -318,7 +330,7 @@ export async function readTable(raw: RawTable, mapping: ColumnMapping, ctx: Read
     // La fecha de arriba es la de la última fila que trae una, también si no entra.
     if (s.date !== null) above = s.date;
     if (s.kind === 'total' || s.kind === 'dated_total') {
-      const total = compare(row, index);
+      const total = compare(row, index, s.label);
       // Con fecha y sin cuadrar, es un movimiento que se llama así.
       if (s.kind === 'total' || total === null || total.good) {
         if (total !== null) {
@@ -364,6 +376,14 @@ export async function readTable(raw: RawTable, mapping: ColumnMapping, ctx: Read
       side = found.side;
       amountMinor = Math.abs(money.written.value);
       if (!found.sure) issues.add('unclear_kind');
+      // Se suma lo escrito, también el otro lado de una transferencia, que no entra.
+      const bucket: Bucket = /^programad/.test(normalizeSearch(textAt(row, mapping.status?.column))) ? 'scheduled'
+        : s.kind === 'opening' ? 'opening'
+        : textAt(row, mapping.counterpart?.column) !== '' || TRANSFER_TYPE_VALUES.has(normalizeSearch(textAt(row, typeColumn))) ? 'transfer' : 'flow';
+      for (const sum of issues.has('foreign_currency') ? [all, block] : [all, block, buckets[bucket], ...(s.kind === 'opening' ? [] : [moved])]) {
+        sum[side] = clamp(sum[side] + amountMinor);
+        sum.columns[money.column] = clamp(sum.columns[money.column]! + money.written.value);
+      }
     }
 
     const other = accountAt(row, mapping.counterpart?.column, issues);
@@ -382,12 +402,6 @@ export async function readTable(raw: RawTable, mapping: ColumnMapping, ctx: Read
 
     const notes = mapping.notes === undefined ? '' : cellToText(at(row, mapping.notes.column)).trim();
     if (description === '') issues.add('description_required');
-    if (side !== null && typeof money === 'object') {
-      for (const sum of s.kind === 'opening' || issues.has('foreign_currency') ? [all, block] : [all, block, moved]) {
-        sum[side] = clamp(sum[side] + amountMinor);
-        sum.columns[money.column] = clamp(sum.columns[money.column]! + money.written.value);
-      }
-    }
     const done = finishRow({
       ...base,
       transfer,
@@ -433,12 +447,14 @@ export async function readTable(raw: RawTable, mapping: ColumnMapping, ctx: Read
     }
   };
 
+  const openings = new Set(scanned.flatMap((s, i) => (s?.kind === 'opening' ? [i] : [])));
   for (const [index, row] of raw.rows.entries()) {
     rows.push(readRow(row, index));
-    if (partColumn >= 0 && /^\d+ de \d+$/.test(textAt(row, partColumn))) parts.add(index);
+    const part = textAt(row, partColumn);
+    if (partColumn >= 0 && /^\d+ de \d+$/.test(part)) parts.set(index, part);
     await pace('read', index + 1, raw.rows.length);
   }
-  return { rows, newOptions: [...newOptions.values()], unknownAccounts: [...unknownAccounts.values()], statedTotals, resolved: { dateFormat, amountLocale }, parts };
+  return { rows, newOptions: [...newOptions.values()], unknownAccounts: [...unknownAccounts.values()], statedTotals, resolved: { dateFormat, amountLocale }, parts, openings };
 }
 
 // ── Casar las columnas ───────────────────────────────────────────────────────────────

@@ -1585,6 +1585,8 @@ export type BackupTable = 'workspaces' | 'accounts' | 'batches' | 'fields' | 'fi
 
 **Entró o salió, al traer.** Lo decide `directionOf` (`core/importing/direction.ts`), que dice además si es seguro; lo dudoso sale con `unclear_kind`. El signo normal de una columna Débito o Crédito es el de la mayoría de sus movimientos. La moneda declarada (columna, monto, cabecera o archivo del banco) distinta de la del libro deja la fila fuera (`foreign_currency`). La vista previa lleva `taxDefaults`: la revisión recalcula `filled.taxIds` al corregir y `commit` guarda solo eso.
 
+**Totales del archivo.** Un «Total» se compara con lo que tiene encima o con lo que entra y sale de verdad. «Total transferencias», «Total saldos iniciales» y «Total programado», los renglones de nuestro pie, con lo de su tipo (columnas Tipo, Contrapartida y Estado).
+
 **Saldo inicial anulado y vuelto a traer.** Una cuenta solo tiene uno y `batch_id` no cambia, así que `commit` revive el anulado, lo apunta en `meta.adopted` del lote nuevo y en `meta.released` del que lo tenía. Las filas de un lote son siempre `batchRowsSql` (`core/sql/filter.ts`), nunca `batch_id` a secas.
 
 **Hojas con fórmulas (0.2).** `Sheet.rows` lleva siempre el valor; `formulas` dice qué celdas son fórmula en Excel y `footer` son filas de totales que el CSV no escribe. En Movimientos, «Total» es solo entradas y salidas; transferencias, saldos iniciales y lo programado van en renglones propios. `sheetsToXlsxBlob` guarda la fórmula con su resultado al lado, porque la vista previa de un teléfono no calcula. `ExportSource.sheets(formato)`: para CSV se da una sola tabla cuando la pantalla es una lista.

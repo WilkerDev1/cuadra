@@ -235,7 +235,7 @@ export function createImportCsvService(deps: CoreDeps): ImportCsvService {
     const read = source.kind === 'table' ? await readTable(source.raw, source.mapping, ctx, pace) : await readPasted(source.text, ctx.records, ctx, pace);
     const { rows } = read;
     capVolume(rows);
-    markOpenings(rows, ctx.openings);
+    markOpenings(rows, read.openings, ctx.openings);
     await markDuplicates(workspaceId, rows, earlier?.rows ?? new Map(), read.parts, pace);
     matchRows(rows, upcoming);
     await propose(rows, ctx, pace);
@@ -272,10 +272,10 @@ export function createImportCsvService(deps: CoreDeps): ImportCsvService {
    * Una fila «Saldo anterior» no es una entrada. Si la cuenta ya tiene saldo inicial se salta (no se cuenta dos veces); si
    * no, la primera entra como saldo inicial.
    */
-  function markOpenings(rows: ImportPreviewRow[], known: ReadonlyMap<Id, IsoDate>): void {
+  function markOpenings(rows: ImportPreviewRow[], stated: ReadonlySet<number>, known: ReadonlyMap<Id, IsoDate>): void {
     const taken = new Set<Id>(known.keys());
     for (const r of rows) {
-      if (r.draft === null || !OPENING_RE.test(normalizeSearch(r.draft.description))) continue;
+      if (r.draft === null || !(stated.has(r.index) || OPENING_RE.test(normalizeSearch(r.draft.description)))) continue;
       const { accountId, description } = r.draft;
       r.status = 'opening_suspect';
       r.issues = r.issues.filter((i) => i !== 'before_opening');
@@ -288,7 +288,7 @@ export function createImportCsvService(deps: CoreDeps): ImportCsvService {
   }
 
   /** Lo que ya está en el libro: porque es el mismo archivo, porque es idéntico o porque se parece (core/duplicates.ts). */
-  async function markDuplicates(workspaceId: Id, rows: readonly ImportPreviewRow[], before: ReadonlyMap<number, { id: Id; seq: number; date: IsoDate }>, partRows: ReadonlySet<number>, pace: Pace): Promise<void> {
+  async function markDuplicates(workspaceId: Id, rows: readonly ImportPreviewRow[], before: ReadonlyMap<number, { id: Id; seq: number; date: IsoDate }>, partRows: ReadonlyMap<number, string>, pace: Pace): Promise<void> {
     const isRepeated = (r: ImportPreviewRow, t: { id: Id; seq: number; date: IsoDate }) => {
       // La que dice un saldo que la cuenta ya tiene sigue siendo eso: nunca entra como movimiento.
       const status = r.status === 'opening_suspect' && r.opening === null ? r.status : 'duplicate';
@@ -347,12 +347,14 @@ export function createImportCsvService(deps: CoreDeps): ImportCsvService {
     for (const r of candidates) {
       const key = rowKey(r);
       const match = matches.get(r);
+      // Dos partes iguales de una compra dividida son dos.
+      const own = `${key}|${partRows.get(r.index) ?? ''}`;
       if (match !== undefined) isRepeated(r, { id: match.id, seq: Number(match.seq), date: match.date });
-      else if (seen.has(key)) {
+      else if (seen.has(own)) {
         r.issues.push('duplicate_in_file');
         if (r.status === 'ok') r.status = 'warning';
       } else if (r.transfer === null) unseen.push(r);
-      seen.add(key);
+      seen.add(own);
     }
     // Lo que no es idéntico: la misma regla que al anotar.
     const near = await matchExisting(

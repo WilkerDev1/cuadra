@@ -320,6 +320,52 @@ describe('lo que sale de Cuadra vuelve a entrar', () => {
     expect((await read(both)).rows.map((r) => r.status)).toEqual(['duplicate', 'ok', 'ok']);
   });
 
+  it('el Excel de Movimientos vuelve sin un solo aviso: cada renglón del pie suma lo suyo', async () => {
+    const T = h.cuadra.transactions;
+    const category = (name: string): FieldValues => ({ [cat.id]: { type: 'list', optionId: cat.options[name]! } });
+    const opening = (await T.setOpening(cash, { amountMinor: 100_000, direction: 'in', date: '2026-05-01' })).value.id;
+    await T.update(opening, { description: 'Fondo de la caja' });
+    await T.create({ accountId: cash, kind: 'income', amountMinor: 10_000, date: '2026-06-01', description: 'Venta', values: category('Ventas') });
+    await T.create({ accountId: cash, kind: 'expense', amountMinor: 3_000, date: '2026-06-02', description: 'Hielo', values: category('Mercancía') });
+    await T.createTransfer({ fromAccountId: cash, toAccountId: bank, amountMinor: 5_000, date: '2026-06-03', description: 'Depósito' });
+    const bought = (await T.create({ accountId: cash, kind: 'expense', amountMinor: 4_000, date: '2026-06-04', description: 'Súper' })).value.id;
+    await T.split(bought, { parts: [{ amountMinor: 2_000 }, { amountMinor: 2_000 }] });
+    await T.void((await T.create({ accountId: cash, kind: 'expense', amountMinor: 700, date: '2026-06-05', description: 'Error' })).value.id);
+    await T.create({ accountId: cash, kind: 'expense', amountMinor: 1_500, date: '2026-06-20', description: 'Alquiler' });
+
+    const { transactionsToSheet } = await import('../export/tabular');
+    const { sheetsToXlsxBlob } = await import('../../app/data/sheets');
+    const rows = (await h.cuadra.queries.listTransactions(ws, { filter: { status: 'all' } })).items;
+    const sheet = transactionsToSheet(rows, await h.cuadra.fields.list(ws), { accounts: await h.cuadra.accounts.list(ws), currency: { code: 'DOP', minorDigits: 2 }, today: '2026-06-15' });
+    const book = await sheetsToXlsxBlob([sheet], (await import('write-excel-file/universal')).default as never);
+    const raw = imp().fromRows((await (await import('read-excel-file/universal')).default(book))[0]!.data as never);
+
+    const here = await read(raw);
+    expect(here).toMatchObject({ statedTotals: 4, wrongTotals: [] });
+    expect(here.rows.filter((r) => !r.skipByDefault && r.status !== 'ignored')).toEqual([]);
+
+    const other = await seedWorkspace(h);
+    const caja = await seedAccount(h, other, { name: 'Caja' });
+    const banco = await seedAccount(h, other, { name: 'Banco' });
+    await seedField(h, other, { key: 'categoria', type: 'list', role: 'category', options: ['Ventas', 'Mercancía'] });
+    const mapping = imp().suggestMapping(raw, await h.cuadra.fields.list(other)) as ColumnMapping;
+    const p = await imp().preview(other, caja, raw, mapping);
+    expect(p).toMatchObject({ statedTotals: 4, wrongTotals: [] });
+    expect(p.rows.filter((r) => r.status !== 'ignored').flatMap((r) => r.issues)).toEqual([]);
+    const done = await imp().commit(other, caja, p, { include: p.rows.filter((r) => !r.skipByDefault).map((r) => r.index), fileName: 'libro.xlsx', mapping });
+    expect(done.value.check).toMatchObject({ matches: true, book: { inMinor: 10_000, outMinor: 8_500, transferMinor: 5_000, openingMinor: 100_000 } });
+    const balances = (ids: Id[]) => Promise.all(ids.map((id) => balanceOf(h.driver, id)));
+    expect(await balances([caja, banco])).toEqual(await balances([cash, bank]));
+  });
+
+  it('un renglón de total que no suma lo de su tipo sigue avisando', async () => {
+    const p = await read(imp().parse([
+      'Fecha,Tipo,Concepto,Entrada,Salida,Estado', '01/06/2026,Entrada,Venta,100,,Activo', '02/06/2026,Transferencia,Depósito,,50,Activo',
+      '20/06/2026,Salida,Alquiler,,30,Programado', ',,Total,100,0,', ',,Total transferencias,,60,', ',,Total programado,,30,',
+    ].join('\n')));
+    expect(p.wrongTotals).toEqual([{ index: 4, statedMinor: 6_000, sumMinor: 5_000 }]);
+  });
+
   it('con sus transferencias, sin las anuladas y sin repetir nada', async () => {
     const T = h.cuadra.transactions;
     await T.create({ accountId: cash, kind: 'income', amountMinor: 10_000, date: '2026-06-01', description: 'Venta', values: { [cat.id]: { type: 'list', optionId: cat.options['Ventas']! } } });

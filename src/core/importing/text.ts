@@ -60,7 +60,7 @@ export async function readPasted(text: string, accounts: readonly Account[], ctx
     }
     await pace('read', i + 1, chunks.length);
   }
-  return { rows, newOptions: [], unknownAccounts: [], statedTotals: [], resolved: { dateFormat: 'dd/MM/yyyy', amountLocale: 'es-DO' }, parts: new Set() };
+  return { rows, newOptions: [], unknownAccounts: [], statedTotals: [], resolved: { dateFormat: 'dd/MM/yyyy', amountLocale: 'es-DO' }, parts: new Map(), openings: new Set() };
 }
 
 /** ¿Se escribió la categoría con su nombre delante («categoría: …»)? Entonces es lo que la persona dijo. */
