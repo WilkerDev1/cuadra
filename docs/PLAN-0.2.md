@@ -45,9 +45,21 @@ Vocabulario de interfaz: **Por venir** (la sección), **Fijo** (movimiento que s
 
 «pagué 1,500 de luz ayer con Banco» → borrador de salida con monto, fecha, cuenta y categoría. Determinista, en español, sin red. Sirve para: escribir una línea, pegar varias (van a la tabla de captura), recibir texto compartido desde otra app en Android (`share_target`) y pegar lo que ordenó una IA con un prompt que la app deja copiar. **Nunca guarda sin que la persona confirme.**
 
-## 5. Movimiento
+## 5. Diseño: Material 3 Expressive con la voz de Cuadra
 
-El movimiento explica qué cambió. Reglas: solo `transform`, `opacity` y `clip-path`; nunca retrasa la captura; interrumpible; con movimiento reducido todo pasa a fundido. Momentos con firma: el sello de cuadre, la doble raya, el tachado con sello ANULADO, la cifra que rueda y el resaltador que se traza.
+La interfaz adopta los fundamentos de **Material 3 Expressive** (roles de color tonales, escala de formas, tipografía con énfasis, movimiento por resortes, componentes grandes y amables). No es una copia de una app de Google: se conserva lo que hace a Cuadra reconocible (bosque y lima, el resaltador bajo la cifra que importa, la doble raya, el sello de cuadre).
+
+**Vara de medir.** Alguien que nunca vio la pantalla dice en tres segundos qué es, qué cifra importa y qué puede hacer. Si no, la pantalla está mal.
+
+- **Una jerarquía por pantalla:** una cifra o un objeto protagonista, una acción principal. El resto se subordina o se va.
+- **Sin texto de relleno.** Nada de subtítulos que repiten el título, párrafos explicativos, ayudas permanentes, etiquetas sobre etiquetas ni rótulos decorativos. Si algo necesita explicación, primero se rediseña. Solo se escribe lo que evita un error o informa de una consecuencia.
+- **Agrupar con forma y tono, no con líneas ni cajas dentro de cajas.** Contenedores tonales, listas segmentadas (esquinas grandes por fuera, pequeñas por dentro), aire.
+- **Un componente por función en toda la app.** Elegir entre 2 a 5 opciones, filtrar, confirmar, editar un monto o elegir fecha se hace siempre igual.
+- **Color con significado:** primario para la acción, contenedores tonales para agrupar, y entrada, salida, transferencia y aviso siempre acompañados de signo, icono o texto.
+- **Movimiento por resortes** que explica qué cambió: la forma cede al pulsar, el contenedor se transforma en su detalle, la cifra rueda, el resaltador se traza, el sello se estampa. Solo `transform`, `opacity` y `clip-path`; interrumpible; nunca retrasa la captura; con movimiento reducido, fundido.
+- **Accesibilidad como requisito:** WCAG 2.2 AA, 48 px táctiles, teclado completo, lector de pantalla, texto del sistema al 200 %, colores forzados.
+- **Navegación corta.** Hasta cinco destinos en móvil y siete en escritorio, siempre con etiqueta. Todo lo demás, a dos toques. Mapa: **Inicio** · **Movimientos** (con lotes y captura en tabla dentro) · **Por venir** (agenda, fijos, deudas) · **Análisis** (resumen e informes) · **Cuentas** · **Control** (señales, cierres, arqueo, verificación, historial) · **Ajustes** (campos, plantillas, importar, respaldo, seguridad, apariencia).
+- **El sitio web usa los mismos tokens.** App y sitio se reconocen como la misma cosa.
 
 ## 6. Plataformas
 
