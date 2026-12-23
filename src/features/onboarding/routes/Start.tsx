@@ -6,15 +6,14 @@ import { errorMessage } from '../../../app/data/errorMessage';
 import { useWorkspaces } from '../../../app/data/hooks';
 import { homeCardsForPlan } from '../../../app/registry/hooks';
 import { useUiStore } from '../../../app/state/uiStore';
-import {
-  BUSINESS_SELLS, BUSINESS_TASKS, INCOME_SOURCES, PAY_CADENCES, planFromProfile, profilesOf, SPENDING_AREAS, systemClock, type Id, type Profile, type Purpose,
-} from '../../../core';
+import { planFromProfile, profilesOf, systemClock, type Id, type Profile, type Purpose } from '../../../core';
 import { useT } from '../../../i18n';
-import { Banner, Button, ButtonGroup, ChoiceTiles, Field, IconButton, Input, prefersReducedMotion, type TileOption } from '../../../ui';
+import { Banner, Button, ChoiceTiles, Field, IconButton, Input, prefersReducedMotion } from '../../../ui';
 import { DemoRun, type DemoState } from '../components/DemoRun';
 import { Notebook } from '../components/Notebook';
+import { Helpers, Income, Sells, Spending, Tasks, useTiles } from '../components/Questions';
 import { answersAt, currencyFor, freeName, nextOf, NO_ANSWERS, pathOf, stepOf, type Step } from '../flow';
-import { ALONE_ICON, HELPERS_ICON, INCOME_ICON, PURPOSE_ICON, SELLS_ICON, SPENDING_ICON, TASK_ICON } from '../icons';
+import { PURPOSE_ICON } from '../icons';
 import { notebookOf } from '../notebook';
 import { useAnswers } from '../store';
 import '../onboarding.css';
@@ -30,6 +29,7 @@ export function Component() {
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const answers = useAnswers();
+  const tiles = useTiles();
   const spaces = useWorkspaces({ includeArchived: true });
   const [currency] = useState(() => currencyFor(navigator.languages));
   const [failed, setFailed] = useState<string | null>(null);
@@ -137,19 +137,8 @@ export function Component() {
   const writing = purpose === null || step === 'para' || step === 'excel' || step === 'cliente' ? null : profilesOf(answersAt(purpose, answers))[businessStep && purpose === 'both' ? 1 : 0]!;
   const content = writing === null ? null : notebookOf(writing, cuadra.templates.list());
 
-  const tiles = <V extends string>(values: readonly V[], icons: Record<V, TileOption<V>['icon']>, prefix: string): TileOption<V>[] => values.map((value) => ({ value, icon: icons[value], label: t(`${prefix}.${value}`) }));
-
-  const { personal, business } = answers;
-  const helpers = (
-    <ChoiceTiles
-      labelledBy={QUESTION}
-      layout="row"
-      options={[{ value: 'alone', icon: ALONE_ICON, label: t('onboarding.helpers.alone') }, { value: 'team', icon: HELPERS_ICON, label: t('onboarding.helpers.team') }]}
-      value={business.helpers === null ? null : business.helpers ? 'team' : 'alone'}
-      onChange={(v) => answers.setBusiness({ helpers: v === 'team' })}
-    />
-  );
-  const does = <ChoiceTiles multiple labelledBy={QUESTION} layout="row" options={tiles(BUSINESS_TASKS, TASK_ICON, 'onboarding.does')} value={business.does ?? []} onChange={(v) => answers.setBusiness({ does: v })} />;
+  const personal = { labelledBy: QUESTION, value: answers.personal, onChange: answers.setPersonal };
+  const business = { labelledBy: QUESTION, value: answers.business, onChange: answers.setBusiness };
 
   let body: ReactNode;
   switch (step) {
@@ -170,47 +159,28 @@ export function Component() {
         </>
       );
       break;
-    case 'ingresos': {
-      const salary = personal.income?.includes('salary') ?? false;
-      const [first, ...rest] = tiles(INCOME_SOURCES, INCOME_ICON, 'onboarding.income');
-      const set = (income: NonNullable<typeof personal.income>) => answers.setPersonal({ income, payEvery: income.includes('salary') ? (personal.payEvery ?? 'half_month') : null });
-      body = (
-        <>
-          <ChoiceTiles multiple labelledBy={QUESTION} layout="row" options={[{ ...first!, wide: true }]} value={personal.income ?? []} onChange={set} />
-          {salary ? (
-            <ButtonGroup
-              fullWidth
-              className="start__cadence"
-              label={t('onboarding.payEvery')}
-              options={PAY_CADENCES.map((value) => ({ value, label: t(`onboarding.every.${value}`) }))}
-              value={personal.payEvery ?? 'half_month'}
-              onChange={(payEvery) => answers.setPersonal({ payEvery })}
-            />
-          ) : null}
-          <ChoiceTiles multiple columns={3} labelledBy={QUESTION} options={rest} value={personal.income ?? []} onChange={set} />
-        </>
-      );
+    case 'ingresos':
+      body = <Income {...personal} />;
       break;
-    }
     case 'gastos':
-      body = <ChoiceTiles multiple columns={3} labelledBy={QUESTION} options={tiles(SPENDING_AREAS, SPENDING_ICON, 'onboarding.spending')} value={personal.spending ?? []} onChange={(spending) => answers.setPersonal({ spending })} />;
+      body = <Spending {...personal} />;
       break;
     case 'negocio':
       body = (
         <>
-          {helpers}
-          <ChoiceTiles columns={3} labelledBy={QUESTION} options={tiles(BUSINESS_SELLS, SELLS_ICON, 'onboarding.sells')} value={business.sells} onChange={(sells) => answers.setBusiness({ sells })} />
+          <Helpers {...business} />
+          <Sells {...business} />
         </>
       );
       break;
     case 'tareas':
-      body = does;
+      body = <Tasks {...business} />;
       break;
     case 'ambos':
       body = (
         <>
-          {helpers}
-          {does}
+          <Helpers {...business} />
+          <Tasks {...business} />
         </>
       );
       break;

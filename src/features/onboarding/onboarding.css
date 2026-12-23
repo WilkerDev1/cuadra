@@ -146,3 +146,10 @@
 /* ---------- Lo que queda por poner, en Inicio ---------- */
 .setup { display: grid; gap: var(--s-3); }
 .setup__ask { font: var(--type-label-lg-em); color: var(--c-primary); }
+
+/* ---------- Para qué lo uso (Ajustes) ---------- */
+.use { display: grid; gap: var(--s-6); max-inline-size: 40rem; }
+.use__q { display: grid; gap: var(--s-2); }
+.use__q > h2 { margin-block-end: var(--s-1); }
+.use__save { position: sticky; inset-block-end: 0; padding-block: var(--s-3); background: var(--page); }
+.use__save > * { inline-size: 100%; }
