@@ -676,7 +676,7 @@ export {
   type SpendingArea,
   type StartAnswers,
 } from './profile';
-export type { ProfileService, SetupTask } from './services/profile';
+export type { ProfileChangeOptions, ProfileService, SetupTask } from './services/profile';
 export { COMMON_SERVICES, matchService, type Service, type ServiceKind } from './service-catalog';
 export type { SubscriptionsOverview, SubscriptionStatus, SubscriptionView } from './services/subscriptions';
 export { isKnownGroup, type KnownGroup, type SmallGroup } from './small-spend';

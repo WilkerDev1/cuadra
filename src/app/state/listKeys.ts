@@ -49,8 +49,9 @@ export function resolveListKey(e: ListKeyInput, ctx: ListKeyContext): ListComman
 }
 
 /** La lista que hay en pantalla: qué teclas atiende (hoja «?») y cuáles son suyas antes que del marco. */
+export type ShownList = Omit<ListKeyContext, 'aimed' | 'singleKey'>;
 interface ListKeysState {
-  shown: Omit<ListKeyContext, 'aimed' | 'singleKey'> | null;
+  shown: ShownList | null;
   /** ¿Esta letra es ahora de la lista? Con una fila enfocada, `P` es Persona y no «Escribir o pegar». */
   claims: (key: string) => boolean;
 }

@@ -1,6 +1,7 @@
 // Campos dinámicos del formulario (los cinco tipos) desde `useFormSchema`. Las listas buscan y crean en el sitio.
 import { OptionPicker } from '../../../app/data/pickers';
 import type { Field as FieldDef, FieldOption, FieldValue, FieldValues, Id } from '../../../core';
+import { useT } from '../../../i18n';
 import { Field, FieldInput } from '../../../ui';
 import type { EntryKind } from '../logic/entry';
 
@@ -13,19 +14,23 @@ export interface FieldsPanelProps {
   kind: EntryKind | null;
   /** Campos que no se pintan aquí (p. ej. la categoría, que ya va en chips). */
   exclude?: ReadonlySet<Id>;
+  /** Campos que faltan, exigidos por el espacio. */
+  missing?: ReadonlySet<Id>;
 }
 
-export function FieldsPanel({ fields, values, onChange, today, kind, exclude }: FieldsPanelProps) {
+export function FieldsPanel({ fields, values, onChange, today, kind, exclude, missing }: FieldsPanelProps) {
+  const t = useT('capture');
   const shown = fields.filter((f) => f.active && exclude?.has(f.id) !== true);
   if (shown.length === 0) return null;
   return (
     <div className="cap-fields">
       {shown.map((f) => {
         const value = values[f.id];
+        const error = missing?.has(f.id) === true ? { error: t('fields.missing') } : {};
         return (
           <div key={f.id} data-part={`field:${f.id}`}>
             {f.type === 'list' ? (
-              <Field label={f.label}>
+              <Field label={f.label} {...error}>
                 <OptionPicker
                   field={f}
                   {...(kind === null ? {} : { kinds: [kind] })}
@@ -35,7 +40,7 @@ export function FieldsPanel({ fields, values, onChange, today, kind, exclude }: 
                 />
               </Field>
             ) : (
-              <FieldInput field={f} value={value} onChange={(v) => onChange(f.id, v)} today={today} />
+              <FieldInput field={f} value={value} onChange={(v) => onChange(f.id, v)} today={today} {...error} />
             )}
           </div>
         );

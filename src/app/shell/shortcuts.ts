@@ -3,15 +3,8 @@
 // Ctrl/⌘+K funciona siempre. Las de filas (`j` `k` `x` `c`…) las atiende `useListKeys`, no el shell.
 import { findNavByGoKey, findQuickActionByShortcut } from '../registry/select';
 import type { NavEntry, QuickAction } from '../registry/types';
-import type { ListActionKey } from '../state/listKeys';
 
 export { isTypingTarget, type TypingTargetLike } from '../state/typing';
-
-interface ListKeys {
-  marks: boolean;
-  edits: boolean;
-  actions: ReadonlySet<ListActionKey>;
-}
 
 export interface KeyInput {
   key: string;
@@ -34,8 +27,6 @@ export type ShortcutAction =
   | { type: 'go'; entry: NavEntry };
 
 export interface ShortcutContext {
-  /** Lo que atiende la lista que hay en pantalla (`useListKeys`): sus filas en la hoja «?». */
-  list?: ListKeys | null;
   quickActions: readonly QuickAction[];
   goEntries: readonly NavEntry[];
   /**
@@ -100,29 +91,4 @@ export function resolveShortcut(
   return none(cleared);
 }
 
-/** Lista para la hoja de atajos («?»): cada fila es una combinación y su etiqueta (clave i18n). */
-export interface ShortcutHelpRow {
-  keys: string[];
-  labelKey: string;
-}
-
-export function buildShortcutHelp(ctx: ShortcutContext): ShortcutHelpRow[] {
-  const rows: ShortcutHelpRow[] = [
-    { keys: ['Ctrl', 'K'], labelKey: 'common.shortcuts.palette' },
-    { keys: ['/'], labelKey: 'common.shortcuts.search' },
-    { keys: ['N'], labelKey: 'common.shortcuts.new' },
-  ];
-  for (const action of ctx.quickActions) {
-    if (action.shortcut !== undefined) rows.push({ keys: [action.shortcut.toUpperCase()], labelKey: action.labelKey });
-  }
-  for (const entry of ctx.goEntries) {
-    if (entry.goKey !== undefined) rows.push({ keys: ['G', entry.goKey.toUpperCase()], labelKey: entry.labelKey });
-  }
-  if (ctx.list != null) {
-    rows.push({ keys: ['J'], labelKey: 'common.shortcuts.rowDown' }, { keys: ['K'], labelKey: 'common.shortcuts.rowUp' });
-    if (ctx.list.marks) rows.push({ keys: ['X'], labelKey: 'common.shortcuts.mark' }, { keys: ['Ctrl', 'A'], labelKey: 'common.shortcuts.markAll' });
-    for (const key of ctx.list.actions) rows.push({ keys: [key.toUpperCase()], labelKey: `common.shortcuts.row.${key}` });
-  }
-  rows.push({ keys: ['?'], labelKey: 'common.shortcuts.help' });
-  return rows;
-}
+export { buildShortcutHelp, type ShortcutHelpRow } from '../settings/shortcutRows';

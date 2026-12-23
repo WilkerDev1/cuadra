@@ -37,8 +37,9 @@ export const supports = {
   viewTransition: () => hasWindow && 'startViewTransition' in document,
 };
 
+/** Lo pide el sistema o «Menos movimiento» en Ajustes. */
 export function prefersReducedMotion(): boolean {
-  return hasWindow && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  return hasWindow && (document.documentElement.dataset.motion === 'less' || window.matchMedia('(prefers-reduced-motion: reduce)').matches);
 }
 
 let displayTransition: boolean | undefined;

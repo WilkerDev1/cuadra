@@ -88,7 +88,7 @@ export function Component() {
         const free = freeName(name, names);
         names.push(free);
         const plan = planFromProfile(profile);
-        const space = await cuadra.profile.start({ profile, name: free, currency, homeCards: homeCardsForPlan(['setup', ...plan.home], plan.modules) });
+        const space = await cuadra.profile.start({ profile, name: free, currency, homeCards: homeCardsForPlan(plan) });
         first ??= space.value.id;
       }
       if (first !== null && alive.current) {

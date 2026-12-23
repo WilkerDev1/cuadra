@@ -1,9 +1,10 @@
 // «Hasta que cobres»: la cifra de Inicio en un espacio personal. Sin un ingreso fijo anotado no hay fecha y se enseña el saldo.
 import { ChevronRight } from 'lucide-react';
 import { Link } from 'react-router';
-import { useCurrency, useMoneyFormat, useWorkspace, useWorkspaceId } from '../../../app/data/hooks';
+import { useCurrency, useMoneyFormat, useWorkspaceId } from '../../../app/data/hooks';
 import { queryDefs } from '../../../app/data/queryDefs';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
+import { useHomeCards } from '../../../app/registry/hooks';
 import { useToday } from '../../../app/state/day';
 import type { Currency, Minor, PaydayView } from '../../../core';
 import { useT } from '../../../i18n';
@@ -13,14 +14,11 @@ import { AmountText } from '../../../ui';
 export type KnownPayday = PaydayView & { next: NonNullable<PaydayView['next']>; leftMinor: Minor; days: number };
 const known = (p: PaydayView): p is KnownPayday => p.next !== null && p.leftMinor !== null && p.days !== null;
 
-/** undefined mientras llega; null si no aplica (otro tipo de espacio, ningún ingreso fijo, o no se pudo leer). */
+/** undefined mientras llega; null si no toca (Inicio no lleva la tarjeta, ningún ingreso fijo, o no se pudo leer). */
 export function usePayday(): KnownPayday | null | undefined {
-  const workspaceId = useWorkspaceId();
-  const ws = useWorkspace(workspaceId).data;
-  const personal = ws?.templateId === 'personal';
-  const q = useCuadraQuery({ ...queryDefs.payday(workspaceId), enabled: personal });
-  if (ws !== undefined && !personal) return null;
-  if (q.isError) return null;
+  const on = useHomeCards().some((c) => c.id === 'payday');
+  const q = useCuadraQuery({ ...queryDefs.payday(useWorkspaceId()), enabled: on });
+  if (!on || q.isError) return null;
   if (q.data === undefined) return undefined;
   return known(q.data) ? q.data : null;
 }
@@ -56,12 +54,7 @@ export function PaydaySlab({ payday, balanceMinor, currency }: { payday: KnownPa
   );
 }
 
-export function PaydayCard() {
-  const payday = usePayday();
-  return payday === undefined || payday === null ? null : <Panel payday={payday} />;
-}
-
-function Panel({ payday }: { payday: KnownPayday }) {
+export function PaydayPanel({ payday }: { payday: KnownPayday }) {
   const t = useT();
   const currency = useCurrency();
   const w = useWords(payday);

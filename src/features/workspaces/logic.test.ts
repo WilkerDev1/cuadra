@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { WorkspaceSummary } from '../../core/types';
-import { checkEdit, filterAndSort, hasEditChanges, purgeNameMatches, resolveRoot, showsTools, splitWorkspaces, tintKeyOf } from './logic';
+import { filterAndSort, resolveRoot, showsTools, splitWorkspaces } from './logic';
 
 function ws(over: Partial<WorkspaceSummary> & { id: string; name: string }): WorkspaceSummary {
   return {
@@ -80,35 +80,5 @@ describe('lista', () => {
     expect(showsTools(1)).toEqual({ search: false, sort: false });
     expect(showsTools(3)).toEqual({ search: false, sort: true });
     expect(showsTools(6)).toEqual({ search: true, sort: true });
-  });
-});
-
-describe('tintas y edición', () => {
-  it('reconoce la tinta guardada', () => {
-    expect(tintKeyOf('tint-3')).toBe('tint-3');
-    expect(tintKeyOf('5')).toBe('tint-5');
-    expect(tintKeyOf('#ff0000')).toBeNull();
-    expect(tintKeyOf(null)).toBeNull();
-  });
-  it('exige nombre y lo recorta', () => {
-    expect(checkEdit({ name: '   ', color: null })).toEqual({ ok: false, reason: 'name_empty' });
-    expect(checkEdit({ name: '  Brisa ', color: 'tint-2' })).toEqual({ ok: true, name: 'Brisa', color: 'tint-2' });
-  });
-  it('detecta cambios', () => {
-    const w = { name: 'Brisa', color: 'tint-2' } as const;
-    expect(hasEditChanges(w, { name: 'Brisa ', color: 'tint-2' })).toBe(false);
-    expect(hasEditChanges(w, { name: 'Brisa', color: 'tint-4' })).toBe(true);
-    expect(hasEditChanges(w, { name: 'Brisa SRL', color: 'tint-2' })).toBe(true);
-    expect(hasEditChanges({ name: 'X', color: null }, { name: 'X', color: null })).toBe(false);
-  });
-});
-
-describe('purgeNameMatches', () => {
-  it('pide el nombre exacto (distingue mayúsculas y acentos)', () => {
-    expect(purgeNameMatches('Colmado La Esquina', 'Colmado La Esquina')).toBe(true);
-    expect(purgeNameMatches('Colmado La Esquina', ' Colmado La Esquina ')).toBe(true);
-    expect(purgeNameMatches('Colmado La Esquina', 'colmado la esquina')).toBe(false);
-    expect(purgeNameMatches('Ámbar', 'Ambar')).toBe(false);
-    expect(purgeNameMatches('Colmado', '')).toBe(false);
   });
 });

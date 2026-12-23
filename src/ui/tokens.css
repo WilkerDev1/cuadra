@@ -230,6 +230,23 @@
   }
 }
 
+/* ---------- Lo que se elige en Ajustes › Apariencia (src/app/state/prefs.ts) ----------
+   El tamaño es un tanto por ciento: se suma a la letra que la persona ya tenga puesta en su navegador o su teléfono. */
+[data-text="large"] { font-size: 112.5%; }
+[data-text="larger"] { font-size: 131.25%; }
+[data-density="compact"] { --row-h-dense: 2rem; }
+[data-density="roomy"] { --row-h-dense: 3.25rem; }
+/* «Color: el del espacio». Cuál es lo pone el marco (src/app/shell/useSpaceAccent.ts); mezclado con el del texto, se lee. */
+:root { --space-tint: var(--tint-1);  --space-tint-container: var(--tint-1-container); }
+[data-accent="space"] {
+  --c-primary: color-mix(in srgb, var(--space-tint) 80%, var(--c-on-surface));
+  --c-on-primary: var(--c-surface-container-lowest);
+  --c-primary-container: var(--space-tint-container);
+  --c-on-primary-container: var(--c-on-surface);
+  --c-secondary-container: var(--space-tint-container);
+  --c-on-secondary-container: var(--c-on-surface);
+}
+
 /* ---------- Movimiento: resortes espaciales (posición, tamaño, forma) y de efectos (color, opacidad) ----------
    Sin linear() queda la curva Bézier más parecida. Uso: `transition: translate var(--motion-spatial)`. */
 /* gen:inicio resortes */
