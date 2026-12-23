@@ -1,7 +1,6 @@
 // /e/:wsId/cierres — lo que falta antes de cerrar, cada cosa con su enlace, y los cierres anteriores.
 import { CalendarDays, CircleCheck, CircleDashed } from 'lucide-react';
 import { useRef, useState } from 'react';
-import { matchPath } from 'react-router';
 import { formatCode, type CloseStep, type IsoDate, type MonthClose, type PeriodClosing } from '../../../core';
 import { useCuadra } from '../../../app/data/CuadraProvider';
 import { obligationName, type Landing } from '../../../app/data/attention';
@@ -10,8 +9,8 @@ import { useAuth, useWorkspace, useWorkspaceId } from '../../../app/data/hooks';
 import { queryDefs } from '../../../app/data/queryDefs';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
-import { features } from '../../../app/registry/collect';
 import { useDestinations } from '../../../app/registry/hooks';
+import { hasScreen } from '../../../app/registry/entities';
 import { hrefOf, resolveTo } from '../../../app/registry/links';
 import { useGo } from '../../../app/registry/navigation';
 import { useToday } from '../../../app/state/day';
@@ -23,8 +22,6 @@ import '../closing.css';
 
 /** Lo que cambia algún paso: casi cualquier escritura del libro deja historial. */
 const TABLES = ['audit_log', 'transactions', 'questions', 'period_closings', 'signal_reviews', 'statements', 'cash_counts', 'schedules', 'filings', 'vouchers', 'voucher_links'] as const;
-
-const opens = (href: string) => features.some((f) => f.routes?.some((r) => r.scope === 'workspace' && matchPath(`/e/:wsId/${r.path}`, href.split('?')[0]!) !== null) === true);
 
 export function Component() {
   const t = useT();
@@ -123,7 +120,7 @@ function Now({ review, bounds, onDate, onClosed }: { review: MonthClose; bounds:
       </h2>
       <List label={t('closing.steps')}>
         {review.steps.map((s) => {
-          const to = stepHref(s, ws, landingOf, opens);
+          const to = stepHref(s, ws, landingOf, hasScreen);
           return (
             <ListItem
               key={s.key}

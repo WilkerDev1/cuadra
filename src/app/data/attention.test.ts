@@ -94,6 +94,23 @@ describe('cada asunto, en una línea que se lee y se abre', () => {
     expect(lines([{ ...held, kind: 'schedule_held' }])).toMatchObject([{ title: 'Alquiler', detail: 'No se anotó solo: Pasa de lo que queda de la deuda' }]);
   });
 
+  it('las fechas retenidas de un mismo fijo también son una línea, y «muchos» cuenta fijos, no fechas', () => {
+    const held = (id: string, date: string) => ({ ...fixed(id, date, { reason: 'account_archived' }), kind: 'schedule_held' as const });
+    const months = ['07', '08', '09', '10', '11'].map((m) => held('Alquiler', `2026-${m}-17`));
+    expect(lines(months)).toMatchObject([{ title: 'Alquiler', detail: '5 fechas sin anotar solas: Esta cuenta está archivada. Desarchívala para anotar en ella.', minor: 500, href: '/e/w/fijos/Alquiler?fecha=2026-07-17' }]);
+    expect(lines([...months, ...['a', 'b', 'c'].map((id) => held(id, TODAY))])).toHaveLength(4);
+    expect(lines([...months, ...['a', 'b', 'c', 'd'].map((id) => held(id, TODAY))])).toMatchObject([{ title: '5 fijos que no se pudieron anotar', href: '/e/w/upcoming' }]);
+  });
+
+  it('nada abre una pantalla que aún no existe: se va a donde sí se puede mirar', () => {
+    const found = lines([
+      item('statement_open', { urgency: 'soon', date: '2026-11-30', ref: { type: 'statement', id: 's' }, facts: { name: 'Banco', accountId: 'a', since: '2026-12-13' } }),
+      filing('606'),
+      item('integrity_failed', { destination: 'control', count: 1, date: TODAY }),
+    ]);
+    for (const l of found) expect(l.href === '/e/w/control' || l.href === '/e/w/analysis' || registered(l.href), `${l.kind} ${l.href}`).toBe(true);
+  });
+
   it('lo que debo y lo que me deben dicen su fecha y abren su ficha', () => {
     expect(lines([debt('owed', 'Ana', '2026-12-17'), debt('owe', 'Suplidor', '2026-12-24', { urgency: 'soon' })])).toMatchObject([
       { title: 'Cobrar a Ana', detail: 'Venció el 17 dic', group: 'late', href: '/e/w/deudas/Ana', minor: 5, flow: 'income' },
@@ -135,7 +152,7 @@ describe('cada asunto, en una línea que se lee y se abre', () => {
 
   it('lo que se declara: las del mismo día van juntas y sin fecha confirmada no se da ninguna', () => {
     expect(lines([filing('606'), filing('607'), filing('it1', { date: '2027-01-20' })], everywhere, '2027-01-15')).toMatchObject([
-      { title: 'IT-1 de noviembre de 2026', group: 'soon', detail: 'Vence el 20 ene', href: '/e/w/impuestos' },
+      { title: 'IT-1 de noviembre de 2026', group: 'soon', detail: 'Vence el 20 ene', href: registered('/e/w/impuestos') ? '/e/w/impuestos' : '/e/w/analysis' },
       { title: '606 y 607 de noviembre de 2026', group: 'whenever' },
     ]);
     expect(lines([filing('606')])).toMatchObject([{ title: '606 de noviembre', detail: 'Vence el 28 dic', group: 'soon' }]);
@@ -192,7 +209,7 @@ describe('cada asunto, en una línea que se lee y se abre', () => {
   it('todos los tipos tienen texto', () => {
     // Un objeto y no una lista: si falta un tipo, no compila.
     const kinds: Record<AttentionKind, readonly string[]> = {
-      schedule_due: ['', '.since', '.dates'], schedule_held: ['', '.why', '.many'], debt_due: ['.owe', '.owe.many', '.owed', '.owed.many'], card_due: ['', '.many'],
+      schedule_due: ['', '.since', '.dates'], schedule_held: ['', '.why', '.dates', '.many'], debt_due: ['.owe', '.owe.many', '.owed', '.owed.many'], card_due: ['', '.many'],
       invoice_overdue: ['', '.many'], account_negative: ['', '.many'], integrity_failed: ['', '.detail', '.open'], goal_over_balance: ['', '.many'], statement_open: ['', '.since', '.many'],
       batch_unbalanced: ['', '.detail', '.many'], duplicate: ['', '.detail', '.batch', '.batch.detail', '.many'], backup_overdue: ['', '.last', '.never'],
       account_unreconciled: ['', '.many'], cash_uncounted: ['', '.many'], receipt_missing: [''], movement_unclassified: [''], signal: ['', '.many'], book_missing: [''],

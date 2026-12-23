@@ -2387,7 +2387,7 @@ Ningún servicio se da por terminado sin sus pruebas en verde. Todas usan `creat
 
 **`src/core/services/balances.test.ts`**: el dinero, definido una vez en `services/balances.ts` (`accountMoney`, `spaceMoney`). Con un movimiento futuro, una cuenta archivada con dinero y una tarjeta con deuda, Cuentas, Inicio, Espacios, arqueo, proyección y avisos dicen lo mismo. Lo disponible es el saldo menos los apartados abiertos; en una tarjeta no existe, así que en el total ni suma ni resta. Ninguna pantalla suma ni ninguna consulta reescribe esas definiciones.
 
-**`src/core/services/attention.test.ts`**: cada `kind` del registro de atención sale cuando debe y se calla al resolverse; el cierre y Por venir dicen los mismos fijos; una factura vencida no se repite en su deuda; las claves no se repiten.
+**`src/core/services/attention.test.ts`**: cada `kind` del registro de lo pendiente sale cuando debe y se calla al resolverse; el cierre y Por venir dicen los mismos fijos; una factura vencida no se repite en su deuda; las claves no se repiten.
 
 **`src/core/services/accounts.test.ts`**
 22. `saldo = inicial + entradas − salidas ± transferencias, sin anulados`

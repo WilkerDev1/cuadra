@@ -604,7 +604,7 @@ describe('queries: vistas guardadas', () => {
 });
 
 describe('queries: inicio y panel', () => {
-  it('home junta saldo, mes, mes anterior y 12 meses; las cuentas en negativo y el respaldo los dice el registro de atención', async () => {
+  it('home junta saldo, mes, mes anterior y 12 meses; las cuentas en negativo y el respaldo los dice el registro de lo pendiente', async () => {
     const { q, ws, fx, banco } = await seedBase();
     const tarjeta = await fx.account(ws, 'Tarjeta', { type: 'card' });
     await fx.opening(tarjeta, 75000, '2026-05-01', 'out');

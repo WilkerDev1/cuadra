@@ -17,6 +17,7 @@ import { obligationsFor, type Obligation } from '../fiscal/do/obligations';
 import type { FiscalProfile } from '../fiscal/do/types';
 import { LEAD_DAYS, type RingSource } from '../notices/rings';
 import type { SqlExecutor } from '../ports';
+import { addCapped } from '../projection';
 import type { AccountType, AttentionItem, AttentionKind, DestinationKey, Id, IsoDate, Minor, Mutation, Signal } from '../types';
 import { mutate, readTx, type CoreDeps } from '../uow';
 import { isOverdrawn, spaceMoney } from './balances';
@@ -363,6 +364,9 @@ export const loudSpaces = (tx: Pick<SqlExecutor, 'all'>): Promise<Array<{ id: Id
     `SELECT w.id, w.name FROM workspaces w WHERE w.archived_at IS NULL
        AND NOT EXISTS (SELECT 1 FROM settings s WHERE s.scope_id = w.id AND s.key = 'attention.muted' AND s.value = 'true') ORDER BY w.sort_order, w.created_at, w.id`,
   );
+
+/** Lo que suman las fechas de un mismo asunto. */
+export const attentionAmount = (items: readonly AttentionItem[]): Minor => items.reduce((sum, it) => addCapped(sum, it.amountMinor ?? 0), 0);
 
 /** Lo que cuenta la insignia. */
 export const waitingCount = (items: readonly AttentionItem[]): number => items.reduce((n, it) => (it.urgency === 'now' ? n + it.count : n), 0);

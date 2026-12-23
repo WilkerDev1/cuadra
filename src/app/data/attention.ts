@@ -1,8 +1,9 @@
 // De cada asunto del registro (cuadra.attention) a una línea que se lee y se abre. Es la única: Pendientes, la tarjeta de
 // Inicio, los avisos del sistema y el cierre dicen el mismo asunto con las mismas palabras.
-import { waitingCount, type AttentionItem, type AttentionKind, type Id, type IsoDate, type Minor, type OccurrenceRef, type ScheduleKind, type TxFilter } from '../../core';
+import { attentionAmount, waitingCount, type AttentionItem, type AttentionKind, type Id, type IsoDate, type Minor, type OccurrenceRef, type ScheduleKind, type TxFilter } from '../../core';
 import { t } from '../../i18n';
 import { formatMonthName, formatRelativeDay, formatShortDate, getLocale } from '../../i18n/format';
+import { entityPath, hasScreen } from '../registry/entities';
 import { hrefFor } from '../registry/links';
 import type { DestinationId } from '../registry/types';
 import { ageText } from './backupAge';
@@ -79,7 +80,8 @@ function textOf(items: readonly AttentionItem[], today: IsoDate): Pick<Attention
     case 'schedule_due':
       return plain(fixedDetail(items, today));
     case 'schedule_held':
-      return plain(t(`${key}.why`, { why: blockText(t, String(it.facts['reason'])) }));
+      // Con varias fechas manda el motivo de la más vieja, que es la que se abre.
+      return plain(t(items.length > 1 ? `${key}.dates` : `${key}.why`, { n: items.length, why: blockText(t, String(it.facts['reason'])) }));
     case 'debt_due':
       return plain(dueText(it.date!, today), t(`${key}.${it.facts['side']}`, facts(it)));
     case 'card_due':
@@ -156,6 +158,9 @@ export function attentionHref(ws: Id, it: AttentionItem, landing: string): strin
   switch (it.kind) {
     case 'account_negative':
       return movementsHref(ws, { accountIds: [ref.id] });
+    // Sin pantalla de conciliación, la cuenta enseña la que quedó a medias.
+    case 'statement_open':
+      return entityPath(ws, 'reconciliation', ref.id) ?? hrefFor({ type: 'account', id: String(it.facts['accountId']) }, ws);
     case 'cash_uncounted':
       return `${hrefFor(ref, ws)}/contar`;
     case 'schedule_due':
@@ -199,9 +204,11 @@ function groupOf(it: AttentionItem, today: IsoDate): AttentionGroup {
   return it.date !== null && it.date > today ? 'soon' : 'whenever';
 }
 
+const isFixed = (it: AttentionItem): boolean => it.kind === 'schedule_due' || it.kind === 'schedule_held';
+
 /** Lo que nunca se separa: las fechas de un mismo fijo y lo que se presenta el mismo día por el mismo periodo. */
 function togetherKey(it: AttentionItem): string {
-  if (it.kind === 'schedule_due') return `${it.kind}:${it.ref?.id}`;
+  if (isFixed(it)) return `${it.kind}:${it.ref?.id}`;
   if (it.kind === 'filing_due') return `${it.kind}:${it.date}:${it.facts['confirmed']}:${it.facts['period']}`;
   return it.key;
 }
@@ -223,23 +230,26 @@ function groupBy<T>(list: readonly T[], keyOf: (it: T) => string): Map<string, T
 export function attentionLines(ws: Id, items: readonly AttentionItem[], landing: Landing, today: IsoDate): AttentionLine[] {
   const shown = items.filter((it) => landing(it.destination) !== undefined);
   const crowds = groupBy(shown.filter((it) => crowdKey(it) !== null), (it) => crowdKey(it)!);
+  // Cuántas cosas distintas hay: cinco fechas de un mismo fijo son una.
+  const things = (group: readonly AttentionItem[]): number => new Set(group.map(togetherKey)).size;
   const crowded = (it: AttentionItem): boolean => {
-    const n = crowds.get(crowdKey(it) ?? '')?.length ?? 0;
+    const n = things(crowds.get(crowdKey(it) ?? '') ?? []);
     return n > APART || (n > 1 && COUNTED.has(it.kind));
   };
   const lines = [...groupBy(shown, (it) => (crowded(it) ? `many:${crowdKey(it)}` : togetherKey(it))).entries()].map(([key, group]): AttentionLine => {
     const [first] = group as [AttentionItem];
     const base = { id: key.startsWith('many:') ? key : first.key, kind: first.kind, group: groupOf(first, today), items: group, estimate: false };
     const to = landing(first.destination)!;
-    if (key.startsWith('many:')) return { ...base, title: t(`attention.${crowdKey(first)}.many`, { n: COUNTED.has(first.kind) ? group.reduce((n, it) => n + it.count, 0) : group.length }), detail: null, onlyToday: false, href: crowdHref(ws, first, group, to), minor: null, flow: null };
+    if (key.startsWith('many:')) return { ...base, title: t(`attention.${crowdKey(first)}.many`, { n: COUNTED.has(first.kind) ? group.reduce((n, it) => n + it.count, 0) : things(group) }), detail: null, onlyToday: false, href: crowdHref(ws, first, group, to), minor: null, flow: null };
     const money = moneyOf(first);
+    const href = attentionHref(ws, first, to);
     return {
       ...base,
       ...textOf(group, today),
       onlyToday: group.length === 1 && first.date === today && ONLY_DATE.has(first.kind),
-      href: attentionHref(ws, first, to),
+      href: hasScreen(href) ? href : to,
       ...money,
-      minor: money.minor === null || group.length === 1 ? money.minor : group.reduce((sum, it) => sum + (it.amountMinor ?? 0), 0),
+      minor: money.minor === null || group.length === 1 ? money.minor : attentionAmount(group),
       estimate: group.some((it) => it.facts['estimate'] === 1),
     };
   });

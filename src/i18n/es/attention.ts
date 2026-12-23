@@ -35,6 +35,7 @@ export default {
   'attention.schedule_due.dates': '{n} fechas sin anotar desde el {date}',
   'attention.schedule_held': '{description}',
   'attention.schedule_held.why': 'No se anotó solo: {why}',
+  'attention.schedule_held.dates': '{n} fechas sin anotar solas: {why}',
   'attention.schedule_held.many': '{n} fijos que no se pudieron anotar',
   'attention.debt_due.owe': 'Pagar a {name}',
   'attention.debt_due.owe.many': '{n} pagos vencidos o por vencer',

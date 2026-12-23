@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createTestCuadra, type TestCuadra } from '../../test/harness';
 import type { AttentionItem, AttentionKind, Id } from '../types';
 import type { CreateScheduleInput } from './schedules';
-import { waitingCount } from './attention';
+import { attentionAmount, waitingCount } from './attention';
 import { seedAccount, seedField, seedWorkspace, type SeededField } from './movements.testkit';
 
 const T = '2026-06-01T00:00:00.000Z';
@@ -66,6 +66,14 @@ describe('fijos', () => {
     expect(await list()).toMatchObject([{ count: 1, date: '2026-06-05', amountMinor: 5_000 }]);
     await h.cuadra.schedules.post(id, '2026-06-05');
     expect(await list()).toEqual([]);
+  });
+
+  it('lo que suman varias fechas lo dice el núcleo, en enteros y sin pasarse del tope', async () => {
+    await fixed({ amountMinor: 333 });
+    const items = await list();
+    expect(attentionAmount(items)).toBe(999);
+    expect(attentionAmount([])).toBe(0);
+    expect(attentionAmount(items.map((i) => ({ ...i, amountMinor: Number.MAX_SAFE_INTEGER })))).toBeLessThanOrEqual(Number.MAX_SAFE_INTEGER);
   });
 
   it('si algo lo impide lo dice, y con qué motivo', async () => {

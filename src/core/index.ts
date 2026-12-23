@@ -667,7 +667,7 @@ export type {
   ScheduleStatus,
   ScheduleView,
 } from './services/schedules';
-export { DUPLICATE_WINDOW_DAYS, isBackupOverdue, MAX_SNOOZE_DAYS, waitingCount } from './services/attention';
+export { attentionAmount, DUPLICATE_WINDOW_DAYS, isBackupOverdue, MAX_SNOOZE_DAYS, waitingCount } from './services/attention';
 export { NOTICE_HOURS } from './services/settings';
 export { PLAN_DAYS, ringDays, type Ring } from './notices/rings';
 export type { NoticesService } from './services/notices';
