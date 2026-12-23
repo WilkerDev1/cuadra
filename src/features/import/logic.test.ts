@@ -252,6 +252,11 @@ describe('reconocer lo que llega', () => {
       },
     );
 
+    it('con casi todo en negativo no se voltea solo porque el saldo venga en positivo', async () => {
+      const content = ofx(statement('DOP', '9', [['-100.00', 'SUPER'], ['-50.00', 'GAS'], ['30.00', 'PAGO']], '120.00'));
+      expect(kinds(await read(content, account('card')))).toEqual(['expense', 'expense', 'income']);
+    });
+
     it('lo conciliado es lo de la cuenta elegida', async () => {
       await reconcile(ofx(statement('DOP', '1', [['-100.00', 'SUPER']])), -10_000);
       const content = ofx(statement('DOP', '1', [['-100.00', 'SUPER'], ['-10.00', 'PAN']]));

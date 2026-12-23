@@ -537,7 +537,10 @@ async function looksFlipped(tx: SqlExecutor, accountId: Id, parsed: ParsedStatem
     const reversed = parsed.lines.filter((l) => amounts.has(-l.amountMinor)).length;
     if (straight !== reversed) return reversed > straight;
   }
-  // Sin nada que comparar: una tarjeta a la que se le debe al cliente es rara.
+  // Sin nada que comparar: una tarjeta a la que se le debe al cliente es rara. Pero si casi todo ya viene en negativo, lo
+  // raro es el saldo: voltearlo guardaría cada compra como un abono.
+  const negative = parsed.lines.filter((l) => l.amountMinor < 0).length;
+  if (negative > 1 && negative * 2 > parsed.lines.length) return false;
   return (parsed.closingMinor ?? 0) > 0 && (await bookBalance(tx, accountId)) <= 0;
 }
 
