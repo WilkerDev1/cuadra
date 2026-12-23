@@ -1,13 +1,13 @@
 /* La hoja: se escribe con letra de mano sobre papel cuadriculado, y cada dato cae en su columna con la misma tinta. */
 .write {
   background:
+    radial-gradient(circle at 50% 56%, var(--c-forest) 27%, var(--c-surface-container-lowest) 28.5%) 50% 0 / var(--hole) calc(var(--hole) * 1.05) repeat-x,
     linear-gradient(var(--rule) 1px, #0000 1px) 0 calc(var(--pad-t) - var(--box) * 0.14) / 100% var(--box),
     linear-gradient(90deg, var(--rule) 1px, #0000 1px) var(--home-edge) 0 / var(--box) 100%,
     var(--c-surface-container-lowest);
   --rule: color-mix(in srgb, var(--c-outline-variant) 55%, transparent);
 }
-.write-edge { --torn-paper: var(--c-surface-container-lowest); position: absolute; z-index: 1; inset: 0 0 auto; }
-.write > .wrap { display: grid; align-content: space-between; gap: clamp(1.25rem, 4svh, 2.25rem); }
+.write > .wrap { padding-block-end: calc(var(--pad-b) + 0.5rem); display: grid; align-content: space-between; gap: clamp(1.25rem, 4svh, 2.25rem); }
 
 /* ---------- El texto: las marcas van debajo y la letra es la del campo ---------- */
 .write label { display: block; margin-block-end: 0.35rem; color: var(--c-on-surface-variant); }
@@ -56,7 +56,7 @@
 
 /* ---------- Lo que se puede pegar ---------- */
 .scraps { display: flex; flex-wrap: wrap; align-items: start; gap: 0.75rem clamp(1rem, 3vw, 3rem); }
-.scraps p { flex: 0 1 8em; margin: 0.35rem 0 0; color: light-dark(#49524a, #49524a); font: 500 1.375rem/1.25 var(--hand); }
+.scraps p { flex: 0 1 8em; margin: 0.35rem 0 0; color: var(--c-on-surface-variant); font: 500 1.375rem/1.25 var(--hand); }
 .scrap {
   min-block-size: 3rem;
   margin: 0;
@@ -94,6 +94,7 @@
   .scraps { display: none; }
 }
 @media (max-width: 56rem) {
+  .write-text[data-size="l"] { --fs: clamp(1.875rem, 6.4vw, 3.5rem); }
   .write-book li:only-child { min-block-size: 0; font-size: 1.125rem; }
   .write-book li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.2rem 0.9rem; padding-block: 0.6rem; }
   .write-book li:only-child { padding-block: 1rem; }

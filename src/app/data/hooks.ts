@@ -234,7 +234,7 @@ export function useWorkspaceSetting<K extends keyof WorkspaceSettingsMap>(
 
 const FALLBACK_CURRENCY: Currency = { code: 'DOP', minorDigits: 2, symbol: 'RD$' };
 
-function useCurrency(): Currency {
+export function useCurrency(): Currency {
   const { data } = useWorkspace();
   return data?.currency ?? FALLBACK_CURRENCY;
 }

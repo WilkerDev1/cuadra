@@ -9,6 +9,7 @@ import { createQueryClient } from './data/queryClient';
 import { buildRoutes, createRouter } from './router';
 import { features } from './registry/collect';
 import { BootInfoContext } from './data/bootInfo';
+import { MomentProvider } from './moments';
 import { LockGate } from './shell/LockGate';
 import { isSkippedTransition } from '../ui';
 
@@ -29,9 +30,11 @@ export function App({ cuadra, info }: { cuadra: Cuadra; info: BootInfo }) {
     <BootInfoContext.Provider value={info}>
       <CuadraProvider cuadra={cuadra} queryClient={queryClient}>
         <DayWatcher />
-        <LockGate>
-          <RouterProvider router={router} />
-        </LockGate>
+        <MomentProvider>
+          <LockGate>
+            <RouterProvider router={router} />
+          </LockGate>
+        </MomentProvider>
       </CuadraProvider>
     </BootInfoContext.Provider>
   );

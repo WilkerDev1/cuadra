@@ -15,6 +15,7 @@ import { createBulkService, type BulkService } from './services/bulk';
 import { createBudgetsService, type BudgetsService } from './services/budgets';
 import { createCashService, type CashService } from './services/cash';
 import { createClientsService, type ClientsService } from './services/clients';
+import { createCardsService, type CardsService } from './services/cards';
 import { createClosingsService, type ClosingsService } from './services/closings';
 import { createDebtsService, type DebtsService } from './services/debts';
 import { createDemoService, type DemoService } from './services/demo';
@@ -30,8 +31,14 @@ import { createQuestionsService, type QuestionsService } from './services/questi
 import { createRelationsService, type RelationsService } from './services/relations';
 import { createReportsService, type ReportsService } from './services/reports';
 import { createReviewsService, type ReviewsService } from './services/reviews';
+import { createProfileService, type ProfileService } from './services/profile';
+import { createSansService, type SansService } from './services/sans';
 import { createSchedulesService, type SchedulesService } from './services/schedules';
 import { createSettingsService, type SettingsService } from './services/settings';
+import { createPaydayService, type PaydayService } from './services/payday';
+import { createShareService, type ShareService } from './services/share';
+import { createTransferTaxService, type TransferTaxService } from './services/transfer-tax';
+import { createSmallSpendService, type SmallSpendService } from './services/small-spend';
 import { createSignalsService, type SignalsService } from './services/signals';
 import { createSplitsService, type SplitsService } from './services/splits';
 import { createSubscriptionsService, type SubscriptionsService } from './services/subscriptions';
@@ -91,6 +98,20 @@ export interface Cuadra {
   readonly schedules: SchedulesService;
   /** Fijos de salida que se pagan por estar suscrito. */
   readonly subscriptions: SubscriptionsService;
+  /** Las preguntas del principio y lo que queda por poner. */
+  readonly profile: ProfileService;
+  /** San: turnos, cuotas y manos. */
+  readonly sans: SansService;
+  /** Corte y límite de las tarjetas. */
+  readonly cards: CardsService;
+  /** Lo que queda para gastar hasta el próximo ingreso fijo. */
+  readonly payday: PaydayService;
+  /** Gastos hormiga. */
+  readonly smallSpend: SmallSpendService;
+  /** Partir una cuenta con alguien. */
+  readonly share: ShareService;
+  /** El 0.20 % de una transferencia a otra persona. */
+  readonly transferTax: TransferTaxService;
   /** Lo que debo y lo que me deben. */
   readonly debts: DebtsService;
   /** Hacia dónde va el saldo, y cuánto está comprometido al mes. */
@@ -144,6 +165,7 @@ export function createCuadra(deps: CuadraDeps): Cuadra {
     ...(deps.schemaVersion === undefined || deps.schemaVersion === 0 ? {} : { schemaVersion: deps.schemaVersion }),
     ...(iterations === undefined ? {} : { encryption: { iterations } }),
   });
+  const templates = createTemplatesService(core);
   const signals = createSignalsService(core);
   const closings = createClosingsService(core, signals);
   return {
@@ -159,7 +181,7 @@ export function createCuadra(deps: CuadraDeps): Cuadra {
     audit: createAuditService(core),
     auth: createAuthService(core, iterations === undefined ? {} : { hashIterations: iterations, encryptionIterations: iterations }),
     settings: createSettingsService(core),
-    templates: createTemplatesService(core),
+    templates,
     backup,
     questions: createQuestionsService(core),
     reviews: createReviewsService(core, backup, iterations === undefined ? {} : { encryption: { iterations } }),
@@ -167,6 +189,13 @@ export function createCuadra(deps: CuadraDeps): Cuadra {
     demo: createDemoService(core),
     schedules: createSchedulesService(core),
     subscriptions: createSubscriptionsService(core),
+    profile: createProfileService(core, templates),
+    sans: createSansService(core),
+    cards: createCardsService(core),
+    payday: createPaydayService(core),
+    smallSpend: createSmallSpendService(core),
+    share: createShareService(core),
+    transferTax: createTransferTaxService(core),
     debts: createDebtsService(core),
     forecast: createForecastService(core),
     budgets: createBudgetsService(core),
@@ -511,3 +540,44 @@ export type {
 export type { SavedView, ViewsService } from './services/views';
 export type { StoredModule, UsageService } from './services/usage';
 export type { WorkspacesService } from './services/workspaces';
+
+// ── El dinero de cada día ────────────────────────────────────────────────────────────
+export {
+  BUSINESS_SELLS,
+  BUSINESS_TASKS,
+  businessProfile,
+  INCOME_SOURCES,
+  PAY_CADENCES,
+  personalProfile,
+  planFromProfile,
+  profilesOf,
+  SPENDING_AREAS,
+  type BusinessAnswers,
+  type BusinessSells,
+  type BusinessTask,
+  type FixedSuggestion,
+  type IncomeSource,
+  type PayCadence,
+  type PersonalAnswers,
+  type PlanModule,
+  type Profile,
+  type ProfileChange,
+  type Purpose,
+  type SpacePlan,
+  type SpendingArea,
+  type StartAnswers,
+} from './profile';
+export type { ProfileChangeOptions, ProfileService, SetupTask } from './services/profile';
+export { COMMON_SERVICES, matchService, type Service, type ServiceKind } from './service-catalog';
+export type { SubscriptionsOverview, SubscriptionStatus, SubscriptionView } from './services/subscriptions';
+export { isKnownGroup, type KnownGroup, type SmallGroup } from './small-spend';
+export type { SmallMovement, SmallSpendView } from './services/small-spend';
+export { isOpenAccount } from './accounts';
+export { invalidSanField, MAX_SAN_NUMBERS, sanBoard, sanPot, sanShare, sanState, sanTurns, type SanBoard, type SanRound, type SanState, type SanTerms, type SanTurn } from './san';
+export type { CreateSanInput, SanView } from './services/sans';
+export type { ShareInput } from './services/share';
+export { transferTax } from './fiscal/do/rates';
+export { cardCycle, installments, type CardBill, type CardTerms } from './card-cycle';
+export type { CardView } from './services/cards';
+export type { PaydayView } from './services/payday';
+export { evenShares, sharesOf } from './share-bill';

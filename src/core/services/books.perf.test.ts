@@ -8,6 +8,7 @@ import type { SqlValue } from '../ports';
 import { insertSql, recordValues } from '../sql/rows';
 import { buildSearchText } from '../text';
 import type { Id } from '../types';
+import { cpuNow } from '../../test/cpu';
 
 const N = 100_000;
 const SCREEN_MS = 2_000;
@@ -81,9 +82,9 @@ it(`con ${N} movimientos en tres años, los libros se abren al momento`, async (
     let value!: T;
     const seen: number[] = [];
     for (let i = 0; i < runs; i += 1) {
-      const t0 = performance.now();
+      const t0 = cpuNow();
       value = await fn();
-      seen.push(performance.now() - t0);
+      seen.push(cpuNow() - t0);
     }
     ms[name] = Number(seen.sort((a, b) => a - b)[Math.floor(runs / 2)]!.toFixed(1));
     return value;

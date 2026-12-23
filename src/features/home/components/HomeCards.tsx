@@ -5,6 +5,14 @@ import { useHomeCards } from '../../../app/registry/hooks';
 import type { HomeCardDef, HomeLayout } from '../../../app/registry/types';
 import { useT } from '../../../i18n';
 
+/** En un libro en blanco solo salen las de paso: lo que queda por poner. */
+export function PassingCards() {
+  const workspaceId = useWorkspaceId();
+  return useHomeCards()
+    .filter((c) => c.passing === true)
+    .map((c) => <HomeCardView key={c.id} card={c} workspaceId={workspaceId} layout="narrow" />);
+}
+
 /** Cada tarjeta decide si tiene algo que decir: la que no, no ocupa sitio. En el panel van en dos columnas. */
 export function HomeCards({ layout }: { layout: HomeLayout }) {
   const t = useT();
@@ -12,6 +20,7 @@ export function HomeCards({ layout }: { layout: HomeLayout }) {
   const cards = useHomeCards();
   const view = (card: HomeCardDef) => <HomeCardView key={card.id} card={card} workspaceId={workspaceId} layout={layout} />;
   if (layout === 'narrow') return cards.filter((c) => c.wide !== true).map(view);
+  // La pizarra ocupa el ancho; lo demás, cada cosa en su columna, y lo de paso primero.
   const free = cards.filter((c) => c.pinned !== true);
   return (
     <>

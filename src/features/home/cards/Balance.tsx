@@ -1,4 +1,4 @@
-// El saldo: siempre arriba. En el móvil, a sangre con la línea del mes; en el panel, la pizarra con su evolución y, si
+// El saldo: siempre arriba. En el móvil, a sangre con la línea del mes, o con lo que queda hasta cobrar si Inicio lo lleva; en el panel, la pizarra con su evolución y, si
 // Inicio lleva «Este mes», las dos cifras del periodo dentro.
 import { Link } from 'react-router';
 import type { HomeCardProps } from '../../../app/registry/types';
@@ -8,6 +8,7 @@ import { useT } from '../../../i18n';
 import { formatDate } from '../../../i18n/format';
 import { AmountText, InfoTip, MoneyNotes, Sparkline } from '../../../ui';
 import { BalanceChart } from '../components/BalanceChart';
+import { PaydaySlab, usePayday } from '../components/Payday';
 import { useCompare, useWidth } from '../components/shared';
 import { periodFilter } from '../logic/period';
 import { useHomeLinks } from '../useHomeModel';
@@ -23,6 +24,8 @@ export function Component({ layout }: HomeCardProps) {
 function Narrow({ d }: { d: DashboardData }) {
   const t = useT();
   const [ref, width] = useWidth<HTMLDivElement>(320);
+  const payday = usePayday();
+  if (payday != null) return <PaydaySlab payday={payday} balanceMinor={d.balance.totalMinor} currency={d.currency} />;
   // De la apertura del mes al cierre de hoy: lo programado para después no se dibuja.
   const trend = [d.dailyOpeningMinor, ...d.daily.filter((x) => x.date <= d.today).map((x) => x.balanceMinor)];
   return (

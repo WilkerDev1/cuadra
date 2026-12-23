@@ -190,7 +190,6 @@ export default {
   'import.check.unread': 'No se pudo releer el lote para compararlo con el archivo.',
   'import.done.open': 'Ver el lote',
   'import.done.another': 'Importar otro archivo',
-  'import.done.toast': 'Importación lista',
   'import.fail': 'No se importó nada.',
 
   // Plantilla descargable

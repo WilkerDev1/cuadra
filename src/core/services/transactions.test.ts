@@ -8,6 +8,7 @@ import { mutate, type CoreDeps } from '../uow';
 import { createAuditWriter } from './audit';
 import { balanceOf, codeOf, countRows, nextSeqOf, seedAccount, seedField, seedWorkspace } from './movements.testkit';
 import { insertBatch, type CreateManyDraft } from './transactions';
+import { cpuNow } from '../../test/cpu';
 
 let t: TestCuadra;
 let ws: Id;
@@ -206,14 +207,14 @@ describe('rendimiento', () => {
             values: { [cat.id]: { type: 'list', optionId: cat.options[i % 3 ? 'Ventas' : 'Compras']! } },
           },
     );
-    const started = performance.now();
+    const started = cpuNow();
     const m = await t.cuadra.transactions.createMany({
       workspaceId: ws,
       batch: { source: 'import', accountId: null, label: 'grande' },
       drafts,
       audit: { action: 'import', message: 'audit.batch.import' },
     });
-    const ms = performance.now() - started;
+    const ms = cpuNow() - started;
     console.info(`[perf] createMany 5000 borradores (5500 filas): ${ms.toFixed(0)} ms`);
     expect(m.value.ids).toHaveLength(5_000);
     expect(await countRows(t.driver, 'transactions')).toBe(5_500);
@@ -226,7 +227,7 @@ describe('rendimiento', () => {
     // fila, 5 500 veces). Comparar contra ella aguanta máquinas cargadas mejor que un tiempo absoluto.
     const other = await seedAccount(t, ws, { name: 'Referencia' });
     const at = t.clock.now().toISOString();
-    const refStart = performance.now();
+    const refStart = cpuNow();
     await t.driver.transaction(async (tx) => {
       for (let i = 0; i < 5_500; i++) {
         const r = await tx.get<{ seq: number }>(
@@ -240,7 +241,7 @@ describe('rendimiento', () => {
         );
       }
     });
-    const refMs = performance.now() - refStart;
+    const refMs = cpuNow() - refStart;
     console.info(`[perf] referencia (reservar + insertar ×5500): ${refMs.toFixed(0)} ms`);
     expect(ms).toBeLessThan(Math.max(1_500, refMs * 4));
   }, 60_000);

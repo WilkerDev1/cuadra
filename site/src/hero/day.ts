@@ -15,7 +15,7 @@ export const DAY: readonly DayPaper[] = [
   { id: 'ticket', text: 'Venta del día', cents: 845_000, tint: '#e4eae2', html: 'Venta del día<b>8,450.00</b><em></em>' },
   {
     id: 'luz', text: 'Luz', cents: -150_000, tint: '#ffd35c',
-    html: '<i><svg viewBox="0 0 24 24"><path d="M13.5 2 4.5 13.5h6L9 22l10-12.5h-6.300z"/></svg>Luz</i><b>1,500.00</b>',
+    html: '<i><svg viewBox="0 0 24 24"><path d="M13.5 2 4.5 13.5h6L9 22l10-12.5h-6.3z"/></svg>Luz</i><b>1,500.00</b>',
   },
   { id: 'chat', text: 'Pago de Ramón', cents: 200_000, tint: '#c9f5d2', html: 'Te pasé los 2,000' },
   { id: 'cuaderno', text: 'Pan y leche', cents: -48_000, tint: '#d3e4f5', html: 'pan y leche<br>480' },
@@ -40,8 +40,8 @@ export const SPOTS: Readonly<Record<'wide' | 'tall', Readonly<Record<string, Spo
     moneda: [0.53, 0.24, 14], luz: [0.73, 0.32, 5], factura: [0.88, 0.7, -5],
   },
   tall: {
-    ticket: [0.1, 0.18, -6], nota: [0.5, 0.2, 6], luz: [0.95, 0.16, 4], cuaderno: [0.06, 0.92, -4],
-    moneda: [0.52, 0.94, 12], factura: [0.98, 0.9, -4], chat: [0.42, 0.55, 3],
+    ticket: [0, 0, -4], nota: [0.47, 0, 4], luz: [1, 0, 3], cuaderno: [0, 1, -3],
+    moneda: [0.52, 0.94, 12], factura: [1, 1, -3], chat: [1, 0.5, 2],
   },
 };
 

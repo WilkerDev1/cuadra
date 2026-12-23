@@ -16,8 +16,7 @@ import {
   selectSettingsSections,
   splitBottomBar,
 } from './select';
-import { cardsOf, MODULE_GROUPS, MODULES, placesOf, usedModules, withModules, type ModuleId } from './modules';
-import { applyPreset, matchPreset, PRESETS, presetModules, type KnownCard } from './presets';
+import { arrivingCards, cardsOf, MODULE_GROUPS, MODULES, placesOf, plannedCards, usedModules, withModules, type KnownCard, type ModuleId } from './modules';
 import { t } from '../../i18n';
 import type { DestinationId, FeatureModule, HomeCardDef, NavEntry, QuickAction } from './types';
 
@@ -242,6 +241,12 @@ describe('módulos', () => {
     expect(pickHomeCards(withPinned, ['saldo']).map((c) => c.id)).toEqual(['saldo', 'a', 'c']);
     expect(cardsOf([{ id: 'home', homeCards: withPinned }]).map((c) => c.id)).toEqual(['a', 'b', 'c']);
   });
+
+  it('las de paso salen tras la fija mientras hagan falta, y no se eligen', () => {
+    const cards = [card('a', 1), card('pendiente', 9, { passing: true }), card('saldo', 4, { pinned: true })];
+    expect(pickHomeCards(cards, ['a']).map((c) => c.id)).toEqual(['saldo', 'pendiente', 'a']);
+    expect(cardsOf([{ id: 'home', homeCards: cards }]).map((c) => c.id)).toEqual(['a']);
+  });
 });
 
 describe('lo que pone un módulo', () => {
@@ -292,45 +297,31 @@ describe('orden de los destinos', () => {
   });
 });
 
-describe('perfiles de partida', () => {
+describe('el Inicio de un espacio que nace de las preguntas', () => {
+  const card = (id: string, module: ModuleId | null = null, extra: Partial<KnownCard> = {}): KnownCard => ({ id, module, defaultVisible: true, ...extra });
   const known: KnownCard[] = [
-    { id: 'money', module: null, defaultVisible: true },
-    { id: 'movements', module: null, defaultVisible: true },
-    { id: 'lend', module: null, defaultVisible: false },
-    { id: 'owed', module: 'invoices', defaultVisible: true },
+    card('payday', null, { in: ['personal'] }),
+    card('month'),
+    card('attention'),
+    card('small_spend', 'small_spend', { defaultVisible: false }),
+    card('owed', 'invoices'),
+    card('movements'),
   ];
-  const state = (modules: ModuleId[], chosen: string[] | null = null) => ({ modules, chosen });
 
-  it('cada uno pone lo suyo y «Todo» lo pone todo', () => {
-    expect(presetModules('money')).toEqual(['budget', 'goals', 'subscriptions', 'small_spend']);
-    expect(presetModules('solo')).toEqual(['invoices']);
-    expect(presetModules('client')).toEqual(['taxes', 'books']);
-    expect(presetModules('all')).toEqual(MODULES.map((m) => m.id));
-    for (const p of PRESETS) expect(t(p.labelKey), p.id).not.toBe(p.labelKey);
+  it('lleva lo que pide el plan, y cada una de las de siempre donde suele ir', () => {
+    expect(plannedCards(known, ['payday', 'attention', 'upcoming', 'small_spend', 'movements'], ['small_spend'], 'personal')).toEqual(['payday', 'month', 'attention', 'small_spend', 'movements']);
+    expect(plannedCards(known, ['movements', 'attention'], [], 'negocio')).toEqual(['month', 'movements', 'attention']);
   });
-  it('se reconoce por lo que hay puesto, y al tocar algo es «A tu medida»', () => {
-    expect(matchPreset(state(['invoices']), known)).toBe('solo');
-    expect(matchPreset(state(['invoices'], ['money', 'lend']), known)).toBe('team');
-    expect(matchPreset(state(['invoices', 'budget']), known)).toBeNull();
-    expect(matchPreset(state([]), known)).toBeNull();
+  it('si es lo que saldría igual, no se guarda nada', () => {
+    expect(plannedCards(known, ['payday', 'attention', 'movements'], [], 'personal')).toEqual([]);
+    expect(plannedCards(known, [], ['invoices'], 'negocio')).toEqual([]);
   });
-  it('elegir uno y volver a mirar da ese mismo, desde cualquier partida', () => {
-    for (const from of [state([]), state(['taxes', 'books']), state(['invoices'], ['movements', 'lend']), state([...presetModules('all')], ['money'])]) {
-      for (const p of PRESETS) {
-        const e = applyPreset(p.id, from, known);
-        expect(matchPreset({ modules: MODULES.map((m) => m.id).filter((id) => e.modules[id]), chosen: e.homeCards.length === 0 ? null : e.homeCards }, known), p.id).toBe(p.id);
-      }
-    }
+  it('no lleva lo de un módulo apagado ni lo que no va con ese espacio', () => {
+    expect(plannedCards(known, ['small_spend', 'payday', 'owed'], [], 'negocio')).toEqual([]);
   });
-  it('dice qué se enciende y qué se apaga', () => {
-    expect(applyPreset('client', state(['invoices', 'books']), known)).toMatchObject({ turnsOn: ['taxes'], turnsOff: ['invoices'] });
-  });
-  it('respeta el Inicio que la persona ordenó y solo le suma lo nuevo', () => {
-    expect(applyPreset('team', state([], ['movements', 'money']), known).homeCards).toEqual(['movements', 'money', 'owed', 'lend']);
-    expect(applyPreset('solo', state(['invoices'], ['movements', 'lend']), known).homeCards).toEqual(['movements']);
-    expect(applyPreset('solo', state([]), known).homeCards).toEqual([]);
-  });
-  it('no toca un módulo que esta versión no conoce', () => {
-    expect(applyPreset('solo', state([]), known, { inventario: true }).modules).toMatchObject({ inventario: true, invoices: true, taxes: false });
+  it('la tarjeta de un módulo recién puesto se suma solo si Inicio está elegido a mano', () => {
+    expect(arrivingCards(known, ['movements'], ['invoices', 'small_spend'])).toEqual(['owed']);
+    expect(arrivingCards(known, ['movements', 'owed'], ['invoices'])).toEqual([]);
+    expect(arrivingCards(known, [], ['invoices'])).toEqual([]);
   });
 });

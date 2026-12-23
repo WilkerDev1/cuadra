@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { child, childrenOf, parseXml, textOf, type XmlProblem } from './xml';
+import { cpuNow } from '../../../../test/cpu';
 
 const problem = (text: string): XmlProblem | null => {
   const r = parseXml(text);
@@ -51,11 +52,11 @@ describe('lector de XML', () => {
   });
 
   it('no se atasca con entradas hechas para eso', () => {
-    const start = performance.now();
+    const start = cpuNow();
     problem(`<a${' '.repeat(2_000_000)}x`);
     problem(`<a${' '.repeat(2_000_000)}!></a>`);
     problem(`<a>${'&'.repeat(1_000_000)}</a>`);
     problem(`<a ${'b="1" '.repeat(300_000)}!/>`);
-    expect(performance.now() - start).toBeLessThan(3000);
+    expect(cpuNow() - start).toBeLessThan(3000);
   });
 });

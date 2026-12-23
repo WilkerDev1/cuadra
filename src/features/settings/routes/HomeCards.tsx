@@ -6,6 +6,7 @@ import type { Id } from '../../../core';
 import { useWorkspaceId } from '../../../app/data/hooks';
 import { useReversible } from '../../../app/data/useReversible';
 import { useAllHomeCards, useHomeCards, useSpaceWriter } from '../../../app/registry/hooks';
+import { isFreeCard } from '../../../app/registry/select';
 import type { HomeCardDef } from '../../../app/registry/types';
 import { CardMini, mergeOrder, SettingsPage, SortGrip, useSortable, useSpaceSetting } from '../../../app/settings';
 import { useT } from '../../../i18n';
@@ -21,9 +22,9 @@ export function Component() {
   const reversible = useReversible();
   const [own] = useSpaceSetting(ws, 'home.cards');
 
-  const free = useMemo(() => shown.filter((c) => c.pinned !== true).map((c) => ({ id: c.id, name: t(c.titleKey), card: c })), [shown, t]);
+  const free = useMemo(() => shown.filter(isFreeCard).map((c) => ({ id: c.id, name: t(c.titleKey), card: c })), [shown, t]);
   const ids = free.map((c) => c.id);
-  const rest = all.filter((c) => c.pinned !== true && !ids.includes(c.id));
+  const rest = all.filter((c) => isFreeCard(c) && !ids.includes(c.id));
   const save = (next: readonly string[], toast?: { key: string; params?: Record<string, string> }) =>
     reversible(() => write((now) => ({ 'home.cards': next.length === 0 ? [] : mergeOrder(now['home.cards'], ids, next) })), toast);
   const sort = useSortable({ items: free, onOrder: (next) => save(next) });

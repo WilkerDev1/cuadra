@@ -27,7 +27,7 @@ export function Component() {
         </Link>
       }
     >
-      <Load query={query}>{(accounts) => <AccountList accounts={accounts} />}</Load>
+      <Load query={query}>{(accounts) => <AccountList accounts={accounts.filter((a) => a.heldFor === undefined)} />}</Load>
     </SettingsPage>
   );
 }

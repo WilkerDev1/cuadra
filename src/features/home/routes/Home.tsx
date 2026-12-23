@@ -7,6 +7,7 @@ import { periodLabel } from '../../../core';
 import { useT } from '../../../i18n';
 import { cx } from '../../../ui';
 import { HomeCards } from '../components/HomeCards';
+import { usePayday } from '../components/Payday';
 import { PeriodBar } from '../components/PeriodBar';
 import { chartPeriodLabel } from '../components/shared';
 import { HomeEmpty, HomeError, HomeLoading } from '../components/States';
@@ -21,9 +22,10 @@ export function Component() {
   const { query, sel, today, setParam } = useHomeData(layout);
   const ws = useWorkspace();
   const links = useHomeLinks();
+  const payday = usePayday();
   const heading = <h1 className="visually-hidden">{t('home.heading', { name: ws.data?.name ?? '' })}</h1>;
   if (query.isError && query.data === undefined) return <HomeError heading={heading} onRetry={() => void query.refetch()} />;
-  if (query.data === undefined) return <HomeLoading heading={heading} />;
+  if (query.data === undefined || payday === undefined) return <HomeLoading heading={heading} />;
   if (query.data.isEmpty) return <HomeEmpty heading={heading} recordHref={links.record} />;
   // Calculado aquí y no del resultado: el rótulo cambia al instante aunque la consulta nueva no haya llegado.
   const range = periodRange(sel, today);

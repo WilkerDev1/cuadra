@@ -105,4 +105,18 @@ export default {
   'home.error.message': 'No pudimos abrir este espacio. Tus datos siguen en el dispositivo.',
   'home.error.retry': 'Reintentar',
   'home.error.backup': 'Ver respaldo',
+
+  'home.payday.title': 'Hasta que cobres',
+  'home.payday.left': 'Te queda hasta el {date}',
+  'home.payday.short': 'Te falta para llegar al {date}',
+  'home.payday.perDay': '{amount} al día, {n, plural, one {# día} other {# días}}',
+  'home.payday.days': '{n, plural, one {Falta # día} other {Faltan # días}}',
+  'home.payday.balance': 'Saldo total {amount}',
+  'home.payday.have': 'Tienes para gastar',
+  'home.payday.outs': 'Sale antes de cobrar',
+  'home.payday.result': 'Te queda',
+  'home.payday.resultShort': 'Te falta',
+  'home.payday.approx': 'Aproximado: hay montos que cambian.',
+  'home.payday.waiting': 'Ya tocaba y no está anotado',
+  'home.payday.none': 'No hay un ingreso fijo anotado.',
 } as const;

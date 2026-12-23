@@ -2,7 +2,8 @@
 import { useWorkspace } from '../../../app/data/hooks';
 import { queryDefs } from '../../../app/data/queryDefs';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
-import { useHomeCards, useModules, usePresets } from '../../../app/registry/hooks';
+import { useHomeCards, useModules } from '../../../app/registry/hooks';
+import { isFreeCard } from '../../../app/registry/select';
 import { useUiStore } from '../../../app/state/uiStore';
 import type { Id } from '../../../core';
 import { useT } from '../../../i18n';
@@ -20,17 +21,14 @@ export function useFieldsValue(wsId: Id | undefined) {
   return data === undefined ? undefined : t('fields.count', { n: data.filter((f) => f.active).length });
 }
 
-/** El perfil que describe lo puesto o, si es a medida, cuántos módulos lleva. */
 export function useModulesValue(wsId: Id | undefined) {
   const t = useT();
-  const { current } = usePresets(wsId);
-  const n = useModules(wsId).filter((m) => m.on).length;
-  return current === null ? t('settings.mod.value', { n }) : t(`common.preset.${current}`);
+  return t('settings.mod.value', { n: useModules(wsId).filter((m) => m.on).length });
 }
 
 export function useHomeValue(wsId: Id | undefined) {
   const t = useT('settings');
-  const n = useHomeCards(wsId).filter((c) => c.pinned !== true).length;
+  const n = useHomeCards(wsId).filter(isFreeCard).length;
   return t('home.value', { n });
 }
 

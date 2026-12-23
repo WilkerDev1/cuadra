@@ -50,6 +50,7 @@ import {
   type OccurrenceRow,
   type OccurrenceRows,
 } from './schedule-store';
+import { bonusItem, cardItems } from './agenda-extras';
 import { receiptHeadSql, receiptMinorSql } from './receipts';
 import { suggestSchedules, type ScheduleSuggestion } from './schedule-suggest';
 import { insertMovements, livePartsOf, loadOne, workspaceOfTransaction, type Loaded, type TransferDraft, type TxDraft } from './transactions';
@@ -399,10 +400,11 @@ export async function agendaItems(tx: SqlExecutor, st: UpcomingState, range: { f
   // Lo que cubren los fijos de una deuda se mira hasta hoy aunque la ventana sea anterior.
   const scheduled = scheduleItems(st, to > today ? to : today);
   const withOverdue = from <= today && today <= to;
-  const items = [...scheduled, ...debtItems(st, scheduled, to)].filter(
-    (it) => it.date <= to && (it.date >= from || (withOverdue && it.state === 'overdue')),
-  );
+  const inWindow = (it: ScheduleAgendaItem) => it.date <= to && (it.date >= from || (withOverdue && it.state === 'overdue'));
+  const items = [...scheduled, ...debtItems(st, scheduled, to)].filter(inWindow);
   items.push(...(await futureMovementItems(tx, st.ws.workspace.id, today, range)));
+  const bonus = await bonusItem(tx, st, to);
+  items.push(...[...(await cardItems(tx, st, [...scheduled, ...items.filter((it) => it.source === 'transaction')], to)), ...(bonus === null ? [] : [bonus])].filter(inWindow));
   return items.sort(byDate);
 }
 

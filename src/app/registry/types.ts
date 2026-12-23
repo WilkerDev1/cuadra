@@ -160,8 +160,12 @@ export interface HomeCardDef {
   size: 'full' | 'half';
   /** Visible sin que el espacio ni su plantilla digan nada. */
   defaultVisible: boolean;
+  /** Solo tiene sentido en los espacios de estas plantillas: en los demás ni sale ni se ofrece. */
+  in?: readonly string[];
   /** Siempre la primera y no se quita: con ella Inicio nunca queda vacío. */
   pinned?: true;
+  /** De paso: la pone la app mientras haga falta (lo que queda por poner), también en un libro en blanco. No se elige. */
+  passing?: true;
   /** Necesita sitio: solo sale en el panel de escritorio. */
   wide?: true;
   /** Solo con este módulo puesto. */

@@ -5,6 +5,7 @@ import {
   evaluateExpression,
   formatExpression,
   localeSeparators,
+  ROLL_FROM_BLANK,
   rollBetween,
   sanitizePastedAmount,
 } from './amountLogic';
@@ -193,16 +194,20 @@ describe('rollBetween', () => {
     ]);
   });
 
-  it('una cifra más larga entra desde cero', () => {
+  it('una cifra más larga entra desde el hueco, no desde un cero que no estaba', () => {
     expect([...rollBetween('99', '100')]).toEqual([
       [1, 9],
       [2, 9],
-      [3, 0],
+      [3, ROLL_FROM_BLANK],
     ]);
   });
 
-  it('los separadores no ruedan', () => {
-    expect([...rollBetween('99900', '1,00000')].map(([place]) => place)).toEqual([3, 4, 5, 7]);
+  it('un separador que ya estaba no se mueve; el nuevo llega con su cifra', () => {
+    expect([...rollBetween('1,00000', '2,00000')].map(([place]) => place)).toEqual([7]);
+    expect([...rollBetween('99900', '1,00000')].filter(([, from]) => from === ROLL_FROM_BLANK)).toEqual([
+      [6, ROLL_FROM_BLANK],
+      [7, ROLL_FROM_BLANK],
+    ]);
   });
 
   it('si llega otro cambio, lo que ya rodaba sigue aunque vuelva a su valor', () => {

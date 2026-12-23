@@ -1,6 +1,7 @@
 // Elegir cuenta: chips (escritorio) o lista con saldo en el sitio del teclado (móvil, DESIGN §10.6 punto 4).
 import { Check } from 'lucide-react';
 import { useRef, type KeyboardEvent } from 'react';
+import { isOpenAccount } from '../../../core';
 import type { AccountWithBalance, Id } from '../../../core';
 import { ACCOUNT_ICON, AmountText, Chip, cx } from '../../../ui';
 import { useCurrency } from '../hooks';
@@ -19,7 +20,7 @@ export interface AccountPickerProps {
 export function AccountPicker({ accounts, value, onChange, label, variant = 'chips', disabledIds }: AccountPickerProps) {
   const currency = useCurrency();
   const refs = useRef<Array<HTMLButtonElement | null>>([]);
-  const active = accounts.filter((a) => a.archivedAt === null);
+  const active = accounts.filter((a) => isOpenAccount(a));
   const onKey = (e: KeyboardEvent, index: number) => {
     const dir = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0;
     if (dir === 0) return;

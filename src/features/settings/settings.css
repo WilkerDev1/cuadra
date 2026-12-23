@@ -210,21 +210,6 @@
 .set-form__remove { grid-column: 3; }
 
 /* ───────── Qué lleva ───────── */
-.set-presets { gap: var(--s-3); }
-.set-presets__row { display: flex; flex-wrap: wrap; gap: var(--s-2); }
-.set-presets__looking.ui-chip { outline: var(--bw-2) solid var(--c-primary); outline-offset: 1px; }
-.set-presets__custom { display: inline-flex; align-items: center; gap: var(--s-2); min-block-size: var(--ctl-h-sm); padding-inline: var(--s-3); border-radius: calc(var(--ctl-h-sm) / 2); background: var(--c-secondary-container); color: var(--c-on-secondary-container); font: var(--type-label-lg-em); }
-.set-presets__custom svg { inline-size: 1.125rem; block-size: 1.125rem; }
-
-.set-effect { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-4); padding: var(--s-5); border-radius: var(--shape-xl); background: var(--card); margin-block-start: var(--s-1); animation: set-effect var(--motion-spatial-fast) both; transform-origin: 50% 0; }
-@keyframes set-effect { from { opacity: 0; transform: translateY(calc(var(--s-3) * -1)); } }
-@media (prefers-reduced-motion: reduce) { @keyframes set-effect { from { opacity: 0; } } }
-.set-effect__name { margin: 0; font: var(--type-title-lg-em); }
-.set-effect__list { display: grid; gap: var(--s-3); margin: 0; }
-.set-effect__list > div { display: grid; grid-template-columns: 4.5rem minmax(0, 1fr); gap: var(--s-3); align-items: baseline; }
-.set-effect__list dt { font: var(--type-label-lg); color: var(--c-on-surface-variant); }
-.set-effect__list dd { margin: 0; display: flex; flex-wrap: wrap; gap: var(--s-2); }
-.set-effect .ajbar { max-inline-size: 24rem; background: var(--page); }
 
 /* Una fila con dos zonas: el nombre abre lo que hay dentro y el interruptor pone o quita. */
 .set-mod { display: grid; grid-template-columns: minmax(0, 1fr); }

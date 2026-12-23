@@ -6,9 +6,9 @@ import type { DateRange, FieldValue, TxKind } from '../../../core/types';
 import { useT } from '../../../i18n';
 import {
   AccountChip, AmountKeypad, AmountText, Banner, Bars, Button, ButtonGroup, Card, Checkbox, Chip, Combobox, DateField,
-  Dialog, DoubleRule, EmptyState, Fab, Field, FieldInput, FilterChips, HeroAmount, IconButton, InOut, InfoTip, Input,
+  Dialog, DoneMark, DoubleRule, EmptyState, Fab, Field, FieldInput, FilterChips, HeroAmount, IconButton, InOut, InfoTip, Input,
   KIND_TONE, KindBadge, Ladder, Line, List, ListGroup, ListItem, LoadingIndicator, Menu, MovementRow, PageHeader,
-  PeriodPicker, Progress, Radio, Select, Sheet, Skeleton, SpaceMark, Sparkline, SplitButton, Stamp, Switch, Table, Textarea,
+  PeriodPicker, Progress, Radio, Select, Sheet, Skeleton, SpaceMark, Sparkline, SplitButton, Stamp, StampSlot, Switch, Table, Textarea,
   ToastProvider, Toolbar, Total, useToast, Wordmark, type ButtonSize, type ButtonVariant,
 } from '../../../ui';
 import { BARS, FIELDS, FLOWS, LINE, ROWS, SPARK, TODAY } from './sample';
@@ -291,6 +291,8 @@ function Marks() {
     <>
       <Row>
         <Stamp key={k} play size="4rem" />
+        <StampSlot key={`slot-${k}`} state="play" size="4rem" />
+        <DoneMark key={`done-${k}`} play size="4rem" />
         <Stamp variant="anulado" />
         <span style={{ font: 'var(--type-headline-lg)' }}>
           <Wordmark key={k} stamp />

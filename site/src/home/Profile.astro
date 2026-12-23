@@ -1,0 +1,97 @@
+---
+import './profile.css';
+import { MODULES, resolveModules, type ModuleId } from '../../../src/app/registry/modules';
+import common from '../../../src/i18n/es/common';
+
+// Qué lleva cada libreta lo dice el registro de módulos de la app, no esta página. El san se marca al contestar.
+const names = common as Readonly<Record<string, string>>;
+const tabs = (template: string, own: Partial<Record<ModuleId, boolean>> = {}): string[] =>
+  resolveModules(template, undefined, own).map((id) => names[MODULES.find((m) => m.id === id)?.labelKey ?? ''] ?? '');
+const profiles = [
+  { id: 'dinero', label: 'Mi dinero', tabs: tabs('personal', { san: true }) },
+  { id: 'negocio', label: 'Mi negocio', tabs: ['Fiado', ...tabs('negocio', { taxes: true })] },
+  { id: 'clientes', label: 'Cuentas de clientes', tabs: tabs('despacho') },
+];
+---
+
+<section class="screen on-paper profile" data-profile aria-labelledby="perfil">
+  <div class="wrap">
+    <h2 id="perfil">¿Para qué quieres la libreta?</h2>
+    <fieldset class="answers">
+      <legend>Cuadra te lo pregunta al empezar y pone solo lo que vas a usar.</legend>
+      {profiles.map(({ id, label }, i) => (
+        <label><input type="radio" name="perfil" value={id} checked={i === 0} /><span>{label}</span></label>
+      ))}
+    </fieldset>
+    <div class="binder" data-ui="inicio">
+      <article class="leaf leaf--dinero" aria-label="Mi dinero">
+        <ul class="tabs" aria-label="Lo que lleva">{profiles[0]?.tabs.map((name) => <li>{name}</li>)}</ul>
+        <div class="leaf-main">
+          <div class="big"><span>Hasta que cobres</span><b>6,480.00</b><span>1,080 al día, 6 días</span></div>
+          <div class="list">
+            <h3>Suscripciones</h3>
+            <p><span>Películas</span><span>día 4</span><b>590</b></p>
+            <p><span>Música</span><span>día 11</span><b>299</b></p>
+            <p><span>Fotos en la nube</span><span>día 20</span><b>135</b></p>
+            <p class="sum"><span>Al año</span><b>12,288</b></p>
+          </div>
+          <div class="list">
+            <h3>Gastos hormiga</h3>
+            <p><span>Café</span><span>23 veces</span><b>3,450</b></p>
+            <p><span>Refrescos</span><span>14 veces</span><b>1,050</b></p>
+            <p class="sum"><span>Este mes</span><b>4,500</b></p>
+          </div>
+          <div class="san">
+            <h3>San de la oficina</h3>
+            <ol aria-label="Diez números. Llevas cuatro cuotas puestas y te toca el siete.">{Array.from({ length: 10 }, (_, i) => <li class:list={{ put: i < 4, mine: i === 6 }}>{i + 1}</li>)}</ol>
+            <p><span>Te toca el 7</span><b>30,000</b></p>
+          </div>
+        </div>
+      </article>
+      <article class="leaf leaf--negocio" aria-label="Mi negocio">
+        <ul class="tabs" aria-label="Lo que lleva">{profiles[1]?.tabs.map((name) => <li>{name}</li>)}</ul>
+        <div class="leaf-main">
+          <div class="big"><span>Vendido hoy</span><b>18,450.00</b><span>La caja cuadra</span></div>
+          <div class="list">
+            <h3>Te deben</h3>
+            <p><span>Yeison</span><span>hace 12 días</span><b>2,300</b></p>
+            <p><span>Ramón</span><span>hace 5 días</span><b>1,200</b></p>
+            <p><span>Doña Miriam</span><span>ayer</span><b>640</b></p>
+            <p class="sum"><span>En la calle</span><b>4,140</b></p>
+          </div>
+          <div class="list">
+            <h3>Facturas por cobrar</h3>
+            <p><span>Taller El Eje</span><span>vence el 12</span><b>14,160</b></p>
+            <p><span>Salón Iris</span><span>vence el 20</span><b>5,900</b></p>
+            <p class="sum"><span>Total</span><b>20,060</b></p>
+          </div>
+          <div class="list">
+            <h3>ITBIS del mes</h3>
+            <p><span>Cobrado</span><b>9,720</b></p>
+            <p><span>Pagado</span><b>6,480</b></p>
+            <p class="sum"><span>Por pagar</span><b>3,240</b></p>
+          </div>
+        </div>
+      </article>
+      <article class="leaf leaf--clientes" aria-label="Cuentas de clientes">
+        <ul class="tabs" aria-label="Lo que lleva">{profiles[2]?.tabs.map((name) => <li>{name}</li>)}</ul>
+        <div class="leaf-main">
+          <div class="big"><span>Colmado La Esquina</span><b>118,000.00</b><span>debe igual a haber</span></div>
+          <div class="list">
+            <h3>Tus clientes</h3>
+            <p><span>Colmado La Esquina</span><b>Cuadra</b></p>
+            <p><span>Taller El Eje</span><b>3 sin clasificar</b></p>
+            <p><span>Salón Iris</span><b>Falta conciliar</b></p>
+          </div>
+          <div class="list list--book">
+            <h3>Diario, 6 de enero</h3>
+            <p><span>Compras</span><b>10,000</b><b></b></p>
+            <p><span>ITBIS adelantado</span><b>1,800</b><b></b></p>
+            <p><span>Banco</span><b></b><b>11,800</b></p>
+            <p class="sum"><span>Sumas</span><b>11,800</b><b>11,800</b></p>
+          </div>
+        </div>
+      </article>
+    </div>
+  </div>
+</section>

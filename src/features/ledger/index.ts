@@ -7,6 +7,7 @@ export const feature: FeatureModule = {
   routes: [
     { path: 'movimientos', scope: 'workspace', titleKey: 'ledger.title', lazy: () => import('./routes/Movements') },
     { path: 'cuentas/:accountId', scope: 'workspace', titleKey: 'ledger.account.title', lazy: () => import('./routes/AccountLedger') },
+    { path: 'cuentas/:accountId/corte', scope: 'workspace', presentation: 'sheet', sheetHeight: 'half', titleKey: 'ledger.card.title', lazy: () => import('./routes/CardTerms') },
     {
       path: 'movimientos/:txId',
       scope: 'workspace',

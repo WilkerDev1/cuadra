@@ -3,9 +3,10 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { Link } from 'react-router';
 import { defaultRangeExtractor, useWindowVirtualizer, type Range } from '@tanstack/react-virtual';
-import type { Field, TransactionRow, TxFilter } from '../../../core';
+import type { Field, Id, TransactionRow, TxFilter } from '../../../core';
 import { useInfiniteTransactions, useTotals, useWorkspaceId } from '../../../app/data/hooks';
 import { useGo } from '../../../app/registry/navigation';
+import { useMomentIn } from '../../../app/moments';
 import { useToday } from '../../../app/state/day';
 import { atLeast, useBreakpoint } from '../../../app/state/breakpoint';
 import { errorMessage } from '../../../app/data/errorMessage';
@@ -46,6 +47,7 @@ export function LedgerView({ filter, filtered, onClearFilters, onAllDates, total
   const single = filter.accountIds?.length === 1;
   const rows = useMemo(() => collapseTransfers(query.data?.pages.flatMap((p) => p.items) ?? [], filter.accountIds), [query.data, filter.accountIds]);
   const items = useMemo(() => groupByDay(rows, { hasMore: query.hasNextPage }), [rows, query.hasNextPage]);
+  const entering = useEntering(rows);
   const firstPage = query.data?.pages[0];
   const ctx: RowCtx = { accounts, fields, currency, singleAccount: single };
 
@@ -72,9 +74,9 @@ export function LedgerView({ filter, filtered, onClearFilters, onAllDates, total
         {...(onAllDates === undefined ? {} : { onAllDates })}
       />
     ) : wide ? (
-      <LedgerTable items={items} ctx={ctx} fields={fields} onOpen={open} onEnd={more} />
+      <LedgerTable items={items} ctx={ctx} fields={fields} entering={entering} onOpen={open} onEnd={more} />
     ) : (
-      <LedgerRows items={items} ctx={ctx} onOpen={open} onEnd={more} onVoid={(r) => setVoiding({ id: r.id, label: r.description })} />
+      <LedgerRows items={items} ctx={ctx} entering={entering} onOpen={open} onEnd={more} onVoid={(r) => setVoiding({ id: r.id, label: r.description })} />
     );
 
   return (
@@ -85,6 +87,13 @@ export function LedgerView({ filter, filtered, onClearFilters, onAllDates, total
       <VoidDialog target={voiding} onClose={() => setVoiding(null)} />
     </div>
   );
+}
+
+/** La fila que se acaba de anotar, o `null`. De una transferencia se ve un solo lado, y puede ser cualquiera de los dos. */
+function useEntering(rows: readonly TransactionRow[]): Id | null {
+  const ids = useMemo(() => new Set(rows.flatMap((r) => (r.counterpart === null ? [r.id] : [r.id, r.counterpart.transactionId]))), [rows]);
+  const saved = useMomentIn('record_saved', ids);
+  return saved === null ? null : (rows.find((r) => r.id === saved || r.counterpart?.transactionId === saved)?.id ?? null);
 }
 
 // ── Lista vacía ──────────────────────────────────────────────────────────────────────
@@ -224,12 +233,14 @@ function DayTotal({ day, currency }: { day: DayItem; currency: RowCtx['currency'
 function LedgerRows({
   items,
   ctx,
+  entering,
   onOpen,
   onEnd,
   onVoid,
 }: {
   items: LedgerItem[];
   ctx: RowCtx;
+  entering: Id | null;
   onOpen: (row: TransactionRow) => void;
   onEnd: () => void;
   onVoid: (row: TransactionRow) => void;
@@ -273,6 +284,7 @@ function LedgerRows({
         return (
           <div key={vi.key} ref={v.measureElement} data-index={vi.index} role="listitem" className="lg-abs lg-item" style={style}>
             <ListRow
+              {...(row.id === entering ? { className: 'ui-enter' } : {})}
               title={text.title(row)}
               name={text.title(row)}
               meta={text.meta(row, ctx)}
@@ -301,12 +313,14 @@ function LedgerTable({
   items,
   ctx,
   fields,
+  entering,
   onOpen,
   onEnd,
 }: {
   items: LedgerItem[];
   ctx: RowCtx;
   fields: Field[];
+  entering: Id | null;
   onOpen: (row: TransactionRow) => void;
   onEnd: () => void;
 }) {
@@ -388,7 +402,7 @@ function LedgerTable({
                 data-index={vi.index}
                 aria-rowindex={vi.index + 2}
                 data-voided={voided || undefined}
-                className="lg-t__row"
+                className={cx('lg-t__row', row.id === entering && 'ui-enter')}
                 onClick={() => onOpen(row)}
               >
                 <td className="lg-t__date num">{formatDate(row.date)}</td>

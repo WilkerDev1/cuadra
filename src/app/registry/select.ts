@@ -58,15 +58,21 @@ export function selectHomeCards(features: readonly FeatureModule[]): HomeCardDef
   return features.flatMap((f) => f.homeCards ?? []).sort(byOrder);
 }
 
+/** Las que la persona pone, quita y ordena: ni la fija ni las que vienen de paso. */
+export const isFreeCard = (c: Pick<HomeCardDef, 'pinned' | 'passing'>): boolean => c.pinned !== true && c.passing !== true;
+
+/** ¿Tiene sentido en un espacio de esta plantilla? */
+export const cardFits = (c: Pick<HomeCardDef, 'in'>, templateId: string | null): boolean => c.in === undefined || c.in.includes(templateId ?? '');
+
 /**
- * Primero las fijas y luego las que el espacio o su plantilla eligieron, en ese orden; si nadie eligió, las visibles por
- * defecto en el suyo. Si de las elegidas no queda ninguna (eran de un módulo apagado o de otra versión), también: Inicio
- * nunca sale vacío.
+ * Primero la fija, luego las de paso y luego las que el espacio o su plantilla eligieron, en ese orden; si nadie eligió,
+ * las visibles por defecto en el suyo. Si de las elegidas no queda ninguna (eran de un módulo apagado o de otra versión),
+ * también: Inicio nunca sale vacío.
  */
 export function pickHomeCards(cards: readonly HomeCardDef[], chosen: readonly string[] | null): HomeCardDef[] {
-  const free = cards.filter((c) => c.pinned !== true);
+  const free = cards.filter(isFreeCard);
   const picked = (chosen ?? []).flatMap((id) => free.find((c) => c.id === id) ?? []);
-  return [...cards.filter((c) => c.pinned === true), ...(picked.length > 0 ? picked : free.filter((c) => c.defaultVisible))];
+  return [...cards.filter((c) => c.pinned === true), ...cards.filter((c) => c.passing === true), ...(picked.length > 0 ? picked : free.filter((c) => c.defaultVisible))];
 }
 
 export function selectSettingsSections(features: readonly FeatureModule[], scope: Scope): SettingsSectionDef[] {

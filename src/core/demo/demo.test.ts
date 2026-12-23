@@ -9,6 +9,7 @@ import type { DemoProgress, DemoSeedResult } from '../services/demo';
 import type { DateRange, Id, Mutation, StatementLine } from '../types';
 import { countPlanTransactions, DEMO_PROFILES, DEMO_SEED, hashPlan, planDemo, recordedOn, type DemoPlan } from './index';
 import { percentOf, roundToUnit } from './prng';
+import { cpuNow } from '../../test/cpu';
 
 const ANCHOR = '2026-11-27';
 const PROFILES = ['colmado', 'despacho', 'personal', 'iglesia'] as const;
@@ -392,9 +393,9 @@ describe('demo.seedAll', () => {
   beforeAll(async () => {
     h = await createTestCuadra({ today: ANCHOR });
     h.cuadra.subscribe((e) => events.push(e));
-    const t0 = performance.now();
+    const t0 = cpuNow();
     results = await h.cuadra.demo.seedAll({ onProgress: (p) => progress.push(p) });
-    elapsedMs = performance.now() - t0;
+    elapsedMs = cpuNow() - t0;
     PROFILES.forEach((p, i) => (ws[p] = results[i]!.value.workspace.id));
   }, 120_000);
   afterAll(async () => {
@@ -874,9 +875,9 @@ describe('demo.seed (un perfil) y rendimiento', () => {
           return f(...args);
         };
       }
-      const t0 = performance.now();
+      const t0 = cpuNow();
       const r = await h.cuadra.demo.seed('colmado');
-      const ms = performance.now() - t0;
+      const ms = cpuNow() - t0;
       const perTx = calls / r.value.transactions;
       console.info(`[demo] colmado: ${r.value.transactions} movimientos, ${calls} idas al driver (${perTx.toFixed(2)} por movimiento), ${Math.round(ms)} ms`);
       expect(perTx).toBeLessThan(5);

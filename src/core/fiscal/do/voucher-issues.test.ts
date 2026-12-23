@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { TaxIdValue } from '../tax-id';
 import { voucherIssues, type VoucherEntry, type VoucherIssuesInput } from './voucher-issues';
+import { cpuNow } from '../../../test/cpu';
 
 // Documentos y números inventados.
 const SUPPLIER: TaxIdValue = { kind: 'rnc', value: '999000012' };
@@ -157,7 +158,7 @@ it('salen ordenados por problema y luego como entraron, y no se cambia la lista'
 
 it('diez mil comprobantes no lo atascan', () => {
   const list = Array.from({ length: 10_000 }, (_, i) => issued(i + 1));
-  const start = performance.now();
+  const start = cpuNow();
   expect(check(list)).toEqual([]);
-  expect(performance.now() - start).toBeLessThan(2000);
+  expect(cpuNow() - start).toBeLessThan(2000);
 });

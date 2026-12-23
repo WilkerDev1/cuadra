@@ -1,13 +1,12 @@
 // Los módulos de Cuadra (PLAN-0.2). Añadir uno es una entrada en `MODULES` y sus tres textos en `i18n/es/common.ts`
-// (nombre, qué añade y cómo lo busca la gente): «Qué lleva» en Ajustes, los perfiles de partida, el buscador, los
-// valores por plantilla y el tipo `ModuleId` salen de aquí.
+// (nombre, qué añade y cómo lo busca la gente): «Qué lleva» en Ajustes, el buscador, los valores por plantilla y el tipo
+// `ModuleId` salen de aquí. Qué módulos pide cada perfil lo dicen las preguntas del principio (`core/profile.ts`).
 //
 // Un módulo quita o pone pantallas y campos, nunca datos: apagado, lo suyo sigue en el libro, en las sumas y en el
 // respaldo, y un enlace directo a algo suyo abre igual. Fiado, fijos, arqueo, conciliación y cierres no son módulos:
 // están siempre.
 import { ChartPie, Coffee, HandCoins, LibraryBig, Percent, PiggyBank, ReceiptText, Repeat2, type LucideIcon } from 'lucide-react';
-import type { KnownCard, PresetId } from './presets';
-import { orderDestinations, pickHomeCards, selectDestinations, selectHomeCards, selectNav, selectQuickActions, selectSettingsSections, splitBottomBar, type Destination } from './select';
+import { cardFits, isFreeCard, orderDestinations, pickHomeCards, selectDestinations, selectHomeCards, selectNav, selectQuickActions, selectSettingsSections, splitBottomBar, type Destination } from './select';
 import type { DestinationId, FeatureModule, HomeCardDef, NavEntry, Scope } from './types';
 
 /** Para qué sirve, no cómo está hecho: así se agrupan en «Qué lleva». */
@@ -21,8 +20,6 @@ export interface ModuleDef {
   group: ModuleGroup;
   /** Plantillas de Cuadra que lo traen puesto. */
   in: readonly ('negocio' | 'despacho' | 'organizacion' | 'personal' | 'blanco')[];
-  /** Perfiles de partida que lo ponen. «Todo» los pone todos y no se nombra. */
-  for: readonly Exclude<PresetId, 'all'>[];
   /** Destino que trae consigo: pasa a la barra del móvil mientras el espacio no haya elegido la suya. */
   brings?: DestinationId;
   /** Sección de Ajustes sin la que no sirve. Al encenderlo se ofrece completarla, si ya existe. */
@@ -30,14 +27,14 @@ export interface ModuleDef {
 }
 
 export const MODULES = [
-  { id: 'invoices', labelKey: 'common.module.invoices', icon: ReceiptText, group: 'sell', in: ['negocio'], for: ['solo', 'team'], brings: 'people', asks: 'documents' },
-  { id: 'taxes', labelKey: 'common.module.taxes', icon: Percent, group: 'accountant', in: ['despacho'], for: ['client'], asks: 'taxes' },
-  { id: 'books', labelKey: 'common.module.books', icon: LibraryBig, group: 'accountant', in: ['despacho', 'organizacion'], for: ['client'] },
-  { id: 'budget', labelKey: 'common.module.budget', icon: ChartPie, group: 'money', in: ['personal', 'organizacion'], for: ['money'] },
-  { id: 'goals', labelKey: 'common.module.goals', icon: PiggyBank, group: 'money', in: ['personal', 'organizacion'], for: ['money'] },
-  { id: 'subscriptions', labelKey: 'common.module.subscriptions', icon: Repeat2, group: 'money', in: ['personal'], for: ['money'] },
-  { id: 'small_spend', labelKey: 'common.module.small_spend', icon: Coffee, group: 'money', in: ['personal'], for: ['money'] },
-  { id: 'san', labelKey: 'common.module.san', icon: HandCoins, group: 'money', in: [], for: [] },
+  { id: 'invoices', labelKey: 'common.module.invoices', icon: ReceiptText, group: 'sell', in: ['negocio'], brings: 'people', asks: 'documents' },
+  { id: 'taxes', labelKey: 'common.module.taxes', icon: Percent, group: 'accountant', in: ['despacho'], asks: 'taxes' },
+  { id: 'books', labelKey: 'common.module.books', icon: LibraryBig, group: 'accountant', in: ['despacho', 'organizacion'] },
+  { id: 'budget', labelKey: 'common.module.budget', icon: ChartPie, group: 'money', in: ['personal', 'organizacion'] },
+  { id: 'goals', labelKey: 'common.module.goals', icon: PiggyBank, group: 'money', in: ['personal', 'organizacion'] },
+  { id: 'subscriptions', labelKey: 'common.module.subscriptions', icon: Repeat2, group: 'money', in: ['personal'] },
+  { id: 'small_spend', labelKey: 'common.module.small_spend', icon: Coffee, group: 'money', in: ['personal'] },
+  { id: 'san', labelKey: 'common.module.san', icon: HandCoins, group: 'money', in: [] },
 ] as const satisfies readonly ModuleDef[];
 
 export type ModuleId = (typeof MODULES)[number]['id'];
@@ -95,10 +92,37 @@ export type ModulePlace =
   /** Solo cambia algo por dentro de una pantalla de esta feature: un campo al anotar, si dice cuál. */
   | { kind: 'inside'; feature: string; labelKey: string | null };
 
-/** Las tarjetas de Inicio que se pueden poner y quitar en esta versión, cada una con su módulo. */
+/** Una tarjeta de Inicio de esta versión, con el módulo del que es. */
+export type KnownCard = Pick<HomeCardDef, 'id' | 'defaultVisible' | 'in'> & { module: ModuleId | null };
+
+/** Las tarjetas de Inicio que se pueden poner y quitar en esta versión, en su orden y cada una con su módulo. */
 export function cardsOf(features: readonly FeatureModule[]): KnownCard[] {
   const owner = new Map(features.flatMap((f) => (f.homeCards ?? []).map((c) => [c.id, c.flag ?? f.flag ?? null] as const)));
-  return selectHomeCards(features).filter((c) => c.pinned !== true).map((c) => ({ id: c.id, module: owner.get(c.id) ?? null, defaultVisible: c.defaultVisible }));
+  return selectHomeCards(features)
+    .filter(isFreeCard)
+    .map((c) => ({ id: c.id, module: owner.get(c.id) ?? null, defaultVisible: c.defaultVisible, ...(c.in === undefined ? {} : { in: c.in }) }));
+}
+
+/**
+ * El Inicio con el que nace un espacio de las preguntas: las tarjetas que pide su plan, en su orden, y cada una de las de
+ * siempre donde suele ir. Vacío si es lo que saldría sin decir nada; lo que esta versión no tiene se ignora.
+ */
+export function plannedCards(known: readonly KnownCard[], wanted: readonly string[], modules: readonly string[], templateId: string): string[] {
+  const own = known.filter((c) => cardFits(c, templateId) && (c.module === null || modules.includes(c.module)));
+  const rank = (id: string) => own.findIndex((c) => c.id === id);
+  const usual = own.filter((c) => c.defaultVisible).map((c) => c.id);
+  const out = [...new Set(wanted)].filter((id) => rank(id) >= 0);
+  for (const id of usual) {
+    if (out.includes(id)) continue;
+    const next = out.findIndex((x) => rank(x) > rank(id));
+    out.splice(next < 0 ? out.length : next, 0, id);
+  }
+  return out.join() === usual.join() ? [] : out;
+}
+
+/** Tarjetas que llegan con unos módulos recién puestos y que un Inicio elegido a mano aún no lleva. */
+export function arrivingCards(known: readonly KnownCard[], chosen: readonly string[], modules: readonly string[]): string[] {
+  return chosen.length === 0 ? [] : known.filter((c) => c.module !== null && modules.includes(c.module) && c.defaultVisible && !chosen.includes(c.id)).map((c) => c.id);
 }
 
 /** Lo que es de este módulo, sitio a sitio y en el orden en que se ve. */
@@ -118,6 +142,7 @@ export function placesOf(features: readonly FeatureModule[], id: ModuleId): Modu
 
 /** Lo que un espacio decide de su marco. */
 export interface FrameChoices {
+  templateId: string | null;
   modules: readonly ModuleId[];
   navBar: readonly DestinationId[];
   navOrder: readonly DestinationId[];
@@ -131,8 +156,8 @@ export interface Frame {
 }
 
 /** El marco entero que sale de unas decisiones: para enseñar cómo quedaría antes de guardarlas. */
-export function frameOf(features: readonly FeatureModule[], { modules, navBar, navOrder, homeCards }: FrameChoices): Frame {
+export function frameOf(features: readonly FeatureModule[], { templateId, modules, navBar, navOrder, homeCards }: FrameChoices): Frame {
   const visible = withModules(features, modules);
   const destinations = orderDestinations(selectDestinations(visible), navOrder);
-  return { destinations, ...splitBottomBar(destinations, navBar), cards: pickHomeCards(selectHomeCards(visible), homeCards) };
+  return { destinations, ...splitBottomBar(destinations, navBar), cards: pickHomeCards(selectHomeCards(visible).filter((c) => cardFits(c, templateId)), homeCards) };
 }
