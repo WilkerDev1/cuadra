@@ -45,7 +45,7 @@ export function Component() {
         lead={<NumberMark n={roundOf(s)} mine={false} past={false} />}
         title={s.name}
         name={s.name}
-        meta={s.closedAt === null ? line(s, today) : undefined}
+        meta={s.closedAt === null ? line(s, today, true) : undefined}
         muted={s.closedAt !== null}
         {...(position === 0 ? {} : { trailing: <AmountText minor={Math.abs(position)} currency={currency} neutral />, trailingMeta: t(position > 0 ? 'sans.owed' : 'sans.owing') })}
         href={hrefOf(`${base}/${s.id}`)}

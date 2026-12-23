@@ -79,7 +79,7 @@ export function Component() {
         <ButtonGroup fullWidth label={t('subscriptions.form.every')} value={every} onChange={touch(setEvery)} options={(['week', 'month', 'year'] as const).map((value) => ({ value, label: t(`subscriptions.form.${value}`) }))} />
       </Field>
       <Field label={t('subscriptions.form.next')}>
-        <DateField value={next} today={today} min={today} onChange={(d) => d !== '' && touch(setNext)(d)} />
+        <DateField quick={false} future="ok" value={next} today={today} min={today} onChange={(d) => d !== '' && touch(setNext)(d)} />
       </Field>
       <Switch label={t('subscriptions.form.trial')} checked={trial} onChange={touch(setTrial)} />
       <Field label={t('subscriptions.form.account')}>
