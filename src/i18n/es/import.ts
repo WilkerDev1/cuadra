@@ -1,6 +1,7 @@
 // Cadenas del asistente de importación CSV y Excel (feature `import`, DESIGN §10.14).
 export default {
-  'import.nav': 'Importar',
+  'import.nav': 'Traer datos',
+  'import.nav.words': 'importar, excel, csv, banco, estado de cuenta, hoja de cálculo, otra app',
   'import.title': 'Importar movimientos',
   'import.stepper': 'Pasos de la importación',
   'import.step': 'Paso {n} de {total}',

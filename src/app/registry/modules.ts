@@ -54,11 +54,15 @@ export function resolveModules(templateId: string | null, fromTemplate: readonly
   return MODULES.filter((m) => own[m.id] ?? born(m)).map((m) => m.id);
 }
 
-type Flagged = { flag?: ModuleId };
+type Flagged = { flag?: ModuleId | readonly ModuleId[] };
+
+/** Los módulos de los que depende algo: con cualquiera puesto, se ve. */
+export const flagsOf = (x: Flagged): readonly ModuleId[] => (x.flag === undefined ? [] : typeof x.flag === 'string' ? [x.flag] : x.flag);
+export const isShown = (x: Flagged, on: readonly ModuleId[]): boolean => x.flag === undefined || flagsOf(x).some((id) => on.includes(id));
 
 /** El registro tal como lo ve un espacio: sin lo que pertenece a módulos apagados. Las rutas quedan todas. */
 export function withModules(features: readonly FeatureModule[], on: readonly ModuleId[]): FeatureModule[] {
-  const shown = (x: Flagged) => x.flag === undefined || on.includes(x.flag);
+  const shown = (x: Flagged) => isShown(x, on);
   return features.map((f) => {
     if (!shown(f)) return { id: f.id, ...(f.routes === undefined ? {} : { routes: f.routes }) };
     const out = { ...f };
@@ -66,6 +70,7 @@ export function withModules(features: readonly FeatureModule[], on: readonly Mod
     if (f.quickActions !== undefined) out.quickActions = f.quickActions.filter(shown);
     if (f.homeCards !== undefined) out.homeCards = f.homeCards.filter(shown);
     if (f.settingsSections !== undefined) out.settingsSections = f.settingsSections.filter(shown);
+    if (f.settings !== undefined) out.settings = f.settings.filter(shown);
     return out;
   });
 }
@@ -73,7 +78,7 @@ export function withModules(features: readonly FeatureModule[], on: readonly Mod
 /** Los módulos que ya hacen algo: alguna feature los nombra. Los demás no se ofrecen, igual que un destino vacío. */
 export function usedModules(features: readonly FeatureModule[]): ModuleDef[] {
   const named = new Set(
-    features.flatMap((f) => [f, ...(f.nav ?? []), ...(f.quickActions ?? []), ...(f.homeCards ?? []), ...(f.settingsSections ?? [])].map((x) => x.flag).concat(f.uses ?? [])),
+    features.flatMap((f) => [f, ...(f.nav ?? []), ...(f.quickActions ?? []), ...(f.homeCards ?? []), ...(f.settingsSections ?? []), ...(f.settings ?? [])].flatMap(flagsOf).concat(f.uses ?? [])),
   );
   return MODULES.filter((m) => named.has(m.id));
 }
@@ -97,7 +102,7 @@ export function cardsOf(features: readonly FeatureModule[]): KnownCard[] {
 /** Lo que es de este módulo, sitio a sitio y en el orden en que se ve. */
 export function placesOf(features: readonly FeatureModule[], id: ModuleId): ModulePlace[] {
   const own = features.map((f) => {
-    const mine = <T extends Flagged>(list: readonly T[] | undefined): T[] => (list ?? []).filter((x) => (x.flag ?? f.flag) === id);
+    const mine = <T extends Flagged>(list: readonly T[] | undefined): T[] => (list ?? []).filter((x) => flagsOf(x.flag === undefined ? f : x).includes(id));
     return { id: f.id, nav: mine(f.nav), quickActions: mine(f.quickActions), homeCards: mine(f.homeCards), settingsSections: mine(f.settingsSections) };
   });
   return [

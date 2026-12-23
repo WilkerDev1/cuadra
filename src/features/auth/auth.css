@@ -274,48 +274,6 @@
 }
 
 /* ───────────────────────────── /seguridad ───────────────────────────── */
-.auth-sec {
-  display: grid;
-  gap: var(--s-6);
-  inline-size: 100%;
-  max-inline-size: var(--content-max);
-  margin-inline: auto;
-  padding: var(--s-4) var(--gutter) var(--s-16);
-  box-sizing: border-box;
-}
-.auth-sec__head {
-  display: grid;
-  gap: var(--s-2);
-  justify-items: start;
-}
-.auth-back {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--s-2);
-  min-block-size: var(--target);
-  color: var(--ink-2);
-  font-size: var(--t-small);
-  font-weight: var(--w-medium);
-  text-decoration: none;
-  border-radius: var(--r-1);
-}
-.auth-back svg {
-  inline-size: var(--icon-row);
-  block-size: var(--icon-row);
-}
-@media (hover: hover) {
-  .auth-back:hover {
-    color: var(--ink);
-  }
-}
-.auth-sec__title {
-  margin: 0;
-  font-size: var(--t-h1);
-  font-weight: var(--w-title);
-  font-stretch: var(--wd-wide);
-  line-height: var(--lh-snug);
-  letter-spacing: -0.015em;
-}
 .auth-sec__status {
   display: flex;
   flex-wrap: wrap;
@@ -380,9 +338,6 @@
 }
 
 @container page (width >= 1024px) {
-  .auth-sec {
-    padding-block-start: var(--s-8);
-  }
   .auth-sec__grid {
     grid-template-columns: minmax(0, 38rem) minmax(16rem, 22rem);
     column-gap: var(--s-12);

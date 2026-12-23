@@ -19,7 +19,7 @@ import {
   splitBottomBar,
   type Destination,
 } from './select';
-import type { FeatureModule, FeatureRoute, HomeCardDef, LockScreenDef, NavEntry, QuickAction, Scope, SettingsSectionDef } from './types';
+import type { FeatureModule, FeatureRoute, HomeCardDef, LockScreenDef, NavEntry, QuickAction, Scope, SettingDef, SettingsSectionDef } from './types';
 
 // El registro es estático (se resuelve en tiempo de compilación con import.meta.glob); lo único que cambia de un espacio a
 // otro es qué módulos lleva. Una lista por combinación, siempre la misma entre renders.
@@ -50,12 +50,12 @@ export function useBottomBar(wsId?: string): { tabs: Destination[]; overflow: De
 }
 
 /** Todas las secciones de todos los destinos (búsqueda y atajos). */
-export function useNav(): NavEntry[] {
-  return useRegistry('nav', selectNav);
+export function useNav(wsId?: string): NavEntry[] {
+  return useRegistry('nav', selectNav, wsId);
 }
 
-export function useQuickActions(): QuickAction[] {
-  return useRegistry('quick', selectQuickActions);
+export function useQuickActions(wsId?: string): QuickAction[] {
+  return useRegistry('quick', selectQuickActions, wsId);
 }
 
 /** Las tarjetas de Inicio que toca enseñar, en su orden. */
@@ -65,9 +65,19 @@ export function useHomeCards(): HomeCardDef[] {
   return useMemo(() => pickHomeCards(all, homeCards), [all, homeCards]);
 }
 
-export function useSettingsSections(scope: Scope = 'workspace'): SettingsSectionDef[] {
-  return useRegistry(`settings|${scope}`, (visible) => selectSettingsSections(visible, scope));
+export function useSettingsSections(scope: Scope = 'workspace', wsId?: string): SettingsSectionDef[] {
+  return useRegistry(`settings|${scope}`, (visible) => selectSettingsSections(visible, scope), wsId);
 }
+
+/** Un ajuste suelto por su id. El registro es estático: el mismo objeto siempre. */
+export function settingDef(id: string): SettingDef {
+  const def = memo('setting-defs', () => new Map(features.flatMap((f) => f.settings ?? []).map((d) => [d.id, d]))).get(id);
+  if (def === undefined) throw new Error(`No hay ningún ajuste «${id}» en el registro`);
+  return def;
+}
+
+/** El registro entero: el índice de Ajustes también encuentra lo que pide un módulo apagado. */
+export const allFeatures = (): readonly FeatureModule[] => features;
 
 // ── Módulos ─────────────────────────────────────────────────────────────────────────────
 

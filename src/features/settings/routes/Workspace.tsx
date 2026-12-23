@@ -1,118 +1,78 @@
-// ajustes/espacio: nombre, titular, tinta, moneda (con sus reglas) y archivar (DESIGN §10.15).
-import { useId, useState, type FormEvent } from 'react';
-import { useNavigate } from 'react-router';
+// ajustes/espacio: nombre, titular, color y moneda, que se guardan solos; al final, archivar y eliminar.
+import { Archive, ArchiveRestore, Trash2 } from 'lucide-react';
+import { useState, type FormEvent } from 'react';
 import { Money, type Currency, type Workspace } from '../../../core';
+import { useCuadra } from '../../../app/data/CuadraProvider';
 import { useTotals, useWorkspace } from '../../../app/data/hooks';
+import { useReversible } from '../../../app/data/useReversible';
+import { useGo } from '../../../app/registry/navigation';
+import { AutoText, PurgeDialog, SettingGroup, SettingsPage } from '../../../app/settings';
 import { getLocale } from '../../../i18n/format';
 import { useT } from '../../../i18n';
-import { Banner, Button, Dialog, Field, InfoTip, Input, Segmented, Select } from '../../../ui';
-import { Frame } from '../components/Frame';
+import { Banner, Button, ButtonGroup, Field, InfoTip, Input, ListItem, Select } from '../../../ui';
 import { Group } from '../components/Group';
 import { Load } from '../components/Load';
 import { TintPicker } from '../components/TintPicker';
-import {
-  buildCurrency,
-  CURRENCY_PRESETS,
-  currencyToDraft,
-  decimalsLocked,
-  MINOR_DIGITS,
-  sameCurrency,
-  sampleMinor,
-  type CurrencyDraft,
-} from '../lib/currency';
+import { buildCurrency, CURRENCY_PRESETS, currencyToDraft, decimalsLocked, MINOR_DIGITS, sameCurrency, sampleMinor, type CurrencyDraft } from '../lib/currency';
 import { tintNumber } from '../lib/tint';
-import { useRun } from '../lib/useRun';
+import '../settings.css';
 
 export function Component() {
-  const t = useT('settings');
   return (
-    <Frame title={t('sec.space')}>
+    <SettingsPage section="space">
       <WorkspacePanel />
-    </Frame>
+    </SettingsPage>
   );
 }
 
-/** El contenido de «Espacio»; también se pinta en la página índice cuando hay sitio. */
+/** El contenido de la pantalla; también se pinta en el índice cuando hay sitio para los dos. */
 export function WorkspacePanel() {
   const query = useWorkspace();
-  return <Load query={query}>{(ws) => <WorkspaceForm key={`${ws.id}:${ws.updatedAt}`} workspace={ws} />}</Load>;
+  return <Load query={query}>{(ws) => <Panel key={ws.id} workspace={ws} />}</Load>;
 }
 
-function formatSample(currency: Currency): string {
-  return Money.format(sampleMinor(currency.minorDigits), { locale: getLocale(), currency });
-}
+type Patch = Partial<Pick<Workspace, 'name' | 'ownerName' | 'color' | 'currency'>>;
 
-function WorkspaceForm({ workspace }: { workspace: Workspace }) {
+function Panel({ workspace }: { workspace: Workspace }) {
   const t = useT('settings');
-  const navigate = useNavigate();
-  const { run, error, clearError, busy } = useRun();
-  const totals = useTotals({ status: 'all' });
-  const locked = decimalsLocked((totals.data?.count ?? 0) + (totals.data?.voidedCount ?? 0));
-
-  const [name, setName] = useState(workspace.name);
-  const [owner, setOwner] = useState(workspace.ownerName);
-  const [color, setColor] = useState<string | null>(tintNumber(workspace.color) === null ? null : workspace.color);
-  const [draft, setDraft] = useState<CurrencyDraft>(currencyToDraft(workspace.currency));
-  const [submitted, setSubmitted] = useState(false);
-  const [confirmArchive, setConfirmArchive] = useState(false);
-  const digitsId = useId();
-
-  const built = buildCurrency(draft);
-  const nameMissing = name.trim() === '';
-  const dirty =
-    name.trim() !== workspace.name ||
-    owner.trim() !== workspace.ownerName ||
-    color !== (tintNumber(workspace.color) === null ? null : workspace.color) ||
-    !built.ok ||
-    !sameCurrency(built.value, workspace.currency);
-  const preset = CURRENCY_PRESETS.some((p) => p.code === draft.code.trim().toUpperCase()) ? draft.code.trim().toUpperCase() : '';
-
-  const discard = () => {
-    setName(workspace.name);
-    setOwner(workspace.ownerName);
-    setColor(tintNumber(workspace.color) === null ? null : workspace.color);
-    setDraft(currencyToDraft(workspace.currency));
-    setSubmitted(false);
-    clearError();
-  };
-
-  const save = async (e: FormEvent) => {
-    e.preventDefault();
-    setSubmitted(true);
-    if (nameMissing || !built.ok) return;
-    const currencyChanged = !sameCurrency(built.value, workspace.currency);
-    await run(
-      (c) =>
-        c.workspaces.update(workspace.id, {
-          name: name.trim(),
-          ownerName: owner.trim(),
-          color,
-          ...(currencyChanged ? { currency: built.value } : {}),
-        }),
-      () =>
-        currencyChanged
-          ? { key: 'settings.space.savedCurrency', params: { sample: formatSample(built.value) } }
-          : { key: 'settings.space.saved' },
-    );
-  };
-
-  const archive = async () => {
-    setConfirmArchive(false);
-    const r = await run((c) => c.workspaces.archive(workspace.id), () => ({ key: 'settings.space.archived', params: { name: workspace.name } }));
-    if (r.ok) void navigate('/');
-  };
-  const unarchive = () =>
-    run((c) => c.workspaces.unarchive(workspace.id), () => ({ key: 'settings.space.unarchived', params: { name: workspace.name } }));
-
+  const go = useGo();
+  const cuadra = useCuadra();
+  const reversible = useReversible();
+  const [purging, setPurging] = useState(false);
   const archived = workspace.archivedAt !== null;
 
+  const save = (patch: Patch, toast?: { key: string; params?: Record<string, string | number> }) =>
+    reversible(async () => {
+      const before = Object.fromEntries(Object.keys(patch).map((k) => [k, workspace[k as keyof Patch]])) as Patch;
+      await cuadra.workspaces.update(workspace.id, patch);
+      return () => cuadra.workspaces.update(workspace.id, before);
+    }, toast);
+
+  const archive = async () => {
+    const ok = await reversible(
+      async () => {
+        await cuadra.workspaces.archive(workspace.id);
+        return () => cuadra.workspaces.unarchive(workspace.id);
+      },
+      { key: 'settings.space.archived', params: { name: workspace.name } },
+    );
+    if (ok) go('/');
+  };
+  const unarchive = () =>
+    void reversible(
+      async () => {
+        await cuadra.workspaces.unarchive(workspace.id);
+        return () => cuadra.workspaces.archive(workspace.id);
+      },
+      { key: 'settings.space.unarchived', params: { name: workspace.name } },
+    );
+
   return (
-    <div className="set-stack">
-      {error === null ? null : <Banner tone="warn">{error}</Banner>}
+    <>
       {archived ? (
         <Banner
           action={
-            <Button variant="secondary" onClick={() => void unarchive()} loading={busy}>
+            <Button variant="secondary" icon={ArchiveRestore} onClick={unarchive}>
               {t('space.unarchive')}
             </Button>
           }
@@ -120,100 +80,111 @@ function WorkspaceForm({ workspace }: { workspace: Workspace }) {
           {t('space.isArchived')}
         </Banner>
       ) : null}
-      <form className="set-form" onSubmit={(e) => void save(e)} noValidate>
-        <Field label={t('space.name')} error={submitted && nameMissing ? t('new.nameRequired') : undefined}>
-          <Input value={name} onChange={(e) => setName(e.currentTarget.value)} autoComplete="off" required />
-        </Field>
-        <Field label={t('space.owner')} help={t('space.ownerHelp')}>
-          <Input value={owner} onChange={(e) => setOwner(e.currentTarget.value)} autoComplete="off" />
-        </Field>
+      <div className="set-form">
+        <AutoText
+          label={t('space.name')}
+          value={workspace.name}
+          maxLength={80}
+          check={(v) => (v === '' ? t('new.nameRequired') : null)}
+          onSave={(name) => save({ name }, { key: 'settings.space.renamed', params: { name } })}
+        />
+        <AutoText
+          label={t('space.owner')}
+          help={t('space.ownerHelp')}
+          value={workspace.ownerName}
+          maxLength={120}
+          onSave={(ownerName) => save({ ownerName }, { key: 'settings.space.ownerSaved' })}
+        />
         <Group label={t('space.color')}>
-          <TintPicker label={t('space.color')} value={color} onChange={setColor} allowNone />
+          <TintPicker label={t('space.color')} value={tintNumber(workspace.color) === null ? null : workspace.color} onChange={(color) => void save({ color })} allowNone />
         </Group>
+        <CurrencyFields workspace={workspace} onSave={(currency) => save({ currency }, { key: 'settings.space.savedCurrency', params: { sample: formatSample(currency) } })} />
+      </div>
 
-        <fieldset className="set-fieldset">
-          <legend className="set-legend">{t('space.currency')}</legend>
-          <Field label={t('space.preset')}>
-            <Select
-              value={preset}
-              placeholder={t('space.codeOther')}
-              options={CURRENCY_PRESETS.map((p) => ({ value: p.code, label: `${p.code} · ${p.symbol}` }))}
-              onChange={(code) => {
-                const p = CURRENCY_PRESETS.find((x) => x.code === code);
-                if (p !== undefined) setDraft((d) => ({ code: p.code, symbol: p.symbol, minorDigits: locked ? d.minorDigits : p.minorDigits }));
-              }}
-            />
-          </Field>
+      <SettingGroup title={t('danger')}>
+        {archived ? null : <ListItem icon={Archive} title={t('space.archive')} meta={t('space.archiveHint')} onOpen={() => void archive()} />}
+        <ListItem className="set-destroy" icon={Trash2} title={t('space.purge')} meta={t('space.purgeHint')} onOpen={() => setPurging(true)} />
+      </SettingGroup>
+      <PurgeDialog ws={workspace} open={purging} onClose={() => setPurging(false)} onDone={() => go('/', { replace: true })} />
+    </>
+  );
+}
+
+function formatSample(currency: Currency): string {
+  return Money.format(sampleMinor(currency.minorDigits), { locale: getLocale(), currency });
+}
+
+/** Una moneda conocida se guarda al elegirla. Otra pide código, símbolo y decimales, que se comprueban juntos. */
+function CurrencyFields({ workspace, onSave }: { workspace: Workspace; onSave: (currency: Currency) => Promise<boolean> }) {
+  const t = useT('settings');
+  const totals = useTotals({ status: 'all' });
+  const locked = decimalsLocked((totals.data?.count ?? 0) + (totals.data?.voidedCount ?? 0));
+  const current = workspace.currency;
+  const known = CURRENCY_PRESETS.find((p) => p.code === current.code && p.symbol === current.symbol);
+  const [draft, setDraft] = useState<CurrencyDraft | null>(null);
+  const [tried, setTried] = useState(false);
+  const editing = draft ?? (known === undefined ? currencyToDraft(current) : null);
+  const built = editing === null ? null : buildCurrency(editing);
+
+  const choose = (code: string) => {
+    const preset = CURRENCY_PRESETS.find((p) => p.code === code);
+    if (preset === undefined) {
+      setDraft(currencyToDraft(current));
+      return;
+    }
+    setDraft(null);
+    const next = buildCurrency({ ...preset, minorDigits: locked ? current.minorDigits : preset.minorDigits });
+    if (next.ok && !sameCurrency(next.value, current)) void onSave(next.value);
+  };
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    setTried(true);
+    if (built?.ok === true && (await onSave(built.value))) {
+      setDraft(null);
+      setTried(false);
+    }
+  };
+  const issue = tried && built?.ok === false ? built.issue : null;
+
+  return (
+    <>
+      <Field label={t('space.currency')}>
+        <Select
+          value={editing === null ? current.code : 'other'}
+          options={[...CURRENCY_PRESETS.map((p) => ({ value: p.code, label: `${p.symbol} · ${t(`currency.${p.code}`)}` })), { value: 'other', label: t('space.codeOther') }]}
+          onChange={choose}
+        />
+      </Field>
+      {editing === null ? null : (
+        <form className="set-currency" onSubmit={(e) => void submit(e)} noValidate>
           <div className="set-pair">
-            <Field label={t('space.code')} error={submitted && !built.ok && built.issue === 'code' ? t('space.codeInvalid') : undefined}>
-              <Input
-                value={draft.code}
-                onChange={(e) => {
-                  const code = e.currentTarget.value;
-                  setDraft((d) => ({ ...d, code }));
-                }}
-                maxLength={3}
-                autoCapitalize="characters"
-                autoComplete="off"
-                spellCheck={false}
-              />
+            <Field label={t('space.code')} error={issue === 'code' ? t('space.codeInvalid') : undefined}>
+              <Input value={editing.code} onChange={(e) => setDraft({ ...editing, code: e.currentTarget.value })} maxLength={3} autoCapitalize="characters" autoComplete="off" spellCheck={false} />
             </Field>
-            <Field label={t('space.symbol')} error={submitted && !built.ok && built.issue === 'symbol' ? t('space.symbolInvalid') : undefined}>
-              <Input
-                value={draft.symbol}
-                onChange={(e) => {
-                  const symbol = e.currentTarget.value;
-                  setDraft((d) => ({ ...d, symbol }));
-                }}
-                maxLength={6}
-                autoComplete="off"
-              />
+            <Field label={t('space.symbol')} error={issue === 'symbol' ? t('space.symbolInvalid') : undefined}>
+              <Input value={editing.symbol} onChange={(e) => setDraft({ ...editing, symbol: e.currentTarget.value })} maxLength={6} autoComplete="off" />
             </Field>
           </div>
           <Group label={t('space.digits')} aside={locked ? <InfoTip label={t('space.digits')}>{t('space.digitsLocked')}</InfoTip> : undefined}>
-            <Segmented
-              className="set-seg"
+            <ButtonGroup
               label={t('space.digits')}
-              value={String(draft.minorDigits) as '0' | '2' | '3'}
-              onChange={(v) => setDraft((d) => ({ ...d, minorDigits: Number(v) as 0 | 2 | 3 }))}
-              options={MINOR_DIGITS.map((n) => ({ value: String(n) as '0' | '2' | '3', label: String(n), disabled: locked && n !== draft.minorDigits }))}
+              value={String(editing.minorDigits)}
+              onChange={(v) => setDraft({ ...editing, minorDigits: Number(v) as 0 | 2 | 3 })}
+              options={MINOR_DIGITS.map((n) => ({ value: String(n), label: String(n), disabled: locked && n !== editing.minorDigits }))}
             />
           </Group>
-          {built.ok ? (
-            <p id={digitsId} className="set-sample num" aria-live="polite">
-              {t('space.preview', { sample: formatSample(built.value) })}
-            </p>
+          {draft !== null && !(built?.ok === true && sameCurrency(built.value, current)) ? (
+            <div className="set-savebar">
+              <Button type="submit" variant="primary">
+                {built?.ok === true ? t('space.useCurrency', { sample: formatSample(built.value) }) : t('save')}
+              </Button>
+              <Button variant="ghost" onClick={() => setDraft(null)}>
+                {t('cancel')}
+              </Button>
+            </div>
           ) : null}
-        </fieldset>
-
-        {dirty ? (
-          <div className="set-savebar">
-            <Button type="submit" variant="primary" loading={busy}>
-              {t('save')}
-            </Button>
-            <Button variant="ghost" onClick={discard}>
-              {t('cancel')}
-            </Button>
-          </div>
-        ) : null}
-      </form>
-
-      {archived ? null : (
-        <div className="set-danger">
-          <Button variant="danger" onClick={() => setConfirmArchive(true)}>
-            {t('space.archive')}
-          </Button>
-        </div>
+        </form>
       )}
-      <Dialog
-        open={confirmArchive}
-        onClose={() => setConfirmArchive(false)}
-        variant="destructive"
-        title={t('space.archiveTitle', { name: workspace.name })}
-        description={t('space.archiveBody')}
-        confirmLabel={t('space.archive')}
-        onConfirm={() => void archive()}
-      />
-    </div>
+    </>
   );
 }

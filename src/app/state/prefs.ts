@@ -63,3 +63,10 @@ export function applyPrefs(prefs: DevicePrefs, doc: Document = document): void {
   setHapticsOn(prefs.haptics);
   setDateStyle(prefs.dateStyle);
 }
+
+/** La tinta del espacio abierto, de la que sale el color de la app cuando se elige «Del espacio». */
+export function applyAccentTint(tint: number, doc: Document = document): void {
+  const n = Number.isInteger(tint) && tint >= 1 && tint <= 8 ? tint : 1;
+  doc.documentElement.style.setProperty('--space-tint', `var(--tint-${n})`);
+  doc.documentElement.style.setProperty('--space-tint-container', `var(--tint-${n}-container)`);
+}

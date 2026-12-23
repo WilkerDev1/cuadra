@@ -4,7 +4,7 @@ import { persist } from 'zustand/middleware';
 import type { Id } from '../../core';
 import type { SpaceProfile } from '../data/spaceProfile';
 import { applyLessMotion } from './lessMotion';
-import { applyPrefs, DEFAULT_PREFS, readPrefs, type DevicePrefs } from './prefs';
+import { applyAccentTint, applyPrefs, DEFAULT_PREFS, readPrefs, type DevicePrefs } from './prefs';
 import { applyTheme } from './theme';
 import { setAmountsHidden } from '../../ui/domain/hidden';
 
@@ -48,6 +48,9 @@ export interface UiState {
   /** Con los montos escondidos, la persona pidió verlos. Dura lo que la app esté delante. */
   peeking: boolean;
   setPeeking(on: boolean): void;
+  /** Tinta (1 a 8) del último espacio abierto, para pintar con ella desde el primer instante. */
+  accentTint: number;
+  setAccentTint(tint: number): void;
   setLastWorkspaceId(id: Id | null): void;
   pushToast(toast: Omit<Toast, 'id'>): number;
   dismissToast(id: number): void;
@@ -86,6 +89,8 @@ export const useUiStore = create<UiState>()(
       setPref: (key, value) => set((s) => ({ prefs: { ...s.prefs, [key]: value }, ...(key === 'hideAmounts' ? { peeking: false } : {}) })),
       peeking: false,
       setPeeking: (peeking) => set({ peeking }),
+      accentTint: 1,
+      setAccentTint: (accentTint) => set((s) => (s.accentTint === accentTint ? s : { accentTint })),
       setLastWorkspaceId: (lastWorkspaceId) => set({ lastWorkspaceId }),
       pushToast: (toast) => {
         toastSeq += 1;
@@ -101,7 +106,7 @@ export const useUiStore = create<UiState>()(
     {
       name: 'cuadra.ui',
       version: 1,
-      partialize: (s) => ({ theme: s.theme, lastWorkspaceId: s.lastWorkspaceId, singleKeyShortcuts: s.singleKeyShortcuts, railOpen: s.railOpen, profiles: s.profiles, prefs: s.prefs }),
+      partialize: (s) => ({ theme: s.theme, lastWorkspaceId: s.lastWorkspaceId, singleKeyShortcuts: s.singleKeyShortcuts, railOpen: s.railOpen, profiles: s.profiles, prefs: s.prefs, accentTint: s.accentTint }),
       merge: (saved, current) => {
         const from = (saved ?? {}) as Partial<UiState>;
         return { ...current, ...from, prefs: readPrefs(from.prefs) };
@@ -137,13 +142,15 @@ export const useUiStore = create<UiState>()(
 // El tema y las preferencias se aplican nada más cargar el módulo (antes de que la base abra) y con cada cambio: sin
 // parpadeo de claro a oscuro ni letra que crece delante de ti.
 if (typeof document !== 'undefined') {
-  const { theme, prefs } = useUiStore.getState();
+  const { theme, prefs, accentTint } = useUiStore.getState();
   applyTheme(theme);
+  applyAccentTint(accentTint);
   applyPrefs(prefs);
   if (prefs.lessMotion) applyLessMotion(true);
   setAmountsHidden(prefs.hideAmounts);
   useUiStore.subscribe((state, prev) => {
     if (state.theme !== prev.theme) applyTheme(state.theme);
+    if (state.accentTint !== prev.accentTint) applyAccentTint(state.accentTint);
     if (state.prefs !== prev.prefs) applyPrefs(state.prefs);
     setAmountsHidden(state.prefs.hideAmounts && !state.peeking);
     if (state.prefs.lessMotion !== prev.prefs.lessMotion) applyLessMotion(state.prefs.lessMotion);

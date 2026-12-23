@@ -127,6 +127,7 @@ export function findRegistryProblems(features: readonly FeatureModule[]): string
   seen('id de acción rápida', features.flatMap((f) => f.quickActions ?? []).map((q) => q.id));
   seen('id de tarjeta de inicio', features.flatMap((f) => f.homeCards ?? []).map((c) => c.id));
   seen('id de sección de ajustes', features.flatMap((f) => f.settingsSections ?? []).map((s) => `${s.scope}:${s.id}`));
+  seen('id de ajuste', features.flatMap((f) => f.settings ?? []).map((d) => d.id));
   seen(
     'ruta',
     features.flatMap((f) => f.routes ?? []).map((r) => `${r.scope}:${r.path}`),
@@ -139,6 +140,8 @@ export function findRegistryProblems(features: readonly FeatureModule[]): string
   }
   seen('orden en el destino', features.flatMap((f) => f.nav ?? []).map((n) => `${n.destination}:${n.order}`));
   if (features.filter((f) => f.lockScreen !== undefined && !f.id.startsWith('_')).length > 1) problems.push('más de una lockScreen');
+  const sections = new Set(features.flatMap((f) => f.settingsSections ?? []).map((s) => s.id));
+  for (const d of features.flatMap((f) => f.settings ?? [])) if (!sections.has(d.section)) problems.push(`ajuste sin pantalla: ${d.id}`);
   for (const f of features) {
     for (const r of f.routes ?? []) {
       if (r.presentation === 'sheet' && r.scope === 'root') problems.push(`ruta sheet en scope root: ${f.id}/${r.path}`);

@@ -4,15 +4,16 @@ import { Link, useNavigate, useParams } from 'react-router';
 import type { AppliesTo, Field, FieldRole } from '../../../core';
 import { useFields, useWorkspaceId } from '../../../app/data/hooks';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
+import { SettingsPage } from '../../../app/settings';
 import { useT } from '../../../i18n';
 import { Banner, Button, Dialog, EmptyState, Field as FormField, FIELD_TYPE_ICON, InfoTip, Input, Segmented, Select, Switch } from '../../../ui';
 import { FormPreview } from '../components/FormPreview';
-import { Frame } from '../components/Frame';
 import { Group } from '../components/Group';
 import { Load } from '../components/Load';
 import { OptionsEditor } from '../components/OptionsEditor';
 import { APPLIES_OPTIONS, canDeleteField, FIELD_ROLES, findDuplicateLabel } from '../lib/fieldRules';
 import { useRun } from '../lib/useRun';
+import '../settings.css';
 
 export function Component() {
   const t = useT('settings');
@@ -26,7 +27,7 @@ export function Component() {
         const field = fields.find((f) => f.id === fieldId);
         if (field === undefined) {
           return (
-            <Frame title={t('sec.fields')} back={back}>
+            <SettingsPage section="fields" back={back}>
               <EmptyState
                 message={t('field.notFound')}
                 action={
@@ -35,16 +36,16 @@ export function Component() {
                   </Link>
                 }
               />
-            </Frame>
+            </SettingsPage>
           );
         }
         return (
-          <Frame title={field.label} back={back}>
+          <SettingsPage section="fields" title={field.label} back={back}>
             <div className="set-split">
               <FieldEditor field={field} fields={fields} />
               <FormPreview field={field} />
             </div>
-          </Frame>
+          </SettingsPage>
         );
       }}
     </Load>

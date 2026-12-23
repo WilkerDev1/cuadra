@@ -9,7 +9,7 @@ import { useT } from '../../../i18n';
 import { Banner, Button, Card, EmptyState, Field, InfoTip, Input, Select, Switch, Textarea } from '../../../ui';
 import { saveTextFile } from '../files';
 import { includeCount, normalizeInclude, pruneTemplate, viewsAvailable, type TemplateInclude } from '../logic';
-import { LoadError } from './Page';
+import { LoadError } from './LoadError';
 
 /** «Guardar este espacio como plantilla»: estructura sin movimientos ni saldos, con lo que se elija incluir. */
 export function TemplateExport({ workspaceId, title }: { workspaceId?: string; title: string }) {

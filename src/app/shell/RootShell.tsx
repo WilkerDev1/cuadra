@@ -1,9 +1,10 @@
 import { useRef } from 'react';
 import { Outlet, useLocation, useMatches } from 'react-router';
 import { useWorkspaces } from '../data/hooks';
-import { useSettingsSections } from '../registry/hooks';
-import { resolveTo } from '../registry/links';
+import { allFeatures } from '../registry/hooks';
+import { selectSettingsSections } from '../registry/select';
 import type { RouteHandle } from '../router';
+import { settingsHome } from '../settings/space';
 import { useBreakpoint } from '../state/breakpoint';
 import { useUiStore } from '../state/uiStore';
 import { useRailOpen } from './AppShell';
@@ -12,33 +13,43 @@ import { Rail } from './Rail';
 import { ShellBanners } from './ShellBanners';
 import { ShellChrome } from './ShellChrome';
 import { SkipLink } from './SkipLink';
+import { TopBar } from './TopBar';
 import { useRouteEffects } from './useRouteEffects';
+import { useSpaceAccent } from './useSpaceAccent';
 import './shell.css';
+
+/** Las pantallas de Ajustes que no son de un espacio: el índice y las que registran las features. */
+const SETTINGS_PATHS = [settingsHome(undefined), ...selectSettingsSections(allFeatures(), 'root').map((s) => `/${s.to}`)];
 
 /**
  * Marco de las rutas de la raíz (`scope: 'root'`). Espacios y bienvenida van solas; las que son de Ajustes (respaldo,
- * plantillas, contraseña…) conservan la navegación del último espacio, para no perder el camino al entrar en ellas.
+ * apariencia, seguridad…) llevan el marco entero del último espacio: entrar en ellas no cambia nada de sitio.
  */
 export function RootShell() {
   const main = useRef<HTMLElement>(null);
   const matches = useMatches();
   const { pathname } = useLocation();
   const handle = matches.at(-1)?.handle as RouteHandle | undefined;
-  const settings = useSettingsSections('root');
   const last = useUiStore((s) => s.lastWorkspaceId);
   const spaces = useWorkspaces();
   const open = useRailOpen(useBreakpoint());
-  const wsId = settings.some((s) => resolveTo('root', s.to, undefined) === pathname) && spaces.data?.some((w) => w.id === last) === true ? last : null;
+  const space = SETTINGS_PATHS.includes(pathname) ? spaces.data?.find((w) => w.id === last) : undefined;
+  useSpaceAccent(spaces.data?.find((w) => w.id === last));
   useRouteEffects(main, { enabled: true, titleKey: handle?.titleKey });
   return (
-    <div className={wsId === null ? 'shell shell--root' : 'shell shell--root shell--nav'} data-rail={open ? 'open' : 'closed'}>
+    <div className={space === undefined ? 'shell shell--root' : 'shell'} data-rail={open ? 'open' : 'closed'}>
       <SkipLink target={main} />
-      {wsId === null ? null : <Rail wsId={wsId} active="settings" open={open} />}
-      <main id="main" ref={main} className="shell-main shell-main--root">
+      {space === undefined ? null : (
+        <>
+          <TopBar wsId={space.id} />
+          <Rail wsId={space.id} active="settings" open={open} />
+        </>
+      )}
+      <main id="main" ref={main} className={space === undefined ? 'shell-main shell-main--root' : 'shell-main'}>
         <ShellBanners />
         <Outlet />
       </main>
-      {wsId === null ? null : <NavBar wsId={wsId} active="settings" />}
+      {space === undefined ? null : <NavBar wsId={space.id} active="settings" />}
       <ShellChrome />
     </div>
   );

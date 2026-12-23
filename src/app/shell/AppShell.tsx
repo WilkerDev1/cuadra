@@ -19,6 +19,7 @@ import { ShellChrome } from './ShellChrome';
 import { SkipLink } from './SkipLink';
 import { TopBar } from './TopBar';
 import { useDocumentTitle, useRouteEffects } from './useRouteEffects';
+import { useSpaceAccent } from './useSpaceAccent';
 import './shell.css';
 
 interface Background {
@@ -43,6 +44,7 @@ export function AppShell() {
   const main = useRef<HTMLElement>(null);
   const workspace = useWorkspace();
   useRememberProfile(wsId);
+  useSpaceAccent(workspace.data);
   // Un enlace viejo o un espacio eliminado: ni la pantalla ni la hoja tienen nada que leer.
   const missing = workspace.error?.code === 'not_found';
 

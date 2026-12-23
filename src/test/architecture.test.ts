@@ -42,7 +42,8 @@ export function classify(relPath: string): Node {
   if (top === 'ui') return { layer: 'ui', path };
   if (top === 'features') return { layer: 'feature', path, feature: second };
   if (top === 'app') {
-    if (second === 'registry') return { layer: 'registry', path };
+    // `app/settings` es el marco de Ajustes que comparten las features: mismas reglas que el registro.
+    if (second === 'registry' || second === 'settings') return { layer: 'registry', path };
     if (second === 'data') return { layer: 'app-data', path };
     if (second === 'state') return { layer: 'app-state', path };
     return { layer: 'app-shell', path };
