@@ -1,6 +1,7 @@
 // La lista para cerrar el mes: cada paso dice cuántos faltan y cuánto suman, y la lista a la que lleva suma lo mismo.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type { AttentionItem } from './month-close';
+import { attentionFilter } from '../../app/data/attention';
+import type { AttentionItem } from '../types';
 import { addTax, booksKit, expense, income, taxed, type BooksKit } from '../../test/booksKit';
 
 let k: BooksKit;
@@ -13,13 +14,8 @@ const review = (through = '2026-06-30') => k.cuadra.monthClose.review(k.ws, thro
 const step = async (key: string) => (await review()).steps.find((s) => s.key === key);
 /** Lo que suma la lista que abre ese renglón. */
 async function listOf(item: AttentionItem) {
-  if (item.target.to === 'movements') {
-    const { totals } = await k.cuadra.queries.listTransactions(k.ws, { filter: item.target.filter });
-    return { count: totals.count, amountMinor: totals.netMinor };
-  }
-  if (item.target.to !== 'movements_of') throw new Error('no es una lista de movimientos');
-  const rows = await Promise.all(item.target.ids.map((id) => k.cuadra.transactions.get(id)));
-  return { count: rows.length, amountMinor: rows.reduce((n, t) => n + (t.direction === 'in' ? t.amountMinor : -t.amountMinor), 0) };
+  const { totals } = await k.cuadra.queries.listTransactions(k.ws, { filter: attentionFilter(item)! });
+  return totals;
 }
 const profile = (regime = 'ordinary', employees = 0) =>
   k.driver.run(
@@ -36,7 +32,7 @@ describe('cada paso lleva a una lista cuyo total coincide', () => {
     await expense(k, 900, null, { date: '2026-07-01' }); // del mes siguiente
     const s = (await step('categories'))!;
     expect(s).toMatchObject({ done: false, count: 2, amountMinor: 25_000 - 70_050 });
-    expect(await listOf(s.items[0]!)).toEqual({ count: s.count, amountMinor: s.amountMinor });
+    expect(await listOf(s.items[0]!)).toMatchObject({ count: s.count, netMinor: s.amountMinor });
   });
 
   it('sin comprobante: solo lo que lo pide y nadie ha contestado', async () => {
@@ -55,17 +51,21 @@ describe('cada paso lleva a una lista cuyo total coincide', () => {
       await k.driver.run("INSERT INTO vouchers (id, workspace_id, side, number, doc_date, report_month, created_at, updated_at) VALUES (?, ?, 'received', ?, '2026-06-10', '2026-06', ?, ?)", [id, k.ws, number, at, at]);
       await k.driver.run('INSERT INTO voucher_links (id, voucher_id, transaction_id, created_at) VALUES (?, ?, ?, ?)', [k.ids.next(), id, tx, at]);
     }
+    // Pagar lo que se compró a crédito no pide otro: el comprobante es de la compra.
+    const debt = (await k.cuadra.debts.create({ workspaceId: k.ws, side: 'owe', name: 'Almacén', initial: { amountMinor: 11_800, date: '2026-06-01' } })).value;
+    await k.cuadra.debts.addPayment(debt.id, { accountId: k.acc['caja']!, amountMinor: 11_800, date: '2026-06-20', taxes: [{ taxId: vat }] });
     const s = (await step('receipts'))!;
-    expect(s).toMatchObject({ done: false, count: 1, amountMinor: -11_800 });
-    expect(s.items[0]!.target).toEqual({ to: 'movements_of', ids: [missing] });
-    expect(await listOf(s.items[0]!)).toEqual({ count: s.count, amountMinor: s.amountMinor });
+    expect(s).toMatchObject({ done: false, count: 1, amountMinor: 11_800 });
+    expect(await listOf(s.items[0]!)).toMatchObject({ count: s.count, outMinor: s.amountMinor });
+    const { items } = await k.cuadra.queries.listTransactions(k.ws, { filter: attentionFilter(s.items[0]!)! });
+    expect(items.map((t) => t.id)).toEqual([missing]);
   });
 
   it('bancos: los que se han conciliado alguna vez, y todos si el libro declara', async () => {
     await expense(k, 1_000, 'mercancia', { account: 'banco' });
     expect(await step('banks')).toBeUndefined(); // nadie le ha pedido conciliar
     await profile();
-    expect(await step('banks')).toMatchObject({ done: false, count: 1, items: [{ target: { to: 'account', id: k.acc['banco'] } }] });
+    expect(await step('banks')).toMatchObject({ done: false, count: 1, items: [{ ref: { type: 'account', id: k.acc['banco'] } }] });
     const at = '2026-07-01T00:00:00.000Z';
     await k.driver.run(
       "INSERT INTO statements (id, workspace_id, account_id, source, through_date, closing_minor, status, done_at, created_at, updated_at) VALUES (?, ?, ?, 'manual', '2026-06-30', 0, 'done', ?, ?, ?)", [k.ids.next(), k.ws, k.acc['banco']!, at, at, at]);
@@ -77,15 +77,15 @@ describe('cada paso lleva a una lista cuyo total coincide', () => {
     expect(await step('taxes')).toBeUndefined(); // sin perfil fiscal no sale
     await profile();
     const s = (await step('taxes'))!;
-    const keys = s.items.map((i) => (i.target.to === 'taxes' ? i.target.obligation : ''));
+    const keys = s.items.map((i) => i.facts['obligation']);
     expect(keys).toEqual(expect.arrayContaining(['606', '607', 'it1']));
     expect(s.count).toBe(s.items.length);
-    for (const i of s.items) if (i.target.to === 'taxes') await file(i.target.obligation, i.target.period);
+    for (const i of s.items) await file(String(i.facts['obligation']), String(i.facts['period']));
     expect(await step('taxes')).toMatchObject({ done: true, count: 0 });
   });
 
   it('papeles, caja y preguntas', async () => {
-    expect(await step('papers')).toMatchObject({ done: false, items: [{ target: { to: 'import' } }] });
+    expect(await step('papers')).toMatchObject({ done: false, items: [{ kind: 'book_missing' }] });
     const tx = await expense(k, 1_000, 'mercancia');
     expect(await step('papers')).toMatchObject({ done: true });
     expect(await step('cash')).toMatchObject({ done: false, count: 1, items: [{ facts: { name: expect.any(String) } }] });

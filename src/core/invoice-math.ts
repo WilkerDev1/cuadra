@@ -9,6 +9,7 @@
 //   sacar el impuesto se queda en el impuesto y, si son muchas unidades, en el descuento.
 import { diffDays } from './dates';
 import { DomainError } from './errors';
+import { applyRate, baseWithin } from './fiscal/do/rounding';
 import { MAX_MINOR, Money } from './money';
 import { computeTaxes, isVatWithholding, taxRejected, type TaxRules } from './tax-math';
 import type { Id, InvoiceKind, InvoiceLine, IsoDate, Minor, TaxAmount } from './types';
@@ -52,11 +53,11 @@ export function computeLine(input: InvoiceLineInput, rateBp: number | null): Inv
     return { description: input.description.trim(), quantityMilli, unitPriceMinor, discountMinor, taxId: input.taxId ?? null, taxMinor, totalMinor };
   };
   const amount = Money.mulDiv(quantityMilli, input.unitPriceMinor, 1000);
-  const discount = input.discountMinor ?? (bp === undefined ? 0 : Money.mulDiv(amount, bp, RATE));
+  const discount = input.discountMinor ?? (bp === undefined ? 0 : applyRate(amount, bp));
   if (discount > amount) throw invalid('discountMinor', discount, { reason: 'discount_too_large', max: amount });
 
   if (input.priceIncludesTax !== true || rate === 0) {
-    const expected = Money.mulDiv(amount - discount, rate, RATE);
+    const expected = applyRate(amount - discount, rate);
     if (input.taxMinor === undefined) return line(input.unitPriceMinor, discount, expected);
     if (!Money.isValidAmount(input.taxMinor) || Math.abs(input.taxMinor - expected) > (rate === 0 ? 0 : slack(quantityMilli))) throw invalid('taxMinor', input.taxMinor, { reason: 'tax_mismatch', expected });
     return line(input.unitPriceMinor, discount, input.taxMinor);
@@ -64,12 +65,12 @@ export function computeLine(input: InvoiceLineInput, rateBp: number | null): Inv
 
   // Con el impuesto dentro, lo que se cobra es sagrado: se busca un precio sin impuesto que lo explique.
   const total = amount - discount;
-  const base = Money.mulDiv(total, RATE, RATE + rate);
-  const price = Money.mulDiv(input.unitPriceMinor, RATE, RATE + rate);
+  const base = baseWithin(total, rate);
+  const price = baseWithin(input.unitPriceMinor, rate);
   if (discount === 0) {
     const net = Money.mulDiv(quantityMilli, price, 1000);
     const tax = total - net;
-    if (tax >= 0 && Math.abs(tax - Money.mulDiv(net, rate, RATE)) <= slack(quantityMilli)) return line(price, 0, tax);
+    if (tax >= 0 && Math.abs(tax - applyRate(net, rate)) <= slack(quantityMilli)) return line(price, 0, tax);
   }
   for (let p = price; ; p += 1) {
     const net = Money.mulDiv(quantityMilli, p, 1000);

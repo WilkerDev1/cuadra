@@ -365,7 +365,7 @@ describe('la app no blanquea un cambio hecho por fuera', () => {
     const deps = coreDeps(t);
     const row: FilingRecord = {
       id: 'envio', workspace_id: ws.id, obligation: '606', period: '2026-05', status: 'filed', filed_at: '2026-06-10',
-      reference: 'OFV-1', content_hash: 'abc', voided_at: null, void_reason: null, created_at: '2026-06-10T12:00:00.000Z',
+      reference: 'OFV-1', content_hash: 'abc', voided_at: null, void_reason: null, figures: null, created_at: '2026-06-10T12:00:00.000Z',
     };
     const log = (ctx: UowCtx, action: 'file' | 'void', changes: Array<{ path: string; new: unknown }>) =>
       ctx.audit.record(ctx.tx, {

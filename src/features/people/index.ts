@@ -14,7 +14,7 @@ export const feature: FeatureModule = {
     { path: 'personas/:contactId', ...sheet, sheetHeight: 'full', behind: 'personas', titleKey: 'contacts.one', lazy: () => import('./routes/Contact') },
     { path: 'personas/:contactId/estado', ...sheet, sheetHeight: 'full', titleKey: 'contacts.share', lazy: () => import('./routes/Statement') },
   ],
-  nav: [{ id: 'people', destination: 'people', to: 'personas', labelKey: 'contacts.title', icon: UsersRound, order: 10, goKey: 'p' }],
+  nav: [{ id: 'people', destination: 'people', to: 'personas', labelKey: 'contacts.title', icon: UsersRound, order: 10, goKey: 'd' }],
   quickActions: [
     { id: 'charge', labelKey: 'contacts.charge', icon: HandCoins, to: 'personas/fiar', order: 6, shortcut: 'f', tone: 'neutral' },
     { id: 'collect', labelKey: 'contacts.collect', icon: Wallet, to: 'personas/cobrar', order: 7, shortcut: 'c', tone: 'neutral' },

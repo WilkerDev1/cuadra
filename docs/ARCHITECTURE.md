@@ -136,7 +136,8 @@ cuadra/
     │   │   ├── 003_perf_indexes.sql   # solo índices (docs/RENDIMIENTO.md)
     │   │   ├── 004_contabilidad.sql   # contactos, impuestos, facturas, conciliación, asientos… (PLAN-0.2 §9)
     │   │   ├── 005_tejido.sql         # enlaces contables con fecha, comprobantes, perfil fiscal, presentado, preguntas
-    │   │   └── 006_vida_diaria.sql    # suscripciones, corte de tarjeta, sanes y sus rondas; accounts.held_for
+    │   │   ├── 006_vida_diaria.sql    # suscripciones, corte de tarjeta, sanes y sus rondas; accounts.held_for
+    │   │   └── 007_adjuntos.sql       # índice de los archivos de un movimiento, quitados incluidos
     │   ├── mutex.ts             # serializa llamadas y transacciones sobre una conexión
     │   ├── serialDriver.ts      # SqlDriver común: mutex + BEGIN IMMEDIATE/COMMIT/ROLLBACK + errores
     │   ├── errors.ts            # SqlError, DataError (fallos del adaptador), RAISE → DomainError
@@ -955,6 +956,7 @@ export interface TxFilter {
   ledgerAccountId?: Id;                  // los que tocan una cuenta de los libros (sql/ledger-account-filter.ts)
   reconciled?: boolean;                  // en una conciliación terminada; el campo «Conciliado» a mano va en `fields`
   hasAttachment?: boolean;
+  receiptMissing?: boolean;              // salida que debe llevar comprobante y no lo tiene (§3.10)
   incomplete?: boolean;                  // entrada o salida sin categoría; ni deudas ni ajustes de arqueo (= «sin clasificar» de los libros)
   fields?: FieldCondition[];
   reconciled?: boolean;                  // en una conciliación terminada, o no (3.12)
@@ -1170,7 +1172,7 @@ export interface QueriesService {
     Promise<Page<{ date: IsoDate; inMinor: Minor; outMinor: Minor; items: TransactionRow[] }>>;
   totals(workspaceId: Id, filter: TxFilter, opts?: { untilToday?: boolean }): Promise<Totals>;
   balances(workspaceId: Id, opts?: { asOf?: IsoDate }): Promise<{ byAccount: Record<Id, Minor>; totalMinor: Minor; archivedMinor: Minor }>;
-  /** Serie de saldo diario/mensual (gráfica de línea). */
+  /** Serie de saldo diario/mensual (gráfica de línea). Sin cuentas, la del total del espacio. */
   balanceSeries(workspaceId: Id, input: { accountIds?: Id[]; period: DateRange; unit: 'day' | 'month' }):
     Promise<Array<{ key: string; balanceMinor: Minor }>>;
   summarize(workspaceId: Id, input: { filter: TxFilter; groupBy: GroupBy; split?: GroupBy }): Promise<SummaryResult>;
@@ -1178,8 +1180,7 @@ export interface QueriesService {
   home(workspaceId: Id, input?: { month?: string /* 'YYYY-MM' */ }): Promise<{
     totalBalanceMinor: Minor; month: Totals; previousMonth: Totals;
     monthly: Array<{ key: string; inMinor: Minor; outMinor: Minor }>;   // últimos 12 meses
-    negativeAccounts: AccountWithBalance[]; isEmpty: boolean;
-    backup: { lastVerifiedAt: Timestamp | null; reminderDays: number; overdue: boolean };
+    isEmpty: boolean;   // lo que pide atención, en attention.list (§3.10)
   }>;
   /** Panel de escritorio completo en una llamada (una transacción de lectura; tope de viajes en queryPlans.test.ts). */
   dashboard(workspaceId: Id, opts?: DashboardOptions): Promise<DashboardData>;
@@ -1187,8 +1188,7 @@ export interface QueriesService {
 // DashboardOptions: { period?, months? (1–60, 12), seriesUnit? ('day'|'week'|'month'), breakdown?: GroupBy,
 //   measure? ('in'|'out'|'net'), topLimit? (5), recentLimit? (8) }
 // DashboardData: saldo y KPIs del periodo y del anterior, flujo mensual, series por cuenta, reparto con
-//   comparación, top de categorías y contactos, attention { negativeAccounts, unbalancedBatches,
-//   possibleDuplicates, backup }, recent, y para las gráficas del periodo (§5.5):
+//   comparación, top de categorías y contactos, recent, y para las gráficas del periodo (§5.5):
 //   - daily: un punto por día del periodo { date, inMinor, outMinor, netMinor, balanceMinor, count }, hasta
 //     hoy o, si hay movimientos con fecha posterior, hasta el último (sin pasar del fin del periodo). Las sumas
 //     de los días hasta hoy son las de period.totals: lo fechado después aún no ha entrado ni salido. Como mucho 1 100 días (los últimos).
@@ -1571,7 +1571,7 @@ export type BackupTable = 'workspaces' | 'accounts' | 'batches' | 'fields' | 'fi
 
 ### 3.10 Integridad del libro y control (0.2)
 
-Diseño de [PLAN-0.2.md](PLAN-0.2.md) §3. El esquema está en `002_porvenir_y_control.sql`; el código, en `src/core/integrity/` y en los servicios `integrity`, `closings`, `cash` y `signals`.
+Diseño de [PLAN-0.2.md](PLAN-0.2.md) §3. El esquema está en `002_porvenir_y_control.sql`; el código, en `src/core/integrity/` y en los servicios `integrity`, `closings`, `cash`, `signals` y `attention`.
 
 **La cadena.** Cada acción del historial ocupa una posición en la cadena de su ámbito (el espacio, o `''` para el historial de instalación) y guarda el hash de la anterior (`audit_chain`). La escribe la unidad de trabajo al final de cada `mutate`, en la misma transacción. Un servicio que cambie movimientos sin dejar acción hace fallar la transacción.
 
@@ -1597,6 +1597,7 @@ Los libros de antes de la 0.2 estrenan la cadena con `integrity.ensureSealed()`,
 | `closing_drift` | Un periodo cerrado ya no suma lo que sumaba |
 | `count_changed` | Un arqueo ya no dice lo que se anotó, o falta |
 | `journal_changed` | Un asiento de ajuste se cambió, se borró o se metió (3.11) |
+| `invoice_changed` | Una factura, cotización o nota de crédito emitida se cambió, se borró, se metió o se anuló (3.14) |
 | `attachment_changed`, `attachment_missing` | Se cambió, se ocultó, se metió o se borró una foto o un PDF (3.13) |
 | `statement_changed` | Una conciliación terminada ya no dice lo que decía, o falta |
 | `code_orphan` | Un código emitido se cambió, se borró o apunta a un punto de la cadena que ya no es ese |
@@ -1622,7 +1623,7 @@ export interface IntegrityService {
 }
 export interface ClosingsService {
   suggest(workspaceId: Id): Promise<{ throughDate: IsoDate | null; minDate: IsoDate | null; maxDate: IsoDate }>;
-  preview(workspaceId: Id, throughDate: IsoDate): Promise<ClosingPreview>;  // saldos, totales y `attention`
+  preview(workspaceId: Id, throughDate: IsoDate): Promise<ClosingPreview>;  // saldos, totales y attention.closing
   close(workspaceId: Id, input: { throughDate: IsoDate; note?: string }): Promise<Mutation<PeriodClosing>>;
   reopen(id: Id, reason: string): Promise<Mutation<PeriodClosing>>;
   list(workspaceId: Id): Promise<PeriodClosing[]>;               // también los reabiertos
@@ -1641,6 +1642,10 @@ export interface SignalsService {
   review(key: string, note?: string): Promise<Mutation<Signal>>;
   unreview(key: string): Promise<Mutation<void>>;
 }
+export interface AttentionService {
+  list(workspaceId: Id): Promise<AttentionItem[]>;               // lo de ahora, lo más urgente primero
+  closing(workspaceId: Id, period: { from: IsoDate | null; to: IsoDate }): Promise<AttentionItem[]>;
+}
 // reports.issueCode(workspaceId, doc, título): código de un ReportDocument ya armado, para imprimirlo en él.
 ```
 
@@ -1648,7 +1653,7 @@ export interface SignalsService {
 
 **Códigos.** `match`: el libro da las mismas cifras y su historial de entonces sigue ahí. `changed`: algo cambió. Con `historyIntact` en `false`, el historial de entonces se reescribió. En `true` sigue ahí: el cambio está en el historial o, si se hizo por fuera, lo señala `verify`. `unknown`: no salió de este libro. Pedir dos veces el código del mismo informe, sin nada anotado en medio, da el mismo. Emitir uno deja una acción.
 
-**Cierres.** Hasta la fecha cerrada no se crea, edita, anula ni restaura nada. El servicio responde `period_closed` con `details.throughDate`, y un trigger lo impide por debajo. Al importar sale como error de cada fila. Guardar sin cambios un movimiento de un periodo cerrado no es un error. El cierre empieza el día siguiente al anterior, guarda saldos, totales y último número de cada cuenta, y emite su código. Solo se reabre el último, y con motivo; si hay contraseña, la interfaz la pide antes con `auth.confirmPassword`, porque el núcleo no sabe quién está delante. `attention` (fijos sin registrar, señales sin revisar, cajas sin contar) avisa y no impide cerrar.
+**Cierres.** Hasta la fecha cerrada no se crea, edita, anula ni restaura nada. El servicio responde `period_closed` con `details.throughDate`, y un trigger lo impide por debajo. Al importar sale como error de cada fila. Guardar sin cambios un movimiento de un periodo cerrado no es un error. El cierre empieza el día siguiente al anterior, guarda saldos, totales y último número de cada cuenta, y emite su código. Solo se reabre el último, y con motivo; si hay contraseña, la interfaz la pide antes con `auth.confirmPassword`, porque el núcleo no sabe quién está delante. `attention` es lo que devuelve `attention.closing`: avisa y no impide cerrar.
 
 **Arqueo.** Lo esperado es el saldo con fecha de hoy o anterior, y se vuelve a calcular al guardar. La diferencia queda anotada siempre. El ajuste es opcional: un movimiento normal, con fecha de hoy, en la misma unidad de trabajo. Las piezas de cada moneda están en `src/core/denominations.ts` (DOP, USD y EUR); con otra moneda, `denominations` es `null` y se pide solo el total.
 
@@ -1665,6 +1670,43 @@ export interface SignalsService {
 | `count_difference` | Un arqueo no cuadró por un 0,5 % o más de lo esperado | `account`, `expectedMinor`, `countedMinor`, `differenceMinor`, `adjusted` |
 
 **Duplicados.** Hay una sola regla (`core/duplicates.ts`; las consultas, en `services/duplicates.ts`) para los cinco sitios que avisan: anotar, la tabla de captura, importar, las señales e Inicio. No se avisa dentro de una misma tanda, ni con números de factura distintos, ni con números distintos en la descripción, ni de lo que se anota casi cada día. Una transferencia cuenta una vez y una compra dividida, entera. Revisar la señal quita el aviso en los demás sitios, también al corregir cualquiera de los dos; si después cambian el monto o la fecha, vuelve a salir. Importar distingue además lo idéntico, que se salta por defecto, y lo repetido dentro del archivo. `services/duplicates.test.ts` pasa cada caso por los cinco sitios.
+
+**Lo que pide atención.** `services/attention.ts` es el único sitio que decide qué está atrasado, descuadrado o por revisar. Inicio, las insignias y los avisos leen `list`; la hoja de cierre, `closing`. Cada línea trae `kind`, `facts` para componer el texto, `ref` y `destination` para el enlace, `count`, `amountMinor` (lo que falta o lo que está en juego), `date` (la más atrasada) y una `key` que no cambia mientras el asunto sea el mismo. `urgency` dice cuánto apura, y solo `now` cuenta en la insignia.
+
+| `kind` | Sale cuando | Urgencia |
+|---|---|---|
+| `schedule_due` | Un fijo tiene fechas hasta hoy sin registrar ni omitir. Una línea por fijo | `now` |
+| `schedule_held` | Lo mismo, pero algo impide registrarlo; `facts.reason` dice qué | `now` |
+| `debt_due`, `invoice_overdue` | Una deuda venció o vence hoy, o una factura emitida pasó su fecha. Lo que ya dice la factura no se repite en la deuda | `now` |
+| `account_negative` | Saldo de hoy por debajo de cero, salvo tarjetas | `now` |
+| `integrity_failed` | La última verificación (`integrity.last`) encontró problemas | `now` |
+| `question_open` | Preguntas sin contestar. En la copia de un cliente solo sale al cerrar: contesta él, no quien la revisa | `now` |
+| `filing_due` | Lo que se declara, vence este mes o en 7 días y no se ha marcado como presentado. Solo con perfil fiscal | `soon`; `now` desde el día en que vence |
+| `goal_over_balance` | Hay más apartado que saldo | `soon` |
+| `statement_open`, `batch_unbalanced` | Una conciliación a medias; un lote que no da su total | `soon` |
+| `duplicate` | Posible duplicado de los últimos 30 días. Su `key` es la de la señal: `signals.review(key)` lo quita | `soon` |
+| `backup_overdue` | Toca respaldar | `soon` |
+| `book_missing` | En el mes que se cierra no hay ni un movimiento | `closing` |
+| `account_unreconciled`, `cash_uncounted` | Una cuenta sin conciliar; una caja sin contar | `closing` |
+| `receipt_missing`, `movement_unclassified` | Movimientos sin comprobante; sin categoría | `closing` |
+| `signal` | Señales del periodo sin revisar | `closing` |
+
+`app/data/attention.ts` pone en palabras cada línea y dice qué abre (`attentionLines`: con más de dos del mismo tipo, una sola) y cuenta lo que espera en cada destino (`attentionBadges`). Los textos están en `i18n/es/attention.ts`. Un asunto cuyo destino no tiene pantallas en ese espacio no se enseña. La interfaz lee todo con `useAttention`, una sola consulta (`['attention', ws]`).
+
+`closing` devuelve `items` (lo que falta) y `applies` (qué clases le tocan a ese espacio, falte algo o no): con eso `monthClose` tacha los pasos hechos. `closings.preview` trae las dos cosas.
+
+**Qué es cada cosa.** Lo que falta para cerrar se define y se cuenta en un solo sitio, `core/clients/pending.ts`, con el registro para un espacio y con la cartera para todos. Lo que son movimientos se cuenta con el mismo filtro que abre su lista, así que la cifra y la lista no pueden discrepar; `services/pending.property.test.ts` lo comprueba con libros al azar.
+
+| Nombre | Regla |
+|---|---|
+| Sin categoría | El filtro `incomplete`: entrada o salida sin categoría, si el espacio tiene una que ponerle, que no sea de una deuda ni el ajuste de un arqueo. Se pide a todos, no solo con los libros puestos |
+| Sin comprobante | El filtro `receiptMissing`: salida con ITBIS o de una categoría del 606, sin comprobante propio, ni de otra parte de la misma compra, ni del abono que paga, ni número en el campo de referencia. «No tiene» es una respuesta; un comprobante anulado, no. Una retención no pide comprobante |
+| Sin conciliar | Cuenta que se movió en el periodo sin conciliación terminada que llegue al mes que se cierra (basta con que caiga en él: una tarjeta corta el 15). Se pide de las que ya se conciliaron alguna vez y, si el libro es de quien declara, de todos los bancos y tarjetas. Una a medias sigue sin conciliar, y sale como `statement_open` |
+| Sin contar | Caja propia que se movió en el periodo y no se contó en el mes que se cierra ni después |
+
+Al cerrar varios meses de una vez, conciliar, contar y presentar se miran en el último.
+
+Los fijos salen de la misma agenda que Por venir, así que las dos pantallas dicen siempre lo mismo. En pausa no insisten; los automáticos se registran solos y `list` no los pide, pero `closing` sí los cuenta. Un espacio archivado no pide nada. Un módulo nuevo que tenga algo que avisar añade aquí su `kind`, con su prueba en `attention.test.ts`.
 
 **Respaldo.** Restaurar todo trae la cadena tal cual. Importar un espacio le da ids nuevos, así que empieza otra cadena; en la acción `workspace_import` quedan el último hash del original y si cuadraba (`sourceChainHash`, `sourceChainPos`, `sourceChainOk`). Sus cierres llegan sin código (`PeriodClosing.code` es `null`), porque el del papel es del libro original. Al borrar un espacio, el historial de instalación guarda el hash con el que acababa (`chainPos`, `chainHash`).
 
@@ -1961,7 +2003,7 @@ El ritmo es una regla de tres: lo gastado suelto hasta hoy, repetido los días q
 - Fecha, concepto, tipo, anular y restaurar son de la compra entera, se pida desde la parte que se pida. Categoría y notas son de cada una. El monto se cambia con `split`. Para pasarla a otra cuenta hay que juntarla antes (`moveToAccount` responde `split_mismatch`, `part_account`).
 - Para deshacer un cambio de reparto se pide `splitOf` antes y se vuelve a pasar a `split`.
 - No se divide el abono o cargo de una deuda, el cumplimiento de un fijo ni una transferencia (`split_mismatch` con `reason`), ni lo que está en una conciliación terminada (`movement_reconciled`). Las guardas están en `assertCanSplit`.
-- Los impuestos se reparten en proporción al monto. Si base e impuesto suman el monto, también lo hacen en cada parte. Al cambiar el reparto, la parte que no cambia de monto conserva los suyos.
+- Cada parte guarda sus impuestos: los que siguen la tasa se calculan sobre su monto y los centavos de diferencia van a la última, así que la suma es la del recibo entero. Los escritos a mano se reparten en proporción. Al cambiar el reparto, la parte que no cambia de monto conserva los suyos. El comprobante es uno, de todas las partes (3.14).
 
 Quien lea movimientos para **contar compras** (duplicados, señales, sugerencias de fijos, importar, lotes) usa `receiptHeadSql` y `receiptMinorSql` (`services/receipts.ts`): el recibo entero cuenta una vez, por su total. Quien **suma dinero** no hace nada especial. `TransactionRow.split` trae `{ groupId, part, parts, totalMinor }` en la misma consulta del listado. El CSV añade la columna «Parte» solo si hay alguna.
 
@@ -1997,9 +2039,158 @@ Donde no hay OPFS, la base entera se vuelca a IndexedDB tras cada cambio: con mu
 
 **Coste.** Con 50 000 movimientos y ninguna compra dividida, en Node, listar, resumir, anotar e importar tardan lo mismo que antes de poder dividir, dentro del ruido de la medida. Anotar sigue en 21 viajes y el listado en 3. Verificar un libro con 500 fotos (146 MB) lleva 1,5 s.
 
+### 3.14 Contactos, impuestos, comprobantes y facturas (0.2)
+
+Diseño de [PLAN-0.2.md](PLAN-0.2.md) §9. El esquema está en `004_contabilidad.sql` y `005_tejido.sql`. Las cuentas son funciones puras y las usan igual el servicio y la vista previa del formulario: `tax-math.ts`, `tax-defaults.ts`, `invoice-math.ts` y `contacts.ts`. Quien pinta no calcula nada.
+
+| Pieza | Fachada | Tablas |
+|---|---|---|
+| Contactos | `cuadra.contacts` | `contacts`, colgada de `field_options` |
+| Impuestos | `cuadra.taxes` | `taxes`, `transaction_taxes`, `debt_entry_taxes`, `option_taxes` |
+| Comprobantes | `cuadra.vouchers` | `vouchers`, `voucher_links` |
+| Facturas, cotizaciones y notas de crédito | `cuadra.invoices` | `invoices`, `invoice_lines`, `invoice_payments` |
+
+**Cada cifra tiene un solo sitio.**
+
+| Cifra | De dónde sale |
+|---|---|
+| «Te deben» y «Debes» | `debts.totals`. La lista de contactos y la antigüedad dan la misma (prueba de propiedad) |
+| Lo cobrado y lo que falta de una factura | `settleLedger` (`invoice-math.ts`): el reparto de los abonos activos de su deuda. No se guarda |
+| En qué está una factura | `invoiceState` |
+| ITBIS del mes | `taxes.position` |
+| Qué impuestos se proponen | `usualTaxes` (`tax-defaults.ts`) |
+
+#### Contactos
+
+Un contacto **es** una opción del campo con papel `contact`: la misma que se elige al anotar. `contacts` le cuelga la ficha, y quien nunca tuvo ficha también sale. Si el espacio no tiene ese campo, nace con el primer contacto, en el mismo paso.
+
+```ts
+export interface ContactsService {
+  list(ws: Id, filter?: { text?: string; kind?: ContactKind; side?: DebtSide; includeInactive?: boolean }): Promise<ContactList>;
+  get(id: Id): Promise<ContactDetail>;                 // deudas, facturas, fijos y últimos movimientos, con el filtro para verlos todos
+  statement(id: Id, opts?: { side?: DebtSide; from?: IsoDate | null; to?: IsoDate }): Promise<ContactStatement>;
+  duplicates(ws: Id): Promise<DuplicatePair[]>;        // para juntarlos: fields.mergeOptions(drop.id, keep.id)
+  create(input: ContactPatch & { workspaceId: Id; name: string }, opts?: { acceptTaxId?: boolean }): Promise<Mutation<Contact>>;
+  update(id: Id, patch: ContactPatch, opts?: { acceptTaxId?: boolean }): Promise<Mutation<Contact>>;
+}
+// Puro: statementText(estado, { contact, issuer, footer }, { t, money, date }) da el estado de cuenta para mandarlo por mensaje.
+```
+
+- El RNC y la cédula se reconocen por su largo (9 y 11 dígitos) y se comprueba el último. Si no cuadra, `tax_id_invalid` con `reason: 'digit'`; repetir con `acceptTaxId: true` lo guarda, porque hay documentos reales que no cumplen. El largo no se perdona. La regla de la cédula (Luhn) es la que se usa en la práctica: no se encontró un documento oficial que la publique.
+- El estado de cuenta, sin `from`, empieza donde la cuenta estuvo en cero por última vez, que es lo que explica lo que se debe hoy. `from: null` lo da entero.
+- Juntar dos fichas y desactivar una son operaciones del campo (`fields.mergeOptions`, `fields.deactivateOption`). Dos documentos distintos no se juntan (`contact_exists`, `reason: 'tax_id'`). Desactivar a alguien con saldo avisa (`contact_has_balance`). Una factura emitida sigue apuntando a quien se le emitió, y al leer se sigue la fusión.
+- El límite de crédito avisa (`credit_limit_exceeded`) y no impide.
+
+#### Impuestos
+
+`taxes.enable` crea el juego dominicano. Cada tasa es una fila con su vigencia. `changeRate` crea otra y termina la anterior, y se usa la que valía **en la fecha del movimiento**. La que sustituye a otra ocupa su mismo sitio (`sort_order`): así `taxInForce` encuentra la que toca.
+
+- **Base, bruto y total.** Base es lo que cuesta sin ITBIS. Bruto es base más ITBIS, lo que dice la factura. Total es bruto menos lo retenido, lo que se movió de verdad: el monto del movimiento.
+- **Redondeo.** Al centavo, la mitad hacia arriba; el ISR retenido, la mitad hacia abajo (`fiscal/do/rounding.ts` dice por qué). Desde el bruto se redondea la base y el ITBIS es el resto, así que siempre suman el recibo. Con retenciones se busca el bruto que da justo lo que se movió.
+- **Lo escrito a mano manda.** Con `TaxInput.amountMinor` el recibo no se discute; con `baseMinor`, solo esa parte lleva el impuesto. Al cambiar el monto, lo que seguía la tasa se recalcula y lo escrito a mano se queda.
+- **Dónde van.** En `TxDraft.taxes` para un movimiento. En `DebtPlainInput.taxes` para una compra o venta a crédito, que lo lleva desde ese día. En cada línea para una factura. Las retenciones van en el pago, no en el cargo (`tax_not_applicable`, `reason: 'on_payment'`), y lo retenido también salda la deuda.
+- **Un recibo dividido** (3.13): cada parte hace su cuenta y los centavos de diferencia van a la última. La suma es siempre la del recibo entero.
+
+**Lo que se propone** sale de una sola regla (`usualTaxes`) para el formulario, la captura por lotes, los fijos, importar y las facturas:
+
+1. los del último movimiento con esa categoría y ese contacto, si llevaba alguno;
+2. los puestos en la categoría (`taxes.setDefaults`);
+3. la costumbre: los del último movimiento con esa categoría o, sin categoría, con ese contacto.
+
+La costumbre se aprende de los 20 000 movimientos más recientes. Es una propuesta: nada se guarda si no va en el borrador. Al importar solo se ponen con `taxes: true`; la vista previa los enseña siempre.
+
+**`taxes.position(ws, 'YYYY-MM')`** es la única cifra de ITBIS del mes: cobrado, adelantado, retenido y a pagar, con el documento que forma cada línea. No cuenta nada dos veces:
+
+- lo facturado cuenta en la fecha de la factura, y su cobro no;
+- una compra o venta a crédito, en la fecha del cargo, y su pago no (`TaxDocument.alreadyTaxed`), aunque lleve ITBIS para calcular la retención;
+- lo demás, en la fecha del movimiento.
+
+`doubts` dice qué compras hay que mirar antes de descontarlas (sin comprobante, repetido, de un tipo que no da crédito, sin RNC). Lo dudoso **sigue sumado** en `advancedMinor`, y `doubtfulMinor` dice cuánto es. La cifra va por la fecha del documento y no arrastra saldos de otros meses. Los envíos piden `documents(ws, { reportMonth })`, por el mes en que se informa cada comprobante.
+
+#### Comprobantes
+
+La persona ve un solo campo, «Comprobante» (papel `reference`). Lo que escribe, si tiene forma de NCF, se normaliza (`b01-7` → `B0100000007`) y queda también en `vouchers` en la misma transacción. La tabla añade lo que el campo no sabe: fecha del papel, mes en que se informa, qué corrige. Un comprobante puede respaldar varias cosas (`vouchers.link`): mitad efectivo y mitad tarjeta, o las partes de un recibo dividido.
+
+`number: null` significa «no tiene», y es una respuesta: deja de pedirse al cerrar el mes. `core/fiscal/voucher.ts` sabe el tipo de cada número y si da crédito; lo que las guías no afirman queda en `depends`. **Cuadra no emite comprobantes fiscales ni los consulta.**
+
+#### Facturas
+
+```ts
+export interface InvoicesService {
+  list(ws: Id, filter?: InvoiceFilter): Promise<InvoicePage>;
+  get(id: Id): Promise<InvoiceDetail>;
+  document(id: Id): Promise<InvoiceDocument>;          // el papel, sin forma: vista, PDF e impresión
+  defaults(ws: Id, input?): Promise<InvoiceDefaults>;  // número, fechas, categoría, ITBIS y lo que ya debe
+  suggestLines(ws: Id, input: { text?: string; contactId?: Id | null; limit?: number }): Promise<LineSuggestion[]>;
+  aging(ws: Id, opts?: { side?: DebtSide }): Promise<Aging>;
+  create(input: CreateInvoiceInput): Promise<Mutation<InvoiceDetail>>;
+  update(id: Id, patch: InvoiceContent): Promise<Mutation<InvoiceDetail>>;       // solo en borrador; las líneas, completas
+  discard(id: Id): Promise<Mutation<void>>;
+  issue(id: Id, opts?: { patch?: InvoiceContent; paid?: InvoicePaymentInput }): Promise<Mutation<InvoiceDetail>>;
+  collect(id: Id, input: InvoicePaymentInput): Promise<Mutation<InvoiceDetail>>;
+  applyPayment(entryId: Id, invoices: ReadonlyArray<{ invoiceId: Id; amountMinor: Minor }>): Promise<Mutation<void>>;
+  void(id: Id, input: { reason: string; code?: number | null }): Promise<Mutation<InvoiceDetail>>;
+  correct(id: Id, input: { reason: string; code?: number | null }): Promise<Mutation<InvoiceDetail>>;  // anula y abre un borrador igual
+  fromQuote(quoteId: Id): Promise<Mutation<InvoiceDetail>>;
+  duplicate(id: Id, opts?: { kind?: 'quote' | 'invoice' }): Promise<Mutation<InvoiceDetail>>;
+  creditNote(invoiceId: Id, input?): Promise<Mutation<InvoiceDetail>>;           // un borrador que devuelve todo o parte
+}
+```
+
+**Redondeo.** El importe de una línea es cantidad × precio, al centavo más cercano. El ITBIS se redondea por línea, sobre el importe menos su descuento, y el de la factura es la suma: lo que se ve siempre suma el total. Con precios que ya traen el ITBIS, el total de la línea es exactamente cantidad × precio.
+
+**Emitir** es una acción y hace todo esto:
+
+- le da el número siguiente de su tipo, sin huecos. El primero sale de `invoices.start`, para quien viene de un talonario;
+- la fija. No se edita: se anula, o se corrige con `correct`;
+- suma un cargo a la deuda abierta de ese contacto. Hay **una por contacto**, con todas sus facturas y fiados dentro. Si ya hay varias, se elige la que lleve facturas, después la que no tenga un fijo y después la más vieja; si no hay ninguna, se abre;
+- con `paid`, la cobra en el mismo paso;
+- con comprobante pegado, lo guarda en `vouchers`. Un B01 o E31 a alguien sin RNC avisa (`contact_needs_tax_id`).
+
+**Cobrar** es abonar esa deuda, desde la factura (`collect`) o desde la persona (`debts.addPayment`), y da lo mismo. Un abono va primero a las facturas que se digan, hasta donde alcance. Lo que sobre cubre lo más viejo, sea factura o fiado, y el resto queda a favor. `invoice_payments` guarda ese reparto al cobrar, para que un fiado anotado después con fecha anterior no cambie qué factura quedó cobrada; `applyPayment` lo corrige. Anular el movimiento del cobro devuelve la factura sola a «por cobrar» y avisa (`invoice_unpaid`).
+
+**Nota de crédito.** Es un abono sin dinero. Usa la tasa del día de la factura y no pasa de su total menos las otras notas. Si la factura ya estaba pagada, queda a favor del cliente y su deuda se reabre.
+
+**Anular** pide motivo y deshace el cargo. Con cobros asignados o notas de crédito no se puede: `invoice_has_payments` trae `entryIds`, `transactionIds` y `creditNoteIds` para llevar a la persona hasta ellos. Su número no se vuelve a usar.
+
+| `state` | Cuándo |
+|---|---|
+| `draft`, `voided` | Borrador, anulada |
+| `overdue` | Venció y le falta algo. Gana a `partial`: es lo que pide atención |
+| `partial`, `open`, `paid` | Cobrada en parte, por cobrar, cobrada |
+| `uncollectible` | Su deuda se cerró perdonándola con algo pendiente |
+| `open`, `accepted`, `expired` | Una cotización: enviada, ya es factura, pasó su fecha |
+
+**La factura que me dan a mí** no es una factura de la app: es un gasto con su comprobante y sus impuestos, o un cargo en lo que debo (`debts.chargeContact` con `side: 'owe'`, `taxes`, `voucher` y `categoryOptionId`).
+
+**Verificación.** `issue` guarda la copia íntegra en el historial (`invoice-copy.ts`), y `verify` compara cada documento emitido con ella (`invoice_changed`, 3.10). El reparto de `invoice_payments` no se compara: es corregible y no cambia ningún saldo.
+
+#### Para las pantallas de Personas y facturas
+
+- **Al abrir una factura nueva**, `defaults` trae el número que tendrá, las fechas, la categoría, el ITBIS y lo que ya debe esa persona. Volver a pedirlo al cambiar de contacto.
+- **Totales en vivo**, sin ir a la base: `computeLine(línea, tasa)` e `invoiceTotals(líneas)`. Para un movimiento, `computeTaxes`. Dan lo mismo que al guardar. Lanzan `DomainError` si algo no cuadra.
+- **Cobrar con retención:** pasar `withhold` con los impuestos y nada más; la base sale de la factura. `amountMinor` es lo que entró de verdad, sin lo retenido. Si la certificación dice otra cosa, `taxes` con los montos.
+- **Cobrar desde la persona:** `debts.addPayment(debtId, …)`, y el reparto lo hace el núcleo. **Fiar:** `debts.chargeContact`, que busca o abre la deuda.
+- **Corregir a qué factura fue un cobro:** el `entryId` está en `InvoiceDetail.payments`. `explicit: false` quiere decir que nadie lo eligió y cubrió lo más viejo.
+- **Descartar** es para borradores y no pide motivo; **anular**, para lo emitido.
+- **El papel:** si `InvoiceDocument.fiscal` es `null`, no puede llamarse comprobante fiscal. El emisor sale del perfil fiscal y de `invoices.issuer` (`settings.setWs`); el logotipo, del espacio.
+- **Hechos tras guardar** (`ChangeEvent.facts`): `invoice_paid`, una por factura que ese cobro dejó sin pendiente, también al emitir de contado; `debt_cleared`, si la persona ya no debe nada. Pueden venir los dos. Solo sale al anotar o enlazar un cobro: restaurarlo o corregir su monto no lo repite.
+- **Errores que llevan a otro sitio:** `invoice_has_payments` (lo que hay que anular antes), `contact_exists` (`contactId`), `fiscal_number_used` (`transactionId` o `invoiceId`), `debt_settled` (`debtId`). `invoice_empty` dice en `reason` qué falta: `contact`, `lines`, `total` o `content`.
+- **De qué tablas depende cada lectura**, para `queryDefs.ts`: lo cobrado depende de `transactions`, `debts`, `debt_entries` e `invoice_payments`, no solo de `invoices`. Anular un movimiento cambia el estado de una factura. El nombre de una persona está en `field_options`.
+
+#### Lo que no hace
+
+- Emitir comprobantes fiscales electrónicos, ni hablar con la DGII.
+- Facturar en una moneda distinta a la del espacio.
+- Borrar un borrador de la base: el esquema no lo permite. `discard` lo vacía y deja de salir en todas partes.
+- Poner código de verificación en una factura impresa. Pide ampliar los tipos de `verification_codes`.
+- Avisar, al anotar un movimiento, de que su comprobante ya está en una compra a crédito. Eso sale en `position`.
+
+**Coste.** Viajes a la base, contando BEGIN y COMMIT, con tope en `queryPlans.test.ts`: listar facturas o contactos, 4; antigüedad, 3; una factura, 7; emitir, 28; cobrar, 34; la ficha de una persona, 14; su estado de cuenta, 8. No crecen con el número de facturas ni de contactos.
+
 ---
 
-### 3.12 El contador y su cliente (0.2)
+### 3.15 El contador y su cliente (0.2)
 
 El libro bueno es siempre el del cliente. El contador trabaja sobre una copia y devuelve propuestas; dos libros nunca se funden.
 
@@ -2009,8 +2200,8 @@ El libro bueno es siempre el del cliente. El contador trabaja sobre una copia y 
 | `reviews` (contador) | `openBook` abre un respaldo de espacio **con sus ids**, su cadena, sus sellos y sus códigos, y lo marca como copia (`review.copy`, un ajuste del espacio que no viaja en los respaldos). Un libro más nuevo sustituye a la copia, con copia automática antes, y vuelve a poner encima lo que no se había devuelto. `draft` enseña lo cambiado y `export` arma el archivo |
 | `reviews` (cliente) | `read` compara el archivo con el libro de hoy sin escribir nada; `apply` aplica lo decidido en una acción `review_apply` |
 | `questions` | Preguntas sobre movimientos. Contestar eligiendo categoría clasifica y contesta en una acción. No entran en la huella ni impiden cerrar |
-| `monthClose` | Los pasos para cerrar un mes, con cuántos faltan, cuánto suman y a qué lista llevan. Avisa; cerrar es `closings.close` |
-| `clients` | La cartera: los libros de clientes por urgencia. Usa la misma lectura que la lista de cierre (`core/clients/pending.ts`), así que los números no pueden discrepar |
+| `monthClose` | Agrupa en pasos lo que dice `attention.closing` (§3.10): cuántos faltan y cuánto suman. Avisa; cerrar es `closings.close` |
+| `clients` | La cartera: los libros de clientes por urgencia. Cuenta con `core/clients/pending.ts`, igual que el registro. Las cajas sin contar se dicen, pero no retrasan el paso: para presentar no hacen falta |
 
 **El archivo de revisión** (`core/review/`, formato `cuadra-review` 1) lleva el espacio, el último eslabón que recibió el contador y una lista de propuestas: clasificar, cambiar concepto o notas, anular, añadir un movimiento y asiento de ajuste. Cada una señala su movimiento por id y dice qué sello tenía. Monto, fecha y cuenta no se proponen: para eso están la pregunta, o anular y volver a anotar.
 
@@ -2024,8 +2215,6 @@ El libro bueno es siempre el del cliente. El contador trabaja sobre una copia y 
 | El mismo archivo otra vez | `review_applied`, con la fecha (índice único `audit_review_once`) |
 
 Llega por mensajería, así que `parse.ts` lo trata como entrada hostil: tipos, tamaños, ids, repetidos y caracteres que engañan, y el objeto se arma de nuevo solo con lo conocido. Que un valor sea válido en este libro lo deciden las mismas comprobaciones que al anotar a mano, y anular pasa por la guarda de vínculos. Un asiento de ajuste toma el número que sigue en el libro del cliente; `integrity/verify.ts` lo compara con la línea `journal` de la acción que lo trajo.
-
-`AttentionSource` (`services/month-close.ts`) es la forma que esta lista espera de `attention.closing()`. Mientras ese servicio no exista hay una fuente propia, provisional, en el mismo archivo.
 
 ## 4. Invariantes y pruebas (tests-first)
 
@@ -2083,7 +2272,11 @@ Ningún servicio se da por terminado sin sus pruebas en verde. Todas usan `creat
 20. `checksum distinto de una migración aplicada → migration_checksum`
 21. `foreign_keys está activo al abrir (PRAGMA foreign_keys = 1)`
 
+**`src/core/services/convergence.test.ts`**: la misma cifra sale igual por todos los caminos. Recorre los cuatro libros de ejemplo, tal como vienen y con de todo encima (lo fechado, una cuenta archivada con dinero, apartados, tarjeta, préstamo con intereses, fijos vencidos, un san, facturas con abono sin repartir, ITBIS y un presupuesto con devolución). Cada cifra es una fila de `FIGURES`: el nombre que se ve en pantalla y cada camino que la calcula. Una pieza que enseñe una cifra que ya existe añade su camino; una que traiga una nueva, su fila.
+
 **`src/core/services/balances.test.ts`**: el dinero, definido una vez en `services/balances.ts` (`accountMoney`, `spaceMoney`). Con un movimiento futuro, una cuenta archivada con dinero y una tarjeta con deuda, Cuentas, Inicio, Espacios, arqueo, proyección y avisos dicen lo mismo. Lo disponible es el saldo menos los apartados abiertos; en una tarjeta no existe, así que en el total ni suma ni resta. Ninguna pantalla suma ni ninguna consulta reescribe esas definiciones.
+
+**`src/core/services/attention.test.ts`**: cada `kind` del registro de atención sale cuando debe y se calla al resolverse; el cierre y Por venir dicen los mismos fijos; una factura vencida no se repite en su deuda; las claves no se repiten.
 
 **`src/core/services/accounts.test.ts`**
 22. `saldo = inicial + entradas − salidas ± transferencias, sin anulados`
@@ -2260,6 +2453,7 @@ export function useTransactions(filter, page?); export function useInfiniteTrans
 export function useTransactionsByDay(filter, page?); export function useTransaction(id); export function useTransactionHistory(id);
 export function useTotals(filter); export function useSummary(input); export function useHome(month?);
 export function useDashboard(opts?: DashboardOptions): UseQueryResult<DashboardData>;   // conserva el anterior al cambiar
+export function useAttention<R = AttentionItem[]>(select?): UseQueryResult<R>;           // una lectura; cada sitio toma su parte
 export function useViews<K extends ViewRecipe['kind']>(kind: K): UseQueryResult<SavedView<K>[]>;
 export function useAudit(input?); export function useWorkspaceSetting(key);
 export function useSetting<K extends keyof SettingsMap>(key: K): [SettingsMap[K] | undefined, (v: SettingsMap[K]) => Promise<void>];

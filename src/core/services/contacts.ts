@@ -71,7 +71,7 @@ export interface ContactSummary extends Contact, ContactBalance {
   /** La última vez que se anotó algo con él, sin contar lo que tenga fecha por venir. */
   lastDate: IsoDate | null;
   movementCount: number;
-  /** Lo que entró de él y lo que salió hacia él este año, en dinero. */
+  /** Lo que entró de él y lo que salió hacia él este año, en dinero y hasta hoy: lo fechado después aún no ha pasado (I-1). */
   yearInMinor: Minor;
   yearOutMinor: Minor;
 }
@@ -160,8 +160,8 @@ async function loadSummaries(tx: SqlExecutor, workspaceId: Id, today: IsoDate): 
     `WITH who AS (SELECT o.id, COALESCE(o.merged_into_id, o.id) AS contact FROM field_options o JOIN fields f ON f.id = o.field_id WHERE f.workspace_id = :ws AND f.role = 'contact'),
        moved AS (
          SELECT w.contact, MAX(CASE WHEN t.date <= :today THEN t.date END) AS last, COUNT(*) AS n,
-           SUM(CASE WHEN t.kind = 'income' AND substr(t.date, 1, 4) = :year THEN t.amount_minor ELSE 0 END) AS year_in,
-           SUM(CASE WHEN t.kind = 'expense' AND substr(t.date, 1, 4) = :year THEN t.amount_minor ELSE 0 END) AS year_out
+           SUM(CASE WHEN t.kind = 'income' AND t.date BETWEEN :year AND :today THEN t.amount_minor ELSE 0 END) AS year_in,
+           SUM(CASE WHEN t.kind = 'expense' AND t.date BETWEEN :year AND :today THEN t.amount_minor ELSE 0 END) AS year_out
          FROM who w CROSS JOIN transaction_field_values v ON v.value_option_id = w.id CROSS JOIN transactions t ON t.id = v.transaction_id
          WHERE t.status = 'active' GROUP BY w.contact),
        noted AS (
@@ -170,7 +170,7 @@ async function loadSummaries(tx: SqlExecutor, workspaceId: Id, today: IsoDate): 
      SELECT ${CONTACT_COLUMNS}, NULLIF(MAX(COALESCE(m.last, ''), COALESCE(n.last, '')), '') AS last_date, COALESCE(m.n, 0) AS movements, COALESCE(m.year_in, 0) AS year_in, COALESCE(m.year_out, 0) AS year_out
      FROM ${CONTACT_TABLES} LEFT JOIN moved m ON m.contact = o.id LEFT JOIN noted n ON n.contact = o.id
      WHERE f.workspace_id = :ws AND o.merged_into_id IS NULL`,
-    { ws: workspaceId, today, year: today.slice(0, 4) },
+    { ws: workspaceId, today, year: `${today.slice(0, 4)}-01-01` },
   );
   const balances = new Map<Id, ContactBalance>();
   const totals = noBalance();

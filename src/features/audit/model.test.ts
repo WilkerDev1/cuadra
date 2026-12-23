@@ -112,6 +112,15 @@ describe('texto de cada entrada', () => {
     expect(entryTarget(entry({ entityType: 'transaction', entityId: null }), 'ws')).toBeNull();
   });
 
+  it('los períodos y las piezas se leen con sus nombres', () => {
+    const line = (path: string, old: unknown, next: unknown) => describeChange({ entityId: 'ws', path, old, new: next }, ctx);
+    expect(line('setting:period.monthStart', 1, 25)).toMatchObject({ label: 'Día en que empieza el mes', old: '1', new: '25' });
+    expect(line('setting:period.weekStart', 1, 7)).toMatchObject({ label: 'La semana empieza el', old: 'lunes', new: 'domingo' });
+    expect(line('setting:books.fiscalYearStart', 1, 10)).toMatchObject({ old: 'enero', new: 'octubre' });
+    expect(line('module:invoices', false, true)).toMatchObject({ label: 'Facturas', old: 'Quitado', new: 'Puesto' });
+    expect(line('profile', null, { use: 'personal' })).toBeNull();
+  });
+
   it('un cambio de monto sale con el dinero formateado, nunca como entero crudo', () => {
     expect(describeChange({ entityId: 'o1', path: 'budget:out:2026-06', old: null, new: 185000 }, ctx)).toMatchObject({ label: 'Al mes', old: null });
     const line = describeChange({ entityId: 'tx1', path: 'amount_minor', old: 150000, new: 185000 }, ctx);

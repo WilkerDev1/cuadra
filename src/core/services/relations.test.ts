@@ -193,6 +193,21 @@ describe('lo demás', () => {
     expect((await of('invoice', note)).related.map((r) => [r.role, (r.ref as { id: Id }).id])).toEqual([['adjusts', inv]]);
   });
 
+  it('lo que dice un abono es lo que bajó la deuda, con lo retenido; un borrador tirado no sale', async () => {
+    await h.cuadra.taxes.enable(ws);
+    const isr = (await h.cuadra.taxes.list(ws, { includeInactive: true })).find((x) => x.key === 'ret_isr_10')!.id;
+    const debt = await owe(10_000);
+    const paid = (await h.cuadra.debts.addPayment(debt, { accountId: cash, amountMinor: 9_000, date: '2026-06-10', taxes: [{ taxId: isr }] })).value;
+    expect(paid.debt.balanceMinor).toBe(0);
+    expect(brief((await of('movement', paid.transaction!.id)).related)).toEqual([['pays', 'debt', 'Cooperativa', 10_000]]);
+    expect(brief((await of('debt', debt)).related)).toEqual([['pays', 'movement', 'Cooperativa', 10_000]]);
+    const people = await seedField(h, ws, { key: 'persona', type: 'list', role: 'contact', options: ['Ana'] });
+    const draft = (await h.cuadra.invoices.create({ workspaceId: ws, contactId: people.options['Ana']!, lines: [{ description: 'Asesoría', unitPriceMinor: 100 }] })).value.id;
+    expect((await of('contact', people.options['Ana']!)).related).toHaveLength(1);
+    await h.cuadra.invoices.discard(draft);
+    expect((await of('contact', people.options['Ana']!)).related).toEqual([]);
+  });
+
   it('un fijo enseña lo que registró; lo que no tiene nada propio, vacío', async () => {
     const fixed = (await h.cuadra.schedules.create({ workspaceId: ws, kind: 'expense', accountId: cash, amountMinor: 1_000, description: 'Luz', rule: { freq: 'month', startDate: '2026-05-10' } })).value.id;
     const id = (await h.cuadra.schedules.post(fixed, '2026-05-10')).value.transaction.id;

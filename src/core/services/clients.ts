@@ -22,9 +22,11 @@ export interface ClientRow {
   /** Lo primero sin presentar, de ese mes en adelante. Puede haber vencido ya. null: sin perfil fiscal o todo al día. */
   next: Obligation | null;
   unclassified: number;
-  voucherIssues: number;
+  receiptsMissing: number;
   openQuestions: number;
   unreconciled: number;
+  /** Cajas sin contar. No retrasa el paso: contarlas es cosa del cliente y no hace falta para presentar. */
+  uncounted: number;
   /** Solo en las copias: cuándo llegó el último libro. */
   bookReceivedAt: Timestamp | null;
   lastMovementDate: IsoDate | null;
@@ -58,6 +60,7 @@ export function createClientsService(deps: CoreDeps): ClientsService {
         const ids = spaces.map((s) => s.id);
         const pending = await readPending(
           tx,
+          deps.clock,
           // Lo mismo que cerraría la lista de cierre: desde el último cierre hasta el fin del mes.
           spaces.map((s) => ({ workspaceId: s.id, from: s.closed === null ? null : s.closed >= to ? first : addDays(s.closed, 1), to })),
         );
@@ -86,8 +89,8 @@ export function createClientsService(deps: CoreDeps): ClientsService {
                     ? 'asking'
                     : 'ready';
           return {
-            workspaceId: s.id, name: s.name, color: s.color, step, next, unclassified: p.unclassified.count, voucherIssues: p.receipts.count, openQuestions: p.questions,
-            unreconciled: p.unreconciled.length, bookReceivedAt: s.copy, lastMovementDate: s.last, sort: Number(s.sort),
+            workspaceId: s.id, name: s.name, color: s.color, step, next, unclassified: p.unclassified.count, receiptsMissing: p.receipts.count, openQuestions: p.questions,
+            unreconciled: p.unreconciled.length, uncounted: p.uncounted.length, bookReceivedAt: s.copy, lastMovementDate: s.last, sort: Number(s.sort),
           };
         });
         // Lo que vence antes, arriba; a igual fecha, lo que está más verde. Lo presentado o cerrado, al final.

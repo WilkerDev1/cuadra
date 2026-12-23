@@ -188,17 +188,6 @@ describe('emitir', () => {
 });
 
 describe('cobrar', () => {
-  it('avisa con un hecho cuando con ese cobro ya no le falta nada, y solo entonces', async () => {
-    const i = await issued({ lines: [item(5_000)] });
-    const facts: unknown[] = [];
-    const stop = t.cuadra.subscribe((e) => facts.push(...e.facts));
-    await I().collect(i.id, { accountId: caja, amountMinor: 2_000 });
-    expect(facts).toEqual([]);
-    await I().collect(i.id, { accountId: caja });
-    expect(facts).toEqual([{ fact: 'invoice_paid', invoiceId: i.id, number: i.number }]);
-    stop();
-  });
-
   it('en partes, desde la factura o desde la deuda: da lo mismo', async () => {
     const a = await issued({ issueDate: '2026-06-01' });
     const b = await issued({ issueDate: '2026-06-05' });
@@ -210,6 +199,23 @@ describe('cobrar', () => {
     expect((await I().collect(b.id, { accountId: caja })).value).toMatchObject({ state: 'paid' });
     expect(await codeOf(I().collect(b.id, { accountId: caja }))).toBe('nothing_pending');
     expect(await audits(b.id)).toEqual(['audit.invoice.create', 'audit.invoice.issue', 'audit.invoice.collect', 'audit.invoice.collect']);
+  });
+
+  it('el evento dice qué facturas quedaron cobradas: una vez, y no por una nota de crédito', async () => {
+    const a = await issued({ issueDate: '2026-06-01' });
+    const b = await issued({ issueDate: '2026-06-05' });
+    const seen: string[][] = [];
+    const off = t.cuadra.subscribe((e) => seen.push((e.facts ?? []).map((f) => (f.fact === 'invoice_paid' ? `${f.fact}:${f.number}` : f.fact))));
+    await I().collect(a.id, { accountId: caja, amountMinor: 1_800 });
+    await I().collect(a.id, { accountId: caja });
+    await t.cuadra.debts.addPayment(a.debtId!, { accountId: caja, amountMinor: 11_800 });
+    const c = await issued();
+    const note = (await I().creditNote(c.id)).value;
+    expect((await I().issue(note.id)).value.state).not.toBe('draft');
+    expect((await I().get(c.id)).pendingMinor).toBe(0);
+    const d = await issued({}, { accountId: caja });
+    expect(seen).toEqual([[], [`invoice_paid:${a.number}`], [`invoice_paid:${b.number}`, 'debt_cleared'], [], [], [], [], [], [`invoice_paid:${d.number}`]]);
+    off();
   });
 
   it('un fiado anotado después con fecha anterior no cambia qué factura quedó cobrada', async () => {
@@ -458,7 +464,7 @@ describe('listas, antigüedad y papel', () => {
     expect((await I().document((await issued()).id)).fiscal).toBeNull();
     // Con perfil fiscal, el nombre legal y el RNC son los que van a la DGII.
     await t.driver.run(insertSql('fiscal_profiles'), recordValues('fiscal_profiles', {
-      workspace_id: ws, from_date: '2026-01-01', legal_name: 'Perfil SRL', tax_id_kind: 'rnc', tax_id: '130000001', person: 'company', regime: 'ordinary', size: null, fiscal_year_end: '12-31', billing: 'electronic', has_employees: 0,
+      workspace_id: ws, from_date: '2026-01-01', legal_name: 'Perfil SRL', tax_id_kind: 'rnc', tax_id: '130000001', person: 'company', regime: 'ordinary', size: null, fiscal_year_end: '12-31', billing: 'electronic', has_employees: 0, details: '{}',
       created_at: '2026-01-01T00:00:00.000Z', updated_at: '2026-01-01T00:00:00.000Z',
     }));
     expect((await I().document(a.id)).issuer).toMatchObject({ legalName: 'Perfil SRL', taxId: '130000001', address: 'Av. 2', electronic: true });

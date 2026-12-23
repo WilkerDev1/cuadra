@@ -8,10 +8,9 @@ import { AccountPicker } from '../../../app/data/pickers';
 import { queryDefs } from '../../../app/data/queryDefs';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
-import { factOf } from '../../../app/moments';
 import { useSheet } from '../../../app/registry/sheet';
 import { useToday } from '../../../app/state/day';
-import { debtCleared, isOpenAccount, type DebtSide, type DebtSummary, type Id, type Minor } from '../../../core';
+import { isOpenAccount, type DebtSide, type DebtSummary, type Id, type Minor } from '../../../core';
 import { t as tGlobal, useT } from '../../../i18n';
 import { formatDateShort } from '../../../i18n/format';
 import { AmountText, Banner, DateField, EmptyState, Input, List, ListItem, Select, Skeleton } from '../../../ui';
@@ -79,7 +78,7 @@ function Debts({ side, debts }: { side: DebtSide; debts: readonly DebtSummary[] 
 }
 
 type Subject = { type: 'debt'; debt: DebtSummary } | { type: 'invoice'; id: Id; number: number | null };
-type Paid = { transactionId: Id | null; name: string; leftMinor: Minor; moment: ReturnType<typeof factOf> };
+type Paid = { transactionId: Id | null; leftMinor: Minor };
 
 function Pay({ side, subject, name, meta, pendingMinor, first = [] }: { side: DebtSide; subject: Subject; name: string; meta: string | null; pendingMinor: Minor; first?: readonly Extra[] }) {
   const t = useT();
@@ -100,21 +99,14 @@ function Pay({ side, subject, name, meta, pendingMinor, first = [] }: { side: De
       const input = { accountId: accountId!, amountMinor, date, ...(note.trim() === '' ? {} : { note: note.trim() }) };
       if (subject.type === 'invoice') {
         const r = await c.invoices.collect(subject.id, input);
-        const paid = r.value.payments.at(-1);
-        const left = r.value.pendingMinor;
-        return { ...r, value: { transactionId: paid?.transactionId ?? null, name, leftMinor: left, moment: left > 0 ? null : factOf([{ fact: 'invoice_paid', invoiceId: subject.id, number: subject.number ?? 0 }]) } satisfies Paid };
+        return { ...r, value: { transactionId: r.value.payments.at(-1)?.transactionId ?? null, leftMinor: r.value.pendingMinor } satisfies Paid };
       }
       const r = await c.debts.addPayment(subject.debt.id, { ...input, ...(toDebt === null || toDebt >= amountMinor ? {} : { principalMinor: toDebt }) });
-      const fact = debtCleared(r.value.debt, subject.debt, r.value.debt);
-      return { ...r, value: { transactionId: r.value.transaction?.id ?? null, name, leftMinor: r.value.debt.balanceMinor, moment: fact === null ? null : factOf([fact]) } satisfies Paid };
+      return { ...r, value: { transactionId: r.value.transaction?.id ?? null, leftMinor: r.value.debt.balanceMinor } satisfies Paid };
     },
     {
-      moment: (r) => r.moment,
-      // Si quedó en cero se dice eso, con el mismo «Deshacer»; si no, lo que falta.
-      successToast: (r, amount) =>
-        r.moment !== null
-          ? { key: r.moment.announce, params: { ...r.moment.params } }
-          : { key: side === 'owed' ? 'contacts.toast.collected' : 'contacts.toast.paid', params: { amount: money(amount), name: r.name, balance: money(r.leftMinor) } },
+      // Lo que falta. Si quedó en cero, el hecho del libro dice eso en su lugar.
+      successToast: (r, amount) => ({ key: side === 'owed' ? 'contacts.toast.collected' : 'contacts.toast.paid', params: { amount: money(amount), name, balance: money(Math.max(r.leftMinor, 0)) } }),
       undo: async (c, r) => {
         if (r.transactionId !== null) await c.transactions.void(r.transactionId, tGlobal('contacts.undoReason'));
       },

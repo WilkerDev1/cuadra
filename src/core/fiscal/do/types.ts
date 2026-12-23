@@ -46,7 +46,15 @@ export interface FiscalProfile {
   paysAbroad?: boolean;
   /** Primer mes ('AAAA-MM') en que declara: antes no hay obligaciones. */
   since?: string;
+  /** Qué vende, para saber en qué casilla va el ITBIS de sus compras. Si falta, bienes. */
+  sells?: 'goods' | 'services' | 'both';
+  /** Saldo a favor del ITBIS con el que empezó. */
+  openingCreditMinor?: Minor;
+  /** A qué se contestó «no sé». Su valor es lo que se supone mientras tanto, y nada que dependa de él va confirmado. */
+  unknown?: readonly ProfileQuestion[];
 }
+/** Las preguntas que admiten «no sé». */
+export type ProfileQuestion = 'person' | 'regime' | 'size' | 'fiscalYearEnd' | 'billing' | 'hasEmployees' | 'soleProprietor' | 'vatPayer' | 'commercialActivity' | 'paysAbroad';
 
 /** Quién paga o quién cobra, con lo que hace falta para saber qué se retiene. */
 export interface Party {

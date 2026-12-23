@@ -107,7 +107,7 @@ export async function mutate<T>(
   if (touched.size > 0) {
     deps.events.emit({ workspaceId, tables: [...touched], reason, action, facts: [...facts.values()] });
   }
-  return { value, warnings, auditActionId };
+  return { value, warnings, auditActionId, ...(facts.size === 0 ? {} : { facts: [...facts.values()] }) };
 }
 
 /** Lectura consistente: varias consultas dentro de una sola transacción, sin historial ni eventos. */

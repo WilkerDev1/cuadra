@@ -3,7 +3,7 @@ import { useMemo, useState, type FormEvent } from 'react';
 import { useAccounts, useCurrency, useFields, useMoneyFormat, useMoneyParse, useWorkspaceId } from '../../../app/data/hooks';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
 import { useSheet } from '../../../app/registry/sheet';
-import { evenShares, sharesOf, type ShareInput } from '../../../core';
+import { Money, evenShares, sharesOf, type ShareInput } from '../../../core';
 import { useT } from '../../../i18n';
 import { AmountText, Banner, Button, ButtonGroup, Combobox, Field, IconButton, Input, Select, SheetSave } from '../../../ui';
 import '../share.css';
@@ -39,7 +39,7 @@ export function Component() {
   const list = payer === 'me' ? people : people.slice(0, 1);
   const total = parse(amount);
   const totalMinor = total.ok && total.value > 0 ? total.value : 0;
-  const text = (minor: number) => (minor / 10 ** currency.minorDigits).toFixed(minor % 10 ** currency.minorDigits === 0 ? 0 : currency.minorDigits);
+  const text = (minor: number) => Money.toDecimalString(minor, currency.minorDigits).replace(/\.0+$/, '');
   const minorOf = (s: string) => {
     const r = parse(s);
     return r.ok ? r.value : 0;

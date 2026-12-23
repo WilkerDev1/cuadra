@@ -110,7 +110,7 @@ describe('lo suyo', () => {
     expect(items.map((c) => c.name)).toEqual(['Luis', 'Ana', 'Eva', 'Sol', 'Leo']);
     expect(items[0]).toMatchObject({ owedMinor: 2_000, owedOverdueMinor: 2_000, nextDueDate: '2026-05-31', lastDate: '2026-05-01' });
     expect(items[2]).toMatchObject({ owedMinor: 0, oweMinor: 700, lastDate: '2026-06-01' });
-    expect(items[3]).toMatchObject({ lastDate: '2026-06-12', movementCount: 4, yearInMinor: 5_000, yearOutMinor: 1_240 });
+    expect(items[3]).toMatchObject({ lastDate: '2026-06-12', movementCount: 4, yearInMinor: 5_000, yearOutMinor: 1_200 }); // el gasto del 1 de julio aún no ha pasado
     expect(items[4]).toMatchObject({ id: leo.id, lastDate: null, movementCount: 0 });
     expect(totals).toMatchObject({ owedMinor: 11_300, oweMinor: 700, owedOverdueMinor: 2_000 });
     expect(unnamed).toMatchObject({ owedMinor: 300, oweMinor: 0 });

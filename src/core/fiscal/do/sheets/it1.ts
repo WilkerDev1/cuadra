@@ -1,10 +1,10 @@
 // Hoja del IT-1 y su Anexo A. Casillas y fórmulas del instructivo de la DGII de 2020, en su versión de julio de 2026. No
 // está confirmado que el formulario siga igual en 2027.
-import { diffDays, isIsoDate } from '../../../dates';
 import { COLLECTION_METHODS, type SaleRow } from '../exports/f607';
 import type { PurchaseRow } from '../exports/f606';
 import { applyRate, mulDiv } from '../rounding';
 import type { IsoDate, Minor } from '../types';
+import { isLateNote } from '../vat-credit';
 import { range, SheetBuilder, type SheetBox } from './sheet';
 
 /** Cómo entra cada parte de una venta. */
@@ -135,7 +135,6 @@ const ANNEX_BY_TYPE: Readonly<Record<string, string>> = {
 };
 const typeOf = (voucher: string): string => voucher.slice(1, 3);
 const isCredit = (voucher: string): boolean => typeOf(voucher) === '04' || typeOf(voucher) === '34';
-const NOTE_DAYS = 30;
 /** Un peso: los centavos de redondear factura a factura no son un aviso. */
 const NOTABLE: Minor = 100;
 
@@ -207,7 +206,7 @@ function sales(input: It1Input, a: SheetBuilder, s: SheetBuilder, checks: It1Che
     });
     if (r.incomeType !== null && r.incomeType >= 1 && r.incomeType <= 6) a.entry(`A${19 + r.incomeType}`, sign * r.baseMinor, r.id);
     if (credit && r.modifiesDate === null) checks.push({ code: 'note_date_missing', id: r.id });
-    if (credit && r.modifiesDate !== null && isIsoDate(r.modifiesDate) && diffDays(r.modifiesDate, r.date) > NOTE_DAYS) {
+    if (credit && isLateNote(r.modifiesDate, r.date)) {
       // Ya restó en la casilla 4: vuelve a sumar en la 9 y no baja lo gravado ni su ITBIS.
       a.entry('A9', r.baseMinor, r.id);
       a.entry('A43', r.baseMinor, r.id);

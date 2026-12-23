@@ -10,6 +10,7 @@ const t = (key: string) => translate(key as never);
 /** Una feature de mentira con facturas: pantalla y ajuste que solo tienen sentido con el módulo. */
 const invoices: FeatureModule = {
   id: 'zz-facturas',
+  uses: ['invoices'],
   routes: [{ path: 'facturas', lazy: () => Promise.reject(new Error('no se abre')), scope: 'workspace' }],
   settingsSections: [{ id: 'documents', labelKey: 'common.nav.settings', icon: Settings, order: 55, scope: 'workspace', to: 'ajustes/documentos', flag: ['invoices', 'taxes'] }],
 };

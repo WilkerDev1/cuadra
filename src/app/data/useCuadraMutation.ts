@@ -1,7 +1,7 @@
 import { useMutation, type UseMutationResult } from '@tanstack/react-query';
 import type { Cuadra, DomainError, Mutation } from '../../core';
 import { t } from '../../i18n';
-import { playMoment, type Moment } from '../moments';
+import { factOf, playMoment, type Moment } from '../moments';
 import { useUiStore } from '../state/uiStore';
 import { useCuadra } from './CuadraProvider';
 import { errorMessage } from './errorMessage';
@@ -17,6 +17,9 @@ export interface CuadraMutationOptions<I, O> {
   /**
    * El momento que trae el resultado (`app/moments`). Una respuesta sale con su aviso y además la pantalla puede mover lo
    * que cambió. Con lo demás hay una sola voz: si alguien lo enseña con `useMoment`, `successToast` no sale.
+   *
+   * Un hecho del libro (la cuenta quedó en cero, la factura se cobró) no hay que decirlo aquí: viene en el resultado y
+   * sustituye al texto de `successToast`, con el mismo «Deshacer».
    */
   moment?: (o: O, input: I) => Moment | null;
   /**
@@ -39,8 +42,8 @@ export function useCuadraMutation<I, O>(
   const warn = (error: unknown) => {
     pushToast({ message: 'common.error.toast', params: { message: errorMessage(error, t) }, tone: 'warn' });
   };
-  const successVoice = (result: Mutation<O>, input: I): (() => void) | undefined => {
-    const toast = opts?.successToast;
+  const successVoice = (result: Mutation<O>, input: I, fact: Moment | null): (() => void) | undefined => {
+    const toast = fact === null || opts?.successToast === undefined ? opts?.successToast : { key: fact.announce, params: { ...fact.params } };
     if (toast === undefined) return undefined;
     const spec = resolve(typeof toast === 'function' ? toast(result.value, input) : toast);
     const undo = opts?.undo;
@@ -54,8 +57,10 @@ export function useCuadraMutation<I, O>(
   return useMutation<Mutation<O>, DomainError, I>({
     mutationFn: (input) => fn(cuadra, input),
     onSuccess: (result, input) => {
-      const moment = opts?.moment?.(result.value, input) ?? null;
-      const say = successVoice(result, input);
+      const told = opts?.moment?.(result.value, input) ?? null;
+      const fact = told === null ? factOf(result.facts ?? []) : null;
+      const moment = told ?? fact;
+      const say = successVoice(result, input, fact);
       if (moment === null || moment.level === 'response') say?.();
       if (moment !== null) playMoment(moment, say);
     },

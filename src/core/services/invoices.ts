@@ -10,7 +10,7 @@
 // - Cuadra no emite comprobantes fiscales: el NCF o e-NCF se pega, y sin él el papel no dice que lo sea.
 import { addDays, diffDays } from '../dates';
 import { DomainError } from '../errors';
-import { invoicePaid as invoicePaidFact } from '../facts';
+import { debtCleared } from '../facts';
 import { parseVoucher } from '../fiscal/voucher';
 import { invoiceCopy } from '../invoice-copy';
 import { paperOf, type InvoiceDocument, type Issuer } from '../invoice-paper';
@@ -25,6 +25,7 @@ import type { Contact, DebtSide, FieldValues, Id, Invoice, InvoiceKind, InvoiceL
 import { mutate, readTx, type CoreDeps, type UowCtx } from '../uow';
 import type { AuditRecordInput } from './audit';
 import { loadContact, sameContactSql } from './contact-store';
+import { profileOn } from './fiscal-profile';
 import { insertDebtEntries, loadLedgers, reopenDebt, requireDebt } from './debt-store';
 import { addEntry, assertDebtCapacity, assertOption, currentOption, debtTotals, insertDebt, openDebtOf, warnCreditLimit } from './debts';
 import { loadInvoices, NOT_BLANK, requireInvoice, standingOf, type Standing, type StoredInvoice } from './invoice-store';
@@ -228,21 +229,17 @@ export interface InvoicesService {
 
 const refOf = (i: Invoice): InvoiceRef => ({ id: i.id, kind: i.kind, number: i.number, status: i.status, issueDate: i.issueDate, totalMinor: i.totalMinor });
 
-export async function loadIssuer(tx: Pick<SqlExecutor, 'get'>, workspaceId: Id, date: IsoDate): Promise<Issuer> {
+export async function loadIssuer(tx: Pick<SqlExecutor, 'all' | 'get'>, workspaceId: Id, date: IsoDate): Promise<Issuer> {
   const typed = await readWsSetting(tx, workspaceId, 'invoices.issuer');
-  const r = (await tx.get<{ name: string; owner_name: string; logo: string | null; legal_name: string | null; tax_id: string | null; billing: string | null }>(
-    `SELECT w.name, w.owner_name, w.logo_data_url AS logo, p.legal_name, p.tax_id, p.billing FROM workspaces w
-     LEFT JOIN fiscal_profiles p ON p.workspace_id = w.id AND p.from_date = (SELECT MAX(x.from_date) FROM fiscal_profiles x WHERE x.workspace_id = w.id AND x.from_date <= ?)
-     WHERE w.id = ?`,
-    [date, workspaceId],
-  ))!;
+  const r = (await tx.get<{ name: string; owner_name: string; logo: string | null }>('SELECT name, owner_name, logo_data_url AS logo FROM workspaces WHERE id = ?', [workspaceId]))!;
+  const profile = await profileOn(tx, workspaceId, date);
   return {
     ...typed,
     name: r.owner_name.trim() || r.name,
-    legalName: r.legal_name?.trim() || typed.legalName,
-    taxId: r.tax_id ?? typed.taxId,
+    legalName: profile?.legalName.trim() || typed.legalName,
+    taxId: profile?.taxId?.value ?? typed.taxId,
     logoDataUrl: r.logo,
-    electronic: r.billing === 'electronic',
+    electronic: profile?.billing === 'electronic',
   };
 }
 
@@ -894,16 +891,14 @@ export function createInvoicesService(deps: CoreDeps): InvoicesService {
         const i = await requireIssued(ctx.tx, id);
         const ws = await loadWorkspaceContext(ctx.tx, workspaceId);
         assertOpenSpace(ws);
-        const before = await detailOf(ctx.tx, id, today());
         const payment = await takePayment(ctx, ws, i, input, today());
         const after = await requireDebt(ctx.tx, i.debtId!);
         if (after.balanceMinor < 0) ctx.warn({ code: 'debt_overpaid', debtId: after.id, balanceMinor: after.balanceMinor });
+        ctx.fact(debtCleared(after, { balanceMinor: after.balanceMinor + payment.amountMinor, paidMinor: after.paidMinor - payment.amountMinor }, after));
         await record(ctx, ws, i, {
           action: 'create', message: 'audit.invoice.collect', accountId: payment.movement?.accountId ?? null, params: { amountMinor: payment.amountMinor, date: payment.date }, changes: payment.changes,
         });
-        const detail = await detailOf(ctx.tx, id, today());
-        ctx.fact(invoicePaidFact(i, before.pendingMinor, detail.pendingMinor));
-        return detail;
+        return detailOf(ctx.tx, id, today());
       });
     },
 
