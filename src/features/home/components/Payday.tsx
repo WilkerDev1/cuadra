@@ -8,7 +8,7 @@ import { useHomeCards } from '../../../app/registry/hooks';
 import { useToday } from '../../../app/state/day';
 import type { Currency, Minor, PaydayView } from '../../../core';
 import { useT } from '../../../i18n';
-import { formatDate } from '../../../i18n/format';
+import { formatShortDate } from '../../../i18n/format';
 import { AmountText } from '../../../ui';
 
 export type KnownPayday = PaydayView & { next: NonNullable<PaydayView['next']>; leftMinor: Minor; days: number };
@@ -23,15 +23,13 @@ export function usePayday(): KnownPayday | null | undefined {
   return known(q.data) ? q.data : null;
 }
 
-export const shortDate = (iso: string, today: string): string => (iso.slice(0, 4) === today.slice(0, 4) ? formatDate(iso).replace(/ \d{4}$/, '') : formatDate(iso));
-
 function useWords(p: KnownPayday) {
   const t = useT();
   const today = useToday();
   const money = useMoneyFormat();
   const short = p.leftMinor < 0;
   return {
-    label: t(short ? 'home.payday.short' : 'home.payday.left', { date: shortDate(p.next.date, today) }),
+    label: t(short ? 'home.payday.short' : 'home.payday.left', { date: formatShortDate(p.next.date, today) }),
     pace: p.perDayMinor === null || short ? t('home.payday.days', { n: p.days }) : t('home.payday.perDay', { amount: money(p.perDayMinor), n: p.days }),
     minor: Math.abs(p.leftMinor),
   };

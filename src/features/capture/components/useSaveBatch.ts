@@ -2,12 +2,12 @@
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
 import type { CaptureInput, CaptureResult } from '../../../core';
 import { t as tGlobal } from '../../../i18n';
-import { formatDate, getLocale } from '../../../i18n/format';
+import { formatDayMonth, getLocale } from '../../../i18n/format';
 import { useSignedAmount } from '../hooks';
 
 /** Nombre automático editable: «Lote 27 nov, 14:32». */
 export function defaultBatchLabel(now: Date = new Date()): string {
-  const day = formatDate(`${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`).replace(/ \d{4}$/, '');
+  const day = formatDayMonth(`${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`);
   const time = new Intl.DateTimeFormat(getLocale(), { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(now);
   return tGlobal('capture.batch.defaultLabel', { date: day, time });
 }
