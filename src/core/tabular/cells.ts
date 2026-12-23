@@ -454,9 +454,10 @@ export function detectColumns(raw: RawTable, fields: readonly Field[] = []): Col
       return byRole === undefined ? { column, header, kind: 'unknown', confidence: 'none' } : { column, header, kind: 'field', fieldId: byRole.id, confidence: 'header' };
     }
     let kind = headerKind(h);
-    // «Gasto» puede ser el monto o el nombre del gasto: lo dice lo que hay debajo.
-    const cells = kind === 'amount' || kind === 'amount_in' || kind === 'amount_out' || kind === 'date' ? columnCells(raw, column).slice(0, 500) : [];
-    if (cells.length > 0 && ratio(cells, kind === 'date' ? isDateCell : (c) => isAmountCell(c, detectNumberLocale([c]))) < 0.5) kind = 'unknown';
+    // «Gasto» puede ser el monto o el nombre del gasto, y «Moneda Nacional» el monto o la moneda: lo dice lo que hay debajo.
+    const cells = kind === 'amount' || kind === 'amount_in' || kind === 'amount_out' || kind === 'date' || kind === 'currency' ? columnCells(raw, column).slice(0, 500) : [];
+    const fits = kind === 'date' ? isDateCell : kind === 'currency' ? (c: Cell) => !/\d/.test(cellToText(c)) : (c: Cell) => isAmountCell(c, detectNumberLocale([c]));
+    if (cells.length > 0 && ratio(cells, fits) < 0.5) kind = 'unknown';
     return { column, header, kind, confidence: kind === 'unknown' ? 'none' : 'header' };
   });
   const has = (k: ColumnKind) => guesses.some((g) => g.kind === k);

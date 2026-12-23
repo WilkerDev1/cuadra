@@ -7,6 +7,7 @@ import { DomainError, isDomainError, type ErrorCode } from '../errors';
 import { closedThrough } from '../integrity/period';
 import { MAX_MINOR, Money, type MoneyParseError } from '../money';
 import type { SqlExecutor } from '../ports';
+import { batchRowsSql } from '../sql/filter';
 import { selectColumns, toBatch, type BatchRecord } from '../sql/rows';
 import type { Batch, FieldValues, Id, IsoDate, Minor, Mutation, Warning } from '../types';
 import { mutate, readTx, type CoreDeps, type UowCtx } from '../uow';
@@ -170,15 +171,6 @@ async function parseCapture(tx: SqlExecutor, deps: Pick<CoreDeps, 'locale'>, inp
 
 // ── Lectura de lotes ─────────────────────────────────────────────────────────────────
 
-/**
- * Los movimientos de un lote (`batch`: su id, en SQL): los que creó y el saldo inicial que revivió (`meta.adopted`: una
- * cuenta solo tiene uno y `batch_id` no se cambia). Con `own`, sin los que ya son de un lote posterior (`meta.released`).
- */
-export function batchRowsSql(batch: string, own = true): string {
-  const listed = (key: string) => `SELECT value FROM json_each((SELECT meta FROM batches WHERE id = ${batch}), '$.${key}')`;
-  return `SELECT id FROM transactions WHERE batch_id = ${batch} UNION ${listed('adopted')}${own ? ` EXCEPT ${listed('released')}` : ''}`;
-}
-
 /** Conteos lógicos: una transferencia o una compra dividida cuentan como un movimiento. */
 const countRows = (where: string) => `(SELECT COUNT(DISTINCT COALESCE(t.transfer_group_id, t.id)) FROM transactions t
      WHERE t.id IN (${batchRowsSql('b.id')}) AND ${where} AND ${receiptHeadSql('t')})`;
@@ -255,15 +247,12 @@ const restoredLeg = (r: BatchTxRow): Leg => ({
 });
 
 /**
- * Las opciones que nacieron con una importación se van y vuelven con ella: deshacerla lo deshace todo. Las que ya usa otra
- * cosa se quedan.
+ * Las opciones que nacieron con una importación se van con ella: deshacerla lo deshace todo, y las que ya usa otra cosa se
+ * quedan. Al restaurar un lote vuelven las que usan sus movimientos y quitó un deshacer, las creara quien las creara.
  */
 async function toggleOptions(ctx: UowCtx, batch: Batch, active: boolean): Promise<AuditRecordInput['changes']> {
   if (batch.source !== 'import') return [];
-  const row = await ctx.tx.get<{ ids: string | null }>("SELECT json_extract(meta, '$.createdOptionIds') AS ids FROM batches WHERE id = ?", [batch.id]);
-  const created = row?.ids == null ? [] : (JSON.parse(row.ids) as Id[]);
-  if (created.length === 0) return [];
-  const ids = active ? await usedAgain(ctx.tx, await removedByUndo(ctx.tx, created), batch.id) : await noLongerUsed(ctx.tx, created);
+  const ids = active ? await removedByUndo(ctx.tx, await usedBy(ctx.tx, batch.id)) : await noLongerUsed(ctx.tx, batch.id);
   if (ids.length === 0) return [];
   const now = ctx.clock.now().toISOString();
   await ctx.tx.run('UPDATE field_options SET deactivated_at = ?, updated_at = ? WHERE id IN (SELECT value FROM json_each(?))', [active ? null : now, now, JSON.stringify(ids)]);
@@ -271,24 +260,27 @@ async function toggleOptions(ctx: UowCtx, batch: Batch, active: boolean): Promis
   return ids.map((entityId) => ({ entityId, path: 'active', old: !active, new: active }));
 }
 
-/** Al restaurar un lote vuelven las que sus movimientos usan. */
-async function usedAgain(tx: Pick<SqlExecutor, 'all'>, optionIds: readonly Id[], batchId: Id): Promise<Id[]> {
-  if (optionIds.length === 0) return [];
+/** Las opciones que usan los movimientos de un lote. */
+async function usedBy(tx: Pick<SqlExecutor, 'all'>, batchId: Id): Promise<Id[]> {
   const rows = await tx.all<{ id: string }>(
-    `SELECT DISTINCT v.value_option_id AS id FROM transaction_field_values v JOIN transactions t ON t.id = v.transaction_id
-     WHERE t.id IN (${batchRowsSql(':batch')}) AND t.status = 'active' AND v.value_option_id IN (SELECT value FROM json_each(:ids))`,
-    { batch: batchId, ids: JSON.stringify(optionIds) },
+    `SELECT DISTINCT v.value_option_id AS id FROM transaction_field_values v
+     WHERE v.value_option_id IS NOT NULL AND v.transaction_id IN (${batchRowsSql(':batch')})`,
+    { batch: batchId },
   );
   return rows.map((r) => r.id);
 }
 
-/** Las que ya solo usan movimientos anulados con su lote: este, o el de una vez anterior que se trajo lo mismo. */
-async function noLongerUsed(tx: Pick<SqlExecutor, 'all' | 'get'>, optionIds: readonly Id[]): Promise<Id[]> {
+/**
+ * De las que nacieron con este lote, las que ya solo usan movimientos anulados con su lote: este, o el de una vez anterior
+ * que se trajo lo mismo.
+ */
+async function noLongerUsed(tx: Pick<SqlExecutor, 'all' | 'get'>, batchId: Id): Promise<Id[]> {
   const rows = await tx.all<{ id: string; gone: number }>(
     `SELECT o.id, (SELECT COUNT(*) FROM transaction_field_values v JOIN transactions t ON t.id = v.transaction_id
        WHERE v.value_option_id = o.id AND t.status = 'voided' AND t.voided_with_batch = 1) AS gone
-     FROM json_each(?) j JOIN field_options o ON o.id = j.value WHERE o.deactivated_at IS NULL`,
-    [JSON.stringify(optionIds)],
+     FROM json_each((SELECT meta FROM batches WHERE id = ?), '$.createdOptionIds') j
+     JOIN field_options o ON o.id = j.value WHERE o.deactivated_at IS NULL`,
+    [batchId],
   );
   const out: Id[] = [];
   for (const r of rows) if ((await countOptionUses(tx, r.id)) === Number(r.gone)) out.push(r.id);

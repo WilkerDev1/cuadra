@@ -41,16 +41,6 @@ export async function countOptionUses(tx: Pick<SqlExecutor, 'get'>, optionId: Id
   return Number((await tx.get<{ n: number }>(`SELECT ${countSql(OPTION_USES, ':id')} AS n`, { id: optionId }))?.n ?? 0);
 }
 
-/** De unas opciones creadas al importar un lote ya anulado, las que nada más usa. */
-export async function onlyUsedByBatch(tx: Pick<SqlExecutor, 'all'>, optionIds: readonly Id[], batchId: Id): Promise<Id[]> {
-  const rows = await tx.all<{ id: string }>(
-    `SELECT o.id FROM json_each(:ids) j JOIN field_options o ON o.id = j.value WHERE o.deactivated_at IS NULL AND ${countSql(OPTION_USES, 'o.id')} = (
-       SELECT COUNT(*) FROM transaction_field_values v JOIN transactions t ON t.id = v.transaction_id WHERE v.value_option_id = o.id AND t.batch_id = :batch AND t.status = 'voided')`,
-    { ids: JSON.stringify(optionIds), batch: batchId },
-  );
-  return rows.map((r) => r.id);
-}
-
 /** Usos de las opciones de un campo que dependen de su papel (fichas, deudas, facturas, presupuesto, enlaces). */
 export async function countRoleUses(tx: Pick<SqlExecutor, 'get'>, fieldId: Id): Promise<number> {
   return Number((await tx.get<{ n: number }>(`SELECT ${countSql(ROLE_USES, 'SELECT id FROM field_options WHERE field_id = :id')} AS n`, { id: fieldId }))?.n ?? 0);

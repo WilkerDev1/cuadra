@@ -205,6 +205,11 @@ describe('entró o salió', () => {
     ['totales y saldos no son movimientos', 'Concepto,Monto', ['Venta,100', 'Venta lunes,200', ',Gran total,300', ',Suma,300', ',Monto total,300', ',Saldo anterior,80', ',Saldo,300', '30/06/2026,Saldo final,300', '30/06/2026,SALDO AL CIERRE,300', '30/06/2026,Saldo disponible al 30/06,300'], '+100 +200 total_row total_row total_row total_row total_row total_row total_row total_row'],
     ['«Total del mes» con fecha, si cuadra, es un total', 'Concepto,Monto', ['Hielo,-100', 'Gas,-200', 'Total del mes,-300'], '-100 -200 total_row'],
     ['si no cuadra es un movimiento: la gasolinera', 'Concepto,Monto', ['Hielo,-100', 'Total,-1500'], '-100 -1500'],
+    ['el total no cuenta el saldo inicial', 'Concepto,Monto', ['Saldo inicial,10000', 'Venta,500', 'Venta lunes,300', 'Total,800'], 'S+10000 +500 +300 total_row'],
+    ['ni lo que está en otra moneda', 'Concepto,Monto,Moneda', ['Pan,-50,DOP', 'Hosting,-10,USD', 'Total,-50,DOP'], '-50 foreign_currency total_row'],
+    // Las gasolineras no contaron para saber cómo escribe su columna: si la contradicen, se pregunta.
+    ['solo gasolineras en una columna de gasto', 'Concepto,Gasto', ['Total,-1500', 'Total,-1400'], '-1500? -1400?'],
+    ['una gasolinera junto a una devolución', 'Concepto,Débito', ['Total,-1500', 'Reverso,20'], '-1500? -20'],
   ])('%s', async (_, header, rows, want) => {
     // Sin fecha si la fila empieza por coma; con la suya si ya la trae.
     const file = [`Fecha,${header}`, ...rows.map((r) => (/^(?:,|\d\d\/)/.test(r) ? r : `01/06/2026,${r}`))].join('\n');
@@ -233,6 +238,20 @@ describe('otra moneda', () => {
     const lines = [{ date: '2026-06-01', description: 'Hosting', amountMinor: -4_000, reference: '' }];
     const of = async (currency: string | null) => (await read(statementTable(lines as never, 2, currency))).rows.map(side);
     expect([await of('USD'), await of('DOP'), await of(null)]).toEqual([['foreign_currency'], ['-40'], ['-40']]);
+  });
+
+  it('«Moneda Nacional» con cifras es el monto, y un número de moneda no dice cuál es', async () => {
+    const amounts = await read(imp().parse('Fecha,Concepto,Moneda Nacional\n01/06/2026,Pan,-50\n02/06/2026,Venta,500\n'));
+    expect(amounts.rows.map(side)).toEqual(['-50', '+500']);
+    const code = await read(imp().parse('Fecha,Concepto,Monto,Moneda\n01/06/2026,Pan,-50,214\n'));
+    expect(code.rows.map(side)).toEqual(['-50']);
+  });
+});
+
+describe('un archivo del banco solo con entradas', () => {
+  it('el signo es el del banco: no se adivina por las palabras', async () => {
+    const lines = ['TRF 001', 'Pago de intereses'].map((description) => ({ date: '2026-06-01', description, amountMinor: 50_000, reference: '' }));
+    expect((await read(statementTable(lines as never, 2))).rows.map(side)).toEqual(['+500', '+500']);
   });
 });
 
@@ -397,6 +416,25 @@ describe('el mismo archivo dos veces', () => {
     await h.cuadra.batches.void(second.batchId);
     await bring(raw());
     expect(await balance()).toBe(1_050_000);
+  });
+
+  it('cada lote enseña lo que es suyo, con el saldo inicial revivido', async () => {
+    const first = await bring(imp().parse(OPENING));
+    await h.cuadra.batches.void(first.batchId);
+    const second = await bring(imp().parse(OPENING));
+    const of = async (batchId: Id) => (await h.cuadra.queries.listTransactions(ws, { filter: { batchId, status: 'all' } })).items.map((t) => t.description).sort();
+    expect([await of(first.batchId), await of(second.batchId)]).toEqual([['Venta'], ['Saldo inicial', 'Venta']]);
+  });
+
+  it('al restaurar vuelve la categoría que usa el lote, aunque la creara otro', async () => {
+    const of = (date: string) => imp().parse(`Fecha,Concepto,Monto,Categoría\n${date},Tornillos,-1,Ferretería\n`);
+    const first = await bring(of('03/06/2026'));
+    const second = await bring(of('04/06/2026'));
+    await h.cuadra.batches.void(second.batchId);
+    await h.cuadra.batches.void(first.batchId);
+    expect((await made()).active).toBe(false);
+    await h.cuadra.batches.restore(second.batchId);
+    expect((await made()).active).toBe(true);
   });
 
   it('también cuando el archivo solo trae el saldo inicial', async () => {

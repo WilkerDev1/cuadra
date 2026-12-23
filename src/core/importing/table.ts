@@ -201,10 +201,11 @@ export async function readTable(raw: RawTable, mapping: ColumnMapping, ctx: Read
   const partColumn = raw.headers.findIndex((h) => normHeader(h) === 'parte');
   const parts = new Set<number>();
   const rows: ImportPreviewRow[] = [];
-  // Lo que suman las filas leídas: en total y desde el último subtotal.
+  // Lo que suman las filas leídas: en total, desde el último subtotal y sin saldos iniciales ni otras monedas.
   const zero = (): Sums => ({ columns: amountColumns.map(() => 0), in: 0, out: 0 });
   const all = zero();
   let block = zero();
+  const moved = zero();
   /** Transferencias a la espera de su otro lado, por cuentas y monto. */
   const waiting = new Map<string, Array<{ side: Direction; date: IsoDate }>>();
   let above: IsoDate | null = null;
@@ -279,11 +280,12 @@ export async function readTable(raw: RawTable, mapping: ColumnMapping, ctx: Read
   };
 
   // La moneda de la columna «Moneda», la que acompaña al monto o la de su cabecera.
-  const currencyColumn = raw.headers.findIndex((h) => headerKind(normHeader(h)) === 'currency');
+  const currencyColumn = raw.headers.findIndex((h, i) => !amountColumns.includes(i) && headerKind(normHeader(h)) === 'currency');
   const headerCurrency = amountColumns.map((c) => currencyIn(raw.headers[c] ?? ''));
   const isForeign = (row: readonly Cell[]): boolean => {
     const said = textAt(row, currencyColumn < 0 ? undefined : currencyColumn);
-    if (said !== '') return !isCurrency(said, ctx.currency);
+    // Un número ahí («Moneda Nacional», un código) no nombra una moneda.
+    if (said !== '' && !/\d/.test(said)) return !isCurrency(said, ctx.currency);
     return amountColumns.some((c, i) => {
       const named = isBlank(at(row, c)) ? null : (currencyIn(cellToText(at(row, c))) ?? headerCurrency[i]);
       return named != null && named !== ctx.currency.code;
@@ -301,7 +303,7 @@ export async function readTable(raw: RawTable, mapping: ColumnMapping, ctx: Read
     const net = (s: Sums) => Math.abs(s.in - s.out);
     // Lo que suma cada columna, o el neto si solo trae una cifra.
     const fits = (s: Sums) => stated.every((v, i) => v === null || v === Math.abs(s.columns[i]!)) || (given.length === 1 && given[0] === net(s));
-    const good = fits(block) || fits(all);
+    const good = fits(block) || fits(all) || fits(moved);
     const sumOf = (i: number) => (amountColumns.length === 1 ? net(all) : Math.abs(all.columns[i]!));
     const worst = Math.max(0, stated.findIndex((v, i) => v !== null && v !== sumOf(i)));
     const statedMinor = stated[worst] ?? 0;
@@ -355,7 +357,10 @@ export async function readTable(raw: RawTable, mapping: ColumnMapping, ctx: Read
     let side: Direction | null = null;
     let amountMinor: Minor = 0;
     if (typeof money === 'object') {
-      const found = directionOf(money.written, basisOf(row, money.column), s.kind === 'opening', () => guessSide(description, values, ctx));
+      const basis = basisOf(row, money.column);
+      let found = directionOf(money.written, basis, s.kind === 'opening', () => guessSide(description, values, ctx));
+      // Un «Total» con fecha no contó para saber cómo escribe su columna: si la contradice, se pregunta.
+      if (s.kind === 'dated_total' && basis.by === 'column' && money.written.mark === null && found.side !== basis.column.side) found = { side: basis.column.side, sure: false };
       side = found.side;
       amountMinor = Math.abs(money.written.value);
       if (!found.sure) issues.add('unclear_kind');
@@ -378,7 +383,7 @@ export async function readTable(raw: RawTable, mapping: ColumnMapping, ctx: Read
     const notes = mapping.notes === undefined ? '' : cellToText(at(row, mapping.notes.column)).trim();
     if (description === '') issues.add('description_required');
     if (side !== null && typeof money === 'object') {
-      for (const sum of [all, block]) {
+      for (const sum of s.kind === 'opening' || issues.has('foreign_currency') ? [all, block] : [all, block, moved]) {
         sum[side] = clamp(sum[side] + amountMinor);
         sum.columns[money.column] = clamp(sum.columns[money.column]! + money.written.value);
       }
@@ -532,13 +537,14 @@ export function looksLikeStatement(raw: RawTable, mapping: Partial<ColumnMapping
 export const conceptOf = (description: string): string => conceptKey(description) || normalizeSearch(description);
 
 /**
- * Un archivo del banco que no viene en columnas (OFX, QIF, MT940…), como tabla. `currency`: la que declara el archivo
- * (null si no la dice); con ella, lo que esté en otra moneda no entra.
+ * Un archivo del banco que no viene en columnas (OFX, QIF, MT940…), como tabla. Sus montos ya traen el lado: lo que entra
+ * va marcado con «+», que un archivo sin ningún cargo no deja otra señal. `currency`: la que declara el archivo (null si
+ * no la dice); con ella, lo que esté en otra moneda no entra.
  */
 export function statementTable(lines: readonly ParsedLine[], minorDigits: number, currency?: string | null): RawTable {
   const money = currency === undefined ? [] : [currency ?? ''];
   return {
     headers: ['Fecha', 'Descripción', 'Monto', 'Referencia', ...(currency === undefined ? [] : ['Moneda'])],
-    rows: lines.map((l) => [l.date, l.description, Money.toDecimalString(l.amountMinor, minorDigits), l.reference, ...money]),
+    rows: lines.map((l) => [l.date, l.description, `${l.amountMinor > 0 ? '+' : ''}${Money.toDecimalString(l.amountMinor, minorDigits)}`, l.reference, ...money]),
   };
 }
