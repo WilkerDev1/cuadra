@@ -1,7 +1,9 @@
 // Mapeo fila SQL ↔ tipo de dominio (ARCHITECTURE.md 2.2, 3.2). Las formas `*Record` reflejan las columnas
 // de las migraciones tal cual (snake_case, 0/1, JSON en texto); los servicios leen con ellas y convierten aquí.
 // Son `type` (no `interface`) para que cumplan `Row` y se puedan usar en `tx.all<WorkspaceRecord>(…)`.
+import { toIsoDate } from '../dates';
 import { DomainError } from '../errors';
+import { taxSetEntry } from '../fiscal/tax-set';
 import type { SqlValue } from '../ports';
 import { parseViewRecipe } from '../recipes';
 import type { SavedView } from '../services/views';
@@ -21,6 +23,8 @@ import type {
   FieldValue,
   FieldValues,
   Id,
+  Tax,
+  TaxAmount,
   Transaction,
   TxKind,
   TxStatus,
@@ -772,10 +776,39 @@ export function fieldValueToRecord(transactionId: Id, fieldId: Id, v: FieldValue
   }
 }
 
+/**
+ * Impuestos de un movimiento como JSON, para leerlos en la misma sentencia que su fila. Salen por id de impuesto (la
+ * clave de la tabla): el orden en que se crearon.
+ */
+export const taxesJsonSql = (transactionId: string): string =>
+  `(SELECT json_group_array(json_array(x.tax_id, x.base_minor, x.amount_minor)) FROM transaction_taxes x WHERE x.transaction_id = ${transactionId})`;
+
+export const parseTaxes = (json: string | null | undefined): TaxAmount[] =>
+  json === null || json === undefined || json === '[]'
+    ? []
+    : (JSON.parse(json) as Array<[Id, number, number]>).map(([taxId, baseMinor, amountMinor]) => ({ taxId, baseMinor, amountMinor }));
+
+export function toTax(r: TaxRecord): Tax {
+  return {
+    id: r.id,
+    workspaceId: r.workspace_id,
+    key: r.key,
+    name: r.name,
+    kind: r.kind as Tax['kind'],
+    rateBp: num(r.rate_bp),
+    appliesTo: r.applies_to as AppliesTo,
+    sortOrder: num(r.sort_order),
+    active: r.deactivated_at === null,
+    from: taxSetEntry(r.key)?.from ?? null,
+    until: r.deactivated_at === null ? null : toIsoDate(new Date(r.deactivated_at)),
+  };
+}
+
 export function toTransaction(
   r: TransactionRecord,
   values: FieldValues = {},
   counterpart: Transaction['counterpart'] = null,
+  taxes: TaxAmount[] = [],
 ): Transaction {
   return {
     id: r.id,
@@ -797,6 +830,7 @@ export function toTransaction(
     recordedAt: r.recorded_at,
     updatedAt: r.updated_at,
     values,
+    taxes,
   };
 }
 

@@ -1,0 +1,271 @@
+// La cuenta de los impuestos, separada de dónde se guardan: vale igual para un movimiento, un cargo de una deuda o
+// una línea de factura. Puro: lo usan los servicios y la vista previa del formulario, y dan lo mismo.
+//
+//   base   lo que se cobra o se paga sin ITBIS
+//   bruto  base + ITBIS: lo que dice la factura
+//   total  bruto − retenciones: lo que se mueve de verdad (el monto del movimiento)
+//
+// Reglas de redondeo (Money.mulDiv: al centavo más cercano, la mitad hacia arriba):
+// - Desde el bruto se redondea la base y el ITBIS es el resto: la suma siempre da el bruto.
+// - Desde la base se redondea cada ITBIS y el bruto es la suma.
+// - Desde el total con retenciones se busca el bruto cuya cuenta da exactamente ese total. Siempre hay uno: al subir
+//   el bruto un centavo, el total sube como mucho uno. Si hay varios, el más redondo.
+// - Lo escrito a mano manda: el recibo dice lo que dice. Lo que no se escribió se calcula alrededor.
+import { DomainError } from './errors';
+import { MAX_MINOR, Money } from './money';
+import type { Direction, Id, IsoDate, Minor, Tax, TaxAmount } from './types';
+
+export type TaxRule = Pick<Tax, 'id' | 'key' | 'kind' | 'rateBp' | 'appliesTo' | 'sortOrder' | 'from' | 'until'>;
+export type TaxRules = ReadonlyMap<Id, TaxRule>;
+
+/**
+ * Un impuesto tal como se pide. Sin montos: se calcula con su tasa. Con `baseMinor`: solo esa parte lo lleva (lo
+ * exento de una factura del súper). Con `amountMinor`: el recibo trae ese impuesto y no se discute.
+ */
+export interface TaxInput {
+  taxId: Id;
+  baseMinor?: Minor;
+  amountMinor?: Minor;
+}
+
+/** Qué monto se está dando: lo que se movió, lo que dice la factura o lo que cuesta sin ITBIS. */
+export type TaxAnchor = 'total' | 'gross' | 'base';
+
+export interface TaxBreakdown {
+  baseMinor: Minor;
+  vatMinor: Minor;
+  /** base + ITBIS. */
+  grossMinor: Minor;
+  withheldMinor: Minor;
+  /** bruto − retenido: el monto del movimiento. */
+  totalMinor: Minor;
+  /** Una por impuesto, en el orden del juego. */
+  lines: TaxAmount[];
+}
+
+/** Las retenciones de ITBIS se calculan sobre el ITBIS; las demás (ISR), sobre la base. */
+export const VAT_WITHHOLDING_PREFIX = 'ret_itbis';
+export const isVatWithholding = (t: Pick<Tax, 'key' | 'kind'>): boolean => t.kind === 'withholding' && (t.key ?? '').startsWith(VAT_WITHHOLDING_PREFIX);
+
+const RATE = 10_000; // puntos básicos en una unidad
+
+export type TaxRejection =
+  | 'direction' // ese impuesto es solo de ventas o solo de compras
+  | 'inactive' // ya no vale en esa fecha
+  | 'repeated'
+  | 'exceeds_amount' // no cabe en el monto
+  | 'needs_vat' // retención de ITBIS sin ITBIS
+  | 'movement'; // transferencias, saldos iniciales y cobros de factura no llevan
+export const taxRejected = (reason: TaxRejection, more: Record<string, unknown> = {}) => new DomainError('tax_not_applicable', { reason, ...more });
+
+interface Item {
+  rule: TaxRule;
+  base: Minor | undefined;
+  amount: Minor | undefined;
+}
+
+const byOrder = (a: TaxRule, b: TaxRule): number => a.sortOrder - b.sortOrder || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+
+function toItems(inputs: readonly TaxInput[], rules: TaxRules): { vats: Item[]; withholdings: Item[] } {
+  const items = inputs.map((input): Item => {
+    const rule = rules.get(input.taxId);
+    if (rule === undefined) throw new DomainError('not_found', { entity: 'tax', id: input.taxId });
+    for (const amount of [input.baseMinor, input.amountMinor]) {
+      if (amount !== undefined && !Money.isValidAmount(amount)) throw new DomainError('invalid_amount', { amount, taxId: input.taxId });
+    }
+    return { rule, base: input.baseMinor, amount: input.amountMinor };
+  });
+  if (new Set(items.map((i) => i.rule.id)).size !== items.length) throw taxRejected('repeated');
+  items.sort((a, b) => byOrder(a.rule, b.rule));
+  return { vats: items.filter((i) => i.rule.kind === 'vat'), withholdings: items.filter((i) => i.rule.kind === 'withholding') };
+}
+
+/** Suma con null como «no cabe en un entero seguro». */
+const plus = (...xs: Minor[]): Minor => xs.reduce((a, b) => Money.add(a, b), 0);
+
+interface Solver {
+  /** null: los impuestos no caben en ese bruto. */
+  at(gross: Minor): TaxBreakdown | null;
+  /** El bruto más pequeño en el que cabe lo escrito a mano. */
+  min: Minor;
+  /** Lo mismo desde la parte sin ITBIS que comparten los impuestos sin base propia. */
+  fromBase(base: Minor): TaxBreakdown | null;
+}
+
+function solver(vats: readonly Item[], withholdings: readonly Item[]): Solver {
+  // Con base propia: apartan su trozo del bruto.
+  const fixed = vats.filter((v) => v.base !== undefined).map((v) => ({ rule: v.rule, base: v.base!, amount: v.amount ?? Money.mulDiv(v.base!, v.rule.rateBp, RATE) }));
+  // Sin base: comparten lo que queda. Unos traen el monto escrito y otros se calculan.
+  const shared = vats.filter((v) => v.base === undefined);
+  const auto = shared.filter((v) => v.amount === undefined);
+  const autoRate = auto.reduce((sum, v) => sum + v.rule.rateBp, 0);
+  const written = plus(...shared.map((v) => v.amount ?? 0));
+  const set = plus(...fixed.map((f) => plus(f.base, f.amount)), written);
+  const min = shared.length > 0 ? set : Math.max(plus(...fixed.map((f) => f.amount)), ...fixed.map((f) => plus(f.base, f.amount)), 0);
+
+  const finish = (gross: Minor, sharedBase: Minor, autoAmounts: readonly Minor[]): TaxBreakdown | null => {
+    const lines: TaxAmount[] = vats.map((v) => {
+      const own = fixed.find((f) => f.rule.id === v.rule.id);
+      if (own) return { taxId: v.rule.id, baseMinor: own.base, amountMinor: own.amount };
+      return { taxId: v.rule.id, baseMinor: sharedBase, amountMinor: v.amount ?? autoAmounts[auto.indexOf(v)]! };
+    });
+    const vatMinor = plus(...lines.map((l) => l.amountMinor));
+    const baseMinor = gross - vatMinor;
+    if (baseMinor < 0) return null;
+    for (const w of withholdings) {
+      const from = isVatWithholding(w.rule) ? vatMinor : baseMinor;
+      const base = w.base ?? from;
+      const amount = w.amount ?? Money.mulDiv(base, w.rule.rateBp, RATE);
+      if (base > from || amount > base) return null;
+      lines.push({ taxId: w.rule.id, baseMinor: base, amountMinor: amount });
+    }
+    const withheldMinor = plus(...lines.slice(vats.length).map((l) => l.amountMinor));
+    if (withheldMinor > gross) return null;
+    return { baseMinor, vatMinor, grossMinor: gross, withheldMinor, totalMinor: gross - withheldMinor, lines };
+  };
+
+  return {
+    min,
+    at(gross) {
+      if (gross < min) return null;
+      if (shared.length === 0) return finish(gross, 0, []);
+      const rest = gross - set;
+      const base = Money.mulDiv(rest, RATE, RATE + autoRate);
+      const amounts = autoRate === 0 ? auto.map(() => 0) : Money.allocate(rest - base, auto.map((v) => v.rule.rateBp));
+      return finish(gross, base, amounts);
+    },
+    fromBase(base) {
+      const amounts = auto.map((v) => Money.mulDiv(base, v.rule.rateBp, RATE));
+      return finish(plus(set, base, ...amounts), base, amounts);
+    },
+  };
+}
+
+const trailingZeros = (n: Minor): number => {
+  if (n === 0) return 20;
+  let count = 0;
+  for (let x = n; x % 10 === 0; x /= 10) count += 1;
+  return count;
+};
+const roundness = (b: TaxBreakdown): number => trailingZeros(b.grossMinor) + trailingZeros(b.baseMinor);
+
+/** El bruto cuya cuenta da ese total. Bisección: al subir un centavo el bruto, el total sube como mucho uno. */
+function fromTotal(s: Solver, total: Minor): TaxBreakdown | null {
+  let lo = s.min;
+  const first = s.at(lo);
+  // Lo escrito a mano en las retenciones puede no caber en el mínimo: se empieza donde quepa.
+  if (first !== null && first.totalMinor > total) return null;
+  const totalAt = (gross: Minor): Minor => s.at(gross)?.totalMinor ?? -1;
+  let hi = Math.max(total, lo) + 1;
+  while (totalAt(hi) <= total) {
+    if (hi >= MAX_MINOR) return null;
+    lo = hi;
+    hi = Math.min(hi * 2, MAX_MINOR);
+  }
+  while (hi - lo > 1) {
+    const mid = lo + Math.floor((hi - lo) / 2);
+    if (totalAt(mid) <= total) lo = mid;
+    else hi = mid;
+  }
+  const found = s.at(lo);
+  if (found === null || found.totalMinor !== total) return null;
+  let best = found;
+  for (const step of [-1, 1]) {
+    for (let g = lo + step, n = 0; n < 32 && g >= s.min; g += step, n += 1) {
+      const other = s.at(g);
+      if (other === null || other.totalMinor !== total) break;
+      if (roundness(other) > roundness(best)) best = other;
+    }
+  }
+  return best;
+}
+
+/** La cuenta completa. `tax_not_applicable` si los impuestos no caben en el monto. */
+export function computeTaxes(anchor: TaxAnchor, amountMinor: Minor, inputs: readonly TaxInput[], rules: TaxRules): TaxBreakdown {
+  if (!Money.isValidAmount(amountMinor)) throw new DomainError('invalid_amount', { amount: amountMinor });
+  const { vats, withholdings } = toItems(inputs, rules);
+  if (vats.length === 0 && withholdings.some((w) => isVatWithholding(w.rule))) throw taxRejected('needs_vat');
+  const s = solver(vats, withholdings);
+  const result = anchor === 'base' ? s.fromBase(amountMinor) : anchor === 'gross' || withholdings.length === 0 ? s.at(amountMinor) : fromTotal(s, amountMinor);
+  if (result === null) throw taxRejected('exceeds_amount', { amountMinor });
+  return result;
+}
+
+/** La cuenta de un movimiento ya guardado: monto y líneas. */
+export function readBreakdown(amountMinor: Minor, lines: readonly TaxAmount[], rules: Pick<ReadonlyMap<Id, Pick<Tax, 'kind'>>, 'get'>): TaxBreakdown {
+  let vatMinor = 0;
+  let withheldMinor = 0;
+  for (const l of lines) {
+    if (rules.get(l.taxId)?.kind === 'withholding') withheldMinor = Money.add(withheldMinor, l.amountMinor);
+    else vatMinor = Money.add(vatMinor, l.amountMinor);
+  }
+  const grossMinor = Money.add(amountMinor, withheldMinor);
+  return { baseMinor: Money.sub(grossMinor, vatMinor), vatMinor, grossMinor, withheldMinor, totalMinor: amountMinor, lines: [...lines] };
+}
+
+export const sameTaxes = (a: readonly TaxAmount[], b: readonly TaxAmount[]): boolean =>
+  a.length === b.length && a.every((x) => b.some((y) => x.taxId === y.taxId && x.baseMinor === y.baseMinor && x.amountMinor === y.amountMinor));
+
+/** ¿Salieron de la tasa, o alguien los escribió a mano? */
+export function followsRates(amountMinor: Minor, lines: readonly TaxAmount[], rules: TaxRules): boolean {
+  if (lines.length === 0) return true;
+  const inputs = lines.map((l) => ({ taxId: l.taxId }));
+  const now = readBreakdown(amountMinor, lines, rules);
+  try {
+    return (
+      sameTaxes(computeTaxes('gross', now.grossMinor, inputs, rules).lines, lines) ||
+      (now.baseMinor >= 0 && sameTaxes(computeTaxes('base', now.baseMinor, inputs, rules).lines, lines))
+    );
+  } catch {
+    return false;
+  }
+}
+
+/** En el orden en que se leen de la tabla. */
+const stored = (lines: TaxAmount[]): TaxAmount[] => lines.sort((a, b) => (a.taxId < b.taxId ? -1 : 1));
+
+/** Cambió el monto y nadie tocó los impuestos: si seguían la tasa se recalculan; si no, se quedan y tienen que caber. */
+export function rescaleTaxes(before: Minor, after: Minor, lines: readonly TaxAmount[], rules: TaxRules): TaxAmount[] {
+  if (lines.length === 0 || before === after) return [...lines];
+  if (followsRates(before, lines, rules)) return stored(computeTaxes('total', after, lines.map((l) => ({ taxId: l.taxId })), rules).lines);
+  // Escrito a mano: el impuesto se queda. Su base también, salvo que fuera todo lo que había.
+  const old = readBreakdown(before, lines, rules);
+  const kept = lines.map(({ taxId, baseMinor, amountMinor }): TaxInput => {
+    const rule = rules.get(taxId);
+    const whole = rule !== undefined && isVatWithholding(rule) ? old.vatMinor : old.baseMinor;
+    return baseMinor === whole ? { taxId, amountMinor } : { taxId, baseMinor, amountMinor };
+  });
+  return stored(computeTaxes('total', after, kept, rules).lines);
+}
+
+/** ¿Vale ese día? Manda la fecha del movimiento, no la de hoy: lo de junio se anota con la tasa de junio. */
+export const inForce = (t: Pick<Tax, 'from' | 'until'>, date: IsoDate): boolean => (t.from === null || date >= t.from) && (t.until === null || date < t.until);
+
+/**
+ * La tasa que ese día hace las veces de `taxId`: ella misma si valía, o la que ocupa su sitio (mismo tipo y mismo orden:
+ * así se crean las que sustituyen a otra). null si ese día no había ninguna.
+ */
+export function taxInForce(rules: TaxRules, taxId: Id, date: IsoDate): Id | null {
+  const tax = rules.get(taxId);
+  if (tax === undefined) return null;
+  if (inForce(tax, date)) return tax.id;
+  return [...rules.values()].find((x) => x.kind === tax.kind && x.sortOrder === tax.sortOrder && inForce(x, date))?.id ?? null;
+}
+
+/**
+ * Lo que se va a guardar con un movimiento: comprueba que cada impuesto valga en ese sentido y esa fecha, y calcula lo
+ * que falte. `keep`: los que ya tenía, que se conservan pase lo que pase con la tasa.
+ */
+export function resolveTaxes(
+  input: { amountMinor: Minor; direction: Direction; date: IsoDate; taxes: readonly TaxInput[]; keep?: ReadonlySet<Id> },
+  rules: TaxRules,
+): TaxAmount[] {
+  if (input.taxes.length === 0) return [];
+  for (const { taxId } of input.taxes) {
+    const rule = rules.get(taxId);
+    if (rule === undefined) throw new DomainError('not_found', { entity: 'tax', id: taxId });
+    if (rule.appliesTo !== 'both' && rule.appliesTo !== input.direction) throw taxRejected('direction', { taxId });
+    if (rule.until !== null && input.date >= rule.until && input.keep?.has(taxId) !== true) throw taxRejected('inactive', { taxId, until: rule.until });
+  }
+  return stored(computeTaxes('total', input.amountMinor, input.taxes, rules).lines);
+}

@@ -100,6 +100,7 @@ const tx = (p: Partial<Transaction> & { id: string }): Transaction =>
     recordedAt: '',
     updatedAt: '',
     values: {},
+    taxes: [],
     ...p,
   }) as Transaction;
 

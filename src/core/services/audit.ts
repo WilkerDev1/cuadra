@@ -96,7 +96,7 @@ function sameValue(a: FieldValue | undefined, b: FieldValue | undefined): boolea
 /**
  * Diff de dos instantáneas → líneas de cambio. Si no hay líneas, el servicio NO escribe acción.
  * Rutas: kind | direction (solo si el tipo no cambió: saldo inicial) | amount_minor | date | description |
- * notes | status | void_reason | field:<fieldId>. Un valor ausente es null (en ambos lados).
+ * notes | status | void_reason | field:<fieldId> | tax:<taxId>. Un valor ausente es null (en ambos lados).
  */
 export function diffTransaction(before: Transaction, after: Transaction): Array<{ path: string; old: unknown; new: unknown }> {
   const lines: Array<{ path: string; old: unknown; new: unknown }> = [];
@@ -116,6 +116,11 @@ export function diffTransaction(before: Transaction, after: Transaction): Array<
     const a = before.values[fieldId];
     const b = after.values[fieldId];
     if (!sameValue(a, b)) lines.push({ path: `field:${fieldId}`, old: a ?? null, new: b ?? null });
+  }
+  const taxOf = (t: Transaction, taxId: Id) => t.taxes.find((x) => x.taxId === taxId);
+  for (const taxId of [...new Set([...before.taxes, ...after.taxes].map((x) => x.taxId))].sort()) {
+    const [a, b] = [taxOf(before, taxId), taxOf(after, taxId)].map((x) => (x ? { baseMinor: x.baseMinor, amountMinor: x.amountMinor } : null));
+    if (a?.baseMinor !== b?.baseMinor || a?.amountMinor !== b?.amountMinor) lines.push({ path: `tax:${taxId}`, old: a, new: b });
   }
   return lines;
 }

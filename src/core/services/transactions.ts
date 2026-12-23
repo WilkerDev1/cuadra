@@ -9,6 +9,7 @@
 // Todo error previsible sale como DomainError ANTES de escribir: nunca dejamos que un UNIQUE o un CHECK
 // del esquema llegue como SqlError.
 import { DomainError } from '../errors';
+import { looksLikeVoucher, parseVoucher } from '../fiscal/voucher';
 import { assertOpenDates } from '../integrity/period';
 import { Money } from '../money';
 import { runSeries, type SqlExecutor, type SqlStep } from '../ports';
@@ -16,13 +17,17 @@ import {
   fieldValueToRecord,
   groupFieldValues,
   insertSql,
+  parseTaxes,
   recordValues,
   selectColumns,
+  taxesJsonSql,
   toJson,
   toTransaction,
   type FieldValueRecord,
   type TransactionRecord,
+  type TransactionTaxRecord,
 } from '../sql/rows';
+import { followsRates, rescaleTaxes, resolveTaxes, taxInForce, taxRejected, type TaxInput } from '../tax-math';
 import { buildSearchText, escapeLike, normalizeSearch } from '../text';
 import type {
   AuditEntry,
@@ -34,6 +39,7 @@ import type {
   IsoDate,
   Minor,
   Mutation,
+  TaxAmount,
   Transaction,
   TxKind,
   Warning,
@@ -55,6 +61,7 @@ import {
   normalizeValues,
   resolveForeignAccounts,
   sumAmountsOrThrow,
+  voucherWarnings,
   workspaceOfAccount,
   type Contribution,
   type Leg,
@@ -70,6 +77,11 @@ export interface TxDraft {
   description: string;
   notes?: string;
   values?: FieldValues;
+  /**
+   * ITBIS que va dentro del monto y retenciones que se le descontaron. Sin montos se calculan con su tasa; con ellos,
+   * el recibo manda (ver core/tax-math). `amountMinor` es siempre lo que se movió de verdad.
+   */
+  taxes?: readonly TaxInput[];
 }
 export interface TransferDraft {
   fromAccountId: Id;
@@ -82,6 +94,11 @@ export interface TransferDraft {
 }
 export type TxPatch = Partial<Pick<TxDraft, 'kind' | 'amountMinor' | 'date' | 'description' | 'notes'>> & {
   values?: Record<Id, FieldValue | null>; // null = vaciar
+  /**
+   * Los impuestos que quedan ([] los quita). Sin darlos, si cambia el monto se recalculan los que seguían su tasa y se
+   * respetan los escritos a mano.
+   */
+  taxes?: readonly TaxInput[];
 };
 
 /** Un elemento de createMany: movimiento, transferencia o saldo inicial. */
@@ -105,6 +122,17 @@ export interface CreateManyInput {
   audit: { action: 'batch_create' | 'import' | 'demo_seed'; message: string; params?: unknown };
 }
 
+/** Algo ya anotado antes con esa descripción, y cómo fue la última vez. El comprobante no se propone: es de aquel papel. */
+export interface DescriptionSuggestion {
+  description: string;
+  uses: number;
+  kind: 'income' | 'expense';
+  accountId: Id;
+  lastValues: FieldValues;
+  /** Los impuestos que llevó, sin montos: con el nuevo se calculan. */
+  lastTaxes: TaxInput[];
+}
+
 export interface TransactionsService {
   get(id: Id): Promise<Transaction>;
   /** Avisos suaves sin guardar (el formulario los muestra mientras se escribe). */
@@ -125,7 +153,7 @@ export interface TransactionsService {
     workspaceId: Id,
     prefix: string,
     opts?: { kind?: TxKind; limit?: number },
-  ): Promise<Array<{ description: string; uses: number; lastValues: FieldValues; /** Tipo y cuenta del último uso. */ kind: 'income' | 'expense'; accountId: Id }>>;
+  ): Promise<DescriptionSuggestion[]>;
   /** Interno-público: inserción masiva en UNA transacción SQL y UNA acción de historial.
    *  Lo usan batches, importCsv y demo. */
   createMany(input: CreateManyInput): Promise<Mutation<{ batchId: Id; ids: Id[] }>>;
@@ -142,7 +170,10 @@ interface Loaded {
 const TX_COLUMNS = selectColumns('transactions');
 
 async function loadOne(ex: SqlExecutor, id: Id): Promise<Loaded> {
-  const record = await ex.get<TransactionRecord>(`SELECT ${TX_COLUMNS} FROM transactions WHERE id = ?`, [id]);
+  const record = await ex.get<TransactionRecord & { taxes: string }>(
+    `SELECT ${TX_COLUMNS}, ${taxesJsonSql('transactions.id')} AS taxes FROM transactions WHERE id = ?`,
+    [id],
+  );
   if (!record) throw new DomainError('not_found', { entity: 'transaction', id });
   const otherRecord =
     record.transfer_group_id === null
@@ -160,7 +191,7 @@ async function loadOne(ex: SqlExecutor, id: Id): Promise<Loaded> {
     ),
   );
   const cp = (r: TransactionRecord) => ({ accountId: r.account_id, transactionId: r.id, seq: Number(r.seq) });
-  const tx = toTransaction(record, values.get(id) ?? {}, otherRecord ? cp(otherRecord) : null);
+  const tx = toTransaction(record, values.get(id) ?? {}, otherRecord ? cp(otherRecord) : null, parseTaxes(record.taxes));
   const other = otherRecord ? { tx: toTransaction(otherRecord, values.get(otherRecord.id) ?? {}, cp(record)) } : null;
   return { tx, other };
 }
@@ -196,6 +227,8 @@ interface PendingRow extends Leg {
   transferGroupId: Id | null;
   status: 'active' | 'voided';
   voidReason: string | null;
+  /** Ya calculados: los pone assertItems, que es quien tiene las tasas del espacio. */
+  taxes: TaxAmount[];
 }
 
 /** Elemento normalizado: 1 fila (entrada/salida/saldo inicial) o 2 (transferencia, out primero). */
@@ -203,17 +236,19 @@ interface PendingItem {
   type: 'tx' | 'transfer' | 'opening';
   rows: PendingRow[];
   rawValues: Record<Id, FieldValue | null>;
+  taxInputs: readonly TaxInput[];
 }
 
 function normalizeItem(draft: CreateManyDraft | TxDraft | TransferDraft, ids: UowCtx['ids']): PendingItem {
   const rawValues = normalizeValues('values' in draft ? draft.values : undefined);
-  const base = { status: 'active' as const, voidReason: null };
+  const base = { status: 'active' as const, voidReason: null, taxes: [] };
   if ('fromAccountId' in draft) {
     const groupId = ids.next();
     const [out, inn] = draftLegs(draft) as [Leg, Leg];
     return {
       type: 'transfer',
       rawValues,
+      taxInputs: [],
       rows: [
         { ...out, ...base, id: ids.next(), transferGroupId: groupId },
         { ...inn, ...base, id: ids.next(), transferGroupId: groupId },
@@ -225,6 +260,7 @@ function normalizeItem(draft: CreateManyDraft | TxDraft | TransferDraft, ids: Uo
     return {
       type: 'opening',
       rawValues,
+      taxInputs: [],
       rows: [
         {
           accountId: draft.accountId,
@@ -246,10 +282,21 @@ function normalizeItem(draft: CreateManyDraft | TxDraft | TransferDraft, ids: Uo
     throw new DomainError('kind_change_forbidden', { kind: (draft as { kind: unknown }).kind });
   }
   const [leg] = draftLegs(draft) as [Leg];
-  return { type: 'tx', rawValues, rows: [{ ...leg, ...base, id: ids.next(), transferGroupId: null }] };
+  return { type: 'tx', rawValues, taxInputs: draft.taxes ?? [], rows: [{ ...leg, ...base, id: ids.next(), transferGroupId: null }] };
 }
 
-/** Validación dura de todos los elementos en memoria (más una consulta para saldos iniciales). */
+/** Un NCF bien escrito se guarda siempre igual («b01-123» → «B0100000123»): así se busca y se compara. */
+function canonicalVouchers<V extends FieldValue | null>(ctx: WorkspaceContext, values: Readonly<Record<Id, V>>): Record<Id, V> {
+  const out: Record<Id, V> = { ...values };
+  for (const [fieldId, v] of Object.entries(out)) {
+    if (v?.type !== 'text' || ctx.fields.get(fieldId)?.role !== 'reference') continue;
+    const parsed = parseVoucher(v.value);
+    if (parsed.ok) out[fieldId] = { ...v, value: parsed.value.value };
+  }
+  return out;
+}
+
+/** Validación dura de todos los elementos en memoria (más una consulta para saldos iniciales) y cálculo de sus impuestos. */
 async function assertItems(tx: SqlExecutor, ctx: WorkspaceContext, items: readonly PendingItem[]): Promise<void> {
   await resolveForeignAccounts(tx, ctx, items.flatMap((it) => it.rows.map((r) => r.accountId)));
   const openingAccounts = new Set<Id>();
@@ -264,7 +311,11 @@ async function assertItems(tx: SqlExecutor, ctx: WorkspaceContext, items: readon
         if (openingAccounts.has(row.accountId)) throw new DomainError('opening_exists', { accountId: row.accountId });
         openingAccounts.add(row.accountId);
       }
-      for (const row of it.rows) assertLeg(ctx, row, { isNew: true, rawValues: it.rawValues });
+      for (const row of it.rows) {
+        assertLeg(ctx, row, { isNew: true, rawValues: it.rawValues });
+        row.values = canonicalVouchers(ctx, row.values);
+        row.taxes = resolveTaxes({ ...row, taxes: it.taxInputs }, ctx.taxes);
+      }
     } catch (error) {
       if (error instanceof DomainError && items.length > 1) throw new DomainError(error.code, { ...error.details, index });
       throw error;
@@ -283,6 +334,8 @@ async function assertItems(tx: SqlExecutor, ctx: WorkspaceContext, items: readon
   // Techo de volumen del espacio: saldos y totales siempre en enteros seguros (antes de calcular avisos).
   await assertWorkspaceCapacity(tx, ctx.workspace.id, sumAmountsOrThrow(items.flatMap((it) => it.rows.map((r) => r.amountMinor))));
 }
+
+const taxToRecord = (transactionId: Id, x: TaxAmount): TransactionTaxRecord => ({ transaction_id: transactionId, tax_id: x.taxId, base_minor: x.baseMinor, amount_minor: x.amountMinor });
 
 /**
  * Inserta las filas. El trigger tx_seq_reserved exige que cada INSERT lleve seq = next_seq − 1 de su cuenta,
@@ -319,6 +372,7 @@ async function insertRows(
   }
   const records: TransactionRecord[] = [];
   const values: FieldValueRecord[] = [];
+  const taxes: TransactionTaxRecord[] = [];
   const steps: SqlStep[] = [...before];
   const reserve = 'UPDATE accounts SET next_seq = next_seq + 1 WHERE id = ?';
   const insert = insertSql('transactions');
@@ -350,6 +404,7 @@ async function insertRows(
     steps.push({ sql: reserve, params: [row.accountId] }, { sql: insert, params: recordValues('transactions', record) });
     records.push(record);
     for (const [fieldId, v] of Object.entries(row.values)) values.push(fieldValueToRecord(row.id, fieldId, v));
+    for (const x of row.taxes) taxes.push(taxToRecord(row.id, x));
   }
   const { changes } = await runSeries(uow.tx, steps);
   // Cada reserva debe tocar exactamente su cuenta (si no, el trigger ya habría abortado el INSERT). Y el
@@ -368,12 +423,16 @@ async function insertRows(
     );
     uow.touch('transaction_field_values');
   }
+  if (taxes.length > 0) {
+    await uow.tx.runMany(insertSql('transaction_taxes'), taxes.map((x) => recordValues('transaction_taxes', x)));
+    uow.touch('transaction_taxes');
+  }
   uow.touch('transactions', 'accounts');
   return records;
 }
 
 /** Instantánea para la línea '*' del historial al crear. */
-function snapshot(r: TransactionRecord, values: FieldValues): Record<string, unknown> {
+function snapshot(r: TransactionRecord, { values, taxes }: Pick<PendingRow, 'values' | 'taxes'>): Record<string, unknown> {
   return {
     accountId: r.account_id,
     seq: Number(r.seq),
@@ -385,13 +444,15 @@ function snapshot(r: TransactionRecord, values: FieldValues): Record<string, unk
     notes: r.notes,
     status: r.status,
     values,
+    ...(taxes.length > 0 ? { taxes } : {}),
   };
 }
 
 function toTransactions(records: readonly TransactionRecord[], rows: readonly PendingRow[]): Transaction[] {
   return records.map((r, i) => {
     const other = r.transfer_group_id === null ? undefined : records.find((o) => o.transfer_group_id === r.transfer_group_id && o.id !== r.id);
-    return toTransaction(r, rows[i]!.values, other ? { accountId: other.account_id, transactionId: other.id, seq: Number(other.seq) } : null);
+    const { values, taxes } = rows[i]!;
+    return toTransaction(r, values, other ? { accountId: other.account_id, transactionId: other.id, seq: Number(other.seq) } : null, taxes);
   });
 }
 
@@ -417,14 +478,14 @@ export async function insertMovements(
   const items = drafts.map((d) => normalizeItem(d, ctx.ids));
   await assertItems(ctx.tx, ws, items);
   const warnings = await computeWarnings(ctx.tx, items.map((it) => ({ legs: it.rows })), { today: ctx.clock.today() });
-  for (const w of warnings.flat()) ctx.warn(w);
+  for (const w of [...warnings.flat(), ...(await voucherWarnings(ctx.tx, ws.workspace.id, items.flatMap((it) => it.rows)))]) ctx.warn(w);
   const rows = items.flatMap((it) => it.rows);
   const records = await insertRows(ctx, ws, rows, null);
   const created = toTransactions(records, rows);
   let at = 0;
   return {
     items: items.map((it) => created.slice(at, (at += it.rows.length))),
-    changes: records.map((r, i) => ({ entityId: r.id, path: '*', new: snapshot(r, rows[i]!.values) })),
+    changes: records.map((r, i) => ({ entityId: r.id, path: '*', new: snapshot(r, rows[i]!) })),
   };
 }
 
@@ -580,6 +641,21 @@ async function writeEdits(
     }
     uow.touch('transaction_field_values');
   }
+  const kept = new Set(after.taxes.map((x) => x.taxId));
+  for (const { taxId } of before.taxes) {
+    if (kept.has(taxId)) continue;
+    await uow.tx.run('DELETE FROM transaction_taxes WHERE transaction_id = ? AND tax_id = ?', [after.id, taxId]);
+    uow.touch('transaction_taxes');
+  }
+  for (const x of after.taxes) {
+    const old = before.taxes.find((b) => b.taxId === x.taxId);
+    if (old?.baseMinor === x.baseMinor && old.amountMinor === x.amountMinor) continue;
+    await uow.tx.run(
+      `${insertSql('transaction_taxes')} ON CONFLICT (transaction_id, tax_id) DO UPDATE SET base_minor = excluded.base_minor, amount_minor = excluded.amount_minor`,
+      recordValues('transaction_taxes', taxToRecord(after.id, x)),
+    );
+    uow.touch('transaction_taxes');
+  }
   uow.touch('transactions');
 }
 
@@ -599,6 +675,16 @@ const messageKey = (l: Sides, verb: 'create' | 'edit' | 'void' | 'restore') =>
 
 function auditParams(t: Transaction, extra: Record<string, unknown> = {}): Record<string, unknown> {
   return { seq: t.seq, kind: t.kind, amountMinor: t.amountMinor, description: t.description, date: t.date, ...extra };
+}
+
+/** Los impuestos de un movimiento, pedidos otra vez para otra fecha: con su tasa de ese día, o tal cual si eran a mano. */
+function taxesAt(t: Pick<Transaction, 'amountMinor' | 'taxes'>, ws: WorkspaceContext, date: IsoDate): TaxInput[] {
+  const calculated = followsRates(t.amountMinor, t.taxes, ws.taxes);
+  return t.taxes.flatMap((x): TaxInput[] => {
+    const taxId = taxInForce(ws.taxes, x.taxId, date);
+    if (taxId === null) return [];
+    return [calculated || taxId !== x.taxId ? { taxId } : { ...x }];
+  });
 }
 
 // ── Servicio ─────────────────────────────────────────────────────────────────────────
@@ -662,6 +748,7 @@ export function createTransactionsService(deps: CoreDeps): TransactionsService {
         duplicates: verb === 'edit',
       });
       for (const w of warnings) ctx.warn(w);
+      if (verb === 'edit') for (const w of await voucherWarnings(ctx.tx, workspaceId, afters, befores.map((b) => b.id))) ctx.warn(w);
 
       for (const [i, b] of befores.entries()) await writeEdits(ctx, b, afters[i]!, now);
       const target = auditTarget(loaded);
@@ -747,7 +834,10 @@ export function createTransactionsService(deps: CoreDeps): TransactionsService {
           }
           kind = p.kind;
         }
-        const rawValues = normalizeValues(p.values);
+        const rawValues = canonicalVouchers(ws, normalizeValues(p.values));
+        if (p.taxes !== undefined && p.taxes.length > 0 && l.tx.kind !== 'income' && l.tx.kind !== 'expense') throw taxRejected('movement', { id });
+        // El impuesto de una venta no es el de una compra: al cambiar el sentido, la persona dice cuál va.
+        if (kind !== l.tx.kind && p.taxes === undefined && l.tx.taxes.length > 0) throw taxRejected('direction', { id });
         const afters = legsOf(l).map((b) => {
           const values: FieldValues = { ...b.values };
           for (const [fieldId, v] of Object.entries(rawValues)) {
@@ -767,6 +857,10 @@ export function createTransactionsService(deps: CoreDeps): TransactionsService {
             updatedAt: now,
           };
           assertLeg(ws, asLeg(after), { isNew: false, previousValues: b.values, rawValues });
+          after.taxes =
+            p.taxes === undefined
+              ? rescaleTaxes(b.amountMinor, after.amountMinor, b.taxes, ws.taxes)
+              : resolveTaxes({ ...after, taxes: p.taxes, keep: new Set(b.taxes.map((x) => x.taxId)) }, ws.taxes);
           return after;
         });
         return { afters };
@@ -801,6 +895,8 @@ export function createTransactionsService(deps: CoreDeps): TransactionsService {
           const field = ws.fields.get(fieldId);
           if (!field || field.deactivated_at !== null) continue;
           if (v.type === 'list' && ws.options.get(v.optionId)?.deactivated_at !== null) continue;
+          // El comprobante es de aquel papel: repetirlo sería declararlo dos veces.
+          if (v.type === 'text' && field.role === 'reference' && looksLikeVoucher(v.value)) continue;
           values[fieldId] = v;
         }
         const date = opts.date ?? deps.clock.today();
@@ -810,7 +906,8 @@ export function createTransactionsService(deps: CoreDeps): TransactionsService {
           const inn = l.tx.direction === 'in' ? l.tx : l.other!.tx;
           return { fromAccountId: out.accountId, toAccountId: inn.accountId, ...common } satisfies TransferDraft;
         }
-        return { accountId: l.tx.accountId, kind: l.tx.kind as 'income' | 'expense', ...common } satisfies TxDraft;
+        const taxes = taxesAt(l.tx, ws, date);
+        return { accountId: l.tx.accountId, kind: l.tx.kind as 'income' | 'expense', ...common, ...(taxes.length > 0 ? { taxes } : {}) } satisfies TxDraft;
       });
     },
 
@@ -826,8 +923,8 @@ export function createTransactionsService(deps: CoreDeps): TransactionsService {
       const kinds: TxKind[] = opts.kind ? [opts.kind] : ['income', 'expense'];
       const pattern = `${escapeLike(normalizeSearch(prefix))}%`;
       return readTx(deps, async (tx) => {
-        const rows = await tx.all<{ id: string; description: string; uses: number; kind: 'income' | 'expense'; account_id: string }>(
-          `SELECT id, description, uses, kind, account_id FROM (
+        const rows = await tx.all<{ id: string; description: string; uses: number; kind: 'income' | 'expense'; account_id: string; taxes: string }>(
+          `SELECT s.id, s.description, s.uses, s.kind, s.account_id, ${taxesJsonSql('s.id')} AS taxes FROM (
              SELECT t.id, t.description, t.date, t.recorded_at, t.kind, t.account_id,
                COUNT(*) OVER (PARTITION BY lower(t.description)) AS uses,
                ROW_NUMBER() OVER (PARTITION BY lower(t.description)
@@ -836,24 +933,30 @@ export function createTransactionsService(deps: CoreDeps): TransactionsService {
              WHERE t.workspace_id = ? AND t.status = 'active'
                AND t.kind IN (${kinds.map(() => '?').join(', ')})
                AND t.search_text LIKE ? ESCAPE '\\'
-           ) WHERE rn = 1
-           ORDER BY uses DESC, date DESC, recorded_at DESC
+           ) s WHERE s.rn = 1
+           ORDER BY s.uses DESC, s.date DESC, s.recorded_at DESC
            LIMIT ?`,
           [workspaceId, ...kinds, pattern, limit],
         );
         if (rows.length === 0) return [];
         const ids = rows.map((r) => r.id);
-        const values = groupFieldValues(
-          await tx.all<FieldValueRecord>(
-            `SELECT ${selectColumns('transaction_field_values', 'v')} FROM transaction_field_values v
+        const stored = await tx.all<FieldValueRecord & { role: string | null }>(
+            `SELECT ${selectColumns('transaction_field_values', 'v')}, f.role AS role FROM transaction_field_values v
              JOIN fields f ON f.id = v.field_id AND f.deactivated_at IS NULL
              LEFT JOIN field_options o ON o.id = v.value_option_id
              WHERE v.transaction_id IN (${ids.map(() => '?').join(', ')})
                AND (v.value_option_id IS NULL OR o.deactivated_at IS NULL)`,
             ids,
-          ),
-        );
-        return rows.map((r) => ({ description: r.description, uses: Number(r.uses), lastValues: values.get(r.id) ?? {}, kind: r.kind, accountId: r.account_id }));
+          );
+        const values = groupFieldValues(stored.filter((v) => !(v.role === 'reference' && v.value_text !== null && looksLikeVoucher(v.value_text))));
+        return rows.map((r) => ({
+          description: r.description,
+          uses: Number(r.uses),
+          kind: r.kind,
+          accountId: r.account_id,
+          lastValues: values.get(r.id) ?? {},
+          lastTaxes: parseTaxes(r.taxes).map(({ taxId }) => ({ taxId })),
+        }));
       });
     },
 

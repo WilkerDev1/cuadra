@@ -22,6 +22,7 @@ import { createReportsService, type ReportsService } from './services/reports';
 import { createSchedulesService, type SchedulesService } from './services/schedules';
 import { createSettingsService, type SettingsService } from './services/settings';
 import { createSignalsService, type SignalsService } from './services/signals';
+import { createTaxesService, type TaxesService } from './services/taxes';
 import { createTemplatesService, type TemplatesService } from './services/templates';
 import { createTransactionsService, type TransactionsService } from './services/transactions';
 import { createViewsService, type ViewsService } from './services/views';
@@ -70,6 +71,8 @@ export interface Cuadra {
   readonly schedules: SchedulesService;
   /** Lo que debo y lo que me deben. */
   readonly debts: DebtsService;
+  /** ITBIS y retenciones: tasas, lo que se propone y la posición del mes. */
+  readonly taxes: TaxesService;
   /** Hacia dónde va el saldo, y cuánto está comprometido al mes. */
   readonly forecast: ForecastService;
   /** Verificación del libro: cadena del historial, sellos de los movimientos y códigos impresos. */
@@ -121,6 +124,7 @@ export function createCuadra(deps: CuadraDeps): Cuadra {
     demo: createDemoService(core),
     schedules: createSchedulesService(core),
     debts: createDebtsService(core),
+    taxes: createTaxesService(core),
     forecast: createForecastService(core),
     integrity: createIntegrityService(core, reports),
     closings: createClosingsService(core, signals),

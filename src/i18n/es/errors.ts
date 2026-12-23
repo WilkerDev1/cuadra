@@ -78,6 +78,12 @@ export default {
   'errors.fiscal_number_invalid': 'Ese comprobante no tiene la forma correcta. Ejemplo: B0100000001.',
   'errors.fiscal_number_used': 'Ese comprobante ya está anotado.',
   'errors.tax_not_applicable': 'Ese impuesto no corresponde a este movimiento.',
+  'errors.tax_not_applicable.direction': 'Ese impuesto no va en este sentido. Elige el que corresponda.',
+  'errors.tax_not_applicable.inactive': 'Esa tasa ya no valía en esa fecha.',
+  'errors.tax_not_applicable.repeated': 'Ese impuesto ya está puesto.',
+  'errors.tax_not_applicable.exceeds_amount': 'Los impuestos no caben en el monto.',
+  'errors.tax_not_applicable.needs_vat': 'Para retener ITBIS hace falta poner primero el ITBIS.',
+  'errors.tax_not_applicable.movement': 'Este movimiento no lleva impuestos.',
   'errors.invoice_issued': 'Ya está emitida. Para corregirla, anúlala y haz otra.',
   'errors.invoice_not_issued': 'Primero hay que emitirla.',
   'errors.invoice_empty': 'Falta el cliente o alguna línea.',
@@ -121,6 +127,10 @@ export default {
   'errors.warning.option_inactive': 'Usa una opción desactivada.',
   'errors.warning.option_missing': 'Usa una opción que ya no existe.',
   'errors.warning.debt_overpaid': 'Se abonó más de lo que quedaba por pagar.',
+  'errors.warning.voucher_invalid': 'Revisa el comprobante: no tiene la forma de un NCF.',
+  'errors.warning.voucher_repeated': 'Ese comprobante ya está en otro movimiento.',
+  'errors.warning.contact_has_balance': 'Todavía hay cuentas pendientes con ese contacto.',
+  'errors.warning.credit_limit_exceeded': 'Pasa del límite de crédito de ese contacto.',
   'errors.warning.account_has_schedules':
     '{count, plural, one {# fijo usa esta cuenta. Elige otra cuenta para que se siga registrando.} other {# fijos usan esta cuenta. Elige otra cuenta para que se sigan registrando.}}',
 } as const;

@@ -92,6 +92,14 @@ export default {
   'audit.debt.forgiven': 'Se perdonó la deuda «{name}»',
   'audit.debt.reopen': 'Se reabrió la deuda «{name}»',
 
+  // ── Impuestos ──
+  'audit.tax.enable': 'Se activaron los impuestos',
+  'audit.tax.create': 'Se creó el impuesto «{name}»',
+  'audit.tax.edit': 'Se cambió el impuesto «{name}»',
+  'audit.tax.rate': 'Desde el {from}, «{oldName}» pasa a ser «{name}»',
+  'audit.tax.deactivate': 'Se desactivó el impuesto «{name}»',
+  'audit.tax.reactivate': 'Se reactivó el impuesto «{name}»',
+
   // ── Verificación ──
   'audit.integrity.start': '{movements, plural, =0 {Se activó la verificación} one {Se activó la verificación con # movimiento} other {Se activó la verificación con # movimientos}}',
   'audit.code.issue': 'Se emitió el código {display} para «{title}»',

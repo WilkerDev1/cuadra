@@ -36,6 +36,7 @@ function row(p: Partial<TransactionRow> & { id: string; date: string }): Transac
     recordedAt: '2026-01-01T00:00:00Z',
     updatedAt: '2026-01-01T00:00:00Z',
     values: {},
+    taxes: [],
     runningMinor: null,
     ...p,
   };

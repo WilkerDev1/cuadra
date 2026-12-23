@@ -92,6 +92,8 @@ export interface Transaction {
   recordedAt: Timestamp;
   updatedAt: Timestamp;
   values: FieldValues;
+  /** ITBIS incluido y retenciones, en el orden del juego. Vacío: no se separó ninguno. */
+  taxes: TaxAmount[];
 }
 /** Fila de listado: añade saldo corrido cuando el listado es de una sola cuenta. */
 export interface TransactionRow extends Transaction {
@@ -150,7 +152,11 @@ export type Warning =
   | { code: 'option_inactive'; fieldId: Id; optionId: Id }
   | { code: 'option_missing'; fieldId: Id; optionId: Id }
   | { code: 'debt_overpaid'; debtId: Id; balanceMinor: Minor } // se abonó más de lo que quedaba (saldo negativo)
-  | { code: 'account_has_schedules'; accountId: Id; count: number }; // se archivó una cuenta que usan fijos en marcha
+  | { code: 'account_has_schedules'; accountId: Id; count: number } // se archivó una cuenta que usan fijos en marcha
+  | { code: 'voucher_invalid'; reason: string; suggestion: string | null } // parece un NCF y no lo es
+  | { code: 'voucher_repeated'; transactionId: Id; seq: number } // ese comprobante ya está en otro movimiento
+  | { code: 'contact_has_balance'; contactId: Id; owedMinor: Minor; oweMinor: Minor } // se desactivó y hay deuda abierta
+  | { code: 'credit_limit_exceeded'; contactId: Id; limitMinor: Minor; balanceMinor: Minor };
 
 /** Resultado de toda mutación: lo creado/cambiado + avisos que no bloquearon. */
 export interface Mutation<T> {
@@ -615,8 +621,14 @@ export interface Tax {
   rateBp: number;
   appliesTo: AppliesTo;
   sortOrder: number;
+  /** false: ya no se ofrece. Lo que la llevaba la conserva. */
   active: boolean;
+  /** Primer día en que vale, si se sabe. */
+  from: IsoDate | null;
+  /** Primer día en que ya no vale: un movimiento anterior la puede llevar aunque hoy esté desactivada. */
+  until: IsoDate | null;
 }
+/** Un impuesto dentro de un movimiento: sobre cuánto y cuánto. */
 export interface TaxAmount {
   taxId: Id;
   baseMinor: Minor;
