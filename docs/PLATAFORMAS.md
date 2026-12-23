@@ -23,6 +23,7 @@ Fecha de esta tabla: 23 de diciembre de 2026, versión 0.1.0. «Sin probar» qui
 | Función | Linux | Android (emulador) |
 |---|---|---|
 | Cargar los ejemplos, anotar, cerrar y reabrir con los datos | Sí | Sí |
+| Abrir un libro de la versión anterior y pasarlo al esquema nuevo | Sí (8.625 movimientos) | Sin probar |
 | Guardar un respaldo con el diálogo del sistema | Sí | Sí (7,4 MB en Descargas) |
 | Elegir un respaldo y restaurarlo | Sí | Sí (un espacio de 1.177 movimientos) |
 | Cancelar al guardar avisa y no da el respaldo por hecho | Sí | Sin probar |
@@ -37,7 +38,7 @@ Fecha de esta tabla: 23 de diciembre de 2026, versión 0.1.0. «Sin probar» qui
 
 ### Lo que se sabe que va peor
 
-- **Los ejemplos tardan en Android.** Se anotan uno a uno, y en Android cada consulta a SQLite es un viaje de ida y vuelta entre la pantalla y Rust. En el emulador, con el equipo muy cargado, tardaron unos 5 minutos con unas 11.700 consultas. Eso fue antes de sumar los fijos y el control del historial: ahora son unas 22.500, y **no se ha vuelto a medir**. Anotar un movimiento son 20 y no debería notarse. El arreglo de fondo sería cargarlos desde un respaldo ya hecho.
+- **Los ejemplos tardan en Android.** Se anotan uno a uno, y en Android cada consulta a SQLite es un viaje de ida y vuelta entre la pantalla y Rust. En el emulador, con el equipo muy cargado, tardaron unos 5 minutos con unas 11.700 consultas. Eso fue antes de sumar los fijos y el control del historial: ahora son unas 22.500, y **no se ha vuelto a medir**. En Linux, con la misma versión, la carga tarda 31 segundos. Anotar un movimiento son 20 consultas y no debería notarse. El arreglo de fondo sería cargarlos desde un respaldo ya hecho.
 - **Avisos de «no responde» en el emulador.** Android los mostró tres veces al abrir la app, siempre con el equipo sin CPU ni memoria libres. Ajustes de Android tardaba entonces 6 segundos en abrir, y Cuadra entre 3 y 8. Con algo más de margen, tres arranques seguidos tardaron entre 1,8 y 2,7 segundos sin avisos. Apunta a la máquina, pero falta confirmarlo en un teléfono.
 - **Si se cierra la app mientras carga los ejemplos**, queda un espacio de ejemplo a medias. Se puede eliminar.
 
