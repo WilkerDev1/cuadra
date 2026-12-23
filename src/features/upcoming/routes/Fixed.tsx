@@ -41,7 +41,7 @@ export function Component() {
       </div>
     );
   if (list.data === undefined || monthly.data === undefined) return <div className="up">{header}<Skeleton rows={7} /></div>;
-  if (list.data.length === 0) return <div className="up">{header}<StartFixed /></div>;
+  if (list.data.length === 0) return <div className="up">{header}<Subscriptions /><StartFixed /></div>;
 
   const { outMinor, inMinor, netMinor, approximate } = monthly.data;
   const groups = groupFixed(list.data);
