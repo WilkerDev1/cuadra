@@ -45,6 +45,10 @@ export type { SheetProps, DialogProps, InfoTipProps, MenuProps, MenuItem } from 
 export { announce, ToastRegion, ToastProvider, useToast } from './primitives/Toast';
 export type { ToastItem, ToastRegionProps } from './primitives/Toast';
 export { LoadingIndicator, Progress } from './primitives/Progress';
+export { Disclosure } from './primitives/Disclosure';
+export type { DisclosureProps } from './primitives/Disclosure';
+export { Meter } from './primitives/Meter';
+export type { MeterProps } from './primitives/Meter';
 export type { LoadingIndicatorProps, ProgressProps } from './primitives/Progress';
 
 // Dominio
@@ -86,6 +90,8 @@ export { numberToSpanishWords, spokenMoney } from './domain/spoken';
 
 // Gráficas
 export { Bars, Ladder, Line, Sparkline } from './charts/Charts';
+export { Projection } from './charts/Projection';
+export type { ProjectionPoint, ProjectionProps } from './charts/Projection';
 export type { BarsProps, BarDatum, LadderProps, LineProps, LinePoint, SparklineProps } from './charts/Charts';
 export { ladderSeries, niceCeil } from './charts/chartMath';
 export type { DayFlow, LadderDay } from './charts/chartMath';
