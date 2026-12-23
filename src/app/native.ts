@@ -3,9 +3,13 @@
 import { openNativeShell, type NativeShell } from '../data';
 import { THEME_COLOR } from './state/theme';
 
-/** Ruta que recibe texto de fuera; la misma que usa el `share_target` de la web. */
-export function sharedTextRoute(text: string): string {
-  return `#/compartir?${new URLSearchParams({ text }).toString()}`;
+/**
+ * El texto compartido entra por el mismo sitio que el `share_target` de la web: espera en `sessionStorage` (así no
+ * queda en la dirección ni se pierde con la pantalla de bloqueo) y `#/compartir` abre «Nuevo», que lo recoge.
+ */
+export function deliverSharedText(text: string, win: Pick<Window, 'sessionStorage' | 'location'> = window): void {
+  win.sessionStorage.setItem('cuadra.shared', text);
+  win.location.hash = '#/compartir';
 }
 
 export type BackAction = 'cancel' | 'popover' | 'history' | 'exit';
@@ -65,8 +69,6 @@ export async function startNative(): Promise<void> {
   document.documentElement.dataset['native'] = shell.platform;
   followTheme(shell);
   if (shell.print !== null) window.print = shell.print;
-  shell.onSharedText((text) => {
-    location.hash = sharedTextRoute(text);
-  });
+  shell.onSharedText((text) => deliverSharedText(text));
   await shell.onBack((canGoBack) => goBack(shell, canGoBack));
 }
