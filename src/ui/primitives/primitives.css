@@ -865,3 +865,46 @@ button.ui-chip:active:not(:disabled) { border-radius: var(--shape-xs); }
   :root[data-printing] body > :not(.ui-print) { display: none !important; }
   :root[data-printing] .ui-print { display: block; color-scheme: light; background: Canvas; color: CanvasText; }
 }
+
+/* ---------- Contestar tocando ---------- */
+.ui-tiles {
+  --gap: var(--s-2);
+  --min: calc((100% - var(--gap) * (var(--cols) - 1)) / var(--cols));
+  display: grid; gap: var(--gap);
+  /* Las columnas pedidas; con la letra al 200 % caben menos y se reducen solas */
+  grid-template-columns: repeat(auto-fit, minmax(max(var(--min), 6.25rem), 1fr));
+}
+.ui-tiles--row { grid-template-columns: repeat(auto-fit, minmax(max(var(--min), 9.5rem), 1fr)); }
+.ui-tile {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--s-2);
+  min-inline-size: 0; min-block-size: 5.25rem;
+  padding: var(--s-2);
+  border-radius: var(--shape-lg-inc);
+  background-color: var(--card); color: var(--c-on-surface);
+  font: var(--type-title-sm); text-align: center; text-wrap: balance; overflow-wrap: anywhere;
+  touch-action: manipulation; user-select: none;
+  transition: border-radius var(--motion-spatial-fast), background-color var(--motion-effects), color var(--motion-effects), --state var(--motion-effects-fast);
+}
+.ui-tiles--row .ui-tile { flex-direction: row; justify-content: flex-start; gap: var(--s-3); min-block-size: 4.25rem; padding-inline: var(--s-3); text-align: start; }
+.ui-tile--wide { grid-column: 1 / -1; }
+.ui-tile:active { border-radius: var(--shape-sm); }
+.ui-tile__mark {
+  position: relative; flex: none; display: grid; place-items: center;
+  inline-size: 2.5rem; block-size: 2.5rem;
+  color: var(--c-on-secondary-container);
+  transition: color var(--motion-effects), scale var(--motion-spatial-fast);
+}
+.ui-tile__mark::before {
+  content: ""; position: absolute; inset: 0; background: var(--c-secondary-container);
+  clip-path: var(--morph-square);
+  transition: clip-path var(--motion-spatial-fast), background-color var(--motion-effects);
+}
+.ui-tile__mark svg { position: relative; inline-size: var(--icon-row); block-size: var(--icon-row); }
+.ui-tile__label { min-inline-size: 0; }
+.ui-tile:is([aria-pressed="true"], [aria-checked="true"]) { background-color: var(--c-primary-container); color: var(--c-on-primary-container); border-radius: var(--shape-xl); }
+.ui-tile:is([aria-pressed="true"], [aria-checked="true"]) .ui-tile__mark { color: var(--c-on-primary); scale: 1.08; }
+.ui-tile:is([aria-pressed="true"], [aria-checked="true"]) .ui-tile__mark::before { background: var(--c-primary); clip-path: var(--morph-clover); }
+@media (forced-colors: active) {
+  .ui-tile { border: 2px solid ButtonBorder; }
+  .ui-tile:is([aria-pressed="true"], [aria-checked="true"]) { border-color: Highlight; outline: 2px solid Highlight; }
+}

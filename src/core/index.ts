@@ -536,3 +536,42 @@ export type {
 export type { SavedView, ViewsService } from './services/views';
 export type { StoredModule, UsageService } from './services/usage';
 export type { WorkspacesService } from './services/workspaces';
+
+// ── El dinero de cada día ────────────────────────────────────────────────────────────
+export {
+  BUSINESS_SELLS,
+  BUSINESS_TASKS,
+  businessProfile,
+  INCOME_SOURCES,
+  PAY_CADENCES,
+  personalProfile,
+  planFromProfile,
+  profilesOf,
+  SPENDING_AREAS,
+  type BusinessAnswers,
+  type BusinessSells,
+  type BusinessTask,
+  type FixedSuggestion,
+  type IncomeSource,
+  type PayCadence,
+  type PersonalAnswers,
+  type PlanModule,
+  type Profile,
+  type ProfileChange,
+  type Purpose,
+  type SpacePlan,
+  type SpendingArea,
+  type StartAnswers,
+} from './profile';
+export type { ProfileService, SetupTask } from './services/profile';
+export { COMMON_SERVICES, matchService, type Service, type ServiceKind } from './service-catalog';
+export type { SubscriptionsOverview, SubscriptionStatus, SubscriptionView } from './services/subscriptions';
+export { isKnownGroup, type KnownGroup, type SmallGroup } from './small-spend';
+export type { SmallMovement, SmallSpendView } from './services/small-spend';
+export { isOpenAccount } from './accounts';
+export { invalidSanField, MAX_SAN_NUMBERS, sanBoard, sanPot, sanShare, sanState, sanTurns, type SanBoard, type SanRound, type SanState, type SanTerms, type SanTurn } from './san';
+export type { CreateSanInput, SanView } from './services/sans';
+export { cardCycle, installments, type CardBill, type CardTerms } from './card-cycle';
+export type { CardView } from './services/cards';
+export type { PaydayView } from './services/payday';
+export { evenShares, sharesOf } from './share-bill';

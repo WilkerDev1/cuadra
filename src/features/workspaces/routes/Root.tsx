@@ -1,13 +1,13 @@
-import { Archive, ArchiveRestore, Pencil, Plus, Trash2 } from 'lucide-react';
+import { Archive, ArchiveRestore, BookOpen, Pencil, Plus, Trash2 } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import { Navigate } from 'react-router';
+import { Navigate, useLocation } from 'react-router';
 import { useWorkspaces } from '../../../app/data/hooks';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
 import { useGo } from '../../../app/registry/navigation';
 import { useUiStore } from '../../../app/state/uiStore';
 import type { WorkspaceSummary } from '../../../core';
 import { useT } from '../../../i18n';
-import { Banner, Button, EmptyState, Input, Segmented, Skeleton, Wordmark, type MenuItem } from '../../../ui';
+import { Banner, BootScreen, Button, EmptyState, Input, Segmented, Skeleton, Wordmark, type MenuItem } from '../../../ui';
 import { ActiveRow, ArchivedRow } from '../components/WorkspaceRow';
 import { EditDialog } from '../components/EditDialog';
 import { PurgeDialog } from '../components/PurgeDialog';
@@ -28,10 +28,12 @@ export function Component() {
   const list = useWorkspaces({ includeArchived: true });
   const lastId = useUiStore((s) => s.lastWorkspaceId);
   const [initialEntry] = useState(isAppEntry);
+  // «Llevo cuentas de clientes» viene aquí sin ningún espacio todavía: es donde se abre un libro o se crea un cliente.
+  const clients = (useLocation().state as { clients?: boolean } | null)?.clients === true;
   const target = useMemo(
-    () => (list.data === undefined ? null : resolveRoot(list.data, lastId, initialEntry)),
+    () => (list.data === undefined ? null : clients ? ({ kind: 'select' } as const) : resolveRoot(list.data, lastId, initialEntry)),
     // `lastId` cambia al visitar un espacio; solo cuenta al abrir la app, y esa decisión se toma una vez por carga.
-    [list.data, initialEntry],
+    [list.data, initialEntry, clients],
   );
 
   if (list.isError) {
@@ -57,7 +59,8 @@ export function Component() {
       </div>
     );
   }
-  if (target.kind === 'redirect') return <Navigate to={target.to} replace />;
+  // La pantalla de destino aún se está descargando: mientras, la de arranque, no un vacío.
+  if (target.kind === 'redirect') return <><BootScreen /><Navigate to={target.to} replace /></>;
   return <Picker list={list.data} />;
 }
 
@@ -134,9 +137,14 @@ function Picker({ list }: { list: readonly WorkspaceSummary[] }) {
         <EmptyState
           message={t('workspaces.empty')}
           action={
-            <Button variant="secondary" icon={Plus} onClick={create}>
-              {t('workspaces.new')}
-            </Button>
+            <div className="wsp-first">
+              <Button variant="filled" icon={Plus} onClick={() => go('/bienvenida?paso=cliente')}>
+                {t('workspaces.newClient')}
+              </Button>
+              <Button variant="secondary" icon={BookOpen} onClick={() => go('/respaldo')}>
+                {t('workspaces.openBook')}
+              </Button>
+            </div>
           }
         />
       ) : shown.length === 0 ? (
