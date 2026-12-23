@@ -8,10 +8,10 @@ import type { FieldValues, Id, Minor } from '../../../core';
 import { t as tGlobal, useT } from '../../../i18n';
 import { getLocale } from '../../../i18n/format';
 import { AccountChip, Button, Chip, Dialog, Field, Input, Segmented } from '../../../ui';
-import { useCurrency, useOptionCounts, useSignedAmount, useToday } from '../hooks';
+import { useCurrency, useOptionCounts, useRequiredFields, useSignedAmount, useToday } from '../hooks';
 import { exprFromMinor, parseAmountText } from '../logic/amount';
 import { controlGate, removeLine, remaining, sumLines, toCaptureRows, upsertLine, type BurstLine } from '../logic/burst';
-import { categoryField, resolveDescription, topOptions, type EntryKind } from '../logic/entry';
+import { categoryField, missingFields, resolveDescription, topOptions, type EntryKind } from '../logic/entry';
 import { AccountPicker } from './AccountPicker';
 import { AmountEntry } from './AmountEntry';
 import { DescriptionInput } from './DescriptionInput';
@@ -47,6 +47,7 @@ export function BurstCapture({ initialAccountId, initialKind }: { initialAccount
   const schema = useFormSchema(kind);
   const fields = useMemo(() => schema.data?.fields ?? [], [schema.data]);
   const category = categoryField(fields);
+  const required = useRequiredFields();
   const counts = useOptionCounts(category?.id, kind);
   const topCats = category === undefined ? [] : topOptions(category.options, counts, 6);
   const catValue = category === undefined ? undefined : values[category.id];
@@ -63,6 +64,12 @@ export function BurstCapture({ initialAccountId, initialKind }: { initialAccount
     const desc = resolveDescription(description, values, fields);
     if (desc === '') {
       setDescError(true);
+      return;
+    }
+    // En la ráfaga el único campo que se elige es la categoría: es el único que se puede exigir.
+    const missing = category === undefined ? [] : missingFields(values, [category], required);
+    if (missing.length > 0) {
+      setSaveError(t('fields.required', { list: missing.map((f) => f.label).join(', ') }));
       return;
     }
     seq.current += 1;

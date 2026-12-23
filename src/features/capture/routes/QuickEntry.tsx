@@ -6,6 +6,7 @@ import { Navigate, useSearchParams } from 'react-router';
 import { useSheet } from '../../../app/registry/sheet';
 import { useT } from '../../../i18n';
 import { useAccounts, useTransaction, useWorkspaceId } from '../../../app/data/hooks';
+import { queryDefs } from '../../../app/data/queryDefs';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { clearSharedText, peekSharedText } from '../../../app/state/sharedText';
 import type { Transaction } from '../../../core';
@@ -50,14 +51,10 @@ function NewEntry({ params, monto, textMode }: { params: EntryParams; monto: str
   const [delivered] = useState(() => peekInbox(ws, 'entry'));
   const [incoming] = useState(() => (delivered === null ? peekSharedText() : null));
   useEffect(() => clearInbox(delivered), [delivered]);
-  const defaults = useCuadraQuery({
-    key: ['capture.defaults', ws],
-    tables: ['settings'],
-    fn: async (c) => ({ kind: await c.settings.getWs(ws, 'capture.lastKind'), accountId: await c.settings.getWs(ws, 'capture.lastAccountId') }),
-  });
+  const defaults = useCuadraQuery(queryDefs.captureDefaults(ws));
   if (accounts.isPending || defaults.isPending) return <Loading />;
   if (accounts.isError) return <LoadError error={accounts.error} onRetry={() => void accounts.refetch()} />;
-  const accountId = pickAccount(accounts.data, [params.accountId, defaults.data?.accountId]);
+  const accountId = pickAccount(accounts.data, [params.accountId, ...(defaults.data?.accountIds ?? [])]);
   if (accountId === null) return <NoAccounts />;
   const kind = params.kind === 'income' || params.kind === 'expense' ? params.kind : (defaults.data?.kind ?? 'expense');
   const expr = monto !== null && /^[0-9.+\-*]+$/.test(monto) ? monto : '';

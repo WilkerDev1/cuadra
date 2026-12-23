@@ -73,6 +73,16 @@ export const queryDefs = {
   fieldDimensions: (ws: Id) => def(['fields.dimensions', ws], ['fields', 'field_options'], (c) => c.fields.dimensions(ws)),
   formSchema: (ws: Id, kind: 'income' | 'expense' | 'transfer') =>
     def(['fields.formSchema', ws, kind], ['fields', 'field_options'], (c) => c.fields.formSchema(ws, kind)),
+  /** Con qué abre Nuevo: lo que el espacio decidió o, si no, lo último que se usó. Y los campos que exige. */
+  captureDefaults: (ws: Id) =>
+    def(['capture.defaults', ws], ['settings'], async (c) => {
+      const s = await c.settings.allWs(ws);
+      return {
+        kind: s['capture.kind'] === 'last' ? s['capture.lastKind'] : s['capture.kind'],
+        accountIds: [s['capture.accountId'], s['capture.lastAccountId']],
+        required: s['capture.required'],
+      };
+    }),
   transactions: (ws: Id, filter: TxFilter, page: TxPage = {}) =>
     def(['transactions.list', ws, filter, page], TX_TABLES, (c) =>
       c.queries.listTransactions(ws, {
@@ -125,6 +135,8 @@ export const queryDefs = {
     ws: Id,
     input: { from?: IsoDate; to?: IsoDate; accountId?: Id; actions?: AuditAction[]; entityType?: string; limit?: number; cursor?: string },
   ) => def(['audit.list', ws, input], ['audit_log'], (c) => c.audit.list(ws, input)),
+  /** Lo guardado de cada módulo («3 facturas»). */
+  moduleUsage: (ws: Id) => def(['usage.byModule', ws], ['invoices', 'vouchers', 'journal_entries', 'budget_lines', 'goals'], (c) => c.usage.byModule(ws)),
   setting: <K extends Parameters<Cuadra['settings']['get']>[0]>(key: K) =>
     def(['settings.get', undefined, key], ['settings'], (c) => c.settings.get(key)),
   workspaceSetting: <K extends Parameters<Cuadra['settings']['getWs']>[1]>(ws: Id, key: K) =>

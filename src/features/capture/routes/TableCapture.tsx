@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { useAccounts, useFormSchema, useWorkspaceId } from '../../../app/data/hooks';
+import { queryDefs } from '../../../app/data/queryDefs';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { useBreakpoint } from '../../../app/state/breakpoint';
 import type { CaptureInput, Id, IsoDate } from '../../../core';
@@ -17,7 +18,7 @@ import { LoadError, Loading, NoAccounts } from '../components/States';
 import { Tape } from '../components/Tape';
 import { TextReview } from '../components/TextReview';
 import { defaultBatchLabel, isNotSaved, useSaveBatch } from '../components/useSaveBatch';
-import { useCurrency, useDebounced, useSignedAmount, useToday } from '../hooks';
+import { useCurrency, useDebounced, useRequiredFields, useSignedAmount, useToday } from '../hooks';
 import { parseAmountText } from '../logic/amount';
 import { isoToDmy } from '../logic/dates';
 import { controlGate } from '../logic/burst';
@@ -43,9 +44,10 @@ export function Component() {
     setReading(incoming);
     clearInbox(incoming);
   }, [incoming]);
-  if (accounts.isPending) return <Loading />;
+  const defaults = useCuadraQuery(queryDefs.captureDefaults(ws));
+  if (accounts.isPending || defaults.isPending) return <Loading />;
   if (accounts.isError) return <LoadError error={accounts.error} onRetry={() => void accounts.refetch()} />;
-  const accountId = pickAccount(accounts.data, [params.accountId]);
+  const accountId = pickAccount(accounts.data, [params.accountId, defaults.data?.accountIds[0]]);
   const kind: EntryKind = params.kind === 'income' ? 'income' : 'expense';
   return (
     <div className="cap-page">
@@ -96,7 +98,7 @@ function GridCapture({ initialAccountId, initialKind }: { initialAccountId: Id; 
     () => buildColumns(schema.data?.fields ?? [], { date: t('grid.date'), description: t('grid.description'), amount: t('grid.amount') }),
     [schema.data, t],
   );
-  const ctx = { today, locale, minorDigits: currency.minorDigits };
+  const ctx = { today, locale, minorDigits: currency.minorDigits, required: useRequiredFields() };
   const summary = evaluateGrid(rows, columns, ctx);
   const control = parseAmountText(controlText, locale, currency.minorDigits);
   const controlMinor = control.status === 'ok' ? control.minor : null;

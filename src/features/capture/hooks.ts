@@ -2,6 +2,7 @@
 // Todo el acceso a datos va por `useCuadraQuery` / hooks de app/data sobre los servicios del núcleo.
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useCuadra } from '../../app/data/CuadraProvider';
+import { queryDefs } from '../../app/data/queryDefs';
 import { useCuadraQuery } from '../../app/data/useCuadraQuery';
 import { useSetting, useWorkspace, useWorkspaceId } from '../../app/data/hooks';
 import { useBreakpoint } from '../../app/state/breakpoint';
@@ -95,6 +96,12 @@ export function useSuggestions(prefix: string, kind: 'income' | 'expense'): Desc
     keepPrevious: true,
   });
   return q.data ?? [];
+}
+
+const NONE: readonly Id[] = [];
+/** Los campos sin los que este espacio no guarda un movimiento nuevo (Ajustes › Al anotar). */
+export function useRequiredFields(): readonly Id[] {
+  return useCuadraQuery(queryDefs.captureDefaults(useWorkspaceId())).data?.required ?? NONE;
 }
 
 /** Cuántos movimientos usan cada opción de la categoría en los últimos 12 meses (para los chips frecuentes). */

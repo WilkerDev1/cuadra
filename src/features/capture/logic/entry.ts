@@ -111,13 +111,20 @@ export function resolveDescription(description: string, values: FieldValues, fie
 
 // ── Validación y borradores ───────────────────────────────────────────────────────────
 
-export type EntryError = 'amount' | 'account' | 'description';
+/** `field:<id>`: un campo que el espacio exige y está vacío. */
+export type EntryError = 'amount' | 'account' | 'description' | `field:${string}`;
 
-export function validateEntry(state: EntryState, minor: Minor | null, fields: readonly Field[]): EntryError[] {
+/** Los campos exigidos que están vacíos, en el orden del formulario. Un sí/no nunca lo está. */
+export function missingFields<F extends Field>(values: FieldValues, fields: readonly F[], required: readonly Id[]): F[] {
+  return fields.filter((f) => f.active && f.type !== 'bool' && required.includes(f.id) && values[f.id] === undefined);
+}
+
+export function validateEntry(state: EntryState, minor: Minor | null, fields: readonly Field[], required: readonly Id[] = []): EntryError[] {
   const errors: EntryError[] = [];
   if (minor === null || minor <= 0) errors.push('amount');
   if (state.accountId === null) errors.push('account');
   if (resolveDescription(state.description, state.values, fields) === '') errors.push('description');
+  for (const f of missingFields(state.values, fields, required)) errors.push(`field:${f.id}`);
   return errors;
 }
 

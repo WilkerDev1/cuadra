@@ -23,6 +23,12 @@ export interface SettingsMap {
 export interface WorkspaceSettingsMap {
   'capture.lastKind': 'income' | 'expense';
   'capture.lastAccountId': Id | null;
+  /** Con qué tipo abre Nuevo. `last`: el último que se usó. */
+  'capture.kind': 'last' | 'income' | 'expense';
+  /** Con qué cuenta abre Nuevo. null: la última que se usó. */
+  'capture.accountId': Id | null;
+  /** Campos sin los que no se guarda un movimiento nuevo. */
+  'capture.required': Id[];
   'home.cards': string[]; // ids de HomeCardDef visibles y su orden; vacío: las de la plantilla
   'ledger.columns': Id[];
   /** Mes en que empieza el año fiscal, 1 a 12. */
@@ -98,6 +104,9 @@ export const WORKSPACE_SETTINGS_SPEC: { [K in keyof WorkspaceSettingsMap]: Spec<
     valid: (v): v is WorkspaceSettingsMap['capture.lastKind'] => v === 'income' || v === 'expense',
   },
   'capture.lastAccountId': { fallback: null, valid: isNullableString },
+  'capture.kind': { fallback: 'last', valid: (v): v is WorkspaceSettingsMap['capture.kind'] => v === 'last' || v === 'income' || v === 'expense' },
+  'capture.accountId': { fallback: null, valid: isNullableString },
+  'capture.required': { fallback: [], valid: isStringArray },
   'home.cards': { fallback: [], valid: isStringArray },
   'ledger.columns': { fallback: [], valid: isStringArray },
   'nav.bar': { fallback: [], valid: isDestinations },

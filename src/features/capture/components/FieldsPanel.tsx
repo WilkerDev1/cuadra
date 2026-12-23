@@ -19,6 +19,8 @@ export interface FieldsPanelProps {
    * texto, así que se vuelve a montar para mostrar la opción nueva.
    */
   rev?: number;
+  /** Campos que faltan, exigidos por el espacio. */
+  missing?: ReadonlySet<Id>;
 }
 
 interface Pending {
@@ -27,7 +29,7 @@ interface Pending {
   similar: FieldOption[];
 }
 
-export function FieldsPanel({ fields, values, onChange, today, exclude, rev = 0 }: FieldsPanelProps) {
+export function FieldsPanel({ fields, values, onChange, today, exclude, rev = 0, missing }: FieldsPanelProps) {
   const t = useT('capture');
   const cuadra = useCuadra();
   const [pending, setPending] = useState<Pending | null>(null);
@@ -66,6 +68,7 @@ export function FieldsPanel({ fields, values, onChange, today, exclude, rev = 0 
             onChange={(v) => onChange(f.id, v)}
             today={today}
             listMode="combobox"
+            {...(missing?.has(f.id) === true ? { error: t('fields.missing') } : {})}
             {...(f.type === 'list' ? { onCreateOption: (label?: string) => void ask(f, label) } : {})}
           />
         </div>
