@@ -1,0 +1,203 @@
+# Al empujar una etiqueta v* compila la app para cada sistema y deja un BORRADOR de release con las sumas SHA-256.
+# Nada se publica solo: una persona revisa el borrador y lo publica. A mano (workflow_dispatch) solo compila.
+#
+# Linux y Android se han probado fuera de aquí; Windows y macOS solo se compilan, nadie los ha recorrido todavía.
+# Los binarios van sin firmar. Secretos para firmar: docs/PLATAFORMAS.md.
+name: Publicación
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  comprobar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: pnpm
+      - name: La etiqueta coincide con la versión
+        if: github.ref_type == 'tag'
+        run: |
+          version=$(node -p "require('./package.json').version")
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::La etiqueta es $GITHUB_REF_NAME y package.json dice $version"
+            exit 1
+          fi
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm test
+
+  escritorio:
+    needs: comprobar
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # La más vieja disponible: un binario enlazado con una glibc nueva no arranca en distribuciones anteriores.
+          - { nombre: linux, runner: ubuntu-22.04, args: '--bundles deb,rpm,appimage' }
+          - { nombre: windows, runner: windows-latest, args: '--bundles nsis' }
+          - { nombre: macos, runner: macos-latest, args: '--bundles dmg --target universal-apple-darwin' }
+    runs-on: ${{ matrix.runner }}
+    env:
+      # Firma «ad hoc»: no identifica a nadie, pero sin ella macOS se niega a abrir la app en Apple Silicon.
+      APPLE_SIGNING_IDENTITY: '-'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: pnpm
+      - name: Dependencias de Linux
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev librsvg2-dev libssl-dev patchelf xdg-utils file
+      - name: Rust
+        run: rustup toolchain install stable --profile minimal --component clippy
+      - name: Rust para las dos arquitecturas de Mac
+        if: runner.os == 'macOS'
+        run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm tauri build ${{ matrix.args }}
+        env:
+          CI: 'true'
+      # Después de compilar: generate_context! necesita dist/.
+      - name: Pruebas de Rust
+        run: cargo test --locked
+        working-directory: src-tauri
+      - name: Clippy
+        if: runner.os == 'Linux'
+        run: cargo clippy --locked --all-targets -- -D warnings
+        working-directory: src-tauri
+      - name: Reunir los instaladores
+        shell: bash
+        run: |
+          mkdir -p salida
+          find src-tauri/target -path '*/release/bundle/*' -type f \
+            \( -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' -o -name '*.exe' -o -name '*.dmg' \) \
+            -exec cp {} salida/ \;
+          ls -l salida
+      - uses: actions/upload-artifact@v7
+        with:
+          name: cuadra-${{ matrix.nombre }}
+          path: salida/*
+          if-no-files-found: error
+
+  android:
+    needs: comprobar
+    runs-on: ubuntu-latest
+    env:
+      NDK_VERSION: 27.2.12479018
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: pnpm
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: SDK y NDK de Android
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
+            "platforms;android-37.0" "build-tools;36.0.0" "ndk;$NDK_VERSION" > /dev/null
+          echo "NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+      - name: Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - run: pnpm install --frozen-lockfile
+      - name: Clave de firma
+        id: firma
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE" ]; then
+            echo "::warning::Sin clave propia: el APK sale con una firma de prueba de usar y tirar"
+            echo "sufijo=android-prueba" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          printf %s "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/cuadra.jks"
+          {
+            echo "storeFile=$RUNNER_TEMP/cuadra.jks"
+            echo "storePassword=$STORE_PASSWORD"
+            echo "keyAlias=$KEY_ALIAS"
+            echo "keyPassword=$KEY_PASSWORD"
+          } > src-tauri/gen/android/keystore.properties
+          echo "sufijo=android" >> "$GITHUB_OUTPUT"
+      - run: pnpm tauri android build --apk --target aarch64 armv7 x86_64
+        env:
+          CI: 'true'
+      - name: Reunir el APK
+        env:
+          SUFIJO: ${{ steps.firma.outputs.sufijo }}
+        run: |
+          mkdir -p salida
+          version=$(node -p "require('./package.json').version")
+          cp src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release.apk \
+            "salida/Cuadra_${version}_${SUFIJO}.apk"
+      - name: Borrar la clave
+        if: always()
+        run: rm -f "$RUNNER_TEMP/cuadra.jks" src-tauri/gen/android/keystore.properties
+      - uses: actions/upload-artifact@v7
+        with:
+          name: cuadra-android
+          path: salida/*
+          if-no-files-found: error
+
+  borrador:
+    needs: [escritorio, android]
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: salida
+          merge-multiple: true
+      - name: Sumas SHA-256
+        working-directory: salida
+        run: |
+          sha256sum -- * > ../SHA256SUMS.txt
+          mv ../SHA256SUMS.txt .
+          cat SHA256SUMS.txt
+      - name: Borrador de release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          cat > notas.md <<'NOTAS'
+          Binarios sin firmar: Windows y macOS avisarán al abrirlos.
+
+          - Windows y macOS se compilan, pero nadie los ha probado todavía. Qué está probado en Linux y Android: `docs/PLATAFORMAS.md`.
+          - El APK con «prueba» en el nombre lleva una firma de usar y tirar: no se podrá actualizar encima. Haz un respaldo antes de cambiar de versión.
+
+          Para comprobar una descarga: `sha256sum -c SHA256SUMS.txt --ignore-missing`.
+          NOTAS
+          gh release create "$GITHUB_REF_NAME" salida/* --draft --verify-tag \
+            --title "Cuadra ${GITHUB_REF_NAME#v}" --notes-file notas.md --generate-notes
