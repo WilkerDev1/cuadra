@@ -6,7 +6,7 @@
 // hasta el centavo.
 import { isIsoDate, monthRange } from '../dates';
 import { DomainError } from '../errors';
-import { obligationsOfMonth, receiptsMissing } from '../clients/pending';
+import { obligationsOfMonth, pendingFilter } from '../clients/pending';
 import type { FilingFile, FilingForm, FilingRequest } from '../fiscal/do/exports/common';
 import { export606, purchasesFor, type PurchaseTotals } from '../fiscal/do/exports/f606';
 import { export607, salesFor, type SaleTotals } from '../fiscal/do/exports/f607';
@@ -19,8 +19,9 @@ import { it1Sheet, type It1Sheet } from '../fiscal/do/sheets/it1';
 import type { FiscalProfile } from '../fiscal/do/types';
 import { voucherIssues, type SequenceRange, type VoucherEntry, type VoucherIssueCode } from '../fiscal/do/voucher-issues';
 import { isCreditNote, looksLikeVoucher, parseVoucher } from '../fiscal/voucher';
-import type { SqlExecutor } from '../ports';
+import type { Clock, SqlExecutor } from '../ports';
 import { sha256Hex } from '../sha256';
+import { compileFilter } from '../sql/filter';
 import { selectColumns, type FilingRecord } from '../sql/rows';
 import type { EntityRef, Id, IsoDate, Minor, Timestamp } from '../types';
 import { profileOn, type StoredFiscalProfile } from './fiscal-profile';
@@ -398,7 +399,7 @@ async function relatedDocuments(tx: SqlExecutor, workspaceId: Id, rows: FiscalRo
   return missing.length === 0 ? [] : loadTaxDocuments(tx, rows.taxes, workspaceId, { ids: missing });
 }
 
-async function issuesOf(tx: SqlExecutor, workspaceId: Id, b: MonthBook, changed: readonly Filing[]): Promise<FiscalIssue[]> {
+async function issuesOf(tx: SqlExecutor, clock: Clock, workspaceId: Id, b: MonthBook, changed: readonly Filing[]): Promise<FiscalIssue[]> {
   const { rows, month } = b;
   const isVat = (id: Id) => rows.taxes.get(id)?.kind === 'vat';
   const known = new Map<Id, Known>();
@@ -408,10 +409,11 @@ async function issuesOf(tx: SqlExecutor, workspaceId: Id, b: MonthBook, changed:
   add(rows.groups.map((g) => knownOf(g, isVat)));
   add(groupByVoucher(await relatedDocuments(tx, workspaceId, rows), rows.taxes).map((g) => knownOf(g, isVat)));
   // Salidas de una categoría del 606 que no llevan impuesto ni comprobante: no son un documento, y también lo piden.
-  const loose = (await receiptsMissing(tx, { workspaceId, ...monthRange(month) })).filter((id) => !known.has(id));
+  // Con el mismo filtro que las cuenta y las lista en Movimientos.
+  const { where, params } = compileFilter(pendingFilter('receiptMissing', monthRange(month)), { workspaceId, clock });
+  const loose = (await tx.all<{ id: Id; date: IsoDate; amount: number; at: string }>(`SELECT t.id, t.date, t.amount_minor AS amount, t.updated_at AS at FROM transactions t WHERE ${where} ORDER BY t.date, t.recorded_at, t.id`, params)).filter((r) => !known.has(r.id));
   if (loose.length > 0) {
-    const list = await tx.all<{ id: Id; date: IsoDate; amount: number; at: string }>('SELECT id, date, amount_minor AS amount, updated_at AS at FROM transactions WHERE id IN (SELECT value FROM json_each(?)) ORDER BY date, recorded_at, id', [JSON.stringify(loose)]);
-    add(list.map((r): Known => ({
+    add(loose.map((r): Known => ({
       entry: { id: r.id, side: 'received', number: null, declined: false, voided: false, party: null, date: r.date, reportMonth: month, expenseType: 0, vat: [], vatToCostMinor: 0, totalMinor: Number(r.amount), modifies: null, changedAt: r.at },
       ref: { type: 'movement', id: r.id }, voucherId: null, contact: null,
     })));
@@ -466,7 +468,8 @@ function fixOf(i: { code: VoucherIssueCode; data: FiscalIssue['data'] }, k: Know
 // ── El mes ───────────────────────────────────────────────────────────────────────────
 
 /** `cuadra.fiscal.month` dentro de una transacción ajena: lo que puede usar la lista de cierre o los avisos. */
-export async function fiscalMonth(tx: SqlExecutor, workspaceId: Id, month: string, today: IsoDate): Promise<FiscalMonth> {
+export async function fiscalMonth(tx: SqlExecutor, workspaceId: Id, month: string, clock: Clock): Promise<FiscalMonth> {
+  const today = clock.today();
   const b = await loadMonthBook(tx, workspaceId, month, today);
   const { profile } = b;
   const due = profile === null ? [] : obligationsOfMonth(profile, month);
@@ -495,6 +498,6 @@ export async function fiscalMonth(tx: SqlExecutor, workspaceId: Id, month: strin
       toPayMinor: sheet.toPayMinor, newCreditMinor: sheet.newCreditMinor, withholdingToPayMinor: sheet.withholdingToPayMinor, totalMinor: sheet.totalMinor, sheet, ...bridge,
     },
     withheld: { made: withheldSide(reported.lines, 'vat_to_remit', 'isr_to_remit'), suffered: withheldSide(reported.lines, 'withheld', 'isr_withheld') },
-    issues: await issuesOf(tx, workspaceId, b, changed),
+    issues: await issuesOf(tx, clock, workspaceId, b, changed),
   };
 }

@@ -179,7 +179,7 @@ export function createFiscalService(deps: CoreDeps, transactions: Pick<Transacti
       });
     },
 
-    month: (workspaceId, month) => read(workspaceId, (tx) => fiscalMonth(tx, workspaceId, month, today())),
+    month: (workspaceId, month) => read(workspaceId, (tx) => fiscalMonth(tx, workspaceId, month, deps.clock)),
 
     preview: (workspaceId, form, month) =>
       read(workspaceId, async (tx) => {
@@ -202,7 +202,7 @@ export function createFiscalService(deps: CoreDeps, transactions: Pick<Transacti
         const ws = await requireWorkspace(tx, workspaceId);
         const b = await loadMonthBook(tx, workspaceId, month, today());
         return {
-          workspaceId, currency: toCurrency(ws), month: await fiscalMonth(tx, workspaceId, month, today()), purchases: purchasesFor(month, b.rows.purchases), sales: b.rows.sales,
+          workspaceId, currency: toCurrency(ws), month: await fiscalMonth(tx, workspaceId, month, deps.clock), purchases: purchasesFor(month, b.rows.purchases), sales: b.rows.sales,
           voided: b.rows.voided, foreign: b.rows.foreign, consumers: consumerSummary(month, b.rows.sales), ir17: ir17Of(b),
         };
       }),

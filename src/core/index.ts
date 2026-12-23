@@ -8,7 +8,8 @@ import { createAccountsService, type AccountsService } from './services/accounts
 import { createAttachmentsService, type AttachmentsService } from './services/attachments';
 import { createAuditService, createAuditWriter, type AuditService } from './services/audit';
 import { createAuthService, type AuthService } from './services/auth';
-import { createBackupService, type AutoCopySink, type BackupService } from './services/backup';
+import { createBackupService, type BackupService } from './services/backup';
+import type { CopyStore } from './services/copies';
 import { createBooksService, type BooksService } from './services/books';
 import { createBatchesService, type BatchesService } from './services/batches';
 import { createBulkService, type BulkService } from './services/bulk';
@@ -39,6 +40,7 @@ import { createPaydayService, type PaydayService } from './services/payday';
 import { createShareService, type ShareService } from './services/share';
 import { createTransferTaxService, type TransferTaxService } from './services/transfer-tax';
 import { createSmallSpendService, type SmallSpendService } from './services/small-spend';
+import { createAttentionService, type AttentionService } from './services/attention';
 import { createSignalsService, type SignalsService } from './services/signals';
 import { createContactsService, type ContactsService } from './services/contacts';
 import { createInvoicesService, type InvoicesService } from './services/invoices';
@@ -64,10 +66,10 @@ export interface CuadraDeps {
   /** Versión de la app que se escribe en los respaldos (la cáscara pasa la de package.json). */
   appVersion?: string;
   /**
-   * Destino de la copia automática previa a restaurar un respaldo (IndexedDB en web, datos de la app en
-   * Tauri). Sin él, la copia se guarda dentro de la propia base (`sys.backup.autoCopy`).
+   * Dónde se guardan las copias que Cuadra hace sola antes de reemplazar el libro. Sin él, en memoria: se pierden al
+   * cerrar.
    */
-  backupAutoCopy?: AutoCopySink;
+  copies?: CopyStore;
   /**
    * Iteraciones PBKDF2 de la contraseña local y de los respaldos cifrados. Por defecto 600 000 (OWASP);
    * el arnés de pruebas usa 1 000. Nunca bajarlo en producción.
@@ -150,6 +152,8 @@ export interface Cuadra {
   /** Conciliación bancaria: leer el estado de cuenta, emparejarlo y anotar lo que falta. */
   readonly reconciliation: ReconciliationService;
   readonly signals: SignalsService;
+  /** Lo que pide atención, una sola lista para Inicio, insignias, avisos y cierre. */
+  readonly attention: AttentionService;
   /** Contabilidad derivada: catálogo, diario, mayor, balanza y estados. */
   readonly books: BooksService;
   /** Cuánto hay guardado de cada módulo del espacio. */
@@ -175,7 +179,7 @@ export function createCuadra(deps: CuadraDeps): Cuadra {
   const reports = createReportsService(core);
   const backup = createBackupService(core, {
     ...(deps.appVersion === undefined ? {} : { appVersion: deps.appVersion }),
-    ...(deps.backupAutoCopy === undefined ? {} : { autoCopy: deps.backupAutoCopy }),
+    ...(deps.copies === undefined ? {} : { copies: deps.copies }),
     ...(deps.schemaVersion === undefined || deps.schemaVersion === 0 ? {} : { schemaVersion: deps.schemaVersion }),
     ...(iterations === undefined ? {} : { encryption: { iterations } }),
   });
@@ -184,7 +188,8 @@ export function createCuadra(deps: CuadraDeps): Cuadra {
   const queries = createQueriesService(core);
   const transactions = { ...createTransactionsService(core), ...createSplitsService(core) };
   const vouchers = createVouchersService(core, transactions);
-  const closings = createClosingsService(core, signals);
+  const attention = createAttentionService(core, signals);
+  const closings = createClosingsService(core, attention);
   return {
     workspaces: createWorkspacesService(core),
     accounts: createAccountsService(core),
@@ -226,11 +231,12 @@ export function createCuadra(deps: CuadraDeps): Cuadra {
     relations: createRelationsService(core),
     integrity: createIntegrityService(core, reports),
     closings,
-    monthClose: createMonthCloseService(core, closings),
+    monthClose: createMonthCloseService(closings),
     clients: createClientsService(core),
     cash: createCashService(core),
     reconciliation: createReconciliationService(core),
     signals,
+    attention,
     books: createBooksService(core),
     usage: createUsageService(core),
     subscribe: (listener) => events.subscribe(listener),
@@ -442,16 +448,19 @@ export type { Attachment, AttachmentsService, AttachmentUsage, NewAttachment } f
 export type { AuditService } from './services/audit';
 export type { AuthErrorCode, AuthService, AuthStatus } from './services/auth';
 export type {
-  AutoCopy,
-  AutoCopySink,
   BackupExport,
   BackupFile,
+  BackupInput,
   BackupInspection,
   BackupScope,
   BackupService,
   BackupServiceOptions,
   BackupTable,
+  OpenBackup,
+  Restored,
 } from './services/backup';
+export type { CopyReason, CopyStore, SafetyCopy } from './services/copies';
+export type { BackupKey, KeySource } from './crypto';
 export type { BatchesService, CaptureInput, CaptureResult, CaptureRow, CaptureRowError } from './services/batches';
 export type { BookRange, BooksPack, BooksService, JournalSource } from './services/books';
 export type * from './books/types';
@@ -469,7 +478,7 @@ export type {
 } from './services/budgets';
 export type { BulkChangeResult, BulkSelection, BulkService, BulkSkip, BulkSkipReason, ReclassifyInput, SimilarMovements } from './services/bulk';
 export type { CashCountInput, CashExpectation, CashService } from './services/cash';
-export type { ClosingAttention, ClosingPreview, ClosingsService, ClosingSuggestion } from './services/closings';
+export type { ClosingPreview, ClosingsService, ClosingSuggestion } from './services/closings';
 export type {
   DebtChargeInput,
   DebtDetail,
@@ -597,7 +606,7 @@ export type { MatchReason, NearMatch } from './statements/match';
 export type { StatementSource } from './statements/read';
 export type { ParsedLine, ParsedStatement, SignSource, SkippedRow, StatementFormat, StatementLayout, StatementNote, StatementTable } from './statements/types';
 export { isDone as isMonthDone, type ClientRow, type ClientsService, type MonthStep } from './services/clients';
-export type { AttentionItem, AttentionKind, AttentionSource, CloseStep, CloseStepKey, MonthClose, MonthCloseService } from './services/month-close';
+export type { CloseStep, CloseStepKey, MonthClose, MonthCloseService } from './services/month-close';
 export type { Obligation, ObligationKey } from './fiscal/do/obligations';
 export { MAX_QUESTION_MOVEMENTS, questionState, type Question, type QuestionAnswer, type QuestionsService, type QuestionState } from './services/questions';
 export { MAX_ANSWER_LENGTH, MAX_QUESTION_LENGTH } from './review/parse';
@@ -645,6 +654,8 @@ export type {
   ScheduleStatus,
   ScheduleView,
 } from './services/schedules';
+export { DUPLICATE_WINDOW_DAYS } from './services/attention';
+export type { AttentionService } from './services/attention';
 export type { SignalsService } from './services/signals';
 export type { InvoiceIssuerSettings, SettingsMap, SettingsService, SpaceSetup, WorkspaceSettingsMap } from './services/settings';
 export type { SplitReceipt, SplitsService } from './services/splits';

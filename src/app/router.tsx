@@ -8,10 +8,18 @@ import { AppShell } from './shell/AppShell';
 import { LoadingScreen } from './shell/LoadingScreen';
 import { MorePage } from './shell/MorePage';
 import { NotFound } from './shell/NotFound';
+import { PageFailed } from './shell/PageFailed';
 import { RootShell } from './shell/RootShell';
 import { WorkspaceStatus } from './shell/WorkspaceStatus';
 import { SHARE_PATH } from './state/sharedText';
 import { useUiStore } from './state/uiStore';
+
+/** Falló el propio marco: no hay navegación que conservar. */
+const Crash = () => (
+  <main className="shell-center">
+    <PageFailed />
+  </main>
+);
 
 function toRoute(route: FeatureRoute): RouteObject {
   let ready: ComponentType | null = null;
@@ -30,8 +38,10 @@ function toRoute(route: FeatureRoute): RouteObject {
     ...(fab === undefined ? {} : { fab }),
     ...(behind === undefined ? {} : { behind }),
   };
-  if (route.path === '') return { index: true, lazy: load, handle };
-  return { path: route.path, lazy: load, handle };
+  // El fallo de una pantalla se queda en su sitio: el marco sigue.
+  const errorElement = <PageFailed />;
+  if (route.path === '') return { index: true, lazy: load, handle, errorElement };
+  return { path: route.path, lazy: load, handle, errorElement };
 }
 
 /** Solo si ninguna feature reclama `/` (la dueña es `workspaces`): abre el último espacio o la bienvenida. */
@@ -59,6 +69,13 @@ function SharedRedirect() {
   return <Navigate to={last === null ? '/' : `/e/${last}/nuevo`} replace />;
 }
 
+/** Una dirección sin pantalla, con el marco de donde se escribió. */
+const lost: RouteObject = {
+  path: '*',
+  element: <NotFound />,
+  handle: { presentation: 'page', titleKey: 'common.notFound.title', screen: () => NotFound, lost: true } satisfies RouteHandle,
+};
+
 export function buildRoutes(features: readonly FeatureModule[]): RouteObject[] {
   const all = features.flatMap((f) => f.routes ?? []);
   const rootRoutes = all.filter((r) => r.scope === 'root').map(toRoute);
@@ -72,24 +89,23 @@ export function buildRoutes(features: readonly FeatureModule[]): RouteObject[] {
     handle: { presentation: 'page', titleKey: 'common.more.title', screen: () => MorePage } satisfies RouteHandle,
   };
   const status: RouteObject = { index: true, element: <WorkspaceStatus />, handle: { presentation: 'page', screen: () => WorkspaceStatus } satisfies RouteHandle };
-  const workspaceChildren: RouteObject[] = claimsWorkspaceIndex ? [more, ...workspaceRoutes] : [status, more, ...workspaceRoutes];
+  const workspaceChildren: RouteObject[] = claimsWorkspaceIndex ? [more, ...workspaceRoutes, lost] : [status, more, ...workspaceRoutes, lost];
   const workspace: RouteObject = { path: '/e/:wsId', children: workspaceChildren };
   return [
     {
       path: '/',
-      errorElement: <NotFound />,
+      errorElement: <Crash />,
       // Las rutas de las features son lazy: mientras carga la primera, el arranque se ve igual que boot.
       hydrateFallbackElement: <LoadingScreen />,
       children: [
         // Las rutas de la raíz comparten el marco sin navegación de espacio (avisos, atajos, paleta, toasts).
         {
           element: <RootShell />,
-          children: [...(claimsRoot ? [] : [{ index: true, element: <RootRedirect /> } satisfies RouteObject]), ...rootRoutes],
+          children: [...(claimsRoot ? [] : [{ index: true, element: <RootRedirect /> } satisfies RouteObject]), ...rootRoutes, lost],
         },
         { path: 'atajo/:tipo', element: <ShortcutRedirect /> },
         { path: SHARE_PATH.slice(1), element: <SharedRedirect /> },
         { ...workspace, element: <AppShell routes={[workspace]} /> },
-        { path: '*', element: <NotFound /> },
       ],
     },
   ];

@@ -130,7 +130,7 @@ function checkIterations(iterations: number): number {
   return iterations;
 }
 
-function validIterations(x: unknown): x is number {
+export function validIterations(x: unknown): x is number {
   return typeof x === 'number' && Number.isSafeInteger(x) && x >= MIN_PBKDF2_ITERATIONS && x <= MAX_PBKDF2_ITERATIONS;
 }
 
@@ -148,6 +148,34 @@ async function deriveAesKey(password: string, salt: Uint8Array<ArrayBuffer>, ite
     ['encrypt', 'decrypt'],
   );
 }
+
+// ── Clave de un archivo ──────────────────────────────────────────────────────────────
+
+/**
+ * Con qué se abre o se cierra un respaldo sin tener la contraseña en la mano: la sesión abierta da la clave ya
+ * derivada (no extraíble) y la contraseña no sale del servicio.
+ */
+export interface KeySource {
+  aesKey(salt: Uint8Array<ArrayBuffer>, iterations: number): Promise<CryptoKey>;
+  /** Iteraciones para lo que se cifre con esta clave; por defecto DEFAULT_PBKDF2_ITERATIONS. */
+  iterations?: number;
+}
+export type BackupKey = string | KeySource;
+
+/** Una contraseña como fuente de claves. Recuerda la última: comprobar lo recién escrito no la deriva otra vez. */
+export function passwordKey(password: string, iterations?: number): KeySource {
+  let last: { id: string; key: Promise<CryptoKey> } | null = null;
+  return {
+    ...(iterations === undefined ? {} : { iterations }),
+    aesKey(salt, n) {
+      const id = `${String(n)}|${bytesToBase64(salt)}`;
+      if (last?.id !== id) last = { id, key: deriveAesKey(password, salt, checkIterations(n)) };
+      return last.key;
+    },
+  };
+}
+
+export const keyOf = (key: BackupKey): KeySource => (typeof key === 'string' ? passwordKey(key) : key);
 
 async function deriveHashBits(password: string, salt: Uint8Array<ArrayBuffer>, iterations: number): Promise<Uint8Array> {
   const base = await pbkdf2Base(password);
@@ -207,7 +235,7 @@ export async function encryptText(
  * manipulado son indistinguibles en AES-GCM (y no conviene distinguirlos). Lanza
  * DomainError('backup_invalid') si el objeto ni siquiera tiene la forma de un sobre.
  */
-export async function decryptText(password: string, envelope: EncryptedEnvelope): Promise<string> {
+export async function decryptText(key: BackupKey, envelope: EncryptedEnvelope): Promise<string> {
   if (!isEncryptedEnvelope(envelope)) throw new DomainError('backup_invalid', { reason: 'envelope_shape' });
   const salt = base64ToBytes(envelope.salt);
   const iv = base64ToBytes(envelope.iv);
@@ -215,10 +243,10 @@ export async function decryptText(password: string, envelope: EncryptedEnvelope)
   if (salt.length < SALT_BYTES || iv.length !== IV_BYTES || data.length < GCM_TAG_BYTES) {
     throw new DomainError('backup_invalid', { reason: 'envelope_shape' });
   }
-  const key = await deriveAesKey(password, salt, envelope.iterations);
+  const aes = await keyOf(key).aesKey(salt, envelope.iterations);
   let plain: ArrayBuffer;
   try {
-    plain = await subtle().decrypt({ name: 'AES-GCM', iv, additionalData: envelopeAad(envelope) }, key, data);
+    plain = await subtle().decrypt({ name: 'AES-GCM', iv, additionalData: envelopeAad(envelope) }, aes, data);
   } catch {
     throw new DomainError('wrong_password');
   }

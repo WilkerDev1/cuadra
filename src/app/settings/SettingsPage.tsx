@@ -42,7 +42,10 @@ export interface SettingsPageProps {
   children: ReactNode;
 }
 
-export function SettingsPage({ section, title, meta, back, actions, wide: roomy, children }: SettingsPageProps) {
+export const SettingsPage = (props: SettingsPageProps) => <Frame {...props} />;
+
+/** `index`: es la propia pantalla de Ajustes, abierta por uno de sus temas. El título de la página es «Ajustes». */
+function Frame({ section, title, meta, back, actions, wide: roomy, index = false, children }: SettingsPageProps & { index?: boolean }) {
   const t = useT();
   const go = useGo();
   const root = useRef<HTMLDivElement>(null);
@@ -53,9 +56,10 @@ export function SettingsPage({ section, title, meta, back, actions, wide: roomy,
   const up = back ?? (wide ? null : { to: settingsHome(space?.id), label: t('common.dest.settings') });
   return (
     <div className="ajustes" ref={root} data-panes={wide ? 2 : 1}>
-      {wide ? <Side current={section} /> : null}
+      {wide ? <Side current={section} index={index} /> : null}
       <div className="ajustes__page" data-wide={roomy === true || undefined}>
         <PageHeader
+          level={wide && index ? 2 : 1}
           title={title ?? (def === undefined ? null : t(def.labelKey))}
           meta={meta}
           actions={actions}
@@ -79,12 +83,15 @@ export function SettingsPage({ section, title, meta, back, actions, wide: roomy,
   );
 }
 
-function Side({ current }: { current: string }) {
+function Side({ current, index }: { current: string; index: boolean }) {
   const t = useT();
   const ref = useKeepScroll();
+  const Title = index ? 'h1' : 'p';
   return (
     <div className="ajustes__side" ref={ref}>
-      <p className="ajustes__title">{t('common.dest.settings')}</p>
+      <Title className="ajustes__title" {...(index ? { tabIndex: -1 } : {})}>
+        {t('common.dest.settings')}
+      </Title>
       <SettingsList current={current} compact={false} />
     </div>
   );
@@ -99,7 +106,9 @@ export function SettingsHome({ first, children }: { first: string; children: Rea
   if (wide) {
     return (
       <div ref={root}>
-        <SettingsPage section={first}>{children}</SettingsPage>
+        <Frame section={first} index>
+          {children}
+        </Frame>
       </div>
     );
   }

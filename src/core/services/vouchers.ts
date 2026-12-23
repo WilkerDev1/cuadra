@@ -1,7 +1,8 @@
 // Comprobantes (ARCHITECTURE.md 3.14). El número de un movimiento se escribe en su campo y llega aquí solo
 // (voucher-store.ts). Este servicio es para lo demás: decir que una compra no tiene comprobante, ponerlo a un cargo a
 // crédito, corregir su fecha o el mes en que se informa, y que un mismo papel respalde varias cosas.
-import { isIsoDate } from '../dates';
+import { isIsoDate, monthRange } from '../dates';
+import { assertOpenDates, closedThrough } from '../integrity/period';
 import { DomainError } from '../errors';
 import { Money } from '../money';
 import type { SqlExecutor } from '../ports';
@@ -196,7 +197,17 @@ export function createVouchersService(deps: CoreDeps, transactions: Pick<Transac
     async attach(target, { number: text, ...rest }) {
       const details = cleanDetails(rest);
       const number = text === null ? null : requireVoucherNumber(text);
-      const { workspaceId } = await requireTarget(deps.driver, target);
+      const { workspaceId, date } = await requireTarget(deps.driver, target);
+      // Antes de escribir nada: el número y los detalles se guardan por separado, y no puede quedar solo el número.
+      await assertContact(deps.driver, workspaceId, details.contactId);
+      const closed = await closedThrough(deps.driver, workspaceId);
+      if (closed !== null) {
+        const day = details.docDate ?? date;
+        // Un papel de un mes ya cerrado se informa en el mes en que se anota, como dice el cierre.
+        if (details.reportMonth === undefined && day <= closed) details.reportMonth = date.slice(0, 7);
+        const month = details.reportMonth ?? day.slice(0, 7);
+        assertOpenDates(closed, [month === day.slice(0, 7) ? day : monthRange(month).to]);
+      }
       const field = number !== null && 'transactionId' in target ? await referenceField(workspaceId) : null;
       if (field !== null && 'transactionId' in target) {
         // El número se guarda donde la persona lo ve: el campo. Con él nace el comprobante, en la misma transacción.

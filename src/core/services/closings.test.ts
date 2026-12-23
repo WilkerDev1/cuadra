@@ -69,17 +69,17 @@ describe('proponer y previsualizar', () => {
     await occurrence('alquiler', '2026-05-05', 'skipped');
     await close('2026-04-30');
     const { attention } = await t.cuadra.closings.preview(ws.id, '2026-05-31');
-    expect(attention.schedules).toEqual([{ scheduleId: 'luz', description: 'luz', dueDate: '2026-05-05' }]);
-    expect(attention.signals.map((s) => s.rule)).toEqual(['duplicate']);
-    expect(attention.uncountedAccounts).toEqual([{ accountId: caja.id, name: 'Caja', lastCountDate: null }]);
+    expect(attention.map((i) => [i.kind, i.ref, i.facts['rule'] ?? i.facts['name'] ?? i.facts['description']])).toEqual([
+      ['schedule_due', { type: 'schedule', id: 'luz', dueDate: '2026-05-05' }, 'luz'],
+      ['cash_uncounted', { type: 'account', id: caja.id }, 'Caja'],
+      ['signal', { type: 'signal', id: expect.stringMatching(/^duplicate:/) }, 'duplicate'],
+    ]);
 
-    await t.driver.run('DELETE FROM schedule_occurrences WHERE 0');
-    await schedule('nuevo', {}); // nadie ha generado sus fechas
+    await schedule('nuevo', {}); // nadie ha generado sus fechas: la agenda las sabe igual
     await t.cuadra.cash.count({ accountId: caja.id, countedMinor: 1_140 });
-    await t.cuadra.signals.review(attention.signals[0]!.key);
+    await t.cuadra.signals.review((attention.at(-1)!.ref as { id: string }).id);
     const again = (await t.cuadra.closings.preview(ws.id, '2026-05-31')).attention;
-    expect(again.schedules.map((s) => [s.scheduleId, s.dueDate])).toEqual([['luz', '2026-05-05'], ['nuevo', null]]);
-    expect(again).toMatchObject({ signals: [], uncountedAccounts: [] });
+    expect(again.map((i) => i.ref)).toEqual([{ type: 'schedule', id: 'luz', dueDate: '2026-05-05' }, { type: 'schedule', id: 'nuevo', dueDate: '2026-05-05' }]);
   });
 });
 

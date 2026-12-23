@@ -92,36 +92,32 @@ export function scheduleToRecord(s: Schedule): ScheduleRecord {
 
 // ── Lectura ──────────────────────────────────────────────────────────────────────────
 
-async function withValues(tx: SqlExecutor, records: readonly ScheduleRecord[], where: string, params: string[]): Promise<Schedule[]> {
-  if (records.length === 0) return [];
-  const rows = await tx.all<ScheduleFieldValueRecord>(
-    `SELECT ${selectColumns('schedule_field_values', 'v')} FROM schedule_field_values v JOIN schedules s ON s.id = v.schedule_id
-     WHERE ${where}`,
-    params,
+/** Cada fijo con sus valores, en un viaje: una fila por valor, o una sola si no tiene ninguno. */
+async function read(tx: SqlExecutor, where: string, id: Id): Promise<Schedule[]> {
+  const rows = await tx.all<ScheduleRecord & { [K in keyof ScheduleFieldValueRecord]: ScheduleFieldValueRecord[K] | null }>(
+    `SELECT ${selectColumns('schedules', 's')}, ${selectColumns('schedule_field_values', 'v')}
+     FROM schedules s LEFT JOIN schedule_field_values v ON v.schedule_id = s.id
+     WHERE ${where} ORDER BY s.ended_at IS NOT NULL, s.created_at, s.id`,
+    [id],
   );
-  const values = new Map<Id, FieldValues>();
-  for (const { schedule_id, ...v } of rows) {
-    const own = values.get(schedule_id) ?? {};
-    own[v.field_id] = toFieldValue({ ...v, transaction_id: '' });
-    values.set(schedule_id, own);
+  const out = new Map<Id, Schedule>();
+  for (const r of rows) {
+    let own = out.get(r.id);
+    if (own === undefined) out.set(r.id, (own = toSchedule(r)));
+    if (r.field_id !== null) own.values[r.field_id] = toFieldValue({ ...(r as ScheduleFieldValueRecord), transaction_id: '' });
   }
-  return records.map((r) => toSchedule(r, values.get(r.id) ?? {}));
+  return [...out.values()];
 }
 
 /** Fijos del espacio, los vigentes primero. */
 export async function loadSchedules(tx: SqlExecutor, workspaceId: Id, opts: { includeEnded: boolean }): Promise<Schedule[]> {
-  const where = `s.workspace_id = ?${opts.includeEnded ? '' : ' AND s.ended_at IS NULL'}`;
-  const records = await tx.all<ScheduleRecord>(
-    `SELECT ${selectColumns('schedules', 's')} FROM schedules s WHERE ${where} ORDER BY s.ended_at IS NOT NULL, s.created_at, s.id`,
-    [workspaceId],
-  );
-  return withValues(tx, records, where, [workspaceId]);
+  return read(tx, `s.workspace_id = ?${opts.includeEnded ? '' : ' AND s.ended_at IS NULL'}`, workspaceId);
 }
 
 export async function requireSchedule(tx: SqlExecutor, id: Id): Promise<Schedule> {
-  const record = await tx.get<ScheduleRecord>(`SELECT ${selectColumns('schedules')} FROM schedules WHERE id = ?`, [id]);
-  if (!record) throw new DomainError('not_found', { entity: 'schedule', id });
-  return (await withValues(tx, [record], 's.id = ?', [id]))[0]!;
+  const [schedule] = await read(tx, 's.id = ?', id);
+  if (!schedule) throw new DomainError('not_found', { entity: 'schedule', id });
+  return schedule;
 }
 
 /** Lo que consta de cada fecha de un fijo: dueDate → estado. */
