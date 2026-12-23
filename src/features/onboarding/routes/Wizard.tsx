@@ -32,6 +32,8 @@ import '../onboarding.css';
 type Phase = { kind: 'steps' } | { kind: 'demo' } | { kind: 'created'; id: Id; name: string };
 
 const FIRST_TEMPLATE = 'negocio';
+/** Lo que se queda «Espacio creado» en pantalla antes de pasar al espacio: el tiempo de leerlo. */
+const READ_MS = 900;
 /** Desde aquí la vista previa de la plantilla va en un panel aparte (el CSS usa el mismo corte en rem). */
 const WIDE_QUERY = '(min-width: 60rem)';
 
@@ -106,10 +108,9 @@ export function Component() {
   const finish = (id: Id, name: string) => {
     draft.reset();
     setPhase({ kind: 'created', id, name });
-    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     window.setTimeout(() => {
       if (mounted.current) void navigate(`/e/${id}`, { replace: true, viewTransition: true });
-    }, reduce ? 500 : 1100);
+    }, READ_MS);
   };
 
   // ── Crear el espacio ──────────────────────────────────────────────────────────────────
@@ -165,7 +166,7 @@ export function Component() {
       draft.reset();
       window.setTimeout(() => {
         if (mounted.current) void navigate(`/e/${first.id}`, { replace: true, viewTransition: true });
-      }, window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 500 : 1200);
+      }, READ_MS);
     } catch (e) {
       if (mounted.current) setDemo((d) => ({ ...d, failed: errorMessage(e, t) }));
     }

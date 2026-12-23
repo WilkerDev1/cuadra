@@ -135,22 +135,26 @@ button.ui-inout__half:active { border-radius: var(--shape-lg); }
 .ui-stamp__fill { fill: var(--c-highlight); }
 .ui-stamp__side { fill: none; stroke: var(--c-on-surface); stroke-width: var(--stamp-stroke); stroke-linecap: square; }
 .ui-hero--forest .ui-stamp__side, .ui-card--forest .ui-stamp__side { stroke: var(--c-on-forest); }
-.ui-stamp--animate { animation: ui-stamp-land var(--motion-spatial-fast) var(--dur-stamp) both; }
+.ui-stamp--play { animation: ui-stamp-land var(--motion-spatial-fast) calc(var(--wait, 0ms) + var(--dur-stamp)) both; }
 @keyframes ui-stamp-land { from { scale: 1.12; } }
-.ui-stamp--animate .ui-stamp__side {
+.ui-stamp--play .ui-stamp__side {
   stroke-dasharray: 1; stroke-dashoffset: 1;
   animation: ui-stamp-side calc(var(--dur-stamp) * 0.2115) linear forwards;
-  animation-delay: calc(var(--i) * var(--dur-stamp) * 0.2115);
+  animation-delay: calc(var(--wait, 0ms) + var(--i) * var(--dur-stamp) * 0.2115);
 }
-.ui-stamp--animate .ui-stamp__fill { opacity: 0; animation: ui-stamp-fill calc(var(--dur-stamp) * 0.154) linear forwards; animation-delay: calc(var(--dur-stamp) * 0.846); }
+.ui-stamp--play .ui-stamp__fill { opacity: 0; animation: ui-stamp-fill calc(var(--dur-stamp) * 0.154) linear forwards; animation-delay: calc(var(--wait, 0ms) + var(--dur-stamp) * 0.846); }
 @keyframes ui-stamp-side { to { stroke-dashoffset: 0; } }
 @keyframes ui-stamp-fill { to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) {
+  .ui-stamp--play { animation-delay: 0ms; }
   /* Aparece puesto. La caída no mueve nada, pero empieza: de ella cuelga la vibración */
   @keyframes ui-stamp-land { from { opacity: 1; } }
   @keyframes ui-stamp-side {}
-  .ui-stamp--animate :is(.ui-stamp__side, .ui-stamp__fill) { animation: none; stroke-dashoffset: 0; opacity: 1; }
+  .ui-stamp--play :is(.ui-stamp__side, .ui-stamp__fill) { animation: none; stroke-dashoffset: 0; opacity: 1; }
 }
+
+.ui-donemark { display: inline-grid; place-items: center; flex: none; background: var(--c-secondary-container); color: var(--c-on-secondary-container); clip-path: var(--morph-cookie); }
+.ui-donemark svg { inline-size: 42%; block-size: 42%; stroke-width: 2.5; }
 
 .ui-stamp-void {
   display: inline-block;

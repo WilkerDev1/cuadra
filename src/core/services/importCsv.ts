@@ -111,6 +111,14 @@ export interface ImportTotals {
   count: number;
 }
 
+/** Dos sumas hechas por separado al terminar: la del archivo, al leerlo, y la del lote, releída del libro. */
+export interface ImportCheck {
+  file: ImportTotals;
+  book: ImportTotals;
+  /** Suman lo mismo y no quedó ninguna fila fuera. */
+  matches: boolean;
+}
+
 export interface ImportPreview {
   rows: ImportPreviewRow[];
   totals: ImportTotals; // solo filas que se importarían por defecto
@@ -149,6 +157,16 @@ export interface ColumnGuess {
   confidence: 'header' | 'content' | 'none';
 }
 
+export interface ImportResult {
+  batchId: Id;
+  imported: number;
+  /** Filas con algo escrito que no entraron. */
+  skipped: number;
+  createdOptions: number;
+  /** null si no se pudo releer: la importación ya está guardada, solo falta la comprobación. */
+  check: ImportCheck | null;
+}
+
 export interface ImportCsvService {
   parse(text: string, opts?: { delimiter?: string }): RawTable; // papaparse, detecta delimitador
   /** Bytes de un .csv → texto (UTF-8 o, si no lo es, windows-1252). */
@@ -170,12 +188,33 @@ export interface ImportCsvService {
     accountId: Id,
     preview: ImportPreview,
     opts: { include: number[] /* índices de filas */; fileName: string; mapping: ColumnMapping },
-  ): Promise<Mutation<{ batchId: Id; imported: number; skipped: number; createdOptions: number }>>;
+  ): Promise<Mutation<ImportResult>>;
   /** CSV modelo con las columnas de los campos del espacio (Frappe Books). */
   templateCsv(workspaceId: Id): Promise<string>;
   /** Lo mismo como tabla, para escribir un .xlsx con write-excel-file. */
   templateTable(workspaceId: Id): Promise<{ headers: string[]; rows: string[][] }>;
 }
+
+/** Lo que suma un lote, leído del libro. */
+async function batchTotals(tx: SqlExecutor, batchId: Id): Promise<ImportTotals> {
+  const groups = await tx.all<{ kind: string; direction: Direction; total: number; n: number }>(
+    `SELECT kind, direction, SUM(amount_minor) AS total, COUNT(*) AS n FROM transactions
+     WHERE batch_id = ? AND status = 'active' GROUP BY kind, direction`,
+    [batchId],
+  );
+  const totals: ImportTotals = { inMinor: 0, outMinor: 0, openingMinor: 0, count: 0 };
+  for (const g of groups) {
+    const total = Number(g.total);
+    if (g.kind === 'opening') totals.openingMinor = Money.add(totals.openingMinor, Money.signed(total, g.direction));
+    else if (g.direction === 'in') totals.inMinor = Money.add(totals.inMinor, total);
+    else totals.outMinor = Money.add(totals.outMinor, total);
+    totals.count += Number(g.n);
+  }
+  return totals;
+}
+
+const sameTotals = (a: ImportTotals, b: ImportTotals): boolean =>
+  a.inMinor === b.inMinor && a.outMinor === b.outMinor && a.openingMinor === b.openingMinor && a.count === b.count;
 
 // ── Lectura de archivos ──────────────────────────────────────────────────────────────
 
@@ -1031,7 +1070,7 @@ export function createImportCsvService(deps: CoreDeps): ImportCsvService {
     accountId: Id,
     previewData: ImportPreview,
     opts: { include: number[]; fileName: string; mapping: ColumnMapping },
-  ): Promise<Mutation<{ batchId: Id; imported: number; skipped: number; createdOptions: number }>> {
+  ): Promise<Mutation<ImportResult>> {
     const ctx = await readTx(deps, (tx) => loadCtx(tx, workspaceId, accountId));
     const include = new Set(opts.include);
     const openingTaken = new Set<Id>(ctx.openings.keys());
@@ -1128,8 +1167,13 @@ export function createImportCsvService(deps: CoreDeps): ImportCsvService {
           params: { fileName: opts.fileName, imported, skipped, createdOptions: created.length },
         },
       });
+      const { batchId } = m.value;
+      const check = await readTx(deps, (tx) => batchTotals(tx, batchId)).then(
+        (book): ImportCheck => ({ file: previewData.fileTotals, book, matches: skipped === 0 && sameTotals(previewData.fileTotals, book) }),
+        () => null,
+      );
       return {
-        value: { batchId: m.value.batchId, imported, skipped, createdOptions: created.length },
+        value: { batchId, imported, skipped, createdOptions: created.length, check },
         warnings: m.warnings,
         auditActionId: m.auditActionId,
       };

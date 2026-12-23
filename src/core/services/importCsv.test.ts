@@ -689,6 +689,62 @@ describe('importCsv: confirmación (usa createMany de 2A)', () => {
     expect(await h!.driver.all('SELECT * FROM transactions WHERE batch_id IS NULL ORDER BY id')).toEqual(prior);
   });
 
+  describe('compara lo que suma el archivo con lo que quedó en el libro', () => {
+    const rows = [
+      ['01/06/2026', 'Venta', '1,000.00'],
+      ['02/06/2026', 'Compra', '-300.00'],
+      ['', '', ''],
+      ['03/06/2026', 'Venta', '250.50'],
+    ];
+
+    it('coincide cuando entró todo; las filas vacías no cuentan', async () => {
+      const { imp } = await setup();
+      const p = await imp.preview(S.ws, S.cash, table(['Fecha', 'Concepto', 'Monto'], rows), base({}));
+      const m = await imp.commit(S.ws, S.cash, p, { include: [0, 1, 3], fileName: 'junio.csv', mapping: base({}) });
+      const totals = { inMinor: 125050, outMinor: 30000, openingMinor: 0, count: 3 };
+      expect(m.value.check).toEqual({ file: totals, book: totals, matches: true });
+    });
+
+    it('con una fila omitida no coincide', async () => {
+      const { imp } = await setup();
+      const p = await imp.preview(S.ws, S.cash, table(['Fecha', 'Concepto', 'Monto'], rows), base({}));
+      const m = await imp.commit(S.ws, S.cash, p, { include: [0, 1], fileName: 'junio.csv', mapping: base({}) });
+      expect(m.value.skipped).toBe(1);
+      expect(m.value.check).toMatchObject({ file: { inMinor: 125050 }, book: { inMinor: 100000, count: 2 }, matches: false });
+    });
+
+    it('con una fila ilegible no coincide aunque lo legible sume igual', async () => {
+      const { imp } = await setup();
+      const p = await imp.preview(S.ws, S.cash, table(['Fecha', 'Concepto', 'Monto'], [...rows, ['zz', 'Sin fecha', '80.00']]), base({}));
+      const m = await imp.commit(S.ws, S.cash, p, { include: [0, 1, 3, 4], fileName: 'junio.csv', mapping: base({}) });
+      expect(m.value.check?.file).toEqual(m.value.check?.book);
+      expect(m.value.check?.matches).toBe(false);
+    });
+
+    it('el saldo inicial va en su línea, con su signo', async () => {
+      const { imp } = await setup();
+      const raw = table(['Fecha', 'Concepto', 'Monto'], [
+        ['01/01/2026', 'Saldo anterior', '25,000.00'],
+        ['02/01/2026', 'Venta', '100.00'],
+      ]);
+      const p = await imp.preview(S.ws, S.bank, raw, base({}));
+      expect(p.rows[0]?.status).toBe('opening_suspect');
+      const m = await imp.commit(S.ws, S.bank, p, { include: [0, 1], fileName: 'banco.csv', mapping: base({}) });
+      expect(m.value.check).toMatchObject({ book: { inMinor: 10000, outMinor: 0, openingMinor: 2500000, count: 2 }, matches: true });
+    });
+
+    it('suma el libro de verdad: si algo cambió al escribir, se nota', async () => {
+      const { imp } = await setup();
+      await h!.driver.exec(
+        `CREATE TEMP TRIGGER descuadre AFTER INSERT ON main.transactions WHEN NEW.batch_id IS NOT NULL AND NEW.kind = 'expense'
+         BEGIN UPDATE transactions SET amount_minor = amount_minor + 1 WHERE id = NEW.id; END`,
+      );
+      const p = await imp.preview(S.ws, S.cash, table(['Fecha', 'Concepto', 'Monto'], rows), base({}));
+      const m = await imp.commit(S.ws, S.cash, p, { include: [0, 1, 3], fileName: 'junio.csv', mapping: base({}) });
+      expect(m.value.check).toMatchObject({ file: { outMinor: 30000 }, book: { outMinor: 30001 }, matches: false });
+    });
+  });
+
   it('opciones nuevas se crean una sola vez sin distinguir mayúsculas ni tildes', async () => {
     const { imp } = await setup();
     const raw = table(['Fecha', 'Concepto', 'Monto', 'Categoría'], [
