@@ -820,6 +820,10 @@ button.ui-chip:active:not(:disabled) { border-radius: var(--shape-xs); }
   .ui-row__text { flex: 1 1 0; }
   .ui-row__title, .ui-row__meta { white-space: normal; overflow-wrap: anywhere; }
   .ui-row__trail { order: 1; flex: 1 0 100%; align-items: flex-start; }
+  /* El botón propio de la fila baja a su renglón: al lado aplasta el texto y se sale de la pantalla. */
+  .ui-row:has(> .ui-row__control) { flex-wrap: wrap; }
+  .ui-row:has(> .ui-row__control) > .ui-row__main { flex-basis: 100%; }
+  .ui-row > .ui-row__control { margin-inline-start: auto; padding-block-end: var(--s-2); }
 }
 [data-voided] .ui-row__title { color: var(--c-on-surface-variant); }
 [data-muted] :is(.ui-row__title, .ui-row__icon) { color: var(--c-on-surface-variant); }

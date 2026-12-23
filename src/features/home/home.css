@@ -446,12 +446,6 @@
 /* En la hoja el fondo no es el de la página: la cabecera no se queda pegada ni pinta el suyo. */
 .pend-sheet .ui-listgroup { grid-template-columns: minmax(0, 1fr); }
 .pend-sheet .ui-listgroup__head { position: static; flex-wrap: wrap; background: none; }
-/* Letra al 200 %: el botón y el menú bajan a su renglón, para que el concepto y la cifra se lean. */
-@container page (width < 20rem) {
-  .pend-row .ui-row { flex-wrap: wrap; }
-  .pend-row .ui-row__main { flex-basis: 100%; }
-  .pend-row .ui-row__control { margin-inline-start: auto; padding-block-end: var(--s-2); }
-}
 
 /* Cuentas */
 .home-acc { display: grid; gap: var(--s-2); }
