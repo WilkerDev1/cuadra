@@ -1112,6 +1112,27 @@ describe('backup con los servicios reales', () => {
     expect((await c.audit.forEntity('schedule', quota2.id)).map((e) => e.action)).toEqual(expect.arrayContaining(['create', 'post', 'skip']));
   });
 
+  it('un fijo que fue suscripción y hoy es una transferencia vuelve igual, y también como espacio nuevo', async () => {
+    h = await createTestCuadra();
+    const c = h.cuadra;
+    const { ws, save } = await upcoming(h);
+    const { accountId, toAccountId } = await c.schedules.get(save);
+    const s = (await c.schedules.create({ workspaceId: ws, kind: 'expense', accountId, amountMinor: 30_000, description: 'Nube', rule: { freq: 'month', startDate: '2026-07-01' } })).value;
+    await c.subscriptions.mark(s.id);
+    await c.subscriptions.unmark(s.id);
+    await c.schedules.update(s.id, { kind: 'transfer', toAccountId: toAccountId! });
+    const backup = createBackupService(coreDeps(h));
+    const before = await h.driver.transaction((tx) => dump(tx));
+    const all = await backup.export({ scope: 'all' });
+    const one = await backup.export({ scope: 'workspace', workspaceId: ws });
+    await backup.restoreAll(all.text, { confirm: true });
+    expect(await h.driver.transaction((tx) => dump(tx, { skipRestoreAction: true }))).toEqual(before);
+    const copy = (await backup.importWorkspace(one.text, ws)).value.id;
+    expect((await c.schedules.list(copy)).find((x) => x.description === 'Nube')).toMatchObject({ kind: 'transfer', amountMinor: 30_000 });
+    // Fuera de una restauración la regla sigue en pie.
+    await expect(h.driver.run('INSERT INTO subscriptions (schedule_id, created_at, updated_at) SELECT id, created_at, updated_at FROM schedules WHERE kind = ? AND id NOT IN (SELECT schedule_id FROM subscriptions) LIMIT 1', ['transfer'])).rejects.toThrow('schedule_invalid');
+  });
+
   it('un espacio importado no anota solo, por más días que pasen; al reanudarlo, tampoco lo que cayó en medio', async () => {
     h = await createTestCuadra();
     const c = h.cuadra;

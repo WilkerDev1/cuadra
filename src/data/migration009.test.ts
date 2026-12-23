@@ -1,5 +1,5 @@
-// 009_deshacer_fijo.sql contra SQLite real: un libro de esquema 8 pasa igual, y una fecha registrada solo vuelve a pedirse
-// con su movimiento anulado o si se enlazó a mano.
+// 009_fijos.sql contra SQLite real: un libro de esquema 8 pasa igual, una fecha registrada solo vuelve a pedirse con su
+// movimiento anulado o si se enlazó a mano, y lo que fue suscripción vuelve a entrar al restaurar.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { DomainError } from '../core/errors';
 import type { SqlDriver, SqlValue } from '../core/ports';
@@ -67,5 +67,14 @@ describe('esquema 9', () => {
   it('registrada nunca pasa a omitida', async () => {
     await migrate(db);
     expect(await code("UPDATE schedule_occurrences SET status = 'skipped', transaction_id = NULL WHERE due_date = '2026-02-10'")).toBe('immutable_column');
+  });
+
+  it('solo al restaurar entra como suscripción un fijo que ya no es un gasto', async () => {
+    await migrate(db);
+    await add('schedules', { id: 'g', workspace_id: 'w', kind: 'income', account_id: 'caja', amount_minor: 100, description: 'Sueldo', freq: 'month', days: '[10]', start_date: '2026-01-10', ...stamps });
+    const mark = () => code('INSERT INTO subscriptions (schedule_id, unmarked_at, created_at, updated_at) VALUES (?, ?, ?, ?)', ['g', T, T, T]);
+    expect(await mark()).toBe('schedule_invalid');
+    await add('settings', { scope_id: '', key: 'sys.maintenance', value: '1', updated_at: T });
+    expect(await mark()).toBe('ok');
   });
 });

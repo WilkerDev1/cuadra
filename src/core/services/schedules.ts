@@ -366,7 +366,8 @@ export function debtItems(st: UpcomingState, scheduled: readonly ScheduleAgendaI
   const out: ScheduleAgendaItem[] = [];
   for (const d of st.debts.values()) {
     if (d.settledAt !== null || d.balanceMinor <= 0) continue;
-    const planned = scheduled.filter((it) => it.debtId === d.id);
+    // En pausa no se paga: no cubre nada, y la deuda sigue pidiéndose.
+    const planned = scheduled.filter((it) => it.debtId === d.id && it.reason !== 'paused');
     let used: Minor = 0;
     for (const part of dueParts(st, d)) {
       if (part.date > to) break;
@@ -977,6 +978,9 @@ export function createSchedulesService(deps: CoreDeps): SchedulesService {
           mode: estimate ? 'confirm' : (patch.mode ?? prev.mode),
         };
         await assertSchedule(ctx.tx, ws, next, prev);
+        if (next.kind !== 'expense' && (await ctx.tx.get('SELECT 1 FROM subscriptions WHERE schedule_id = ? AND unmarked_at IS NULL', [id])) !== undefined) {
+          throw new DomainError('schedule_invalid', { field: 'kind' });
+        }
         const changes = diffSchedule(prev, next);
         if (changes.length === 0) return viewOf(ctx.tx, prev);
         const ruleChanged = changes.some((c) => c.path === 'rule');

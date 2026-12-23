@@ -106,6 +106,16 @@ describe('proyección', () => {
     expect((await F().get(ws, { days: 30, accountIds: [cash] })).endMinor).toBe(80_000);
   });
 
+  it('un fijo en pausa no cubre la deuda que paga: sigue contando entera', async () => {
+    const debt = (await h.cuadra.debts.create({ workspaceId: ws, side: 'owe', name: 'Coop', dueDate: '2026-06-10', initial: { amountMinor: 5_000, date: '2026-05-01' } })).value.id;
+    const id = await fixed({ debtId: debt, amountMinor: 5_000, rule: { freq: 'month', startDate: '2026-06-05', endDate: '2026-06-30' } });
+    const items = async () => (await F().get(ws, { days: 30 })).items.map((i) => [i.source, i.amountMinor]);
+    expect(await items()).toEqual([['schedule', 5_000]]);
+    await h.cuadra.schedules.pause(id);
+    expect(await items()).toEqual([['debt', 5_000]]);
+    expect((await F().get(ws, { days: 30 })).endMinor).toBe(95_000);
+  });
+
   it('un fijo con el monto máximo no revienta la proyección ni el resumen del mes', async () => {
     await fixed({ amountMinor: MAX_MINOR, rule: { freq: 'day', startDate: '2026-06-16' } });
     expect((await F().get(ws, { days: 90 })).endMinor).toBe(-MAX_MINOR);
