@@ -53,7 +53,7 @@ export default {
   'common.settings.group.space': 'Este espacio',
   'common.settings.group.carry': 'Traer y guardar',
   'common.settings.group.app': 'La app en este aparato',
-  'common.settings.modules': 'Qué lleva',
+  'common.settings.modules': 'Módulos',
 
   'common.sort.move': 'Mover {name}',
   'common.sort.up': 'Subir',

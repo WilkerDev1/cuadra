@@ -10,7 +10,7 @@ export const feature: FeatureModule = {
     { path: 'bienvenida/plantillas', scope: 'root', titleKey: 'onboarding.templates', lazy: () => import('./routes/Templates') },
     { path: 'ajustes/uso', scope: 'workspace', titleKey: 'onboarding.use.title', presentation: 'sheet', sheetHeight: 'full', behind: 'ajustes/modulos', lazy: () => import('./routes/Use') },
   ],
-  // Se abre desde «Qué lleva», que es donde se decide; buscándola también se llega.
+  // Se abre desde «Módulos», que es donde se decide; buscándola también se llega.
   settingsSections: [{ id: 'use', scope: 'workspace', labelKey: 'onboarding.use.title', wordsKey: 'onboarding.use.words', icon: NotebookPen, to: 'ajustes/uso', order: 25, unlisted: true }],
   homeCards: [{ id: 'setup', titleKey: 'onboarding.setup.title', order: 0, size: 'half', defaultVisible: true, passing: true, lazy: async () => ({ Component: (await import('./components/SetupCard')).SetupCard }) }],
 };

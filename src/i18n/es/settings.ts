@@ -3,7 +3,7 @@ export default {
   'settings.title': 'Ajustes',
   'settings.sec.space': 'Nombre, color y moneda',
   'settings.sec.space.words': 'espacio, negocio, identidad, datos del espacio',
-  'settings.sec.modules.words': 'módulos, funciones, quitar, poner, simplificar, perfil, esconder lo que no uso',
+  'settings.sec.modules.words': 'qué lleva, funciones, quitar, poner, simplificar, perfil, esconder lo que no uso',
   'settings.use.none': 'Sin contestar',
   'settings.use.salary.half_month': '{use}, cobro cada quincena',
   'settings.use.salary.month': '{use}, cobro cada mes',

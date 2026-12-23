@@ -1,4 +1,4 @@
-// Muestra de módulos (solo en desarrollo): pone un sitio de mentira a cada módulo para poder mirar «Qué lleva», su
+// Muestra de módulos (solo en desarrollo): pone un sitio de mentira a cada módulo para poder mirar «Módulos», su
 // buscador y el efecto de los perfiles antes de que existan sus pantallas. Se enciende desde la consola con
 // `localStorage['cuadra.modules-sample'] = '1'` y recargando. Lo que ya tenga su feature de verdad no se repite aquí.
 import { ChartPie, Coffee, HandCoins, LibraryBig, Percent, PiggyBank, ReceiptText, Repeat2 } from 'lucide-react';

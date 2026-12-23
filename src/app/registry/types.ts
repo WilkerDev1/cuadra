@@ -266,7 +266,7 @@ export interface FeatureModule {
   flag?: ModuleId;
   /**
    * Módulos que solo cambian algo por dentro (campos de un formulario, una línea). Pregúntalos con `useModule(id)`. Con
-   * `labelKey`, «Qué lleva» enseña qué campo es: `{ module: 'taxes', labelKey: 'capture.ncf' }`.
+   * `labelKey`, «Módulos» enseña qué campo es: `{ module: 'taxes', labelKey: 'capture.ncf' }`.
    */
   uses?: readonly (ModuleId | ModuleField)[];
 }

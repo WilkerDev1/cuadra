@@ -1,4 +1,4 @@
-// ajustes/modulos, «Qué lleva»: arriba, para qué se usa el espacio (las preguntas del principio) y debajo una fila por módulo. Quitar uno esconde lo suyo y no
+// ajustes/modulos, «Módulos»: arriba, para qué se usa el espacio (las preguntas del principio) y debajo una fila por módulo. Quitar uno esconde lo suyo y no
 // borra nada; por eso no pregunta y se deshace desde el aviso.
 import { useState } from 'react';
 import { useWorkspaceId } from '../../../app/data/hooks';
