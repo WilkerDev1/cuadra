@@ -24,9 +24,8 @@ export interface SettingsMap {
   'capture.systemKeyboard': boolean;
 }
 export interface WorkspaceSettingsMap {
-  'capture.lastKind': 'income' | 'expense';
   'capture.lastAccountId': Id | null;
-  /** Con qué tipo abre Nuevo. `last`: el último que se usó. */
+  /** Con qué tipo abre Nuevo. `last`: el que más se anota últimamente. */
   'capture.kind': 'last' | 'income' | 'expense';
   /** Con qué cuenta abre Nuevo. null: la última que se usó. */
   'capture.accountId': Id | null;
@@ -153,10 +152,6 @@ export const SETTINGS_SPEC: { [K in keyof SettingsMap]: Spec<SettingsMap[K]> } =
 };
 
 export const WORKSPACE_SETTINGS_SPEC: { [K in keyof WorkspaceSettingsMap]: Spec<WorkspaceSettingsMap[K]> } = {
-  'capture.lastKind': {
-    fallback: 'expense',
-    valid: (v): v is WorkspaceSettingsMap['capture.lastKind'] => v === 'income' || v === 'expense',
-  },
   'capture.lastAccountId': { fallback: null, valid: isNullableString },
   'capture.kind': { fallback: 'last', valid: (v): v is WorkspaceSettingsMap['capture.kind'] => v === 'last' || v === 'income' || v === 'expense' },
   'capture.accountId': { fallback: null, valid: isNullableString },

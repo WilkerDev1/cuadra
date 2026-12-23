@@ -12,6 +12,7 @@ import type {
   IsoDate,
   TableName,
   TxFilter,
+  TxKind,
   TxSort,
   ViewRecipe,
   AuditAction,
@@ -68,6 +69,9 @@ export interface TxPage {
   sort?: TxSort;
 }
 
+/** El tipo de la mayoría de lo último anotado; empatado, salida. Así un cobro suelto no cambia con qué se abre mañana. */
+export const usualKind = (recent: readonly TxKind[]): 'income' | 'expense' => (recent.filter((k) => k === 'income').length * 2 > recent.length ? 'income' : 'expense');
+
 export const queryDefs = {
   workspaces: (opts?: { includeArchived?: boolean }) =>
     def(['workspaces.list', undefined, opts?.includeArchived ?? false], ['workspaces', 'accounts', 'transactions'], async (c) => {
@@ -93,12 +97,13 @@ export const queryDefs = {
   fieldDimensions: (ws: Id) => def(['fields.dimensions', ws], ['fields', 'field_options'], (c) => c.fields.dimensions(ws)),
   formSchema: (ws: Id, kind: 'income' | 'expense' | 'transfer') =>
     def(['fields.formSchema', ws, kind], ['fields', 'field_options'], (c) => c.fields.formSchema(ws, kind)),
-  /** Con qué abre Nuevo: lo que el espacio decidió o, si no, lo último que se usó. Y los campos que exige. */
+  /** Con qué abre Nuevo: lo que el espacio decidió o, si no, lo que más se anota. Y los campos que exige. */
   captureDefaults: (ws: Id) =>
-    def(['capture.defaults', ws], ['settings'], async (c) => {
+    def(['capture.defaults', ws], ['settings', 'transactions'], async (c) => {
       const s = await c.settings.allWs(ws);
+      const recent = async () => (await c.queries.listTransactions(ws, { filter: { period: { preset: 'all' }, kinds: ['income', 'expense'] }, sort: { by: 'recorded_at', dir: 'desc' }, limit: 10 })).items;
       return {
-        kind: s['capture.kind'] === 'last' ? s['capture.lastKind'] : s['capture.kind'],
+        kind: s['capture.kind'] === 'last' ? usualKind((await recent()).map((r) => r.kind)) : s['capture.kind'],
         accountIds: [s['capture.accountId'], s['capture.lastAccountId']],
         required: s['capture.required'],
       };
