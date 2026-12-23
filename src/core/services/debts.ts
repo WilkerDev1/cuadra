@@ -6,7 +6,6 @@
 //   - no cuenta si se anuló, si su movimiento está anulado o si le cambiaron el sentido.
 // Así, anular un pago devuelve la deuda sola y restaurarlo la vuelve a bajar.
 import { DomainError } from '../errors';
-import { debtCleared } from '../facts';
 import { MAX_MINOR, Money } from '../money';
 import type { SqlExecutor } from '../ports';
 import { insertSql, parseTaxes, recordValues, selectColumns, type DebtEntryRecord } from '../sql/rows';
@@ -31,7 +30,7 @@ import { assertOpenDates, closedThrough } from '../integrity/period';
 import { cleanName } from './accounts';
 import type { AuditRecordInput } from './audit';
 import { sameContactSql } from './contact-store';
-import { AMOUNT, COUNTS, insertDebtEntries, loadDebtStatus, reopenDebt, requireDebt, warnOverpaid, WITHHELD, type DebtStatus, type NewDebtEntry } from './debt-store';
+import { AMOUNT, COUNTS, insertDebtEntries, loadDebtStatus, noteDebtCleared, reopenDebt, requireDebt, warnOverpaid, WITHHELD, type DebtStatus, type NewDebtEntry } from './debt-store';
 import { localDay } from './schedule-store';
 import { insertMovements } from './transactions';
 import {
@@ -47,7 +46,7 @@ import { requireWorkspace } from './workspaces';
 
 /** Los libros suman con esta misma definición (core/books/facts.ts). */
 export { AMOUNT as DEBT_LINE_AMOUNT, COUNTS as DEBT_LINE_COUNTS } from './debt-store';
-export { insertDebtEntries, loadDebts, loadLedgers, requireDebt, warnOverpaid, type DebtLedger, type DebtStatus, type NewDebtEntry } from './debt-store';
+export { insertDebtEntries, loadDebts, loadLedgers, noteDebtCleared, requireDebt, warnOverpaid, type DebtLedger, type DebtStatus, type NewDebtEntry } from './debt-store';
 
 /** El movimiento que hay detrás de una línea. */
 export interface DebtEntryMovement {
@@ -544,7 +543,7 @@ export function createDebtsService(deps: CoreDeps): DebtsService {
       const after = await requireDebt(ctx.tx, id);
       if (kind === 'payment') warnOverpaid(ctx, after);
       else if (debt.side === 'owed') await warnCreditLimit(ctx, workspaceId, debt.contactId);
-      ctx.fact(debtCleared(after, debt, after));
+      await noteDebtCleared(ctx, after, debt);
       const entry = (await loadEntries(ctx.tx, id)).find((e) => e.id === added.entryId)!;
       return { debt: after, entry, transaction: added.movement };
     });

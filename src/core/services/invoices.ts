@@ -10,7 +10,6 @@
 // - Cuadra no emite comprobantes fiscales: el NCF o e-NCF se pega, y sin él el papel no dice que lo sea.
 import { addDays, diffDays } from '../dates';
 import { DomainError } from '../errors';
-import { debtCleared } from '../facts';
 import { parseVoucher } from '../fiscal/voucher';
 import { invoiceCopy } from '../invoice-copy';
 import { paperOf, type InvoiceDocument, type Issuer } from '../invoice-paper';
@@ -27,7 +26,7 @@ import type { AuditRecordInput } from './audit';
 import { loadContact, sameContactSql } from './contact-store';
 import { profileOn } from './fiscal-profile';
 import { loadSequences, nextVoucher, usualPrefix } from './fiscal-sequences';
-import { insertDebtEntries, loadLedgers, reopenDebt, requireDebt } from './debt-store';
+import { insertDebtEntries, loadLedgers, noteDebtCleared, reopenDebt, requireDebt } from './debt-store';
 import { addEntry, assertDebtCapacity, assertOption, currentOption, debtTotals, insertDebt, openDebtOf, warnCreditLimit } from './debts';
 import { loadInvoices, NOT_BLANK, requireDiscarded, requireInvoice, standingOf, type Standing, type StoredInvoice } from './invoice-store';
 import { readWsSetting } from './settings';
@@ -941,7 +940,7 @@ export function createInvoicesService(deps: CoreDeps): InvoicesService {
         const payment = await takePayment(ctx, ws, i, input, today());
         const after = await requireDebt(ctx.tx, i.debtId!);
         if (after.balanceMinor < 0) ctx.warn({ code: 'debt_overpaid', debtId: after.id, balanceMinor: after.balanceMinor });
-        ctx.fact(debtCleared(after, { balanceMinor: after.balanceMinor + payment.amountMinor, paidMinor: after.paidMinor - payment.amountMinor }, after));
+        await noteDebtCleared(ctx, after, { balanceMinor: after.balanceMinor + payment.amountMinor, paidMinor: after.paidMinor - payment.amountMinor });
         await record(ctx, ws, i, {
           action: 'create', message: 'audit.invoice.collect', accountId: payment.movement?.accountId ?? null, params: { amountMinor: payment.amountMinor, date: payment.date }, changes: payment.changes,
         });

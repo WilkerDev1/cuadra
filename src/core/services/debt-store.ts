@@ -1,7 +1,7 @@
 // Lectura y escritura de deudas que comparten deudas, fijos y la guarda de vínculos (movement-guard.ts). Interno: la
 // interfaz usa el servicio (debts.ts).
 import { DomainError } from '../errors';
-import { invoicePaid } from '../facts';
+import { debtCleared, invoicePaid } from '../facts';
 import { planLinks, settleLedger, type LedgerCharge, type LedgerPayment, type Settlement } from '../invoice-math';
 import { Money } from '../money';
 import type { SqlExecutor } from '../ports';
@@ -9,6 +9,7 @@ import { insertSql, recordValues, selectColumns, type DebtRecord } from '../sql/
 import type { Debt, DebtEntry, DebtSide, DebtSummary, Id, IsoDate, Minor, TaxAmount } from '../types';
 import type { UowCtx } from '../uow';
 import type { AuditRecordInput } from './audit';
+import { loadContact } from './contact-store';
 import { localDay, marks, requireSchedule, skipIdleDates } from './schedule-store';
 
 // Alias fijos en todas las consultas: d = debts, e = debt_entries, t = transactions (LEFT JOIN).
@@ -271,6 +272,14 @@ async function linkPayments(
     ctx.touch('invoice_payments');
   }
   return out;
+}
+
+/** Anota el hecho si con esto quedó en cero. Se nombra a la persona; sin ella, la libreta. */
+export async function noteDebtCleared(ctx: UowCtx, after: DebtSummary, before: Pick<DebtSummary, 'balanceMinor' | 'paidMinor'>): Promise<void> {
+  const fact = debtCleared(after, before, after);
+  if (fact?.fact !== 'debt_cleared') return;
+  const who = after.contactId === null ? null : await loadContact(ctx.tx, after.contactId);
+  ctx.fact(who === null ? fact : { ...fact, name: who.name });
 }
 
 /** Avisa si con lo que se acaba de abonar la deuda quedó por debajo de cero. */

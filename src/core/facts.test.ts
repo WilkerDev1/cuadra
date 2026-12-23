@@ -65,6 +65,13 @@ describe('en los servicios', () => {
     });
   });
 
+  it('al quedar en cero se nombra a la persona, no a su libreta', async () => {
+    const ana = (await h.cuadra.contacts.create({ workspaceId: ws, name: 'Ana' })).value.id;
+    const tab = (await h.cuadra.debts.create({ workspaceId: ws, side: 'owed', contactId: ana, name: 'Ana (fiado)', initial: { amountMinor: 500, date: '2026-06-01' } })).value.id;
+    await h.cuadra.debts.addPayment(tab, { accountId: cash, amountMinor: 500 });
+    expect(last().facts).toEqual([{ fact: 'debt_cleared', debtId: tab, name: 'Ana', side: 'owed' }]);
+  });
+
   it('una deuda se paga al abonar, una vez; pagar de más o borrar un cargo no lo repite', async () => {
     const pay = (amountMinor: number) => h.cuadra.debts.addPayment(debt, { accountId: cash, amountMinor });
     await pay(400);
