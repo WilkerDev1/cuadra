@@ -159,6 +159,18 @@ Obsoletos, con el mismo comportamiento hasta que se migren: `Segmented` → `But
 
 El marco pone margen, ancho y aire arriba y abajo: la página empieza en `PageHeader` y apila grupos con `gap: var(--section-gap)`. No pongas `padding` lateral en la raíz de la página. Las páginas de la raíz (`scope: 'root'`) sí traen su margen: `var(--s-4) var(--gutter)`.
 
+**Antes del primer dato, una fila de controles como mucho.** Quien abre una pantalla viene a ver algo, no sus botones. Cada control tiene su sitio según para qué sirve:
+
+| Para qué | Dónde en el teléfono | Cómo |
+|---|---|---|
+| Hace algo con la pantalla entera: crear, exportar, ordenar | En la barra de arriba, solo con su icono. Dos como mucho | `PageHeader actions` |
+| Lo mismo, pero se usa poco: guardar vista, configurar, duplicar | Dentro de ⋯ | `Menu` en `actions` |
+| Cambia lo que se ve: mes, filtros, alcance | En la página, una sola fila que se desliza y no se parte | `PageHeader tools` o la fila de filtros |
+| Cambia solo una pieza: tipo de gráfico, orden de una lista | En esa pieza, no en la cabecera | |
+| Es la tarea principal de la pantalla y se hace a diario: fiar, cobrar | Con su nombre, al lado de lo que cambia | `Button` |
+
+Un botón que solo sirve cuando algo cambió («Guardar») sale cuando cambia. `node scripts/tour.mjs` avisa de la pantalla que se pasa: más de una fila, más del 15 % del alto o un grupo partido en dos.
+
 **Lista.** `PageHeader` → filtros en una fila que se desliza → totales si los hay → `ListGroup` por día o `List`. Tocar abre el detalle; deslizar o ⋯ da las acciones. Más de cien filas, virtualiza y pasa `place`.
 
 **Detalle.** Ruta `sheet` y `Detail`, igual para un movimiento, una persona, una factura o una deuda: qué es, cifra (`AmountText size="l"`), nombre, fecha, dos o tres acciones y ⋯, datos, relacionado, historial. Los campos vacíos no se enseñan. Un dato que lleva a algún sitio es un enlace en toda la fila (`href`). `Related` recibe los datos hechos y sabe a dónde va cada cosa (`app/registry/entities`); lo que todavía no tiene pantalla se enseña sin enlace.

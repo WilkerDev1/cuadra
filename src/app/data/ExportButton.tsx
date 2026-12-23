@@ -1,9 +1,9 @@
 import { Download, FileDown, FileSpreadsheet, Printer, Share2, type LucideIcon } from 'lucide-react';
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import type { Sheet } from '../../core';
 import { useT } from '../../i18n';
-import { Menu, SplitButton, type ButtonSize } from '../../ui';
+import { ActionsInBar, Menu, SplitButton, type ButtonSize } from '../../ui';
 import { useUiStore } from '../state/uiStore';
 import { canShareFile, fileStem, saveFileOrWarn, shareFile } from './download';
 import { errorMessage } from './errorMessage';
@@ -47,7 +47,7 @@ export interface ExportButtonProps {
   source: ExportSource;
   variant?: 'filled' | 'secondary';
   size?: ButtonSize;
-  /** Un solo icono que abre todas las formas: para la línea del título en estrecho. */
+  /** Un solo icono que abre todas las formas: para la línea del título en estrecho. En la barra del teléfono, siempre. */
   bare?: boolean;
   /** Nada que exportar todavía. */
   disabled?: boolean;
@@ -61,6 +61,7 @@ export function ExportButton({ source, variant = 'secondary', size = 'md', bare 
   const last = useUiStore((s) => s.exportAs);
   const setLast = useUiStore((s) => s.setExportAs);
   const pushToast = useUiStore((s) => s.pushToast);
+  const inBar = useContext(ActionsInBar);
   const [busy, setBusy] = useState(false);
   // Cuenta de impresiones: cada toque monta un papel nuevo aunque el navegador no avise de que terminó el anterior.
   const [printing, setPrinting] = useState(0);
@@ -101,7 +102,7 @@ export function ExportButton({ source, variant = 'secondary', size = 'md', bare 
   const item = (f: ExportFormat) => ({ id: f, label: t(`export.${f}`), icon: ICON[f], onSelect: () => void run(f) });
   return (
     <>
-      {bare ? (
+      {bare || inBar ? (
         <Menu label={t('export.menu')} icon={Download} items={[main, ...rest].map((f) => ({ ...item(f), label: t(`export.${f}Label`), disabled: busy || disabled }))} {...(className === undefined ? {} : { className })} />
       ) : (
         <SplitButton
