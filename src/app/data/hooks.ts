@@ -4,6 +4,7 @@
 import {
   keepPreviousData,
   useInfiniteQuery,
+  usePrefetchQuery,
   type UseInfiniteQueryResult,
   type InfiniteData,
   type UseQueryResult,
@@ -84,10 +85,16 @@ export function useSpaceProfile(id?: Id): SpaceProfile {
   return useMemo(() => data ?? (known === undefined ? DEFAULT_PROFILE : { ...DEFAULT_PROFILE, ...known }), [data, known]);
 }
 
-/** Guarda el perfil leído para la próxima vez. Lo llama el marco, una vez por espacio. */
+/**
+ * Guarda el perfil leído para la próxima vez. Lo llama el marco, una vez por espacio. Se pide al pintar el marco, antes que
+ * nada de la pantalla: la primera vez que se abre un espacio no espera detrás de las cifras.
+ */
 export function useRememberProfile(wsId: Id): void {
   const remember = useUiStore((s) => s.rememberProfile);
-  const { data } = useCuadraQuery(queryDefs.spaceProfile(wsId));
+  const cuadra = useCuadra();
+  const def = queryDefs.spaceProfile(wsId);
+  usePrefetchQuery({ queryKey: def.key, queryFn: () => def.fn(cuadra), meta: { tables: def.tables } });
+  const { data } = useCuadraQuery(def);
   useEffect(() => {
     if (data !== undefined) remember(wsId, data);
   }, [wsId, data, remember]);

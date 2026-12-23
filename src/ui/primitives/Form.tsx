@@ -347,6 +347,8 @@ export interface DateFieldProps {
   today: string;
   /** Ofrece chips Hoy/Ayer encima del campo nativo. */
   quick?: boolean;
+  /** `ok`: aquí lo normal es una fecha por venir (un próximo cobro) y no se avisa. */
+  future?: 'warn' | 'ok';
   id?: string;
   min?: string | undefined;
   max?: string | undefined;
@@ -361,11 +363,11 @@ function shiftIso(iso: string, days: number): string {
 }
 
 /** Fecha nativa `<input type="date">` con atajos Hoy/Ayer y aviso de fecha futura. */
-export function DateField({ value, onChange, today, quick = true, id, min, max, invalid, 'aria-describedby': describedBy }: DateFieldProps) {
+export function DateField({ value, onChange, today, quick = true, future: ahead = 'warn', id, min, max, invalid, 'aria-describedby': describedBy }: DateFieldProps) {
   const t = useT();
   const control = useControlProps(id, describedBy, invalid);
   const yesterday = shiftIso(today, -1);
-  const future = value > today;
+  const future = ahead === 'warn' && value > today;
   return (
     <div className="ui-datefield">
       {quick ? (
