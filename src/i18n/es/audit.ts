@@ -131,6 +131,10 @@ export default {
   'audit.goal.close': 'Se cerró el apartado «{name}»',
   'audit.goal.reopen': 'Se reabrió el apartado «{name}»',
 
+  'audit.attachment.add': '{count, plural, one {Se adjuntó «{name}» al n.º {seq}: {description}} other {Se adjuntaron # archivos al n.º {seq}: {description}}}',
+  'audit.attachment.remove': 'Se quitó «{name}» del n.º {seq}: {description}',
+  'audit.attachment.restore': 'Se recuperó «{name}» en el n.º {seq}: {description}',
+
   // ── Ajustes ──
   'audit.settings': 'Se cambiaron los ajustes',
 } as const;

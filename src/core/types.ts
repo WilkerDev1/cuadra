@@ -499,6 +499,8 @@ export type IntegrityProblem =
   | { code: 'movement_missing'; transactionId: Id } // tiene sello y ya no está en el libro
   | { code: 'seq_gap'; accountId: Id; seq: number } // falta un número de la cuenta
   | { code: 'count_changed'; cashCountId: Id } // un arqueo ya no dice lo que se anotó, o falta
+  | { code: 'attachment_changed'; attachmentId: Id; transactionId: Id } // la foto no es la que se guardó, o su ficha no es la del historial
+  | { code: 'attachment_missing'; attachmentId: Id } // el historial la nombra y ya no está
   | { code: 'closing_drift'; closingId: Id; throughDate: IsoDate } // lo cerrado ya no suma lo que sumaba
   | { code: 'code_orphan'; verificationCode: string }; // un código emitido apunta a un punto de la cadena que ya no es ese
 
@@ -507,6 +509,8 @@ export interface IntegrityReport {
   checkedAt: Timestamp;
   actions: number;
   movements: number;
+  /** Fotos y PDF comprobados, también los quitados. */
+  attachments: number;
   /** Desde cuándo cubre la cadena (los datos previos se sellaron ese día). */
   since: Timestamp | null;
   head: { pos: number; hash: string } | null;
