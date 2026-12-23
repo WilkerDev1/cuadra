@@ -3,7 +3,7 @@ import { Outlet, useLocation, useMatches } from 'react-router';
 import { useWorkspaces } from '../data/hooks';
 import { useSettingsSections } from '../registry/hooks';
 import { resolveTo } from '../registry/links';
-import type { RouteHandle } from '../router';
+import type { RouteHandle } from '../registry/types';
 import { useBreakpoint } from '../state/breakpoint';
 import { useUiStore } from '../state/uiStore';
 import { useRailOpen } from './AppShell';
@@ -22,14 +22,15 @@ import './shell.css';
 export function RootShell() {
   const main = useRef<HTMLElement>(null);
   const matches = useMatches();
-  const { pathname } = useLocation();
+  const page = useLocation();
+  const { pathname } = page;
   const handle = matches.at(-1)?.handle as RouteHandle | undefined;
   const settings = useSettingsSections('root');
   const last = useUiStore((s) => s.lastWorkspaceId);
   const spaces = useWorkspaces();
   const open = useRailOpen(useBreakpoint());
   const wsId = settings.some((s) => resolveTo('root', s.to, undefined) === pathname) && spaces.data?.some((w) => w.id === last) === true ? last : null;
-  useRouteEffects(main, { enabled: true, titleKey: handle?.titleKey });
+  useRouteEffects(main, { page, covered: false, titleKey: handle?.titleKey });
   return (
     <div className={wsId === null ? 'shell shell--root' : 'shell shell--root shell--nav'} data-rail={open ? 'open' : 'closed'}>
       <SkipLink target={main} />

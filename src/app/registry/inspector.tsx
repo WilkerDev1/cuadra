@@ -9,7 +9,7 @@
 //       <TransactionDetail id={selected} />
 //     </InspectorPanel>
 //   )}
-import { X } from 'lucide-react';
+import { ArrowLeft, X } from 'lucide-react';
 import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useT } from '../../i18n';
@@ -33,6 +33,10 @@ export interface InspectorPanelProps {
   title: ReactNode;
   /** Se llama al pedir cierre (×, Esc en hoja, tocar fuera). El que lo monta debe dejar de renderizarlo. */
   onClose: () => void;
+  /** Un paso atrás dentro del panel: enseña ‹ en la cabecera, y el gesto o el botón Atrás vienen aquí. */
+  onBack?: () => void;
+  /** Cambia cuando el mismo panel pasa a enseñar otra cosa (de una ficha a otra). */
+  step?: string;
   /** Cambios sin guardar: cerrar pide confirmación. */
   dirty?: boolean;
   /** Altura de la hoja inferior en móvil. Por defecto `tall`. */
@@ -43,7 +47,7 @@ export interface InspectorPanelProps {
 }
 
 /** Contenido del inspector: portal al panel fijo si hay sitio; hoja en caso contrario. */
-export function InspectorPanel({ title, onClose, dirty = false, height = 'tall', headerAction, footer, children }: InspectorPanelProps) {
+export function InspectorPanel({ title, onClose, onBack, step, dirty = false, height = 'tall', headerAction, footer, children }: InspectorPanelProps) {
   const { mode, target, claim } = useContext(InspectorContext);
   const inspector = mode === 'inspector' && target !== null;
 
@@ -60,6 +64,8 @@ export function InspectorPanel({ title, onClose, dirty = false, height = 'tall',
         variant="auto"
         height={height}
         dirty={dirty}
+        {...(onBack === undefined ? {} : { onBack })}
+        {...(step === undefined ? {} : { step })}
         {...(headerAction === undefined ? {} : { headerAction })}
         {...(footer === undefined ? {} : { footer })}
       >
@@ -68,18 +74,19 @@ export function InspectorPanel({ title, onClose, dirty = false, height = 'tall',
     );
   }
   return createPortal(
-    <InspectorFrame title={title} onClose={onClose} dirty={dirty} headerAction={headerAction} footer={footer}>
+    <InspectorFrame title={title} onClose={onClose} {...(onBack === undefined ? {} : { onBack })} dirty={dirty} headerAction={headerAction} footer={footer}>
       {children}
     </InspectorFrame>,
     target,
   );
 }
 
-function InspectorFrame({ title, onClose, dirty, headerAction, footer, children }: InspectorPanelProps) {
+function InspectorFrame({ title, onClose, onBack, dirty, headerAction, footer, children }: InspectorPanelProps) {
   const t = useT();
   const titleId = useId();
   const titleRef = useRef<HTMLHeadingElement>(null);
-  const [confirming, setConfirming] = useState(false);
+  /** Lo que se pidió con cambios sin guardar, a la espera de la respuesta. */
+  const [pending, setPending] = useState<(() => void) | null>(null);
   const panel = useRef<HTMLElement>(null);
   // La fila tocada se convierte en el panel.
   useLayoutEffect(() => void morphTo(panel.current), []);
@@ -96,9 +103,9 @@ function InspectorFrame({ title, onClose, dirty, headerAction, footer, children 
     };
   }, []);
 
-  const request = () => {
-    if (dirty === true) setConfirming(true);
-    else onClose();
+  const request = (leave: () => void) => {
+    if (dirty === true) setPending(() => leave);
+    else leave();
   };
   return (
     <section
@@ -106,29 +113,30 @@ function InspectorFrame({ title, onClose, dirty, headerAction, footer, children 
       className="inspector__panel"
       aria-labelledby={titleId}
       onKeyDown={(e) => {
-        if (e.key === 'Escape' && !e.defaultPrevented) request();
+        if (e.key === 'Escape' && !e.defaultPrevented) request(onClose);
       }}
     >
       <header className="inspector__bar">
+        {onBack === undefined ? null : <IconButton label={t('ui.back')} icon={ArrowLeft} onClick={() => request(onBack)} />}
         <h2 id={titleId} ref={titleRef} tabIndex={-1} className="inspector__title">
           {title}
         </h2>
         {headerAction}
-        <IconButton label={t('common.inspector.close')} icon={X} onClick={request} />
+        <IconButton label={t('common.inspector.close')} icon={X} onClick={() => request(onClose)} />
       </header>
       <div className="inspector__body">{children}</div>
       {footer === undefined ? null : <footer className="inspector__footer">{footer}</footer>}
       <Dialog
-        open={confirming}
+        open={pending !== null}
         variant="destructive"
         title={t('ui.unsaved.title')}
         description={t('ui.unsaved.body')}
         confirmLabel={t('ui.unsaved.discard')}
         cancelLabel={t('ui.unsaved.keep')}
-        onClose={() => setConfirming(false)}
+        onClose={() => setPending(null)}
         onConfirm={() => {
-          setConfirming(false);
-          onClose();
+          setPending(null);
+          pending?.();
         }}
       />
     </section>

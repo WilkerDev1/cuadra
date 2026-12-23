@@ -269,10 +269,21 @@
   animation: ui-fade-in var(--motion-effects) both;
 }
 .inspector__bar { flex: none; display: flex; align-items: center; gap: var(--s-2); min-block-size: 4rem; padding-inline: var(--s-5) var(--s-2); }
+.inspector__bar:has(> .ui-iconbtn:first-child) { padding-inline-start: var(--s-2); }
 .inspector__title { flex: 1; min-inline-size: 0; font: var(--type-title-lg); }
 .inspector__title:focus, .ui-sheet__title:focus-visible { outline: none; }
 .inspector__body { flex: 1; min-block-size: 0; overflow: auto; padding: 0 var(--s-4) var(--s-4); }
 .inspector__footer { flex: none; padding: var(--s-3) var(--s-4); }
+
+/* De ficha en ficha solo se mueve el contenido: entra por la derecha al avanzar y por la izquierda al volver. */
+.sheet-step { --step: 0; }
+.sheet-step[data-way="forward"] { --step: 1; }
+.sheet-step[data-way="back"] { --step: -1; }
+.sheet-step:not([data-way="none"]) { animation: ui-fade-in var(--motion-effects) both; }
+@media (prefers-reduced-motion: no-preference) {
+  .sheet-step:not([data-way="none"]) { animation: ui-fade-in var(--motion-effects) both, sheet-step var(--motion-spatial) both; }
+}
+@keyframes sheet-step { from { translate: calc(var(--step) * var(--s-10)) 0; } }
 
 /* ───────────────────────── Búsqueda ───────────────────────── */
 .palette {

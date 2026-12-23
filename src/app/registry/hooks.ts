@@ -16,7 +16,7 @@ import {
   splitBottomBar,
   type Destination,
 } from './select';
-import type { FeatureModule, FeatureRoute, HomeCardDef, LockScreenDef, NavEntry, QuickAction, Scope, SettingsSectionDef } from './types';
+import type { FeatureModule, HomeCardDef, LockScreenDef, NavEntry, QuickAction, Scope, SettingsSectionDef } from './types';
 
 // El registro es estático (se resuelve en tiempo de compilación con import.meta.glob); lo único que cambia de un espacio a
 // otro es qué módulos lleva. Una lista por combinación, siempre la misma entre renders.
@@ -102,9 +102,4 @@ const belongsTo = (cardId: string, module: ModuleId): boolean =>
 /** La pantalla de bloqueo registrada por la feature de autenticación, o `null` si nadie la registró. */
 export function useLockScreenDef(): LockScreenDef | null {
   return memo('lock', () => selectLockScreen(features));
-}
-
-/** La ruta índice del espacio (`home`), o `null`. El shell la pinta detrás de una hoja abierta por enlace directo. */
-export function useWorkspaceIndexRoute(): FeatureRoute | null {
-  return memo('ws-index', () => features.flatMap((f) => f.routes ?? []).find((r) => r.scope === 'workspace' && r.path === '') ?? null);
 }
