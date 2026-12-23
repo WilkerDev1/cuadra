@@ -5,6 +5,7 @@ import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
 import { useMoneyParse, useTransaction, useWorkspaceId } from '../../../app/data/hooks';
 import { errorMessage } from '../../../app/data/errorMessage';
 import { useT } from '../../../i18n';
+import { getLocale } from '../../../i18n/format';
 import { DateField, Dialog, Field, Input, Segmented, Select } from '../../../ui';
 import { parseOpening, TYPE_ORDER } from '../logic/accounts';
 
@@ -152,11 +153,12 @@ function OpeningDialog({ account, currency, onClose }: { account: AccountWithBal
   useEffect(() => {
     const tx = existing.data;
     if (tx === undefined || loaded) return;
-    setAmount(Money.toDecimalString(tx.amountMinor, currency.minorDigits));
+    // Con los separadores del formato regional: es el mismo con el que se vuelve a leer al guardar.
+    setAmount(Money.format(tx.amountMinor, { locale: getLocale(), currency, display: 'none' }));
     setDirection(tx.direction);
     setDate(tx.date);
     setLoaded(true);
-  }, [existing.data, loaded, currency.minorDigits]);
+  }, [existing.data, loaded, currency]);
 
   const save = useCuadraMutation(
     (c, input: { amountMinor: number; direction: Direction; date: string }) => c.transactions.setOpening(account.id, input),

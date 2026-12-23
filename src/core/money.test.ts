@@ -218,3 +218,13 @@ describe('Money decimal canónico', () => {
     }
   });
 });
+
+describe('coma y punto confundidos', () => {
+  it('«0,500» no son quinientos: un grupo de miles nunca empieza por cero', () => {
+    expect(Money.parse('0,500', { locale: 'es-DO', currency: DOP })).toEqual({ ok: false, error: 'not_a_number' });
+    expect(Money.parse('0.500', { locale: 'es-ES', currency: EUR })).toEqual({ ok: false, error: 'not_a_number' });
+    expect(Money.parse('0,50', { locale: 'es-DO', currency: DOP })).toEqual({ ok: true, value: 50 });
+    // Con decimales a la vista no hay duda: ceros de relleno.
+    expect(Money.parse('001,234.50', { locale: 'es-DO', currency: DOP })).toEqual({ ok: true, value: 123450 });
+  });
+});

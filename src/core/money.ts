@@ -168,6 +168,8 @@ function parseUnsigned(input: string, opts: MoneyParseOptions): Result<Unsigned,
     const groups = intPart.split(group);
     const [first = '', ...rest] = groups;
     if (!/^[0-9]{1,3}$/.test(first) || rest.some((g) => !/^[0-9]{3}$/.test(g))) return err('not_a_number');
+    // «0,500» es un decimal escrito con el separador del otro formato, no quinientos: mejor preguntar que inventar.
+    if (decimalCount === 0 && /^0+$/.test(first)) return err('not_a_number');
     intPart = groups.join('');
   }
   if (intPart === '' && fracPart === '') return err('not_a_number');
