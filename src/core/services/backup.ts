@@ -521,18 +521,39 @@ async function readTables(tx: SqlExecutor, scope: BackupScope): Promise<BackupFi
   for (const table of BACKUP_TABLES) {
     const columns = [...COLUMNS[table]];
     const { where, params } = scopeFilter(table, scope);
+    if (table === 'attachment_blobs') {
+      tables[table] = { columns, rows: await readBlobs(tx, where, params) };
+      continue;
+    }
     const rows = await tx.all(`SELECT ${columns.join(', ')} FROM ${table} ${where} ORDER BY ${ORDER_BY[table]}`, params);
     tables[table] = {
       columns,
-      rows: rows.map((r) =>
-        columns.map((c) => {
-          const v = r[c] ?? null;
-          return v instanceof Uint8Array ? bytesToBase64(v) : v;
-        }),
-      ),
+      rows: rows.map((r) => columns.map((c) => r[c] ?? null)),
     };
   }
   return tables;
+}
+
+/** Los adjuntos, de uno en uno: pedirlos juntos cruzaría todas las fotos del libro de golpe entre el worker y la página. */
+async function readBlobs(tx: SqlExecutor, where: string, params: SqlValue[]): Promise<SqlValue[][]> {
+  const keys = await tx.all<{ sha256: string }>(`SELECT sha256 FROM attachment_blobs ${where} ORDER BY sha256`, params);
+  const rows: SqlValue[][] = [];
+  for (const { sha256 } of keys) {
+    const blob = await tx.get<{ bytes: Uint8Array }>('SELECT bytes FROM attachment_blobs WHERE sha256 = ?', [sha256]);
+    rows.push([sha256, bytesToBase64(blob!.bytes)]);
+  }
+  return rows;
+}
+
+/** Lo que ocupa un texto en UTF-8, sin hacer otra copia: con fotos son cientos de megas. */
+function utf8Length(text: string): number {
+  let total = text.length;
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    // Las dos mitades de un par sustituto suman cuatro bytes: dos cada una.
+    if (c > 0x7f) total += c > 0x7ff && (c < 0xd800 || c > 0xdfff) ? 2 : 1;
+  }
+  return total;
 }
 
 function col(t: { columns: string[] }, name: string): number {
@@ -1061,7 +1082,7 @@ export function createBackupService(deps: CoreDeps, options: BackupServiceOption
       file,
       json,
       text,
-      bytes: new TextEncoder().encode(text).length,
+      bytes: utf8Length(text),
       encrypted: password !== undefined,
       verified: true,
       suggestedName: `${base}-${deps.clock.today()}.cuadra.json`,

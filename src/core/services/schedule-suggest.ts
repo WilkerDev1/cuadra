@@ -162,9 +162,10 @@ export async function groupsSince(tx: SqlExecutor, workspaceId: Id, from: IsoDat
   // Lo muy frecuente se descarta en SQL: un libro de 100.000 movimientos no viaja entero a JS.
   const rows = await tx.all<{ account_id: string; kind: string; description: string; seen: string }>(
     `SELECT t.account_id, t.kind, MAX(t.description) AS description,
-       json_group_array(json_array(t.id, t.date, ${receiptMinorSql('t')}, t.description)) AS seen
-     FROM transactions t
-     WHERE t.workspace_id = ? AND t.date BETWEEN ? AND ? AND t.status = 'active' AND t.kind IN ('income', 'expense') AND ${receiptHeadSql('t')}
+       json_group_array(json_array(t.id, t.date, CASE WHEN g.group_id IS NULL THEN t.amount_minor ELSE ${receiptMinorSql('t')} END, t.description)) AS seen
+     FROM transactions t LEFT JOIN transaction_groups g ON g.transaction_id = t.id
+     WHERE t.workspace_id = ? AND t.date BETWEEN ? AND ? AND t.status = 'active' AND t.kind IN ('income', 'expense')
+       AND (g.group_id IS NULL OR ${receiptHeadSql('t')})
        AND NOT EXISTS (SELECT 1 FROM schedule_occurrences o WHERE o.transaction_id = t.id)
      GROUP BY t.account_id, t.kind, t.description HAVING COUNT(*) <= ${maxTimes}`,
     [workspaceId, from, today],
