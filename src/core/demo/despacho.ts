@@ -285,9 +285,9 @@ export function planDespacho(opts: PlanOptions): DemoPlan {
     const at = addDays(it.date, rng.int(1, 6));
     if (i % 2 === 0) b.step({ t: 'edit', at, ref: it.ref as string, patch: { values: { ncf: ncf('B01', 8000 + i) }, notes: 'NCF recibido después del cobro' } });
     else {
-      // Descuento por pronto pago y, días después, el NCF de la nota de crédito.
+      // Descuento por pronto pago. El cobro conserva su comprobante: un B04 en dinero que entra sería la nota de un proveedor.
       b.step({ t: 'edit', at, ref: it.ref as string, patch: { amountMinor: Money.sub(it.amountMinor, rd(500)), notes: 'Descuento por pronto pago' } });
-      b.step({ t: 'edit', at: addDays(at, 2), ref: it.ref as string, patch: { values: { ncf: ncf('B04', 100 + i) }, notes: 'Descuento por pronto pago (nota de crédito B04)' } });
+      b.step({ t: 'edit', at: addDays(at, 2), ref: it.ref as string, patch: { notes: 'Descuento por pronto pago, aprobado por el cliente' } });
     }
   });
   // Un cobro que se puso en el mes equivocado: se anula y luego se restaura cuando se aclara.
