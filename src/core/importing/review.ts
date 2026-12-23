@@ -95,6 +95,12 @@ function calm(r: ImportPreviewRow, issues: readonly ImportIssue[]): ImportPrevie
   return { ...r, issues: left, status: r.status === 'warning' && left.length === 0 ? 'ok' : r.status };
 }
 
+/** Una categoría de gasto no vale para una entrada. */
+function fits(fields: readonly Field[], fieldId: Id, v: FieldValue, kind: 'income' | 'expense'): boolean {
+  const applies = v.type === 'list' ? fields.find((f) => f.id === fieldId)?.options.find((o) => o.id === v.optionId)?.appliesTo : undefined;
+  return applies === undefined || applies === 'both' || applies === (kind === 'income' ? 'in' : 'out');
+}
+
 function changed(r: ImportPreviewRow, change: RowChange, fields: readonly Field[]): ImportPreviewRow {
   if (r.draft === null) return r;
   if ('date' in change) return calm({ ...r, draft: { ...r.draft, date: change.date } }, ['date_from_above', 'date_assumed', 'far_date']);
@@ -105,18 +111,15 @@ function changed(r: ImportPreviewRow, change: RowChange, fields: readonly Field[
       const turned = change.kind === r.draft.kind ? {} : { transfer: { fromAccountId: toAccountId, toAccountId: fromAccountId }, draft: { ...r.draft, kind: change.kind } };
       return calm({ ...r, ...turned }, ['unclear_kind']);
     }
-    const side = change.kind === 'income' ? 'in' : 'out';
-    // Una categoría de gasto no vale para una entrada: lo propuesto que ya no encaja se va; lo que dice el archivo, no.
-    const fits = (id: Id, v: FieldValue) => {
-      const applies = v.type === 'list' ? fields.find((f) => f.id === id)?.options.find((o) => o.id === v.optionId)?.appliesTo : undefined;
-      return applies === undefined || applies === 'both' || applies === side;
-    };
+    // Lo propuesto que ya no encaja se va; lo que dice el archivo, no.
     const filled = r.filled && r.draft.kind !== change.kind
-      ? { ...r.filled, taxIds: null, values: Object.fromEntries(Object.entries(r.filled.values).filter(([id, v]) => v.source === 'said' || fits(id, v.value))) }
+      ? { ...r.filled, taxIds: null, values: Object.fromEntries(Object.entries(r.filled.values).filter(([id, v]) => v.source === 'said' || fits(fields, id, v.value, change.kind))) }
       : r.filled;
     return calm({ ...r, draft: { ...r.draft, kind: change.kind }, ...(filled === undefined ? {} : { filled }) }, ['unclear_kind']);
   }
   const { fieldId, value } = change;
+  // Repetido sobre otra lectura, puede tocar una fila que ahora es del otro lado.
+  if (value !== null && !fits(fields, fieldId, value, r.draft.kind === 'income' ? 'income' : 'expense')) return r;
   const values = without(r.draft.values ?? {}, fieldId);
   const filled = r.filled ? { ...r.filled, values: without(r.filled.values, fieldId) } : r.filled;
   return {

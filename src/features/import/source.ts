@@ -3,8 +3,8 @@
 import { filledSheets, readWorkbook, type WorkbookSheet } from '../../app/data/workbook';
 import { MAX_BACKUP_BYTES } from '../../app/data/backupFile';
 import {
-  DomainError, isComplete, isDomainError, rowTotals, statementTable,
-  type ColumnMapping, type Cuadra, type Currency, type Field, type Id, type ImportIssue, type ImportPreview, type ImportPreviewRow, type PaceOptions, type RawTable, type SkippedRow,
+  DomainError, isComplete, isDomainError, normalizeSearch, rowTotals, statementTable,
+  type Account, type ColumnMapping, type Cuadra, type Currency, type Field, type Id, type ImportIssue, type ImportPreview, type ImportPreviewRow, type PaceOptions, type RawTable, type SkippedRow,
 } from '../../core';
 import type { Reading } from './logic';
 
@@ -38,8 +38,11 @@ export type Source =
       leftOut: readonly LeftOut[];
       /** Líneas ilegibles de las que el lector no guardó el texto. */
       unlisted: number;
-      /** Las filas que ya están en una conciliación terminada de la cuenta. */
-      reconciled: ReadonlySet<number>;
+      /**
+       * Solo en un archivo del banco, que se lee según la cuenta (lo conciliado, el signo de una tarjeta): las filas ya
+       * conciliadas. null: se lee igual en cualquiera.
+       */
+      reconciled: ReadonlySet<number> | null;
     }
   | { kind: 'text'; name: string; text: string };
 
@@ -53,6 +56,9 @@ export type ReadResult =
 export interface ReadContext {
   cuadra: Cuadra;
   accountId: Id;
+  accounts: ReadonlyArray<Pick<Account, 'id' | 'name' | 'archivedAt'>>;
+  /** Lo que la persona ya dijo: qué cuenta de aquí es cada una del archivo. */
+  accountMap?: Record<string, Id> | undefined;
   fields: readonly Field[];
   currency: Currency;
 }
@@ -78,7 +84,7 @@ function tableOf(ctx: ReadContext, raw: RawTable, over: TableOver): ReadResult {
   const { importCsv } = ctx.cuadra;
   const suggested = importCsv.suggestMapping(raw, [...ctx.fields]);
   const statement = over.statement ?? importCsv.looksLikeStatement(raw, suggested, [...ctx.fields], ctx.currency);
-  return { ok: true, source: { kind: 'table', name: over.name, raw, sheets: over.sheets ?? [], sheet: over.sheet ?? null, file: over.file, statement, suggested, leftOut, unlisted: over.unlisted ?? 0, reconciled: over.reconciled ?? new Set() } };
+  return { ok: true, source: { kind: 'table', name: over.name, raw, sheets: over.sheets ?? [], sheet: over.sheet ?? null, file: over.file, statement, suggested, leftOut, unlisted: over.unlisted ?? 0, reconciled: over.reconciled ?? null } };
 }
 
 /** La hoja pedida o la primera que se entiende: un libro suele empezar por una portada o un resumen. */
@@ -122,9 +128,17 @@ async function readBank(ctx: ReadContext, file: File, bytes: Uint8Array): Promis
   // La moneda se compara aquí y lo conciliado se mira fila a fila: una cuenta en dólares o ya conciliada no echa abajo
   // las demás.
   const input = { accountId: ctx.accountId, source: { kind: 'bytes' as const, bytes }, ignoreCurrency: true, listReconciled: true };
-  const first = await ctx.cuadra.reconciliation.preview({ ...input, index: 0 });
-  const tables = [first, ...(await Promise.all(first.accounts.slice(1).map((_, i) => ctx.cuadra.reconciliation.preview({ ...input, index: i + 1 }))))];
-  const many = tables.length > 1;
+  let first = await ctx.cuadra.reconciliation.preview({ ...input, index: 0 });
+  const many = first.accounts.length > 1;
+  const nameOf = (i: number) => first.accounts[i]?.name ?? first.accounts[i]?.number ?? String(i + 1);
+  // Con varias cuentas, cada una se lee como la de aquí que va a ser: el signo de la tarjeta elegida no es el de las otras.
+  const said = new Map(Object.entries(ctx.accountMap ?? {}).map(([name, id]) => [normalizeSearch(name), id]));
+  const targetOf = (i: number) => {
+    const name = normalizeSearch(nameOf(i));
+    return said.get(name) ?? ctx.accounts.find((a) => a.archivedAt === null && normalizeSearch(a.name) === name)?.id ?? ctx.accountId;
+  };
+  if (many && targetOf(0) !== ctx.accountId) first = await ctx.cuadra.reconciliation.preview({ ...input, accountId: targetOf(0), index: 0 });
+  const tables = [first, ...(await Promise.all(first.accounts.slice(1).map((_, i) => ctx.cuadra.reconciliation.preview({ ...input, accountId: targetOf(i + 1), index: i + 1 }))))];
   const { code, minorDigits } = ctx.currency;
   const foreign = tables.map((p) => {
     const currency = p.accounts[p.index]?.currency;
@@ -139,8 +153,7 @@ async function readBank(ctx: ReadContext, file: File, bytes: Uint8Array): Promis
   let unlisted = 0;
   const reconciled = new Set<number>();
   tables.forEach((p, i) => {
-    const account = p.accounts[p.index];
-    const name = many ? [account?.name ?? account?.number ?? String(p.index + 1)] : [];
+    const name = many ? [nameOf(p.index)] : [];
     // Todas en su sitio, también las conciliadas: así una fila es la misma se lea con la cuenta que se lea.
     const all = [...p.lines];
     for (const { at, line } of p.reconciled) all.splice(at, 0, line);
@@ -162,7 +175,7 @@ export async function previewOf(cuadra: Cuadra, workspaceId: Id, accountId: Id, 
   const preview = await cuadra.importCsv.preview(workspaceId, accountId, source.raw, mapping!, pace);
   // Lo conciliado se lee con lo demás, para saber qué movimiento es el de cada una, y después se queda fuera.
   const rows = preview.rows.map((r): ImportPreviewRow =>
-    source.reconciled.has(r.index) ? { ...r, status: 'ignored', skipByDefault: true, opening: null, transfer: null, issues: [RECONCILED], pendingOptions: [], filled: null, match: null } : r,
+    source.reconciled?.has(r.index) === true ? { ...r, status: 'ignored', skipByDefault: true, opening: null, transfer: null, issues: [RECONCILED], pendingOptions: [], filled: null, match: null } : r,
   );
   const left = source.leftOut.map(({ issue, raw }, i): ImportPreviewRow => ({
     index: rows.length + i, status: 'error', skipByDefault: true, draft: null, opening: null, transfer: null, issues: [issue], pendingOptions: [], duplicateOf: null, filled: null, match: null, raw,
@@ -178,6 +191,10 @@ export function bring(cuadra: Cuadra, workspaceId: Id, reading: Reading, opts: P
     include: [...include], fill: [...include], fileName: source.name, ...(mapping === null ? {} : { mapping }), ...opts,
   });
 }
+
+/** La misma fuente, leída para la cuenta de `ctx`: lo del banco se abre otra vez. */
+export const reread = (ctx: ReadContext, source: Source): Promise<ReadResult> =>
+  source.kind === 'table' && source.reconciled !== null ? readFile(ctx, source.file!) : Promise.resolve({ ok: true, source });
 
 async function readBook(ctx: ReadContext, file: File): Promise<ReadResult | null> {
   const kind = await ctx.cuadra.reviews.kindOf(file).catch(() => 'unknown' as const);

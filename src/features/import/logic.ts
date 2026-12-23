@@ -100,9 +100,26 @@ export interface Reading {
 
 const replay = (base: ImportPreview, log: readonly Decision[], fields: readonly Field[]): Review => log.reduce((r, d) => decide(r, d, fields), startReview(base));
 
+/** Un archivo del banco abierto otra vez para otra cuenta es el mismo: sus filas siguen en su sitio. */
+const sameSource = (a: Source, b: Source): boolean => a === b || (a.kind === 'table' && b.kind === 'table' && a.reconciled !== null && a.file === b.file);
+
+/**
+ * Lo que sigue valiendo tras releer. Lo puesto a mano se queda; un «está bien» no, si la fila cambió de lado o de
+ * parecido, y un «traer» o «no traer», si ya no es la misma pregunta de repetidos.
+ */
+function carried(was: Reading, base: ImportPreview): readonly Decision[] {
+  const before = new Map(was.base.rows.map((r) => [r.index, r]));
+  const now = new Map(base.rows.map((r) => [r.index, r]));
+  return was.log.map((d) => {
+    if (d.do === 'change') return d;
+    const rows = d.rows.filter((i) => before.get(i)?.duplicateOf?.transactionId === now.get(i)?.duplicateOf?.transactionId && (d.do === 'include' || before.get(i)?.draft?.kind === now.get(i)?.draft?.kind));
+    return rows.length === d.rows.length ? d : { ...d, rows };
+  });
+}
+
 /** Releer lo mismo (otra cuenta, otras columnas) conserva lo corregido, fila por fila; otra cosa empieza de cero. */
 export function readingOf(was: Reading | null, read: Omit<Reading, 'log' | 'review'>, fields: readonly Field[]): Reading {
-  const log = was?.source === read.source ? was.log : [];
+  const log = was !== null && sameSource(was.source, read.source) ? carried(was, read.base) : [];
   return { ...read, log, review: replay(read.base, log, fields) };
 }
 

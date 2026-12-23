@@ -5,11 +5,11 @@ import { mkdtemp, readFile as readDisk, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { sheetsToXlsxBlob } from '../../app/data/sheets';
-import { reportToSheets, transactionsToSheet, type ColumnMapping, type Decision, type ImportPreview, type ImportPreviewRow } from '../../core';
+import { reportToSheets, transactionsToSheet, type AccountWithBalance, type ColumnMapping, type Decision, type ImportPreview, type ImportPreviewRow } from '../../core';
 import { createTestCuadra, type TestCuadra } from '../../test/harness';
 import { feature } from './index';
-import { assignTarget, byDay, decided, mappingFromTargets, optionsOf, readingOf, shownCell, targetsFromMapping, undone, type Target } from './logic';
-import { bring, MAX_IMPORT_ROWS, pickSheet, previewOf, readFile, readText, type ReadContext, type Source } from './source';
+import { assignTarget, byDay, decided, mappingFromTargets, optionsOf, readingOf, shownCell, targetsFromMapping, undone, type Reading, type Target } from './logic';
+import { bring, MAX_IMPORT_ROWS, pickSheet, previewOf, readFile, readText, reread, type ReadContext, type Source } from './source';
 
 describe('qué es cada columna', () => {
   it('un destino está en una sola columna, y el monto suelta a Entra y Sale', () => {
@@ -69,6 +69,14 @@ describe('lo que se está revisando', () => {
     expect(state(undone(r, [change], []))).toEqual({ kinds: ['expense', 'expense'], include: [1] });
   });
 
+  it('un «está bien» no vale si al releer la fila ya no es la que se miró', () => {
+    const doubtful = rows.map((r) => ({ ...r, status: 'warning' as const, issues: ['unclear_kind' as const] }));
+    const was = decided(readingOf(null, { ...read, base: { rows: doubtful } as unknown as ImportPreview }, []), [{ do: 'settle', rows: [0, 1], issues: ['unclear_kind'] }], []);
+    const turned = doubtful.map((r) => (r.index === 0 ? { ...r, draft: { ...r.draft!, kind: 'income' as const } } : r));
+    const again = readingOf(was, { ...read, accountId: 'tarjeta', base: { rows: turned } as unknown as ImportPreview }, []);
+    expect(again.review.rows.map((r) => r.issues)).toEqual([['unclear_kind'], []]);
+  });
+
   it.each([
     ['otra cuenta u otras columnas del mismo archivo conservan lo corregido', source, { kinds: ['income', 'income'], include: [1] }],
     ['otro archivo u otra hoja empiezan de cero', { ...source }, { kinds: ['expense', 'expense'], include: [0, 1] }],
@@ -92,12 +100,13 @@ describe('reconocer lo que llega', () => {
   let h: TestCuadra;
   let ctx: ReadContext;
   let dir: string;
+  let accounts: AccountWithBalance[];
   beforeEach(async () => {
     h = await createTestCuadra();
     dir = await mkdtemp(join(tmpdir(), 'cuadra-origen-'));
     const ws = (await h.cuadra.templates.apply('negocio', { name: 'Prueba' })).value;
-    const [account] = await h.cuadra.accounts.list(ws.id);
-    ctx = { cuadra: h.cuadra, accountId: account!.id, fields: await h.cuadra.fields.list(ws.id), currency: { code: 'DOP', minorDigits: 2 } };
+    accounts = await h.cuadra.accounts.list(ws.id);
+    ctx = { cuadra: h.cuadra, accountId: accounts[0]!.id, accounts, fields: await h.cuadra.fields.list(ws.id), currency: { code: 'DOP', minorDigits: 2 } };
   });
   afterEach(async () => {
     await h.driver.close();
@@ -105,10 +114,10 @@ describe('reconocer lo que llega', () => {
   });
   const file = (name: string, content: string | Uint8Array<ArrayBuffer>, type = '') => new File([content], name, { type });
   /** El estado de una cuenta dentro de un OFX: [monto, concepto] por línea. */
-  const statement = (currency: string, id: string, lines: Array<[string, string]>) =>
+  const statement = (currency: string, id: string, lines: Array<[string, string]>, balance = '-100.00') =>
     `<STMTTRNRS><STMTRS><CURDEF>${currency}<BANKACCTFROM><ACCTID>${id}</BANKACCTFROM><BANKTRANLIST>${lines
       .map(([amount, name], i) => `<STMTTRN><DTPOSTED>2026060${i + 1}<TRNAMT>${amount}<FITID>${id}-${i}<NAME>${name}</STMTTRN>`)
-      .join('')}</BANKTRANLIST><LEDGERBAL><BALAMT>-100.00<DTASOF>20260610</LEDGERBAL></STMTRS></STMTTRNRS>`;
+      .join('')}</BANKTRANLIST><LEDGERBAL><BALAMT>${balance}<DTASOF>20260610</LEDGERBAL></STMTRS></STMTTRNRS>`;
   const ofx = (...parts: string[]) => `OFXHEADER:100\nDATA:OFXSGML\n\n<OFX><BANKMSGSRSV1>${parts.join('')}</BANKMSGSRSV1></OFX>`;
   const tableOf = async (name: string, content: string) => {
     const result = await readFile(ctx, file(name, content));
@@ -183,6 +192,86 @@ describe('reconocer lo que llega', () => {
     await reconcile(ofx(statement('DOP', '1', [['-100.00', 'SUPER']])), -10_000);
     const { rows } = await open(ofx(statement('DOP', '1', [['-100.00', 'SUPER']]), statement('DOP', '2', [['-40.00', 'HOTEL']])));
     expect(rows.map(([name, issues]) => [name, issues])).toEqual([['SUPER', 'reconciled'], ['HOTEL', 'unknown_account']]);
+  });
+
+  describe('cambiar de cuenta deja lo mismo que haberla elegido antes de abrir', () => {
+    const account = (type: string) => accounts.find((a) => a.type === type)!.id;
+    const read = async (content: string, accountId: string, accountMap?: Record<string, string>, name = 'banco.ofx') => {
+      const result = await readFile({ ...ctx, accountId, accountMap }, file(name, content));
+      if (!result.ok || result.source.kind !== 'table') throw new Error('no se leyó como tabla');
+      const { source } = result;
+      const mapping = mappingOf(source, accountMap);
+      const base = await previewOf(ctx.cuadra, await workspaceId(), accountId, source, mapping);
+      return readingOf(null, { source, mapping, accountId, base }, ctx.fields);
+    };
+    /** Lo que hace la pantalla al elegir otra. */
+    const choose = async (was: Reading, accountId: string) => {
+      const again = await reread({ ...ctx, accountId, accountMap: was.mapping!.accountMap }, was.source);
+      if (!again.ok) throw new Error('no se volvió a leer');
+      const base = await previewOf(ctx.cuadra, await workspaceId(), accountId, again.source, was.mapping);
+      return readingOf(was, { source: again.source, mapping: was.mapping, accountId, base }, ctx.fields);
+    };
+    const view = (r: Reading) => r.review.rows.map((x) => [x.draft?.description ?? x.raw[1], x.draft?.kind, x.draft?.date, x.draft?.accountId, x.issues.join(), r.review.include.has(x.index)]);
+    const kinds = (r: Reading) => r.review.rows.map((x) => x.draft?.kind);
+    /** Un banco que escribe en positivo lo que se compra con la tarjeta, y en negativo lo que se le abona. */
+    const card = () => ofx(statement('DOP', '9', [['100.00', 'SUPER'], ['50.00', 'FARMACIA'], ['-150.00', 'ABONO']], '150.00'));
+
+    it.each([['bank', 'card', ['income', 'income', 'expense'], ['expense', 'expense', 'income']], ['card', 'bank', ['expense', 'expense', 'income'], ['income', 'income', 'expense']]] as const)(
+      'de %s a %s se rehace el signo',
+      async (from, to, before, after) => {
+        const was = await read(card(), account(from));
+        expect(kinds(was)).toEqual(before);
+        const now = await choose(was, account(to));
+        expect(kinds(now)).toEqual(after);
+        expect(view(now)).toEqual(view(await read(card(), account(to))));
+      },
+    );
+
+    it('lo conciliado es lo de la cuenta elegida', async () => {
+      await reconcile(ofx(statement('DOP', '1', [['-100.00', 'SUPER']])), -10_000);
+      const content = ofx(statement('DOP', '1', [['-100.00', 'SUPER'], ['-10.00', 'PAN']]));
+      const was = await read(content, ctx.accountId);
+      expect(was.review.rows.map((r) => r.issues.join())).toEqual(['reconciled', '']);
+      const now = await choose(was, account('bank'));
+      expect(now.review.include.size).toBe(2);
+      expect(view(now)).toEqual(view(await read(content, account('bank'))));
+      expect(view(await choose(now, ctx.accountId))).toEqual(view(was));
+    });
+
+    it('lo corregido a mano sigue en su fila, salvo lo que ya no le vale', async () => {
+      const category = ctx.fields.find((f) => f.role === 'category')!;
+      const income = category.options.find((o) => o.active && o.appliesTo === 'in')!;
+      let was = await read(card(), account('bank'));
+      was = decided(
+        was,
+        [
+          { do: 'change', rows: [0], change: { fieldId: category.id, value: { type: 'list', optionId: income.id } } },
+          { do: 'include', rows: [1], on: false },
+          { do: 'change', rows: [2], change: { date: '2026-06-09' } },
+        ],
+        ctx.fields,
+      );
+      const now = await choose(was, account('card'));
+      // Una categoría de entradas no se le pone a lo que ahora es una salida.
+      expect(now.review.rows[0]!.draft!.values?.[category.id]).toBeUndefined();
+      expect([...now.review.include]).toEqual([0, 2]);
+      expect(now.review.rows[2]!.draft).toMatchObject({ kind: 'income', date: '2026-06-09', accountId: account('card') });
+      // Y al volver, vuelve.
+      expect((await choose(now, account('bank'))).review.rows[0]!.draft!.values?.[category.id]).toEqual({ type: 'list', optionId: income.id });
+    });
+
+    it('una cuenta del archivo en otra moneda sigue fuera se elija la que se elija', async () => {
+      const content = ofx(statement('DOP', '1', [['-100.00', 'SUPER']]), statement('USD', '2', [['-40.00', 'HOTEL MIAMI']]));
+      const was = await read(content, ctx.accountId, { '1': ctx.accountId });
+      const now = await choose(was, account('card'));
+      expect(now.review.rows.map((r) => [r.draft?.kind, r.issues.join(), now.review.include.has(r.index)])).toEqual([['expense', '', true], [undefined, 'foreign_currency', false]]);
+    });
+
+    it('con varias cuentas en el archivo, cada una se lee como la cuenta que es, no como la elegida', async () => {
+      const content = ofx(statement('DOP', '1', [['-100.00', 'SUPER']], '500.00'), statement('DOP', '2', [['-40.00', 'PAN']], '300.00'));
+      const map = { '1': account('bank'), '2': ctx.accountId };
+      expect(kinds(await read(content, account('card'), map))).toEqual(['expense', 'expense']);
+    });
   });
 
   it('un extracto en otra moneda no entra con las mismas cifras', async () => {

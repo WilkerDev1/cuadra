@@ -15,7 +15,7 @@ import { TaskFrame, useTask } from '../../../app/registry/task';
 import { useBreakpoint } from '../../../app/state/breakpoint';
 import { leaveFile, takeFile } from '../../../app/state/openedFile';
 import { clearSharedText, peekSharedText } from '../../../app/state/sharedText';
-import { doubtsOf, isDomainError, rowTotals, type AccountWithBalance, type Currency, type Decision, type DomainError, type Field as SpaceField, type Id } from '../../../core';
+import { doubtsOf, isDomainError, rowTotals, type AccountWithBalance, type ColumnMapping, type Currency, type Decision, type DomainError, type Field as SpaceField, type Id } from '../../../core';
 import { useT } from '../../../i18n';
 import { formatDate, getLocale } from '../../../i18n/format';
 import { Banner, Button, Chip, EmptyState, Field, IconButton, InOut, Progress, Select, Sheet, Skeleton } from '../../../ui';
@@ -26,7 +26,7 @@ import { Outcome, type Brought } from '../components/Outcome';
 import { Rows } from '../components/Rows';
 import { RowSheet } from '../components/RowSheet';
 import { mappingFromTargets, optionsOf, outOf, targetsFromMapping, type MapOptions, type Reading, type Showing, type Target } from '../logic';
-import { bring, pickSheet, readFile, readText, type ReadContext, type ReadFailure, type ReadResult, type Source } from '../source';
+import { bring, pickSheet, readFile, readText, reread, type ReadContext, type ReadFailure, type ReadResult, type Source } from '../source';
 import { useReview } from '../useReview';
 import '../import.css';
 
@@ -88,7 +88,7 @@ function Bring({ accounts, fields, currency }: { accounts: readonly AccountWithB
   // Una lista compartida que aún no se ha leído: recargar en «Revisar» se queda en «Revisar».
   const task = useTask(['archivo', 'revisar'] as const, { reachable: (s) => s === 'archivo' || open !== null || (!received.current && peekSharedText() !== null) });
 
-  const ctx: ReadContext = { cuadra, accountId: account, fields, currency };
+  const ctx: ReadContext = { cuadra, accountId: account, accounts, fields, currency };
   const mapped = useMemo(() => mappingFromTargets(open?.targets ?? [], open?.options ?? optionsOf({})), [open]);
   const { setDirty } = sheet;
   const dirty = brought === null && (open !== null || text.trim() !== '');
@@ -186,15 +186,28 @@ function Bring({ accounts, fields, currency }: { accounts: readonly AccountWithB
     [],
   );
 
+  /** Vuelve a leer lo abierto para esa cuenta. Cancelar o fallar deja todo como estaba. */
+  const readFor = async (was: Reading, mapping: ColumnMapping | null, id: Id): Promise<boolean> => {
+    const turn = ++latest.current;
+    const again = await reread({ ...ctx, accountId: id, accountMap: mapping?.accountMap }, was.source);
+    if (turn !== latest.current) return false;
+    if (!again.ok) {
+      if ('reason' in again) warn(typeof again.reason === 'string' ? new Error(t(`import.file.${again.reason}`)) : again.reason);
+      return false;
+    }
+    if ((await review.read(again.source, mapping, id)) !== 'done' || turn !== latest.current) return false;
+    setOpen((now) => now && { ...now, source: again.source });
+    return true;
+  };
   const chooseAccount = async (id: Id) => {
-    // Cancelar o fallar deja la cuenta como estaba, la de las filas que se ven.
-    if (reading !== null && (await review.read(reading.source, reading.mapping, id)) !== 'done') return;
+    // La que se enseña es la de las filas que se ven.
+    if (reading !== null && !(await readFor(reading, reading.mapping, id))) return;
     setAccountId(id);
   };
   const nameAccount = (name: string, id: Id) => {
     if (reading?.mapping == null) return;
     edited.current = true;
-    void review.read(reading.source, { ...reading.mapping, accountMap: { ...reading.mapping.accountMap, [name]: id } }, account);
+    void readFor(reading, { ...reading.mapping, accountMap: { ...reading.mapping.accountMap, [name]: id } }, account);
   };
   const setColumns = (targets: Target[], options: MapOptions) => setOpen((was) => was && { ...was, targets, options });
   const readColumns = () => {
@@ -217,6 +230,8 @@ function Bring({ accounts, fields, currency }: { accounts: readonly AccountWithB
 
   const commit = async () => {
     if (reading === null) return;
+    // Lo que se estuviera releyendo para otra cuenta ya no cuenta: cortaría lo que se está guardando.
+    latest.current += 1;
     const { review: { rows, include } } = reading;
     const out = await review.run('save', (pace) => bring(cuadra, ws, reading, { taxes: withTaxes && taxes, ...pace }));
     if (out === null) return;
