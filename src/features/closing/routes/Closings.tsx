@@ -15,7 +15,7 @@ import { useDestinations } from '../../../app/registry/hooks';
 import { hrefOf, resolveTo } from '../../../app/registry/links';
 import { useGo } from '../../../app/registry/navigation';
 import { useToday } from '../../../app/state/day';
-import { useT } from '../../../i18n';
+import { hasKey, useT } from '../../../i18n';
 import { formatDate, formatPeriod, getLocale } from '../../../i18n/format';
 import { AmountText, Banner, Button, Card, DateField, DEFAULT_CURRENCY, Dialog, DoneMark, EmptyState, Field, Input, List, ListItem, PageHeader, Skeleton } from '../../../ui';
 import { isMonthEnd, stepHref, stepNames } from '../logic';
@@ -86,6 +86,13 @@ function useStepText() {
   };
 }
 
+/** Lo mismo para la nota del cierre, donde no hay un título delante que diga de qué se habla. */
+function useNotedText() {
+  const t = useT();
+  const textOf = useStepText();
+  return (s: CloseStep): string => (hasKey(`closing.noted.${s.key}`) && stepNames(s).length === 0 ? t(`closing.noted.${s.key}`, { n: s.count }) : textOf(s));
+}
+
 function Now({ review, bounds, onDate, onClosed }: { review: MonthClose; bounds: { min: IsoDate | null; max: IsoDate }; onDate: (d: IsoDate) => void; onClosed: (c: PeriodClosing) => void }) {
   const t = useT();
   const ws = useWorkspaceId();
@@ -94,6 +101,7 @@ function Now({ review, bounds, onDate, onClosed }: { review: MonthClose; bounds:
   const currency = useWorkspace().data?.currency ?? DEFAULT_CURRENCY;
   const nameOf = useClosingName();
   const textOf = useStepText();
+  const notedOf = useNotedText();
   const destinations = useDestinations();
   const landingOf: Landing = (id) => {
     const d = destinations.find((x) => x.id === id);
@@ -104,7 +112,7 @@ function Now({ review, bounds, onDate, onClosed }: { review: MonthClose; bounds:
   const name = nameOf(review.throughDate);
   const pending = review.steps.filter((s) => !s.done);
   // Lo que quedaba por hacer se escribe en el cierre: quien lo lea después sabe con qué se cerró.
-  const note = pending.length === 0 ? '' : t('closing.note', { list: pending.map(textOf).join('; ') });
+  const note = pending.length === 0 ? '' : t('closing.note', { list: pending.map(notedOf).join('; ') });
   const close = useCuadraMutation((c, _: undefined) => c.closings.close(ws, { throughDate: review.throughDate, note }));
   return (
     <section className="cls-now" aria-labelledby="cls-month">
@@ -223,9 +231,18 @@ function Past({ closings, latest, onReopened }: { closings: readonly PeriodClosi
             key={c.id}
             title={<span className="cls-name">{nameOf(c.throughDate)}</span>}
             name={nameOf(c.throughDate)}
-            meta={c.reopenedAt !== null ? t('closing.reopenedMeta', { reason: c.reopenReason ?? '' }) : [t('closing.closedAt', { date: formatDate(c.closedAt.slice(0, 10)) }), c.note].filter((x) => x !== '').join(' · ')}
+            meta={
+              c.reopenedAt !== null ? (
+                t('closing.reopenedMeta', { reason: c.reopenReason ?? '' })
+              ) : (
+                <span className="cls-meta">
+                  <span>{t('closing.closedAt', { date: formatDate(c.closedAt.slice(0, 10)) })}</span>
+                  {c.code === null ? null : <span className="cls-meta__code">{formatCode(c.code)}</span>}
+                  {c.note === '' ? null : <span>{c.note}</span>}
+                </span>
+              )
+            }
             muted={c.reopenedAt !== null}
-            {...(c.code === null ? {} : { trailingMeta: formatCode(c.code) })}
             {...(c.id === latest
               ? {
                   control: (
