@@ -109,6 +109,8 @@ export function Component() {
   const base = useMemo(() => normalizeState(view === null ? DEFAULT_STATE : fromRecipe(view.recipe), dims.data).state, [view, dims.data]);
   const { state, missingFields } = normalizeState(mergeState(base, patch), dims.data);
   const dirty = view !== null && !sameState(state, base);
+  // Sin vista abierta, «Guardar» solo sale cuando algo se cambió; en el ⋯ está siempre.
+  const unsaved = view === null && !sameState(state, base);
   const fieldMissing = missingFields.length > 0 || (view?.warnings ?? []).some((w) => w.code === 'field_missing');
 
   // Funcional: dos cambios seguidos (Agrupar por y luego Medida antes de que la URL vuelva a pintar) se suman en vez
@@ -341,19 +343,25 @@ export function Component() {
     },
   };
 
-  // En el teléfono, con una vista abierta no caben los cuatro botones en la fila: «Vistas» pasa al menú.
-  const viewsInMenu = compact && view !== null;
+  const saveNew = () => setNameDialog({ mode: 'save', name: '', error: null });
+  // En el teléfono la barra lleva dos iconos, exportar y ⋯: «Vistas» y guardar van dentro.
   const menuItems: MenuItem[] = [
-    ...(viewsInMenu ? [{ id: 'views', label: t('insights.views.title'), icon: Bookmark, onSelect: () => setViewsOpen(true) }] : []),
+    ...(compact ? [{ id: 'views', label: t('insights.views.title'), icon: Bookmark, onSelect: () => setViewsOpen(true) }] : []),
     ...(view === null
-      ? []
+      ? [{ id: 'save', label: t('insights.views.saveTitle'), icon: Save, onSelect: saveNew }]
       : [
-          { id: 'saveAs', label: t('insights.views.saveAs'), icon: Bookmark, onSelect: () => setNameDialog({ mode: 'save', name: '', error: null }) },
+          { id: 'saveAs', label: t('insights.views.saveAs'), icon: Save, onSelect: saveNew },
           { id: 'rename', label: t('insights.views.rename'), icon: Pencil, onSelect: () => setNameDialog({ mode: 'rename', name: view.name, error: null }) },
           { id: 'duplicate', label: t('insights.views.duplicate'), icon: Copy, onSelect: () => void duplicate() },
           { id: 'remove', label: t('insights.views.remove'), icon: Trash2, tone: 'danger' as const, onSelect: () => setRemoveOpen(true) },
         ]),
   ];
+  const exportAndMore = (
+    <>
+      <ExportButton source={source} bare={!wide} disabled={result === undefined || empty} />
+      <Menu label={t('insights.views.actions')} items={menuItems} />
+    </>
+  );
 
   const measurePick = (fullWidth = false) => (
     <Segmented
@@ -533,24 +541,25 @@ export function Component() {
       <PageHeader
         title={title}
         actions={
-          <div className="ins-actions">
-            {viewsInMenu ? null : (
+          compact ? (
+            exportAndMore
+          ) : (
+            <div className="ins-actions">
               <Button variant="secondary" icon={Bookmark} className="ins-views-btn" onClick={() => setViewsOpen(true)}>
                 {t('insights.views.title')}
               </Button>
-            )}
-            <ExportButton source={source} bare={!wide} disabled={result === undefined || empty} />
-            {menuItems.length === 0 ? null : <Menu label={t('insights.views.actions')} items={menuItems} />}
-            {view === null ? (
-              <Button variant="secondary" icon={Save} onClick={() => setNameDialog({ mode: 'save', name: '', error: null })}>
-                {t('insights.views.save')}
-              </Button>
-            ) : dirty ? (
-              <Button variant="primary" icon={Save} loading={busy} onClick={() => void saveChanges()}>
-                {t('insights.views.saveChanges')}
-              </Button>
-            ) : null}
-          </div>
+              {exportAndMore}
+              {unsaved ? (
+                <Button variant="secondary" icon={Save} onClick={saveNew}>
+                  {t('insights.views.save')}
+                </Button>
+              ) : dirty ? (
+                <Button variant="primary" icon={Save} loading={busy} onClick={() => void saveChanges()}>
+                  {t('insights.views.saveChanges')}
+                </Button>
+              ) : null}
+            </div>
+          )
         }
       />
 
@@ -574,6 +583,11 @@ export function Component() {
         <div className="ins-main">
           <section className="ins-controls" aria-label={t('insights.title')}>
             <div className="ins-controls__row ins-controls__row--one">
+              {compact && dirty ? (
+                <Chip icon={Save} onClick={() => void saveChanges()} disabled={busy}>
+                  {t('insights.views.saveChanges')}
+                </Chip>
+              ) : null}
               <PeriodPicker value={state.period} onChange={(period) => update({ period })} today={today} presets={SUMMARY_PRESETS} />
               {compact ? null : compareChip}
               <Chip icon={SlidersHorizontal} aria-haspopup="dialog" onClick={() => setFiltersOpen(true)}>
@@ -590,7 +604,7 @@ export function Component() {
                   {compareWhy}
                 </>
               )}
-              {dirty ? <span className="ins-dirty">{t('insights.views.modified')}</span> : null}
+              {!compact && dirty ? <span className="ins-dirty">{t('insights.views.modified')}</span> : null}
             </div>
             {active.length > 0 ? (
               <div className="ins-controls__filters">
