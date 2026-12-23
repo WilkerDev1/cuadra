@@ -1748,7 +1748,7 @@ Los fijos salen de la misma agenda que Por venir, así que las dos pantallas dic
 - La tarjeta de Inicio (`cards/Attention.tsx`) enseña las tres primeras, el número de la insignia y el acceso a la hoja. Sin nada pendiente no está; si se vacía delante de la persona, lo dice. Sale también en un libro sin movimientos.
 - La fila (`components/PendingRow.tsx`) abre donde se resuelve. Un fijo de una sola fecha se anota con «Pagado» o «Cobrado» sin salir; con monto estimado, pregunta antes cuánto fue. En la hoja, su menú pospone, y en un fijo omite esa fecha.
 - Una verificación fallida se ve además en una banda en todas las pantallas del espacio (`app/shell/IntegrityBanner.tsx`), menos donde la hoja o la tarjeta ya la dicen.
-- Lo que la tarjeta ya dice, «Lo que viene» no lo repite (`toldIn`).
+- Con la tarjeta puesta, «Lo que viene» empieza hoy: lo atrasado es de Pendientes, así que lo pospuesto no vuelve por ahí. Lo de hoy en adelante que la tarjeta ya dice tampoco se repite (`toldIn`).
 - Contestar a una fecha (anotar, anotar varias, omitir o dar por hecha con lo ya anotado) vive solo en `app/data/answers.ts`, con su «Deshacer»; Por venir y Pendientes usan lo mismo, y el monto de un fijo sale de `app/data/FixedAmount.tsx`.
 
 **Posponer.** Quita el asunto de la lista, de las insignias y de los avisos hasta su día, como mucho una semana. Vive en los ajustes del espacio (`attention.snoozed`; el del respaldo, en los de la instalación), no en el historial: no cambia el libro. El cierre no lo mira, porque el mes se cierra con lo que hay. Una verificación fallida no se pospone.

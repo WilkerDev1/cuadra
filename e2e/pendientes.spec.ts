@@ -39,6 +39,10 @@ test('de Inicio a la hoja: posponer quita la fila y baja el número; deshacer la
   await go(page, `/e/${ws}`);
   await expect(card.getByRole('heading')).not.toHaveText(before, { useInnerText: true });
   await expect(card.getByText(/Cobrar a Julio/)).toHaveCount(0);
+  // Pospuesto no es «lo que viene»: lo atrasado no vuelve a salir por la tarjeta de al lado.
+  const coming = page.getByRole('region', { name: 'Lo que viene' });
+  await expect(coming.getByRole('listitem').or(coming.getByRole('link'))).not.toHaveCount(0);
+  await expect(coming.getByText(/Julio, el del taller/)).toHaveCount(0);
 });
 
 test('lo del día se anota de una vez con los montos a la vista, y otro espacio se abre desde aquí', async ({ page, colmado: ws, mobile }) => {
