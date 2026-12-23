@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
+import { matchPath } from 'react-router';
 import type { AttentionItem, AttentionKind } from '../../core';
 import { hasKey } from '../../i18n';
+import { features } from '../registry/collect';
 import { attentionBadges, attentionLines, postable, waitingLines, type Landing } from './attention';
 import { movementsHref } from './txFilterUrl';
+import { toldIn } from './useAttentionLines';
 
 const TODAY = '2026-12-21';
 let n = 0;
@@ -21,7 +24,52 @@ const duplicate = (id: string, patch: Partial<AttentionItem> = {}) =>
 const filing = (obligation: string, patch: Partial<AttentionItem> = {}) =>
   item('filing_due', { destination: 'analysis', urgency: 'soon', date: '2026-12-28', facts: { obligation, period: '2026-11', confirmed: 1 }, ...patch });
 
+const paths = features.flatMap((f) => f.routes ?? []).filter((r) => r.scope === 'workspace').map((r) => `/e/:wsId/${r.path}`);
+const registered = (href: string) => paths.some((path) => matchPath(path, href.split('?')[0]!) !== null);
+
 describe('cada asunto, en una línea que se lee y se abre', () => {
+  it('con una sola cosa abre esa cosa, o donde se resuelve: lo decide lo que es, no a qué apunta', () => {
+    const account = { type: 'account', id: 'a' } as const;
+    const cases = [
+      [item('cash_uncounted', { ref: account, facts: { name: 'Caja' } }), '/e/w/cuentas/a/contar'],
+      [item('account_unreconciled', { ref: account, facts: { name: 'Banco' } }), '/e/w/cuentas/a'],
+      [item('card_due', { destination: 'upcoming', ref: account, date: TODAY, facts: { name: 'Visa' } }), '/e/w/cuentas/a'],
+      [item('goal_over_balance', { destination: 'upcoming', ref: account, facts: { name: 'Caja' } }), '/e/w/por-venir/apartados'],
+      [item('invoice_overdue', { destination: 'people', date: TODAY, ref: { type: 'invoice', id: 'i' }, facts: { name: 'Ana', number: 12 } }), '/e/w/facturas/i'],
+      [debt('owed', 'd'), '/e/w/deudas/d'],
+      [batch('b'), '/e/w/lotes/b'],
+      [fixed('Luz', TODAY), `/e/w/por-venir/fijos/Luz?fecha=${TODAY}`],
+    ] as const;
+    for (const [it, href] of cases) {
+      const found = lines([it])[0]!.href;
+      expect(registered(found), found).toBe(true);
+      if (it.kind !== 'schedule_due') expect(found, it.kind).toBe(href);
+    }
+  });
+
+  it('con muchas facturas, deudas o cuentas con apartados de más, la lista ya filtrada', () => {
+    const five = (kind: AttentionKind, patch: Partial<AttentionItem>) => lines([1, 2, 3, 4, 5].map(() => item(kind, patch)))[0]!;
+    const found = [
+      five('invoice_overdue', { destination: 'people', date: TODAY, facts: { number: 1, name: 'x' } }),
+      five('debt_due', { destination: 'people', date: TODAY, facts: { side: 'owed', name: 'x' } }),
+      five('goal_over_balance', { destination: 'upcoming' }),
+      five('card_due', { destination: 'upcoming', date: TODAY }),
+    ];
+    expect(found.map((l) => [l.title, l.href])).toEqual([
+      ['5 facturas vencidas', '/e/w/facturas?ver=pendientes'],
+      ['5 cobros vencidos', '/e/w/deudas?lado=owed'],
+      ['5 cuentas con más apartado que saldo', '/e/w/por-venir/apartados'],
+      ['5 tarjetas por pagar', '/e/w/upcoming'],
+    ]);
+    for (const l of found.slice(0, 3)) expect(registered(l.href), l.href).toBe(true);
+  });
+
+  it('el corte de una tarjeta dice cuánto y para cuándo, y se abre en su cuenta', () => {
+    const card = item('card_due', { destination: 'upcoming', urgency: 'soon', amountMinor: 700, date: '2026-12-24', ref: { type: 'account', id: 't' }, facts: { name: 'Visa' } });
+    expect(lines([card])).toMatchObject([{ title: 'Pagar Visa', detail: 'Vence el 24 dic', group: 'soon', href: '/e/w/cuentas/t', minor: 700, flow: null }]);
+    expect(postable(lines([card])[0]!)).toEqual([]);
+  });
+
   it('un fijo dice desde cuándo espera; varias fechas del mismo son una línea con su suma', () => {
     expect(lines([fixed('Luz', '2026-12-17'), fixed('Agua', TODAY), fixed('Sueldo', TODAY, { kind: 'income' })])).toMatchObject([
       { title: 'Luz', detail: 'Sin anotar desde el 17 dic', group: 'late', href: '/e/w/fijos/Luz?fecha=2026-12-17', minor: 100, flow: 'expense', onlyToday: false },
@@ -82,7 +130,7 @@ describe('cada asunto, en una línea que se lee y se abre', () => {
     expect(lines(batches.slice(1))).toHaveLength(4);
     expect(lines(batches)).toMatchObject([{ title: '5 lotes descuadrados', detail: null, href: '/e/w/lotes?ver=descuadrados', minor: null, items: batches }]);
     const debts = [...['a', 'b', 'c', 'd', 'e'].map((x) => debt('owe', x)), debt('owed', 'Juana')];
-    expect(lines(debts)).toMatchObject([{ title: '5 pagos vencidos o por vencer', href: '/e/w/upcoming' }, { title: 'Cobrar a Juana' }]);
+    expect(lines(debts)).toMatchObject([{ title: '5 pagos vencidos o por vencer', href: '/e/w/deudas?lado=owe' }, { title: 'Cobrar a Juana' }]);
   });
 
   it('lo que se declara: las del mismo día van juntas y sin fecha confirmada no se da ninguna', () => {
@@ -143,13 +191,25 @@ describe('cada asunto, en una línea que se lee y se abre', () => {
 
   it('todos los tipos tienen texto', () => {
     // Un objeto y no una lista: si falta un tipo, no compila.
-    const kinds: Record<AttentionKind, true> = {
-      schedule_due: true, schedule_held: true, debt_due: true, invoice_overdue: true, account_negative: true, integrity_failed: true, goal_over_balance: true, statement_open: true,
-      batch_unbalanced: true, duplicate: true, backup_overdue: true, account_unreconciled: true, cash_uncounted: true, receipt_missing: true, movement_unclassified: true,
-      signal: true, book_missing: true, question_open: true, filing_due: true, forecast_short: true, period_open: true,
+    const kinds: Record<AttentionKind, readonly string[]> = {
+      schedule_due: ['', '.since', '.dates'], schedule_held: ['', '.why', '.many'], debt_due: ['.owe', '.owe.many', '.owed', '.owed.many'], card_due: ['', '.many'],
+      invoice_overdue: ['', '.many'], account_negative: ['', '.many'], integrity_failed: ['', '.detail', '.open'], goal_over_balance: ['', '.many'], statement_open: ['', '.since', '.many'],
+      batch_unbalanced: ['', '.detail', '.many'], duplicate: ['', '.detail', '.batch', '.batch.detail', '.many'], backup_overdue: ['', '.last', '.never'],
+      account_unreconciled: ['', '.many'], cash_uncounted: ['', '.many'], receipt_missing: [''], movement_unclassified: [''], signal: ['', '.many'], book_missing: [''],
+      question_open: [''], filing_due: ['', '.confirm'], forecast_short: ['', '.detail'], period_open: [''],
     };
-    for (const kind of Object.keys(kinds)) expect(hasKey(kind === 'debt_due' ? 'attention.debt_due.owe' : `attention.${kind}`), kind).toBe(true);
+    for (const [kind, forms] of Object.entries(kinds)) for (const form of forms) expect(hasKey(`attention.${kind}${form}`), `${kind}${form}`).toBe(true);
   });
+});
+
+it('lo que Pendientes ya dice no lo repite otra tarjeta, y un negativo en la tarjeta no esconde su corte', () => {
+  const row = { source: 'card', scheduleId: null, debtId: null, toAccountId: 't', dueDate: TODAY, date: TODAY } as const;
+  const due = item('card_due', { ref: { type: 'account', id: 't' }, date: TODAY });
+  expect(toldIn([due])(row)).toBe(true);
+  expect(toldIn([item('account_negative', { ref: { type: 'account', id: 't' } })])(row)).toBe(false);
+  const fixedRow = { ...row, source: 'schedule', scheduleId: 'Luz', toAccountId: null } as const;
+  expect(toldIn([fixed('Luz', TODAY)])(fixedRow)).toBe(true);
+  expect(toldIn([fixed('Agua', TODAY)])(fixedRow)).toBe(false);
 });
 
 it('la insignia cuenta solo lo de ahora, por destino', () => {

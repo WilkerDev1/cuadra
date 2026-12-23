@@ -1,7 +1,7 @@
 // Lo que pide atención en este espacio, listo para pintar. Lo leen la tarjeta de Inicio y la hoja de Pendientes: las
 // mismas líneas y el mismo número.
 import { useMemo } from 'react';
-import type { AttentionItem, Id, IsoDate, OccurrenceRef } from '../../core';
+import type { AttentionItem, IsoDate, OccurrenceRef, ScheduleAgendaItem } from '../../core';
 import { useDestinations } from '../registry/hooks';
 import { resolveTo } from '../registry/links';
 import { useToday } from '../state/day';
@@ -48,10 +48,20 @@ export function usePostable(): (line: Pick<AttentionLine, 'items'>) => Occurrenc
 }
 
 /** Lo que Pendientes ya dice, para que otra tarjeta de la misma pantalla no lo repita. */
-export function toldIn(items: readonly AttentionItem[]): (row: { scheduleId: Id | null; debtId: Id | null; invoice?: { id: Id } | undefined; dueDate: IsoDate; date: IsoDate }) => boolean {
-  const told = new Set(items.map((it) => (it.ref?.type === 'schedule' ? `schedule:${it.ref.id}:${it.ref.dueDate}` : it.ref?.type === 'debt' ? `debt:${it.ref.id}:${it.date}` : `${it.ref?.type}:${it.ref?.id}`)));
-  return (row) =>
-    row.invoice !== undefined ? told.has(`invoice:${row.invoice.id}`) : row.scheduleId !== null ? told.has(`schedule:${row.scheduleId}:${row.dueDate}`) : row.debtId !== null && told.has(`debt:${row.debtId}:${row.date}`);
+export function toldIn(items: readonly AttentionItem[]): (row: Pick<ScheduleAgendaItem, 'source' | 'scheduleId' | 'debtId' | 'toAccountId' | 'invoice' | 'dueDate' | 'date'>) => boolean {
+  const told = new Set(
+    items.map((it) => {
+      if (it.ref?.type === 'schedule') return `schedule:${it.ref.id}:${it.ref.dueDate}`;
+      if (it.ref?.type === 'debt') return `debt:${it.ref.id}:${it.date}`;
+      // Una cuenta en negativo también apunta a una cuenta: el corte se reconoce por lo que es.
+      return `${it.kind === 'card_due' ? 'card' : it.ref?.type}:${it.ref?.id}`;
+    }),
+  );
+  return (row) => {
+    if (row.source === 'card') return told.has(`card:${row.toAccountId}`);
+    if (row.invoice !== undefined) return told.has(`invoice:${row.invoice.id}`);
+    return row.scheduleId !== null ? told.has(`schedule:${row.scheduleId}:${row.dueDate}`) : row.debtId !== null && told.has(`debt:${row.debtId}:${row.date}`);
+  };
 }
 
 /** Aparta unos asuntos hasta un día, y «Deshacer» los deja como estaban. */

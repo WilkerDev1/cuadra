@@ -49,7 +49,7 @@ function Loaded({ draft, book }: { draft: ReviewDraft; book: Book }) {
   const currency = useWorkspace().data?.currency ?? DEFAULT_CURRENCY;
   const values = useValueCtx(book, currency);
   const leftText = useLeftText();
-  const groups = useMemo(() => groupProposals(draft.proposals, values), [draft.proposals, book.fields]);
+  const groups = useMemo(() => groupProposals(draft.proposals, values), [draft.proposals, values]);
   const n = draft.proposals.length + draft.questions.length;
   const empty = n === 0 && draft.closeThrough === null;
   const last = draft.copy.returns.at(-1);

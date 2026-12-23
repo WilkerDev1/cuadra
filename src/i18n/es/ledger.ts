@@ -93,7 +93,7 @@ export default {
   'ledger.filter.atMost': 'hasta {max}',
   'ledger.filter.inactiveField': '{label} (inactivo)',
   'ledger.filter.amountError.empty': 'Escribe un monto.',
-  'ledger.filter.amountError.not_a_number': 'Escribe solo números, por ejemplo 1,500.00.',
+  'ledger.filter.amountError.not_a_number': 'Escribe solo números, por ejemplo {example}.',
   'ledger.filter.amountError.too_many_decimals': 'Sobran decimales para esta moneda.',
   'ledger.filter.amountError.negative_not_allowed': 'Escribe el monto en positivo.',
   'ledger.filter.amountError.too_large': 'El monto es demasiado grande.',

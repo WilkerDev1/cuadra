@@ -200,6 +200,34 @@ describe('cuentas', () => {
   });
 });
 
+describe('tarjetas', () => {
+  const owe = async () => {
+    await add('expense', 18_000, { accountId: card, date: '2026-05-20' });
+  };
+  const terms = (dueDay: number) => h.cuadra.cards.setTerms(card, { closingDay: 1, dueDay });
+
+  it('el corte vencido sale como en la agenda, descontando lo ya programado; pagado, se calla', async () => {
+    await owe();
+    expect(of(await list(), 'card_due')).toEqual([]); // sin corte puesto
+    await terms(10);
+    expect(of(await list(), 'card_due')).toEqual([
+      { key: `card_due:${card}`, kind: 'card_due', destination: 'upcoming', urgency: 'now', count: 1, amountMinor: 18_000, date: '2026-06-10', ref: { type: 'account', id: card }, facts: { name: 'Tarjeta' } },
+    ]);
+    await h.cuadra.transactions.createTransfer({ fromAccountId: cash, toAccountId: card, amountMinor: 8_000, date: '2026-06-12', description: 'Pago' });
+    expect(of(await list(), 'card_due')).toMatchObject([{ amountMinor: 10_000 }]);
+    await h.cuadra.transactions.createTransfer({ fromAccountId: cash, toAccountId: card, amountMinor: 10_000, date: '2026-06-15', description: 'Pago' });
+    expect(of(await list(), 'card_due')).toEqual([]);
+  });
+
+  it('antes de vencer no cuenta en la insignia, y a más de una semana aún no se dice', async () => {
+    await owe();
+    await terms(20);
+    expect(of(await list(), 'card_due')).toMatchObject([{ urgency: 'soon', date: '2026-06-20' }]);
+    await terms(28);
+    expect(of(await list(), 'card_due')).toEqual([]);
+  });
+});
+
 describe('movimientos', () => {
   it('un lote que no cuadra dice por cuánto, y se calla en cuanto cuadra', async () => {
     const saved = await h.cuadra.batches.capture({

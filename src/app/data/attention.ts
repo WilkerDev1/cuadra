@@ -3,8 +3,8 @@
 import { waitingCount, type AttentionItem, type AttentionKind, type Id, type IsoDate, type Minor, type OccurrenceRef, type ScheduleKind, type TxFilter } from '../../core';
 import { t } from '../../i18n';
 import { formatMonthName, formatRelativeDay, formatShortDate, getLocale } from '../../i18n/format';
-import type { DestinationId } from '../registry/types';
 import { hrefFor } from '../registry/links';
+import type { DestinationId } from '../registry/types';
 import { ageText } from './backupAge';
 import { blockText } from './blockText';
 import { movementsHref } from './txFilterUrl';
@@ -36,6 +36,8 @@ export interface AttentionLine {
 
 /** Hasta aquí, cada cosa con su nombre. Con más del mismo tipo se dicen en una línea. */
 const APART = 4;
+/** Su detalle es solo la fecha. */
+const ONLY_DATE: ReadonlySet<AttentionKind> = new Set(['schedule_due', 'debt_due', 'card_due']);
 /** Estos dicen cuántos son, nunca cuáles. */
 const COUNTED: ReadonlySet<AttentionKind> = new Set(['signal']);
 
@@ -80,6 +82,8 @@ function textOf(items: readonly AttentionItem[], today: IsoDate): Pick<Attention
       return plain(t(`${key}.why`, { why: blockText(t, String(it.facts['reason'])) }));
     case 'debt_due':
       return plain(dueText(it.date!, today), t(`${key}.${it.facts['side']}`, facts(it)));
+    case 'card_due':
+      return plain(dueText(it.date!, today));
     case 'invoice_overdue':
       return plain(`${dueText(it.date!, today)} · ${it.facts['name']}`);
     case 'integrity_failed':
@@ -143,15 +147,25 @@ export function attentionHref(ws: Id, it: AttentionItem, landing: string): strin
       return `/e/${ws}/cierres`;
     case 'forecast_short':
       return `/e/${ws}/por-venir/proyeccion`;
+    case 'goal_over_balance':
+      return `/e/${ws}/por-venir/apartados`;
   }
-  switch (it.ref?.type) {
-    case 'account':
-      return movementsHref(ws, { accountIds: [it.ref.id] });
-    case 'batch':
-    case 'schedule':
-    case 'debt':
-    case 'invoice':
-      return hrefFor(it.ref, ws);
+  const { ref } = it;
+  if (ref === null) return landing;
+  // Por lo que es antes que por a qué apunta: la caja se cuenta, aunque hable de una cuenta como los otros dos.
+  switch (it.kind) {
+    case 'account_negative':
+      return movementsHref(ws, { accountIds: [ref.id] });
+    case 'cash_uncounted':
+      return `${hrefFor(ref, ws)}/contar`;
+    case 'schedule_due':
+    case 'schedule_held':
+    case 'account_unreconciled':
+    case 'card_due':
+    case 'debt_due':
+    case 'invoice_overdue':
+    case 'batch_unbalanced':
+      return hrefFor(ref, ws);
     default:
       return landing;
   }
@@ -222,7 +236,7 @@ export function attentionLines(ws: Id, items: readonly AttentionItem[], landing:
     return {
       ...base,
       ...textOf(group, today),
-      onlyToday: group.length === 1 && first.date === today && (first.kind === 'schedule_due' || first.kind === 'debt_due'),
+      onlyToday: group.length === 1 && first.date === today && ONLY_DATE.has(first.kind),
       href: attentionHref(ws, first, to),
       ...money,
       minor: money.minor === null || group.length === 1 ? money.minor : group.reduce((sum, it) => sum + (it.amountMinor ?? 0), 0),
@@ -233,10 +247,22 @@ export function attentionLines(ws: Id, items: readonly AttentionItem[], landing:
   return lines.sort((a, b) => GROUPS.indexOf(a.group) - GROUPS.indexOf(b.group) || when(a).localeCompare(when(b)));
 }
 
-/** Los duplicados abren los movimientos de todos; los lotes, su lista ya filtrada. */
-function crowdHref(ws: Id, { kind }: AttentionItem, group: readonly AttentionItem[], landing: string): string {
-  if (kind === 'duplicate') return movementsHref(ws, { ids: everySide(group), period: { preset: 'all' } });
-  return kind === 'batch_unbalanced' ? `/e/${ws}/lotes?ver=descuadrados` : landing;
+/** Con muchas cosas del mismo tipo, la lista ya filtrada; si el destino no tiene una más precisa, su portada. */
+function crowdHref(ws: Id, { kind, facts }: AttentionItem, group: readonly AttentionItem[], landing: string): string {
+  switch (kind) {
+    case 'duplicate':
+      return movementsHref(ws, { ids: everySide(group), period: { preset: 'all' } });
+    case 'batch_unbalanced':
+      return `/e/${ws}/lotes?ver=descuadrados`;
+    case 'invoice_overdue':
+      return `/e/${ws}/facturas?ver=pendientes`;
+    case 'debt_due':
+      return `/e/${ws}/deudas?lado=${facts['side']}`;
+    case 'goal_over_balance':
+      return `/e/${ws}/por-venir/apartados`;
+    default:
+      return landing;
+  }
 }
 
 /** Las fechas que se anotan tal cual con «Pagado». Una estimada o una que no se puede, no: se abre su ficha. */

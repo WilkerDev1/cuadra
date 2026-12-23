@@ -24,7 +24,7 @@ export function ReviewAccept({ preview, onDone, onCancel }: { preview: ReviewPre
   const ready = useMemo(() => proposals.filter((p) => p.state === 'ready'), [proposals]);
   const clashes = useMemo(() => proposals.filter((p) => p.state === 'conflict'), [proposals]);
   const blocked = useMemo(() => proposals.filter((p) => p.state === 'blocked'), [proposals]);
-  const groups = useMemo(() => groupProposals(ready, values), [ready, book.fields]);
+  const groups = useMemo(() => groupProposals(ready, values), [ready, values]);
   const apply = useCuadraMutation((c, _: undefined) => c.reviews.apply(file, { reject: [...rejected], take: [...taken] }), {});
 
   if (!book.ready) return <Skeleton rows={6} />;

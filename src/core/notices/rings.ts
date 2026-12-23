@@ -35,6 +35,7 @@ function businessDayBefore(date: IsoDate): IsoDate {
 const RINGS: Partial<Record<AttentionKind, (date: IsoDate, it: AttentionItem) => IsoDate[]>> = {
   schedule_due: (d) => [d, addDays(d, 3)],
   debt_due: (d, it) => (it.facts['side'] === 'owe' ? [addDays(d, -LEAD_DAYS.owe), d] : [d, addDays(d, 7)]),
+  card_due: (d) => [addDays(d, -LEAD_DAYS.owe), d], // es un pago que debo
   invoice_overdue: (d) => [addDays(d, 1), addDays(d, 15)],
   forecast_short: (d) => [addDays(d, -3)],
   // Desde la fecha de la regla, no desde la corrida por un feriado: avisar un día antes no cuesta nada, y uno después, un recargo.
@@ -49,6 +50,7 @@ const RINGS: Partial<Record<AttentionKind, (date: IsoDate, it: AttentionItem) =>
 const FACTS: Partial<Record<AttentionKind, readonly string[]>> = {
   schedule_due: ['description', 'kind'],
   debt_due: ['name', 'side'],
+  card_due: ['name'],
   invoice_overdue: ['number', 'name'],
   filing_due: ['obligation', 'period', 'confirmed'],
   period_open: ['month'],

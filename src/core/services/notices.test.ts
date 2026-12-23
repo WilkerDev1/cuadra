@@ -44,6 +44,7 @@ describe('cuándo suena cada cosa', () => {
     ['un fijo: el día y tres después', item('schedule_due', '2026-06-20'), ['2026-06-20', '2026-06-23']],
     ['lo que me deben: el día y a la semana', item('debt_due', '2026-06-20', { side: 'owed' }), ['2026-06-20', '2026-06-27']],
     ['lo que debo: tres días antes y el día', item('debt_due', '2026-06-20', { side: 'owe' }), ['2026-06-17', '2026-06-20']],
+    ['el corte de una tarjeta, como lo que debo', item('card_due', '2026-06-20'), ['2026-06-17', '2026-06-20']],
     ['una factura: al día siguiente y a los quince', item('invoice_overdue', '2026-06-20'), ['2026-06-21', '2026-07-05']],
     ['el dinero que no alcanza: tres días antes', item('forecast_short', '2026-06-20'), ['2026-06-17']],
     // El 20 cae sábado: se avisa desde la fecha de la regla, y el viernes, no el lunes al que se corre.
@@ -66,6 +67,25 @@ describe('cuándo suena cada cosa', () => {
 });
 
 describe('una sola lista', () => {
+  it('el corte de una tarjeta suena antes y el día, y el siguiente también cae en los 35 días', async () => {
+    const card = await seedAccount(h, ws, { name: 'Visa', type: 'card' });
+    const spend = (amountMinor: number, date: string) => h.cuadra.transactions.create({ accountId: card, kind: 'expense', amountMinor, date, description: 'Compra' });
+    await h.cuadra.cards.setTerms(card, { closingDay: 25, dueDay: 30 });
+    await spend(18_000, '2026-05-20');
+    await spend(9_000, '2026-06-10'); // entra en el corte del 25 de junio
+    const plan = (await rings()).filter((r) => r.kind === 'card_due');
+    expect(plan.map((r) => [r.on, r.dueOn, r.facts['name']])).toEqual([
+      ['2026-06-27', '2026-06-30', 'Visa'],
+      ['2026-06-30', '2026-06-30', 'Visa'],
+    ]);
+    for (const on of plan.map((r) => r.on)) {
+      h.clock.setToday(on);
+      const seen = (await h.cuadra.attention.list(ws)).filter((i) => i.kind === 'card_due');
+      expect(seen.map((i) => [i.key, i.date]), on).toEqual([[`card_due:${card}`, '2026-06-30']]);
+    }
+    h.clock.setToday(TODAY);
+  });
+
   it('cada aviso de los próximos 35 días está ese día en Pendientes, y lo que se resuelve deja de sonar', async () => {
     await declares();
     const rent = await fixed();

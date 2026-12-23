@@ -40,6 +40,8 @@ export default {
   'attention.debt_due.owe.many': '{n} pagos vencidos o por vencer',
   'attention.debt_due.owed': 'Cobrar a {name}',
   'attention.debt_due.owed.many': '{n} cobros vencidos',
+  'attention.card_due': 'Pagar {name}',
+  'attention.card_due.many': '{n} tarjetas por pagar',
   'attention.invoice_overdue': 'Factura {number} sin cobrar',
   'attention.invoice_overdue.many': '{n} facturas vencidas',
   'attention.account_negative': '{name} en negativo',
