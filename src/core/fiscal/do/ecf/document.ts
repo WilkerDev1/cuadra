@@ -6,7 +6,7 @@ import { err, ok, type Result } from '../../../result';
 import type { TaxIdValue } from '../../tax-id';
 import { parseVoucher } from '../../voucher';
 import { MAX_FILE_AMOUNT } from '../exports/common';
-import { applyRate, mulDiv } from '../rounding';
+import { applyRate, baseWithin, mulDiv } from '../rounding';
 import type { IsoDate, Minor } from '../types';
 import { child, childrenOf, parseXml, textOf, type XmlNode, type XmlProblem } from './xml';
 
@@ -161,7 +161,7 @@ function itemsOf(root: XmlNode, withVat: boolean): Lines {
     const billing = codeAt(item, 'IndicadorFacturacion');
     if (billing === 0) continue; // no facturable
     let value = unsignedAt(item, 'MontoItem');
-    if (withVat && (billing === 1 || billing === 2)) value = mulDiv(value, 100, billing === 1 ? 118 : 116);
+    if (withVat && (billing === 1 || billing === 2)) value = baseWithin(value, billing === 1 ? 1800 : 1600);
     if (textOf(item, 'IndicadorBienoServicio') === '2') out.services += value;
     else out.goods += value;
   }
@@ -316,7 +316,7 @@ export function parseEcfUrl(text: string): Result<EcfDocument, EcfProblem> | nul
     if (date === null && m[3]!.toLowerCase() === 'consultatimbre') fail('missing', 'FechaEmision');
     const totalMinor = ecfAmount(need('MontoTotal')) ?? fail('invalid', 'MontoTotal');
     if (totalMinor < 0) fail('invalid', 'MontoTotal');
-    const general = WITH_VAT.has(voucher.type) ? mulDiv(totalMinor, 100, 118) : 0;
+    const general = WITH_VAT.has(voucher.type) ? baseWithin(totalMinor, 1800) : 0;
     const vatMinor = general === 0 ? 0 : totalMinor - general;
     const base = totalMinor - vatMinor;
     return {

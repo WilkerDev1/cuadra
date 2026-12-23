@@ -6,6 +6,8 @@ import { DomainError, isDomainError, type ErrorCode } from '../errors';
 import type { SqlExecutor } from '../ports';
 import type { Direction, EntityRef, Id, IsoDate, Minor, TxKind } from '../types';
 import { readTx, type CoreDeps } from '../uow';
+import { DEBT_LINE_AMOUNT } from './debts';
+import { NOT_BLANK } from './invoice-store';
 import { linksOf, rulesFor, type MovementChange, type MovementLinks, type MovementState } from './movement-guard';
 import { kinSql } from './receipts';
 import { localDay } from './schedule-store';
@@ -98,15 +100,16 @@ const entryMovementCols = (role: string, amount: string): string =>
   columns({ role, type: "'movement'", id: 't.id', label: 't.description', amount, date: 't.date', voided: "t.status = 'voided'", extra: 't.direction' });
 
 const ENTRY_ROLE = "CASE e.kind WHEN 'payment' THEN 'pays' ELSE 'charges' END";
-const ENTRY_MINOR = 'min(COALESCE(e.amount_minor, t.amount_minor), t.amount_minor)';
+/** Lo que puso en la deuda, con lo retenido: la misma cuenta que su saldo. */
+const ENTRY_MINOR = DEBT_LINE_AMOUNT;
 
 const MOVEMENT_SQL = `WITH kin AS (SELECT * FROM transactions WHERE id IN (${kinSql(':id')})),
-  entry AS (SELECT e.*, t.amount_minor AS whole FROM kin t JOIN debt_entries e ON e.transaction_id = t.id AND e.voided_at IS NULL)
+  entry AS (SELECT e.*, ${ENTRY_MINOR} AS settles FROM kin t JOIN debt_entries e ON e.transaction_id = t.id AND e.voided_at IS NULL)
   ${columns({ role: "'kin'", type: 't.kind', id: 't.id', label: "CASE t.kind WHEN 'transfer' THEN a.name ELSE t.description END", number: 't.seq', amount: 't.amount_minor', date: 't.date', voided: "t.status = 'voided'", extra: 't.direction' })}
     FROM kin t JOIN accounts a ON a.id = t.account_id
   UNION ALL SELECT * FROM (${columns({ role: "'closed'", type: "'closing'", id: 'c.id', label: "''", date: 'c.through_date' })}
     FROM period_closings c WHERE c.workspace_id = (SELECT workspace_id FROM kin LIMIT 1) AND c.reopened_at IS NULL ORDER BY c.through_date DESC LIMIT 1)
-  UNION ALL ${columns({ role: ENTRY_ROLE, type: "'debt'", id: 'd.id', label: 'd.name', amount: 'min(COALESCE(e.amount_minor, e.whole), e.whole)', date: 'e.date' })}
+  UNION ALL ${columns({ role: ENTRY_ROLE, type: "'debt'", id: 'd.id', label: 'd.name', amount: 'e.settles', date: 'e.date' })}
     FROM entry e JOIN debts d ON d.id = e.debt_id
   UNION ALL ${invoiceCols("'pays'", 'p.amount_minor')} FROM entry e JOIN invoice_payments p ON p.debt_entry_id = e.id JOIN invoices i ON i.id = p.invoice_id
   UNION ALL ${invoiceCols("'invoiced_in'")} FROM entry e JOIN invoices i ON i.debt_entry_id = e.id
@@ -139,7 +142,7 @@ const SCHEDULE_SQL = `${columns({ role: "'pays'", type: "'debt'", id: 'd.id', la
 const CONTACT_SQL = `WITH me AS (SELECT COALESCE(merged_into_id, id) AS id FROM field_options WHERE id = :id),
   same AS (SELECT o.id FROM me JOIN field_options o ON o.id = me.id OR o.merged_into_id = me.id)
   ${columns({ role: "'belongs_to'", type: "'debt'", id: 'd.id', label: 'd.name', date: 'd.due_date' })} FROM debts d WHERE d.contact_option_id IN (SELECT id FROM same)
-  UNION ALL ${latest(`${invoiceCols("'belongs_to'")} FROM invoices i WHERE i.contact_option_id IN (SELECT id FROM same)`, 'i.issue_date')}
+  UNION ALL ${latest(`${invoiceCols("'belongs_to'")} FROM invoices i WHERE i.contact_option_id IN (SELECT id FROM same) AND ${NOT_BLANK}`, 'i.issue_date')}
   UNION ALL ${scheduleCols("'belongs_to'")} FROM schedules s WHERE s.id IN (SELECT schedule_id FROM schedule_field_values WHERE value_option_id IN (SELECT id FROM same))`;
 
 const COUNT_SQL = `${accountSql('cash_counts')}

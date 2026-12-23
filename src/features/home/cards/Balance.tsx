@@ -25,7 +25,9 @@ function Narrow({ d }: { d: DashboardData }) {
   const t = useT();
   const [ref, width] = useWidth<HTMLDivElement>(320);
   const payday = usePayday();
-  if (payday != null) return <PaydaySlab payday={payday} balanceMinor={d.balance.totalMinor} currency={d.currency} />;
+  // La cifra grande sale una vez: el sitio espera a saber si es el saldo o lo que queda hasta el cobro.
+  if (payday === undefined) return <div className="home-mslab" aria-busy="true" />;
+  if (payday !== null) return <PaydaySlab payday={payday} balanceMinor={d.balance.totalMinor} currency={d.currency} />;
   // De la apertura del mes al cierre de hoy: lo programado para después no se dibuja.
   const trend = [d.dailyOpeningMinor, ...d.daily.filter((x) => x.date <= d.today).map((x) => x.balanceMinor)];
   return (

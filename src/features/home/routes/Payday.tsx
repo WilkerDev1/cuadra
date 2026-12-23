@@ -17,7 +17,7 @@ export function Component() {
   const p = q.data;
   if (p.next === null || p.leftMinor === null) return <Banner tone="info">{t('home.payday.none')}</Banner>;
   const row = (i: (typeof p.outs)[number]) => (
-    <ListItem key={i.key} title={i.description} meta={shortDate(i.date, today)} trailing={<AmountText minor={i.amountMinor} currency={currency} {...(i.kind === 'transfer' ? { neutral: true } : { kind: i.kind })} />} />
+    <ListItem key={i.key} title={i.description} meta={shortDate(i.date, today)} trailing={<AmountText minor={i.amountMinor} currency={currency} neutral />} />
   );
   return (
     <div className="payday">
