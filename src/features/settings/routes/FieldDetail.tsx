@@ -14,7 +14,7 @@ import { useT } from '../../../i18n';
 import { Dialog, EmptyState, ListItem, Select } from '../../../ui';
 import { Load } from '../components/Load';
 import { OptionsEditor } from '../components/OptionsEditor';
-import { APPLIES_OPTIONS, canDeleteField, findDuplicateLabel, rolesFor } from '../lib/fieldRules';
+import { APPLIES_OPTIONS, canDeleteField, findDuplicateLabel, rolesFor, valuesBefore } from '../lib/fieldRules';
 import '../settings.css';
 
 export function Component() {
@@ -50,7 +50,7 @@ function FieldEditor({ field, fields, back }: { field: Field; fields: Field[]; b
 
   const save = (patch: Patch, toast?: Parameters<typeof reversible>[1]) =>
     reversible(async () => {
-      const before = Object.fromEntries(Object.keys(patch).map((k) => [k, field[k as keyof Patch]])) as Patch;
+      const before = valuesBefore<Patch>(field, patch);
       await cuadra.fields.update(field.id, patch);
       return () => cuadra.fields.update(field.id, before);
     }, toast);

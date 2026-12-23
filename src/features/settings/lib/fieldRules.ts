@@ -41,6 +41,10 @@ export function canDeleteField(usage: FieldUsage | undefined): boolean {
   return usage !== undefined && usage.total === 0 && usage.elsewhere !== true;
 }
 
+/** Lo que había en lo que cambia un parche, y nada más: deshacerlo no puede llevarse lo que se cambió después. */
+export const valuesBefore = <T extends object>(current: T, patch: Partial<T>): Partial<T> =>
+  Object.fromEntries((Object.keys(patch) as Array<keyof T>).map((k) => [k, current[k]])) as Partial<T>;
+
 /** Lo que no sale en la cuenta no lo usa nadie. */
 export const NO_USE: OptionUse = { movements: 0, elsewhere: false };
 

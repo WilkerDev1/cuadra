@@ -1,13 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
   canDeleteField,
-  NO_USE,
   canDeleteOption,
   canReactivateOption,
   findDuplicateLabel,
   findOptions,
+  NO_USE,
   rolesFor,
   splitActive,
+  valuesBefore,
 } from './fieldRules';
 
 describe('splitActive', () => {
@@ -38,6 +39,14 @@ describe('borrado', () => {
     expect(canDeleteOption({ mergedIntoId: null }, { movements: 0, elsewhere: true })).toBe(false);
     expect(canDeleteOption({ mergedIntoId: 'x' }, NO_USE)).toBe(false);
     expect(canDeleteOption({ mergedIntoId: null }, undefined)).toBe(false);
+  });
+});
+
+describe('valuesBefore', () => {
+  it('solo guarda lo que el parche cambia, también si estaba vacío', () => {
+    const option = { label: 'Vale', color: null as string | null, appliesTo: 'both' };
+    expect(valuesBefore(option, { label: 'Bono' })).toEqual({ label: 'Vale' });
+    expect(valuesBefore(option, { color: 'rojo' })).toEqual({ color: null });
   });
 });
 

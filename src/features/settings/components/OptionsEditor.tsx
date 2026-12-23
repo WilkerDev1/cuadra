@@ -9,13 +9,14 @@ import { useReversible, type Undo } from '../../../app/data/useReversible';
 import { AutoText, FoldRow, SortGrip, useSortable } from '../../../app/settings';
 import { useT } from '../../../i18n';
 import { Button, ButtonGroup, FieldGroup, Input, List } from '../../../ui';
-import { APPLIES_OPTIONS, canDeleteOption, canReactivateOption, findOptions, NO_USE, splitActive } from '../lib/fieldRules';
+import { APPLIES_OPTIONS, canDeleteOption, canReactivateOption, findOptions, NO_USE, splitActive, valuesBefore } from '../lib/fieldRules';
 import { tintCss } from '../lib/tint';
 import { Group } from './Group';
 import { MergeDialog } from './MergeDialog';
 import { TintPicker } from './TintPicker';
 
 type Toast = { key: string; params: Record<string, string> };
+type OptionPatch = Partial<Pick<FieldOption, 'label' | 'color' | 'appliesTo'>>;
 type Act = (act: (c: Cuadra) => Promise<Undo>, toast?: Toast) => Promise<boolean>;
 
 export function OptionsEditor({ field }: { field: Field }) {
@@ -137,9 +138,9 @@ function useOptionUses(field: Field): Record<Id, OptionUse> | undefined {
 function OptionDetail({ field, option, use, act, onMerge }: { field: Field; option: FieldOption; use: OptionUse | undefined; act: Act; onMerge?: () => void }) {
   const t = useT('settings');
   const { id, label, color, appliesTo } = option;
-  const save = (patch: Partial<Pick<FieldOption, 'label' | 'color' | 'appliesTo'>>, toast?: Toast) =>
+  const save = (patch: OptionPatch, toast?: Toast) =>
     act(async (c) => {
-      const before = { label, color, appliesTo };
+      const before = valuesBefore<OptionPatch>(option, patch);
       await c.fields.updateOption(id, patch);
       return () => c.fields.updateOption(id, before);
     }, toast);

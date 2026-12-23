@@ -34,6 +34,16 @@ test('un campo: añadir, renombrar, ordenar, apartar y eliminar opciones', async
   await name.press('Enter');
   await expect(row('Vale')).toBeVisible();
 
+  // Deshacer el nombre no se lleva lo que se cambió después.
+  const outOnly = options.getByRole('radiogroup', { name: 'Aparece en' }).getByRole('radio', { name: 'Salidas' });
+  await outOnly.click();
+  await expect(row('Vale')).toContainText('Solo salidas');
+  await undo(page);
+  await expect(row('Vale de regalo')).toContainText('Solo salidas');
+  await name.fill('Vale');
+  await name.press('Enter');
+  await expect(row('Vale de regalo')).toHaveCount(0);
+
   // Nunca se usó: se elimina sin preguntar y vuelve con Deshacer.
   await options.getByRole('button', { name: 'Eliminar' }).click();
   await expect(options.locator('.ajfold')).toHaveCount(7);
