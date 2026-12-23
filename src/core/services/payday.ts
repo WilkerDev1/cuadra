@@ -4,7 +4,7 @@ import { addDays } from '../dates';
 import { untilPayday, type Payday } from '../payday';
 import type { AccountType, Id } from '../types';
 import { readTx, type CoreDeps } from '../uow';
-import { availableOf, reservedByAccount } from './available';
+import { spaceMoney } from './balances';
 import { agendaItems, loadUpcoming, type ScheduleAgendaItem } from './schedules';
 
 /** Más lejos que esto no es «hasta que cobres». */
@@ -22,24 +22,10 @@ export function createPaydayService(deps: CoreDeps): PaydayService {
         const today = deps.clock.today();
         const st = await loadUpcoming(tx, workspaceId, today);
         const agenda = await agendaItems(tx, st, { from: today, to: addDays(today, HORIZON_DAYS) });
-        const balances = new Map(
-          (
-            await tx.all<{ id: string; b: number }>(
-              `SELECT account_id AS id, SUM(CASE direction WHEN 'in' THEN amount_minor ELSE -amount_minor END) AS b FROM transactions
-               WHERE workspace_id = ? AND status = 'active' AND date <= ? GROUP BY account_id`,
-              [workspaceId, today],
-            )
-          ).map((r) => [r.id, Number(r.b)]),
-        );
-        const reserved = await reservedByAccount(tx, workspaceId);
-        const accounts = [...st.ws.accounts.values()]
-          .filter((a) => a.archived_at === null)
-          .map((a) => ({
-            id: a.id,
-            type: a.type as AccountType,
-            availableMinor: availableOf(a.type, balances.get(a.id) ?? 0, reserved.get(a.id) ?? 0),
-            apart: a.held_for !== null,
-          }));
+        const { accounts: money } = await spaceMoney(tx, workspaceId, today);
+        const accounts = money
+          .filter((m) => m.inTotal)
+          .map((m) => ({ id: m.accountId, type: st.ws.accounts.get(m.accountId)!.type as AccountType, availableMinor: m.availableMinor }));
         return untilPayday({ today, accounts, agenda });
       }),
   };
