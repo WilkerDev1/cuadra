@@ -363,7 +363,8 @@ export {
   AUTH_MIN_PASSWORD_LENGTH,
 } from './services/auth';
 
-export type { AccountsService, OpeningInput } from './services/accounts';
+export type { AccountArchiveCheck, AccountsService, OpeningInput } from './services/accounts';
+export type { AccountsOverview, AccountStanding } from './services/account-overview';
 export type { Attachment, AttachmentsService, AttachmentUsage, NewAttachment } from './services/attachments';
 export type { AuditService } from './services/audit';
 export type { AuthErrorCode, AuthService, AuthStatus } from './services/auth';
@@ -394,7 +395,7 @@ export type {
   UnbudgetedRow,
 } from './services/budgets';
 export type { BulkChangeResult, BulkSelection, BulkService, BulkSkip, BulkSkipReason, ReclassifyInput, SimilarMovements } from './services/bulk';
-export type { CashCountInput, CashExpectation, CashService } from './services/cash';
+export type { CashClue, CashCountInput, CashDeposit, CashExpectation, CashExplanation, CashMovement, CashService } from './services/cash';
 export type { ClosingAttention, ClosingPreview, ClosingsService, ClosingSuggestion } from './services/closings';
 export type {
   DebtChargeInput,

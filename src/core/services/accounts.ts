@@ -9,7 +9,8 @@ import { insertSql, recordValues, selectColumns, toAccount, type AccountRecord }
 import { buildSearchText } from '../text';
 import type { Account, AccountType, AccountWithBalance, Direction, Id, IsoDate, Minor, Mutation } from '../types';
 import { mutate, readTx, type CoreDeps, type UowCtx } from '../uow';
-import { isOverdrawn, moneyColumns, moneyOf, type MoneyRow } from './balances';
+import { accountsOverview, type AccountsOverview } from './account-overview';
+import { accountMoney, isOverdrawn, moneyColumns, moneyOf, type MoneyRow } from './balances';
 import { assertWorkspaceCapacity, isStorableDate } from './validation';
 import { requireWorkspace } from './workspaces';
 
@@ -19,10 +20,26 @@ export interface OpeningInput {
   date: IsoDate;
 }
 
+/** Lo que conviene saber antes de archivar. */
+export interface AccountArchiveCheck {
+  accountId: Id;
+  /** Lo que queda en ella. Al archivarla sale del total. */
+  balanceMinor: Minor;
+  scheduledMinor: Minor;
+  /** Apartados abiertos: mientras los tenga no se archiva. */
+  goals: Array<{ id: Id; name: string }>;
+  /** A medias. Se queda en pausa y sigue donde estaba al recuperar la cuenta. */
+  openStatement: { id: Id; throughDate: IsoDate } | null;
+  /** Fijos en marcha que la usan: dejan de registrarse solos. */
+  schedules: number;
+}
+
 export interface AccountsService {
   /** Con `includeArchived` vienen además las que guardan un san (`heldFor`): sirven para nombrar un movimiento, no para elegirlas. */
   list(workspaceId: Id, opts?: { includeArchived?: boolean; asOf?: IsoDate }): Promise<AccountWithBalance[]>;
   get(id: Id): Promise<AccountWithBalance>;
+  /** El total del espacio y, de cada cuenta activa, si alcanza y cuándo se comprobó (account-overview.ts). */
+  overview(workspaceId: Id): Promise<AccountsOverview>;
   create(input: {
     workspaceId: Id;
     name: string;
@@ -34,6 +51,7 @@ export interface AccountsService {
   update(id: Id, patch: Partial<Pick<Account, 'name' | 'type' | 'color' | 'icon'>>): Promise<Mutation<Account>>;
   reorder(workspaceId: Id, ids: Id[]): Promise<void>;
   archive(id: Id): Promise<Mutation<Account>>; // conserva movimientos; rechaza nuevos
+  archiveCheck(id: Id): Promise<AccountArchiveCheck>;
   unarchive(id: Id): Promise<Mutation<Account>>;
 }
 
@@ -203,9 +221,20 @@ export async function accountsWithBalance(
   });
 }
 
+const openGoals = (tx: SqlExecutor, accountId: Id): Promise<Array<{ id: string; name: string }>> =>
+  tx.all('SELECT id, name FROM goals WHERE account_id = ? AND closed_at IS NULL ORDER BY sort_order, id', [accountId]);
+/** Fijos en marcha que la usan. */
+async function schedulesUsing(tx: SqlExecutor, workspaceId: Id, accountId: Id): Promise<number> {
+  const using = await tx.get<{ n: number }>(
+    'SELECT COUNT(*) AS n FROM schedules WHERE workspace_id = ? AND ended_at IS NULL AND (account_id = ? OR to_account_id = ?)',
+    [workspaceId, accountId, accountId],
+  );
+  return Number(using?.n ?? 0);
+}
+
 /** Con apartados abiertos la cuenta no se archiva ni pasa a tarjeta: ese dinero dejaría de verse en el disponible. */
 async function assertNoGoals(tx: SqlExecutor, accountId: Id, reason: 'archive' | 'card'): Promise<void> {
-  const goals = await tx.all<{ id: string; name: string }>('SELECT id, name FROM goals WHERE account_id = ? AND closed_at IS NULL ORDER BY sort_order, id', [accountId]);
+  const goals = await openGoals(tx, accountId);
   if (goals.length > 0) throw new DomainError('goal_exceeds_balance', { reason, accountId, goals });
 }
 
@@ -252,11 +281,7 @@ export function createAccountsService(deps: CoreDeps): AccountsService {
       ctx.touch('accounts');
       if (archived) {
         // Sus fijos no se pierden, pero dejan de registrarse solos: quedan por confirmar hasta elegir otra cuenta.
-        const using = await ctx.tx.get<{ n: number }>(
-          'SELECT COUNT(*) AS n FROM schedules WHERE workspace_id = ? AND ended_at IS NULL AND (account_id = ? OR to_account_id = ?)',
-          [current.workspace_id, id, id],
-        );
-        const count = Number(using?.n ?? 0);
+        const count = await schedulesUsing(ctx.tx, current.workspace_id, id);
         if (count > 0) ctx.warn({ code: 'account_has_schedules', accountId: id, count });
       }
       return toAccount(next);
@@ -284,6 +309,23 @@ export function createAccountsService(deps: CoreDeps): AccountsService {
         return row;
       });
     },
+
+    overview: (workspaceId) => readTx(deps, (tx) => accountsOverview(tx, workspaceId, deps.clock.today())),
+
+    archiveCheck: (id) =>
+      readTx(deps, async (tx) => {
+        const account = await requireAccount(tx, id);
+        const money = (await accountMoney(tx, [id], deps.clock.today())).get(id)!;
+        const open = await tx.get<{ id: string; through_date: string }>("SELECT id, through_date FROM statements WHERE account_id = ? AND status = 'open'", [id]);
+        return {
+          accountId: id,
+          balanceMinor: money.balanceMinor,
+          scheduledMinor: money.scheduledMinor,
+          goals: await openGoals(tx, id),
+          openStatement: open === undefined ? null : { id: open.id, throughDate: open.through_date },
+          schedules: await schedulesUsing(tx, account.workspace_id, id),
+        };
+      }),
 
     async create(input) {
       const name = cleanName(input.name, 'name');
