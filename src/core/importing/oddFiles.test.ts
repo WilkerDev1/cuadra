@@ -561,6 +561,17 @@ describe('el mismo archivo dos veces', () => {
     expect(p.totals.count).toBe(0);
   });
 
+  it('a otra cuenta entra entero, y a cada una una sola vez', async () => {
+    await bring(csv(latin1(FILE)));
+    const raw = csv(latin1(FILE));
+    const mapping = imp().suggestMapping(raw, await h.cuadra.fields.list(ws)) as ColumnMapping;
+    const into = (account: string) => imp().preview(ws, account, raw, mapping);
+    const p = await into(bank);
+    expect(p.rows.map((r) => r.status)).toEqual(['ok', 'ok', 'ok']);
+    await imp().commit(ws, bank, p, { include: [0, 1, 2], fileName: 'junio.csv', mapping });
+    for (const account of [cash, bank]) expect((await into(account)).rows.map((r) => r.status)).toEqual(['duplicate', 'duplicate', 'duplicate']);
+  });
+
   it('deshecho, vuelve a entrar; y las categorías que creó se van con él', async () => {
     const first = await bring(csv(latin1(FILE)));
     const active = async () => (await h.cuadra.fields.list(ws)).find((f) => f.id === cat.id)!.options.filter((o) => o.active).map((o) => o.label);

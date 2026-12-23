@@ -868,6 +868,25 @@ describe('importCsv: confirmación (usa createMany de 2A)', () => {
     expect((await c.schedules.get(fijo)).occurrences).toMatchObject([{ status: 'posted', transactionId: idOf(0) }]);
   });
 
+  it('una transferencia cumple la suya pendiente y no se lleva el gasto fijo de al lado', async () => {
+    const { imp } = await setup();
+    const c = h!.cuadra;
+    const plan = (kind: 'expense' | 'transfer') => c.schedules.create({
+      workspaceId: S.ws, kind, accountId: S.cash, ...(kind === 'transfer' ? { toAccountId: S.bank } : {}), amountMinor: 50_000, description: 'Ahorro', rule: { freq: 'month', startDate: '2026-06-05' },
+    });
+    const expense = (await plan('expense')).value.id;
+    const transfer = (await plan('transfer')).value.id;
+    const raw = table(['Fecha', 'Concepto', 'Monto', 'Cuenta destino'], [['05/06/2026', 'Ahorro', '-500.00', 'Banco Popular'], ['05/06/2026', 'Ahorro', '-500.00', '']]);
+    const mapping = imp.suggestMapping(raw, await c.fields.list(S.ws)) as ColumnMapping;
+    const p = await imp.preview(S.ws, S.cash, raw, mapping);
+    expect(p.rows.map((r) => [r.transfer !== null, r.match])).toMatchObject([[true, { scheduleId: transfer }], [false, { scheduleId: expense }]]);
+    const { rows } = (await imp.commit(S.ws, S.cash, p, { include: [0, 1], fileName: 'junio.csv', mapping })).value;
+    for (const [i, id] of [transfer, expense].entries()) {
+      await c.schedules.link(id, '2026-06-05', rows[i]!.transactionId);
+      expect((await c.schedules.get(id)).occurrences).toMatchObject([{ status: 'posted' }]);
+    }
+  });
+
   it('proponer cuesta lo mismo con tres filas que con trescientas', async () => {
     await setup();
     let reads = 0;

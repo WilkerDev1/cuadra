@@ -108,7 +108,7 @@ function changed(r: ImportPreviewRow, change: RowChange, fields: readonly Field[
     if (r.transfer !== null) {
       // Decir que entró o salió en una transferencia es decir de qué lado está la cuenta de la fila.
       const { fromAccountId, toAccountId } = r.transfer;
-      const turned = change.kind === r.draft.kind ? {} : { transfer: { fromAccountId: toAccountId, toAccountId: fromAccountId }, draft: { ...r.draft, kind: change.kind } };
+      const turned = change.kind === r.draft.kind ? {} : { match: null, transfer: { fromAccountId: toAccountId, toAccountId: fromAccountId }, draft: { ...r.draft, kind: change.kind } };
       return calm({ ...r, ...turned }, ['unclear_kind']);
     }
     // Lo propuesto que ya no encaja se va; lo que dice el archivo, no.

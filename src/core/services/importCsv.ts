@@ -137,7 +137,7 @@ function matchRows(rows: readonly ImportPreviewRow[], st: UpcomingState): void {
   const debts = [...st.debts.values()].filter((d) => d.settledAt === null).map((d) => ({ ...d, contactName: d.contactId === null ? null : st.ws.options.get(d.contactId)?.label }));
   if (agenda.length === 0 && debts.length === 0) return;
   const found = open.flatMap((row) => {
-    const match = matchExpected(partialOf(row.draft!), agenda, debts).find((m) => m.clear);
+    const match = matchExpected(movementOf(row as ReadRow), agenda, debts).find((m) => m.clear);
     return match === undefined ? [] : [{ row, match }];
   });
   found.sort((a, b) => Number(b.match.sameName) - Number(a.match.sameName) || Number(b.match.sameAmount) - Number(a.match.sameAmount) || a.match.days - b.match.days || a.row.index - b.row.index);
@@ -160,6 +160,11 @@ function matchRows(rows: readonly ImportPreviewRow[], st: UpcomingState): void {
 const partialOf = (d: TxDraft): PartialDraft => ({
   kind: d.kind, accountId: d.accountId, amountMinor: d.amountMinor, date: d.date, description: d.description, values: presentValues(normalizeValues(d.values)),
 });
+
+type ReadRow = ImportPreviewRow & { draft: TxDraft };
+/** Lo que será al guardarse: el borrador ve una transferencia desde su cuenta, como si solo entrara o saliera. */
+const movementOf = ({ draft, transfer }: ReadRow): PartialDraft =>
+  transfer === null ? partialOf(draft) : { ...partialOf(draft), kind: 'transfer', accountId: transfer.fromAccountId, toAccountId: transfer.toAccountId };
 
 /** `undone`: las opciones que se fueron al deshacer una importación; al traerlo otra vez, vuelven. */
 type Reading = ReadingContext & { records: Account[]; undone: FieldOption[] };
@@ -194,30 +199,52 @@ function fingerprintOf(source: PreviewSource): string {
   return sha256Hex([source.raw.headers, ...source.raw.rows.map((r) => r.map(cellToText))].map((r) => r.join('\u001f')).join('\u001e'));
 }
 
-/** La vez anterior que se trajo este mismo archivo, con el movimiento que dio cada fila (si sigue activo). */
-async function earlierImport(tx: SqlExecutor, workspaceId: Id, fingerprint: string): Promise<{ batch: EarlierImport; rows: Map<number, { id: Id; seq: number; date: IsoDate }> } | null> {
+/** Un movimiento que ya dio la fila de un archivo. De una transferencia, `otherId` es adónde fue. */
+interface Brought {
+  id: Id;
+  seq: number;
+  date: IsoDate;
+  accountId: Id;
+  otherId: Id | null;
+}
+
+/** La vez anterior que se trajo este mismo archivo, con lo que dio cada fila (si sigue activo). */
+async function earlierImport(tx: SqlExecutor, workspaceId: Id, fingerprint: string): Promise<{ batch: EarlierImport; rows: Map<number, Brought[]> } | null> {
   const found = await tx.all<{ id: string; label: string; created_at: string; indexes: string }>(
     `SELECT id, label, created_at, json_extract(meta, '$.rowIndexes') AS indexes FROM batches
      WHERE workspace_id = ? AND source = 'import' AND json_extract(meta, '$.fingerprint') = ? ORDER BY created_at DESC, id DESC`,
     [workspaceId, fingerprint],
   );
-  const rows = new Map<number, { id: Id; seq: number; date: IsoDate }>();
+  const rows = new Map<number, Brought[]>();
   let batch: EarlierImport | null = null;
   for (const b of found) {
     // Cada fila dio un movimiento, en su orden; de una transferencia, el lado que sale es el primero.
-    const written = await tx.all<{ id: string; seq: number; date: string; status: string }>(
-      `SELECT id, seq, date, status FROM transactions WHERE id IN (${batchRowsSql(':batch', false)}) AND NOT (kind = 'transfer' AND direction = 'in') ORDER BY id`,
+    const written = await tx.all<{ id: string; seq: number; date: string; status: string; account_id: string; other_id: string | null }>(
+      `SELECT t.id, t.seq, t.date, t.status, t.account_id, ${otherAccountSql('t')} AS other_id FROM transactions t
+       WHERE t.id IN (${batchRowsSql(':batch', false)}) AND NOT (t.kind = 'transfer' AND t.direction = 'in') ORDER BY t.id`,
       { batch: b.id },
     );
     const indexes = JSON.parse(b.indexes) as number[];
     if (indexes.length !== written.length) continue;
     written.forEach((t, i) => {
-      if (t.status === 'active' && !rows.has(indexes[i]!)) rows.set(indexes[i]!, { id: t.id, seq: Number(t.seq), date: t.date });
+      if (t.status !== 'active') return;
+      const brought = { id: t.id, seq: Number(t.seq), date: t.date, accountId: t.account_id, otherId: t.other_id };
+      rows.set(indexes[i]!, [...(rows.get(indexes[i]!) ?? []), brought]);
     });
     if (batch === null && written.some((t) => t.status === 'active')) batch = { batchId: b.id, at: b.created_at, label: b.label };
   }
   return batch === null ? null : { batch, rows };
 }
+
+/** De una transferencia, la cuenta del otro lado. */
+const otherAccountSql = (t: string): string =>
+  `(SELECT o.account_id FROM transactions o WHERE ${t}.transfer_group_id IS NOT NULL AND o.transfer_group_id = ${t}.transfer_group_id AND o.id <> ${t}.id)`;
+
+/** Lo que esa fila ya dio en sus cuentas, del lado que se dijera al revisar: traer lo mismo a otra no es repetirlo. */
+const broughtBefore = ({ draft, transfer }: ReadRow, before: readonly Brought[] | undefined): Brought | undefined => {
+  const accounts = transfer === null ? [draft.accountId] : [transfer.fromAccountId, transfer.toAccountId];
+  return before?.find((b) => accounts.every((id) => id === b.accountId || id === b.otherId));
+};
 
 // ── Servicio ─────────────────────────────────────────────────────────────────────────
 
@@ -290,17 +317,17 @@ export function createImportCsvService(deps: CoreDeps): ImportCsvService {
   }
 
   /** Lo que ya está en el libro: porque es el mismo archivo, porque es idéntico o porque se parece (core/duplicates.ts). */
-  async function markDuplicates(workspaceId: Id, rows: readonly ImportPreviewRow[], before: ReadonlyMap<number, { id: Id; seq: number; date: IsoDate }>, partRows: ReadonlyMap<number, string>, pace: Pace): Promise<void> {
+  async function markDuplicates(workspaceId: Id, rows: readonly ImportPreviewRow[], before: ReadonlyMap<number, readonly Brought[]>, partRows: ReadonlyMap<number, string>, pace: Pace): Promise<void> {
     const isRepeated = (r: ImportPreviewRow, t: { id: Id; seq: number; date: IsoDate }) => {
       // La que dice un saldo que la cuenta ya tiene sigue siendo eso: nunca entra como movimiento.
       const status = r.status === 'opening_suspect' && r.opening === null ? r.status : 'duplicate';
       Object.assign(r, { status, skipByDefault: true, duplicateOf: { transactionId: t.id, seq: t.seq, date: t.date } });
     };
     for (const r of rows) {
-      const same = r.draft === null ? undefined : before.get(r.index);
+      const same = r.draft === null ? undefined : broughtBefore(r as ReadRow, before.get(r.index));
       if (same !== undefined) isRepeated(r, same);
     }
-    const candidates = rows.filter((r): r is ImportPreviewRow & { draft: TxDraft } => r.draft !== null && r.status !== 'opening_suspect' && r.status !== 'duplicate');
+    const candidates = rows.filter((r): r is ReadRow => r.draft !== null && r.status !== 'opening_suspect' && r.status !== 'duplicate');
     if (candidates.length === 0) return;
     await pace('compare', 0, candidates.length);
     let [from, to] = [candidates[0]!.draft.date, candidates[0]!.draft.date];
@@ -310,7 +337,7 @@ export function createImportCsvService(deps: CoreDeps): ImportCsvService {
     const load = (amount: string, only: string) => deps.driver.all<Existing>(
       `SELECT t.id, t.account_id, t.seq, t.kind, t.direction, ${amount} AS amount_minor, t.date, t.description, ${referencesSql} AS refs,
          (SELECT g.group_id FROM transaction_groups g WHERE g.transaction_id = t.id) AS group_id,
-         (SELECT o.account_id FROM transactions o WHERE t.transfer_group_id IS NOT NULL AND o.transfer_group_id = t.transfer_group_id AND o.id <> t.id) AS other_id
+         ${otherAccountSql('t')} AS other_id
        FROM transactions t
        WHERE t.workspace_id = ? AND t.status = 'active' AND t.kind IN ('income', 'expense', 'transfer') AND ${only}
          AND t.account_id IN (SELECT value FROM json_each(?)) AND t.date BETWEEN ? AND ?
