@@ -51,7 +51,7 @@ const categorySql = (s: Scope): string => {
 };
 const linkedSql = (s: Scope): string => (s.hasDebts ? `(e.id IS NOT NULL AND ${FLOW} AND ${DEBT_LINE_COUNTS})` : '0');
 const countedSql = (s: Scope): string =>
-  s.hasCounts ? 't.id IN (SELECT adjustment_transaction_id FROM cash_counts WHERE workspace_id = :ws AND adjustment_transaction_id IS NOT NULL)' : '0';
+  s.hasCounts ? 't.id IN (SELECT adjustment_transaction_id FROM cash_counts WHERE workspace_id = :ws AND adjustment_transaction_id IS NOT NULL AND counted_minor <> expected_minor)' : '0';
 const principalSql = (s: Scope): string => (s.hasDebts ? `CASE WHEN ${linkedSql(s)} THEN ${DEBT_LINE_AMOUNT} ELSE 0 END` : '0');
 /** Un cobro o un pago que trae el ITBIS de un cargo que ya lo contó: solo sirvió para calcular lo retenido. */
 const countedVatSql = (s: Scope): string => (s.hasDebts ? vatAlreadyCountedSql('t') : '0');
@@ -263,7 +263,7 @@ export async function readCells(tx: SqlExecutor, s: Scope, range: CellRange, nee
   }
   if (s.hasCounts) {
     arms.push(`SELECT ${slot}, t.kind, t.direction, ${categorySql(s)} AS category, NULL AS side, NULL AS entry_kind, 1 AS counted, ${amountsSql(s)}
-      FROM (SELECT DISTINCT adjustment_transaction_id AS id FROM cash_counts WHERE workspace_id = :ws AND adjustment_transaction_id IS NOT NULL) c
+      FROM (SELECT DISTINCT adjustment_transaction_id AS id FROM cash_counts WHERE workspace_id = :ws AND adjustment_transaction_id IS NOT NULL AND counted_minor <> expected_minor) c
         CROSS JOIN transactions t ON t.id = c.id ${joins(s)}
       WHERE ${BOOK} AND ${FLOW} AND NOT ${linkedSql(s)}`);
   }

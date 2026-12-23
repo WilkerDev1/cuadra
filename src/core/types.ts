@@ -636,7 +636,10 @@ export interface CashCount {
   differenceMinor: Minor;
   breakdown: Array<{ valueMinor: Minor; quantity: number }> | null;
   note: string;
+  /** El ajuste o, en un cierre del día, la venta. */
   adjustmentTransactionId: Id | null;
+  /** `day_sales`: lo que sobraba se anotó como la venta del día. */
+  mode: 'check' | 'day_sales';
   createdAt: Timestamp;
 }
 

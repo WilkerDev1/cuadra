@@ -10,12 +10,13 @@ import { normalizeSearch } from '../text';
 import type { CashCount, FieldValues, Id, IsoDate, Minor, Mutation, TxKind } from '../types';
 import { mutate, readTx, type CoreDeps } from '../uow';
 import { accountMoney, signedSql } from './balances';
-import { insertMovements } from './transactions';
-import { assertMaxLength, loadWorkspaceContext, MAX_NOTES_LENGTH } from './validation';
+import { insertMovements, type TxDraft } from './transactions';
+import { assertMaxLength, loadWorkspaceContext, MAX_NOTES_LENGTH, type WorkspaceContext } from './validation';
 import { requireWorkspace } from './workspaces';
 
 /** Descripción del ajuste si no se da otra. */
 export const ADJUSTMENT_DESCRIPTION = 'Ajuste de arqueo';
+export const DAY_SALES_DESCRIPTION = 'Venta del día';
 
 export interface CashExpectation {
   accountId: Id;
@@ -35,6 +36,45 @@ export interface CashCountInput {
   note?: string;
   /** Si hay diferencia, crea hoy una entrada o una salida que deja el libro como la caja. */
   adjustment?: { description?: string; values?: FieldValues };
+  /**
+   * `day_sales`: lo que sobra es lo vendido. Se anota como entrada en Ventas y la caja queda contada sin diferencia.
+   * Si falta dinero no se inventa una venta: es un conteo como los demás.
+   */
+  mode?: 'check' | 'day_sales';
+  /** Lo vendido que no pasó por la caja: entra hoy en esa otra cuenta. Solo con `day_sales`. */
+  otherSales?: { accountId: Id; amountMinor: Minor };
+}
+
+/**
+ * La venta del día por diferencia, con todo lo que entra en la cuenta. Los montos van sin signo y suman:
+ * inició + ventas ya anotadas + fiado cobrado + otras entradas − salidas − llevado a otra cuenta = lo que dice el libro.
+ */
+export interface CashDay {
+  /** Días que cubre: desde el día siguiente al último conteo, o solo hoy. */
+  from: IsoDate;
+  through: IsoDate;
+  /** Lo que sobra, que es lo vendido y sin anotar. */
+  saleMinor: Minor;
+  /** Con lo que ya estaba anotado. */
+  totalSaleMinor: Minor;
+  startedMinor: Minor;
+  soldMinor: Minor;
+  soldCount: number;
+  collectedMinor: Minor;
+  otherInMinor: Minor;
+  outMinor: Minor;
+  movedMinor: Minor;
+  /** Aquí no se anota cada venta: así se cerró la última vez, o en un mes no hay ninguna anotada. */
+  usual: boolean;
+}
+export interface CashComparison {
+  accountId: Id;
+  expectedMinor: Minor;
+  countedMinor: Minor;
+  /** contado − esperado. */
+  differenceMinor: Minor;
+  /** null: no sobra dinero o el espacio no lleva ventas. */
+  day: CashDay | null;
 }
 
 export interface CashMovement {
@@ -75,6 +115,8 @@ export interface CashDeposit {
 
 export interface CashService {
   expected(accountId: Id): Promise<CashExpectation>;
+  /** Lo contado frente al libro, sin guardar nada. */
+  compare(accountId: Id, countedMinor: Minor): Promise<CashComparison>;
   get(id: Id): Promise<CashCount>;
   /** Dónde buscar una diferencia (contado − esperado) antes de ajustarla. */
   explain(accountId: Id, differenceMinor: Minor): Promise<CashExplanation>;
@@ -97,6 +139,7 @@ function toCashCount(r: CashCountRecord): CashCount {
     expectedMinor: r.expected_minor,
     countedMinor: r.counted_minor,
     differenceMinor: r.counted_minor - r.expected_minor,
+    mode: r.adjustment_transaction_id !== null && r.counted_minor === r.expected_minor ? 'day_sales' : 'check',
     breakdown: pieces?.map(([valueMinor, quantity]) => ({ valueMinor, quantity })) ?? null,
     note: r.note,
     adjustmentTransactionId: r.adjustment_transaction_id,
@@ -125,6 +168,13 @@ function readCount(input: CashCountInput): { counted: Minor; pieces: Array<[Mino
   }
   if (!Money.isValidAmount(counted)) throw new DomainError('invalid_amount', { field: 'countedMinor' });
   return { counted, pieces };
+}
+
+/** La categoría de lo que se vende: la de la plantilla o, si no, una que se llame así. */
+function salesOptionOf(ws: WorkspaceContext): { fieldId: Id; optionId: Id } | null {
+  const own = [...ws.options.values()].filter((o) => o.deactivated_at === null && o.applies_to !== 'out' && ws.fields.get(o.field_id)?.role === 'category' && ws.fields.get(o.field_id)?.deactivated_at === null);
+  const option = own.find((o) => o.key === 'ventas') ?? own.find((o) => /^ventas?\b/.test(normalizeSearch(o.label)));
+  return option === undefined ? null : { fieldId: option.field_id, optionId: option.id };
 }
 
 const CLUE_ORDER = ['repeated', 'opposite', 'same'] as const;
@@ -163,7 +213,53 @@ export function createCashService(deps: CoreDeps): CashService {
   }
   const last = async (tx: SqlExecutor, accountId: Id) => (await find(tx, 'account_id = ?', [accountId], 1))[0] ?? null;
 
+  /** Qué pasó en la caja desde el último conteo y cuánto se vendió para que haya `sale` de más. */
+  async function dayOf(tx: SqlExecutor, accountId: Id, sales: Id, expected: Minor, sale: Minor): Promise<CashDay> {
+    const today = deps.clock.today();
+    const before = await last(tx, accountId);
+    const flows = await tx.all<{ what: 'sold' | 'collected' | 'other' | 'out' | 'moved'; n: number; total: number }>(
+      `SELECT CASE WHEN t.kind = 'transfer' AND t.direction = 'out' THEN 'moved' WHEN t.direction = 'out' THEN 'out'
+           WHEN EXISTS (SELECT 1 FROM debt_entries e JOIN debts d ON d.id = e.debt_id WHERE e.transaction_id = t.id AND e.voided_at IS NULL AND d.side = 'owed') THEN 'collected'
+           WHEN t.kind = 'income' AND EXISTS (SELECT 1 FROM transaction_field_values v WHERE v.transaction_id = t.id AND v.value_option_id = ?) THEN 'sold'
+           ELSE 'other' END AS what, COUNT(*) AS n, SUM(t.amount_minor) AS total
+       FROM transactions t WHERE t.account_id = ? AND t.status = 'active' AND t.kind <> 'opening' AND t.date <= ? AND ${before === null ? 't.date >= ?' : 't.recorded_at > ?'} GROUP BY 1`,
+      [sales, accountId, today, before === null ? today : before.createdAt],
+    );
+    const of = (what: (typeof flows)[number]['what']) => Number(flows.find((f) => f.what === what)?.total ?? 0);
+    const [soldMinor, collectedMinor, otherInMinor, outMinor, movedMinor] = [of('sold'), of('collected'), of('other'), of('out'), of('moved')];
+    const recorded = await tx.get(
+      `SELECT 1 AS x FROM transactions t JOIN transaction_field_values v ON v.transaction_id = t.id AND v.value_option_id = ?
+       WHERE t.account_id = ? AND t.status = 'active' AND t.kind = 'income' AND t.date >= ? LIMIT 1`,
+      [sales, accountId, addDays(today, -FIRST_COUNT_DAYS)],
+    );
+    const next = before === null ? today : addDays(before.date, 1);
+    return {
+      from: next < today ? next : today,
+      through: today,
+      saleMinor: sale,
+      totalSaleMinor: sale + soldMinor,
+      startedMinor: expected - soldMinor - collectedMinor - otherInMinor + outMinor + movedMinor,
+      soldMinor,
+      soldCount: Number(flows.find((f) => f.what === 'sold')?.n ?? 0),
+      collectedMinor,
+      otherInMinor,
+      outMinor,
+      movedMinor,
+      usual: before?.mode === 'day_sales' || recorded === undefined,
+    };
+  }
+
   return {
+    compare: (accountId, countedMinor) =>
+      readTx(deps, async (tx) => {
+        const { counted } = readCount({ accountId, countedMinor });
+        const account = await accountOf(tx, accountId);
+        const expectedMinor = await balance(tx, accountId);
+        const differenceMinor = counted - expectedMinor;
+        const sales = differenceMinor > 0 ? salesOptionOf(await loadWorkspaceContext(tx, account.workspace_id)) : null;
+        return { accountId, expectedMinor, countedMinor: counted, differenceMinor, day: sales === null ? null : await dayOf(tx, accountId, sales.optionId, expectedMinor, differenceMinor) };
+      }),
+
     expected: (accountId) =>
       readTx(deps, async (tx) => {
         const account = await accountOf(tx, accountId);
@@ -239,13 +335,23 @@ export function createCashService(deps: CoreDeps): CashService {
         const ws = await requireWorkspace(ctx.tx, workspaceId);
         if (ws.archived_at !== null) throw new DomainError('workspace_archived', { workspaceId });
         if (account.archived_at !== null) throw new DomainError('account_archived', { accountId: account.id });
-        const expected = await balance(ctx.tx, account.id);
-        const difference = counted - expected;
+        const inBook = await balance(ctx.tx, account.id);
+        const difference = counted - inBook;
         const today = ctx.clock.today();
-        const adjusted =
-          input.adjustment === undefined || difference === 0
-            ? null
-            : await insertMovements(ctx, await loadWorkspaceContext(ctx.tx, workspaceId), [{
+        const context = await loadWorkspaceContext(ctx.tx, workspaceId);
+        const sold = input.mode === 'day_sales' && difference > 0;
+        const other = input.mode === 'day_sales' && input.otherSales !== undefined && input.otherSales.amountMinor !== 0 ? input.otherSales : null;
+        const sales = sold || other !== null ? salesOptionOf(context) : null;
+        if ((sold || other !== null) && sales === null) throw new DomainError('not_found', { entity: 'option', key: 'ventas' });
+        if (other?.accountId === account.id) throw new DomainError('invalid_amount', { field: 'otherSales', reason: 'same_account' });
+        const saleOf = (accountId: Id, amountMinor: Minor): TxDraft => ({
+          accountId, kind: 'income', amountMinor, date: today, description: DAY_SALES_DESCRIPTION, values: { [sales!.fieldId]: { type: 'list', optionId: sales!.optionId } },
+        });
+        const drafts: TxDraft[] = sold
+          ? [{ ...saleOf(account.id, difference), notes: note }]
+          : input.adjustment === undefined || difference === 0
+            ? []
+            : [{
                 accountId: account.id,
                 kind: difference > 0 ? 'income' : 'expense',
                 amountMinor: Math.abs(difference),
@@ -253,7 +359,11 @@ export function createCashService(deps: CoreDeps): CashService {
                 description: input.adjustment.description ?? ADJUSTMENT_DESCRIPTION,
                 notes: note,
                 values: input.adjustment.values ?? {},
-              }]);
+              }];
+        const written = drafts.length > 0 || other !== null ? await insertMovements(ctx, context, [...drafts, ...(other === null ? [] : [saleOf(other.accountId, other.amountMinor)])]) : null;
+        const adjusted = drafts.length > 0 ? (written?.items[0]?.[0] ?? null) : null;
+        // Vendido lo que sobraba, la caja y el libro dicen lo mismo.
+        const expected = sold ? counted : inBook;
         const record: CashCountRecord = {
           id: ctx.ids.next(),
           workspace_id: workspaceId,
@@ -263,7 +373,7 @@ export function createCashService(deps: CoreDeps): CashService {
           counted_minor: counted,
           breakdown: pieces === null ? null : JSON.stringify(pieces),
           note,
-          adjustment_transaction_id: adjusted?.items[0]?.[0]?.id ?? null,
+          adjustment_transaction_id: adjusted?.id ?? null,
           created_at: ctx.clock.now().toISOString(),
         };
         await ctx.tx.run(insertSql('cash_counts'), recordValues('cash_counts', record));
@@ -275,13 +385,14 @@ export function createCashService(deps: CoreDeps): CashService {
           entityId: record.id,
           accountId: account.id,
           batchId: null,
-          message: difference === 0 ? 'audit.cash.match' : adjusted === null ? 'audit.cash.count' : 'audit.cash.adjusted',
+          message: sold ? 'audit.cash.sold' : difference === 0 ? 'audit.cash.match' : adjusted === null ? 'audit.cash.count' : 'audit.cash.adjusted',
           params: {
-            name: account.name, expectedMinor: expected, countedMinor: counted, differenceMinor: difference,
-            ...(adjusted === null ? {} : { seq: adjusted.items[0]![0]!.seq }),
+            name: account.name, expectedMinor: expected, countedMinor: counted, differenceMinor: counted - expected,
+            ...(sold ? { saleMinor: difference } : {}),
+            ...(adjusted === null ? {} : { seq: adjusted.seq }),
           },
           // Copia entera de la fila: verificar la compara, para que nadie borre un faltante por fuera.
-          changes: [{ entityId: record.id, path: '*', new: record }, ...(adjusted?.changes ?? [])],
+          changes: [{ entityId: record.id, path: '*', new: record }, ...(written?.changes ?? [])],
         });
         ctx.touch('cash_counts');
         return result;

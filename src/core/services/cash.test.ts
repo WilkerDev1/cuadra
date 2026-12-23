@@ -185,3 +185,70 @@ describe('un conteo suelto y lo que se lleva al banco', () => {
     expect(await deposit()).toBeNull();
   });
 });
+
+describe('cerrar el día', () => {
+  const day = '2026-06-15';
+  let ventas: string;
+  let banco: Account;
+  beforeEach(async () => {
+    const category = (await t.cuadra.fields.create({ workspaceId: ws.id, label: 'Categoría', type: 'list', role: 'category', options: [{ label: 'Ventas', appliesTo: 'in' }] })).value;
+    ventas = category.options[0]!.id;
+    banco = (await t.cuadra.accounts.create({ workspaceId: ws.id, name: 'Banco', type: 'bank' })).value;
+    // Fondo de 2,000.00 ya contado.
+    await t.cuadra.cash.count({ accountId: caja.id, countedMinor: 200_000, adjustment: {} });
+    t.clock.set('2026-06-15T20:00:00Z');
+  });
+  const move = (kind: 'income' | 'expense', amountMinor: number, extra: object = {}) =>
+    t.cuadra.transactions.create({ accountId: caja.id, kind, amountMinor, date: day, description: 'x', ...extra });
+
+  it('la venta es lo que sobra, con lo que salió, lo fiado que se cobró y lo ya anotado a la vista', async () => {
+    await move('expense', 150_000);
+    const ana = (await t.cuadra.debts.create({ workspaceId: ws.id, side: 'owed', name: 'Ana', initial: { amountMinor: 90_000, date: day } })).value.id;
+    await t.cuadra.debts.addPayment(ana, { accountId: caja.id, amountMinor: 50_000, date: day });
+    expect(await t.cuadra.cash.compare(caja.id, 900_000)).toEqual({
+      accountId: caja.id, expectedMinor: 100_000, countedMinor: 900_000, differenceMinor: 800_000,
+      day: {
+        from: day, through: day, saleMinor: 800_000, totalSaleMinor: 800_000, startedMinor: 200_000, soldMinor: 0, soldCount: 0,
+        collectedMinor: 50_000, otherInMinor: 0, outMinor: 150_000, movedMinor: 0, usual: true,
+      },
+    });
+    // Vendió además una libra anotada, llevó dinero al banco y le devolvieron un cambio.
+    await move('income', 10_000, { values: { [(await t.cuadra.fields.list(ws.id))[0]!.id]: { type: 'list', optionId: ventas } } });
+    await move('income', 3_000);
+    await t.cuadra.transactions.createTransfer({ fromAccountId: caja.id, toAccountId: banco.id, amountMinor: 60_000, date: day, description: 'Al banco' });
+    expect((await t.cuadra.cash.compare(caja.id, 853_000)).day).toMatchObject({
+      saleMinor: 800_000, totalSaleMinor: 810_000, startedMinor: 200_000, soldMinor: 10_000, soldCount: 1, collectedMinor: 50_000, otherInMinor: 3_000, outMinor: 150_000, movedMinor: 60_000,
+      usual: false, // aquí sí se anotan ventas
+    });
+    expect((await t.cuadra.cash.compare(caja.id, 53_000)).day).toBeNull(); // justo
+    expect((await t.cuadra.cash.compare(caja.id, 1)).day).toBeNull(); // falta
+  });
+
+  it('se anota en Ventas, la caja queda contada sin diferencia ni señal, y lo del banco va en el mismo paso', async () => {
+    const m = await t.cuadra.cash.count({ accountId: caja.id, countedMinor: 1_000_000, mode: 'day_sales', otherSales: { accountId: banco.id, amountMinor: 120_000 } });
+    expect(m.value).toMatchObject({ mode: 'day_sales', expectedMinor: 1_000_000, countedMinor: 1_000_000, differenceMinor: 0 });
+    const sale = await t.cuadra.transactions.get(m.value.adjustmentTransactionId!);
+    expect(sale).toMatchObject({ kind: 'income', amountMinor: 800_000, description: 'Venta del día', date: day });
+    expect(Object.values(sale.values)).toEqual([{ type: 'list', optionId: ventas }]);
+    const [other] = (await t.cuadra.queries.listTransactions(ws.id, { filter: { accountIds: [banco.id] } })).items;
+    expect(other).toMatchObject({ kind: 'income', amountMinor: 120_000, description: 'Venta del día' });
+    expect((await t.cuadra.signals.list(ws.id)).filter((s) => s.rule === 'count_difference' && s.cashCountId === m.value.id)).toEqual([]);
+    const [entry] = (await t.cuadra.audit.list(ws.id, { actions: ['count'] })).items;
+    expect(entry).toMatchObject({ id: m.auditActionId, message: 'audit.cash.sold', params: { saleMinor: 800_000, differenceMinor: 0, seq: sale.seq } });
+    expect((await t.cuadra.integrity.verify(ws.id)).ok).toBe(true);
+    // Mañana ya se sabe que aquí se cierra así.
+    t.clock.set('2026-06-17T20:00:00Z');
+    expect((await t.cuadra.cash.compare(caja.id, 1_000_500)).day).toMatchObject({ from: '2026-06-16', through: '2026-06-17', saleMinor: 500, usual: true });
+  });
+
+  it('si falta, no se inventa una venta; y sin categoría de ventas no hay venta que deducir', async () => {
+    const m = await t.cuadra.cash.count({ accountId: caja.id, countedMinor: 190_000, mode: 'day_sales' });
+    expect(m.value).toMatchObject({ mode: 'check', differenceMinor: -10_000, adjustmentTransactionId: null });
+    expect((await t.cuadra.signals.list(ws.id)).map((s) => s.cashCountId)).toContain(m.value.id);
+    await expect(t.cuadra.cash.count({ accountId: caja.id, countedMinor: 300_000, mode: 'day_sales', otherSales: { accountId: caja.id, amountMinor: 1 } })).rejects.toMatchObject({ code: 'invalid_amount' });
+    await t.cuadra.fields.deactivateOption(ventas);
+    expect((await t.cuadra.cash.compare(caja.id, 300_000)).day).toBeNull();
+    await expect(t.cuadra.cash.count({ accountId: caja.id, countedMinor: 300_000, mode: 'day_sales' })).rejects.toMatchObject({ code: 'not_found' });
+    await expect(t.cuadra.cash.compare(caja.id, -1)).rejects.toMatchObject({ code: 'invalid_amount' });
+  });
+});
