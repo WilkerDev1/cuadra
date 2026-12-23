@@ -2,7 +2,7 @@
 // El color de la barra del navegador (`theme-color`) acompaña a la elección manual.
 import type { ThemeChoice } from './uiStore';
 
-export const THEME_COLOR = { light: '#f4f7ef', dark: '#0f1d15' } as const;
+export const THEME_COLOR = { light: '#eff4ec', dark: '#0f1511' } as const;
 const META_ID = 'cuadra-theme-color';
 
 export function themeAttribute(choice: ThemeChoice): 'light' | 'dark' | null {

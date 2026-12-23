@@ -8,7 +8,7 @@ Este archivo lista las dependencias directas de Cuadra y los recursos de tercero
 
 | Paquete | Versión | Licencia (SPDX) | Proyecto |
 |---|---|---|---|
-| @fontsource-variable/archivo | 5.3.0 | OFL-1.1 | https://fontsource.org/fonts/archivo |
+| @fontsource-variable/radio-canada | 5.3.1 | OFL-1.1 | https://fontsource.org/fonts/radio-canada |
 | @sqlite.org/sqlite-wasm | 3.54.1-build1 | Apache-2.0 | https://github.com/sqlite/sqlite-wasm |
 | @tanstack/react-query | 5.108.4 | MIT | https://tanstack.com/query |
 | @tanstack/react-virtual | 3.14.28 | MIT | https://tanstack.com/virtual |
@@ -30,6 +30,7 @@ Solo se usan para compilar, probar y generar iconos; no se distribuyen en la apl
 
 | Paquete | Versión | Licencia (SPDX) | Proyecto |
 |---|---|---|---|
+| @material/material-color-utilities | 0.3.0 | Apache-2.0 | https://github.com/material-foundation/material-color-utilities |
 | @playwright/test | 1.65.1 | Apache-2.0 | https://playwright.dev |
 | @tauri-apps/cli | 2.12.6 | Apache-2.0 OR MIT | https://github.com/tauri-apps/tauri |
 | @types/node | 26.6.11 | MIT | https://github.com/DefinitelyTyped/DefinitelyTyped |
@@ -56,11 +57,11 @@ Solo se usan para compilar, probar y generar iconos; no se distribuyen en la apl
 
 ## Recursos incluidos
 
-### Fuente Archivo
+### Fuente Radio Canada
 
 - Licencia: SIL Open Font License 1.1 (OFL-1.1).
-- Se distribuye mediante `@fontsource-variable/archivo`, que incluye el texto de la licencia en su archivo `LICENSE`.
-- Titulares de derechos: The Archivo Project Authors (https://github.com/Omnibus-Type/Archivo).
+- Se distribuye mediante `@fontsource-variable/radio-canada`, que incluye el texto de la licencia en su archivo `LICENSE`.
+- Titulares de derechos: The Radio-Canada Project Authors (https://github.com/cbcrc/radiocanadafonts).
 - La OFL permite usar, incrustar y redistribuir la fuente con el software, siempre que se conserve el aviso de derechos y la licencia, y que la fuente no se venda por separado.
 
 ### SQLite
