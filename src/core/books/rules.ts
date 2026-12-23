@@ -75,7 +75,7 @@ export interface SettlementFact {
 const system = (key: EngineKey): Ref => ({ to: 'system', key });
 const controlOf = (side: DebtSide): Ref => system(side === 'owed' ? 'receivable' : 'payable');
 const unclassified = (direction: Direction): Ref => system(direction === 'in' ? 'unclassified_in' : 'unclassified_out');
-const categoryRef = (id: Id | null, direction: Direction): Ref => (id === null ? unclassified(direction) : { to: 'option', id, direction });
+export const categoryRef = (id: Id | null, direction: Direction): Ref => (id === null ? unclassified(direction) : { to: 'option', id, direction });
 const signOf = (direction: Direction): 1 | -1 => (direction === 'in' ? 1 : -1);
 const isFlow = (kind: TxKind): boolean => kind === 'income' || kind === 'expense';
 

@@ -4,6 +4,8 @@ export default {
   'home.heading': 'Inicio de {name}',
 
   'home.period.group': 'Periodo',
+  'home.period.week': 'Semana',
+  'home.period.half_month': 'Quincena',
   'home.period.month': 'Mes',
   'home.period.quarter': 'Trimestre',
   'home.period.year': 'Año',
@@ -36,7 +38,10 @@ export default {
   'home.kpi.out': 'Salió',
   'home.kpi.net': 'Neto',
   'home.kpi.open': 'Ver lo que {what} en {period}',
-  'home.kpi.month': 'Este mes',
+  'home.kpi.month': 'Este periodo',
+  'home.kpi.this.month': 'Este mes',
+  'home.kpi.this.half_month': 'Esta quincena',
+  'home.kpi.this.week': 'Esta semana',
   'home.kpi.info': 'Cuenta hasta hoy. Las transferencias entre cuentas y los saldos iniciales no son entrada ni salida.',
 
   'home.compare.more': '{pct} más que {period}',
@@ -83,16 +88,6 @@ export default {
   'home.accounts.open': 'Movimientos de {name}',
   'home.accounts.new': 'Cuenta',
   'home.accounts.none': 'Sin cuentas abiertas.',
-
-  'home.attention.title': 'Pide atención',
-  'home.attention.negative': '{name} en negativo',
-  'home.attention.unbalanced': 'Lote descuadrado: {label}',
-  'home.attention.backup': '{n, plural, one {Último respaldo hace # día} other {Último respaldo hace # días}}',
-  'home.attention.backupNever': 'Aún no hay respaldo',
-  'home.attention.duplicate': '¿Duplicado? {desc}',
-  'home.attention.duplicates': '{n, plural, one {# posible duplicado} other {# posibles duplicados}} en 30 días',
-  'home.attention.unbalancedMany': '{n} lotes descuadrados',
-  'home.attention.negativeMany': '{n} cuentas en negativo',
 
   'home.recent.title': 'Últimos movimientos',
   'home.recent.all': 'Ver todos',

@@ -2,7 +2,7 @@
 // Nada de lo que se lee aquí está guardado salvo el catálogo, sus enlaces y los asientos. Las reglas están en
 // core/books/rules.ts y el SQL en core/books/facts.ts; este archivo valida, escribe y arma los documentos.
 import { canonicalOf } from '../canonical';
-import { addDays, addMonths, isIsoDate, monthKey, monthRange } from '../dates';
+import { addDays, addMonths, isIsoDate, monthKey, monthRange, previousRange } from '../dates';
 import { CLASS_DIGIT, DEFAULT_PREFIX, isEngineKey, isLedgerCode, isResultClass, nextCode } from '../books/catalog';
 import { isArchivable, type BookAccount, type Chart, type LinkedRef } from '../books/chart';
 import { checkBooks } from '../books/check';
@@ -28,8 +28,8 @@ import type { Id, IsoDate, LedgerClass, Minor, Mutation } from '../types';
 import { mutate, readTx, type CoreDeps, type UowCtx } from '../uow';
 import { cleanName } from './accounts';
 import { balancesBefore } from './balances';
-import { previousRange } from './queries';
 import type { ReportsService } from './reports';
+import { spaceClock } from './space-clock';
 import { assertDate, assertMaxLength, MAX_LABEL_LENGTH, MAX_NOTES_LENGTH } from './validation';
 
 /** Lo que se pide si no se dice cuánto, y lo más que se da de una vez. */
@@ -186,9 +186,10 @@ export function createBooksService(deps: CoreDeps, reports: Pick<ReportsService,
     return { from, to };
   }
   const headerOf = (books: Books) => ({ workspaceId: books.workspace.id, workspaceName: books.workspace.name, currency: books.workspace.currency });
-  const compareRange = (kind: CompareWith | undefined, from: IsoDate | null, to: IsoDate): ComparePeriod | null => {
+  /** «El anterior» cuenta los meses como el espacio: con el mes desde el 25, antes del 25 nov al 24 dic va del 25 oct al 24 nov. */
+  const compareRange = async (tx: SqlExecutor, books: Books, kind: CompareWith | undefined, from: IsoDate | null, to: IsoDate): Promise<ComparePeriod | null> => {
     if (kind === undefined || from === null) return null;
-    const range = kind === 'last_year' ? lastYearRange(from, to) : previousRange(from, to);
+    const range = kind === 'last_year' ? lastYearRange(from, to) : previousRange(from, to, (await spaceClock(tx, deps.clock, books.workspace.id)).rules);
     return range === null ? null : { with: kind, ...range };
   };
   const sumOnce = async (tx: SqlExecutor, books: Books, from: IsoDate | null, to: IsoDate): Promise<Sums> =>
@@ -204,7 +205,7 @@ export function createBooksService(deps: CoreDeps, reports: Pick<ReportsService,
 
   async function income(tx: SqlExecutor, books: Books, range: { from: IsoDate | null; to: IsoDate }, compare: CompareWith | undefined): Promise<IncomeStatement> {
     const now = await sumOnce(tx, books, range.from, range.to);
-    const other = compareRange(compare, range.from, range.to);
+    const other = await compareRange(tx, books, compare, range.from, range.to);
     return incomeStatement(books.chart, headerOf(books), range, now, other === null ? null : { ...other, sums: await sumOnce(tx, books, other.from, other.to) });
   }
 
@@ -234,7 +235,7 @@ export function createBooksService(deps: CoreDeps, reports: Pick<ReportsService,
       return { openingMinor: [...opening].reduce((s, [id, minor]) => (cashIds.has(id) ? s + minor : s), 0), cells, slots };
     };
     const now = await period(range.from, range.to);
-    const other = compareRange(compare, range.from, range.to);
+    const other = await compareRange(tx, books, compare, range.from, range.to);
     return cashFlow(books.chart, headerOf(books), range, now, other === null ? null : { ...other, period: await period(other.from, other.to) });
   }
 

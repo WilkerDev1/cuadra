@@ -7,10 +7,10 @@
 //
 // Lo que se puede deducir no se copia: el contacto y el tipo de gasto salen de lo enlazado mientras nadie los cambie.
 import { DomainError } from '../errors';
-import { parseVoucher } from '../fiscal/voucher';
+import { isCreditNote, parseVoucher } from '../fiscal/voucher';
 import type { SqlExecutor } from '../ports';
 import { insertSql, recordValues, type VoucherLinkRecord, type VoucherRecord } from '../sql/rows';
-import type { FieldValue, FieldValues, Id, IsoDate, Minor, Transaction } from '../types';
+import type { Direction, FieldValue, FieldValues, Id, IsoDate, Minor, Transaction, Voucher, VoucherExtra } from '../types';
 import type { UowCtx } from '../uow';
 import type { WorkspaceContext } from './validation';
 
@@ -33,6 +33,8 @@ export interface VoucherDetails {
   tipMinor?: Minor;
   /** ITBIS que no se puede adelantar y pasa a ser costo. */
   vatToCostMinor?: Minor;
+  /** Solo cambia lo que se dé; `undefined` en una clave la quita. */
+  extra?: { [K in keyof VoucherExtra]?: VoucherExtra[K] | undefined };
 }
 
 export interface NewVoucher extends VoucherDetails {
@@ -45,6 +47,16 @@ export interface NewVoucher extends VoucherDetails {
 }
 
 type Uow = Pick<UowCtx, 'tx' | 'clock' | 'ids' | 'touch'>;
+
+/** Una nota de crédito va al revés que el dinero: lo que me devuelve un proveedor entra, y la nota me la dio él. */
+export const sideOf = (direction: Direction, number: string | null): Voucher['side'] =>
+  (direction === 'in') === isCreditNote(number) ? 'received' : 'issued';
+
+/** Siempre con las claves en el mismo orden: dos iguales se guardan igual. */
+export function extraJson(extra: VoucherDetails['extra']): string {
+  const entries = Object.entries(extra ?? {}).filter(([, v]) => v !== undefined && !(Array.isArray(v) && v.length === 0));
+  return JSON.stringify(Object.fromEntries(entries.sort(([a], [b]) => (a < b ? -1 : 1))));
+}
 
 const linkRecord = (ctx: Uow, voucherId: Id, target: VoucherTarget, at: string): VoucherLinkRecord => ({
   id: ctx.ids.next(),
@@ -79,6 +91,7 @@ export function voucherRecord(ctx: Uow, workspaceId: Id, v: NewVoucher, at: stri
     void_reason: null,
     created_at: at,
     updated_at: at,
+    details: extraJson(v.extra),
   };
 }
 
@@ -160,7 +173,7 @@ export function writtenVoucher(ws: Pick<WorkspaceContext, 'fields'>, t: { kind: 
 export function vouchersOf(ws: WorkspaceContext, rows: ReadonlyArray<Pick<Transaction, 'id' | 'kind' | 'direction' | 'date' | 'values'>>): NewVoucher[] {
   return rows.flatMap((t) => {
     const number = writtenVoucher(ws, t);
-    return number === null ? [] : [{ side: t.direction === 'in' ? 'issued' : 'received', number, docDate: t.date, target: { transactionId: t.id } } satisfies NewVoucher];
+    return number === null ? [] : [{ side: sideOf(t.direction, number), number, docDate: t.date, target: { transactionId: t.id } } satisfies NewVoucher];
   });
 }
 
@@ -222,7 +235,6 @@ export async function syncVouchers(ctx: Uow, ws: WorkspaceContext, befores: read
   if (!moved && !turned && ids.every((id) => old.has(id) && next.has(id) && old.get(id) === next.get(id))) return;
 
   const now = ctx.clock.now().toISOString();
-  const side = after.direction === 'in' ? 'issued' : 'received';
   const linked = (await linkedVouchers(ctx.tx, ids)).filter((v) => v.number !== null && olds.has(v.number));
   // El papel solo de este recibo cambia con él. El que respalda más cosas (o es de una factura) se queda como está.
   const mine = (v: LinkedVoucher) => v.links === v.members.size && v.source !== 'invoice';
@@ -238,6 +250,7 @@ export async function syncVouchers(ctx: Uow, ws: WorkspaceContext, befores: read
   /** Qué movimientos de aquí le quedan a cada comprobante. Los que no salen aquí se sueltan. */
   const holders = new Map<Id, Set<Id>>();
   for (const number of news) {
+    const side = sideOf(after.direction, number);
     const own = afters.filter((t) => next.get(t.id) === number);
     let v = linked.find((x) => x.number === number && x.side === side);
     if (v !== undefined) {

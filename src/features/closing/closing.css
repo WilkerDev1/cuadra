@@ -1,0 +1,14 @@
+/* Cierres. Solo tokens; clases con prefijo `cls-`. */
+.cls { display: grid; align-content: start; gap: var(--section-gap); inline-size: 100%; max-inline-size: 46rem; min-inline-size: 0; }
+.cls-now, .cls-past { display: grid; gap: var(--s-4); }
+.cls-month { margin: 0; font: var(--type-headline-md); letter-spacing: var(--track-headline); }
+.cls-month::first-letter { text-transform: uppercase; }
+.cls-h2 { margin: 0; font: var(--type-title-md); }
+.cls-mark { display: grid; place-items: center; inline-size: var(--icon-nav); block-size: var(--icon-nav); }
+.cls-mark svg { inline-size: var(--icon-nav); block-size: var(--icon-nav); }
+.cls-mark--done { color: var(--c-in); }
+.cls-mark--todo { color: var(--c-warn); }
+.cls-actions { display: flex; flex-wrap: wrap; align-items: end; gap: var(--s-3); }
+.cls-done { display: grid; justify-items: start; gap: var(--s-3); }
+.cls-done__code { font: var(--type-title-lg); font-variant-numeric: var(--num); letter-spacing: 0.04em; }
+.cls-form { display: grid; gap: var(--s-4); }

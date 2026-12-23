@@ -246,6 +246,8 @@ export interface TxFilter {
   hasAttachment?: boolean;
   /** Le falta (o no) la categoría: entradas y salidas que no son de una deuda ni el ajuste de un arqueo. */
   incomplete?: boolean;
+  /** Es una salida que debe llevar comprobante y nadie se lo ha puesto (sql/filter.ts). */
+  receiptMissing?: boolean;
   fields?: FieldCondition[];
 }
 
@@ -663,6 +665,49 @@ export interface Signal {
   reviewed: { at: Timestamp; note: string } | null;
 }
 
+// ── Lo que pide atención: un registro para Inicio, las insignias, los avisos y el cierre (services/attention.ts) ──
+
+/** Destino de la navegación donde se atiende. */
+export type DestinationKey = 'movements' | 'upcoming' | 'people' | 'accounts' | 'analysis' | 'control' | 'settings';
+
+export type AttentionKind =
+  | 'schedule_due' // un fijo que espera a que la persona lo registre u omita
+  | 'schedule_held' // un fijo que algo impide registrar: facts.reason
+  | 'debt_due'
+  | 'invoice_overdue'
+  | 'account_negative'
+  | 'integrity_failed'
+  | 'goal_over_balance' // lo apartado pasa del saldo de su cuenta
+  | 'batch_unbalanced'
+  | 'duplicate'
+  | 'statement_open'
+  | 'backup_overdue'
+  | 'account_unreconciled'
+  | 'cash_uncounted'
+  | 'receipt_missing'
+  | 'movement_unclassified'
+  | 'signal'
+  | 'book_missing' // en el mes que se cierra no hay ni un movimiento
+  | 'question_open' // sin contestar
+  | 'filing_due'; // lo que se declara y no se ha marcado como presentado
+
+export interface AttentionItem {
+  /** Estable, `${kind}:${id}`: sirve a las listas, a los avisos y a «ya te lo dije». */
+  key: string;
+  kind: AttentionKind;
+  destination: DestinationKey;
+  /** now: cuenta en la insignia. soon: solo en la lista. closing: solo al cerrar un periodo. */
+  urgency: 'now' | 'soon' | 'closing';
+  /** 1, o cuántos agrupa: las fechas de un fijo, los movimientos sin categoría. */
+  count: number;
+  amountMinor: Minor | null;
+  date: IsoDate | null;
+  /** A dónde lleva. null: a la pantalla del destino, filtrada. */
+  ref: EntityRef | null;
+  /** Datos con los que la interfaz escribe la línea (nunca texto ya compuesto). */
+  facts: Record<string, string | number>;
+}
+
 export interface VerificationResult {
   /** unknown: ese código no salió de este libro. changed: el libro ya no da lo que se imprimió. */
   status: 'match' | 'changed' | 'unknown';
@@ -730,6 +775,26 @@ export interface TaxAmount {
 }
 
 /** Comprobante: qué documento respalda qué. Lo que se puede deducir de lo enlazado (contacto, tipo) va en null. */
+/** Lo que piden los formatos y no se deduce del movimiento. Todo se puede dejar sin poner. */
+export interface VoucherExtra {
+  /** 1 a 7: forma de pago del 606. Sin ella, sale de la cuenta con la que se pagó. */
+  paymentMethod?: number;
+  /** 1 a 9: tipo de retención de ISR del 606. */
+  isrType?: number;
+  /** Casilla del IT-1 donde va el ITBIS retenido: 39, 40, 42, 43, 44 o 47. */
+  withholdingBox?: number;
+  /** Para qué ventas fue la compra. */
+  vatUse?: 'exports' | 'goods' | 'services';
+  /** Por qué su ITBIS se va al costo. */
+  costReason?: 'exempt' | 'building' | 'other';
+  /** Parte del ITBIS sujeta a proporcionalidad. */
+  proportionalMinor?: Minor;
+  /** Pago al exterior (609). */
+  foreign?: { country: string; serviceDetail: number | null; related: boolean };
+  /** Lo que no venía en el comprobante y se calculó. Mientras esté, es un borrador por confirmar. */
+  estimated?: Array<'vat' | 'split'>;
+}
+
 export interface Voucher {
   id: Id;
   workspaceId: Id;
@@ -750,6 +815,7 @@ export interface Voucher {
   otherTaxesMinor: Minor;
   tipMinor: Minor;
   vatToCostMinor: Minor;
+  extra: VoucherExtra;
   /** 'typed', 'invoice', 'qr', 'xml'… */
   source: string;
   links: Array<{ transactionId: Id | null; debtEntryId: Id | null; invoiceId: Id | null }>;

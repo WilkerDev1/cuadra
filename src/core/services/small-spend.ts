@@ -1,5 +1,6 @@
 // Gastos hormiga sobre el libro (la regla está en core/small-spend.ts). Se leen solo las compras pequeñas de las fechas que
 // hacen falta: el tope sale de sumar los meses en SQL, sin traer el libro.
+import { periodKeySql } from '../dates';
 import { DomainError } from '../errors';
 import { Money } from '../money';
 import { capFrom, smallSpend, smallSpendWindow, type SmallGroup, type SmallSpend } from '../small-spend';
@@ -7,6 +8,7 @@ import type { Id, IsoDate, Minor } from '../types';
 import { readTx, type CoreDeps } from '../uow';
 import { receiptHeadSql, receiptMinorSql } from './receipts';
 import { createSettingsService } from './settings';
+import { spaceClock } from './space-clock';
 import { assertDate } from './validation';
 import { requireWorkspace } from './workspaces';
 
@@ -36,14 +38,15 @@ export function createSmallSpendService(deps: CoreDeps): SmallSpendService {
       return readTx(deps, async (tx) => {
         await requireWorkspace(tx, workspaceId);
         const today = deps.clock.today();
+        const { rules } = await spaceClock(tx, deps.clock, workspaceId);
         const months = await tx.all<{ month: string; total: number; first: string }>(
-          `SELECT substr(date, 1, 7) AS month, SUM(amount_minor) AS total, MIN(date) AS first FROM transactions
+          `SELECT ${periodKeySql('date', 'month', rules)} AS month, SUM(amount_minor) AS total, MIN(date) AS first FROM transactions
            WHERE workspace_id = ? AND status = 'active' AND kind = 'expense' AND date <= ? GROUP BY 1 ORDER BY 1`,
           [workspaceId, today],
         );
         const stats = { first: months[0]?.first ?? null, months: months.map((m) => ({ month: m.month, totalMinor: Number(m.total) })) };
-        const capMinor = own ?? capFrom(stats, today);
-        const window = smallSpendWindow(range, today);
+        const capMinor = own ?? capFrom(stats, today, rules);
+        const window = smallSpendWindow(range, today, rules);
         const rows =
           capMinor === null
             ? []
@@ -58,7 +61,7 @@ export function createSmallSpendService(deps: CoreDeps): SmallSpendService {
               );
         const transactions = rows.map((r) => ({ id: r.id, date: r.date, amountMinor: Number(r.amount), description: r.description, categoryId: r.category, accountId: r.account_id }));
         const byId = new Map(transactions.map((t) => [t.id, t]));
-        const result = smallSpend({ transactions, range, today, capMinor: own, stats, ...(opts.limit === undefined ? {} : { limit: opts.limit }) });
+        const result = smallSpend({ transactions, range, today, capMinor: own, stats, rules, ...(opts.limit === undefined ? {} : { limit: opts.limit }) });
         return {
           ...result,
           groups: result.groups.map((g) => ({

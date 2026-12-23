@@ -1,4 +1,4 @@
-.sans { display: grid; gap: var(--section-gap); }
+.sans { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--section-gap); }
 .sans-part { display: grid; gap: var(--s-3); }
 
 /* El número de cada quien, como en la libreta de quien lo lleva. */

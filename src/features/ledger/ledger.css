@@ -732,6 +732,21 @@
   padding-inline: var(--gutter) calc(var(--s-1) + var(--target) + var(--s-1));
 }
 
+/* ---------- Marcar filas en la tabla (en las filas lo pone `ListItem`) ---------- */
+.lg-t .lg-t__mark { inline-size: 1%; padding-inline: var(--s-2) 0; }
+.lg-t td.lg-t__mark .ui-check { opacity: 0; }
+.lg-t[data-picking] td.lg-t__mark .ui-check, .lg-t__row:is(:focus-within, [data-marked]) td.lg-t__mark .ui-check { opacity: 1; }
+@media (hover: hover) { .lg-t__row:hover td.lg-t__mark .ui-check { opacity: 1; } }
+@media (hover: none) { .lg-t:not([data-picking]) td.lg-t__mark .ui-check { display: none; } }
+.lg-t .lg-t__row[data-marked] td { background: var(--c-secondary-container); }
+
+/* ---------- Cambiar en bloque, parecidos y preguntas ---------- */
+.lg-bulk { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-4); }
+.lg-bulk p { margin: 0; }
+.lg-bulk__count { font: var(--type-title-md); overflow-wrap: anywhere; }
+.lg-bulk__preview { display: grid; gap: var(--s-1); font: var(--type-body-md); color: var(--c-on-surface-variant); }
+.lg-asked { display: grid; justify-items: start; gap: var(--s-2); }
+.lg-asked .lg-dl { inline-size: 100%; }
 /* Tarjeta de crédito: el corte por pagar */
 .card-bill { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-3) var(--s-6); padding: var(--s-4) var(--s-5); border-radius: var(--shape-lg); background: var(--card); }
 .card-bill__main { display: grid; justify-items: start; gap: var(--s-1); }
@@ -739,5 +754,6 @@
 .card-bill__when.is-late { color: var(--c-warn); }
 .card-bill__meta { font: var(--type-body-sm); color: var(--c-on-surface-variant); }
 .card-bill__actions { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+.card-bill__actions > .ui-btn--ghost:only-child { margin-inline-start: calc(var(--s-3) * -1); }
 .card-bill__set { justify-self: start; align-self: start; }
 .card-terms { display: grid; gap: var(--s-5); }

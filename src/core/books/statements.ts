@@ -230,6 +230,7 @@ export function* cashPostings(
     } else for (const posting of postMovement(c)) if (posting.ref.to !== 'money') yield place(posting, c.slot, c.loan);
   }
   for (const c of p.cells.taxes) if (cash.has(c.accountId)) for (const posting of postTaxes(c, [c.tax])) yield place(posting, c.slot, false);
+  for (const v of p.cells.shifts) if (cash.has(v.accountId)) for (const posting of v.postings) yield place(posting, v.slot, false);
 }
 
 export function cashFlow(chart: Chart, header: Header, range: { from: IsoDate; to: IsoDate }, now: CashPeriod, compare: (ComparePeriod & { period: CashPeriod }) | null): CashFlow {

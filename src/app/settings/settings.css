@@ -18,6 +18,7 @@
 /* Con algo al lado que mirar mientras se cambia (la vista previa de un campo) */
 .ajustes__page[data-wide] { max-inline-size: 52rem; }
 .ajustes__side {
+  container: ajside / inline-size; min-inline-size: 0;
   position: sticky; inset-block-start: 0;
   max-block-size: 100dvh; margin-block: calc(var(--s-6) * -1); padding-block: var(--s-6);
   /* el foco de las filas no se corta contra el borde de lo que se desplaza */
@@ -38,7 +39,7 @@
 .ajlist__name { min-inline-size: 0; overflow-wrap: anywhere; }
 
 .ajsearch { position: relative; display: flex; align-items: center; }
-.ajsearch__input.ui-input { flex: 1; --in-h: var(--touch); border-color: transparent; border-radius: calc(var(--touch) / 2); background-color: var(--c-surface-container-highest); }
+.ajsearch__input.ui-input { flex: 1; min-inline-size: 0; --in-h: var(--touch); border-color: transparent; border-radius: calc(var(--touch) / 2); background-color: var(--c-surface-container-highest); }
 .ajsearch__input .ui-input__control { padding-inline: calc(var(--s-4) + var(--icon-row) + var(--s-3)) var(--touch); }
 .ajsearch__input .ui-input__control::-webkit-search-cancel-button { display: none; }
 .ajsearch__icon { position: absolute; z-index: 1; inset-inline-start: var(--s-4); inline-size: var(--icon-row); block-size: var(--icon-row); color: var(--c-on-surface-variant); pointer-events: none; }
@@ -60,6 +61,8 @@
   .ajnav .ui-row__trail { flex-basis: 100%; align-items: flex-start; padding-inline-start: calc(var(--icon-nav) + var(--s-3)); }
   .ajnav .ui-row__go { display: none; }
 }
+/* En la columna, lo puesto solo sale si cabe entero: «5 ca…» no dice nada. */
+@container ajside (width < 19rem) { .ajnav .ui-row__trail { display: none; } }
 
 /* ---------- Grupos y filas ---------- */
 .ajgroup { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-2); min-inline-size: 0; }

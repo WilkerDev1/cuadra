@@ -556,6 +556,8 @@ export type FiscalProfileRecord = {
   has_employees: number;
   created_at: string;
   updated_at: string;
+  /** JSON: lo que no tiene columna. */
+  details: string;
 };
 
 export type VoucherRecord = {
@@ -581,6 +583,8 @@ export type VoucherRecord = {
   void_reason: string | null;
   created_at: string;
   updated_at: string;
+  /** JSON: `VoucherExtra`. */
+  details: string;
 };
 
 export type VoucherLinkRecord = {
@@ -616,6 +620,8 @@ export type FilingRecord = {
   voided_at: string | null;
   void_reason: string | null;
   created_at: string;
+  /** JSON con las cifras de la hoja al presentarla. */
+  figures: string | null;
 };
 
 export type QuestionRecord = {
@@ -795,12 +801,12 @@ export const COLUMNS = {
   debt_entry_taxes: ['debt_entry_id', 'tax_id', 'base_minor', 'amount_minor'],
   fiscal_profiles: [
     'workspace_id', 'from_date', 'legal_name', 'tax_id_kind', 'tax_id', 'person', 'regime', 'size', 'fiscal_year_end',
-    'billing', 'has_employees', 'created_at', 'updated_at',
+    'billing', 'has_employees', 'created_at', 'updated_at', 'details',
   ],
   vouchers: [
     'id', 'workspace_id', 'side', 'number', 'doc_date', 'report_month', 'contact_option_id', 'modifies', 'purchase_type',
     'income_type', 'goods_minor', 'services_minor', 'selective_minor', 'other_taxes_minor', 'tip_minor',
-    'vat_to_cost_minor', 'source', 'voided_at', 'void_code', 'void_reason', 'created_at', 'updated_at',
+    'vat_to_cost_minor', 'source', 'voided_at', 'void_code', 'void_reason', 'created_at', 'updated_at', 'details',
   ],
   voucher_links: ['id', 'voucher_id', 'transaction_id', 'debt_entry_id', 'invoice_id', 'created_at'],
   fiscal_sequences: [
@@ -808,7 +814,7 @@ export const COLUMNS = {
   ],
   filings: [
     'id', 'workspace_id', 'obligation', 'period', 'status', 'filed_at', 'reference', 'content_hash', 'voided_at',
-    'void_reason', 'created_at',
+    'void_reason', 'created_at', 'figures',
   ],
   questions: ['id', 'workspace_id', 'text', 'asked_at', 'answer', 'answered_at', 'closed_at'],
   question_items: ['question_id', 'transaction_id'],

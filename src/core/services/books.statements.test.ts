@@ -36,6 +36,15 @@ async function twoYears(): Promise<void> {
 }
 
 describe('estados', () => {
+  it('«el anterior» cuenta los meses como el espacio', async () => {
+    k = await booksKit();
+    await k.cuadra.settings.setWs(k.ws, 'period.monthStart', 25);
+    await income(k, 800, 'ventas', { date: '2026-04-24' });
+    await income(k, 900, 'ventas', { date: '2026-05-25' });
+    const s = await k.cuadra.books.incomeStatement(k.ws, { from: '2026-04-25', to: '2026-05-24', compare: 'previous' });
+    expect(s.compare).toEqual({ with: 'previous', from: '2026-03-25', to: '2026-04-24' });
+    expect([s.net.minor, s.net.compareMinor]).toEqual([0, 800]);
+  });
   it('resultados con ventas, costo, bruto, gastos y neto, comparado', async () => {
     await twoYears();
     const { books } = k.cuadra;

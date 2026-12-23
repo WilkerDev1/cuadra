@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { PeriodRules } from '../../core';
 import { namedPeriod, periodDates, periodText } from './period';
 
 const TODAY = '2026-12-23';
@@ -12,6 +13,17 @@ describe('periodDates', () => {
     expect(periodDates({ to: '2026-06-30' }, TODAY)).toEqual({ from: null, to: '2026-06-30' });
     expect(periodDates({ from: '2026-06-01' }, TODAY)).toEqual({ from: '2026-06-01', to: TODAY });
     expect(periodDates({ from: '2027-02-01' }, TODAY)).toEqual({ from: '2027-02-01', to: '2027-02-01' });
+  });
+});
+
+describe('con el mes desde el 25', () => {
+  const rules: PeriodRules = { monthStart: 25, weekStart: 1 };
+  it('«este mes» es el del espacio, y sus fechas llevan ese nombre', () => {
+    const month = { from: '2026-11-25', to: '2026-12-24' };
+    expect(periodDates({ preset: 'this_month' }, TODAY, rules)).toEqual(month);
+    expect(namedPeriod(month, TODAY, rules)).toEqual({ preset: 'this_month' });
+    expect(namedPeriod({ from: '2026-12-01', to: '2026-12-31' }, TODAY, rules)).toEqual({ from: '2026-12-01', to: '2026-12-31' });
+    expect(periodText(month.from, month.to)).toBe('25 nov 2026 al 24 dic 2026');
   });
 });
 

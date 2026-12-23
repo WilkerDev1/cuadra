@@ -7,7 +7,7 @@
 // - Transferencias, saldos iniciales y anulados no cuentan. Un tope tampoco entra en la proyección: ya están los fijos.
 // - Una categoría fusionada suma sus topes a los del destino, mes a mes, igual que sus movimientos. Se resuelve al
 //   leer: no hay que mover líneas al fusionar.
-import { addDays, addMonths, diffDays, monthKey, monthRange } from '../dates';
+import { addDays, diffDays, monthKey, monthRange, shiftMonth } from '../dates';
 import { DomainError } from '../errors';
 import { Money } from '../money';
 import type { SqlExecutor } from '../ports';
@@ -16,6 +16,7 @@ import type { Direction, Id, IsoDate, Minor, Mutation } from '../types';
 import { mutate, readTx, type CoreDeps } from '../uow';
 import type { AuditRecordInput } from './audit';
 import { agendaItems, loadUpcoming } from './schedules';
+import { spaceClock } from './space-clock';
 import { loadWorkspaceContext, type WorkspaceContext } from './validation';
 
 /**
@@ -164,7 +165,6 @@ const MONTH = /^[12]\d{3}-(0[1-9]|1[0-2])$/;
 function assertMonth(month: unknown): asserts month is string {
   if (typeof month !== 'string' || !MONTH.test(month)) throw new DomainError('budget_invalid', { reason: 'month', month });
 }
-const shift = (month: string, n: number): string => monthKey(addMonths(`${month}-01`, n));
 
 /** El campo de las categorías: el primero activo de lista con ese papel. */
 function categoryField(ws: WorkspaceContext): FieldRecord | null {
@@ -277,11 +277,12 @@ function sidesOf(flows: Flows, caps: ReadonlyMap<CapKey, Cap>): Array<{ optionId
 export function createBudgetsService(deps: CoreDeps): BudgetsService {
   async function month(workspaceId: Id, wanted?: string): Promise<BudgetMonth> {
     const today = deps.clock.today();
-    const key = wanted ?? monthKey(today);
-    assertMonth(key);
-    if (key > shift(monthKey(today), MAX_MONTHS_AHEAD)) throw new DomainError('budget_invalid', { reason: 'month', month: key });
-    const { from, to } = monthRange(key);
+    if (wanted !== undefined) assertMonth(wanted);
     return readTx(deps, async (tx) => {
+      const { rules } = await spaceClock(tx, deps.clock, workspaceId);
+      const key = wanted ?? monthKey(today, rules);
+      if (key > shiftMonth(monthKey(today, rules), MAX_MONTHS_AHEAD)) throw new DomainError('budget_invalid', { reason: 'month', month: key });
+      const { from, to } = monthRange(key, rules);
       const past = to < today;
       const st = past ? null : await loadUpcoming(tx, workspaceId, today);
       const ws = st?.ws ?? (await loadWorkspaceContext(tx, workspaceId));
@@ -320,7 +321,7 @@ export function createBudgetsService(deps: CoreDeps): BudgetsService {
           remainingMinor: cap.amountMinor - flow.used - flow.committed,
           ...paceOf({
             direction, amountMinor: cap.amountMinor, usedMinor: flow.used, committedMinor: flow.committed, looseMinor: flow.loose, looseCount: flow.looseCount,
-            dayOfMonth: current ? Number(today.slice(8)) : null, daysInMonth, ended: past,
+            dayOfMonth: current ? diffDays(from, today) + 1 : null, daysInMonth, ended: past,
           }),
         };
         side.rows.push(row);
@@ -346,9 +347,11 @@ export function createBudgetsService(deps: CoreDeps): BudgetsService {
     return mutate(deps, workspaceId, 'budgets.set', async (ctx) => {
       const ws = await loadWorkspaceContext(ctx.tx, workspaceId);
       if (ws.workspace.archived_at !== null) throw new DomainError('workspace_archived', { workspaceId });
-      const from = input.fromMonth ?? monthKey(ctx.clock.today());
+      const { rules } = await spaceClock(ctx.tx, ctx.clock, workspaceId);
+      const from = input.fromMonth ?? monthKey(ctx.clock.today(), rules);
       assertMonth(from);
-      if (ws.closedThrough !== null && monthRange(from).to <= ws.closedThrough) throw new DomainError('period_closed', { throughDate: ws.closedThrough, date: `${from}-01` });
+      const days = monthRange(from, rules);
+      if (ws.closedThrough !== null && days.to <= ws.closedThrough) throw new DomainError('period_closed', { throughDate: ws.closedThrough, date: days.from });
       const field = categoryField(ws);
       const lines = await loadLines(ctx.tx, workspaceId);
       const inForce = linesInForce(lines, from);
@@ -422,11 +425,12 @@ export function createBudgetsService(deps: CoreDeps): BudgetsService {
 
   async function propose(workspaceId: Id, opts: { from: BudgetSource; month?: string; direction?: Direction }): Promise<BudgetProposal> {
     const today = deps.clock.today();
-    const key = opts.month ?? monthKey(today);
-    assertMonth(key);
+    if (opts.month !== undefined) assertMonth(opts.month);
     const direction = opts.direction ?? 'out';
     return readTx(deps, async (tx) => {
       const ws = await loadWorkspaceContext(tx, workspaceId);
+      const { rules } = await spaceClock(tx, deps.clock, workspaceId);
+      const key = opts.month ?? monthKey(today, rules);
       const field = categoryField(ws);
       const proposal: BudgetProposal = { month: key, from: opts.from, monthsUsed: 0, items: [] };
       if (field === null) return proposal;
@@ -434,20 +438,21 @@ export function createBudgetsService(deps: CoreDeps): BudgetsService {
       const current = capsOf(ws, lines, key);
       const amounts = new Map<Id, Minor>();
       if (opts.from === 'last_month') {
-        for (const [k, cap] of capsOf(ws, lines, shift(key, -1))) if (k.startsWith(`${direction}:`)) amounts.set(k.slice(direction.length + 1), cap.amountMinor);
+        for (const [k, cap] of capsOf(ws, lines, shiftMonth(key, -1))) if (k.startsWith(`${direction}:`)) amounts.set(k.slice(direction.length + 1), cap.amountMinor);
       } else {
         // Solo meses completos y desde que hay libro: un mes a medias o anterior a empezar bajaría la cifra.
-        const lastWhole = shift(monthKey(today), -1);
-        const last = shift(key, -1) < lastWhole ? shift(key, -1) : lastWhole;
+        const lastWhole = shiftMonth(monthKey(today, rules), -1);
+        const last = shiftMonth(key, -1) < lastWhole ? shiftMonth(key, -1) : lastWhole;
         const first = await tx.get<{ d: string | null }>("SELECT MIN(date) AS d FROM transactions WHERE workspace_id = ? AND status = 'active' AND kind IN ('income', 'expense')", [workspaceId]);
         const months: string[] = [];
         for (let i = opts.from === 'median' ? PROPOSE_MONTHS - 1 : 0; i >= 0; i -= 1) {
-          const m = shift(last, -i);
-          if (first?.d != null && m >= monthKey(first.d)) months.push(m);
+          const m = shiftMonth(last, -i);
+          if (first?.d != null && m >= monthKey(first.d, rules)) months.push(m);
         }
         const used = new Map<Id, Minor[]>();
         for (const m of months) {
-          for (const s of sidesOf(await loadFlows(tx, ws, field.id, monthRange(m), addDays(monthRange(m).to, 1)), capsOf(ws, lines, m))) {
+          const days = monthRange(m, rules);
+          for (const s of sidesOf(await loadFlows(tx, ws, field.id, days, addDays(days.to, 1)), capsOf(ws, lines, m))) {
             if (s.optionId === null || s.direction !== direction || s.flow.used <= 0) continue;
             used.set(s.optionId, [...(used.get(s.optionId) ?? []), s.flow.used]);
           }

@@ -4,7 +4,7 @@
 //   poner a mano. Con menos de dos semanas anotadas no se inventa.
 // - Se agrupa por lo que ES, no por cómo se escribió: «Café», «cafesito» y «café con leche» son lo mismo.
 // - Es un dato. Aquí no hay juicio: ni «demasiado», ni consejo, ni meta.
-import { addDays, addMonths, diffDays, monthKey, monthRange } from './dates';
+import { addDays, CALENDAR, diffDays, monthKey, monthRange, previousRange, type PeriodRules } from './dates';
 import { editDistance, normalizeSearch } from './text';
 import type { Id, IsoDate, Minor } from './types';
 
@@ -47,6 +47,11 @@ export interface SmallSpend {
   yearlyMinor: Minor;
 }
 
+interface Span {
+  from: IsoDate;
+  to: IsoDate;
+}
+
 // ── Cuánto es pequeño ────────────────────────────────────────────────────────────────
 
 /** Lo que gasta cada mes. El servicio lo suma en SQL; no hace falta traer el libro entero. */
@@ -56,12 +61,13 @@ export interface SpendStats {
   months: ReadonlyArray<{ month: string; totalMinor: Minor }>;
 }
 
-export function spendStats(transactions: readonly SmallTx[]): SpendStats {
+export function spendStats(transactions: readonly SmallTx[], rules?: PeriodRules): SpendStats {
   const months = new Map<string, Minor>();
   let first: IsoDate | null = null;
   for (const t of transactions) {
     if (first === null || t.date < first) first = t.date;
-    months.set(monthKey(t.date), (months.get(monthKey(t.date)) ?? 0) + t.amountMinor);
+    const month = monthKey(t.date, rules);
+    months.set(month, (months.get(month) ?? 0) + t.amountMinor);
   }
   return { first, months: [...months].map(([month, totalMinor]) => ({ month, totalMinor })) };
 }
@@ -79,12 +85,12 @@ function roundNumber(n: Minor): Minor {
 }
 
 /** El tope que le toca a cada quien. El mes corriente es el de en medio: una compra enorme no lo mueve. */
-export function capFrom({ first, months }: SpendStats, today: IsoDate): Minor | null {
+export function capFrom({ first, months }: SpendStats, today: IsoDate, rules?: PeriodRules): Minor | null {
   if (first === null) return null;
   const days = diffDays(first, today) + 1;
   if (days < MIN_DAYS) return null;
   const whole = months
-    .filter((m) => monthRange(m.month).from >= first && m.month < monthKey(today) && m.totalMinor > 0)
+    .filter((m) => monthRange(m.month, rules).from >= first && m.month < monthKey(today, rules) && m.totalMinor > 0)
     .sort((a, b) => (a.month < b.month ? 1 : -1))
     .slice(0, MAX_MONTHS)
     .map((m) => m.totalMinor)
@@ -166,32 +172,26 @@ function labelOf(list: readonly SmallTx[]): string {
 
 // ── La lista ─────────────────────────────────────────────────────────────────────────
 
-/** Menos veces que estas no es una costumbre. */
+/** Menos veces que estas no es una costumbre. En un período largo, lo de una vez al mes es un fijo, no una hormiga. */
 const MIN_TIMES = 3;
+const timesFor = (days: number): number => Math.max(MIN_TIMES, Math.floor(days / 30) + 2);
 const YEAR_WINDOW = 90;
 
 /** a × num ÷ den, exacto, con un redondeo (la mitad sube). */
 const ratio = (a: Minor, num: number, den: number): Minor => Number((BigInt(a) * BigInt(num) * 2n + BigInt(den)) / (BigInt(den) * 2n));
 
 /** Los mismos días del período anterior: del 1 al 15 de mayo si hoy es 15 de junio. */
-function previousRange(range: { from: IsoDate; to: IsoDate }, end: IsoDate): { from: IsoDate; to: IsoDate } {
-  const elapsed = diffDays(range.from, end);
-  const month = monthRange(monthKey(range.from));
-  if (range.from === month.from && range.to === month.to) {
-    const from = addMonths(range.from, -1);
-    const last = monthRange(monthKey(from)).to;
-    // Un mes entero contra un mes entero, aunque uno tenga más días.
-    const to = end === range.to ? last : addDays(from, elapsed);
-    return { from, to: to < last ? to : last };
-  }
-  const from = addDays(range.from, -(diffDays(range.from, range.to) + 1));
-  return { from, to: addDays(from, elapsed) };
+function sameDaysBefore(range: Span, end: IsoDate, rules: PeriodRules): Span {
+  const before = previousRange(range.from, range.to, rules)!;
+  // Un período entero contra otro entero, aunque uno tenga más días.
+  const to = end === range.to ? before.to : addDays(before.from, diffDays(range.from, end));
+  return { from: before.from, to: to < before.to ? to : before.to };
 }
 
 /** Las fechas que hay que leer para contestar por `range`: el período, el anterior y los 90 días del ritmo. */
-export function smallSpendWindow(range: { from: IsoDate; to: IsoDate }, today: IsoDate): { from: IsoDate; to: IsoDate } {
+export function smallSpendWindow(range: Span, today: IsoDate, rules: PeriodRules = CALENDAR): Span {
   const to = range.to < today ? range.to : today;
-  const starts = [range.from, previousRange(range, to).from, addDays(to, 1 - YEAR_WINDOW)].sort();
+  const starts = [range.from, sameDaysBefore(range, to, rules).from, addDays(to, 1 - YEAR_WINDOW)].sort();
   return { from: starts[0]!, to };
 }
 
@@ -200,16 +200,18 @@ export function smallSpendWindow(range: { from: IsoDate; to: IsoDate }, today: I
  */
 export function smallSpend(input: {
   transactions: readonly SmallTx[];
-  range: { from: IsoDate; to: IsoDate };
+  range: Span;
   today: IsoDate;
   /** El tope que puso la persona. */
   capMinor?: Minor | null;
   stats?: SpendStats;
+  /** Cómo cuenta los meses el espacio. */
+  rules?: PeriodRules;
   limit?: number;
 }): SmallSpend {
-  const { transactions, range, today } = input;
-  const stats = input.stats ?? spendStats(transactions);
-  const autoCapMinor = capFrom(stats, today);
+  const { transactions, range, today, rules = CALENDAR } = input;
+  const stats = input.stats ?? spendStats(transactions, rules);
+  const autoCapMinor = capFrom(stats, today, rules);
   const own = input.capMinor ?? null;
   const capMinor = own ?? autoCapMinor;
   const empty: SmallSpend = { capMinor, capIsOwn: own !== null, autoCapMinor, groups: [], moreGroups: 0, count: 0, totalMinor: 0, yearlyMinor: 0 };
@@ -233,13 +235,14 @@ export function smallSpend(input: {
     else merged.push({ key, known, list: [...list] });
   }
 
-  const before = previousRange(range, end);
+  const before = sameDaysBefore(range, end, rules);
+  const minTimes = timesFor(diffDays(range.from > stats.first ? range.from : stats.first, end) + 1);
   const paceFrom = [addDays(end, 1 - YEAR_WINDOW), stats.first].sort().at(-1)!;
   const paceDays = diffDays(paceFrom, end) + 1;
   const sum = (list: readonly SmallTx[]) => list.reduce((s, t) => s + t.amountMinor, 0);
   const groups = merged.flatMap(({ key, known, list }): SmallGroup[] => {
     const inside = list.filter((t) => t.date >= range.from);
-    if (inside.length < MIN_TIMES) return [];
+    if (inside.length < minTimes) return [];
     const totalMinor = sum(inside);
     const previousMinor = sum(list.filter((t) => t.date >= before.from && t.date <= before.to));
     const categories = new Map<Id, number>();

@@ -32,6 +32,15 @@ export function useCaptureKind(wsId: Id | undefined): readonly [string | undefin
   return [value, (v) => void save(v as WorkspaceSettingsMap['capture.kind'])];
 }
 
+export function usePeriodUnit(wsId: Id | undefined): readonly [string | undefined, (value: string) => void] {
+  const [value, save] = useSpaceSetting(wsId, 'period.unit');
+  return [value, (v) => void save(v as WorkspaceSettingsMap['period.unit'])];
+}
+export function useWeekStart(wsId: Id | undefined): readonly [string | undefined, (value: string) => void] {
+  const [value, save] = useSpaceSetting(wsId, 'period.weekStart');
+  return [value === undefined ? undefined : String(value), (v) => void save(v === '7' ? 7 : 1)];
+}
+
 /** `1,234.50` o `1.234,50`. Por debajo es la región que ya guardaba la app: solo cambia los separadores. */
 export function useAmountStyle(): readonly [string | undefined, (value: string) => void] {
   const [locale, set] = useInstallSetting('locale');
