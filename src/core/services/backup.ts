@@ -394,13 +394,24 @@ async function leaveMaintenance(tx: SqlExecutor, workspaceIds: readonly Id[] | n
   await tx.run("DELETE FROM settings WHERE scope_id = '' AND key = ?", [MAINTENANCE_KEY]);
 }
 
+/**
+ * Filas por INSERT. Con triggers, SQLite abre y vuelca un subdiario por SENTENCIA, no por fila: de una en una,
+ * 100 000 movimientos escribían gigas de temporales. Por columnas (hasta 19), queda lejos del tope de 32 766 parámetros.
+ */
+const ROWS_PER_INSERT = 200;
+
 async function insertRows(tx: SqlExecutor, table: BackupTable, t: { columns: string[]; rows: SqlValue[][] }): Promise<void> {
   if (t.rows.length === 0) return;
   const known = COLUMNS[table] as readonly string[];
   for (const c of t.columns) if (!known.includes(c)) throw invalid('unknown_column', { table, column: c });
-  const sql = `INSERT INTO ${table} (${t.columns.join(', ')}) VALUES (${t.columns.map(() => '?').join(', ')})`;
+  const row = `(${t.columns.map(() => '?').join(', ')})`;
+  const insert = (count: number) => `INSERT INTO ${table} (${t.columns.join(', ')}) VALUES ${Array(count).fill(row).join(', ')}`;
+  const whole = t.rows.length - (t.rows.length % ROWS_PER_INSERT);
+  const blocks: SqlValue[][] = [];
+  for (let at = 0; at < whole; at += ROWS_PER_INSERT) blocks.push(t.rows.slice(at, at + ROWS_PER_INSERT).flat());
   try {
-    await tx.runMany(sql, t.rows);
+    if (blocks.length > 0) await tx.runMany(insert(ROWS_PER_INSERT), blocks);
+    if (whole < t.rows.length) await tx.run(insert(t.rows.length - whole), t.rows.slice(whole).flat());
   } catch (e) {
     // Un trigger o una restricción rechaza una fila: el archivo no es coherente. Se informa como respaldo
     // inválido (con la causa) y la transacción entera hace ROLLBACK.

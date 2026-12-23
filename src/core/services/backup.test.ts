@@ -18,6 +18,7 @@ import {
 } from './backup';
 import { upgradeBackup, type BackupUpgrader } from './backup-upgrades';
 import { createAuthService } from './auth';
+import { LATEST_SCHEMA_VERSION } from '../../data/migrations';
 
 let h: TestCuadra | undefined;
 afterEach(async () => {
@@ -276,6 +277,50 @@ describe('backup', () => {
     expect(fk).toEqual([]);
   });
 
+  it('restaura igual cuando las filas no llenan bloques exactos y no manda una sentencia por fila', async () => {
+    const { backup, s } = await setup();
+    const extra = 1_037;
+    await h!.driver.transaction(async (tx) => {
+      const { next_seq: from } = (await tx.get<{ next_seq: number }>('SELECT next_seq FROM accounts WHERE id = ?', [s.cash]))!;
+      await tx.run("INSERT INTO settings (scope_id, key, value, updated_at) VALUES ('', 'sys.maintenance', 'true', ?)", [T0]);
+      await tx.run('UPDATE accounts SET next_seq = ? WHERE id = ?', [from + extra, s.cash]);
+      await tx.runMany(
+        `INSERT INTO transactions (id, workspace_id, account_id, seq, kind, direction, amount_minor, date, description, recorded_at, updated_at)
+         VALUES (?, ?, ?, ?, 'income', 'in', ?, '2026-06-02', ?, ?, ?)`,
+        Array.from({ length: extra }, (_, i) => [
+          `01900000-0000-7000-9000-${String(i).padStart(12, '0')}`, s.wsA, s.cash, from + i, 100 + i, `Venta ${i}`, T0, T0,
+        ]),
+      );
+      await tx.run("DELETE FROM settings WHERE key = 'sys.maintenance'");
+    });
+    const before = await h!.driver.transaction((tx) => dump(tx));
+    const out = await backup.export({ scope: 'all' });
+
+    // Cada fila en su propia sentencia hacía que restaurar un libro grande tardara minutos (docs/RENDIMIENTO.md).
+    const inserts = { sentences: 0 };
+    const transaction = h!.driver.transaction.bind(h!.driver);
+    h!.driver.transaction = (fn) =>
+      transaction((tx) =>
+        fn({
+          ...tx,
+          run: (sql, params) => {
+            if (sql.startsWith('INSERT INTO transactions ')) inserts.sentences += 1;
+            return tx.run(sql, params);
+          },
+          runMany: (sql, rows) => {
+            if (sql.startsWith('INSERT INTO transactions ')) inserts.sentences += rows.length;
+            return tx.runMany(sql, rows);
+          },
+        }),
+      );
+    await backup.restoreAll(out.text, { confirm: true });
+    h!.driver.transaction = transaction;
+
+    expect(inserts.sentences).toBeGreaterThan(0);
+    expect(inserts.sentences).toBeLessThan(extra / 50);
+    expect(await h!.driver.transaction((tx) => dump(tx, { skipRestoreAction: true }))).toEqual(before);
+  });
+
   it('las claves auth.* no salen en el respaldo y restaurar conserva la contraseña del equipo', async () => {
     const { backup } = await setup();
     const auth = createAuthService(coreDeps(h!), { hashIterations: 1000, encryptionIterations: 1000 });
@@ -517,7 +562,7 @@ describe('backup', () => {
     const wrong = await backup.inspect(out.text, { password: 'otra' });
     expect(wrong).toMatchObject({ ok: false, encrypted: true, error: 'wrong_password' });
     const open = await backup.inspect(out.text, { password: 'clave segura' });
-    expect(open).toMatchObject({ ok: true, encrypted: true, scope: 'all', formatVersion: 1, schemaVersion: 1, needsUpgrade: false });
+    expect(open).toMatchObject({ ok: true, encrypted: true, scope: 'all', formatVersion: 1, schemaVersion: LATEST_SCHEMA_VERSION, needsUpgrade: false });
     expect(open.workspaces).toEqual([
       { id: s.wsA, name: 'Colmado La Esquina', transactions: 7, accounts: 2 },
       { id: s.wsB, name: 'Finanzas personales', transactions: 1, accounts: 1 },
@@ -598,6 +643,12 @@ describe('backup-upgrades', () => {
     checksum: '',
     counts: Object.fromEntries(BACKUP_TABLES.map((t) => [t, 0])) as BackupFile['counts'],
     tables: Object.fromEntries(BACKUP_TABLES.map((t) => [t, { columns: ['id'], rows: [] }])) as unknown as BackupFile['tables'],
+  });
+
+  it('un respaldo de cada versión anterior llega a la actual con los upgraders de la app', () => {
+    for (let from = 1; from <= LATEST_SCHEMA_VERSION; from++) {
+      expect(upgradeBackup(base(from), LATEST_SCHEMA_VERSION).schemaVersion).toBe(LATEST_SCHEMA_VERSION);
+    }
   });
 
   it('aplica en cadena los upgraders desde la versión del archivo hasta la actual', () => {
