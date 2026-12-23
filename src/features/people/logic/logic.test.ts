@@ -1,0 +1,107 @@
+import { describe, expect, it } from 'vitest';
+import type { ContactSummary, Tax } from '../../../core';
+import { t } from '../../../i18n';
+import { compute, draftProblems, isBlank, newLine, parsePercent, previewLines, toContent, toInput, type Draft, type DraftLine } from './invoiceDraft';
+import { dueText, groupPeople, limitState, positionOf, remindedText, standingOf, statementLabel, whatsAppNumber, whatsAppUrl } from './people';
+import { formatQuantity, parseQuantity } from './quantity';
+
+const person = (name: string, b: Partial<ContactSummary>): ContactSummary =>
+  ({ name, owedMinor: 0, oweMinor: 0, owedCreditMinor: 0, oweCreditMinor: 0, owedOverdueMinor: 0, oweOverdueMinor: 0, nextDueDate: null, ...b }) as ContactSummary;
+
+describe('personas', () => {
+  const late = person('Ana', { owedMinor: 500, owedOverdueMinor: 200 });
+  const both = person('Beto', { owedMinor: 300, oweMinor: 900 });
+  const clear = person('Caro', {});
+
+  it('parte la lista en vencido, pendiente y al día, en el orden que trae', () => {
+    expect(groupPeople([late, both, clear]).map((g) => [g.id, g.items.map((c) => c.name)])).toEqual([['overdue', ['Ana']], ['pending', ['Beto']], ['clear', ['Caro']]]);
+    expect(groupPeople([clear]).map((g) => g.id)).toEqual(['clear']);
+  });
+
+  it('quien debe y a quien se le debe enseña lo que debe, o el lado que se mira', () => {
+    expect(positionOf(both)).toEqual({ side: 'owed', minor: 300, overdue: false });
+    expect(positionOf(both, 'owe')).toEqual({ side: 'owe', minor: 900, overdue: false });
+    expect(positionOf(late)).toMatchObject({ overdue: true });
+    expect(positionOf(clear)).toBeNull();
+    expect(standingOf(person('x', { oweMinor: 5, oweOverdueMinor: 5 }))).toBe('overdue');
+  });
+
+  it('dice cuándo vence como se dice', () => {
+    const at = (due: string) => dueText(due, '2026-12-23', t);
+    expect(at('2026-12-22')).toBe('Venció ayer');
+    expect(at('2026-12-20')).toBe('Venció hace 3 días');
+    expect(at('2026-10-01')).toBe('Venció el 1 oct');
+    expect(at('2026-12-23')).toBe('Vence hoy');
+    expect(at('2026-12-24')).toBe('Vence mañana');
+    expect(at('2026-12-29')).toBe('Vence el 29 dic');
+    expect(dueText(null, '2026-12-23', t)).toBeNull();
+  });
+
+  it('lo que escribió la persona dice más que «Cargo»', () => {
+    expect(statementLabel({ what: 'charge', number: null, note: 'Arroz' }, t)).toBe('Arroz');
+    expect(statementLabel({ what: 'charge', number: null, note: '' }, t)).toBe('Cargo');
+    expect(statementLabel({ what: 'payment', number: null, note: 'Con Azul' }, t)).toBe('Pago · Con Azul');
+    expect(statementLabel({ what: 'invoice', number: 43, note: '' }, t)).toBe('Factura n.º 43');
+  });
+
+  it('el teléfono para WhatsApp lleva el código del país', () => {
+    expect(whatsAppNumber('(809) 555-0134')).toBe('18095550134');
+    expect(whatsAppNumber('+1 829 555 0134')).toBe('18295550134');
+    expect(whatsAppNumber('0034 612 345 678')).toBe('34612345678');
+    expect(whatsAppNumber('555-0134')).toBeNull();
+    expect(whatsAppUrl('', 'Hola & adiós')).toBe('https://wa.me/?text=Hola%20%26%20adi%C3%B3s');
+  });
+
+  it('cuánto hace que se le recordó', () => {
+    const noon = (day: string) => new Date(`${day}T12:00:00`).toISOString();
+    expect(remindedText(noon('2026-12-23'), '2026-12-23', t)).toBe('Recordado hoy');
+    expect(remindedText(noon('2026-12-20'), '2026-12-23', t)).toBe('Recordado hace 3 días');
+    expect(remindedText(noon('2026-08-20'), '2026-12-23', t)).toBeNull();
+    expect(remindedText(undefined, '2026-12-23', t)).toBeNull();
+  });
+
+  it('el límite avisa solo al pasarse', () => {
+    expect(limitState({ creditLimitMinor: null, owedMinor: 5 })).toBeNull();
+    expect(limitState({ creditLimitMinor: 5, owedMinor: 5 })).toEqual({ limitMinor: 5, over: false });
+    expect(limitState({ creditLimitMinor: 5, owedMinor: 6 })).toEqual({ limitMinor: 5, over: true });
+  });
+});
+
+describe('cantidades', () => {
+  it('se leen con coma o con punto y vuelven a escribirse igual', () => {
+    expect(['1', '1.5', '1,5', '.25', '1,500', '12.125'].map((x) => parseQuantity(x))).toEqual([1000, 1500, 1500, 250, 1_500_000, 12_125]);
+    expect(['', '0', 'dos', '1.2345', '-1', '.'].map((x) => parseQuantity(x))).toEqual([null, null, null, null, null, null]);
+    expect([1000, 1500, 250, 1_500_000, 12_125].map((x) => formatQuantity(x))).toEqual(['1', '1.5', '0.25', '1,500', '12.125']);
+  });
+});
+
+describe('el borrador de una factura', () => {
+  const itbis = { id: 'itbis', name: 'ITBIS 18 %', rateBp: 1800, sortOrder: 0 } as Tax;
+  const taxes = new Map([[itbis.id, itbis]]);
+  const line = (x: Partial<DraftLine>): DraftLine => ({ ...newLine(), ...x });
+  const draft = (x: Partial<Draft>): Draft => ({ contactId: 'ana', issueDate: '2026-12-23', dueDate: null, categoryOptionId: null, fiscalNumber: '', notes: '', taxIncluded: false, lines: [], ...x });
+  const wire = line({ description: 'Cable', quantity: '2', priceMinor: 100_00, taxId: 'itbis' });
+
+  it('calcula con la misma cuenta que guarda', () => {
+    expect(compute(wire, false, taxes)).toMatchObject({ ok: true, line: { taxMinor: 36_00, totalMinor: 236_00 } });
+    expect(compute(wire, true, taxes)).toMatchObject({ ok: true, line: { totalMinor: 200_00 } });
+    expect(compute({ ...wire, discount: { minor: null, bp: 1000 } }, false, taxes)).toMatchObject({ ok: true, line: { discountMinor: 20_00 } });
+  });
+
+  it('dice qué le falta a cada línea y salta las vacías', () => {
+    expect(isBlank(newLine())).toBe(true);
+    const bad = [line({ priceMinor: 5 }), line({ description: 'a', quantity: '', priceMinor: 5 }), line({ description: 'a' }), line({ description: 'a', priceMinor: 100, discount: { minor: 500, bp: null } })];
+    expect(draftProblems(draft({ contactId: null, lines: [newLine(), ...bad] }), taxes).map((p) => (p.at === 'line' ? p.problem : p.at))).toEqual(['contact', 'description', 'quantity', 'price', 'discount']);
+    expect(draftProblems(draft({ lines: [newLine()] }), taxes)).toEqual([{ at: 'lines' }]);
+    expect(toContent(draft({ lines: [wire, newLine()] })).lines).toEqual([toInput(wire, false)]);
+  });
+
+  it('el papel enseña también la línea a medio escribir', () => {
+    const shown = previewLines(draft({ lines: [line({ description: 'Mano de obra' }), newLine(), line({ priceMinor: 700, discount: { minor: 900, bp: null } })] }), taxes);
+    expect(shown.map((l) => [l.description, l.totalMinor])).toEqual([['Mano de obra', 0], ['…', 700]]);
+  });
+
+  it('«10 %» es porcentaje y «150» no', () => {
+    expect(['10%', '10 %', '7,5 %', '100%', '101%', '150', 'x%'].map(parsePercent)).toEqual([1000, 1000, 750, 10_000, null, null, null]);
+  });
+});

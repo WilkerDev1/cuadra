@@ -96,6 +96,12 @@ export function formatDate(iso: IsoDate, locale: string = activeLocale): string 
   ).replace(/ de /g, ' ');
 }
 
+/** `26 dic`, sin el año si es el de hoy. */
+export function formatDateShort(iso: IsoDate, today: IsoDate, locale: string = activeLocale): string {
+  const text = formatDate(iso, locale);
+  return iso.slice(0, 4) === today.slice(0, 4) ? text.replace(/ \d{4}$/, '') : text;
+}
+
 export function dayDiff(a: IsoDate, b: IsoDate): number {
   return Math.round((utcNoon(a).getTime() - utcNoon(b).getTime()) / 86_400_000);
 }
