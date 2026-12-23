@@ -122,7 +122,11 @@
 }
 .ui-group__opt svg { inline-size: 1.125rem; block-size: 1.125rem; }
 .ui-group__opt:disabled { color: color-mix(in srgb, currentColor 45%, transparent); }
-@container page (width < 22.5rem) { .ui-group .ui-group__opt { padding-inline: var(--s-2); font-stretch: var(--wd-table); } }
+/* Con la letra muy grande las opciones no caben en una fila: pasan a la siguiente en vez de salirse. */
+@container page (width < 22.5rem) {
+  .ui-group { flex-wrap: wrap; }
+  .ui-group .ui-group__opt { flex: 1 1 auto; padding-inline: var(--s-2); font-stretch: var(--wd-table); white-space: normal; }
+}
 @container (width < 24rem) { .ui-group--full .ui-group__opt { flex: 1 1 auto; padding-inline: var(--s-2); gap: var(--s-1); font-stretch: var(--wd-table); } }
 
 .ui-split { display: inline-flex; gap: 2px; }

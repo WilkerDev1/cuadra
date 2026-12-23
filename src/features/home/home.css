@@ -4,6 +4,7 @@
 .home {
   container: home / inline-size;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-content: start;
   gap: var(--s-8);
   inline-size: 100%;
@@ -430,6 +431,7 @@
 .home-att__list { display: grid; margin: 0; padding: 0; list-style: none; }
 .home-att__item {
   display: flex;
+  flex-wrap: wrap; /* con la letra muy grande, el monto baja a la línea siguiente */
   align-items: center;
   justify-content: space-between;
   gap: var(--s-3);
@@ -443,7 +445,7 @@
 @media (hover: hover) {
   .home-att__item:hover .home-att__text { text-decoration: underline; text-underline-offset: 3px; }
 }
-.home-att__text { min-inline-size: 0; text-wrap: pretty; }
+.home-att__text { flex: 1 1 8rem; min-inline-size: 0; overflow-wrap: break-word; text-wrap: pretty; }
 .home-att__item .ui-amount--row { font-size: var(--t-small); flex-shrink: 0; margin-inline-start: auto; }
 .home-att__go { flex-shrink: 0; inline-size: 1rem; block-size: 1rem; margin-inline-start: calc(-1 * var(--s-1)); color: var(--ink-3); }
 .home-att__text + .home-att__go { margin-inline-start: auto; }
