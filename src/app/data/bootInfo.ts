@@ -13,6 +13,10 @@ export interface BootInfo {
     persistGranted: boolean | null;
     fallbackReason: string | null;
     restored: boolean;
+    /** Apareció otro libro en este navegador y quedó guardado como copia. */
+    otherBook: boolean;
+    /** Consta que aquí había un libro y ya no está. */
+    lost: boolean;
     /** false si el navegador no tiene Web Locks (sin protección entre pestañas). */
     tabLock: boolean;
   };

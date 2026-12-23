@@ -1,7 +1,8 @@
 /// <reference lib="webworker" />
 // Deja un archivo SQLite dentro del almacén OPFS de la app (mismo VFS, carpeta y nombre que usa db.worker.ts).
 import sqlite3InitModule from '@sqlite.org/sqlite-wasm';
-import { SAHPOOL_DIRECTORY, SAHPOOL_NAME } from '../../src/data/wasm/workerHost';
+import { SAHPOOL_DIRECTORY } from '../../src/data/wasm/protocol';
+import { SAHPOOL_NAME } from '../../src/data/wasm/workerHost';
 
 self.addEventListener('message', (event: MessageEvent<Uint8Array>) => {
   void (async () => {
