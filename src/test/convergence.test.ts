@@ -56,7 +56,7 @@ describe('funciones', () => {
     attention: ['closing'],
     audit: ['forEntity'],
     backup: ['copyBefore', 'read'],
-    books: ['adjust', 'adjustment', 'adjustments', 'archiveAccount', 'balanceSheet', 'cashFlow', 'catalog', 'check', 'createAccount', 'draftFrom', 'fiscalYear', 'incomeStatement', 'journal', 'ledger', 'link', 'links', 'pack', 'suggestCode', 'trialBalance', 'unarchiveAccount', 'updateAccount', 'voidAdjustment'],
+    books: ['fiscalYear'],
     budgets: ['month', 'propose', 'set', 'setMany'],
     cards: ['list'],
     cash: ['count', 'expected', 'last', 'list'],
