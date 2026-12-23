@@ -1,7 +1,8 @@
 ---
 import './install.css';
 import { latestRelease } from '../lib/releases';
-import { APP, NAME, path } from '../lib/site';
+import Open from '../layouts/Open.astro';
+import { NAME, path } from '../lib/site';
 import { ways } from './ways';
 import WayScene from './WayScene.astro';
 
@@ -27,7 +28,7 @@ const release = await latestRelease();
     </div>
     <p class="install-more">
       {release && <>Instaladores {release.version}: {release.downloads.map(({ system, url: file, megabytes }, i) => <>{i > 0 && ', '}<a href={file}>{system}</a> ({Math.round(megabytes)} MB)</>)}. </>}
-      <a class="button" itemprop="url" href={APP}>Abrir Cuadra</a>
+      <Open itemprop="url" />
       <a href={path('descargar/')}>Más sobre instalar</a>
     </p>
   </div>
