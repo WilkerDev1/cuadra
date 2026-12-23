@@ -1,9 +1,6 @@
-// Derivados del panel que comparten escritorio y móvil: enlaces, lo que pide atención y la categoría para las filas.
+// Derivados del panel que comparten escritorio y móvil: enlaces y la categoría para las filas.
 import { useMemo } from 'react';
-import { attentionLines, type AttentionLine } from '../../app/data/attention';
-import { useAttention, useFields, useSpaceProfile, useWorkspaceId } from '../../app/data/hooks';
-import { useDestinations } from '../../app/registry/hooks';
-import { resolveTo } from '../../app/registry/links';
+import { useFields, useSpaceProfile, useWorkspaceId } from '../../app/data/hooks';
 import { groupFilter, monthRange, type DateRange, type Field, type GroupBy, type Id, type TxFilter } from '../../core';
 import { movementsHref } from './logic/links';
 
@@ -45,21 +42,4 @@ export function useCategoryField(): Field | null {
     const lists = (fields.data ?? []).filter((f) => f.type === 'list');
     return lists.find((f) => f.role === 'category') ?? lists.find((f) => f.active) ?? null;
   }, [fields.data]);
-}
-
-/**
- * Lo que pide atención, listo para pintar. `undefined`: aún se está leyendo; Inicio espera por ella la primera vez, para no
- * empujar lo de abajo al llegar. Si falla, Inicio sale sin ella.
- */
-export function useAttentionLines(): AttentionLine[] | undefined {
-  const ws = useWorkspaceId();
-  const destinations = useDestinations();
-  const { data, isError } = useAttention();
-  return useMemo(() => {
-    if (data === undefined) return isError ? [] : undefined;
-    return attentionLines(ws, data, (id) => {
-      const d = destinations.find((x) => x.id === id);
-      return d === undefined ? undefined : resolveTo('workspace', d.landing.to, ws);
-    });
-  }, [data, isError, destinations, ws]);
 }

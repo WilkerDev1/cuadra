@@ -3,6 +3,8 @@ export default {
   // ── En qué está cada una (invoice-math.invoiceState) ──
   'invoices.state.draft': 'Borrador',
   'invoices.state.open': 'Por cobrar',
+  'invoices.open.quote': 'Vigente',
+  'invoices.open.credit_note': 'Aplicada',
   'invoices.state.overdue': 'Vencida',
   'invoices.state.partial': 'Cobrada en parte',
   'invoices.state.paid': 'Cobrada',
@@ -57,8 +59,9 @@ export default {
   // ── Pantallas (features/people) ──
   'invoices.title': 'Facturas',
   'invoices.new': 'Facturar',
-  'invoices.new.more': 'Más documentos',
-  'invoices.newQuote': 'Hacer una cotización',
+  'invoices.create': 'Nueva factura',
+  'invoices.new.more': 'Nueva factura o cotización',
+  'invoices.newQuote': 'Nueva cotización',
   'invoices.first': 'Hacer la primera factura',
   'invoices.empty': 'Todavía no hay facturas ni cotizaciones',
   'invoices.error': 'No se pudieron leer las facturas.',
@@ -83,7 +86,7 @@ export default {
   'invoices.duplicate': 'Hacer otra igual',
   'invoices.credit': 'Hacer nota de crédito',
   'invoices.void': 'Anular',
-  'invoices.bill': 'Facturar esta cotización',
+  'invoices.bill': 'Facturar',
   'invoices.of': 'de {amount}',
   'invoices.wasFor': 'Fue de {amount}',
   'invoices.fromQuote': 'Sale de',
@@ -151,6 +154,7 @@ export default {
   // ── Los datos que lleva el papel (Ajustes) ──
   'invoices.settings.title': 'Datos del negocio',
   'invoices.settings.words': 'factura cotización logo logotipo rnc dirección teléfono número inicial pie estado de cuenta',
+  'invoices.settings.noTaxId': 'Sin RNC',
   'invoices.settings.logo': 'Logotipo',
   'invoices.settings.logo.put': 'Poner logotipo',
   'invoices.settings.logo.change': 'Cambiar',

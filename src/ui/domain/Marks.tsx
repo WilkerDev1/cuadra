@@ -132,7 +132,7 @@ export interface TotalProps {
   /** Etiqueta del total: «Total general». */
   label: ReactNode;
   minor: Minor;
-  currency?: Currency;
+  currency: Currency;
   /** `double` total de grupo (por defecto), `single` subtotal. */
   variant?: 'single' | 'double';
   notation?: 'sign' | 'parens';
@@ -145,7 +145,7 @@ export function Total({ label, minor, currency, variant = 'double', notation = '
     <div className={cx('ui-total', `ui-total--${variant}`)}>
       <span className="ui-total__label">{label}</span>
       <span className="ui-total__value">
-        <AmountText minor={minor} size="m" notation={notation} rule={variant} animate={animate === true} {...(currency === undefined ? {} : { currency })} />
+        <AmountText minor={minor} size="m" notation={notation} rule={variant} animate={animate === true} currency={currency} />
       </span>
     </div>
   );
@@ -205,7 +205,7 @@ export interface AccountChipProps extends Omit<ButtonHTMLAttributes<HTMLButtonEl
   accountType: AccountType;
   /** Saldo actual; se muestra si existe. */
   balanceMinor?: Minor;
-  currency?: Currency;
+  currency: Currency;
   /** `chip` en línea con ▾ (chips de contexto); `card` ficha de 148px (tira de cuentas, Desde/Hacia). */
   variant?: 'chip' | 'card';
   /** Rótulo encima en la ficha: «Desde», «Hacia». */
@@ -220,7 +220,6 @@ export interface AccountChipProps extends Omit<ButtonHTMLAttributes<HTMLButtonEl
 export function AccountChip({ name, accountType: type, balanceMinor, currency, variant = 'chip', caption, extra, archived, className, ...rest }: AccountChipProps) {
   const t = useT();
   const Icon = ACCOUNT_ICON[type];
-  const cur = currency === undefined ? {} : { currency };
   if (variant === 'card') {
     return (
       <button type="button" className={cx('ui-acct', 'ui-acct--card', archived === true && 'is-archived', className)} {...rest}>
@@ -230,7 +229,7 @@ export function AccountChip({ name, accountType: type, balanceMinor, currency, v
           <span className="ui-acct__name truncate">{name}</span>
         </span>
         <span className="visually-hidden">{t(`ui.account.${type}`)}</span>
-        {balanceMinor === undefined ? null : <AmountText minor={balanceMinor} size="m" {...cur} />}
+        {balanceMinor === undefined ? null : <AmountText minor={balanceMinor} size="m" currency={currency} />}
         {extra}
       </button>
     );
@@ -239,7 +238,7 @@ export function AccountChip({ name, accountType: type, balanceMinor, currency, v
     <button type="button" className={cx('ui-chip', 'ui-chip--choice', 'ui-acct', archived === true && 'is-archived', className)} {...rest}>
       <Icon aria-hidden="true" className="ui-chip__icon" />
       <span className="ui-chip__label">{name}</span>
-      {balanceMinor === undefined ? null : <AmountText minor={balanceMinor} size="row" {...cur} />}
+      {balanceMinor === undefined ? null : <AmountText minor={balanceMinor} size="row" currency={currency} />}
       <ChevronDown aria-hidden="true" className="ui-chip__icon" />
     </button>
   );

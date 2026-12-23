@@ -1,7 +1,7 @@
 import { createElement, type ReactNode } from 'react';
 import { renderToString } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { AmountText } from '../../ui/domain/AmountText';
+import { AmountText, DEFAULT_CURRENCY } from '../../ui/domain/AmountText';
 import { setAmountsHidden } from '../../ui/domain/hidden';
 import { canShareFile, saveFile, shareFile } from './download';
 import { exportChoices, PrintPaper, shareFormat } from './ExportButton';
@@ -28,7 +28,7 @@ describe('«Esconder montos»', () => {
 
   it('tapa la pantalla, nunca lo que se imprime o se guarda en PDF', () => {
     const text = (node: ReactNode) => renderToString(node).replace(/<[^>]*>/g, '');
-    const amount = createElement(AmountText, { minor: 123_456 });
+    const amount = createElement(AmountText, { minor: 123_456, currency: DEFAULT_CURRENCY });
     setAmountsHidden(true);
     expect(text(amount)).toContain('••••');
     expect(text(createElement(PrintPaper, null, amount))).toContain('1,234.56');

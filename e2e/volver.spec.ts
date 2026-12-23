@@ -2,14 +2,14 @@
 // fila. ‹ y Atrás bajan un paso; × cierra la ficha entera.
 import type { Page } from '@playwright/test';
 import { expect, go, test } from './fixtures';
-import { sheet } from './helpers';
+import { chooseItem, sheet } from './helpers';
 
 const h1 = (page: Page, name: string | RegExp) => page.getByRole('main').getByRole('heading', { level: 1, name });
 const rows = (page: Page) => page.getByRole('main').locator('a.lg-t__link, .ui-row__main').filter({ visible: true });
 const detail = (page: Page, mobile: boolean) => sheet(page, mobile, /^Movimiento/);
 const duplicate = async (page: Page, mobile: boolean) => {
   await detail(page, mobile).getByRole('button', { name: 'Más acciones' }).click();
-  await page.getByRole('menuitem', { name: 'Duplicar' }).click();
+  await chooseItem(page, 'Duplicar');
 };
 
 test('Movimientos, ficha, cuenta y Atrás: detrás de la ficha está Movimientos', async ({ page, colmado, mobile }) => {
@@ -29,8 +29,11 @@ test('Movimientos, ficha, cuenta y Atrás: detrás de la ficha está Movimientos
 test('volver de otra pantalla deja la lista donde estaba y el foco en su fila', async ({ page, colmado, mobile }) => {
   await go(page, `/e/${colmado}/movimientos`);
   await expect(rows(page).first()).toBeVisible();
-  await page.mouse.wheel(0, 2400);
-  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(1500);
+  // Insiste: con la lista recién pintada, el primer giro puede dar todavía en el esqueleto, que no tiene a dónde bajar.
+  await expect(async () => {
+    await page.mouse.wheel(0, 2400);
+    await expect.poll(() => page.evaluate(() => window.scrollY), { timeout: 1_000 }).toBeGreaterThan(1500);
+  }).toPass();
   // Una fila de en medio, que solo existe porque la lista está desplazada.
   const at = Math.floor((await rows(page).count()) / 2);
   const row = rows(page).nth(at);
@@ -48,8 +51,10 @@ test('volver de otra pantalla deja la lista donde estaba y el foco en su fila', 
   await page.goBack();
   await page.goBack();
   await expect(page).toHaveURL(/\/movimientos$/);
-  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(top - 60);
+  // El sitio es la fila, no el número: con la ficha al lado las filas miden otra cosa y el desplazamiento cambia.
   await expect.poll(() => page.evaluate(() => document.activeElement?.textContent ?? '')).toContain(name);
+  await expect(page.locator(':focus')).toBeInViewport();
+  expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(top / 2);
 });
 
 test('de ficha en ficha: ‹ baja una y × las cierra todas', async ({ page, colmado, mobile }) => {

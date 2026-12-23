@@ -44,12 +44,12 @@ export function TapeTotals({ sumMinor, controlMinor, count }: TapeTotalsProps) {
     <div className="cap-tape__foot" role="status" aria-live="polite">
       <p className="cap-tape__total">
         <span>{t('tape.sum', { n: count })}</span>
-        <AmountText minor={sumMinor} size="m" currency={currency} neutral animate />
+        <AmountText reveal minor={sumMinor} size="m" currency={currency} neutral animate />
       </p>
       {controlMinor === null ? null : (
         <p className="cap-tape__total cap-tape__total--muted">
           <span>{t('tape.control')}</span>
-          <AmountText minor={controlMinor} size="m" currency={currency} neutral />
+          <AmountText reveal minor={controlMinor} size="m" currency={currency} neutral />
         </p>
       )}
       {diff === null ? null : squared ? (
@@ -63,7 +63,7 @@ export function TapeTotals({ sumMinor, controlMinor, count }: TapeTotalsProps) {
       ) : (
         <p className="cap-tape__total cap-tape__total--warn">
           <span>{diff > 0 ? t('tape.missing') : t('tape.over')}</span>
-          <AmountText minor={Math.abs(diff)} size="m" currency={currency} neutral />
+          <AmountText reveal minor={Math.abs(diff)} size="m" currency={currency} neutral />
         </p>
       )}
     </div>
@@ -88,7 +88,7 @@ export function Tape({ lines, sumMinor, controlMinor, title, empty, className }:
         {lines.length === 0 && empty !== undefined ? <li className="cap-tape__empty">{empty}</li> : null}
         {lines.map((l) => (
           <li key={l.id} className="cap-tape__line">
-            <AmountText minor={l.minor} kind={l.kind} size="row" symbol={false} currency={currency} />
+            <AmountText reveal minor={l.minor} kind={l.kind} size="row" symbol={false} currency={currency} />
           </li>
         ))}
       </ol>
@@ -111,7 +111,7 @@ export function MiniTape({ lines, controlMinor = null, onSelect, selected }: { l
           const body = (
             <>
               <span className="cap-mini__desc truncate">{line.description}</span>
-              <AmountText minor={line.minor} kind={line.kind} size="row" symbol={false} currency={currency} />
+              <AmountText reveal minor={line.minor} kind={line.kind} size="row" symbol={false} currency={currency} />
             </>
           );
           return (

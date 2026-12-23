@@ -181,17 +181,13 @@ describe('withRunningBalances', () => {
   it('no inventa saldo si no cuadra con el saldo final', () => {
     expect(withRunningBalances([row('a', 'in', 100), row('b', 'in', 200)], lines)).toBeNull();
   });
-  it('lo programado está en los movimientos y no en el saldo final', () => {
-    const cut = [{ account: { id: 'a' }, periodOpeningMinor: 1000, closingMinor: 1500, scheduledMinor: -200 }];
-    expect(withRunningBalances([row('a', 'in', 500), row('a', 'out', 200)], cut)?.map((r) => r.runningMinor)).toEqual([1500, 1300]);
-  });
   it('respeta el saldo que ya dio el núcleo', () => {
     expect(withRunningBalances([{ ...row('a', 'in', 500), runningMinor: 1500 }], lines)).toBeNull();
   });
 });
 
 describe('la hoja del informe', () => {
-  it('el estado corta hoy, y lo programado va en su columna y lleva su marca en los movimientos', async () => {
+  it('cuenta y lista hasta hoy; lo ya fechado va en una línea aparte', async () => {
     const h = await createTestCuadra();
     const c = h.cuadra;
     const { value: ws } = await c.workspaces.create({ name: 'Casa' });
@@ -201,9 +197,8 @@ describe('la hoja del informe', () => {
     const doc = await c.reports.build(ws.id, c.reports.preset('detailed', { preset: 'all' }));
     const html = renderToString(createElement(ReportPaper, { doc, title: 'Informe' })).replace(/<[^>]*>/g, ' ').replace(/ +(?=[.,\d])|(?<=[.,]) +/g, '');
     await h.driver.close();
-    expect(html.match(/Programado/g)).toHaveLength(2);
     expect(html).toContain('1,000.00');
-    // En el estado, el saldo de hoy; el 993 solo sale como saldo corrido de la fila programada.
-    expect(html.split('Venta')[0]).not.toContain('993.00');
+    expect(html).not.toContain('Luz');
+    expect(html).toMatch(/Con lo ya fechado\s+RD\$\s*993\.00/);
   });
 });

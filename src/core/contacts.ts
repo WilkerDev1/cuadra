@@ -81,6 +81,20 @@ export function possibleDuplicates(contacts: readonly Comparable[]): Array<{ a: 
 // ── Estado de cuenta ─────────────────────────────────────────────────────────────────
 
 /** Una libreta con esa persona, tal como la lee services/debt-store.ts. */
+/** Lo de una persona de un lado: lo que falta y, aparte, lo pagado de más. Una libreta no compensa a otra. */
+export interface SideBalance {
+  pendingMinor: Minor;
+  creditMinor: Minor;
+}
+/** Cómo queda ese lado si se fía algo a una de sus libretas (`bookMinor`, lo que lleva; 0 si se abrirá una). Solo gasta lo pagado de más en esa. */
+export function afterCharge(now: SideBalance, bookMinor: Minor, minor: Minor): SideBalance {
+  const next = Money.sum([bookMinor, minor]);
+  return {
+    pendingMinor: Money.sum([now.pendingMinor, -Math.max(bookMinor, 0), Math.max(next, 0)]),
+    creditMinor: Money.sum([now.creditMinor, -Math.max(-bookMinor, 0), Math.max(-next, 0)]),
+  };
+}
+
 export interface StatementLedger {
   debtId: Id;
   charges: ReadonlyArray<LedgerCharge & { dueDate: IsoDate | null; note: string; invoiceNumber: number | null }>;
@@ -209,6 +223,8 @@ export function statementText(s: ContactStatementData, who: { contact: string; i
     const label = t(`contacts.statement.${l.what}`, { number: l.number ?? '' }).trim();
     return l.note === '' ? label : `${label}: ${l.note}`;
   };
+  /** Un saldo de la cuenta. En negativo es que pagó de más: se dice así, que un «-» en un mensaje no se entiende. */
+  const at = (key: 'opening' | 'balance', minor: number): string => t(`contacts.statement.${key}${minor < 0 ? '_credit' : ''}`, { amount: money(Math.abs(minor)) });
   const total = s.closingMinor < 0 ? 'credit' : s.closingMinor === 0 ? 'nothing' : s.side === 'owed' ? 'owed' : 'owe';
   const out = [
     [t('contacts.statement.title', { name: who.contact }), who.issuer].filter((x) => x !== '').join('\n'),
@@ -229,8 +245,8 @@ export function statementText(s: ContactStatementData, who: { contact: string; i
     out.push(
       [
         t('contacts.statement.lines'),
-        ...(s.from === null ? [] : [t('contacts.statement.opening', { amount: money(s.openingMinor) })]),
-        ...s.lines.map((l) => `${date(l.date)} · ${what(l)} · ${l.chargeMinor > 0 ? '+' : '−'}${money(l.chargeMinor + l.paymentMinor)} · ${t('contacts.statement.balance', { amount: money(l.balanceMinor) })}`),
+        ...(s.from === null ? [] : [at('opening', s.openingMinor)]),
+        ...s.lines.map((l) => `${date(l.date)} · ${what(l)} · ${l.chargeMinor > 0 ? '+' : '−'}${money(l.chargeMinor + l.paymentMinor)} · ${at('balance', l.balanceMinor)}`),
       ].join('\n'),
     );
   }

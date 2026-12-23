@@ -5,7 +5,7 @@ import { CalendarDays, Search, SlidersHorizontal, Split } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AccountPicker, OptionPicker } from '../../../app/data/pickers';
 import { errorMessage } from '../../../app/data/errorMessage';
-import { useAccounts, useFormSchema, useWorkspaceId, useWorkspaceSetting } from '../../../app/data/hooks';
+import { useAccounts, useAuth, useFormSchema, useWorkspaceId, useWorkspaceSetting } from '../../../app/data/hooks';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
 import { recordSaved } from '../../../app/moments';
 import { AddReceipt, PendingReceipts, PhotoChip, useAttach, useFileDrop } from '../../../app/record/Receipts';
@@ -26,6 +26,7 @@ import {
   categoryField,
   frequent,
   isDirty,
+  lentFields,
   isEmptyPatch,
   nextEntry,
   staleValues,
@@ -85,6 +86,9 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
   const currency = useCurrency();
   const money = useSignedAmount();
   const editing = original !== undefined;
+  const lent = useAuth().lent !== null;
+  // Varias filas o una transferencia van a pantallas que prestado no existen, y lo nuevo no es cosa de quien lo tiene.
+  const takesText = !editing && !lent;
 
   const all = useAccounts({ includeArchived: editing }).data;
   const accounts = useMemo(() => (all ?? []).filter((a) => isOpenAccount(a) || a.id === original?.accountId), [all, original]);
@@ -100,7 +104,7 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
   const [files, setFiles] = useState<readonly File[]>([]);
   /** El formulario antes y después de la última lectura, para poder quitarla. */
   const filledBy = useRef(reading === null ? null : { before: initial, after: said });
-  const [quickOpen, setQuickOpen] = useState(quick !== undefined && (quick.open || quick.incoming !== null));
+  const [quickOpen, setQuickOpen] = useState(takesText && quick !== undefined && (quick.open || quick.incoming !== null));
   const [quickRev, setQuickRev] = useState(0);
   const root = useRef<HTMLDivElement>(null);
   const [baseline, setBaseline] = useState<EntryState>(initial);
@@ -125,7 +129,7 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
   const { attach } = useAttach();
 
   const schema = useFormSchema(said.kind);
-  const fields = useMemo(() => schema.data?.fields ?? [], [schema.data]);
+  const fields = useMemo(() => (lent ? lentFields(schema.data?.fields ?? []) : (schema.data?.fields ?? [])), [schema.data, lent]);
   const category = categoryField(fields);
   const taxesOn = useModule('taxes');
   const ctx = useFillContext(quick !== undefined);
@@ -280,7 +284,7 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
   const often = keypad ? frequent(usual, state) : [];
   // En el móvil es un atajo para empezar: con el monto puesto, su sitio es de las teclas.
   const quickView =
-    quick === undefined || (keypad && state.expr !== '' && !quickOpen && reading === null) ? null : (
+    quick === undefined || !takesText || (keypad && state.expr !== '' && !quickOpen && reading === null) ? null : (
       <QuickText
         key={quickRev}
         form="entry"
@@ -391,7 +395,7 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
   const kindOptions: SegmentedOption<SegValue>[] = [
     { value: 'income', label: tGlobal('ui.kind.income'), tone: 'var(--in)' },
     { value: 'expense', label: tGlobal('ui.kind.expense'), tone: 'var(--out)' },
-    ...(editing ? [] : [{ value: 'transfer' as const, label: tGlobal('ui.kind.transfer'), tone: 'var(--xfer)' }]),
+    ...(editing || lent ? [] : [{ value: 'transfer' as const, label: tGlobal('ui.kind.transfer'), tone: 'var(--xfer)' }]),
   ];
   const lockedKind = original !== undefined && original.kind !== 'income' && original.kind !== 'expense';
   const segmented = lockedKind ? null : (
@@ -460,7 +464,7 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
   const splitView =
     lines === null || editing ? null : (
       <div className="cap-split">
-        <SplitParts totalMinor={minor ?? 0} lines={lines} category={category} kind={state.kind} tried={tried} onChange={(next) => { setLines(next); setSaveError(null); }} />
+        <SplitParts reveal totalMinor={minor ?? 0} lines={lines} category={category} kind={state.kind} tried={tried} onChange={(next) => { setLines(next); setSaveError(null); }} />
         <Button variant="ghost" size="sm" onClick={join}>
           {t('split.join')}
         </Button>
@@ -475,6 +479,7 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
   const unchanged = original !== undefined && minor === original.amountMinor && (state.taxes ?? []).join() === original.taxes.map((x) => x.taxId).join();
   const taxesView = taxesOn ? (
     <TaxChips
+      reveal={!editing}
       kind={state.kind}
       date={state.date}
       amountMinor={minor}
@@ -524,7 +529,7 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
           submitLabel={submitLabel}
           busy={busy}
           error={saveErr}
-          autoFocus={quick?.open !== true}
+          autoFocus={!takesText || quick?.open !== true}
           focusSignal={focusSignal}
         >
           {tape.length === 0 ? null : <MiniTape lines={tape} />}
@@ -619,6 +624,7 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
           <AccountChip
             name={account?.name ?? t('account.choose')}
             accountType={account?.type ?? 'cash'}
+            currency={currency}
             aria-expanded={panel === 'account'}
             aria-label={t('account.change', { name: account?.name ?? '' })}
             onClick={() => toggle('account')}

@@ -1,7 +1,7 @@
-import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
 import { ArrowLeft, Ellipsis, Info, X, type LucideIcon } from 'lucide-react';
 import { useT } from '../../i18n';
-import { closeTopLayer, cx, htmlAttrs, lightDismissFallback } from '../lib';
+import { closeTopLayer, cx, enterFocus, htmlAttrs, lightDismissFallback } from '../lib';
 import { morphTo } from '../motion';
 import { Button } from './Button';
 
@@ -44,21 +44,16 @@ function useModal(open: boolean, onRequestClose: () => void, step?: string) {
     },
     [],
   );
-  useEffect(() => {
-    const el = ref.current;
-    if (el === null) return;
-    // Esc cierra solo este diálogo: que el atajo de cerrar de la pantalla de debajo no lo reciba también.
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') e.stopPropagation();
-    };
-    el.addEventListener('keydown', onKey);
-    const off = lightDismissFallback(el, () => closeRef.current());
-    return () => {
-      el.removeEventListener('keydown', onKey);
-      off();
-    };
-  }, []);
+  useEffect(() => (ref.current === null ? undefined : lightDismissFallback(ref.current, () => closeRef.current())), []);
   return ref;
+}
+
+/**
+ * Esc cierra solo este diálogo: que el atajo de cerrar de la pantalla de debajo no lo reciba también. Va en `onKeyDown`
+ * y no como escucha del `<dialog>`: así lo ven antes sus campos (una lista abierta, un texto a medias).
+ */
+function keepEscape(e: KeyboardEvent): void {
+  if (e.key === 'Escape') e.stopPropagation();
 }
 
 // ── Sheet ───────────────────────────────────────────────────────────────────────────────
@@ -105,8 +100,7 @@ export function Sheet({ open, onClose, onBack, step, title, variant = 'auto', he
   useEffect(() => {
     if (open) {
       setPending(null);
-      // El título, para que se oiga dónde se está; si hay algo que rellenar ya (`autoFocus`), eso.
-      requestAnimationFrame(() => (ref.current?.querySelector<HTMLElement>('[data-autofocus]') ?? titleRef.current)?.focus());
+      requestAnimationFrame(() => enterFocus(ref.current?.querySelector('.ui-sheet__body'), titleRef.current));
     }
   }, [open]);
   useEffect(() => setPending(null), [step]);
@@ -124,6 +118,7 @@ export function Sheet({ open, onClose, onBack, step, title, variant = 'auto', he
       aria-labelledby={titleId}
       className={cx('ui-sheet', `ui-sheet--${variant}`, `ui-sheet--h-${height}`, className)}
       style={tint === undefined ? undefined : ({ '--sheet-tint': tint } as CSSProperties)}
+      onKeyDown={keepEscape}
       // React propaga `cancel` y `close` por su árbol: los de un diálogo abierto dentro de la hoja no son de la hoja.
       onCancel={(e) => {
         if (e.target !== e.currentTarget) return;
@@ -213,6 +208,7 @@ export function Dialog({ open, onClose, variant = 'confirm', title, description,
       aria-labelledby={titleId}
       aria-describedby={description === undefined ? undefined : `${titleId}-d`}
       className={cx('ui-dialog', `ui-dialog--${variant}`)}
+      onKeyDown={keepEscape}
       onClose={(e) => {
         if (open && e.target === e.currentTarget) onClose();
       }}

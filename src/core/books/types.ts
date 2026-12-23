@@ -194,6 +194,8 @@ export interface IncomeStatement extends BookHeader {
   expense: FigureSection<'expense'>;
   /** Resultado del periodo. Negativo: pérdida. */
   net: Figure;
+  /** Cuánto cambiaría `net` con lo fechado después de `to` dentro del periodo pedido. No está en ninguna otra cifra. */
+  scheduledMinor: Minor;
 }
 
 export interface BalanceSheet extends BookHeader {
@@ -223,6 +225,8 @@ export interface CashFlow extends BookHeader {
   openingBalances: Figure;
   net: Figure;
   closing: Figure;
+  /** Como en el estado de resultados: cuánto cambiaría `net` con lo fechado después de `to`. */
+  scheduledMinor: Minor;
 }
 
 // ── Asientos de ajuste ───────────────────────────────────────────────────────────────

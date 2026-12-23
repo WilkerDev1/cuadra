@@ -96,6 +96,7 @@ function Piece({ piece, index, text, last, onText, onKeyDown }: { piece: Denomin
           enterKeyHint={last ? 'done' : 'next'}
           autoComplete="off"
           autoFocus={index === 0}
+          data-autofocus={index === 0 ? '' : undefined}
           maxLength={5}
           placeholder="0"
           aria-label={t(`cash.piece.${piece.kind}`, { value })}

@@ -1,6 +1,7 @@
 // Señales sobre un libro de verdad: cada regla salta con lo suyo y calla con lo cotidiano.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createTestCuadra, type TestCuadra } from '../../test/harness';
+import { signalAmount } from '../signals';
 import type { Account, Field, FieldValues, Signal, Transaction, Workspace } from '../types';
 
 let t: TestCuadra;
@@ -165,6 +166,35 @@ describe('revisión y filtro', () => {
     expect(await ids('2026-06-01')).toEqual([tx.id]);
     expect(await ids('2026-04-01', '2026-05-31')).toEqual([]);
     await expect(t.cuadra.signals.list('nada')).rejects.toMatchObject({ code: 'not_found' });
+  });
+
+  it('por debajo del monto elegido no se avisa; rebajar cuenta por lo que era', async () => {
+    const tx = await add(2_000, '2026-06-15');
+    await add(1_999, '2026-03-01');
+    t.clock.setToday('2026-06-18');
+    await t.cuadra.transactions.update(tx.id, { amountMinor: 100 });
+    expect(await list()).toHaveLength(2);
+    await t.cuadra.settings.setWs(ws.id, 'signals.minMinor', 2_000);
+    expect((await list()).map((s) => s.rule)).toEqual(['lowered']);
+    await t.cuadra.settings.setWs(ws.id, 'signals.minMinor', 2_001);
+    expect(await list()).toEqual([]);
+    expect(await list({ includeReviewed: true })).toEqual([]);
+  });
+
+  it('un lote se compara por todo lo suyo: ni su primer movimiento ni que sean muchos pequeños lo esconden', async () => {
+    const batch = await t.cuadra.batches.capture({ workspaceId: ws.id, accountId: caja.id, kind: 'expense', date: '2026-06-15', controlTotalMinor: null, rows: [{ amount: 50, description: 'a' }, { amount: 5_000, description: 'b' }, { amount: 60, description: 'c' }] });
+    if (batch.status !== 'saved') throw new Error(batch.status);
+    t.clock.setToday('2026-06-25');
+    await t.cuadra.batches.void(batch.batchId, 'x');
+    const [whole] = await list();
+    const total = signalAmount(whole!);
+    expect(whole).toMatchObject({ rule: 'late_void', facts: { batchCount: 3, batchMinor: total } });
+    expect(total).toBeGreaterThan(Number(whole!.facts['amountMinor']));
+    await t.cuadra.settings.setWs(ws.id, 'signals.minMinor', total);
+    // La misma clave con cualquier monto: lo revisado sigue revisado.
+    expect((await list()).map((s) => s.key)).toEqual([whole!.key]);
+    await t.cuadra.settings.setWs(ws.id, 'signals.minMinor', total + 1);
+    expect(await list()).toEqual([]);
   });
 
   it('la revisión viaja al importar el espacio', async () => {

@@ -64,6 +64,7 @@ describe('funciones', () => {
     goals: ['propose', 'putMany', 'reorder'],
     integrity: ['issueCode', 'verify', 'verifyCode'],
     invoices: ['aging', 'applyPayment'],
+    notices: ['rings'],
     questions: ['counts', 'get', 'reopen'],
     reconciliation: ['current', 'discard', 'finish', 'get', 'ignore', 'mark', 'markBefore', 'match', 'record', 'reopen', 'status', 'unignore', 'unmark', 'unmatch', 'update'],
     reports: ['issueCode'],

@@ -13,10 +13,12 @@ export interface MovementRowProps {
   kind: TxKind;
   /** Siempre positivo: el signo lo pone el tipo. */
   minor: Minor;
-  currency?: Currency;
+  currency: Currency;
   /** Bajo el monto: saldo corrido o fecha. */
   trailingMeta?: ReactNode;
   voided?: boolean;
+  /** Lo acaba de escribir quien mira (`AmountText.reveal`). */
+  reveal?: boolean;
   selected?: boolean;
   /** De `useSelection().mark(id)`, con `rowId`. */
   mark?: RowMarkState;
@@ -32,7 +34,7 @@ export interface MovementRowProps {
 }
 
 /** Un movimiento en una lista. El mismo en Inicio, Movimientos, cuenta, lote y búsqueda. */
-export function MovementRow({ title, meta, kind, minor, currency, voided = false, ...rest }: MovementRowProps) {
+export function MovementRow({ title, meta, kind, minor, currency, voided = false, reveal = false, ...rest }: MovementRowProps) {
   const line = meta?.filter((m) => m !== null && m !== undefined && m !== '').join(' · ');
   return (
     <ListItem
@@ -40,7 +42,7 @@ export function MovementRow({ title, meta, kind, minor, currency, voided = false
       name={title}
       lead={<KindBadge kind={kind} iconOnly size="mark" />}
       {...(line === undefined || line === '' ? {} : { meta: line })}
-      trailing={<AmountText minor={minor} kind={kind} voided={voided} {...(currency === undefined ? {} : { currency })} />}
+      trailing={<AmountText minor={minor} kind={kind} voided={voided} reveal={reveal} currency={currency} />}
       voided={voided}
       wrap={false}
       {...rest}

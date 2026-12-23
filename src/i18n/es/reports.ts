@@ -74,7 +74,6 @@ export default {
   'reports.doc.col.out': 'Sale',
   'reports.doc.col.transfers': 'Transferencias',
   'reports.doc.col.closing': 'Saldo final',
-  'reports.doc.col.scheduled': 'Programado',
   'reports.doc.col.group': 'Grupo',
   'reports.doc.col.net': 'Neto',
   'reports.doc.col.count': 'Mov.',

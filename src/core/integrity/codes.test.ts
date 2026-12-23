@@ -96,7 +96,7 @@ describe('emitir y comprobar', () => {
     recipe.filter = { ...recipe.filter, kinds: ['income'] };
     const { code } = await t.cuadra.integrity.issueCode({
       workspaceId: ws.id, kind: 'report', title: 'Solo entradas',
-      content: await t.cuadra.reports.build(ws.id, recipe).then((d) => ({ recipe: d.recipe, totals: d.totals, statement: d.whole })),
+      content: await t.cuadra.reports.build(ws.id, recipe).then((d) => ({ recipe: d.recipe, totals: d.totals, statement: d.statement })),
     });
     expect(await t.cuadra.integrity.verifyCode(code)).toMatchObject({ status: 'match', printed: { inMinor: 500, openingsMinor: 0 } });
   });

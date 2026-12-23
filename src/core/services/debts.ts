@@ -6,7 +6,6 @@
 //   - no cuenta si se anuló, si su movimiento está anulado o si le cambiaron el sentido.
 // Así, anular un pago devuelve la deuda sola y restaurarlo la vuelve a bajar.
 import { DomainError } from '../errors';
-import { debtCleared } from '../facts';
 import { MAX_MINOR, Money } from '../money';
 import type { SqlExecutor } from '../ports';
 import { insertSql, parseTaxes, recordValues, selectColumns, type DebtEntryRecord } from '../sql/rows';
@@ -31,7 +30,7 @@ import { assertOpenDates, closedThrough } from '../integrity/period';
 import { cleanName } from './accounts';
 import type { AuditRecordInput } from './audit';
 import { sameContactSql } from './contact-store';
-import { AMOUNT, COUNTS, insertDebtEntries, loadDebts, reopenDebt, requireDebt, warnOverpaid, WITHHELD, type NewDebtEntry } from './debt-store';
+import { AMOUNT, COUNTS, debtTotals, insertDebtEntries, loadDebtStatus, noteDebtCleared, reopenDebt, requireDebt, warnOverpaid, WITHHELD, type DebtStatus, type NewDebtEntry } from './debt-store';
 import { localDay } from './schedule-store';
 import { insertMovements } from './transactions';
 import {
@@ -47,7 +46,7 @@ import { requireWorkspace } from './workspaces';
 
 /** Los libros suman con esta misma definición (core/books/facts.ts). */
 export { AMOUNT as DEBT_LINE_AMOUNT, COUNTS as DEBT_LINE_COUNTS } from './debt-store';
-export { insertDebtEntries, loadDebts, loadLedgers, requireDebt, warnOverpaid, type DebtLedger, type NewDebtEntry } from './debt-store';
+export { debtTotals, insertDebtEntries, loadDebts, loadLedgers, noteDebtCleared, requireDebt, warnOverpaid, type DebtLedger, type DebtStatus, type NewDebtEntry } from './debt-store';
 
 /** El movimiento que hay detrás de una línea. */
 export interface DebtEntryMovement {
@@ -73,7 +72,7 @@ export interface DebtLine extends DebtEntry {
   taxes: TaxAmount[];
   movement: DebtEntryMovement | null;
 }
-export interface DebtDetail extends DebtSummary {
+export interface DebtDetail extends DebtStatus {
   /** De la más vieja a la más nueva. Incluye las anuladas. */
   entries: DebtLine[];
 }
@@ -136,8 +135,8 @@ export interface DebtTotals {
 }
 
 export interface DebtsService {
-  /** Abiertas primero (por vencimiento) y luego las cerradas si se piden. */
-  list(workspaceId: Id, opts?: { side?: DebtSide; includeSettled?: boolean }): Promise<DebtSummary[]>;
+  /** Abiertas primero (por lo que vence antes, contando sus facturas) y luego las cerradas si se piden. */
+  list(workspaceId: Id, opts?: { side?: DebtSide; includeSettled?: boolean }): Promise<DebtStatus[]>;
   get(id: Id): Promise<DebtDetail>;
   create(input: {
     workspaceId: Id;
@@ -248,38 +247,28 @@ async function loadEntries(tx: SqlExecutor, debtId: Id): Promise<DebtLine[]> {
 
 const SAME_CONTACT = sameContactSql('contact');
 
-/** La ÚNICA cifra de «te deben» y «debes» (docs/ARCHITECTURE.md 3.14). */
-export async function debtTotals(tx: SqlExecutor, workspaceId: Id, opts: { contactId?: Id } = {}): Promise<DebtTotals> {
-  const rows = await tx.all<{ side: string; above: number; below: number }>(
-    `SELECT side, SUM(MAX(b, 0)) AS above, SUM(MAX(-b, 0)) AS below FROM (
-       SELECT d.side AS side, COALESCE(SUM(CASE WHEN ${COUNTS} THEN CASE e.kind WHEN 'charge' THEN 1 ELSE -1 END * ${AMOUNT} END), 0) AS b
-       FROM debts d LEFT JOIN debt_entries e ON e.debt_id = d.id LEFT JOIN transactions t ON t.id = e.transaction_id
-       WHERE d.workspace_id = :ws AND d.settled_at IS NULL${opts.contactId === undefined ? '' : ` AND d.contact_option_id IN ${SAME_CONTACT}`}
-       GROUP BY d.id
-     ) GROUP BY side`,
-    { ws: workspaceId, ...(opts.contactId === undefined ? {} : { contact: opts.contactId }) },
-  );
-  const of = (side: DebtSide) => rows.find((r) => r.side === side);
-  return {
-    owedMinor: Number(of('owed')?.above ?? 0),
-    oweMinor: Number(of('owe')?.above ?? 0),
-    owedCreditMinor: Number(of('owed')?.below ?? 0),
-    oweCreditMinor: Number(of('owe')?.below ?? 0),
-  };
-}
-
 /**
  * La libreta abierta de un contacto. Es una por lado; si alguien tiene varias, la que ya lleve facturas, luego la que
  * no se paga con un fijo (un préstamo por cuotas es otra cosa) y luego la más vieja.
  */
+const BOOK_FIRST = `EXISTS (SELECT 1 FROM debt_entries e JOIN invoices i ON i.debt_entry_id = e.id WHERE e.debt_id = d.id AND i.status = 'issued') DESC,
+       EXISTS (SELECT 1 FROM schedules s WHERE s.debt_id = d.id AND s.ended_at IS NULL), d.created_at, d.id`;
 export async function openDebtOf(tx: SqlExecutor, workspaceId: Id, side: DebtSide, contactId: Id): Promise<DebtSummary | null> {
   const r = await tx.get<{ id: Id }>(
     `SELECT d.id FROM debts d WHERE d.workspace_id = :ws AND d.side = :side AND d.settled_at IS NULL AND d.contact_option_id IN ${SAME_CONTACT}
-     ORDER BY EXISTS (SELECT 1 FROM debt_entries e JOIN invoices i ON i.debt_entry_id = e.id WHERE e.debt_id = d.id AND i.status = 'issued') DESC,
-       EXISTS (SELECT 1 FROM schedules s WHERE s.debt_id = d.id AND s.ended_at IS NULL), d.created_at, d.id LIMIT 1`,
+     ORDER BY ${BOOK_FIRST} LIMIT 1`,
     { ws: workspaceId, side, contact: contactId },
   );
   return r ? requireDebt(tx, r.id) : null;
+}
+/** Todas las suyas en una lectura y, de cada lado, la que daría `openDebtOf`. */
+export async function booksOf(tx: SqlExecutor, contactId: Id): Promise<{ ids: Id[]; chargeTo: Record<DebtSide, Id | null> }> {
+  const rows = await tx.all<{ id: Id; side: DebtSide; open: number }>(
+    `SELECT d.id, d.side, d.settled_at IS NULL AS open FROM debts d WHERE d.contact_option_id IN ${SAME_CONTACT} ORDER BY ${BOOK_FIRST}`,
+    { contact: contactId },
+  );
+  const first = (side: DebtSide) => rows.find((r) => r.side === side && Number(r.open) === 1)?.id ?? null;
+  return { ids: rows.map((r) => r.id), chargeTo: { owed: first('owed'), owe: first('owe') } };
 }
 
 /** Avisa si ese contacto ya debe más de lo que se le deja deber. No lo impide: lo decide quien vende. */
@@ -544,7 +533,7 @@ export function createDebtsService(deps: CoreDeps): DebtsService {
       const after = await requireDebt(ctx.tx, id);
       if (kind === 'payment') warnOverpaid(ctx, after);
       else if (debt.side === 'owed') await warnCreditLimit(ctx, workspaceId, debt.contactId);
-      ctx.fact(debtCleared(after, debt, after));
+      await noteDebtCleared(ctx, after, debt);
       const entry = (await loadEntries(ctx.tx, id)).find((e) => e.id === added.entryId)!;
       return { debt: after, entry, transaction: added.movement };
     });
@@ -554,12 +543,16 @@ export function createDebtsService(deps: CoreDeps): DebtsService {
     async list(workspaceId, opts = {}) {
       return readTx(deps, async (tx) => {
         await requireWorkspace(tx, workspaceId);
-        return loadDebts(tx, { workspaceId, includeSettled: opts.includeSettled ?? false, ...(opts.side === undefined ? {} : { side: opts.side }) });
+        return loadDebtStatus(tx, { workspaceId, includeSettled: opts.includeSettled ?? false, ...(opts.side === undefined ? {} : { side: opts.side }) }, deps.clock.today());
       });
     },
 
     async get(id) {
-      return readTx(deps, async (tx) => ({ ...(await requireDebt(tx, id)), entries: await loadEntries(tx, id) }));
+      return readTx(deps, async (tx) => {
+        const [debt] = await loadDebtStatus(tx, { ids: [id] }, deps.clock.today());
+        if (debt === undefined) throw new DomainError('not_found', { entity: 'debt', id });
+        return { ...debt, entries: await loadEntries(tx, id) };
+      });
     },
 
     async create(input) {

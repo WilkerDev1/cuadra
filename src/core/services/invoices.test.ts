@@ -218,6 +218,15 @@ describe('cobrar', () => {
     off();
   });
 
+  it('cobrar desde la factura lo último que se debía da cada hecho una sola vez', async () => {
+    const a = await issued();
+    const seen: string[] = [];
+    const off = t.cuadra.subscribe((e) => seen.push(...(e.facts ?? []).map((f) => f.fact)));
+    await I().collect(a.id, { accountId: caja });
+    expect(seen).toEqual(['invoice_paid', 'debt_cleared']);
+    off();
+  });
+
   it('un fiado anotado después con fecha anterior no cambia qué factura quedó cobrada', async () => {
     const a = await issued();
     await t.cuadra.debts.addPayment(a.debtId!, { accountId: caja, amountMinor: 11_800 });
@@ -332,7 +341,90 @@ describe('anular y corregir', () => {
   });
 });
 
+describe('recuperar un borrador tirado', () => {
+  it('vuelve el mismo, con su cotización: al emitirlo queda aceptada', async () => {
+    const q = (await I().issue((await draft({}, 'quote')).id)).value;
+    const d = (await I().fromQuote(q.id)).value;
+    await I().discard(d.id);
+    expect(await codeOf(I().fromQuote(q.id).then(async (r) => I().discard(r.value.id)))).toBeNull();
+    const back = (await I().restoreDraft(d.id, { contactId: ana(), issueDate: d.issueDate, dueDate: '2026-07-01', notes: 'Gracias', lines: [vat(9_000)] })).value;
+    expect(back).toMatchObject({ id: d.id, status: 'draft', quoteId: q.id, quote: { id: q.id, number: 1 }, contactId: ana(), dueDate: '2026-07-01', notes: 'Gracias', totalMinor: 10_620 });
+    expect((await I().list(ws, { kinds: ['invoice'] })).count).toBe(1);
+    expect(await audits(d.id)).toEqual(['audit.invoice.create', 'audit.invoice.discard', 'audit.invoice.undiscard']);
+    await I().issue(d.id);
+    expect((await I().get(q.id)).state).toBe('accepted');
+    expect((await t.cuadra.integrity.verify(ws))).toMatchObject({ ok: true, problems: [] });
+    // Tirar no es anular: con 'void' la verificación daría el documento por anulado.
+    expect((await t.cuadra.audit.forEntity('invoice', d.id)).map((a) => a.action).reverse()).toEqual(['create', 'discard', 'restore', 'issue']);
+  });
+
+  it('tirado y recuperado dos veces, y anulado después: cuadra en cada paso', async () => {
+    const d = await draft({}, 'quote');
+    for (let i = 0; i < 2; i++) {
+      await I().discard(d.id);
+      await I().restoreDraft(d.id, { contactId: ana(), lines: [vat(10_000)] });
+    }
+    await I().issue(d.id);
+    expect((await t.cuadra.integrity.verify(ws)).ok).toBe(true);
+    await I().void(d.id, { reason: 'x' });
+    expect((await t.cuadra.integrity.verify(ws)).ok).toBe(true);
+  });
+
+  it('una nota de crédito vuelve a su factura y su cliente', async () => {
+    const f = await issued({ lines: [vat(10_000)] });
+    const n = (await I().creditNote(f.id)).value;
+    await I().discard(n.id);
+    const back = (await I().restoreDraft(n.id, { contactId: ana(), lines: [vat(4_000)], notes: 'Devolvió una' })).value;
+    expect(back).toMatchObject({ id: n.id, kind: 'credit_note', relatedInvoiceId: f.id, contactId: ana(), totalMinor: 4_720 });
+    expect((await I().issue(n.id)).value.status).toBe('issued');
+    expect((await t.cuadra.integrity.verify(ws)).ok).toBe(true);
+  });
+
+  it('lo que está a medio escribir no vale para recuperarlo, y sigue pudiéndose con lo guardado', async () => {
+    const d = await draft();
+    await I().discard(d.id);
+    // Un precio sin concepto, o un comprobante a medias: el formulario lo permite mientras se escribe.
+    expect(await codeOf(I().restoreDraft(d.id, { contactId: ana(), lines: [item(500, { description: '' })] }))).toBe('description_required');
+    expect(await codeOf(I().restoreDraft(d.id, { contactId: ana(), lines: [vat(10_000)], fiscalNumber: 'B0' }))).not.toBeNull();
+    expect((await I().restoreDraft(d.id, { contactId: ana(), lines: [vat(10_000)] })).value.totalMinor).toBe(11_800);
+  });
+
+  it('solo lo tirado se recupera, y con algo dentro', async () => {
+    const d = await draft();
+    expect(await codeOf(I().restoreDraft(d.id, { contactId: ana(), lines: [] }))).toBe('not_found');
+    await I().discard(d.id);
+    expect(await codeOf(I().restoreDraft(d.id, { contactId: null, lines: [] }))).toBe('content');
+    expect((await I().list(ws)).count).toBe(0);
+    expect(await codeOf(I().restoreDraft((await issued()).id, { lines: [] }))).toBe('not_found');
+  });
+});
+
 describe('cotización, copia y nota de crédito', () => {
+  it('una cotización no se factura dos veces, en el orden que sea', async () => {
+    const q = (await I().issue((await draft({}, 'quote')).id)).value;
+    const first = (await I().fromQuote(q.id)).value;
+    // Pedirlo otra vez lleva al mismo borrador, no abre otro.
+    expect((await I().fromQuote(q.id)).value.id).toBe(first.id);
+    // Tirado, facturado de nuevo y «Deshacer» del primero: saldrían dos.
+    await I().discard(first.id);
+    const second = (await I().fromQuote(q.id)).value;
+    expect(await codeOf(I().restoreDraft(first.id, { contactId: ana(), lines: [vat(10_000)] }))).toBe('quote_billed');
+    await I().issue(second.id);
+    expect(await codeOf(I().fromQuote(q.id))).toBe('quote_billed');
+    expect(await codeOf(I().restoreDraft(first.id, { contactId: ana(), lines: [vat(10_000)] }))).toBe('quote_billed');
+    // Corregirla deja un borrador que sigue siendo el de la cotización.
+    const fixed = (await I().correct(second.id, { reason: 'precio' })).value;
+    expect(fixed.quoteId).toBe(q.id);
+    expect((await I().fromQuote(q.id)).value.id).toBe(fixed.id);
+    // Anulada o tirada, la cotización vuelve a estar libre.
+    await I().discard(fixed.id);
+    const third = (await I().issue((await I().fromQuote(q.id)).value.id)).value;
+    await I().void(third.id, { reason: 'x' });
+    expect((await I().issue((await I().fromQuote(q.id)).value.id)).value.status).toBe('issued');
+    expect((await t.cuadra.debts.totals(ws)).owedMinor).toBe(11_800);
+    expect((await t.cuadra.integrity.verify(ws)).ok).toBe(true);
+  });
+
   it('la cotización pasa a factura y queda aceptada cuando se emite', async () => {
     const q = (await I().issue((await draft({ dueDate: '2026-06-20', categoryOptionId: cat.options['Servicios']! }, 'quote')).id)).value;
     expect(q.state).toBe('open');

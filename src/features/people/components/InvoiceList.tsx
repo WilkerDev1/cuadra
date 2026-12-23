@@ -34,7 +34,7 @@ export function InvoiceList({ items, currency, label, withPerson = true, selecte
             muted={i.state === 'voided'}
             selected={selected === i.id}
             trailing={<AmountText minor={amount} currency={currency} neutral voided={i.state === 'voided'} />}
-            trailingMeta={<StateWord state={i.state} />}
+            trailingMeta={<StateWord state={i.state} kind={i.kind} />}
             {...open(invoicePath(i))}
           />
         );

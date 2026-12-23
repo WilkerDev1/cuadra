@@ -16,9 +16,9 @@ import { useToday } from '../../../app/state/day';
 import type { DebtDetail } from '../../../core';
 import { useT } from '../../../i18n';
 import { formatDate } from '../../../i18n/format';
-import { AmountText, Banner, Button, DateField, Detail, DetailData, DetailSection, DoubleRule, Progress, Skeleton, type DetailAction, type DetailRow, type MenuItem } from '../../../ui';
+import { AmountText, Banner, Button, DateField, Detail, DetailData, DetailSection, DoubleRule, Meter, Skeleton, type DetailAction, type DetailRow, type MenuItem } from '../../../ui';
 import { DebtLines } from '../components/AccountLines';
-import { dueText } from '../logic/people';
+import { creditText, dueText } from '../logic/people';
 import { sideWord, usePlace } from '../use';
 import '../people.css';
 
@@ -44,6 +44,7 @@ function Card({ d }: { d: DebtDetail }) {
   const related = useCuadraQuery(queryDefs.relations(ws, { type: 'debt', id: d.id })).data?.related ?? [];
   const contact = related.find((r) => r.ref.type === 'contact');
   const closed = d.settledAt !== null;
+  const closedThrough = useCuadraQuery(queryDefs.closing(ws)).data?.closing?.throughDate ?? null;
   const left = closed ? 0 : Math.max(d.balanceMinor, 0);
   // Se acaba de pagar delante de ti: la cuenta se cierra con su doble raya, y no hace falta un aviso.
   const done = useMoment('debt_settled', d.id);
@@ -75,10 +76,11 @@ function Card({ d }: { d: DebtDetail }) {
           ...(d.scheduleIds.length > 0 ? [] : [{ id: 'plan', label: t('debts.plan'), icon: CalendarClock, onSelect: () => go(`deudas/${d.id}/plazos`) }]),
           { id: 'forgive', label: t(d.side === 'owed' ? 'debts.forgive' : 'debts.forgiven'), icon: HeartHandshake, onSelect: () => forgive.mutate(undefined) },
         ];
-  const meta = closed ? t(`debts.closedOn.${d.settledAs ?? 'paid'}`, { date: formatDate(d.settledAt!.slice(0, 10)) }) : left === 0 ? t('debts.zero') : dueText(d.dueDate, today, t);
+  const meta = closed ? t(`debts.closedOn.${d.settledAs ?? 'paid'}`, { date: formatDate(d.settledAt!.slice(0, 10)) }) : d.balanceMinor < 0 ? creditText(d.side, money(-d.balanceMinor), t) : left === 0 ? t('debts.zero') : dueText(d.nextDueDate, today, t);
   const rows: DetailRow[] = [
     ...(contact === undefined ? [] : [{ id: 'contact', label: t('contacts.one'), value: contact.label, href: hrefOf(hrefFor(contact.ref, ws)) }]),
-    ...(closed
+    // Si la fecha es la de sus facturas, se cambia en ellas.
+    ...(closed || (d.dueDate === null && d.nextDueDate !== null)
       ? []
       : [{
           id: 'due', label: t('contacts.dueDate'),
@@ -86,7 +88,7 @@ function Card({ d }: { d: DebtDetail }) {
             <EditableField
               label={t('contacts.dueDate')} value={d.dueDate ?? ''} {...(d.dueDate === null ? {} : { display: formatDate(d.dueDate) })} placeholder={t('contacts.dueDate.none')}
               say={(v) => formatDate(v)}
-              editor={({ save }) => <DateField value={d.dueDate ?? ''} today={today} future="ok" quick={false} onChange={save} />}
+              editor={({ save }) => <DateField value={d.dueDate ?? ''} today={today} future="ok" quick={false} clearable onChange={save} />}
               onSave={(v) => cuadra.debts.update(d.id, { dueDate: v === '' ? null : v })}
             />
           ),
@@ -108,12 +110,12 @@ function Card({ d }: { d: DebtDetail }) {
       actions={actions}
       more={more}
       {...(d.paidMinor > 0 && d.chargedMinor > 0
-        ? { media: <Progress label={t(d.side === 'owed' ? 'debts.collected' : 'debts.paid')} value={d.paidMinor / d.chargedMinor} detail={t('contacts.limit.used', { amount: money(d.paidMinor), limit: money(d.chargedMinor) })} /> }
+        ? { media: <Meter label={t(d.side === 'owed' ? 'debts.collected' : 'debts.paid')} value={d.paidMinor / d.chargedMinor} detail={t('contacts.limit.used', { amount: money(d.paidMinor), limit: money(d.chargedMinor) })} /> }
         : {})}
     >
       {d.entries.length === 0 ? null : (
         <DetailSection title={t('contacts.account')}>
-          <DebtLines debtId={d.id} lines={whole ? d.entries.toReversed() : d.entries.slice(-LINES).toReversed()} currency={currency} label={t('contacts.account')} locked={closed} />
+          <DebtLines debtId={d.id} lines={whole ? d.entries.toReversed() : d.entries.slice(-LINES).toReversed()} currency={currency} label={t('contacts.account')} locked={closed} closedThrough={closedThrough} />
           {whole || d.entries.length <= LINES ? null : <Button variant="ghost" onClick={() => setWhole(true)}>{t('contacts.seeAll', { n: d.entries.length })}</Button>}
         </DetailSection>
       )}

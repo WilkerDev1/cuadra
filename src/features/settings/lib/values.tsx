@@ -4,9 +4,11 @@ import { queryDefs } from '../../../app/data/queryDefs';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { useHomeCards, useModules } from '../../../app/registry/hooks';
 import { isFreeCard } from '../../../app/registry/select';
+import { useSpaceSetting } from '../../../app/settings/space';
 import { useUiStore } from '../../../app/state/uiStore';
 import type { Id } from '../../../core';
 import { useT } from '../../../i18n';
+import { formatDayMonth } from '../../../i18n/format';
 import { amountStyleOf } from './controls';
 import { useSetting } from '../../../app/data/hooks';
 
@@ -32,10 +34,31 @@ export function useHomeValue(wsId: Id | undefined) {
   return t('home.value', { n });
 }
 
+/** La barra trae los suyos hasta que se cambian. */
+export function useBarValue(wsId: Id | undefined) {
+  const t = useT('settings');
+  const [bar] = useSpaceSetting(wsId, 'nav.bar');
+  const [order] = useSpaceSetting(wsId, 'nav.order');
+  return bar === undefined || order === undefined ? undefined : t(bar.length + order.length === 0 ? 'bar.asBorn' : 'bar.own');
+}
+
+export function useCaptureValue(wsId: Id | undefined) {
+  const t = useT();
+  const [kind] = useSpaceSetting(wsId, 'capture.kind');
+  return kind === undefined ? undefined : t(kind === 'last' ? 'settings.capture.value.last' : `ui.kind.${kind}`);
+}
+
 export function usePeriodsValue(wsId: Id | undefined) {
   const t = useT('settings');
   const { periodUnit, rules } = useSpaceProfile(wsId);
   return rules.monthStart === 1 ? t(`periods.unit.${periodUnit}`) : t('periods.value', { day: rules.monthStart });
+}
+
+export function useRulesValue(wsId: Id | undefined) {
+  const t = useT('settings');
+  const { data } = useCuadraQuery({ ...queryDefs.closing(wsId ?? ''), enabled: wsId !== undefined });
+  if (data === undefined) return undefined;
+  return data.closing === null ? t('rules.value.none') : t('rules.value', { date: formatDayMonth(data.closing.throughDate) });
 }
 
 export function useThemeValue() {

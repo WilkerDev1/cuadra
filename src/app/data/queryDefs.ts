@@ -70,7 +70,7 @@ export const PEOPLE_TABLES: TableName[] = [
   'invoices', 'invoice_lines', 'invoice_payments', 'schedules', 'taxes', 'fiscal_profiles', 'workspaces', 'settings',
 ];
 const SAN_TABLES: TableName[] = ['sans', 'san_members', 'san_payments', 'schedules', 'schedule_occurrences', 'transactions', 'accounts'];
-/** De todo esto depende lo que pide atención: fijos, deudas, facturas, saldos, lotes, cierres y revisiones. */
+/** De todo esto depende lo pendiente: fijos, deudas, facturas, saldos, lotes, cierres y revisiones. */
 const ATTENTION_TABLES: TableName[] = [
   ...TX_TABLES, ...GOAL_TABLES, 'workspaces', 'settings', 'schedules', 'schedule_field_values', 'schedule_occurrences', 'debts',
   'debt_entries', 'card_terms', 'invoices', 'invoice_payments', 'statements', 'period_closings', 'signal_reviews', 'questions', 'question_items', 'fiscal_profiles', 'filings',
@@ -173,12 +173,14 @@ export const queryDefs = {
   /** Panel de escritorio completo en una llamada (queries.dashboard). */
   dashboard: (ws: Id, opts?: DashboardOptions) =>
     def(['queries.dashboard', ws, opts ?? null], [...TX_TABLES, ...GOAL_TABLES], (c) => c.queries.dashboard(ws, opts)),
-  /** Lo que pide atención. Una sola lectura por espacio: cada sitio toma su parte con `select` (hooks.useAttention). */
+  /** Lo pendiente, con lo pospuesto marcado. Una sola lectura por espacio: cada sitio toma su parte con `select` (hooks.useAttention). */
   attention: (ws: Id) =>
     def(['attention', ws], ATTENTION_TABLES, async (c) => {
       await yieldTurn(); // el marco la pide en todas las pantallas: primero, lo que la persona vino a ver
-      return c.attention.list(ws);
+      return c.attention.list(ws, { snoozed: true });
     }),
+  /** Cuánto espera en los demás espacios. Solo se pide al abrir Pendientes. Cambia con ellos: su clave no nombra espacio. */
+  waiting: (except: Id) => def(['attention.waiting', undefined, except], ATTENTION_TABLES, (c) => c.attention.waiting({ except })),
   budget: (ws: Id, month?: string) =>
     def(['budgets.month', ws, month ?? null], [...TX_TABLES, 'budget_lines', 'schedules', 'schedule_field_values', 'schedule_occurrences', 'debts', 'debt_entries'], (c) =>
       c.budgets.month(ws, month),

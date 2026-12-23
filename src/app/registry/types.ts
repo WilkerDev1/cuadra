@@ -101,6 +101,8 @@ export interface FeatureRoute {
    * decirlo es la página más cercana por arriba: `movimientos/:txId` → `movimientos`.
    */
   behind?: string;
+  /** También se abre con el aparato prestado. No puede enseñar nada que no haya escrito quien lo tiene. */
+  whileLent?: true;
 }
 
 /** Lo que cada ruta lleva en `handle` (lo pone `router.tsx` a partir de `FeatureRoute`). */
@@ -244,6 +246,8 @@ export interface LockScreenProps {
 /** Punto de extensión de la Ola 3: la feature de autenticación aporta la pantalla de bloqueo a pantalla completa. */
 export interface LockScreenDef {
   lazy: () => Promise<{ Component: ComponentType<LockScreenProps> }>;
+  /** Lo único que se ve con el aparato prestado, además de las rutas `whileLent`. */
+  lent?: () => Promise<{ Component: ComponentType }>;
 }
 
 /** Un campo que un módulo pone al anotar. */
@@ -266,7 +270,7 @@ export interface FeatureModule {
   flag?: ModuleId;
   /**
    * Módulos que solo cambian algo por dentro (campos de un formulario, una línea). Pregúntalos con `useModule(id)`. Con
-   * `labelKey`, «Qué lleva» enseña qué campo es: `{ module: 'taxes', labelKey: 'capture.ncf' }`.
+   * `labelKey`, «Módulos» enseña qué campo es: `{ module: 'taxes', labelKey: 'capture.ncf' }`.
    */
   uses?: readonly (ModuleId | ModuleField)[];
 }

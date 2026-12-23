@@ -1,4 +1,4 @@
-import type { ContactStatementLine, Currency, DebtLine, Id, Minor } from '../../../core';
+import type { ContactStatementLine, Currency, DebtLine, Id, IsoDate, Minor } from '../../../core';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
 import { useMoneyFormat } from '../../../app/data/hooks';
 import { useToday } from '../../../app/state/day';
@@ -73,7 +73,7 @@ export function AccountLines({ lines, currency, label }: { lines: readonly Conta
 }
 
 /** La cuenta de una sola deuda. Lo que se anotó sin dinero de por medio se quita aquí; lo demás, desde lo que lo hizo. */
-export function DebtLines({ debtId, lines, currency, label, locked }: { debtId: Id; lines: readonly DebtLine[]; currency: Currency; label: string; locked: boolean }) {
+export function DebtLines({ debtId, lines, currency, label, locked, closedThrough }: { debtId: Id; lines: readonly DebtLine[]; currency: Currency; label: string; locked: boolean; closedThrough: IsoDate | null }) {
   const t = useT();
   const today = useToday();
   const money = useMoneyFormat();
@@ -85,17 +85,22 @@ export function DebtLines({ debtId, lines, currency, label, locked }: { debtId: 
     <Lines
       label={label}
       currency={currency}
-      lines={lines.map((l) => ({
-        key: l.id,
-        title: debtLineLabel(l, t),
-        meta: [formatShortDate(l.date, today), l.interestMinor > 0 ? t('debts.line.interest', { amount: money(l.interestMinor) }) : null].filter((x) => x !== null).join(' · '),
-        down: l.kind === 'payment',
-        minor: l.amountMinor,
-        leftMinor: l.balanceAfterMinor,
-        voided: l.voided,
-        to: l.invoice !== null ? `facturas/${l.invoice.id}` : l.transactionId !== null ? `movimientos/${l.transactionId}` : null,
-        ...(l.voided || locked || l.invoice !== null || l.transactionId !== null || l.kind !== 'charge' ? {} : { actions: [{ id: 'drop', label: t('debts.line.drop'), tone: 'danger' as const, onSelect: () => drop.mutate(l) }] }),
-      }))}
+      lines={lines.map((l) => {
+        const loose = !l.voided && !locked && l.invoice === null && l.transactionId === null && l.kind === 'charge';
+        // De un mes cerrado no se quita nada: se dice en el renglón, no con un error después.
+        const shut = loose && closedThrough !== null && l.date <= closedThrough;
+        return {
+          key: l.id,
+          title: debtLineLabel(l, t),
+          meta: [formatShortDate(l.date, today), l.interestMinor > 0 ? t('debts.line.interest', { amount: money(l.interestMinor) }) : null, shut ? t('debts.line.closed') : null].filter((x) => x !== null).join(' · '),
+          down: l.kind === 'payment',
+          minor: l.amountMinor,
+          leftMinor: l.balanceAfterMinor,
+          voided: l.voided,
+          to: l.invoice !== null ? `facturas/${l.invoice.id}` : l.transactionId !== null ? `movimientos/${l.transactionId}` : null,
+          ...(loose && !shut ? { actions: [{ id: 'drop', label: t('debts.line.drop'), tone: 'danger' as const, onSelect: () => drop.mutate(l) }] } : {}),
+        };
+      })}
     />
   );
 }

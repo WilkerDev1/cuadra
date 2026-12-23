@@ -28,6 +28,16 @@ export async function fillDate(field: Locator, text: string): Promise<void> {
   await field.blur();
 }
 
+/**
+ * Elige una opción del menú abierto. Espera a que termine de abrirse: con la máquina cargada, los reintentos del clic
+ * sobre algo que aún crece desplazan la página, y el clic cae fuera y lo cierra.
+ */
+export async function chooseItem(page: Page, name: string): Promise<void> {
+  const item = page.getByRole('menuitem', { name });
+  await item.evaluate((el) => Promise.allSettled((el.closest('[popover]')?.getAnimations() ?? []).map((a) => a.finished)));
+  await item.click();
+}
+
 const KEY_NAMES: Record<string, string> = {
   '0': 'cero', '1': 'uno', '2': 'dos', '3': 'tres', '4': 'cuatro', '5': 'cinco', '6': 'seis', '7': 'siete', '8': 'ocho', '9': 'nueve',
   '+': 'más', '-': 'menos', '*': 'por', '.': 'punto decimal',
@@ -50,8 +60,10 @@ export const PASSWORD = 'una frase de prueba larga';
 export async function enablePassword(page: Page, password = PASSWORD): Promise<string> {
   await go(page, '/seguridad');
   const main = page.getByRole('main');
+  await main.getByRole('button', { name: 'Proteger con contraseña' }).click();
   await main.getByRole('textbox', { name: 'Tu nombre o el del negocio' }).fill('Colmado E2E');
-  await main.getByLabel('Contraseña', { exact: true }).fill(password);
+  // Por su papel: la sección de Seguridad que lo contiene se llama igual.
+  await main.getByRole('textbox', { name: 'Contraseña', exact: true }).fill(password);
   await main.getByLabel('Repite la contraseña', { exact: true }).fill(password);
   await main.getByRole('button', { name: 'Activar contraseña' }).click();
   await expect(main.getByRole('heading', { name: 'Guarda tu clave de recuperación' })).toBeVisible();
@@ -59,7 +71,9 @@ export async function enablePassword(page: Page, password = PASSWORD): Promise<s
   expect(key).toMatch(/^(\w{4}-){5}\w{4}$/);
   await main.getByRole('checkbox').check();
   await main.locator('.auth-key__confirm').getByRole('button').click();
-  await expect(main.getByText('Contraseña activada').first()).toBeVisible();
+  await expect(main.getByRole('button', { name: 'Quitar contraseña' })).toBeVisible();
+  // El aviso sale bajo el puntero, que lo detiene, y taparía lo que toque la prueba después.
+  await page.mouse.move(0, 0);
   return key;
 }
 

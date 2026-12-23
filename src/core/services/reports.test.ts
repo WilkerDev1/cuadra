@@ -91,6 +91,8 @@ describe('reports: estado y secciones', () => {
     const rnd = prng(20261127);
     const int = (n: number) => Math.floor(rnd() * n);
     const day = (): IsoDate => addDays('2025-01-01', int(560));
+    /** El día del reloj de las pruebas: parte de lo anotado queda después. */
+    const TODAY = '2026-06-15';
 
     // Oráculo independiente: lo que se escribe, en JS.
     type Rec = { account: Id; kind: TxKind; direction: Direction; amount: number; date: IsoDate; active: boolean; option: Id | null };
@@ -157,9 +159,8 @@ describe('reports: estado y secciones', () => {
         expect(doc.byAccount.reduce((s, l) => s + l[k], 0), `${label} ${k}`).toBe(doc.statement[k]);
       }
 
-      // Frente al oráculo. El estado se corta hoy si el periodo sigue más allá; `whole` es el periodo entero.
-      const today = '2026-06-15';
-      const cut = (from === null || from <= today) && (to === null || to > today) ? today : to;
+      // Frente al oráculo. Un periodo que incluye hoy llega hasta hoy; lo posterior va aparte.
+      const end = (from === null || from <= TODAY) && (to === null || to > TODAY) ? TODAY : to;
       const match = (x: Rec) =>
         x.active &&
         (!filter.accountIds?.length || filter.accountIds.includes(x.account)) &&
@@ -167,23 +168,29 @@ describe('reports: estado y secciones', () => {
         (option === null || x.option === option) &&
         (to === null || x.date <= to);
       const inPeriod = (x: Rec) => from === null || x.date >= from;
-      const sel = recs.filter(match);
+      const whole = recs.filter(match);
+      const sel = whole.filter((x) => end === null || x.date <= end);
+      const later = whole.filter((x) => end !== null && x.date > end);
       const sum = (xs: Rec[], f: (x: Rec) => number) => xs.reduce((s, x) => s + f(x), 0);
-      const expected = (xs: Rec[]): StatementLine => ({
-        periodOpeningMinor: sum(xs.filter((x) => !inPeriod(x)), signed),
-        openingsInPeriodMinor: sum(xs.filter((x) => inPeriod(x) && x.kind === 'opening'), signed),
-        inMinor: sum(xs.filter((x) => inPeriod(x) && x.kind === 'income'), (x) => x.amount),
-        outMinor: sum(xs.filter((x) => inPeriod(x) && x.kind === 'expense'), (x) => x.amount),
-        transfersInMinor: sum(xs.filter((x) => inPeriod(x) && x.kind === 'transfer' && x.direction === 'in'), (x) => x.amount),
-        transfersOutMinor: sum(xs.filter((x) => inPeriod(x) && x.kind === 'transfer' && x.direction === 'out'), (x) => x.amount),
-        closingMinor: sum(xs, signed),
-      });
-      expect(doc.statement, label).toEqual(expected(sel.filter((x) => cut === null || x.date <= cut)));
-      expect(doc.whole, label).toEqual(expected(sel));
+      const expected: StatementLine = {
+        periodOpeningMinor: sum(sel.filter((x) => !inPeriod(x)), signed),
+        openingsInPeriodMinor: sum(sel.filter((x) => inPeriod(x) && x.kind === 'opening'), signed),
+        inMinor: sum(sel.filter((x) => inPeriod(x) && x.kind === 'income'), (x) => x.amount),
+        outMinor: sum(sel.filter((x) => inPeriod(x) && x.kind === 'expense'), (x) => x.amount),
+        transfersInMinor: sum(sel.filter((x) => inPeriod(x) && x.kind === 'transfer' && x.direction === 'in'), (x) => x.amount),
+        transfersOutMinor: sum(sel.filter((x) => inPeriod(x) && x.kind === 'transfer' && x.direction === 'out'), (x) => x.amount),
+        closingMinor: sum(sel, signed),
+      };
+      expect(doc.statement, label).toEqual(expected);
+      const flows = (kind: TxKind) => sum(later.filter((x) => x.kind === kind), (x) => x.amount);
+      const [laterIn, laterOut, balanceMinor] = [flows('income'), flows('expense'), sum(later, signed)];
+      expect(doc.scheduled, label).toEqual(
+        laterIn === 0 && laterOut === 0 && balanceMinor === 0 ? null : { inMinor: laterIn, outMinor: laterOut, netMinor: laterIn - laterOut, balanceMinor },
+      );
 
       // Sin filtros más que el periodo, el cierre es el saldo real a esa fecha (I-1, I-2).
       if (!filter.accountIds && !filter.kinds && option === null) {
-        const bal = await h.cuadra.queries.balances(ws, cut ? { asOf: cut } : {});
+        const bal = await h.cuadra.queries.balances(ws, end ? { asOf: end } : {});
         expect(doc.statement.closingMinor, label).toBe(bal.totalMinor);
         // I-4: en el espacio, transferencias entrantes = salientes.
         expect(doc.statement.transfersInMinor).toBe(doc.statement.transfersOutMinor);
@@ -297,19 +304,16 @@ describe('reports: exportación tabular', () => {
     expect(doc.transfers).toEqual(before.transfers);
     const later = Object.fromEntries(doc.byAccount.map((l) => [l.account.id, l.scheduledMinor]));
     expect([later[caja], later[banco]]).toEqual([-200, -500]);
-    // El periodo entero sigue a mano: es lo que guarda el código de verificación.
-    expect(doc.whole.closingMinor).toBe(before.statement.closingMinor - 700);
-    expect(doc.movements).toHaveLength(before.movements!.length + 3);
+    expect(doc.scheduled).toMatchObject({ outMinor: 700, balanceMinor: -700 });
+    expect(doc.movements).toHaveLength(before.movements!.length);
 
     const sheets = Object.fromEntries(reportToSheets(doc).map((x) => [x.name, x]));
     const closing = before.statement.closingMinor;
-    expect(sheets['Resumen']!.rows.slice(-2)).toEqual([['Saldo final', closing], ['Programado', -700]]);
-    expect(sheets['Cuentas']!.columns.map((c) => c.header).slice(-2)).toEqual(['Saldo final', 'Programado']);
-    expect(sheets['Cuentas']!.rows.at(-1)!.slice(-2)).toEqual([closing, -700]);
-    const movements = sheets['Movimientos']!;
-    const status = movements.columns.findIndex((c) => c.key === 'status');
-    expect(movements.rows.filter((r) => r[status] === 'Programado')).toHaveLength(3);
-    expect(movements.footer!.at(-1)).toContain('Total programado');
+    expect(sheets['Resumen']!.rows.slice(-2)).toEqual([['Saldo final', closing], ['Con lo ya fechado', closing - 700]]);
+    expect(sheets['Cuentas']!.columns.map((c) => c.header).slice(-2)).toEqual(['Saldo final', 'Con lo ya fechado']);
+    expect(sheets['Cuentas']!.rows.at(-1)!.slice(-2)).toEqual([closing, closing - 700]);
+    // Lo que se lista es lo que se cuenta.
+    expect(sheets['Movimientos']!.rows).toHaveLength(before.movements!.length);
   });
 
   it('el resumen de lo marcado en Movimientos: el filtro llega sin periodo, o por ids con anulados', async () => {

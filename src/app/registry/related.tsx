@@ -22,7 +22,7 @@ export interface RelatedItem {
 export interface RelatedProps {
   wsId: Id;
   items: readonly RelatedItem[];
-  currency?: Currency;
+  currency: Currency;
 }
 
 /** Lo que tiene que ver con lo que se está mirando, igual en toda ficha. Sin nada, no se enseña. */
@@ -46,7 +46,7 @@ export function Related({ wsId, items, currency }: RelatedProps) {
                 meta={meta.join(' · ')}
                 {...(item.amountMinor === undefined
                   ? {}
-                  : { trailing: <AmountText minor={Math.abs(item.amountMinor)} {...(item.kind === 'transaction' ? { kind: item.amountMinor < 0 ? 'expense' : 'income' } : {})} {...(currency === undefined ? {} : { currency })} /> })}
+                  : { trailing: <AmountText minor={Math.abs(item.amountMinor)} {...(item.kind === 'transaction' ? { kind: item.amountMinor < 0 ? 'expense' : 'income' } : {})} currency={currency} /> })}
                 {...(path === null ? {} : { href: hrefOf(path), onOpen: () => go(path), chevron: true })}
               />
             </div>

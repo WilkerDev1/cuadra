@@ -26,8 +26,9 @@ import {
 } from '../crypto';
 import { DomainError, type ErrorCode } from '../errors';
 import type { SqlExecutor } from '../ports';
-import type { Timestamp } from '../types';
+import type { Id, Timestamp } from '../types';
 import { mutate, type CoreDeps } from '../uow';
+import { requireWorkspace } from './workspaces';
 
 // ── Contrato ─────────────────────────────────────────────────────────────────────────
 
@@ -45,6 +46,9 @@ export type AuthErrorCode = Extract<
   | 'profile_name_required'
   | 'invalid_auto_lock'
   | 'crypto_unavailable'
+  | 'invalid_pin'
+  | 'wrong_pin'
+  | 'app_lent'
 >;
 
 export interface AuthStatus {
@@ -61,6 +65,8 @@ export interface AuthStatus {
   /** Hasta cuándo no se admite otro intento; null si no hay espera. */
   retryAt: Timestamp | null;
   passwordChangedAt: Timestamp | null;
+  /** El aparato está prestado: solo se puede anotar en ese espacio, sin ver saldos ni nada más. null: no lo está. */
+  lent: { workspaceId: Id; since: Timestamp; /** Se olvidó el PIN: desde entonces se puede salir sin él. */ releaseAt: Timestamp | null } | null;
 }
 
 export interface AuthService {
@@ -85,6 +91,15 @@ export interface AuthService {
   regenerateRecoveryKey(password: string): Promise<{ recoveryKey: string }>;
   /** Quita la contraseña. Pide la actual. */
   disable(password: string): Promise<void>;
+  /** Presta el aparato con un PIN de 4 a 8 cifras. Sigue prestado al cerrar y volver a abrir. `invalid_pin`, `app_lent`. */
+  lend(input: { workspaceId: Id; pin: string }): Promise<void>;
+  /**
+   * Se acabó el préstamo: con el PIN, con la contraseña si la hay (que además abre la sesión) o, si se pidió con
+   * `forgotPin` y pasó el plazo, sin nada. Mismo límite de intentos que unlock.
+   */
+  takeBack(secret: { pin: string } | { password: string } | null): Promise<void>;
+  /** Olvidé el PIN: mañana a esta hora se podrá salir sin él. Pedirlo otra vez no lo adelanta ni lo atrasa. */
+  forgotPin(): Promise<void>;
   /** 0 = nunca; entero de 1 a 1440. Con contraseña activada exige sesión abierta. */
   setAutoLock(minutes: number): Promise<void>;
   /** Hubo actividad del usuario: aplaza el auto-bloqueo (si no venció ya). */
@@ -121,6 +136,9 @@ export const AUTH_MAX_PASSWORD_LENGTH = 1024;
 export const AUTH_MAX_PROFILE_NAME_LENGTH = 60;
 /** Intentos fallidos sin espera. */
 export const AUTH_FREE_ATTEMPTS = 5;
+export const AUTH_PIN_PATTERN = /^\d{4,8}$/;
+/** Lo que se espera sin PIN ni contraseña: de sobra para que el aparato haya vuelto a su dueño. */
+export const AUTH_FORGOT_PIN_HOURS = 24;
 const BASE_DELAY_MS = 30_000;
 const MAX_DELAY_MS = 15 * 60_000;
 
@@ -142,7 +160,15 @@ export const AUTH_KEYS = {
   retryAt: 'auth.retryAt',
   passwordChangedAt: 'auth.passwordChangedAt',
   recoveryKeyCreatedAt: 'auth.recoveryKeyCreatedAt',
+  loan: 'auth.loan',
 } as const;
+
+interface Loan {
+  workspaceId: Id;
+  since: Timestamp;
+  pin: PasswordHash;
+  releaseAt: Timestamp | null;
+}
 
 interface Persisted {
   enabled: boolean;
@@ -154,6 +180,7 @@ interface Persisted {
   retryAt: Timestamp | null;
   passwordChangedAt: Timestamp | null;
   recoveryKeyCreatedAt: Timestamp | null;
+  loan: Loan | null;
 }
 
 type PersistedPatch = Partial<Persisted>;
@@ -165,12 +192,16 @@ const AUDIT_MESSAGES = {
   recovered: 'auth.audit.recovered',
   recoveryKeyRegenerated: 'auth.audit.recoveryKeyRegenerated',
   autoLockChanged: 'auth.audit.autoLockChanged',
+  lent: 'auth.audit.lent',
+  returned: 'auth.audit.returned',
 } as const;
 
 interface AuditNote {
   message: (typeof AUDIT_MESSAGES)[keyof typeof AUDIT_MESSAGES];
   params?: Record<string, unknown>;
   changes: Array<{ path: string; old: unknown; new: unknown }>;
+  /** Va en el historial de ese espacio: se lee junto a lo que se anotó. Sin él, en el del aparato. */
+  workspaceId?: Id;
 }
 
 // ── Lectura y escritura de settings ──────────────────────────────────────────────────
@@ -191,6 +222,13 @@ function asMinutes(v: unknown): number {
 }
 function asHash(v: unknown): PasswordHash | null {
   return isPasswordHash(v) ? v : null;
+}
+
+function asLoan(v: unknown): Loan | null {
+  if (typeof v !== 'object' || v === null) return null;
+  const { workspaceId, since, pin, releaseAt } = v as Record<string, unknown>;
+  // Un préstamo del que no se podría salir no cuenta.
+  return typeof workspaceId === 'string' && typeof since === 'string' && isPasswordHash(pin) ? { workspaceId, since, pin, releaseAt: asString(releaseAt) } : null;
 }
 
 async function readPersisted(ex: SqlExecutor): Promise<Persisted> {
@@ -217,6 +255,7 @@ async function readPersisted(ex: SqlExecutor): Promise<Persisted> {
     retryAt: asString(map.get(AUTH_KEYS.retryAt)),
     passwordChangedAt: asString(map.get(AUTH_KEYS.passwordChangedAt)),
     recoveryKeyCreatedAt: asString(map.get(AUTH_KEYS.recoveryKeyCreatedAt)),
+    loan: asLoan(map.get(AUTH_KEYS.loan)),
   };
 }
 
@@ -304,6 +343,7 @@ export function createAuthService(deps: CoreDeps, opts: AuthServiceOptions = {})
       failedAttempts: p.failedAttempts,
       retryAt: p.retryAt,
       passwordChangedAt: p.passwordChangedAt,
+      lent: p.loan === null ? null : { workspaceId: p.loan.workspaceId, since: p.loan.since, releaseAt: p.loan.releaseAt },
     };
   }
 
@@ -346,7 +386,7 @@ export function createAuthService(deps: CoreDeps, opts: AuthServiceOptions = {})
       }
       if (audit !== undefined) {
         await ctx.audit.record(ctx.tx, {
-          workspaceId: null,
+          workspaceId: audit.workspaceId ?? null,
           action: 'config',
           entityType: 'settings',
           entityId: null,
@@ -396,7 +436,7 @@ export function createAuthService(deps: CoreDeps, opts: AuthServiceOptions = {})
     p: Persisted,
     secret: string,
     hash: PasswordHash | null,
-    code: 'wrong_password' | 'wrong_recovery_key',
+    code: 'wrong_password' | 'wrong_recovery_key' | 'wrong_pin',
   ): Promise<PersistedPatch> {
     throttle(p);
     const ok = hash !== null && (await verifyPassword(secret, hash));
@@ -610,6 +650,49 @@ export function createAuthService(deps: CoreDeps, opts: AuthServiceOptions = {})
           },
         );
         clearSession();
+        publish();
+      }),
+
+    lend: ({ workspaceId, pin }) =>
+      serial(async () => {
+        if (!AUTH_PIN_PATTERN.test(pin)) throw new DomainError('invalid_pin');
+        const p = await load();
+        if (p.loan !== null) throw new DomainError('app_lent');
+        if (p.enabled) requireUnlockedPassword(p);
+        await requireWorkspace(deps.driver, workspaceId);
+        const loan: Loan = { workspaceId, since: nowIso(), pin: await hashPassword(pin, { iterations: hashIterations }), releaseAt: null };
+        await write('auth.lend', { loan }, { message: AUDIT_MESSAGES.lent, workspaceId, changes: [{ path: AUTH_KEYS.loan, old: null, new: loan.since }] });
+        publish();
+      }),
+
+    takeBack: (secret) =>
+      serial(async () => {
+        const p = await load();
+        if (p.loan === null) return void publish();
+        let reset: PersistedPatch = {};
+        try {
+          if (secret === null) {
+            const { releaseAt } = p.loan;
+            if (releaseAt === null) throw new DomainError('wrong_pin');
+            if (nowMs() < Date.parse(releaseAt)) throw new DomainError('too_many_attempts', { retryAt: releaseAt });
+          } else if ('pin' in secret) reset = await verifyThrottled(p, secret.pin, p.loan.pin, 'wrong_pin');
+          else {
+            const hash = requireEnabled(p);
+            reset = await verifyThrottled(p, secret.password, hash, 'wrong_password');
+            openSession(secret.password, hash);
+          }
+        } finally {
+          publish(); // la interfaz ve el intento gastado o la espera
+        }
+        await write('auth.takeBack', { ...reset, loan: null }, { message: AUDIT_MESSAGES.returned, workspaceId: p.loan.workspaceId, changes: [{ path: AUTH_KEYS.loan, old: p.loan.since, new: null }] });
+        publish();
+      }),
+
+    forgotPin: () =>
+      serial(async () => {
+        const p = await load();
+        if (p.loan === null || p.loan.releaseAt !== null) return;
+        await write('auth.forgotPin', { loan: { ...p.loan, releaseAt: new Date(nowMs() + AUTH_FORGOT_PIN_HOURS * 3_600_000).toISOString() } });
         publish();
       }),
 

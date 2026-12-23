@@ -1,5 +1,5 @@
 // Bienvenida, datos de ejemplo y espacios nuevos desde plantilla.
-import { expect, go, loadDemo, minorOf, test } from './fixtures';
+import { expect, go, loadDemo, minorOf, test, wsFromUrl } from './fixtures';
 
 test('bienvenida → datos de ejemplo → inicio con cifras', async ({ page }) => {
   await page.goto('/');
@@ -43,7 +43,11 @@ test('las preguntas abren un espacio a medida', async ({ page }) => {
   const sheet = page.getByRole('dialog', { name: '¿Cuánto hay en Efectivo?' });
   for (const key of ['dos', 'cinco', 'cero', 'cero']) await sheet.getByRole('button', { name: key, exact: true }).click();
   await sheet.getByRole('button', { name: 'Guardar' }).click();
-  await expect(page.getByRole('dialog', { name: '¿Cuánto hay en Cuenta bancaria?' })).toBeVisible();
+  const next = page.getByRole('dialog', { name: '¿Cuánto hay en Cuenta bancaria?' });
+  await expect(next).toBeVisible();
+  // Con el primer monto Inicio deja de estar en blanco y se rehace: la pregunta sigue ahí.
+  await expect(page.locator('.home--desk, .home--mob')).toBeAttached();
+  await expect(next).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(setup.getByText('Efectivo', { exact: true })).toHaveCount(0);
   await expect(page.getByRole('region', { name: 'Saldo total' })).toContainText('2,500.00');
@@ -54,4 +58,9 @@ test('saltar las preguntas también abre un espacio', async ({ page }) => {
   await page.getByRole('button', { name: 'Saltar' }).click();
   await page.waitForURL(/#\/e\/[^/]+$/, { timeout: 30_000 });
   await expect(page.getByRole('region', { name: 'Para empezar' })).toBeVisible();
+
+  // Sin ningún fijo, a las suscripciones se llega igual.
+  await go(page, `/e/${wsFromUrl(page)}/por-venir/fijos`);
+  await page.getByRole('main').getByRole('link', { name: 'Suscripciones' }).click();
+  await expect(page).toHaveURL(/\/por-venir\/suscripciones$/);
 });

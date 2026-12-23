@@ -69,21 +69,21 @@ export function createIntegrityService(deps: CoreDeps, reports: Pick<ReportsServ
     }
     const content = JSON.parse(row.content) as ReportCodeContent;
     // Bastan los totales y el estado de cuenta: las demás secciones salen de los mismos movimientos.
-    const doc = await reports.build(row.workspace_id, { ...content.recipe, form: 'summary', sections: [], includeVoided: false });
+    const doc = await reports.build(row.workspace_id, { ...content.recipe, form: 'summary', sections: [], includeVoided: false }, { exact: true });
     const booksChanged =
       content.books === undefined
         ? null
-        : changedAccounts(content.books.accounts, trialFigures((await books.trialBalance(row.workspace_id, { from: content.books.from, to: content.books.to })).rows));
+        : changedAccounts(content.books.accounts, trialFigures((await books.trialBalance(row.workspace_id, { from: content.books.from, to: content.books.to, exact: true })).rows));
     return {
       booksChanged,
       printed: content.totals,
       current: doc.totals,
       printedBalanceMinor: content.statement.closingMinor,
-      currentBalanceMinor: doc.whole.closingMinor,
+      currentBalanceMinor: doc.statement.closingMinor,
       same:
         (booksChanged ?? 0) === 0 &&
         sameTotals(content.totals, doc.totals) &&
-        (Object.keys(content.statement) as Array<keyof StatementLine>).every((k) => content.statement[k] === doc.whole[k]),
+        (Object.keys(content.statement) as Array<keyof StatementLine>).every((k) => content.statement[k] === doc.statement[k]),
     };
   }
 

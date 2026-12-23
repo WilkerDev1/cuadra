@@ -8,7 +8,7 @@ import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
 import { useGo } from '../../../app/registry/navigation';
 import { useT } from '../../../i18n';
 import { Button, EmptyState, Skeleton } from '../../../ui';
-import { PassingCards } from './HomeCards';
+import { BlankCards } from './HomeCards';
 
 export function HomeLoading({ heading }: { heading: ReactNode }) {
   return (
@@ -47,20 +47,24 @@ export function HomeEmpty({ heading, recordHref }: { heading: ReactNode; recordH
   const ws = useWorkspaceId();
   const tasks = useCuadraQuery(queryDefs.setupTasks(ws));
   const seed = useCuadraMutation((c) => c.demo.seed('colmado'));
+  const cards = (
+    <Suspense fallback={null}>
+      <BlankCards />
+    </Suspense>
+  );
   // Con cosas por poner, el libro en blanco no hace falta decirlo: la primera tarea es la pantalla.
   if (tasks.data === undefined || tasks.data.length > 0) {
     return (
       <div className="home home--state">
         {heading}
-        <Suspense fallback={null}>
-          <PassingCards />
-        </Suspense>
+        {cards}
       </div>
     );
   }
   return (
     <div className="home home--state">
       {heading}
+      {cards}
       <EmptyState
         message={t('home.empty.message')}
         rows={6}

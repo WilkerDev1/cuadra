@@ -78,6 +78,7 @@ export const LABELS_ES: Readonly<Record<string, string>> = {
   'export.sheet.transfers': 'Transferencias',
   'export.sheet.audit': 'Historial',
   'export.col.date': 'Fecha',
+  'export.col.scheduled': 'Con lo ya fechado',
   'export.col.seq': 'Nº',
   'export.col.account': 'Cuenta',
   'export.col.kind': 'Tipo',
@@ -108,7 +109,6 @@ export const LABELS_ES: Readonly<Record<string, string>> = {
   'export.col.transfersIn': 'Transferencias entrantes',
   'export.col.transfersOut': 'Transferencias salientes',
   'export.col.closing': 'Saldo final',
-  'export.col.scheduled': 'Programado',
   'export.kind.income': 'Entrada',
   'export.kind.expense': 'Salida',
   'export.kind.transfer': 'Transferencia',
@@ -181,6 +181,7 @@ export const LABELS_ES: Readonly<Record<string, string>> = {
   'books.income.other_income': 'Otros ingresos',
   'books.income.expense': 'Gastos',
   'books.income.net': 'Resultado',
+  'books.income.net.scheduled': 'Resultado con lo ya fechado',
   'books.balance.current': 'Corriente',
   'books.balance.non_current': 'No corriente',
   'books.balance.assets': 'Total activo',
@@ -195,6 +196,7 @@ export const LABELS_ES: Readonly<Record<string, string>> = {
   'books.cash.financing': 'Financiación',
   'books.cash.openingBalances': 'Saldos iniciales anotados en el periodo',
   'books.cash.net': 'Aumento o disminución',
+  'books.cash.net.scheduled': 'Aumento o disminución con lo ya fechado',
   'books.cash.closing': 'Dinero al terminar',
   'export.unknownAccount': '(cuenta desconocida)',
   'export.unknownOption': '(opción desconocida)',
@@ -528,8 +530,8 @@ export function reportToSheets(doc: ReportDocument, t?: Translate, first?: Sheet
   const accountName = new Map(doc.accounts.map((a) => [a.id, a.name]));
   const sheets: Sheet[] = first === undefined ? [] : [{ ...first, name: sheetName(first.name, taken) }];
   const s = doc.statement;
-  // Lo ya fechado después de hoy: no está en los saldos y lleva su renglón.
-  const scheduled = Money.sub(doc.whole.closingMinor, s.closingMinor);
+  // Lo ya fechado después de hoy no está en los saldos: lleva su renglón y, por cuenta, su columna.
+  const scheduled = doc.scheduled?.balanceMinor ?? 0;
   const later = scheduled !== 0 || doc.byAccount.some((line) => line.scheduledMinor !== 0);
 
   const metaRows: Cell[][] = [
@@ -549,6 +551,7 @@ export function reportToSheets(doc: ReportDocument, t?: Translate, first?: Sheet
     [label(t, 'export.col.transfersIn'), s.transfersInMinor],
     [label(t, 'export.col.transfersOut'), s.transfersOutMinor],
     [label(t, 'export.col.closing'), s.closingMinor],
+    ...(scheduled === 0 ? [] : [[label(t, 'export.col.scheduled'), Money.add(s.closingMinor, scheduled)]]),
   ];
   const top = metaRows.length;
   const at = (i: number) => cellRef(top + i, 1);
@@ -558,7 +561,7 @@ export function reportToSheets(doc: ReportDocument, t?: Translate, first?: Sheet
       { key: 'concept', header: label(t, 'export.col.concept'), type: 'text' },
       { key: 'amount', header: label(t, 'export.col.amount'), type: 'money' },
     ],
-    rows: [...metaRows, ...statementRows, ...(scheduled === 0 ? [] : [[label(t, 'export.col.scheduled'), scheduled]])],
+    rows: [...metaRows, ...statementRows],
     currency,
     formulas: [{ row: top + 6, column: 1, formula: `${at(0)}+${at(1)}+${at(2)}-${at(3)}+${at(4)}-${at(5)}` }],
   });
@@ -576,7 +579,7 @@ export function reportToSheets(doc: ReportDocument, t?: Translate, first?: Sheet
   ];
   if (doc.byAccount.length > 0) {
     const total = doc.byAccount.length;
-    const cells = (l: ReportDocument['statement'], next: number): Cell[] => [...lineCells(l), ...(later ? [next] : [])];
+    const cells = (l: ReportDocument['statement'], next: number): Cell[] => [...lineCells(l), ...(later ? [Money.add(l.closingMinor, next)] : [])];
     const totals = cells(s, scheduled);
     // Lo que no es de ninguna cuenta a la vista (la de un san) también entra en el total: ahí no vale sumar la columna.
     const complete = totals.every((v, i) => v === doc.byAccount.reduce((sum, line) => Money.add(sum, cells(line, line.scheduledMinor)[i] as number), 0));
@@ -625,7 +628,7 @@ export function reportToSheets(doc: ReportDocument, t?: Translate, first?: Sheet
     const sheet = transactionsToSheet(
       doc.movements,
       doc.fields,
-      { accounts: doc.accounts, currency, today: doc.meta.today, ...(columns ? { columns } : {}) },
+      { accounts: doc.accounts, currency, today: toIsoDate(new Date(doc.meta.generatedAt)), ...(columns ? { columns } : {}) },
       t,
     );
     sheets.push({ ...sheet, name: sheetName(sheet.name, taken) });

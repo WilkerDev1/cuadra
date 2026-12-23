@@ -10,7 +10,7 @@ import { useSheet } from '../../../app/registry/sheet';
 import { afterSharing, type AllocationInput, type AllocationView, type Id } from '../../../core';
 import { useT } from '../../../i18n';
 import { AmountText, Banner, Button, DetailData, Field, Input, Skeleton, SheetSave, Total } from '../../../ui';
-import { withAction } from '../components/answers';
+import { withAction } from '../../../app/data/answers';
 import { useAmountField, useWords } from '../components/words';
 import '../upcoming.css';
 

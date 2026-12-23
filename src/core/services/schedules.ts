@@ -10,7 +10,6 @@
 // - Quien ya anotó el pago no lo anota otra vez: `link` da la fecha por registrada con ese movimiento.
 import { addDays, diffDays } from '../dates';
 import { DomainError, isDomainError, type ErrorCode } from '../errors';
-import { debtCleared } from '../facts';
 import { Money } from '../money';
 import type { SqlExecutor } from '../ports';
 import { LINK_DAYS, matchSchedules, scheduleMismatch, type MatchableMovement, type ScheduleMatch } from '../schedule-match';
@@ -36,7 +35,7 @@ import type {
 } from '../types';
 import { mutate, readTx, type CoreDeps, type UowCtx } from '../uow';
 import type { AuditRecordInput } from './audit';
-import { debtMovementKind, insertDebtEntries, loadDebts, loadLedgers, principalToStore, requireDebt, warnOverpaid, type DebtLedger, type NewDebtEntry } from './debts';
+import { debtMovementKind, insertDebtEntries, noteDebtCleared, loadDebts, loadLedgers, principalToStore, requireDebt, warnOverpaid, type DebtLedger, type NewDebtEntry } from './debts';
 import {
   loadOccurrences,
   loadSchedules,
@@ -671,7 +670,7 @@ async function afterPayment(ctx: UowCtx, st: UpcomingState, debtId: Id): Promise
   const after = await requireDebt(ctx.tx, debtId);
   warnOverpaid(ctx, after);
   const before = st.debts.get(debtId);
-  if (before !== undefined) ctx.fact(debtCleared(after, before, after));
+  if (before !== undefined) await noteDebtCleared(ctx, after, before);
 }
 
 /**

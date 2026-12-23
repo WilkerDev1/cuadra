@@ -53,8 +53,8 @@ async function openOffice(playwright: PlaywrightWorkerArgs['playwright'], baseUR
 
 test('marcar lo que se ve, cambiarlo de una vez y deshacerlo', async ({ page, colmado }) => {
   await go(page, `/e/${colmado}/movimientos?periodo=this_year&f=${f({ text: 'hielo' })}`);
-  const rows = page.locator('[data-row]');
-  await expect(rows.first()).toBeVisible();
+  // Las filas de Movimientos: Inicio, que sigue a la vista un instante, también tiene las suyas.
+  await expect(page.locator('.lg [data-row]').first()).toBeVisible();
   // Con el teclado vale en cualquier ancho: baja a la primera fila y marca todo.
   await page.keyboard.press('j');
   await page.keyboard.press('Control+a');
@@ -73,7 +73,7 @@ test('marcar lo que se ve, cambiarlo de una vez y deshacerlo', async ({ page, co
   await expect(page.getByText(/Se deshizo un cambio en/).first()).toBeVisible();
 });
 
-test('el libro va al contador, vuelve con cambios y una pregunta, y el cliente los acepta', async ({ page, colmado, playwright, viewport, baseURL }) => {
+test('el libro va al contador, vuelve con cambios y una pregunta, y el cliente los acepta', async ({ page, colmado, mobile, playwright, viewport, baseURL }) => {
   test.setTimeout(300_000);
   await go(page, '/respaldo');
   const book = await download(page, 'Descargar respaldo');
@@ -98,10 +98,13 @@ test('el libro va al contador, vuelve con cambios y una pregunta, y el cliente l
     await desk.keyboard.press('q');
     await desk.getByRole('button', { name: '¿Tienes el comprobante?' }).click();
     await desk.getByRole('button', { name: 'Dejar pregunta' }).click();
-    await expect(desk.getByRole('dialog')).toBeHidden();
+    // En ancho la pregunta es un panel, no un diálogo: se espera a que se vaya antes de tocar otra fila.
+    await expect(desk.getByRole('button', { name: 'Dejar pregunta' })).toBeHidden();
     // Una compra: lo que haya en la tercera fila depende del día, y puede llevar ya la categoría nueva.
     await rows.filter({ hasText: /^Compra de mercancía/ }).first().focus();
     await desk.keyboard.press('c');
+    // Quien va con el teclado escribe la categoría sin buscar el campo; con el dedo no se saca el teclado encima.
+    if (!mobile) await expect(desk.getByRole('combobox', { name: /Pasar a/ })).toBeFocused();
     await choose(desk, /Pasar a/, 'Transporte y combustible');
     await desk.keyboard.press('Control+Enter');
     // «Hay cambios sin devolver» ya lo decía la pregunta: el que avisa de que el cambio entró es este.

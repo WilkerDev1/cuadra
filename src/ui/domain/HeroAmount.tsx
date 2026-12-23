@@ -9,7 +9,7 @@ export interface HeroAmountProps {
   /** Qué es la cifra: «Saldo total». */
   label: ReactNode;
   minor: Minor;
-  currency?: Currency;
+  currency: Currency;
   /** Un dato corto debajo: «en 3 cuentas». */
   meta?: ReactNode;
   /** A la derecha del rótulo: `InfoTip`, `IconButton`. */
@@ -33,7 +33,7 @@ export function HeroAmount({ label, minor, currency, meta, action, children, ton
           {action}
         </div>
         <div className="ui-hero__figure">
-          <AmountText minor={minor} size="hero" animate highlight={highlight} onForest={tone === 'forest'} {...(currency === undefined ? {} : { currency })} />
+          <AmountText minor={minor} size="hero" animate highlight={highlight} onForest={tone === 'forest'} currency={currency} />
         </div>
         {meta === undefined ? null : <div className="ui-hero__meta">{meta}</div>}
       </div>
@@ -46,7 +46,7 @@ export interface InOutProps {
   /** Lo que entró y lo que salió, en positivo. */
   inMinor: Minor;
   outMinor: Minor;
-  currency?: Currency;
+  currency: Currency;
   /** Bajo cada cifra: «1.7 % más que noviembre». */
   inMeta?: ReactNode;
   outMeta?: ReactNode;
@@ -72,7 +72,7 @@ export function InOut({ inMinor, outMinor, currency, inMeta, outMeta, onOpenIn, 
           <Icon aria-hidden="true" />
           {(side === 'in' ? inLabel : outLabel) ?? t(`ui.chart.${side}`)}
         </span>
-        <AmountText minor={minor} size="m" {...((side === 'in' ? inLabel : outLabel) === undefined ? { kind: side === 'in' ? 'income' : 'expense' } : { neutral: true })} animate {...(currency === undefined ? {} : { currency })} />
+        <AmountText minor={minor} size="m" {...((side === 'in' ? inLabel : outLabel) === undefined ? { kind: side === 'in' ? 'income' : 'expense' } : { neutral: true })} animate currency={currency} />
         {meta === undefined ? null : <span className="ui-inout__meta">{meta}</span>}
       </>
     );

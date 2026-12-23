@@ -23,6 +23,7 @@ const LEVEL = {
   debt_cleared: 'confirm',
   invoice_paid: 'confirm',
   debt_settled: 'celebrate',
+  goal_reached: 'celebrate',
 } as const satisfies Record<string, MomentLevel>;
 
 export type MomentKind = keyof typeof LEVEL;
@@ -102,7 +103,7 @@ export function isUnattended(reason: string): boolean {
  * El momento que trae un cambio del libro, o `null`. Sale de los hechos del evento (`core/facts.ts`), no del motivo:
  * `debts.settle` no dice si se pagó o se perdonó, y `backup.markVerified` suena también al restaurar.
  *
- * Un hecho nuevo: su tipo en `LEVEL`, su texto en `moments.ts` y su línea en `FACTS`. La pantalla que lo provoca no lo
+ * Un hecho nuevo: su tipo en `LEVEL`, su texto en `moments.ts` y su caso en `factOf`. La pantalla que lo provoca no lo
  * repite: si tiene «Deshacer», pasa el mismo momento a `playMoment` con su aviso y sale ese (`stage.ts`).
  */
 export function momentOf(e: ChangeEvent, ctx: MomentContext): Moment | null {
@@ -110,14 +111,22 @@ export function momentOf(e: ChangeEvent, ctx: MomentContext): Moment | null {
   return fact === null ? null : grade(fact, ctx);
 }
 
-/** Cobrar la última factura de alguien también deja su cuenta en cero: se dice lo de la factura, que es lo que se hizo. */
+/**
+ * Cobrar la última factura de alguien también deja su cuenta en cero: se dice lo de la factura, que es lo que se hizo.
+ * `batch_balanced` no sale de aquí: ese lote ya cuadró a la vista, en la cinta, antes de guardarlo (`batchBalanced`).
+ */
 export function factOf(facts: readonly DomainFact[]): Moment | null {
   const paid = facts.find((f) => f.fact === 'invoice_paid');
   if (paid !== undefined) return moment('invoice_paid', { subjectId: paid.invoiceId, params: { number: paid.number } });
   const cleared = facts.find((f) => f.fact === 'debt_cleared');
-  if (cleared !== undefined) return moment('debt_cleared', { subjectId: cleared.debtId, params: { name: cleared.name }, announce: cleared.side === 'owed' ? 'moments.debt_cleared' : 'moments.debt_cleared_owe' });
+  if (cleared !== undefined) {
+    const announce = `moments.debt_cleared${cleared.rest === true ? '_one' : ''}${cleared.side === 'owed' ? '' : '_owe'}`;
+    return moment('debt_cleared', { subjectId: cleared.debtId, params: { name: cleared.name }, announce });
+  }
   const balanced = facts.find((f) => f.fact === 'statement_balanced');
   // Aquí sí se compararon dos cifras, la del banco y la del libro: lleva sello.
   if (balanced !== undefined) return moment('statement_balanced', { subjectId: balanced.statementId, stamp: true });
+  const goal = facts.find((f) => f.fact === 'goal_reached');
+  if (goal !== undefined) return moment('goal_reached', { subjectId: goal.goalId, params: { name: goal.name } });
   return null;
 }

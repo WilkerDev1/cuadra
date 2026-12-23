@@ -2,6 +2,7 @@
 // de espacio. Todo a dos toques como mucho, y las rutas de siempre siguen llevando a su pantalla.
 import type { Page } from '@playwright/test';
 import { expect, go, test } from './fixtures';
+import { chooseItem } from './helpers';
 
 const primary = (page: Page) => page.getByRole('navigation', { name: 'Principal' }).filter({ visible: true });
 const h1 = (page: Page, name: string | RegExp) => page.getByRole('heading', { level: 1, name });
@@ -63,7 +64,7 @@ test('los lotes se abren desde Movimientos, que no reparte su sitio en pestañas
   await expect(h1(page, 'Movimientos')).toBeVisible();
   await expect(page.getByRole('navigation', { name: 'Pantallas de Movimientos' })).toBeHidden();
   await page.getByRole('button', { name: 'Más de Movimientos' }).click();
-  await page.getByRole('menuitem', { name: 'Lotes' }).click();
+  await chooseItem(page, 'Lotes');
   await expect(page).toHaveURL(/\/lotes$/);
   await expect(primary(page).getByRole('link', { name: 'Movimientos' })).toHaveAttribute('aria-current', 'page');
   await page.getByRole('main').getByRole('listitem').locator('.ui-row__main').first().click();
@@ -123,6 +124,7 @@ test('el marco cabe en pantallas pequeñas', async ({ page, colmado, mobile }) =
   expect(await page.locator('.rail__nav').evaluate((e) => e.scrollHeight - e.clientHeight)).toBeLessThanOrEqual(0);
   // Plegado se recuerda.
   await page.getByRole('button', { name: 'Plegar el menú' }).click();
+  await expect(page.getByRole('button', { name: 'Abrir el menú' })).toBeVisible();
   await page.reload();
   await expect(page.getByRole('button', { name: 'Abrir el menú' })).toHaveAttribute('aria-expanded', 'false');
   await expect(primary(page).getByRole('link', { name: 'Movimientos' })).toBeVisible();

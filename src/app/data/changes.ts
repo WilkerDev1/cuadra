@@ -160,7 +160,12 @@ export const PREFIXES: Record<string, (rest: string, c: Change, ctx: ChangeConte
   /** Cómo cuenta el tiempo este espacio: el día del mes, el de la semana y el mes del año fiscal, por su nombre. */
   setting: (key, _c, ctx) => ({
     label: ctx.t(`auditlog.setting.${key}`),
-    say: (v, x) => (typeof v !== 'number' ? plain(v, x) : key === 'period.weekStart' ? formatWeekdayName(v) : key === 'books.fiscalYearStart' ? formatMonthName(v) : String(v)),
+    say: (v, x) =>
+      typeof v !== 'number' ? plain(v, x)
+      : key === 'period.weekStart' ? formatWeekdayName(v)
+      : key === 'books.fiscalYearStart' ? formatMonthName(v)
+      : key === 'signals.minMinor' ? x.formatMoney(v)
+      : String(v),
   }),
 };
 
@@ -205,7 +210,7 @@ export function changeLines(e: AuditEntry, ctx: ChangeContext): ChangeLine[] {
   if (SUMMARY_ONLY.includes(e.action) || e.action === 'create' || e.action === 'restore') return [];
   const lines = new Map<string, ChangeLine>();
   for (const c of e.changes) {
-    if (e.action === 'void' && c.path !== 'void_reason') continue;
+    if ((e.action === 'void' || e.action === 'discard') && c.path !== 'void_reason') continue;
     const line = describeChange(c, ctx);
     if (line === null || line.old === line.new) continue;
     lines.set(JSON.stringify([line.label, line.old, line.new]), line);

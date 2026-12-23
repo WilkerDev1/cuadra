@@ -4,11 +4,12 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useCuadra } from '../../app/data/CuadraProvider';
 import { queryDefs, TX_TABLES } from '../../app/data/queryDefs';
 import { useCuadraQuery } from '../../app/data/useCuadraQuery';
-import { useWorkspace, useWorkspaceId } from '../../app/data/hooks';
+import { useAuth, useWorkspace, useWorkspaceId } from '../../app/data/hooks';
 import { useToday } from '../../app/state/day';
 import { parseQuickText, type Currency, type DescriptionSuggestion, type FillContext, type Id, type Minor, type TransferDraft, type TxDraft, type TxKind, type Warning } from '../../core';
 import { getLocale } from '../../i18n/format';
 import { amountParts, DEFAULT_CURRENCY } from '../../ui';
+import { hideBalances } from './logic/entry';
 import { conceptsToLookUp, mergeSuggestions, type Reading } from './logic/quick';
 
 export { useToday };
@@ -57,27 +58,36 @@ export function useSoftWarnings(draft: TxDraft | TransferDraft | null, editingId
     enabled: debounced !== null,
     keepPrevious: true,
   });
+  const lent = useAuth().lent !== null;
   if (draft === null || debounced === null) return [];
-  return q.data ?? [];
+  return lent ? hideBalances(q.data ?? []) : (q.data ?? []);
 }
 
 /** Conceptos recientes que empiezan por lo escrito (los más usados primero). */
 export function useSuggestions(prefix: string, kind: 'income' | 'expense'): DescriptionSuggestion[] {
   const ws = useWorkspaceId();
   const debounced = useDebounced(prefix.trim(), 150);
+  // Con el aparato prestado no sale: los conceptos de antes llevan nombres y deudas de quien lo presta.
+  const lent = useAuth().lent !== null;
   const q = useCuadraQuery({
     key: ['capture.suggest', ws, debounced, kind],
     tables: ['transactions', 'transaction_field_values'],
     fn: (c) => c.transactions.suggestDescriptions(ws, debounced, { kind, limit: 8 }),
+    enabled: !lent,
     keepPrevious: true,
   });
-  return q.data ?? [];
+  return lent ? NO_SUGGESTIONS : (q.data ?? NO_SUGGESTIONS);
 }
+
+const NO_SUGGESTIONS: DescriptionSuggestion[] = [];
 
 /** Las costumbres del espacio, para rellenar solo. Se leen una vez y se consultan en cada tecla. */
 export function useFillContext(enabled: boolean): FillContext | undefined {
   const ws = useWorkspaceId();
-  return useCuadraQuery({ key: ['capture.fill', ws], tables: [...TX_TABLES, 'taxes', 'option_taxes'], fn: (c) => c.transactions.fillContext(ws), enabled, keepPrevious: true }).data;
+  // Prestado no se propone nada: lo habitual cuenta a quién se le paga y qué se suele hacer.
+  const on = useAuth().lent === null && enabled;
+  const { data } = useCuadraQuery({ key: ['capture.fill', ws], tables: [...TX_TABLES, 'taxes', 'option_taxes'], fn: (c) => c.transactions.fillContext(ws), enabled: on, keepPrevious: true });
+  return on ? data : undefined;
 }
 
 const NONE: readonly Id[] = [];

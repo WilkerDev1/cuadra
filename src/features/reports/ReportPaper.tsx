@@ -3,9 +3,10 @@
 import { useId, useMemo, type CSSProperties, type ReactNode } from 'react';
 import type { Account, Currency, ReportDocument, StatementLine, SummaryGroup, TransactionRow } from '../../core';
 import { toIsoDate } from '../../core';
+import { periodText } from '../../app/data/period';
 import { useT } from '../../i18n';
 import { formatDate, formatDayMonth } from '../../i18n/format';
-import { AmountText, EmptyState, Table, type TableColumn } from '../../ui';
+import { AmountText, EmptyState, MoneyNotes, Table, type TableColumn } from '../../ui';
 import { chunkByMonth, filterLines, hasSection, joinNames, lowerFirst, withRunningBalances } from './model';
 
 export interface ReportPaperProps {
@@ -33,15 +34,17 @@ function issued(at: string): { date: string; time: string } {
   };
 }
 
-/** Rango bajo la etiqueta del periodo; se omite si la etiqueta ya es ese mes completo («noviembre 2026»). */
-function periodRange(doc: ReportDocument): string | null {
+/**
+ * Cómo se nombra el periodo. Unas fechas sueltas, como las de un periodo cortado en hoy, se dicen cortas
+ * («1–23 dic 2026»). Un nombre («2026») lleva debajo sus fechas, salvo que ya sea ese mes completo («noviembre 2026»).
+ */
+function periodHeading(doc: ReportDocument): { name: string; range: string | null } {
   const { from, to, label } = doc.meta.period;
-  if (from === null || to === null || from === to) return null;
-  const sameMonth = from.slice(0, 7) === to.slice(0, 7);
-  const fullMonth = sameMonth && from.endsWith('-01') && to === lastDayOf(to);
-  if (fullMonth && /\d{4}/.test(label)) return null;
-  if (label.includes(formatDate(from)) && label.includes(formatDate(to))) return null;
-  return `${formatDate(from)} – ${formatDate(to)}`;
+  if (from === null || to === null) return { name: label, range: null };
+  if (label.includes(formatDate(from)) && label.includes(formatDate(to))) return { name: periodText(from, to), range: null };
+  const fullMonth = from.slice(0, 7) === to.slice(0, 7) && from.endsWith('-01') && to === lastDayOf(to);
+  if (from === to || (fullMonth && /\d{4}/.test(label))) return { name: label, range: null };
+  return { name: label, range: `${formatDate(from)} – ${formatDate(to)}` };
 }
 
 function lastDayOf(iso: string): string {
@@ -77,7 +80,7 @@ export function ReportPaper({ doc, title, kindLine, zoom }: ReportPaperProps) {
   const titleId = useId();
   const { currency } = doc.meta;
   const emitted = issued(doc.meta.generatedAt);
-  const range = periodRange(doc);
+  const period = periodHeading(doc);
   const filters = filterLines(doc.meta.filterDescription);
   const accountName = new Map(doc.accounts.map((a) => [a.id, a.name]));
   const name = (id: string) => accountName.get(id) ?? '';
@@ -95,18 +98,25 @@ export function ReportPaper({ doc, title, kindLine, zoom }: ReportPaperProps) {
           </h1>
           {kindLine === undefined ? null : <p className="rep-head__kind">{kindLine}</p>}
           <p className="rep-head__period">
-            <strong>{doc.meta.period.label}</strong>
-            {range === null ? null : <span className="num"> · {range}</span>}
+            <strong>{period.name}</strong>
+            {period.range === null ? null : <span className="num"> · {period.range}</span>}
           </p>
           {filters.length === 0 ? null : <p className="rep-head__filters">{filters.join(' · ')}</p>}
           <p className="rep-head__issued">{t('doc.issued', emitted)}</p>
         </header>
 
         {empty ? (
-          <EmptyState variant="no-results" message={t('doc.empty')} rows={3} />
+          <>
+            <EmptyState variant="no-results" message={t('doc.empty')} rows={3} />
+            {/* Puede que lo único del periodo sea lo ya fechado. */}
+            {doc.scheduled === null ? null : <MoneyNotes todayMinor={0} scheduledMinor={doc.scheduled.balanceMinor} currency={currency} notation="parens" />}
+          </>
         ) : (
           <>
             {showStatement ? <StatementTable doc={doc} currency={currency} t={t} /> : null}
+            {showStatement && doc.scheduled !== null ? (
+              <MoneyNotes todayMinor={doc.statement.closingMinor} scheduledMinor={doc.scheduled.balanceMinor} currency={currency} notation="parens" />
+            ) : null}
             {doc.byField.map(({ field, groups }) => (
               <GroupsTable key={field.id} label={field.label} groups={groups} currency={currency} t={t} />
             ))}
@@ -159,19 +169,18 @@ const Amount = ({ minor, currency, kind, rule, voided }: { minor: number; curren
 
 // ── Estado por cuenta ───────────────────────────────────────────────────────────────────
 
-type StatementRow = { id: string; name: string; line: StatementLine & { scheduledMinor: number }; total: boolean };
+type StatementRow = { id: string; name: string; line: StatementLine; total: boolean };
 
 function StatementTable({ doc, currency, t }: { doc: ReportDocument; currency: Currency; t: T }) {
   const rows: StatementRow[] = doc.byAccount
     .filter((a) => !isZeroLine(a) || a.account.archivedAt === null)
     .map((a) => ({ id: a.account.id, name: a.account.name, line: a, total: false }));
-  const s = { ...doc.statement, scheduledMinor: doc.whole.closingMinor - doc.statement.closingMinor };
-  const withScheduled = s.scheduledMinor !== 0 || doc.byAccount.some((a) => a.scheduledMinor !== 0);
+  const s = doc.statement;
   const withTransfers = doc.byAccount.some((a) => a.transfersInMinor !== 0 || a.transfersOutMinor !== 0);
   // «Saldo inicial» junta lo anterior al periodo y los saldos iniciales fechados dentro (línea propia en el núcleo).
   const opening = (l: StatementLine) => l.periodOpeningMinor + l.openingsInPeriodMinor;
   const net = (l: StatementLine) => l.transfersInMinor - l.transfersOutMinor;
-  const col = (key: string, header: string, pick: (l: StatementRow['line']) => number, kind?: 'income' | 'expense'): TableColumn<StatementRow> => ({
+  const col = (key: string, header: string, pick: (l: StatementLine) => number, kind?: 'income' | 'expense'): TableColumn<StatementRow> => ({
     key,
     header,
     align: 'end',
@@ -186,7 +195,6 @@ function StatementTable({ doc, currency, t }: { doc: ReportDocument; currency: C
     col('out', t('doc.col.out'), (l) => l.outMinor, 'expense'),
     ...(withTransfers ? [col('xfer', t('doc.col.transfers'), net)] : []),
     col('closing', t('doc.col.closing'), (l) => l.closingMinor),
-    ...(withScheduled ? [col('scheduled', t('doc.col.scheduled'), (l) => l.scheduledMinor)] : []),
   ];
   return (
     <Section title={t('doc.statement')}>
@@ -277,7 +285,7 @@ function TransfersTable({ doc, name, t }: { doc: ReportDocument; name: (id: stri
 
 // ── Movimientos ─────────────────────────────────────────────────────────────────────────
 
-function conceptOf(r: TransactionRow, accounts: Account[], today: string, t: T) {
+function conceptOf(r: TransactionRow, accounts: Account[], t: T) {
   const other = r.counterpart === null ? '' : (accounts.find((a) => a.id === r.counterpart?.accountId)?.name ?? '');
   const tag =
     r.kind === 'transfer'
@@ -289,7 +297,6 @@ function conceptOf(r: TransactionRow, accounts: Account[], today: string, t: T) 
     <>
       {r.description}
       {tag === null ? null : <span className="rep-tag">{tag}</span>}
-      {r.date > today ? <span className="rep-tag">{t('doc.col.scheduled')}</span> : null}
     </>
   );
 }
@@ -310,7 +317,7 @@ function MovementsTable({ rows: raw, doc, accounts, t }: { rows: TransactionRow[
     { key: 'date', header: t('doc.col.date'), numeric: true, width: byMonth ? '4rem' : '6.5rem', render: (r) => (byMonth ? formatDayMonth(r.date) : formatDate(r.date)) },
     { key: 'seq', header: t('doc.col.seq'), numeric: true, hideStacked: true, width: '3.25rem', render: (r) => String(r.seq).padStart(4, '0') },
     ...(multi ? [{ key: 'account', header: t('doc.col.account'), hideStacked: false, width: '6rem', render: (r: TransactionRow) => name(r.accountId) }] : []),
-    { key: 'desc', header: t('doc.col.concept'), grow: true, render: (r) => conceptOf(r, accounts, doc.meta.today, t) },
+    { key: 'desc', header: t('doc.col.concept'), grow: true, render: (r) => conceptOf(r, accounts, t) },
     {
       key: 'in',
       header: t('doc.col.in'),
