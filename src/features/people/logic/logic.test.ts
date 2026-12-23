@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ContactSummary, DebtSummary, Tax } from '../../../core';
 import { t } from '../../../i18n';
-import { compute, draftProblems, isBlank, newLine, parsePercent, previewLines, toContent, toInput, type Draft, type DraftLine } from './invoiceDraft';
+import { compute, draftProblems, isBlank, newLine, parsePercent, previewLines, stillWrong, toContent, toInput, type Draft, type DraftLine } from './invoiceDraft';
 import { dueText, firstDate, groupDebts, groupPeople, installmentsOf, lastDate, limitState, positionOf, remindedText, standingOf, statementLabel, whatsAppNumber, whatsAppUrl } from './people';
 import { formatQuantity, parseQuantity } from './quantity';
 
@@ -94,6 +94,16 @@ describe('el borrador de una factura', () => {
     expect(draftProblems(draft({ contactId: null, lines: [newLine(), ...bad] }), taxes).map((p) => (p.at === 'line' ? p.problem : p.at))).toEqual(['contact', 'description', 'quantity', 'price', 'discount']);
     expect(draftProblems(draft({ lines: [newLine()] }), taxes)).toEqual([{ at: 'lines' }]);
     expect(toContent(draft({ lines: [wire, newLine()] })).lines).toEqual([toInput(wire, false)]);
+  });
+
+  it('lo señalado se borra al arreglarlo, y lo que se escribe después no se regaña hasta volver a intentarlo', () => {
+    const one = line({ description: '', priceMinor: 5 });
+    const shown = draftProblems(draft({ contactId: null, lines: [one] }), taxes);
+    expect(shown.map((p) => p.at)).toEqual(['contact', 'line']);
+    // Pone el cliente y empieza otra línea: solo queda lo que ya estaba dicho.
+    const now = draftProblems(draft({ lines: [one, line({ description: 'a medio escribir' })] }), taxes);
+    expect(now).toHaveLength(2);
+    expect(stillWrong(shown, now)).toEqual([shown[1]]);
   });
 
   it('el papel enseña también la línea a medio escribir', () => {

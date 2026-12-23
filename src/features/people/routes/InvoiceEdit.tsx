@@ -17,7 +17,7 @@ import { useT } from '../../../i18n';
 import { AmountText, Banner, Button, Checkbox, DateField, Field, Input, Skeleton, Switch, Textarea } from '../../../ui';
 import { LineEditor, lineFieldId } from '../components/LineEditor';
 import { PersonPick } from '../components/PersonPick';
-import { draftOf, draftProblems, newLine, previewLines, toContent, type Draft, type DraftProblem, type LineProblem } from '../logic/invoiceDraft';
+import { draftOf, draftProblems, newLine, previewLines, stillWrong, toContent, type Draft, type DraftProblem, type LineProblem } from '../logic/invoiceDraft';
 import { invoicePaper } from '../paper/invoicePaper';
 import { useListField, usePaperWords, usePlace } from '../use';
 import '../people.css';
@@ -69,7 +69,8 @@ function Editor({ kind, initial, saved, taxes, start }: { kind: InvoiceKind; ini
   const [d, setDraft] = useState(initial);
   /** Vence donde dijo la persona; si no dijo nada, donde salga de los días para pagar del cliente. */
   const [ownDue, setOwnDue] = useState(saved !== null && saved.dueDate !== null);
-  const [asked, setAsked] = useState(false);
+  /** Lo que faltaba la última vez que se intentó emitir. */
+  const [shown, setShown] = useState<readonly DraftProblem[]>([]);
   const [looking, setLooking] = useState(false);
   const [paid, setPaid] = useState(false);
   const [account, setAccount] = useState<Id | null>(null);
@@ -82,7 +83,7 @@ function Editor({ kind, initial, saved, taxes, start }: { kind: InvoiceKind; ini
   const sells = taxes.filter((x) => x.kind === 'vat' && x.appliesTo !== 'out' && inForce(x, d.issueDate));
   const offered = taxModule || defaults?.taxId != null || d.lines.some((l) => l.taxId !== null) ? sells : [];
   const draft: Draft = ownDue ? d : { ...d, dueDate: defaults?.dueDate ?? null };
-  const problems = asked ? draftProblems(draft, taxMap) : [];
+  const problems = stillWrong(shown, draftProblems(draft, taxMap));
   const missing = (at: 'contact' | 'lines') => problems.some((p) => p.at === at);
   const wrongLines = new Map(problems.flatMap((p): [string, LineProblem][] => (p.at === 'line' ? [[p.key, p.problem]] : [])));
   const note = kind === 'credit_note';
@@ -136,8 +137,8 @@ function Editor({ kind, initial, saved, taxes, start }: { kind: InvoiceKind; ini
     requestAnimationFrame(() => document.getElementById(target)?.focus());
   };
   const send = () => {
-    setAsked(true);
     const found = draftProblems(draft, taxMap);
+    setShown(found);
     if (found[0] !== undefined) return focusFirst(found[0]);
     issue.mutate(undefined, {
       onSuccess: (r) => {
@@ -154,7 +155,7 @@ function Editor({ kind, initial, saved, taxes, start }: { kind: InvoiceKind; ini
   };
   const store = () => {
     if (d.contactId === null && toContent(draft).lines?.length === 0) {
-      setAsked(true);
+      setShown([{ at: 'contact' }]);
       return focusFirst({ at: 'contact' });
     }
     keep.mutate(undefined, {
@@ -226,7 +227,7 @@ function Editor({ kind, initial, saved, taxes, start }: { kind: InvoiceKind; ini
             <div className="ppl-form">
               {kind === 'quote' ? null : (
                 <Field label={t('invoices.ncf')} id="inv-ncf" help={t('invoices.ncf.help')} {...(fiscalError === null ? {} : { error: fiscalError })}>
-                  <Input value={d.fiscalNumber} maxLength={19} autoComplete="off" autoCapitalize="characters" spellCheck={false} onChange={(e) => { setFiscalError(null); change({ fiscalNumber: e.currentTarget.value }); }} />
+                  <Input value={d.fiscalNumber} maxLength={19} autoComplete="off" autoCapitalize="characters" autoCorrect="off" spellCheck={false} onChange={(e) => { setFiscalError(null); change({ fiscalNumber: e.currentTarget.value }); }} />
                 </Field>
               )}
               {category === undefined ? null : (

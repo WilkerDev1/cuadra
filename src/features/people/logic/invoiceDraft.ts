@@ -119,6 +119,13 @@ export function draftProblems(d: Draft, taxes: ReadonlyMap<Id, Tax>): DraftProbl
   return out;
 }
 
+/** De lo que se señaló al intentar emitir, lo que sigue mal. Lo que se va escribiendo después no se regaña hasta volver a intentarlo. */
+export function stillWrong(shown: readonly DraftProblem[], now: readonly DraftProblem[]): DraftProblem[] {
+  const id = (p: DraftProblem) => (p.at === 'line' ? `${p.key} ${p.problem}` : p.at);
+  const left = new Set(now.map(id));
+  return shown.filter((p) => left.has(id(p)));
+}
+
 /** «10 %», «10%» es un porcentaje; «150», dinero, que se lee fuera con la moneda del espacio. null: no es porcentaje. */
 export function parsePercent(text: string): number | null {
   const m = /^(\d{1,3})(?:[.,](\d{1,2}))?\s*%$/.exec(text.trim());
