@@ -84,3 +84,19 @@ test('si Cuadra se bloquea con un respaldo abierto, lo dice y se puede volver a 
   await pickBackup(page, file);
   await expect(restore.getByText(/cerró el respaldo que tenías abierto/)).toHaveCount(0);
 });
+
+test('eliminar un espacio no borra hasta que la persona dice que tiene la copia', async ({ page, colmado }) => {
+  await enablePassword(page);
+  await go(page, `/e/${colmado}/ajustes/espacio`);
+  const name = await page.getByLabel('Nombre', { exact: true }).inputValue();
+  await page.getByRole('button', { name: /^Eliminar para siempre/ }).click();
+  const dialog = page.getByRole('dialog', { name: `¿Eliminar ${name} para siempre?` });
+  await dialog.getByLabel('Escribe el nombre exacto para confirmar').fill(name);
+  const [download] = await Promise.all([page.waitForEvent('download'), dialog.getByRole('button', { name: 'Eliminar para siempre' }).click()]);
+  // Una descarga normal no dice si llegó: sale cifrada, con su nombre a la vista, y el espacio sigue ahí.
+  expect(download.suggestedFilename()).toMatch(/\.cuadra$/);
+  await expect(dialog.getByText(download.suggestedFilename())).toBeVisible();
+  await expect(page).toHaveURL(/ajustes\/espacio/);
+  await dialog.getByRole('button', { name: 'Ya tengo el archivo, eliminar' }).click();
+  await expect(page.getByText(`Eliminado: ${name}`).first()).toBeVisible({ timeout: 60_000 });
+});
