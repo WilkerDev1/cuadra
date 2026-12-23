@@ -17,6 +17,8 @@ describe('teclas de una lista', () => {
     expect(resolveListKey(press('a', { metaKey: true }), ctx({ singleKey: false }))).toEqual({ type: 'markAll' });
     expect(resolveListKey(press('F2'), ctx({ singleKey: false }))).toEqual({ type: 'edit' });
     expect(resolveListKey(press('c'), ctx())).toEqual({ type: 'act', key: 'c' });
+    expect(resolveListKey(press('q'), ctx())).toBeNull();
+    expect(resolveListKey(press('q'), ctx({ actions: new Set(['q']) }))).toEqual({ type: 'act', key: 'q' });
   });
   it('sin fila ni nada marcado, las letras quedan para el marco', () => {
     for (const key of ['x', 'c', 'a', 'F2']) expect(resolveListKey(press(key), ctx({ aimed: false }))).toBeNull();

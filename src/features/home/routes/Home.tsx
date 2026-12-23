@@ -13,7 +13,7 @@ import { chartPeriodLabel } from '../components/shared';
 import { HomeEmpty, HomeError, HomeLoading } from '../components/States';
 import { formatPeriodParam, periodRange } from '../logic/period';
 import { useHomeData } from '../useHomeData';
-import { useHomeLinks } from '../useHomeModel';
+import { useAttentionLines, useHomeLinks } from '../useHomeModel';
 import '../home.css';
 
 export function Component() {
@@ -24,9 +24,10 @@ export function Component() {
   const links = useHomeLinks();
   const { rules, periodUnit } = useSpaceProfile();
   const payday = usePayday();
+  const attention = useAttentionLines();
   const heading = <h1 className="visually-hidden">{t('home.heading', { name: ws.data?.name ?? '' })}</h1>;
   if (query.isError && query.data === undefined) return <HomeError heading={heading} onRetry={() => void query.refetch()} />;
-  if (query.data === undefined || payday === undefined) return <HomeLoading heading={heading} />;
+  if (query.data === undefined || payday === undefined || attention === undefined) return <HomeLoading heading={heading} />;
   if (query.data.isEmpty) return <HomeEmpty heading={heading} recordHref={links.record} />;
   // Calculado aquí y no del resultado: el rótulo cambia al instante aunque la consulta nueva no haya llegado.
   const range = periodRange(sel, today, rules);

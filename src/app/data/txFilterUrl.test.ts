@@ -27,7 +27,7 @@ describe('formato compartido de filtros en la URL', () => {
     ['conciliado', { reconciled: true }],
     ['sin foto', { hasAttachment: false }],
     ['por completar', { incomplete: true }],
-    ['todo a la vez', { ids: ['t1'], taxIds: ['x'], debtId: 'd1', reconciled: true, hasAttachment: true, incomplete: false, kinds: ['expense'], text: 'ñ' }],
+    ['todo a la vez', { ids: ['t1'], taxIds: ['x'], debtId: 'd1', reconciled: true, hasAttachment: true, incomplete: false, receiptMissing: true, kinds: ['expense'], text: 'ñ' }],
   ];
   it.each(cases)('ida y vuelta: %s', (_name, filter) => {
     const href = movementsHref('ws1', filter);
@@ -40,7 +40,7 @@ describe('formato compartido de filtros en la URL', () => {
     // Si TxFilter crece y normalizeFilter no lo sabe, el enlace enseñaría más de lo que dice la cifra.
     const full: Required<TxFilter> = {
       period: { preset: 'this_year' }, accountIds: ['a'], kinds: ['income'], amount: { min: 1 }, text: 'x', status: 'all', batchId: 'b', fields: [{ fieldId: 'f', op: 'empty' }],
-      ids: ['t'], taxIds: ['x'], groupId: 'g', statementId: 's', debtId: 'd', invoiceId: 'i', scheduleId: 'f', ledgerAccountId: 'l', reconciled: false, hasAttachment: false, incomplete: false,
+      ids: ['t'], taxIds: ['x'], groupId: 'g', statementId: 's', debtId: 'd', invoiceId: 'i', scheduleId: 'f', ledgerAccountId: 'l', reconciled: false, hasAttachment: false, incomplete: false, receiptMissing: true,
     };
     expect(read(movementsHref('ws1', full)).filter).toEqual(full);
   });

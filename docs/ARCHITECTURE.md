@@ -958,6 +958,7 @@ export interface TxFilter {
   ledgerAccountId?: Id;                  // los que tocan una cuenta de los libros (sql/ledger-account-filter.ts)
   reconciled?: boolean;                  // en una conciliación terminada; el campo «Conciliado» a mano va en `fields`
   hasAttachment?: boolean;
+  receiptMissing?: boolean;              // salida que debe llevar comprobante y no lo tiene (§3.10)
   incomplete?: boolean;                  // entrada o salida sin categoría; ni deudas ni ajustes de arqueo (= «sin clasificar» de los libros)
   fields?: FieldCondition[];
   reconciled?: boolean;                  // en una conciliación terminada, o no (3.12)
@@ -1173,7 +1174,7 @@ export interface QueriesService {
     Promise<Page<{ date: IsoDate; inMinor: Minor; outMinor: Minor; items: TransactionRow[] }>>;
   totals(workspaceId: Id, filter: TxFilter, opts?: { untilToday?: boolean }): Promise<Totals>;
   balances(workspaceId: Id, opts?: { asOf?: IsoDate }): Promise<{ byAccount: Record<Id, Minor>; totalMinor: Minor; archivedMinor: Minor }>;
-  /** Serie de saldo diario/mensual (gráfica de línea). */
+  /** Serie de saldo diario/mensual (gráfica de línea). Sin cuentas, la del total del espacio. */
   balanceSeries(workspaceId: Id, input: { accountIds?: Id[]; period: DateRange; unit: 'day' | 'month' }):
     Promise<Array<{ key: string; balanceMinor: Minor }>>;
   summarize(workspaceId: Id, input: { filter: TxFilter; groupBy: GroupBy; split?: GroupBy }): Promise<SummaryResult>;
@@ -1181,8 +1182,7 @@ export interface QueriesService {
   home(workspaceId: Id, input?: { month?: string /* 'YYYY-MM' */ }): Promise<{
     totalBalanceMinor: Minor; month: Totals; previousMonth: Totals;
     monthly: Array<{ key: string; inMinor: Minor; outMinor: Minor }>;   // últimos 12 meses
-    negativeAccounts: AccountWithBalance[]; isEmpty: boolean;
-    backup: { lastVerifiedAt: Timestamp | null; reminderDays: number; overdue: boolean };
+    isEmpty: boolean;   // lo que pide atención, en attention.list (§3.10)
   }>;
   /** Panel de escritorio completo en una llamada (una transacción de lectura; tope de viajes en queryPlans.test.ts). */
   dashboard(workspaceId: Id, opts?: DashboardOptions): Promise<DashboardData>;
@@ -1190,8 +1190,7 @@ export interface QueriesService {
 // DashboardOptions: { period?, months? (1–60, 12), seriesUnit? ('day'|'week'|'month'), breakdown?: GroupBy,
 //   measure? ('in'|'out'|'net'), topLimit? (5), recentLimit? (8) }
 // DashboardData: saldo y KPIs del periodo y del anterior, flujo mensual, series por cuenta, reparto con
-//   comparación, top de categorías y contactos, attention { negativeAccounts, unbalancedBatches,
-//   possibleDuplicates, backup }, recent, y para las gráficas del periodo (§5.5):
+//   comparación, top de categorías y contactos, recent, y para las gráficas del periodo (§5.5):
 //   - daily: un punto por día del periodo { date, inMinor, outMinor, netMinor, balanceMinor, count }, hasta
 //     hoy o, si hay movimientos con fecha posterior, hasta el último (sin pasar del fin del periodo). Las sumas
 //     de los días hasta hoy son las de period.totals: lo fechado después aún no ha entrado ni salido. Como mucho 1 100 días (los últimos).
@@ -1576,7 +1575,7 @@ export type BackupTable = 'workspaces' | 'accounts' | 'batches' | 'fields' | 'fi
 
 ### 3.10 Integridad del libro y control (0.2)
 
-Diseño de [PLAN-0.2.md](PLAN-0.2.md) §3. El esquema está en `002_porvenir_y_control.sql`; el código, en `src/core/integrity/` y en los servicios `integrity`, `closings`, `cash` y `signals`.
+Diseño de [PLAN-0.2.md](PLAN-0.2.md) §3. El esquema está en `002_porvenir_y_control.sql`; el código, en `src/core/integrity/` y en los servicios `integrity`, `closings`, `cash`, `signals` y `attention`.
 
 **La cadena.** Cada acción del historial ocupa una posición en la cadena de su ámbito (el espacio, o `''` para el historial de instalación) y guarda el hash de la anterior (`audit_chain`). La escribe la unidad de trabajo al final de cada `mutate`, en la misma transacción. Un servicio que cambie movimientos sin dejar acción hace fallar la transacción.
 
@@ -1628,7 +1627,7 @@ export interface IntegrityService {
 }
 export interface ClosingsService {
   suggest(workspaceId: Id): Promise<{ throughDate: IsoDate | null; minDate: IsoDate | null; maxDate: IsoDate }>;
-  preview(workspaceId: Id, throughDate: IsoDate): Promise<ClosingPreview>;  // saldos, totales y `attention`
+  preview(workspaceId: Id, throughDate: IsoDate): Promise<ClosingPreview>;  // saldos, totales y attention.closing
   close(workspaceId: Id, input: { throughDate: IsoDate; note?: string }): Promise<Mutation<PeriodClosing>>;
   reopen(id: Id, reason: string): Promise<Mutation<PeriodClosing>>;
   list(workspaceId: Id): Promise<PeriodClosing[]>;               // también los reabiertos
@@ -1647,6 +1646,10 @@ export interface SignalsService {
   review(key: string, note?: string): Promise<Mutation<Signal>>;
   unreview(key: string): Promise<Mutation<void>>;
 }
+export interface AttentionService {
+  list(workspaceId: Id): Promise<AttentionItem[]>;               // lo de ahora, lo más urgente primero
+  closing(workspaceId: Id, period: { from: IsoDate | null; to: IsoDate }): Promise<AttentionItem[]>;
+}
 // reports.issueCode(workspaceId, doc, título): código de un ReportDocument ya armado, para imprimirlo en él.
 ```
 
@@ -1654,7 +1657,7 @@ export interface SignalsService {
 
 **Códigos.** `match`: el libro da las mismas cifras y su historial de entonces sigue ahí. `changed`: algo cambió. Con `historyIntact` en `false`, el historial de entonces se reescribió. En `true` sigue ahí: el cambio está en el historial o, si se hizo por fuera, lo señala `verify`. `unknown`: no salió de este libro. Pedir dos veces el código del mismo informe, sin nada anotado en medio, da el mismo. Emitir uno deja una acción.
 
-**Cierres.** Hasta la fecha cerrada no se crea, edita, anula ni restaura nada. El servicio responde `period_closed` con `details.throughDate`, y un trigger lo impide por debajo. Al importar sale como error de cada fila. Guardar sin cambios un movimiento de un periodo cerrado no es un error. El cierre empieza el día siguiente al anterior, guarda saldos, totales y último número de cada cuenta, y emite su código. Solo se reabre el último, y con motivo; si hay contraseña, la interfaz la pide antes con `auth.confirmPassword`, porque el núcleo no sabe quién está delante. `attention` (fijos sin registrar, señales sin revisar, cajas sin contar) avisa y no impide cerrar.
+**Cierres.** Hasta la fecha cerrada no se crea, edita, anula ni restaura nada. El servicio responde `period_closed` con `details.throughDate`, y un trigger lo impide por debajo. Al importar sale como error de cada fila. Guardar sin cambios un movimiento de un periodo cerrado no es un error. El cierre empieza el día siguiente al anterior, guarda saldos, totales y último número de cada cuenta, y emite su código. Solo se reabre el último, y con motivo; si hay contraseña, la interfaz la pide antes con `auth.confirmPassword`, porque el núcleo no sabe quién está delante. `attention` es lo que devuelve `attention.closing`: avisa y no impide cerrar.
 
 **Arqueo.** Lo esperado es el saldo con fecha de hoy o anterior, y se vuelve a calcular al guardar. La diferencia queda anotada siempre. El ajuste es opcional: un movimiento normal, con fecha de hoy, en la misma unidad de trabajo. Las piezas de cada moneda están en `src/core/denominations.ts` (DOP, USD y EUR); con otra moneda, `denominations` es `null` y se pide solo el total.
 
@@ -1671,6 +1674,43 @@ export interface SignalsService {
 | `count_difference` | Un arqueo no cuadró por un 0,5 % o más de lo esperado | `account`, `expectedMinor`, `countedMinor`, `differenceMinor`, `adjusted` |
 
 **Duplicados.** Hay una sola regla (`core/duplicates.ts`; las consultas, en `services/duplicates.ts`) para los cinco sitios que avisan: anotar, la tabla de captura, importar, las señales e Inicio. No se avisa dentro de una misma tanda, ni con números de factura distintos, ni con números distintos en la descripción, ni de lo que se anota casi cada día. Una transferencia cuenta una vez y una compra dividida, entera. Revisar la señal quita el aviso en los demás sitios, también al corregir cualquiera de los dos; si después cambian el monto o la fecha, vuelve a salir. Importar distingue además lo idéntico, que se salta por defecto, y lo repetido dentro del archivo. `services/duplicates.test.ts` pasa cada caso por los cinco sitios.
+
+**Lo que pide atención.** `services/attention.ts` es el único sitio que decide qué está atrasado, descuadrado o por revisar. Inicio, las insignias y los avisos leen `list`; la hoja de cierre, `closing`. Cada línea trae `kind`, `facts` para componer el texto, `ref` y `destination` para el enlace, `count`, `amountMinor` (lo que falta o lo que está en juego), `date` (la más atrasada) y una `key` que no cambia mientras el asunto sea el mismo. `urgency` dice cuánto apura, y solo `now` cuenta en la insignia.
+
+| `kind` | Sale cuando | Urgencia |
+|---|---|---|
+| `schedule_due` | Un fijo tiene fechas hasta hoy sin registrar ni omitir. Una línea por fijo | `now` |
+| `schedule_held` | Lo mismo, pero algo impide registrarlo; `facts.reason` dice qué | `now` |
+| `debt_due`, `invoice_overdue` | Una deuda venció o vence hoy, o una factura emitida pasó su fecha. Lo que ya dice la factura no se repite en la deuda | `now` |
+| `account_negative` | Saldo de hoy por debajo de cero, salvo tarjetas | `now` |
+| `integrity_failed` | La última verificación (`integrity.last`) encontró problemas | `now` |
+| `question_open` | Preguntas sin contestar. En la copia de un cliente solo sale al cerrar: contesta él, no quien la revisa | `now` |
+| `filing_due` | Lo que se declara, vence este mes o en 7 días y no se ha marcado como presentado. Solo con perfil fiscal | `soon`; `now` desde el día en que vence |
+| `goal_over_balance` | Hay más apartado que saldo | `soon` |
+| `statement_open`, `batch_unbalanced` | Una conciliación a medias; un lote que no da su total | `soon` |
+| `duplicate` | Posible duplicado de los últimos 30 días. Su `key` es la de la señal: `signals.review(key)` lo quita | `soon` |
+| `backup_overdue` | Toca respaldar | `soon` |
+| `book_missing` | En el mes que se cierra no hay ni un movimiento | `closing` |
+| `account_unreconciled`, `cash_uncounted` | Una cuenta sin conciliar; una caja sin contar | `closing` |
+| `receipt_missing`, `movement_unclassified` | Movimientos sin comprobante; sin categoría | `closing` |
+| `signal` | Señales del periodo sin revisar | `closing` |
+
+`app/data/attention.ts` pone en palabras cada línea y dice qué abre (`attentionLines`: con más de dos del mismo tipo, una sola) y cuenta lo que espera en cada destino (`attentionBadges`). Los textos están en `i18n/es/attention.ts`. Un asunto cuyo destino no tiene pantallas en ese espacio no se enseña. La interfaz lee todo con `useAttention`, una sola consulta (`['attention', ws]`).
+
+`closing` devuelve `items` (lo que falta) y `applies` (qué clases le tocan a ese espacio, falte algo o no): con eso `monthClose` tacha los pasos hechos. `closings.preview` trae las dos cosas.
+
+**Qué es cada cosa.** Lo que falta para cerrar se define y se cuenta en un solo sitio, `core/clients/pending.ts`, con el registro para un espacio y con la cartera para todos. Lo que son movimientos se cuenta con el mismo filtro que abre su lista, así que la cifra y la lista no pueden discrepar; `services/pending.property.test.ts` lo comprueba con libros al azar.
+
+| Nombre | Regla |
+|---|---|
+| Sin categoría | El filtro `incomplete`: entrada o salida sin categoría, si el espacio tiene una que ponerle, que no sea de una deuda ni el ajuste de un arqueo. Se pide a todos, no solo con los libros puestos |
+| Sin comprobante | El filtro `receiptMissing`: salida con ITBIS o de una categoría del 606, sin comprobante propio, ni de otra parte de la misma compra, ni del abono que paga, ni número en el campo de referencia. «No tiene» es una respuesta; un comprobante anulado, no. Una retención no pide comprobante |
+| Sin conciliar | Cuenta que se movió en el periodo sin conciliación terminada que llegue al mes que se cierra (basta con que caiga en él: una tarjeta corta el 15). Se pide de las que ya se conciliaron alguna vez y, si el libro es de quien declara, de todos los bancos y tarjetas. Una a medias sigue sin conciliar, y sale como `statement_open` |
+| Sin contar | Caja propia que se movió en el periodo y no se contó en el mes que se cierra ni después |
+
+Al cerrar varios meses de una vez, conciliar, contar y presentar se miran en el último.
+
+Los fijos salen de la misma agenda que Por venir, así que las dos pantallas dicen siempre lo mismo. En pausa no insisten; los automáticos se registran solos y `list` no los pide, pero `closing` sí los cuenta. Un espacio archivado no pide nada. Un módulo nuevo que tenga algo que avisar añade aquí su `kind`, con su prueba en `attention.test.ts`.
 
 **Respaldo.** Restaurar todo trae la cadena tal cual. Importar un espacio le da ids nuevos, así que empieza otra cadena; en la acción `workspace_import` quedan el último hash del original y si cuadraba (`sourceChainHash`, `sourceChainPos`, `sourceChainOk`). Sus cierres llegan sin código (`PeriodClosing.code` es `null`), porque el del papel es del libro original. Al borrar un espacio, el historial de instalación guarda el hash con el que acababa (`chainPos`, `chainHash`).
 
@@ -2164,8 +2204,8 @@ El libro bueno es siempre el del cliente. El contador trabaja sobre una copia y 
 | `reviews` (contador) | `openBook` abre un respaldo de espacio **con sus ids**, su cadena, sus sellos y sus códigos, y lo marca como copia (`review.copy`, un ajuste del espacio que no viaja en los respaldos). Un libro más nuevo sustituye a la copia, con copia automática antes, y vuelve a poner encima lo que no se había devuelto. `draft` enseña lo cambiado y `export` arma el archivo |
 | `reviews` (cliente) | `read` compara el archivo con el libro de hoy sin escribir nada; `apply` aplica lo decidido en una acción `review_apply` |
 | `questions` | Preguntas sobre movimientos. Contestar eligiendo categoría clasifica y contesta en una acción. No entran en la huella ni impiden cerrar |
-| `monthClose` | Los pasos para cerrar un mes, con cuántos faltan, cuánto suman y a qué lista llevan. Avisa; cerrar es `closings.close` |
-| `clients` | La cartera: los libros de clientes por urgencia. Usa la misma lectura que la lista de cierre (`core/clients/pending.ts`), así que los números no pueden discrepar |
+| `monthClose` | Agrupa en pasos lo que dice `attention.closing` (§3.10): cuántos faltan y cuánto suman. Avisa; cerrar es `closings.close` |
+| `clients` | La cartera: los libros de clientes por urgencia. Cuenta con `core/clients/pending.ts`, igual que el registro. Las cajas sin contar se dicen, pero no retrasan el paso: para presentar no hacen falta |
 
 **El archivo de revisión** (`core/review/`, formato `cuadra-review` 1) lleva el espacio, el último eslabón que recibió el contador y una lista de propuestas: clasificar, cambiar concepto o notas, anular, añadir un movimiento y asiento de ajuste. Cada una señala su movimiento por id y dice qué sello tenía. Monto, fecha y cuenta no se proponen: para eso están la pregunta, o anular y volver a anotar.
 
@@ -2179,8 +2219,6 @@ El libro bueno es siempre el del cliente. El contador trabaja sobre una copia y 
 | El mismo archivo otra vez | `review_applied`, con la fecha (índice único `audit_review_once`) |
 
 Llega por mensajería, así que `parse.ts` lo trata como entrada hostil: tipos, tamaños, ids, repetidos y caracteres que engañan, y el objeto se arma de nuevo solo con lo conocido. Que un valor sea válido en este libro lo deciden las mismas comprobaciones que al anotar a mano, y anular pasa por la guarda de vínculos. Un asiento de ajuste toma el número que sigue en el libro del cliente; `integrity/verify.ts` lo compara con la línea `journal` de la acción que lo trajo.
-
-`AttentionSource` (`services/month-close.ts`) es la forma que esta lista espera de `attention.closing()`. Mientras ese servicio no exista hay una fuente propia, provisional, en el mismo archivo.
 
 ## 4. Invariantes y pruebas (tests-first)
 
@@ -2238,7 +2276,11 @@ Ningún servicio se da por terminado sin sus pruebas en verde. Todas usan `creat
 20. `checksum distinto de una migración aplicada → migration_checksum`
 21. `foreign_keys está activo al abrir (PRAGMA foreign_keys = 1)`
 
+**`src/core/services/convergence.test.ts`**: la misma cifra sale igual por todos los caminos. Recorre los cuatro libros de ejemplo, tal como vienen y con de todo encima (lo fechado, una cuenta archivada con dinero, apartados, tarjeta, préstamo con intereses, fijos vencidos, un san, facturas con abono sin repartir, ITBIS y un presupuesto con devolución). Cada cifra es una fila de `FIGURES`: el nombre que se ve en pantalla y cada camino que la calcula. Una pieza que enseñe una cifra que ya existe añade su camino; una que traiga una nueva, su fila.
+
 **`src/core/services/balances.test.ts`**: el dinero, definido una vez en `services/balances.ts` (`accountMoney`, `spaceMoney`). Con un movimiento futuro, una cuenta archivada con dinero y una tarjeta con deuda, Cuentas, Inicio, Espacios, arqueo, proyección y avisos dicen lo mismo. Lo disponible es el saldo menos los apartados abiertos; en una tarjeta no existe, así que en el total ni suma ni resta. Ninguna pantalla suma ni ninguna consulta reescribe esas definiciones.
+
+**`src/core/services/attention.test.ts`**: cada `kind` del registro de atención sale cuando debe y se calla al resolverse; el cierre y Por venir dicen los mismos fijos; una factura vencida no se repite en su deuda; las claves no se repiten.
 
 **`src/core/services/accounts.test.ts`**
 22. `saldo = inicial + entradas − salidas ± transferencias, sin anulados`
@@ -2415,6 +2457,7 @@ export function useTransactions(filter, page?); export function useInfiniteTrans
 export function useTransactionsByDay(filter, page?); export function useTransaction(id); export function useTransactionHistory(id);
 export function useTotals(filter); export function useSummary(input); export function useHome(month?);
 export function useDashboard(opts?: DashboardOptions): UseQueryResult<DashboardData>;   // conserva el anterior al cambiar
+export function useAttention<R = AttentionItem[]>(select?): UseQueryResult<R>;           // una lectura; cada sitio toma su parte
 export function useViews<K extends ViewRecipe['kind']>(kind: K): UseQueryResult<SavedView<K>[]>;
 export function useAudit(input?); export function useWorkspaceSetting(key);
 export function useSetting<K extends keyof SettingsMap>(key: K): [SettingsMap[K] | undefined, (v: SettingsMap[K]) => Promise<void>];

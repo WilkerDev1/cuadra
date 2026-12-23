@@ -33,6 +33,9 @@ const mapping = (): ColumnMapping => ({
   fields: { [factura]: { column: 3 } }, createMissingOptions: false,
 });
 
+/** Lo que dice Inicio. */
+const home = async () => (await h.cuadra.attention.list(ws)).filter((i) => i.kind === 'duplicate');
+
 /** Con cuál choca el borrador según cada sitio. Los tres primeros lo miran antes de guardar; los otros dos, después. */
 async function everywhere(d: TxDraft): Promise<Record<string, Id | null>> {
   const { transactions, importCsv, batches, signals, queries } = h.cuadra;
@@ -48,13 +51,13 @@ async function everywhere(d: TxDraft): Promise<Record<string, Id | null>> {
   const [mine] = (await queries.listTransactions(ws, { filter: { batchId: saved.batchId } })).items;
   const other = (a: Id, b: Id) => (a === mine!.id ? b : b === mine!.id ? a : null);
   const signal = (await signals.list(ws)).filter((s) => s.rule === 'duplicate').map((s) => other(s.transactionId!, String(s.facts['otherId']))).find((id) => id !== null);
-  const home = (await queries.dashboard(ws)).attention.possibleDuplicates.items.map((i) => other(i.transactionId, i.duplicateOfId)).find((id) => id !== null);
+  const listed = (await home()).map((i) => other(String(i.facts['laterId']), String(i.facts['earlierId']))).find((id) => id !== null);
   return {
     importar: preview.rows[0]!.duplicateOf?.transactionId ?? null,
     anotar: check[0] ?? null,
     tabla: saved.warnings.flatMap((w) => hit(w.warnings))[0] ?? null,
     señales: signal ?? null,
-    inicio: home ?? null,
+    inicio: listed ?? null,
   };
 }
 
@@ -108,7 +111,7 @@ describe('los cinco sitios dicen lo mismo', () => {
     const second = await h.cuadra.transactions.createTransfer(transfer);
     expect(hit(second.warnings)).toEqual([first.out.id]);
     expect((await h.cuadra.signals.list(ws)).map((s) => [s.rule, s.facts['otherId']])).toEqual([['duplicate', first.out.id]]);
-    expect((await h.cuadra.queries.dashboard(ws)).attention.possibleDuplicates.count).toBe(1);
+    expect(await home()).toHaveLength(1);
   });
 
   it('Inicio solo mira los últimos 30 días; las señales, todo', async () => {
@@ -118,27 +121,27 @@ describe('los cinco sitios dicen lo mismo', () => {
     await add({ date: '2026-05-10', description: 'Más viejo' });
     await add({ date: '2026-05-10', description: 'Más viejo' });
     expect((await h.cuadra.signals.list(ws)).filter((s) => s.rule === 'duplicate')).toHaveLength(2);
-    expect((await h.cuadra.queries.dashboard(ws)).attention.possibleDuplicates).toMatchObject({ count: 0, days: 30 });
+    expect(await home()).toEqual([]);
     h.clock.setToday('2026-06-14');
-    expect((await h.cuadra.queries.dashboard(ws)).attention.possibleDuplicates).toMatchObject({ count: 1, items: [{ description: 'Viejo', from: '2026-05-14', to: '2026-05-16' }] });
+    expect(await home()).toMatchObject([{ date: '2026-05-16', facts: { description: 'Viejo' } }]);
   });
 
   it('cargar dos veces la misma tabla es un descuido, no uno por fila', async () => {
     const rows = ['Pan', 'Leche', 'Queso'].map((description, i) => ({ amount: 1_000 + i, description }));
     for (let n = 0; n < 2; n += 1) await h.cuadra.batches.capture({ workspaceId: ws, accountId: caja, kind: 'expense', date: DATE, rows });
     expect((await h.cuadra.signals.list(ws)).map((s) => [s.rule, s.facts['batchCount']])).toEqual([['duplicate', 3]]);
-    expect((await h.cuadra.queries.dashboard(ws)).attention.possibleDuplicates.count).toBe(1);
+    expect(await home()).toMatchObject([{ count: 3 }]);
   });
 });
 
 describe('revisar la señal quita el aviso en todas partes', () => {
   it('en la lista, en Inicio y al corregir cualquiera de los dos', async () => {
-    const { transactions, signals, queries } = h.cuadra;
+    const { transactions, signals } = h.cuadra;
     const a = await add({ date: day(10) });
     const b = await add({ date: day(12) });
     const pending = async () => [
       (await signals.list(ws)).length,
-      (await queries.dashboard(ws)).attention.possibleDuplicates.count,
+      (await home()).length,
       hit(await transactions.check(ws, draft({ date: a.date, notes: 'x' }), { editingId: a.id })).length,
       hit(await transactions.check(ws, draft({ date: b.date, notes: 'x' }), { editingId: b.id })).length,
     ];
@@ -154,11 +157,11 @@ describe('revisar la señal quita el aviso en todas partes', () => {
   });
 
   it('si después cambia la fecha de uno, vuelve a preguntar', async () => {
-    const { transactions, signals, queries } = h.cuadra;
+    const { transactions, signals } = h.cuadra;
     await add({ date: day(10) });
     const b = await add({ date: day(12) });
     await signals.review((await signals.list(ws))[0]!.key);
     expect(hit((await transactions.update(b.id, { date: day(11) })).warnings)).toHaveLength(1);
-    expect((await queries.dashboard(ws)).attention.possibleDuplicates.count).toBe(1);
+    expect(await home()).toHaveLength(1);
   });
 });
