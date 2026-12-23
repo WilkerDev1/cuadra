@@ -1,16 +1,21 @@
 // Editar, anular y restaurar un movimiento: cada paso queda en su historial y en el historial general.
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { expect, go, test } from './fixtures';
 
 function detail(page: Page, mobile: boolean) {
   return mobile ? page.getByRole('dialog').last() : page.getByRole('complementary', { name: 'Detalle' });
 }
 
+/** El historial va plegado al pie de la ficha. */
+async function history(panel: Locator): Promise<Locator> {
+  const box = panel.locator('details').filter({ has: panel.page().locator('summary', { hasText: /^Historial/ }) });
+  if ((await box.getAttribute('open')) === null) await box.locator('summary').click();
+  return box;
+}
+
 test('editar, anular y restaurar con historial', async ({ page, colmado, mobile }) => {
   await go(page, `/e/${colmado}/movimientos`);
-  // Escritorio: la fila lleva un enlace; móvil: la fila es un botón que abre el detalle en hoja.
-  if (mobile) await page.getByRole('main').getByRole('listitem').getByRole('button').first().click();
-  else await page.getByRole('main').locator('a[href*="/movimientos/"]').first().click();
+  await page.getByRole('main').locator('a[href*="/movimientos/"]').first().click();
   await page.waitForURL(/\/movimientos\/[\w-]+$/);
   const txPath = new URL(page.url()).hash.replace(/^#/, '');
 
@@ -27,24 +32,20 @@ test('editar, anular y restaurar con historial', async ({ page, colmado, mobile 
   await go(page, txPath);
   panel = detail(page, mobile);
   await expect(panel).toContainText('Concepto editado por E2E');
-  const history = panel.getByRole('region', { name: 'Historial de cambios' });
-  await expect(history).toContainText('Editado');
+  await expect(await history(panel)).toContainText('Editado');
 
-  // Anular con motivo.
-  await panel.getByRole('button', { name: 'Anular', exact: true }).click();
-  const confirm = page.getByRole('dialog', { name: '¿Anular este movimiento?' });
-  await confirm.getByRole('textbox', { name: 'Motivo (opcional)' }).fill('Prueba E2E');
-  await confirm.getByRole('button', { name: 'Anular', exact: true }).click();
-  await expect(confirm).toBeHidden();
-  await expect(history).toContainText('Anulado');
+  // Anular no pregunta si nada lo impide; el motivo se pone después, en la misma ficha.
+  await panel.getByRole('button', { name: 'Más acciones' }).click();
+  await page.getByRole('menuitem', { name: 'Anular' }).click();
+  await panel.getByRole('button', { name: /Motivo/ }).click();
+  await panel.getByRole('textbox', { name: 'Motivo' }).fill('Prueba E2E');
+  await panel.getByRole('textbox', { name: 'Motivo' }).press('Enter');
   await expect(panel).toContainText('Prueba E2E');
+  await expect(await history(panel)).toContainText('Anulado');
 
-  // Restaurar.
-  await panel.getByRole('button', { name: /^Restaurar/ }).click();
-  const again = page.getByRole('dialog', { name: /Restaurar/ });
-  if (await again.isVisible().catch(() => false)) await again.getByRole('button', { name: /^Restaurar/ }).click();
-  await expect(history).toContainText('Restaurado');
-  await expect(panel.getByRole('button', { name: 'Anular', exact: true })).toBeVisible();
+  await panel.getByRole('button', { name: 'Restaurar', exact: true }).click();
+  await expect(await history(panel)).toContainText('Restaurado');
+  await expect(panel.getByRole('button', { name: 'Editar', exact: true })).toBeVisible();
 
   // El historial general recoge los tres pasos.
   await go(page, `/e/${colmado}/historial`);
