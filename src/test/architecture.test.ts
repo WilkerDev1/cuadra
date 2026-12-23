@@ -89,7 +89,7 @@ export function checkInternal(from: Node, to: Node): Verdict {
       return deny('i18n solo importa core/money, core/dates y core/types');
     case 'ui':
       if (to.layer === 'ui' || to.layer === 'i18n') return null;
-      if (['core/types', 'core/money', 'core/dates'].includes(to.path)) return null;
+      if (['core/types', 'core/money', 'core/dates', 'core/fiscal/tax-id'].includes(to.path)) return null;
       return deny('ui solo importa módulos puros de core, i18n y ui');
     case 'registry':
     case 'app-data':

@@ -2,6 +2,7 @@
 // de espacio. Todo a dos toques como mucho, y las rutas de siempre siguen llevando a su pantalla.
 import type { Page } from '@playwright/test';
 import { expect, go, test } from './fixtures';
+import { chooseItem } from './helpers';
 
 const primary = (page: Page) => page.getByRole('navigation', { name: 'Principal' }).filter({ visible: true });
 const h1 = (page: Page, name: string | RegExp) => page.getByRole('heading', { level: 1, name });
@@ -43,13 +44,14 @@ test('cada destino está a un toque y dice dónde estás', async ({ page, colmad
   await expect(page).toHaveURL(new RegExp(`/e/${colmado}$`));
 });
 
-test('las pantallas de un destino son pestañas y el detalle no las lleva', async ({ page, colmado }) => {
+test('las pantallas de un destino son pestañas y el detalle no las lleva', async ({ page, colmado, mobile }) => {
   await go(page, `/e/${colmado}/resumen`);
   const tabs = page.getByRole('navigation', { name: 'Pantallas de Análisis' });
   await expect(tabs.getByRole('link', { name: 'Resumen' })).toHaveAttribute('aria-current', 'page');
   await tabs.getByRole('link', { name: 'Informes' }).click();
   await expect(tabs.getByRole('link', { name: 'Informes' })).toHaveAttribute('aria-current', 'page');
-  await expect(primary(page).getByRole('link', { name: 'Análisis' })).toHaveAttribute('aria-current', 'page');
+  // En la barra del teléfono de un colmado, Análisis va dentro de «Más».
+  await expect(primary(page).getByRole('link', { name: mobile ? 'Más' : 'Análisis' })).toHaveAttribute('aria-current', mobile ? 'true' : 'page');
   await page.goBack();
   await expect(page).toHaveURL(/\/resumen/);
   await go(page, `/e/${colmado}/informes/resumido`);
@@ -62,7 +64,7 @@ test('los lotes se abren desde Movimientos, que no reparte su sitio en pestañas
   await expect(h1(page, 'Movimientos')).toBeVisible();
   await expect(page.getByRole('navigation', { name: 'Pantallas de Movimientos' })).toBeHidden();
   await page.getByRole('button', { name: 'Más de Movimientos' }).click();
-  await page.getByRole('menuitem', { name: 'Lotes' }).click();
+  await chooseItem(page, 'Lotes');
   await expect(page).toHaveURL(/\/lotes$/);
   await expect(primary(page).getByRole('link', { name: 'Movimientos' })).toHaveAttribute('aria-current', 'page');
   await page.getByRole('main').getByRole('listitem').locator('.ui-row__main').first().click();

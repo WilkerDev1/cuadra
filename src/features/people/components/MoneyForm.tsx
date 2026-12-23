@@ -7,7 +7,7 @@ import { MoneyInput, moneyText } from '../../../app/data/MoneyInput';
 import { useKeypadMode } from '../../../app/state/keypadMode';
 import type { Minor } from '../../../core';
 import { useT } from '../../../i18n';
-import { AmountKeypad, Button, Chip, Field, SheetSave, type AmountKeypadHandle } from '../../../ui';
+import { AmountKeypad, Button, Chip, Field, FieldGroup, SheetSave, type AmountKeypadHandle } from '../../../ui';
 
 export interface Extra {
   id: string;
@@ -18,6 +18,8 @@ export interface Extra {
   icon: LucideIcon;
   /** El control, sin rótulo. */
   field: ReactNode;
+  /** Media fila en ancho. De dos en dos. */
+  half?: boolean;
 }
 
 export interface MoneyFormProps {
@@ -26,8 +28,8 @@ export interface MoneyFormProps {
   submitLabel: string;
   busy: boolean;
   extras: readonly Extra[];
-  /** Con quién y cuánto falta. */
-  children: ReactNode;
+  /** Con quién y cuánto falta, sabiendo lo tecleado: `PersonLine`. */
+  children: (minor: Minor | null) => ReactNode;
   /** Algo que decir junto al monto: el fallo al guardar. */
   error?: string | null;
   onDirty: () => void;
@@ -78,7 +80,7 @@ export function MoneyForm({ propose = null, submitLabel, busy, extras, children,
     const open = extras.find((x) => x.id === panel);
     return (
       <div className="ppl-money ppl-money--keypad">
-        {children}
+        <FieldGroup>{children(minor)}</FieldGroup>
         <AmountKeypad
           ref={pad}
           currency={currency}
@@ -128,25 +130,27 @@ export function MoneyForm({ propose = null, submitLabel, busy, extras, children,
         submit(minor);
       }}
     >
-      {children}
-      <Field label={t('contacts.amount')} {...(bad || error !== null ? { error: error ?? t('contacts.amount.missing') } : {})}>
-        <MoneyInput
-          ref={field}
-          value={minor}
-          onChange={(next) => {
-            setFresh(false);
-            setExpr(next === null ? '' : moneyText(next, minorDigits));
-            setMinor(next);
-            setBad(false);
-            onDirty();
-          }}
-        />
-      </Field>
-      {extras.map((x) => (
-        <Field key={x.id} label={x.label}>
-          {x.field}
+      <FieldGroup>
+        {children(minor)}
+        <Field lead label={t('contacts.amount')} {...(bad || error !== null ? { error: error ?? t('contacts.amount.missing') } : {})}>
+          <MoneyInput
+            ref={field}
+            value={minor}
+            onChange={(next) => {
+              setFresh(false);
+              setExpr(next === null ? '' : moneyText(next, minorDigits));
+              setMinor(next);
+              setBad(false);
+              onDirty();
+            }}
+          />
         </Field>
-      ))}
+        {extras.map((x) => (
+          <Field key={x.id} label={x.label} half={x.half === true}>
+            {x.field}
+          </Field>
+        ))}
+      </FieldGroup>
       <SheetSave>
         <Button type="submit" variant="primary" size="lg" fullWidth loading={busy}>
           {submitLabel}

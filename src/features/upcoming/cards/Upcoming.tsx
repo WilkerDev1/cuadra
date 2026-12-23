@@ -1,4 +1,5 @@
-// Inicio: lo próximo, con su «Pagado» en la fila. Lo que ya toca lo dice Pendientes si está puesta. Encima, el ingreso que acaba de llegar y falta repartir.
+// Inicio: lo próximo, con su «Pagado» en la fila. Lo que ya toca lo dice Pendientes si está puesta. Encima, el ingreso que
+// acaba de llegar y falta repartir.
 import { useAttention, useWorkspaceId } from '../../../app/data/hooks';
 import { queryDefs } from '../../../app/data/queryDefs';
 import { toldIn } from '../../../app/data/useAttentionLines';

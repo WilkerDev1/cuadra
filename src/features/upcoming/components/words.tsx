@@ -3,9 +3,9 @@ import { useMemo } from 'react';
 import { FixedAmount } from '../../../app/data/FixedAmount';
 import { useCurrency, useMoneyFormat, useMoneyParse } from '../../../app/data/hooks';
 import { useToday } from '../../../app/state/day';
-import type { IsoDate, Minor, ScheduleRule } from '../../../core';
+import { onceOn, type IsoDate, type Minor, type ScheduleRule } from '../../../core';
 import { useT } from '../../../i18n';
-import { formatLongDay, formatShortDate, minorToDecimalString } from '../../../i18n/format';
+import { formatLongDay, formatShortDate, isNearDate, minorToDecimalString } from '../../../i18n/format';
 import { ruleWords } from '../../../app/data/ruleWords';
 
 export { FixedAmount };
@@ -17,12 +17,18 @@ export function useWords() {
   return useMemo(
     () => ({
       rule: (rule: ScheduleRule) => ruleWords(rule, t),
+      /** «Cada día 5 · 5 ene». Lo que pasa una sola vez dice solo su fecha. */
+      when: (rule: ScheduleRule, next: IsoDate | null = null) => {
+        const once = onceOn(rule);
+        if (once !== null) return formatShortDate(once, today);
+        return next === null ? ruleWords(rule, t) : `${ruleWords(rule, t)} · ${formatShortDate(next, today)}`;
+      },
       /** «15 dic». */
       short: (iso: IsoDate) => formatShortDate(iso, today),
       /** «martes 15 dic». */
-      long: (iso: IsoDate) => formatLongDay(iso, { year: iso.slice(0, 4) !== today.slice(0, 4) }),
-      /** «~RD$2,300.00» si el monto cambia cada vez. */
-      money: (minor: Minor, estimate = false) => `${estimate ? '~' : ''}${money(minor)}`,
+      long: (iso: IsoDate) => formatLongDay(iso, { year: !isNearDate(iso, today) }),
+      /** «aprox. RD$2,300.00» si el monto cambia cada vez. */
+      money: (minor: Minor, estimate = false) => (estimate ? `${t('upcoming.about')} ${money(minor)}` : money(minor)),
     }),
     [t, today, money],
   );

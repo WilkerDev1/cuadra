@@ -87,7 +87,7 @@ export function FixedForm({ initial, original, saving, onSave }: FixedFormProps)
         <Input value={draft.name} onChange={(e) => set({ name: e.currentTarget.value })} maxLength={MAX_NAME} autoComplete="off" enterKeyHint="next" />
       </Field>
       {names.length === 0 ? null : (
-        <div className="up-chips up-chips--near">
+        <div className="up-chips">
           {names.map((name) => (
             <Chip key={name} onClick={() => set({ name })}>
               {name}

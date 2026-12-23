@@ -1,12 +1,14 @@
 // Nuevo fijo: en blanco, con lo que diga la dirección o con lo que se vio repetido en el libro.
 import { useSearchParams } from 'react-router';
+import { undoAction } from '../../../app/data/answers';
 import { useWorkspaceId } from '../../../app/data/hooks';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
 import { useSheet } from '../../../app/registry/sheet';
 import { useToday } from '../../../app/state/day';
-import { nextOccurrence, type Id, type Minor, type Mutation, type ScheduleRule } from '../../../core';
+import { nextOccurrence, type Minor, type Mutation, type ScheduleRule } from '../../../core';
 import { Skeleton } from '../../../ui';
 import { FixedForm } from '../components/FixedForm';
+import type { Made } from '../components/answers';
 import { useIdeas } from '../components/Ideas';
 import { useAmountField } from '../components/words';
 import { askOf, createInput, draftOfIdea, emptyFixed, type FixedDraft } from '../logic/form';
@@ -21,18 +23,18 @@ export function Component() {
   const ask = askOf(params);
   const ideas = useIdeas();
   const create = useCuadraMutation(
-    async (c, { draft, minor }: { draft: FixedDraft; minor: Minor }): Promise<Mutation<{ id: Id; name: string }>> => {
+    async (c, { draft, minor }: { draft: FixedDraft; minor: Minor }): Promise<Mutation<Made>> => {
       const input = createInput(draft, minor, ws, today);
       if (!draft.subscription) {
         const m = await c.schedules.create(input);
-        return { ...m, value: { id: m.value.id, name: m.value.description } };
+        return { ...m, value: { id: m.value.id, name: m.value.description, actionId: m.auditActionId } };
       }
       const { kind: _kind, toAccountId: _to, debtId: _debt, ...rest } = input;
       const first = nextOccurrence(input.rule as ScheduleRule, today);
       const m = await c.subscriptions.create({ ...rest, trialEndsOn: draft.trial ? (first?.date ?? null) : null });
-      return { ...m, value: { id: m.value.scheduleId, name: m.value.description } };
+      return { ...m, value: { id: m.value.scheduleId, name: m.value.description, actionId: m.auditActionId } };
     },
-    { successToast: (s) => ({ key: 'upcoming.toast.created', params: { name: s.name } }), undo: (c, s) => c.schedules.end(s.id) },
+    { successToast: (s) => ({ key: 'upcoming.toast.created', params: { name: s.name } }), undo: undoAction },
   );
   if (ask.idea !== undefined && ideas.isPending) return <Skeleton rows={7} />;
   const idea = ideas.data?.find((i) => i.key === ask.idea);

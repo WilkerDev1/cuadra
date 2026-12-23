@@ -1,5 +1,5 @@
 // La lista de Ajustes: buscador arriba y tres grupos. En el móvil es la pantalla; en ancho, la columna de la izquierda.
-import { Search, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import { useDeferredValue, useEffect, useMemo, useRef, type ReactNode } from 'react';
 import type { Id, WorkspaceSummary } from '../../core';
 import { useT } from '../../i18n';
@@ -111,7 +111,6 @@ function SearchField() {
   const ref = useRef<HTMLInputElement>(null);
   return (
     <div className="ajsearch" role="search">
-      <Search aria-hidden="true" className="ajsearch__icon" />
       <Input
         ref={ref}
         type="search"

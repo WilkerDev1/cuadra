@@ -24,6 +24,16 @@
 .ppl-panel { display: grid; gap: var(--s-4); padding-block: var(--s-3); }
 .ppl-error { color: var(--c-error); font: var(--type-body-md); text-align: center; }
 
+/* Con quién: la misma cara que en la lista donde se eligió. */
+.ppl-person.ui-field { flex-direction: row; align-items: center; gap: var(--s-3); padding-block: var(--s-3); }
+.ppl-person__text { flex: 1 1 0; display: grid; min-inline-size: 0; }
+.ppl-person__text strong { font: var(--type-title-md); overflow-wrap: anywhere; }
+.ppl-person__text span { font: var(--type-body-md); color: var(--c-on-surface-variant); }
+.ppl-person__text [data-over] { color: var(--c-warn); }
+.ppl-person > :is(.ui-amount, .ui-btn) { flex: none; }
+
+.ppl-owes { display: inline-flex; align-items: baseline; gap: 0.3em; white-space: nowrap; }
+
 /* La cuenta: lo que baja lleva su signo, sin color de alarma. */
 .ppl-line { display: inline-flex; align-items: baseline; gap: 0.15em; }
 .ppl-line[data-down], .ppl-line[data-down] .ui-amount { color: var(--c-in); }
@@ -65,55 +75,93 @@
   .ppl-doc__side { grid-area: 2 / 2; }
 }
 
-/* Escribirla: el papel al lado, a un ancho en que se lee. */
-.task__main--aside:has(> .task__aside > .ppl-preview) { --task-aside: minmax(20rem, 25rem); }
-.task:has(.ppl-preview) { max-inline-size: 84rem; }
-.ppl-preview { display: grid; gap: var(--s-3); }
-.ppl-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); gap: var(--s-3); align-items: start; }
-.ppl-lines { container: ppllines / inline-size; display: grid; gap: var(--s-3); min-inline-size: 0; }
-.ppl-lines ol { display: grid; margin: 0; padding: 0; list-style: none; }
-.ppl-lines__do { display: flex; flex-wrap: wrap; gap: var(--s-2); }
-.ppl-lineform { --head: calc(1.25rem + 0.375rem); position: relative; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-3); align-items: start; }
-.ppl-lineform.is-next { margin-block-start: var(--s-4); padding-block-start: var(--s-4); border-block-start: 1px solid var(--c-outline-variant); }
-.ppl-lineform__what { grid-column: 1 / -1; }
-.ppl-lineform__sum { align-self: center; min-block-size: 1lh; }
-.ppl-lineform__drop { justify-self: end; }
-.ppl-lineform:not(:has(.ppl-lineform__sum > .ui-amount)) .ppl-lineform__sum { visibility: hidden; }
-@container ppllines (width >= 34rem) {
-  .ppl-lineform { --cols: minmax(0, 1fr) 4.5rem 7.5rem; grid-template-columns: var(--cols) minmax(5.5rem, max-content) var(--touch); gap: var(--s-2); }
-  .ppl-lines[data-discounts] .ppl-lineform { --cols: minmax(0, 1fr) 4.5rem 7rem 5.5rem; }
-  .ppl-lines[data-taxes] .ppl-lineform { --cols: minmax(0, 1fr) 4.5rem 7rem 8.5rem; }
-  .ppl-lineform__what { grid-column: auto; }
-  .ppl-lineform.is-next { margin-block-start: var(--s-2); padding-block-start: 0; border: 0; }
-  /* Los rótulos, una vez arriba, como en una tabla; en las demás filas los sigue leyendo el lector. */
-  .ppl-lineform.is-next .ui-field__head { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
-  .ppl-lineform__sum { align-self: start; justify-self: end; text-align: end; min-block-size: var(--ctl-h); align-content: center; }
-  .ppl-lineform:not(.is-next) > .ppl-lineform__sum { margin-block-start: var(--head); }
-  .ppl-lineform__drop { align-self: start; margin-block-start: calc((var(--ctl-h) - var(--touch)) / 2); }
-  .ppl-lineform:not(.is-next) > .ppl-lineform__drop { margin-block-start: calc(var(--head) + (var(--ctl-h) - var(--touch)) / 2); }
+/* Escribirla: la hoja se rellena donde se va a leer. Lo que no sale en el papel, debajo o al lado. */
+.ppl-preview { display: grid; justify-items: center; gap: var(--s-3); }
+.ppl-preview > .paper { inline-size: min(100%, 44rem); }
+.ppl-inv { container: pplinv / inline-size; }
+.ppl-inv__grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-4); align-items: start; }
+.ppl-inv__grid :is(.ui-field, .ui-choice, .ui-rowedit, .ppl-sheet__head) { min-inline-size: 0; }
+/* El membrete, con la raya de tinta del papel. */
+.ppl-sheet__head { display: flex; align-items: flex-start; gap: var(--s-3); padding: var(--s-4) var(--s-2) var(--s-3) var(--s-4); background: linear-gradient(var(--c-on-surface) 0 0) 50% 100% / calc(100% - 2 * var(--s-4)) 2px no-repeat var(--field-bg); }
+.ppl-sheet__head img { inline-size: auto; max-inline-size: 6rem; block-size: 2.5rem; object-fit: contain; object-position: left; }
+.ppl-sheet__head p { display: grid; font: var(--type-body-sm); color: var(--c-on-surface-variant); }
+.ppl-sheet__head strong { font: var(--type-title-md); color: var(--c-on-surface); overflow-wrap: anywhere; }
+.ppl-sheet__from { flex: 1 1 0; min-inline-size: 0; align-self: center; }
+.ppl-sheet__what { flex: none; text-align: end; }
+.ppl-sheet__head > .ui-menu { margin-block-start: calc(var(--s-2) * -1); }
+
+.ppl-lines { container: ppllines / inline-size; min-inline-size: 0; }
+.ppl-lines__head { display: none; }
+.ppl-item { display: grid; grid-template-columns: 3rem minmax(0, 1fr) auto; gap: var(--s-2) var(--s-3); align-items: start; }
+.ppl-item__what { grid-column: 1 / -1; }
+.ppl-item__sum { display: grid; justify-items: end; align-content: start; min-inline-size: 5rem; }
+.ppl-item__sum .ui-field__label { min-block-size: 1.125rem; }
+.ppl-item__sum .ui-amount { line-height: 1.875rem; }
+/* La moneda la dice el total: en cada celda solo estorba a la cifra. */
+.ppl-item__price .ui-input__prefix { display: none; }
+.ppl-lines__rest { display: none; }
+.ppl-item__off { grid-column: 1 / 3; }
+.ppl-item__off + .ppl-item__tax { grid-column: 3; min-inline-size: 7.5rem; }
+.ppl-lines:not([data-discounts]) .ppl-item__tax { grid-column: 1 / 3; }
+.ppl-item__sum { order: 1; }
+.ppl-item[data-folded] { grid-template-columns: minmax(0, 1fr) auto; align-items: end; }
+.ppl-item[data-folded] > .ppl-item__what { grid-column: auto; }
+@container ppllines (width < 40rem) {
+  /* La × va en la esquina, junto al concepto: los números usan todo el ancho y caben nueve cifras. */
+  .ppl-lines .ui-rowedit:has(> .ui-rowedit__x) { grid-template-columns: auto minmax(0, 1fr); padding-inline-end: var(--s-4); }
+  .ppl-lines .ui-rowedit { position: relative; align-items: start; }
+  .ppl-lines .ui-rowedit__x { position: absolute; inset: var(--s-1) var(--s-1) auto auto; }
+  .ppl-lines .ui-rowedit:has(> .ui-rowedit__x) .ppl-item__what { padding-inline-end: calc(var(--touch) - var(--s-2)); }
+  .ppl-lines .ui-rowedit__grip[data-off] { inline-size: var(--s-3); }
+  /* Con un solo concepto, su importe es el total, que va justo debajo. */
+  .ppl-lines[data-one]:not([data-taxes], [data-discounts]) .ppl-item__sum { display: none; }
+  .ppl-lines[data-one]:not([data-taxes], [data-discounts]) .ppl-item__price { grid-column: 2 / -1; }
 }
-/* Con descuento e impuesto a la vez, el concepto necesita su renglón hasta que hay sitio de verdad. */
-@container ppllines (34rem <= width < 50rem) {
-  .ppl-lines[data-taxes][data-discounts] .ppl-lineform { --cols: 5rem minmax(0, 1fr) 6rem 8.5rem; }
-  .ppl-lines[data-taxes][data-discounts] .ppl-lineform__what { grid-column: 1 / -1; }
-  .ppl-lines[data-taxes][data-discounts] .ppl-lineform.is-next { margin-block-start: var(--s-4); }
+/* Letra al 200 % en el teléfono: cada dato, su renglón. */
+@container ppllines (width < 14rem) {
+  .ppl-lines .ppl-item:is(*, [data-folded]) { grid-template-columns: minmax(0, 1fr); }
+  .ppl-lines[data-one]:not([data-taxes], [data-discounts]) .ppl-item > *, .ppl-lines .ppl-item.ppl-item > * { grid-column: 1; }
 }
-@container ppllines (width >= 50rem) {
-  .ppl-lines[data-taxes][data-discounts] .ppl-lineform { --cols: minmax(0, 1fr) 4.5rem 7rem 6rem 8.5rem; }
+@container ppllines (width >= 40rem) {
+  .ppl-item { --price: 8.5rem; --cols: minmax(0, 1fr) 3.5rem var(--price); grid-template-columns: var(--cols) 7rem; align-items: start; }
+  .ppl-lines[data-discounts] .ppl-item { --cols: minmax(0, 1fr) 3.5rem var(--price) 5rem; }
+  .ppl-lines[data-taxes] .ppl-item { --price: 7.5rem; --cols: minmax(0, 1fr) 3.5rem var(--price) 7rem; }
+  .ppl-lines[data-taxes][data-discounts] .ppl-item { --cols: minmax(0, 1fr) 3rem 7rem 4.5rem 6.5rem; gap: var(--s-3); }
+  .ppl-lines .ppl-item > * { grid-column: auto; order: 0; }
+  .ppl-lines .ppl-item[data-folded] { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+  /* Las columnas no se mueven porque una fila tenga asa o × y otra no. */
+  .ppl-lines .ui-rowedit__grip[data-off] { inline-size: var(--touch); }
+  .ppl-lines .ui-rowedit:not(:has(> .ui-rowedit__x)) .ui-rowedit__body { padding-inline-end: var(--touch); }
+  .ppl-lines .ppl-lines__head { display: grid; min-block-size: 0; font: var(--type-label-md); color: var(--c-on-surface-variant); }
+  .ppl-lines__head .ui-rowedit__body { padding-block: var(--s-2) 0; }
+  .ppl-lines__head .ppl-item__sum { justify-self: end; }
+  .ppl-lines .ui-rowsedit .ppl-item :is(.ui-field__head, .ui-field__label) { position: absolute; inline-size: 1px; block-size: 1px; min-block-size: 0; overflow: hidden; clip-path: inset(50%); }
+  .ppl-item[data-folded] .ui-field { flex-direction: row; align-items: center; gap: var(--s-3); }
+  .ppl-lines .ui-rowsedit .ppl-item[data-folded] :is(.ui-field__head, .ui-field__label) { position: static; inline-size: auto; block-size: auto; clip-path: none; overflow: visible; }
+  .ppl-item[data-folded] .ui-combobox { flex: 1 1 0; }
+  .ppl-item :is(.ui-input, .ui-select)[data-bare] { --in-h: 2.25rem; }
+  .ppl-item__sum .ui-amount { line-height: 2.25rem; }
+  .ppl-lines__rest {
+    --row: 3.25rem; display: block; margin-block-start: var(--seg-gap); block-size: calc(var(--row) * var(--left)); cursor: text;
+    background: repeating-linear-gradient(transparent 0 calc(var(--row) - 1px), var(--c-outline-variant) calc(var(--row) - 1px) var(--row)) var(--s-4) 0 / calc(100% - 2 * var(--s-4)) 100% no-repeat var(--field-bg);
+  }
 }
-.ppl-sums { display: grid; gap: var(--s-1); margin: 0; justify-self: end; inline-size: min(100%, 20rem); }
+.ppl-sums { margin: 0; justify-content: end; gap: var(--s-1); }
 .ppl-sums > div { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 var(--s-4); color: var(--c-on-surface-variant); }
 .ppl-sums dd { margin: 0; margin-inline-start: auto; }
-.ppl-sums__total { padding-block-start: var(--s-2); border-block-start: 1px solid var(--c-outline-variant); color: var(--c-on-surface); font: var(--type-title-md); }
-.ppl-paid { display: grid; gap: var(--s-3); }
-.ppl-more-data > summary { min-block-size: var(--touch); align-content: center; color: var(--c-primary); font: var(--type-label-lg); cursor: pointer; }
-.ppl-more-data[open] > .ppl-form { padding-block-start: var(--s-2); }
-.ppl-discard { justify-self: start; color: var(--c-error); }
+.ppl-sums .ppl-sums__total { align-items: flex-start; color: var(--c-on-surface); font: var(--type-title-md); }
+.ppl-sums__total dt { padding-block-start: 0.35em; }
+/* En ancho, cliente y fechas en un renglón, y lo que no sale en el papel al lado de la hoja. */
+@container pplinv (width >= 44rem) {
+  .ppl-sheet > .ui-fields__box { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .ppl-sheet > .ui-fields__box > :is(.ppl-sheet__who, [data-half="wide"]) { grid-column: span 2; }
+  .ppl-sheet > .ui-fields__box > .ppl-sums { order: 2; }
+  .ppl-sheet__what strong { font: var(--type-headline-sm); }
+  .ppl-sheet__head { padding-block-start: var(--s-5); }
+}
+@container pplinv (width >= 58rem) { .ppl-inv__grid { grid-template-columns: minmax(0, 1fr) 18rem; column-gap: var(--s-6); } }
 
 /* Ajustes: los datos a un lado y el papel que sale al otro. */
-.ppl-docs { container: ppldocs / inline-size; display: grid; gap: var(--s-8); min-inline-size: 0; }
-.ppl-docs__form { display: grid; align-content: start; gap: var(--s-5); min-inline-size: 0; }
-.ppl-logo { block-size: 2.5rem; max-inline-size: 6rem; object-fit: contain; border-radius: var(--shape-xs); background: #fff; }
-.ppl-start { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); gap: var(--s-3); margin: 0; padding: 0; border: 0; min-inline-size: 0; }
-.ppl-start legend { padding: 0; margin-block-end: var(--s-2); font: var(--type-title-sm); }
-@container ajpage (width >= 44rem) { .ppl-docs { grid-template-columns: minmax(0, 1fr) minmax(0, 22rem); } }
+.ppl-docs { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: var(--s-6); min-inline-size: 0; }
+.ppl-logo.ui-field { flex-flow: row wrap; align-items: center; gap: var(--s-1); min-block-size: calc(var(--ctl-h) + var(--s-4)); padding-block: var(--s-2); padding-inline-end: var(--s-2); }
+.ppl-logo__name { margin-inline-end: auto; font: var(--type-title-md); }

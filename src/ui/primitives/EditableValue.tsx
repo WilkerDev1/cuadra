@@ -4,6 +4,7 @@ import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type Reac
 import { CircleAlert, Pencil } from 'lucide-react';
 import { useT } from '../../i18n';
 import { cx } from '../lib';
+import { DateField } from './DateField';
 
 export interface EditableValueProps {
   /** Qué es: «Concepto». Nombre accesible del botón y del campo. */
@@ -21,6 +22,8 @@ export interface EditableValueProps {
   /** El fallo al guardar, dicho para una persona. */
   errorText?: (error: unknown) => string;
   type?: 'text' | 'date' | 'decimal' | 'multiline';
+  /** Con `type="date"`: hoy, para los atajos y para leer «ayer». */
+  today?: string;
   /**
    * Otro editor en lugar del campo de texto: un `Combobox`, un `DateField`. Llama a `save` al elegir y a `cancel` para
    * dejarlo como estaba.
@@ -41,9 +44,12 @@ function neighbour(from: HTMLElement | null, back: boolean): HTMLElement | null 
   return at < 0 ? null : (all[at + (back ? -1 : 1)] ?? null);
 }
 
-export function EditableValue({ label, value, display, placeholder, onSave, validate, errorText, type = 'text', editor, align = 'start', className }: EditableValueProps) {
+export function EditableValue({ label, value, display, placeholder, onSave, validate, errorText, type = 'text', today, editor: given, align = 'start', className }: EditableValueProps) {
   const t = useT();
   const errorId = useId();
+  // Una fecha se edita con la misma pieza que en un formulario: escribir o elegir el día ya la guarda.
+  const editor: EditableValueProps['editor'] =
+    given ?? (type === 'date' ? ({ save }) => <DateField aria-label={label} value={value} today={today ?? value} quick={false} future="ok" clearable={placeholder !== undefined} onChange={save} /> : undefined);
   const root = useRef<HTMLSpanElement>(null);
   const input = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
   const [phase, setPhase] = useState<Phase>({ type: 'rest' });
@@ -163,7 +169,7 @@ export function EditableValue({ label, value, display, placeholder, onSave, vali
         {type === 'multiline' ? (
           <textarea {...common} rows={3} />
         ) : (
-          <input {...common} type={type === 'date' ? 'date' : 'text'} enterKeyHint="done" {...(type === 'decimal' ? { inputMode: 'decimal' as const } : {})} />
+          <input {...common} type="text" enterKeyHint="done" {...(type === 'decimal' ? { inputMode: 'decimal' as const } : {})} />
         )}
         {phase.error === null ? null : <EditError id={errorId}>{phase.error}</EditError>}
       </span>

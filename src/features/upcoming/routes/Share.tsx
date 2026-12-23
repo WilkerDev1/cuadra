@@ -77,6 +77,7 @@ function Form({ a, fromAccountId }: { a: AllocationView; fromAccountId: Id }) {
   const money = (minor: number) => <AmountText minor={minor} currency={currency} neutral />;
   return (
     <form className="up-form" onSubmit={save} noValidate>
+      <div className="up-sum">
       <DetailData
         label={t('upcoming.share.from')}
         rows={[
@@ -85,6 +86,7 @@ function Form({ a, fromAccountId }: { a: AllocationView; fromAccountId: Id }) {
           ...(a.until === null ? [] : [{ id: 'out', label: t(a.approximate ? 'upcoming.share.fixedAbout' : 'upcoming.share.fixed', { date: words.short(a.until) }), value: money(-a.outMinor) }]),
         ]}
       />
+      </div>
       {a.goals.length === 0 ? null : (
         <fieldset className="up-share">
           <legend className="t-title">{t('upcoming.goals')}</legend>
@@ -93,7 +95,7 @@ function Form({ a, fromAccountId }: { a: AllocationView; fromAccountId: Id }) {
       )}
       {a.savings.length === 0 ? null : (
         <fieldset className="up-share">
-          <legend className="t-title">{t('upcoming.share.savings')}</legend>
+          <legend className={a.goals.length === 0 ? 'visually-hidden' : 't-title'}>{t('upcoming.share.savings')}</legend>
           {a.savings.map((s) => field(s.accountId, s.name))}
         </fieldset>
       )}

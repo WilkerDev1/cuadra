@@ -3,8 +3,9 @@
 import { ArrowDown, ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUp, ArrowUpToLine, GripHorizontal, GripVertical, Minus } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode, type RefCallback } from 'react';
 import { useT } from '../../i18n';
-import { cx, Menu, prefersReducedMotion, type MenuItem } from '../../ui';
+import { cx, prefersReducedMotion } from '../lib';
 import { dropIndex, moveTo } from './order';
+import { Menu, type MenuItem } from './Overlay';
 
 export interface SortItem {
   id: string;
@@ -27,7 +28,7 @@ export interface Sortable<T extends SortItem> {
   /** Dilo en la pantalla una vez: anuncia a los lectores dónde quedó. */
   status: ReactNode;
 }
-interface GripBind {
+export interface GripBind {
   name: string;
   axis: 'x' | 'y';
   index: number;
@@ -257,7 +258,7 @@ export function SortGrip({ bind, remove, children, className }: { bind: GripBind
       label={t('common.sort.move', { name })}
       items={items}
       trigger={({ style, ...props }) => (
-        <button type="button" className={cx('ajgrip', className)} style={style} {...props} onPointerDown={bind.onPointerDown} onKeyDown={onKeyDown}>
+        <button type="button" className={cx('ui-grip', className)} style={style} {...props} onPointerDown={bind.onPointerDown} onKeyDown={onKeyDown}>
           {children ?? <Icon aria-hidden="true" />}
         </button>
       )}

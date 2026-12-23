@@ -1,7 +1,7 @@
-// /e/:wsId/informes — resumido, detallado y los informes guardados. DESIGN 10.12.
-import { useState } from 'react';
+// /e/:wsId/informes — resumido, detallado y los informes guardados, cada uno con la hoja que sale. DESIGN 10.12.
+import { useMemo, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
-import { ChevronRight, FileText, FolderOpen, Trash2 } from 'lucide-react';
+import { Trash2 } from 'lucide-react';
 import { useCuadra } from '../../../app/data/CuadraProvider';
 import { errorMessage } from '../../../app/data/errorMessage';
 import { useViews, useWorkspaceId } from '../../../app/data/hooks';
@@ -9,8 +9,9 @@ import { useUiStore } from '../../../app/state/uiStore';
 import type { DateRange, SavedView } from '../../../core';
 import { useT } from '../../../i18n';
 import { formatDate } from '../../../i18n/format';
-import { Banner, Button, Dialog, EmptyState, Menu, Skeleton } from '../../../ui';
-import { recipeToConfig } from '../model';
+import { Banner, Button, Dialog, EmptyState, Menu, PageHeader, Skeleton } from '../../../ui';
+import { configToRecipe, defaultConfig, recipeToConfig, type ReportRecipe } from '../model';
+import { ReportShelf, ReportThumb } from '../ReportThumb';
 import '../reports.css';
 
 function periodText(range: DateRange, t: (k: string, p?: Record<string, string>) => string): string {
@@ -45,27 +46,22 @@ export function Component() {
     }
   };
 
+  const presets = useMemo(
+    () => (['summary', 'detailed'] as const).map((form) => ({ form, recipe: configToRecipe(defaultConfig(form), cuadra.reports.preset(form, defaultConfig(form).period)) })),
+    [cuadra],
+  );
   return (
     <div className="rep-wrap rep-wrap--list">
-      <h1 className="rep-title">{t('title')}</h1>
+      <PageHeader title={t('title')} />
 
-      <ul className="rep-list" aria-label={t('title')}>
-        {(['summary', 'detailed'] as const).map((form) => (
-          <li key={form}>
-            <Link to={`${base}/${form === 'summary' ? 'resumido' : 'detallado'}`} className="rep-row">
-              <FileText aria-hidden="true" className="rep-row__icon" />
-              <span className="rep-row__text">
-                <span className="rep-row__title">{t(`list.${form}`)}</span>
-                <span className="rep-row__meta">{t(`list.${form}.hint`)}</span>
-              </span>
-              <ChevronRight aria-hidden="true" className="rep-row__chev" />
-            </Link>
-          </li>
+      <ReportShelf label={t('title')}>
+        {presets.map(({ form, recipe }) => (
+          <Tile key={form} to={`${base}/${form === 'summary' ? 'resumido' : 'detallado'}`} name={t(`list.${form}`)} meta={t(`list.${form}.hint`)} recipe={recipe} />
         ))}
-      </ul>
+      </ReportShelf>
 
       <section className="rep-saved" aria-labelledby="rep-saved-title">
-        <h2 id="rep-saved-title" className="rep-subtitle">
+        <h2 id="rep-saved-title" className="t-title">
           {t('list.saved')}
         </h2>
         {views.isError ? (
@@ -82,30 +78,21 @@ export function Component() {
         ) : views.data === undefined ? (
           <Skeleton rows={3} />
         ) : views.data.length === 0 ? (
-          <EmptyState message={t('list.savedEmpty')} rows={3} />
+          <EmptyState message={t('list.savedEmpty')} rows={2} />
         ) : (
-          <ul className="rep-list">
+          <ReportShelf label={t('list.saved')}>
             {views.data.map((v) => {
               const cfg = recipeToConfig(v.recipe);
               return (
-                <li key={v.id} className="rep-row-wrap">
-                  <Link to={`${base}/${v.id}`} className="rep-row">
-                    <FolderOpen aria-hidden="true" className="rep-row__icon" />
-                    <span className="rep-row__text">
-                      <span className="rep-row__title">{v.name}</span>
-                      <span className="rep-row__meta">
-                        {t('list.meta', { form: t(`form.${cfg.form}`), period: periodText(cfg.period, tAll) })}
-                      </span>
-                    </span>
-                  </Link>
-                  <Menu
-                    label={t('list.actions', { name: v.name })}
-                    items={[{ id: 'remove', label: t('list.remove'), icon: Trash2, tone: 'danger', onSelect: () => setRemoving(v) }]}
-                  />
-                </li>
+                <Tile
+                  key={v.id} to={`${base}/${v.id}`} name={v.name} recipe={v.recipe}
+                  meta={t('list.meta', { form: t(`form.${cfg.form}`), period: periodText(cfg.period, tAll) })}
+                >
+                  <Menu label={t('list.actions', { name: v.name })} items={[{ id: 'remove', label: t('list.remove'), icon: Trash2, tone: 'danger', onSelect: () => setRemoving(v) }]} />
+                </Tile>
               );
             })}
-          </ul>
+          </ReportShelf>
         )}
       </section>
 
@@ -120,5 +107,23 @@ export function Component() {
         onConfirm={() => void remove()}
       />
     </div>
+  );
+}
+
+/** Un informe: su hoja y su nombre. Toda la pieza lo abre. */
+function Tile({ to, name, meta, recipe, children }: { to: string; name: string; meta: string; recipe: ReportRecipe; children?: ReactNode }) {
+  return (
+    <li className="rep-tile">
+      <ReportThumb recipe={recipe} name={name} />
+      <div className="rep-tile__foot">
+        <p className="rep-tile__text">
+          <Link to={to} className="rep-tile__name">
+            {name}
+          </Link>
+          <span>{meta}</span>
+        </p>
+        {children}
+      </div>
+    </li>
   );
 }

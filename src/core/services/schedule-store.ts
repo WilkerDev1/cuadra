@@ -25,6 +25,7 @@ import type {
   Timestamp,
 } from '../types';
 import type { UowCtx } from '../uow';
+import type { AuditRecordInput } from './audit';
 
 export const marks = (n: number): string => Array.from({ length: n }, () => '?').join(', ');
 
@@ -197,11 +198,18 @@ export async function writeOccurrences(
   ctx.touch('schedule_occurrences');
 }
 
-/** Da por omitidas las fechas que cayeron mientras el fijo no estaba en marcha (desde `from`, sin llegar a `until`). */
-export async function skipIdleDates(ctx: UowCtx, s: Schedule, from: IsoDate, until: IsoDate): Promise<number> {
-  if (from >= until) return 0;
+/** Se deshizo al crearlo: terminó antes de empezar. No sale en las listas ni tapa lo que se detecta; su historial se conserva. */
+export const neverWas = (s: Pick<Schedule, 'createdAt' | 'endedAt'>): boolean => s.endedAt !== null && s.endedAt < s.createdAt;
+export const endedBeforeStart = (s: Pick<Schedule, 'createdAt'>): string => new Date(Date.parse(s.createdAt) - 1).toISOString();
+
+/** Una fecha que cambia, en el historial. */
+export const occurrenceLine = (ref: { scheduleId: Id; dueDate: IsoDate }, old: string | null, next: string) => ({ entityId: ref.scheduleId, path: `occurrence:${ref.dueDate}`, old, new: next });
+
+/** Da por omitidas las fechas que cayeron mientras el fijo no estaba en marcha (desde `from`, sin llegar a `until`). Devuelve sus líneas. */
+export async function skipIdleDates(ctx: UowCtx, s: Schedule, from: IsoDate, until: IsoDate): Promise<AuditRecordInput['changes']> {
+  if (from >= until) return [];
   const rows = rowsOf(await loadOccurrences(ctx.tx, { scheduleId: s.id }), s.id);
   const idle = occurrencesBetween(s.rule, from, until).filter((o) => o.date < until && !isResolved(rows.get(o.dueDate)));
   await writeOccurrences(ctx, idle.map((o) => ({ scheduleId: s.id, dueDate: o.dueDate, status: 'skipped' })));
-  return idle.length;
+  return idle.map((o) => occurrenceLine({ scheduleId: s.id, dueDate: o.dueDate }, null, 'skipped'));
 }

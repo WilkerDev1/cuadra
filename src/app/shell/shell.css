@@ -198,8 +198,8 @@
 @media (prefers-reduced-motion: reduce) { @keyframes section-bar { from { opacity: 0; } } }
 @media (hover: hover) { .sections a:hover { color: var(--c-on-surface); } }
 .sections a:focus-visible { outline-offset: -3px; border-radius: var(--shape-sm); }
-/* El h1 sigue ahí para lectores de pantalla y para recibir el foco. El de un diálogo abierto en la página sí se ve. */
-.shell-main[data-sections] h1:not(dialog h1) {
+/* El h1 sigue ahí para lectores de pantalla y para recibir el foco. El de un diálogo abierto en la página sí se ve, y el de una estampa. */
+.shell-main[data-sections] h1:not(dialog h1, [inert] h1) {
   position: absolute; inline-size: 1px; block-size: 1px; margin: 0; padding: 0;
   overflow: hidden; clip-path: inset(50%); white-space: nowrap;
 }
@@ -311,7 +311,7 @@
 .inspector__bar:has(> .ui-iconbtn:first-child) { padding-inline-start: var(--s-2); }
 .inspector__title { flex: 1; min-inline-size: 0; font: var(--type-title-lg); }
 .inspector__title:focus, .ui-sheet__title:focus-visible { outline: none; }
-.inspector__body { flex: 1; min-block-size: 0; overflow: auto; padding: 0 var(--s-4) var(--s-4); }
+.inspector__body { --gutter: var(--s-4); --sheet-bg: var(--c-surface-container); flex: 1; min-block-size: 0; overflow: auto; padding: 0 var(--s-4) var(--s-4); }
 .inspector__footer { flex: none; padding: var(--s-3) var(--s-4); }
 
 /* De ficha en ficha solo se mueve el contenido: entra por la derecha al avanzar y por la izquierda al volver. */
