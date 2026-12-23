@@ -148,6 +148,18 @@ describe('archivos raros', () => {
     expect(await sides({ mode: 'one_side', column: 2, side: 'in' })).toBe('S+900 +500 +200 +50 +20');
   });
 
+  it('en una tarjeta, si casi todo viene en positivo, eso son las compras', async () => {
+    const sides = async (text: string) => (await read(imp().parse(`Fecha,Concepto,Monto\n${text}`))).rows.map(side).join(' ');
+    const bankWay = '01/06/2026,Saldo anterior,900\n02/06/2026,SUPER,100\n03/06/2026,FARMACIA,50\n04/06/2026,PAGO,-150\n';
+    expect(await sides(bankWay)).toBe('S+900 +100 +50 -150');
+    cash = await seedAccount(h, ws, { name: 'Visa', type: 'card' });
+    expect(await sides(bankWay)).toBe('S-900 -100 -50 +150');
+    // La que ya escribe las compras con menos se queda como está.
+    expect(await sides('02/06/2026,SUPER,-100\n03/06/2026,FARMACIA,-50\n04/06/2026,PAGO,150\n')).toBe('-100 -50 +150');
+    // Una y una: no se sabe, se pregunta.
+    expect(await sides('02/06/2026,SUPER,100\n04/06/2026,PAGO,-150\n')).toBe('-100? -150?');
+  });
+
   it('las columnas dicen «Entró» y «Salió», como habla la gente', async () => {
     const p = await read(csv(latin1('Fecha;Detalle;Entr\xf3;Sali\xf3\n2/6/2026;Venta de cemento;12.500,00;\n;Flete;;1.800,00\n')));
     expect(lines(p)).toEqual(['2026-06-02 +12500 Venta de cemento', '2026-06-02 -1800 Flete']);

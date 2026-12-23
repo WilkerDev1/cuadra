@@ -33,7 +33,7 @@ import {
 } from '../tabular/cells';
 import type { ParsedLine } from '../statements/types';
 import { normalizeSearch } from '../text';
-import type { Currency, Direction, Field, FieldValue, FieldValues, Id, IsoDate, Minor } from '../types';
+import type { AccountType, Currency, Direction, Field, FieldValue, FieldValues, Id, IsoDate, Minor } from '../types';
 import { directionOf, sidedColumn, type Basis, type Sided, type Written } from './direction';
 import type { ColumnMapping, ImportIssue, ImportOpening, ImportPreviewRow, StatedTotal } from './types';
 
@@ -42,7 +42,7 @@ export interface ReadingContext {
   accountId: Id;
   currency: Currency;
   today: IsoDate;
-  accounts: ReadonlyArray<{ id: Id; name: string; archivedAt: string | null }>;
+  accounts: ReadonlyArray<{ id: Id; name: string; type: AccountType; archivedAt: string | null }>;
   fields: readonly Field[];
   openings: ReadonlyMap<Id, IsoDate>;
   closedThrough: IsoDate | null;
@@ -275,6 +275,11 @@ export async function readTable(raw: RawTable, mapping: ColumnMapping, ctx: Read
   const usual = amountColumns.map((_, i) => scanned.flatMap((s) => (s?.kind === 'movement' && typeof s.money === 'object' && s.money.column === i ? [s.money.written] : [])));
   const sides: Direction[] = amount.mode === 'split' ? ['in', 'out'] : amount.mode === 'signed' && (amount.positive === 'in' || amount.positive === 'out') ? [amount.positive] : [];
   const columns = sides.map((side, i) => sidedColumn(side, usual[i]!));
+  // En una tarjeta hay bancos que escriben las compras en positivo: si son mayoría, la columna es de cargos.
+  if (amount.mode === 'signed' && amount.positive === undefined && mapping.account === undefined && ctx.accounts.find((a) => a.id === ctx.accountId)?.type === 'card') {
+    const charges = sidedColumn('out', usual[0]!);
+    if (charges.sign >= 0) columns[0] = charges;
+  }
   const signed = usual[0]!.some((w) => w.value < 0);
   const typeOf = (row: readonly Cell[]): Extract<Basis, { by: 'type' }>['type'] => {
     if (amount.mode !== 'with_type') return null;
