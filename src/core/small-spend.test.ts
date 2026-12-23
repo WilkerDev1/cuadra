@@ -60,8 +60,9 @@ describe('lo que se enseña', () => {
     expect(r.groups).toHaveLength(1);
     expect(r.groups[0]).toMatchObject({ key: 'coffee', count: 15, totalMinor: 225_000, averageMinor: 15_000 });
     expect(r.groups[0]!.transactionIds).toHaveLength(15);
-    // 15 cafés en los 88 días que hay anotados → 225,000 × 365 ÷ 88.
-    expect(r.groups[0]!.yearlyMinor).toBe(933_239);
+    // 15 cafés en los 88 días que hay anotados → 225,000 × 365 ÷ 88 = 933,239: es una estimación y va redonda.
+    expect(r.groups[0]!.yearlyMinor).toBe(930_000);
+    expect(r.yearlyMinor).toBe(930_000);
   });
   it('solo cuenta lo pequeño que se repite: ni una vez suelta ni una cena', () => {
     const r = smallSpend({ transactions: [...HOUSE, tx('2026-06-02', 10_000, 'Helado'), tx('2026-06-03', 10_000, 'Helado'), ...every('2026-06-14', 3, 3, 250_000, 'Cena')], range: JUNE, today: TODAY });
@@ -73,6 +74,8 @@ describe('lo que se enseña', () => {
     const monthly = Array.from({ length: 12 }, (_, i) => tx(addDays('2026-06-11', -30 * i), 20_000, 'Plataforma de series'));
     const s = smallSpend({ transactions: [...HOUSE, tx('2025-07-01', 2_500_000, 'Alquiler'), ...monthly, ...every('2026-06-14', 7, 30, 10_000, 'Café')], range: year, today: TODAY, capMinor: 45_000 });
     expect(s.groups.map((g) => g.key)).toEqual(['coffee']);
+    // El período ya es de un año: proyectarlo diría dos veces casi lo mismo.
+    expect([s.groups[0]!.yearlyMinor, s.yearlyMinor]).toEqual([null, null]);
   });
   it('el tope se puede poner a mano, y se dice', () => {
     const r = smallSpend({ transactions: [...HOUSE, ...coffees], range: JUNE, today: TODAY, capMinor: 10_000 });
