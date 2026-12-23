@@ -1,6 +1,6 @@
 import { ChevronsUpDown, LayoutGrid, Plus } from 'lucide-react';
 import { useId, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { systemClock } from '../../core';
+import { useToday } from '../state/day';
 import { useT } from '../../i18n';
 import { formatRelativeDay } from '../../i18n/format';
 import { AmountText, Banner, ButtonGroup, EmptyState, Input, List, ListItem, Sheet, SpaceMark } from '../../ui';
@@ -32,7 +32,7 @@ export function WorkspaceSwitcher({ presentation, wsId: given }: { presentation:
 
   const current = list.data?.find((w) => w.id === wsId);
   const shown = useMemo(() => filterAndSortWorkspaces(list.data ?? [], query, sort), [list.data, query, sort]);
-  const today = systemClock.today();
+  const today = useToday();
 
   const close = () => {
     setSheetOpen(false);
