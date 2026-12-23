@@ -261,12 +261,6 @@ describe('otra moneda', () => {
     expect((await read(imp().parse('Fecha,Concepto,Monto (USD)\n01/06/2026,Hosting,-40\n'))).rows.map(side)).toEqual(['foreign_currency']);
   });
 
-  it('la que declara un archivo del banco', async () => {
-    const lines = [{ date: '2026-06-01', description: 'Hosting', amountMinor: -4_000, reference: '' }];
-    const of = async (currency: string | null) => (await read(statementTable(lines as never, 2, currency))).rows.map(side);
-    expect([await of('USD'), await of('DOP'), await of(null)]).toEqual([['foreign_currency'], ['-40'], ['-40']]);
-  });
-
   it('como la escriben: «US Dollar», «Dólar estadounidense» o «RD» a secas', async () => {
     const written = ['RD', 'R.D.', 'US Dollar', 'US Dollars', 'Dólar estadounidense', 'Dólares estadounidenses'];
     const raw = imp().parse(['Fecha,Concepto,Monto,Moneda', ...written.map((m, i) => `0${i + 1}/06/2026,a,-5,${m}`)].join('\n'));

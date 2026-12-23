@@ -557,13 +557,11 @@ export const conceptOf = (description: string): string => conceptKey(description
 
 /**
  * Un archivo del banco que no viene en columnas (OFX, QIF, MT940…), como tabla. Sus montos ya traen el lado: lo que entra
- * va marcado con «+», que un archivo sin ningún cargo no deja otra señal. `currency`: la que declara el archivo (null si
- * no la dice); con ella, lo que esté en otra moneda no entra.
+ * va marcado con «+», que un archivo sin ningún cargo no deja otra señal. La moneda la compara antes quien lo abre.
  */
-export function statementTable(lines: readonly ParsedLine[], minorDigits: number, currency?: string | null): RawTable {
-  const money = currency === undefined ? [] : [currency ?? ''];
+export function statementTable(lines: readonly ParsedLine[], minorDigits: number): RawTable {
   return {
-    headers: ['Fecha', 'Descripción', 'Monto', 'Referencia', ...(currency === undefined ? [] : ['Moneda'])],
-    rows: lines.map((l) => [l.date, l.description, `${l.amountMinor > 0 ? '+' : ''}${Money.toDecimalString(l.amountMinor, minorDigits)}`, l.reference, ...money]),
+    headers: ['Fecha', 'Descripción', 'Monto', 'Referencia'],
+    rows: lines.map((l) => [l.date, l.description, `${l.amountMinor > 0 ? '+' : ''}${Money.toDecimalString(l.amountMinor, minorDigits)}`, l.reference]),
   };
 }

@@ -171,6 +171,23 @@ describe('reconocer lo que llega', () => {
     expect(await inBook()).toEqual([[ctx.accountId, 'SUPER']]);
   });
 
+  const camt = (currency: string, id: string, name: string) =>
+    `<Stmt><Acct><Id><Othr><Id>${id}</Id></Othr></Id><Ccy>${currency}</Ccy></Acct><Ntry><Amt Ccy="${currency}">100.00</Amt><CdtDbtInd>DBIT</CdtDbtInd><Sts>BOOK</Sts><BookgDt><Dt>2026-06-01</Dt></BookgDt><AddtlNtryInf>${name}</AddtlNtryInf></Ntry></Stmt>`;
+
+  it.each([
+    ['un OFX de dos cuentas', 'banco.ofx', ofx(statement('DOP', '1', [['-100.00', 'SUPER']]), statement('USD', '2', [['-40.00', 'HOTEL MIAMI']]))],
+    ['un CAMT de dos cuentas', 'banco.xml', `<?xml version="1.0"?><Document><BkToCstmrStmt>${camt('DOP', '1', 'SUPER')}${camt('USD', '2', 'HOTEL MIAMI')}</BkToCstmrStmt></Document>`],
+    ['un CSV con columna Moneda', 'banco.csv', 'Fecha,Concepto,Monto,Moneda\n01/06/2026,SUPER,-100,DOP\n02/06/2026,HOTEL MIAMI,-40,USD\n'],
+  ])('en %s, lo de otra moneda se queda fuera igual', async (_, name, content) => {
+    const source = await tableOf(name, content);
+    const mapping = mappingOf(source, { '1': ctx.accountId });
+    const base = await previewOf(ctx.cuadra, await workspaceId(), ctx.accountId, source, mapping);
+    expect(base.rows.map((r) => [r.status, r.issues, r.draft?.description ?? r.raw[1]])).toEqual([['ok', [], 'SUPER'], ['error', ['foreign_currency'], 'HOTEL MIAMI']]);
+    const { value } = await bring(ctx.cuadra, await workspaceId(), readingOf(null, { source, mapping, accountId: ctx.accountId, base }, ctx.fields), { taxes: false });
+    expect(value).toMatchObject({ imported: 1, skipped: 1 });
+    expect(await inBook()).toEqual([[ctx.accountId, 'SUPER']]);
+  });
+
   it('con la segunda cuenta recordada, cada cuenta del archivo entra una vez', async () => {
     const content = ofx(statement('DOP', '1', [['-100.00', 'SUPER']]), statement('DOP', '2', [['-40.00', 'PAN']]));
     const { reconciliation } = ctx.cuadra;
