@@ -18,6 +18,8 @@ const GENERIC = new Set([
   'compra', 'venta', 'pago', 'gasto', 'ingreso', 'entrada', 'salida', 'cobro', 'otro', 'otra', 'servicio', 'recibido', 'recibida', 'pagada', 'pagado', 'cuenta',
   'fondo', 'cliente', 'proveedor', 'general', 'ocasional', 'extra', 'local', 'dueno', 'contado', 'banco', 'bancaria', 'tarjeta', 'caja', 'credito', 'debito',
   'actividad', 'proyecto', 'trabajo', 'material', 'automatico', 'movil', 'persona', 'salir', 'social', 'profesional', 'casa', 'mes', 'dia', 'anticipo',
+  // El trato no dice quién: «Doña Mercedes» no es «Doña Carmen».
+  'don', 'dona', 'senor', 'senora', 'sra', 'doctor', 'doctora',
 ]);
 
 /** No distingue un concepto de otro: «pago», «compra». */
