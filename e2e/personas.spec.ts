@@ -99,7 +99,7 @@ test('una cotización se vuelve factura y se anula con su motivo', async ({ page
   await task.getByRole('button', { name: 'Emitir n.º 1' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Cotización n.º 1' })).toBeVisible();
 
-  await page.getByRole('button', { name: 'Facturar esta cotización' }).click();
+  await page.getByRole('main').getByRole('button', { name: 'Facturar', exact: true }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Emitir n.º 1' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Factura n.º 1' })).toBeVisible();
 

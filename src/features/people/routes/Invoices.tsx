@@ -54,22 +54,18 @@ export function Component() {
       { replace: true },
     );
   const withPerson = person === null ? '' : `persona=${person}`;
-  const create = (
-    <SplitButton
-      label={t('invoices.new')} menuLabel={t('invoices.new.more')} icon={FileText} variant="secondary"
-      onClick={() => go(`facturas/nueva${withPerson === '' ? '' : `?${withPerson}`}`)}
-      items={[{ id: 'quote', label: t('invoices.newQuote'), icon: FileText, onSelect: () => go(`facturas/nueva?tipo=cotizacion${withPerson === '' ? '' : `&${withPerson}`}`) }]}
-    >
-      {t('invoices.new')}
-    </SplitButton>
-  );
-  if (q.isError) return <><PageHeader title={t('invoices.title')} /><Banner tone="error" action={<Button onClick={() => void q.refetch()}>{t('contacts.retry')}</Button>}>{t('invoices.error')}</Banner></>;
-  if (q.data === undefined || all.data === undefined) return <><PageHeader title={t('invoices.title')} /><Skeleton rows={6} /></>;
+  const start = (more: string) => go(`facturas/nueva${more === '' && withPerson === '' ? '' : `?${[more, withPerson].filter((x) => x !== '').join('&')}`}`);
+  const quote = { id: 'quote', label: t('invoices.newQuote'), icon: FileText, onSelect: () => start('tipo=cotizacion') };
+  const create = { label: t('invoices.create'), icon: FileText, onSelect: () => start(''), more: [quote], moreLabel: t('invoices.new.more') };
+  const header = <PageHeader title={t('invoices.title')} create={create} />;
+  if (q.isError) return <>{header}<Banner tone="error" action={<Button onClick={() => void q.refetch()}>{t('contacts.retry')}</Button>}>{t('invoices.error')}</Banner></>;
+  if (q.data === undefined || all.data === undefined) return <>{header}<Skeleton rows={6} /></>;
   if (all.data.count === 0 && person === null) {
     return (
       <div className="ppl">
         <PageHeader title={t('invoices.title')} />
-        <EmptyState message={t('invoices.empty')} action={<Button variant="filled" icon={FileText} onClick={() => go('facturas/nueva')}>{t('invoices.first')}</Button>} />
+        {/* Vacío, lo que se crea va en el sitio y no dos veces: sin botón en la cabecera. */}
+        <EmptyState message={t('invoices.empty')} action={<SplitButton variant="filled" icon={FileText} onClick={() => start('')} menuLabel={t('invoices.new.more')} items={[quote]}>{t('invoices.first')}</SplitButton>} />
       </div>
     );
   }
@@ -86,7 +82,7 @@ export function Component() {
   ];
   return (
     <div className="ppl" ref={room}>
-      <PageHeader title={t('invoices.title')} actions={create} />
+      {header}
       <HeroAmount label={t('invoices.pending')} minor={pendingMinor} currency={currency} {...(overdueMinor > 0 ? { meta: t('contacts.overdue', { amount: money(overdueMinor) }) } : {})} />
       <div className="ppl-bar">
         <ButtonGroup
