@@ -27,7 +27,6 @@ export function useDesk(view: StatementView) {
   const pushToast = usePushToast();
   const today = useToday();
   const { id } = view.statement;
-  const api = cuadra.reconciliation;
   const key = queryDefs.statement(ws, id).key;
 
   const account = useAccounts({ includeArchived: true }).data?.find((a) => a.id === view.statement.accountId);
@@ -93,7 +92,7 @@ export function useDesk(view: StatementView) {
   const record = async (lines: readonly StatementLineView[], items: readonly StatementRecordItem[], all = false): Promise<boolean> => {
     let entered = false;
     await run(all ? 'all' : new Set(lines.map((l) => l.id)), async () => {
-      const { value } = await api.record(id, items);
+      const { value } = await cuadra.reconciliation.record(id, items);
       setFailed(new Map(value.failed.map((f) => [f.lineId, errorMessage(new DomainError(f.code, f.details), tGlobal)])));
       if (value.failed.length > 0 && all) pushToast({ message: 'reconciliation.toast.partly', params: { count: value.failed.length }, tone: 'warn' });
       entered = value.done.length > 0;
@@ -101,7 +100,7 @@ export function useDesk(view: StatementView) {
       const solved = new Set(value.done.flatMap((d) => [d.lineId, ...(d.as === 'match' ? (lines.find((l) => l.id === d.lineId)?.proposal as { lineIds?: Id[] } | null)?.lineIds ?? [] : [])]));
       settle(value.summary, (v) => withSolved(v, solved, 'matched'));
       const only = value.done.every((d) => d.as === 'match') ? 'reconciliation.toast.matched' : value.done.some((d) => d.as === 'match') ? 'reconciliation.toast.accepted' : 'reconciliation.toast.recorded';
-      remember(async () => settle((await api.takeBack(id, value.done)).value), { key: only, params: { count: value.done.length } });
+      remember(async () => settle((await cuadra.reconciliation.takeBack(id, value.done)).value), { key: only, params: { count: value.done.length } });
     });
     return entered;
   };
@@ -110,22 +109,22 @@ export function useDesk(view: StatementView) {
     const lineIds = [line.id, ...line.groupLineIds];
     const transactionIds = line.movements.filter((m) => !m.voided).map((m) => m.id);
     return run(new Set(lineIds), async () => {
-      settle((await api.unmatch(id, lineIds)).value);
+      settle((await cuadra.reconciliation.unmatch(id, lineIds)).value);
       // Con el monto cambiado ya no suman lo mismo: no hay pareja a la que volver.
       if (line.state === 'differs') pushToast({ message: 'reconciliation.toast.released', about: id });
-      else remember(async () => settle((await api.match(id, [{ lineIds, transactionIds }])).value), { key: 'reconciliation.toast.released' });
+      else remember(async () => settle((await cuadra.reconciliation.match(id, [{ lineIds, transactionIds }])).value), { key: 'reconciliation.toast.released' });
     });
   };
 
   const setAside = (line: StatementLineView, reason: string): Promise<boolean> =>
     run(new Set([line.id]), async () => {
-      settle((await api.ignore(id, [line.id], reason)).value, (v) => withSolved(v, new Set([line.id]), 'ignored'));
-      remember(async () => settle((await api.unignore(id, [line.id])).value), { key: 'reconciliation.toast.left' });
+      settle((await cuadra.reconciliation.ignore(id, [line.id], reason)).value, (v) => withSolved(v, new Set([line.id]), 'ignored'));
+      remember(async () => settle((await cuadra.reconciliation.unignore(id, [line.id])).value), { key: 'reconciliation.toast.left' });
     });
   const bringBack = (line: StatementLineView): Promise<boolean> =>
     run(new Set([line.id]), async () => {
-      settle((await api.unignore(id, [line.id])).value);
-      remember(async () => settle((await api.ignore(id, [line.id], line.ignoredReason ?? '')).value), { key: 'reconciliation.toast.broughtBack' });
+      settle((await cuadra.reconciliation.unignore(id, [line.id])).value);
+      remember(async () => settle((await cuadra.reconciliation.ignore(id, [line.id], line.ignoredReason ?? '')).value), { key: 'reconciliation.toast.broughtBack' });
     });
 
   /** Marcar no avisa: la casilla y la diferencia ya lo dicen. Se deshace tocándola otra vez, o con `Z`. */
@@ -133,7 +132,7 @@ export function useDesk(view: StatementView) {
     void client.cancelQueries({ queryKey: key });
     setKept((k) => new Set(k).add(movementId));
     patch((v) => withMark(v, movementId, on));
-    settle((await (on ? api.mark(id, [movementId]) : api.unmark(id, [movementId]))).value);
+    settle((await (on ? cuadra.reconciliation.mark(id, [movementId]) : cuadra.reconciliation.unmark(id, [movementId]))).value);
   };
   const mark = async (movementId: Id, on: boolean): Promise<void> => {
     try {
@@ -146,25 +145,25 @@ export function useDesk(view: StatementView) {
   };
   const markEarlier = (): Promise<boolean> =>
     run('all', async () => {
-      const before = new Set((await api.get(id)).marked.map((m) => m.id));
-      const { value } = await api.markBefore(id, view.earlier?.throughDate);
+      const before = new Set((await cuadra.reconciliation.get(id)).marked.map((m) => m.id));
+      const { value } = await cuadra.reconciliation.markBefore(id, view.earlier?.throughDate);
       settle(value);
-      const added = (await api.get(id)).marked.filter((m) => !before.has(m.id)).map((m) => m.id);
-      remember(async () => settle((await api.unmark(id, added)).value), { key: 'reconciliation.toast.marked', params: { count: added.length } });
+      const added = (await cuadra.reconciliation.get(id)).marked.filter((m) => !before.has(m.id)).map((m) => m.id);
+      remember(async () => settle((await cuadra.reconciliation.unmark(id, added)).value), { key: 'reconciliation.toast.marked', params: { count: added.length } });
     });
 
-  const update = (next: Parameters<typeof api.update>[1]): Promise<boolean> =>
+  const update = (next: Parameters<typeof cuadra.reconciliation.update>[1]): Promise<boolean> =>
     run('all', async () => {
       const { openingMinor, closingMinor, throughDate } = view.statement;
-      settle((await api.update(id, next)).value);
-      remember(async () => settle((await api.update(id, { openingMinor, closingMinor, throughDate })).value), { key: 'reconciliation.toast.updated' });
+      settle((await cuadra.reconciliation.update(id, next)).value);
+      remember(async () => settle((await cuadra.reconciliation.update(id, { openingMinor, closingMinor, throughDate })).value), { key: 'reconciliation.toast.updated' });
     });
 
   const finish = (): Promise<boolean> =>
     run('all', async () => {
-      const { value } = await api.finish(id);
+      const { value } = await cuadra.reconciliation.finish(id);
       patch((v) => ({ ...v, statement: value.statement }));
-      const undo: Undo = () => api.reopen(id);
+      const undo: Undo = () => cuadra.reconciliation.reopen(id);
       // Lo celebra la propia pantalla, y además queda cómo volver atrás.
       playMoment(statementDone(id, { name: view.accountName, date: formatShortDate(value.statement.throughDate, today) }));
       done.current = [];
