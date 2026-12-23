@@ -32,7 +32,6 @@ export default {
   'common.theme.dark': 'Oscuro',
   'common.sheet.default': 'Detalle',
   'common.lock.action': 'Bloquear',
-  'common.lock.loading': 'Abriendo la pantalla de bloqueo…',
   'common.more.title': 'Más',
   'common.palette.title': 'Paleta de comandos',
   'common.palette.placeholder': 'Buscar una pantalla, un espacio o una acción',

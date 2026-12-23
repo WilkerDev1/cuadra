@@ -28,7 +28,6 @@ export default {
   'ui.yes': 'Sí',
   'ui.no': 'No',
   'ui.table.asTable': 'Ver como tabla',
-  'ui.table.empty': 'Sin filas',
 
   'ui.kind.income': 'Entrada',
   'ui.kind.expense': 'Salida',
@@ -49,7 +48,6 @@ export default {
   'ui.account.other': 'Otra',
 
   'ui.keypad.amount': 'Monto',
-  'ui.keypad.expression': 'Operación',
   'ui.keypad.hint': 'Escribe el monto con el teclado. Acepta suma, resta y multiplicación.',
   'ui.keypad.zero': 'Escribe un monto',
   'ui.keypad.error.negative': 'El resultado es negativo',

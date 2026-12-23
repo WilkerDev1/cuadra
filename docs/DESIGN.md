@@ -7,7 +7,7 @@ La base es **Material 3 Expressive**: color por papeles, formas grandes, tipogra
 ## 1. Principios
 
 1. **La cifra manda.** Cada pantalla tiene una cifra o una tarea protagonista. Lo demás se subordina.
-2. **Una acción principal por pantalla.** Va en lima. Si la acción principal es «Anotar», ya la pone el marco: no pongas otra.
+2. **Una acción principal por pantalla.** El lima de una página ya es «Anotar», y lo pone el marco: la principal de la página va en bosque (`filled`). En una hoja o un diálogo, la principal va en lima (`primary`).
 3. **El nombre basta.** Título, etiqueta, dato. Sin subtítulos, sin párrafos de ayuda, sin explicar lo que se ve.
 4. **Tono, no cajas.** Los grupos se separan con aire y con el tono de `--card` sobre `--page`. Sin bordes, sin sombras, sin tarjetas dentro de tarjetas.
 5. **Nada desaparece.** Anular tacha; archivar apaga. Siempre queda y siempre se puede deshacer.
@@ -29,7 +29,7 @@ Cada fondo tiene su color de texto: `--c-X` lleva `--c-on-X`, y `--c-X-container
 | Zona secundaria, hoja, menú | `--c-surface-container-low` … `-highest` | igual |
 | Lo elegido | `--c-secondary-container` | `--c-on-secondary-container` |
 | Acción fuerte sin lima, opción activa | `--c-primary` | `--c-on-primary` |
-| Acción principal, resaltador | `--c-highlight` | `--c-on-highlight` |
+| «Anotar», acción principal de una hoja, resaltador | `--c-highlight` | `--c-on-highlight` |
 | Pieza protagonista | `--c-forest` | `--c-on-forest`, `--c-on-forest-variant` |
 | Entró / salió / transferencia | `--c-in-container`, `--c-out-container`, `--c-transfer-container` | su `on-` |
 | Aviso / error | `--c-warn-container`, `--c-error-container` | su `on-` |
@@ -105,8 +105,8 @@ Todo sale de `src/ui`. Si existe aquí, no lo escribas en tu feature. Las propie
 | Movimientos | `MovementRow` dentro de `ListGroup` por día | |
 | Cualquier otra lista | `List` + `ListItem` | Ajustes, cuentas, lotes, resultados. `chevron` si lleva a otra pantalla |
 | Muchas columnas (≥ 1024 px) | `Table` | En estrecho, `List` |
-| Acción principal | `Button variant="primary"` | Una. En formularios, `size="lg"` y a todo el ancho en móvil |
-| Principal cuando «Anotar» está a la vista | `Button variant="filled"` | Así no hay dos limas |
+| Acción principal de una hoja, un diálogo o una pantalla sin marco | `Button variant="primary"` (lima) | Una. En formularios, `size="lg"` y a todo el ancho en móvil |
+| Acción principal de una página | `Button variant="filled"` (bosque) | Una como mucho |
 | Acción normal / de poco peso | `secondary` / `ghost` | |
 | Anular, borrar | `danger`, tras un `Dialog variant="destructive"` | |
 | Acción con variantes (Exportar CSV, XLSX…) | `SplitButton` | |
@@ -242,7 +242,7 @@ Español claro, de tú, para quien no sabe contabilidad.
 ## 9. Prohibido
 
 1. Tarjeta dentro de tarjeta, o una caja alrededor de cada cosa.
-2. Dos botones lima, o lima como texto, borde o adorno.
+2. Otro botón lima en una página, dos en una hoja, o lima como texto, borde o adorno.
 3. Subtítulos, párrafos de introducción y texto que explica la pantalla.
 4. Bordes para separar grupos; franja de color al lado de una tarjeta.
 5. Degradados, brillos, vidrio, sombras en lo que no flota, emojis.
@@ -262,7 +262,7 @@ Español claro, de tú, para quien no sabe contabilidad.
 
 1. Capturas a 360, 390, 820, 1440×900 y 1920, en claro y oscuro. **Míralas.** ¿Qué se ve primero? ¿Es lo que importa?
 2. Tapa los textos secundarios: si se entiende igual, bórralos.
-3. Cuenta los limas: uno, más el resaltador.
+3. Cuenta los limas: «Anotar» y el resaltador en una página; el botón principal en una hoja. Ninguno más.
 4. Montos largos (`−RD$1,002,470.00`), nombres largos, lista vacía, un solo elemento, mil elementos.
 5. Solo con teclado, y con movimiento reducido.
 6. `pnpm lint`, `pnpm test` y las E2E de la pantalla.
