@@ -391,7 +391,7 @@ dialog[open] .ui-toasts { inset-block: calc(4rem + env(safe-area-inset-top)) aut
 }
 .task__gap { flex: 1 1 0; }
 @container task (width >= 60rem) {
-  .task__main--aside { grid-template: auto 1fr / minmax(0, 1fr) 20rem; column-gap: var(--s-8); }
+  .task__main--aside { grid-template: auto 1fr / minmax(0, 1fr) var(--task-aside, 20rem); column-gap: var(--s-8); }
   .task__main--aside .task__aside { grid-area: 1 / 2 / 3 / 3; }
 }
 /* En el teléfono no caben los nombres: la barra, y «Paso 2 de 4» sobre el título. */
