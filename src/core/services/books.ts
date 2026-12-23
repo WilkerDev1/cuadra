@@ -204,7 +204,7 @@ export function createBooksService(deps: CoreDeps, reports: Pick<ReportsService,
   const compareRange = async (tx: SqlExecutor, books: Books, kind: CompareWith | undefined, { from, to, asked }: Counted): Promise<ComparePeriod | null> => {
     if (kind === undefined || from === null) return null;
     // A medias, contra los mismos días de antes; entero, contra otro entero.
-    const range = kind === 'last_year' ? lastYearRange(from, to) : sameDaysBefore({ from, to: asked }, to, (await spaceClock(tx, deps.clock, books.workspace.id)).rules);
+    const range = kind === 'last_year' ? lastYearRange(from, to, to < asked) : sameDaysBefore({ from, to: asked }, to, (await spaceClock(tx, deps.clock, books.workspace.id)).rules);
     return { with: kind, ...range };
   };
   const sumOnce = async (tx: SqlExecutor, books: Books, from: IsoDate | null, to: IsoDate): Promise<Sums> =>
@@ -532,8 +532,9 @@ export function createBooksService(deps: CoreDeps, reports: Pick<ReportsService,
     incomeStatement: (workspaceId, opts = {}) => read(workspaceId, (tx, books) => income(tx, books, rangeOf(books, opts), opts.compare)),
     balanceSheet: (workspaceId, opts = {}) =>
       read(workspaceId, (tx, books) => {
-        const asOf = opts.asOf === undefined ? deps.clock.today() : upToToday(checkDate(opts.asOf, 'asOf'));
-        const compareTo = opts.compareTo === undefined ? null : opts.compareTo === 'last_year' ? lastYearRange(asOf, asOf).to : checkDate(opts.compareTo, 'compareTo');
+        const asked = opts.asOf === undefined ? deps.clock.today() : checkDate(opts.asOf, 'asOf');
+        const asOf = upToToday(asked);
+        const compareTo = opts.compareTo === undefined ? null : opts.compareTo === 'last_year' ? lastYearRange(asOf, asOf, asOf < asked).to : checkDate(opts.compareTo, 'compareTo');
         return balance(tx, books, asOf, compareTo);
       }),
     cashFlow: (workspaceId, opts = {}) =>
@@ -589,7 +590,7 @@ export function createBooksService(deps: CoreDeps, reports: Pick<ReportsService,
         return {
           trialBalance: balanceTrial,
           incomeStatement: await income(tx, books, { ...range, from }, opts.compare),
-          balanceSheet: await balance(tx, books, to, opts.compare === undefined ? null : lastYearRange(to, to).to),
+          balanceSheet: await balance(tx, books, to, opts.compare === undefined ? null : lastYearRange(to, to, to < range.asked).to),
           cashFlow: await cash(tx, books, { ...range, from }, opts.compare),
           journal: { ...headerOf(books), basis: 'accrual', from, to, entries, nextCursor: null },
           ledgers: [...ledgers.values()].map((l) => l.book),
