@@ -1,12 +1,12 @@
 // Números de comprobante fiscal: NCF (serie B, 11 posiciones) y e-NCF (serie E, 13). Forma, tipo y para qué sirve.
 // Cuadra no los emite ni los consulta: la persona pega el que recibió o el que le dio su sistema autorizado.
 //
-// Fuente de los tipos y su uso: guía informativa de NCF e informe técnico de e-CF de la DGII. Lo que esos
-// documentos no afirman queda en 'depends': no se adivina.
+// Fuente de los tipos y su uso: guía informativa de NCF e informe técnico de e-CF de la DGII, y la Norma General
+// 05-2019. Lo que esos documentos no afirman queda en 'depends': no se adivina.
 import { err, ok, type Result } from '../result';
 
-/** yes: sustenta crédito de ITBIS y gasto. no: no lo sustenta. depends: hay que mirarlo con el contador. */
-export type VoucherCredit = 'yes' | 'no' | 'depends';
+/** Para quien recibe el papel. depends: hay que mirarlo con el contador. */
+export type VoucherSupport = 'yes' | 'no' | 'depends';
 
 export interface VoucherType {
   /** '01', '31'… Su nombre está en i18n: `fiscal.voucher.<code>`. */
@@ -16,30 +16,32 @@ export interface VoucherType {
   twin: string | null;
   /** Quién lo emite: quien vende o, en compras a informales, gastos menores y pagos al exterior, quien paga. */
   issuer: 'seller' | 'buyer';
-  /** Para quien compra. */
-  credit: VoucherCredit;
+  /** ¿Sustenta el ITBIS que adelantó quien compra? */
+  credit: VoucherSupport;
+  /** ¿Sustenta el costo o el gasto? */
+  expense: VoucherSupport;
   /** Nota de débito o de crédito: cambia otro comprobante. */
   modifies: boolean;
 }
 
-type Row = [b: string, e: string | null, issuer: VoucherType['issuer'], credit: VoucherCredit, modifies?: true];
+type Row = [b: string, e: string | null, issuer: VoucherType['issuer'], credit: VoucherSupport, expense: VoucherSupport, modifies?: true];
 const ROWS: Row[] = [
-  ['01', '31', 'seller', 'yes'], // crédito fiscal
-  ['02', '32', 'seller', 'no'], // consumo
-  ['03', '33', 'seller', 'depends', true], // nota de débito
-  ['04', '34', 'seller', 'depends', true], // nota de crédito
-  ['11', '41', 'buyer', 'depends'], // compras a quien no tiene comprobantes
-  ['12', null, 'seller', 'no'], // registro único de ingresos: resumen de ventas a consumidores
-  ['13', '43', 'buyer', 'depends'], // gastos menores
-  ['14', '44', 'seller', 'no'], // regímenes especiales: la venta va sin ITBIS
-  ['15', '45', 'seller', 'depends'], // gubernamental
-  ['16', '46', 'seller', 'depends'], // exportaciones
-  ['17', '47', 'buyer', 'depends'], // pagos al exterior
+  ['01', '31', 'seller', 'yes', 'yes'], // crédito fiscal
+  ['02', '32', 'seller', 'no', 'no'], // consumo
+  ['03', '33', 'seller', 'depends', 'depends', true], // nota de débito: ajusta a otro
+  ['04', '34', 'seller', 'depends', 'depends', true], // nota de crédito: ajusta a otro
+  ['11', '41', 'buyer', 'depends', 'yes'], // compras a quien no está registrado; se retiene todo el ITBIS
+  ['12', null, 'seller', 'no', 'no'], // registro único de ingresos: resumen del día, no se entrega
+  ['13', '43', 'buyer', 'no', 'yes'], // gastos menores del personal
+  ['14', '44', 'seller', 'no', 'yes'], // regímenes especiales: la venta va sin ITBIS
+  ['15', '45', 'seller', 'depends', 'depends'], // gubernamental: lo recibe el Estado
+  ['16', '46', 'seller', 'no', 'depends'], // exportaciones
+  ['17', '47', 'buyer', 'no', 'yes'], // pagos al exterior: sin ITBIS
 ];
 
 export const VOUCHER_TYPES: ReadonlyMap<string, VoucherType> = new Map(
-  ROWS.flatMap(([b, e, issuer, credit, modifies = false]) => {
-    const common = { issuer, credit, modifies };
+  ROWS.flatMap(([b, e, issuer, credit, expense, modifies = false]) => {
+    const common = { issuer, credit, expense, modifies };
     const list: Array<[string, VoucherType]> = [[b, { code: b, series: 'B', twin: e, ...common }]];
     if (e !== null) list.push([e, { code: e, series: 'E', twin: b, ...common }]);
     return list;
@@ -54,7 +56,8 @@ export interface Voucher {
   type: VoucherType;
   sequence: number;
 }
-export type VoucherProblem = 'empty' | 'series' | 'type' | 'characters' | 'length' | 'sequence';
+/** old: series de 19 posiciones, anteriores a mayo de 2018. */
+export type VoucherProblem = 'empty' | 'series' | 'type' | 'characters' | 'length' | 'sequence' | 'old';
 export interface VoucherError {
   reason: VoucherProblem;
   /** Lo que probablemente quiso escribir. Se propone; nunca se cambia sin decirlo. */
@@ -72,8 +75,10 @@ export function parseVoucher(text: string): Result<Voucher, VoucherError> {
     .normalize('NFKC')
     .toUpperCase()
     .trim()
-    .replace(/^(?:E-?\s?)?(?:NCF|CF)\s*(?:N[.º°O]*)?\s*[:#]?\s*/, '');
+    .replace(/^(?:E-?\s?)?(?:NCF|CF)\s*(?:N[.º°O]*)?\s*[:#]?\s*/, '')
+    .replace(/^0+(?=[BE])/, ''); // las impresoras fiscales rellenan con ceros por delante
   if (raw === '') return fail('empty');
+  if (/^[AP]\d{18}$/.test(raw.replace(/[\s.\-_]/g, ''))) return fail('old');
   const series = raw[0];
   if (series !== 'B' && series !== 'E') return fail('series');
   // Una O por un cero es la errata más común: se propone corregida.

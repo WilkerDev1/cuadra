@@ -82,6 +82,7 @@ describe('Comprobantes', () => {
       ['e-NCF E310000000045', 'E310000000045'],
       ['E31-0000000045', 'E310000000045'],
       ['e-CF: e32.45', 'E320000000045'],
+      ['00000000B0100000123', 'B0100000123'], // recibo de impresora fiscal
     ] as const) {
       const r = parseVoucher(text);
       expect(r.ok ? r.value.value : r.error, text).toBe(value);
@@ -103,6 +104,7 @@ describe('Comprobantes', () => {
     ['B010000012345', 'length'],
     ['B01', 'length'],
     ['B01X', 'characters'],
+    ['A010010010100000001', 'old'],
   ] as const)('rechaza «%s» por %s', (text, reason) => {
     const r = parseVoucher(text);
     expect(r.ok ? null : r.error.reason).toBe(reason);
@@ -115,7 +117,8 @@ describe('Comprobantes', () => {
       expect(other).toEqual({ ...t, code: t.twin, series: t.series === 'B' ? 'E' : 'B', twin: t.code });
     }
     expect(VOUCHER_TYPES.get('01')?.credit).toBe('yes');
-    expect(VOUCHER_TYPES.get('32')?.credit).toBe('no');
+    expect(VOUCHER_TYPES.get('32')).toMatchObject({ credit: 'no', expense: 'no' });
+    expect(VOUCHER_TYPES.get('43')).toMatchObject({ credit: 'no', expense: 'yes', issuer: 'buyer' });
   });
 
   it('distingue un NCF de una referencia cualquiera', () => {
