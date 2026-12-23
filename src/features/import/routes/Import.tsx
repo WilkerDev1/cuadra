@@ -2,6 +2,7 @@
 // entiende y se enseña como quedará; solo se pregunta lo dudoso, y al final hay un «Deshacer» para todo.
 import { Columns3 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router';
 import { useCuadra } from '../../../app/data/CuadraProvider';
 import { errorMessage } from '../../../app/data/errorMessage';
 import { useAccounts, useFields, usePushToast, useWorkspace, useWorkspaceId } from '../../../app/data/hooks';
@@ -68,7 +69,9 @@ function Bring({ accounts, fields, currency }: { accounts: readonly AccountWithB
   const [book, setBook] = useState<{ file: File; review: boolean } | null>(null);
   /** Lo que está abierto en «Revisar», se haya podido leer ya o falten columnas. */
   const [open, setOpen] = useState<Open | null>(null);
-  const [accountId, setAccountId] = useState<Id>(accounts[0]!.id);
+  // `?cuenta=`: se vino desde esa cuenta a traer su archivo.
+  const [params] = useSearchParams();
+  const [accountId, setAccountId] = useState<Id>(() => (accounts.find((a) => a.id === params.get('cuenta')) ?? accounts[0]!).id);
   const [columnsOpen, setColumnsOpen] = useState(false);
   const [showing, setShowing] = useState<Showing>('all');
   const [openRow, setOpenRow] = useState<number | null>(null);

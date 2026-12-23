@@ -32,9 +32,8 @@ describe('cada asunto, en una línea que se lee y se abre', () => {
     const account = { type: 'account', id: 'a' } as const;
     const cases = [
       [item('cash_uncounted', { ref: account, facts: { name: 'Caja' } }), '/e/w/cuentas/a/contar'],
-      [item('account_unreconciled', { ref: account, facts: { name: 'Banco' } }), '/e/w/cuentas/a'],
-      // Sin pantalla de conciliación, la que quedó a medias abre su cuenta.
-      [item('statement_open', { ref: { type: 'statement', id: 's' }, facts: { name: 'Banco', accountId: 'a', since: '2026-12-13' } }), '/e/w/cuentas/a'],
+      [item('account_unreconciled', { ref: account, facts: { name: 'Banco' } }), '/e/w/cuentas/a/conciliar'],
+      [item('statement_open', { ref: { type: 'statement', id: 's' }, facts: { name: 'Banco', accountId: 'a', since: '2026-12-13' } }), '/e/w/conciliaciones/s'],
       [item('card_due', { destination: 'upcoming', ref: account, date: TODAY, facts: { name: 'Visa' } }), '/e/w/cuentas/a'],
       [item('goal_over_balance', { destination: 'upcoming', ref: account, facts: { name: 'Caja' } }), '/e/w/por-venir/apartados'],
       [item('invoice_overdue', { destination: 'people', date: TODAY, ref: { type: 'invoice', id: 'i' }, facts: { name: 'Ana', number: 12 } }), '/e/w/facturas/i'],
