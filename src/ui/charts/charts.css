@@ -64,7 +64,6 @@
 .ui-proj__plot { position: relative; inline-size: 100%; touch-action: pan-y; cursor: crosshair; border-radius: var(--shape-sm); }
 .ui-proj__plot:focus-visible { outline-offset: 4px; }
 .ui-proj__plot svg { display: block; overflow: visible; }
-.ui-proj__guide { stroke: var(--c-outline-variant); stroke-width: 1; }
 .ui-proj__zero { stroke: var(--c-outline); stroke-width: 1; }
 .ui-proj__area { fill: var(--c-primary); opacity: 0.1; }
 .ui-proj__under { fill: var(--c-out-container); opacity: 0.55; }

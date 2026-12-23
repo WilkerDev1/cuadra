@@ -1,5 +1,5 @@
 // Bienvenida, datos de ejemplo y espacios nuevos desde plantilla.
-import { expect, go, loadDemo, minorOf, test } from './fixtures';
+import { expect, go, loadDemo, minorOf, test, wsFromUrl } from './fixtures';
 
 test('bienvenida → datos de ejemplo → inicio con cifras', async ({ page }) => {
   await page.goto('/');
@@ -58,4 +58,9 @@ test('saltar las preguntas también abre un espacio', async ({ page }) => {
   await page.getByRole('button', { name: 'Saltar' }).click();
   await page.waitForURL(/#\/e\/[^/]+$/, { timeout: 30_000 });
   await expect(page.getByRole('region', { name: 'Para empezar' })).toBeVisible();
+
+  // Sin ningún fijo, a las suscripciones se llega igual.
+  await go(page, `/e/${wsFromUrl(page)}/por-venir/fijos`);
+  await page.getByRole('main').getByRole('link', { name: 'Suscripciones' }).click();
+  await expect(page).toHaveURL(/\/por-venir\/suscripciones$/);
 });

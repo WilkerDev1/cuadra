@@ -11,7 +11,7 @@ import { useBreakpoint, type Breakpoint } from '../state/breakpoint';
 import { useUiStore } from '../state/uiStore';
 import { Anotar } from './Anotar';
 import { NavBar } from './NavBar';
-import { locate, tabsOf } from './navigation';
+import { locate, tabFor, tabsOf } from './navigation';
 import { PageAt } from './PageAt';
 import { Rail } from './Rail';
 import { RouteSheet } from './RouteSheet';
@@ -99,7 +99,7 @@ export function AppShell({ routes }: { routes: RouteObject[] }) {
         <main id="main" ref={main} className="shell-main" data-sections={place?.section != null && tabs.length > 0 ? '' : undefined}>
           <ShellBanners />
           {destination !== undefined && place?.section != null && tabs.length > 0 ? (
-            <SectionTabs destination={destination} sections={tabs} current={place.section} wsId={wsId} {...(bar ? {} : { actions: setSlot })} />
+            <SectionTabs destination={destination} sections={tabs} current={tabFor(tabs, place.section)} wsId={wsId} {...(bar ? {} : { actions: setSlot })} />
           ) : null}
           {bar ? null : <div ref={setCorner} className="shell-create" />}
           <PageActionsSlot value={actionsSlot}>

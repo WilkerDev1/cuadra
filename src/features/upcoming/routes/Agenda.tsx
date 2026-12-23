@@ -11,7 +11,7 @@ import { atLeast, useBreakpoint } from '../../../app/state/breakpoint';
 import { useListKeys } from '../../../app/state/useListKeys';
 import type { ForecastView, IsoDate, PaydayView } from '../../../core';
 import { useT } from '../../../i18n';
-import { Banner, Button, EmptyState, HeroAmount, List, ListGroup, PageHeader, Skeleton } from '../../../ui';
+import { AmountText, Banner, Button, EmptyState, HeroAmount, List, ListGroup, PageHeader, Skeleton } from '../../../ui';
 import { bulkOf, groupAgenda, refKey, splitDay, type AgendaGroup } from '../logic/agenda';
 import { newFixedPath } from '../logic/form';
 import { AgendaRow } from '../components/AgendaRow';
@@ -47,19 +47,19 @@ export function Component() {
   const failed = payday.isError ? payday : forecast.isError ? forecast : fixed.isError ? fixed : null;
   if (failed !== null)
     return (
-      <>
+      <div className="up">
         {header}
         <Banner tone="error" action={<Button onClick={() => void failed.refetch()}>{t('upcoming.retry')}</Button>}>
           {t('upcoming.error')}
         </Banner>
-      </>
+      </div>
     );
   if (payday.data === undefined || forecast.data === undefined || fixed.data === undefined)
     return (
-      <>
+      <div className="up">
         {header}
         <Skeleton rows={7} />
-      </>
+      </div>
     );
 
   const items = forecast.data.items;
@@ -154,7 +154,7 @@ function Groups({ groups, payday, day }: { groups: readonly AgendaGroup[]; payda
                   })}
             >
               {g.items.map((i) => (
-                <AgendaRow key={i.key} item={i} dated={g.id !== 'today'} selected={i.date === day} noted={i.scheduleId === null ? undefined : seen.get(refKey({ scheduleId: i.scheduleId, dueDate: i.dueDate }))} />
+                <AgendaRow key={i.key} item={i} dated={g.id !== 'today'} answers={g.id !== 'after'} selected={i.date === day} noted={i.scheduleId === null ? undefined : seen.get(refKey({ scheduleId: i.scheduleId, dueDate: i.dueDate }))} />
               ))}
             </ListGroup>
           );
@@ -167,6 +167,7 @@ function Groups({ groups, payday, day }: { groups: readonly AgendaGroup[]; payda
 function Side({ view, day, onDay }: { view: ForecastView; day: IsoDate | null; onDay: (d: IsoDate | null) => void }) {
   const t = useT();
   const ws = useWorkspaceId();
+  const currency = useCurrency();
   const low = useLowWords()(view);
   return (
     <aside className="up-side" aria-labelledby="up-side">
@@ -176,8 +177,12 @@ function Side({ view, day, onDay }: { view: ForecastView; day: IsoDate | null; o
           <ChevronRight aria-hidden="true" />
         </Link>
       </h2>
+      <p>
+        <span className="t-body-sm">{low.label}</span>
+        <AmountText minor={view.lowest.balanceMinor} currency={currency} size="m" neutral />
+        {low.warn === null ? null : <span className="up-warn">{low.warn}</span>}
+      </p>
       <Balance view={view} selected={day} onSelect={onDay} height={220} />
-      {low.warn === null ? null : <p className="up-warn">{low.warn}</p>}
     </aside>
   );
 }

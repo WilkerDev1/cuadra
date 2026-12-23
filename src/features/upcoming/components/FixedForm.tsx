@@ -7,9 +7,9 @@ import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { useModule } from '../../../app/registry/hooks';
 import { useSheet } from '../../../app/registry/sheet';
 import { useToday } from '../../../app/state/day';
-import { COMMON_SERVICES, isOpenAccount, nextOccurrence, type FieldValue, type Id, type Minor, type ScheduleKind, type ScheduleRule, type ScheduleView } from '../../../core';
+import { COMMON_SERVICES, isOpenAccount, nextOccurrence, type AccountWithBalance, type FieldValue, type Id, type Minor, type ScheduleKind, type ScheduleRule, type ScheduleView } from '../../../core';
 import { useT } from '../../../i18n';
-import { Button, ButtonGroup, Chip, DateField, Disclosure, Field, FieldInput, Input, Select, SheetSave, Switch, Textarea } from '../../../ui';
+import { Button, ButtonGroup, Chip, DateField, Disclosure, Field, FieldInput, Input, Select, SheetSave, Skeleton, Switch, Textarea } from '../../../ui';
 import { COMMON, fixedErrors, type FixedDraft, type FixedError } from '../logic/form';
 import { ruleErrors, ruleOf, type RuleDraft } from '../logic/rule';
 import { RuleEditor } from './RuleEditor';
@@ -26,7 +26,15 @@ export interface FixedFormProps {
   onSave: (draft: FixedDraft, minor: Minor) => void;
 }
 
-export function FixedForm({ initial, original, saving, onSave }: FixedFormProps) {
+/** Espera a las cuentas: sin la de siempre puesta, un Enter rápido daba el formulario por incompleto. */
+export function FixedForm(props: FixedFormProps) {
+  const accounts = useAccounts({ includeArchived: true });
+  const recent = useCuadraQuery(queryDefs.captureDefaults(useWorkspaceId()));
+  if (accounts.isPending || recent.isPending) return <Skeleton rows={7} />;
+  return <Filled {...props} accounts={accounts.data ?? []} recent={recent.data?.accountIds ?? []} />;
+}
+
+function Filled({ initial, original, saving, onSave, accounts, recent }: FixedFormProps & { accounts: readonly AccountWithBalance[]; recent: readonly (Id | null)[] }) {
   const t = useT();
   const ws = useWorkspaceId();
   const today = useToday();
@@ -34,8 +42,6 @@ export function FixedForm({ initial, original, saving, onSave }: FixedFormProps)
   const words = useWords();
   const amount = useAmountField();
   const canSubscribe = useModule('subscriptions') && original === undefined;
-  const accounts = useAccounts({ includeArchived: true }).data ?? [];
-  const recent = useCuadraQuery(queryDefs.captureDefaults(ws)).data;
   const [d, setDraft] = useState(initial);
   const [tried, setTried] = useState(false);
   const schema = useFormSchema(d.kind === 'transfer' ? 'expense' : d.kind);
@@ -43,7 +49,7 @@ export function FixedForm({ initial, original, saving, onSave }: FixedFormProps)
 
   // Casi toda suscripción va a la tarjeta; lo demás, a la cuenta con la que se anotó lo último.
   const open = accounts.filter(isOpenAccount);
-  const usual = [d.subscription ? open.find((a) => a.type === 'card')?.id : undefined, ...(recent?.accountIds ?? [])].find((id) => open.some((a) => a.id === id)) ?? open[0]?.id ?? null;
+  const usual = [d.subscription ? open.find((a) => a.type === 'card')?.id : undefined, ...recent].find((id) => open.some((a) => a.id === id)) ?? open[0]?.id ?? null;
   const draft: FixedDraft = { ...d, accountId: d.accountId ?? usual };
   const minor = amount.read(draft.amount);
   const errors = new Set<FixedError>(tried ? fixedErrors(draft, minor, today) : []);
@@ -87,7 +93,7 @@ export function FixedForm({ initial, original, saving, onSave }: FixedFormProps)
         <Input value={draft.name} onChange={(e) => set({ name: e.currentTarget.value })} maxLength={MAX_NAME} autoComplete="off" enterKeyHint="next" />
       </Field>
       {names.length === 0 ? null : (
-        <div className="up-chips up-chips--near">
+        <div className="up-chips">
           {names.map((name) => (
             <Chip key={name} onClick={() => set({ name })}>
               {name}

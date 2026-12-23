@@ -911,7 +911,7 @@ button.ui-chip:active:not(:disabled) { border-radius: var(--shape-xs); }
   .ui-table td.is-grow { display: block; max-inline-size: none; inline-size: auto; font: var(--type-body-lg-em); }
   .ui-table td:not(.is-grow)::before { content: attr(data-label); color: var(--c-on-surface-variant); font: var(--type-body-sm); }
   .ui-table td.is-grow::before { content: none; }
-  .ui-table .is-hide-stacked { display: none; }
+  .ui-table :is(td, tfoot td:first-child).is-hide-stacked { display: none; }
   .ui-table tr[aria-selected="true"] { background: var(--c-secondary-container); }
   .ui-table tr[aria-selected="true"] td { background: none; }
   .ui-table tfoot tr { border-block-end: 0; }

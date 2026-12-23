@@ -1,20 +1,20 @@
 // Por venir → Apartados: lo que está guardado para algo, y cuánto le falta a cada cosa.
-import { ChevronRight } from 'lucide-react';
+import { ChevronRight, Plus } from 'lucide-react';
 import { Link } from 'react-router';
 import { useCurrency, useWorkspaceId } from '../../../app/data/hooks';
 import { queryDefs } from '../../../app/data/queryDefs';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { hrefFor, hrefOf } from '../../../app/registry/links';
 import { useGo } from '../../../app/registry/navigation';
-import type { GoalView } from '../../../core';
 import { useT } from '../../../i18n';
-import { AmountText, Banner, Button, Chip, EmptyState, HeroAmount, List, ListItem, PageHeader, Skeleton } from '../../../ui';
+import { AmountText, Banner, Button, HeroAmount, List, ListItem, PageHeader, Skeleton } from '../../../ui';
 import { ArrivalLine } from '../components/ArrivalLine';
-import { GoalLine } from '../components/goals';
+import { GoalCard } from '../components/goals';
+import { GoalMark, goalIcon } from '../components/looks';
+import { FEW, MORE, Starts } from '../components/Starts';
 import { useWords } from '../components/words';
+import { GOAL_STARTS, goalTint, startsLeft, type GoalKind } from '../logic/goalLook';
 import '../upcoming.css';
-
-const COMMON = ['emergency', 'christmas', 'trip', 'school', 'home'] as const;
 
 export function Component() {
   const t = useT();
@@ -30,29 +30,17 @@ export function Component() {
       create={{ label: t('upcoming.goal.new'), onSelect: () => go(fresh) }}
     />
   );
-  if (q.isError) return <>{header}<Banner tone="error" action={<Button onClick={() => void q.refetch()}>{t('upcoming.retry')}</Button>}>{t('upcoming.error')}</Banner></>;
-  if (q.data === undefined) return <>{header}<Skeleton rows={6} /></>;
+  if (q.isError) return <div className="up">{header}<Banner tone="error" action={<Button onClick={() => void q.refetch()}>{t('upcoming.retry')}</Button>}>{t('upcoming.error')}</Banner></div>;
+  if (q.data === undefined) return <div className="up">{header}<Skeleton rows={6} /></div>;
   const { savedMinor, availableMinor, open, closed } = q.data;
-  const row = (g: GoalView) => {
-    const to = hrefFor({ type: 'goal', id: g.id }, ws);
-    return (
-      <ListItem
-        key={g.id}
-        className="up-goal"
-        title={g.name}
-        meta={<GoalLine g={g} />}
-        muted={g.state === 'closed'}
-        trailing={<AmountText minor={g.savedMinor} currency={currency} neutral />}
-        {...(g.targetMinor === null ? {} : { trailingMeta: t('upcoming.goal.of', { amount: words.money(g.targetMinor) }) })}
-        href={hrefOf(to)}
-        onOpen={() => go(to)}
-        {...(g.state === 'closed' ? {} : { control: <Button size="sm" variant="secondary" onClick={() => go(`${to}?mover=apartar`)} aria-label={t('upcoming.goal.putIn', { name: g.name })}>{t('upcoming.goal.put')}</Button> })}
-      />
-    );
+  const start = (kind: GoalKind) => {
+    const name = t(`upcoming.goal.common.${kind}`);
+    return { id: kind, label: name, icon: goalIcon(name), tint: goalTint({ name, color: null }), to: `${fresh}?cual=${encodeURIComponent(name)}` };
   };
   return (
     <div className="up">
-      {header}
+      {/* Sin ninguno, se crea desde las sugerencias. */}
+      {open.length === 0 ? <PageHeader title={t('upcoming.goals')} /> : header}
       {open.length === 0 ? null : (
         <HeroAmount
           label={t('upcoming.goal.saved')}
@@ -67,23 +55,21 @@ export function Component() {
         />
       )}
       <ArrivalLine />
-      {open.length > 0 ? <List label={t('upcoming.goals')}>{open.map(row)}</List> : (
-        <EmptyState
-          message={t('upcoming.goal.empty')}
-          action={
-            <span className="up-chips">
-              {COMMON.map((c) => {
-                const name = t(`upcoming.goal.common.${c}`);
-                return <Chip key={c} onClick={() => go(`${fresh}?cual=${encodeURIComponent(name)}`)}>{name}</Chip>;
-              })}
-            </span>
-          }
-        />
+      {open.length === 0 ? (
+        <Starts ask={t('upcoming.goal.empty')} items={[...GOAL_STARTS.map(start), { id: 'other', label: t('upcoming.goal.common.other'), icon: Plus, tint: 8, to: fresh }]} />
+      ) : (
+        <ul className="up-goals" aria-label={t('upcoming.goals')}>{open.map((g) => <GoalCard key={g.id} g={g} />)}</ul>
       )}
+      {open.length === 0 || open.length > FEW ? null : <Starts more ask={t('upcoming.goal.more')} items={startsLeft(open.map((g) => g.name), MORE).map(start)} />}
       {closed.length === 0 ? null : (
         <section className="up-part" aria-labelledby="up-closed">
           <h2 id="up-closed" className="t-title-lg">{t('upcoming.goal.closedOnes')}</h2>
-          <List label={t('upcoming.goal.closedOnes')}>{closed.map(row)}</List>
+          <List label={t('upcoming.goal.closedOnes')}>
+            {closed.map((g) => {
+              const to = hrefFor({ type: 'goal', id: g.id }, ws);
+              return <ListItem key={g.id} className="up-row" lead={<GoalMark goal={g} />} title={g.name} muted trailing={<AmountText minor={g.savedMinor} currency={currency} neutral />} href={hrefOf(to)} onOpen={() => go(to)} />;
+            })}
+          </List>
         </section>
       )}
     </div>

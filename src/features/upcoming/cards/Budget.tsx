@@ -23,7 +23,7 @@ export function Component() {
     <Card id="budget" titleKey="upcoming.budget" to="por-venir/presupuesto">
       {byNeed(b.out.rows).slice(0, SHOWN).map((r) => {
         const to = movementsHref(ws, spentFilter(b, r.optionId, rules));
-        return <ListItem key={r.optionId} title={r.label} meta={<BudgetLine r={r} />} trailing={<AmountText minor={r.usedMinor} currency={currency} neutral />} href={hrefOf(to)} onOpen={() => go(to)} />;
+        return <ListItem key={r.optionId} className="up-under up-row" title={r.label} trailing={<AmountText minor={r.usedMinor} currency={currency} neutral />} href={hrefOf(to)} onOpen={() => go(to)} control={<BudgetLine r={r} />} />;
       })}
     </Card>
   );

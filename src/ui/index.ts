@@ -39,6 +39,8 @@ export { normalizeForSearch } from './primitives/text';
 export type { ComboboxProps, ComboOption } from './primitives/Combobox';
 export type { FieldProps, InputProps, TextareaProps, SelectProps, SelectOption, DateFieldProps } from './primitives/Form';
 export { ChoiceTiles } from './primitives/ChoiceTiles';
+export { StartTiles, TintMark, tintVars } from './primitives/StartTiles';
+export type { StartTile, StartTilesProps, Tint, TintMarkProps } from './primitives/StartTiles';
 export type { ChoiceTilesProps, TileOption } from './primitives/ChoiceTiles';
 
 // Encima de la pantalla
