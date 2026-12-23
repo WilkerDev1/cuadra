@@ -177,6 +177,12 @@ describe('diario y mayor', () => {
     const row = t.rows.find((r) => r.name === 'Caja')!;
     expect(row).toMatchObject({ openingDebitMinor: 3_000, debitMinor: 6_400, creditMinor: 2_000, closingDebitMinor: 7_400, closingCreditMinor: 0 });
     expect(t.totals.openingDebitMinor).toBe(t.totals.openingCreditMinor);
+    // Los subtotales por clase van en el orden de los códigos y suman el total.
+    expect(t.classes.map((c) => c.class)).toEqual(['asset', 'liability', 'equity', 'income', 'cost', 'expense']);
+    for (const key of Object.keys(t.totals) as Array<keyof typeof t.totals>) {
+      expect(t.classes.reduce((s, c) => s + c[key], 0), key).toBe(t.totals[key]);
+      expect(t.classes[0]![key]).toBe(t.rows.filter((r) => r.class === 'asset').reduce((s, r) => s + r[key], 0));
+    }
     expect(t.totals.closingDebitMinor).toBe(t.totals.closingCreditMinor);
     const { lines, ...rest } = await openLedger(row.open);
     expect(rest).toMatchObject({ openingMinor: 3_000, closingMinor: 7_400 });

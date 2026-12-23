@@ -19,6 +19,7 @@ import type {
   FigureSection,
   TrialBalance,
   TrialRow,
+  TrialSums,
 } from './types';
 
 export const refOf = (a: BookAccount): AccountRef => ({ accountId: a.id, code: a.code, name: a.name });
@@ -60,13 +61,17 @@ export function trialBalance(chart: Chart, header: Header, range: { from: IsoDat
       open: { type: 'ledger', accountIds: [a.id], from: range.from, to: range.to },
     });
   }
-  const total = (k: 'openingDebitMinor' | 'openingCreditMinor' | 'debitMinor' | 'creditMinor' | 'closingDebitMinor' | 'closingCreditMinor') => sumOf(rows.map((r) => r[k]));
-  const totals = {
-    openingDebitMinor: total('openingDebitMinor'), openingCreditMinor: total('openingCreditMinor'), debitMinor: total('debitMinor'),
-    creditMinor: total('creditMinor'), closingDebitMinor: total('closingDebitMinor'), closingCreditMinor: total('closingCreditMinor'),
+  const add = (list: readonly TrialRow[]): TrialSums => {
+    const total = (k: keyof TrialSums) => sumOf(list.map((r) => r[k]));
+    return {
+      openingDebitMinor: total('openingDebitMinor'), openingCreditMinor: total('openingCreditMinor'), debitMinor: total('debitMinor'),
+      creditMinor: total('creditMinor'), closingDebitMinor: total('closingDebitMinor'), closingCreditMinor: total('closingCreditMinor'),
+    };
   };
+  const totals = add(rows);
+  const classes = [...new Set(rows.map((r) => r.class))].map((cls) => ({ class: cls, ...add(rows.filter((r) => r.class === cls)) }));
   return {
-    ...header, basis: 'accrual', from: range.from, to: range.to, rows, totals,
+    ...header, basis: 'accrual', from: range.from, to: range.to, rows, classes, totals,
     balanced: totals.openingDebitMinor === totals.openingCreditMinor && totals.debitMinor === totals.creditMinor && totals.closingDebitMinor === totals.closingCreditMinor,
   };
 }

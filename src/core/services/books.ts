@@ -83,8 +83,8 @@ export interface BooksService {
   fiscalYear(workspaceId: Id, date?: IsoDate): Promise<{ startMonth: number; current: FiscalYear; previous: FiscalYear }>;
   /** Todo lo anterior de una vez, leído del mismo instante. Para exportar (core/export/books.ts). */
   pack(workspaceId: Id, opts?: { from?: IsoDate; to?: IsoDate; compare?: CompareWith }): Promise<BooksPack>;
-  /** Código de verificación para imprimir o entregar un paquete. El mismo paquete sin cambios da el mismo código. */
-  issueCode(workspaceId: Id, pack: BooksPack, title: string): Promise<{ code: string; display: string }>;
+  /** Código de verificación de los libros de unas fechas: basta su balanza. Los mismos libros sin cambios dan el mismo código. */
+  issueCode(workspaceId: Id, of: Pick<BooksPack, 'trialBalance'>, title: string): Promise<{ code: string; display: string }>;
   check(workspaceId: Id, opts?: { asOf?: IsoDate }): Promise<BooksCheck>;
 
   // ── Asientos de ajuste ──
@@ -568,8 +568,7 @@ export function createBooksService(deps: CoreDeps, reports: Pick<ReportsService,
         };
       }),
 
-    async issueCode(workspaceId, pack, title) {
-      const { from: start, to, rows } = pack.trialBalance;
+    async issueCode(workspaceId, { trialBalance: { from: start, to, rows } }, title) {
       const from = start ?? FIRST_DAY;
       const recipe = reports.preset('summary', { from, to });
       const { totals, statement } = await reports.build(workspaceId, recipe);

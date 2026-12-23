@@ -140,9 +140,13 @@ export interface TrialRow extends AccountRef {
   closingCreditMinor: Minor;
   open: BookOpen;
 }
+/** Las tres parejas de debe y haber. */
+export type TrialSums = Omit<TrialRow, keyof AccountRef | 'class' | 'open'>;
 export interface TrialBalance extends BookHeader {
   rows: TrialRow[];
-  totals: Omit<TrialRow, keyof AccountRef | 'class' | 'open'>;
+  /** El subtotal de cada clase que tiene cuentas, en su orden. */
+  classes: Array<TrialSums & { class: LedgerClass }>;
+  totals: TrialSums;
   /** Debe = haber en las tres parejas. Siempre, salvo un fallo del programa o un libro alterado por fuera. */
   balanced: boolean;
 }
