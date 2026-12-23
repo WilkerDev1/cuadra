@@ -29,6 +29,15 @@ export function htmlAttrs(attrs: Record<string, string | boolean | undefined>): 
 
 const hasWindow = typeof window !== 'undefined';
 
+/**
+ * El foco al abrir una hoja o un panel: el campo por el que se empieza (`autoFocus`) o, si no hay, el título, para que
+ * se oiga dónde se está. Lo que ya tomó el foco dentro se lo queda: quien ya estaba escribiendo no lo pierde.
+ */
+export function enterFocus(body: Element | null | undefined, title: HTMLElement | null | undefined): void {
+  if (body?.contains(document.activeElement) === true) return;
+  (body?.querySelector<HTMLElement>('[data-autofocus]') ?? title)?.focus({ preventScroll: true });
+}
+
 export const supports = {
   closedBy: () => hasWindow && 'closedBy' in HTMLDialogElement.prototype,
   anchor: () => hasWindow && typeof CSS !== 'undefined' && CSS.supports('anchor-name: --a'),
