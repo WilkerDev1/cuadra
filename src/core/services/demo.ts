@@ -15,19 +15,20 @@
 // eventos de cambio se acumulan y salen UNO por espacio al terminar (la UI no recalcula a cada bloque);
 // el progreso se informa con onProgress. Si algo falla, el espacio se borra entero (workspaces.purge).
 import { addDays, FixedClock } from '../dates';
-import { countPlanTransactions, recordedOn, type DemoItem, type DemoPlan, type DemoProfileId, type DemoValue, type DemoValues } from '../demo/plan';
+import { countPlanTransactions, recordedOn, type DemoItem, type DemoPlan, type DemoProfileId, type DemoValue } from '../demo/plan';
 import { DEMO_PROFILES, isDemoProfileId, type DemoProfile } from '../demo/profiles';
 import { DomainError } from '../errors';
 import type { ChangeListener, EventBus, TableName } from '../events';
 import { Money } from '../money';
 import type { Clock } from '../ports';
-import { resolveTemplateRecipe, type TemplateKeyMap } from '../recipes';
-import type { Field, FieldType, FieldValue, FieldValues, Id, IsoDate, Mutation, Warning, Workspace } from '../types';
+import { resolveTemplateRecipe } from '../recipes';
+import type { Field, FieldValue, Id, IsoDate, Mutation, Warning, Workspace } from '../types';
 import type { CoreDeps } from '../uow';
 import { createAccountsService } from './accounts';
 import { createAuditWriter } from './audit';
 import { createBatchesService } from './batches';
 import { createDebtsService } from './debts';
+import { fieldValue, lookup, toValues, type Keys } from './demo-keys';
 import { createFieldsService } from './fields';
 import { createImportCsvService, type Cell, type ColumnMapping } from './importCsv';
 import { createReconciliationService } from './reconciliation';
@@ -128,43 +129,6 @@ function weekOf(d: IsoDate): string {
   const date = new Date(Number(d.slice(0, 4)), Number(d.slice(5, 7)) - 1, Number(d.slice(8, 10)));
   date.setDate(date.getDate() - ((date.getDay() + 6) % 7));
   return `${date.getFullYear()}-${date.getMonth() + 1}-${date.getDate()}`;
-}
-
-/** Claves del plan → ids, con la forma de las plantillas (opciones como 'campo.opción'). */
-interface Keys extends TemplateKeyMap {
-  types: Record<string, FieldType>;
-}
-
-function lookup(map: Record<string, Id>, key: string, entity: string): Id {
-  const id = Object.hasOwn(map, key) ? map[key] : undefined;
-  if (id === undefined) throw new DomainError('not_found', { entity, key });
-  return id;
-}
-
-function fieldValue(keys: Keys, fieldKey: string, v: DemoValue): { fieldId: Id; value: FieldValue } {
-  const fieldId = lookup(keys.fields, fieldKey, 'field');
-  switch (keys.types[fieldKey]) {
-    case 'list':
-      return { fieldId, value: { type: 'list', optionId: lookup(keys.options, `${fieldKey}.${String(v)}`, 'option') } };
-    case 'number':
-      if (typeof v !== 'number') throw new DomainError('field_value_type_mismatch', { field: fieldKey });
-      return { fieldId, value: { type: 'number', value: v } };
-    case 'date':
-      return { fieldId, value: { type: 'date', value: String(v) } };
-    case 'bool':
-      return { fieldId, value: { type: 'bool', value: v === true } };
-    default:
-      return { fieldId, value: { type: 'text', value: String(v) } };
-  }
-}
-
-function toValues(keys: Keys, vs: DemoValues | undefined): FieldValues {
-  const out: FieldValues = {};
-  for (const [k, v] of Object.entries(vs ?? {})) {
-    const { fieldId, value } = fieldValue(keys, k, v);
-    out[fieldId] = value;
-  }
-  return out;
 }
 
 const withNotes = <T extends object>(draft: T, notes: string | undefined): T => (notes === undefined ? draft : { ...draft, notes });
