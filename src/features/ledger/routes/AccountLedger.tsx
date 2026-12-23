@@ -4,6 +4,7 @@ import type { DateRange } from '../../../core';
 import { useAccounts, useWorkspaceId } from '../../../app/data/hooks';
 import { useT } from '../../../i18n';
 import { ACCOUNT_ICON, AmountText, Banner, Chip, InfoTip, MoneyNotes, Skeleton } from '../../../ui';
+import { CardBill } from '../components/CardBill';
 import { FilterBar } from '../components/FilterBar';
 import { LedgerView } from '../components/LedgerView';
 import { useCurrency, useUrlFilter } from '../data';
@@ -60,6 +61,7 @@ export function Component() {
           <MoneyNotes todayMinor={account.balanceMinor} scheduledMinor={account.scheduledMinor} currency={currency} />
         </div>
       </header>
+      {account.type === 'card' && account.archivedAt === null ? <CardBill accountId={account.id} /> : null}
       <FilterBar filter={filter} setFilter={setFilter} defaultPeriod={DEFAULT_PERIOD} fixedAccountId={accountId} exportName={account.name} />
       <LedgerView
         filter={filter}

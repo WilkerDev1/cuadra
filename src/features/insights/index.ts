@@ -4,7 +4,15 @@ import type { FeatureModule } from '../../app/registry/types';
 
 export const feature: FeatureModule = {
   id: 'insights',
-  routes: [{ path: 'resumen', scope: 'workspace', titleKey: 'insights.title', lazy: () => import('./routes/Summary') }],
+  uses: ['small_spend'],
+  routes: [
+    { path: 'resumen', scope: 'workspace', titleKey: 'insights.title', lazy: () => import('./routes/Summary') },
+    { path: 'resumen/hormiga', scope: 'workspace', presentation: 'sheet', sheetHeight: 'half', titleKey: 'insights.small.cap', lazy: () => import('./routes/SmallCap') },
+    { path: 'resumen/hormiga/:groupKey', scope: 'workspace', presentation: 'sheet', titleKey: 'insights.small.title', lazy: () => import('./routes/SmallGroup') },
+  ],
+  homeCards: [
+    { id: 'small_spend', titleKey: 'insights.small.title', order: 60, size: 'full', defaultVisible: false, flag: 'small_spend', lazy: async () => ({ Component: (await import('./components/SmallSpend')).SmallSpendCard }) },
+  ],
   nav: [
     { id: 'insights', destination: 'analysis', to: 'resumen', labelKey: 'insights.nav', icon: ChartColumnBig, order: 10, goKey: 'r' },
   ],

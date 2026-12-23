@@ -2,7 +2,7 @@
 import { useState, type ReactNode } from 'react';
 import type { Account, Field, FieldCondition, TxFilter, TxKind } from '../../../core';
 import { useToday } from '../../../app/state/day';
-import { Money } from '../../../core';
+import { isOpenAccount, Money } from '../../../core';
 import { useMoneyParse } from '../../../app/data/hooks';
 import { useT } from '../../../i18n';
 import { Button, Chip, cssColor, DateField, Field as FormField, Input, Segmented, Sheet } from '../../../ui';
@@ -78,7 +78,7 @@ function FilterSheetBody({ filter, accounts, fields, fixedAccount, minorDigits, 
   const cond = (fieldId: string) => draft.fields?.find((c) => c.fieldId === fieldId);
   const setCond = (fieldId: string, c: FieldCondition | null) => setDraft((d) => setFieldCondition(d, fieldId, c));
   const usable = fields.filter((f) => f.active || cond(f.id) !== undefined);
-  const activeAccounts = accounts.filter((a) => a.archivedAt === null || draft.accountIds?.includes(a.id) === true);
+  const activeAccounts = accounts.filter((a) => isOpenAccount(a) || draft.accountIds?.includes(a.id) === true);
 
   return (
     <Sheet
