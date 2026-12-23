@@ -2,7 +2,7 @@ import { lazy, Suspense, useCallback, useContext, useEffect, useMemo, useRef, us
 import { Link, useBlocker, useLocation, useMatches, useNavigate, useOutlet, useParams, type BlockerFunction } from 'react-router';
 import { useT } from '../../i18n';
 import { Dialog } from '../../ui';
-import { useWorkspace } from '../data/hooks';
+import { useRememberProfile, useWorkspace } from '../data/hooks';
 import { useDestinations, useSettingsSections, useWorkspaceIndexRoute } from '../registry/hooks';
 import { InspectorContext, InspectorPanel } from '../registry/inspector';
 import { SheetContext, type SheetApi } from '../registry/sheet';
@@ -42,6 +42,7 @@ export function AppShell() {
   const breakpoint = useBreakpoint();
   const main = useRef<HTMLElement>(null);
   const workspace = useWorkspace();
+  useRememberProfile(wsId);
   // Un enlace viejo o un espacio eliminado: ni la pantalla ni la hoja tienen nada que leer.
   const missing = workspace.error?.code === 'not_found';
 
