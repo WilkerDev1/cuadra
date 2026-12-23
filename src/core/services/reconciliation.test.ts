@@ -453,7 +453,11 @@ describe('lo conciliado queda fijo', () => {
     expect(await codeOf(T().setOpening(bank, { amountMinor: 5, direction: 'in', date: '2026-06-01' }))).toBe('movement_reconciled');
     const ok = await T().update(f.sale, { description: 'Venta de mayo', notes: 'pagó por transferencia', values: pick('Luz') });
     expect(ok.value).toMatchObject({ description: 'Venta de mayo', values: pick('Luz') });
+    // Fusionar una categoría toca lo conciliado y no cambia lo que dice el banco.
+    await h.cuadra.fields.mergeOptions(category.options['Luz']!, category.options['Comisiones']!);
+    expect((await T().get(f.sale)).values).toEqual(pick('Comisiones'));
     expect(await R().get(f.id)).toMatchObject({ differenceMinor: 0 });
+    expect((await h.cuadra.integrity.verify(ws)).problems).toEqual([]);
 
     await R().reopen(f.id);
     await T().void(f.sale, 'Se anotó dos veces');
