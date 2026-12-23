@@ -163,9 +163,6 @@ export default {
   'upcoming.weekend.after': 'El lunes de después',
 
   // Ficha de un fijo
-  'upcoming.due.overdue': 'Tocaba el {date}',
-  'upcoming.due.today': 'Toca hoy',
-  'upcoming.due.next': 'Toca el {date}',
   'upcoming.due.amount': 'Monto',
   'upcoming.due.date': 'Fecha',
   'upcoming.due.later': 'Dejarlo para el {date}',

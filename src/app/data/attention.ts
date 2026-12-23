@@ -8,7 +8,7 @@ import { hrefFor, payCardPath } from '../registry/links';
 import type { DestinationId } from '../registry/types';
 import { ageText } from './backupAge';
 import { blockText } from './blockText';
-import { dueText, turnText } from './dueText';
+import { dueText, scheduleText } from './dueText';
 import { movementsHref } from './txFilterUrl';
 
 /** Cuándo toca. `first`: el libro está dañado, y va delante de todo. */
@@ -78,11 +78,11 @@ export function monthLabel(period: string, today: IsoDate): string {
   return year === today.slice(0, 4) ? name : t('attention.monthOf', { month: name, year });
 }
 
-/** Una fecha sin resolver de un fijo, o varias del mismo. Lo que se paga vence; lo que llega o se mueve, toca. */
+/** Una fecha sin resolver de un fijo, o varias del mismo. */
 function fixedDetail(items: readonly AttentionItem[], today: IsoDate): string {
   const [it] = items as [AttentionItem];
   if (items.length > 1) return t('attention.schedule_due.dates', { n: items.length, date: formatShortDate(it.date!, today) });
-  return it.facts['kind'] === 'expense' ? dueText(it.date, today, t)! : turnText(it.date!, today, t);
+  return scheduleText(it.facts['kind'], it.date!, today, t);
 }
 
 /** El título es el nombre de la cosa, el mismo que en su pantalla; qué hacer con ella lo dice su paso. */

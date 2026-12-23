@@ -1,5 +1,6 @@
 // Ficha de una tarjeta: el corte que hay que pagar y hasta cuándo. Pagarla es una transferencia con ese monto ya puesto.
 import { CalendarClock } from 'lucide-react';
+import { dueText } from '../../../app/data/dueText';
 import { useCurrency, useMoneyFormat, useWorkspaceId } from '../../../app/data/hooks';
 import { queryDefs } from '../../../app/data/queryDefs';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
@@ -34,7 +35,7 @@ export function CardBill({ accountId }: { accountId: Id }) {
     <section className="card-bill" aria-label={t('accounts.card.title')}>
       <div className="card-bill__main">
         <p className={cx('card-bill__when', bill.state === 'late' && 'is-late')}>
-          {t(owes ? (bill.state === 'late' ? 'accounts.card.late' : 'accounts.card.open') : bill.state === 'none' ? 'accounts.card.none' : 'accounts.card.paid', { date: formatShortDate(bill.dueOn, today) })}
+          {owes ? dueText(bill.dueOn, today, t) : t(bill.state === 'none' ? 'accounts.card.none' : 'accounts.card.paid')}
         </p>
         {owes ? <AmountText minor={bill.leftMinor} currency={currency} size="m" neutral /> : null}
         <p className="card-bill__meta">

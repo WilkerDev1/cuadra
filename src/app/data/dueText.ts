@@ -1,4 +1,4 @@
-// Cuándo vence algo, dicho como se dice. Una sola función: Personas, Facturas y Pendientes dicen la misma fecha igual.
+// Cuándo vence algo, dicho como se dice. Un solo sitio: Personas, Facturas, Pendientes y las fichas dicen la misma fecha igual.
 import type { IsoDate } from '../../core';
 import type { TFunction } from '../../i18n';
 import { dayDiff, formatShortDate } from '../../i18n/format';
@@ -20,3 +20,6 @@ export const dueText = (date: IsoDate | null, today: IsoDate, t: TFunction): str
 
 /** Lo que llega o se mueve no vence: «Tocaba ayer», «Toca hoy». */
 export const turnText = say('attention.turn');
+
+/** La fecha de un fijo: lo que se paga vence; lo que llega o se mueve, toca. */
+export const scheduleText = (kind: unknown, date: IsoDate, today: IsoDate, t: TFunction): string => (kind === 'expense' ? due : turnText)(date, today, t);

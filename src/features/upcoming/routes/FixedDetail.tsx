@@ -1,6 +1,7 @@
 // La ficha de un fijo, y la de una suscripción: es el mismo. Lo que toca ahora, sus datos y lo que ya se registró.
 import { useParams, useSearchParams } from 'react-router';
 import { Ban, Pause, Pencil, Play, Repeat2, RotateCcw, Undo2, Unlink } from 'lucide-react';
+import { scheduleText } from '../../../app/data/dueText';
 import { FixedAmount } from '../../../app/data/FixedAmount';
 import { useAccounts, useCurrency, useFields, useMoneyFormat, useWorkspaceId } from '../../../app/data/hooks';
 import { useCuadra } from '../../../app/data/CuadraProvider';
@@ -86,7 +87,6 @@ function Pending({ s }: { s: ScheduleDetail }) {
   const t = useT();
   const go = useGo();
   const ws = useWorkspaceId();
-  const words = useWords();
   const today = useToday();
   const [params] = useSearchParams();
   const asked = params.get('fecha');
@@ -107,7 +107,7 @@ function Pending({ s }: { s: ScheduleDetail }) {
         <List label={t('upcoming.due.others')}>
           {rest.map((i) => {
             const to = hrefFor({ type: 'schedule', id: s.id, dueDate: i.dueDate }, ws);
-            return <ListItem key={i.key} title={t('upcoming.due.overdue', { date: words.long(i.date) })} href={hrefOf(to)} onOpen={() => go(to, { replace: true })} chevron />;
+            return <ListItem key={i.key} title={scheduleText(i.kind, i.date, today, t)} href={hrefOf(to)} onOpen={() => go(to, { replace: true })} chevron />;
           })}
         </List>
       )}
