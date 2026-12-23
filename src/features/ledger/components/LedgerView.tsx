@@ -312,6 +312,7 @@ function LedgerTable({
   const t = useT();
   const ws = useWorkspaceId();
   const today = useToday();
+  const go = useGo();
   const { ref, margin } = useScrollMargin();
   const rowPx = useRowPx();
   const { v, virtual } = useLedgerVirtualizer(items, { margin, estimate: rowPx, sticky: false, onEnd });
@@ -323,6 +324,15 @@ function LedgerTable({
 
   // J/K (DESIGN §8.3): mover el foco entre filas; Enter abre (el enlace).
   const onKey = (e: KeyboardEvent<HTMLTableElement>) => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    // C cambia la categoría de la fila con el foco; P pregunta por ella.
+    if (e.key === 'c' || e.key === 'p') {
+      const id = (document.activeElement as HTMLElement | null)?.dataset['tx'];
+      if (id === undefined) return;
+      e.preventDefault();
+      go(`/e/${ws}/${e.key === 'c' ? 'cambiar' : 'preguntar'}?mov=${id}`);
+      return;
+    }
     if (e.key !== 'j' && e.key !== 'k') return;
     const links = Array.from(e.currentTarget.querySelectorAll<HTMLAnchorElement>('a.lg-t__link'));
     const i = links.indexOf(document.activeElement as HTMLAnchorElement);
@@ -393,7 +403,7 @@ function LedgerTable({
                 <td className="lg-t__date num">{formatDate(row.date)}</td>
                 <td className="lg-t__seq num is-end">{padSeq(row.seq)}</td>
                 <td className="lg-t__concept">
-                  <Link className="lg-t__link truncate" to={`/e/${ws}/movimientos/${row.id}`} onClick={(e) => e.stopPropagation()}>
+                  <Link className="lg-t__link truncate" data-tx={row.id} to={`/e/${ws}/movimientos/${row.id}`} onClick={(e) => e.stopPropagation()}>
                     {text.title(row)}
                   </Link>
                   {voided ? <span className="lg-void">{t('ledger.status.voided')}</span> : null}

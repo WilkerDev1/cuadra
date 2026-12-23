@@ -731,3 +731,11 @@
 .lg-day {
   padding-inline: var(--gutter) calc(var(--s-1) + var(--target) + var(--s-1));
 }
+
+/* ---------- Cambiar en bloque, parecidos y preguntas ---------- */
+.lg-bulk { display: grid; gap: var(--s-4); }
+.lg-bulk p { margin: 0; }
+.lg-bulk__count { font: var(--type-title-lg); }
+.lg-bulk__preview { display: grid; gap: var(--s-1); font: var(--type-body-md); color: var(--c-on-surface-variant); }
+.lg-asked { display: grid; justify-items: start; gap: var(--s-2); }
+.lg-asked .lg-dl { inline-size: 100%; }

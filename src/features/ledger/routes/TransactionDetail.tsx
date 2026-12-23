@@ -9,6 +9,7 @@ import { errorMessage } from '../../../app/data/errorMessage';
 import { useT } from '../../../i18n';
 import { formatDate } from '../../../i18n/format';
 import { AmountText, Banner, Button, Skeleton, Stamp } from '../../../ui';
+import { Asked, Similar } from '../components/Follow';
 import { accountName, VoidDialog } from '../components/rowParts';
 import { dateTime, localDay, longDate } from '../components/format';
 import { useCurrency, useLookups } from '../data';
@@ -149,6 +150,8 @@ function Detail({ tx }: { tx: Transaction }) {
         ) : null}
       </dl>
 
+      <Similar tx={tx} fields={fields} />
+      <Asked tx={tx} />
       <History tx={tx} />
       {voiding ? <VoidDialog target={{ id: tx.id, label: tx.description }} onClose={() => setVoiding(false)} /> : null}
     </article>
