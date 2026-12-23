@@ -1,4 +1,4 @@
-// El registro de lo que pide atención: qué sale, cuánto apura, a dónde lleva y cuándo se calla.
+// El registro de lo pendiente: qué sale, cuánto apura, a dónde lleva y cuándo se calla.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createTestCuadra, type TestCuadra } from '../../test/harness';
 import type { AttentionItem, AttentionKind, Id } from '../types';
@@ -178,6 +178,16 @@ describe('cuentas', () => {
     expect(await short()).toHaveLength(1);
     for (let day = 2; day <= 16; day += 1) await add('income', 100, { date: `2026-06-${String(day).padStart(2, '0')}` });
     expect(await short()).toEqual([]);
+  });
+
+  it('en un libro sin nada anotado no se anuncia: no se sabe cuánto hay', async () => {
+    const other = await seedWorkspace(h, { name: 'Casa' });
+    const box = await seedAccount(h, other, { name: 'Efectivo' });
+    await fixed({ workspaceId: other, accountId: box, rule: { freq: 'month', startDate: '2026-06-18' } });
+    const short = async () => of(await h.cuadra.attention.list(other), 'forecast_short');
+    expect(await short()).toEqual([]);
+    await h.cuadra.transactions.setOpening(box, { amountMinor: 100, direction: 'in', date: '2026-06-01' });
+    expect(await short()).toMatchObject([{ date: '2026-06-18' }]);
   });
 
   it('si ya se está bajo cero no hay nada que anunciar: lo dice la cuenta', async () => {

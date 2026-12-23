@@ -1,4 +1,4 @@
-// Lo que pide atención (docs/ARCHITECTURE.md 3.10): el ÚNICO registro. Pendientes, las insignias de la navegación y los
+// Lo pendiente (docs/ARCHITECTURE.md 3.10): el ÚNICO registro. Pendientes, las insignias de la navegación y los
 // avisos leen `list`; la hoja de cierre, `closing`. Nadie más decide qué está atrasado, descuadrado o por revisar.
 //
 // Lo que depende de la fecha (fijos, deudas, plazos, respaldo) sale de `datedItems(datos, día)`: la lista lo pide para
@@ -316,7 +316,8 @@ async function loadDated(tx: SqlExecutor, workspaceId: Id, today: IsoDate, days:
     profile: rest.declares ? ((await readProfiles(tx, [workspaceId], today)).get(workspaceId) ?? null) : null,
     filed: rest.declares ? (await readFiled(tx, [workspaceId])).get(workspaceId)! : new Set<string>(),
     cards: rest.cards ? await loadCardBills(tx, st, until) : [],
-    shortOn: rest.salesDays >= DAILY_SALES.days ? null : await firstShortDay(tx, st, money, days),
+    // En un libro sin nada anotado no se sabe cuánto hay: cualquier fijo parecería que no alcanza.
+    shortOn: rest.movements === 0 || rest.salesDays >= DAILY_SALES.days ? null : await firstShortDay(tx, st, money, days),
   };
 }
 
