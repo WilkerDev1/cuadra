@@ -1203,7 +1203,7 @@ export interface QueriesService {
 //   - dailyOpeningMinor: saldo total al cierre del día anterior al primer punto.
 //   - previousDaily: { openingMinor, balances: [{ date, balanceMinor }] } del periodo anterior equivalente, o null.
 //   - previousPeriod: sus totales, y los del reparto, llegan hasta `through`. Con el periodo en curso son los mismos
-//     días que lleva este (sameDaysBefore: del 1 al 23 contra el 1 al 23); terminado, el periodo entero. Quien lo
+//     días que lleva este (sameDaysBefore: del 1 al 23 contra el 1 al 23; con años enteros, hasta la misma fecha); terminado, el periodo entero. Quien lo
 //     escriba dice el día: «al 23 nov», no «noviembre».
 //   Tipos exactos en src/core/services/queries.ts; la fachada exporta además groupFilter() (clic en
 //   una barra o categoría → TxFilter) y previousRange().
@@ -1231,7 +1231,8 @@ export interface ReportDocument {
   signature: boolean;
 }
 export interface ReportsService {
-  build(workspaceId: Id, recipe: Extract<ViewRecipe, { kind: 'report' }>): Promise<ReportDocument>;
+  /** `exact`: el periodo tal cual, sin cortarlo hoy. Es lo que usa el código de comprobación, para que no cambie solo porque pasa un día. */
+  build(workspaceId: Id, recipe: Extract<ViewRecipe, { kind: 'report' }>, opts?: { exact?: boolean }): Promise<ReportDocument>;
   /** Recetas listas: resumido y detallado (10.1). */
   preset(form: 'summary' | 'detailed', period: DateRange): Extract<ViewRecipe, { kind: 'report' }>;
 }
@@ -1796,7 +1797,7 @@ export interface BooksService {
   balanceSheet(workspaceId: Id, opts?: { asOf?: IsoDate; compareTo?: IsoDate | 'last_year' }): Promise<BalanceSheet>;
   cashFlow(workspaceId: Id, opts?: { from?; to?; compare? }): Promise<CashFlow>;
   fiscalYear(workspaceId: Id, date?: IsoDate): Promise<{ startMonth: number; current: FiscalYear; previous: FiscalYear }>;
-  pack(workspaceId: Id, opts?: { from?; to?; compare? }): Promise<BooksPack>;      // todo lo anterior, del mismo instante
+  pack(workspaceId: Id, opts?: BookRange & { compare? }): Promise<BooksPack>;       // todo lo anterior, del mismo instante
   check(workspaceId: Id, opts?: { asOf?: IsoDate }): Promise<BooksCheck>;
 
   adjust(input: AdjustmentInput): Promise<Mutation<Adjustment>>;
@@ -1809,6 +1810,7 @@ export interface BooksService {
 **Para pintarlos.** Los tipos están en `src/core/books/types.ts` y los textos, en `src/i18n/es/books.ts`.
 
 - Sin `from`, desde que empieza el año fiscal de `to`; con `null`, desde siempre. Sin `to`, hoy. El año fiscal sale del perfil fiscal (`fiscalYearEnd`). Sin perfil, o si a eso se contestó «no sé», empieza el mes que diga el ajuste del espacio `books.fiscalYearStart` (1 a 12, enero si no se toca).
+- Un periodo que incluye hoy se cuenta hasta hoy en el estado de resultados y en el flujo (`cashEnd`); lo fechado después va aparte, «Con lo ya fechado» (`scheduled`). Un periodo entero pasado o por venir se cuenta completo. Con «Todo», la pantalla pide hasta `9999-12-31` para que lo fechado después salga también, y su paquete pasa `from: null`.
 - Cada documento dice su `basis`: `accrual` (cuando nace la obligación) o `cash` (cuando se mueve el dinero). Solo el flujo de efectivo es `cash`.
 - Los montos vienen con el signo con el que se leen: un ingreso y un gasto son positivos, y un saldo corrido sigue la naturaleza de su cuenta. Nadie tiene que restar.
 - Toda cifra lleva `open`: qué abrir para ver lo que la forma (el mayor con ese filtro, movimientos, deudas, facturas o enlaces). Toda línea del diario y del mayor lleva `source`: el movimiento, la deuda, la factura o el asiento. `LedgerBook.netMinor` es lo que se movió en el rango: en ventas, costos y gastos es la cifra del estado que lo abre, y es la que encabeza el mayor; en las demás cuentas manda `closingMinor`.
