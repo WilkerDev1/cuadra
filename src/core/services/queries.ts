@@ -75,11 +75,11 @@ import type {
 import type { CoreDeps } from '../uow';
 import { readTx } from '../uow';
 import { isOverdrawn, signedSql, spaceMoney, type AccountMoney } from './balances';
-import { receiptHeadSql, receiptMinorSql, splitOfRowSql } from './receipts';
-import { DUPLICATE_WINDOW_DAYS, similarDescriptions } from './validation';
+import { findDuplicates } from './duplicates';
+import { splitOfRowSql } from './receipts';
 
 /** Días hacia atrás en que el panel busca posibles duplicados. */
-export const DASHBOARD_DUPLICATE_DAYS = 90;
+export const DASHBOARD_DUPLICATE_DAYS = 30;
 /** Máximo de puntos de la serie diaria del panel. */
 export const DASHBOARD_DAILY_MAX = 1_100;
 
@@ -198,11 +198,14 @@ export interface DashboardData {
     negativeAccounts: AccountWithBalance[];
     unbalancedBatches: Array<{ batch: Batch; sumMinor: Minor; differenceMinor: Minor }>;
     /**
-     * Posibles duplicados de los últimos `days` días (misma regla que el aviso possible_duplicate: misma
-     * cuenta, sentido y monto, a ≤ 3 días y descripción parecida; solo entradas y salidas activas). `items`:
-     * la copia (la más reciente) y el original, como mucho 20, de lo más nuevo a lo más viejo.
+     * Posibles duplicados de los últimos `days` días que nadie ha revisado (la regla, en core/duplicates.ts).
+     * `items`: el que se anotó después y el original, como mucho 20, de lo más nuevo a lo más viejo.
      */
-    possibleDuplicates: { count: number; days: number; items: Array<{ transactionId: Id; duplicateOfId: Id }> };
+    possibleDuplicates: {
+      count: number;
+      days: number;
+      items: Array<{ transactionId: Id; duplicateOfId: Id; accountId: Id; kind: TxKind; amountMinor: Minor; description: string; from: IsoDate; to: IsoDate }>;
+    };
     backup: { lastVerifiedAt: Timestamp | null; daysSince: number | null; reminderDays: number; overdue: boolean };
   };
   recent: TransactionRow[];
@@ -1695,37 +1698,8 @@ export function createQueriesService(deps: CoreDeps): QueriesService {
               limit: recentLimit,
             });
 
-      // 5 · Posibles duplicados recientes (candidatos por SQL, descripción parecida en JS como en check()).
-      const dupSince = addDays(today, -(DASHBOARD_DUPLICATE_DAYS - 1));
-      // Primero la ventana (una pasada por tx_ws_status) y, de ella, solo las filas cuyo monto se repite en la
-      // misma cuenta, sentido y tipo; el cruce por fechas se hace sobre esas pocas. Mismo resultado que cruzar
-      // cada movimiento con su cuenta, unas 4 veces más rápido con 20 000 movimientos.
-      const dupRows = await tx.all<{ x: string; y: string; dx: string; dy: string }>(
-        `WITH w AS MATERIALIZED (
-             SELECT t.id, t.account_id, t.direction, t.kind, ${receiptMinorSql('t')} AS amount_minor, t.date, t.seq, t.description FROM transactions t
-              WHERE t.workspace_id = :ws AND t.status = 'active' AND t.kind IN ('income', 'expense') AND ${receiptHeadSql('t')}
-                AND t.date BETWEEN date(:since, '-${DUPLICATE_WINDOW_DAYS} days') AND :today),
-           k AS (SELECT account_id, direction, kind, amount_minor FROM w
-                  GROUP BY account_id, direction, kind, amount_minor HAVING COUNT(*) > 1),
-           c AS MATERIALIZED (SELECT w.* FROM w JOIN k ON k.account_id = w.account_id AND k.direction = w.direction
-                  AND k.kind = w.kind AND k.amount_minor = w.amount_minor)
-         SELECT x.id AS x, y.id AS y, x.description AS dx, y.description AS dy
-           FROM c y JOIN c x
-             ON x.account_id = y.account_id AND x.direction = y.direction AND x.amount_minor = y.amount_minor
-            AND x.kind = y.kind
-            AND x.date BETWEEN date(y.date, '-${DUPLICATE_WINDOW_DAYS} days') AND y.date
-            AND (x.date < y.date OR x.seq < y.seq)
-          WHERE y.date BETWEEN :since AND :today
-          ORDER BY y.date DESC, y.seq DESC, x.date DESC, x.seq DESC`,
-        { ws: workspaceId, since: dupSince, today },
-      );
-      const dupItems: Array<{ transactionId: Id; duplicateOfId: Id }> = [];
-      const dupSeen = new Set<Id>();
-      for (const r of dupRows) {
-        if (dupSeen.has(r.y) || !similarDescriptions(r.dx, r.dy)) continue;
-        dupSeen.add(r.y);
-        dupItems.push({ transactionId: r.y, duplicateOfId: r.x });
-      }
+      // 5 · Posibles duplicados recientes que nadie ha revisado, con la misma regla que las señales.
+      const duplicates = await findDuplicates(tx, workspaceId, { since: addDays(today, -(DASHBOARD_DUPLICATE_DAYS - 1)), pending: true });
 
       // 6 · Serie diaria del periodo y del anterior equivalente (de los mismos datos del cubo).
       let daily: DashboardData['daily'] = [];
@@ -1795,7 +1769,20 @@ export function createQueriesService(deps: CoreDeps): QueriesService {
         attention: {
           negativeAccounts: allAccounts.filter((a) => a.isNegative && a.archivedAt === null),
           unbalancedBatches: ctx.unbalanced,
-          possibleDuplicates: { count: dupItems.length, days: DASHBOARD_DUPLICATE_DAYS, items: dupItems.slice(0, 20) },
+          possibleDuplicates: {
+            count: duplicates.length,
+            days: DASHBOARD_DUPLICATE_DAYS,
+            items: duplicates.slice(-20).reverse().map(({ earlier, later }) => ({
+              transactionId: later.id,
+              duplicateOfId: earlier.id,
+              accountId: later.accountId,
+              kind: later.kind as TxKind,
+              amountMinor: later.amountMinor,
+              description: later.description,
+              from: later.date < earlier.date ? later.date : earlier.date,
+              to: later.date < earlier.date ? earlier.date : later.date,
+            })),
+          },
           backup,
         },
         recent,

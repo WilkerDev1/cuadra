@@ -766,7 +766,7 @@ describe('queries: inicio y panel', () => {
     // Sin periodo anterior (todo el historial) no hay comparación.
     expect((await q.dashboard(ws, { period: { preset: 'all' } })).previousDaily).toBeNull();
 
-    expect(d.attention.possibleDuplicates).toEqual({ count: 0, days: 90, items: [] });
+    expect(d.attention.possibleDuplicates).toEqual({ count: 0, days: 30, items: [] });
     const a = await fx.expense(banco, 4321, '2026-06-10', 'Compra de mercancía');
     const b = await fx.expense(banco, 4321, '2026-06-12', 'Compra de mercancia');
     await fx.expense(banco, 4321, '2026-06-01', 'Otra cosa distinta'); // misma cifra, otra descripción
@@ -775,7 +775,7 @@ describe('queries: inicio y panel', () => {
     await fx.income(banco, 777, '2026-06-13', 'Venta', { voided: 'Repetido' }); // la copia ya anulada no cuenta
     const dup = (await q.dashboard(ws)).attention.possibleDuplicates;
     expect(dup.count).toBe(1);
-    expect(dup.items).toEqual([{ transactionId: b, duplicateOfId: a }]);
+    expect(dup.items).toMatchObject([{ transactionId: b, duplicateOfId: a }]);
   });
 
   it('dashboard: lo fechado después de hoy se dibuja en la serie diaria y no cuenta en el saldo ni en lo que entró y salió', async () => {

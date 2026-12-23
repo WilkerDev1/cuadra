@@ -414,7 +414,7 @@ function AccountsTable({
       header: t('accounts.col.balance'),
       align: 'end',
       numeric: true,
-      width: '11rem',
+      width: '15rem',
       render: (a) => (
         <span className="acc-balance">
           <AmountText minor={a.balanceMinor} currency={currency} size="table" notation="parens" />

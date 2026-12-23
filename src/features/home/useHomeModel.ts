@@ -1,9 +1,8 @@
 // Derivados del panel que comparten escritorio y móvil: enlaces, lo que pide atención y la categoría para las filas.
 import { useMemo } from 'react';
-import { useFields, useTransactions, useWorkspaceId } from '../../app/data/hooks';
+import { useFields, useWorkspaceId } from '../../app/data/hooks';
 import { groupFilter, monthRange, type DashboardData, type DateRange, type Field, type GroupBy, type Id, type TxFilter } from '../../core';
 import { useT } from '../../i18n';
-import { findPossibleDuplicates } from './logic/duplicates';
 import { movementsHref } from './logic/links';
 import type { AttentionItem } from './components/Side';
 
@@ -52,7 +51,6 @@ export function useCategoryField(): Field | null {
 export function useAttention(data: DashboardData | undefined, links: HomeLinks): AttentionItem[] {
   const t = useT();
   const ws = useWorkspaceId();
-  const recent = useTransactions(DUP_FILTER, { limit: 500 });
   return useMemo(() => {
     if (data === undefined || data.isEmpty) return [];
     const items: AttentionItem[] = [];
@@ -76,22 +74,22 @@ export function useAttention(data: DashboardData | undefined, links: HomeLinks):
     } else if (unb.length > 1) {
       items.push({ id: 'batches', text: t('home.attention.unbalancedMany', { n: unb.length }), href: `/e/${ws}/lotes?ver=descuadrados` });
     }
-    const pairs = findPossibleDuplicates(recent.data?.items ?? []);
-    const first = pairs[0];
-    if (first !== undefined && pairs.length === 1) {
+    const dup = data.attention.possibleDuplicates;
+    const first = dup.items[0];
+    if (first !== undefined && dup.count === 1) {
       items.push({
-        id: `dup-${first.latest.id}`,
-        text: t('home.attention.duplicate', { desc: first.latest.description }),
+        id: `dup-${first.transactionId}`,
+        text: t('home.attention.duplicate', { desc: first.description }),
         href: links.movements({
           accountIds: [first.accountId],
-          kinds: [first.latest.kind],
+          kinds: [first.kind],
           amount: { min: first.amountMinor, max: first.amountMinor },
           period: { from: first.from, to: first.to },
         }),
-        detail: { minor: first.amountMinor, kind: first.latest.kind === 'income' ? 'income' : 'expense' },
+        detail: { minor: first.amountMinor, kind: first.kind === 'income' ? 'income' : 'expense' },
       });
-    } else if (pairs.length > 1) {
-      items.push({ id: 'dups', text: t('home.attention.duplicates', { n: pairs.length }), href: links.movements(DUP_FILTER) });
+    } else if (dup.count > 1) {
+      items.push({ id: 'dups', text: t('home.attention.duplicates', { n: dup.count }), href: links.movements(DUP_FILTER) });
     }
     const bk = data.attention.backup;
     if (bk.overdue) {
@@ -102,5 +100,5 @@ export function useAttention(data: DashboardData | undefined, links: HomeLinks):
       });
     }
     return items;
-  }, [data, recent.data, links, t, ws]);
+  }, [data, links, t, ws]);
 }

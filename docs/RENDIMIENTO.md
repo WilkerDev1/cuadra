@@ -94,5 +94,4 @@ La bajada de descarga y peticiones es firme; **la mejora en segundos no está de
 - La parte `navegador` del medidor no se ha vuelto a ejecutar desde que respaldo y restauración usan un libro aparte, y no está comprobado que `pnpm bench` completo quepa en un minuto.
 - Buscar texto y ordenar por monto recorren todo el espacio: crecen con el libro.
 - La primera lectura del panel tras abrir la app lee el índice entero desde disco (0,5-1,5 s con 100 000 movimientos y la máquina cargada).
-- El Inicio pide aparte hasta 500 movimientos para avisar de duplicados que `dashboard` ya calcula.
 - La caché ampliada solo está en el worker web, no en el escritorio.

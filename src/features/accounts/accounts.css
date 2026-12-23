@@ -64,6 +64,7 @@
   display: inline-grid;
   justify-items: end;
   gap: var(--s-1);
+  padding-block: var(--s-2);
 }
 .acc-balance .ui-money-notes {
   justify-items: end;

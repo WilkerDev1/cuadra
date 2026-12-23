@@ -1496,7 +1496,7 @@ export type BackupTable = 'workspaces' | 'accounts' | 'batches' | 'fields' | 'fi
 
 **Lecturas.**
 - `listTransactions`: las páginas con cursor reutilizan los totales de la primera si el filtro resuelto es el mismo y `total_changes()` no cambió (una sola conexión, ADR-9). El tipo de retorno no cambia.
-- `dashboard`: los posibles duplicados se buscan primero en la ventana de 90 días y solo se cruzan las filas cuyo monto se repite en la misma cuenta, sentido y tipo. Con 20 000 movimientos el panel del año baja de unos 146 a unos 118 ms en Node (prueba `queries.perf.test.ts`, umbral 150 ms).
+- `dashboard`: los posibles duplicados se buscan solo en los últimos 30 días y con la regla de las señales (3.10, «Duplicados»). Con 100 000 movimientos, 17 ms de los 144 del panel del mes en Node; el cruce anterior, de 90 días, costaba 29.
 - Worker `memory-idb`: un `run` solo cuenta como escritura si `sqlite3_stmt_readonly` dice que puede escribir, y un `exec` de solo BEGIN/COMMIT/END/ROLLBACK no cuenta. Las lecturas ya no vuelcan la base a IndexedDB.
 
 **Vistas.** Una vista nunca ensancha su filtro: ver la regla en 3.4. Aviso nuevo `{ code: 'option_missing'; fieldId; optionId }`, con su texto en `errors.warning.option_missing`.
@@ -1605,8 +1605,10 @@ export interface SignalsService {
 | `late_void` | Se anuló 7 días o más después de anotarlo | `days`, `reason` |
 | `changed_after_count` | Se tocó algo que ya entraba en un arqueo, o se añadió con fecha de más de 3 días antes | `change`, `countDate` |
 | `unusual_amount` | Está muy por encima de lo habitual en su categoría (mediana y MAD sobre el logaritmo, con 12 movimientos o más) | `category`, `usualMinor`, `times`, `samples` |
-| `duplicate` | Mismo monto, cuenta y descripción a 3 días o menos, si no es rutina | `otherId`, `otherSeq`, `otherDate`, `days` |
+| `duplicate` | Misma cuenta, sentido y monto, con descripción parecida y a 3 días o menos | `otherId`, `otherSeq`, `otherDate`, `days` |
 | `count_difference` | Un arqueo no cuadró por un 0,5 % o más de lo esperado | `account`, `expectedMinor`, `countedMinor`, `differenceMinor`, `adjusted` |
+
+**Duplicados.** Hay una sola regla (`core/duplicates.ts`; las consultas, en `services/duplicates.ts`) para los cinco sitios que avisan: anotar, la tabla de captura, importar, las señales e Inicio. No se avisa dentro de una misma tanda, ni con números de factura distintos, ni con números distintos en la descripción, ni de lo que se anota casi cada día. Una transferencia cuenta una vez y una compra dividida, entera. Revisar la señal quita el aviso en los demás sitios, también al corregir cualquiera de los dos; si después cambian el monto o la fecha, vuelve a salir. Importar distingue además lo idéntico, que se salta por defecto, y lo repetido dentro del archivo. `services/duplicates.test.ts` pasa cada caso por los cinco sitios.
 
 **Respaldo.** Restaurar todo trae la cadena tal cual. Importar un espacio le da ids nuevos, así que empieza otra cadena; en la acción `workspace_import` quedan el último hash del original y si cuadraba (`sourceChainHash`, `sourceChainPos`, `sourceChainOk`). Sus cierres llegan sin código (`PeriodClosing.code` es `null`), porque el del papel es del libro original. Al borrar un espacio, el historial de instalación guarda el hash con el que acababa (`chainPos`, `chainHash`).
 

@@ -21,17 +21,14 @@ import {
   type FieldRecord,
   type WorkspaceRecord,
 } from '../sql/rows';
-import { editDistance, normalizeSearch } from '../text';
 import type { Direction, FieldValue, FieldValues, Id, IsoDate, Minor, TxKind, Warning } from '../types';
 import type { CoreDeps } from '../uow';
 import { accountMoney, type AccountMoney } from './balances';
+import { matchExisting, type ExistingCharge } from './duplicates';
 import type { TransferDraft, TxDraft } from './transactions';
-import { receiptHeadSql, receiptMinorSql } from './receipts';
 
 /** Aviso far_date: fecha a más de estos días de hoy (prueba 84). */
 export const FAR_DATE_DAYS = 90;
-/** Aviso possible_duplicate: mismo monto, cuenta y descripción parecida en ± estos días (prueba 85). */
-export const DUPLICATE_WINDOW_DAYS = 3;
 
 export interface ValidationService {
   /** Validaciones duras: lanza DomainError (invalid_amount, invalid_date, description_required, account_archived…). */
@@ -294,19 +291,6 @@ export function assertLeg(
 
 // ── Avisos suaves ────────────────────────────────────────────────────────────────────
 
-/** ¿Dos descripciones son "parecidas"? Sin mayúsculas ni tildes; igual, contenida o con ≤ 1–2 erratas. */
-export function similarDescriptions(a: string, b: string): boolean {
-  const x = normalizeSearch(a);
-  const y = normalizeSearch(b);
-  if (x === '' || y === '') return false;
-  if (x === y) return true;
-  const shorter = Math.min(x.length, y.length);
-  if (shorter >= 4 && (x.includes(y) || y.includes(x))) return true;
-  const longer = Math.max(x.length, y.length);
-  const tolerance = longer >= 8 ? 2 : longer >= 4 ? 1 : 0;
-  return tolerance > 0 && Math.abs(x.length - y.length) <= tolerance && editDistance(x, y) <= tolerance;
-}
-
 /** Contribución con signo de un lado al saldo de su cuenta. La fecha dice si ya cuenta en el de hoy. */
 export interface Contribution {
   accountId: Id;
@@ -328,21 +312,15 @@ export interface WarnOptions {
   today: IsoDate;
   /** zero_amount, far_date, before_opening. Por defecto true. */
   basic?: boolean;
-  /** possible_duplicate (una consulta por lote). Por defecto true. */
+  /** possible_duplicate (una consulta por lote; alguna más solo si algo se parece). Por defecto true. */
   duplicates?: boolean;
   /** negative_balance: el saldo de hoy (balances.ts), corrido en el orden de los items. Por defecto true. */
   negative?: boolean;
 }
 
-type DuplicateCandidate = {
-  id: string;
-  seq: number;
-  account_id: string;
-  direction: string;
-  amount_minor: number;
-  date: string;
-  description: string;
-};
+/** Valores que podrían ser un número de factura: cuáles lo son lo dice el papel del campo. */
+export const referencesOf = (values: FieldValues): Record<Id, string> =>
+  Object.fromEntries(Object.entries(values).flatMap(([id, v]) => (v.type === 'text' || v.type === 'number' ? [[id, String(v.value)]] : [])));
 
 const placeholders = (n: number) => Array.from({ length: n }, () => '?').join(', ');
 
@@ -355,7 +333,7 @@ export function lowBalance(m: Pick<AccountMoney, 'accountId' | 'reservedMinor' |
 
 /**
  * Avisos de varios guardados en orden (captura en tabla: el saldo corre fila a fila). Tolera borradores a
- * medio escribir: lo que no es válido simplemente no avisa. Como mucho tres consultas.
+ * medio escribir: lo que no es válido simplemente no avisa. Tres consultas, salvo que algo se parezca a lo ya anotado.
  */
 export async function computeWarnings(tx: SqlExecutor, items: readonly WarnItem[], opts: WarnOptions): Promise<Warning[][]> {
   const basic = opts.basic ?? true;
@@ -386,29 +364,18 @@ export async function computeWarnings(tx: SqlExecutor, items: readonly WarnItem[
     }
   }
 
-  // Candidatos a duplicado: misma cuenta, ventana de fechas del lote ± 3 días.
-  const candidates = new Map<string, DuplicateCandidate[]>();
-  if (duplicates) {
-    const dates = items.flatMap((it) => it.legs.filter((l) => l.kind !== 'opening').map((l) => l.date)).filter(isStorableDate);
-    if (dates.length > 0) {
-      const min = dates.reduce((a, b) => (b < a ? b : a));
-      const max = dates.reduce((a, b) => (b > a ? b : a));
-      const rows = await tx.all<DuplicateCandidate>(
-        // Una compra dividida se compara entera: una vez y con su total.
-        `SELECT t.id, t.seq, t.account_id, t.direction, ${receiptMinorSql('t')} AS amount_minor, t.date, t.description FROM transactions t
-         WHERE t.status = 'active' AND t.kind <> 'opening' AND t.account_id IN (${placeholders(accountIds.length)}) AND ${receiptHeadSql('t')}
-           AND t.date BETWEEN date(?, '-${DUPLICATE_WINDOW_DAYS} days') AND date(?, '+${DUPLICATE_WINDOW_DAYS} days')`,
-        [...accountIds, min, max],
-      );
-      for (const r of rows) {
-        if (excluded.has(r.id)) continue;
-        const key = `${r.account_id}|${r.direction}|${Number(r.amount_minor)}`;
-        const list = candidates.get(key);
-        if (list) list.push(r);
-        else candidates.set(key, [r]);
-      }
-    }
-  }
+  // Posibles duplicados: la regla y sus excepciones están en core/duplicates.ts.
+  const drafts = items.flatMap((it, index) =>
+    it.legs.flatMap((leg) => {
+      const oneSide = leg.kind !== 'opening' && !(leg.kind === 'transfer' && leg.direction === 'in');
+      if (!duplicates || !oneSide || !isStorableDate(leg.date) || !Money.isValidAmount(leg.amountMinor)) return [];
+      return [{ index, draft: { ...leg, references: referencesOf(leg.values), editing: it.excludeIds ?? [] } }];
+    }),
+  );
+  const repeated = new Map<number, ExistingCharge[]>();
+  (await matchExisting(tx, drafts.map((d) => d.draft), { excludeIds: excluded })).forEach((match, i) => {
+    if (match !== null) repeated.set(drafts[i]!.index, [...(repeated.get(drafts[i]!.index) ?? []), match]);
+  });
 
   const running = new Map([...money].map(([id, m]) => [id, m.balanceMinor]));
   items.forEach((it, index) => {
@@ -435,19 +402,7 @@ export async function computeWarnings(tx: SqlExecutor, items: readonly WarnItem[
       }
     }
 
-    if (duplicates) {
-      for (const leg of it.legs) {
-        if (leg.kind === 'opening' || !isStorableDate(leg.date) || !Money.isValidAmount(leg.amountMinor)) continue;
-        const list = candidates.get(`${leg.accountId}|${leg.direction}|${leg.amountMinor}`) ?? [];
-        let best: { c: DuplicateCandidate; gap: number } | null = null;
-        for (const c of list) {
-          const gap = Math.abs(diffDays(c.date, leg.date));
-          if (gap > DUPLICATE_WINDOW_DAYS || !similarDescriptions(c.description, leg.description)) continue;
-          if (!best || gap < best.gap || (gap === best.gap && Number(c.seq) > Number(best.c.seq))) best = { c, gap };
-        }
-        if (best) push({ code: 'possible_duplicate', transactionId: best.c.id, seq: Number(best.c.seq) });
-      }
-    }
+    for (const match of repeated.get(index) ?? []) push({ code: 'possible_duplicate', transactionId: match.id, seq: match.seq });
 
     if (negative) {
       const delta = new Map<Id, Minor>();
