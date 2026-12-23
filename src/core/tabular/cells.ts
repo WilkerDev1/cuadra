@@ -7,7 +7,7 @@ import { isIsoDate } from '../dates';
 import { Money, type MoneyParseError } from '../money';
 import { err, ok, type Result } from '../result';
 import { normalizeSearch } from '../text';
-import type { Currency, Field, Id, IsoDate, Minor } from '../types';
+import type { Currency, Direction, Field, Id, IsoDate, Minor } from '../types';
 
 // ── Tipos ────────────────────────────────────────────────────────────────────────────
 
@@ -42,6 +42,7 @@ export type ColumnKind =
   | 'account'
   | 'counterpart'
   | 'status'
+  | 'currency'
   | 'field'
   | 'balance'
   | 'unknown';
@@ -60,7 +61,7 @@ export interface ColumnGuess {
 export const isBlank = (c: Cell): boolean => c === null || c === undefined || (typeof c === 'string' && c.trim() === '');
 
 /** Una fecha escrita como fecha: «15/06/2026» sí; «2026» o un número suelto, no. */
-const isWrittenDate = (c: Cell): boolean => c instanceof Date || (typeof c === 'string' && !/^\s*\d+\s*$/.test(c) && parseDateCell(c, 'auto') !== null);
+export const isWrittenDate = (c: Cell): boolean => c instanceof Date || (typeof c === 'string' && !/^\s*\d+\s*$/.test(c) && parseDateCell(c, 'auto') !== null);
 
 /**
  * Fila de cabeceras: la que más palabras conocidas tiene y, si ninguna, la primera con suficientes celdas de texto. Salta
@@ -269,8 +270,11 @@ export function detectDateFormat(cells: readonly Cell[]): ResolvedDateFormat {
 
 // ── Montos ───────────────────────────────────────────────────────────────────────────
 
-/** ¿Los números de la columna usan coma decimal (1.234,56 → 'es-ES') o punto (1,234.56 → 'es-DO')? */
-export function detectNumberLocale(cells: readonly Cell[]): string {
+/**
+ * ¿Los números de la columna usan coma decimal (1.234,56 → 'es-ES') o punto (1,234.56 → 'es-DO')? Con una moneda de tres
+ * decimales, «1.250» es uno y cuarto, no mil doscientos cincuenta.
+ */
+export function detectNumberLocale(cells: readonly Cell[], minorDigits = 2): string {
   let comma = 0;
   let dot = 0;
   for (const c of cells) {
@@ -283,10 +287,10 @@ export function detectNumberLocale(cells: readonly Cell[]): string {
       if (lastComma > lastDot) comma += 2;
       else dot += 2;
     } else if (lastComma >= 0) {
-      if (/,\d{1,2}$/.test(s)) comma += 2;
+      if (/,\d{1,2}$/.test(s) || (minorDigits === 3 && /^\d+,\d{3}$/.test(s))) comma += 2;
       else if (/,\d{3}$/.test(s)) dot += 1;
     } else if (lastDot >= 0) {
-      if (/\.\d{1,2}$/.test(s)) dot += 2;
+      if (/\.\d{1,2}$/.test(s) || (minorDigits === 3 && /^\d+\.\d{3}$/.test(s))) dot += 2;
       else if (/\.\d{3}$/.test(s)) comma += 1;
     }
   }
@@ -298,6 +302,17 @@ function numberToDecimal(n: number): string | null {
   if (!Number.isFinite(n)) return null;
   const text = String(Number(n.toPrecision(15)));
   return /e/i.test(text) ? null : text;
+}
+
+/** Sufijos de banco: «CR» entra; «DB», «DR» y «DEB» salen. */
+const BANK_SUFFIX = /\s*(?<![a-z])(cr|db|dr|deb)\.?$/i;
+
+/** La marca con la que el archivo dice el lado de un monto («+», «CR», «DB»), o null. */
+export function amountMark(cell: Cell): Direction | null {
+  if (typeof cell !== 'string') return null;
+  const suffix = BANK_SUFFIX.exec(cell.trim());
+  if (suffix) return suffix[1]!.toLowerCase() === 'cr' ? 'in' : 'out';
+  return /^[^\d]*\+/.test(cell) ? 'in' : null;
 }
 
 /**
@@ -317,7 +332,7 @@ export function parseAmountCell(cell: Cell, locale: string, currency: Currency):
   let s = cell.trim();
   if (s === '') return err('empty');
   let forceNegative = false;
-  const suffix = /\s*\b(cr|db|dr|deb)\.?$/i.exec(s);
+  const suffix = BANK_SUFFIX.exec(s);
   if (suffix) {
     forceNegative = (suffix[1] ?? '').toLowerCase() !== 'cr';
     s = s.slice(0, suffix.index).trim();
@@ -326,6 +341,34 @@ export function parseAmountCell(cell: Cell, locale: string, currency: Currency):
   if (!r.ok) return r;
   return ok(forceNegative && r.value > 0 ? -r.value : r.value);
 }
+
+// ── Moneda ───────────────────────────────────────────────────────────────────────────
+
+const CURRENCY_MARKS: ReadonlyArray<readonly [RegExp, string]> = [
+  [/us\$|(?<![a-z])usd(?![a-z])/i, 'USD'],
+  [/rd\$|(?<![a-z])dop(?![a-z])/i, 'DOP'],
+  [/€|(?<![a-z])eur(?![a-z])/i, 'EUR'],
+  [/£|(?<![a-z])gbp(?![a-z])/i, 'GBP'],
+];
+
+const ANY_CURRENCY = new RegExp(CURRENCY_MARKS.map(([re]) => re.source).join('|'), 'gi');
+
+/** La moneda que nombra un texto («US$ 40», «Monto (USD)»), o null. */
+export const currencyIn = (text: string): string | null => CURRENCY_MARKS.find(([re]) => re.test(text))?.[1] ?? null;
+
+/** ¿Lo que dice una columna «Moneda» es la del libro? Vacío vale: no dice otra cosa. */
+export function isCurrency(text: string, currency: Currency): boolean {
+  const s = normalizeSearch(text).replace(/\./g, '');
+  if (s === '') return true;
+  const named = currencyIn(s);
+  if (named !== null) return named === currency.code;
+  if (s === '$') return !['EUR', 'GBP'].includes(currency.code);
+  const name = normalizeSearch(new Intl.DisplayNames(['es'], { type: 'currency' }).of(currency.code) ?? '');
+  const first = name.split(' ')[0]!;
+  const own = [currency.code, currency.symbol ?? '', first, `${first}s`, `${first}es`, name, name.replace(/\S+/g, '$&s'), 'mn', 'm/n', 'moneda nacional'];
+  return own.some((x) => normalizeSearch(x) === s);
+}
+
 // ── Detección de columnas ────────────────────────────────────────────────────────────
 
 export const normHeader = (h: string): string => normalizeSearch(h).replace(/[^a-z0-9]+/g, ' ').trim();
@@ -340,6 +383,7 @@ export const NOTES_WORDS = ['notas', 'nota', 'observaciones', 'observacion', 'co
 const ACCOUNT_WORDS = ['cuenta', 'account'];
 const COUNTERPART_WORDS = ['contrapartida', 'cuenta destino', 'cuenta de destino', 'otra cuenta'];
 const STATUS_WORDS = ['estado', 'estatus', 'status'];
+const CURRENCY_WORDS = ['moneda', 'divisa', 'currency', 'tipo de moneda'];
 /** Cómo suele llamarse la columna de un campo según su papel, además de su propio nombre. */
 const ROLE_WORDS: ReadonlyArray<readonly [Exclude<Field['role'], null>, readonly string[]]> = [
   ['category', ['categoria', 'categorias', 'rubro', 'clasificacion', 'partida', 'category']],
@@ -364,6 +408,7 @@ export function columnCells(raw: RawTable, column: number): Cell[] {
 const HEADERS: ReadonlyArray<readonly [ColumnKind, readonly string[]]> = [
   ['counterpart', COUNTERPART_WORDS],
   ['balance', BALANCE_WORDS],
+  ['currency', CURRENCY_WORDS],
   ['date', DATE_WORDS],
   ['amount_in', IN_WORDS],
   ['amount_out', OUT_WORDS],
@@ -375,7 +420,19 @@ const HEADERS: ReadonlyArray<readonly [ColumnKind, readonly string[]]> = [
   ['account', ACCOUNT_WORDS],
 ];
 const roleOf = (h: string) => ROLE_WORDS.find(([, words]) => headerIs(h, words))?.[0];
-const headerKind = (h: string): ColumnKind => (h === '' ? 'unknown' : roleOf(h) !== undefined ? 'field' : (HEADERS.find(([, words]) => headerIs(h, words))?.[0] ?? 'unknown'));
+
+/** «Monto Débito» y «Importe crédito» son de un lado, aunque empiecen como un monto. */
+function sideOfAmount(h: string): ColumnKind | undefined {
+  if (!headerIs(h, AMOUNT_WORDS)) return undefined;
+  const words = h.split(' ').slice(1);
+  const into = words.some((w) => IN_WORDS.includes(w));
+  const out = words.some((w) => OUT_WORDS.includes(w));
+  return into === out ? undefined : into ? 'amount_in' : 'amount_out';
+}
+
+/** Qué dice el nombre de una columna, ya pasado por `normHeader`. */
+export const headerKind = (h: string): ColumnKind =>
+  h === '' ? 'unknown' : roleOf(h) !== undefined ? 'field' : (sideOfAmount(h) ?? HEADERS.find(([, words]) => headerIs(h, words))?.[0] ?? 'unknown');
 
 /** Columnas probables por cabecera, si lo que contienen no la desmiente, y las demás por su contenido. */
 export function detectColumns(raw: RawTable, fields: readonly Field[] = []): ColumnGuess[] {
@@ -383,7 +440,8 @@ export function detectColumns(raw: RawTable, fields: readonly Field[] = []): Col
   const isDateCell = (c: Cell) => parseDateCell(c, 'auto') !== null && !(typeof c === 'number' && c < 20000);
   // Un monto que se pasa de grande sigue siendo un monto: la fila lo dirá.
   const isAmountCell = (c: Cell, locale: string) => {
-    const r = parseAmountCell(c, locale, PROBE_CURRENCY);
+    // «US$ 40» también es un monto: que sea de otra moneda lo dirá la fila.
+    const r = parseAmountCell(typeof c === 'string' ? c.replace(ANY_CURRENCY, '') : c, locale, PROBE_CURRENCY);
     return r.ok || r.error === 'too_large';
   };
   const guesses: ColumnGuess[] = raw.headers.map((header, column) => {
