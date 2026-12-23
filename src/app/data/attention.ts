@@ -272,7 +272,7 @@ function groupBy<T>(list: readonly T[], keyOf: (it: T) => string): Map<string, T
 
 /**
  * Lo pendiente, listo para leer: lo dañado, lo atrasado, lo de hoy, lo que viene y lo demás. Dentro de cada grupo,
- * el orden del registro (lo que viene, por fecha). La tarjeta de Inicio enseña las primeras y la hoja, todas.
+ * el orden del registro (lo que viene, por fecha). La tarjeta de Inicio enseña las primeras y la página Pendientes, todas.
  */
 export function attentionLines(ws: Id, items: readonly AttentionItem[], landing: Landing, today: IsoDate, minorDigits = 2): AttentionLine[] {
   const shown = items.filter((it) => landing(it.destination) !== undefined);
