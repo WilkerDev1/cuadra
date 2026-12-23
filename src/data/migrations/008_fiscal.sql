@@ -13,6 +13,9 @@ ALTER TABLE filings ADD COLUMN figures TEXT CHECK (figures IS NULL OR json_valid
 CREATE INDEX vouchers_to_cost ON vouchers (workspace_id) WHERE vat_to_cost_minor > 0;
 CREATE INDEX vouchers_notes ON vouchers (workspace_id) WHERE substr(number, 2, 2) IN ('04', '34');
 
+-- El mismo número en otro movimiento: se mira al guardar y al hacer el mes, y recorría el campo entero.
+CREATE INDEX tfv_text ON transaction_field_values (field_id, value_text) WHERE value_text IS NOT NULL;
+
 -- El 608 sale de los anulados en el mes.
 CREATE INDEX vouchers_voided ON vouchers (workspace_id, voided_at) WHERE voided_at IS NOT NULL;
 

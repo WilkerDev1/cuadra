@@ -127,6 +127,12 @@ describe('el mes', () => {
     expect(after.vat.bridge.map((b) => b.reason)).toEqual(['no_voucher']);
   });
 
+  it('funciona en una base de la versión 8 de antes de sus dos últimos índices', async () => {
+    for (const name of ['vouchers_voided', 'tfv_text']) await k.driver.run(`DROP INDEX ${name}`);
+    await fiscal().voidUnused(k.ws, { from: ncf('B01', 1), to: ncf('B01', 2), date: '2026-06-12', code: 5 });
+    expect((await fiscal().preview(k.ws, '608', '2026-06')).count).toBe(2);
+  });
+
   it('el puente explica un papel que se informa en otro mes', async () => {
     const late = await k.buy(100_000, { who: supplier, voucher: ncf('B01', 1), date: '2026-05-20' });
     const [paper] = await k.cuadra.vouchers.list(k.ws, { target: { transactionId: late } });

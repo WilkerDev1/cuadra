@@ -297,6 +297,8 @@ describe('planes de consulta y viajes al motor', () => {
       const month = await watch(() => app.fiscal.month(k.ws, '2026-06'), k.driver);
       counts.push(month.trips);
       for (const p of month.plans) expect(p.plan, p.sql).not.toMatch(FULL_SCAN);
+      expect(planOf(month.plans, 'void_code AS code')).toMatch(/USING INDEX vouchers_voided/);
+      expect(planOf(month.plans, 'AS voucherId')).toMatch(/USING (COVERING )?INDEX tfv_text \(field_id=\? AND value_text=\?\)/);
     }
     expect(counts[1]).toBe(counts[0]);
     expect(counts[0]).toBeLessThanOrEqual(16);

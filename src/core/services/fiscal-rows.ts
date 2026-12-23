@@ -339,9 +339,9 @@ export async function loadFiscalRows(tx: SqlExecutor, workspaceId: Id, month: st
 async function voidedIn(tx: SqlExecutor, workspaceId: Id, month: string): Promise<VoidedRow[]> {
   const { from, to } = monthRange(month);
   const rows = await tx.all<{ id: Id; number: string; side: string; doc_date: IsoDate; voided_at: string; code: number | null; source: string }>(
-    `SELECT id, number, side, doc_date, voided_at, void_code AS code, source FROM vouchers INDEXED BY vouchers_voided
-     WHERE workspace_id = :ws AND voided_at IS NOT NULL AND number LIKE 'B%' AND (void_code IS NOT NULL OR void_reason IS NOT NULL)
-       AND ((voided_at >= date(:from, '-1 day') AND voided_at < date(:to, '+2 day')) OR (source = 'unused' AND report_month = :month)) ORDER BY number, id`,
+    `SELECT id, number, side, doc_date, voided_at, void_code AS code, source FROM vouchers
+     WHERE workspace_id = :ws AND voided_at > '' AND number LIKE 'B%' AND (void_code IS NOT NULL OR void_reason IS NOT NULL)
+       AND ((voided_at >= date(:from, '-1 day') AND voided_at < date(:to, '+2 day')) OR (source = 'unused' AND report_month = :month)) ORDER BY +number, id`,
     { ws: workspaceId, from, to, month },
   );
   return rows.flatMap((r) => {

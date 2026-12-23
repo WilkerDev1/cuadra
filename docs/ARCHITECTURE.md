@@ -2249,7 +2249,7 @@ Llega por mensajería, así que `parse.ts` lo trata como entrada hostil: tipos, 
 - La nota de crédito de un proveedor anotada como abono sin dinero no lleva ITBIS. Hay que anotarla como movimiento.
 - El ITBIS de una factura de consumo sigue adelantado hasta que se lleva al costo: es el problema `no_credit`.
 
-**Coste.** El mes cuesta los mismos viajes tenga las compras que tenga (tope 16 en `queryPlans.test.ts`) y menos de 300 ms de procesador en un libro de 100 000 movimientos (`fiscal.perf.test.ts`). Cada mes sin presentar que haya que arrastrar se lee entero.
+**Coste.** El mes cuesta los mismos viajes tenga las compras que tenga (tope 16 en `queryPlans.test.ts`). En un libro de 100 000 movimientos, el tope es de 300 ms de procesador en calma (`fiscal.perf.test.ts`). Cada mes sin presentar que haya que arrastrar se lee entero.
 
 ---
 
