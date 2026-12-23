@@ -4,7 +4,8 @@
 // - Hoy = el total del espacio o el saldo de las cuentas que se miran (balances.ts). Lo anotado con fecha futura
 //   entra en su día, no antes.
 // - Lo atrasado cuenta hoy: sigue haciendo falta ese dinero. Lo atrasado de un fijo en pausa, no.
-// - Una transferencia no mueve el total. Mirando solo unas cuentas, sí mueve la de cada lado.
+// - Una transferencia no mueve el total. Mirando solo unas cuentas, sí mueve la de cada lado. Poner en un san sí lo
+//   baja, y cobrar la mano lo sube: ese dinero no está entre las cuentas (held_for).
 // - Lo apartado no se resta del saldo: es un piso. Se dice qué día la línea baja de él.
 // - Una deuda con vencimiento aún no tiene cuenta: cuenta en el total, no al mirar unas cuentas concretas.
 import { addDays } from '../dates';
@@ -53,7 +54,8 @@ export function createForecastService(deps: CoreDeps): ForecastService {
         const only = accountIds === undefined ? null : [...new Set(accountIds)];
         for (const id of only ?? []) if (!st.ws.accounts.has(id)) throw new DomainError('not_found', { entity: 'account', id });
         const money = await spaceMoney(tx, workspaceId, from);
-        const accounts = new Set(only ?? money.accounts.map((m) => m.accountId).filter((id) => st.ws.accounts.get(id)?.archived_at === null));
+        // Las que se piden o, sin pedir ninguna, las que suman en el total.
+        const accounts = new Set(only ?? money.accounts.filter((m) => m.inTotal).map((m) => m.accountId));
         const seen = money.accounts.filter((m) => accounts.has(m.accountId));
         const startMinor = seen.reduce((sum, m) => add(sum, m.balanceMinor), 0);
         const reservedMinor = seen.reduce((sum, m) => add(sum, m.reservedMinor), 0);
@@ -63,7 +65,7 @@ export function createForecastService(deps: CoreDeps): ForecastService {
         let approximate = false;
         for (const it of await agendaItems(tx, st, { from, to })) {
           if (it.reason === 'paused') continue;
-          const effect = effectOn(it, accounts, only === null);
+          const effect = effectOn(it, accounts, only === null, money.held);
           if (effect === null) continue;
           items.push(it);
           if (it.amountIsEstimate && effect.in !== effect.out) approximate = true;

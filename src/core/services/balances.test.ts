@@ -70,7 +70,8 @@ describe('accountMoney', () => {
   });
 
   it('una tarjeta con deuda no está «en negativo»', () => {
-    expect([isOverdrawn('cash', -1), isOverdrawn('bank', 0), isOverdrawn('card', -1)]).toEqual([true, false, false]);
+    expect([isOverdrawn({ type: 'cash' }, -1), isOverdrawn({ type: 'bank' }, 0), isOverdrawn({ type: 'card' }, -1)]).toEqual([true, false, false]);
+    expect(isOverdrawn({ type: 'other', heldFor: 'san' }, -1)).toBe(false);
   });
 });
 
@@ -103,6 +104,31 @@ describe('spaceMoney', () => {
     const committed = Object.fromEntries(money.accounts.map((m) => [m.accountId, m.committedMinor]));
     // La transferencia sí compromete la cuenta de la que sale. La deuda aún no tiene cuenta.
     expect(committed).toEqual({ [caja]: 51_000, [banco]: 5_000, [tarjeta]: 500, [vieja]: 0 });
+  });
+});
+
+describe('el dinero de un san no está entre las cuentas', () => {
+  it('ponerlo lo baja del total, de lo disponible y de lo libre; deberle no es un descubierto', async () => {
+    const san = h.ids.next();
+    await h.driver.run("INSERT INTO accounts (id, workspace_id, name, type, held_for, created_at, updated_at) VALUES (?, ?, 'San de la oficina', 'other', 'san', ?, ?)", [san, ws, TODAY, TODAY]);
+    const put = { fromAccountId: caja, toAccountId: san, amountMinor: 8_000, date: '2026-06-14', description: 'Mano del san' };
+    expect((await h.cuadra.transactions.createTransfer(put)).warnings).toEqual([]);
+    await h.cuadra.schedules.create({ workspaceId: ws, kind: 'transfer', accountId: caja, toAccountId: san, amountMinor: 2_000, description: 'Mano del san', rule: { freq: 'month', startDate: '2026-06-28' } });
+    const agenda = await agendaItems(h.driver, await loadUpcoming(h.driver, ws, TODAY), { from: TODAY, to: '2026-06-30' });
+    const money = await spaceMoney(h.driver, ws, TODAY, agenda);
+    // Total 250 000 − 8 000. Libre: 290 000 − 8 000 − alquiler 30 000 − mano 2 000.
+    expect(money).toMatchObject({ totalMinor: 242_000, archivedMinor: 7_000, availableMinor: 282_000, freeMinor: 250_000, held: new Set([san]) });
+    expect(money.accounts.find((m) => m.accountId === san)).toMatchObject({ balanceMinor: 8_000, availableMinor: null, inTotal: false });
+
+    const balances = await h.cuadra.queries.balances(ws);
+    expect([balances.totalMinor, balances.byAccount[san], (await h.cuadra.workspaces.list())[0]!.balanceMinor]).toEqual([242_000, undefined, 242_000]);
+    const f = await h.cuadra.forecast.get(ws, { days: 30 });
+    expect([f.startMinor, f.points.find((p) => p.date === '2026-06-28')!.outMinor]).toEqual([242_000, 2_000]);
+    expect((await h.cuadra.forecast.get(ws, { days: 30, accountIds: [san] })).startMinor).toBe(8_000);
+    // Cobrar la mano antes de haber puesto tanto: se le debe al san, y no es una cuenta en negativo.
+    const take = await h.cuadra.transactions.createTransfer({ ...put, fromAccountId: san, toAccountId: caja, amountMinor: 20_000 });
+    expect(take.warnings).toEqual([]);
+    expect((await h.cuadra.queries.dashboard(ws)).attention.negativeAccounts).toEqual([]);
   });
 });
 

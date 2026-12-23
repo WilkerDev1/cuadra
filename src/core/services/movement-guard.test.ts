@@ -546,10 +546,9 @@ describe('pasar a otra cuenta', () => {
     const vat = await seedTax();
     await seal(old.id, [{ sql: 'INSERT INTO transaction_taxes VALUES (?, ?, ?, ?)', params: [old.id, vat, 100_000, 18_000] }]);
     const invoice = await invoicePaidBy(old.id, 60_000);
-    const sha = 'a'.repeat(64);
-    await h.driver.run('INSERT INTO attachment_blobs VALUES (?, ?)', [sha, new Uint8Array([1, 2, 3])]);
-    await insert('attachments', { id: 'foto', workspace_id: ws, transaction_id: old.id, sha256: sha, name: 'recibo.webp', mime: 'image/webp', size: 3, width: 1, height: 1, removed_at: null, created_at: T });
-    await insert('attachments', { id: 'quitada', workspace_id: ws, transaction_id: old.id, sha256: sha, name: 'mal.webp', mime: 'image/webp', size: 3, width: 1, height: 1, removed_at: T, created_at: T });
+    const photo = (name: string, last: number) => ({ name, bytes: new Uint8Array([0xff, 0xd8, 0xff, last]), width: 1, height: 1 });
+    const [kept, wrong] = (await h.cuadra.attachments.add(old.id, [photo('recibo.jpg', 1), photo('mal.jpg', 2)])).value;
+    await h.cuadra.attachments.remove(wrong!.id);
     await h.driver.run("INSERT INTO vouchers (id, workspace_id, side, number, doc_date, report_month, source, created_at, updated_at) VALUES ('ncf', ?, 'received', 'B0100000001', '2026-06-12', '2026-06', 'manual', ?, ?)", [ws, T, T]);
     await h.driver.run("INSERT INTO voucher_links (id, voucher_id, transaction_id, created_at) VALUES ('l', 'ncf', ?, ?)", [old.id, T]);
     await h.driver.run("INSERT INTO questions (id, workspace_id, text, asked_at) VALUES ('q', ?, '¿De qué fue?', ?)", [ws, T]);
@@ -568,7 +567,7 @@ describe('pasar a otra cuenta', () => {
     expect((await h.cuadra.schedules.get(fixed)).occurrences).toMatchObject([{ dueDate: '2026-06-12', transactionId: now.id, voided: false }]);
     const links = (await linksOf(h.driver, [now.id])).get(now.id)!;
     expect(links).toMatchObject({ debt: { debtId: debt, principalMinor: 100_000 }, schedule: { scheduleId: fixed }, invoices: [{ id: invoice, number: 7 }], taxes: [{ taxId: vat, baseMinor: 100_000, amountMinor: 18_000 }] });
-    expect(await h.driver.all('SELECT name, sha256 FROM attachments WHERE transaction_id = ?', [now.id])).toEqual([{ name: 'recibo.webp', sha256: sha }]);
+    expect(await h.driver.all('SELECT name, sha256 FROM attachments WHERE transaction_id = ?', [now.id])).toEqual([{ name: 'recibo.jpg', sha256: kept!.sha256 }]);
     expect(await countRows(h.driver, 'voucher_links', 'transaction_id = ?', [now.id])).toBe(1);
     expect(await countRows(h.driver, 'question_items', 'transaction_id = ?', [now.id])).toBe(1);
     // Los dos historiales cuentan lo mismo: de dónde vino y a dónde fue.

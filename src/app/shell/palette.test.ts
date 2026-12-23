@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { WorkspaceSummary } from '../../core';
 import { t as translate } from '../../i18n';
+import { moduleDef } from '../registry/modules';
 import type { NavEntry, QuickAction } from '../registry/types';
 import { buildPaletteItems, filterPalette, groupBySection, scoreItem, type PaletteSources } from './palette';
 
@@ -130,5 +131,20 @@ describe('filtrado', () => {
   });
   it('scoreItem es 0 si no coincide', () => {
     expect(scoreItem(items[0]!, 'qqqqq')).toBe(0);
+  });
+});
+
+describe('módulos en la paleta', () => {
+  const modules = [{ ...moduleDef('invoices'), on: false }, { ...moduleDef('goals'), on: true }];
+  const find = (query: string, extra: Partial<PaletteSources> = {}) => filterPalette(buildPaletteItems(sources({ modules, ...extra })), query)[0];
+
+  it('se activan y se quitan por su nombre y por cómo lo diría la gente, sin tildes', () => {
+    expect(find('facturas')).toMatchObject({ label: 'Activar Facturas', run: { type: 'module', id: 'invoices', on: true } });
+    expect(find('cotizacion')).toMatchObject({ run: { type: 'module', id: 'invoices' } });
+    expect(find('quitar apartados')).toMatchObject({ label: 'Quitar Apartados', run: { type: 'module', id: 'goals', on: false } });
+  });
+  it('sin buscar no salen, y fuera de un espacio tampoco', () => {
+    expect(filterPalette(buildPaletteItems(sources({ modules })), '').some((i) => i.run.type === 'module')).toBe(false);
+    expect(find('facturas', { wsId: undefined })).toBeUndefined();
   });
 });

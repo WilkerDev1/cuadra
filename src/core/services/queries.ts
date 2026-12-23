@@ -446,7 +446,7 @@ function withMoney(account: Account, money: AccountMoney, lastMovementDate: IsoD
     reservedMinor,
     availableMinor,
     lastMovementDate,
-    isNegative: isOverdrawn(account.type, balanceMinor),
+    isNegative: isOverdrawn(account, balanceMinor),
     openingTransactionId,
   };
 }
@@ -1238,6 +1238,13 @@ function accountsOf(ctx: WsContext, money: readonly AccountMoney[], cube: readon
 
 // ═════════════════════════════════════════ Servicio ═════════════════════════════════════════
 
+/** El dinero de la persona: sin las cuentas que guardan un san. Ese va a lo que le deben o debe, no al saldo. */
+function ownMoney(ctx: WsContext, cube: CubeCell[]): { ctx: WsContext; cube: CubeCell[] } {
+  const held = new Set(ctx.accounts.filter((a) => a.heldFor !== undefined).map((a) => a.id));
+  if (held.size === 0) return { ctx, cube };
+  return { ctx: { ...ctx, accounts: ctx.accounts.filter((a) => !held.has(a.id)) }, cube: cube.filter((c) => !held.has(c.accountId)) };
+}
+
 export function createQueriesService(deps: CoreDeps): QueriesService {
   const { driver, clock } = deps;
 
@@ -1343,7 +1350,7 @@ export function createQueriesService(deps: CoreDeps): QueriesService {
     const money = await spaceMoney(driver, workspaceId, opts.asOf === undefined ? clock.today() : checkDate(opts.asOf, 'asOf'));
     if (money.accounts.length === 0) await assertWorkspace(driver, workspaceId);
     return {
-      byAccount: Object.fromEntries(money.accounts.map((m) => [m.accountId, m.balanceMinor])),
+      byAccount: Object.fromEntries(money.accounts.filter((m) => !money.held.has(m.accountId)).map((m) => [m.accountId, m.balanceMinor])),
       totalMinor: money.totalMinor,
       archivedMinor: money.archivedMinor,
     };
@@ -1428,8 +1435,7 @@ export function createQueriesService(deps: CoreDeps): QueriesService {
     }
     return readTx(deps, async (tx) => {
       // Tres sentencias: contexto, cubo diario y dinero de las cuentas.
-      const ctx = await loadContext(tx, workspaceId, { settings: BACKUP_KEYS });
-      const cube = await queryCube(tx, workspaceId);
+      const { ctx, cube } = ownMoney(await loadContext(tx, workspaceId, { settings: BACKUP_KEYS }), await queryCube(tx, workspaceId));
       const today = clock.today();
       const money = await spaceMoney(tx, workspaceId, today);
       const first = addMonths(`${month}-01`, -11);
@@ -1487,12 +1493,12 @@ export function createQueriesService(deps: CoreDeps): QueriesService {
 
     return readTx(deps, async (tx) => {
       // 1 · Contexto, ajustes de respaldo y lotes descuadrados.
-      const ctx = await loadContext(tx, workspaceId, { settings: BACKUP_KEYS, unbalanced: true });
+      const all = await loadContext(tx, workspaceId, { settings: BACKUP_KEYS, unbalanced: true });
       const warnings: Warning[] = [];
 
       // 2 · Cubo diario por cuenta: saldos, flujo mensual, totales de los periodos, series y repartos
       //     que no son de campo salen de este único recorrido.
-      const cube = await queryCube(tx, workspaceId);
+      const { ctx, cube } = ownMoney(all, await queryCube(tx, workspaceId));
       // 2b · Dinero de las cuentas. El total son las activas, así que su historia también: una archivada que quedó en
       //      cero cuenta (su dinero pasó a otra) y una que aún guarda algo no, para que la línea acabe en el total.
       const money = await spaceMoney(tx, workspaceId, today);

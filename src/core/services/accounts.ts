@@ -20,6 +20,7 @@ export interface OpeningInput {
 }
 
 export interface AccountsService {
+  /** Con `includeArchived` vienen además las que guardan un san (`heldFor`): sirven para nombrar un movimiento, no para elegirlas. */
   list(workspaceId: Id, opts?: { includeArchived?: boolean; asOf?: IsoDate }): Promise<AccountWithBalance[]>;
   get(id: Id): Promise<AccountWithBalance>;
   create(input: {
@@ -82,7 +83,7 @@ export function validateOpening(opening: OpeningInput): void {
 /** Inserta una cuenta dentro de la transacción del llamador (sin historial). */
 export async function insertAccountTx(
   ctx: Pick<UowCtx, 'tx' | 'clock' | 'ids'>,
-  input: { workspaceId: Id; name: string; type: AccountType; color: string | null; icon: string | null; sortOrder?: number },
+  input: { workspaceId: Id; name: string; type: AccountType; color: string | null; icon: string | null; sortOrder?: number; heldFor?: 'san' },
 ): Promise<Account> {
   const now = ctx.clock.now().toISOString();
   let sortOrder = input.sortOrder;
@@ -104,6 +105,7 @@ export async function insertAccountTx(
     archived_at: null,
     created_at: now,
     updated_at: now,
+    held_for: input.heldFor ?? null,
   };
   await ctx.tx.run(insertSql('accounts'), recordValues('accounts', record));
   return toAccount(record);
@@ -173,7 +175,7 @@ export async function accountsWithBalance(
     conds.push('a.id = :id');
     params['id'] = where.accountId;
   }
-  if (!where.includeArchived) conds.push('a.archived_at IS NULL');
+  if (!where.includeArchived) conds.push('a.archived_at IS NULL', 'a.held_for IS NULL');
   const rows = await tx.all<AccountRecord & MoneyRow & { last_date: string | null; opening_id: string | null }>(
     `SELECT ${selectColumns('accounts', 'a')},
        ${moneyColumns('a')},
@@ -187,7 +189,7 @@ export async function accountsWithBalance(
   );
   return rows.map((r) => {
     const account = toAccount(r);
-    const { balanceMinor, scheduledMinor, reservedMinor, availableMinor } = moneyOf(account.id, account.type, r);
+    const { balanceMinor, scheduledMinor, reservedMinor, availableMinor } = moneyOf(account.id, account, r);
     return {
       ...account,
       balanceMinor,
@@ -195,7 +197,7 @@ export async function accountsWithBalance(
       reservedMinor,
       availableMinor,
       lastMovementDate: r.last_date,
-      isNegative: isOverdrawn(account.type, balanceMinor),
+      isNegative: isOverdrawn(account, balanceMinor),
       openingTransactionId: r.opening_id,
     };
   });

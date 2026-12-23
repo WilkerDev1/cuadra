@@ -56,6 +56,8 @@ export interface Account {
   archivedAt: Timestamp | null;
   createdAt: Timestamp;
   updatedAt: Timestamp;
+  /** Guarda el dinero de un san: no es una cuenta de la persona, ni sale entre ellas ni suma en el total. */
+  heldFor?: 'san';
 }
 /** Cuenta con su dinero. Las definiciones están en services/balances.ts. */
 export interface AccountWithBalance extends Account {
@@ -523,6 +525,8 @@ export type IntegrityProblem =
   | { code: 'count_changed'; cashCountId: Id } // un arqueo ya no dice lo que se anotó, o falta
   | { code: 'journal_changed'; journalEntryId: Id } // un asiento de ajuste cambió por fuera, falta o sobra
   | { code: 'filing_changed'; filingId: Id } // lo presentado ya no dice lo que se anotó, o falta
+  | { code: 'attachment_changed'; attachmentId: Id; transactionId: Id } // la foto no es la que se guardó, o su ficha no es la del historial
+  | { code: 'attachment_missing'; attachmentId: Id } // el historial la nombra y ya no está
   | { code: 'closing_drift'; closingId: Id; throughDate: IsoDate } // lo cerrado ya no suma lo que sumaba
   | { code: 'code_orphan'; verificationCode: string }; // un código emitido apunta a un punto de la cadena que ya no es ese
 
@@ -531,6 +535,8 @@ export interface IntegrityReport {
   checkedAt: Timestamp;
   actions: number;
   movements: number;
+  /** Fotos y PDF comprobados, también los quitados. */
+  attachments: number;
   /** Desde cuándo cubre la cadena (los datos previos se sellaron ese día). */
   since: Timestamp | null;
   head: { pos: number; hash: string } | null;

@@ -32,13 +32,14 @@ export function similarDescriptions(a: string, b: string): boolean {
   const y = normalizeSearch(b);
   if (x === '' || y === '') return false;
   if (x === y) return true;
-  const [nx, ny] = [numbersIn(x), numbersIn(y)];
-  if (nx !== '' && ny !== '' && nx !== ny) return false;
   const shorter = Math.min(x.length, y.length);
-  if (shorter >= 4 && (x.includes(y) || y.includes(x))) return true;
   const longer = Math.max(x.length, y.length);
   const tolerance = longer >= 8 ? 2 : longer >= 4 ? 1 : 0;
-  return tolerance > 0 && Math.abs(x.length - y.length) <= tolerance && editDistance(x, y) <= tolerance;
+  const close =
+    (shorter >= 4 && (x.includes(y) || y.includes(x))) || (tolerance > 0 && longer - shorter <= tolerance && editDistance(x, y) <= tolerance);
+  if (!close) return false;
+  const [nx, ny] = [numbersIn(x), numbersIn(y)];
+  return nx === '' || ny === '' || nx === ny;
 }
 
 /** Lo que se compara, esté ya anotado o a medio escribir. */

@@ -7,7 +7,7 @@ import type { SqlExecutor } from '../ports';
 import { insertSql, recordValues, selectColumns, toWorkspace, type WorkspaceRecord } from '../sql/rows';
 import type { Currency, Id, Mutation, Workspace, WorkspaceSummary } from '../types';
 import { mutate, readTx, type CoreDeps, type UowCtx } from '../uow';
-import { balanceSql } from './balances';
+import { balanceSql, inTotalSql } from './balances';
 
 export interface WorkspacesService {
   list(opts?: { includeArchived?: boolean }): Promise<WorkspaceSummary[]>;
@@ -110,6 +110,11 @@ export function workspaceSnapshot(r: WorkspaceRecord): Record<string, unknown> {
 
 // Orden de borrado: de las hojas a la raíz (inverso de las claves foráneas).
 const PURGE_STATEMENTS: readonly string[] = [
+  'DELETE FROM san_payments WHERE san_id IN (SELECT id FROM sans WHERE workspace_id = :ws)',
+  'DELETE FROM san_members WHERE san_id IN (SELECT id FROM sans WHERE workspace_id = :ws)',
+  'DELETE FROM sans WHERE workspace_id = :ws',
+  'DELETE FROM card_terms WHERE account_id IN (SELECT id FROM accounts WHERE workspace_id = :ws)',
+  'DELETE FROM subscriptions WHERE schedule_id IN (SELECT id FROM schedules WHERE workspace_id = :ws)',
   'DELETE FROM ledger_notes WHERE ledger_account_id IN (SELECT id FROM ledger_accounts WHERE workspace_id = :ws)',
   'DELETE FROM question_items WHERE question_id IN (SELECT id FROM questions WHERE workspace_id = :ws)',
   'DELETE FROM questions WHERE workspace_id = :ws',
@@ -199,8 +204,8 @@ export function createWorkspacesService(deps: CoreDeps): WorkspacesService {
       >(
         `SELECT ${selectColumns('workspaces', 'w')},
            COALESCE((SELECT SUM(${balanceSql('a')}) FROM accounts a
-                     WHERE a.workspace_id = w.id AND a.archived_at IS NULL), 0) AS balance_minor,
-           (SELECT COUNT(*) FROM accounts a WHERE a.workspace_id = w.id AND a.archived_at IS NULL) AS account_count,
+                     WHERE a.workspace_id = w.id AND ${inTotalSql('a')}), 0) AS balance_minor,
+           (SELECT COUNT(*) FROM accounts a WHERE a.workspace_id = w.id AND ${inTotalSql('a')}) AS account_count,
            (SELECT MAX(t.date) FROM transactions t WHERE t.workspace_id = w.id AND t.status = 'active') AS last_date
          FROM workspaces w
          ${opts.includeArchived ? '' : 'WHERE w.archived_at IS NULL'}

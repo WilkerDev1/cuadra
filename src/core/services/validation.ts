@@ -415,7 +415,9 @@ export async function computeWarnings(tx: SqlExecutor, items: readonly WarnItem[
         delta.set(p.accountId, Money.sub(delta.get(p.accountId) ?? 0, p.signedMinor));
       }
       for (const [accountId, d] of delta) {
-        const after = Money.add(running.get(accountId) ?? 0, d);
+        const now = running.get(accountId);
+        if (now === undefined) continue;
+        const after = Money.add(now, d);
         running.set(accountId, after);
         const low = money.get(accountId);
         if (d < 0 && low !== undefined) for (const w of lowBalance(low, after)) push(w);
