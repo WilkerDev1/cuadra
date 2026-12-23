@@ -458,6 +458,28 @@ describe('auth: cifrado con la sesión', () => {
   });
 });
 
+describe('auth: respaldo cifrado con la sesión', () => {
+  it('sale cifrado sin que la contraseña salga de aquí, y se abre con la sesión o escribiéndola', async () => {
+    const t = await createTestCuadra();
+    open.push(t);
+    const { auth, backup, workspaces } = t.cuadra;
+    await workspaces.create({ name: 'Colmado La Esquina' });
+    await auth.setup({ profileName: 'Ana', password: PASSWORD });
+    const out = await backup.export({ scope: 'all', password: auth.fileKey });
+    expect(out.encrypted).toBe(true);
+    expect(out.suggestedName).not.toMatch(/colmado/i);
+    expect(await out.blob.text()).not.toContain('Colmado');
+    expect((await backup.inspect(out.blob, { password: auth.fileKey })).workspaces.map((w) => w.name)).toEqual(['Colmado La Esquina']);
+    expect((await backup.inspect(out.blob, { password: PASSWORD })).ok).toBe(true);
+    expect((await backup.inspect(out.blob)).error).toBe('password_required');
+    await auth.changePassword(PASSWORD, 'otra-contraseña-larga');
+    expect((await backup.inspect(out.blob, { password: auth.fileKey })).error).toBe('wrong_password');
+    // Bloqueada no se puede ni escribir ni abrir con ella.
+    auth.lock();
+    expect(await codeOf(backup.export({ scope: 'all', password: auth.fileKey }))).toBe('auth_locked');
+  });
+});
+
 describe('auth: volver a pedir la contraseña', () => {
   it('sin contraseña activada no hay nada que confirmar', async () => {
     const { auth } = await setup();

@@ -441,7 +441,7 @@ describe('nadie se confunde', () => {
     const before = await c.transactions.splitOf(t.id);
     const file = await c.backup.export({ scope: 'all' });
     await c.transactions.unsplit(t.id);
-    await c.backup.restoreAll(file.text, { confirm: true });
+    await c.backup.restoreAll(file.blob, { confirm: true });
     expect(await c.transactions.splitOf(t.id)).toEqual(before);
     expect((await c.integrity.verify(ws)).ok).toBe(true);
   });

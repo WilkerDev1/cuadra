@@ -4,7 +4,7 @@
 // importa `data/**`). Para tablas no hace falta llamar aquí: usa `ExportButton`.
 import { useUiStore } from '../state/uiStore';
 
-export type NativeSaver = (suggestedName: string, data: Uint8Array) => Promise<string | null>;
+export type NativeSaver = (suggestedName: string, data: Blob) => Promise<string | null>;
 
 let native: NativeSaver | null = null;
 
@@ -43,10 +43,7 @@ export interface SaveOptions {
  * navegador siempre resuelve `saved` (la gestiona él).
  */
 export async function saveFile(blob: Blob, name: string, opts: SaveOptions = {}): Promise<SaveOutcome> {
-  if (native !== null) {
-    const bytes = new Uint8Array(await blob.arrayBuffer());
-    return (await native(name, bytes)) === null ? 'cancelled' : 'saved';
-  }
+  if (native !== null) return (await native(name, blob)) === null ? 'cancelled' : 'saved';
   const picker = opts.ask === undefined ? undefined : savePicker();
   if (picker !== undefined) {
     const mime = blob.type.split(';')[0] || 'application/octet-stream';
