@@ -51,6 +51,8 @@ export function RestoreCard() {
   // Sube al elegir archivo y al bloquear: una lectura o un descifrado que termina después ya no vale, y su texto en
   // claro no debe quedarse en memoria con la sesión bloqueada.
   const attempt = useRef(0);
+  // Una restauración o una suma en marcha no se detiene con el bloqueo: decir «no se cambió nada» sería falso.
+  const working = useRef(false);
   // Campo no controlado: la contraseña no pasa por el estado de React ni queda en el atributo value.
   const pwInput = useRef<HTMLInputElement>(null);
   const [hasPassword, setHasPassword] = useState(false);
@@ -73,6 +75,7 @@ export function RestoreCard() {
     attempt.current += 1;
     forget();
     setConfirmOpen(false);
+    if (working.current) return;
     setView((v) => (v.kind === 'reading' || v.kind === 'locked' || v.kind === 'ready' ? DISCARDED : v));
   }, [auth.locked]);
 
@@ -153,6 +156,7 @@ export function RestoreCard() {
       setView(DISCARDED);
       return;
     }
+    working.current = true;
     setBusy('restore');
     try {
       const localBefore = await cuadra.settings.get('backup.lastVerifiedAt');
@@ -167,7 +171,9 @@ export function RestoreCard() {
     } catch (error) {
       setConfirmOpen(false);
       fail(error);
+      if (secret.current === null) setView(DISCARDED); // se bloqueó mientras tanto: hay que volver a elegir el archivo
     } finally {
+      working.current = false;
       setBusy(null);
     }
   };
@@ -179,6 +185,7 @@ export function RestoreCard() {
       setView(DISCARDED);
       return;
     }
+    working.current = true;
     setBusy(id);
     try {
       const out = await cuadra.backup.importWorkspace(sec.text, id, sec.password === undefined ? undefined : { password: sec.password });
@@ -187,6 +194,7 @@ export function RestoreCard() {
     } catch (error) {
       fail(error);
     } finally {
+      working.current = false;
       setBusy(null);
     }
   };
