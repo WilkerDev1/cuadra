@@ -35,6 +35,9 @@ export async function fillDate(field: Locator, text: string): Promise<void> {
 export async function chooseItem(page: Page, name: string): Promise<void> {
   const item = page.getByRole('menuitem', { name });
   await item.evaluate((el) => Promise.allSettled((el.closest('[popover]')?.getAnimations() ?? []).map((a) => a.finished)));
+  // El menú se mueve con la página: lo que haya que desplazar, antes del clic, y con el menú ya quieto en su sitio.
+  await item.scrollIntoViewIfNeeded();
+  await item.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
   await item.click();
 }
 
