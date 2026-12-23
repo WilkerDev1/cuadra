@@ -10,6 +10,7 @@ import { useT } from '../../../i18n';
 import { Banner, Button, ButtonGroup, Combobox, Field, HeroAmount, Input, List, PageHeader, Skeleton } from '../../../ui';
 import { AgendaRow } from '../components/AgendaRow';
 import { Balance, useLowWords } from '../components/Balance';
+import { StartFixed } from '../components/Ideas';
 import { RuleEditor } from '../components/RuleEditor';
 import { useAmountField, useWords } from '../components/words';
 import { undoPatch } from '../logic/form';
@@ -31,37 +32,43 @@ export function Component() {
   const now = useCuadraQuery({ ...queryDefs.forecast(ws, { days }), keepPrevious: true });
   const then = useCuadraQuery({ ...queryDefs.forecast(ws, { days, ...(trying === null ? {} : { trying }) }), enabled: trying !== null, keepPrevious: true });
 
-  const header = (
-    <PageHeader
-      title={t('upcoming.projection')}
-      tools={
-        <ButtonGroup
-          label={t('upcoming.span')}
-          value={String(days)}
-          onChange={(d) => {
-            setDays(Number(d) as Days);
-            setDay(null);
-          }}
-          options={SPANS.map((d, i) => ({ value: String(d), label: i === SPANS.length - 1 ? t('upcoming.span.days', { n: d }) : <><span aria-hidden="true">{d}</span><span className="visually-hidden">{t('upcoming.span.days', { n: d })}</span></> }))}
-        />
-      }
+  // Sin fijos ni nada por cobrar o pagar en todo el tramo, el saldo es una raya: ni días que elegir ni gráfica que mirar.
+  const fixed = useCuadraQuery(queryDefs.schedules(ws));
+  const maybe = now.data?.items.length === 0 && fixed.data?.every((s) => s.status === 'ended' || s.status === 'finished') === true;
+  const far = useCuadraQuery({ ...queryDefs.forecast(ws, { days: 90 }), enabled: maybe });
+  const nothing = maybe && far.data?.items.length === 0;
+
+  const spans = (
+    <ButtonGroup
+      label={t('upcoming.span')}
+      value={String(days)}
+      onChange={(d) => {
+        setDays(Number(d) as Days);
+        setDay(null);
+      }}
+      options={SPANS.map((d, i) => ({ value: String(d), label: i === SPANS.length - 1 ? t('upcoming.span.days', { n: d }) : <><span aria-hidden="true">{d}</span><span className="visually-hidden">{t('upcoming.span.days', { n: d })}</span></> }))}
     />
   );
+  const header = <PageHeader title={t('upcoming.projection')} {...(nothing ? {} : { tools: spans })} />;
   if (now.isError) return <div className="up">{header}<Banner tone="error" action={<Button onClick={() => void now.refetch()}>{t('upcoming.retry')}</Button>}>{t('upcoming.error')}</Banner></div>;
-  if (now.data === undefined) return <div className="up">{header}<Skeleton rows={7} /></div>;
+  if (now.data === undefined || fixed.isPending || (maybe && far.isPending)) return <div className="up">{header}<Skeleton rows={7} /></div>;
 
   const view = trying !== null && then.data !== undefined ? then.data : now.data;
   const low = lowWords(view);
+  const hero = (
+    <HeroAmount
+      label={low.label}
+      minor={view.lowest.balanceMinor}
+      currency={currency}
+      // Si acaba en lo más bajo, la cifra ya está escrita.
+      {...(low.warn !== null ? { meta: low.warn } : view.endMinor === view.lowest.balanceMinor ? {} : { meta: t('upcoming.endsWith', { date: words.short(view.to), amount: words.money(view.endMinor) }) })}
+    />
+  );
+  if (nothing) return <div className="up">{header}{hero}<StartFixed /></div>;
   return (
     <div className="up">
       {header}
-      <HeroAmount
-        label={low.label}
-        minor={view.lowest.balanceMinor}
-        currency={currency}
-        // Si acaba en lo más bajo, la cifra ya está escrita.
-        {...(low.warn !== null ? { meta: low.warn } : view.endMinor === view.lowest.balanceMinor ? {} : { meta: t('upcoming.endsWith', { date: words.short(view.to), amount: words.money(view.endMinor) }) })}
-      />
+      {hero}
       <Balance view={view} before={trying === null ? undefined : now.data} selected={day} onSelect={setDay} />
       <div className="up-two">
         <Day view={view} day={day ?? view.lowest.date} />
