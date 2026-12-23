@@ -233,6 +233,10 @@ describe('entró o salió', () => {
     ['«Consumo» dice salida, en la columna Tipo', 'Concepto,Tipo,Monto', ['a,Consumo,100', 'b,Consumos,50'], '-100 -50'],
     ['y en la cabecera', 'Concepto,Consumos,Abonos', ['a,100,', 'b,,50'], '-100 +50'],
     ['una columna «Consumo» con nombres es el concepto', 'Consumo,Monto', ['Consumo de luz,-100', 'Consumo,-50'], '-100 -50'],
+    ['«CR/DB» con letras debajo dice el lado, digan lo que digan las palabras', 'Concepto,CR/DB,Monto', ['DEPOSITO DEVUELTO,DB,100', 'PAGO RECIBIDO,CR,200'], '-100 +200'],
+    ['y «DR/CR»', 'Concepto,DR/CR,Monto', ['DEPOSITO DEVUELTO,DR,100', 'PAGO RECIBIDO,CR,200'], '-100 +200'],
+    ['y «Débito/Crédito»', 'Concepto,Débito/Crédito,Monto', ['DEPOSITO DEVUELTO,D,100', 'PAGO RECIBIDO,C,200'], '-100 +200'],
+    ['y «Debit/Credit»', 'Concepto,Debit/Credit,Amount', ['DEPOSITO DEVUELTO,Debit,100', 'PAGO RECIBIDO,Credit,200'], '-100 +200'],
     // 4. Saldo inicial.
     ['saldo inicial sin signo: a favor', 'Concepto,Monto', ['Saldo inicial,10000', 'Venta,500'], 'S+10000 +500'],
     ['saldo inicial con menos', 'Concepto,Monto', ['Saldo inicial,-100', 'Venta,500', 'Hielo,-20'], 'S-100 +500 -20'],

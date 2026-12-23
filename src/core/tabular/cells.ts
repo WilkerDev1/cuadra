@@ -394,8 +394,8 @@ const ROLE_WORDS: ReadonlyArray<readonly [Exclude<Field['role'], null>, readonly
   ['reference', ['referencia', 'comprobante', 'ncf', 'factura', 'no factura', 'recibo']],
 ];
 export const BALANCE_WORDS = ['saldo', 'balance'];
-export const IN_TYPE_VALUES = new Set(['entrada', 'entradas', 'ingreso', 'ingresos', 'credito', 'c', 'cr', 'abono', 'deposito', 'venta', 'ventas', 'cobro', 'cobros', 'entro', 'entra', 'in', 'income', '+']);
-export const OUT_TYPE_VALUES = new Set(['salida', 'salidas', 'gasto', 'gastos', 'egreso', 'egresos', 'debito', 'd', 'db', 'dr', 'cargo', 'retiro', 'compra', 'compras', 'consumo', 'consumos', 'pago', 'pagos', 'salio', 'sale', 'out', 'expense', '-']);
+export const IN_TYPE_VALUES = new Set(['entrada', 'entradas', 'ingreso', 'ingresos', 'credito', 'c', 'cr', 'abono', 'deposito', 'venta', 'ventas', 'cobro', 'cobros', 'entro', 'entra', 'in', 'income', 'credit', '+']);
+export const OUT_TYPE_VALUES = new Set(['salida', 'salidas', 'gasto', 'gastos', 'egreso', 'egresos', 'debito', 'debit', 'd', 'db', 'dr', 'cargo', 'retiro', 'compra', 'compras', 'consumo', 'consumos', 'pago', 'pagos', 'salio', 'sale', 'out', 'expense', '-']);
 export const TRANSFER_TYPE_VALUES = new Set(['transferencia', 'transferencias', 'traspaso', 'traspasos', 'transfer']);
 
 export const headerIs = (h: string, words: readonly string[]) => words.some((w) => h === w || h.startsWith(`${w} `));
@@ -432,6 +432,9 @@ function sideOfAmount(h: string): ColumnKind | undefined {
   return into === out ? undefined : into ? 'amount_in' : 'amount_out';
 }
 
+/** «CR/DB», «DR/CR», «Débito/Crédito»: con letras debajo no es una columna de montos, dice el lado de cada fila. */
+const SIDE_PAIR_RE = /^(?:dc|(?:c|cr|credit|credito) (?:d|db|dr|debit|debito)|(?:d|db|dr|debit|debito) (?:c|cr|credit|credito))$/;
+
 /** Qué dice el nombre de una columna, ya pasado por `normHeader`. */
 export const headerKind = (h: string): ColumnKind =>
   h === '' ? 'unknown' : roleOf(h) !== undefined ? 'field' : (sideOfAmount(h) ?? HEADERS.find(([, words]) => headerIs(h, words))?.[0] ?? 'unknown');
@@ -456,6 +459,7 @@ export function detectColumns(raw: RawTable, fields: readonly Field[] = []): Col
       return byRole === undefined ? { column, header, kind: 'unknown', confidence: 'none' } : { column, header, kind: 'field', fieldId: byRole.id, confidence: 'header' };
     }
     let kind = headerKind(h);
+    if (SIDE_PAIR_RE.test(h) && !columnCells(raw, column).some((c) => /\d/.test(cellToText(c)))) kind = 'type';
     // «Gasto» puede ser el monto o el nombre del gasto, y «Moneda Nacional» el monto o la moneda: lo dice lo que hay debajo.
     const cells = kind === 'amount' || kind === 'amount_in' || kind === 'amount_out' || kind === 'date' || kind === 'currency' ? columnCells(raw, column).slice(0, 500) : [];
     const fits = kind === 'date' ? isDateCell : kind === 'currency' ? (c: Cell) => !/\d/.test(cellToText(c)) : (c: Cell) => isAmountCell(c, detectNumberLocale([c]));
