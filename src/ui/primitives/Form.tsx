@@ -211,6 +211,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
           className="ui-input__control"
           {...(format === 'taxId' ? { inputMode: 'numeric' as const, autoComplete: 'off' } : {})}
           {...control}
+          {...(rest.autoFocus === true ? { 'data-autofocus': '' } : {})}
           {...rest}
           readOnly={readOnly === true || field?.locked === true}
           {...(shown === undefined ? {} : { value: shown })}
