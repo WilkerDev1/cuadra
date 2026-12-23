@@ -12,7 +12,7 @@
 //   el bruto un centavo, el total sube como mucho uno. Si hay varios, el más redondo.
 // - Lo escrito a mano manda: el recibo dice lo que dice. Lo que no se escribió se calcula alrededor.
 import { DomainError, isDomainError } from './errors';
-import { applyRate, applyRateHalfDown } from './fiscal/do/rounding';
+import { applyRate, applyRateHalfDown, baseWithin } from './fiscal/do/rounding';
 import { MAX_MINOR, Money } from './money';
 import { shareOut } from './split';
 import type { Direction, Id, IsoDate, Minor, Tax, TaxAmount } from './types';
@@ -52,8 +52,6 @@ export const isVatWithholding = (t: Pick<Tax, 'key' | 'kind'>): boolean => t.kin
 /** Lo que da su tasa sobre una base. El ISR retenido redondea la mitad hacia abajo (fiscal/do/rounding.ts dice por qué). */
 const rated = (rule: Pick<Tax, 'key' | 'kind' | 'rateBp'>, base: Minor): Minor =>
   rule.kind === 'withholding' && !isVatWithholding(rule) ? applyRateHalfDown(base, rule.rateBp) : applyRate(base, rule.rateBp);
-
-const RATE = 10_000; // puntos básicos en una unidad
 
 export type TaxRejection =
   | 'direction' // ese impuesto es solo de ventas o solo de compras
@@ -137,7 +135,7 @@ function solver(vats: readonly Item[], withholdings: readonly Item[]): Solver {
       if (gross < min) return null;
       if (shared.length === 0) return finish(gross, 0, []);
       const rest = gross - set;
-      const base = Money.mulDiv(rest, RATE, RATE + autoRate);
+      const base = baseWithin(rest, autoRate);
       const amounts = autoRate === 0 ? auto.map(() => 0) : Money.allocate(rest - base, auto.map((v) => v.rule.rateBp));
       return finish(gross, base, amounts);
     },
@@ -259,7 +257,7 @@ function scaleParts(old: TaxBreakdown, after: Minor, lines: readonly TaxAmount[]
     const shares = shareOut(gross, [...parts, rest]);
     const out = lines.map((l, i): TaxAmount => {
       if (!isVat(l)) return l;
-      const baseMinor = Money.mulDiv(shares[i]!, RATE, RATE + rules.get(l.taxId)!.rateBp);
+      const baseMinor = baseWithin(shares[i]!, rules.get(l.taxId)!.rateBp);
       return { taxId: l.taxId, baseMinor, amountMinor: shares[i]! - baseMinor };
     });
     const vatMinor = plus(...out.map((l) => (isVat(l) ? l.amountMinor : 0)));
