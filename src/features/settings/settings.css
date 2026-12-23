@@ -20,7 +20,8 @@
 .set-empty-line { margin: 0; color: var(--ink-2); font-size: var(--t-h3); min-block-size: var(--fila); display: flex; align-items: center; }
 .set-line { display: flex; align-items: center; gap: var(--s-2); }
 .set-line > .ui-switch { flex: 1; }
-.set-merge { margin: 0; color: var(--ink); font-size: var(--t-body); min-block-size: 3em; }
+.set-merge { display: grid; gap: var(--s-2); align-content: start; color: var(--ink); font-size: var(--t-body); min-block-size: 3em; }
+.set-merge > p { margin: 0; }
 .set-types { display: flex; flex-wrap: wrap; gap: var(--s-2); }
 
 /* ───────── Filas de lista ───────── */
@@ -95,6 +96,8 @@
 .set-inline:focus { border-color: var(--control); background: var(--surface); }
 .set-opt__uses { display: none; font-size: var(--t-meta); color: var(--ink-3); white-space: nowrap; }
 .set-opt__tray { flex-basis: 100%; padding: var(--s-1) 0 var(--s-3) calc(1.25rem + var(--s-2)); }
+/* A qué se fusionó se lee siempre: esa fila ya no tiene acciones. */
+.set-opt__uses[data-merged] { display: inline; white-space: normal; padding-block-end: var(--s-1); }
 @container ajpage (width >= 30rem) { .set-opt__uses { display: inline; } }
 
 /* ───────── Selector de tinta ───────── */
