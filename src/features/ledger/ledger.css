@@ -78,10 +78,10 @@
 /* ── El total y lo que se hace con la lista ────────────────────── */
 .lg-view { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-4); }
 .lg-over { display: grid; grid-template-columns: minmax(0, 1fr); align-items: end; gap: var(--s-2) var(--s-4); }
-.lg-totals { display: grid; gap: var(--s-3); min-inline-size: 0; }
+.lg-totals { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-3); min-inline-size: 0; }
 .lg-totals__line { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-1) var(--s-4); font: var(--type-body-md); color: var(--c-on-surface-variant); }
 .lg-totals__line p { margin: 0; }
-.lg-totals__net { display: inline-flex; align-items: center; gap: var(--s-2); }
+.lg-totals__net { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0 var(--s-2); min-inline-size: 0; }
 .lg-totals__net .ui-amount { font: var(--type-title-sm); color: var(--c-on-surface); }
 .lg-tools { display: flex; justify-content: flex-end; gap: var(--s-1); margin-inline-end: calc(-1 * var(--s-2)); }
 .lg-columns { display: grid; gap: var(--s-1); min-inline-size: 16rem; padding: var(--s-2) var(--s-4); }
