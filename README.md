@@ -2,7 +2,7 @@
 
 Cuadra es una demo funcional de una libreta financiera (libro de caja, no partida doble) para negocios pequeños, contadores independientes y pymes. Registra entradas, salidas y transferencias entre cuentas, las filtra, las resume en gráficas e informes y deja rastro de cada cambio. No es un producto terminado: sirve para probar ideas.
 
-**Demo en vivo: https://wilkerdev1.github.io/cuadra/**. Se puede instalar como app en Android y en escritorio desde el navegador. Los datos viven solo en el dispositivo; no hay servidor.
+**Sitio y guía: https://wilkerdev1.github.io/cuadra/** · **App: https://wilkerdev1.github.io/cuadra/app/**. Se puede instalar como app en Android y en escritorio desde el navegador. Los datos viven solo en el dispositivo; no hay servidor.
 
 ## Capturas
 
@@ -45,10 +45,13 @@ pnpm dev         # servidor de desarrollo (Vite)
 pnpm test        # Vitest
 pnpm lint        # tsc -b
 pnpm build       # compilación web/PWA en dist/
+pnpm build:pages # sitio público y app, como se publican, en dist-pages/
 pnpm e2e         # Playwright (móvil 390x844 y escritorio 1440x900)
 ```
 
 `pnpm e2e` compila la app y la sirve con `vite preview` en el puerto 4173. Usa el Chromium que tenga instalado Playwright.
+
+El sitio público está en `site/` (Astro) y la guía de uso en `docs/guia/`. Para verlo mientras se edita: `pnpm --filter cuadra-site dev`.
 
 Escritorio con Tauri 2:
 

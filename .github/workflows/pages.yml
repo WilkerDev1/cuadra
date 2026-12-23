@@ -1,4 +1,4 @@
-name: Demo en GitHub Pages
+name: Sitio y app en GitHub Pages
 
 on:
   push:
@@ -26,11 +26,16 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
+      - run: pnpm --filter cuadra-site lint
       - run: pnpm test
-      - run: pnpm build
+      # El sitio en la raíz y la app en app/. Las descargas salen de las versiones ya publicadas en GitHub.
+      - run: pnpm build:pages
+        env:
+          CUADRA_RELEASES: '1'
+          GITHUB_TOKEN: ${{ github.token }}
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: dist
+          path: dist-pages
   deploy:
     needs: build
     runs-on: ubuntu-latest

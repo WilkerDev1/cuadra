@@ -79,6 +79,8 @@ export default defineConfig({
         orientation: 'any',
         start_url: './',
         scope: './',
+        // No cambiar: se resuelve contra el origen, no contra esta carpeta, y por eso las instalaciones de cuando la
+        // app vivía en la raíz del sitio se reconocen como la misma app y pasan solas a abrir `/app/`.
         id: './',
         categories: ['finance', 'business', 'productivity'],
         theme_color: '#f4f7ef',
