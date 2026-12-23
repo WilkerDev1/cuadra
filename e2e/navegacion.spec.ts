@@ -15,7 +15,9 @@ test('cada destino está a un toque y dice dónde estás', async ({ page, colmad
   await expect(h1(page, 'Movimientos')).toBeAttached();
   await expect(nav.getByRole('link', { name: 'Movimientos' })).toHaveAttribute('aria-current', 'page');
   await expect(nav.getByRole('link', { name: 'Inicio' })).not.toHaveAttribute('aria-current', 'page');
-  await nav.getByRole('link', { name: 'Cuentas' }).click();
+  // Un colmado lleva Por venir y Personas en la barra del teléfono; Cuentas queda en «Más».
+  if (mobile) await nav.getByRole('link', { name: 'Más' }).click();
+  await (mobile ? page.getByRole('main') : nav).getByRole('link', { name: 'Cuentas' }).click();
   await expect(h1(page, 'Cuentas')).toBeVisible();
 
   const names = await nav.getByRole('link').allInnerTexts();
@@ -67,7 +69,10 @@ test('Anotar abre el formulario; su menú, las demás formas', async ({ page, co
   if (mobile) await anotar.dispatchEvent('contextmenu');
   else await page.keyboard.press('n');
   const menu = page.getByRole('menu');
-  await expect(menu.getByRole('menuitem')).toHaveText([/^Entrada/, /^Salida/, /^Transferencia/, /^Escribir o pegar/, /^Captura en lote/, /^Partir una cuenta/]);
+  // Primero las de siempre; detrás, las que ponen los módulos encendidos.
+  const names = await menu.getByRole('menuitem').allInnerTexts();
+  expect(names.slice(0, 5)).toEqual([/^Entrada/, /^Salida/, /^Transferencia/, /^Escribir o pegar/, /^Captura en lote/].map((name) => expect.stringMatching(name)));
+  expect(names).toEqual(expect.arrayContaining([/^Fiar/, /^Cobrar/, /^Partir una cuenta/, /^Nueva factura/].map((name) => expect.stringMatching(name))));
   await expect(menu.getByRole('menuitem').first()).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(menu).toBeHidden();
