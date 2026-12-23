@@ -5,6 +5,7 @@ import type { Cuadra } from '../index';
 import type { FieldValue, FieldValues, Id } from '../types';
 import type { BulkChangeResult, BulkSkipReason } from './bulk';
 import { codeOf, countRows } from './movements.testkit';
+import { seedStatement } from './statements.testkit';
 
 const DOP = { code: 'DOP', minorDigits: 2 } as const;
 let h: TestCuadra; // hoy es 2026-06-15
@@ -51,17 +52,7 @@ const labelOf = async (id: Id): Promise<string | null> => {
 const to = (ids: Id[], label: string | null, more: { dryRun?: boolean; include?: Array<'reconciled'> } = {}) =>
   c.bulk.reclassify({ workspaceId: ws, select: { ids }, set: { [category]: label === null ? null : opt(label) }, ...more });
 const skips = (r: BulkChangeResult): Partial<Record<BulkSkipReason, Id[]>> => Object.fromEntries(r.skipped.map((s) => [s.reason, s.ids]));
-const reconcile = async (id: Id, status: 'open' | 'done' = 'done') => {
-  const at = '2026-06-15T12:00:00.000Z';
-  const s = h.ids.next();
-  await h.driver.run(
-    `INSERT INTO statements (id, workspace_id, account_id, source, through_date, closing_minor, created_at, updated_at)
-     VALUES (?, ?, ?, 'manual', '2026-06-30', 0, ?, ?)`,
-    [s, ws, bank, at, at],
-  );
-  await h.driver.run('INSERT INTO statement_items (transaction_id, statement_id, line_id, created_at) VALUES (?, ?, NULL, ?)', [id, s, at]);
-  if (status === 'done') await h.driver.run("UPDATE statements SET status = 'done', done_at = ? WHERE id = ?", [at, s]);
-};
+const reconcile = (id: Id, status: 'open' | 'done' = 'done') => seedStatement(h, { workspaceId: ws, accountId: bank, transactionIds: [id], status });
 const payInvoice = async (id: Id) => {
   const at = '2026-06-15T12:00:00.000Z';
   const debt = (await c.debts.create({ workspaceId: ws, side: 'owed', name: 'Ana', initial: { amountMinor: 50_000, date: '2026-06-01' } })).value.id;

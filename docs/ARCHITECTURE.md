@@ -756,7 +756,7 @@ export type Direction = 'in' | 'out';
 export type TxStatus = 'active' | 'voided';
 export type AccountType = 'cash' | 'bank' | 'card' | 'savings' | 'wallet' | 'other';
 export type FieldType = 'text' | 'number' | 'date' | 'list' | 'bool';
-export type FieldRole = 'category' | 'contact' | 'fund' | 'cost_center' | 'payment_method' | 'reference' | 'reconciled';
+export type FieldRole = 'category' | 'contact' | 'fund' | 'cost_center' | 'payment_method' | 'reference' | 'reconciled'; // 'reconciled': solo libros de antes (3.12)
 export type AppliesTo = 'both' | 'in' | 'out';
 
 export interface Currency { code: string; minorDigits: 0 | 2 | 3; symbol?: string }
@@ -942,6 +942,7 @@ export interface TxFilter {
   status?: 'active' | 'voided' | 'all';  // por defecto 'active'
   batchId?: Id;
   fields?: FieldCondition[];
+  reconciled?: boolean;                  // en una conciliación terminada, o no (3.12)
 }
 
 export type GroupBy =
@@ -1563,6 +1564,7 @@ Los libros de antes de la 0.2 estrenan la cadena con `integrity.ensureSealed()`,
 | `count_changed` | Un arqueo ya no dice lo que se anotó, o falta |
 | `journal_changed` | Un asiento de ajuste se cambió, se borró o se metió (3.11) |
 | `attachment_changed`, `attachment_missing` | Se cambió, se ocultó, se metió o se borró una foto o un PDF (3.13) |
+| `statement_changed` | Una conciliación terminada ya no dice lo que decía, o falta |
 | `code_orphan` | Un código emitido se cambió, se borró o apunta a un punto de la cadena que ya no es ese |
 
 **Qué no detecta.** No hay clave secreta: el libro está en el equipo de quien lo usa, y quien sepa programar puede calcular los mismos hashes.
@@ -1743,6 +1745,102 @@ export interface BooksService {
 - Al cobrar con retención, lo retenido queda en por cobrar, con su contrapartida en sin clasificar, hasta que se da la deuda por pagada. Es lo que dice `debts`.
 - `fiscal_profiles.fiscal_year_end` no se usa: manda `books.fiscalYearStart`.
 - Los libros ordenan lo anotado. No declaran impuestos ni sustituyen a quien los firma.
+### 3.12 Conciliación (0.2)
+
+Diseño de [PLAN-0.2.md](PLAN-0.2.md) §9. El esquema está en `004_contabilidad.sql` (`statements`, `statement_lines`, `statement_items`) y la red de lo conciliado, en `005_tejido.sql`. La lectura y el emparejado son puros y están en `src/core/statements/`; el servicio es `cuadra.reconciliation` (`services/reconciliation.ts`). Conciliar no cambia el libro: ni saldos, ni arqueos, ni asientos. Solo dice qué movimientos ya pasó el banco.
+
+**La cuenta que manda.** Diferencia = saldo final del banco − lo conciliado. Lo conciliado es la suma de los movimientos activos marcados en las conciliaciones terminadas de esa cuenta más los de la abierta. `balance.ts` la reparte en `parts`, que suman siempre la diferencia exacta, y da `hints`: el movimiento que por sí solo la explica (falta marcarlo, sobra su marca o está al revés). La interfaz no calcula nada: pinta `differenceMinor`, `parts`, `hints` y `ready`.
+
+| Parte | Qué es |
+|---|---|
+| `lines_pending` | Líneas del banco sin resolver |
+| `lines_ignored` | Líneas que se dejaron fuera, con su motivo |
+| `amounts_differ` | Parejas a las que les cambió el monto después de unirlas |
+| `opening_gap` | El banco empieza con un saldo y lo conciliado hasta ahí da otro |
+| `file_gap` | El archivo no suma lo que dice: su saldo inicial más sus líneas no da el final |
+| `unmarked` | A mano: lo que falta por marcar |
+
+**Leer el archivo.** `readStatement(source, { currency, today, … })` recibe bytes, texto o filas de una hoja y deduce el formato por el contenido, no por el nombre: CSV, Excel, OFX 1.x y 2.x, QIF, CAMT.053, MT940 o texto pegado. Lo común con el importador de CSV (celdas, fechas, montos y columnas) está en `src/core/tabular/`. Separador, decimales, orden de la fecha, columnas y signo se deducen y salen en `table.layout`; se corrigen pasando otro `layout`. Un archivo puede traer varias cuentas (`accounts`, `index`).
+
+- El signo sale del monto, de las columnas de débito y crédito, de una columna de tipo, de cómo se mueve el saldo o, si no hay nada más, de las palabras. En ese último caso avisa `signs_guessed`.
+- Una línea con el mismo identificador del banco se quita (`repeated_dropped`). Dos iguales sin nada que las distinga se dejan (`repeated_kept`): pueden ser dos compras.
+- Una fila que no se entiende no para la lectura: sale en `skipped`, con su texto y su motivo.
+- Topes: 12 MB, 20 000 líneas y 40 000 filas. Todo lo que no se puede leer es `statement_file_invalid` con `details.reason` (lista en `limits.ts`), y cada motivo tiene su texto. XML y SGML se leen con un lector propio, sin entidades externas.
+- No se leen PDF, imágenes ni Excel antiguo (`.xls`): el error dice qué hacer.
+
+Los archivos de `__fixtures__/` son inventados. Siguen la forma de los formatos, no la de un banco concreto: con un archivo real puede hacer falta corregir las columnas.
+
+**Emparejar** (`match.ts`). `matchStatement(líneas, movimientos)` es puro, determinista y no depende del orden de entrada. Cada pareja trae sus `reasons`.
+
+| Señal | Puntos |
+|---|---|
+| Mismo monto (obligatorio) | 55, o 65 si no es redondo |
+| Fecha: el banco tarda | hasta 25 |
+| Misma referencia | 25 |
+| Texto o persona | hasta 20 |
+
+- `sure`: 75 o más, uno a uno, el banco no tarda más de 10 días y no queda libre otro parecido a menos de 12 puntos. Se marca sola al abrir (`auto`) y se puede quitar.
+- `likely`: 58 o más, o una suma (varios movimientos en un depósito, varias líneas de un pago). Se propone y no se marca. Las sumas tienen topes de candidatos y de pasos para no explotar en combinaciones.
+- Lo que se parece y no suma igual sale en `near` (al revés, cifras cambiadas, otro monto) para mirarlo antes de anotar otro.
+
+Una compra dividida se compara como un solo monto. Con 2 000 líneas y 5 000 movimientos tarda menos de un segundo (`match.perf.test.ts`, `reconciliation.perf.test.ts`).
+
+**Primero buscar, después crear.** Para una línea sin pareja, `proposal` sigue siempre este orden: un movimiento sin conciliar o la pata de una transferencia; una fecha pendiente de un fijo; el abono de una deuda, solo si aparece su nombre; lo que se hizo la última vez con esa descripción (categoría, contacto o transferencia); y, si no hay nada, un movimiento con el texto del banco. Nada de esto se crea solo. `record` acepta lo propuesto o lo que se le diga, en bloque: crea por la puerta de cada uno (`schedules`, `debts`, movimientos) y lo marca, todo en una acción de historial. Lo que no se puede vuelve en `failed` con su código y lo demás entra. Anotar con fecha de un periodo cerrado da `period_closed`; se puede pasar otra `date`.
+
+```ts
+export interface ReconciliationService {
+  preview(input: StatementInput): Promise<StatementPreview>;        // no guarda nada
+  start(input: StatementInput): Promise<Mutation<StatementView>>;   // archivo, texto, hoja, o a mano: saldo final y fecha
+  get(id: Id): Promise<StatementView>;
+  current(accountId: Id): Promise<StatementView | null>;            // la abierta de esa cuenta
+  match(id: Id, pairs: ReadonlyArray<{ lineIds: Id[]; transactionIds: Id[] }>): Promise<Mutation<StatementSummary>>;
+  unmatch(id: Id, lineIds: readonly Id[]): Promise<Mutation<StatementSummary>>;
+  mark(id: Id, transactionIds: readonly Id[]): Promise<Mutation<StatementSummary>>;    // sin línea del banco
+  unmark(id: Id, transactionIds: readonly Id[]): Promise<Mutation<StatementSummary>>;
+  markBefore(id: Id, throughDate?: IsoDate): Promise<Mutation<StatementSummary>>;      // todo lo viejo, de una vez
+  ignore(id: Id, lineIds: readonly Id[], reason: string): Promise<Mutation<StatementSummary>>;
+  unignore(id: Id, lineIds: readonly Id[]): Promise<Mutation<StatementSummary>>;
+  record(id: Id, items: readonly StatementRecordItem[]): Promise<Mutation<StatementRecordResult>>;
+  update(id: Id, patch: { openingMinor?: Minor | null; closingMinor?: Minor; throughDate?: IsoDate }): Promise<Mutation<StatementSummary>>;
+  finish(id: Id): Promise<Mutation<{ statement: BankStatement; retiredFieldId: Id | null }>>;
+  reopen(id: Id): Promise<Mutation<StatementView>>;
+  discard(id: Id): Promise<Mutation<BankStatement>>;
+  history(accountId: Id): Promise<StatementHistoryItem[]>;
+  status(workspaceId: Id): Promise<AccountReconciliation[]>;        // «conciliada hasta» de cada cuenta
+}
+```
+
+**Abrir.** Hay una abierta por cuenta como mucho. `start` marca lo seguro y recuerda cómo se leyó el archivo y el número de cuenta (ajuste `reconciliation.accounts`); si el número cambia, `preview` avisa con `otherAccount`. Un archivo que se solapa con lo terminado salta las líneas repetidas y corre el saldo inicial; si están todas, es `already_imported`. Una tarjeta que enseña lo que debes en positivo se lee al derecho (`flipped`). Otra moneda se rechaza, salvo `ignoreCurrency`.
+
+**La primera vez.** El libro ya tiene movimientos de antes del archivo. Se dan por conciliados al abrir si su suma da el saldo inicial del banco: todos, los que tenían la casilla antigua, o los primeros por fecha. Si el libro nació a mitad del estado de cuenta, lo anterior se deja fuera con el motivo «Ya está en el saldo inicial». Si nada cuadra no se marca nada, se explica con `opening_gap` y queda `markBefore`.
+
+**Emparejar a mano.** Una línea con varios movimientos o un movimiento con varias líneas, y los dos lados suman lo mismo; si no, `statement_unbalanced` con `details.reason` (`pair`, `many_to_many`, `repeated`, `line_resolved`, `wrong_side`). La base solo guarda una línea por movimiento, así que en un grupo la pareja va en la primera línea y las demás llevan `ignored_at`; en la vista salen como emparejadas, con `groupLineIds`. Marcar y desmarcar no deja historial. Abrir, agrupar líneas, ignorar, anotar, corregir, terminar, reabrir y descartar sí.
+
+**Terminar.** Solo con diferencia cero y sin líneas pendientes (`statement_unbalanced`, con `differenceMinor`). Reabrir, solo la última de la cuenta y si no hay otra abierta. Descartar suelta las marcas y deja en el libro lo que se anotó. Se puede conciliar un periodo cerrado, porque conciliar no lo cambia.
+
+**Lo conciliado queda fijo** hasta reabrir. Se rechaza, no se avisa: cambiar el monto dejaría el saldo del banco sin explicar. Lo comprueban la guarda de vínculos (3.8) antes de escribir y un trigger por debajo; el error es `movement_reconciled` con `details.statementId`.
+
+| Qué se hace | En una terminada | En una abierta |
+|---|---|---|
+| Monto, fecha, entrada o salida, anular, restaurar, pasar a otra cuenta | Rechazado | Se puede. Con otro monto sale `amounts_differ`; anulado, su marca deja de contar y se quita al terminar |
+| Descripción, notas, categoría y demás campos | Se puede | Se puede |
+| Fusionar opciones de un campo | Se puede | Se puede |
+| Transferencia con un lado conciliado | Rechazado para los dos lados | Se puede |
+| Anular un lote con algo conciliado | Rechazado entero | Se puede |
+| Cambiar un campo en bloque (`bulk`) | Lo salta y lo dice, salvo que se pida incluirlo | Se puede |
+
+Restaurar un respaldo e importar un espacio conservan parejas, grupos y motivos, y lo terminado sigue fijo.
+
+**En el libro.** `Transaction.statement` es `{ id, done, throughDate }` o `null`, y viene en la misma consulta de la lista y del detalle, sin otro viaje. `TxFilter.reconciled` filtra: `false` es «sin conciliar» y solo cuenta lo de una conciliación terminada. `queryPlans.test.ts` vigila los viajes y los planes.
+
+**Verificación.** Terminar guarda en el historial una copia de la fila y un resumen de sus líneas y parejas (`integrity/statement.ts`). `verify` compara las dos cosas y señala `statement_changed` si algo cambió por fuera. Las abiertas no se miran. El resumen no lleva ids, así que vale también en un espacio importado. Quien siembre una terminada en una prueba usa `seedStatement` (`services/statements.testkit.ts`), que deja esa copia.
+
+**La casilla «Conciliado» de antes.** El papel de campo `reconciled` sigue siendo válido, porque hay libros y respaldos que lo usan, pero las plantillas ya no lo crean. En un libro que lo tiene:
+
+1. Convive hasta la primera conciliación terminada, y sus marcas ayudan a encontrar el punto de partida.
+2. Al terminar la primera, el campo se desactiva y las vistas que filtraban por él pasan a `TxFilter.reconciled`. Sus valores se quedan y salen en el detalle. Va en la misma acción de historial, y `finish` devuelve `retiredFieldId` para poder contarlo.
+3. Si se vuelve a activar, se respeta: no se retira otra vez. Es un campo sí/no corriente y ya no significa nada para la conciliación.
+
 ### 3.13 Presupuesto, apartados, fotos y compras divididas (0.2)
 
 Diseño de [PLAN-0.2.md](PLAN-0.2.md) §9. El esquema está en `004_contabilidad.sql`; el código, en los servicios `budgets`, `goals`, `attachments` y `splits`, más `available.ts` y `receipts.ts`, que definen una sola vez lo que usan los demás. Quien pinta no calcula nada: cada respuesta trae ya lo que falta, lo que queda y el estado.
@@ -1890,6 +1988,7 @@ Ningún servicio se da por terminado sin sus pruebas en verde. Todas usan `creat
 | I-15 | Exportar → restaurar produce las mismas filas en todas las tablas respaldadas |
 | I-16 | La suma de todas las filas de una compra dividida, anuladas o no, es la de su recibo |
 | I-17 | Disponible de una cuenta = saldo − apartados abiertos; lo dicen igual cuentas, inicio y proyección |
+| I-18 | Un movimiento está en una conciliación como mucho. Diferencia = saldo del banco − conciliado; terminada ⇒ cero |
 
 ### 4.2 Lista de pruebas
 
@@ -2032,7 +2131,7 @@ Ningún servicio se da por terminado sin sus pruebas en verde. Todas usan `creat
 104. `misma semilla y misma fecha ancla → mismo plan (hash idéntico)`
 105. `colmado cubre 14 meses, tiene transferencias, lotes y anulados, y cumple I-1..I-9`
 
-Además (Oleada 2): las demás pruebas de `demo.test.ts` (cuentas negativa y archivada, campos fusionados/renombrados/desactivados, historial fechado, vistas y panel, despacho y personal con los cinco tipos de campo e importación), `core/services/structure-errors.test.ts` (códigos nuevos), `i18n/audit.test.ts` (textos del historial), `data/restoreCopies.test.ts` (copia previa a restaurar), `app/data/auth.test.ts` (auto-bloqueo) y la de `backup.test.ts` que comprueba que `auth.*` no sale en el respaldo.
+Además (Oleada 2): las demás pruebas de `demo.test.ts` (cuentas negativa y archivada, campos fusionados/renombrados/desactivados, historial fechado, vistas y panel, despacho y personal con los cinco tipos de campo e importación), `core/services/structure-errors.test.ts` (códigos nuevos), `i18n/audit.test.ts` (textos del historial), `data/restoreCopies.test.ts` (copia previa a restaurar), `app/data/auth.test.ts` (auto-bloqueo) y la de `backup.test.ts` que comprueba que `auth.*` no sale en el respaldo. Conciliación (3.12): `core/statements/*.test.ts` (cada formato con su muestra, archivos hostiles, emparejado al azar) y `core/services/reconciliation.test.ts` (de abrir a terminar, lo que queda fijo y deshacer al azar).
 
 **`src/test/architecture.test.ts`**
 106. `core no importa react, DOM, node:* ni otras capas`
@@ -2351,7 +2450,8 @@ Si algo falla tras crear el espacio, se borra entero (`workspaces.purge`). Adem�
 | Nómina | Quincenal días 15 y 30: 2 empleados (RD$ 9,500 y 8,000 cada quincena), Caja; doble sueldo en diciembre |
 | Transferencias | Depósito Caja → Banco lunes y jueves (≈ 70 % del efectivo acumulado, redondeado a RD$ 1,000); pago de tarjeta Banco → Tarjeta día 25 |
 | Gastos con tarjeta | 4–8 al mes (combustible, suministros) |
-| Campos | Categoría (según plantilla), Método de pago, Contacto, Número de factura (60 % de compras, `B01########`), Conciliado (sí en el 85 % de lo de Banco con más de 10 días) |
+| Campos | Categoría (según plantilla), Método de pago, Contacto, Número de factura (60 % de compras, `B01########`) |
+| Conciliación | Banco y Tarjeta, terminada a mano hasta fin del mes pasado: «sin conciliar» enseña lo de este mes |
 | Anulados | 6 movimientos con motivo ("Registrado dos veces", "Monto equivocado", "Era de la otra cuenta") y 1 lote de captura anulado entero ("Día duplicado") |
 | Ediciones | 10 movimientos con una edición posterior para que el historial tenga contenido |
 
@@ -2365,7 +2465,7 @@ Un cliente de servicios de un contador independiente; el espacio lleva `ownerNam
 | Ingresos | 6–12 facturas cobradas al mes de 9 clientes ficticios (campo Contacto), RD$ 18,000–160,000, cobros con 0–45 días de retraso respecto a la fecha de la factura (campo fecha "Fecha de factura"), campo NCF (texto) |
 | Gastos | Nómina mensual (5 personas), alquiler de oficina, software (suscripciones), retenciones e impuestos mensuales, publicidad, mantenimiento; Centro de costo (Diseño, Producción, Administración) |
 | Caja chica | Reposición mensual Banco → Caja chica (RD$ 10,000) y 10–20 gastos menores |
-| Conciliado | Sí en lo de más de 15 días; no en el mes actual (para que el filtro guardado "No conciliados" muestre algo) |
+| Conciliación | Banco operativo y Tarjeta empresarial, terminada a mano hasta fin del mes pasado (para que la vista guardada «sin conciliar» muestre algo) |
 | Importación | Un lote `import` de un mes histórico (simula un CSV traído desde Excel) |
 | Anulados | 4 con motivo |
 
@@ -2383,7 +2483,7 @@ Una iglesia mediana (≈ 230 personas el domingo), ficticia y sin denominación:
 | Temporadas | Diciembre fuerte (+30 %, Nochebuena, vigilia, canastas, juguetes, cantata, regalía), enero flojo (−22 %), julio y agosto algo menos; Semana Santa (retiro con inscripciones, Viernes Santo, Domingo de Resurrección con más asistencia), campamento de jóvenes en julio, aniversario en septiembre, Día del Pastor en octubre, Día de las Madres y de los Padres, útiles escolares en agosto, ventas de comida pro-templo |
 | Movimientos entre cuentas | Lunes: lo pro-templo de Caja a la cuenta del fondo y el resto del conteo al banco; jueves: el conteo del miércoles; reposición de la caja chica los días 2 y 16; el día 26, el excedente del banco sobre RD$ 270,000 al fondo |
 | Obra del templo | Materiales cada mes desde el fondo y tres etapas grandes (meses 5, 9 y 13) que dejan el fondo cerca de RD$ 80,000: así el saldo total baja y se recupera |
-| Campos | Los de la plantilla (Categoría, Fondo, Persona o entidad, Método de pago, Recibo n.º, Fecha de la actividad, Asistentes, Conciliado) más **Ministerio** (lista, papel centro de costo) y **Culto o actividad** (lista). Los cinco tipos llevan valores |
+| Campos | Los de la plantilla (Categoría, Fondo, Persona o entidad, Método de pago, Recibo n.º, Fecha de la actividad, Asistentes) más **Ministerio** (lista, papel centro de costo) y **Culto o actividad** (lista). Texto, número, fecha y lista llevan valores |
 | Importación | El estado de la cuenta bancaria del cuarto mes, importado desde una hoja `.xlsx` |
 | Historia | Un diezmo duplicado que se anula, 4 gastos variables anulados con un motivo que cuadra con su cuenta (la transferencia «que parecía no haber salido» se restaura), 8 ediciones (recibo que llega después, pasajes reasignados a acción social, monto corregido con la factura, mes de la factura de luz) y 3 compras a proveedores con tres ediciones cada una; nunca se anulan ni rebajan salarios, alquiler ni aportes (prueba). Fusión «Ministerio juvenil» → «Jóvenes», renombre de un proveedor |
 | Vistas extra | «Diezmos y ofrendas por mes» (fijada), «Gastos por ministerio», «Ayudas sociales del año», «Ofrendas pro-templo y donaciones», «Informe mensual a la directiva» |

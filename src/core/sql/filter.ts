@@ -8,6 +8,7 @@ import type { Clock, SqlValue } from '../ports';
 import { resolvePeriod } from '../recipes';
 import { escapeLike, searchTerms } from '../text';
 import type { FieldCondition, Id, TxFilter } from '../types';
+import { reconciledSql } from './statements';
 
 export interface CompiledFilter {
   where: string;
@@ -106,6 +107,7 @@ export function compileFilter(filter: TxFilter, ctx: CompileFilterContext): Comp
     where.push(`${t}.search_text LIKE ${p.add(`%${escapeLike(term)}%`)} ESCAPE '\\'`);
   }
   if (filter.batchId !== undefined) where.push(`${t}.batch_id = ${p.add(filter.batchId)}`);
+  if (filter.reconciled !== undefined) where.push(`${filter.reconciled ? '' : 'NOT '}${reconciledSql(t)}`);
 
   for (const cond of filter.fields ?? []) {
     const sql = fieldCondition(cond, t, p);

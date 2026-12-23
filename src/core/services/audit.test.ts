@@ -20,7 +20,7 @@ beforeEach(async () => {
 const base: Transaction = {
   id: 't1', workspaceId: 'w', accountId: 'a', seq: 1, kind: 'income', direction: 'in', amountMinor: 100,
   date: '2026-06-01', description: 'Venta', notes: '', status: 'active', voidReason: null, voidedAt: null,
-  batchId: null, transferGroupId: null, counterpart: null, recordedAt: 'x', updatedAt: 'x',
+  batchId: null, transferGroupId: null, counterpart: null, statement: null, recordedAt: 'x', updatedAt: 'x',
   values: { f1: { type: 'text', value: 'a' } },
 };
 

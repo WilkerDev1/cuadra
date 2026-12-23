@@ -23,6 +23,7 @@ import { createGoalsService, type GoalsService } from './services/goals';
 import { createImportCsvService, type ImportCsvService } from './services/importCsv';
 import { createIntegrityService, type IntegrityService } from './services/integrity';
 import { createQueriesService, type QueriesService } from './services/queries';
+import { createReconciliationService, type ReconciliationService } from './services/reconciliation';
 import { createReportsService, type ReportsService } from './services/reports';
 import { createSchedulesService, type SchedulesService } from './services/schedules';
 import { createSettingsService, type SettingsService } from './services/settings';
@@ -96,6 +97,8 @@ export interface Cuadra {
   readonly closings: ClosingsService;
   /** Arqueo de caja. */
   readonly cash: CashService;
+  /** Conciliación bancaria: leer el estado de cuenta, emparejarlo y anotar lo que falta. */
+  readonly reconciliation: ReconciliationService;
   readonly signals: SignalsService;
   /** Contabilidad derivada: catálogo, diario, mayor, balanza y estados. */
   readonly books: BooksService;
@@ -153,6 +156,7 @@ export function createCuadra(deps: CuadraDeps): Cuadra {
     integrity: createIntegrityService(core, reports),
     closings: createClosingsService(core, signals),
     cash: createCashService(core),
+    reconciliation: createReconciliationService(core),
     signals,
     books: createBooksService(core),
     usage: createUsageService(core),
@@ -362,6 +366,25 @@ export type {
   HomeData,
   QueriesService,
 } from './services/queries';
+export type {
+  AccountReconciliation,
+  ReconciliationService,
+  StatementHistoryItem,
+  StatementInput,
+  StatementLineView,
+  StatementMovement,
+  StatementPreview,
+  StatementProposal,
+  StatementRecordItem,
+  StatementRecordResult,
+  StatementSummary,
+  StatementView,
+} from './services/reconciliation';
+export type { DifferenceHint, DifferencePart, DifferencePartCode, LineState, StatementBalance } from './statements/balance';
+export { MAX_STATEMENT_BYTES, MAX_STATEMENT_LINES, type StatementFileReason } from './statements/limits';
+export type { MatchReason, NearMatch } from './statements/match';
+export type { StatementSource } from './statements/read';
+export type { ParsedLine, ParsedStatement, SignSource, SkippedRow, StatementFormat, StatementLayout, StatementNote, StatementTable } from './statements/types';
 export type { ReportDocument, ReportRecipe, ReportsService } from './services/reports';
 export type { ScheduleSuggestion, SuggestedPattern } from './services/schedule-suggest';
 export { MAX_AUTO_POSTS } from './services/schedules';

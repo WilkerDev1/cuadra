@@ -95,6 +95,8 @@ export interface Transaction {
   transferGroupId: Id | null;
   /** Solo en transferencias: la cuenta del otro lado y el id del otro movimiento. */
   counterpart: { accountId: Id; transactionId: Id; seq: number } | null;
+  /** La conciliación donde está marcado. Con `done`, monto y fecha quedan fijos hasta reabrirla. */
+  statement: { id: Id; done: boolean; throughDate: IsoDate } | null;
   recordedAt: Timestamp;
   updatedAt: Timestamp;
   values: FieldValues;
@@ -207,6 +209,8 @@ export interface TxFilter {
   status?: 'active' | 'voided' | 'all'; // por defecto 'active'
   batchId?: Id;
   fields?: FieldCondition[];
+  /** true: está en una conciliación terminada. false: no lo está (tampoco cuenta la que siga abierta). */
+  reconciled?: boolean;
 }
 
 export type GroupBy =
@@ -508,6 +512,7 @@ export type IntegrityProblem =
   | { code: 'seq_gap'; accountId: Id; seq: number } // falta un número de la cuenta
   | { code: 'count_changed'; cashCountId: Id } // un arqueo ya no dice lo que se anotó, o falta
   | { code: 'journal_changed'; journalEntryId: Id } // un asiento de ajuste cambió por fuera, falta o sobra
+  | { code: 'statement_changed'; statementId: Id } // una conciliación terminada ya no dice lo que se terminó, o falta
   | { code: 'filing_changed'; filingId: Id } // lo presentado ya no dice lo que se anotó, o falta
   | { code: 'attachment_changed'; attachmentId: Id; transactionId: Id } // la foto no es la que se guardó, o su ficha no es la del historial
   | { code: 'attachment_missing'; attachmentId: Id } // el historial la nombra y ya no está

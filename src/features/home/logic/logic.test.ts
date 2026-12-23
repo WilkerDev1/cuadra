@@ -97,6 +97,7 @@ const tx = (p: Partial<Transaction> & { id: string }): Transaction =>
     batchId: null,
     transferGroupId: null,
     counterpart: null,
+    statement: null,
     recordedAt: '',
     updatedAt: '',
     values: {},

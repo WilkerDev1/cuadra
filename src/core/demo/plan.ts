@@ -173,6 +173,8 @@ export interface DemoPlan {
   /** «Por venir»: los pone demo/upcoming.ts a partir del plan. */
   debts: DemoDebt[];
   schedules: DemoSchedule[];
+  /** Cuentas conciliadas con el banco hasta el fin del mes anterior al ancla. */
+  reconciled: string[];
   /** Días desde el último respaldo verificado que se registra si no había ninguno (vencido a propósito). */
   backupVerifiedDaysAgo: number;
 }

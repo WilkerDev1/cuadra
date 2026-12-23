@@ -88,6 +88,7 @@ export function normalizeFilter(filter: TxFilter): TxFilter {
   if (text !== '') out.text = text;
   if (filter.status !== undefined && filter.status !== 'active') out.status = filter.status;
   if (filter.batchId !== undefined) out.batchId = filter.batchId;
+  if (filter.reconciled !== undefined) out.reconciled = filter.reconciled;
   if (filter.fields !== undefined && filter.fields.length > 0) {
     out.fields = [...filter.fields].sort((a, b) => (a.fieldId < b.fieldId ? -1 : a.fieldId > b.fieldId ? 1 : 0));
   }
