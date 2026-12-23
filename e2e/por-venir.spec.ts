@@ -104,6 +104,12 @@ test('presupuesto: los topes propuestos se ponen de una vez, y una categoría ab
   const name = /^(Tope de .+?): /.exec((await main.getByRole('button', { name: /^Tope de / }).first().getAttribute('aria-label')) ?? '')![1]!;
   const cap = main.getByRole('button', { name });
   await cap.click();
+  // Uno mal escrito no se cambia por el propuesto sin avisar: se queda abierto y no se guarda ninguno.
+  await main.getByRole('textbox', { name }).fill('mil');
+  await main.getByRole('button', { name: 'Usar estos topes' }).click();
+  await expect(main.getByText('Escribe un monto.')).toBeVisible();
+  await expect(main.getByRole('textbox', { name })).toBeFocused();
+  await expect(main.getByText('Llevas gastado')).toBeVisible();
   await main.getByRole('textbox', { name }).fill('1234');
   await page.keyboard.press('Enter');
   await expect(cap).toContainText('1,234');
