@@ -1,6 +1,6 @@
 // Anotar con el teclado propio (móvil) o con el campo de monto (escritorio) y transferir entre cuentas.
 import { expect, go, test } from './fixtures';
-import { balanceOf, expectBalance, keypad } from './helpers';
+import { balanceOf, expectBalance, keypad, searchList } from './helpers';
 
 test('anotar una salida con aritmética y ver bajar el saldo', async ({ page, colmado, mobile }) => {
   const before = await balanceOf(page, colmado, 'Caja');
@@ -68,6 +68,8 @@ test('dos toques seguidos en Guardar anotan un solo movimiento', async ({ page, 
   await expect(page).toHaveURL(new RegExp(`/e/${colmado}`));
   await expectBalance(page, colmado, 'Caja', before - 30_000);
   await go(page, `/e/${colmado}/movimientos`);
-  await page.getByRole('searchbox').first().fill('Doble toque E2E');
-  await expect(page.getByRole('region', { name: 'Totales del filtro' })).toContainText(/\D300\.00\s*1 movimiento$/);
+  await searchList(page, mobile, 'Doble toque E2E');
+  const totals = page.getByRole('region', { name: 'Totales del filtro' });
+  await expect(totals).toContainText(/Salió\s*−RD\$300\.00/);
+  await expect(totals).toContainText(/\D1 movimiento$/);
 });

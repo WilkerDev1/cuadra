@@ -57,3 +57,25 @@ it(`${N} movimientos en una sola acción`, async () => {
   console.info(`bulk ${N}: ${Object.entries(times).map(([k, v]) => `${k} ${v} ms`).join(' · ')}`);
   for (const ms of Object.values(times)) expect(ms).toBeLessThan(BUDGET_MS);
 }, 60_000);
+
+it(`${N} movimientos: fecha, otra cuenta y anular`, async () => {
+  const c = h.cuadra;
+  const other = (await c.accounts.create({ workspaceId: ws, name: 'Caja', type: 'cash' })).value.id;
+  const times: Record<string, number> = {};
+  const run = async (name: string, fn: () => Promise<{ value: { changed: number }; auditActionId: Id | null }>) => {
+    const t0 = cpuNow();
+    const m = await fn();
+    times[name] = Math.round(cpuNow() - t0);
+    expect(m.value.changed).toBe(N);
+    return m.auditActionId!;
+  };
+  const all = { workspaceId: ws, select: { filter: { status: 'active' as const } } };
+  const date = await run('fecha', () => c.bulk.move({ ...all, change: { op: 'date', date: '2026-06-02' } }));
+  await run('deshacer fecha', () => c.bulk.revert(date));
+  const account = await run('cuenta', () => c.bulk.move({ ...all, change: { op: 'account', accountId: other } }));
+  await run('deshacer cuenta', () => c.bulk.revert(account));
+  const gone = await run('anular', () => c.bulk.move({ ...all, change: { op: 'void' } }));
+  await run('deshacer anular', () => c.bulk.revert(gone));
+  console.info(`bulk.move ${N}: ${Object.entries(times).map(([k, v]) => `${k} ${v} ms`).join(' · ')}`);
+  for (const ms of Object.values(times)) expect(ms).toBeLessThan(BUDGET_MS);
+}, 120_000);

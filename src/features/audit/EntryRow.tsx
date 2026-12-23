@@ -25,7 +25,7 @@ export function EntryRow({ entry, wsId, currency, accountName, ctx }: EntryRowPr
   const lines = changeLines(entry, ctx);
   const actionLabel = t(actionLabelKey(entry));
 
-  const message = tAll(entry.message, textParams(entry.params));
+  const message = tAll(entry.message, textParams(entry.params, ctx));
   // Un mensaje sin texto no debe enseñar la clave: se cae al nombre de la acción.
   const text = message === entry.message || message.startsWith('⟦') ? actionLabel : message;
   const reason = lines.find((l) => l.path === 'void_reason');

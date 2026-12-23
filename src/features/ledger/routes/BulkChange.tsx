@@ -1,89 +1,109 @@
-// /e/:wsId/cambiar (hoja) — poner el mismo dato a muchos movimientos. La dirección dice cuáles y qué dato (`logic/bulk`);
-// sin `campo`, la categoría. Se ve qué cambiaría antes de tocar nada, y queda «Deshacer».
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+// /e/:wsId/cambiar (hoja): lo mismo a muchos movimientos. Cambia la fecha, la cuenta, los impuestos o cualquier campo, o
+// los anula. La dirección dice cuáles y qué (`logic/bulk`). Se ve qué cambiaría y qué no antes de tocar nada, y queda
+// «Deshacer».
+import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router';
-import type { BulkSkip, Field as FieldDef } from '../../../core';
-import { useCuadra } from '../../../app/data/CuadraProvider';
+import { isOpenAccount, type BulkMove, type BulkSelection, type Field as FieldDef, type FieldValue, type Id } from '../../../core';
 import { errorMessage } from '../../../app/data/errorMessage';
-import { useWorkspaceId } from '../../../app/data/hooks';
-import { useCreateOption, useUses } from '../../../app/data/pickers';
+import { useAccounts, useWorkspaceId } from '../../../app/data/hooks';
+import { AccountPicker, useCreateOption, useUses } from '../../../app/data/pickers';
 import { queryDefs, TX_TABLES } from '../../../app/data/queryDefs';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
-import { useReversible } from '../../../app/data/useReversible';
+import { movementsHref } from '../../../app/data/txFilterUrl';
+import { hrefOf } from '../../../app/registry/links';
 import { useSheet } from '../../../app/registry/sheet';
+import { useToday } from '../../../app/state/day';
 import { useT } from '../../../i18n';
-import { Banner, Button, Checkbox, Combobox, Field, InOut, Skeleton } from '../../../ui';
-import { useCurrency, useLookups } from '../data';
+import { formatDate } from '../../../i18n/format';
+import { Banner, Button, Checkbox, Chip, Combobox, DateField, Field, FieldInput, InOut, List, ListItem, SheetSave, Skeleton } from '../../../ui';
+import { sendBulk, useBulkApply, useCurrency, useLookups, type BulkCall } from '../data';
 import { readBulkSearch } from '../logic/bulk';
+import { inline } from '../logic/filterChips';
 import '../ledger.css';
 
 /** Vacía el dato. Ninguna opción se llama así: los ids son UUID. */
 const EMPTY = 'empty';
+/** Todavía sin decidir: solo se cuentan. */
+const NOTHING: BulkCall = { set: {} };
 
-/** «Categoría» en medio de una frase; «ITBIS» se queda igual. */
-const inline = (label: string) => (/^\p{Lu}\p{Ll}/u.test(label) ? label[0]!.toLocaleLowerCase() + label.slice(1) : label);
+
+/** Lo elegido y cómo se cuenta después. */
+interface Draft {
+  call: BulkCall;
+  done: string;
+  params?: Record<string, string>;
+}
 
 export function Component() {
   const t = useT();
   const [search] = useSearchParams();
-  const { select, fieldId } = useMemo(() => readBulkSearch(search), [search]);
+  const { select, what } = useMemo(() => readBulkSearch(search), [search]);
   const { fields, ready } = useLookups();
   const { setTitle } = useSheet();
-  const lists = fields.filter((f) => f.active && f.type === 'list');
-  const field = lists.find((f) => (fieldId === null ? f.role === 'category' : f.id === fieldId)) ?? lists[0];
-  const title = field === undefined ? null : t('ledger.bulk.titleOf', { field: inline(field.label) });
+  const active = fields.filter((f) => f.active);
+  const op = typeof what === 'string' ? what : null;
+  const field = active.find((f) => (typeof what === 'object' && what !== null ? f.id === what.fieldId : f.role === 'category')) ?? active.find((f) => f.type === 'list');
+  const title = op !== null ? t(`ledger.bulk.title.${op}`) : field === undefined ? null : t('ledger.bulk.titleOf', { field: inline(field.label) });
   useEffect(() => setTitle(title), [setTitle, title]);
   if (!ready) return <Skeleton rows={4} />;
-  if (field === undefined) return <Banner title={t('ledger.bulk.noLists')} />;
-  return <Form key={field.id} field={field} select={select} />;
+  switch (op) {
+    case 'date':
+      return <Form key={op} select={select}>{(p) => <NewDate {...p} />}</Form>;
+    case 'account':
+      return <Form key={op} select={select}>{(p) => <NewAccount {...p} />}</Form>;
+    case 'taxes':
+      return <Form key={op} select={select}>{(p) => <NewTaxes {...p} />}</Form>;
+    case 'void':
+      return <Form key={op} select={select} initial={{ call: { move: { op: 'void' } }, done: 'ledger.bulk.done.void' }} verb="void" />;
+    case null:
+      if (field === undefined) return <Banner title={t('ledger.bulk.noFields')} />;
+      return <Form key={field.id} select={select}>{(p) => <NewValue field={field} {...p} />}</Form>;
+  }
 }
 
-function Form({ field, select }: { field: FieldDef; select: ReturnType<typeof readBulkSearch>['select'] }) {
+interface EditorProps {
+  draft: Draft | null;
+  onDraft: (draft: Draft | null) => void;
+  /** No se eligió nada, o lo elegido no se puede. */
+  error: string | undefined;
+}
+
+function Form({ select, initial = null, verb = 'change', children }: { select: BulkSelection; initial?: Draft | null; verb?: 'change' | 'void'; children?: (p: EditorProps) => ReactNode }) {
   const t = useT();
   const ws = useWorkspaceId();
-  const cuadra = useCuadra();
   const currency = useCurrency();
   const { close } = useSheet();
-  const reversible = useReversible();
-  const uses = useUses({ by: 'field', fieldId: field.id });
-  const add = useCreateOption(field.id);
+  const apply = useBulkApply();
   // Una sola fila se nombra; varias se cuentan.
   const only = 'ids' in select && select.ids.length === 1 ? select.ids[0]! : null;
   const one = useCuadraQuery({ ...queryDefs.transaction(ws, only ?? ''), enabled: only !== null }).data;
-  const [value, setValue] = useState<string | null>(null);
+  const [draft, setDraft] = useState<Draft | null>(initial);
   const [reconciled, setReconciled] = useState(false);
   const [missing, setMissing] = useState(false);
   const [busy, setBusy] = useState(false);
-  const set = { [field.id]: value === null || value === EMPTY ? null : { type: 'list' as const, optionId: value } };
-  const include = reconciled ? (['reconciled'] as const) : [];
+  const call = draft?.call ?? NOTHING;
+  const byField = 'set' in call;
 
   const preview = useCuadraQuery({
-    key: ['bulk.preview', ws, select, field.id, value, reconciled],
-    tables: TX_TABLES,
-    fn: async (c) => (await c.bulk.reclassify({ workspaceId: ws, select, set, include, dryRun: true })).value,
+    key: ['bulk.preview', ws, select, call, reconciled],
+    tables: [...TX_TABLES, 'period_closings', 'statements'],
+    fn: async (c) => (await sendBulk(c, ws, select, call, { reconciled, dryRun: true })).value,
     keepPrevious: true,
   });
-  if (preview.isError) return <Banner tone="error" title={errorMessage(preview.error, t)} />;
-  if (preview.data === undefined) return <Skeleton rows={4} />;
   const p = preview.data;
-  const label = value === null ? '' : value === EMPTY ? t('ledger.bulk.empty') : (field.options.find((o) => o.id === value)?.label ?? '');
-  // Lo conciliado se ofrece aparte: es lo único que se puede cambiar si se pide.
-  const locked = p.skipped.find((s) => s.reason === 'reconciled');
-  const why = p.skipped.filter((s: BulkSkip) => s.reason !== 'reconciled');
+  if (p === undefined) return preview.isError ? <Banner tone="error" title={errorMessage(preview.error, t)} /> : <Skeleton rows={4} />;
+  const problem = preview.isError ? errorMessage(preview.error, t) : missing ? t('ledger.bulk.missing') : undefined;
+  // Lo conciliado se ofrece aparte: con un campo, es lo único que se puede cambiar si se pide.
+  const offered = byField ? p.skipped.find((s) => s.reason === 'reconciled') : undefined;
+  const stay = p.skipped.filter((s) => s !== offered);
+  const left = p.skipped.reduce((n, s) => n + s.count, 0);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (value === null) return setMissing(true);
-    if (p.changed === 0) return;
+    if (draft === null) return setMissing(true);
+    if (p.changed === 0 || preview.isError || busy) return;
     setBusy(true);
-    const ok = await reversible(
-      async () => {
-        const done = await cuadra.bulk.reclassify({ workspaceId: ws, select, set, include });
-        const action = done.auditActionId;
-        return async () => (action === null ? undefined : cuadra.bulk.revert(action));
-      },
-      { key: 'ledger.bulk.done', params: { n: p.changed, value: label } },
-    );
+    const ok = await apply(select, draft.call, { key: draft.done, params: { ...draft.params, n: p.changed, rest: left === 0 ? '' : t('ledger.bulk.left', { n: left }) } }, { reconciled });
     setBusy(false);
     if (ok) close();
   };
@@ -98,36 +118,162 @@ function Form({ field, select }: { field: FieldDef; select: ReturnType<typeof re
       noValidate
     >
       <p className="lg-bulk__count">{one?.description.trim() || t('ledger.bulk.count', { n: p.matched })}</p>
-      <Field label={t('ledger.bulk.value')} error={missing ? t('ledger.bulk.missing') : undefined}>
+      {children?.({
+        draft,
+        onDraft: (next) => {
+          setDraft(next);
+          setMissing(false);
+        },
+        error: problem,
+      })}
+      {draft === null ? null : (
+        <div className="lg-bulk__preview" aria-live="polite">
+          {p.changed > 1 && p.inMinor + p.outMinor > 0 ? <InOut inMinor={p.inMinor} outMinor={p.outMinor} currency={currency} /> : null}
+          {offered === undefined && !(byField && reconciled) ? null : (
+            <Checkbox label={reconciled ? t('ledger.bulk.withReconciledOn') : t('ledger.bulk.withReconciled', { n: offered?.count ?? 0 })} checked={reconciled} onChange={setReconciled} />
+          )}
+          {stay.length === 0 && p.unchanged === 0 ? null : (
+            <section>
+              <h2>{t('ledger.bulk.stay')}</h2>
+              <List>
+                {p.unchanged === 0 ? null : <ListItem title={t('ledger.bulk.unchanged')} trailing={p.unchanged} />}
+                {stay.map((s) => (
+                  <ListItem key={s.reason} title={t(`ledger.bulk.skip.${s.reason}`)} trailing={s.count} chevron href={hrefOf(movementsHref(ws, { period: { preset: 'all' }, status: 'all', ids: s.ids }))} />
+                ))}
+              </List>
+            </section>
+          )}
+        </div>
+      )}
+      <SheetSave>
+        <Button type="submit" variant={verb === 'void' ? 'danger' : 'primary'} size="lg" fullWidth loading={busy} {...(draft !== null && p.changed === 0 ? { disabled: true, disabledReason: t('ledger.bulk.nothing') } : {})}>
+          {draft === null ? t('ledger.bulk.change') : t(verb === 'void' ? 'ledger.bulk.voidN' : 'ledger.bulk.changeN', { n: p.changed })}
+        </Button>
+      </SheetSave>
+    </form>
+  );
+}
+
+// ── Qué se pone ──────────────────────────────────────────────────────────────────────
+
+const move = (change: BulkMove, done: string, params?: Record<string, string>): Draft => ({ call: { move: change }, done, ...(params === undefined ? {} : { params }) });
+
+function NewDate({ draft, onDraft, error }: EditorProps) {
+  const t = useT();
+  const today = useToday();
+  const change = draft !== null && 'move' in draft.call && draft.call.move.op === 'date' ? draft.call.move.date : '';
+  return (
+    <Field label={t('ledger.bulk.newDate')} error={error}>
+      <DateField value={change} today={today} onChange={(date) => onDraft(date === '' ? null : move({ op: 'date', date }, 'ledger.bulk.done.date', { value: formatDate(date) }))} />
+    </Field>
+  );
+}
+
+function NewAccount({ draft, onDraft, error }: EditorProps) {
+  const t = useT();
+  const accounts = useAccounts().data ?? [];
+  const value = draft !== null && 'move' in draft.call && draft.call.move.op === 'account' ? draft.call.move.accountId : null;
+  const open = accounts.filter(isOpenAccount);
+  return (
+    <Field label={t('ledger.bulk.newAccount')} help={t('ledger.bulk.newNumber')} error={error}>
+      <AccountPicker autoFocus accounts={open} value={value} onChange={(accountId) => onDraft(move({ op: 'account', accountId }, 'ledger.bulk.done.account', { value: open.find((a) => a.id === accountId)?.name ?? '' }))} />
+    </Field>
+  );
+}
+
+function NewTaxes({ draft, onDraft, error }: EditorProps) {
+  const t = useT();
+  const ws = useWorkspaceId();
+  const taxes = useCuadraQuery(queryDefs.taxes(ws)).data ?? [];
+  const chosen = draft !== null && 'move' in draft.call && draft.call.move.op === 'taxes' ? draft.call.move.taxIds : null;
+  const put = (ids: readonly Id[]) =>
+    onDraft(ids.length === 0 ? move({ op: 'taxes', taxIds: [] }, 'ledger.bulk.done.noTaxes') : move({ op: 'taxes', taxIds: ids }, 'ledger.bulk.done.taxes', { value: taxes.filter((x) => ids.includes(x.id)).map((x) => x.name).join(', ') }));
+  return (
+    <fieldset className="lg-bulk__set" aria-describedby={error === undefined ? undefined : 'lg-bulk-error'}>
+      <legend>{t('ledger.bulk.newTaxes')}</legend>
+      {taxes.map((x) => (
+        <Chip
+          key={x.id}
+          selected={chosen?.includes(x.id) === true}
+          onClick={() => {
+            const next = chosen ?? [];
+            put(next.includes(x.id) ? next.filter((id) => id !== x.id) : [...next, x.id]);
+          }}
+        >
+          {x.name}
+        </Chip>
+      ))}
+      <Chip selected={chosen?.length === 0} onClick={() => put([])}>
+        {t('ledger.bulk.noTaxes')}
+      </Chip>
+      {error === undefined ? null : (
+        <p id="lg-bulk-error" className="ui-field__error" role="alert">
+          {error}
+        </p>
+      )}
+    </fieldset>
+  );
+}
+
+function NewValue({ field, draft, onDraft, error }: EditorProps & { field: FieldDef }) {
+  const t = useT();
+  const today = useToday();
+  const uses = useUses({ by: 'field', fieldId: field.id });
+  const add = useCreateOption(field.id);
+  const value = draft !== null && 'set' in draft.call ? draft.call.set[field.id] : undefined;
+  const say = (v: FieldValue): string => {
+    switch (v.type) {
+      case 'list':
+        return field.options.find((o) => o.id === v.optionId)?.label ?? '';
+      case 'bool':
+        return t(v.value ? 'ledger.value.yes' : 'ledger.value.no');
+      case 'date':
+        return formatDate(v.value);
+      default:
+        return String(v.value);
+    }
+  };
+  const put = (v: FieldValue | null, name?: string) =>
+    onDraft({ call: { set: { [field.id]: v } }, ...(v === null ? { done: 'ledger.bulk.done.empty', params: { field: inline(field.label) } } : { done: 'ledger.bulk.done', params: { value: name ?? say(v) } }) });
+  const empty = (
+    <Chip selected={value === null} onClick={() => (value === null ? onDraft(null) : put(null))}>
+      {t('ledger.bulk.empty')}
+    </Chip>
+  );
+
+  if (field.type === 'list')
+    return (
+      <Field label={t('ledger.bulk.value')} error={error}>
         <Combobox
           autoFocus
           options={[...field.options.filter((o) => o.active).map((o) => ({ value: o.id, label: o.label, uses: uses.get(o.id) ?? 0 })), { value: EMPTY, label: t('ledger.bulk.empty') }]}
-          value={value}
-          onChange={(v) => {
-            setValue(v);
-            setMissing(false);
-          }}
-          onCreate={async (name) => {
-            setValue(await add(name));
-            setMissing(false);
-          }}
+          value={value === null ? EMPTY : value?.type === 'list' ? value.optionId : null}
+          onChange={(id) => put(id === EMPTY ? null : { type: 'list', optionId: id })}
+          onCreate={async (name) => put({ type: 'list', optionId: await add(name) }, name)}
         />
       </Field>
-      {value === null ? null : (
-        <div className="lg-bulk__preview" role="status">
-          {p.inMinor > 0 && p.outMinor > 0 ? <InOut inMinor={p.inMinor} outMinor={p.outMinor} currency={currency} /> : null}
-          {p.unchanged === 0 ? null : <p>{t('ledger.bulk.unchanged', { n: p.unchanged })}</p>}
-          {why.map((s) => (
-            <p key={s.reason}>{t(`ledger.bulk.skip.${s.reason}`, { n: s.count })}</p>
-          ))}
-        </div>
-      )}
-      {value === null || (locked === undefined && !reconciled) ? null : (
-        <Checkbox label={reconciled ? t('ledger.bulk.withReconciledOn') : t('ledger.bulk.withReconciled', { n: locked?.count ?? 0 })} checked={reconciled} onChange={setReconciled} />
-      )}
-      <Button type="submit" variant="primary" size="lg" fullWidth loading={busy} {...(value !== null && p.changed === 0 ? { disabled: true, disabledReason: t('ledger.bulk.nothing') } : {})}>
-        {value === null ? t('ledger.bulk.change') : t('ledger.bulk.changeN', { n: p.changed })}
-      </Button>
-    </form>
+    );
+  if (field.type === 'bool')
+    return (
+      <fieldset className="lg-bulk__set">
+        <legend>{field.label}</legend>
+        {[true, false].map((v) => (
+          <Chip key={String(v)} selected={value?.type === 'bool' && value.value === v} onClick={() => put({ type: 'bool', value: v })}>
+            {t(v ? 'ledger.value.yes' : 'ledger.value.no')}
+          </Chip>
+        ))}
+        {empty}
+        {error === undefined ? null : (
+          <p className="ui-field__error" role="alert">
+            {error}
+          </p>
+        )}
+      </fieldset>
+    );
+  return (
+    <div className="lg-bulk__value">
+      <FieldInput field={field} value={value ?? undefined} today={today} error={error} onChange={(v) => (v === undefined ? onDraft(null) : put(v))} />
+      {empty}
+    </div>
   );
 }

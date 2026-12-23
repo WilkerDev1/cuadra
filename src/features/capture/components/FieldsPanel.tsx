@@ -16,9 +16,11 @@ export interface FieldsPanelProps {
   exclude?: ReadonlySet<Id>;
   /** Campos que faltan, exigidos por el espacio. */
   missing?: ReadonlySet<Id>;
+  /** Campos que rellenó la costumbre, y no la persona. */
+  usual?: ReadonlySet<Id>;
 }
 
-export function FieldsPanel({ fields, values, onChange, today, kind, exclude, missing }: FieldsPanelProps) {
+export function FieldsPanel({ fields, values, onChange, today, kind, exclude, missing, usual }: FieldsPanelProps) {
   const t = useT('capture');
   const shown = fields.filter((f) => f.active && exclude?.has(f.id) !== true);
   if (shown.length === 0) return null;
@@ -26,11 +28,11 @@ export function FieldsPanel({ fields, values, onChange, today, kind, exclude, mi
     <div className="cap-fields">
       {shown.map((f) => {
         const value = values[f.id];
-        const error = missing?.has(f.id) === true ? { error: t('fields.missing') } : {};
+        const note = { ...(missing?.has(f.id) === true ? { error: t('fields.missing') } : {}), ...(usual?.has(f.id) === true ? { help: t('fill.usual') } : {}) };
         return (
           <div key={f.id} data-part={`field:${f.id}`}>
             {f.type === 'list' ? (
-              <Field label={f.label} {...error}>
+              <Field label={f.label} {...note}>
                 <OptionPicker
                   field={f}
                   {...(kind === null ? {} : { kinds: [kind] })}
@@ -40,7 +42,7 @@ export function FieldsPanel({ fields, values, onChange, today, kind, exclude, mi
                 />
               </Field>
             ) : (
-              <FieldInput field={f} value={value} onChange={(v) => onChange(f.id, v)} today={today} {...error} />
+              <FieldInput field={f} value={value} onChange={(v) => onChange(f.id, v)} today={today} {...note} />
             )}
           </div>
         );

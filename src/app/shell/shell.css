@@ -25,7 +25,7 @@
 .shell-main--root > .shell-banners { padding: var(--s-4) var(--gutter) 0; }
 
 /* Una fila que se convierte en su detalle: el marco se queda quieto detrás */
-:root[data-morph] :is(.shell-main, .topbar, .navbar, .rail, .anotar--float) { view-transition-name: none; }
+:root[data-morph] :is(.shell-main, .topbar, .navbar, .rail, .anotar--float, .shell-create) { view-transition-name: none; }
 
 .skip-link {
   position: absolute; z-index: var(--z-fab); inset: calc(-1 * var(--s-16)) auto auto var(--s-2);
@@ -142,6 +142,11 @@
   .topbar::before { animation: topbar-tone linear both; animation-timeline: scroll(root); animation-range: 0 3rem; }
 }
 @keyframes topbar-tone { to { opacity: 1; } }
+/* Los botones de la pantalla: con icono, solo el icono; el nombre queda para el lector de pantalla */
+.topbar__actions { display: flex; align-items: center; margin-inline-start: auto; }
+.topbar__actions:empty { display: none; }
+.topbar__actions .ui-btn:has(.ui-btn__icon) { inline-size: var(--touch); block-size: var(--touch); padding: 0; background: none; color: var(--c-on-surface); }
+.topbar__actions .ui-btn:has(.ui-btn__icon) .ui-btn__label { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 /* Disparador del cambio de espacio */
 .ws-trigger {
@@ -269,6 +274,20 @@
   .sections ul { padding-inline-end: 0; }
   .sections__actions { padding-inline: 0; }
 }
+
+/* ───────────────────────── Crear, en la esquina (≥ 600 px) ─────────────────────────
+   Va en la esquina de la página, no de la ventana: con el panel abierto, a su izquierda. */
+.shell-create {
+  position: fixed; z-index: var(--z-fab); inset: auto calc(var(--content-end, 0px) + var(--gutter)) var(--s-6) auto;
+  view-transition-name: cuadra-create;
+  transition: scale var(--motion-spatial-fast), opacity var(--motion-effects-fast), visibility var(--motion-effects-fast) allow-discrete;
+}
+.shell-create:empty { display: none; }
+.shell-main:has(> .shell-create:not(:empty)) { padding-block-end: 7rem; }
+.shell:has(.shell-create:not(:empty)) { --toast-bottom: 4.5rem; }
+/* Se aparta mientras hay filas marcadas o un formulario abierto al lado */
+.shell:has(.ui-selbar, .inspector form) .shell-create { scale: 0.6; opacity: 0; visibility: hidden; }
+
 /* Pantallas bajas: sin aire entre bloques; si aun así no cabe, se desplazan solo los destinos */
 @media (height < 50rem) {
   .rail { gap: var(--s-1); padding-block: var(--s-1); }
@@ -284,7 +303,7 @@
 }
 .inspector__panel {
   display: flex; flex-direction: column; block-size: 100%; min-block-size: 0; overflow: hidden;
-  --sheet-bg: var(--c-surface-container);
+  --sheet-bg: light-dark(var(--c-surface-container), var(--c-surface-container-low));
   border-radius: var(--shape-xl); background: var(--sheet-bg);
   animation: ui-fade-in var(--motion-effects) both;
 }

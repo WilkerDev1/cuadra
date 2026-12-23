@@ -38,7 +38,7 @@
 @media (hover: hover) { .ui-table tr:hover td.ui-table__mark .ui-check { opacity: 1; } }
 @media (hover: none) { .ui-table:not([data-picking]) .ui-table__mark { display: none; } }
 .ui-table tr[data-marked] td { background: var(--c-secondary-container); color: var(--c-on-secondary-container); }
-@container (width < 640px) { .ui-table .ui-table__mark { display: none; } }
+@container (width < 40rem) { .ui-table .ui-table__mark { display: none; } }
 
 /* ---------- Barra de lo marcado ---------- */
 .ui-selbar {
@@ -175,11 +175,6 @@ textarea.ui-edit__input { resize: vertical; field-sizing: content; min-block-siz
 .ui-detail__history::details-content { block-size: 0; overflow: clip; }
 @media (prefers-reduced-motion: no-preference) { .ui-detail__history::details-content { transition: block-size var(--motion-effects), content-visibility var(--motion-effects) allow-discrete; } }
 .ui-detail__history[open]::details-content { block-size: auto; }
-
-/* ---------- Los cambios de una cosa ---------- */
-.ui-changes { display: grid; gap: var(--s-3); margin: 0; padding: 0; list-style: none; font: var(--type-body-sm); }
-.ui-changes > li { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr); gap: var(--s-3); overflow-wrap: anywhere; }
-.ui-changes time { color: var(--c-on-surface-variant); }
 
 /* ---------- Medida: cuánto de un tope o de una meta ---------- */
 .ui-meter { position: relative; display: block; block-size: 0.5rem; border-radius: var(--shape-full); overflow: hidden; background: var(--c-surface-container-highest); --mt: var(--c-primary); }

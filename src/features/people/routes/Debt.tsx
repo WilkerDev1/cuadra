@@ -4,7 +4,7 @@ import { useParams } from 'react-router';
 import { BadgeCheck, CalendarClock, CirclePlus, HeartHandshake, Handshake, RotateCcw, Wallet } from 'lucide-react';
 import { useCuadra } from '../../../app/data/CuadraProvider';
 import { EditableField } from '../../../app/data/EditableField';
-import { EntityHistory } from '../../../app/data/EntityHistory';
+import { EntityHistory } from '../../../app/record/ChangeHistory';
 import { useCurrency, useMoneyFormat, useWorkspaceId } from '../../../app/data/hooks';
 import { queryDefs } from '../../../app/data/queryDefs';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
@@ -41,7 +41,7 @@ function Card({ d }: { d: DebtDetail }) {
   const [whole, setWhole] = useState(false);
   const money = useMoneyFormat();
   const currency = useCurrency();
-  const related = useCuadraQuery(queryDefs.related(ws, { type: 'debt', id: d.id })).data?.related ?? [];
+  const related = useCuadraQuery(queryDefs.relations(ws, { type: 'debt', id: d.id })).data?.related ?? [];
   const contact = related.find((r) => r.ref.type === 'contact');
   const closed = d.settledAt !== null;
   const left = closed ? 0 : Math.max(d.balanceMinor, 0);

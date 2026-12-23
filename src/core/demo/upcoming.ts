@@ -27,7 +27,7 @@ function monthly(anchor: IsoDate, days: number[], weekend: Rule['weekend'] = 'ke
 const late = (anchor: IsoDate): Rule => ({ freq: 'month', startDate: addDays(anchor, -2) });
 
 /** Un préstamo que se viene pagando: `leftMinor` es lo que falta hoy. */
-function loan(p: DemoPlan, d: { key: string; name: string; notes: string; payment: string; principalMinor: Minor; leftMinor: Minor }): DemoDebt {
+function loan(p: DemoPlan, d: { key: string; name: string; notes: string; payment: string; category: string; principalMinor: Minor; leftMinor: Minor }): DemoDebt {
   const touched = new Set(p.steps.flatMap((s) => (s.t === 'void' || s.t === 'edit' ? [s.ref] : [])));
   const paid = p.items
     .flatMap((it) => (it.t === 'tx' && it.ref !== undefined && it.description === d.payment && !touched.has(it.ref) ? [{ ref: it.ref, date: it.date }] : []))
@@ -37,7 +37,7 @@ function loan(p: DemoPlan, d: { key: string; name: string; notes: string; paymen
     side: 'owe',
     name: d.name,
     notes: d.notes,
-    charges: [{ amountMinor: d.leftMinor + d.principalMinor * paid.length, date: paid[0]?.date ?? p.start, note: 'Saldo que quedaba' }],
+    charges: [{ amountMinor: d.leftMinor + d.principalMinor * paid.length, date: paid[0]?.date ?? p.start, note: 'Saldo que quedaba', category: d.category }],
     payments: paid.map(({ ref }) => ({ ref, principalMinor: d.principalMinor })),
   };
 }
@@ -59,8 +59,8 @@ const UPCOMING: Record<DemoProfileId, (p: DemoPlan) => Upcoming> = {
     const banco = { metodo_pago: 'transferencia' };
     return {
       debts: [
-        loan(p, { key: 'nevera', name: 'Cooperativa del barrio (nevera industrial)', notes: 'Cuota de RD$ 45,000: parte es capital y parte es interés.', payment: 'Cuota del préstamo de la nevera industrial', principalMinor: rd(36_500), leftMinor: rd(292_000) }),
-        { key: 'distribuidora', side: 'owe', name: 'Distribuidora Sol Naciente', person: 'Distribuidora Sol Naciente', notes: 'Mercancía a crédito.', dueDate: addDays(a, 9), charges: [{ amountMinor: rd(38_500), date: addDays(a, -6), note: 'Compra a crédito' }], payments: [] },
+        loan(p, { key: 'nevera', name: 'Cooperativa del barrio (nevera industrial)', notes: 'Cuota de RD$ 45,000: parte es capital y parte es interés.', payment: 'Cuota del préstamo de la nevera industrial', category: 'equipos', principalMinor: rd(36_500), leftMinor: rd(292_000) }),
+        { key: 'distribuidora', side: 'owe', name: 'Distribuidora Sol Naciente', person: 'Distribuidora Sol Naciente', notes: 'Mercancía a crédito.', dueDate: addDays(a, 9), charges: [{ amountMinor: rd(38_500), date: addDays(a, -6), note: 'Compra a crédito', category: 'mercancia' }], payments: [] },
         {
           key: 'fiado_carmen',
           side: 'owed',
@@ -69,13 +69,35 @@ const UPCOMING: Record<DemoProfileId, (p: DemoPlan) => Upcoming> = {
           notes: 'Paga cuando cobra la pensión.',
           dueDate: addDays(a, 6),
           charges: [
-            { amountMinor: rd(1_250), date: addDays(a, -19), note: 'Arroz, aceite y leche' },
-            { amountMinor: rd(680), date: addDays(a, -11), note: 'Pan y huevos' },
-            { amountMinor: rd(940), date: addDays(a, -4), note: 'Compra de la semana' },
+            { amountMinor: rd(1_250), date: addDays(a, -19), note: 'Arroz, aceite y leche', category: 'ventas' },
+            { amountMinor: rd(680), date: addDays(a, -11), note: 'Pan y huevos', category: 'ventas' },
+            { amountMinor: rd(940), date: addDays(a, -4), note: 'Compra de la semana', category: 'ventas' },
           ],
           payments: [],
         },
-        { key: 'fiado_taller', side: 'owed', name: 'Julio, el del taller (fiado)', person: 'Julio, el del taller', dueDate: addDays(a, -3), charges: [{ amountMinor: rd(3_400), date: addDays(a, -26), note: 'Refrescos y almuerzos del mes' }], payments: [] },
+        { key: 'fiado_taller', side: 'owed', name: 'Julio, el del taller (fiado)', person: 'Julio, el del taller', dueDate: addDays(a, -3), charges: [{ amountMinor: rd(3_400), date: addDays(a, -26), note: 'Refrescos y almuerzos del mes', category: 'ventas' }], payments: [] },
+        {
+          key: 'fiado_yuleisy',
+          side: 'owed',
+          name: 'Yuleisy, la del salón (fiado)',
+          person: 'Yuleisy, la del salón',
+          notes: 'Abona los sábados.',
+          dueDate: addDays(a, 10),
+          charges: [
+            { amountMinor: rd(1_820), date: addDays(a, -16), note: 'Refrescos y picadera para el salón', category: 'ventas' },
+            { amountMinor: rd(760), date: addDays(a, -5), note: 'Café, azúcar y vasos', category: 'ventas' },
+          ],
+          payments: [{ account: 'caja', amountMinor: rd(1_000), date: addDays(a, -1), values: { categoria: 'cobros_credito', metodo_pago: 'efectivo' } }],
+        },
+        {
+          key: 'fiado_rafelito',
+          side: 'owed',
+          name: 'Don Rafelito (fiado)',
+          person: 'Don Rafelito',
+          dueDate: addDays(a, 2),
+          charges: [{ amountMinor: rd(2_150), date: addDays(a, -12), note: 'Compra del mes', category: 'ventas' }],
+          payments: [{ account: 'caja', amountMinor: rd(650), date: addDays(a, -2), values: { categoria: 'cobros_credito', metodo_pago: 'efectivo' } }],
+        },
       ],
       schedules: [
         fijo('expense', 'banco', rd(35_000), 'Alquiler del local', monthly(a, [1]), { ...banco, categoria: 'alquiler', contacto: 'inmobiliaria' }),
@@ -91,22 +113,9 @@ const UPCOMING: Record<DemoProfileId, (p: DemoPlan) => Upcoming> = {
   despacho: (p) => {
     const a = p.anchor;
     const admin = { centro_costo: 'administracion', metodo_pago: 'transferencia' };
-    const invoice = (key: string, name: string, amount: number, sent: number, due: number, what: string): DemoDebt => ({
-      key,
-      side: 'owed',
-      name,
-      person: name,
-      notes: 'Factura enviada, pendiente de cobro.',
-      dueDate: addDays(a, due),
-      charges: [{ amountMinor: rd(amount), date: addDays(a, -sent), note: what }],
-      payments: [],
-    });
     return {
       debts: [
-        invoice('cobro_boutique', 'Boutique Brisa Marina', 48_500, 37, -7, 'Catálogo de temporada'),
-        invoice('cobro_clinica', 'Clínica Vida Plena', 72_000, 18, 12, 'Señalización del edificio'),
-        invoice('cobro_cooperativa', 'Cooperativa del Valle', 126_000, 9, 21, 'Video institucional'),
-        { key: 'camara', side: 'owe', name: 'Cámara de video a plazos', notes: 'Ocho cuotas sin intereses.', charges: [{ amountMinor: rd(96_000), date: addDays(a, -12), note: 'Cámara, lentes y trípode' }], payments: [] },
+        { key: 'camara', side: 'owe', name: 'Cámara de video a plazos', notes: 'Ocho cuotas sin intereses.', charges: [{ amountMinor: rd(96_000), date: addDays(a, -12), note: 'Cámara, lentes y trípode', category: 'equipos' }], payments: [] },
       ],
       schedules: [
         fijo('expense', 'banco_operativo', rd(45_000), 'Alquiler de la oficina', monthly(a, [1]), { ...admin, categoria: 'alquiler', contacto: 'arrendador', itbis: 'gravado_18' }),
@@ -124,9 +133,9 @@ const UPCOMING: Record<DemoProfileId, (p: DemoPlan) => Upcoming> = {
     const banco = { metodo_pago: 'transferencia' };
     return {
       debts: [
-        loan(p, { key: 'carro', name: 'Préstamo del carro (cooperativa)', notes: 'De cada cuota de RD$ 9,200, unos RD$ 7,000 bajan la deuda.', payment: 'Cuota del préstamo del carro', principalMinor: rd(7_000), leftMinor: rd(154_000) }),
-        { key: 'primo', side: 'owed', name: 'Mi primo Luis', person: 'Mi primo Luis', notes: 'Quedó en devolverlo cuando cobre.', dueDate: addDays(a, 12), charges: [{ amountMinor: rd(8_000), date: addDays(a, -48), note: 'Para la goma del motor' }], payments: [] },
-        { key: 'dentista', side: 'owe', name: 'Dentista', person: 'Dentista', dueDate: addDays(a, 24), charges: [{ amountMinor: rd(6_500), date: addDays(a, -10), note: 'Mitad del tratamiento' }], payments: [] },
+        loan(p, { key: 'carro', name: 'Préstamo del carro (cooperativa)', notes: 'De cada cuota de RD$ 9,200, unos RD$ 7,000 bajan la deuda.', payment: 'Cuota del préstamo del carro', category: 'compra_vehiculo', principalMinor: rd(7_000), leftMinor: rd(154_000) }),
+        { key: 'primo', side: 'owed', name: 'Mi primo Luis', person: 'Mi primo Luis', notes: 'Quedó en devolverlo cuando cobre.', dueDate: addDays(a, 12), charges: [{ amountMinor: rd(8_000), date: addDays(a, -48), note: 'Para la goma del motor', account: 'ahorros' }], payments: [] },
+        { key: 'dentista', side: 'owe', name: 'Dentista', person: 'Dentista', dueDate: addDays(a, 24), charges: [{ amountMinor: rd(6_500), date: addDays(a, -10), note: 'Mitad del tratamiento', category: 'salud' }], payments: [] },
       ],
       schedules: [
         fijo('income', 'cuenta', rd(47_500), 'Salario quincenal', monthly(a, [15, 30]), { ...banco, categoria: 'salario' }),
@@ -162,8 +171,8 @@ const UPCOMING: Record<DemoProfileId, (p: DemoPlan) => Upcoming> = {
     const general = { fondo: 'general', ministerio: 'general' };
     return {
       debts: [
-        { key: 'materiales', side: 'owe', name: 'Ferretería y Materiales El Progreso', person: 'Ferretería y Materiales El Progreso', notes: 'Materiales de la obra a crédito.', dueDate: addDays(a, 18), charges: [{ amountMinor: rd(46_000), date: addDays(a, -21), note: 'Cemento y varillas' }, { amountMinor: rd(18_500), date: addDays(a, -8), note: 'Bloques y arena' }], payments: [] },
-        { key: 'jovenes', side: 'owed', name: 'Comité de jóvenes', person: 'Comité de jóvenes', notes: 'Adelanto para las camisetas. Lo devuelven con la venta.', dueDate: addDays(a, 15), charges: [{ amountMinor: rd(12_000), date: addDays(a, -14), note: 'Adelanto' }], payments: [] },
+        { key: 'materiales', side: 'owe', name: 'Ferretería y Materiales El Progreso', person: 'Ferretería y Materiales El Progreso', notes: 'Materiales de la obra a crédito.', dueDate: addDays(a, 18), charges: [{ amountMinor: rd(46_000), date: addDays(a, -21), note: 'Cemento y varillas', category: 'construccion' }, { amountMinor: rd(18_500), date: addDays(a, -8), note: 'Bloques y arena', category: 'construccion' }], payments: [] },
+        { key: 'jovenes', side: 'owed', name: 'Comité de jóvenes', person: 'Comité de jóvenes', notes: 'Adelanto para las camisetas. Lo devuelven con la venta.', dueDate: addDays(a, 15), charges: [{ amountMinor: rd(12_000), date: addDays(a, -14), note: 'Adelanto', account: 'banco' }], payments: [] },
       ],
       schedules: [
         fijo('expense', 'banco', rd(60_000), 'Alquiler del local', monthly(a, [1]), { ...general, categoria: 'alquiler', contacto: 'arrendador' }),

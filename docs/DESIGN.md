@@ -98,6 +98,7 @@ Todo sale de `src/ui`. Si existe aquí, no lo escribas en tu feature. Las propie
 | Necesitas | Usa | Regla |
 |---|---|---|
 | Título de la pantalla | `PageHeader` | Siempre, también con pestañas (§5). Dos acciones como mucho; el resto a un `Menu` |
+| Crear algo desde la pantalla | `PageHeader create` | Una cosa por pantalla: «Nuevo fijo». En ancho flota en la esquina; en el teléfono, su icono en la barra. Sus hermanas, en `more` |
 | La cifra protagonista | `HeroAmount` | Una por pantalla. Lleva el resaltador |
 | Cualquier otra cifra | `AmountText` | Nunca formatees dinero a mano. `row` en filas, `table` en tablas, `m` en fichas |
 | Entró y salió, te deben y debes | `InOut` | Con `inLabel` y `outLabel` para lo segundo; `pressed` si filtra la lista de abajo |
@@ -149,7 +150,7 @@ Todo sale de `src/ui`. Si existe aquí, no lo escribas en tu feature. Las propie
 | Gráficas | `Bars`, `Line`, `Ladder`, `Sparkline` | |
 | Saldo de aquí a unas semanas | `Projection` | Marca el día más bajo con su cifra; con flechas o el dedo, el día elegido |
 
-`Fab` es solo de «Anotar» y lo pone el marco.
+`Fab` no se usa en una pantalla: la lima es solo de «Anotar» y la pone el marco; la de crear, del color de la app, sale de `PageHeader create`. Nunca están las dos en la misma esquina: en ancho «Anotar» vive en el riel.
 
 Obsoletos, con el mismo comportamiento hasta que se migren: `Segmented` → `ButtonGroup`; `ListRow` → `ListItem`; `LedgerList` → `List`; `LedgerDay` → `ListGroup`; `.meta`, `.small`, `.ink-2` → `.t-meta`, `.t-body-sm`.
 
@@ -159,7 +160,22 @@ Obsoletos, con el mismo comportamiento hasta que se migren: `Segmented` → `But
 
 El marco pone margen, ancho y aire arriba y abajo: la página empieza en `PageHeader` y apila grupos con `gap: var(--section-gap)`. No pongas `padding` lateral en la raíz de la página. Las páginas de la raíz (`scope: 'root'`) sí traen su margen: `var(--s-4) var(--gutter)`.
 
-**Lista.** `PageHeader` → filtros en una fila que se desliza → totales si los hay → `ListGroup` por día o `List`. Tocar abre el detalle; deslizar o ⋯ da las acciones. Más de cien filas, virtualiza y pasa `place`.
+**Antes del primer dato, una fila de controles como mucho.** Quien abre una pantalla viene a ver algo, no sus botones. Cada control tiene su sitio según para qué sirve:
+
+| Para qué | En el teléfono | En ancho | Cómo |
+|---|---|---|---|
+| Crea algo: un fijo, una cuenta, una factura | Su icono, en la barra de arriba | Flota en la esquina de abajo a la derecha | `PageHeader create` |
+| Hace algo con la pantalla entera: exportar, ordenar | En la barra de arriba, solo con su icono. Dos como mucho | A la derecha del título o de las pestañas | `PageHeader actions` |
+| Lo mismo, pero se usa poco: guardar vista, configurar, duplicar | Dentro de ⋯ | Dentro de ⋯ | `Menu` en `actions` |
+| Cambia lo que se ve: mes, filtros, alcance | En la página, una sola fila que se desliza y no se parte | Igual | `PageHeader tools` o la fila de filtros |
+| Cambia solo una pieza: tipo de gráfico, orden de una lista | En esa pieza, no en la cabecera | Igual | |
+| Es la tarea principal de la pantalla y se hace a diario: cobrar | Con su nombre, al lado de lo que cambia | Igual | `Button` |
+
+Los nombres de las pestañas tienen todo el ancho: un botón al lado las tapa en cuanto se abre el panel.
+
+Un botón que solo sirve cuando algo cambió («Guardar») sale cuando cambia. `node scripts/tour.mjs` avisa de la pantalla que se pasa: más de una fila, más del 15 % del alto o un grupo partido en dos.
+
+**Lista.** `PageHeader` → filtros en una fila que se desliza → totales si los hay → `ListGroup` por día o `List`. En esa fila van el mes, los filtros, buscar en la lista y las vistas guardadas; a lo ancho sube junto al título, y en el teléfono, buscar es un icono que ocupa la fila mientras se escribe. Tocar abre el detalle; deslizar o ⋯ da las acciones. Más de cien filas, virtualiza y pasa `place`.
 
 **Detalle.** Ruta `sheet` y `Detail`, igual para un movimiento, una persona, una factura o una deuda: qué es, cifra (`AmountText size="l"`), nombre, fecha, dos o tres acciones y ⋯, datos, relacionado, historial. Los campos vacíos no se enseñan. Un dato que lleva a algún sitio es un enlace en toda la fila (`href`). `Related` recibe los datos hechos y sabe a dónde va cada cosa (`app/registry/entities`); lo que todavía no tiene pantalla se enseña sin enlace.
 
@@ -177,6 +193,10 @@ const keys = useListKeys({ rows: ids, selection, actions: { c: category, a: void
 **Tarea.** Traer, conciliar, contar, cerrar: ruta `task`, a pantalla completa. El paso va en la dirección (`?paso=columnas`): recargar no lo pierde y Atrás vuelve al anterior. Un paso al que todavía no se puede llegar (`reachable`) devuelve al último posible. El botón dice lo que pasa: «Traer 48 movimientos», no «Siguiente». Lo que hay que tener a la vista (el total, la foto) va en `aside`.
 
 **Formulario.** Ruta `sheet`, una columna. Primero lo que casi siempre cambia; lo opcional, tras «Más datos». Etiqueta encima, error debajo del campo. Un botón principal al pie, siempre a la vista. No lo deshabilites: al pulsarlo, señala lo que falta y lleva el foco allí. `useSheet().setDirty(true)` al editar.
+
+**Anotar.** Se abre en el tipo que más se usa y basta el monto. Lo que se propone por costumbre se dice («Como otras veces: …») y se quita de un toque; nada se guarda sin que la persona pulse. Sin concepto se llama como su tipo, y sin categoría queda en «Por completar». En el teléfono, el monto, las teclas y el botón de guardar no salen de la vista. Un lote a medias se guarda solo en el equipo y se retoma donde se dejó.
+
+**Cambiar varios.** Lo marcado se cambia en una sola hoja (`/cambiar`): antes de aceptar dice cuántos cambian y cuáles no, y por qué. Al terminar, un aviso con «Deshacer».
 
 **Panel** (Inicio, Análisis). Una pieza protagonista y luego dos a cuatro grupos, de más a menos importante. En ancho, dos columnas como mucho. Cada bloque lleva a algún sitio. No repitas una cifra que ya está en pantalla.
 
@@ -320,5 +340,5 @@ Español claro, de tú, para quien no sabe contabilidad.
 | `auth`, `capture`, `import`, `onboarding`, `workspaces` | Casillas y opciones hechas a mano → `Checkbox`, `Radio` |
 | `workspaces`, `onboarding` | Lomos y tinta propios → `SpaceMark`, `spaceTint` |
 | `settings` | «Plantilla del espacio» y «Plantillas» son una sola cosa |
-| `ledger`, `insights`, `reports`, `audit`, `settings`, `backup`, `import` | Cabeceras propias → `PageHeader`; listas propias → `List` |
+| `insights`, `reports`, `audit`, `settings`, `backup`, `import` | Cabeceras propias → `PageHeader`; listas propias → `List` |
 | Todas | Tokens obsoletos (§2.6). Las menciones a «DESIGN §10.x» en comentarios son del documento anterior: bórralas |

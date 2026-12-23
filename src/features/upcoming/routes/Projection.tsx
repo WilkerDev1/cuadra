@@ -34,7 +34,7 @@ export function Component() {
   const header = (
     <PageHeader
       title={t('upcoming.projection')}
-      actions={
+      tools={
         <ButtonGroup
           label={t('upcoming.span')}
           value={String(days)}

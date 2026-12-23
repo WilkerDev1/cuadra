@@ -1,10 +1,13 @@
-// Criterios activos de un filtro como chips («Tipo: Salida», «Categoría: Materiales +1»), cada uno con su
-// filtro sin ese criterio. El periodo no sale aquí: tiene su propio selector.
+// Los criterios de un filtro, como trozos de una frase que se lee de corrido: «Este mes», «solo salidas», «de Caja»,
+// «en Comida», «desde RD$500.00», «por completar». Cada uno, con el filtro que quedaría sin él. El periodo no sale aquí:
+// tiene su propio selector.
 import { FILTER_FLAGS, FILTER_LINKS, type Account, type Field, type FieldCondition, type Minor, type TxFilter } from '../../../core';
+import { getLocale } from '../../../i18n/format';
 
 export interface FilterChip {
   id: string;
-  label: string;
+  /** «solo», «de», «en». Vacío si el trozo se entiende solo («por completar»). */
+  lead: string;
   value: string;
   without: TxFilter;
 }
@@ -17,41 +20,46 @@ export interface ChipsCtx {
   t: (key: string, params?: Record<string, string | number>) => string;
   /** Nombre de lo que no es cuenta ni campo (impuesto, deuda, factura, fijo…), si la pantalla lo sabe. */
   names?: ReadonlyMap<string, string>;
-  /** Cuenta fija de la pantalla: no se muestra ni se puede quitar. */
-  fixedAccountId?: string;
 }
 
-function many(names: string[], t: ChipsCtx['t']): string {
-  if (names.length <= 1) return names[0] ?? '';
-  return t('ledger.filter.many', { first: names[0] ?? '', n: names.length - 1 });
+/** «Categoría» en medio de una frase; «ITBIS» se queda igual. */
+export const inline = (label: string): string => (/^\p{Lu}\p{Ll}/u.test(label) ? label[0]!.toLocaleLowerCase() + label.slice(1) : label);
+
+/** «Caja», «Caja o Banco», «Caja y 3 más». */
+function many(names: readonly string[], t: ChipsCtx['t']): string {
+  if (names.length > 2) return t('ledger.filter.many', { first: names[0]!, n: names.length - 1 });
+  return new Intl.ListFormat(getLocale(), { type: 'disjunction' }).format(names);
 }
 
-function conditionValue(cond: FieldCondition, field: Field | undefined, ctx: ChipsCtx): string {
+function range(min: string | undefined, max: string | undefined, t: ChipsCtx['t']): { lead: string; value: string } {
+  if (min !== undefined && min === max) return { lead: t('ledger.filter.of'), value: min };
+  if (min !== undefined && max !== undefined) return { lead: t('ledger.filter.from'), value: t('ledger.filter.between', { min, max }) };
+  return min !== undefined ? { lead: t('ledger.filter.from'), value: min } : { lead: t('ledger.filter.upTo'), value: max ?? '' };
+}
+
+function conditionText(cond: FieldCondition, field: Field | undefined, ctx: ChipsCtx): { lead: string; value: string } {
+  const { t } = ctx;
+  const label = field?.label ?? t('ledger.value.unknownField');
+  // «desde 3 a 9» no dice de qué: el nombre del campo va delante.
+  const named = (r: { lead: string; value: string }) => ({ lead: label, value: `${r.lead} ${r.value}` });
   switch (cond.op) {
-    case 'any_of':
-      return many(
-        cond.optionIds.map((id) => field?.options.find((o) => o.id === id)?.label ?? ctx.t('ledger.value.unknownOption')),
-        ctx.t,
-      );
+    case 'any_of': {
+      const value = many(cond.optionIds.map((id) => field?.options.find((o) => o.id === id)?.label ?? t('ledger.value.unknownOption')), t);
+      return { lead: field?.role === 'category' ? t('ledger.filter.in') : field?.role === 'contact' ? t('ledger.filter.with') : label, value };
+    }
     case 'empty':
-      return ctx.t('ledger.filter.empty');
+      return { lead: t('ledger.filter.without'), value: inline(label) };
     case 'not_empty':
-      return ctx.t('ledger.filter.notEmpty');
+      return { lead: t('ledger.filter.with'), value: inline(label) };
     case 'is':
-      return ctx.t(cond.value ? 'ledger.value.yes' : 'ledger.value.no');
+      return { lead: label, value: inline(t(cond.value ? 'ledger.value.yes' : 'ledger.value.no')) };
     case 'contains':
-      return `«${cond.value}»`;
+      return { lead: label, value: `«${cond.value}»` };
     case 'between':
-      return range(cond.min === undefined ? undefined : String(cond.min), cond.max === undefined ? undefined : String(cond.max), ctx.t);
+      return named(range(cond.min === undefined ? undefined : String(cond.min), cond.max === undefined ? undefined : String(cond.max), t));
     case 'date_between':
-      return range(cond.from === undefined ? undefined : ctx.date(cond.from), cond.to === undefined ? undefined : ctx.date(cond.to), ctx.t);
+      return named(range(cond.from === undefined ? undefined : ctx.date(cond.from), cond.to === undefined ? undefined : ctx.date(cond.to), t));
   }
-}
-
-function range(min: string | undefined, max: string | undefined, t: ChipsCtx['t']): string {
-  if (min !== undefined && max !== undefined) return t('ledger.filter.between', { min, max });
-  if (min !== undefined) return t('ledger.filter.atLeast', { min });
-  return t('ledger.filter.atMost', { max: max ?? '' });
 }
 
 /** ¿El periodo deja fuera alguna fecha? */
@@ -62,71 +70,44 @@ export function isDateLimited(filter: TxFilter): boolean {
 }
 
 export function filterChips(filter: TxFilter, ctx: ChipsCtx): FilterChip[] {
+  const { t } = ctx;
   const chips: FilterChip[] = [];
-  const accounts = (filter.accountIds ?? []).filter((id) => id !== ctx.fixedAccountId);
-  if (accounts.length > 0) {
-    const names = accounts.map((id) => ctx.accounts.find((a) => a.id === id)?.name ?? ctx.t('ledger.value.unknownAccount'));
-    const rest: TxFilter = { ...filter };
-    if (ctx.fixedAccountId === undefined) delete rest.accountIds;
-    else rest.accountIds = [ctx.fixedAccountId];
-    chips.push({ id: 'account', label: ctx.t('ledger.filter.account'), value: many(names, ctx.t), without: rest });
-  }
-  if (filter.kinds !== undefined && filter.kinds.length > 0) {
-    const { kinds: _k, ...rest } = filter;
-    chips.push({ id: 'kind', label: ctx.t('ledger.filter.kind'), value: many(filter.kinds.map((k) => ctx.t(`ledger.kind.${k}`)), ctx.t), without: rest });
-  }
-  if (filter.status !== undefined && filter.status !== 'active') {
-    const { status: _s, ...rest } = filter;
-    chips.push({ id: 'status', label: ctx.t('ledger.filter.status'), value: ctx.t(`ledger.filter.status.${filter.status}`), without: rest });
-  }
-  if (filter.amount !== undefined && (filter.amount.min !== undefined || filter.amount.max !== undefined)) {
-    const { amount, ...rest } = filter;
-    chips.push({
-      id: 'amount',
-      label: ctx.t('ledger.filter.amount'),
-      value: range(amount.min === undefined ? undefined : ctx.money(amount.min), amount.max === undefined ? undefined : ctx.money(amount.max), ctx.t),
-      without: rest,
-    });
-  }
-  if (filter.text !== undefined && filter.text.trim() !== '') {
-    const { text, ...rest } = filter;
-    chips.push({ id: 'text', label: ctx.t('ledger.filter.text'), value: `«${text.trim()}»`, without: rest });
-  }
-  if (filter.batchId !== undefined) {
-    const { batchId: _b, ...rest } = filter;
-    chips.push({ id: 'batch', label: ctx.t('ledger.filter.batch'), value: ctx.t('ledger.filter.batchOne'), without: rest });
-  }
   const without = (key: keyof TxFilter): TxFilter => {
     const rest: TxFilter = { ...filter };
     delete rest[key];
     return rest;
   };
-  const chosen = (n: number) => ctx.t(n === 0 ? 'ledger.filter.none' : 'ledger.filter.chosen', { n });
-  if (filter.ids !== undefined) chips.push({ id: 'ids', label: ctx.t('ledger.filter.ids'), value: chosen(filter.ids.length), without: without('ids') });
-  if (filter.taxIds !== undefined && filter.taxIds.length > 0) {
-    const names = filter.taxIds.flatMap((id) => ctx.names?.get(id) ?? []);
-    chips.push({ id: 'taxIds', label: ctx.t('ledger.filter.taxIds'), value: names.length === filter.taxIds.length ? many(names, ctx.t) : chosen(filter.taxIds.length), without: without('taxIds') });
-  }
-  for (const key of FILTER_LINKS) {
-    const id = filter[key];
-    if (id !== undefined) chips.push({ id: key, label: ctx.t(`ledger.filter.${key}`), value: ctx.names?.get(id) ?? ctx.t(`ledger.filter.${key}.one`), without: without(key) });
-  }
-  for (const key of FILTER_FLAGS) {
-    if (filter[key] !== undefined) chips.push({ id: key, label: ctx.t(`ledger.filter.${key}`), value: ctx.t(filter[key] ? 'ledger.value.yes' : 'ledger.value.no'), without: without(key) });
+  const add = (id: keyof TxFilter, chip: { lead: string; value: string }, rest = without(id)) => chips.push({ id, ...chip, without: rest });
+
+  if (filter.kinds !== undefined && filter.kinds.length > 0) add('kinds', { lead: t('ledger.filter.only'), value: many(filter.kinds.map((k) => t(`ledger.filter.kind.${k}`)), t) });
+  const accounts = filter.accountIds ?? [];
+  if (accounts.length > 0) {
+    const names = accounts.map((id) => ctx.accounts.find((a) => a.id === id)?.name ?? t('ledger.value.unknownAccount'));
+    add('accountIds', { lead: t('ledger.filter.of'), value: many(names, t) });
   }
   for (const cond of filter.fields ?? []) {
-    const field = ctx.fields.find((f) => f.id === cond.fieldId);
-    const others = (filter.fields ?? []).filter((c) => c !== cond);
-    const rest: TxFilter = { ...filter };
-    if (others.length > 0) rest.fields = others;
-    else delete rest.fields;
-    chips.push({
-      id: `field:${cond.fieldId}`,
-      label: field?.label ?? ctx.t('ledger.value.unknownField'),
-      value: conditionValue(cond, field, ctx),
-      without: rest,
-    });
+    const rest = (filter.fields ?? []).filter((c) => c !== cond);
+    chips.push({ id: `field:${cond.fieldId}`, ...conditionText(cond, ctx.fields.find((f) => f.id === cond.fieldId), ctx), without: rest.length > 0 ? { ...filter, fields: rest } : without('fields') });
   }
+  if (filter.amount !== undefined && (filter.amount.min !== undefined || filter.amount.max !== undefined)) {
+    const { min, max } = filter.amount;
+    add('amount', range(min === undefined ? undefined : ctx.money(min), max === undefined ? undefined : ctx.money(max), t));
+  }
+  if (filter.text !== undefined && filter.text.trim() !== '') add('text', { lead: t('ledger.filter.with'), value: `«${filter.text.trim()}»` });
+  if (filter.status !== undefined && filter.status !== 'active') add('status', { lead: t(filter.status === 'voided' ? 'ledger.filter.only' : 'ledger.filter.with'), value: t('ledger.filter.voided') });
+  if (filter.ids !== undefined) add('ids', { lead: t('ledger.filter.only'), value: t('ledger.filter.chosen', { n: filter.ids.length }) });
+  if (filter.taxIds !== undefined && filter.taxIds.length > 0) {
+    const names = filter.taxIds.flatMap((id) => ctx.names?.get(id) ?? []);
+    add('taxIds', { lead: t('ledger.filter.with'), value: names.length === filter.taxIds.length ? many(names, t) : t('ledger.filter.someTaxes', { n: filter.taxIds.length }) });
+  }
+  // Con nombre, «de la deuda Juana»; sin él, «de una deuda».
+  for (const key of ['batchId', ...FILTER_LINKS] as const) {
+    const id = filter[key];
+    if (id === undefined) continue;
+    const name = ctx.names?.get(id);
+    add(key, name === undefined ? { lead: t('ledger.filter.of'), value: t(`ledger.filter.${key}.one`) } : { lead: t(`ledger.filter.${key}`), value: name });
+  }
+  for (const key of FILTER_FLAGS) if (filter[key] !== undefined) add(key, { lead: '', value: t(`ledger.filter.${key}.${filter[key] ? 'yes' : 'no'}`) });
   return chips;
 }
 
