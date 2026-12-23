@@ -1,10 +1,8 @@
 // Del texto pegado a sus renglones: viñetas, encabezados («Ayer:», «Gastos:»), mensajes de varias líneas y ruido.
 import { isBankMessage, isDeclined, isLabelledLine } from './bank';
+import { MAX_ENTRIES } from './limits';
 import type { IgnoredReason, Span } from './types';
 
-/** Tope de lectura: de sobra para una lista larga y acotado para que pegar un libro entero no congele la pantalla. */
-export const MAX_TEXT = 20_000;
-export const MAX_ENTRIES = 300;
 
 export interface Entry extends Span {
   bank: boolean;

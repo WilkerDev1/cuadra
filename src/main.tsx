@@ -5,7 +5,11 @@ import { boot, type BootState } from './app/boot';
 import { registerServiceWorker } from './app/pwa';
 import { BootView } from './app/shell/BootView';
 import { preloadApp } from './app/shell/loadApp';
+import { receiveSharedText } from './app/state/sharedText';
 import { useUiStore } from './app/state/uiStore';
+
+// Lo primero: lo compartido desde otra app sale de la dirección antes de que nada más la lea.
+receiveSharedText();
 
 const container = document.getElementById('root');
 if (container === null) throw new Error('Falta #root en index.html');
