@@ -1,12 +1,12 @@
 // /e/:wsId/movimientos: todos los movimientos del espacio, con su total, sus filtros y sus vistas.
-import { useEffect, useState } from 'react';
-import { Layers } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { CheckCheck, Layers } from 'lucide-react';
 import type { DateRange } from '../../../core';
-import { ExportButton, exportItems, useExport } from '../../../app/data/ExportButton';
+import { ExportButton } from '../../../app/data/ExportButton';
 import { useViews, useWorkspace, useWorkspaceId } from '../../../app/data/hooks';
 import { normalizeFilter } from '../../../app/data/txFilterUrl';
 import { useGo } from '../../../app/registry/navigation';
-import { atLeast, useBreakpoint } from '../../../app/state/breakpoint';
+import { useBreakpoint } from '../../../app/state/breakpoint';
 import { useT } from '../../../i18n';
 import { Banner, Menu, PageHeader } from '../../../ui';
 import { FilterBar } from '../components/FilterBar';
@@ -24,14 +24,11 @@ export function Component() {
   const go = useGo();
   const workspace = useWorkspace();
   const exportSource = useExportSource();
-  const roomy = atLeast(useBreakpoint(), 'medium');
   const { filter, setFilter, viewId, invalid } = useUrlFilter({ defaultPeriod: DEFAULT_PERIOD });
   const views = useViews('filter');
   const sheet = useState<FilterSection | null>(null);
-
-  const source = exportSource(workspace.data?.name ?? '', { filter });
-  // En el móvil, exportar va dentro del ⋯: el sitio de la cabecera es del título.
-  const file = useExport(source);
+  const compact = useBreakpoint() === 'compact';
+  const pick = useRef<() => void>(() => undefined);
 
   // `?vista=<id>`: abrir la vista y reescribir la URL con su filtro.
   useEffect(() => {
@@ -51,17 +48,23 @@ export function Component() {
         title={t('ledger.title')}
         actions={
           <>
-            {roomy ? <ExportButton source={source} /> : null}
-            <Menu label={t('ledger.more')} items={[...(roomy ? [] : exportItems(file, t)), { id: 'batches', label: t('ledger.batches.title'), icon: Layers, onSelect: () => go(`/e/${ws}/lotes`) }]} />
+            <ExportButton source={exportSource(workspace.data?.name ?? '', { filter })} />
+            <Menu
+              label={t('ledger.more')}
+              items={[
+                ...(compact ? [{ id: 'pick', label: t('ledger.pickMany'), icon: CheckCheck, onSelect: () => pick.current() }] : []),
+                { id: 'batches', label: t('ledger.batches.title'), icon: Layers, onSelect: () => go(`/e/${ws}/lotes`) },
+              ]}
+            />
           </>
         }
       />
-      {file.print}
       {invalid ? <Banner tone="info">{t('ledger.filter.invalidLink')}</Banner> : null}
-      <FilterBar filter={filter} setFilter={setFilter} defaultPeriod={DEFAULT_PERIOD} views sheet={sheet} />
+      <FilterBar filter={filter} setFilter={setFilter} defaultPeriod={DEFAULT_PERIOD} sheet={sheet} />
       <LedgerView
         filter={filter}
         filtered={filtered}
+        pick={pick}
         onFilter={setFilter}
         onFilterBy={sheet[1]}
         onClearFilters={() => setFilter({ period: DEFAULT_PERIOD })}

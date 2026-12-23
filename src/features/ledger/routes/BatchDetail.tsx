@@ -1,15 +1,16 @@
 // /e/:wsId/lotes/:batchId — movimientos del lote, total de control, descuadre y anular/restaurar el lote.
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import { Link, useParams } from 'react-router';
-import { ArrowLeft, Ban, RotateCcw } from 'lucide-react';
+import { ArrowLeft, Ban, CheckCheck, RotateCcw } from 'lucide-react';
 import type { Batch, TxFilter } from '../../../core';
 import { useTotals, useWorkspaceId } from '../../../app/data/hooks';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
 import { errorMessage } from '../../../app/data/errorMessage';
 import { useGo } from '../../../app/registry/navigation';
+import { useBreakpoint } from '../../../app/state/breakpoint';
 import { useT } from '../../../i18n';
 import { formatDate } from '../../../i18n/format';
-import { AmountText, Banner, Button, Dialog, Field, IconButton, Input, PageHeader, Skeleton, Stamp } from '../../../ui';
+import { AmountText, Banner, Button, Dialog, Field, IconButton, Input, Menu, PageHeader, Skeleton, Stamp, type MenuItem } from '../../../ui';
 import { LedgerView } from '../components/LedgerView';
 import { accountName } from '../components/rowParts';
 import { localDay } from '../components/format';
@@ -57,6 +58,15 @@ function BatchView({ batch }: { batch: Batch }) {
   });
   const balance = totals.data === undefined ? null : batchBalance(batch, totals.data);
 
+  const pick = useRef<() => void>(() => undefined);
+  const compact = useBreakpoint() === 'compact';
+  const more: MenuItem[] = [];
+  if (compact) more.push({ id: 'pick', label: t('ledger.pickMany'), icon: CheckCheck, onSelect: () => pick.current() });
+  if (balance?.canVoid === true) {
+    if (balance.canRestore) more.push({ id: 'restore', label: t('ledger.batch.restoreCount', { n: balance.restorableCount }), icon: RotateCcw, onSelect: () => setDialog('restore') });
+    more.push({ id: 'void', label: t('ledger.batch.void'), icon: Ban, tone: 'danger', onSelect: () => setDialog('void') });
+  }
+
   const confirmVoid = async (e?: FormEvent) => {
     e?.preventDefault();
     await voidBatch.mutateAsync(reason.trim()).catch(() => undefined);
@@ -77,6 +87,7 @@ function BatchView({ batch }: { batch: Batch }) {
         ]
           .filter((x) => x !== null)
           .join(' · ')}
+        actions={more.length === 0 ? null : <Menu label={t('ledger.batch.more')} items={more} />}
       />
 
       {balance !== null ? (
@@ -110,22 +121,18 @@ function BatchView({ batch }: { batch: Batch }) {
             ) : null}
           </dl>
           {batch.controlMismatchAccepted && balance.differenceMinor !== 0 && batch.activeCount > 0 ? <p className="lg-batch__note">{t('ledger.batch.accepted')}</p> : null}
-          <div className="lg-batch__actions">
-            {balance.canVoid ? (
-              <Button variant="danger" icon={Ban} onClick={() => setDialog('void')}>
-                {t('ledger.batch.void')}
-              </Button>
-            ) : null}
-            {balance.canRestore ? (
+          {/* Anulado entero, lo único que queda por hacer es restaurarlo; lo demás se usa poco y va en ⋯. */}
+          {balance.canRestore && !balance.canVoid ? (
+            <div className="lg-batch__actions">
               <Button icon={RotateCcw} onClick={() => setDialog('restore')}>
-                {balance.canVoid ? t('ledger.batch.restoreCount', { n: balance.restorableCount }) : t('ledger.batch.restore')}
+                {t('ledger.batch.restore')}
               </Button>
-            ) : null}
-          </div>
+            </div>
+          ) : null}
         </section>
       ) : null}
 
-      <LedgerView filter={filter} filtered={false} totals={false} emptyMessage={t('ledger.batch.emptyRows')} />
+      <LedgerView filter={filter} filtered={false} totals={false} pick={pick} emptyMessage={t('ledger.batch.emptyRows')} />
 
       <Dialog
         open={dialog === 'void'}

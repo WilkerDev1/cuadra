@@ -25,25 +25,14 @@ export function useLookups(): { accounts: Account[]; fields: Field[]; ready: boo
 }
 
 /** Filtro de la pantalla leído de la URL y su escritor (`replace` para no llenar el historial al teclear). */
-export function useUrlFilter(opts: { defaultPeriod: DateRange; fixedAccountId?: Id }) {
+export function useUrlFilter({ defaultPeriod }: { defaultPeriod: DateRange }) {
   const [search, setSearch] = useSearchParams();
-  const state = useMemo(() => readLedgerSearch(search, { period: opts.defaultPeriod }), [search, opts.defaultPeriod]);
-  const filter = useMemo<TxFilter>(
-    () => (opts.fixedAccountId === undefined ? state.filter : { ...state.filter, accountIds: [opts.fixedAccountId] }),
-    [state.filter, opts.fixedAccountId],
-  );
+  const state = useMemo(() => readLedgerSearch(search, { period: defaultPeriod }), [search, defaultPeriod]);
   const setFilter = useCallback(
-    (next: TxFilter, how: { replace?: boolean } = {}) => {
-      const qs = writeLedgerSearch(next, {
-        defaultPeriod: opts.defaultPeriod,
-        keep: search,
-        ...(opts.fixedAccountId === undefined ? {} : { fixedAccountId: opts.fixedAccountId }),
-      });
-      setSearch(qs, { replace: how.replace === true });
-    },
-    [opts.defaultPeriod, opts.fixedAccountId, search, setSearch],
+    (next: TxFilter, how: { replace?: boolean } = {}) => setSearch(writeLedgerSearch(next, { defaultPeriod, keep: search }), { replace: how.replace === true }),
+    [defaultPeriod, search, setSearch],
   );
-  return { filter, setFilter, viewId: state.viewId, invalid: state.invalid };
+  return { filter: state.filter, setFilter, viewId: state.viewId, invalid: state.invalid };
 }
 
 /** Todas las filas del filtro (para exportar): páginas de 500 hasta el final. */

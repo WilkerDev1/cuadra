@@ -11,7 +11,6 @@ import { useT } from '../../../i18n';
 import { amountExample } from '../../../i18n/format';
 import { Button, Chip, cssColor, DateField, Field as FormField, Input, Segmented, Sheet } from '../../../ui';
 import { setFieldCondition, toggle } from '../logic/filterChips';
-import { SearchBox } from './SearchBox';
 
 const KINDS: TxKind[] = ['income', 'expense', 'transfer', 'opening'];
 const FLAGS = ['incomplete', 'receiptMissing', 'hasAttachment', 'reconciled'] as const;
@@ -26,7 +25,6 @@ export interface FilterSheetProps {
   accounts: readonly Account[];
   fields: readonly Field[];
   /** Pantalla de una cuenta: sin selector de cuentas. */
-  fixedAccount: boolean;
   minorDigits: number;
   onChange: (filter: TxFilter) => void;
   onClear: () => void;
@@ -56,7 +54,7 @@ const drop = (f: TxFilter, key: keyof TxFilter): TxFilter => {
 /** Con la lista vacía, sin el criterio. */
 const withList = <K extends 'kinds' | 'accountIds' | 'taxIds'>(f: TxFilter, key: K, list: TxFilter[K]): TxFilter => (list === undefined || list.length === 0 ? drop(f, key) : { ...f, [key]: list });
 
-function Body({ section, filter, accounts, fields, fixedAccount, minorDigits, onChange, onClear, onClose }: FilterSheetProps & { section: FilterSection }) {
+function Body({ section, filter, accounts, fields, minorDigits, onChange, onClear, onClose }: FilterSheetProps & { section: FilterSection }) {
   const t = useT();
   const today = useToday();
   const ws = useWorkspaceId();
@@ -105,7 +103,6 @@ function Body({ section, filter, accounts, fields, fixedAccount, minorDigits, on
       }
     >
       <div ref={body} key={round} className="lg-fs">
-        <SearchBox value={filter.text ?? ''} onChange={(text) => onChange(text === '' ? drop(filter, 'text') : { ...filter, text })} />
         <Group id="kind" title={t('ledger.filter.kind')}>
           <div className="lg-fs__chips">
             {KINDS.map((k) => (
@@ -120,17 +117,15 @@ function Body({ section, filter, accounts, fields, fixedAccount, minorDigits, on
           .map((f) => (
             <FieldFilter key={f.id} field={f} cond={cond(f.id)} onChange={(c) => onChange(setFieldCondition(filter, f.id, c))} today={today} />
           ))}
-        {fixedAccount ? null : (
-          <Group id="account" title={t('ledger.filter.account')}>
-            <div className="lg-fs__chips">
-              {open.map((a) => (
-                <Chip key={a.id} selected={filter.accountIds?.includes(a.id) === true} onClick={() => onChange(withList(filter, 'accountIds', toggle(filter.accountIds, a.id)))}>
-                  {a.name}
-                </Chip>
-              ))}
-            </div>
-          </Group>
-        )}
+        <Group id="account" title={t('ledger.filter.account')}>
+          <div className="lg-fs__chips">
+            {open.map((a) => (
+              <Chip key={a.id} selected={filter.accountIds?.includes(a.id) === true} onClick={() => onChange(withList(filter, 'accountIds', toggle(filter.accountIds, a.id)))}>
+                {a.name}
+              </Chip>
+            ))}
+          </div>
+        </Group>
         <AmountFilter amount={filter.amount} minorDigits={minorDigits} onChange={(amount) => onChange(amount === undefined ? drop(filter, 'amount') : { ...filter, amount })} />
         {usable
           .filter((f) => f.role !== 'category')

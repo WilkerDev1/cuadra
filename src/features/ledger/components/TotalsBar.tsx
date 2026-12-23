@@ -1,5 +1,6 @@
 // El total de lo filtrado: lo que entró, lo que salió, el neto y cuántos son. Es de lo que ya se movió; lo fechado después
-// de hoy va aparte. Las transferencias y los saldos iniciales no suman: no son entrada ni salida.
+// de hoy va aparte. Las transferencias y los saldos iniciales no suman: no son entrada ni salida. Primero el resultado y
+// luego sus dos lados, que además filtran.
 import type { CashTotals, Currency, Totals, TxFilter } from '../../../core';
 import { useT } from '../../../i18n';
 import { AmountText, InfoTip, InOut, MoneyNotes } from '../../../ui';
@@ -13,7 +14,6 @@ export function TotalsBar({ cash, totals, currency, filter, onFilter }: { cash: 
   };
   return (
     <section className="lg-totals" aria-label={t('ledger.totals.label')}>
-      <InOut inMinor={cash.inMinor} outMinor={cash.outMinor} currency={currency} {...(onFilter === undefined ? {} : { onOpenIn: only('income'), onOpenOut: only('expense') })} />
       <div className="lg-totals__line">
         <p className="lg-totals__net">
           {t('ledger.totals.net')}
@@ -26,6 +26,7 @@ export function TotalsBar({ cash, totals, currency, filter, onFilter }: { cash: 
           {totals.voidedCount > 0 ? ` · ${t('ledger.totals.voided', { n: totals.voidedCount })}` : ''}
         </p>
       </div>
+      <InOut inMinor={cash.inMinor} outMinor={cash.outMinor} currency={currency} {...(onFilter === undefined ? {} : { onOpenIn: only('income'), onOpenOut: only('expense') })} />
     </section>
   );
 }

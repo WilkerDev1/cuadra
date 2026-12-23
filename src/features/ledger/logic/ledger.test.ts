@@ -61,7 +61,6 @@ const FIELD: Field = {
   ],
 };
 
-const t = (key: string, p?: Record<string, string | number>) => (p === undefined ? key : `${key}${JSON.stringify(p)}`);
 const money = (m: number) => `$${m}`;
 /** Con los textos de verdad: lo que se prueba es la frase. */
 const say = (key: string, p?: Record<string, string | number>) => translate(key, p);
@@ -197,11 +196,6 @@ describe('filterChips', () => {
       expect(`${c.lead}${c.value}`, c.id).not.toContain('ledger.');
     }
     expect(filterChips({ ids: [], taxIds: [] }, base).map((c) => `${c.lead} ${c.value}`)).toEqual(['solo ninguno']);
-  });
-
-  it('la cuenta fija de la pantalla no sale', () => {
-    const chips = filterChips({ accountIds: ['a1'] }, { accounts: [], fields: [], money, date: (d) => d, t, fixedAccountId: 'a1' });
-    expect(chips).toEqual([]);
   });
 
   it('cambia y alterna', () => {

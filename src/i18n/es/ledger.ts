@@ -32,6 +32,7 @@ export default {
   'ledger.col.balance': 'Saldo',
 
   'ledger.pick': 'Elegir',
+  'ledger.pickMany': 'Elegir varios',
   'ledger.columns': 'Columnas',
   'ledger.more': 'Más de Movimientos',
   'ledger.parts.count': '{n} categorías',
@@ -46,6 +47,7 @@ export default {
 
   'ledger.search.label': 'Buscar en concepto y notas',
   'ledger.search.placeholder': 'Buscar',
+  'ledger.search.open': 'Buscar en la lista',
   'ledger.filter.title': 'Filtros',
   'ledger.filter.button': 'Filtros',
   'ledger.filter.by': 'Filtrar por {name}',
@@ -203,6 +205,7 @@ export default {
   'ledger.batches.countVoided': '{n, plural, one {# anulado} other {# anulados}}',
   'ledger.batches.more': 'Ver {n} más (de {total})',
   'ledger.batch.title': 'Lote',
+  'ledger.batch.more': 'Más del lote',
   'ledger.batch.missing': 'Lote no encontrado',
   'ledger.batch.source.import': 'Importado',
   'ledger.batch.source.template': 'Plantilla',

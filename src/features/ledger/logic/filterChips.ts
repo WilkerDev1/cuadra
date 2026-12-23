@@ -20,8 +20,6 @@ export interface ChipsCtx {
   t: (key: string, params?: Record<string, string | number>) => string;
   /** Nombre de lo que no es cuenta ni campo (impuesto, deuda, factura, fijo…), si la pantalla lo sabe. */
   names?: ReadonlyMap<string, string>;
-  /** Cuenta fija de la pantalla: no se muestra ni se puede quitar. */
-  fixedAccountId?: string;
 }
 
 /** «Categoría» en medio de una frase; «ITBIS» se queda igual. */
@@ -82,10 +80,10 @@ export function filterChips(filter: TxFilter, ctx: ChipsCtx): FilterChip[] {
   const add = (id: keyof TxFilter, chip: { lead: string; value: string }, rest = without(id)) => chips.push({ id, ...chip, without: rest });
 
   if (filter.kinds !== undefined && filter.kinds.length > 0) add('kinds', { lead: t('ledger.filter.only'), value: many(filter.kinds.map((k) => t(`ledger.filter.kind.${k}`)), t) });
-  const accounts = (filter.accountIds ?? []).filter((id) => id !== ctx.fixedAccountId);
+  const accounts = filter.accountIds ?? [];
   if (accounts.length > 0) {
     const names = accounts.map((id) => ctx.accounts.find((a) => a.id === id)?.name ?? t('ledger.value.unknownAccount'));
-    add('accountIds', { lead: t('ledger.filter.of'), value: many(names, t) }, ctx.fixedAccountId === undefined ? without('accountIds') : { ...filter, accountIds: [ctx.fixedAccountId] });
+    add('accountIds', { lead: t('ledger.filter.of'), value: many(names, t) });
   }
   for (const cond of filter.fields ?? []) {
     const rest = (filter.fields ?? []).filter((c) => c !== cond);

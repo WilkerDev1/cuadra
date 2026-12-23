@@ -78,17 +78,20 @@ export function Component() {
         }
       />
       <Unfinished />
-      <div>
-        <Segmented<View>
-          label={t('ledger.batches.view')}
-          value={view}
-          onChange={setView}
-          options={[
-            { value: 'all', label: t('ledger.batches.all') },
-            { value: 'unbalanced', label: unbalanced === undefined ? t('ledger.batches.unbalanced') : t('ledger.batches.unbalancedN', { n: unbalanced.size }) },
-          ]}
-        />
-      </div>
+      {/* Con todo cuadrado no hay nada que separar. */}
+      {view === 'all' && (unbalanced === undefined || unbalanced.size === 0) ? null : (
+        <div>
+          <Segmented<View>
+            label={t('ledger.batches.view')}
+            value={view}
+            onChange={setView}
+            options={[
+              { value: 'all', label: t('ledger.batches.all') },
+              { value: 'unbalanced', label: unbalanced === undefined ? t('ledger.batches.unbalanced') : t('ledger.batches.unbalancedN', { n: unbalanced.size }) },
+            ]}
+          />
+        </div>
+      )}
       {body}
     </div>
   );

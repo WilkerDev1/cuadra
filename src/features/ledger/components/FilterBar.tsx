@@ -1,9 +1,8 @@
 // Qué se está viendo: el periodo, lo buscado y los criterios puestos, que se leen como una frase. Y las vistas guardadas.
-import { useMemo, useState, type FormEvent } from 'react';
-import { SlidersHorizontal } from 'lucide-react';
+import { useMemo, useRef, useState, type FormEvent } from 'react';
+import { Search, SlidersHorizontal } from 'lucide-react';
 import type { DateRange, SavedView, TxFilter } from '../../../core';
 import { errorMessage } from '../../../app/data/errorMessage';
-import { ExportButton } from '../../../app/data/ExportButton';
 import { useMoneyFormat, useViews, useWorkspaceId } from '../../../app/data/hooks';
 import { normalizeFilter, sameFilter } from '../../../app/data/txFilterUrl';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
@@ -12,7 +11,7 @@ import { useT } from '../../../i18n';
 import { formatDate } from '../../../i18n/format';
 import { Button, Chip, Dialog, Field, FilterChips, Input, Menu, PeriodPicker } from '../../../ui';
 import { filterChips } from '../logic/filterChips';
-import { useCurrency, useExportSource, useFilterNames, useLookups } from '../data';
+import { useCurrency, useFilterNames, useLookups } from '../data';
 import { FilterSheet, type FilterSection } from './FilterSheet';
 import { SearchBox } from './SearchBox';
 
@@ -22,46 +21,46 @@ export interface FilterBarProps {
   filter: TxFilter;
   setFilter: (f: TxFilter, how?: { replace?: boolean }) => void;
   defaultPeriod: DateRange;
-  fixedAccountId?: string;
-  /** Vistas guardadas (solo en Movimientos). */
-  views?: boolean;
-  /** Exportar aquí mismo, con este nombre. Sin él, lo pone la cabecera de la pantalla. */
-  exportName?: string;
-  /** La hoja de filtros, si también la abre otro: las cabeceras de la tabla. */
-  sheet?: readonly [FilterSection | null, (section: FilterSection | null) => void];
+  /** La hoja de filtros: también la abren las cabeceras de la tabla. */
+  sheet: readonly [FilterSection | null, (section: FilterSection | null) => void];
 }
 
-export function FilterBar({ filter, setFilter, defaultPeriod, fixedAccountId, views = false, exportName, sheet }: FilterBarProps) {
+export function FilterBar({ filter, setFilter, defaultPeriod, sheet: [section, setSection] }: FilterBarProps) {
   const t = useT();
   const currency = useCurrency();
   const today = useToday();
   const { accounts, fields } = useLookups();
-  const own = useState<FilterSection | null>(null);
-  const [section, setSection] = sheet ?? own;
+  const [seeking, setSeeking] = useState(false);
+  const seek = useRef<HTMLButtonElement>(null);
+  const seekTo = (open: boolean, byKey = false) => {
+    setSeeking(open);
+    // Donde buscar es un icono, el foco vuelve a él; a lo ancho no se ve y el foco se queda en el campo.
+    if (byKey) requestAnimationFrame(() => seek.current?.focus());
+  };
   const money = useMoneyFormat();
   const names = useFilterNames(filter);
-  const source = useExportSource();
-  const chips = filterChips(filter, { accounts, fields, money, date: formatDate, t, names, ...(fixedAccountId === undefined ? {} : { fixedAccountId }) });
-  const clear = () => setFilter({ period: filter.period ?? defaultPeriod, ...(fixedAccountId === undefined ? {} : { accountIds: [fixedAccountId] }) });
+  const chips = filterChips(filter, { accounts, fields, money, date: formatDate, t, names });
+  const clear = () => setFilter({ period: filter.period ?? defaultPeriod });
 
   return (
     <div className="lg-bar">
-      <div className="lg-bar__row lg-scroll">
+      {/* Una sola fila: el mes, los filtros, buscar y las vistas. En el teléfono se desliza, y buscar la ocupa entera mientras se escribe. */}
+      <div className="lg-bar__row lg-bar__row--what lg-scroll" data-seeking={seeking || undefined}>
         <PeriodPicker value={filter.period ?? defaultPeriod} onChange={(p) => setFilter({ ...filter, period: p })} today={today} presets={PRESETS} />
         <Chip icon={SlidersHorizontal} onClick={() => setSection('all')} aria-haspopup="dialog" className="lg-filters">
           {t('ledger.filter.button')}
         </Chip>
-        <SearchBox value={filter.text ?? ''} onChange={(text) => setFilter({ ...filter, text }, { replace: true })} />
-        {exportName === undefined ? null : <ExportButton source={source(exportName, { filter })} className="lg-export" />}
-        {views ? <SavedViews filter={filter} onPick={(f) => setFilter(f ?? { period: defaultPeriod })} /> : null}
+        <Chip ref={seek} icon={Search} aria-label={t('ledger.search.open')} onClick={() => setSeeking(true)} className="lg-seek" />
+        <SearchBox value={filter.text ?? ''} onChange={(text) => setFilter({ ...filter, text }, { replace: true })} open={seeking} onOpen={seekTo} />
+        <SavedViews filter={filter} onPick={(f) => setFilter(f ?? { period: defaultPeriod })} />
       </div>
       {chips.length > 0 ? (
         <div className="lg-bar__row lg-scroll">
           <FilterChips
-            filters={chips.map((c) => ({ id: c.id, label: c.lead, value: c.value, onOpen: () => setSection(sectionOf(c.id)), onRemove: () => setFilter(c.without) }))}
+            filters={chips.map((c) => ({ id: c.id, label: c.lead, value: c.value, onOpen: () => (c.id === 'text' ? setSeeking(true) : setSection(sectionOf(c.id))), onRemove: () => setFilter(c.without) }))}
             onClear={clear}
           />
-          {views ? <SaveView filter={filter} /> : null}
+          <SaveView filter={filter} />
         </div>
       ) : null}
       <FilterSheet
@@ -69,7 +68,6 @@ export function FilterBar({ filter, setFilter, defaultPeriod, fixedAccountId, vi
         filter={filter}
         accounts={accounts}
         fields={fields}
-        fixedAccount={fixedAccountId !== undefined}
         minorDigits={currency.minorDigits}
         onChange={(f) => setFilter(f, { replace: true })}
         onClear={clear}

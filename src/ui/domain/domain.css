@@ -265,8 +265,8 @@ button.ui-inout__half:active, .ui-inout__half[aria-pressed="true"] { border-radi
 .ui-key svg { inline-size: 1.5rem; block-size: 1.5rem; }
 .ui-key:active { border-radius: var(--shape-lg); }
 .ui-key--op, .ui-key--del { background-color: var(--c-secondary-container); color: var(--c-on-secondary-container); }
-.ui-keypad__actions { display: grid; grid-template-columns: 1fr 3fr; gap: var(--s-1); }
-.ui-keypad__actions.is-single { grid-template-columns: 1fr; }
+.ui-keypad__actions { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 3fr); gap: var(--s-1); }
+.ui-keypad__actions.is-single { grid-template-columns: minmax(0, 1fr); }
 .ui-keypad__actions .ui-btn { inline-size: 100%; }
 
 /* ---------- Filtros y periodo ---------- */

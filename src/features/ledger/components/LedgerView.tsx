@@ -43,6 +43,8 @@ export interface LedgerViewProps {
   /** Abre los filtros por uno: las cabeceras de la tabla. */
   onFilterBy?: (section: FilterSection) => void;
   emptyMessage?: string;
+  /** Aquí deja cómo empezar a elegir varios, para el ⋯ de la pantalla: en el teléfono no hay otro botón. */
+  pick: RefObject<() => void>;
 }
 
 /** Lo que necesitan la lista y la tabla. */
@@ -60,7 +62,7 @@ export interface LedgerListProps {
   onEnd: () => void;
 }
 
-export function LedgerView({ filter, filtered, onClearFilters, onAllDates, totals = true, onFilter, onFilterBy, emptyMessage }: LedgerViewProps) {
+export function LedgerView({ filter, filtered, onClearFilters, onAllDates, totals = true, onFilter, onFilterBy, emptyMessage, pick }: LedgerViewProps) {
   const t = useT();
   const ws = useWorkspaceId();
   const go = useGo();
@@ -83,6 +85,11 @@ export function LedgerView({ filter, filtered, onClearFilters, onAllDates, total
   const total = Math.max(first?.totals.count ?? 0, ids.length);
   const selection = useSelection(ids, { total, resetKey: JSON.stringify(filter) });
   useStaleMarks(selection, ids, total);
+  // En el teléfono, «Elegir» va en el ⋯ de la pantalla: aquí gastaba un renglón antes del primer movimiento.
+  const compact = useBreakpoint() === 'compact';
+  useEffect(() => {
+    pick.current = selection.start;
+  }, [pick, selection.start]);
   const marked = useMarked({ filter, items: days, selection, netMinor: first?.totals.netMinor ?? 0, onVoid: (x) => void askVoid(x) });
 
   const open = useCallback((row: { id: Id }, options?: { replace: boolean }) => go(`/e/${ws}/movimientos/${row.id}`, options), [go, ws]);
@@ -129,10 +136,10 @@ export function LedgerView({ filter, filtered, onClearFilters, onAllDates, total
   };
   return (
     <div ref={box} className="lg-view">
-      {items.length === 0 ? null : (
+      {items.length === 0 || (compact && !totals) ? null : (
         <div className="lg-over">
           {totals && first !== undefined ? <TotalsBar cash={first.cash} totals={first.totals} currency={currency} filter={filter} {...(onFilter === undefined ? {} : { onFilter })} /> : null}
-          <ListTools selection={selection} columns={wide} />
+          {compact ? null : <ListTools selection={selection} columns={wide} />}
         </div>
       )}
       {items.length === 0 ? (
