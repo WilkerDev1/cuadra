@@ -288,6 +288,7 @@ export default {
   'settings.options.tint': 'Color de {name}',
   'settings.options.renamed': 'Ahora se llama «{label}», también en lo ya anotado.',
   'settings.options.uses': '{n, plural, =0 {Sin usar} one {# movimiento} other {# movimientos}}',
+  'settings.options.usedElsewhere': 'En uso, sin movimientos',
   'settings.options.mergedInto': 'Fusionada en «{target}»',
   'settings.options.deactivate': 'Dejar de ofrecer',
   'settings.options.reactivate': 'Volver a ofrecer',

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   canDeleteField,
+  NO_USE,
   canDeleteOption,
   canReactivateOption,
   findDuplicateLabel,
@@ -28,13 +29,14 @@ describe('borrado', () => {
     expect(canDeleteField({ total: 1, active: 0, voided: 1 })).toBe(false);
     expect(canDeleteField(undefined)).toBe(false);
   });
-  it('un campo que solo usa un fijo tampoco se borra', () => {
-    expect(canDeleteField({ total: 0, active: 0, voided: 0, schedules: 1 })).toBe(false);
+  it('un campo que solo usa un fijo o una deuda tampoco se borra', () => {
+    expect(canDeleteField({ total: 0, active: 0, voided: 0, elsewhere: true })).toBe(false);
   });
   it('una opción fusionada o usada no se borra', () => {
-    expect(canDeleteOption({ mergedIntoId: null }, 0)).toBe(true);
-    expect(canDeleteOption({ mergedIntoId: null }, 3)).toBe(false);
-    expect(canDeleteOption({ mergedIntoId: 'x' }, 0)).toBe(false);
+    expect(canDeleteOption({ mergedIntoId: null }, NO_USE)).toBe(true);
+    expect(canDeleteOption({ mergedIntoId: null }, { movements: 3, elsewhere: false })).toBe(false);
+    expect(canDeleteOption({ mergedIntoId: null }, { movements: 0, elsewhere: true })).toBe(false);
+    expect(canDeleteOption({ mergedIntoId: 'x' }, NO_USE)).toBe(false);
     expect(canDeleteOption({ mergedIntoId: null }, undefined)).toBe(false);
   });
 });

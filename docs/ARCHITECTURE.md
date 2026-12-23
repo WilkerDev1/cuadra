@@ -1130,8 +1130,9 @@ export interface FieldsService {
   reorder(workspaceId: Id, ids: Id[]): Promise<void>;
   deactivate(id: Id): Promise<Mutation<Field>>;
   reactivate(id: Id): Promise<Mutation<Field>>;
-  usage(id: Id): Promise<{ total: number; active: number; voided: number }>;
-  /** Solo si usage.total === 0 (incluye anulados) → si no, 'field_in_use'. */
+  /** `elsewhere`: además lo usa algo que no es un movimiento (fijo, ficha, deuda, tope, impuesto…). */
+  usage(id: Id): Promise<{ total: number; active: number; voided: number; elsewhere?: true }>;
+  /** Solo si usage.total === 0 (incluye anulados) y nada más lo usa → si no, 'field_in_use'. */
   delete(id: Id): Promise<void>;
 
   addOption(fieldId: Id, input: { label: string; color?: string; appliesTo?: AppliesTo }): Promise<Mutation<FieldOption>>;
@@ -1142,8 +1143,8 @@ export interface FieldsService {
   deleteOption(optionId: Id): Promise<void>;          // solo nunca usada
   /** Opciones parecidas al escribir (F-35 resuelto como "punto medio"): sin tildes, distancia ≤ 2. */
   similarOptions(fieldId: Id, label: string): Promise<FieldOption[]>;
-  /** Movimientos por opción, de cualquier fecha y con los anulados; lo fusionado, en su destino. */
-  optionUses(fieldId: Id): Promise<Record<Id, number>>;
+  /** Movimientos por opción (de cualquier fecha y con los anulados; lo fusionado, en su destino) y si la usa algo más. */
+  optionUses(fieldId: Id): Promise<Record<Id, { movements: number; elsewhere: boolean }>>;
   /** F-36: pasa lo abierto al destino, desactiva el origen con merged_into_id, una acción de historial. */
   mergeOptions(sourceId: Id, targetId: Id): Promise<Mutation<{ movedCount: number; keptCount: number }>>;
 }

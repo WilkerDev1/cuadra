@@ -1,7 +1,7 @@
 // Las opciones de una lista: una sola casilla las busca y las añade; al tocar una se abre lo suyo, y del asa se ordenan.
 import { Combine, Eye, EyeOff, Plus, Trash2 } from 'lucide-react';
 import { useState, type CSSProperties, type FormEvent } from 'react';
-import type { Cuadra, Field, FieldOption, Id } from '../../../core';
+import { OPTION_USE_TABLES, type Cuadra, type Field, type FieldOption, type Id, type OptionUse } from '../../../core';
 import { useCuadra } from '../../../app/data/CuadraProvider';
 import { useWorkspaceId } from '../../../app/data/hooks';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
@@ -9,7 +9,7 @@ import { useReversible, type Undo } from '../../../app/data/useReversible';
 import { AutoText, FoldRow, SortGrip, useSortable } from '../../../app/settings';
 import { useT } from '../../../i18n';
 import { Button, ButtonGroup, FieldGroup, Input, List } from '../../../ui';
-import { APPLIES_OPTIONS, canDeleteOption, canReactivateOption, findOptions, splitActive } from '../lib/fieldRules';
+import { APPLIES_OPTIONS, canDeleteOption, canReactivateOption, findOptions, NO_USE, splitActive } from '../lib/fieldRules';
 import { tintCss } from '../lib/tint';
 import { Group } from './Group';
 import { MergeDialog } from './MergeDialog';
@@ -59,8 +59,9 @@ export function OptionsEditor({ field }: { field: Field }) {
 
   const row = (option: FieldOption, grip?: ReturnType<typeof sort.grip>) => {
     const target = option.mergedIntoId === null ? undefined : field.options.find((o) => o.id === option.mergedIntoId)?.label;
-    const n = uses?.[option.id] ?? 0;
-    const hint = [uses === undefined ? '' : t('options.uses', { n }), option.appliesTo === 'both' ? '' : t(`applies.${option.appliesTo}`)].filter((x) => x !== '').join(' · ');
+    const use = uses === undefined ? undefined : (uses[option.id] ?? NO_USE);
+    const used = use === undefined ? '' : use.movements === 0 && use.elsewhere ? t('options.usedElsewhere') : t('options.uses', { n: use.movements });
+    const hint = [used, option.appliesTo === 'both' ? '' : t(`applies.${option.appliesTo}`)].filter((x) => x !== '').join(' · ');
     if (target !== undefined) {
       return (
         <div key={option.id} role="listitem" className="ajrow set-merged">
@@ -83,7 +84,7 @@ export function OptionsEditor({ field }: { field: Field }) {
         onOpen={(on) => setOpen(on ? option.id : null)}
         {...(grip === undefined ? {} : { sort: sort.itemProps(option.id), control: <SortGrip bind={grip} /> })}
       >
-        <OptionDetail field={field} option={option} uses={uses === undefined ? undefined : n} act={act} {...(option.active && field.options.filter((o) => o.active).length > 1 ? { onMerge: () => setMerging(option) } : {})} />
+        <OptionDetail field={field} option={option} use={use} act={act} {...(option.active && field.options.filter((o) => o.active).length > 1 ? { onMerge: () => setMerging(option) } : {})} />
       </FoldRow>
     );
   };
@@ -123,17 +124,17 @@ const Dot = ({ color }: { color: string | null }) => {
   return <span className="set-dot" data-none={tint === null || undefined} aria-hidden="true" style={tint === null ? undefined : ({ '--set-tint': tint } as CSSProperties)} />;
 };
 
-/** Cuántos movimientos lleva cada opción (`fields.optionUses`). */
-function useOptionUses(field: Field): Record<Id, number> | undefined {
+/** Quién usa cada opción (`fields.optionUses`). */
+function useOptionUses(field: Field): Record<Id, OptionUse> | undefined {
   const ws = useWorkspaceId();
   return useCuadraQuery({
     key: ['fields.optionUses', ws, field.id],
-    tables: ['transactions', 'transaction_field_values', 'field_options'],
+    tables: ['transactions', ...OPTION_USE_TABLES],
     fn: (c) => c.fields.optionUses(field.id),
   }).data;
 }
 
-function OptionDetail({ field, option, uses, act, onMerge }: { field: Field; option: FieldOption; uses: number | undefined; act: Act; onMerge?: () => void }) {
+function OptionDetail({ field, option, use, act, onMerge }: { field: Field; option: FieldOption; use: OptionUse | undefined; act: Act; onMerge?: () => void }) {
   const t = useT('settings');
   const { id, label, color, appliesTo } = option;
   const save = (patch: Partial<Pick<FieldOption, 'label' | 'color' | 'appliesTo'>>, toast?: Toast) =>
@@ -193,7 +194,7 @@ function OptionDetail({ field, option, uses, act, onMerge }: { field: Field; opt
             {t(option.active ? 'options.deactivate' : 'options.reactivate')}
           </Button>
         ) : null}
-        {canDeleteOption(option, uses) ? (
+        {canDeleteOption(option, use) ? (
           <Button variant="danger" icon={Trash2} onClick={() => void remove()}>
             {t('options.delete')}
           </Button>

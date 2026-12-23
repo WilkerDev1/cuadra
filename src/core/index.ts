@@ -574,7 +574,8 @@ export { fiscalPackToSheets } from './export/fiscal';
 export type { DemoPhase, DemoProfile, DemoProfileId, DemoProgress, DemoSeedOptions, DemoSeedResult, DemoService } from './services/demo';
 export type { ForecastService, ForecastView, MonthlyOverview } from './services/forecast';
 export type { GoalDetail, GoalMoveInput, GoalPlan, GoalProposal, GoalsService, GoalState, GoalView } from './services/goals';
-export type { FieldsService, FormSchema } from './services/fields';
+export type { FieldsService, FormSchema, OptionUse } from './services/fields';
+export { OPTION_USE_TABLES } from './services/option-links';
 export type {
   Cell,
   ColumnGuess,

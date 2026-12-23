@@ -371,11 +371,11 @@ describe('opciones', () => {
     await use(luz, { date: '2099-01-01' });
     await use(agua);
 
-    expect(await t.cuadra.fields.optionUses(field.id)).toEqual({ [luz]: 3, [agua]: 1 });
+    expect(await t.cuadra.fields.optionUses(field.id)).toEqual({ [luz]: { movements: 3, elsewhere: false }, [agua]: { movements: 1, elsewhere: false } });
     // Lo de un periodo cerrado conserva su valor, pero ya cuenta por el destino.
     await t.cuadra.closings.close(ws.id, { throughDate: '2025-12-31' });
     await t.cuadra.fields.mergeOptions(luz, agua);
-    expect(await t.cuadra.fields.optionUses(field.id)).toEqual({ [agua]: 4 });
+    expect(await t.cuadra.fields.optionUses(field.id)).toEqual({ [agua]: { movements: 4, elsewhere: true } });
   });
 
   it('filtro sí/no "No" incluye los movimientos sin valor (F-65)', async () => {

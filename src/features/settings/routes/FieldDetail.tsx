@@ -2,7 +2,7 @@
 import { SquarePen, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { useParams } from 'react-router';
-import type { Field, FieldRole } from '../../../core';
+import { OPTION_USE_TABLES, type Field, type FieldRole } from '../../../core';
 import { useCuadra } from '../../../app/data/CuadraProvider';
 import { useFields, useWorkspaceId } from '../../../app/data/hooks';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
@@ -42,7 +42,7 @@ function FieldEditor({ field, fields, back }: { field: Field; fields: Field[]; b
   const [required] = useSpaceSetting(field.workspaceId, 'capture.required');
   const usage = useCuadraQuery({
     key: ['fields.usage', field.workspaceId, field.id],
-    tables: ['fields', 'transactions', 'transaction_field_values', 'schedules'],
+    tables: ['fields', 'transactions', ...OPTION_USE_TABLES],
     fn: (c) => c.fields.usage(field.id),
   }).data;
   const roles = rolesFor(field, fields);
@@ -65,7 +65,7 @@ function FieldEditor({ field, fields, back }: { field: Field; fields: Field[]; b
   };
 
   return (
-    <SettingsPage section="fields" title={field.label} back={back} meta={[t(`type.${field.type}`), ...(usage === undefined ? [] : [t('field.usage', { n: usage.total })])].join(' · ')}>
+    <SettingsPage section="fields" title={field.label} back={back} meta={[t(`type.${field.type}`), ...(usage === undefined ? [] : [usage.total === 0 && usage.elsewhere === true ? t('options.usedElsewhere') : t('field.usage', { n: usage.total })])].join(' · ')}>
       {field.type === 'list' ? <OptionsEditor field={field} /> : null}
 
       <SettingGroup title={t('field.rules')}>

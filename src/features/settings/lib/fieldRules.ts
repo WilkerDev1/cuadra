@@ -1,6 +1,6 @@
 // Reglas puras de la pantalla de campos: qué se ofrece y cuándo, sin tocar datos.
 import { normalizeSearch } from '../../../core';
-import type { AppliesTo, Field, FieldOption, FieldRole, FieldType } from '../../../core';
+import type { AppliesTo, Field, FieldOption, FieldRole, FieldType, OptionUse } from '../../../core';
 
 export const FIELD_TYPES: readonly FieldType[] = ['text', 'number', 'date', 'list', 'bool'];
 export const APPLIES_OPTIONS: readonly AppliesTo[] = ['both', 'in', 'out'];
@@ -33,17 +33,20 @@ export interface FieldUsage {
   total: number;
   active: number;
   voided: number;
-  schedules?: number;
+  elsewhere?: boolean;
 }
 
-/** Solo se borra lo que nunca se usó: ni en un anulado ni en un fijo. */
+/** Solo se borra lo que nunca se usó: ni en un anulado, ni en un fijo, ni en una deuda. */
 export function canDeleteField(usage: FieldUsage | undefined): boolean {
-  return usage !== undefined && usage.total === 0 && (usage.schedules ?? 0) === 0;
+  return usage !== undefined && usage.total === 0 && usage.elsewhere !== true;
 }
 
-/** Una opción se borra solo si nunca se usó y no es resto de una fusión. */
-export function canDeleteOption(option: Pick<FieldOption, 'mergedIntoId'>, uses: number | undefined): boolean {
-  return uses === 0 && option.mergedIntoId === null;
+/** Lo que no sale en la cuenta no lo usa nadie. */
+export const NO_USE: OptionUse = { movements: 0, elsewhere: false };
+
+/** Una opción se borra solo si nadie la usa y no es resto de una fusión. */
+export function canDeleteOption(option: Pick<FieldOption, 'mergedIntoId'>, use: OptionUse | undefined): boolean {
+  return use !== undefined && use.movements === 0 && !use.elsewhere && option.mergedIntoId === null;
 }
 
 /** Lo fusionado no vuelve: sus movimientos ya son de la otra opción. */
