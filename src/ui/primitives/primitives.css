@@ -630,6 +630,7 @@ button.ui-chip:active:not(:disabled) { border-radius: var(--shape-xs); }
   margin: 0 auto; padding: 0; border: 0; background: transparent;
   inline-size: calc(100% - 2 * var(--gutter)); max-inline-size: var(--toast-max-w);
   overflow: visible;
+  view-transition-name: ui-toasts; /* Si lo de detrás cambia de sitio, el aviso sigue encima. */
 }
 .ui-toasts__list { display: flex; flex-direction: column; gap: var(--s-2); margin: 0; }
 .ui-toast {
@@ -749,7 +750,7 @@ button.ui-chip:active:not(:disabled) { border-radius: var(--shape-xs); }
 @container (width < 15rem) {
   .ui-row__main { flex-wrap: wrap; row-gap: 0; }
   .ui-row__text { flex: 1 1 0; }
-  .ui-row__title, .ui-row__meta { white-space: normal; overflow-wrap: anywhere; }
+  .ui-row__title, .ui-row__meta { white-space: normal; overflow-wrap: anywhere; hyphens: auto; }
   .ui-row__trail { order: 1; flex: 1 0 100%; align-items: flex-start; }
   .ui-row__main:has(> .ui-row__extra) { grid-template-columns: auto minmax(0, 1fr); }
   .ui-row__lead { align-self: start; }

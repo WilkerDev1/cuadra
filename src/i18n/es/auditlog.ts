@@ -240,6 +240,5 @@ export default {
   'auditlog.problem.statement_changed': 'Una conciliación terminada ya no dice lo que decía cuando se terminó.',
 
   // Exportación
-  'auditlog.exporting': 'Preparando…',
   'auditlog.export.amount': 'Monto',
 } as const;
