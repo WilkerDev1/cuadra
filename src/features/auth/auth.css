@@ -159,7 +159,7 @@
   font-weight: var(--w-strong);
 }
 
-@container page (width >= 600px) {
+@container page (width >= 37.5rem) {
   .auth-lock {
     --auth-col-date: 6rem;
     --auth-col-num: 7rem;
@@ -171,7 +171,7 @@
 }
 
 /* Escritorio: el sello a la izquierda, a lo grande; la hoja con el formulario a la derecha */
-@container page (width >= 1024px) {
+@container page (width >= 64rem) {
   .auth-lock__inner {
     inline-size: min(100%, var(--content-max));
     grid-template-columns: minmax(0, 1fr) 26rem;
@@ -295,7 +295,7 @@
   flex-basis: 100%;
   padding-inline-start: calc(var(--icon-row) + var(--s-3));
 }
-@container page (width >= 600px) {
+@container page (width >= 37.5rem) {
   .auth-sec__status-meta {
     flex-basis: auto;
     padding-inline-start: 0;
@@ -337,7 +337,7 @@
   margin-block-start: 0.125rem;
 }
 
-@container page (width >= 1024px) {
+@container page (width >= 64rem) {
   .auth-sec__grid {
     grid-template-columns: minmax(0, 38rem) minmax(16rem, 22rem);
     column-gap: var(--s-12);

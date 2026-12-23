@@ -111,7 +111,7 @@
   .book[data-open] .book__cover { transform: none; }
 }
 
-@container page (width >= 900px) {
+@container page (width >= 56.25rem) {
   .start { --gutter: var(--s-10); grid-template: minmax(0, 1fr) / minmax(0, 1fr) minmax(0, 1fr); block-size: 100dvh; min-block-size: 40rem; }
   .start__panel { grid-area: 1 / 1; border-radius: 0 var(--shape-xxl) var(--shape-xxl) 0; padding-block-start: 5rem; overflow-y: auto; }
   .start__stage { grid-area: 1 / 2; display: grid; place-items: center; padding: var(--s-10) 10rem var(--s-10) var(--s-10); }

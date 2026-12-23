@@ -52,7 +52,7 @@ function Groups({ range, limit, showEmpty = false }: { range: Range; limit?: num
               title={groupName(t, g)}
               meta={[t('insights.small.count', { n: g.count }), ...(g.trend === null || g.trend.direction === 'same' ? [] : [t(`insights.small.${g.trend.direction}`)])].join(' · ')}
               trailing={<AmountText minor={g.totalMinor} currency={currency} neutral />}
-              trailingMeta={t('insights.small.yearly', { amount: money(g.yearlyMinor) })}
+              {...(g.yearlyMinor === null ? {} : { trailingMeta: t('insights.small.yearly', { amount: money(g.yearlyMinor, { whole: true }) }) })}
               href={hrefOf(open(g))}
               onOpen={() => go(open(g))}
             />

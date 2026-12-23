@@ -34,7 +34,6 @@ export default {
   'sans.toast.closed': '{name}: cerrado',
   'sans.toast.reopened': '{name}: abierto otra vez',
   'sans.toast.created': '{name} ya está anotado',
-  'sans.undoReason': 'Deshecho al momento',
   'sans.fact.put': 'Has puesto',
   'sans.fact.toPut': 'Te falta poner',
   'sans.fact.received': 'Has cobrado',
@@ -59,6 +58,7 @@ export default {
   'sans.round.takes': 'Cobra {name}',
   'sans.round.prior': 'Esta ronda ya había pasado cuando empezaste a llevarlo aquí.',
   'sans.round.who': 'Quién puso',
+  'sans.round.yours': 'Se marca al poner tu cuota',
 
   'sans.close.title': '¿Cerrar «{name}» con dinero pendiente?',
   'sans.close.owed': 'Te deben {amount}. Se anotan como gasto, porque ya no los vas a cobrar.',

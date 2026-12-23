@@ -12,7 +12,7 @@
 
 /* ---------- Dos partes: la lista y, al lado, lo que la explica ---------- */
 .up-two { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--section-gap); align-items: start; }
-@container page (width >= 1024px) {
+@container page (width >= 64rem) {
   .up-two:has(> :nth-child(2)) { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: var(--s-8); }
   .up-side { position: sticky; inset-block-start: calc(var(--sticky-top, 0px) + var(--s-4)); }
 }

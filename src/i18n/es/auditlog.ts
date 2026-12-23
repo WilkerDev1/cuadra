@@ -55,6 +55,7 @@ export default {
   'auditlog.action.backup_restore': 'Respaldo restaurado',
   'auditlog.action.workspace_import': 'Espacio importado',
   'auditlog.action.post': 'Fijo registrado',
+  'auditlog.action.post_san': 'San',
   'auditlog.action.skip': 'Fecha omitida',
   'auditlog.action.pause': 'Pausado',
   'auditlog.action.resume': 'Reanudado',

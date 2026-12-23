@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode, type RefObject } from 'react';
 import type { Currency, IsoDate, Minor } from '../../core/types';
 import { useT } from '../../i18n';
-import { formatDate, getLocale } from '../../i18n/format';
+import { formatDayMonth, getLocale } from '../../i18n/format';
 import { cx } from '../lib';
 import { AmountText } from '../domain/AmountText';
 import { useAmountString } from '../domain/hidden';
@@ -165,7 +165,7 @@ export function Ladder({ title, days, openingMinor, currency, height = 160, form
   const [wrapRef, width] = useWidth<HTMLDivElement>(600);
   const series = useMemo(() => ladderSeries(days, openingMinor), [days, openingMinor]);
   const [sel, setSel] = useState<number | null>(null);
-  const fmtDay = formatDay ?? ((iso: IsoDate) => formatDate(iso).replace(/ \d{4}$/, ''));
+  const fmtDay = formatDay ?? ((iso: IsoDate) => formatDayMonth(iso));
   const n = Math.max(1, series.length);
   const padTop = 8;
   const mid = height / 2;

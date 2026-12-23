@@ -5,7 +5,7 @@ import type { HomeCardProps } from '../../../app/registry/types';
 import { useHomeCards } from '../../../app/registry/hooks';
 import type { DashboardData, DateRange } from '../../../core';
 import { useT } from '../../../i18n';
-import { formatDate } from '../../../i18n/format';
+import { formatDayMonth } from '../../../i18n/format';
 import { AmountText, InfoTip, MoneyNotes, Sparkline } from '../../../ui';
 import { BalanceChart } from '../components/BalanceChart';
 import { PaydaySlab, usePayday } from '../components/Payday';
@@ -39,7 +39,7 @@ function Narrow({ d }: { d: DashboardData }) {
           <Sparkline values={trend} label={t('home.balance.trend', { period: d.period.label.replace(/ \d{4}$/, '') })} width={width} height={48} onForest />
         </div>
       ) : null}
-      <p className="home-mslab__meta">{t('home.balance.accounts', { n: d.accounts.length, date: formatDate(d.today).replace(/ \d{4}$/, '') })}</p>
+      <p className="home-mslab__meta">{t('home.balance.accounts', { n: d.accounts.length, date: formatDayMonth(d.today) })}</p>
     </section>
   );
 }

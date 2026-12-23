@@ -42,7 +42,7 @@ export function Component() {
       <header className="hormiga__sum">
         <AmountText minor={group.totalMinor} currency={currency} size="l" neutral />
         <p className="t-body">{t('insights.small.times', { count: t('insights.small.count', { n: group.count }), amount: money(group.averageMinor) })}</p>
-        <p className="t-body-sm">{t('insights.small.yearly', { amount: money(group.yearlyMinor) })}</p>
+        {group.yearlyMinor === null ? null : <p className="t-body-sm">{t('insights.small.yearly', { amount: money(group.yearlyMinor, { whole: true }) })}</p>}
       </header>
       <List label={title ?? ''}>
         {group.movements.map((m) => (

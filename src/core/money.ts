@@ -21,6 +21,7 @@ export interface MoneyFormatOptions {
   /** 'always' muestra "+" en positivos (el cero va sin signo). */
   sign?: 'auto' | 'always' | 'never';
   compact?: boolean; // "RD$12.5 mil" para tarjetas
+  whole?: boolean; // sin decimales, para estimaciones: "RD$50,000"
 }
 
 // ── Separadores del locale ───────────────────────────────────────────────────────────
@@ -261,7 +262,7 @@ function formatter(opts: MoneyFormatOptions): Intl.NumberFormat {
   const display = opts.display ?? 'symbol';
   const sign = opts.sign ?? 'auto';
   const compact = opts.compact === true;
-  const digits = opts.currency.minorDigits;
+  const digits = opts.whole === true ? 0 : opts.currency.minorDigits;
   const key = [opts.locale, opts.currency.code, digits, display, sign, compact].join('|');
   let hit = formatCache.get(key);
   if (hit === undefined) {

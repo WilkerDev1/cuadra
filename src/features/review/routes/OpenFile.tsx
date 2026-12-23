@@ -134,7 +134,7 @@ export function Component() {
 
   return (
     <div className="rev rev--root" onDragOver={(e) => e.dataTransfer.types.includes('Files') && e.preventDefault()} onDrop={drop}>
-      <input ref={picker} type="file" accept={BACKUP_ACCEPT} className="visually-hidden" tabIndex={-1} aria-label={t('review.open.pick')} onChange={(e: ChangeEvent<HTMLInputElement>) => void take(e.target.files?.[0])} />
+      <input ref={picker} type="file" accept={BACKUP_ACCEPT} className="visually-hidden" tabIndex={-1} aria-hidden="true" onChange={(e: ChangeEvent<HTMLInputElement>) => void take(e.target.files?.[0])} />
       {view.kind === 'review' ? (
         <ReviewAccept
           preview={view.preview}

@@ -6,8 +6,8 @@ import { useSheet } from '../../../app/registry/sheet';
 import { useToday } from '../../../app/state/day';
 import { MAX_SAN_NUMBERS, sanPot, sanTurns, type CreateSanInput } from '../../../core';
 import { useT } from '../../../i18n';
+import { formatShortDate } from '../../../i18n/format';
 import { Banner, Button, ButtonGroup, Chip, Combobox, DateField, Field, Input, Select, Switch, SheetSave } from '../../../ui';
-import { shortDate } from '../components/parts';
 import { passedRounds, ruleOf, type SanEvery } from '../logic';
 import '../sans.css';
 
@@ -117,7 +117,7 @@ export function Component() {
           />
         </Field>
       )}
-      {pot === null ? null : <p className="san-total t-title">{first === undefined ? t('sans.form.totalOnly', { amount: money(pot) }) : t('sans.form.total', { amount: money(pot), date: shortDate(first.date, today) })}</p>}
+      {pot === null ? null : <p className="san-total t-title">{first === undefined ? t('sans.form.totalOnly', { amount: money(pot) }) : t('sans.form.total', { amount: money(pot), date: formatShortDate(first.date, today) })}</p>}
       <SheetSave>
         <Button type="submit" variant="primary" size="lg" fullWidth loading={create.isPending}>
           {t('sans.form.save')}

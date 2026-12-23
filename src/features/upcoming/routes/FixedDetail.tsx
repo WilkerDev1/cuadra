@@ -6,6 +6,7 @@ import { useAccounts, useCurrency, useFields, useMoneyFormat, useWorkspaceId } f
 import { useCuadra } from '../../../app/data/CuadraProvider';
 import { EditableField } from '../../../app/data/EditableField';
 import { queryDefs } from '../../../app/data/queryDefs';
+import { useAsked } from '../../../app/data/useAsked';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { useReversible } from '../../../app/data/useReversible';
@@ -133,6 +134,8 @@ function Facts({ s, sub }: { s: ScheduleDetail; sub: SubscriptionView | undefine
     successToast: (_, on) => (on === null ? 'upcoming.toast.trialOff' : { key: 'upcoming.toast.trialOn', params: { date: words.long(on) } }),
     undo: (c) => c.subscriptions.setTrial(s.id, sub?.trial?.endsOn ?? null),
   });
+  const reread = useCuadraQuery(queryDefs.subscriptions(ws)).refetch;
+  const onTrial = useAsked((_: 'trial', on: boolean) => trial.mutateAsync(on ? (sub?.next?.date ?? today) : null), reread);
   const over = s.status === 'ended' || s.status === 'finished';
   const account = (id: Id | null, key: string): DetailRow[] => {
     const a = accounts?.find((x) => x.id === id);
@@ -173,8 +176,8 @@ function Facts({ s, sub }: { s: ScheduleDetail; sub: SubscriptionView | undefine
       {sub === undefined || over ? null : (
         <Switch
           label={sub.status === 'trial' && sub.trial !== null ? t('upcoming.trial.until', { date: words.long(sub.trial.endsOn) }) : t('upcoming.trial.set')}
-          checked={sub.status === 'trial'}
-          onChange={(on) => trial.mutate(on ? (sub.next?.date ?? today) : null)}
+          checked={onTrial.shown('trial', sub.status === 'trial')}
+          onChange={(on) => void onTrial.ask('trial', on)}
         />
       )}
       {sub === undefined || sub.chargedAfter.length === 0 ? null : (

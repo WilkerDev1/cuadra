@@ -4,8 +4,8 @@ import { queryDefs } from '../../../app/data/queryDefs';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { useToday } from '../../../app/state/day';
 import { useT } from '../../../i18n';
+import { formatShortDate } from '../../../i18n/format';
 import { AmountText, Banner, List, ListItem, Skeleton, Total } from '../../../ui';
-import { shortDate } from '../components/Payday';
 import '../home.css';
 
 export function Component() {
@@ -17,7 +17,7 @@ export function Component() {
   const p = q.data;
   if (p.next === null || p.leftMinor === null) return <Banner tone="info">{t('home.payday.none')}</Banner>;
   const row = (i: (typeof p.outs)[number]) => (
-    <ListItem key={i.key} title={i.description} meta={shortDate(i.date, today)} trailing={<AmountText minor={i.amountMinor} currency={currency} neutral />} />
+    <ListItem key={i.key} title={i.description} meta={formatShortDate(i.date, today)} trailing={<AmountText minor={i.amountMinor} currency={currency} neutral />} />
   );
   return (
     <div className="payday">
