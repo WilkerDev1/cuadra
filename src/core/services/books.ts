@@ -3,13 +3,13 @@
 // core/books/rules.ts y el SQL en core/books/facts.ts; este archivo valida, escribe y arma los documentos.
 import { addDays, addMonths, isIsoDate, monthKey, monthRange } from '../dates';
 import { CLASS_DIGIT, DEFAULT_PREFIX, isEngineKey, isLedgerCode, nextCode } from '../books/catalog';
-import { canonicalCategory, isArchivable, type BookAccount, type Chart } from '../books/chart';
+import { canonicalCategory, isArchivable, type BookAccount, type Chart, type LinkedRef } from '../books/chart';
 import { checkBooks } from '../books/check';
 import { loadBooks, type Books } from '../books/context';
 import { FIRST_DAY, readCells, readJournal, type HeadType, type JournalRow, type Place } from '../books/facts';
 import { fiscalYearOf, lastYearRange, type FiscalYear } from '../books/fiscal';
 import { readEntries, readLedgerLines, type RawLedgerLine } from '../books/lines';
-import { accountRecord, storeCatalog, writeLinks, type Changes } from '../books/start';
+import { accountRecord, changeLink, storeCatalog, type Changes } from '../books/start';
 import { balanceSheet, cashAccountIds, cashFlow, cashPostings, incomeStatement, isDebitNature, refOf, trialBalance, type BalancePoint, type CashPeriod } from '../books/statements';
 import { addPosting, netOf, slotsFor, sumBook, type AccountSum, type Sums } from '../books/sums';
 import type {
@@ -228,12 +228,25 @@ export function createBooksService(deps: CoreDeps): BooksService {
   // ── Enlaces ──
 
   const LINK_KINDS = { account: 'money', option_in: 'option', option_out: 'option', tax_in: 'tax', tax_out: 'tax' } as const;
+  const linkRef = (source: LinkSource, id: Id): LinkedRef => {
+    const to = LINK_KINDS[source];
+    return to === 'money' ? { to, id } : { to, id, direction: source.endsWith('_in') ? 'in' : 'out' };
+  };
+  /** El primer día que admite cambios, si algo está cerrado. */
+  const openFrom = async (tx: SqlExecutor, workspaceId: Id): Promise<IsoDate | null> => {
+    const closed = await closedThrough(tx, workspaceId);
+    return closed === null ? null : addDays(closed, 1);
+  };
+  /** Los enlaces se enseñan como están para lo que se anote ahora: hoy o, si se cerró más allá, el primer día abierto. */
+  const linkDate = (open: IsoDate | null): IsoDate => {
+    const today = deps.clock.today();
+    return open !== null && open > today ? open : today;
+  };
   function viewLink(chart: Chart, source: LinkSource, sourceId: Id, date: IsoDate): LinkView {
-    const direction = source.endsWith('_in') ? 'in' : 'out';
     const kind = LINK_KINDS[source];
-    const { account, how } = chart.linkOf(kind === 'money' ? { to: 'money', id: sourceId } : { to: kind, id: sourceId, direction }, date);
+    const { account, how, since } = chart.linkOf(linkRef(source, sourceId), date);
     const label = kind === 'money' ? chart.money.get(sourceId)!.name : kind === 'tax' ? chart.taxes.get(sourceId)!.name : chart.categories.get(sourceId)!.label;
-    return { source, sourceId, label, active: kind !== 'option' || chart.categories.get(sourceId)!.active, target: refOf(account), how };
+    return { source, sourceId, label, active: kind !== 'option' || chart.categories.get(sourceId)!.active, target: refOf(account), how, since };
   }
 
   // ── Asientos ──
@@ -338,13 +351,13 @@ export function createBooksService(deps: CoreDeps): BooksService {
       }),
 
     links: (workspaceId) =>
-      read(workspaceId, async (_tx, { chart }) => {
-        const today = deps.clock.today();
+      read(workspaceId, async (tx, { chart }) => {
+        const date = linkDate(await openFrom(tx, workspaceId));
         const sides = (appliesTo: 'both' | 'in' | 'out') => (appliesTo === 'both' ? (['in', 'out'] as const) : [appliesTo]);
         return [
-          ...[...chart.money.keys()].map((id) => viewLink(chart, 'account', id, today)),
-          ...[...chart.categories.values()].filter((c) => c.mergedIntoId === null).flatMap((c) => sides(c.appliesTo).map((d) => viewLink(chart, `option_${d}`, c.id, today))),
-          ...[...chart.taxes.keys()].flatMap((id) => sides('both').map((d) => viewLink(chart, `tax_${d}`, id, today))),
+          ...[...chart.money.keys()].map((id) => viewLink(chart, 'account', id, date)),
+          ...[...chart.categories.values()].filter((c) => c.mergedIntoId === null).flatMap((c) => sides(c.appliesTo).map((d) => viewLink(chart, `option_${d}`, c.id, date))),
+          ...[...chart.taxes.keys()].flatMap((id) => sides('both').map((d) => viewLink(chart, `tax_${d}`, id, date))),
         ];
       }),
 
@@ -355,8 +368,9 @@ export function createBooksService(deps: CoreDeps): BooksService {
         const sourceId = kind === 'option' ? canonicalCategory(chart.categories, given) : given;
         const known = kind === 'money' ? chart.money : kind === 'tax' ? chart.taxes : chart.categories;
         if (!known.has(sourceId)) throw new DomainError('not_found', { entity: kind === 'money' ? 'account' : kind === 'tax' ? 'tax' : 'category', id: sourceId });
-        const today = ctx.clock.today();
-        const before = viewLink(chart, source, sourceId, today);
+        const open = await openFrom(ctx.tx, workspaceId);
+        const date = linkDate(open);
+        const before = viewLink(chart, source, sourceId, date);
         if (ledgerAccountId === null ? before.how !== 'explicit' : before.how === 'explicit' && before.target.accountId === ledgerAccountId) return before;
         if (ledgerAccountId !== null) {
           const target = requireAccount(chart, ledgerAccountId);
@@ -372,10 +386,11 @@ export function createBooksService(deps: CoreDeps): BooksService {
           } else if (target.moneyAccountIds.length > 0) throw new DomainError('ledger_account_locked', { ledgerAccountId });
         }
         const changes = await store();
-        await writeLinks(ctx, workspaceId, [[source, sourceId, ledgerAccountId]]);
-        const after = viewLink((await loadBooks(ctx.tx, workspaceId)).chart, source, sourceId, today);
+        await changeLink(ctx, chart, source, linkRef(source, sourceId), ledgerAccountId, open);
+        const after = viewLink((await loadBooks(ctx.tx, workspaceId)).chart, source, sourceId, date);
         await recordConfig(ctx, workspaceId, after.target.accountId, 'audit.books.link', { label: after.label, code: after.target.code, name: after.target.name }, [
-          { entityId: sourceId, path: `link:${source}`, old: before.how === 'explicit' ? before.target.accountId : null, new: ledgerAccountId }, ...changes,
+          { entityId: sourceId, path: `link:${source}`, old: before.how === 'explicit' ? before.target.accountId : null, new: ledgerAccountId },
+          ...(after.since === null ? [] : [{ entityId: sourceId, path: `link:${source}:from`, new: after.since }]), ...changes,
         ]);
         return after;
       }),

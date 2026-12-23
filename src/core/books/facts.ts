@@ -24,13 +24,16 @@ export interface Scope {
 
 export const FIRST_DAY: IsoDate = '0000-00-00';
 
-/** Los enlaces del espacio. ÚNICA lectura de ledger_links: cuando la tabla tenga `from_date`, se pone aquí en vez de NULL. */
+/** `from_date` de lo que vale desde siempre, como lo guarda la base (005). */
+export const ALWAYS: IsoDate = '1000-01-01';
+
+/** Los enlaces del espacio, del más viejo al más nuevo. ÚNICA lectura de ledger_links. */
 export async function readLinks(tx: SqlExecutor, workspaceId: Id): Promise<LedgerLink[]> {
-  const rows = await tx.all<{ source: string; source_id: string; ledger_account_id: string; from_date: string | null }>(
-    'SELECT source, source_id, ledger_account_id, NULL AS from_date FROM ledger_links WHERE workspace_id = ? ORDER BY source, source_id',
+  const rows = await tx.all<{ source: string; source_id: string; ledger_account_id: string; from_date: string }>(
+    'SELECT source, source_id, ledger_account_id, from_date FROM ledger_links WHERE workspace_id = ? ORDER BY source, source_id, from_date',
     [workspaceId],
   );
-  return rows.map((r) => ({ source: r.source as LinkSource, sourceId: r.source_id, ledgerAccountId: r.ledger_account_id, fromDate: r.from_date }));
+  return rows.map((r) => ({ source: r.source as LinkSource, sourceId: r.source_id, ledgerAccountId: r.ledger_account_id, fromDate: r.from_date <= ALWAYS ? null : r.from_date }));
 }
 
 // ── Fragmentos ───────────────────────────────────────────────────────────────────────
@@ -58,7 +61,14 @@ const taxSql = (s: Scope, kind: TaxKind): string =>
 const LOAN = "EXISTS (SELECT 1 FROM debt_entries c WHERE c.debt_id = d.id AND c.kind = 'charge' AND c.voided_at IS NULL AND c.transaction_id IS NOT NULL)";
 const OTHER_ACCOUNT = "CASE WHEN t.kind = 'transfer' THEN (SELECT o.account_id FROM transactions o WHERE o.transfer_group_id = t.transfer_group_id AND o.id <> t.id) END";
 const INVOICE = "LEFT JOIN invoices i ON i.debt_entry_id = e.id AND i.status = 'issued'";
-const INVOICE_TAX = 'COALESCE((SELECT SUM(l.tax_minor) FROM invoice_lines l WHERE l.invoice_id = i.id), 0)';
+// Los impuestos de un cargo: si salió de una factura, los de sus líneas (siempre se suman al total, como el ITBIS); si
+// no, los anotados en el cargo. Nunca los dos.
+const entryTaxSql = (s: Scope, kind: TaxKind): string => {
+  if (!s.hasTaxes) return '0';
+  const own = `COALESCE((SELECT SUM(x.amount_minor) FROM debt_entry_taxes x JOIN taxes k ON k.id = x.tax_id WHERE x.debt_entry_id = e.id AND k.kind = '${kind}'), 0)`;
+  const invoiced = kind === 'vat' ? 'COALESCE((SELECT SUM(l.tax_minor) FROM invoice_lines l WHERE l.invoice_id = i.id), 0)' : '0';
+  return `CASE WHEN i.id IS NULL THEN ${own} ELSE ${invoiced} END`;
+};
 
 const scopeParams = (s: Scope): Record<string, SqlValue> => ({
   ws: s.workspaceId,
@@ -124,11 +134,10 @@ export interface TaxCell extends Cell {
   tax: TaxFact;
 }
 export interface DebtCell extends Cell, DebtFact {}
-export interface InvoiceTaxCell extends Cell {
+export interface DebtTaxCell extends Cell {
   side: DebtSide;
   kind: DebtEntryKind;
-  taxId: Id;
-  amountMinor: Minor;
+  tax: TaxFact;
 }
 export interface JournalCell extends Cell {
   ledgerAccountId: Id;
@@ -139,7 +148,7 @@ export interface Cells {
   movements: MovementCell[];
   taxes: TaxCell[];
   debts: DebtCell[];
-  invoiceTaxes: InvoiceTaxCell[];
+  debtTaxes: DebtTaxCell[];
   journal: JournalCell[];
 }
 
@@ -193,19 +202,26 @@ export async function readCells(tx: SqlExecutor, s: Scope, range: CellRange, opt
   const debts = !plainDebts
     ? []
     : await all<Record<string, SqlValue>>(
-        `SELECT m.slot, m.side, m.kind, m.category, SIGN(m.a - m.x) AS sign, COUNT(*) AS n, SUM(m.a) AS a, SUM(m.x) AS x FROM (
+        `SELECT m.slot, m.side, m.kind, m.category, SIGN(m.a + m.w - m.v) AS sign, COUNT(*) AS n, SUM(m.a) AS a, SUM(m.v) AS v, SUM(m.w) AS w FROM (
            SELECT ${slotSql('e.date', range.cuts)} AS slot, d.side, e.kind, COALESCE(i.category_option_id, e.category_option_id) AS category,
-             e.amount_minor AS a, ${INVOICE_TAX} AS x
+             e.amount_minor AS a, ${entryTaxSql(s, 'vat')} AS v, ${entryTaxSql(s, 'withholding')} AS w
            FROM debts d CROSS JOIN debt_entries e ON e.debt_id = d.id ${INVOICE} WHERE ${PLAIN}
          ) m GROUP BY 1, 2, 3, 4, 5`,
       );
-  const invoiceTaxes = !plainDebts || !s.hasTaxes
+  const debtTaxes = !plainDebts || !s.hasTaxes
     ? []
     : await all<Record<string, SqlValue>>(
-        `SELECT ${slotSql('e.date', range.cuts)} AS slot, d.side, e.kind, l.tax_id, COUNT(*) AS n, SUM(l.tax_minor) AS a
-         FROM debts d CROSS JOIN debt_entries e ON e.debt_id = d.id
-           JOIN invoices i ON i.debt_entry_id = e.id AND i.status = 'issued' JOIN invoice_lines l ON l.invoice_id = i.id
-         WHERE ${PLAIN} AND l.tax_minor > 0 GROUP BY 1, 2, 3, 4`,
+        `SELECT m.slot, m.side, m.kind, m.tax_id, m.tax_kind, COUNT(*) AS n, SUM(m.a) AS a FROM (
+           SELECT ${slotSql('e.date', range.cuts)} AS slot, d.side, e.kind, l.tax_id, 'vat' AS tax_kind, l.tax_minor AS a
+           FROM debts d CROSS JOIN debt_entries e ON e.debt_id = d.id
+             JOIN invoices i ON i.debt_entry_id = e.id AND i.status = 'issued' JOIN invoice_lines l ON l.invoice_id = i.id
+           WHERE ${PLAIN} AND l.tax_minor > 0
+           UNION ALL
+           SELECT ${slotSql('e.date', range.cuts)}, d.side, e.kind, x.tax_id, k.kind, x.amount_minor
+           FROM debts d CROSS JOIN debt_entries e ON e.debt_id = d.id ${INVOICE}
+             JOIN debt_entry_taxes x ON x.debt_entry_id = e.id JOIN taxes k ON k.id = x.tax_id
+           WHERE ${PLAIN} AND i.id IS NULL
+         ) m GROUP BY 1, 2, 3, 4, 5`,
       );
   const journal = opts.flows
     ? []
@@ -228,10 +244,11 @@ export async function readCells(tx: SqlExecutor, s: Scope, range: CellRange, opt
     })),
     debts: debts.map((r) => ({
       slot: n(r['slot']), count: n(r['n']), side: r['side'] as DebtSide, kind: r['kind'] as DebtEntryKind, categoryId: r['category'] as Id | null,
-      amountMinor: minorOf(r['a']), taxMinor: minorOf(r['x']),
+      amountMinor: minorOf(r['a']), vatMinor: minorOf(r['v']), withheldMinor: minorOf(r['w']),
     })),
-    invoiceTaxes: invoiceTaxes.map((r) => ({
-      slot: n(r['slot']), count: n(r['n']), side: r['side'] as DebtSide, kind: r['kind'] as DebtEntryKind, taxId: r['tax_id'] as Id, amountMinor: minorOf(r['a']),
+    debtTaxes: debtTaxes.map((r) => ({
+      slot: n(r['slot']), count: n(r['n']), side: r['side'] as DebtSide, kind: r['kind'] as DebtEntryKind,
+      tax: { taxId: r['tax_id'] as Id, kind: r['tax_kind'] as TaxKind, amountMinor: minorOf(r['a']) },
     })),
     journal: journal.map((r) => ({
       slot: n(r['slot']), count: n(r['n']), ledgerAccountId: r['ledger_account_id'] as Id, debitMinor: minorOf(r['debit']), creditMinor: minorOf(r['credit']),
@@ -389,7 +406,7 @@ export interface DebtRow extends DebtFact {
   name: string;
   note: string;
   invoice: { id: Id; number: number } | null;
-  taxes: Array<Pick<TaxFact, 'taxId' | 'amountMinor'>>;
+  taxes: TaxFact[];
 }
 
 /** Líneas de deuda sin movimiento, por id. */
@@ -397,17 +414,22 @@ export async function readDebtLines(tx: SqlExecutor, ids: readonly Id[]): Promis
   if (ids.length === 0) return [];
   const rows = await tx.all<Record<string, SqlValue>>(
     `SELECT e.id, e.debt_id, d.name, e.note, d.side, e.kind, e.amount_minor, COALESCE(i.category_option_id, e.category_option_id) AS category, i.id AS invoice_id, i.number,
-       (SELECT json_group_array(json_array(l.tax_id, l.tax_minor)) FROM invoice_lines l WHERE l.invoice_id = i.id AND l.tax_minor > 0) AS taxes
+       CASE WHEN i.id IS NULL
+         THEN (SELECT json_group_array(json_array(x.tax_id, k.kind, x.amount_minor)) FROM debt_entry_taxes x JOIN taxes k ON k.id = x.tax_id WHERE x.debt_entry_id = e.id)
+         ELSE (SELECT json_group_array(json_array(l.tax_id, 'vat', l.tax_minor)) FROM invoice_lines l WHERE l.invoice_id = i.id AND l.tax_minor > 0) END AS taxes
      FROM debt_entries e JOIN debts d ON d.id = e.debt_id ${INVOICE} WHERE e.id IN (SELECT value FROM json_each(?))`,
     [JSON.stringify(ids)],
   );
   return rows.map((r) => {
-    const byTax = new Map<Id, Minor>();
-    for (const [taxId, minor] of JSON.parse(r['taxes'] as string) as Array<[Id, Minor]>) byTax.set(taxId, (byTax.get(taxId) ?? 0) + minor);
-    const taxes = [...byTax].map(([taxId, amountMinor]) => ({ taxId, amountMinor }));
+    const byTax = new Map<Id, TaxFact>();
+    for (const [taxId, kind, minor] of JSON.parse(r['taxes'] as string) as Array<[Id, TaxKind, Minor]>) {
+      byTax.set(taxId, { taxId, kind, amountMinor: (byTax.get(taxId)?.amountMinor ?? 0) + minor });
+    }
+    const taxes = [...byTax.values()];
+    const sum = (kind: TaxKind) => taxes.reduce((acc, x) => acc + (x.kind === kind ? x.amountMinor : 0), 0);
     return {
       id: r['id'] as Id, debtId: r['debt_id'] as Id, name: r['name'] as string, note: r['note'] as string, side: r['side'] as DebtSide, kind: r['kind'] as DebtEntryKind,
-      categoryId: r['category'] as Id | null, amountMinor: minorOf(r['amount_minor']), taxes, taxMinor: taxes.reduce((acc, x) => acc + x.amountMinor, 0),
+      categoryId: r['category'] as Id | null, amountMinor: minorOf(r['amount_minor']), taxes, vatMinor: sum('vat'), withheldMinor: sum('withholding'),
       invoice: r['invoice_id'] === null ? null : { id: r['invoice_id'] as Id, number: Number(r['number']) },
     };
   });

@@ -55,9 +55,11 @@ export interface DebtFact {
   kind: DebtEntryKind;
   /** La de la factura si el cargo salió de una; si no, la del cargo. */
   categoryId: Id | null;
+  /** Lo que se debe de verdad: con ITBIS y ya sin lo que se retuvo. */
   amountMinor: Minor;
-  /** Impuestos de la factura del cargo. */
-  taxMinor: Minor;
+  /** ITBIS dentro del cargo: el de su factura o el anotado en él. */
+  vatMinor: Minor;
+  withheldMinor: Minor;
 }
 
 export interface SettlementFact {
@@ -115,13 +117,14 @@ export function postDebt(f: DebtFact): Posting[] {
   const r = debtSign(f.side, f.kind);
   return nonZero([
     { ref: controlOf(f.side), minor: r * f.amountMinor },
-    { ref: categoryRef(f.categoryId, debtDirection(f.side)), minor: -r * (f.amountMinor - f.taxMinor) },
+    { ref: categoryRef(f.categoryId, debtDirection(f.side)), minor: -r * (f.amountMinor + f.withheldMinor - f.vatMinor) },
   ]);
 }
 
-export function postInvoiceTaxes(f: Pick<DebtFact, 'side' | 'kind'>, taxes: ReadonlyArray<Pick<TaxFact, 'taxId' | 'amountMinor'>>): Posting[] {
+/** ITBIS y retenciones de un cargo sin movimiento: los de su factura o los anotados en él. */
+export function postDebtTaxes(f: Pick<DebtFact, 'side' | 'kind'>, taxes: readonly TaxFact[]): Posting[] {
   const r = debtSign(f.side, f.kind);
-  return nonZero(taxes.map((x) => ({ ref: { to: 'tax', id: x.taxId, direction: debtDirection(f.side) }, minor: -r * x.amountMinor })));
+  return nonZero(taxes.map((x) => ({ ref: { to: 'tax', id: x.taxId, direction: debtDirection(f.side) }, minor: (x.kind === 'vat' ? -r : r) * x.amountMinor })));
 }
 
 /** Cerrar una deuda con saldo la deja en cero contra algo. Reabrirla quita el hecho, y con él sus apuntes. */

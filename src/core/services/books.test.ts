@@ -165,6 +165,80 @@ describe('derivación', () => {
   });
 });
 
+describe('impuestos de un cargo a crédito', () => {
+  it('compra a crédito con ITBIS: el gasto va sin él, y la factura manda sobre lo anotado en el cargo', async () => {
+    k = await booksKit();
+    const itbis = await addTax(k, 'ITBIS', 'vat', 1800);
+    const isr = await addTax(k, 'Retención', 'withholding', 500);
+    const debt = (await k.cuadra.debts.create({ workspaceId: k.ws, side: 'owe', name: 'Suplidor', initial: { amountMinor: 1_130, categoryOptionId: k.cat['mercancia']!, date: '2026-06-02' } })).value.id;
+    const entry = (await k.cuadra.debts.get(debt)).entries[0]!.id;
+    const tax = (entryId: string, taxId: string, amount: number) => k.driver.run('INSERT INTO debt_entry_taxes (debt_entry_id, tax_id, base_minor, amount_minor) VALUES (?, ?, 1000, ?)', [entryId, taxId, amount]);
+    await tax(entry, itbis, 180);
+    await tax(entry, isr, 50);
+    const net = { payable: -1_130, cost_of_sales: 1_000, vat_advance: 180, withholding_payable: -50 };
+    expect(await netByKey(k)).toEqual(net);
+    expect((await entries()).map(showEntry)).toEqual(['Compra de mercancía 1000 | ITBIS adelantado 180 | Cuentas por pagar -1130 | Retenciones por pagar -50']);
+    const f = await invoice(k, { number: 1, lines: [{ net: 100, tax: [itbis, 18] }] });
+    await tax(f.entryId, itbis, 18);
+    expect(await netByKey(k)).toEqual({ ...net, receivable: 118, sales: -100, vat_payable: -18 });
+  });
+});
+
+describe('enlaces con meses cerrados', () => {
+  const at = async (key: string) => (await k.cuadra.books.catalog(k.ws)).accounts.find((a) => a.systemKey === key)!.id;
+  const rows = () => k.driver.all<{ from_date: string; key: string }>(
+    "SELECT l.from_date, a.system_key AS key FROM ledger_links l JOIN ledger_accounts a ON a.id = l.ledger_account_id WHERE l.source_id = ? ORDER BY 1", [k.cat['publicidad']!]);
+  const link = (target: string | null) => k.cuadra.books.link({ workspaceId: k.ws, source: 'option_out', sourceId: k.cat['publicidad']!, ledgerAccountId: target });
+
+  it('cambiar un enlace vale desde el día siguiente al cierre, y lo cerrado no se mueve', async () => {
+    k = await booksKit();
+    const { books, closings } = k.cuadra;
+    await expense(k, 100, 'publicidad', { date: '2026-05-31' });
+    await expense(k, 30, 'publicidad', { date: '2026-06-01' });
+    await closings.close(k.ws, { throughDate: '2026-05-31' });
+    const may = await books.trialBalance(k.ws, { from: null, to: '2026-05-31' });
+    const view = (await link(await at('fees'))).value;
+    expect(view).toMatchObject({ how: 'explicit', since: '2026-06-01', target: { name: 'Honorarios profesionales' } });
+    expect(await rows()).toEqual([{ from_date: '1000-01-01', key: 'advertising' }, { from_date: '2026-06-01', key: 'fees' }]);
+    expect(await netByKey(k)).toEqual({ Caja: -130, advertising: 100, fees: 30 });
+    expect((await books.trialBalance(k.ws, { from: null, to: '2026-05-31' })).rows).toEqual(may.rows);
+    // Diario y mayor usan la misma fecha.
+    expect((await entries()).map(showEntry)).toEqual(['Publicidad 100 | Caja -100', 'Honorarios profesionales 30 | Caja -30']);
+    expect((await books.ledger(k.ws, { accountIds: [await at('advertising')], from: null })).closingMinor).toBe(100);
+    // Otro cambio en el mismo mes abierto sustituye al anterior, y volver a lo de antes quita la fila que sobra.
+    await link(await at('utilities'));
+    expect(await rows()).toHaveLength(2);
+    await link(null);
+    expect(await rows()).toEqual([{ from_date: '1000-01-01', key: 'advertising' }]);
+    expect((await k.cuadra.integrity.verify(k.ws)).ok).toBe(true);
+  });
+
+  it('sin nada cerrado vale para todo; con el mes entero cerrado se ve lo que valdrá', async () => {
+    k = await booksKit();
+    const { books, closings } = k.cuadra;
+    await expense(k, 100, 'publicidad', { date: '2026-05-31' });
+    await link(await at('fees'));
+    expect(await rows()).toEqual([{ from_date: '1000-01-01', key: 'fees' }]);
+    expect(await netByKey(k)).toEqual({ Caja: -100, fees: 100 });
+    await closings.close(k.ws, { throughDate: '2026-06-15' });
+    expect((await link(await at('utilities'))).value).toMatchObject({ since: '2026-06-16', target: { accountId: await at('utilities') } });
+    expect((await books.links(k.ws)).find((l) => l.sourceId === k.cat['publicidad'])).toMatchObject({ since: '2026-06-16' });
+    // Quitarlo con meses cerrados detrás vuelve a la propuesta desde ahora, sin tocar lo de antes.
+    await link(null);
+    expect(await rows()).toEqual([{ from_date: '1000-01-01', key: 'fees' }, { from_date: '2026-06-16', key: 'advertising' }]);
+  });
+
+  it('lo que nunca tuvo cuenta se clasifica también en lo cerrado', async () => {
+    k = await booksKit();
+    k.cat['publicidad'] = (await k.cuadra.fields.addOption(k.categoryField, { label: 'Fulano', appliesTo: 'out' })).value.id;
+    await expense(k, 100, 'publicidad', { date: '2026-05-31' });
+    await k.cuadra.closings.close(k.ws, { throughDate: '2026-05-31' });
+    expect(await netByKey(k)).toEqual({ Caja: -100, unclassified_out: 100 });
+    expect((await link(await at('fees'))).value.since).toBeNull();
+    expect(await netByKey(k)).toEqual({ Caja: -100, fees: 100 });
+  });
+});
+
 describe('catálogo y enlaces', () => {
   it('mirar no guarda nada; el primer cambio guarda el catálogo entero con los mismos ids', async () => {
     k = await booksKit();

@@ -3,7 +3,7 @@ import type { SqlExecutor } from '../ports';
 import type { Id, IsoDate, Minor } from '../types';
 import type { BookAccount, Chart } from './chart';
 import { FIRST_DAY, readCells, type Cells, type Scope, type Settlement } from './facts';
-import { postDebt, postInvoiceTaxes, postJournal, postMovement, postSettlement, postTaxes, type Posting } from './rules';
+import { postDebt, postDebtTaxes, postJournal, postMovement, postSettlement, postTaxes, type Posting } from './rules';
 
 export interface AccountSum {
   debitMinor: Minor;
@@ -73,7 +73,7 @@ export async function sumBook(tx: SqlExecutor, scope: Scope, chart: Chart, settl
   for (const c of cells.movements) post(slots.at[c.slot]!, postMovement(c));
   for (const c of cells.taxes) post(slots.at[c.slot]!, postTaxes(c, [c.tax]));
   for (const c of cells.debts) post(slots.at[c.slot]!, postDebt(c));
-  for (const c of cells.invoiceTaxes) post(slots.at[c.slot]!, postInvoiceTaxes(c, [c]));
+  for (const c of cells.debtTaxes) post(slots.at[c.slot]!, postDebtTaxes(c, [c.tax]));
   for (const c of cells.journal) post(slots.at[c.slot]!, postJournal([c]));
   for (const f of settlements) if (f.date >= from && f.date <= req.to) post({ bucket: slots.bucketOf(f.date), date: f.date }, postSettlement(f));
   return { buckets, cells, slots };

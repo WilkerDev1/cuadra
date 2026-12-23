@@ -2,9 +2,10 @@
 // dinero o una categoría nueva). Los ids ya eran los definitivos (chart.stableId), así que nada de lo abierto cambia.
 import { insertSql, recordValues, type LedgerAccountRecord } from '../sql/rows';
 import type { AuditRecordInput } from '../services/audit';
-import type { Id, LedgerAccount } from '../types';
+import type { Id, IsoDate, LedgerAccount } from '../types';
 import type { UowCtx } from '../uow';
-import type { Chart, LinkSource } from './chart';
+import type { Chart, LinkedRef, LinkSource } from './chart';
+import { ALWAYS } from './facts';
 
 export type Changes = AuditRecordInput['changes'];
 
@@ -12,21 +13,39 @@ export const accountRecord = (a: LedgerAccount, at: string): LedgerAccountRecord
   id: a.id, workspace_id: a.workspaceId, code: a.code, name: a.name, class: a.class, system_key: a.systemKey, archived_at: a.archivedAt, created_at: at, updated_at: at,
 });
 
-type LinkWrite = readonly [source: LinkSource, sourceId: Id, ledgerAccountId: Id | null];
-/** ÚNICA escritura de ledger_links, como `readLinks` es la única lectura. Con null se quita y vuelve la propuesta. */
-export async function writeLinks(ctx: UowCtx, workspaceId: Id, links: readonly LinkWrite[]): Promise<void> {
+type LinkWrite = readonly [source: LinkSource, sourceId: Id, ledgerAccountId: Id];
+
+/**
+ * Las dos ÚNICAS escrituras de ledger_links, como `readLinks` es la única lectura. La primera vez vale desde siempre,
+ * aunque haya meses cerrados: antes no había nada decidido.
+ */
+async function firstLinks(ctx: UowCtx, workspaceId: Id, links: readonly LinkWrite[]): Promise<void> {
   if (links.length === 0) return;
-  const removed = links.filter((l) => l[2] === null);
-  const set = links.filter((l) => l[2] !== null);
-  if (removed.length > 0) {
-    await ctx.tx.runMany('DELETE FROM ledger_links WHERE workspace_id = ? AND source = ? AND source_id = ?', removed.map(([source, id]) => [workspaceId, source, id]));
-  }
-  if (set.length > 0) {
-    await ctx.tx.runMany(
-      `INSERT INTO ledger_links (workspace_id, source, source_id, ledger_account_id) VALUES (?, ?, ?, ?)
-       ON CONFLICT (workspace_id, source, source_id) DO UPDATE SET ledger_account_id = excluded.ledger_account_id`,
-      set.map(([source, id, target]) => [workspaceId, source, id, target]),
-    );
+  await ctx.tx.runMany(
+    'INSERT INTO ledger_links (workspace_id, source, source_id, from_date, ledger_account_id) VALUES (?, ?, ?, ?, ?)',
+    links.map(([source, id, target]) => [workspaceId, source, id, ALWAYS, target]),
+  );
+  ctx.touch('ledger_links');
+}
+
+/**
+ * Cambia un enlace. Lo cerrado no se reescribe: vale desde el día siguiente al cierre (`openFrom`), o desde siempre si
+ * no hay nada cerrado. Con null vuelve a la propuesta.
+ */
+export async function changeLink(ctx: UowCtx, chart: Chart, source: LinkSource, ref: LinkedRef, target: Id | null, openFrom: IsoDate | null): Promise<void> {
+  const from = openFrom ?? ALWAYS;
+  const key = [chart.workspaceId, source, ref.id] as const;
+  await ctx.tx.run('DELETE FROM ledger_links WHERE workspace_id = ? AND source = ? AND source_id = ? AND from_date >= ?', [...key, from]);
+  const closed = await ctx.tx.get<{ id: string }>(
+    'SELECT ledger_account_id AS id FROM ledger_links WHERE workspace_id = ? AND source = ? AND source_id = ? ORDER BY from_date DESC LIMIT 1', [...key]);
+  if (closed === undefined) {
+    if (target !== null) await firstLinks(ctx, chart.workspaceId, [[source, ref.id, target]]);
+  } else {
+    // Quitarlo con meses cerrados detrás es enlazarlo a su propuesta desde ahora: la fila de antes se queda.
+    const next = target ?? chart.defaultOf(ref)?.account.id;
+    if (next !== undefined && next !== closed.id) {
+      await ctx.tx.run('INSERT INTO ledger_links (workspace_id, source, source_id, from_date, ledger_account_id) VALUES (?, ?, ?, ?, ?)', [...key, from, next]);
+    }
   }
   ctx.touch('ledger_links');
 }
@@ -39,7 +58,7 @@ export async function storeCatalog(ctx: UowCtx, chart: Chart): Promise<Changes> 
     await ctx.tx.runMany(insertSql('ledger_accounts'), fresh.map((a) => recordValues('ledger_accounts', accountRecord(a, at))));
     ctx.touch('ledger_accounts');
   }
-  const links: Array<[LinkSource, Id, Id]> = [];
+  const links: LinkWrite[] = [];
   for (const id of chart.money.keys()) {
     const link = chart.linkOf({ to: 'money', id }, today);
     if (link.how === 'proposed') links.push(['account', id, link.account.id]);
@@ -52,7 +71,7 @@ export async function storeCatalog(ctx: UowCtx, chart: Chart): Promise<Changes> 
       if (link.how === 'proposed') links.push([`option_${direction}`, c.id, link.account.id]);
     }
   }
-  await writeLinks(ctx, chart.workspaceId, links);
+  await firstLinks(ctx, chart.workspaceId, links);
   if (fresh.length === 0 && links.length === 0) return [];
   return [{ path: 'catalog', new: { accounts: fresh.map((a) => [a.id, a.code, a.name, a.class]), links } }];
 }

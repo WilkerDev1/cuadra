@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { prng } from '../../test/prng';
-import { postDebt, postInvoiceTaxes, postJournal, postMovement, postSettlement, postTaxes, type MovementFact, type Posting, type TaxFact } from './rules';
+import { postDebt, postDebtTaxes, postJournal, postMovement, postSettlement, postTaxes, type MovementFact, type Posting, type TaxFact } from './rules';
 
 const move = (over: Partial<MovementFact>): MovementFact => ({
   accountId: 'caja', kind: 'income', direction: 'in', categoryId: null, counted: false, debt: null, amountMinor: 0, principalMinor: 0, vatMinor: 0, withheldMinor: 0, ...over,
@@ -57,12 +57,19 @@ describe('movimientos', () => {
 
 describe('deudas sin movimiento', () => {
   it('fiado y compra a crédito, con y sin categoría', () => {
-    expect(show(postDebt({ side: 'owed', kind: 'charge', categoryId: 'ventas', amountMinor: 70, taxMinor: 0 }))).toEqual(['receivable +70', 'ventas/in -70']);
-    expect(show(postDebt({ side: 'owe', kind: 'charge', categoryId: null, amountMinor: 70, taxMinor: 0 }))).toEqual(['payable -70', 'unclassified_out +70']);
+    expect(show(postDebt({ side: 'owed', kind: 'charge', categoryId: 'ventas', amountMinor: 70, vatMinor: 0, withheldMinor: 0 }))).toEqual(['receivable +70', 'ventas/in -70']);
+    expect(show(postDebt({ side: 'owe', kind: 'charge', categoryId: null, amountMinor: 70, vatMinor: 0, withheldMinor: 0 }))).toEqual(['payable -70', 'unclassified_out +70']);
   });
   it('factura: por cobrar contra ventas e ITBIS', () => {
-    const f = { side: 'owed', kind: 'charge', categoryId: 'ventas', amountMinor: 1180, taxMinor: 180 } as const;
-    expect(show([...postDebt(f), ...postInvoiceTaxes(f, [{ taxId: 'itbis', amountMinor: 180 }])])).toEqual(['receivable +1180', 'ventas/in -1000', 'itbis/in -180']);
+    const f = { side: 'owed', kind: 'charge', categoryId: 'ventas', amountMinor: 1180, vatMinor: 180, withheldMinor: 0 } as const;
+    expect(show([...postDebt(f), ...postDebtTaxes(f, [{ taxId: 'itbis', kind: 'vat', amountMinor: 180 }])])).toEqual(['receivable +1180', 'ventas/in -1000', 'itbis/in -180']);
+  });
+  it('compra a crédito con ITBIS por adelantar y retención al suplidor', () => {
+    const f = { side: 'owe', kind: 'charge', categoryId: 'mercancia', amountMinor: 1130, vatMinor: 180, withheldMinor: 50 } as const;
+    const taxes: TaxFact[] = [{ taxId: 'itbis', kind: 'vat', amountMinor: 180 }, { taxId: 'isr', kind: 'withholding', amountMinor: 50 }];
+    expect(show([...postDebt(f), ...postDebtTaxes(f, taxes)])).toEqual(['payable -1130', 'mercancia/out +1000', 'itbis/out +180', 'isr/out -50']);
+    // Una nota de crédito que la rebaja es lo mismo al revés.
+    expect(show([...postDebt({ ...f, kind: 'payment' }), ...postDebtTaxes({ ...f, kind: 'payment' }, taxes)])).toEqual(['payable +1130', 'mercancia/out -1000', 'itbis/out -180', 'isr/out +50']);
   });
   it('perdonar y saldar con saldo', () => {
     expect(show(postSettlement({ side: 'owed', as: 'forgiven', balanceMinor: 40 }))).toEqual(['receivable -40', 'bad_debts +40']);

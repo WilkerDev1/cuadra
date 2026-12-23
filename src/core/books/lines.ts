@@ -7,7 +7,7 @@ import {
   readDebtLines, readHeads, readJournal, readMovements,
   type DebtRow, type Head, type HeadNeeds, type HeadType, type JournalRow, type MovementRow, type Place, type Settlement,
 } from './facts';
-import { postDebt, postInvoiceTaxes, postJournal, postMovement, postSettlement, postTaxes, type Posting, type Ref } from './rules';
+import { postDebt, postDebtTaxes, postJournal, postMovement, postSettlement, postTaxes, type Posting, type Ref } from './rules';
 import { isControl, refOf } from './statements';
 import { accountOf } from './sums';
 import type { AccountRef, BookEntry, EntryKind, EntryLine, LineSource } from './types';
@@ -50,7 +50,7 @@ async function readFacts(tx: SqlExecutor, books: Books, heads: readonly Head[], 
     const source: LineSource = d.invoice === null ? { type: 'debt', id: d.debtId, entryId: d.id } : { type: 'invoice', id: d.invoice.id, number: d.invoice.number, debtId: d.debtId };
     return {
       head: h, memo: d.note === '' ? d.name : `${d.name}: ${d.note}`, movement: null, kind: d.invoice === null ? 'debt' : 'invoice',
-      postings: place(h.date, [...postDebt(d), ...postInvoiceTaxes(d, d.taxes)].map((posting) => ({ posting, source }))),
+      postings: place(h.date, [...postDebt(d), ...postDebtTaxes(d, d.taxes)].map((posting) => ({ posting, source }))),
     };
   };
   const ofSettlement = (h: Head, s: Settlement): Fact => ({

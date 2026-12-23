@@ -71,6 +71,8 @@ export interface LinkView {
   active: boolean;
   target: AccountRef;
   how: LinkHow;
+  /** Desde cuándo va ahí; null: desde siempre. Con meses cerrados, un cambio vale desde el día siguiente al cierre. */
+  since: IsoDate | null;
 }
 
 // ── Diario y mayor ───────────────────────────────────────────────────────────────────

@@ -65,6 +65,7 @@ export interface BookAccount extends LedgerAccount {
   moneyAccountIds: Id[];
 }
 
+/** 'none': va a sin clasificar, porque no se supo proponer nada o porque alguien lo dejó ahí. */
 export type LinkHow = 'explicit' | 'proposed' | 'none';
 
 export interface Chart {
@@ -84,8 +85,11 @@ export interface Chart {
   /** La cuenta de un apunte con esa fecha. */
   resolve(ref: Ref, date: IsoDate): BookAccount;
   /** Lo mismo para categorías e impuestos, diciendo si lo decidió alguien o es la propuesta. */
-  linkOf(ref: Extract<Ref, { to: 'option' | 'tax' | 'money' }>, date: IsoDate): { account: BookAccount; how: LinkHow };
+  linkOf(ref: LinkedRef, date: IsoDate): { account: BookAccount; how: LinkHow; since: IsoDate | null };
+  /** A dónde iría si nadie hubiera dicho nada. null: una cuenta de dinero cuya cuenta propia ya no existe. */
+  defaultOf(ref: LinkedRef): { account: BookAccount; how: LinkHow } | null;
 }
+export type LinkedRef = Extract<Ref, { to: 'option' | 'tax' | 'money' }>;
 
 /** Id con forma de uuid (versión 8, «a medida») que sale siempre igual para la misma clave. */
 export function stableId(workspaceId: Id, key: string): Id {
@@ -99,8 +103,6 @@ export function stableId(workspaceId: Id, key: string): Id {
  * Aislado aquí: cuando exista `core/canonical.ts`, se llama a su `canonicalOf`.
  */
 export const canonicalCategory = (categories: ReadonlyMap<Id, Pick<ChartCategory, 'mergedIntoId'>>, id: Id): Id => categories.get(id)?.mergedIntoId ?? id;
-
-const other = (d: Direction): Direction => (d === 'in' ? 'out' : 'in');
 
 export function buildChart(input: ChartInput): Chart {
   const kind = chartKindOf(input.templateId);
@@ -130,8 +132,12 @@ export function buildChart(input: ChartInput): Chart {
     links.set(key, [...(links.get(key) ?? []), { account, fromDate: l.fromDate }]);
   }
   for (const list of links.values()) list.sort((a, b) => ((a.fromDate ?? '') < (b.fromDate ?? '') ? -1 : 1));
-  const explicit = (source: LinkSource, id: Id, date: IsoDate): BookAccount | null =>
-    links.get(`${source}:${id}`)?.filter((l) => l.fromDate === null || l.fromDate <= date).at(-1)?.account ?? null;
+  const explicit = (source: LinkSource, id: Id, date: IsoDate) => {
+    const link = links.get(`${source}:${id}`)?.filter((l) => l.fromDate === null || l.fromDate <= date).at(-1);
+    if (link === undefined) return null;
+    const loose = link.account.systemKey === 'unclassified_in' || link.account.systemKey === 'unclassified_out';
+    return { account: link.account, how: loose ? 'none' : 'explicit', since: link.fromDate } as const;
+  };
 
   // ── Cuentas de dinero: cada una con la suya si nadie dijo otra cosa ──
   const money = new Map(input.money.map((m) => [m.id, m]));
@@ -166,30 +172,37 @@ export function buildChart(input: ChartInput): Chart {
     return found;
   };
 
-  const linkOf: Chart['linkOf'] = (ref, date) => {
+  // Una devolución va a la misma cuenta que la compra: si la categoría es de un solo sentido, manda ese.
+  const categoryOf = (ref: Extract<Ref, { to: 'option' }>) => {
+    const id = canonicalCategory(categories, ref.id);
+    const c = categories.get(id);
+    return { id, c, natural: (c === undefined ? null : naturalDirection(c)) ?? ref.direction };
+  };
+  const defaultOf: Chart['defaultOf'] = (ref) => {
     if (ref.to === 'money') {
-      const account = explicit('account', ref.id, date);
-      if (account !== null) return { account, how: 'explicit' };
-      const own = ownMoney.get(ref.id) ?? links.get(`account:${ref.id}`)?.[0]?.account;
-      if (own === undefined) throw new RangeError(`cuenta de dinero desconocida: ${ref.id}`);
-      return { account: own, how: 'proposed' };
+      const own = ownMoney.get(ref.id) ?? accounts.get(stableId(input.workspaceId, `account:${ref.id}`));
+      return own === undefined ? null : { account: own, how: 'proposed' };
     }
     const d = ref.direction;
     if (ref.to === 'tax') {
-      const linked = explicit(`tax_${d}`, ref.id, date);
-      if (linked !== null) return { account: linked, how: 'explicit' };
       const withheld = taxes.get(ref.id)?.kind === 'withholding';
       // ITBIS: el que cobro lo debo, el que pago lo adelanto. Retenciones, al revés.
       return { account: system(withheld ? (d === 'in' ? 'withholding_advance' : 'withholding_payable') : d === 'in' ? 'vat_payable' : 'vat_advance'), how: 'proposed' };
     }
-    const id = canonicalCategory(categories, ref.id);
-    const c = categories.get(id);
-    // Una devolución va a la misma cuenta que la compra: si la categoría es de un solo sentido, manda ese.
-    const natural = c === undefined ? null : naturalDirection(c);
-    const linked = explicit(`option_${d}`, id, date) ?? (natural === other(d) ? explicit(`option_${natural}`, id, date) : null);
-    if (linked !== null) return { account: linked, how: 'explicit' };
-    const guess = c === undefined ? null : proposed(c, natural ?? d);
+    const { c, natural } = categoryOf(ref);
+    const guess = c === undefined ? null : proposed(c, natural);
     return guess !== null ? { account: guess, how: 'proposed' } : { account: system(d === 'in' ? 'unclassified_in' : 'unclassified_out'), how: 'none' };
+  };
+  const linkOf: Chart['linkOf'] = (ref, date) => {
+    if (ref.to === 'money') {
+      const first = links.get(`account:${ref.id}`)?.[0]?.account;
+      const found = explicit('account', ref.id, date) ?? defaultOf(ref) ?? (first === undefined ? null : { account: first, how: 'explicit' as const });
+      if (found === null) throw new RangeError(`cuenta de dinero desconocida: ${ref.id}`);
+      return { since: null, ...found };
+    }
+    if (ref.to === 'tax') return explicit(`tax_${ref.direction}`, ref.id, date) ?? { ...defaultOf(ref)!, since: null };
+    const { id, natural } = categoryOf(ref);
+    return explicit(`option_${ref.direction}`, id, date) ?? (natural === ref.direction ? null : explicit(`option_${natural}`, id, date)) ?? { ...defaultOf(ref)!, since: null };
   };
 
   const list = [...accounts.values()].sort((a, b) => compareCodes(a.code, b.code));
@@ -214,14 +227,15 @@ export function buildChart(input: ChartInput): Chart {
       return linkOf(ref, date).account;
     },
     linkOf,
+    defaultOf,
   };
 }
 
-/** ¿Se puede archivar? Las del motor y las que reciben algo, no. */
+/** ¿Se puede archivar? Las del motor y las que reciben algo, no. Lo que recibió en meses ya cerrados no lo impide. */
 export function isArchivable(chart: Chart, account: BookAccount): boolean {
   if (isEngineKey(account.systemKey) || account.moneyAccountIds.length > 0) return false;
   const refs = [...chart.categories.values()].filter((c) => c.mergedIntoId === null).flatMap((c) => (['in', 'out'] as const).map((direction) => ({ to: 'option', id: c.id, direction }) as const));
   const taxes = [...chart.taxes.keys()].flatMap((id) => (['in', 'out'] as const).map((direction) => ({ to: 'tax', id, direction }) as const));
-  const dates = ['0000-00-00', ...chart.boundaries];
-  return ![...refs, ...taxes].some((ref) => dates.some((date) => chart.resolve(ref, date).id === account.id));
+  const last = '9999-12-31';
+  return ![...refs, ...taxes].some((ref) => chart.resolve(ref, last).id === account.id);
 }
