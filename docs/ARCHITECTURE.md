@@ -224,6 +224,7 @@ cuadra/
     │   ├── audit/               # P-12 historial general
     │   ├── settings/            # P-13 configuración del espacio: campos, opciones, cuentas, vistas
     │   ├── import/              # P-18 traer datos: Excel, CSV, banco o lista
+    │   ├── reconcile/           # Conciliar con el banco: empezar, la mesa, emparejar a mano y la terminada (3.12)
     │   ├── backup/              # P-14 respaldo y restauración + P-15 ajustes de instalación
     │   └── _gallery/            # galería del sistema de diseño (#/_ui), solo en dev
     └── test/
@@ -1966,6 +1967,8 @@ export interface ReconciliationService {
 
 **Emparejar a mano.** Una línea con varios movimientos o un movimiento con varias líneas, y los dos lados suman lo mismo; si no, `statement_unbalanced` con `details.reason` (`pair`, `many_to_many`, `repeated`, `line_resolved`, `wrong_side`). La base solo guarda una línea por movimiento, así que en un grupo la pareja va en la primera línea y las demás llevan `ignored_at`; en la vista salen como emparejadas, con `groupLineIds`. Marcar, desmarcar y corregir el saldo del banco no deja historial: la conciliación está a medias y no toca el libro. Abrir, agrupar líneas, ignorar, anotar, terminar, reabrir y descartar sí.
 
+**Pantalla.** `features/reconcile`. `cuentas/:accountId/conciliar` empieza a mano, manda a Traer con la cuenta puesta (`importar?cuenta=`) o sigue la abierta; `conciliaciones/:statementId` es la mesa y, terminada, lo mismo en lectura; `conciliaciones/:statementId/emparejar/:lineId` empareja a mano. Un aviso de cuenta sin conciliar lleva a la primera y uno de conciliación a medias, a la segunda. Mientras se elige, `pairGap(líneas, movimientos)` (`core/statements/pair.ts`) dice cuánto falta y por qué no se puede, con la misma regla que `match`. `takeBack(id, done)` deshace junto lo que devolvió `record`: anula lo creado, reabre fijos y abonos y suelta las parejas. `reopenBlock(historial, id)` dice antes de intentarlo por qué una no se reabre; con ella va `useReopenStatement` (`app/data`), que usan la terminada y la ficha del movimiento. Marcar no espera: la fila cambia al momento y las cifras son las del resumen que trae la respuesta. Se guarda en PDF, Excel o CSV con las mismas filas (`logic/paper.ts`, sobre `app/paper/sheet.ts`).
+
 **Terminar.** Solo con diferencia cero y sin líneas pendientes (`statement_unbalanced`, con `differenceMinor`). Reabrir, solo la última de la cuenta y si no hay otra abierta. Descartar suelta las marcas y deja en el libro lo que se anotó. Se puede conciliar un periodo cerrado, porque conciliar no lo cambia.
 
 **Lo conciliado queda fijo** hasta reabrir. Se rechaza, no se avisa: cambiar el monto dejaría el saldo del banco sin explicar. Lo comprueban la guarda de vínculos (3.8) antes de escribir y un trigger por debajo; el error es `movement_reconciled` con `details.statementId`.
@@ -2731,6 +2734,9 @@ Atajos del shell: `Ctrl+K` paleta, `n` anotar, `e`/`s`/`t` entrada/salida/transf
 /e/:wsId/cuentas/:accountId          → ledger        P-05 Libro de una cuenta (saldo corrido)
 /e/:wsId/movimientos                 → ledger        Todos los movimientos (filtros, vistas, exportar)  ?periodo=&cuenta=&f=&vista=
 /e/:wsId/movimientos/:txId           → ledger        P-09 Detalle (hoja/inspector) + historial
+/e/:wsId/cuentas/:accountId/conciliar → reconcile    Empezar a conciliar (hoja); con una abierta, va a ella
+/e/:wsId/conciliaciones/:id          → reconcile     La mesa o, terminada, lo que quedó (3.12)
+/e/:wsId/conciliaciones/:id/emparejar/:lineId → reconcile Emparejar a mano (hoja)
 /e/:wsId/lotes?ver=descuadrados      → ledger        Lotes con cuadre por fila; «Todos | Descuadrados (N)», páginas de 40
 /e/:wsId/lotes/:batchId              → ledger        Movimientos de un lote + anular/restaurar lote
 /e/:wsId/nuevo?tipo=entrada|salida&cuenta=&editar=:txId&desde=:txId&monto=   → capture P-06 (hoja, alto completo en móvil)
