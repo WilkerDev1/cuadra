@@ -9,6 +9,7 @@ import { createAuditService, createAuditWriter, type AuditService } from './serv
 import { createAuthService, type AuthService } from './services/auth';
 import { createBackupService, type AutoCopySink, type BackupService } from './services/backup';
 import { createBatchesService, type BatchesService } from './services/batches';
+import { createBulkService, type BulkService } from './services/bulk';
 import { createBudgetsService, type BudgetsService } from './services/budgets';
 import { createCashService, type CashService } from './services/cash';
 import { createClosingsService, type ClosingsService } from './services/closings';
@@ -56,6 +57,8 @@ export interface Cuadra {
   readonly accounts: AccountsService;
   readonly transactions: TransactionsService;
   readonly batches: BatchesService;
+  /** El mismo cambio a muchos movimientos, en una acción y con vuelta atrás. */
+  readonly bulk: BulkService;
   readonly fields: FieldsService;
   readonly queries: QueriesService;
   readonly reports: ReportsService;
@@ -109,6 +112,7 @@ export function createCuadra(deps: CuadraDeps): Cuadra {
     accounts: createAccountsService(core),
     transactions: createTransactionsService(core),
     batches: createBatchesService(core),
+    bulk: createBulkService(core),
     fields: createFieldsService(core),
     queries: createQueriesService(core),
     reports,
@@ -270,6 +274,7 @@ export type {
   BudgetState,
   UnbudgetedRow,
 } from './services/budgets';
+export type { BulkChangeResult, BulkSelection, BulkService, BulkSkip, BulkSkipReason, ReclassifyInput, SimilarMovements } from './services/bulk';
 export type { CashCountInput, CashExpectation, CashService } from './services/cash';
 export type { ClosingAttention, ClosingPreview, ClosingsService, ClosingSuggestion } from './services/closings';
 export type {
