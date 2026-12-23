@@ -225,6 +225,11 @@ export async function sealAction(tx: SqlExecutor, actionId: Id): Promise<void> {
  * suyo ni corra con los triggers apagados.
  */
 export async function clearForeignMarks(tx: SqlExecutor): Promise<void> {
+  const found = await tx.get(
+    `SELECT 1 AS x WHERE EXISTS (SELECT 1 FROM sys_unsealed)
+       OR EXISTS (SELECT 1 FROM settings WHERE scope_id = '' AND key = 'sys.maintenance')`,
+  );
+  if (found === undefined) return;
   await runSeries(tx, [
     { sql: 'DELETE FROM sys_unsealed' },
     { sql: "DELETE FROM settings WHERE scope_id = '' AND key = 'sys.maintenance'" },
