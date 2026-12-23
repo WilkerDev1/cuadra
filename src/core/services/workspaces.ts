@@ -109,6 +109,11 @@ export function workspaceSnapshot(r: WorkspaceRecord): Record<string, unknown> {
 
 // Orden de borrado: de las hojas a la raíz (inverso de las claves foráneas).
 const PURGE_STATEMENTS: readonly string[] = [
+  'DELETE FROM san_payments WHERE san_id IN (SELECT id FROM sans WHERE workspace_id = :ws)',
+  'DELETE FROM san_members WHERE san_id IN (SELECT id FROM sans WHERE workspace_id = :ws)',
+  'DELETE FROM sans WHERE workspace_id = :ws',
+  'DELETE FROM card_terms WHERE account_id IN (SELECT id FROM accounts WHERE workspace_id = :ws)',
+  'DELETE FROM subscriptions WHERE schedule_id IN (SELECT id FROM schedules WHERE workspace_id = :ws)',
   'DELETE FROM ledger_notes WHERE ledger_account_id IN (SELECT id FROM ledger_accounts WHERE workspace_id = :ws)',
   'DELETE FROM question_items WHERE question_id IN (SELECT id FROM questions WHERE workspace_id = :ws)',
   'DELETE FROM questions WHERE workspace_id = :ws',
@@ -203,8 +208,9 @@ export function createWorkspacesService(deps: CoreDeps): WorkspacesService {
       >(
         `SELECT ${selectColumns('workspaces', 'w')},
            COALESCE((SELECT SUM(CASE t.direction WHEN 'in' THEN t.amount_minor ELSE -t.amount_minor END)
-                     FROM transactions t WHERE t.workspace_id = w.id AND t.status = 'active'), 0) AS balance_minor,
-           (SELECT COUNT(*) FROM accounts a WHERE a.workspace_id = w.id AND a.archived_at IS NULL) AS account_count,
+                     FROM transactions t WHERE t.workspace_id = w.id AND t.status = 'active'
+                       AND t.account_id NOT IN (SELECT id FROM accounts WHERE held_for IS NOT NULL)), 0) AS balance_minor,
+           (SELECT COUNT(*) FROM accounts a WHERE a.workspace_id = w.id AND a.archived_at IS NULL AND a.held_for IS NULL) AS account_count,
            (SELECT MAX(t.date) FROM transactions t WHERE t.workspace_id = w.id AND t.status = 'active') AS last_date
          FROM workspaces w
          ${opts.includeArchived ? '' : 'WHERE w.archived_at IS NULL'}

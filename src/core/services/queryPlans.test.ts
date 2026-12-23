@@ -102,6 +102,26 @@ describe('planes de consulta y viajes al motor', () => {
     for (const p of [...all.plans, ...one.plans]) expect(p.plan, p.sql).not.toMatch(FULL_SCAN);
   });
 
+  it('saber si una fila es parte de una compra dividida es una búsqueda por clave, sin viajes extra', async () => {
+    const t = await cuadra.transactions.create({ accountId: cash, kind: 'expense', amountMinor: 900, date: '2026-06-12', description: 'Mercado' });
+    await cuadra.transactions.split(t.value.id, { parts: [{ amountMinor: 500 }, { amountMinor: 400 }] });
+    const { trips: n, plans } = await watch(() => cuadra.queries.listTransactions(ws, { filter: {} }));
+    expect(planOf(plans, 'transaction_groups')).toMatch(/SEARCH rg USING PRIMARY KEY \(transaction_id=\?\)/);
+    expect(planOf(plans, 'transaction_groups')).not.toMatch(/SCAN r[gmt]\b/);
+    expect(n).toBeLessThanOrEqual(3);
+    for (const p of (await watch(() => cuadra.signals.list(ws))).plans) expect(p.plan, p.sql).not.toMatch(/SCAN r[gmt]\b/);
+  });
+
+  it('los adjuntos de un movimiento, y cuántos tiene cada fila de un listado, salen por índice y sin leer las fotos', async () => {
+    const list = await watch(() => cuadra.queries.listTransactions(ws, { filter: {}, limit: 50 }).then((r) => cuadra.attachments.list(r.items[0]!.id)));
+    const counts = await watch(() => cuadra.queries.listTransactions(ws, { filter: {}, limit: 50 }).then((r) => cuadra.attachments.counts(r.items.map((t) => t.id))));
+    for (const { plans } of [list, counts]) {
+      expect(planOf(plans, 'FROM attachments a')).toMatch(/SEARCH a USING (COVERING )?INDEX attachments_tx/);
+      expect(planOf(plans, 'FROM attachments a')).not.toMatch(/SCAN (a|k[togm]|t)\b/);
+      expect(plans.some((p) => p.sql.includes('attachment_blobs'))).toBe(false);
+    }
+  });
+
   it('anotar un movimiento no recorre el libro y cuesta pocos viajes', async () => {
     const { trips: n, plans } = await watch(() =>
       cuadra.transactions.create({ accountId: cash, kind: 'expense', amountMinor: 50, date: '2026-06-11', description: 'Pan' }),
