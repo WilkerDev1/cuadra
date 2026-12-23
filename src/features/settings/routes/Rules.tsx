@@ -40,7 +40,7 @@ function Required({ ws }: { ws: Id }) {
   ];
   return (
     <SettingGroup title={t('settings.sec.capture')}>
-      <ListItem icon={SquarePen} title={t('settings.rules.required')} meta={names.join(', ')} wrap chevron href={hrefOf(to)} onOpen={() => go(to)} />
+      <ListItem icon={SquarePen} title={t('settings.rules.required')} meta={names.join(', ')} wrap className="set-rules__required" chevron href={hrefOf(to)} onOpen={() => go(to)} />
     </SettingGroup>
   );
 }

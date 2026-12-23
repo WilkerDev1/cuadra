@@ -132,6 +132,8 @@
 .set-cal__start .ajrow__control { inline-size: 5rem; }
 
 /* ───────── Reglas y protección ───────── */
+/* Lo obligatorio se lee entero: es lo que la fila viene a decir. */
+.set-rules__required .ui-row__meta { display: block; }
 .set-rules__amount { inline-size: 10rem; max-inline-size: 100%; }
 .set-rules__amount .ui-input__control { text-align: end; font-variant-numeric: var(--num); }
 .set-rules__bad .ajrow__hint { color: var(--c-warn); }
