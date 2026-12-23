@@ -155,7 +155,7 @@ export function createCuadra(deps: CuadraDeps): Cuadra {
     goals: createGoalsService(core),
     attachments: createAttachmentsService(core),
     integrity: createIntegrityService(core, reports),
-    closings: createClosingsService(core, signals),
+    closings: createClosingsService(core, attention),
     cash: createCashService(core),
     signals,
     attention,
@@ -313,7 +313,7 @@ export type {
 } from './services/budgets';
 export type { BulkChangeResult, BulkSelection, BulkService, BulkSkip, BulkSkipReason, ReclassifyInput, SimilarMovements } from './services/bulk';
 export type { CashCountInput, CashExpectation, CashService } from './services/cash';
-export type { ClosingAttention, ClosingPreview, ClosingsService, ClosingSuggestion } from './services/closings';
+export type { ClosingPreview, ClosingsService, ClosingSuggestion } from './services/closings';
 export type {
   DebtChargeInput,
   DebtDetail,

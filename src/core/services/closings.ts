@@ -1,16 +1,16 @@
 // Cierre de periodo (docs/PLAN-0.2.md §3): hasta la fecha cerrada no se crea, edita, anula ni restaura nada. Los
 // servicios lo comprueban antes de escribir (integrity/period.ts) y un trigger lo impide por debajo. Un cierre
 // guarda saldos y totales, y deja un código para imprimir. Solo se reabre el último, y con motivo.
-import { addDays, dayLabel, monthKey, monthRange } from '../dates';
+import { addDays, dayLabel, monthKey } from '../dates';
 import { DomainError } from '../errors';
 import { insertCode } from '../integrity/codes';
 import { closedThrough, periodFigures, type ClosingSnapshot } from '../integrity/period';
 import { ensureSealed } from '../integrity/start';
 import type { SqlExecutor } from '../ports';
 import { insertSql, recordValues, selectColumns, type PeriodClosingRecord } from '../sql/rows';
-import type { AccountSnapshot, Id, IsoDate, Mutation, PeriodClosing, Signal, Totals } from '../types';
+import type { AccountSnapshot, AttentionItem, Id, IsoDate, Mutation, PeriodClosing, Totals } from '../types';
 import { mutate, readTx, type CoreDeps } from '../uow';
-import type { SignalsService } from './signals';
+import type { AttentionService } from './attention';
 import { assertMaxLength, isStorableDate, MAX_NOTES_LENGTH } from './validation';
 import { requireWorkspace } from './workspaces';
 
@@ -22,23 +22,14 @@ export interface ClosingSuggestion {
   maxDate: IsoDate;
 }
 
-/** Lo que conviene mirar antes de cerrar. Nada de esto impide cerrar. */
-export interface ClosingAttention {
-  /** Fijos con alguna fecha del periodo sin registrar ni omitir. dueDate null: se sabe que falta, no cuál. */
-  schedules: Array<{ scheduleId: Id; description: string; dueDate: IsoDate | null }>;
-  /** Señales del periodo sin revisar. */
-  signals: Signal[];
-  /** Cajas con movimientos en el periodo y sin arqueo desde que empezó. */
-  uncountedAccounts: Array<{ accountId: Id; name: string; lastCountDate: IsoDate | null }>;
-}
-
 export interface ClosingPreview {
   /** Primer día que cerraría. null: desde el principio del libro. */
   fromDate: IsoDate | null;
   throughDate: IsoDate;
   accounts: AccountSnapshot[];
   totals: Totals;
-  attention: ClosingAttention;
+  /** Lo que conviene mirar antes de cerrar (attention.closing). Avisa y nunca impide. */
+  attention: AttentionItem[];
 }
 
 export interface ClosingsService {
@@ -79,55 +70,7 @@ const SELECT = `SELECT ${selectColumns('period_closings', 'p')},
 
 const fromAfter = (closed: IsoDate | null): IsoDate | null => (closed === null ? null : addDays(closed, 1));
 
-/** Meses de calendario enteros entre dos fechas, incluidas. */
-function fullMonths(from: IsoDate, to: IsoDate): number {
-  const index = (d: IsoDate) => Number(d.slice(0, 4)) * 12 + Number(d.slice(5, 7));
-  const first = index(from) + (from.endsWith('-01') ? 0 : 1);
-  const last = index(to) - (to === monthRange(monthKey(to)).to ? 0 : 1);
-  return Math.max(0, last - first + 1);
-}
-
-/**
- * Fijos del periodo sin registrar. Las fechas exactas las lleva el servicio de fijos en schedule_occurrences;
- * aquí se leen las pendientes y, además, los fijos activos que por fuerza tienen alguna fecha en el periodo y
- * ninguna fila: los que nadie ha vuelto a mirar desde que vencieron.
- */
-async function openSchedules(tx: SqlExecutor, workspaceId: Id, from: IsoDate | null, through: IsoDate): Promise<ClosingAttention['schedules']> {
-  const pending = await tx.all<{ id: string; description: string; due_date: string }>(
-    `SELECT s.id, s.description, o.due_date FROM schedules s JOIN schedule_occurrences o ON o.schedule_id = s.id
-     WHERE s.workspace_id = ? AND o.status = 'pending' AND o.due_date BETWEEN ? AND ? ORDER BY o.due_date, s.id`,
-    [workspaceId, from ?? '0000-00-00', through],
-  );
-  const silent = await tx.all<{ id: string; description: string; freq: string; every: number; start_date: string; end_date: string | null }>(
-    `SELECT s.id, s.description, s.freq, s.every, s.start_date, s.end_date FROM schedules s
-     WHERE s.workspace_id = :ws AND s.ended_at IS NULL AND s.paused_at IS NULL AND s.start_date <= :through
-       AND (s.max_times IS NULL OR s.max_times > (SELECT COUNT(*) FROM schedule_occurrences o WHERE o.schedule_id = s.id))
-       AND NOT EXISTS (SELECT 1 FROM schedule_occurrences o WHERE o.schedule_id = s.id AND o.due_date BETWEEN max(s.start_date, :from) AND :through)
-     ORDER BY s.start_date, s.id`,
-    { ws: workspaceId, from: from ?? '0000-00-00', through },
-  );
-  const certain = silent.filter((s) => {
-    const start = from === null || s.start_date > from ? s.start_date : from;
-    const end = s.end_date !== null && s.end_date < through ? s.end_date : through;
-    if (end < start) return false;
-    switch (s.freq) {
-      case 'day':
-        return addDays(start, s.every - 1) <= end;
-      case 'week':
-        return addDays(start, 7 * s.every - 1) <= end;
-      case 'month':
-        return fullMonths(start, end) >= s.every;
-      default:
-        return fullMonths(start, end) >= 12 * s.every;
-    }
-  });
-  return [
-    ...pending.map((p) => ({ scheduleId: p.id, description: p.description, dueDate: p.due_date })),
-    ...certain.map((s) => ({ scheduleId: s.id, description: s.description, dueDate: null })),
-  ];
-}
-
-export function createClosingsService(deps: CoreDeps, signals: Pick<SignalsService, 'list'>): ClosingsService {
+export function createClosingsService(deps: CoreDeps, attention: Pick<AttentionService, 'closing'>): ClosingsService {
   const { clock } = deps;
 
   /** Fecha válida: posterior a lo cerrado y no futura. Devuelve el primer día que cerraría. */
@@ -160,35 +103,12 @@ export function createClosingsService(deps: CoreDeps, signals: Pick<SignalsServi
       }),
 
     async preview(workspaceId, throughDate) {
-      const { from, ...rest } = await readTx(deps, async (tx) => {
+      const { from, figures } = await readTx(deps, async (tx) => {
         await requireWorkspace(tx, workspaceId);
         const from = assertRange(await closedThrough(tx, workspaceId), throughDate);
-        const uncounted = await tx.all<{ id: string; name: string; last: string | null }>(
-          `SELECT a.id, a.name, (SELECT MAX(c.date) FROM cash_counts c WHERE c.account_id = a.id) AS last
-           FROM accounts a
-           WHERE a.workspace_id = :ws AND a.type = 'cash' AND a.archived_at IS NULL
-             AND EXISTS (SELECT 1 FROM transactions t WHERE t.account_id = a.id AND t.status = 'active' AND t.date BETWEEN :from AND :through)
-             AND NOT EXISTS (SELECT 1 FROM cash_counts c WHERE c.account_id = a.id AND c.date >= :from)
-           ORDER BY a.sort_order, a.id`,
-          { ws: workspaceId, from: from ?? '0000-00-00', through: throughDate },
-        );
-        return {
-          from,
-          figures: await periodFigures(tx, workspaceId, from, throughDate),
-          schedules: await openSchedules(tx, workspaceId, from, throughDate),
-          uncountedAccounts: uncounted.map((u) => ({ accountId: u.id, name: u.name, lastCountDate: u.last })),
-        };
+        return { from, figures: await periodFigures(tx, workspaceId, from, throughDate) };
       });
-      return {
-        fromDate: from,
-        throughDate,
-        ...rest.figures,
-        attention: {
-          schedules: rest.schedules,
-          signals: await signals.list(workspaceId, { ...(from === null ? {} : { from }), to: throughDate }),
-          uncountedAccounts: rest.uncountedAccounts,
-        },
-      };
+      return { fromDate: from, throughDate, ...figures, attention: await attention.closing(workspaceId, { from, to: throughDate }) };
     },
 
     async close(workspaceId, input) {

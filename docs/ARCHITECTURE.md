@@ -1539,7 +1539,7 @@ export type BackupTable = 'workspaces' | 'accounts' | 'batches' | 'fields' | 'fi
 
 ### 3.10 Integridad del libro y control (0.2)
 
-Diseño de [PLAN-0.2.md](PLAN-0.2.md) §3. El esquema está en `002_porvenir_y_control.sql`; el código, en `src/core/integrity/` y en los servicios `integrity`, `closings`, `cash` y `signals`.
+Diseño de [PLAN-0.2.md](PLAN-0.2.md) §3. El esquema está en `002_porvenir_y_control.sql`; el código, en `src/core/integrity/` y en los servicios `integrity`, `closings`, `cash`, `signals` y `attention`.
 
 **La cadena.** Cada acción del historial ocupa una posición en la cadena de su ámbito (el espacio, o `''` para el historial de instalación) y guarda el hash de la anterior (`audit_chain`). La escribe la unidad de trabajo al final de cada `mutate`, en la misma transacción. Un servicio que cambie movimientos sin dejar acción hace fallar la transacción.
 
@@ -1587,7 +1587,7 @@ export interface IntegrityService {
 }
 export interface ClosingsService {
   suggest(workspaceId: Id): Promise<{ throughDate: IsoDate | null; minDate: IsoDate | null; maxDate: IsoDate }>;
-  preview(workspaceId: Id, throughDate: IsoDate): Promise<ClosingPreview>;  // saldos, totales y `attention`
+  preview(workspaceId: Id, throughDate: IsoDate): Promise<ClosingPreview>;  // saldos, totales y attention.closing
   close(workspaceId: Id, input: { throughDate: IsoDate; note?: string }): Promise<Mutation<PeriodClosing>>;
   reopen(id: Id, reason: string): Promise<Mutation<PeriodClosing>>;
   list(workspaceId: Id): Promise<PeriodClosing[]>;               // también los reabiertos
@@ -1606,6 +1606,10 @@ export interface SignalsService {
   review(key: string, note?: string): Promise<Mutation<Signal>>;
   unreview(key: string): Promise<Mutation<void>>;
 }
+export interface AttentionService {
+  list(workspaceId: Id): Promise<AttentionItem[]>;               // lo de ahora, lo más urgente primero
+  closing(workspaceId: Id, period: { from: IsoDate | null; to: IsoDate }): Promise<AttentionItem[]>;
+}
 // reports.issueCode(workspaceId, doc, título): código de un ReportDocument ya armado, para imprimirlo en él.
 ```
 
@@ -1613,7 +1617,7 @@ export interface SignalsService {
 
 **Códigos.** `match`: el libro da las mismas cifras y su historial de entonces sigue ahí. `changed`: algo cambió. Con `historyIntact` en `false`, el historial de entonces se reescribió. En `true` sigue ahí: el cambio está en el historial o, si se hizo por fuera, lo señala `verify`. `unknown`: no salió de este libro. Pedir dos veces el código del mismo informe, sin nada anotado en medio, da el mismo. Emitir uno deja una acción.
 
-**Cierres.** Hasta la fecha cerrada no se crea, edita, anula ni restaura nada. El servicio responde `period_closed` con `details.throughDate`, y un trigger lo impide por debajo. Al importar sale como error de cada fila. Guardar sin cambios un movimiento de un periodo cerrado no es un error. El cierre empieza el día siguiente al anterior, guarda saldos, totales y último número de cada cuenta, y emite su código. Solo se reabre el último, y con motivo; si hay contraseña, la interfaz la pide antes con `auth.confirmPassword`, porque el núcleo no sabe quién está delante. `attention` (fijos sin registrar, señales sin revisar, cajas sin contar) avisa y no impide cerrar.
+**Cierres.** Hasta la fecha cerrada no se crea, edita, anula ni restaura nada. El servicio responde `period_closed` con `details.throughDate`, y un trigger lo impide por debajo. Al importar sale como error de cada fila. Guardar sin cambios un movimiento de un periodo cerrado no es un error. El cierre empieza el día siguiente al anterior, guarda saldos, totales y último número de cada cuenta, y emite su código. Solo se reabre el último, y con motivo; si hay contraseña, la interfaz la pide antes con `auth.confirmPassword`, porque el núcleo no sabe quién está delante. `attention` es lo que devuelve `attention.closing`: avisa y no impide cerrar.
 
 **Arqueo.** Lo esperado es el saldo con fecha de hoy o anterior, y se vuelve a calcular al guardar. La diferencia queda anotada siempre. El ajuste es opcional: un movimiento normal, con fecha de hoy, en la misma unidad de trabajo. Las piezas de cada moneda están en `src/core/denominations.ts` (DOP, USD y EUR); con otra moneda, `denominations` es `null` y se pide solo el total.
 
@@ -1630,6 +1634,25 @@ export interface SignalsService {
 | `count_difference` | Un arqueo no cuadró por un 0,5 % o más de lo esperado | `account`, `expectedMinor`, `countedMinor`, `differenceMinor`, `adjusted` |
 
 **Duplicados.** Hay una sola regla (`core/duplicates.ts`; las consultas, en `services/duplicates.ts`) para los cinco sitios que avisan: anotar, la tabla de captura, importar, las señales e Inicio. No se avisa dentro de una misma tanda, ni con números de factura distintos, ni con números distintos en la descripción, ni de lo que se anota casi cada día. Una transferencia cuenta una vez y una compra dividida, entera. Revisar la señal quita el aviso en los demás sitios, también al corregir cualquiera de los dos; si después cambian el monto o la fecha, vuelve a salir. Importar distingue además lo idéntico, que se salta por defecto, y lo repetido dentro del archivo. `services/duplicates.test.ts` pasa cada caso por los cinco sitios.
+
+**Lo que pide atención.** `services/attention.ts` es el único sitio que decide qué está atrasado, descuadrado o por revisar. Inicio, las insignias y los avisos leen `list`; la hoja de cierre, `closing`. Cada línea trae `kind`, `facts` para componer el texto, `ref` y `destination` para el enlace, `count`, `amountMinor` (lo que falta o lo que está en juego), `date` (la más atrasada) y una `key` que no cambia mientras el asunto sea el mismo. `urgency` dice cuánto apura, y solo `now` cuenta en la insignia.
+
+| `kind` | Sale cuando | Urgencia |
+|---|---|---|
+| `schedule_due` | Un fijo tiene fechas hasta hoy sin registrar ni omitir. Una línea por fijo | `now` |
+| `schedule_held` | Lo mismo, pero algo impide registrarlo; `facts.reason` dice qué | `now` |
+| `debt_due`, `invoice_overdue` | Una deuda venció o vence hoy, o una factura emitida pasó su fecha. Lo que ya dice la factura no se repite en la deuda | `now` |
+| `account_negative` | Saldo de hoy por debajo de cero, salvo tarjetas | `now` |
+| `integrity_failed` | La última verificación (`integrity.last`) encontró problemas | `now` |
+| `goal_over_balance` | Hay más apartado que saldo | `soon` |
+| `statement_open`, `batch_unbalanced` | Una conciliación a medias; un lote que no da su total | `soon` |
+| `duplicate` | Posible duplicado de los últimos 30 días. Su `key` es la de la señal: `signals.review(key)` lo quita | `soon` |
+| `backup_overdue` | Toca respaldar | `soon` |
+| `account_unreconciled`, `cash_uncounted` | Una cuenta que se concilia y este periodo no; una caja con movimientos y sin contar | `closing` |
+| `receipt_missing`, `movement_unclassified` | Salidas con impuesto y sin comprobante; con los libros puestos, movimientos sin categoría | `closing` |
+| `signal` | Señales del periodo sin revisar | `closing` |
+
+Los fijos salen de la misma agenda que Por venir, así que las dos pantallas dicen siempre lo mismo. En pausa no insisten; los automáticos se registran solos y `list` no los pide, pero `closing` sí los cuenta. Un espacio archivado no pide nada. Un módulo nuevo que tenga algo que avisar añade aquí su `kind`, con su prueba en `attention.test.ts`.
 
 **Respaldo.** Restaurar todo trae la cadena tal cual. Importar un espacio le da ids nuevos, así que empieza otra cadena; en la acción `workspace_import` quedan el último hash del original y si cuadraba (`sourceChainHash`, `sourceChainPos`, `sourceChainOk`). Sus cierres llegan sin código (`PeriodClosing.code` es `null`), porque el del papel es del libro original. Al borrar un espacio, el historial de instalación guarda el hash con el que acababa (`chainPos`, `chainHash`).
 
