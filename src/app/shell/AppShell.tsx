@@ -43,7 +43,7 @@ export function AppShell({ routes }: { routes: RouteObject[] }) {
   const missing = workspace.error?.code === 'not_found';
 
   const handle = matches.at(-1)?.handle as RouteHandle | undefined;
-  const isSheet = handle?.presentation === 'sheet' && !missing;
+  const isSheet = (handle?.presentation === 'sheet' || handle?.presentation === 'task') && !missing;
 
   // Panel fijo: el aside existe siempre en ancho amplio; la columna solo se abre mientras alguien lo ocupa.
   const [target, setTarget] = useState<HTMLElement | null>(null);
