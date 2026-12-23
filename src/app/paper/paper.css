@@ -4,14 +4,14 @@
   display: block; inline-size: 100%; block-size: auto; aspect-ratio: 612 / 792; background: #fff; border-radius: var(--shape-xs);
   box-shadow: 0 0 0 1px var(--c-outline-variant); font-family: Helvetica, Arial, "Liberation Sans", Arimo, sans-serif;
 }
-/* Recortes: cada trozo acaba en el corte de unas tijeras dentadas, que es por donde sigue la hoja. */
-.paper-strips { --tooth: 0.625rem; display: grid; gap: var(--s-1); min-inline-size: 0; filter: drop-shadow(0 0 0.5px var(--c-outline)) drop-shadow(0 1px 2px rgb(var(--c-shadow) / 0.2)); }
+/* Recortes: un corte de tijeras dentadas separa los trozos. Medio diente de desfase deja los dos bordes en paralelo. */
+.paper-strips { --tooth: 0.625rem; display: grid; min-inline-size: 0; filter: drop-shadow(0 0 0.5px var(--c-outline)) drop-shadow(0 1px 2px rgb(var(--c-shadow) / 0.2)); }
 .paper-strip { overflow: clip; background: #fff; }
 .paper-strip:first-child { border-radius: var(--shape-sm) var(--shape-sm) 0 0; }
 .paper-strip:last-child:not(:first-child) { border-radius: 0 0 var(--shape-sm) var(--shape-sm); }
 .paper-strip > .paper__page { inline-size: max(100%, 37rem); box-shadow: none; border-radius: 0; }
 .paper-strip:first-child { padding-block-end: var(--tooth); mask: conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) 50% 100% / var(--tooth) 100%; }
-.paper-strip:last-child:not(:first-child) { padding-block-start: var(--tooth); mask: conic-gradient(from 135deg at top, #0000, #000 1deg 89deg, #0000 90deg) 50% 0 / var(--tooth) 100%; }
+.paper-strip:last-child:not(:first-child) { padding-block-start: var(--tooth); mask: conic-gradient(from 135deg at top, #0000, #000 1deg 89deg, #0000 90deg) calc(50% + var(--tooth) / 2) 0 / var(--tooth) 100%; }
 @page paper { size: letter; margin: 0; }
 @media print {
   :root[data-printing] .ui-print > .paper { page: paper; display: block; }

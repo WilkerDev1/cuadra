@@ -7,7 +7,7 @@ import { errorMessage } from './errorMessage';
 
 export type Undo = () => Promise<unknown>;
 
-export function useReversible(): (act: () => Promise<Undo>, toast?: { key: string; params?: TranslateParams }) => Promise<boolean> {
+export function useReversible(): (act: () => Promise<Undo>, toast?: { key: string; params?: TranslateParams; about?: string }) => Promise<boolean> {
   const pushToast = useUiStore((s) => s.pushToast);
   return useCallback(
     async (act, toast) => {
@@ -16,7 +16,7 @@ export function useReversible(): (act: () => Promise<Undo>, toast?: { key: strin
       };
       try {
         const undo = await act();
-        if (toast !== undefined) pushToast({ message: toast.key, ...(toast.params === undefined ? {} : { params: toast.params }), undo: () => void undo().catch(warn) });
+        if (toast !== undefined) pushToast({ message: toast.key, ...(toast.params === undefined ? {} : { params: toast.params }), ...(toast.about === undefined ? {} : { about: toast.about }), undo: () => void undo().catch(warn) });
         return true;
       } catch (error) {
         warn(error);

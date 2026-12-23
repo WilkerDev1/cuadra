@@ -79,7 +79,7 @@ export function useSpaceSettingParts<K extends Key>(
       return reversible(async (): Promise<Undo> => {
         const before = await merge(part);
         return () => merge(before);
-      }, toast);
+      }, toast === undefined ? undefined : { ...toast, about: `${wsId}:${key}` });
     },
     [cuadra, reversible, wsId, key],
   );
