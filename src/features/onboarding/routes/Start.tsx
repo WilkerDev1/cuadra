@@ -4,6 +4,7 @@ import { useNavigate, useSearchParams } from 'react-router';
 import { useCuadra } from '../../../app/data/CuadraProvider';
 import { errorMessage } from '../../../app/data/errorMessage';
 import { useWorkspaces } from '../../../app/data/hooks';
+import { playMoment, setupDone, useMoment } from '../../../app/moments';
 import { homeCardsForPlan } from '../../../app/registry/hooks';
 import { useUiStore } from '../../../app/state/uiStore';
 import { planFromProfile, profilesOf, systemClock, type Id, type Profile, type Purpose } from '../../../core';
@@ -71,6 +72,9 @@ export function Component() {
 
   // ── Crear ──────────────────────────────────────────────────────────────────────────────
   const busy = useRef(false);
+  // La libreta que llena la pantalla ya enseña que está hecho: aquí solo se dice, para quien no la ve.
+  const [made, setMade] = useState<Id | null>(null);
+  useMoment('setup_done', made);
   const create = async (list: ReadonlyArray<{ profile: Profile; name: string }>, then: (id: Id) => string) => {
     if (busy.current) return;
     busy.current = true;
@@ -84,8 +88,12 @@ export function Component() {
         const free = freeName(name, names);
         names.push(free);
         const plan = planFromProfile(profile);
-        const made = await cuadra.profile.start({ profile, name: free, currency, homeCards: homeCardsForPlan(plan) });
-        first ??= made.value.id;
+        const space = await cuadra.profile.start({ profile, name: free, currency, homeCards: homeCardsForPlan(plan) });
+        first ??= space.value.id;
+      }
+      if (first !== null && alive.current) {
+        setMade(first);
+        playMoment(setupDone(first));
       }
       void cuadra.settings.set('disclaimer.acceptedAt', systemClock.now().toISOString()).catch(() => undefined);
       await settle;

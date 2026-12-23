@@ -151,5 +151,5 @@
 .use { display: grid; gap: var(--s-6); max-inline-size: 40rem; }
 .use__q { display: grid; gap: var(--s-2); }
 .use__q > h2 { margin-block-end: var(--s-1); }
-.use__save { position: sticky; inset-block-end: 0; display: grid; gap: var(--s-2); padding-block: var(--s-3); background: inherit; }
 .use__effect { margin: 0; min-block-size: 1lh; font: var(--type-body-md); color: var(--c-on-surface-variant); text-wrap: pretty; }
+.use .ui-sheet__save { display: grid; gap: var(--s-2); }

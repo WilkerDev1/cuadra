@@ -7,7 +7,7 @@ import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { useSheet } from '../../../app/registry/sheet';
 import type { SanView } from '../../../core';
 import { useT } from '../../../i18n';
-import { Banner, Button, Field, Input, Skeleton } from '../../../ui';
+import { Banner, Button, Field, Input, Skeleton, SheetSave } from '../../../ui';
 import '../sans.css';
 
 export function Component() {
@@ -42,9 +42,11 @@ function Names({ san }: { san: SanView }) {
           <Input value={names[r.number]!} maxLength={60} autoComplete="off" onChange={(e) => { const name = e.target.value; setNames((all) => ({ ...all, [r.number]: name })); sheet.setDirty(true); }} />
         </Field>
       ))}
-      <Button type="submit" variant="primary" size="lg" fullWidth loading={save.isPending} className="sans-form__save">
-        {t('sans.form.save')}
-      </Button>
+      <SheetSave>
+        <Button type="submit" variant="primary" size="lg" fullWidth loading={save.isPending}>
+          {t('sans.form.save')}
+        </Button>
+      </SheetSave>
     </form>
   );
 }

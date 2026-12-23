@@ -1,12 +1,12 @@
 import { useState, type FormEvent } from 'react';
-import { useNavigate } from 'react-router';
 import { useAccounts, useCurrency, useFields, useMoneyFormat, useMoneyParse, useWorkspaceId } from '../../../app/data/hooks';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
+import { useGo } from '../../../app/registry/navigation';
 import { useSheet } from '../../../app/registry/sheet';
 import { useToday } from '../../../app/state/day';
 import { MAX_SAN_NUMBERS, sanPot, sanTurns, type CreateSanInput } from '../../../core';
 import { useT } from '../../../i18n';
-import { Banner, Button, ButtonGroup, Chip, Combobox, DateField, Field, Input, Select, Switch } from '../../../ui';
+import { Banner, Button, ButtonGroup, Chip, Combobox, DateField, Field, Input, Select, Switch, SheetSave } from '../../../ui';
 import { shortDate } from '../components/parts';
 import { passedRounds, ruleOf, type SanEvery } from '../logic';
 import '../sans.css';
@@ -17,7 +17,7 @@ export function Component() {
   const t = useT();
   const ws = useWorkspaceId();
   const sheet = useSheet();
-  const navigate = useNavigate();
+  const go = useGo();
   const today = useToday();
   const money = useMoneyFormat();
   const parse = useMoneyParse();
@@ -67,7 +67,7 @@ export function Component() {
         workspaceId: ws, name: name.trim(), quotaMinor, numbers: n, mine, ...ruleOf(every), startDate, priorRounds: allPut ? passed : 0,
         organizer, holderId: organizer ? null : holderId, ...(mine.length > 0 ? { accountId: account } : {}),
       },
-      { onSuccess: (r) => { sheet.setDirty(false); void navigate(`/e/${ws}/personas/sanes/${r.value.id}`, { replace: true }); } },
+      { onSuccess: (r) => { sheet.setDirty(false); go(`/e/${ws}/personas/sanes/${r.value.id}`, { replace: true }); } },
     );
   };
 
@@ -98,7 +98,7 @@ export function Component() {
         </Field>
       ) : null}
       <Field label={t('sans.form.start')}>
-        <DateField value={startDate} today={today} onChange={(d) => d !== '' && dirty(setStart)(d)} />
+        <DateField quick={false} value={startDate} today={today} onChange={(d) => d !== '' && dirty(setStart)(d)} />
       </Field>
       {passed === 0 || mine.length === 0 ? null : <Switch label={t('sans.form.priorPaid')} description={t('sans.form.prior', { n: passed })} checked={allPut} onChange={dirty(setAllPut)} />}
       {mine.length === 0 ? null : (
@@ -118,9 +118,11 @@ export function Component() {
         </Field>
       )}
       {pot === null ? null : <p className="san-total t-title">{first === undefined ? t('sans.form.totalOnly', { amount: money(pot) }) : t('sans.form.total', { amount: money(pot), date: shortDate(first.date, today) })}</p>}
-      <Button type="submit" variant="primary" size="lg" fullWidth loading={create.isPending} className="sans-form__save">
-        {t('sans.form.save')}
-      </Button>
+      <SheetSave>
+        <Button type="submit" variant="primary" size="lg" fullWidth loading={create.isPending}>
+          {t('sans.form.save')}
+        </Button>
+      </SheetSave>
     </form>
   );
 }

@@ -9,7 +9,7 @@ import { useChangeProfile, useModules } from '../../../app/registry/hooks';
 import { useSheet } from '../../../app/registry/sheet';
 import { profilesOf, type BusinessAnswers, type PersonalAnswers, type Profile, type ProfileChange } from '../../../core';
 import { useT } from '../../../i18n';
-import { Banner, Button, ButtonGroup, Skeleton } from '../../../ui';
+import { Banner, Button, ButtonGroup, SheetSave, Skeleton } from '../../../ui';
 import { Helpers, Income, Sells, Spending, Tasks } from '../components/Questions';
 import { answersAt, NO_ANSWERS } from '../flow';
 import '../onboarding.css';
@@ -81,7 +81,7 @@ function Answers({ profile, born }: { profile: Profile | null; born: Use }) {
           <section className="use__q">{ask('tareas')}<Tasks labelledBy="use-tareas" {...b} /></section>
         </>
       ) : null}
-      <div className="use__save">
+      <SheetSave>
         <Effect next={next} names={names} />
         <Button
           variant="filled"
@@ -98,7 +98,7 @@ function Answers({ profile, born }: { profile: Profile | null; born: Use }) {
         >
           {t('onboarding.use.save')}
         </Button>
-      </div>
+      </SheetSave>
     </div>
   );
 }
