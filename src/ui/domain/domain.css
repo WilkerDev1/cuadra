@@ -155,6 +155,20 @@ button.ui-inout__half:active { border-radius: var(--shape-lg); }
 
 .ui-donemark { display: inline-grid; place-items: center; flex: none; background: var(--c-secondary-container); color: var(--c-on-secondary-container); clip-path: var(--morph-cookie); }
 .ui-donemark svg { inline-size: 42%; block-size: 42%; stroke-width: 2.5; }
+.ui-donemark--play { animation: ui-fade-in var(--motion-effects) both, ui-donemark-in var(--motion-spatial) both; }
+@keyframes ui-donemark-in { from { scale: .72; rotate: -24deg; } }
+@media (prefers-reduced-motion: reduce) { @keyframes ui-donemark-in {} }
+
+/* El indicador y el sello comparten sitio y tamaño: el cuadro del uno es el cuadro del otro */
+.ui-stampslot { display: inline-grid; flex: none; inline-size: var(--size); block-size: var(--size); }
+.ui-stampslot > * { grid-area: 1 / 1; }
+.ui-stampslot .ui-loading__shape { inline-size: 100%; block-size: 100%; }
+.ui-stampslot .ui-stampslot__settle { background: var(--c-highlight); animation: ui-settle var(--motion-spatial) both; }
+@keyframes ui-settle { from { background: var(--c-primary); clip-path: var(--morph-cookie); rotate: -45deg; } }
+@media (prefers-reduced-motion: reduce) {
+  @keyframes ui-settle {}
+  .ui-stampslot .ui-stampslot__settle { display: none; }
+}
 
 .ui-stamp-void {
   display: inline-block;

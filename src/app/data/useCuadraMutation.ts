@@ -1,6 +1,7 @@
 import { useMutation, type UseMutationResult } from '@tanstack/react-query';
 import type { Cuadra, DomainError, Mutation } from '../../core';
 import { t } from '../../i18n';
+import { playMoment, type Moment } from '../moments';
 import { useUiStore } from '../state/uiStore';
 import { useCuadra } from './CuadraProvider';
 import { errorMessage } from './errorMessage';
@@ -13,6 +14,11 @@ export interface CuadraMutationOptions<I, O> {
   successToast?: ToastSpec | ((o: O, input: I) => ToastSpec);
   /** Si existe, el aviso lleva «Deshacer» (por ejemplo, anular lo recién creado). */
   undo?: (c: Cuadra, o: O) => Promise<unknown>;
+  /**
+   * El momento que trae el resultado (`app/moments`). Una respuesta sale con su aviso y además la pantalla puede mover lo
+   * que cambió. Con lo demás hay una sola voz: si alguien lo enseña con `useMoment`, `successToast` no sale.
+   */
+  moment?: (o: O, input: I) => Moment | null;
   /**
    * Los errores salen en un aviso traducido (`errors.<código>`). Pon `false` si el formulario los muestra en
    * línea (campo con error): la promesa de `mutateAsync` igualmente rechaza.
@@ -33,18 +39,25 @@ export function useCuadraMutation<I, O>(
   const warn = (error: unknown) => {
     pushToast({ message: 'common.error.toast', params: { message: errorMessage(error, t) }, tone: 'warn' });
   };
-  return useMutation<Mutation<O>, DomainError, I>({
-    mutationFn: (input) => fn(cuadra, input),
-    onSuccess: (result, input) => {
-      const toast = opts?.successToast;
-      if (toast === undefined) return;
-      const spec = resolve(typeof toast === 'function' ? toast(result.value, input) : toast);
-      const undo = opts?.undo;
-      pushToast({
+  const successVoice = (result: Mutation<O>, input: I): (() => void) | undefined => {
+    const toast = opts?.successToast;
+    if (toast === undefined) return undefined;
+    const spec = resolve(typeof toast === 'function' ? toast(result.value, input) : toast);
+    const undo = opts?.undo;
+    return () =>
+      void pushToast({
         ...spec,
         // Si deshacer falla se dice: en silencio, la persona cree que el movimiento ya no está.
         ...(undo === undefined ? {} : { undo: () => void undo(cuadra, result.value).catch(warn) }),
       });
+  };
+  return useMutation<Mutation<O>, DomainError, I>({
+    mutationFn: (input) => fn(cuadra, input),
+    onSuccess: (result, input) => {
+      const moment = opts?.moment?.(result.value, input) ?? null;
+      const say = successVoice(result, input);
+      if (moment === null || moment.level === 'response') say?.();
+      if (moment !== null) playMoment(moment, say);
     },
     onError: (error) => {
       if (opts?.errorToast === false) return;

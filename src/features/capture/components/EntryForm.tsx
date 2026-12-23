@@ -7,6 +7,7 @@ import { useNavigate } from 'react-router';
 import { errorMessage } from '../../../app/data/errorMessage';
 import { useAccounts, useFormSchema, useWorkspaceId, useWorkspaceSetting } from '../../../app/data/hooks';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
+import { recordSaved } from '../../../app/moments';
 import { useSheet } from '../../../app/registry/sheet';
 import { addDays, type FieldValue, type Id, type Minor, type Transaction, type TxDraft, type TxPatch } from '../../../core';
 import { t as tGlobal, useT } from '../../../i18n';
@@ -125,6 +126,7 @@ export function EntryForm({ initial, original, quick }: EntryFormProps) {
   const create = useCuadraMutation((c, d: TxDraft) => c.transactions.create(d), {
     successToast: (tx) => ({ key: 'capture.toast.saved', params: { amount: money(tx.amountMinor, tx.kind), account: accountName(tx.accountId) } }),
     undo: (c, tx) => c.transactions.void(tx.id, tGlobal('capture.undoReason')),
+    moment: (tx) => recordSaved(tx.id),
     errorToast: false,
   });
   const update = useCuadraMutation((c, input: { id: Id; patch: TxPatch }) => c.transactions.update(input.id, input.patch), {

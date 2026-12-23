@@ -33,7 +33,7 @@ export type { FieldProps, InputProps, TextareaProps, SelectProps, SelectOption, 
 // Encima de la pantalla
 export { Sheet, Dialog, InfoTip, Menu } from './primitives/Overlay';
 export type { SheetProps, DialogProps, InfoTipProps, MenuProps, MenuItem } from './primitives/Overlay';
-export { ToastRegion, ToastProvider, useToast } from './primitives/Toast';
+export { announce, ToastRegion, ToastProvider, useToast } from './primitives/Toast';
 export type { ToastItem, ToastRegionProps } from './primitives/Toast';
 export { LoadingIndicator, Progress } from './primitives/Progress';
 export type { LoadingIndicatorProps, ProgressProps } from './primitives/Progress';
@@ -51,8 +51,8 @@ export type { SpaceMarkProps } from './domain/SpaceMark';
 export { spaceInitial, spaceTint } from './domain/spaceTint';
 export { AmountKeypad } from './domain/AmountKeypad';
 export type { AmountKeypadProps, AmountKeypadHandle } from './domain/AmountKeypad';
-export { Stamp, DoneMark, DoubleRule, Total, KindBadge, AccountChip, KIND_ICON, KIND_TONE, ACCOUNT_ICON } from './domain/Marks';
-export type { StampProps, DoubleRuleProps, TotalProps, KindBadgeProps, AccountChipProps } from './domain/Marks';
+export { Stamp, StampSlot, DoneMark, DoubleRule, Total, KindBadge, AccountChip, KIND_ICON, KIND_TONE, ACCOUNT_ICON } from './domain/Marks';
+export type { StampProps, StampSlotProps, DoubleRuleProps, TotalProps, KindBadgeProps, AccountChipProps } from './domain/Marks';
 export { FieldInput, FilterChips, PeriodPicker, FIELD_TYPE_ICON } from './domain/Filters';
 export type { FieldInputProps, FilterChipsProps, ActiveFilter, PeriodPickerProps } from './domain/Filters';
 export {

@@ -33,7 +33,8 @@ function isEditable(el: Element | null): boolean {
   return el.isContentEditable || el instanceof HTMLTextAreaElement || (el instanceof HTMLInputElement && !['button', 'checkbox', 'radio', 'submit', 'reset'].includes(el.type));
 }
 
-function announce(text: string, region: HTMLElement | null) {
+/** Dice algo al lector de pantalla sin mover el foco: `ariaNotify` donde existe y, si no, la región viva que se le dé. */
+export function announce(text: string, region: HTMLElement | null) {
   const doc = document as Document & { ariaNotify?: (s: string) => void };
   if (typeof doc.ariaNotify === 'function') doc.ariaNotify(text);
   else if (region !== null) {

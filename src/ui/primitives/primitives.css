@@ -734,6 +734,10 @@ button.ui-chip:active:not(:disabled) { border-radius: var(--shape-xs); }
 .ui-row-swipe:not(.ui-row-swipe--actions) { overflow: hidden; }
 .ui-row-swipe::-webkit-scrollbar { display: none; }
 @media (prefers-reduced-motion: no-preference) { .ui-row-swipe { scroll-behavior: smooth; } }
+/* la fila que se acaba de anotar entra en su sitio; las demás no se mueven por ella */
+.ui-enter { animation: ui-enter var(--motion-spatial-fast) both, ui-fade-in var(--motion-effects-slow) both; }
+@keyframes ui-enter { from { translate: 0 8px; } }
+@media (prefers-reduced-motion: reduce) { @keyframes ui-enter {} }
 /* en listas virtualizadas las filas van en absoluto: la separación la pone la propia fila */
 .ui-row-swipe[data-place] { padding-block-end: var(--seg-gap); }
 .ui-row {
