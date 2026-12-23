@@ -198,7 +198,7 @@ const restoredLeg = (r: BatchTxRow): Leg => ({
   kind: 'income',
   direction: r.direction,
   amountMinor: Number(r.amount_minor),
-  date: '',
+  date: r.date,
   description: '',
   notes: '',
   values: {},
@@ -316,7 +316,7 @@ export function createBatchesService(deps: CoreDeps): BatchesService {
         assertOpenDates(await closedThrough(ctx.tx, workspaceId), rows.map((r) => r.date), { batchId: id });
         const [warnings = []] = await computeWarnings(
           ctx.tx,
-          [{ legs: [], previous: rows.map((r) => ({ accountId: r.account_id, signedMinor: Money.signed(Number(r.amount_minor), r.direction) })) }],
+          [{ legs: [], previous: rows.map((r) => ({ accountId: r.account_id, date: r.date, signedMinor: Money.signed(Number(r.amount_minor), r.direction) })) }],
           { today: ctx.clock.today(), basic: false, duplicates: false },
         );
         for (const w of warnings) ctx.warn(w);

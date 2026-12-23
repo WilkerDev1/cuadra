@@ -24,6 +24,7 @@ import {
 import { editDistance, normalizeSearch } from '../text';
 import type { Direction, FieldValue, FieldValues, Id, IsoDate, Minor, TxKind, Warning } from '../types';
 import type { CoreDeps } from '../uow';
+import { accountMoney, type AccountMoney } from './balances';
 import type { TransferDraft, TxDraft } from './transactions';
 
 /** Aviso far_date: fecha a más de estos días de hoy (prueba 84). */
@@ -305,9 +306,10 @@ export function similarDescriptions(a: string, b: string): boolean {
   return tolerance > 0 && Math.abs(x.length - y.length) <= tolerance && editDistance(x, y) <= tolerance;
 }
 
-/** Contribución con signo de un lado al saldo de su cuenta. */
+/** Contribución con signo de un lado al saldo de su cuenta. La fecha dice si ya cuenta en el de hoy. */
 export interface Contribution {
   accountId: Id;
+  date: IsoDate;
   signedMinor: Minor;
 }
 
@@ -327,7 +329,7 @@ export interface WarnOptions {
   basic?: boolean;
   /** possible_duplicate (una consulta por lote). Por defecto true. */
   duplicates?: boolean;
-  /** negative_balance con saldo corrido en el orden de los items. Por defecto true. */
+  /** negative_balance: el saldo de hoy (balances.ts), corrido en el orden de los items. Por defecto true. */
   negative?: boolean;
 }
 
@@ -358,17 +360,9 @@ export async function computeWarnings(tx: SqlExecutor, items: readonly WarnItem[
   if (accountIds.length === 0) return out;
   const excluded = new Set(items.flatMap((it) => it.excludeIds ?? []));
 
-  // Saldos actuales (todo lo activo, de cualquier fecha: I-1).
-  const balances = new Map<Id, Minor>();
-  if (negative) {
-    const rows = await tx.all<{ account_id: string; b: number }>(
-      `SELECT account_id, SUM(CASE direction WHEN 'in' THEN amount_minor ELSE -amount_minor END) AS b
-       FROM transactions WHERE status = 'active' AND account_id IN (${placeholders(accountIds.length)})
-       GROUP BY account_id`,
-      accountIds,
-    );
-    for (const r of rows) balances.set(r.account_id, Number(r.b));
-  }
+  // Lo que hay hoy. Lo fechado para después no lo mueve: de eso avisa la proyección.
+  const money = negative ? await accountMoney(tx, accountIds, opts.today) : new Map<Id, AccountMoney>();
+  const countsToday = (date: string) => !isStorableDate(date) || date <= opts.today;
 
   // Saldos iniciales activos (los del propio lote mandan sobre los guardados).
   const openings = new Map<Id, IsoDate>();
@@ -407,7 +401,7 @@ export async function computeWarnings(tx: SqlExecutor, items: readonly WarnItem[
     }
   }
 
-  const running = new Map(balances);
+  const running = new Map([...money].map(([id, m]) => [id, m.balanceMinor]));
   items.forEach((it, index) => {
     const warnings = out[index]!;
     const seen = new Set<string>();
@@ -449,16 +443,18 @@ export async function computeWarnings(tx: SqlExecutor, items: readonly WarnItem[
     if (negative) {
       const delta = new Map<Id, Minor>();
       for (const leg of it.legs) {
-        if (!Money.isValidAmount(leg.amountMinor)) continue;
+        if (!Money.isValidAmount(leg.amountMinor) || !countsToday(leg.date)) continue;
         delta.set(leg.accountId, Money.add(delta.get(leg.accountId) ?? 0, Money.signed(leg.amountMinor, leg.direction)));
       }
       for (const p of it.previous ?? []) {
+        if (!countsToday(p.date)) continue;
         delta.set(p.accountId, Money.sub(delta.get(p.accountId) ?? 0, p.signedMinor));
       }
       for (const [accountId, d] of delta) {
         const after = Money.add(running.get(accountId) ?? 0, d);
         running.set(accountId, after);
-        if (d < 0 && after < 0) push({ code: 'negative_balance', accountId, balanceAfterMinor: after });
+        // Deber en una tarjeta es lo normal: ahí no se avisa.
+        if (d < 0 && after < 0 && money.get(accountId)?.availableMinor !== null) push({ code: 'negative_balance', accountId, balanceAfterMinor: after });
       }
     }
   });
@@ -501,8 +497,8 @@ type EditingState = {
 
 async function loadEditing(tx: SqlExecutor, editingId: Id | undefined): Promise<EditingState | null> {
   if (editingId === undefined) return null;
-  const rows = await tx.all<{ id: string; account_id: string; direction: string; amount_minor: number; status: string }>(
-    `SELECT id, account_id, direction, amount_minor, status FROM transactions
+  const rows = await tx.all<{ id: string; account_id: string; direction: string; amount_minor: number; status: string; date: string }>(
+    `SELECT id, account_id, direction, amount_minor, status, date FROM transactions
      WHERE id = ? OR (transfer_group_id IS NOT NULL
        AND transfer_group_id = (SELECT transfer_group_id FROM transactions WHERE id = ?))`,
     [editingId, editingId],
@@ -517,7 +513,7 @@ async function loadEditing(tx: SqlExecutor, editingId: Id | undefined): Promise<
     ids: rows.map((r) => r.id),
     previous: rows
       .filter((r) => r.status === 'active')
-      .map((r) => ({ accountId: r.account_id, signedMinor: Money.signed(Number(r.amount_minor), r.direction as Direction) })),
+      .map((r) => ({ accountId: r.account_id, date: r.date, signedMinor: Money.signed(Number(r.amount_minor), r.direction as Direction) })),
     values,
   };
 }

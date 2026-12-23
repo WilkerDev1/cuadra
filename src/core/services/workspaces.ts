@@ -7,6 +7,7 @@ import type { SqlExecutor } from '../ports';
 import { insertSql, recordValues, selectColumns, toWorkspace, type WorkspaceRecord } from '../sql/rows';
 import type { Currency, Id, Mutation, Workspace, WorkspaceSummary } from '../types';
 import { mutate, readTx, type CoreDeps, type UowCtx } from '../uow';
+import { balanceSql } from './balances';
 
 export interface WorkspacesService {
   list(opts?: { includeArchived?: boolean }): Promise<WorkspaceSummary[]>;
@@ -186,13 +187,14 @@ export function createWorkspacesService(deps: CoreDeps): WorkspacesService {
         WorkspaceRecord & { balance_minor: number; account_count: number; last_date: string | null }
       >(
         `SELECT ${selectColumns('workspaces', 'w')},
-           COALESCE((SELECT SUM(CASE t.direction WHEN 'in' THEN t.amount_minor ELSE -t.amount_minor END)
-                     FROM transactions t WHERE t.workspace_id = w.id AND t.status = 'active'), 0) AS balance_minor,
+           COALESCE((SELECT SUM(${balanceSql('a')}) FROM accounts a
+                     WHERE a.workspace_id = w.id AND a.archived_at IS NULL), 0) AS balance_minor,
            (SELECT COUNT(*) FROM accounts a WHERE a.workspace_id = w.id AND a.archived_at IS NULL) AS account_count,
            (SELECT MAX(t.date) FROM transactions t WHERE t.workspace_id = w.id AND t.status = 'active') AS last_date
          FROM workspaces w
          ${opts.includeArchived ? '' : 'WHERE w.archived_at IS NULL'}
          ORDER BY w.archived_at IS NOT NULL, w.sort_order, w.created_at, w.id`,
+        { today: deps.clock.today() },
       );
       return rows.map((r) => ({
         ...toWorkspace(r),

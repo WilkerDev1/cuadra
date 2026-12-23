@@ -46,7 +46,7 @@ export default {
   'ledger.totals.in': 'Entradas',
   'ledger.totals.out': 'Salidas',
   'ledger.totals.net': 'Neto',
-  'ledger.totals.tip': 'Las transferencias y los saldos iniciales no cuentan como entrada ni salida.',
+  'ledger.totals.tip': 'Cuenta hasta hoy. Las transferencias y los saldos iniciales no son entrada ni salida.',
   'ledger.totals.count': '{n, plural, one {# movimiento} other {# movimientos}}',
   'ledger.totals.voided': '{n, plural, one {# anulado} other {# anulados}}',
 

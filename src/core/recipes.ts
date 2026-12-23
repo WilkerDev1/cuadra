@@ -103,6 +103,15 @@ export function resolvePeriod(
   return { from, to, label: periodLabel(from, to) };
 }
 
+/**
+ * Hasta dónde se cuenta el dinero de un periodo: si incluye hoy, hasta hoy; si no, hasta su fin. Lo fechado después
+ * aún no ha entrado ni salido.
+ */
+export function cashEnd(range: { from: IsoDate | null; to: IsoDate | null }, today: IsoDate): IsoDate | null {
+  const started = range.from === null || range.from <= today;
+  return started && (range.to === null || range.to > today) ? today : range.to;
+}
+
 // ── Validación de forma (lectura desde la BD o desde plantillas) ─────────────────────
 
 type Check = string | null; // ruta del fallo o null

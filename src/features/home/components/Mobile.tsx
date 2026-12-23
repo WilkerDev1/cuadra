@@ -5,7 +5,7 @@ import { Link } from 'react-router';
 import { useDashboard, useWorkspace } from '../../../app/data/hooks';
 import { useT } from '../../../i18n';
 import { formatDate } from '../../../i18n/format';
-import { AmountText, InfoTip, Sparkline } from '../../../ui';
+import { AmountText, InfoTip, MoneyNotes, Sparkline } from '../../../ui';
 import { groupByDay, tail } from '../logic/chart';
 import { mobileOptions } from '../logic/period';
 import { useAttention, useCategoryField, useHomeLinks } from '../useHomeModel';
@@ -48,6 +48,7 @@ export function Mobile() {
       <section className="home-mslab" aria-label={t('home.balance.label')}>
         <p className="home-slab__label">{t('home.balance.label')}</p>
         <AmountText minor={d.balance.totalMinor} size="hero" highlight animate onForest currency={d.currency} />
+        <MoneyNotes todayMinor={d.balance.totalMinor} scheduledMinor={d.balance.scheduledMinor} archivedMinor={d.balance.archivedMinor} currency={d.currency} onForest />
         {trend.length > 1 ? <HeroSpark values={trend} label={t('home.balance.trend', { period: monthName })} /> : null}
         <p className="home-mslab__meta">
           {t('home.balance.accounts', { n: d.accounts.length, date: formatDate(d.today).replace(/ \d{4}$/, '') })}

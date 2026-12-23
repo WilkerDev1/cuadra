@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Money, type AccountWithBalance } from '../../../core';
-import { dropSlot, fullOrder, groupByType, moveBy, moveTo, parseOpening, slotToIndex, splitArchived, totalOf } from './accounts';
+import { dropSlot, fullOrder, groupByType, moveBy, moveTo, notesOf, parseOpening, slotToIndex, splitArchived, totalOf } from './accounts';
 
 function acc(id: string, type: AccountWithBalance['type'], balanceMinor: number, sortOrder: number, archived = false): AccountWithBalance {
   return {
@@ -15,6 +15,9 @@ function acc(id: string, type: AccountWithBalance['type'], balanceMinor: number,
     createdAt: '',
     updatedAt: '',
     balanceMinor,
+    scheduledMinor: 0,
+    reservedMinor: 0,
+    availableMinor: null,
     lastMovementDate: null,
     isNegative: balanceMinor < 0,
     openingTransactionId: null,
@@ -37,6 +40,12 @@ describe('cuentas', () => {
       ['card', -435000],
     ]);
     expect(totalOf(active)).toBe(1115000);
+  });
+
+  it('la letra pequeña del total: lo ya fechado de las activas y lo que quedó archivado', () => {
+    const { active, archived } = splitArchived([{ ...acc('caja', 'cash', 900, 0), scheduledMinor: -300 }, acc('banco', 'bank', 50, 1), { ...acc('vieja', 'bank', 70, 2, true), scheduledMinor: 5 }]);
+    expect(totalOf(active)).toBe(950);
+    expect(notesOf(active, archived)).toEqual({ scheduledMinor: -300, archivedMinor: 70 });
   });
 
   it('mueve con flechas y por arrastre', () => {

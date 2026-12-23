@@ -1,18 +1,17 @@
 // Proyección (docs/PLAN-0.2.md §2): el saldo de hoy más lo que se sabe que viene. Nada de tendencias: solo suma
 // movimientos ya anotados con fecha futura, fijos sin resolver y deudas con vencimiento, y cada línea se puede ver.
 //
-// - Hoy = saldo de todo lo activo con fecha hasta hoy. Lo anotado con fecha futura entra en su día, no antes.
+// - Hoy = el total del espacio o el saldo de las cuentas que se miran (balances.ts). Lo anotado con fecha futura
+//   entra en su día, no antes.
 // - Lo atrasado cuenta hoy: sigue haciendo falta ese dinero. Lo atrasado de un fijo en pausa, no.
 // - Una transferencia no mueve el total. Mirando solo unas cuentas, sí mueve la de cada lado.
 // - Una deuda con vencimiento aún no tiene cuenta: cuenta en el total, no al mirar unas cuentas concretas.
 import { addDays } from '../dates';
 import { DomainError } from '../errors';
-import { MAX_MINOR } from '../money';
-import type { SqlExecutor } from '../ports';
 import type { Forecast, ForecastPoint, Id, IsoDate, Minor } from '../types';
 import { readTx, type CoreDeps } from '../uow';
+import { addCapped as add, effectOn, spaceMoney } from './balances';
 import { agendaItems, loadUpcoming, toView, type ScheduleAgendaItem } from './schedules';
-import { marks } from './schedule-store';
 
 export interface ForecastView extends Forecast {
   /** Lo que se sumó, con lo atrasado delante. Mirando unas cuentas, solo lo que las toca. */
@@ -41,31 +40,6 @@ export interface ForecastService {
   monthly(workspaceId: Id): Promise<MonthlyOverview>;
 }
 
-/** Suma que no se sale de rango: una proyección con montos absurdos se queda en el tope en vez de fallar. */
-const add = (a: Minor, b: Minor): Minor => Math.max(-MAX_MINOR, Math.min(MAX_MINOR, a + b));
-
-async function balanceAsOf(tx: SqlExecutor, workspaceId: Id, today: IsoDate, accountIds: readonly Id[] | null): Promise<Minor> {
-  const r = await tx.get<{ b: number | null }>(
-    `SELECT SUM(CASE direction WHEN 'in' THEN amount_minor ELSE -amount_minor END) AS b FROM transactions
-     WHERE workspace_id = ? AND status = 'active' AND date <= ?
-     ${accountIds === null ? '' : `AND account_id IN (${marks(accountIds.length)})`}`,
-    [workspaceId, today, ...(accountIds ?? [])],
-  );
-  return Number(r?.b ?? 0);
-}
-
-/** Lo que una línea mete y saca de las cuentas que se miran (null: todas). null si no las toca. */
-function effectOf(it: ScheduleAgendaItem, accounts: ReadonlySet<Id> | null): { in: Minor; out: Minor } | null {
-  const from = accounts === null || (it.accountId !== null && accounts.has(it.accountId));
-  if (it.kind === 'transfer') {
-    const to = accounts === null || (it.toAccountId !== null && accounts.has(it.toAccountId));
-    if (!from && !to) return null;
-    return from && to ? { in: 0, out: 0 } : from ? { in: 0, out: it.amountMinor } : { in: it.amountMinor, out: 0 };
-  }
-  if (!from) return null;
-  return it.kind === 'income' ? { in: it.amountMinor, out: 0 } : { in: 0, out: it.amountMinor };
-}
-
 export function createForecastService(deps: CoreDeps): ForecastService {
   return {
     async get(workspaceId, { days, accountIds }) {
@@ -76,15 +50,17 @@ export function createForecastService(deps: CoreDeps): ForecastService {
         const st = await loadUpcoming(tx, workspaceId, from);
         const only = accountIds === undefined ? null : [...new Set(accountIds)];
         for (const id of only ?? []) if (!st.ws.accounts.has(id)) throw new DomainError('not_found', { entity: 'account', id });
-        const accounts = only === null ? null : new Set(only);
-        const startMinor = await balanceAsOf(tx, workspaceId, from, only);
+        const money = await spaceMoney(tx, workspaceId, from);
+        const accounts = new Set(only ?? money.accounts.map((m) => m.accountId).filter((id) => st.ws.accounts.get(id)?.archived_at === null));
+        const startMinor =
+          only === null ? money.totalMinor : money.accounts.reduce((sum, m) => (accounts.has(m.accountId) ? add(sum, m.balanceMinor) : sum), 0);
 
         const items: ScheduleAgendaItem[] = [];
         const byDay = new Map<IsoDate, { in: Minor; out: Minor }>();
         let approximate = false;
         for (const it of await agendaItems(tx, st, { from, to })) {
           if (it.reason === 'paused') continue;
-          const effect = effectOf(it, accounts);
+          const effect = effectOn(it, accounts, only === null);
           if (effect === null) continue;
           items.push(it);
           if (it.amountIsEstimate && effect.in !== effect.out) approximate = true;

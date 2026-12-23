@@ -107,7 +107,7 @@ describe('saldos de cuentas', () => {
     expect(one.isNegative).toBe(false);
   });
 
-  it('saldo del espacio = suma de saldos de cuentas, incluidas archivadas', async () => {
+  it('saldo del espacio = suma de los saldos de las cuentas activas; lo archivado va aparte', async () => {
     const t = await setup();
     const { ws, caja, banco } = await workspaceWithAccounts(t);
     await rawTx(t, ws.id, banco.id, 'income', 'in', 50_000, '2026-03-01');
@@ -117,11 +117,13 @@ describe('saldos de cuentas', () => {
     expect(visible.map((a) => a.id)).toEqual([caja.id]);
     const all = await t.cuadra.accounts.list(ws.id, { includeArchived: true });
     expect(all).toHaveLength(2);
-    const sum = all.reduce((s, a) => s + a.balanceMinor, 0);
+    const sum = (list: typeof all) => list.reduce((s, a) => s + a.balanceMinor, 0);
 
     const [summary] = await t.cuadra.workspaces.list();
-    expect(summary?.balanceMinor).toBe(sum);
-    expect(summary?.balanceMinor).toBe(1_550_000);
+    expect(summary?.balanceMinor).toBe(sum(visible));
+    expect(summary?.balanceMinor).toBe(1_500_000);
+    expect(await t.cuadra.queries.balances(ws.id)).toMatchObject({ totalMinor: 1_500_000, archivedMinor: 50_000 });
+    expect(sum(all)).toBe(1_550_000);
     expect(summary?.accountCount).toBe(1);
     expect(summary?.lastMovementDate).toBe('2026-03-01');
   });

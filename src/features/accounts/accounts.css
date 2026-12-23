@@ -55,6 +55,22 @@
   display: grid;
   gap: var(--s-2);
 }
+.acc-notes {
+  padding-inline: var(--gutter) calc(var(--s-1) + var(--target) + var(--s-1));
+  justify-items: end;
+}
+/* Saldo en la tabla: la cifra de hoy y, debajo, la letra pequeña alineada con ella */
+.acc-balance {
+  display: inline-grid;
+  justify-items: end;
+  gap: var(--s-1);
+}
+.acc-balance .ui-money-notes {
+  justify-items: end;
+}
+.acc-balance .ui-money-notes__line {
+  justify-content: flex-end;
+}
 .acc-trail {
   display: inline-flex;
   align-items: center;

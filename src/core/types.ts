@@ -39,6 +39,7 @@ export interface Workspace {
   updatedAt: Timestamp;
 }
 export interface WorkspaceSummary extends Workspace {
+  /** Total de las cuentas activas, hasta hoy (services/balances.ts). */
   balanceMinor: Minor;
   accountCount: number;
   lastMovementDate: IsoDate | null;
@@ -56,9 +57,18 @@ export interface Account {
   createdAt: Timestamp;
   updatedAt: Timestamp;
 }
+/** Cuenta con su dinero. Las definiciones están en services/balances.ts. */
 export interface AccountWithBalance extends Account {
+  /** Lo que hay hoy. */
   balanceMinor: Minor;
+  /** Lo ya anotado con fecha posterior, con signo. Se enseña aparte y solo si no es 0. */
+  scheduledMinor: Minor;
+  /** En apartados abiertos. */
+  reservedMinor: Minor;
+  /** Saldo menos apartados; null en tarjetas. */
+  availableMinor: Minor | null;
   lastMovementDate: IsoDate | null;
+  /** Saldo por debajo de cero, salvo en tarjetas: ahí deber es lo normal. */
   isNegative: boolean;
   openingTransactionId: Id | null;
 }
@@ -301,6 +311,16 @@ export interface Totals {
   openingsMinor: Minor; // aparte (F-18)
   count: number;
   voidedCount: number;
+}
+/**
+ * Entró, Salió y Quedó: el dinero que ya se movió. Si el periodo incluye hoy, llega hasta hoy; lo fechado después
+ * va en `scheduled` (null si no hay) y nunca se suma sin decirlo.
+ */
+export interface CashTotals {
+  inMinor: Minor;
+  outMinor: Minor;
+  netMinor: Minor;
+  scheduled: { inMinor: Minor; outMinor: Minor; netMinor: Minor } | null;
 }
 export interface Page<T> {
   items: T[];

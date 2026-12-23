@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { createTestCuadra, type TestCuadra } from '../../test/harness';
 import { isDomainError } from '../errors';
-import type { FieldType, Id, SummaryGroup, Totals, TransactionRow, TxFilter } from '../types';
+import type { DateRange, FieldType, Id, SummaryGroup, Totals, TransactionRow, TxFilter } from '../types';
 import { ledgerFixture, type LedgerFixture } from './ledger.fixture';
 import { groupFilter, previousRange } from './queries';
 
@@ -353,7 +353,7 @@ describe('queries: saldos', () => {
     await fx.opening(archived, 1500, '2026-02-01');
     const now = await q.balances(ws);
     expect(now.byAccount).toEqual({ [caja]: 350050, [banco]: 500000 - 120000 + 50000 + 10000 - 20000, [archived]: 1500 });
-    expect(now.totalMinor).toBe(350050 + 420000 + 1500);
+    expect([now.totalMinor, now.archivedMinor]).toEqual([350050 + 420000, 1500]);
     const march = await q.balances(ws, { asOf: '2026-03-31' });
     expect(march.byAccount).toEqual({ [caja]: 320050, [banco]: 500000, [archived]: 1500 });
     const before = await q.balances(ws, { asOf: '2025-12-31' });
@@ -607,17 +607,19 @@ describe('queries: inicio y panel', () => {
     const { q, ws, fx, banco } = await seedBase();
     const tarjeta = await fx.account(ws, 'Tarjeta', { type: 'card' });
     await fx.opening(tarjeta, 75000, '2026-05-01', 'out');
+    await fx.opening(await fx.account(ws, 'Billetera', { type: 'wallet' }), 1000, '2026-05-01', 'out');
     const d = await q.home(ws);
     expect(d.isEmpty).toBe(false);
-    expect(d.totalBalanceMinor).toBe(770050 - 75000);
+    expect(d.totalBalanceMinor).toBe(770050 - 75000 - 1000);
     expect(d.month).toMatchObject({ inMinor: 0, outMinor: 20000, count: 1, voidedCount: 1 });
-    expect(d.previousMonth).toMatchObject({ inMinor: 90000, outMinor: 0, openingsMinor: -75000 });
+    expect(d.previousMonth).toMatchObject({ inMinor: 90000, outMinor: 0, openingsMinor: -76000 });
     expect(d.monthly.map((m) => m.key)).toEqual([
       '2025-07', '2025-08', '2025-09', '2025-10', '2025-11', '2025-12',
       '2026-01', '2026-02', '2026-03', '2026-04', '2026-05', '2026-06',
     ]);
     expect(d.monthly.at(-3)).toEqual({ key: '2026-04', inMinor: 0, outMinor: 120000 });
-    expect(d.negativeAccounts.map((a) => [a.name, a.balanceMinor, a.isNegative])).toEqual([['Tarjeta', -75000, true]]);
+    // Una tarjeta con deuda es lo normal; una billetera por debajo de cero, no.
+    expect(d.negativeAccounts.map((a) => [a.name, a.balanceMinor, a.isNegative])).toEqual([['Billetera', -1000, true]]);
     expect(d.negativeAccounts[0]?.openingTransactionId).not.toBeNull();
     expect(d.backup).toEqual({ lastVerifiedAt: null, reminderDays: 30, overdue: true });
 
@@ -691,7 +693,7 @@ describe('queries: inicio y panel', () => {
     const cats = d.top.find((t) => t.role === 'category');
     expect(cats?.byOut.map((x) => [x.label, x.minor, x.count])).toEqual([['Servicios', 29000, 2]]);
 
-    expect(d.attention.negativeAccounts.map((a) => a.name)).toEqual(['Tarjeta']);
+    expect(d.attention.negativeAccounts).toEqual([]); // la tarjeta debe 9000, y es lo normal
     expect(d.attention.unbalancedBatches.map((b) => [b.batch.id, b.sumMinor, b.differenceMinor])).toEqual([[lote, 4500, -500]]);
     expect(d.attention.unbalancedBatches[0]?.batch.activeCount).toBe(2);
     expect(d.attention.backup).toEqual({
@@ -776,33 +778,63 @@ describe('queries: inicio y panel', () => {
     expect(dup.items).toEqual([{ transactionId: b, duplicateOfId: a }]);
   });
 
-  it('dashboard: los movimientos con fecha posterior a hoy entran en la serie diaria de su periodo', async () => {
+  it('dashboard: lo fechado después de hoy se dibuja en la serie diaria y no cuenta en el saldo ni en lo que entró y salió', async () => {
     const { q, ws, fx, caja } = await seedBase();
     // Hoy es 15 jun 2026: una entrada el 20 jun (este mes) y una salida el 5 jul (fuera del mes, dentro del año).
     await fx.income(caja, 50000, '2026-06-20', 'Cobro programado');
     await fx.expense(caja, 30000, '2026-07-05', 'Pago de julio');
-    const sum = (d: { daily: Array<{ inMinor: number; outMinor: number }> }, k: 'inMinor' | 'outMinor') => d.daily.reduce((s, x) => s + x[k], 0);
+    const sum = (d: { today: string; daily: Array<{ date: string; inMinor: number; outMinor: number }> }, k: 'inMinor' | 'outMinor') =>
+      d.daily.reduce((s, x) => (x.date <= d.today ? s + x[k] : s), 0);
+    const cash = (period: DateRange) => q.totals(ws, { period }, { untilToday: true });
 
     const month = await q.dashboard(ws, { period: { preset: 'this_month' } });
-    // La serie llega hasta el último movimiento del periodo (no se corta en hoy) y suma lo mismo que la pizarra.
+    // La serie llega hasta el último movimiento del periodo (no se corta en hoy). Lo de hasta hoy suma lo que la pizarra.
     expect(month.daily.at(-1)?.date).toBe('2026-06-30');
     expect(sum(month, 'inMinor')).toBe(month.period.totals.inMinor);
     expect(sum(month, 'outMinor')).toBe(month.period.totals.outMinor);
+    expect(month.period.totals).toEqual(await cash({ preset: 'this_month' }));
+    expect(month.period.totals.inMinor).toBe(0); // el cobro del 20 aún no ha entrado
+    expect(month.flow.at(-1)).toMatchObject({ key: '2026-06', inMinor: 0, outMinor: 20000 });
+    expect((await q.home(ws)).month).toEqual(month.period.totals);
+    expect(month.breakdown.groups.reduce((s, g) => s + g.current.inMinor, 0)).toBe(0);
     expect(month.daily.find((x) => x.date === '2026-06-20')).toMatchObject({ inMinor: 50000, count: 1 });
-    // El saldo al cierre de hoy no cuenta lo programado; el del último día, sí (salvo lo que cae después del periodo).
+    // El saldo al cierre de hoy es el total; el del último día suma lo programado (salvo lo que cae después del periodo).
     const today = month.daily.find((x) => x.date === '2026-06-15')!;
-    expect(today.balanceMinor).toBe(month.balance.totalMinor - 50000 + 30000);
-    expect(month.daily.at(-1)?.balanceMinor).toBe(month.balance.totalMinor + 30000);
+    expect(today.balanceMinor).toBe(month.balance.totalMinor);
+    expect(month.daily.at(-1)?.balanceMinor).toBe(month.balance.totalMinor + 50000);
+    expect(month.balance.scheduledMinor).toBe(50000 - 30000);
 
     const year = await q.dashboard(ws, { period: { preset: 'this_year' } });
     expect(year.daily.at(-1)?.date).toBe('2026-07-05'); // el último programado, no el fin del año
     expect(sum(year, 'inMinor')).toBe(year.period.totals.inMinor);
     expect(sum(year, 'outMinor')).toBe(year.period.totals.outMinor);
-    expect(year.daily.at(-1)?.balanceMinor).toBe(year.balance.totalMinor);
+    expect(year.period.totals).toEqual(await cash({ preset: 'this_year' }));
+    expect(year.daily.at(-1)?.balanceMinor).toBe(year.balance.totalMinor + year.balance.scheduledMinor);
 
     // Todo el historial: hasta el último movimiento, aunque sea futuro.
     const all = await q.dashboard(ws, { period: { preset: 'all' } });
     expect(all.daily.at(-1)?.date).toBe('2026-07-05');
+  });
+
+  it('Movimientos: lo que entró y salió hasta hoy, y aparte lo ya fechado', async () => {
+    const { q, ws, fx, caja } = await seedBase();
+    const cash = async (period: DateRange, status?: 'voided' | 'all') =>
+      (await q.listTransactions(ws, { filter: { period, ...(status === undefined ? {} : { status }) }, limit: 1 })).cash;
+    expect(await cash({ preset: 'this_month' })).toEqual({ inMinor: 0, outMinor: 20000, netMinor: -20000, scheduled: null });
+    await fx.income(caja, 50000, '2026-06-20', 'Cobro programado');
+    await fx.expense(caja, 30000, '2026-07-05', 'Pago de julio');
+    await fx.expense(caja, 7, '2026-07-06', 'Anulado', { voided: 'x' });
+    expect(await cash({ preset: 'this_month' })).toEqual({ inMinor: 0, outMinor: 20000, netMinor: -20000, scheduled: { inMinor: 50000, outMinor: 0, netMinor: 50000 } });
+    expect((await cash({ preset: 'all' }, 'all')).scheduled).toEqual({ inMinor: 50000, outMinor: 30000, netMinor: 20000 });
+    // Un periodo entero por delante no se corta: lo que hay en él es lo programado, y es lo que se pidió ver.
+    expect(await cash({ from: '2026-07-01', to: '2026-07-31' })).toEqual({ inMinor: 0, outMinor: 30000, netMinor: -30000, scheduled: null });
+    expect(await cash({ from: '2026-05-01', to: '2026-05-31' })).toMatchObject({ inMinor: 90000, scheduled: null });
+    expect(await cash({ preset: 'all' }, 'voided')).toEqual({ inMinor: 0, outMinor: 0, netMinor: 0, scheduled: null });
+    // `totals` sigue siendo la suma de todas las filas de la lista, y la segunda página dice lo mismo que la primera.
+    const first = await q.listTransactions(ws, { filter: {}, limit: 1 });
+    expect(first.totals.outMinor).toBe((await q.totals(ws, {})).outMinor);
+    const second = await q.listTransactions(ws, { filter: {}, limit: 1, cursor: first.nextCursor! });
+    expect(second.cash).toEqual(first.cash);
   });
 
   it('dashboard de un espacio vacío no falla', async () => {

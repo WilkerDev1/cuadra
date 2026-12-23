@@ -3,7 +3,7 @@ import { Link, useParams } from 'react-router';
 import type { DateRange } from '../../../core';
 import { useAccounts, useWorkspaceId } from '../../../app/data/hooks';
 import { useT } from '../../../i18n';
-import { ACCOUNT_ICON, AmountText, Banner, Chip, InfoTip, Skeleton } from '../../../ui';
+import { ACCOUNT_ICON, AmountText, Banner, Chip, InfoTip, MoneyNotes, Skeleton } from '../../../ui';
 import { FilterBar } from '../components/FilterBar';
 import { LedgerView } from '../components/LedgerView';
 import { useCurrency, useUrlFilter } from '../data';
@@ -57,6 +57,7 @@ export function Component() {
             ) : null}
           </span>
           <AmountText minor={account.balanceMinor} currency={currency} size="l" highlight animate />
+          <MoneyNotes todayMinor={account.balanceMinor} scheduledMinor={account.scheduledMinor} currency={currency} />
         </div>
       </header>
       <FilterBar filter={filter} setFilter={setFilter} defaultPeriod={DEFAULT_PERIOD} fixedAccountId={accountId} exportName={account.name} />

@@ -752,7 +752,7 @@ export interface Workspace {
   createdAt: Timestamp; updatedAt: Timestamp;
 }
 export interface WorkspaceSummary extends Workspace {
-  balanceMinor: Minor; accountCount: number; lastMovementDate: IsoDate | null;
+  balanceMinor: Minor; /* cuentas activas, hoy */ accountCount: number; lastMovementDate: IsoDate | null;
 }
 
 export interface Account {
@@ -761,7 +761,8 @@ export interface Account {
   archivedAt: Timestamp | null; createdAt: Timestamp; updatedAt: Timestamp;
 }
 export interface AccountWithBalance extends Account {
-  balanceMinor: Minor; lastMovementDate: IsoDate | null; isNegative: boolean;
+  balanceMinor: Minor; scheduledMinor: Minor; reservedMinor: Minor; availableMinor: Minor | null; // services/balances.ts
+  lastMovementDate: IsoDate | null; isNegative: boolean; // nunca en tarjetas
   openingTransactionId: Id | null;
 }
 
@@ -1131,12 +1132,12 @@ export interface SummaryResult {
 
 export interface QueriesService {
   listTransactions(workspaceId: Id, input: { filter: TxFilter; sort?: TxSort; limit?: number; cursor?: string }):
-    Promise<Page<TransactionRow> & { totals: Totals }>;          // totales del conjunto filtrado completo
+    Promise<Page<TransactionRow> & { totals: Totals; cash: CashTotals }>; // del conjunto filtrado completo; `cash`, hasta hoy
   /** Agrupado por día con subtotal diario, para la lista móvil. */
   listByDay(workspaceId: Id, input: { filter: TxFilter; limit?: number; cursor?: string }):
     Promise<Page<{ date: IsoDate; inMinor: Minor; outMinor: Minor; items: TransactionRow[] }>>;
-  totals(workspaceId: Id, filter: TxFilter): Promise<Totals>;
-  balances(workspaceId: Id, opts?: { asOf?: IsoDate }): Promise<{ byAccount: Record<Id, Minor>; totalMinor: Minor }>;
+  totals(workspaceId: Id, filter: TxFilter, opts?: { untilToday?: boolean }): Promise<Totals>;
+  balances(workspaceId: Id, opts?: { asOf?: IsoDate }): Promise<{ byAccount: Record<Id, Minor>; totalMinor: Minor; archivedMinor: Minor }>;
   /** Serie de saldo diario/mensual (gráfica de línea). */
   balanceSeries(workspaceId: Id, input: { accountIds?: Id[]; period: DateRange; unit: 'day' | 'month' }):
     Promise<Array<{ key: string; balanceMinor: Minor }>>;
@@ -1148,7 +1149,7 @@ export interface QueriesService {
     negativeAccounts: AccountWithBalance[]; isEmpty: boolean;
     backup: { lastVerifiedAt: Timestamp | null; reminderDays: number; overdue: boolean };
   }>;
-  /** Panel de escritorio completo en una llamada (4 sentencias en una transacción de lectura). */
+  /** Panel de escritorio completo en una llamada (una transacción de lectura; tope de viajes en queryPlans.test.ts). */
   dashboard(workspaceId: Id, opts?: DashboardOptions): Promise<DashboardData>;
 }
 // DashboardOptions: { period?, months? (1–60, 12), seriesUnit? ('day'|'week'|'month'), breakdown?: GroupBy,
@@ -1157,8 +1158,8 @@ export interface QueriesService {
 //   comparación, top de categorías y contactos, attention { negativeAccounts, unbalancedBatches,
 //   possibleDuplicates, backup }, recent, y para las gráficas del periodo (§5.5):
 //   - daily: un punto por día del periodo { date, inMinor, outMinor, netMinor, balanceMinor, count }, hasta
-//     hoy o, si hay movimientos con fecha posterior, hasta el último (sin pasar del fin del periodo): sus sumas
-//     son las de period.totals. Como mucho 1 100 días (los últimos).
+//     hoy o, si hay movimientos con fecha posterior, hasta el último (sin pasar del fin del periodo). Las sumas
+//     de los días hasta hoy son las de period.totals: lo fechado después aún no ha entrado ni salido. Como mucho 1 100 días (los últimos).
 //   - dailyOpeningMinor: saldo total al cierre del día anterior al primer punto.
 //   - previousDaily: { openingMinor, balances: [{ date, balanceMinor }] } del periodo anterior equivalente, o null.
 //   Tipos exactos en src/core/services/queries.ts; la fachada exporta además groupFilter() (clic en
@@ -1614,8 +1615,8 @@ Ningún servicio se da por terminado sin sus pruebas en verde. Todas usan `creat
 
 | # | Invariante |
 |---|---|
-| I-1 | Saldo de una cuenta = Σ con signo de sus movimientos **activos** de todo tipo |
-| I-2 | Saldo del espacio = Σ saldos de sus cuentas (incluidas archivadas) |
+| I-1 | Saldo de una cuenta = Σ con signo de sus movimientos **activos** de todo tipo con fecha **hasta hoy**. Lo fechado después va aparte (`scheduledMinor`, «Con lo ya fechado») |
+| I-2 | Total del espacio = Σ saldos de sus cuentas **activas**. Lo que quede en archivadas va aparte (`archivedMinor`, «En cuentas archivadas») |
 | I-3 | Entradas/salidas solo cuentan `income`/`expense`; transferencias y saldo inicial van en líneas propias |
 | I-4 | En el espacio, Σ transferencias entrantes = Σ salientes (activas) |
 | I-5 | Saldo inicial del periodo + saldos iniciales en el periodo + entradas − salidas + transf. entrantes − transf. salientes = saldo final (por cuenta y total) |
@@ -1659,9 +1660,11 @@ Ningún servicio se da por terminado sin sus pruebas en verde. Todas usan `creat
 20. `checksum distinto de una migración aplicada → migration_checksum`
 21. `foreign_keys está activo al abrir (PRAGMA foreign_keys = 1)`
 
+**`src/core/services/balances.test.ts`**: el dinero, definido una vez en `services/balances.ts` (`accountMoney`, `spaceMoney`). Con un movimiento futuro, una cuenta archivada con dinero y una tarjeta con deuda, Cuentas, Inicio, Espacios, arqueo, proyección y avisos dicen lo mismo. Ninguna pantalla suma ni ninguna consulta reescribe esas definiciones.
+
 **`src/core/services/accounts.test.ts`**
 22. `saldo = inicial + entradas − salidas ± transferencias, sin anulados`
-23. `saldo del espacio = suma de saldos de cuentas, incluidas archivadas`
+23. `saldo del espacio = suma de los saldos de las cuentas activas; lo archivado va aparte`
 24. `una salida que deja la cuenta en negativo se guarda con aviso negative_balance`
 25. `cuenta archivada conserva movimientos y rechaza nuevos (account_archived)`
 26. `balances asOf excluye movimientos posteriores a la fecha`

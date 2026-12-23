@@ -41,6 +41,7 @@ import type {
 import { mutate, readTx, type CoreDeps, type UowCtx } from '../uow';
 import { OPENING_DESCRIPTION, type OpeningInput } from './accounts';
 import { diffTransaction, transactionHistory, type AuditRecordInput } from './audit';
+import { accountMoney } from './balances';
 import {
   assertAccount,
   assertAmount,
@@ -174,8 +175,8 @@ async function workspaceOfTransaction(ex: Pick<SqlExecutor, 'get'>, id: Id): Pro
 
 const legsOf = (l: Loaded): Transaction[] => (l.other ? [l.tx, l.other.tx] : [l.tx]);
 
-const contributionOf = (t: Pick<Transaction, 'accountId' | 'amountMinor' | 'direction' | 'status'>): Contribution[] =>
-  t.status === 'active' ? [{ accountId: t.accountId, signedMinor: Money.signed(t.amountMinor, t.direction) }] : [];
+const contributionOf = (t: Pick<Transaction, 'accountId' | 'amountMinor' | 'direction' | 'status' | 'date'>): Contribution[] =>
+  t.status === 'active' ? [{ accountId: t.accountId, date: t.date, signedMinor: Money.signed(t.amountMinor, t.direction) }] : [];
 
 const asLeg = (t: Transaction): Leg => ({
   accountId: t.accountId,
@@ -506,20 +507,14 @@ export async function insertBatch(
   // Saldo final negativo por cuenta (una consulta, y solo si alguna cuenta baja: las que suben no avisan).
   const deltas = new Map<Id, Minor>();
   for (const r of rows) {
-    if (r.status !== 'active') continue;
+    if (r.status !== 'active' || r.date > ctx.clock.today()) continue;
     deltas.set(r.accountId, Money.add(deltas.get(r.accountId) ?? 0, Money.signed(r.amountMinor, r.direction)));
   }
   const accountIds = [...deltas.keys()].filter((id) => (deltas.get(id) ?? 0) < 0);
   if (accountIds.length > 0) {
-    const balances = await ctx.tx.all<{ account_id: string; b: number }>(
-      `SELECT account_id, SUM(CASE direction WHEN 'in' THEN amount_minor ELSE -amount_minor END) AS b
-       FROM transactions WHERE status = 'active' AND account_id IN (${accountIds.map(() => '?').join(', ')})
-       GROUP BY account_id`,
-      accountIds,
-    );
-    for (const b of balances) {
-      if ((deltas.get(b.account_id) ?? 0) < 0 && Number(b.b) < 0) {
-        ctx.warn({ code: 'negative_balance', accountId: b.account_id, balanceAfterMinor: Number(b.b) });
+    for (const m of (await accountMoney(ctx.tx, accountIds, ctx.clock.today())).values()) {
+      if (m.balanceMinor < 0 && m.availableMinor !== null) {
+        ctx.warn({ code: 'negative_balance', accountId: m.accountId, balanceAfterMinor: m.balanceMinor });
       }
     }
   }
