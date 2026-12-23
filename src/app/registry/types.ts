@@ -232,6 +232,12 @@ export interface LockScreenDef {
   lazy: () => Promise<{ Component: ComponentType<LockScreenProps> }>;
 }
 
+/** Un campo que un módulo pone al anotar. */
+export interface ModuleField {
+  module: ModuleId;
+  labelKey: string;
+}
+
 export interface FeatureModule {
   id: string;
   routes?: FeatureRoute[];
@@ -244,6 +250,9 @@ export interface FeatureModule {
   lockScreen?: LockScreenDef;
   /** Toda la feature pertenece a este módulo: con él apagado no se enseña nada suyo. Sus rutas siguen abriendo. */
   flag?: ModuleId;
-  /** Módulos que solo cambian algo por dentro (campos de un formulario, una línea). Pregúntalos con `useModule(id)`. */
-  uses?: readonly ModuleId[];
+  /**
+   * Módulos que solo cambian algo por dentro (campos de un formulario, una línea). Pregúntalos con `useModule(id)`. Con
+   * `labelKey`, «Qué lleva» enseña qué campo es: `{ module: 'taxes', labelKey: 'capture.ncf' }`.
+   */
+  uses?: readonly (ModuleId | ModuleField)[];
 }

@@ -160,3 +160,93 @@
 
 /* Lo que no se deshace, dicho en el color de lo que falta */
 .set-destroy :is(.ui-row__title, .ui-row__icon) { color: var(--c-error); }
+
+/* ───────── Inicio, sobre su miniatura ───────── */
+.set-home { display: grid; gap: var(--s-8); justify-content: start; align-items: start; }
+@container ajpage (width >= 42rem) { .set-home { grid-template-columns: max-content minmax(0, 1fr); gap: var(--s-10); } }
+.set-home__phone { padding-block-end: var(--s-6); }
+.set-home__row { position: relative; display: grid; grid-template-columns: calc(390px * var(--mini-z)) var(--touch); align-items: center; gap: var(--s-1); }
+.set-home__rest { display: grid; gap: var(--s-3); }
+.set-home__card { position: relative; border-radius: var(--shape-md); transition: border-radius var(--motion-spatial-fast); }
+.set-home__card { box-shadow: 0 0 0 1px var(--c-outline-variant); }
+.set-home__row[data-off] .ajmini__live { opacity: .55; filter: saturate(.3); }
+.set-home__tap {
+  position: absolute; inset: 0; border: 0; padding: 0; border-radius: inherit; cursor: pointer;
+  background: color-mix(in srgb, var(--c-on-surface) var(--state, 0%), transparent); transition: --state var(--motion-effects-fast);
+}
+@media (hover: hover) { .set-home__tap:hover { --state: var(--state-hover); } }
+.set-home__tap:active { --state: var(--state-press); }
+.set-home__badge {
+  position: absolute; inset-block-start: var(--s-2); inset-inline-end: var(--s-2);
+  display: grid; place-items: center; inline-size: 1.75rem; block-size: 1.75rem; border-radius: 50%;
+  background: var(--c-surface-container-highest); color: var(--c-on-surface); box-shadow: 0 0 0 2px var(--page);
+}
+.set-home__row[data-off] .set-home__badge { background: var(--c-secondary-container); color: var(--c-on-secondary-container); }
+.set-home__badge svg { inline-size: 1.125rem; block-size: 1.125rem; stroke-width: 2.6; }
+.set-home__where { display: block; padding: var(--s-1) var(--s-3) var(--s-2); color: var(--c-on-surface-variant); font: var(--type-label-md); }
+
+/* ───────── Barra y menú ───────── */
+.set-bar { max-inline-size: 26rem; }
+.set-bar .ajbar { overflow: visible; }
+.set-bar .ajbar > li { display: grid; }
+.set-bar__grip { inline-size: 100%; block-size: auto; min-block-size: 4rem; border-radius: var(--shape-md); }
+.set-bar__grip .navitem { cursor: inherit; }
+.set-bar__grip .navitem__pill { background-color: var(--c-surface-container-highest); }
+
+/* ───────── Al anotar, sobre el formulario ───────── */
+.set-form { display: grid; gap: var(--s-1); }
+.set-form__fixed { display: grid; gap: var(--s-2); margin-inline-end: calc(var(--touch) + var(--s-1)); padding: var(--s-4); border-radius: var(--shape-lg) var(--shape-lg) var(--seg-inner) var(--seg-inner); background: var(--card); opacity: .72; }
+.set-form__kind { font: var(--type-label-lg-em); color: var(--out); }
+.set-form__kind[data-kind="income"] { color: var(--in); }
+.set-form__chips { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+.set-form__fields { display: grid; gap: var(--seg-gap); }
+.set-form__row { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) var(--touch); align-items: center; gap: var(--s-1); }
+.set-form__field { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: var(--s-1) var(--s-2); padding: var(--s-2) var(--s-2) var(--s-3) var(--s-4); border-radius: var(--seg-inner); background: var(--card); }
+.set-form__row:last-child .set-form__field { border-end-start-radius: var(--shape-lg); border-end-end-radius: var(--shape-lg); }
+.set-form__name { grid-column: 1; display: grid; font: var(--type-body-lg); font-weight: var(--w-medium); overflow-wrap: anywhere; }
+.set-form__name small { font: var(--type-body-sm); color: var(--c-on-surface-variant); }
+.set-form__control { grid-column: 1 / -1; grid-row: 2; min-inline-size: 0; padding-inline-end: var(--s-2); }
+.set-form__control :is(input, select) { background: transparent; }
+.set-form__remove { grid-column: 3; }
+
+/* ───────── Qué lleva ───────── */
+.set-presets { gap: var(--s-3); }
+.set-presets__row { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+.set-presets__looking.ui-chip { outline: var(--bw-2) solid var(--c-primary); outline-offset: 1px; }
+.set-presets__custom { display: inline-flex; align-items: center; gap: var(--s-2); min-block-size: var(--ctl-h-sm); padding-inline: var(--s-3); border-radius: calc(var(--ctl-h-sm) / 2); background: var(--c-secondary-container); color: var(--c-on-secondary-container); font: var(--type-label-lg-em); }
+.set-presets__custom svg { inline-size: 1.125rem; block-size: 1.125rem; }
+
+.set-effect { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-4); padding: var(--s-5); border-radius: var(--shape-xl); background: var(--card); margin-block-start: var(--s-1); animation: set-effect var(--motion-spatial-fast) both; transform-origin: 50% 0; }
+@keyframes set-effect { from { opacity: 0; transform: translateY(calc(var(--s-3) * -1)); } }
+@media (prefers-reduced-motion: reduce) { @keyframes set-effect { from { opacity: 0; } } }
+.set-effect__name { margin: 0; font: var(--type-title-lg-em); }
+.set-effect__list { display: grid; gap: var(--s-3); margin: 0; }
+.set-effect__list > div { display: grid; grid-template-columns: 4.5rem minmax(0, 1fr); gap: var(--s-3); align-items: baseline; }
+.set-effect__list dt { font: var(--type-label-lg); color: var(--c-on-surface-variant); }
+.set-effect__list dd { margin: 0; display: flex; flex-wrap: wrap; gap: var(--s-2); }
+.set-effect .ajbar { max-inline-size: 24rem; background: var(--page); }
+
+/* Una fila con dos zonas: el nombre abre lo que hay dentro y el interruptor pone o quita. */
+.set-mod { display: grid; grid-template-columns: minmax(0, 1fr); }
+.set-mod__head { display: flex; align-items: center; border-radius: inherit; overflow: clip; }
+.set-mod__head > .ui-switch { gap: 0; padding-inline-end: var(--s-4); }
+.set-mod__main {
+  flex: 1; min-inline-size: 0; display: flex; align-items: center; gap: var(--s-3); min-block-size: var(--row-h);
+  padding: var(--s-2) var(--s-3) var(--s-2) var(--s-4); border: 0; border-radius: inherit; text-align: start; font: inherit; color: inherit; cursor: pointer;
+  background: color-mix(in srgb, currentColor var(--state, 0%), transparent); transition: --state var(--motion-effects-fast);
+}
+@media (hover: hover) { .set-mod__main:hover { --state: var(--state-hover); } }
+.set-mod__main:active { --state: var(--state-press); }
+.set-mod__icon { flex-shrink: 0; inline-size: var(--icon-nav); block-size: var(--icon-nav); color: var(--c-on-surface-variant); }
+.set-mod[data-on] .set-mod__icon { color: var(--c-primary); }
+.set-mod__go { flex-shrink: 0; inline-size: var(--icon-row); block-size: var(--icon-row); color: var(--c-on-surface-variant); transition: rotate var(--motion-spatial-fast); }
+.set-mod[data-open] .set-mod__go { rotate: 180deg; }
+.set-mod__body { display: grid; grid-template-rows: 0fr; transition: grid-template-rows var(--motion-spatial-fast); }
+.set-mod[data-open] .set-mod__body { grid-template-rows: 1fr; }
+.set-mod__in { overflow: clip; min-block-size: 0; }
+.set-mod__detail { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-4); padding: var(--s-1) var(--s-4) var(--s-5); }
+.set-mod__fact { margin: 0; font: var(--type-body-md); color: var(--c-on-surface-variant); }
+.set-places { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr)); gap: var(--s-4); align-items: start; }
+.set-place { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-2); min-inline-size: 0; }
+.set-place__title { margin: 0; font: var(--type-label-lg); color: var(--c-on-surface-variant); }
+.set-place .ajmini { --mini-z: .6; }

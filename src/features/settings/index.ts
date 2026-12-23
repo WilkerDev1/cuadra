@@ -1,10 +1,10 @@
 // Ajustes: el mapa entero menos lo que ponen `backup` (respaldo, plantillas), `import` y `auth`. Liviano: descriptores,
 // los valores de la lista y los controles sueltos, que también usa el buscador.
-import { Bookmark, Info, Keyboard, Monitor, Moon, Palette, Settings, IdCard, Sun, Tags, Type, Wallet } from 'lucide-react';
+import { Blocks, Bookmark, House, Info, Keyboard, Monitor, Moon, Palette, PanelBottom, Settings, SquarePen, IdCard, Sun, Tags, Type, Wallet } from 'lucide-react';
 import type { FeatureModule } from '../../app/registry/types';
 import { canVibrate } from '../../ui';
-import { deviceChoice, deviceSwitch, hasKeyboard, useAmountStyle, useSingleKeys, useThemeChoice } from './lib/controls';
-import { useCurrencyValue, useFieldsValue, useFormatsValue, useThemeValue, useVersionValue } from './lib/values';
+import { deviceChoice, deviceSwitch, hasKeyboard, hasModules, hasTouch, useAmountStyle, useCaptureKind, useSingleKeys, useSystemKeypad, useThemeChoice } from './lib/controls';
+import { useCurrencyValue, useFieldsValue, useFormatsValue, useHomeValue, useModulesValue, useThemeValue, useVersionValue } from './lib/values';
 
 export const feature: FeatureModule = {
   id: 'settings',
@@ -12,6 +12,10 @@ export const feature: FeatureModule = {
     { path: 'ajustes', scope: 'workspace', titleKey: 'settings.title', lazy: () => import('./routes/Index') },
     { path: 'ajustes', scope: 'root', titleKey: 'settings.title', lazy: () => import('./routes/RootIndex') },
     { path: 'ajustes/espacio', scope: 'workspace', titleKey: 'settings.sec.space', lazy: () => import('./routes/Workspace') },
+    { path: 'ajustes/modulos', scope: 'workspace', titleKey: 'common.settings.modules', lazy: () => import('./routes/Modules') },
+    { path: 'ajustes/inicio', scope: 'workspace', titleKey: 'settings.sec.home', lazy: () => import('./routes/HomeCards') },
+    { path: 'ajustes/barra', scope: 'workspace', titleKey: 'settings.sec.bar', lazy: () => import('./routes/Bar') },
+    { path: 'ajustes/anotar', scope: 'workspace', titleKey: 'settings.sec.capture', lazy: () => import('./routes/Capture') },
     { path: 'ajustes/cuentas', scope: 'workspace', titleKey: 'settings.sec.accounts', lazy: () => import('./routes/Accounts') },
     { path: 'ajustes/campos', scope: 'workspace', titleKey: 'settings.sec.fields', lazy: () => import('./routes/Fields') },
     { path: 'ajustes/campos/:fieldId', scope: 'workspace', titleKey: 'settings.sec.fields', lazy: () => import('./routes/FieldDetail') },
@@ -24,6 +28,10 @@ export const feature: FeatureModule = {
   nav: [{ id: 'settings', destination: 'settings', to: 'ajustes', labelKey: 'settings.title', icon: Settings, order: 10 }],
   settingsSections: [
     { id: 'space', scope: 'workspace', labelKey: 'settings.sec.space', wordsKey: 'settings.sec.space.words', icon: IdCard, to: 'ajustes/espacio', order: 10, useValue: useCurrencyValue },
+    { id: 'modules', scope: 'workspace', labelKey: 'common.settings.modules', wordsKey: 'settings.sec.modules.words', icon: Blocks, to: 'ajustes/modulos', order: 20, useValue: useModulesValue, available: hasModules },
+    { id: 'home', scope: 'workspace', labelKey: 'settings.sec.home', wordsKey: 'settings.sec.home.words', icon: House, to: 'ajustes/inicio', order: 30, useValue: useHomeValue },
+    { id: 'bar', scope: 'workspace', labelKey: 'settings.sec.bar', wordsKey: 'settings.sec.bar.words', icon: PanelBottom, to: 'ajustes/barra', order: 40 },
+    { id: 'capture', scope: 'workspace', labelKey: 'settings.sec.capture', wordsKey: 'settings.sec.capture.words', icon: SquarePen, to: 'ajustes/anotar', order: 50 },
     { id: 'fields', scope: 'workspace', labelKey: 'settings.sec.fields', wordsKey: 'settings.sec.fields.words', icon: Tags, to: 'ajustes/campos', order: 60, useValue: useFieldsValue },
     // El orden de las cuentas vive en Cuentas y las vistas, donde se usan: aquí se llega buscándolas.
     { id: 'accounts', scope: 'workspace', labelKey: 'settings.sec.accounts', wordsKey: 'settings.sec.accounts.words', icon: Wallet, to: 'ajustes/cuentas', order: 110, unlisted: true },
@@ -40,6 +48,14 @@ export const feature: FeatureModule = {
     { id: 'space.color', section: 'space', labelKey: 'settings.space.color', wordsKey: 'settings.space.color.words' },
     { id: 'space.currency', section: 'space', labelKey: 'settings.space.currency', wordsKey: 'settings.space.currency.words' },
     { id: 'space.archive', section: 'space', labelKey: 'settings.space.archive', wordsKey: 'settings.space.archive.words' },
+
+    {
+      id: 'capture.kind', section: 'capture', labelKey: 'settings.capture.kind', wordsKey: 'settings.capture.kind.words',
+      control: { kind: 'choice', use: useCaptureKind, options: [{ value: 'last', labelKey: 'settings.capture.kind.last' }, { value: 'expense', labelKey: 'ui.kind.expense' }, { value: 'income', labelKey: 'ui.kind.income' }] },
+    },
+    { id: 'capture.account', section: 'capture', labelKey: 'settings.capture.account', wordsKey: 'settings.capture.account.words' },
+    { id: 'capture.fields', section: 'capture', labelKey: 'settings.capture.fields', wordsKey: 'settings.capture.fields.words' },
+    { id: 'capture.keypad', section: 'capture', labelKey: 'settings.capture.keypad', wordsKey: 'settings.capture.keypad.words', control: { kind: 'switch', use: useSystemKeypad }, available: hasTouch },
 
     {
       id: 'appearance.theme', section: 'appearance', labelKey: 'settings.theme', wordsKey: 'settings.theme.words',

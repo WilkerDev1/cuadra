@@ -7,3 +7,8 @@ export { ShortcutList } from './ShortcutList';
 export { AutoText } from './AutoText';
 export type { AutoTextProps } from './AutoText';
 export { PurgeDialog } from './PurgeDialog';
+export { CardMini } from './HomePreview';
+export { SortGrip, useSortable } from './sortable';
+export type { SortItem } from './sortable';
+export { mergeOrder } from './order';
+export { BarItem, BarMini, TabsMini } from './NavMini';

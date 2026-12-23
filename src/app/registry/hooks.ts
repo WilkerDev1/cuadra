@@ -58,10 +58,15 @@ export function useQuickActions(wsId?: string): QuickAction[] {
   return useRegistry('quick', selectQuickActions, wsId);
 }
 
+/** Todas las tarjetas que este espacio puede llevar, puestas o no. */
+export function useAllHomeCards(wsId?: string): HomeCardDef[] {
+  return useRegistry('home', selectHomeCards, wsId);
+}
+
 /** Las tarjetas de Inicio que toca enseñar, en su orden. */
-export function useHomeCards(): HomeCardDef[] {
-  const all = useRegistry('home', selectHomeCards);
-  const { homeCards } = useSpaceProfile();
+export function useHomeCards(wsId?: string): HomeCardDef[] {
+  const all = useAllHomeCards(wsId);
+  const { homeCards } = useSpaceProfile(wsId);
   return useMemo(() => pickHomeCards(all, homeCards), [all, homeCards]);
 }
 

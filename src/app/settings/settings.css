@@ -111,3 +111,27 @@
 .ajlist .ajrow--choice .ajrow__control > .ui-group { display: flex; inline-size: 100%; }
 .ajlist .ajrow--choice .ui-group__opt { flex: 1 1 auto; padding-inline: var(--s-2); }
 @media (forced-colors: active) { .ajnav[data-selected] .ui-row { outline: var(--bw-2) solid Highlight; outline-offset: -2px; } }
+
+/* ---------- Ordenar ---------- */
+.ajgrip {
+  display: grid; place-items: center; inline-size: var(--touch); block-size: var(--touch); padding: 0; border: 0; border-radius: 50%;
+  background: color-mix(in srgb, currentColor var(--state, 0%), transparent); color: var(--c-on-surface-variant);
+  cursor: grab; touch-action: none; -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; user-select: none;
+  transition: --state var(--motion-effects-fast);
+}
+.ajgrip svg { inline-size: var(--icon-nav); block-size: var(--icon-nav); }
+@media (hover: hover) { .ajgrip:hover { --state: var(--state-hover); } }
+.ajgrip:active { --state: var(--state-press); cursor: grabbing; }
+/* Lo que se lleva en la mano, por encima; la raya dice dónde caerá. */
+[data-lifted] { z-index: 3; cursor: grabbing; filter: drop-shadow(0 6px 14px rgb(0 0 0 / .22)); }
+[data-drop] { position: relative; }
+[data-drop]::after {
+  content: ""; position: absolute; z-index: 2; pointer-events: none; background: var(--c-primary); border-radius: 2px;
+  inset-inline: 0; block-size: 4px;
+}
+[data-drop="before"]::after { inset-block-start: calc(var(--s-1) / -2 - 2px); }
+[data-drop="after"]::after { inset-block-end: calc(var(--s-1) / -2 - 2px); }
+[data-sort-axis="x"] [data-drop]::after { inset-block: 0; block-size: auto; inline-size: 4px; }
+[data-sort-axis="x"] [data-drop="before"]::after { inset-inline: -2px auto; }
+[data-sort-axis="x"] [data-drop="after"]::after { inset-inline: auto -2px; }
+@media (forced-colors: active) { [data-drop]::after { background: Highlight; } }

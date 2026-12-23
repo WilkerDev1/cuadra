@@ -7,8 +7,8 @@
 // están siempre.
 import { ChartPie, Coffee, HandCoins, LibraryBig, Percent, PiggyBank, ReceiptText, Repeat2, type LucideIcon } from 'lucide-react';
 import type { KnownCard, PresetId } from './presets';
-import { selectHomeCards, selectNav, selectQuickActions, selectSettingsSections } from './select';
-import type { DestinationId, FeatureModule, NavEntry, Scope } from './types';
+import { orderDestinations, pickHomeCards, selectDestinations, selectHomeCards, selectNav, selectQuickActions, selectSettingsSections, splitBottomBar, type Destination } from './select';
+import type { DestinationId, FeatureModule, HomeCardDef, NavEntry, Scope } from './types';
 
 /** Para qué sirve, no cómo está hecho: así se agrupan en «Qué lleva». */
 export const MODULE_GROUPS = ['money', 'sell', 'accountant'] as const;
@@ -75,10 +75,12 @@ export function withModules(features: readonly FeatureModule[], on: readonly Mod
   });
 }
 
+const usesOf = (f: FeatureModule): { module: ModuleId; labelKey: string | null }[] => (f.uses ?? []).map((u) => (typeof u === 'string' ? { module: u, labelKey: null } : u));
+
 /** Los módulos que ya hacen algo: alguna feature los nombra. Los demás no se ofrecen, igual que un destino vacío. */
 export function usedModules(features: readonly FeatureModule[]): ModuleDef[] {
   const named = new Set(
-    features.flatMap((f) => [f, ...(f.nav ?? []), ...(f.quickActions ?? []), ...(f.homeCards ?? []), ...(f.settingsSections ?? []), ...(f.settings ?? [])].flatMap(flagsOf).concat(f.uses ?? [])),
+    features.flatMap((f) => [f, ...(f.nav ?? []), ...(f.quickActions ?? []), ...(f.homeCards ?? []), ...(f.settingsSections ?? []), ...(f.settings ?? [])].flatMap(flagsOf).concat(usesOf(f).map((u) => u.module))),
   );
   return MODULES.filter((m) => named.has(m.id));
 }
@@ -90,8 +92,8 @@ export type ModulePlace =
   | { kind: 'tab'; destination: DestinationId; entry: NavEntry }
   | { kind: 'quick' | 'card'; id: string; labelKey: string }
   | { kind: 'setting'; scope: Scope; id: string; labelKey: string }
-  /** Solo cambia algo por dentro de una pantalla de esta feature (un campo al anotar). */
-  | { kind: 'inside'; feature: string };
+  /** Solo cambia algo por dentro de una pantalla de esta feature: un campo al anotar, si dice cuál. */
+  | { kind: 'inside'; feature: string; labelKey: string | null };
 
 /** Las tarjetas de Inicio que se pueden poner y quitar en esta versión, cada una con su módulo. */
 export function cardsOf(features: readonly FeatureModule[]): KnownCard[] {
@@ -109,7 +111,28 @@ export function placesOf(features: readonly FeatureModule[], id: ModuleId): Modu
     ...selectNav(own).map((entry): ModulePlace => ({ kind: 'tab', destination: entry.destination, entry })),
     ...selectHomeCards(own).map((c): ModulePlace => ({ kind: 'card', id: c.id, labelKey: c.titleKey })),
     ...selectQuickActions(own).map((q): ModulePlace => ({ kind: 'quick', id: q.id, labelKey: q.labelKey })),
-    ...features.filter((f) => f.uses?.includes(id)).map((f): ModulePlace => ({ kind: 'inside', feature: f.id })),
+    ...features.flatMap((f) => usesOf(f).filter((u) => u.module === id).map((u): ModulePlace => ({ kind: 'inside', feature: f.id, labelKey: u.labelKey }))),
     ...(['workspace', 'root'] as const).flatMap((scope) => selectSettingsSections(own, scope).map((s): ModulePlace => ({ kind: 'setting', scope, id: s.id, labelKey: s.labelKey }))),
   ];
+}
+
+/** Lo que un espacio decide de su marco. */
+export interface FrameChoices {
+  modules: readonly ModuleId[];
+  navBar: readonly DestinationId[];
+  navOrder: readonly DestinationId[];
+  homeCards: readonly string[] | null;
+}
+export interface Frame {
+  destinations: Destination[];
+  tabs: Destination[];
+  overflow: Destination[];
+  cards: HomeCardDef[];
+}
+
+/** El marco entero que sale de unas decisiones: para enseñar cómo quedaría antes de guardarlas. */
+export function frameOf(features: readonly FeatureModule[], { modules, navBar, navOrder, homeCards }: FrameChoices): Frame {
+  const visible = withModules(features, modules);
+  const destinations = orderDestinations(selectDestinations(visible), navOrder);
+  return { destinations, ...splitBottomBar(destinations, navBar), cards: pickHomeCards(selectHomeCards(visible), homeCards) };
 }

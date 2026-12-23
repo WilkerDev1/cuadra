@@ -1,11 +1,18 @@
 // Inicio del espacio (DESIGN §10.3): el saldo, siempre, y debajo las tarjetas que cada feature aporta y el espacio elige.
 // El orden de partida es el de `order`; los ids son los que nombran las plantillas y los perfiles (`home.cards`).
 import { House } from 'lucide-react';
-import type { FeatureModule } from '../../app/registry/types';
+import type { FeatureModule, FeatureRoute } from '../../app/registry/types';
+
+/** La pantalla y las tarjetas de siempre, a la vez. Lo demás lo trae quien lo lleve puesto. */
+const open: FeatureRoute['lazy'] = async () => {
+  const [route, { loadHomeCards }] = await Promise.all([import('./routes/Home'), import('../../app/registry/homeCard')]);
+  await loadHomeCards((feature.homeCards ?? []).filter((c) => c.defaultVisible));
+  return route;
+};
 
 export const feature: FeatureModule = {
   id: 'home',
-  routes: [{ path: '', scope: 'workspace', titleKey: 'home.title', lazy: () => import('./routes/Home') }],
+  routes: [{ path: '', scope: 'workspace', titleKey: 'home.title', lazy: open }],
   nav: [{ id: 'home', destination: 'home', to: '', labelKey: 'home.title', icon: House, order: 10, goKey: 'i' }],
   homeCards: [
     { id: 'balance', titleKey: 'home.balance.label', order: 0, size: 'full', defaultVisible: true, pinned: true, lazy: () => import('./cards/Balance') },

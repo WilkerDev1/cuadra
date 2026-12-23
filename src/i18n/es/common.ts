@@ -61,6 +61,18 @@ export default {
   'common.settings.group.carry': 'Traer y guardar',
   'common.settings.group.app': 'La app en este aparato',
   'common.settings.modules': 'Qué lleva',
+
+  'common.sort.move': 'Mover {name}',
+  'common.sort.up': 'Subir',
+  'common.sort.down': 'Bajar',
+  'common.sort.left': 'A la izquierda',
+  'common.sort.right': 'A la derecha',
+  'common.sort.first': 'Al principio',
+  'common.sort.last': 'Al final',
+  'common.sort.moved': '{name}: {position} de {total}',
+  'common.sort.reset': 'Como venía',
+  'common.sort.resetDone': 'Como venía',
+
   'common.settings.search': 'Buscar en Ajustes',
   'common.settings.searchClear': 'Borrar la búsqueda',
   'common.settings.results': 'Ajustes que coinciden',

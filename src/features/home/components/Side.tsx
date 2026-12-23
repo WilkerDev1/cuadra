@@ -149,8 +149,8 @@ export function Recent({ rows, currency, today, accounts, category, hrefFor, all
         <h2 id="home-rec-h" className="home-h2">
           {t('home.recent.title')}
         </h2>
-        <Link to={allHref} className="home-link">
-          {t(layout === 'flat' ? 'home.recent.all' : 'home.recent.allLong')}
+        <Link to={allHref} className="home-link" aria-label={t('home.recent.allLong')}>
+          {t('home.recent.all')}
         </Link>
       </div>
       {rows.length === 0 ? (

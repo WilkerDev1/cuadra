@@ -260,7 +260,7 @@ describe('lo que pone un módulo', () => {
       ['tab', 'people'], ['card', 'cobrar'], ['quick', 'nueva'], ['setting', 'documents'],
     ]);
     expect(placesOf(features, 'books')).toMatchObject([{ kind: 'tab', destination: 'analysis' }]);
-    expect(placesOf(features, 'taxes')).toEqual([{ kind: 'inside', feature: 'capture' }]);
+    expect(placesOf(features, 'taxes')).toEqual([{ kind: 'inside', feature: 'capture', labelKey: null }]);
     expect(placesOf(features, 'san')).toEqual([]);
   });
   it('cada módulo tiene su grupo, y lo que pide y lo que trae existe', () => {
