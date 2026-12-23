@@ -159,6 +159,11 @@ export function outOf({ rows, include }: Review): ImportPreviewRow[] {
   return rows.filter((r) => r.status !== 'empty' && r.status !== 'error' && !include.has(r.index));
 }
 
+/** Las que van a entrar con sus impuestos de siempre: los de una categoría que solo se parece aún no entran. */
+export function taxedOf({ rows, include }: Review): ImportPreviewRow[] {
+  return rows.filter((r) => include.has(r.index) && r.filled?.taxIds != null && r.filled.taxIds.confidence !== 'low');
+}
+
 export type RowItem =
   | { type: 'day'; key: string; date: IsoDate | null; in: number; out: number }
   | { type: 'row'; key: string; row: ImportPreviewRow; place: 'first' | 'middle' | 'last' | 'only' };

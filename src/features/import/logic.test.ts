@@ -10,7 +10,7 @@ import { createTestCuadra, type TestCuadra } from '../../test/harness';
 import importTexts from '../../i18n/es/import';
 import { issueKey } from './components/Rows';
 import { feature } from './index';
-import { assignTarget, byDay, decided, mappingFromTargets, optionsOf, readingOf, shownCell, targetsFromMapping, undone, type Reading, type Target } from './logic';
+import { assignTarget, byDay, decided, mappingFromTargets, optionsOf, readingOf, shownCell, targetsFromMapping, taxedOf, undone, type Reading, type Target } from './logic';
 import { bring, MAX_IMPORT_ROWS, pickSheet, previewOf, readFile, readText, reread, type ReadContext, type Source } from './source';
 
 describe('qué es cada columna', () => {
@@ -88,6 +88,13 @@ describe('lo que se está revisando', () => {
     const turned = doubtful.map((r) => (r.index === 0 ? { ...r, draft: { ...r.draft!, kind: 'income' as const } } : r));
     const again = readingOf(was, { ...read, accountId: 'tarjeta', base: { rows: turned } as unknown as ImportPreview }, []);
     expect(again.review.rows.map((r) => r.issues)).toEqual([['unclear_kind'], []]);
+  });
+
+  it('solo se cuentan con sus impuestos las que de verdad los van a guardar', () => {
+    const taxed = (r: ImportPreviewRow, confidence: 'low' | 'medium') => ({ ...r, filled: { taxIds: { value: ['itbis'], confidence } } }) as unknown as ImportPreviewRow;
+    const all = [taxed(rows[0]!, 'medium'), taxed(rows[1]!, 'low'), row(2, '2026-06-04')];
+    expect(taxedOf({ rows: all, include: new Set([0, 1, 2]) }).map((r) => r.index)).toEqual([0]);
+    expect(taxedOf({ rows: all, include: new Set([1]) })).toEqual([]);
   });
 
   it.each([

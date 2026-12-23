@@ -510,14 +510,16 @@ export function createImportCsvService(deps: CoreDeps): ImportCsvService {
       const skipped = previewData.rows.filter((r) => r.status !== 'empty' && r.status !== 'ignored').length - chosen.length;
 
       const options = await createOptions(u, ctx, wanted);
+      const category = ctx.fields.find((f) => f.role === 'category' && f.type === 'list')?.id ?? '';
       for (const { row, draft } of chosen) {
         if (draft.kind === 'opening' || !('values' in draft) || draft.values === undefined) continue;
         for (const [fieldId, v] of Object.entries(row.filled?.values ?? {})) {
           if (v.source !== 'said' && (v.confidence === 'low' ? alike : accepted).has(row.index)) draft.values[fieldId] ??= v.value;
         }
         for (const p of row.pendingOptions) draft.values[p.fieldId] = { type: 'list', optionId: options.idOf.get(optionKey(p))! };
-        // Se guardan los impuestos que se enseñaron, ni uno más.
-        const taxIds = opts.taxes === true && ctx.fill.taxes !== NO_TAX_DEFAULTS ? (row.filled?.taxIds?.value ?? []) : [];
+        // Se guardan los impuestos que se enseñaron, ni uno más; y si la categoría propuesta no entra, ellos tampoco.
+        const left = row.filled?.values[category] !== undefined && draft.values[category] === undefined;
+        const taxIds = !left && opts.taxes === true && ctx.fill.taxes !== NO_TAX_DEFAULTS ? (row.filled?.taxIds?.value ?? []) : [];
         if (draft.kind !== 'transfer' && taxIds.length > 0) draft.taxes = taxIds.map((taxId) => ({ taxId }));
       }
 

@@ -160,4 +160,28 @@ describe('revisar lo leído', () => {
     expect(off.rows[0]!.filled?.taxIds ?? null).toBeNull();
     expect(await saved(run(startReview(p), put('Gasolina')))).toEqual([]);
   });
+
+  it('el impuesto va con su categoría: si solo se parece se enseña con ella y entra solo si ella entra', async () => {
+    const { taxes, queries, importCsv } = h.cuadra;
+    await taxes.enable(ws);
+    const vat = (await taxes.list(ws)).find((x) => x.key === 'itbis_18')!;
+    await taxes.setDefaults({ optionId: cat.options['Gasolina']!, direction: 'out', taxIds: [vat.id] });
+    await importCsv.commit(ws, cash, await previewOf('Fecha,Concepto,Monto,Categoría\n01/06/2026,POS 4532,-500,Gasolina\n'), { include: [0], fileName: 'a.csv' });
+    const p = await previewOf('Fecha,Concepto,Monto\n09/06/2026,POS 8871,-650\n');
+    const saved = async (r: Review, alike: number[] = []) => {
+      const { batchId } = (await importCsv.commit(ws, cash, { ...p, rows: [...r.rows] }, { include: [0], fill: [0], alike, fileName: 'b.csv', taxes: true })).value;
+      const [tx] = (await queries.listTransactions(ws, { filter: { batchId } })).items;
+      return [tx!.values[cat.id] ?? null, tx!.taxes.map((t) => t.taxId)];
+    };
+    const start = startReview(p);
+    expect(valueOf(start.rows[0]!, cat.id)).toMatchObject({ from: 'alike' });
+    expect(start.rows[0]!.filled!.taxIds).toMatchObject({ value: [vat.id], confidence: 'low' });
+    const both = [list(cat.options['Gasolina']!), [vat.id]];
+    expect(await saved(start)).toEqual([null, []]);
+    expect(await saved(start, [0])).toEqual(both);
+    const accepted = run(start, { do: 'accept', rows: [0] });
+    expect(accepted.rows[0]!.filled!.taxIds).toMatchObject({ confidence: 'medium' });
+    expect(await saved(accepted)).toEqual(both);
+    expect(await saved(run(start, { do: 'change', rows: [0], change: { fieldId: cat.id, value: list(cat.options['Gasolina']!) } }))).toEqual(both);
+  });
 });

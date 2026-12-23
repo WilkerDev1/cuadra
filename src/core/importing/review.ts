@@ -137,8 +137,8 @@ function accepted(r: ImportPreviewRow): ImportPreviewRow {
 }
 
 /**
- * Los impuestos de siempre de una fila, sobre lo que de verdad se va a guardar (lo dicho y lo propuesto, no lo que solo
- * se parece): lo que se enseña en `filled.taxIds` es lo que entra.
+ * Los impuestos de siempre de una fila. Van con su categoría: si solo se parece, se proponen con ella y con la misma
+ * confianza, y al guardar entran solo si ella entra. Una persona que solo se parece no los decide.
  */
 export function withTaxes(r: ImportPreviewRow, defaults: TaxDefaults, fields: readonly Field[]): ImportPreviewRow {
   const { draft } = r;
@@ -147,16 +147,17 @@ export function withTaxes(r: ImportPreviewRow, defaults: TaxDefaults, fields: re
     const field = fields.find((f) => f.role === role && f.type === 'list');
     return field === undefined ? null : valueOf(r, field.id);
   };
-  const optionOf = (v: RowValue | null) => (v !== null && 'value' in v && v.from !== 'alike' && v.value.type === 'list' ? v.value.optionId : null);
+  const optionOf = (v: RowValue | null) => (v !== null && 'value' in v && v.value.type === 'list' ? v.value.optionId : null);
   const category = found('category');
+  const contact = found('contact');
   // Una transferencia o un saldo inicial no llevan; una categoría recién creada, todavía tampoco.
   const none = r.transfer !== null || r.opening !== null || r.status === 'opening_suspect' || draft.amountMinor === 0 || category?.from === 'new';
   const ids = none
     ? []
-    : usualTaxes(defaults, { direction: draft.kind === 'income' ? 'in' : 'out', date: draft.date, categoryOptionId: optionOf(category), contactId: optionOf(found('contact')) });
+    : usualTaxes(defaults, { direction: draft.kind === 'income' ? 'in' : 'out', date: draft.date, categoryOptionId: optionOf(category), contactId: contact?.from === 'alike' ? null : optionOf(contact) });
   if (ids.length === 0) return r.filled == null ? r : { ...r, filled: { ...r.filled, taxIds: null } };
   const filled = r.filled ?? { kind: null, accountId: null, values: {}, taxIds: null, concept: null, last: null };
-  return { ...r, filled: { ...filled, taxIds: { value: ids, source: 'default', confidence: 'medium', why: 'usual_tax' } } };
+  return { ...r, filled: { ...filled, taxIds: { value: ids, source: 'default', confidence: category?.from === 'alike' ? 'low' : 'medium', why: 'usual_tax' } } };
 }
 
 export function decide(review: Review, d: Decision, fields: readonly Field[]): Review {

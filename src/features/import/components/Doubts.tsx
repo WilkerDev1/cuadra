@@ -5,7 +5,7 @@ import { AccountPicker } from '../../../app/data/pickers';
 import { DOUBT_ISSUES, doubtsOf, newOptionsOf, type Decision, type Doubt, type Id, type ImportIssue, type ImportPreview, type Review } from '../../../core';
 import { useT } from '../../../i18n';
 import { Button, List, ListItem, Switch } from '../../../ui';
-import { outOf, type Showing } from '../logic';
+import { outOf, taxedOf, type Showing } from '../logic';
 
 const ICON: Record<Doubt, LucideIcon> = { unread: CircleAlert, kind: CircleHelp, known: CopyCheck, twice: CopyCheck, date: CircleHelp, alike: Sparkles, other: CircleHelp };
 
@@ -52,7 +52,7 @@ export function Doubts({ preview, review, unlisted, taxes, onTaxes, onShow, onDe
   const options = newOptionsOf(review, preview);
   const similar = options.filter((o) => o.similar.length > 0);
   const fresh = options.filter((o) => o.similar.length === 0);
-  const taxed = taxes === null ? 0 : review.rows.filter((r) => review.include.has(r.index) && (r.filled?.taxIds?.value.length ?? 0) > 0).length;
+  const taxed = taxes === null ? 0 : taxedOf(review).length;
   const out = outOf(review);
   // Las de otra moneda se leyeron bien: se cuentan aparte de las que no.
   const foreign = review.rows.filter((r) => r.issues.includes('foreign_currency')).map((r) => r.index);
