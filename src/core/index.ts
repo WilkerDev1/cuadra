@@ -551,10 +551,10 @@ export type {
 export type { VouchersService } from './services/vouchers';
 export type { CategoryType, FileInput, FileProblem, FiscalFile, FiscalFilePreview, FiscalPack, FiscalService } from './services/fiscal';
 export type {
-  BridgeReason, BridgeStep, CarriedCredit, Filing, FiscalIssue, FiscalIssueCode, FiscalMonth, FormTotals, IssueFix, MonthObligation, MonthVat, ObligationState, WithheldLine, WithheldSide,
+  BridgeReason, BridgeStep, CarriedCredit, FigureChange, Filing, FiscalDocument, FiscalIssue, FiscalIssueCode, FiscalMonth, FormTotals, IssueFix, MonthObligation, MonthVat, ObligationState, WithheldLine, WithheldSide,
 } from './services/fiscal-month';
 export type { EcfCandidate, EcfReading, SaveEcfInput } from './services/fiscal-ecf';
-export type { FiscalProfileInput, StoredFiscalProfile } from './services/fiscal-profile';
+export type { FiscalOutlook, FiscalProfileInput, StoredFiscalProfile } from './services/fiscal-profile';
 export type { FiscalSequence, NewSequence } from './services/fiscal-sequences';
 export type { FilingForm, FilingProblem, FilingProblemCode } from './fiscal/do/exports/common';
 export type { ConsumerSummary } from './fiscal/do/exports/f607';
@@ -737,6 +737,7 @@ export { invalidSanField, MAX_SAN_NUMBERS, sanBoard, sanPot, sanShare, sanState,
 export type { CreateSanInput, SanView } from './services/sans';
 export type { ShareInput } from './services/share';
 export { transferTax } from './fiscal/do/rates';
+export { suggestIncomeType, suggestPurchaseType } from './fiscal/do/category-types';
 export { cardCycle, installments, type CardBill, type CardTerms } from './card-cycle';
 export type { CardView } from './services/cards';
 export type { PaydayView } from './services/payday';

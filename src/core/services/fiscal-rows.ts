@@ -51,6 +51,8 @@ export interface FiscalRows {
   documents: TaxDocument[];
   /** Lo que se informa en el mes. */
   groups: VoucherGroup[];
+  /** Eso y lo de otros meses que se pagó o se retuvo en este. */
+  all: VoucherGroup[];
   purchases: It1Purchase[];
   sales: It1Sale[];
   /** Pagos al exterior con comprobante propio. */
@@ -203,7 +205,7 @@ export async function loadFiscalRows(tx: SqlExecutor, workspaceId: Id, month: st
   ]);
 
   const out: FiscalRows = {
-    month, taxes, documents, groups, purchases: [], sales: [], foreign: [], voided: await voidedIn(tx, workspaceId, month), isr: [], withheld: [], otherPositive: [], otherNegative: [], outside: [],
+    month, taxes, documents, groups, all, purchases: [], sales: [], foreign: [], voided: await voidedIn(tx, workspaceId, month), isr: [], withheld: [], otherPositive: [], otherNegative: [], outside: [],
     refs: new Map(all.map((g) => [g.id, g.ref])),
   };
 

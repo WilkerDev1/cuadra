@@ -174,6 +174,66 @@ describe('el mes', () => {
   });
 });
 
+describe('lo que pide la pantalla', () => {
+  it('sin tipo de gasto hay un solo pendiente por categoría, y elegirlo lo arregla en todas sus compras', async () => {
+    await fiscal().setCategory(k.cat['mercancia']!, { purchaseType: null });
+    for (const n of [1, 2]) await k.buy(10_000, { who: supplier, voucher: ncf('B01', n) });
+    const untyped = async () => (await fiscal().month(k.ws, '2026-06')).issues.filter((i) => i.code === 'untyped');
+    const [one, ...more] = await untyped();
+    expect(more).toEqual([]);
+    expect(one).toMatchObject({ fix: { do: 'set_type', optionId: k.cat['mercancia'] }, description: 'Compra de ejemplo', totalMinor: 23_600, data: { count: 2 } });
+    expect((await fiscal().preview(k.ws, '606', '2026-06')).text).toBeNull();
+    await fiscal().setCategory(k.cat['mercancia']!, { purchaseType: 9 });
+    expect(await untyped()).toEqual([]);
+    expect((await fiscal().preview(k.ws, '606', '2026-06')).text).not.toBeNull();
+    // Quien está en el RST no presenta el 606: no se le pregunta.
+    await fiscal().setCategory(k.cat['mercancia']!, { purchaseType: null });
+    await fiscal().saveProfile(k.ws, { regime: 'rst_income' });
+    expect(await untyped()).toEqual([]);
+  });
+
+  it('detrás de cada cifra están sus documentos, y suman lo que dice la hoja', async () => {
+    const buy = await k.buy(100_000, { who: supplier, voucher: ncf('B01', 1), taxes: ['itbis_18', 'ret_itbis_100', 'ret_isr_10'] });
+    await k.sell(200_000, { who: customer, voucher: ncf('B01', 900) });
+    const docs = await fiscal().documents(k.ws, '2026-06');
+    const month = await fiscal().month(k.ws, '2026-06');
+    const sum = (side: string, of: 'vatMinor' | 'baseMinor') => docs.filter((d) => d.side === side).reduce((n, d) => n + d[of], 0);
+    expect(sum('sale', 'vatMinor')).toBe(month.vat.chargedMinor);
+    expect(sum('purchase', 'vatMinor')).toBe(month.vat.advancedMinor);
+    expect(docs.find((d) => d.ref.id === buy)).toMatchObject({ side: 'purchase', number: ncf('B01', 1), baseMinor: 100_000, vatMinor: 18_000, vatWithheldMinor: 18_000, isrWithheldMinor: 10_000, totalMinor: 118_000 });
+    // Todo lo que cita una hoja se puede abrir.
+    const known = new Set(docs.flatMap((d) => d.ids));
+    const cited = [...month.vat.sheet.annex, ...month.vat.sheet.boxes, ...((await fiscal().ir17(k.ws, '2026-06'))?.boxes ?? [])].flatMap((b) => b.ids);
+    expect(cited.length).toBeGreaterThan(0);
+    expect(cited.filter((id) => !known.has(id))).toEqual([]);
+    expect((await fiscal().preview(k.ws, '606', '2026-06')).lines.map((l) => l.doc?.contact?.name)).toEqual(['Almacén Ficticio']);
+  });
+
+  it('dice lo que lleva cada hoja y, si cambió después de presentar, de cuánto a cuánto', async () => {
+    await k.buy(100_000, { who: supplier, voucher: ncf('B01', 1), date: '2026-05-10' });
+    const of = async (key: string) => (await fiscal().month(k.ws, '2026-05')).obligations.find((o) => o.key === key)!;
+    expect(await of('606')).toMatchObject({ figures: { count: 1, vatMinor: 18_000 }, changes: [] });
+    await fiscal().file(k.ws, { obligation: '606', period: '2026-05' });
+    expect((await of('606')).changes).toEqual([]);
+    await k.buy(50_000, { who: supplier, voucher: ncf('B01', 2), date: '2026-05-12' });
+    expect((await of('606')).changes).toEqual([{ figure: 'count', before: 1, after: 2 }, { figure: 'vatMinor', before: 18_000, after: 27_000 }]);
+  });
+
+  it('abre el mes pasado mientras le quede algo por marcar, y si no, el que corre', async () => {
+    expect(await fiscal().monthToFile(k.ws)).toBe('2026-05'); // hoy es 30 de junio
+    for (const o of (await fiscal().month(k.ws, '2026-05')).obligations) await fiscal().file(k.ws, { obligation: o.key, period: o.period, status: 'filed_zero' });
+    expect(await fiscal().monthToFile(k.ws)).toBe('2026-06');
+  });
+
+  it('enseña lo que tocaría con unas respuestas sin guardarlas', async () => {
+    const bare = await fiscalKit({ profile: null });
+    const keys = async (input: Parameters<typeof bare.cuadra.fiscal.outlook>[1]) => (await bare.cuadra.fiscal.outlook(bare.ws, input, '2026-06')).obligations.map((o) => o.key);
+    expect(await keys({ person: 'company', regime: 'ordinary' })).toEqual(expect.arrayContaining(['606', '607', 'it1']));
+    expect(await keys({ regime: 'none' })).not.toContain('606');
+    expect(await bare.cuadra.fiscal.profile(bare.ws)).toBeNull();
+  });
+});
+
 describe('presentar', () => {
   const state = async (key: string) => (await fiscal().month(k.ws, '2026-05')).obligations.find((o) => o.key === key)?.state;
 

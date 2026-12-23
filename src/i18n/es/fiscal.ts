@@ -67,6 +67,7 @@ export default {
   'fiscal.issue.notes_exceed': 'Las notas de crédito pasan del total de la factura',
   'fiscal.issue.month_filed': 'Cambió después de presentar el mes',
   'fiscal.issue.unconfirmed': 'El ITBIS se calculó y falta confirmarlo',
+  'fiscal.issue.untyped': 'Falta el tipo de gasto',
 
   // ── Lo que frena o avisa en un archivo ──
   'fiscal.file.taxpayer_missing': 'Faltan tu RNC o tu cédula en los datos fiscales',

@@ -12,11 +12,11 @@ import type { ForeignPaymentRow } from '../fiscal/do/exports/f609';
 import { purchasesFor } from '../fiscal/do/exports/f606';
 import type { SqlExecutor } from '../ports';
 import { COLUMNS, insertSql, recordValues, selectColumns, toCurrency, type FilingRecord } from '../sql/rows';
-import type { Currency, EntityRef, Id, IsoDate, Minor, Mutation, Voucher } from '../types';
+import type { AppliesTo, Currency, EntityRef, Id, IsoDate, Minor, Mutation, Voucher } from '../types';
 import { mutate, readTx, type CoreDeps } from '../uow';
 import { readEcf, saveEcf, type EcfReading, type SaveEcfInput } from './fiscal-ecf';
-import { carriedInto, contentHash, fileOfMonth, fiscalMonth, ir17Of, isDeliverable, it1Of, loadFilings, loadMonthBook, toFiling, type Filing, type FiscalMonth, type FormTotals } from './fiscal-month';
-import { profileHistory, profileOn, saveProfile, type FiscalProfileInput, type StoredFiscalProfile } from './fiscal-profile';
+import { carriedInto, contentHash, documentsOf, figuresOf, fileOfMonth, fiscalMonth, ir17Of, isDeliverable, loadFilings, loadMonthBook, monthToFile, toFiling, type Filing, type FiscalDocument, type FiscalMonth, type FormTotals } from './fiscal-month';
+import { profileHistory, profileOn, saveProfile, wouldFile, type FiscalOutlook, type FiscalProfileInput, type StoredFiscalProfile } from './fiscal-profile';
 import { addSequence, advanceSequences, closeSequence, loadSequences, voidUnused, type FiscalSequence, type NewSequence } from './fiscal-sequences';
 import type { TransactionsService } from './transactions';
 import { assertMaxLength, MAX_LABEL_LENGTH, MAX_NOTES_LENGTH } from './validation';
@@ -38,8 +38,8 @@ export interface FiscalFilePreview extends FiscalFile {
   count: number;
   /** null en el 608, que no suma nada. */
   totals: FormTotals | null;
-  /** Las líneas tal como saldrían, sin el encabezado, y qué abre cada una. */
-  lines: Array<{ columns: string[]; ref: EntityRef | null }>;
+  /** Las líneas tal como saldrían, sin el encabezado, qué abre cada una y de qué es. `doc: null`: no lo respalda nada (un anulado). */
+  lines: Array<{ columns: string[]; ref: EntityRef | null; doc: FiscalDocument | null }>;
 }
 
 /** Todo lo del mes para el Excel de trabajo: `fiscalPackToSheets`. */
@@ -59,6 +59,9 @@ export interface FiscalPack {
 export interface CategoryType {
   optionId: Id;
   label: string;
+  /** Si es de gastos, de ingresos o de los dos. */
+  appliesTo: AppliesTo;
+  active: boolean;
   /** 1 a 11, del 606. */
   purchaseType: number | null;
   /** 1 a 6, del 607. */
@@ -85,12 +88,19 @@ export interface FiscalService {
   /** Sin `from` corrige el vigente; con `from` empieza otro ese día. 'unknown' es «no sé». */
   saveProfile(workspaceId: Id, input: FiscalProfileInput, opts?: { from?: IsoDate }): Promise<Mutation<StoredFiscalProfile>>;
 
+  /** Lo que tocaría presentar ese mes con estas respuestas, sin guardar nada. */
+  outlook(workspaceId: Id, input: FiscalProfileInput, month: string): Promise<FiscalOutlook>;
+
   /** A qué tipo de gasto o de ingreso va cada categoría. */
   categories(workspaceId: Id): Promise<CategoryType[]>;
   setCategory(optionId: Id, types: { purchaseType?: number | null; incomeType?: number | null }): Promise<Mutation<CategoryType>>;
 
+  /** El mes que se está presentando: el pasado mientras le quede algo; si no, el que corre. */
+  monthToFile(workspaceId: Id): Promise<string>;
   /** Todo lo del mes: plazos, ITBIS, retenciones y comprobantes por arreglar. */
   month(workspaceId: Id, month: string): Promise<FiscalMonth>;
+  /** Los comprobantes y pagos que hay detrás de cada cifra del mes. */
+  documents(workspaceId: Id, month: string): Promise<FiscalDocument[]>;
   preview(workspaceId: Id, form: FilingForm, month: string): Promise<FiscalFilePreview>;
   export(workspaceId: Id, form: FilingForm, month: string): Promise<FiscalFile>;
   /** La hoja del IT-1 está en `month().vat.sheet`. null: ese formulario no se conoce para ese mes. */
@@ -142,8 +152,8 @@ export function createFiscalService(deps: CoreDeps, transactions: Pick<Transacti
       return fn(ctx);
     });
   const categoryOf = (tx: SqlExecutor, where: string, id: Id) =>
-    tx.all<{ workspace_id: Id; id: Id; label: string; purchase_type: number | null; income_type: number | null }>(
-      `SELECT f.workspace_id, o.id, o.label, x.purchase_type, x.income_type FROM fields f JOIN field_options o ON o.field_id = f.id LEFT JOIN option_fiscal x ON x.option_id = o.id
+    tx.all<{ workspace_id: Id; id: Id; label: string; applies_to: AppliesTo; active: number; purchase_type: number | null; income_type: number | null }>(
+      `SELECT f.workspace_id, o.id, o.label, o.applies_to, o.deactivated_at IS NULL AS active, x.purchase_type, x.income_type FROM fields f JOIN field_options o ON o.field_id = f.id LEFT JOIN option_fiscal x ON x.option_id = o.id
        WHERE ${where} = ? AND f.role = 'category' AND o.merged_into_id IS NULL ORDER BY o.sort_order, o.id`, [id]);
 
   return {
@@ -152,7 +162,7 @@ export function createFiscalService(deps: CoreDeps, transactions: Pick<Transacti
     saveProfile: (workspaceId, input, opts = {}) => write(workspaceId, 'fiscal.saveProfile', (ctx) => saveProfile(ctx, workspaceId, input, opts.from)),
 
     categories: (workspaceId) =>
-      read(workspaceId, async (tx) => (await categoryOf(tx, 'f.workspace_id', workspaceId)).map((r) => ({ optionId: r.id, label: r.label, purchaseType: r.purchase_type, incomeType: r.income_type }))),
+      read(workspaceId, async (tx) => (await categoryOf(tx, 'f.workspace_id', workspaceId)).map((r) => ({ optionId: r.id, label: r.label, appliesTo: r.applies_to, active: Number(r.active) === 1, purchaseType: r.purchase_type, incomeType: r.income_type }))),
 
     async setCategory(optionId, types) {
       const [option] = await categoryOf(deps.driver, 'o.id', optionId);
@@ -175,19 +185,23 @@ export function createFiscalService(deps: CoreDeps, transactions: Pick<Transacti
           ctx.touch('option_fiscal');
           await ctx.audit.record(ctx.tx, { workspaceId: option.workspace_id, action: 'config', entityType: 'field_option', entityId: optionId, accountId: null, batchId: null, message: 'audit.fiscal.category', params: { label: old.label }, changes });
         }
-        return { optionId, label: old.label, purchaseType: next.purchase_type, incomeType: next.income_type };
+        return { optionId, label: old.label, appliesTo: old.applies_to, active: Number(old.active) === 1, purchaseType: next.purchase_type, incomeType: next.income_type };
       });
     },
 
+    outlook: (workspaceId, input, month) => read(workspaceId, (tx) => wouldFile(tx, workspaceId, input, month, today())),
+    monthToFile: (workspaceId) => read(workspaceId, (tx) => monthToFile(tx, workspaceId, today())),
+    documents: (workspaceId, month) => read(workspaceId, async (tx) => documentsOf(await loadMonthBook(tx, workspaceId, month, today()))),
     month: (workspaceId, month) => read(workspaceId, (tx) => fiscalMonth(tx, workspaceId, month, deps.clock)),
 
     preview: (workspaceId, form, month) =>
       read(workspaceId, async (tx) => {
         const b = await loadMonthBook(tx, workspaceId, month, today());
         const { file, ids, totals } = fileOfMonth(form, b);
+        const docs = new Map(documentsOf(b).map((d) => [d.id, d]));
         return {
           ...fileOf(file, b.rows.refs), count: file.count, totals,
-          lines: file.content.split('\r\n').slice(1).map((line, i) => ({ columns: line.split('|'), ref: b.rows.refs.get(ids[i]!) ?? null })),
+          lines: file.content.split('\r\n').slice(1).map((line, i) => ({ columns: line.split('|'), ref: b.rows.refs.get(ids[i]!) ?? null, doc: docs.get(ids[i]!) ?? null })),
         };
       }),
     export: (workspaceId, form, month) =>
@@ -225,16 +239,8 @@ export function createFiscalService(deps: CoreDeps, transactions: Pick<Transacti
         if (isDeliverable(obligation) && status !== 'not_applicable') {
           const b = await loadMonthBook(ctx.tx, workspaceId, period, today());
           hash = contentHash(obligation, b);
-          if (obligation === 'it1') {
-            const s = it1Of(b, (await carriedInto(ctx.tx, workspaceId, period, b.profile, today())).amountMinor);
-            figures = { toPayMinor: s.toPayMinor, newCreditMinor: input.newCreditMinor ?? s.newCreditMinor, withholdingToPayMinor: s.withholdingToPayMinor, totalMinor: s.totalMinor };
-          } else if (obligation === 'ir17') {
-            const s = ir17Of(b);
-            figures = s === null ? null : { toPayMinor: s.toPayMinor, newCreditMinor: s.newCreditMinor };
-          } else {
-            const f = fileOfMonth(obligation, b);
-            figures = { count: f.file.count, ...(f.totals === null || !('vatMinor' in f.totals) ? {} : { vatMinor: f.totals.vatMinor }) };
-          }
+          figures = figuresOf(obligation, b, obligation === 'it1' ? (await carriedInto(ctx.tx, workspaceId, period, b.profile, today())).amountMinor : 0);
+          if (figures !== null && input.newCreditMinor !== undefined) figures = { ...figures, newCreditMinor: input.newCreditMinor };
         }
         const row: FilingRecord = {
           id: ctx.ids.next(), workspace_id: workspaceId, obligation, period, status, filed_at: filedAt, reference, content_hash: hash, voided_at: null, void_reason: null,

@@ -6,7 +6,9 @@
 import { isIsoDate, monthKey } from '../dates';
 import { DomainError } from '../errors';
 import { checkTaxId, normalizeTaxId, type TaxIdValue } from '../fiscal/tax-id';
-import { closingOf } from '../fiscal/do/obligations';
+import { obligationsOfMonth } from '../clients/pending';
+import { shiftMonth } from '../fiscal/do/holidays';
+import { closingOf, exemptionsFor, type Exemption, type Obligation } from '../fiscal/do/obligations';
 import type { FiscalProfile, FiscalYearEnd, ProfileQuestion } from '../fiscal/do/types';
 import { Money } from '../money';
 import type { SqlExecutor } from '../ports';
@@ -158,6 +160,19 @@ function apply(before: FiscalProfile, input: FiscalProfileInput): FiscalProfile 
   return next;
 }
 
+export interface FiscalOutlook {
+  obligations: Obligation[];
+  exemptions: Exemption[];
+}
+const NEW = (fiscalYearEnd: FiscalYearEnd): FiscalProfile => ({ legalName: '', taxId: null, person: 'natural', regime: 'ordinary', size: null, fiscalYearEnd, billing: 'none', hasEmployees: false, unknown: ['person', 'regime'] });
+
+/** Lo que tocaría por ese mes si se guardara `input`: para enseñarlo mientras se contesta. */
+export async function wouldFile(tx: SqlExecutor, workspaceId: Id, input: FiscalProfileInput, month: string, today: IsoDate): Promise<FiscalOutlook> {
+  if (!isIsoDate(`${month}-01`)) throw new DomainError('invalid_date', { month });
+  const profile = apply((await profileOn(tx, workspaceId, today)) ?? NEW(await yearEndFromBooks(tx, workspaceId)), input);
+  return { obligations: obligationsOfMonth(profile, month), exemptions: exemptionsFor(profile, shiftMonth(month, 1)) };
+}
+
 /**
  * Guarda el perfil. Sin `from`, corrige el que vale hoy; con `from`, empieza otro ese día y lo de antes se queda. Los
  * datos que cambian lo declarado no se tocan en un periodo cerrado: lo impide la base (`period_closed`).
@@ -171,8 +186,7 @@ export async function saveProfile(ctx: UowCtx, workspaceId: Id, input: FiscalPro
   // El primero vale desde siempre: lo que ya había también es de esa persona.
   const target: IsoDate = before === null ? ALWAYS : (from ?? before.from ?? ALWAYS);
   const existing = history.find((p) => (p.from ?? ALWAYS) === target) ?? null;
-  const start: FiscalProfile =
-    before ?? { legalName: '', taxId: null, person: 'natural', regime: 'ordinary', size: null, fiscalYearEnd: await yearEndFromBooks(ctx.tx, workspaceId), billing: 'none', hasEmployees: false, unknown: ['person', 'regime'] };
+  const start: FiscalProfile = before ?? NEW(await yearEndFromBooks(ctx.tx, workspaceId));
   const { from: _from, ...base } = { from: null, ...start };
   const next = apply(base, input);
   const details = Object.fromEntries(DETAILS.flatMap((k) => (next[k] === undefined ? [] : [[k, next[k]]])));
