@@ -57,26 +57,27 @@ function Edit({ row, draft, review, fields, onDecide }: { row: ImportPreviewRow;
   const side = draft.kind === 'income' ? 'in' : 'out';
   const lists = plain ? fields.filter((f) => f.active && f.type === 'list' && (f.appliesTo === 'both' || f.appliesTo === side)) : [];
   const like = equalRows(review.rows, row.index, { kind: draft.kind === 'income' ? 'expense' : 'income' }).length;
+  const nameOf = (id: string) => accounts.find((a) => a.id === id)?.name;
+  // Una transferencia dice de dónde a dónde: al cambiar de lado se le da la vuelta a la vista.
+  const where = row.transfer === null ? nameOf(draft.accountId) : `${nameOf(row.transfer.fromAccountId) ?? ''} → ${nameOf(row.transfer.toAccountId) ?? ''}`;
   const kind = row.transfer !== null ? 'transfer' : row.opening !== null ? 'opening' : draft.kind;
   return (
     <div className="imp-sheet">
       <div className="imp-sheet__top">
         <AmountText minor={draft.amountMinor} kind={kind} size="l" currency={currency} />
-        <span className="t-meta">{[accounts.find((a) => a.id === draft.accountId)?.name, like > 1 && plain ? t('import.alsoEqual', { n: like - 1 }) : undefined].filter((x) => x !== undefined).join(' · ')}</span>
+        <span className="t-meta">{[where, like > 1 && plain ? t('import.alsoEqual', { n: like - 1 }) : undefined].filter((x) => x !== undefined).join(' · ')}</span>
       </div>
       {/* Un saldo inicial no entra ni sale: se tiene o se debe, con las palabras del formulario de la cuenta. */}
-      {row.transfer === null ? (
-        <ButtonGroup
-          fullWidth
-          label={t(row.opening === null ? 'import.kind' : 'accounts.opening.direction')}
-          value={draft.kind}
-          onChange={(k) => change({ kind: k })}
-          options={[
-            { value: 'income', label: t(row.opening === null ? 'import.kind.income' : 'accounts.opening.positive') },
-            { value: 'expense', label: t(row.opening === null ? 'import.kind.expense' : 'accounts.opening.negative') },
-          ]}
-        />
-      ) : null}
+      <ButtonGroup
+        fullWidth
+        label={row.transfer !== null ? t('import.kind.of', { account: nameOf(draft.accountId) ?? '' }) : t(row.opening === null ? 'import.kind' : 'accounts.opening.direction')}
+        value={draft.kind}
+        onChange={(k) => change({ kind: k })}
+        options={[
+          { value: 'income', label: t(row.opening === null ? 'import.kind.income' : 'accounts.opening.positive') },
+          { value: 'expense', label: t(row.opening === null ? 'import.kind.expense' : 'accounts.opening.negative') },
+        ]}
+      />
       <FieldGroup>
         {lists.map((f) => {
           const now = valueOf(row, f.id);

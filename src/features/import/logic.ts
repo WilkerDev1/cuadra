@@ -30,7 +30,9 @@ export function targetsFromMapping(width: number, mapping: Partial<ColumnMapping
     put(amount.column, amount.mode === 'signed' && (amount.positive === 'in' || amount.positive === 'out') ? amount.positive : 'amount');
     if (amount.mode === 'with_type') put(amount.typeColumn, 'type');
   }
-  if (mapping.description !== undefined && 'column' in mapping.description) put(mapping.description.column, 'description');
+  // Una columna que es dato y concepto a la vez («Categoría», sin otra con palabras) se queda como dato: `wordsColumn` recuerda lo otro.
+  const words = wordsOf(mapping);
+  if (!Object.values(mapping.fields ?? {}).some((f) => f.column === words)) put(words, 'description');
   for (const key of ['notes', 'account', 'counterpart', 'status'] as const) put(mapping[key]?.column, key);
   for (const [fieldId, { column }] of Object.entries(mapping.fields ?? {})) put(column, `field:${fieldId}`);
   return out;
@@ -44,13 +46,18 @@ export interface MapOptions {
   positive: Direction | 'each' | null;
   /** Valores de la columna de tipo que son entradas. */
   inValues: readonly string[];
+  /** De dónde sale el concepto si ninguna columna lo es. */
+  wordsColumn?: number | undefined;
 }
+
+const wordsOf = ({ description }: Partial<ColumnMapping>): number | undefined => (description !== undefined && 'column' in description ? description.column : undefined);
 
 export const optionsOf = (mapping: Partial<ColumnMapping>): MapOptions => ({
   dateFormat: 'auto',
   amountLocale: 'auto',
   positive: mapping.amount?.mode === 'one_side' ? mapping.amount.side : mapping.amount?.mode === 'signed' && mapping.amount.positive === 'each' ? 'each' : null,
   inValues: mapping.amount?.mode === 'with_type' ? mapping.amount.inValues : [],
+  wordsColumn: wordsOf(mapping),
 });
 
 /** Lo que falta para poder leer. */
@@ -65,7 +72,8 @@ export function mappingFromTargets(targets: readonly Target[], opts: MapOptions)
   const [date, amount, inColumn, outColumn, typeColumn] = [at('date'), at('amount'), at('in'), at('out'), at('type')];
   const fields = Object.fromEntries(targets.flatMap((t, column) => (t.startsWith('field:') ? [[t.slice('field:'.length), { column }]] : [])));
   // Sin concepto vale lo que haya con palabras: la persona o la categoría.
-  const description = at('description') ?? Object.values(fields)[0]?.column;
+  const named = Object.values(fields).map((f) => f.column);
+  const description = at('description') ?? named.find((c) => c === opts.wordsColumn) ?? named[0];
   let money: ColumnMapping['amount'] | undefined;
   if (amount !== undefined && typeColumn !== undefined) money = { mode: 'with_type', column: amount, typeColumn, inValues: [...opts.inValues] };
   // «Todos entran» o «Todos salen» dicho sobre el monto es literal; una columna Entra o Sale sigue la mayoría.

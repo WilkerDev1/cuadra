@@ -55,6 +55,18 @@ describe('qué es cada columna', () => {
     expect(mappingFromTargets(['date', 'amount', 'type', 'description'], optionsOf({}))).toEqual({ ok: false, missing: ['type_values'] });
     expect(mappingFromTargets(['date', 'amount', 'field:quien'], optionsOf({}))).toMatchObject({ ok: true, mapping: { description: { column: 2 } } });
   });
+
+  it('la columna que da el concepto sigue siendo su dato', () => {
+    const mapping: ColumnMapping = {
+      date: { column: 0, format: 'auto' }, amount: { mode: 'signed', column: 1 }, amountLocale: 'auto', description: { column: 3 },
+      fields: { ref: { column: 2 }, cat: { column: 3 } }, createMissingOptions: true,
+    };
+    const targets = targetsFromMapping(4, mapping);
+    expect(targets).toEqual(['date', 'amount', 'field:ref', 'field:cat']);
+    expect(mappingFromTargets(targets, optionsOf(mapping))).toEqual({ ok: true, mapping });
+    // Al dejar de ser un dato, el concepto sale del que queda.
+    expect(mappingFromTargets(assignTarget(targets, 3, 'ignore'), optionsOf(mapping))).toMatchObject({ ok: true, mapping: { description: { column: 2 }, fields: { ref: { column: 2 } } } });
+  });
 });
 
 const row = (index: number, date: string | null, kind: 'income' | 'expense' = 'expense'): ImportPreviewRow => ({

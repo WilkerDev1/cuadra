@@ -70,12 +70,12 @@ const sameValue = (a: RowValue | null, b: RowValue | null): boolean =>
 
 /**
  * La fila y las que son como ella: mismo concepto, mismo lado y lo mismo puesto en lo que se corrige. Una que ya se
- * corrigió de otro modo no se toca. Una fecha es de su fila.
+ * corrigió de otro modo no se toca. Una fecha es de su fila, y el lado de una transferencia también.
  */
 export function equalRows(rows: readonly ImportPreviewRow[], index: number, change: RowChange): number[] {
   const one = rows.find((r) => r.index === index);
   if (one?.draft == null) return [];
-  if ('date' in change) return [index];
+  if ('date' in change || one.transfer !== null) return [index];
   const concept = conceptOf(one.draft.description);
   const mine = 'fieldId' in change ? valueOf(one, change.fieldId) : null;
   return rows.flatMap((r) =>

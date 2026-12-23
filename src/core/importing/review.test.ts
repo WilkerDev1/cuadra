@@ -146,6 +146,12 @@ describe('revisar lo leído', () => {
     expect(review.rows[0]).toMatchObject({ issues: [], transfer: { fromAccountId: bank, toAccountId: cash } });
   });
 
+  it('cada transferencia se corrige sola, aunque otra fila diga lo mismo', async () => {
+    await seedAccount(h, ws, { name: 'Banco' });
+    const p = await previewOf('Fecha,Concepto,Tipo,Monto,Cuenta destino\n01/06/2026,Pase,Transferencia,40,Banco\n02/06/2026,Pase,Transferencia,60,Banco\n03/06/2026,Pase,Gasto,60,\n');
+    expect(equalRows(p.rows, 0, { kind: 'income' })).toEqual([0]);
+  });
+
   it('los impuestos que se enseñan son los que se guardan, también al corregir', async () => {
     const { taxes, queries, settings, importCsv } = h.cuadra;
     await taxes.enable(ws);
