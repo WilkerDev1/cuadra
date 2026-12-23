@@ -54,6 +54,12 @@ export function useFixes() {
           await cuadra.vouchers.update(voucherId, { vatToCostMinor: amountMinor });
           return () => cuadra.vouchers.update(voucherId, { vatToCostMinor: before });
         }, { key: 'taxes.toast.cost' }),
+      modifies: (voucherId: Id, number: string) =>
+        act(async () => {
+          const before = (await cuadra.vouchers.get(voucherId)).modifies;
+          await cuadra.vouchers.update(voucherId, { modifies: number });
+          return () => cuadra.vouchers.update(voucherId, { modifies: before });
+        }, { key: 'taxes.toast.modifies' }),
       confirm: (voucherId: Id) =>
         act(async () => {
           const before = (await cuadra.vouchers.get(voucherId)).extra.estimated;

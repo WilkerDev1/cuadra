@@ -2,13 +2,14 @@
 import { useId } from 'react';
 import { TriangleAlert } from 'lucide-react';
 import { useCurrency, useWorkspaceId } from '../../../app/data/hooks';
+import { resolveTo } from '../../../app/registry/links';
 import { useGo } from '../../../app/registry/navigation';
 import type { FiscalMonth, Minor } from '../../../core';
 import { useT } from '../../../i18n';
 import { Button, Disclosure, DoneMark, InOut, List, ListItem } from '../../../ui';
 import { taxHref } from '../data';
-import { byReason, fixesOf } from '../model';
-import { useTaxWords } from '../words';
+import { byReason, fixesOf, toFile } from '../model';
+import { issueKey, useTaxWords } from '../words';
 
 export function ToFix({ m }: { m: FiscalMonth }) {
   const t = useT();
@@ -17,16 +18,17 @@ export function ToFix({ m }: { m: FiscalMonth }) {
   const id = useId();
   const fixes = fixesOf(m);
   if (fixes.length === 0) {
-    if (m.vat.sheet.boxes.every((b) => b.amountMinor === 0)) return null;
+    // Presentado todo, ya lo dice la agenda.
+    if (toFile(m).length === 0 || m.vat.sheet.boxes.every((b) => b.amountMinor === 0)) return null;
     return <p className="tx-ok"><DoneMark size="1.75rem" />{t('taxes.fix.none')}</p>;
   }
   return (
     <section className="tx-fixcard" aria-labelledby={id}>
       <h2 id={id} className="t-title-lg"><TriangleAlert aria-hidden="true" />{t('taxes.fix.count', { n: fixes.length })}</h2>
       <ul>
-        {byReason(fixes).map(([code, n]) => (
-          <li key={code}>
-            <span>{t(code === 'own_tax_id' ? 'taxes.fix.own' : `fiscal.issue.${code}`)}</span>
+        {byReason(fixes, issueKey).map(([key, n]) => (
+          <li key={key}>
+            <span>{t(key)}</span>
             {n > 1 ? <span className="num">{n}</span> : null}
           </li>
         ))}
@@ -36,15 +38,28 @@ export function ToFix({ m }: { m: FiscalMonth }) {
   );
 }
 
+/** Con un «no sé», lo que depende de ello no va seguro: se dice y se completa. */
+export function Unsure({ m }: { m: FiscalMonth }) {
+  const t = useT();
+  const go = useGo();
+  const ws = useWorkspaceId();
+  if ((m.profile?.unknown ?? []).length === 0) return null;
+  return (
+    <section className="tx-unsure">
+      <p>{t('taxes.unsure')}</p>
+      <Button onClick={() => go(resolveTo('workspace', 'ajustes/impuestos', ws))}>{t('taxes.unsure.go')}</Button>
+    </section>
+  );
+}
+
 export function Withheld({ m }: { m: FiscalMonth }) {
   const t = useT();
   const go = useGo();
   const ws = useWorkspaceId();
   const currency = useCurrency();
-  const words = useTaxWords();
   const id = useId();
   const { suffered, made } = m.withheld;
-  const parts = (s: { vatMinor: Minor; isrMinor: Minor }) => (s.vatMinor !== 0 && s.isrMinor !== 0 ? t('taxes.withheld.parts', { vat: words.money(s.vatMinor), isr: words.money(s.isrMinor) }) : s.vatMinor + s.isrMinor === 0 ? undefined : t(s.vatMinor !== 0 ? 'taxes.withheld.vat' : 'taxes.withheld.isr'));
+  const parts = (s: { vatMinor: Minor; isrMinor: Minor }) => (s.vatMinor + s.isrMinor === 0 ? undefined : t(s.isrMinor === 0 ? 'taxes.withheld.vat' : s.vatMinor === 0 ? 'taxes.withheld.isr' : 'taxes.withheld.both'));
   const total = (s: { vatMinor: Minor; isrMinor: Minor }) => s.vatMinor + s.isrMinor;
   if (total(suffered) + total(made) === 0) return null;
   const open = (which: string) => () => go(taxHref(ws, `detras/${which}`, m.month));

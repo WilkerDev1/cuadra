@@ -6,14 +6,14 @@ import { monthReady, playMoment, useMoment } from '../../../app/moments';
 import { hrefFor, hrefOf } from '../../../app/registry/links';
 import { useGo } from '../../../app/registry/navigation';
 import { useSheet } from '../../../app/registry/sheet';
-import { guessTaxId, suggestPurchaseType, type FiscalIssue, type FiscalMonth, type Id } from '../../../core';
+import { guessTaxId, parseVoucher, shiftMonth, suggestPurchaseType, type FiscalIssue, type FiscalMonth, type Id } from '../../../core';
 import { useT } from '../../../i18n';
 import { AmountText, Button, DoneMark, Field, Input, List, ListItem, Meter, Select, SheetSave, Skeleton } from '../../../ui';
 import { useFixes } from '../actions';
 import { Failed } from '../components/bits';
 import { useVoucherEntry, VoucherField } from '../components/VoucherField';
 import { obligationHref, taxDefs, taxHref, useFiscalMonth, useTax } from '../data';
-import { currentFix, fixesOf, fixKey, isForm, toFile, type Fix } from '../model';
+import { correctable, currentFix, fixesOf, fixKey, isForm, toFile, type Fix } from '../model';
 import { VOID_CODES, useTypeOptions, useTaxWords } from '../words';
 import '../taxes.css';
 
@@ -79,7 +79,7 @@ function Finished({ m, left, worked, again }: { m: FiscalMonth; left: number; wo
   return (
     <div className="tx-finished">
       <DoneMark size="5rem" play={play} />
-      <h3 className="t-headline-md">{ready ? t('taxes.fix.ready', { month: name }) : t('taxes.fix.left', { n: left })}</h3>
+      <h3 className="t-headline">{ready ? t('taxes.fix.ready', { month: name }) : t('taxes.fix.left', { n: left })}</h3>
       <SheetSave>
         <div className="tx-do">
           {next === undefined || !ready ? null : <Button variant="primary" size="lg" fullWidth onClick={() => go(obligationHref(ws, next, m.month), { replace: true })}>{t('taxes.fix.see', { name: words.name(next) })}</Button>}
@@ -110,6 +110,8 @@ function Step(props: StepProps) {
       return fix.fix.contactId === null ? <OpenStep {...step} /> : <TaxIdStep {...step} contactId={fix.fix.contactId} />;
     case 'set_type':
       return <TypeStep {...step} optionId={fix.fix.optionId} />;
+    case 'set_modifies':
+      return <ModifiesStep {...step} voucherId={fix.fix.voucherId} />;
     case 'vat_to_cost':
       return <CostStep {...step} voucherId={fix.fix.voucherId} amountMinor={fix.fix.amountMinor} />;
     case 'confirm_estimate':
@@ -130,7 +132,7 @@ function Frame({ fix, title, children, save, saveLabel, busy, other, skip, last 
   };
   return (
     <form className="tx-step" onSubmit={submit} noValidate>
-      <h3 className="t-headline-sm">{title}</h3>
+      <h3>{title}</h3>
       {'data' in fix ? <Paper i={fix} /> : null}
       {children}
       <SheetSave>
@@ -159,7 +161,7 @@ function Paper({ i }: { i: FiscalIssue }) {
     <div className="tx-paper">
       <p className="tx-paper__what">{i.description === '' ? (who ?? String(number ?? '')) : i.description}</p>
       <AmountText minor={i.totalMinor} currency={currency} size="m" neutral />
-      <p className="tx-paper__meta num">{[i.description === '' ? null : who, words.date(i.date), typeof number === 'string' && number !== '' ? number : null].filter(Boolean).join(' · ')}</p>
+      <p className="tx-paper__meta num">{[who !== null && i.description !== '' && !i.description.includes(who) ? who : null, words.date(i.date), typeof number === 'string' && number !== '' ? number : null].filter(Boolean).join(' · ')}</p>
     </div>
   );
 }
@@ -260,6 +262,46 @@ function TypeStep({ fix, skip, last, optionId }: StepProps<FiscalIssue> & { opti
     <Frame fix={fix} title={t('taxes.fix.typeOf', { label })} save={() => void save()} busy={busy} skip={skip} last={last}>
       <Field label={t('taxes.types.purchase')} {...(wrong ? { error: t('taxes.fix.bad.type') } : {})} {...(picked === null && value !== '' ? { aside: t('taxes.types.suggested') } : {})}>
         <Select value={value} onChange={(v) => { setPicked(v); setWrong(false); }} options={options} {...(value === '' ? { placeholder: t('taxes.types.pick') } : {})} />
+      </Field>
+    </Frame>
+  );
+}
+
+/** La nota no dice qué papel corrige: los de esa persona, a un toque; si es de otro mes, se escribe. */
+function ModifiesStep({ fix, m, skip, last, voucherId }: StepProps<FiscalIssue> & { voucherId: Id }) {
+  const t = useT();
+  const ws = useWorkspaceId();
+  const currency = useCurrency();
+  const fixes = useFixes();
+  const words = useTaxWords();
+  // La nota suele llegar en el mes de la factura o en el siguiente.
+  const here = useTax(taxDefs.documents(ws, m.month)).data ?? [];
+  const before = useTax(taxDefs.documents(ws, shiftMonth(m.month, -1))).data ?? [];
+  const near = correctable([...here, ...before], fix).slice(0, 4);
+  const [text, setText] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const put = async (number: string) => {
+    setBusy(true);
+    await fixes.modifies(voucherId, number);
+    setBusy(false);
+  };
+  const save = () => {
+    const parsed = parseVoucher(text);
+    if (parsed.ok) return void put(parsed.value.value);
+    setError(t(text.trim() === '' ? 'taxes.fix.bad.empty' : 'taxes.fix.bad.voucher'));
+  };
+  return (
+    <Frame fix={fix} title={t('taxes.fix.modifies')} save={save} busy={busy} skip={skip} last={last} {...useOpen(fix)}>
+      {near.length === 0 ? null : (
+        <List label={t('taxes.fix.modifies.of', { name: fix.contact?.name ?? '' })}>
+          {near.map((d) => (
+            <ListItem key={d.id} title={<span className="num">{d.number}</span>} meta={[words.date(d.date), d.description].filter((x) => x !== '').join(' · ')} trailing={<AmountText minor={d.totalMinor} currency={currency} neutral />} onOpen={() => void put(d.number!)} />
+          ))}
+        </List>
+      )}
+      <Field label={t('taxes.fix.modifies.number')} {...(error === null ? {} : { error })}>
+        <Input value={text} onChange={(e) => { setText(e.currentTarget.value); setError(null); }} placeholder="B0100000123" autoComplete="off" autoCapitalize="characters" spellCheck={false} className="num" />
       </Field>
     </Frame>
   );

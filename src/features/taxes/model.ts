@@ -89,9 +89,9 @@ export function fixesOf(m: Pick<FiscalMonth, 'issues' | 'profile' | 'obligations
   return [...(own ? [OWN] : []), ...list.filter((i) => i.code === 'untyped'), ...list.filter((i) => i.code !== 'untyped')];
 }
 /** Cuántos hay de cada cosa, de más a menos. */
-export function byReason(fixes: readonly Fix[]): Array<[Fix['code'], number]> {
-  const out = new Map<Fix['code'], number>();
-  for (const f of fixes) out.set(f.code, (out.get(f.code) ?? 0) + 1);
+export function byReason(fixes: readonly Fix[], name: (f: Fix) => string): Array<[string, number]> {
+  const out = new Map<string, number>();
+  for (const f of fixes) out.set(name(f), (out.get(name(f)) ?? 0) + 1);
   return [...out].toSorted((a, b) => b[1] - a[1]);
 }
 export function fixKey(f: Fix): string {
@@ -102,6 +102,12 @@ export function fixKey(f: Fix): string {
 export function currentFix(list: readonly Fix[], skipped: ReadonlySet<string>, asked: string | null): Fix | null {
   const open = list.filter((f) => !skipped.has(fixKey(f)));
   return open.find((f) => fixKey(f) === asked) ?? open[0] ?? null;
+}
+
+/** Los comprobantes que esa nota puede estar corrigiendo: los de la misma persona, del mismo lado y no posteriores. */
+export function correctable(docs: readonly FiscalDocument[], note: Pick<FiscalIssue, 'ref' | 'contact' | 'date'>): FiscalDocument[] {
+  const side = docs.find((d) => d.ref.id === note.ref?.id)?.side;
+  return docs.filter((d) => note.contact !== null && d.contact?.id === note.contact.id && d.side === side && d.ref.id !== note.ref?.id && d.date <= note.date && d.number !== null && !/^[BE](04|34)/.test(d.number)).toSorted((a, b) => b.date.localeCompare(a.date));
 }
 
 // ── De una casilla a sus movimientos ─────────────────────────────────────────────────

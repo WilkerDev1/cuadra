@@ -98,7 +98,7 @@ function Outlook({ ws, input, month }: { ws: string; input: FiscalProfileInput; 
   const not = [...new Set(o.exemptions.map((x) => x.key))].filter((k) => !keys.includes(k));
   return (
     <section className="tx-outlook" aria-live="polite">
-      <h3 className="t-title-md">{t(keys.length === 0 ? 'taxes.outlook.none' : 'taxes.outlook', { month: words.month(month), n: keys.length })}</h3>
+      <h3 className="t-title">{t(keys.length === 0 ? 'taxes.outlook.none' : 'taxes.outlook', { month: words.month(month), n: keys.length })}</h3>
       {keys.length === 0 ? null : <ul>{keys.map((k) => <li key={k}>{words.name({ key: k })}</li>)}</ul>}
       {not.length === 0 ? null : <p className="tx-note">{t('taxes.outlook.not', { list: not.map((k) => words.name({ key: k })).join(', ') })}</p>}
     </section>

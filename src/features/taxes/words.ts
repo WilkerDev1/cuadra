@@ -6,12 +6,15 @@ import { boxName, type FiscalIssue, type IsoDate, type Minor, type MonthObligati
 import { useT } from '../../i18n';
 import { dayDiff, formatDate, formatLongDay, formatMonthName, formatPeriod, formatRelativeDay, formatShortDate } from '../../i18n/format';
 import type { SelectOption } from '../../ui';
-import { firstOf, ir17Total } from './model';
+import { firstOf, ir17Total, type Fix } from './model';
 
 /** «noviembre 2026». */
 export const monthText = (month: string): string => formatPeriod(firstOf(month), 'month');
 /** «noviembre», y con el año si no es el de hoy. */
 export const shortMonth = (month: string, today: IsoDate): string => (month.slice(0, 4) === today.slice(0, 4) ? formatMonthName(Number(month.slice(5))) : monthText(month));
+
+/** Lo que frena un archivo se dice con su motivo: «un dato» no ayuda a nadie. */
+export const issueKey = (f: Fix): string => (f.code === 'own_tax_id' ? 'taxes.fix.own' : f.code === 'file_blocked' ? `fiscal.file.${String(f.data['file'])}` : `fiscal.issue.${f.code}`);
 
 export function useTaxWords() {
   const t = useT();
@@ -40,7 +43,7 @@ export function useTaxWords() {
     const figure = (key: string, minor: Minor) => (key === 'count' ? String(minor) : money(minor));
     /** «De 9 a 10 comprobantes». */
     const changed = (o: MonthObligation): string[] => o.changes.map((c) => t('taxes.changed.figure', { what: t(`taxes.figure.${c.figure}`), before: figure(c.figure, c.before), after: figure(c.figure, c.after) }));
-    const issue = (i: FiscalIssue) => t(`fiscal.issue.${i.code}`);
+    const issue = (i: FiscalIssue) => t(issueKey(i));
     return { name, due, carries, pays, changed, issue, money, today, month: (m: string) => shortMonth(m, today), date: (d: IsoDate) => formatShortDate(d, today), fullDate: formatDate };
   }, [t, money, today]);
 }

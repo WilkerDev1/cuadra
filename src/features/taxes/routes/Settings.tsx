@@ -1,4 +1,5 @@
 // /e/:ws/ajustes/impuestos: quién declara y cómo. Cada dato se guarda solo, y «no sé» es una respuesta.
+import { useEffect, useRef, useState } from 'react';
 import { FileStack, Tags } from 'lucide-react';
 import { useWorkspaceId } from '../../../app/data/hooks';
 import { MoneyInput } from '../../../app/data/MoneyInput';
@@ -9,10 +10,9 @@ import { useGo } from '../../../app/registry/navigation';
 import { AutoText, ChoiceRow, ControlRow, SettingGroup, SettingsPage } from '../../../app/settings';
 import { formatTaxId, guessTaxId, type FiscalProfileInput, type Minor, type ProfileQuestion, type StoredFiscalProfile } from '../../../core';
 import { useT } from '../../../i18n';
-import { Button, EmptyState, Field, ListItem, Skeleton } from '../../../ui';
+import { Button, EmptyState, Field, Input, ListItem, Select, Skeleton } from '../../../ui';
 import { Failed } from '../components/bits';
 import { taxDefs, useTax } from '../data';
-import { useEffect, useRef, useState } from 'react';
 import '../taxes.css';
 
 type Save = (input: FiscalProfileInput) => Promise<boolean>;
@@ -57,6 +57,12 @@ function Profile({ p, save }: { p: StoredFiscalProfile; save: Save }) {
   const pick = <K extends ProfileQuestion>(k: K, title: string, name: string, values: readonly string[]) => (
     <ChoiceRow title={t(title)} options={options(name, values)} value={unsure(k) ? 'unknown' : p[k] == null ? undefined : String(p[k])} onChange={(v) => void save({ [k]: v } as FiscalProfileInput)} />
   );
+  // Cinco respuestas largas no caben en una fila del teléfono: van en su lista.
+  const long = (k: ProfileQuestion, title: string, name: string, values: readonly string[]) => (
+    <ControlRow title={t(title)} className="tx-pick">
+      <Select aria-label={t(title)} options={options(name, values)} value={unsure(k) ? 'unknown' : p[k] == null ? '' : String(p[k])} onChange={(v) => void save({ [k]: v } as FiscalProfileInput)} />
+    </ControlRow>
+  );
   const bool = (k: 'hasEmployees' | 'paysAbroad' | 'vatPayer' | 'soleProprietor' | 'commercialActivity', fallback: boolean) => (
     <ChoiceRow title={t(`taxes.profile.${k}`)} options={options('taxes.yes', ['yes', 'no'])} value={unsure(k) ? 'unknown' : (p[k] ?? fallback) ? 'yes' : 'no'} onChange={(v) => void save({ [k]: v === 'unknown' ? 'unknown' : v === 'yes' })} />
   );
@@ -82,26 +88,26 @@ function Profile({ p, save }: { p: StoredFiscalProfile; save: Save }) {
         />
         <AutoText label={t('taxes.profile.name')} value={p.legalName} maxLength={120} onSave={(legalName) => save({ legalName })} />
       </section>
-      <SettingGroup title={t('taxes.settings.who')}>
+      <SettingGroup title={t('taxes.settings.declare')}>
         {pick('person', 'taxes.profile.person', 'taxes.person', ['natural', 'company'])}
-        {pick('regime', 'taxes.profile.regime', 'taxes.regime', ['ordinary', 'rst_income', 'rst_purchases', 'none'])}
+        {long('regime', 'taxes.profile.regime', 'taxes.regime', ['ordinary', 'rst_income', 'rst_purchases', 'none'])}
         {company || p.soleProprietor === true ? pick('size', 'taxes.profile.size', 'taxes.size', ['micro', 'small', 'medium', 'large']) : null}
         {company ? null : bool('soleProprietor', false)}
         {company || rst ? null : bool('commercialActivity', false)}
       </SettingGroup>
       <SettingGroup title={t('taxes.settings.how')}>
         {bool('hasEmployees', false)}
-        {rst ? null : pick('billing', 'taxes.profile.billing', 'taxes.billing', ['none', 'paper', 'electronic', 'mixed'])}
+        {rst ? null : long('billing', 'taxes.profile.billing', 'taxes.billing', ['none', 'paper', 'electronic', 'mixed'])}
         {rst ? null : bool('vatPayer', true)}
         {bool('paysAbroad', false)}
         {rst ? null : <ChoiceRow title={t('taxes.profile.sells')} options={(['goods', 'services', 'both'] as const).map((v) => ({ value: v, label: t(`taxes.sells.${v}`) }))} value={p.sells ?? 'goods'} onChange={(sells) => void save({ sells })} />}
-        {company ? pick('fiscalYearEnd', 'taxes.profile.yearEnd', 'taxes.yearEnd', ['12-31', '03-31', '06-30', '09-30']) : null}
+        {company ? long('fiscalYearEnd', 'taxes.profile.yearEnd', 'taxes.yearEnd', ['12-31', '03-31', '06-30', '09-30']) : null}
       </SettingGroup>
       <SettingGroup title={t('taxes.settings.since')}>
-        <ControlRow title={t('taxes.profile.since')} className="tx-ctl">
-          <input
+        <ControlRow title={t('taxes.profile.since')} className="tx-pick">
+          <Input
             type="month"
-            className="tx-monthfield num"
+            className="num"
             aria-label={t('taxes.profile.since')}
             defaultValue={p.since ?? ''}
             key={p.since ?? ''}

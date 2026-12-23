@@ -12,9 +12,10 @@ import { Menu, PageHeader, Skeleton } from '../../../ui';
 import { Agenda } from '../components/Agenda';
 import { Failed, MonthStepper } from '../components/bits';
 import { Hero, NextHero } from '../components/Hero';
-import { NotYours, ToFix, Withheld } from '../components/Side';
+import { NotYours, ToFix, Unsure, Withheld } from '../components/Side';
 import { Start } from '../components/Start';
 import { taxDefs, useFiscalMonth, useTax } from '../data';
+import { dueGroups, toFile } from '../model';
 import { monthText } from '../words';
 import '../taxes.css';
 
@@ -56,15 +57,16 @@ export function Component() {
   );
   if (q.isError) return <div className="tx">{header}<Failed retry={() => void q.refetch()} /></div>;
   if (m === undefined || month === undefined) return <div className="tx">{header}<Skeleton rows={6} /></div>;
-  if (m.profile === null) return <div className="tx">{header}<Start month={m.month} /></div>;
+  if (m.profile === null) return <div className="tx">{header}<Start month={m.month} now={last} /></div>;
   return (
     <div className="tx" data-loading={q.isPlaceholderData || undefined}>
       {header}
-      {m.vat.applies ? <Hero m={m} running={m.month === last} /> : <NextHero next={next ?? null} month={m.month} />}
+      {m.vat.applies ? <Hero m={m} running={m.month === last} /> : <NextHero next={dueGroups(toFile(m).filter((o) => o.note !== 'profile_unknown'))[0]?.items[0] ?? next ?? null} month={m.month} />}
       <div className="tx-two">
         <Agenda m={m} />
         <div className="tx-side">
           <ToFix m={m} />
+          <Unsure m={m} />
           <Withheld m={m} />
           <NotYours m={m} />
         </div>

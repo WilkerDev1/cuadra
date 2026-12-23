@@ -1,6 +1,6 @@
 // Lo que se presenta, por el día en que vence. Lo presentado, recogido debajo.
 import { useId } from 'react';
-import { Check, CircleAlert, FileText } from 'lucide-react';
+import { Check } from 'lucide-react';
 import { useCurrency, useWorkspaceId } from '../../../app/data/hooks';
 import { hrefOf } from '../../../app/registry/links';
 import { useGo } from '../../../app/registry/navigation';
@@ -19,6 +19,11 @@ export function Agenda({ m }: { m: FiscalMonth }) {
   const pending = dueGroups(toFile(m));
   const done = filed(m);
   if (pending.length + done.length === 0) return null;
+  const list = (
+    <List label={t('taxes.agenda.filed')}>
+      {done.map((o) => <Filed key={`${o.key}:${o.period}`} o={o} month={m.month} />)}
+    </List>
+  );
   return (
     <section className="tx-part tx-agenda" aria-labelledby={id}>
       {pending.length === 0 ? (
@@ -34,13 +39,7 @@ export function Agenda({ m }: { m: FiscalMonth }) {
           </ol>
         </>
       )}
-      {done.length === 0 ? null : (
-        <Disclosure label={t('taxes.agenda.filed')} aside={done.length} open={pending.length === 0}>
-          <List label={t('taxes.agenda.filed')}>
-            {done.map((o) => <Filed key={`${o.key}:${o.period}`} o={o} month={m.month} />)}
-          </List>
-        </Disclosure>
-      )}
+      {done.length === 0 ? null : pending.length === 0 ? list : <Disclosure label={t('taxes.agenda.filed')} aside={done.length}>{list}</Disclosure>}
     </section>
   );
 }
@@ -74,7 +73,6 @@ function Pending({ o, month }: { o: MonthObligation; month: string }) {
   return (
     <ListItem
       className="tx-row"
-      icon={changed ? CircleAlert : FileText}
       title={words.name(o)}
       wrap
       {...(meta === undefined ? {} : { meta: changed ? <span className="tx-warn">{t('taxes.changed')} {meta}</span> : meta })}
@@ -93,6 +91,6 @@ function Filed({ o, month }: { o: MonthObligation; month: string }) {
   const words = useTaxWords();
   const to = obligationHref(ws, o, month);
   const f = o.filing!;
-  const what = f.status === 'not_applicable' ? t('taxes.filed.skipped') : t(f.status === 'filed_zero' ? 'taxes.filed.zeroOn' : 'taxes.filed.on', { date: words.date(f.filedAt) });
+  const what = f.status === 'not_applicable' ? t('taxes.filed.skipped') : f.status === 'filed_zero' ? t('taxes.filed.zeroShort', { date: words.date(f.filedAt) }) : words.date(f.filedAt);
   return <ListItem className="tx-row" icon={Check} title={words.name(o)} wrap meta={f.reference === '' ? what : `${what} · ${t('taxes.filed.reference', { reference: f.reference })}`} chevron href={hrefOf(to)} onOpen={() => go(to)} />;
 }

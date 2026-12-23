@@ -6,7 +6,7 @@ import { saveFileOrWarn } from '../../../app/data/download';
 import { errorMessage } from '../../../app/data/errorMessage';
 import { useWorkspaceId } from '../../../app/data/hooks';
 import { openExternal } from '../../../app/data/openExternal';
-import { hrefFor, hrefOf } from '../../../app/registry/links';
+import { hrefFor, hrefOf, resolveTo } from '../../../app/registry/links';
 import { useGo } from '../../../app/registry/navigation';
 import { useUiStore } from '../../../app/state/uiStore';
 import type { FiscalMonth, MonthObligation } from '../../../core';
@@ -24,7 +24,18 @@ export function Steps({ form, m, o }: { form: FormId; m: FiscalMonth; o: MonthOb
   const go = useGo();
   const ws = useWorkspaceId();
   const words = useTaxWords();
-  if (o === undefined) return <aside className="tx-steps"><p>{t(m.profile === null ? 'taxes.steps.noProfile' : 'taxes.steps.notYours')}</p></aside>;
+  const file = useTax(taxDefs.preview(ws, isFileForm(form) ? form : '606', m.month), isFileForm(form)).data;
+  // Sin archivo no hay nada que revisar todavía: ese paso se lee, sin botón.
+  const stuck = file?.text === null;
+  if (o === undefined) {
+    const none = m.profile === null;
+    return (
+      <aside className="tx-steps">
+        <p className="t-title">{t(none ? 'taxes.steps.noProfile' : 'taxes.steps.notYours')}</p>
+        <Button variant={none ? 'filled' : 'ghost'} onClick={() => go(none ? taxHref(ws, '', m.month) : resolveTo('workspace', 'ajustes/impuestos', ws))}>{t(none ? 'taxes.settings.start' : 'taxes.settings.who')}</Button>
+      </aside>
+    );
+  }
   const mark = () => go(taxHref(ws, `presentado/${form}`, m.month, { de: o.period }));
   const zero = o.figures?.['count'] === 0;
   if (o.state === 'filed') {
@@ -56,10 +67,10 @@ export function Steps({ form, m, o }: { form: FormId; m: FiscalMonth; o: MonthOb
       <ol>
         {isFileForm(form) ? <FileStep form={form} m={m} /> : <Step title={t('taxes.steps.copy')} />}
         <Step title={t(isFileForm(form) ? 'taxes.steps.upload' : 'taxes.steps.type')}>
-          {isFileForm(form) ? <Button icon={ExternalLink} fullWidth onClick={() => openExternal(PREVALIDATOR)}>{t('taxes.steps.check')}</Button> : null}
+          {isFileForm(form) && !stuck ? <Button icon={ExternalLink} onClick={() => openExternal(PREVALIDATOR)}>{t('taxes.steps.check')}</Button> : null}
         </Step>
         <Step title={t('taxes.steps.mark')}>
-          <Button fullWidth size="lg" {...(isFileForm(form) ? {} : { variant: 'filled' as const })} onClick={mark}>{t(o.state === 'changed' ? 'taxes.file.markAgain' : 'taxes.file.mark')}</Button>
+          <Button {...(isFileForm(form) ? {} : { variant: 'filled' as const, size: 'lg' as const, fullWidth: true })} onClick={mark}>{t(o.state === 'changed' ? 'taxes.file.markAgain' : 'taxes.file.mark')}</Button>
         </Step>
       </ol>
       <p className="tx-note">{t('taxes.steps.you')}</p>
@@ -152,7 +163,7 @@ function Changed({ o, m }: { o: MonthObligation; m: FiscalMonth }) {
   const since = m.issues.filter((i) => i.code === 'month_filed' && i.data['form'] === o.key && i.ref !== null);
   return (
     <div className="tx-changed">
-      <p className="t-title-md"><TriangleAlert aria-hidden="true" />{t('taxes.changed.since', { date: words.date(o.filing!.filedAt) })}</p>
+      <p className="t-title"><TriangleAlert aria-hidden="true" />{t('taxes.changed.since', { date: words.date(o.filing!.filedAt) })}</p>
       <ul>{(o.changes.length === 0 ? [t('taxes.changed.other')] : words.changed(o)).map((c) => <li key={c}>{c}</li>)}</ul>
       {since.length === 0 ? null : (
         <Disclosure label={t('taxes.changed.with')} aside={since.length}>
