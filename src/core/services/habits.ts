@@ -1,12 +1,13 @@
 // Lo que hace falta para rellenar solo (core/autofill.ts), leído de una vez: los conceptos más usados con lo último que se
-// hizo con cada uno, los campos, las cuentas y los impuestos que propone cada categoría. Cuatro lecturas, sin importar
-// cuántos movimientos haya que rellenar después.
-import type { FillContext, Habit, OptionTax } from '../autofill';
+// hizo con cada uno, los campos, las cuentas y los impuestos de siempre. Unas pocas lecturas, sin importar cuántos
+// movimientos haya que rellenar después.
+import type { FillContext, Habit } from '../autofill';
 import { looksLikeVoucher } from '../fiscal/voucher';
 import type { SqlExecutor } from '../ports';
 import { groupFieldValues, toField, type FieldOptionRecord, type FieldRecord, type FieldValueRecord } from '../sql/rows';
-import type { Direction, FieldValues, Id } from '../types';
+import type { FieldValues, Id } from '../types';
 import { receiptHeadSql } from './receipts';
+import { loadTaxDefaults, loadTaxes } from './taxes';
 
 /** Más conceptos que estos ya son de los que se usan una vez. */
 export const MAX_HABITS = 500;
@@ -45,16 +46,7 @@ export async function loadHabits(tx: Pick<SqlExecutor, 'all'>, workspaceId: Id):
   return rows.map((r) => ({ description: r.description, uses: Number(r.uses), kind: r.kind, accountId: r.account_id, lastValues: values.get(r.id) ?? {} }));
 }
 
-export async function loadOptionTaxes(tx: Pick<SqlExecutor, 'all'>, workspaceId: Id): Promise<OptionTax[]> {
-  const rows = await tx.all<{ option_id: string; direction: string; tax_id: string; valid_from: string | null; valid_to: string | null }>(
-    `SELECT x.option_id, x.direction, x.tax_id, k.valid_from, k.valid_to FROM taxes k JOIN option_taxes x ON x.tax_id = k.id
-     WHERE k.workspace_id = ? AND k.deactivated_at IS NULL ORDER BY k.sort_order, k.id`,
-    [workspaceId],
-  );
-  return rows.map((r) => ({ optionId: r.option_id, direction: r.direction as Direction, taxId: r.tax_id, validFrom: r.valid_from, validTo: r.valid_to }));
-}
-
-export async function loadFillContext(tx: Pick<SqlExecutor, 'all'>, workspaceId: Id): Promise<FillContext> {
+export async function loadFillContext(tx: SqlExecutor, workspaceId: Id): Promise<FillContext> {
   const fields = await tx.all<FieldRecord>('SELECT * FROM fields WHERE workspace_id = ? ORDER BY sort_order, id', [workspaceId]);
   const options = await tx.all<FieldOptionRecord>(
     'SELECT o.* FROM field_options o JOIN fields f ON f.id = o.field_id WHERE f.workspace_id = ? ORDER BY o.sort_order, o.id',
@@ -65,6 +57,6 @@ export async function loadFillContext(tx: Pick<SqlExecutor, 'all'>, workspaceId:
     habits: await loadHabits(tx, workspaceId),
     fields: fields.map((f) => toField(f, options)),
     accounts: accounts.map((a) => ({ id: a.id, archivedAt: a.archived_at })),
-    optionTaxes: await loadOptionTaxes(tx, workspaceId),
+    taxes: await loadTaxDefaults(tx, new Map((await loadTaxes(tx, workspaceId)).map((t) => [t.id, t])), workspaceId),
   };
 }
