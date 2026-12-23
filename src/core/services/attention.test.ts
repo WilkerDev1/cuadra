@@ -129,9 +129,8 @@ describe('deudas y facturas', () => {
     const first = await invoice(juana, 20_000, '2026-06-01', 1);
     const paid = (await h.cuadra.debts.addPayment(juana, { accountId: cash, amountMinor: 8_000 })).value;
     expect(await list()).toMatchObject([{ kind: 'invoice_overdue', amountMinor: 12_000 }]);
-    const entry = (await h.driver.get<{ id: string }>("SELECT id FROM debt_entries WHERE debt_id = ? AND kind = 'payment'", [juana]))!.id;
-    await run('INSERT INTO invoice_payments (invoice_id, debt_entry_id, amount_minor, created_at) VALUES (?, ?, 8000, ?)', [first, entry, T]);
-    expect(await list()).toMatchObject([{ kind: 'invoice_overdue', amountMinor: 12_000 }]);
+    // El abono queda atado a su factura, y no se descuenta dos veces.
+    expect(await h.driver.all('SELECT invoice_id, amount_minor FROM invoice_payments')).toEqual([{ invoice_id: first, amount_minor: 8_000 }]);
     expect(paid).toBeDefined();
     await h.cuadra.debts.addPayment(juana, { accountId: cash, amountMinor: 12_000 });
     expect(of(await list(), 'invoice_overdue')).toEqual([]);

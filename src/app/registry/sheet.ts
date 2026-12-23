@@ -5,6 +5,8 @@ import { createContext, useContext } from 'react';
  * valores son neutros: `close` y `back` no hacen nada y `mode` es `null`.
  */
 export interface SheetApi {
+  /** Fichas o pasos abiertos debajo: con alguno, `back()` vuelve a él. */
+  depth: number;
   /** `sheet`: hoja modal; `inspector`: panel fijo (≥ 1280 px); `null`: la pantalla no está en una hoja. */
   mode: 'sheet' | 'inspector' | null;
   /** Cierra la ficha entera, con las que tenga debajo, y vuelve a la página de detrás. Es lo que hacen × y Esc. */
@@ -21,6 +23,7 @@ export interface SheetApi {
 }
 
 export const SheetContext = createContext<SheetApi>({
+  depth: 0,
   mode: null,
   close: () => undefined,
   back: () => undefined,

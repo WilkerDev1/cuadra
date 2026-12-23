@@ -94,22 +94,45 @@ describe('derivación', () => {
     expect(await netByKey(k)).toEqual({ Caja: 1_000, Banco: 642, sales: -1_400, vat_payable: -242 });
     // Anular: la factura y su cargo dejan de contar.
     const g = await invoice(k, { number: 8, lines: [{ net: 300 }] });
-    await k.cuadra.debts.voidEntry(g.entryId);
     await k.driver.run("UPDATE invoices SET status = 'voided', voided_at = ?, void_reason = 'Error' WHERE id = ?", ['2026-06-15T12:00:00.000Z', g.invoiceId]);
+    await k.cuadra.debts.voidEntry(g.entryId);
     expect(await netByKey(k)).toEqual({ Caja: 1_000, Banco: 642, sales: -1_400, vat_payable: -242 });
   });
 
-  it('retención al cobrar una factura: si se salda el resto, se compensa', async () => {
+  it('retención al cobrar una factura: lo retenido también salda la deuda', async () => {
     k = await booksKit();
     const isr = await addTax(k, 'Retención', 'withholding', 1000);
     const f = await invoice(k, { number: 1, lines: [{ net: 1_000 }] });
     const pay = await k.cuadra.debts.addPayment(f.debtId, { accountId: k.acc['banco']!, amountMinor: 900, date: '2026-06-12' });
     await taxed(k, pay.value.transaction!.id, [isr, 1_000, 100]);
-    expect(await netByKey(k)).toEqual({ Banco: 900, receivable: 100, withholding_advance: 100, sales: -1_000, unclassified_in: -100 });
+    expect(await netByKey(k)).toEqual({ Banco: 900, withholding_advance: 100, sales: -1_000 });
+    expect((await k.cuadra.debts.get(f.debtId)).balanceMinor).toBe(0);
     await k.cuadra.debts.settle(f.debtId, 'paid');
     expect(await netByKey(k)).toEqual({ Banco: 900, withholding_advance: 100, sales: -1_000 });
     // Lo que falta es justo lo retenido: no hay nada que arreglar.
     expect(await k.cuadra.books.check(k.ws)).toMatchObject({ ready: true, issues: [] });
+  });
+
+  it('el ITBIS de una factura cobrada con retención se cuenta una vez, igual que en la posición del mes', async () => {
+    k = await booksKit();
+    await k.cuadra.taxes.enable(k.ws);
+    const byKey = new Map((await k.cuadra.taxes.list(k.ws)).map((t) => [t.key, t.id]));
+    const f = await invoice(k, { number: 1, lines: [{ net: 100_000, tax: [byKey.get('itbis_18')!, 18_000] }] });
+    const taxes = ['itbis_18', 'ret_itbis_30'].map((key) => ({ taxId: byKey.get(key)! }));
+    // De 1,180.00 entran 1,126.00: el cliente se queda con el 30 % del ITBIS.
+    const pay = await k.cuadra.debts.addPayment(f.debtId, { accountId: k.acc['banco']!, amountMinor: 112_600, date: '2026-06-12', taxes });
+    expect((await k.cuadra.transactions.get(pay.value.transaction!.id)).taxes.map((x) => x.amountMinor)).toEqual([18_000, 5_400]);
+    expect(await netByKey(k)).toEqual({ Banco: 112_600, withholding_advance: 5_400, sales: -100_000, vat_payable: -18_000 });
+    const [, line] = await entries();
+    expect(line!.lines.reduce((s, l) => s + l.debitMinor - l.creditMinor, 0)).toBe(0);
+    expect(line!.lines).toHaveLength(3);
+    expect(await k.cuadra.taxes.position(k.ws, '2026-06')).toMatchObject({ chargedMinor: 18_000, withheldMinor: 5_400, payableMinor: 12_600 });
+    // Lo mismo con una compra a crédito: el ITBIS va en el cargo.
+    const buy = (await k.cuadra.debts.create({ workspaceId: k.ws, side: 'owe', name: 'Suplidor', initial: { amountMinor: 11_800, categoryOptionId: k.cat['mercancia']!, date: '2026-06-03', taxes: [taxes[0]!] } })).value;
+    await k.cuadra.debts.addPayment(buy.id, { accountId: k.acc['banco']!, amountMinor: 11_800, date: '2026-06-20', taxes: [taxes[0]!] });
+    const now = await netByKey(k);
+    expect(now['vat_advance'] ?? 0).toBe((await k.cuadra.taxes.position(k.ws, '2026-06')).advancedMinor);
+    expect(now).toMatchObject({ vat_advance: 1_800, cost_of_sales: 10_000 });
   });
 
   it('la tarjeta es un pasivo: gastar con ella y pagarla', async () => {

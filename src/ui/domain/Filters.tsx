@@ -6,7 +6,8 @@ import { formatDate } from '../../i18n/format';
 import { cx, htmlAttrs } from '../lib';
 import { Button } from '../primitives/Button';
 import { Chip } from '../primitives/Choice';
-import { Combobox, DateField, Field, Input, Select, type SelectOption } from '../primitives/Form';
+import { Combobox, type ComboOption } from '../primitives/Combobox';
+import { DateField, Field, Input } from '../primitives/Form';
 import { Switch } from '../primitives/Choice';
 
 // ── FieldInput ──────────────────────────────────────────────────────────────────────────
@@ -27,17 +28,16 @@ export interface FieldInputProps {
   onChange: (value: FieldValue | undefined) => void;
   /** Hoy en ISO (para el campo fecha). */
   today: string;
-  /** Listas: `native` select (móvil) o `combobox` con autocompletado (escritorio). */
-  listMode?: 'native' | 'combobox';
-  /** Listas: crear una opción nueva («+ Crear…» / «Crear "X"»). */
-  onCreateOption?: (label?: string) => void;
+  /** Listas: crear una opción nueva desde el propio campo. */
+  onCreateOption?: (label: string) => void | Promise<unknown>;
+  /** Listas: cuántas veces se ha usado cada opción (por id), para enseñar primero lo habitual. */
+  uses?: ReadonlyMap<string, number>;
   error?: ReactNode;
   help?: ReactNode;
 }
 
-/** Renderiza un campo personalizable según su tipo: texto, número, fecha, lista o sí/no. */
-export function FieldInput({ field, value, onChange, today, listMode = 'native', onCreateOption, error, help }: FieldInputProps) {
-  const t = useT();
+/** Renderiza un campo personalizable según su tipo: texto, número, fecha, lista (con búsqueda) o sí/no. */
+export function FieldInput({ field, value, onChange, today, onCreateOption, uses, error, help }: FieldInputProps) {
   const common = { ...(error === undefined ? {} : { error }), ...(help === undefined ? {} : { help }) };
   switch (field.type) {
     case 'text':
@@ -86,27 +86,18 @@ export function FieldInput({ field, value, onChange, today, listMode = 'native',
       );
     case 'list': {
       const current = value?.type === 'list' ? value.optionId : '';
-      const options: SelectOption[] = field.options
+      const options: ComboOption[] = field.options
         .filter((o) => o.mergedIntoId === null || o.id === current)
-        .map((o) => ({ value: o.id, label: o.label, inactive: !o.active }));
+        .map((o) => ({ value: o.id, label: o.label, inactive: !o.active, uses: uses?.get(o.id) ?? 0 }));
       return (
         <Field label={field.label} {...common}>
-          {listMode === 'combobox' ? (
-            <Combobox
-              options={options}
-              value={current === '' ? null : current}
-              onChange={(id) => onChange({ type: 'list', optionId: id })}
-              {...(onCreateOption === undefined ? {} : { onCreate: (label: string) => onCreateOption(label) })}
-            />
-          ) : (
-            <Select
-              options={options}
-              value={current}
-              placeholder={t('ui.select.placeholder')}
-              onChange={(id) => onChange(id === '' ? undefined : { type: 'list', optionId: id })}
-              {...(onCreateOption === undefined ? {} : { onCreate: () => onCreateOption() })}
-            />
-          )}
+          <Combobox
+            options={options}
+            value={current === '' ? null : current}
+            onChange={(optionId) => onChange({ type: 'list', optionId })}
+            onClear={() => onChange(undefined)}
+            {...(onCreateOption === undefined ? {} : { onCreate: onCreateOption })}
+          />
         </Field>
       );
     }

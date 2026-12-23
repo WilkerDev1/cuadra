@@ -2,6 +2,7 @@
 // hizo con cada uno, los campos, las cuentas y los impuestos que propone cada categoría. Cuatro lecturas, sin importar
 // cuántos movimientos haya que rellenar después.
 import type { FillContext, Habit, OptionTax } from '../autofill';
+import { looksLikeVoucher } from '../fiscal/voucher';
 import type { SqlExecutor } from '../ports';
 import { groupFieldValues, toField, type FieldOptionRecord, type FieldRecord, type FieldValueRecord } from '../sql/rows';
 import type { Direction, FieldValues, Id } from '../types';
@@ -10,20 +11,22 @@ import { receiptHeadSql } from './receipts';
 /** Más conceptos que estos ya son de los que se usan una vez. */
 export const MAX_HABITS = 500;
 
-/** Los valores de unos movimientos, como se pondrían hoy: sin lo desactivado, y lo fusionado con su destino. */
+/**
+ * Los valores de unos movimientos, como se pondrían hoy: sin lo desactivado, lo fusionado con su destino y sin el
+ * comprobante, que es de aquel papel (repetirlo sería declararlo dos veces).
+ */
 export async function lastValuesOf(tx: Pick<SqlExecutor, 'all'>, ids: readonly Id[]): Promise<Map<Id, FieldValues>> {
   if (ids.length === 0) return new Map();
-  return groupFieldValues(
-    await tx.all<FieldValueRecord>(
-      `SELECT v.transaction_id, v.field_id, v.value_text, v.value_number, v.value_date, COALESCE(o.merged_into_id, v.value_option_id) AS value_option_id, v.value_bool
-       FROM json_each(?) j CROSS JOIN transaction_field_values v ON v.transaction_id = j.value
-       JOIN fields f ON f.id = v.field_id AND f.deactivated_at IS NULL
-       LEFT JOIN field_options o ON o.id = v.value_option_id
-       LEFT JOIN field_options d ON d.id = COALESCE(o.merged_into_id, o.id)
-       WHERE v.value_option_id IS NULL OR d.deactivated_at IS NULL`,
-      [JSON.stringify(ids)],
-    ),
+  const stored = await tx.all<FieldValueRecord & { role: string | null }>(
+    `SELECT v.transaction_id, v.field_id, v.value_text, v.value_number, v.value_date, COALESCE(o.merged_into_id, v.value_option_id) AS value_option_id, v.value_bool, f.role
+     FROM json_each(?) j CROSS JOIN transaction_field_values v ON v.transaction_id = j.value
+     JOIN fields f ON f.id = v.field_id AND f.deactivated_at IS NULL
+     LEFT JOIN field_options o ON o.id = v.value_option_id
+     LEFT JOIN field_options d ON d.id = COALESCE(o.merged_into_id, o.id)
+     WHERE v.value_option_id IS NULL OR d.deactivated_at IS NULL`,
+    [JSON.stringify(ids)],
   );
+  return groupFieldValues(stored.filter((v) => !(v.role === 'reference' && v.value_text !== null && looksLikeVoucher(v.value_text))));
 }
 
 /** Los conceptos más usados, entradas y salidas por separado. El mismo concepto en los dos sentidos sale dos veces. */
