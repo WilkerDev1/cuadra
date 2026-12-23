@@ -5,6 +5,7 @@ import {
   amountExample,
   formatDate,
   formatDayHeader,
+  formatDayTitle,
   formatMoney,
   formatPeriod,
   formatRelativeDay,
@@ -70,6 +71,12 @@ describe('fechas', () => {
     expect(formatDayHeader('2026-11-26', '2026-11-26')).toBe('Hoy');
     expect(formatDayHeader('2026-11-25', '2026-11-26')).toBe('Ayer');
     expect(formatDayHeader('2026-11-26', '2026-12-01')).toBe('jueves 26');
+  });
+  it('formatDayTitle', () => {
+    expect(formatDayTitle('2026-11-27', '2026-11-27')).toBe('Hoy');
+    expect(formatDayTitle('2026-11-26', '2026-11-27')).toBe('Ayer');
+    expect(formatDayTitle('2026-11-25', '2026-11-27')).toMatch(/^Miércoles 25 nov/);
+    expect(formatDayTitle('2025-11-25', '2026-11-27')).toContain('2025');
   });
   it('formatRelativeDay', () => {
     expect(formatRelativeDay('2026-11-23', '2026-11-26')).toBe('hace 3 días');

@@ -7,9 +7,9 @@ import { useWorkspaceId } from '../../../app/data/hooks';
 import { useToday } from '../../../app/state/day';
 import { useTokenPx, useVirtualDays } from '../../../app/state/useVirtualDays';
 import { useT } from '../../../i18n';
+import { formatDayTitle } from '../../../i18n/format';
 import { AmountText, IconButton, ListItem, MovementRow, cx } from '../../../ui';
 import { placeOf, type DayItem, type RowItem } from '../logic/days';
-import { dayHeader } from './format';
 import type { LedgerListProps } from './LedgerView';
 import { categoryOf, useRowActions, useRowText } from './rowParts';
 
@@ -57,7 +57,7 @@ export function LedgerRows({ items, ctx, entering, selection, keys, openParts, o
         if (item.type === 'day')
           return (
             <div key={vi.key} {...at} className={cx('lg-day', stuck ? 'lg-day--stuck' : 'lg-abs')}>
-              <h2>{dayHeader(item.date, today, t)}</h2>
+              <h2>{formatDayTitle(item.date, today)}</h2>
               <DayTotal day={item} currency={ctx.currency} />
             </div>
           );

@@ -19,11 +19,12 @@ import { useListKeys } from '../../../app/state/useListKeys';
 import { useTokenPx, useVirtualDays } from '../../../app/state/useVirtualDays';
 import type { AuditEntry } from '../../../core';
 import { useT } from '../../../i18n';
+import { formatDayTitle } from '../../../i18n/format';
 import { Banner, Button, Chip, cx, EmptyState, FilterChips, PageHeader, PeriodPicker, Skeleton } from '../../../ui';
 import { HistoryFilters } from '../components/HistoryFilters';
 import { BundleRow, StoryRow, type RowContext } from '../components/StoryRow';
 import { historySheet } from '../exportAudit';
-import { AUDIT_PERIODS, dayHeading, filtersFromParams, filtersToParams, isFiltered, localDay, mergePages, NO_FILTERS, quickFilters, quickOf, sinceClosed, toQuery, undoOf, undoReport, type AuditFilters, type Quick } from '../model';
+import { AUDIT_PERIODS, filtersFromParams, filtersToParams, isFiltered, localDay, mergePages, NO_FILTERS, quickFilters, quickOf, sinceClosed, toQuery, undoOf, undoReport, type AuditFilters, type Quick } from '../model';
 import { flatten, tell, type StoryItem } from '../story';
 import '../audit.css';
 
@@ -158,7 +159,6 @@ export function Component() {
 
 function Days({ entries, more, loadMore, row }: { entries: readonly AuditEntry[]; more: boolean; loadMore: () => void; row: Pick<RowContext, 'ws' | 'ctx' | 'accountName'> }) {
   const t = useT('auditlog');
-  const tAll = useT();
   const today = useToday();
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
   const stories = useMemo(() => tell(entries), [entries]);
@@ -186,7 +186,7 @@ function Days({ entries, more, loadMore, row }: { entries: readonly AuditEntry[]
           if (item.type === 'day')
             return (
               <div key={vi.key} {...at} className={cx('aud-day', stuck ? 'aud-day--stuck' : 'aud-at')}>
-                <h2>{dayHeading(item.day, today, tAll)}</h2>
+                <h2>{formatDayTitle(item.day, today)}</h2>
               </div>
             );
           const place = placeOf(items, vi.index);

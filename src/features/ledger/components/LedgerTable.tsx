@@ -7,10 +7,10 @@ import { useOpenDetail } from '../../../app/registry/inspector';
 import { useToday } from '../../../app/state/day';
 import { useTokenPx, useVirtualDays } from '../../../app/state/useVirtualDays';
 import { useT } from '../../../i18n';
+import { formatDayTitle } from '../../../i18n/format';
 import { AmountText, RowMark, cx } from '../../../ui';
 import { columnsFor, type Column } from '../logic/columns';
 import { padSeq, type LedgerItem } from '../logic/days';
-import { dayHeader } from './format';
 import type { FilterSection } from './FilterSheet';
 import { DayTotal, PartsToggle } from './LedgerRows';
 import type { LedgerListProps } from './LedgerView';
@@ -165,7 +165,7 @@ export function LedgerTable({ items, ctx, entering, selection, ids, keys, openPa
                   <td className="ui-table__mark" />
                   <th scope="rowgroup" colSpan={span}>
                     <span>
-                      <span>{dayHeader(item.date, today, t)}</span>
+                      <span>{formatDayTitle(item.date, today)}</span>
                       <DayTotal day={item} currency={ctx.currency} />
                     </span>
                   </th>

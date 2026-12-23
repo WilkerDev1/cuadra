@@ -6,7 +6,6 @@ import { movementsHref } from '../../app/data/txFilterUrl';
 import { entityPath } from '../../app/registry/entities';
 import { hrefFor } from '../../app/registry/links';
 import type { ModuleId } from '../../app/registry/modules';
-import { dayDiff, formatLongDay } from '../../i18n/format';
 
 // ── Filtros ─────────────────────────────────────────────────────────────────────────────
 
@@ -196,15 +195,6 @@ export function entryAmount(e: AuditEntry): { minor: Minor; kind: TxKind | undef
   const minor = single ?? total;
   if (minor === null || !Number.isSafeInteger(minor)) return null;
   return { minor, kind };
-}
-
-/** «Hoy», «Ayer» o el día entero, con su año si no es este. */
-export function dayHeading(day: IsoDate, today: IsoDate, t: (key: string) => string): string {
-  const diff = dayDiff(day, today);
-  if (diff === 0) return t('ui.date.today');
-  if (diff === -1) return t('ui.date.yesterday');
-  const text = formatLongDay(day, { year: day.slice(0, 4) !== today.slice(0, 4) });
-  return text.charAt(0).toLocaleUpperCase('es') + text.slice(1);
 }
 
 /** Más de estos no caben en una dirección: entonces la entrada no lleva a la lista. */

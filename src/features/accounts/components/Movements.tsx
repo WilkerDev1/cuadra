@@ -8,19 +8,13 @@ import { useGo } from '../../../app/registry/navigation';
 import { atLeast, useBreakpoint } from '../../../app/state/breakpoint';
 import { useToday } from '../../../app/state/day';
 import { useListKeys } from '../../../app/state/useListKeys';
-import type { Id, IsoDate, TransactionRow, TxFilter } from '../../../core';
+import type { Id, TransactionRow, TxFilter } from '../../../core';
 import { useT } from '../../../i18n';
-import { dayDiff, formatDate, formatDayHeader, formatLongDay, getLocale } from '../../../i18n/format';
+import { formatDate, formatDayTitle } from '../../../i18n/format';
 import { AmountText, Banner, Button, EmptyState, KindBadge, List, ListGroup, MovementRow, Skeleton, Table, type TableColumn } from '../../../ui';
 import { byDay } from '../logic/accounts';
 
 const PAGE = 50;
-
-export function dayTitle(iso: IsoDate, today: IsoDate): string {
-  const diff = dayDiff(iso, today);
-  const text = diff === 0 || diff === -1 ? formatDayHeader(iso, today) : formatLongDay(iso, { year: iso.slice(0, 4) !== today.slice(0, 4) });
-  return text.charAt(0).toLocaleUpperCase(getLocale()) + text.slice(1);
-}
 
 export function AccountMovements({ accountId, archived }: { accountId: Id; archived: boolean }) {
   const t = useT();
@@ -104,7 +98,7 @@ function Days({ rows, onOpen }: RowsProps) {
   return (
     <List label={t('accounts.page.movements')}>
       {byDay(rows).map(({ date, rows: day }) => (
-        <ListGroup key={date} label={dayTitle(date, today)}>
+        <ListGroup key={date} label={formatDayTitle(date, today)}>
           {day.map((r) => (
             <div role="listitem" key={r.id}>
               <MovementRow

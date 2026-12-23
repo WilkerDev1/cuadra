@@ -12,7 +12,6 @@ import {
   NO_FILTERS,
   THINGS,
   actionLabelKey,
-  dayHeading,
   changeLines,
   describeChange,
   entryAmount,
@@ -333,14 +332,6 @@ describe('rótulos del historial', () => {
     expect(actionLabelKey({ action: 'create', entityType: 'view' })).toBe('action.created');
     expect(actionLabelKey({ action: 'create', entityType: 'account' })).toBe('action.created');
     expect(actionLabelKey({ action: 'edit', entityType: 'view' })).toBe('action.edit');
-  });
-
-  it('cabecera de día: Hoy, Ayer o el día entero', () => {
-    const say = (day: string) => dayHeading(day, '2026-11-27', (k) => translate(k));
-    expect(say('2026-11-27')).toBe('Hoy');
-    expect(say('2026-11-26')).toBe('Ayer');
-    expect(say('2026-11-25')).toMatch(/^Miércoles 25 nov/);
-    expect(say('2025-11-25')).toContain('2025');
   });
 
   it('los atajos son filtros corrientes, y se reconocen cuando están puestos', () => {
