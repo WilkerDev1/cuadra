@@ -1,0 +1,253 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { ChevronRight, Ellipsis, type LucideIcon } from 'lucide-react';
+import { useT } from '../../i18n';
+import { cx } from '../lib';
+import { morphFrom } from '../motion';
+
+export interface RowAction {
+  id: string;
+  label: string;
+  icon?: LucideIcon;
+  /** `danger` para Anular. */
+  tone?: 'default' | 'danger';
+  onSelect: () => void;
+}
+
+export interface ListItemProps {
+  /** Una línea con elipsis (el monto nunca se trunca). */
+  title: ReactNode;
+  /** Segunda línea, datos separados por «·». */
+  meta?: ReactNode;
+  /** A la derecha: `AmountText`, un valor, un contador. */
+  trailing?: ReactNode;
+  /** Bajo lo anterior: saldo corrido, fecha. */
+  trailingMeta?: ReactNode;
+  icon?: LucideIcon;
+  /** En lugar del icono: logotipo, casilla, distintivo del tipo. */
+  lead?: ReactNode;
+  /** Control propio a la derecha (`Switch`, `Menu`, `IconButton`), fuera de la zona que abre la fila. */
+  control?: ReactNode;
+  /** Flecha: abrir lleva a otra pantalla (listas de ajustes, no movimientos). */
+  chevron?: boolean;
+  /** Tachado y con la palabra «Anulado». Si pasa a anulado delante de ti, el tachado se traza. */
+  voided?: boolean;
+  /** Inactivo o archivado. */
+  muted?: boolean;
+  /** Abierto en el panel o marcado. */
+  selected?: boolean;
+  /** Tocar la fila. */
+  onOpen?: () => void;
+  /** La fila es un enlace (`#/e/…`): se puede abrir en otra pestaña. Con `onOpen`, el clic normal lo atiende `onOpen`. */
+  href?: string;
+  /** Al deslizar a la izquierda y también con el botón ⋯. */
+  actions?: readonly RowAction[];
+  /** Nombre corto para «Más acciones de …» (por defecto el título si es texto). */
+  name?: string;
+  /** Sitio en el grupo cuando la lista está virtualizada y el CSS no puede saberlo. */
+  place?: 'first' | 'middle' | 'last' | 'only';
+  className?: string;
+}
+
+/** Fila de lista: datos a la izquierda, cifra a la derecha. Vive dentro de `List`. */
+export function ListItem({ title, meta, trailing, trailingMeta, icon: Icon, lead, control, chevron, voided, muted, selected, onOpen, href, actions, name, place, className }: ListItemProps) {
+  const t = useT();
+  const scroller = useRef<HTMLDivElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  const moreBtn = useRef<HTMLButtonElement>(null);
+  const [revealed, setRevealed] = useState(false);
+  const hasActions = actions !== undefined && actions.length > 0;
+  const label = name ?? (typeof title === 'string' ? title : '');
+
+  const wasVoided = useRef(voided);
+  const justVoided = voided === true && wasVoided.current !== true;
+
+  useEffect(() => {
+    const el = scroller.current;
+    if (el === null || !hasActions) return;
+    let frame = 0;
+    const sync = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        const w = panel.current?.offsetWidth ?? 0;
+        setRevealed(w > 0 && Math.abs(el.scrollLeft) > w / 2);
+      });
+    };
+    el.addEventListener('scroll', sync, { passive: true });
+    return () => {
+      el.removeEventListener('scroll', sync);
+      cancelAnimationFrame(frame);
+    };
+  }, [hasActions]);
+
+  const toggle = () => {
+    const el = scroller.current;
+    if (el === null) return;
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    el.scrollTo({ left: revealed ? 0 : el.scrollWidth, behavior: reduce ? 'auto' : 'smooth' });
+    setRevealed(!revealed);
+    if (!revealed) requestAnimationFrame(() => panel.current?.querySelector('button')?.focus());
+  };
+
+  const content = (
+    <>
+      {lead === undefined ? null : <span className="ui-row__lead">{lead}</span>}
+      {Icon === undefined ? null : <Icon aria-hidden="true" className="ui-row__icon" />}
+      <span className="ui-row__text">
+        <span className="ui-row__title truncate">
+          {voided === true ? <span className={cx('ui-strike', justVoided && 'ui-strike--draw')}>{title}</span> : title}
+          {voided === true ? <span className="ui-row__void">{t('ui.kind.voided')}</span> : null}
+        </span>
+        {meta === undefined ? null : <span className="ui-row__meta truncate">{meta}</span>}
+      </span>
+      {trailing === undefined && trailingMeta === undefined ? null : (
+        <span className="ui-row__trail">
+          {trailing}
+          {trailingMeta === undefined ? null : <span className="ui-row__trail-meta num">{trailingMeta}</span>}
+        </span>
+      )}
+      {chevron === true ? <ChevronRight aria-hidden="true" className="ui-row__go" /> : null}
+    </>
+  );
+
+  return (
+    <div
+      ref={scroller}
+      className={cx('ui-row-swipe', hasActions && 'ui-row-swipe--actions', className)}
+      data-voided={voided === true || undefined}
+      data-muted={muted === true || undefined}
+      data-selected={selected === true || undefined}
+      data-place={place}
+      onKeyDown={(e) => {
+        if (e.key !== 'Escape' || !revealed) return;
+        e.stopPropagation();
+        scroller.current?.scrollTo({ left: 0 });
+        setRevealed(false);
+        moreBtn.current?.focus();
+      }}
+    >
+      <div
+        className="ui-row"
+        onFocus={(e) => {
+          if (revealed && e.target.matches(':focus-visible') && !panel.current?.contains(e.target)) {
+            scroller.current?.scrollTo({ left: 0 });
+            setRevealed(false);
+          }
+        }}
+      >
+        {href !== undefined ? (
+          <a
+            className="ui-row__main"
+            href={href}
+            aria-current={selected === true ? 'page' : undefined}
+            onClick={(e) => {
+              if (onOpen === undefined || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+              e.preventDefault();
+              if (chevron !== true) morphFrom(scroller.current);
+              onOpen();
+            }}
+          >
+            {content}
+          </a>
+        ) : onOpen === undefined ? (
+          <div className="ui-row__main">{content}</div>
+        ) : (
+          <button
+            type="button"
+            className="ui-row__main"
+            onClick={() => {
+              if (chevron !== true) morphFrom(scroller.current);
+              onOpen();
+            }}
+          >
+            {content}
+          </button>
+        )}
+        {control === undefined ? null : <div className="ui-row__control">{control}</div>}
+        {hasActions ? (
+          <button
+            ref={moreBtn}
+            type="button"
+            className="ui-row__more ui-iconbtn ui-iconbtn--ghost"
+            aria-label={t('ui.moreActions', { name: label })}
+            aria-expanded={revealed}
+            onClick={toggle}
+          >
+            <Ellipsis aria-hidden="true" />
+          </button>
+        ) : null}
+      </div>
+      {hasActions ? (
+        <div ref={panel} className="ui-row-swipe__panel" role="group" aria-label={t('ui.actions')}>
+          {actions.map((a) => {
+            const AIcon = a.icon;
+            return (
+              <button
+                key={a.id}
+                type="button"
+                tabIndex={revealed ? 0 : -1}
+                className={cx('ui-row-swipe__action', a.tone === 'danger' && 'ui-row-swipe__action--danger')}
+                aria-label={`${a.label}: ${label}`}
+                onClick={() => {
+                  a.onSelect();
+                  scroller.current?.scrollTo({ left: 0 });
+                  setRevealed(false);
+                }}
+              >
+                {AIcon === undefined ? null : <AIcon aria-hidden="true" />}
+                <span aria-hidden="true">{a.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/** @deprecated Usa `ListItem`. */
+export const ListRow = ListItem;
+
+export interface ListProps {
+  children: ReactNode;
+  /** Nombre accesible de la lista. */
+  label?: string;
+  className?: string;
+}
+
+/** Lista segmentada: cada hijo es una pieza separada 2 px, con las esquinas de fuera redondas. */
+export function List({ children, label, className }: ListProps) {
+  return (
+    <div role="list" aria-label={label} className={cx('ui-list', className)}>
+      {children}
+    </div>
+  );
+}
+
+/** @deprecated Usa `List`. */
+export const LedgerList = List;
+
+export interface ListGroupProps {
+  /** «Martes 24 nov». */
+  label: ReactNode;
+  /** A la derecha: el neto del día. */
+  total?: ReactNode;
+  children: ReactNode;
+}
+
+/** Grupo con cabecera pegajosa (un día, un tipo). Dentro lleva sus filas; no necesita `List`. */
+export function ListGroup({ label, total, children }: ListGroupProps) {
+  return (
+    <div role="listitem" className="ui-listgroup">
+      <div className="ui-listgroup__head">
+        <span>{label}</span>
+        {total === undefined ? null : <span className="ui-listgroup__total">{total}</span>}
+      </div>
+      <div role="list" className="ui-list">
+        {children}
+      </div>
+    </div>
+  );
+}
+
+/** @deprecated Usa `ListGroup`. */
+export const LedgerDay = ListGroup;

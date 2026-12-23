@@ -2,7 +2,7 @@
 // y las teclas; tocar la cuenta, la fecha o «Más campos» pone su panel en el sitio de las teclas. Escritorio:
 // formulario vertical (Tipo, Monto, Concepto, Cuenta, Fecha, campos, Notas) con Ctrl+Enter / Ctrl+Shift+Enter.
 import { CalendarDays, ChevronDown, Lock, SlidersHorizontal } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { errorMessage } from '../../../app/data/errorMessage';
 import { useAccounts, useFormSchema, useWorkspaceId, useWorkspaceSetting } from '../../../app/data/hooks';
@@ -27,11 +27,15 @@ import {
   type EntryError,
   type EntryState,
 } from '../logic/entry';
+import { exprFromMinor } from '../logic/amount';
+import { fillEntry, unfill, type QuickPart, type Reading } from '../logic/quick';
 import { AccountPicker } from './AccountPicker';
 import { AmountEntry } from './AmountEntry';
 import { DateGroup } from './DateGroup';
 import { DescriptionInput } from './DescriptionInput';
 import { FieldsPanel } from './FieldsPanel';
+import { focusPart } from './focusPart';
+import { QuickText } from './QuickText';
 import { MiniTape, type TapeLine } from './Tape';
 import { SoftWarnings } from './SoftWarnings';
 
@@ -42,9 +46,21 @@ export interface EntryFormProps {
   initial: EntryState;
   /** Editar: el movimiento tal como está guardado (cuenta inmutable). */
   original?: Transaction;
+  /** Solo al crear: la entrada de texto y lo que ya traiga puesto. */
+  quick?: EntryQuick;
 }
 
-export function EntryForm({ initial, original }: EntryFormProps) {
+export interface EntryQuick {
+  /** Texto compartido desde otra app, sin leer todavía. */
+  incoming: string | null;
+  onIncomingRead: () => void;
+  /** Leído en otra pantalla (una salida pegada en Transferencia). */
+  reading: Reading | null;
+  /** Abrir con el campo de texto enfocado. */
+  open: boolean;
+}
+
+export function EntryForm({ initial, original, quick }: EntryFormProps) {
   const t = useT('capture');
   const ws = useWorkspaceId();
   const navigate = useNavigate();
@@ -56,12 +72,25 @@ export function EntryForm({ initial, original }: EntryFormProps) {
   const editing = original !== undefined;
 
   const accounts = useAccounts({ includeArchived: editing }).data ?? [];
-  const [state, setState] = useState<EntryState>(initial);
-  const [baseline, setBaseline] = useState<EntryState>(initial);
-  const [minor, setMinor] = useState<Minor | null>(() => {
-    const r = evaluateExpression(initial.expr, currency.minorDigits);
-    return r.ok && r.minor > 0 ? r.minor : null;
+  const [reading, setReading] = useState<Reading | null>(quick?.reading ?? null);
+  const [state, setState] = useState<EntryState>(() => {
+    const draft = quick?.reading?.result.drafts[0];
+    return draft === undefined ? initial : fillEntry(initial, draft, quick!.reading!.fields, currency.minorDigits);
   });
+  /** El formulario antes y después de la última lectura, para poder quitarla. */
+  const filledBy = useRef(reading === null ? null : { before: initial, after: state });
+  const [quickOpen, setQuickOpen] = useState(quick !== undefined && (quick.open || quick.incoming !== null));
+  const [quickRev, setQuickRev] = useState(0);
+  const root = useRef<HTMLDivElement>(null);
+  const [baseline, setBaseline] = useState<EntryState>(initial);
+  const minorOf = useCallback(
+    (expr: string): Minor | null => {
+      const r = evaluateExpression(expr, currency.minorDigits);
+      return r.ok && r.minor > 0 ? r.minor : null;
+    },
+    [currency.minorDigits],
+  );
+  const [minor, setMinor] = useState<Minor | null>(() => minorOf(state.expr));
   const [panel, setPanel] = useState<Panel>(null);
   const [descFocused, setDescFocused] = useState(false);
   const [errors, setErrors] = useState<EntryError[]>([]);
@@ -70,6 +99,8 @@ export function EntryForm({ initial, original }: EntryFormProps) {
   const [rev, setRev] = useState(0);
   const [focusSignal, setFocusSignal] = useState(0);
   const descRef = useRef<HTMLInputElement>(null);
+  // `busy` llega un render tarde: dos toques seguidos anotaban el movimiento dos veces.
+  const saving = useRef(false);
   const [, saveLastKind] = useWorkspaceSetting('capture.lastKind');
   const [, saveLastAccount] = useWorkspaceSetting('capture.lastAccountId');
 
@@ -129,7 +160,85 @@ export function EntryForm({ initial, original }: EntryFormProps) {
     setRev((n) => n + 1);
   };
 
+  // ── Captura por texto ──
+  const latest = useRef(state);
+  latest.current = state;
+  const onReading = useCallback(
+    (r: Reading | null) => {
+      const last = filledBy.current;
+      const before = last === null ? latest.current : unfill(latest.current, last.before, last.after);
+      const draft = r?.result.drafts[0];
+      const after = r === null || draft === undefined ? before : fillEntry(before, draft, r.fields, currency.minorDigits);
+      filledBy.current = r === null ? null : { before, after };
+      setReading(r);
+      setState(after);
+      setMinor(minorOf(after.expr));
+      setErrors([]);
+      setSaveError(null);
+      setPanel(null);
+      setRev((n) => n + 1);
+    },
+    [currency.minorDigits, minorOf],
+  );
+  const describePart = (part: QuickPart): { name: string; value: string } => {
+    switch (part) {
+      case 'amount':
+        return { name: t('amount.label'), value: minor === null ? '' : money(minor) };
+      case 'kind':
+        return { name: t('kind.label'), value: tGlobal(`ui.kind.${state.kind}`) };
+      case 'date':
+        return { name: t('date.label'), value: formatDate(state.date) };
+      case 'account':
+      case 'to_account':
+        return { name: t('account.label'), value: state.accountId === null ? '' : accountName(state.accountId) };
+      case 'description':
+        return { name: t('description.label'), value: state.description };
+      default: {
+        const field = fields.find((f) => `field:${f.id}` === part);
+        const v = field === undefined ? undefined : state.values[field.id];
+        const value = v === undefined ? '' : v.type === 'list' ? (field?.options.find((o) => o.id === v.optionId)?.label ?? '') : v.type === 'bool' ? '' : String(v.value);
+        return { name: field?.label ?? '', value };
+      }
+    }
+  };
+  const goToPart = (part: QuickPart) => {
+    if (part === 'amount') {
+      setPanel(null);
+      setFocusSignal((n) => n + 1);
+      return;
+    }
+    if (keypad) setPanel(part === 'account' || part === 'date' ? part : part.startsWith('field:') ? 'fields' : null);
+    requestAnimationFrame(() => focusPart(root.current, part));
+  };
+  const quickView =
+    quick === undefined || editing ? null : (
+      <QuickText
+        key={quickRev}
+        form="entry"
+        keypad={keypad}
+        open={quickOpen}
+        onOpenChange={(o) => {
+          setQuickOpen(o);
+          if (o) setPanel(null);
+        }}
+        incoming={quickRev === 0 ? quick.incoming : null}
+        onIncomingRead={quick.onIncomingRead}
+        autoFocus={quick.open}
+        reading={reading}
+        onReading={onReading}
+        describe={describePart}
+        onPart={goToPart}
+        amountMinor={minor}
+        onAmount={(m) => {
+          patch({ expr: exprFromMinor(m, currency.minorDigits) });
+          setMinor(m);
+          setFocusSignal((n) => n + 1);
+        }}
+      />
+    );
+
   const save = async (amount: Minor, another: boolean) => {
+    if (saving.current) return;
     const errs = validateEntry(state, amount, fields);
     setErrors(errs);
     if (errs.includes('description')) {
@@ -142,6 +251,7 @@ export function EntryForm({ initial, original }: EntryFormProps) {
       return;
     }
     setSaveError(null);
+    saving.current = true;
     try {
       if (original !== undefined) {
         const p = buildPatch(original, state, amount, fields, fromFields);
@@ -151,7 +261,10 @@ export function EntryForm({ initial, original }: EntryFormProps) {
         return;
       }
       const d = buildTxDraft(state, amount, fields);
-      if (d === null) return;
+      if (d === null) {
+        saving.current = false;
+        return;
+      }
       const r = await create.mutateAsync(d);
       void saveLastKind(state.kind).catch(() => undefined);
       void saveLastAccount(d.accountId).catch(() => undefined);
@@ -163,12 +276,19 @@ export function EntryForm({ initial, original }: EntryFormProps) {
         setMinor(null);
         setErrors([]);
         setPanel(null);
+        setReading(null);
+        filledBy.current = null;
+        setQuickOpen(false);
+        setQuickRev((n) => n + 1);
         setFocusSignal((n) => n + 1);
+        saving.current = false;
       } else {
         setDirty(false);
         sheet.close();
       }
     } catch (e) {
+      // Al cerrar la hoja sigue en true: un toque tardío no debe anotar otra vez.
+      saving.current = false;
       setSaveError(errorMessage(e, tGlobal));
     }
   };
@@ -185,23 +305,25 @@ export function EntryForm({ initial, original }: EntryFormProps) {
 
   const descriptionError = errors.includes('description') ? t('description.required') : null;
   const description = (
-    <DescriptionInput
-      ref={descRef}
-      value={state.description}
-      onChange={(description) => {
-        patch({ description });
-        if (errors.includes('description') && description.trim() !== '') setErrors((e) => e.filter((x) => x !== 'description'));
-      }}
-      onPick={(s) => {
-        setState((st) => applySuggestion(st, s, fields));
-        setRev((n) => n + 1);
-        if (keypad) setFocusSignal((n) => n + 1);
-      }}
-      kind={state.kind}
-      error={descriptionError}
-      {...(keypad ? { onDone: () => setFocusSignal((n) => n + 1), suggestWhenIdle: false } : {})}
-      onFocusChange={setDescFocused}
-    />
+    <div data-part="description">
+      <DescriptionInput
+        ref={descRef}
+        value={state.description}
+        onChange={(description) => {
+          patch({ description });
+          if (errors.includes('description') && description.trim() !== '') setErrors((e) => e.filter((x) => x !== 'description'));
+        }}
+        onPick={(s) => {
+          setState((st) => applySuggestion(st, s, fields));
+          setRev((n) => n + 1);
+          if (keypad) setFocusSignal((n) => n + 1);
+        }}
+        kind={state.kind}
+        error={descriptionError}
+        {...(keypad ? { onDone: () => setFocusSignal((n) => n + 1), suggestWhenIdle: false } : {})}
+        onFocusChange={setDescFocused}
+      />
+    </div>
   );
 
   const account = accounts.find((a) => a.id === state.accountId);
@@ -234,7 +356,8 @@ export function EntryForm({ initial, original }: EntryFormProps) {
 
   if (!keypad) {
     return (
-      <div className="cap-entry cap-entry--form">
+      <div className="cap-entry cap-entry--form" ref={root}>
+        {quickView}
         {segmented}
         <AmountEntry
           keypad={false}
@@ -249,18 +372,20 @@ export function EntryForm({ initial, original }: EntryFormProps) {
           submitLabel={submitLabel}
           busy={busy}
           error={saveErr}
-          autoFocus
+          autoFocus={quick?.open !== true}
           focusSignal={focusSignal}
         >
           {tape.length === 0 ? null : <MiniTape lines={tape} />}
           {description}
-          <div className="cap-group">
+          <div className="cap-group" data-part="account">
             <span className="cap-label">{t('account.label')}</span>
             {fixedAccount ?? (
               <AccountPicker accounts={accounts} value={state.accountId} onChange={(accountId) => patch({ accountId })} label={t('account.label')} />
             )}
           </div>
-          <DateGroup label={t('date.label')} value={state.date} onChange={(date) => date !== '' && patch({ date })} today={today} />
+          <div data-part="date">
+            <DateGroup label={t('date.label')} value={state.date} onChange={(date) => date !== '' && patch({ date })} today={today} />
+          </div>
           <FieldsPanel fields={fields} values={state.values} onChange={setValue} today={today} rev={rev} />
           <NotesField value={state.notes} onChange={(notes) => patch({ notes })} />
           {warningsView}
@@ -272,7 +397,10 @@ export function EntryForm({ initial, original }: EntryFormProps) {
   // ── Móvil: teclado propio ───────────────────────────────────────────────────────────
   const dateLabel = state.date === today ? tGlobal('ui.date.today') : state.date === addDays(today, -1) ? tGlobal('ui.date.yesterday') : formatDate(state.date);
   const filled = fields.filter((f) => f.id !== category?.id && state.values[f.id] !== undefined).length + (state.notes.trim() === '' ? 0 : 1);
-  const toggle = (p: Exclude<Panel, null>) => setPanel((cur) => (cur === p ? null : p));
+  const toggle = (p: Exclude<Panel, null>) => {
+    setQuickOpen(false);
+    setPanel((cur) => (cur === p ? null : p));
+  };
   const catValue = category === undefined ? undefined : state.values[category.id];
   const selectedCat = catValue?.type === 'list' ? catValue.optionId : null;
   const chipsCats = selectedCat !== null && !topCats.some((o) => o.id === selectedCat) && category !== undefined
@@ -280,8 +408,9 @@ export function EntryForm({ initial, original }: EntryFormProps) {
     : topCats;
 
   return (
-    <div className="cap-entry cap-entry--keypad" data-kind={state.kind}>
+    <div className="cap-entry cap-entry--keypad" data-kind={state.kind} ref={root}>
       {segmented}
+      {quickView}
       {tape.length === 0 ? null : <MiniTape lines={tape} />}
       <AmountEntry
         keypad
@@ -295,7 +424,7 @@ export function EntryForm({ initial, original }: EntryFormProps) {
         {...(editing ? {} : { onAnother: (m: Minor) => void save(m, true) })}
         submitLabel={submitLabel}
         busy={busy}
-        hideKeys={panel !== null}
+        hideKeys={panel !== null || quickOpen}
         dimKeys={descFocused}
         error={saveErr}
         focusSignal={focusSignal}
@@ -333,7 +462,7 @@ export function EntryForm({ initial, original }: EntryFormProps) {
           </Chip>
         </div>
         {panel === 'account' ? (
-          <div className="cap-panel">
+          <div className="cap-panel" data-part="account">
             <AccountPicker
               accounts={accounts}
               value={state.accountId}
@@ -349,7 +478,7 @@ export function EntryForm({ initial, original }: EntryFormProps) {
           </div>
         ) : null}
         {panel === 'date' ? (
-          <div className="cap-panel">
+          <div className="cap-panel" data-part="date">
             <DateGroup label={t('date.label')} value={state.date} onChange={(date) => date !== '' && patch({ date })} today={today} />
             <Button variant="secondary" onClick={() => { setPanel(null); setFocusSignal((n) => n + 1); }}>
               {t('done')}

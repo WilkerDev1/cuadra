@@ -2,6 +2,7 @@ import { createElement, useEffect, useState, type CSSProperties, type HTMLAttrib
 import { CircleAlert, Info, type LucideIcon } from 'lucide-react';
 import { useT } from '../../i18n';
 import { cx } from '../lib';
+import { LoadingIndicator } from './Progress';
 
 type Space = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 8 | 10 | 12 | 16;
 const space = (n: Space) => (n === 0 ? '0' : `var(--s-${n})`);
@@ -33,19 +34,19 @@ export function Stack({ gap = 4, direction = 'column', align, justify, wrap, as 
 }
 
 export interface CardProps extends HTMLAttributes<HTMLElement> {
-  /** `plain` hoja con sombra, `forest` tarjeta de saldo, `sunken` hundida. Nunca anidar Card en Card. */
+  /** `plain` sobre la página, `forest` pieza protagonista (una), `sunken` zona secundaria. Nunca Card dentro de Card. */
   variant?: 'plain' | 'forest' | 'sunken';
   as?: 'div' | 'section' | 'article';
 }
 
-/** Tarjeta: superficie con radio --r-2. */
+/** Bloque de contenido que no es una lista ni un formulario. Sin borde ni sombra: separa el tono. */
 export function Card({ variant = 'plain', as = 'div', className, ...rest }: CardProps) {
   return createElement(as, { className: cx('ui-card', `ui-card--${variant}`, className), ...rest });
 }
 
 export interface BannerProps {
-  /** `info` neutro; `warn` aviso (respaldo atrasado, error bloqueante con texto). */
-  tone?: 'info' | 'warn';
+  /** `info` neutro; `warn` conviene mirarlo; `error` algo falló y hay que hacer algo. */
+  tone?: 'info' | 'warn' | 'error';
   title?: ReactNode;
   children?: ReactNode;
   /** Acción a la derecha (normalmente un Button). */
@@ -56,9 +57,9 @@ export interface BannerProps {
 
 /** Aviso en línea, persistente. Para errores que exigen acción (nunca un toast). */
 export function Banner({ tone = 'info', title, children, action, icon, className }: BannerProps) {
-  const Icon = icon ?? (tone === 'warn' ? CircleAlert : Info);
+  const Icon = icon ?? (tone === 'info' ? Info : CircleAlert);
   return (
-    <div className={cx('ui-banner', `ui-banner--${tone}`, className)} role={tone === 'warn' ? 'alert' : 'note'}>
+    <div className={cx('ui-banner', `ui-banner--${tone}`, className)} role={tone === 'info' ? 'note' : 'alert'}>
       <Icon aria-hidden="true" className="ui-banner__icon" />
       <div className="ui-banner__body">
         {title === undefined ? null : <p className="ui-banner__title">{title}</p>}
@@ -70,19 +71,19 @@ export function Banner({ tone = 'info', title, children, action, icon, className
 }
 
 export interface EmptyStateProps {
-  /** `first-use` primer uso; `no-results` filtros sin resultados. */
+  /** `first-use` aún no hay nada; `no-results` el filtro no encuentra nada. */
   variant?: 'first-use' | 'no-results';
-  /** Una sola frase, sobre el segundo renglón. */
+  /** Una sola frase que dice qué hacer o qué pasa. */
   message: ReactNode;
   action?: ReactNode;
-  /** Renglones de fondo (por defecto 5). */
+  /** Alto en filas (por defecto 4). */
   rows?: number;
 }
 
-/** Estado vacío: renglones vacíos, una frase y una acción. Sin ilustraciones. */
-export function EmptyState({ variant = 'first-use', message, action, rows = 5 }: EmptyStateProps) {
+/** Vacío: una frase grande y, si hay algo que hacer, un botón. Sin ilustración ni segunda explicación. */
+export function EmptyState({ variant = 'first-use', message, action, rows = 4 }: EmptyStateProps) {
   return (
-    <div className={cx('ui-empty', 'ruled', `ui-empty--${variant}`)} style={{ '--rows': rows } as CSSProperties}>
+    <div className={cx('ui-empty', `ui-empty--${variant}`)} style={{ '--rows': rows } as CSSProperties}>
       <p className="ui-empty__msg">{message}</p>
       {action === undefined ? null : <div className="ui-empty__action">{action}</div>}
     </div>
@@ -90,15 +91,15 @@ export function EmptyState({ variant = 'first-use', message, action, rows = 5 }:
 }
 
 export interface SkeletonProps {
-  /** Milisegundos antes de mostrar el texto (DESIGN §15: solo si tarda más de 300ms). */
+  /** Milisegundos antes de enseñar el indicador: lo que tarda menos no parpadea. */
   delay?: number;
   /** Texto a mostrar; por defecto «Abriendo el libro…». */
   label?: string;
-  /** Renglones vacíos que reservan el espacio del contenido. */
+  /** Filas que reservan el sitio del contenido. */
   rows?: number;
 }
 
-/** Marcador de carga sin shimmer: renglones quietos y un texto tras 300ms. */
+/** Espera de una lista o una pantalla: reserva el sitio y, pasados 300 ms, enseña el indicador. Sin brillos. */
 export function Skeleton({ delay = 300, label, rows = 3 }: SkeletonProps) {
   const t = useT();
   const [show, setShow] = useState(delay === 0);
@@ -107,11 +108,44 @@ export function Skeleton({ delay = 300, label, rows = 3 }: SkeletonProps) {
     const id = setTimeout(() => setShow(true), delay);
     return () => clearTimeout(id);
   }, [delay]);
+  const text = label ?? t('ui.openingBook');
   return (
-    <div className="ui-skeleton ruled" style={{ '--rows': rows } as CSSProperties} aria-busy="true">
-      <p className="ui-skeleton__label" role="status" data-visible={show || undefined}>
-        {show ? (label ?? t('ui.openingBook')) : ''}
-      </p>
+    <div className="ui-skeleton" aria-busy="true">
+      {Array.from({ length: rows }, (_, i) => (
+        <div key={i} className="ui-skeleton__row" />
+      ))}
+      {show ? (
+        <p className="ui-skeleton__label">
+          <LoadingIndicator label={text} size="1.75rem" />
+          <span aria-hidden="true">{text}</span>
+        </p>
+      ) : null}
     </div>
+  );
+}
+
+export interface PageHeaderProps {
+  /** Nombre de la pantalla: el mismo del destino o de la sección. */
+  title: ReactNode;
+  /** Dato corto bajo el título («12 cuentas»). Nunca una explicación. */
+  meta?: ReactNode;
+  /** Botones a la derecha, dos como mucho; el resto a un `Menu`. */
+  actions?: ReactNode;
+  /** A la izquierda del título: volver, cambiar de mes. */
+  lead?: ReactNode;
+  className?: string;
+}
+
+/** Cabecera de toda pantalla. Pone el único `h1`. */
+export function PageHeader({ title, meta, actions, lead, className }: PageHeaderProps) {
+  return (
+    <header className={cx('ui-pagehead', className)}>
+      {lead}
+      <h1 className="ui-pagehead__title" tabIndex={-1}>
+        {title}
+        {meta === undefined ? null : <span className="ui-pagehead__meta">{meta}</span>}
+      </h1>
+      {actions === undefined ? null : <div className="ui-pagehead__actions">{actions}</div>}
+    </header>
   );
 }

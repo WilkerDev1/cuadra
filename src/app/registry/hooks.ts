@@ -1,10 +1,12 @@
 import { features } from './collect';
 import {
+  selectDestinations,
   selectHomeCards,
   selectLockScreen,
   selectNav,
   selectQuickActions,
   selectSettingsSections,
+  type Destination,
 } from './select';
 import type { FeatureRoute, HomeCardDef, LockScreenDef, NavEntry, QuickAction, Scope, SettingsSectionDef } from './types';
 
@@ -16,8 +18,14 @@ function memo<T>(key: string, make: () => T): T {
   return cache.get(key) as T;
 }
 
-export function useNav(scope: Scope = 'workspace', placement?: NavEntry['placement']): NavEntry[] {
-  return memo(`nav|${scope}|${placement ?? '*'}`, () => selectNav(features, scope, placement));
+/** Los destinos con sus secciones (riel, barra inferior, pestañas y «Más»). */
+export function useDestinations(): Destination[] {
+  return memo('destinations', () => selectDestinations(features));
+}
+
+/** Todas las secciones de todos los destinos (búsqueda y atajos). */
+export function useNav(): NavEntry[] {
+  return memo('nav', () => selectNav(features));
 }
 
 export function useQuickActions(): QuickAction[] {

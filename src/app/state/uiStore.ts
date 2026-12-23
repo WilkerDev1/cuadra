@@ -30,6 +30,9 @@ export interface UiState {
   /** Atajos de una sola tecla (n, e, s, t, /, ?, g + letra). Se pueden apagar (WCAG 2.1.4). */
   singleKeyShortcuts: boolean;
   setSingleKeyShortcuts(on: boolean): void;
+  /** Riel abierto (con nombres al lado) o plegado. `null`: según el ancho, abierto desde 1280 px. */
+  railOpen: boolean | null;
+  setRailOpen(open: boolean): void;
   setTheme(theme: ThemeChoice): void;
   setLastWorkspaceId(id: Id | null): void;
   pushToast(toast: Omit<Toast, 'id'>): number;
@@ -60,6 +63,8 @@ export const useUiStore = create<UiState>()(
       applyUpdate: null,
       singleKeyShortcuts: true,
       setSingleKeyShortcuts: (singleKeyShortcuts) => set({ singleKeyShortcuts }),
+      railOpen: null,
+      setRailOpen: (railOpen) => set({ railOpen }),
       setTheme: (theme) => set({ theme }),
       setLastWorkspaceId: (lastWorkspaceId) => set({ lastWorkspaceId }),
       pushToast: (toast) => {
@@ -76,7 +81,7 @@ export const useUiStore = create<UiState>()(
     {
       name: 'cuadra.ui',
       version: 1,
-      partialize: (s) => ({ theme: s.theme, lastWorkspaceId: s.lastWorkspaceId, singleKeyShortcuts: s.singleKeyShortcuts }),
+      partialize: (s) => ({ theme: s.theme, lastWorkspaceId: s.lastWorkspaceId, singleKeyShortcuts: s.singleKeyShortcuts, railOpen: s.railOpen }),
       storage: {
         getItem: (name) => {
           try {

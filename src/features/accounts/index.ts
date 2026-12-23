@@ -6,6 +6,6 @@ export const feature: FeatureModule = {
   id: 'accounts',
   routes: [{ path: 'cuentas', scope: 'workspace', titleKey: 'accounts.title', lazy: () => import('./routes/Accounts') }],
   nav: [
-    { id: 'accounts', scope: 'workspace', to: 'cuentas', labelKey: 'accounts.nav', icon: Landmark, placement: 'primary', group: 'book', order: 30, goKey: 'c' },
+    { id: 'accounts', destination: 'accounts', to: 'cuentas', labelKey: 'accounts.nav', icon: Landmark, order: 10, goKey: 'c' },
   ],
 };

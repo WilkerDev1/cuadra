@@ -9,13 +9,19 @@ import { createAuditService, createAuditWriter, type AuditService } from './serv
 import { createAuthService, type AuthService } from './services/auth';
 import { createBackupService, type AutoCopySink, type BackupService } from './services/backup';
 import { createBatchesService, type BatchesService } from './services/batches';
+import { createCashService, type CashService } from './services/cash';
+import { createClosingsService, type ClosingsService } from './services/closings';
+import { createDebtsService, type DebtsService } from './services/debts';
 import { createDemoService, type DemoService } from './services/demo';
 import { createFieldsService, type FieldsService } from './services/fields';
+import { createForecastService, type ForecastService } from './services/forecast';
 import { createImportCsvService, type ImportCsvService } from './services/importCsv';
 import { createIntegrityService, type IntegrityService } from './services/integrity';
 import { createQueriesService, type QueriesService } from './services/queries';
 import { createReportsService, type ReportsService } from './services/reports';
+import { createSchedulesService, type SchedulesService } from './services/schedules';
 import { createSettingsService, type SettingsService } from './services/settings';
+import { createSignalsService, type SignalsService } from './services/signals';
 import { createTemplatesService, type TemplatesService } from './services/templates';
 import { createTransactionsService, type TransactionsService } from './services/transactions';
 import { createViewsService, type ViewsService } from './services/views';
@@ -60,8 +66,18 @@ export interface Cuadra {
   readonly backup: BackupService;
   readonly importCsv: ImportCsvService;
   readonly demo: DemoService;
-  /** Cadena del historial y sellos de los movimientos. */
+  /** Lo que se repite: fijos, agenda y registro de lo que vence. */
+  readonly schedules: SchedulesService;
+  /** Lo que debo y lo que me deben. */
+  readonly debts: DebtsService;
+  /** Hacia dónde va el saldo, y cuánto está comprometido al mes. */
+  readonly forecast: ForecastService;
+  /** Verificación del libro: cadena del historial, sellos de los movimientos y códigos impresos. */
   readonly integrity: IntegrityService;
+  readonly closings: ClosingsService;
+  /** Arqueo de caja. */
+  readonly cash: CashService;
+  readonly signals: SignalsService;
   /** Se emite tras cada COMMIT con las tablas tocadas. La UI invalida consultas con esto. */
   subscribe(listener: (e: ChangeEvent) => void): () => void;
   readonly info: { driver: SqlDriverInfo; schemaVersion: number };
@@ -80,6 +96,8 @@ export function createCuadra(deps: CuadraDeps): Cuadra {
     locale: deps.locale ?? 'es-DO',
   };
   const iterations = deps.pbkdf2Iterations;
+  const reports = createReportsService(core);
+  const signals = createSignalsService(core);
   return {
     workspaces: createWorkspacesService(core),
     accounts: createAccountsService(core),
@@ -87,7 +105,7 @@ export function createCuadra(deps: CuadraDeps): Cuadra {
     batches: createBatchesService(core),
     fields: createFieldsService(core),
     queries: createQueriesService(core),
-    reports: createReportsService(core),
+    reports,
     views: createViewsService(core),
     audit: createAuditService(core),
     auth: createAuthService(core, iterations === undefined ? {} : { hashIterations: iterations, encryptionIterations: iterations }),
@@ -101,7 +119,13 @@ export function createCuadra(deps: CuadraDeps): Cuadra {
     }),
     importCsv: createImportCsvService(core),
     demo: createDemoService(core),
-    integrity: createIntegrityService(core),
+    schedules: createSchedulesService(core),
+    debts: createDebtsService(core),
+    forecast: createForecastService(core),
+    integrity: createIntegrityService(core, reports),
+    closings: createClosingsService(core, signals),
+    cash: createCashService(core),
+    signals,
     subscribe: (listener) => events.subscribe(listener),
     info: Object.freeze({ driver: deps.driver.info, schemaVersion: deps.schemaVersion ?? 0 }),
   };
@@ -135,6 +159,18 @@ export {
 } from './dates';
 export { isUuidV7, SeqIdGen, uuidv7 } from './ids';
 export { normalizeSearch } from './text';
+export {
+  dateWithWeekendRule,
+  describeRule,
+  invalidRuleField,
+  lastDueDate,
+  monthlyEquivalent,
+  nextOccurrence,
+  occurrencesBetween,
+  type RuleDescription,
+  type RuleOccurrence,
+} from './schedule-rule';
+export * from './quicktext';
 export { TABLE_NAMES, type ChangeEvent, type TableName } from './events';
 export {
   describeFilter,
@@ -167,11 +203,12 @@ export {
   type SheetColumn,
   type Translate,
 } from './export/tabular';
+export { formatCode, normalizeCode } from './integrity/codes';
+export { denominationsOf, type Denomination } from './denominations';
 export { groupFilter, previousRange } from './services/queries';
 export { serializeTemplate, templateFileName } from '../templates/schema';
 export {
   DEMO_MONTHS,
-  DEMO_PROFILES,
   DEMO_SEED,
   hashPlan,
   type DemoExtraAccount,
@@ -185,7 +222,8 @@ export {
   type DemoValue,
   type DemoValues,
   type DemoView,
-} from './demo';
+} from './demo/plan';
+export { DEMO_PROFILES } from './demo/profiles';
 export { MAX_DESCRIPTION_LENGTH, MAX_LABEL_LENGTH, MAX_NOTES_LENGTH } from './services/validation';
 export {
   AUTH_AUTO_LOCK_CHOICES,
@@ -212,7 +250,22 @@ export type {
   BackupTable,
 } from './services/backup';
 export type { BatchesService, CaptureInput, CaptureResult, CaptureRow, CaptureRowError } from './services/batches';
+export type { CashCountInput, CashExpectation, CashService } from './services/cash';
+export type { ClosingAttention, ClosingPreview, ClosingsService, ClosingSuggestion } from './services/closings';
+export type {
+  DebtChargeInput,
+  DebtDetail,
+  DebtEntryMovement,
+  DebtEntryResult,
+  DebtLine,
+  DebtLinkInput,
+  DebtMovementInput,
+  DebtPaymentInput,
+  DebtPlainInput,
+  DebtsService,
+} from './services/debts';
 export type { DemoPhase, DemoProfile, DemoProfileId, DemoProgress, DemoSeedOptions, DemoSeedResult, DemoService } from './services/demo';
+export type { ForecastService, ForecastView, MonthlyOverview } from './services/forecast';
 export type { FieldsService, FormSchema } from './services/fields';
 export type {
   Cell,
@@ -231,6 +284,7 @@ export type {
   RawTable,
   ResolvedDateFormat,
 } from './services/importCsv';
+export type { IntegrityService, VerifyOptions } from './services/integrity';
 export type {
   DashboardBreakdownGroup,
   DashboardData,
@@ -241,6 +295,26 @@ export type {
   QueriesService,
 } from './services/queries';
 export type { ReportDocument, ReportRecipe, ReportsService } from './services/reports';
+export type { ScheduleSuggestion, SuggestedPattern } from './services/schedule-suggest';
+export { MAX_AUTO_POSTS } from './services/schedules';
+export type {
+  AgendaReason,
+  BulkResult,
+  CreateScheduleInput,
+  OccurrenceRef,
+  PostedOccurrence,
+  PostOverrides,
+  RunDueResult,
+  ScheduleAgendaItem,
+  ScheduleDetail,
+  ScheduleOccurrence,
+  SchedulePatch,
+  ScheduleRuleInput,
+  SchedulesService,
+  ScheduleStatus,
+  ScheduleView,
+} from './services/schedules';
+export type { SignalsService } from './services/signals';
 export type { SettingsMap, SettingsService, WorkspaceSettingsMap } from './services/settings';
 export type {
   AppliedTemplate,

@@ -1,31 +1,52 @@
-// Sistema de diseño de Cuadra («Renglón y Resaltador»). Única entrada para features y shell.
+// Sistema de diseño de Cuadra: Material 3 Expressive con voz propia (docs/DESIGN.md). Única entrada para features y shell.
 // Importar este módulo carga los estilos (tokens, base y componentes).
 import './styles.css';
 
 // Utilidades
-export { cx, cssColor, tintOf, supports, vibrate, closeTopLayer } from './lib';
+export { cx, cssColor, tintOf, supports, vibrate, closeTopLayer, prefersReducedMotion, useLongPress } from './lib';
+export { isSkippedTransition, morphFrom, morphTo, setNavDirection, startMorph, withTransition } from './motion';
 
-// Primitivas
-export { Button, IconButton, Spinner } from './primitives/Button';
-export type { ButtonProps, ButtonVariant, IconButtonProps, SpinnerProps } from './primitives/Button';
-export { Stack, Card, Banner, EmptyState, Skeleton } from './primitives/Layout';
-export type { StackProps, CardProps, BannerProps, EmptyStateProps, SkeletonProps } from './primitives/Layout';
-export { Chip, Segmented, Switch } from './primitives/Choice';
-export type { ChipProps, SegmentedProps, SegmentedOption, SwitchProps } from './primitives/Choice';
+// Botones y acciones
+export { Button, IconButton } from './primitives/Button';
+export type { ButtonProps, ButtonVariant, ButtonSize, IconButtonProps } from './primitives/Button';
+export { SplitButton } from './primitives/SplitButton';
+export type { SplitButtonProps } from './primitives/SplitButton';
+export { Fab, Toolbar } from './primitives/Fab';
+export type { FabProps, FabHandle, FabMenuItem, ToolbarProps } from './primitives/Fab';
+
+// Estructura
+export { PageHeader, Stack, Card, Banner, EmptyState, Skeleton } from './primitives/Layout';
+export type { PageHeaderProps, StackProps, CardProps, BannerProps, EmptyStateProps, SkeletonProps } from './primitives/Layout';
+export { List, ListItem, ListGroup, ListRow, LedgerList, LedgerDay } from './primitives/List';
+export type { ListProps, ListItemProps, ListGroupProps, RowAction } from './primitives/List';
+export { Table } from './primitives/Table';
+export type { TableProps, TableColumn } from './primitives/Table';
+
+// Elegir y escribir
+export { Chip, ButtonGroup, Segmented, Switch, Checkbox, Radio } from './primitives/Choice';
+export type { ChipProps, ButtonGroupProps, GroupOption, GroupOption as SegmentedOption, SwitchProps, CheckboxProps, RadioProps } from './primitives/Choice';
 export { Field, Input, Textarea, Select, Combobox, DateField, useFieldControl } from './primitives/Form';
 export type { FieldProps, InputProps, TextareaProps, SelectProps, SelectOption, ComboboxProps, DateFieldProps } from './primitives/Form';
+
+// Encima de la pantalla
 export { Sheet, Dialog, InfoTip, Menu } from './primitives/Overlay';
 export type { SheetProps, DialogProps, InfoTipProps, MenuProps, MenuItem } from './primitives/Overlay';
 export { ToastRegion, ToastProvider, useToast } from './primitives/Toast';
 export type { ToastItem, ToastRegionProps } from './primitives/Toast';
-export { ListRow, LedgerList, LedgerDay } from './primitives/ListRow';
-export type { ListRowProps, RowAction, LedgerListProps, LedgerDayProps } from './primitives/ListRow';
-export { Table } from './primitives/Table';
-export type { TableProps, TableColumn } from './primitives/Table';
+export { LoadingIndicator, Progress } from './primitives/Progress';
+export type { LoadingIndicatorProps, ProgressProps } from './primitives/Progress';
 
 // Dominio
-export { AmountText, MoneyText, DEFAULT_CURRENCY } from './domain/AmountText';
-export type { AmountTextProps, MoneyTextProps, AmountSize } from './domain/AmountText';
+export { AmountText, DEFAULT_CURRENCY } from './domain/AmountText';
+export type { AmountTextProps, AmountSize } from './domain/AmountText';
+export { HeroAmount, InOut } from './domain/HeroAmount';
+export type { HeroAmountProps, InOutProps } from './domain/HeroAmount';
+export { MovementRow } from './domain/MovementRow';
+export type { MovementRowProps } from './domain/MovementRow';
+export { Wordmark } from './domain/Wordmark';
+export { SpaceMark } from './domain/SpaceMark';
+export type { SpaceMarkProps } from './domain/SpaceMark';
+export { spaceInitial, spaceTint } from './domain/spaceTint';
 export { AmountKeypad } from './domain/AmountKeypad';
 export type { AmountKeypadProps, AmountKeypadHandle } from './domain/AmountKeypad';
 export { Stamp, DoubleRule, Total, KindBadge, AccountChip, KIND_ICON, KIND_TONE, ACCOUNT_ICON } from './domain/Marks';
@@ -45,7 +66,7 @@ export type { AmountParts, AmountPartsOptions, AmountNotation, KeypadKey, EvalRe
 export { numberToSpanishWords, spokenMoney } from './domain/spoken';
 
 // Gráficas
-export { Bars, Ladder, Ladder as Escalera, Line, Sparkline } from './charts/Charts';
+export { Bars, Ladder, Line, Sparkline } from './charts/Charts';
 export type { BarsProps, BarDatum, LadderProps, LineProps, LinePoint, SparklineProps } from './charts/Charts';
 export { ladderSeries, niceCeil } from './charts/chartMath';
 export type { DayFlow, LadderDay } from './charts/chartMath';

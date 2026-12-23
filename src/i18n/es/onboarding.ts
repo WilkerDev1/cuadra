@@ -7,7 +7,6 @@ export default {
   'onboarding.close': 'Cerrar',
   'onboarding.continue': 'Continuar',
 
-  'onboarding.welcome.wordmark': 'Cuadra',
   'onboarding.paper.date': 'Fecha',
   'onboarding.paper.concept': 'Concepto',
   'onboarding.paper.in': 'Entra',

@@ -29,9 +29,9 @@
                 │   wasm/  sqlite-wasm + opfs-sahpool en Worker (+ candado)│
                 │   wasm/  respaldo :memory: + IndexedDB si no hay OPFS    │
                 │   node/  node:sqlite (solo pruebas)                      │
-                │   tauri/ invoke → rusqlite (escritorio)                  │
+                │   tauri/ invoke → rusqlite (escritorio y Android)       │
                 └──────────────────────────────────────────────────────────┘
-  Rust          src-tauri: cáscara fina, 6 comandos db_* + diálogos/fs
+  Rust          src-tauri: cáscara fina, 8 comandos db_* + guardar
 ```
 
 Un solo dialecto SQL (SQLite ≥ 3.45, en la práctica 3.54.1 en WASM y en Node 26). El núcleo escribe ese SQL una vez y los tres adaptadores lo ejecutan sin traducir.
@@ -81,6 +81,9 @@ cuadra/
     │   ├── events.ts            # ChangeEvent, EventBus
     │   ├── uow.ts               # unidad de trabajo: transacción + auditoría + eventos
     │   ├── recipes.ts           # TxFilter, GroupBy, ViewRecipe (v1) + validación/resolución
+    │   ├── denominations.ts     # billetes y monedas por moneda, para el arqueo
+    │   ├── signals.ts           # umbrales de las señales y su cálculo puro
+    │   ├── integrity/           # cadena del historial, verificación, códigos y periodos cerrados (3.10)
     │   ├── sql/                 # SQL compartido (fragmentos y compilador de filtros)
     │   │   ├── filter.ts        # compileFilter(TxFilter) → { where, params }
     │   │   └── rows.ts          # mapeo fila SQL ↔ tipo de dominio
@@ -98,6 +101,10 @@ cuadra/
     │   │   ├── settings.ts
     │   │   ├── templates.ts     # aplicar plantilla JSON
     │   │   ├── backup.ts        # export/import JSON versionado
+    │   │   ├── integrity.ts     # verificar el libro, emitir y buscar códigos
+    │   │   ├── closings.ts      # cierre y reapertura de periodos
+    │   │   ├── cash.ts          # arqueo de caja
+    │   │   ├── signals.ts       # señales y su revisión
     │   │   └── importCsv.ts     # mapeo, vista previa, confirmación
     │   ├── export/              # tablas neutras para CSV/XLSX a partir de ReportDocument
     │   │   └── tabular.ts
@@ -111,7 +118,10 @@ cuadra/
     │   ├── migrate.ts           # runner de migraciones
     │   ├── migrations/
     │   │   ├── index.ts         # [{ version: 1, name: 'init', sql }] (import '?raw')
-    │   │   └── 001_init.sql
+    │   │   ├── 001_init.sql
+    │   │   ├── 002_porvenir_y_control.sql
+    │   │   ├── 003_perf_indexes.sql   # solo índices (docs/RENDIMIENTO.md)
+    │   │   └── 004_contabilidad.sql   # contactos, impuestos, facturas, conciliación, asientos… (PLAN-0.2 §9)
     │   ├── mutex.ts             # serializa llamadas y transacciones sobre una conexión
     │   ├── serialDriver.ts      # SqlDriver común: mutex + BEGIN IMMEDIATE/COMMIT/ROLLBACK + errores
     │   ├── errors.ts            # SqlError, DataError (fallos del adaptador), RAISE → DomainError
@@ -140,12 +150,15 @@ cuadra/
     │   ├── boot.ts              # openDatabase → createCuadra → estado de arranque
     │   ├── router.tsx           # createHashRouter a partir del registro
     │   ├── shell/               # privado del shell: BootView (carga, «abierta en otra pestaña», cedida,
-    │   │                        # error), AppShell (+ avisos de solo-memoria y versión nueva), BottomTabs,
-    │   │                        # Sidebar, Fab, ToastHost, NotFound, WorkspaceStatus, bootInfo
+    │   │                        # error), AppShell (+ avisos de solo-memoria y versión nueva), NavBar,
+    │   │                        # Rail, SectionTabs, Anotar, ToastHost, NotFound, WorkspaceStatus, bootInfo
     │   ├── registry/            # PÚBLICO para features
     │   │   ├── types.ts         # FeatureModule, FeatureRoute, NavEntry, QuickAction, HomeCardDef...
     │   │   ├── collect.ts       # import.meta.glob('../../features/*/index.ts', { eager: true })
-    │   │   └── hooks.ts         # useNav(), useQuickActions(), useHomeCards(), useSettingsSections()
+    │   │   ├── destinations.ts  # los siete destinos fijos (DESIGN.md §5)
+    │   │   ├── navigation.ts    # useGo(): navegar con transición de vista
+    │   │   ├── links.ts         # resolveTo(), hrefOf()
+    │   │   └── hooks.ts         # useDestinations(), useNav(), useQuickActions(), useHomeCards(), useSettingsSections()
     │   ├── data/                # PÚBLICO para features
     │   │   ├── CuadraProvider.tsx
     │   │   ├── queryClient.ts
@@ -158,10 +171,10 @@ cuadra/
     │   ├── tokens.css           # variables CSS (DESIGN.md)
     │   ├── base.css             # reset, tipografía, utilidades mínimas
     │   ├── index.ts
-    │   ├── primitives/          # Button, IconButton, Card, Sheet, Dialog, Segmented, Chip, Input,
+    │   ├── primitives/          # Button, IconButton, Card, Sheet, Dialog, ButtonGroup, Chip, Input,
     │   │                        # Select (con "+ Crear …"), Switch, DateField, Toast, EmptyState,
-    │   │                        # Skeleton, ListRow (acciones al deslizar), InfoTip, Banner, Stack
-    │   ├── domain/              # presentacionales con tipos del núcleo: MoneyText, AmountKeypad,
+    │   │                        # Skeleton, List y ListItem (acciones al deslizar), InfoTip, Banner, Stack
+    │   ├── domain/              # presentacionales con tipos del núcleo: AmountText, AmountKeypad,
     │   │                        # KindBadge, AccountChip, FieldInput, FilterChips, PeriodPicker
     │   └── charts/              # SVG a mano: Bars, Donut, Line, Sparkline (+ uPlot opcional)
     ├── i18n/
@@ -395,6 +408,7 @@ CREATE INDEX tx_account_date ON transactions (account_id, date, seq);
 CREATE INDEX tx_ws_status    ON transactions (workspace_id, status, kind, date);
 CREATE INDEX tx_batch        ON transactions (batch_id) WHERE batch_id IS NOT NULL;
 CREATE INDEX tx_ws_desc      ON transactions (workspace_id, description COLLATE NOCASE);
+-- La 003 añade tx_ws_book, rehace tx_account_date y tx_ws_status y quita tx_ws_desc (docs/RENDIMIENTO.md).
 
 CREATE TABLE transaction_field_values (
   transaction_id   TEXT NOT NULL REFERENCES transactions (id),
@@ -614,7 +628,7 @@ export interface SqlExecutor {
   runMany(sql: string, rows: readonly SqlParams[]): Promise<{ changes: number }>;
   /**
    * Sentencias DISTINTAS en orden, en una sola ida, atómicas. Opcional (Oleada 4): node, el worker WASM y
-   * `serialDriver` lo tienen; Tauri no. Los servicios llaman al helper `runSeries(exec, steps)`, que usa el
+   * `serialDriver` lo tienen, y Tauri. Los servicios llaman al helper `runSeries(exec, steps)`, que usa el
    * método si existe y si no ejecuta sentencia a sentencia (mismo resultado dentro de una transacción).
    */
   runSeries?(steps: readonly SqlStep[]): Promise<{ changes: number[] }>;
@@ -1362,6 +1376,7 @@ export interface AuthService {
   setAutoLock(minutes: number): Promise<void>;   // 0 = nunca; 1–1440; 5 por defecto
   touch(): void;                                 // la UI lo llama con cada interacción
   checkIdle(): boolean;                          // la UI lo llama cada ~15 s y en visibilitychange
+  confirmPassword(password: string): Promise<void>; // antes de algo delicado; no toca la sesión, mismo límite de intentos
   encrypt(plaintext: string): Promise<EncryptedEnvelope>;   // con la contraseña de la sesión abierta
   decrypt(envelope: EncryptedEnvelope): Promise<string>;
   subscribe(listener: (s: AuthStatus) => void): () => void;
@@ -1374,7 +1389,7 @@ export type DemoProfileId = 'colmado' | 'despacho' | 'personal';
 export interface DemoService {
   profiles(): Array<{ id: DemoProfileId; name: string; description: string; templateId: string }>;
   /** Plan puro, sin escribir (determinismo y vista previa). */
-  plan(profile: DemoProfileId, opts?: { seed?: number; months?: number; anchor?: IsoDate }): DemoPlan;
+  plan(profile: DemoProfileId, opts?: { seed?: number; months?: number; anchor?: IsoDate }): Promise<DemoPlan>;
   /** Crea un espacio nuevo is_demo=1 con ~14 meses que terminan en clock.today(). Avisos: saldo negativo FINAL. */
   seed(profile: DemoProfileId, opts?: { seed?: number; months?: number }): Promise<Mutation<{
     workspace: Workspace; transactions: number; batches: number; steps: number }>>;
@@ -1426,13 +1441,13 @@ export type BackupTable = 'workspaces' | 'accounts' | 'batches' | 'fields' | 'fi
 - **Tablas, no objetos de dominio:** el respaldo es un volcado fiel (incluye `seq`, `next_seq`, historial). Legible con cualquier visor JSON (espíritu de Paisa/Ledger).
 - **Excluido:** `schema_migrations` y las claves `sys.*` y `auth.*` de `settings` (estado interno y hashes de la contraseña del equipo). Restaurar conserva las de la instalación: un respaldo nunca cambia la contraseña local.
 - **Cifrado opcional:** con contraseña, el archivo es un sobre `EncryptedEnvelope` (AES-256-GCM, clave PBKDF2-SHA256, sal e IV nuevos por archivo, cabecera autenticada). Un respaldo hecho antes de cambiar la contraseña se abre solo con la contraseña con la que se hizo.
-- **Versiones:** `schemaVersion > actual` → `backup_from_newer_version` ("actualiza Cuadra"). `schemaVersion < actual` → se aplican en memoria los *upgraders* `src/core/services/backup-upgrades/<n>.ts` (uno por cada migración que cambie forma) antes de insertar. 001 no necesita ninguno.
-- **Restaurar todo:** `exportBytes()` → copia automática (destino `CuadraDeps.backupAutoCopy`; si falla, no se restaura; sin destino, dentro de la base en `sys.backup.autoCopy`) → transacción: `INSERT sys.maintenance` → `DELETE` de todas las tablas en orden inverso de FK → `INSERT` en orden de FK con `runMany` → `DELETE sys.maintenance` → acción `backup_restore` en historial → `PRAGMA foreign_key_check` vacío o ROLLBACK.
+- **Versiones:** `schemaVersion > actual` → `backup_from_newer_version` ("actualiza Cuadra"). `schemaVersion < actual` → se aplican en memoria los *upgraders* `src/core/services/backup-upgrades/<n>.ts` (uno por cada migración que cambie forma) antes de insertar. 001 no necesita ninguno. Un respaldo del esquema 1 no trae las tablas de la 002 (`backupTablesOf`): se restauran vacías y `ensureSealed` estrena la cadena.
+- **Restaurar todo:** `exportBytes()` → copia automática (destino `CuadraDeps.backupAutoCopy`; si falla, no se restaura; sin destino, dentro de la base en `sys.backup.autoCopy`) → transacción: `INSERT sys.maintenance` → `DELETE` de todas las tablas en orden inverso de FK → `INSERT` en orden de FK por bloques de 200 filas y en tandas de `ROWS_PER_TRIP` (de una en una, con triggers, escribía gigas de temporales; en un solo `SAVEPOINT` el tiempo crece con el cuadrado de las filas) → `DELETE sys.maintenance` → sin destino externo, la copia entra en `settings` (al final: los triggers miran esa tabla en cada fila) → acción `backup_restore` en historial → `PRAGMA foreign_key_check` vacío o ROLLBACK.
 - **Importar un espacio:** se genera un mapa `idViejo → idNuevo` para todas las filas del espacio (incluidos `transfer_group_id`, `merged_into_id`, `params/meta` que contengan ids conocidos) y se inserta en modo mantenimiento (para conservar `seq`).
 
 ### 3.8 Notas de la Oleada 2 (donde el código cambió el contrato)
 
-**Migración 002: no se hizo.** `createMany` con 5 000 borradores tarda 415–494 ms en Node (la referencia mínima que impone el trigger, reservar e insertar fila a fila, es 304 ms). Queda para la Oleada 4 medirlo en el navegador real (OPFS); si pasa de ~1,5 s, el diseño propuesto para la 002 es que el trigger exija `seq = MAX(seq) + 1` y `seq < next_seq`, reservar un bloque por cuenta con un solo UPDATE e insertar con `runMany`. Tampoco se añadió el índice de cobertura `tx_ws_agg` que propuso 2C (baja el cubo del panel de ~15 a ~10 ms en Node): necesitaría esa migración.
+**Una migración para el volumen: no se hizo** (la 002 que existe hoy es otra cosa: 3.10). `createMany` con 5 000 borradores tarda 415–494 ms en Node (la referencia mínima que impone el trigger, reservar e insertar fila a fila, es 304 ms). Queda para la Oleada 4 medirlo en el navegador real (OPFS); si pasa de ~1,5 s, el diseño propuesto para la 002 es que el trigger exija `seq = MAX(seq) + 1` y `seq < next_seq`, reservar un bloque por cuenta con un solo UPDATE e insertar con `runMany`. Tampoco se añadió el índice de cobertura `tx_ws_agg` que propuso 2C (baja el cubo del panel de ~15 a ~10 ms en Node): necesitaría esa migración.
 
 **Movimientos (2A).**
 - Crear con un campo u opción inactivos es error duro (`field_inactive`, `option_inactive`); editar conserva los valores que no cambian y vaciar siempre se permite. Editar un anulado → `already_voided`; `duplicate` de un saldo inicial → `opening_exists`.
@@ -1449,6 +1464,13 @@ export type BackupTable = 'workspaces' | 'accounts' | 'batches' | 'fields' | 'fi
 
 **Inicio de sesión (2F).** Ver `AuthService` en 3.5. Contraseña de 8 a 1 024 caracteres (normalizada a NFC); la clave de recuperación (6 grupos de 4 símbolos Crockford, el último de control) sigue sirviendo tras usarla; los intentos fallidos no van al historial; si otra vía reescribe `auth.*`, el servicio relee y bloquea.
 
+**Por venir (0.2).** `schedule-rule.ts` calcula las fechas de un fijo (puro, sin reloj). `services/schedules.ts` (`cuadra.schedules`) las registra, `services/debts.ts` (`cuadra.debts`) lleva las deudas y `services/forecast.ts` (`cuadra.forecast`) proyecta el saldo; ninguno guarda totales.
+- `schedule_occurrences` solo tiene filas de lo ya resuelto (`posted`, `skipped`) o retenido (`pending`: nunca se registra solo). Lo demás se calcula de la regla. Una fecha registrada no se vuelve a pedir aunque se anule su movimiento.
+- `runDue` registra lo automático vencido, cada fecha en su propia unidad de trabajo; con más de 31, o con un impedimento, no registra y devuelve el motivo. La UI lo llama al abrir, al cambiar el día y al crear un fijo automático.
+- Registrar una fecha es UNA acción (`post`) que incluye el movimiento y, si el fijo paga una deuda, su abono. Para eso `transactions.ts` expone `insertMovements(ctx, ws, drafts)`: el alta sin transacción ni historial propios.
+- El saldo de una deuda depende de sus movimientos: quien lo muestre debe refrescar también con los cambios de `transactions`.
+- `schedules.suggest` propone fijos con una regla explicable (cabecera de `schedule-suggest.ts`). Descartar una sugerencia es cosa de la UI, con su `key`.
+
 **Revisión adversarial (cierre de la Oleada 2).** Pruebas en `src/test/adversarial.test.ts` y `src/test/identity.random.test.ts` (modelo independiente con BigInt sobre operaciones aleatorias deterministas). Cambios de contrato que salieron de ahí:
 - *Techo de volumen por espacio:* la suma de `amount_minor` de todos los movimientos del espacio (activos y anulados; una transferencia cuenta sus dos lados) no pasa de `MAX_MINOR` (unos 90 billones de pesos). Lo comprueban `assertWorkspaceCapacity` (validation.ts) al crear y al editar al alza, y `insertOpeningTx`; si no cabe → `invalid_amount` con `details.reason = 'workspace_total_too_large'`. Así ningún saldo, total ni grupo sale de los enteros seguros (antes, dos montos cercanos a 2^53 rompían `Money.add` con un `RangeError` y dejaban el panel sin leer).
 - *Captura e importación:* la fila que haría pasar la suma del lote o del archivo de `MAX_MINOR` sale como `too_large` (error de fila), no como `RangeError`.
@@ -1462,7 +1484,7 @@ export type BackupTable = 'workspaces' | 'accounts' | 'batches' | 'fields' | 'fi
 
 **Puerto.** `SqlExecutor.runSeries?` (ver 3.1) y el helper `runSeries(exec, steps)`. Se exportan desde `src/core/index.ts` `csvSafeText` y el tipo `SqlStep`.
 
-**Escritura en bloque.** `insertRows` (de `createMany`, `insertBatch`, importación y demo) calcula los `seq` de antemano y manda el INSERT del lote más los pares «reservar `seq` + INSERT» en un solo `runSeries`; el trigger `tx_seq_reserved` no cambia y aborta si algún número no cuadra, así que la migración 002 sigue sin hacer falta. `loadWorkspaceContext` lee espacio, cuentas, campos y opciones en una sola consulta JSON. En `insertBatch` el saldo final solo se consulta para las cuentas que bajan. Carga de los datos de ejemplo en producción (`vite preview`, perfil nuevo): de 22,0 s y 26 930 mensajes al worker a unos 6 s y 8 461 mensajes, mismo resultado.
+**Escritura en bloque.** `insertRows` (de `createMany`, `insertBatch`, importación y demo) calcula los `seq` de antemano y manda el INSERT del lote más los pares «reservar `seq` + INSERT» en un solo `runSeries`; el trigger `tx_seq_reserved` no cambia y aborta si algún número no cuadra, así que no hubo que cambiarlo. `loadWorkspaceContext` lee espacio, cuentas, campos y opciones en una sola consulta JSON. En `insertBatch` el saldo final solo se consulta para las cuentas que bajan. Carga de los datos de ejemplo en producción (`vite preview`, perfil nuevo): de 22,0 s y 26 930 mensajes al worker a unos 6 s y 8 461 mensajes, mismo resultado.
 
 **Lecturas.**
 - `listTransactions`: las páginas con cursor reutilizan los totales de la primera si el filtro resuelto es el mismo y `total_changes()` no cambió (una sola conexión, ADR-9). El tipo de retorno no cambia.
@@ -1481,9 +1503,106 @@ export type BackupTable = 'workspaces' | 'accounts' | 'batches' | 'fields' | 'fi
 
 **Arranque y PWA (shell).**
 - El bloque de entrada pesa 207 kB (62 kB gzip), frente a los 940 kB de antes. `react` (218 kB) y `core` (315 kB) van en grupos propios que se precargan en paralelo, y la app (router y features) se pide mientras se abre la base.
-- El plugin `bootHints` añade `preload` del wasm y del worker.
-- `main.tsx` registra el service worker siempre, y el precache ya no lleva la galería ni la fuente vietnamita (111 entradas).
+- El plugin `bootHints` añade `preload` del wasm y del worker y, detrás, `modulepreload` de los bloques de la app y del Inicio.
+- Los libros de ejemplo (`src/core/demo`) van en su propio bloque: se piden al cargar uno.
+- `main.tsx` registra el service worker siempre: unos segundos después de abrir el libro (para no competir por la red con la primera pantalla) o al momento si no se abre. Y el precache ya no lleva la galería ni la fuente vietnamita (112 entradas).
 - Al compilar se añade un meta CSP con `wasm-unsafe-eval` y `connect-src 'self' ipc: http://ipc.localhost` para Tauri.
+
+### 3.10 Integridad del libro y control (0.2)
+
+Diseño de [PLAN-0.2.md](PLAN-0.2.md) §3. El esquema está en `002_porvenir_y_control.sql`; el código, en `src/core/integrity/` y en los servicios `integrity`, `closings`, `cash` y `signals`.
+
+**La cadena.** Cada acción del historial ocupa una posición en la cadena de su ámbito (el espacio, o `''` para el historial de instalación) y guarda el hash de la anterior (`audit_chain`). La escribe la unidad de trabajo al final de cada `mutate`, en la misma transacción. Un servicio que cambie movimientos sin dejar acción hace fallar la transacción.
+
+| Qué se resume | Contenido | Dónde queda |
+|---|---|---|
+| Sello de un movimiento | Todas sus columnas menos `search_text` y `updated_at`, más los valores de sus campos. 128 bits de SHA-256 | `audit_seals`, uno por cada acción que lo tocó |
+| Eslabón | Ámbito, posición, hash anterior, la acción completa, sus líneas de cambio y los sellos que produjo. SHA-256 entero | `audit_chain` |
+| Código de verificación | Espacio, tipo, título, receta con fechas concretas, cifras impresas y el punto de la cadena en que se emitió. 60 bits en base32 de Crockford | `verification_codes` y el papel |
+| Huella del libro | Moneda, cuentas, campos y opciones, sellos de todos los movimientos, deudas, fijos, cierres y arqueos. 40 bits | No se guarda: sale en cada verificación |
+
+El sello se calcula con lo que se lee de la base, no con lo que el servicio cree haber escrito. Unos triggers apuntan en `sys_unsealed` cada movimiento tocado y cómo estaba antes del primer cambio (vista `sys_movement_image`). Si ese «antes» no coincide con su último sello, alguien lo cambió por fuera: se queda con el sello viejo y verificar lo señala, así que editarlo después desde la app no lo blanquea. Al empezar cada `mutate` se quitan las marcas y el modo mantenimiento que hubiera dejado alguien por fuera.
+
+Los libros de antes de la 0.2 estrenan la cadena con `integrity.ensureSealed()`, que se llama en cada arranque: encadena el historial que había y sella los movimientos como estén ese día. De lo anterior no responde; `IntegrityReport.since` dice desde cuándo cubre.
+
+**Qué detecta `verify`.** Cada fila de la tabla tiene una prueba que manipula la base de verdad, quitando los triggers (`integrity/verify.test.ts`).
+
+| Problema | Qué pasó por fuera de la app |
+|---|---|
+| `movement_changed` | Se cambió un movimiento o un valor de sus campos |
+| `movement_unsealed`, `movement_missing` | Se metió un movimiento, o se borró uno que tenía sello |
+| `seq_gap` | Falta un número de una cuenta |
+| `chain_broken`, `chain_gap`, `action_unchained` | Se cambió, se quitó o se añadió una acción del historial |
+| `closing_drift` | Un periodo cerrado ya no suma lo que sumaba |
+| `count_changed` | Un arqueo ya no dice lo que se anotó, o falta |
+| `code_orphan` | Un código emitido se cambió, se borró o apunta a un punto de la cadena que ya no es ese |
+
+**Qué no detecta.** No hay clave secreta: el libro está en el equipo de quien lo usa, y quien sepa programar puede calcular los mismos hashes.
+
+- Rehacer la cadena entera, cortar el final o borrarla para que se estrene de nuevo. Solo lo delata algo que esté fuera del equipo: un código impreso, la huella apuntada o un respaldo guardado en otro sitio. Si se borró, además, `since` es reciente.
+- Volver a un respaldo antiguo completo: es un libro coherente, solo que de antes. Los códigos impresos después salen como `unknown`.
+- Lo que se anotó mal o con mentira desde la propia app. Para eso están las señales y el historial.
+- El nombre de una cuenta o de una opción no entra en los sellos. Cambia la huella, pero no sale como problema.
+- La hora: es la del equipo y no se comprueba.
+
+**La huella** sirve para comparar dos equipos, o un respaldo restaurado, leyéndola en voz alta. No incluye el historial (imprimir un informe deja una acción y no cambia el libro) ni colores, orden, vistas o ajustes. Un espacio importado estrena ids, así que su huella no es la del original. 40 bits notan una diferencia, pero no resisten a quien busque a propósito dos libros con la misma.
+
+```ts
+export interface IntegrityService {
+  ensureSealed(): Promise<Id[]>;                 // espacios en los que se estrenó la cadena; idempotente
+  /** null: historial de instalación. Por lotes, no escribe nada. Cancelar lanza signal.reason. */
+  verify(workspaceId: Id | null, opts?: { onProgress?(p: { done: number; total: number }): void;
+    signal?: AbortSignal }): Promise<IntegrityReport>;
+  issueCode(input): Promise<{ code: string; display: string }>;  // para un informe, mejor reports.issueCode
+  verifyCode(text: string): Promise<VerificationResult>;         // admite guiones, minúsculas, O por 0, I y L por 1
+}
+export interface ClosingsService {
+  suggest(workspaceId: Id): Promise<{ throughDate: IsoDate | null; minDate: IsoDate | null; maxDate: IsoDate }>;
+  preview(workspaceId: Id, throughDate: IsoDate): Promise<ClosingPreview>;  // saldos, totales y `attention`
+  close(workspaceId: Id, input: { throughDate: IsoDate; note?: string }): Promise<Mutation<PeriodClosing>>;
+  reopen(id: Id, reason: string): Promise<Mutation<PeriodClosing>>;
+  list(workspaceId: Id): Promise<PeriodClosing[]>;               // también los reabiertos
+  current(workspaceId: Id): Promise<PeriodClosing | null>;
+}
+export interface CashService {
+  expected(accountId: Id): Promise<{ accountId: Id; date: IsoDate; expectedMinor: Minor;
+    denominations: Denomination[] | null; last: CashCount | null }>;
+  count(input: { accountId: Id; countedMinor?: Minor; breakdown?: Array<{ valueMinor: Minor; quantity: number }>;
+    note?: string; adjustment?: { description?: string; values?: FieldValues } }): Promise<Mutation<CashCount>>;
+  list(workspaceId: Id, opts?: { accountId?: Id; limit?: number }): Promise<CashCount[]>;
+  last(accountId: Id): Promise<CashCount | null>;
+}
+export interface SignalsService {
+  list(workspaceId: Id, opts?: { from?: IsoDate; to?: IsoDate; includeReviewed?: boolean }): Promise<Signal[]>;
+  review(key: string, note?: string): Promise<Mutation<Signal>>;
+  unreview(key: string): Promise<Mutation<void>>;
+}
+// reports.issueCode(workspaceId, doc, título): código de un ReportDocument ya armado, para imprimirlo en él.
+```
+
+**Verificar.** `problems` trae como mucho 100, repartidos entre los tipos, y `problemCount` el total. Se puede seguir anotando mientras corre: al final, una transacción corta lee lo que haya cambiado.
+
+**Códigos.** `match`: el libro da las mismas cifras y su historial de entonces sigue ahí. `changed`: algo cambió. Con `historyIntact` en `false`, el historial de entonces se reescribió. En `true` sigue ahí: el cambio está en el historial o, si se hizo por fuera, lo señala `verify`. `unknown`: no salió de este libro. Pedir dos veces el código del mismo informe, sin nada anotado en medio, da el mismo. Emitir uno deja una acción.
+
+**Cierres.** Hasta la fecha cerrada no se crea, edita, anula ni restaura nada. El servicio responde `period_closed` con `details.throughDate`, y un trigger lo impide por debajo. Al importar sale como error de cada fila. Guardar sin cambios un movimiento de un periodo cerrado no es un error. El cierre empieza el día siguiente al anterior, guarda saldos, totales y último número de cada cuenta, y emite su código. Solo se reabre el último, y con motivo; si hay contraseña, la interfaz la pide antes con `auth.confirmPassword`, porque el núcleo no sabe quién está delante. `attention` (fijos sin registrar, señales sin revisar, cajas sin contar) avisa y no impide cerrar.
+
+**Arqueo.** Lo esperado es el saldo con fecha de hoy o anterior, y se vuelve a calcular al guardar. La diferencia queda anotada siempre. El ajuste es opcional: un movimiento normal, con fecha de hoy, en la misma unidad de trabajo. Las piezas de cada moneda están en `src/core/denominations.ts` (DOP, USD y EUR); con otra moneda, `denominations` es `null` y se pide solo el total.
+
+**Señales.** Son consultas sobre lo ya anotado, no se guardan. Los umbrales, cada uno con su porqué, están en `src/core/signals.ts`. Se guarda solo la revisión, por `key`, que lleva los valores que dispararon la señal: si cambian, es otra señal. El texto lo compone la interfaz con `facts`, donde siempre está `on` (el día en que pasó) y, si una señal representa a un lote entero, `batchCount`. En las de un movimiento están además `seq`, `description`, `kind`, `direction` y `amountMinor`.
+
+| Regla | Salta cuando | `facts` propios |
+|---|---|---|
+| `backdated` | Se anotó 45 días o más después de su fecha | `days` |
+| `lowered` | El monto se rebajó al menos un 5 %, pasadas 24 h | `originalMinor`, `days` |
+| `late_void` | Se anuló 7 días o más después de anotarlo | `days`, `reason` |
+| `changed_after_count` | Se tocó algo que ya entraba en un arqueo, o se añadió con fecha de más de 3 días antes | `change`, `countDate` |
+| `unusual_amount` | Está muy por encima de lo habitual en su categoría (mediana y MAD sobre el logaritmo, con 12 movimientos o más) | `category`, `usualMinor`, `times`, `samples` |
+| `duplicate` | Mismo monto, cuenta y descripción a 3 días o menos, si no es rutina | `otherId`, `otherSeq`, `otherDate`, `days` |
+| `count_difference` | Un arqueo no cuadró por un 0,5 % o más de lo esperado | `account`, `expectedMinor`, `countedMinor`, `differenceMinor`, `adjusted` |
+
+**Respaldo.** Restaurar todo trae la cadena tal cual. Importar un espacio le da ids nuevos, así que empieza otra cadena; en la acción `workspace_import` quedan el último hash del original y si cuadraba (`sourceChainHash`, `sourceChainPos`, `sourceChainOk`). Sus cierres llegan sin código (`PeriodClosing.code` es `null`), porque el del papel es del libro original. Al borrar un espacio, el historial de instalación guarda el hash con el que acababa (`chainPos`, `chainHash`).
+
+**Coste.** Medido en Chromium con OPFS, en una máquina ocupada con otras tareas, con 100 000 movimientos y otras tantas acciones: verificar, 4,4 s, sin bloquear la interfaz más de 0,15 s seguidos; estrenar la cadena, 10,3 s, una sola vez; señales, 1,0 s; vista previa de un cierre, 1,1 s. Los lotes recorren las tablas por id; una prueba comprueba que ninguna consulta ordena el libro entero.
 
 ---
 
@@ -1739,11 +1858,13 @@ export interface FeatureRoute {
   lazy: () => Promise<{ Component: React.ComponentType }>;
   presentation?: 'page' | 'sheet';                 // sheet: hoja inferior en móvil, panel lateral en escritorio
   titleKey?: string;
+  fab?: false;                                     // sin el botón flotante «Anotar»
 }
 export interface NavEntry {
-  id: string; scope: Scope; to: string; labelKey: string; icon: LucideIcon;
-  placement: 'primary' | 'more' | 'settings';     // primary: barra inferior/lateral (máx. 4)
-  order: number;
+  id: string; to: string; labelKey: string; icon: LucideIcon; order: number;
+  destination: DestinationId;                      // uno de los siete destinos; la entrada es una pantalla dentro de él
+  tabKey?: string;                                 // nombre corto de la pestaña
+  goKey?: string;                                  // atajo `g` + letra
 }
 export interface QuickAction {                      // lo que ofrece el botón "+" (FAB)
   id: string; labelKey: string; icon: LucideIcon; tone: 'in' | 'out' | 'neutral';
@@ -1796,7 +1917,6 @@ Las tarjetas del inicio (saldo, flujo mensual, cuentas, recordatorio de respaldo
 
 **Añadidos de la Oleada 2 al registro** (`src/app/registry/types.ts`, cuya cabecera trae un ejemplo completo):
 
-- `NavEntry.group` y `NavEntry.goKey` (atajo `g` + letra).
 - `lockScreen?: LockScreenDef` en `FeatureModule` (`{ lazy: () => import(...) }` con `Component(props: LockScreenProps)`). Solo la feature `auth` debería registrarla; el shell (`LockGate`) la muestra a pantalla completa cuando `auth.mustLock`, oculta la app sin desmontarla y engancha el auto-bloqueo. Sin `lockScreen` registrada no se bloquea nada.
 - `InspectorPanel` (`app/registry/inspector`): portal al inspector fijo desde 1280 px, hoja lateral o inferior en anchos menores. `useSheet()` (`app/registry/sheet`) da `close` y `setDirty` a las rutas `presentation: 'sheet'`.
 - `findRegistryProblems` avisa en desarrollo de ids o atajos repetidos.
@@ -1854,8 +1974,10 @@ Un `:wsId` que no existe muestra «Este espacio no existe» (lo resuelve `AppShe
 
 Navegación (derivada del registro, sin listas fijas en el shell):
 
-- **Móvil:** barra inferior con 2 destinos `primary` (Inicio, Movimientos) + «Más» + la pastilla Anotar (DESIGN §8.2). El resto de `primary` (Cuentas, Resumen), las entradas `more` y las secciones de ajustes van a `/e/:wsId/mas`, sin repetir destinos ni subpáginas de ajustes.
-- **Escritorio:** barra lateral con Inicio, Movimientos, Cuentas, Resumen; luego Informes, Captura, Historial, Lotes; luego Campos y listas, Importar, Respaldo, Plantillas, Contraseña y bloqueo; al pie «Ajustes del espacio» y «Ajustes» (instalación).
+- **Destinos:** siete y fijos (`registry/destinations.ts`): Inicio, Movimientos, Por venir, Análisis, Cuentas, Control y Ajustes. Las features registran pantallas dentro de ellos con `NavEntry.destination`; un destino sin pantallas no aparece. Reglas y ejemplo en DESIGN.md §5.
+- **Móvil:** barra inferior de hasta cinco sitios (`splitBottomBar`): caben todos o van los cuatro primeros y «Más» (`/e/:wsId/mas`), que lista los demás con sus pantallas y las secciones de Ajustes. «Anotar» flota aparte, menos en Ajustes, en «Más» y en las rutas con `fab: false`.
+- **Desde 600 px:** riel con espacio, Anotar, los destinos y Buscar; desde 1024 px se abre y se cierra (`uiStore.railOpen`). Las páginas de la raíz que son de Ajustes (respaldo, plantillas, seguridad) conservan la navegación del último espacio (`RootShell`).
+- **Pestañas:** un destino con dos pantallas o más las enseña como título (`SectionTabs`); en un detalle no salen (`shell/navigation.ts`).
 - **Paleta (Ctrl+K):** las `quickActions`, todas las entradas de navegación más las secciones de ajustes que no tengan ya entrada propia, hasta 5 espacios sin buscar, y las acciones de la app.
 - **Atajos `g` + letra:** `i` Inicio, `m` Movimientos, `c` Cuentas, `r` Resumen, `n` Informes, `h` Historial. Anotar: `e`/`s`/`t` y `r` (Ráfaga, sin `g` delante). `realRegistry.test.ts` comprueba que `findRegistryProblems` no avisa con el registro real.
 
@@ -1877,11 +1999,29 @@ El panel (`features/home`, `?p=month|quarter|year|12m[:offset]`) dibuja sus dos 
 - **Cubos** (`buildBuckets`): suman todos los días del cubo, también los posteriores a hoy. Un movimiento con fecha futura cuenta en la barra de su cubo (dibujada «programada»: lavado y contorno discontinuo), así la suma de las barras es siempre `period.totals` y el clic en una barra abre en Movimientos exactamente lo que suma. El cierre de cada cubo (`closeMinor`) es el saldo hasta hoy; `endMinor` cuenta lo programado.
 - **Saldo** (`BalanceChart`): la apertura en el borde izquierdo y el cierre de cada cubo al centro de su cubo, bajo su rótulo (`centeredX`; el cursor elige la posición más cercana con `nearestOf`). La línea sólida acaba en hoy; si hay programados, sigue un tramo de puntos (`PeriodChart.projection`) hasta el último. El área se cierra en el cero, no en el fondo. La comparación punteada con el periodo anterior se alinea por posición y solo se dibuja si cubre al menos un tercio de las posiciones (si no, sin línea ni leyenda).
 - **Ejes:** rótulos centrados en su cubo que no salen del lienzo (`AxisLabels`, el primero y el último se apoyan en el borde); los de días futuros no se atenúan (contraste ≥4.5:1), lo futuro lo marca el eje punteado. La columna de la escala Y tiene un ancho mínimo, la cabecera del flujo va siempre en dos renglones, «Volver a hoy» reserva su sitio y la comparación de los KPI reserva dos renglones: al cambiar de modo o de periodo nada salta.
-- **Movimiento:** trazo y barras se animan solo en la primera entrada (`useSettled` pone `.is-settled`); al cambiar de periodo las series cambian sin volver a animarse (DESIGN §14). Con movimiento reducido, nada.
+- **Movimiento:** trazo y barras se animan solo en la primera entrada (`useSettled` pone `.is-settled`); al cambiar de periodo las series cambian sin volver a animarse (DESIGN.md §6). Con movimiento reducido, nada.
 - **Nombres de periodo:** los rangos de meses enteros se acortan en títulos, pizarra y KPI (`chartPeriodLabel`: «dic 2025 – nov 2026»).
 - **Móvil:** la mini-línea del saldo va de la apertura del mes a hoy (ignora los días posteriores de `daily`).
 
 ---
+
+### 5.6 Captura por texto
+
+`parseQuickText(text, ctx)` (`src/core/quicktext`) convierte una frase, una lista o un aviso pegado en borradores. Es puro y determinista: sin red, sin dependencias y sin código de terceros. Cada dato dice de qué trozo del texto salió (`spans`), si viene del texto o de la costumbre (`source`) y con cuánta seguridad (`confidence`). Lo que no está claro queda vacío y se anota en `missing` y `doubts`; con varios montos posibles, `amountOptions` los ofrece y no elige ninguno. Los avisos de banco se leen con reglas generales y ejemplos inventados: no hay formatos de ningún banco probados.
+
+- **Costumbres:** las sugerencias salen de `transactions.suggestDescriptions`, que además del concepto y los valores devuelve el tipo y la cuenta del último uso. Se lee en dos pasadas: con los 50 conceptos más usados por tipo y, si aparecen otros, buscándolos.
+- **Un movimiento** rellena el formulario. `fillEntry` y `fillTransfer` solo tocan lo que el texto dice; `unfill` quita lo que puso la lectura anterior y respeta lo cambiado a mano.
+- **Varios** van a la revisión (`TextReview`), que usa la tabla de captura con Tipo, Cuenta y Hacia por fila. Una fila con algo pendiente no se guarda. Las demás entran con `transactions.createMany` como un solo lote.
+- **Entre pantallas** lo leído viaja en memoria (`logic/inbox.ts`), nunca en la URL.
+- **«Con tu IA»** copia unas instrucciones fijas con la fecha de hoy. No llevan cuentas, categorías ni nada del libro. El formato de renglón es `fecha | tipo | monto | concepto | cuenta | categoría`; `?` es «no se sabe» y una transferencia lleva `origen > destino`.
+
+**Compartir desde Android.** El manifest declara `share_target` por GET (`?titulo=&texto=`). `receiveSharedText` corre antes de pintar nada: saca el texto de la dirección con `replaceState`, lo guarda en memoria y en `sessionStorage`, y abre `#/compartir`, que espera al desbloqueo y pasa a «Nuevo». El texto se borra de `sessionStorage` en cuanto se ha leído.
+
+Qué se garantiza y qué no:
+
+- Con la app instalada responde el service worker, así que el texto no sale del dispositivo. Si el service worker no estuviera (datos del sitio borrados), esa primera petición llegaría al servidor que aloja la app con el texto en la dirección.
+- El texto no queda en la barra de direcciones ni al volver atrás. **Sí queda en el historial del propio navegador**: comprobado en Chromium, que apunta la dirección con que se abrió la página aunque luego cambie. Evitarlo exige recibirlo por POST dentro del service worker.
+- Mientras espera al desbloqueo, el texto está sin cifrar en `sessionStorage`.
 
 ## 6. Datos de demostración
 
@@ -1893,7 +2033,7 @@ export function mulberry32(seed: number): () => number;     // [0,1)
 export interface Rng { next(): number; int(min: number, max: number): number; pick<T>(xs: readonly T[]): T;
   chance(p: number): boolean; normalMinor(meanMinor: Minor, sdMinor: Minor, roundTo: Minor): Minor }
 
-// src/core/demo/plan.ts (tipos, hashPlan, calendario) · index.ts (planDemo, DEMO_PROFILES) · colmado|despacho|personal|iglesia.ts
+// src/core/demo/plan.ts (tipos, hashPlan, calendario) · profiles.ts (DEMO_PROFILES) · index.ts (planDemo) · colmado|despacho|personal|iglesia.ts
 // Forma real: DemoPlan gana profile, start/anchor, extraAccounts, extraFields, extraOptions, steps (la historia)
 // y backupVerifiedDaysAgo; los anulados van como pasos 'void' en vez de `voids`. Esquema de abajo = idea original.
 export interface DemoPlan {
@@ -1921,6 +2061,8 @@ Reglas comunes: semilla fija `20261126`; ancla = `clock.today()` (los datos siem
 3. La historia (ediciones, anulaciones con motivo, una restauración, lote "Día duplicado" anulado, fusión de opciones, renombre, campo desactivado, cuenta archivada) con los servicios públicos y un reloj guionizado: cada acción de historial lleva la fecha en que ocurre en el plan.
 
 Si algo falla tras crear el espacio, se borra entero (`workspaces.purge`). Además del colmado y el despacho hay un tercer perfil, **"Mis finanzas"** (plantilla Finanzas personales: salario quincenal, ahorro, tarjeta, un estado de cuenta importado y un viaje anotado en la tabla de captura), y un cuarto, **"Iglesia Camino de Luz"** (plantilla Organización, 6.3), para probar el caso de una organización sin fines de lucro. `seedAll` los carga en ese orden. Volúmenes con ancla 2026-11-27 (`countPlanTransactions`): colmado 4 785 movimientos, despacho 1 197, personal 1 241, iglesia 1 532; en total 8 755, dentro del rango 6 000–9 000 que fija la prueba. Tiempo de `seedAll` con los cuatro: ≈ 3,5 s en Node y ≈ 11,6 s en el navegador (la iglesia, ≈ 2,1 s). Si no había respaldo verificado, se registra uno de hace 41 días para que el recordatorio salga vencido. Solo las tarjetas pasan por saldo negativo; caja y bancos nunca (prueba). Tiempo en Node: colmado ≈ 0,6–0,9 s.
+
+**Por venir en los ejemplos.** `demo/upcoming.ts` añade fijos y deudas a cada plan, sin movimientos nuevos. Los fijos empiezan después del ancla, salvo uno por perfil, estimado y con dos días de atraso. Las cuotas de los préstamos se enlazan a pagos que ya están en el libro.
 
 ### 6.1 Perfil "Colmado La Esquina" (plantilla Negocio pequeño)
 
@@ -1987,7 +2129,7 @@ Reglas de propiedad: **una carpeta = un dueño por oleada**. Fuera de su carpeta
 | **1A Andamiaje** | Sonnet medium | raíz (`package.json`, configs, `index.html`, `public/`, `scripts/`), `src/main.tsx`, `src/app/**`, `src/i18n/index.ts`, `src/i18n/format.ts`, `src/i18n/es/{index,common}.ts`, `src/test/{setup,architecture.test}.ts` | Vite 8 + React 19 + TS 7 estricto + Vitest + PWA (prompt) + hash router desde el registro (con una feature de prueba), shell vacío con barra inferior/lateral y FAB que leen el registro, `CuadraProvider`/`useCuadraQuery` | `app/registry/types.ts` y `app/data/*` con las firmas de 5.1–5.2 |
 | **1B Contratos del núcleo** | Opus high | `src/core/{index,ports,types,errors,result,money,dates,ids,text,events,uow,recipes}.ts`, `src/core/sql/**`, `src/core/services/*.ts` (stubs), `src/i18n/es/errors.ts`, `src/test/harness.ts` | Tipos y firmas exactas de la sección 3; `Money`, `dates`, `ids`, `compileFilter` **implementados con sus pruebas** (1–15); cada servicio como stub que lanza `not_implemented`; `createCuadra` cableado | Todo `src/core/index.ts` compila; `createTestCuadra` funciona con el driver de 1C |
 | **1C Datos** | Opus medium | `src/data/**` | `001_init.sql` (sección 2.2), `migrate.ts` (pruebas 16–21), `nodeDriver`, `wasmDriver` + `db.worker.ts` + `tabLock` + `idbStore` + respaldo `:memory:`+IDB, `mutex`, `openDatabase()` | `SqlDriver` según 3.1 (copiado literal de este documento hasta que 1B lo publique) |
-| **1D Sistema de diseño** | Opus medium | `src/ui/**`, `src/features/_gallery/**` | `tokens.css` (DESIGN.md), primitivas, `ui/domain` (AmountKeypad, MoneyText, FieldInput, FilterChips, PeriodPicker), gráficas SVG; galería en `#/_ui` con claro/oscuro y 360 px | Props tipadas de cada componente; `ui/index.ts` |
+| **1D Sistema de diseño** | Opus medium | `src/ui/**`, `src/features/_gallery/**` | `tokens.css` (DESIGN.md), primitivas, `ui/domain` (AmountKeypad, AmountText, FieldInput, FilterChips, PeriodPicker), gráficas SVG; galería en `#/_ui` con claro/oscuro y 360 px | Props tipadas de cada componente; `ui/index.ts` |
 
 Orden interno: 1B publica `ports.ts` y `types.ts` en la primera hora; 1C y 1D se basan en este documento mientras tanto.
 
@@ -2045,47 +2187,52 @@ Contratos previos: `Cuadra` completo, `app/data/hooks.ts`, `app/registry`, `ui`.
 
 ### Oleada 5 — Publicación
 
-Documentación (README, LICENSES con atribuciones), GitHub Pages (`base: './'`), binarios Tauri Linux si da tiempo. Android nativo queda fuera (faltan NDK y JDK 21); la PWA cubre Android.
+Documentación (README, LICENSES con atribuciones), GitHub Pages (`base: './'`), binarios Tauri Linux si da tiempo. Android nativo llegó en la 0.2 (7.3).
 
-### 7.3 Qué va en Tauri (real desde la Oleada 4)
+### 7.3 Qué va en Tauri (escritorio y Android)
 
-Solo lo que el navegador del sistema no da: SQLite nativo y el diálogo «Guardar como».
+Solo lo que el navegador del sistema no da: SQLite nativo, el diálogo «Guardar como» y lo propio de cada plataforma. Qué está probado y cómo se compila: [PLATAFORMAS.md](PLATAFORMAS.md).
 
 ```
 src-tauri/
-├── Cargo.toml        # tauri = "~2.12", tauri-build = "~2.7", tauri-plugin-dialog = "~2.8",
-│                     # rusqlite = { version = "0.43", features = ["bundled"] }, serde, serde_json
-│                     # rangos con "~": que cargo no suba a 3.0.0-alpha. Sin plugin-fs: Rust escribe el archivo.
-│                     # release: opt-level "s", lto, codegen-units 1, panic abort, strip
-├── tauri.conf.json   # app.cuadra.desktop, ventana 1200×800 (mín. 360×640), frontendDist ../dist, csp null
-│                     # (la CSP va como <meta> en el HTML de producción, ver 3.9)
-├── capabilities/default.json   # solo core:default; los comandos db_* y save_file son de la app
+├── Cargo.toml               # rangos con "~": que cargo no suba a 3.0.0-alpha. rust-version = la mayor de las dependencias
+├── tauri.conf.json          # app.cuadra.desktop, versión leída de package.json, CSP en cabecera
+├── tauri.android.conf.json  # app.cuadra.android, Android 8 (API 26) o posterior
+├── build.rs                 # declara los comandos: cada uno necesita permiso
+├── capabilities/            # default (db_*, save_file), desktop (tema de la ventana), android (Atrás y salir)
+├── icons/android-src/       # capas del icono adaptable; `pnpm tauri icon` genera los mipmap
+├── gen/android/             # proyecto de Gradle, versionado (manifest, MainActivity.kt, firma)
 └── src/
-    ├── main.rs       # llama a cuadra_lib::run()
-    ├── lib.rs        # Builder + plugin de diálogo + manage(DbState) + comandos
-    └── db.rs         # conexión rusqlite en Mutex, en app_data_dir()/cuadra.sqlite3 (10 pruebas cargo)
+    ├── main.rs              # llama a cuadra_lib::run()
+    ├── lib.rs               # plugins, comandos, guardado y cierre del libro al salir
+    └── db.rs                # conexión rusqlite única detrás de un Mutex, en app_data_dir()/cuadra.sqlite3
 ```
 
 Comandos (reciben el MISMO SQL que el núcleo envía al worker):
 
 | Comando | Firma | Nota |
 |---|---|---|
-| `db_open` | `() -> DbInfo { sqlite_version, path }` | abre, `foreign_keys=ON`, `journal_mode=WAL` |
+| `db_open` | `() -> DbInfo { sqlite_version, path }` | abre o reutiliza la conexión; si el webview se recargó a mitad de una transacción, la deshace |
 | `db_all` | `(sql, params?) -> Vec<JsonRow>` | parámetros JSON (posicionales o con nombre) → `rusqlite::types::Value`; BLOB en ida y vuelta |
 | `db_run` | `(sql, params?) -> { changes }` | |
 | `db_run_many` | `(sql, rows) -> { changes }` | sentencia preparada reutilizada, atómica |
+| `db_run_series` | `(steps) -> { changes[] }` | sentencias distintas en orden, atómicas, en una sola ida (`runSeries` del puerto) |
 | `db_exec` | `(sql)` | migraciones, `BEGIN IMMEDIATE`, `COMMIT`, `ROLLBACK` |
 | `db_export` | `() -> bytes` | `VACUUM INTO` a un temporal y lectura (respuesta binaria cruda) |
-| `db_close` | `()` | checkpoint del WAL |
-| `save_file` | `(suggestedName, data: bytes) -> ruta \| null` | diálogo nativo «Guardar como» y escritura; null si se cancela |
+| `db_close` | `()` | checkpoint del WAL y cierre |
+| `save_file` | cuerpo: bytes; cabecera `x-name` → `destino \| null` | «Guardar como» nativo; null si se cancela |
 
-Los errores de SQLite llegan con su código (`SqlError`) y los `RAISE` de los triggers con el código de dominio como mensaje (`DomainError`). `runSeries` no está en Rust: el núcleo cae a sentencia a sentencia (3.1).
+**La conexión.** WAL con `synchronous=FULL`, `foreign_keys=ON`, modo defensivo, `trusted_schema=OFF` y cero bases adjuntas: el SQL del webview no puede abrir ni escribir otros archivos (`db_export` abre ese límite solo mientras dura su `VACUUM INTO`). Un entero que JavaScript redondearía es un error, no una cifra cambiada. En Unix la carpeta es 0700 y el libro 0600. Al salir se pasa el WAL y queda un solo archivo; si el proceso muere antes, el WAL se aplica al reabrir.
 
-**Lado TypeScript.** `src/data/tauri/tauriDriver.ts` exporta `openTauriDriver()` y `saveFileDialog()`, con 11 pruebas con un `invoke` simulado. Usa `createSerialDriver`, el mismo mutex y las mismas transacciones explícitas que el worker. `openDatabase()` lo elige con `'__TAURI_INTERNALS__' in window`; si no, worker OPFS; si OPFS falla, `:memory:` + IndexedDB. Con Tauri detectado nunca cae a WASM. Las descargas de la app (respaldo, CSV, XLSX, plantillas, clave de recuperación) pasan todas por `app/data/download.ts`: en el navegador es un enlace `download`, y en Tauri el arranque registra `save_file` con `setNativeSaver`, así que salen por el diálogo nativo. La lógica de negocio no entra en Rust.
+**Guardar y abrir.** En escritorio se escribe en un temporal y se renombra, así un disco lleno no estropea el respaldo anterior. En Android el selector del sistema entrega un `content://` y Rust escribe a través de `tauri-plugin-fs` (sin permisos de archivos para el webview). Abrir usa el `<input type="file">` de siempre: los dos webviews muestran el selector nativo.
 
-**Compilar.** Hay que usar `pnpm tauri build --no-bundle` (o `pnpm tauri build` para los paquetes). Ese comando compila `dist/` y el binario con la función `custom-protocol`. Un `cargo build --release` a secas no lleva esa función y carga `devUrl` (localhost:5173) en lugar de la app incrustada. Esa es la causa más probable de que la primera prueba de humo, la de la Oleada 3G, no abriera la base. El binario de Linux pesa unos 8 MB y la compilación incremental tarda alrededor de 1 min.
+**Seguridad del webview.** La CSP va en `tauri.conf.json` (cabecera) además del `<meta>` de la compilación web; no permite red, workers, marcos ni código en línea. Las capacidades no incluyen `core:default`. El APK de publicación no pide permiso de INTERNET. En la app nativa no se registra el service worker: los archivos ya van en el ejecutable y una caché vieja taparía los nuevos.
 
-**Verificado (Linux, Wayland).** El binario arranca, carga la app incrustada, `db_open` crea `~/.local/share/app.cuadra.desktop/cuadra.sqlite3` en WAL y las migraciones crean las 12 tablas. Falta recorrer la interfaz dentro de Tauri (no hay WebDriver de WebKitGTK instalado), probar `save_file` con un clic real, y probar Windows y macOS.
+Los errores de SQLite llegan con su código (`SqlError`) y los `RAISE` de los triggers con el código de dominio como mensaje (`DomainError`).
+
+**Lado TypeScript.** `src/data/tauri/tauriDriver.ts` exporta `openTauriDriver()` y `saveFileDialog()`. Usa `createSerialDriver`, el mismo mutex y las mismas transacciones explícitas que el worker. `openDatabase()` lo elige con `'__TAURI_INTERNALS__' in window`; con Tauri detectado nunca cae a WASM. Las descargas pasan todas por `app/data/download.ts`: en el navegador es un enlace `download`, y en Tauri el arranque registra `save_file` con `setNativeSaver`. `src/data/tauri/nativeShell.ts` cubre lo demás (Atrás, barras del sistema, texto compartido, impresión) y `src/app/native.ts` decide qué hacer con ello: Atrás cierra lo que esté encima, luego retrocede y al final sale; el texto compartido espera en `sessionStorage` y abre `#/compartir`, la misma entrada que el `share_target` de la web.
+
+**Compilar.** Siempre con `pnpm tauri build` o `pnpm tauri android build`. Un `cargo build --release` a secas no lleva la función `custom-protocol` y carga `devUrl` en lugar de la app incrustada.
 
 ---
 
@@ -2121,7 +2268,7 @@ Los errores de SQLite llegan con su código (`SqlError`) y los `RAISE` de los tr
 
 **Decisión.** Movimientos se anulan; campos y opciones se desactivan; vistas se ocultan; el historial solo crece (triggers). `seq` se reserva en la misma transacción que el `INSERT` y **la cuenta de un movimiento no se cambia** (la UI ofrece "Mover a otra cuenta" = anular + crear, enlazados en el historial).
 **Por qué.** Es lo que pide la especificación (F-16, F-29, F-53, F-59) y lo que da confianza a un contador. Permitir cambiar de cuenta dejaría huecos en `seq` o exigiría renumerar.
-**Consecuencias.** El único escape es el modo mantenimiento (restaurar todo, borrar un espacio). El historial es honesto contra errores, no contra fraude: quien tenga el archivo puede alterarlo (F-60 queda para después con una cadena de hashes).
+**Consecuencias.** El único escape es el modo mantenimiento (restaurar todo, borrar un espacio). El historial es honesto contra errores; contra quien altere el archivo por fuera, desde la 0.2 hay una cadena de hashes y códigos impresos (3.10), que delatan el cambio pero no lo impiden.
 
 ### ADR-6 · TanStack Query + eventos por tabla; zustand solo para la interfaz
 
@@ -2143,7 +2290,7 @@ Los errores de SQLite llegan con su código (`SqlError`) y los `RAISE` de los tr
 
 ### ADR-9 · OPFS sahpool en worker con candado entre pestañas; nunca un segundo libro
 
-**Decisión.** `opfs-sahpool` funciona sin COOP/COEP (GitHub Pages) pero admite una sola conexión. `navigator.locks.request('cuadra-db')` protege la apertura; la pestaña sin candado muestra "Cuadra está abierta en otra pestaña · Usar aquí" (BroadcastChannel → la otra pestaña hace `pauseVfs()` y suelta el candado). Sin OPFS: `:memory:` hidratado desde IndexedDB y volcado con espera de 500 ms tras cada transacción y en `visibilitychange`. Nunca `kvvfs`.
+**Decisión.** `opfs-sahpool` funciona sin COOP/COEP (GitHub Pages) pero admite una sola conexión. `navigator.locks.request('cuadra-db')` protege la apertura; la pestaña sin candado muestra "Cuadra está abierta en otra pestaña · Usar aquí" (BroadcastChannel → la otra pestaña hace `pauseVfs()` y suelta el candado). Sin OPFS: `:memory:` hidratado desde IndexedDB y volcado con espera de 500 ms tras cada transacción y en `visibilitychange`. Nunca `kvvfs`. Si el libro ya se guardó en OPFS (marca `cuadra.opfs` en localStorage) y no se deja abrir, se reintenta con un worker nuevo y, si sigue sin abrir, sale la pantalla de error: nunca un libro vacío. Si OPFS está vacío y hay un libro en IndexedDB, se copia a OPFS y el de IndexedDB queda como copia automática.
 **Por qué.** Probado en la verificación técnica: una segunda pestaña rompe el access handle y caer a otro almacenamiento crea datos divergentes.
 **Consecuencias.** `navigator.storage.persist()` al arrancar y estado visible en Ajustes.
 

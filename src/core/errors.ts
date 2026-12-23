@@ -78,6 +78,31 @@ export const ERROR_CODES = [
   'debt_not_settled',
   'debt_side_mismatch', // el movimiento no va en el sentido de la deuda (abonar lo que debo es una salida)
   'debt_transaction_linked', // el movimiento ya está en otra deuda
+  // Uso profesional (esquema 4).
+  'contact_exists', // ya hay un contacto con ese nombre o documento: details.contactId
+  'tax_id_invalid', // RNC o cédula con dígito verificador que no cuadra
+  'fiscal_number_invalid', // NCF o e-NCF con forma inválida
+  'fiscal_number_used', // ese comprobante ya está en otro movimiento o factura: details.transactionId | invoiceId
+  'tax_not_applicable', // el impuesto no va en ese sentido o supera el monto
+  'invoice_issued', // un documento emitido no se edita: se anula
+  'invoice_not_issued',
+  'invoice_empty', // sin líneas o sin contacto: details.reason
+  'invoice_has_payments', // tiene abonos: hay que anularlos antes
+  'statement_open', // la cuenta ya tiene una conciliación abierta: details.statementId
+  'statement_done',
+  'statement_unbalanced', // terminar con diferencia: details.differenceMinor
+  'statement_file_invalid', // no se reconoce el extracto: details.reason
+  'movement_reconciled', // el movimiento ya está conciliado: details.statementId
+  'ledger_code_used',
+  'ledger_account_in_use', // tiene asientos o enlaces: no se archiva
+  'ledger_account_locked', // las cuentas de dinero se mueven con movimientos, no con asientos
+  'journal_unbalanced', // debe ≠ haber: details.differenceMinor
+  'budget_invalid',
+  'goal_exceeds_balance', // no se puede apartar más de lo disponible: details.availableMinor
+  'goal_closed',
+  'attachment_too_large', // details.maxBytes
+  'attachment_type', // solo imágenes y PDF
+  'split_mismatch', // las partes no suman el total: details.differenceMinor
   'write_without_history', // se tocó un movimiento sin dejar acción en el historial (red de seguridad)
   'text_too_long', // descripción, notas o etiqueta pasan del máximo: details.reason ('description' | 'notes' | 'label') y details.max
 ] as const;

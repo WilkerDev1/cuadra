@@ -13,8 +13,7 @@ export const feature: FeatureModule = {
     { path: 'ajustes/vistas', scope: 'workspace', titleKey: 'settings.sec.views', lazy: () => import('./routes/Views') },
   ],
   nav: [
-    { id: 'settings', scope: 'workspace', to: 'ajustes', labelKey: 'settings.nav', icon: Settings, placement: 'settings', group: 'config', order: 90 },
-    { id: 'fields', scope: 'workspace', to: 'ajustes/campos', labelKey: 'settings.sec.fields', icon: Tags, placement: 'more', group: 'config', order: 40 },
+    { id: 'settings', destination: 'settings', to: 'ajustes', labelKey: 'settings.nav', icon: Settings, order: 10 },
   ],
   settingsSections: [
     { id: 'space', scope: 'workspace', labelKey: 'settings.sec.space', icon: Building2, to: 'ajustes/espacio', order: 10 },

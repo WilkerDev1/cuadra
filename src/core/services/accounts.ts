@@ -2,6 +2,7 @@
 // sus movimientos activos de todo tipo (I-1). Se archivan, no se borran; el orden es manual.
 import { isIsoDate } from '../dates';
 import { DomainError } from '../errors';
+import { assertOpenDates, closedThrough } from '../integrity/period';
 import { Money } from '../money';
 import type { SqlExecutor } from '../ports';
 import { insertSql, recordValues, selectColumns, toAccount, type AccountRecord } from '../sql/rows';
@@ -120,6 +121,7 @@ export async function insertOpeningTx(
     input.accountId,
   ]);
   if (existing) throw new DomainError('opening_exists', { accountId: input.accountId, transactionId: existing.id });
+  assertOpenDates(await closedThrough(ctx.tx, input.workspaceId), [input.opening.date]);
   await assertWorkspaceCapacity(ctx.tx, input.workspaceId, input.opening.amountMinor);
   const reserved = await ctx.tx.get<{ seq: number }>(
     'UPDATE accounts SET next_seq = next_seq + 1 WHERE id = ? RETURNING next_seq - 1 AS seq',
@@ -236,6 +238,15 @@ export function createAccountsService(deps: CoreDeps): AccountsService {
         { path: 'archived_at', old: current.archived_at, new: archivedAt },
       ]);
       ctx.touch('accounts');
+      if (archived) {
+        // Sus fijos no se pierden, pero dejan de registrarse solos: quedan por confirmar hasta elegir otra cuenta.
+        const using = await ctx.tx.get<{ n: number }>(
+          'SELECT COUNT(*) AS n FROM schedules WHERE workspace_id = ? AND ended_at IS NULL AND (account_id = ? OR to_account_id = ?)',
+          [current.workspace_id, id, id],
+        );
+        const count = Number(using?.n ?? 0);
+        if (count > 0) ctx.warn({ code: 'account_has_schedules', accountId: id, count });
+      }
       return toAccount(next);
     });
   }

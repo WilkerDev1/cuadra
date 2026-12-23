@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AuthService, Cuadra } from '../../core';
 import { createTestCuadra, type TestCuadra } from '../../test/harness';
-import { attachIdleLock, getAuthService } from './auth';
+import { attachIdleLock, ensureRead, getAuthService } from './auth';
 
 let h: TestCuadra | undefined;
 afterEach(async () => {
@@ -49,6 +49,24 @@ describe('sesión local en la interfaz', () => {
     const auth = getAuthService(h.cuadra);
     expect(auth).toBe(h.cuadra.auth);
     expect(await auth.status()).toMatchObject({ enabled: false, locked: false });
+  });
+
+  it('si la primera lectura falla se reintenta: la app no se queda en la pantalla de carga', async () => {
+    vi.useFakeTimers();
+    try {
+      const status = vi.fn().mockRejectedValueOnce(new Error('ocupada')).mockResolvedValue({});
+      const auth = { status } as unknown as AuthService;
+      ensureRead(auth);
+      ensureRead(auth);
+      expect(status).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(status).toHaveBeenCalledTimes(2);
+      ensureRead(auth);
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(status).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('attachIdleLock aplaza con la actividad, comprueba con el temporizador y al volver a la pestaña', () => {

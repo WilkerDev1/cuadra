@@ -4,14 +4,14 @@ import { useParams } from 'react-router';
 import { Money } from '../../core';
 import { useT } from '../../i18n';
 import { getLocale } from '../../i18n/format';
-import { cx } from '../../ui';
+import { cx, SpaceMark } from '../../ui';
 import { htmlAttrs, lightDismissFallback } from '../../ui/lib';
 import { useAuth } from '../data/auth';
 import { useWorkspaces } from '../data/hooks';
 import { useNav, useQuickActions, useSettingsSections } from '../registry/hooks';
+import { useGo } from '../registry/navigation';
 import { useUiStore } from '../state/uiStore';
 import { buildPaletteItems, filterPalette, groupBySection, type PaletteItem, type PaletteRun } from './palette';
-import { useNavigateWithTransition } from './transitions';
 
 /** Paleta de comandos (Ctrl/⌘+K, «/» o el botón Buscar): navegación, acciones de Anotar y espacios. */
 export function CommandPalette() {
@@ -22,12 +22,11 @@ export function CommandPalette() {
 
 function PaletteDialog({ open }: { open: boolean }) {
   const t = useT();
-  const go = useNavigateWithTransition();
+  const go = useGo();
   const { wsId } = useParams();
   const auth = useAuth();
   const quickActions = useQuickActions();
-  const wsNav = useNav('workspace');
-  const rootNav = useNav('root');
+  const nav = useNav();
   const wsSections = useSettingsSections('workspace');
   const rootSections = useSettingsSections('root');
   const workspaces = useWorkspaces();
@@ -47,7 +46,7 @@ function PaletteDialog({ open }: { open: boolean }) {
             t,
             wsId,
             quickActions,
-            nav: [...wsNav, ...rootNav],
+            nav,
             sections: [...wsSections, ...rootSections],
             workspaces: workspaces.data ?? [],
             formatMoney: (minor, currency) => Money.format(minor, { locale: getLocale(), currency }),
@@ -55,7 +54,7 @@ function PaletteDialog({ open }: { open: boolean }) {
             theme,
           })
         : [],
-    [open, t, wsId, quickActions, wsNav, rootNav, wsSections, rootSections, workspaces.data, auth.enabled, theme],
+    [open, t, wsId, quickActions, nav, wsSections, rootSections, workspaces.data, auth.enabled, theme],
   );
   const results = useMemo(() => filterPalette(items, query), [items, query]);
 
@@ -93,7 +92,6 @@ function PaletteDialog({ open }: { open: boolean }) {
     }
   };
 
-  const grouped = query.trim() === '';
   const flat = results;
   const optionId = (item: PaletteItem) => `${listId}-${item.id}`;
   const activeItem = flat[Math.min(active, Math.max(flat.length - 1, 0))];
@@ -110,7 +108,11 @@ function PaletteDialog({ open }: { open: boolean }) {
         onPointerMove={() => setActive(flat.indexOf(item))}
         onClick={() => run(item.run)}
       >
-        {Icon === undefined ? <span className="palette__icon" aria-hidden /> : <Icon aria-hidden className={cx('palette__icon', item.tone !== undefined && `palette__icon--${item.tone}`)} />}
+        {item.space !== undefined ? (
+          <SpaceMark {...item.space} size="1.5rem" />
+        ) : Icon === undefined ? null : (
+          <Icon aria-hidden className={cx('palette__icon', item.tone !== undefined && `palette__icon--${item.tone}`)} />
+        )}
         <span className="palette__label">{item.label}</span>
         {item.hint === undefined ? null : <span className="palette__hint num">{item.hint}</span>}
       </li>
@@ -152,18 +154,16 @@ function PaletteDialog({ open }: { open: boolean }) {
         {flat.length === 0 ? <p className="palette__empty">{t('common.palette.empty', { query: query.trim() })}</p> : null}
         {/* El listbox existe siempre (vacío si no hay resultados): `aria-controls` nunca apunta a nada. */}
         <ul id={listId} role="listbox" aria-label={t('common.palette.title')} hidden={flat.length === 0}>
-          {grouped
-            ? groupBySection(flat).map((g) => (
-                <li key={g.section} role="presentation" className="palette__group">
-                  <p className="palette__heading" aria-hidden>
-                    {t(`common.palette.section.${g.section}`)}
-                  </p>
-                  <ul role="group" aria-label={t(`common.palette.section.${g.section}`)}>
-                    {g.items.map(renderOption)}
-                  </ul>
-                </li>
-              ))
-            : flat.map(renderOption)}
+          {groupBySection(flat).map((g, i) => (
+            <li key={`${g.section}${i}`} role="presentation" className="palette__group">
+              <p className="palette__heading" aria-hidden>
+                {t(`common.palette.section.${g.section}`)}
+              </p>
+              <ul role="group" aria-label={t(`common.palette.section.${g.section}`)}>
+                {g.items.map(renderOption)}
+              </ul>
+            </li>
+          ))}
         </ul>
       </div>
       <p className="visually-hidden" role="status">

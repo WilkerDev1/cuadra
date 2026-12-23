@@ -2,6 +2,7 @@
 // propia moneda. Se archivan y se recuperan; el borrado definitivo (F-03) exige escribir el nombre exacto
 // y corre en modo mantenimiento dentro de una sola transacción.
 import { DomainError } from '../errors';
+import { chainHead } from '../integrity/seal';
 import type { SqlExecutor } from '../ports';
 import { insertSql, recordValues, selectColumns, toWorkspace, type WorkspaceRecord } from '../sql/rows';
 import type { Currency, Id, Mutation, Workspace, WorkspaceSummary } from '../types';
@@ -108,6 +109,26 @@ export function workspaceSnapshot(r: WorkspaceRecord): Record<string, unknown> {
 
 // Orden de borrado: de las hojas a la raíz (inverso de las claves foráneas).
 const PURGE_STATEMENTS: readonly string[] = [
+  'DELETE FROM transaction_groups WHERE transaction_id IN (SELECT id FROM transactions WHERE workspace_id = :ws)',
+  'DELETE FROM attachments WHERE workspace_id = :ws',
+  'DELETE FROM attachment_blobs WHERE :ws IS NOT NULL AND sha256 NOT IN (SELECT sha256 FROM attachments)',
+  'DELETE FROM goal_moves WHERE goal_id IN (SELECT id FROM goals WHERE workspace_id = :ws)',
+  'DELETE FROM goals WHERE workspace_id = :ws',
+  'DELETE FROM budget_lines WHERE workspace_id = :ws',
+  'DELETE FROM journal_lines WHERE entry_id IN (SELECT id FROM journal_entries WHERE workspace_id = :ws)',
+  'DELETE FROM journal_entries WHERE workspace_id = :ws',
+  'DELETE FROM ledger_links WHERE workspace_id = :ws',
+  'DELETE FROM ledger_accounts WHERE workspace_id = :ws',
+  'DELETE FROM statement_items WHERE statement_id IN (SELECT id FROM statements WHERE workspace_id = :ws)',
+  'DELETE FROM statement_lines WHERE statement_id IN (SELECT id FROM statements WHERE workspace_id = :ws)',
+  'DELETE FROM statements WHERE workspace_id = :ws',
+  'DELETE FROM invoice_payments WHERE invoice_id IN (SELECT id FROM invoices WHERE workspace_id = :ws)',
+  'DELETE FROM invoice_lines WHERE invoice_id IN (SELECT id FROM invoices WHERE workspace_id = :ws)',
+  'DELETE FROM invoices WHERE workspace_id = :ws AND quote_id IS NOT NULL',
+  'DELETE FROM invoices WHERE workspace_id = :ws',
+  'DELETE FROM transaction_taxes WHERE transaction_id IN (SELECT id FROM transactions WHERE workspace_id = :ws)',
+  'DELETE FROM taxes WHERE workspace_id = :ws',
+  'DELETE FROM contacts WHERE workspace_id = :ws',
   'DELETE FROM verification_codes WHERE workspace_id = :ws',
   'DELETE FROM signal_reviews WHERE workspace_id = :ws',
   'DELETE FROM cash_counts WHERE workspace_id = :ws',
@@ -309,6 +330,7 @@ export function createWorkspacesService(deps: CoreDeps): WorkspacesService {
                   (SELECT COUNT(*) FROM transactions WHERE workspace_id = :ws) AS transactions`,
           { ws: id },
         );
+        const head = await chainHead(ctx.tx, id);
         const now = ctx.clock.now().toISOString();
         await ctx.tx.run('INSERT INTO settings (scope_id, key, value, updated_at) VALUES (?, ?, ?, ?)', [
           '',
@@ -331,7 +353,14 @@ export function createWorkspacesService(deps: CoreDeps): WorkspacesService {
           accountId: null,
           batchId: null,
           message: 'audit.workspace.purge',
-          params: { name: current.name, accounts: counts?.accounts ?? 0, transactions: counts?.transactions ?? 0 },
+          params: {
+            name: current.name,
+            accounts: counts?.accounts ?? 0,
+            transactions: counts?.transactions ?? 0,
+            // Con qué acababa el libro: un respaldo suyo se puede cotejar después de borrarlo.
+            chainPos: head?.pos ?? 0,
+            chainHash: head?.hash ?? null,
+          },
           changes: [{ entityId: id, path: '*', old: workspaceSnapshot(current) }],
         });
         ctx.touch(

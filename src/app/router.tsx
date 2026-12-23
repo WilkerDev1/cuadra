@@ -1,4 +1,5 @@
 import { createHashRouter, Navigate, useParams, type RouteObject } from 'react-router';
+import { useAuth } from './data/auth';
 import { features as collected } from './registry/collect';
 import type { FeatureModule, FeatureRoute } from './registry/types';
 import { AppShell } from './shell/AppShell';
@@ -7,12 +8,14 @@ import { MorePage } from './shell/MorePage';
 import { NotFound } from './shell/NotFound';
 import { RootShell } from './shell/RootShell';
 import { WorkspaceStatus } from './shell/WorkspaceStatus';
+import { SHARE_PATH } from './state/sharedText';
 import { useUiStore } from './state/uiStore';
 
 export interface RouteHandle {
   presentation: 'page' | 'sheet';
   titleKey?: string;
   sheetHeight?: 'half' | 'tall' | 'full';
+  fab?: false;
 }
 
 function toRoute(route: FeatureRoute): RouteObject {
@@ -20,6 +23,7 @@ function toRoute(route: FeatureRoute): RouteObject {
     presentation: route.presentation ?? 'page',
     ...(route.titleKey === undefined ? {} : { titleKey: route.titleKey }),
     ...(route.sheetHeight === undefined ? {} : { sheetHeight: route.sheetHeight }),
+    ...(route.fab === undefined ? {} : { fab: route.fab }),
   };
   const lazy = async () => ({ Component: (await route.lazy()).Component });
   if (route.path === '') return { index: true, lazy, handle };
@@ -38,6 +42,17 @@ function ShortcutRedirect() {
   const last = useUiStore((s) => s.lastWorkspaceId);
   if (last === null) return <Navigate to="/" replace />;
   return <Navigate to={`/e/${last}/nuevo?tipo=${encodeURIComponent(tipo ?? 'entrada')}`} replace />;
+}
+
+/**
+ * Texto compartido desde otra app: con contraseña espera al desbloqueo y luego abre «Nuevo», que lo recoge. Sin ningún
+ * espacio todavía, va a la bienvenida y el texto sigue esperando.
+ */
+function SharedRedirect() {
+  const last = useUiStore((s) => s.lastWorkspaceId);
+  const { mustLock } = useAuth();
+  if (mustLock) return <LoadingScreen />;
+  return <Navigate to={last === null ? '/' : `/e/${last}/nuevo`} replace />;
 }
 
 export function buildRoutes(features: readonly FeatureModule[]): RouteObject[] {
@@ -64,6 +79,7 @@ export function buildRoutes(features: readonly FeatureModule[]): RouteObject[] {
           children: [...(claimsRoot ? [] : [{ index: true, element: <RootRedirect /> } satisfies RouteObject]), ...rootRoutes],
         },
         { path: 'atajo/:tipo', element: <ShortcutRedirect /> },
+        { path: SHARE_PATH.slice(1), element: <SharedRedirect /> },
         { path: 'e/:wsId', element: <AppShell />, children: workspaceChildren },
         { path: '*', element: <NotFound /> },
       ],

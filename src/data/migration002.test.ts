@@ -203,6 +203,40 @@ describe('garantías nuevas del esquema', () => {
     expect(await pending()).toEqual([]);
   });
 
+  it('lo pendiente de sellar recuerda cómo estaba el movimiento antes del primer cambio', async () => {
+    type Image = { t: { amount_minor: number; notes: string }; v: Array<{ field_id: string; value_text: string | null; value_number: string | null }> };
+    const before = async (id: string) => {
+      const row = await db.get<{ before: string | null }>('SELECT before FROM sys_unsealed WHERE transaction_id = ?', [id]);
+      return row!.before === null ? null : (JSON.parse(row!.before) as Image);
+    };
+    await db.run("UPDATE transactions SET amount_minor = 900 WHERE id = 't1'");
+    await db.run("UPDATE transactions SET notes = 'después' WHERE id = 't1'");
+    await db.run("DELETE FROM transaction_field_values WHERE transaction_id = 't1'");
+    const image = (await before('t1'))!;
+    expect(image.t).toMatchObject({ amount_minor: 1500, notes: '' });
+    expect(image.v.map((v) => v.field_id)).toEqual(['f1']);
+
+    await db.run('DELETE FROM sys_unsealed');
+    await db.run("DELETE FROM transaction_field_values WHERE transaction_id = 't1' AND field_id = 'f1'");
+    await db.run("INSERT INTO transaction_field_values (transaction_id, field_id, value_text) VALUES ('t1', 'f2', 'uno')");
+    await db.run('DELETE FROM sys_unsealed');
+    await db.run("UPDATE transaction_field_values SET value_text = 'dos' WHERE transaction_id = 't1' AND field_id = 'f2'");
+    expect((await before('t1'))!.v).toMatchObject([{ field_id: 'f2', value_text: 'uno' }]);
+
+    await db.transaction((tx) => addTx(tx, 't2', '2026-02-01'));
+    await db.run("UPDATE transactions SET notes = 'x' WHERE id = 't2'");
+    expect(await before('t2')).toBeNull(); // nuevo en esta misma transacción: no hay un antes
+  });
+
+  it('la imagen de un movimiento conserva todas las cifras de un número', async () => {
+    await db.run("INSERT INTO fields (id, workspace_id, key, label, type, created_at, updated_at) VALUES ('f3', 'w1', 'km', 'Km', 'number', ?, ?)", [T, T]);
+    const value = 0.1 + 0.2;
+    await db.run("INSERT INTO transaction_field_values (transaction_id, field_id, value_number) VALUES ('t1', 'f3', ?)", [value]);
+    const row = await db.get<{ image: string }>("SELECT image FROM sys_movement_image WHERE transaction_id = 't1'");
+    const { v } = JSON.parse(row!.image) as { v: Array<{ field_id: string; value_number: string | null }> };
+    expect(Number(v.find((x) => x.field_id === 'f3')!.value_number)).toBe(value);
+  });
+
   it('cadena, sellos, arqueos y códigos solo crecen', async () => {
     const hash = 'a'.repeat(64);
     await db.run("INSERT INTO audit_chain (action_id, scope, pos, prev_hash, hash) VALUES ('h1', 'w1', 1, '', ?)", [hash]);

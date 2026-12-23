@@ -243,6 +243,7 @@ export type DebtRecord = {
   settled_as: string | null;
   created_at: string;
   updated_at: string;
+  contact_option_id: string | null;
 };
 
 export type DebtEntryRecord = {
@@ -255,6 +256,7 @@ export type DebtEntryRecord = {
   transaction_id: string | null;
   voided_at: string | null;
   created_at: string;
+  category_option_id: string | null;
 };
 
 export type AuditChainRecord = { action_id: string; scope: string; pos: number; prev_hash: string; hash: string };
@@ -296,6 +298,223 @@ export type VerificationCodeRecord = {
   content: string;
   chain_pos: number;
   chain_hash: string;
+  created_at: string;
+};
+
+// ── Contabilidad (esquema 4) ──
+
+export type ContactRecord = {
+  option_id: string;
+  workspace_id: string;
+  kind: string;
+  legal_name: string;
+  tax_id_kind: string | null;
+  tax_id: string | null;
+  phone: string;
+  email: string;
+  address: string;
+  notes: string;
+  credit_days: number | null;
+  credit_limit_minor: number | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type TaxRecord = {
+  id: string;
+  workspace_id: string;
+  key: string | null;
+  name: string;
+  kind: string;
+  rate_bp: number;
+  applies_to: string;
+  sort_order: number;
+  deactivated_at: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type TransactionTaxRecord = {
+  transaction_id: string;
+  tax_id: string;
+  base_minor: number;
+  amount_minor: number;
+};
+
+export type InvoiceRecord = {
+  id: string;
+  workspace_id: string;
+  kind: string;
+  number: number | null;
+  status: string;
+  contact_option_id: string | null;
+  issue_date: string;
+  due_date: string | null;
+  fiscal_number: string | null;
+  category_option_id: string | null;
+  notes: string;
+  subtotal_minor: number;
+  discount_minor: number;
+  tax_minor: number;
+  total_minor: number;
+  quote_id: string | null;
+  debt_entry_id: string | null;
+  issued_at: string | null;
+  voided_at: string | null;
+  void_reason: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type InvoiceLineRecord = {
+  invoice_id: string;
+  ord: number;
+  description: string;
+  quantity_milli: number;
+  unit_price_minor: number;
+  discount_minor: number;
+  tax_id: string | null;
+  tax_minor: number;
+  total_minor: number;
+};
+
+export type InvoicePaymentRecord = {
+  invoice_id: string;
+  debt_entry_id: string;
+  amount_minor: number;
+  created_at: string;
+};
+
+export type StatementRecord = {
+  id: string;
+  workspace_id: string;
+  account_id: string;
+  source: string;
+  file_name: string | null;
+  from_date: string | null;
+  through_date: string;
+  opening_minor: number | null;
+  closing_minor: number;
+  status: string;
+  done_at: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type StatementLineRowRecord = {
+  id: string;
+  statement_id: string;
+  ord: number;
+  date: string;
+  description: string;
+  reference: string;
+  amount_minor: number;
+  ignored_at: string | null;
+};
+
+export type StatementItemRecord = {
+  transaction_id: string;
+  statement_id: string;
+  line_id: string | null;
+  created_at: string;
+};
+
+export type LedgerAccountRecord = {
+  id: string;
+  workspace_id: string;
+  code: string;
+  name: string;
+  class: string;
+  system_key: string | null;
+  archived_at: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type LedgerLinkRecord = {
+  workspace_id: string;
+  source: string;
+  source_id: string;
+  ledger_account_id: string;
+};
+
+export type JournalEntryRecord = {
+  id: string;
+  workspace_id: string;
+  number: number;
+  date: string;
+  memo: string;
+  total_minor: number;
+  voided_at: string | null;
+  void_reason: string | null;
+  created_at: string;
+};
+
+export type JournalLineRecord = {
+  entry_id: string;
+  ord: number;
+  ledger_account_id: string;
+  debit_minor: number;
+  credit_minor: number;
+  note: string;
+};
+
+export type BudgetLineRecord = {
+  id: string;
+  workspace_id: string;
+  option_id: string;
+  direction: string;
+  from_month: string;
+  amount_minor: number;
+  created_at: string;
+  updated_at: string;
+};
+
+export type GoalRecord = {
+  id: string;
+  workspace_id: string;
+  account_id: string;
+  name: string;
+  color: string | null;
+  target_minor: number | null;
+  target_date: string | null;
+  sort_order: number;
+  closed_at: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type GoalMoveRecord = {
+  id: string;
+  goal_id: string;
+  amount_minor: number;
+  date: string;
+  note: string;
+  created_at: string;
+};
+
+export type AttachmentBlobRecord = {
+  sha256: string;
+  bytes: Uint8Array;
+};
+
+export type AttachmentRecord = {
+  id: string;
+  workspace_id: string;
+  transaction_id: string;
+  sha256: string;
+  name: string;
+  mime: string;
+  size: number;
+  width: number | null;
+  height: number | null;
+  removed_at: string | null;
+  created_at: string;
+};
+
+export type TransactionGroupRecord = {
+  transaction_id: string;
+  group_id: string;
   created_at: string;
 };
 
@@ -352,9 +571,11 @@ export const COLUMNS = {
   schedule_occurrences: ['schedule_id', 'due_date', 'status', 'transaction_id', 'resolved_at'],
   debts: [
     'id', 'workspace_id', 'side', 'name', 'notes', 'due_date', 'settled_at', 'settled_as', 'created_at', 'updated_at',
+    'contact_option_id',
   ],
   debt_entries: [
     'id', 'debt_id', 'kind', 'amount_minor', 'date', 'note', 'transaction_id', 'voided_at', 'created_at',
+    'category_option_id',
   ],
   audit_chain: ['action_id', 'scope', 'pos', 'prev_hash', 'hash'],
   audit_seals: ['transaction_id', 'action_id', 'hash'],
@@ -369,6 +590,54 @@ export const COLUMNS = {
   verification_codes: [
     'id', 'workspace_id', 'code', 'kind', 'subject_id', 'title', 'content', 'chain_pos', 'chain_hash', 'created_at',
   ],
+  contacts: [
+    'option_id', 'workspace_id', 'kind', 'legal_name', 'tax_id_kind', 'tax_id', 'phone', 'email', 'address',
+    'notes', 'credit_days', 'credit_limit_minor', 'created_at', 'updated_at',
+  ],
+  taxes: [
+    'id', 'workspace_id', 'key', 'name', 'kind', 'rate_bp', 'applies_to', 'sort_order', 'deactivated_at',
+    'created_at', 'updated_at',
+  ],
+  transaction_taxes: ['transaction_id', 'tax_id', 'base_minor', 'amount_minor'],
+  invoices: [
+    'id', 'workspace_id', 'kind', 'number', 'status', 'contact_option_id', 'issue_date', 'due_date',
+    'fiscal_number', 'category_option_id', 'notes', 'subtotal_minor', 'discount_minor', 'tax_minor',
+    'total_minor', 'quote_id', 'debt_entry_id', 'issued_at', 'voided_at', 'void_reason', 'created_at',
+    'updated_at',
+  ],
+  invoice_lines: [
+    'invoice_id', 'ord', 'description', 'quantity_milli', 'unit_price_minor', 'discount_minor', 'tax_id',
+    'tax_minor', 'total_minor',
+  ],
+  invoice_payments: ['invoice_id', 'debt_entry_id', 'amount_minor', 'created_at'],
+  statements: [
+    'id', 'workspace_id', 'account_id', 'source', 'file_name', 'from_date', 'through_date', 'opening_minor',
+    'closing_minor', 'status', 'done_at', 'created_at', 'updated_at',
+  ],
+  statement_lines: ['id', 'statement_id', 'ord', 'date', 'description', 'reference', 'amount_minor', 'ignored_at'],
+  statement_items: ['transaction_id', 'statement_id', 'line_id', 'created_at'],
+  ledger_accounts: [
+    'id', 'workspace_id', 'code', 'name', 'class', 'system_key', 'archived_at', 'created_at', 'updated_at',
+  ],
+  ledger_links: ['workspace_id', 'source', 'source_id', 'ledger_account_id'],
+  journal_entries: [
+    'id', 'workspace_id', 'number', 'date', 'memo', 'total_minor', 'voided_at', 'void_reason', 'created_at',
+  ],
+  journal_lines: ['entry_id', 'ord', 'ledger_account_id', 'debit_minor', 'credit_minor', 'note'],
+  budget_lines: [
+    'id', 'workspace_id', 'option_id', 'direction', 'from_month', 'amount_minor', 'created_at', 'updated_at',
+  ],
+  goals: [
+    'id', 'workspace_id', 'account_id', 'name', 'color', 'target_minor', 'target_date', 'sort_order',
+    'closed_at', 'created_at', 'updated_at',
+  ],
+  goal_moves: ['id', 'goal_id', 'amount_minor', 'date', 'note', 'created_at'],
+  attachment_blobs: ['sha256', 'bytes'],
+  attachments: [
+    'id', 'workspace_id', 'transaction_id', 'sha256', 'name', 'mime', 'size', 'width', 'height', 'removed_at',
+    'created_at',
+  ],
+  transaction_groups: ['transaction_id', 'group_id', 'created_at'],
 } as const;
 
 /** "t.id, t.workspace_id, …" para SELECT con alias. */

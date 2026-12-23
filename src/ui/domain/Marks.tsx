@@ -18,10 +18,10 @@ import { useT } from '../../i18n';
 import { cx, vibrate } from '../lib';
 import { AmountText } from './AmountText';
 
-// ── Sello de cuadre / ANULADO (§11.1, §11.5) ───────────────────────────────────────────
+// ── Sello de cuadre y de anulado ───────────────────────────────────────────
 
 export interface StampProps {
-  /** `cuadra` cuadrado de cuatro trazos con relleno lima; `anulado` recuadro rotado en --void. */
+  /** `cuadra` cuadrado de cuatro trazos con relleno lima; `anulado` recuadro girado. */
   variant?: 'cuadra' | 'anulado';
   /** Dibuja el sello (lado a lado y luego el relleno) y vibra. Sin animación con movimiento reducido. */
   animate?: boolean;
@@ -62,7 +62,7 @@ export function Stamp({ variant = 'cuadra', animate = false, size = '3rem', labe
   );
 }
 
-// ── Doble raya (§5.6, §11.3) ────────────────────────────────────────────────────────────
+// ── Doble raya ────────────────────────────────────────────────────────────
 
 export interface DoubleRuleProps {
   /** `single` subtotal, `double` total. */
@@ -120,18 +120,18 @@ export const KIND_ICON: Record<TxKind, LucideIcon> = {
   opening: Scale,
 };
 export const KIND_TONE: Record<TxKind, string> = {
-  income: 'var(--in)',
-  expense: 'var(--out)',
-  transfer: 'var(--xfer)',
-  opening: 'var(--ink-2)',
+  income: 'var(--c-in)',
+  expense: 'var(--c-out)',
+  transfer: 'var(--c-transfer)',
+  opening: 'var(--c-on-surface-variant)',
 };
 
 export interface KindBadgeProps {
   kind: TxKind;
   /** Solo icono (con nombre accesible). */
   iconOnly?: boolean;
-  /** Variante grande con ancho expresivo (la palabra del tipo en Nuevo movimiento). */
-  size?: 'sm' | 'lg';
+  /** `sm` en línea, `lg` la palabra grande de Nuevo movimiento, `mark` ficha con forma propia para el inicio de una fila. */
+  size?: 'sm' | 'lg' | 'mark';
   className?: string;
 }
 

@@ -148,7 +148,9 @@ export type Warning =
   | { code: 'field_inactive'; fieldId: Id }
   | { code: 'field_missing'; fieldKeyOrId: string }
   | { code: 'option_inactive'; fieldId: Id; optionId: Id }
-  | { code: 'option_missing'; fieldId: Id; optionId: Id };
+  | { code: 'option_missing'; fieldId: Id; optionId: Id }
+  | { code: 'debt_overpaid'; debtId: Id; balanceMinor: Minor } // se abonó más de lo que quedaba (saldo negativo)
+  | { code: 'account_has_schedules'; accountId: Id; count: number }; // se archivó una cuenta que usan fijos en marcha
 
 /** Resultado de toda mutación: lo creado/cambiado + avisos que no bloquearon. */
 export interface Mutation<T> {
@@ -265,6 +267,13 @@ export type AuditAction =
   | 'reopen'
   | 'count' // arqueo
   | 'review' // señal revisada
+  | 'issue' // factura o cotización emitida
+  | 'reconcile' // conciliación terminada
+  | 'journal' // asiento de ajuste
+  | 'budget'
+  | 'reserve' // dinero apartado o devuelto
+  | 'attach'
+  | 'detach'
   | 'seal'; // la cadena del historial empezó a cubrir datos anteriores a ella
 
 export interface AuditEntry {
@@ -408,6 +417,8 @@ export interface Debt {
   id: Id;
   workspaceId: Id;
   side: DebtSide;
+  /** Con quién, si es un contacto. */
+  contactId: Id | null;
   name: string;
   notes: string;
   dueDate: IsoDate | null;
@@ -433,6 +444,8 @@ export interface DebtEntry {
   amountMinor: Minor;
   date: IsoDate;
   note: string;
+  /** De qué fue un cargo sin movimiento. */
+  categoryOptionId: Id | null;
   transactionId: Id | null;
   /** Anulada a mano, o su movimiento está anulado: no cuenta. */
   voided: boolean;
@@ -468,7 +481,9 @@ export type IntegrityProblem =
   | { code: 'action_unchained'; actionId: Id }
   | { code: 'movement_changed'; transactionId: Id; accountId: Id; seq: number } // no coincide con su último sello
   | { code: 'movement_unsealed'; transactionId: Id; accountId: Id; seq: number }
+  | { code: 'movement_missing'; transactionId: Id } // tiene sello y ya no está en el libro
   | { code: 'seq_gap'; accountId: Id; seq: number } // falta un número de la cuenta
+  | { code: 'count_changed'; cashCountId: Id } // un arqueo ya no dice lo que se anotó, o falta
   | { code: 'closing_drift'; closingId: Id; throughDate: IsoDate } // lo cerrado ya no suma lo que sumaba
   | { code: 'code_orphan'; verificationCode: string }; // un código emitido apunta a un punto de la cadena que ya no es ese
 
@@ -496,11 +511,16 @@ export interface AccountSnapshot {
 export interface PeriodClosing {
   id: Id;
   workspaceId: Id;
+  /** Primer día que cierra: el siguiente al cierre anterior. null: desde el principio del libro. */
+  fromDate: IsoDate | null;
   throughDate: IsoDate;
   note: string;
+  /** Saldos al final de throughDate. */
   accounts: AccountSnapshot[];
+  /** Totales de fromDate a throughDate. */
   totals: Totals;
-  code: string; // código de verificación del cierre
+  /** Código de verificación, sin guiones (formatCode). null: el cierre vino con un espacio importado. */
+  code: string | null;
   closedAt: Timestamp;
   reopenedAt: Timestamp | null;
   reopenReason: string | null;
@@ -534,6 +554,7 @@ export interface Signal {
   rule: SignalRule;
   /** high: conviene mirarlo hoy. */
   weight: 'high' | 'normal';
+  /** Fecha del movimiento o del arqueo. El día en que pasó lo que se señala va en facts.on. */
   date: IsoDate;
   transactionId: Id | null;
   cashCountId: Id | null;
@@ -544,12 +565,185 @@ export interface Signal {
 }
 
 export interface VerificationResult {
-  /** unknown: ese código no salió de este libro. */
+  /** unknown: ese código no salió de este libro. changed: el libro ya no da lo que se imprimió. */
   status: 'match' | 'changed' | 'unknown';
+  workspaceId: Id | null;
   kind: 'report' | 'closing' | null;
   title: string | null;
   createdAt: Timestamp | null;
+  /** false: el historial de cuando se imprimió ya no está o se reescribió, aunque las cifras coincidan. */
+  historyIntact: boolean | null;
   /** Totales que se imprimieron y los que da hoy la misma receta. */
   printed: Totals | null;
   current: Totals | null;
+  /** Lo mismo con el saldo final. Puede ser lo único que cambió: un movimiento anterior al periodo. */
+  printedBalanceMinor: Minor | null;
+  currentBalanceMinor: Minor | null;
+}
+
+// ── Uso profesional (esquema 4). docs/PLAN-0.2.md §9 ─────────────────────────────────
+// Entidades tal como se guardan. Cada servicio exporta además los tipos de sus resultados.
+
+export type ContactKind = 'customer' | 'supplier' | 'both' | 'other';
+export type TaxIdKind = 'rnc' | 'cedula' | 'passport' | 'other';
+/** Un contacto es una opción del campo con papel 'contact'; `id` es el de la opción. */
+export interface Contact {
+  id: Id;
+  workspaceId: Id;
+  name: string;
+  active: boolean;
+  kind: ContactKind;
+  legalName: string;
+  taxId: { kind: TaxIdKind; value: string } | null;
+  phone: string;
+  email: string;
+  address: string;
+  notes: string;
+  creditDays: number | null;
+  creditLimitMinor: Minor | null;
+}
+
+/** vat: va dentro del total (ITBIS). withholding: se retiene de lo que se cobra o se paga. */
+export type TaxKind = 'vat' | 'withholding';
+export interface Tax {
+  id: Id;
+  workspaceId: Id;
+  key: string | null;
+  name: string;
+  kind: TaxKind;
+  /** Puntos básicos: 18 % = 1800. */
+  rateBp: number;
+  appliesTo: AppliesTo;
+  sortOrder: number;
+  active: boolean;
+}
+export interface TaxAmount {
+  taxId: Id;
+  baseMinor: Minor;
+  amountMinor: Minor;
+}
+
+export type InvoiceKind = 'quote' | 'invoice';
+export interface InvoiceLine {
+  description: string;
+  /** Milésimas: 1.5 = 1500. */
+  quantityMilli: number;
+  unitPriceMinor: Minor;
+  discountMinor: Minor;
+  taxId: Id | null;
+  taxMinor: Minor;
+  /** Lo que cobra la línea, con descuento e impuesto. */
+  totalMinor: Minor;
+}
+export interface Invoice {
+  id: Id;
+  workspaceId: Id;
+  kind: InvoiceKind;
+  number: number | null;
+  status: 'draft' | 'issued' | 'voided';
+  contactId: Id | null;
+  issueDate: IsoDate;
+  dueDate: IsoDate | null;
+  fiscalNumber: string | null;
+  categoryOptionId: Id | null;
+  notes: string;
+  lines: InvoiceLine[];
+  subtotalMinor: Minor;
+  discountMinor: Minor;
+  taxMinor: Minor;
+  totalMinor: Minor;
+  quoteId: Id | null;
+  debtEntryId: Id | null;
+  issuedAt: Timestamp | null;
+  voidedAt: Timestamp | null;
+  voidReason: string | null;
+  createdAt: Timestamp;
+  updatedAt: Timestamp;
+}
+
+/** Extracto del banco que se está comparando con una cuenta. */
+export interface BankStatement {
+  id: Id;
+  workspaceId: Id;
+  accountId: Id;
+  source: 'manual' | 'file' | 'text';
+  fileName: string | null;
+  fromDate: IsoDate | null;
+  throughDate: IsoDate;
+  openingMinor: Minor | null;
+  closingMinor: Minor;
+  status: 'open' | 'done' | 'discarded';
+  doneAt: Timestamp | null;
+  createdAt: Timestamp;
+}
+export interface BankStatementLine {
+  id: Id;
+  statementId: Id;
+  ord: number;
+  date: IsoDate;
+  description: string;
+  reference: string;
+  /** Con signo: + entra, − sale. */
+  amountMinor: Minor;
+  ignored: boolean;
+  transactionIds: Id[];
+}
+
+export type LedgerClass = 'asset' | 'liability' | 'equity' | 'income' | 'cost' | 'expense';
+export interface LedgerAccount {
+  id: Id;
+  workspaceId: Id;
+  code: string;
+  name: string;
+  class: LedgerClass;
+  systemKey: string | null;
+  archivedAt: Timestamp | null;
+}
+export interface JournalEntry {
+  id: Id;
+  workspaceId: Id;
+  number: number;
+  date: IsoDate;
+  memo: string;
+  totalMinor: Minor;
+  lines: Array<{ ledgerAccountId: Id; debitMinor: Minor; creditMinor: Minor; note: string }>;
+  voidedAt: Timestamp | null;
+  voidReason: string | null;
+  createdAt: Timestamp;
+}
+
+export interface BudgetLine {
+  id: Id;
+  workspaceId: Id;
+  optionId: Id;
+  direction: Direction;
+  /** 'YYYY-MM'. Vale desde ese mes hasta que otra línea lo cambie. */
+  fromMonth: string;
+  amountMinor: Minor;
+}
+
+/** Dinero apartado dentro de una cuenta: sigue ahí, pero deja de estar disponible. */
+export interface Goal {
+  id: Id;
+  workspaceId: Id;
+  accountId: Id;
+  name: string;
+  color: string | null;
+  targetMinor: Minor | null;
+  targetDate: IsoDate | null;
+  sortOrder: number;
+  closedAt: Timestamp | null;
+  savedMinor: Minor;
+}
+
+export interface Attachment {
+  id: Id;
+  transactionId: Id;
+  sha256: string;
+  name: string;
+  mime: 'image/webp' | 'image/jpeg' | 'image/png' | 'application/pdf';
+  size: number;
+  width: number | null;
+  height: number | null;
+  createdAt: Timestamp;
 }

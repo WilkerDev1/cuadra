@@ -13,7 +13,7 @@ import {
 const icon = (() => null) as unknown as NavEntry['icon'];
 const quick = (id: string, shortcut: string): QuickAction => ({ id, labelKey: id, icon, tone: 'in', to: id, order: 1, shortcut });
 const nav = (id: string, goKey: string): NavEntry => ({
-  id, scope: 'workspace', to: id, labelKey: id, icon, placement: 'primary', order: 1, goKey,
+  id, destination: 'movements', to: id, labelKey: id, icon, order: 1, goKey,
 });
 const ctx: ShortcutContext = {
   quickActions: [quick('in', 'e'), quick('out', 's'), quick('xfer', 't')],

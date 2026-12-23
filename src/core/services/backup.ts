@@ -10,12 +10,15 @@
 // - Importar un espacio (F-88): entra como espacio NUEVO con todos sus ids reasignados (también los que
 //   viven dentro de JSON: recetas, parámetros del historial, ajustes) y conservando seq.
 // - Versiones: un respaldo de un esquema anterior se lleva al actual en memoria (backup-upgrades/).
-import { decryptText, encryptText, isEncryptedEnvelope, type CryptoOptions } from '../crypto';
+import { base64ToBytes, bytesToBase64, decryptText, encryptText, isEncryptedEnvelope, type CryptoOptions } from '../crypto';
 import { DomainError, isDomainError, type ErrorCode } from '../errors';
 import { MAX_MINOR } from '../money';
 import { TABLE_NAMES } from '../events';
-import type { SqlExecutor, SqlValue } from '../ports';
+import { ensureSealed } from '../integrity/start';
+import { verifyTables } from '../integrity/verify';
+import { ROWS_PER_TRIP, runManyInTrips, type SqlExecutor, type SqlValue } from '../ports';
 import { COLUMNS, toWorkspace, type WorkspaceRecord } from '../sql/rows';
+import { sha256Hex } from '../sha256';
 import { normalizeSearch } from '../text';
 import type { Id, Mutation, Timestamp, Workspace } from '../types';
 import { mutate, readTx, type CoreDeps } from '../uow';
@@ -43,7 +46,26 @@ export type BackupTable =
   | 'period_closings'
   | 'cash_counts'
   | 'signal_reviews'
-  | 'verification_codes';
+  | 'verification_codes'
+  | 'contacts'
+  | 'taxes'
+  | 'transaction_taxes'
+  | 'invoices'
+  | 'invoice_lines'
+  | 'invoice_payments'
+  | 'statements'
+  | 'statement_lines'
+  | 'statement_items'
+  | 'ledger_accounts'
+  | 'ledger_links'
+  | 'journal_entries'
+  | 'journal_lines'
+  | 'budget_lines'
+  | 'goals'
+  | 'goal_moves'
+  | 'attachment_blobs'
+  | 'attachments'
+  | 'transaction_groups';
 
 /**
  * Tablas respaldadas en orden de claves foráneas (se insertan así y se borran al revés). Las nuevas van AL
@@ -73,6 +95,26 @@ export const BACKUP_TABLES: readonly BackupTable[] = [
   'cash_counts',
   'signal_reviews',
   'verification_codes',
+  // esquema 4
+  'contacts',
+  'taxes',
+  'transaction_taxes',
+  'invoices',
+  'invoice_lines',
+  'invoice_payments',
+  'statements',
+  'statement_lines',
+  'statement_items',
+  'ledger_accounts',
+  'ledger_links',
+  'journal_entries',
+  'journal_lines',
+  'budget_lines',
+  'goals',
+  'goal_moves',
+  'attachment_blobs',
+  'attachments',
+  'transaction_groups',
 ];
 
 /** Esquema en que apareció cada tabla que no estaba en el 1. */
@@ -88,6 +130,25 @@ const TABLE_SINCE: Partial<Record<BackupTable, number>> = {
   cash_counts: 2,
   signal_reviews: 2,
   verification_codes: 2,
+  contacts: 4,
+  taxes: 4,
+  transaction_taxes: 4,
+  invoices: 4,
+  invoice_lines: 4,
+  invoice_payments: 4,
+  statements: 4,
+  statement_lines: 4,
+  statement_items: 4,
+  ledger_accounts: 4,
+  ledger_links: 4,
+  journal_entries: 4,
+  journal_lines: 4,
+  budget_lines: 4,
+  goals: 4,
+  goal_moves: 4,
+  attachment_blobs: 4,
+  attachments: 4,
+  transaction_groups: 4,
 };
 
 /** Tablas que tiene un respaldo de esa versión de esquema. */
@@ -263,7 +324,7 @@ function validateShape(raw: unknown, info: PartialInfo): BackupFile {
     const t = tables[table];
     if (!isRecord(t) || !Array.isArray(t['columns']) || !Array.isArray(t['rows'])) throw invalid('table_shape', { table });
     const columns = t['columns'] as unknown[];
-    if (columns.length === 0 || !columns.every((c) => typeof c === 'string' && /^[a-z_]+$/.test(c))) {
+    if (columns.length === 0 || !columns.every((c) => typeof c === 'string' && /^[a-z][a-z0-9_]*$/.test(c))) {
       throw invalid('columns', { table });
     }
     if (new Set(columns).size !== columns.length) throw invalid('columns', { table });
@@ -305,6 +366,25 @@ const ORDER_BY: Record<BackupTable, string> = {
   cash_counts: 'id',
   signal_reviews: 'id',
   verification_codes: 'id',
+  contacts: 'option_id',
+  taxes: 'id',
+  transaction_taxes: 'transaction_id, tax_id',
+  invoices: 'id',
+  invoice_lines: 'invoice_id, ord',
+  invoice_payments: 'invoice_id, debt_entry_id',
+  statements: 'id',
+  statement_lines: 'id',
+  statement_items: 'transaction_id',
+  ledger_accounts: 'id',
+  ledger_links: 'workspace_id, source, source_id',
+  journal_entries: 'id',
+  journal_lines: 'entry_id, ord',
+  budget_lines: 'id',
+  goals: 'id',
+  goal_moves: 'id',
+  attachment_blobs: 'sha256',
+  attachments: 'id',
+  transaction_groups: 'transaction_id',
 };
 
 function scopeFilter(table: BackupTable, scope: BackupScope): { where: string; params: SqlValue[] } {
@@ -330,6 +410,21 @@ function scopeFilter(table: BackupTable, scope: BackupScope): { where: string; p
       return { where: 'WHERE schedule_id IN (SELECT id FROM schedules WHERE workspace_id = ?)', params: [ws] };
     case 'audit_chain':
       return { where: 'WHERE scope = ?', params: [ws] };
+    case 'transaction_taxes':
+    case 'transaction_groups':
+      return { where: 'WHERE transaction_id IN (SELECT id FROM transactions WHERE workspace_id = ?)', params: [ws] };
+    case 'invoice_lines':
+    case 'invoice_payments':
+      return { where: 'WHERE invoice_id IN (SELECT id FROM invoices WHERE workspace_id = ?)', params: [ws] };
+    case 'statement_lines':
+    case 'statement_items':
+      return { where: 'WHERE statement_id IN (SELECT id FROM statements WHERE workspace_id = ?)', params: [ws] };
+    case 'journal_lines':
+      return { where: 'WHERE entry_id IN (SELECT id FROM journal_entries WHERE workspace_id = ?)', params: [ws] };
+    case 'goal_moves':
+      return { where: 'WHERE goal_id IN (SELECT id FROM goals WHERE workspace_id = ?)', params: [ws] };
+    case 'attachment_blobs':
+      return { where: 'WHERE sha256 IN (SELECT sha256 FROM attachments WHERE workspace_id = ?)', params: [ws] };
     case 'audit_seals':
       return { where: 'WHERE action_id IN (SELECT id FROM audit_log WHERE workspace_id = ?)', params: [ws] };
     default:
@@ -348,8 +443,7 @@ async function readTables(tx: SqlExecutor, scope: BackupScope): Promise<BackupFi
       rows: rows.map((r) =>
         columns.map((c) => {
           const v = r[c] ?? null;
-          if (v instanceof Uint8Array) throw invalid('blob', { table, column: c });
-          return v;
+          return v instanceof Uint8Array ? bytesToBase64(v) : v;
         }),
       ),
     };
@@ -465,18 +559,55 @@ async function leaveMaintenance(tx: SqlExecutor, workspaceIds: readonly Id[] | n
   await tx.run("DELETE FROM settings WHERE scope_id = '' AND key = ?", [MAINTENANCE_KEY]);
 }
 
+/**
+ * Filas por INSERT. Con triggers, SQLite abre y vuelca un subdiario por SENTENCIA, no por fila: de una en una,
+ * 100 000 movimientos escribían gigas de temporales. Por columnas (hasta 19), queda lejos del tope de 32 766 parámetros.
+ */
+const ROWS_PER_INSERT = 200;
+
 async function insertRows(tx: SqlExecutor, table: BackupTable, t: { columns: string[]; rows: SqlValue[][] }): Promise<void> {
   if (t.rows.length === 0) return;
   const known = COLUMNS[table] as readonly string[];
   for (const c of t.columns) if (!known.includes(c)) throw invalid('unknown_column', { table, column: c });
-  const sql = `INSERT INTO ${table} (${t.columns.join(', ')}) VALUES (${t.columns.map(() => '?').join(', ')})`;
+  const row = `(${t.columns.map(() => '?').join(', ')})`;
+  if (table === 'attachment_blobs') {
+    await insertBlobs(tx, t);
+    return;
+  }
+  const insert = (count: number) => `INSERT INTO ${table} (${t.columns.join(', ')}) VALUES ${Array(count).fill(row).join(', ')}`;
+  const whole = t.rows.length - (t.rows.length % ROWS_PER_INSERT);
+  const blocks: SqlValue[][] = [];
+  for (let at = 0; at < whole; at += ROWS_PER_INSERT) blocks.push(t.rows.slice(at, at + ROWS_PER_INSERT).flat());
   try {
-    await tx.runMany(sql, t.rows);
+    await runManyInTrips(tx, insert(ROWS_PER_INSERT), blocks, ROWS_PER_TRIP / ROWS_PER_INSERT);
+    if (whole < t.rows.length) await tx.run(insert(t.rows.length - whole), t.rows.slice(whole).flat());
   } catch (e) {
     // Un trigger o una restricción rechaza una fila: el archivo no es coherente. Se informa como respaldo
     // inválido (con la causa) y la transacción entera hace ROLLBACK.
     const cause = isDomainError(e) ? e.code : e instanceof Error ? e.message : String(e);
     throw invalid('insert', { table, cause });
+  }
+}
+
+function decodeBytes(text: string): Uint8Array | null {
+  try {
+    return base64ToBytes(text);
+  } catch {
+    return null;
+  }
+}
+
+/** Los adjuntos viajan en base64. Su clave es su sha-256: si no coincide, el archivo está dañado o manipulado. */
+async function insertBlobs(tx: SqlExecutor, t: { columns: string[]; rows: SqlValue[][] }): Promise<void> {
+  const shaAt = col(t, 'sha256');
+  const bytesAt = col(t, 'bytes');
+  for (const r of t.rows) {
+    const sha = cell(r, shaAt);
+    const text = cell(r, bytesAt);
+    const bytes = typeof text === 'string' ? decodeBytes(text) : null;
+    if (typeof sha !== 'string' || bytes === null || sha256Hex(bytes) !== sha) throw invalid('attachment', { sha256: sha });
+    // La misma foto puede estar ya en otro espacio.
+    await tx.run('INSERT INTO attachment_blobs (sha256, bytes) SELECT ?, ? WHERE NOT EXISTS (SELECT 1 FROM attachment_blobs WHERE sha256 = ?)', [sha, bytes, sha]);
   }
 }
 
@@ -500,8 +631,8 @@ const ID_COLUMNS: Record<BackupTable, readonly string[]> = {
   audit_log: ['id', 'workspace_id', 'entity_id', 'account_id', 'batch_id'],
   audit_log_changes: ['action_id', 'entity_id', 'path'],
   settings: ['scope_id'],
-  debts: ['id', 'workspace_id'],
-  debt_entries: ['id', 'debt_id', 'transaction_id'],
+  debts: ['id', 'workspace_id', 'contact_option_id'],
+  debt_entries: ['id', 'debt_id', 'transaction_id', 'category_option_id'],
   schedules: ['id', 'workspace_id', 'account_id', 'to_account_id', 'debt_id'],
   schedule_field_values: ['schedule_id', 'field_id', 'value_option_id'],
   schedule_occurrences: ['schedule_id', 'transaction_id'],
@@ -511,6 +642,25 @@ const ID_COLUMNS: Record<BackupTable, readonly string[]> = {
   cash_counts: ['id', 'workspace_id', 'account_id', 'adjustment_transaction_id'],
   signal_reviews: ['id', 'workspace_id', 'signal_key'],
   verification_codes: [],
+  contacts: ['option_id', 'workspace_id'],
+  taxes: ['id', 'workspace_id'],
+  transaction_taxes: ['transaction_id', 'tax_id'],
+  invoices: ['id', 'workspace_id', 'contact_option_id', 'category_option_id', 'quote_id', 'debt_entry_id'],
+  invoice_lines: ['invoice_id', 'tax_id'],
+  invoice_payments: ['invoice_id', 'debt_entry_id'],
+  statements: ['id', 'workspace_id', 'account_id'],
+  statement_lines: ['id', 'statement_id'],
+  statement_items: ['transaction_id', 'statement_id', 'line_id'],
+  ledger_accounts: ['id', 'workspace_id'],
+  ledger_links: ['workspace_id', 'source_id', 'ledger_account_id'],
+  journal_entries: ['id', 'workspace_id'],
+  journal_lines: ['entry_id', 'ledger_account_id'],
+  budget_lines: ['id', 'workspace_id', 'option_id'],
+  goals: ['id', 'workspace_id', 'account_id'],
+  goal_moves: ['id', 'goal_id'],
+  attachment_blobs: [],
+  attachments: ['id', 'workspace_id', 'transaction_id'],
+  transaction_groups: ['transaction_id', 'group_id'],
 };
 const JSON_COLUMNS: Record<BackupTable, readonly string[]> = {
   workspaces: [],
@@ -535,6 +685,25 @@ const JSON_COLUMNS: Record<BackupTable, readonly string[]> = {
   cash_counts: [],
   signal_reviews: [],
   verification_codes: [],
+  contacts: [],
+  taxes: [],
+  transaction_taxes: [],
+  invoices: [],
+  invoice_lines: [],
+  invoice_payments: [],
+  statements: [],
+  statement_lines: [],
+  statement_items: [],
+  ledger_accounts: [],
+  ledger_links: [],
+  journal_entries: [],
+  journal_lines: [],
+  budget_lines: [],
+  goals: [],
+  goal_moves: [],
+  attachment_blobs: [],
+  attachments: [],
+  transaction_groups: [],
 };
 
 function createRemapper(map: ReadonlyMap<string, string>) {
@@ -602,6 +771,11 @@ function rowsOfWorkspace(file: BackupFile, ws: Id): Record<BackupTable, { column
   // Con ids nuevos cambia el contenido que se selló: ni la cadena ni los sellos ni los códigos del original
   // valen aquí. El libro importado estrena cadena con la acción que lo importa.
   const none = (table: BackupTable) => pick(table, () => false);
+  const invoices = byWs('invoices');
+  const statements = byWs('statements');
+  const journal = byWs('journal_entries');
+  const goals = byWs('goals');
+  const attachments = byWs('attachments');
   const setScope = col(t.settings, 'scope_id');
   const setKey = col(t.settings, 'key');
   return {
@@ -627,6 +801,25 @@ function rowsOfWorkspace(file: BackupFile, ws: Id): Record<BackupTable, { column
     cash_counts: byWs('cash_counts'),
     signal_reviews: byWs('signal_reviews'),
     verification_codes: none('verification_codes'),
+    contacts: byWs('contacts'),
+    taxes: byWs('taxes'),
+    transaction_taxes: byParent('transaction_taxes', 'transaction_id', txIds),
+    invoices,
+    invoice_lines: byParent('invoice_lines', 'invoice_id', idsOf(invoices)),
+    invoice_payments: byParent('invoice_payments', 'invoice_id', idsOf(invoices)),
+    statements,
+    statement_lines: byParent('statement_lines', 'statement_id', idsOf(statements)),
+    statement_items: byParent('statement_items', 'statement_id', idsOf(statements)),
+    ledger_accounts: byWs('ledger_accounts'),
+    ledger_links: byWs('ledger_links'),
+    journal_entries: journal,
+    journal_lines: byParent('journal_lines', 'entry_id', idsOf(journal)),
+    budget_lines: byWs('budget_lines'),
+    goals,
+    goal_moves: byParent('goal_moves', 'goal_id', idsOf(goals)),
+    attachment_blobs: byParent('attachment_blobs', 'sha256', idsOf(attachments, 'sha256')),
+    attachments,
+    transaction_groups: byParent('transaction_groups', 'transaction_id', txIds),
   };
 }
 
@@ -796,7 +989,7 @@ export function createBackupService(deps: CoreDeps, options: BackupServiceOption
 
     async restoreAll(text, opts) {
       if (opts?.confirm !== true) throw new DomainError('confirmation_mismatch');
-      const { file } = await load(text, opts.password, freshInfo());
+      const { file, needsUpgrade } = await load(text, opts.password, freshInfo());
       if (file.scope !== 'all') throw invalid('scope_workspace');
 
       // Copia automática del estado actual ANTES de tocar nada.
@@ -812,14 +1005,10 @@ export function createBackupService(deps: CoreDeps, options: BackupServiceOption
       const counts = { workspaces: file.counts.workspaces, transactions: file.counts.transactions };
       await mutate(deps, null, 'backup.restore', async (ctx) => {
         const now = ctx.clock.now().toISOString();
+        // La copia guardada en `settings` pesa varios MB y los triggers miran esa tabla en cada fila (SQLite lee el
+        // registro entero para comparar la clave): la anterior sale antes de empezar y la nueva entra al final.
+        if (!options.autoCopy) await ctx.tx.run("DELETE FROM settings WHERE scope_id = '' AND key = ?", [AUTO_COPY_KEY]);
         await enterMaintenance(ctx.tx, now);
-        if (!options.autoCopy) {
-          await ctx.tx.run(
-            `INSERT INTO settings (scope_id, key, value, updated_at) VALUES ('', ?, ?, ?)
-             ON CONFLICT (scope_id, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
-            [AUTO_COPY_KEY, JSON.stringify({ name: copy.name, createdAt: copy.createdAt, backup: JSON.parse(copy.json) }), now],
-          );
-        }
         await ctx.tx.run('DELETE FROM sys_unsealed');
         for (const table of [...BACKUP_TABLES].reverse()) {
           await ctx.tx.run(table === 'settings' ? `DELETE FROM settings WHERE ${LOCAL_ONLY_SQL}` : `DELETE FROM ${table}`);
@@ -828,6 +1017,13 @@ export function createBackupService(deps: CoreDeps, options: BackupServiceOption
           await insertRows(ctx.tx, table, table === 'settings' ? withoutSys(file.tables.settings) : file.tables[table]);
         }
         await leaveMaintenance(ctx.tx, null);
+        if (!options.autoCopy) {
+          await ctx.tx.run("INSERT INTO settings (scope_id, key, value, updated_at) VALUES ('', ?, ?, ?)", [
+            AUTO_COPY_KEY,
+            JSON.stringify({ name: copy.name, createdAt: copy.createdAt, backup: JSON.parse(copy.json) }),
+            now,
+          ]);
+        }
         await ctx.audit.record(ctx.tx, {
           workspaceId: null,
           action: 'backup_restore',
@@ -841,6 +1037,8 @@ export function createBackupService(deps: CoreDeps, options: BackupServiceOption
         });
         ctx.touch(...TABLE_NAMES);
       });
+      // Un respaldo de antes de la cadena la estrena ya, no con lo primero que se anote.
+      if (needsUpgrade) await ensureSealed(deps);
       return { ...counts, autoCopy: { name: copy.name, storedIn: options.autoCopy ? 'external' : 'database' } };
     },
 
@@ -849,13 +1047,16 @@ export function createBackupService(deps: CoreDeps, options: BackupServiceOption
       const rows = rowsOfWorkspace(file, sourceWorkspaceId);
       const source = rows.workspaces.rows[0];
       if (source === undefined) throw new DomainError('not_found', { entity: 'workspace', id: sourceWorkspaceId });
+      // La cadena del original se queda en el archivo: aquí consta con qué hash acababa y si cuadraba. No impide
+      // importar (puede ser justo lo que se quiere mirar).
+      const chain = await verifyTables(file.tables, sourceWorkspaceId, () => new Promise((resolve) => setTimeout(resolve, 0)));
 
       // Mapa idViejo → idNuevo. Se generan en el orden de los ids viejos para conservar el orden temporal
       // de los uuidv7 (el historial se ordena por id).
       const old = new Set<string>();
       for (const table of BACKUP_TABLES) {
         const t = rows[table];
-        for (const name of ['id', 'transfer_group_id']) {
+        for (const name of ['id', 'transfer_group_id', 'group_id']) {
           const at = col(t, name);
           if (at < 0 || (table === 'settings' && name === 'id')) continue;
           for (const r of t.rows) {
@@ -918,6 +1119,9 @@ export function createBackupService(deps: CoreDeps, options: BackupServiceOption
             accounts: rows.accounts.rows.length,
             transactions: rows.transactions.rows.length,
             backupCreatedAt: file.createdAt,
+            sourceChainPos: chain?.pos ?? 0,
+            sourceChainHash: chain?.hash ?? null,
+            sourceChainOk: chain?.ok ?? null, // null: el respaldo no traía cadena
           },
           changes: [],
         });

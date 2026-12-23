@@ -145,35 +145,10 @@
   font: inherit;
   letter-spacing: normal;
 }
+.onb-welcome__h1 .ui-wordmark { font-size: var(--t-display); }
 .onb-welcome__h1:focus {
   outline: none;
   box-shadow: none;
-}
-.onb-wordmark {
-  display: flex;
-  align-items: baseline;
-  margin: 0;
-  font-size: var(--t-display);
-  font-weight: var(--w-display);
-  font-stretch: 125%;
-  letter-spacing: -0.035em;
-  line-height: 0.95;
-}
-.onb-wordmark__dot {
-  display: inline-block;
-  flex: none;
-  inline-size: 0.22em;
-  block-size: 0.22em;
-  margin-inline-start: 0.07em;
-  background: var(--lime);
-  border: 1.5px solid var(--ink);
-  animation: onb-stamp var(--d-stamp) var(--ease-out) 240ms both;
-}
-@keyframes onb-stamp {
-  from {
-    scale: 2;
-    opacity: 0;
-  }
 }
 .onb-tagline {
   margin: 0;

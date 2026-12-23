@@ -1,39 +1,32 @@
-import { ChevronsUpDown, Plus } from 'lucide-react';
+import { ChevronsUpDown, LayoutGrid, Plus } from 'lucide-react';
 import { useId, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { Link } from 'react-router';
-import { Money, systemClock, type WorkspaceSummary } from '../../core';
+import { systemClock } from '../../core';
 import { useT } from '../../i18n';
-import { formatRelativeDay, getLocale } from '../../i18n/format';
-import { Chip, Segmented, Sheet } from '../../ui';
+import { formatRelativeDay } from '../../i18n/format';
+import { AmountText, Banner, ButtonGroup, EmptyState, Input, List, ListItem, Sheet, SpaceMark } from '../../ui';
 import { htmlAttrs } from '../../ui/lib';
 import { useOptionalWorkspaceId, useWorkspaces } from '../data/hooks';
+import { hrefOf } from '../registry/links';
+import { useGo } from '../registry/navigation';
 import { filterAndSortWorkspaces, type SwitcherSort } from './switcher';
-import { useNavigateWithTransition } from './transitions';
-import { workspaceInitial, workspaceTint } from './workspaceTint';
 
-/** Lomo de un espacio: franja de tinta, inicial grande y nombre. */
-function Spine({ ws }: { ws: Pick<WorkspaceSummary, 'id' | 'name' | 'color'> }) {
-  return (
-    <span className="spine" style={{ '--spine': workspaceTint(ws.color, ws.id) } as CSSProperties} aria-hidden>
-      {workspaceInitial(ws.name)}
-    </span>
-  );
-}
+/** Con menos espacios que estos, buscar y ordenar estorban más de lo que ayudan. */
+const TOOLS_FROM = 7;
 
 /**
- * Selector de espacio con moneda y saldo. `sheet`: hoja inferior (encabezado móvil); `popover`: popover anclado
- * al disparador (riel y barra lateral). El disparador muestra el espacio actual (`/e/:wsId`).
+ * Cambio de espacio. El disparador enseña el espacio abierto; la lista sale como hoja en el móvil (`sheet`) y como
+ * panel pegado al disparador en el riel (`popover`).
  */
-export function WorkspaceSwitcher({ presentation, tone = 'plain' }: { presentation: 'sheet' | 'popover'; tone?: 'plain' | 'on-forest' }) {
+export function WorkspaceSwitcher({ presentation, wsId: given }: { presentation: 'sheet' | 'popover'; wsId?: string }) {
   const t = useT();
-  const go = useNavigateWithTransition();
-  const wsId = useOptionalWorkspaceId();
+  const go = useGo();
+  const routeId = useOptionalWorkspaceId();
+  const wsId = given ?? routeId;
   const list = useWorkspaces();
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState<SwitcherSort>('recent');
   const [sheetOpen, setSheetOpen] = useState(false);
   const popRef = useRef<HTMLDivElement>(null);
-  const searchRef = useRef<HTMLInputElement>(null);
   const popId = useId();
   const anchor = `--ws${useId().replace(/[^a-zA-Z0-9]/g, '')}`;
 
@@ -46,104 +39,74 @@ export function WorkspaceSwitcher({ presentation, tone = 'plain' }: { presentati
     setQuery('');
     if (popRef.current?.matches(':popover-open') === true) popRef.current.hidePopover();
   };
-  const choose = (id: string) => {
-    close();
-    go(`/e/${id}`);
-  };
   // Mientras se leen los espacios no se dice «Sin espacio»: eso queda para cuando la lista ya llegó y el id no está.
   const loading = list.data === undefined && !list.isError;
   const triggerLabel = loading && current === undefined ? t('common.switcher.triggerLoading') : t('common.switcher.trigger', { name: current?.name ?? t('common.switcher.none') });
 
+  const open = (to: string) => {
+    close();
+    go(to);
+  };
+  const tools = (list.data?.length ?? 0) >= TOOLS_FROM;
   const body = (
     <div className="switcher">
-      <div className="switcher__tools">
-        <input
-          ref={searchRef}
-          type="search"
-          className="switcher__search"
-          placeholder={t('common.switcher.search')}
-          aria-label={t('common.switcher.search')}
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          autoComplete="off"
-        />
-        <Segmented
-          label={t('common.switcher.sort')}
-          options={[
-            { value: 'recent', label: t('common.switcher.recent') },
-            { value: 'name', label: t('common.switcher.az') },
-          ]}
-          value={sort}
-          onChange={setSort}
-          fullWidth
-        />
-      </div>
+      {tools ? (
+        <div className="switcher__tools">
+          <Input type="search" placeholder={t('common.switcher.search')} aria-label={t('common.switcher.search')} value={query} onChange={(e) => setQuery(e.target.value)} autoComplete="off" />
+          <ButtonGroup
+            label={t('common.switcher.sort')}
+            options={[
+              { value: 'recent', label: t('common.switcher.recent') },
+              { value: 'name', label: t('common.switcher.az') },
+            ]}
+            value={sort}
+            onChange={setSort}
+          />
+        </div>
+      ) : null}
       {list.isError ? (
-        <p className="switcher__note">{t('common.switcher.error')}</p>
-      ) : list.data !== undefined && list.data.length === 0 ? (
-        <p className="switcher__note">{t('common.switcher.empty')}</p>
-      ) : shown.length === 0 && list.data !== undefined ? (
-        <p className="switcher__note">{t('common.switcher.noMatch')}</p>
+        <Banner tone="error" title={t('common.switcher.error')} />
+      ) : list.data !== undefined && shown.length === 0 ? (
+        <EmptyState variant="no-results" rows={2} message={t(list.data.length === 0 ? 'common.switcher.empty' : 'common.switcher.noMatch')} />
       ) : (
-        <ul className="switcher__list">
+        <List label={t('common.switcher.title')}>
           {shown.map((ws) => (
-            <li key={ws.id}>
-              <button
-                type="button"
-                className="switcher__item"
-                aria-current={ws.id === wsId ? 'true' : undefined}
-                onClick={() => choose(ws.id)}
-              >
-                <Spine ws={ws} />
-                <span className="switcher__text">
-                  <span className="switcher__name">{ws.name}</span>
-                  <span className="switcher__meta">
-                    {ws.isDemo ? <Chip variant="info">{t('common.switcher.demo')}</Chip> : null}
-                    <span className="switcher__when">
-                      {ws.lastMovementDate === null
-                        ? t('common.switcher.accounts', { n: ws.accountCount })
-                        : t('common.switcher.last', { when: formatRelativeDay(ws.lastMovementDate, today) })}
-                    </span>
-                  </span>
-                </span>
-                <span className="switcher__figure">
-                  <span className="switcher__balance num" data-amount>
-                    {Money.format(ws.balanceMinor, { locale: getLocale(), currency: ws.currency })}
-                  </span>
-                </span>
-              </button>
-            </li>
+            <ListItem
+              key={ws.id}
+              lead={<SpaceMark id={ws.id} name={ws.name} color={ws.color} />}
+              title={ws.name}
+              meta={
+                <>
+                  <AmountText minor={ws.balanceMinor} currency={ws.currency} />
+                  {ws.isDemo ? ` · ${t('common.switcher.demo')}` : null}
+                  {' · '}
+                  {ws.lastMovementDate === null ? t('common.switcher.accounts', { n: ws.accountCount }) : t('common.switcher.last', { when: formatRelativeDay(ws.lastMovementDate, today) })}
+                </>
+              }
+              selected={ws.id === wsId}
+              href={hrefOf(`/e/${ws.id}`)}
+              onOpen={() => open(`/e/${ws.id}`)}
+            />
           ))}
-        </ul>
+        </List>
       )}
-      <div className="switcher__foot">
-        <Link to="/bienvenida" className="switcher__link" onClick={close}>
-          <Plus aria-hidden />
-          {t('common.switcher.new')}
-        </Link>
-        <Link to="/" className="switcher__link" onClick={close}>
-          {t('common.switcher.all')}
-        </Link>
-      </div>
+      <List>
+        <ListItem icon={LayoutGrid} title={t('common.switcher.all')} href={hrefOf('/')} onOpen={() => open('/')} />
+        <ListItem icon={Plus} title={t('common.switcher.new')} href={hrefOf('/bienvenida')} onOpen={() => open('/bienvenida')} />
+      </List>
     </div>
   );
 
   const trigger = (
     <button
       type="button"
-      className={`ws-trigger ws-trigger--${tone}`}
+      className="ws-trigger"
       aria-label={triggerLabel}
       title={triggerLabel}
       style={{ anchorName: anchor } as CSSProperties}
       {...(presentation === 'popover' ? { popoverTarget: popId } : { onClick: () => setSheetOpen(true) })}
     >
-      {current === undefined ? (
-        <span className="spine spine--empty" aria-hidden>
-          ·
-        </span>
-      ) : (
-        <Spine ws={current} />
-      )}
+      <SpaceMark id={current?.id ?? ''} name={current?.name ?? ''} color={current?.color ?? null} size={presentation === 'sheet' ? '2.25rem' : '2.5rem'} />
       {current === undefined && loading ? (
         <span className="ws-trigger__name ws-trigger__name--loading" aria-hidden />
       ) : (
@@ -174,8 +137,8 @@ export function WorkspaceSwitcher({ presentation, tone = 'plain' }: { presentati
         aria-label={t('common.switcher.title')}
         {...htmlAttrs({ popover: 'auto' })}
         onToggle={(e) => {
-          if ((e as unknown as ToggleEvent).newState === 'open') requestAnimationFrame(() => searchRef.current?.focus());
-          else setQuery('');
+          if ((e as unknown as ToggleEvent).newState !== 'open') setQuery('');
+          else requestAnimationFrame(() => popRef.current?.querySelector<HTMLElement>('input, [aria-current], a')?.focus());
         }}
       >
         {body}

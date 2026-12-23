@@ -48,6 +48,8 @@ export function Component() {
   const [usedMapping, setUsedMapping] = useState<ColumnMapping | null>(null);
   const [include, setInclude] = useState<Set<number>>(new Set());
   const [busy, setBusy] = useState<'preview' | 'commit' | null>(null);
+  // `busy` llega un render tarde: con dos toques seguidos el archivo entraba dos veces.
+  const committing = useRef(false);
   const [done, setDone] = useState<Done | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const first = useRef(true);
@@ -105,7 +107,8 @@ export function Component() {
   };
 
   const commit = async () => {
-    if (loaded === null || preview === null || usedMapping === null) return;
+    if (loaded === null || preview === null || usedMapping === null || committing.current) return;
+    committing.current = true;
     setBusy('commit');
     try {
       const out = await cuadra.importCsv.commit(wsId, accountId, preview, { include: [...include].sort((a, b) => a - b), fileName: loaded.fileName, mapping: usedMapping });
@@ -114,6 +117,7 @@ export function Component() {
     } catch (error) {
       fail(error);
     } finally {
+      committing.current = false;
       setBusy(null);
     }
   };

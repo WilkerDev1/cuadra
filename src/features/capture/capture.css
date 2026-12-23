@@ -101,7 +101,7 @@
 }
 .cap-entry--keypad .ui-key { min-block-size: var(--cap-key); }
 .cap-entry--keypad .ui-keypad__actions .ui-btn--key { min-block-size: var(--cap-key); }
-.cap-entry--keypad > .ui-seg { position: sticky; inset-block-start: 0; z-index: var(--z-sticky); flex: none; }
+.cap-entry--keypad > .ui-group { position: sticky; inset-block-start: 0; z-index: var(--z-sticky); flex: none; }
 /* Calculadora: el visor ocupa el aire que sobra y el concepto, los chips y las teclas quedan abajo, al alcance del
    pulgar (antes quedaba un hueco vacío bajo «Anotar»). */
 .cap-entry--keypad > .cap-amount { flex: 1 0 auto; display: flex; flex-direction: column; }
@@ -149,6 +149,7 @@
   display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center; gap: var(--s-2);
 }
+.cap-xfer__pair > [data-part] { display: grid; min-inline-size: 0; }
 .cap-xfer__acct {
   display: grid; gap: var(--s-1); align-content: center;
   min-inline-size: 0; min-block-size: var(--s-16);
@@ -367,7 +368,7 @@ tr:focus-within .cap-grid__x .ui-iconbtn, .cap-grid__x .ui-iconbtn:focus-visible
 /* Es una página bajo la barra inferior: todo debe caber para que «Añadir línea» se vea sin bajar (DESIGN §10.9). */
 .cap-burst { --cap-wash: var(--bg); }
 .cap-burst__top { display: flex; align-items: center; gap: var(--s-2); min-inline-size: 0; }
-.cap-burst__top > .ui-seg { flex: none; }
+.cap-burst__top > .ui-group { flex: none; }
 .cap-burst__close { margin-inline-start: auto; }
 .cap-burst__control-input .ui-input__control { text-align: end; font-variant-numeric: var(--num); }
 .cap-burst {
@@ -383,6 +384,50 @@ tr:focus-within .cap-grid__x .ui-iconbtn, .cap-grid__x .ui-iconbtn:focus-visible
   padding: var(--s-2) var(--gutter);
   background: var(--bg);
 }
-/* En la Ráfaga, «Añadir línea» ya es la acción principal: la pastilla Anotar de la barra inferior sobraría
-   (un solo relleno lima por pantalla, DESIGN §6). */
-.shell:has(.cap-burst) .bottom-bar .anotar--pill { display: none; }
+
+/* ───────────────────────── Captura por texto ───────────────────────── */
+.cap-quick { display: grid; gap: var(--s-2); min-inline-size: 0; }
+.cap-quick:focus { outline: none; }
+.cap-quick:focus-visible { outline: var(--bw-2) solid var(--focus-ring); outline-offset: 0; box-shadow: none; border-radius: var(--r-1); }
+/* Con el chip «Escribir o pegar», las teclas ceden un poco para que a 360×740 sigan cabiendo todas */
+.cap-entry--keypad:has(> .cap-chips) { --cap-key: clamp(var(--target), 6.4dvh, var(--key)); }
+/* En escritorio el campo empieza en un renglón y crece con lo escrito */
+.cap-entry--form > .cap-quick .ui-textarea { min-block-size: var(--target); }
+.cap-quick__actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); }
+.cap-quick__actions > .ui-iconbtn { margin-inline-start: auto; }
+.cap-quick__row { display: flex; align-items: flex-start; min-inline-size: 0; }
+/* Un aviso largo no empuja el formulario fuera de la pantalla: el texto se desplaza dentro de su sitio */
+.cap-quick__echo {
+  flex: 1; min-inline-size: 0; max-block-size: 7.5rem; overflow: auto; overscroll-behavior: contain;
+  line-height: 2; color: var(--ink-2); white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.cap-quick__mark {
+  display: inline; padding: var(--s-1) 0; color: var(--ink); font: inherit; font-weight: var(--w-medium);
+  text-align: start; white-space: pre-wrap;
+  text-decoration: underline; text-decoration-thickness: var(--bw-2); text-underline-offset: 0.3em;
+}
+.cap-quick__mark--check { color: var(--warn-ink); text-decoration-style: dashed; }
+@media (hover: hover) { .cap-quick__mark:hover { background: var(--surface-2); } }
+.cap-quick__doubts { display: grid; gap: var(--s-1); }
+.cap-quick__note { font-size: var(--t-small); color: var(--warn-ink); }
+.cap-ai__warning { font-weight: var(--w-medium); color: var(--ink); }
+
+.cap-part { display: contents; }
+.cap-part--away { display: none; }
+.cap-review { display: grid; gap: var(--s-4); min-inline-size: 0; }
+.cap-review > .cap-bar { grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); }
+.cap-review__list { display: grid; margin: 0; padding: 0; list-style: none; }
+/* «Guardar» siempre a la vista sobre la barra inferior */
+.cap-review__list ~ .cap-review__actions {
+  position: sticky; inset-block-end: calc(var(--nav-h) + env(safe-area-inset-bottom)); z-index: var(--z-sticky);
+  margin-inline: calc(var(--gutter) * -1);
+  padding: var(--s-2) var(--gutter);
+  background: var(--bg);
+}
+.cap-review__list ~ .cap-review__actions > .cap-meta, .cap-review__list ~ .cap-review__actions > .cap-error { flex-basis: 100%; }
+.cap-review__list ~ .cap-review__actions > .ui-btn--primary { flex: 1; }
+.cap-review__issue { display: inline-flex; align-items: center; gap: var(--s-1); color: var(--warn-ink); }
+.cap-review__issue svg { flex: none; inline-size: var(--icon-tip); block-size: var(--icon-tip); }
+.cap-review__row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-3); min-block-size: var(--target); }
+.cap-review__source { font-size: var(--t-small); color: var(--ink-2); overflow-wrap: anywhere; white-space: pre-line; }
+.cap-cell--guessed .cap-cell__input { text-decoration: underline dashed var(--warn-ink); text-underline-offset: 0.3em; }

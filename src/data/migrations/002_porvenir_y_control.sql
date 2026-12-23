@@ -185,10 +185,28 @@ CREATE TABLE audit_seals (
 CREATE INDEX audit_seals_action ON audit_seals (action_id);
 
 -- Movimientos tocados en la transacción en curso: la llenan los triggers y la vacía la unidad de trabajo al
--- sellar. Tras cada COMMIT está vacía. No viaja en los respaldos.
+-- sellar. Tras cada COMMIT está vacía. No viaja en los respaldos. `before` es cómo estaba el movimiento antes
+-- del primer cambio (NULL si es nuevo): si no coincide con su último sello, alguien lo cambió por fuera de la
+-- app, y editarlo después no lo blanquea.
 CREATE TABLE sys_unsealed (
-  transaction_id  TEXT PRIMARY KEY NOT NULL
+  transaction_id  TEXT PRIMARY KEY NOT NULL,
+  before          TEXT CHECK (before IS NULL OR json_valid(before))
 ) STRICT, WITHOUT ROWID;
+
+-- Lo que entra en el sello de un movimiento (core/integrity/seal.ts). quote() escribe un REAL sin perder cifras;
+-- como número de JSON se redondearía a 15.
+CREATE VIEW sys_movement_image AS
+SELECT t.id AS transaction_id, json_object(
+  't', json_object('id', t.id, 'workspace_id', t.workspace_id, 'account_id', t.account_id, 'seq', t.seq, 'kind', t.kind,
+    'direction', t.direction, 'amount_minor', t.amount_minor, 'date', t.date, 'description', t.description,
+    'notes', t.notes, 'status', t.status, 'void_reason', t.void_reason, 'voided_at', t.voided_at,
+    'voided_with_batch', t.voided_with_batch, 'batch_id', t.batch_id, 'transfer_group_id', t.transfer_group_id,
+    'recorded_at', t.recorded_at),
+  'v', json((SELECT json_group_array(json_object('field_id', v.field_id, 'value_text', v.value_text,
+      'value_number', CASE WHEN v.value_number IS NOT NULL THEN quote(v.value_number) END, 'value_date', v.value_date,
+      'value_option_id', v.value_option_id, 'value_bool', v.value_bool))
+    FROM transaction_field_values v WHERE v.transaction_id = t.id))
+) AS image FROM transactions t;
 
 -- ───────────── Cierres, arqueo, señales y códigos ─────────────
 
@@ -344,23 +362,29 @@ WHEN OLD.reopened_at IS NOT NULL OR NEW.id IS NOT OLD.id OR NEW.workspace_id IS 
   OR NEW.snapshot IS NOT OLD.snapshot OR NEW.closed_at IS NOT OLD.closed_at
 BEGIN SELECT RAISE(ABORT, 'immutable_column'); END;
 
--- Movimientos por sellar. Sin INSERT OR IGNORE: dentro de un trigger manda la política de conflicto de la
--- sentencia que lo disparó, y un upsert la convierte en ABORT.
+-- Movimientos por sellar, con su estado anterior: por eso los cambios se miran BEFORE. Sin INSERT OR IGNORE:
+-- dentro de un trigger manda la política de conflicto de la sentencia que lo disparó, y un upsert la convierte
+-- en ABORT.
 CREATE TRIGGER unsealed_tx_insert AFTER INSERT ON transactions
-WHEN NOT EXISTS (SELECT 1 FROM settings WHERE scope_id = '' AND key = 'sys.maintenance')
-BEGIN INSERT INTO sys_unsealed (transaction_id) SELECT NEW.id WHERE NOT EXISTS (SELECT 1 FROM sys_unsealed WHERE transaction_id = NEW.id); END;
-CREATE TRIGGER unsealed_tx_update AFTER UPDATE ON transactions
-WHEN NOT EXISTS (SELECT 1 FROM settings WHERE scope_id = '' AND key = 'sys.maintenance')
-BEGIN INSERT INTO sys_unsealed (transaction_id) SELECT NEW.id WHERE NOT EXISTS (SELECT 1 FROM sys_unsealed WHERE transaction_id = NEW.id); END;
-CREATE TRIGGER unsealed_tfv_insert AFTER INSERT ON transaction_field_values
-WHEN NOT EXISTS (SELECT 1 FROM settings WHERE scope_id = '' AND key = 'sys.maintenance')
-BEGIN INSERT INTO sys_unsealed (transaction_id) SELECT NEW.transaction_id WHERE NOT EXISTS (SELECT 1 FROM sys_unsealed WHERE transaction_id = NEW.transaction_id); END;
-CREATE TRIGGER unsealed_tfv_update AFTER UPDATE ON transaction_field_values
-WHEN NOT EXISTS (SELECT 1 FROM settings WHERE scope_id = '' AND key = 'sys.maintenance')
-BEGIN INSERT INTO sys_unsealed (transaction_id) SELECT NEW.transaction_id WHERE NOT EXISTS (SELECT 1 FROM sys_unsealed WHERE transaction_id = NEW.transaction_id); END;
-CREATE TRIGGER unsealed_tfv_delete AFTER DELETE ON transaction_field_values
-WHEN NOT EXISTS (SELECT 1 FROM settings WHERE scope_id = '' AND key = 'sys.maintenance')
-BEGIN INSERT INTO sys_unsealed (transaction_id) SELECT OLD.transaction_id WHERE NOT EXISTS (SELECT 1 FROM sys_unsealed WHERE transaction_id = OLD.transaction_id); END;
+WHEN NOT EXISTS (SELECT 1 FROM sys_unsealed WHERE transaction_id = NEW.id)
+ AND NOT EXISTS (SELECT 1 FROM settings WHERE scope_id = '' AND key = 'sys.maintenance')
+BEGIN INSERT INTO sys_unsealed (transaction_id, before) VALUES (NEW.id, NULL); END;
+CREATE TRIGGER unsealed_tx_update BEFORE UPDATE ON transactions
+WHEN NOT EXISTS (SELECT 1 FROM sys_unsealed WHERE transaction_id = OLD.id)
+ AND NOT EXISTS (SELECT 1 FROM settings WHERE scope_id = '' AND key = 'sys.maintenance')
+BEGIN INSERT INTO sys_unsealed (transaction_id, before) SELECT transaction_id, image FROM sys_movement_image WHERE transaction_id = OLD.id; END;
+CREATE TRIGGER unsealed_tfv_insert BEFORE INSERT ON transaction_field_values
+WHEN NOT EXISTS (SELECT 1 FROM sys_unsealed WHERE transaction_id = NEW.transaction_id)
+ AND NOT EXISTS (SELECT 1 FROM settings WHERE scope_id = '' AND key = 'sys.maintenance')
+BEGIN INSERT INTO sys_unsealed (transaction_id, before) SELECT transaction_id, image FROM sys_movement_image WHERE transaction_id = NEW.transaction_id; END;
+CREATE TRIGGER unsealed_tfv_update BEFORE UPDATE ON transaction_field_values
+WHEN NOT EXISTS (SELECT 1 FROM sys_unsealed WHERE transaction_id = OLD.transaction_id)
+ AND NOT EXISTS (SELECT 1 FROM settings WHERE scope_id = '' AND key = 'sys.maintenance')
+BEGIN INSERT INTO sys_unsealed (transaction_id, before) SELECT transaction_id, image FROM sys_movement_image WHERE transaction_id = OLD.transaction_id; END;
+CREATE TRIGGER unsealed_tfv_delete BEFORE DELETE ON transaction_field_values
+WHEN NOT EXISTS (SELECT 1 FROM sys_unsealed WHERE transaction_id = OLD.transaction_id)
+ AND NOT EXISTS (SELECT 1 FROM settings WHERE scope_id = '' AND key = 'sys.maintenance')
+BEGIN INSERT INTO sys_unsealed (transaction_id, before) SELECT transaction_id, image FROM sys_movement_image WHERE transaction_id = OLD.transaction_id; END;
 
 -- Solo crece: cadena, sellos, arqueos y códigos.
 CREATE TRIGGER audit_chain_no_update BEFORE UPDATE ON audit_chain

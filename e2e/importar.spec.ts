@@ -4,10 +4,18 @@ import { writeFile } from 'node:fs/promises';
 import writeXlsxFile from 'write-excel-file/node';
 import { expect, go, test } from './fixtures';
 
+/** Día `n` del mes pasado: lo normal al importar un extracto es que no sea del mes en curso. */
+function lastMonth(n: number): string {
+  // La fecha de hoy es la del navegador de las pruebas (zona fija en fixtures.ts), no la de la máquina.
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Santo_Domingo' }).format(new Date());
+  const [year = 0, month = 0] = today.split('-').map(Number);
+  return new Date(Date.UTC(year, month - 2, n)).toISOString().slice(0, 10);
+}
+
 const ROWS: Array<[string, string, number]> = [
-  ['2026-11-02', 'Importado E2E: venta de cajas', 1250.5],
-  ['2026-11-03', 'Importado E2E: pago de gas', -480],
-  ['2026-11-04', 'Importado E2E: venta al por mayor', 3200],
+  [lastMonth(2), 'Importado E2E: venta de cajas', 1250.5],
+  [lastMonth(3), 'Importado E2E: pago de gas', -480],
+  [lastMonth(4), 'Importado E2E: venta al por mayor', 3200],
 ];
 
 async function importFile(page: Page, ws: string, file: string, tag: string) {
@@ -24,9 +32,15 @@ async function importFile(page: Page, ws: string, file: string, tag: string) {
   await main.getByRole('button', { name: 'Siguiente' }).click();
   await main.getByRole('button', { name: 'Importar 3 movimientos' }).click();
   await expect(main.getByText('3 movimientos importados')).toBeVisible({ timeout: 30_000 });
-  // Quedan en el libro, con su signo.
+  // El enlace del final abre el lote con todo lo importado, sea del mes que sea.
+  await main.getByRole('link', { name: 'Ver el lote' }).click();
+  await expect(main.getByText(`${tag}: venta al por mayor`).first()).toBeVisible();
+  // En Movimientos el mes en curso no los tiene: la pantalla lo dice y ofrece ver todas las fechas.
   await go(page, `/e/${ws}/movimientos`);
   await page.getByRole('searchbox').first().fill(tag);
+  await expect(main.getByText(/Hay 3 movimientos en otras/)).toBeVisible();
+  await main.getByRole('button', { name: 'Ver todas las fechas' }).click();
+  // Quedan en el libro, con su signo.
   const totals = page.getByRole('region', { name: 'Totales del filtro' });
   await expect(totals).toContainText('3 movimientos');
   await expect(totals).toContainText('4,450.50');

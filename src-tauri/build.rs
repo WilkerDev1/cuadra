@@ -1,3 +1,14 @@
+/// Declarar los comandos hace que cada uno necesite permiso en `capabilities/`; sin esto, cualquier ventana los usaría.
+const COMMANDS: &[&str] =
+    &["db_open", "db_all", "db_run", "db_run_many", "db_run_series", "db_exec", "db_export", "db_close", "save_file"];
+
 fn main() {
-    tauri_build::build()
+    // Hay teléfonos con páginas de memoria de 16 KB que no cargan una biblioteca alineada a 4 KB (NDK 27 usa 4 por defecto).
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("android") {
+        println!("cargo:rustc-link-arg-cdylib=-Wl,-z,max-page-size=16384");
+    }
+    tauri_build::try_build(
+        tauri_build::Attributes::new().app_manifest(tauri_build::AppManifest::new().commands(COMMANDS)),
+    )
+    .expect("no se pudo preparar la compilación de Tauri");
 }

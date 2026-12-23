@@ -10,6 +10,7 @@ import type { SqlDriver, SqlDriverInfo } from '../core/ports';
 import { DomainError } from '../core/errors';
 import { DataError } from './errors';
 import { migrate, type MigrateResult } from './migrate';
+import type { NativeShell } from './tauri/nativeShell';
 import { isIndexedDbAvailable, openIdbStore, saveSnapshot, type ByteStore } from './wasm/idbStore';
 import { acquireTabLock, type TabLockHandle, type TabLockOptions } from './wasm/tabLock';
 import { openWasmDriver, spawnDbWorker, WorkerClient, type WasmDriver, type WorkerPortLike } from './wasm/wasmDriver';
@@ -17,6 +18,7 @@ import { openWasmDriver, spawnDbWorker, WorkerClient, type WasmDriver, type Work
 export type { Row, SqlDriver, SqlDriverInfo, SqlExecutor, SqlParams, SqlValue } from '../core/ports';
 export { DataError, SqlError, type DataErrorCode } from './errors';
 export { LATEST_SCHEMA_VERSION } from './migrations';
+export type { NativeShell } from './tauri/nativeShell';
 
 /** Lo que recibe el destino de la copia previa a restaurar (forma de AutoCopy del núcleo). */
 export interface RestoreCopy {
@@ -36,7 +38,14 @@ export function createRestoreCopySink(deps: { store?: ByteStore } = {}): ((copy:
   return async (copy) => {
     store ??= deps.store === undefined ? openIdbStore() : Promise.resolve(deps.store);
     const at = new Date(copy.createdAt);
-    await saveSnapshot(await store, `antes-de-restaurar:${copy.name}`, copy.bytes, Number.isNaN(at.getTime()) ? new Date() : at);
+    let ready: ByteStore;
+    try {
+      ready = await store;
+    } catch (err) {
+      store = null; // un fallo al abrir no deja la restauración rota hasta recargar
+      throw err;
+    }
+    await saveSnapshot(ready, `antes-de-restaurar:${copy.name}`, copy.bytes, Number.isNaN(at.getTime()) ? new Date() : at);
   };
 }
 
@@ -84,9 +93,39 @@ export interface OpenDatabaseDeps {
   locks?: LockManager | null;
   createChannel?: TabLockOptions['createChannel'];
   storage?: Pick<StorageManager, 'persist'> | null;
+  /** ¿Este navegador ya guardó el libro en OPFS alguna vez? Por defecto, una marca en localStorage. */
+  opfsMarker?: OpfsMarker;
+  /** Esperas entre reintentos de OPFS cuando el libro vive ahí. */
+  retryDelaysMs?: readonly number[];
   /** Para escuchar visibilitychange/pagehide; null en pruebas. */
   lifecycle?: Pick<Window, 'addEventListener' | 'removeEventListener'> | null;
 }
+
+export interface OpfsMarker {
+  get(): boolean;
+  set(): void;
+}
+
+const OPFS_MARKER_KEY = 'cuadra.opfs';
+/** Al recargar deprisa, el worker de la página anterior tarda un momento en soltar los archivos de OPFS. */
+const OPFS_RETRY_DELAYS_MS = [150, 400, 1000, 2000] as const;
+
+const localMarker: OpfsMarker = {
+  get() {
+    try {
+      return globalThis.localStorage?.getItem(OPFS_MARKER_KEY) === '1';
+    } catch {
+      return false;
+    }
+  },
+  set() {
+    try {
+      globalThis.localStorage?.setItem(OPFS_MARKER_KEY, '1');
+    } catch {
+      // sin localStorage no hay marca: se comporta como la primera vez
+    }
+  },
+};
 
 type TauriModule = {
   openTauriDriver: () => Promise<SqlDriver>;
@@ -106,6 +145,17 @@ export async function nativeFileSaver(): Promise<NativeFileSaver | null> {
   const mod = await load();
   return (name, data) => mod.saveFileDialog(name, data);
 }
+
+/** Lo que la cáscara nativa ofrece a la interfaz (botón Atrás, tema, texto compartido); null en el navegador. */
+export async function openNativeShell(): Promise<NativeShell | null> {
+  return isNative() ? (await import('./tauri/nativeShell')).createNativeShell() : null;
+}
+
+/** ¿Corre dentro de Tauri (escritorio o Android)? */
+export function isNative(): boolean {
+  return detectTauri();
+}
+
 // Si src/data/tauri/tauriDriver.ts no existe, el glob queda vacío y el build no se rompe.
 // Cuando 3G lo cree con `export async function openTauriDriver(): Promise<SqlDriver>`, entra solo.
 const tauriLoaders = import.meta.glob<TauriModule>('./tauri/tauriDriver.ts');
@@ -199,18 +249,48 @@ export async function openDatabase(options: OpenDatabaseOptions = {}, deps: Open
   });
 
   try {
-    const persistGranted = await requestPersistence(deps.storage);
-    const client = new WorkerClient((deps.spawnWorker ?? spawnDbWorker)());
-    client.onEvent((event) => {
-      if (event.event === 'persist_error') options.onPersistError?.(event.message);
-    });
+    // En paralelo con la apertura: no hace falta esperarla para leer el libro.
+    const persistRequest = requestPersistence(deps.storage);
+    const connect = (): WorkerClient => {
+      const next = new WorkerClient((deps.spawnWorker ?? spawnDbWorker)());
+      next.onEvent((event) => {
+        if (event.event === 'persist_error') options.onPersistError?.(event.message);
+      });
+      return next;
+    };
+    const marker = deps.opfsMarker ?? localMarker;
+    const opfsHasBook = marker.get();
+    const delays = opfsHasBook ? [...(deps.retryDelaysMs ?? OPFS_RETRY_DELAYS_MS)] : [];
+    let client = connect();
 
     let fallbackReason: string | null = null;
-    try {
-      driver = await openWasmDriver(client, { mode: 'opfs' });
-    } catch (err) {
-      if (err instanceof DomainError) throw err; // sqlite_too_old: no tiene sentido reintentar
-      fallbackReason = err instanceof Error ? err.message : String(err);
+    for (;;) {
+      try {
+        driver = await openWasmDriver(client, { mode: 'opfs' });
+        marker.set();
+        break;
+      } catch (err) {
+        if (err instanceof DomainError) {
+          client.terminate();
+          throw err; // sqlite_too_old: no tiene sentido reintentar
+        }
+        fallbackReason = err instanceof Error ? err.message : String(err);
+      }
+      const delay = delays.shift();
+      if (delay === undefined) break;
+      // sqlite-wasm recuerda el fallo de instalación: hace falta un worker nuevo.
+      client.terminate();
+      await new Promise((resolve) => setTimeout(resolve, delay));
+      if (released) throw new DataError('database_released');
+      client = connect();
+    }
+    if (driver !== null) fallbackReason = null;
+    else if (opfsHasBook) {
+      // El libro está en OPFS y no se deja abrir. Caer a otro almacenamiento enseñaría un libro vacío (o uno viejo) y
+      // lo que se anotara ahí quedaría en un segundo libro (ADR-9): mejor decirlo y no tocar nada.
+      client.terminate();
+      throw new DataError('storage_unavailable', 'No se pudo abrir el libro guardado en este navegador', { opfs: fallbackReason });
+    } else {
       try {
         driver = await openWasmDriver(client, { mode: 'memory-idb' });
       } catch (fallbackErr) {
@@ -230,6 +310,7 @@ export async function openDatabase(options: OpenDatabaseOptions = {}, deps: Open
     }
 
     const schema = await migrateOrClose(opened, openStore);
+    const persistGranted = await persistRequest;
 
     const lifecycle =
       deps.lifecycle === undefined ? (typeof window !== 'undefined' ? window : null) : deps.lifecycle;

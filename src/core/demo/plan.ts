@@ -122,6 +122,35 @@ export interface DemoView {
   recipe: Record<string, unknown> & { kind: 'filter' | 'summary' | 'report' };
 }
 
+/** Un fijo, por claves. Se crea al final de la carga, con los servicios de siempre. */
+export interface DemoSchedule {
+  kind: 'income' | 'expense' | 'transfer';
+  account: string;
+  toAccount?: string;
+  amountMinor: Minor;
+  /** Monto aproximado: hay que confirmarlo cada vez. */
+  estimate?: boolean;
+  description: string;
+  values?: DemoValues;
+  /** Clave de la deuda que abona. */
+  debt?: string;
+  mode: 'auto' | 'confirm';
+  rule: { freq: 'week' | 'month'; startDate: IsoDate; days?: number[]; weekend?: 'keep' | 'before' | 'after'; maxTimes?: number };
+}
+
+/** Una deuda, por claves: lo que se debía al empezar a apuntarla, otros cargos y los pagos ya anotados en el libro. */
+export interface DemoDebt {
+  key: string;
+  side: 'owe' | 'owed';
+  name: string;
+  notes?: string;
+  dueDate?: IsoDate;
+  /** Sin movimiento (fiado, a crédito, saldo que ya se traía). El primero abre la deuda. */
+  charges: Array<{ amountMinor: Minor; date: IsoDate; note?: string }>;
+  /** Movimientos del plan que la abonan (`ref`) y cuánto de cada uno es capital. */
+  payments: Array<{ ref: string; principalMinor: Minor }>;
+}
+
 export interface DemoPlan {
   profile: DemoProfileId;
   templateId: DemoTemplateId;
@@ -141,6 +170,9 @@ export interface DemoPlan {
   steps: DemoStep[];
   /** Vistas guardadas extra (filtros, resúmenes e informes), además de las de la plantilla. */
   views: DemoView[];
+  /** «Por venir»: los pone demo/upcoming.ts a partir del plan. */
+  debts: DemoDebt[];
+  schedules: DemoSchedule[];
   /** Días desde el último respaldo verificado que se registra si no había ninguno (vencido a propósito). */
   backupVerifiedDaysAgo: number;
 }
@@ -169,12 +201,15 @@ export function recordedOn(it: DemoItem, anchor: IsoDate): IsoDate {
   return compareIsoDate(sunday, anchor) > 0 ? anchor : sunday;
 }
 
-export function sortPlan(plan: DemoPlan): DemoPlan {
+/** El plan de un perfil, todavía sin fijos ni deudas. */
+export type LedgerPlan = Omit<DemoPlan, 'debts' | 'schedules'>;
+
+export function sortPlan(plan: LedgerPlan): DemoPlan {
   const items = plan.items.map((it, i) => ({ it, i }));
   items.sort((a, b) => compareIsoDate(itemDate(a.it), itemDate(b.it)) || a.i - b.i);
   const steps = plan.steps.map((s, i) => ({ s, i }));
   steps.sort((a, b) => compareIsoDate(a.s.at, b.s.at) || a.i - b.i);
-  return { ...plan, items: items.map((x) => x.it), steps: steps.map((x) => x.s) };
+  return { ...plan, items: items.map((x) => x.it), steps: steps.map((x) => x.s), debts: [], schedules: [] };
 }
 
 /** Huella determinista del plan (prueba 104). */

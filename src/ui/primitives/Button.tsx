@@ -2,26 +2,32 @@ import { forwardRef, useId, type ButtonHTMLAttributes, type ReactNode } from 're
 import type { LucideIcon } from 'lucide-react';
 import { useT } from '../../i18n';
 import { cx, htmlAttrs, supports } from '../lib';
+import { LoadingIndicator } from './Progress';
 
-export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'on-forest';
+/**
+ * `primary` lima: la acción por la que existe la pantalla, una como mucho. `filled` bosque: la principal cuando el lima
+ * ya lo tiene «Anotar». `secondary` tonal: el resto. `ghost` texto: cancelar y enlaces de acción. `danger`: anular, quitar.
+ */
+export type ButtonVariant = 'primary' | 'filled' | 'secondary' | 'ghost' | 'danger' | 'on-forest';
+export type ButtonSize = 'sm' | 'md' | 'lg';
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
-  /** `primary` (lima) solo una vez por vista. */
   variant?: ButtonVariant;
-  /** `pill`: radio de pastilla (solo el botón Anotar). `key`: alto de tecla (64px). */
+  size?: ButtonSize;
+  /** `key`: alto de tecla (64 px), al pie del teclado de montos. */
   shape?: 'default' | 'pill' | 'key';
   /** Icono a la izquierda del texto. */
   icon?: LucideIcon;
-  /** Mantiene el texto y añade un spinner; bloquea el botón. */
+  /** Mantiene el texto y añade el indicador de carga; bloquea el botón. */
   loading?: boolean;
-  /** Motivo visible de por qué está deshabilitado (DESIGN §9: nunca deshabilitar sin explicación). */
+  /** Motivo visible de por qué está deshabilitado: nunca se deshabilita sin decirlo. */
   disabledReason?: string;
   fullWidth?: boolean;
 }
 
-/** Botón base con variantes, estados de carga y deshabilitado explicado. */
+/** Botón. Pastilla que se vuelve cuadrada al pulsar. */
 export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button(
-  { variant = 'secondary', shape = 'default', icon: Icon, loading = false, disabledReason, fullWidth, className, children, disabled, type = 'button', 'aria-describedby': describedBy, ...rest },
+  { variant = 'secondary', size = 'md', shape = 'default', icon: Icon, loading = false, disabledReason, fullWidth, className, children, disabled, type = 'button', 'aria-describedby': describedBy, ...rest },
   ref,
 ) {
   const t = useT();
@@ -32,13 +38,13 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
     <button
       ref={ref}
       type={type}
-      className={cx('ui-btn', `ui-btn--${variant}`, shape !== 'default' && `ui-btn--${shape}`, fullWidth === true && 'ui-btn--full', className)}
+      className={cx('ui-btn', `ui-btn--${variant}`, size !== 'md' && `ui-btn--${size}`, shape === 'key' && 'ui-btn--key', fullWidth === true && 'ui-btn--full', className)}
       disabled={isDisabled}
       aria-busy={loading || undefined}
       {...rest}
       aria-describedby={showReason ? reasonId : describedBy}
     >
-      {loading ? <Spinner label={t('ui.loading')} /> : Icon === undefined ? null : <Icon aria-hidden="true" className="ui-btn__icon" />}
+      {loading ? <LoadingIndicator inherit size="1.25rem" label={t('ui.loading')} /> : Icon === undefined ? null : <Icon aria-hidden="true" className="ui-btn__icon" />}
       <span className="ui-btn__label">{children}</span>
     </button>
   );
@@ -53,33 +59,22 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
   );
 });
 
-export interface SpinnerProps {
-  /** Texto para lectores de pantalla. */
-  label: string;
-}
-
-/** Indicador de carga de 16px; sin bucle con movimiento reducido. */
-export function Spinner({ label }: SpinnerProps) {
-  return (
-    <span className="ui-spinner" role="status">
-      <span className="visually-hidden">{label}</span>
-    </span>
-  );
-}
-
 export interface IconButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children'> {
   /** Nombre accesible obligatorio; también es el texto del tooltip. */
   label: string;
   icon: LucideIcon;
-  variant?: 'ghost' | 'secondary' | 'on-forest';
+  variant?: 'ghost' | 'secondary' | 'filled' | 'on-forest';
+  size?: ButtonSize;
+  /** Conmutador: activo queda relleno y cuadrado. */
+  selected?: boolean;
   /** Mostrar tooltip con el nombre (por defecto sí). */
   tooltip?: boolean;
   children?: ReactNode;
 }
 
-/** Botón de solo icono, 48×48 táctil y 40×40 con ratón, con tooltip `interestfor` o `title`. */
+/** Botón de solo icono con tooltip `interestfor` o `title`. Para acciones que todo el mundo reconoce. */
 export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(function IconButton(
-  { label, icon: Icon, variant = 'ghost', tooltip = true, className, type = 'button', ...rest },
+  { label, icon: Icon, variant = 'ghost', size = 'md', selected, tooltip = true, className, type = 'button', ...rest },
   ref,
 ) {
   const tipId = useId();
@@ -90,8 +85,9 @@ export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(functio
         ref={ref}
         type={type}
         aria-label={label}
+        aria-pressed={selected}
         title={tooltip && !hint ? label : undefined}
-        className={cx('ui-iconbtn', `ui-iconbtn--${variant}`, className)}
+        className={cx('ui-iconbtn', `ui-iconbtn--${variant}`, size !== 'md' && `ui-iconbtn--${size}`, className)}
         {...htmlAttrs({ interestfor: hint ? tipId : undefined })}
         {...rest}
       >

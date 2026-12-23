@@ -1,10 +1,11 @@
 // Diálogos de cuenta: crear, renombrar/cambiar tipo y saldo inicial.
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Money, systemClock, type AccountType, type AccountWithBalance, type Currency, type Direction } from '../../../core';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
 import { useMoneyParse, useTransaction, useWorkspaceId } from '../../../app/data/hooks';
 import { errorMessage } from '../../../app/data/errorMessage';
 import { useT } from '../../../i18n';
+import { getLocale } from '../../../i18n/format';
 import { DateField, Dialog, Field, Input, Segmented, Select } from '../../../ui';
 import { parseOpening, TYPE_ORDER } from '../logic/accounts';
 
@@ -66,13 +67,16 @@ function AccountEditDialog({ mode, currency, onClose }: { mode: Exclude<Mode, { 
   );
   const busy = create.isPending || update.isPending;
 
+  const sending = useRef(false);
   const submit = async (e?: FormEvent) => {
     e?.preventDefault();
+    if (sending.current) return;
     setError(null);
     if (name.trim() === '') {
       setError({ field: 'name', message: t('errors.name_required') });
       return;
     }
+    sending.current = true;
     try {
       if (editing !== null) {
         await update.mutateAsync({ id: editing.id, name: name.trim(), type });
@@ -91,6 +95,8 @@ function AccountEditDialog({ mode, currency, onClose }: { mode: Exclude<Mode, { 
       onClose();
     } catch (err) {
       setError({ field: 'name', message: errorMessage(err, t) });
+    } finally {
+      sending.current = false;
     }
   };
 
@@ -147,11 +153,12 @@ function OpeningDialog({ account, currency, onClose }: { account: AccountWithBal
   useEffect(() => {
     const tx = existing.data;
     if (tx === undefined || loaded) return;
-    setAmount(Money.toDecimalString(tx.amountMinor, currency.minorDigits));
+    // Con los separadores del formato regional: es el mismo con el que se vuelve a leer al guardar.
+    setAmount(Money.format(tx.amountMinor, { locale: getLocale(), currency, display: 'none' }));
     setDirection(tx.direction);
     setDate(tx.date);
     setLoaded(true);
-  }, [existing.data, loaded, currency.minorDigits]);
+  }, [existing.data, loaded, currency]);
 
   const save = useCuadraMutation(
     (c, input: { amountMinor: number; direction: Direction; date: string }) => c.transactions.setOpening(account.id, input),

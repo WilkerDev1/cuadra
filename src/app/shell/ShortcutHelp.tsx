@@ -13,7 +13,7 @@ export function ShortcutHelp() {
   const open = useUiStore((s) => s.overlay === 'help');
   const close = useUiStore((s) => s.closeOverlay);
   const quickActions = useQuickActions();
-  const wsNav = useNav('workspace');
+  const wsNav = useNav();
   const rows = buildShortcutHelp({
     quickActions: wsId === undefined ? [] : quickActions,
     goEntries: wsId === undefined ? [] : wsNav.filter((n) => n.goKey !== undefined),

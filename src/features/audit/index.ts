@@ -6,6 +6,6 @@ export const feature: FeatureModule = {
   id: 'audit',
   routes: [{ path: 'historial', scope: 'workspace', titleKey: 'auditlog.title', lazy: () => import('./routes/History') }],
   nav: [
-    { id: 'audit', scope: 'workspace', to: 'historial', labelKey: 'auditlog.nav', icon: History, placement: 'more', group: 'book', order: 40, goKey: 'h' },
+    { id: 'audit', destination: 'control', to: 'historial', labelKey: 'auditlog.nav', icon: History, order: 90, goKey: 'h' },
   ],
 };

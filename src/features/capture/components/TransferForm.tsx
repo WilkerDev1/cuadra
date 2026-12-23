@@ -1,7 +1,7 @@
 // Transferencia (DESIGN §10.7): fichas Desde/Hacia con su saldo, invertir, monto, fecha y nota, y la vista previa
 // de los saldos resultantes. Al editar, las cuentas quedan fijas y solo cambia monto, fecha, nota y notas.
 import { ArrowDownUp, ArrowLeftRight, CalendarDays, ChevronDown, StickyNote } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { errorMessage } from '../../../app/data/errorMessage';
 import { useAccounts, useWorkspaceId } from '../../../app/data/hooks';
@@ -12,10 +12,14 @@ import { formatDate } from '../../../i18n/format';
 import { t as tGlobal, useT } from '../../../i18n';
 import { ACCOUNT_ICON, AmountText, Button, Chip, Field, IconButton, InfoTip, Input, Segmented, Textarea, cx, evaluateExpression, type SegmentedOption } from '../../../ui';
 import { useCurrency, useKeypadMode, useSignedAmount, useSoftWarnings, useToday } from '../hooks';
+import { exprFromMinor } from '../logic/amount';
+import { fillTransfer, unfill, type QuickPart, type Reading, type TransferState } from '../logic/quick';
 import { choose, defaultPair, previewBalances, swap, validateTransfer, type TransferPair } from '../logic/transfer';
 import { AccountPicker } from './AccountPicker';
 import { AmountEntry } from './AmountEntry';
 import { DateGroup } from './DateGroup';
+import { focusPart } from './focusPart';
+import { QuickText } from './QuickText';
 import { SoftWarnings } from './SoftWarnings';
 
 export interface TransferInitial {
@@ -31,11 +35,13 @@ export interface TransferFormProps {
   initial: TransferInitial;
   /** Editar: el lado guardado (cualquiera de los dos). */
   original?: Transaction;
+  /** Leído en «Nuevo» y resultó ser una transferencia. */
+  reading?: Reading | null;
 }
 
 type SegValue = 'income' | 'expense' | 'transfer';
 
-export function TransferForm({ initial, original }: TransferFormProps) {
+export function TransferForm({ initial, original, reading: delivered = null }: TransferFormProps) {
   const t = useT('capture');
   const ws = useWorkspaceId();
   const navigate = useNavigate();
@@ -47,19 +53,41 @@ export function TransferForm({ initial, original }: TransferFormProps) {
   const editing = original !== undefined;
   const accounts = useAccounts({ includeArchived: editing }).data ?? [];
 
-  const [pair, setPair] = useState<TransferPair>(() => (editing ? { fromId: initial.fromId, toId: initial.toId } : defaultPair(accounts, initial.fromId, initial.toId)));
-  const [expr, setExpr] = useState(initial.expr);
-  const [minor, setMinor] = useState<Minor | null>(() => {
-    const r = evaluateExpression(initial.expr, currency.minorDigits);
-    return r.ok && r.minor > 0 ? r.minor : null;
+  const minorOf = useCallback(
+    (text: string): Minor | null => {
+      const r = evaluateExpression(text, currency.minorDigits);
+      return r.ok && r.minor > 0 ? r.minor : null;
+    },
+    [currency.minorDigits],
+  );
+  const [reading, setReading] = useState<Reading | null>(delivered);
+  const [start] = useState(() => {
+    const before: TransferState = {
+      ...(editing ? { fromId: initial.fromId, toId: initial.toId } : defaultPair(accounts, initial.fromId, initial.toId)),
+      expr: initial.expr,
+      date: initial.date,
+      description: initial.description,
+    };
+    const draft = delivered?.result.drafts[0];
+    return { before, after: draft === undefined ? before : fillTransfer(before, draft, currency.minorDigits) };
   });
-  const [date, setDate] = useState(initial.date);
-  const [description, setDescription] = useState(initial.description);
+  /** El formulario antes y después de la última lectura, para poder quitarla. */
+  const filledBy = useRef(delivered === null ? null : start);
+  const [quickOpen, setQuickOpen] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  const [focusSignal, setFocusSignal] = useState(0);
+  const [pair, setPair] = useState<TransferPair>({ fromId: start.after.fromId, toId: start.after.toId });
+  const [expr, setExpr] = useState(start.after.expr);
+  const [minor, setMinor] = useState<Minor | null>(() => minorOf(start.after.expr));
+  const [date, setDate] = useState(start.after.date);
+  const [description, setDescription] = useState(start.after.description);
   const [notes, setNotes] = useState(initial.notes);
   const [picking, setPicking] = useState<'from' | 'to' | null>(null);
   const [panel, setPanel] = useState<'date' | 'note' | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [showErrors, setShowErrors] = useState(false);
+  // `busy` llega un render tarde: dos toques seguidos transferían dos veces.
+  const saving = useRef(false);
 
   // La primera vez que llegan las cuentas (enlace directo), se arma el par por defecto.
   useEffect(() => {
@@ -106,10 +134,12 @@ export function TransferForm({ initial, original }: TransferFormProps) {
   const busy = create.isPending || update.isPending;
 
   const save = async (amount: Minor) => {
+    if (saving.current) return;
     setShowErrors(true);
     const errs = validateTransfer(pair, amount);
     if (errs.length > 0 || pair.fromId === null || pair.toId === null) return;
     setSaveError(null);
+    saving.current = true;
     try {
       if (original !== undefined) {
         const p: TxPatch = {};
@@ -131,6 +161,7 @@ export function TransferForm({ initial, original }: TransferFormProps) {
       setDirty(false);
       sheet.close();
     } catch (e) {
+      saving.current = false;
       setSaveError(errorMessage(e, tGlobal));
     }
   };
@@ -143,6 +174,69 @@ export function TransferForm({ initial, original }: TransferFormProps) {
     setDirty(false);
     void navigate(`/e/${ws}/nuevo?${q.toString()}`, { replace: true });
   };
+
+  // ── Captura por texto ──
+  const latest = useRef<TransferState>(start.after);
+  latest.current = { ...pair, expr, date, description };
+  const onReading = useCallback(
+    (r: Reading | null) => {
+      const last = filledBy.current;
+      const before = last === null ? latest.current : unfill(latest.current, last.before, last.after);
+      const draft = r?.result.drafts[0];
+      const after = draft === undefined ? before : fillTransfer(before, draft, currency.minorDigits);
+      filledBy.current = r === null ? null : { before, after };
+      setReading(r);
+      setPair({ fromId: after.fromId, toId: after.toId });
+      setExpr(after.expr);
+      setMinor(minorOf(after.expr));
+      setDate(after.date);
+      setDescription(after.description);
+      setPicking(null);
+      setPanel(null);
+      setSaveError(null);
+    },
+    [currency.minorDigits, minorOf],
+  );
+  const describePart = (part: QuickPart): { name: string; value: string } => {
+    switch (part) {
+      case 'amount':
+        return { name: t('amount.label'), value: minor === null ? '' : money(minor) };
+      case 'date':
+        return { name: t('date.label'), value: formatDate(date) };
+      case 'account':
+        return { name: t('transfer.from'), value: from?.name ?? '' };
+      case 'to_account':
+        return { name: t('transfer.to'), value: to?.name ?? '' };
+      case 'description':
+        return { name: t('transfer.note'), value: description };
+      default:
+        return { name: t('kind.label'), value: tGlobal('ui.kind.transfer') };
+    }
+  };
+  const goToPart = (part: QuickPart) => {
+    setPicking(null);
+    if (keypad) setPanel(part === 'date' ? 'date' : part === 'description' ? 'note' : null);
+    if (part === 'amount') setFocusSignal((n) => n + 1);
+    else requestAnimationFrame(() => focusPart(root.current, part));
+  };
+  const quickView = editing ? null : (
+    <QuickText
+      form="transfer"
+      keypad={keypad}
+      open={quickOpen}
+      onOpenChange={setQuickOpen}
+      reading={reading}
+      onReading={onReading}
+      describe={describePart}
+      onPart={goToPart}
+      amountMinor={minor}
+      onAmount={(m) => {
+        setExpr(exprFromMinor(m, currency.minorDigits));
+        setMinor(m);
+        setFocusSignal((n) => n + 1);
+      }}
+    />
+  );
   const kindOptions: SegmentedOption<SegValue>[] = [
     { value: 'income', label: tGlobal('ui.kind.income'), tone: 'var(--in)' },
     { value: 'expense', label: tGlobal('ui.kind.expense'), tone: 'var(--out)' },
@@ -160,7 +254,10 @@ export function TransferForm({ initial, original }: TransferFormProps) {
         disabled={editing}
         aria-expanded={editing ? undefined : picking === side}
         aria-label={editing ? `${caption}: ${a?.name ?? ''}` : t('transfer.change', { side: caption, name: a?.name ?? '' })}
-        onClick={() => setPicking((p) => (p === side ? null : side))}
+        onClick={() => {
+          setQuickOpen(false);
+          setPicking((p) => (p === side ? null : side));
+        }}
       >
         <span className="cap-xfer__caption">{caption}</span>
         <span className="cap-xfer__name">
@@ -173,14 +270,16 @@ export function TransferForm({ initial, original }: TransferFormProps) {
   };
 
   const noteField = (
-    <Field label={t('transfer.note')} {...(keypad ? {} : { aside: <InfoTip>{t('transfer.info')}</InfoTip> })}>
-      <Input value={description} placeholder={fallbackDescription} autoComplete="off" enterKeyHint="done" onChange={(e) => setDescription(e.currentTarget.value)} />
-    </Field>
+    <div data-part="description">
+      <Field label={t('transfer.note')} {...(keypad ? {} : { aside: <InfoTip>{t('transfer.info')}</InfoTip> })}>
+        <Input value={description} placeholder={fallbackDescription} autoComplete="off" enterKeyHint="done" onChange={(e) => setDescription(e.currentTarget.value)} />
+      </Field>
+    </div>
   );
   const body = (
     <>
       <div className="cap-xfer__pair">
-        {card('from')}
+        <div data-part="account">{card('from')}</div>
         <IconButton
           label={t('transfer.swap')}
           icon={ArrowDownUp}
@@ -188,7 +287,7 @@ export function TransferForm({ initial, original }: TransferFormProps) {
           disabled={editing}
           onClick={() => setPair((p) => swap(p))}
         />
-        {card('to')}
+        <div data-part="to_account">{card('to')}</div>
       </div>
       {picking === null || editing ? null : (
         <div className="cap-panel">
@@ -240,7 +339,7 @@ export function TransferForm({ initial, original }: TransferFormProps) {
             <InfoTip>{t('transfer.info')}</InfoTip>
           </div>
           {panel === 'date' ? (
-            <div className="cap-panel">
+            <div className="cap-panel" data-part="date">
               <DateGroup label={t('date.label')} value={date} onChange={(d) => d !== '' && setDate(d)} today={today} />
               <Button variant="secondary" onClick={() => setPanel(null)}>
                 {t('done')}
@@ -259,7 +358,9 @@ export function TransferForm({ initial, original }: TransferFormProps) {
       ) : (
         <>
           {noteField}
-          <DateGroup label={t('date.label')} value={date} onChange={(d) => d !== '' && setDate(d)} today={today} />
+          <div data-part="date">
+            <DateGroup label={t('date.label')} value={date} onChange={(d) => d !== '' && setDate(d)} today={today} />
+          </div>
           <Field label={t('notes.label')}>
             <Textarea value={notes} rows={2} onChange={(e) => setNotes(e.currentTarget.value)} />
           </Field>
@@ -270,7 +371,8 @@ export function TransferForm({ initial, original }: TransferFormProps) {
   );
 
   return (
-    <div className={keypad ? 'cap-entry cap-entry--keypad cap-xfer' : 'cap-entry cap-entry--form cap-xfer'} data-kind="transfer">
+    <div className={keypad ? 'cap-entry cap-entry--keypad cap-xfer' : 'cap-entry cap-entry--form cap-xfer'} data-kind="transfer" ref={root}>
+      {keypad ? null : quickView}
       {editing ? (
         <p className="cap-xfer__head">
           <ArrowLeftRight aria-hidden="true" />
@@ -279,6 +381,7 @@ export function TransferForm({ initial, original }: TransferFormProps) {
       ) : (
         <Segmented<SegValue> label={t('kind.label')} options={kindOptions} value="transfer" onChange={changeKind} fullWidth />
       )}
+      {keypad ? quickView : null}
       <AmountEntry
         keypad={keypad}
         kind="transfer"
@@ -291,7 +394,8 @@ export function TransferForm({ initial, original }: TransferFormProps) {
         onSubmit={(m) => void save(m)}
         submitLabel={editing ? t('saveChanges') : keypad ? tGlobal('ui.keypad.submit.transfer') : t('transfer.submit')}
         busy={busy}
-        hideKeys={picking !== null || panel !== null}
+        hideKeys={picking !== null || panel !== null || quickOpen}
+        focusSignal={focusSignal}
         error={saveError}
         autoFocus
       >

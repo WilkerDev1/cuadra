@@ -1,12 +1,14 @@
 // Hooks propios de la captura: modo de teclado, fecha de hoy, avisos suaves, sugerencias y categorías frecuentes.
 // Todo el acceso a datos va por `useCuadraQuery` / hooks de app/data sobre los servicios del núcleo.
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useCuadra } from '../../app/data/CuadraProvider';
 import { useCuadraQuery } from '../../app/data/useCuadraQuery';
 import { useSetting, useWorkspace, useWorkspaceId } from '../../app/data/hooks';
 import { useBreakpoint } from '../../app/state/breakpoint';
-import { systemClock, type Currency, type FieldValues, type Id, type IsoDate, type Minor, type TransferDraft, type TxDraft, type TxKind, type Warning } from '../../core';
+import { parseQuickText, systemClock, type Currency, type FieldValues, type Id, type IsoDate, type Minor, type TransferDraft, type TxDraft, type TxKind, type Warning } from '../../core';
 import { getLocale } from '../../i18n/format';
 import { amountParts, DEFAULT_CURRENCY } from '../../ui';
+import { conceptsToLookUp, mergeSuggestions, type Reading } from './logic/quick';
 
 // ── Entorno ───────────────────────────────────────────────────────────────────────────
 
@@ -111,4 +113,31 @@ export function useOptionCounts(fieldId: Id | undefined, kind: 'income' | 'expen
     enabled: fieldId !== undefined,
   });
   return q.data?.groups ?? [];
+}
+
+// ── Captura por texto ─────────────────────────────────────────────────────────────────
+
+/**
+ * Lee un texto con las cuentas, los campos y las costumbres del espacio. Dos pasadas: la primera con los conceptos
+ * más usados; si salen conceptos que no están entre ellos, se buscan y se lee otra vez. Todo en el dispositivo.
+ */
+export function useQuickReader(): (text: string) => Promise<Reading> {
+  const cuadra = useCuadra();
+  const ws = useWorkspaceId();
+  const currency = useCurrency();
+  const today = useToday();
+  return useCallback(
+    async (text) => {
+      const usual = (kind: 'income' | 'expense') => cuadra.transactions.suggestDescriptions(ws, '', { kind, limit: 50 });
+      const [accounts, fields, income, expense] = await Promise.all([cuadra.accounts.list(ws), cuadra.fields.list(ws), usual('income'), usual('expense')]);
+      const known = mergeSuggestions(income, expense);
+      const ctx = { today, currency, accounts, fields, suggestions: known };
+      const first = parseQuickText(text, ctx);
+      const concepts = conceptsToLookUp(first, known);
+      if (concepts.length === 0) return { result: first, fields };
+      const more = await Promise.all(concepts.map((c) => cuadra.transactions.suggestDescriptions(ws, c, { limit: 5 })));
+      return { result: parseQuickText(text, { ...ctx, suggestions: mergeSuggestions(known, ...more) }), fields };
+    },
+    [cuadra, ws, currency, today],
+  );
 }

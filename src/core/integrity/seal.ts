@@ -6,7 +6,9 @@
 // medio. Qué no detecta por sí sola: recalcular la cadena entera o cortar el final. Para eso están los códigos
 // de verificación impresos y la numeración sin huecos de cada cuenta.
 //
-// Los sellos se calculan con lo que se lee de la base, no con lo que el servicio cree haber escrito.
+// Los sellos se calculan con lo que se lee de la base, no con lo que el servicio cree haber escrito. Y antes de
+// volver a sellar un movimiento se comprueba que lo que había era lo último sellado: si no, alguien lo cambió por
+// fuera, y sellarlo de nuevo borraría la prueba. Ese movimiento se queda con su sello viejo y verificar lo señala.
 import type { SqlExecutor, SqlValue } from '../ports';
 import { runSeries } from '../ports';
 import { sha256Hex } from '../sha256';
@@ -24,17 +26,36 @@ export type SealPair = readonly [transactionId: Id, hash: string];
 /** Ámbito de la cadena de una acción. */
 export const scopeOf = (workspaceId: Id | null): string => workspaceId ?? '';
 
-/** Sello de un movimiento: 128 bits de SHA-256 de todo lo que lo define. `values`, en cualquier orden. */
-export function sealOf(t: TransactionRecord, values: readonly FieldValueRecord[]): string {
+/** Fuera del sello: search_text (sale de la descripción y las notas) y updated_at (cuándo, no qué). */
+export type SealedMovement = Omit<TransactionRecord, 'search_text' | 'updated_at'>;
+export type SealedValue = Omit<FieldValueRecord, 'transaction_id'>;
+/** Impuesto de un movimiento, tal como entra en su sello. */
+export type SealedTax = readonly [taxId: Id, baseMinor: number, amountMinor: number];
+
+const byFirst = <T extends readonly [string, ...unknown[]]>(a: T, b: T): number => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0);
+
+/**
+ * Sello de un movimiento: 128 bits de SHA-256 de todo lo que lo define. `values` y `taxes`, en cualquier orden.
+ * Sin impuestos, el contenido es el mismo que antes de que existieran: los sellos anteriores siguen valiendo.
+ */
+export function sealOf(t: SealedMovement, values: readonly SealedValue[], taxes: readonly SealedTax[] = []): string {
   const fields = values
     .map((v) => [v.field_id, v.value_text, v.value_number, v.value_date, v.value_option_id, v.value_bool] as const)
-    .sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+    .sort(byFirst);
   return sha256Hex(
     JSON.stringify([
-      SEAL_VERSION, t.id, t.account_id, t.seq, t.kind, t.direction, t.amount_minor, t.date, t.description, t.notes,
-      t.status, t.void_reason, t.voided_at, t.batch_id, t.transfer_group_id, t.recorded_at, fields,
+      SEAL_VERSION, t.id, t.workspace_id, t.account_id, t.seq, t.kind, t.direction, t.amount_minor, t.date,
+      t.description, t.notes, t.status, t.void_reason, t.voided_at, t.voided_with_batch, t.batch_id,
+      t.transfer_group_id, t.recorded_at, fields,
+      ...(taxes.length > 0 ? [[...taxes].sort(byFirst)] : []),
     ]),
   ).slice(0, 32);
+}
+
+/** Sello de la imagen que dejó el trigger en sys_unsealed.before (vista sys_movement_image). */
+function sealOfImage(image: string): string {
+  const { t, v, x } = JSON.parse(image) as { t: SealedMovement; v: Array<SealedValue & { value_number: string | null }>; x: SealedTax[] };
+  return sealOf(t, v.map((f) => ({ ...f, value_number: f.value_number === null ? null : Number(f.value_number) })), x);
 }
 
 /** Hash de una acción en su posición. `changes` en orden de ord; `seals`, en cualquier orden. */
@@ -50,7 +71,7 @@ export function chainHash(
       action.id, action.at, action.action, action.entity_type, action.entity_id, action.account_id, action.batch_id,
       action.message, action.params, action.meta,
       changes.map((c) => [c.entity_id, c.path, c.old_value, c.new_value]),
-      [...seals].sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0)),
+      [...seals].sort(byFirst),
     ]),
   );
 }
@@ -63,35 +84,84 @@ export async function chainHead(tx: SqlExecutor, scope: string): Promise<{ pos: 
   return row ?? null;
 }
 
-/**
- * Sellos del contenido actual de los movimientos de un espacio: todos, o solo los que la transacción en curso
- * tocó. CROSS JOIN fija el orden: se parte de los tocados (pocos) y no de la tabla entera.
- */
-export async function currentSeals(tx: SqlExecutor, workspaceId: Id, which: 'all' | 'touched'): Promise<SealPair[]> {
-  const from = which === 'all' ? 'transactions t' : 'sys_unsealed u CROSS JOIN transactions t ON t.id = u.transaction_id';
-  const out: SealPair[] = [];
-  let after = '';
-  for (;;) {
-    const rows = await tx.all<TransactionRecord>(
-      `SELECT ${selectColumns('transactions', 't')} FROM ${from}
-       WHERE t.id > ? AND t.workspace_id = ? ORDER BY t.id LIMIT ${CHUNK}`,
-      [after, workspaceId],
-    );
-    const last = rows[rows.length - 1];
-    if (last === undefined) return out;
-    const values = await tx.all<FieldValueRecord>(
+/** Agrupa filas por una clave, conservando el orden. */
+export function groupBy<T>(rows: readonly T[], key: (row: T) => string): Map<string, T[]> {
+  const out = new Map<string, T[]>();
+  for (const row of rows) {
+    const k = key(row);
+    const list = out.get(k);
+    if (list) list.push(row);
+    else out.set(k, [row]);
+  }
+  return out;
+}
+
+/** Impuestos del movimiento `t`, leídos con él para no gastar otro viaje. */
+type WithTaxes = { taxes: string };
+const TAXES_OF_T = `(SELECT json_group_array(json_array(x.tax_id, x.base_minor, x.amount_minor))
+  FROM transaction_taxes x WHERE x.transaction_id = t.id) AS taxes`;
+
+/** Sellos del contenido actual de unas filas ya leídas con sus impuestos (una consulta para sus valores). */
+async function sealRows<T extends SealedMovement & WithTaxes>(tx: SqlExecutor, rows: readonly T[]): Promise<Array<{ row: T; seal: string }>> {
+  if (rows.length === 0) return [];
+  const values = groupBy(
+    await tx.all<FieldValueRecord>(
       `SELECT ${selectColumns('transaction_field_values', 'v')} FROM transaction_field_values v
        WHERE v.transaction_id IN (SELECT value FROM json_each(?))`,
       [JSON.stringify(rows.map((r) => r.id))],
+    ),
+    (v) => v.transaction_id,
+  );
+  return rows.map((row) => ({ row, seal: sealOf(row, values.get(row.id) ?? [], JSON.parse(row.taxes) as SealedTax[]) }));
+}
+
+/** Sellos del contenido actual de todos los movimientos de un espacio. */
+export async function currentSeals(tx: SqlExecutor, workspaceId: Id): Promise<SealPair[]> {
+  const out: SealPair[] = [];
+  let after = '';
+  for (;;) {
+    const rows = await tx.all<TransactionRecord & WithTaxes>(
+      `SELECT ${selectColumns('transactions', 't')}, ${TAXES_OF_T} FROM transactions t
+       WHERE t.id > ? AND +t.workspace_id = ? ORDER BY t.id LIMIT ${CHUNK}`, // «+»: por id, sin ordenar el libro en cada lote
+      [after, workspaceId],
     );
-    const byTx = new Map<Id, FieldValueRecord[]>();
-    for (const v of values) {
-      const list = byTx.get(v.transaction_id);
-      if (list) list.push(v);
-      else byTx.set(v.transaction_id, [v]);
-    }
-    for (const r of rows) out.push([r.id, sealOf(r, byTx.get(r.id) ?? [])]);
-    if (rows.length < CHUNK) return out;
+    for (const { row, seal } of await sealRows(tx, rows)) out.push([row.id, seal]);
+    const last = rows[rows.length - 1];
+    if (last === undefined || rows.length < CHUNK) return out;
+    after = last.id;
+  }
+}
+
+/** Último sello de cada movimiento según la cadena de un ámbito. */
+async function lastSeals(tx: SqlExecutor, scope: string, ids: readonly Id[]): Promise<Map<Id, string>> {
+  const rows = await tx.all<{ id: string; hash: string }>(
+    `SELECT s.transaction_id AS id, s.hash AS hash FROM audit_seals s JOIN audit_chain c ON c.action_id = s.action_id
+     WHERE s.transaction_id IN (SELECT value FROM json_each(?)) AND c.scope = ? ORDER BY c.pos`,
+    [JSON.stringify(ids), scope],
+  );
+  return new Map(rows.map((r) => [r.id, r.hash]));
+}
+
+/**
+ * Sellos nuevos de los movimientos que tocó la transacción en curso, sin los que ya venían alterados por fuera.
+ * CROSS JOIN fija el orden: se parte de los tocados (pocos) y no de la tabla entera.
+ */
+async function touchedSeals(tx: SqlExecutor, scope: string): Promise<SealPair[]> {
+  const out: SealPair[] = [];
+  let after = '';
+  for (;;) {
+    const rows = await tx.all<TransactionRecord & WithTaxes & { before: string | null }>(
+      `SELECT ${selectColumns('transactions', 't')}, ${TAXES_OF_T}, u.before AS before
+       FROM sys_unsealed u CROSS JOIN transactions t ON t.id = u.transaction_id
+       WHERE u.transaction_id > ? AND t.workspace_id = ? ORDER BY u.transaction_id LIMIT ${CHUNK}`,
+      [after, scope],
+    );
+    const existing = rows.filter((r) => r.before !== null).map((r) => r.id);
+    const known = existing.length > 0 ? await lastSeals(tx, scope, existing) : new Map<Id, string>();
+    const clean = rows.filter((r) => r.before === null || sealOfImage(r.before) === known.get(r.id));
+    for (const { row, seal } of await sealRows(tx, clean)) out.push([row.id, seal]);
+    const last = rows[rows.length - 1];
+    if (last === undefined || rows.length < CHUNK) return out;
     after = last.id;
   }
 }
@@ -106,7 +176,7 @@ async function chainLegacy(tx: SqlExecutor, scope: string, before: Id): Promise<
   for (;;) {
     const actions = await tx.all<AuditLogRecord>(
       `SELECT ${selectColumns('audit_log')} FROM audit_log
-       WHERE id > ? AND id <> ? AND workspace_id IS ? ORDER BY id LIMIT ${CHUNK}`,
+       WHERE id > ? AND id <> ? AND +workspace_id IS ? ORDER BY id LIMIT ${CHUNK}`,
       [after, before, scope === '' ? null : scope],
     );
     const last = actions[actions.length - 1];
@@ -116,12 +186,7 @@ async function chainLegacy(tx: SqlExecutor, scope: string, before: Id): Promise<
        WHERE action_id IN (SELECT value FROM json_each(?)) ORDER BY action_id, ord`,
       [JSON.stringify(actions.map((a) => a.id))],
     );
-    const byAction = new Map<Id, AuditChangeRecord[]>();
-    for (const c of changes) {
-      const list = byAction.get(c.action_id);
-      if (list) list.push(c);
-      else byAction.set(c.action_id, [c]);
-    }
+    const byAction = groupBy(changes, (c) => c.action_id);
     const rows: SqlValue[][] = [];
     for (const action of actions) {
       const at: { scope: string; pos: number; prevHash: string } = { scope, pos: (head?.pos ?? 0) + 1, prevHash: head?.hash ?? '' };
@@ -147,9 +212,9 @@ export async function sealAction(tx: SqlExecutor, actionId: Id): Promise<void> {
   let seals: SealPair[] = [];
   if (head === null) {
     head = await chainLegacy(tx, scope, actionId);
-    if (scope !== '') seals = await currentSeals(tx, scope, 'all');
+    if (scope !== '') seals = await currentSeals(tx, scope);
   } else if (scope !== '') {
-    seals = await currentSeals(tx, scope, 'touched');
+    seals = await touchedSeals(tx, scope);
   }
   const changes = await tx.all<AuditChangeRecord>(
     `SELECT ${selectColumns('audit_log_changes')} FROM audit_log_changes WHERE action_id = ? ORDER BY ord`,
@@ -162,8 +227,29 @@ export async function sealAction(tx: SqlExecutor, actionId: Id): Promise<void> {
   }
   await runSeries(tx, [
     { sql: insertSql('audit_chain'), params: [actionId, scope, at.pos, at.prevHash, hash] },
-    ...(seals.length > 0
-      ? [{ sql: 'DELETE FROM sys_unsealed WHERE transaction_id IN (SELECT transaction_id FROM audit_seals WHERE action_id = ?)', params: [actionId] }]
-      : []),
+    // Todo lo del espacio queda atendido, sellado o señalado. Si queda algo de otro, `mutate` deshace.
+    { sql: 'DELETE FROM sys_unsealed WHERE transaction_id IN (SELECT id FROM transactions t WHERE t.workspace_id = ? AND t.id = sys_unsealed.transaction_id)', params: [scope] },
   ]);
+}
+
+/**
+ * Antes de cada mutación. En reposo no hay movimientos por sellar ni modo mantenimiento: si los hay, los dejó
+ * alguien que escribió en la base por fuera. Se quitan para que la acción que empieza no selle ese cambio como
+ * suyo ni corra con los triggers apagados.
+ */
+export async function clearForeignMarks(tx: SqlExecutor): Promise<void> {
+  const found = await tx.get(
+    `SELECT 1 AS x WHERE EXISTS (SELECT 1 FROM sys_unsealed)
+       OR EXISTS (SELECT 1 FROM settings WHERE scope_id = '' AND key = 'sys.maintenance')`,
+  );
+  if (found === undefined) return;
+  await runSeries(tx, [
+    { sql: 'DELETE FROM sys_unsealed' },
+    { sql: "DELETE FROM settings WHERE scope_id = '' AND key = 'sys.maintenance'" },
+  ]);
+}
+
+/** ¿Quedó algún movimiento tocado sin acción que lo cubra? */
+export async function hasUnsealed(tx: SqlExecutor): Promise<boolean> {
+  return (await tx.get('SELECT 1 AS x FROM sys_unsealed LIMIT 1')) !== undefined;
 }

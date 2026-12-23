@@ -52,6 +52,13 @@ function range(min: string | undefined, max: string | undefined, t: ChipsCtx['t'
   return t('ledger.filter.atMost', { max: max ?? '' });
 }
 
+/** ¿El periodo deja fuera alguna fecha? */
+export function isDateLimited(filter: TxFilter): boolean {
+  const p = filter.period;
+  if (p === undefined) return false;
+  return 'preset' in p ? p.preset !== 'all' : p.from !== undefined || p.to !== undefined;
+}
+
 export function filterChips(filter: TxFilter, ctx: ChipsCtx): FilterChip[] {
   const chips: FilterChip[] = [];
   const accounts = (filter.accountIds ?? []).filter((id) => id !== ctx.fixedAccountId);

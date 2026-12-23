@@ -10,13 +10,10 @@ export const feature: FeatureModule = {
     { path: 'plantillas', scope: 'root', titleKey: 'backup.tpl.title', lazy: () => import('./routes/Templates') },
     { path: 'ajustes/plantilla', scope: 'workspace', titleKey: 'backup.tpl.workspaceTitle', lazy: () => import('./routes/WorkspaceTemplate') },
   ],
-  nav: [
-    { id: 'backup', scope: 'root', to: 'respaldo', labelKey: 'backup.nav', icon: Save, placement: 'more', group: 'config', order: 80 },
-    { id: 'templates', scope: 'root', to: 'plantillas', labelKey: 'backup.templates.nav', icon: LayoutTemplate, placement: 'more', group: 'config', order: 85 },
-    { id: 'install-settings', scope: 'root', to: 'ajustes', labelKey: 'backup.settings.nav', icon: SlidersHorizontal, placement: 'settings', group: 'app', order: 90 },
-  ],
   settingsSections: [
     { id: 'backup-backup', scope: 'root', labelKey: 'backup.nav', icon: Save, to: 'respaldo', order: 80 },
     { id: 'backup-template', scope: 'workspace', labelKey: 'backup.tpl.workspaceNav', icon: LayoutTemplate, to: 'ajustes/plantilla', order: 70 },
+    { id: 'templates', scope: 'root', labelKey: 'backup.templates.nav', icon: LayoutTemplate, to: 'plantillas', order: 75 },
+    { id: 'install', scope: 'root', labelKey: 'common.section.app', icon: SlidersHorizontal, to: 'ajustes', order: 90 },
   ],
 };

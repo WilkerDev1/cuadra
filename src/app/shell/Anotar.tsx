@@ -1,132 +1,82 @@
-import { ChevronUp, Plus } from 'lucide-react';
-import { useEffect, useId, useRef, type CSSProperties, type KeyboardEvent } from 'react';
+import { Plus } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import { useT } from '../../i18n';
-import { htmlAttrs } from '../../ui/lib';
-import { useOptionalWorkspaceId, useWorkspaceSetting } from '../data/hooks';
+import { Fab, type FabHandle } from '../../ui';
+import { useOptionalWorkspaceId } from '../data/hooks';
+import { queryDefs } from '../data/queryDefs';
+import { useCuadraQuery } from '../data/useCuadraQuery';
 import { useQuickActions } from '../registry/hooks';
-import type { QuickAction } from '../registry/types';
+import { resolveTo } from '../registry/links';
+import { useGo } from '../registry/navigation';
 import { useUiStore } from '../state/uiStore';
-import { LONG_PRESS_MS, pickDefaultAction } from './anotar';
-import { useNavigateWithTransition } from './transitions';
-import { resolveTo } from './workspaceLink';
+import { pickDefaultAction } from './anotar';
+
+/** `true` mientras se baja por la página; al subir o arriba del todo, `false`. */
+function useScrollingDown(enabled: boolean): boolean {
+  const [down, setDown] = useState(false);
+  useEffect(() => {
+    if (!enabled) return;
+    let last = window.scrollY;
+    const onScroll = () => {
+      const y = window.scrollY;
+      if (Math.abs(y - last) < 12) return;
+      setDown(y > last && y > 80);
+      last = y;
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, [enabled]);
+  return down;
+}
 
 /**
- * Botón «Anotar». Toque: abre la acción del último tipo usado. Pulsación larga (400 ms) o `^`: menú con todas las
- * acciones rápidas del registro y su atajo. `pill` es la pastilla de la barra inferior; `side` la del riel y la
- * barra lateral (a 72 px se queda en el icono).
+ * «Anotar»: tocar abre Nuevo con el último tipo usado; mantener pulsado, clic derecho, flecha arriba o la tecla `n`
+ * abren las demás formas de anotar. `float` flota en el móvil y se queda en el icono al bajar; `rail` va en el riel.
  */
-export function Anotar({ variant }: { variant: 'pill' | 'side' }) {
+export function Anotar({ variant, extended = true, wsId: given }: { variant: 'float' | 'rail'; extended?: boolean; wsId?: string }) {
   const t = useT();
-  const go = useNavigateWithTransition();
-  const wsId = useOptionalWorkspaceId();
+  const go = useGo();
+  const routeId = useOptionalWorkspaceId();
+  const wsId = given ?? routeId;
   const actions = useQuickActions();
-  const [lastKind] = useWorkspaceSetting('capture.lastKind');
+  // En las páginas de la raíz no hay espacio en la ruta: se consulta con el que da el marco.
+  const { data: lastKind } = useCuadraQuery({ ...queryDefs.workspaceSetting(wsId ?? '', 'capture.lastKind'), enabled: wsId !== undefined });
   const overlay = useUiStore((s) => s.overlay);
   const closeOverlay = useUiStore((s) => s.closeOverlay);
-  const root = useRef<HTMLDivElement>(null);
-  const menu = useRef<HTMLDivElement>(null);
-  const timer = useRef<number | undefined>(undefined);
-  const longPressed = useRef(false);
-  const menuId = useId();
-  const anchor = `--anotar${useId().replace(/[^a-zA-Z0-9]/g, '')}`;
-  const defaultAction = pickDefaultAction(actions, lastKind);
+  const box = useRef<HTMLDivElement>(null);
+  const fab = useRef<FabHandle>(null);
+  const down = useScrollingDown(variant === 'float');
 
-  const open = (action: QuickAction) => {
-    menu.current?.hidePopover();
-    go(resolveTo('workspace', action.to, wsId));
-  };
-  const showMenu = () => {
-    if (menu.current !== null && !menu.current.matches(':popover-open')) menu.current.showPopover();
-  };
-
-  // El atajo `n` pide abrir el menú: lo atiende la instancia visible (hay una por tamaño de pantalla).
+  // `n` pide el menú: lo atiende la instancia visible (hay una por tamaño de pantalla).
   useEffect(() => {
-    if (overlay !== 'fab') return;
-    if (root.current !== null && root.current.getClientRects().length > 0) {
-      closeOverlay('fab');
-      showMenu();
-    }
+    if (overlay !== 'fab' || box.current === null || box.current.getClientRects().length === 0) return;
+    closeOverlay('fab');
+    fab.current?.openMenu();
   }, [overlay, closeOverlay]);
 
-  useEffect(() => () => window.clearTimeout(timer.current), []);
-
   if (actions.length === 0 || wsId === undefined) return null;
-
-  const onMenuKey = (event: KeyboardEvent) => {
-    const items = Array.from(menu.current?.querySelectorAll<HTMLButtonElement>('button') ?? []);
-    const index = items.indexOf(document.activeElement as HTMLButtonElement);
-    const dir = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0;
-    if (dir === 0) return;
-    event.preventDefault();
-    items[(index + dir + items.length) % items.length]?.focus();
-  };
-
+  const main = pickDefaultAction(actions, lastKind);
+  const open = (to: string) => go(resolveTo('workspace', to, wsId));
   return (
-    <div className={`anotar anotar--${variant}`} ref={root} data-anotar style={{ anchorName: anchor } as CSSProperties}>
-      <button
-        type="button"
-        className="anotar__main"
-        title={t('common.fab.label')}
-        onPointerDown={() => {
-          longPressed.current = false;
-          timer.current = window.setTimeout(() => {
-            longPressed.current = true;
-            showMenu();
-          }, LONG_PRESS_MS);
-        }}
-        onPointerUp={() => window.clearTimeout(timer.current)}
-        onPointerLeave={() => window.clearTimeout(timer.current)}
-        onPointerCancel={() => window.clearTimeout(timer.current)}
-        onContextMenu={(e) => e.preventDefault()}
-        onClick={() => {
-          if (longPressed.current) {
-            longPressed.current = false;
-            return;
-          }
-          if (defaultAction !== undefined) open(defaultAction);
-        }}
-      >
-        <Plus aria-hidden strokeWidth={2.5} />
-        <span className="anotar__label">{t('common.fab.label')}</span>
-      </button>
-      <button
-        type="button"
-        className="anotar__caret"
-        aria-label={t('common.fab.menu')}
-        popoverTarget={menuId}
-        aria-haspopup="menu"
-      >
-        <ChevronUp aria-hidden />
-      </button>
-      <div
-        ref={menu}
-        id={menuId}
-        role="menu"
-        aria-label={t('common.fab.menu')}
-        className="ui-pop anotar__menu"
-        style={{ positionAnchor: anchor } as CSSProperties}
-        {...htmlAttrs({ popover: 'auto' })}
-        onToggle={(e) => {
-          if ((e as unknown as ToggleEvent).newState === 'open') {
-            requestAnimationFrame(() => menu.current?.querySelector<HTMLButtonElement>('button')?.focus());
-          }
-        }}
-        onKeyDown={onMenuKey}
-      >
-        {actions.map((action) => (
-          <button
-            key={action.id}
-            type="button"
-            role="menuitem"
-            className={`anotar__item anotar__item--${action.tone}`}
-            onClick={() => open(action)}
-          >
-            <action.icon aria-hidden />
-            <span>{t(action.labelKey)}</span>
-            {action.shortcut === undefined ? null : <kbd>{action.shortcut.toUpperCase()}</kbd>}
-          </button>
-        ))}
-      </div>
+    <div className={`anotar anotar--${variant}`} ref={box}>
+      <Fab
+        ref={fab}
+        label={t('common.fab.label')}
+        icon={Plus}
+        extended={extended && !down}
+        flat={variant === 'rail'}
+        menuAt={variant === 'rail' ? 'beside' : 'above'}
+        shortcut="n"
+        menuLabel={t('common.fab.menu')}
+        {...(main === undefined ? {} : { onPress: () => open(main.to) })}
+        items={actions.map((a) => ({
+          id: a.id,
+          label: t(a.labelKey),
+          icon: a.icon,
+          ...(a.shortcut === undefined ? {} : { shortcut: a.shortcut.toUpperCase() }),
+          onSelect: () => open(a.to),
+        }))}
+      />
     </div>
   );
 }

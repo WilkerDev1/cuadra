@@ -3,17 +3,20 @@ import { Link, useBlocker, useLocation, useMatches, useNavigate, useOutlet, useP
 import { useT } from '../../i18n';
 import { Dialog } from '../../ui';
 import { useWorkspace } from '../data/hooks';
-import { useWorkspaceIndexRoute } from '../registry/hooks';
+import { useDestinations, useSettingsSections, useWorkspaceIndexRoute } from '../registry/hooks';
 import { InspectorContext, InspectorPanel } from '../registry/inspector';
 import { SheetContext, type SheetApi } from '../registry/sheet';
 import type { RouteHandle } from '../router';
-import { useBreakpoint } from '../state/breakpoint';
+import { useBreakpoint, type Breakpoint } from '../state/breakpoint';
 import { useUiStore } from '../state/uiStore';
-import { BottomTabs } from './BottomTabs';
+import { Anotar } from './Anotar';
+import { NavBar } from './NavBar';
+import { locate, tabsOf } from './navigation';
+import { Rail } from './Rail';
+import { SectionTabs } from './SectionTabs';
 import { ShellBanners } from './ShellBanners';
 import { ShellChrome } from './ShellChrome';
 import { SkipLink } from './SkipLink';
-import { Sidebar } from './Sidebar';
 import { TopBar } from './TopBar';
 import { useDocumentTitle, useRouteEffects } from './useRouteEffects';
 import './shell.css';
@@ -25,9 +28,9 @@ interface Background {
 }
 
 /**
- * Marco de las rutas de un espacio (`/e/:wsId`): encabezado y barra inferior en móvil, riel en tableta, barra lateral
- * en escritorio y, desde 1280 px, inspector fijo. Las rutas con `presentation: 'sheet'` salen como hoja o inspector
- * y la página anterior queda detrás.
+ * Marco de las rutas de un espacio (`/e/:wsId`): encabezado, barra inferior y botón flotante en móvil; riel desde
+ * 600 px (se abre desde 1024) y, desde 1280, inspector fijo. Las rutas con `presentation: 'sheet'` salen como hoja o
+ * inspector y la página anterior queda detrás.
  */
 export function AppShell() {
   const t = useT();
@@ -66,16 +69,33 @@ export function AppShell() {
     if (loadedId !== undefined) setLast(loadedId);
   }, [loadedId, setLast]);
 
+  // Dónde está la persona: lo decide la página, no la hoja que tenga encima.
+  const destinations = useDestinations();
+  const wsSettings = useSettingsSections('workspace');
+  const pagePath = isSheet ? (hasBackground ? (background.current?.to ?? '').split('?')[0] ?? '' : `/e/${wsId}`) : location.pathname;
+  const place = useMemo(() => locate(destinations, wsSettings, pagePath, wsId), [destinations, wsSettings, pagePath, wsId]);
+  const destination = destinations.find((d) => d.id === place?.destination);
+  const tabs = tabsOf(destination);
+  const inMore = pagePath === `/e/${wsId}/mas`;
+  const railOpen = useRailOpen(breakpoint);
+  const pageFab = useRef(true);
+  if (!isSheet) pageFab.current = handle?.fab !== false;
+  // En Ajustes y en «Más» no se anota nada: el botón solo taparía la lista.
+  const showFab = pageFab.current && !missing && !inMore && place?.destination !== 'settings';
+
   useRouteEffects(main, { enabled: !isSheet, titleKey: missing ? 'common.wsMissing.title' : handle?.titleKey });
 
   return (
     <InspectorContext.Provider value={inspector}>
-      <div className="shell" data-inspector={claims > 0 ? '' : undefined}>
+      <div className="shell" data-inspector={claims > 0 ? '' : undefined} data-rail={railOpen ? 'open' : 'closed'} data-fab={showFab ? '' : undefined}>
         <SkipLink target={main} />
         <TopBar />
-        <Sidebar />
-        <main id="main" ref={main} className="shell-main">
+        <Rail wsId={wsId} active={place?.destination ?? null} open={railOpen} />
+        <main id="main" ref={main} className="shell-main" data-sections={place?.section != null && tabs.length > 0 ? '' : undefined}>
           <ShellBanners />
+          {destination !== undefined && place?.section != null && tabs.length > 0 ? (
+            <SectionTabs destination={destination} sections={tabs} current={place.section} wsId={wsId} />
+          ) : null}
           {missing ? <WorkspaceMissing /> : isSheet ? (hasBackground ? behind : <IndexBehind />) : outlet}
         </main>
         <aside
@@ -84,7 +104,8 @@ export function AppShell() {
           aria-label={t('common.inspector.label')}
           hidden={claims === 0}
         />
-        <BottomTabs />
+        {showFab ? <Anotar variant="float" /> : null}
+        <NavBar wsId={wsId} active={inMore ? 'more' : (place?.destination ?? null)} />
         {isSheet ? (
           <RouteSheet
             key={location.pathname}
@@ -102,6 +123,13 @@ export function AppShell() {
   );
 }
 
+/** Riel abierto: lo que la persona eligió o, si no eligió, abierto en pantallas amplias. Por debajo de 1024 px, plegado. */
+export function useRailOpen(breakpoint: Breakpoint): boolean {
+  const pref = useUiStore((s) => s.railOpen);
+  if (breakpoint === 'compact' || breakpoint === 'medium') return false;
+  return pref ?? breakpoint === 'wide';
+}
+
 /** El espacio de la URL no existe (o se eliminó): se dice y se ofrece volver a la lista. */
 function WorkspaceMissing() {
   const t = useT('common');
@@ -109,7 +137,7 @@ function WorkspaceMissing() {
     <div className="shell-missing">
       <h1 className="shell-title">{t('wsMissing.title')}</h1>
       <p className="shell-lede">{t('wsMissing.body')}</p>
-      <Link className="shell-button" to="/">
+      <Link className="ui-btn ui-btn--filled" to="/">
         {t('wsMissing.action')}
       </Link>
     </div>

@@ -11,6 +11,8 @@ export default {
   'ledger.empty.first': 'Aquí van tus movimientos.',
   'ledger.empty.firstAction': 'Anotar el primero',
   'ledger.empty.filtered': 'Nada con estos filtros.',
+  'ledger.empty.otherDates': '{n, plural, one {Nada en estas fechas. Hay # movimiento en otras.} other {Nada en estas fechas. Hay # movimientos en otras.}}',
+  'ledger.empty.allDates': 'Ver todas las fechas',
 
   'ledger.kind.income': 'Entrada',
   'ledger.kind.expense': 'Salida',
@@ -162,7 +164,6 @@ export default {
   'ledger.value.unknownAccount': '(cuenta desconocida)',
 
   'ledger.batches.title': 'Lotes',
-  'ledger.batches.link': 'Lotes',
   'ledger.batches.back': '← Lotes',
   'ledger.batches.empty': 'Los lotes que guardes aparecerán aquí y podrás anularlos enteros.',
   'ledger.batches.noneUnbalanced': 'Todos los lotes con total de control cuadran.',

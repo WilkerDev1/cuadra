@@ -1,7 +1,24 @@
 // Verificación del libro (docs/PLAN-0.2.md §3). La cadena la escribe la unidad de trabajo (integrity/seal.ts);
-// este servicio la pone en marcha en libros que ya tenían datos.
-import type { Id } from '../types';
-import { mutate, type CoreDeps } from '../uow';
+// este servicio la pone en marcha en libros que ya tenían datos, la comprueba y emite y busca códigos.
+import { DomainError } from '../errors';
+import {
+  codeOf,
+  codeStands,
+  issueVerificationCode,
+  normalizeCode,
+  sameTotals,
+  type ClosingCodeContent,
+  type ReportCodeContent,
+} from '../integrity/codes';
+import { periodFigures, sameFigures } from '../integrity/period';
+import { ensureSealed } from '../integrity/start';
+import { verifyLedger, type VerifyOptions } from '../integrity/verify';
+import { selectColumns, type VerificationCodeRecord } from '../sql/rows';
+import type { Id, IntegrityReport, StatementLine, VerificationResult } from '../types';
+import { readTx, type CoreDeps } from '../uow';
+import type { ReportsService } from './reports';
+
+export type { VerifyOptions } from '../integrity/verify';
 
 export interface IntegrityService {
   /**
@@ -9,35 +26,85 @@ export interface IntegrityService {
    * si no hay nada que hacer: se llama en cada arranque. Devuelve los espacios que activó.
    */
   ensureSealed(): Promise<Id[]>;
+  /**
+   * Recalcula la cadena y los sellos de un espacio (o, con null, el historial de instalación). Va por lotes y no
+   * escribe nada. `problems` trae una muestra; `problemCount`, el total.
+   */
+  verify(workspaceId: Id | null, opts?: VerifyOptions): Promise<IntegrityReport>;
+  /**
+   * Código de algo que se va a imprimir. Para un informe es más cómodo `reports.issueCode(ws, doc, título)`; el de
+   * un cierre lo emite `closings.close`.
+   */
+  issueCode(input: { workspaceId: Id; title: string } & (
+    | { kind: 'report'; content: ReportCodeContent }
+    | { kind: 'closing'; content: ClosingCodeContent }
+  )): Promise<{ code: string; display: string }>;
+  /** Busca un código copiado de un papel (con o sin guiones, en minúsculas…) y dice si el libro sigue igual. */
+  verifyCode(text: string): Promise<VerificationResult>;
 }
 
-export function createIntegrityService(deps: CoreDeps): IntegrityService {
+const UNKNOWN: VerificationResult = {
+  status: 'unknown', workspaceId: null, kind: null, title: null, createdAt: null, historyIntact: null,
+  printed: null, current: null, printedBalanceMinor: null, currentBalanceMinor: null,
+};
+
+export function createIntegrityService(deps: CoreDeps, reports: Pick<ReportsService, 'build'>): IntegrityService {
+  /** Lo que se imprimió frente a lo que da hoy la misma receta. */
+  async function recompute(row: VerificationCodeRecord): Promise<Pick<VerificationResult, 'printed' | 'current' | 'printedBalanceMinor' | 'currentBalanceMinor'> & { same: boolean }> {
+    if (row.kind === 'closing') {
+      const content = JSON.parse(row.content) as ClosingCodeContent;
+      const now = await readTx(deps, (tx) => periodFigures(tx, row.workspace_id, content.fromDate, content.throughDate));
+      const balance = (accounts: ClosingCodeContent['accounts']) => accounts.reduce((sum, a) => sum + a.balanceMinor, 0);
+      return {
+        printed: content.totals,
+        current: now.totals,
+        printedBalanceMinor: balance(content.accounts),
+        currentBalanceMinor: balance(now.accounts),
+        same: sameFigures(content, now),
+      };
+    }
+    const content = JSON.parse(row.content) as ReportCodeContent;
+    // Bastan los totales y el estado de cuenta: las demás secciones salen de los mismos movimientos.
+    const doc = await reports.build(row.workspace_id, { ...content.recipe, form: 'summary', sections: [], includeVoided: false });
+    return {
+      printed: content.totals,
+      current: doc.totals,
+      printedBalanceMinor: content.statement.closingMinor,
+      currentBalanceMinor: doc.statement.closingMinor,
+      same:
+        sameTotals(content.totals, doc.totals) &&
+        (Object.keys(content.statement) as Array<keyof StatementLine>).every((k) => content.statement[k] === doc.statement[k]),
+    };
+  }
+
   return {
-    async ensureSealed() {
-      const pending = await deps.driver.all<{ id: string }>(
-        `SELECT w.id FROM workspaces w
-         WHERE NOT EXISTS (SELECT 1 FROM audit_chain c WHERE c.scope = w.id)
-           AND (EXISTS (SELECT 1 FROM audit_log a WHERE a.workspace_id = w.id)
-             OR EXISTS (SELECT 1 FROM transactions t WHERE t.workspace_id = w.id))
-         ORDER BY w.id`,
-      );
-      for (const { id } of pending) {
-        await mutate(deps, id, 'integrity.start', async (ctx) => {
-          const n = await ctx.tx.get<{ n: number }>('SELECT COUNT(*) AS n FROM transactions WHERE workspace_id = ?', [id]);
-          await ctx.audit.record(ctx.tx, {
-            workspaceId: id,
-            action: 'seal',
-            entityType: 'workspace',
-            entityId: id,
-            accountId: null,
-            batchId: null,
-            message: 'audit.integrity.start',
-            params: { movements: n?.n ?? 0 },
-            changes: [],
-          });
-        });
+    ensureSealed: () => ensureSealed(deps),
+    verify: (workspaceId, opts) => verifyLedger(deps.driver, deps.clock, workspaceId, opts),
+    issueCode: (input) => issueVerificationCode(deps, input),
+
+    async verifyCode(text) {
+      const code = normalizeCode(text);
+      if (code === null) return UNKNOWN;
+      const row = await deps.driver.get<VerificationCodeRecord>(
+        `SELECT ${selectColumns('verification_codes')} FROM verification_codes WHERE code = ? ORDER BY created_at LIMIT 1`, [code]);
+      if (row === undefined) return UNKNOWN;
+      const base = {
+        workspaceId: row.workspace_id,
+        kind: row.kind as 'report' | 'closing',
+        title: row.title,
+        createdAt: row.created_at,
+        historyIntact: await codeStands(deps.driver, row),
+      };
+      // La fila ya no es la que se emitió: sus cifras no son de fiar y no se enseñan como impresas.
+      const altered: VerificationResult = { ...UNKNOWN, ...base, status: 'changed' };
+      if (codeOf(row) !== row.code) return altered;
+      try {
+        const { same, ...figures } = await recompute(row);
+        return { ...base, ...figures, status: same && base.historyIntact ? 'match' : 'changed' };
+      } catch (e) {
+        if (e instanceof DomainError) return altered; // la receta ya no se puede calcular en este libro
+        throw e;
       }
-      return pending.map((p) => p.id);
     },
   };
 }

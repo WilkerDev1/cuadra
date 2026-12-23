@@ -34,3 +34,24 @@ test('transferencia entre cuentas mueve el saldo de las dos', async ({ page, col
   await expectBalance(page, colmado, 'Caja', caja - 500_000);
   await expectBalance(page, colmado, 'Banco', banco + 500_000);
 });
+
+test('dos toques seguidos en Guardar anotan un solo movimiento', async ({ page, colmado, mobile }) => {
+  const before = await balanceOf(page, colmado, 'Caja');
+  await go(page, `/e/${colmado}/nuevo?tipo=salida`);
+  const form = mobile ? page.getByRole('dialog', { name: 'Nuevo movimiento' }) : page.getByRole('region', { name: 'Nuevo movimiento' });
+  if (mobile) await keypad(page, '300');
+  else await form.getByRole('textbox', { name: 'Monto' }).fill('300');
+  await form.getByRole('textbox', { name: 'Concepto' }).fill('Doble toque E2E');
+  // Los dos clics en la misma tarea del navegador: es lo que pasa cuando la pantalla va lenta y se encolan.
+  await form.getByRole('button', { name: mobile ? 'Anotar salida' : 'Guardar', exact: true }).evaluate((b: HTMLElement) => {
+    b.click();
+    b.click();
+  });
+  await expect(form).toBeHidden();
+  // Cerrar una vez, no dos: seguimos dentro del espacio.
+  await expect(page).toHaveURL(new RegExp(`/e/${colmado}`));
+  await expectBalance(page, colmado, 'Caja', before - 30_000);
+  await go(page, `/e/${colmado}/movimientos`);
+  await page.getByRole('searchbox').first().fill('Doble toque E2E');
+  await expect(page.getByRole('region', { name: 'Totales del filtro' })).toContainText(/\D300\.00\s*1 movimiento$/);
+});

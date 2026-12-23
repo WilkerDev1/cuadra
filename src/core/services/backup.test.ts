@@ -6,11 +6,12 @@ import { createTestCuadra, type TestCuadra } from '../../test/harness';
 import { encryptText } from '../crypto';
 import { isDomainError } from '../errors';
 import { createEventBus, type ChangeEvent } from '../events';
-import type { Row, SqlExecutor } from '../ports';
+import { ROWS_PER_TRIP, type Row, type SqlExecutor } from '../ports';
 import type { CoreDeps } from '../uow';
 import { createAuditWriter } from './audit';
 import {
   BACKUP_TABLES,
+  backupTablesOf,
   computeChecksum,
   createBackupService,
   type AutoCopy,
@@ -176,6 +177,58 @@ async function seed(tx: SqlExecutor): Promise<Seed> {
   return s;
 }
 
+/** Siembra en el espacio A una fila de cada tabla del uso profesional, enlazadas entre sí. */
+async function seedBooks(tx: SqlExecutor, s: Seed): Promise<{ photo: Uint8Array; sha256: string }> {
+  const add = (table: string, row: Record<string, string | number | null | Uint8Array>) =>
+    tx.run(
+      `INSERT INTO ${table} (${Object.keys(row).join(', ')}) VALUES (${Object.keys(row).map(() => '?').join(', ')})`,
+      Object.values(row),
+    );
+  const w = { workspace_id: s.wsA };
+  const at = { created_at: T0, updated_at: T0 };
+  const sale = (await tx.get<{ id: string }>("SELECT id FROM transactions WHERE description = 'Venta' ORDER BY seq LIMIT 1"))!.id;
+  const power = (await tx.get<{ id: string }>("SELECT id FROM transactions WHERE description = 'Factura de luz'"))!.id;
+  await add('fields', { id: 'fcon', ...w, key: 'contacto', label: 'Contacto', type: 'list', role: 'contact', ...at });
+  await add('field_options', { id: 'ana', field_id: 'fcon', label: 'Doña Ana', ...at });
+  await add('contacts', { option_id: 'ana', ...w, kind: 'customer', tax_id_kind: 'rnc', tax_id: '101000000', ...at });
+  await add('taxes', { id: 'itbis', ...w, key: 'itbis_18', name: 'ITBIS 18 %', kind: 'vat', rate_bp: 1800, ...at });
+  await add('transaction_taxes', { transaction_id: power, tax_id: 'itbis', base_minor: 3856, amount_minor: 694 });
+  await add('debts', { id: 'deuda', ...w, side: 'owed', name: 'Doña Ana', contact_option_id: 'ana', ...at });
+  await add('debt_entries', { id: 'cargo', debt_id: 'deuda', kind: 'charge', amount_minor: 1180, date: '2026-05-06', category_option_id: s.oVentas, created_at: T0 });
+  await add('debt_entries', { id: 'abono', debt_id: 'deuda', kind: 'payment', amount_minor: 1180, date: '2026-05-07', transaction_id: sale, created_at: T0 });
+  const paper = { ...w, contact_option_id: 'ana', issue_date: '2026-05-06', subtotal_minor: 1000, tax_minor: 180, total_minor: 1180, ...at };
+  const line = { ord: 0, description: 'Queso', unit_price_minor: 1000, tax_id: 'itbis', tax_minor: 180, total_minor: 1180 };
+  await add('invoices', { id: 'cotiza', kind: 'quote', ...paper });
+  await add('invoice_lines', { invoice_id: 'cotiza', ...line });
+  await add('invoices', { id: 'factura', kind: 'invoice', quote_id: 'cotiza', ...paper });
+  await add('invoice_lines', { invoice_id: 'factura', ...line });
+  await tx.run("UPDATE invoices SET status = 'issued', number = 1, issued_at = ?, debt_entry_id = 'cargo' WHERE id = 'factura'", [T0]);
+  await add('invoice_payments', { invoice_id: 'factura', debt_entry_id: 'abono', amount_minor: 1180, created_at: T0 });
+  await add('statements', { id: 'estado', ...w, account_id: s.cash, source: 'file', through_date: '2026-05-31', closing_minor: 0, ...at });
+  await add('statement_lines', { id: 'linea', statement_id: 'estado', ord: 0, date: '2026-05-03', amount_minor: -4550 });
+  await add('statement_items', { transaction_id: power, statement_id: 'estado', line_id: 'linea', created_at: T0 });
+  await tx.run("UPDATE statements SET status = 'done', done_at = ? WHERE id = 'estado'", [T0]);
+  for (const [id, code, name, cls] of [['gasto', '6101', 'Depreciación', 'expense'], ['equipo', '1501', 'Equipo', 'asset']] as const) {
+    await add('ledger_accounts', { id, ...w, code, name, class: cls, ...at });
+  }
+  await add('ledger_links', { ...w, source: 'account', source_id: s.cash, ledger_account_id: 'equipo' });
+  await add('ledger_links', { ...w, source: 'option_out', source_id: s.oElectricidad, ledger_account_id: 'gasto' });
+  await add('journal_entries', { id: 'asiento', ...w, number: 1, date: '2026-05-31', memo: 'Depreciación', total_minor: 500, created_at: T0 });
+  await add('journal_lines', { entry_id: 'asiento', ord: 0, ledger_account_id: 'gasto', debit_minor: 500 });
+  await add('journal_lines', { entry_id: 'asiento', ord: 1, ledger_account_id: 'equipo', credit_minor: 500 });
+  await add('budget_lines', { id: 'tope', ...w, option_id: s.oElectricidad, direction: 'out', from_month: '2026-05', amount_minor: 5000, ...at });
+  await add('goals', { id: 'nevera', ...w, account_id: s.cash, name: 'Nevera', target_minor: 90000, ...at });
+  await add('goal_moves', { id: 'aparto', goal_id: 'nevera', amount_minor: 1000, date: '2026-05-08', created_at: T0 });
+  const photo = Uint8Array.from({ length: 700 }, (_, i) => (i * 31) % 256);
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', photo));
+  const sha256 = [...digest].map((b) => b.toString(16).padStart(2, '0')).join('');
+  await add('attachment_blobs', { sha256, bytes: photo });
+  await add('attachments', { id: 'foto', ...w, transaction_id: power, sha256, name: 'recibo.webp', mime: 'image/webp', size: 700, created_at: T0 });
+  await add('transaction_groups', { transaction_id: power, group_id: 'compra', created_at: T0 });
+  await add('transaction_groups', { transaction_id: sale, group_id: 'compra', created_at: T0 });
+  return { photo, sha256 };
+}
+
 const PK: Record<string, string> = {
   workspaces: 'id',
   accounts: 'id',
@@ -199,6 +252,25 @@ const PK: Record<string, string> = {
   cash_counts: 'id',
   signal_reviews: 'id',
   verification_codes: 'id',
+  contacts: 'option_id',
+  taxes: 'id',
+  transaction_taxes: 'transaction_id, tax_id',
+  invoices: 'id',
+  invoice_lines: 'invoice_id, ord',
+  invoice_payments: 'invoice_id, debt_entry_id',
+  statements: 'id',
+  statement_lines: 'id',
+  statement_items: 'transaction_id',
+  ledger_accounts: 'id',
+  ledger_links: 'workspace_id, source, source_id',
+  journal_entries: 'id',
+  journal_lines: 'entry_id, ord',
+  budget_lines: 'id',
+  goals: 'id',
+  goal_moves: 'id',
+  attachment_blobs: 'sha256',
+  attachments: 'id',
+  transaction_groups: 'transaction_id',
 };
 
 /** Todas las filas respaldables (sin claves sys.* ni la acción backup_restore que añade la restauración). */
@@ -289,6 +361,50 @@ describe('backup', () => {
     expect(sys.map((r) => r['key'])).not.toContain('sys.maintenance');
     const fk = await h!.driver.all('PRAGMA foreign_key_check');
     expect(fk).toEqual([]);
+  });
+
+  it('restaura igual cuando las filas no llenan bloques exactos y no manda una sentencia por fila', async () => {
+    const { backup, s } = await setup();
+    const extra = 1_037;
+    await h!.driver.transaction(async (tx) => {
+      const { next_seq: from } = (await tx.get<{ next_seq: number }>('SELECT next_seq FROM accounts WHERE id = ?', [s.cash]))!;
+      await tx.run("INSERT INTO settings (scope_id, key, value, updated_at) VALUES ('', 'sys.maintenance', 'true', ?)", [T0]);
+      await tx.run('UPDATE accounts SET next_seq = ? WHERE id = ?', [from + extra, s.cash]);
+      await tx.runMany(
+        `INSERT INTO transactions (id, workspace_id, account_id, seq, kind, direction, amount_minor, date, description, recorded_at, updated_at)
+         VALUES (?, ?, ?, ?, 'income', 'in', ?, '2026-06-02', ?, ?, ?)`,
+        Array.from({ length: extra }, (_, i) => [
+          `01900000-0000-7000-9000-${String(i).padStart(12, '0')}`, s.wsA, s.cash, from + i, 100 + i, `Venta ${i}`, T0, T0,
+        ]),
+      );
+      await tx.run("DELETE FROM settings WHERE key = 'sys.maintenance'");
+    });
+    const before = await h!.driver.transaction((tx) => dump(tx));
+    const out = await backup.export({ scope: 'all' });
+
+    // Cada fila en su propia sentencia hacía que restaurar un libro grande tardara minutos (docs/RENDIMIENTO.md).
+    const inserts = { sentences: 0 };
+    const transaction = h!.driver.transaction.bind(h!.driver);
+    h!.driver.transaction = (fn) =>
+      transaction((tx) =>
+        fn({
+          ...tx,
+          run: (sql, params) => {
+            if (sql.startsWith('INSERT INTO transactions ')) inserts.sentences += 1;
+            return tx.run(sql, params);
+          },
+          runMany: (sql, rows) => {
+            if (sql.startsWith('INSERT INTO transactions ')) inserts.sentences += rows.length;
+            return tx.runMany(sql, rows);
+          },
+        }),
+      );
+    await backup.restoreAll(out.text, { confirm: true });
+    h!.driver.transaction = transaction;
+
+    expect(inserts.sentences).toBeGreaterThan(0);
+    expect(inserts.sentences).toBeLessThan(extra / 50);
+    expect(await h!.driver.transaction((tx) => dump(tx, { skipRestoreAction: true }))).toEqual(before);
   });
 
   it('las claves auth.* no salen en el respaldo y restaurar conserva la contraseña del equipo', async () => {
@@ -601,6 +717,61 @@ describe('backup', () => {
   });
 });
 
+/** Tablas que solo usa la contabilidad: `seedBooks` pone algo en todas. */
+const BOOK_TABLES = [
+  'contacts', 'taxes', 'transaction_taxes', 'invoices', 'invoice_lines', 'invoice_payments', 'statements', 'statement_lines',
+  'statement_items', 'ledger_accounts', 'ledger_links', 'journal_entries', 'journal_lines', 'budget_lines', 'goals', 'goal_moves',
+  'attachments', 'transaction_groups',
+] as const;
+
+describe('backup de la contabilidad', () => {
+  async function withBooks() {
+    const { backup, s } = await setup();
+    const photo = await h!.driver.transaction((tx) => seedBooks(tx, s));
+    return { backup, s, ...photo };
+  }
+
+  it('facturas, conciliaciones, asientos y fotos vuelven idénticos', async () => {
+    const { backup, sha256, photo } = await withBooks();
+    const before = await h!.driver.transaction((tx) => dump(tx));
+    for (const table of BOOK_TABLES) expect(before[table]!.length, table).toBeGreaterThan(0);
+    const out = await backup.export({ scope: 'all' });
+    expect(out.verified).toBe(true);
+    await backup.restoreAll(out.text, { confirm: true });
+    expect(await h!.driver.transaction((tx) => dump(tx, { skipRestoreAction: true }))).toEqual(before);
+    const blob = await h!.driver.get<{ bytes: Uint8Array }>('SELECT bytes FROM attachment_blobs WHERE sha256 = ?', [sha256]);
+    expect(new Uint8Array(blob!.bytes)).toEqual(photo);
+    expect(await h!.driver.all('PRAGMA foreign_key_check')).toEqual([]);
+  });
+
+  it('importado como espacio nuevo, todo queda enlazado dentro del espacio nuevo y la foto no se duplica', async () => {
+    const { backup, s } = await withBooks();
+    const out = await backup.export({ scope: 'workspace', workspaceId: s.wsA });
+    const ws = (await backup.importWorkspace(out.text, s.wsA)).value.id;
+    expect(await h!.driver.all('PRAGMA foreign_key_check')).toEqual([]);
+    const before = JSON.parse(out.text) as BackupFile;
+    const after = JSON.parse((await backup.export({ scope: 'workspace', workspaceId: ws })).text) as BackupFile;
+    for (const table of BOOK_TABLES) expect(after.counts[table], table).toBe(before.counts[table]);
+    expect(await h!.driver.get('SELECT count(*) AS n FROM attachment_blobs')).toEqual({ n: 1 });
+    // Ningún id del original sobrevive en el espacio importado, ni siquiera en los enlaces sin clave foránea.
+    const text = JSON.stringify(BOOK_TABLES.map((t) => after.tables[t]));
+    for (const id of [s.wsA, s.cash, s.oElectricidad, 'factura', 'cotiza', 'cargo', 'abono', 'estado', 'linea', 'gasto', 'compra', 'nevera']) {
+      expect(text, id).not.toContain(`"${id}"`);
+    }
+  });
+
+  it('una foto alterada en el archivo no entra aunque el checksum cuadre', async () => {
+    const { backup } = await withBooks();
+    const out = await backup.export({ scope: 'all' });
+    const bad = await rewrite(out.text, (f) => {
+      const row = f.tables['attachment_blobs']!.rows[0]!;
+      const i = f.tables['attachment_blobs']!.columns.indexOf('bytes');
+      row[i] = btoa('otra foto');
+    });
+    await expectCode(backup.restoreAll(bad, { confirm: true }), 'backup_invalid');
+  });
+});
+
 describe('backup-upgrades', () => {
   const base = (schemaVersion: number): BackupFile => ({
     format: 'cuadra-backup',
@@ -613,6 +784,12 @@ describe('backup-upgrades', () => {
     checksum: '',
     counts: Object.fromEntries(BACKUP_TABLES.map((t) => [t, 0])) as BackupFile['counts'],
     tables: Object.fromEntries(BACKUP_TABLES.map((t) => [t, { columns: ['id'], rows: [] }])) as unknown as BackupFile['tables'],
+  });
+
+  it('un respaldo de cada versión anterior llega a la actual con los upgraders de la app', () => {
+    for (let from = 1; from <= LATEST_SCHEMA_VERSION; from++) {
+      expect(upgradeBackup(base(from), LATEST_SCHEMA_VERSION).schemaVersion).toBe(LATEST_SCHEMA_VERSION);
+    }
   });
 
   it('aplica en cadena los upgraders desde la versión del archivo hasta la actual', () => {
@@ -658,6 +835,55 @@ describe('backup-upgrades', () => {
 });
 
 describe('backup con los servicios reales', () => {
+  it('un libro grande se restaura en tandas, y la copia automática no estorba a los triggers', async () => {
+    h = await createTestCuadra();
+    const c = h.cuadra;
+    const ws = (await c.workspaces.create({ name: 'Grande' })).value;
+    const caja = (await c.accounts.create({ workspaceId: ws.id, name: 'Caja' })).value;
+    const nota = (await c.fields.create({ workspaceId: ws.id, label: 'Nota', type: 'text' })).value;
+
+    // Cada ida al adaptador es un SAVEPOINT: con miles de filas dentro, SQLite tarda con el cuadrado de las filas.
+    const calls: Array<{ sql: string; rows: number }> = [];
+    const transaction = h.driver.transaction.bind(h.driver);
+    h.driver.transaction = (fn) =>
+      transaction((tx) =>
+        fn({
+          ...tx,
+          run: (sql, params) => {
+            calls.push({ sql: `${sql} ${JSON.stringify(params ?? [])}`, rows: 1 });
+            return tx.run(sql, params);
+          },
+          runMany: (sql, rows) => {
+            calls.push({ sql, rows: rows.length });
+            return tx.runMany(sql, rows);
+          },
+        }),
+      );
+    const biggest = () => Math.max(...calls.map((x) => x.rows));
+
+    const rows = Array.from({ length: 1_300 }, (_, i) => ({ amount: 100 + i, description: `Venta ${i}`, values: { [nota.id]: { type: 'text' as const, value: `n${i}` } } }));
+    const saved = await c.batches.capture({ workspaceId: ws.id, accountId: caja.id, kind: 'income', date: '2026-05-01', rows });
+    expect(saved).toMatchObject({ status: 'saved' });
+
+    const out = await c.backup.export({ scope: 'all' });
+    const before = await transaction((tx) => dump(tx));
+    for (const round of ['primera', 'segunda']) {
+      calls.length = 0;
+      await c.backup.restoreAll(out.text, { confirm: true });
+      expect(biggest(), round).toBeLessThanOrEqual(ROWS_PER_TRIP);
+      // La copia (un JSON de varios MB en `settings`) entra después del último borrado e inserción: los triggers
+      // miran `settings` en cada fila y, con ella dentro, SQLite la lee entera cada vez.
+      const copyAt = calls.findIndex((x) => x.sql.includes('INSERT INTO settings') && x.sql.includes('sys.backup.autoCopy'));
+      const lastBulk = calls.findLastIndex((x) => /DELETE FROM (?!settings)|INSERT INTO (transactions|transaction_field_values|audit_log_changes) /.test(x.sql) && !x.sql.includes('backup_restore'));
+      expect(copyAt, round).toBeGreaterThan(lastBulk);
+      const oldCopyGone = calls.findIndex((x) => x.sql.includes('DELETE FROM settings') && x.sql.includes('sys.backup.autoCopy'));
+      expect(oldCopyGone, round).toBeGreaterThanOrEqual(0);
+      expect(oldCopyGone, round).toBeLessThan(calls.findIndex((x) => x.sql.startsWith('DELETE FROM audit_log')));
+    }
+    expect(await transaction((tx) => dump(tx, { skipRestoreAction: true }))).toEqual(before);
+    expect(await c.backup.lastAutoCopy()).not.toBeNull();
+  });
+
   it('lo creado con los servicios sobrevive a exportar, restaurar e importar como espacio nuevo', async () => {
     h = await createTestCuadra();
     const c = h.cuadra;
@@ -696,5 +922,120 @@ describe('backup con los servicios reales', () => {
     const newLuz = fields[0]!.options.find((o) => o.label === 'Luz')!;
     expect(newLuz.active).toBe(false);
     expect(fields[0]!.options.find((o) => o.id === newLuz.mergedIntoId)?.label).toBe('Electricidad');
+  });
+
+  /** Un espacio con todo lo de «Por venir»: registrada, omitida, retenida, pausado, terminado, deuda con y sin movimiento. */
+  async function upcoming(t: TestCuadra) {
+    const c = t.cuadra;
+    const ws = (await c.workspaces.create({ name: 'Taller' })).value.id;
+    const caja = (await c.accounts.create({ workspaceId: ws, name: 'Caja', opening: { amountMinor: 5_000_000, direction: 'in', date: '2026-01-01' } })).value.id;
+    const banco = (await c.accounts.create({ workspaceId: ws, name: 'Banco' })).value.id;
+    const cat = (await c.fields.create({ workspaceId: ws, label: 'Categoría', type: 'list', options: [{ label: 'Alquiler' }] })).value;
+    const values = { [cat.id]: { type: 'list' as const, optionId: cat.options[0]!.id } };
+    const debt = (await c.debts.create({ workspaceId: ws, side: 'owe', name: 'Cooperativa', dueDate: '2026-12-01', initial: { amountMinor: 900_000, date: '2026-01-10' } })).value.id;
+    const wrong = (await c.debts.addCharge(debt, { amountMinor: 7, date: '2026-02-01' })).value;
+    await c.debts.voidEntry(wrong.entry.id);
+    const client = (await c.debts.create({ workspaceId: ws, side: 'owed', name: 'Cliente', initial: { amountMinor: 40_000 } })).value.id;
+    await c.debts.settle(client, 'forgiven');
+    const make = async (description: string, over: object = {}) =>
+      (await c.schedules.create({ workspaceId: ws, kind: 'expense', accountId: caja, amountMinor: 100_000, description, rule: { freq: 'month', startDate: '2026-04-05' }, ...over })).value.id;
+    const quota = await make('Cuota', { debtId: debt, values });
+    await c.schedules.post(quota, '2026-04-05', { principalMinor: 80_000 });
+    await c.schedules.skip(quota, '2026-05-05');
+    const save = await make('Ahorro', { kind: 'transfer', toAccountId: banco, mode: 'auto', rule: { freq: 'week', days: [1, 4], weekend: 'after', startDate: '2026-06-11', maxTimes: 6 } });
+    await c.schedules.pause(await make('Pausado'));
+    await c.schedules.end(await make('Terminado'));
+    await c.schedules.runDue(ws);
+    return { ws, debt, quota, save };
+  }
+  /** Lo que ve la persona, sin ids: tiene que ser idéntico en el original y en la copia. */
+  async function seen(t: TestCuadra, ws: string) {
+    const c = t.cuadra;
+    const names = new Map((await c.accounts.list(ws)).map((a) => [a.id, a.name]));
+    const list = await c.schedules.list(ws, { includeEnded: true });
+    const debts = await c.debts.list(ws, { includeSettled: true });
+    const f = await c.forecast.get(ws, { days: 90 });
+    return {
+      schedules: list
+        .map((s) => [s.description, s.status, s.overdueCount, s.next?.dueDate, s.rule, names.get(s.accountId), s.toAccountId && names.get(s.toAccountId), Object.values(s.values).length, debts.find((d) => d.id === s.debtId)?.name])
+        .sort((a, b) => String(a[0]).localeCompare(String(b[0]))),
+      debts: debts.map((d) => [d.name, d.side, d.balanceMinor, d.dueDate, d.settledAs]).sort(),
+      points: f.points,
+      items: f.items.map((i) => [i.date, i.description, i.amountMinor, i.state]).sort(),
+      monthly: (await c.forecast.monthly(ws)).netMinor,
+    };
+  }
+
+  it('fijos, sus fechas y deudas: ida y vuelta exacta, y como espacio nuevo con ids propios', async () => {
+    h = await createTestCuadra();
+    const c = h.cuadra;
+    const { ws, debt, quota, save } = await upcoming(h);
+    const statuses = await h.driver.all<{ status: string }>('SELECT DISTINCT status FROM schedule_occurrences ORDER BY status');
+    expect(statuses.map((r) => r.status)).toEqual(['posted', 'skipped']);
+    const backup = createBackupService(coreDeps(h));
+    const before = await h.driver.transaction((tx) => dump(tx));
+    const was = await seen(h, ws);
+    expect(was.debts).toEqual([['Cliente', 'owed', expect.any(Number), null, 'forgiven'], ['Cooperativa', 'owe', 820_000, '2026-12-01', null]]);
+    const out = await backup.export({ scope: 'workspace', workspaceId: ws });
+    const all = await backup.export({ scope: 'all' });
+
+    await c.schedules.post(quota, '2026-06-05');
+    await c.schedules.end(save);
+    await backup.restoreAll(all.text, { confirm: true });
+    expect(await h.driver.transaction((tx) => dump(tx, { skipRestoreAction: true }))).toEqual(before);
+    expect(await seen(h, ws)).toEqual(was);
+
+    const copy = (await backup.importWorkspace(out.text, ws)).value.id;
+    expect(await seen(h, copy)).toEqual(was);
+    const ids = async (sql: string, id: string) => (await h!.driver.all<{ id: string }>(sql, [id])).map((r) => r.id);
+    for (const sql of [
+      'SELECT id FROM schedules WHERE workspace_id = ?',
+      'SELECT id FROM debts WHERE workspace_id = ?',
+      'SELECT e.id FROM debt_entries e JOIN debts d ON d.id = e.debt_id WHERE d.workspace_id = ?',
+      'SELECT o.transaction_id AS id FROM schedule_occurrences o JOIN schedules s ON s.id = o.schedule_id WHERE o.transaction_id IS NOT NULL AND s.workspace_id = ?',
+    ]) {
+      const [a, b] = [await ids(sql, ws), await ids(sql, copy)];
+      expect(b, sql).toHaveLength(a.length);
+      expect(a.length).toBeGreaterThan(0);
+      expect(b.filter((id) => a.includes(id)), sql).toEqual([]);
+    }
+    // Todo lo enlazado de la copia apunta a la copia.
+    expect(
+      await h.driver.all(
+        `SELECT s.id FROM schedules s JOIN schedule_occurrences o ON o.schedule_id = s.id JOIN transactions t ON t.id = o.transaction_id WHERE t.workspace_id <> s.workspace_id
+         UNION ALL SELECT d.id FROM debts d JOIN debt_entries e ON e.debt_id = d.id JOIN transactions t ON t.id = e.transaction_id WHERE t.workspace_id <> d.workspace_id
+         UNION ALL SELECT s.id FROM schedules s JOIN schedule_field_values v ON v.schedule_id = s.id JOIN fields f ON f.id = v.field_id WHERE f.workspace_id <> s.workspace_id`,
+      ),
+    ).toEqual([]);
+
+    // La copia sigue viva y no toca al original; lo ya registrado no se repite.
+    expect((await c.schedules.runDue(copy)).posted).toEqual([]);
+    const quota2 = (await c.schedules.list(copy)).find((s) => s.description === 'Cuota')!;
+    await c.schedules.post(quota2.id, '2026-06-05');
+    expect((await c.debts.get(quota2.debtId!)).balanceMinor).toBe(720_000);
+    expect((await c.debts.get(debt)).balanceMinor).toBe(820_000);
+    // El historial importado nombra al fijo nuevo.
+    expect((await c.audit.forEntity('schedule', quota2.id)).map((e) => e.action)).toEqual(expect.arrayContaining(['create', 'post', 'skip']));
+  });
+
+  it('un respaldo del esquema 1 (sin las tablas nuevas) se abre, se restaura y se importa sin fijos ni deudas', async () => {
+    const { backup, s } = await setup();
+    const v1 = await rewrite((await backup.export({ scope: 'all' })).text, (f) => {
+      f.schemaVersion = 1;
+      for (const t of BACKUP_TABLES.filter((x) => !backupTablesOf(1).includes(x))) {
+        delete (f.tables as Partial<BackupFile['tables']>)[t];
+        delete (f.counts as Partial<BackupFile['counts']>)[t];
+      }
+    });
+    expect(Object.keys((JSON.parse(v1) as BackupFile).tables)).not.toContain('schedules');
+    expect(await backup.inspect(v1)).toMatchObject({ ok: true, schemaVersion: 1, needsUpgrade: true });
+    await backup.restoreAll(v1, { confirm: true });
+    const copy = (await backup.importWorkspace(v1, s.wsA)).value.id;
+    const c = h!.cuadra;
+    for (const ws of [s.wsA, copy]) {
+      expect(await c.schedules.list(ws, { includeEnded: true })).toEqual([]);
+      expect(await c.debts.list(ws, { includeSettled: true })).toEqual([]);
+      expect((await c.forecast.get(ws, { days: 30 })).startMinor).toBe((await c.queries.balances(ws)).totalMinor);
+    }
   });
 });

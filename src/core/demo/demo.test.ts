@@ -376,7 +376,9 @@ async function fingerprint(h: TestCuadra, ws: Id) {
   const actions = await h.driver.all(`SELECT action, COUNT(*) AS n FROM audit_log WHERE workspace_id = ? GROUP BY action ORDER BY action`, [ws]);
   const batches = await h.driver.all(`SELECT source, COUNT(*) AS n FROM batches WHERE workspace_id = ? GROUP BY source ORDER BY source`, [ws]);
   const year = await h.cuadra.queries.summarize(ws, { filter: { period: { preset: 'last_12_months' } }, groupBy: { by: 'period', unit: 'month' } });
-  return { accounts, kinds, values, actions, batches, year: year.groups.map((g) => [g.key, g.inMinor, g.outMinor]) };
+  const upcoming = (await h.cuadra.forecast.get(ws, { days: 90 })).items.map((i) => [i.date, i.description, i.amountMinor]).sort();
+  const debts = (await h.cuadra.debts.list(ws)).map((d) => [d.name, d.balanceMinor]);
+  return { accounts, kinds, values, actions, batches, upcoming, debts, year: year.groups.map((g) => [g.key, g.inMinor, g.outMinor]) };
 }
 
 describe('demo.seedAll', () => {
@@ -409,7 +411,7 @@ describe('demo.seedAll', () => {
     expect(Number(n?.n)).toBeGreaterThanOrEqual(6_000);
     expect(Number(n?.n)).toBeLessThanOrEqual(9_000);
     for (const [i, profile] of PROFILES.entries()) {
-      const plan = h.cuadra.demo.plan(profile);
+      const plan = await h.cuadra.demo.plan(profile);
       const count = await h.driver.get<{ n: number }>('SELECT COUNT(*) AS n FROM transactions WHERE workspace_id = ?', [ws[profile]]);
       expect(Number(count?.n), profile).toBe(countPlanTransactions(plan));
       expect(results[i]!.value.transactions, profile).toBe(countPlanTransactions(plan));
@@ -544,7 +546,7 @@ describe('demo.seedAll', () => {
       const imports = await h.cuadra.batches.list(ws[profile], { source: 'import' });
       expect(imports, profile).toHaveLength(1);
       expect(imports[0]!.label).toMatch(/\.xlsx$/);
-      const plan = h.cuadra.demo.plan(profile);
+      const plan = await h.cuadra.demo.plan(profile);
       const item = plan.items.find((i) => i.t === 'import')!;
       expect(imports[0]!.activeCount + imports[0]!.voidedCount).toBe(item.t === 'import' ? item.rows.length : -1);
       const action = await h.cuadra.audit.list(ws[profile], { actions: ['import'], limit: 5 });
@@ -703,7 +705,7 @@ describe('demo.seedAll', () => {
 
   it('vistas guardadas útiles además de las de la plantilla, y todas se abren con datos', async () => {
     for (const profile of PROFILES) {
-      const plan = h.cuadra.demo.plan(profile);
+      const plan = await h.cuadra.demo.plan(profile);
       const template = h.cuadra.templates.get(plan.templateId);
       const all = [
         ...(await h.cuadra.views.list(ws[profile], 'filter')),
@@ -735,10 +737,60 @@ describe('demo.seedAll', () => {
     for (const profile of PROFILES) expect((await h.cuadra.queries.dashboard(ws[profile])).attention.backup.overdue, profile).toBe(true);
   });
 
+  it('por venir: fijos y deudas en cada espacio, nada que se registre solo al abrir, y algo que confirmar', async () => {
+    const today = ANCHOR;
+    for (const profile of PROFILES) {
+      const plan = await h.cuadra.demo.plan(profile);
+      const schedules = await h.cuadra.schedules.list(ws[profile]);
+      const debts = await h.cuadra.debts.list(ws[profile]);
+      expect(schedules.map((s) => s.description).sort(), profile).toEqual(plan.schedules.map((s) => s.description).sort());
+      expect(debts.map((d) => d.name).sort(), profile).toEqual(plan.debts.map((d) => d.name).sort());
+      expect(schedules.length, profile).toBeGreaterThanOrEqual(6);
+      expect(schedules.every((s) => s.status === 'active' && s.issue === null), profile).toBe(true);
+      // Lo que ya pasó está en el libro: solo queda atrasado el que hay que confirmar.
+      expect(schedules.filter((s) => s.overdueCount > 0).map((s) => [s.overdueCount, s.amountIsEstimate]), profile).toEqual([[1, true]]);
+      expect(schedules.filter((s) => s.mode === 'auto').every((s) => s.next !== null && s.next.date > today), profile).toBe(true);
+      expect(new Set(debts.map((d) => d.side)), profile).toEqual(new Set(['owe', 'owed']));
+      for (const d of debts) expect(d.balanceMinor, `${profile}: ${d.name}`).toBeGreaterThan(0);
+      // Una proyección que se entiende: con entradas o salidas y sin caer en rojo por descuido del ejemplo.
+      const f = await h.cuadra.forecast.get(ws[profile], { days: 30 });
+      expect(f.items.length, profile).toBeGreaterThanOrEqual(8);
+      expect(f.firstNegative, profile).toBeNull();
+    }
+  });
+
+  it('por venir: el préstamo cuadra con las cuotas ya anotadas y quedan pocas sugerencias', async () => {
+    const [loan] = (await h.cuadra.debts.list(ws.personal)).filter((d) => d.name.startsWith('Préstamo del carro'));
+    expect(loan).toMatchObject({ balanceMinor: 154_000 * RD, paidMinor: 42_000 * RD, chargedMinor: 196_000 * RD });
+    const lines = (await h.cuadra.debts.get(loan!.id)).entries.filter((e) => e.kind === 'payment');
+    expect(lines).toHaveLength(6);
+    for (const l of lines) expect(l).toMatchObject({ interestMinor: 2_200 * RD, movement: { amountMinor: 9_200 * RD, status: 'active', description: 'Cuota del préstamo del carro' } });
+    const found = await h.cuadra.schedules.suggest(ws.personal);
+    expect(found.length).toBeGreaterThan(0);
+    expect(found.length).toBeLessThanOrEqual(5);
+    const fixed = (await h.cuadra.schedules.list(ws.personal)).map((s) => s.description);
+    expect(found.filter((s) => fixed.includes(s.draft.description))).toEqual([]);
+  });
+
+  it('por venir en cualquier día del mes, y con pocos meses de historia', () => {
+    for (const anchor of ['2026-01-31', '2026-02-28', '2028-02-29', '2026-03-01', '2026-06-15', '2026-12-30', '2026-12-31']) {
+      for (const profile of PROFILES) {
+        const p = planDemo(profile, { anchor, months: 3 });
+        expect(p.schedules.filter((s) => s.rule.startDate <= anchor).map((s) => s.rule.startDate), `${profile} ${anchor}`).toEqual([addDays(anchor, -2)]);
+        const refs = new Set(p.items.map((i) => i.ref));
+        for (const d of p.debts) {
+          expect(d.charges.every((c) => c.date <= anchor && c.amountMinor > 0), d.name).toBe(true);
+          expect(d.payments.every((x) => refs.has(x.ref)), d.name).toBe(true);
+        }
+      }
+    }
+  });
+
   it('nombres y descripciones creíbles de República Dominicana, sin marcas ni personas reales', async () => {
     const texts = await h.driver.all<{ t: string }>(
       `SELECT DISTINCT description AS t FROM transactions UNION SELECT label FROM field_options UNION SELECT name FROM accounts
-       UNION SELECT label FROM batches UNION SELECT name FROM saved_views UNION SELECT value_text FROM transaction_field_values WHERE value_text IS NOT NULL`,
+       UNION SELECT label FROM batches UNION SELECT name FROM saved_views UNION SELECT value_text FROM transaction_field_values WHERE value_text IS NOT NULL
+       UNION SELECT description FROM schedules UNION SELECT name FROM debts UNION SELECT note FROM debt_entries WHERE note <> '' UNION SELECT notes FROM debts WHERE notes <> ''`,
     );
     const joined = texts.map((x) => x.t).join('\n');
     expect(joined).toMatch(/RD\$|ITBIS|NCF|TSS|IR-17|colmado|quincena/i);

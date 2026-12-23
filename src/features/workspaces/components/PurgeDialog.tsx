@@ -38,8 +38,9 @@ export function PurgeDialog({ ws, open, onClose }: { ws: WorkspaceSummary | null
     setError(null);
     try {
       const out = await cuadra.backup.export({ scope: 'workspace', workspaceId: ws.id });
-      downloadText(out.suggestedName, out.text);
-      setBackup('done');
+      // Solo se da por descargado si se guardó: lo siguiente que hace la persona es borrar para siempre.
+      const outcome = await downloadText(out.suggestedName, out.text);
+      setBackup(outcome === 'saved' ? 'done' : 'idle');
     } catch (e) {
       setBackup('idle');
       setError(errorMessage(e, t));

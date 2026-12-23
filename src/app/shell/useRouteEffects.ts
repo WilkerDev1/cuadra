@@ -14,7 +14,7 @@ export function useDocumentTitle(title: string | null): void {
 
 /**
  * Tras cada cambio de ruta de página (no de hoja): sube al inicio, pasa el foco al título de la vista nueva
- * (DESIGN §12) y pone el título del documento. La primera carga no roba el foco.
+ * (DESIGN §8) y pone el título del documento. La primera carga no roba el foco.
  */
 export function useRouteEffects(main: RefObject<HTMLElement | null>, opts: { enabled: boolean; titleKey?: string | undefined }): void {
   const { pathname } = useLocation();

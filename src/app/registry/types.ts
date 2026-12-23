@@ -18,16 +18,18 @@
 //     routes: [
 //       { path: 'nuevo', scope: 'workspace', presentation: 'sheet', titleKey: 'capture.new.title',
 //         lazy: () => import('./routes/QuickEntry') },                // el módulo exporta `Component`
-//       { path: 'captura', scope: 'workspace', titleKey: 'capture.table.title',
+//       // `fab: false`: la pantalla ya tiene su acción principal y el botón flotante «Anotar» estorbaría (solo móvil).
+//       { path: 'captura', scope: 'workspace', titleKey: 'capture.table.title', fab: false,
 //         lazy: () => import('./routes/TableCapture') },
 //     ],
 //
-//     // Navegación. `placement`: primary = barra inferior/riel/barra lateral (en móvil caben 2 + «Más»),
-//     // more = solo en la página «Más» y en la barra lateral, settings = pie de la barra lateral.
-//     // `group` ordena la página «Más» y la barra lateral por bloques; `goKey` es la `g` + letra del atajo.
+//     // Navegación. La app tiene siete destinos fijos (`destinations.ts`); una feature no crea destinos, registra
+//     // SECCIONES dentro de uno. La sección de menor `order` es la pantalla a la que lleva el destino; si hay más de
+//     // una, el shell pinta sus pestañas encima de la página. Un destino sin secciones no aparece.
+//     // `tabKey` es el nombre corto de la pestaña; `goKey`, la `g` + letra del atajo.
 //     nav: [
-//       { id: 'capture', scope: 'workspace', to: 'captura', labelKey: 'capture.nav', icon: Rows3,
-//         placement: 'more', group: 'book', order: 40, goKey: 'r' },
+//       { id: 'capture', destination: 'movements', to: 'captura', labelKey: 'capture.nav', tabKey: 'common.section.capture',
+//         icon: Rows3, order: 20 },
 //     ],
 //
 //     // Botón «Anotar». `shortcut` es la tecla de una letra (solo fuera de campos).
@@ -43,7 +45,7 @@
 //         lazy: () => import('./cards/Balance') },                     // exporta `Component({ workspaceId })`
 //     ],
 //
-//     // Secciones de Ajustes (índice de /e/:wsId/ajustes y página «Más»).
+//     // Secciones de Ajustes (índice de /e/:wsId/ajustes, página «Más» y búsqueda).
 //     settingsSections: [
 //       { id: 'fields', scope: 'workspace', labelKey: 'settings.fields', icon: BookOpen, to: 'ajustes/campos', order: 10 },
 //     ],
@@ -79,27 +81,27 @@ export interface FeatureRoute {
   sheetHeight?: 'half' | 'tall' | 'full';
   /** Clave i18n del título: encabezado de la hoja y título del documento. */
   titleKey?: string;
+  /** `false`: sin el botón flotante «Anotar» en móvil, porque la pantalla ya tiene su acción principal. */
+  fab?: false;
 }
 
-/** Bloques de la página «Más» y de la barra lateral (DESIGN §10.15). */
-export type NavGroup = 'book' | 'config' | 'app';
+/** Los siete destinos de Cuadra, siempre en este orden (`destinations.ts` pone el nombre y el icono). */
+export type DestinationId = 'home' | 'movements' | 'upcoming' | 'analysis' | 'accounts' | 'control' | 'settings';
 
+/** Una pantalla dentro de un destino. Siempre pertenece a un espacio. */
 export interface NavEntry {
   id: string;
-  scope: Scope;
-  /** Relativo al scope (`''` = inicio del espacio). */
+  destination: DestinationId;
+  /** Relativo al espacio (`''` = inicio). */
   to: string;
+  /** Nombre de la pantalla: búsqueda, página «Más» y atajos. */
   labelKey: string;
+  /** Nombre corto en las pestañas del destino. Por defecto, `labelKey`. */
+  tabKey?: string;
   icon: LucideIcon;
-  /**
-   * `primary`: barra inferior (las 2 primeras por `order`; la tercera es «Más»), riel y barra lateral.
-   * `more`: página «Más» y barra lateral. `settings`: pie de la barra lateral y «Más».
-   */
-  placement: 'primary' | 'more' | 'settings';
-  /** Bloque dentro de «Más» y de la barra lateral. Por defecto `book`. */
-  group?: NavGroup;
+  /** Orden dentro del destino. La primera es a la que lleva el destino. */
   order: number;
-  /** Tecla tras `g` para ir aquí: `g` y luego `i`/`m`/`c`/`r` (DESIGN §8.3). */
+  /** Tecla tras `g` para ir aquí: `g` y luego `i`/`m`/`c`/`r`. */
   goKey?: string;
 }
 

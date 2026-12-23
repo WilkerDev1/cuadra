@@ -15,19 +15,8 @@
 // eventos de cambio se acumulan y salen UNO por espacio al terminar (la UI no recalcula a cada bloque);
 // el progreso se informa con onProgress. Si algo falla, el espacio se borra entero (workspaces.purge).
 import { FixedClock } from '../dates';
-import {
-  countPlanTransactions,
-  DEMO_PROFILES,
-  isDemoProfileId,
-  planDemo,
-  recordedOn,
-  type DemoItem,
-  type DemoPlan,
-  type DemoProfile,
-  type DemoProfileId,
-  type DemoValue,
-  type DemoValues,
-} from '../demo';
+import { countPlanTransactions, recordedOn, type DemoItem, type DemoPlan, type DemoProfileId, type DemoValue, type DemoValues } from '../demo/plan';
+import { DEMO_PROFILES, isDemoProfileId, type DemoProfile } from '../demo/profiles';
 import { DomainError } from '../errors';
 import type { ChangeListener, EventBus, TableName } from '../events';
 import { Money } from '../money';
@@ -38,15 +27,18 @@ import type { CoreDeps } from '../uow';
 import { createAccountsService } from './accounts';
 import { createAuditWriter } from './audit';
 import { createBatchesService } from './batches';
+import { createDebtsService } from './debts';
 import { createFieldsService } from './fields';
 import { createImportCsvService, type Cell, type ColumnMapping } from './importCsv';
+import { createSchedulesService } from './schedules';
 import { createSettingsService } from './settings';
 import { createTemplatesService } from './templates';
 import { createTransactionsService, type CreateManyDraft } from './transactions';
 import { createViewsService } from './views';
 import { createWorkspacesService } from './workspaces';
 
-export type { DemoProfile, DemoProfileId } from '../demo';
+export type { DemoProfileId } from '../demo/plan';
+export type { DemoProfile } from '../demo/profiles';
 
 export interface DemoSeedResult {
   workspace: Workspace;
@@ -65,7 +57,7 @@ export type DemoPhase = 'structure' | 'movements' | 'history' | 'done';
 export interface DemoProgress {
   profile: DemoProfileId;
   phase: DemoPhase;
-  /** Unidades hechas y totales de ESTE perfil (movimientos + pasos de historia + vistas). */
+  /** Unidades hechas y totales de ESTE perfil (movimientos + pasos de historia + vistas + fijos y deudas). */
   done: number;
   total: number;
   /** 0–1 de toda la carga (en seedAll, los cuatro perfiles; en seed, el perfil). Nunca baja. */
@@ -81,8 +73,8 @@ export interface DemoSeedOptions {
 
 export interface DemoService {
   profiles(): DemoProfile[];
-  /** Plan puro (sin escribir): para la vista previa y las pruebas de determinismo. */
-  plan(profile: DemoProfileId, opts?: { seed?: number; months?: number; anchor?: IsoDate }): DemoPlan;
+  /** Plan puro (sin escribir): para la vista previa y las pruebas de determinismo. Pide los libros al usarlo. */
+  plan(profile: DemoProfileId, opts?: { seed?: number; months?: number; anchor?: IsoDate }): Promise<DemoPlan>;
   /** Crea un espacio nuevo is_demo=1 con ~14 meses que terminan en clock.today(). */
   seed(profile: DemoProfileId, opts?: DemoSeedOptions): Promise<Mutation<DemoSeedResult>>;
   /** Los cuatro perfiles, en orden (colmado, despacho, personal, iglesia). Si uno falla no queda ninguno. */
@@ -248,14 +240,16 @@ export function buildStatementSheet(
 export function createDemoService(deps: CoreDeps): DemoService {
   const workspaces = createWorkspacesService(deps);
 
-  const plan: DemoService['plan'] = (profile, opts = {}) =>
-    planDemo(profile, {
+  const plan: DemoService['plan'] = async (profile, opts = {}) => {
+    const { planDemo } = await import('../demo');
+    return planDemo(profile, {
       anchor: opts.anchor ?? deps.clock.today(),
       ...(opts.seed === undefined ? {} : { seed: opts.seed }),
       ...(opts.months === undefined ? {} : { months: opts.months }),
     });
+  };
 
-  const planUnits = (p: DemoPlan): number => countPlanTransactions(p) + p.steps.length + p.views.length;
+  const planUnits = (p: DemoPlan): number => countPlanTransactions(p) + p.steps.length + p.views.length + p.debts.length + p.schedules.length;
 
   async function seedPlan(
     p: DemoPlan,
@@ -273,6 +267,8 @@ export function createDemoService(deps: CoreDeps): DemoService {
     const importCsv = createImportCsvService(scripted);
     const views = createViewsService(scripted);
     const settings = createSettingsService(scripted);
+    const debts = createDebtsService(scripted);
+    const schedules = createSchedulesService(scripted);
     const total = planUnits(p);
     let done = 0;
 
@@ -475,6 +471,41 @@ export function createDemoService(deps: CoreDeps): DemoService {
         await views.save({ workspaceId, name: v.name, recipe: resolveTemplateRecipe(v.recipe, keys), ...(v.pinned === undefined ? {} : { pinned: v.pinned }) });
         done += 1;
       }
+
+      // ── Por venir: deudas (con sus pagos ya anotados) y fijos ──
+      const debtIds: Record<string, Id> = {};
+      for (const d of p.debts) {
+        const [first, ...more] = d.charges;
+        const debt = await debts.create({
+          workspaceId,
+          side: d.side,
+          name: d.name,
+          ...(d.notes === undefined ? {} : { notes: d.notes }),
+          ...(d.dueDate === undefined ? {} : { dueDate: d.dueDate }),
+          ...(first === undefined ? {} : { initial: first }),
+        });
+        debtIds[d.key] = debt.value.id;
+        for (const c of more) await debts.addCharge(debt.value.id, c);
+        for (const pay of d.payments) await debts.addPayment(debt.value.id, { transactionId: ref(pay.ref), principalMinor: pay.principalMinor });
+        done += 1;
+      }
+      for (const s of p.schedules) {
+        await schedules.create({
+          workspaceId,
+          kind: s.kind,
+          accountId: lookup(keys.accounts, s.account, 'account'),
+          ...(s.toAccount === undefined ? {} : { toAccountId: lookup(keys.accounts, s.toAccount, 'account') }),
+          amountMinor: s.amountMinor,
+          amountIsEstimate: s.estimate === true,
+          description: s.description,
+          values: toValues(keys, s.values),
+          ...(s.debt === undefined ? {} : { debtId: lookup(debtIds, s.debt, 'debt') }),
+          mode: s.mode,
+          rule: s.rule,
+        });
+        done += 1;
+      }
+      report('history', done, total);
       if ((await settings.get('backup.lastVerifiedAt')) === null) {
         const at = new Date(clock.now().getTime() - p.backupVerifiedDaysAgo * 86_400_000).toISOString();
         await settings.set('backup.lastVerifiedAt', at);
@@ -500,7 +531,7 @@ export function createDemoService(deps: CoreDeps): DemoService {
 
   async function seedMany(profiles: readonly DemoProfileId[], opts: DemoSeedOptions): Promise<Array<Mutation<DemoSeedResult>>> {
     for (const profile of profiles) if (!isDemoProfileId(profile)) throw new DomainError('not_found', { entity: 'demo_profile', profile });
-    const plans = profiles.map((profile) => plan(profile, opts));
+    const plans = await Promise.all(profiles.map((profile) => plan(profile, opts)));
     const grand = plans.reduce((s, p) => s + planUnits(p), 0);
     const out: Array<Mutation<DemoSeedResult>> = [];
     let before = 0;

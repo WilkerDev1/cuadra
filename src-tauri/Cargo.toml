@@ -2,8 +2,9 @@
 name = "cuadra"
 version = "0.1.0"
 description = "Cuadra: libreta financiera"
+license = "MIT"
 edition = "2021"
-rust-version = "1.77"
+rust-version = "1.90"
 publish = false
 
 [lib]
@@ -17,9 +18,17 @@ tauri-build = { version = "~2.7", features = [] }
 # Rangos con "~": que cargo no suba a 3.0.0-alpha.
 tauri = { version = "~2.12", features = [] }
 tauri-plugin-dialog = "~2.8"
-rusqlite = { version = "0.43", features = ["bundled"] }
+percent-encoding = "2"
+rusqlite = { version = "0.43", features = ["bundled", "limits"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+tauri-plugin-single-instance = "~2.5"
+tauri-plugin-window-state = "~2.5.0"
+
+[target.'cfg(any(target_os = "android", target_os = "ios"))'.dependencies]
+tauri-plugin-fs = "~2.7"
 
 [profile.release]
 opt-level = "s"

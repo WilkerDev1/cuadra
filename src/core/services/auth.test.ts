@@ -457,3 +457,33 @@ describe('auth: cifrado con la sesión', () => {
     expect(s).toMatchObject({ enabled: true, locked: true, profileName: 'Otra' });
   });
 });
+
+describe('auth: volver a pedir la contraseña', () => {
+  it('sin contraseña activada no hay nada que confirmar', async () => {
+    const { auth } = await setup();
+    await expect(auth.confirmPassword('lo que sea')).resolves.toBeUndefined();
+  });
+
+  it('comprueba sin cerrar la sesión y comparte el límite de intentos con desbloquear', async () => {
+    const t = await setup();
+    await t.auth.setup({ profileName: 'Ana', password: PASSWORD });
+    await t.auth.confirmPassword(PASSWORD);
+    expect((await t.auth.status()).locked).toBe(false);
+    for (let i = 0; i < AUTH_FREE_ATTEMPTS; i++) expect(await codeOf(t.auth.confirmPassword('otra'))).toBe('wrong_password');
+    expect((await t.auth.status()).locked).toBe(false);
+    expect(await codeOf(t.auth.confirmPassword(PASSWORD))).toBe('too_many_attempts');
+    t.clock.advance(attemptDelayMs(AUTH_FREE_ATTEMPTS) + 1);
+    await t.auth.confirmPassword(PASSWORD);
+    // El acierto pone el contador a cero.
+    expect(await codeOf(t.auth.confirmPassword('otra'))).toBe('wrong_password');
+    await t.auth.confirmPassword(PASSWORD);
+  });
+
+  it('con la sesión bloqueada → auth_locked, y no la abre', async () => {
+    const t = await setup();
+    await t.auth.setup({ profileName: 'Ana', password: PASSWORD });
+    t.auth.lock();
+    expect(await codeOf(t.auth.confirmPassword(PASSWORD))).toBe('auth_locked');
+    expect((await t.auth.status()).locked).toBe(true);
+  });
+});

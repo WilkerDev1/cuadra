@@ -1,4 +1,5 @@
 // /e/:wsId/transferencia?cuenta=&desde=:txId — Transferencia nueva o duplicada (P-08).
+import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { useAccounts, useWorkspaceId } from '../../../app/data/hooks';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
@@ -8,6 +9,7 @@ import { TransferForm } from '../components/TransferForm';
 import { useCurrency, useToday } from '../hooks';
 import { exprFromMinor } from '../logic/amount';
 import { pickAccount } from '../logic/entry';
+import { clearInbox, peekInbox } from '../logic/inbox';
 import { defaultPair } from '../logic/transfer';
 import '../capture.css';
 
@@ -19,6 +21,8 @@ export function Component() {
   const currency = useCurrency();
   const accounts = useAccounts({ includeArchived: true });
   const fromTx = search.get('desde');
+  const [delivered] = useState(() => peekInbox(ws, 'transfer'));
+  useEffect(() => clearInbox(delivered), [delivered]);
   const dup = useCuadraQuery({
     key: ['capture.duplicate', ws, fromTx ?? ''],
     tables: ['transactions', 'transaction_field_values', 'fields', 'field_options'],
@@ -46,6 +50,7 @@ export function Component() {
   const pair = defaultPair(accounts.data, from);
   return (
     <TransferForm
+      reading={delivered}
       initial={{ fromId: pair.fromId, toId: pair.toId, expr: monto !== null && /^[0-9.+\-*]+$/.test(monto) ? monto : '', date: today, description: '', notes: '' }}
     />
   );

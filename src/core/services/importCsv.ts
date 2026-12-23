@@ -12,6 +12,7 @@
 import Papa from 'papaparse';
 import { addDays, diffDays, isIsoDate } from '../dates';
 import { DomainError, type ErrorCode } from '../errors';
+import { closedThrough } from '../integrity/period';
 import { MAX_MINOR, Money, type MoneyParseError } from '../money';
 import type { SqlExecutor } from '../ports';
 import { err, ok, type Result } from '../result';
@@ -29,7 +30,7 @@ import type { Currency, Direction, Field, FieldValue, FieldValues, Id, IsoDate, 
 import { mutate, readTx, type CoreDeps } from '../uow';
 import type { OpeningInput } from './accounts';
 import { createTransactionsService, type CreateManyDraft, type TxDraft } from './transactions';
-import { charLength, MAX_DESCRIPTION_LENGTH, MAX_NOTES_LENGTH } from './validation';
+import { charLength, MAX_DESCRIPTION_LENGTH, MAX_LABEL_LENGTH, MAX_NOTES_LENGTH } from './validation';
 
 // ── Tipos ────────────────────────────────────────────────────────────────────────────
 
@@ -220,6 +221,15 @@ export function tableFromRows(
   return { headers, rows: data, source, headerRowIndex };
 }
 
+/** Cada línea por su cuenta; la que tiene la comilla rota se corta por el separador, con la comilla a la vista. */
+function parseLineByLine(text: string, delimiter: string): string[][] {
+  return text.split(/\r\n|\n|\r/).map((line) => {
+    const one = Papa.parse<string[]>(line, { delimiter, skipEmptyLines: false });
+    if (one.errors.some((e) => e.type === 'Quotes')) return line.split(delimiter);
+    return one.data[0] ?? [''];
+  });
+}
+
 /** CSV → tabla con papaparse: detecta delimitador (, ; tab |), quita el BOM y salta el preámbulo. */
 export function parseCsvText(text: string, opts: { delimiter?: string } = {}): RawTable {
   const clean = text.replace(/^﻿/, '');
@@ -228,9 +238,12 @@ export function parseCsvText(text: string, opts: { delimiter?: string } = {}): R
     delimitersToGuess: [',', ';', '\t', '|'],
     skipEmptyLines: false,
   });
+  // Una comilla sin cerrar hace que la celda se trague las filas siguientes sin avisar: se relee línea a línea.
+  const swallowed = parsed.errors.some((e) => e.type === 'Quotes') && parsed.data.some((r) => r.some((c) => c.includes('\n') || c.includes('\r')));
+  const data = swallowed ? parseLineByLine(clean, parsed.meta.delimiter) : parsed.data;
   // Quita el apóstrofo que pone csvSafeText al exportar (cabeceras incluidas: el CSV modelo y los exportados
   // llevan los nombres de campo protegidos y deben volver a reconocerse).
-  const rows = (parsed.data.filter((r) => Array.isArray(r)) as string[][]).map((r) => r.map(csvUnsafeText));
+  const rows = (data.filter((r) => Array.isArray(r)) as string[][]).map((r) => r.map(csvUnsafeText));
   // papaparse deja una fila [''] por el salto de línea final.
   const table = tableFromRows(rows, { source: 'csv' });
   return { ...table, delimiter: parsed.meta.delimiter };
@@ -276,13 +289,10 @@ function isoFromParts(y: number, m: number, d: number): IsoDate | null {
   return isIsoDate(iso) ? iso : null;
 }
 
-/** read-excel-file entrega las fechas a medianoche UTC; un Date local se lee en hora local. */
+/** Las celdas Date solo vienen de Excel: read-excel-file pone en UTC la fecha y la hora que muestra la hoja. */
 function isoFromJsDate(d: Date): IsoDate | null {
   if (Number.isNaN(d.getTime())) return null;
-  const utcMidnight = d.getUTCHours() === 0 && d.getUTCMinutes() === 0 && d.getUTCSeconds() === 0 && d.getUTCMilliseconds() === 0;
-  return utcMidnight
-    ? isoFromParts(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate())
-    : isoFromParts(d.getFullYear(), d.getMonth() + 1, d.getDate());
+  return isoFromParts(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate());
 }
 
 /** Serial de Excel (días desde 1899-12-30; la parte decimal es la hora y se ignora). */
@@ -399,7 +409,7 @@ export function detectNumberLocale(cells: readonly Cell[]): string {
   let dot = 0;
   for (const c of cells) {
     if (typeof c !== 'string') continue;
-    const s = c.replace(/[^\d.,]/g, '');
+    const s = c.replace(/[^\d.,]/g, '').replace(/[.,]+$/, ''); // «RD$ 1.500,00 CR.»
     if (!/\d/.test(s)) continue;
     const lastComma = s.lastIndexOf(',');
     const lastDot = s.lastIndexOf('.');
@@ -595,6 +605,7 @@ interface Ctx {
   accounts: AccountRecord[];
   fields: Field[];
   openings: Map<Id, IsoDate>;
+  closedThrough: IsoDate | null;
 }
 
 async function loadCtx(tx: SqlExecutor, workspaceId: Id, accountId: Id): Promise<Ctx> {
@@ -620,6 +631,7 @@ async function loadCtx(tx: SqlExecutor, workspaceId: Id, accountId: Id): Promise
     accounts,
     fields: fieldRows.map((f) => toField(f, options)),
     openings: new Map(openingRows.map((r) => [r.account_id, r.date])),
+    closedThrough: await closedThrough(tx, workspaceId),
   };
 }
 
@@ -634,6 +646,7 @@ const ERROR_ISSUES = new Set<ImportIssue>([
   'account_archived',
   'description_required',
   'text_too_long',
+  'period_closed',
   'empty',
   'not_a_number',
   'too_many_decimals',
@@ -685,6 +698,14 @@ export function createImportCsvService(deps: CoreDeps): ImportCsvService {
         ? detectNumberLocale(amountColumns.flatMap((c) => columnCells(raw, c)))
         : mapping.amountLocale;
     const parseAmount = (c: Cell) => parseAmountCell(c, amountLocale, ctx.currency);
+    // Hay bancos que escriben los débitos en negativo dentro de su propia columna: si ninguno es positivo, el signo
+    // solo repite que es salida. Si hay de los dos, el negativo suelto es una devolución.
+    const outAsMagnitude =
+      mapping.amount.mode === 'split' &&
+      columnCells(raw, mapping.amount.outColumn).every((c) => {
+        const r = parseAmount(c);
+        return !r.ok || r.value <= 0;
+      });
     const inValues = new Set(mapping.amount.mode === 'with_type' ? mapping.amount.inValues.map((v) => normalizeSearch(v)) : []);
     const accountsByName = new Map(ctx.accounts.map((a) => [normalizeSearch(a.name), a]));
     // Varias cuentas con el mismo nombre (una archivada): gana la activa.
@@ -714,6 +735,7 @@ export function createImportCsvService(deps: CoreDeps): ImportCsvService {
 
       const date = parseDateCell(at(row, mapping.date.column), dateFormat, { today });
       if (date === null) issues.add('unparseable_date');
+      else if (ctx.closedThrough !== null && date <= ctx.closedThrough) issues.add('period_closed');
 
       let signed: Minor | null = null;
       if (mapping.amount.mode === 'split') {
@@ -728,7 +750,7 @@ export function createImportCsvService(deps: CoreDeps): ImportCsvService {
         else if (!b.ok && !bEmpty) issues.add(b.error);
         else {
           const inV = a.ok ? a.value : 0;
-          const outV = b.ok ? b.value : 0;
+          const outV = b.ok ? (outAsMagnitude ? Math.abs(b.value) : b.value) : 0;
           if (inV !== 0 && outV !== 0) issues.add('both_amounts');
           else signed = Money.sub(inV, outV);
         }
@@ -808,6 +830,8 @@ export function createImportCsvService(deps: CoreDeps): ImportCsvService {
             if (option !== undefined) {
               if (option.active) value = { type: 'list', optionId: option.id };
               else issues.add('option_inactive');
+            } else if (mapping.createMissingOptions && charLength(label) > MAX_LABEL_LENGTH) {
+              issues.add('invalid_value'); // no cabe como opción: el movimiento entra sin ese dato
             } else if (mapping.createMissingOptions) {
               pendingOptions.push({ fieldId, label });
               const k = `${fieldId}|${key}`;
@@ -915,7 +939,14 @@ export function createImportCsvService(deps: CoreDeps): ImportCsvService {
       const keyOf = (account: string, direction: string, amount: number, date: string, desc: string) =>
         `${account}|${direction}|${String(amount)}|${date}|${normalizeSearch(desc)}`;
       const pool = new Map<string, typeof existing>();
+      // Los del mismo monto, cuenta y sentido, en orden: comparar cada fila con todo lo existente era lento.
+      const sameAmount = new Map<string, typeof existing>();
+      const amountKey = (account: string, direction: string, amount: number) => `${account}|${direction}|${String(amount)}`;
       for (const e of existing) {
+        const a = amountKey(e.account_id, e.direction, Number(e.amount_minor));
+        const peers = sameAmount.get(a);
+        if (peers === undefined) sameAmount.set(a, [e]);
+        else peers.push(e);
         const k = keyOf(e.account_id, e.direction, Number(e.amount_minor), e.date, e.description);
         pool.set(k, [...(pool.get(k) ?? []), e]);
       }
@@ -935,11 +966,8 @@ export function createImportCsvService(deps: CoreDeps): ImportCsvService {
           if (r.status === 'ok') r.status = 'warning';
         } else {
           const desc = normalizeSearch(d.description);
-          const near = existing.find(
+          const near = sameAmount.get(amountKey(d.accountId, direction, d.amountMinor))?.find(
             (e) =>
-              e.account_id === d.accountId &&
-              e.direction === direction &&
-              Number(e.amount_minor) === d.amountMinor &&
               Math.abs(diffDays(e.date, d.date)) <= 3 &&
               (e.date === d.date || similarDescription(normalizeSearch(e.description), desc)),
           );
@@ -1108,6 +1136,7 @@ export function createImportCsvService(deps: CoreDeps): ImportCsvService {
     } catch (e) {
       // La importación no entró: las opciones recién creadas (sin uso) se retiran para no dejar rastro.
       if (created.length > 0) {
+        // Si la limpieza también falla, manda el error de la importación (`.catch` al final).
         await mutate(deps, workspaceId, 'import.options.rollback', async (u) => {
           await u.tx.run(
             `DELETE FROM field_options WHERE id IN (${created.map(() => '?').join(', ')})
@@ -1115,7 +1144,7 @@ export function createImportCsvService(deps: CoreDeps): ImportCsvService {
             created,
           );
           u.touch('field_options');
-        });
+        }).catch(() => undefined);
       }
       throw e;
     }

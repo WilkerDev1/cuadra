@@ -15,7 +15,7 @@ import { filterChips } from '../logic/filterChips';
 import { normalizeFilter, sameFilter } from '../../../app/data/txFilterUrl';
 import { useCurrency, useFetchAll, useLookups } from '../data';
 import { FilterSheet } from './FilterSheet';
-import { saveFile } from '../../../app/data/download';
+import { saveFileOrWarn } from '../../../app/data/download';
 
 const PRESETS = ['today', 'this_week', 'this_month', 'last_month', 'last_30_days', 'this_quarter', 'this_year', 'last_year', 'all'] as const;
 
@@ -117,7 +117,7 @@ function SearchBox({ value, onChange }: { value: string; onChange: (text: string
 // ── Exportar ─────────────────────────────────────────────────────────────────────────
 
 function download(blob: Blob, name: string) {
-  void saveFile(blob, name);
+  void saveFileOrWarn(blob, name);
 }
 
 function ExportMenu({ filter, name }: { filter: TxFilter; name: string }) {

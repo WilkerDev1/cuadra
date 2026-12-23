@@ -49,6 +49,7 @@ export default {
   'backup.restore.pick': 'Elegir archivo',
   'backup.restore.pickAnother': 'Elegir otro archivo',
   'backup.restore.empty': 'Elige un archivo de respaldo para ver qué trae antes de tocar nada.',
+  'backup.restore.discarded': 'Cuadra se bloqueó y cerró el respaldo que tenías abierto. No se cambió nada: elige el archivo otra vez.',
   'backup.restore.reading': 'Leyendo el archivo…',
   'backup.restore.summary':
     '{ws, plural, one {# espacio} other {# espacios}} · {acc, plural, one {# cuenta} other {# cuentas}} · {tx, plural, one {# movimiento} other {# movimientos}} · creado el {date}',
@@ -88,7 +89,7 @@ export default {
   'backup.storage.kind.wasm-opfs': 'Este navegador, en su espacio privado',
   'backup.storage.kind.wasm-memory-idb': 'Este navegador, con copia en su base interna',
   'backup.storage.kind.node': 'Archivo de pruebas',
-  'backup.storage.kind.tauri': 'App de escritorio',
+  'backup.storage.kind.tauri': 'En un archivo de este equipo',
   'backup.storage.kind.memory': 'Solo memoria',
   'backup.storage.persistence': 'Protección',
   'backup.storage.persistent': 'Protegido: el navegador no lo borra solo',

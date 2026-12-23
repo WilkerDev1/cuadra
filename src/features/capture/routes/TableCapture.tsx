@@ -1,6 +1,6 @@
 // /e/:wsId/captura?cuenta=&tipo= — Captura en tabla (escritorio primero, DESIGN §10.8) y, en móvil, la Ráfaga
 // (§10.9). Debajo, los lotes recientes con [Anular lote].
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { useAccounts, useFormSchema, useWorkspaceId } from '../../../app/data/hooks';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
@@ -15,6 +15,7 @@ import { DateGroup } from '../components/DateGroup';
 import { RecentBatches } from '../components/RecentBatches';
 import { LoadError, Loading, NoAccounts } from '../components/States';
 import { Tape } from '../components/Tape';
+import { TextReview } from '../components/TextReview';
 import { defaultBatchLabel, isNotSaved, useSaveBatch } from '../components/useSaveBatch';
 import { useCurrency, useDebounced, useSignedAmount, useToday } from '../hooks';
 import { parseAmountText } from '../logic/amount';
@@ -22,6 +23,8 @@ import { isoToDmy } from '../logic/dates';
 import { controlGate } from '../logic/burst';
 import { parseEntryParams, pickAccount, type EntryKind } from '../logic/entry';
 import { buildColumns, emptyRow, evaluateGrid, keepUnsaved, type GridRow } from '../logic/grid';
+import { clearInbox, peekInbox, useInbox } from '../logic/inbox';
+import type { Reading } from '../logic/quick';
 import '../capture.css';
 
 export function Component() {
@@ -30,6 +33,16 @@ export function Component() {
   const params = parseEntryParams(search);
   const compact = useBreakpoint() === 'compact';
   const accounts = useAccounts();
+  // Varias filas leídas en «Anotar»: se revisan aquí. Si ya había algo a medias en la captura, sigue montado debajo.
+  const ws = useWorkspaceId();
+  const [fromText] = useState(() => peekInbox(ws, 'review') !== null);
+  const incoming = useInbox(ws, 'review');
+  const [reading, setReading] = useState<Reading | null>(incoming);
+  useEffect(() => {
+    if (incoming === null) return;
+    setReading(incoming);
+    clearInbox(incoming);
+  }, [incoming]);
   if (accounts.isPending) return <Loading />;
   if (accounts.isError) return <LoadError error={accounts.error} onRetry={() => void accounts.refetch()} />;
   const accountId = pickAccount(accounts.data, [params.accountId]);
@@ -37,16 +50,21 @@ export function Component() {
   return (
     <div className="cap-page">
       <header className="cap-page__head">
-        <h1>{compact ? t('burst.title') : t('table.title')}</h1>
+        <h1>{reading !== null ? t('review.title') : compact ? t('burst.title') : t('table.title')}</h1>
       </header>
       {accountId === null ? (
         <NoAccounts />
-      ) : compact ? (
-        <BurstCapture initialAccountId={accountId} initialKind={kind} />
       ) : (
-        <GridCapture initialAccountId={accountId} initialKind={kind} />
+        <>
+          {reading === null ? null : <TextReview reading={reading} initialAccountId={accountId} onDone={() => setReading(null)} />}
+          {reading !== null && fromText ? null : (
+            <div className={reading === null ? 'cap-part' : 'cap-part cap-part--away'}>
+              {compact ? <BurstCapture initialAccountId={accountId} initialKind={kind} /> : <GridCapture initialAccountId={accountId} initialKind={kind} />}
+            </div>
+          )}
+        </>
       )}
-      <RecentBatches />
+      {reading === null ? <RecentBatches /> : null}
     </div>
   );
 }
