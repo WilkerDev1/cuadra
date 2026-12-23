@@ -1,17 +1,24 @@
-import { Archive, ArchiveRestore, Pencil, Plus, Trash2 } from 'lucide-react';
+import { Archive, ArchiveRestore, FolderInput, Pencil, Plus, Trash2 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Navigate, useNavigate } from 'react-router';
 import { useWorkspaces } from '../../../app/data/hooks';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
+import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
+import { useToday } from '../../../app/state/day';
 import { useUiStore } from '../../../app/state/uiStore';
-import type { WorkspaceSummary } from '../../../core';
+import { TX_TABLES } from '../../../app/data/queryDefs';
+import type { TableName, WorkspaceSummary } from '../../../core';
 import { useT } from '../../../i18n';
 import { Banner, Button, EmptyState, Input, Segmented, Skeleton, Wordmark, type MenuItem } from '../../../ui';
 import { ActiveRow, ArchivedRow } from '../components/WorkspaceRow';
 import { EditDialog } from '../components/EditDialog';
+import { Portfolio } from '../components/Portfolio';
 import { PurgeDialog } from '../components/PurgeDialog';
 import { filterAndSort, resolveRoot, showsTools, splitWorkspaces, type WorkspaceSort } from '../logic';
+import { workMonth } from '../portfolio';
 import '../workspaces.css';
+
+const CLIENT_TABLES: TableName[] = [...TX_TABLES, 'workspaces', 'questions', 'period_closings', 'statements', 'fiscal_profiles', 'filings', 'vouchers', 'voucher_links', 'settings'];
 
 /**
  * ¿Es esta la primera entrada de la sesión (se acaba de abrir la app en `/`)? React Router marca con `idx: 0` el
@@ -68,9 +75,15 @@ function Picker({ list }: { list: readonly WorkspaceSummary[] }) {
   const [editing, setEditing] = useState<{ ws: WorkspaceSummary; open: boolean } | null>(null);
   const [purging, setPurging] = useState<{ ws: WorkspaceSummary; open: boolean } | null>(null);
 
-  const { active, archived } = useMemo(() => splitWorkspaces(list), [list]);
+  const month = workMonth(useToday());
+  // Con un solo cliente no hay cartera: la lista de siempre.
+  const clients = useCuadraQuery({ key: ['clients.portfolio', undefined, month], tables: CLIENT_TABLES, fn: (c) => c.clients.portfolio(month) }).data ?? [];
+  const hasPortfolio = clients.length > 1;
+
+  const { active: all, archived } = useMemo(() => splitWorkspaces(list), [list]);
+  const active = useMemo(() => (hasPortfolio ? all.filter((w) => !clients.some((c) => c.workspaceId === w.id)) : all), [all, clients, hasPortfolio]);
   const shown = useMemo(() => filterAndSort(active, query, sort), [active, query, sort]);
-  const tools = showsTools(active.length);
+  const tools = showsTools(all.length);
 
   const archive = useCuadraMutation((c, ws: WorkspaceSummary) => c.workspaces.archive(ws.id), {
     successToast: (w) => ({ key: 'workspaces.toast.archived', params: { name: w.name } }),
@@ -88,18 +101,27 @@ function Picker({ list }: { list: readonly WorkspaceSummary[] }) {
     { id: 'purge', label: t('workspaces.purge'), icon: Trash2, tone: 'danger', onSelect: () => setPurging({ ws, open: true }) },
   ];
 
+  const menuOf = (id: string): MenuItem[] => {
+    const ws = all.find((w) => w.id === id);
+    return ws === undefined ? [] : menuFor(ws, false);
+  };
   const create = () => void navigate('/bienvenida', { viewTransition: true });
 
   return (
-    <div className="wsp">
+    <div className={hasPortfolio ? 'wsp wsp--clients' : 'wsp'}>
       <p className="wsp-brand" aria-hidden="true">
         <Wordmark />
       </p>
       <header className="wsp-head">
         <h1 className="wsp-head__title">{t('workspaces.title')}</h1>
-        <Button variant="primary" icon={Plus} onClick={create} className="wsp-new wsp-new--head">
-          {t('workspaces.new')}
-        </Button>
+        <div className="wsp-head__acts">
+          <Button variant="secondary" icon={FolderInput} onClick={() => void navigate('/abrir', { viewTransition: true })}>
+            {t('review.open.title')}
+          </Button>
+          <Button variant="primary" icon={Plus} onClick={create} className="wsp-new wsp-new--head">
+            {t('workspaces.new')}
+          </Button>
+        </div>
       </header>
 
       {tools.search || tools.sort ? (
@@ -129,7 +151,10 @@ function Picker({ list }: { list: readonly WorkspaceSummary[] }) {
         </div>
       ) : null}
 
-      {active.length === 0 ? (
+      {hasPortfolio ? <Portfolio rows={clients} month={month} query={query} menuFor={menuOf} /> : null}
+      {hasPortfolio && active.length > 0 ? <h2 className="wsp-clients__title">{t('workspaces.others')}</h2> : null}
+
+      {hasPortfolio && active.length === 0 ? null : active.length === 0 ? (
         <EmptyState
           message={t('workspaces.empty')}
           action={
@@ -165,7 +190,7 @@ function Picker({ list }: { list: readonly WorkspaceSummary[] }) {
         </details>
       ) : null}
 
-      {active.length === 0 ? null : (
+      {all.length === 0 ? null : (
         <div className="wsp-newbar">
           <Button variant="primary" icon={Plus} fullWidth onClick={create} className="wsp-new">
             {t('workspaces.new')}

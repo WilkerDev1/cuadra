@@ -283,3 +283,11 @@ a.wsp-lomo:active {
     font-size: 3rem;
   }
 }
+
+/* ---------- Cartera ---------- */
+.wsp--clients { max-inline-size: 72rem; }
+.wsp-head__acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--s-3); }
+.wsp-clients { display: grid; gap: var(--s-3); }
+.wsp-clients__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-3); }
+.wsp-clients__title { margin: 0; font: var(--type-title-md); }
+.wsp-client { display: inline-flex; align-items: center; gap: var(--s-3); min-block-size: var(--touch); color: inherit; font: var(--type-body-lg-em); text-decoration: none; }

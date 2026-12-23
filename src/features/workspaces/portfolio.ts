@@ -1,0 +1,24 @@
+// Cartera: qué se lee de cada cliente. Sin React: se prueba en portfolio.test.ts.
+import type { ClientRow, IsoDate } from '../../core';
+
+/** El mes en que se trabaja: el que ya terminó. */
+export function workMonth(today: IsoDate): string {
+  const [year, month] = [Number(today.slice(0, 4)), Number(today.slice(5, 7))];
+  return month === 1 ? `${year - 1}-12` : `${year}-${String(month - 1).padStart(2, '0')}`;
+}
+
+export type PendingPart = { key: 'receivedSince' | 'lastMovement'; date: IsoDate } | { key: 'empty' } | { key: 'questions' | 'unclassified' | 'vouchers' | 'banks'; n: number };
+
+/** Lo que le falta, de lo que más frena a lo que menos. Dos cosas: el resto se ve al entrar. */
+export function pendingParts(row: ClientRow, month: string): PendingPart[] {
+  const parts: PendingPart[] = [];
+  if (row.step === 'filed' || row.step === 'closed') return parts;
+  if (row.step === 'waiting') {
+    if (row.bookReceivedAt !== null) parts.push({ key: 'receivedSince', date: row.bookReceivedAt.slice(0, 10) });
+    else if (row.lastMovementDate !== null && row.lastMovementDate < `${month}-01`) parts.push({ key: 'lastMovement', date: row.lastMovementDate });
+    else if (row.lastMovementDate === null) parts.push({ key: 'empty' });
+  }
+  const counts = [['questions', row.openQuestions], ['unclassified', row.unclassified], ['vouchers', row.voucherIssues], ['banks', row.unreconciled]] as const;
+  for (const [key, n] of counts) if (n > 0) parts.push({ key, n });
+  return parts.slice(0, 2);
+}
