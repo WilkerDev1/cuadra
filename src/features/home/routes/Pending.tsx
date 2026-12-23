@@ -1,76 +1,195 @@
-// Pendientes: todo lo que pide algo, por cuándo toca, y cuánto espera en los demás espacios. Sale del libro, así que se
-// vacía al resolverlo; no hay nada que marcar como leído.
+// Pendientes: qué se pasó, qué toca y qué va primero, con su botón. Arriba, cuánto hay por cobrar y por pagar; al final, lo
+// que puede esperar. Sale del libro, así que se vacía al resolverlo: no hay nada que marcar como leído.
+import { useSearchParams } from 'react-router';
 import { CheckCheck } from 'lucide-react';
+import { itemPath } from '../../../app/data/agendaPath';
 import { usePostMany } from '../../../app/data/answers';
-import type { AttentionGroup, AttentionLine } from '../../../app/data/attention';
-import { useWorkspaceId, useWorkspaces } from '../../../app/data/hooks';
+import type { AttentionLine } from '../../../app/data/attention';
+import { FixedAmount } from '../../../app/data/FixedAmount';
+import { useCurrency, useWorkspaceId, useWorkspaces } from '../../../app/data/hooks';
 import { queryDefs } from '../../../app/data/queryDefs';
-import { useAttentionLines, usePostable } from '../../../app/data/useAttentionLines';
+import { toldIn, useAttentionLines, usePostable, useSnooze, type Pending } from '../../../app/data/useAttentionLines';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { hrefOf } from '../../../app/registry/links';
 import { useGo } from '../../../app/registry/navigation';
+import { useToday } from '../../../app/state/day';
+import { useListKeys } from '../../../app/state/useListKeys';
+import { attentionTotals } from '../../../core';
 import { useT } from '../../../i18n';
-import { Banner, Button, EmptyState, List, ListGroup, ListItem, Skeleton, SpaceMark } from '../../../ui';
+import { formatLongDay, formatRelativeDay } from '../../../i18n/format';
+import { Banner, Button, cx, Disclosure, DoneMark, InOut, List, ListGroup, ListItem, PageHeader, Skeleton, SpaceMark } from '../../../ui';
+import { FirstUp } from '../components/FirstUp';
 import { PendingRow } from '../components/PendingRow';
+import { useSettling } from '../components/useSettling';
+import { arrange, isWorthTotalling, type Side } from '../logic/pending';
 import '../home.css';
+
+const SIDES: Record<string, Side> = { cobrar: 'in', pagar: 'out' };
+const PARAM: Record<Side, string> = { in: 'cobrar', out: 'pagar' };
 
 export function Component() {
   const t = useT();
+  const ws = useWorkspaceId();
   const { data, isError, refetch } = useAttentionLines();
-  if (data === undefined)
-    return isError ? (
-      <Banner tone="error" action={<Button onClick={refetch}>{t('attention.retry')}</Button>}>
-        {t('attention.error')}
-      </Banner>
-    ) : (
-      <Skeleton rows={5} />
-    );
   return (
-    <div className="pend-sheet">
-      {data.lines.length === 0 ? <EmptyState variant="no-results" message={t('attention.none')} /> : <Groups lines={data.lines} />}
-      <Others />
+    <div className="pend-page">
+      <PageHeader title={t('attention.title')} />
+      {data !== undefined ? (
+        <Board key={ws} data={data} />
+      ) : isError ? (
+        <Banner tone="error" action={<Button onClick={refetch}>{t('attention.retry')}</Button>}>
+          {t('attention.error')}
+        </Banner>
+      ) : (
+        <Skeleton rows={5} />
+      )}
     </div>
   );
 }
 
-function Groups({ lines }: { lines: readonly AttentionLine[] }) {
+function Board({ data }: { data: Pending }) {
   const t = useT();
+  const currency = useCurrency();
   const dates = usePostable();
-  const many = usePostMany();
-  const groups = new Map<AttentionGroup, AttentionLine[]>();
-  for (const line of lines) groups.set(line.group, [...(groups.get(line.group) ?? []), line]);
-  const row = (line: AttentionLine) => <PendingRow key={line.id} line={line} dates={dates(line)} dated={line.group !== 'today'} />;
-  // El libro dañado no es un grupo más: va en su propia pieza, delante y sin cabecera.
-  const damaged = groups.get('first');
-  const rest = [...groups].filter(([group]) => group !== 'first');
+  const [params, setParams] = useSearchParams();
+  const { lines, done, quiet } = useSettling(data.lines, data.later);
+  const whole = arrange(lines, null);
+  const totalled = whole.first !== null && isWorthTotalling(data.lines);
+  // Un filtro que se quedó sin nada, o sin la cifra que lo quita, no deja la pantalla en blanco.
+  const asked = SIDES[params.get('ver') ?? ''];
+  const side = totalled && asked !== undefined && lines.some((l) => l.side === asked) ? asked : null;
+  const { first, groups, chores } = side === null ? whole : arrange(lines, side);
+  const keys = useListKeys({ rows: [...groups.flatMap((g) => g.rows), ...chores].map((l) => l.id) });
+  const row = (line: AttentionLine, dated = true) => <PendingRow key={line.id} line={line} dates={dates(line)} dated={dated} done={done.has(line.id)} onSkip={quiet} />;
+
+  const totals = attentionTotals(data.lines.flatMap((l) => l.items));
+  const about = (of: Side) => (data.lines.some((l) => l.side === of && l.estimate) ? t('attention.about') : undefined);
+  const toggle = (next: Side) => () => setParams(next === side ? {} : { ver: PARAM[next] }, { replace: true, preventScrollReset: true });
+
+  // Sin nada con día, las tareas del libro son la lista: no se quedan solas en la columna de al lado.
+  const idle = first === null;
+  const calm = whole.first === null || (whole.groups.length === 0 && !done.has(whole.first.id));
+  const tasks = chores.length === 0 ? null : (
+    <List label={t('attention.group.whenever')} className="pend-groups">
+      <ListGroup label={t('attention.group.whenever')}>{chores.map((l) => row(l))}</ListGroup>
+    </List>
+  );
   return (
-    <>
-      {damaged === undefined ? null : <List label={damaged[0]!.title}>{damaged.map(row)}</List>}
-      {rest.length === 0 ? null : (
-        <List label={t('attention.title')} className="pend-groups">
-          {rest.map(([group, own]) => {
-            const bulk = own.flatMap(dates);
-            return (
-              <ListGroup
-                key={group}
-                label={t(`attention.group.${group}`)}
-                {...(bulk.length < 2
-                  ? {}
-                  : {
-                      total: (
-                        <Button size="sm" variant="filled" icon={CheckCheck} loading={many.isPending} onClick={() => many.mutate(bulk)}>
-                          {t('upcoming.many', { n: bulk.length })}
-                        </Button>
-                      ),
-                    })}
-              >
-                {own.map(row)}
+    <div ref={keys.ref} className={cx('pend-two', side !== null && 'pend-two--side')}>
+      <div className="pend-main">
+        {!totalled ? null : (
+          <InOut
+            inMinor={totals.inMinor}
+            outMinor={totals.outMinor}
+            currency={currency}
+            inLabel={t('attention.toCollect')}
+            outLabel={t('attention.toPay')}
+            inMeta={about('in')}
+            outMeta={about('out')}
+            pressed={side}
+            onOpenIn={toggle('in')}
+            onOpenOut={toggle('out')}
+          />
+        )}
+        {idle && tasks === null ? <AllDone data={data} /> : null}
+        {first === null ? null : <FirstUp line={first} dates={dates(first)} done={done.has(first.id)} onSkip={quiet} />}
+        {groups.length === 0 ? null : (
+          <List label={t('attention.title')} className="pend-groups">
+            {groups.map((g) => (
+              <ListGroup key={g.id} label={t(`attention.group.${g.id}`)} {...bulkOf(g.all.filter((l) => !done.has(l.id)).flatMap((l) => dates(l) ?? []))}>
+                {g.rows.map((l) => row(l, g.id !== 'today'))}
               </ListGroup>
-            );
-          })}
-        </List>
-      )}
-    </>
+            ))}
+          </List>
+        )}
+        {idle ? tasks : null}
+        {calm && side === null ? <Next /> : null}
+      </div>
+      <div className="pend-aside">
+        {idle ? null : tasks}
+        <Snoozed lines={data.later} />
+        <Others />
+      </div>
+    </div>
+  );
+}
+
+/** Con dos o más que se anotan tal cual, todas de una vez. */
+function bulkOf(refs: Parameters<ReturnType<typeof usePostMany>['mutate']>[0]) {
+  return refs.length < 2 ? {} : { total: <PostAll refs={refs} /> };
+}
+function PostAll({ refs }: { refs: Parameters<ReturnType<typeof usePostMany>['mutate']>[0] }) {
+  const t = useT();
+  const many = usePostMany();
+  return (
+    <Button size="sm" variant="ghost" icon={CheckCheck} loading={many.isPending} onClick={() => many.mutate(refs)}>
+      {t('upcoming.many', { n: refs.length })}
+    </Button>
+  );
+}
+
+/** Nada por hacer. Si se acaba de terminar, la marca se dibuja. */
+function AllDone({ data }: { data: Pending }) {
+  const t = useT();
+  if (data.lines.length > 0) return null;
+  return (
+    <div className="pend-alldone" role="status">
+      <DoneMark size="4rem" play />
+      <p className="t-headline">{t('attention.none')}</p>
+    </div>
+  );
+}
+
+/** Con la lista casi vacía, lo siguiente que viene: quien entra a mirar se va sabiendo hasta cuándo está tranquilo. */
+function Next() {
+  const t = useT();
+  const go = useGo();
+  const ws = useWorkspaceId();
+  const told = useCuadraQuery({ ...queryDefs.attention(ws), select: toldIn }).data;
+  const item = useCuadraQuery(queryDefs.forecast(ws, { days: 30 })).data?.items.find((i) => told?.(i) === false);
+  if (item === undefined) return null;
+  const path = itemPath(item, ws);
+  return (
+    <List label={t('attention.next')} className="pend-groups">
+      <ListGroup label={t('attention.next')}>
+        <ListItem
+          title={item.description}
+          meta={formatLongDay(item.date)}
+          trailing={<FixedAmount minor={item.amountMinor} kind={item.kind} estimate={item.amountIsEstimate} />}
+          {...(path === null ? {} : { href: hrefOf(path), onOpen: () => go(path) })}
+        />
+      </ListGroup>
+    </List>
+  );
+}
+
+/** Lo que se dejó para otro día. Se puede traer de vuelta. */
+function Snoozed({ lines }: { lines: readonly AttentionLine[] }) {
+  const t = useT();
+  const go = useGo();
+  const today = useToday();
+  const snooze = useSnooze();
+  if (lines.length === 0) return null;
+  return (
+    <Disclosure label={t('attention.later.title')} aside={lines.length}>
+      <List label={t('attention.later.title')}>
+        {lines.map((line) => (
+          <ListItem
+            key={line.id}
+            wrap
+            title={line.title}
+            meta={t('attention.later.back', { when: formatRelativeDay(line.items[0]?.snoozedUntil ?? today, today) })}
+            control={
+              <Button size="sm" variant="ghost" loading={snooze.isPending} aria-label={t('attention.later.nowOf', { name: line.title })} onClick={() => snooze.mutate({ keys: line.items.map((it) => it.key), until: null, toast: { key: 'attention.later.returned', params: { name: line.title } } })}>
+                {t('attention.later.now')}
+              </Button>
+            }
+            href={hrefOf(line.href)}
+            onOpen={() => go(line.href)}
+          />
+        ))}
+      </List>
+    </Disclosure>
   );
 }
 

@@ -1,18 +1,27 @@
 // De cada asunto del registro (cuadra.attention) a una línea que se lee y se abre. Es la única: Pendientes, la tarjeta de
 // Inicio, los avisos del sistema y el cierre dicen el mismo asunto con las mismas palabras.
-import { attentionAmount, waitingCount, type AttentionItem, type AttentionKind, type Id, type IsoDate, type Minor, type OccurrenceRef, type ScheduleKind, type TxFilter } from '../../core';
+import { attentionAmount, attentionSide, waitingCount, type AttentionItem, type AttentionKind, type Id, type IsoDate, type Minor, type OccurrenceRef, type ScheduleKind, type TxFilter } from '../../core';
 import { t } from '../../i18n';
 import { formatMonthName, formatRelativeDay, formatShortDate, getLocale } from '../../i18n/format';
 import { entityPath, hasScreen } from '../registry/entities';
-import { hrefFor } from '../registry/links';
+import { hrefFor, payCardPath } from '../registry/links';
 import type { DestinationId } from '../registry/types';
 import { ageText } from './backupAge';
 import { blockText } from './blockText';
+import { dueText, turnText } from './dueText';
 import { movementsHref } from './txFilterUrl';
 
 /** Cuándo toca. `first`: el libro está dañado, y va delante de todo. */
 export type AttentionGroup = 'first' | 'late' | 'today' | 'soon' | 'whenever';
 const GROUPS: readonly AttentionGroup[] = ['first', 'late', 'today', 'soon', 'whenever'];
+
+/** Lo siguiente que hay que hacer con un asunto, con su palabra exacta. */
+export interface AttentionStep {
+  /** `post`: se anota aquí mismo. `form`: abre su formulario con lo que se sabe ya puesto. `open`: lo mismo que tocar la fila. */
+  does: 'post' | 'form' | 'open';
+  word: string;
+  href: string;
+}
 
 export interface AttentionLine {
   id: string;
@@ -24,11 +33,16 @@ export interface AttentionLine {
   detail: string | null;
   /** El detalle solo dice que es hoy: dentro del grupo «Hoy» sobra. */
   onlyToday: boolean;
-  /** Adonde se resuelve. */
+  /** Con quién es, si es con alguien. */
+  who: { id: Id; name: string } | null;
+  /** Su ficha, o la lista donde están todos. */
   href: string;
+  step: AttentionStep;
   /** La cifra del asunto, si tiene una sola. `flow`: si es dinero que entra o que sale. */
   minor: Minor | null;
   flow: ScheduleKind | null;
+  /** Si suma en lo que hay por cobrar (`in`) o por pagar (`out`). */
+  side: 'in' | 'out' | null;
   /** El monto cambia cada vez y esto es una idea. */
   estimate: boolean;
   /** Los asuntos que junta. Lo que se pospone o se anota sale de aquí. */
@@ -39,12 +53,18 @@ export interface AttentionLine {
 const APART = 4;
 /** Su detalle es solo la fecha. */
 const ONLY_DATE: ReadonlySet<AttentionKind> = new Set(['schedule_due', 'debt_due', 'card_due']);
+/** Estos son con una persona o un negocio: se reconocen por su inicial, como en Personas. */
+const WITH_SOMEONE: ReadonlySet<AttentionKind> = new Set(['debt_due', 'invoice_overdue']);
+/** Tareas del libro que no apuran: desde la segunda, una sola línea que las abre todas. */
+const CHORES: ReadonlySet<AttentionKind> = new Set(['batch_unbalanced', 'duplicate']);
 /** Estos dicen cuántos son, nunca cuáles. */
 const COUNTED: ReadonlySet<AttentionKind> = new Set(['signal']);
 
 /** Adonde lleva cada destino en este espacio (`undefined`: aún no tiene pantallas aquí, y su asunto no se enseña). */
 export type Landing = (destination: DestinationId) => string | undefined;
 
+/** «n.º 3» no se parte entre dos renglones. */
+const NO_BREAK = '\u00a0';
 const facts = (it: AttentionItem) => ({ ...it.facts, n: it.count });
 const everySide = (items: readonly AttentionItem[]): Id[] => items.flatMap((it) => [String(it.facts['earlierId']), String(it.facts['laterId'])]);
 
@@ -58,20 +78,14 @@ export function monthLabel(period: string, today: IsoDate): string {
   return year === today.slice(0, 4) ? name : t('attention.monthOf', { month: name, year });
 }
 
-/** «Vence hoy», «Venció el 17 dic», «Vence el 27 dic». */
-function dueText(date: IsoDate, today: IsoDate): string {
-  return date === today ? t('attention.due.today') : t(date < today ? 'attention.due.past' : 'attention.due.on', { date: formatShortDate(date, today) });
-}
-
-/** Una fecha sin resolver de un fijo, o varias del mismo. */
+/** Una fecha sin resolver de un fijo, o varias del mismo. Lo que se paga vence; lo que llega o se mueve, toca. */
 function fixedDetail(items: readonly AttentionItem[], today: IsoDate): string {
   const [it] = items as [AttentionItem];
-  const date = formatShortDate(it.date!, today);
-  if (items.length > 1) return t('attention.schedule_due.dates', { n: items.length, date });
-  if (it.date === today) return t(it.facts['kind'] === 'expense' ? 'attention.due.today' : 'attention.due.arrives');
-  return t('attention.schedule_due.since', { date });
+  if (items.length > 1) return t('attention.schedule_due.dates', { n: items.length, date: formatShortDate(it.date!, today) });
+  return it.facts['kind'] === 'expense' ? dueText(it.date, today, t)! : turnText(it.date!, today, t);
 }
 
+/** El título es el nombre de la cosa, el mismo que en su pantalla; qué hacer con ella lo dice su paso. */
 function textOf(items: readonly AttentionItem[], today: IsoDate): Pick<AttentionLine, 'title' | 'detail'> {
   const [it] = items as [AttentionItem];
   const key = `attention.${it.kind}`;
@@ -83,29 +97,58 @@ function textOf(items: readonly AttentionItem[], today: IsoDate): Pick<Attention
       // Con varias fechas manda el motivo de la más vieja, que es la que se abre.
       return plain(t(items.length > 1 ? `${key}.dates` : `${key}.why`, { n: items.length, why: blockText(t, String(it.facts['reason'])) }));
     case 'debt_due':
-      return plain(dueText(it.date!, today), t(`${key}.${it.facts['side']}`, facts(it)));
     case 'card_due':
-      return plain(dueText(it.date!, today));
+      return plain(dueText(it.date, today, t));
     case 'invoice_overdue':
-      return plain(`${dueText(it.date!, today)} · ${it.facts['name']}`);
+      return plain(`${dueText(it.date, today, t)} · ${t('invoices.numbered', { kind: t('invoices.kind.invoice'), number: it.facts['number'] ?? '' }).replace(/ (?=\S+$)/, NO_BREAK)}`);
     case 'integrity_failed':
     case 'forecast_short':
       return plain(t(`${key}.detail`), t(key, { ...facts(it), date: formatShortDate(it.date!, today) }));
+    case 'account_negative':
+    case 'goal_over_balance':
     case 'batch_unbalanced':
       return plain(t(`${key}.detail`));
     case 'statement_open':
       return plain(t(`${key}.since`, { since: formatRelativeDay(String(it.facts['since']), today) }));
     case 'period_open':
-      return plain(null, t(key, { month: monthLabel(String(it.facts['month']), today) }));
+      return plain(t(`${key}.detail`), t(key, { month: monthLabel(String(it.facts['month']), today) }));
     case 'duplicate':
       if (it.count > 1) return plain(t(`${key}.batch.detail`), t(`${key}.batch`, facts(it)));
       return plain(t(`${key}.detail`), t(key, it.facts['description'] === '' ? { description: t(`ui.kind.${it.facts['kind']}`) } : facts(it)));
     case 'backup_overdue':
       return plain(it.facts['daysSince'] === undefined ? t(`${key}.never`) : t(`${key}.last`, { age: ageText(Number(it.facts['daysSince'])).toLocaleLowerCase(getLocale()) }));
     case 'filing_due':
-      return plain(it.facts['confirmed'] === 1 ? dueText(it.date!, today) : t(`${key}.confirm`), t(key, { name: names(items.map(obligationName)), period: monthLabel(String(it.facts['period']), today) }));
+      return plain(it.facts['confirmed'] === 1 ? dueText(it.date, today, t) : t(`${key}.confirm`), t(key, { name: names(items.map(obligationName)), period: monthLabel(String(it.facts['period']), today) }));
     default:
       return plain();
+  }
+}
+
+/** La palabra de cada asunto: la misma que dice el botón o el título de la pantalla que abre. */
+const WORD: Record<AttentionKind, string> = {
+  schedule_due: 'review', schedule_held: 'review', debt_due: 'collect', card_due: 'pay', invoice_overdue: 'collect', account_negative: 'review', integrity_failed: 'see',
+  question_open: 'answer', filing_due: 'see', forecast_short: 'see', goal_over_balance: 'review', statement_open: 'resume', batch_unbalanced: 'review', duplicate: 'compare',
+  period_open: 'close', backup_overdue: 'backup', account_unreconciled: 'see', cash_uncounted: 'see', receipt_missing: 'see', book_missing: 'see', movement_unclassified: 'see', signal: 'see',
+};
+
+/** Qué se hace con una línea sin salir de la lista, o qué formulario se abre con todo puesto. */
+function stepOf(ws: Id, line: Pick<AttentionLine, 'items' | 'kind' | 'href' | 'flow' | 'estimate'>, minorDigits: number): AttentionStep {
+  const [it] = line.items as [AttentionItem];
+  const open: AttentionStep = { does: 'open', word: t(`attention.step.${WORD[line.kind]}`), href: line.href };
+  const form = (word: string, href: string): AttentionStep => (hasScreen(href) ? { does: 'form', word: t(`attention.step.${word}`), href } : open);
+  if (line.items.length > 1) return open;
+  switch (it.kind) {
+    // Una estimada también lleva su palabra, pero primero pregunta cuánto fue.
+    case 'schedule_due':
+      return { does: line.estimate ? 'form' : 'post', word: t(`upcoming.done.${line.flow ?? 'expense'}`), href: line.href };
+    case 'debt_due':
+      return form(it.facts['side'] === 'owe' ? 'pay' : 'collect', `/e/${ws}/personas/cobrar?deuda=${it.ref?.id ?? ''}`);
+    case 'invoice_overdue':
+      return form('collect', `/e/${ws}/personas/cobrar?factura=${it.ref?.id ?? ''}`);
+    case 'card_due':
+      return form('pay', payCardPath(ws, it.ref?.id ?? '', it.amountMinor ?? 0, minorDigits));
+    default:
+      return open;
   }
 }
 
@@ -227,31 +270,41 @@ function groupBy<T>(list: readonly T[], keyOf: (it: T) => string): Map<string, T
  * Lo pendiente, listo para leer: lo dañado, lo atrasado, lo de hoy, lo que viene y lo demás. Dentro de cada grupo,
  * el orden del registro (lo que viene, por fecha). La tarjeta de Inicio enseña las primeras y la hoja, todas.
  */
-export function attentionLines(ws: Id, items: readonly AttentionItem[], landing: Landing, today: IsoDate): AttentionLine[] {
+export function attentionLines(ws: Id, items: readonly AttentionItem[], landing: Landing, today: IsoDate, minorDigits = 2): AttentionLine[] {
   const shown = items.filter((it) => landing(it.destination) !== undefined);
   const crowds = groupBy(shown.filter((it) => crowdKey(it) !== null), (it) => crowdKey(it)!);
   // Cuántas cosas distintas hay: cinco fechas de un mismo fijo son una.
   const things = (group: readonly AttentionItem[]): number => new Set(group.map(togetherKey)).size;
   const crowded = (it: AttentionItem): boolean => {
     const n = things(crowds.get(crowdKey(it) ?? '') ?? []);
-    return n > APART || (n > 1 && COUNTED.has(it.kind));
+    return n > APART || (n > 1 && (COUNTED.has(it.kind) || CHORES.has(it.kind)));
   };
   const lines = [...groupBy(shown, (it) => (crowded(it) ? `many:${crowdKey(it)}` : togetherKey(it))).entries()].map(([key, group]): AttentionLine => {
     const [first] = group as [AttentionItem];
-    const base = { id: key.startsWith('many:') ? key : first.key, kind: first.kind, group: groupOf(first, today), items: group, estimate: false };
+    const side = attentionSide(first);
+    const base = { id: key.startsWith('many:') ? key : first.key, kind: first.kind, group: groupOf(first, today), items: group, side };
     const to = landing(first.destination)!;
-    if (key.startsWith('many:')) return { ...base, title: t(`attention.${crowdKey(first)}.many`, { n: COUNTED.has(first.kind) ? group.reduce((n, it) => n + it.count, 0) : things(group) }), detail: null, onlyToday: false, href: crowdHref(ws, first, group, to), minor: null, flow: null };
+    if (key.startsWith('many:')) {
+      const href = crowdHref(ws, first, group, to);
+      const n = COUNTED.has(first.kind) ? group.reduce((sum, it) => sum + it.count, 0) : things(group);
+      // Lo que se cobra o se paga se suma: es lo que cuenta la cifra de arriba.
+      const money = side === null ? { minor: null, flow: null } : { minor: attentionAmount(group), flow: moneyOf(first).flow };
+      return { ...base, ...money, title: t(`attention.${crowdKey(first)}.many`, { n }), detail: null, onlyToday: false, who: null, href, step: { does: 'open', word: t('attention.step.see'), href }, estimate: false };
+    }
     const money = moneyOf(first);
     const href = attentionHref(ws, first, to);
-    return {
+    const contact = first.facts['contactId'] ?? first.ref?.id;
+    const line = {
       ...base,
       ...textOf(group, today),
       onlyToday: group.length === 1 && first.date === today && ONLY_DATE.has(first.kind),
+      who: WITH_SOMEONE.has(first.kind) && contact !== undefined ? { id: String(contact), name: String(first.facts['name']) } : null,
       href: hasScreen(href) ? href : to,
       ...money,
       minor: money.minor === null || group.length === 1 ? money.minor : attentionAmount(group),
       estimate: group.some((it) => it.facts['estimate'] === 1),
     };
+    return { ...line, step: stepOf(ws, line, minorDigits) };
   });
   const when = (l: AttentionLine): string => (l.group === 'soon' ? (l.items[0]?.date ?? '') : '');
   return lines.sort((a, b) => GROUPS.indexOf(a.group) - GROUPS.indexOf(b.group) || when(a).localeCompare(when(b)));

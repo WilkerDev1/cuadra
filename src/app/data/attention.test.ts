@@ -68,16 +68,17 @@ describe('cada asunto, en una línea que se lee y se abre', () => {
 
   it('el corte de una tarjeta dice cuánto y para cuándo, y se abre en su cuenta', () => {
     const card = item('card_due', { destination: 'upcoming', urgency: 'soon', amountMinor: 700, date: '2026-12-24', ref: { type: 'account', id: 't' }, facts: { name: 'Visa' } });
-    expect(lines([card])).toMatchObject([{ title: 'Pagar Visa', detail: 'Vence el 24 dic', group: 'soon', href: '/e/w/cuentas/t', minor: 700, flow: null }]);
+    expect(lines([card])).toMatchObject([{ title: 'Visa', detail: 'Vence el 24 dic', group: 'soon', href: '/e/w/cuentas/t', minor: 700, flow: null, side: 'out', step: { does: 'form', word: 'Pagar', href: '/e/w/transferencia?hacia=t&monto=7.00' } }]);
     expect(postable(lines([card])[0]!)).toEqual([]);
   });
 
-  it('un fijo dice desde cuándo espera; varias fechas del mismo son una línea con su suma', () => {
+  it('un fijo dice cuándo vencía, o cuándo tocaba si es dinero que llega; varias fechas del mismo son una línea con su suma', () => {
     expect(lines([fixed('Luz', '2026-12-17'), fixed('Agua', TODAY), fixed('Sueldo', TODAY, { kind: 'income' })])).toMatchObject([
-      { title: 'Luz', detail: 'Sin anotar desde el 17 dic', group: 'late', href: '/e/w/fijos/Luz?fecha=2026-12-17', minor: 100, flow: 'expense', onlyToday: false },
+      { title: 'Luz', detail: 'Venció hace 4 días', group: 'late', href: '/e/w/fijos/Luz?fecha=2026-12-17', minor: 100, flow: 'expense', onlyToday: false },
       { title: 'Agua', detail: 'Vence hoy', group: 'today', onlyToday: true },
       { title: 'Sueldo', detail: 'Toca hoy', flow: 'income' },
     ]);
+    expect(lines([fixed('Sueldo', '2026-12-20', { kind: 'income' })])[0]!.detail).toBe('Tocaba ayer');
     expect(lines([fixed('Luz', '2026-11-17'), fixed('Luz', '2026-12-17')])).toMatchObject([{ title: 'Luz', detail: '2 fechas sin anotar desde el 17 nov', minor: 200, href: '/e/w/fijos/Luz?fecha=2026-11-17' }]);
   });
 
@@ -115,16 +116,16 @@ describe('cada asunto, en una línea que se lee y se abre', () => {
 
   it('lo que debo y lo que me deben dicen su fecha y abren su ficha', () => {
     expect(lines([debt('owed', 'Ana', '2026-12-17'), debt('owe', 'Suplidor', '2026-12-24', { urgency: 'soon' })])).toMatchObject([
-      { title: 'Cobrar a Ana', detail: 'Venció el 17 dic', group: 'late', href: '/e/w/deudas/Ana', minor: 5, flow: 'income' },
-      { title: 'Pagar a Suplidor', detail: 'Vence el 24 dic', group: 'soon', href: '/e/w/deudas/Suplidor', flow: 'expense' },
+      { title: 'Ana', detail: 'Venció hace 4 días', group: 'late', href: '/e/w/deudas/Ana', minor: 5, flow: 'income', side: 'in', step: { does: 'form', word: 'Cobrar', href: '/e/w/personas/cobrar?deuda=Ana' } },
+      { title: 'Suplidor', detail: 'Vence el 24 dic', group: 'soon', href: '/e/w/deudas/Suplidor', flow: 'expense', side: 'out', step: { word: 'Pagar' } },
     ]);
     const invoice = item('invoice_overdue', { destination: 'people', amountMinor: 5, date: '2025-12-10', ref: { type: 'invoice', id: 'f' }, facts: { number: 43, name: 'Ana' } });
-    expect(lines([invoice])).toMatchObject([{ title: 'Factura 43 sin cobrar', detail: 'Venció el 10 dic 2025 · Ana', href: '/e/w/facturas/f' }]);
+    expect(lines([invoice])).toMatchObject([{ title: 'Ana', detail: 'Venció el 10 dic 2025 · Factura n.º\u00a043', href: '/e/w/facturas/f', step: { word: 'Cobrar', href: '/e/w/personas/cobrar?factura=f' } }]);
   });
 
   it('una cuenta en negativo va a sus movimientos, con su cifra', () => {
     const it = item('account_negative', { amountMinor: -500, ref: { type: 'account', id: 'a' }, facts: { name: 'Caja' } });
-    expect(lines([it])).toMatchObject([{ id: it.key, title: 'Caja en negativo', detail: null, group: 'today', href: movementsHref('w', { accountIds: ['a'] }), minor: -500, flow: null, items: [it] }]);
+    expect(lines([it])).toMatchObject([{ id: it.key, title: 'Caja', detail: 'En negativo', group: 'today', href: movementsHref('w', { accountIds: ['a'] }), minor: -500, flow: null, side: null, step: { does: 'open', word: 'Revisar' }, items: [it] }]);
   });
 
   it('un lote dice por cuánto y hacia dónde; un duplicado abre los dos movimientos', () => {
@@ -146,10 +147,9 @@ describe('cada asunto, en una línea que se lee y se abre', () => {
 
   it('con más de cuatro del mismo tipo, una sola línea que los abre todos y los pospone todos', () => {
     const batches = ['1', '2', '3', '4', '5'].map(batch);
-    expect(lines(batches.slice(1))).toHaveLength(4);
     expect(lines(batches)).toMatchObject([{ title: '5 lotes descuadrados', detail: null, href: '/e/w/lotes?ver=descuadrados', minor: null, items: batches }]);
     const debts = [...['a', 'b', 'c', 'd', 'e'].map((x) => debt('owe', x)), debt('owed', 'Juana')];
-    expect(lines(debts)).toMatchObject([{ title: '5 pagos vencidos o por vencer', href: '/e/w/deudas?lado=owe' }, { title: 'Cobrar a Juana' }]);
+    expect(lines(debts)).toMatchObject([{ title: '5 pagos vencidos o por vencer', href: '/e/w/deudas?lado=owe', minor: 25, side: 'out' }, { title: 'Juana' }]);
   });
 
   it('lo que se declara: las del mismo día van juntas y sin fecha confirmada no se da ninguna', () => {
@@ -172,10 +172,10 @@ describe('cada asunto, en una línea que se lee y se abre', () => {
       ]),
     ).toMatchObject([
       { title: 'El dinero no alcanza el 28 dic', detail: 'Con lo anotado y lo que viene', group: 'soon', href: '/e/w/por-venir/proyeccion' },
-      { title: 'Banco a medio conciliar', detail: 'Abierta hace 8 días', group: 'whenever' },
-      { title: 'Cerrar noviembre', detail: null, href: '/e/w/cierres' },
-      { title: 'Haz un respaldo', detail: 'El último fue hace 5 semanas', href: '/respaldo' },
-      { title: 'Haz un respaldo', detail: 'Aún no hay ninguno' },
+      { title: 'Banco', detail: 'A medio conciliar desde hace 8 días', group: 'whenever', step: { word: 'Seguir' } },
+      { title: 'Mes de noviembre', detail: 'Sin cerrar', href: '/e/w/cierres', step: { word: 'Cerrar' } },
+      { title: 'Respaldo', detail: 'El último fue hace 5 semanas', href: '/respaldo', step: { does: 'open', word: 'Respaldar', href: '/respaldo' } },
+      { title: 'Respaldo', detail: 'Aún no hay ninguno' },
     ]);
   });
 
@@ -195,7 +195,7 @@ describe('cada asunto, en una línea que se lee y se abre', () => {
       ['first', 'La verificación encontró 2 problemas'],
       ['late', 'Luz'],
       ['today', 'Agua'],
-      ['soon', 'Pagar a Tío'],
+      ['soon', 'Tío'],
       ['soon', '606 de noviembre'],
       ['whenever', 'b'],
     ]);
@@ -208,14 +208,30 @@ describe('cada asunto, en una línea que se lee y se abre', () => {
     expect([waitingLines(items, landing), waitingLines(items, everywhere)]).toEqual([1, 2]);
   });
 
+  it('cada fila lleva a su siguiente paso: anotar, abrir el cobro ya puesto o su propia ficha', () => {
+    const step = (it: AttentionItem) => lines([it])[0]!.step;
+    expect(step(fixed('Luz', TODAY))).toMatchObject({ does: 'post', word: 'Pagado' });
+    expect(step(fixed('Sueldo', TODAY, { kind: 'income' }))).toMatchObject({ does: 'post', word: 'Llegó' });
+    // Sin saber cuánto fue, se pregunta en su ficha.
+    expect(step(fixed('Agua', TODAY, { estimate: 1 }))).toMatchObject({ does: 'form', word: 'Pagado', href: `/e/w/fijos/Agua?fecha=${TODAY}` });
+    expect(lines([fixed('Luz', '2026-11-17'), fixed('Luz', '2026-12-17')])[0]!.step).toMatchObject({ does: 'open', word: 'Revisar' });
+    expect(step(item('question_open', { destination: 'control' }))).toMatchObject({ does: 'open', word: 'Contestar' });
+    expect(lines([batch('a'), batch('b')])[0]).toMatchObject({ title: '2 lotes descuadrados', step: { does: 'open', word: 'Ver', href: '/e/w/lotes?ver=descuadrados' } });
+  });
+
+  it('quien debe se reconoce como en Personas; sin ficha suya, por la deuda', () => {
+    const ana = debt('owed', 'Ana', TODAY, { facts: { side: 'owed', name: 'Ana', contactId: 'c1' } });
+    expect(lines([ana, debt('owed', 'Suelta'), fixed('Luz', TODAY)]).map((l) => l.who)).toEqual([{ id: 'c1', name: 'Ana' }, { id: 'Suelta', name: 'Suelta' }, null]);
+  });
+
   it('todos los tipos tienen texto', () => {
     // Un objeto y no una lista: si falta un tipo, no compila.
     const kinds: Record<AttentionKind, readonly string[]> = {
-      schedule_due: ['', '.since', '.dates'], schedule_held: ['', '.why', '.dates', '.many'], debt_due: ['.owe', '.owe.many', '.owed', '.owed.many'], card_due: ['', '.many'],
-      invoice_overdue: ['', '.many'], account_negative: ['', '.many'], integrity_failed: ['', '.detail', '.open'], goal_over_balance: ['', '.many'], statement_open: ['', '.since', '.many'],
+      schedule_due: ['', '.dates'], schedule_held: ['', '.why', '.dates', '.many'], debt_due: ['', '.owe.many', '.owed.many'], card_due: ['', '.many'],
+      invoice_overdue: ['', '.many'], account_negative: ['', '.detail', '.many'], integrity_failed: ['', '.detail', '.open'], goal_over_balance: ['', '.detail', '.many'], statement_open: ['', '.since', '.many'],
       batch_unbalanced: ['', '.detail', '.many'], duplicate: ['', '.detail', '.batch', '.batch.detail', '.many'], backup_overdue: ['', '.last', '.never'],
       account_unreconciled: ['', '.many'], cash_uncounted: ['', '.many'], receipt_missing: [''], movement_unclassified: [''], signal: ['', '.many'], book_missing: [''],
-      question_open: [''], filing_due: ['', '.confirm'], forecast_short: ['', '.detail'], period_open: [''],
+      question_open: [''], filing_due: ['', '.confirm'], forecast_short: ['', '.detail'], period_open: ['', '.detail'],
     };
     for (const [kind, forms] of Object.entries(kinds)) for (const form of forms) expect(hasKey(`attention.${kind}${form}`), `${kind}${form}`).toBe(true);
   });
