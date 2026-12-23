@@ -46,21 +46,30 @@ describe('juego de impuestos', () => {
   it('activar crea lo que falta, una sola vez, y las tasas viejas nacen terminadas', async () => {
     const again = await t.cuadra.taxes.enable(ws);
     expect(again.auditActionId).toBeNull();
-    expect(again.value.map((x) => x.key)).toEqual(['itbis_18', 'itbis_16', 'itbis_exento', 'ret_itbis_30', 'ret_itbis_100', 'ret_isr_15', 'ret_isr_3']);
-    expect(tax['ret_isr_10']).toMatchObject({ active: false, until: '2026-07-01' });
-    expect(tax['ret_isr_15']).toMatchObject({ active: true, from: '2026-07-01', until: null });
+    expect(again.value.map((x) => x.key)).toEqual(['itbis_18', 'itbis_16', 'itbis_exento', 'ret_itbis_30', 'ret_itbis_100', 'ret_isr_10', 'ret_isr_2']);
+    expect(tax['ret_isr_10']).toMatchObject({ active: true, from: null, to: '2026-06-30' });
+    expect(tax['ret_isr_15']).toMatchObject({ active: true, from: '2026-07-01', to: null });
+    // Hoy es 15 de junio: en julio ya se ofrece la nueva.
+    expect((await t.cuadra.taxes.list(ws, { date: '2026-07-01' })).map((x) => x.key).slice(-2)).toEqual(['ret_isr_15', 'ret_isr_3']);
   });
 
   it('cambiar la tasa crea otra fila y termina la anterior desde esa fecha', async () => {
     const before = await t.cuadra.transactions.create(draft(11_800, { date: '2026-06-01', taxes: ids('itbis_18') }));
     const { value } = await t.cuadra.taxes.changeRate(tax['itbis_18']!.id, { rateBp: 2000, from: '2026-06-10' });
     expect(value.current).toMatchObject({ name: 'ITBIS 20 %', rateBp: 2000, active: true });
-    expect(value.previous).toMatchObject({ until: '2026-06-10', active: false });
+    expect(value.previous).toMatchObject({ to: '2026-06-09', active: true });
     // Lo anotado no cambia, y lo de antes de la fecha sigue admitiendo la vieja.
     expect((await t.cuadra.transactions.get(before.value.id)).taxes).toEqual(before.value.taxes);
     expect(await codeOf(t.cuadra.transactions.create(draft(100, { date: '2026-06-09', taxes: ids('itbis_18') })))).toBeNull();
     expect(await codeOf(t.cuadra.transactions.create(draft(100, { date: '2026-06-10', taxes: ids('itbis_18') })))).toBe('inactive');
-    expect(await codeOf(t.cuadra.taxes.changeRate(value.current.id, { rateBp: 2100, from: '2026-06-16' }))).toBe('invalid_date'); // hoy es 15
+    expect(await codeOf(t.cuadra.transactions.create(draft(100, { date: '2026-06-09', taxes: [{ taxId: value.current.id }] })))).toBe('inactive');
+    // Ni antes de que empezara, ni dos veces la misma.
+    expect(await codeOf(t.cuadra.taxes.changeRate(value.current.id, { rateBp: 2100, from: '2026-06-10' }))).toBe('invalid_date');
+    expect(await codeOf(t.cuadra.taxes.changeRate(value.previous.id, { rateBp: 2100 }))).toBe('inactive');
+    // Una ley ya publicada se deja puesta con su fecha.
+    const next = (await t.cuadra.taxes.changeRate(value.current.id, { rateBp: 2100, from: '2027-01-01' })).value;
+    expect((await t.cuadra.taxes.list(ws)).map((x) => x.id)).toContain(value.current.id);
+    expect((await t.cuadra.taxes.list(ws, { date: '2027-01-01' })).map((x) => x.id)).toContain(next.current.id);
     // Repetir la compra vieja lleva la tasa de hoy.
     expect((await t.cuadra.transactions.duplicate(before.value.id) as TxDraft).taxes).toEqual([{ taxId: value.current.id }]);
   });

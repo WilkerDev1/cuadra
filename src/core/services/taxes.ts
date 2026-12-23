@@ -5,14 +5,14 @@
 //   movimiento de antes se puede anotar con la tasa de su día.
 // - `position` es la ÚNICA cifra de ITBIS del mes. La factura cuenta en su fecha de emisión; el movimiento sin
 //   factura, en la suya; un cobro de factura no lleva ITBIS (ya se contó), pero sí lo que el cliente retuvo.
-import { fromIsoDate, isIsoDate, monthRange } from '../dates';
+import { addDays, isIsoDate, monthRange } from '../dates';
 import { DomainError } from '../errors';
 import { parseVoucher, looksLikeVoucher, type VoucherType } from '../fiscal/voucher';
 import { DOMINICAN_TAX_SET } from '../fiscal/tax-set';
 import { Money } from '../money';
 import type { SqlExecutor } from '../ports';
 import { insertSql, parseTaxes, recordValues, selectColumns, taxesJsonSql, toTax, type TaxRecord } from '../sql/rows';
-import { isVatWithholding, readBreakdown, taxInForce, VAT_WITHHOLDING_PREFIX, type TaxBreakdown, type TaxInput } from '../tax-math';
+import { inForce, isVatWithholding, readBreakdown, taxInForce, VAT_WITHHOLDING_PREFIX, type TaxBreakdown, type TaxInput } from '../tax-math';
 import type { AppliesTo, Direction, Id, IsoDate, Minor, Mutation, Tax, TaxIdKind, TaxKind } from '../types';
 import { mutate, readTx, type CoreDeps, type UowCtx } from '../uow';
 import type { AuditRecordInput } from './audit';
@@ -100,14 +100,14 @@ export interface TaxPosition {
 }
 
 export interface TaxesService {
-  /** Por orden del juego. Vacío: el espacio no usa impuestos. */
-  list(workspaceId: Id, opts?: { includeInactive?: boolean }): Promise<Tax[]>;
+  /** Los que valen en `date` (por defecto hoy), por orden del juego. Vacío: el espacio no usa impuestos. */
+  list(workspaceId: Id, opts?: { date?: IsoDate; includeInactive?: boolean }): Promise<Tax[]>;
   /** Crea el juego dominicano. Si ya hay parte, crea lo que falte. */
   enable(workspaceId: Id): Promise<Mutation<Tax[]>>;
   /** Una tasa propia. `over: 'vat'`: retención que se calcula sobre el ITBIS y no sobre la base. */
   create(input: { workspaceId: Id; name: string; kind: TaxKind; rateBp: number; appliesTo?: AppliesTo; over?: 'base' | 'vat' }): Promise<Mutation<Tax>>;
   update(id: Id, patch: Partial<Pick<Tax, 'name' | 'appliesTo'>>): Promise<Mutation<Tax>>;
-  /** Cambió la ley: otra fila desde `from` (por defecto hoy; no admite fechas futuras) y fin para la anterior. */
+  /** Cambió la ley: otra fila desde `from` (por defecto hoy; puede ser una fecha futura) y fin para la anterior. */
   changeRate(id: Id, input: { rateBp: number; name?: string; from?: IsoDate }): Promise<Mutation<{ previous: Tax; current: Tax }>>;
   deactivate(id: Id): Promise<Mutation<Tax>>;
   reactivate(id: Id): Promise<Mutation<Tax>>;
@@ -337,7 +337,7 @@ function cleanTaxName(name: unknown): string {
 function assertRate(rateBp: unknown): asserts rateBp is number {
   if (!Number.isInteger(rateBp) || (rateBp as number) < 0 || (rateBp as number) > 10_000) throw new DomainError('invalid_amount', { field: 'rateBp', amount: rateBp });
 }
-const snapshotOf = (r: TaxRecord) => ({ key: r.key, name: r.name, kind: r.kind, rateBp: r.rate_bp, appliesTo: r.applies_to, until: r.deactivated_at });
+const snapshotOf = (r: TaxRecord) => ({ key: r.key, name: r.name, kind: r.kind, rateBp: r.rate_bp, appliesTo: r.applies_to, from: r.valid_from, to: r.valid_to });
 
 export function createTaxesService(deps: CoreDeps): TaxesService {
   const requireTax = async (tx: SqlExecutor, id: Id): Promise<TaxRecord> => {
@@ -378,7 +378,7 @@ export function createTaxesService(deps: CoreDeps): TaxesService {
         action: 'config',
         message: active ? 'audit.tax.reactivate' : 'audit.tax.deactivate',
         params: { name: r.name },
-        changes: [{ entityId: id, path: 'until', old: r.deactivated_at, new: next.deactivated_at }],
+        changes: [{ entityId: id, path: 'deactivated_at', old: r.deactivated_at, new: next.deactivated_at }],
       });
       return toTax(next);
     });
@@ -389,7 +389,8 @@ export function createTaxesService(deps: CoreDeps): TaxesService {
       return readTx(deps, async (tx) => {
         await requireWorkspace(tx, workspaceId);
         const all = await loadTaxes(tx, workspaceId);
-        return opts.includeInactive === true ? all : all.filter((t) => t.active);
+        const date = opts.date ?? deps.clock.today();
+        return opts.includeInactive === true ? all : all.filter((t) => inForce(t, date));
       });
     },
 
@@ -410,9 +411,11 @@ export function createTaxesService(deps: CoreDeps): TaxesService {
             rate_bp: t.rateBp,
             applies_to: t.appliesTo,
             sort_order: t.slot,
-            deactivated_at: t.until === null ? null : fromIsoDate(t.until).toISOString(),
+            deactivated_at: null,
             created_at: now,
             updated_at: now,
+            valid_from: t.from,
+            valid_to: t.to,
           }),
         );
         if (rows.length > 0) {
@@ -424,7 +427,7 @@ export function createTaxesService(deps: CoreDeps): TaxesService {
             changes: rows.map((r) => ({ entityId: r.id, path: '*', new: snapshotOf(r) })),
           });
         }
-        return (await loadTaxes(ctx.tx, workspaceId)).filter((t) => t.active);
+        return (await loadTaxes(ctx.tx, workspaceId)).filter((t) => inForce(t, ctx.clock.today()));
       });
     },
 
@@ -450,6 +453,8 @@ export function createTaxesService(deps: CoreDeps): TaxesService {
           deactivated_at: null,
           created_at: now,
           updated_at: now,
+          valid_from: null,
+          valid_to: null,
         };
         await insert(ctx, [row]);
         await record(ctx, input.workspaceId, row.id, { action: 'create', message: 'audit.tax.create', params: { name }, changes: [{ entityId: row.id, path: '*', new: snapshotOf(row) }] });
@@ -483,8 +488,8 @@ export function createTaxesService(deps: CoreDeps): TaxesService {
       return mutate(deps, await workspaceOf(id), 'taxes.changeRate', async (ctx) => {
         const r = await requireTax(ctx.tx, id);
         const from = input.from ?? ctx.clock.today();
-        if (!isIsoDate(from) || from > ctx.clock.today()) throw new DomainError('invalid_date', { date: from });
-        if (r.deactivated_at !== null) throw taxInactive(id);
+        if (!isIsoDate(from) || (r.valid_from !== null && from <= r.valid_from)) throw new DomainError('invalid_date', { date: from });
+        if (r.deactivated_at !== null || r.valid_to !== null) throw taxInactive(id); // ya tiene quien la sustituye
         const existing = await loadTaxes(ctx.tx, r.workspace_id);
         const now = ctx.clock.now().toISOString();
         const current: TaxRecord = {
@@ -495,20 +500,21 @@ export function createTaxesService(deps: CoreDeps): TaxesService {
           rate_bp: input.rateBp,
           created_at: now,
           updated_at: now,
+          valid_from: from,
         };
-        const until = fromIsoDate(from).toISOString();
-        await ctx.tx.run('UPDATE taxes SET deactivated_at = ?, updated_at = ? WHERE id = ?', [until, now, id]);
+        const to = addDays(from, -1);
+        await ctx.tx.run('UPDATE taxes SET valid_to = ?, updated_at = ? WHERE id = ?', [to, now, id]);
         await insert(ctx, [current]);
         await record(ctx, r.workspace_id, current.id, {
           action: 'edit',
           message: 'audit.tax.rate',
           params: { name: current.name, oldName: r.name, from },
           changes: [
-            { entityId: id, path: 'until', old: null, new: until },
+            { entityId: id, path: 'valid_to', old: null, new: to },
             { entityId: current.id, path: '*', new: snapshotOf(current) },
           ],
         });
-        return { previous: toTax({ ...r, deactivated_at: until }), current: toTax(current) };
+        return { previous: toTax({ ...r, valid_to: to }), current: toTax(current) };
       });
     },
 

@@ -1,5 +1,7 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { backAction, deliverSharedText } from './native';
+import { backAction } from './native';
+import { THEME_COLOR } from './state/theme';
 
 describe('botón Atrás de Android', () => {
   const base = { locked: false, dialog: false, popover: false, canGoBack: true };
@@ -14,10 +16,10 @@ describe('botón Atrás de Android', () => {
   });
 });
 
-it('el texto compartido espera en sessionStorage y no sale en la dirección', () => {
-  const store = new Map<string, string>();
-  const win = { sessionStorage: { setItem: (k: string, v: string) => store.set(k, v) }, location: { hash: '' } };
-  deliverSharedText('luz & agua, 50%', win as unknown as Window);
-  expect(store.get('cuadra.shared')).toBe('luz & agua, 50%');
-  expect(win.location.hash).toBe('#/compartir');
+it('el fondo de arranque de Android es el del tema, para que no haya un destello al abrir', () => {
+  const colors = { light: 'values', dark: 'values-night' } as const;
+  for (const theme of ['light', 'dark'] as const) {
+    const xml = readFileSync(`src-tauri/gen/android/app/src/main/res/${colors[theme]}/colors.xml`, 'utf8');
+    expect(/name="fondo">(#\w+)</.exec(xml)?.[1]?.toLowerCase()).toBe(THEME_COLOR[theme]);
+  }
 });

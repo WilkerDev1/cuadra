@@ -52,6 +52,13 @@ export interface TemplateView {
   recipe: TemplateRecipe;
 }
 
+/**
+ * Destinos que una plantilla puede poner en la barra inferior del móvil. Son los de la app (`app/registry/destinations`;
+ * una prueba comprueba que coinciden).
+ */
+export const TEMPLATE_DESTINATIONS = ['home', 'movements', 'upcoming', 'accounts', 'people', 'analysis', 'control', 'settings'] as const;
+export type TemplateDestination = (typeof TEMPLATE_DESTINATIONS)[number];
+
 export interface TemplateFile {
   format: typeof TEMPLATE_FORMAT;
   formatVersion: number;
@@ -65,6 +72,8 @@ export interface TemplateFile {
   color?: string;
   /** Moneda sugerida; el usuario la confirma al crear el espacio. */
   currency?: Currency;
+  /** Los cuatro sitios de la barra inferior del móvil, además de «Más». Sin él, los de la app. */
+  navBar?: TemplateDestination[];
   accounts: TemplateAccount[];
   fields: TemplateField[];
   views: TemplateView[];
@@ -433,6 +442,17 @@ function validateOptions(x: unknown, path: string, issues: Issues): TemplateOpti
   return out;
 }
 
+/** Lista de ids de un catálogo. Los que esta versión no conoce se dejan fuera: una plantilla más nueva abre igual. */
+function knownIds<T extends string>(o: Obj, key: string, known: readonly T[], issues: Issues): T[] | undefined {
+  if (!has(o, key)) return undefined;
+  const v = o[key];
+  if (!Array.isArray(v) || v.length > 50) {
+    issues.add(key, `«${key}» debe ser una lista.`);
+    return undefined;
+  }
+  return known.filter((id) => v.includes(id));
+}
+
 interface RefContext {
   accounts: ReadonlySet<string>;
   fields: ReadonlyMap<string, TemplateField>;
@@ -592,6 +612,7 @@ export function validateTemplateFile(input: unknown): TemplateValidation {
   });
   const color = optionalColor(input, '$', issues);
   const currency = has(input, 'currency') ? validateCurrency(input['currency'], issues) : undefined;
+  const navBar = knownIds(input, 'navBar', TEMPLATE_DESTINATIONS, issues);
   const accounts = validateAccounts(input['accounts'], issues);
   const fields = validateFields(input['fields'], issues);
   const ctx: RefContext = {
@@ -618,6 +639,7 @@ export function validateTemplateFile(input: unknown): TemplateValidation {
   };
   if (color !== undefined) file.color = color;
   if (currency !== undefined) file.currency = currency;
+  if (navBar !== undefined && navBar.length > 0) file.navBar = navBar;
   return { ok: true, value: file };
 }
 

@@ -1,3 +1,5 @@
+import { useMemo } from 'react';
+import { useSpaceProfile } from '../data/hooks';
 import { features } from './collect';
 import {
   selectDestinations,
@@ -6,6 +8,7 @@ import {
   selectNav,
   selectQuickActions,
   selectSettingsSections,
+  splitBottomBar,
   type Destination,
 } from './select';
 import type { FeatureRoute, HomeCardDef, LockScreenDef, NavEntry, QuickAction, Scope, SettingsSectionDef } from './types';
@@ -21,6 +24,13 @@ function memo<T>(key: string, make: () => T): T {
 /** Los destinos con sus secciones (riel, barra inferior, pestañas y «Más»). */
 export function useDestinations(): Destination[] {
   return memo('destinations', () => selectDestinations(features));
+}
+
+/** Los destinos de la barra inferior y los que quedan en «Más», según la plantilla del espacio. */
+export function useBottomBar(wsId?: string): { tabs: Destination[]; overflow: Destination[] } {
+  const destinations = useDestinations();
+  const { navBar } = useSpaceProfile(wsId);
+  return useMemo(() => splitBottomBar(destinations, navBar), [destinations, navBar]);
 }
 
 /** Todas las secciones de todos los destinos (búsqueda y atajos). */

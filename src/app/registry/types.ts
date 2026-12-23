@@ -23,7 +23,7 @@
 //         lazy: () => import('./routes/TableCapture') },
 //     ],
 //
-//     // Navegación. La app tiene siete destinos fijos (`destinations.ts`); una feature no crea destinos, registra
+//     // Navegación. La app tiene ocho destinos fijos (`destinations.ts`); una feature no crea destinos, registra
 //     // SECCIONES dentro de uno. La sección de menor `order` es la pantalla a la que lleva el destino; si hay más de
 //     // una, el shell pinta sus pestañas encima de la página. Un destino sin secciones no aparece.
 //     // `tabKey` es el nombre corto de la pestaña; `goKey`, la `g` + letra del atajo.
@@ -85,8 +85,8 @@ export interface FeatureRoute {
   fab?: false;
 }
 
-/** Los siete destinos de Cuadra, siempre en este orden (`destinations.ts` pone el nombre y el icono). */
-export type DestinationId = 'home' | 'movements' | 'upcoming' | 'analysis' | 'accounts' | 'control' | 'settings';
+/** Los ocho destinos de Cuadra, siempre en este orden (`destinations.ts` pone el nombre y el icono). */
+export type DestinationId = 'home' | 'movements' | 'upcoming' | 'accounts' | 'people' | 'analysis' | 'control' | 'settings';
 
 /** Una pantalla dentro de un destino. Siempre pertenece a un espacio. */
 export interface NavEntry {

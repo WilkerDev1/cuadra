@@ -9,12 +9,14 @@ import { createAuditService, createAuditWriter, type AuditService } from './serv
 import { createAuthService, type AuthService } from './services/auth';
 import { createBackupService, type AutoCopySink, type BackupService } from './services/backup';
 import { createBatchesService, type BatchesService } from './services/batches';
+import { createBudgetsService, type BudgetsService } from './services/budgets';
 import { createCashService, type CashService } from './services/cash';
 import { createClosingsService, type ClosingsService } from './services/closings';
 import { createDebtsService, type DebtsService } from './services/debts';
 import { createDemoService, type DemoService } from './services/demo';
 import { createFieldsService, type FieldsService } from './services/fields';
 import { createForecastService, type ForecastService } from './services/forecast';
+import { createGoalsService, type GoalsService } from './services/goals';
 import { createImportCsvService, type ImportCsvService } from './services/importCsv';
 import { createIntegrityService, type IntegrityService } from './services/integrity';
 import { createQueriesService, type QueriesService } from './services/queries';
@@ -75,6 +77,10 @@ export interface Cuadra {
   readonly taxes: TaxesService;
   /** Hacia dónde va el saldo, y cuánto está comprometido al mes. */
   readonly forecast: ForecastService;
+  /** Topes por categoría y lo que queda este mes. */
+  readonly budgets: BudgetsService;
+  /** Apartados: dinero separado dentro de una cuenta sin moverlo. */
+  readonly goals: GoalsService;
   /** Verificación del libro: cadena del historial, sellos de los movimientos y códigos impresos. */
   readonly integrity: IntegrityService;
   readonly closings: ClosingsService;
@@ -126,6 +132,8 @@ export function createCuadra(deps: CuadraDeps): Cuadra {
     debts: createDebtsService(core),
     taxes: createTaxesService(core),
     forecast: createForecastService(core),
+    budgets: createBudgetsService(core),
+    goals: createGoalsService(core),
     integrity: createIntegrityService(core, reports),
     closings: createClosingsService(core, signals),
     cash: createCashService(core),
@@ -254,6 +262,18 @@ export type {
   BackupTable,
 } from './services/backup';
 export type { BatchesService, CaptureInput, CaptureResult, CaptureRow, CaptureRowError } from './services/batches';
+export type {
+  BudgetItemInput,
+  BudgetMonth,
+  BudgetPace,
+  BudgetProposal,
+  BudgetRow,
+  BudgetSide,
+  BudgetSource,
+  BudgetsService,
+  BudgetState,
+  UnbudgetedRow,
+} from './services/budgets';
 export type { CashCountInput, CashExpectation, CashService } from './services/cash';
 export type { ClosingAttention, ClosingPreview, ClosingsService, ClosingSuggestion } from './services/closings';
 export type {
@@ -270,6 +290,7 @@ export type {
 } from './services/debts';
 export type { DemoPhase, DemoProfile, DemoProfileId, DemoProgress, DemoSeedOptions, DemoSeedResult, DemoService } from './services/demo';
 export type { ForecastService, ForecastView, MonthlyOverview } from './services/forecast';
+export type { GoalDetail, GoalMoveInput, GoalPlan, GoalProposal, GoalsService, GoalState, GoalView } from './services/goals';
 export type { FieldsService, FormSchema } from './services/fields';
 export type {
   Cell,

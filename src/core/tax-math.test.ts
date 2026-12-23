@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
+import { addDays } from './dates';
 import { isDomainError } from './errors';
 import { MAX_MINOR, Money } from './money';
 import { prng } from './services/ledger.fixture';
 import { DOMINICAN_TAX_SET } from './fiscal/tax-set';
 import { computeTaxes, followsRates, inForce, readBreakdown, rescaleTaxes, resolveTaxes, type TaxInput, type TaxRule } from './tax-math';
 
-const rule = (id: string, kind: TaxRule['kind'], rateBp: number, sortOrder: number, key: string | null = id): TaxRule => ({ id, key, kind, rateBp, appliesTo: 'both', sortOrder, from: null, until: null });
+const rule = (id: string, kind: TaxRule['kind'], rateBp: number, sortOrder: number, key: string | null = id): TaxRule => ({ id, key, kind, rateBp, appliesTo: 'both', sortOrder, active: true, from: null, to: null });
 const RULES = new Map<string, TaxRule>(
   [
     rule('itbis_18', 'vat', 1800, 0),
@@ -95,7 +96,7 @@ describe('lo que no cabe', () => {
 
   it('el sentido y la fecha', () => {
     const rules = new Map(RULES);
-    rules.set('itbis_16', { ...RULES.get('itbis_16')!, until: '2026-07-01' });
+    rules.set('itbis_16', { ...RULES.get('itbis_16')!, to: '2026-06-30' });
     rules.set('ret_isr_3', { ...RULES.get('ret_isr_3')!, appliesTo: 'in' });
     const base = { amountMinor: 1_000, direction: 'out' as const, date: '2026-07-01' };
     expect(reasonOf(() => resolveTaxes({ ...base, taxes: ids('itbis_16') }, rules))).toBe('inactive');
@@ -113,11 +114,11 @@ describe('juego dominicano', () => {
       ['2026-06-30', ['ret_isr_10', 'ret_isr_2']],
       ['2026-07-01', ['ret_isr_15', 'ret_isr_3']],
     ] as const) {
-      expect(DOMINICAN_TAX_SET.filter((t) => t.key.startsWith('ret_isr') && inForce(t, date)).map((t) => t.key)).toEqual(keys);
+      expect(DOMINICAN_TAX_SET.filter((t) => t.key.startsWith('ret_isr') && inForce({ ...t, active: true }, date)).map((t) => t.key)).toEqual(keys);
     }
     for (const t of DOMINICAN_TAX_SET) {
-      if (t.until === null) continue;
-      expect(DOMINICAN_TAX_SET.filter((x) => x.slot === t.slot && x.kind === t.kind && x.from === t.until)).toHaveLength(1);
+      if (t.to === null) continue;
+      expect(DOMINICAN_TAX_SET.filter((x) => x.slot === t.slot && x.kind === t.kind && x.from === addDays(t.to!, 1))).toHaveLength(1);
     }
     expect(new Set(DOMINICAN_TAX_SET.map((t) => t.key)).size).toBe(DOMINICAN_TAX_SET.length);
   });

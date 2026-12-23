@@ -15,7 +15,7 @@ import { DomainError } from './errors';
 import { MAX_MINOR, Money } from './money';
 import type { Direction, Id, IsoDate, Minor, Tax, TaxAmount } from './types';
 
-export type TaxRule = Pick<Tax, 'id' | 'key' | 'kind' | 'rateBp' | 'appliesTo' | 'sortOrder' | 'from' | 'until'>;
+export type TaxRule = Pick<Tax, 'id' | 'key' | 'kind' | 'rateBp' | 'appliesTo' | 'sortOrder' | 'active' | 'from' | 'to'>;
 export type TaxRules = ReadonlyMap<Id, TaxRule>;
 
 /**
@@ -239,7 +239,8 @@ export function rescaleTaxes(before: Minor, after: Minor, lines: readonly TaxAmo
 }
 
 /** ¿Vale ese día? Manda la fecha del movimiento, no la de hoy: lo de junio se anota con la tasa de junio. */
-export const inForce = (t: Pick<Tax, 'from' | 'until'>, date: IsoDate): boolean => (t.from === null || date >= t.from) && (t.until === null || date < t.until);
+export const inForce = (t: Pick<Tax, 'active' | 'from' | 'to'>, date: IsoDate): boolean =>
+  t.active && (t.from === null || date >= t.from) && (t.to === null || date <= t.to);
 
 /**
  * La tasa que ese día hace las veces de `taxId`: ella misma si valía, o la que ocupa su sitio (mismo tipo y mismo orden:
@@ -265,7 +266,7 @@ export function resolveTaxes(
     const rule = rules.get(taxId);
     if (rule === undefined) throw new DomainError('not_found', { entity: 'tax', id: taxId });
     if (rule.appliesTo !== 'both' && rule.appliesTo !== input.direction) throw taxRejected('direction', { taxId });
-    if (rule.until !== null && input.date >= rule.until && input.keep?.has(taxId) !== true) throw taxRejected('inactive', { taxId, until: rule.until });
+    if (!inForce(rule, input.date) && input.keep?.has(taxId) !== true) throw taxRejected('inactive', { taxId, from: rule.from, to: rule.to });
   }
   return stored(computeTaxes('total', input.amountMinor, input.taxes, rules).lines);
 }

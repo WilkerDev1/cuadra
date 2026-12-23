@@ -142,8 +142,18 @@ describe('archivos de plantilla', () => {
       ok: false,
       issues: [{ path: 'formatVersion' }],
     });
+    expect(validateTemplateFile({ ...BUNDLED_TEMPLATES[0], navBar: 'home' })).toMatchObject({ ok: false, issues: [{ path: 'navBar' }] });
     expect(parseTemplateJson('{ no es json')).toMatchObject({ ok: false, issues: [{ path: '$' }] });
     expect(validateTemplateFile([])).toMatchObject({ ok: false });
+  });
+});
+
+describe('barra del móvil', () => {
+  it('de una plantilla más nueva se toman los destinos conocidos, en su orden', () => {
+    const result = validateTemplateFile({ ...BUNDLED_TEMPLATES[0], navBar: ['people', 'inventario', 'home'] });
+    expect(result.ok ? result.value.navBar : null).toEqual(['home', 'people']);
+    const none = validateTemplateFile({ ...BUNDLED_TEMPLATES[0], navBar: ['inventario'] });
+    expect(none.ok && none.value.navBar === undefined).toBe(true);
   });
 });
 

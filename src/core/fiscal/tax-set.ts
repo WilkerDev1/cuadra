@@ -14,13 +14,14 @@ export interface TaxSetEntry {
   appliesTo: AppliesTo;
   /** Primer día en que vale. null: desde siempre, a efectos del libro. */
   from: IsoDate | null;
-  /** Primer día en que ya no vale. */
-  until: IsoDate | null;
+  /** Último día en que vale. */
+  to: IsoDate | null;
   /** Su sitio en el juego. Dos tasas con el mismo sitio son la misma cosa antes y después de un cambio de ley. */
   slot: number;
 }
 
 const LAW_30_26 = '2026-07-01';
+const BEFORE_LAW_30_26 = '2026-06-30';
 const entry = (slot: number, key: string, name: string, kind: TaxKind, rateBp: number, more: Partial<TaxSetEntry> = {}): TaxSetEntry => ({
   slot,
   key,
@@ -29,7 +30,7 @@ const entry = (slot: number, key: string, name: string, kind: TaxKind, rateBp: n
   rateBp,
   appliesTo: 'both',
   from: null,
-  until: null,
+  to: null,
   ...more,
 });
 
@@ -45,8 +46,6 @@ export const DOMINICAN_TAX_SET: readonly TaxSetEntry[] = [
   entry(5, 'ret_isr_15', 'Retención de ISR 15 %', 'withholding', 1500, { from: LAW_30_26 }),
   // Servicios técnicos y trabajos no personales.
   entry(6, 'ret_isr_3', 'Retención de ISR 3 %', 'withholding', 300, { from: LAW_30_26 }),
-  entry(5, 'ret_isr_10', 'Retención de ISR 10 %', 'withholding', 1000, { until: LAW_30_26 }),
-  entry(6, 'ret_isr_2', 'Retención de ISR 2 %', 'withholding', 200, { until: LAW_30_26 }),
+  entry(5, 'ret_isr_10', 'Retención de ISR 10 %', 'withholding', 1000, { to: BEFORE_LAW_30_26 }),
+  entry(6, 'ret_isr_2', 'Retención de ISR 2 %', 'withholding', 200, { to: BEFORE_LAW_30_26 }),
 ];
-
-export const taxSetEntry = (key: string | null): TaxSetEntry | undefined => (key === null ? undefined : DOMINICAN_TAX_SET.find((t) => t.key === key));

@@ -53,11 +53,13 @@ import {
   assertDate,
   assertLeg,
   assertWorkspaceCapacity,
+  balancesOf,
   computeWarnings,
   createValidationService,
   draftLegs,
   fieldValueEquals,
   loadWorkspaceContext,
+  lowBalance,
   normalizeValues,
   resolveForeignAccounts,
   sumAmountsOrThrow,
@@ -572,16 +574,8 @@ export async function insertBatch(
   }
   const accountIds = [...deltas.keys()].filter((id) => (deltas.get(id) ?? 0) < 0);
   if (accountIds.length > 0) {
-    const balances = await ctx.tx.all<{ account_id: string; b: number }>(
-      `SELECT account_id, SUM(CASE direction WHEN 'in' THEN amount_minor ELSE -amount_minor END) AS b
-       FROM transactions WHERE status = 'active' AND account_id IN (${accountIds.map(() => '?').join(', ')})
-       GROUP BY account_id`,
-      accountIds,
-    );
-    for (const b of balances) {
-      if ((deltas.get(b.account_id) ?? 0) < 0 && Number(b.b) < 0) {
-        ctx.warn({ code: 'negative_balance', accountId: b.account_id, balanceAfterMinor: Number(b.b) });
-      }
+    for (const b of await balancesOf(ctx.tx, accountIds)) {
+      for (const w of lowBalance(b.accountId, b.balanceMinor, b.reservedMinor)) ctx.warn(w);
     }
   }
 
