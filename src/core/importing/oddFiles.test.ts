@@ -317,6 +317,12 @@ describe('bancos y pasarelas de fuera', () => {
     const states = ['Cancelled', 'Canceled', 'Declined', 'Denied', 'Failed', 'Rechazado', 'Pending', 'Pendiente', 'Completed'];
     expect(await sides(['Fecha,Concepto,Monto,Estado', ...states.map((s) => `01/06/2026,${s},-5,${s}`)].join('\n'))).toEqual([...Array<string>(6).fill('voided_row'), 'pending', 'pending', '-5']);
   });
+
+  it('las fechas mes/día que pasan del 12 se reconocen solas', async () => {
+    for (const head of ['Date,Description,Amount\n', '']) {
+      expect(lines(await read(imp().parse(`${head}06/13/2026,ATM,-40\n06/14/2026,DEP,100\n`)))).toEqual(['2026-06-13 -40 ATM', '2026-06-14 +100 DEP']);
+    }
+  });
 });
 
 describe('un archivo del banco solo con entradas', () => {

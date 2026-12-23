@@ -60,8 +60,11 @@ export interface ColumnGuess {
 
 export const isBlank = (c: Cell): boolean => c === null || c === undefined || (typeof c === 'string' && c.trim() === '');
 
+/** En cualquier orden de día y mes: cuál es se decide después, con toda la columna. */
+const anyDate = (c: Cell): boolean => parseDateCell(c, 'auto') !== null || parseDateCell(c, 'MM/dd/yyyy') !== null;
+
 /** Una fecha escrita como fecha: «15/06/2026» sí; «2026» o un número suelto, no. */
-export const isWrittenDate = (c: Cell): boolean => c instanceof Date || (typeof c === 'string' && !/^\s*\d+\s*$/.test(c) && parseDateCell(c, 'auto') !== null);
+export const isWrittenDate = (c: Cell): boolean => c instanceof Date || (typeof c === 'string' && !/^\s*\d+\s*$/.test(c) && anyDate(c));
 
 /**
  * Fila de cabeceras: la que más palabras conocidas tiene y, si ninguna, la primera con suficientes celdas de texto. Salta
@@ -442,7 +445,7 @@ export const headerKind = (h: string): ColumnKind =>
 /** Columnas probables por cabecera, si lo que contienen no la desmiente, y las demás por su contenido. */
 export function detectColumns(raw: RawTable, fields: readonly Field[] = []): ColumnGuess[] {
   const ratio = (cells: readonly Cell[], pred: (c: Cell) => boolean) => cells.filter(pred).length / cells.length;
-  const isDateCell = (c: Cell) => parseDateCell(c, 'auto') !== null && !(typeof c === 'number' && c < 20000);
+  const isDateCell = (c: Cell) => anyDate(c) && !(typeof c === 'number' && c < 20000);
   // Un monto que se pasa de grande sigue siendo un monto: la fila lo dirá.
   const isAmountCell = (c: Cell, locale: string) => {
     // «US$ 40» también es un monto: que sea de otra moneda lo dirá la fila.
