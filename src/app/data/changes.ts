@@ -2,8 +2,9 @@
 // RD$1,850.00». Una sola traducción para la pantalla Historial y para el pie de cada ficha. Una ruta que no tenga aquí
 // sus palabras no se enseña nunca cruda: `changes.test.ts` lee el núcleo y falla si falta alguna.
 import { isIsoDate, toIsoDate } from '../../core';
-import type { AuditAction, AuditEntry, Field, Id, IsoDate, Minor } from '../../core';
-import { formatMonthName, formatWeekdayName } from '../../i18n/format';
+import type { AuditAction, AuditEntry, Field, Id, IsoDate, Minor, ScheduleRule } from '../../core';
+import { formatDate, formatMonthName, formatWeekdayName } from '../../i18n/format';
+import { ruleWords } from './ruleWords';
 
 export interface ChangeLine {
   /** Qué cambió: «Monto», «Categoría». */
@@ -32,15 +33,18 @@ const empty = (v: unknown): v is null | undefined | '' => v === null || v === un
 const plain: Say = (v) => (empty(v) || typeof v === 'object' ? null : String(v));
 const money: Say = (v, ctx) => (typeof v === 'number' && Number.isSafeInteger(v) ? ctx.formatMoney(v) : null);
 /** Un día, o el día de una marca de tiempo. */
-const day: Say = (v, ctx) => {
+const dayText = (v: unknown, ctx: Pick<ChangeContext, 'formatDate'>): string | null => {
   if (typeof v !== 'string' || v === '') return null;
   if (isIsoDate(v)) return ctx.formatDate(v);
   const at = new Date(v);
   return Number.isNaN(at.getTime()) ? null : ctx.formatDate(toIsoDate(at));
 };
+const day: Say = dayText;
 const yesNo: Say = (v, ctx) => (empty(v) ? null : ctx.t(v === true || v === 1 ? 'auditlog.value.yes' : 'auditlog.value.no'));
 /** Uno de una lista cerrada: su clave es `prefijo.valor`. */
 const word = (prefix: string, values: readonly string[]): Say => (v, ctx) => (typeof v === 'string' && values.includes(v) ? ctx.t(`${prefix}.${v}`) : null);
+/** Cada cuánto, dicho igual que en Por venir. */
+const rule: Say = (v, ctx) => (isObj(v) ? ruleWords(v as unknown as ScheduleRule, ctx.t) : null);
 const named = (type: 'account' | 'tax'): Say => (v, ctx) => (typeof v === 'string' ? (ctx.nameOf?.(type, v) ?? null) : null);
 /** Una opción de lista por su id (la persona de una factura, la categoría de un cargo). */
 const option: Say = (v, ctx) => (typeof v === 'string' ? (ctx.fields.flatMap((f) => f.options).find((o) => o.id === v)?.label ?? null) : null);
@@ -49,7 +53,7 @@ const taxNames: Say = (v, ctx) => {
   return names.length === 0 ? null : names.join(', ');
 };
 
-/** Rutas con nombre propio. La clave de su rótulo es `auditlog.path.<ruta>`. */
+/** Rutas con nombre propio. La clave de su rótulo es `auditlog.path.<ruta>`, salvo las de `LABELS`. */
 export const PATHS: Record<string, Say> = {
   amount_minor: money,
   target_minor: money,
@@ -68,22 +72,18 @@ export const PATHS: Record<string, Say> = {
   doc_date: day,
   valid_to: day,
   trial_ends_on: day,
-  cancelled_on: day,
-  ended_at: day,
-  paused_at: day,
   archived_at: day,
   deactivated_at: day,
   report_month: plain,
   closing_day: plain,
   due_day: plain,
+  rule,
   kind: word('ui.kind', ['income', 'expense', 'transfer', 'opening']),
   direction: word('auditlog.value', ['in', 'out']),
   applies_to: word('auditlog.value', ['in', 'out', 'both']),
   status: word('auditlog.value', ['active', 'voided', 'open', 'done', 'draft', 'issued', 'discarded', 'pending', 'posted', 'skipped']),
-  settled_as: word('auditlog.value', ['paid', 'forgiven']),
-  mode: word('auditlog.value', ['auto', 'confirm']),
+  mode: word('upcoming.mode', ['auto', 'confirm']),
   type: word('accounts.type', ['cash', 'bank', 'card', 'savings', 'wallet', 'other']),
-  active: yesNo,
   name: plain,
   label: plain,
   code: plain,
@@ -101,23 +101,35 @@ export const PATHS: Record<string, Say> = {
   category_option_id: option,
 };
 
-/** Lo que no le dice nada a nadie (una marca interna) o ya está en la frase de la entrada. */
+/** Lo que se llama igual que en la pantalla donde se cambia. */
+const LABELS: Record<string, string> = {
+  label: 'auditlog.path.name',
+  contact_option_id: 'contacts.who',
+  mode: 'upcoming.fact.mode',
+  amount_is_estimate: 'upcoming.form.estimate',
+};
+/** Con qué clave se rotula una ruta con nombre. */
+export const labelKey = (path: string): string => LABELS[path] ?? `auditlog.path.${path}`;
+
+/**
+ * Lo que no le dice nada a nadie (una marca interna, un identificador) o ya está en la frase de la entrada: «Se pausó
+ * Luz». Con dos puntos, todas las de ese apellido.
+ */
 export const SILENT: ReadonlySet<string> = new Set([
-  '*', 'closed_at', 'deleted_at', 'voided_at', 'voided', 'merged_into_id', 'debt_id', 'color', 'icon', 'sort', 'sort_order', 'recipe', 'rule', 'line', 'lines', 'cursor',
-  'subscription', 'profile', 'catalog', 'journal', 'schedule', 'pinned', 'unit', 'seriesUnit', 'measure', 'ids', 'tax',
+  '*', 'closed_at', 'deleted_at', 'voided_at', 'voided', 'paused_at', 'ended_at', 'cancelled_on', 'settled_as', 'active', 'merged_into_id', 'debt_id', 'color', 'icon', 'sort', 'sort_order',
+  'recipe', 'line', 'lines', 'cursor', 'subscription', 'profile', 'catalog', 'journal', 'schedule', 'pinned', 'unit', 'seriesUnit', 'measure', 'ids', 'tax', 'entry:', 'voucher:', 'occurrence:', 'sequence:',
 ]);
 
-const CONTACT_WORDS: Record<string, Say> = {
-  kind: word('auditlog.value.contact', ['customer', 'supplier', 'both', 'other']),
-  legal_name: plain,
-  tax_id_kind: () => null,
-  tax_id: plain,
-  phone: plain,
-  email: plain,
-  address: plain,
-  notes: plain,
-  credit_days: plain,
-  credit_limit_minor: money,
+/** La ficha de una persona, con los mismos nombres que en su pantalla. Lo que no está (qué tipo de documento es) no se enseña. */
+const SHEET: Record<string, { label: string; say: Say } | undefined> = {
+  legal_name: { label: 'contacts.legalName', say: plain },
+  tax_id: { label: 'contacts.taxId', say: plain },
+  phone: { label: 'contacts.phone', say: plain },
+  email: { label: 'contacts.email', say: plain },
+  address: { label: 'contacts.address', say: plain },
+  notes: { label: 'contacts.notes', say: plain },
+  credit_days: { label: 'contacts.creditDays', say: (v, ctx) => (typeof v === 'number' ? ctx.t('contacts.days', { n: v }) : null) },
+  credit_limit_minor: { label: 'contacts.limit', say: money },
 };
 
 type Spoken = { label: string; say: Say } | null;
@@ -129,27 +141,16 @@ export const PREFIXES: Record<string, (rest: string, c: Change, ctx: ChangeConte
     return { label: field?.label ?? ctx.t('auditlog.path.field'), say: (v, x) => fieldValueText(v, field, x) };
   },
   budget: (_rest, _c, ctx) => ({ label: ctx.t('auditlog.path.budget'), say: money }),
-  /** La fecha de un fijo: su valor es el estado o, si se anotó, el movimiento que la cumplió. */
-  occurrence: (date, _c, ctx) => ({
-    label: ctx.t('auditlog.path.occurrence', { date: day(date, ctx) ?? date }),
-    say: (v, x) => (empty(v) ? x.t('auditlog.value.pending') : x.t(`auditlog.value.${v === 'skipped' || v === 'pending' ? v : 'posted'}`)),
-  }),
   tax: (id, _c, ctx) => ({ label: named('tax')(id, ctx) ?? ctx.t('auditlog.path.tax'), say: (v, x) => (isObj(v) ? money(v['amountMinor'], x) : null) }),
   taxes: (direction, _c, ctx) => ({ label: ctx.t(direction === 'in' ? 'auditlog.path.taxes_in' : 'auditlog.path.taxes_out'), say: taxNames }),
   contact: (column, _c, ctx) => {
-    const say = CONTACT_WORDS[column];
-    return say === undefined ? null : { label: ctx.t(`auditlog.path.contact.${column}`), say };
+    const known = SHEET[column];
+    return known === undefined ? null : { label: ctx.t(known.label), say: known.say };
   },
   fiscal: (column, _c, ctx) => (column === 'purchase_type' || column === 'income_type' ? { label: ctx.t(`auditlog.path.${column}`), say: plain } : null),
   /** A qué cuenta contable va, o desde qué día. El nombre de la cuenta contable ya lo dice la frase. */
   link: (rest, _c, ctx) => (rest.endsWith(':from') ? { label: ctx.t('auditlog.path.link_from'), say: day } : null),
-  /** Una línea de una deuda: su monto al nacer, su estado al anularse. */
-  entry: (_id, c, ctx) => ({
-    label: ctx.t(isObj(c.new) && c.new['kind'] === 'charge' ? 'auditlog.path.charge' : isObj(c.new) ? 'auditlog.path.payment' : 'auditlog.path.entry'),
-    say: (v, x) => (isObj(v) ? money(v['amountMinor'], x) : word('auditlog.value', ['active', 'voided'])(v, x)),
-  }),
   attachment: (_id, _c, ctx) => ({ label: ctx.t('auditlog.path.attachment'), say: (v, x) => (!isObj(v) ? null : v['removed'] === true ? x.t('auditlog.value.removed') : plain(v['name'], x)) }),
-  voucher: (_id, _c, ctx) => ({ label: ctx.t('auditlog.path.voucher'), say: (v, x) => (v === 'none' ? null : plain(v, x)) }),
   member: (n, _c, ctx) => ({ label: ctx.t('auditlog.path.member', { n }), say: plain }),
   paid: (rest, _c, ctx) => {
     const [round = '', n = ''] = rest.split(':');
@@ -184,10 +185,10 @@ export function fieldValueText(v: unknown, field: Field | undefined, ctx: Change
  * cualquier ruta que todavía no tenga palabras.
  */
 export function describeChange(c: Change, ctx: ChangeContext): ChangeLine | null {
-  if (SILENT.has(c.path)) return null;
   const at = c.path.indexOf(':');
+  if (SILENT.has(at < 0 ? c.path : c.path.slice(0, at + 1))) return null;
   const say = at < 0 ? PATHS[c.path] : undefined;
-  const spoken: Spoken = at < 0 ? (say === undefined ? null : { label: ctx.t(`auditlog.path.${c.path}`), say }) : (PREFIXES[c.path.slice(0, at)]?.(c.path.slice(at + 1), c, ctx) ?? null);
+  const spoken: Spoken = at < 0 ? (say === undefined ? null : { label: ctx.t(labelKey(c.path)), say }) : (PREFIXES[c.path.slice(0, at)]?.(c.path.slice(at + 1), c, ctx) ?? null);
   if (spoken === null) return null;
   return { label: spoken.label, old: spoken.say(c.old, ctx), new: spoken.say(c.new, ctx), path: c.path };
 }
@@ -215,15 +216,17 @@ export function changeLines(e: AuditEntry, ctx: ChangeContext): ChangeLine[] {
 /** Clave del rótulo de la acción: «Anotado» es solo de movimientos; crear una vista, un campo o una cuenta es «Creación». */
 export function actionLabelKey(e: Pick<AuditEntry, 'action' | 'entityType'>): string {
   const recorded = e.entityType === 'transaction' || e.entityType === 'transfer' || e.entityType === 'split' || e.entityType === 'batch' || e.entityType === null;
+  // «Reabrir» es de un mes o de una deuda: no es lo mismo.
+  if (e.action === 'reopen' && e.entityType === 'debt') return 'action.reopen_debt';
   return e.action === 'create' && !recorded ? 'action.created' : `action.${e.action}`;
 }
 
-/** Solo parámetros que el texto puede interpolar (el resto, objetos o booleanos, no). Con `ctx`, las fechas en palabras. */
-export function textParams(params: AuditEntry['params'], ctx?: ChangeContext): Record<string, string | number> {
+/** Solo parámetros que el texto puede interpolar (el resto, objetos o booleanos, no). Una fecha va escrita como se lee. */
+export function textParams(params: AuditEntry['params'], ctx: Pick<ChangeContext, 'formatDate'> = { formatDate }): Record<string, string | number> {
   const out: Record<string, string | number> = {};
   for (const [k, v] of Object.entries(params ?? {})) {
     if (typeof v === 'number') out[k] = v;
-    else if (typeof v === 'string') out[k] = ctx !== undefined && DATED.test(v) ? (day(v, ctx) ?? v) : v;
+    else if (typeof v === 'string') out[k] = DATED.test(v) ? (dayText(v, ctx) ?? v) : v;
   }
   return out;
 }

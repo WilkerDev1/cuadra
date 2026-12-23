@@ -1,0 +1,122 @@
+// Lo que decide la zona Personas sin pintar nada: en qué grupo va cada quien, qué dice su fila, y los mensajes que se
+// preparan para enviar. El dinero llega sumado del núcleo; aquí no se suma ni se resta.
+import { addDays, lastDueDate, Money, nextOccurrence, type ContactBalance, type ContactStatementLine, type ContactSummary, type DebtLine, type DebtSide, type DebtSummary, type IsoDate, type Minor, type ScheduleRule } from '../../../core';
+import type { TFunction } from '../../../i18n';
+import { dayDiff, formatShortDate } from '../../../i18n/format';
+
+export type Standing = 'overdue' | 'pending' | 'clear';
+
+export interface Position {
+  side: DebtSide;
+  /** Lo que falta de ese lado. */
+  minor: Minor;
+  overdue: boolean;
+}
+
+/** La cifra de una fila. Quien debe y a quien se le debe a la vez enseña primero lo que debe. */
+export function positionOf(c: ContactBalance, side: DebtSide | null = null): Position | null {
+  const of = (s: DebtSide): Position => (s === 'owed' ? { side: s, minor: c.owedMinor, overdue: c.owedOverdueMinor > 0 } : { side: s, minor: c.oweMinor, overdue: c.oweOverdueMinor > 0 });
+  if (side !== null) return of(side).minor > 0 ? of(side) : null;
+  return c.owedMinor > 0 ? of('owed') : c.oweMinor > 0 ? of('owe') : null;
+}
+
+export function standingOf(c: ContactBalance): Standing {
+  if (c.owedOverdueMinor > 0 || c.oweOverdueMinor > 0) return 'overdue';
+  return c.owedMinor > 0 || c.oweMinor > 0 ? 'pending' : 'clear';
+}
+
+export interface PeopleGroup {
+  id: Standing;
+  items: ContactSummary[];
+}
+
+/** En el orden que trae el núcleo (vencido, monto, última vez), partido en grupos. Los vacíos no salen. */
+export function groupPeople(items: readonly ContactSummary[]): PeopleGroup[] {
+  return (['overdue', 'pending', 'clear'] as const).map((id) => ({ id, items: items.filter((c) => standingOf(c) === id) })).filter((g) => g.items.length > 0);
+}
+
+/** Cuándo vence, dicho como se dice: «Venció hace 3 días», «Vence hoy», «Vence el 29 dic». */
+export function dueText(due: IsoDate | null, today: IsoDate, t: TFunction): string | null {
+  if (due === null) return null;
+  const days = dayDiff(due, today);
+  if (days < 0) return days >= -30 ? t('contacts.due.late', { n: -days }) : t('contacts.due.was', { date: formatShortDate(due, today) });
+  if (days === 0) return t('contacts.due.today');
+  if (days === 1) return t('contacts.due.tomorrow');
+  return t('contacts.due.on', { date: formatShortDate(due, today) });
+}
+
+/** Una línea de la cuenta. Lo que escribió la persona («Arroz y aceite») dice más que «Cargo». */
+export function statementLabel(l: Pick<ContactStatementLine, 'what' | 'number' | 'note'>, t: TFunction): string {
+  const label = t(`contacts.statement.${l.what}`, { number: l.number ?? '' }).trim();
+  return l.note === '' ? label : l.what === 'charge' ? l.note : `${label} · ${l.note}`;
+}
+
+/** Una línea de una deuda: lo que se escribió y, si no, qué fue. */
+export function debtLineLabel(l: Pick<DebtLine, 'kind' | 'note' | 'invoice' | 'movement'>, t: TFunction): string {
+  if (l.invoice !== null) return t('invoices.numbered', { kind: t(`invoices.kind.${l.invoice.kind}`), number: l.invoice.number ?? '' });
+  return l.note !== '' ? l.note : l.movement !== null && l.movement.description !== '' ? l.movement.description : t(`contacts.statement.${l.kind}`);
+}
+
+// ── Deudas ───────────────────────────────────────────────────────────────────────────
+
+export type DebtGroupId = Standing | 'closed';
+export function debtStanding(d: Pick<DebtSummary, 'settledAt' | 'balanceMinor' | 'dueDate'>, today: IsoDate): DebtGroupId {
+  if (d.settledAt !== null) return 'closed';
+  if (d.balanceMinor <= 0) return 'clear';
+  return d.dueDate !== null && d.dueDate < today ? 'overdue' : 'pending';
+}
+/** Con alguna línea que cuente. La que se abrió y se deshizo no se enseña. */
+export const isRealDebt = (d: Pick<DebtSummary, 'chargedMinor' | 'paidMinor'>): boolean => d.chargedMinor > 0 || d.paidMinor > 0;
+
+/** Lo vencido, lo pendiente, lo que ya está en cero y lo cerrado. Dentro, primero lo que vence antes. */
+export function groupDebts(items: readonly DebtSummary[], today: IsoDate): { id: DebtGroupId; items: DebtSummary[] }[] {
+  const real = items.filter(isRealDebt);
+  return (['overdue', 'pending', 'clear', 'closed'] as const).map((id) => ({ id, items: real.filter((d) => debtStanding(d, today) === id) })).filter((g) => g.items.length > 0);
+}
+
+export type PlanEvery = 'week' | 'fortnight' | 'month';
+export const MAX_INSTALLMENTS = 120;
+/** De cuánto sale cada cuota. Si no da exacto, la última es la que baja. */
+export function installmentsOf(balanceMinor: Minor, count: number): { eachMinor: Minor; lastMinor: Minor } {
+  const each = Money.allocate(balanceMinor, Array.from({ length: count }, () => 1))[0]!;
+  return { eachMinor: each, lastMinor: Math.max(Money.sub(balanceMinor, Money.sum(Array.from({ length: count - 1 }, () => each))), 0) };
+}
+/** Cada cuándo, desde la primera fecha. «Quincena» es el 15 y el último día, como se cobra aquí. */
+export function planRule(every: PlanEvery, startDate: IsoDate, count: number | null): ScheduleRule {
+  const base = { every: 1, startDate, endDate: null, maxTimes: count, weekend: 'keep' as const };
+  return every === 'fortnight' ? { ...base, freq: 'month', days: [15, 31] } : { ...base, freq: every, days: null };
+}
+/** La primera cuota que se propone: la que toca después de hoy. */
+export const firstDate = (every: PlanEvery, today: IsoDate): IsoDate => nextOccurrence(planRule(every, today, null), addDays(today, 1))?.dueDate ?? today;
+/** Cuándo cae la última. */
+export const lastDate = (every: PlanEvery, startDate: IsoDate, count: number): IsoDate => lastDueDate(planRule(every, startDate, count)) ?? startDate;
+
+// ── Escribirle ───────────────────────────────────────────────────────────────────────
+
+/** El teléfono como lo pide wa.me: con el código del país y sin signos. null: le falta el código de área. */
+export function whatsAppNumber(phone: string): string | null {
+  const digits = phone.replace(/\D/g, '').replace(/^00/, '');
+  if (digits.length === 10) return `1${digits}`;
+  return digits.length >= 11 && digits.length <= 15 ? digits : null;
+}
+
+/** Abre WhatsApp con el mensaje escrito. Quien lo envía es la persona. Sin número, se elige a quién dentro de WhatsApp. */
+export function whatsAppUrl(phone: string, message: string): string {
+  return `https://wa.me/${whatsAppNumber(phone) ?? ''}?text=${encodeURIComponent(message)}`;
+}
+
+/** Cuánto hace que se le recordó. null: nunca, o hace tanto que ya no importa. */
+export function remindedText(at: string | undefined, today: IsoDate, t: TFunction): string | null {
+  if (at === undefined) return null;
+  const local = new Date(at);
+  const iso = `${local.getFullYear()}-${String(local.getMonth() + 1).padStart(2, '0')}-${String(local.getDate()).padStart(2, '0')}`;
+  const days = -dayDiff(iso, today);
+  return days > 60 ? null : t('contacts.reminded', { n: Math.max(days, 0) });
+}
+
+// ── Límite ───────────────────────────────────────────────────────────────────────────
+
+export type LimitState = { limitMinor: Minor; over: boolean } | null;
+export function limitState(c: { creditLimitMinor: Minor | null; owedMinor: Minor }): LimitState {
+  return c.creditLimitMinor === null ? null : { limitMinor: c.creditLimitMinor, over: c.owedMinor > c.creditLimitMinor };
+}

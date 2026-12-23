@@ -105,12 +105,17 @@ export function Portfolio({ rows, month, query, menuFor }: PortfolioProps) {
             <ListItem
               key={r.workspaceId}
               lead={mark(r)}
-              title={r.name}
+              title={<span className="wsp-client__name">{r.name}</span>}
               name={r.name}
               meta={
                 <span className="wsp-client__lines">
-                  {/* La línea se parte entre datos, no dentro de uno. */}
-                  <span>{[step(r), ...pendingParts(r, month).map(part)].map((x) => x.replaceAll(' ', '\u00a0')).join(' · ')}</span>
+                  <span>{step(r)}</span>
+                  {/* En el teléfono, lo que más frena. El resto se ve al entrar. */}
+                  {pendingParts(r, month)
+                    .slice(0, 1)
+                    .map((p) => (
+                      <span key={p.key}>{part(p)}</span>
+                    ))}
                   {r.next === null ? null : <span className={late(r) ? 'wsp-late' : undefined}>{next(r)}</span>}
                 </span>
               }

@@ -19,12 +19,20 @@ export function locate(
   const entries = destinations.flatMap((d) => d.sections);
   const candidates = [
     ...entries.map((entry) => ({ path: resolveTo('workspace', entry.to, wsId), index: entry.to === '', destination: entry.destination, entry })),
+    ...entries.flatMap((e) => (e.covers ?? []).map((to) => ({ path: resolveTo('workspace', to, wsId), index: false, destination: e.destination, entry: null }))),
     ...settings.map((s) => ({ path: resolveTo(s.scope, s.to, wsId), index: false, destination: 'settings' as const, entry: null })),
   ];
   const active = candidates[pickActiveNav(candidates.map((c) => c.path), pathname, candidates.map((c) => c.index))];
   if (active === undefined) return null;
   const exact = pathname.replace(/\/+$/, '') === active.path;
   return { destination: active.destination, section: exact ? active.entry : null };
+}
+
+/** A dónde lleva una pestaña, con lo que el destino comparte entre las suyas (el periodo de Análisis). */
+export function tabHref(destination: Destination, section: NavEntry, wsId: string | undefined, search: URLSearchParams): string {
+  const kept = new URLSearchParams((destination.carries ?? []).flatMap((key) => search.getAll(key).map((value) => [key, value])));
+  const path = resolveTo('workspace', section.to, wsId);
+  return kept.size === 0 ? path : `${path}?${kept.toString()}`;
 }
 
 /** Las secciones que se enseñan como pestañas. Ajustes tiene su propia lista y un destino de una sola pestaña no lleva. */

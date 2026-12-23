@@ -61,7 +61,7 @@ function Body({ section, filter, accounts, fields, fixedAccount, minorDigits, on
   const ws = useWorkspaceId();
   const count = useTotals(filter).data?.count;
   const taxesOn = useModule('taxes');
-  const taxes = useCuadraQuery({ ...queryDefs.taxes(ws), enabled: taxesOn }).data ?? [];
+  const taxes = useCuadraQuery({ ...queryDefs.allTaxes(ws), enabled: taxesOn }).data ?? [];
   const body = useRef<HTMLDivElement>(null);
   const [round, setRound] = useState(0);
   // Abierto desde la cabecera de una columna: su filtro a la vista y con el foco.

@@ -18,7 +18,8 @@ export function hasNativeSaver(): boolean {
   return native !== null;
 }
 
-export type SaveOutcome = 'saved' | 'cancelled';
+/** `sent`: se lanzó una descarga normal del navegador, que nunca dice si el archivo llegó. */
+export type SaveOutcome = 'saved' | 'sent' | 'cancelled';
 
 interface SaveHandle {
   createWritable(): Promise<{ write(data: Blob): Promise<void>; close(): Promise<void> }>;
@@ -39,8 +40,8 @@ export interface SaveOptions {
 }
 
 /**
- * Entrega `blob` como archivo `name`. `cancelled` si la persona cierra el diálogo sin guardar; una descarga normal del
- * navegador siempre resuelve `saved` (la gestiona él).
+ * Entrega `blob` como archivo `name`. `saved`: escrito. `cancelled`: la persona cerró el diálogo sin guardar. `sent`:
+ * quedó en manos del navegador. Si se eligió sitio y no se pudo escribir (disco lleno), lanza.
  */
 export async function saveFile(blob: Blob, name: string, opts: SaveOptions = {}): Promise<SaveOutcome> {
   if (native !== null) return (await native(name, blob)) === null ? 'cancelled' : 'saved';
@@ -48,18 +49,21 @@ export async function saveFile(blob: Blob, name: string, opts: SaveOptions = {})
   if (picker !== undefined) {
     const mime = blob.type.split(';')[0] || 'application/octet-stream';
     const extension = /\.[^.]+$/.exec(name)?.[0];
+    let handle: SaveHandle | null = null;
     try {
-      const handle = await picker({
+      handle = await picker({
         suggestedName: name,
         ...(extension === undefined ? {} : { types: [{ description: opts.ask ?? '', accept: { [mime]: [extension] } }] }),
       });
+    } catch (e) {
+      if (e instanceof DOMException && e.name === 'AbortError') return 'cancelled';
+      // Cualquier otro fallo del selector (iframe, permisos): se intenta la descarga normal.
+    }
+    if (handle !== null) {
       const writable = await handle.createWritable();
       await writable.write(blob);
       await writable.close();
       return 'saved';
-    } catch (e) {
-      if (e instanceof DOMException && e.name === 'AbortError') return 'cancelled';
-      // Cualquier otro fallo del selector (iframe, permisos): se intenta la descarga normal.
     }
   }
   const url = URL.createObjectURL(blob);
@@ -72,7 +76,7 @@ export async function saveFile(blob: Blob, name: string, opts: SaveOptions = {})
   a.remove();
   // Revocar en el mismo tick puede cortar la descarga en algunos navegadores.
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
-  return 'saved';
+  return 'sent';
 }
 
 /** Igual que `saveFile` con texto. */

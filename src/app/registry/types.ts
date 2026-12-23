@@ -121,6 +121,8 @@ export interface NavEntry {
   destination: DestinationId;
   /** Relativo al espacio (`''` = inicio). */
   to: string;
+  /** Otras rutas que son de esta pantalla aunque no cuelguen de `to`: el mayor y los asientos son de Libros. */
+  covers?: readonly string[];
   /** Nombre de la pantalla: búsqueda, página «Más» y atajos. */
   labelKey: string;
   /** Nombre corto en las pestañas del destino. Por defecto, `labelKey`. */

@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { Money, type AuditEntry, type Field } from '../../core';
 import { t } from '../../i18n';
-import { type ChangeContext, changeLines, describeChange, entryText, oldestFirst, PATHS, PREFIXES, SILENT } from './changes';
+import { type ChangeContext, changeLines, describeChange, entryText, labelKey, oldestFirst, PATHS, PREFIXES, SILENT } from './changes';
 
 const field = { id: 'f1', label: 'Categoría', type: 'list', options: [{ id: 'o1', label: 'Luz' }, { id: 'o2', label: 'Agua' }] } as unknown as Field;
 const ctx: ChangeContext = {
@@ -39,30 +39,31 @@ describe('el historial en palabras', () => {
   it('toda ruta que escribe el núcleo tiene sus palabras, o está apuntada como callada', () => {
     const paths = writtenPaths();
     expect(paths.length).toBeGreaterThan(30);
-    expect(paths.filter((p) => (p.endsWith(':') ? PREFIXES[p.slice(0, -1)] === undefined : PATHS[p] === undefined && !SILENT.has(p)))).toEqual([]);
+    expect(paths.filter((p) => (!SILENT.has(p) && (p.endsWith(':') ? PREFIXES[p.slice(0, -1)] : PATHS[p]) === undefined))).toEqual([]);
   });
 
   it('cada ruta con nombre tiene su rótulo escrito', () => {
-    expect(Object.keys(PATHS).filter((p) => t(`auditlog.path.${p}`).startsWith('⟦'))).toEqual([]);
+    expect(Object.keys(PATHS).filter((p) => t(labelKey(p)).startsWith('⟦'))).toEqual([]);
   });
 
   it('las que salían crudas', () => {
-    expect(say('occurrence:2026-06-10', null, 'tx-77')).toBe('Fecha del 2026-06-10: Pendiente → Anotada');
-    expect(say('occurrence:2026-06-10', 'pending', 'skipped')).toBe('Fecha del 2026-06-10: Pendiente → Omitida');
-    expect(say('contact:tax_id', null, '131000001')).toBe('RNC o cédula: vacío → 131000001');
-    expect(say('contact:credit_limit_minor', 100_000, 250_000)).toBe('Límite de crédito: RD$1,000.00 → RD$2,500.00');
-    expect(say('contact:kind', 'other', 'supplier')).toBe('Es: Otro → Proveedor');
+    expect(say('contact:tax_id', null, '131000001')).toBe('Cédula o RNC: vacío → 131000001');
+    expect(say('contact:credit_limit_minor', 100_000, 250_000)).toBe('Límite para fiarle: RD$1,000.00 → RD$2,500.00');
     expect(say('tax:t1', { baseMinor: 10_000, amountMinor: 1_800 }, { baseMinor: 20_000, amountMinor: 3_600 })).toBe('ITBIS 18 %: RD$18.00 → RD$36.00');
     expect(say('tax:otro', null, { baseMinor: 0, amountMinor: 500 })).toBe('Impuesto: vacío → RD$5.00');
     expect(say('taxes:in', [], ['t1'])).toBe('Impuestos en las entradas: vacío → ITBIS 18 %');
     expect(say('link:category:from', null, '2026-01-01')).toBe('Vale desde: vacío → 2026-01-01');
     expect(say('link:category', null, 'cuenta-contable')).toBeNull();
-    expect(say('entry:e1', undefined, { kind: 'payment', amountMinor: 5_000 })).toBe('Abono: vacío → RD$50.00');
-    expect(say('entry:e1', 'active', 'voided')).toBe('Cargo o abono: Activo → Anulado');
     expect(say('attachment:a', null, { name: 'recibo.pdf', removed: false })).toBe('Archivo: vacío → recibo.pdf');
     expect(say('attachment:a', { name: 'recibo.pdf', removed: false }, { name: 'recibo.pdf', removed: true })).toBe('Archivo: recibo.pdf → Quitado');
     expect(say('paid:2:5', false, true)).toBe('Ronda 2, número 5: No → Sí');
+    expect(say('rule', { freq: 'month', every: 1, days: [5], startDate: '2026-05-01' }, { freq: 'month', every: 1, days: [15], startDate: '2026-05-01' })).toBe('Cuándo: Cada día 5 → Cada día 15');
+    expect(say('mode', 'confirm', 'auto')).toBe('Se anota: Cuando digas que sí → Solo, cuando toca');
     expect(say('module:taxes', false, true)).toBe('Impuestos: Quitado → Puesto');
+  });
+
+  it('lo que la frase ya dice se calla', () => {
+    for (const path of ['paused_at', 'ended_at', 'cancelled_on', 'settled_as', 'entry:e1', 'voucher:v1', 'occurrence:2026-06-10', 'contact:tax_id_kind']) expect(say(path, null, 'x')).toBeNull();
   });
 
   it('un id nunca sale: sale su nombre o nada', () => {

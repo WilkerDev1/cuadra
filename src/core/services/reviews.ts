@@ -14,7 +14,7 @@ import type { SqlExecutor, SqlValue } from '../ports';
 import { applyJudged, applyQuestions, judge, proposalOf, type Judged } from '../review/apply';
 import { collectChanges, type Collected } from '../review/collect';
 import { isReview, MAX_OPS, MAX_QUESTIONS, parseReview, REVIEW_FORMAT, REVIEW_VERSION } from '../review/parse';
-import type { ChainPoint, NotReturned, Proposal, ReviewFile, ReviewQuestion } from '../review/types';
+import type { ChainPoint, NotReturned, Proposal, ReviewFile, ReviewOp, ReviewQuestion } from '../review/types';
 import type { Id, IsoDate, Mutation, Timestamp } from '../types';
 import { mutate, readTx, type CoreDeps } from '../uow';
 import { BACKUP_TABLES, COPY_KEY, enterMaintenance, envelopeOf, insertRows, leaveMaintenance, rowsOfWorkspace, type BackupFile, type BackupInput, type BackupService, type PhotoReader } from './backup';
@@ -22,7 +22,7 @@ import type { SafetyCopy } from './copies';
 import { loadWorkspaceContext } from './validation';
 import { purgeRows, requireWorkspace } from './workspaces';
 
-export type { ChainPoint, NotReturned, Proposal, ProposalLine, ProposalState, ReviewFile, ReviewOp, ReviewOption, ReviewQuestion } from '../review/types';
+export type { ChainPoint, NotReturned, Proposal, ProposalLine, ProposalState, ProposalValue, ReviewFile, ReviewOp, ReviewOption, ReviewQuestion } from '../review/types';
 
 /** Qué es un archivo, sin abrirlo del todo. `locked`: cifrado; hay que pedir la contraseña para saberlo. */
 export type FileKind = 'backup' | 'review' | 'locked' | 'unknown';
@@ -157,6 +157,10 @@ function pendingSince(mark: CopyMark, applied: ReadonlySet<SqlValue>): number {
   return mark.returns.reduce((pos, r) => (applied.has(r.id) ? Math.max(pos, r.pos) : pos), mark.base.pos);
 }
 
+/** Lo que una versión anterior perdería sin decirlo pide la versión 2; lo demás se sigue abriendo en las de antes. */
+const versionFor = (ops: readonly ReviewOp[]): ReviewFile['formatVersion'] =>
+  ops.some((o) => o.op === 'taxes' || o.op === 'option' || (o.op === 'add' && 'taxes' in o.draft)) ? REVIEW_VERSION : 1;
+
 const isEmpty = (c: Collected): boolean => c.ops.length === 0 && c.questions.length === 0;
 
 export function createReviewsService(deps: CoreDeps, backup: BackupService, options: { encryption?: CryptoOptions } = {}): ReviewsService {
@@ -243,7 +247,7 @@ export function createReviewsService(deps: CoreDeps, backup: BackupService, opti
       let changes: Awaited<ReturnType<typeof applyJudged>> = [];
       if (pending !== null && !isEmpty(pending)) {
         const ws = await loadWorkspaceContext(ctx.tx, workspaceId);
-        const judgement = await judge(ctx.tx, ws, pending.ops, pending.options);
+        const judgement = await judge(ctx.tx, ws, pending);
         const ready = judgement.items.filter((i) => i.state === 'ready');
         clashes = judgement.items.filter((i) => i.state === 'conflict' || i.state === 'blocked');
         changes = await applyJudged(ctx, ws, judgement, ready);
@@ -360,14 +364,14 @@ export function createReviewsService(deps: CoreDeps, backup: BackupService, opti
       const from = input.from.trim();
       const { file, pos } = await readTx(deps, async (tx) => {
         const mark = await requireMark(tx, workspaceId);
-        const { ops, options: used, questions } = await collectChanges(tx, await loadWorkspaceContext(tx, workspaceId), mark.base);
+        const { ops, options: used, taxes, questions } = await collectChanges(tx, await loadWorkspaceContext(tx, workspaceId), mark.base);
         const closeThrough = input.closeThrough === undefined ? await closedInCopy(tx, workspaceId, mark.base) : input.closeThrough;
         if (ops.length === 0 && questions.length === 0 && closeThrough === null) throw new DomainError('review_empty');
         if (ops.length > MAX_OPS || questions.length > MAX_QUESTIONS) throw new DomainError('review_invalid', { reason: 'ops' });
         const head = await chainHead(tx, workspaceId);
         const raw: ReviewFile = {
-          format: REVIEW_FORMAT, formatVersion: REVIEW_VERSION, id: deps.ids.next(), workspaceId, base: mark.base, createdAt: deps.clock.now().toISOString(),
-          period: input.period, from, ops, options: used, questions, closeThrough,
+          format: REVIEW_FORMAT, formatVersion: versionFor(ops), id: deps.ids.next(), workspaceId, base: mark.base, createdAt: deps.clock.now().toISOString(),
+          period: input.period, from, ops, options: used, ...(taxes.length === 0 ? {} : { taxes }), questions, closeThrough,
         };
         return { file: raw, pos: head?.pos ?? mark.base.pos };
       });
@@ -389,7 +393,7 @@ export function createReviewsService(deps: CoreDeps, backup: BackupService, opti
       return readTx(deps, async (tx) => {
         const { name, appliedAt } = await locate(tx, file);
         const ws = await loadWorkspaceContext(tx, file.workspaceId);
-        const { items } = await judge(tx, ws, file.ops, file.options);
+        const { items } = await judge(tx, ws, file);
         const known = new Set(
           (await tx.all<{ id: Id }>('SELECT q.id FROM json_each(?) j CROSS JOIN questions q ON q.id = j.value', [JSON.stringify(file.questions.map((q) => q.id))])).map((r) => r.id),
         );
@@ -403,7 +407,7 @@ export function createReviewsService(deps: CoreDeps, backup: BackupService, opti
         const { appliedAt } = await locate(ctx.tx, file);
         if (appliedAt !== null) throw new DomainError('review_applied', { at: appliedAt });
         const ws = await loadWorkspaceContext(ctx.tx, file.workspaceId);
-        const judgement = await judge(ctx.tx, ws, file.ops, file.options);
+        const judgement = await judge(ctx.tx, ws, file);
         const reject = new Set(decisions.reject ?? []);
         const take = new Set(decisions.take ?? []);
         const chosen = judgement.items.filter((i) => (i.state === 'ready' ? !reject.has(i.index) : i.state === 'conflict' && take.has(i.index)));

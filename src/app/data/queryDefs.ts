@@ -11,6 +11,7 @@ import type {
   Profile,
   IsoDate,
   TableName,
+  TryingChange,
   TxFilter,
   TxKind,
   TxSort,
@@ -51,10 +52,21 @@ export const GOAL_TABLES: TableName[] = ['goals', 'goal_moves'];
 export const UPCOMING_TABLES: TableName[] = [
   'transactions', 'transaction_groups', 'accounts', 'schedules', 'schedule_field_values', 'schedule_occurrences', 'debts', 'debt_entries', 'card_terms', 'goals', 'goal_moves', 'settings',
 ];
-/** Lo que puede aparecer en «Relacionado» o impedir un cambio. */
-const RELATION_TABLES: TableName[] = [
-  'transactions', 'transaction_groups', 'accounts', 'field_options', 'debts', 'debt_entries', 'invoices', 'invoice_payments', 'schedules', 'schedule_occurrences',
-  'schedule_field_values', 'statements', 'statement_items', 'cash_counts', 'batches', 'period_closings', 'goals',
+/** Un conteo y con qué se compara. */
+const CASH_TABLES: TableName[] = ['cash_counts', 'transactions', 'accounts'];
+/** Una conciliación: lo del banco, lo del libro y lo que el libro propone para lo que falta. */
+const STATEMENT_TABLES: TableName[] = [
+  'statements', 'statement_lines', 'statement_items', 'transactions', 'transaction_field_values', 'transaction_groups', 'accounts', 'schedules', 'schedule_occurrences', 'debts', 'debt_entries', 'field_options',
+];
+/** Lo que puede aparecer en «Relacionado» de cualquier cosa, o impedirle un cambio. */
+const RELATED_TABLES: TableName[] = [
+  'transactions', 'transaction_groups', 'transaction_field_values', 'accounts', 'batches', 'schedules', 'schedule_occurrences', 'schedule_field_values', 'debts', 'debt_entries',
+  'invoices', 'invoice_payments', 'statements', 'statement_items', 'cash_counts', 'period_closings', 'goals', 'contacts', 'field_options',
+];
+/** Lo que mueve una deuda, una factura o la ficha de alguien. */
+export const PEOPLE_TABLES: TableName[] = [
+  'contacts', 'fields', 'field_options', 'debts', 'debt_entries', 'debt_entry_taxes', 'transactions', 'transaction_taxes', 'transaction_field_values', 'transaction_groups', 'accounts',
+  'invoices', 'invoice_lines', 'invoice_payments', 'schedules', 'taxes', 'fiscal_profiles', 'workspaces', 'settings',
 ];
 const SAN_TABLES: TableName[] = ['sans', 'san_members', 'san_payments', 'schedules', 'schedule_occurrences', 'transactions', 'accounts'];
 /** De todo esto depende lo que pide atención: fijos, deudas, facturas, saldos, lotes, cierres y revisiones. */
@@ -88,6 +100,21 @@ export const queryDefs = {
     def(['accounts.list', ws, opts?.includeArchived ?? false, opts?.asOf ?? null], ['accounts', 'transactions', ...GOAL_TABLES], (c) =>
       c.accounts.list(ws, opts),
     ),
+  /** Las cuentas con lo que hay que saber de cada una: qué queda disponible, si alcanza y cuándo se contó o se concilió. */
+  accountsOverview: (ws: Id) => def(['accounts.overview', ws], [...UPCOMING_TABLES, 'cash_counts', 'statements'], (c) => c.accounts.overview(ws)),
+  archiveCheck: (ws: Id, accountId: Id) => def(['accounts.archiveCheck', ws, accountId], [...UPCOMING_TABLES, 'statements'], (c) => c.accounts.archiveCheck(accountId)),
+  cashExpected: (ws: Id, accountId: Id) => def(['cash.expected', ws, accountId], CASH_TABLES, (c) => c.cash.expected(accountId)),
+  /** Lo contado frente al libro, sin guardar. */
+  cashCompare: (ws: Id, accountId: Id, countedMinor: number) => def(['cash.compare', ws, accountId, countedMinor], [...CASH_TABLES, 'transaction_field_values', 'debt_entries', 'fields', 'field_options'], (c) => c.cash.compare(accountId, countedMinor)),
+  cashExplain: (ws: Id, accountId: Id, differenceMinor: number) => def(['cash.explain', ws, accountId, differenceMinor], CASH_TABLES, (c) => c.cash.explain(accountId, differenceMinor)),
+  cashDeposit: (ws: Id, accountId: Id) => def(['cash.deposit', ws, accountId], CASH_TABLES, (c) => c.cash.deposit(accountId)),
+  cashCount: (ws: Id, id: Id) => def(['cash.get', ws, id], CASH_TABLES, (c) => c.cash.get(id)),
+  cashCounts: (ws: Id, accountId: Id) => def(['cash.list', ws, accountId], CASH_TABLES, (c) => c.cash.list(ws, { accountId })),
+  statement: (ws: Id, id: Id) => def(['reconciliation.get', ws, id], STATEMENT_TABLES, (c) => c.reconciliation.get(id)),
+  openStatement: (ws: Id, accountId: Id) => def(['reconciliation.current', ws, accountId], STATEMENT_TABLES, (c) => c.reconciliation.current(accountId)),
+  statements: (ws: Id, accountId: Id) => def(['reconciliation.history', ws, accountId], ['statements', 'statement_lines', 'statement_items', 'accounts'], (c) => c.reconciliation.history(accountId)),
+  /** Lo que tiene alrededor una cosa y lo que no se le puede hacer. */
+  relations: (ws: Id, ref: EntityRef) => def(['relations.of', ws, ref.type, ref.id], RELATED_TABLES, (c) => c.relations.of(ref)),
   balances: (ws: Id, opts?: { asOf?: IsoDate }) =>
     def(['queries.balances', ws, opts?.asOf ?? null], ['accounts', 'transactions'], (c) => c.queries.balances(ws, opts)),
   balanceSeries: (ws: Id, input: { accountIds?: Id[]; period: DateRange; unit: 'day' | 'month' }) =>
@@ -130,10 +157,8 @@ export const queryDefs = {
   /** La compra dividida de la que es parte un movimiento, o null. */
   splitOf: (ws: Id, id: Id) =>
     def(['transactions.splitOf', ws, id], ['transactions', 'transaction_field_values', 'transaction_groups'], (c) => c.transactions.splitOf(id)),
-  /** Lo que tiene alrededor una cosa y lo que no se le puede hacer. */
-  relations: (ws: Id, ref: EntityRef) =>
-    def(['relations.of', ws, ref.type, ref.id], RELATION_TABLES, (c) => c.relations.of(ref)),
-  taxes: (ws: Id) => def(['taxes.list', ws, 'all'], ['taxes'], (c) => c.taxes.list(ws, { includeInactive: true })),
+  /** También los que ya no se usan: para leer lo que llevan los movimientos de antes. */
+  allTaxes: (ws: Id) => def(['taxes.list', ws, 'all'], ['taxes'], (c) => c.taxes.list(ws, { includeInactive: true })),
   transactionHistory: (ws: Id, id: Id) =>
     def(['transactions.history', ws, id], ['transactions', 'transaction_field_values', 'audit_log'], (c) =>
       c.transactions.history(id),
@@ -159,8 +184,11 @@ export const queryDefs = {
     ),
   goals: (ws: Id, opts?: { includeClosed?: boolean; accountId?: Id }) =>
     def(['goals.list', ws, opts ?? null], GOAL_TABLES, (c) => c.goals.list(ws, opts)),
+  budgetProposal: (ws: Id, month: string) =>
+    def(['budgets.propose', ws, month], [...TX_TABLES, 'budget_lines'], (c) => c.budgets.propose(ws, { from: 'median', month, direction: 'out' })),
+  goalsOverview: (ws: Id) => def(['goals.overview', ws], [...GOAL_TABLES, 'accounts', 'transactions'], (c) => c.goals.overview(ws)),
   goal: (ws: Id, id: Id) => def(['goals.get', ws, id], GOAL_TABLES, (c) => c.goals.get(id)),
-  /** Fotos y PDF de un movimiento, sin su contenido (ese se pide de uno en uno con attachments.read). */
+  /** Fotos y PDF de un movimiento, sin su contenido (ese se pide de uno en uno). */
   attachments: (ws: Id, transactionId: Id) =>
     def(['attachments.list', ws, transactionId], ['attachments', 'transaction_groups'], (c) => c.attachments.list(transactionId)),
   attachmentUsage: () => def(['attachments.usage', undefined], ['attachments'], (c) => c.attachments.usage()),
@@ -176,6 +204,8 @@ export const queryDefs = {
   reviewDraft: (ws: Id) =>
     def(['reviews.draft', ws], [...TX_TABLES, 'questions', 'question_items', 'journal_entries', 'period_closings', 'audit_log', 'settings'], (c) => c.reviews.draft(ws)),
   questionCounts: (ws: Id) => def(['questions.counts', ws], ['questions', 'question_items'], (c) => c.questions.counts(ws)),
+  /** El último cierre en pie: hasta ahí no se escribe. */
+  closing: (ws: Id) => def(['closings.current', ws], ['period_closings'], async (c) => ({ closing: await c.closings.current(ws) })),
   closingSuggestion: (ws: Id) => def(['closings.suggest', ws], ['period_closings', 'transactions'], (c) => c.closings.suggest(ws)),
   /** Lo guardado de cada módulo («3 facturas»). */
   moduleUsage: (ws: Id) => def(['usage.byModule', ws], ['invoices', 'vouchers', 'journal_entries', 'budget_lines', 'goals', 'subscriptions', 'schedules', 'sans'], (c) => c.usage.byModule(ws)),
@@ -187,13 +217,45 @@ export const queryDefs = {
   /** Lo que queda por poner tras contestarlas. */
   setupTasks: (ws: Id) =>
     def(['profile.tasks', ws], ['settings', 'accounts', 'transactions', 'field_options', 'schedules', 'schedule_field_values', 'subscriptions', 'card_terms', 'sans'], (c) => c.profile.tasks(ws)),
-  payday: (ws: Id) => def(['payday.get', ws], UPCOMING_TABLES, (c) => c.payday.get(ws)),
+  /** `days`: hasta cuándo mirar si no hay un ingreso fijo por delante. */
+  payday: (ws: Id, days?: number) => def(['payday.get', ws, days ?? null], UPCOMING_TABLES, (c) => c.payday.get(ws, days === undefined ? {} : { days })),
+  schedules: (ws: Id) => def(['schedules.list', ws], UPCOMING_TABLES, (c) => c.schedules.list(ws, { includeEnded: true })),
+  schedule: (ws: Id, id: Id) => def(['schedules.get', ws, id], UPCOMING_TABLES, (c) => c.schedules.get(id)),
+  agenda: (ws: Id, range: { from: IsoDate; to: IsoDate }) => def(['schedules.agenda', ws, range], UPCOMING_TABLES, (c) => c.schedules.agenda(ws, range)),
+  /** Lo que se repite en lo anotado y todavía no es un fijo. */
+  scheduleIdeas: (ws: Id) => def(['schedules.suggest', ws], UPCOMING_TABLES, (c) => c.schedules.suggest(ws)),
+  /** Fechas pendientes que ya parecen anotadas a mano. */
+  noted: (ws: Id) => def(['schedules.noted', ws], UPCOMING_TABLES, (c) => c.schedules.noted(ws)),
+  forecast: (ws: Id, opts: { days: 30 | 60 | 90; trying?: TryingChange }) => def(['forecast.get', ws, opts], UPCOMING_TABLES, (c) => c.forecast.get(ws, opts)),
+  monthlyFixed: (ws: Id) => def(['forecast.monthly', ws], UPCOMING_TABLES, (c) => c.forecast.monthly(ws)),
+  /** Deudas sin saldar de un lado: las que un fijo puede ir pagando. */
+  openDebts: (ws: Id, side: 'owe' | 'owed') => def(['debts.list', ws, side], UPCOMING_TABLES, (c) => c.debts.list(ws, { side })),
+  /** Lo que se puede repartir ahora: un ingreso fijo recién llegado, o el que se diga. */
+  allocation: (ws: Id, transactionId?: Id) =>
+    def(['allocation.propose', ws, transactionId ?? null], UPCOMING_TABLES, (c) => c.allocation.propose(ws, transactionId === undefined ? {} : { transactionId })),
   subscriptions: (ws: Id) => def(['subscriptions.overview', ws], ['subscriptions', 'schedules', 'schedule_occurrences', 'transactions', 'transaction_groups'], (c) => c.subscriptions.overview(ws)),
   subscriptionIdeas: (ws: Id) => def(['subscriptions.suggest', ws], ['subscriptions', 'schedules', 'transactions', 'accounts', 'settings'], (c) => c.subscriptions.suggest(ws)),
   smallSpend: (ws: Id, range: { from: IsoDate; to: IsoDate }, limit?: number) =>
     def(['smallSpend.get', ws, range, limit ?? null], [...TX_TABLES, 'settings', 'schedule_occurrences'], (c) => c.smallSpend.get(ws, range, limit === undefined ? {} : { limit })),
   sans: (ws: Id, opts?: { includeClosed?: boolean }) => def(['sans.list', ws, opts?.includeClosed ?? false], SAN_TABLES, (c) => c.sans.list(ws, opts)),
   san: (ws: Id, id: Id) => def(['sans.get', ws, id], SAN_TABLES, (c) => c.sans.get(id)),
+  /** Personas con lo que falta entre los dos; `totals` es de todo el espacio aunque se filtre. */
+  contacts: (ws: Id, filter: Parameters<Cuadra['contacts']['list']>[1] = {}) => def(['contacts.list', ws, filter], PEOPLE_TABLES, (c) => c.contacts.list(ws, filter)),
+  contact: (ws: Id, id: Id) => def(['contacts.get', ws, id], PEOPLE_TABLES, (c) => c.contacts.get(id)),
+  contactStatement: (ws: Id, id: Id, opts: NonNullable<Parameters<Cuadra['contacts']['statement']>[1]> = {}) =>
+    def(['contacts.statement', ws, id, opts], PEOPLE_TABLES, (c) => c.contacts.statement(id, opts)),
+  contactDuplicates: (ws: Id) => def(['contacts.duplicates', ws], PEOPLE_TABLES, (c) => c.contacts.duplicates(ws)),
+  debts: (ws: Id, opts: NonNullable<Parameters<Cuadra['debts']['list']>[1]> = {}) => def(['debts.list', ws, opts], PEOPLE_TABLES, (c) => c.debts.list(ws, opts)),
+  debt: (ws: Id, id: Id) => def(['debts.get', ws, id], PEOPLE_TABLES, (c) => c.debts.get(id)),
+  debtTotals: (ws: Id) => def(['debts.totals', ws], PEOPLE_TABLES, (c) => c.debts.totals(ws)),
+  invoices: (ws: Id, filter: NonNullable<Parameters<Cuadra['invoices']['list']>[1]> = {}) => def(['invoices.list', ws, filter], PEOPLE_TABLES, (c) => c.invoices.list(ws, filter)),
+  invoice: (ws: Id, id: Id) => def(['invoices.get', ws, id], PEOPLE_TABLES, (c) => c.invoices.get(id)),
+  /** El papel: con qué se pinta, se imprime y se hace el PDF. */
+  invoiceDocument: (ws: Id, id: Id) => def(['invoices.document', ws, id], PEOPLE_TABLES, (c) => c.invoices.document(id)),
+  invoiceDefaults: (ws: Id, input: NonNullable<Parameters<Cuadra['invoices']['defaults']>[1]>) => def(['invoices.defaults', ws, input], PEOPLE_TABLES, (c) => c.invoices.defaults(ws, input)),
+  invoiceLines: (ws: Id, input: Parameters<Cuadra['invoices']['suggestLines']>[1]) => def(['invoices.suggestLines', ws, input], PEOPLE_TABLES, (c) => c.invoices.suggestLines(ws, input)),
+  taxes: (ws: Id) => def(['taxes.list', ws], ['taxes'], (c) => c.taxes.list(ws)),
+  entityHistory: (ws: Id, entityType: string, id: Id) => def(['audit.forEntity', ws, entityType, id], ['audit_log'], (c) => c.audit.forEntity(entityType, id)),
   card: (ws: Id, accountId: Id) => def(['cards.get', ws, accountId], ['card_terms', 'accounts', 'transactions'], (c) => c.cards.get(accountId)),
   setting: <K extends Parameters<Cuadra['settings']['get']>[0]>(key: K) =>
     def(['settings.get', undefined, key], ['settings'], (c) => c.settings.get(key)),

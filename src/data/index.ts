@@ -13,6 +13,7 @@ import { migrate, type MigrateResult } from './migrate';
 import type { NativeShell } from './tauri/nativeShell';
 import { openIdbStore, saveSnapshot, type ByteStore } from './wasm/idbStore';
 import { acquireTabLock, type TabLockHandle, type TabLockOptions } from './wasm/tabLock';
+import { SAHPOOL_DIRECTORY } from './wasm/protocol';
 import { openWasmDriver, spawnDbWorker, WorkerClient, type WasmDriver, type WorkerPortLike } from './wasm/wasmDriver';
 
 export type { Row, SqlDriver, SqlDriverInfo, SqlExecutor, SqlParams, SqlValue } from '../core/ports';
@@ -24,9 +25,10 @@ export type { NativeShell } from './tauri/nativeShell';
 export interface OpenDatabaseOptions {
   /**
    * Otra pestaña tiene la base abierta. La UI muestra "Cuadra está abierta en otra pestaña · Usar aquí"
-   * y llama a takeOver() con el botón. openDatabase() sigue esperando hasta obtener el candado.
+   * y llama a takeOver() con el botón. openDatabase() sigue esperando hasta obtener el candado. `denied`: la otra tiene
+   * cambios que no pudo guardar y no lo cedió.
    */
-  onBlocked?: (takeOver: () => void) => void;
+  onBlocked?: (takeOver: () => void, denied: boolean) => void;
   /**
    * Otra pestaña pidió "Usar aquí". Cuando se llama, esta pestaña YA cerró su base: todas las llamadas
    * fallan con DataError('database_released'). La UI muestra la pantalla de bloqueo.
@@ -46,6 +48,10 @@ export interface StorageStatus {
   fallbackReason: string | null;
   /** memory-idb: se recuperaron datos guardados en IndexedDB. */
   restored: boolean;
+  /** Apareció otro libro distinto en este navegador. No es el que está abierto y quedó guardado como copia. */
+  otherBook: boolean;
+  /** Consta que aquí había un libro y ya no está: el que se abre es nuevo. */
+  lost: boolean;
   /** false si el navegador no tiene Web Locks (sin protección entre pestañas). */
   tabLock: boolean;
 }
@@ -66,38 +72,66 @@ export interface OpenDatabaseDeps {
   createChannel?: TabLockOptions['createChannel'];
   storage?: Pick<StorageManager, 'persist'> | null;
   /** ¿Este navegador ya guardó el libro en OPFS alguna vez? Por defecto, una marca en localStorage. */
-  opfsMarker?: OpfsMarker;
+  opfsMarker?: StorageMarker;
+  /** ¿Hubo aquí un libro con algún espacio? Por defecto, otra marca en localStorage. */
+  bookMarker?: StorageMarker;
+  /** ¿Hay en OPFS archivos con datos? Sirve cuando la marca se perdió. */
+  opfsHasFiles?: () => Promise<boolean>;
   /** Esperas entre reintentos de OPFS cuando el libro vive ahí. */
   retryDelaysMs?: readonly number[];
   /** Para escuchar visibilitychange/pagehide; null en pruebas. */
   lifecycle?: Pick<Window, 'addEventListener' | 'removeEventListener'> | null;
 }
 
-export interface OpfsMarker {
+export interface StorageMarker {
   get(): boolean;
   set(): void;
 }
 
-const OPFS_MARKER_KEY = 'cuadra.opfs';
 /** Al recargar deprisa, el worker de la página anterior tarda un momento en soltar los archivos de OPFS. */
 const OPFS_RETRY_DELAYS_MS = [150, 400, 1000, 2000] as const;
 
-const localMarker: OpfsMarker = {
+const localMarker = (key: string): StorageMarker => ({
   get() {
     try {
-      return globalThis.localStorage?.getItem(OPFS_MARKER_KEY) === '1';
+      return globalThis.localStorage?.getItem(key) === '1';
     } catch {
       return false;
     }
   },
   set() {
     try {
-      globalThis.localStorage?.setItem(OPFS_MARKER_KEY, '1');
+      globalThis.localStorage?.setItem(key, '1');
     } catch {
       // sin localStorage no hay marca: se comporta como la primera vez
     }
   },
-};
+});
+
+/** opfs-sahpool guarda sus archivos en `<carpeta>/.opaque`, cada uno con 4096 bytes de cabecera antes de los datos. */
+async function opfsHasFiles(): Promise<boolean> {
+  try {
+    const root = await navigator.storage.getDirectory();
+    const pool = await (await root.getDirectoryHandle(SAHPOOL_DIRECTORY)).getDirectoryHandle('.opaque');
+    for await (const file of (pool as unknown as { values(): AsyncIterable<FileSystemFileHandle> }).values()) {
+      if ((await file.getFile()).size > 4096) return true;
+    }
+  } catch {
+    // sin OPFS, o sin la carpeta: aquí no hay libro
+  }
+  return false;
+}
+
+/** ¿Ya hay algún espacio? Es lo que distingue un libro de una base recién creada. */
+async function hasSpaces(driver: SqlDriver): Promise<boolean> {
+  return (await driver.get('SELECT 1 AS n FROM workspaces LIMIT 1')) !== undefined;
+}
+
+/** Anota que aquí hay un libro, o dice si lo había y ya no está. */
+async function checkLost(driver: SqlDriver, schema: MigrateResult, marker: StorageMarker): Promise<boolean> {
+  if (await hasSpaces(driver)) marker.set();
+  return schema.from === 0 && marker.get() && !(await hasSpaces(driver));
+}
 
 type TauriModule = {
   openTauriDriver: () => Promise<SqlDriver>;
@@ -192,6 +226,7 @@ function withExtras(
 
 export async function openDatabase(options: OpenDatabaseOptions = {}, deps: OpenDatabaseDeps = {}): Promise<OpenedDatabase> {
   const openStore = deps.openByteStore ?? (() => openIdbStore());
+  const bookMarker = deps.bookMarker ?? localMarker('cuadra.libro');
 
   if ((deps.isTauri ?? detectTauri)()) {
     const driver = await loadTauriDriver();
@@ -202,6 +237,8 @@ export async function openDatabase(options: OpenDatabaseOptions = {}, deps: Open
       persistGranted: null,
       fallbackReason: null,
       restored: false,
+      otherBook: false,
+      lost: await checkLost(driver, schema, bookMarker),
       tabLock: false,
     };
     return withExtras(driver, storage, schema, async () => undefined, () => undefined);
@@ -214,9 +251,14 @@ export async function openDatabase(options: OpenDatabaseOptions = {}, deps: Open
     ...(deps.createChannel !== undefined ? { createChannel: deps.createChannel } : {}),
     ...(options.onBlocked ? { onBlocked: options.onBlocked } : {}),
     onReleaseRequested: async () => {
+      try {
+        if (driver) await driver.release();
+      } catch (err) {
+        if (err instanceof DataError && err.code === 'not_saved') return false;
+      }
       released = true;
-      if (driver) await driver.release();
       options.onReleaseRequested?.();
+      return true;
     },
   });
 
@@ -230,15 +272,16 @@ export async function openDatabase(options: OpenDatabaseOptions = {}, deps: Open
       });
       return next;
     };
-    const marker = deps.opfsMarker ?? localMarker;
-    const opfsHasBook = marker.get();
+    const marker = deps.opfsMarker ?? localMarker('cuadra.opfs');
+    const opfsHasBook = marker.get() || (await (deps.opfsHasFiles ?? opfsHasFiles)());
+    const expectBook = bookMarker.get();
     const delays = opfsHasBook ? [...(deps.retryDelaysMs ?? OPFS_RETRY_DELAYS_MS)] : [];
     let client = connect();
 
     let fallbackReason: string | null = null;
     for (;;) {
       try {
-        driver = await openWasmDriver(client, { mode: 'opfs' });
+        driver = await openWasmDriver(client, { mode: 'opfs', expectBook });
         marker.set();
         break;
       } catch (err) {
@@ -264,10 +307,10 @@ export async function openDatabase(options: OpenDatabaseOptions = {}, deps: Open
       throw new DataError('storage_unavailable', 'No se pudo abrir el libro guardado en este navegador', { opfs: fallbackReason });
     } else {
       try {
-        driver = await openWasmDriver(client, { mode: 'memory-idb' });
+        driver = await openWasmDriver(client, { mode: 'memory-idb', expectBook });
       } catch (fallbackErr) {
         client.terminate();
-        if (fallbackErr instanceof DomainError) throw fallbackErr;
+        if (fallbackErr instanceof DomainError || (fallbackErr instanceof DataError && fallbackErr.code === 'storage_unavailable')) throw fallbackErr;
         throw new DataError('storage_unavailable', 'No se pudo abrir la base de datos', {
           opfs: fallbackReason,
           memory: fallbackErr instanceof Error ? fallbackErr.message : String(fallbackErr),
@@ -286,16 +329,18 @@ export async function openDatabase(options: OpenDatabaseOptions = {}, deps: Open
 
     const lifecycle =
       deps.lifecycle === undefined ? (typeof window !== 'undefined' ? window : null) : deps.lifecycle;
-    const flushOnHide = (): void => {
-      if (typeof document === 'undefined' || document.visibilityState === 'hidden') void opened.flush().catch(() => undefined);
-    };
+    // La del worker: `withExtras` pone encima otra con el mismo nombre.
+    const flush = opened.flush.bind(opened);
     const flushNow = (): void => {
-      void opened.flush().catch(() => undefined);
+      void flush().catch(() => undefined);
     };
-    if (opened.mode === 'memory-idb' && lifecycle) {
-      lifecycle.addEventListener('visibilitychange', flushOnHide);
-      lifecycle.addEventListener('pagehide', flushNow);
-    }
+    const onHide = (): void => {
+      if (typeof document !== 'undefined' && document.visibilityState !== 'hidden') return;
+      flushNow();
+      void hasSpaces(opened).then((yes) => (yes ? bookMarker.set() : undefined), () => undefined);
+    };
+    lifecycle?.addEventListener('visibilitychange', onHide);
+    if (opened.mode === 'memory-idb') lifecycle?.addEventListener('pagehide', flushNow);
 
     const storage: StorageStatus = {
       kind: opened.info.kind,
@@ -303,15 +348,17 @@ export async function openDatabase(options: OpenDatabaseOptions = {}, deps: Open
       persistGranted,
       fallbackReason,
       restored: opened.restored,
+      otherBook: opened.otherBook,
+      lost: await checkLost(opened, schema, bookMarker),
       tabLock: lock.supported,
     };
     return withExtras(
       opened,
       storage,
       schema,
-      () => opened.flush(),
+      flush,
       () => {
-        lifecycle?.removeEventListener('visibilitychange', flushOnHide);
+        lifecycle?.removeEventListener('visibilitychange', onHide);
         lifecycle?.removeEventListener('pagehide', flushNow);
         lock.release();
       },

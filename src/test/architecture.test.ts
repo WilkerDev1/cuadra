@@ -46,7 +46,8 @@ export function classify(relPath: string): Node {
     // `app/record`, lo que comparten la ficha de una cosa y el formulario que la anota.
     if (second === 'registry' || second === 'settings' || second === 'record') return { layer: 'registry', path };
     if (second === 'data') return { layer: 'app-data', path };
-    if (second === 'state' || second === 'moments') return { layer: 'app-state', path };
+    // `app/paper` dibuja, imprime y guarda en PDF cualquier documento: lo comparten las features.
+    if (second === 'state' || second === 'moments' || second === 'paper') return { layer: 'app-state', path };
     return { layer: 'app-shell', path };
   }
   if (path === 'main') return { layer: 'app-shell', path };
@@ -270,6 +271,7 @@ describe('reglas de dependencia (ARCHITECTURE.md 1.3)', () => {
       expect(checkInternal(n('features/ledger/hooks.ts'), n('core/index.ts'))).toBeNull();
       expect(checkInternal(n('features/ledger/hooks.ts'), n('app/data/hooks.ts'))).toBeNull();
       expect(checkInternal(n('features/ledger/hooks.ts'), n('app/moments/index.ts'))).toBeNull();
+      expect(checkInternal(n('features/people/routes/Invoice.tsx'), n('app/paper/PaperView.tsx'))).toBeNull();
     });
     it('los momentos no conocen a quien los enseña', () => {
       expect(checkInternal(n('app/moments/MomentProvider.tsx'), n('features/import/index.ts'))).not.toBeNull();

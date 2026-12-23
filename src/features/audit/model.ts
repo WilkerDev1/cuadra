@@ -9,10 +9,11 @@ import { dayDiff } from '../../i18n/format';
 
 /** Grupos de acciones que ofrece el filtro (varias acciones del núcleo se juntan en un solo concepto). */
 export const ACTION_GROUPS = {
-  record: ['create', 'batch_create', 'import'],
-  edit: ['edit', 'merge', 'budget', 'reserve', 'attach', 'detach'],
+  record: ['create', 'batch_create', 'import', 'issue', 'post'],
+  edit: ['edit', 'merge', 'budget', 'reserve', 'attach', 'detach', 'settle', 'skip', 'pause', 'resume', 'end'],
   void: ['void', 'batch_void'],
   restore: ['restore', 'batch_restore'],
+  check: ['count', 'reconcile'],
   structure: ['config', 'archive', 'unarchive', 'template_apply'],
   system: ['demo_seed', 'backup_restore', 'workspace_import'],
 } as const satisfies Record<string, readonly AuditAction[]>;
@@ -20,7 +21,7 @@ export type ActionGroup = keyof typeof ACTION_GROUPS;
 export const ACTION_GROUP_KEYS = Object.keys(ACTION_GROUPS) as ActionGroup[];
 
 /** Tipos de elemento que escribe el núcleo en el historial. */
-export const ENTITY_TYPES = ['transaction', 'transfer', 'batch', 'account', 'field', 'option', 'view', 'workspace', 'settings'] as const;
+export const ENTITY_TYPES = ['transaction', 'transfer', 'batch', 'account', 'cash_count', 'statement', 'schedule', 'budget', 'goal', 'debt', 'invoice', 'field', 'option', 'view', 'workspace', 'settings'] as const;
 export type EntityKey = (typeof ENTITY_TYPES)[number];
 
 export interface AuditFilters {
@@ -156,9 +157,9 @@ export function dayHeading(day: IsoDate, today: IsoDate): string {
   return new Intl.DateTimeFormat('es-DO', { weekday: 'long', timeZone: 'UTC' }).format(new Date(Date.UTC(y, m - 1, d, 12)));
 }
 
-export type LinkKind = 'transaction' | 'transfer' | 'batch' | 'account';
+export type LinkKind = 'transaction' | 'transfer' | 'batch' | 'account' | 'count' | 'schedule' | 'goal' | 'debt' | 'invoice' | 'contact';
 
-/** A qué pantalla lleva la entrada (movimiento, lote o cuenta); `null` si no hay a dónde. */
+/** A qué pantalla lleva la entrada; `null` si no hay a dónde. */
 export function entryTarget(e: AuditEntry, wsId: Id): { to: string; kind: LinkKind } | null {
   switch (e.entityType) {
     case 'transaction':
@@ -175,6 +176,18 @@ export function entryTarget(e: AuditEntry, wsId: Id): { to: string; kind: LinkKi
     }
     case 'account':
       return e.entityId === null ? null : { to: hrefFor({ type: 'account', id: e.entityId }, wsId), kind: 'account' };
+    case 'schedule':
+      return e.entityId === null ? null : { to: hrefFor({ type: 'schedule', id: e.entityId }, wsId), kind: 'schedule' };
+    case 'goal':
+      return e.entityId === null ? null : { to: hrefFor({ type: 'goal', id: e.entityId }, wsId), kind: 'goal' };
+    case 'cash_count':
+      return e.entityId === null ? null : { to: hrefFor({ type: 'count', id: e.entityId }, wsId), kind: 'count' };
+    case 'debt':
+    case 'invoice':
+      return e.entityId === null ? null : { to: hrefFor({ type: e.entityType, id: e.entityId }, wsId), kind: e.entityType };
+    // Una persona es una opción de su lista: la distingue lo que dice la entrada.
+    case 'option':
+      return e.entityId === null || !e.message.startsWith('audit.contact.') ? null : { to: hrefFor({ type: 'contact', id: e.entityId }, wsId), kind: 'contact' };
     default:
       return null;
   }

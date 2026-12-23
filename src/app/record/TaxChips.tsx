@@ -29,7 +29,7 @@ export function offered(taxes: readonly Tax[], kind: 'income' | 'expense', date:
 export function TaxChips({ kind, date, amountMinor, taxIds, onChange, saved, help }: TaxChipsProps) {
   const t = useT('common');
   const money = useMoneyFormat();
-  const all = useCuadraQuery(queryDefs.taxes(useWorkspaceId())).data;
+  const all = useCuadraQuery(queryDefs.allTaxes(useWorkspaceId())).data;
   const lines = useMemo((): readonly TaxAmount[] | null => {
     if (saved !== undefined) return saved;
     if (all === undefined || amountMinor === null || taxIds.length === 0) return [];

@@ -59,6 +59,21 @@ describe('proyección', () => {
     expect(f.points[0]!.balanceMinor).toBe(99_000);
   });
 
+  it('un atraso en pausa sigue sin contar al cerrar su mes: ni en la proyección, ni en lo que queda, ni en el presupuesto del día', async () => {
+    const paused = await fixed({ amountMinor: 7_000, rule: { freq: 'month', startDate: '2026-05-01' } });
+    await fixed({ kind: 'income', amountMinor: 50_000, description: 'Sueldo', rule: { freq: 'month', startDate: '2026-06-30' } });
+    await h.cuadra.schedules.pause(paused);
+    const seen = async () => ({
+      balance: (await F().get(ws, { days: 30 })).points[0]!.balanceMinor,
+      left: (await h.cuadra.payday.get(ws)).leftMinor,
+      reasons: (await h.cuadra.schedules.agenda(ws, { from: '2026-06-15', to: '2026-06-20' })).map((i) => i.reason),
+    });
+    const before = await seen();
+    expect(before).toEqual({ balance: 100_000, left: 100_000, reasons: ['paused', 'paused'] });
+    await h.cuadra.closings.close(ws, { throughDate: '2026-05-31' });
+    expect(await seen()).toEqual(before);
+  });
+
   it('dice cuándo se pone en rojo y cuál es el peor día', async () => {
     await fixed({ amountMinor: 120_000, rule: { freq: 'month', startDate: '2026-06-28' } });
     await fixed({ kind: 'income', amountMinor: 200_000, amountIsEstimate: true, rule: { freq: 'month', startDate: '2026-06-30' } });
@@ -89,6 +104,16 @@ describe('proyección', () => {
     expect(f.points[0]!.balanceMinor).toBe(109_000);
     expect([at(f, '2026-07-01').outMinor, at(f, '2026-07-10').outMinor, f.endMinor]).toEqual([20_000, 30_000, 59_000]);
     expect((await F().get(ws, { days: 30, accountIds: [cash] })).endMinor).toBe(80_000);
+  });
+
+  it('un fijo en pausa no cubre la deuda que paga: sigue contando entera', async () => {
+    const debt = (await h.cuadra.debts.create({ workspaceId: ws, side: 'owe', name: 'Coop', dueDate: '2026-06-10', initial: { amountMinor: 5_000, date: '2026-05-01' } })).value.id;
+    const id = await fixed({ debtId: debt, amountMinor: 5_000, rule: { freq: 'month', startDate: '2026-06-05', endDate: '2026-06-30' } });
+    const items = async () => (await F().get(ws, { days: 30 })).items.map((i) => [i.source, i.amountMinor]);
+    expect(await items()).toEqual([['schedule', 5_000]]);
+    await h.cuadra.schedules.pause(id);
+    expect(await items()).toEqual([['debt', 5_000]]);
+    expect((await F().get(ws, { days: 30 })).endMinor).toBe(95_000);
   });
 
   it('un fijo con el monto máximo no revienta la proyección ni el resumen del mes', async () => {

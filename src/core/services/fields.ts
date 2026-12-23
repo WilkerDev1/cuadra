@@ -757,6 +757,7 @@ export function createFieldsService(deps: CoreDeps): FieldsService {
              AND transaction_id IN (SELECT id FROM transactions WHERE date > :closed)`,
           { target: targetId, source: sourceId, closed: closed ?? '' },
         );
+        const chained = await ctx.tx.all<{ id: string }>('SELECT id FROM field_options WHERE merged_into_id = ? ORDER BY id', [sourceId]);
         const linked = await mergeOptionLinks(ctx, { workspaceId, source, target, closed });
         // Lo que antes se fusionó en el origen apunta ahora al destino (sin cadenas).
         await ctx.tx.run('UPDATE field_options SET merged_into_id = ?, updated_at = ? WHERE merged_into_id = ?', [
@@ -789,6 +790,7 @@ export function createFieldsService(deps: CoreDeps): FieldsService {
             // Una línea por movimiento afectado: su historial muestra el cambio de valor.
             ...moved.map((m) => ({ entityId: m.transaction_id, path: fieldPath, old: sourceId, new: targetId })),
             ...linked,
+            ...chained.map((o) => ({ entityId: o.id, path: 'merged_into_id', old: sourceId, new: targetId })),
           ],
         });
         ctx.touch('field_options');

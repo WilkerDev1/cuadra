@@ -14,8 +14,8 @@ export interface BootInfo {
 
 export type BootState =
   | { status: 'loading' }
-  /** Otra pestaña tiene el libro. `takeOver` le pide que lo suelte («Usar aquí»). */
-  | { status: 'blocked'; takeOver: () => void }
+  /** Otra pestaña tiene el libro. `takeOver` le pide que lo suelte («Usar aquí»). `denied`: tiene cambios sin guardar y no lo soltó. */
+  | { status: 'blocked'; takeOver: () => void; denied: boolean }
   | { status: 'ready'; cuadra: Cuadra; info: BootInfo }
   /** Otra pestaña pidió el libro y esta ya lo cerró. `reopen` lo vuelve a pedir. */
   | { status: 'released'; reopen: () => void }
@@ -48,13 +48,14 @@ export async function boot(hooks: BootHooks): Promise<void> {
   hooks.onState({ status: 'loading' });
   try {
     const db = await open({
-      onBlocked: (takeOver) => {
-        if (hooks.takeOverImmediately === true) {
+      onBlocked: (takeOver, denied) => {
+        if (hooks.takeOverImmediately === true && !denied) {
           takeOver();
           return;
         }
         hooks.onState({
           status: 'blocked',
+          denied,
           takeOver: () => {
             hooks.onState({ status: 'loading' });
             takeOver();

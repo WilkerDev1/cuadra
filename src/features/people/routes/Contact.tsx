@@ -1,0 +1,216 @@
+// La ficha de una persona: lo que falta entre los dos, qué se hace con eso, su cuenta y sus datos.
+import { useParams } from 'react-router';
+import { BellRing, CalendarClock, Eye, EyeOff, FileText, HandCoins, Handshake, Share2, ShoppingBasket, UserRound, Wallet } from 'lucide-react';
+import { useCuadra } from '../../../app/data/CuadraProvider';
+import { EditableField } from '../../../app/data/EditableField';
+import { EntityHistory } from '../../../app/record/ChangeHistory';
+import { useCurrency, useMoneyFormat, useMoneyParse, useWorkspaceId, useWorkspaceSetting } from '../../../app/data/hooks';
+import { moneyText } from '../../../app/data/MoneyInput';
+import { queryDefs } from '../../../app/data/queryDefs';
+import { movementsHref } from '../../../app/data/txFilterUrl';
+import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
+import { useModule } from '../../../app/registry/hooks';
+import { hrefOf } from '../../../app/registry/links';
+import { useToday } from '../../../app/state/day';
+import { formatTaxId, guessTaxId, MAX_CREDIT_DAYS, nextOccurrence, type ContactDetail } from '../../../core';
+import { useT } from '../../../i18n';
+import { formatShortDate } from '../../../i18n/format';
+import { AmountText, Banner, Button, Detail, DetailData, DetailSection, List, ListItem, Progress, Skeleton, type DetailAction, type DetailRow, type MenuItem } from '../../../ui';
+import { AccountLines } from '../components/AccountLines';
+import { InvoiceList } from '../components/InvoiceList';
+import { MoveList } from '../components/MoveList';
+import { dueText, limitState, positionOf, remindedText } from '../logic/people';
+import { sideWord, usePlace, useRemind, useRetire } from '../use';
+import '../people.css';
+
+const LINES = 6;
+const INVOICES = 4;
+
+export function Component() {
+  const t = useT();
+  const ws = useWorkspaceId();
+  const { contactId = '' } = useParams();
+  const q = useCuadraQuery(queryDefs.contact(ws, contactId));
+  if (q.isError) return <Banner tone="info">{t('contacts.gone')}</Banner>;
+  return q.data === undefined ? <Skeleton rows={8} /> : <Person c={q.data} />;
+}
+
+function Person({ c }: { c: ContactDetail }) {
+  const t = useT();
+  const ws = useWorkspaceId();
+  const today = useToday();
+  const { go, open } = usePlace();
+  const money = useMoneyFormat();
+  const currency = useCurrency();
+  const invoicing = useModule('invoices');
+  const remind = useRemind();
+  const retire = useRetire();
+  const [reminded] = useWorkspaceSetting('contacts.reminded');
+  const position = positionOf(c);
+  const openDebts = c.debts.filter((d) => d.settledAt === null && (d.chargedMinor > 0 || d.paidMinor > 0));
+  const statement = useCuadraQuery({ ...queryDefs.contactStatement(ws, c.id), enabled: c.debts.length > 0 }).data;
+  const limit = limitState(c);
+  const both = c.owedMinor > 0 && c.oweMinor > 0;
+  const credit = c.owedCreditMinor > 0;
+
+  const collect: DetailAction = { id: 'collect', label: t(position?.side === 'owe' ? 'contacts.pay' : 'contacts.collect'), icon: Wallet, onSelect: () => go(`personas/cobrar?persona=${c.id}&lado=${position?.side ?? 'owed'}`) };
+  const charge: DetailAction = { id: 'charge', label: t('contacts.charge'), icon: HandCoins, onSelect: () => go(`personas/fiar?persona=${c.id}`) };
+  const bill: DetailAction = { id: 'invoice', label: t('contacts.invoice'), icon: FileText, onSelect: () => go(`facturas/nueva?persona=${c.id}`) };
+  const actions = position === null ? [charge, ...(invoicing ? [bill] : [])] : [collect, charge];
+  const more: MenuItem[] = [
+    ...(c.owedMinor > 0 ? [{ id: 'remind', label: t('contacts.remind'), icon: BellRing, onSelect: () => remind(c) }] : []),
+    ...(c.debts.length > 0 ? [{ id: 'share', label: t('contacts.share'), icon: Share2, onSelect: () => go(`personas/${c.id}/estado`) }] : []),
+    ...(invoicing && position !== null ? [bill] : []),
+    ...(both ? [{ id: 'pay', label: t('contacts.payWhatIOwe'), icon: Wallet, onSelect: () => go(`personas/cobrar?persona=${c.id}&lado=owe`) }] : []),
+    ...(openDebts.length === 1 && position !== null && openDebts[0]!.scheduleIds.length === 0 ? [{ id: 'plan', label: t('debts.plan'), icon: CalendarClock, onSelect: () => go(`deudas/${openDebts[0]!.id}/plazos`) }] : []),
+    { id: 'owe', label: t('contacts.owe.do.long'), icon: ShoppingBasket, onSelect: () => go(`personas/fiar?persona=${c.id}&lado=owe`) },
+    { id: 'retire', label: t(c.active ? 'contacts.retire' : 'contacts.bring'), icon: c.active ? EyeOff : Eye, onSelect: () => void retire(c) },
+  ];
+  const meta = [
+    position === null ? null : dueText(c.nextDueDate, today, t),
+    c.owedMinor > 0 ? remindedText(reminded?.[c.id], today, t) : null,
+    both ? t('contacts.also', { amount: money(c.oweMinor) }) : null,
+    credit ? t('contacts.credit', { amount: money(c.owedCreditMinor) }) : null,
+    c.active ? null : t('contacts.retired'),
+  ].filter((x) => x !== null);
+
+  return (
+    <Detail
+      badge={<UserRound aria-hidden="true" className="ppl-badge" />}
+      kind={position === null ? t('contacts.clear') : sideWord(position.side)}
+      title={<EditName c={c} />}
+      {...(position === null ? {} : { amount: <AmountText minor={position.minor} currency={currency} size="l" neutral animate /> })}
+      {...(meta.length === 0 ? {} : { meta: meta.join(' · ') })}
+      actions={actions}
+      more={more}
+      {...(limit === null || c.owedMinor === 0
+        ? {}
+        : { media: <div className="ppl-limit" data-over={limit.over || undefined}><Progress label={t(limit.over ? 'contacts.limit.over' : 'contacts.limit')} value={c.owedMinor / Math.max(limit.limitMinor, 1)} detail={t('contacts.limit.used', { amount: money(c.owedMinor), limit: money(limit.limitMinor) })} /></div> })}
+    >
+      {statement === undefined || statement.lines.length === 0 ? null : (
+        <DetailSection title={t('contacts.account')} action={<Button size="sm" variant="ghost" icon={Share2} onClick={() => go(`personas/${c.id}/estado`)}>{t('contacts.share.short')}</Button>}>
+          <AccountLines lines={statement.lines.slice(-LINES).toReversed()} currency={currency} label={t('contacts.account')} />
+          {statement.lines.length <= LINES && statement.from === null ? null : (
+            <Button variant="ghost" onClick={() => go(`personas/${c.id}/estado`)}>{t('contacts.account.all')}</Button>
+          )}
+        </DetailSection>
+      )}
+      {/* Con una sola, su cuenta es la de arriba: repetirla no dice nada. */}
+      {openDebts.length < 2 ? null : (
+        <DetailSection title={t('debts.title')}>
+          <List label={t('debts.title')}>
+            {openDebts.map((d) => (
+              <ListItem key={d.id} wrap icon={Handshake} title={d.name} meta={[sideWord(d.side), dueText(d.dueDate, today, t)].filter((x) => x !== null).join(' · ')} trailing={<AmountText minor={Math.max(d.balanceMinor, 0)} currency={currency} neutral />} chevron {...open(`deudas/${d.id}`)} />
+            ))}
+          </List>
+        </DetailSection>
+      )}
+      {c.invoices.count === 0 ? null : (
+        <DetailSection title={t('invoices.title')} {...(c.invoices.count > INVOICES ? { action: <Button size="sm" variant="ghost" onClick={() => go(`facturas?persona=${c.id}`)}>{t('contacts.seeAll', { n: c.invoices.count })}</Button> } : {})}>
+          <InvoiceList items={c.invoices.items.slice(0, INVOICES)} currency={currency} label={t('invoices.title')} withPerson={false} />
+        </DetailSection>
+      )}
+      <Facts c={c} />
+      {c.movements.latest.length === 0 ? null : (
+        <DetailSection
+          title={t('contacts.moves')}
+          {...(c.movementCount > c.movements.latest.length ? { action: <a className="ui-btn ui-btn--ghost ui-btn--sm" href={hrefOf(movementsHref(ws, { ...c.movements.filter, period: { preset: 'all' } }))}>{t('contacts.seeAll', { n: c.movementCount })}</a> } : {})}
+        >
+          <MoveList rows={c.movements.latest} currency={currency} label={t('contacts.moves')} />
+        </DetailSection>
+      )}
+      {c.schedules.length === 0 ? null : (
+        <DetailSection title={t('contacts.schedules')}>
+          <List label={t('contacts.schedules')}>
+            {c.schedules.map((s) => {
+              const next = nextOccurrence(s.rule, today)?.date;
+              return <ListItem key={s.id} title={s.description} {...(next === undefined ? {} : { meta: t('contacts.next', { date: formatShortDate(next, today) }) })} trailing={<AmountText minor={s.amountMinor} currency={currency} neutral />} />;
+            })}
+          </List>
+        </DetailSection>
+      )}
+      <EntityHistory entityType="option" id={c.id} />
+    </Detail>
+  );
+}
+
+function EditName({ c }: { c: ContactDetail }) {
+  const t = useT();
+  const cuadra = useCuadra();
+  return <EditableField label={t('contacts.name')} value={c.name} validate={(v) => (v === '' ? t('contacts.name.missing') : null)} onSave={(name) => cuadra.contacts.update(c.id, { name })} />;
+}
+
+/** Los datos, cada uno se cambia donde está. */
+function Facts({ c }: { c: ContactDetail }) {
+  const t = useT();
+  const cuadra = useCuadra();
+  const money = useMoneyFormat();
+  const parse = useMoneyParse();
+  const { minorDigits } = useCurrency();
+  const save = (patch: Parameters<typeof cuadra.contacts.update>[1], opts?: Parameters<typeof cuadra.contacts.update>[2]) => cuadra.contacts.update(c.id, patch, opts);
+  const taxId = c.taxId === null ? '' : formatTaxId(c.taxId);
+  const text = (id: 'phone' | 'email' | 'address' | 'legalName'): DetailRow => ({
+    id, label: t(`contacts.${id}`), value: <EditableField label={t(`contacts.${id}`)} value={c[id]} placeholder={t(`contacts.${id}.add`)} onSave={(v) => save({ [id]: v })} />,
+  });
+  const rows: DetailRow[] = [
+    text('phone'),
+    {
+      id: 'taxId',
+      label: c.taxId === null || c.taxId.kind === 'other' ? t('contacts.taxId') : t(`contacts.taxId.${c.taxId.kind}`),
+      value: (
+        <EditableField
+          label={t('contacts.taxId')}
+          value={taxId}
+          placeholder={t('contacts.taxId.add')}
+          validate={(v) => {
+            if (v === '') return null;
+            const guess = guessTaxId(v);
+            if (guess === null) return t('contacts.taxId.length');
+            // Hay documentos reales con el último dígito mal: se avisa una vez y, si se insiste, se guarda.
+            if (guess.problem === null || refused.has(v)) return null;
+            refused.add(v);
+            return t('contacts.taxId.digit');
+          }}
+          onSave={(v) => save({ taxId: v === '' ? null : v }, { acceptTaxId: true })}
+        />
+      ),
+    },
+    {
+      id: 'creditDays', label: t('contacts.creditDays'),
+      value: (
+        <EditableField
+          label={t('contacts.creditDays')} type="decimal" value={c.creditDays === null ? '' : String(c.creditDays)}
+          {...(c.creditDays === null ? {} : { display: t('contacts.days', { n: c.creditDays }) })}
+          placeholder={t('contacts.creditDays.add')}
+          say={(v) => t('contacts.days', { n: Number(v) })}
+          validate={(v) => (v === '' || (/^\d{1,4}$/.test(v) && Number(v) <= MAX_CREDIT_DAYS) ? null : t('contacts.creditDays.bad'))}
+          onSave={(v) => save({ creditDays: v === '' ? null : Number(v) })}
+        />
+      ),
+    },
+    {
+      id: 'limit', label: t('contacts.limit'),
+      value: (
+        <EditableField
+          label={t('contacts.limit')} type="decimal" value={moneyText(c.creditLimitMinor, minorDigits)}
+          {...(c.creditLimitMinor === null ? {} : { display: money(c.creditLimitMinor) })}
+          placeholder={t('contacts.limit.add')}
+          say={(v) => { const m = parse(v); return m.ok ? money(m.value) : v; }}
+          validate={(v) => { const m = parse(v); return v === '' || (m.ok && m.value >= 0) ? null : t('contacts.amount.missing'); }}
+          onSave={(v) => { const m = parse(v); return save({ creditLimitMinor: v !== '' && m.ok ? m.value : null }); }}
+        />
+      ),
+    },
+    text('legalName'),
+    text('email'),
+    text('address'),
+    { id: 'notes', label: t('contacts.notes'), value: <EditableField label={t('contacts.notes')} type="multiline" value={c.notes} placeholder={t('contacts.notes.add')} onSave={(notes) => save({ notes })} /> },
+  ];
+  return (
+    <DetailSection title={t('contacts.facts')}>
+      <DetailData rows={rows} label={t('contacts.facts')} />
+    </DetailSection>
+  );
+}
+/** Los documentos con el dígito mal que ya se avisaron en esta visita. */
+const refused = new Set<string>();

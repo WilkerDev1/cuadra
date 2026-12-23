@@ -267,7 +267,7 @@
   block-size: 100%;
   background: var(--ink-2);
 }
-@container bk (width < 30rem) {
+@container ajpage (width < 30rem) {
   .bk-facts {
     grid-template-columns: minmax(0, 1fr);
     gap: var(--s-1);

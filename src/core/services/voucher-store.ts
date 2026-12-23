@@ -12,6 +12,7 @@ import type { SqlExecutor } from '../ports';
 import { insertSql, recordValues, type VoucherLinkRecord, type VoucherRecord } from '../sql/rows';
 import type { Direction, FieldValue, FieldValues, Id, IsoDate, Minor, Transaction, Voucher, VoucherExtra } from '../types';
 import type { UowCtx } from '../uow';
+import { advanceSequences } from './fiscal-sequences';
 import type { WorkspaceContext } from './validation';
 
 export type VoucherTarget = { transactionId: Id } | { debtEntryId: Id } | { invoiceId: Id };
@@ -35,9 +36,11 @@ export interface VoucherDetails {
   vatToCostMinor?: Minor;
   /** Solo cambia lo que se dé; `undefined` en una clave la quita. */
   extra?: { [K in keyof VoucherExtra]?: VoucherExtra[K] | undefined };
+  /** De dónde salió: lo escribió alguien, el QR o el XML. */
+  source?: 'typed' | 'qr' | 'xml';
 }
 
-export interface NewVoucher extends VoucherDetails {
+export interface NewVoucher extends Omit<VoucherDetails, 'source'> {
   side: 'received' | 'issued';
   /** Ya normalizado. null: la persona dijo que no tiene. */
   number: string | null;
@@ -67,7 +70,7 @@ const linkRecord = (ctx: Uow, voucherId: Id, target: VoucherTarget, at: string):
   created_at: at,
 });
 
-export function voucherRecord(ctx: Uow, workspaceId: Id, v: NewVoucher, at: string): VoucherRecord {
+export function voucherRecord(ctx: Uow, workspaceId: Id, v: Omit<NewVoucher, 'target'>, at: string): VoucherRecord {
   return {
     id: ctx.ids.next(),
     workspace_id: workspaceId,
@@ -129,6 +132,7 @@ export async function insertVouchers(ctx: Uow, workspaceId: Id, items: readonly 
   if (records.length > 0) await ctx.tx.runMany(insertSql('vouchers'), records.map((r) => recordValues('vouchers', r)));
   await ctx.tx.runMany(insertSql('voucher_links'), links.map((r) => recordValues('voucher_links', r)));
   ctx.touch('vouchers', 'voucher_links');
+  await advanceSequences(ctx, workspaceId, records);
   return ids;
 }
 
@@ -244,6 +248,7 @@ export async function syncVouchers(ctx: Uow, ws: WorkspaceContext, befores: read
     const reportMonth = follows && v.reportMonth === before.date.slice(0, 7) ? after.date.slice(0, 7) : v.reportMonth;
     if (number === v.number && docDate === v.docDate && reportMonth === v.reportMonth) return;
     await ctx.tx.run('UPDATE vouchers SET number = ?, doc_date = ?, report_month = ?, updated_at = ? WHERE id = ?', [number, docDate, reportMonth, now, v.id]);
+    if (number !== v.number) await advanceSequences(ctx, after.workspaceId, [{ side: v.side, number }]);
     ctx.touch('vouchers');
   };
 

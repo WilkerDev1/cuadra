@@ -1,11 +1,10 @@
 // Hooks propios de la captura: modo de teclado, fecha de hoy, avisos suaves, sugerencias y categorías frecuentes.
 // Todo el acceso a datos va por `useCuadraQuery` / hooks de app/data sobre los servicios del núcleo.
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useCuadra } from '../../app/data/CuadraProvider';
 import { queryDefs, TX_TABLES } from '../../app/data/queryDefs';
 import { useCuadraQuery } from '../../app/data/useCuadraQuery';
-import { useSetting, useWorkspace, useWorkspaceId } from '../../app/data/hooks';
-import { useBreakpoint } from '../../app/state/breakpoint';
+import { useWorkspace, useWorkspaceId } from '../../app/data/hooks';
 import { useToday } from '../../app/state/day';
 import { parseQuickText, type Currency, type DescriptionSuggestion, type FillContext, type Id, type Minor, type TransferDraft, type TxDraft, type TxKind, type Warning } from '../../core';
 import { getLocale } from '../../i18n/format';
@@ -16,24 +15,7 @@ export { useToday };
 
 // ── Entorno ───────────────────────────────────────────────────────────────────────────
 
-const COARSE = '(pointer: coarse)';
-function subscribeCoarse(cb: () => void) {
-  if (typeof matchMedia === 'undefined') return () => undefined;
-  const mq = matchMedia(COARSE);
-  mq.addEventListener('change', cb);
-  return () => mq.removeEventListener('change', cb);
-}
-const isCoarse = () => (typeof matchMedia === 'undefined' ? false : matchMedia(COARSE).matches);
-
-/** Teclado propio en pantalla: en móvil (compacta) y con puntero táctil (tableta). En escritorio, campo de texto. */
-export function useKeypadMode(): boolean {
-  const breakpoint = useBreakpoint();
-  const coarse = useSyncExternalStore(subscribeCoarse, isCoarse, () => false);
-  // Ajustes › «Usar el teclado del sistema para montos»: formulario con campo de monto normal en cualquier ancho.
-  const [systemKeyboard] = useSetting('capture.systemKeyboard');
-  if (systemKeyboard === true) return false;
-  return breakpoint === 'compact' || coarse;
-}
+export { useKeypadMode } from '../../app/state/keypadMode';
 
 /**
  * El valor tras `ms` sin cambios. Compara por contenido (JSON), no por identidad: los borradores se rearman en cada

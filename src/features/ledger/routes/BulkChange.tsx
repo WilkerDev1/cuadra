@@ -184,7 +184,7 @@ function NewAccount({ draft, onDraft, error }: EditorProps) {
 function NewTaxes({ draft, onDraft, error }: EditorProps) {
   const t = useT();
   const ws = useWorkspaceId();
-  const taxes = (useCuadraQuery(queryDefs.taxes(ws)).data ?? []).filter((x) => x.active);
+  const taxes = useCuadraQuery(queryDefs.taxes(ws)).data ?? [];
   const chosen = draft !== null && 'move' in draft.call && draft.call.move.op === 'taxes' ? draft.call.move.taxIds : null;
   const put = (ids: readonly Id[]) =>
     onDraft(ids.length === 0 ? move({ op: 'taxes', taxIds: [] }, 'ledger.bulk.done.noTaxes') : move({ op: 'taxes', taxIds: ids }, 'ledger.bulk.done.taxes', { value: taxes.filter((x) => ids.includes(x.id)).map((x) => x.name).join(', ') }));
