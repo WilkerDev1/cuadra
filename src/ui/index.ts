@@ -4,7 +4,7 @@ import './styles.css';
 
 // Utilidades
 export { cx, cssColor, tintOf, supports, closeTopLayer, prefersReducedMotion, useLongPress } from './lib';
-export { haptic, setHapticEngine } from './haptics';
+export { canVibrate, haptic, setHapticEngine } from './haptics';
 export type { HapticKind } from './haptics';
 export { holdStill, isSkippedTransition, morphFrom, morphTo, setNavDirection, startMorph, withTransition } from './motion';
 
@@ -21,16 +21,23 @@ export { PageHeader, Stack, Card, Banner, EmptyState, Skeleton } from './primiti
 export type { PageHeaderProps, StackProps, CardProps, BannerProps, EmptyStateProps, SkeletonProps } from './primitives/Layout';
 export { List, ListItem, ListGroup, ListRow, LedgerList, LedgerDay } from './primitives/List';
 export type { ListProps, ListItemProps, ListGroupProps, RowAction } from './primitives/List';
+export { RowMark } from './primitives/RowMark';
+export type { RowMarkProps, RowMarkState } from './primitives/RowMark';
 export { Table } from './primitives/Table';
 export type { TableProps, TableColumn } from './primitives/Table';
 
 // Elegir y escribir
 export { Chip, ButtonGroup, Segmented, Switch, Checkbox, Radio } from './primitives/Choice';
 export type { ChipProps, ButtonGroupProps, GroupOption, GroupOption as SegmentedOption, SwitchProps, CheckboxProps, RadioProps } from './primitives/Choice';
+export { Field, Input, Textarea, Select, DateField, useFieldControl } from './primitives/Form';
+export { Combobox } from './primitives/Combobox';
+export { EditableValue } from './primitives/EditableValue';
+export type { EditableValueProps } from './primitives/EditableValue';
+export { normalizeForSearch } from './primitives/text';
+export type { ComboboxProps, ComboOption } from './primitives/Combobox';
+export type { FieldProps, InputProps, TextareaProps, SelectProps, SelectOption, DateFieldProps } from './primitives/Form';
 export { ChoiceTiles } from './primitives/ChoiceTiles';
 export type { ChoiceTilesProps, TileOption } from './primitives/ChoiceTiles';
-export { Field, Input, Textarea, Select, Combobox, DateField, useFieldControl } from './primitives/Form';
-export type { FieldProps, InputProps, TextareaProps, SelectProps, SelectOption, ComboboxProps, DateFieldProps } from './primitives/Form';
 
 // Encima de la pantalla
 export { Sheet, SheetSave, Dialog, InfoTip, Menu } from './primitives/Overlay';
@@ -43,10 +50,15 @@ export type { LoadingIndicatorProps, ProgressProps } from './primitives/Progress
 // Dominio
 export { AmountText, DEFAULT_CURRENCY } from './domain/AmountText';
 export type { AmountTextProps, AmountSize } from './domain/AmountText';
+export { maskedAmount, useAmountsHidden, useAmountString } from './domain/hidden';
 export { HeroAmount, InOut } from './domain/HeroAmount';
 export type { HeroAmountProps, InOutProps } from './domain/HeroAmount';
 export { MovementRow } from './domain/MovementRow';
 export type { MovementRowProps } from './domain/MovementRow';
+export { SelectionBar } from './domain/SelectionBar';
+export type { SelectionAction, SelectionBarProps } from './domain/SelectionBar';
+export { Detail, DetailData, DetailHistory, DetailSection } from './domain/Detail';
+export type { DetailAction, DetailProps, DetailRow } from './domain/Detail';
 export { MoneyNotes } from './domain/MoneyNotes';
 export type { MoneyNotesProps } from './domain/MoneyNotes';
 export { BootScreen } from './domain/BootScreen';

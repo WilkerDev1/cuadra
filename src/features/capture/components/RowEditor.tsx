@@ -116,6 +116,7 @@ export function RowEditor({ row, index, result, columns, ctx, defaultDate, onCel
           fields={fields}
           values={values}
           today={ctx.today}
+          kind={kind === 'income' || kind === 'expense' ? kind : null}
           onChange={(id, v) => {
             const field = all.find((f) => f.id === id);
             setField(id, v === undefined || field === undefined ? '' : cellText(field, v, tGlobal('ui.yes'), tGlobal('ui.no')));

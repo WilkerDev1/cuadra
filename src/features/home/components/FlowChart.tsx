@@ -9,7 +9,7 @@ import { Link } from 'react-router';
 import type { Currency } from '../../../core';
 import { useMoneyFormat } from '../../../app/data/hooks';
 import { useT } from '../../../i18n';
-import { AmountText, amountParts, cx } from '../../../ui';
+import { AmountText, cx, useAmountString } from '../../../ui';
 import { getLocale } from '../../../i18n/format';
 import { bucketDays, dayTicks, isWeekend, monthStarts, type Bucket, type BucketRange, type PeriodChart } from '../logic/buckets';
 import { flowGeometry, slotIndex, stepIndex } from '../logic/chart';
@@ -34,6 +34,7 @@ export interface FlowChartProps {
 export function FlowChart({ chart, periodLabel, currency, hrefFor, onOpen }: FlowChartProps) {
   const t = useT();
   const fmt = useMoneyFormat();
+  const amountString = useAmountString();
   const settled = useSettled();
   const pid = `hf${useId().replace(/[^a-zA-Z0-9]/g, '')}`;
   const [wrapRef, width] = useWidth<HTMLDivElement>(720);
@@ -56,7 +57,7 @@ export function FlowChart({ chart, periodLabel, currency, hrefFor, onOpen }: Flo
   const lastActive = buckets.reduce((last, b, i) => (reachable(b) ? i : last), -1);
   const shown = sel === null ? null : Math.min(sel, lastActive);
   const bucket = shown === null ? undefined : buckets[shown];
-  const money = (m: number, kind?: 'income' | 'expense') => amountParts(m, { locale: getLocale(), currency, kind }).text;
+  const money = (m: number, kind?: 'income' | 'expense') => amountString(m, { locale: getLocale(), currency, kind });
   const announce =
     bucket === undefined
       ? ''

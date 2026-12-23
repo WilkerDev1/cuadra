@@ -9,7 +9,7 @@ import { useGo } from '../../../app/registry/navigation';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
 import { atLeast, useBreakpoint } from '../../../app/state/breakpoint';
 import { useT } from '../../../i18n';
-import { getLocale } from '../../../i18n/format';
+import { formatDayMonth } from '../../../i18n/format';
 import {
   ACCOUNT_ICON,
   AmountText,
@@ -171,13 +171,6 @@ function useTrends(): Trends {
   }, [dash.data, summary.data]);
 }
 
-function shortDate(iso: string): string {
-  return new Intl.DateTimeFormat(getLocale(), { day: 'numeric', month: 'short', timeZone: 'UTC' })
-    .format(new Date(`${iso}T12:00:00Z`))
-    .replace(/\./g, '')
-    .replace(/ de /g, ' ');
-}
-
 function trendLabel(t: ReturnType<typeof useT>, values: readonly number[]): string {
   const first = values[0];
   const last = values.at(-1);
@@ -235,7 +228,7 @@ function AccountsList({ accounts, archived, currency, trends, actionsFor, onNew 
                       ) : a.lastMovementDate === null ? (
                         t('accounts.meta.noMovements')
                       ) : (
-                        t('accounts.meta.last', { date: shortDate(a.lastMovementDate) })
+                        t('accounts.meta.last', { date: formatDayMonth(a.lastMovementDate) })
                       )
                     }
                     trailing={

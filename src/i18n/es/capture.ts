@@ -44,10 +44,8 @@ export default {
   'capture.keys.saveAnother': 'Ctrl+Enter guarda · Ctrl+Mayús+Enter guarda y abre otro.',
   'capture.undoReason': 'Deshecho',
 
-  'capture.fields.createHint': 'Escribe el nombre de la opción nueva en el campo.',
-  'capture.fields.similarTitle': '¿Querías decir…?',
-  'capture.fields.useExisting': 'Usar «{name}»',
-  'capture.fields.createAnyway': 'Crear «{name}»',
+  'capture.fields.required': 'Falta: {list}.',
+  'capture.fields.missing': 'Este espacio lo pide.',
 
   'capture.warn.duplicate': 'Se parece al n.º {seq}. ¿Está repetido?',
   'capture.warn.negative': '{account} quedará en {amount}.',
@@ -74,7 +72,6 @@ export default {
   'capture.toast.saved': 'Anotado · {amount} en {account}',
   'capture.toast.updated': 'Cambios guardados',
   'capture.toast.transferred': 'Transferido · {amount} de {from} a {to}',
-  'capture.toast.optionCreated': 'Opción «{name}» creada',
   'capture.toast.batch': '{n, plural, one {Lote guardado · # movimiento} other {Lote guardado · # movimientos}} · {amount}',
   'capture.toast.batchVoided': '{n, plural, one {Lote anulado · # movimiento} other {Lote anulado · # movimientos}}',
   'capture.toast.batchRestored': '{n, plural, one {Lote restaurado · # movimiento} other {Lote restaurado · # movimientos}}',
@@ -119,6 +116,7 @@ export default {
   'capture.grid.issue.option': 'No existe esa opción en la lista.',
   'capture.grid.issue.number': 'No es un número.',
   'capture.grid.issue.bool': 'Escribe sí o no.',
+  'capture.grid.issue.required': 'Este espacio pide este dato.',
   'capture.grid.issue.kind': 'Falta el tipo.',
   'capture.grid.issue.account': 'No existe esa cuenta.',
   'capture.grid.issue.to': 'Falta la cuenta de destino.',

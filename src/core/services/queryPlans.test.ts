@@ -232,6 +232,34 @@ describe('planes de consulta y viajes al motor', () => {
     expect(planOf(voided.plans, 'schedule_occurrences')).not.toMatch(/SCAN (e|o|si|s|g|d)\b/);
   });
 
+  it('facturas y contactos: el listado cuesta dos lecturas, haya los que haya, y nada recorre el libro', async () => {
+    const field = (await cuadra.fields.create({ workspaceId: ws, label: 'Contacto', type: 'list', role: 'contact', options: [{ label: 'Ana' }, { label: 'Luis' }] })).value;
+    const issue = async (n: number) => {
+      const lines = [{ description: 'Trabajo', unitPriceMinor: 1_000 + n }];
+      const { id } = (await cuadra.invoices.create({ workspaceId: ws, contactId: field.options[n % 2]!.id, issueDate: '2026-06-01', dueDate: '2026-06-12', lines })).value;
+      return (await cuadra.invoices.issue(id)).value.id;
+    };
+    for (let i = 0; i < 12; i += 1) await issue(i);
+    const list = await watch(() => cuadra.invoices.list(ws));
+    const aging = await watch(() => cuadra.invoices.aging(ws));
+    const { id } = (await cuadra.invoices.duplicate((await cuadra.invoices.list(ws)).items[0]!.id)).value;
+    const issued = await watch(() => cuadra.invoices.issue(id));
+    const collected = await watch(() => cuadra.invoices.collect(id, { accountId: cash }));
+    const detail = await watch(() => cuadra.invoices.get(id));
+    const people = await watch(() => cuadra.contacts.list(ws));
+    const person = await watch(() => cuadra.contacts.get(field.options[0]!.id));
+    const statement = await watch(() => cuadra.contacts.statement(field.options[0]!.id));
+    expect(list.trips).toBeLessThanOrEqual(4); // BEGIN, documentos, sus deudas, COMMIT
+    expect(aging.trips).toBeLessThanOrEqual(3);
+    expect(detail.trips).toBeLessThanOrEqual(7);
+    expect(people.trips).toBeLessThanOrEqual(4);
+    expect(person.trips).toBeLessThanOrEqual(14);
+    expect(statement.trips).toBeLessThanOrEqual(8);
+    expect(issued.trips).toBeLessThanOrEqual(28);
+    expect(collected.trips).toBeLessThanOrEqual(34);
+    for (const p of [...list.plans, ...aging.plans, ...detail.plans, ...issued.plans, ...collected.plans, ...people.plans, ...person.plans, ...statement.plans]) expect(p.plan, p.sql).not.toMatch(FULL_SCAN);
+  });
+
   it('lo relacionado con un movimiento son dos lecturas, por índice', async () => {
     const { id } = (await cuadra.transactions.create({ accountId: cash, kind: 'expense', amountMinor: 70, date: '2026-06-11', description: 'Leche' })).value;
     const { trips: n, plans } = await watch(() => cuadra.relations.of({ type: 'movement', id }));
@@ -239,6 +267,14 @@ describe('planes de consulta y viajes al motor', () => {
     for (const p of plans) {
       expect(p.plan, p.sql).not.toMatch(FULL_SCAN);
       expect(p.plan, p.sql).not.toMatch(/SCAN (transactions|t|s|o|i|p|d|b|c)( |$)(?!.*USING)/);
+    }
+  });
+
+  it('los archivos de un movimiento salen del índice, también con los quitados', async () => {
+    const { id } = (await cuadra.transactions.create({ accountId: cash, kind: 'expense', amountMinor: 70, date: '2026-06-11', description: 'Hielo' })).value;
+    for (const read of [() => cuadra.attachments.list(id), () => cuadra.attachments.list(id, { includeRemoved: true }), () => cuadra.attachments.counts([id])]) {
+      const { plans } = await watch(read);
+      expect(planOf(plans, 'attachments a')).toMatch(/SEARCH a USING INDEX attachments_tx \(transaction_id=\?\)/);
     }
   });
 });

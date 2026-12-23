@@ -6,6 +6,7 @@ import { getLocale } from '../../i18n/format';
 import { cx, prefersReducedMotion } from '../lib';
 import { isStill } from '../motion';
 import { amountParts, rollBetween, type AmountNotation, type Roll } from './amountLogic';
+import { MASK, useAmountsHidden } from './hidden';
 import { spokenMoney } from './spoken';
 
 export const DEFAULT_CURRENCY: Currency = { code: 'DOP', minorDigits: 2, symbol: 'RD$' };
@@ -115,8 +116,11 @@ export function AmountText({
   const t = useT();
   const loc = locale ?? getLocale();
   const mode: AmountNotation = notation === 'columns' ? 'plain' : notation;
-  const parts = amountParts(minor, { locale: loc, currency, kind, notation: mode, symbol });
-  const change = useChange(parts.integer + parts.fraction, animate);
+  const hidden = useAmountsHidden();
+  const real = amountParts(minor, { locale: loc, currency, kind, notation: mode, symbol });
+  // Tapado no deja pistas: ni signo, ni color, ni cuántas cifras tiene.
+  const parts = hidden ? { ...real, sign: '', integer: MASK, decimal: '', fraction: '', parens: false, chars: MASK.length } : real;
+  const change = useChange(parts.integer + parts.fraction, animate && !hidden);
   const roll = change === 'fade' ? null : change;
   const integer = roll === null ? parts.integer : rolling(parts.integer, roll, parts.fraction.length);
   const fraction = roll === null ? parts.fraction : rolling(parts.fraction, roll);
@@ -132,7 +136,7 @@ export function AmountText({
     };
   }, [highlight]);
 
-  const tone = neutral
+  const tone = neutral || hidden
     ? 'neutral'
     : kind === 'income'
       ? 'in'
@@ -147,8 +151,9 @@ export function AmountText({
               : 'neutral';
 
   const spoken = spokenMoney(kind === undefined ? minor : Math.abs(minor), currency);
-  const aria =
-    label ??
+  const aria = hidden
+    ? t('ui.amountHidden')
+    : label ??
     (() => {
       const base = kind === undefined ? spoken : t(`ui.spoken.${kind}`, { amount: spoken });
       return voided ? t('ui.spoken.voided', { amount: base }) : base;
@@ -173,7 +178,7 @@ export function AmountText({
       data-amount=""
     >
       <span className="ui-amount__figure" aria-hidden="true" key={highlightKey} data-fresh={change === 'fade' || undefined}>
-        {kind === 'transfer' && notation === 'sign' ? <ArrowLeftRight className="ui-amount__glyph" /> : null}
+        {kind === 'transfer' && notation === 'sign' && !hidden ? <ArrowLeftRight className="ui-amount__glyph" /> : null}
         {parts.parens ? <span className="ui-amount__paren">(</span> : null}
         {parts.sign === '' ? null : <span className="ui-amount__sign">{parts.sign}</span>}
         {parts.symbol === '' ? null : <span className="ui-amount__symbol">{parts.symbol}</span>}

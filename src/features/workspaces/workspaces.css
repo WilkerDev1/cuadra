@@ -194,57 +194,6 @@ a.wsp-lomo:active {
 }
 
 /* ---------- Diálogos ---------- */
-.wsp-edit,
-.wsp-purge {
-  display: grid;
-  gap: var(--s-4);
-}
-.wsp-tints__legend {
-  margin-block-end: var(--s-2);
-  font-size: var(--t-small);
-  font-weight: var(--w-medium);
-}
-.wsp-tints__row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--s-2);
-}
-.wsp-tint {
-  position: relative;
-  display: inline-grid;
-  cursor: pointer;
-}
-.wsp-tint__chip {
-  display: grid;
-  place-items: center;
-  inline-size: var(--target);
-  block-size: var(--target);
-  border-radius: var(--r-1);
-  background: var(--swatch);
-  color: var(--bg);
-  transition: transform var(--motion-spatial-fast);
-}
-.wsp-tint__chip svg {
-  inline-size: var(--icon-row);
-  block-size: var(--icon-row);
-  stroke-width: 3;
-  opacity: 0;
-}
-.wsp-tint:active .wsp-tint__chip {
-  transform: scale(var(--press-scale));
-}
-.wsp-tint:has(input:checked) .wsp-tint__chip {
-  outline: var(--bw-2) solid var(--ink);
-  outline-offset: 2px;
-}
-.wsp-tint:has(input:checked) .wsp-tint__chip svg {
-  opacity: 1;
-}
-.wsp-tint:has(input:focus-visible) .wsp-tint__chip {
-  outline: var(--bw-2) solid var(--focus-ring);
-  outline-offset: 2px;
-  box-shadow: 0 0 0 5px var(--focus-halo);
-}
 
 @container wsp (min-width: 36rem) {
   .wsp {

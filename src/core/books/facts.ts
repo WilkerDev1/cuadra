@@ -8,6 +8,7 @@ import type { SqlExecutor, SqlValue } from '../ports';
 import { DEBT_LINE_AMOUNT, DEBT_LINE_COUNTS } from '../services/debts';
 import { minorOf } from '../services/queries';
 import { localDay } from '../services/schedule-store';
+import { vatAlreadyCountedSql } from '../sql/rows';
 import type { DebtSide, Direction, Id, IsoDate, Minor, Timestamp, TxKind } from '../types';
 import type { LedgerLink, LinkSource } from './chart';
 import type { ContraFact, DebtEntryKind, DebtFact, MovementFact, SettlementFact, TaxFact, TaxKind } from './rules';
@@ -52,9 +53,13 @@ const linkedSql = (s: Scope): string => (s.hasDebts ? `(e.id IS NOT NULL AND ${F
 const countedSql = (s: Scope): string =>
   s.hasCounts ? 't.id IN (SELECT adjustment_transaction_id FROM cash_counts WHERE workspace_id = :ws AND adjustment_transaction_id IS NOT NULL)' : '0';
 const principalSql = (s: Scope): string => (s.hasDebts ? `CASE WHEN ${linkedSql(s)} THEN ${DEBT_LINE_AMOUNT} ELSE 0 END` : '0');
+/** Un cobro o un pago que trae el ITBIS de un cargo que ya lo contó: solo sirvió para calcular lo retenido. */
+const countedVatSql = (s: Scope): string => (s.hasDebts ? vatAlreadyCountedSql('t') : '0');
+/** En una lectura por impuesto (k = taxes): todos menos ese ITBIS. */
+const pendingVatSql = (s: Scope): string => `NOT (k.kind = 'vat' AND ${countedVatSql(s)})`;
 const taxSql = (s: Scope, kind: TaxKind): string =>
   s.hasTaxes
-    ? `COALESCE((SELECT SUM(x.amount_minor) FROM transaction_taxes x JOIN taxes k ON k.id = x.tax_id WHERE x.transaction_id = t.id AND k.kind = '${kind}'), 0)`
+    ? `${kind === 'vat' && s.hasDebts ? `(1 - ${countedVatSql(s)}) * ` : ''}COALESCE((SELECT SUM(x.amount_minor) FROM transaction_taxes x JOIN taxes k ON k.id = x.tax_id WHERE x.transaction_id = t.id AND k.kind = '${kind}'), 0)`
     : '0';
 /** Un préstamo: algún cargo de esa deuda movió dinero. Lo demás es fiado. */
 const LOAN = "EXISTS (SELECT 1 FROM debt_entries c WHERE c.debt_id = d.id AND c.kind = 'charge' AND c.voided_at IS NULL AND c.transaction_id IS NOT NULL)";
@@ -181,7 +186,7 @@ const flowOf = (r: Record<string, SqlValue>) => ({ slot: Number(r['slot']), coun
 const taxOf = (r: Record<string, SqlValue>): TaxFact => ({ taxId: r['tax_id'] as Id, kind: r['tax_kind'] as TaxKind, amountMinor: minorOf(r['a']) });
 const debtOf = (r: Record<string, SqlValue>): ContraFact['debt'] => (r['side'] === null ? null : { side: r['side'] as DebtSide, kind: r['entry_kind'] as DebtEntryKind });
 /** Los montos se suman por el signo de lo que queda para la categoría: así debe y haber son los de los apuntes uno a uno. */
-const signsSql = (s: Scope): string => (s.hasTaxes ? "SIGN(m.a + m.w - m.v - m.p) || ':' || SIGN(m.w - m.v)" : 'SIGN(m.a - m.p)');
+const signsSql = (s: Scope): string => (s.hasTaxes ? "SIGN(m.a + m.w - m.v - m.p) || ':' || SIGN(m.a + m.w - m.p)" : 'SIGN(m.a - m.p)');
 const amountsSql = (s: Scope): string => `t.amount_minor AS a, ${principalSql(s)} AS p, ${taxSql(s, 'vat')} AS v, ${taxSql(s, 'withholding')} AS w`;
 
 function runner(tx: SqlExecutor, s: Scope, range: CellRange, extra: Record<string, SqlValue> = {}) {
@@ -248,7 +253,7 @@ export async function readCells(tx: SqlExecutor, s: Scope, range: CellRange, nee
          FROM ${whole
            ? 'taxes k CROSS JOIN transaction_taxes x ON x.tax_id = k.id CROSS JOIN transactions t ON t.id = x.transaction_id'
            : 'transactions t CROSS JOIN transaction_taxes x ON x.transaction_id = t.id CROSS JOIN taxes k ON k.id = x.tax_id'} ${categoryJoins(s)}
-         WHERE k.workspace_id = :ws AND ${BOOK} AND ${FLOW} GROUP BY 1, 2, 3, 4, 5, 6`,
+         WHERE k.workspace_id = :ws AND ${BOOK} AND ${FLOW} AND ${pendingVatSql(s)} GROUP BY 1, 2, 3, 4, 5, 6`,
       );
   const arms: string[] = [];
   if (s.hasDebts) {
@@ -383,7 +388,8 @@ export async function readFlowCells(tx: SqlExecutor, s: Scope, range: CellRange)
     : await all(
         `SELECT ${slot}, t.account_id, t.kind, t.direction, x.tax_id, k.kind AS tax_kind, COUNT(*) AS n, SUM(x.amount_minor) AS a
          FROM transactions t CROSS JOIN transaction_taxes x ON x.transaction_id = t.id CROSS JOIN taxes k ON k.id = x.tax_id
-         WHERE t.workspace_id = :ws AND t.status = 'active' AND ${FLOW} AND t.date BETWEEN :from AND :to GROUP BY 1, 2, 3, 4, 5, 6`,
+         WHERE t.workspace_id = :ws AND t.status = 'active' AND ${FLOW} AND t.date BETWEEN :from AND :to
+           AND ${pendingVatSql(s)} GROUP BY 1, 2, 3, 4, 5, 6`,
       );
   return {
     movements: movements.map((r) => ({
@@ -406,18 +412,6 @@ export async function readTaxedLoose(tx: SqlExecutor, s: Scope, to: IsoDate): Pr
        AND ${categorySql(s)} IS NULL AND NOT ${linkedSql(s)} AND NOT ${countedSql(s)} GROUP BY 1`,
   );
   return rows.map((r) => ({ direction: r['direction'] as Direction, count: Number(r['n']), amountMinor: minorOf(r['a']) }));
-}
-
-/** Lo que se retuvo en los abonos de cada deuda. La misma cuenta que hace `debts.settle` para dejarla dar por pagada. */
-export async function readWithheld(tx: SqlExecutor, debtIds: readonly Id[]): Promise<Map<Id, Minor>> {
-  const rows = await tx.all<{ id: string; n: number }>(
-    `SELECT d.id, SUM(x.amount_minor) AS n FROM (SELECT value AS id FROM json_each(?)) want CROSS JOIN debts d ON d.id = want.id
-       CROSS JOIN debt_entries e ON e.debt_id = d.id AND e.kind = 'payment' CROSS JOIN transactions t ON t.id = e.transaction_id
-       CROSS JOIN transaction_taxes x ON x.transaction_id = t.id JOIN taxes k ON k.id = x.tax_id AND k.kind = 'withholding'
-     WHERE ${DEBT_LINE_COUNTS} GROUP BY d.id`,
-    [JSON.stringify(debtIds)],
-  );
-  return new Map(rows.map((r) => [r.id, minorOf(r.n)]));
 }
 
 // ── Suelto: cabezas (qué toca en la página) y hechos (con todo lo suyo) ──────────────
@@ -532,13 +526,16 @@ export async function readMovements(tx: SqlExecutor, s: Scope, ids: readonly Id[
   const sql = `SELECT t.id, t.date, t.recorded_at AS at, t.seq, t.description, t.account_id, t.kind, t.direction, t.amount_minor, t.transfer_group_id,
       (SELECT g.group_id FROM transaction_groups g WHERE g.transaction_id = t.id) AS split_group_id, ${categorySql(s)} AS category, ${countedSql(s)} AS counted,
       ${s.hasDebts ? `CASE WHEN ${linkedSql(s)} THEN json_array(d.id, e.id, d.side, e.kind, ${LOAN}) END` : 'NULL'} AS debt, ${principalSql(s)} AS principal, ${OTHER_ACCOUNT} AS other,
-      ${s.hasTaxes ? '(SELECT json_group_array(json_array(x.tax_id, k.kind, x.amount_minor)) FROM transaction_taxes x JOIN taxes k ON k.id = x.tax_id WHERE x.transaction_id = t.id)' : "'[]'"} AS taxes
+      ${s.hasTaxes ? '(SELECT json_group_array(json_array(x.tax_id, k.kind, x.amount_minor)) FROM transaction_taxes x JOIN taxes k ON k.id = x.tax_id WHERE x.transaction_id = t.id)' : "'[]'"} AS taxes,
+      ${s.hasTaxes ? countedVatSql(s) : '0'} AS vat_counted
     FROM (${wanted}) want CROSS JOIN transactions t ON t.id = want.id ${joins(s)}
     WHERE t.workspace_id = :ws AND t.status = 'active' ORDER BY t.date, t.recorded_at, t.id`;
   const rows = await tx.all<Record<string, SqlValue>>(sql, usedBy(sql, { ...scopeParams(s), ids: JSON.stringify(ids) }));
   return rows.map((r) => {
     const debt = r['debt'] === null ? null : (JSON.parse(r['debt'] as string) as [Id, Id, DebtSide, DebtEntryKind, 0 | 1]);
-    const taxes = (JSON.parse(r['taxes'] as string) as Array<[Id, TaxKind, Minor]>).map(([taxId, kind, amountMinor]) => ({ taxId, kind, amountMinor }));
+    const taxes = (JSON.parse(r['taxes'] as string) as Array<[Id, TaxKind, Minor]>)
+      .filter(([, kind]) => kind !== 'vat' || Number(r['vat_counted']) === 0)
+      .map(([taxId, kind, amountMinor]) => ({ taxId, kind, amountMinor }));
     const sum = (kind: TaxKind) => taxes.reduce((acc, x) => acc + (x.kind === kind ? x.amountMinor : 0), 0);
     return {
       id: r['id'] as Id, date: r['date'] as IsoDate, at: r['at'] as Timestamp, seq: Number(r['seq']), description: r['description'] as string,

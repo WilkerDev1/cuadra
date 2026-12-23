@@ -4,6 +4,7 @@
 import {
   keepPreviousData,
   useInfiniteQuery,
+  usePrefetchQuery,
   type UseInfiniteQueryResult,
   type InfiniteData,
   type UseQueryResult,
@@ -30,6 +31,7 @@ import { queryDefs, TX_TABLES } from './queryDefs';
 import { DEFAULT_PROFILE, type SpaceProfile } from './spaceProfile';
 import { useCuadraQuery } from './useCuadraQuery';
 import { useUiStore, type UiState } from '../state/uiStore';
+import { maskedAmount, useAmountsHidden } from '../../ui/domain/hidden';
 
 export { useBootInfo } from './bootInfo';
 export { useAuth, type UseAuth, type AuthStatus } from './auth';
@@ -84,10 +86,16 @@ export function useSpaceProfile(id?: Id): SpaceProfile {
   return useMemo(() => data ?? (known === undefined ? DEFAULT_PROFILE : { ...DEFAULT_PROFILE, ...known }), [data, known]);
 }
 
-/** Guarda el perfil leído para la próxima vez. Lo llama el marco, una vez por espacio. */
+/**
+ * Guarda el perfil leído para la próxima vez. Lo llama el marco, una vez por espacio. Se pide al pintar el marco, antes que
+ * nada de la pantalla: la primera vez que se abre un espacio no espera detrás de las cifras.
+ */
 export function useRememberProfile(wsId: Id): void {
   const remember = useUiStore((s) => s.rememberProfile);
-  const { data } = useCuadraQuery(queryDefs.spaceProfile(wsId));
+  const cuadra = useCuadra();
+  const def = queryDefs.spaceProfile(wsId);
+  usePrefetchQuery({ queryKey: def.key, queryFn: () => def.fn(cuadra), meta: { tables: def.tables } });
+  const { data } = useCuadraQuery(def);
   useEffect(() => {
     if (data !== undefined) remember(wsId, data);
   }, [wsId, data, remember]);
@@ -238,17 +246,19 @@ export function useCurrency(): Currency {
   return data?.currency ?? FALLBACK_CURRENCY;
 }
 
+/** Montos dentro de un texto. Con «Esconder montos», tapados como los demás. */
 export function useMoneyFormat(): (minor: Minor, o?: { sign?: 'auto' | 'always'; compact?: boolean }) => string {
   const currency = useCurrency();
+  const hidden = useAmountsHidden();
   return useCallback(
     (minor, o) =>
-      Money.format(minor, {
+      hidden ? maskedAmount(currency) : Money.format(minor, {
         locale: getLocale(),
         currency,
         ...(o?.sign === undefined ? {} : { sign: o.sign }),
         ...(o?.compact === undefined ? {} : { compact: o.compact }),
       }),
-    [currency],
+    [currency, hidden],
   );
 }
 

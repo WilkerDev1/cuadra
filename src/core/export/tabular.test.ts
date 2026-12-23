@@ -50,6 +50,7 @@ const row = (over: Partial<TransactionRow>): TransactionRow => ({
   recordedAt: '2026-06-01T00:00:00.000Z',
   updatedAt: '2026-06-01T00:00:00.000Z',
   values: {},
+  taxes: [],
   runningMinor: null,
   split: null,
   ...over,

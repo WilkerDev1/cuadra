@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import type { Currency, Minor, TxKind } from '../../core/types';
 import { ListItem, type RowAction } from '../primitives/List';
+import type { RowMarkState } from '../primitives/RowMark';
 import { AmountText } from './AmountText';
 import { KindBadge } from './Marks';
 
@@ -17,6 +18,9 @@ export interface MovementRowProps {
   trailingMeta?: ReactNode;
   voided?: boolean;
   selected?: boolean;
+  /** De `useSelection().mark(id)`, con `rowId`. */
+  mark?: RowMarkState;
+  rowId?: string;
   onOpen?: () => void;
   actions?: readonly RowAction[];
   place?: 'first' | 'middle' | 'last' | 'only';

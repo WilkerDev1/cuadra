@@ -123,7 +123,6 @@ async function holderOf(tx: SqlExecutor, transactionId: Id): Promise<Holder> {
   return row;
 }
 
-/** Sin los quitados va por índice (attachments_tx); con ellos recorre las fichas, que son pocas y cortas. */
 const ofKin = (tx: SqlExecutor, transactionId: Id, includeRemoved: boolean): Promise<AttachmentRecord[]> =>
   tx.all<AttachmentRecord>(
     `SELECT ${selectColumns('attachments', 'a')} FROM attachments a WHERE a.transaction_id IN (${kinSql(':id')})

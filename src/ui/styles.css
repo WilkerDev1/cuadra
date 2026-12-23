@@ -2,5 +2,6 @@
 @import './tokens.css';
 @import './base.css';
 @import './primitives/primitives.css';
+@import './primitives/pieces.css';
 @import './domain/domain.css';
 @import './charts/charts.css';

@@ -59,39 +59,3 @@ export function filterAndSort(list: readonly WorkspaceSummary[], query: string, 
 export function showsTools(activeCount: number): { search: boolean; sort: boolean } {
   return { search: activeCount >= 6, sort: activeCount >= 2 };
 }
-
-// ── Tintas ──────────────────────────────────────────────────────────────────────────────
-
-export const TINTS = ['tint-1', 'tint-2', 'tint-3', 'tint-4', 'tint-5', 'tint-6', 'tint-7', 'tint-8'] as const;
-export type TintKey = (typeof TINTS)[number];
-
-/** Tinta del sistema que corresponde al color guardado (`tint-3` o `3`); `null` si es otro valor. */
-export function tintKeyOf(color: string | null | undefined): TintKey | null {
-  const m = /^(?:tint-)?([1-8])$/.exec(color?.trim() ?? '');
-  return m === null ? null : (`tint-${m[1]}` as TintKey);
-}
-
-// ── Cambios del formulario de edición ───────────────────────────────────────────────────
-
-export type EditCheck = { ok: true; name: string; color: TintKey | null } | { ok: false; reason: 'name_empty' };
-
-export function checkEdit(input: { name: string; color: TintKey | null }): EditCheck {
-  const name = input.name.trim();
-  if (name === '') return { ok: false, reason: 'name_empty' };
-  return { ok: true, name, color: input.color };
-}
-
-/** ¿Hay algo que guardar? (nombre o color distintos de los iniciales del formulario). */
-export function hasEditChanges(
-  initial: { name: string; color: TintKey | null },
-  next: { name: string; color: TintKey | null },
-): boolean {
-  return next.name.trim() !== initial.name || next.color !== initial.color;
-}
-
-// ── Borrado definitivo ──────────────────────────────────────────────────────────────────
-
-/** El nombre escrito coincide con el del espacio (ignora espacios sobrantes en los extremos de lo escrito). */
-export function purgeNameMatches(name: string, typed: string): boolean {
-  return typed.trim() === name;
-}

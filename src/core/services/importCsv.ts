@@ -44,6 +44,7 @@ import {
   type ResolvedDateFormat,
 } from '../tabular/cells';
 import { csvText, parseCsvText } from '../tabular/csv';
+import { usualTaxes, type TaxDefaults } from '../tax-defaults';
 import { editDistance, normalizeSearch } from '../text';
 import { csvSafeText } from '../export/tabular';
 import type { Currency, Direction, Field, FieldValue, FieldValues, Id, IsoDate, Minor, Mutation, Warning } from '../types';
@@ -51,9 +52,10 @@ import { mutate, readTx, type CoreDeps, type UowCtx } from '../uow';
 import type { OpeningInput } from './accounts';
 import type { AuditRecordInput } from './audit';
 import { matchExisting, parseReferences, referencesSql } from './duplicates';
-import { loadHabits, loadOptionTaxes } from './habits';
+import { loadHabits } from './habits';
 import { receiptHeadSql, receiptMinorSql } from './receipts';
 import { loadUpcoming, scheduleItems, type UpcomingState } from './schedules';
+import { loadTaxDefaults, loadTaxes } from './taxes';
 import { insertBatch, recordBatch, type CreateManyDraft, type CreateManyInput, type TxDraft } from './transactions';
 import { charLength, MAX_DESCRIPTION_LENGTH, MAX_LABEL_LENGTH, MAX_NOTES_LENGTH, normalizeValues, presentValues, referencesOf } from './validation';
 
@@ -111,8 +113,8 @@ export interface ImportPreviewRow {
   pendingOptions: Array<{ fieldId: Id; label: string }>;
   duplicateOf: { transactionId: Id; seq: number; date: IsoDate } | null;
   /**
-   * Lo que el archivo no trae y se puede proponer por costumbre (`source` ≠ 'said'). Se acepta por fila con `commit`,
-   * `fill`: entran los valores de campos; los impuestos quedan para quien los sepa anotar.
+   * Lo que el archivo no trae y se puede proponer por costumbre (`source` ≠ 'said'). Los valores de campos se aceptan por
+   * fila con `commit`, `fill`; los impuestos (`taxIds`), todos a la vez con `taxes`.
    */
   filled?: FillResult | null;
   /**
@@ -182,12 +184,15 @@ export interface ImportCsvService {
     mapping: ColumnMapping,
     opts?: { fileTotalMinor?: Minor; fileTotalInMinor?: Minor; fileTotalOutMinor?: Minor },
   ): Promise<ImportPreviewResult>;
-  /** Nada se guarda antes de esto. Crea opciones nuevas + un lote 'import'. Nunca toca movimientos existentes. */
+  /**
+   * Nada se guarda antes de esto. Crea opciones nuevas + un lote 'import'. Nunca toca movimientos existentes. `taxes`:
+   * a cada fila, los impuestos de siempre para su categoría y su contacto (los de `filled.taxIds`), dentro de su monto.
+   */
   commit(
     workspaceId: Id,
     accountId: Id,
     preview: ImportPreview,
-    opts: { include: number[] /* índices de filas */; fileName: string; mapping: ColumnMapping; /** Filas cuya propuesta (`filled`) se acepta. */ fill?: readonly number[] },
+    opts: { include: number[] /* índices de filas */; fileName: string; mapping: ColumnMapping; /** Filas cuya propuesta (`filled`) se acepta. */ fill?: readonly number[]; taxes?: boolean },
   ): Promise<Mutation<ImportResult>>;
   /** CSV modelo con las columnas de los campos del espacio (Frappe Books). */
   templateCsv(workspaceId: Id): Promise<string>;
@@ -323,6 +328,9 @@ const partialOf = (d: TxDraft): PartialDraft => ({
   kind: d.kind, accountId: d.accountId, amountMinor: d.amountMinor, date: d.date, description: d.description, values: presentValues(normalizeValues(d.values)),
 });
 
+const taxDefaultsFor = async (tx: SqlExecutor, workspaceId: Id): Promise<TaxDefaults> =>
+  loadTaxDefaults(tx, new Map((await loadTaxes(tx, workspaceId)).map((t) => [t.id, t])), workspaceId);
+
 async function loadCtx(tx: SqlExecutor, workspaceId: Id, accountId: Id): Promise<Ctx> {
   const ws = await tx.get<WorkspaceRecord>('SELECT * FROM workspaces WHERE id = ?', [workspaceId]);
   if (ws === undefined) throw new DomainError('not_found', { entity: 'workspace', id: workspaceId });
@@ -391,10 +399,10 @@ export function createImportCsvService(deps: CoreDeps): ImportCsvService {
   ): Promise<ImportPreviewResult> {
     const today = deps.clock.today();
     // Lo que hace falta para proponer se lee aquí, una vez para todas las filas.
-    const { ctx, habits, optionTaxes, upcoming } = await readTx(deps, async (tx) => ({
+    const { ctx, habits, taxes, upcoming } = await readTx(deps, async (tx) => ({
       ctx: await loadCtx(tx, workspaceId, accountId),
       habits: await loadHabits(tx, workspaceId),
-      optionTaxes: await loadOptionTaxes(tx, workspaceId),
+      taxes: await taxDefaultsFor(tx, workspaceId),
       upcoming: await loadUpcoming(tx, workspaceId, today),
     }));
     for (const fieldId of Object.keys(mapping.fields)) {
@@ -703,7 +711,7 @@ export function createImportCsvService(deps: CoreDeps): ImportCsvService {
     }
 
     matchRows(rows, upcoming);
-    const fillCtx = { habits, optionTaxes, fields: ctx.fields, accounts: ctx.accounts.map((a) => ({ id: a.id, archivedAt: a.archived_at })) };
+    const fillCtx = { habits, taxes, fields: ctx.fields, accounts: ctx.accounts.map((a) => ({ id: a.id, archivedAt: a.archived_at })) };
     for (const r of rows) {
       if (r.draft === null || r.status === 'opening_suspect') continue;
       const filled = autofill(partialOf(r.draft), { ...fillCtx, expected: r.match ?? null });
@@ -798,7 +806,7 @@ export function createImportCsvService(deps: CoreDeps): ImportCsvService {
     workspaceId: Id,
     accountId: Id,
     previewData: ImportPreview,
-    opts: { include: number[]; fileName: string; mapping: ColumnMapping; fill?: readonly number[] },
+    opts: { include: number[]; fileName: string; mapping: ColumnMapping; fill?: readonly number[]; taxes?: boolean },
   ): Promise<Mutation<ImportResult>> {
     const include = new Set(opts.include);
     const accepted = new Set(opts.fill ?? []);
@@ -833,6 +841,22 @@ export function createImportCsvService(deps: CoreDeps): ImportCsvService {
           for (const [fieldId, v] of Object.entries(row.filled?.values ?? {})) if (v.source !== 'said') draft.values[fieldId] ??= v.value;
         }
         for (const p of row.pendingOptions) draft.values[p.fieldId] = { type: 'list', optionId: options.idOf.get(optionKey(p))! };
+      }
+
+      if (opts.taxes === true) {
+        const optionOf = (values: TxDraft['values'], role: 'category' | 'contact'): Id | null => {
+          const field = ctx.fields.find((f) => f.role === role && values?.[f.id]?.type === 'list');
+          const value = field && values?.[field.id];
+          return value?.type === 'list' ? value.optionId : null;
+        };
+        const defaults = await taxDefaultsFor(u.tx, workspaceId);
+        for (const { draft } of chosen) {
+          if (draft.kind === 'opening' || draft.kind === 'transfer' || draft.amountMinor === 0) continue;
+          const taxIds = usualTaxes(defaults, {
+            direction: draft.kind === 'income' ? 'in' : 'out', date: draft.date, categoryOptionId: optionOf(draft.values, 'category'), contactId: optionOf(draft.values, 'contact'),
+          });
+          if (taxIds.length > 0) draft.taxes = taxIds.map((taxId) => ({ taxId }));
+        }
       }
 
       const accountsUsed = new Set(chosen.map((c) => c.accountId));

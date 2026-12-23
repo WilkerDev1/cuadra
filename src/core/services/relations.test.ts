@@ -2,9 +2,9 @@
 // pantalla y el guardado dijeran cosas distintas, esta prueba falla.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createTestCuadra, TEST_TODAY, type TestCuadra } from '../../test/harness';
+import { seedInvoice } from '../../test/invoices';
 import { addDays } from '../dates';
 import { isDomainError } from '../errors';
-import { insertSql, recordValues } from '../sql/rows';
 import type { EntityRef, Field, Id, Minor, Mutation, Transaction } from '../types';
 import { codeOf, seedAccount, seedField, seedWorkspace } from './movements.testkit';
 import type { LockedOp, Related } from './relations';
@@ -44,14 +44,7 @@ async function statement(ids: Id[], status: 'open' | 'done'): Promise<Id> {
   }
   return id;
 }
-const invoice = async (data: Record<string, unknown> = {}) => {
-  const id = h.ids.next();
-  await h.driver.run(insertSql('invoices'), recordValues('invoices', {
-    id, workspace_id: ws, kind: 'invoice', number: 7, status: 'issued', contact_option_id: null, issue_date: '2026-06-01', due_date: null, fiscal_number: null, category_option_id: null, notes: '',
-    subtotal_minor: 50_000, discount_minor: 0, tax_minor: 0, total_minor: 50_000, quote_id: null, debt_entry_id: null, issued_at: T, voided_at: null, void_reason: null, created_at: T, updated_at: T, related_invoice_id: null, ...data,
-  } as Parameters<typeof recordValues<'invoices'>>[1]));
-  return id;
-};
+const invoice = (data: Parameters<typeof seedInvoice>[2] = {}) => seedInvoice(h, ws, { number: 7, ...data });
 const field = async (role: 'category' | 'contact'): Promise<Field> => (await h.cuadra.fields.list(ws)).find((f) => f.role === role)!;
 
 /** Lo que dice la libreta al intentarlo. null: se pudo, y se deja como estaba. */
@@ -198,6 +191,21 @@ describe('lo demás', () => {
     expect((await of('invoice', inv)).related.map((r) => [r.role, (r.ref as { id: Id }).id])).toEqual([['converted_from', quote], ['adjusts', note]]);
     expect((await of('invoice', quote)).related.map((r) => [r.role, (r.ref as { id: Id }).id])).toEqual([['converted_from', inv]]);
     expect((await of('invoice', note)).related.map((r) => [r.role, (r.ref as { id: Id }).id])).toEqual([['adjusts', inv]]);
+  });
+
+  it('lo que dice un abono es lo que bajó la deuda, con lo retenido; un borrador tirado no sale', async () => {
+    await h.cuadra.taxes.enable(ws);
+    const isr = (await h.cuadra.taxes.list(ws, { includeInactive: true })).find((x) => x.key === 'ret_isr_10')!.id;
+    const debt = await owe(10_000);
+    const paid = (await h.cuadra.debts.addPayment(debt, { accountId: cash, amountMinor: 9_000, date: '2026-06-10', taxes: [{ taxId: isr }] })).value;
+    expect(paid.debt.balanceMinor).toBe(0);
+    expect(brief((await of('movement', paid.transaction!.id)).related)).toEqual([['pays', 'debt', 'Cooperativa', 10_000]]);
+    expect(brief((await of('debt', debt)).related)).toEqual([['pays', 'movement', 'Cooperativa', 10_000]]);
+    const people = await seedField(h, ws, { key: 'persona', type: 'list', role: 'contact', options: ['Ana'] });
+    const draft = (await h.cuadra.invoices.create({ workspaceId: ws, contactId: people.options['Ana']!, lines: [{ description: 'Asesoría', unitPriceMinor: 100 }] })).value.id;
+    expect((await of('contact', people.options['Ana']!)).related).toHaveLength(1);
+    await h.cuadra.invoices.discard(draft);
+    expect((await of('contact', people.options['Ana']!)).related).toEqual([]);
   });
 
   it('un fijo enseña lo que registró; lo que no tiene nada propio, vacío', async () => {

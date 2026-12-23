@@ -4,22 +4,23 @@ import { Link } from 'react-router';
 import { Plus } from 'lucide-react';
 import type { AccountWithBalance } from '../../../core';
 import { useAccounts, useMoneyFormat, useWorkspaceId } from '../../../app/data/hooks';
+import { SettingsPage } from '../../../app/settings';
 import { useT } from '../../../i18n';
 import { ACCOUNT_ICON, Banner, EmptyState, InfoTip, LedgerList, Switch } from '../../../ui';
-import { Frame } from '../components/Frame';
 import { Load } from '../components/Load';
 import { OrderToggle, ReorderButtons, useAnnouncer } from '../components/Reorder';
 import { fullOrder, moveId, positionOf } from '../lib/reorder';
 import { splitActive } from '../lib/fieldRules';
 import { useRun } from '../lib/useRun';
+import '../settings.css';
 
 export function Component() {
   const t = useT('settings');
   const wsId = useWorkspaceId();
   const query = useAccounts({ includeArchived: true });
   return (
-    <Frame
-      title={t('sec.accounts')}
+    <SettingsPage
+      section="accounts"
       actions={
         <Link className="set-link" to={`/e/${wsId}/cuentas`}>
           {t('accounts.open')}
@@ -27,7 +28,7 @@ export function Component() {
       }
     >
       <Load query={query}>{(accounts) => <AccountList accounts={accounts.filter((a) => a.heldFor === undefined)} />}</Load>
-    </Frame>
+    </SettingsPage>
   );
 }
 
