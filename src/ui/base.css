@@ -120,15 +120,18 @@ dialog::backdrop { overflow: hidden; overscroll-behavior: contain; }
 @keyframes ui-fade-in { from { opacity: 0; } }
 @keyframes ui-fade-out { to { opacity: 0; } }
 
-/* ---------- Movimiento reducido: nada se mueve, lo que cambia se funde ---------- */
+/* ---------- Movimiento reducido: nada se mueve, lo que cambia se funde ----------
+   Quien anima `translate`, `scale`, `clip-path`… escribe debajo la versión quieta de su @keyframes, con el mismo nombre
+   y dentro de esta consulta. Lo comprueba src/ui/reducedMotion.test.ts. */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: var(--dur-fade) !important;
     animation-iteration-count: 1 !important;
     scroll-behavior: auto !important;
   }
-  ::view-transition-group(*) { animation-duration: 1ms !important; }
-  ::view-transition-new(cuadra-page) { animation: ui-fade-in var(--dur-fade) both !important; }
+  ::view-transition-group(*) { animation: none !important; }
+  ::view-transition-old(*), ::view-transition-new(*) { animation-duration: var(--dur-fade) !important; }
+  @keyframes ui-page-in {}
 }
 
 /* ---------- Impresión ---------- */

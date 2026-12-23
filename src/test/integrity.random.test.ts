@@ -9,7 +9,7 @@ import { prng } from './prng';
 import { tamper } from './tamper';
 
 /** Lo que la app puede contestar que no a una operación al azar; cualquier otro error es un fallo. */
-const EXPECTED = ['period_closed', 'closing_date_invalid', 'closing_not_latest', 'closing_already_reopened', 'already_voided', 'not_voided', 'merge_same_option', 'option_inactive', 'not_found'] as const;
+const EXPECTED = ['period_closed', 'closing_date_invalid', 'closing_not_latest', 'closing_already_reopened', 'already_voided', 'not_voided', 'merge_same_option', 'option_inactive', 'not_found', 'debt_settled', 'debt_not_settled', 'debt_has_balance', 'debt_side_mismatch', 'debt_transaction_linked', 'account_change_forbidden', 'transfer_same_account'] as const;
 
 async function history(seed: number, steps: number, check: (h: TestCuadra, ws: Id, step: number) => Promise<void>) {
   const h = await createTestCuadra({ seed, today: '2026-01-10' });
@@ -25,6 +25,7 @@ async function history(seed: number, steps: number, check: (h: TestCuadra, ws: I
   const txs: Id[] = [];
   const batches: Id[] = [];
   const closings: Id[] = [];
+  const debts: Id[] = [];
   const refused = new Map<string, number>();
   const done = new Map<string, number>();
   const date = (): IsoDate => addDays(h.clock.today(), -rng.int(0, 70));
@@ -40,6 +41,12 @@ async function history(seed: number, steps: number, check: (h: TestCuadra, ws: I
     [14, 'editar', () => c.transactions.update(rng.pick(txs), rng.chance(0.6) ? { amountMinor: amount() } : rng.chance(0.5) ? { date: date() } : { notes: `nota ${rng.int(1, 99)}` })],
     [9, 'anular', () => c.transactions.void(rng.pick(txs), 'azar')],
     [5, 'restaurar', () => c.transactions.restore(rng.pick(txs))],
+    [4, 'pasar de cuenta', async () => txs.push((await c.transactions.moveToAccount(rng.pick(txs), rng.pick(accounts))).value.id)],
+    [2, 'motivo', () => c.transactions.setVoidReason(rng.pick(txs), `motivo ${rng.int(1, 9)}`)],
+    [3, 'deuda', async () => debts.push((await c.debts.create({ workspaceId: ws, side: rng.chance(0.5) ? 'owe' : 'owed', name: `D${rng.int(1, 9)}`, initial: { amountMinor: amount(), date: date() } })).value.id)],
+    [8, 'abonar', async () => debts.length > 0 && (rng.chance(0.5) ? c.debts.addPayment(rng.pick(debts), { transactionId: rng.pick(txs) }) : c.debts.addPayment(rng.pick(debts), { accountId: rng.pick(accounts), amountMinor: amount(), date: date() }))],
+    [4, 'cerrar deuda', async () => debts.length > 0 && c.debts.settle(rng.pick(debts), rng.chance(0.6) ? 'paid' : 'forgiven')],
+    [2, 'reabrir deuda', async () => debts.length > 0 && c.debts.reopen(rng.pick(debts))],
     [7, 'lote', async () => {
       const r = await c.batches.capture({ workspaceId: ws, accountId: rng.pick(accounts), kind: 'expense', date: date(), controlTotalMinor: null, rows: Array.from({ length: rng.int(1, 5) }, () => ({ amount: amount(), description: 'fila', values: values() })) });
       if (r.status === 'saved') batches.push(r.batchId);

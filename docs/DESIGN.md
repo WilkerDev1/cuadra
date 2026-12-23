@@ -163,19 +163,30 @@ El marco pone margen, ancho y aire arriba y abajo: la página empieza en `PageHe
 
 ## 5. Navegación
 
-Siete destinos fijos, en este orden: **Inicio · Movimientos · Por venir · Análisis · Cuentas · Control · Ajustes**.
+Ocho destinos fijos, en este orden: **Inicio · Movimientos · Por venir · Cuentas · Personas · Análisis · Control · Ajustes**.
 
-- Móvil (< 600): barra inferior con cinco sitios como mucho. Si hay más destinos, los cuatro primeros y «Más», que enseña el resto con todas sus pantallas. «Anotar» flota encima.
-- Desde 600: riel con icono y nombre. Desde 1024 se abre y se cierra, y se recuerda.
+| Destino (`destination`) | Pantallas, la primera es la portada | Con módulo |
+|---|---|---|
+| Inicio (`home`) | Inicio | |
+| Movimientos (`movements`) | Movimientos, Captura, Lotes | |
+| Por venir (`upcoming`) | Agenda, Fijos, Proyección | Presupuesto, Apartados |
+| Cuentas (`accounts`) | Cuentas | |
+| Personas (`people`) | Personas, Deudas | Facturas |
+| Análisis (`analysis`) | Resumen, Informes | Libros, Impuestos |
+| Control (`control`) | Señales, Cierres, Verificación, Historial | |
+| Ajustes (`settings`) | Ajustes | |
+
+- Móvil (< 600): barra inferior con cinco sitios como mucho: **Inicio · Movimientos · Por venir · Análisis · Más**. En un negocio el cuarto sitio es **Personas**: lo dice la plantilla (`navBar`), no un ajuste. «Más» enseña el resto con todas sus pantallas. «Anotar» flota encima.
+- Desde 600: riel con icono y nombre, Ajustes al pie. Desde 1024 se abre y se cierra, y se recuerda.
 - Un destino con varias pantallas las enseña como **pestañas que hacen de título**. Las pinta el marco; el `h1` de `PageHeader` queda para lectores de pantalla y sus acciones suben a la altura de las pestañas en ancho.
 - Buscar (`Ctrl K`, `/` o la lupa) llega a todo.
 
-**Una feature no crea destinos: registra pantallas dentro de uno**, en su `index.ts`. Un destino sin pantallas no aparece. «Por venir» está vacío a la espera de las suyas; «Control» solo tiene Historial.
+**Una feature no crea destinos: registra pantallas dentro de uno**, en su `index.ts`. Un destino sin pantallas no aparece, y en la barra del móvil su sitio lo toma el siguiente. «Por venir» y «Personas» están vacíos a la espera de las suyas; «Control» solo tiene Historial.
 
 ```ts
 nav: [
   { id: 'agenda', destination: 'upcoming', to: 'por-venir', labelKey: 'upcoming.nav', icon: CalendarClock, order: 10, goKey: 'v' },
-  { id: 'debts', destination: 'upcoming', to: 'deudas', labelKey: 'debts.nav', icon: HandCoins, order: 30 },
+  { id: 'debts', destination: 'people', to: 'deudas', labelKey: 'debts.nav', icon: HandCoins, order: 20 },
 ],
 ```
 

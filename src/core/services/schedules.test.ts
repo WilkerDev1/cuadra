@@ -84,7 +84,7 @@ describe('crear', () => {
     expect(await c({ rule: monthly('2026-06-01', { days: [40] }) })).toBe('schedule_invalid');
     expect(await c({ rule: monthly('2026-06-01', { endDate: '2026-05-01' }) })).toBe('schedule_invalid');
     expect(await c({ rule: { freq: 'day', startDate: '1026-06-01' } })).toBe('schedule_invalid');
-    await h.cuadra.debts.settle(debt, 'paid');
+    await h.cuadra.debts.settle(debt, 'forgiven');
     expect(await c({ debtId: debt })).toBe('debt_settled');
     expect(await countRows(h.driver, 'schedules')).toBe(0);
   });
@@ -505,12 +505,12 @@ describe('fijos que pagan una deuda', () => {
     expect(await dues()).toEqual([['schedule', '2026-07-10', 100_000], ['schedule', '2026-08-10', 100_000], ['debt', '2026-08-31', 50_000], ['schedule', '2026-09-10', 100_000]]);
   });
 
-  it('saldar la deuda termina su fijo; reabrirla lo revive sin reclamar lo que cayó en medio', async () => {
+  it('cerrar la deuda termina su fijo; reabrirla lo revive sin reclamar lo que cayó en medio', async () => {
     const id = await make({ debtId: debt, amountMinor: 100_000, rule: monthly('2026-07-01') });
     const over = await make({ debtId: debt, amountMinor: 1, rule: monthly('2026-07-01'), description: 'Viejo' });
     await S().end(over);
     h.clock.setToday('2026-06-20');
-    expect((await h.cuadra.debts.settle(debt, 'paid')).value.endedScheduleIds).toEqual([id]);
+    expect((await h.cuadra.debts.settle(debt, 'forgiven')).value.endedScheduleIds).toEqual([id]);
     expect((await S().get(id)).status).toBe('ended');
     h.clock.setToday('2026-08-15');
     expect((await h.cuadra.debts.reopen(debt)).value.resumedScheduleIds).toEqual([id]);

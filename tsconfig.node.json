@@ -30,6 +30,7 @@
     "src/data/node/**/*.ts",
     "src/test/**/*.ts",
     "src/**/*.test.ts",
+    "src/**/*.testkit.ts",
     "src/**/*.test.tsx"
   ]
 }

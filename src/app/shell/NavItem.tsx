@@ -9,7 +9,7 @@ export function NavItem({ destination, wsId, active, backwards, axis }: { destin
   const t = useT();
   const { icon: Icon, labelKey, landing } = destination;
   return (
-    <li>
+    <li data-destination={destination.id}>
       <Link
         className="navitem"
         to={resolveTo('workspace', landing.to, wsId)}

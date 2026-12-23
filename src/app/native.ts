@@ -1,16 +1,9 @@
-// La app dentro de la cáscara nativa (Tauri): botón Atrás de Android, barras del sistema con el color del tema y
-// texto compartido desde otras apps. En el navegador no hace nada.
+// La app dentro de la cáscara nativa (Tauri): botón Atrás de Android, barras del sistema con el color del tema,
+// vibración y texto compartido desde otras apps. En el navegador no hace nada.
 import { openNativeShell, type NativeShell } from '../data';
+import { setHapticEngine } from '../ui';
+import { deliverSharedText } from './state/sharedText';
 import { THEME_COLOR } from './state/theme';
-
-/**
- * El texto compartido entra por el mismo sitio que el `share_target` de la web: espera en `sessionStorage` (así no
- * queda en la dirección ni se pierde con la pantalla de bloqueo) y `#/compartir` abre «Nuevo», que lo recoge.
- */
-export function deliverSharedText(text: string, win: Pick<Window, 'sessionStorage' | 'location'> = window): void {
-  win.sessionStorage.setItem('cuadra.shared', text);
-  win.location.hash = '#/compartir';
-}
 
 export type BackAction = 'cancel' | 'popover' | 'history' | 'exit';
 
@@ -69,6 +62,7 @@ export async function startNative(): Promise<void> {
   document.documentElement.dataset['native'] = shell.platform;
   followTheme(shell);
   if (shell.print !== null) window.print = shell.print;
-  shell.onSharedText((text) => deliverSharedText(text));
+  setHapticEngine(shell.haptic);
+  shell.onSharedText((text) => deliverSharedText(text)); // la misma entrada que el share_target de la web
   await shell.onBack((canGoBack) => goBack(shell, canGoBack));
 }

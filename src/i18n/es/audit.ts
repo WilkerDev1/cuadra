@@ -7,6 +7,8 @@ export default {
   'audit.tx.create': 'Se anotó el n.º {seq}: {description}',
   'audit.tx.edit': 'Se editó el n.º {seq}: {description}',
   'audit.tx.void': 'Se anuló el n.º {seq}: {description}',
+  'audit.tx.void_reason': 'Se escribió por qué se anuló el n.º {seq}: {description}',
+  'audit.tx.move': 'El n.º {seq} de «{from}» pasó a «{to}» con el n.º {toSeq}: {description}',
   'audit.tx.restore': 'Se restauró el n.º {seq}: {description}',
   'audit.transfer.create': 'Se anotó la transferencia n.º {seq}: {description}',
   'audit.transfer.edit': 'Se editó la transferencia n.º {seq}: {description}',
@@ -31,6 +33,8 @@ export default {
   'audit.batch.import': '{count, plural, one {Se importó # movimiento} other {Se importaron # movimientos}}',
   'audit.batch.void': '{count, plural, one {Se anuló el lote «{label}» (# movimiento)} other {Se anuló el lote «{label}» (# movimientos)}}',
   'audit.batch.restore': '{count, plural, one {Se restauró el lote «{label}» (# movimiento)} other {Se restauró el lote «{label}» (# movimientos)}}',
+  'audit.bulk.reclassify': '{count, plural, one {Se cambió # movimiento} other {Se cambiaron # movimientos}} a «{what}»',
+  'audit.bulk.revert': '{count, plural, one {Se deshizo un cambio en # movimiento} other {Se deshizo un cambio en # movimientos}}',
   'audit.import.commit': '{imported, plural, one {Se importó # movimiento de «{fileName}»} other {Se importaron # movimientos de «{fileName}»}}',
   'audit.demo.seed': 'Se cargaron los datos de ejemplo «{name}» ({transactions} movimientos)',
 
@@ -114,6 +118,15 @@ export default {
   'audit.signal.review': 'Se marcó una señal como revisada',
   'audit.signal.review_note': 'Se marcó una señal como revisada: {note}',
   'audit.signal.unreview': 'Una señal volvió a quedar sin revisar',
+
+  // ── Libros ──
+  'audit.books.create': 'Se creó la cuenta {code} {name} del catálogo',
+  'audit.books.edit': 'Se cambió la cuenta {code} {name} del catálogo',
+  'audit.books.archive': 'Se archivó la cuenta {code} {name} del catálogo',
+  'audit.books.unarchive': 'Se recuperó la cuenta {code} {name} del catálogo',
+  'audit.books.link': '«{label}» ahora va a la cuenta {code} {name}',
+  'audit.books.entry': 'Se anotó el asiento n.º {number}: {memo}',
+  'audit.books.void': 'Se anuló el asiento n.º {number}: {reason}',
 
   // ── Presupuesto ──
   'audit.budget.set': 'Se puso un tope a «{label}»',

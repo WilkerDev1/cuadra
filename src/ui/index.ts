@@ -3,8 +3,10 @@
 import './styles.css';
 
 // Utilidades
-export { cx, cssColor, tintOf, supports, vibrate, closeTopLayer, prefersReducedMotion, useLongPress } from './lib';
-export { isSkippedTransition, morphFrom, morphTo, setNavDirection, startMorph, withTransition } from './motion';
+export { cx, cssColor, tintOf, supports, closeTopLayer, prefersReducedMotion, useLongPress } from './lib';
+export { haptic, setHapticEngine } from './haptics';
+export type { HapticKind } from './haptics';
+export { holdStill, isSkippedTransition, morphFrom, morphTo, setNavDirection, startMorph, withTransition } from './motion';
 
 // Botones y acciones
 export { Button, IconButton } from './primitives/Button';
@@ -49,7 +51,7 @@ export type { SpaceMarkProps } from './domain/SpaceMark';
 export { spaceInitial, spaceTint } from './domain/spaceTint';
 export { AmountKeypad } from './domain/AmountKeypad';
 export type { AmountKeypadProps, AmountKeypadHandle } from './domain/AmountKeypad';
-export { Stamp, DoubleRule, Total, KindBadge, AccountChip, KIND_ICON, KIND_TONE, ACCOUNT_ICON } from './domain/Marks';
+export { Stamp, DoneMark, DoubleRule, Total, KindBadge, AccountChip, KIND_ICON, KIND_TONE, ACCOUNT_ICON } from './domain/Marks';
 export type { StampProps, DoubleRuleProps, TotalProps, KindBadgeProps, AccountChipProps } from './domain/Marks';
 export { FieldInput, FilterChips, PeriodPicker, FIELD_TYPE_ICON } from './domain/Filters';
 export type { FieldInputProps, FilterChipsProps, ActiveFilter, PeriodPickerProps } from './domain/Filters';

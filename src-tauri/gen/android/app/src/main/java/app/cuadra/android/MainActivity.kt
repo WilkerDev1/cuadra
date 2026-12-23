@@ -11,6 +11,7 @@ import android.print.PageRange
 import android.print.PrintAttributes
 import android.print.PrintDocumentAdapter
 import android.print.PrintManager
+import android.view.HapticFeedbackConstants
 import android.view.View
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
@@ -19,7 +20,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 
-/** Lo que Tauri no cubre en Android: barras del sistema, teclado, texto compartido e impresión. */
+/** Lo que Tauri no cubre en Android: barras del sistema, teclado, texto compartido, impresión y vibración. */
 class MainActivity : TauriActivity() {
   private var webView: WebView? = null
   private var sharedText = ""
@@ -86,6 +87,20 @@ class MainActivity : TauriActivity() {
         view.evaluateJavascript("dispatchEvent(new Event('afterprint'))", null)
       }
       (getSystemService(Context.PRINT_SERVICE) as PrintManager).print(title, adapter, PrintAttributes.Builder().build())
+    }
+
+    /** Vibra como el resto del teléfono: si la persona apagó la respuesta táctil, calla. No pide permiso. */
+    @JavascriptInterface
+    fun haptic(kind: String) = runOnUiThread {
+      val named = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+      val feedback = when (kind) {
+        "key" -> HapticFeedbackConstants.KEYBOARD_TAP
+        "hold" -> HapticFeedbackConstants.LONG_PRESS
+        "stamp" -> if (named) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.VIRTUAL_KEY
+        "warn" -> if (named) HapticFeedbackConstants.REJECT else HapticFeedbackConstants.LONG_PRESS
+        else -> return@runOnUiThread
+      }
+      webView?.performHapticFeedback(feedback)
     }
   }
 

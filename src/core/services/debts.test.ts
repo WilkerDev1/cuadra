@@ -105,7 +105,7 @@ describe('abonos', () => {
     expect(await codeOf(debts().addPayment(debt, { amountMinor: 10 } as never))).toBe('not_found');
   });
 
-  it('el saldo sigue al movimiento: anular, restaurar, rebajar y cambiar de sentido', async () => {
+  it('el saldo sigue al movimiento: anular, restaurar, rebajar y cambiar de fecha', async () => {
     const tx = h.cuadra.transactions;
     const p = await debts().addPayment(debt, { accountId: cash, amountMinor: 100_000, principalMinor: 80_000 });
     const id = p.value.transaction!.id;
@@ -119,9 +119,8 @@ describe('abonos', () => {
     expect(await balance()).toBe(250_000);
     await tx.update(id, { amountMinor: 100_000, date: '2026-06-03' });
     expect((await debts().get(debt)).lastEntryDate).toBe('2026-06-03');
-    await tx.update(id, { kind: 'income' });
-    expect(await balance()).toBe(300_000);
-    await tx.update(id, { kind: 'expense' });
+    // Darle la vuelta lo sacaría de la deuda sin decirlo (movement-guard.test.ts).
+    expect(await codeOf(tx.update(id, { kind: 'income' }))).toBe('debt_side_mismatch');
     expect(await balance()).toBe(220_000);
   });
 
