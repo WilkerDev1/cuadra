@@ -151,7 +151,7 @@ function addLedger(sum: ContactBalance, l: DebtLedger, today: IsoDate): void {
 type SummaryRow = ContactRow & { last_date: IsoDate | null; movements: number; year_in: number; year_out: number };
 
 /** Las personas de un espacio con lo suyo, en una consulta, y sus deudas abiertas en otra. */
-async function loadSummaries(tx: SqlExecutor, workspaceId: Id, today: IsoDate): Promise<ContactList> {
+async function loadSummaries(tx: SqlExecutor, workspaceId: Id, today: IsoDate, open?: ReadonlyMap<Id, DebtLedger>): Promise<ContactList> {
   const rows = await tx.all<SummaryRow>(
     `WITH who AS (SELECT o.id, COALESCE(o.merged_into_id, o.id) AS contact FROM field_options o JOIN fields f ON f.id = o.field_id WHERE f.workspace_id = :ws AND f.role = 'contact'),
        moved AS (
@@ -171,7 +171,7 @@ async function loadSummaries(tx: SqlExecutor, workspaceId: Id, today: IsoDate): 
   const balances = new Map<Id, ContactBalance>();
   const totals = noBalance();
   const unnamed = noBalance();
-  for (const l of (await loadLedgers(tx, { workspaceId }, { open: true })).values()) {
+  for (const l of (open ?? await loadLedgers(tx, { workspaceId }, { open: true })).values()) {
     const own = l.contactId === null ? unnamed : (balances.get(l.contactId) ?? noBalance());
     if (l.contactId !== null) balances.set(l.contactId, own);
     for (const sum of [own, totals]) addLedger(sum, l, today);
@@ -379,8 +379,10 @@ export function createContactsService(deps: CoreDeps, queries: Pick<QueriesServi
         const { workspaceId } = contact;
         const same = await tx.all<{ id: Id; field_id: Id }>(`SELECT id, field_id FROM field_options WHERE id IN ${sameContactSql('contact')}`, { contact: contact.id });
         const debtIds = await tx.all<{ id: Id }>(`SELECT id FROM debts WHERE contact_option_id IN ${sameContactSql('contact')}`, { contact: contact.id });
-        const debts = debtIds.length === 0 ? [] : await loadDebtStatus(tx, { ids: debtIds.map((d) => d.id) }, today());
-        const summary = (await loadSummaries(tx, workspaceId, today())).items.find((c) => c.id === contact.id)!;
+        // Las libretas abiertas sirven para sus deudas y para su resumen: se leen una vez.
+        const ledgers = await loadLedgers(tx, { workspaceId }, { open: true });
+        const debts = debtIds.length === 0 ? [] : await loadDebtStatus(tx, { ids: debtIds.map((d) => d.id) }, today(), ledgers);
+        const summary = (await loadSummaries(tx, workspaceId, today(), ledgers)).items.find((c) => c.id === contact.id)!;
         const ids = new Set(same.map((o) => o.id));
         const schedules = (await loadSchedules(tx, workspaceId, { includeEnded: false })).filter(
           (s) => (s.debtId !== null && debts.some((d) => d.id === s.debtId)) || Object.values(s.values).some((v) => v.type === 'list' && ids.has(v.optionId)),

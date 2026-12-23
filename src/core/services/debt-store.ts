@@ -129,10 +129,10 @@ export interface DebtStatus extends DebtSummary {
   overdueMinor: Minor;
   nextDueDate: IsoDate | null;
 }
-/** Abiertas primero, por lo que vence antes; luego las cerradas. */
-export async function loadDebtStatus(tx: SqlExecutor, where: Parameters<typeof loadDebts>[1], today: IsoDate): Promise<DebtStatus[]> {
+/** Abiertas primero, por lo que vence antes; luego las cerradas. `open`: las libretas abiertas, si quien llama ya las trajo. */
+export async function loadDebtStatus(tx: SqlExecutor, where: Parameters<typeof loadDebts>[1], today: IsoDate, open?: ReadonlyMap<Id, DebtLedger>): Promise<DebtStatus[]> {
   const debts = await loadDebts(tx, where);
-  const ledgers = await loadLedgers(tx, 'ids' in where ? { debtIds: where.ids } : { workspaceId: where.workspaceId }, { open: true, ...('ids' in where || where.side === undefined ? {} : { side: where.side }) });
+  const ledgers = open ?? await loadLedgers(tx, 'ids' in where ? { debtIds: where.ids } : { workspaceId: where.workspaceId }, { open: true, ...('ids' in where || where.side === undefined ? {} : { side: where.side }) });
   const rank = (d: DebtStatus): string => (d.settledAt !== null ? '~~' : (d.nextDueDate ?? '~'));
   return debts
     .map((d): DebtStatus => {
