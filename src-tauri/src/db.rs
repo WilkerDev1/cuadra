@@ -147,7 +147,52 @@ pub fn info(conn: &Connection, path: &str) -> Result<DbInfo, DbError> {
     Ok(DbInfo { sqlite_version, path: path.to_string() })
 }
 
-/// Parámetro JSON → valor SQLite. number entero → INTEGER, otro number → REAL, array de bytes → BLOB.
+/// Un BLOB cruza el puente como `{ "$blob": "<base64>" }`. Como lista de números, serde_json gasta 32 bytes por
+/// cada byte: una foto de 8 MB pedía 256 MB.
+const BLOB_KEY: &str = "$blob";
+const BASE64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+fn base64_encode(bytes: &[u8]) -> String {
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let n = u32::from(chunk[0]) << 16
+            | u32::from(chunk.get(1).copied().unwrap_or(0)) << 8
+            | u32::from(chunk.get(2).copied().unwrap_or(0));
+        for i in 0..4 {
+            let sextet = (n >> (18 - 6 * i)) as usize & 63;
+            out.push(if i <= chunk.len() { BASE64[sextet] as char } else { '=' });
+        }
+    }
+    out
+}
+
+/// Solo la forma que produce el núcleo: con relleno y sin espacios. Cualquier otra cosa es None.
+fn base64_decode(text: &str) -> Option<Vec<u8>> {
+    const INVALID: u8 = 0xff;
+    let mut value = [INVALID; 256];
+    for (i, c) in BASE64.iter().enumerate() {
+        value[usize::from(*c)] = i as u8;
+    }
+    let body = text.trim_end_matches('=').as_bytes();
+    if text.len() % 4 != 0 || text.len() - body.len() > 2 {
+        return None;
+    }
+    let mut out = Vec::with_capacity(text.len() / 4 * 3);
+    for chunk in body.chunks(4) {
+        let mut n = 0u32;
+        for (i, c) in chunk.iter().enumerate() {
+            let sextet = value[usize::from(*c)];
+            if sextet == INVALID {
+                return None;
+            }
+            n |= u32::from(sextet) << (18 - 6 * i);
+        }
+        out.extend_from_slice(&n.to_be_bytes()[1..chunk.len()]);
+    }
+    Some(out)
+}
+
+/// Parámetro JSON → valor SQLite. number entero → INTEGER, otro number → REAL, `{ $blob }` → BLOB.
 pub fn to_sql_value(v: &Value) -> Result<SqlValue, DbError> {
     Ok(match v {
         Value::Null => SqlValue::Null,
@@ -165,18 +210,12 @@ pub fn to_sql_value(v: &Value) -> Result<SqlValue, DbError> {
             }
         }
         Value::String(s) => SqlValue::Text(s.clone()),
-        Value::Array(items) => {
-            let mut bytes = Vec::with_capacity(items.len());
-            for item in items {
-                let byte = item
-                    .as_u64()
-                    .and_then(|n| u8::try_from(n).ok())
-                    .ok_or_else(|| DbError::msg("un arreglo de parámetro debe ser una lista de bytes"))?;
-                bytes.push(byte);
-            }
+        Value::Object(map) => {
+            let text = map.get(BLOB_KEY).filter(|_| map.len() == 1).and_then(Value::as_str);
+            let bytes = text.and_then(base64_decode).ok_or_else(|| DbError::msg("un parámetro de tipo objeto debe ser un BLOB en base64"))?;
             SqlValue::Blob(bytes)
         }
-        Value::Object(_) => return Err(DbError::msg("parámetro de tipo objeto no soportado")),
+        Value::Array(_) => return Err(DbError::msg("parámetro de tipo arreglo no soportado")),
     })
 }
 
@@ -190,7 +229,7 @@ pub fn from_value_ref(v: ValueRef<'_>) -> Result<Value, DbError> {
         ValueRef::Integer(i) => Value::Number(i.into()),
         ValueRef::Real(f) => Number::from_f64(f).map(Value::Number).unwrap_or(Value::Null),
         ValueRef::Text(t) => Value::String(String::from_utf8_lossy(t).into_owned()),
-        ValueRef::Blob(b) => Value::Array(b.iter().map(|x| Value::Number((*x).into())).collect()),
+        ValueRef::Blob(b) => Value::Object(Map::from_iter([(BLOB_KEY.to_string(), Value::String(base64_encode(b)))])),
     })
 }
 
@@ -410,13 +449,31 @@ mod tests {
         let conn = open_memory().unwrap();
         exec(&conn, "CREATE TABLE t (i INTEGER, r REAL, s TEXT, b BLOB, n)").unwrap();
         let big: i64 = 9_007_199_254_740_991;
-        run(&conn, "INSERT INTO t VALUES (?, ?, ?, ?, ?)", &json!([big, 1.5, "ñandú", [0, 1, 255], null])).unwrap();
+        run(&conn, "INSERT INTO t VALUES (?, ?, ?, ?, ?)", &json!([big, 1.5, "ñandú", {"$blob": "AAH/"}, null])).unwrap();
         let rows = all(&conn, "SELECT * FROM t", &Value::Null).unwrap();
         assert_eq!(rows[0]["i"], json!(big));
         assert_eq!(rows[0]["r"], json!(1.5));
         assert_eq!(rows[0]["s"], json!("ñandú"));
-        assert_eq!(rows[0]["b"], json!([0, 1, 255]));
+        assert_eq!(rows[0]["b"], json!({"$blob": "AAH/"}));
         assert_eq!(rows[0]["n"], Value::Null);
+    }
+
+    #[test]
+    fn blobs_cross_the_bridge_byte_by_byte() {
+        let conn = open_memory().unwrap();
+        exec(&conn, "CREATE TABLE t (b BLOB)").unwrap();
+        for size in [0, 1, 2, 3, 4, 255, 256, 257, 70_001] {
+            let bytes: Vec<u8> = (0..size).map(|i: u32| (i * 31 % 256) as u8).collect();
+            run(&conn, "DELETE FROM t", &Value::Null).unwrap();
+            run(&conn, "INSERT INTO t VALUES (?)", &json!([{"$blob": base64_encode(&bytes)}])).unwrap();
+            let stored: Vec<u8> = conn.query_row("SELECT b FROM t", [], |r| r.get(0)).unwrap();
+            assert_eq!(stored, bytes, "{size} bytes al escribir");
+            let row = &all(&conn, "SELECT b FROM t", &Value::Null).unwrap()[0];
+            assert_eq!(base64_decode(row["b"]["$blob"].as_str().unwrap()).unwrap(), bytes, "{size} bytes al leer");
+        }
+        for bad in [json!({"$blob": "AAH"}), json!({"$blob": "A==="}), json!({"$blob": "AA*/"}), json!({"$blob": 1}), json!({"x": "AAH/"}), json!([1, 2])] {
+            assert!(run(&conn, "INSERT INTO t VALUES (?)", &json!([bad])).is_err(), "{bad} no es un BLOB");
+        }
     }
 
     #[test]
