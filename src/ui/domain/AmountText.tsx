@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { ArrowLeftRight } from 'lucide-react';
 import type { Currency, Minor, TxKind } from '../../core/types';
 import { useT } from '../../i18n';
@@ -16,19 +16,19 @@ export interface AmountTextProps {
   minor: Minor;
   currency?: Currency;
   locale?: string;
-  /** Tamaño: `hero` cifra protagonista elástica, `l` saldo de cuenta, `m`, `row` filas, `table` tablas. */
+  /** `hero` protagonista (usa `HeroAmount`), `l` saldo de una cuenta, `m` totales y fichas, `row` filas, `table` tablas. */
   size?: AmountSize;
   /** `sign` (móvil y listas), `parens` (tablas e informes: negativos entre paréntesis), `columns` (Entra/Sale sin signo). */
   notation?: 'sign' | 'parens' | 'columns';
   /** Tipo del movimiento: decide signo, glifo y color. */
   kind?: TxKind;
-  /** Tachado en --ink-3; sigue visible y no suma. */
+  /** Tachado; sigue visible y no suma. */
   voided?: boolean;
   /** Trazo de resaltador bajo la cifra. Solo una instancia por pantalla. */
   highlight?: boolean;
-  /** Cuenta del valor anterior al nuevo en --d-count. */
+  /** Al cambiar, las cifras que cambian ruedan hasta la nueva. */
   animate?: boolean;
-  /** Sobre el bosque: símbolo en --on-forest-2 y cifra en --on-forest. */
+  /** Sobre la pieza bosque. */
   onForest?: boolean;
   /** Sin color de tipo (p. ej. totales neutros). */
   neutral?: boolean;
@@ -37,39 +37,44 @@ export interface AmountTextProps {
   /** Lectura completa para lectores de pantalla; por defecto se genera en palabras. */
   label?: string;
   className?: string;
-  /** Raya bajo la cifra: `single` subtotal, `double` total (§5.6). */
+  /** Raya bajo la cifra: `single` subtotal, `double` total . */
   rule?: 'none' | 'single' | 'double';
 }
 
 let highlightCount = 0;
 
-function useCountUp(target: Minor, enabled: boolean): Minor {
-  const [shown, setShown] = useState(target);
-  const from = useRef(target);
+const DIGIT = /\d/;
+
+/** Mientras dura el giro, el texto anterior; después, null. */
+function usePrevious(text: string, enabled: boolean): string | null {
+  const [from, setFrom] = useState<string | null>(null);
+  const last = useRef(text);
   useEffect(() => {
-    if (!enabled || prefersReducedMotion() || from.current === target) {
-      from.current = target;
-      setShown(target);
-      return;
-    }
-    const start = performance.now();
-    const a = from.current;
-    const duration = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--d-count')) || 600;
-    let frame = 0;
-    const tick = (now: number) => {
-      const p = Math.min(1, (now - start) / duration);
-      const eased = 1 - Math.pow(1 - p, 4);
-      setShown(p >= 1 ? target : Math.round(a + (target - a) * eased));
-      if (p < 1) frame = requestAnimationFrame(tick);
-      else from.current = target;
-    };
-    frame = requestAnimationFrame(tick);
-    return () => {
-      cancelAnimationFrame(frame);
-      from.current = target;
-    };
-  }, [target, enabled]);
-  return shown;
+    const before = last.current;
+    last.current = text;
+    if (!enabled || before === text || prefersReducedMotion()) return;
+    setFrom(before);
+    const ms = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--dur-count')) || 700;
+    const id = window.setTimeout(() => setFrom(null), ms + 250);
+    return () => window.clearTimeout(id);
+  }, [text, enabled]);
+  return from;
+}
+
+/** Cada cifra que cambia es una columna del 0 al 9 que rueda hasta su sitio; las demás no se tocan. */
+function rolling(text: string, from: string): ReactNode {
+  return [...text].map((ch, i) => {
+    // Se comparan por la derecha: las unidades con las unidades.
+    const place = text.length - i;
+    const old = from[from.length - place];
+    if (!DIGIT.test(ch) || old === ch) return ch;
+    const start = old !== undefined && DIGIT.test(old) ? Number(old) : 0;
+    return (
+      <span key={`${place}`} className="ui-roll" style={{ '--from': start, '--to': Number(ch), '--i': i } as CSSProperties}>
+        {ch}
+      </span>
+    );
+  });
 }
 
 /** Toda cifra de dinero de la app: signo antes que color, tabular, nunca truncada, leída en palabras. */
@@ -92,16 +97,17 @@ export function AmountText({
 }: AmountTextProps) {
   const t = useT();
   const loc = locale ?? getLocale();
-  const shown = useCountUp(minor, animate);
   const mode: AmountNotation = notation === 'columns' ? 'plain' : notation;
-  const parts = amountParts(shown, { locale: loc, currency, kind, notation: mode, symbol });
-  const finalParts = shown === minor ? parts : amountParts(minor, { locale: loc, currency, kind, notation: mode, symbol });
+  const parts = amountParts(minor, { locale: loc, currency, kind, notation: mode, symbol });
+  const before = usePrevious(parts.integer + parts.fraction, animate);
+  const integer = before === null ? parts.integer : rolling(parts.integer, before.slice(0, before.length - parts.fraction.length));
+  const fraction = before === null ? parts.fraction : rolling(parts.fraction, before.slice(before.length - parts.fraction.length));
 
   useEffect(() => {
     if (!highlight) return;
     highlightCount += 1;
     if (import.meta.env.DEV && highlightCount > 1) {
-      console.warn('[ui] Más de un AmountText con highlight en pantalla: el resaltador va una sola vez (DESIGN §6).');
+      console.warn('[ui] Más de un AmountText con highlight en pantalla: el resaltador va una sola vez (DESIGN §2).');
     }
     return () => {
       highlightCount -= 1;
@@ -143,7 +149,7 @@ export function AmountText({
         rule !== 'none' && `ui-amount--rule-${rule}`,
         className,
       )}
-      style={{ '--chars': finalParts.chars } as CSSProperties}
+      style={{ '--chars': parts.chars, '--sym': parts.symbol.length } as CSSProperties}
       role="img"
       aria-label={aria}
       data-amount=""
@@ -153,11 +159,11 @@ export function AmountText({
         {parts.parens ? <span className="ui-amount__paren">(</span> : null}
         {parts.sign === '' ? null : <span className="ui-amount__sign">{parts.sign}</span>}
         {parts.symbol === '' ? null : <span className="ui-amount__symbol">{parts.symbol}</span>}
-        <span className="ui-amount__int">{parts.integer}</span>
+        <span className="ui-amount__int">{integer}</span>
         {parts.fraction === '' ? null : (
           <span className={cx('ui-amount__frac', anatomy && 'ui-amount__frac--sup')}>
             {parts.decimal}
-            {parts.fraction}
+            {fraction}
           </span>
         )}
         {parts.parens ? <span className="ui-amount__paren">)</span> : null}
@@ -165,7 +171,3 @@ export function AmountText({
     </span>
   );
 }
-
-/** Alias de `AmountText` (nombre del contrato de ARCHITECTURE.md). */
-export const MoneyText = AmountText;
-export type MoneyTextProps = AmountTextProps;

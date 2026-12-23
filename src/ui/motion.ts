@@ -1,0 +1,55 @@
+// Movimiento reutilizable (DESIGN.md §6). El CSS vive en base.css; aquí solo lo que necesita JavaScript.
+import { flushSync } from 'react-dom';
+import { prefersReducedMotion, supports } from './lib';
+
+/** Nombre que comparten la fila tocada y el detalle que se abre. Uno a la vez en toda la página. */
+const MORPH = 'cuadra-morph';
+
+let source: HTMLElement | null = null;
+let expiry = 0;
+
+function release(el: HTMLElement | null): void {
+  el?.style.removeProperty('view-transition-name');
+}
+
+/**
+ * Marca la pieza que «se convierte» en el detalle. Se llama justo antes de navegar con `viewTransition`; la hoja o el
+ * panel del shell recogen el nombre con `morphTo`. `ListItem` ya lo hace solo al abrirse. Sin soporte no hace nada.
+ */
+export function morphFrom(el: Element | null | undefined): void {
+  release(source);
+  source = null;
+  window.clearTimeout(expiry);
+  if (!(el instanceof HTMLElement) || !supports.viewTransition() || prefersReducedMotion()) return;
+  source = el;
+  el.style.setProperty('view-transition-name', MORPH);
+  // Si la navegación no llega a ocurrir, el nombre no se queda puesto.
+  expiry = window.setTimeout(() => morphFrom(null), 1200);
+}
+
+/**
+ * El detalle toma el relevo de la pieza marcada (en un `useLayoutEffect` del destino). Devuelve si hubo relevo, para
+ * que el destino no anime además su propia entrada.
+ */
+export function morphTo(el: HTMLElement | null): boolean {
+  if (source === null || el === null) return false;
+  release(source);
+  source = null;
+  window.clearTimeout(expiry);
+  el.style.setProperty('view-transition-name', MORPH);
+  window.setTimeout(() => release(el), 1000);
+  return true;
+}
+
+/** Cambia el DOM con transición de vista si existe; si no, al instante. Devuelve cuando el DOM ya cambió. */
+export async function withTransition(update: () => void): Promise<void> {
+  if (!supports.viewTransition() || prefersReducedMotion()) {
+    update();
+    return;
+  }
+  const transition = document.startViewTransition(() => flushSync(update));
+  // Otra transición puede saltarse esta: no es un error.
+  transition.ready.catch(() => {});
+  transition.finished.catch(() => {});
+  await transition.updateCallbackDone;
+}

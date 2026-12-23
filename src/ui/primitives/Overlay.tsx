@@ -65,7 +65,7 @@ export interface SheetProps {
   headerAction?: ReactNode;
   /** Pie fijo (acciones). */
   footer?: ReactNode;
-  /** Fondo teñido (p. ej. `var(--out-wash)` en Nuevo movimiento). */
+  /** Tinte del tipo de movimiento (`var(--c-out-container)`): se mezcla con el fondo de la hoja. */
   tint?: string;
   /** Oculta el título visualmente (sigue siendo el nombre accesible). */
   hideTitle?: boolean;
@@ -218,12 +218,12 @@ export interface InfoTipProps {
   children: ReactNode;
   /** Nombre accesible del botón (por defecto «Más información»). */
   label?: string;
-  /** `warn` usa --warn-ink en el icono (avisos suaves que no bloquean). */
+  /** `warn` tiñe el icono de aviso. */
   tone?: 'info' | 'warn';
   className?: string;
 }
 
-/** Icono Info de 16px que abre un popover anclado con la explicación. */
+/** Icono de 16 px que abre un popover anclado con la explicación. */
 export function InfoTip({ children, label, tone = 'info', className }: InfoTipProps) {
   const t = useT();
   const id = useId();

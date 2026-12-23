@@ -1,5 +1,5 @@
 // Utilidades internas del sistema de diseño: clases, detección de funciones y top layer.
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type MouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
 
 /** Une clases ignorando falsos. */
 export function cx(...parts: Array<string | false | null | undefined>): string {
@@ -121,4 +121,43 @@ export function useControllable<T>(value: T | undefined, initial: T, onChange?: 
     [controlled],
   );
   return [controlled ? value : inner, set];
+}
+
+const LONG_PRESS_MS = 400;
+
+/** Mantener pulsado (o clic derecho) como atajo de otra cosa: nunca la única forma de llegar a ella. */
+export function useLongPress(onLongPress: (() => void) | undefined) {
+  const timer = useRef<number | undefined>(undefined);
+  const fired = useRef(false);
+  const callback = useRef(onLongPress);
+  callback.current = onLongPress;
+  const stop = () => window.clearTimeout(timer.current);
+  useEffect(() => stop, []);
+  return {
+    /** ¿El clic que llega ahora es el final de una pulsación larga? Si lo es, se consume. */
+    consumed: () => {
+      const was = fired.current;
+      fired.current = false;
+      return was;
+    },
+    handlers: {
+      onPointerDown: (e: ReactPointerEvent) => {
+        fired.current = false;
+        if (e.button !== 0 || callback.current === undefined) return;
+        timer.current = window.setTimeout(() => {
+          fired.current = true;
+          vibrate(12);
+          callback.current?.();
+        }, LONG_PRESS_MS);
+      },
+      onPointerUp: stop,
+      onPointerLeave: stop,
+      onPointerCancel: stop,
+      onContextMenu: (e: MouseEvent) => {
+        if (callback.current === undefined) return;
+        e.preventDefault();
+        if (!fired.current) callback.current();
+      },
+    },
+  };
 }

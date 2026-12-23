@@ -715,11 +715,11 @@
 }
 /* Con el texto muy grande (200 %) el segmentado de Apariencia no cabe en una línea: pasa a dos sin desbordar. */
 @container (width < 18rem) {
-  .more .ui-seg {
+  .more .ui-group {
     flex-wrap: wrap;
     border-radius: var(--r-2);
   }
-  .more .ui-seg__opt {
+  .more .ui-group__opt {
     flex: 1 1 auto;
   }
 }

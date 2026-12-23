@@ -159,7 +159,7 @@ cuadra/
     │   ├── primitives/          # Button, IconButton, Card, Sheet, Dialog, Segmented, Chip, Input,
     │   │                        # Select (con "+ Crear …"), Switch, DateField, Toast, EmptyState,
     │   │                        # Skeleton, ListRow (acciones al deslizar), InfoTip, Banner, Stack
-    │   ├── domain/              # presentacionales con tipos del núcleo: MoneyText, AmountKeypad,
+    │   ├── domain/              # presentacionales con tipos del núcleo: AmountText, AmountKeypad,
     │   │                        # KindBadge, AccountChip, FieldInput, FilterChips, PeriodPicker
     │   └── charts/              # SVG a mano: Bars, Donut, Line, Sparkline (+ uPlot opcional)
     ├── i18n/
@@ -1985,7 +1985,7 @@ Reglas de propiedad: **una carpeta = un dueño por oleada**. Fuera de su carpeta
 | **1A Andamiaje** | Sonnet medium | raíz (`package.json`, configs, `index.html`, `public/`, `scripts/`), `src/main.tsx`, `src/app/**`, `src/i18n/index.ts`, `src/i18n/format.ts`, `src/i18n/es/{index,common}.ts`, `src/test/{setup,architecture.test}.ts` | Vite 8 + React 19 + TS 7 estricto + Vitest + PWA (prompt) + hash router desde el registro (con una feature de prueba), shell vacío con barra inferior/lateral y FAB que leen el registro, `CuadraProvider`/`useCuadraQuery` | `app/registry/types.ts` y `app/data/*` con las firmas de 5.1–5.2 |
 | **1B Contratos del núcleo** | Opus high | `src/core/{index,ports,types,errors,result,money,dates,ids,text,events,uow,recipes}.ts`, `src/core/sql/**`, `src/core/services/*.ts` (stubs), `src/i18n/es/errors.ts`, `src/test/harness.ts` | Tipos y firmas exactas de la sección 3; `Money`, `dates`, `ids`, `compileFilter` **implementados con sus pruebas** (1–15); cada servicio como stub que lanza `not_implemented`; `createCuadra` cableado | Todo `src/core/index.ts` compila; `createTestCuadra` funciona con el driver de 1C |
 | **1C Datos** | Opus medium | `src/data/**` | `001_init.sql` (sección 2.2), `migrate.ts` (pruebas 16–21), `nodeDriver`, `wasmDriver` + `db.worker.ts` + `tabLock` + `idbStore` + respaldo `:memory:`+IDB, `mutex`, `openDatabase()` | `SqlDriver` según 3.1 (copiado literal de este documento hasta que 1B lo publique) |
-| **1D Sistema de diseño** | Opus medium | `src/ui/**`, `src/features/_gallery/**` | `tokens.css` (DESIGN.md), primitivas, `ui/domain` (AmountKeypad, MoneyText, FieldInput, FilterChips, PeriodPicker), gráficas SVG; galería en `#/_ui` con claro/oscuro y 360 px | Props tipadas de cada componente; `ui/index.ts` |
+| **1D Sistema de diseño** | Opus medium | `src/ui/**`, `src/features/_gallery/**` | `tokens.css` (DESIGN.md), primitivas, `ui/domain` (AmountKeypad, AmountText, FieldInput, FilterChips, PeriodPicker), gráficas SVG; galería en `#/_ui` con claro/oscuro y 360 px | Props tipadas de cada componente; `ui/index.ts` |
 
 Orden interno: 1B publica `ports.ts` y `types.ts` en la primera hora; 1C y 1D se basan en este documento mientras tanto.
 

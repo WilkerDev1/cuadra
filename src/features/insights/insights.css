@@ -85,8 +85,8 @@
 .ins-hero__count { margin: 0; font-size: var(--t-amount-l); font-weight: var(--w-figure); line-height: var(--lh-tight); }
 .ins-hero__cmp { margin: 0; display: inline-flex; align-items: center; gap: var(--s-1); font-size: var(--t-small); color: var(--ink-2); font-variant-numeric: var(--num); }
 .ins-chartpick { display: flex; align-items: center; gap: var(--s-1); max-inline-size: 100%; }
-.ins-chartpick .ui-seg { max-inline-size: 100%; }
-@container (width < 30rem) { .ins-chartpick { inline-size: 100%; } .ins-chartpick .ui-seg { flex: 1; } }
+.ins-chartpick .ui-group { max-inline-size: 100%; }
+@container (width < 30rem) { .ins-chartpick { inline-size: 100%; } .ins-chartpick .ui-group { flex: 1; } }
 
 .ins-chart { margin: 0; display: grid; gap: var(--s-2); min-inline-size: 0; }
 .ins-chart__note { margin: 0; font-size: var(--t-meta); color: var(--ink-3); }
