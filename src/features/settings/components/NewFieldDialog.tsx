@@ -15,13 +15,16 @@ import { useRun } from '../lib/useRun';
 export function NewFieldDialog({ open, onClose, fields }: { open: boolean; onClose: () => void; fields: readonly Field[] }) {
   const t = useT('settings');
   const [dirty, setDirty] = useState(false);
+  // Cada vez que se abre, en blanco. No al cerrar: se vería vaciarse mientras se va.
+  const [turn, setTurn] = useState({ open, n: 0 });
+  if (turn.open !== open) setTurn({ open, n: open ? turn.n + 1 : turn.n });
   const close = () => {
     setDirty(false);
     onClose();
   };
   return (
     <Sheet open={open} onClose={close} title={t('new.title')} dirty={dirty}>
-      <NewField onClose={close} onDirty={() => setDirty(true)} fields={fields} />
+      <NewField key={turn.n} onClose={close} onDirty={() => setDirty(true)} fields={fields} />
     </Sheet>
   );
 }

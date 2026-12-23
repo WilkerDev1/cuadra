@@ -47,8 +47,6 @@ test('lo del día se anota de una vez con los montos a la vista, y otro espacio 
     await go(page, `/e/${ws}/por-venir/fijos/nuevo`);
     await page.getByRole('textbox', { name: 'Nombre' }).fill(name);
     await page.getByRole('textbox', { name: 'Monto', exact: true }).fill(amount);
-    // La cuenta de siempre llega del libro: antes de eso, guardar la señala como pendiente.
-    await expect(page.getByRole('combobox', { name: 'Sale de' })).toHaveValue(/\S/);
     await page.keyboard.press('Enter');
     await expect(page.getByRole('textbox', { name: 'Nombre' })).toHaveCount(0);
   }

@@ -62,6 +62,7 @@ export function DateField({
   const popId = useId();
   const [open, setOpen] = useState<'pop' | 'sheet' | null>(null);
   const [note, setNote] = useState<string | null>(null);
+  const [picks, setPicks] = useState(0);
   const root = useRef<HTMLSpanElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -99,7 +100,9 @@ export function DateField({
     setOpen(null);
   };
   const pick = (iso: IsoDate) => {
-    if (take(iso)) close(true);
+    if (!take(iso)) return;
+    setPicks((n) => n + 1);
+    close(true);
   };
 
   const diff = value === '' ? null : dayDiff(value, today);
@@ -110,7 +113,7 @@ export function DateField({
   /** Para escribirla donde el campo no está a mano: en la hoja y al abrir una ficha. */
   const typed = (
     <span className="ui-input ui-cal__typed">
-      <DateText optional={clearable} value={value} today={today} name={t('ui.date.type')} control={{ 'data-control': '' }} onTake={take} onEmpty={() => (clearable ? onChange('') : undefined)} onUnread={(text) => setNote(t('ui.date.unread', { text }))} onDone={() => close(true)} />
+      <DateText optional={clearable} value={value} picks={picks} today={today} name={t('ui.date.type')} control={{ 'data-control': '' }} onTake={take} onEmpty={() => (clearable ? onChange('') : undefined)} onUnread={(text) => setNote(t('ui.date.unread', { text }))} onDone={() => close(true)} />
     </span>
   );
   const calendar = (
@@ -126,6 +129,7 @@ export function DateField({
         ? {
             onClear: () => {
               onChange('');
+              setPicks((n) => n + 1);
               close(true);
             },
           }
@@ -163,6 +167,7 @@ export function DateField({
             optional={clearable}
             ref={input}
             value={value}
+            picks={picks}
             today={today}
             control={control}
             name={name}
@@ -180,7 +185,7 @@ export function DateField({
             }}
           />
           {quick && !locked ? (
-            <button type="button" className="ui-date__quick" onMouseDown={(e) => e.preventDefault()} onClick={() => take(quickDay)}>
+            <button type="button" className="ui-date__quick" onMouseDown={(e) => e.preventDefault()} onClick={() => take(quickDay) && setPicks((n) => n + 1)}>
               {t(value === today ? 'ui.date.yesterday' : 'ui.date.today')}
             </button>
           ) : null}
@@ -226,6 +231,8 @@ export function DateField({
 interface DateTextProps {
   ref?: React.Ref<HTMLInputElement>;
   value: string;
+  /** Cuántas veces se ha elegido fuera del texto, aunque saliera la misma fecha. */
+  picks: number;
   today: string;
   control: object;
   name?: string | undefined;
@@ -246,14 +253,21 @@ interface DateTextProps {
 }
 
 /** El texto de la fecha: en reposo se lee, al entrar se escribe. */
-function DateText({ ref, value, today, control, name, disabled, readOnly, autoFocus, compact = false, optional = false, onTake, onEmpty, onUnread, onClick, onDown, onDone }: DateTextProps) {
+function DateText({ ref, value, picks, today, control, name, disabled, readOnly, autoFocus, compact = false, optional = false, onTake, onEmpty, onUnread, onClick, onDown, onDone }: DateTextProps) {
   const t = useT();
   /** Lo que se está escribiendo; `null`: en reposo. */
   const [typed, setTyped] = useState<string | null>(null);
+  // La fecha también cambia sin salir del campo (el calendario, «Hoy»): lo que había escrito es de la de antes, y al
+  // salir la devolvería.
+  const [seen, setSeen] = useState(`${picks} ${value}`);
+  if (seen !== `${picks} ${value}`) {
+    setSeen(`${picks} ${value}`);
+    if (typed !== null && wholeDate(typed) !== value) setTyped(typedDate(value));
+  }
   const settle = (): boolean => {
     if (typed === null) return true;
     const clean = typed.trim();
-    setTyped(document.activeElement?.contains(document.body) === false ? null : null);
+    setTyped(null);
     if (clean === typedDate(value)) return true;
     if (clean === '') {
       if (value !== '') onEmpty();
