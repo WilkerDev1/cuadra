@@ -121,6 +121,9 @@ const indexes = new WeakMap<readonly Habit[], HabitIndex>();
 /** Las palabras que comparan dos conceptos. El número de la factura o del terminal no cuenta. */
 const plainWords = (text: string): string[] => conceptWords(text).filter((w) => !/\d/.test(w));
 
+/** El mismo concepto, cifras incluidas: ni mayúsculas, ni tildes, ni signos. Sin letras ni cifras, tal cual. */
+const textKey = (text: string): string => normalizeSearch(text).replace(/[^\p{L}\p{N}]+/gu, ' ').trim() || normalizeSearch(text);
+
 /** «COMPRA EL SOL 4532» y «Compra El Sol 8871» son el mismo concepto: ni tildes, ni signos, ni las palabras con cifras. */
 export const conceptKey = (text: string): string =>
   normalizeSearch(text).split(/[^a-z0-9]+/).filter((w) => w !== '' && !/\d/.test(w)).join(' ');
@@ -136,7 +139,7 @@ function indexOf(habits: readonly Habit[]): HabitIndex {
       else list.push(value);
     };
     for (const habit of [...habits].sort((a, b) => (b.last ?? '').localeCompare(a.last ?? '') || b.uses - a.uses)) {
-      add(byText, normalizeSearch(habit.description), habit);
+      add(byText, textKey(habit.description), habit);
       add(byKey, conceptKey(habit.description), habit);
       const words = [...new Set(plainWords(habit.description))];
       for (const w of words) add(byWord, w, { habit, words });
@@ -162,7 +165,7 @@ function pastOf(draft: PartialDraft, kind: 'income' | 'expense' | null, habits: 
   const { byText, byKey, byWord, byFirst } = indexOf(habits);
   const ofKind = (h: Habit) => kind === null || h.kind === kind;
   const pick = (list: readonly Habit[], how: Past['how']): Past | null => (list.some((h) => h.kind !== list[0]!.kind) ? null : { habit: list[0]!, how });
-  const same = (byText.get(normalizeSearch(draft.description)) ?? []).filter(ofKind);
+  const same = (byText.get(textKey(draft.description)) ?? []).filter(ofKind);
   if (same.length > 0) return pick(same, 'exact');
   const own = [...new Set(plainWords(draft.description))];
   if (own.length === 0) return null;

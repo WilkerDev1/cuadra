@@ -80,6 +80,16 @@ describe('autofill: quién manda', () => {
     expect([filled.kind?.confidence, filled.accountId, filled.values[WHO]]).toEqual(['low', null, undefined]);
   });
 
+  it.each([
+    ['Alquiler del salón.', 'ALQUILER DEL SALON'],
+    ['CHEQUE PAGADO NO. 1203', 'Cheque pagado no 1203'],
+    ['POS*EL SOL', 'pos el sol'],
+  ])('«%s» y «%s» son el mismo concepto: los signos no cuentan', (before, now) => {
+    const habits: Habit[] = [{ description: before, uses: 1, kind: 'expense', accountId: 'banco', lastValues: { [WHO]: list('Ana Pérez') } }];
+    const filled = autofill(draft({ accountId: null, description: now }), { ...CTX, habits });
+    expect([filled.accountId?.value, filled.values[WHO]?.why]).toEqual(['banco', 'last_time']);
+  });
+
   it('a igual concepto manda lo último, aunque otro se usara más', () => {
     const at = (description: string, last: string, uses: number, cat: string): Habit => ({ description, last, uses, kind: 'expense', accountId: 'caja', lastValues: { [CAT]: list(cat) } });
     const habits = [at('Super El Sol 11', '2026-01-01', 9, 'Agua'), at('Súper El Sol 12', '2026-02-01', 1, 'Nómina')];
