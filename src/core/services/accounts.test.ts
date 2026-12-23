@@ -423,13 +423,13 @@ describe('ajustes', () => {
     await expect(t.cuadra.settings.set('theme', 'neon' as never)).rejects.toThrow();
 
     const ws = (await t.cuadra.workspaces.create({ name: 'Colmado' })).value;
-    expect(await t.cuadra.settings.getWs(ws.id, 'capture.lastKind')).toBe('expense');
+    expect(await t.cuadra.settings.getWs(ws.id, 'capture.kind')).toBe('last');
     expect(await t.cuadra.settings.getWs(ws.id, 'home.cards')).toEqual([]);
-    await t.cuadra.settings.setWs(ws.id, 'capture.lastKind', 'income');
+    await t.cuadra.settings.setWs(ws.id, 'capture.kind', 'income');
     await t.cuadra.settings.setWs(ws.id, 'ledger.columns', ['date', 'amount']);
-    expect(await t.cuadra.settings.getWs(ws.id, 'capture.lastKind')).toBe('income');
+    expect(await t.cuadra.settings.getWs(ws.id, 'capture.kind')).toBe('income');
     expect(await t.cuadra.settings.getWs(ws.id, 'ledger.columns')).toEqual(['date', 'amount']);
-    await expect(t.cuadra.settings.setWs('nope', 'capture.lastKind', 'income')).rejects.toMatchObject({
+    await expect(t.cuadra.settings.setWs('nope', 'capture.kind', 'income')).rejects.toMatchObject({
       code: 'not_found',
     });
   });

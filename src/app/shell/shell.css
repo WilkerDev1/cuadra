@@ -303,7 +303,7 @@
 }
 .inspector__panel {
   display: flex; flex-direction: column; block-size: 100%; min-block-size: 0; overflow: hidden;
-  --sheet-bg: var(--c-surface-container);
+  --sheet-bg: light-dark(var(--c-surface-container), var(--c-surface-container-low));
   border-radius: var(--shape-xl); background: var(--sheet-bg);
   animation: ui-fade-in var(--motion-effects) both;
 }

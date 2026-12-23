@@ -13,12 +13,20 @@ export const feature: FeatureModule = {
       titleKey: 'ledger.detail.title',
       lazy: () => import('./routes/TransactionDetail'),
     },
+    {
+      path: 'movimientos/:txId/dividir',
+      scope: 'workspace',
+      presentation: 'sheet',
+      titleKey: 'ledger.split.title',
+      behind: 'movimientos',
+      lazy: () => import('./routes/SplitMovement'),
+    },
     { path: 'cambiar', scope: 'workspace', presentation: 'sheet', behind: 'movimientos', titleKey: 'ledger.bulk.title', lazy: () => import('./routes/BulkChange') },
     { path: 'lotes', scope: 'workspace', titleKey: 'ledger.batches.title', lazy: () => import('./routes/Batches') },
     { path: 'lotes/:batchId', scope: 'workspace', titleKey: 'ledger.batch.title', lazy: () => import('./routes/BatchDetail') },
   ],
   nav: [
     { id: 'movements', destination: 'movements', to: 'movimientos', labelKey: 'ledger.nav', icon: Rows3, order: 10, goKey: 'm' },
-    { id: 'batches', destination: 'movements', to: 'lotes', labelKey: 'ledger.batches.title', icon: Layers, order: 30 },
+    { id: 'batches', destination: 'movements', to: 'lotes', labelKey: 'ledger.batches.title', tab: false, icon: Layers, order: 30 },
   ],
 };

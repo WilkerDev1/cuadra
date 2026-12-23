@@ -1,85 +1,82 @@
-// Hoja de filtros: todos los criterios combinables (AND). Se edita un borrador y se aplica de una vez.
-import { useState, type ReactNode } from 'react';
-import type { Account, Field, FieldCondition, TxFilter, TxKind } from '../../../core';
+// Todos los criterios de un filtro, combinables. Cada cambio se aplica al momento sobre la lista que hay detrás; el pie
+// dice cuántos quedan.
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { isOpenAccount, Money, type Account, type Field, type FieldCondition, type Id, type TxFilter, type TxKind } from '../../../core';
+import { useMoneyParse, useTotals, useWorkspaceId } from '../../../app/data/hooks';
+import { queryDefs } from '../../../app/data/queryDefs';
+import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
+import { useModule } from '../../../app/registry/hooks';
 import { useToday } from '../../../app/state/day';
-import { isOpenAccount, Money } from '../../../core';
-import { useMoneyParse } from '../../../app/data/hooks';
 import { useT } from '../../../i18n';
 import { amountExample } from '../../../i18n/format';
 import { Button, Chip, cssColor, DateField, Field as FormField, Input, Segmented, Sheet } from '../../../ui';
 import { setFieldCondition, toggle } from '../logic/filterChips';
 
 const KINDS: TxKind[] = ['income', 'expense', 'transfer', 'opening'];
+const FLAGS = ['incomplete', 'receiptMissing', 'hasAttachment', 'reconciled'] as const;
+
+/** Por dónde se abre: el id de un campo, o uno de estos. */
+export type FilterSection = 'all' | 'account' | 'amount' | (string & {});
 
 export interface FilterSheetProps {
-  open: boolean;
+  /** `null`: cerrada. */
+  section: FilterSection | null;
   filter: TxFilter;
   accounts: readonly Account[];
   fields: readonly Field[];
   /** Pantalla de una cuenta: sin selector de cuentas. */
-  fixedAccount: boolean;
   minorDigits: number;
-  onApply: (filter: TxFilter) => void;
+  onChange: (filter: TxFilter) => void;
+  onClear: () => void;
   onClose: () => void;
 }
 
 export function FilterSheet(props: FilterSheetProps) {
-  // Se monta de nuevo cada vez que se abre: el borrador parte del filtro actual.
-  return props.open ? <FilterSheetBody {...props} /> : null;
+  // Se monta de nuevo cada vez que se abre: lo escrito a medias en un monto no se queda.
+  return props.section === null ? null : <Body {...props} section={props.section} />;
 }
 
-function Group({ title, children }: { title: string; children: ReactNode }) {
+function Group({ title, id, children }: { title: string; id: string; children: ReactNode }) {
   return (
-    <fieldset className="lg-fs__group">
+    <fieldset className="lg-fs__group" data-section={id}>
       <legend>{title}</legend>
       {children}
     </fieldset>
   );
 }
 
-/** Color de opción guardado como `tint-N` o `#rrggbb` → valor CSS. */
-function minorToText(minor: number | undefined, digits: number): string {
-  return minor === undefined ? '' : Money.toDecimalString(minor, digits);
-}
+const minorToText = (minor: number | undefined, digits: number): string => (minor === undefined ? '' : Money.toDecimalString(minor, digits));
+const drop = (f: TxFilter, key: keyof TxFilter): TxFilter => {
+  const rest = { ...f };
+  delete rest[key];
+  return rest;
+};
+/** Con la lista vacía, sin el criterio. */
+const withList = <K extends 'kinds' | 'accountIds' | 'taxIds'>(f: TxFilter, key: K, list: TxFilter[K]): TxFilter => (list === undefined || list.length === 0 ? drop(f, key) : { ...f, [key]: list });
 
-function FilterSheetBody({ filter, accounts, fields, fixedAccount, minorDigits, onApply, onClose }: FilterSheetProps) {
+function Body({ section, filter, accounts, fields, minorDigits, onChange, onClear, onClose }: FilterSheetProps & { section: FilterSection }) {
   const t = useT();
-  const parse = useMoneyParse();
   const today = useToday();
-  const [draft, setDraft] = useState<TxFilter>(filter);
-  const [min, setMin] = useState(minorToText(filter.amount?.min, minorDigits));
-  const [max, setMax] = useState(minorToText(filter.amount?.max, minorDigits));
-  const [amountError, setAmountError] = useState<string | null>(null);
-  const dirty = JSON.stringify(draft) !== JSON.stringify(filter) || min !== minorToText(filter.amount?.min, minorDigits) || max !== minorToText(filter.amount?.max, minorDigits);
+  const ws = useWorkspaceId();
+  const count = useTotals(filter).data?.count;
+  const taxesOn = useModule('taxes');
+  const taxes = useCuadraQuery({ ...queryDefs.allTaxes(ws), enabled: taxesOn }).data ?? [];
+  const body = useRef<HTMLDivElement>(null);
+  const [round, setRound] = useState(0);
+  // Abierto desde la cabecera de una columna: su filtro a la vista y con el foco.
+  useEffect(() => {
+    if (section === 'all') return;
+    const frame = requestAnimationFrame(() => {
+      const group = body.current?.querySelector<HTMLElement>(`[data-section="${CSS.escape(section)}"]`);
+      group?.scrollIntoView({ block: 'start' });
+      group?.querySelector<HTMLElement>('button, input')?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [section]);
 
-  const apply = () => {
-    const amount: { min?: number; max?: number } = {};
-    for (const [key, text] of [
-      ['min', min],
-      ['max', max],
-    ] as const) {
-      if (text.trim() === '') continue;
-      const r = parse(text);
-      if (!r.ok) {
-        setAmountError(t(`ledger.filter.amountError.${r.error}`, { example: amountExample(minorDigits) }));
-        return;
-      }
-      amount[key] = r.value;
-    }
-    if (amount.min !== undefined && amount.max !== undefined && amount.min > amount.max) {
-      setAmountError(t('ledger.filter.amountError.order'));
-      return;
-    }
-    const next: TxFilter = { ...draft };
-    if (amount.min === undefined && amount.max === undefined) delete next.amount;
-    else next.amount = amount;
-    onApply(next);
-  };
-
-  const cond = (fieldId: string) => draft.fields?.find((c) => c.fieldId === fieldId);
-  const setCond = (fieldId: string, c: FieldCondition | null) => setDraft((d) => setFieldCondition(d, fieldId, c));
+  const cond = (fieldId: string) => filter.fields?.find((c) => c.fieldId === fieldId);
   const usable = fields.filter((f) => f.active || cond(f.id) !== undefined);
-  const activeAccounts = accounts.filter((a) => isOpenAccount(a) || draft.accountIds?.includes(a.id) === true);
+  const open = accounts.filter((a) => isOpenAccount(a) || filter.accountIds?.includes(a.id) === true);
 
   return (
     <Sheet
@@ -87,41 +84,81 @@ function FilterSheetBody({ filter, accounts, fields, fixedAccount, minorDigits, 
       onClose={onClose}
       title={t('ledger.filter.title')}
       height="full"
-      dirty={dirty}
       footer={
         <div className="lg-fs__actions">
           <Button
             variant="ghost"
+            size="lg"
             onClick={() => {
-              setDraft({ ...(filter.period === undefined ? {} : { period: filter.period }), ...(fixedAccount && filter.accountIds !== undefined ? { accountIds: filter.accountIds } : {}) });
-              setMin('');
-              setMax('');
-              setAmountError(null);
+              onClear();
+              setRound((n) => n + 1);
             }}
           >
             {t('ledger.filter.clear')}
           </Button>
-          <Button variant="primary" onClick={apply}>
-            {t('ledger.filter.apply')}
+          <Button variant="filled" size="lg" onClick={onClose}>
+            {count === undefined ? '…' : t('ledger.filter.see', { n: count })}
           </Button>
         </div>
       }
     >
-      <div className="lg-fs">
-        <Group title={t('ledger.filter.kind')}>
+      <div ref={body} key={round} className="lg-fs">
+        <Group id="kind" title={t('ledger.filter.kind')}>
           <div className="lg-fs__chips">
             {KINDS.map((k) => (
-              <Chip key={k} selected={draft.kinds?.includes(k) === true} onClick={() => setDraft((d) => ({ ...d, kinds: toggle(d.kinds, k) }))}>
+              <Chip key={k} selected={filter.kinds?.includes(k) === true} onClick={() => onChange(withList(filter, 'kinds', toggle(filter.kinds, k)))}>
                 {t(`ledger.kind.${k}`)}
               </Chip>
             ))}
           </div>
         </Group>
-        <Group title={t('ledger.filter.status')}>
+        {usable
+          .filter((f) => f.role === 'category')
+          .map((f) => (
+            <FieldFilter key={f.id} field={f} cond={cond(f.id)} onChange={(c) => onChange(setFieldCondition(filter, f.id, c))} today={today} />
+          ))}
+        <Group id="account" title={t('ledger.filter.account')}>
+          <div className="lg-fs__chips">
+            {open.map((a) => (
+              <Chip key={a.id} selected={filter.accountIds?.includes(a.id) === true} onClick={() => onChange(withList(filter, 'accountIds', toggle(filter.accountIds, a.id)))}>
+                {a.name}
+              </Chip>
+            ))}
+          </div>
+        </Group>
+        <AmountFilter amount={filter.amount} minorDigits={minorDigits} onChange={(amount) => onChange(amount === undefined ? drop(filter, 'amount') : { ...filter, amount })} />
+        {usable
+          .filter((f) => f.role !== 'category')
+          .map((f) => (
+            <FieldFilter key={f.id} field={f} cond={cond(f.id)} onChange={(c) => onChange(setFieldCondition(filter, f.id, c))} today={today} />
+          ))}
+        {taxesOn && taxes.length > 0 ? (
+          <Group id="taxes" title={t('ledger.marked.taxes')}>
+            <div className="lg-fs__chips">
+              {taxes
+                .filter((x) => x.active || filter.taxIds?.includes(x.id) === true)
+                .map((x) => (
+                  <Chip key={x.id} selected={filter.taxIds?.includes(x.id) === true} onClick={() => onChange(withList(filter, 'taxIds', toggle<Id>(filter.taxIds, x.id)))}>
+                    {x.name}
+                  </Chip>
+                ))}
+            </div>
+          </Group>
+        ) : null}
+        <Group id="flags" title={t('ledger.filter.more')}>
+          <div className="lg-fs__chips">
+            {FLAGS.map((key) => (
+              <Chip key={key} selected={filter[key] === true} onClick={() => onChange(filter[key] === true ? drop(filter, key) : { ...filter, [key]: true })}>
+                {t(`ledger.filter.${key}.chip`)}
+              </Chip>
+            ))}
+          </div>
+        </Group>
+        <Group id="status" title={t('ledger.filter.status')}>
           <Segmented<'active' | 'voided' | 'all'>
             label={t('ledger.filter.status')}
-            value={draft.status ?? 'active'}
-            onChange={(s) => setDraft((d) => ({ ...d, status: s }))}
+            value={filter.status ?? 'active'}
+            onChange={(status) => onChange(status === 'active' ? drop(filter, 'status') : { ...filter, status })}
             options={[
               { value: 'active', label: t('ledger.filter.status.active') },
               { value: 'voided', label: t('ledger.filter.status.voided') },
@@ -129,35 +166,42 @@ function FilterSheetBody({ filter, accounts, fields, fixedAccount, minorDigits, 
             ]}
           />
         </Group>
-        {fixedAccount ? null : (
-          <Group title={t('ledger.filter.account')}>
-            <div className="lg-fs__chips">
-              {activeAccounts.map((a) => (
-                <Chip key={a.id} selected={draft.accountIds?.includes(a.id) === true} onClick={() => setDraft((d) => ({ ...d, accountIds: toggle(d.accountIds, a.id) }))}>
-                  {a.name}
-                </Chip>
-              ))}
-            </div>
-          </Group>
-        )}
-        <Group title={t('ledger.filter.amount')}>
-          <div className="lg-fs__pair">
-            <FormField label={t('ledger.filter.min')} error={amountError ?? undefined}>
-              <Input value={min} inputMode="decimal" onChange={(e) => setMin(e.currentTarget.value)} autoComplete="off" />
-            </FormField>
-            <FormField label={t('ledger.filter.max')}>
-              <Input value={max} inputMode="decimal" onChange={(e) => setMax(e.currentTarget.value)} autoComplete="off" />
-            </FormField>
-          </div>
-        </Group>
-        <FormField label={t('ledger.filter.text')}>
-          <Input type="search" value={draft.text ?? ''} onChange={(e) => setDraft((d) => ({ ...d, text: e.currentTarget.value }))} autoComplete="off" />
-        </FormField>
-        {usable.map((f) => (
-          <FieldFilter key={f.id} field={f} cond={cond(f.id)} onChange={(c) => setCond(f.id, c)} today={today} />
-        ))}
       </div>
     </Sheet>
+  );
+}
+
+/** «Desde» y «Hasta». Lo que no se entiende se dice y no filtra. */
+function AmountFilter({ amount, minorDigits, onChange }: { amount: TxFilter['amount']; minorDigits: number; onChange: (amount: TxFilter['amount']) => void }) {
+  const t = useT();
+  const parse = useMoneyParse();
+  const [text, setText] = useState({ min: minorToText(amount?.min, minorDigits), max: minorToText(amount?.max, minorDigits) });
+  const [error, setError] = useState<string | null>(null);
+  const put = (key: 'min' | 'max', value: string) => {
+    const now = { ...text, [key]: value };
+    setText(now);
+    const next: { min?: number; max?: number } = {};
+    for (const side of ['min', 'max'] as const) {
+      if (now[side].trim() === '') continue;
+      const r = parse(now[side]);
+      if (!r.ok) return setError(t(`ledger.filter.amountError.${r.error}`, { example: amountExample(minorDigits) }));
+      next[side] = r.value;
+    }
+    if (next.min !== undefined && next.max !== undefined && next.min > next.max) return setError(t('ledger.filter.amountError.order'));
+    setError(null);
+    onChange(next.min === undefined && next.max === undefined ? undefined : next);
+  };
+  return (
+    <Group id="amount" title={t('ledger.filter.amount')}>
+      <div className="lg-fs__pair">
+        <FormField label={t('ledger.filter.min')} error={error ?? undefined}>
+          <Input value={text.min} inputMode="decimal" onChange={(e) => put('min', e.currentTarget.value)} autoComplete="off" />
+        </FormField>
+        <FormField label={t('ledger.filter.max')}>
+          <Input value={text.max} inputMode="decimal" onChange={(e) => put('max', e.currentTarget.value)} autoComplete="off" />
+        </FormField>
+      </div>
+    </Group>
   );
 }
 
@@ -169,7 +213,7 @@ function FieldFilter({ field, cond, onChange, today }: { field: Field; cond: Fie
       const selected = cond?.op === 'any_of' ? cond.optionIds : [];
       const options = field.options.filter((o) => o.active || selected.includes(o.id));
       return (
-        <Group title={title}>
+        <Group id={field.id} title={title}>
           <div className="lg-fs__chips">
             {options.map((o) => (
               <Chip
@@ -194,7 +238,7 @@ function FieldFilter({ field, cond, onChange, today }: { field: Field; cond: Fie
     case 'bool': {
       const value = cond?.op === 'is' ? (cond.value ? 'yes' : 'no') : 'any';
       return (
-        <Group title={title}>
+        <Group id={field.id} title={title}>
           <Segmented<'any' | 'yes' | 'no'>
             label={title}
             value={value}
@@ -231,7 +275,7 @@ function FieldFilter({ field, cond, onChange, today }: { field: Field; cond: Fie
         onChange(next.min === undefined && next.max === undefined ? null : next);
       };
       return (
-        <Group title={title}>
+        <Group id={field.id} title={title}>
           <div className="lg-fs__pair">
             <FormField label={t('ledger.filter.min')}>
               <Input inputMode="decimal" defaultValue={c.min ?? ''} onChange={(e) => set('min', e.currentTarget.value)} />
@@ -252,7 +296,7 @@ function FieldFilter({ field, cond, onChange, today }: { field: Field; cond: Fie
         onChange(next.from === undefined && next.to === undefined ? null : next);
       };
       return (
-        <Group title={title}>
+        <Group id={field.id} title={title}>
           <div className="lg-fs__pair">
             <FormField label={t('ui.period.from')}>
               <DateField value={c.from ?? ''} onChange={(v) => set('from', v)} today={today} quick={false} />

@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { Money, type AccountWithBalance, type Field, type FieldOption, type Transaction } from '../../../core';
 import { exprFromMinor, parseAmountText } from './amount';
-import { controlGate, removeLine, remaining, sumLines, tail, toCaptureRows, upsertLine, type BurstLine } from './burst';
+import { controlGate, removeLine, remaining, sumLines, toCaptureRows, upsertLine, type BurstLine } from './burst';
 import { isoToDmy, parseLooseDate } from './dates';
 import {
-  applySuggestion,
   buildPatch,
   buildTxDraft,
+  frequent,
   isDirty,
   nextEntry,
   parseEntryParams,
@@ -221,8 +221,25 @@ describe('borrador de movimiento', () => {
     const s = state({ values: { cat: { type: 'list', optionId: 'o1' } } });
     expect(resolveDescription('', s.values, FIELDS)).toBe('Materiales');
     expect(resolveDescription('  Cemento ', s.values, FIELDS)).toBe('Cemento');
-    expect(validateEntry(state(), 5000, FIELDS)).toEqual(['description']);
-    expect(validateEntry(state({ accountId: null }), 0, FIELDS)).toEqual(['amount', 'account', 'description']);
+  });
+  it('basta el monto: sin concepto ni categoría lleva la palabra del tipo y se completa después', () => {
+    expect(resolveDescription(' ', {}, FIELDS, 'Salida')).toBe('Salida');
+    expect(validateEntry(state(), 5000, FIELDS)).toEqual([]);
+    expect(buildTxDraft(state(), 5000, FIELDS, 'Salida')).toEqual({ accountId: 'caja', kind: 'expense', amountMinor: 5000, date: TODAY, description: 'Salida' });
+    expect(validateEntry(state({ accountId: null }), 0, FIELDS)).toEqual(['amount', 'account']);
+  });
+  it('los impuestos van con el borrador, y al editar solo si cambian', () => {
+    expect(buildTxDraft(state({ description: 'Pan', taxes: ['itbis'] }), 11_800, FIELDS)?.taxes).toEqual([{ taxId: 'itbis' }]);
+    const line = { taxId: 'itbis', baseMinor: 10_000, amountMinor: 1_801 };
+    const tx = { kind: 'expense', amountMinor: 11_801, date: TODAY, description: 'Pan', notes: '', values: {}, taxes: [line] } as unknown as Transaction;
+    const at = (taxes: readonly string[], minor = 11_801) => buildPatch(tx, state({ description: 'Pan', taxes }), minor, FIELDS).taxes;
+    expect(at(['itbis'])).toBeUndefined();
+    expect(at([])).toEqual([]);
+    // Lo escrito del recibo se respeta; con otro monto se vuelve a calcular.
+    expect(at(['itbis', 'propina'])).toEqual([line, { taxId: 'propina' }]);
+    expect(at(['itbis', 'propina'], 20_000)).toEqual([{ taxId: 'itbis' }, { taxId: 'propina' }]);
+    expect(isDirty(state({ taxes: ['itbis'] }), state({ taxes: [] }))).toBe(true);
+    expect(nextEntry(state({ taxes: ['itbis'] })).taxes).toBeUndefined();
   });
   it('lo que el espacio exige: falta si está vacío, y un sí/no nunca falta', () => {
     const s = state({ description: 'Cemento', values: { ref: { type: 'text', value: 'B01' } } });
@@ -237,6 +254,7 @@ describe('borrador de movimiento', () => {
   });
   it('el parche solo lleva lo que cambió y vacía con null', () => {
     const tx = {
+      taxes: [],
       kind: 'expense',
       amountMinor: 150_000,
       date: '2026-11-20',
@@ -262,6 +280,7 @@ describe('borrador de movimiento', () => {
     const inFields = [cat([ventas, otros]), cliente, REF];
     const outFields = [cat([otros, opt('alq', 'Alquiler', { appliesTo: 'out' })]), REF];
     const tx = {
+      taxes: [],
       kind: 'income',
       amountMinor: 521_000,
       date: '2026-11-20',
@@ -287,21 +306,20 @@ describe('borrador de movimiento', () => {
     expect(isDirty(a, { ...a, values: { paid: { type: 'bool', value: true } } })).toBe(true);
     const n = nextEntry(state({ expr: '50', description: 'Pan', values: { cat: { type: 'list', optionId: 'o1' } } }));
     expect(n).toMatchObject({ expr: '', description: '', values: { cat: { type: 'list', optionId: 'o1' } } });
-    const s = applySuggestion(state({ values: { cat: { type: 'list', optionId: 'o2' } } }), {
-      description: 'Gasolina',
-      uses: 3,
-      lastValues: { cat: { type: 'list', optionId: 'o1' }, ref: { type: 'text', value: 'B02' }, gone: { type: 'text', value: 'x' } },
-    }, FIELDS);
-    expect(s.description).toBe('Gasolina');
-    expect(s.values).toEqual({ cat: { type: 'list', optionId: 'o2' }, ref: { type: 'text', value: 'B02' } });
     const list = [
-      { description: 'Pan', uses: 9, lastValues: {} },
-      { description: 'pan', uses: 2, lastValues: {} },
-      { description: 'Panela', uses: 1, lastValues: {} },
-      { description: 'Pintura', uses: 1, lastValues: {} },
-      { description: 'Pino', uses: 1, lastValues: {} },
+      { description: 'Pan', uses: 9 },
+      { description: 'pan', uses: 2 },
+      { description: 'Panela', uses: 1 },
+      { description: 'Pintura', uses: 1 },
+      { description: 'Pino', uses: 1 },
     ];
     expect(visibleSuggestions(list, 'Pan').map((x) => x.description)).toEqual(['Panela', 'Pintura', 'Pino']);
+  });
+  it('lo de siempre con su monto, solo antes de escribir', () => {
+    const list = [{ description: 'Café', usualMinor: 7500 }, { description: 'Compra', usualMinor: null }, { description: 'Pasaje', usualMinor: 3500 }];
+    expect(frequent(list, state()).map((x) => x.description)).toEqual(['Café', 'Pasaje']);
+    expect(frequent(list, state({ expr: '5' }))).toEqual([]);
+    expect(frequent(list, state({ description: 'p' }))).toEqual([]);
   });
   it('categorías más usadas y relleno', () => {
     const top = topOptions(CATEGORY.options.slice(0, 3), [{ key: 'o3', count: 9 }, { key: null, count: 50 }, { key: 'zz', count: 4 }, { key: 'o2', count: 2 }], 3);
@@ -465,9 +483,7 @@ describe('ráfaga', () => {
     expect(remaining(null, 300)).toBeNull();
     expect(removeLine(lines, 0).map((x) => x.id)).toEqual(['b']);
   });
-  it('minicinta: las últimas, la más reciente arriba', () => {
-    const lines = ['a', 'b', 'c', 'd'].map((id, i) => l(id, i + 1));
-    expect(tail(lines).map((x) => `${x.line.id}${x.index}`)).toEqual(['d3', 'c2', 'b1']);
+  it('de la cinta al lote', () => {
     expect(toCaptureRows([l('a', 5)])).toEqual([{ amount: 5, description: 'a' }]);
   });
   it('total de control: ilegible bloquea, descuadre o filas con error confirman (I-14)', () => {

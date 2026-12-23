@@ -3,7 +3,7 @@ import { useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom';
 import type { Sheet } from '../../core';
 import { useT } from '../../i18n';
-import { ActionsInBar, Menu, SplitButton, type ButtonSize } from '../../ui';
+import { ActionsInBar, Menu, SplitButton, type ButtonSize, type MenuItem } from '../../ui';
 import { useUiStore } from '../state/uiStore';
 import { canShareFile, fileStem, saveFileOrWarn, shareFile } from './download';
 import { errorMessage } from './errorMessage';
@@ -53,14 +53,19 @@ export interface ExportButtonProps {
   className?: string;
 }
 
-/** Exportar, igual en toda la app: lo último usado a la vista (PDF, Excel, CSV o Compartir) y lo demás en la flecha. */
-export function ExportButton({ source, variant = 'secondary', size = 'md', bare = false, disabled = false, className }: ExportButtonProps) {
-  const t = useT('common');
-  const tAll = useT();
+type Exporter = { main: ExportFormat; rest: ExportFormat[]; busy: boolean; run: (format: ExportFormat) => Promise<void>; print: ReactNode };
+
+/** Las formas de exportar como acciones de un menú, lo último usado primero. */
+export function exportItems({ main, rest, busy, run }: Exporter, t: (key: `common.export.${ExportFormat}Label`) => string): MenuItem[] {
+  return [main, ...rest].map((f) => ({ id: `export-${f}`, label: t(`common.export.${f}Label`), icon: ICON[f], disabled: busy, onSelect: () => void run(f) }));
+}
+
+/** Exportar algo desde donde no cabe `ExportButton`: el ⋯ de lo marcado. `print` se pinta siempre. */
+export function useExport(source: ExportSource): Exporter {
+  const t = useT();
   const last = useUiStore((s) => s.exportAs);
   const setLast = useUiStore((s) => s.setExportAs);
   const pushToast = useUiStore((s) => s.pushToast);
-  const inBar = useContext(ActionsInBar);
   const [busy, setBusy] = useState(false);
   // Cuenta de impresiones: cada toque monta un papel nuevo aunque el navegador no avise de que terminó el anterior.
   const [printing, setPrinting] = useState(0);
@@ -92,17 +97,31 @@ export function ExportButton({ source, variant = 'secondary', size = 'md', bare 
       if (format === 'share') await send(file);
       else if ((await saveFileOrWarn(file.blob, file.name)) !== 'cancelled') pushToast({ message: 'common.export.saved', params: { name: file.name } });
     } catch (error) {
-      pushToast({ message: 'common.error.toast', params: { message: errorMessage(error, tAll) }, tone: 'warn' });
+      pushToast({ message: 'common.error.toast', params: { message: errorMessage(error, t) }, tone: 'warn' });
     } finally {
       setBusy(false);
     }
   };
+  const print =
+    printing > 0 ? (
+      <Print key={printing} name={fileStem(source.name)} onDone={() => setPrinting(0)}>
+        {paper}
+      </Print>
+    ) : null;
+  return { main, rest, busy, run, print };
+}
 
-  const item = (f: ExportFormat) => ({ id: f, label: t(`export.${f}`), icon: ICON[f], onSelect: () => void run(f) });
+/** Exportar, igual en toda la app: lo último usado a la vista (PDF, Excel, CSV o Compartir) y lo demás en la flecha. */
+export function ExportButton({ source, variant = 'secondary', size = 'md', bare = false, disabled = false, className }: ExportButtonProps) {
+  const t = useT('common');
+  const tAll = useT();
+  const inBar = useContext(ActionsInBar);
+  const exporter = useExport(source);
+  const { main, rest, busy, run, print } = exporter;
   return (
     <>
       {bare || inBar ? (
-        <Menu label={t('export.menu')} icon={Download} items={[main, ...rest].map((f) => ({ ...item(f), label: t(`export.${f}Label`), disabled: busy || disabled }))} {...(className === undefined ? {} : { className })} />
+        <Menu label={t('export.menu')} icon={Download} items={exportItems(exporter, tAll).map((x) => ({ ...x, disabled: busy || disabled }))} {...(className === undefined ? {} : { className })} />
       ) : (
         <SplitButton
           variant={variant}
@@ -113,17 +132,13 @@ export function ExportButton({ source, variant = 'secondary', size = 'md', bare 
           disabled={disabled}
           loading={busy}
           onClick={() => void run(main)}
-          items={rest.map(item)}
+          items={rest.map((f) => ({ id: f, label: t(`export.${f}`), icon: ICON[f], onSelect: () => void run(f) }))}
           {...(className === undefined ? {} : { className })}
         >
           {t(size === 'lg' ? `export.${main}Label` : `export.${main}`)}
         </SplitButton>
       )}
-      {printing > 0 ? (
-        <Print key={printing} name={fileStem(source.name)} onDone={() => setPrinting(0)}>
-          {paper}
-        </Print>
-      ) : null}
+      {print}
     </>
   );
 }
