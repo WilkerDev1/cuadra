@@ -6,15 +6,20 @@ import { DomainError } from '../errors';
 import { Money } from '../money';
 import type { Pace } from '../pace';
 import { charLength, MAX_DESCRIPTION_LENGTH, MAX_LABEL_LENGTH, MAX_NOTES_LENGTH } from '../services/validation';
-import { isSummaryLabel, signFromWords } from '../statements/words';
+import type { TxDraft } from '../services/transactions';
+import { isClosingLabel, isSummaryLabel, signFromWords } from '../statements/words';
 import {
+  amountMark,
   cellToText,
   columnCells,
+  currencyIn,
   detectColumns,
   detectDateFormat,
   detectNumberLocale,
+  headerKind,
   IN_TYPE_VALUES,
   isBlank,
+  isCurrency,
   normHeader,
   OUT_TYPE_VALUES,
   parseAmountCell,
@@ -29,7 +34,8 @@ import {
 import type { ParsedLine } from '../statements/types';
 import { normalizeSearch } from '../text';
 import type { Currency, Direction, Field, FieldValue, FieldValues, Id, IsoDate, Minor } from '../types';
-import type { ColumnMapping, ImportIssue, ImportPreviewRow, StatedTotal } from './types';
+import { directionOf, sidedColumn, type Basis, type Written } from './direction';
+import type { ColumnMapping, ImportIssue, ImportOpening, ImportPreviewRow, StatedTotal } from './types';
 
 /** Lo que hace falta saber del libro para leer un archivo. */
 export interface ReadingContext {
@@ -49,10 +55,26 @@ export interface ReadRows {
   unknownAccounts: Array<{ name: string; rowCount: number }>;
   statedTotals: StatedTotal[];
   resolved: { dateFormat: ResolvedDateFormat; amountLocale: string };
+  /** Las filas que dicen ser una parte de una compra dividida («1 de 2», como las exporta Cuadra). */
+  parts: ReadonlySet<number>;
 }
 
 export const OPENING_RE =
   /^(saldo|balance)( (inicial|anterior|de apertura|apertura|al inicio|previo|arrastrado|traspasado|initial|opening|forward))|^(opening balance|apertura de cuenta|saldo$)/;
+/** Sin fecha, lo arrastrado o un «Saldo» a secas es el saldo de una página: no es un movimiento. */
+const CARRIED_RE = /^(?:saldo|balance) (?:anterior|previo|arrastrado|traspasado|forward)|^saldo:?$/;
+/** Totales sin la palabra delante, o con otra. */
+const SUM_RE = /^(?:gran total|monto total|suma(?:toria)?)(?![a-z])/;
+/** Con fecha, un total solo lo es si su cifra cuadra: «Total» también es una gasolinera. */
+const DATED_TOTAL_RE = /^(?:(?:sub ?|gran |monto )?total(?:es)?|suma(?:toria)?(?: total)?)(?: (?:general|del? .+))?:?$/;
+const AVAILABLE_RE = /^(?:(?:saldo|balance) )?disponible(?: al .+)?:?$|^available balance/;
+/** Saldo final, al cierre o disponible: nunca es un movimiento. */
+export const isBalanceLabel = (text: string): boolean => isClosingLabel(text) || AVAILABLE_RE.test(normalizeSearch(text));
+
+/** El saldo inicial que dice una fila, tal como está su borrador. */
+export const openingOf = ({ accountId, amountMinor, kind, date }: TxDraft, description: string): ImportOpening => ({
+  accountId, amountMinor, direction: kind === 'income' ? 'in' : 'out', date, description,
+});
 
 const ERROR_ISSUES = new Set<ImportIssue>([
   'unparseable_date', 'amount_empty', 'both_amounts', 'unknown_account', 'account_archived', 'description_required', 'text_too_long', 'period_closed',
@@ -84,7 +106,7 @@ export function finishRow(row: ImportPreviewRow, issues: Set<ImportIssue>, ctx: 
 const ignored = (row: ImportPreviewRow, why: ImportIssue): ImportPreviewRow => ({ ...row, status: 'ignored', issues: [why] });
 
 /** Entra o sale, cuando el archivo no lo dice: por su categoría, por la última vez y por sus palabras. */
-function directionOf(description: string, values: FieldValues, ctx: ReadingContext): Direction | null {
+function guessSide(description: string, values: FieldValues, ctx: ReadingContext): Direction | null {
   for (const f of ctx.fields) {
     const v = f.role === 'category' ? values[f.id] : undefined;
     const applies = v?.type === 'list' ? f.options.find((o) => o.id === v.optionId)?.appliesTo : undefined;
@@ -129,6 +151,24 @@ function optionFinder(field: Field, aliases: Readonly<Record<string, Id>>) {
   };
 }
 
+type Kind = 'total' | 'dated_total' | 'title' | 'voided' | 'opening' | 'movement';
+/** Una fila a la primera pasada: qué es y lo que dice. */
+interface Scanned {
+  kind: Kind;
+  dateCell: Cell;
+  date: IsoDate | null;
+  /** `column`: cuál de las columnas de monto lo trae. */
+  money: { column: number; written: Written } | ImportIssue;
+  description: string;
+}
+/** Lo que suman las filas: por columna, como está escrito, y por lado. */
+interface Sums {
+  columns: number[];
+  in: number;
+  out: number;
+}
+const clamp = (n: number): number => Math.max(-Number.MAX_SAFE_INTEGER, Math.min(Number.MAX_SAFE_INTEGER, n));
+
 export async function readTable(raw: RawTable, mapping: ColumnMapping, ctx: ReadingContext, pace: Pace): Promise<ReadRows> {
   const fields = Object.entries(mapping.fields).map(([id, { column }]) => {
     const field = ctx.fields.find((f) => f.id === id);
@@ -141,15 +181,11 @@ export async function readTable(raw: RawTable, mapping: ColumnMapping, ctx: Read
   const dateFormat: ResolvedDateFormat = mapping.date.format === 'auto' ? detectDateFormat(columnCells(raw, mapping.date.column)) : mapping.date.format;
   const { amount } = mapping;
   const amountColumns = amount.mode === 'split' ? [amount.inColumn, amount.outColumn] : [amount.column];
-  const amountLocale = mapping.amountLocale === 'auto' || mapping.amountLocale === '' ? detectNumberLocale(amountColumns.flatMap((c) => columnCells(raw, c))) : mapping.amountLocale;
+  const amountLocale = mapping.amountLocale === 'auto' || mapping.amountLocale === ''
+    ? detectNumberLocale(amountColumns.flatMap((c) => columnCells(raw, c)), ctx.currency.minorDigits)
+    : mapping.amountLocale;
   const separators = separatorsOf(amountLocale);
   const parseAmount = (c: Cell) => parseAmountCell(c, amountLocale, ctx.currency);
-  // Hay bancos que escriben los débitos en negativo dentro de su propia columna: si ninguno es positivo, el signo
-  // solo repite que es salida. Si hay de los dos, el negativo suelto es una devolución.
-  const outAsMagnitude = amount.mode === 'split' && columnCells(raw, amount.outColumn).every((c) => {
-    const r = parseAmount(c);
-    return !r.ok || r.value <= 0;
-  });
   const inValues = new Set(amount.mode === 'with_type' ? amount.inValues.map((v) => normalizeSearch(v)) : []);
   // Varias cuentas con el mismo nombre (una archivada): gana la activa.
   const accounts = new Map([...ctx.accounts].sort((a, b) => Number(b.archivedAt !== null) - Number(a.archivedAt !== null)).map((a) => [normalizeSearch(a.name), a]));
@@ -162,11 +198,15 @@ export async function readTable(raw: RawTable, mapping: ColumnMapping, ctx: Read
   const unknownAccounts = new Map<string, ReadRows['unknownAccounts'][number]>();
   const statedTotals: StatedTotal[] = [];
   const headerText = raw.headers.map(normHeader).filter((x) => x !== '').join('|');
+  const partColumn = raw.headers.findIndex((h) => normHeader(h) === 'parte');
+  const parts = new Set<number>();
   const rows: ImportPreviewRow[] = [];
   // Lo que suman las filas leídas: en total y desde el último subtotal.
-  const sums = { all: { in: 0, out: 0 }, block: { in: 0, out: 0 } };
-  /** Transferencias a la espera de su otro lado. */
-  const sides = new Map<string, number>();
+  const zero = (): Sums => ({ columns: amountColumns.map(() => 0), in: 0, out: 0 });
+  const all = zero();
+  let block = zero();
+  /** Transferencias a la espera de su otro lado, por cuentas y monto. */
+  const waiting = new Map<string, Array<{ side: Direction; date: IsoDate }>>();
   let above: IsoDate | null = null;
 
   const accountAt = (row: readonly Cell[], column: number | undefined, issues: Set<ImportIssue>): Id | null => {
@@ -184,76 +224,120 @@ export async function readTable(raw: RawTable, mapping: ColumnMapping, ctx: Read
     return found.id;
   };
 
-  /** Monto con signo, o por qué no se puede leer. `unsigned`: el archivo no dice si entra o sale. */
-  const amountOf = (row: readonly Cell[]): { signed: Minor; unsigned?: true } | ImportIssue => {
-    if (amount.mode === 'split') {
-      const a = parseAmount(at(row, amount.inColumn));
-      const b = parseAmount(at(row, amount.outColumn));
-      const aEmpty = !a.ok && a.error === 'empty';
-      const bEmpty = !b.ok && b.error === 'empty';
-      if (aEmpty && bEmpty) return 'amount_empty';
-      if (!a.ok && !aEmpty) return a.error;
-      if (!b.ok && !bEmpty) return b.error;
-      const inV = a.ok ? a.value : 0;
-      const outV = b.ok ? (outAsMagnitude ? Math.abs(b.value) : b.value) : 0;
-      return inV !== 0 && outV !== 0 ? 'both_amounts' : { signed: Money.sub(inV, outV) };
-    }
-    const r = parseAmount(at(row, amount.column));
-    if (!r.ok) return r.error === 'empty' ? 'amount_empty' : r.error;
-    if (amount.mode === 'with_type') {
-      const abs = Math.abs(r.value);
-      return { signed: inValues.has(normalizeSearch(textAt(row, amount.typeColumn))) ? abs : -abs };
-    }
-    if (amount.positive === 'out') return { signed: -r.value };
-    return amount.positive === 'each' && r.value > 0 ? { signed: r.value, unsigned: true } : { signed: r.value };
+  const moneyOf = (row: readonly Cell[]): Scanned['money'] => {
+    const read = amountColumns.map((c) => parseAmount(at(row, c)));
+    const bad = read.find((r) => !r.ok && r.error !== 'empty');
+    if (bad !== undefined && !bad.ok) return bad.error === 'empty' ? 'amount_empty' : bad.error;
+    if (read.every((r) => !r.ok)) return 'amount_empty';
+    const nonZero = read.flatMap((r, i) => (r.ok && r.value !== 0 ? [i] : []));
+    if (nonZero.length > 1) return 'both_amounts';
+    const column = nonZero[0] ?? read.findIndex((r) => r.ok);
+    const r = read[column]!;
+    return { column, written: { value: r.ok ? r.value : 0, mark: amountMark(at(row, amountColumns[column])) } };
   };
 
-  /** Un total del archivo: se compara con lo que tiene encima, y nunca es un movimiento. */
-  const checkTotal = (row: readonly Cell[], index: number) => {
-    const stated = amount.mode === 'split' ? [parseAmount(at(row, amount.inColumn)), parseAmount(at(row, amount.outColumn))] : [parseAmount(at(row, amount.column))];
-    const values = stated.map((r) => (r.ok ? Math.abs(r.value) : null));
-    if (values.every((v) => v === null)) return;
-    const sumOf = (s: { in: number; out: number }) => (amount.mode === 'split' ? [s.in, s.out] : [s.in > 0 && s.out > 0 ? Math.abs(s.in - s.out) : s.in + s.out]);
-    const fits = (s: number[]) => s.every((v, i) => values[i] === null || values[i] === v);
-    const total = sumOf(sums.all);
-    const good = fits(sumOf(sums.block)) || fits(total);
-    const wrong = total.findIndex((v, i) => values[i] !== null && values[i] !== v);
-    statedTotals.push({ index, statedMinor: values[Math.max(0, wrong)] ?? 0, sumMinor: good ? (values[Math.max(0, wrong)] ?? 0) : total[Math.max(0, wrong)]! });
-    sums.block = { in: 0, out: 0 };
+  /** null: en blanco. */
+  const scan = (row: readonly Cell[]): Scanned | null => {
+    const written = row.filter((c) => !isBlank(c));
+    if (written.length === 0) return null;
+    const dateCell = at(row, mapping.date.column);
+    const date = parseDateCell(dateCell, dateFormat, { today: ctx.today });
+    const money = moneyOf(row);
+    const firstText = written.find((c): c is string => typeof c === 'string' && /\p{L}/u.test(c)) ?? '';
+    const description = 'fixed' in mapping.description ? mapping.description.fixed.trim() : textAt(row, mapping.description.column);
+    const is = (kind: Kind): Scanned => ({ kind, dateCell, date, money, description });
+    const label = normalizeSearch(date === null ? firstText : description || firstText);
+    if (isBalanceLabel(label)) return is('total');
+    if (date === null) {
+      // «Total», un título en medio, la cabecera repetida en cada página: hablan de la tabla, no son un movimiento.
+      if (((isSummaryLabel(label) || SUM_RE.test(label)) && !OPENING_RE.test(label)) || CARRIED_RE.test(label)) return is('total');
+      if ((written.length === 1 && money === 'amount_empty') || row.map((c) => normHeader(cellToText(c))).filter((x) => x !== '').join('|') === headerText) return is('title');
+    }
+    if (mapping.status !== undefined && /^(?:anulad|cancelad|void)/.test(normalizeSearch(textAt(row, mapping.status.column)))) return is('voided');
+    if (date !== null && DATED_TOTAL_RE.test(label)) return is('dated_total');
+    return is(OPENING_RE.test(normalizeSearch(description)) ? 'opening' : 'movement');
+  };
+  const scanned = raw.rows.map(scan);
+
+  // Cómo escribe cada columna sus signos, mirando solo los movimientos.
+  const usual = amountColumns.map((_, i) => scanned.flatMap((s) => (s?.kind === 'movement' && typeof s.money === 'object' && s.money.column === i ? [s.money.written] : [])));
+  const sides: Direction[] = amount.mode === 'split' ? ['in', 'out'] : amount.mode === 'signed' && (amount.positive === 'in' || amount.positive === 'out') ? [amount.positive] : [];
+  const columns = sides.map((side, i) => sidedColumn(side, usual[i]!));
+  const signed = usual[0]!.some((w) => w.value < 0);
+  const typeOf = (row: readonly Cell[]): Extract<Basis, { by: 'type' }>['type'] => {
+    if (amount.mode !== 'with_type') return null;
+    const value = normalizeSearch(textAt(row, amount.typeColumn));
+    if (inValues.has(value)) return 'in';
+    if (OUT_TYPE_VALUES.has(value)) return 'out';
+    return TRANSFER_TYPE_VALUES.has(value) && textAt(row, mapping.counterpart?.column) !== '' ? 'transfer' : null;
+  };
+  const basisOf = (row: readonly Cell[], column: number): Basis => {
+    const sided = columns[column];
+    if (sided !== undefined) return { by: 'column', column: sided };
+    if (amount.mode === 'with_type') return { by: 'type', type: typeOf(row), signed };
+    return amount.mode === 'signed' && amount.positive === 'each' ? { by: 'row' } : { by: 'sign' };
+  };
+
+  // La moneda de la columna «Moneda», la que acompaña al monto o la de su cabecera.
+  const currencyColumn = raw.headers.findIndex((h) => headerKind(normHeader(h)) === 'currency');
+  const headerCurrency = amountColumns.map((c) => currencyIn(raw.headers[c] ?? ''));
+  const isForeign = (row: readonly Cell[]): boolean => {
+    const said = textAt(row, currencyColumn < 0 ? undefined : currencyColumn);
+    if (said !== '') return !isCurrency(said, ctx.currency);
+    return amountColumns.some((c, i) => {
+      const named = isBlank(at(row, c)) ? null : (currencyIn(cellToText(at(row, c))) ?? headerCurrency[i]);
+      return named != null && named !== ctx.currency.code;
+    });
+  };
+
+  /** Un total del archivo frente a lo que tiene encima. null: no trae cifra. */
+  const compare = (row: readonly Cell[], index: number): (StatedTotal & { good: boolean }) | null => {
+    const stated = amountColumns.map((c) => {
+      const r = parseAmount(at(row, c));
+      return r.ok ? Math.abs(r.value) : null;
+    });
+    const given = stated.filter((v) => v !== null);
+    if (given.length === 0) return null;
+    const net = (s: Sums) => Math.abs(s.in - s.out);
+    // Lo que suma cada columna, o el neto si solo trae una cifra.
+    const fits = (s: Sums) => stated.every((v, i) => v === null || v === Math.abs(s.columns[i]!)) || (given.length === 1 && given[0] === net(s));
+    const good = fits(block) || fits(all);
+    const sumOf = (i: number) => (amountColumns.length === 1 ? net(all) : Math.abs(all.columns[i]!));
+    const worst = Math.max(0, stated.findIndex((v, i) => v !== null && v !== sumOf(i)));
+    const statedMinor = stated[worst] ?? 0;
+    return { index, statedMinor, sumMinor: good ? statedMinor : sumOf(worst), good };
   };
 
   const readRow = (row: readonly Cell[], index: number): ImportPreviewRow => {
     const base = emptyRow(index, row.map(cellToText));
-    const written = row.filter((c) => !isBlank(c));
-    if (written.length === 0) return base;
-
-    const issues = new Set<ImportIssue>();
-    const dateCell = at(row, mapping.date.column);
-    let date = parseDateCell(dateCell, dateFormat, { today: ctx.today });
-    const money = amountOf(row);
-    const noDate = date === null;
-    const firstText = written.find((c): c is string => typeof c === 'string' && /\p{L}/u.test(c)) ?? '';
-    const description = 'fixed' in mapping.description ? mapping.description.fixed.trim() : textAt(row, mapping.description.column);
-    if (noDate) {
-      // «Total», un título en medio, la cabecera repetida en cada página: hablan de la tabla, no son un movimiento.
-      if (isSummaryLabel(firstText) && !OPENING_RE.test(normalizeSearch(firstText))) {
-        checkTotal(row, index);
+    const s = scanned[index];
+    if (s == null) return base;
+    const { money, description } = s;
+    // La fecha de arriba es la de la última fila que trae una, también si no entra.
+    if (s.date !== null) above = s.date;
+    if (s.kind === 'total' || s.kind === 'dated_total') {
+      const total = compare(row, index);
+      // Con fecha y sin cuadrar, es un movimiento que se llama así.
+      if (s.kind === 'total' || total === null || total.good) {
+        if (total !== null) {
+          statedTotals.push({ index, statedMinor: total.statedMinor, sumMinor: total.sumMinor });
+          block = zero();
+        }
         return ignored(base, 'total_row');
       }
-      if ((written.length === 1 && money === 'amount_empty') || row.map((c) => normHeader(cellToText(c))).filter((x) => x !== '').join('|') === headerText) return ignored(base, 'title_row');
-    } else if (/^(?:sub ?)?total(?:es)?(?: (?:general|del? \w+))?:?$/.test(normalizeSearch(description))) {
-      checkTotal(row, index);
-      return ignored(base, 'total_row');
     }
-    if (mapping.status !== undefined && /^(?:anulad|cancelad|void)/.test(normalizeSearch(textAt(row, mapping.status.column)))) return ignored(base, 'voided_row');
+    if (s.kind === 'title') return ignored(base, 'title_row');
+    if (s.kind === 'voided') return ignored(base, 'voided_row');
 
-    if (date === null && isBlank(dateCell) && above !== null && typeof money === 'object') {
+    const issues = new Set<ImportIssue>();
+    let { date } = s;
+    if (date === null && isBlank(s.dateCell) && above !== null && typeof money === 'object') {
       // Una celda combinada, o una fecha que solo se escribe la primera vez.
       date = above;
       issues.add('date_from_above');
     } else if (date === null) issues.add('unparseable_date');
-    else above = date;
-    if (typeof money !== 'object') issues.add(money);
+    if (isForeign(row)) issues.add('foreign_currency');
+    else if (typeof money !== 'object') issues.add(money);
 
     const accountId = accountAt(row, mapping.account?.column, issues) ?? ctx.accountId;
     const values: FieldValues = {};
@@ -268,39 +352,44 @@ export async function readTable(raw: RawTable, mapping: ColumnMapping, ctx: Read
       if (value !== null && !(value.type === 'text' && value.value === '')) values[field.id] = value;
     }
 
-    let signed: Minor | null = typeof money === 'object' ? money.signed : null;
-    if (signed !== null && typeof money === 'object' && money.unsigned === true) {
-      const direction = directionOf(description, values, ctx);
-      if (direction !== 'in') signed = -signed;
-      if (direction === null) issues.add('unclear_kind');
+    let side: Direction | null = null;
+    let amountMinor: Minor = 0;
+    if (typeof money === 'object') {
+      const found = directionOf(money.written, basisOf(row, money.column), s.kind === 'opening', () => guessSide(description, values, ctx));
+      side = found.side;
+      amountMinor = Math.abs(money.written.value);
+      if (!found.sure) issues.add('unclear_kind');
     }
 
     const other = accountAt(row, mapping.counterpart?.column, issues);
-    const transfer = other === null || other === accountId || signed === null || signed === 0
+    const transfer = other === null || other === accountId || side === null || amountMinor === 0
       ? null
-      : signed < 0 ? { fromAccountId: accountId, toAccountId: other } : { fromAccountId: other, toAccountId: accountId };
-    if (transfer !== null && date !== null) {
-      // Una transferencia viene en dos filas, una por cuenta, y es un solo movimiento.
-      const key = `${transfer.fromAccountId}|${transfer.toAccountId}|${Math.abs(signed!)}|${date}|${normalizeSearch(description)}`;
-      const mine = signed! < 0 ? 'out' : 'in';
-      const waiting = sides.get(`${mine === 'out' ? 'in' : 'out'}|${key}`) ?? 0;
-      if (waiting > 0) {
-        sides.set(`${mine === 'out' ? 'in' : 'out'}|${key}`, waiting - 1);
-        return ignored(base, 'other_side');
-      }
-      sides.set(`${mine}|${key}`, (sides.get(`${mine}|${key}`) ?? 0) + 1);
+      : side === 'out' ? { fromAccountId: accountId, toAccountId: other } : { fromAccountId: other, toAccountId: accountId };
+    // Una transferencia viene en dos filas, una por cuenta, y es un solo movimiento, escriba lo que escriba cada banco.
+    const key = transfer === null ? '' : `${transfer.fromAccountId}|${transfer.toAccountId}|${amountMinor}`;
+    const others = transfer === null || date === null ? [] : (waiting.get(key) ?? []).filter((w) => w.side !== side);
+    const twin = others.find((w) => w.date === date);
+    if (twin !== undefined) {
+      waiting.get(key)!.splice(waiting.get(key)!.indexOf(twin), 1);
+      return ignored(base, 'other_side');
     }
+    if (others.some((w) => Math.abs(diffDays(w.date, date!)) <= 3)) issues.add('possible_duplicate');
+
     const notes = mapping.notes === undefined ? '' : cellToText(at(row, mapping.notes.column)).trim();
     if (description === '') issues.add('description_required');
-    if (signed !== null) {
-      const side = signed < 0 ? 'out' : 'in';
-      for (const s of [sums.all, sums.block]) s[side] = Math.min(Number.MAX_SAFE_INTEGER, s[side] + Math.abs(signed));
+    if (side !== null && typeof money === 'object') {
+      for (const sum of [all, block]) {
+        sum[side] = clamp(sum[side] + amountMinor);
+        sum.columns[money.column] = clamp(sum.columns[money.column]! + money.written.value);
+      }
     }
-    return finishRow({
+    const done = finishRow({
       ...base,
       transfer,
-      draft: date === null || signed === null ? null : { accountId, kind: signed < 0 ? 'expense' : 'income', amountMinor: Math.abs(signed), date, description, ...(notes === '' ? {} : { notes }), values },
+      draft: date === null || side === null ? null : { accountId, kind: side === 'out' ? 'expense' : 'income', amountMinor, date, description, ...(notes === '' ? {} : { notes }), values },
     }, issues, ctx);
+    if (done.transfer !== null && done.draft !== null) waiting.set(key, [...(waiting.get(key) ?? []), { side: side!, date: done.draft.date }]);
+    return done;
   };
 
   const readValue = (cell: Cell, field: Field, find: ReturnType<typeof optionFinder>, pending: ImportPreviewRow['pendingOptions'], issues: Set<ImportIssue>): FieldValue | null => {
@@ -341,9 +430,10 @@ export async function readTable(raw: RawTable, mapping: ColumnMapping, ctx: Read
 
   for (const [index, row] of raw.rows.entries()) {
     rows.push(readRow(row, index));
+    if (partColumn >= 0 && /^\d+ de \d+$/.test(textAt(row, partColumn))) parts.add(index);
     await pace('read', index + 1, raw.rows.length);
   }
-  return { rows, newOptions: [...newOptions.values()], unknownAccounts: [...unknownAccounts.values()], statedTotals, resolved: { dateFormat, amountLocale } };
+  return { rows, newOptions: [...newOptions.values()], unknownAccounts: [...unknownAccounts.values()], statedTotals, resolved: { dateFormat, amountLocale }, parts };
 }
 
 // ── Casar las columnas ───────────────────────────────────────────────────────────────
@@ -389,7 +479,9 @@ export function suggestMapping(raw: RawTable, fields: readonly Field[]): Partial
       }
     }
   }
-  out.amountLocale = detectNumberLocale(amountCells);
+  // Si depende de cuántos decimales tenga la moneda, lo decide quien lee con ella.
+  const locale = detectNumberLocale(amountCells);
+  out.amountLocale = locale === detectNumberLocale(amountCells, 3) ? locale : 'auto';
   put('description');
   put('notes');
   put('account');
@@ -418,7 +510,7 @@ export function looksLikeStatement(raw: RawTable, mapping: Partial<ColumnMapping
   if (balance === undefined || mapping.amount === undefined || mapping.counterpart !== undefined) return false;
   if (Object.keys(mapping.fields ?? {}).some((id) => fields.find((f) => f.id === id)?.role === 'category')) return false;
   const { amount } = mapping;
-  const locale = mapping.amountLocale ?? 'es-DO';
+  const locale = mapping.amountLocale === undefined || mapping.amountLocale === 'auto' ? detectNumberLocale(columnCells(raw, balance), currency.minorDigits) : mapping.amountLocale;
   const read = (row: readonly Cell[], column: number) => {
     const r = parseAmountCell(row[column], locale, currency);
     return r.ok ? r.value : null;
@@ -439,10 +531,14 @@ export function looksLikeStatement(raw: RawTable, mapping: Partial<ColumnMapping
 /** Dos filas dicen lo mismo: corregir una corrige la otra. */
 export const conceptOf = (description: string): string => conceptKey(description) || normalizeSearch(description);
 
-/** Un archivo del banco que no viene en columnas (OFX, QIF, MT940…), como tabla. */
-export function statementTable(lines: readonly ParsedLine[], minorDigits: number): RawTable {
+/**
+ * Un archivo del banco que no viene en columnas (OFX, QIF, MT940…), como tabla. `currency`: la que declara el archivo
+ * (null si no la dice); con ella, lo que esté en otra moneda no entra.
+ */
+export function statementTable(lines: readonly ParsedLine[], minorDigits: number, currency?: string | null): RawTable {
+  const money = currency === undefined ? [] : [currency ?? ''];
   return {
-    headers: ['Fecha', 'Descripción', 'Monto', 'Referencia'],
-    rows: lines.map((l) => [l.date, l.description, Money.toDecimalString(l.amountMinor, minorDigits), l.reference]),
+    headers: ['Fecha', 'Descripción', 'Monto', 'Referencia', ...(currency === undefined ? [] : ['Moneda'])],
+    rows: lines.map((l) => [l.date, l.description, Money.toDecimalString(l.amountMinor, minorDigits), l.reference, ...money]),
   };
 }

@@ -279,8 +279,9 @@ describe('importCsv: archivos de banco difíciles', () => {
     const raw = table(['Fecha', 'Concepto', 'Crédito', 'Débito'], [
       ['02/06/2026', 'Luz', '', '450.25'],
       ['03/06/2026', 'Reverso de cargo', '', '-20.00'],
+      ['04/06/2026', 'Agua', '', '80.00'],
     ]);
-    expect(kinds(await imp.preview(S.ws, S.cash, raw, base({ amount: split })))).toEqual([['expense', 45025], ['income', 2000]]);
+    expect(kinds(await imp.preview(S.ws, S.cash, raw, base({ amount: split })))).toEqual([['expense', 45025], ['income', 2000], ['expense', 8000]]);
   });
 
   it('fecha de Excel con hora: el día es el que muestra Excel, sin correrse por la zona horaria', () => {
