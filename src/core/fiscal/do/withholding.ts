@@ -44,7 +44,7 @@ export type WithholdingReason =
   | 'payee_company' // a sociedades no se les retiene ISR por este concepto
   | 'goods' // la compra de bienes no lleva retención en este caso
   | 'no_vat' // no hay ITBIS que retener
-  | 'electronic_issuer' // Norma 02-26
+  | 'electronic_issuer' // emisor electrónico con e-CF: Norma 02-26 en ITBIS, Decreto 587-24 en pagos del Estado
   | 'concept_not_covered'
   | 'unknown_date'; // no se conoce la tasa de esa fecha
 
@@ -116,12 +116,16 @@ function isrFor({ payer, payee, concept, date, baseMinor, electronicVoucher }: P
     if (concept === 'royalties') return isr('isr_abroad_royalties');
     if (concept === 'software_license' || concept === 'online_ads' || concept === 'data_storage') return isr('isr_abroad_digital');
     if (concept === 'dividends') return isr('isr_dividends');
+    if (concept === 'interest') return isr('isr_abroad_interest');
     return concept === 'goods' ? none('ir17', 'goods', 'Código Tributario, art. 305') : isr('isr_abroad');
   }
   if (concept === 'dividends') return isr('isr_dividends');
-  // Al proveedor del Estado que factura con e-CF el Decreto 587-24 (art. 44) lo exceptúa en ciertas condiciones, que
-  // aquí no se conocen: se propone y se avisa.
-  const fromState = () => isr('isr_state', '07', electronicVoucher !== true);
+  // Al emisor electrónico autorizado que factura con e-CF, el Estado no le retiene el 5 %. Sin saber si lo está, se
+  // propone y se avisa.
+  const fromState = () =>
+    electronicVoucher === true && payee.electronicIssuer === true
+      ? none('ir17', 'electronic_issuer', 'Ley 32-23, art. 34, y Decreto 587-24, art. 44')
+      : isr('isr_state', '07', !(electronicVoucher === true && payee.electronicIssuer === undefined));
   if (payee.person === 'company') return payer.state === true ? fromState() : none('ir17', 'payee_company', NOTICE_AGENT);
   // El cuadro del RST en el folleto de la DGII sigue diciendo 10 %: se propone la tasa de la ley, sin darla por segura.
   const confirmed = !isRst(payee) && !isRst(payer);

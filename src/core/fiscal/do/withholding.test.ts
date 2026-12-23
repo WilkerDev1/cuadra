@@ -54,6 +54,7 @@ describe('quién retiene qué', () => {
     ['al exterior, licencias: 15 %', pay(company, abroad, 'software_license', { vatMinor: 0 }), [1500, 150_000], 'no_vat'],
     ['al exterior, publicidad en línea: 15 %', pay(company, abroad, 'online_ads', { vatMinor: 0 }), [1500, 150_000], 'no_vat'],
     ['al exterior, regalías: 15 %', pay(company, abroad, 'royalties', { vatMinor: 0 }), [1500, 150_000], 'no_vat'],
+    ['intereses al exterior: 10 %', pay(company, abroad, 'interest', { vatMinor: 0 }), [1000, 100_000], 'no_vat'],
     ['intereses a persona física: 10 %', pay(company, natural, 'interest', { vatMinor: 0 }), [1000, 100_000], 'no_vat'],
     ['dividendos: 10 %', pay(company, natural, 'dividends', { vatMinor: 0 }), [1000, 100_000], 'no_vat'],
     ['dividendos a otra sociedad: también', pay(company, company, 'dividends', { vatMinor: 0 }), [1000, 100_000], 'no_vat'],
@@ -127,7 +128,11 @@ describe('quién retiene qué', () => {
     expect(withholdingFor(pay(company, rstPerson, 'professional')).isr).toMatchObject({ applies: true, rateBp: 1500, confirmed: false });
   });
   it('lo que depende de condiciones que no se conocen se propone sin darlo por seguro', () => {
-    expect(withholdingFor(pay(state, company, 'goods', { electronicVoucher: true })).isr).toMatchObject({ applies: true, rateBp: 500, confirmed: false });
+    const electronic = (electronicIssuer?: boolean) =>
+      withholdingFor(pay(state, electronicIssuer === undefined ? company : { ...company, electronicIssuer }, 'goods', { electronicVoucher: true })).isr;
+    expect(electronic()).toMatchObject({ applies: true, rateBp: 500, confirmed: false });
+    expect(electronic(false)).toMatchObject({ applies: true, rateBp: 500, confirmed: true });
+    expect(electronic(true)).toMatchObject({ applies: false, amountMinor: 0, reason: 'electronic_issuer' });
     expect(withholdingFor(pay(company, natural, 'construction')).isr).toMatchObject({ applies: true, rateBp: 300, confirmed: false });
   });
   it('el redondeo es al centavo y nunca pasa de la base', () => {
@@ -137,5 +142,14 @@ describe('quién retiene qué', () => {
       expect(r.isr.amountMinor).toBeLessThanOrEqual(base);
       expect(r.netMinor).toBeGreaterThanOrEqual(0);
     }
+  });
+});
+
+describe('redondeo', () => {
+  it('el medio centavo de ISR va hacia abajo y el de ITBIS hacia arriba', () => {
+    const { isr } = withholdingFor(pay(company, natural, 'professional', { baseMinor: 10_010, vatMinor: 1_802 }));
+    expect(isr.amountMinor).toBe(1_501); // 15.015
+    const { vat } = withholdingFor(pay(company, company, 'professional', { baseMinor: 10_000, vatMinor: 1_805 }));
+    expect(vat.amountMinor).toBe(542); // 5.415
   });
 });

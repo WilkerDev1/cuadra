@@ -37,6 +37,7 @@ export type RateKey =
   | 'isr_phone_games'
   | 'isr_cattle'
   | 'isr_abroad'
+  | 'isr_abroad_interest'
   | 'isr_abroad_royalties'
   | 'isr_abroad_digital' // licencias de software, publicidad en línea, uso o almacenamiento de datos
   | 'vat_withheld_30'
@@ -70,6 +71,7 @@ export const RATES: Readonly<Record<RateKey, readonly Dated<BasisPoints>[]>> = {
   isr_phone_games: dated([500, FLOOR, 'Norma General 08-2011; folleto de retenciones de la DGII, diciembre de 2026', false]),
   isr_cattle: dated([100, '2025-06-01', 'Norma General 04-2025; instructivo del 606']),
   isr_abroad: dated([2700, FLOOR, 'Código Tributario, arts. 297 y 305']),
+  isr_abroad_interest: dated([1000, FLOOR, 'Código Tributario, art. 306; el folleto de la DGII de diciembre de 2026 dice 5 %', false]),
   isr_abroad_royalties: dated([2700, FLOOR, 'Código Tributario, arts. 297 y 305'], [1500, LAW_30_26, 'Ley 30-26, art. 21, y Aviso 10-26 de la DGII']),
   isr_abroad_digital: dated([2700, FLOOR, 'Código Tributario, arts. 297 y 305'], [1500, LAW_30_26, 'Ley 30-26, art. 22, y Aviso 10-26 de la DGII']),
 
