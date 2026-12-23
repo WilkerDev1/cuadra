@@ -208,6 +208,22 @@ test('el saldo inicial que ya tienes se queda fuera y su fila dice por qué', as
   await expect(row).not.toContainText('No se trae');
 });
 
+test('el saldo inicial de una tarjeta que viene en positivo se corrige a lo que se debe', async ({ page, colmado }) => {
+  await go(page, `/e/${colmado}/cuentas/nueva`);
+  await page.getByRole('textbox', { name: 'Nombre' }).fill('Visa nueva');
+  await page.getByRole('button', { name: 'Crear cuenta' }).click();
+  await expect(page.getByRole('heading', { name: 'Nueva cuenta' })).toBeHidden();
+  const file = test.info().outputPath('tarjeta.csv');
+  await writeFile(file, `Fecha,Concepto,Monto,Cuenta\n${lastMonth(1)},Saldo anterior,1000,Visa nueva\n`, 'utf8');
+  const task = await openImport(page, colmado);
+  await choose(page, task, file);
+  await task.getByRole('button', { name: 'Saldo inicial Saldo anterior' }).click();
+  const sheet = page.getByRole('dialog', { name: 'Saldo anterior' });
+  await expect(sheet.getByRole('radio', { name: 'Tengo' })).toBeChecked();
+  await sheet.getByRole('radio', { name: 'Debo' }).click();
+  await expect(sheet.getByRole('radio', { name: 'Debo' })).toBeChecked();
+});
+
 test('lo escrito o compartido no se pierde sin preguntar ni al recargar', async ({ page, colmado }) => {
   const task = await openImport(page, colmado);
   await task.getByLabel('O pega una lista').fill('hielo 300');

@@ -64,15 +64,16 @@ function Edit({ row, draft, review, fields, onDecide }: { row: ImportPreviewRow;
         <AmountText minor={draft.amountMinor} kind={kind} size="l" currency={currency} />
         <span className="t-meta">{[accounts.find((a) => a.id === draft.accountId)?.name, like > 1 && plain ? t('import.alsoEqual', { n: like - 1 }) : undefined].filter((x) => x !== undefined).join(' · ')}</span>
       </div>
-      {plain ? (
+      {/* Un saldo inicial no entra ni sale: se tiene o se debe, con las palabras del formulario de la cuenta. */}
+      {row.transfer === null ? (
         <ButtonGroup
           fullWidth
-          label={t('import.kind')}
+          label={t(row.opening === null ? 'import.kind' : 'accounts.opening.direction')}
           value={draft.kind}
           onChange={(k) => change({ kind: k })}
           options={[
-            { value: 'income', label: t('import.kind.income') },
-            { value: 'expense', label: t('import.kind.expense') },
+            { value: 'income', label: t(row.opening === null ? 'import.kind.income' : 'accounts.opening.positive') },
+            { value: 'expense', label: t(row.opening === null ? 'import.kind.expense' : 'accounts.opening.negative') },
           ]}
         />
       ) : null}
@@ -104,11 +105,9 @@ function Edit({ row, draft, review, fields, onDecide }: { row: ImportPreviewRow;
             </Field>
           );
         })}
-        {row.opening === null ? (
-          <Field label={t('import.date')}>
-            <DateField value={draft.date} today={today} onChange={(date) => date !== '' && change({ date })} />
-          </Field>
-        ) : null}
+        <Field label={t('import.date')}>
+          <DateField value={draft.date} today={today} onChange={(date) => date !== '' && change({ date })} />
+        </Field>
         <Switch label={t('import.bringRow')} checked={review.include.has(row.index)} onChange={(on) => onDecide({ do: 'include', rows: [row.index], on })} />
       </FieldGroup>
     </div>
