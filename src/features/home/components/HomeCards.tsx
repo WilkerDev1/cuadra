@@ -5,11 +5,14 @@ import { useHomeCards } from '../../../app/registry/hooks';
 import type { HomeCardDef, HomeLayout } from '../../../app/registry/types';
 import { useT } from '../../../i18n';
 
-/** En un libro en blanco solo salen las de paso: lo que queda por poner. */
-export function PassingCards() {
+/**
+ * En un libro en blanco solo salen las de paso (lo que queda por poner) y Pendientes: un fijo puede vencer antes del primer
+ * movimiento.
+ */
+export function BlankCards() {
   const workspaceId = useWorkspaceId();
   return useHomeCards()
-    .filter((c) => c.passing === true)
+    .filter((c) => c.passing === true || c.id === 'attention')
     .map((c) => <HomeCardView key={c.id} card={c} workspaceId={workspaceId} layout="narrow" />);
 }
 

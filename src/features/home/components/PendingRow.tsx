@@ -45,7 +45,7 @@ export function PendingRow({ line, dates, dated = true, brief = false }: Pending
       className="pend-row"
       title={line.title}
       name={line.title}
-      {...(facts.length === 0 ? {} : { meta: <span className="pend-meta" data-late={line.group === 'late' || line.group === 'first' || undefined}>{facts.map((f, i) => <span key={i}>{f}</span>)}</span> })}
+      {...(facts.length === 0 ? {} : { meta: <span className="pend-meta" data-late={line.group === 'late' || undefined} data-broken={line.group === 'first' || undefined}>{facts.map((f, i) => <span key={i}>{f}</span>)}</span> })}
       {...(button === null && later === null ? {} : { control: <>{button}{later}</> })}
       href={hrefOf(line.href)}
       onOpen={() => go(line.href)}

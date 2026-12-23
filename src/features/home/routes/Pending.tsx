@@ -40,30 +40,37 @@ function Groups({ lines }: { lines: readonly AttentionLine[] }) {
   const groups = new Map<AttentionGroup, AttentionLine[]>();
   for (const line of lines) groups.set(line.group, [...(groups.get(line.group) ?? []), line]);
   const row = (line: AttentionLine) => <PendingRow key={line.id} line={line} dates={dates(line)} dated={line.group !== 'today'} />;
+  // El libro dañado no es un grupo más: va en su propia pieza, delante y sin cabecera.
+  const damaged = groups.get('first');
+  const rest = [...groups].filter(([group]) => group !== 'first');
   return (
-    <List label={t('attention.title')} className="pend-groups">
-      {[...groups].map(([group, own]) => {
-        if (group === 'first') return own.map(row);
-        const bulk = own.flatMap(dates);
-        return (
-          <ListGroup
-            key={group}
-            label={t(`attention.group.${group}`)}
-            {...(bulk.length < 2
-              ? {}
-              : {
-                  total: (
-                    <Button size="sm" variant="filled" icon={CheckCheck} loading={many.isPending} onClick={() => many.mutate(bulk)}>
-                      {t('upcoming.many', { n: bulk.length })}
-                    </Button>
-                  ),
-                })}
-          >
-            {own.map(row)}
-          </ListGroup>
-        );
-      })}
-    </List>
+    <>
+      {damaged === undefined ? null : <List label={damaged[0]!.title}>{damaged.map(row)}</List>}
+      {rest.length === 0 ? null : (
+        <List label={t('attention.title')} className="pend-groups">
+          {rest.map(([group, own]) => {
+            const bulk = own.flatMap(dates);
+            return (
+              <ListGroup
+                key={group}
+                label={t(`attention.group.${group}`)}
+                {...(bulk.length < 2
+                  ? {}
+                  : {
+                      total: (
+                        <Button size="sm" variant="filled" icon={CheckCheck} loading={many.isPending} onClick={() => many.mutate(bulk)}>
+                          {t('upcoming.many', { n: bulk.length })}
+                        </Button>
+                      ),
+                    })}
+              >
+                {own.map(row)}
+              </ListGroup>
+            );
+          })}
+        </List>
+      )}
+    </>
   );
 }
 
