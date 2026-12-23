@@ -1,8 +1,10 @@
 // Lecturas de esta feature. Las cuentas y campos se piden por espacio: al abrir un archivo aún no hay ninguno en la ruta.
+import { useMemo } from 'react';
 import type { Account, Currency, Field, Id } from '../../core';
 import { queryDefs, TX_TABLES } from '../../app/data/queryDefs';
 import { useCuadraQuery } from '../../app/data/useCuadraQuery';
 import { useT } from '../../i18n';
+import { maskedAmount, useAmountsHidden } from '../../ui/domain/hidden';
 import { formatDate, formatMoney } from '../../i18n/format';
 import type { ValueCtx } from './logic/proposals';
 
@@ -21,7 +23,11 @@ export function useBook(ws: Id): Book {
 
 export function useValueCtx(book: Book, currency: Currency): ValueCtx {
   const t = useT();
-  return { fields: book.fields, date: (d) => formatDate(d), money: (n) => formatMoney(n, { currency: currency.code, decimals: currency.minorDigits }), t };
+  const hidden = useAmountsHidden();
+  return useMemo(
+    () => ({ fields: book.fields, date: (d) => formatDate(d), money: (n) => (hidden ? maskedAmount(currency) : formatMoney(n, { currency: currency.code, decimals: currency.minorDigits })), t }),
+    [book.fields, currency, hidden, t],
+  );
 }
 
 export function useCopy(ws: Id) {

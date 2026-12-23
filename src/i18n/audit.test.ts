@@ -29,6 +29,13 @@ describe('mensajes del historial', () => {
     for (const key of keys) expect(dictionary[key], key).toBeTypeOf('string');
   });
 
+  it('cada tipo de cosa que el núcleo anota tiene nombre', () => {
+    const types = new Set(sources(CORE).flatMap((file) => [...readFileSync(file, 'utf8').matchAll(/entityType: '([a-z_]+)'/g)].map((m) => m[1]!)));
+    types.delete('installation'); // es de la app entera: no sale en el historial de ningún espacio
+    expect(types.size).toBeGreaterThan(20);
+    for (const type of types) expect(dictionary[`auditlog.entity.${type}`], type).toBeTypeOf('string');
+  });
+
   it('plurales y parámetros', () => {
     expect(interpolate(dictionary['audit.batch.void']!, { count: 3, label: 'Ventas del 10/06' })).toBe(
       'Se anuló el lote «Ventas del 10/06» (3 movimientos)',
