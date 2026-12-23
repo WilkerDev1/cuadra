@@ -100,6 +100,8 @@ export interface Transaction {
 /** Fila de listado: añade saldo corrido cuando el listado es de una sola cuenta. */
 export interface TransactionRow extends Transaction {
   runningMinor: Minor | null;
+  /** Si es parte de una compra dividida: cuál (1 es el original), de cuántas y el total del recibo. */
+  split: { groupId: Id; part: number; parts: number; totalMinor: Minor } | null;
 }
 
 export interface Field {

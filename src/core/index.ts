@@ -24,6 +24,7 @@ import { createReportsService, type ReportsService } from './services/reports';
 import { createSchedulesService, type SchedulesService } from './services/schedules';
 import { createSettingsService, type SettingsService } from './services/settings';
 import { createSignalsService, type SignalsService } from './services/signals';
+import { createSplitsService, type SplitsService } from './services/splits';
 import { createTemplatesService, type TemplatesService } from './services/templates';
 import { createTransactionsService, type TransactionsService } from './services/transactions';
 import { createViewsService, type ViewsService } from './services/views';
@@ -54,7 +55,8 @@ export interface CuadraDeps {
 export interface Cuadra {
   readonly workspaces: WorkspacesService;
   readonly accounts: AccountsService;
-  readonly transactions: TransactionsService;
+  /** Movimientos; y las compras divididas: createSplit, split, unsplit, splitOf. */
+  readonly transactions: TransactionsService & SplitsService;
   readonly batches: BatchesService;
   readonly fields: FieldsService;
   readonly queries: QueriesService;
@@ -107,7 +109,7 @@ export function createCuadra(deps: CuadraDeps): Cuadra {
   return {
     workspaces: createWorkspacesService(core),
     accounts: createAccountsService(core),
-    transactions: createTransactionsService(core),
+    transactions: { ...createTransactionsService(core), ...createSplitsService(core) },
     batches: createBatchesService(core),
     fields: createFieldsService(core),
     queries: createQueriesService(core),
@@ -179,6 +181,7 @@ export {
   type RuleOccurrence,
 } from './schedule-rule';
 export * from './quicktext';
+export { shareOut, splitBalance, type SplitBalance } from './split';
 export { TABLE_NAMES, type ChangeEvent, type TableName } from './events';
 export {
   describeFilter,
@@ -336,6 +339,7 @@ export type {
   ScheduleView,
 } from './services/schedules';
 export type { SignalsService } from './services/signals';
+export type { SplitReceipt, SplitsService } from './services/splits';
 export type { SettingsMap, SettingsService, WorkspaceSettingsMap } from './services/settings';
 export type {
   AppliedTemplate,
@@ -355,6 +359,8 @@ export type {
 export type {
   CreateManyDraft,
   CreateManyInput,
+  SplitDraft,
+  SplitPartInput,
   TransactionsService,
   TransferDraft,
   TxDraft,

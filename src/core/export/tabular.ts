@@ -64,6 +64,7 @@ export const LABELS_ES: Readonly<Record<string, string>> = {
   'export.col.running': 'Saldo',
   'export.col.counterpart': 'Contrapartida',
   'export.col.notes': 'Notas',
+  'export.col.part': 'Parte',
   'export.col.status': 'Estado',
   'export.col.voidReason': 'Motivo de anulación',
   'export.col.count': 'Movimientos',
@@ -89,6 +90,7 @@ export const LABELS_ES: Readonly<Record<string, string>> = {
   'export.kind.opening': 'Saldo inicial',
   'export.status.active': 'Activo',
   'export.status.voided': 'Anulado',
+  'export.part': '{part} de {parts}',
   'export.bool.true': 'Sí',
   'export.bool.false': 'No',
   'export.total': 'Total',
@@ -140,6 +142,7 @@ const FIXED_COLUMNS = [
   'running',
   'counterpart',
   'notes',
+  'part',
   'status',
   'voidReason',
 ] as const;
@@ -155,6 +158,7 @@ const FIXED_TYPES: Record<FixedColumn, ColumnType> = {
   running: 'money',
   counterpart: 'text',
   notes: 'text',
+  part: 'text',
   status: 'text',
   voidReason: 'text',
 };
@@ -189,9 +193,9 @@ function fieldCell(field: Field, value: FieldValue | undefined, t: Translate | u
 
 /**
  * Listado de movimientos como hoja. `columns` (opcional) elige y ordena: claves fijas
- * (date, seq, account, kind, description, in, out, running, counterpart, notes, status, voidReason) e ids de
- * campo. Sin `columns`: todas las fijas que tengan sentido (saldo solo si alguna fila lo trae, motivo solo si
- * hay anulados) y los campos activos más los inactivos que tengan algún valor en estas filas.
+ * (date, seq, account, kind, description, in, out, running, counterpart, notes, part, status, voidReason) e ids de
+ * campo. Sin `columns`: todas las fijas que tengan sentido (saldo solo si alguna fila lo trae, parte
+ * solo si hay compras divididas, motivo solo si hay anulados) y los campos activos más los inactivos que tengan algún valor en estas filas.
  */
 export function transactionsToSheet(
   rows: TransactionRow[],
@@ -207,9 +211,10 @@ export function transactionsToSheet(
   } else {
     const hasRunning = rows.some((r) => r.runningMinor !== null);
     const hasVoided = rows.some((r) => r.status === 'voided');
+    const hasSplits = rows.some((r) => r.split !== null);
     const hasTransfers = rows.some((r) => r.counterpart !== null);
     keys = FIXED_COLUMNS.filter(
-      (k) => (k !== 'running' || hasRunning) && (k !== 'voidReason' || hasVoided) && (k !== 'counterpart' || hasTransfers),
+      (k) => (k !== 'running' || hasRunning) && (k !== 'voidReason' || hasVoided) && (k !== 'counterpart' || hasTransfers) && (k !== 'part' || hasSplits),
     );
     const used = new Set(rows.flatMap((r) => Object.keys(r.values)));
     keys.push(...fields.filter((f) => f.active || used.has(f.id)).map((f) => f.id));
@@ -243,6 +248,8 @@ export function transactionsToSheet(
           return r.counterpart ? account(r.counterpart.accountId) : null;
         case 'notes':
           return r.notes === '' ? null : r.notes;
+        case 'part':
+          return r.split === null ? null : label(t, 'export.part', { part: r.split.part, parts: r.split.parts });
         case 'status':
           return label(t, `export.status.${r.status}`);
         case 'voidReason':
