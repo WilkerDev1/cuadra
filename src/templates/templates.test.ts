@@ -66,11 +66,19 @@ describe('archivos de plantilla', () => {
     }
   });
 
+  it('lo conciliado es de la conciliación: ninguna plantilla trae casilla, y las que miran el banco filtran por ella', () => {
+    for (const id of ['negocio', 'despacho', 'organizacion', 'personal']) {
+      const file = getBundledTemplate(id)!;
+      expect(file.fields.some((f) => f.role === 'reconciled'), id).toBe(false);
+      expect(file.views.some((v) => v.recipe.filter.reconciled === false), id).toBe(true);
+    }
+  });
+
   it('las plantillas de uso real traen lo que piden los perfiles', () => {
     const roles = (id: string) => new Set<string>(getBundledTemplate(id)?.fields.map((f) => f.role ?? f.type));
     for (const id of ['negocio', 'despacho', 'organizacion', 'personal']) {
       const r = roles(id);
-      for (const role of ['category', 'payment_method', 'contact', 'reconciled']) expect(r.has(role), `${id}: ${role}`).toBe(true);
+      for (const role of ['category', 'payment_method', 'contact']) expect(r.has(role), `${id}: ${role}`).toBe(true);
       const file = getBundledTemplate(id);
       expect(file?.views.some((v) => v.kind === 'filter'), id).toBe(true);
       expect(file?.views.some((v) => v.kind === 'summary'), id).toBe(true);
@@ -79,8 +87,8 @@ describe('archivos de plantilla', () => {
     expect(roles('negocio').has('reference')).toBe(true);
     expect(roles('despacho').has('cost_center')).toBe(true);
     expect(roles('organizacion').has('fund')).toBe(true);
-    // Despacho ejercita los cinco tipos de campo.
-    expect(new Set(getBundledTemplate('despacho')?.fields.map((f) => f.type))).toEqual(
+    // Entre todas ejercitan los cinco tipos de campo; sí/no, solo Mis finanzas («Imprevisto»).
+    expect(new Set(['despacho', 'personal'].flatMap((id) => getBundledTemplate(id)!.fields.map((f) => f.type)))).toEqual(
       new Set(['text', 'number', 'date', 'list', 'bool']),
     );
     expect(getBundledTemplate('negocio')?.accounts.map((a) => a.key)).toEqual(['caja', 'banco', 'tarjeta']);

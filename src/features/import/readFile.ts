@@ -1,6 +1,7 @@
 // Lee un archivo elegido (CSV/TXT o XLSX) y lo entrega como `RawTable` del núcleo. El CSV pasa por
 // `importCsv.decode/parse` (UTF-8 o Windows-1252, separador detectado); el Excel se lee en el navegador con
 // read-excel-file y sus filas pasan por `importCsv.fromRows`.
+import { filledSheets, readWorkbook } from '../../app/data/workbook';
 import type { Cuadra, RawTable } from '../../core';
 
 export const MAX_IMPORT_BYTES = 25 * 1024 * 1024;
@@ -29,27 +30,6 @@ export function fileKind(name: string): 'csv' | 'xlsx' | 'xls' | null {
   return null;
 }
 
-type SheetData = readonly (readonly (string | number | boolean | Date | null)[])[];
-interface WorkbookSheet {
-  sheet: string;
-  data: SheetData;
-}
-
-async function readWorkbook(file: File): Promise<WorkbookSheet[]> {
-  try {
-    const mod = await import('read-excel-file/browser');
-    return (await mod.default(file)) as WorkbookSheet[];
-  } catch (first) {
-    // Sin Web Workers (WebView antiguo o política de seguridad): la versión universal lee en el hilo principal.
-    try {
-      const mod = await import('read-excel-file/universal');
-      return (await mod.default(file)) as WorkbookSheet[];
-    } catch {
-      throw first;
-    }
-  }
-}
-
 export async function readImportFile(cuadra: Cuadra, file: File, opts: { sheet?: string } = {}): Promise<ReadResult> {
   const kind = fileKind(file.name);
   if (kind === null) return { ok: false, reason: 'unsupported' };
@@ -62,7 +42,7 @@ export async function readImportFile(cuadra: Cuadra, file: File, opts: { sheet?:
       if (raw.rows.length === 0) return { ok: false, reason: 'empty' };
       return { ok: true, file: { fileName: file.name, kind, raw, sheets: [], sheet: null, delimiter: raw.delimiter ?? null, encoding: decoded.encoding } };
     }
-    const sheets = (await readWorkbook(file)).filter((s) => s.data.some((row) => row.some((c) => c !== null && c !== undefined && c !== '')));
+    const sheets = filledSheets(await readWorkbook(file));
     const chosen = sheets.find((s) => s.sheet === opts.sheet) ?? sheets[0];
     if (chosen === undefined) return { ok: false, reason: 'empty' };
     const raw = cuadra.importCsv.fromRows(chosen.data);

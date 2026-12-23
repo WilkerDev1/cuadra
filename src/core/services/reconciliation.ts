@@ -320,6 +320,7 @@ async function loadCore(tx: SqlExecutor, id: Id): Promise<Core> {
     const note = l.ignored_at === null ? undefined : notes.get(l.id);
     if (note !== undefined && 'with' in note) groups.set(note.with, [...(groups.get(note.with) ?? []), l]);
   }
+  const rowById = new Map(lineRows.map((l) => [l.id, l]));
   const mainOf = (l: StatementLineRowRecord): Id | null => {
     const note = l.ignored_at === null ? undefined : notes.get(l.id);
     return note !== undefined && 'with' in note ? note.with : null;
@@ -328,7 +329,7 @@ async function loadCore(tx: SqlExecutor, id: Id): Promise<Core> {
     const with_ = mainOf(l);
     const mainId = with_ ?? l.id;
     const pair = own.get(mainId) ?? [];
-    const group = [...lineRows.filter((x) => x.id === mainId && groups.has(mainId)), ...(groups.get(mainId) ?? [])];
+    const group = groups.has(mainId) ? [rowById.get(mainId)!, ...groups.get(mainId)!] : [];
     const paired = active(pair).length > 0;
     const expected = group.length === 0 ? Number(l.amount_minor) : group.reduce((t, x) => t + Number(x.amount_minor), 0);
     const note = notes.get(l.id);
@@ -532,8 +533,9 @@ async function looksFlipped(tx: SqlExecutor, accountId: Id, parsed: ParsedStatem
 
 const nowOf = (ctx: UowCtx): Timestamp => ctx.clock.now().toISOString();
 
+const notOpen = (row: StatementRecord): DomainError => new DomainError('statement_done', { statementId: row.id, ...(row.status === 'discarded' ? { reason: 'discarded' } : {}) });
 function requireOpen(core: Core): void {
-  if (core.row.status !== 'open') throw new DomainError('statement_done', { statementId: core.row.id, status: core.row.status });
+  if (core.row.status !== 'open') throw notOpen(core.row);
 }
 function linesOf(core: Core, ids: readonly Id[]): LineCore[] {
   return [...new Set(ids)].map((id) => {
@@ -620,11 +622,16 @@ const auditOf = (core: Core, more: Pick<AuditRecordInput, 'action' | 'message' |
 });
 
 /**
- * La casilla «Conciliado» de antes. Con la primera conciliación terminada deja de pedirse: el campo se desactiva (sus
- * marcas se quedan y se puede reactivar) y las vistas que filtraban por él pasan al filtro nuevo.
+ * La casilla «Conciliado» de antes. Con la primera conciliación terminada del espacio deja de pedirse: el campo se
+ * desactiva (sus marcas se quedan y se puede reactivar) y las vistas que filtraban por él pasan al filtro nuevo. Si
+ * alguien la reactiva después, se respeta.
  */
-async function retireOldField(ctx: UowCtx, workspaceId: Id): Promise<{ fieldId: Id | null; changes: AuditRecordInput['changes'] }> {
-  const field = await ctx.tx.get<{ id: string }>("SELECT id FROM fields WHERE workspace_id = ? AND role = 'reconciled' AND deactivated_at IS NULL", [workspaceId]);
+async function retireOldField(ctx: UowCtx, workspaceId: Id, statementId: Id): Promise<{ fieldId: Id | null; changes: AuditRecordInput['changes'] }> {
+  const field = await ctx.tx.get<{ id: string }>(
+    `SELECT id FROM fields WHERE workspace_id = :ws AND role = 'reconciled' AND deactivated_at IS NULL
+       AND NOT EXISTS (SELECT 1 FROM statements WHERE workspace_id = :ws AND status = 'done' AND id <> :id)`,
+    { ws: workspaceId, id: statementId },
+  );
   if (field === undefined) return { fieldId: null, changes: [] };
   const now = nowOf(ctx);
   const changes: AuditRecordInput['changes'] = [{ entityId: field.id, path: 'deactivated_at', old: null, new: now }];
@@ -905,7 +912,8 @@ export function createReconciliationService(deps: CoreDeps): ReconciliationServi
           return { lineIds: lines.map((l) => l.id), transactionIds };
         });
         const used = links.flatMap((l) => [...l.lineIds, ...l.transactionIds]);
-        const twice = used.find((x, i) => used.indexOf(x) !== i);
+        const seen = new Set<Id>();
+        const twice = used.find((x) => seen.size === seen.add(x).size);
         if (twice !== undefined) throw new DomainError('statement_unbalanced', { reason: 'repeated', id: twice });
         // Emparejar de nuevo suelta lo que hubiera, también la pareja que ese movimiento tuviera con otra línea.
         const taken = core.lines.filter((l) => l.movements.some((m) => found.has(m.id)));
@@ -990,14 +998,14 @@ export function createReconciliationService(deps: CoreDeps): ReconciliationServi
     finish: (id) =>
       change(id, 'reconciliation.finish', async (ctx, core) => {
         const s = summaryOf(core);
-        if (!s.ready) throw new DomainError('statement_unbalanced', { statementId: id, differenceMinor: s.differenceMinor, pendingLines: s.pendingLines });
+        if (!s.ready) throw new DomainError('statement_unbalanced', { statementId: id, differenceMinor: s.differenceMinor, pendingLines: s.pendingLines, ...(s.differenceMinor === 0 ? { reason: 'lines_pending' } : {}) });
         const now = nowOf(ctx);
         const row: StatementRecord = { ...core.row, status: 'done', done_at: now, updated_at: now };
         await ctx.tx.run("DELETE FROM statement_items WHERE statement_id = ? AND transaction_id IN (SELECT id FROM transactions WHERE status = 'voided')", [id]);
         const digest = (await statementDigests(ctx.tx, { id })).get(id) ?? EMPTY_STATEMENT_DIGEST;
         await ctx.tx.run("UPDATE statements SET status = 'done', done_at = ?, updated_at = ? WHERE id = ?", [now, now, id]);
         ctx.touch('statements', 'statement_items');
-        const old = await retireOldField(ctx, row.workspace_id);
+        const old = await retireOldField(ctx, row.workspace_id, id);
         await ctx.audit.record(ctx.tx, auditOf(core, {
           action: 'reconcile',
           message: 'audit.statement.done',
@@ -1013,7 +1021,7 @@ export function createReconciliationService(deps: CoreDeps): ReconciliationServi
       return mutate(deps, workspaceId, 'reconciliation.reopen', async (ctx) => {
         const core = await loadCore(ctx.tx, id);
         if (core.row.status === 'open') return loadView(ctx.tx, id, ctx.clock.today());
-        if (core.row.status !== 'done') throw new DomainError('statement_done', { statementId: id, status: core.row.status });
+        if (core.row.status !== 'done') throw notOpen(core.row);
         const others = await ctx.tx.all<{ id: string; status: string }>(
           "SELECT id, status FROM statements WHERE account_id = ? AND id <> ? AND (status = 'open' OR (status = 'done' AND (through_date > ? OR (through_date = ? AND created_at > ?)))) ORDER BY through_date DESC, created_at DESC",
           [core.account.id, id, core.row.through_date, core.row.through_date, core.row.created_at],

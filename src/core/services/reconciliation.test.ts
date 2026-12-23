@@ -1,7 +1,9 @@
 // Conciliación: lo que dice el banco frente a lo anotado. Los estados de cuenta son inventados.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createTestCuadra, type TestCuadra } from '../../test/harness';
-import type { FieldValues, Id, IsoDate, Minor } from '../types';
+import { createRng } from '../demo/prng';
+import { isDomainError } from '../errors';
+import type { FieldValues, Id, IsoDate, Minor, ViewRecipe } from '../types';
 import { archiveAccount, balanceOf, codeOf, countRows, seedAccount, seedField, seedWorkspace, type SeededField } from './movements.testkit';
 import type { StatementInput, StatementLineView, StatementView } from './reconciliation';
 
@@ -596,5 +598,131 @@ describe('terminar, reabrir y descartar', () => {
     expect(await codeOf(R().update(v.statement.id, { closingMinor: 0.5 }))).toBe('invalid_amount');
     expect(await codeOf(R().update(v.statement.id, { throughDate: '2027-01-01' }))).toBe('invalid_date');
     expect((await R().markBefore(v.statement.id)).value.ready).toBe(true);
+  });
+});
+
+describe('la casilla «Conciliado» de antes', () => {
+  it('se retira con la primera terminada: marcas intactas, vistas traducidas y se puede volver a activar', async () => {
+    const tick = await seedField(h, ws, { key: 'conciliado', label: 'Conciliado', type: 'bool', role: 'reconciled' });
+    const save = (name: string, recipe: ViewRecipe) => h.cuadra.views.save({ workspaceId: ws, name, recipe }).then((m) => m.value.id);
+    const old = await save('Sin conciliar', { v: 1, kind: 'filter', filter: { accountIds: [bank], fields: [{ fieldId: tick.id, op: 'is', value: false }] }, columns: ['date', tick.id, 'amount'] });
+    const mixed = await save('Luz conciliada', { v: 1, kind: 'filter', filter: { fields: [{ fieldId: category.id, op: 'any_of', optionIds: [category.options['Luz']!] }, { fieldId: tick.id, op: 'is', value: true }] } });
+    const other = await save('Otra', { v: 1, kind: 'filter', filter: { kinds: ['expense'] } });
+    await opening(1_000);
+    const ticked = await add('2026-06-02', 500, 'Venta', { [tick.id]: { type: 'bool', value: true } });
+    const v = await start({ closingMinor: 1_500, throughDate: '2026-06-30' });
+    await R().markBefore(v.statement.id);
+    // Mientras está abierta, nada cambia.
+    expect((await h.cuadra.fields.list(ws)).some((f) => f.id === tick.id)).toBe(true);
+    const done = await R().finish(v.statement.id);
+    expect(done.value.retiredFieldId).toBe(tick.id);
+    expect((await h.cuadra.fields.list(ws)).some((f) => f.id === tick.id)).toBe(false);
+    expect((await T().get(ticked)).values[tick.id]).toEqual({ type: 'bool', value: true });
+    const views = new Map((await h.cuadra.views.list(ws, 'filter')).map((x) => [x.id, x.recipe]));
+    expect(views.get(old)).toEqual({ v: 1, kind: 'filter', filter: { accountIds: [bank], reconciled: false }, columns: ['date', 'amount'] });
+    expect(views.get(mixed)!.filter).toEqual({ fields: [{ fieldId: category.id, op: 'any_of', optionIds: [category.options['Luz']!] }], reconciled: true });
+    expect(views.get(other)!.filter).toEqual({ kinds: ['expense'] });
+    // Todo va en la acción de terminar, con lo que había.
+    const [entry] = await h.cuadra.audit.forEntity('statement', v.statement.id);
+    expect(entry!.changes.map((c) => c.path).sort()).toEqual(['*', 'deactivated_at', 'recipe', 'recipe']);
+    expect((await h.cuadra.integrity.verify(ws)).problems).toEqual([]);
+    // Quien la quiera de vuelta la tiene, y la siguiente conciliación no se la quita.
+    await h.cuadra.fields.reactivate(tick.id);
+    const next = await start({ accountId: cash, closingMinor: 0, throughDate: '2026-06-30' });
+    expect((await R().finish(next.statement.id)).value.retiredFieldId).toBeNull();
+    expect((await h.cuadra.fields.list(ws)).some((f) => f.id === tick.id)).toBe(true);
+  });
+});
+
+describe('respaldos', () => {
+  it('restaurar e importar el espacio conservan parejas, grupos, motivos y lo que queda fijo', async () => {
+    await opening(100_000);
+    const rent = await add('2026-06-10', -30_000, 'Alquiler');
+    const v = await start({ source: csv(100_000, [['2026-06-10', -20_000, 'TRANSF 1 DE 2 LOCAL'], ['2026-06-10', -10_000, 'TRANSF 2 DE 2 LOCAL'], ['2026-06-20', -500, 'RARO']]) });
+    await R().match(v.statement.id, [{ lineIds: v.lines.slice(0, 2).map((l) => l.id), transactionIds: [rent] }]);
+    await R().ignore(v.statement.id, [v.lines[2]!.id], 'El banco la quitó');
+    await R().update(v.statement.id, { closingMinor: 70_000 });
+    const before = await R().get(v.statement.id);
+    await R().finish(v.statement.id);
+    const { text } = await h.cuadra.backup.export({ scope: 'all' });
+    await h.cuadra.backup.restoreAll(text, { confirm: true });
+    const shape = (x: StatementView) => [x.differenceMinor, x.lines.map((l) => [l.state, l.groupLineIds.length, l.movements.map((t) => t.description), l.ignoredReason])];
+    expect(shape(await R().get(v.statement.id))).toEqual(shape(before));
+    expect(await codeOf(T().void(rent))).toBe('movement_reconciled');
+
+    const copy = (await h.cuadra.backup.importWorkspace(text, ws)).value.id;
+    const account = (await h.cuadra.accounts.list(copy)).find((a) => a.name === 'Banco')!.id;
+    const [own] = await R().history(account);
+    expect(own!.statement.id).not.toBe(v.statement.id);
+    const view = await R().get(own!.statement.id);
+    expect(shape(view)).toEqual(shape(before));
+    expect(await codeOf(T().void(view.lines[0]!.movements[0]!.id))).toBe('movement_reconciled');
+    expect((await R().reopen(own!.statement.id)).value.ready).toBe(true);
+  });
+});
+
+describe('propiedades', () => {
+  it('nunca se marca dos veces, la diferencia es banco menos conciliado y deshacer deja todo igual', async () => {
+    for (const seed of [3, 17, 90]) {
+      const rng = createRng(seed);
+      const account = await seedAccount(h, ws, { name: `Banco ${seed}`, type: 'bank' });
+      await opening(1_000_000, '2026-05-01', account);
+      const movements: Id[] = [];
+      const lines: Line[] = [];
+      const day = (n: number) => `2026-06-${String(n).padStart(2, '0')}`;
+      for (let i = 0; i < 25; i++) {
+        const amount = (rng.chance(0.5) ? 1 : -1) * rng.int(1, 12) * 500;
+        const d = rng.int(1, 25);
+        if (rng.chance(0.75)) movements.push(await add(day(d), amount, rng.pick(['Venta', 'Compra', 'Agua', 'Pago a Juana']), {}, account));
+        if (rng.chance(0.75)) lines.push([day(d + rng.int(0, 4)), amount, rng.pick(['DEPOSITO', 'COMPRA', 'PAGO AGUA', 'TRANSF JUANA'])]);
+      }
+      lines.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+      const first = (await R().start({ accountId: account, source: csv(1_000_000, lines) })).value;
+      const { id } = first.statement;
+      const bare = async () => {
+        const v = await R().get(id);
+        await R().unignore(id, v.lines.filter((l) => l.state === 'ignored').map((l) => l.id));
+        await R().unmatch(id, v.lines.filter((l) => l.state !== 'ignored').map((l) => l.id));
+        await R().unmark(id, v.marked.map((t) => t.id));
+        return R().get(id);
+      };
+      const clean = await bare();
+      expect(clean.reconciledMinor).toBe(0);
+      expect(clean.lines.every((l) => l.state === 'pending')).toBe(true);
+      const check = async () => {
+        const v = await R().get(id);
+        const paired = [...new Map(v.lines.flatMap((l) => (l.groupLineIds.length > 0 ? [[[l.id, ...l.groupLineIds].sort()[0]!, l] as const] : [[l.id, l] as const]))).values()].flatMap((l) => l.movements);
+        const all = [...paired, ...v.marked];
+        expect(new Set(all.map((t) => t.id)).size).toBe(all.length);
+        const counted = all.filter((t) => !t.voided).reduce((n, t) => n + t.amountMinor, 0);
+        expect(v.reconciledMinor).toBe(counted);
+        expect(v.differenceMinor).toBe(v.closingMinor - counted);
+        expect(v.parts.reduce((n, p) => n + p.amountMinor, 0)).toBe(v.differenceMinor);
+        expect(v.ready).toBe(v.differenceMinor === 0 && v.lines.every((l) => l.state === 'matched' || l.state === 'ignored'));
+        return v;
+      };
+      const EXPECTED = ['statement_unbalanced', 'already_voided', 'not_voided'];
+      for (let i = 0; i < 60; i++) {
+        const v = await check();
+        const l = rng.pick(v.lines);
+        const some = () => [rng.pick(movements)];
+        try {
+          const op = rng.int(0, 7);
+          if (op === 0) await R().match(id, [{ lineIds: [l.id], transactionIds: some() }]);
+          else if (op === 1) await R().unmatch(id, [l.id]);
+          else if (op === 2) await R().mark(id, some());
+          else if (op === 3) await R().unmark(id, some());
+          else if (op === 4) await R().ignore(id, [l.id], 'azar');
+          else if (op === 5) await R().unignore(id, [l.id]);
+          else if (op === 6) await (rng.chance(0.5) ? T().void(rng.pick(movements)) : T().restore(rng.pick(movements)));
+          else for (const p of v.lines.filter((x) => x.proposal?.as === 'match').slice(0, 2)) await R().record(id, [{ lineId: p.id }]);
+        } catch (e) {
+          if (!EXPECTED.some((c) => isDomainError(e) && e.code === c)) throw e;
+        }
+      }
+      await check();
+      for (const t of movements) if ((await T().get(t)).status === 'voided') await T().restore(t);
+      expect(await bare()).toEqual(clean);
+    }
   });
 });

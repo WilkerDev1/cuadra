@@ -213,20 +213,6 @@ export class PlanBuilder {
     }
     return out;
   }
-
-  /** Marca conciliado (sí/no) en lo de estas cuentas: sí si tiene más de `days` días, con probabilidad `p`. */
-  reconcile(rng: Rng, accounts: readonly string[], field: string, days: number, p: number): void {
-    const cutoff = addDays(this.anchor, -days);
-    const flag = (date: IsoDate): boolean => compareIsoDate(date, cutoff) <= 0 && rng.chance(p);
-    for (const it of this.items) {
-      if (it.t === 'tx' && accounts.includes(it.account)) it.values[field] = flag(it.date);
-      else if (it.t === 'transfer' && (accounts.includes(it.from) || accounts.includes(it.to))) {
-        it.values = { ...(it.values ?? {}), [field]: flag(it.date) };
-      } else if (it.t === 'import' && accounts.includes(it.account)) {
-        for (const r of it.rows) r.values[field] = flag(r.date);
-      }
-    }
-  }
 }
 
 /** Reparte `total` en partes con pesos aleatorios, cada una redondeada a `unit` (la última absorbe el resto). */

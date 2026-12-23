@@ -388,8 +388,6 @@ export function planColmado(opts: PlanOptions): DemoPlan {
     if (i === 0) b.step({ t: 'void', at: addDays(orig.date, 3), ref: copy, reason: 'Registrado dos veces' });
   });
 
-  b.reconcile(rng, ['banco', 'tarjeta'], 'conciliado', 10, 0.85);
-
   // ── Historia: anulados con motivo, uno restaurado, ediciones (algunas con varios cambios) ──
   const voids = b.pickTx(rng, 6, (it) => it.account !== 'ahorro_anterior', taken);
   voids.forEach((it, i) => {
@@ -453,6 +451,7 @@ export function planColmado(opts: PlanOptions): DemoPlan {
     },
     items: b.items,
     steps: b.steps,
+    reconciled: ['banco', 'tarjeta'],
     views: [
       {
         name: 'Compras a Almacenes del Norte',
