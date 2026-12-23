@@ -228,7 +228,7 @@ export default {
   'ledger.batch.source.import': 'Importado',
   'ledger.batch.source.template': 'Plantilla',
   'ledger.batch.source.demo': 'Ejemplo',
-  'ledger.batch.counts': '{active, plural, one {# activo} other {# activos}} · {voided, plural, one {# anulado} other {# anulados}}',
+  'ledger.batch.counts': '{active, plural, one {# activo} other {# activos}}{voided, plural, =0 {} one { · # anulado} other { · # anulados}}',
   'ledger.batch.balance': 'Cuadre del lote',
   'ledger.batch.sum': 'Suma',
   'ledger.batch.control': 'Control',

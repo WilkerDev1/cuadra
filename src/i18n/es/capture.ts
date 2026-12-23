@@ -152,6 +152,7 @@ export default {
   'capture.tape.squareLabel': 'La suma cuadra con el control',
   'capture.tape.fix': 'Corregir {name}',
 
+  'capture.burst.description': 'Concepto (opcional)',
   'capture.burst.add': 'Añadir línea {n}',
   'capture.burst.fix': 'Corregir línea',
   'capture.burst.remove': 'Quitar esta línea',

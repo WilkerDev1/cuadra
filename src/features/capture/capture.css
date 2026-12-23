@@ -172,6 +172,19 @@
   display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s-3); align-items: center;
   inline-size: 100%; min-block-size: var(--touch); font: var(--type-body-md); text-align: start; color: var(--c-on-surface);
 }
+/* En la ráfaga todo cabe sin bajar: la última línea y un poco de la anterior, y la suma y lo que falta en un renglón. */
+.cap-burst > .cap-mini {
+  gap: var(--s-1); padding-block: 0 var(--s-3);
+  & .cap-mini__lines { max-block-size: calc(var(--touch) * 1.3); overflow: auto; overscroll-behavior: contain; }
+  & .cap-tape__foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 var(--s-4); }
+  & .cap-tape__total .ui-amount { font: var(--type-body-md-em); }
+  & .cap-tape__total--muted { display: none; } /* ya lo dice su chip */
+  & .cap-tape__total--warn, & .cap-tape__total--warn .ui-amount { font: var(--type-title-md-em); }
+  & .cap-tape__total--warn { padding: 0; }
+  & .cap-tape__square > :first-child:not(:last-child) { display: none; }
+}
+/* Los avisos, arriba: abajo están las teclas y «Añadir línea», que es lo siguiente que se toca. */
+.shell:has(.cap-burst) { --toast-bottom: calc(100dvh - 10rem); }
 span.cap-mini__line { min-block-size: var(--row-h-dense); }
 .cap-mini__line .ui-amount { font-weight: var(--w-medium); }
 button.cap-mini__line[aria-pressed="true"] { inline-size: calc(100% + 2 * var(--s-3)); margin-inline: calc(-1 * var(--s-3)); padding-inline: var(--s-3); border-radius: var(--shape-md); background: var(--c-secondary-container); color: var(--c-on-secondary-container); }
@@ -246,7 +259,10 @@ tr:focus-within .cap-grid__x .ui-iconbtn, .cap-grid__x .ui-iconbtn:focus-visible
 .cap-burst__top > .ui-group { flex: none; }
 .cap-burst__close { margin-inline-start: auto; }
 .cap-burst__control-input .ui-input__control { text-align: end; font-variant-numeric: var(--num); }
+.cap-burst { --cap-key: var(--touch); }
 .cap-burst .ui-keypad__display { min-block-size: 4rem; }
+/* El nombre del campo va dentro: su renglón es de las teclas. */
+.cap-burst .cap-desc .ui-field__label { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .cap-page:has(.cap-burst) { gap: var(--s-2); }
 /* «Añadir línea» pegado justo encima de la barra inferior: siempre al alcance, nunca debajo de ella */
 .cap-burst .ui-keypad__actions, .cap-review__list ~ .cap-review__actions {

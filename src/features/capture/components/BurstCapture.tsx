@@ -217,6 +217,7 @@ export function BurstCapture({ initialAccountId, initialKind, draft, onDraft }: 
             setFocusSignal((n) => n + 1);
           }}
           kind={kind}
+          placeholder={t('burst.description')}
           onDone={() => setFocusSignal((n) => n + 1)}
           suggestWhenIdle={false}
           onFocusChange={setDescFocused}

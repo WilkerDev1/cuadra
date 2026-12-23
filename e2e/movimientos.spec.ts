@@ -1,0 +1,77 @@
+// Anotar con lo mínimo, repartir desde el mismo formulario y retomar un lote que quedó a medias.
+import { expect, go, test } from './fixtures';
+import { keypad, sheet } from './helpers';
+
+test('una salida solo con el monto se guarda y queda por completar', async ({ page, colmado, mobile }) => {
+  await go(page, `/e/${colmado}/nuevo?tipo=salida`);
+  const form = sheet(page, mobile, 'Nuevo movimiento');
+  if (mobile) await keypad(page, '87');
+  else await form.getByRole('textbox', { name: 'Monto' }).fill('87');
+  await form.getByRole('button', { name: mobile ? 'Anotar salida' : 'Guardar', exact: true }).click();
+  await expect(form).toBeHidden();
+  await go(page, `/e/${colmado}/movimientos`);
+  const row = page.getByRole('main').getByRole(mobile ? 'listitem' : 'row').filter({ hasText: '87.00' }).first();
+  await expect(row).toContainText('Salida');
+  await expect(row).toContainText('Por completar');
+});
+
+test('lo habitual se propone, se dice y se quita; y la compra se reparte sin salir del formulario', async ({ page, colmado, mobile }) => {
+  await go(page, `/e/${colmado}/nuevo?tipo=salida`);
+  const form = sheet(page, mobile, 'Nuevo movimiento');
+  if (mobile) await keypad(page, '1000');
+  else await form.getByRole('textbox', { name: 'Monto' }).fill('1000');
+  const concept = form.getByRole('textbox', { name: 'Concepto' });
+  await concept.fill('Compra de pan para reventa');
+  await expect(form.getByText(/^Como otras veces/).first()).toBeVisible();
+  if (mobile) {
+    await concept.press('Enter');
+    await form.getByRole('button', { name: 'Quitar', exact: true }).click();
+    await expect(form.getByText(/^Como otras veces/)).toHaveCount(0);
+    await form.getByRole('button', { name: /^Más campos/ }).click();
+  }
+  await form.getByRole('button', { name: 'Dividir entre categorías' }).click();
+  const first = form.getByRole('combobox', { name: 'Categoría de la parte 1' });
+  const second = form.getByRole('combobox', { name: 'Categoría de la parte 2' });
+  for (const [box, name] of [[first, 'Compra de mercancía'], [second, 'Suministros y empaques']] as const) {
+    if ((await box.inputValue()) === name) continue;
+    await box.fill(name);
+    await page.getByRole('option', { name, exact: true }).click();
+  }
+  await form.getByRole('textbox', { name: 'Monto de Suministros y empaques' }).fill('250');
+  await expect(form).toContainText('750.00');
+  await form.getByRole('button', { name: mobile ? 'Anotar salida' : 'Guardar', exact: true }).click();
+  await expect(form).toBeHidden();
+  await go(page, `/e/${colmado}/movimientos`);
+  const row = page.getByRole('main').getByRole(mobile ? 'listitem' : 'row').filter({ hasText: 'Compra de pan para reventa' }).first();
+  await expect(row).toContainText('1,000.00');
+});
+
+test('un lote a medias se retoma aunque se cierre la app', async ({ page, colmado, mobile }) => {
+  await go(page, `/e/${colmado}/captura`);
+  const main = page.getByRole('main');
+  if (mobile) {
+    await keypad(page, '400');
+    await main.getByRole('textbox', { name: 'Concepto' }).fill('Fundas a medias');
+    await main.getByRole('button', { name: /^Añadir línea/ }).click();
+  } else {
+    await main.getByRole('textbox', { name: 'Concepto, fila 1' }).fill('Fundas a medias');
+    await main.getByRole('textbox', { name: 'Monto, fila 1' }).fill('400');
+  }
+  await go(page, `/e/${colmado}/lotes`);
+  await expect(main.getByRole('button', { name: /^Lote sin guardar/ })).toContainText('1 línea');
+  await page.reload();
+  await main.getByRole('button', { name: /^Lote sin guardar/ }).click();
+  await expect(main.getByText('Sigues donde lo dejaste: 1 línea sin guardar.')).toBeVisible();
+  if (mobile) {
+    await expect(main.getByRole('button', { name: 'Corregir Fundas a medias' })).toBeVisible();
+    await main.getByRole('button', { name: /^Cerrar lote/ }).click();
+  } else {
+    await expect(main.getByRole('textbox', { name: 'Concepto, fila 1' })).toHaveValue('Fundas a medias');
+    await main.getByRole('button', { name: 'Guardar lote' }).click();
+  }
+  await expect(page.getByText(/^Lote guardado/).first()).toBeVisible();
+  // Guardado, ya no hay nada que retomar.
+  await go(page, `/e/${colmado}/lotes`);
+  await expect(main.getByRole('listitem').first()).toBeVisible();
+  await expect(main.getByText('Lote sin guardar')).toHaveCount(0);
+});

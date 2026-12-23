@@ -80,7 +80,7 @@
   /* «Elegir» comparte la línea del neto. */
   .lg-over { gap: 0; }
   .lg-totals__line { min-block-size: var(--touch); padding-inline-end: 6.5rem; align-content: center; }
-  .lg-tools { margin-block-start: calc(-1 * var(--touch)); min-block-size: var(--touch); align-items: center; justify-self: end; }
+  .lg-totals ~ .lg-tools { margin-block-start: calc(-1 * var(--touch)); min-block-size: var(--touch); align-items: center; justify-self: end; }
 }
 @container lg (width >= 600px) { .lg-over { grid-template-columns: minmax(0, 1fr) auto; } }
 @container lg (width >= 900px) {
