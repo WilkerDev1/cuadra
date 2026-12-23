@@ -8,9 +8,9 @@
 import type { TemplateFile } from '../templates/schema';
 import type { TxFilter, ViewRecipe } from './types';
 
-/** Orden fijo: el de la navegación y el de Ajustes. */
-export const MODULE_IDS = ['invoices', 'taxes', 'books', 'budget', 'goals', 'subscriptions', 'small_spend', 'san'] as const;
-export type ModuleId = (typeof MODULE_IDS)[number];
+/** Los módulos que un perfil puede poner, en el orden del registro (`app/registry/modules`; una prueba los compara). */
+export const PLAN_MODULES = ['invoices', 'taxes', 'books', 'budget', 'goals', 'subscriptions', 'small_spend', 'san'] as const;
+export type PlanModule = (typeof PLAN_MODULES)[number];
 
 export const INCOME_SOURCES = ['salary', 'freelance', 'remittance', 'tips', 'pension', 'business', 'varies'] as const;
 export type IncomeSource = (typeof INCOME_SOURCES)[number];
@@ -108,7 +108,7 @@ export type SetupStep = 'card' | 'subscriptions' | 'san' | 'lock';
 
 export interface SpacePlan {
   templateId: 'personal' | 'negocio' | 'despacho';
-  modules: ModuleId[];
+  modules: PlanModule[];
   /** El cuarto sitio de la barra del móvil. */
   fourth: 'people' | 'analysis';
   /** Tarjetas de Inicio, en orden. */
@@ -192,7 +192,7 @@ function businessPlan(b: BusinessAnswers): SpacePlan {
   const people = b.does === null || does('credit') || does('invoices') || does('suppliers');
   return {
     templateId: 'negocio',
-    modules: MODULE_IDS.filter((m) => (m === 'invoices' && does('invoices')) || (m === 'taxes' && does('tax_id'))),
+    modules: PLAN_MODULES.filter((m) => (m === 'invoices' && does('invoices')) || (m === 'taxes' && does('tax_id'))),
     fourth: people ? 'people' : 'analysis',
     home: [
       'money',
@@ -256,8 +256,8 @@ export function templateForPlan(file: TemplateFile, plan: SpacePlan): TemplateFi
 // ── Volver a contestar ───────────────────────────────────────────────────────────────
 
 export interface ProfileChange {
-  turnOn: ModuleId[];
-  turnOff: ModuleId[];
+  turnOn: PlanModule[];
+  turnOff: PlanModule[];
   /** Categorías de la plantilla que hay que crear. */
   add: string[];
   /** Existen, estaban escondidas y vuelven. */
@@ -274,17 +274,17 @@ export interface ProfileChange {
 export function profileChange(
   prev: Profile | null,
   next: Profile,
-  now: { modules: readonly ModuleId[]; categories: ReadonlyArray<{ key: string; used: boolean; active: boolean }> },
+  now: { modules: readonly PlanModule[]; categories: ReadonlyArray<{ key: string; used: boolean; active: boolean }> },
 ): ProfileChange {
   const before = prev === null ? null : planFromProfile(prev);
   const after = planFromProfile(next);
-  const on = (list: readonly ModuleId[], m: ModuleId) => list.includes(m);
-  const untouched = (m: ModuleId) => before === null || on(before.modules, m) === on(now.modules, m);
+  const on = (list: readonly PlanModule[], m: PlanModule) => list.includes(m);
+  const untouched = (m: PlanModule) => before === null || on(before.modules, m) === on(now.modules, m);
   const known = new Map(now.categories.map((c) => [c.key, c]));
   const wanted = (before?.without ?? []).filter((k) => !after.without.includes(k));
   return {
-    turnOn: MODULE_IDS.filter((m) => on(after.modules, m) && !on(now.modules, m) && untouched(m)),
-    turnOff: before === null ? [] : MODULE_IDS.filter((m) => !on(after.modules, m) && on(now.modules, m) && untouched(m)),
+    turnOn: PLAN_MODULES.filter((m) => on(after.modules, m) && !on(now.modules, m) && untouched(m)),
+    turnOff: before === null ? [] : PLAN_MODULES.filter((m) => !on(after.modules, m) && on(now.modules, m) && untouched(m)),
     add: wanted.filter((k) => !known.has(k)),
     show: wanted.filter((k) => known.get(k)?.active === false),
     hide: after.without.filter((k) => !(before?.without ?? []).includes(k) && known.get(k)?.active === true && !known.get(k)!.used),

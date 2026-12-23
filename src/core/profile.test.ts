@@ -4,7 +4,7 @@ import { BUNDLED_TEMPLATES } from '../templates';
 import type { TemplateFile } from '../templates/schema';
 import {
   businessProfile,
-  MODULE_IDS,
+  PLAN_MODULES,
   parseProfile,
   personalProfile,
   planFromProfile,
@@ -111,7 +111,7 @@ describe('todas las combinaciones', () => {
     const all = new Set(template(plan.templateId).fields.find((f) => f.role === 'category')!.options!.map((o) => o.key));
     for (const c of plan.without) expect(all, 'ninguna clave inventada').toContain(c);
     for (const f of plan.fixed) expect(keys, `${f.key} en su categoría`).toContain(f.category);
-    expect(plan.modules).toEqual(MODULE_IDS.filter((m) => plan.modules.includes(m)));
+    expect(plan.modules).toEqual(PLAN_MODULES.filter((m) => plan.modules.includes(m)));
     expect(new Set(plan.home).size).toBe(plan.home.length);
     // La respuesta se guarda como JSON y vuelve igual.
     expect(parseProfile(JSON.parse(JSON.stringify(profile)))).toEqual(profile);

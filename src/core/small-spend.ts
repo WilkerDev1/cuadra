@@ -1,4 +1,4 @@
-// Gastos hormiga (docs/PLAN-0.2.md §13): compras pequeñas que se repiten. Módulo puro.
+// Gastos hormiga (docs/PLAN-0.2.md §9.4): compras pequeñas que se repiten. Módulo puro.
 //
 // - Pequeño depende de cada quien: el uno por ciento de lo que gasta en un mes corriente, en cifra redonda. Se puede
 //   poner a mano. Con menos de dos semanas anotadas no se inventa.
