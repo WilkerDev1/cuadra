@@ -137,3 +137,27 @@ test('prestar para anotar: solo se anota, sigue prestado al recargar y vuelve co
   await expect(page.getByText('Se anotaron 2 movimientos mientras estuvo prestado.')).toBeVisible();
   await expect(page.getByRole('navigation').first()).toBeVisible();
 });
+
+test('reglas y protección: dice lo obligatorio y el cierre, y guarda desde qué monto avisa una señal', async ({ page, colmado }) => {
+  await go(page, `/e/${colmado}/ajustes/reglas`);
+  await expect(page.getByRole('heading', { level: 1, name: 'Reglas y protección' })).toBeVisible();
+  await expect(main(page).getByText('Monto, Concepto')).toBeVisible();
+  await expect(main(page).getByText('Nada cerrado todavía')).toBeVisible();
+
+  const box = main(page).getByRole('textbox', { name: 'Desde qué monto avisa una señal' });
+  await box.fill('mucho');
+  await box.press('Enter');
+  await expect(main(page).getByText('Escribe un monto, como 500')).toBeVisible();
+  await box.fill('1500');
+  await box.press('Enter');
+  await expect(page.getByText('Las señales avisan desde RD$1,500.00')).toBeVisible();
+  await page.reload();
+  await expect(box).toHaveValue(/1,?500/);
+
+  // Deja rastro, y los cierres se abren desde su fila.
+  await go(page, `/e/${colmado}/historial`);
+  await expect(main(page).getByText(/Se cambió desde qué monto avisan las señales/)).toBeVisible();
+  await go(page, `/e/${colmado}/ajustes/reglas`);
+  await main(page).getByRole('link', { name: /Nada cerrado todavía/ }).click();
+  await expect(page).toHaveURL(new RegExp(`#/e/${colmado}/cierres`));
+});
