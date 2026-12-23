@@ -187,11 +187,13 @@ cuadra/
     │   │   ├── useCuadraMutation.ts
     │   │   └── hooks.ts         # useWorkspace, useAccounts, useFields, useBalances, useSetting...
     │   ├── record/              # PÚBLICO: piezas de la ficha de un registro que usan varias features: Receipts (fotos
-    │   │                        # y PDF), SplitParts (reparto), TaxChips, ChangeHistory (historial con palabras), relations
+    │   │                        # y PDF), SplitParts (reparto), TaxChips, ChangeHistory (historial con palabras),
+    │   │                        # ChangeLines (antes y después), relations
     │   ├── moments/             # PÚBLICO: qué se celebra, se confirma o solo se responde (§5.1)
     │   ├── day/                 # DayWatcher: el día nuevo y los fijos vencidos de cada espacio (§5.1)
     │   └── state/
     │       ├── day.ts           # useToday(): el día de hoy, que cambia solo; PÚBLICO
+    │       ├── useVirtualDays.ts # lista por días, virtualizada (Movimientos, Historial); PÚBLICO
     │       └── uiStore.ts       # zustand: tema, hoja abierta, borradores; PÚBLICO (solo lectura de tipos)
     ├── ui/                      # SISTEMA DE DISEÑO
     │   ├── tokens.css           # variables CSS (DESIGN.md)
@@ -1269,7 +1271,7 @@ export interface AuditEntry {
 }
 export interface AuditService {
   list(workspaceId: Id, input: { from?: IsoDate; to?: IsoDate; accountId?: Id; actions?: AuditAction[];
-                                  entityType?: string; limit?: number; cursor?: string }): Promise<Page<AuditEntry>>;
+                                  entityType?: string; entityTypes?: readonly string[]; limit?: number; cursor?: string }): Promise<Page<AuditEntry>>;
   forEntity(entityType: string, entityId: Id): Promise<AuditEntry[]>;
 }
 // Interno (core/services/audit.ts), lo usan todos los servicios dentro de la misma transacción:

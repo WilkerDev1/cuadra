@@ -104,7 +104,8 @@ Todo sale de `src/ui`. Si existe aquí, no lo escribas en tu feature. Las propie
 | Entró y salió, te deben y debes | `InOut` | Con `inLabel` y `outLabel` para lo segundo; `pressed` si filtra la lista de abajo |
 | Un total | `Total` | `double` cierra; `single` subtotal |
 | Movimientos | `MovementRow` dentro de `ListGroup` por día | |
-| Cualquier otra lista | `List` + `ListItem` | Ajustes, cuentas, lotes, resultados. `chevron` si lleva a otra pantalla; `wrap` si el nombre comparte la fila con un botón y no puede cortarse |
+| Cualquier otra lista | `List` + `ListItem` | Ajustes, cuentas, lotes, resultados. `chevron` si lleva a otra pantalla; `wrap` si el nombre comparte la fila con un botón y no puede cortarse. Con cifra y botón, `stacked`: en estrecho el botón baja bajo la cifra. `extra` para lo que cambió o un motivo: debajo en estrecho, en su columna en ancho. `expanded` si al tocarla despliega otras filas |
+| Una lista larga por días | `useVirtualDays` (`app/state`) | Pinta solo lo que se ve y deja pegado el día que toca. La usan Movimientos e Historial |
 | Muchas columnas (≥ 1024 px) | `Table` | En estrecho, `List`. `rowProps` para arrastrar una fila o marcarla |
 | Acción principal de una hoja, un diálogo o una pantalla sin marco | `Button variant="primary"` (lima) | Una. En formularios, `size="lg"` y a todo el ancho en móvil |
 | Acción principal de una página | `Button variant="filled"` (bosque) | Una como mucho |
@@ -116,7 +117,8 @@ Todo sale de `src/ui`. Si existe aquí, no lo escribas en tu feature. Las propie
 | Más de dos acciones | `Menu` | |
 | Contestar una pregunta que ocupa la pantalla | `ChoiceTiles` | No dentro de un formulario |
 | Primera vez de una pantalla, o casi vacía | `StartTiles` | Piezas de color que abren el formulario con el nombre puesto. Sin nada, `fill`; con pocos, una fila con lo que falta |
-| De qué es algo: un propósito, un servicio | `TintMark` | Icono o letra sobre una de las ocho tintas. El nombre, siempre al lado |
+| De qué es algo: un propósito, un servicio | `TintMark` | Icono o letra sobre una de las ocho tintas. El nombre, siempre al lado. Si es una cosa del libro (un fijo, una deuda, una factura), su icono y su tinta salen de `thingMark` (`app/registry/marks`) |
+| Qué cambió: antes y después | `ChangeLines` (`app/record`) | Lo de antes tachado, flecha, lo de ahora. Igual en la ficha y en Historial |
 | Rellenar o elegir un dato | La pieza de su dato | Ver «Qué pieza para cada dato», aquí abajo |
 | Filtros activos | `FilterChips`, `PeriodPicker` | |
 | Etiqueta pequeña | `Chip variant="info"` | |
@@ -264,7 +266,9 @@ En las E2E, `choose(select, 'Banco')` y `fillDate(campo, '15/12/2026')` de `e2e/
 
 **Panel** (Inicio, Análisis). Una pieza protagonista y luego dos a cuatro grupos, de más a menos importante. En ancho, dos columnas como mucho. Cada bloque lleva a algún sitio. No repitas una cifra que ya está en pantalla.
 
-**Pendientes.** Una sola lista de lo que toca, en la tarjeta de Inicio (tres líneas) y en su hoja (todas, por cuándo). La cabecera de grupo dice cuándo; solo lo atrasado va en tinta de aviso y solo el libro dañado en tinta de error. La respuesta de un toque va en la fila, lo demás en su ⋯. Nada se marca como leído: se vacía al resolverlo o al posponerlo. Con letra grande, el botón y el menú bajan a su renglón.
+**Pendientes.** Una sola lista de lo que toca, en la tarjeta de Inicio (tres líneas) y en su página (todas, por cuándo). La fila se titula con la cosa o la persona, y debajo va qué le pasa: «Venció hace 4 días». Arriba, por cobrar y por pagar, que filtran; luego «Lo primero», una sola pieza en bosque con la cifra resaltada; lo que no corre prisa, en filas quietas. El botón de cada fila lleva la palabra exacta de su siguiente paso (`step.word`: «Cobrar», «Pagado», «Respaldar»); posponer va en su ⋯. Solo lo atrasado va en tinta de aviso y solo el libro dañado en tinta de error. Nada se marca como leído: se vacía al resolverlo, a la vista de quien lo resolvió, o al posponerlo.
+
+**Historial.** Se titula con la cosa y debajo va qué se le hizo, con la frase del núcleo; delante, el distintivo de la cosa con la acción en la esquina (icono, no solo color). Editar lo mismo varias veces en un minuto es un cambio, con el antes del primero y el después del último. Lo que salió de un solo gesto es una fila que se despliega. «Deshacer» a la vista solo en lo que tocó varias cosas; lo de una sola se deshace en su ficha. Las preguntas de siempre son atajos junto a los filtros.
 
 **Ajustes.** `List` de `ListItem` con el valor actual a la derecha. Lo que se decide en un toque se cambia ahí mismo (`Switch`, `ButtonGroup`) y se guarda solo. Ancho `--form-max`.
 
@@ -407,5 +411,5 @@ Español claro, de tú, para quien no sabe contabilidad.
 | `auth`, `capture`, `import`, `onboarding`, `workspaces` | Casillas y opciones hechas a mano → `Checkbox`, `Radio` |
 | `workspaces`, `onboarding` | Lomos y tinta propios → `SpaceMark`, `spaceTint` |
 | `settings` | «Plantilla del espacio» y «Plantillas» son una sola cosa |
-| `insights`, `reports`, `audit`, `settings`, `backup`, `import` | Cabeceras propias → `PageHeader`; listas propias → `List` |
+| `insights`, `reports`, `settings`, `backup`, `import` | Cabeceras propias → `PageHeader`; listas propias → `List` |
 | Todas | Tokens obsoletos (§2.6). Las menciones a «DESIGN §10.x» en comentarios son del documento anterior: bórralas |
