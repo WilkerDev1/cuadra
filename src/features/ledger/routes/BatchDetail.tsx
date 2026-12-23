@@ -1,14 +1,15 @@
 // /e/:wsId/lotes/:batchId — movimientos del lote, total de control, descuadre y anular/restaurar el lote.
 import { useState, type FormEvent } from 'react';
 import { Link, useParams } from 'react-router';
-import { Ban, RotateCcw } from 'lucide-react';
+import { ArrowLeft, Ban, RotateCcw } from 'lucide-react';
 import type { Batch, TxFilter } from '../../../core';
 import { useTotals, useWorkspaceId } from '../../../app/data/hooks';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
 import { errorMessage } from '../../../app/data/errorMessage';
+import { useGo } from '../../../app/registry/navigation';
 import { useT } from '../../../i18n';
 import { formatDate } from '../../../i18n/format';
-import { AmountText, Banner, Button, Chip, Dialog, Field, Input, Skeleton, Stamp } from '../../../ui';
+import { AmountText, Banner, Button, Dialog, Field, IconButton, Input, PageHeader, Skeleton, Stamp } from '../../../ui';
 import { LedgerView } from '../components/LedgerView';
 import { accountName } from '../components/rowParts';
 import { localDay } from '../components/format';
@@ -28,7 +29,7 @@ export function Component() {
   if (batch.isError || !belongsTo(batch.data, ws))
     return (
       <div className="lg">
-        <h1>{t('ledger.batch.missing')}</h1>
+        <PageHeader title={t('ledger.batch.missing')} />
         <Banner tone="warn" action={<Link to={`/e/${ws}/lotes`}>{t('ledger.batches.back')}</Link>}>
           {batch.isError ? errorMessage(batch.error, t) : t('ledger.otherWorkspace')}
         </Banner>
@@ -40,6 +41,7 @@ export function Component() {
 function BatchView({ batch }: { batch: Batch }) {
   const t = useT();
   const ws = useWorkspaceId();
+  const go = useGo();
   const currency = useCurrency();
   const { accounts } = useLookups();
   const filter: TxFilter = { batchId: batch.id, status: 'all', period: { preset: 'all' } };
@@ -64,62 +66,50 @@ function BatchView({ batch }: { batch: Batch }) {
 
   return (
     <div className="lg">
-      <header className="lg-head lg-head--account">
-        <Link className="lg-head__link" to={`/e/${ws}/lotes`}>
-          {t('ledger.batches.back')}
-        </Link>
-        <div className="lg-head__title">
-          <h1>{batch.label}</h1>
-          <Chip variant="info">{t(`ledger.batch.source.${batch.source}`)}</Chip>
-        </div>
-        <p className="lg-muted">
-          {[
-            formatDate(localDay(batch.createdAt)),
-            batch.accountId === null ? null : accountName(accounts, batch.accountId),
-            t('ledger.batch.counts', { active: batch.activeCount, voided: batch.voidedCount }),
-          ]
-            .filter((x) => x !== null)
-            .join(' · ')}
-        </p>
-      </header>
+      <PageHeader
+        lead={<IconButton icon={ArrowLeft} label={t('ledger.batches.back')} onClick={() => go(`/e/${ws}/lotes`)} />}
+        title={batch.label === '' ? t('ledger.batch.title') : batch.label}
+        meta={[
+          batch.source === 'capture' ? null : t(`ledger.batch.source.${batch.source}`),
+          formatDate(localDay(batch.createdAt)),
+          batch.accountId === null ? null : accountName(accounts, batch.accountId),
+          t('ledger.batch.counts', { active: batch.activeCount, voided: batch.voidedCount }),
+        ]
+          .filter((x) => x !== null)
+          .join(' · ')}
+      />
 
       {balance !== null ? (
         <section className="lg-batch" aria-label={t('ledger.batch.balance')}>
-          <dl className="lg-totals__list">
-            <div className="lg-totals__item">
+          {/* Primero, si cuadra; debajo, con qué se compara. */}
+          {balance.differenceMinor === null || batch.activeCount === 0 ? null : balance.differenceMinor === 0 ? (
+            <p className="lg-batch__verdict lg-batch__verdict--ok">
+              <Stamp size="2.5rem" />
+              {t('ledger.batch.balanced')}
+            </p>
+          ) : (
+            <p className="lg-batch__verdict">
+              {t(balance.differenceMinor < 0 ? 'ledger.batch.missingAmount' : 'ledger.batch.extraAmount')}{' '}
+              <AmountText minor={Math.abs(balance.differenceMinor)} currency={currency} size="m" neutral />
+            </p>
+          )}
+          <dl className="lg-batch__sums">
+            <div>
               <dt>{t('ledger.batch.sum')}</dt>
               <dd>
                 <AmountText minor={balance.sumMinor} currency={currency} size="m" neutral />
               </dd>
             </div>
             {balance.controlMinor !== null ? (
-              <div className="lg-totals__item">
+              <div>
                 <dt>{t('ledger.batch.control')}</dt>
                 <dd>
-                  <AmountText minor={balance.controlMinor} currency={currency} size="m" neutral rule="double" />
-                </dd>
-              </div>
-            ) : null}
-            {balance.differenceMinor !== null ? (
-              <div className="lg-totals__item">
-                <dt>{t('ledger.batch.difference')}</dt>
-                <dd className="lg-batch__diff">
-                  {balance.differenceMinor === 0 ? (
-                    <span className="lg-batch__ok">
-                      <Stamp size="2rem" />
-                      {t('ledger.batch.balanced')}
-                    </span>
-                  ) : (
-                    <span className="lg-batch__warn">
-                      {t(balance.differenceMinor < 0 ? 'ledger.batch.missingAmount' : 'ledger.batch.extraAmount')}{' '}
-                      <AmountText minor={Math.abs(balance.differenceMinor)} currency={currency} size="m" neutral />
-                    </span>
-                  )}
+                  <AmountText minor={balance.controlMinor} currency={currency} size="m" neutral />
                 </dd>
               </div>
             ) : null}
           </dl>
-          {batch.controlMismatchAccepted && balance.differenceMinor !== 0 ? <p className="lg-muted">{t('ledger.batch.accepted')}</p> : null}
+          {batch.controlMismatchAccepted && balance.differenceMinor !== 0 && batch.activeCount > 0 ? <p className="lg-batch__note">{t('ledger.batch.accepted')}</p> : null}
           <div className="lg-batch__actions">
             {balance.canVoid ? (
               <Button variant="danger" icon={Ban} onClick={() => setDialog('void')}>

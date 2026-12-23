@@ -3,12 +3,13 @@
 // `?ver=descuadrados` abre la página ya filtrada.
 import { useState } from 'react';
 import { useSearchParams } from 'react-router';
-import { Layers } from 'lucide-react';
-import type { AttentionItem, Batch, Id } from '../../../core';
-import { useAttention, useTotals, useWorkspaceId } from '../../../app/data/hooks';
+import { ArrowLeft, Layers, PencilLine, Rows3 } from 'lucide-react';
+import { Money, type AttentionItem, type Batch, type Id } from '../../../core';
+import { useAttention, useTotals, useWorkspaceId, useWorkspaceSetting } from '../../../app/data/hooks';
 import { useGo } from '../../../app/registry/navigation';
+import { useBreakpoint } from '../../../app/state/breakpoint';
 import { useT } from '../../../i18n';
-import { AmountText, Banner, Button, EmptyState, LedgerList, ListRow, Segmented, Skeleton } from '../../../ui';
+import { AmountText, Banner, Button, EmptyState, IconButton, LedgerList, ListRow, PageHeader, Segmented, Skeleton } from '../../../ui';
 import { localDay, shortDate } from '../components/format';
 import { useBatches, useCurrency } from '../data';
 import { batchRowSummary } from '../logic/batch';
@@ -20,6 +21,8 @@ const unbalancedBatches = (items: AttentionItem[]): Set<Id> => new Set(items.fla
 
 export function Component() {
   const t = useT();
+  const ws = useWorkspaceId();
+  const go = useGo();
   const [search, setSearch] = useSearchParams();
   const view: View = search.get('ver') === 'descuadrados' ? 'unbalanced' : 'all';
   const [shown, setShown] = useState(PAGE);
@@ -64,8 +67,17 @@ export function Component() {
 
   return (
     <div className="lg">
-      <header className="lg-head">
-        <h1>{t('ledger.batches.title')}</h1>
+      <PageHeader
+        title={t('ledger.batches.title')}
+        lead={<IconButton icon={ArrowLeft} label={t('ledger.batches.toMovements')} onClick={() => go(`/e/${ws}/movimientos`)} />}
+        actions={
+          <Button icon={Rows3} onClick={() => go(`/e/${ws}/captura`)}>
+            {t('ledger.batches.new')}
+          </Button>
+        }
+      />
+      <Unfinished />
+      <div>
         <Segmented<View>
           label={t('ledger.batches.view')}
           value={view}
@@ -75,9 +87,37 @@ export function Component() {
             { value: 'unbalanced', label: unbalanced === undefined ? t('ledger.batches.unbalanced') : t('ledger.batches.unbalancedN', { n: unbalanced.size }) },
           ]}
         />
-      </header>
+      </div>
       {body}
     </div>
+  );
+}
+
+/** El lote que quedó a medias en la captura: se ve aquí y se sigue desde aquí. */
+function Unfinished() {
+  const t = useT();
+  const ws = useWorkspaceId();
+  const go = useGo();
+  const currency = useCurrency();
+  const [drafts] = useWorkspaceSetting('capture.draft');
+  // Es la misma elección que hace la captura: teclado en el móvil, tabla en lo demás.
+  const compact = useBreakpoint() === 'compact';
+  const draft = compact ? drafts?.keypad : drafts?.grid;
+  if (draft === undefined) return null;
+  const n = 'lines' in draft ? draft.lines.length : draft.rows.length;
+  const sum = 'lines' in draft ? Money.sum(draft.lines.map((l) => l.minor)) : null;
+  return (
+    <LedgerList label={t('ledger.batches.unfinished')}>
+      <div role="listitem">
+        <ListRow
+          icon={PencilLine}
+          title={t('ledger.batches.unfinished')}
+          meta={t('ledger.batches.unfinishedMeta', { n })}
+          {...(sum === null ? {} : { trailing: <AmountText minor={sum} currency={currency} size="row" kind={draft.kind} /> })}
+          onOpen={() => go(`/e/${ws}/captura`)}
+        />
+      </div>
+    </LedgerList>
   );
 }
 

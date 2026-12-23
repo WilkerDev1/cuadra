@@ -12,59 +12,6 @@
   --lg-top: var(--topbar-h, 0px);
 }
 
-/* ── Encabezado ────────────────────────────────────────────────── */
-.lg-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--s-3) var(--s-4);
-}
-.lg-head--account {
-  display: grid;
-  justify-content: stretch;
-  gap: var(--s-2);
-}
-.lg-head__title {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--s-2) var(--s-3);
-}
-@container lg (width >= 720px) {
-  .lg-head--account {
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: end;
-  }
-  .lg-head--account > :is(.lg-head__link, .lg-muted) {
-    grid-column: 1 / -1;
-  }
-}
-.lg-head__link {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--s-2);
-  min-block-size: var(--target);
-  color: var(--accent-ink);
-  font-weight: var(--w-medium);
-  text-decoration: none;
-  justify-self: start;
-}
-.lg-head__link svg {
-  inline-size: var(--icon-row);
-  block-size: var(--icon-row);
-}
-@media (hover: hover) {
-  .lg-head__link:hover {
-    text-decoration: underline;
-    text-underline-offset: 0.2em;
-  }
-}
-.lg-muted {
-  color: var(--ink-2);
-  font-size: var(--t-small);
-}
-
 /* ── Qué se está viendo ────────────────────────────────────────── */
 .lg-bar { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-3); min-inline-size: 0; }
 .lg-bar__row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); }
@@ -191,50 +138,20 @@
 .lg-t .lg-t__pad td { block-size: auto; padding: 0; border: 0; }
 
 /* ── Lote ──────────────────────────────────────────────────────── */
-.lg-batch {
-  display: grid;
-  gap: var(--s-3);
-  padding-block: var(--s-3);
-  border-block: var(--bw) solid var(--rule);
-}
-.lg-batch__diff {
-  display: flex;
-  align-items: center;
-}
-.lg-batch__ok {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--s-2);
-  font-weight: var(--w-strong);
-}
-.lg-batch__warn {
-  display: inline-flex;
-  align-items: baseline;
-  gap: var(--s-2);
-  color: var(--warn-ink);
-  font-weight: var(--w-strong);
-}
-.lg-batch__warn .ui-amount {
-  color: var(--warn-ink);
-}
-.lg-batch__actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--s-2);
-}
+.lg-batch { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: var(--s-4); padding: var(--s-5); border-radius: var(--shape-xl); background: var(--card); }
+.lg-batch p { margin: 0; }
+/* Si cuadra o cuánto falta es a lo que se viene: va primero y en grande. */
+.lg-batch__verdict { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-1) var(--s-3); font: var(--type-headline-sm-em); color: var(--c-warn); }
+.lg-batch__verdict .ui-amount { font: inherit; color: inherit; font-variant-numeric: var(--num); }
+.lg-batch__verdict--ok { color: var(--c-primary); }
+.lg-batch__sums { display: flex; flex-wrap: wrap; gap: var(--s-3) var(--s-8); margin: 0; }
+.lg-batch__sums dt, .lg-batch__note { font: var(--type-body-md); color: var(--c-on-surface-variant); }
+.lg-batch__sums dd { margin: 0; }
+.lg-batch__actions { display: flex; flex-wrap: wrap; gap: var(--s-2); }
 
 /* ── Página Lotes ──────────────────────────────────────────────── */
-.lg-batches__ok {
-  color: var(--ink-2);
-  font-weight: var(--w-medium);
-}
-.lg-batches__warn {
-  color: var(--warn-ink);
-  font-weight: var(--w-medium);
-}
-.lg-batches__warn .ui-amount {
-  color: var(--warn-ink);
-}
+.lg-batches__ok { color: var(--c-on-surface-variant); font-weight: var(--w-medium); }
+.lg-batches__warn, .lg-batches__warn .ui-amount { color: var(--c-warn); font-weight: var(--w-medium); }
 .lg-batches__more {
   display: flex;
   justify-content: center;
