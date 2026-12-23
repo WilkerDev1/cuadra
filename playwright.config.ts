@@ -3,7 +3,8 @@ import { defineConfig, devices } from '@playwright/test';
 // Pruebas E2E de la Oleada 4 (carpeta e2e/). Corren contra la compilación de producción (`vite preview`), sin la
 // fachada `window.__cuadra`: los datos de ejemplo se cargan con el botón de la bienvenida. El navegador lo abre
 // `e2e/fixtures.ts` (perfil persistente nuevo por prueba, Chromium de la caché).
-const PORT = 4173;
+// CUADRA_PORT permite correr varias copias del repositorio a la vez en la misma máquina.
+const PORT = Number(process.env['CUADRA_PORT'] ?? 4173);
 
 export default defineConfig({
   testDir: './e2e',
