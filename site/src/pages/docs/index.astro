@@ -1,13 +1,14 @@
 ---
 import Base from '../../layouts/Base.astro';
+import Mast from '../../layouts/Mast.astro';
 import { guidePages, guidePath } from '../../lib/guide';
 
 const pages = await guidePages();
 ---
 
 <Base title="Guía de uso" description="Cómo instalar Cuadra, anotar, importar desde Excel, sacar informes y guardar respaldos." at="docs/">
-  <div class="text">
-    <h1>Guía de uso</h1>
+  <Mast title="Guía de uso" />
+  <div class="wrap reading">
     <ol class="guide-index">
       {pages.map((page) => (
         <li>

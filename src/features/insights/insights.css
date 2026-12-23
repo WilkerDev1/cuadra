@@ -160,7 +160,7 @@
 .ins-col.is-sel .ins-bar { background: var(--chart-select); box-shadow: none; }
 .ins-cols.has-sel .ins-col:not(.is-sel) .ins-bar { opacity: .55; }
 @keyframes ins-grow { from { transform: scaleY(0); } }
-@media (prefers-reduced-motion: reduce) { .ins-bar, .ins-hbar { animation: none; } }
+@media (prefers-reduced-motion: reduce) { @keyframes ins-grow { from { opacity: 0; } } }
 .ins-prev {
   position: absolute; inset-inline: 0; margin-inline: auto; inline-size: clamp(4px, 80%, 3rem);
   block-size: 0; border-block-start: var(--bw-2) solid var(--ink-2); translate: 0 -1px; z-index: 1;
@@ -201,6 +201,7 @@
 .ins-hbar { position: absolute; inset-block: 0; transform-origin: left; animation: ins-grow-x 320ms var(--ease-out) both; }
 .ins-hbar.ins-bar--in, .ins-hbar.ins-bar--neutral { border-radius: 0 2px 2px 0; }
 @keyframes ins-grow-x { from { transform: scaleX(0); } }
+@media (prefers-reduced-motion: reduce) { @keyframes ins-grow-x { from { opacity: 0; } } }
 .ins-hprev { position: absolute; inset-block: -0.25rem; inline-size: 0; border-inline-start: var(--bw-2) solid var(--ink-2); translate: -1px 0; }
 .ins-rank__value { display: inline-flex; align-items: baseline; justify-content: flex-end; gap: var(--s-2); white-space: nowrap; }
 .ins-rank__share { font-size: var(--t-meta); color: var(--ink-3); min-inline-size: 2.75em; text-align: end; }
@@ -231,10 +232,9 @@
   font-size: var(--t-small); font-weight: var(--w-medium); cursor: pointer; list-style: none;
 }
 .ins-tabledetails__summary::-webkit-details-marker { display: none; }
-.ins-tabledetails__icon { inline-size: 1rem; block-size: 1rem; color: var(--ink-3); transition: rotate 160ms var(--ease-out); }
+.ins-tabledetails__icon { inline-size: 1rem; block-size: 1rem; color: var(--ink-3); transition: rotate var(--motion-spatial-fast); }
 .ins-tabledetails[open] .ins-tabledetails__icon { rotate: 180deg; }
 .ins-tabledetails[open] .ins-tabledetails__summary { border-block-end: var(--bw) solid var(--rule); }
-@media (prefers-reduced-motion: reduce) { .ins-tabledetails__icon { transition: none; } }
 .ins-edit { display: grid; gap: var(--s-4); }
 .ins-rule-double { display: inline-block; padding-block-end: 3px; border-block-end: var(--bw) solid var(--rule-strong); box-shadow: 0 1px 0 var(--surface), 0 3px 0 var(--rule-strong); }
 

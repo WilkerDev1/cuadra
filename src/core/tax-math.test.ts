@@ -86,8 +86,8 @@ describe('cuentas conocidas', () => {
 
 describe('lo que no cabe', () => {
   it.each([
-    ['más impuesto que monto', () => computeTaxes('total', 1_000, [{ taxId: 'itbis_18', amountMinor: 1_001 }], RULES), 'exceeds_amount'],
-    ['más base que monto', () => computeTaxes('total', 1_000, [{ taxId: 'exento', baseMinor: 1_001 }], RULES), 'exceeds_amount'],
+    ['más impuesto que monto', () => computeTaxes('total', 1_000, [{ taxId: 'itbis_18', amountMinor: 1_001 }], RULES), 'over_amount'],
+    ['más base que monto', () => computeTaxes('total', 1_000, [{ taxId: 'exento', baseMinor: 1_001 }], RULES), 'over_amount'],
     ['retener ITBIS sin ITBIS', () => computeTaxes('total', 1_000, ids('ret_itbis_30'), RULES), 'needs_vat'],
     ['el mismo dos veces', () => computeTaxes('total', 1_000, ids('itbis_18', 'itbis_18'), RULES), 'repeated'],
     ['un monto negativo', () => computeTaxes('total', 1_000, [{ taxId: 'itbis_18', amountMinor: -1 }], RULES), 'invalid_amount'],
@@ -181,10 +181,10 @@ describe('propiedades', () => {
     expect(rescaleTaxes(11_800, 23_600, auto, RULES)).toEqual([line('itbis_18', 20_000, 3_600)]);
     const manual = computeTaxes('total', 10_000, [{ taxId: 'itbis_18', amountMinor: 1_000 }], RULES).lines;
     expect(rescaleTaxes(10_000, 20_000, manual, RULES)).toEqual([line('itbis_18', 19_000, 1_000)]);
-    // Con parte exenta escrita, esa parte no se mueve.
+    // Lo gravado y lo exento que llenaban el recibo lo siguen llenando, en la misma proporción.
     const mixed = computeTaxes('total', 148_000, [{ taxId: 'exento', baseMinor: 30_000 }, { taxId: 'itbis_18', baseMinor: 100_000 }], RULES).lines;
-    expect(rescaleTaxes(148_000, 150_000, mixed, RULES)).toEqual([line('exento', 30_000, 0), line('itbis_18', 100_000, 18_000)]);
-    expect(reasonOf(() => rescaleTaxes(10_000, 500, manual, RULES))).toBe('exceeds_amount');
+    expect(rescaleTaxes(148_000, 150_000, mixed, RULES)).toEqual([line('exento', 30_405, 0), line('itbis_18', 101_352, 18_243)]);
+    expect(reasonOf(() => rescaleTaxes(10_000, 500, manual, RULES))).toBe('over_amount');
   });
 });
 
@@ -233,5 +233,39 @@ describe('un recibo en partes', () => {
       });
     }
     expect(byHand).toBeGreaterThan(300);
+  });
+});
+
+describe('al cambiar el total', () => {
+  const run = (lines: ReturnType<typeof line>[], from: number, to: number) => rescaleTaxes(from, to, lines, RULES).map((x) => [x.taxId, x.baseMinor, x.amountMinor]);
+
+  it('base más ITBIS suma siempre el total, sin perder un centavo', () => {
+    for (const to of [0, 1, 7, 99, 118, 119, 12_345, 1_000_001, MAX_MINOR]) {
+      const [[, base, tax]] = run([line('itbis_18', 100_000, 18_000)], 118_000, to) as [[string, number, number]];
+      expect(base + tax, String(to)).toBe(to);
+      expect(Math.abs(tax - Math.round(base * 0.18)), String(to)).toBeLessThanOrEqual(1);
+    }
+    expect(run([line('itbis_18', 0, 0)], 0, 118)).toEqual([['itbis_18', 100, 18]]);
+  });
+
+  it('dos impuestos sobre la misma base y dos retenciones que la siguen', () => {
+    // 1,000.00 + 280.00 de impuestos − 204.00 retenidos: se movieron 1,076.00. La de ITBIS, solo sobre el 18 %.
+    const lines = [line('itbis_18', 100_000, 18_000), line('otro_10', 100_000, 10_000), line('ret_isr_15', 100_000, 15_000), line('ret_itbis_30', 18_000, 5_400)];
+    expect(run(lines, 107_600, 53_800)).toEqual([['itbis_18', 50_000, 9_000], ['otro_10', 50_000, 5_000], ['ret_isr_15', 50_000, 7_500], ['ret_itbis_30', 9_000, 2_700]]);
+  });
+
+  it('una compra con parte exenta conserva la proporción, y siempre cabe', () => {
+    expect(run([line('itbis_18', 50_000, 9_000)], 109_000, 54_500)).toEqual([['itbis_18', 25_000, 4_500]]);
+    // Dos bases que llenan el recibo entero: el redondeo de cada una no puede pasarse.
+    const full = [line('itbis_16', 30_000, 4_800), line('itbis_18', 50_000, 9_000)];
+    for (let to = 1; to < 400; to += 1) {
+      const b = readBreakdown(to, rescaleTaxes(93_800, to, full, RULES), RULES);
+      expect(b.lines.reduce((s, l) => s + l.baseMinor + l.amountMinor, 0)).toBeLessThanOrEqual(to);
+    }
+  });
+
+  it('el ISR retenido redondea el medio centavo hacia abajo, como el tope de la DGII; el ITBIS, hacia arriba', () => {
+    expect(computeTaxes('base', 105, ids('ret_isr_10'), new Map([['ret_isr_10', rule('ret_isr_10', 'withholding', 1000, 5)]])).withheldMinor).toBe(10);
+    expect(computeTaxes('base', 125, ids('itbis_18'), RULES).vatMinor).toBe(23); // 22.5
   });
 });

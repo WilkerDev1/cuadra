@@ -104,7 +104,7 @@ describe('impuestos de un movimiento', () => {
 
     const byHand = (await t.cuadra.transactions.create(draft(10_000, { taxes: [{ taxId: tax['itbis_18']!.id, amountMinor: 1_000 }] }))).value;
     expect((await t.cuadra.transactions.update(byHand.id, { amountMinor: 20_000 })).value.taxes).toEqual([{ taxId: tax['itbis_18']!.id, baseMinor: 19_000, amountMinor: 1_000 }]);
-    expect(await codeOf(t.cuadra.transactions.update(byHand.id, { amountMinor: 900 }))).toBe('exceeds_amount');
+    expect(await codeOf(t.cuadra.transactions.update(byHand.id, { amountMinor: 900 }))).toBe('over_amount');
     expect((await t.cuadra.transactions.update(byHand.id, { taxes: [] })).value.taxes).toEqual([]);
     expect((await t.cuadra.transactions.get(byHand.id)).taxes).toEqual([]);
   });

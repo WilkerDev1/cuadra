@@ -1,5 +1,5 @@
 // Lo que la cáscara nativa da a la interfaz además del libro. En Android hay un puente propio (`CuadraAndroid`, en
-// MainActivity.kt) para lo que Tauri no cubre: color de las barras del sistema, texto compartido e impresión.
+// MainActivity.kt) para lo que Tauri no cubre: color de las barras del sistema, texto compartido, impresión y vibración.
 
 export interface NativeShell {
   platform: 'desktop' | 'android';
@@ -12,6 +12,8 @@ export interface NativeShell {
   onSharedText(handler: (text: string) => void): void;
   /** El webview de Android no implementa `window.print`; null donde sí funciona. */
   print: (() => void) | null;
+  /** La vibración de Android, que obedece al ajuste del teléfono y no pide permiso; null fuera de Android. */
+  haptic: ((kind: 'key' | 'hold' | 'stamp' | 'warn') => void) | null;
 }
 
 interface AndroidBridge {
@@ -19,6 +21,7 @@ interface AndroidBridge {
   /** Devuelve el texto pendiente y lo olvida; '' si no hay. */
   takeSharedText(): string;
   print(): void;
+  haptic(kind: string): void;
 }
 
 export const SHARED_EVENT = 'cuadra:compartido';
@@ -54,5 +57,6 @@ export function createNativeShell(deps: NativeShellDeps = {}): NativeShell {
       take();
     },
     print: bridge === null ? null : () => bridge.print(),
+    haptic: bridge === null ? null : (kind) => bridge.haptic(kind),
   };
 }

@@ -1,0 +1,31 @@
+/* Lo común a las secciones de la portada: una pantalla cada una, los mismos bordes, el título arriba y una sola unidad,
+   el cuadro. Hay 31 a lo ancho, los días de un mes. */
+.home {
+  --pad-t: clamp(5.5rem, 13.34svh, 7.5rem);
+  --pad-b: clamp(2.5rem, 8svh, 4.5rem);
+  --hand: 'Cuadra Mano', var(--font);
+}
+.home main { container-type: inline-size; }
+.screen {
+  --home-edge: calc((100cqi - min(100cqi, 100rem)) / 2 + var(--edge));
+  --box: calc((100cqi - 2 * var(--home-edge)) / 31);
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  min-block-size: 100svh;
+  overflow: clip;
+}
+.screen > .wrap { min-inline-size: 0; padding-block: var(--pad-t) var(--pad-b); }
+.screen h2, .site-footer h2 { margin: 0; font-size: clamp(2.375rem, 5vw, 5rem); font-weight: var(--w-bold); line-height: 0.98; letter-spacing: -0.035em; text-wrap: balance; }
+.screen h2 + p { max-inline-size: 32em; margin: 1rem 0 0; font-size: clamp(1.0625rem, 1.4vw, 1.25rem); line-height: 1.45; text-wrap: pretty; }
+.on-forest { background: var(--c-forest); color: var(--c-on-forest); }
+.on-forest :focus-visible { outline-color: var(--c-highlight); }
+.on-paper { background: var(--c-surface-container-lowest); }
+
+@media (max-width: 56rem) {
+  .home { --pad-t: 5.5rem; --pad-b: 3rem; }
+  .screen { --box: calc((100cqi - 2 * var(--home-edge)) / 16); }
+}
+@media (max-width: 40rem) {
+  .screen { --box: calc((100cqi - 2 * var(--home-edge)) / 10); }
+}

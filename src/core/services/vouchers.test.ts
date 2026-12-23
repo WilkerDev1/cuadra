@@ -42,6 +42,25 @@ beforeEach(async () => {
 });
 
 describe('el campo «Comprobante» y su tabla dicen lo mismo', () => {
+  it('también al cambiarlo en bloque, al deshacerlo y al pasar el movimiento a otra cuenta', async () => {
+    const buy = (await t.cuadra.transactions.create(draft({ values: written('B0100000001') }))).value;
+    const plain = (await t.cuadra.transactions.create(draft({ description: 'Otra' }))).value;
+    const [first] = await ofMovement(buy.id);
+    const m = await t.cuadra.bulk.reclassify({ workspaceId: ws, select: { ids: [buy.id, plain.id] }, set: { [ncf.id]: { type: 'text', value: 'b01 7' } } });
+    expect(await ofMovement(buy.id)).toMatchObject([{ id: first!.id, number: 'B0100000007' }]);
+    expect(await ofMovement(plain.id)).toMatchObject([{ number: 'B0100000007' }]);
+    await t.cuadra.bulk.revert(m.auditActionId!);
+    expect(await ofMovement(buy.id)).toMatchObject([{ id: first!.id, number: 'B0100000001' }]);
+    expect(await ofMovement(plain.id)).toEqual([]);
+    // En la otra cuenta es el mismo papel, no otro con el mismo número. Y lo sigue al corregirlo.
+    const banco = await seedAccount(t, ws, { name: 'Banco' });
+    const moved = (await t.cuadra.transactions.moveToAccount(buy.id, banco)).value;
+    expect(await ofMovement(moved.id)).toMatchObject([{ id: first!.id }]);
+    expect(await t.cuadra.vouchers.list(ws, { reportMonth: '2026-06' })).toHaveLength(1);
+    await t.cuadra.transactions.update(moved.id, { values: written('B0100000002') });
+    expect(await ofMovement(moved.id)).toMatchObject([{ id: first!.id, number: 'B0100000002' }]);
+  });
+
   it('al anotar un NCF nace su comprobante, y lo que no lo es se queda en el campo', async () => {
     const buy = (await t.cuadra.transactions.create(draft({ values: written('b01 00000001') }))).value;
     expect(await ofMovement(buy.id)).toMatchObject([{ side: 'received', number: 'B0100000001', docDate: '2026-06-10', reportMonth: '2026-06', source: 'typed', links: [{ transactionId: buy.id }] }]);

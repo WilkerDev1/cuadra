@@ -9,6 +9,10 @@
 // --size     ANCHOxALTO (390x844 activa modo táctil)          --scheme  light | dark
 // --full     página completa                                   --wait    ms extra antes de capturar
 // --click    selector a pulsar antes de capturar (repetible)   --eval    JS a ejecutar en la página (repetible)
+// --fill     'selector >> texto' que se escribe en un campo (repetible). --eval, --click y --fill van en el orden dado
+// --reduced  con movimiento reducido
+// --frames   instantes en ms de lo que anima el último paso (`0,120,350,700`): una sola imagen con todos en fila,
+//            tomados a cámara lenta. --crop selector recorta cada uno
 // --no-seed  no cargar datos de ejemplo                         --base    URL (por defecto http://localhost:5199)
 // --reset    borra el perfil antes de empezar
 import { chromium } from '@playwright/test';
@@ -21,7 +25,6 @@ const one = (name, fallback) => {
   const i = args.indexOf(`--${name}`);
   return i >= 0 ? args[i + 1] : fallback;
 };
-const many = (name) => args.flatMap((a, i) => (a === `--${name}` ? [args[i + 1]] : []));
 const has = (name) => args.includes(`--${name}`);
 
 export function findChromium() {
@@ -42,7 +45,7 @@ export function findChromium() {
 const PROFILE_NAMES = { colmado: 'Colmado', despacho: 'Estudio', personal: 'Mis finanzas', iglesia: 'Iglesia' };
 
 /** Abre la app con un perfil persistente y carga los datos de ejemplo si la base está vacía. */
-export async function openApp({ profile, size = '1440x900', scheme = 'light', base = 'http://localhost:5199', seed = true, reset = false } = {}) {
+export async function openApp({ profile, size = '1440x900', scheme = 'light', base = 'http://localhost:5199', seed = true, reset = false, reduced = false } = {}) {
   const [width, height] = size.split('x').map(Number);
   const root = join(tmpdir(), 'cuadra-shots');
   mkdirSync(root, { recursive: true });
@@ -56,6 +59,7 @@ export async function openApp({ profile, size = '1440x900', scheme = 'light', ba
     headless: true,
     viewport: { width, height },
     colorScheme: scheme,
+    reducedMotion: reduced ? 'reduce' : 'no-preference',
     deviceScaleFactor: mobile ? 2 : 1,
     hasTouch: mobile,
     isMobile: mobile,
@@ -93,6 +97,53 @@ export async function openApp({ profile, size = '1440x900', scheme = 'light', ba
   return { context, page, ids, errors, go, close };
 }
 
+/** Los pasos de la línea de órdenes, en el orden en que se escribieron. */
+function steps() {
+  const actions = {
+    eval: (js) => (page) => page.evaluate(js),
+    click: (sel) => (page) => page.click(sel),
+    fill: (arg) => (page) => {
+      const cut = arg.lastIndexOf(' >> ');
+      return page.fill(arg.slice(0, cut), arg.slice(cut + 4));
+    },
+  };
+  return args.flatMap((a, i) => (Object.hasOwn(actions, a.replace(/^--/, '')) && a.startsWith('--') ? [actions[a.slice(2)](args[i + 1])] : []));
+}
+
+/** Doce veces más despacio: una captura tarda y a velocidad normal la animación ya habría pasado. */
+const SLOW = 12;
+
+/** Hace `last` a cámara lenta y junta en una sola imagen cómo se veía en cada instante. */
+async function filmstrip(app, last, times, crop, out) {
+  const { page, context } = app;
+  const cdp = await context.newCDPSession(page);
+  await cdp.send('Animation.enable');
+  await cdp.send('Animation.setPlaybackRate', { playbackRate: 1 / SLOW });
+  // Lo que se quita con un temporizador (una cifra que rueda, un aviso) también va despacio.
+  await page.evaluate((slow) => {
+    const real = window.setTimeout.bind(window);
+    window.setTimeout = (fn, ms = 0, ...rest) => real(fn, ms * slow, ...rest);
+  }, SLOW);
+  const from = Date.now();
+  await last(page);
+  const shots = [];
+  for (const ms of times) {
+    const rest = ms * SLOW - (Date.now() - from);
+    if (rest > 0) await page.waitForTimeout(rest);
+    const at = Math.round((Date.now() - from) / SLOW);
+    const target = crop === undefined ? page : page.locator(crop).first();
+    const image = await target.screenshot({ animations: 'allow' }).catch(() => page.screenshot({ animations: 'allow' }));
+    shots.push({ at, src: `data:image/png;base64,${image.toString('base64')}` });
+  }
+  const sheet = await context.newPage();
+  await sheet.setViewportSize({ width: 1600, height: 900 });
+  await sheet.setContent(
+    `<style>body{margin:0;padding:12px;background:#888;font:14px system-ui;display:inline-flex;flex-wrap:wrap;gap:12px;max-width:1576px}figure{margin:0}img{display:block;max-width:${Math.max(240, Math.floor(1576 / shots.length) - 12)}px}figcaption{padding:2px 0}</style>` +
+      shots.map((s) => `<figure><figcaption>${s.at} ms</figcaption><img src="${s.src}"></figure>`).join(''),
+  );
+  await sheet.locator('body').screenshot({ path: out });
+}
+
 if (import.meta.url === `file://${process.argv[1]}`) {
   const out = one('out', 'shot.png');
   const app = await openApp({
@@ -102,15 +153,19 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     base: one('base', 'http://localhost:5199'),
     seed: !has('no-seed'),
     reset: has('reset'),
+    reduced: has('reduced'),
   });
   try {
     await app.go(one('path', '/'));
-    for (const js of many('eval')) await app.page.evaluate(js);
-    for (const sel of many('click')) await app.page.click(sel);
+    const frames = one('frames', undefined);
+    const todo = steps();
+    const last = frames === undefined ? undefined : todo.pop();
+    for (const step of todo) await step(app.page);
     const wait = Number(one('wait', '0'));
     if (wait > 0) await app.page.waitForTimeout(wait);
     mkdirSync(dirname(out), { recursive: true });
-    await app.page.screenshot({ path: out, fullPage: has('full') });
+    if (last === undefined) await app.page.screenshot({ path: out, fullPage: has('full') });
+    else await filmstrip(app, last, frames.split(',').map(Number), one('crop', undefined), out);
     console.log(`captura: ${out}`);
     console.log(`espacios: ${JSON.stringify(app.ids)}`);
     if (app.errors.length > 0) console.log(`errores de consola (${app.errors.length}):\n${app.errors.slice(0, 15).join('\n')}`);

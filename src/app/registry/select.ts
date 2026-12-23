@@ -29,6 +29,22 @@ export function selectDestinations(features: readonly FeatureModule[]): Destinat
   });
 }
 
+/**
+ * Los destinos en el orden que eligió el espacio. Inicio siempre abre y Ajustes siempre cierra: son los dos que se buscan
+ * sin mirar. Uno que el orden guardado no conoce sale detrás de su vecino de siempre.
+ */
+export function orderDestinations<T extends { id: DestinationId }>(destinations: readonly T[], order: readonly DestinationId[]): T[] {
+  if (order.length === 0) return [...destinations];
+  const out = order.flatMap((id) => destinations.find((d) => d.id === id) ?? []);
+  destinations.forEach((d, i) => {
+    if (out.includes(d)) return;
+    const before = destinations.slice(0, i).reverse().find((x) => out.includes(x));
+    out.splice(before === undefined ? 0 : out.indexOf(before) + 1, 0, d);
+  });
+  const rank = (d: T) => (d.id === 'home' ? 0 : d.id === 'settings' ? 2 : 1);
+  return out.sort((a, b) => rank(a) - rank(b));
+}
+
 /** Todas las secciones, por destino y orden. */
 export function selectNav(features: readonly FeatureModule[]): NavEntry[] {
   return selectDestinations(features).flatMap((d) => d.sections);
@@ -42,10 +58,13 @@ export function selectHomeCards(features: readonly FeatureModule[]): HomeCardDef
   return features.flatMap((f) => f.homeCards ?? []).sort(byOrder);
 }
 
-/** Las que el espacio o su plantilla eligieron, en ese orden; si nadie eligió, las visibles por defecto en el suyo. */
+/**
+ * Las que el espacio o su plantilla eligieron, en ese orden; si nadie eligió, las visibles por defecto en el suyo. Si de
+ * las elegidas no queda ninguna (eran de un módulo apagado o de otra versión), también: Inicio nunca sale vacío.
+ */
 export function pickHomeCards(cards: readonly HomeCardDef[], chosen: readonly string[] | null): HomeCardDef[] {
-  if (chosen === null) return cards.filter((c) => c.defaultVisible);
-  return chosen.flatMap((id) => cards.find((c) => c.id === id) ?? []);
+  const picked = (chosen ?? []).flatMap((id) => cards.find((c) => c.id === id) ?? []);
+  return picked.length > 0 ? picked : cards.filter((c) => c.defaultVisible);
 }
 
 export function selectSettingsSections(features: readonly FeatureModule[], scope: Scope): SettingsSectionDef[] {
@@ -69,8 +88,8 @@ export function selectLockScreen(features: readonly FeatureModule[]): LockScreen
 
 /**
  * Barra inferior móvil: hasta cinco sitios. Si no caben todos van cuatro y «Más» con el resto. Cuáles son esos cuatro lo
- * dice la plantilla del espacio (`preferred`); el hueco de uno sin pantallas lo toma el siguiente destino, y Ajustes el
- * último. Los que salen conservan el orden de siempre, para que la barra y el riel digan lo mismo.
+ * dice el espacio (`preferred`); el hueco de uno sin pantallas lo toma el siguiente destino, y Ajustes el último. Inicio va
+ * siempre. Los que salen conservan el orden de `destinations`, para que la barra y el riel digan lo mismo.
  */
 export const BOTTOM_BAR_MAX = 5;
 export function splitBottomBar<T extends { id: DestinationId }>(
@@ -78,7 +97,7 @@ export function splitBottomBar<T extends { id: DestinationId }>(
   preferred: readonly DestinationId[] = DEFAULT_NAV_BAR,
 ): { tabs: T[]; overflow: T[] } {
   if (destinations.length <= BOTTOM_BAR_MAX) return { tabs: [...destinations], overflow: [] };
-  const rank = (d: T): number => (preferred.includes(d.id) ? 0 : d.id === 'settings' ? 2 : 1);
+  const rank = (d: T): number => (d.id === 'home' ? -1 : preferred.includes(d.id) ? 0 : d.id === 'settings' ? 2 : 1);
   const chosen = new Set([...destinations].sort((a, b) => rank(a) - rank(b)).slice(0, BOTTOM_BAR_MAX - 1));
   return { tabs: destinations.filter((d) => chosen.has(d)), overflow: destinations.filter((d) => !chosen.has(d)) };
 }

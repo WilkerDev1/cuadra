@@ -20,7 +20,6 @@ import { diffTransaction } from './audit';
 import {
   asLeg,
   auditParams,
-  canonicalVouchers,
   contributionOf,
   insertRows,
   livePartsOf,
@@ -48,7 +47,7 @@ import {
   workspaceOfAccount,
   type WorkspaceContext,
 } from './validation';
-import { syncVouchers } from './voucher-store';
+import { canonicalVouchers, syncVouchers } from './voucher-store';
 
 /** Una compra dividida, entera. */
 export interface SplitReceipt {

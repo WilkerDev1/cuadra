@@ -86,6 +86,8 @@ export type AccountRecord = {
   archived_at: string | null;
   created_at: string;
   updated_at: string;
+  /** 'san': guarda el dinero de un san. No es una cuenta de la persona. */
+  held_for: string | null;
 };
 
 export type TransactionRecord = {
@@ -636,6 +638,38 @@ export type LedgerNoteRecord = {
   updated_at: string;
 };
 
+export type SubscriptionRecord = {
+  schedule_id: string;
+  trial_ends_on: string | null;
+  cancelled_on: string | null;
+  unmarked_at: string | null;
+  created_at: string;
+  updated_at: string;
+};
+export type CardTermsRecord = { account_id: string; closing_day: number | null; due_day: number | null; created_at: string; updated_at: string };
+export type SanRecord = {
+  id: string;
+  workspace_id: string;
+  account_id: string | null;
+  name: string;
+  holder_option_id: string | null;
+  organizer: number;
+  quota_minor: number;
+  numbers: number;
+  mine: string;
+  freq: string;
+  every: number;
+  days: string | null;
+  start_date: string;
+  prior_rounds: number;
+  notes: string;
+  closed_at: string | null;
+  created_at: string;
+  updated_at: string;
+};
+export type SanMemberRecord = { san_id: string; number: number; name: string; updated_at: string };
+export type SanPaymentRecord = { san_id: string; round: number; number: number; paid_on: string | null; updated_at: string };
+
 export type SettingRecord = { scope_id: string; key: string; value: string; updated_at: string };
 
 /** Columnas en orden de DDL, para SELECT e INSERT. */
@@ -646,7 +680,7 @@ export const COLUMNS = {
   ],
   accounts: [
     'id', 'workspace_id', 'name', 'type', 'color', 'icon', 'sort_order', 'next_seq', 'archived_at',
-    'created_at', 'updated_at',
+    'created_at', 'updated_at', 'held_for',
   ],
   transactions: [
     'id', 'workspace_id', 'account_id', 'seq', 'kind', 'direction', 'amount_minor', 'date', 'description',
@@ -779,6 +813,14 @@ export const COLUMNS = {
   questions: ['id', 'workspace_id', 'text', 'asked_at', 'answer', 'answered_at', 'closed_at'],
   question_items: ['question_id', 'transaction_id'],
   ledger_notes: ['ledger_account_id', 'period', 'text', 'created_at', 'updated_at'],
+  subscriptions: ['schedule_id', 'trial_ends_on', 'cancelled_on', 'unmarked_at', 'created_at', 'updated_at'],
+  card_terms: ['account_id', 'closing_day', 'due_day', 'created_at', 'updated_at'],
+  sans: [
+    'id', 'workspace_id', 'account_id', 'name', 'holder_option_id', 'organizer', 'quota_minor', 'numbers', 'mine', 'freq',
+    'every', 'days', 'start_date', 'prior_rounds', 'notes', 'closed_at', 'created_at', 'updated_at',
+  ],
+  san_members: ['san_id', 'number', 'name', 'updated_at'],
+  san_payments: ['san_id', 'round', 'number', 'paid_on', 'updated_at'],
 } as const;
 
 /** "t.id, t.workspace_id, …" para SELECT con alias. */
@@ -862,6 +904,7 @@ export function toAccount(r: AccountRecord): Account {
     archivedAt: r.archived_at,
     createdAt: r.created_at,
     updatedAt: r.updated_at,
+    ...(r.held_for === 'san' ? { heldFor: 'san' as const } : {}),
   };
 }
 

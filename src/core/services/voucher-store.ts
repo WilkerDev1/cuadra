@@ -10,7 +10,7 @@ import { DomainError } from '../errors';
 import { parseVoucher } from '../fiscal/voucher';
 import type { SqlExecutor } from '../ports';
 import { insertSql, recordValues, type VoucherLinkRecord, type VoucherRecord } from '../sql/rows';
-import type { FieldValues, Id, IsoDate, Minor, Transaction } from '../types';
+import type { FieldValue, FieldValues, Id, IsoDate, Minor, Transaction } from '../types';
 import type { UowCtx } from '../uow';
 import type { WorkspaceContext } from './validation';
 
@@ -134,6 +134,17 @@ export async function releaseVouchers(ctx: Uow, target: VoucherTarget, void_: { 
 
 // ── El campo «Comprobante» de un movimiento ──────────────────────────────────────────
 
+/** Un NCF bien escrito se guarda siempre igual («b01-123» → «B0100000123»): así se busca y se compara. */
+export function canonicalVouchers<V extends FieldValue | null>(ctx: WorkspaceContext, values: Readonly<Record<Id, V>>): Record<Id, V> {
+  const out: Record<Id, V> = { ...values };
+  for (const [fieldId, v] of Object.entries(out)) {
+    if (v?.type !== 'text' || ctx.fields.get(fieldId)?.role !== 'reference') continue;
+    const parsed = parseVoucher(v.value);
+    if (parsed.ok) out[fieldId] = { ...v, value: parsed.value.value };
+  }
+  return out;
+}
+
 /** El NCF que lleva escrito un movimiento, si lo es. */
 export function writtenVoucher(ws: Pick<WorkspaceContext, 'fields'>, t: { kind: string; values: FieldValues }): string | null {
   if (t.kind !== 'income' && t.kind !== 'expense') return null;
@@ -153,6 +164,9 @@ export function vouchersOf(ws: WorkspaceContext, rows: ReadonlyArray<Pick<Transa
   });
 }
 
+/** Lo que hace falta de un movimiento para seguirle el papel. */
+type Holder = Pick<Transaction, 'id' | 'workspaceId' | 'kind' | 'direction' | 'date' | 'values'>;
+
 interface LinkedVoucher {
   id: Id;
   side: string;
@@ -160,7 +174,7 @@ interface LinkedVoucher {
   docDate: IsoDate;
   reportMonth: string;
   source: string;
-  /** Cuántas cosas respalda en total, también fuera de estos movimientos. */
+  /** Cuántas cosas vigentes respalda en total, también fuera de estos movimientos. */
   links: number;
   /** Cuáles de estos movimientos. */
   members: Set<Id>;
@@ -169,9 +183,10 @@ interface LinkedVoucher {
 async function linkedVouchers(tx: Pick<SqlExecutor, 'all'>, ids: readonly Id[]): Promise<LinkedVoucher[]> {
   const rows = await tx.all<{ id: string; side: string; number: string | null; doc_date: string; report_month: string; source: string; links: number; transaction_id: string }>(
     `SELECT v.id, v.side, v.number, v.doc_date, v.report_month, v.source, l.transaction_id,
-       (SELECT COUNT(*) FROM voucher_links x WHERE x.voucher_id = v.id) AS links
+       (SELECT COUNT(*) FROM voucher_links x LEFT JOIN transactions o ON o.id = x.transaction_id
+         WHERE x.voucher_id = v.id AND (o.id IS NULL OR o.status = 'active' OR o.id IN (SELECT value FROM json_each(?1)))) AS links
      FROM voucher_links l JOIN vouchers v ON v.id = l.voucher_id
-     WHERE l.transaction_id IN (SELECT value FROM json_each(?)) AND v.voided_at IS NULL ORDER BY v.created_at, v.id`,
+     WHERE l.transaction_id IN (SELECT value FROM json_each(?1)) AND v.voided_at IS NULL ORDER BY v.created_at, v.id`,
     [JSON.stringify(ids)],
   );
   const out = new Map<Id, LinkedVoucher>();
@@ -193,7 +208,7 @@ async function linkedVouchers(tx: Pick<SqlExecutor, 'all'>, ids: readonly Id[]):
  *
  * Solo se mueve lo que nació del campo: un comprobante que se anuló o se enlazó aparte se queda como está.
  */
-export async function syncVouchers(ctx: Uow, ws: WorkspaceContext, befores: readonly Transaction[], afters: readonly Transaction[]): Promise<void> {
+export async function syncVouchers(ctx: Uow, ws: WorkspaceContext, befores: readonly Holder[], afters: readonly Holder[]): Promise<void> {
   const before = befores[0]!;
   const after = afters[0]!;
   const old = new Map(befores.map((t) => [t.id, writtenVoucher(ws, t)]));
@@ -256,6 +271,29 @@ export async function syncVouchers(ctx: Uow, ws: WorkspaceContext, befores: read
     await ctx.tx.runMany('DELETE FROM voucher_links WHERE voucher_id = ? AND transaction_id = ?', gone.map((id) => [v.id, id]));
     if (stays.size === 0 && mine(v)) await ctx.tx.run('UPDATE vouchers SET voided_at = ?, updated_at = ? WHERE id = ?', [now, now, v.id]);
     ctx.touch('vouchers', 'voucher_links');
+  }
+}
+
+/** Lo mismo cuando el campo cambió en muchos movimientos a la vez (bulk.ts). No va a la base si no era el del comprobante. */
+export async function syncVoucherWrites(
+  ctx: Uow,
+  ws: WorkspaceContext,
+  writes: ReadonlyArray<{ id: Id; fieldId: Id; old: FieldValue | null; value: FieldValue | null }>,
+): Promise<void> {
+  const mine = writes.filter((w) => ws.fields.get(w.fieldId)?.role === 'reference');
+  if (mine.length === 0) return;
+  const rows = await ctx.tx.all<{ id: Id; kind: Transaction['kind']; direction: Transaction['direction']; date: IsoDate; receipt: Id }>(
+    `SELECT t.id, t.kind, t.direction, t.date, COALESCE((SELECT g.group_id FROM transaction_groups g WHERE g.transaction_id = t.id), t.id) AS receipt
+     FROM transactions t WHERE t.id IN (SELECT value FROM json_each(?))`,
+    [JSON.stringify([...new Set(mine.map((w) => w.id))])],
+  );
+  const receipts = new Map<Id, typeof rows>();
+  for (const r of rows) receipts.set(r.receipt, [...(receipts.get(r.receipt) ?? []), r]);
+  const values = (id: Id, pick: 'old' | 'value'): FieldValues =>
+    Object.fromEntries(mine.flatMap((w): Array<[Id, FieldValue]> => (w.id === id && w[pick] !== null ? [[w.fieldId, w[pick]]] : [])));
+  for (const parts of receipts.values()) {
+    const as = (pick: 'old' | 'value'): Holder[] => parts.map((t) => ({ ...t, workspaceId: ws.workspace.id, values: values(t.id, pick) }));
+    await syncVouchers(ctx, ws, as('old'), as('value'));
   }
 }
 

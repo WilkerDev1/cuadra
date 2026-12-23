@@ -1254,14 +1254,22 @@ export interface SettingsMap {   // claves conocidas y su tipo
 export interface WorkspaceSettingsMap {
   'capture.lastKind': 'income' | 'expense';
   'capture.lastAccountId': Id | null;
-  'home.cards': string[];                   // ids de HomeCardDef visibles y su orden
+  'home.cards': string[];                   // ids de HomeCardDef visibles y su orden; vacío: las de la plantilla
   'ledger.columns': Id[];
+  modules: Record<string, boolean>;         // puestos o quitados a mano; sin valor, el de la plantilla
+  'modules.offered': Record<string, Timestamp>;
+  'nav.bar': TemplateDestination[];         // barra del móvil; vacío: la de la plantilla
+  'nav.order': TemplateDestination[];       // orden de los destinos; vacío: el de siempre
+  'books.fiscalYearStart': number;
 }
 export interface SettingsService {
   get<K extends keyof SettingsMap>(key: K): Promise<SettingsMap[K]>;
   set<K extends keyof SettingsMap>(key: K, value: SettingsMap[K]): Promise<void>;
   getWs<K extends keyof WorkspaceSettingsMap>(workspaceId: Id, key: K): Promise<WorkspaceSettingsMap[K]>;
   setWs<K extends keyof WorkspaceSettingsMap>(workspaceId: Id, key: K, value: WorkspaceSettingsMap[K]): Promise<void>;
+  all(): Promise<SettingsMap>;              // todos, con su valor por defecto
+  allWs(workspaceId: Id): Promise<WorkspaceSettingsMap>;
+  patchWs(workspaceId: Id, patch: Partial<WorkspaceSettingsMap>): Promise<void>;  // o entran todos o ninguno
 }
 
 // ── Plantillas ─────────────────────────────────────────────────────────
@@ -1470,6 +1478,8 @@ export type BackupTable = 'workspaces' | 'accounts' | 'batches' | 'fields' | 'fi
 **Inicio de sesión (2F).** Ver `AuthService` en 3.5. Contraseña de 8 a 1 024 caracteres (normalizada a NFC); la clave de recuperación (6 grupos de 4 símbolos Crockford, el último de control) sigue sirviendo tras usarla; los intentos fallidos no van al historial; si otra vía reescribe `auth.*`, el servicio relee y bloquea.
 
 **Por venir (0.2).** `schedule-rule.ts` calcula las fechas de un fijo (puro, sin reloj). `services/schedules.ts` (`cuadra.schedules`) las registra, `services/debts.ts` (`cuadra.debts`) lleva las deudas y `services/forecast.ts` (`cuadra.forecast`) proyecta el saldo; ninguno guarda totales.
+
+**Guarda de vínculos (0.2).** Todo cambio de un movimiento (`transactions.update`, `void`, `restore`, `batches.void`, `batches.restore`) pasa por `services/movement-guard.ts`: `linksOf` lee en un viaje a qué está enlazado (deuda, fecha de un fijo, conciliación, facturas, impuestos, compra dividida, arqueo), `rulesFor` lanza lo que lo impide y `applyEffects` escribe lo que cambia con él en la misma acción de historial. Lo terminado manda: un periodo cerrado, una conciliación terminada o una deuda perdonada no se tocan. Anular el pago de una deuda ya pagada la reabre con sus fijos (`debt_reopened`). Una deuda no se cierra como pagada si le falta (`debt_has_balance`). Una compra dividida cambia entera (fecha, concepto, tipo, anular, restaurar); un lote que solo trae una de sus partes no la anula suelta (`split_mismatch`). `transactions.moveToAccount` anula y anota en la otra cuenta con los vínculos heredados (`inheritLinks`), y `transactions.setVoidReason` escribe el motivo después. Quien añada otra cosa que se enlace a un movimiento la añade a `linksOf` y decide ahí qué pasa al anular, restaurar, editar y mover.
 - `schedule_occurrences` solo tiene filas de lo ya resuelto (`posted`, `skipped`) o retenido (`pending`: nunca se registra solo). Lo demás se calcula de la regla. Una fecha registrada no se vuelve a pedir aunque se anule su movimiento.
 - `runDue` registra lo automático vencido, cada fecha en su propia unidad de trabajo; con más de 31, o con un impedimento, no registra y devuelve el motivo. La UI lo llama al abrir, al cambiar el día y al crear un fijo automático.
 - Registrar una fecha es UNA acción (`post`) que incluye el movimiento y, si el fijo paga una deuda, su abono. Para eso `transactions.ts` expone `insertMovements(ctx, ws, drafts)`: el alta sin transacción ni historial propios.
@@ -1891,8 +1901,10 @@ export interface FeatureModule {
   id: string;
   routes?: FeatureRoute[]; nav?: NavEntry[]; quickActions?: QuickAction[];
   homeCards?: HomeCardDef[]; settingsSections?: SettingsSectionDef[];
-  /** Feature desactivable por espacio en el futuro (modelo de módulos de Akaunting). */
-  flag?: string;
+  /** Lo suyo solo se enseña con este módulo puesto; también en una sola entrada de las listas. Las rutas abren igual. */
+  flag?: ModuleId;
+  /** Módulos que solo cambian algo por dentro (un campo al anotar): ahí se pregunta `useModule(id)`. */
+  uses?: readonly ModuleId[];
 }
 
 // src/app/registry/collect.ts
@@ -1924,6 +1936,14 @@ export const feature: FeatureModule = {
 ```
 
 Las tarjetas del inicio (saldo, flujo mensual, cuentas, recordatorio de respaldo, cuentas en negativo) las aportan `home`, `insights`, `accounts` y `backup` por el registro; `home` solo las pinta en el orden guardado en `home.cards`. Así el "resumen configurable" del inicio crece sin tocar `home`.
+
+**Módulos por espacio** (`app/registry/modules.ts`, `presets.ts`). Un módulo pone o quita pantallas, tarjetas, acciones y campos; nunca datos. Es una entrada en `MODULES` (nombre, icono, grupo, plantillas y perfiles que lo traen, destino que pone en la barra, sección de Ajustes que pide) y tres textos (`common.module.<id>`, `.adds`, `.words`).
+
+- Lo puesto sale de tres capas: lo que decidió el espacio (`settings: modules`), la plantilla con la que nació y, si no dicen nada, apagado (`resolveModules`). Un espacio de antes de que existiera la clave se comporta como su plantilla.
+- `withModules` deja el registro como lo ve un espacio; todos los hooks de `registry/hooks` pasan por ahí. Las rutas quedan siempre: un enlace directo abre.
+- Un módulo que ninguna feature nombra (`usedModules`) no se ofrece en ningún sitio.
+- `useModule(id)` para lo que cambia por dentro; `useSetModule()` lo pone o lo quita con «Deshacer»; `usePresets()` para los perfiles de partida. Un perfil no se guarda: se reconoce por lo que hay puesto (`matchPreset`).
+- `cuadra.usage.byModule(ws)` cuenta lo guardado de cada uno.
 
 **Añadidos de la Oleada 2 al registro** (`src/app/registry/types.ts`, cuya cabecera trae un ejemplo completo):
 
@@ -2289,7 +2309,7 @@ Los errores de SQLite llegan con su código (`SqlError`) y los `RAISE` de los tr
 ### ADR-7 · Features que se registran solas
 
 **Decisión.** Cada `src/features/<x>/index.ts` exporta un descriptor (`routes`, `nav`, `quickActions`, `homeCards`, `settingsSections`); el shell los descubre con `import.meta.glob`. Las features no se importan entre sí.
-**Por qué.** Siete agentes en paralelo sin tocar un archivo común; añadir o quitar un módulo es crear o borrar una carpeta. Prepara el modelo de "módulos activables por espacio" (`flag`).
+**Por qué.** Siete agentes en paralelo sin tocar un archivo común; añadir o quitar un módulo es crear o borrar una carpeta. Los módulos por espacio (`flag`) se apoyan en lo mismo.
 **Consecuencias.** Lo compartido sube a `ui/domain` o `app/data`; la prueba de arquitectura lo vigila.
 
 ### ADR-8 · Respaldo como JSON versionado de tablas

@@ -352,13 +352,15 @@ function allocate(total: Minor, ratios: readonly number[]): Minor[] {
 
 /**
  * a × num ÷ den, exacto y redondeado a la unidad menor más cercana; la mitad, hacia arriba (hacia afuera en
- * negativos). Es la única regla de redondeo de impuestos y facturas.
+ * negativos). Es la única cuenta de redondeo de impuestos y facturas. Con `half: 'down'`, la mitad hacia abajo: solo el
+ * ISR retenido (fiscal/do/rounding.ts dice por qué).
  */
-function mulDiv(a: Minor, num: number, den: number): Minor {
+function mulDiv(a: Minor, num: number, den: number, half: 'up' | 'down' = 'up'): Minor {
   assertSafe(a, 'a');
   if (!Number.isSafeInteger(num) || num < 0 || !Number.isSafeInteger(den) || den <= 0) throw new RangeError('mulDiv: fracción inválida');
   const product = BigInt(a < 0 ? -a : a) * BigInt(num);
-  const q = (product * 2n + BigInt(den)) / (BigInt(den) * 2n);
+  const d = BigInt(den);
+  const q = (product * 2n + (half === 'up' ? d : d - 1n)) / (d * 2n);
   if (q > MAX_BIG) throw new RangeError('mulDiv: resultado fuera de rango');
   return a < 0 && q !== 0n ? -Number(q) : Number(q);
 }
