@@ -199,7 +199,8 @@ export async function openDatabase(options: OpenDatabaseOptions = {}, deps: Open
   });
 
   try {
-    const persistGranted = await requestPersistence(deps.storage);
+    // En paralelo con la apertura: no hace falta esperarla para leer el libro.
+    const persistRequest = requestPersistence(deps.storage);
     const client = new WorkerClient((deps.spawnWorker ?? spawnDbWorker)());
     client.onEvent((event) => {
       if (event.event === 'persist_error') options.onPersistError?.(event.message);
@@ -230,6 +231,7 @@ export async function openDatabase(options: OpenDatabaseOptions = {}, deps: Open
     }
 
     const schema = await migrateOrClose(opened, openStore);
+    const persistGranted = await persistRequest;
 
     const lifecycle =
       deps.lifecycle === undefined ? (typeof window !== 'undefined' ? window : null) : deps.lifecycle;

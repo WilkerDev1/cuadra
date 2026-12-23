@@ -171,7 +171,6 @@ export { groupFilter, previousRange } from './services/queries';
 export { serializeTemplate, templateFileName } from '../templates/schema';
 export {
   DEMO_MONTHS,
-  DEMO_PROFILES,
   DEMO_SEED,
   hashPlan,
   type DemoExtraAccount,
@@ -185,7 +184,8 @@ export {
   type DemoValue,
   type DemoValues,
   type DemoView,
-} from './demo';
+} from './demo/plan';
+export { DEMO_PROFILES } from './demo/profiles';
 export { MAX_DESCRIPTION_LENGTH, MAX_LABEL_LENGTH, MAX_NOTES_LENGTH } from './services/validation';
 export {
   AUTH_AUTO_LOCK_CHOICES,

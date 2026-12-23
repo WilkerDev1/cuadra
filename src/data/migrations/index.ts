@@ -2,6 +2,7 @@
 // schema_migrations: una migración aplicada NO se edita nunca; los cambios van en una nueva.
 import init001 from './001_init.sql?raw';
 import porvenir002 from './002_porvenir_y_control.sql?raw';
+import perfIndexes003 from './003_perf_indexes.sql?raw';
 
 export interface Migration {
   readonly version: number;
@@ -12,6 +13,7 @@ export interface Migration {
 export const MIGRATIONS: readonly Migration[] = [
   { version: 1, name: 'init', sql: init001 },
   { version: 2, name: 'porvenir_y_control', sql: porvenir002 },
+  { version: 3, name: 'perf_indexes', sql: perfIndexes003 },
 ];
 
 /** Versión de esquema que espera esta compilación de la app. */

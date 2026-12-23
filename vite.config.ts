@@ -1,5 +1,5 @@
 import react from '@vitejs/plugin-react';
-import { defineConfig, type HtmlTagDescriptor, type Plugin } from 'vite';
+import { defineConfig, type HtmlTagDescriptor, type IndexHtmlTransformContext, type Plugin } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 import pkg from './package.json' with { type: 'json' };
 
@@ -22,6 +22,25 @@ const CSP = [
   "base-uri 'none'",
   "form-action 'none'",
 ].join('; ');
+
+/**
+ * Bloques de la app y del Inicio (la pantalla con la que casi siempre se abre), con lo que importan. Sin esto se
+ * descubren en tres viajes seguidos: el bloque principal pide el de la app y este, el de la ruta.
+ */
+function firstScreenChunks(bundle: NonNullable<IndexHtmlTransformContext['bundle']>): string[] {
+  const chunks = Object.values(bundle).filter((c) => c.type === 'chunk');
+  const byFile = new Map(chunks.map((c) => [c.fileName, c]));
+  const linked = new Set<string>();
+  const visit = (file: string, into: Set<string>): void => {
+    if (into.has(file)) return;
+    into.add(file);
+    for (const dep of byFile.get(file)?.imports ?? []) visit(dep, into);
+  };
+  for (const c of chunks) if (c.isEntry) visit(c.fileName, linked);
+  const wanted = new Set<string>();
+  for (const c of chunks) if (/\/src\/(app\/App|features\/home\/routes\/Home)\.tsx$/.test(c.facadeModuleId ?? '')) visit(c.fileName, wanted);
+  return [...wanted].filter((f) => byFile.has(f) && !linked.has(f));
+}
 
 /**
  * Arranque sin cascada: el worker de SQLite y su .wasm se piden desde el HTML, a la vez que el bloque principal, en
@@ -49,6 +68,10 @@ function bootHints(): Plugin {
         }
         if (worker !== undefined) {
           tags.push({ tag: 'link', attrs: { rel: 'preload', href: base + worker, as: 'fetch', crossorigin: '' }, injectTo: 'head' });
+        }
+        // Detrás del worker y el .wasm: sin el libro abierto, la pantalla no tiene nada que enseñar.
+        for (const file of firstScreenChunks(ctx.bundle ?? {})) {
+          tags.push({ tag: 'link', attrs: { rel: 'modulepreload', href: base + file, crossorigin: '' }, injectTo: 'head' });
         }
         return tags;
       },
@@ -135,7 +158,8 @@ export default defineConfig({
         codeSplitting: {
           groups: [
             { name: 'react', test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/, priority: 20 },
-            { name: 'core', test: /src[\\/]core[\\/]|node_modules[\\/]papaparse[\\/]/, priority: 10 },
+            // Los libros de ejemplo quedan fuera: solo se piden al cargar uno (src/core/services/demo.ts).
+            { name: 'core', test: /src[\\/]core[\\/](?!demo[\\/](?!plan|profiles))|node_modules[\\/]papaparse[\\/]/, priority: 10 },
           ],
         },
       },

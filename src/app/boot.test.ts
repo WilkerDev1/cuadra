@@ -2,6 +2,7 @@ import { LATEST_SCHEMA_VERSION } from '../data/migrations';
 import { describe, expect, it } from 'vitest';
 import { DataError, type OpenDatabaseOptions, type OpenedDatabase } from '../data';
 import { migrate } from '../data/migrate';
+import { LATEST_SCHEMA_VERSION } from '../data/migrations';
 import { openNodeDriver } from '../data/node/nodeDriver';
 import { boot, type BootState } from './boot';
 

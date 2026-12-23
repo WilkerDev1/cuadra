@@ -7,6 +7,7 @@ import { DomainError } from '../../core/errors';
 import { LATEST_SCHEMA_VERSION, openDatabase, type OpenedDatabase } from '../index';
 import { SqlError } from '../errors';
 import { migrate, readSchemaVersion } from '../migrate';
+import { LATEST_SCHEMA_VERSION } from '../migrations';
 import { createMemoryByteStore, MAX_AUTO_SNAPSHOTS, saveSnapshot, SNAPSHOT_PREFIX, type ByteStore } from './idbStore';
 import type { WorkerMessage } from './protocol';
 import { openWasmDriver, WorkerClient, type WasmDriver, type WorkerPortLike } from './wasmDriver';
@@ -81,7 +82,7 @@ describe('wasmDriver ↔ workerHost (sqlite-wasm real)', () => {
     client.terminate();
   });
 
-  it('migra 001 y los triggers cruzan el worker como DomainError', async () => {
+  it('migra y los triggers cruzan el worker como DomainError', async () => {
     const driver = await memoryDriver();
     expect(await migrate(driver)).toMatchObject({ from: 0, to: LATEST_SCHEMA_VERSION });
     const T = '2026-06-15T12:00:00.000Z';

@@ -1,0 +1,113 @@
+// Regresión de rendimiento sin cronómetro (docs/RENDIMIENTO.md): qué índice usa cada consulta caliente y cuántos
+// viajes al motor cuesta cada pantalla. No depende de la carga de la máquina. La app nunca ejecuta ANALYZE, así que
+// los planes son los de un libro real aunque aquí haya pocas filas.
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createTestCuadra, type TestCuadra } from '../../test/harness';
+import { createCuadra, type Cuadra } from '../index';
+import type { SqlDriver, SqlExecutor, SqlParams } from '../ports';
+import type { Id } from '../types';
+import { ledgerFixture } from './ledger.fixture';
+
+let h: TestCuadra;
+let cuadra: Cuadra;
+let ws: Id;
+let cash: Id;
+
+interface Seen {
+  sql: string;
+  params: SqlParams | undefined;
+}
+let seen: Seen[] = [];
+let trips = 0;
+
+/** El mismo driver, anotando cada lectura y contando los viajes (BEGIN y COMMIT incluidos). */
+function spy<T extends SqlExecutor>(exec: T): T {
+  return new Proxy(exec, {
+    get(target, key) {
+      const value = Reflect.get(target, key) as unknown;
+      if (typeof value !== 'function') return value;
+      const fn = (value as (...a: unknown[]) => unknown).bind(target);
+      if (key === 'transaction') {
+        return (body: (tx: SqlExecutor) => Promise<unknown>) => {
+          trips += 2;
+          return fn((tx: SqlExecutor) => body(spy(tx)));
+        };
+      }
+      return (...args: unknown[]) => {
+        trips += 1;
+        if (key === 'all' || key === 'get') seen.push({ sql: String(args[0]), params: args[1] as SqlParams | undefined });
+        return fn(...args);
+      };
+    },
+  });
+}
+
+/** Ejecuta `fn` y devuelve sus viajes y el plan de cada lectura. */
+async function watch(fn: () => Promise<unknown>): Promise<{ trips: number; plans: Array<{ sql: string; plan: string }> }> {
+  seen = [];
+  trips = 0;
+  await fn();
+  const count = trips;
+  const plans: Array<{ sql: string; plan: string }> = [];
+  for (const s of [...seen]) {
+    if (!/^\s*(SELECT|WITH)/i.test(s.sql)) continue;
+    const rows = await h.driver.all<{ detail: string }>(`EXPLAIN QUERY PLAN ${s.sql}`, s.params);
+    plans.push({ sql: s.sql, plan: rows.map((r) => r.detail).join(' | ') });
+  }
+  return { trips: count, plans };
+}
+
+const planOf = (plans: Array<{ sql: string; plan: string }>, needle: string): string => {
+  const hit = plans.find((p) => p.sql.includes(needle));
+  if (hit === undefined) throw new Error(`ninguna consulta contiene «${needle}»`);
+  return hit.plan;
+};
+/** Recorrer la tabla de movimientos entera, sin índice. */
+const FULL_SCAN = /SCAN (t|x|transactions)\b(?! USING)/;
+
+beforeAll(async () => {
+  h = await createTestCuadra();
+  const fx = ledgerFixture(h.driver, h.ids);
+  ws = await fx.workspace();
+  cash = await fx.account(ws, 'Caja');
+  await fx.account(ws, 'Banco');
+  await fx.field(ws, { key: 'categoria', label: 'Categoría', type: 'list', role: 'category', options: ['Ventas', 'Compras'] });
+  cuadra = createCuadra({ driver: spy(h.driver) as SqlDriver, clock: h.clock, ids: h.ids, locale: 'es-DO' });
+  for (let i = 0; i < 60; i++) {
+    await cuadra.transactions.create({ accountId: cash, kind: 'income', amountMinor: 100 + i, date: '2026-06-10', description: `Venta ${i}` });
+  }
+});
+afterAll(async () => {
+  await h.driver.close();
+});
+
+describe('planes de consulta y viajes al motor', () => {
+  it('el panel de inicio suma los saldos desde el índice, sin abrir cada movimiento', async () => {
+    const { trips: n, plans } = await watch(() => cuadra.queries.dashboard(ws));
+    expect(planOf(plans, 'GROUP BY t.account_id, t.date')).toMatch(/USING COVERING INDEX tx_ws_book/);
+    // Los últimos movimientos salen ya ordenados del índice: ordenar el libro entero para 8 filas era lo más lento.
+    expect(planOf(plans, 'LIMIT :lim')).not.toMatch(/SEARCH t [^|]*\| USE TEMP B-TREE/);
+    for (const p of plans) expect(p.plan, p.sql).not.toMatch(FULL_SCAN);
+    expect(n).toBeLessThanOrEqual(8);
+  });
+
+  it('el listado: totales desde el índice y saldo corrido sin abrir cada fila de la cuenta', async () => {
+    const all = await watch(() => cuadra.queries.listTransactions(ws, { filter: {} }));
+    expect(planOf(all.plans, 'ws_exists')).toMatch(/USING COVERING INDEX tx_ws_book/);
+    expect(planOf(all.plans, 'LIMIT :lim')).not.toMatch(/SEARCH t [^|]*\| USE TEMP B-TREE/);
+    expect(all.trips).toBeLessThanOrEqual(3);
+    const one = await watch(() => cuadra.queries.listTransactions(ws, { filter: { accountIds: [cash] } }));
+    expect(planOf(one.plans, 'running_minor')).toMatch(/USING COVERING INDEX tx_account_date/);
+    expect(planOf(one.plans, 'running_minor')).toMatch(/SEARCH p USING INDEX \S+ \(account_id=\? AND seq=\?\)/);
+    for (const p of [...all.plans, ...one.plans]) expect(p.plan, p.sql).not.toMatch(FULL_SCAN);
+  });
+
+  it('anotar un movimiento no recorre el libro y cuesta pocos viajes', async () => {
+    const { trips: n, plans } = await watch(() =>
+      cuadra.transactions.create({ accountId: cash, kind: 'expense', amountMinor: 50, date: '2026-06-11', description: 'Pan' }),
+    );
+    expect(planOf(plans, 'SUM(amount_minor)')).toMatch(/USING COVERING INDEX tx_ws_book/);
+    for (const p of plans) expect(p.plan, p.sql).not.toMatch(FULL_SCAN);
+    expect(n).toBeLessThanOrEqual(14);
+  });
+});

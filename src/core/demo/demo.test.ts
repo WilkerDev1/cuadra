@@ -409,7 +409,7 @@ describe('demo.seedAll', () => {
     expect(Number(n?.n)).toBeGreaterThanOrEqual(6_000);
     expect(Number(n?.n)).toBeLessThanOrEqual(9_000);
     for (const [i, profile] of PROFILES.entries()) {
-      const plan = h.cuadra.demo.plan(profile);
+      const plan = await h.cuadra.demo.plan(profile);
       const count = await h.driver.get<{ n: number }>('SELECT COUNT(*) AS n FROM transactions WHERE workspace_id = ?', [ws[profile]]);
       expect(Number(count?.n), profile).toBe(countPlanTransactions(plan));
       expect(results[i]!.value.transactions, profile).toBe(countPlanTransactions(plan));
@@ -544,7 +544,7 @@ describe('demo.seedAll', () => {
       const imports = await h.cuadra.batches.list(ws[profile], { source: 'import' });
       expect(imports, profile).toHaveLength(1);
       expect(imports[0]!.label).toMatch(/\.xlsx$/);
-      const plan = h.cuadra.demo.plan(profile);
+      const plan = await h.cuadra.demo.plan(profile);
       const item = plan.items.find((i) => i.t === 'import')!;
       expect(imports[0]!.activeCount + imports[0]!.voidedCount).toBe(item.t === 'import' ? item.rows.length : -1);
       const action = await h.cuadra.audit.list(ws[profile], { actions: ['import'], limit: 5 });
@@ -703,7 +703,7 @@ describe('demo.seedAll', () => {
 
   it('vistas guardadas útiles además de las de la plantilla, y todas se abren con datos', async () => {
     for (const profile of PROFILES) {
-      const plan = h.cuadra.demo.plan(profile);
+      const plan = await h.cuadra.demo.plan(profile);
       const template = h.cuadra.templates.get(plan.templateId);
       const all = [
         ...(await h.cuadra.views.list(ws[profile], 'filter')),

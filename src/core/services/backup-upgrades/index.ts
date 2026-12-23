@@ -51,6 +51,8 @@ export const SCHEMA_UPGRADERS: readonly BackupUpgrader[] = [
       return file;
     },
   },
+  // 003 solo cambia índices.
+  { from: 2, to: 3, upgrade: (file) => file },
 ];
 
 /** Upgraders del sobre. La versión 1 es la primera publicada. */

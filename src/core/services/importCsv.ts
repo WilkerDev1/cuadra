@@ -915,7 +915,14 @@ export function createImportCsvService(deps: CoreDeps): ImportCsvService {
       const keyOf = (account: string, direction: string, amount: number, date: string, desc: string) =>
         `${account}|${direction}|${String(amount)}|${date}|${normalizeSearch(desc)}`;
       const pool = new Map<string, typeof existing>();
+      // Los del mismo monto, cuenta y sentido, en orden: comparar cada fila con todo lo existente era lento.
+      const sameAmount = new Map<string, typeof existing>();
+      const amountKey = (account: string, direction: string, amount: number) => `${account}|${direction}|${String(amount)}`;
       for (const e of existing) {
+        const a = amountKey(e.account_id, e.direction, Number(e.amount_minor));
+        const peers = sameAmount.get(a);
+        if (peers === undefined) sameAmount.set(a, [e]);
+        else peers.push(e);
         const k = keyOf(e.account_id, e.direction, Number(e.amount_minor), e.date, e.description);
         pool.set(k, [...(pool.get(k) ?? []), e]);
       }
@@ -935,11 +942,8 @@ export function createImportCsvService(deps: CoreDeps): ImportCsvService {
           if (r.status === 'ok') r.status = 'warning';
         } else {
           const desc = normalizeSearch(d.description);
-          const near = existing.find(
+          const near = sameAmount.get(amountKey(d.accountId, direction, d.amountMinor))?.find(
             (e) =>
-              e.account_id === d.accountId &&
-              e.direction === direction &&
-              Number(e.amount_minor) === d.amountMinor &&
               Math.abs(diffDays(e.date, d.date)) <= 3 &&
               (e.date === d.date || similarDescription(normalizeSearch(e.description), desc)),
           );

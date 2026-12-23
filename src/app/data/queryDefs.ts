@@ -21,6 +21,12 @@ export type { QueryDef } from './useCuadraQuery';
 
 const def = <T>(key: readonly unknown[], tables: TableName[], fn: (c: Cuadra) => Promise<T>): QueryDef<T> => ({ key, tables, fn });
 
+/**
+ * Deja pasar antes a las consultas que se piden en el mismo pintado. SQLite atiende de una en una, y la lista de
+ * espacios (selector y paleta) suma el libro entero: sin esto, el saldo del Inicio esperaba detrás de ella.
+ */
+const yieldTurn = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
+
 /** Todo lo que cambia el contenido de un listado o total de movimientos. */
 export const TX_TABLES: TableName[] = [
   'transactions',
@@ -39,9 +45,10 @@ export interface TxPage {
 
 export const queryDefs = {
   workspaces: (opts?: { includeArchived?: boolean }) =>
-    def(['workspaces.list', undefined, opts?.includeArchived ?? false], ['workspaces', 'accounts', 'transactions'], (c) =>
-      c.workspaces.list(opts),
-    ),
+    def(['workspaces.list', undefined, opts?.includeArchived ?? false], ['workspaces', 'accounts', 'transactions'], async (c) => {
+      await yieldTurn();
+      return c.workspaces.list(opts);
+    }),
   workspace: (id: Id) => def(['workspaces.get', id], ['workspaces'], (c) => c.workspaces.get(id)),
   accounts: (ws: Id, opts?: { includeArchived?: boolean; asOf?: IsoDate }) =>
     def(['accounts.list', ws, opts?.includeArchived ?? false, opts?.asOf ?? null], ['accounts', 'transactions'], (c) =>
