@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { Money, type AuditEntry, type Field } from '../../core';
 import { t } from '../../i18n';
-import { changeLines, describeChange, PATHS, PREFIXES, SILENT, type ChangeContext } from './changes';
+import { type ChangeContext, changeLines, describeChange, entryText, oldestFirst, PATHS, PREFIXES, SILENT } from './changes';
 
 const field = { id: 'f1', label: 'Categoría', type: 'list', options: [{ id: 'o1', label: 'Luz' }, { id: 'o2', label: 'Agua' }] } as unknown as Field;
 const ctx: ChangeContext = {
@@ -76,5 +76,38 @@ describe('el historial en palabras', () => {
     const changes = ['a', 'b', 'c'].map((id) => ({ entityId: id, path: 'date', old: '2026-06-01', new: '2026-06-05' }));
     const entry = { action: 'edit', changes } as unknown as AuditEntry;
     expect(changeLines(entry, ctx)).toHaveLength(1);
+  });
+});
+
+describe('el historial en la ficha de lo que cambió', () => {
+  const entry = (over: Partial<AuditEntry>): AuditEntry => ({
+    id: 'e', workspaceId: 'w', at: '2026-11-26T14:32:00Z', action: 'edit', entityType: 'transaction', entityId: 'x', accountId: null, batchId: null, message: 'audit.tx.edit', params: { seq: 12, description: 'Luz' }, changes: [], ...over,
+  });
+  it('los dos lados de una transferencia dicen el cambio una vez; la instantánea del alta no se desglosa', () => {
+    const lines = changeLines(
+      entry({
+        changes: [
+          { entityId: 'a', path: '*', old: null, new: {} },
+          { entityId: 'a', path: 'amount_minor', old: 150_000, new: 185_000 },
+          { entityId: 'b', path: 'amount_minor', old: 150_000, new: 185_000 },
+          { entityId: 'a', path: 'field:f1', old: { type: 'list', optionId: 'o2' }, new: { type: 'list', optionId: 'o1' } },
+          { entityId: 'a', path: 'notes', old: '', new: 'ojo' },
+        ],
+      }),
+      ctx,
+    );
+    expect(lines.map((l) => [l.label, l.old, l.new])).toEqual([['Monto', 'RD$1,500.00', 'RD$1,850.00'], ['Categoría', 'Agua', 'Luz'], ['Notas', null, 'ojo']]);
+  });
+  it('lo suyo se dice corto; lo que va de algo más, con la frase entera y las fechas en palabras', () => {
+    expect(entryText(entry({}), ctx)).toBe('Editado');
+    expect(entryText(entry({ action: 'create', message: 'audit.transfer.create', entityType: 'transfer' }), ctx)).toBe('Anotado');
+    expect(entryText(entry({ message: 'audit.bulk.date', params: { count: 3, date: '2026-12-01' } }), { ...ctx, formatDate: () => '1 dic 2026' })).toBe('Se cambió la fecha de 3 movimientos al 1 dic 2026');
+    expect(entryText(entry({ message: 'audit.no.existe' }), ctx)).toBe('Editado');
+  });
+  it('del primero al último, con el alta delante si coinciden', () => {
+    const edit = entry({ id: 'edit' });
+    const born = entry({ id: 'born', action: 'create' });
+    const later = entry({ id: 'later', at: '2026-12-01T10:00:00Z' });
+    expect(oldestFirst([later, edit, born]).map((e) => e.id)).toEqual(['born', 'edit', 'later']);
   });
 });

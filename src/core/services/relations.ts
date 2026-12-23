@@ -33,6 +33,8 @@ export interface Related {
   number: number | null;
   amountMinor: Minor | null;
   date: IsoDate | null;
+  /** Solo de un movimiento: si ese dinero entró o salió. */
+  direction: Direction | null;
   /** Anulado; en un fijo, terminado. */
   voided: boolean;
 }
@@ -93,7 +95,7 @@ const invoiceCols = (role: string, amount = 'i.total_minor'): string =>
   });
 /** Un abono o un cargo con dinero, visto desde la deuda o la factura. */
 const entryMovementCols = (role: string, amount: string): string =>
-  columns({ role, type: "'movement'", id: 't.id', label: 't.description', amount, date: 't.date', voided: "t.status = 'voided'" });
+  columns({ role, type: "'movement'", id: 't.id', label: 't.description', amount, date: 't.date', voided: "t.status = 'voided'", extra: 't.direction' });
 
 const ENTRY_ROLE = "CASE e.kind WHEN 'payment' THEN 'pays' ELSE 'charges' END";
 const ENTRY_MINOR = 'min(COALESCE(e.amount_minor, t.amount_minor), t.amount_minor)';
@@ -183,6 +185,7 @@ const relatedOf = (r: Row): Related => ({
   number: r.number === null ? null : Number(r.number),
   amountMinor: r.amount === null ? null : Number(r.amount),
   date: r.date === null ? null : r.role === 'in_batch' ? localDay(r.date) : (r.date as IsoDate),
+  direction: r.type === 'movement' ? (r.extra as Direction) : null,
   voided: Number(r.voided) === 1,
 });
 
@@ -243,7 +246,7 @@ async function ofMovement(tx: SqlExecutor, id: Id): Promise<Relations> {
   // Lo que se juntó (monto 0, y no es la primera) ya no es una parte.
   const legs = transfer || kin.length === 1 ? kin : kin.filter((m, i) => i === 0 || m.amountMinor > 0);
   const others = legs.filter((m) => m.id !== id).map(
-    (m): Related => ({ ref: { type: 'movement', id: m.id }, role: transfer ? 'other_side' : 'split_with', label: m.label, number: null, amountMinor: m.amountMinor, date: m.date, voided: m.status === 'voided' }),
+    (m): Related => ({ ref: { type: 'movement', id: m.id }, role: transfer ? 'other_side' : 'split_with', label: m.label, number: null, amountMinor: m.amountMinor, date: m.date, direction: m.direction, voided: m.status === 'voided' }),
   );
   const seen = new Set<string>();
   const linked = rows

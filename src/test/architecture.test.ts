@@ -43,7 +43,8 @@ export function classify(relPath: string): Node {
   if (top === 'features') return { layer: 'feature', path, feature: second };
   if (top === 'app') {
     // `app/settings` es el marco de Ajustes que comparten las features: mismas reglas que el registro.
-    if (second === 'registry' || second === 'settings') return { layer: 'registry', path };
+    // `app/record`, lo que comparten la ficha de una cosa y el formulario que la anota.
+    if (second === 'registry' || second === 'settings' || second === 'record') return { layer: 'registry', path };
     if (second === 'data') return { layer: 'app-data', path };
     if (second === 'state' || second === 'moments') return { layer: 'app-state', path };
     return { layer: 'app-shell', path };

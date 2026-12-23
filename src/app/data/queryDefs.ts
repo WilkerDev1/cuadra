@@ -5,6 +5,7 @@
 import type {
   Cuadra,
   DateRange,
+  EntityRef,
   GroupBy,
   Id,
   Profile,
@@ -48,6 +49,11 @@ export const GOAL_TABLES: TableName[] = ['goals', 'goal_moves'];
 /** Lo que mueve la agenda y lo que sale de ella. */
 export const UPCOMING_TABLES: TableName[] = [
   'transactions', 'transaction_groups', 'accounts', 'schedules', 'schedule_field_values', 'schedule_occurrences', 'debts', 'debt_entries', 'card_terms', 'goals', 'goal_moves', 'settings',
+];
+/** Lo que puede aparecer en «Relacionado» o impedir un cambio. */
+const RELATION_TABLES: TableName[] = [
+  'transactions', 'transaction_groups', 'accounts', 'field_options', 'debts', 'debt_entries', 'invoices', 'invoice_payments', 'schedules', 'schedule_occurrences',
+  'schedule_field_values', 'statements', 'statement_items', 'cash_counts', 'batches', 'period_closings', 'goals',
 ];
 const SAN_TABLES: TableName[] = ['sans', 'san_members', 'san_payments', 'schedules', 'schedule_occurrences', 'transactions', 'accounts'];
 
@@ -114,6 +120,10 @@ export const queryDefs = {
   /** La compra dividida de la que es parte un movimiento, o null. */
   splitOf: (ws: Id, id: Id) =>
     def(['transactions.splitOf', ws, id], ['transactions', 'transaction_field_values', 'transaction_groups'], (c) => c.transactions.splitOf(id)),
+  /** Lo que tiene alrededor una cosa y lo que no se le puede hacer. */
+  relations: (ws: Id, ref: EntityRef) =>
+    def(['relations.of', ws, ref.type, ref.id], RELATION_TABLES, (c) => c.relations.of(ref)),
+  taxes: (ws: Id) => def(['taxes.list', ws, 'all'], ['taxes'], (c) => c.taxes.list(ws, { includeInactive: true })),
   transactionHistory: (ws: Id, id: Id) =>
     def(['transactions.history', ws, id], ['transactions', 'transaction_field_values', 'audit_log'], (c) =>
       c.transactions.history(id),

@@ -1,14 +1,13 @@
-// Piezas comunes de una fila de libro: meta, monto, acciones y el diálogo de anular.
-import { useState, type FormEvent } from 'react';
+// Piezas comunes de una fila de libro: meta, monto y acciones.
 import { Ban, Copy, Pencil, RotateCcw } from 'lucide-react';
 import type { Account, Currency, Field, Id, TransactionRow } from '../../../core';
+import { fieldValueText, type ChangeContext } from '../../../app/data/changes';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
 import { useWorkspaceId } from '../../../app/data/hooks';
 import { useGo } from '../../../app/registry/navigation';
 import { useT } from '../../../i18n';
-import { AmountText, Dialog, Field as FormField, Input, type RowAction } from '../../../ui';
+import { AmountText, type RowAction } from '../../../ui';
 import { padSeq } from '../logic/days';
-import { formatFieldValue } from '../logic/history';
 
 export interface RowCtx {
   accounts: readonly Account[];
@@ -68,8 +67,8 @@ export function RowAmount({ row, currency, size = 'row', notation = 'sign' }: { 
   );
 }
 
-export function fieldText(row: TransactionRow, field: Field, t: (k: string) => string, date: (iso: string) => string): string | null {
-  return formatFieldValue(row.values[field.id], field, { money: String, date, fields: [field], t });
+export function fieldText(row: TransactionRow, field: Field, ctx: ChangeContext): string | null {
+  return fieldValueText(row.values[field.id], field, ctx);
 }
 
 /** Acciones de una fila (deslizar, ⋯): Editar, Duplicar, Anular o Restaurar. */
@@ -91,42 +90,4 @@ export function useRowActions(onVoid: (row: TransactionRow) => void) {
     list.push({ id: 'void', label: t('ledger.action.voidOne'), icon: Ban, tone: 'danger', onSelect: () => onVoid(row) });
     return list;
   };
-}
-
-/** «¿Anular este movimiento?» con motivo opcional. */
-export function VoidDialog({ target, onClose }: { target: { id: Id; label: string } | null; onClose: () => void }) {
-  const t = useT();
-  const [reason, setReason] = useState('');
-  const run = useCuadraMutation((c, input: { id: Id; reason: string }) => c.transactions.void(input.id, input.reason === '' ? undefined : input.reason), {
-    successToast: 'ledger.toast.voided',
-    undo: (c, tx) => c.transactions.restore(tx.id),
-  });
-  const confirm = async (e?: FormEvent) => {
-    e?.preventDefault();
-    if (target === null) return;
-    await run.mutateAsync({ id: target.id, reason: reason.trim() }).catch(() => undefined);
-    setReason('');
-    onClose();
-  };
-  return (
-    <Dialog
-      open={target !== null}
-      onClose={() => {
-        setReason('');
-        onClose();
-      }}
-      variant="destructive"
-      title={t('ledger.void.title')}
-      description={t('ledger.void.description')}
-      confirmLabel={t('ledger.void.confirm')}
-      onConfirm={() => void confirm()}
-      confirmLoading={run.isPending}
-    >
-      <form onSubmit={(e) => void confirm(e)}>
-        <FormField label={t('ledger.void.reason')}>
-          <Input value={reason} onChange={(e) => setReason(e.currentTarget.value)} placeholder={t('ledger.void.reasonExample')} autoComplete="off" />
-        </FormField>
-      </form>
-    </Dialog>
-  );
 }

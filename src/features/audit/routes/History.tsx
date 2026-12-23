@@ -4,8 +4,9 @@ import { useSearchParams } from 'react-router';
 import { keepPreviousData, useInfiniteQuery } from '@tanstack/react-query';
 import { useCuadra } from '../../../app/data/CuadraProvider';
 import { ExportButton, type ExportSource } from '../../../app/data/ExportButton';
-import { useAccounts, useFields, useMoneyFormat, useWorkspace, useWorkspaceId } from '../../../app/data/hooks';
+import { useAccounts, useWorkspace, useWorkspaceId } from '../../../app/data/hooks';
 import { exportTranslate } from '../../../app/data/sheets';
+import { useChangeContext } from '../../../app/record/ChangeHistory';
 import { useToday } from '../../../app/state/day';
 import type { AuditEntry } from '../../../core';
 import { useT } from '../../../i18n';
@@ -40,9 +41,7 @@ export function Component() {
   const cuadra = useCuadra();
   const [params, setParams] = useSearchParams();
   const accounts = useAccounts({ includeArchived: true });
-  const fields = useFields({ includeInactive: true });
   const workspace = useWorkspace();
-  const formatMoney = useMoneyFormat();
 
   const today = useToday();
   const filters = useMemo(() => filtersFromParams(params), [params]);
@@ -61,10 +60,7 @@ export function Component() {
   const entries = useMemo(() => mergePages(pages.data?.pages ?? []), [pages.data]);
   const days = useMemo(() => groupByDay(entries), [entries]);
   const accountName = useMemo(() => new Map((accounts.data ?? []).map((a) => [a.id, a.name])), [accounts.data]);
-  const ctx = useMemo(
-    () => ({ t: tAll, formatMoney, formatDate, fields: fields.data ?? [] }),
-    [tAll, formatMoney, fields.data],
-  );
+  const ctx = useChangeContext();
   const currency = workspace.data?.currency;
   const filtered = isFiltered(filters);
 

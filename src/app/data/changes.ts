@@ -205,3 +205,37 @@ export function changeLines(e: AuditEntry, ctx: ChangeContext): ChangeLine[] {
   }
   return [...lines.values()];
 }
+
+/** Clave del rótulo de la acción: «Anotado» es solo de movimientos; crear una vista, un campo o una cuenta es «Creación». */
+export function actionLabelKey(e: Pick<AuditEntry, 'action' | 'entityType'>): string {
+  const recorded = e.entityType === 'transaction' || e.entityType === 'transfer' || e.entityType === 'split' || e.entityType === 'batch' || e.entityType === null;
+  return e.action === 'create' && !recorded ? 'action.created' : `action.${e.action}`;
+}
+
+/** Solo parámetros que el texto puede interpolar (el resto, objetos o booleanos, no). Con `ctx`, las fechas en palabras. */
+export function textParams(params: AuditEntry['params'], ctx?: ChangeContext): Record<string, string | number> {
+  const out: Record<string, string | number> = {};
+  for (const [k, v] of Object.entries(params ?? {})) {
+    if (typeof v === 'number') out[k] = v;
+    else if (typeof v === 'string') out[k] = ctx !== undefined && DATED.test(v) ? (day(v, ctx) ?? v) : v;
+  }
+  return out;
+}
+const DATED = /^\d{4}-\d{2}-\d{2}(T[\d:.]+Z)?$/;
+
+/** Lo que en la ficha de la propia cosa sobra repetir: en la de un movimiento, «Anulado» y no «Se anuló el n.º 12: Luz». */
+const OWN = /^audit\.(tx|transfer|opening)\.(create|edit|void|restore)$/;
+
+/** Una entrada dicha dentro de la ficha a la que pertenece: corta si va de ella, la frase entera si va de algo más. */
+export function entryText(e: AuditEntry, ctx: ChangeContext): string {
+  const label = ctx.t(`auditlog.${actionLabelKey(e)}`);
+  if (OWN.test(e.message)) return label;
+  const message = ctx.t(e.message, textParams(e.params, ctx));
+  return message === e.message || message.startsWith('⟦') ? label : message;
+}
+
+/** De la primera a la última. Dos del mismo instante salen como se escribieron: el alta delante. */
+export function oldestFirst(entries: readonly AuditEntry[]): AuditEntry[] {
+  const born = (e: AuditEntry) => (e.changes.some((c) => c.path === '*') || e.action === 'create' || e.action === 'batch_create' ? 0 : 1);
+  return [...entries].sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : born(a) - born(b)));
+}

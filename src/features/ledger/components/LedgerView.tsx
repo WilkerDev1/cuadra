@@ -10,6 +10,7 @@ import { useMomentIn } from '../../../app/moments';
 import { useToday } from '../../../app/state/day';
 import { atLeast, useBreakpoint } from '../../../app/state/breakpoint';
 import { errorMessage } from '../../../app/data/errorMessage';
+import { useChangeContext } from '../../../app/record/ChangeHistory';
 import { useT } from '../../../i18n';
 import { formatDate, getLocale } from '../../../i18n/format';
 import { AmountText, Banner, Button, EmptyState, ListRow, Skeleton, cx, useAmountString } from '../../../ui';
@@ -17,7 +18,8 @@ import { activeDayIndex, collapseTransfers, groupByDay, padSeq, type DayItem, ty
 import { isDateLimited } from '../logic/filterChips';
 import { useCurrency, useLookups } from '../data';
 import { dayHeader } from './format';
-import { fieldText, RowAmount, useRowActions, useRowText, VoidDialog, type RowCtx } from './rowParts';
+import { fieldText, RowAmount, useRowActions, useRowText, type RowCtx } from './rowParts';
+import { useVoid } from './useVoid';
 import { TotalsBar } from './TotalsBar';
 
 const PAGE = 200;
@@ -42,7 +44,7 @@ export function LedgerView({ filter, filtered, onClearFilters, onAllDates, total
   const { accounts, fields } = useLookups();
   const wide = atLeast(useBreakpoint(), 'expanded');
   const query = useInfiniteTransactions(filter, { limit: PAGE });
-  const [voiding, setVoiding] = useState<{ id: string; label: string } | null>(null);
+  const { askVoid, voidDialog } = useVoid();
 
   const single = filter.accountIds?.length === 1;
   const rows = useMemo(() => collapseTransfers(query.data?.pages.flatMap((p) => p.items) ?? [], filter.accountIds), [query.data, filter.accountIds]);
@@ -76,7 +78,7 @@ export function LedgerView({ filter, filtered, onClearFilters, onAllDates, total
     ) : wide ? (
       <LedgerTable items={items} ctx={ctx} fields={fields} entering={entering} onOpen={open} onEnd={more} />
     ) : (
-      <LedgerRows items={items} ctx={ctx} entering={entering} onOpen={open} onEnd={more} onVoid={(r) => setVoiding({ id: r.id, label: r.description })} />
+      <LedgerRows items={items} ctx={ctx} entering={entering} onOpen={open} onEnd={more} onVoid={(r) => void askVoid({ id: r.id, label: r.description })} />
     );
 
   return (
@@ -84,7 +86,7 @@ export function LedgerView({ filter, filtered, onClearFilters, onAllDates, total
       {totals && firstPage !== undefined ? <TotalsBar cash={firstPage.cash} totals={firstPage.totals} currency={currency} /> : null}
       {list}
       {query.isFetchingNextPage ? <p className="lg-more">{t('ledger.loadingMore')}</p> : null}
-      <VoidDialog target={voiding} onClose={() => setVoiding(null)} />
+      {voidDialog}
     </div>
   );
 }
@@ -325,6 +327,7 @@ function LedgerTable({
   onEnd: () => void;
 }) {
   const t = useT();
+  const change = useChangeContext();
   const ws = useWorkspaceId();
   const today = useToday();
   const { ref, margin } = useScrollMargin();
@@ -417,7 +420,7 @@ function LedgerTable({
                 {ctx.singleAccount ? null : <td className="truncate">{ctx.accounts.find((a) => a.id === row.accountId)?.name ?? '—'}</td>}
                 {listFields.map((f, i) => (
                   <td key={f.id} className={cx('truncate', i > 0 && 'lg-t__extra')}>
-                    {fieldText(row, f, t, formatDate) ?? ''}
+                    {fieldText(row, f, change) ?? ''}
                   </td>
                 ))}
                 <td className="is-end">{inCol ? <AmountText minor={row.amountMinor} currency={ctx.currency} size="table" notation="columns" kind={row.kind} voided={voided} symbol={false} /> : null}</td>

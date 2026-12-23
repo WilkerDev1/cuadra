@@ -132,15 +132,6 @@ export function mergePages(pages: ReadonlyArray<{ items: AuditEntry[] }>): Audit
 
 // ── Qué dice cada entrada ───────────────────────────────────────────────────────────────
 
-/** Solo parámetros que el texto puede interpolar (el resto, objetos o booleanos, no). */
-export function textParams(params: AuditEntry['params']): Record<string, string | number> {
-  const out: Record<string, string | number> = {};
-  for (const [k, v] of Object.entries(params ?? {})) {
-    if (typeof v === 'string' || typeof v === 'number') out[k] = v;
-  }
-  return out;
-}
-
 /**
  * Monto que acompaña a la entrada: el del movimiento o el total de un lote de un solo sentido. Un lote sin sentido
  * (datos de ejemplo, importaciones mixtas) suma entradas y salidas: ese total no significa nada y no se muestra.
@@ -154,12 +145,6 @@ export function entryAmount(e: AuditEntry): { minor: Minor; kind: TxKind | undef
   const minor = single ?? total;
   if (minor === null || !Number.isSafeInteger(minor)) return null;
   return { minor, kind };
-}
-
-/** Clave del rótulo de la acción: «Anotado» es solo de movimientos; crear una vista, un campo o una cuenta es «Creación». */
-export function actionLabelKey(e: Pick<AuditEntry, 'action' | 'entityType'>): string {
-  const recorded = e.entityType === 'transaction' || e.entityType === 'transfer' || e.entityType === 'split' || e.entityType === 'batch' || e.entityType === null;
-  return e.action === 'create' && !recorded ? 'action.created' : `action.${e.action}`;
 }
 
 /** Cabecera de un día: «Hoy», «Ayer» o el día de la semana; la fecha completa va aparte, una sola vez. */
@@ -196,4 +181,4 @@ export function entryTarget(e: AuditEntry, wsId: Id): { to: string; kind: LinkKi
 }
 
 // Qué cambió, en palabras: es la misma traducción que usa el pie de cada ficha.
-export { changeLines, describeChange, type ChangeContext, type ChangeLine } from '../../app/data/changes';
+export { actionLabelKey, changeLines, describeChange, textParams, type ChangeContext, type ChangeLine } from '../../app/data/changes';

@@ -1,10 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import type { AuditEntry, Batch, Field, Totals, TransactionRow, TxFilter } from '../../../core';
+import type { Batch, Field, Totals, TransactionRow, TxFilter } from '../../../core';
 import { batchBalance, batchRowSummary } from './batch';
 import { belongsTo } from './workspace';
 import { activeDayIndex, collapseTransfers, groupByDay, padSeq } from './days';
 import { filterChips, isDateLimited, setFieldCondition, toggle } from './filterChips';
-import { actionKey, changeLines } from './history';
 import {
   decodeBase64Url,
   encodeBase64Url,
@@ -159,47 +158,6 @@ describe('days', () => {
     expect(activeDayIndex(items, [0, 2], 0)).toBe(0);
     expect(activeDayIndex(items, [0, 2], 3)).toBe(2);
     expect(padSeq(142)).toBe('0142');
-  });
-});
-
-describe('history', () => {
-  const ctx = { money, date: (d: string) => `D${d}`, fields: [FIELD], t };
-  const entry = (changes: AuditEntry['changes'], action: AuditEntry['action'] = 'edit'): AuditEntry => ({
-    id: 'e',
-    workspaceId: 'w',
-    at: '2026-11-26T14:32:00Z',
-    action,
-    entityType: 'transaction',
-    entityId: 'x',
-    accountId: null,
-    batchId: null,
-    message: 'audit.tx.edit',
-    params: null,
-    changes,
-  });
-
-  it('traduce montos, fechas, opciones y omite la instantánea y duplicados', () => {
-    const lines = changeLines(
-      entry([
-        { entityId: 'a', path: '*', old: null, new: {} },
-        { entityId: 'a', path: 'amount_minor', old: 150000, new: 185000 },
-        { entityId: 'b', path: 'amount_minor', old: 150000, new: 185000 },
-        { entityId: 'a', path: 'date', old: '2026-11-01', new: '2026-11-02' },
-        { entityId: 'a', path: 'field:f1', old: { type: 'list', optionId: 'o2' }, new: { type: 'list', optionId: 'o1' } },
-        { entityId: 'a', path: 'notes', old: '', new: 'ojo' },
-        { entityId: 'a', path: 'status', old: 'active', new: 'voided' },
-      ]),
-      ctx,
-    );
-    expect(lines).toEqual([
-      { labelKey: 'amount', old: '$150000', new: '$185000' },
-      { labelKey: 'date', old: 'D2026-11-01', new: 'D2026-11-02' },
-      { labelKey: 'field', fieldLabel: 'Categoría', old: 'Varios', new: 'Materiales' },
-      { labelKey: 'notes', old: null, new: 'ojo' },
-      { labelKey: 'status', old: 'ledger.status.active', new: 'ledger.status.voided' },
-    ]);
-    expect(actionKey(entry([], 'batch_void'))).toBe('ledger.action.void');
-    expect(actionKey(entry([], 'demo_seed'))).toBe('ledger.action.create');
   });
 });
 
