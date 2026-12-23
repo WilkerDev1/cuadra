@@ -4,7 +4,7 @@ import './styles.css';
 
 // Utilidades
 export { cx, cssColor, tintOf, supports, vibrate, closeTopLayer, prefersReducedMotion, useLongPress } from './lib';
-export { morphFrom, morphTo, setNavDirection, startMorph, withTransition } from './motion';
+export { isSkippedTransition, morphFrom, morphTo, setNavDirection, startMorph, withTransition } from './motion';
 
 // Botones y acciones
 export { Button, IconButton } from './primitives/Button';

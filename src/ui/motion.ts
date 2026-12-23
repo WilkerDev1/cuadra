@@ -73,3 +73,13 @@ export async function withTransition(update: () => void): Promise<void> {
   transition.finished.catch(() => {});
   await transition.updateCallbackDone;
 }
+
+const SKIPPED = new Set(['AbortError', 'TimeoutError', 'InvalidStateError']);
+
+/**
+ * El navegador abandonó una transición de vista: otra la reemplazó, el equipo iba tan cargado que el DOM tardó más de
+ * cuatro segundos, o la ventana cambió de tamaño a mitad. La pantalla nueva ya está puesta; solo faltó la animación.
+ */
+export function isSkippedTransition(reason: unknown): boolean {
+  return reason instanceof DOMException && SKIPPED.has(reason.name) && /\btransition\b/i.test(reason.message);
+}

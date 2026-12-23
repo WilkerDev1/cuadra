@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 import { matchRoutes } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
 import type { Cuadra } from '../core';
@@ -9,9 +9,19 @@ import { buildRoutes, createRouter } from './router';
 import { features } from './registry/collect';
 import { BootInfoContext } from './data/bootInfo';
 import { LockGate } from './shell/LockGate';
+import { isSkippedTransition } from '../ui';
+
+/** React Router solo calla las transiciones reemplazadas; las demás que el navegador abandona llegan como error suelto. */
+function quietSkippedTransition(event: PromiseRejectionEvent): void {
+  if (isSkippedTransition(event.reason)) event.preventDefault();
+}
 
 export function App({ cuadra, info }: { cuadra: Cuadra; info: BootInfo }) {
   const router = useMemo(() => createRouter(), []);
+  useEffect(() => {
+    window.addEventListener('unhandledrejection', quietSkippedTransition);
+    return () => window.removeEventListener('unhandledrejection', quietSkippedTransition);
+  }, []);
   // Una caché por fachada: si el libro se cede y se vuelve a abrir, no quedan datos de la conexión vieja.
   const queryClient = useMemo(() => createQueryClient(), [cuadra]);
   return (
