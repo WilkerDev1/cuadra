@@ -69,7 +69,7 @@ CREATE INDEX transaction_taxes_tax ON transaction_taxes (tax_id);
 CREATE TABLE invoices (
   id                 TEXT PRIMARY KEY NOT NULL,
   workspace_id       TEXT NOT NULL REFERENCES workspaces (id),
-  kind               TEXT NOT NULL CHECK (kind IN ('quote', 'invoice')),
+  kind               TEXT NOT NULL CHECK (kind IN ('quote', 'invoice', 'credit_note')),
   number             INTEGER CHECK (number IS NULL OR number >= 1),         -- se asigna al emitir; sin huecos
   status             TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'issued', 'voided')),
   contact_option_id  TEXT REFERENCES field_options (id),

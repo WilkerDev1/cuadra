@@ -50,6 +50,7 @@ const row = (over: Partial<TransactionRow>): TransactionRow => ({
   updatedAt: '2026-06-01T00:00:00.000Z',
   values: {},
   runningMinor: null,
+  split: null,
   ...over,
 });
 

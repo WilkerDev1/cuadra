@@ -95,7 +95,7 @@ describe('de la 0.1 a la 0.2', () => {
     expect(await code("DELETE FROM audit_log_changes WHERE action_id = 'h2'")).toBe('audit_append_only');
     expect(await code("DELETE FROM audit_log WHERE id = 'h1'")).toBe('audit_append_only');
     const indexes = (await db.all<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'index' AND name LIKE 'audit%'")).map((r) => r.name).sort();
-    expect(indexes).toEqual(['audit_account', 'audit_action', 'audit_changes_entity', 'audit_entity', 'audit_seals_action', 'audit_ws_at']);
+    expect(indexes).toEqual(['audit_account', 'audit_action', 'audit_changes_entity', 'audit_entity', 'audit_review_once', 'audit_seals_action', 'audit_ws_at']);
   });
 
   it('el historial admite acciones nuevas con forma de clave y rechaza texto libre', async () => {
