@@ -47,7 +47,9 @@ export function usePostable(): (line: Pick<AttentionLine, 'items'>) => Occurrenc
   }, [noted]);
 }
 
-/** Lo que Pendientes ya dice, para que otra tarjeta de la misma pantalla no lo repita. */
+/** Lo que ya está en Pendientes, a la vista o pospuesto: otra tarjeta de la misma pantalla no lo repite ni lo trae antes. */
+export const useToldInPending = () => useCuadraQuery({ ...queryDefs.attention(useWorkspaceId()), select: toldIn }).data;
+
 export function toldIn(items: readonly AttentionItem[]): (row: Pick<ScheduleAgendaItem, 'source' | 'scheduleId' | 'debtId' | 'toAccountId' | 'invoice' | 'dueDate' | 'date'>) => boolean {
   const told = new Set(
     items.map((it) => {

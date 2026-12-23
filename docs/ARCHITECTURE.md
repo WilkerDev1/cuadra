@@ -1666,7 +1666,7 @@ export interface SignalsService {
   unreview(key: string): Promise<Mutation<void>>;
 }
 export interface AttentionService {
-  list(workspaceId: Id): Promise<AttentionItem[]>;               // lo de ahora, lo más urgente primero
+  list(workspaceId: Id, opts?: { snoozed?: boolean }): Promise<AttentionItem[]>; // lo de ahora, lo más urgente primero; con `snoozed`, también lo pospuesto, con su `snoozedUntil`
   closing(workspaceId: Id, period: { from: IsoDate | null; to: IsoDate }): Promise<AttentionItem[]>;
   /** Hasta 7 días. Devuelve cómo estaba cada clave: pasárselo otra vez deshace. `null` lo devuelve a la lista ya. */
   snooze(workspaceId: Id, keys: readonly string[], until: IsoDate | null): Promise<Mutation<Record<string, IsoDate | null>>>;

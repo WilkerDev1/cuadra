@@ -173,11 +173,11 @@ export const queryDefs = {
   /** Panel de escritorio completo en una llamada (queries.dashboard). */
   dashboard: (ws: Id, opts?: DashboardOptions) =>
     def(['queries.dashboard', ws, opts ?? null], [...TX_TABLES, ...GOAL_TABLES], (c) => c.queries.dashboard(ws, opts)),
-  /** Lo pendiente. Una sola lectura por espacio: cada sitio toma su parte con `select` (hooks.useAttention). */
+  /** Lo pendiente, con lo pospuesto marcado. Una sola lectura por espacio: cada sitio toma su parte con `select` (hooks.useAttention). */
   attention: (ws: Id) =>
     def(['attention', ws], ATTENTION_TABLES, async (c) => {
       await yieldTurn(); // el marco la pide en todas las pantallas: primero, lo que la persona vino a ver
-      return c.attention.list(ws);
+      return c.attention.list(ws, { snoozed: true });
     }),
   /** Cuánto espera en los demás espacios. Solo se pide al abrir Pendientes. Cambia con ellos: su clave no nombra espacio. */
   waiting: (except: Id) => def(['attention.waiting', undefined, except], ATTENTION_TABLES, (c) => c.attention.waiting({ except })),

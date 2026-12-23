@@ -1,11 +1,10 @@
-// Inicio: lo próximo, con su «Pagado» en la fila. Con Pendientes puesta, lo atrasado es solo suyo (también lo pospuesto,
-// que no vuelve por aquí) y de lo demás no se repite lo que ya dice. Encima, el ingreso que acaba de llegar y falta repartir.
-import { useAttention, useWorkspaceId } from '../../../app/data/hooks';
+// Inicio: lo próximo, con su «Pagado» en la fila. Con Pendientes puesta no se repite lo que ya dice ni vuelve por aquí lo
+// que se pospuso. Encima, el ingreso que acaba de llegar y falta repartir.
+import { useWorkspaceId } from '../../../app/data/hooks';
 import { queryDefs } from '../../../app/data/queryDefs';
-import { toldIn } from '../../../app/data/useAttentionLines';
+import { useToldInPending } from '../../../app/data/useAttentionLines';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { useHomeCards } from '../../../app/registry/hooks';
-import { useToday } from '../../../app/state/day';
 import { AgendaRow } from '../components/AgendaRow';
 import { ArrivalLine } from '../components/ArrivalLine';
 import { refKey } from '../logic/agenda';
@@ -15,10 +14,9 @@ const SHOWN = 4;
 
 export function Component() {
   const ws = useWorkspaceId();
-  const today = useToday();
-  const pending = useAttention(toldIn).data;
+  const told = useToldInPending();
   const beside = useHomeCards().some((c) => c.id === 'attention');
-  const items = (useCuadraQuery(queryDefs.forecast(ws, { days: 30 })).data?.items ?? []).filter((i) => !beside || (i.date >= today && pending?.(i) !== true));
+  const items = (useCuadraQuery(queryDefs.forecast(ws, { days: 30 })).data?.items ?? []).filter((i) => !beside || told?.(i) !== true);
   const noted = useCuadraQuery(queryDefs.noted(ws)).data;
   return (
     <>

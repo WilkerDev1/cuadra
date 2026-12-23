@@ -312,6 +312,8 @@ describe('posponer', () => {
     await snooze([may], '2026-06-17');
     expect((await list()).map((i) => i.key)).toEqual([june]);
     expect(waitingCount(await list())).toBe(1);
+    // Quien lo pide lo ve, con el día en que vuelve: así nadie más lo trae antes.
+    expect((await h.cuadra.attention.list(ws, { snoozed: true })).map((i) => [i.key, i.snoozedUntil])).toEqual([[may, '2026-06-17'], [june, undefined]]);
     expect((await h.cuadra.schedules.agenda(ws, { from: '2026-06-15', to: '2026-06-15' })).map((i) => i.dueDate)).toEqual(['2026-05-15', '2026-06-15']);
     h.clock.setToday('2026-06-17');
     expect((await list()).map((i) => i.key)).toEqual([may, june]);

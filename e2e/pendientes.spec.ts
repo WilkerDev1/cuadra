@@ -1,7 +1,7 @@
 // Pendientes: lo que hay que decidir ahora, en Inicio y en su hoja. Posponer vuelve, anotar resuelve, y otro espacio está a un toque.
 import type { Page } from '@playwright/test';
 import { expect, go, test } from './fixtures';
-import { sheet } from './helpers';
+import { chooseItem, sheet } from './helpers';
 
 const undo = (page: Page) => page.getByRole('button', { name: 'Deshacer' }).last();
 // El nombre entero: en ancho, la tarjeta de Inicio («Pendientes, 4 cosas…») sigue al lado de la hoja.
@@ -65,6 +65,15 @@ test('lo del día se anota de una vez con los montos a la vista, y otro espacio 
   await expect(row(list, /E2E/)).toHaveCount(2);
   await list.getByRole('button', { name: 'Pagado: Toldo E2E' }).click();
   await expect(row(list, /^Toldo E2E/)).toHaveCount(0);
+  // Lo de hoy, pospuesto, tampoco vuelve por «Lo que viene».
+  await list.getByRole('button', { name: /^Más acciones de Fumigación E2E/ }).click();
+  await chooseItem(page, 'Mañana');
+  await expect(row(list, /^Fumigación E2E/)).toHaveCount(0);
+  await go(page, `/e/${ws}`);
+  const coming = page.getByRole('region', { name: 'Lo que viene' });
+  await expect(coming.getByRole('listitem').or(coming.getByRole('link'))).not.toHaveCount(0);
+  await expect(coming.getByText(/E2E/)).toHaveCount(0);
+  await go(page, `/e/${ws}/pendientes`);
 
   await list.getByRole('link', { name: /^Mis finanzas/ }).click();
   await expect(page).not.toHaveURL(new RegExp(ws));

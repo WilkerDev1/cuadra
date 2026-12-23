@@ -719,6 +719,8 @@ export interface AttentionItem {
   ref: EntityRef | null;
   /** Datos con los que la interfaz escribe la línea (nunca texto ya compuesto). */
   facts: Record<string, string | number>;
+  /** Pospuesto: vuelve ese día. Solo sale si se pide (`attention.list` con `snoozed`). */
+  snoozedUntil?: IsoDate;
 }
 
 export interface VerificationResult {

@@ -39,8 +39,8 @@ const FIRST_BACKUP = { movements: 20, days: 7 } as const;
 const DAILY_SALES = { of: 30, days: 15 } as const;
 
 export interface AttentionService {
-  /** Lo de ahora, lo más urgente primero. Un espacio archivado no pide nada. */
-  list(workspaceId: Id): Promise<AttentionItem[]>;
+  /** Lo de ahora, lo más urgente primero. Un espacio archivado no pide nada. Con `snoozed`, también lo pospuesto, marcado. */
+  list(workspaceId: Id, opts?: { snoozed?: boolean }): Promise<AttentionItem[]>;
   /** Cuánto espera en cada espacio activo que avisa, sin este. Solo lo de ahora, lo mismo que cuenta su insignia. */
   waiting(opts?: { except?: Id }): Promise<Array<{ workspaceId: Id; name: string; count: number }>>;
   /**
@@ -322,7 +322,7 @@ async function loadDated(tx: SqlExecutor, workspaceId: Id, today: IsoDate, days:
   };
 }
 
-/** Lo mismo que se verá ese día en la lista: por eso los avisos no pueden decir otra cosa. */
+/** Lo que pedirá la lista ese día, sin mirar aún qué se pospuso: por eso los avisos no pueden decir otra cosa. */
 export function datedItems({ st: now, rest, profile, filed, cards, shortOn }: DatedFacts, day: IsoDate): AttentionItem[] {
   const st = day === now.today ? now : { ...now, today: day };
   const workspaceId = st.ws.workspace.id;
@@ -346,16 +346,21 @@ export function datedItems({ st: now, rest, profile, filed, cards, shortOn }: Da
     const daysSince = backup.last === null ? {} : { daysSince: Math.max(0, diffDays(backup.last, day)) };
     out.push(item('backup_overdue', 'app', { date: backup.since, facts: { reminderDays: backup.reminderDays, ...daysSince } }));
   }
-  return out.filter((it) => !isSnoozed(rest.snoozed, it, day));
+  return out;
 }
 
-/** Pospuesto y aún no ha vuelto. Una verificación fallida se dice siempre. */
-const isSnoozed = (snoozed: Rest['snoozed'], it: AttentionItem, day: IsoDate): boolean => it.kind !== 'integrity_failed' && (snoozed[it.key] ?? '') > day;
+/** Con el día en que vuelve, si se pospuso y aún no ha llegado. Una verificación fallida se dice siempre. */
+function markSnoozed({ snoozed }: Rest, it: AttentionItem, day: IsoDate): AttentionItem {
+  const until = it.kind === 'integrity_failed' ? undefined : snoozed[it.key];
+  return until === undefined || until <= day ? it : { ...it, snoozedUntil: until };
+}
+/** Lo que se ve: lo que no está pospuesto. */
+export const isWaiting = (it: AttentionItem): boolean => it.snoozedUntil === undefined;
 
 /** Lo que necesitan los avisos: qué pedirá cada uno de los próximos días. `null`: está archivado o no avisa. */
 export async function datedSource(tx: SqlExecutor, workspaceId: Id, today: IsoDate, days: number): Promise<Pick<RingSource, 'itemsOn' | 'snoozed'> | null> {
   const facts = await loadDated(tx, workspaceId, today, days + LEAD_DAYS.short, addDays(today, days - 1));
-  return facts === null ? null : { itemsOn: (day) => datedItems(facts, day), snoozed: facts.rest.snoozed };
+  return facts === null ? null : { itemsOn: (day) => datedItems(facts, day).filter((it) => isWaiting(markSnoozed(facts.rest, it, day))), snoozed: facts.rest.snoozed };
 }
 
 /** Los espacios en uso que avisan, en su orden. */
@@ -429,15 +434,16 @@ export function createAttentionService(deps: CoreDeps, signals: Pick<SignalsServ
           // La clave de la señal, que ya empieza por «duplicate:»: con ella se dice «está bien» (signals.review).
           out.push({ ...line, key });
         }
-        return out.filter((it) => !isSnoozed(rest.snoozed, it, today)).sort(compare);
+        return out.map((it) => markSnoozed(rest, it, today)).sort(compare);
       });
+  const list: AttentionService['list'] = async (workspaceId, { snoozed = false } = {}) => (await listOf(workspaceId)).filter((it) => snoozed || isWaiting(it));
 
   return {
-    list: listOf,
+    list,
 
     async waiting({ except } = {}) {
       const out = [];
-      for (const { id, name } of await loudSpaces(deps.driver)) if (id !== except) out.push({ workspaceId: id, name, count: waitingCount(await listOf(id)) });
+      for (const { id, name } of await loudSpaces(deps.driver)) if (id !== except) out.push({ workspaceId: id, name, count: waitingCount(await list(id)) });
       return out;
     },
 
