@@ -108,7 +108,8 @@ describe('planes de consulta y viajes al motor', () => {
     );
     expect(planOf(plans, 'SUM(amount_minor)')).toMatch(/USING COVERING INDEX tx_ws_book/);
     for (const p of plans) expect(p.plan, p.sql).not.toMatch(FULL_SCAN);
-    // 14 del alta y 4 de encadenar la acción y sellar el movimiento (core/integrity).
-    expect(n).toBeLessThanOrEqual(18);
+    // 14 del alta, 4 de encadenar la acción y sellar el movimiento, y 2 de descartar lo tocado por fuera de la app
+    // (docs/ARCHITECTURE.md §3.10).
+    expect(n).toBeLessThanOrEqual(20);
   });
 });

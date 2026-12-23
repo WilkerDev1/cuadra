@@ -58,7 +58,7 @@ La interfaz adopta los fundamentos de **Material 3 Expressive** (roles de color 
 - **Color con significado:** primario para la acción, contenedores tonales para agrupar, y entrada, salida, transferencia y aviso siempre acompañados de signo, icono o texto.
 - **Movimiento por resortes** que explica qué cambió: la forma cede al pulsar, el contenedor se transforma en su detalle, la cifra rueda, el resaltador se traza, el sello se estampa. Solo `transform`, `opacity` y `clip-path`; interrumpible; nunca retrasa la captura; con movimiento reducido, fundido.
 - **Accesibilidad como requisito:** WCAG 2.2 AA, 48 px táctiles, teclado completo, lector de pantalla, texto del sistema al 200 %, colores forzados.
-- **Navegación corta.** Hasta cinco destinos en móvil y siete en escritorio, siempre con etiqueta. Todo lo demás, a dos toques. Mapa: **Inicio** · **Movimientos** (con lotes y captura en tabla dentro) · **Por venir** (agenda, fijos, deudas) · **Análisis** (resumen e informes) · **Cuentas** · **Control** (señales, cierres, arqueo, verificación, historial) · **Ajustes** (campos, plantillas, importar, respaldo, seguridad, apariencia).
+- **Navegación corta.** Cinco destinos en móvil (**Inicio** · **Movimientos** · **Por venir** · **Análisis** · **Más**) y siete en escritorio, siempre con etiqueta; Ajustes va al pie. Todo lo demás, a dos toques. El mapa completo está en la sección 9.
 - **El sitio web usa los mismos tokens.** App y sitio se reconocen como la misma cosa.
 
 ## 6. Plataformas
@@ -71,4 +71,68 @@ Se queda en MIT, que ya es de las más permisivas. Copiar código GPL/AGPL oblig
 
 ## 8. Fuera de 0.2
 
-Conexión bancaria, sincronización en la nube, multiusuario, IA integrada, cobros, varias monedas por espacio.
+Conexión bancaria, sincronización en la nube, multiusuario, IA integrada, cobros con tarjeta, varias monedas por espacio, nómina, inventario y firma o envío de comprobantes electrónicos a la DGII.
+
+## 9. Uso profesional
+
+**La vara.** Un contador tiene que poder recibir el libro de su cliente y trabajar con él sin rehacerlo. Y quien solo quiere saber en qué se le va el dinero no tiene que ver una palabra de contabilidad.
+
+### 9.1 Un libro, dos lecturas
+
+La persona anota como siempre: entró, salió, me deben, debo. La **partida doble se deriva** de esos movimientos, deudas y facturas cada vez que se pide. No se guarda. Así los libros nunca pueden decir algo distinto de lo que se anotó, y no hay dos sitios que mantener de acuerdo.
+
+Solo se guarda lo que no se puede deducir: el catálogo de cuentas, a qué cuenta del catálogo va cada cosa y los asientos de ajuste.
+
+| Lo que pasó | Debe | Haber |
+|---|---|---|
+| Entrada | la cuenta de dinero | su categoría, y el impuesto por pagar aparte |
+| Salida | su categoría, y el impuesto adelantado aparte | la cuenta de dinero |
+| Transferencia | destino | origen |
+| Saldo inicial | la cuenta de dinero | capital inicial |
+| Me deben, sin mover dinero | cuentas por cobrar | la categoría del cargo |
+| Debo, sin mover dinero | la categoría del cargo | cuentas por pagar |
+| Abono de una deuda | contra cuentas por cobrar o por pagar | lo que pase de la deuda es interés y va a su categoría |
+| Factura emitida | cuentas por cobrar | ventas e impuesto por pagar |
+| Deuda perdonada | incobrables si me debían; cuentas por pagar si debía yo | cuentas por cobrar; otros ingresos |
+| Arqueo con ajuste | faltantes y sobrantes, contra la caja | |
+
+- Una cuenta de tipo tarjeta es un pasivo. Las demás cuentas de dinero son activo.
+- Lo que no tiene categoría va a «Sin clasificar», y se ve. Nunca se descarta nada para que cuadre.
+- Los resultados de años anteriores se calculan al vuelo. No hay asiento de cierre que olvidar.
+- Un asiento de ajuste no puede tocar una cuenta de dinero: el dinero solo se mueve con movimientos. Depreciación, provisiones y reclasificaciones, sí.
+- **Los libros van en base devengada** (cuando nace la obligación) y los **informes de siempre en base de efectivo** (cuando se mueve el dinero). Cada documento dice en cuál está.
+
+Salen de ahí: libro diario, mayor, balanza de comprobación, estado de resultados, balance general y flujo de efectivo, con comparación entre periodos, y un paquete en Excel para el contador.
+
+### 9.2 Las piezas
+
+| Pieza | Qué hace | Cómo se nota que está bien |
+|---|---|---|
+| **Contactos** | La ficha de clientes y suplidores (RNC o cédula, teléfono, días de crédito) cuelga de la persona que ya se elegía al anotar | «Te debe» y «le debes» de cada uno, con su historia |
+| **Impuestos** | ITBIS dentro del total y retenciones, por movimiento. Sale solo de la categoría | El reporte del mes dice cuánto toca pagar y de qué movimientos sale |
+| **Comprobantes** | NCF y e-NCF validados en su forma. Formatos 606 y 607 listos para cargar | Avisa del que falta o se repite antes de exportar |
+| **Facturas y cotizaciones** | Se escriben, se emiten con número seguido y quedan fijas. El cobro parcial o total baja el saldo | PDF limpio con logotipo. Una factura emitida no se edita, se anula |
+| **Conciliación** | Se trae el estado de cuenta (CSV, Excel, OFX o texto pegado) y se empareja solo. Lo que falta se anota desde ahí | Termina cuando la diferencia es cero, y lo conciliado queda fijo |
+| **Presupuesto** | Un tope por categoría que vale hasta que se cambie | Se ve lo que queda, no lo que se gastó |
+| **Apartados** | Dinero separado para algo sin moverlo de la cuenta | El disponible de la cuenta lo descuenta |
+| **Fotos** | El recibo pegado al movimiento, comprimido y dentro del libro y del respaldo | Se ve sin salir del movimiento |
+| **Dividir** | Una compra que va a varias categorías | La suma siempre es la del recibo |
+
+Todo lo anterior entra en el historial, en la huella del libro y en el respaldo, y respeta los periodos cerrados.
+
+### 9.3 Dónde vive cada cosa
+
+- **Inicio** · qué tengo, qué viene y qué pide atención.
+- **Movimientos** · lista, captura rápida, tabla, lotes. El detalle tiene la foto, los impuestos y dividir.
+- **Por venir** · agenda, fijos, proyección, presupuesto y apartados.
+- **Cuentas** · saldos y disponible, arqueo y conciliación de cada una.
+- **Personas** · contactos con lo que te deben y les debes, y sus facturas. Las deudas viven aquí.
+- **Análisis** · resumen, informes, libros e impuestos.
+- **Control** · señales, cierres, verificación e historial.
+- **Ajustes** · campos, plantillas, importar, respaldo, seguridad, apariencia.
+
+Las piezas que un espacio personal no necesita (libros, impuestos, facturas) no estorban: un espacio las tiene puestas o no, lo decide la plantilla con la que nace y se cambia con un interruptor.
+
+### 9.4 Límites dichos
+
+Cuadra prepara y ordena; no declara por nadie. Los formatos para la DGII se generan con lo anotado y los revisa quien los firma. Un NCF se valida en su forma, no contra la DGII, porque eso necesita red.
