@@ -13,7 +13,7 @@ export default {
   'onboarding.paper.out': 'Sale',
   'onboarding.paper.balance': 'Saldo',
   'onboarding.welcome.tagline': 'Tu libro de caja, al día y sin enredos.',
-  'onboarding.welcome.local': 'Tus datos viven en este dispositivo, no en la nube. Si borras los datos del navegador, se pierden: haz respaldos.',
+  'onboarding.welcome.local': 'Tus datos viven en este dispositivo, no en la nube. Si borras los datos del navegador o de la app, se pierden: haz respaldos.',
   'onboarding.welcome.start': 'Empezar',
   'onboarding.welcome.demo': 'Ver con datos de ejemplo',
   'onboarding.welcome.restore': 'Restaurar un respaldo',
