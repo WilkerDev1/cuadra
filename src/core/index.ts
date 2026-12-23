@@ -286,6 +286,7 @@ export {
 } from './dates';
 export { isUuidV7, SeqIdGen, uuidv7 } from './ids';
 export { normalizeSearch } from './text';
+export { requiredFields } from './required';
 export {
   dateWithWeekendRule,
   describeRule,

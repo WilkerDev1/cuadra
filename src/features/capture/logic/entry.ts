@@ -13,7 +13,7 @@ import type {
   TxPatch,
   Warning,
 } from '../../../core';
-import { isOpenAccount, normalizeSearch } from '../../../core';
+import { isOpenAccount, normalizeSearch, requiredFields } from '../../../core';
 
 export type EntryKind = 'income' | 'expense';
 
@@ -121,7 +121,7 @@ export type EntryError = 'amount' | 'account' | 'description' | `field:${string}
 
 /** Los campos exigidos que están vacíos, en el orden del formulario. Un sí/no nunca lo está. */
 export function missingFields<F extends Field>(values: FieldValues, fields: readonly F[], required: readonly Id[]): F[] {
-  return fields.filter((f) => f.active && f.type !== 'bool' && required.includes(f.id) && values[f.id] === undefined);
+  return requiredFields(fields, required).filter((f) => values[f.id] === undefined);
 }
 
 export function validateEntry(state: EntryState, minor: Minor | null, fields: readonly Field[], required: readonly Id[] = []): EntryError[] {
