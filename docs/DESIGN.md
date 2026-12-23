@@ -147,7 +147,7 @@ Todo sale de `src/ui`. Si existe aquí, no lo escribas en tu feature. Las propie
 | Cuánto va de un tope o de una meta | `Meter` | `pending` es lo que ya tiene dueño. La cifra siempre al lado, escrita |
 | Lo que casi nunca hace falta | `Disclosure` | «Más» en un formulario, «Historial» en una ficha |
 | Gráficas | `Bars`, `Line`, `Ladder`, `Sparkline` | |
-| Saldo de aquí a unas semanas | `Projection` | Marca el día más bajo con su cifra; con flechas o el dedo, el día elegido |
+| Saldo de aquí a unas semanas | `Projection` | Marca el día más bajo; su cifra la dice la pantalla. Con flechas o el dedo, el día elegido lleva la suya |
 
 `Fab` es solo de «Anotar» y lo pone el marco.
 
@@ -219,6 +219,7 @@ nav: [
 ```
 
 - `order` menor: la pantalla a la que lleva el destino. De 10 en 10. En Control, Historial va en 90: la portada debe quedar por debajo.
+- `within`: id de la pantalla que la contiene. Sale en Buscar y en «Más», sin pestaña propia: deja marcada la de la otra. Suscripciones vive así dentro de Fijos.
 - `tabKey`: nombre corto para la pestaña (una palabra). `goKey`: letra tras `g`, sin repetir. En uso: `i m c r n h`.
 - `fab: false` en la ruta si la pantalla ya tiene su botón principal. En Ajustes y «Más» el botón no sale.
 - Lo que se configura va en `settingsSections`, no en `nav`.

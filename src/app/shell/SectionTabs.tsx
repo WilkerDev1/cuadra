@@ -17,8 +17,16 @@ export function SectionTabs({ destination, sections, current, wsId }: { destinat
   useEffect(() => {
     // La pestaña actual siempre a la vista, sin mover la página.
     const ul = list.current;
-    const a = ul?.querySelector<HTMLElement>('[aria-current]');
-    if (ul && a) ul.scrollLeft = a.offsetLeft - (ul.clientWidth - a.offsetWidth) / 2;
+    if (ul === null) return;
+    const center = () => {
+      const a = ul.querySelector<HTMLElement>('[aria-current]');
+      if (a !== null) ul.scrollLeft = a.offsetLeft - (ul.clientWidth - a.offsetWidth) / 2;
+    };
+    center();
+    // Al abrirse un panel al lado queda menos sitio.
+    const watch = new ResizeObserver(center);
+    watch.observe(ul);
+    return () => watch.disconnect();
   }, [current]);
   return (
     <nav className="sections" aria-label={t('common.nav.sections', { name: t(destination.labelKey) })}>

@@ -132,6 +132,8 @@ export interface NavEntry {
   goKey?: string;
   /** Solo con este módulo puesto. */
   flag?: ModuleId;
+  /** Id de la sección que la contiene: se encuentra en la búsqueda y en «Más», pero no lleva pestaña propia. */
+  within?: string;
 }
 
 /** Lo que ofrece el botón «Anotar» (FAB). */

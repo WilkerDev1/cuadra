@@ -2499,6 +2499,7 @@ export interface NavEntry {
   destination: DestinationId;                      // uno de los ocho destinos; la entrada es una pantalla dentro de él
   tabKey?: string;                                 // nombre corto de la pestaña
   goKey?: string;                                  // atajo `g` + letra
+  within?: string;                                 // id de la pantalla que la contiene: sin pestaña propia
 }
 export interface QuickAction {                      // lo que ofrece el botón "+" (FAB)
   id: string; labelKey: string; icon: LucideIcon; tone: 'in' | 'out' | 'neutral';
