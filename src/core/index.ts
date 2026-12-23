@@ -177,6 +177,7 @@ export function createCuadra(deps: CuadraDeps): Cuadra {
   };
   const iterations = deps.pbkdf2Iterations;
   const reports = createReportsService(core);
+  const books = createBooksService(core, reports);
   const backup = createBackupService(core, {
     ...(deps.appVersion === undefined ? {} : { appVersion: deps.appVersion }),
     ...(deps.copies === undefined ? {} : { copies: deps.copies }),
@@ -229,7 +230,7 @@ export function createCuadra(deps: CuadraDeps): Cuadra {
     goals: createGoalsService(core),
     attachments: createAttachmentsService(core),
     relations: createRelationsService(core),
-    integrity: createIntegrityService(core, reports),
+    integrity: createIntegrityService(core, reports, books),
     closings,
     monthClose: createMonthCloseService(closings),
     clients: createClientsService(core),
@@ -237,7 +238,7 @@ export function createCuadra(deps: CuadraDeps): Cuadra {
     reconciliation: createReconciliationService(core),
     signals,
     attention,
-    books: createBooksService(core),
+    books,
     usage: createUsageService(core),
     subscribe: (listener) => events.subscribe(listener),
     info: Object.freeze({ driver: deps.driver.info, schemaVersion: deps.schemaVersion ?? 0 }),

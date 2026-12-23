@@ -93,6 +93,7 @@ export default {
   'common.export.xlsxLabel': 'Exportar a Excel',
   'common.export.csvLabel': 'Exportar a CSV',
   'common.export.shareLabel': 'Compartir el archivo',
+  'common.export.menu': 'Exportar',
   'common.edit.saved': '{label}: {value}',
   'common.edit.cleared': '{label}: vacío',
   'common.task.steps': 'Pasos',

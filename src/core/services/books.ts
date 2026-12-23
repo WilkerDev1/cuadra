@@ -19,6 +19,7 @@ import type {
   IncomeStatement, JournalBook, LedgerBook, LedgerLine, LinkSource, LinkView, TrialBalance,
 } from '../books/types';
 import { DomainError } from '../errors';
+import { issueVerificationCode, trialFigures } from '../integrity/codes';
 import { assertOpenDates, closedThrough } from '../integrity/period';
 import { MAX_MINOR, Money } from '../money';
 import type { SqlExecutor } from '../ports';
@@ -27,6 +28,8 @@ import type { Id, IsoDate, LedgerClass, Minor, Mutation } from '../types';
 import { mutate, readTx, type CoreDeps, type UowCtx } from '../uow';
 import { cleanName } from './accounts';
 import { balancesBefore } from './balances';
+import type { ReportsService } from './reports';
+import { spaceClock } from './space-clock';
 import { assertDate, assertMaxLength, MAX_LABEL_LENGTH, MAX_NOTES_LENGTH } from './validation';
 
 /** Lo que se pide si no se dice cuánto, y lo más que se da de una vez. */
@@ -80,6 +83,8 @@ export interface BooksService {
   fiscalYear(workspaceId: Id, date?: IsoDate): Promise<{ startMonth: number; current: FiscalYear; previous: FiscalYear }>;
   /** Todo lo anterior de una vez, leído del mismo instante. Para exportar (core/export/books.ts). */
   pack(workspaceId: Id, opts?: { from?: IsoDate; to?: IsoDate; compare?: CompareWith }): Promise<BooksPack>;
+  /** Código de verificación de los libros de unas fechas: basta su balanza. Los mismos libros sin cambios dan el mismo código. */
+  issueCode(workspaceId: Id, of: Pick<BooksPack, 'trialBalance'>, title: string): Promise<{ code: string; display: string }>;
   check(workspaceId: Id, opts?: { asOf?: IsoDate }): Promise<BooksCheck>;
 
   // ── Asientos de ajuste ──
@@ -171,7 +176,7 @@ export async function insertEntry(ctx: UowCtx, workspaceId: Id, id: Id, date: Is
   return { ...record, lines: rows.map((r) => [r.ord, r.ledger_account_id, r.debit_minor, r.credit_minor, r.note]) };
 }
 
-export function createBooksService(deps: CoreDeps): BooksService {
+export function createBooksService(deps: CoreDeps, reports: Pick<ReportsService, 'build' | 'preset'>): BooksService {
   const read = <T>(workspaceId: Id, fn: (tx: SqlExecutor, books: Books) => Promise<T>): Promise<T> => readTx(deps, async (tx) => fn(tx, await loadBooks(tx, workspaceId)));
 
   function rangeOf(books: Books, opts: BookRange): { from: IsoDate | null; to: IsoDate } {
@@ -181,9 +186,10 @@ export function createBooksService(deps: CoreDeps): BooksService {
     return { from, to };
   }
   const headerOf = (books: Books) => ({ workspaceId: books.workspace.id, workspaceName: books.workspace.name, currency: books.workspace.currency });
-  const compareRange = (kind: CompareWith | undefined, from: IsoDate | null, to: IsoDate): ComparePeriod | null => {
+  /** «El anterior» cuenta los meses como el espacio: con el mes desde el 25, antes del 25 nov al 24 dic va del 25 oct al 24 nov. */
+  const compareRange = async (tx: SqlExecutor, books: Books, kind: CompareWith | undefined, from: IsoDate | null, to: IsoDate): Promise<ComparePeriod | null> => {
     if (kind === undefined || from === null) return null;
-    const range = kind === 'last_year' ? lastYearRange(from, to) : previousRange(from, to);
+    const range = kind === 'last_year' ? lastYearRange(from, to) : previousRange(from, to, (await spaceClock(tx, deps.clock, books.workspace.id)).rules);
     return range === null ? null : { with: kind, ...range };
   };
   const sumOnce = async (tx: SqlExecutor, books: Books, from: IsoDate | null, to: IsoDate): Promise<Sums> =>
@@ -199,7 +205,7 @@ export function createBooksService(deps: CoreDeps): BooksService {
 
   async function income(tx: SqlExecutor, books: Books, range: { from: IsoDate | null; to: IsoDate }, compare: CompareWith | undefined): Promise<IncomeStatement> {
     const now = await sumOnce(tx, books, range.from, range.to);
-    const other = compareRange(compare, range.from, range.to);
+    const other = await compareRange(tx, books, compare, range.from, range.to);
     return incomeStatement(books.chart, headerOf(books), range, now, other === null ? null : { ...other, sums: await sumOnce(tx, books, other.from, other.to) });
   }
 
@@ -229,7 +235,7 @@ export function createBooksService(deps: CoreDeps): BooksService {
       return { openingMinor: [...opening].reduce((s, [id, minor]) => (cashIds.has(id) ? s + minor : s), 0), cells, slots };
     };
     const now = await period(range.from, range.to);
-    const other = compareRange(compare, range.from, range.to);
+    const other = await compareRange(tx, books, compare, range.from, range.to);
     return cashFlow(books.chart, headerOf(books), range, now, other === null ? null : { ...other, period: await period(other.from, other.to) });
   }
 
@@ -487,10 +493,11 @@ export function createBooksService(deps: CoreDeps): BooksService {
           accountIds: target, from: from ?? FIRST_DAY, to, after: at === null ? null : (at.slice(0, 3) as unknown as Place), limit: pageSize(opts.limit, PAGE), cash: cashIds, loans,
         });
         const { lines, running } = toLedgerLines(page.lines, sign, at === null ? opening : (at[3] as number));
-        const closing = opening + sign * netOf(moved);
+        const net = sign * netOf(moved);
+        const closing = opening + net;
         return {
           ...headerOf(books), basis: cashIds === null ? 'accrual' : 'cash', from, to, accounts: accounts.map((a) => ({ ...refOf(a), class: a.class })), debitNature,
-          openingMinor: opening === 0 ? 0 : opening, ...moved, closingMinor: closing === 0 ? 0 : closing, lines,
+          openingMinor: opening === 0 ? 0 : opening, ...moved, netMinor: net === 0 ? 0 : net, closingMinor: closing === 0 ? 0 : closing, lines,
           nextCursor: page.after === null ? null : encodeCursor(signature, [...page.after, running, opening, moved.debitMinor, moved.creditMinor]),
         };
       }),
@@ -538,7 +545,7 @@ export function createBooksService(deps: CoreDeps): BooksService {
             sign,
             book: {
               ...headerOf(books), basis: 'accrual', from, to, accounts: [{ ...refOf(account), class: account.class }], debitNature: sign === 1, openingMinor: opening === 0 ? 0 : opening,
-              debitMinor: row.debitMinor, creditMinor: row.creditMinor, closingMinor: closing === 0 ? 0 : closing, lines: [], nextCursor: null,
+              debitMinor: row.debitMinor, creditMinor: row.creditMinor, netMinor: closing - opening, closingMinor: closing === 0 ? 0 : closing, lines: [], nextCursor: null,
             },
           });
         }
@@ -562,6 +569,13 @@ export function createBooksService(deps: CoreDeps): BooksService {
           ledgers: [...ledgers.values()].map((l) => l.book),
         };
       }),
+
+    async issueCode(workspaceId, { trialBalance: { from: start, to, rows } }, title) {
+      const from = start ?? FIRST_DAY;
+      const recipe = reports.preset('summary', { from, to });
+      const { totals, statement } = await reports.build(workspaceId, recipe);
+      return issueVerificationCode(deps, { workspaceId, kind: 'report', title, content: { recipe, totals, statement, books: { from, to, accounts: trialFigures(rows) } } });
+    },
 
     check: (workspaceId, opts = {}) => read(workspaceId, (tx, books) => checkBooks(tx, books, opts.asOf === undefined ? deps.clock.today() : checkDate(opts.asOf, 'asOf'))),
 

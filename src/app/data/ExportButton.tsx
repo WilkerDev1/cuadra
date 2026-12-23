@@ -1,9 +1,9 @@
-import { FileDown, FileSpreadsheet, Printer, Share2, type LucideIcon } from 'lucide-react';
+import { Download, FileDown, FileSpreadsheet, Printer, Share2, type LucideIcon } from 'lucide-react';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import type { Sheet } from '../../core';
 import { useT } from '../../i18n';
-import { SplitButton, type ButtonSize } from '../../ui';
+import { Menu, SplitButton, type ButtonSize } from '../../ui';
 import { useUiStore } from '../state/uiStore';
 import { canShareFile, fileStem, saveFileOrWarn, shareFile } from './download';
 import { errorMessage } from './errorMessage';
@@ -14,8 +14,11 @@ export interface ExportSource {
   /** De qué es: «Movimientos Colmado La Esquina noviembre 2026». De aquí sale el nombre del archivo. */
   name: string;
   sheets(): Promise<readonly Sheet[]>;
-  /** Lo que se imprime o se guarda en PDF. `'page'`: la pantalla ya tiene sus estilos de impresión. Sin él no hay PDF. */
-  printable?: ReactNode | 'page';
+  /**
+   * Lo que se imprime o se guarda en PDF. `'page'`: la pantalla ya tiene sus estilos de impresión. Una función lo prepara
+   * al tocar (leer el libro entero, pedir su código). Sin él no hay PDF.
+   */
+  printable?: ReactNode | 'page' | (() => Promise<ReactNode>);
 }
 
 export type ExportFormat = 'pdf' | 'xlsx' | 'csv' | 'share';
@@ -43,13 +46,15 @@ export interface ExportButtonProps {
   source: ExportSource;
   variant?: 'filled' | 'secondary';
   size?: ButtonSize;
+  /** Un solo icono que abre todas las formas: para la línea del título en estrecho. */
+  bare?: boolean;
   /** Nada que exportar todavía. */
   disabled?: boolean;
   className?: string;
 }
 
 /** Exportar, igual en toda la app: lo último usado a la vista (PDF, Excel, CSV o Compartir) y lo demás en la flecha. */
-export function ExportButton({ source, variant = 'secondary', size = 'md', disabled = false, className }: ExportButtonProps) {
+export function ExportButton({ source, variant = 'secondary', size = 'md', bare = false, disabled = false, className }: ExportButtonProps) {
   const t = useT('common');
   const tAll = useT();
   const last = useUiStore((s) => s.exportAs);
@@ -58,6 +63,7 @@ export function ExportButton({ source, variant = 'secondary', size = 'md', disab
   const [busy, setBusy] = useState(false);
   // Cuenta de impresiones: cada toque monta un papel nuevo aunque el navegador no avise de que terminó el anterior.
   const [printing, setPrinting] = useState(0);
+  const [paper, setPaper] = useState<ReactNode>(null);
   const share = useMemo(() => shareFormat(), []);
   const { main, rest } = exportChoices({ printable: source.printable !== undefined, share: share !== null, last });
 
@@ -69,12 +75,18 @@ export function ExportButton({ source, variant = 'secondary', size = 'md', disab
   };
   const run = async (format: ExportFormat) => {
     setLast(format);
-    if (format === 'pdf') {
+    if (format === 'pdf' && typeof source.printable !== 'function') {
+      setPaper(source.printable === 'page' ? null : source.printable);
       setPrinting((n) => n + 1);
       return;
     }
     setBusy(true);
     try {
+      if (format === 'pdf') {
+        setPaper(await (source.printable as () => Promise<ReactNode>)());
+        setPrinting((n) => n + 1);
+        return;
+      }
       const file = await fileOf(source, format === 'share' ? (share ?? 'csv') : format);
       if (format === 'share') await send(file);
       else if ((await saveFileOrWarn(file.blob, file.name)) !== 'cancelled') pushToast({ message: 'common.export.saved', params: { name: file.name } });
@@ -85,25 +97,30 @@ export function ExportButton({ source, variant = 'secondary', size = 'md', disab
     }
   };
 
+  const item = (f: ExportFormat) => ({ id: f, label: t(`export.${f}`), icon: ICON[f], onSelect: () => void run(f) });
   return (
     <>
-      <SplitButton
-        variant={variant}
-        size={size}
-        icon={ICON[main]}
-        label={t(`export.${main}Label`)}
-        menuLabel={t('export.more')}
-        disabled={disabled}
-        loading={busy}
-        onClick={() => void run(main)}
-        items={rest.map((f) => ({ id: f, label: t(`export.${f}`), icon: ICON[f], onSelect: () => void run(f) }))}
-        {...(className === undefined ? {} : { className })}
-      >
-        {t(`export.${main}`)}
-      </SplitButton>
+      {bare ? (
+        <Menu label={t('export.menu')} icon={Download} items={[main, ...rest].map((f) => ({ ...item(f), label: t(`export.${f}Label`), disabled: busy || disabled }))} {...(className === undefined ? {} : { className })} />
+      ) : (
+        <SplitButton
+          variant={variant}
+          size={size}
+          icon={ICON[main]}
+          label={t(`export.${main}Label`)}
+          menuLabel={t('export.more')}
+          disabled={disabled}
+          loading={busy}
+          onClick={() => void run(main)}
+          items={rest.map(item)}
+          {...(className === undefined ? {} : { className })}
+        >
+          {t(size === 'lg' ? `export.${main}Label` : `export.${main}`)}
+        </SplitButton>
+      )}
       {printing > 0 ? (
         <Print key={printing} name={fileStem(source.name)} onDone={() => setPrinting(0)}>
-          {source.printable === 'page' ? null : source.printable}
+          {paper}
         </Print>
       ) : null}
     </>

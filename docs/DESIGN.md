@@ -110,7 +110,7 @@ Todo sale de `src/ui`. Si existe aquí, no lo escribas en tu feature. Las propie
 | Acción normal / de poco peso | `secondary` / `ghost` | |
 | Anular, borrar | `danger`, tras un `Dialog variant="destructive"` | |
 | Acción con variantes | `SplitButton` | |
-| Exportar, imprimir, compartir | `ExportButton` (`app/data/ExportButton`) | Siempre este. Recuerda el último formato. Un archivo suelto, `saveFileOrWarn` de `app/data/download` |
+| Exportar, imprimir, compartir | `ExportButton` (`app/data/ExportButton`) | Siempre este. Recuerda el último formato. Con `bare`, un solo icono con todos los formatos, para la línea del título en estrecho. Un archivo suelto, `saveFileOrWarn` de `app/data/download` |
 | Acción solo con icono | `IconButton` | Únicamente iconos conocidos; `label` obligatorio |
 | Más de dos acciones | `Menu` | |
 | Contestar una pregunta que ocupa la pantalla | `ChoiceTiles` | No dentro de un formulario |
@@ -196,7 +196,7 @@ Ocho destinos fijos, en este orden: **Inicio · Movimientos · Por venir · Cuen
 | Por venir (`upcoming`) | Agenda, Fijos, Proyección | Presupuesto, Apartados |
 | Cuentas (`accounts`) | Cuentas | |
 | Personas (`people`) | Personas, Deudas | Facturas |
-| Análisis (`analysis`) | Resumen, Informes | Libros, Impuestos |
+| Análisis (`analysis`) | Resumen, Informes, Libros | Impuestos |
 | Control (`control`) | Señales, Cierres, Verificación, Historial | |
 | Ajustes (`settings`) | Ajustes | |
 
@@ -216,7 +216,7 @@ nav: [
 ```
 
 - `order` menor: la pantalla a la que lleva el destino. De 10 en 10. En Control, Historial va en 90: la portada debe quedar por debajo.
-- `tabKey`: nombre corto para la pestaña (una palabra). `goKey`: letra tras `g`, sin repetir. En uso: `i m c r n h`.
+- `tabKey`: nombre corto para la pestaña (una palabra). `goKey`: letra tras `g`, sin repetir. En uso: `i m c r n l h`.
 - `fab: false` en la ruta si la pantalla ya tiene su botón principal. En Ajustes y «Más» el botón no sale.
 - Lo que se configura va en `settingsSections`, no en `nav`.
 - Ids, atajos y órdenes repetidos rompen `realRegistry.test.ts`.

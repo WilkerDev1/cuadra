@@ -1,11 +1,12 @@
 // Códigos de verificación (docs/PLAN-0.2.md §3): el ancla fuera del equipo. El código que se imprime sale de lo
 // que dice el papel y del punto de la cadena en que se imprimió. Quien reescriba el libro puede rehacer la cadena
 // entera, pero no el papel: el código apuntará a un punto que ya no existe o el libro dará otras cifras.
+import type { TrialRow } from '../books/types';
 import { DomainError } from '../errors';
 import type { SqlExecutor } from '../ports';
 import { sha256Hex } from '../sha256';
 import { insertSql, recordValues, selectColumns, type VerificationCodeRecord } from '../sql/rows';
-import type { AccountSnapshot, Id, IsoDate, StatementLine, Totals, ViewRecipe } from '../types';
+import type { AccountSnapshot, Id, IsoDate, Minor, StatementLine, Totals, ViewRecipe } from '../types';
 import { mutate, type CoreDeps, type UowCtx } from '../uow';
 import { chainHead } from './seal';
 import { ensureSealed } from './start';
@@ -23,7 +24,11 @@ export type ReportCodeContent = {
   recipe: Extract<ViewRecipe, { kind: 'report' }>;
   totals: Totals;
   statement: StatementLine;
+  /** Solo en los libros: la balanza impresa. Un asiento o un enlace la cambian sin mover ningún movimiento. */
+  books?: { from: IsoDate; to: IsoDate; accounts: TrialFigures[] };
 };
+/** Una cuenta de la balanza: lo que traía (debe menos haber), su debe y su haber. */
+export type TrialFigures = { id: Id; opening: Minor; debit: Minor; credit: Minor };
 export type ClosingCodeContent = {
   fromDate: IsoDate | null;
   throughDate: IsoDate;
@@ -85,6 +90,16 @@ export async function codeStands(tx: SqlExecutor, r: VerificationCodeRecord): Pr
 /** ¿Mismos totales? Los anulados no cuentan: anotar algo y anularlo después no cambia lo que dice el papel. */
 export function sameTotals(a: Totals, b: Totals): boolean {
   return (Object.keys(a) as Array<keyof Totals>).every((k) => k === 'voidedCount' || a[k] === b[k]);
+}
+
+export const trialFigures = (rows: readonly TrialRow[]): TrialFigures[] =>
+  rows.map((r) => ({ id: r.accountId, opening: r.openingDebitMinor - r.openingCreditMinor, debit: r.debitMinor, credit: r.creditMinor }));
+
+/** Cuántas cuentas dan otras cifras. Una que solo está en un lado y sin nada cuenta como igual. */
+export function changedAccounts(before: readonly TrialFigures[], now: readonly TrialFigures[]): number {
+  const text = (f: TrialFigures | undefined) => (f === undefined ? '0 0 0' : `${f.opening} ${f.debit} ${f.credit}`);
+  const [a, b] = [new Map(before.map((f) => [f.id, f])), new Map(now.map((f) => [f.id, f]))];
+  return [...new Set([...a.keys(), ...b.keys()])].filter((id) => text(a.get(id)) !== text(b.get(id))).length;
 }
 
 export interface CodeRequest {
