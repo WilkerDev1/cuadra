@@ -681,6 +681,7 @@ export type AttentionKind =
   | 'schedule_due' // un fijo que espera a que la persona lo registre u omita
   | 'schedule_held' // un fijo que algo impide registrar: facts.reason
   | 'debt_due'
+  | 'card_due' // el último corte de una tarjeta, vencido o por vencer
   | 'invoice_overdue'
   | 'account_negative'
   | 'integrity_failed'

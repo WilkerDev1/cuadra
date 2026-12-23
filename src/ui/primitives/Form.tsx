@@ -81,7 +81,8 @@ export function Field({ label, help, error, aside, id, children, className }: Fi
 export function useControlProps(id: string | undefined, describedBy: string | undefined, invalid: boolean | undefined) {
   const ctx = useFieldControl();
   return {
-    id: id ?? ctx?.id,
+    // Manda el del `Field`: con otro, su etiqueta no nombraría a nadie.
+    id: ctx?.id ?? id,
     'aria-describedby': [ctx?.describedBy, describedBy].filter(Boolean).join(' ') || undefined,
     'aria-invalid': invalid === true || ctx?.invalid === true ? true : undefined,
   };

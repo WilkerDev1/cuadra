@@ -5,6 +5,7 @@
 // `now` cuenta en la insignia: un número que nunca baja a cero se deja de mirar. Las señales salen únicamente al
 // cerrar: revisarlas cuesta un segundo en un libro grande y ninguna es urgente.
 import { FIRST_DAY } from '../books/facts';
+import { CARD_SOON_DAYS } from '../card-cycle';
 import { isFiled, obligationsOfMonth, readFiled, readPending, readProfiles } from '../clients/pending';
 import { addDays, diffDays, monthKey, toIsoDate } from '../dates';
 import { shiftMonth } from '../fiscal/do/holidays';
@@ -14,7 +15,7 @@ import type { AccountType, AttentionItem, AttentionKind, DestinationKey, Id, Iso
 import { readTx, type CoreDeps } from '../uow';
 import { isOverdrawn, spaceMoney } from './balances';
 import { findDuplicates } from './duplicates';
-import { debtItems, loadUpcoming, scheduleItems, type AgendaReason, type ScheduleAgendaItem, type UpcomingState } from './schedules';
+import { agendaItems, debtItems, loadUpcoming, scheduleItems, type AgendaReason, type ScheduleAgendaItem, type UpcomingState } from './schedules';
 import type { SignalsService } from './signals';
 
 /** Días hacia atrás en que un posible duplicado todavía se avisa. Los más viejos quedan entre las señales. */
@@ -41,6 +42,7 @@ const KINDS: Record<AttentionKind, readonly [destination: DestinationKey, urgenc
   schedule_due: ['upcoming', 'now'],
   schedule_held: ['upcoming', 'now'],
   debt_due: ['upcoming', 'now'], // lo que me deben, en Personas
+  card_due: ['upcoming', 'now'], // soon mientras no venza
   invoice_overdue: ['people', 'now'],
   account_negative: ['accounts', 'now'],
   integrity_failed: ['control', 'now'],
@@ -114,10 +116,12 @@ interface Rest {
   /** Sin contestar. En la copia de un cliente contesta él, no quien la revisa: ahí es 0. */
   questions: number;
   declares: boolean;
+  /** Alguna tarjeta tiene corte: sin él no hay nada que pagar y no se arma la agenda. */
+  cards: boolean;
 }
 
 async function loadRest(tx: SqlExecutor, workspaceId: Id): Promise<Rest> {
-  const row = await tx.get<Record<'used' | 'questions' | 'declares' | 'integrity' | 'backup' | 'batches' | 'statements', string | null>>(
+  const row = await tx.get<Record<'used' | 'questions' | 'declares' | 'cards' | 'integrity' | 'backup' | 'batches' | 'statements', string | null>>(
     `SELECT
        EXISTS (SELECT 1 FROM transactions t WHERE t.workspace_id = :ws) AS used,
        (SELECT value FROM settings WHERE scope_id = :ws AND key = 'integrity.last') AS integrity,
@@ -129,7 +133,9 @@ async function loadRest(tx: SqlExecutor, workspaceId: Id): Promise<Rest> {
           FROM statements s WHERE s.workspace_id = :ws AND s.status = 'open') AS statements,
        (SELECT COUNT(*) FROM questions q WHERE q.workspace_id = :ws AND q.closed_at IS NULL AND q.answer IS NULL
           AND NOT EXISTS (SELECT 1 FROM settings c WHERE c.scope_id = :ws AND c.key = 'review.copy')) AS questions,
-       EXISTS (SELECT 1 FROM fiscal_profiles p WHERE p.workspace_id = :ws) AS declares`,
+       EXISTS (SELECT 1 FROM fiscal_profiles p WHERE p.workspace_id = :ws) AS declares,
+       EXISTS (SELECT 1 FROM accounts a JOIN card_terms c ON c.account_id = a.id
+          WHERE a.workspace_id = :ws AND a.archived_at IS NULL AND c.closing_day IS NOT NULL) AS cards`,
     { ws: workspaceId },
   );
   const parse = <T>(v: string | null | undefined, fallback: T): T => (typeof v === 'string' ? (JSON.parse(v) as T) : fallback);
@@ -141,6 +147,7 @@ async function loadRest(tx: SqlExecutor, workspaceId: Id): Promise<Rest> {
     statements: parse(row?.statements, []),
     questions: Number(row?.questions ?? 0),
     declares: Number(row?.declares) === 1,
+    cards: Number(row?.cards) === 1,
   };
 }
 
@@ -175,6 +182,17 @@ function owedAttention(st: UpcomingState, scheduled: readonly ScheduleAgendaItem
     }
     return [item('debt_due', id, { destination: debt.side === 'owe' ? 'upcoming' : 'people', amountMinor, date, ref: { type: 'debt', id }, facts: { name: debt.name, side: debt.side } })];
   });
+}
+
+/** El corte por pagar, de la misma agenda que Por venir, que ya descuenta las transferencias programadas. */
+async function cardAttention(tx: SqlExecutor, st: UpcomingState): Promise<AttentionItem[]> {
+  const agenda = await agendaItems(tx, st, { from: st.today, to: addDays(st.today, CARD_SOON_DAYS) });
+  return agenda
+    .filter((it) => it.source === 'card')
+    .map((it) => {
+      const id = it.toAccountId as Id;
+      return item('card_due', id, { urgency: it.date <= st.today ? 'now' : 'soon', amountMinor: it.amountMinor, date: it.date, ref: { type: 'account', id }, facts: { name: it.description } });
+    });
 }
 
 const signalAttention = (s: Signal): AttentionItem =>
@@ -251,6 +269,7 @@ export function createAttentionService(deps: CoreDeps, signals: Pick<SignalsServ
           out.push(item('integrity_failed', workspaceId, { count: rest.integrity.problemCount, date: toIsoDate(new Date(rest.integrity.checkedAt)) }));
         }
         out.push(...questionLine(rest.questions));
+        if (rest.cards) out.push(...(await cardAttention(tx, st)));
         if (rest.declares) out.push(...(await filingAttention(tx, workspaceId, today)));
         out.push(...rest.statements.map((s) => statementLine(st.ws.accounts.get(s.accountId)?.name ?? '', s)));
         for (const b of rest.batches) out.push(item('batch_unbalanced', b.id, { amountMinor: b.difference, ref: { type: 'batch', id: b.id }, facts: { label: b.label } }));
