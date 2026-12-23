@@ -123,7 +123,7 @@
 .ui-group__opt svg { inline-size: 1.125rem; block-size: 1.125rem; }
 .ui-group__opt:disabled { color: color-mix(in srgb, currentColor 45%, transparent); }
 @container page (width < 360px) { .ui-group .ui-group__opt { padding-inline: var(--s-2); font-stretch: var(--wd-table); } }
-@container (width < 24rem) { .ui-group--full .ui-group__opt { flex: 1 1 auto; padding-inline: var(--s-2); gap: var(--s-1); font-stretch: var(--wd-table); } }
+@container (width < 24rem) { .ui-group--full .ui-group__opt { flex: 1 1 auto; padding-inline: var(--s-2); gap: var(--s-1); font-stretch: var(--wd-table); white-space: normal; } }
 
 .ui-split { display: inline-flex; gap: 2px; }
 .ui-split .ui-btn { border-start-end-radius: var(--shape-xs); border-end-end-radius: var(--shape-xs); }

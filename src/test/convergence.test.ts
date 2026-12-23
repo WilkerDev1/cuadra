@@ -60,7 +60,7 @@ describe('funciones', () => {
     budgets: ['month', 'propose', 'set', 'setMany'],
     bulk: ['reclassify', 'revert', 'similar'],
     cards: ['list'],
-    cash: ['get', 'last'],
+    cash: ['last'],
     clients: ['portfolio'],
     closings: ['close', 'current', 'list', 'preview', 'reopen', 'suggest'],
     contacts: ['create', 'duplicates', 'get', 'list', 'statement', 'update'],

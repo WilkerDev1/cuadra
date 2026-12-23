@@ -13,7 +13,7 @@ import { useT } from '../../../i18n';
 import { AmountText, Banner, Button, HeroAmount, IconButton, List, ListItem, Menu, MoneyNotes, PageHeader, Skeleton, Sparkline, type MenuItem } from '../../../ui';
 import { useArchive } from '../components/archive';
 import { CardBill } from '../components/CardBill';
-import { CheckList, useChecks } from '../components/checks';
+import { checkPath, CheckList, useChecks } from '../components/checks';
 import { AccountMovements } from '../components/Movements';
 import { checkOf } from '../logic/accounts';
 import '../accounts.css';
@@ -62,6 +62,7 @@ function Account({ account }: { account: AccountWithBalance }) {
   const goals = useCuadraQuery(queryDefs.goals(ws, { accountId: id })).data ?? [];
   const checks = useChecks(id) ?? [];
   const check = checkOf(type);
+  const checkTo = checkPath(ws, account);
   const short = standing?.shortMinor ?? 0;
 
   const menu: MenuItem[] = [
@@ -107,10 +108,12 @@ function Account({ account }: { account: AccountWithBalance }) {
       </HeroAmount>
       {archived ? null : (
         <div className="acc-actions">
-          <Button size="lg" variant={owes ? 'secondary' : 'filled'} onClick={() => go(`${base}/${check === 'count' ? 'contar' : 'conciliar'}`)}>
-            {t(check === 'count' ? 'accounts.action.countShort' : standing?.openStatementId == null ? 'accounts.action.reconcile' : 'accounts.action.resume')}
-          </Button>
-          <Button size="lg" variant="secondary" onClick={() => go(`/e/${ws}/transferencia?cuenta=${id}`)}>
+          {checkTo === null ? null : (
+            <Button size="lg" variant={owes ? 'secondary' : 'filled'} onClick={() => go(checkTo)}>
+              {t(check === 'count' ? 'accounts.action.countShort' : standing?.openStatementId == null ? 'accounts.action.reconcile' : 'accounts.action.resume')}
+            </Button>
+          )}
+          <Button size="lg" variant={checkTo === null && !owes ? 'filled' : 'secondary'} onClick={() => go(`/e/${ws}/transferencia?cuenta=${id}`)}>
             {t('accounts.action.transfer')}
           </Button>
         </div>

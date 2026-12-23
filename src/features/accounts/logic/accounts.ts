@@ -19,7 +19,8 @@ export interface AccountNote {
   date?: IsoDate;
 }
 
-export function notesOf(account: Pick<AccountWithBalance, 'isNegative' | 'lastMovementDate'>, standing: AccountStanding | undefined): AccountNote[] {
+/** `reconciles`: conciliar tiene pantalla. Sin ella no se avisa de un retraso que no se puede atender. */
+export function notesOf(account: Pick<AccountWithBalance, 'isNegative' | 'lastMovementDate'>, standing: AccountStanding | undefined, reconciles = true): AccountNote[] {
   const out: AccountNote[] = [];
   if (account.isNegative) out.push({ code: 'red', warn: true });
   else if (standing !== undefined && standing.shortMinor > 0) out.push({ code: 'short', warn: true, amountMinor: standing.shortMinor });
@@ -27,7 +28,7 @@ export function notesOf(account: Pick<AccountWithBalance, 'isNegative' | 'lastMo
   const done = standing?.reconciled ?? null;
   if (standing?.openStatementId != null) out.push({ code: 'open', warn: false });
   else if (standing?.overdue === 'count' && count !== null) out.push({ code: 'countOverdue', warn: true, date: count.date });
-  else if (standing?.overdue === 'reconcile' && done !== null) out.push({ code: 'reconcileOverdue', warn: true, date: done.throughDate });
+  else if (reconciles && standing?.overdue === 'reconcile' && done !== null) out.push({ code: 'reconcileOverdue', warn: true, date: done.throughDate });
   else if (count !== null) out.push({ code: 'counted', warn: false, date: count.date });
   else if (done !== null) out.push({ code: 'reconciled', warn: false, date: done.throughDate });
   if (out.length > 0) return out;
@@ -49,11 +50,14 @@ export interface Check {
   differenceMinor: Minor;
 }
 
+export const outcomeOf = (c: Pick<CashCount, 'mode' | 'differenceMinor'>): 'matched' | 'short' | 'over' | 'sold' =>
+  c.mode === 'day_sales' ? 'sold' : c.differenceMinor === 0 ? 'matched' : c.differenceMinor < 0 ? 'short' : 'over';
+
 /** De lo más nuevo a lo más viejo; la que está a medias, primero. */
 export function checksOf(counts: readonly CashCount[], statements: readonly StatementHistoryItem[]): Check[] {
   const all: Check[] = [
     ...counts.map((c): Check => {
-      const outcome = c.mode === 'day_sales' ? 'sold' : c.differenceMinor === 0 ? 'matched' : c.differenceMinor < 0 ? 'short' : 'over';
+      const outcome = outcomeOf(c);
       return { kind: 'count', id: c.id, date: c.date, outcome, warn: outcome === 'short', amountMinor: c.countedMinor, differenceMinor: c.differenceMinor };
     }),
     // Una conciliación solo se termina cuando cuadra.

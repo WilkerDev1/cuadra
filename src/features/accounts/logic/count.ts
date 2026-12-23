@@ -75,7 +75,7 @@ export function takeOf(countedMinor: Minor, text: string, parse: Parse): { keepM
 /** Un monto como se escribe en un campo, con los separadores elegidos. */
 export const amountText = (minor: Minor, currency: Currency, locale: string): string => Money.format(minor, { locale, currency, display: 'none' });
 /** El valor de un billete o una moneda, como se nombra: 2,000 y no RD$2,000.00. */
-export const pieceText = (d: Denomination, currency: Currency, locale: string): string => {
+export const pieceText = (d: Pick<Denomination, 'valueMinor'>, currency: Currency, locale: string): string => {
   const text = amountText(d.valueMinor, currency, locale);
   return currency.minorDigits > 0 && d.valueMinor % 10 ** currency.minorDigits === 0 ? text.slice(0, -(currency.minorDigits + 1)) : text;
 };

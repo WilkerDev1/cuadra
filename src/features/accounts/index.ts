@@ -12,6 +12,7 @@ export const feature: FeatureModule = {
     { path: 'cuentas/:accountId/corte', scope: 'workspace', presentation: 'sheet', sheetHeight: 'half', titleKey: 'accounts.action.terms', lazy: () => import('./routes/CardTerms') },
     { path: 'cuentas/:accountId/comprobaciones', scope: 'workspace', presentation: 'sheet', sheetHeight: 'tall', titleKey: 'accounts.checks.title', lazy: () => import('./routes/Checks') },
     { path: 'cuentas/:accountId/contar', scope: 'workspace', presentation: 'task', titleKey: 'cash.title', lazy: () => import('./routes/Count') },
+    { path: 'arqueos/:countId', scope: 'workspace', presentation: 'sheet', sheetHeight: 'tall', titleKey: 'cash.one', behind: 'cuentas', lazy: () => import('./routes/CountDetail') },
   ],
   nav: [
     { id: 'accounts', destination: 'accounts', to: 'cuentas', labelKey: 'accounts.nav', icon: Landmark, order: 10, goKey: 'c' },

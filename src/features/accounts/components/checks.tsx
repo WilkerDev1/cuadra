@@ -3,15 +3,20 @@ import { useMemo } from 'react';
 import { useCurrency, useMoneyFormat, useWorkspaceId } from '../../../app/data/hooks';
 import { queryDefs } from '../../../app/data/queryDefs';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
-import { entityIcon } from '../../../app/registry/entities';
-import { hrefFor, hrefOf } from '../../../app/registry/links';
+import { entityIcon, entityPath } from '../../../app/registry/entities';
+import { hrefOf } from '../../../app/registry/links';
 import { useGo } from '../../../app/registry/navigation';
 import { useToday } from '../../../app/state/day';
-import type { Id } from '../../../core';
+import type { AccountWithBalance, Id } from '../../../core';
 import { useT } from '../../../i18n';
 import { formatShortDate } from '../../../i18n/format';
 import { AmountText, List, ListItem } from '../../../ui';
-import { checksOf, type Check } from '../logic/accounts';
+import { checkOf, checksOf, type Check } from '../logic/accounts';
+
+/** Conciliar se ofrece cuando exista `conciliaciones/:id`; hasta entonces no hay botón, ni aviso de retraso. */
+export const reconciles = (ws: Id): boolean => entityPath(ws, 'reconciliation', 'x') !== null;
+export const checkPath = (ws: Id, account: Pick<AccountWithBalance, 'id' | 'type'>): string | null =>
+  checkOf(account.type) === 'count' ? `/e/${ws}/cuentas/${account.id}/contar` : reconciles(ws) ? `/e/${ws}/cuentas/${account.id}/conciliar` : null;
 
 export function useChecks(accountId: Id): Check[] | undefined {
   const ws = useWorkspaceId();
@@ -30,11 +35,12 @@ export function CheckList({ checks, label }: { checks: readonly Check[]; label: 
   return (
     <List label={label}>
       {checks.map((c) => {
-        const to = hrefFor({ type: c.kind, id: c.id }, ws);
+        const kind = c.kind === 'count' ? 'count' : 'reconciliation';
+        const to = entityPath(ws, kind, c.id);
         return (
           <div role="listitem" key={c.id}>
             <ListItem
-              icon={entityIcon(c.kind === 'count' ? 'count' : 'reconciliation')}
+              icon={entityIcon(kind)}
               title={t(`accounts.check.${c.kind}`)}
               meta={
                 <>
@@ -44,8 +50,7 @@ export function CheckList({ checks, label }: { checks: readonly Check[]; label: 
                 </>
               }
               trailing={<AmountText minor={c.amountMinor} currency={currency} neutral />}
-              href={hrefOf(to)}
-              onOpen={() => go(to)}
+              {...(to === null ? {} : { href: hrefOf(to), onOpen: () => go(to) })}
             />
           </div>
         );

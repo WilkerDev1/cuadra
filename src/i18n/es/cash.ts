@@ -91,10 +91,11 @@ export default {
   'cash.one': 'Conteo',
   'cash.missing': 'Este conteo no está en este espacio.',
   'cash.data.expected': 'El libro decía',
-  'cash.data.difference': 'Diferencia',
+  'cash.data.account': 'Cuenta',
+  'cash.data.noted': 'Se anotó',
+  'cash.data.notedVoided': 'Se anotó y se anuló',
   'cash.data.pieces': 'Pieza por pieza',
   'cash.data.quantity': '{quantity} × {value}',
   'cash.data.at': 'Guardado',
-  'cash.data.by': 'Cuenta',
   'cash.again': 'Contar otra vez',
 } as const;

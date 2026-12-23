@@ -69,8 +69,8 @@ describe('llevar al banco', () => {
 });
 
 it('una pieza se nombra por su valor, sin ceros de más', () => {
-  expect(pieceText({ kind: 'bill', valueMinor: 200_000 }, currency, 'es-DO')).toBe('2,000');
-  expect(pieceText({ kind: 'coin', valueMinor: 2_500 }, currency, 'es-DO')).toBe('25');
-  expect(pieceText({ kind: 'coin', valueMinor: 25 }, currency, 'es-DO')).toBe('0.25');
-  expect(pieceText({ kind: 'bill', valueMinor: 5_000 }, { code: 'CLP', minorDigits: 0 }, 'es-DO')).toBe('5,000');
+  expect(pieceText({ valueMinor: 200_000 }, currency, 'es-DO')).toBe('2,000');
+  expect(pieceText({ valueMinor: 2_500 }, currency, 'es-DO')).toBe('25');
+  expect(pieceText({ valueMinor: 25 }, currency, 'es-DO')).toBe('0.25');
+  expect(pieceText({ valueMinor: 5_000 }, { code: 'CLP', minorDigits: 0 }, 'es-DO')).toBe('5,000');
 });
