@@ -1,5 +1,5 @@
 // Presupuesto: cómo se lee cada categoría y qué movimientos hay detrás de su cifra.
-import { monthRange, paceOf, type BudgetMonth, type BudgetProposal, type BudgetRow, type Id, type PeriodRules, type TxFilter } from '../../../core';
+import { monthRange, paceOf, type BudgetMonth, type BudgetProposal, type BudgetRow, type FieldOption, type Id, type PeriodRules, type TxFilter, type UnbudgetedRow } from '../../../core';
 
 /** Qué parte del tope se fue y qué parte ya tiene dueño. */
 export function shareOf(r: Pick<BudgetRow, 'amountMinor' | 'usedMinor' | 'committedMinor'>): { value: number; pending: number } {
@@ -27,6 +27,14 @@ export function proposedRows(b: Pick<BudgetMonth, 'month' | 'out'>, items: Budge
     const pace = paceOf({ direction, amountMinor, usedMinor, committedMinor, looseMinor: 0, looseCount: 0, dayOfMonth: null, daysInMonth: 30 });
     return { ...pace, optionId, label, direction, amountMinor, usedMinor, committedMinor, color: r?.color ?? null, active: true, fromMonth: b.month, remainingMinor: amountMinor - usedMinor - committedMinor };
   });
+}
+
+/** Las categorías de gasto que no salen en ninguna lista del mes: sin esto, solo se le pondría tope a lo ya gastado. */
+export function untouched(options: readonly FieldOption[], shown: readonly { optionId: Id | null }[]): UnbudgetedRow[] {
+  const has = new Set(shown.map((r) => r.optionId));
+  return options
+    .filter((o) => o.active && o.appliesTo !== 'in' && !has.has(o.id))
+    .map((o) => ({ optionId: o.id, label: o.label, color: o.color, active: true, usedMinor: 0, committedMinor: 0 }));
 }
 
 /** Los movimientos que suman lo gastado: los del mes hasta hoy, que es lo que cuenta `usedMinor`. */

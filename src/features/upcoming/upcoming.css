@@ -3,6 +3,7 @@
 .up-part { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-3); }
 .up-part__head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--s-1) var(--s-4); }
 .up-part__head--do { align-items: center; }
+.up-part > .ui-btn { justify-self: start; }
 .up-part[data-rest] :is(td, td a) { color: var(--c-on-surface-variant); }
 .up-block { display: grid; gap: var(--s-3); }
 .up-warn { color: var(--c-warn); font-weight: var(--w-medium); }
@@ -85,6 +86,9 @@
 .up-cap { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0 var(--s-2); font: var(--type-body-md); color: var(--c-on-surface-variant); white-space: nowrap; }
 .up-cap .ui-edit:not(.ui-edit--open) { min-inline-size: max-content; }
 .up-cap .ui-edit__value { max-inline-size: none; }
+/* Sin tope no hay cifra que leer: lo que hay es un botón, y se ve como tal. */
+.up-cap .ui-edit__value[data-empty] { color: var(--c-primary); font: var(--type-label-lg); }
+.up-cap .ui-edit__value[data-empty] .ui-edit__pencil { opacity: 1; color: inherit; }
 .up-cap .ui-edit__text { overflow-wrap: normal; }
 td .up-cap { display: flex; justify-content: flex-end; min-inline-size: max-content; }
 .up-cap .ui-edit--open { inline-size: 9rem; }
