@@ -9,6 +9,7 @@
 // Todo error previsible sale como DomainError ANTES de escribir: nunca dejamos que un UNIQUE o un CHECK
 // del esquema llegue como SqlError.
 import { DomainError } from '../errors';
+import { batchBalanced } from '../facts';
 import { assertOpenDates, closedThrough } from '../integrity/period';
 import { Money } from '../money';
 import { runSeries, type SqlExecutor, type SqlStep } from '../ports';
@@ -509,7 +510,7 @@ export interface InsertBatchResult {
  * negativo por cuenta; los avisos por fila los calcula quien llama (computeWarnings).
  */
 export async function insertBatch(
-  ctx: Pick<UowCtx, 'tx' | 'clock' | 'ids' | 'touch' | 'warn'>,
+  ctx: Pick<UowCtx, 'tx' | 'clock' | 'ids' | 'touch' | 'warn' | 'fact'>,
   input: Omit<CreateManyInput, 'audit'>,
 ): Promise<InsertBatchResult> {
   if (input.drafts.length === 0) throw new DomainError('batch_empty');
@@ -561,6 +562,7 @@ export async function insertBatch(
     }),
   };
   ctx.touch('batches');
+  ctx.fact(batchBalanced(batchId, sumMinor, control));
 
   const rows = items.flatMap((it) => it.rows);
   // El lote y sus filas en un solo viaje (el lote primero: las filas lo referencian).

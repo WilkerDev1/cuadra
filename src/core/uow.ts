@@ -5,8 +5,9 @@
 // (4) ctx.audit.record con el diff, (5) ctx.touch(...). Si no se toca ninguna tabla no hay evento.
 // Antes del COMMIT, la acción entra en la cadena del historial y sella los movimientos que tocó
 // (integrity/seal.ts). Tocar movimientos sin dejar acción es un fallo de programación: se deshace todo.
-import type { ChangeEvent, EventBus, TableName } from './events';
+import type { EventAction, EventBus, TableName } from './events';
 import { DomainError } from './errors';
+import type { DomainFact } from './facts';
 import { clearForeignMarks, hasUnsealed, sealAction } from './integrity/seal';
 import type { Clock, IdGen, SqlDriver, SqlExecutor } from './ports';
 import type { AuditWriter } from './services/audit';
@@ -30,6 +31,8 @@ export interface UowCtx {
   audit: AuditWriter;
   touch(...tables: TableName[]): void;
   warn(w: Warning): void;
+  /** Un umbral que se acaba de cruzar (facts.ts). Sale en el evento, tras el COMMIT. null: no se cruzó nada. */
+  fact(f: DomainFact | null): void;
 }
 
 export class UowError extends Error {
@@ -46,7 +49,9 @@ export async function mutate<T>(
   const touched = new Set<TableName>();
   const warnings: Warning[] = [];
   const warningKeys = new Set<string>();
+  const facts = new Map<string, DomainFact>();
   let auditActionId: Id | null = null;
+  let action: EventAction | null = null;
   let open = true;
 
   const value = await deps.driver.transaction(async (tx) => {
@@ -63,6 +68,7 @@ export async function mutate<T>(
           }
           const id = await deps.audit.record(executor, entry);
           auditActionId = id;
+          action = { id, action: entry.action, entityType: entry.entityType, entityId: entry.entityId, params: entry.params };
           touched.add('audit_log');
           return id;
         },
@@ -76,6 +82,9 @@ export async function mutate<T>(
           warningKeys.add(key);
           warnings.push(w);
         }
+      },
+      fact(f) {
+        if (f !== null) facts.set(JSON.stringify(f), f);
       },
     };
     await clearForeignMarks(tx);
@@ -96,8 +105,7 @@ export async function mutate<T>(
   });
 
   if (touched.size > 0) {
-    const event: ChangeEvent = { workspaceId, tables: [...touched], reason };
-    deps.events.emit(event);
+    deps.events.emit({ workspaceId, tables: [...touched], reason, action, facts: [...facts.values()] });
   }
   return { value, warnings, auditActionId };
 }

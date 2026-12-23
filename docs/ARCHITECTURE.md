@@ -1407,13 +1407,18 @@ export interface DemoService {
 // src/core/events.ts
 export type TableName = 'workspaces' | 'accounts' | 'transactions' | 'transaction_field_values'
   | 'batches' | 'fields' | 'field_options' | 'saved_views' | 'audit_log' | 'settings';
-export interface ChangeEvent { workspaceId: Id | null; tables: TableName[]; reason: string }
+export interface ChangeEvent {
+  workspaceId: Id | null; tables: TableName[]; reason: string;
+  action: { id; action; entityType; entityId; params } | null;  // lo que se escribió en el historial
+  facts: readonly DomainFact[];                                 // umbrales cruzados (facts.ts); casi siempre vacío
+}
 
 // src/core/uow.ts
 export interface UowCtx {
   tx: SqlExecutor; clock: Clock; ids: IdGen; audit: AuditWriter;
   touch(...tables: TableName[]): void;
   warn(w: Warning): void;
+  fact(f: DomainFact | null): void;
 }
 /** Abre transacción, ejecuta fn, hace COMMIT y emite UN ChangeEvent. Todo servicio que escribe pasa por aquí. */
 export function mutate<T>(deps: CoreDeps, workspaceId: Id | null, reason: string,
@@ -1421,6 +1426,8 @@ export function mutate<T>(deps: CoreDeps, workspaceId: Id | null, reason: string
 ```
 
 Patrón obligatorio dentro de cada mutación: (1) leer estado previo, (2) validar duro → `DomainError`, (3) escribir, (4) `audit.record` con el diff, (5) `touch(...)`. Si el diff está vacío no hay acción ni evento.
+
+**Hechos (0.2).** Lo que la acción no cuenta por sí sola va en `event.facts`: `debt_cleared`, `invoice_paid`, `statement_balanced`, `goal_reached`, `batch_balanced`. `core/facts.ts` tiene una función pura por hecho: recibe la cifra de antes y la de después, que el servicio ya leyó, y devuelve null si no se cruzó nada; el servicio hace `ctx.fact(goalReached(goal, antes, después))`. Reglas: solo al cruzar, no por estar ya cruzado; ninguna lectura de más; salen tras el COMMIT, y si se deshace no salen. Cerrar un mes, saldar una deuda o terminar una conciliación ya lo dice `event.action`. Quien avise o celebre mira `reason`: `schedules.runDue`, `import.*`, `demo.*` y `backup.*` no se cuentan uno por uno.
 
 ### 3.7 Formato del respaldo (JSON versionado)
 

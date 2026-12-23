@@ -200,7 +200,8 @@ export {
 } from './schedule-match';
 export * from './quicktext';
 export { shareOut, splitBalance, type SplitBalance } from './split';
-export { TABLE_NAMES, type ChangeEvent, type TableName } from './events';
+export { TABLE_NAMES, type ChangeEvent, type EventAction, type TableName } from './events';
+export type { DomainFact } from './facts';
 export {
   describeFilter,
   isFiltered,

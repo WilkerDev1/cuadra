@@ -9,6 +9,7 @@
 // - Quien ya anotó el pago no lo anota otra vez: `link` da la fecha por registrada con ese movimiento.
 import { addDays, diffDays } from '../dates';
 import { DomainError, isDomainError, type ErrorCode } from '../errors';
+import { debtCleared } from '../facts';
 import { Money } from '../money';
 import type { SqlExecutor } from '../ports';
 import { LINK_DAYS, matchSchedules, scheduleMismatch, type MatchableMovement, type ScheduleMatch } from '../schedule-match';
@@ -582,6 +583,14 @@ async function planPost(tx: SqlExecutor, st: UpcomingState, ref: OccurrenceRef &
   return { schedule: s, dueDate: ref.dueDate, draft, principalMinor, previous: row?.transactionId ?? row?.status ?? null };
 }
 
+/** Tras abonar: avisa si se pagó de más y dice si con esto quedó en cero. */
+async function afterPayment(ctx: UowCtx, st: UpcomingState, debtId: Id): Promise<void> {
+  const after = await requireDebt(ctx.tx, debtId);
+  warnOverpaid(ctx, after);
+  const before = st.debts.get(debtId);
+  if (before !== undefined) ctx.fact(debtCleared(after, before, after));
+}
+
 /** Anota lo planeado: movimientos, estado de cada fecha y abonos a deudas. Sin historial: lo escribe quien llama. */
 async function writePosts(ctx: UowCtx, st: UpcomingState, plans: readonly PostPlan[]): Promise<{ posted: PostedOccurrence[]; changes: AuditRecordInput['changes'] }> {
   const inserted = await insertMovements(ctx, st.ws, plans.map((p) => p.draft));
@@ -593,7 +602,7 @@ async function writePosts(ctx: UowCtx, st: UpcomingState, plans: readonly PostPl
     return [{ debtId: p.schedule.debtId, kind: 'payment', amountMinor: p.principalMinor, date: t.date, note: '', transactionId: t.id }];
   });
   const debts = await insertDebtEntries(ctx, entries);
-  for (const debtId of new Set(entries.map((e) => e.debtId))) warnOverpaid(ctx, await requireDebt(ctx.tx, debtId));
+  for (const debtId of new Set(entries.map((e) => e.debtId))) await afterPayment(ctx, st, debtId);
   return {
     posted,
     changes: [...inserted.changes, ...plans.map((p, i) => occurrenceLine({ scheduleId: p.schedule.id, dueDate: p.dueDate }, p.previous, posted[i]!.transaction.id)), ...debts.changes],
@@ -649,7 +658,7 @@ async function linkOne(ctx: UowCtx, st: UpcomingState, ref: OccurrenceRef, trans
         { debtId: s.debtId, kind: 'payment', amountMinor: principalToStore(head.amountMinor, principal), date: head.date, note: '', transactionId: head.id },
       ]);
       changes.push(...added.changes);
-      warnOverpaid(ctx, await requireDebt(ctx.tx, s.debtId));
+      await afterPayment(ctx, st, s.debtId);
     }
   }
   return { schedule: s, head, changes };

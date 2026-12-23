@@ -1,6 +1,8 @@
 // Eventos de cambio (ARCHITECTURE.md 3.6): tras cada COMMIT el núcleo emite UN ChangeEvent con las tablas
-// tocadas. La UI invalida sus consultas con esto (5.1); nadie invalida a mano.
-import type { Id } from './types';
+// tocadas. La UI invalida sus consultas con esto (5.1); nadie invalida a mano. Lleva además la acción de historial que se
+// guardó y los hechos (facts.ts), para avisar o celebrar sin volver a preguntar.
+import type { DomainFact } from './facts';
+import type { AuditAction, Id } from './types';
 
 export type TableName =
   | 'workspaces'
@@ -106,14 +108,27 @@ export const TABLE_NAMES = [
 export interface ChangeEvent {
   workspaceId: Id | null;
   tables: TableName[];
+  /** Quién lo hizo: «schedules.runDue», «closings.close»… Lo automático (`schedules.runDue`, `import.*`, `demo.*`, `backup.*`) no se avisa uno por uno. */
   reason: string;
+  /** Lo que se escribió en el historial. null: no dejó acción, o fueron muchas de golpe (datos de ejemplo). */
+  action: EventAction | null;
+  /** Umbrales que se cruzaron con este guardado. Casi siempre vacío. */
+  facts: readonly DomainFact[];
+}
+export interface EventAction {
+  id: Id;
+  action: AuditAction;
+  entityType: string;
+  entityId: Id | null;
+  params: Record<string, unknown> | null;
 }
 
 export type ChangeListener = (e: ChangeEvent) => void;
 
 export interface EventBus {
   subscribe(listener: ChangeListener): () => void;
-  emit(e: ChangeEvent): void;
+  /** Sin `action` ni `facts` se entienden vacíos. */
+  emit(e: Omit<ChangeEvent, 'action' | 'facts'> & Partial<Pick<ChangeEvent, 'action' | 'facts'>>): void;
   /** Oyentes activos (diagnóstico y pruebas). */
   readonly size: number;
 }
@@ -135,7 +150,12 @@ export function createEventBus(opts: { onListenerError?: (error: unknown, e: Cha
       };
     },
     emit(e) {
-      const frozen: ChangeEvent = Object.freeze({ ...e, tables: Object.freeze([...e.tables]) as TableName[] });
+      const frozen: ChangeEvent = Object.freeze({
+        ...e,
+        tables: Object.freeze([...e.tables]) as TableName[],
+        action: e.action ?? null,
+        facts: Object.freeze([...(e.facts ?? [])]),
+      });
       for (const listener of [...listeners]) {
         try {
           listener(frozen);
