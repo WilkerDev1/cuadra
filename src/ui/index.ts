@@ -25,8 +25,11 @@ export type { TableProps, TableColumn } from './primitives/Table';
 // Elegir y escribir
 export { Chip, ButtonGroup, Segmented, Switch, Checkbox, Radio } from './primitives/Choice';
 export type { ChipProps, ButtonGroupProps, GroupOption, GroupOption as SegmentedOption, SwitchProps, CheckboxProps, RadioProps } from './primitives/Choice';
-export { Field, Input, Textarea, Select, Combobox, DateField, useFieldControl } from './primitives/Form';
-export type { FieldProps, InputProps, TextareaProps, SelectProps, SelectOption, ComboboxProps, DateFieldProps } from './primitives/Form';
+export { Field, Input, Textarea, Select, DateField, useFieldControl } from './primitives/Form';
+export { Combobox } from './primitives/Combobox';
+export { normalizeForSearch } from './primitives/text';
+export type { ComboboxProps, ComboOption } from './primitives/Combobox';
+export type { FieldProps, InputProps, TextareaProps, SelectProps, SelectOption, DateFieldProps } from './primitives/Form';
 
 // Encima de la pantalla
 export { Sheet, Dialog, InfoTip, Menu } from './primitives/Overlay';

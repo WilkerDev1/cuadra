@@ -48,7 +48,6 @@
 @media (pointer: coarse) { .cap-form__keys { display: none; } }
 
 .cap-fields { display: grid; gap: var(--s-4); }
-.cap-similar { display: grid; gap: var(--s-2); }
 
 /* Avisos suaves: línea discreta con icono, nunca una caja de color */
 .cap-warnings { display: grid; gap: var(--s-1); margin: 0; padding: 0; list-style: none; }
@@ -60,24 +59,6 @@
 .cap-warnings__item svg { flex: none; inline-size: var(--icon-tip); block-size: var(--icon-tip); margin-block-start: 0.2em; }
 
 /* Cuentas */
-.cap-accounts--chips { display: flex; flex-wrap: wrap; gap: var(--s-2); }
-.cap-accounts--list { display: grid; }
-.cap-accounts__row {
-  display: grid; grid-template-columns: auto minmax(0, 1fr) auto var(--icon-row);
-  align-items: center; gap: var(--s-3);
-  min-block-size: var(--fila); padding-inline: var(--s-2);
-  border-block-end: var(--bw) solid var(--rule);
-  text-align: start; color: var(--ink);
-  border-radius: var(--r-0);
-}
-.cap-accounts__row:active { background: var(--surface-2); }
-@media (hover: hover) { .cap-accounts__row:hover { background: var(--surface-2); } }
-.cap-accounts__icon { inline-size: var(--icon-row); block-size: var(--icon-row); color: var(--ink-2); }
-.cap-accounts__name { font-weight: var(--w-medium); }
-.cap-accounts__check { inline-size: var(--icon-row); block-size: var(--icon-row); visibility: hidden; color: var(--ink); }
-.cap-accounts__row[aria-pressed="true"] { background: var(--surface-2); }
-.cap-accounts__row[aria-pressed="true"] .cap-accounts__check { visibility: visible; }
-
 .cap-panel {
   display: grid; gap: var(--s-3);
   padding: var(--s-3);
