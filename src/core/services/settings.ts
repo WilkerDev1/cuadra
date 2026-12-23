@@ -257,8 +257,9 @@ export async function writeSpaceSetupTx(ctx: UowCtx, workspaceId: Id, setup: Spa
 }
 
 /** Escribirlo dentro de la transacción de quien llama. */
-export const writeWsSetting = <K extends keyof WorkspaceSettingsMap>(ctx: UowCtx, workspaceId: Id, key: K, value: WorkspaceSettingsMap[K]): Promise<void> =>
-  writeTx(ctx, workspaceId, key, value, WORKSPACE_SETTINGS_SPEC);
+export async function writeWsSetting<K extends keyof WorkspaceSettingsMap>(ctx: UowCtx, workspaceId: Id, key: K, value: WorkspaceSettingsMap[K]): Promise<void> {
+  await writeTx(ctx, workspaceId, key, value, WORKSPACE_SETTINGS_SPEC);
+}
 
 export function createSettingsService(deps: CoreDeps): SettingsService {
   async function read(scope: string, key: string, table: Record<string, Spec<unknown>>): Promise<unknown> {
