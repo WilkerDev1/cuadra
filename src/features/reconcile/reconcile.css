@@ -1,0 +1,104 @@
+/* Conciliar: lo que falta por cuadrar, las líneas del banco y lo del libro. */
+/* En columna y no en rejilla: lo pegado arriba no ocupa sitio, y una rejilla no resta su separación */
+.rec { display: flex; flex-direction: column; gap: var(--section-gap); min-inline-size: 0; }
+.rec-part { display: grid; gap: var(--s-3); min-inline-size: 0; scroll-margin-block-start: calc(var(--sticky-top, 0px) + var(--s-16)); }
+.rec-part__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-2) var(--s-4); min-block-size: var(--touch); }
+.rec-count { color: var(--c-on-surface-variant); font-weight: var(--w-regular, 400); }
+.rec-warn { color: var(--c-warn); }
+.rec-link { color: var(--c-primary); font: var(--type-label-lg); }
+
+/* La cifra */
+.rec-balance { display: grid; gap: var(--s-2); }
+.rec-hero__side { display: grid; gap: var(--s-4); }
+/* En estrecho, una cuenta: rótulo a la izquierda y cifras en columna */
+.rec-facts { display: grid; gap: var(--s-1); margin: 0; }
+.rec-fact { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--s-1); min-block-size: 2rem; }
+.rec-fact dt { font: var(--type-body-md); color: var(--c-on-forest-variant); }
+.rec-fact dd { margin: 0; margin-inline-start: auto; }
+.rec-fact__fix { display: grid; place-items: center; inline-size: var(--touch); block-size: var(--touch); margin-block: calc(var(--s-2) * -1); border-radius: 50%; color: var(--c-on-forest-variant); }
+.rec-fact__fix svg { inline-size: 1.125rem; block-size: 1.125rem; }
+@media (hover: hover) { .rec-fact__fix:hover { background: var(--c-forest-high); } }
+.rec-ready { display: flex; align-items: center; justify-content: space-between; gap: var(--s-4); }
+.rec-hero > .ui-hero__main > .ui-hero__meta { margin-block-start: var(--s-2); }
+.rec-why { justify-self: start; }
+.rec-why .ui-btn__icon { transition: rotate var(--motion-spatial-fast); }
+.rec-why.is-open .ui-btn__icon { rotate: 180deg; }
+.rec-hero--done { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+.rec-reopen { display: flex; }
+@container hero (width >= 44rem) {
+  .rec-hero__side { grid-auto-flow: column; align-items: center; gap: var(--s-8); }
+  .rec-facts { display: flex; gap: var(--s-8); }
+  .rec-fact { display: grid; grid-template-columns: auto auto; }
+  .rec-fact dt { grid-area: 1 / 1; font: var(--type-body-sm); }
+  .rec-fact dd { grid-area: 2 / 1; margin-inline-start: 0; }
+  .rec-fact__fix { grid-area: 1 / 2 / 3; }
+  .rec-ready { flex-direction: row-reverse; }
+}
+@container page (width >= 48rem) {
+  .rec-hero:not(.rec-hero--done) { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+}
+
+/* La misma cifra, encogida arriba cuando la grande ya no se ve. No ocupa sitio: nada salta */
+.rec-stick { position: sticky; z-index: var(--z-sticky); inset-block-start: var(--sticky-top, 0px); block-size: 0; margin-block-end: calc(var(--section-gap) * -1); }
+.rec-stick__bar {
+  display: flex; align-items: center; gap: var(--s-3); min-block-size: 3.5rem;
+  padding: var(--s-1) var(--s-5); border-radius: 0 0 1.75rem 1.75rem; background: var(--c-forest); color: var(--c-on-forest); box-shadow: var(--elev-2);
+  opacity: 0; translate: 0 -100%; transition: opacity var(--motion-effects-fast), translate var(--motion-spatial-fast);
+}
+.rec-stick[data-on] .rec-stick__bar { opacity: 1; translate: none; }
+.rec-stick__bar .ui-btn { margin-inline-start: auto; }
+.rec-stick__bar:has(.ui-btn) { padding-inline-end: var(--s-2); }
+.rec-stick__label { font: var(--type-label-lg); color: var(--c-on-forest-variant); }
+
+/* Una línea del banco */
+.rec-line .ui-row__control { flex: none; display: grid; grid-template-columns: 13rem minmax(7rem, auto) auto; justify-items: stretch; }
+/* El aviso es lo que hay que leer antes de anotar: entero */
+.rec-line .ui-row__meta { display: block; overflow: visible; white-space: normal; }
+.rec-line .ui-row__control > .ui-btn { grid-column: 2; }
+.rec-line .ui-row__control > .ui-menu { grid-column: 3; }
+.rec-cat { grid-column: 1; min-inline-size: 0; }
+/* Se ve que se toca: es lo que más se cambia de una fila */
+.rec-cat .ui-edit__value { inline-size: 100%; min-block-size: 2.5rem; padding-inline: var(--s-4) var(--s-3); border-radius: 1.25rem; --state: var(--state-hover); }
+.rec-cat .ui-edit__text { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rec-cat .ui-edit__pencil { display: none; }
+.rec-cat__open { display: block; min-inline-size: 0; }
+.rec-line[data-selected] .ui-row__control > .ui-btn { background: var(--card); }
+@container (width < 44rem) {
+  .rec-line > .ui-row { flex-wrap: wrap; }
+  .rec-line .ui-row__main { flex-basis: 100%; }
+  .rec-line .ui-row__control { flex: 1 1 100%; grid-template-columns: minmax(0, 1fr) auto auto; padding: 0 var(--s-1) var(--s-2) calc(var(--s-4) + 2.5rem + var(--s-3)); }
+  /* Al elegir, la lista de categorías usa el renglón entero */
+  .rec-line .ui-row__control > * { grid-row: 1; }
+  .rec-line .ui-row__control > .rec-cat:has(.rec-cat__open) { grid-column: 1 / -1; }
+  .rec-line .ui-row__control > .rec-cat:has(.rec-cat__open) ~ * { visibility: hidden; }
+  .rec-line .ui-row__control > .ui-btn { min-inline-size: 5.5rem; padding-inline: var(--s-4); }
+}
+/* Letra muy grande: cada cosa en su renglón */
+@container (width < 18rem) {
+  .rec-line .ui-row__control { grid-template-columns: minmax(0, 1fr) auto; row-gap: var(--s-2); padding-inline-start: var(--s-4); }
+  .rec-line .ui-row__control > .rec-cat { grid-column: 1 / -1; }
+  .rec-line .ui-row__control > .ui-btn { grid-area: 2 / 1; }
+  .rec-line .ui-row__control > .ui-menu { grid-area: 2 / 2; }
+  .rec-stick__label { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
+/* Lo resuelto: una sola pieza por tramos, como las listas, y las filas de dentro a todo el ancho */
+.rec-folds { display: grid; gap: var(--seg-gap); }
+.rec-folds .ui-detail__history { --seg-t: var(--seg-inner); --seg-b: var(--seg-inner); border-radius: var(--seg-t) var(--seg-t) var(--seg-b) var(--seg-b); }
+.rec-folds > :first-child, .rec-folds > :first-child > .ui-detail__history { --seg-t: var(--seg-outer); }
+.rec-folds > :last-child, .rec-folds > :last-child > .ui-detail__history { --seg-b: var(--seg-outer); }
+.rec-folds .ui-detail__historybody { padding: 0; }
+.rec-book[data-picking] .ui-row__main { padding-inline-end: 0; }
+.rec-book .ui-row__control { padding-inline-end: var(--s-1); }
+.rec-solves .ui-row__meta { color: var(--c-primary); }
+
+/* Hojas */
+.rec-form, .rec-leave, .rec-says { display: grid; gap: var(--s-5); align-content: start; }
+.rec-start__go { display: grid; gap: var(--s-2); }
+.rec-leave__own { display: grid; gap: var(--s-3); }
+.rec-which { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--s-1) var(--s-4); margin-block-end: var(--s-4); font: var(--type-body-lg); overflow-wrap: anywhere; }
+.rec-pair__line { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-1) var(--s-4); }
+.rec-pair__name { flex: 1 1 8rem; font: var(--type-title-md); overflow-wrap: anywhere; }
+.rec-pair__name .t-meta { display: block; }
+.rec-pair__foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-2) var(--s-4); min-block-size: 3.5rem; }
+.rec-pair__gap { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s-2); font: var(--type-title-sm); color: var(--c-on-surface-variant); }
+.rec-pair__gap[data-even] { color: var(--c-primary); }
