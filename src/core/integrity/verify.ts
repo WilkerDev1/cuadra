@@ -1,12 +1,14 @@
 // Verificación del libro: vuelve a calcular la cadena y los sellos y los compara con lo guardado. Va por lotes y
 // fuera de una transacción larga, para que la app siga respondiendo; al final, una transacción corta se pone al
 // día con lo que se haya anotado mientras tanto y hace las comprobaciones de conjunto.
+import { attachmentCopy } from '../attachments';
 import type { Clock, SqlDriver, SqlExecutor, SqlValue } from '../ports';
 import { DomainError } from '../errors';
 import { sha256Hex } from '../sha256';
 import {
   COLUMNS,
   selectColumns,
+  type AttachmentRecord,
   type AuditChainRecord,
   type AuditChangeRecord,
   type AuditLogRecord,
@@ -29,6 +31,8 @@ import { chainHash, groupBy, scopeOf, sealOf, type SealedMovement, type SealedTa
 export const MAX_PROBLEMS = 100;
 /** Filas por consulta: unos milisegundos de cálculo entre una respuesta del worker y la siguiente. */
 const BATCH = 1_000;
+/** Para el avance: resumir 4 KB de una foto cuesta más o menos lo que comprobar una fila. */
+const BYTES_PER_STEP = 4_096;
 
 export interface VerifyOptions {
   onProgress?: (p: { done: number; total: number }) => void;
@@ -316,6 +320,49 @@ async function checkFilings(tx: SqlExecutor, workspaceId: Id, problems: ProblemS
 const sameBreakdown = (a: SqlValue | undefined, b: string | null): boolean =>
   JSON.stringify(parse(a as string | null)) === JSON.stringify(parse(b));
 
+/**
+ * Contenido de los adjuntos contra su huella, de uno en uno: nunca hay más de una foto en memoria. Devuelve las
+ * huellas malas. `checked` recuerda las vistas, para que el final solo mire lo que se añadió entretanto.
+ */
+async function checkContents(
+  ex: Pick<SqlExecutor, 'get' | 'all'>,
+  workspaceId: Id,
+  checked: Set<string>,
+  bad: Set<string>,
+  step: (bytes: number) => void,
+): Promise<void> {
+  const files = await ex.all<{ sha256: string }>('SELECT DISTINCT sha256 FROM attachments WHERE workspace_id = ? ORDER BY sha256', [workspaceId]);
+  for (const { sha256 } of files) {
+    if (checked.has(sha256)) continue;
+    const blob = await ex.get<{ bytes: Uint8Array }>('SELECT bytes FROM attachment_blobs WHERE sha256 = ?', [sha256]);
+    if (blob === undefined || sha256Hex(blob.bytes) !== sha256) bad.add(sha256);
+    checked.add(sha256);
+    step(blob?.bytes.length ?? 0);
+  }
+}
+
+/** Fichas de los adjuntos: contra la última copia que lleva el historial del movimiento. */
+async function checkAttachments(tx: SqlExecutor, workspaceId: Id, bad: ReadonlySet<string>, problems: ProblemSink): Promise<number> {
+  const rows = await tx.all<AttachmentRecord>(`SELECT ${selectColumns('attachments')} FROM attachments WHERE workspace_id = ? ORDER BY id`, [workspaceId]);
+  const recorded = await tx.all<{ path: string; copy: string | null }>(
+    `SELECT c.path, c.new_value AS copy FROM audit_log a JOIN audit_chain k ON k.action_id = a.id AND k.scope = a.workspace_id
+       JOIN audit_log_changes c ON c.action_id = a.id
+     WHERE a.workspace_id = ? AND (a.action IN ('attach', 'detach') OR a.message = 'audit.tx.move')
+       AND c.path LIKE 'attachment:%' ORDER BY k.pos`, // pasar un movimiento a otra cuenta se lleva sus fotos
+    [workspaceId],
+  );
+  const copies = new Map(recorded.map((r) => [r.path.slice('attachment:'.length), r.copy]));
+  for (const row of rows) {
+    const copy = parse<Record<string, unknown>>(copies.get(row.id));
+    copies.delete(row.id);
+    if (bad.has(row.sha256) || copy === null || canonicalJson(copy) !== canonicalJson(attachmentCopy(row))) {
+      problems.add({ code: 'attachment_changed', attachmentId: row.id, transactionId: row.transaction_id });
+    }
+  }
+  for (const attachmentId of copies.keys()) problems.add({ code: 'attachment_missing', attachmentId });
+  return rows.length;
+}
+
 /** Códigos que ya no dicen lo que decían, que apuntan a otra cadena o que se borraron (el historial los nombra). */
 async function checkCodes(tx: SqlExecutor, workspaceId: Id, problems: ProblemSink): Promise<void> {
   const rows = await tx.all<VerificationCodeRecord>(
@@ -340,7 +387,7 @@ const FINGERPRINT_TABLES = [
   'invoice_payments', 'statements', 'statement_lines', 'statement_items', 'ledger_accounts', 'ledger_links',
   'journal_entries', 'journal_lines', 'budget_lines', 'goals', 'goal_moves', 'attachments', 'transaction_groups',
   'option_taxes', 'option_fiscal', 'debt_entry_taxes', 'fiscal_profiles', 'vouchers', 'voucher_links', 'fiscal_sequences',
-  'filings', 'ledger_notes',
+  'filings', 'ledger_notes', 'subscriptions', 'card_terms', 'sans', 'san_members', 'san_payments',
 ] as const;
 const COSMETIC = new Set(['color', 'icon', 'sort_order', 'show_in_list', 'updated_at']);
 const PARENT: Partial<Record<(typeof FINGERPRINT_TABLES)[number], string>> = {
@@ -360,13 +407,17 @@ const PARENT: Partial<Record<(typeof FINGERPRINT_TABLES)[number], string>> = {
   debt_entry_taxes: 'tax_id IN (SELECT id FROM taxes WHERE workspace_id = ?)',
   voucher_links: 'voucher_id IN (SELECT id FROM vouchers WHERE workspace_id = ?)',
   ledger_notes: 'ledger_account_id IN (SELECT id FROM ledger_accounts WHERE workspace_id = ?)',
+  subscriptions: 'schedule_id IN (SELECT id FROM schedules WHERE workspace_id = ?)',
+  card_terms: 'account_id IN (SELECT id FROM accounts WHERE workspace_id = ?)',
+  san_members: 'san_id IN (SELECT id FROM sans WHERE workspace_id = ?)',
+  san_payments: 'san_id IN (SELECT id FROM sans WHERE workspace_id = ?)',
 };
 
 /**
  * Huella corta del libro, para comparar dos dispositivos o un respaldo restaurado leyéndola en voz alta. Cubre lo
  * que hay ahora: moneda, cuentas, campos y opciones, todos los movimientos (también anulados) con sus números y
  * valores e impuestos, deudas, fijos, cierres, arqueos y contabilidad (facturas, conciliaciones, asientos, fotos por
- * su huella; perfil fiscal, comprobantes y lo presentado). No cubre lo que es de cada equipo (colores, orden, vistas,
+ * su huella; perfil fiscal, comprobantes y lo presentado), suscripciones, cortes de tarjeta y sanes. No cubre lo que es de cada equipo (colores, orden, vistas,
  * ajustes, contraseña), ni las preguntas del contador (hablan del libro, no lo cambian), ni el historial: imprimir un
  * informe deja una acción, y eso no hace distintos dos libros iguales. Un
  * espacio importado estrena ids, así que su huella no es la del original. Son 40 bits: basta para notar una
@@ -397,17 +448,21 @@ async function attempt(driver: SqlDriver, clock: Clock, workspaceId: Id | null, 
   const problems = new ProblemSink();
   const walk = new ChainWalk(scope, problems);
   const current = new Map<Id, MovementState>();
-  const size = await driver.get<{ ws: number; actions: number; movements: number }>(
+  const checkedFiles = new Set<string>();
+  const badFiles = new Set<string>();
+  let fileWork = 0;
+  const size = await driver.get<{ ws: number; actions: number; movements: number; bytes: number }>(
     `SELECT (SELECT COUNT(*) FROM workspaces WHERE id = :s) AS ws,
             (SELECT COUNT(*) FROM audit_chain WHERE scope = :s) AS actions,
-            (SELECT COUNT(*) FROM transactions WHERE workspace_id = :s) AS movements`,
+            (SELECT COUNT(*) FROM transactions WHERE workspace_id = :s) AS movements,
+            (SELECT COALESCE(SUM(size), 0) FROM (SELECT size FROM attachments WHERE workspace_id = :s GROUP BY sha256)) AS bytes`,
     { s: scope },
   );
   if (workspaceId !== null && Number(size?.ws ?? 0) === 0) throw new DomainError('not_found', { entity: 'workspace', id: workspaceId });
-  const total = Math.max(1, Number(size?.actions ?? 0) + Number(size?.movements ?? 0));
+  const total = Math.max(1, Number(size?.actions ?? 0) + Number(size?.movements ?? 0) + Math.ceil(Number(size?.bytes ?? 0) / BYTES_PER_STEP));
   const advance = () => {
     opts.signal?.throwIfAborted();
-    opts.onProgress?.({ done: Math.min(total, walk.actions + current.size), total });
+    opts.onProgress?.({ done: Math.min(total, walk.actions + current.size + Math.floor(fileWork / BYTES_PER_STEP)), total });
   };
 
   advance();
@@ -422,6 +477,10 @@ async function attempt(driver: SqlDriver, clock: Clock, workspaceId: Id | null, 
       if (ids.length < BATCH) break;
       after = ids.reduce((max, id) => (id > max ? id : max), after);
     }
+    await checkContents(driver, workspaceId, checkedFiles, badFiles, (bytes) => {
+      fileWork += bytes;
+      advance();
+    });
   }
 
   const report = await driver.transaction(async (tx) => {
@@ -437,6 +496,7 @@ async function attempt(driver: SqlDriver, clock: Clock, workspaceId: Id | null, 
       await readSeals(tx, 'SELECT * FROM transactions WHERE workspace_id = ? AND id IN (SELECT value FROM json_each(?))', [scope, JSON.stringify([...changed])], current);
     }
     await checkUnchained(tx, scope, problems);
+    let attachments = 0;
     if (workspaceId !== null) {
       compareMovements(walk.latest, current, problems);
       await checkSeq(tx, workspaceId, problems);
@@ -445,6 +505,8 @@ async function attempt(driver: SqlDriver, clock: Clock, workspaceId: Id | null, 
       await checkJournals(tx, workspaceId, problems);
       await checkFilings(tx, workspaceId, problems);
       await checkCodes(tx, workspaceId, problems);
+      await checkContents(tx, workspaceId, checkedFiles, badFiles, () => undefined);
+      attachments = await checkAttachments(tx, workspaceId, badFiles, problems);
     }
     // La cadena cubre desde que se activó sobre datos previos; si nació con el espacio, desde el principio.
     const since = await tx.get<{ at: string }>(
@@ -457,6 +519,7 @@ async function attempt(driver: SqlDriver, clock: Clock, workspaceId: Id | null, 
       checkedAt: clock.now().toISOString(),
       actions: walk.actions,
       movements: current.size,
+      attachments,
       since: since?.at ?? null,
       head: walk.pos === 0 ? null : { pos: walk.pos, hash: walk.hash },
       fingerprint: workspaceId === null ? '' : await fingerprintOf(tx, workspaceId, current),

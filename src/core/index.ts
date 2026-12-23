@@ -5,6 +5,7 @@ import { createEventBus, type ChangeEvent } from './events';
 import { defaultIdGen } from './ids';
 import type { Clock, IdGen, SqlDriver, SqlDriverInfo } from './ports';
 import { createAccountsService, type AccountsService } from './services/accounts';
+import { createAttachmentsService, type AttachmentsService } from './services/attachments';
 import { createAuditService, createAuditWriter, type AuditService } from './services/audit';
 import { createAuthService, type AuthService } from './services/auth';
 import { createBackupService, type AutoCopySink, type BackupService } from './services/backup';
@@ -27,6 +28,7 @@ import { createSchedulesService, type SchedulesService } from './services/schedu
 import { createSettingsService, type SettingsService } from './services/settings';
 import { createSignalsService, type SignalsService } from './services/signals';
 import { createSplitsService, type SplitsService } from './services/splits';
+import { createSubscriptionsService, type SubscriptionsService } from './services/subscriptions';
 import { createTemplatesService, type TemplatesService } from './services/templates';
 import { createTransactionsService, type TransactionsService } from './services/transactions';
 import { createViewsService, type ViewsService } from './services/views';
@@ -77,6 +79,8 @@ export interface Cuadra {
   readonly demo: DemoService;
   /** Lo que se repite: fijos, agenda y registro de lo que vence. */
   readonly schedules: SchedulesService;
+  /** Fijos de salida que se pagan por estar suscrito. */
+  readonly subscriptions: SubscriptionsService;
   /** Lo que debo y lo que me deben. */
   readonly debts: DebtsService;
   /** Hacia dónde va el saldo, y cuánto está comprometido al mes. */
@@ -85,6 +89,8 @@ export interface Cuadra {
   readonly budgets: BudgetsService;
   /** Apartados: dinero separado dentro de una cuenta sin moverlo. */
   readonly goals: GoalsService;
+  /** Fotos y PDF de los movimientos. */
+  readonly attachments: AttachmentsService;
   /** Verificación del libro: cadena del historial, sellos de los movimientos y códigos impresos. */
   readonly integrity: IntegrityService;
   readonly closings: ClosingsService;
@@ -138,10 +144,12 @@ export function createCuadra(deps: CuadraDeps): Cuadra {
     importCsv: createImportCsvService(core),
     demo: createDemoService(core),
     schedules: createSchedulesService(core),
+    subscriptions: createSubscriptionsService(core),
     debts: createDebtsService(core),
     forecast: createForecastService(core),
     budgets: createBudgetsService(core),
     goals: createGoalsService(core),
+    attachments: createAttachmentsService(core),
     integrity: createIntegrityService(core, reports),
     closings: createClosingsService(core, signals),
     cash: createCashService(core),
@@ -193,6 +201,14 @@ export {
   type RuleOccurrence,
 } from './schedule-rule';
 export * from './quicktext';
+export {
+  attachmentName,
+  MAX_ATTACHMENT_BYTES,
+  MAX_MOVEMENT_ATTACHMENTS,
+  MAX_MOVEMENT_BYTES,
+  sniffMime,
+  type AttachmentMime,
+} from './attachments';
 export { shareOut, splitBalance, type SplitBalance } from './split';
 export { TABLE_NAMES, type ChangeEvent, type TableName } from './events';
 export {
@@ -259,6 +275,7 @@ export {
 } from './services/auth';
 
 export type { AccountsService, OpeningInput } from './services/accounts';
+export type { Attachment, AttachmentsService, AttachmentUsage, NewAttachment } from './services/attachments';
 export type { AuditService } from './services/audit';
 export type { AuthErrorCode, AuthService, AuthStatus } from './services/auth';
 export type {
