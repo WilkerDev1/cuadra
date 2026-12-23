@@ -92,7 +92,11 @@ export default {
   'errors.ledger_account_locked': 'El dinero se mueve con movimientos, no con asientos.',
   'errors.journal_unbalanced': 'El debe y el haber no suman lo mismo.',
   'errors.budget_invalid': 'Revisa el monto y el mes.',
+  'errors.budget_invalid.option': 'Solo las categorías llevan presupuesto, y cada una en su sentido.',
   'errors.goal_exceeds_balance': 'No hay tanto disponible en esa cuenta.',
+  'errors.goal_exceeds_balance.saved': 'En ese apartado no hay tanto.',
+  'errors.goal_exceeds_balance.card': 'En una tarjeta no se puede apartar dinero.',
+  'errors.goal_exceeds_balance.archive': 'Esta cuenta tiene apartados abiertos. Ciérralos o pásalos a otra cuenta.',
   'errors.goal_closed': 'Ese apartado está cerrado.',
   'errors.attachment_too_large': 'El archivo es demasiado grande.',
   'errors.attachment_type': 'Solo se pueden adjuntar imágenes y PDF.',
@@ -123,4 +127,5 @@ export default {
   'errors.warning.debt_overpaid': 'Se abonó más de lo que quedaba por pagar.',
   'errors.warning.account_has_schedules':
     '{count, plural, one {# fijo usa esta cuenta. Elige otra cuenta para que se siga registrando.} other {# fijos usan esta cuenta. Elige otra cuenta para que se sigan registrando.}}',
+  'errors.warning.reserved_over_balance': 'La cuenta queda con menos de lo que tienes apartado en ella.',
 } as const;

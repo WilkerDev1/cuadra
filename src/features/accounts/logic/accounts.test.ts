@@ -18,6 +18,8 @@ function acc(id: string, type: AccountWithBalance['type'], balanceMinor: number,
     lastMovementDate: null,
     isNegative: balanceMinor < 0,
     openingTransactionId: null,
+    reservedMinor: 0,
+    availableMinor: balanceMinor,
   };
 }
 
