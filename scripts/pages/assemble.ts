@@ -41,7 +41,8 @@ const version = digest.digest('hex').slice(0, 12);
 
 const template = readFileSync(join(import.meta.dirname, 'root-sw.js'), 'utf8');
 const rootSw = template.replace("'__VERSION__'", JSON.stringify(version)).replace("['__APP_FILES__']", JSON.stringify(files));
-if (/const (VERSION|APP_FILES) = .*__/.test(rootSw)) throw new Error('No se rellenó scripts/pages/root-sw.js');
+// Los huecos por su nombre: la huella de un archivo también puede llevar «__».
+if (/__(VERSION|APP_FILES)__/.test(rootSw)) throw new Error('No se rellenó scripts/pages/root-sw.js');
 writeFileSync(join(out, 'sw.js'), rootSw);
 
 console.log(`Sitio y app en ${out} · relevo ${version} con ${files.length} archivos`);
