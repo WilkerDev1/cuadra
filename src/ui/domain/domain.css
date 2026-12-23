@@ -74,6 +74,8 @@
   transition: translate var(--dur-count) var(--ease-spatial) calc(var(--i) * 25ms);
   @starting-style { translate: 0 calc(var(--from) * -1lh); }
 }
+/* El separador que trae una cifra más larga llega con ella, no antes */
+.ui-roll-sep { transition: opacity var(--dur-fade) linear calc(var(--i) * 25ms); @starting-style { opacity: 0; } }
 /* Con movimiento reducido no rueda: la cifra nueva se funde y el resaltador ni se entera */
 .ui-amount__figure[data-fresh] > * { animation: ui-fade-in var(--dur-fade) both; }
 

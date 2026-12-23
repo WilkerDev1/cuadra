@@ -483,6 +483,8 @@
 .imp-sums {
   border-collapse: collapse;
   animation: ui-fade-in var(--motion-effects) 130ms both;
+  /* Sin sello que esperar, las sumas llegan a la vez que él */
+  @media (prefers-reduced-motion: reduce) { animation-delay: 0ms; }
 }
 .imp-sums :is(th, td) {
   padding: var(--s-1) 0 var(--s-1) var(--s-5);

@@ -181,7 +181,8 @@ export function ExportCard() {
               <div className="bk-proof__text">
                 <p className="bk-proof__title">{t('moments.backup_verified')}</p>
                 <p className="bk-result">
-                  {t('backup.export.result', { name: result.name, size: formatBytes(result.bytes, getLocale()) })} ·{' '}
+                  {t('backup.export.result', { name: result.name, size: formatBytes(result.bytes, getLocale()) })}
+                  {'\u00a0· '}
                   {result.encrypted ? t('backup.export.encryptedTag') : t('backup.export.plainTag')}
                 </p>
                 {result.first ? <p className="bk-result">{t('backup.export.takeOut')}</p> : null}

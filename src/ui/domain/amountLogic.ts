@@ -183,22 +183,26 @@ export function sanitizePastedAmount(text: string, locale: string, minorDigits: 
 
 const DIGIT = /\d/;
 
+/** De dónde sale lo que antes no estaba: del hueco, no de un cero que nadie tenía. */
+export const ROLL_FROM_BLANK = -1;
+
 /** Las cifras que ruedan: su sitio, contado desde la derecha, y el dígito del que salen. */
 export type Roll = ReadonlyMap<number, number>;
 
 /**
  * Qué ruedan de una cifra a la siguiente: solo los dígitos que cambian, comparando las unidades con las unidades. Lo
  * que ya rodaba (`running`) sigue rodando aunque vuelva a su valor de antes: se corrige en marcha, no da un salto.
+ * Una cifra más larga entra desde el hueco, y con ella su separador.
  */
 export function rollBetween(before: string, after: string, running: Roll | null = null): Roll {
   const roll = new Map<number, number>();
   for (let place = 1; place <= after.length; place += 1) {
     const now = after.at(-place) ?? '';
-    if (!DIGIT.test(now)) continue;
     const old = before.at(-place) ?? '';
+    if (!DIGIT.test(now) && old !== '' && running?.has(place) !== true) continue;
     const going = running?.get(place);
     if (going !== undefined) roll.set(place, going);
-    else if (old !== now) roll.set(place, DIGIT.test(old) ? Number(old) : 0);
+    else if (old !== now) roll.set(place, DIGIT.test(old) ? Number(old) : ROLL_FROM_BLANK);
   }
   return roll;
 }
