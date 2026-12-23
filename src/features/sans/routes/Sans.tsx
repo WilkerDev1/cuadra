@@ -1,4 +1,3 @@
-import { Plus } from 'lucide-react';
 import { useCurrency, useWorkspaceId } from '../../../app/data/hooks';
 import { queryDefs } from '../../../app/data/queryDefs';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
@@ -25,11 +24,7 @@ export function Component() {
   const header = (
     <PageHeader
       title={t('sans.title')}
-      actions={
-        <Button variant="secondary" icon={Plus} onClick={() => go(`${base}/nuevo`)}>
-          {t('sans.add')}
-        </Button>
-      }
+      create={{ label: t('sans.add'), onSelect: () => go(`${base}/nuevo`) }}
     />
   );
   if (q.isError) return <>{header}<Banner tone="error" action={<Button onClick={() => void q.refetch()}>{t('sans.retry')}</Button>}>{t('sans.error')}</Banner></>;

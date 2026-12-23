@@ -3,7 +3,7 @@
 import './styles.css';
 
 // Utilidades
-export { cx, cssColor, tintOf, supports, closeTopLayer, prefersReducedMotion, useLongPress } from './lib';
+export { cx, cssColor, tintOf, supports, closeTopLayer, prefersReducedMotion, useLongPress, useScrollingDown } from './lib';
 export { canVibrate, haptic, setHapticEngine } from './haptics';
 export type { HapticKind } from './haptics';
 export { holdStill, isSkippedTransition, morphFrom, morphTo, setNavDirection, startMorph, withTransition } from './motion';
@@ -19,6 +19,8 @@ export type { FabProps, FabHandle, FabMenuItem, ToolbarProps } from './primitive
 // Estructura
 export { ActionsInBar, PageActionsSlot, PageHeader, Stack, Card, Banner, EmptyState, Skeleton } from './primitives/Layout';
 export type { PageHeaderProps, StackProps, CardProps, BannerProps, EmptyStateProps, SkeletonProps } from './primitives/Layout';
+export { PageCreateButton } from './primitives/PageCreate';
+export type { PageCreate } from './primitives/PageCreate';
 export { List, ListItem, ListGroup, ListRow, LedgerList, LedgerDay } from './primitives/List';
 export type { ListProps, ListItemProps, ListGroupProps, RowAction } from './primitives/List';
 export { RowMark } from './primitives/RowMark';
