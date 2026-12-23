@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">Cuadra</string>
+    <string name="main_activity_title">Cuadra</string>
+    <string name="share_label">Anotar en Cuadra</string>
+</resources>

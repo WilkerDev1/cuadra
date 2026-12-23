@@ -1,0 +1,5 @@
+<resources>
+    <style name="Theme.cuadra" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="android:windowBackground">@color/fondo</item>
+    </style>
+</resources>

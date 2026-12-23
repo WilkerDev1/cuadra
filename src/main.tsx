@@ -2,6 +2,7 @@ import './ui/styles.css';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { boot, type BootState } from './app/boot';
+import { startNative } from './app/native';
 import { registerServiceWorker } from './app/pwa';
 import { BootView } from './app/shell/BootView';
 import { preloadApp } from './app/shell/loadApp';
@@ -23,6 +24,7 @@ function render(state: BootState): void {
 // El service worker se registra pase lo que pase con la base: si una versión publicada no logra abrirla (error,
 // otra pestaña), el aviso de versión nueva debe poder llegar igualmente para salir de la versión rota.
 void registerServiceWorker();
+void startNative();
 
 // boot() vive fuera de React: el candado entre pestañas no debe pedirse dos veces (StrictMode).
 void boot({
