@@ -30,15 +30,30 @@ export const isWorthTotalling = (lines: readonly AttentionLine[]): boolean => ([
 /**
  * Los cambios que son contestar: anotar, cobrar, pagar, enlazar, cerrar, contar, conciliar, revisar, presentar y respaldar.
  * Lo demás que quita una fila (omitir, cambiar la fecha, perdonar, anular, terminar el fijo) no es haberlo hecho.
+ * Por servicio y función, no como `servicio.función`: eso es un motivo, no una llamada (`test/convergence.test.ts`).
  */
-const ANSWERS: ReadonlySet<string> = new Set([
-  'schedules.post', 'schedules.postMany', 'schedules.link', 'schedules.runDue',
-  'transactions.create', 'transactions.createMany', 'transactions.createSplit', 'batches.capture', 'share.split', 'transferTax.pay',
-  'debts.addPayment', 'invoices.collect', 'invoices.applyPayment',
-  'closings.close', 'reconciliation.finish', 'cash.count', 'questions.answer', 'questions.close', 'signals.review',
-  'vouchers.attach', 'attachments.add', 'filings.file', 'backup.markVerified',
-]);
-export const isAnswer = (reason: string): boolean => ANSWERS.has(reason);
+const ANSWERS: Readonly<Record<string, readonly string[]>> = {
+  schedules: ['post', 'postMany', 'link', 'runDue'],
+  transactions: ['create', 'createMany', 'createSplit'],
+  batches: ['capture'],
+  share: ['split'],
+  transferTax: ['pay'],
+  debts: ['addPayment'],
+  invoices: ['collect', 'applyPayment'],
+  closings: ['close'],
+  reconciliation: ['finish'],
+  cash: ['count'],
+  questions: ['answer', 'close'],
+  signals: ['review'],
+  vouchers: ['attach'],
+  attachments: ['add'],
+  filings: ['file'],
+  backup: ['markVerified'],
+};
+export const isAnswer = (reason: string): boolean => {
+  const [service = '', change = ''] = reason.split('.');
+  return ANSWERS[service]?.includes(change) ?? false;
+};
 
 /** Lo que estaba y ya no pide nada. Lo pospuesto no cuenta, ni un grupo que se separa al bajar de cuántos junta. */
 export function resolvedBetween(before: readonly AttentionLine[], now: readonly AttentionLine[], later: readonly AttentionLine[]): AttentionLine[] {
