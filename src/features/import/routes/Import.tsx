@@ -244,6 +244,7 @@ function Bring({ accounts, fields, currency }: { accounts: readonly AccountWithB
       result: out.value,
       inMinor: totals.inMinor,
       outMinor: totals.outMinor,
+      leftOut: rows.filter((r) => r.status !== 'empty' && !include.has(r.index)).length + (source?.kind === 'table' ? source.unlisted : 0),
       expected: out.value.rows.flatMap(({ index, transactionId }) => {
         const match = matches.get(index);
         return match === undefined ? [] : [{ transactionId, match }];

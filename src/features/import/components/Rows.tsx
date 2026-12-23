@@ -62,7 +62,8 @@ export function Rows({ rows, include, fields, accounts, currency, accountId, onO
       return 'label' in v2 ? [t('import.row.new', { label: v2.label })] : v2.value.type === 'list' ? [optionLabel(f, v2.value.optionId)] : [];
     });
     const doubt = r.issues[0];
-    const why = listFields.map((f) => r.filled?.values[f.id]).find((x) => x !== undefined && x.source !== 'said')?.why;
+    // De dónde sale lo propuesto se ve al abrir la fila; aquí, solo lo que pide una mirada.
+    const why = listFields.map((f) => r.filled?.values[f.id]?.why).find((w) => w === 'expected' || w === 'alike');
     return [
       // Se dice con palabras: el color solo no basta.
       ...out,

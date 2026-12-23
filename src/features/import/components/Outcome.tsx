@@ -15,6 +15,8 @@ export interface Brought {
   result: ImportResult;
   inMinor: number;
   outMinor: number;
+  /** Lo que la revisión dijo que no entraba, también totales y líneas ilegibles. */
+  leftOut: number;
   /** Pagos de lo que ya se esperaba: un fijo o una deuda. Se enlazan si se acepta. */
   expected: ReadonlyArray<{ transactionId: Id; match: ExpectedMatch }>;
 }
@@ -83,7 +85,7 @@ export function Outcome({ brought, onAgain }: { brought: Brought; onAgain: () =>
           <h2 className="t-headline" tabIndex={-1} ref={(el) => el?.focus({ preventScroll: true })}>
             {title}
           </h2>
-          {matches ? <p className="t-meta">{t('import.done.matches')}</p> : result.skipped > 0 ? <p className="t-meta">{t('import.done.skipped', { n: result.skipped })}</p> : null}
+          {matches ? <p className="t-meta">{t('import.done.matches')}</p> : brought.leftOut > 0 ? <p className="t-meta">{t('import.done.skipped', { n: brought.leftOut })}</p> : null}
         </div>
       </div>
       <InOut inMinor={brought.inMinor} outMinor={brought.outMinor} currency={currency} />
