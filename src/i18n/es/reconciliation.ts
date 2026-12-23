@@ -58,7 +58,6 @@ export default {
   'reconciliation.do.today': 'Anotar con fecha de hoy',
   'reconciliation.do.leave': 'Dejar fuera',
   'reconciliation.do.release': 'Soltar la pareja',
-  'reconciliation.do.unmark': 'Quitar la marca',
   'reconciliation.do.bringBack': 'Devolver a la lista',
 
   'reconciliation.say.match': 'Ya está anotado: {name}, {date}',
@@ -67,7 +66,6 @@ export default {
   'reconciliation.say.changed': 'En el libro ahora es {amount}: {name}',
   'reconciliation.say.closed': 'Ese día está cerrado: se anota el {date}',
   'reconciliation.say.with': 'con {name}',
-  'reconciliation.category': 'Categoría',
   'reconciliation.category.add': 'Categoría',
 
   'reconciliation.leave.title': '¿Por qué queda fuera?',
@@ -89,7 +87,6 @@ export default {
   'reconciliation.toast.broughtBack': 'De vuelta en la lista',
   'reconciliation.toast.released': 'Pareja suelta',
   'reconciliation.toast.marked': '{count, plural, one {# marcado} other {# marcados}}',
-  'reconciliation.toast.unmarked': 'Sin marca',
   'reconciliation.toast.updated': 'Corregido',
   'reconciliation.toast.reopened': 'Conciliación abierta otra vez',
   'reconciliation.toast.finished': 'Conciliación terminada',

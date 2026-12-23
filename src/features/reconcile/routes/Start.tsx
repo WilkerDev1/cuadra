@@ -14,7 +14,7 @@ import { useToday } from '../../../app/state/day';
 import type { AccountWithBalance } from '../../../core';
 import { useT } from '../../../i18n';
 import { Banner, Button, SheetSave, Skeleton } from '../../../ui';
-import { BankSays, type Says } from '../components/BankSays';
+import { BankSays, focusBalance, type Says } from '../components/BankSays';
 import { typedBalance } from '../logic/desk';
 import '../reconcile.css';
 
@@ -26,7 +26,8 @@ export function Component() {
   const open = useCuadraQuery(queryDefs.openStatement(ws, accountId));
   const account = accounts.data?.find((a) => a.id === accountId);
   if (accounts.data !== undefined && account === undefined) return <Banner tone="info">{t('reconciliation.start.missing')}</Banner>;
-  if (account === undefined || open.data === undefined) return <Skeleton rows={4} />;
+  // Lo guardado puede ser la que se acaba de descartar o terminar: antes de llevar a una, se espera a saberlo.
+  if (account === undefined || open.data === undefined || (open.data !== null && open.isFetching)) return <Skeleton rows={4} />;
   if (open.data !== null) return <Navigate to={`/e/${ws}/conciliaciones/${open.data.statement.id}`} replace />;
   if (account.archivedAt !== null) return <Banner tone="info">{t('reconciliation.paused.account')}</Banner>;
   return <Start account={account} />;
@@ -44,12 +45,9 @@ function Start({ account }: { account: AccountWithBalance }) {
   const [asked, setAsked] = useState(false);
   const start = useCuadraMutation((c, input: { closingMinor: number; throughDate: string }) => c.reconciliation.start({ accountId: account.id, ...input }), { errorToast: false });
   useEffect(() => setDirty(false), [setDirty]);
-  const submit = () => {
+  const submit = (form: HTMLFormElement) => {
     setAsked(true);
-    if (says.closing === null) {
-      document.getElementById('rec-closing')?.focus();
-      return;
-    }
+    if (says.closing === null) return focusBalance(form);
     if (says.date === '') return;
     start.mutate({ closingMinor: typedBalance(says.closing, card), throughDate: says.date }, { onSuccess: ({ value }) => go(`/e/${ws}/conciliaciones/${value.statement.id}`, { replace: true }) });
   };
@@ -58,7 +56,7 @@ function Start({ account }: { account: AccountWithBalance }) {
       className="rec-form"
       onSubmit={(e) => {
         e.preventDefault();
-        submit();
+        submit(e.currentTarget);
       }}
     >
       <BankSays card={card} says={says} onChange={setSays} today={today} min={last} asked={asked} error={start.error === null ? null : errorMessage(start.error, t)} />
