@@ -573,7 +573,7 @@ export function createBooksService(deps: CoreDeps, reports: Pick<ReportsService,
     async issueCode(workspaceId, { trialBalance: { from: start, to, rows } }, title) {
       const from = start ?? FIRST_DAY;
       const recipe = reports.preset('summary', { from, to });
-      const { totals, statement } = await reports.build(workspaceId, recipe);
+      const { totals, whole: statement } = await reports.build(workspaceId, recipe);
       return issueVerificationCode(deps, { workspaceId, kind: 'report', title, content: { recipe, totals, statement, books: { from, to, accounts: trialFigures(rows) } } });
     },
 

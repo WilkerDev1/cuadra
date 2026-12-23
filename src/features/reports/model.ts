@@ -212,7 +212,7 @@ interface RunningRow {
  */
 export function withRunningBalances<R extends RunningRow>(
   rows: readonly R[],
-  lines: ReadonlyArray<{ account: { id: string }; periodOpeningMinor: number; closingMinor: number }>,
+  lines: ReadonlyArray<{ account: { id: string }; periodOpeningMinor: number; closingMinor: number; scheduledMinor?: number }>,
 ): R[] | null {
   if (rows.length === 0 || rows.some((r) => r.runningMinor !== null)) return null;
   const balance = new Map(lines.map((l) => [l.account.id, l.periodOpeningMinor]));
@@ -226,8 +226,9 @@ export function withRunningBalances<R extends RunningRow>(
   }
   const seen = new Set(rows.map((r) => r.accountId));
   for (const l of lines) {
+    // Los movimientos traen también lo programado, que el saldo final no cuenta.
     const end = seen.has(l.account.id) ? balance.get(l.account.id) : l.periodOpeningMinor;
-    if (end !== l.closingMinor) return null;
+    if (end !== l.closingMinor + (l.scheduledMinor ?? 0)) return null;
   }
   return out;
 }

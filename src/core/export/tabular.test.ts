@@ -137,7 +137,7 @@ describe('export/tabular', () => {
   it('el total de los movimientos va al pie, solo para Excel, y no cuenta los anulados', () => {
     const active = [row({ amountMinor: 1000 }), row({ amountMinor: 300, direction: 'out', kind: 'expense' })];
     const plain = transactionsToSheet(active, [], { accounts: ACCOUNTS, currency: DOP, columns: ['date', 'description', 'in', 'out'] });
-    expect(plain.footer).toEqual([null, 'Total', 1000, 300]);
+    expect(plain.footer).toEqual([[null, 'Total', 1000, 300]]);
     expect(plain.formulas).toEqual([
       { row: 2, column: 2, formula: 'SUBTOTAL(109,C2:C3)' },
       { row: 2, column: 3, formula: 'SUBTOTAL(109,D2:D3)' },
@@ -145,11 +145,45 @@ describe('export/tabular', () => {
     expect(sheetToRows(plain)).toHaveLength(3);
     const voided = row({ amountMinor: 500, status: 'voided', voidReason: 'Error' });
     const mixed = transactionsToSheet([...active, voided], [], { accounts: ACCOUNTS, currency: DOP, columns: ['description', 'in', 'status'] });
-    expect(mixed.footer).toEqual(['Total', 1000, null]);
+    expect(mixed.footer).toEqual([['Total', 1000, null]]);
     expect(mixed.formulas).toEqual([{ row: 3, column: 1, formula: 'SUMIFS(B2:B4,C2:C4,"Activo")' }]);
     // Sin la columna del estado no hay forma de separarlos: mejor sin total que con uno que miente.
     expect(transactionsToSheet([...active, voided], [], { accounts: ACCOUNTS, currency: DOP, columns: ['in'] }).footer).toBeUndefined();
     expect(transactionsToSheet([voided], [], { accounts: ACCOUNTS, currency: DOP }).footer).toBeUndefined();
+  });
+
+  const LEDGER = [
+    row({ kind: 'opening', amountMinor: 100_000 }),
+    row({ amountMinor: 10_000 }),
+    row({ kind: 'transfer', direction: 'out', amountMinor: 5_000 }),
+    row({ kind: 'expense', direction: 'out', amountMinor: 700 }),
+    row({ kind: 'expense', direction: 'out', amountMinor: 300, date: '2026-07-20' }),
+  ];
+
+  it('el pie separa lo que entró y salió de las transferencias, los saldos iniciales y lo programado', () => {
+    const sheet = transactionsToSheet(LEDGER, [], { accounts: ACCOUNTS, currency: DOP, columns: ['kind', 'in', 'out', 'status'], today: '2026-06-15' });
+    expect(sheet.rows.map((r) => r[3])).toEqual(['Activo', 'Activo', 'Activo', 'Activo', 'Programado']);
+    expect(sheet.footer).toEqual([
+      ['Total', 10_000, 700, null],
+      ['Total transferencias', 0, 5_000, null],
+      ['Total saldos iniciales', 100_000, 0, null],
+      ['Total programado', 0, 300, null],
+    ]);
+    const money = (column: string, ...by: string[]) => `SUMIFS(${column}2:${column}6,${by.join(',')})`;
+    const active = 'D2:D6,"Activo"';
+    expect(sheet.formulas?.map((f) => [f.row, f.formula])).toEqual([
+      [5, money('B', 'A2:A6,"Entrada"', active)], [5, money('C', 'A2:A6,"Salida"', active)],
+      [6, money('B', 'A2:A6,"Transferencia"', active)], [6, money('C', 'A2:A6,"Transferencia"', active)],
+      [7, money('B', 'A2:A6,"Saldo inicial"', active)], [7, money('C', 'A2:A6,"Saldo inicial"', active)],
+      [8, money('B', 'D2:D6,"Programado"')], [8, money('C', 'D2:D6,"Programado"')],
+    ]);
+  });
+
+  it.each([
+    ['sin la columna Tipo, las transferencias no se pueden separar', ['in', 'out', 'status']],
+    ['sin la columna Estado, lo programado no se puede separar', ['kind', 'in', 'out']],
+  ])('%s: sin pie', (_why, columns) => {
+    expect(transactionsToSheet(LEDGER, [], { accounts: ACCOUNTS, currency: DOP, columns, today: '2026-06-15' }).footer).toBeUndefined();
   });
 
   it('summaryToSheet aplana el split y cierra con el total', () => {

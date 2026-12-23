@@ -618,7 +618,7 @@ export const queryTotals = async (exec: SqlExecutor, workspaceId: Id, filter: Tx
   (await queryMoney(exec, workspaceId, filter, clock)).totals;
 
 /** El mismo filtro sin lo fechado después de hoy, si su periodo incluye hoy. */
-function untilToday(filter: TxFilter, clock: Clock): TxFilter {
+export function untilToday(filter: TxFilter, clock: Clock): TxFilter {
   const { from, to } = resolvePeriod(filter.period, clock);
   const end = cashEnd({ from, to }, clock.today());
   return { ...filter, period: { ...(from === null ? {} : { from }), ...(end === null ? {} : { to: end }) } };

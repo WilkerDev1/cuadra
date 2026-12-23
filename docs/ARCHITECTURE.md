@@ -1217,10 +1217,11 @@ export interface StatementLine {
 export interface ReportDocument {
   meta: { workspaceName: string; ownerName: string; logoDataUrl: string | null; currency: Currency;
           period: { from: IsoDate | null; to: IsoDate | null; label: string };
-          generatedAt: Timestamp; form: 'summary' | 'detailed' | 'custom';
+          generatedAt: Timestamp; today: IsoDate; form: 'summary' | 'detailed' | 'custom';
           filtered: boolean; filterDescription: string[]; warnings: Warning[]; includeVoided: boolean };
-  statement: StatementLine;
-  byAccount: Array<{ account: Account } & StatementLine>;
+  statement: StatementLine;               // cortado hoy (I-1), igual que byAccount, byField y transfers
+  whole: StatementLine;                   // el periodo entero: es lo que guarda el código de verificación
+  byAccount: Array<{ account: Account; scheduledMinor: Minor } & StatementLine>;
   byField: Array<{ field: Field; groups: SummaryGroup[] }>;
   transfers: Array<{ date: IsoDate; fromAccountId: Id; toAccountId: Id; amountMinor: Minor; description: string }>;
   movements: TransactionRow[] | null;     // detallado
@@ -1236,8 +1237,10 @@ export interface ReportsService {
 // src/core/export/tabular.ts — sin DOM; la feature reports lo pasa a papaparse / write-excel-file
 export interface Sheet { name: string; columns: Array<{ header: string; type: 'text' | 'date' | 'money' | 'integer'; width?: number }>;
   rows: Array<Array<string | number | null>> /* dinero en unidad menor; el escritor aplica formato */ }
-export function reportToSheets(doc: ReportDocument, t: (key: string, p?: object) => string): Sheet[];
-export function transactionsToSheet(rows: TransactionRow[], fields: Field[], ctx: { accounts: Account[]; currency: Currency }, t: Translate): Sheet;
+// `first`: una hoja que va delante en el mismo libro; ninguna otra repite su nombre.
+export function reportToSheets(doc: ReportDocument, t?: (key: string, p?: object) => string, first?: Sheet): Sheet[];
+// `today`: lo fechado después sale como «Programado» y con su renglón al pie.
+export function transactionsToSheet(rows: TransactionRow[], fields: Field[], ctx: { accounts: Account[]; currency: Currency; today?: IsoDate }, t?: Translate): Sheet;
 
 // ── Vistas guardadas ───────────────────────────────────────────────────
 export interface SavedView<K extends ViewRecipe['kind'] = ViewRecipe['kind']> {
@@ -1578,7 +1581,7 @@ export type BackupTable = 'workspaces' | 'accounts' | 'batches' | 'fields' | 'fi
 
 **Traer datos (0.2).** `features/import` es una sola pantalla. `source.ts` reconoce el archivo por su contenido y da una tabla o un texto; `importCsv.preview` propone; `core/importing/review.ts` guarda las decisiones de la persona como una lista y las repite sobre cada lectura, así que cambiar de hoja, de columna o de cuenta no pierde lo contestado. `DOUBTS` es el orden en que se pregunta, y una respuesta vale para las filas iguales (`equalRows`). Se importa con un solo `commit`, así que «Deshacer» es `batches.void`, que también devuelve las deudas a su saldo. Si se marcó un fijo como pagado, antes va `schedules.undo`: anular el movimiento no vuelve a pedir la fecha.
 
-**Hojas con fórmulas (0.2).** `Sheet.rows` lleva siempre el valor; `formulas` dice qué celdas son fórmula en Excel y `footer` es una fila de totales que el CSV no escribe. `sheetsToXlsxBlob` guarda la fórmula con su resultado al lado, porque la vista previa de un teléfono no calcula. `ExportSource.sheets(formato)`: para CSV se da una sola tabla cuando la pantalla es una lista.
+**Hojas con fórmulas (0.2).** `Sheet.rows` lleva siempre el valor; `formulas` dice qué celdas son fórmula en Excel y `footer` son filas de totales que el CSV no escribe. En Movimientos, «Total» es solo entradas y salidas; transferencias, saldos iniciales y lo programado van en renglones propios. `sheetsToXlsxBlob` guarda la fórmula con su resultado al lado, porque la vista previa de un teléfono no calcula. `ExportSource.sheets(formato)`: para CSV se da una sola tabla cuando la pantalla es una lista.
 
 **CSV y Excel.** `sheetToRows` protege también las cabeceras con `csvSafeText`, igual que el CSV modelo. `parseCsvText` aplica `csvUnsafeText`, la inversa exacta, a todas las celdas, así que exportar e importar devuelve el texto tal cual. `tableFromRows` y los exportadores de informes ya no usan `Math.max(...)` ni `push(...)` con miles de argumentos: con 130 000 filas leen en unos 170 ms.
 

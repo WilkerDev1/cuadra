@@ -81,7 +81,7 @@ export function sheetsToExcel(sheets: readonly Sheet[]): ExcelSheet[] {
     const header: Array<ExcelCell | null> = sheet.columns.map((c) => ({ value: c.header, type: String, fontWeight: 'bold', align: c.type === 'money' ? 'right' : 'left' }));
     const cells = (row: readonly SheetCell[]) => row.map((cell, i) => toExcelCell(cell, sheet.columns[i] as SheetColumn, digits));
     const data = sheet.rows.map(cells);
-    if (sheet.footer !== undefined) data.push(cells(sheet.footer).map((cell) => (cell === null ? null : { ...cell, fontWeight: 'bold' })));
+    for (const line of sheet.footer ?? []) data.push(cells(line).map((cell) => (cell === null ? null : { ...cell, fontWeight: 'bold' })));
     for (const { row, column, formula } of sheet.formulas ?? []) {
       const line = data[row];
       const cell = line?.[column];
@@ -108,7 +108,7 @@ function withResults(sheets: readonly Sheet[]) {
     let i = 0;
     return xml.replaceAll('</f>', () => {
       const { row, column } = formulas[i++] as { row: number; column: number };
-      const value = (sheet.rows[row] ?? sheet.footer)?.[column];
+      const value = (sheet.rows[row] ?? sheet.footer?.[row - sheet.rows.length])?.[column];
       const type = sheet.columns[column]?.type;
       if (typeof value !== 'number') return '</f>';
       return `</f><v>${type === 'money' ? Money.toDecimalString(value, sheet.currency?.minorDigits ?? 2) : value}</v>`;

@@ -46,6 +46,7 @@ import {
   selectRows,
   signedSql,
   singleAccountOf,
+  untilToday,
   withoutPeriod,
   withStatus,
   type WsContext,
@@ -64,16 +65,21 @@ export interface ReportDocument {
     currency: Currency;
     period: { from: IsoDate | null; to: IsoDate | null; label: string };
     generatedAt: Timestamp;
+    today: IsoDate;
     form: 'summary' | 'detailed' | 'custom';
     filtered: boolean;
     filterDescription: string[];
     warnings: Warning[];
     includeVoided: boolean;
   };
+  /** Como en la app, cortado hoy si el periodo sigue más allá; igual que `byAccount`, `byField` y `transfers`. */
   statement: StatementLine;
-  /** Totales del periodo con el filtro de la receta (los que cubre el código de verificación). */
+  /** El estado del periodo entero, con lo ya fechado a futuro. Este y `totals` son lo que cubre el código: no dependen del día. */
+  whole: StatementLine;
+  /** Totales del periodo con el filtro de la receta. */
   totals: Totals;
-  byAccount: Array<{ account: Account } & StatementLine>;
+  /** `scheduledMinor`: lo que se moverá después de hoy, fuera de `closingMinor`. */
+  byAccount: Array<{ account: Account; scheduledMinor: Minor } & StatementLine>;
   byField: Array<{ field: Field; groups: SummaryGroup[] }>;
   transfers: Array<{ date: IsoDate; fromAccountId: Id; toAccountId: Id; amountMinor: Minor; description: string }>;
   movements: TransactionRow[] | null; // detallado
@@ -269,26 +275,34 @@ export function createReportsService(deps: CoreDeps): ReportsService {
       const { recipe, warnings } = validateRecipe(shaped, ctx.fields);
       const filter = checkFilter(recipe.filter);
       const range = resolvePeriod(filter.period, clock);
+      // Los saldos se cortan hoy, como en la app.
+      const soFar = untilToday(filter, clock);
+      const cut = resolvePeriod(soFar.period, clock);
       const sections = new Set(recipe.sections);
       const accountFilter = (filter.accountIds ?? []).filter((id) => ctx.accounts.some((a) => a.id === id));
 
       // Estado por cuenta y total.
-      const lines = await statementByAccount(tx, workspaceId, filter, range);
+      const all = await statementByAccount(tx, workspaceId, filter, range);
+      const lines = cut.to === range.to ? new Map(all) : await statementByAccount(tx, workspaceId, filter, cut);
       const nonZero = (l: StatementLine | undefined) =>
         l !== undefined && Object.values(l).some((v) => v !== 0);
       // Con filtro de cuentas, solo esas (aunque ninguna sea de este espacio); si no, las no archivadas y las
       // archivadas que tengan algo en el informe.
       const byAccountFilter = (filter.accountIds?.length ?? 0) > 0;
       // La de un san no es de la persona: de ella solo cuenta lo que se perdió al cerrarlo.
-      if (!byAccountFilter) for (const { id, heldFor } of ctx.accounts) if (heldFor !== undefined) lines.set(id, { ...emptyStatement(), ...heldFlow(lines.get(id) ?? emptyStatement()) });
+      if (!byAccountFilter) {
+        for (const map of [all, lines]) for (const { id, heldFor } of ctx.accounts) if (heldFor !== undefined) map.set(id, { ...emptyStatement(), ...heldFlow(map.get(id) ?? emptyStatement()) });
+      }
       const shown = ctx.accounts.filter((a) =>
-        byAccountFilter ? accountFilter.includes(a.id) : (a.archivedAt === null && a.heldFor === undefined) || nonZero(lines.get(a.id)),
+        byAccountFilter ? accountFilter.includes(a.id) : (a.archivedAt === null && a.heldFor === undefined) || nonZero(all.get(a.id)),
       );
-      const byAccount = shown.map((account) => ({ account, ...(lines.get(account.id) ?? emptyStatement()) }));
+      const byAccount = shown.map((account) => {
+        const line = lines.get(account.id) ?? emptyStatement();
+        return { account, ...line, scheduledMinor: minorOf((all.get(account.id)?.closingMinor ?? 0) - line.closingMinor) };
+      });
       // El total suma TODAS las líneas, también las de cuentas que no se muestran (no puede haberlas con
       // valores: una cuenta sin mostrar tiene la línea en cero).
-      let statement = emptyStatement();
-      for (const line of lines.values()) statement = addStatement(statement, line);
+      const sum = (map: Map<Id, StatementLine>) => [...map.values()].reduce(addStatement, emptyStatement());
 
       // Reparto por campos (solo entradas/salidas activas del periodo).
       const byField: ReportDocument['byField'] = [];
@@ -299,11 +313,11 @@ export function createReportsService(deps: CoreDeps): ReportsService {
           const field = ctx.fields.find((f) => f.id === fieldId);
           if (field === undefined) continue;
           const first = buildDimension({ by: 'field', fieldId }, dimCtx, 'g1');
-          byField.push({ field, groups: await queryGroups(tx, { workspaceId, filter, clock, first }) });
+          byField.push({ field, groups: await queryGroups(tx, { workspaceId, filter: soFar, clock, first }) });
         }
       }
 
-      const transfers = sections.has('transfers') ? await transfersOf(tx, workspaceId, filter, clock) : [];
+      const transfers = sections.has('transfers') ? await transfersOf(tx, workspaceId, soFar, clock) : [];
 
       // Movimientos (detallado) y anulados aparte: en orden cronológico; saldo corrido si es una cuenta.
       const single = singleAccountOf(filter);
@@ -325,6 +339,7 @@ export function createReportsService(deps: CoreDeps): ReportsService {
           currency: ws.currency,
           period: range,
           generatedAt: clock.now().toISOString(),
+          today: clock.today(),
           form: recipe.form,
           filtered: isFiltered(filter),
           filterDescription: describeFilter(filter, {
@@ -336,7 +351,8 @@ export function createReportsService(deps: CoreDeps): ReportsService {
           warnings,
           includeVoided: recipe.includeVoided,
         },
-        statement,
+        statement: sum(lines),
+        whole: sum(all),
         totals: await queryTotals(tx, workspaceId, withStatus(filter, 'active'), clock),
         byAccount,
         byField,
@@ -373,7 +389,7 @@ export function createReportsService(deps: CoreDeps): ReportsService {
     // El periodo impreso, con sus fechas: «este mes» daría otra cosa el mes que viene.
     const period: DateRange = from === null && to === null ? { preset: 'all' } : { ...(from === null ? {} : { from }), ...(to === null ? {} : { to }) };
     const recipe: ReportRecipe = { ...doc.recipe, filter: { ...doc.recipe.filter, period } };
-    return issueVerificationCode(deps, { workspaceId, kind: 'report', title, content: { recipe, totals: doc.totals, statement: doc.statement } });
+    return issueVerificationCode(deps, { workspaceId, kind: 'report', title, content: { recipe, totals: doc.totals, statement: doc.whole } });
   }
 
   return { build, preset, issueCode };

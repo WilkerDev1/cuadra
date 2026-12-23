@@ -159,18 +159,19 @@ const Amount = ({ minor, currency, kind, rule, voided }: { minor: number; curren
 
 // ── Estado por cuenta ───────────────────────────────────────────────────────────────────
 
-type StatementRow = { id: string; name: string; line: StatementLine; total: boolean };
+type StatementRow = { id: string; name: string; line: StatementLine & { scheduledMinor: number }; total: boolean };
 
 function StatementTable({ doc, currency, t }: { doc: ReportDocument; currency: Currency; t: T }) {
   const rows: StatementRow[] = doc.byAccount
     .filter((a) => !isZeroLine(a) || a.account.archivedAt === null)
     .map((a) => ({ id: a.account.id, name: a.account.name, line: a, total: false }));
-  const s = doc.statement;
+  const s = { ...doc.statement, scheduledMinor: doc.whole.closingMinor - doc.statement.closingMinor };
+  const withScheduled = s.scheduledMinor !== 0 || doc.byAccount.some((a) => a.scheduledMinor !== 0);
   const withTransfers = doc.byAccount.some((a) => a.transfersInMinor !== 0 || a.transfersOutMinor !== 0);
   // «Saldo inicial» junta lo anterior al periodo y los saldos iniciales fechados dentro (línea propia en el núcleo).
   const opening = (l: StatementLine) => l.periodOpeningMinor + l.openingsInPeriodMinor;
   const net = (l: StatementLine) => l.transfersInMinor - l.transfersOutMinor;
-  const col = (key: string, header: string, pick: (l: StatementLine) => number, kind?: 'income' | 'expense'): TableColumn<StatementRow> => ({
+  const col = (key: string, header: string, pick: (l: StatementRow['line']) => number, kind?: 'income' | 'expense'): TableColumn<StatementRow> => ({
     key,
     header,
     align: 'end',
@@ -185,6 +186,7 @@ function StatementTable({ doc, currency, t }: { doc: ReportDocument; currency: C
     col('out', t('doc.col.out'), (l) => l.outMinor, 'expense'),
     ...(withTransfers ? [col('xfer', t('doc.col.transfers'), net)] : []),
     col('closing', t('doc.col.closing'), (l) => l.closingMinor),
+    ...(withScheduled ? [col('scheduled', t('doc.col.scheduled'), (l) => l.scheduledMinor)] : []),
   ];
   return (
     <Section title={t('doc.statement')}>

@@ -127,12 +127,12 @@ function ExportFiltered({ filter, name }: { filter: TxFilter; name: string }) {
   const source: ExportSource = {
     name: `${t('ledger.title')} ${name} ${today}`,
     sheets: async (format) => {
-      const movements = transactionsToSheet(await fetchAll(filter), fields, { accounts, currency });
+      const movements = transactionsToSheet(await fetchAll(filter), fields, { accounts, currency, today });
       if (format === 'csv') return [movements];
       // El libro del contador: los movimientos y, del mismo filtro, el resumen y las cuentas del informe.
       const { reports } = cuadra;
       const doc = await reports.build(ws, { ...reports.preset('summary', filter.period ?? { preset: 'all' }), filter });
-      return [movements, ...reportToSheets(doc)];
+      return reportToSheets(doc, undefined, movements);
     },
   };
   return <ExportButton source={source} className="lg-export" />;
