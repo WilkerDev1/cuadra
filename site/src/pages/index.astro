@@ -1,38 +1,19 @@
 ---
 import { Picture } from 'astro:assets';
-import panel from '../../../docs/screens/demo-panel-escritorio-claro.png';
 import inicio from '../../../docs/screens/demo-inicio-movil.png';
 import Base from '../layouts/Base.astro';
-import { APP, path, REPO } from '../lib/site';
+import Hero from '../hero/Hero.astro';
+import { path, REPO } from '../lib/site';
 ---
 
 <Base
   title="Cuadra"
-  description="Anota lo que entra y lo que sale de tu negocio y mira cuánto hay en cada cuenta. Gratis, sin registro y sin conexión."
+  description="La libreta de tu dinero: anota, mira cuánto hay y comprueba que cuadra. Gratis, sin registro y funciona sin internet."
   at=""
-  handoff
+  home
 >
-  <section class="home-hero">
-    <h1>Tu libro de caja, al día y sin enredos.</h1>
-    <p>Anota lo que entra y lo que sale, y mira cuánto hay en cada cuenta. Gratis, sin registro y también sin conexión.</p>
-    <p class="actions">
-      <a class="button" href={APP}>Abrir Cuadra</a>
-      <a href={path('descargar/')}>Instalar en el teléfono o el computador</a>
-    </p>
-    <figure class="home-shot">
-      <Picture
-        src={panel}
-        formats={['avif', 'webp']}
-        widths={[480, 960, 1440]}
-        sizes="(min-width: 75rem) 75rem, 100vw"
-        alt="Panel de un colmado de ejemplo: saldo total, entradas y salidas del periodo y gráficas."
-        loading="eager"
-        fetchpriority="high"
-      />
-      <figcaption class="meta">Datos de ejemplo.</figcaption>
-    </figure>
-  </section>
-
+  <Hero />
+  <div class="home-rest">
   <section aria-labelledby="hace">
     <h2 id="hace">Qué puedes hacer</h2>
     <ul class="home-list">
@@ -82,4 +63,5 @@ import { APP, path, REPO } from '../lib/site';
     <p>Es software libre con licencia MIT. Puedes leer el código, proponer cambios o avisar de un fallo.</p>
     <p class="actions"><a href={REPO}>Ver Cuadra en GitHub</a></p>
   </section>
+  </div>
 </Base>

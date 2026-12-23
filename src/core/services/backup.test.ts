@@ -18,7 +18,7 @@ import {
   type BackupFile,
   type BackupService,
 } from './backup';
-import { upgradeBackup, type BackupUpgrader } from './backup-upgrades';
+import { dropColumn, upgradeBackup, type BackupUpgrader } from './backup-upgrades';
 import { createAuthService } from './auth';
 
 let h: TestCuadra | undefined;
@@ -224,8 +224,27 @@ async function seedBooks(tx: SqlExecutor, s: Seed): Promise<{ photo: Uint8Array;
   const sha256 = [...digest].map((b) => b.toString(16).padStart(2, '0')).join('');
   await add('attachment_blobs', { sha256, bytes: photo });
   await add('attachments', { id: 'foto', ...w, transaction_id: power, sha256, name: 'recibo.webp', mime: 'image/webp', size: 700, created_at: T0 });
-  await add('transaction_groups', { transaction_id: power, group_id: 'compra', created_at: T0 });
+  // Las dos ventas del mismo día: las partes de una división comparten cuenta, fecha y sentido.
+  const sale2 = (await tx.get<{ id: string }>("SELECT id FROM transactions WHERE description = 'Venta' ORDER BY seq DESC LIMIT 1"))!.id;
   await add('transaction_groups', { transaction_id: sale, group_id: 'compra', created_at: T0 });
+  await add('transaction_groups', { transaction_id: sale2, group_id: 'compra', created_at: T0 });
+  await add('ledger_links', { ...w, source: 'option_out', source_id: s.oElectricidad, from_date: '2026-06-01', ledger_account_id: 'equipo' });
+  await add('ledger_notes', { ledger_account_id: 'equipo', period: '2026-05', text: 'Nevera del local', ...at });
+  await add('option_taxes', { option_id: s.oElectricidad, direction: 'out', tax_id: 'itbis' });
+  await add('option_fiscal', { option_id: s.oElectricidad, purchase_type: 2, updated_at: T0 });
+  await add('debt_entry_taxes', { debt_entry_id: 'cargo', tax_id: 'itbis', base_minor: 1000, amount_minor: 180 });
+  await add('fiscal_profiles', { ...w, person: 'natural', regime: 'ordinary', tax_id_kind: 'rnc', tax_id: '101000000', ...at });
+  await add('invoices', { id: 'nota', kind: 'credit_note', related_invoice_id: 'factura', ...paper });
+  const voucher = { ...w, doc_date: '2026-05-06', report_month: '2026-05', contact_option_id: 'ana', ...at };
+  await add('vouchers', { id: 'propio', side: 'issued', number: 'B0100000001', source: 'invoice', ...voucher });
+  await add('vouchers', { id: 'ajeno', side: 'received', number: 'E310000000001', services_minor: 3856, purchase_type: 2, ...voucher });
+  await add('voucher_links', { id: 'v1', voucher_id: 'propio', invoice_id: 'factura', created_at: T0 });
+  await add('voucher_links', { id: 'v2', voucher_id: 'ajeno', transaction_id: power, created_at: T0 });
+  await add('voucher_links', { id: 'v3', voucher_id: 'ajeno', debt_entry_id: 'cargo', created_at: T0 });
+  await add('fiscal_sequences', { ...w, prefix: 'B01', from_number: 1, to_number: 50, next_number: 2, ...at });
+  await add('filings', { id: 'envio', ...w, obligation: '606', period: '2026-05', status: 'filed', filed_at: '2026-06-10', content_hash: 'abc', created_at: T0 });
+  await add('questions', { id: 'duda', ...w, text: '¿De qué fue esto?', asked_at: T0 });
+  await add('question_items', { question_id: 'duda', transaction_id: power });
   return { photo, sha256 };
 }
 
@@ -262,7 +281,7 @@ const PK: Record<string, string> = {
   statement_lines: 'id',
   statement_items: 'transaction_id',
   ledger_accounts: 'id',
-  ledger_links: 'workspace_id, source, source_id',
+  ledger_links: 'workspace_id, source, source_id, from_date',
   journal_entries: 'id',
   journal_lines: 'entry_id, ord',
   budget_lines: 'id',
@@ -271,6 +290,17 @@ const PK: Record<string, string> = {
   attachment_blobs: 'sha256',
   attachments: 'id',
   transaction_groups: 'transaction_id',
+  option_taxes: 'option_id, direction, tax_id',
+  option_fiscal: 'option_id',
+  debt_entry_taxes: 'debt_entry_id, tax_id',
+  fiscal_profiles: 'workspace_id, from_date',
+  vouchers: 'id',
+  voucher_links: 'id',
+  fiscal_sequences: 'workspace_id, prefix, from_number',
+  filings: 'id',
+  questions: 'id',
+  question_items: 'question_id, transaction_id',
+  ledger_notes: 'ledger_account_id, period',
 };
 
 /** Todas las filas respaldables (sin claves sys.* ni la acción backup_restore que añade la restauración). */
@@ -721,7 +751,8 @@ describe('backup', () => {
 const BOOK_TABLES = [
   'contacts', 'taxes', 'transaction_taxes', 'invoices', 'invoice_lines', 'invoice_payments', 'statements', 'statement_lines',
   'statement_items', 'ledger_accounts', 'ledger_links', 'journal_entries', 'journal_lines', 'budget_lines', 'goals', 'goal_moves',
-  'attachments', 'transaction_groups',
+  'attachments', 'transaction_groups', 'option_taxes', 'option_fiscal', 'debt_entry_taxes', 'fiscal_profiles', 'vouchers',
+  'voucher_links', 'fiscal_sequences', 'filings', 'questions', 'question_items', 'ledger_notes',
 ] as const;
 
 describe('backup de la contabilidad', () => {
@@ -755,9 +786,50 @@ describe('backup de la contabilidad', () => {
     expect(await h!.driver.get('SELECT count(*) AS n FROM attachment_blobs')).toEqual({ n: 1 });
     // Ningún id del original sobrevive en el espacio importado, ni siquiera en los enlaces sin clave foránea.
     const text = JSON.stringify(BOOK_TABLES.map((t) => after.tables[t]));
-    for (const id of [s.wsA, s.cash, s.oElectricidad, 'factura', 'cotiza', 'cargo', 'abono', 'estado', 'linea', 'gasto', 'compra', 'nevera']) {
+    for (const id of [s.wsA, s.cash, s.oElectricidad, 'factura', 'cotiza', 'cargo', 'abono', 'estado', 'linea', 'gasto', 'compra', 'nevera', 'itbis', 'propio', 'ajeno', 'v1', 'envio', 'duda']) {
       expect(text, id).not.toContain(`"${id}"`);
     }
+  });
+
+  it('un respaldo de esquema 4 se restaura: los enlaces contables valen desde siempre y lo nuevo llega vacío', async () => {
+    const { backup } = await withBooks();
+    const out = await backup.export({ scope: 'all' });
+    // El mismo libro como lo habría escrito la versión anterior: sin las tablas ni las columnas de la 005.
+    const old = await rewrite(out.text, (f) => {
+      const links = f.tables.ledger_links;
+      links.rows = links.rows.filter((r) => r[links.columns.indexOf('from_date')] === '1000-01-01');
+      const invoices = f.tables.invoices;
+      invoices.rows = invoices.rows.filter((r) => r[invoices.columns.indexOf('kind')] !== 'credit_note');
+      dropColumn(f, 'ledger_links', 'from_date');
+      dropColumn(f, 'taxes', 'valid_from');
+      dropColumn(f, 'taxes', 'valid_to');
+      dropColumn(f, 'invoices', 'related_invoice_id');
+      const known = backupTablesOf(4);
+      for (const table of BACKUP_TABLES) {
+        if (known.includes(table)) f.counts[table] = f.tables[table].rows.length;
+        else {
+          delete (f.tables as Partial<BackupFile['tables']>)[table];
+          delete (f.counts as Partial<BackupFile['counts']>)[table];
+        }
+      }
+      f.schemaVersion = 4;
+    });
+    expect(await backup.inspect(old)).toMatchObject({ ok: true, needsUpgrade: true, schemaVersion: 4 });
+    await backup.restoreAll(old, { confirm: true });
+    expect(await h!.driver.all('SELECT DISTINCT from_date FROM ledger_links')).toEqual([{ from_date: '1000-01-01' }]);
+    expect(await h!.driver.get('SELECT count(*) AS n FROM ledger_links')).toEqual({ n: 2 });
+    expect(await h!.driver.get('SELECT valid_from, valid_to FROM taxes')).toEqual({ valid_from: null, valid_to: null });
+    expect(await h!.driver.get('SELECT count(*) AS n FROM transaction_groups')).toEqual({ n: 2 });
+    expect(await h!.driver.get('SELECT count(*) AS n FROM vouchers')).toEqual({ n: 0 });
+    expect(await h!.driver.all('PRAGMA foreign_key_check')).toEqual([]);
+  });
+
+  it('borrar el espacio se lleva todas sus filas, también las que se enlazan entre sí', async () => {
+    const { s } = await withBooks();
+    await h!.cuadra.workspaces.purge(s.wsA, 'Colmado La Esquina');
+    const left = await h!.driver.transaction((tx) => dump(tx));
+    for (const table of BOOK_TABLES) expect(left[table], table).toEqual([]);
+    expect(await h!.driver.all('PRAGMA foreign_key_check')).toEqual([]);
   });
 
   it('una foto alterada en el archivo no entra aunque el checksum cuadre', async () => {

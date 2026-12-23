@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { selectFeatures } from './collect';
+import { DESTINATIONS } from './destinations';
 import {
   pickActiveNav,
   findNavByGoKey,
@@ -13,7 +14,7 @@ import {
   selectSettingsSections,
   splitBottomBar,
 } from './select';
-import type { FeatureModule, NavEntry, QuickAction } from './types';
+import type { DestinationId, FeatureModule, NavEntry, QuickAction } from './types';
 
 const icon = (() => null) as unknown as NavEntry['icon'];
 const nav = (id: string, order: number, destination: NavEntry['destination'] = 'movements', extra: Partial<NavEntry> = {}): NavEntry => ({
@@ -84,11 +85,22 @@ describe('registro de features', () => {
   });
 
   describe('barra inferior', () => {
+    const bar = (ids: DestinationId[], preferred?: DestinationId[]) => {
+      const { tabs, overflow } = splitBottomBar(ids.map((id) => ({ id })), preferred);
+      return [tabs.map((d) => d.id), overflow.map((d) => d.id)];
+    };
+    const all = DESTINATIONS.map((d) => d.id);
     it('hasta cinco destinos caben todos', () => {
-      expect(splitBottomBar([1, 2, 3, 4, 5])).toEqual({ tabs: [1, 2, 3, 4, 5], overflow: [] });
+      expect(bar(['home', 'movements', 'accounts', 'control', 'settings'])).toEqual([['home', 'movements', 'accounts', 'control', 'settings'], []]);
     });
-    it('con más de cinco, los cuatro primeros y el resto a «Más»', () => {
-      expect(splitBottomBar([1, 2, 3, 4, 5, 6, 7])).toEqual({ tabs: [1, 2, 3, 4], overflow: [5, 6, 7] });
+    it('con más de cinco van los de la plantilla, en el orden del riel, y el resto a «Más»', () => {
+      expect(bar(all)).toEqual([['home', 'movements', 'upcoming', 'analysis'], ['accounts', 'people', 'control', 'settings']]);
+      expect(bar(all, ['people', 'home', 'movements', 'upcoming'])).toEqual([['home', 'movements', 'upcoming', 'people'], ['accounts', 'analysis', 'control', 'settings']]);
+    });
+    it('el sitio de un destino sin pantallas lo toma el siguiente, nunca Ajustes', () => {
+      const some = all.filter((id) => id !== 'upcoming' && id !== 'people');
+      expect(bar(some)).toEqual([['home', 'movements', 'accounts', 'analysis'], ['control', 'settings']]);
+      expect(bar(some, ['home', 'movements', 'upcoming', 'people'])[0]).toEqual(['home', 'movements', 'accounts', 'analysis']);
     });
   });
 

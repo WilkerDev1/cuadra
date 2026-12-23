@@ -25,6 +25,7 @@ import { editDistance, normalizeSearch } from '../text';
 import type { Direction, FieldValue, FieldValues, Id, IsoDate, Minor, TxKind, Warning } from '../types';
 import type { CoreDeps } from '../uow';
 import type { TransferDraft, TxDraft } from './transactions';
+import { reservedSql } from './available';
 
 /** Aviso far_date: fecha a más de estos días de hoy (prueba 84). */
 export const FAR_DATE_DAYS = 90;
@@ -347,6 +348,23 @@ const placeholders = (n: number) => Array.from({ length: n }, () => '?').join(',
  * Avisos de varios guardados en orden (captura en tabla: el saldo corre fila a fila). Tolera borradores a
  * medio escribir: lo que no es válido simplemente no avisa. Como mucho tres consultas.
  */
+/** Saldo de unas cuentas (todo lo activo) y lo apartado en ellas, en una sentencia. */
+export async function balancesOf(tx: SqlExecutor, accountIds: readonly Id[]): Promise<Array<{ accountId: Id; balanceMinor: Minor; reservedMinor: Minor }>> {
+  const rows = await tx.all<{ id: string; b: number; r: number }>(
+    `SELECT a.id, COALESCE((SELECT SUM(CASE t.direction WHEN 'in' THEN t.amount_minor ELSE -t.amount_minor END)
+         FROM transactions t WHERE t.account_id = a.id AND t.status = 'active'), 0) AS b, ${reservedSql('a.id')} AS r
+     FROM accounts a WHERE a.id IN (${placeholders(accountIds.length)})`,
+    accountIds,
+  );
+  return rows.map((r) => ({ accountId: r.id, balanceMinor: Number(r.b), reservedMinor: Number(r.r) }));
+}
+
+/** Lo que se avisa de una cuenta que acaba de bajar: en negativo o, si no, por debajo de lo apartado. */
+export function lowBalance(accountId: Id, balanceAfterMinor: Minor, reservedMinor: Minor): Warning[] {
+  if (balanceAfterMinor < 0) return [{ code: 'negative_balance', accountId, balanceAfterMinor }];
+  return balanceAfterMinor < reservedMinor ? [{ code: 'reserved_over_balance', accountId, availableMinor: balanceAfterMinor - reservedMinor }] : [];
+}
+
 export async function computeWarnings(tx: SqlExecutor, items: readonly WarnItem[], opts: WarnOptions): Promise<Warning[][]> {
   const basic = opts.basic ?? true;
   const duplicates = opts.duplicates ?? true;
@@ -360,14 +378,12 @@ export async function computeWarnings(tx: SqlExecutor, items: readonly WarnItem[
 
   // Saldos actuales (todo lo activo, de cualquier fecha: I-1).
   const balances = new Map<Id, Minor>();
+  const reserved = new Map<Id, Minor>();
   if (negative) {
-    const rows = await tx.all<{ account_id: string; b: number }>(
-      `SELECT account_id, SUM(CASE direction WHEN 'in' THEN amount_minor ELSE -amount_minor END) AS b
-       FROM transactions WHERE status = 'active' AND account_id IN (${placeholders(accountIds.length)})
-       GROUP BY account_id`,
-      accountIds,
-    );
-    for (const r of rows) balances.set(r.account_id, Number(r.b));
+    for (const r of await balancesOf(tx, accountIds)) {
+      balances.set(r.accountId, r.balanceMinor);
+      reserved.set(r.accountId, r.reservedMinor);
+    }
   }
 
   // Saldos iniciales activos (los del propio lote mandan sobre los guardados).
@@ -458,7 +474,7 @@ export async function computeWarnings(tx: SqlExecutor, items: readonly WarnItem[
       for (const [accountId, d] of delta) {
         const after = Money.add(running.get(accountId) ?? 0, d);
         running.set(accountId, after);
-        if (d < 0 && after < 0) push({ code: 'negative_balance', accountId, balanceAfterMinor: after });
+        if (d < 0) for (const w of lowBalance(accountId, after, reserved.get(accountId) ?? 0)) push(w);
       }
     }
   });

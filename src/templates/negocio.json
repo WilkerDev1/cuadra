@@ -7,6 +7,7 @@
   "description": "Colmado, tienda, salón o taller: caja, banco y tarjeta, con categorías de ventas y gastos, método de pago, clientes y proveedores, comprobante fiscal y conciliación.",
   "color": "tint-1",
   "currency": { "code": "DOP", "minorDigits": 2, "symbol": "RD$" },
+  "navBar": ["home", "movements", "upcoming", "people"],
   "accounts": [
     { "key": "caja", "name": "Caja", "type": "cash", "icon": "Wallet" },
     { "key": "banco", "name": "Banco", "type": "bank", "icon": "Landmark" },

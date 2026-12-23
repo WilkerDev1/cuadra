@@ -351,11 +351,23 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    const INIT_SQL: &str = include_str!("../../src/data/migrations/001_init.sql");
+    /// Las migraciones de la web, en orden y desde su carpeta: las nuevas también pasan por esta conexión endurecida.
+    fn migrate(conn: &Connection) {
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../src/data/migrations");
+        let mut files: Vec<_> = std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()).collect();
+        files.retain(|p| p.extension().is_some_and(|x| x == "sql"));
+        files.sort();
+        assert!(files.len() >= 2, "no se encontraron las migraciones en {dir}");
+        for file in files {
+            exec(conn, "BEGIN IMMEDIATE").unwrap();
+            exec(conn, &std::fs::read_to_string(&file).unwrap()).unwrap_or_else(|e| panic!("{}: {}", file.display(), e.message));
+            exec(conn, "COMMIT").unwrap();
+        }
+    }
 
     fn migrated() -> Connection {
         let conn = open_memory().expect("open");
-        exec(&conn, INIT_SQL).expect("001_init.sql");
+        migrate(&conn);
         conn
     }
 
@@ -508,7 +520,7 @@ mod tests {
         let path = dir.join(format!("src-{}.sqlite3", std::process::id()));
         let _ = std::fs::remove_file(&path);
         let conn = open_connection(&path).unwrap();
-        exec(&conn, INIT_SQL).unwrap();
+        migrate(&conn);
         run(&conn, "CREATE TABLE extra (v)", &Value::Null).unwrap();
         let bytes = export(&conn, &dir).unwrap();
         assert!(bytes.starts_with(b"SQLite format 3\0"));

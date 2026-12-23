@@ -8,7 +8,7 @@ import {
   type InfiniteData,
   type UseQueryResult,
 } from '@tanstack/react-query';
-import { useCallback } from 'react';
+import { useCallback, useEffect } from 'react';
 import { useParams } from 'react-router';
 import {
   Money,
@@ -27,6 +27,7 @@ import type { DashboardOptions, DomainError, Page, Totals, TransactionRow, TxFil
 import { getLocale } from '../../i18n/format';
 import { useCuadra } from './CuadraProvider';
 import { queryDefs, TX_TABLES } from './queryDefs';
+import { DEFAULT_PROFILE, type SpaceProfile } from './spaceProfile';
 import { useCuadraQuery } from './useCuadraQuery';
 import { useUiStore, type UiState } from '../state/uiStore';
 
@@ -68,6 +69,27 @@ export function useWorkspace(id?: Id): Q<Workspace> {
   const wsId = id ?? routeId;
   const d = queryDefs.workspace(wsId ?? '');
   return useCuadraQuery({ ...d, enabled: wsId !== undefined });
+}
+
+/**
+ * El perfil del espacio (barra del móvil). Mientras se lee vale el de la última vez que se abrió (`rememberProfile`): el
+ * marco se pinta al momento y no cambia de sitio las cosas. La primera vez, el de siempre.
+ */
+export function useSpaceProfile(id?: Id): SpaceProfile {
+  const routeId = useOptionalWorkspaceId();
+  const wsId = id ?? routeId;
+  const known = useUiStore((s) => (wsId === undefined ? undefined : s.profiles[wsId]));
+  const { data } = useCuadraQuery({ ...queryDefs.spaceProfile(wsId ?? ''), enabled: wsId !== undefined });
+  return data ?? known ?? DEFAULT_PROFILE;
+}
+
+/** Guarda el perfil leído para la próxima vez. Lo llama el marco, una vez por espacio. */
+export function useRememberProfile(wsId: Id): void {
+  const remember = useUiStore((s) => s.rememberProfile);
+  const { data } = useCuadraQuery(queryDefs.spaceProfile(wsId));
+  useEffect(() => {
+    if (data !== undefined) remember(wsId, data);
+  }, [wsId, data, remember]);
 }
 
 // ── Cuentas, saldos y campos ────────────────────────────────────────────────────────────
