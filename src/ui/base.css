@@ -104,6 +104,7 @@ dialog::backdrop { overflow: hidden; overscroll-behavior: contain; }
 ::view-transition-old(root) { animation: ui-fade-out var(--motion-effects-fast) both; }
 ::view-transition-new(root) { animation: ui-fade-in var(--motion-effects) both; }
 /* contenedor → detalle: la fila crece hasta ser la hoja, sin estirar su contenido */
+::view-transition-group(cuadra-morph) { z-index: 1; overflow: clip; border-radius: var(--shape-xl); background: var(--c-surface-container-low); }
 ::view-transition-old(cuadra-morph), ::view-transition-new(cuadra-morph) { block-size: 100%; inline-size: 100%; object-fit: none; object-position: top left; overflow: clip; }
 ::view-transition-old(cuadra-morph) { animation: ui-fade-out var(--motion-effects-fast) both; }
 ::view-transition-new(cuadra-morph) { animation: ui-fade-in var(--motion-effects-slow) both; }

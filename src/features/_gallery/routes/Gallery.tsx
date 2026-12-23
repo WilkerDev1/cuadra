@@ -8,8 +8,8 @@ import {
   AccountChip, AmountKeypad, AmountText, Banner, Bars, Button, ButtonGroup, Card, Checkbox, Chip, Combobox, DateField,
   Dialog, DoubleRule, EmptyState, Fab, Field, FieldInput, FilterChips, HeroAmount, IconButton, InOut, InfoTip, Input,
   KIND_TONE, KindBadge, Ladder, Line, List, ListGroup, ListItem, LoadingIndicator, Menu, MovementRow, PageHeader,
-  PeriodPicker, Progress, Radio, Select, Sheet, Skeleton, Sparkline, SplitButton, Stamp, Switch, Table, Textarea,
-  ToastProvider, Toolbar, Total, useToast, type ButtonSize, type ButtonVariant,
+  PeriodPicker, Progress, Radio, Select, Sheet, Skeleton, SpaceMark, Sparkline, SplitButton, Stamp, Switch, Table, Textarea,
+  ToastProvider, Toolbar, Total, useToast, Wordmark, type ButtonSize, type ButtonVariant,
 } from '../../../ui';
 import { BARS, FIELDS, FLOWS, LINE, ROWS, SPARK, TODAY } from './sample';
 import '../gallery.css';
@@ -292,6 +292,12 @@ function Marks() {
       <Row>
         <Stamp key={k} animate size="4rem" />
         <Stamp variant="anulado" />
+        <span style={{ font: 'var(--type-headline-lg)' }}>
+          <Wordmark key={k} stamp />
+        </span>
+        {['Colmado', 'Mis finanzas', 'Iglesia'].map((name, i) => (
+          <SpaceMark key={name} id={name} name={name} color={`tint-${i * 2 + 1}`} />
+        ))}
         <span className="gal-rule">
           <DoubleRule animate animateKey={k} />
         </span>

@@ -1,5 +1,5 @@
 // Lógica pura de cifras para la UI: expresión del teclado propio, partes de un monto formateado
-// (DESIGN.md §5) y saneado de pegado. Nunca usa flotantes: todo pasa por strings y BigInt.
+// y saneado de pegado. Nunca usa flotantes: todo pasa por strings y BigInt.
 import type { Currency, Minor, TxKind } from '../../core/types';
 
 export const MINUS = '−';
@@ -230,7 +230,7 @@ function currencyFormatter(locale: string, currency: Currency): Intl.NumberForma
   return f;
 }
 
-/** Descompone un monto en partes según las reglas de cifras de DESIGN.md §5. */
+/** Descompone un monto en partes según las reglas de cifras. */
 export function amountParts(minor: Minor, opts: AmountPartsOptions): AmountParts {
   if (!Number.isSafeInteger(minor)) throw new RangeError('amountParts espera un entero en unidad menor');
   const notation = opts.notation ?? 'sign';

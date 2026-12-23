@@ -1,4 +1,4 @@
-// Atajos de teclado del shell (DESIGN §8.3). Lógica pura: recibe un evento aplanado y devuelve qué hacer.
+// Atajos de teclado del shell (DESIGN §5). Lógica pura: recibe un evento aplanado y devuelve qué hacer.
 // Las teclas de una letra solo actúan fuera de campos de texto y sin diálogos modales abiertos;
 // Ctrl/⌘+K funciona siempre. `j`/`k`/`Enter`/`d`/`a` (filas) los atiende cada pantalla, no el shell.
 import { findNavByGoKey, findQuickActionByShortcut } from '../registry/select';

@@ -313,7 +313,7 @@
 
 /* ==========================================================================
    OBSOLETOS. Nombres de la versión 0.1 para las pantallas que aún no migran.
-   No se usan en código nuevo ni en src/ui, src/app/shell. Equivalencias: DESIGN.md §2.8.
+   No se usan en código nuevo ni en src/ui, src/app/shell. Equivalencias: DESIGN.md §2.6.
    ========================================================================== */
 :root {
   --bg: var(--page);  --surface: var(--card);

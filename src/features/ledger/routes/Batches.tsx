@@ -2,10 +2,11 @@
 // de control, filtro «Descuadrados» (el mismo conjunto que avisa Inicio) y paginación con «Ver más».
 // `?ver=descuadrados` abre la página ya filtrada.
 import { useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router';
+import { useSearchParams } from 'react-router';
 import { Layers } from 'lucide-react';
 import type { Batch } from '../../../core';
 import { useDashboard, useTotals, useWorkspaceId } from '../../../app/data/hooks';
+import { useGo } from '../../../app/registry/navigation';
 import { useT } from '../../../i18n';
 import { AmountText, Banner, Button, EmptyState, LedgerList, ListRow, Segmented, Skeleton } from '../../../ui';
 import { localDay, shortDate } from '../components/format';
@@ -84,7 +85,7 @@ export function Component() {
 function BatchRow({ batch }: { batch: Batch }) {
   const t = useT();
   const ws = useWorkspaceId();
-  const navigate = useNavigate();
+  const go = useGo();
   const currency = useCurrency();
   // Misma consulta (y misma clave de caché) que el cuadre de BatchDetail.
   const totals = useTotals({ batchId: batch.id, period: { preset: 'all' } });
@@ -134,7 +135,7 @@ function BatchRow({ batch }: { batch: Batch }) {
         voided={voided}
         {...(amount === undefined ? {} : { trailing: amount })}
         {...(status === null ? {} : { trailingMeta: status })}
-        onOpen={() => void navigate(`/e/${ws}/lotes/${batch.id}`)}
+        onOpen={() => go(`/e/${ws}/lotes/${batch.id}`)}
       />
     </div>
   );

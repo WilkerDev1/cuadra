@@ -36,7 +36,7 @@ export const supports = {
   viewTransition: () => hasWindow && 'startViewTransition' in document,
 };
 
-/** Respuesta táctil si existe (DESIGN.md §13). */
+/** Respuesta táctil si existe. */
 export function vibrate(pattern: number | number[]): void {
   try {
     const activated = (navigator as Navigator & { userActivation?: { hasBeenActive: boolean } }).userActivation?.hasBeenActive ?? true;

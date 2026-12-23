@@ -32,6 +32,11 @@ export function morphFrom(el: Element | null | undefined): void {
 /** La navegación que empieza lleva transición de vista: solo así el detalle puede tomar el relevo (lo llama `useGo`). */
 export function startMorph(): void {
   moving = source !== null;
+  if (!moving) return;
+  // Mientras dura, el marco no se anima aparte: la página entera es el fondo sobre el que crece la fila.
+  const { dataset } = document.documentElement;
+  dataset['morph'] = '';
+  window.setTimeout(() => delete dataset['morph'], 1000);
 }
 
 /**

@@ -1,4 +1,4 @@
-// Ranura del inspector (DESIGN §8.1/§8.3). A partir de 1280 px el detalle va en un panel fijo de 380 px a la derecha
+// Ranura del inspector (DESIGN §5). A partir de 1280 px el detalle va en un panel fijo de 380 px a la derecha
 // (no modal); en anchos menores, el mismo contenido sale como hoja (inferior en móvil, lateral desde 600 px).
 //
 // Las rutas con `presentation: 'sheet'` ya van aquí sin hacer nada (las envuelve el shell). Una feature que quiera

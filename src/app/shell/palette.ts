@@ -1,4 +1,4 @@
-// Paleta de comandos (Ctrl/⌘+K, DESIGN §8.3). Lógica pura: construye las entradas a partir del registro y de los
+// Paleta de comandos (Ctrl/⌘+K, DESIGN §5). Lógica pura: construye las entradas a partir del registro y de los
 // espacios, y las filtra sin tildes ni mayúsculas. El componente solo pinta y ejecuta `run`.
 import type { LucideIcon } from 'lucide-react';
 import type { Currency, Id, Minor, WorkspaceSummary } from '../../core';

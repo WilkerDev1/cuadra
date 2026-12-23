@@ -24,6 +24,9 @@
 .shell-main--root { padding: 0; gap: 0; }
 .shell-main--root > .shell-banners { padding: var(--s-4) var(--gutter) 0; }
 
+/* Una fila que se convierte en su detalle: el marco se queda quieto detrás */
+:root[data-morph] :is(.shell-main, .topbar, .navbar, .rail, .anotar--float) { view-transition-name: none; }
+
 .skip-link {
   position: absolute; z-index: var(--z-fab); inset: calc(-1 * var(--s-16)) auto auto var(--s-2);
   display: inline-flex; align-items: center; min-block-size: var(--touch); padding: 0 var(--s-5);

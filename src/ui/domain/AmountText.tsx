@@ -107,7 +107,7 @@ export function AmountText({
     if (!highlight) return;
     highlightCount += 1;
     if (import.meta.env.DEV && highlightCount > 1) {
-      console.warn('[ui] Más de un AmountText con highlight en pantalla: el resaltador va una sola vez (DESIGN §2).');
+      console.warn('[ui] Más de un AmountText con highlight en pantalla: el resaltador va una sola vez (DESIGN §9).');
     }
     return () => {
       highlightCount -= 1;

@@ -1,10 +1,11 @@
 // P-04 Cuentas (DESIGN §10.4). Móvil: grupos por tipo con subtotal y total general. Escritorio: tabla con orden
 // manual arrastrando el asa; con teclado, ↑/↓ sobre el asa o Subir/Bajar en el menú de la fila.
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { Link } from 'react-router';
 import { Archive, ArchiveRestore, ArrowDown, ArrowUp, ChevronRight, GripVertical, Pencil, Plus, Scale } from 'lucide-react';
 import type { AccountWithBalance, Currency, Id } from '../../../core';
 import { useAccounts, useDashboard, useSummary, useWorkspace, useWorkspaceId } from '../../../app/data/hooks';
+import { useGo } from '../../../app/registry/navigation';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
 import { atLeast, useBreakpoint } from '../../../app/state/breakpoint';
 import { useT } from '../../../i18n';
@@ -203,7 +204,7 @@ interface ViewProps {
 
 function AccountsList({ accounts, currency, trends, actionsFor, onNew }: ViewProps & { onNew: () => void }) {
   const t = useT();
-  const navigate = useNavigate();
+  const go = useGo();
   const ws = useWorkspaceId();
   const groups = groupByType(accounts);
   return (
@@ -243,7 +244,7 @@ function AccountsList({ accounts, currency, trends, actionsFor, onNew }: ViewPro
                         <AmountText minor={a.balanceMinor} currency={currency} />
                       </span>
                     }
-                    onOpen={() => void navigate(`/e/${ws}/cuentas/${a.id}`)}
+                    onOpen={() => go(`/e/${ws}/cuentas/${a.id}`)}
                     actions={actionsFor(a, index).filter((m) => m.disabled !== true).map((m) => ({ ...m, tone: m.tone ?? 'default' }))}
                   />
                 </div>
@@ -282,7 +283,7 @@ function AccountsTable({
   onKeyMove,
 }: ViewProps & { onMove: (ids: Id[], moved: AccountWithBalance) => void; onKeyMove: (a: AccountWithBalance, delta: number) => void }) {
   const t = useT();
-  const navigate = useNavigate();
+  const go = useGo();
   const ws = useWorkspaceId();
   const wrap = useRef<HTMLDivElement>(null);
   const [drag, setDrag] = useState<DragState | null>(null);
@@ -441,7 +442,7 @@ function AccountsTable({
         columns={columns}
         rows={accounts}
         rowKey={(a) => a.id}
-        onRowClick={(a) => void navigate(`/e/${ws}/cuentas/${a.id}`)}
+        onRowClick={(a) => go(`/e/${ws}/cuentas/${a.id}`)}
         footer
         selectedKey={drag?.id ?? null}
       />
