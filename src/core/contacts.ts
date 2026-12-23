@@ -81,6 +81,20 @@ export function possibleDuplicates(contacts: readonly Comparable[]): Array<{ a: 
 // ── Estado de cuenta ─────────────────────────────────────────────────────────────────
 
 /** Una libreta con esa persona, tal como la lee services/debt-store.ts. */
+/** Lo de una persona de un lado: lo que falta y, aparte, lo pagado de más. Una libreta no compensa a otra. */
+export interface SideBalance {
+  pendingMinor: Minor;
+  creditMinor: Minor;
+}
+/** Cómo queda ese lado si se fía algo a una de sus libretas (`bookMinor`, lo que lleva; 0 si se abrirá una). Solo gasta lo pagado de más en esa. */
+export function afterCharge(now: SideBalance, bookMinor: Minor, minor: Minor): SideBalance {
+  const next = Money.sum([bookMinor, minor]);
+  return {
+    pendingMinor: Money.sum([now.pendingMinor, -Math.max(bookMinor, 0), Math.max(next, 0)]),
+    creditMinor: Money.sum([now.creditMinor, -Math.max(-bookMinor, 0), Math.max(-next, 0)]),
+  };
+}
+
 export interface StatementLedger {
   debtId: Id;
   charges: ReadonlyArray<LedgerCharge & { dueDate: IsoDate | null; note: string; invoiceNumber: number | null }>;

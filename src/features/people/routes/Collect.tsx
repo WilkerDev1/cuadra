@@ -162,7 +162,7 @@ function Pay({ side, subject, who, name, meta, pendingMinor, first = [] }: { sid
     >
       {(minor) => {
         const down = toward(minor);
-        const left = down === null || down <= 0 || down >= pendingMinor ? null : balanceAfter(pendingMinor, down, 'collect');
+        const left = down === null || down <= 0 || down >= pendingMinor ? null : balanceAfter(pendingMinor, down);
         return (
           <PersonLine id={who} name={name} aside={<AmountText minor={pendingMinor} currency={currency} neutral />}>
             {[meta ?? t(side === 'owed' ? 'contacts.side.owed' : 'contacts.side.owe'), left === null ? null : t('contacts.after', { amount: money(left) })].filter((x) => x !== null).join(' · ')}

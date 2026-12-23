@@ -271,14 +271,18 @@ export async function debtTotals(tx: SqlExecutor, workspaceId: Id, opts: { conta
  * La libreta abierta de un contacto. Es una por lado; si alguien tiene varias, la que ya lleve facturas, luego la que
  * no se paga con un fijo (un préstamo por cuotas es otra cosa) y luego la más vieja.
  */
-export async function openDebtOf(tx: SqlExecutor, workspaceId: Id, side: DebtSide, contactId: Id): Promise<DebtSummary | null> {
+export async function openDebtIdOf(tx: SqlExecutor, workspaceId: Id, side: DebtSide, contactId: Id): Promise<Id | null> {
   const r = await tx.get<{ id: Id }>(
     `SELECT d.id FROM debts d WHERE d.workspace_id = :ws AND d.side = :side AND d.settled_at IS NULL AND d.contact_option_id IN ${SAME_CONTACT}
      ORDER BY EXISTS (SELECT 1 FROM debt_entries e JOIN invoices i ON i.debt_entry_id = e.id WHERE e.debt_id = d.id AND i.status = 'issued') DESC,
        EXISTS (SELECT 1 FROM schedules s WHERE s.debt_id = d.id AND s.ended_at IS NULL), d.created_at, d.id LIMIT 1`,
     { ws: workspaceId, side, contact: contactId },
   );
-  return r ? requireDebt(tx, r.id) : null;
+  return r?.id ?? null;
+}
+export async function openDebtOf(tx: SqlExecutor, workspaceId: Id, side: DebtSide, contactId: Id): Promise<DebtSummary | null> {
+  const id = await openDebtIdOf(tx, workspaceId, side, contactId);
+  return id === null ? null : requireDebt(tx, id);
 }
 
 /** Avisa si ese contacto ya debe más de lo que se le deja deber. No lo impide: lo decide quien vende. */

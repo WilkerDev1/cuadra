@@ -18,6 +18,7 @@ import { mutate, readTx, type CoreDeps, type UowCtx } from '../uow';
 import type { AuditRecordInput } from './audit';
 import { CONTACT_COLUMNS, CONTACT_TABLES, loadContact, sameContactSql, toContact, type ContactRow } from './contact-store';
 import { duesOf, loadDebtStatus, loadLedgers, type DebtLedger, type DebtStatus } from './debt-store';
+import { openDebtIdOf } from './debts';
 import { insertFieldTx, insertOptionsTx, labelKey } from './fields';
 import { listInvoices, loadIssuer, type InvoicePage, type Issuer } from './invoices';
 import { splitOptionLinks } from './option-links';
@@ -95,6 +96,8 @@ export interface ContactList {
 export interface ContactDetail extends ContactSummary {
   /** Abiertas primero. */
   debts: DebtStatus[];
+  /** De cada lado, la libreta a la que irá lo próximo que se le fíe (`debts.chargeContact`). null: se abrirá una. */
+  chargeTo: Record<DebtSide, Id | null>;
   invoices: InvoicePage;
   /** Fijos en marcha con él o que pagan sus deudas. */
   schedules: Schedule[];
@@ -383,12 +386,13 @@ export function createContactsService(deps: CoreDeps, queries: Pick<QueriesServi
         const ledgers = await loadLedgers(tx, { workspaceId }, { open: true });
         const debts = debtIds.length === 0 ? [] : await loadDebtStatus(tx, { ids: debtIds.map((d) => d.id) }, today(), ledgers);
         const summary = (await loadSummaries(tx, workspaceId, today(), ledgers)).items.find((c) => c.id === contact.id)!;
+        const chargeTo = { owed: await openDebtIdOf(tx, workspaceId, 'owed', contact.id), owe: await openDebtIdOf(tx, workspaceId, 'owe', contact.id) };
         const ids = new Set(same.map((o) => o.id));
         const schedules = (await loadSchedules(tx, workspaceId, { includeEnded: false })).filter(
           (s) => (s.debtId !== null && debts.some((d) => d.id === s.debtId)) || Object.values(s.values).some((v) => v.type === 'list' && ids.has(v.optionId)),
         );
         const filter: TxFilter = { fields: [{ fieldId: same[0]!.field_id, op: 'any_of', optionIds: [...ids] }] };
-        return { ...summary, debts, invoices: await listInvoices(tx, workspaceId, { contactId: contact.id }, today()), schedules, filter };
+        return { ...summary, debts, chargeTo, invoices: await listInvoices(tx, workspaceId, { contactId: contact.id }, today()), schedules, filter };
       });
       const { filter, ...detail } = found;
       const latest = await queries.listTransactions(detail.workspaceId, { filter, limit: 5 });

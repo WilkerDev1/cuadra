@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { t as translate } from '../../i18n';
 import { createTestCuadra, type TestCuadra } from '../../test/harness';
-import { statementText } from '../contacts';
+import { afterCharge, statementText } from '../contacts';
 import { isDomainError } from '../errors';
 import type { FieldValues, Id } from '../types';
 import { prng } from './ledger.fixture';
@@ -205,6 +205,52 @@ describe('deshacer haberlas juntado', () => {
     await C().unmerge(a.id);
     expect(await whoOf(one)).toBe(a.id);
   });
+});
+
+describe('en cuánto quedará al fiarle', () => {
+  /** Lo que dice la ficha antes de fiar, y lo que da el libro después. */
+  const check = async (who: Id, side: 'owed' | 'owe', minor: number) => {
+    const c = await C().get(who);
+    const at = async () => {
+      const m = await t.cuadra.debts.totals(ws, { contactId: who });
+      return side === 'owed' ? { pendingMinor: m.owedMinor, creditMinor: m.owedCreditMinor } : { pendingMinor: m.oweMinor, creditMinor: m.oweCreditMinor };
+    };
+    const told = afterCharge(await at(), c.debts.find((d) => d.id === c.chargeTo[side])?.balanceMinor ?? 0, minor);
+    const { debt } = (await fiar(who, minor, '2026-06-14', side)).value;
+    if (c.chargeTo[side] !== null) expect(debt.id).toBe(c.chargeTo[side]);
+    expect(told).toEqual(await at());
+    return told;
+  };
+
+  it('con varias libretas, lo pagado de más en otra no lo descuenta', async () => {
+    const ana = await add('Ana');
+    expect((await C().get(ana.id)).chargeTo).toEqual({ owed: null, owe: null });
+    const first = (await t.cuadra.debts.create({ workspaceId: ws, side: 'owed', name: 'Fiado', contactId: ana.id })).value.id;
+    t.clock.advance(1_000);
+    const loan = (await t.cuadra.debts.create({ workspaceId: ws, side: 'owed', name: 'Préstamo', contactId: ana.id })).value.id;
+    await t.cuadra.debts.addPayment(loan, { accountId: caja, amountMinor: 100, date: '2026-06-10' });
+    expect((await C().get(ana.id)).chargeTo).toEqual({ owed: first, owe: null });
+    expect(await check(ana.id, 'owed', 50)).toEqual({ pendingMinor: 50, creditMinor: 100 });
+    // Cerrada la primera, lo siguiente va a la otra y ahí sí lo gasta.
+    await t.cuadra.debts.settle(first, 'forgiven');
+    expect(await check(ana.id, 'owed', 30)).toEqual({ pendingMinor: 0, creditMinor: 70 });
+    expect(await check(ana.id, 'owed', 100)).toEqual({ pendingMinor: 30, creditMinor: 0 });
+    expect(await check(ana.id, 'owe', 20)).toEqual({ pendingMinor: 20, creditMinor: 0 });
+  });
+
+  it('propiedad: con cualquier mezcla de libretas acierta', async () => {
+    const next = prng(11);
+    const int = (min: number, max: number) => min + Math.floor(next() * (max - min + 1));
+    const who = (await add('Luis')).id;
+    for (let i = 0; i < 40; i += 1) {
+      const side = int(0, 2) === 0 ? ('owe' as const) : ('owed' as const);
+      const open = (await t.cuadra.debts.list(ws, { side })).filter((d) => d.contactId === who);
+      const some = open[int(0, Math.max(open.length - 1, 0))];
+      if (open.length < 3 && int(0, 3) === 0) await t.cuadra.debts.create({ workspaceId: ws, side, name: `Libreta ${i}`, contactId: who });
+      else if (some !== undefined && int(0, 1) === 0) await t.cuadra.debts.addPayment(some.id, { accountId: caja, amountMinor: int(1, 900), date: '2026-06-12' });
+      else await check(who, side, int(1, 500));
+    }
+  }, 30_000);
 });
 
 describe('estado de cuenta', () => {

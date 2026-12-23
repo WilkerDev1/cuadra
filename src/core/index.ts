@@ -415,6 +415,7 @@ export {
 } from './invoice-math';
 export { paperOf, type PaperInput } from './invoice-paper';
 export {
+  afterCharge,
   matchesContact,
   statementText,
   type DuplicateReason,
@@ -422,6 +423,7 @@ export {
   type ContactStatementLine,
   type ContactStatementPending,
   type ContactStatementWhat,
+  type SideBalance,
   type StatementTextFormat,
 } from './contacts';
 export { groupFilter } from './services/queries';

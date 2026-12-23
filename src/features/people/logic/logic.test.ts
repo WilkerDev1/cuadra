@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import type { ContactSummary, DebtStatus, InvoiceDetail, Tax } from '../../../core';
+import { afterCharge, type ContactSummary, type DebtStatus, type InvoiceDetail, type Tax } from '../../../core';
 import { t } from '../../../i18n';
 import { compute, draftProblems, isBlank, newLine, parsePercent, previewLines, recoverDraft, stillWrong, toContent, toInput, type Draft, type DraftLine } from './invoiceDraft';
-import { balanceAfter, creditTexts, dueCell, dueText, firstDate, groupDebts, groupPeople, installmentsOf, lastDate, lastText, limitState, netPending, positionOf, remindedText, standingOf, statementLabel, whatsAppNumber, whatsAppUrl } from './people';
+import { afterText, balanceAfter, creditTexts, dueCell, dueText, firstDate, groupDebts, groupPeople, installmentsOf, lastDate, lastText, limitState, netPending, positionOf, remindedText, standingOf, statementLabel, whatsAppNumber, whatsAppUrl } from './people';
 import { formatQuantity, parseQuantity } from './quantity';
 
 const person = (name: string, b: Partial<ContactSummary>): ContactSummary =>
@@ -168,14 +168,16 @@ describe('deudas', () => {
 });
 
 describe('mientras se teclea el monto', () => {
-  it('dice en cuánto quedará: más al fiar, menos al cobrar, y nunca por debajo de cero', () => {
-    expect(balanceAfter(2_870_00, 130_00, 'charge')).toBe(3_000_00);
-    expect(balanceAfter(2_870_00, 870_00, 'collect')).toBe(2_000_00);
-    expect(balanceAfter(2_870_00, 5_000_00, 'collect')).toBe(0);
+  it('al cobrar dice en cuánto quedará, y nunca por debajo de cero', () => {
+    expect(balanceAfter(2_870_00, 870_00)).toBe(2_000_00);
+    expect(balanceAfter(2_870_00, 5_000_00)).toBe(0);
   });
   it('a quien pagó de más, lo que se le fía le gasta primero lo que tiene a su favor', () => {
-    const credit = netPending(0, 130_00);
-    expect([credit, balanceAfter(credit, 100_00, 'charge'), balanceAfter(credit, 200_00, 'charge')]).toEqual([-130_00, -30_00, 70_00]);
+    const now = { pendingMinor: 0, creditMinor: 130 };
+    const after = (book: number, minor: number) => afterText('owed', afterCharge(now, book, minor), (m) => `RD$${m}`, t);
+    expect([after(-130, 100), after(-130, 130), after(-130, 200)]).toEqual(['quedará en RD$30 a su favor', 'quedará en RD$0', 'quedará en RD$70']);
+    // Va a otra libreta: lo que tiene a su favor sigue ahí, y se dice.
+    expect(after(0, 50)).toBe('quedará en RD$50, aparte de RD$130 a su favor');
     // Si algo falta, manda lo que falta: es lo que dice la lista.
     expect([netPending(500_00, 130_00), netPending(0, 0)]).toEqual([500_00, 0]);
   });

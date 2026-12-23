@@ -10,14 +10,14 @@ import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { useSheet } from '../../../app/registry/sheet';
 import { useToday } from '../../../app/state/day';
-import { addDays, type Id } from '../../../core';
+import { addDays, afterCharge, type Id } from '../../../core';
 import { useT } from '../../../i18n';
 import { formatShortDate } from '../../../i18n/format';
 import { DateField, Input, Skeleton } from '../../../ui';
 import { MoneyForm, type Extra } from '../components/MoneyForm';
 import { PersonPick } from '../components/PersonPick';
 import { PersonLine } from '../components/PersonLine';
-import { balanceAfter, creditText, netPending } from '../logic/people';
+import { afterText, creditText, netPending } from '../logic/people';
 import { useAskedFor, useListField } from '../use';
 import '../people.css';
 
@@ -59,13 +59,18 @@ function Charge() {
   const usual = debtId !== null || contact?.creditDays == null ? null : addDays(date, contact.creditDays);
   const dueDate = due ?? usual;
   const save = useCuadraMutation(
-    (c, amountMinor: number) => {
+    async (c, amountMinor: number) => {
       const line = { amountMinor, date, ...(note.trim() === '' ? {} : { note: note.trim() }), ...(categoryId === null ? {} : { categoryOptionId: categoryId }) };
-      if (debtId !== null) return c.debts.addCharge(debtId, line);
-      return c.debts.chargeContact({ workspaceId: ws, side, contactId: who!, ...line, ...(dueDate === null ? {} : { dueDate }) });
+      if (debtId !== null) {
+        const r = await c.debts.addCharge(debtId, line);
+        return { ...r, value: { ...r.value, leftMinor: r.value.debt.balanceMinor } };
+      }
+      const r = await c.debts.chargeContact({ workspaceId: ws, side, contactId: who!, ...line, ...(dueDate === null ? {} : { dueDate }) });
+      const all = await c.debts.totals(ws, { contactId: who! });
+      return { ...r, value: { ...r.value, leftMinor: side === 'owed' ? all.owedMinor : all.oweMinor } };
     },
     {
-      successToast: (r, amount) => ({ key: side === 'owed' ? 'contacts.toast.charged' : 'contacts.toast.owed', params: { amount: money(amount), name: contact?.name ?? r.debt.name, balance: money(Math.max(r.debt.balanceMinor, 0)) } }),
+      successToast: (r, amount) => ({ key: side === 'owed' ? 'contacts.toast.charged' : 'contacts.toast.owed', params: { amount: money(amount), name: contact?.name ?? r.debt.name, balance: money(Math.max(r.leftMinor, 0)) } }),
       undo: (c, r) => c.debts.voidEntry(r.entry.id),
     },
   );
@@ -104,20 +109,23 @@ function Charge() {
       }
     >
       {(minor) => {
-        const theirs = contact === undefined ? 0 : side === 'owed' ? netPending(contact.owedMinor, contact.owedCreditMinor) : netPending(contact.oweMinor, contact.oweCreditMinor);
-        // Negativo: pagó de más, y lo que se anote ahora lo gasta primero.
-        const pending = debt?.balanceMinor ?? theirs;
-        const figure = (m: number) => (m < 0 ? creditText(side, money(-m), t) : money(m));
+        // La libreta donde va a quedar: lo que tenga pagado de más en otra no descuenta lo de esta.
+        const book = debt?.balanceMinor ?? contact?.debts.find((d) => d.id === contact.chargeTo[side])?.balanceMinor ?? 0;
+        const own = { pendingMinor: Math.max(book, 0), creditMinor: Math.max(-book, 0) };
+        const all = contact === undefined ? own : side === 'owed' ? { pendingMinor: contact.owedMinor, creditMinor: contact.owedCreditMinor } : { pendingMinor: contact.oweMinor, creditMinor: contact.oweCreditMinor };
+        // Desde una deuda se habla de ella; desde la persona, de todo lo suyo. El límite siempre es de la persona.
+        const now = debt === undefined ? all : own;
+        const pending = netPending(now.pendingMinor, now.creditMinor);
         const limit = side === 'owed' ? (contact?.creditLimitMinor ?? null) : null;
-        const after = minor === null || minor <= 0 ? null : balanceAfter(pending, minor, 'charge');
-        const over = limit !== null && after !== null && after > limit;
-        const owes = pending < 0 ? figure(pending) : pending === 0 ? t(side === 'owed' ? 'contacts.owes.nothing' : 'contacts.owe.nothing') : t(side === 'owed' ? 'contacts.owes' : 'contacts.owe.amount', { amount: money(pending) });
+        const typed = minor !== null && minor > 0 ? minor : null;
+        const over = limit !== null && typed !== null && afterCharge(all, book, typed).pendingMinor > limit;
+        const owes = pending < 0 ? creditText(side, money(-pending), t) : pending === 0 ? t(side === 'owed' ? 'contacts.owes.nothing' : 'contacts.owe.nothing') : t(side === 'owed' ? 'contacts.owes' : 'contacts.owe.amount', { amount: money(pending) });
         return (
           <PersonLine id={contact?.id ?? debt?.id ?? ''} name={contact?.name ?? debt?.name ?? '…'} {...(fixed === null ? { onChange: () => setWho(null) } : {})}>
             {over ? (
               <span data-over="">{t('contacts.limit.will', { amount: money(limit) })}</span>
             ) : (
-              [owes, after === null ? (limit === null ? null : t('contacts.limit.of', { amount: money(limit) })) : t('contacts.after', { amount: figure(after) })].filter((x) => x !== null).join(' · ')
+              [owes, typed === null ? (limit === null ? null : t('contacts.limit.of', { amount: money(limit) })) : afterText(side, afterCharge(now, book, typed), money, t)].filter((x) => x !== null).join(' · ')
             )}
           </PersonLine>
         );

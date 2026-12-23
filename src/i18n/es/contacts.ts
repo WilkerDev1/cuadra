@@ -126,6 +126,7 @@ export default {
   'contacts.pick.owed': 'debe',
   'contacts.pick.owe': 'le debes',
   'contacts.after': 'quedará en {amount}',
+  'contacts.after.apart': 'quedará en {amount}, aparte de {credit}',
   'contacts.limit.will': 'Pasará su límite de {amount}',
   'contacts.limit.of': 'límite {amount}',
   'contacts.limit.passed': 'pasó su límite de {amount}',
