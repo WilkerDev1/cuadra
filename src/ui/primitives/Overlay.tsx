@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode 
 import { Ellipsis, Info, X, type LucideIcon } from 'lucide-react';
 import { useT } from '../../i18n';
 import { closeTopLayer, cx, htmlAttrs, lightDismissFallback } from '../lib';
+import { morphTo } from '../motion';
 import { Button } from './Button';
 
 /** Abre o cierra un `<dialog>` modal según `open`, con salida animada y clic fuera de respaldo. */
@@ -90,6 +91,14 @@ export function Sheet({ open, onClose, title, variant = 'auto', height = 'tall',
       requestAnimationFrame(() => titleRef.current?.focus());
     }
   }, [open]);
+  // La fila tocada se convierte en esta hoja: entonces la hoja no hace además su propia entrada.
+  useEffect(() => {
+    const el = ref.current;
+    if (!open || !morphTo(el)) return;
+    el?.setAttribute('data-morph', '');
+    const timer = window.setTimeout(() => el?.removeAttribute('data-morph'), 700);
+    return () => window.clearTimeout(timer);
+  }, [open, ref]);
   return (
     <dialog
       ref={ref}

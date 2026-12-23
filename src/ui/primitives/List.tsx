@@ -37,6 +37,8 @@ export interface ListItemProps {
   selected?: boolean;
   /** Tocar la fila. */
   onOpen?: () => void;
+  /** La fila es un enlace (`#/e/…`): se puede abrir en otra pestaña. Con `onOpen`, el clic normal lo atiende `onOpen`. */
+  href?: string;
   /** Al deslizar a la izquierda y también con el botón ⋯. */
   actions?: readonly RowAction[];
   /** Nombre corto para «Más acciones de …» (por defecto el título si es texto). */
@@ -47,7 +49,7 @@ export interface ListItemProps {
 }
 
 /** Fila de lista: datos a la izquierda, cifra a la derecha. Vive dentro de `List`. */
-export function ListItem({ title, meta, trailing, trailingMeta, icon: Icon, lead, control, chevron, voided, muted, selected, onOpen, actions, name, place, className }: ListItemProps) {
+export function ListItem({ title, meta, trailing, trailingMeta, icon: Icon, lead, control, chevron, voided, muted, selected, onOpen, href, actions, name, place, className }: ListItemProps) {
   const t = useT();
   const scroller = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLDivElement>(null);
@@ -132,7 +134,21 @@ export function ListItem({ title, meta, trailing, trailingMeta, icon: Icon, lead
           }
         }}
       >
-        {onOpen === undefined ? (
+        {href !== undefined ? (
+          <a
+            className="ui-row__main"
+            href={href}
+            aria-current={selected === true ? 'page' : undefined}
+            onClick={(e) => {
+              if (onOpen === undefined || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+              e.preventDefault();
+              if (chevron !== true) morphFrom(scroller.current);
+              onOpen();
+            }}
+          >
+            {content}
+          </a>
+        ) : onOpen === undefined ? (
           <div className="ui-row__main">{content}</div>
         ) : (
           <button

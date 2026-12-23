@@ -383,6 +383,3 @@ tr:focus-within .cap-grid__x .ui-iconbtn, .cap-grid__x .ui-iconbtn:focus-visible
   padding: var(--s-2) var(--gutter);
   background: var(--bg);
 }
-/* En la Ráfaga, «Añadir línea» ya es la acción principal: la pastilla Anotar de la barra inferior sobraría
-   (un solo relleno lima por pantalla, DESIGN §6). */
-.shell:has(.cap-burst) .bottom-bar .anotar--pill { display: none; }

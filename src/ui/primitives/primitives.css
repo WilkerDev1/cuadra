@@ -165,6 +165,10 @@
 @supports not (position-area: block-start) {
   .ui-fabmenu__pop { position: fixed; inset: auto var(--gutter) calc(var(--nav-h) + 5rem) auto; }
 }
+/* En el riel se abre al lado, sobre la página, para no tapar los destinos */
+.ui-fabmenu__pop--beside { align-items: flex-start; padding: 0 0 0 var(--s-3); --from: -1.5rem; }
+@supports (position-area: block-start) { .ui-fabmenu__pop--beside { position-area: inline-end span-block-end; position-try-fallbacks: none; } }
+@supports not (position-area: block-start) { .ui-fabmenu__pop--beside { inset: 7rem auto auto var(--rail-w); } }
 .ui-fabmenu__item {
   display: inline-flex; align-items: center; gap: var(--s-2);
   min-block-size: var(--ctl-h-lg); padding: 0 var(--s-6);
@@ -180,7 +184,7 @@
 .ui-fabmenu__item:active { border-radius: var(--shape-lg); --state: var(--state-press); }
 .ui-fabmenu__item svg { inline-size: var(--icon-row); block-size: var(--icon-row); }
 .ui-fabmenu__item kbd { font: var(--type-label-md); opacity: .7; }
-@keyframes ui-fab-item { from { translate: 1.5rem 0; scale: .8; } }
+@keyframes ui-fab-item { from { translate: var(--from, 1.5rem) 0; scale: .8; } }
 
 /* ---------- Barra de herramientas flotante ---------- */
 .ui-toolbar {
@@ -550,6 +554,7 @@ button.ui-chip:active:not(:disabled) { border-radius: var(--shape-xs); }
 /* el tinte del tipo de movimiento tiñe, no pinta */
 .ui-sheet[style*="--sheet-tint"] { background: color-mix(in oklab, var(--sheet-tint) 55%, var(--sheet-bg)); }
 .ui-sheet[open] { display: flex; flex-direction: column; }
+.ui-sheet[data-morph], .ui-sheet[data-morph]::backdrop { transition: none; }
 :is(.ui-sheet, .ui-dialog)[open]:where(:not([data-closing])) {
   opacity: 1;
   transition-duration: var(--dur-effects), var(--dur-spatial), var(--dur-spatial), var(--dur-spatial), var(--dur-spatial), var(--dur-effects);
@@ -657,7 +662,6 @@ button.ui-chip:active:not(:disabled) { border-radius: var(--shape-xs); }
   inline-size: calc(100% - 2 * var(--gutter)); max-inline-size: var(--toast-max-w);
   overflow: visible;
 }
-@media (width >= 600px) { .ui-toasts { --toast-bottom: 0.5rem; } }
 .ui-toasts__list { display: flex; flex-direction: column; gap: var(--s-2); margin: 0; }
 .ui-toast {
   display: flex; align-items: center; gap: var(--s-2);
@@ -775,7 +779,7 @@ button.ui-chip:active:not(:disabled) { border-radius: var(--shape-xs); }
 @keyframes ui-strike { from { background-size: 0 1.5px; } }
 
 /* ---------- Cabecera de pantalla ---------- */
-.ui-pagehead { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-3); min-block-size: 4rem; }
+.ui-pagehead { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-3); min-block-size: 3rem; }
 .ui-pagehead__title { flex: 1 1 auto; min-inline-size: 0; font: var(--type-headline-md-em); letter-spacing: var(--track-headline); }
 .ui-pagehead__title:focus { outline: none; }
 .ui-pagehead__meta { font: var(--type-body-md); letter-spacing: 0; color: var(--c-on-surface-variant); display: block; }

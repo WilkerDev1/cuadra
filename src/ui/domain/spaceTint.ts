@@ -1,5 +1,5 @@
-// Tinta de un espacio (el «lomo» del libro): su color si es un color CSS válido; si no, una de las 8 tintas del
-// sistema elegida de forma estable por su id (el mismo espacio siempre tiene la misma tinta).
+// Color de un espacio: el suyo si es un color CSS válido; si no, una de las 8 tintas del sistema elegida de forma
+// estable por su id (el mismo espacio siempre lleva la misma).
 const CSS_COLOR = /^(#[0-9a-f]{3,8}|(?:oklch|oklab|hsl|rgb|color-mix|var)\(.+\))$/i;
 const TINT_TOKEN = /^(?:tint-)?([1-8])$/;
 
@@ -12,7 +12,7 @@ export function hashString(value: string): number {
   return h >>> 0;
 }
 
-export function workspaceTint(color: string | null | undefined, id: string): string {
+export function spaceTint(color: string | null | undefined, id: string): string {
   const c = color?.trim() ?? '';
   const token = TINT_TOKEN.exec(c);
   if (token !== null) return `var(--tint-${token[1]})`;
@@ -21,7 +21,7 @@ export function workspaceTint(color: string | null | undefined, id: string): str
 }
 
 /** Inicial para el lomo: primera letra o dígito del nombre, en mayúscula. */
-export function workspaceInitial(name: string): string {
+export function spaceInitial(name: string): string {
   const match = /[\p{L}\p{N}]/u.exec(name.trim());
   return (match?.[0] ?? '·').toLocaleUpperCase('es');
 }

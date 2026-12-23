@@ -21,6 +21,8 @@ export interface FabProps {
   /** De dos a seis acciones hermanas. Con `onPress` se abren manteniendo pulsado, con clic derecho o con la flecha arriba. */
   items?: readonly FabMenuItem[];
   menuLabel?: string;
+  /** Dónde se abre el menú: encima del botón (por defecto) o al lado, para el riel. */
+  menuAt?: 'above' | 'beside';
   /** Sin sombra: cuando va dentro del riel y no flota. */
   flat?: boolean;
   /** Atajo que anuncia el lector de pantalla. */
@@ -33,7 +35,7 @@ export interface FabHandle {
 }
 
 /** Acción flotante: solo «Anotar». Una por pantalla y siempre lima. */
-export const Fab = forwardRef<FabHandle, FabProps>(function Fab({ label, icon: Icon, extended = true, onPress, items, menuLabel, flat, shortcut, className }, ref) {
+export const Fab = forwardRef<FabHandle, FabProps>(function Fab({ label, icon: Icon, extended = true, onPress, items, menuLabel, menuAt = 'above', flat, shortcut, className }, ref) {
   const id = useId();
   const anchor = `--fab${id.replace(/[^a-zA-Z0-9]/g, '')}`;
   const popRef = useRef<HTMLDivElement>(null);
@@ -86,7 +88,7 @@ export const Fab = forwardRef<FabHandle, FabProps>(function Fab({ label, icon: I
           id={id}
           role="menu"
           aria-label={menuLabel ?? label}
-          className="ui-fabmenu__pop"
+          className={cx('ui-fabmenu__pop', menuAt === 'beside' && 'ui-fabmenu__pop--beside')}
           style={{ positionAnchor: anchor } as CSSProperties}
           {...htmlAttrs({ popover: 'auto' })}
           onKeyDown={(e) => {
@@ -102,7 +104,7 @@ export const Fab = forwardRef<FabHandle, FabProps>(function Fab({ label, icon: I
                 type="button"
                 role="menuitem"
                 className="ui-fabmenu__item"
-                style={{ '--i': items.length - 1 - i } as CSSProperties}
+                style={{ '--i': menuAt === 'beside' ? i : items.length - 1 - i } as CSSProperties}
                 onClick={() => {
                   popRef.current?.hidePopover();
                   item.onSelect();

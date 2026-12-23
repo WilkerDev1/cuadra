@@ -254,3 +254,25 @@ button.ui-inout__half:active { border-radius: var(--shape-lg); }
 .ui-period__presets { display: grid; gap: 2px; }
 .ui-period__custom { display: grid; gap: var(--s-3); padding: var(--s-3); }
 .ui-period__custom legend { font: var(--type-title-sm); padding-block-start: var(--s-3); float: left; inline-size: 100%; }
+
+/* ---------- Marca ---------- */
+.ui-wordmark { display: inline-flex; align-items: baseline; font-weight: var(--w-bold); letter-spacing: -0.03em; line-height: 1; white-space: nowrap; }
+.ui-wordmark__seal {
+  flex: none; inline-size: .26em; block-size: .26em; margin-inline-start: .08em;
+  border-radius: 28%; background: var(--c-highlight); box-shadow: inset 0 0 0 max(1px, .035em) var(--c-on-highlight);
+}
+.ui-wordmark[data-stamp] .ui-wordmark__seal { animation: ui-fade-in var(--motion-effects-fast) 240ms both, ui-seal-in var(--motion-spatial-fast) 240ms both; }
+@keyframes ui-seal-in { from { scale: 2.4; rotate: -12deg; } }
+
+/* ---------- Distintivo de espacio ---------- */
+.ui-space {
+  --size: 2.5rem;
+  display: inline-grid; place-items: center; flex: none;
+  inline-size: var(--size); block-size: var(--size);
+  border-radius: 30%;
+  background: color-mix(in oklab, var(--space) 22%, var(--card));
+  color: color-mix(in oklab, var(--space) 62%, var(--c-on-surface));
+  font: var(--type-title-lg-em); font-size: calc(var(--size) * 0.5); line-height: 1;
+}
+[data-selected] .ui-space { background: var(--card); }
+@media (forced-colors: active) { .ui-space { border: var(--bw) solid CanvasText; } }

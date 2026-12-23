@@ -1,0 +1,48 @@
+import { describe, expect, it } from 'vitest';
+import type { Destination } from '../registry/select';
+import type { DestinationId, NavEntry, SettingsSectionDef } from '../registry/types';
+import { locate, tabsOf } from './navigation';
+
+const icon = (() => null) as unknown as NavEntry['icon'];
+const dest = (id: DestinationId, ...to: string[]): Destination => {
+  const sections = to.map((path, i): NavEntry => ({ id: path || 'inicio', destination: id, to: path, labelKey: path, icon, order: i }));
+  return { id, labelKey: id, icon, sections, landing: sections[0] as NavEntry };
+};
+const all = [dest('home', ''), dest('movements', 'movimientos', 'lotes'), dest('accounts', 'cuentas'), dest('settings', 'ajustes')];
+const settings: SettingsSectionDef[] = [
+  { id: 'import', scope: 'workspace', labelKey: 'i', icon, to: 'importar', order: 1 },
+  { id: 'backup', scope: 'root', labelKey: 'b', icon, to: 'respaldo', order: 2 },
+];
+const at = (path: string) => {
+  const place = locate(all, settings, path, 'w');
+  return place === null ? null : [place.destination, place.section?.id ?? null];
+};
+
+describe('locate', () => {
+  it('la pantalla de una sección es esa sección', () => {
+    expect(at('/e/w')).toEqual(['home', 'inicio']);
+    expect(at('/e/w/lotes')).toEqual(['movements', 'lotes']);
+    expect(at('/e/w/lotes/')).toEqual(['movements', 'lotes']);
+  });
+  it('un detalle pertenece al destino, pero no es la sección (sin pestañas)', () => {
+    expect(at('/e/w/lotes/b1')).toEqual(['movements', null]);
+    expect(at('/e/w/cuentas/c1')).toEqual(['accounts', null]);
+  });
+  it('lo registrado en Ajustes cuenta como Ajustes, esté en el espacio o en la raíz', () => {
+    expect(at('/e/w/importar')).toEqual(['settings', null]);
+    expect(at('/respaldo')).toEqual(['settings', null]);
+    expect(at('/e/w/ajustes/campos')).toEqual(['settings', null]);
+  });
+  it('«Más» y lo desconocido no son ningún destino', () => {
+    expect(at('/e/w/mas')).toBeNull();
+  });
+});
+
+describe('tabsOf', () => {
+  it('solo con dos pantallas o más, y nunca en Ajustes', () => {
+    expect(tabsOf(all[1]).map((s) => s.id)).toEqual(['movimientos', 'lotes']);
+    expect(tabsOf(all[2])).toEqual([]);
+    expect(tabsOf(dest('settings', 'a', 'b'))).toEqual([]);
+    expect(tabsOf(undefined)).toEqual([]);
+  });
+});

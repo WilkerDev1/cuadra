@@ -50,7 +50,7 @@ describe('tokens.css', () => {
     const obsolete = css.slice(css.indexOf('OBSOLETOS'));
     const names = [...obsolete.matchAll(/(--[\w-]+)\s*:/g)].map((m) => m[1]!);
     expect(names.length).toBeGreaterThan(60);
-    const sheets = ['./base.css', './primitives/primitives.css', './domain/domain.css', './charts/charts.css'];
+    const sheets = ['./base.css', './primitives/primitives.css', './domain/domain.css', './charts/charts.css', '../app/shell/shell.css'];
     for (const sheet of sheets) {
       const used = new Set([...read(sheet).matchAll(/var\((--[\w-]*\w)(?=[\s,)])/g)].map((m) => m[1]!));
       expect(names.filter((n) => used.has(n)), sheet).toEqual([]);

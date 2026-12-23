@@ -1,0 +1,67 @@
+import { Lock, PanelLeftClose, PanelLeftOpen, Search } from 'lucide-react';
+import { useT } from '../../i18n';
+import { IconButton, setNavDirection, withTransition, Wordmark } from '../../ui';
+import { useAuth } from '../data/auth';
+import { useDestinations } from '../registry/hooks';
+import type { DestinationId } from '../registry/types';
+import { useUiStore } from '../state/uiStore';
+import { Anotar } from './Anotar';
+import { NavItem } from './NavItem';
+import { WorkspaceSwitcher } from './WorkspaceSwitcher';
+
+/**
+ * Riel (desde 600 px): espacio, Anotar, los siete destinos, buscar y bloquear. Plegado lleva el nombre bajo el icono;
+ * abierto (desde 1024 px, se recuerda), al lado. Cabe entero en 720 px de alto.
+ */
+export function Rail({ wsId, active, open }: { wsId: string; active: DestinationId | null; open: boolean }) {
+  const t = useT();
+  const auth = useAuth();
+  const destinations = useDestinations();
+  const openOverlay = useUiStore((s) => s.openOverlay);
+  const setRailOpen = useUiStore((s) => s.setRailOpen);
+  const at = destinations.findIndex((d) => d.id === active);
+  const toggle = () => {
+    setNavDirection('none');
+    void withTransition(() => setRailOpen(!open));
+  };
+  return (
+    <header className="rail">
+      <div className="rail__brand">
+        <IconButton
+          className="rail__toggle"
+          icon={open ? PanelLeftClose : PanelLeftOpen}
+          label={t(open ? 'common.nav.collapse' : 'common.nav.expand')}
+          aria-expanded={open}
+          onClick={toggle}
+        />
+        {open ? <Wordmark /> : null}
+      </div>
+      <WorkspaceSwitcher presentation="popover" wsId={wsId} />
+      <Anotar variant="rail" extended={open} wsId={wsId} />
+      <nav className="rail__nav" aria-label={t('common.nav.primary')}>
+        <ul>
+          {destinations.map((d, i) => (
+            <NavItem key={d.id} destination={d} wsId={wsId} active={d.id === active} backwards={i < at} axis="y" />
+          ))}
+        </ul>
+      </nav>
+      <div className="rail__foot">
+        <button type="button" className="navitem" aria-keyshortcuts="Control+K" onClick={() => openOverlay('palette')}>
+          <span className="navitem__pill">
+            <Search aria-hidden />
+          </span>
+          <span className="navitem__label">{t('common.nav.search')}</span>
+          <kbd aria-hidden>Ctrl K</kbd>
+        </button>
+        {auth.enabled ? (
+          <button type="button" className="navitem" onClick={() => void auth.lock()}>
+            <span className="navitem__pill">
+              <Lock aria-hidden />
+            </span>
+            <span className="navitem__label">{t('common.lock.action')}</span>
+          </button>
+        ) : null}
+      </div>
+    </header>
+  );
+}

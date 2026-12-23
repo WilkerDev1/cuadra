@@ -111,9 +111,11 @@ dialog::backdrop { overflow: hidden; overscroll-behavior: contain; }
 ::view-transition-group(cuadra-page) { animation-duration: var(--dur-spatial); }
 ::view-transition-old(cuadra-page) { animation: ui-fade-out var(--motion-effects-fast) both; }
 ::view-transition-new(cuadra-page) { animation: ui-fade-in var(--motion-effects) both, ui-page-in var(--motion-spatial) both; }
-:root[data-nav-dir="back"]::view-transition-new(cuadra-page) { animation: ui-fade-in var(--motion-effects) both, ui-page-in-back var(--motion-spatial) both; }
-@keyframes ui-page-in { from { translate: 0 var(--s-6); } }
-@keyframes ui-page-in-back { from { translate: 0 calc(var(--s-6) * -1); } }
+:root { --nav-x: 0; --nav-y: 1; --nav-sign: 1; }
+:root[data-nav-axis="x"] { --nav-x: 1; --nav-y: 0; }
+:root[data-nav-dir="back"] { --nav-sign: -1; }
+:root[data-nav-dir="none"] { --nav-sign: 0; }
+@keyframes ui-page-in { from { translate: calc(var(--nav-x) * var(--nav-sign) * var(--s-8)) calc(var(--nav-y) * var(--nav-sign) * var(--s-6)); } }
 @keyframes ui-fade-in { from { opacity: 0; } }
 @keyframes ui-fade-out { to { opacity: 0; } }
 

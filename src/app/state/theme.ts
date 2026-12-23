@@ -9,11 +9,6 @@ export function themeAttribute(choice: ThemeChoice): 'light' | 'dark' | null {
   return choice === 'system' ? null : choice;
 }
 
-/** Siguiente en el ciclo del botón compacto: sistema → claro → oscuro → sistema. */
-export function nextTheme(choice: ThemeChoice): ThemeChoice {
-  return choice === 'system' ? 'light' : choice === 'light' ? 'dark' : 'system';
-}
-
 export function applyTheme(choice: ThemeChoice, doc: Document = document): void {
   const root = doc.documentElement;
   const attr = themeAttribute(choice);

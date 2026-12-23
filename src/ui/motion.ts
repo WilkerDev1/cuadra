@@ -6,6 +6,7 @@ import { prefersReducedMotion, supports } from './lib';
 const MORPH = 'cuadra-morph';
 
 let source: HTMLElement | null = null;
+let moving = false;
 let expiry = 0;
 
 function release(el: HTMLElement | null): void {
@@ -19,6 +20,7 @@ function release(el: HTMLElement | null): void {
 export function morphFrom(el: Element | null | undefined): void {
   release(source);
   source = null;
+  moving = false;
   window.clearTimeout(expiry);
   if (!(el instanceof HTMLElement) || !supports.viewTransition() || prefersReducedMotion()) return;
   source = el;
@@ -27,18 +29,31 @@ export function morphFrom(el: Element | null | undefined): void {
   expiry = window.setTimeout(() => morphFrom(null), 1200);
 }
 
+/** La navegación que empieza lleva transición de vista: solo así el detalle puede tomar el relevo (lo llama `useGo`). */
+export function startMorph(): void {
+  moving = source !== null;
+}
+
 /**
  * El detalle toma el relevo de la pieza marcada (en un `useLayoutEffect` del destino). Devuelve si hubo relevo, para
  * que el destino no anime además su propia entrada.
  */
 export function morphTo(el: HTMLElement | null): boolean {
-  if (source === null || el === null) return false;
+  if (source === null || !moving || el === null) return false;
   release(source);
   source = null;
+  moving = false;
   window.clearTimeout(expiry);
   el.style.setProperty('view-transition-name', MORPH);
   window.setTimeout(() => release(el), 1000);
   return true;
+}
+
+/** Hacia dónde entra la página nueva: `back` si el destino va antes que el actual; `x` entre pestañas y en la barra inferior. */
+export function setNavDirection(direction: 'forward' | 'back' | 'none', axis: 'x' | 'y' = 'y'): void {
+  const { dataset } = document.documentElement;
+  dataset['navDir'] = direction;
+  dataset['navAxis'] = axis;
 }
 
 /** Cambia el DOM con transición de vista si existe; si no, al instante. Devuelve cuando el DOM ya cambió. */

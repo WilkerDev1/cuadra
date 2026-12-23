@@ -8,10 +8,10 @@ export const feature: FeatureModule = {
   routes: [
     { path: 'nuevo', scope: 'workspace', presentation: 'sheet', sheetHeight: 'full', titleKey: 'capture.entry.title', lazy: () => import('./routes/QuickEntry') },
     { path: 'transferencia', scope: 'workspace', presentation: 'sheet', sheetHeight: 'full', titleKey: 'capture.transfer.title', lazy: () => import('./routes/Transfer') },
-    { path: 'captura', scope: 'workspace', titleKey: 'capture.table.title', lazy: () => import('./routes/TableCapture') },
+    { path: 'captura', scope: 'workspace', titleKey: 'capture.table.title', fab: false, lazy: () => import('./routes/TableCapture') },
   ],
   nav: [
-    { id: 'capture', scope: 'workspace', to: 'captura', labelKey: 'capture.nav', icon: TableProperties, placement: 'more', group: 'book', order: 38 },
+    { id: 'capture', destination: 'movements', to: 'captura', labelKey: 'capture.nav', tabKey: 'common.section.capture', icon: TableProperties, order: 20 },
   ],
   quickActions: [
     { id: 'in', labelKey: 'capture.quick.in', icon: ArrowDownLeft, tone: 'in', to: 'nuevo?tipo=entrada', order: 1, shortcut: 'e' },

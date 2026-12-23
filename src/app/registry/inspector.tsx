@@ -10,10 +10,10 @@
 //     </InspectorPanel>
 //   )}
 import { X } from 'lucide-react';
-import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useT } from '../../i18n';
-import { Dialog, IconButton, Sheet } from '../../ui';
+import { Dialog, IconButton, morphTo, Sheet } from '../../ui';
 
 export interface InspectorContextValue {
   mode: 'sheet' | 'inspector';
@@ -80,6 +80,9 @@ function InspectorFrame({ title, onClose, dirty, headerAction, footer, children 
   const titleId = useId();
   const titleRef = useRef<HTMLHeadingElement>(null);
   const [confirming, setConfirming] = useState(false);
+  const panel = useRef<HTMLElement>(null);
+  // La fila tocada se convierte en el panel.
+  useLayoutEffect(() => void morphTo(panel.current), []);
 
   // Al abrir, el foco pasa al título (como en las hojas); al cerrar vuelve a donde estaba.
   // El panel se hace visible un instante después de montarse (la columna se abre al reclamarla): se enfoca en el
@@ -99,6 +102,7 @@ function InspectorFrame({ title, onClose, dirty, headerAction, footer, children 
   };
   return (
     <section
+      ref={panel}
       className="inspector__panel"
       aria-labelledby={titleId}
       onKeyDown={(e) => {

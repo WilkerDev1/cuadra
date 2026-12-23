@@ -28,9 +28,8 @@ const quickActions: QuickAction[] = [
   { id: 'in', labelKey: 'x.in', icon, tone: 'in', to: 'nuevo?tipo=entrada', order: 1, shortcut: 'e' },
 ];
 const nav: NavEntry[] = [
-  { id: 'inicio', scope: 'workspace', to: '', labelKey: 'x.inicio', icon, placement: 'primary', order: 1, goKey: 'i' },
-  { id: 'resumen', scope: 'workspace', to: 'resumen', labelKey: 'x.resumen', icon, placement: 'more', order: 2 },
-  { id: 'respaldo', scope: 'root', to: 'respaldo', labelKey: 'x.respaldo', icon, placement: 'more', order: 3 },
+  { id: 'inicio', destination: 'home', to: '', labelKey: 'x.inicio', icon, order: 1, goKey: 'i' },
+  { id: 'resumen', destination: 'analysis', to: 'resumen', labelKey: 'x.resumen', icon, order: 2 },
 ];
 const labels: Record<string, string> = { 'x.in': 'Entrada', 'x.inicio': 'Inicio', 'x.resumen': 'Resumen', 'x.respaldo': 'Respaldo' };
 const sources = (extra: Partial<PaletteSources> = {}): PaletteSources => ({
@@ -57,10 +56,9 @@ describe('buildPaletteItems', () => {
     expect(byId('quick:in')?.run).toEqual({ type: 'navigate', to: '/e/w1/nuevo?tipo=entrada' });
     expect(byId('quick:in')?.hint).toBe('E');
   });
-  it('crea destinos de navegación del espacio y de la raíz', () => {
-    expect(byId('go:workspace:resumen')?.run).toEqual({ type: 'navigate', to: '/e/w1/resumen' });
-    expect(byId('go:root:respaldo')?.run).toEqual({ type: 'navigate', to: '/respaldo' });
-    expect(byId('go:workspace:inicio')?.hint).toBe('G I');
+  it('crea destinos de navegación del espacio', () => {
+    expect(byId('go:resumen')?.run).toEqual({ type: 'navigate', to: '/e/w1/resumen' });
+    expect(byId('go:inicio')?.hint).toBe('G I');
   });
   it('añade las secciones de ajustes que no tienen ya una entrada con el mismo destino', () => {
     const icon = (() => null) as never;
@@ -68,21 +66,25 @@ describe('buildPaletteItems', () => {
       sources({
         sections: [
           { id: 'views', scope: 'workspace', labelKey: 'Vistas', icon, to: 'ajustes/vistas', order: 1 },
-          { id: 'dup', scope: 'root', labelKey: 'Respaldo', icon, to: 'respaldo', order: 2 },
+          { id: 'dup', scope: 'workspace', labelKey: 'Resumen', icon, to: 'resumen', order: 2 },
+          { id: 'backup', scope: 'root', labelKey: 'Respaldo', icon, to: 'respaldo', order: 3 },
         ],
       }),
     );
-    expect(items.find((i) => i.id === 'go:workspace:settings:views')?.run).toEqual({ type: 'navigate', to: '/e/w1/ajustes/vistas' });
-    expect(items.filter((i) => i.run.type === 'navigate' && i.run.to === '/respaldo')).toHaveLength(1);
+    expect(items.find((i) => i.id === 'go:settings:workspace:views')?.run).toEqual({ type: 'navigate', to: '/e/w1/ajustes/vistas' });
+    expect(items.filter((i) => i.run.type === 'navigate' && i.run.to === '/e/w1/resumen')).toHaveLength(1);
+    expect(items.find((i) => i.id === 'go:settings:root:backup')?.run).toEqual({ type: 'navigate', to: '/respaldo' });
   });
   it('lista los espacios activos con su saldo y omite los archivados', () => {
     expect(byId('ws:w1')).toMatchObject({ label: 'Colmado La Esquina', hint: 'RD$12500.50', run: { type: 'navigate', to: '/e/w1' } });
     expect(byId('ws:w3')).toBeUndefined();
   });
   it('sin espacio abierto no ofrece acciones ni destinos del espacio', () => {
-    const rootOnly = buildPaletteItems(sources({ wsId: undefined }));
-    expect(rootOnly.some((i) => i.id.startsWith('quick:') || i.id.startsWith('go:workspace'))).toBe(false);
-    expect(rootOnly.some((i) => i.id === 'go:root:respaldo')).toBe(true);
+    const icon = (() => null) as never;
+    const rootOnly = buildPaletteItems(
+      sources({ wsId: undefined, sections: [{ id: 'backup', scope: 'root', labelKey: 'Respaldo', icon, to: 'respaldo', order: 1 }] }),
+    );
+    expect(rootOnly.filter((i) => i.id.startsWith('quick:') || i.id.startsWith('go:')).map((i) => i.id)).toEqual(['go:settings:root:backup']);
   });
   it('ofrece los otros temas pero no el activo, y Bloquear solo con autenticación', () => {
     expect(byId('theme:system')).toBeUndefined();

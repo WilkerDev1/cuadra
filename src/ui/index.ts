@@ -4,7 +4,7 @@ import './styles.css';
 
 // Utilidades
 export { cx, cssColor, tintOf, supports, vibrate, closeTopLayer, prefersReducedMotion, useLongPress } from './lib';
-export { morphFrom, morphTo, withTransition } from './motion';
+export { morphFrom, morphTo, setNavDirection, startMorph, withTransition } from './motion';
 
 // Botones y acciones
 export { Button, IconButton } from './primitives/Button';
@@ -43,6 +43,10 @@ export { HeroAmount, InOut } from './domain/HeroAmount';
 export type { HeroAmountProps, InOutProps } from './domain/HeroAmount';
 export { MovementRow } from './domain/MovementRow';
 export type { MovementRowProps } from './domain/MovementRow';
+export { Wordmark } from './domain/Wordmark';
+export { SpaceMark } from './domain/SpaceMark';
+export type { SpaceMarkProps } from './domain/SpaceMark';
+export { spaceInitial, spaceTint } from './domain/spaceTint';
 export { AmountKeypad } from './domain/AmountKeypad';
 export type { AmountKeypadProps, AmountKeypadHandle } from './domain/AmountKeypad';
 export { Stamp, DoubleRule, Total, KindBadge, AccountChip, KIND_ICON, KIND_TONE, ACCOUNT_ICON } from './domain/Marks';

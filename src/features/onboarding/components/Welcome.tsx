@@ -1,8 +1,7 @@
 import { HardDrive } from 'lucide-react';
 import { Link } from 'react-router';
 import { useT } from '../../../i18n';
-import { Button, DoubleRule } from '../../../ui';
-import { Wordmark } from './Wordmark';
+import { Button, DoubleRule, Wordmark } from '../../../ui';
 
 /** Paso 1: la marca, el aviso honesto y la salida a empezar, a los ejemplos o a un respaldo. */
 export function Welcome({ onStart, onDemo, showDemo }: { onStart: () => void; onDemo: () => void; showDemo: boolean }) {
@@ -19,7 +18,7 @@ export function Welcome({ onStart, onDemo, showDemo }: { onStart: () => void; on
       </div>
       <div className="onb-welcome__hero">
         <h1 id="onb-welcome-h" className="onb-welcome__h1" tabIndex={-1}>
-          <Wordmark />
+          <Wordmark stamp />
         </h1>
         <DoubleRule variant="double" animate animateKey="welcome" />
         <p className="onb-tagline">{t('onboarding.welcome.tagline')}</p>

@@ -1,38 +1,33 @@
-// Contenido de la página «Más» (DESIGN §10.15): todo destino que no cabe en la barra inferior, agrupado por bloque.
-import { groupNav, splitBottomBar } from '../registry/select';
-import type { NavEntry, NavGroup, SettingsSectionDef } from '../registry/types';
+// Contenido de la página «Más»: los destinos que no caben en la barra inferior, con todo lo suyo a un toque.
+import type { Destination } from '../registry/select';
+import type { NavEntry, Scope, SettingsSectionDef } from '../registry/types';
 
-export interface MoreInputs {
-  /** Entradas primarias del espacio (las dos primeras ya están en la barra inferior). */
-  primary: readonly NavEntry[];
-  /** Entradas `more` y `settings` del espacio y de la raíz. */
-  more: readonly NavEntry[];
-  /** Secciones de ajustes del espacio y de la raíz. */
-  sections: readonly SettingsSectionDef[];
+export interface MoreItem {
+  id: string;
+  scope: Scope;
+  to: string;
+  labelKey: string;
+  icon: NavEntry['icon'];
 }
 
-export function buildMoreGroups(input: MoreInputs): Array<{ group: NavGroup; entries: NavEntry[] }> {
-  const { overflow } = splitBottomBar(input.primary);
-  const entries: NavEntry[] = [...overflow, ...input.more];
-  const seen = new Set(entries.map((e) => `${e.scope}:${e.to}`));
-  // Las subpáginas de una entrada de ajustes (ajustes/espacio, ajustes/cuentas…) ya se alcanzan desde su índice:
-  // listarlas aquí repetía nombres («Cuentas» del libro y «Cuentas» de ajustes).
-  const settingsRoots = input.more.filter((e) => e.placement === 'settings' && e.to !== '');
-  const underSettings = (s: SettingsSectionDef) => settingsRoots.some((e) => e.scope === s.scope && s.to.startsWith(`${e.to}/`));
-  for (const section of input.sections) {
-    if (seen.has(`${section.scope}:${section.to}`) || underSettings(section)) continue;
-    seen.add(`${section.scope}:${section.to}`);
-    entries.push({
-      id: `settings:${section.id}`,
-      scope: section.scope,
-      to: section.to,
-      labelKey: section.labelKey,
-      icon: section.icon,
-      placement: 'settings',
-      group: 'config',
-      order: section.order,
-    });
+export interface MoreGroup {
+  id: string;
+  /** Sin título: los destinos de una sola pantalla van juntos arriba. */
+  labelKey: string | null;
+  items: MoreItem[];
+}
+
+export function buildMoreGroups(overflow: readonly Destination[], settings: readonly SettingsSectionDef[]): MoreGroup[] {
+  const single: MoreItem[] = [];
+  const groups: MoreGroup[] = [];
+  for (const d of overflow) {
+    if (d.id === 'settings' && settings.length > 0) {
+      groups.push({ id: d.id, labelKey: d.labelKey, items: settings.map(({ id, scope, to, labelKey, icon }) => ({ id: `settings:${id}`, scope, to, labelKey, icon })) });
+    } else if (d.sections.length === 1) {
+      single.push({ id: d.id, scope: 'workspace', to: d.landing.to, labelKey: d.labelKey, icon: d.icon });
+    } else {
+      groups.push({ id: d.id, labelKey: d.labelKey, items: d.sections.map(({ id, to, labelKey, icon }) => ({ id, scope: 'workspace', to, labelKey, icon })) });
+    }
   }
-  // Las entradas `settings` de la navegación pertenecen al bloque de configuración salvo que digan otro.
-  return groupNav(entries.map((e) => (e.placement === 'settings' && e.group === undefined ? { ...e, group: 'config' as const } : e)));
+  return single.length === 0 ? groups : [{ id: 'single', labelKey: null, items: single }, ...groups];
 }

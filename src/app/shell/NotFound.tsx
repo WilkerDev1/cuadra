@@ -9,7 +9,7 @@ export function NotFound() {
     <main className="shell-center">
       <h1>{t('notFound.title')}</h1>
       <p>{t('notFound.body')}</p>
-      <Link className="shell-button" to="/">
+      <Link className="ui-btn ui-btn--filled" to="/">
         {t('notFound.action')}
       </Link>
     </main>
