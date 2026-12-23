@@ -26,9 +26,3 @@ export function workspaceInitial(name: string): string {
   const match = /[\p{L}\p{N}]/u.exec(name.trim());
   return (match?.[0] ?? '·').toLocaleUpperCase('es');
 }
-
-/** Tinta efectiva (1–8) de un espacio: la guardada o la que le toca por su id. */
-export function effectiveTintKey(color: string | null | undefined, id: string): string {
-  const m = /var\(--tint-([1-8])\)/.exec(workspaceTint(color, id));
-  return m === null ? `tint-${(hashString(id) % 8) + 1}` : `tint-${m[1]}`;
-}

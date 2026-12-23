@@ -1,0 +1,64 @@
+// De qué espacio son los ajustes que se están viendo: el de la ruta o, en las pantallas de la app, el último abierto.
+import { useCallback } from 'react';
+import type { Id, SettingsMap, WorkspaceSettingsMap, WorkspaceSummary } from '../../core';
+import { useCuadra } from '../data/CuadraProvider';
+import { useOptionalWorkspaceId, useSetting, useWorkspaces } from '../data/hooks';
+import { errorMessage } from '../data/errorMessage';
+import { t } from '../../i18n';
+import { queryDefs } from '../data/queryDefs';
+import { useCuadraQuery } from '../data/useCuadraQuery';
+import { useReversible, type Undo } from '../data/useReversible';
+import { useUiStore } from '../state/uiStore';
+import type { SettingsSectionDef } from '../registry/types';
+import { resolveTo } from '../registry/links';
+
+export function useSettingsSpace(): WorkspaceSummary | undefined {
+  const routeId = useOptionalWorkspaceId();
+  const last = useUiStore((s) => s.lastWorkspaceId);
+  const { data } = useWorkspaces({ includeArchived: true });
+  const id = routeId ?? last;
+  return data?.find((w) => w.id === id);
+}
+
+/** Dónde empieza Ajustes: el índice del espacio o, sin ninguno, el de la app. */
+export const settingsHome = (wsId: Id | undefined): string => (wsId === undefined ? '/ajustes' : `/e/${wsId}/ajustes`);
+export const sectionPath = (s: Pick<SettingsSectionDef, 'scope' | 'to'>, wsId: Id | undefined): string => resolveTo(s.scope, s.to, wsId);
+
+type Key = keyof WorkspaceSettingsMap;
+
+/**
+ * Un ajuste del espacio: `[valor, guardar]`. Guarda al momento; con `toast` lo dice y deja deshacerlo (lo que no se
+ * arregla con el mismo toque). Si algo falla se avisa y queda como estaba.
+ */
+export function useSpaceSetting<K extends Key>(
+  wsId: Id | undefined,
+  key: K,
+): [WorkspaceSettingsMap[K] | undefined, (value: WorkspaceSettingsMap[K], toast?: { key: string; params?: Record<string, string | number> }) => Promise<boolean>] {
+  const cuadra = useCuadra();
+  const reversible = useReversible();
+  const { data } = useCuadraQuery({ ...queryDefs.workspaceSetting(wsId ?? '', key), enabled: wsId !== undefined });
+  const save = useCallback(
+    (value: WorkspaceSettingsMap[K], toast?: { key: string; params?: Record<string, string | number> }) =>
+      reversible(async (): Promise<Undo> => {
+        if (wsId === undefined) throw new Error(`«${key}» se guardó sin espacio`);
+        const before = await cuadra.settings.getWs(wsId, key);
+        await cuadra.settings.setWs(wsId, key, value);
+        return () => cuadra.settings.setWs(wsId, key, before);
+      }, toast),
+    [cuadra, reversible, wsId, key],
+  );
+  return [data as WorkspaceSettingsMap[K] | undefined, save];
+}
+
+/** Un ajuste de la app guardado en la base: `[valor, guardar]`. Si no se pudo guardar, se dice. */
+export function useInstallSetting<K extends keyof SettingsMap>(key: K): readonly [SettingsMap[K] | undefined, (value: SettingsMap[K]) => void] {
+  const [value, save] = useSetting(key);
+  const pushToast = useUiStore((s) => s.pushToast);
+  const set = useCallback(
+    (next: SettingsMap[K]) => {
+      save(next).catch((e: unknown) => pushToast({ message: 'common.error.toast', params: { message: errorMessage(e, t) }, tone: 'warn' }));
+    },
+    [save, pushToast],
+  );
+  return [value, set];
+}

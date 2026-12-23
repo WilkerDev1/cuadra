@@ -24,6 +24,7 @@ import androidx.core.view.WindowInsetsCompat
 class MainActivity : TauriActivity() {
   private var webView: WebView? = null
   private var sharedText = ""
+  private var background = Color.WHITE
 
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge()
@@ -68,6 +69,7 @@ class MainActivity : TauriActivity() {
     @JavascriptInterface
     fun setBars(dark: Boolean, color: String) = runOnUiThread {
       val background = try { Color.parseColor(color) } catch (_: IllegalArgumentException) { return@runOnUiThread }
+      this@MainActivity.background = background
       findViewById<View>(android.R.id.content).setBackgroundColor(background)
       webView?.setBackgroundColor(background)
       WindowCompat.getInsetsController(window, window.decorView).apply {
@@ -83,7 +85,10 @@ class MainActivity : TauriActivity() {
     fun print() = runOnUiThread {
       val view = webView ?: return@runOnUiThread
       val title = view.title?.takeIf { it.isNotBlank() } ?: getString(R.string.app_name)
+      // El fondo del webview también se imprime, márgenes incluidos: en papel, blanco aunque el tema sea oscuro.
+      view.setBackgroundColor(Color.WHITE)
       val adapter = AfterPrint(view.createPrintDocumentAdapter(title)) {
+        view.setBackgroundColor(background)
         view.evaluateJavascript("dispatchEvent(new Event('afterprint'))", null)
       }
       (getSystemService(Context.PRINT_SERVICE) as PrintManager).print(title, adapter, PrintAttributes.Builder().build())

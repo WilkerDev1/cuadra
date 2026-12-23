@@ -4,13 +4,14 @@ import { Copy, Pencil, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { describeFilter, type Account, type Field, type SavedView, type TxFilter, type Warning } from '../../../core';
 import { useAccounts, useFields, useViews, useWorkspaceId } from '../../../app/data/hooks';
+import { SettingsPage } from '../../../app/settings';
 import { useT } from '../../../i18n';
 import { Banner, Dialog, EmptyState, Field as FormField, InfoTip, Input, LedgerList, Menu } from '../../../ui';
-import { Frame } from '../components/Frame';
 import { Gate } from '../components/Load';
 import { ReorderButtons, useAnnouncer } from '../components/Reorder';
 import { fullOrder, moveId, positionOf } from '../lib/reorder';
 import { useRun } from '../lib/useRun';
+import '../settings.css';
 
 const KINDS = ['filter', 'summary', 'report'] as const;
 type Kind = (typeof KINDS)[number];
@@ -25,7 +26,7 @@ export function Component() {
   const empty = [filters, summaries, reports].every((q) => (q.data?.length ?? 0) === 0);
   const ctx = { fields: fields.data ?? [], accounts: accounts.data ?? [] };
   return (
-    <Frame title={t('sec.views')}>
+    <SettingsPage section="views">
       <Gate queries={[filters, summaries, reports, fields, accounts]}>
         {empty ? (
           <EmptyState message={t('views.empty')} />
@@ -37,7 +38,7 @@ export function Component() {
           </div>
         )}
       </Gate>
-    </Frame>
+    </SettingsPage>
   );
 }
 

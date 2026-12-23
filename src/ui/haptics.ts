@@ -24,8 +24,23 @@ export function setHapticEngine(next: Engine | null): void {
   engine = next ?? web;
 }
 
+let on = true;
+
+/** El ajuste «Vibración» de este aparato. */
+export function setHapticsOn(value: boolean): void {
+  on = value;
+}
+
+/** ¿Tiene este aparato con qué vibrar? Sin eso, el ajuste no se enseña. */
+export function canVibrate(): boolean {
+  if (engine !== web) return true;
+  // Los navegadores de escritorio tienen la función aunque no haya motor: solo cuenta con pantalla táctil.
+  return typeof navigator !== 'undefined' && 'vibrate' in navigator && typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
+}
+
 /** Nunca es la única señal: siempre acompaña a algo que ya se ve. */
 export function haptic(kind: HapticKind): void {
+  if (!on) return;
   try {
     engine(kind);
   } catch {

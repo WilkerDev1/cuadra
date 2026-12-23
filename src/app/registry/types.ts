@@ -49,9 +49,15 @@
 //     // espacio lleva ese módulo. `uses: ['taxes']` si solo cambia algo por dentro; ahí se pregunta `useModule('taxes')`.
 //     flag: 'invoices',
 //
-//     // Secciones de Ajustes (índice de /e/:wsId/ajustes, página «Más» y búsqueda).
+//     // Pantallas de Ajustes: salen en el índice, en su grupo, y las encuentran los dos buscadores. Cada una se pinta
+//     // dentro de `<SettingsPage section="fields">` (app/settings). `useValue` es lo que hay puesto, a la derecha de la fila.
 //     settingsSections: [
-//       { id: 'fields', scope: 'workspace', labelKey: 'settings.fields', icon: BookOpen, to: 'ajustes/campos', order: 10 },
+//       { id: 'fields', scope: 'workspace', group: 'space', labelKey: 'settings.sec.fields', wordsKey: 'settings.sec.fields.words',
+//         icon: Tags, to: 'ajustes/campos', order: 60, useValue: useFieldCount },
+//     ],
+//     // Ajustes sueltos: se pintan con `<SettingRow id="appearance.theme" />` y se cambian también desde el buscador.
+//     settings: [
+//       { id: 'appearance.theme', section: 'appearance', labelKey: 'settings.theme', control: { kind: 'choice', options: […], use: useThemeSetting } },
 //     ],
 //
 //     // Pantalla de bloqueo a pantalla completa (solo UNA feature la define: `auth`). El shell la muestra cuando
@@ -64,7 +70,7 @@
 //
 // Reglas: ids únicos en todo el registro; `shortcut` y `goKey` únicos; las features no se importan entre sí.
 import type { LucideIcon } from 'lucide-react';
-import type { ComponentType } from 'react';
+import type { ComponentType, ReactNode } from 'react';
 import type { Id } from '../../core';
 import type { ModuleId } from './modules';
 
@@ -141,17 +147,37 @@ export interface QuickAction {
   flag?: ModuleId;
 }
 
+/** `narrow`: una columna (móvil y su miniatura en Ajustes). `wide`: el panel de escritorio. */
+export type HomeLayout = 'narrow' | 'wide';
+export interface HomeCardProps {
+  workspaceId: Id;
+  layout: HomeLayout;
+}
+
 export interface HomeCardDef {
   id: string;
   titleKey: string;
   order: number;
+  /** En el panel de escritorio: `full` va en la columna ancha y `half` en la estrecha. */
   size: 'full' | 'half';
   /** Visible sin que el espacio ni su plantilla digan nada. */
   defaultVisible: boolean;
+  /** Solo tiene sentido en los espacios de estas plantillas: en los demás ni sale ni se ofrece. */
+  in?: readonly string[];
+  /** Siempre la primera y no se quita: con ella Inicio nunca queda vacío. */
+  pinned?: true;
+  /** De paso: la pone la app mientras haga falta (lo que queda por poner), también en un libro en blanco. No se elige. */
+  passing?: true;
+  /** Necesita sitio: solo sale en el panel de escritorio. */
+  wide?: true;
   /** Solo con este módulo puesto. */
   flag?: ModuleId;
-  lazy: () => Promise<{ Component: ComponentType<{ workspaceId: Id }> }>;
+  /** Si no tiene nada que decir, devuelve `null` y no ocupa sitio. */
+  lazy: () => Promise<{ Component: ComponentType<HomeCardProps> }>;
 }
+
+/** Los tres grupos de Ajustes: lo de este espacio, traer y guardar, y la app en este aparato. */
+export type SettingsGroupId = 'space' | 'carry' | 'app';
 
 export interface SettingsSectionDef {
   id: string;
@@ -160,8 +186,45 @@ export interface SettingsSectionDef {
   icon: LucideIcon;
   to: string;
   order: number;
-  /** Solo con este módulo puesto. */
-  flag?: ModuleId;
+  /** Por defecto, `space` si es del espacio y `app` si no. */
+  group?: SettingsGroupId;
+  /** Cómo la buscaría la gente: palabras sueltas en una clave i18n. */
+  wordsKey?: string;
+  /** Es un hook: lo que hay puesto ahora, corto, para la derecha de su fila. `wsId` es el espacio del índice, si hay. */
+  useValue?: (wsId: Id | undefined) => ReactNode;
+  /** Se abre desde otra pantalla o buscándola; no sale en el índice. */
+  unlisted?: true;
+  /** `false` si en este aparato no serviría de nada (atajos sin teclado): ni en la lista ni buscándola. */
+  available?: () => boolean;
+  /** Solo con este módulo puesto; con varios, con cualquiera de ellos. */
+  flag?: ModuleId | readonly ModuleId[];
+}
+
+/** Lo que se cambia en la propia fila, aquí y en el buscador. `use` es un hook: `[valor, guardar]`. */
+export type SettingControl =
+  | { kind: 'switch'; use: (wsId: Id | undefined) => readonly [boolean | undefined, (on: boolean) => void] }
+  | {
+      kind: 'choice';
+      /** De 2 a 5 salen como `ButtonGroup`; más, como `Select`. */
+      options: readonly { value: string; labelKey: string; icon?: LucideIcon }[];
+      /** Nombre de un valor guardado que no está entre las opciones (`{n}`): sale como una más mientras siga puesto. */
+      otherKey?: string;
+      use: (wsId: Id | undefined) => readonly [string | undefined, (value: string) => void];
+    };
+
+/** Un ajuste suelto. Sin `control`, el buscador lleva a su pantalla. */
+export interface SettingDef {
+  id: string;
+  /** Pantalla de Ajustes donde vive. */
+  section: string;
+  labelKey: string;
+  /** Una consecuencia, en una línea. Solo si no se ve al cambiarlo. */
+  hintKey?: string;
+  wordsKey?: string;
+  control?: SettingControl;
+  /** `false` si en este aparato no serviría de nada (vibrar en un ordenador). */
+  available?: () => boolean;
+  flag?: ModuleId | readonly ModuleId[];
 }
 
 /** Lo que recibe la pantalla de bloqueo. Desbloquear/bloquear van por `useAuth()` de `app/data/hooks`. */
@@ -175,6 +238,12 @@ export interface LockScreenDef {
   lazy: () => Promise<{ Component: ComponentType<LockScreenProps> }>;
 }
 
+/** Un campo que un módulo pone al anotar. */
+export interface ModuleField {
+  module: ModuleId;
+  labelKey: string;
+}
+
 export interface FeatureModule {
   id: string;
   routes?: FeatureRoute[];
@@ -182,10 +251,14 @@ export interface FeatureModule {
   quickActions?: QuickAction[];
   homeCards?: HomeCardDef[];
   settingsSections?: SettingsSectionDef[];
+  settings?: SettingDef[];
   /** Solo una feature debería registrarla; el shell usa la primera por orden de id. */
   lockScreen?: LockScreenDef;
   /** Toda la feature pertenece a este módulo: con él apagado no se enseña nada suyo. Sus rutas siguen abriendo. */
   flag?: ModuleId;
-  /** Módulos que solo cambian algo por dentro (campos de un formulario, una línea). Pregúntalos con `useModule(id)`. */
-  uses?: readonly ModuleId[];
+  /**
+   * Módulos que solo cambian algo por dentro (campos de un formulario, una línea). Pregúntalos con `useModule(id)`. Con
+   * `labelKey`, «Qué lleva» enseña qué campo es: `{ module: 'taxes', labelKey: 'capture.ncf' }`.
+   */
+  uses?: readonly (ModuleId | ModuleField)[];
 }

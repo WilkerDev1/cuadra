@@ -1,10 +1,10 @@
-import { ArrowLeft, KeyRound, Lock, LockOpen, ShieldCheck, ShieldOff } from 'lucide-react';
+import { KeyRound, Lock, LockOpen, ShieldCheck, ShieldOff } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { Link } from 'react-router';
 import { useCuadra } from '../../../app/data/CuadraProvider';
-import { useAuth, usePushToast, useReturnToWorkspace } from '../../../app/data/hooks';
+import { useAuth, usePushToast } from '../../../app/data/hooks';
 import { errorMessage } from '../../../app/data/errorMessage';
 import { isCryptoAvailable, type AuthStatus } from '../../../core';
+import { SettingGroup, SettingRow, SettingsPage } from '../../../app/settings';
 import { useT } from '../../../i18n';
 import { formatDate } from '../../../i18n/format';
 import { Banner, Button, Field, Input, Skeleton } from '../../../ui';
@@ -28,7 +28,6 @@ type Reveal = { recoveryKey: string; profileName: string | null; doneToast: stri
 export function Component() {
   const t = useT();
   const auth = useAuth();
-  const back = useReturnToWorkspace();
   const [loadError, setLoadError] = useState(false);
   const [reveal, setReveal] = useState<Reveal | null>(null);
   const pushToast = usePushToast();
@@ -87,17 +86,12 @@ export function Component() {
   }
 
   return (
-    <div className="auth-sec">
-      <header className="auth-sec__head">
-        <Link to={back.to} className="auth-back">
-          <ArrowLeft aria-hidden="true" />
-          {back.name ?? t('auth.back')}
-        </Link>
-        <h1 className="auth-sec__title">{t('auth.settings.title')}</h1>
-        {status === null ? null : <StatusLine status={status} />}
-      </header>
+    <SettingsPage section="security" meta={status === null ? undefined : <StatusLine status={status} />}>
+      <SettingGroup>
+        <SettingRow id="security.hideAmounts" />
+      </SettingGroup>
       {body}
-    </div>
+    </SettingsPage>
   );
 }
 
