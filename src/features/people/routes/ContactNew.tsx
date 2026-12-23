@@ -22,12 +22,14 @@ export function Component() {
   const [phone, setPhone] = useState('');
   const [taxId, setTaxId] = useState('');
   const [wrong, setWrong] = useState<Wrong | null>(null);
-  /** El documento cuyo último dígito no cuadra y ya se avisó: hay documentos reales así, y a la segunda se guarda. */
+  /** El documento cuyo último dígito no cuadra y ya se avisó: hay documentos reales así, y a la segunda se guarda. Sin
+   *  guiones, porque el campo los pone solo al salir de él. */
   const warned = useRef<string | null>(null);
+  const bare = taxId.replace(/[\s.-]/g, '');
   const nameField = useRef<HTMLInputElement>(null);
   const taxField = useRef<HTMLInputElement>(null);
   const create = useCuadraMutation(
-    (c) => c.contacts.create({ workspaceId: ws, name: name.trim(), phone: phone.trim(), ...(taxId.trim() === '' ? {} : { taxId: taxId.trim() }) }, { acceptTaxId: warned.current === taxId.trim() }),
+    (c) => c.contacts.create({ workspaceId: ws, name: name.trim(), phone: phone.trim(), ...(taxId.trim() === '' ? {} : { taxId: taxId.trim() }) }, { acceptTaxId: warned.current === bare }),
     { successToast: (c) => ({ key: 'contacts.toast.created', params: { name: c.name } }), errorToast: false },
   );
   const edit = (set: (v: string) => void) => (e: { currentTarget: { value: string } }) => {
@@ -51,8 +53,8 @@ export function Component() {
         const code = error instanceof DomainError ? error.code : null;
         const reason = error instanceof DomainError ? error.details?.reason : undefined;
         const other = error instanceof DomainError && typeof error.details?.contactId === 'string' ? error.details.contactId : null;
-        if (code === 'tax_id_invalid' && reason === 'digit') warned.current = taxId.trim();
-        fail({ field: code === 'tax_id_invalid' || reason === 'same_tax_id' ? 'taxId' : 'name', text: warned.current === taxId.trim() && code === 'tax_id_invalid' && reason === 'digit' ? t('contacts.taxId.digit') : errorMessage(error, t), other });
+        if (code === 'tax_id_invalid' && reason === 'digit') warned.current = bare;
+        fail({ field: code === 'tax_id_invalid' || reason === 'same_tax_id' ? 'taxId' : 'name', text: warned.current === bare && code === 'tax_id_invalid' && reason === 'digit' ? t('contacts.taxId.digit') : errorMessage(error, t), other });
       },
     });
   };
@@ -70,7 +72,7 @@ export function Component() {
           <Input type="tel" value={phone} maxLength={40} autoComplete="off" onChange={edit(setPhone)} />
         </Field>
         <Field label={t('contacts.taxId')} half="wide" {...said('taxId')}>
-          <Input ref={taxField} value={taxId} maxLength={40} inputMode="numeric" autoComplete="off" onChange={edit(setTaxId)} />
+          <Input ref={taxField} format="taxId" value={taxId} maxLength={40} onChange={edit(setTaxId)} />
         </Field>
       </FieldGroup>
       <SheetSave>

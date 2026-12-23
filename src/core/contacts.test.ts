@@ -137,4 +137,14 @@ describe('buildStatement', () => {
     );
     expect(statementText(buildStatement([], { side: 'owe', to: '2026-06-15' }), { contact: 'Ana', issuer: '' }, f)).toBe('title Ana\n\ntotal_nothing $0 06-15');
   });
+
+  it('como texto: lo pagado de más se dice a favor, sin signo menos', () => {
+    const t = (key: string, params: Record<string, string | number> = {}) => `${key.slice('contacts.statement.'.length)}${Object.values(params).map((v) => ` ${v}`).join('')}`;
+    const f = { t, money: (m: number) => `$${m}`, date: (d: string) => d.slice(5) };
+    const paid = [ledger([charge('2026-06-01', 100), charge('2026-06-10', 20)], [pay('2026-06-05', 150)])];
+    const text = (from: string | null) => statementText(buildStatement(paid, { side: 'owed', from, to: '2026-06-15' }), { contact: 'Ana', issuer: '' }, f);
+    expect(text(null)).toContain('06-05 · payment · −$150 · balance_credit $50');
+    expect(text('2026-06-06')).toContain('opening_credit $50\n06-10 · charge · +$20 · balance_credit $30');
+    expect(text(null)).not.toContain('$-');
+  });
 });

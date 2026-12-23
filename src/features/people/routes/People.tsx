@@ -15,7 +15,7 @@ import type { ContactSummary, DebtSide } from '../../../core';
 import { useT } from '../../../i18n';
 import { formatShortDate } from '../../../i18n/format';
 import { AmountText, Banner, Button, cx, EmptyState, InOut, Input, List, ListGroup, ListItem, PageHeader, Skeleton, Table, type TableColumn } from '../../../ui';
-import { creditTexts, dueCell, dueText, groupPeople, overdueMeta, positionOf, remindedText, standingOf } from '../logic/people';
+import { creditText, creditTexts, dueCell, dueText, groupPeople, overdueMeta, positionOf, remindedText, standingOf } from '../logic/people';
 import { linkIn, sideWord, TABLE_REM, usePlace } from '../use';
 import '../people.css';
 
@@ -95,14 +95,16 @@ export function Component() {
 
   const columns: TableColumn<ContactSummary>[] = [
     { key: 'name', header: t('contacts.col.name'), grow: true, render: (c) => <a className="ppl-link truncate" {...linkIn(open(`personas/${c.id}`))}>{c.name}</a> },
-    ...(side === 'owe' ? [] : [{ key: 'owed', header: t('contacts.side.owed'), align: 'end' as const, numeric: true, render: (c: ContactSummary) => cell(c.owedMinor), footer: total(totals.owedMinor) }]),
-    ...(side === 'owed' ? [] : [{ key: 'owe', header: t('contacts.side.owe'), align: 'end' as const, numeric: true, render: (c: ContactSummary) => cell(c.oweMinor), footer: total(totals.oweMinor) }]),
-    { key: 'due', header: t('contacts.col.due'), width: '11rem', render: (c) => <span className={cx(standingOf(c) === 'overdue' && 'ppl-late')}>{standingOf(c) === 'clear' ? creditTexts(c, money, t).join(' · ') : dueCell(c.nextDueDate, today, t)}</span> },
+    ...(side === 'owe' ? [] : [{ key: 'owed', header: t('contacts.side.owed'), align: 'end' as const, numeric: true, render: (c: ContactSummary) => cell(c.owedMinor, 'owed', c.owedCreditMinor), footer: total(totals.owedMinor) }]),
+    ...(side === 'owed' ? [] : [{ key: 'owe', header: t('contacts.side.owe'), align: 'end' as const, numeric: true, render: (c: ContactSummary) => cell(c.oweMinor, 'owe', c.oweCreditMinor), footer: total(totals.oweMinor) }]),
+    { key: 'due', header: t('contacts.col.due'), width: '11rem', render: (c) => <span className={cx(standingOf(c) === 'overdue' && 'ppl-late')}>{standingOf(c) === 'clear' ? '' : dueCell(c.nextDueDate, today, t)}</span> },
     { key: 'last', header: t('contacts.col.last'), width: '7rem', render: (c) => (c.lastDate === null ? '' : formatShortDate(c.lastDate, today)) },
     { key: 'act', header: t('contacts.col.act'), align: 'end', width: '6.5rem', render: (c) => <span onClick={(e) => e.stopPropagation()}>{act(c)}</span> },
   ];
-  function cell(minor: number) {
-    return minor === 0 ? '' : <AmountText minor={minor} currency={currency} size="table" neutral />;
+  // Lo pagado de más va en la columna de su lado: es dinero, no una fecha.
+  function cell(minor: number, of: DebtSide, creditMinor: number) {
+    if (minor !== 0) return <AmountText minor={minor} currency={currency} size="table" neutral />;
+    return creditMinor > 0 ? <span className="ppl-owes">{creditText(of, money(creditMinor), t)}</span> : '';
   }
   function total(minor: number) {
     return query !== '' ? null : <AmountText minor={minor} currency={currency} size="table" neutral />;

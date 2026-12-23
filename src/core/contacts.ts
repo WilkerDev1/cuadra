@@ -209,6 +209,8 @@ export function statementText(s: ContactStatementData, who: { contact: string; i
     const label = t(`contacts.statement.${l.what}`, { number: l.number ?? '' }).trim();
     return l.note === '' ? label : `${label}: ${l.note}`;
   };
+  /** Un saldo de la cuenta. En negativo es que pagó de más: se dice así, que un «-» en un mensaje no se entiende. */
+  const at = (key: 'opening' | 'balance', minor: number): string => t(`contacts.statement.${key}${minor < 0 ? '_credit' : ''}`, { amount: money(Math.abs(minor)) });
   const total = s.closingMinor < 0 ? 'credit' : s.closingMinor === 0 ? 'nothing' : s.side === 'owed' ? 'owed' : 'owe';
   const out = [
     [t('contacts.statement.title', { name: who.contact }), who.issuer].filter((x) => x !== '').join('\n'),
@@ -229,8 +231,8 @@ export function statementText(s: ContactStatementData, who: { contact: string; i
     out.push(
       [
         t('contacts.statement.lines'),
-        ...(s.from === null ? [] : [t('contacts.statement.opening', { amount: money(s.openingMinor) })]),
-        ...s.lines.map((l) => `${date(l.date)} · ${what(l)} · ${l.chargeMinor > 0 ? '+' : '−'}${money(l.chargeMinor + l.paymentMinor)} · ${t('contacts.statement.balance', { amount: money(l.balanceMinor) })}`),
+        ...(s.from === null ? [] : [at('opening', s.openingMinor)]),
+        ...s.lines.map((l) => `${date(l.date)} · ${what(l)} · ${l.chargeMinor > 0 ? '+' : '−'}${money(l.chargeMinor + l.paymentMinor)} · ${at('balance', l.balanceMinor)}`),
       ].join('\n'),
     );
   }

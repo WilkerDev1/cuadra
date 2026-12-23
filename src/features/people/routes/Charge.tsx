@@ -18,10 +18,14 @@ import { MoneyForm, type Extra } from '../components/MoneyForm';
 import { PersonPick } from '../components/PersonPick';
 import { PersonLine } from '../components/PersonLine';
 import { balanceAfter, creditText, netPending } from '../logic/people';
-import { useListField } from '../use';
+import { useAskedFor, useListField } from '../use';
 import '../people.css';
 
 export function Component() {
+  return <Charge key={useAskedFor()} />;
+}
+
+function Charge() {
   const t = useT();
   const ws = useWorkspaceId();
   const today = useToday();
@@ -42,7 +46,8 @@ export function Component() {
   const sale = side === 'owed' ? category?.options.find((o) => o.key === 'ventas' && o.active)?.id : undefined;
   const [chosen, setChosen] = useState<Id | null | undefined>(undefined);
   const categoryId = chosen === undefined ? (sale ?? null) : chosen;
-  const contact = useCuadraQuery({ ...queryDefs.contact(ws, who ?? ''), enabled: who !== null }).data;
+  const asked = useCuadraQuery({ ...queryDefs.contact(ws, who ?? ''), enabled: who !== null });
+  const contact = asked.data;
 
   const title = t(debtId !== null ? 'debts.add' : side === 'owed' ? 'contacts.charge.title' : 'contacts.owe.title');
   useEffect(() => {
@@ -73,6 +78,8 @@ export function Component() {
       </div>
     );
   }
+  // Sin su ficha no se sabe cuánto debe: mejor esperar que decir «No te debe nada».
+  if (who !== null && contact === undefined && !asked.isError) return <Skeleton rows={4} />;
   const extras: Extra[] = [
     { id: 'note', label: t(side === 'owed' ? 'contacts.note.owed' : 'contacts.note.owe'), value: note.trim() === '' ? t('contacts.note.short') : note, icon: StickyNote, field: <Input value={note} maxLength={200} autoComplete="off" onChange={(e) => { setNote(e.currentTarget.value); sheet.setDirty(true); }} /> },
     { id: 'date', label: t('contacts.date'), value: date === today ? t('ui.date.today') : formatShortDate(date, today), icon: CalendarDays, half: debtId === null, field: <DateField value={date} today={today} posting onChange={(d) => d !== '' && setDate(d)} /> },

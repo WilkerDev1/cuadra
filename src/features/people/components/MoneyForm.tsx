@@ -41,8 +41,8 @@ export interface MoneyFormProps {
 export function MoneyForm({ propose = null, submitLabel, busy, extras, children, error = null, hint, onDirty, onSubmit }: MoneyFormProps) {
   const t = useT();
   const keypad = useKeypadMode();
-  const { minorDigits } = useCurrency();
   const currency = useCurrency();
+  const { minorDigits } = currency;
   const start = moneyText(propose, minorDigits);
   const [expr, setExpr] = useState(start);
   const [minor, setMinor] = useState<Minor | null>(propose);

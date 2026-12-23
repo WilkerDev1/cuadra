@@ -44,7 +44,8 @@
 .ppl-state[data-state="paid"] { color: var(--c-in); }
 
 /* Compartir: el mensaje como se manda, y sus dos botones. */
-.ppl-share__text { font: var(--type-body-md); field-sizing: content; min-block-size: 12rem; }
+/* El renglón y la letra van juntos: con otra altura, las rayas tachan el mensaje. */
+.ppl-share__text.ui-textarea { --lh: 1.5rem; font: 400 0.875rem/var(--lh) var(--font); min-block-size: 12rem; }
 .ppl-share__do { display: flex; flex-wrap: wrap; gap: var(--s-2); }
 .ppl-share__do > :first-child { flex: 1 1 12rem; }
 .ppl-stack { display: grid; gap: var(--s-2); }
@@ -119,6 +120,8 @@
   /* Con un solo concepto, su importe es el total, que va justo debajo. */
   .ppl-lines[data-one]:not([data-taxes], [data-discounts]) .ppl-item__sum { display: none; }
   .ppl-lines[data-one]:not([data-taxes], [data-discounts]) .ppl-item__price { grid-column: 2 / -1; }
+  /* Con descuento e impuesto, el importe queda solo: el renglón entero, o se sale de la columna de la cantidad. */
+  .ppl-lines[data-taxes][data-discounts] .ppl-item__sum { grid-column: 1 / -1; }
 }
 /* Letra al 200 % en el teléfono: cada dato, su renglón. */
 @container ppllines (width < 14rem) {
@@ -126,11 +129,15 @@
   .ppl-lines[data-one]:not([data-taxes], [data-discounts]) .ppl-item > *, .ppl-lines .ppl-item.ppl-item > * { grid-column: 1; }
 }
 @container ppllines (width >= 40rem) {
-  .ppl-item { --price: 8.5rem; --cols: minmax(0, 1fr) 3.5rem var(--price); grid-template-columns: var(--cols) 7rem; align-items: start; }
+  /* La última, el importe: caben nueve cifras y sus centavos sin pisar la × de la fila. */
+  .ppl-item { --price: 8.5rem; --cols: minmax(0, 1fr) 3.5rem var(--price); grid-template-columns: var(--cols) 8rem; align-items: start; }
   .ppl-lines[data-discounts] .ppl-item { --cols: minmax(0, 1fr) 3.5rem var(--price) 5rem; }
-  .ppl-lines[data-taxes] .ppl-item { --price: 7.5rem; --cols: minmax(0, 1fr) 3.5rem var(--price) 7rem; }
-  .ppl-lines[data-taxes][data-discounts] .ppl-item { --cols: minmax(0, 1fr) 3rem 7rem 4.5rem 6.5rem; gap: var(--s-3); }
-  .ppl-lines .ppl-item > * { grid-column: auto; order: 0; }
+  .ppl-lines[data-taxes] .ppl-item { --price: 7.5rem; --cols: minmax(0, 1fr) 3.5rem var(--price) 8.5rem; }
+  .ppl-lines[data-taxes][data-discounts] .ppl-item { --cols: minmax(0, 1fr) 3rem 6.5rem 3.5rem 8.5rem; gap: var(--s-3); }
+  /* La clase repetida: sin ella, el sitio del impuesto en estrecho gana también aquí y lo baja de renglón. */
+  .ppl-lines .ppl-item.ppl-item > * { grid-column: auto; order: 0; }
+  /* Que el aro de la × no toque la cifra. */
+  .ppl-item__sum { padding-inline-end: var(--s-1); }
   .ppl-lines .ppl-item[data-folded] { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
   /* Las columnas no se mueven porque una fila tenga asa o × y otra no. */
   .ppl-lines .ui-rowedit__grip[data-off] { inline-size: var(--touch); }
@@ -148,6 +155,13 @@
     --row: 3.25rem; display: block; margin-block-start: var(--seg-gap); block-size: calc(var(--row) * var(--left)); cursor: text;
     background: repeating-linear-gradient(transparent 0 calc(var(--row) - 1px), var(--c-outline-variant) calc(var(--row) - 1px) var(--row)) var(--s-4) 0 / calc(100% - 2 * var(--s-4)) 100% no-repeat var(--field-bg);
   }
+}
+/* Con descuento o impuesto, el concepto necesita su renglón hasta que hay sitio de verdad. */
+@container ppllines (40rem <= width < 50rem) {
+  .ppl-lines[data-discounts] .ppl-item { --cols: 3.5rem minmax(0, 1fr) 5rem; }
+  .ppl-lines[data-taxes] .ppl-item { --cols: 3.5rem minmax(0, 1fr) 8.5rem; }
+  .ppl-lines[data-taxes][data-discounts] .ppl-item { --cols: 3rem minmax(0, 1fr) 3.5rem 8.5rem; }
+  .ppl-lines:is([data-taxes], [data-discounts]) .ppl-item:not([data-folded]) > .ppl-item__what { grid-column: 1 / -1; }
 }
 .ppl-sums { margin: 0; justify-content: end; gap: var(--s-1); }
 .ppl-sums > div { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 var(--s-4); color: var(--c-on-surface-variant); }

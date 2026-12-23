@@ -104,8 +104,13 @@
   background: repeating-linear-gradient(transparent 0 calc(var(--lh) - 1px), var(--rule, var(--c-outline)) calc(var(--lh) - 1px) var(--lh)) local;
 }
 .ui-textarea:focus-visible { --rule: var(--c-primary); outline: none; }
-.ui-textarea:not([data-bare]) { padding: var(--s-1) var(--s-3) var(--s-2); border-radius: var(--shape-md); background-color: var(--field-bg); background-origin: content-box; background-clip: content-box, border-box; }
-.ui-textarea:not([data-bare]):focus-visible { background-color: var(--c-secondary-container); }
+/* Las rayas, dentro del margen; el papel, hasta el borde: dos capas, que con una sola el color se recorta con las rayas. */
+.ui-textarea:not([data-bare]) {
+  padding: var(--s-1) var(--s-3) var(--s-2); border-radius: var(--shape-md);
+  background-image: repeating-linear-gradient(transparent 0 calc(var(--lh) - 1px), var(--rule, var(--c-outline)) calc(var(--lh) - 1px) var(--lh)), linear-gradient(var(--field-bg) 0 0);
+  background-origin: content-box, border-box; background-clip: content-box, border-box; background-attachment: local, scroll;
+}
+.ui-textarea:not([data-bare]):focus-visible { --field-bg: var(--c-secondary-container); }
 @supports (field-sizing: content) { .ui-textarea { field-sizing: content; resize: none; } }
 
 /* El protagonista: la cifra es el formulario. */

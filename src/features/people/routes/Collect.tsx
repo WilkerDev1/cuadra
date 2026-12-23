@@ -18,12 +18,17 @@ import { MoneyForm, type Extra } from '../components/MoneyForm';
 import { PersonPick } from '../components/PersonPick';
 import { PersonLine } from '../components/PersonLine';
 import { balanceAfter, dueText } from '../logic/people';
+import { useAskedFor } from '../use';
 import '../people.css';
 
 /** Primero la que vence antes: es la que se cobra. */
 const byDue = (a: DebtStatus, b: DebtStatus) => (a.nextDueDate ?? '9999').localeCompare(b.nextDueDate ?? '9999') || a.createdAt.localeCompare(b.createdAt);
 
 export function Component() {
+  return <Collect key={useAskedFor()} />;
+}
+
+function Collect() {
   const t = useT();
   const ws = useWorkspaceId();
   const currency = useCurrency();
