@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { export606, purchasesFor, type PurchaseRow } from './f606';
+import { applyRateHalfDown } from '../rounding';
 import { withholdingFor } from '../withholding';
 import type { FilingProblemCode, FilingRequest, Severity } from './common';
 
@@ -71,6 +72,13 @@ describe('606: archivo', () => {
     expect(lines.slice(1).map((l) => l.split('|').length)).toEqual([23, 23]);
   });
 
+  it('la columna 15 va siempre y es la 11 menos la 14, también cuando da cero', () => {
+    const columns = (row: PurchaseRow) => [11, 14, 15].map((n) => line(row)[n - 1]);
+    expect(columns({ ...goods, vatToCostMinor: 180_000 })).toEqual(['1800.00', '1800.00', '0.00']);
+    expect(columns({ ...goods, vatToCostMinor: 50_000 })).toEqual(['1800.00', '500.00', '1300.00']);
+    expect(columns({ ...goods, vatMinor: 0 })).toEqual(['', '', '0.00']);
+  });
+
   it('escribe 0.00 en el ITBIS retenido donde la herramienta no admite el vacío', () => {
     const purchase = { ...goods, supplier: PERSON, voucher: 'B1100000001' };
     expect(line(purchase)[11]).toBe('0.00');
@@ -131,6 +139,7 @@ describe('606: comprobaciones', () => {
       ['comprobante de compras a una sociedad', { voucher: 'B1100000001' }, 'party_must_be_person', 'blocks', 1],
       ['gastos menores con otro RNC', { voucher: 'B1300000001', vatMinor: 0 }, 'party_must_be_self', 'blocks', 1],
       ['gastos menores con ITBIS', { voucher: 'B1300000001', supplier: TAXPAYER }, 'vat_not_allowed', 'blocks', 11],
+      ['pago al exterior antes de que existiera', { voucher: 'B1700000001', supplier: TAXPAYER, vatMinor: 0, date: '2019-03-31', paidOn: null }, 'voucher_too_old', 'blocks', 6],
       ['pago al exterior con selectivo', { voucher: 'B1700000001', supplier: TAXPAYER, vatMinor: 0, selectiveMinor: 100 }, 'amount_not_allowed', 'blocks', 20],
       ['pago al exterior con ISR: va en el IR-17 y el 609', { voucher: 'E470000000001', supplier: TAXPAYER, vatMinor: 0, isrType: 3, servicesMinor: 1000, isrWithheldMinor: 100 }, 'amount_not_allowed', 'warns', 18],
       ['nota de crédito sin el que corrige', { voucher: 'B0400000001' }, 'modifies_missing', 'blocks', 5],
@@ -279,6 +288,24 @@ describe('606: la suma del archivo es la de lo que entró', () => {
 });
 
 describe('lo que propone la retención lo acepta el 606', () => {
+  it('nunca pasa del tope de la herramienta, que redondea con Math.Round de .NET', () => {
+    // Math.Round(x, 2): multiplica por cien, redondea al par y divide, todo en coma flotante.
+    const dotnet = (x: number) => {
+      const scaled = x * 100;
+      const floor = Math.floor(scaled);
+      const rest = scaled - floor;
+      return (rest > 0.5 || (rest === 0.5 && floor % 2 === 1) ? floor + 1 : floor) / 100;
+    };
+    for (const rateBp of [100, 200, 300, 500, 1000, 1500]) {
+      for (let base = 1; base < 4_000_000; base += 137) {
+        const cap = dotnet((base / 100) * (rateBp / 10_000));
+        const kept = applyRateHalfDown(base, rateBp);
+        if (kept / 100 > cap) expect.fail(`${base} al ${rateBp}: ${kept} pasa de ${cap}`);
+        if (Math.abs(kept - (base * rateBp) / 10_000) > 0.5) expect.fail(`${base} al ${rateBp}: ${kept} no es el centavo más cercano`);
+      }
+    }
+  });
+
   it('ninguna base entre 100.00 y 120.00 da un aviso', () => {
     for (let servicesMinor = 10_000; servicesMinor <= 12_000; servicesMinor += 1) {
       const vatMinor = Math.round(servicesMinor * 0.18);
