@@ -54,6 +54,12 @@ export const signedSql = (t = 't') => `CASE ${t}.direction WHEN 'in' THEN ${t}.a
 const movedSql = (a: string, dates: string) =>
   `COALESCE((SELECT SUM(${signedSql('t')}) FROM transactions t WHERE t.account_id = ${a}.id AND t.status = 'active' AND ${dates}), 0)`;
 
+/**
+ * Lo que un san aporta a lo que entró y salió de la persona. Su saldo no es suyo, pero lo que se da por perdido al cerrarlo sí
+ * es un gasto (y lo perdonado, un ingreso): se ve como dinero que vuelve de la cuenta del san y se va, así que no mueve el total.
+ */
+export const heldFlow = (t: { inMinor: Minor; outMinor: Minor }) => ({ inMinor: t.inMinor, outMinor: t.outMinor, transfersInMinor: t.outMinor, transfersOutMinor: t.inMinor });
+
 /** ¿Entra la cuenta `a` en el total del espacio? */
 export const inTotalSql = (a = 'a') => `${a}.archived_at IS NULL AND ${a}.held_for IS NULL`;
 

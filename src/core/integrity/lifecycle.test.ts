@@ -2,7 +2,8 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createTestCuadra, type TestCuadra } from '../../test/harness';
 import { tamper } from '../../test/tamper';
-import { computeChecksum } from '../services/backup';
+import { legacyBackup } from '../../test/backups';
+import { computeChecksum, type BackupFile } from '../services/backup';
 import type { Account, Workspace } from '../types';
 
 let t: TestCuadra;
@@ -19,7 +20,7 @@ afterEach(async () => {
   await t.driver.close();
 });
 
-const exportWs = async () => (await t.cuadra.backup.export({ scope: 'workspace', workspaceId: ws.id })).text;
+const exportWs = async () => (await t.cuadra.backup.export({ scope: 'workspace', workspaceId: ws.id })).blob;
 const importNote = async (id: string) => (await t.cuadra.audit.list(id, { actions: ['workspace_import'] })).items[0]?.params;
 
 describe('importar un espacio', () => {
@@ -57,7 +58,7 @@ describe('libros sin cadena', () => {
   const NEW_IN_2 = new Set(['debts', 'debt_entries', 'schedules', 'schedule_field_values', 'schedule_occurrences', 'audit_chain', 'audit_seals', 'period_closings', 'cash_counts', 'signal_reviews', 'verification_codes']);
   it('restaurar un respaldo anterior a la cadena la activa en el momento', async () => {
     await tamper(t.driver, 'DELETE FROM audit_seals', 'DELETE FROM audit_chain');
-    const { file } = await t.cuadra.backup.export({ scope: 'all' });
+    const file = JSON.parse(await legacyBackup((await t.cuadra.backup.export({ scope: 'all' })).blob)) as BackupFile;
     const old = Object.fromEntries(Object.entries(file.tables).filter(([name]) => !NEW_IN_2.has(name))) as typeof file.tables;
     const text = JSON.stringify({ ...file, schemaVersion: 1, tables: old, checksum: await computeChecksum(old) });
     expect(await importNoteOfCopy(text)).toMatchObject({ sourceChainPos: 0, sourceChainHash: null, sourceChainOk: null });

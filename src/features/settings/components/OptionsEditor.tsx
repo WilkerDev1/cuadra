@@ -7,7 +7,7 @@ import { useWorkspaceId } from '../../../app/data/hooks';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { useT } from '../../../i18n';
 import { Banner, Button, Field as FormField, Input, LedgerList, Menu, type MenuItem } from '../../../ui';
-import { canDeleteOption, splitActive } from '../lib/fieldRules';
+import { canDeleteOption, canReactivateOption, splitActive } from '../lib/fieldRules';
 import { fullOrder, moveId, positionOf } from '../lib/reorder';
 import { tintCss } from '../lib/tint';
 import { useRun } from '../lib/useRun';
@@ -179,9 +179,10 @@ function OptionRow({ field, option, mergedInto, canUp, canDown, movable, canMerg
       () => ({ key: 'settings.options.deleted', params: { label: option.label } }),
     );
 
-  const items: MenuItem[] = [
-    { id: 'toggle', label: option.active ? t('options.deactivate') : t('options.reactivate'), icon: Power, onSelect: () => void toggle() },
-  ];
+  const items: MenuItem[] = [];
+  if (option.active || canReactivateOption(option)) {
+    items.push({ id: 'toggle', label: option.active ? t('options.deactivate') : t('options.reactivate'), icon: Power, onSelect: () => void toggle() });
+  }
   if (option.active && canMerge) items.push({ id: 'merge', label: t('options.merge'), icon: Combine, onSelect: onMerge });
   if (canDeleteOption(option, uses.data)) {
     items.push({ id: 'delete', label: t('options.delete'), icon: Trash2, tone: 'danger', onSelect: () => void remove() });
@@ -207,15 +208,15 @@ function OptionRow({ field, option, mergedInto, canUp, canDown, movable, canMerg
         onKeyDown={onKey}
         autoComplete="off"
       />
-      <span className="set-opt__uses num">
-        {mergedInto !== undefined && !option.active
+      <span className="set-opt__uses num" data-merged={mergedInto !== undefined || undefined}>
+        {mergedInto !== undefined
           ? t('options.mergedInto', { target: mergedInto })
           : uses.data === undefined
             ? ''
             : t('options.uses', { n: uses.data })}
       </span>
       {movable ? <ReorderButtons name={option.label} canUp={canUp} canDown={canDown} onMove={onMove} /> : <span className="set-reorder" />}
-      <Menu label={t('options.more', { name: option.label })} items={items} />
+      {items.length === 0 ? null : <Menu label={t('options.more', { name: option.label })} items={items} />}
       {tray ? (
         <div className="set-opt__tray">
           <TintPicker

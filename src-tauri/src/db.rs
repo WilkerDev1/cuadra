@@ -365,26 +365,6 @@ pub fn close_connection(conn: Connection) -> Result<(), DbError> {
     conn.close().map_err(|(_, err)| err.into())
 }
 
-/// Escribe `data` en `path` sin dejar a medias lo que hubiera: temporal en la misma carpeta y renombrado.
-#[cfg(any(desktop, test))]
-pub fn write_atomic(path: &Path, data: &[u8]) -> Result<(), DbError> {
-    let mut name = path.file_name().ok_or_else(|| DbError::msg("ruta sin nombre de archivo"))?.to_os_string();
-    name.push(format!(".{}.tmp", std::process::id()));
-    let tmp = path.with_file_name(name);
-    let written = std::fs::File::create(&tmp)
-        .and_then(|mut file| {
-            use std::io::Write;
-            file.write_all(data)?;
-            file.sync_all()
-        })
-        .and_then(|()| std::fs::rename(&tmp, path));
-    if let Err(err) = written {
-        let _ = std::fs::remove_file(&tmp);
-        return Err(err.into());
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -673,20 +653,6 @@ mod tests {
         assert_eq!(mode(&path), 0o600);
         assert_eq!(mode(&dir.join("cuadra.sqlite3-wal")), 0o600);
         drop(conn);
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn write_atomic_replaces_and_keeps_the_old_file_on_failure() {
-        let dir = temp_dir("write");
-        std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("respaldo.cuadra.json");
-        write_atomic(&path, b"uno").unwrap();
-        write_atomic(&path, b"dos").unwrap();
-        assert_eq!(std::fs::read(&path).unwrap(), b"dos");
-        assert!(write_atomic(&dir.join("no-existe").join("x.json"), b"x").is_err());
-        assert!(write_atomic(Path::new("/"), b"x").is_err());
-        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1, "no quedan temporales");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

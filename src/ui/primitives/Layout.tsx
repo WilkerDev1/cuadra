@@ -133,18 +133,21 @@ export interface PageHeaderProps {
   actions?: ReactNode;
   /** A la izquierda del título: volver, cambiar de mes. */
   lead?: ReactNode;
+  /** 2 cuando la pantalla ya tiene su `h1` y esto es un panel dentro de ella. */
+  level?: 1 | 2;
   className?: string;
 }
 
 /** Cabecera de toda pantalla. Pone el único `h1`. */
-export function PageHeader({ title, meta, actions, lead, className }: PageHeaderProps) {
+export function PageHeader({ title, meta, actions, lead, level = 1, className }: PageHeaderProps) {
+  const Heading = level === 1 ? 'h1' : 'h2';
   return (
     <header className={cx('ui-pagehead', className)}>
       {lead}
-      <h1 className="ui-pagehead__title" tabIndex={-1}>
+      <Heading className="ui-pagehead__title" tabIndex={-1}>
         {title}
         {meta === undefined ? null : <span className="ui-pagehead__meta">{meta}</span>}
-      </h1>
+      </Heading>
       {actions === undefined ? null : <div className="ui-pagehead__actions">{actions}</div>}
     </header>
   );

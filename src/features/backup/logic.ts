@@ -1,6 +1,6 @@
-// Lógica pura de Respaldo: antigüedad del último respaldo, tamaños, cifrado con la sesión y recorte de una
+// Lógica pura de Respaldo: antigüedad del último respaldo, tamaños y recorte de una
 // plantilla antes de descargarla. Sin DOM ni React: se prueba en logic.test.ts.
-import { DomainError, isDomainError, isEncryptedEnvelope, type EncryptedEnvelope, type TemplateFile } from '../../core';
+import type { TemplateFile } from '../../core';
 
 // ── Antigüedad del respaldo ────────────────────────────────────────────────────────────
 
@@ -38,6 +38,13 @@ export function localIsoDate(timestamp: string): string | null {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
 }
 
+/** «23 dic 2026, 7:48 a. m.»: dos copias del mismo día se distinguen por la hora. */
+export function formatMoment(timestamp: string, locale = 'es-DO'): string {
+  const d = new Date(timestamp);
+  if (Number.isNaN(d.getTime())) return '—';
+  return new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }).format(d);
+}
+
 // ── Tamaños ────────────────────────────────────────────────────────────────────────────
 
 /** `1.2 MB` con el separador del locale. */
@@ -52,72 +59,6 @@ export function formatBytes(bytes: number, locale = 'es-DO'): string {
   }
   const digits = unit === 0 ? 0 : value < 10 ? 1 : 0;
   return `${new Intl.NumberFormat(locale, { maximumFractionDigits: digits, minimumFractionDigits: 0 }).format(value)} ${units[unit]}`;
-}
-
-// ── Cifrado con la contraseña de la sesión ─────────────────────────────────────────────
-
-/** Lo que hace falta para cifrar y descifrar con la contraseña de inicio de sesión (`cuadra.auth`). */
-export interface SessionCrypto {
-  encrypt(plaintext: string): Promise<EncryptedEnvelope>;
-  decrypt(envelope: EncryptedEnvelope): Promise<string>;
-}
-
-export interface PreparedBackup {
-  name: string;
-  text: string;
-  bytes: number;
-  encrypted: boolean;
-}
-
-const NAME_DATE = /(\d{4}-\d{2}-\d{2})\.cuadra\.json$/;
-
-/**
- * Nombre de un respaldo cifrado: genérico, sin el nombre del espacio, para que el nombre del cliente no quede a la
- * vista en la carpeta, el adjunto o la nube aunque el contenido vaya cifrado.
- */
-export function encryptedBackupName(suggestedName: string, fallbackDate: string): string {
-  const date = NAME_DATE.exec(suggestedName)?.[1] ?? fallbackDate;
-  return `cuadra-respaldo-${date}.cuadra.json`;
-}
-
-/**
- * Sella un respaldo ya exportado (en claro y verificado por el núcleo): sin `crypto` sale tal cual; con `crypto` se
- * cifra con la contraseña de la sesión y se comprueba que se vuelve a abrir igual antes de entregarlo.
- */
-export async function sealBackup(
-  out: { text: string; suggestedName: string; bytes: number },
-  crypto: SessionCrypto | null,
-  fallbackDate: string,
-): Promise<PreparedBackup> {
-  if (crypto === null) return { name: out.suggestedName, text: out.text, bytes: out.bytes, encrypted: false };
-  const envelope = await crypto.encrypt(out.text);
-  if ((await crypto.decrypt(envelope)) !== out.text) throw new DomainError('backup_invalid', { reason: 'verify' });
-  const text = JSON.stringify(envelope);
-  return { name: encryptedBackupName(out.suggestedName, fallbackDate), text, bytes: new TextEncoder().encode(text).length, encrypted: true };
-}
-
-export type OpenedBackup =
-  /** Texto que entiende `backup.inspect`: el original si no venía cifrado, o el descifrado con la sesión. */
-  | { kind: 'open'; text: string; encrypted: boolean }
-  /** Cifrado con otra contraseña (o sin sesión con la que probar): hay que pedirla. */
-  | { kind: 'needsPassword'; triedSession: boolean };
-
-/** Abre un archivo de respaldo: si viene cifrado, prueba primero la contraseña de la sesión. */
-export async function openBackupText(text: string, crypto: SessionCrypto | null): Promise<OpenedBackup> {
-  let raw: unknown;
-  try {
-    raw = JSON.parse(text);
-  } catch {
-    return { kind: 'open', text, encrypted: false }; // que el núcleo diga qué le pasa
-  }
-  if (!isEncryptedEnvelope(raw)) return { kind: 'open', text, encrypted: false };
-  if (crypto === null) return { kind: 'needsPassword', triedSession: false };
-  try {
-    return { kind: 'open', text: await crypto.decrypt(raw), encrypted: true };
-  } catch (error) {
-    if (isDomainError(error) && error.code === 'wrong_password') return { kind: 'needsPassword', triedSession: true };
-    throw error;
-  }
 }
 
 /**
@@ -135,8 +76,8 @@ export function lastVerifiedAfterRestore(previousLocal: string | null, fileCreat
 
 // ── Archivo elegido ────────────────────────────────────────────────────────────────────
 
-/** Primer fallo legible de un archivo que no es texto razonable (binario, enorme). */
-export const MAX_BACKUP_BYTES = 256 * 1024 * 1024;
+/** Se lee por partes, así que el tope solo descarta lo que no puede ser un respaldo (un disco, un vídeo). */
+export const MAX_BACKUP_BYTES = 8 * 1024 * 1024 * 1024;
 export const MAX_TEMPLATE_BYTES = 2 * 1024 * 1024;
 
 // ── Plantilla: qué incluir ─────────────────────────────────────────────────────────────

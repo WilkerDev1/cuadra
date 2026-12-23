@@ -59,6 +59,7 @@ export default {
   'errors.invalid_currency': 'La moneda no es válida. Usa un código de tres letras y de 0 a 3 decimales.',
   'errors.invalid_setting': 'Ese ajuste no existe o su valor no es válido.',
   'errors.merge_different_field': 'Solo se pueden fusionar opciones del mismo campo.',
+  'errors.copy_failed': 'No se pudo guardar una copia de lo que tienes ahora, así que no se cambió nada. Libera espacio o borra una copia vieja.',
   'errors.password_required': 'Este respaldo está protegido. Escribe la contraseña con la que se hizo.',
   'errors.wrong_password': 'Contraseña incorrecta.',
   'errors.wrong_recovery_key': 'La clave de recuperación no es correcta. Revisa que esté completa.',

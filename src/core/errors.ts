@@ -32,6 +32,7 @@ export const ERROR_CODES = [
   'backup_invalid',
   'backup_checksum',
   'backup_from_newer_version',
+  'copy_failed', // no se pudo guardar la copia previa: no se tocó nada
   'db_from_newer_version',
   'migration_failed',
   'migration_checksum',

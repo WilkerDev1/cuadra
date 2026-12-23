@@ -1,5 +1,6 @@
 // Abrir el libro de un cliente conservando sus ids: la copia es la misma cosa (huella y códigos), se sabe que es una
 // copia, y uno más nuevo la pone al día sin duplicarla ni perder lo que aún no se devolvió.
+import { rewriteBackup } from '../../test/backups';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { codeOf, countRows } from './movements.testkit';
 import { twoBooks, type TwoBooks } from './reviews.testkit';
@@ -20,7 +21,7 @@ describe('la primera vez', () => {
     expect(check).toMatchObject({ workspaceId: b.ws, name: 'Colmado Ejemplo', status: 'new', verified: true, pending: 0, lost: [], transactions: 6 });
     expect(await countRows(b.office.driver, 'workspaces')).toBe(0);
 
-    expect(await b.send()).toMatchObject({ status: 'new', reapplied: 0, clashes: [], autoCopy: null });
+    expect(await b.send()).toMatchObject({ status: 'new', reapplied: 0, clashes: [], copy: null });
     const after = await b.verify(b.office);
     expect(after).toMatchObject({ ok: true, fingerprint: before.fingerprint, head: before.head });
     expect((await b.office.cuadra.transactions.get(b.tx.luz)).description).toBe('Pago Edesur');
@@ -60,7 +61,7 @@ describe('la primera vez', () => {
 
   it('un respaldo de todo sirve diciendo cuál; cifrado, con su contraseña', async () => {
     await b.client.cuadra.workspaces.create({ name: 'Casa' });
-    const all = (await b.client.cuadra.backup.export({ scope: 'all', password: 'clave del libro' })).text;
+    const all = (await b.client.cuadra.backup.export({ scope: 'all', password: 'clave del libro' })).blob;
     expect(await reviews().kindOf(all)).toBe('locked');
     expect(await reviews().kindOf(all, { password: 'clave del libro' })).toBe('backup');
     expect(await codeOf(reviews().openBook(all))).toBe('password_required');
@@ -86,10 +87,10 @@ describe('la primera vez', () => {
 
 describe('las siguientes', () => {
   it('el mismo archivo otra vez no hace nada', async () => {
-    const text = await b.book();
-    await reviews().openBook(text);
+    const book = await b.book();
+    await reviews().openBook(book);
     const actions = await countRows(b.office.driver, 'audit_log');
-    expect(await reviews().openBook(text)).toMatchObject({ status: 'same' });
+    expect(await reviews().openBook(book)).toMatchObject({ status: 'same' });
     expect(await countRows(b.office.driver, 'audit_log')).toBe(actions);
   });
 
@@ -99,8 +100,8 @@ describe('las siguientes', () => {
     await b.client.cuadra.transactions.update(b.tx.agua, { values: b.cat('Agua') });
     const out = await b.send();
     expect(out).toMatchObject({ status: 'newer', pending: 0, reapplied: 0, lost: [] });
-    expect(out.autoCopy).toMatch(/^cuadra-antes-de-restaurar-/);
-    expect((await b.office.cuadra.backup.lastAutoCopy())!.name).toBe(out.autoCopy);
+    expect(out.copy).toMatchObject({ reason: 'review', workspaces: 1 });
+    expect(await b.office.cuadra.backup.copies()).toEqual([out.copy]);
     expect(await countRows(b.office.driver, 'workspaces')).toBe(1);
     expect((await b.office.cuadra.transactions.get(id)).amountMinor).toBe(700);
     const [client, office] = [await b.verify(b.client), await b.verify(b.office)];
@@ -114,13 +115,9 @@ describe('las siguientes', () => {
     expect(await codeOf(reviews().openBook(old))).toBe('book_older');
 
     // El cliente restaura el respaldo viejo y sigue por otro camino.
-    const before = (await b.client.cuadra.backup.export({ scope: 'all' })).text;
-    const file = JSON.parse(old) as { scope: string };
-    file.scope = 'all';
-    await b.client.cuadra.backup.restoreAll(JSON.stringify(file), { confirm: true });
+    await b.client.cuadra.backup.restoreAll(await rewriteBackup(old, (f) => { f.scope = 'all'; }), { confirm: true });
     await b.client.cuadra.transactions.update(b.tx.luz, { notes: 'otra rama' });
     await b.client.cuadra.transactions.update(b.tx.luz, { notes: 'otra rama 2' });
-    expect(before).not.toBe('');
     expect(await codeOf(b.send())).toBe('book_other_history');
     expect((await b.office.cuadra.transactions.get(b.tx.raro)).status).toBe('voided');
   });
@@ -160,8 +157,8 @@ it('sin fotos el libro pesa menos y se abre igual', async () => {
   );
   const send = (photos: boolean) => b.client.cuadra.backup.export({ scope: 'workspace', workspaceId: b.ws, photos });
   const [whole, light] = [await send(true), await send(false)];
-  expect([whole.file.counts.attachments, light.file.counts.attachments, light.file.counts.attachment_blobs]).toEqual([1, 0, 0]);
+  expect([whole.counts.attachments, light.counts.attachments, light.counts.attachment_blobs]).toEqual([1, 0, 0]);
   expect(light.bytes).toBeLessThan(whole.bytes - 3_000);
-  await b.office.cuadra.reviews.openBook(light.text);
+  await b.office.cuadra.reviews.openBook(light.blob);
   expect((await b.verify(b.office)).ok).toBe(true);
 });
