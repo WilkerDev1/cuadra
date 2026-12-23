@@ -112,4 +112,17 @@ describe('planes de consulta y viajes al motor', () => {
     // (docs/ARCHITECTURE.md §3.10).
     expect(n).toBeLessThanOrEqual(20);
   });
+
+  it('editar y anular miran los vínculos en un solo viaje y sin recorrer el libro', async () => {
+    const { id } = (await cuadra.transactions.create({ accountId: cash, kind: 'expense', amountMinor: 70, date: '2026-06-11', description: 'Leche' })).value;
+    const text = await watch(() => cuadra.transactions.update(id, { description: 'Leche fresca' }));
+    const amount = await watch(() => cuadra.transactions.update(id, { amountMinor: 80 }));
+    const voided = await watch(() => cuadra.transactions.void(id));
+    // Corregir el concepto no mueve nada enlazado: cuesta lo de antes de la guarda. Lo demás, un viaje más.
+    expect(text.trips).toBeLessThanOrEqual(22);
+    expect(amount.trips).toBeLessThanOrEqual(23 + 1);
+    expect(voided.trips).toBeLessThanOrEqual(20 + 1);
+    for (const p of [...amount.plans, ...voided.plans]) expect(p.plan, p.sql).not.toMatch(FULL_SCAN);
+    expect(planOf(voided.plans, 'schedule_occurrences')).not.toMatch(/SCAN (e|o|si|s|g|d)\b/);
+  });
 });

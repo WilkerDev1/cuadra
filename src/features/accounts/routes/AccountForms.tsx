@@ -1,6 +1,7 @@
 // Diálogos de cuenta: crear, renombrar/cambiar tipo y saldo inicial.
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { Money, systemClock, type AccountType, type AccountWithBalance, type Currency, type Direction } from '../../../core';
+import { useToday } from '../../../app/state/day';
+import { Money, type AccountType, type AccountWithBalance, type Currency, type Direction } from '../../../core';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
 import { useMoneyParse, useTransaction, useWorkspaceId } from '../../../app/data/hooks';
 import { errorMessage } from '../../../app/data/errorMessage';
@@ -54,7 +55,8 @@ function AccountEditDialog({ mode, currency, onClose }: { mode: Exclude<Mode, { 
   const [type, setType] = useState<AccountType>(editing?.type ?? 'cash');
   const [amount, setAmount] = useState('');
   const [direction, setDirection] = useState<Direction>('in');
-  const [date, setDate] = useState(systemClock.today());
+  const today = useToday();
+  const [date, setDate] = useState(today);
   const [error, setError] = useState<{ field: 'name' | 'amount'; message: string } | null>(null);
 
   const create = useCuadraMutation(
@@ -130,7 +132,7 @@ function AccountEditDialog({ mode, currency, onClose }: { mode: Exclude<Mode, { 
             </Field>
             <DirectionPicker value={direction} onChange={setDirection} />
             <Field label={t('accounts.opening.date')}>
-              <DateField value={date} onChange={setDate} today={systemClock.today()} />
+              <DateField value={date} onChange={setDate} today={today} />
             </Field>
           </fieldset>
         ) : null}
@@ -146,7 +148,8 @@ function OpeningDialog({ account, currency, onClose }: { account: AccountWithBal
   const existing = useTransaction(account.openingTransactionId);
   const [amount, setAmount] = useState('');
   const [direction, setDirection] = useState<Direction>('in');
-  const [date, setDate] = useState(systemClock.today());
+  const today = useToday();
+  const [date, setDate] = useState(today);
   const [error, setError] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(account.openingTransactionId === null);
 
@@ -203,7 +206,7 @@ function OpeningDialog({ account, currency, onClose }: { account: AccountWithBal
         </Field>
         <DirectionPicker value={direction} onChange={setDirection} />
         <Field label={t('accounts.opening.date')}>
-          <DateField value={date} onChange={setDate} today={systemClock.today()} />
+          <DateField value={date} onChange={setDate} today={today} />
         </Field>
         <button type="submit" hidden />
       </form>

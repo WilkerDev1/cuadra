@@ -31,17 +31,17 @@ export const CLOSING = DAY.reduce((sum, paper) => sum + paper.cents, OPENING);
 type Spot = readonly [x: number, y: number, turn: number];
 
 /**
- * En ancho, `x` va de 0 (final del titular) a 1 (libreta); en negativo, hacia atrás sobre el titular. En estrecho son
- * fracciones del hueco entre los botones y la libreta.
+ * Los papeles descansan en la mesa libre: en ancho, debajo de los botones y hasta la libreta; en estrecho, entre los
+ * botones y la libreta. Son fracciones de ese hueco, así que en reposo nunca tapan texto ni controles.
  */
 export const SPOTS: Readonly<Record<'wide' | 'tall', Readonly<Record<string, Spot>>>> = {
   wide: {
-    ticket: [0.5, 0.2, -7], luz: [0.86, 0.47, 6], chat: [-1.05, 0.06, -3], cuaderno: [0.42, 0.66, 5],
-    nota: [-0.2, 0.88, -9], factura: [0.68, 0.9, -4], moneda: [-0.3, 0.07, 14],
+    ticket: [0.1, 0.5, -7], chat: [0.31, 0.2, -3], nota: [0.3, 0.66, 8], cuaderno: [0.53, 0.76, -4],
+    moneda: [0.53, 0.24, 14], luz: [0.73, 0.32, 5], factura: [0.88, 0.7, -5],
   },
   tall: {
-    ticket: [0.18, 0.28, -7], nota: [0.5, 0.27, 6], luz: [0.82, 0.3, 5], cuaderno: [0.24, 0.8, -4],
-    moneda: [0.545, 0.76, 12], factura: [0.81, 0.78, -5], chat: [0.4, 0.55, 3],
+    ticket: [0.1, 0.18, -6], nota: [0.5, 0.2, 6], luz: [0.95, 0.16, 4], cuaderno: [0.06, 0.92, -4],
+    moneda: [0.52, 0.94, 12], factura: [0.98, 0.9, -4], chat: [0.42, 0.55, 3],
   },
 };
 

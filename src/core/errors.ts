@@ -77,6 +77,7 @@ export const ERROR_CODES = [
   'debt_settled',
   'debt_not_settled',
   'debt_side_mismatch', // el movimiento no va en el sentido de la deuda (abonar lo que debo es una salida)
+  'debt_has_balance', // cerrar como pagada una deuda a la que le falta: details.balanceMinor
   'debt_transaction_linked', // el movimiento ya está en otra deuda
   // Uso profesional (esquema 4).
   'contact_exists', // ya hay un contacto con ese nombre o documento: details.contactId
@@ -94,6 +95,8 @@ export const ERROR_CODES = [
   'statement_file_invalid', // no se reconoce el extracto: details.reason
   'movement_reconciled', // el movimiento ya está conciliado: details.statementId
   'ledger_code_used',
+  'ledger_code_invalid', // details.reason: 'format', o 'class' si no empieza por el número de su clase
+  'ledger_class_mismatch', // una tarjeta va a un pasivo y el resto del dinero a un activo: details.expected
   'ledger_account_in_use', // tiene asientos o enlaces: no se archiva
   'ledger_account_locked', // las cuentas de dinero se mueven con movimientos, no con asientos
   'journal_unbalanced', // debe ≠ haber: details.differenceMinor
@@ -102,7 +105,7 @@ export const ERROR_CODES = [
   'goal_closed',
   'attachment_too_large', // details.maxBytes
   'attachment_type', // solo imágenes y PDF
-  'split_mismatch', // las partes no suman el total: details.differenceMinor
+  'split_mismatch', // las partes no suman el total: details.differenceMinor; o se tocó una suelta: details.reason, details.transactionIds
   'write_without_history', // se tocó un movimiento sin dejar acción en el historial (red de seguridad)
   // El contador y su cliente.
   'review_invalid', // el archivo no es una devolución que se pueda leer: details.reason

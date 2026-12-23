@@ -7,6 +7,8 @@ export default {
   'audit.tx.create': 'Se anotó el n.º {seq}: {description}',
   'audit.tx.edit': 'Se editó el n.º {seq}: {description}',
   'audit.tx.void': 'Se anuló el n.º {seq}: {description}',
+  'audit.tx.void_reason': 'Se escribió por qué se anuló el n.º {seq}: {description}',
+  'audit.tx.move': 'El n.º {seq} de «{from}» pasó a «{to}» con el n.º {toSeq}: {description}',
   'audit.tx.restore': 'Se restauró el n.º {seq}: {description}',
   'audit.transfer.create': 'Se anotó la transferencia n.º {seq}: {description}',
   'audit.transfer.edit': 'Se editó la transferencia n.º {seq}: {description}',
@@ -16,6 +18,15 @@ export default {
   'audit.opening.edit': 'Se cambió el saldo inicial',
   'audit.opening.void': 'Se anuló el saldo inicial',
   'audit.opening.restore': 'Se restauró el saldo inicial',
+
+  // ── Compras divididas ──
+  'audit.split.create': 'Se anotó el n.º {seq}, dividido en {parts} partes: {description}',
+  'audit.split.split': 'Se dividió el n.º {seq} en {parts} partes: {description}',
+  'audit.split.change': 'Se cambió el reparto del n.º {seq}: {description}',
+  'audit.split.join': 'Se juntaron las partes del n.º {seq}: {description}',
+  'audit.split.edit': 'Se editó la compra dividida del n.º {seq}: {description}',
+  'audit.split.void': 'Se anuló la compra dividida del n.º {seq}: {description}',
+  'audit.split.restore': 'Se restauró la compra dividida del n.º {seq}: {description}',
 
   // ── Lotes, importación y datos de ejemplo ──
   'audit.batch.capture': '{count, plural, one {Se guardó un lote de # movimiento} other {Se guardó un lote de # movimientos}}',
@@ -117,6 +128,15 @@ export default {
   'audit.signal.review': 'Se marcó una señal como revisada',
   'audit.signal.review_note': 'Se marcó una señal como revisada: {note}',
   'audit.signal.unreview': 'Una señal volvió a quedar sin revisar',
+
+  // ── Libros ──
+  'audit.books.create': 'Se creó la cuenta {code} {name} del catálogo',
+  'audit.books.edit': 'Se cambió la cuenta {code} {name} del catálogo',
+  'audit.books.archive': 'Se archivó la cuenta {code} {name} del catálogo',
+  'audit.books.unarchive': 'Se recuperó la cuenta {code} {name} del catálogo',
+  'audit.books.link': '«{label}» ahora va a la cuenta {code} {name}',
+  'audit.books.entry': 'Se anotó el asiento n.º {number}: {memo}',
+  'audit.books.void': 'Se anuló el asiento n.º {number}: {reason}',
 
   // ── Presupuesto ──
   'audit.budget.set': 'Se puso un tope a «{label}»',

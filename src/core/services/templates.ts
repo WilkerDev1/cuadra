@@ -44,6 +44,7 @@ import type { Currency, FieldCondition, GroupBy, Id, Mutation, ViewRecipe, Works
 import { mutate, readTx, type CoreDeps, type UowCtx } from '../uow';
 import { insertAccountTx, insertOpeningTx, validateOpening, type OpeningInput } from './accounts';
 import { insertFieldTx } from './fields';
+import { WORKSPACE_SETTINGS_SPEC, writeSpaceSetupTx, type SpaceSetup } from './settings';
 import { insertWorkspaceTx, normalizeCurrency, requireWorkspace, workspaceSnapshot } from './workspaces';
 
 export type {
@@ -70,6 +71,8 @@ export interface ApplyTemplateInput {
   color?: string;
   /** Espacios de datos de ejemplo (demo.seed). */
   isDemo?: boolean;
+  /** Módulos, barra del móvil y tarjetas de Inicio de este espacio. Lo que falte lo pone la plantilla. */
+  setup?: SpaceSetup;
 }
 
 export interface AppliedTemplate {
@@ -83,6 +86,8 @@ export interface ExportTemplateOptions {
   id?: string;
   name?: string;
   description?: string;
+  /** Módulos puestos en el espacio, contando los de su plantilla. Sin decirlo, solo los puestos a mano. */
+  modules?: readonly string[];
 }
 
 export interface TemplatesService {
@@ -163,7 +168,7 @@ interface ApplyResult {
 async function writeTemplateTx(
   ctx: UowCtx,
   file: TemplateFile,
-  input: ApplyTemplateInput & { workspaceId: Id; currency: Currency },
+  input: ApplyTemplateInput & { workspaceId: Id; currency: Currency; setup: SpaceSetup },
 ): Promise<ApplyResult> {
   const ws = await insertWorkspaceTx(ctx, {
     id: input.workspaceId,
@@ -174,6 +179,7 @@ async function writeTemplateTx(
     isDemo: input.isDemo ?? false,
     ...(input.ownerName !== undefined ? { ownerName: input.ownerName } : {}),
   });
+  await writeSpaceSetupTx(ctx, ws.id, input.setup);
   const keyMap: TemplateKeyMap = { accounts: {}, fields: {}, options: {} };
   let optionCount = 0;
 
@@ -348,6 +354,41 @@ function recipeToKeys(recipe: ViewRecipe, rev: ReverseMap): ViewRecipe | null {
   }
 }
 
+/** El marco de una plantilla de archivo se guarda en el espacio: a ella ya no se podrá volver. */
+function setupOf(source: TemplateSource, file: TemplateFile, own: SpaceSetup = {}): SpaceSetup {
+  if (typeof source === 'string') return own;
+  return {
+    ...(file.navBar === undefined ? {} : { navBar: file.navBar }),
+    ...(file.homeCards === undefined ? {} : { homeCards: file.homeCards }),
+    ...own,
+    ...(file.modules === undefined ? {} : { modules: { ...Object.fromEntries(file.modules.map((id) => [id, true])), ...own.modules } }),
+  };
+}
+
+/** El marco del espacio para su plantilla: lo suyo y, si no dijo nada, lo de la plantilla con la que nació. */
+async function exportSetup(tx: SqlExecutor, ws: Workspace, modules: readonly string[] | undefined): Promise<Pick<TemplateFile, 'navBar' | 'modules' | 'homeCards'>> {
+  const rows = await tx.all<{ key: string; value: string }>(`SELECT key, value FROM settings WHERE scope_id = ? AND key IN ('nav.bar', 'home.cards', 'modules')`, [ws.id]);
+  const read = <K extends 'nav.bar' | 'home.cards' | 'modules'>(key: K) => {
+    const spec = WORKSPACE_SETTINGS_SPEC[key];
+    try {
+      const value: unknown = JSON.parse(rows.find((r) => r.key === key)?.value ?? 'null');
+      return spec.valid(value) ? value : spec.fallback;
+    } catch {
+      return spec.fallback;
+    }
+  };
+  const born = BUNDLED_TEMPLATES.find((t) => t.id === ws.templateId);
+  const navBar = read('nav.bar') as TemplateFile['navBar'] & object;
+  const homeCards = read('home.cards') as string[];
+  const by = read('modules') as Record<string, boolean>;
+  const on = modules ?? Object.keys(by).filter((id) => by[id] === true);
+  return {
+    ...(navBar.length > 0 ? { navBar } : born?.navBar === undefined ? {} : { navBar: [...born.navBar] }),
+    ...(homeCards.length > 0 ? { homeCards } : born?.homeCards === undefined ? {} : { homeCards: [...born.homeCards] }),
+    ...(on.length > 0 ? { modules: [...on] } : {}),
+  };
+}
+
 async function buildExport(tx: SqlExecutor, workspaceId: Id, opts: ExportTemplateOptions): Promise<TemplateFile> {
   const ws = toWorkspace(await requireWorkspace(tx, workspaceId));
   const accountRows = await tx.all<AccountRecord>(
@@ -449,6 +490,7 @@ async function buildExport(tx: SqlExecutor, workspaceId: Id, opts: ExportTemplat
     name: clip((opts.name ?? ws.name).trim() || ws.name),
     description: clip(opts.description ?? `Plantilla creada a partir del espacio «${ws.name}».`, TEMPLATE_LIMITS.description),
     currency: ws.currency,
+    ...(await exportSetup(tx, ws, opts.modules)),
     accounts,
     fields,
     views,
@@ -494,7 +536,7 @@ export function createTemplatesService(deps: CoreDeps): TemplatesService {
     }
     const workspaceId = deps.ids.next();
     return mutate(deps, workspaceId, 'template.apply', async (ctx) => {
-      const r = await writeTemplateTx(ctx, file, { ...input, workspaceId, currency });
+      const r = await writeTemplateTx(ctx, file, { ...input, workspaceId, currency, setup: setupOf(source, file, input.setup) });
       const ws = toWorkspace(await requireWorkspace(ctx.tx, r.workspaceId));
       return { workspace: ws, keyMap: r.keyMap, openingIds: r.openingIds };
     });

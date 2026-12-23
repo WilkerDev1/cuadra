@@ -1,0 +1,10 @@
+Banco de Ejemplo - Banca en línea
+Cuenta de ahorros ****4567
+Fecha Descripción Monto Balance
+Saldo anterior 12,000.00
+01/06/2026 COMPRA SUPERMERCADO EL SOL 1,500.00 10,500.00
+02/06/2026 TRANSFERENCIA DE JUANA
+EJEMPLO REF. 889911 4,000.00 14,500.00
+15/06/2026 RETIRO CAJERO 2,000.00 12,500.00
+SUC. CENTRO
+Saldo final 12,500.00

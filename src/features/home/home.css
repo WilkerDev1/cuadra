@@ -554,7 +554,7 @@
   box-shadow: var(--sh-1);
   color: var(--ink);
   text-decoration: none;
-  transition: transform var(--d-press) var(--ease-out), border-color var(--d-micro) var(--ease-out);
+  transition: transform var(--motion-spatial-fast), border-color var(--d-micro) var(--ease-out);
 }
 .home-month__cell:active { transform: scale(.97); }
 .home-month__cell { container-type: inline-size; }
@@ -638,11 +638,11 @@
   .home-flow__out { transform-origin: top; }
   .home-bd__bar { animation: home-grow-x 320ms var(--ease-out) both; animation-delay: calc(var(--i, 0) * 30ms); }
   .is-settled :is(.home-bal__line, .home-bal__area, .home-bal__prev, .home-flow__net-g, .home-flow__in, .home-flow__out) { animation: none; }
+  @keyframes home-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+  @keyframes home-grow { from { scale: 1 0; } }
+  @keyframes home-grow-x { from { scale: 0 1; } }
 }
-@keyframes home-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
 @keyframes home-fade { from { opacity: 0; } }
-@keyframes home-grow { from { scale: 1 0; } }
-@keyframes home-grow-x { from { scale: 0 1; } }
 
 /* Tableta (riel, sin encabezado móvil): la tarjeta de saldo deja de ir a sangre. */
 @container page (width >= 600px) {

@@ -1,5 +1,6 @@
 ---
 import Base from '../../layouts/Base.astro';
+import Mast from '../../layouts/Mast.astro';
 import { guideHtml, guidePages, guidePath, type GuidePage } from '../../lib/guide';
 import { REPO } from '../../lib/site';
 
@@ -17,9 +18,9 @@ const { page, pages, next } = Astro.props;
 ---
 
 <Base title={page.data.titulo} description={page.data.descripcion} at={`docs/${page.id}/`} type="article">
-  <div class="guide">
+  <Mast title={page.data.titulo} />
+  <div class="wrap reading guide">
     <article class="text">
-      <h1>{page.data.titulo}</h1>
       <Fragment set:html={guideHtml(page)} />
       <p class="guide-foot">
         {next && <a rel="next" href={guidePath(next)}>Siguiente: {next.data.titulo}</a>}

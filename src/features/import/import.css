@@ -466,6 +466,38 @@
 .imp-done__text p {
   margin: 0;
 }
+.imp-done__verdict {
+  font: var(--type-title-md);
+}
+@container imp (width < 34rem) {
+  .imp-done {
+    flex-direction: column;
+  }
+}
+/* Las dos sumas, una sobre otra, para compararlas de un vistazo */
+.imp-sums {
+  border-collapse: collapse;
+  animation: ui-fade-in var(--motion-effects) 130ms both;
+}
+.imp-sums :is(th, td) {
+  padding: var(--s-1) 0 var(--s-1) var(--s-5);
+  text-align: end;
+  white-space: nowrap;
+}
+.imp-sums :is(th, td):first-child {
+  padding-inline-start: 0;
+  text-align: start;
+}
+.imp-sums thead th {
+  color: var(--c-on-surface-variant);
+  font: var(--type-label-lg);
+}
+.imp-sums tbody th {
+  font: var(--type-body-lg);
+}
+.imp-sums tbody tr {
+  border-block-start: var(--bw) solid var(--c-outline-variant);
+}
 .imp-primarylink {
   display: inline-flex;
   align-items: center;
