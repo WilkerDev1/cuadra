@@ -681,3 +681,23 @@
 @media (prefers-reduced-motion: no-preference) {
   .home-tip { animation: home-fade var(--d-micro) var(--ease-out); }
 }
+
+/* ───────────────────────── Hasta que cobres ───────────────────────── */
+.home-mslab__more {
+  justify-self: start; display: inline-flex; align-items: center; gap: var(--s-1);
+  min-block-size: var(--tap); margin-block: 0 calc(-1 * var(--s-3));
+  font: var(--type-label-lg); color: var(--c-on-forest); text-decoration: none;
+}
+.home-mslab__more svg { inline-size: var(--icon-tip); block-size: var(--icon-tip); }
+.home-payday__link {
+  position: relative; display: grid; justify-items: start; gap: var(--s-1);
+  padding: var(--s-5) var(--s-12) var(--s-5) var(--s-5);
+  border-radius: var(--shape-lg); background: var(--card); color: inherit; text-decoration: none;
+}
+.home-payday__link:hover { background: var(--c-surface-container-high); }
+.home-payday__link > svg { position: absolute; inset-inline-end: var(--s-4); inset-block-start: 50%; translate: 0 -50%; inline-size: var(--icon-row); block-size: var(--icon-row); color: var(--c-on-surface-variant); }
+.home-payday__label { font: var(--type-title-sm); }
+.home-payday__pace { font: var(--type-body-sm); color: var(--c-on-surface-variant); }
+.payday { display: grid; gap: var(--s-5); }
+.payday__have { display: flex; justify-content: space-between; gap: var(--s-4); font: var(--type-title-sm); }
+.payday__part { display: grid; gap: var(--s-3); }

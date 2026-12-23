@@ -41,6 +41,7 @@ import {
 import { SummaryChart } from '../components/SummaryChart';
 import { SummaryTable } from '../components/SummaryTable';
 import { FiltersSheet } from '../components/FiltersSheet';
+import { SmallSpendSection } from '../components/SmallSpend';
 import { ViewList } from '../components/ViewList';
 import { summarySheet } from '../model/sheet';
 import { boolValue, removeField, selectedOptions } from '../model/filters';
@@ -557,6 +558,7 @@ export function Component() {
             ) : null}
           </section>
           {body}
+          {view === null && !hasFilters(state.filters) && resolved.from !== null && resolved.to !== null ? <SmallSpendSection range={{ from: resolved.from, to: resolved.to }} /> : null}
         </div>
         <aside className="ins-aside" aria-labelledby="ins-views-title">
           <h2 id="ins-views-title" className="ins-aside__title">

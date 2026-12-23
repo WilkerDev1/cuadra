@@ -11,7 +11,8 @@ export interface AccountGroup {
 }
 
 export function splitArchived(accounts: readonly AccountWithBalance[]): { active: AccountWithBalance[]; archived: AccountWithBalance[] } {
-  const sorted = [...accounts].sort((a, b) => a.sortOrder - b.sortOrder);
+  // La cuenta de un san es suya: se ve en Personas, no aquí.
+  const sorted = accounts.filter((a) => a.heldFor === undefined).sort((a, b) => a.sortOrder - b.sortOrder);
   return { active: sorted.filter((a) => a.archivedAt === null), archived: sorted.filter((a) => a.archivedAt !== null) };
 }
 

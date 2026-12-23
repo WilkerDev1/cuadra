@@ -15,6 +15,7 @@ import { useAttention, useCategoryField, useHomeLinks } from '../useHomeModel';
 import { BalanceChart } from './BalanceChart';
 import { Breakdown } from './Breakdown';
 import { FlowChart } from './FlowChart';
+import { HomeCards } from './HomeCards';
 import { HomeEmpty, HomeError, HomeLoading } from './States';
 import { AccountsList, Attention, Recent } from './Side';
 import { chartPeriodLabel, useCompare } from './shared';
@@ -134,6 +135,7 @@ export function Desktop() {
           />
         </div>
         <aside className="home-side" aria-label={t('home.accounts.title')}>
+          <HomeCards />
           <Attention items={attention} currency={d.currency} />
           <AccountsList accounts={d.accounts} series={d.series.byAccount} currency={d.currency} hrefFor={links.account} totalMinor={d.balance.totalMinor} />
           <Recent
