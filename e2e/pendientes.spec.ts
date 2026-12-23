@@ -4,17 +4,20 @@ import { expect, go, test } from './fixtures';
 import { sheet } from './helpers';
 
 const undo = (page: Page) => page.getByRole('button', { name: 'Deshacer' }).last();
+// El nombre entero: en ancho, la tarjeta de Inicio («Pendientes, 4 cosas…») sigue al lado de la hoja.
+const pending = (page: Page, mobile: boolean) => sheet(page, mobile, /^Pendientes$/);
 const row = (within: ReturnType<typeof sheet>, name: RegExp) => within.getByRole('link', { name });
 
 test('de Inicio a la hoja: posponer quita la fila y baja el número; deshacer la devuelve', async ({ page, colmado: ws, mobile }) => {
-  const card = page.getByRole('region', { name: /^Pendientes/ });
+  // Con la coma: es la tarjeta, no la hoja que aún se está cerrando.
+  const card = page.getByRole('region', { name: /^Pendientes,/ });
   await expect(card.getByRole('heading', { name: /^Pendientes, \d+ cosas? por atender$/ })).toBeVisible();
   const before = await card.getByRole('heading').innerText();
   await expect(card.getByRole('listitem').or(card.getByRole('link'))).not.toHaveCount(0);
   await card.getByRole('link', { name: /^Ver (el|los \d+) pendientes?$/ }).click();
   await expect(page).toHaveURL(new RegExp(`/e/${ws}/pendientes$`));
 
-  const list = sheet(page, mobile, 'Pendientes');
+  const list = pending(page, mobile);
   await expect(list.getByText('Atrasado', { exact: true })).toBeVisible();
   const debt = row(list, /^Cobrar a Julio/);
   await expect(debt).toBeVisible();
@@ -39,7 +42,8 @@ test('de Inicio a la hoja: posponer quita la fila y baja el número; deshacer la
 });
 
 test('lo del día se anota de una vez con los montos a la vista, y otro espacio se abre desde aquí', async ({ page, colmado: ws, mobile }) => {
-  for (const [name, amount] of [['Hielo E2E', '300'], ['Gas E2E', '1200']] as const) {
+  // Nombres y montos que la muestra no tiene: un gasto parecido ya anotado haría preguntar en vez de ofrecer «Pagado».
+  for (const [name, amount] of [['Fumigación E2E', '317'], ['Toldo E2E', '1213']] as const) {
     await go(page, `/e/${ws}/por-venir/fijos/nuevo`);
     await page.getByRole('textbox', { name: 'Nombre' }).fill(name);
     await page.getByRole('textbox', { name: 'Monto', exact: true }).fill(amount);
@@ -47,16 +51,16 @@ test('lo del día se anota de una vez con los montos a la vista, y otro espacio 
     await expect(page.getByRole('textbox', { name: 'Nombre' })).toHaveCount(0);
   }
   await go(page, `/e/${ws}/pendientes`);
-  const list = sheet(page, mobile, 'Pendientes');
+  const list = pending(page, mobile);
   // El nombre del enlace dice la cifra en palabras; a la vista están los dígitos.
-  await expect(row(list, /^Hielo E2E/)).toContainText('300.00');
-  await expect(row(list, /^Gas E2E/)).toContainText('1,200.00');
+  await expect(row(list, /^Fumigación E2E/)).toContainText('317.00');
+  await expect(row(list, /^Toldo E2E/)).toContainText('1,213.00');
   await list.getByRole('button', { name: 'Registrar los 2' }).click();
   await expect(row(list, /E2E/)).toHaveCount(0);
   await undo(page).click();
   await expect(row(list, /E2E/)).toHaveCount(2);
-  await list.getByRole('button', { name: 'Pagado: Gas E2E' }).click();
-  await expect(row(list, /^Gas E2E/)).toHaveCount(0);
+  await list.getByRole('button', { name: 'Pagado: Toldo E2E' }).click();
+  await expect(row(list, /^Toldo E2E/)).toHaveCount(0);
 
   await list.getByRole('link', { name: /^Mis finanzas/ }).click();
   await expect(page).not.toHaveURL(new RegExp(ws));
