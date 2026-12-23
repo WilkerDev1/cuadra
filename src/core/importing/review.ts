@@ -115,7 +115,9 @@ function changed(r: ImportPreviewRow, change: RowChange, fields: readonly Field[
     const filled = r.filled && r.draft.kind !== change.kind
       ? { ...r.filled, taxIds: null, values: Object.fromEntries(Object.entries(r.filled.values).filter(([id, v]) => v.source === 'said' || fits(fields, id, v.value, change.kind))) }
       : r.filled;
-    return calm({ ...r, draft: { ...r.draft, kind: change.kind }, ...(filled === undefined ? {} : { filled }) }, ['unclear_kind']);
+    // Lo que se esperaba era del otro lado: ya no es su pago.
+    const match = r.match && r.draft.kind !== change.kind ? { match: null } : {};
+    return calm({ ...r, ...match, draft: { ...r.draft, kind: change.kind }, ...(filled === undefined ? {} : { filled }) }, ['unclear_kind']);
   }
   const { fieldId, value } = change;
   // Repetido sobre otra lectura, puede tocar una fila que ahora es del otro lado.

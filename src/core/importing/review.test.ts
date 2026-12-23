@@ -129,6 +129,15 @@ describe('revisar lo leído', () => {
     expect(done.value.imported).toBe(1);
   });
 
+  it('al decir que entró deja de ser el pago del fijo que se esperaba', async () => {
+    await h.cuadra.schedules.create({ workspaceId: ws, kind: 'expense', accountId: cash, amountMinor: 200_000, description: 'Edeeste', rule: { freq: 'month', startDate: '2026-06-05' } });
+    const p = await previewOf('Fecha,Concepto,Monto\n06/06/2026,PAGO EDEESTE 5512,-2000\n');
+    expect(p.rows[0]!.match).toMatchObject({ as: 'schedule' });
+    const say = (kind: 'income' | 'expense') => run(startReview(p), { do: 'change', rows: [0], change: { kind } }).rows[0]!.match ?? null;
+    expect(say('expense')).toMatchObject({ as: 'schedule' });
+    expect(say('income')).toBeNull();
+  });
+
   it('decir de qué lado es una transferencia le da la vuelta', async () => {
     const bank = await seedAccount(h, ws, { name: 'Banco' });
     const p = await previewOf('Fecha,Concepto,Tipo,Monto,Cuenta destino\n01/06/2026,a,Transferencia,40,Banco\n');

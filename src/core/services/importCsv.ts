@@ -306,10 +306,12 @@ export function createImportCsvService(deps: CoreDeps): ImportCsvService {
     let [from, to] = [candidates[0]!.draft.date, candidates[0]!.draft.date];
     for (const { draft: { date } } of candidates) [from, to] = [date < from ? date : from, date > to ? date : to];
     const accountIds = [...new Set(candidates.map((r) => r.draft.accountId))];
-    type Existing = { id: string; account_id: string; seq: number; kind: string; direction: Direction; amount_minor: number; date: string; description: string; refs: string | null; group_id: string | null };
+    type Existing = { id: string; account_id: string; seq: number; kind: string; direction: Direction; amount_minor: number; date: string; description: string; refs: string | null; group_id: string | null; other_id: string | null };
     const load = (amount: string, only: string) => deps.driver.all<Existing>(
       `SELECT t.id, t.account_id, t.seq, t.kind, t.direction, ${amount} AS amount_minor, t.date, t.description, ${referencesSql} AS refs,
-         (SELECT g.group_id FROM transaction_groups g WHERE g.transaction_id = t.id) AS group_id FROM transactions t
+         (SELECT g.group_id FROM transaction_groups g WHERE g.transaction_id = t.id) AS group_id,
+         (SELECT o.account_id FROM transactions o WHERE t.transfer_group_id IS NOT NULL AND o.transfer_group_id = t.transfer_group_id AND o.id <> t.id) AS other_id
+       FROM transactions t
        WHERE t.workspace_id = ? AND t.status = 'active' AND t.kind IN ('income', 'expense', 'transfer') AND ${only}
          AND t.account_id IN (SELECT value FROM json_each(?)) AND t.date BETWEEN ? AND ?
        ORDER BY t.date, t.seq`,
@@ -321,6 +323,9 @@ export function createImportCsvService(deps: CoreDeps): ImportCsvService {
     const parts = candidates.some((r) => partRows.has(r.index)) ? await load('t.amount_minor', 't.amount_minor > 0 AND EXISTS (SELECT 1 FROM transaction_groups g WHERE g.transaction_id = t.id)') : [];
     const keyOf = (account: string, direction: string, amount: Minor, date: string, text: string) => `${account}|${direction}|${amount}|${date}|${normalizeSearch(text)}`;
     const rowKey = ({ draft: d }: (typeof candidates)[number]) => keyOf(d.accountId, d.kind === 'income' ? 'in' : 'out', d.amountMinor, d.date, d.description);
+    // Si la fila y el libro dicen a qué cuenta fue, tiene que ser la misma: pasar lo mismo a otra no es repetirlo.
+    const otherOf = ({ draft, transfer }: (typeof candidates)[number]): Id | null =>
+      transfer === null ? null : transfer.fromAccountId === draft.accountId ? transfer.toAccountId : transfer.fromAccountId;
     const matches = new Map<ImportPreviewRow, Existing>();
     /** Recibos ya gastados enteros: sus partes no valen otra vez. */
     const spent = new Set<string>();
@@ -337,7 +342,8 @@ export function createImportCsvService(deps: CoreDeps): ImportCsvService {
         if (matches.has(r) || (list === parts && !partRows.has(r.index))) continue;
         const references = referencesOf(r.draft.values ?? {});
         const same = pool.get(rowKey(r)) ?? [];
-        const at = same.findIndex((e) => !differentReference({ references }, { references: parseReferences(e.refs) }));
+        const other = otherOf(r);
+        const at = same.findIndex((e) => (other === null || e.other_id === null || e.other_id === other) && !differentReference({ references }, { references: parseReferences(e.refs) }));
         if (at < 0) continue;
         const match = same.splice(at, 1)[0]!;
         matches.set(r, match);
@@ -350,7 +356,7 @@ export function createImportCsvService(deps: CoreDeps): ImportCsvService {
       const key = rowKey(r);
       const match = matches.get(r);
       // Dos partes iguales de una compra dividida son dos.
-      const own = `${key}|${partRows.get(r.index) ?? ''}`;
+      const own = `${key}|${partRows.get(r.index) ?? ''}|${otherOf(r) ?? ''}`;
       if (match !== undefined) isRepeated(r, { id: match.id, seq: Number(match.seq), date: match.date });
       else if (seen.has(own)) {
         r.issues.push('duplicate_in_file');

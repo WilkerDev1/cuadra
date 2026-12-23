@@ -1,6 +1,6 @@
 // Lo que la pantalla de traer calcula sin React: qué es cada columna, lo que se está revisando y las filas por días. Se
 // prueba en logic.test.ts.
-import { decide, startReview, type Cell, type ColumnMapping, type DateFormat, type Decision, type Direction, type Doubt, type Field, type Id, type ImportPreview, type ImportPreviewRow, type IsoDate, type RawTable, type Review } from '../../core';
+import { decide, startReview, type Cell, type ColumnMapping, type Cuadra, type DateFormat, type Decision, type Direction, type Doubt, type ExpectedMatch, type Field, type Id, type ImportPreview, type ImportPreviewRow, type IsoDate, type RawTable, type Review } from '../../core';
 import type { Source } from './source';
 
 // ── Qué es cada columna ─────────────────────────────────────────────────────────────
@@ -194,3 +194,34 @@ export function byDay(rows: readonly ImportPreviewRow[], include: ReadonlySet<nu
 const NUMBER_CELL = /^\s*[-+(]?\s*(?:RD|US)?\$?\s*[-+(]?\d[\d.,\s]*\)?-?\s*$/;
 /** Una celda del archivo tal cual, salvo que se hayan escondido los montos: entonces `mask` tapa los suyos. */
 export const shownCell = (text: string, mask: string | null): string => (mask !== null && NUMBER_CELL.test(text) ? mask : text);
+
+// ── Pagos de lo que ya se esperaba ──────────────────────────────────────────────────
+
+/** Un movimiento traído y el fijo o la deuda que paga. */
+export interface ExpectedPayment {
+  transactionId: Id;
+  match: ExpectedMatch;
+}
+/** Lo ya enlazado, con la acción que marcó su fijo como pagado: al deshacer hay que volver a pedirlo, y anular no basta. */
+export type Linked = Map<Id, Id | null>;
+
+/**
+ * Enlaza lo que falte y lo apunta en `linked` según entra. Uno que no se pueda no frena a los demás: vuelve su error, y
+ * otra pasada solo intenta los que quedan.
+ */
+export async function linkExpected({ schedules, debts }: Pick<Cuadra, 'schedules' | 'debts'>, expected: readonly ExpectedPayment[], linked: Linked): Promise<unknown[]> {
+  const failed: unknown[] = [];
+  for (const { transactionId, match } of expected) {
+    if (linked.has(transactionId)) continue;
+    try {
+      if (match.as === 'schedule') linked.set(transactionId, (await schedules.link(match.scheduleId, match.dueDate, transactionId)).auditActionId);
+      else {
+        await debts.addPayment(match.debtId, { transactionId });
+        linked.set(transactionId, null);
+      }
+    } catch (error) {
+      failed.push(error);
+    }
+  }
+  return failed;
+}

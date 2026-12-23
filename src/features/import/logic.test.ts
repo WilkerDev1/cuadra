@@ -8,9 +8,10 @@ import { sheetsToXlsxBlob } from '../../app/data/sheets';
 import { reportToSheets, transactionsToSheet, type AccountWithBalance, type ColumnMapping, type Decision, type ImportPreview, type ImportPreviewRow } from '../../core';
 import { createTestCuadra, type TestCuadra } from '../../test/harness';
 import importTexts from '../../i18n/es/import';
+import { seedAccount, seedWorkspace } from '../../core/services/movements.testkit';
 import { issueKey } from './components/Rows';
 import { feature } from './index';
-import { assignTarget, byDay, decided, mappingFromTargets, optionsOf, readingOf, shownCell, targetsFromMapping, taxedOf, undone, type Reading, type Target } from './logic';
+import { assignTarget, byDay, decided, linkExpected, mappingFromTargets, optionsOf, readingOf, shownCell, targetsFromMapping, taxedOf, undone, type Linked, type Reading, type Target } from './logic';
 import { bring, MAX_IMPORT_ROWS, pickSheet, previewOf, readFile, readText, reread, type ReadContext, type Source } from './source';
 
 describe('qué es cada columna', () => {
@@ -466,4 +467,31 @@ describe('reconocer lo que llega', () => {
 it('con los montos escondidos, los del archivo también', () => {
   expect(['1,800.00', '-50', 'RD$ 300', '(1.200,50)', '02/05/2026', 'Flete 20'].map((c) => shownCell(c, '•••'))).toEqual(['•••', '•••', '•••', '•••', '02/05/2026', 'Flete 20']);
   expect(shownCell('50', null)).toBe('50');
+});
+
+it('enlazar lo esperado: uno que no se puede no frena a los demás, se reintenta solo lo que falta y todo se puede soltar', async () => {
+  const h = await createTestCuadra(); // hoy: 2026-06-15
+  const { schedules, debts, transactions } = h.cuadra;
+  const ws = await seedWorkspace(h);
+  const accountId = await seedAccount(h, ws, { name: 'Caja' });
+  const fixed = async (description: string) => (await schedules.create({ workspaceId: ws, kind: 'expense', accountId, amountMinor: 5_000, description, rule: { freq: 'month', startDate: '2026-06-05' } })).value.id;
+  const paid = async (kind: 'income' | 'expense') => (await transactions.create({ accountId, kind, amountMinor: 5_000, date: '2026-06-05', description: 'Pago' })).value.id;
+  const [light, water] = [await fixed('Luz'), await fixed('Agua')];
+  const debt = (await debts.create({ workspaceId: ws, side: 'owe', name: 'Horno', initial: { amountMinor: 20_000, date: '2026-05-01' } })).value.id;
+  const schedule = (scheduleId: string) => ({ as: 'schedule', scheduleId, dueDate: '2026-06-05' }) as never;
+  const expected = [
+    { transactionId: await paid('expense'), match: schedule(light) },
+    { transactionId: await paid('income'), match: schedule(water) }, // al revisar se dijo que entró
+    { transactionId: await paid('expense'), match: { as: 'debt', debtId: debt } as never },
+  ];
+  const linked: Linked = new Map();
+  expect(await linkExpected(h.cuadra, expected, linked)).toMatchObject([{ code: 'link_mismatch' }]);
+  expect([...linked.keys()]).toEqual([expected[0]!.transactionId, expected[2]!.transactionId]);
+  const action = linked.get(expected[0]!.transactionId);
+  expect(await linkExpected(h.cuadra, expected, linked)).toHaveLength(1);
+  expect(linked.get(expected[0]!.transactionId)).toBe(action);
+  expect((await debts.get(debt)).balanceMinor).toBe(15_000); // un solo abono
+  await schedules.undo(action!);
+  expect((await schedules.get(light)).occurrences.filter((o) => o.status === 'posted')).toEqual([]);
+  await h.driver.close();
 });

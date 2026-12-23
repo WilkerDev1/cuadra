@@ -368,6 +368,23 @@ describe('una transferencia vista desde los dos lados', () => {
   ])('%s', async (_, second, date, want) => {
     expect((await read(file(second, date))).rows.map((r) => r.issues)).toEqual(want);
   });
+
+  it('lo mismo a otra cuenta no está repetido; a la misma, sí', async () => {
+    await seedAccount(h, ws, { name: 'Ahorro' });
+    const to = (...names: string[]) => read(imp().parse(`Fecha,Concepto,Monto,Cuenta,Cuenta destino\n${names.map((n) => `01/06/2026,Traspaso,-500,Banco,${n}\n`).join('')}`));
+    const first = await to('Caja');
+    await imp().commit(ws, cash, first, { include: [0], fileName: 'uno.csv' });
+    const again = await to('Caja', 'Ahorro');
+    expect(again.rows.map((r) => [r.status, r.issues])).toEqual([['duplicate', []], ['ok', []]]);
+    await imp().commit(ws, cash, again, { include: [1], fileName: 'dos.csv' });
+    expect(await Promise.all([bank, cash].map((id) => balanceOf(h.driver, id)))).toEqual([-100_000, 50_000]);
+  });
+
+  it('el movimiento de la cuenta, visto sin decir a dónde fue, sigue siendo el mismo', async () => {
+    await imp().commit(ws, cash, await read(file('-500,Banco,Caja', '09/06/2026')), { include: [0], fileName: 'uno.csv' });
+    const alone = await read(imp().parse('Fecha,Concepto,Monto,Cuenta\n01/06/2026,Envío a caja,-500,Banco\n'));
+    expect(alone.rows.map((r) => r.status)).toEqual(['duplicate']);
+  });
 });
 
 describe('fechas y pegados', () => {
