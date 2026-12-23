@@ -10,7 +10,7 @@ import { useT } from '../../../i18n';
 import { AmountText, IconButton, InfoTip, MoneyNotes, Segmented, cx, type SelectOption } from '../../../ui';
 import { bucketFilter, periodChart } from '../logic/buckets';
 import { desktopOptions, formatPeriodParam, parsePeriodParam, periodFilter, periodRange, PERIOD_KINDS, shortPeriodLabel, type PeriodKind, type PeriodSel } from '../logic/period';
-import { useAttention, useCategoryField, useHomeLinks } from '../useHomeModel';
+import { useAttentionLines, useCategoryField, useHomeLinks } from '../useHomeModel';
 import { BalanceChart } from './BalanceChart';
 import { Breakdown } from './Breakdown';
 import { FlowChart } from './FlowChart';
@@ -42,7 +42,7 @@ export function Desktop() {
   const ws = useWorkspace();
   const fields = useFields();
   const links = useHomeLinks();
-  const attention = useAttention(q.data, links);
+  const attention = useAttentionLines();
   const category = useCategoryField();
   const compare = useCompare();
   // Cubos de las dos gráficas, del resultado (no de la selección): mientras llega el periodo nuevo se sigue
@@ -59,7 +59,7 @@ export function Desktop() {
 
   const heading = <h1 className="visually-hidden">{t('home.heading', { name: ws.data?.name ?? '' })}</h1>;
   if (q.isError && q.data === undefined) return <HomeError heading={heading} onRetry={() => void q.refetch()} />;
-  if (q.data === undefined) return <HomeLoading heading={heading} />;
+  if (q.data === undefined || attention === undefined) return <HomeLoading heading={heading} />;
   const d = q.data;
   if (d.isEmpty || chart === null) return <HomeEmpty heading={heading} recordHref={links.record} />;
 

@@ -42,6 +42,12 @@ export const TX_TABLES: TableName[] = [
 /** Lo que cambia lo apartado y, con ello, el disponible de las cuentas. */
 export const GOAL_TABLES: TableName[] = ['goals', 'goal_moves'];
 
+/** De todo esto depende lo que pide atención: fijos, deudas, facturas, saldos, lotes, cierres y revisiones. */
+const ATTENTION_TABLES: TableName[] = [
+  ...TX_TABLES, ...GOAL_TABLES, 'workspaces', 'settings', 'schedules', 'schedule_field_values', 'schedule_occurrences', 'debts',
+  'debt_entries', 'invoices', 'invoice_payments', 'statements', 'period_closings', 'signal_reviews',
+];
+
 export interface TxPage {
   limit?: number;
   cursor?: string;
@@ -104,10 +110,16 @@ export const queryDefs = {
   summary: (ws: Id, input: { filter: TxFilter; groupBy: GroupBy; split?: GroupBy }) =>
     def(['queries.summary', ws, input], TX_TABLES, (c) => c.queries.summarize(ws, input)),
   home: (ws: Id, input?: { month?: string }) =>
-    def(['queries.home', ws, input?.month ?? null], [...TX_TABLES, ...GOAL_TABLES, 'settings'], (c) => c.queries.home(ws, input)),
+    def(['queries.home', ws, input?.month ?? null], [...TX_TABLES, ...GOAL_TABLES], (c) => c.queries.home(ws, input)),
   /** Panel de escritorio completo en una llamada (queries.dashboard). */
   dashboard: (ws: Id, opts?: DashboardOptions) =>
-    def(['queries.dashboard', ws, opts ?? null], [...TX_TABLES, ...GOAL_TABLES, 'settings'], (c) => c.queries.dashboard(ws, opts)),
+    def(['queries.dashboard', ws, opts ?? null], [...TX_TABLES, ...GOAL_TABLES], (c) => c.queries.dashboard(ws, opts)),
+  /** Lo que pide atención. Una sola lectura por espacio: cada sitio toma su parte con `select` (hooks.useAttention). */
+  attention: (ws: Id) =>
+    def(['attention', ws], ATTENTION_TABLES, async (c) => {
+      await yieldTurn(); // el marco la pide en todas las pantallas: primero, lo que la persona vino a ver
+      return c.attention.list(ws);
+    }),
   budget: (ws: Id, month?: string) =>
     def(['budgets.month', ws, month ?? null], [...TX_TABLES, 'budget_lines', 'schedules', 'schedule_field_values', 'schedule_occurrences', 'debts', 'debt_entries'], (c) =>
       c.budgets.month(ws, month),

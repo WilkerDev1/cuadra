@@ -1164,8 +1164,7 @@ export interface QueriesService {
   home(workspaceId: Id, input?: { month?: string /* 'YYYY-MM' */ }): Promise<{
     totalBalanceMinor: Minor; month: Totals; previousMonth: Totals;
     monthly: Array<{ key: string; inMinor: Minor; outMinor: Minor }>;   // últimos 12 meses
-    negativeAccounts: AccountWithBalance[]; isEmpty: boolean;
-    backup: { lastVerifiedAt: Timestamp | null; reminderDays: number; overdue: boolean };
+    isEmpty: boolean;   // lo que pide atención, en attention.list (§3.10)
   }>;
   /** Panel de escritorio completo en una llamada (una transacción de lectura; tope de viajes en queryPlans.test.ts). */
   dashboard(workspaceId: Id, opts?: DashboardOptions): Promise<DashboardData>;
@@ -1173,8 +1172,7 @@ export interface QueriesService {
 // DashboardOptions: { period?, months? (1–60, 12), seriesUnit? ('day'|'week'|'month'), breakdown?: GroupBy,
 //   measure? ('in'|'out'|'net'), topLimit? (5), recentLimit? (8) }
 // DashboardData: saldo y KPIs del periodo y del anterior, flujo mensual, series por cuenta, reparto con
-//   comparación, top de categorías y contactos, attention { negativeAccounts, unbalancedBatches,
-//   possibleDuplicates, backup }, recent, y para las gráficas del periodo (§5.5):
+//   comparación, top de categorías y contactos, recent, y para las gráficas del periodo (§5.5):
 //   - daily: un punto por día del periodo { date, inMinor, outMinor, netMinor, balanceMinor, count }, hasta
 //     hoy o, si hay movimientos con fecha posterior, hasta el último (sin pasar del fin del periodo). Las sumas
 //     de los días hasta hoy son las de period.totals: lo fechado después aún no ha entrado ni salido. Como mucho 1 100 días (los últimos).
@@ -1652,6 +1650,8 @@ export interface AttentionService {
 | `receipt_missing`, `movement_unclassified` | Salidas con impuesto y sin comprobante; con los libros puestos, movimientos sin categoría | `closing` |
 | `signal` | Señales del periodo sin revisar | `closing` |
 
+`app/data/attention.ts` pone en palabras cada línea y dice qué abre (`attentionLines`: con más de dos del mismo tipo, una sola) y cuenta lo que espera en cada destino (`attentionBadges`). Los textos están en `i18n/es/attention.ts`. Un asunto cuyo destino no tiene pantallas en ese espacio no se enseña. La interfaz lee todo con `useAttention`, una sola consulta (`['attention', ws]`).
+
 Los fijos salen de la misma agenda que Por venir, así que las dos pantallas dicen siempre lo mismo. En pausa no insisten; los automáticos se registran solos y `list` no los pide, pero `closing` sí los cuenta. Un espacio archivado no pide nada. Un módulo nuevo que tenga algo que avisar añade aquí su `kind`, con su prueba en `attention.test.ts`.
 
 **Respaldo.** Restaurar todo trae la cadena tal cual. Importar un espacio le da ids nuevos, así que empieza otra cadena; en la acción `workspace_import` quedan el último hash del original y si cuadraba (`sourceChainHash`, `sourceChainPos`, `sourceChainOk`). Sus cierres llegan sin código (`PeriodClosing.code` es `null`), porque el del papel es del libro original. Al borrar un espacio, el historial de instalación guarda el hash con el que acababa (`chainPos`, `chainHash`).
@@ -1714,6 +1714,8 @@ Ningún servicio se da por terminado sin sus pruebas en verde. Todas usan `creat
 21. `foreign_keys está activo al abrir (PRAGMA foreign_keys = 1)`
 
 **`src/core/services/balances.test.ts`**: el dinero, definido una vez en `services/balances.ts` (`accountMoney`, `spaceMoney`). Con un movimiento futuro, una cuenta archivada con dinero y una tarjeta con deuda, Cuentas, Inicio, Espacios, arqueo, proyección y avisos dicen lo mismo. Lo disponible es el saldo menos los apartados abiertos; en una tarjeta no existe, así que en el total ni suma ni resta. Ninguna pantalla suma ni ninguna consulta reescribe esas definiciones.
+
+**`src/core/services/attention.test.ts`**: cada `kind` del registro de atención sale cuando debe y se calla al resolverse; el cierre y Por venir dicen los mismos fijos; una factura vencida no se repite en su deuda; las claves no se repiten.
 
 **`src/core/services/accounts.test.ts`**
 22. `saldo = inicial + entradas − salidas ± transferencias, sin anulados`
@@ -1889,6 +1891,7 @@ export function useTransactions(filter, page?); export function useInfiniteTrans
 export function useTransactionsByDay(filter, page?); export function useTransaction(id); export function useTransactionHistory(id);
 export function useTotals(filter); export function useSummary(input); export function useHome(month?);
 export function useDashboard(opts?: DashboardOptions): UseQueryResult<DashboardData>;   // conserva el anterior al cambiar
+export function useAttention<R = AttentionItem[]>(select?): UseQueryResult<R>;           // una lectura; cada sitio toma su parte
 export function useViews<K extends ViewRecipe['kind']>(kind: K): UseQueryResult<SavedView<K>[]>;
 export function useAudit(input?); export function useWorkspaceSetting(key);
 export function useSetting<K extends keyof SettingsMap>(key: K): [SettingsMap[K] | undefined, (v: SettingsMap[K]) => Promise<void>];

@@ -313,14 +313,15 @@ export function createAttentionService(deps: CoreDeps, signals: Pick<SignalsServ
       const out = await readTx(deps, async (tx) => {
         const st = await loadUpcoming(tx, workspaceId, clock.today());
         const rows = await closingRows(tx, workspaceId, { from, to }, clock);
+        const period = { to, ...(from === null ? {} : { from }) };
         const account = (kind: AttentionKind, a: AccountLine) => item(kind, a.id, { date: a.last, ref: { type: 'account', id: a.id }, facts: { name: a.name } });
         return [
           ...scheduleAttention(scheduleItems(st, to).filter((it) => it.date >= (from ?? FIRST_DAY))),
           ...rows.statements.map((s) => statementLine(st, s)),
           ...rows.unreconciled.map((a) => account('account_unreconciled', a)),
           ...rows.uncounted.map((a) => account('cash_uncounted', a)),
-          ...(rows.receipts.n === 0 ? [] : [item('receipt_missing', to, { count: rows.receipts.n, amountMinor: rows.receipts.minor, date: to })]),
-          ...(rows.loose === 0 ? [] : [item('movement_unclassified', to, { count: rows.loose, date: to })]),
+          ...(rows.receipts.n === 0 ? [] : [item('receipt_missing', to, { count: rows.receipts.n, amountMinor: rows.receipts.minor, date: to, facts: period })]),
+          ...(rows.loose === 0 ? [] : [item('movement_unclassified', to, { count: rows.loose, date: to, facts: period })]),
         ];
       });
       const found = await signals.list(workspaceId, { ...(from === null ? {} : { from }), to });

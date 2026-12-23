@@ -2,26 +2,20 @@
 // los últimos movimientos.
 import { ChevronRight, CircleAlert } from 'lucide-react';
 import { Link } from 'react-router';
+import type { AttentionLine } from '../../../app/data/attention';
 import type { AccountWithBalance, Currency, Field, Id, IsoDate, Minor, TransactionRow } from '../../../core';
 import { useT } from '../../../i18n';
 import { formatDate, formatDayHeader } from '../../../i18n/format';
 import { ACCOUNT_ICON, AmountText, DoubleRule, KIND_ICON, Sparkline, cx } from '../../../ui';
 
-export interface AttentionItem {
-  id: string;
-  text: string;
-  href: string;
-  detail?: { minor: Minor; kind?: 'income' | 'expense' };
-}
-
-export function Attention({ items, currency, className }: { items: readonly AttentionItem[]; currency: Currency; className?: string }) {
+export function Attention({ items, currency, className }: { items: readonly AttentionLine[]; currency: Currency; className?: string }) {
   const t = useT();
   if (items.length === 0) return null;
   return (
     <section className={cx('home-att', className)} aria-labelledby="home-att-h">
       <h2 id="home-att-h" className="home-h2 home-att__h">
         <CircleAlert aria-hidden="true" />
-        {t('home.attention.title')}
+        {t('attention.title')}
         <span className="home-att__count num">{items.length}</span>
       </h2>
       <ul className="home-att__list" role="list">
@@ -29,9 +23,7 @@ export function Attention({ items, currency, className }: { items: readonly Atte
           <li key={it.id}>
             <Link to={it.href} className="home-att__item">
               <span className="home-att__text">{it.text}</span>
-              {it.detail === undefined ? null : (
-                <AmountText minor={it.detail.minor} size="row" currency={currency} {...(it.detail.kind === undefined ? {} : { kind: it.detail.kind })} />
-              )}
+              {it.minor === null ? null : <AmountText minor={it.minor} size="row" currency={currency} {...(it.flow === null ? {} : { kind: it.flow })} />}
               <ChevronRight aria-hidden="true" className="home-att__go" />
             </Link>
           </li>

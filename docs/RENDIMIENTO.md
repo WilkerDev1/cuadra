@@ -53,6 +53,16 @@ Filtros que llevan de una cifra a sus movimientos, con el mismo libro (primera p
 | Por completar, todo el libro | 0 | 182 |
 | Por completar, este mes | 0 | 6 |
 
+El dinero y lo que pide atención, con el mismo libro más 40 fijos y 40 deudas (ms de CPU). `useAttention` se lee en todas las pantallas, después de lo que la persona vino a ver:
+
+| Operación | ms |
+| --- | ---: |
+| Saldo, apartado y disponible de todas las cuentas (`spaceMoney`) | 12 |
+| Lista de cuentas / de espacios | 16 / 12 |
+| Lo que pide atención (`attention.list`) | 20 |
+| Posibles duplicados de 30 días | 11 |
+| Lo que conviene mirar al cerrar un mes (`attention.closing`) | 506, de ellos 496 de señales |
+
 Página siguiente, movimientos por día y filtro por categoría no cambian. Guardar una importación sale algo peor: hay un índice más ancho que mantener.
 
 El informe detallado de 12 meses de una cuenta con 10 000 movimientos no terminaba (se cortó tras más de 30 s) y ahora tarda unos 0,2 s: cruzaba cada fila con toda la cuenta.

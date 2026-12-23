@@ -8,7 +8,7 @@ import { formatDate } from '../../../i18n/format';
 import { AmountText, InfoTip, MoneyNotes, Sparkline } from '../../../ui';
 import { groupByDay, tail } from '../logic/chart';
 import { mobileOptions } from '../logic/period';
-import { useAttention, useCategoryField, useHomeLinks } from '../useHomeModel';
+import { useAttentionLines, useCategoryField, useHomeLinks } from '../useHomeModel';
 import { AccountsStrip } from './AccountsStrip';
 import { HomeEmpty, HomeError, HomeLoading } from './States';
 import { Attention, Recent } from './Side';
@@ -21,13 +21,13 @@ export function Mobile() {
   const q = useDashboard(OPTS);
   const ws = useWorkspace();
   const links = useHomeLinks();
-  const attention = useAttention(q.data, links);
+  const attention = useAttentionLines();
   const category = useCategoryField();
   const compare = useCompare();
 
   const heading = <h1 className="visually-hidden">{t('home.heading', { name: ws.data?.name ?? '' })}</h1>;
   if (q.isError && q.data === undefined) return <HomeError heading={heading} onRetry={() => void q.refetch()} />;
-  if (q.data === undefined) return <HomeLoading heading={heading} />;
+  if (q.data === undefined || attention === undefined) return <HomeLoading heading={heading} />;
   const d = q.data;
   if (d.isEmpty) return <HomeEmpty heading={heading} recordHref={links.record} />;
 
