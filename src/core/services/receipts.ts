@@ -5,8 +5,6 @@
 // - Una parte que se juntó queda anulada y con monto 0. Así la suma de TODAS las filas de un grupo, anuladas o
 //   no, es siempre la del recibo, y una parte juntada se distingue de una compra anulada entera.
 // - Un movimiento sin grupo es su propio recibo: las tres expresiones valen también para él.
-import type { SqlExecutor } from '../ports';
-import type { Id } from '../types';
 
 /** Verdadero si `t` encabeza su recibo. Una búsqueda por clave en transaction_groups; casi siempre, vacía. */
 export const receiptHeadSql = (t: string): string =>
@@ -30,7 +28,8 @@ export const splitOfRowSql = (t: string): string =>
       JOIN transactions rt ON rt.id = rm.transaction_id AND rt.amount_minor > 0
      WHERE rg.transaction_id = ${t}.id AND ${t}.amount_minor > 0 GROUP BY rg.group_id HAVING COUNT(*) > 1)`;
 
-/** Grupo de un movimiento, o null si nunca se dividió. */
-export async function groupOf(tx: Pick<SqlExecutor, 'get'>, id: Id): Promise<Id | null> {
-  return (await tx.get<{ g: string }>('SELECT group_id AS g FROM transaction_groups WHERE transaction_id = ?', [id]))?.g ?? null;
-}
+/** Un movimiento con los que van con él: el otro lado de la transferencia o las partes de su recibo. Lista de ids. */
+export const kinSql = (id: string): string =>
+  `SELECT ${id}
+     UNION SELECT ko.id FROM transactions kt JOIN transactions ko ON ko.transfer_group_id = kt.transfer_group_id WHERE kt.id = ${id}
+     UNION SELECT km.transaction_id FROM transaction_groups kg JOIN transaction_groups km ON km.group_id = kg.group_id WHERE kg.transaction_id = ${id}`;
