@@ -122,6 +122,14 @@ describe('reglas', () => {
     expect(s.map(brief)).toEqual([['count_difference', 'high', short.id], ['count_difference', 'normal', over.id]]);
     expect(s[0]!.facts).toMatchObject({ account: 'Caja', expectedMinor: 100_000, countedMinor: 90_000, differenceMinor: -10_000, adjusted: 0 });
   });
+
+  it('count_difference: un ajuste anulado ya no arregla la diferencia', async () => {
+    const { value } = await t.cuadra.cash.count({ accountId: caja.id, countedMinor: 90_000, adjustment: {} });
+    const adjusted = async () => (await list()).filter((s) => s.rule === 'count_difference').map((s) => s.facts['adjusted']);
+    expect(await adjusted()).toEqual([1]);
+    await t.cuadra.transactions.void(value.adjustmentTransactionId!);
+    expect(await adjusted()).toEqual([0]);
+  });
 });
 
 describe('revisión y filtro', () => {

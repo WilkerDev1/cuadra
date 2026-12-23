@@ -7,7 +7,7 @@ import { useDashboard, useFields, useWorkspace } from '../../../app/data/hooks';
 import { useToday } from '../../../app/state/day';
 import { periodLabel, type DashboardData, type GroupBy } from '../../../core';
 import { useT } from '../../../i18n';
-import { AmountText, IconButton, InfoTip, Segmented, cx, type SelectOption } from '../../../ui';
+import { AmountText, IconButton, InfoTip, MoneyNotes, Segmented, cx, type SelectOption } from '../../../ui';
 import { bucketFilter, periodChart } from '../logic/buckets';
 import { desktopOptions, formatPeriodParam, parsePeriodParam, periodFilter, periodRange, PERIOD_KINDS, shortPeriodLabel, type PeriodKind, type PeriodSel } from '../logic/period';
 import { useAttention, useCategoryField, useHomeLinks } from '../useHomeModel';
@@ -92,6 +92,7 @@ export function Desktop() {
         <div className="home-slab__hero">
           <p className="home-slab__label">{t('home.balance.label')}</p>
           <AmountText minor={d.balance.totalMinor} size="hero" highlight animate onForest currency={d.currency} />
+          <MoneyNotes todayMinor={d.balance.totalMinor} scheduledMinor={d.balance.scheduledMinor} archivedMinor={d.balance.archivedMinor} currency={d.currency} onForest />
           <p className="home-slab__change">
             <AmountText
               minor={Math.abs(d.balance.periodChangeMinor)}

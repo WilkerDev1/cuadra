@@ -309,7 +309,7 @@ const movementOf = (t: Transaction): DebtEntryMovement => ({
   status: t.status,
 });
 
-interface AddedEntry {
+export interface AddedEntry {
   entryId: Id;
   movement: DebtEntryMovement | null;
   changes: AuditRecordInput['changes'];
@@ -317,7 +317,8 @@ interface AddedEntry {
   date: IsoDate;
 }
 
-async function addEntry(ctx: UowCtx, ws: WorkspaceContext, debt: DebtSummary, kind: DebtEntry['kind'], input: DebtChargeInput): Promise<AddedEntry> {
+/** Añade una línea a la deuda, con su movimiento si hace falta. Sin historial: lo escribe quien llama. */
+export async function addEntry(ctx: UowCtx, ws: WorkspaceContext, debt: DebtSummary, kind: DebtEntry['kind'], input: DebtChargeInput): Promise<AddedEntry> {
   const note = cleanNote(input.note);
   let movement: DebtEntryMovement | null = null;
   let amountMinor: Minor | null;

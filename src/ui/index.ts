@@ -45,6 +45,8 @@ export { HeroAmount, InOut } from './domain/HeroAmount';
 export type { HeroAmountProps, InOutProps } from './domain/HeroAmount';
 export { MovementRow } from './domain/MovementRow';
 export type { MovementRowProps } from './domain/MovementRow';
+export { MoneyNotes } from './domain/MoneyNotes';
+export type { MoneyNotesProps } from './domain/MoneyNotes';
 export { Wordmark } from './domain/Wordmark';
 export { SpaceMark } from './domain/SpaceMark';
 export type { SpaceMarkProps } from './domain/SpaceMark';

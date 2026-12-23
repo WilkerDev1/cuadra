@@ -41,9 +41,42 @@ Las dos versiones corrieron a la vez. El tiempo de CPU depende mucho menos de la
 | **Respaldo (20 000)** | 834 | **1047** |
 | Restaurar (20 000) | 4946 | 4694 |
 
+Filtros que llevan de una cifra a sus movimientos, con el mismo libro (primera página y totales, ms de CPU):
+
+| Filtro | Movimientos que trae | ms |
+| --- | ---: | ---: |
+| Sin filtro | 98 146 | 66 |
+| Una deuda, factura, fijo, conciliación, impuesto o compra dividida | 0 | menos de 1 |
+| Una selección | 500 | 4 |
+| Conciliados / sin conciliar | 0 / 98 146 | 49 / 88 |
+| Con foto / sin foto | 0 / 98 146 | 20 / 86 |
+| Por completar, todo el libro | 0 | 182 |
+| Por completar, este mes | 0 | 6 |
+
 Página siguiente, movimientos por día y filtro por categoría no cambian. Guardar una importación sale algo peor: hay un índice más ancho que mantener.
 
 El informe detallado de 12 meses de una cuenta con 10 000 movimientos no terminaba (se cortó tras más de 30 s) y ahora tarda unos 0,2 s: cruzaba cada fila con toda la cuenta.
+
+### Libros (Node, ms de reloj)
+
+100 000 movimientos en tres años, con categorías, ITBIS en el 40 %, 200 deudas y 40 asientos. Una corrida de `src/core/services/books.perf.test.ts` por versión, no a la vez y con la máquina ocupada. «Antes» es la primera versión, que unía todas las tablas en una sola consulta.
+
+| Operación | Antes | Después |
+| --- | ---: | ---: |
+| Balanza del año | 1581 | 457 |
+| Balanza de todo | 1962 | 435 |
+| Resultados del mes | 59 | 17 |
+| Resultados del año | 249 | 172 |
+| Balance general | 1116 | 467 |
+| Balance general, con el año pasado | 2010 | 450 |
+| Flujo de efectivo del año | 265 | 209 |
+| Mayor de Caja, todo | 1279 | 190 |
+| Mayor de Ventas, el año | 901 | 195 |
+| Diario, primera página | 22 | 12 |
+| Comprobador | 985 | 492 |
+| Paquete para exportar el año | 3915 | 2994 |
+
+El tope de la prueba es de 2 s por pantalla. No se ha medido en el navegador, donde las demás lecturas de esta página salen más lentas que en Node.
 
 ### Navegador (WASM y OPFS, ms de reloj)
 
@@ -86,7 +119,7 @@ La bajada de descarga y peticiones es firme; **la mejora en segundos no está de
 
 ## Qué lo vigila
 
-`src/core/services/queryPlans.test.ts` comprueba índices y viajes al motor, sin cronómetro. `queries.perf.test.ts` tiene un tope holgado de 1 s con 20 000 movimientos.
+`src/core/services/queryPlans.test.ts` comprueba índices y viajes al motor, sin cronómetro. `queries.perf.test.ts` tiene un tope holgado de 1 s con 20 000 movimientos, y `books.perf.test.ts`, de 2 s con 100 000.
 
 ## Límites conocidos
 
@@ -94,5 +127,4 @@ La bajada de descarga y peticiones es firme; **la mejora en segundos no está de
 - La parte `navegador` del medidor no se ha vuelto a ejecutar desde que respaldo y restauración usan un libro aparte, y no está comprobado que `pnpm bench` completo quepa en un minuto.
 - Buscar texto y ordenar por monto recorren todo el espacio: crecen con el libro.
 - La primera lectura del panel tras abrir la app lee el índice entero desde disco (0,5-1,5 s con 100 000 movimientos y la máquina cargada).
-- El Inicio pide aparte hasta 500 movimientos para avisar de duplicados que `dashboard` ya calcula.
 - La caché ampliada solo está en el worker web, no en el escritorio.

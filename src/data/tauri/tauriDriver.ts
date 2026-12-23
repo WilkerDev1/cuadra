@@ -31,9 +31,27 @@ function toSqlError(err: unknown): Error {
   return new SqlError(String(err));
 }
 
-/** Uint8Array no sobrevive a JSON como arreglo: se manda como lista de bytes (Rust la lee como BLOB). */
+/**
+ * Un BLOB cruza el puente JSON como `{ $blob: base64 }`, en los dos sentidos. Como lista de números, una foto de 8 MB
+ * ocupaba cientos de MB en Rust mientras se leía. Ningún otro valor de SQLite es un objeto: no hay confusión posible.
+ */
+const BLOB_KEY = '$blob';
+
+function toBase64(bytes: Uint8Array): string {
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(binary);
+}
+
+function fromBase64(text: string): Uint8Array {
+  const binary = atob(text);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+
 function encodeValue(value: SqlValue): unknown {
-  return value instanceof Uint8Array ? Array.from(value) : value;
+  return value instanceof Uint8Array ? { [BLOB_KEY]: toBase64(value) } : value;
 }
 
 function encodeParams(params: SqlParams | undefined): unknown {
@@ -44,12 +62,11 @@ function encodeParams(params: SqlParams | undefined): unknown {
   return out;
 }
 
-/** Los BLOB vuelven como arreglos de bytes; el resto de valores ya es JSON de SqlValue. */
 function decodeRow(raw: Record<string, unknown>): Row {
   const row: Row = {};
   for (const key of Object.keys(raw)) {
     const value = raw[key];
-    row[key] = (Array.isArray(value) ? Uint8Array.from(value as number[]) : value) as SqlValue;
+    row[key] = typeof value === 'object' && value !== null ? fromBase64((value as { [BLOB_KEY]: string })[BLOB_KEY]) : (value as SqlValue);
   }
   return row;
 }

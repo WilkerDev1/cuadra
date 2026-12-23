@@ -7,6 +7,7 @@
 // todo como UN lote 'import' anulable con UNA acción de historial (transactions.createMany) y nunca toca
 // movimientos existentes.
 import { addDays, diffDays } from '../dates';
+import { differentReference } from '../duplicates';
 import { DomainError, type ErrorCode } from '../errors';
 import { closedThrough } from '../integrity/period';
 import { MAX_MINOR, Money, type MoneyParseError } from '../money';
@@ -44,9 +45,10 @@ import { csvSafeText } from '../export/tabular';
 import type { Currency, Direction, Field, FieldValue, FieldValues, Id, IsoDate, Minor, Mutation, Warning } from '../types';
 import { mutate, readTx, type CoreDeps } from '../uow';
 import type { OpeningInput } from './accounts';
+import { matchExisting, parseReferences, referencesSql } from './duplicates';
 import { receiptHeadSql, receiptMinorSql } from './receipts';
 import { createTransactionsService, type CreateManyDraft, type TxDraft } from './transactions';
-import { charLength, MAX_DESCRIPTION_LENGTH, MAX_LABEL_LENGTH, MAX_NOTES_LENGTH } from './validation';
+import { charLength, MAX_DESCRIPTION_LENGTH, MAX_LABEL_LENGTH, MAX_NOTES_LENGTH, referencesOf } from './validation';
 
 export * from '../tabular/cells';
 export { parseCsvText } from '../tabular/csv';
@@ -314,12 +316,6 @@ const ERROR_ISSUES = new Set<ImportIssue>([
   'too_large',
   'negative_not_allowed',
 ]);
-
-function similarDescription(a: string, b: string): boolean {
-  if (a === b) return true;
-  if (a.length >= 4 && b.length >= 4 && (a.includes(b) || b.includes(a))) return true;
-  return editDistance(a, b) <= Math.max(2, Math.floor(Math.min(a.length, b.length) / 5));
-}
 
 // ── Servicio ─────────────────────────────────────────────────────────────────────────
 
@@ -590,9 +586,10 @@ export function createImportCsvService(deps: CoreDeps): ImportCsvService {
         amount_minor: number;
         date: string;
         description: string;
+        refs: string | null;
       }>(
         // El banco trae la compra entera: una dividida se compara con el total de su recibo.
-        `SELECT t.id, t.account_id, t.seq, t.direction, ${receiptMinorSql('t')} AS amount_minor, t.date, t.description FROM transactions t
+        `SELECT t.id, t.account_id, t.seq, t.direction, ${receiptMinorSql('t')} AS amount_minor, t.date, t.description, ${referencesSql} AS refs FROM transactions t
          WHERE t.workspace_id = ? AND t.status = 'active' AND t.kind IN ('income', 'expense') AND ${receiptHeadSql('t')}
            AND t.account_id IN (${accountIds.map(() => '?').join(', ')}) AND t.date BETWEEN ? AND ?
          ORDER BY t.date, t.seq`,
@@ -601,24 +598,20 @@ export function createImportCsvService(deps: CoreDeps): ImportCsvService {
       const keyOf = (account: string, direction: string, amount: number, date: string, desc: string) =>
         `${account}|${direction}|${String(amount)}|${date}|${normalizeSearch(desc)}`;
       const pool = new Map<string, typeof existing>();
-      // Los del mismo monto, cuenta y sentido, en orden: comparar cada fila con todo lo existente era lento.
-      const sameAmount = new Map<string, typeof existing>();
-      const amountKey = (account: string, direction: string, amount: number) => `${account}|${direction}|${String(amount)}`;
       for (const e of existing) {
-        const a = amountKey(e.account_id, e.direction, Number(e.amount_minor));
-        const peers = sameAmount.get(a);
-        if (peers === undefined) sameAmount.set(a, [e]);
-        else peers.push(e);
         const k = keyOf(e.account_id, e.direction, Number(e.amount_minor), e.date, e.description);
         pool.set(k, [...(pool.get(k) ?? []), e]);
       }
+      const directionOf = (d: TxDraft): Direction => (d.kind === 'income' ? 'in' : 'out');
       const seenInFile = new Set<string>();
+      const unseen: ImportPreviewRow[] = [];
       for (const r of candidates) {
         const d = r.draft as TxDraft;
-        const direction: Direction = d.kind === 'income' ? 'in' : 'out';
-        const k = keyOf(d.accountId, direction, d.amountMinor, d.date, d.description);
-        const exact = pool.get(k);
-        const match = exact?.shift();
+        const k = keyOf(d.accountId, directionOf(d), d.amountMinor, d.date, d.description);
+        const references = referencesOf(d.values ?? {});
+        const same = pool.get(k) ?? [];
+        const at = same.findIndex((e) => !differentReference({ references }, { references: parseReferences(e.refs) }));
+        const match = at < 0 ? undefined : same.splice(at, 1)[0];
         if (match !== undefined) {
           r.status = 'duplicate';
           r.skipByDefault = true;
@@ -626,21 +619,29 @@ export function createImportCsvService(deps: CoreDeps): ImportCsvService {
         } else if (seenInFile.has(k)) {
           r.issues.push('duplicate_in_file');
           if (r.status === 'ok') r.status = 'warning';
-        } else {
-          const desc = normalizeSearch(d.description);
-          const near = sameAmount.get(amountKey(d.accountId, direction, d.amountMinor))?.find(
-            (e) =>
-              Math.abs(diffDays(e.date, d.date)) <= 3 &&
-              (e.date === d.date || similarDescription(normalizeSearch(e.description), desc)),
-          );
-          if (near !== undefined) {
-            r.issues.push('possible_duplicate');
-            r.duplicateOf = { transactionId: near.id, seq: Number(near.seq), date: near.date };
-            if (r.status === 'ok') r.status = 'warning';
-          }
-        }
+        } else unseen.push(r);
         seenInFile.add(k);
       }
+      // Lo que no es idéntico: la misma regla que al anotar (core/duplicates.ts).
+      const near = await matchExisting(
+        deps.driver,
+        unseen.map((r) => {
+          const d = r.draft as TxDraft;
+          return { accountId: d.accountId, direction: directionOf(d), amountMinor: d.amountMinor, date: d.date, description: d.description, references: referencesOf(d.values ?? {}) };
+        }),
+        {
+          candidates: existing.map((e) => ({
+            id: e.id, seq: Number(e.seq), accountId: e.account_id, direction: e.direction as Direction, amountMinor: Number(e.amount_minor), date: e.date, description: e.description,
+          })),
+        },
+      );
+      unseen.forEach((r, i) => {
+        const match = near[i];
+        if (!match) return;
+        r.issues.push('possible_duplicate');
+        r.duplicateOf = { transactionId: match.id, seq: match.seq, date: match.date };
+        if (r.status === 'ok') r.status = 'warning';
+      });
     }
 
     const sumUp = (pick: (r: ImportPreviewRow) => boolean): ImportTotals => {

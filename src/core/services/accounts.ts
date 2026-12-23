@@ -1,5 +1,5 @@
-// Cuentas (ARCHITECTURE.md 3.5): dónde está el dinero (Caja, Banco, tarjeta). Saldo propio = Σ con signo de
-// sus movimientos activos de todo tipo (I-1). Se archivan, no se borran; el orden es manual.
+// Cuentas (ARCHITECTURE.md 3.5): dónde está el dinero (Caja, Banco, tarjeta). El saldo sale de
+// balances.ts (I-1). Se archivan, no se borran; el orden es manual.
 import { isIsoDate } from '../dates';
 import { DomainError } from '../errors';
 import { assertOpenDates, closedThrough } from '../integrity/period';
@@ -9,7 +9,7 @@ import { insertSql, recordValues, selectColumns, toAccount, type AccountRecord }
 import { buildSearchText } from '../text';
 import type { Account, AccountType, AccountWithBalance, Direction, Id, IsoDate, Minor, Mutation } from '../types';
 import { mutate, readTx, type CoreDeps, type UowCtx } from '../uow';
-import { availableOf, reservedSql } from './available';
+import { isOverdrawn, moneyColumns, moneyOf, type MoneyRow } from './balances';
 import { assertWorkspaceCapacity, isStorableDate } from './validation';
 import { requireWorkspace } from './workspaces';
 
@@ -160,13 +160,13 @@ export async function insertOpeningTx(
   return id;
 }
 
-/** Cuentas con saldo, última fecha y saldo inicial. `asOf` limita el saldo a esa fecha (incluida). */
+/** Cuentas con su dinero, última fecha y saldo inicial. `asOf` hace de «hoy»: el saldo es el de ese día al cierre. */
 export async function accountsWithBalance(
   tx: SqlExecutor,
-  where: { workspaceId?: Id; accountId?: Id; includeArchived: boolean; asOf: IsoDate | null },
+  where: { workspaceId?: Id; accountId?: Id; includeArchived: boolean; asOf: IsoDate | null; today: IsoDate },
 ): Promise<AccountWithBalance[]> {
   const conds: string[] = [];
-  const params: Record<string, string | null> = { asOf: where.asOf };
+  const params: Record<string, string | null> = { asOf: where.asOf, today: where.asOf ?? where.today };
   if (where.workspaceId !== undefined) {
     conds.push('a.workspace_id = :ws');
     params['ws'] = where.workspaceId;
@@ -176,14 +176,11 @@ export async function accountsWithBalance(
     params['id'] = where.accountId;
   }
   if (!where.includeArchived) conds.push('a.archived_at IS NULL', 'a.held_for IS NULL');
-  const rows = await tx.all<AccountRecord & { balance_minor: number; reserved_minor: number; last_date: string | null; opening_id: string | null }>(
+  const rows = await tx.all<AccountRecord & MoneyRow & { last_date: string | null; opening_id: string | null }>(
     `SELECT ${selectColumns('accounts', 'a')},
-       COALESCE((SELECT SUM(CASE t.direction WHEN 'in' THEN t.amount_minor ELSE -t.amount_minor END)
-                 FROM transactions t
-                 WHERE t.account_id = a.id AND t.status = 'active' AND (:asOf IS NULL OR t.date <= :asOf)), 0) AS balance_minor,
+       ${moneyColumns('a')},
        (SELECT MAX(t.date) FROM transactions t
         WHERE t.account_id = a.id AND t.status = 'active' AND (:asOf IS NULL OR t.date <= :asOf)) AS last_date,
-       ${reservedSql('a.id', ':asOf')} AS reserved_minor,
        (SELECT t.id FROM transactions t WHERE t.account_id = a.id AND t.kind = 'opening') AS opening_id
      FROM accounts a
      ${conds.length > 0 ? `WHERE ${conds.join(' AND ')}` : ''}
@@ -191,16 +188,17 @@ export async function accountsWithBalance(
     params,
   );
   return rows.map((r) => {
-    const balance = Number(r.balance_minor);
-    const reserved = Number(r.reserved_minor);
+    const account = toAccount(r);
+    const { balanceMinor, scheduledMinor, reservedMinor, availableMinor } = moneyOf(account.id, account, r);
     return {
-      ...toAccount(r),
-      balanceMinor: balance,
+      ...account,
+      balanceMinor,
+      scheduledMinor,
+      reservedMinor,
+      availableMinor,
       lastMovementDate: r.last_date,
-      isNegative: balance < 0,
+      isNegative: isOverdrawn(account, balanceMinor),
       openingTransactionId: r.opening_id,
-      reservedMinor: reserved,
-      availableMinor: availableOf(r.type, balance, reserved),
     };
   });
 }
@@ -274,13 +272,14 @@ export function createAccountsService(deps: CoreDeps): AccountsService {
           workspaceId,
           includeArchived: opts.includeArchived ?? false,
           asOf: opts.asOf ?? null,
+          today: deps.clock.today(),
         });
       });
     },
 
     async get(id) {
       return readTx(deps, async (tx) => {
-        const [row] = await accountsWithBalance(tx, { accountId: id, includeArchived: true, asOf: null });
+        const [row] = await accountsWithBalance(tx, { accountId: id, includeArchived: true, asOf: null, today: deps.clock.today() });
         if (row === undefined) throw new DomainError('not_found', { entity: 'account', id });
         return row;
       });

@@ -51,8 +51,8 @@ export function classify(relPath: string): Node {
   return { layer: 'other', path };
 }
 
-/** Módulos puros de core que la UI puede importar (todo menos servicios, SQL y unidad de trabajo). */
-const isPureCore = (path: string) => path.startsWith('core/') && !/^core\/(services|sql|uow|ports)(\/|$)/.test(path);
+/** Módulos puros de core que la UI puede importar (todo menos servicios, libros, SQL y unidad de trabajo). */
+const isPureCore = (path: string) => path.startsWith('core/') && !/^core\/(services|books|sql|uow|ports)(\/|$)/.test(path);
 const isCoreFacade = (path: string) => path === 'core/index';
 
 type Verdict = string | null;

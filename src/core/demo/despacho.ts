@@ -3,15 +3,14 @@
 //
 // Lo que deja: facturas cobradas por cliente con NCF, fecha de factura, horas y tratamiento de ITBIS (campo
 // de lista propio), pagos a proveedores con su NCF, nómina, TSS, retenciones, ITBIS, software y publicidad
-// con la tarjeta empresarial, caja chica con reposiciones, conciliado sí/no (nada del mes en curso) y el
-// extracto de un mes del banco importado desde una hoja de Excel.
+// con la tarjeta empresarial, caja chica con reposiciones, banco y tarjeta conciliados hasta el
+// mes pasado y el extracto de un mes del banco importado desde una hoja de Excel.
 import { addDays, compareIsoDate } from '../dates';
 import { Money } from '../money';
 import type { IsoDate, Minor } from '../types';
 import { PlanBuilder, rd } from './builder';
 import {
   dayIn,
-  dayOfMonth,
   lastDayOfMonth,
   monthName,
   monthStarts,
@@ -244,9 +243,6 @@ export function planDespacho(opts: PlanOptions): DemoPlan {
     });
   }
 
-  // Conciliado: sí en lo de más de 15 días, nunca en el mes actual (para que "No conciliados" muestre algo).
-  b.reconcile(rng, ['banco_operativo', 'tarjeta_empresarial'], 'conciliado', Math.max(15, dayOfMonth(anchor)), 1);
-
   // ── Historia ──
   const taken = new Set<string>();
   const voids = b.pickTx(rng, 5, () => true, taken);
@@ -313,6 +309,7 @@ export function planDespacho(opts: PlanOptions): DemoPlan {
     },
     items: b.items,
     steps: b.steps,
+    reconciled: ['banco_operativo', 'tarjeta_empresarial'],
     views: [
       {
         name: 'Facturas grandes (más de RD$ 100,000)',

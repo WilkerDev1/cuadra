@@ -211,7 +211,6 @@ export function planPersonal(opts: PlanOptions): DemoPlan {
       preamble: ['Tarjeta de crédito terminada en 4821', `Estado de cuenta de ${monthName(im)}`],
     });
   }
-  b.reconcile(rng, ['tarjeta'], 'conciliado', 10, 0.9);
 
   // ── Historia ──
   const taken = new Set<string>();
@@ -252,6 +251,7 @@ export function planPersonal(opts: PlanOptions): DemoPlan {
     extraOptions: { comercio: COMERCIOS.map((c) => ({ key: c.key, label: c.label })) },
     items: b.items,
     steps: b.steps,
+    reconciled: ['tarjeta'],
     views: [
       {
         name: 'Comida fuera de casa',

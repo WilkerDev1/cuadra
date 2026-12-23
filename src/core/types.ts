@@ -39,6 +39,7 @@ export interface Workspace {
   updatedAt: Timestamp;
 }
 export interface WorkspaceSummary extends Workspace {
+  /** Total de las cuentas activas, hasta hoy (services/balances.ts). */
   balanceMinor: Minor;
   accountCount: number;
   lastMovementDate: IsoDate | null;
@@ -58,15 +59,20 @@ export interface Account {
   /** Guarda el dinero de un san: no es una cuenta de la persona, ni sale entre ellas ni suma en el total. */
   heldFor?: 'san';
 }
+/** Cuenta con su dinero. Las definiciones están en services/balances.ts. */
 export interface AccountWithBalance extends Account {
+  /** Lo que hay hoy. */
   balanceMinor: Minor;
-  lastMovementDate: IsoDate | null;
-  isNegative: boolean;
-  openingTransactionId: Id | null;
+  /** Lo ya anotado con fecha posterior, con signo. Se enseña aparte y solo si no es 0. */
+  scheduledMinor: Minor;
   /** Lo apartado dentro de esta cuenta (apartados abiertos). */
   reservedMinor: Minor;
   /** Lo que se puede usar: balanceMinor − reservedMinor. Negativo: el saldo bajó de lo apartado. null en tarjetas. */
   availableMinor: Minor | null;
+  lastMovementDate: IsoDate | null;
+  /** Saldo por debajo de cero, salvo en tarjetas: ahí deber es lo normal. */
+  isNegative: boolean;
+  openingTransactionId: Id | null;
 }
 
 export type FieldValue =
@@ -95,6 +101,8 @@ export interface Transaction {
   transferGroupId: Id | null;
   /** Solo en transferencias: la cuenta del otro lado y el id del otro movimiento. */
   counterpart: { accountId: Id; transactionId: Id; seq: number } | null;
+  /** La conciliación donde está marcado. Con `done`, monto y fecha quedan fijos hasta reabrirla. */
+  statement: { id: Id; done: boolean; throughDate: IsoDate } | null;
   recordedAt: Timestamp;
   updatedAt: Timestamp;
   values: FieldValues;
@@ -206,6 +214,28 @@ export interface TxFilter {
   text?: string; // descripción + notas, normalizado
   status?: 'active' | 'voided' | 'all'; // por defecto 'active'
   batchId?: Id;
+  /** Estos y no otros: una selección, los que fallaron. Vacía es «ninguno», no «sin restricción». */
+  ids?: Id[];
+  /** Con alguno de estos impuestos. */
+  taxIds?: Id[];
+  /** Las partes de una compra dividida. */
+  groupId?: Id;
+  /** Lo marcado en una conciliación, terminada o no. */
+  statementId?: Id;
+  /** Los movimientos ligados a una deuda: préstamos y abonos que siguen contando. */
+  debtId?: Id;
+  /** Los cobros de una factura. */
+  invoiceId?: Id;
+  /** Lo que registró un fijo: uno por fecha; en una transferencia, el lado que sale. */
+  scheduleId?: Id;
+  /** Los que tocan una cuenta de los libros. Lo resuelve sql/ledger-account-filter.ts. */
+  ledgerAccountId?: Id;
+  /** true: está en una conciliación terminada. false: no lo está (tampoco cuenta la que siga abierta). */
+  reconciled?: boolean;
+  /** Tiene (o no) alguna foto o PDF. */
+  hasAttachment?: boolean;
+  /** Le falta (o no) la categoría: entradas y salidas que no son de una deuda ni el ajuste de un arqueo. */
+  incomplete?: boolean;
   fields?: FieldCondition[];
 }
 
@@ -316,6 +346,16 @@ export interface Totals {
   openingsMinor: Minor; // aparte (F-18)
   count: number;
   voidedCount: number;
+}
+/**
+ * Entró, Salió y Quedó: el dinero que ya se movió. Si el periodo incluye hoy, llega hasta hoy; lo fechado después
+ * va en `scheduled` (null si no hay) y nunca se suma sin decirlo.
+ */
+export interface CashTotals {
+  inMinor: Minor;
+  outMinor: Minor;
+  netMinor: Minor;
+  scheduled: { inMinor: Minor; outMinor: Minor; netMinor: Minor } | null;
 }
 export interface Page<T> {
   items: T[];
@@ -508,6 +548,7 @@ export type IntegrityProblem =
   | { code: 'seq_gap'; accountId: Id; seq: number } // falta un número de la cuenta
   | { code: 'count_changed'; cashCountId: Id } // un arqueo ya no dice lo que se anotó, o falta
   | { code: 'journal_changed'; journalEntryId: Id } // un asiento de ajuste cambió por fuera, falta o sobra
+  | { code: 'statement_changed'; statementId: Id } // una conciliación terminada ya no dice lo que se terminó, o falta
   | { code: 'filing_changed'; filingId: Id } // lo presentado ya no dice lo que se anotó, o falta
   | { code: 'attachment_changed'; attachmentId: Id; transactionId: Id } // la foto no es la que se guardó, o su ficha no es la del historial
   | { code: 'attachment_missing'; attachmentId: Id } // el historial la nombra y ya no está
