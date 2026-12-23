@@ -382,7 +382,7 @@ export async function loadUses(tx: SqlExecutor, workspaceId: Id, numbers: readon
            SELECT v.transaction_id, NULL, v.value_text, NULL, NULL FROM fields f JOIN transaction_field_values v ON v.field_id = f.id
            WHERE f.workspace_id = :ws AND f.role = 'reference' AND v.value_text IN (SELECT value FROM json_each(:numbers))
              AND NOT EXISTS (SELECT 1 FROM voucher_links l WHERE l.transaction_id = v.transaction_id)
-          ) u JOIN transactions t ON t.id = u.transaction_id AND t.status = 'active' AND t.direction = 'out'
+          ) u CROSS JOIN transactions t ON t.id = u.transaction_id AND t.status = 'active' AND t.direction = 'out'
      UNION ALL
      SELECT 'debt_entry', e.id, u.number, u.voucher_id, COALESCE(u.contact_option_id, d.contact_option_id), NULL, e.debt_id
      FROM (${linked('debt_entry_id')}) u JOIN debt_entries e ON e.id = u.debt_entry_id AND e.voided_at IS NULL JOIN debts d ON d.id = e.debt_id`,
@@ -390,17 +390,27 @@ export async function loadUses(tx: SqlExecutor, workspaceId: Id, numbers: readon
   );
 }
 
-/** Los otros sitios donde está el comprobante de `mine`. El mismo número de otro proveedor es otro papel. */
-export const repeatedUses = (mine: VoucherUse, uses: readonly VoucherUse[]): VoucherUse[] =>
-  uses.filter(
-    (x) =>
-      x.id !== mine.id &&
-      x.number === mine.number &&
-      (x.voucherId === null || x.voucherId !== mine.voucherId) &&
-      (x.contact === null || mine.contact === null || x.contact === mine.contact) &&
-      (x.group === null || x.group !== mine.group) &&
-      (x.debtId === null || x.debtId !== mine.debtId),
-  );
+/** Los otros sitios donde está el comprobante de algo. El mismo número de otro proveedor es otro papel. */
+export function repeatedUses(uses: readonly VoucherUse[]): (id: Id) => VoucherUse[] {
+  const byId = new Map(uses.map((u) => [u.id, u]));
+  const byNumber = new Map<string, VoucherUse[]>();
+  for (const u of uses) {
+    const same = byNumber.get(u.number);
+    if (same === undefined) byNumber.set(u.number, [u]);
+    else same.push(u);
+  }
+  return (id) => {
+    const mine = byId.get(id);
+    return mine === undefined ? [] : byNumber.get(mine.number)!.filter(
+      (x) =>
+        x.id !== mine.id &&
+        (x.voucherId === null || x.voucherId !== mine.voucherId) &&
+        (x.contact === null || mine.contact === null || x.contact === mine.contact) &&
+        (x.group === null || x.group !== mine.group) &&
+        (x.debtId === null || x.debtId !== mine.debtId),
+    );
+  };
+}
 
 const signed = (d: Pick<TaxDocument, 'sign'>, amount: Minor): Minor => (d.sign === -1 && amount !== 0 ? -amount : amount);
 
@@ -469,13 +479,13 @@ export function positionOf(all: readonly TaxDocument[], taxes: ReadonlyMap<Id, T
 
   const doubts: TaxDoubt[] = [];
   let doubtfulMinor = 0;
-  const byId = new Map(uses.map((u) => [u.id, u]));
+  const repeated = repeatedUses(uses);
+  const advanced = new Map<TaxDocument, Minor>();
+  for (const l of lines) if (l.figure === 'advanced') advanced.set(l.document, Money.add(advanced.get(l.document) ?? 0, l.amountMinor));
   for (const document of documents) {
-    if (document.direction !== 'out') continue;
-    const amountMinor = lines.reduce((s, l) => (l.document === document && l.figure === 'advanced' ? Money.add(s, l.amountMinor) : s), 0);
+    const amountMinor = advanced.get(document) ?? 0;
     if (amountMinor === 0) continue;
-    const mine = byId.get(document.id);
-    const others = mine === undefined ? [] : repeatedUses(mine, uses);
+    const others = repeated(document.id);
     const codes = [...doubtsOf(document), ...(others.length > 0 ? (['voucher_repeated'] as const) : [])];
     for (const code of codes) doubts.push({ code, document, amountMinor, otherIds: code === 'voucher_repeated' ? others.map((o) => o.id) : [] });
     if (codes.length > 0) doubtfulMinor = Money.add(doubtfulMinor, amountMinor);

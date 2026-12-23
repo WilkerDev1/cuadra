@@ -385,8 +385,8 @@ async function ownNeighbours(tx: SqlExecutor, workspaceId: Id, entries: readonly
 async function relatedDocuments(tx: SqlExecutor, workspaceId: Id, rows: FiscalRows): Promise<TaxDocument[]> {
   const have = new Set(rows.documents.map((d) => d.id));
   const numbers = receivedNumbers(rows.documents);
-  const uses = await loadUses(tx, workspaceId, numbers);
-  const ids = new Set(uses.filter((u) => have.has(u.id)).flatMap((u) => repeatedUses(u, uses).map((x) => x.id)));
+  const repeated = repeatedUses(await loadUses(tx, workspaceId, numbers));
+  const ids = new Set(rows.documents.flatMap((d) => repeated(d.id).map((x) => x.id)));
   const corrected = [...new Set(rows.groups.flatMap((g) => (isCreditNote(g.voucher?.number ?? null) && g.voucher!.modifies !== null ? [g.voucher!.modifies] : [])))];
   if (corrected.length > 0) {
     for (const r of await tx.all<{ id: Id }>(

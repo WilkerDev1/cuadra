@@ -2,6 +2,7 @@
 // viajes al motor cuesta cada pantalla. No depende de la carga de la máquina. La app nunca ejecuta ANALYZE, así que
 // los planes son los de un libro real aunque aquí haya pocas filas.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { fiscalKit } from '../../test/fiscalKit';
 import { createTestCuadra, type TestCuadra } from '../../test/harness';
 import { createCuadra, type Cuadra } from '../index';
 import type { SqlDriver, SqlExecutor, SqlParams } from '../ports';
@@ -43,7 +44,7 @@ function spy<T extends SqlExecutor>(exec: T): T {
 }
 
 /** Ejecuta `fn` y devuelve sus viajes y el plan de cada lectura. */
-async function watch(fn: () => Promise<unknown>): Promise<{ trips: number; plans: Array<{ sql: string; plan: string }> }> {
+async function watch(fn: () => Promise<unknown>, driver: SqlDriver = h.driver): Promise<{ trips: number; plans: Array<{ sql: string; plan: string }> }> {
   seen = [];
   trips = 0;
   await fn();
@@ -51,7 +52,7 @@ async function watch(fn: () => Promise<unknown>): Promise<{ trips: number; plans
   const plans: Array<{ sql: string; plan: string }> = [];
   for (const s of [...seen]) {
     if (!/^\s*(SELECT|WITH)/i.test(s.sql)) continue;
-    const rows = await h.driver.all<{ detail: string }>(`EXPLAIN QUERY PLAN ${s.sql}`, s.params);
+    const rows = await driver.all<{ detail: string }>(`EXPLAIN QUERY PLAN ${s.sql}`, s.params);
     plans.push({ sql: s.sql, plan: rows.map((r) => r.detail).join(' | ') });
   }
   return { trips: count, plans };
@@ -284,6 +285,22 @@ describe('planes de consulta y viajes al motor', () => {
     expect(issued.trips).toBeLessThanOrEqual(28);
     expect(collected.trips).toBeLessThanOrEqual(34);
     for (const p of [...list.plans, ...aging.plans, ...detail.plans, ...issued.plans, ...collected.plans, ...people.plans, ...person.plans, ...statement.plans]) expect(p.plan, p.sql).not.toMatch(FULL_SCAN);
+  });
+
+  it('el mes fiscal cuesta lo mismo con una compra que con cuarenta, y no recorre el libro', async () => {
+    const k = await fiscalKit();
+    const app = createCuadra({ driver: spy(k.driver) as SqlDriver, clock: k.clock, ids: k.ids, locale: 'es-DO' });
+    const supplier = await k.contact('Almacén Ficticio', '999000012');
+    const counts: number[] = [];
+    for (const n of [1, 40]) {
+      for (let i = 0; i < n; i += 1) await k.buy(1000 + i, { who: supplier, voucher: `B01${String(n * 100 + i).padStart(8, '0')}` });
+      const month = await watch(() => app.fiscal.month(k.ws, '2026-06'), k.driver);
+      counts.push(month.trips);
+      for (const p of month.plans) expect(p.plan, p.sql).not.toMatch(FULL_SCAN);
+    }
+    expect(counts[1]).toBe(counts[0]);
+    expect(counts[0]).toBeLessThanOrEqual(16);
+    await k.driver.close();
   });
 
   it('lo relacionado con un movimiento son dos lecturas, por índice', async () => {
