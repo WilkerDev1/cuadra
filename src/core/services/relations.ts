@@ -24,6 +24,7 @@ export type RelationRole =
   | 'other_side'
   | 'in_batch'
   | 'converted_from'
+  | 'reported_in'
   | 'belongs_to';
 
 export interface Related {
@@ -103,6 +104,11 @@ const ENTRY_ROLE = "CASE e.kind WHEN 'payment' THEN 'pays' ELSE 'charges' END";
 /** Lo que puso en la deuda, con lo retenido: la misma cuenta que su saldo. */
 const ENTRY_MINOR = DEBT_LINE_AMOUNT;
 
+/** El mes en que se informa el comprobante de algo. */
+const reportedSql = (from: string, column: 'transaction_id' | 'debt_entry_id'): string =>
+  `${columns({ role: "'reported_in'", type: "'tax_month'", id: 'v.report_month', label: "''" })}
+    FROM ${from} x JOIN voucher_links l ON l.${column} = x.id JOIN vouchers v ON v.id = l.voucher_id AND v.voided_at IS NULL AND v.number IS NOT NULL`;
+
 const MOVEMENT_SQL = `WITH kin AS (SELECT * FROM transactions WHERE id IN (${kinSql(':id')})),
   entry AS (SELECT e.*, ${ENTRY_MINOR} AS settles FROM kin t JOIN debt_entries e ON e.transaction_id = t.id AND e.voided_at IS NULL)
   ${columns({ role: "'kin'", type: 't.kind', id: 't.id', label: "CASE t.kind WHEN 'transfer' THEN a.name ELSE t.description END", number: 't.seq', amount: 't.amount_minor', date: 't.date', voided: "t.status = 'voided'", extra: 't.direction' })}
@@ -119,6 +125,8 @@ const MOVEMENT_SQL = `WITH kin AS (SELECT * FROM transactions WHERE id IN (${kin
     FROM kin t JOIN statement_items x ON x.transaction_id = t.id JOIN statements s ON s.id = x.statement_id AND s.status <> 'discarded' JOIN accounts a ON a.id = s.account_id
   UNION ALL ${columns({ role: "'adjusts'", type: "'count'", id: 'c.id', label: 'a.name', amount: 'c.counted_minor', date: 'c.date' })}
     FROM kin t JOIN cash_counts c ON c.account_id = t.account_id AND c.adjustment_transaction_id = t.id JOIN accounts a ON a.id = c.account_id
+  UNION ALL ${reportedSql('kin', 'transaction_id')}
+  UNION ALL ${reportedSql('entry', 'debt_entry_id')}
   UNION ALL ${columns({ role: "'in_batch'", type: "'batch'", id: 'b.id', label: 'b.label', date: 'b.created_at' })}
     FROM kin t JOIN batches b ON b.id = t.batch_id WHERE t.id = :id`;
 
@@ -174,6 +182,7 @@ function sqlFor(type: Exclude<EntityRef['type'], 'movement'>): string | null {
     case 'journal':
     case 'ledger_account':
     case 'view':
+    case 'tax_month':
     case 'signal':
       return null;
   }

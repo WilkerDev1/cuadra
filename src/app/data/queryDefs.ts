@@ -62,7 +62,7 @@ const STATEMENT_TABLES: TableName[] = [
 /** Lo que puede aparecer en «Relacionado» de cualquier cosa, o impedirle un cambio. */
 const RELATED_TABLES: TableName[] = [
   'transactions', 'transaction_groups', 'transaction_field_values', 'accounts', 'batches', 'schedules', 'schedule_occurrences', 'schedule_field_values', 'debts', 'debt_entries',
-  'invoices', 'invoice_payments', 'statements', 'statement_items', 'cash_counts', 'period_closings', 'goals', 'contacts', 'field_options',
+  'invoices', 'invoice_payments', 'statements', 'statement_items', 'cash_counts', 'period_closings', 'goals', 'contacts', 'field_options', 'vouchers', 'voucher_links',
 ];
 /** Lo que mueve una deuda, una factura o la ficha de alguien. */
 export const PEOPLE_TABLES: TableName[] = [

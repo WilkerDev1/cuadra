@@ -346,6 +346,8 @@ export type EntityRef =
   /** Una categoría se abre como filtro de Movimientos, y el filtro necesita su campo. */
   | { type: 'category'; id: Id; fieldId: Id }
   | { type: 'schedule'; id: Id; dueDate?: IsoDate }
+  /** El mes en que se informa un comprobante: su id es `AAAA-MM`. */
+  | { type: 'tax_month'; id: string }
   /** El id de una señal es su clave. */
   | { type: 'signal'; id: string };
 

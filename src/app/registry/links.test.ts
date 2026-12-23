@@ -23,6 +23,7 @@ const REFS: { [T in EntityRef['type']]: Extract<EntityRef, { type: T }> | Entity
   journal: { type: 'journal', id: 'x' },
   ledger_account: { type: 'ledger_account', id: 'x' },
   view: { type: 'view', id: 'x' },
+  tax_month: { type: 'tax_month', id: '2026-06' },
   signal: { type: 'signal', id: 'x' },
 };
 /** Sin pantalla todavía. Al registrar la suya, se quita de aquí. */
@@ -42,6 +43,9 @@ describe('hrefFor', () => {
   it('un fijo lleva su fecha; una señal, su clave entera aunque traiga barras', () => {
     expect(hrefFor(REFS.schedule, 'ws')).toBe('/e/ws/fijos/x?fecha=2026-06-10');
     expect(hrefFor({ type: 'signal', id: 'a/b:1' }, 'ws')).toBe('/e/ws/senales/a%2Fb%3A1');
+  });
+  it('el mes de un comprobante abre Impuestos en ese mes, no una hoja', () => {
+    expect(hrefFor(REFS.tax_month, 'ws')).toBe('/e/ws/impuestos?periodo=2026-06-01..2026-06-30');
   });
   it('una categoría abre Movimientos con su filtro', () => {
     const [path, query] = hrefFor(REFS.category, 'ws').split('?');
