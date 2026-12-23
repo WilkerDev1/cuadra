@@ -47,8 +47,11 @@ describe('el mes de un espacio', () => {
     expect([home.month.outMinor, home.previousMonth.outMinor]).toEqual([600_00, 100_00]);
     const dash = await c.queries.dashboard(ws);
     expect(dash.period).toMatchObject({ from: '2026-05-25', to: '2026-06-24' });
-    expect([dash.period.totals.outMinor, dash.previousPeriod?.totals.outMinor]).toEqual([600_00, 100_00]);
-    expect(dash.previousPeriod).toMatchObject({ from: '2026-04-25', to: '2026-05-24' });
+    expect(dash.period.totals.outMinor).toBe(600_00);
+    // Va por el día 22 del mes: se compara con los 22 primeros del anterior, y lo del 20 de mayo cayó después.
+    expect(dash.previousPeriod).toMatchObject({ from: '2026-04-25', to: '2026-05-24', through: '2026-05-16', totals: { outMinor: 0 } });
+    const before = await c.queries.dashboard(ws, { period: { preset: 'last_month' } });
+    expect([before.period.from, before.period.to, before.period.totals.outMinor]).toEqual(['2026-04-25', '2026-05-24', 100_00]);
     const byMonth = await c.queries.summarize(ws, { filter: {}, groupBy: { by: 'period', unit: 'month' } });
     expect(byMonth.groups.map((g) => [g.key, g.outMinor])).toEqual([['2026-05', 100_00], ['2026-06', 600_00]]);
     const series = await c.queries.balanceSeries(ws, { period: { preset: 'all' }, unit: 'month' });

@@ -17,6 +17,7 @@ import {
   periodLabel,
   presetRange,
   previousRange,
+  sameDaysBefore,
   shiftMonth,
   systemClock,
   toIsoDate,
@@ -205,5 +206,14 @@ describe('desde cuándo se cuenta un mes', () => {
     expect(previousRange('2027-03-01', '2027-03-15')).toEqual({ from: '2027-02-16', to: '2027-02-28' });
     expect(previousRange('2027-03-16', '2027-03-31')).toEqual({ from: '2027-03-01', to: '2027-03-15' });
     expect(previousRange('2027-03-03', '2027-03-04')).toEqual({ from: '2027-03-01', to: '2027-03-02' });
+  });
+  it('los mismos días de antes: a medias contra a medias, entero contra entero', () => {
+    const dec = { from: '2026-12-01', to: '2026-12-31' };
+    expect(sameDaysBefore(dec, '2026-12-23')).toEqual({ from: '2026-11-01', to: '2026-11-23' });
+    expect(sameDaysBefore(dec, '2026-12-31')).toEqual({ from: '2026-11-01', to: '2026-11-30' });
+    expect(sameDaysBefore({ from: '2027-03-01', to: '2027-03-31' }, '2027-03-30')).toEqual({ from: '2027-02-01', to: '2027-02-28' });
+    expect(sameDaysBefore({ from: '2026-10-01', to: '2026-12-31' }, '2026-12-23')).toEqual({ from: '2026-07-01', to: '2026-09-22' });
+    // Un periodo que aún no empieza no tiene días que comparar: entero.
+    expect(sameDaysBefore(dec, '2026-11-20')).toEqual({ from: '2026-11-01', to: '2026-11-30' });
   });
 });
