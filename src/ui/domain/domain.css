@@ -146,9 +146,10 @@ button.ui-inout__half:active { border-radius: var(--shape-lg); }
 @keyframes ui-stamp-side { to { stroke-dashoffset: 0; } }
 @keyframes ui-stamp-fill { to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) {
-  @keyframes ui-stamp-land {}
+  /* Aparece puesto. La caída no mueve nada, pero empieza: de ella cuelga la vibración */
+  @keyframes ui-stamp-land { from { opacity: 1; } }
   @keyframes ui-stamp-side {}
-  .ui-stamp--animate, .ui-stamp--animate :is(.ui-stamp__side, .ui-stamp__fill) { animation: none; stroke-dashoffset: 0; opacity: 1; }
+  .ui-stamp--animate :is(.ui-stamp__side, .ui-stamp__fill) { animation: none; stroke-dashoffset: 0; opacity: 1; }
 }
 
 .ui-stamp-void {

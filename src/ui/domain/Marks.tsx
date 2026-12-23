@@ -1,4 +1,4 @@
-import { useEffect, type ButtonHTMLAttributes, type CSSProperties, type ReactNode } from 'react';
+import type { ButtonHTMLAttributes, CSSProperties, ReactNode } from 'react';
 import {
   ArrowDownLeft,
   ArrowLeftRight,
@@ -15,7 +15,8 @@ import {
 } from 'lucide-react';
 import type { AccountType, Currency, Minor, TxKind } from '../../core/types';
 import { useT } from '../../i18n';
-import { cx, vibrate } from '../lib';
+import { haptic } from '../haptics';
+import { cx } from '../lib';
 import { AmountText } from './AmountText';
 
 // ── Sello de cuadre y de anulado ───────────────────────────────────────────
@@ -23,7 +24,7 @@ import { AmountText } from './AmountText';
 export interface StampProps {
   /** `cuadra` cuadrado de cuatro trazos con relleno lima; `anulado` recuadro girado. */
   variant?: 'cuadra' | 'anulado';
-  /** Dibuja el sello (lado a lado y luego el relleno) y vibra. Sin animación con movimiento reducido. */
+  /** Se dibuja lado a lado, cae y vibra al caer. Con movimiento reducido aparece puesto y vibra. */
   animate?: boolean;
   /** Lado del sello `cuadra` (CSS), por defecto 3rem. */
   size?: string;
@@ -35,9 +36,6 @@ export interface StampProps {
 /** La firma de la marca: se dibuja cuando algo cuadra. También es el logotipo. */
 export function Stamp({ variant = 'cuadra', animate = false, size = '3rem', label, className }: StampProps) {
   const t = useT();
-  useEffect(() => {
-    if (animate && variant === 'cuadra') vibrate([6, 40, 10]);
-  }, [animate, variant]);
   if (variant === 'anulado') {
     return (
       <span className={cx('ui-stamp-void', className)} role="img" aria-label={label ?? t('ui.stamp.voided')}>
@@ -48,6 +46,10 @@ export function Stamp({ variant = 'cuadra', animate = false, size = '3rem', labe
   return (
     <svg
       className={cx('ui-stamp', animate && 'ui-stamp--animate', className)}
+      // La caída empieza cuando se cierra el cuarto lado: ahí se nota en la mano.
+      onAnimationStart={(e) => {
+        if (e.animationName === 'ui-stamp-land') haptic('stamp');
+      }}
       style={{ inlineSize: size, blockSize: size } as CSSProperties}
       viewBox="0 0 40 40"
       role="img"

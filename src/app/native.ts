@@ -1,6 +1,7 @@
-// La app dentro de la cáscara nativa (Tauri): botón Atrás de Android, barras del sistema con el color del tema y
-// texto compartido desde otras apps. En el navegador no hace nada.
+// La app dentro de la cáscara nativa (Tauri): botón Atrás de Android, barras del sistema con el color del tema,
+// vibración y texto compartido desde otras apps. En el navegador no hace nada.
 import { openNativeShell, type NativeShell } from '../data';
+import { setHapticEngine } from '../ui';
 import { THEME_COLOR } from './state/theme';
 
 /**
@@ -69,6 +70,7 @@ export async function startNative(): Promise<void> {
   document.documentElement.dataset['native'] = shell.platform;
   followTheme(shell);
   if (shell.print !== null) window.print = shell.print;
+  setHapticEngine(shell.haptic);
   shell.onSharedText((text) => deliverSharedText(text));
   await shell.onBack((canGoBack) => goBack(shell, canGoBack));
 }

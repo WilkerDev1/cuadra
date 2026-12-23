@@ -3,7 +3,9 @@
 import './styles.css';
 
 // Utilidades
-export { cx, cssColor, tintOf, supports, vibrate, closeTopLayer, prefersReducedMotion, useLongPress } from './lib';
+export { cx, cssColor, tintOf, supports, closeTopLayer, prefersReducedMotion, useLongPress } from './lib';
+export { haptic, setHapticEngine } from './haptics';
+export type { HapticKind } from './haptics';
 export { holdStill, isSkippedTransition, morphFrom, morphTo, setNavDirection, startMorph, withTransition } from './motion';
 
 // Botones y acciones
