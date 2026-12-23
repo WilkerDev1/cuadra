@@ -6,7 +6,7 @@ import { useState } from 'react';
 import { Link } from 'react-router';
 import type { Currency } from '../../../core';
 import { useT } from '../../../i18n';
-import { getLocale } from '../../../i18n/format';
+import { getLocale, typographicMinus } from '../../../i18n/format';
 import { AmountText, Button, Table, cx, type TableColumn } from '../../../ui';
 import { change, measureOf, sumGroups, TABLE_ROW_BUDGET, tableRows, tableWindow, type Point, type TableRow } from '../model/series';
 import type { Measure } from '../model/state';
@@ -37,11 +37,11 @@ export function SummaryTable({ points, measure, compare, prevTotal: previous, cu
   const prevTotal = previous ?? 0;
   const curTotal = points.reduce((s, p) => s + p.value, 0);
   const pct = (r: number | null) =>
-    r === null ? '' : new Intl.NumberFormat(getLocale(), { style: 'percent', maximumFractionDigits: 0, signDisplay: 'exceptZero' }).format(r);
+    r === null ? '' : typographicMinus(new Intl.NumberFormat(getLocale(), { style: 'percent', maximumFractionDigits: 0, signDisplay: 'exceptZero' }).format(r));
   const variation = (cur: number, prev: number) => {
     const c = change(cur, prev);
     if (c.diff === 0) return '=';
-    const d = measure === 'count' ? new Intl.NumberFormat(getLocale(), { signDisplay: 'always' }).format(c.diff) : diffText(c.diff);
+    const d = measure === 'count' ? typographicMinus(new Intl.NumberFormat(getLocale(), { signDisplay: 'always' }).format(c.diff)) : diffText(c.diff);
     return c.ratio === null ? d : `${d} (${pct(c.ratio)})`;
   };
   const money = (minor: number, kind: 'income' | 'expense' | null, rule = false) => (

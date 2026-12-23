@@ -87,7 +87,7 @@ export function resultOf(chart: Chart, sums: Sums): Minor {
 
 export function incomeStatement(
   chart: Chart, header: Header, range: { from: IsoDate | null; to: IsoDate }, now: Sums, compare: (ComparePeriod & { sums: Sums }) | null,
-): IncomeStatement {
+): Omit<IncomeStatement, 'scheduledMinor'> {
   const comparing = compare !== null;
   const linesFor = (accept: (a: BookAccount) => boolean): FigureLine[] =>
     chart.accounts.filter(accept).flatMap((a) => {
@@ -233,7 +233,7 @@ export function* cashPostings(
   for (const v of p.cells.shifts) if (cash.has(v.accountId)) for (const posting of v.postings) yield place(posting, v.slot, false);
 }
 
-export function cashFlow(chart: Chart, header: Header, range: { from: IsoDate; to: IsoDate }, now: CashPeriod, compare: (ComparePeriod & { period: CashPeriod }) | null): CashFlow {
+export function cashFlow(chart: Chart, header: Header, range: { from: IsoDate; to: IsoDate }, now: CashPeriod, compare: (ComparePeriod & { period: CashPeriod }) | null): Omit<CashFlow, 'scheduledMinor'> {
   const comparing = compare !== null;
   const lines = new Map<string, FlowLine>();
   const openings: Minor[] = [0, 0];

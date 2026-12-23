@@ -7,7 +7,7 @@ import { useWorkspace, useWorkspaceId } from '../../../app/data/hooks';
 import { ANALYSIS_PRESETS, useAnalysisPeriod } from '../../../app/data/period';
 import { atLeast, useBreakpoint } from '../../../app/state/breakpoint';
 import { useToday } from '../../../app/state/day';
-import type { Sheet, TrialBalance } from '../../../core';
+import { cashEnd, type Sheet, type TrialBalance } from '../../../core';
 import { useT } from '../../../i18n';
 import { Banner, Button, EmptyState, PageHeader, PeriodPicker, Select } from '../../../ui';
 import { booksDefs, rangeText, useBook, type Range } from '../data';
@@ -38,7 +38,7 @@ export function Frame({ book, source = null, action, children }: FrameProps) {
   const [search, setSearch] = useSearchParams();
   const today = useToday();
   const { period, from, to, setPeriod } = useAnalysisPeriod();
-  const check = useBook(booksDefs.check(ws, to)).data;
+  const check = useBook(booksDefs.check(ws, { from, to })).data;
   const review = check === undefined ? 0 : fixesOf(check).length + reviewsOf(check).length;
   const setCompare = (value: string) =>
     setSearch(
@@ -49,39 +49,40 @@ export function Frame({ book, source = null, action, children }: FrameProps) {
       },
       { replace: true },
     );
-  // En ancho, arriba, junto a las pestañas. En estrecho, en la línea del título: una fila de botones menos antes del libro.
+  // En ancho, junto al título; en el teléfono, en la barra de arriba. En medio, en la línea del libro.
   const size = useBreakpoint();
   const wide = atLeast(size, 'expanded');
   const compact = size === 'compact';
   const actions = action ?? (source === null ? null : <ExportButton source={source} bare={!wide} />);
+  const when = TIMELESS.includes(book) ? null : (
+    <div className="lb-when">
+      <PeriodPicker value={period} onChange={setPeriod} today={today} presets={ANALYSIS_PRESETS} />
+      {COMPARABLE.includes(book) && from !== null ? (
+        <Select
+          className="lb-compare"
+          aria-label={t('books.compare')}
+          value={COMPARES[parseCompare(search.get('comparar')) ?? 'previous']}
+          onChange={setCompare}
+          options={(['previous', 'last_year', 'none'] as const).map((c) => ({ value: COMPARES[c], label: t(`books.compare.${c}`) }))}
+        />
+      ) : null}
+      {wide || compact ? null : action}
+    </div>
+  );
   return (
     <>
-      {/* En ancho siempre lleva su hueco, aunque no haya nada que hacer: así el libro no salta de sitio al cambiar. */}
-      <PageHeader title={t('books.title')} {...(wide ? { actions } : {})} />
+      {/* En ancho siempre lleva su hueco, aunque no haya nada que hacer: así el libro no salta de sitio al cambiar. El periodo
+          sube con lo demás: una sola fila de controles antes de la primera cifra. */}
+      <PageHeader title={t('books.title')} {...(wide ? { tools: when, actions } : compact ? { actions } : {})} />
       <div className="lb-frame">
         <div className="lb">
           <BookIndex current={book} review={review} />
           <div className="lb-doc">
             <header className="lb-bar">
               <BookTitle book={book} review={review} {...(EXPLAINED.includes(book) ? { tip: t(`books.tip.${book}`) } : {})} />
-              {compact && action === undefined ? actions : null}
-              {TIMELESS.includes(book) ? null : (
-                <div className="lb-when">
-                  <PeriodPicker value={period} onChange={setPeriod} today={today} presets={ANALYSIS_PRESETS} />
-                  {COMPARABLE.includes(book) && from !== null ? (
-                    <Select
-                      className="lb-compare"
-                      aria-label={t('books.compare')}
-                      value={COMPARES[parseCompare(search.get('comparar')) ?? 'previous']}
-                      onChange={setCompare}
-                      options={(['previous', 'last_year', 'none'] as const).map((c) => ({ value: COMPARES[c], label: t(`books.compare.${c}`) }))}
-                    />
-                  ) : null}
-                  {wide ? null : action}
-                </div>
-              )}
+              {wide ? null : when}
               {!compact && !wide && action === undefined ? actions : null}
-              {TIMELESS.includes(book) && !wide ? action : null}
+              {TIMELESS.includes(book) && !wide && !compact ? action : null}
             </header>
             {children}
           </div>
@@ -135,7 +136,7 @@ export function useBookSource(name: string, range: Range): (sheets: () => Promis
   const ws = useWorkspaceId();
   const today = useToday();
   const space = useWorkspace().data?.name ?? '';
-  const full = `${name} ${space} ${rangeText(range.from, range.to)}`;
+  const full = `${name} ${space} ${rangeText(range.from, cashEnd(range, today)!)}`;
   return (sheets, paper, trial) => ({
     name: full,
     sheets,

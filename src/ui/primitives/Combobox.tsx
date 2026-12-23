@@ -220,6 +220,8 @@ export function Combobox({
           disabled={disabled}
           readOnly={field?.locked === true}
           autoFocus={autoFocus}
+          // Con el dedo no: el teclado taparía la lista que se acaba de abrir.
+          data-autofocus={autoFocus && window.matchMedia('(hover: hover)').matches ? '' : undefined}
           value={text}
           maxLength={maxLength}
           placeholder={free ? placeholder : placeholder ?? t(onCreate !== undefined ? 'ui.select.searchOrCreate' : inline ? 'ui.select.search' : 'ui.select.placeholder')}

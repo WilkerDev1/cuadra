@@ -45,6 +45,20 @@ describe('estados', () => {
     expect(s.compare).toEqual({ with: 'previous', from: '2026-03-25', to: '2026-04-24' });
     expect([s.net.minor, s.net.compareMinor]).toEqual([0, 800]);
   });
+  it('un año que va por el 28 de febrero no se compara con el 29 del bisiesto', async () => {
+    k = await booksKit({ today: '2025-02-28' });
+    await income(k, 100, 'ventas', { date: '2024-02-28' });
+    await income(k, 5_000, 'ventas', { date: '2024-02-29' });
+    const { books } = k.cuadra;
+    const year = { from: '2025-01-01', to: '2025-12-31', compare: 'last_year' } as const;
+    const s = await books.incomeStatement(k.ws, year);
+    expect([s.to, s.compare, s.net.compareMinor]).toEqual(['2025-02-28', { with: 'last_year', from: '2024-01-01', to: '2024-02-28' }, 100]);
+    expect((await books.balanceSheet(k.ws, { asOf: year.to, compareTo: 'last_year' })).compareTo).toBe('2024-02-28');
+    expect((await books.pack(k.ws, year)).balanceSheet.compareTo).toBe('2024-02-28');
+    // Febrero entero, contra febrero entero.
+    const month = await books.incomeStatement(k.ws, { from: '2025-02-01', to: '2025-02-28', compare: 'last_year' });
+    expect([month.compare?.to, month.net.compareMinor]).toEqual(['2024-02-29', 5_100]);
+  });
   it('resultados con ventas, costo, bruto, gastos y neto, comparado', async () => {
     await twoYears();
     const { books } = k.cuadra;
@@ -58,7 +72,8 @@ describe('estados', () => {
     const loss = await books.incomeStatement(k.ws, { from: '2026-02-01', to: '2026-02-28', compare: 'previous' });
     expect(loss.net).toMatchObject({ minor: -2_000, compareMinor: 6_000, changeMinor: -8_000, changeShare: null });
     const quarter = await books.incomeStatement(k.ws, { from: '2026-04-01', to: '2026-06-30', compare: 'previous' });
-    expect(quarter.compare).toEqual({ with: 'previous', from: '2026-01-01', to: '2026-03-31' });
+    // El trimestre va por el 15 de junio: 76 días. Los mismos 76 del anterior acaban el 17 de marzo (31 + 28 + 17).
+    expect([quarter.to, quarter.compare]).toEqual(['2026-06-15', { with: 'previous', from: '2026-01-01', to: '2026-03-17' }]);
     expect([quarter.net.minor, quarter.net.compareMinor]).toEqual([850, 3_400]);
     // Cada cifra abre lo que la forma.
     for (const f of [s.gross, s.net, s.income.lines[0]!, s.expense.total]) {

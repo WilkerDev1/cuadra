@@ -17,7 +17,7 @@ import { useGo } from '../../../app/registry/navigation';
 import { useToday } from '../../../app/state/day';
 import { hasKey, useT } from '../../../i18n';
 import { formatDate, formatPeriod, getLocale } from '../../../i18n/format';
-import { AmountText, Banner, Button, Card, DateField, DEFAULT_CURRENCY, Dialog, DoneMark, EmptyState, Field, Input, List, ListItem, PageHeader, Skeleton } from '../../../ui';
+import { AmountText, Banner, Button, Card, DateField, DEFAULT_CURRENCY, Dialog, DoneMark, EmptyState, Field, IconButton, Input, List, ListItem, PageHeader, Skeleton } from '../../../ui';
 import { isMonthEnd, stepHref, stepNames } from '../logic';
 import '../closing.css';
 
@@ -118,9 +118,12 @@ function Now({ review, bounds, onDate, onClosed }: { review: MonthClose; bounds:
   const close = useCuadraMutation((c, _: undefined) => c.closings.close(ws, { throughDate: review.throughDate, note }));
   return (
     <section className="cls-now" aria-labelledby="cls-month">
-      <h2 id="cls-month" className="cls-month">
-        {name}
-      </h2>
+      <div className="cls-head">
+        <h2 id="cls-month" className="cls-month">
+          {name}
+        </h2>
+        {dates ? null : <IconButton icon={CalendarDays} label={t('closing.otherDate')} onClick={() => setDates(true)} />}
+      </div>
       <List label={t('closing.steps')}>
         {review.steps.map((s) => {
           const to = stepHref(s, ws, landingOf, opens);
@@ -151,11 +154,6 @@ function Now({ review, bounds, onDate, onClosed }: { review: MonthClose; bounds:
         <Button variant="filled" size="lg" onClick={() => setAsking(true)}>
           {pending.length === 0 ? t('closing.close', { name }) : t('closing.closeWith', { n: pending.length })}
         </Button>
-        {dates ? null : (
-          <Button variant="ghost" size="lg" icon={CalendarDays} onClick={() => setDates(true)}>
-            {t('closing.otherDate')}
-          </Button>
-        )}
       </div>
       <Dialog
         open={asking}
