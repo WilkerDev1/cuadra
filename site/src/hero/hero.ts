@@ -96,6 +96,8 @@ export function mountHero(root: HTMLElement, { parse }: HeroOptions): void {
   let height = 0;
   let cell = 44;
   let narrow = false;
+  /** En pantallas medianas los papeles encogen para no tapar la libreta. */
+  let fit = 1;
   let box = { left: 0, top: 0, right: 0, bottom: 0 };
   let noted = OPENING;
   let drawer = CLOSING;
@@ -110,7 +112,7 @@ export function mountHero(root: HTMLElement, { parse }: HeroOptions): void {
   let round = 0;
   let papers: Paper[] = [];
   let ripple: Ripple | null = null;
-  const square = new Spring(0, 90, 11);
+  const square = new Spring(1, 90, 11);
   const pointer = { x: -999, y: -999, force: new Spring(0, 120, 18) };
 
   // ── Letras ──────────────────────────────────────────────────────────────
@@ -124,7 +126,7 @@ export function mountHero(root: HTMLElement, { parse }: HeroOptions): void {
       line.append(node);
       if (char === ' ') continue;
       const crooked = CROOKED[letters.length % CROOKED.length] ?? [0, 0, 0];
-      letters.push({ node, bend: new Spring(1, 260, 13), hop: new Spring(0, 320, 14), crooked, x: 0, y: 0, hit: false });
+      letters.push({ node, bend: new Spring(0, 260, 13), hop: new Spring(0, 320, 14), crooked, x: 0, y: 0, hit: false });
     }
   });
   // Se enderezan salteadas, no de izquierda a derecha.
@@ -139,6 +141,8 @@ export function mountHero(root: HTMLElement, { parse }: HeroOptions): void {
     width = frame.width;
     height = frame.height;
     narrow = matchMedia(NARROW).matches;
+    fit = narrow ? 1 : clamp(width / 1320, 0.76, 1);
+    papers.forEach(size);
     cell = page.width / 10;
     box = { left: page.left - frame.left, top: page.top - frame.top, right: page.right - frame.left, bottom: page.bottom - frame.top };
     const ratio = Math.min(devicePixelRatio || 1, 2);
@@ -158,6 +162,11 @@ export function mountHero(root: HTMLElement, { parse }: HeroOptions): void {
       }
     }
     wake();
+  }
+
+  function size(paper: Paper): void {
+    paper.w = paper.node.offsetWidth * fit;
+    paper.h = paper.node.offsetHeight * fit;
   }
 
   function place(paper: Paper): [number, number] {
@@ -186,9 +195,10 @@ export function mountHero(root: HTMLElement, { parse }: HeroOptions): void {
     if (own) (node.firstElementChild as HTMLElement).textContent = data.text;
     layer.append(node);
     const paper: Paper = {
-      data, own, node, state: 'free', w: node.offsetWidth, h: node.offsetHeight, x: 0, y: 0, turn: 0, vx: 0, vy: 0, vturn: 0,
+      data, own, node, state: 'free', w: 0, h: 0, x: 0, y: 0, turn: 0, vx: 0, vy: 0, vturn: 0,
       rest: 0, scale: 1, opacity: 1, lift: new Spring(0, 300, 20), wait: 0, toX: 0, toY: 0, handX: 0, handY: 0, flight: null,
     };
+    size(paper);
     bind(paper);
     papers.push(paper);
     return paper;
@@ -490,9 +500,9 @@ export function mountHero(root: HTMLElement, { parse }: HeroOptions): void {
   function draw(): void {
     for (const p of papers) {
       const waiting = p.state === 'dropping' && p.wait > 0;
-      const x = p.x - p.w / 2;
-      const y = p.y - p.h / 2 - p.lift.x * 8;
-      p.node.style.transform = `translate3d(${x.toFixed(2)}px,${y.toFixed(2)}px,0) rotate(${p.turn.toFixed(2)}deg) scale(${(p.scale * (1 + p.lift.x * 0.07)).toFixed(4)})`;
+      const x = p.x - p.w / fit / 2;
+      const y = p.y - p.h / fit / 2 - p.lift.x * 8;
+      p.node.style.transform = `translate3d(${x.toFixed(2)}px,${y.toFixed(2)}px,0) rotate(${p.turn.toFixed(2)}deg) scale(${(fit * p.scale * (1 + p.lift.x * 0.07)).toFixed(4)})`;
       p.node.style.opacity = waiting ? '0' : p.opacity < 1 ? p.opacity.toFixed(3) : '';
     }
     for (const { node, bend, hop, crooked } of letters) {
@@ -548,8 +558,7 @@ export function mountHero(root: HTMLElement, { parse }: HeroOptions): void {
     input.value = '';
     const paper = addPaper({ id: 'own', tint: '#c6fc50', html: '', ...understood }, true);
     (paper.node.firstElementChild as HTMLElement).textContent = text;
-    paper.w = paper.node.offsetWidth;
-    paper.h = paper.node.offsetHeight;
+    size(paper);
     const frameBox = root.getBoundingClientRect();
     const field = form.getBoundingClientRect();
     paper.x = field.left - frameBox.left + field.width * 0.4;
