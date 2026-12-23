@@ -39,6 +39,7 @@ import { createPaydayService, type PaydayService } from './services/payday';
 import { createShareService, type ShareService } from './services/share';
 import { createTransferTaxService, type TransferTaxService } from './services/transfer-tax';
 import { createSmallSpendService, type SmallSpendService } from './services/small-spend';
+import { createAttentionService, type AttentionService } from './services/attention';
 import { createSignalsService, type SignalsService } from './services/signals';
 import { createContactsService, type ContactsService } from './services/contacts';
 import { createInvoicesService, type InvoicesService } from './services/invoices';
@@ -147,6 +148,8 @@ export interface Cuadra {
   /** Conciliación bancaria: leer el estado de cuenta, emparejarlo y anotar lo que falta. */
   readonly reconciliation: ReconciliationService;
   readonly signals: SignalsService;
+  /** Lo que pide atención, una sola lista para Inicio, insignias, avisos y cierre. */
+  readonly attention: AttentionService;
   /** Contabilidad derivada: catálogo, diario, mayor, balanza y estados. */
   readonly books: BooksService;
   /** Cuánto hay guardado de cada módulo del espacio. */
@@ -180,7 +183,8 @@ export function createCuadra(deps: CuadraDeps): Cuadra {
   const signals = createSignalsService(core);
   const queries = createQueriesService(core);
   const transactions = { ...createTransactionsService(core), ...createSplitsService(core) };
-  const closings = createClosingsService(core, signals);
+  const attention = createAttentionService(core, signals);
+  const closings = createClosingsService(core, attention);
   return {
     workspaces: createWorkspacesService(core),
     accounts: createAccountsService(core),
@@ -221,11 +225,12 @@ export function createCuadra(deps: CuadraDeps): Cuadra {
     relations: createRelationsService(core),
     integrity: createIntegrityService(core, reports),
     closings,
-    monthClose: createMonthCloseService(core, closings),
+    monthClose: createMonthCloseService(closings),
     clients: createClientsService(core),
     cash: createCashService(core),
     reconciliation: createReconciliationService(core),
     signals,
+    attention,
     books: createBooksService(core),
     usage: createUsageService(core),
     subscribe: (listener) => events.subscribe(listener),
@@ -464,7 +469,7 @@ export type {
 } from './services/budgets';
 export type { BulkChangeResult, BulkSelection, BulkService, BulkSkip, BulkSkipReason, ReclassifyInput, SimilarMovements } from './services/bulk';
 export type { CashCountInput, CashExpectation, CashService } from './services/cash';
-export type { ClosingAttention, ClosingPreview, ClosingsService, ClosingSuggestion } from './services/closings';
+export type { ClosingPreview, ClosingsService, ClosingSuggestion } from './services/closings';
 export type {
   DebtChargeInput,
   DebtDetail,
@@ -577,7 +582,7 @@ export type { MatchReason, NearMatch } from './statements/match';
 export type { StatementSource } from './statements/read';
 export type { ParsedLine, ParsedStatement, SignSource, SkippedRow, StatementFormat, StatementLayout, StatementNote, StatementTable } from './statements/types';
 export { isDone as isMonthDone, type ClientRow, type ClientsService, type MonthStep } from './services/clients';
-export type { AttentionItem, AttentionKind, AttentionSource, CloseStep, CloseStepKey, MonthClose, MonthCloseService } from './services/month-close';
+export type { CloseStep, CloseStepKey, MonthClose, MonthCloseService } from './services/month-close';
 export type { Obligation, ObligationKey } from './fiscal/do/obligations';
 export { MAX_QUESTION_MOVEMENTS, questionState, type Question, type QuestionAnswer, type QuestionsService, type QuestionState } from './services/questions';
 export { MAX_ANSWER_LENGTH, MAX_QUESTION_LENGTH } from './review/parse';
@@ -625,6 +630,8 @@ export type {
   ScheduleStatus,
   ScheduleView,
 } from './services/schedules';
+export { DUPLICATE_WINDOW_DAYS } from './services/attention';
+export type { AttentionService } from './services/attention';
 export type { SignalsService } from './services/signals';
 export type { InvoiceIssuerSettings, SettingsMap, SettingsService, SpaceSetup, WorkspaceSettingsMap } from './services/settings';
 export type { SplitReceipt, SplitsService } from './services/splits';
