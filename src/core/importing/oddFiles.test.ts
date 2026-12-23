@@ -218,6 +218,9 @@ describe('entró o salió', () => {
     ['con algún negativo, el signo', 'Concepto,Monto', ['a,100', 'b,-50'], '+100 -50'],
     // 3. Columna «Tipo».
     ['solo lo reconocido decide', 'Concepto,Tipo,Monto', ['a,Ingreso,100', 'b,Gasto,50', 'c,Ingreso,100', 'd,Cobro factura,900', 'e,,700', 'f,Devolución,70', 'g,Transferencia,40'], '+100 -50 +100 -900? -700? -70? -40?'],
+    ['«Consumo» dice salida, en la columna Tipo', 'Concepto,Tipo,Monto', ['a,Consumo,100', 'b,Consumos,50'], '-100 -50'],
+    ['y en la cabecera', 'Concepto,Consumos,Abonos', ['a,100,', 'b,,50'], '-100 +50'],
+    ['una columna «Consumo» con nombres es el concepto', 'Consumo,Monto', ['Consumo de luz,-100', 'Consumo,-50'], '-100 -50'],
     // 4. Saldo inicial.
     ['saldo inicial sin signo: a favor', 'Concepto,Monto', ['Saldo inicial,10000', 'Venta,500'], 'S+10000 +500'],
     ['saldo inicial con menos', 'Concepto,Monto', ['Saldo inicial,-100', 'Venta,500', 'Hielo,-20'], 'S-100 +500 -20'],
@@ -262,6 +265,24 @@ describe('otra moneda', () => {
     const lines = [{ date: '2026-06-01', description: 'Hosting', amountMinor: -4_000, reference: '' }];
     const of = async (currency: string | null) => (await read(statementTable(lines as never, 2, currency))).rows.map(side);
     expect([await of('USD'), await of('DOP'), await of(null)]).toEqual([['foreign_currency'], ['-40'], ['-40']]);
+  });
+
+  it('como la escriben: «US Dollar», «Dólar estadounidense» o «RD» a secas', async () => {
+    const written = ['RD', 'R.D.', 'US Dollar', 'US Dollars', 'Dólar estadounidense', 'Dólares estadounidenses'];
+    const raw = imp().parse(['Fecha,Concepto,Monto,Moneda', ...written.map((m, i) => `0${i + 1}/06/2026,a,-5,${m}`)].join('\n'));
+    const foreign = (p: ImportPreview) => p.rows.map((r) => r.issues.includes('foreign_currency'));
+    expect(foreign(await read(raw))).toEqual([false, false, true, true, true, true]);
+
+    const usd = await seedWorkspace(h);
+    await h.driver.run("UPDATE workspaces SET currency_code = 'USD' WHERE id = ?", [usd]);
+    const box = await seedAccount(h, usd, { name: 'Caja' });
+    const inUsd = (table: RawTable) => imp().preview(usd, box, table, imp().suggestMapping(table, []) as ColumnMapping);
+    expect(foreign(await inUsd(raw))).toEqual([true, true, false, false, false, false]);
+    // También junto al monto o en su cabecera.
+    expect(foreign(await inUsd(imp().parse('Fecha,Concepto,Monto RD\n01/06/2026,a,-5\n')))).toEqual([true]);
+    expect(lines(await inUsd(imp().parse('Fecha,Concepto,Monto\n01/06/2026,a,US Dollar -40\n')))).toEqual(['2026-06-01 -40 a']);
+    expect(foreign(await read(imp().parse('Fecha,Concepto,Monto (US Dollar)\n01/06/2026,a,-5\n')))).toEqual([true]);
+    expect(lines(await read(imp().parse('Fecha,Concepto,Monto\n01/06/2026,a,"RD -1,500"\n')))).toEqual(['2026-06-01 -1500 a']);
   });
 
   it('«Moneda Nacional» con cifras es el monto, y un número de moneda no dice cuál es', async () => {

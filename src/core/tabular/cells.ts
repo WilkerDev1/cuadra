@@ -337,6 +337,8 @@ export function parseAmountCell(cell: Cell, locale: string, currency: Currency):
     forceNegative = (suffix[1] ?? '').toLowerCase() !== 'cr';
     s = s.slice(0, suffix.index).trim();
   }
+  // «RD 1,500» en un libro en pesos: la moneda escrita al lado no es parte de la cifra.
+  if (currencyIn(s) === currency.code) s = s.replace(ANY_CURRENCY, '');
   const r = Money.parse(s, { locale, currency, allowNegative: true });
   if (!r.ok) return r;
   return ok(forceNegative && r.value > 0 ? -r.value : r.value);
@@ -345,8 +347,8 @@ export function parseAmountCell(cell: Cell, locale: string, currency: Currency):
 // ── Moneda ───────────────────────────────────────────────────────────────────────────
 
 const CURRENCY_MARKS: ReadonlyArray<readonly [RegExp, string]> = [
-  [/us\$|(?<![a-z])usd(?![a-z])/i, 'USD'],
-  [/rd\$|(?<![a-z])dop(?![a-z])/i, 'DOP'],
+  [/us\$|(?<![a-z])(?:usd|us dollars?|d[oó]lar(?:es)? estadounidenses?)(?![a-z])/i, 'USD'],
+  [/rd\$|(?<![a-z])dop(?![a-z])|(?<![a-z0-9])rd(?![a-z0-9])/i, 'DOP'],
   [/€|(?<![a-z])eur(?![a-z])/i, 'EUR'],
   [/£|(?<![a-z])gbp(?![a-z])/i, 'GBP'],
 ];
@@ -376,7 +378,7 @@ export const normHeader = (h: string): string => normalizeSearch(h).replace(/[^a
 export const DATE_WORDS = ['fecha', 'date', 'dia', 'f operacion', 'f valor'];
 export const AMOUNT_WORDS = ['monto', 'importe', 'valor', 'amount', 'total'];
 export const IN_WORDS = ['credito', 'creditos', 'abono', 'abonos', 'deposito', 'depositos', 'entrada', 'entradas', 'ingreso', 'ingresos', 'cobro', 'cobros', 'venta', 'ventas', 'entro', 'entra', 'recibido', 'debe'];
-export const OUT_WORDS = ['debito', 'debitos', 'cargo', 'cargos', 'retiro', 'retiros', 'salida', 'salidas', 'egreso', 'egresos', 'gasto', 'gastos', 'pago', 'pagos', 'compra', 'compras', 'salio', 'sale', 'gastado', 'haber'];
+export const OUT_WORDS = ['debito', 'debitos', 'cargo', 'cargos', 'retiro', 'retiros', 'salida', 'salidas', 'egreso', 'egresos', 'gasto', 'gastos', 'pago', 'pagos', 'compra', 'compras', 'consumo', 'consumos', 'salio', 'sale', 'gastado', 'haber'];
 export const TYPE_WORDS = ['tipo', 'naturaleza', 'movimiento', 'd c', 'dc', 'db cr', 'type'];
 export const DESC_WORDS = ['descripcion', 'concepto', 'detalle', 'glosa', 'description', 'motivo', 'transaccion', 'beneficiario', 'nombre'];
 export const NOTES_WORDS = ['notas', 'nota', 'observaciones', 'observacion', 'comentario', 'comentarios', 'memo', 'notes'];
@@ -393,7 +395,7 @@ const ROLE_WORDS: ReadonlyArray<readonly [Exclude<Field['role'], null>, readonly
 ];
 export const BALANCE_WORDS = ['saldo', 'balance'];
 export const IN_TYPE_VALUES = new Set(['entrada', 'entradas', 'ingreso', 'ingresos', 'credito', 'c', 'cr', 'abono', 'deposito', 'venta', 'ventas', 'cobro', 'cobros', 'entro', 'entra', 'in', 'income', '+']);
-export const OUT_TYPE_VALUES = new Set(['salida', 'salidas', 'gasto', 'gastos', 'egreso', 'egresos', 'debito', 'd', 'db', 'dr', 'cargo', 'retiro', 'compra', 'compras', 'pago', 'pagos', 'salio', 'sale', 'out', 'expense', '-']);
+export const OUT_TYPE_VALUES = new Set(['salida', 'salidas', 'gasto', 'gastos', 'egreso', 'egresos', 'debito', 'd', 'db', 'dr', 'cargo', 'retiro', 'compra', 'compras', 'consumo', 'consumos', 'pago', 'pagos', 'salio', 'sale', 'out', 'expense', '-']);
 export const TRANSFER_TYPE_VALUES = new Set(['transferencia', 'transferencias', 'traspaso', 'traspasos', 'transfer']);
 
 export const headerIs = (h: string, words: readonly string[]) => words.some((w) => h === w || h.startsWith(`${w} `));
