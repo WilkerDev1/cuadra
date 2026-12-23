@@ -3,6 +3,7 @@ import { selectFeatures } from './collect';
 import { DESTINATIONS } from './destinations';
 import {
   pickActiveNav,
+  pickHomeCards,
   findNavByGoKey,
   findQuickActionByShortcut,
   findRegistryProblems,
@@ -14,7 +15,9 @@ import {
   selectSettingsSections,
   splitBottomBar,
 } from './select';
-import type { DestinationId, FeatureModule, NavEntry, QuickAction } from './types';
+import { MODULES, usedModules, withModules } from './modules';
+import { t } from '../../i18n';
+import type { DestinationId, FeatureModule, HomeCardDef, NavEntry, QuickAction } from './types';
 
 const icon = (() => null) as unknown as NavEntry['icon'];
 const nav = (id: string, order: number, destination: NavEntry['destination'] = 'movements', extra: Partial<NavEntry> = {}): NavEntry => ({
@@ -197,5 +200,38 @@ describe('pickActiveNav', () => {
   it('no confunde prefijos de texto con segmentos', () => {
     expect(pickActiveNav(['/e/w/mov'], '/e/w/movimientos')).toBe(-1);
     expect(pickActiveNav(paths, '/e/w/movimientos/tx1', exact)).toBe(1);
+  });
+});
+
+describe('módulos', () => {
+  const card = (id: string, order: number, extra: Partial<HomeCardDef> = {}): HomeCardDef => ({ id, titleKey: id, order, size: 'half', defaultVisible: true, lazy: async () => ({ Component: () => null }), ...extra });
+  const features: FeatureModule[] = [
+    { id: 'libro', nav: [nav('mov', 10), nav('libros', 20, 'control', { flag: 'books' })], homeCards: [card('saldo', 1)], uses: ['taxes'] },
+    { id: 'facturas', flag: 'invoices', nav: [nav('fac', 10, 'people')], quickActions: [quick('fac', 5)], homeCards: [card('fac', 2)], routes: [{ path: 'facturas', scope: 'workspace', lazy: async () => ({ Component: () => null }) }] },
+  ];
+
+  it('un módulo apagado quita lo suyo de todas partes menos las rutas', () => {
+    const off = withModules(features, []);
+    expect(selectNav(off).map((n) => n.id)).toEqual(['mov']);
+    expect(selectQuickActions(off)).toEqual([]);
+    expect(selectHomeCards(off).map((c) => c.id)).toEqual(['saldo']);
+    expect(off.flatMap((f) => f.routes ?? []).map((r) => r.path)).toEqual(['facturas']);
+  });
+
+  it('encendido vuelve todo, y una sola entrada también puede pertenecer a un módulo', () => {
+    expect(selectNav(withModules(features, ['invoices'])).map((n) => n.id)).toEqual(['mov', 'fac']);
+    expect(selectNav(withModules(features, ['books'])).map((n) => n.id)).toEqual(['mov', 'libros']);
+  });
+
+  it('solo se ofrecen los que alguna feature nombra, y todos tienen nombre', () => {
+    expect(usedModules(features).map((m) => m.id)).toEqual(['invoices', 'taxes', 'books']);
+    expect(usedModules([{ id: 'sola' }])).toEqual([]);
+    for (const m of MODULES) expect(t(m.labelKey), m.id).not.toBe(m.labelKey);
+  });
+
+  it('las tarjetas de Inicio: las elegidas y en su orden, o las visibles por defecto', () => {
+    const cards = [card('a', 1), card('b', 2, { defaultVisible: false }), card('c', 3)];
+    expect(pickHomeCards(cards, null).map((c) => c.id)).toEqual(['a', 'c']);
+    expect(pickHomeCards(cards, ['c', 'nada', 'b']).map((c) => c.id)).toEqual(['c', 'b']);
   });
 });
