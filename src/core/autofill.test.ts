@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { autofill, matchExpected, type FillContext, type Habit, type PartialDraft } from './autofill';
 import { ACCOUNTS, field, FIELDS, list, one, SUGGESTIONS } from './quicktext/quicktext.fixture';
+import { proposeForLines, type MovementFill } from './statements/propose';
 import { taxDefaultsOf } from './tax-defaults';
 import type { AgendaItem, DebtSummary, Direction, IsoDate, Tax } from './types';
 
@@ -173,5 +174,42 @@ describe('matchExpected', () => {
   it('la cuota de un préstamo sale una vez: por su fijo', () => {
     const loan = debt({ id: 'coop', side: 'owe', name: 'Cooperativa', contactId: null });
     expect(brief(draft({ accountId: 'banco', description: 'Cuota Cooperativa' }), [due({ description: 'Cuota Cooperativa', debtId: 'coop' })], [loan])).toEqual([['agua', true]]);
+  });
+});
+
+describe('qué deuda paga una línea: la misma regla al importar y al conciliar', () => {
+  type Spec = readonly [id: string, name: string, contact: string | null, balanceMinor: number];
+  const OVEN: Spec = ['horno', 'Préstamo del horno', 'Juana Ejemplo', 80_000];
+  const FRIDGE: Spec = ['nevera', 'Nevera', 'Juana Ejemplo', 50_000];
+  const blank: MovementFill = { concept: null, values: {}, taxIds: [], why: null, last: null };
+
+  const imported = (text: string, minor: number, specs: readonly Spec[]) => {
+    const debts = specs.map(([id, name, contactName, balanceMinor]) => ({
+      id, workspaceId: 'ws', side: 'owe' as const, name, notes: '', dueDate: null, settledAt: null, settledAs: null, contactId: contactName, contactName, createdAt: '', updatedAt: '',
+      chargedMinor: balanceMinor, paidMinor: 0, balanceMinor, lastEntryDate: null, scheduleIds: [],
+    }));
+    const line = { kind: minor < 0 ? ('expense' as const) : ('income' as const), accountId: 'banco', amountMinor: Math.abs(minor), date: '2026-12-20', description: text, values: {} };
+    const match = matchExpected(line, [], debts).find((m) => m.clear);
+    return match?.as === 'debt' ? match.debtId : null;
+  };
+  const reconciled = (text: string, minor: number, specs: readonly Spec[]) => {
+    const debts = specs.map(([debtId, name, contact, balanceMinor]) => ({ debtId, names: contact === null ? [name] : [name, contact], sign: -1 as const, balanceMinor, dueDate: null }));
+    const lines = [{ id: 'l', ord: 0, date: '2026-12-20', amountMinor: minor, description: text, reference: '' }];
+    const found = proposeForLines(lines, { pending: [], transfers: [], debts }, () => blank).get('l');
+    return found?.as === 'debt' ? found.debtId : null;
+  };
+
+  it.each([
+    ['por el nombre de su persona', 'PAGO JUANA EJEMPLO', -50_000, [OVEN], 'horno'],
+    ['por el nombre de la deuda', 'CUOTA PRESTAMO HORNO', -50_000, [OVEN], 'horno'],
+    ['sin nombre, el monto no basta', 'PAGO LUZ', -80_000, [OVEN], null],
+    ['con medio nombre no basta', 'PAGO JUANA', -50_000, [OVEN], null],
+    ['un cobro no paga lo que debo', 'PAGO JUANA EJEMPLO', 50_000, [OVEN], null],
+    ['no cabe en lo que falta', 'PAGO JUANA EJEMPLO', -90_000, [OVEN], null],
+    ['dos deudas de la misma persona: no está claro', 'PAGO JUANA EJEMPLO', -10_000, [OVEN, FRIDGE], null],
+    ['el monto justo desempata', 'PAGO JUANA EJEMPLO', -50_000, [OVEN, FRIDGE], 'nevera'],
+    ['nombrar más palabras pesa más que el monto', 'PRESTAMO HORNO JUANA', -50_000, [OVEN, ['otro', 'Horno', null, 50_000] as Spec], 'horno'],
+  ] as const)('%s', (_name, text, minor, specs, debtId) => {
+    expect([imported(text, minor, specs), reconciled(text, minor, specs)]).toEqual([debtId, debtId]);
   });
 });

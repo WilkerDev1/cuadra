@@ -317,7 +317,7 @@ type Expected = AgendaItem & { values?: FieldValues };
  * Con qué de lo pendiente encaja un movimiento: primero fijos y después deudas, lo más probable delante. Hace falta el
  * monto. Solo propone: enlazar es de la persona. Una factura por cobrar llega por su deuda.
  */
-export function matchExpected(draft: PartialDraft, agenda: readonly Expected[], debts: readonly DebtSummary[]): ExpectedMatch[] {
+export function matchExpected(draft: PartialDraft, agenda: readonly Expected[], debts: ReadonlyArray<DebtSummary & { contactName?: string | null | undefined }>): ExpectedMatch[] {
   const { kind, amountMinor, date, accountId, toAccountId = null, description } = draft;
   if (amountMinor === null || amountMinor <= 0) return [];
   const out: ExpectedMatch[] = [];
@@ -333,24 +333,55 @@ export function matchExpected(draft: PartialDraft, agenda: readonly Expected[], 
   }
   if (kind === 'transfer') return out;
 
-  // Una deuda se propone por su persona: elegida en un campo, o nombrada en el concepto. Un monto igual no basta.
+  const scheduled = out.length > 0;
   const chosen = new Set(Object.values(draft.values).flatMap((v) => (v.type === 'list' ? [v.optionId] : [])));
-  const own = wordsOf(description ?? '');
   const viaSchedule = new Set(agenda.filter((it) => out.some((m) => m.as === 'schedule' && m.scheduleId === it.scheduleId)).map((it) => it.debtId));
-  const found = debts.flatMap((d) => {
-    const pays: ScheduleKind = d.side === 'owe' ? 'expense' : 'income';
-    if (d.settledAt !== null || d.balanceMinor < amountMinor || (kind !== null && kind !== pays) || viaSchedule.has(d.id)) return [];
-    const name = wordsOf(d.name);
-    const person = d.contactId !== null && chosen.has(d.contactId);
-    const named = name.length > 0 && sharedWords(name, own).length >= Math.min(2, name.length);
-    return person || named ? [{ d, pays, person, sameAmount: d.balanceMinor === amountMinor }] : [];
-  });
-  const rank = (a: (typeof found)[number], b: (typeof found)[number]) => Number(b.person) - Number(a.person) || Number(b.sameAmount) - Number(a.sameAmount);
-  found.sort((a, b) => rank(a, b) || (a.d.id < b.d.id ? -1 : 1));
-  const [first, second] = found;
-  found.forEach(({ d, pays, sameAmount }, i) => {
-    const clear = i === 0 && out.length === 0 && (second === undefined || rank(first!, second) !== 0);
-    out.push({ as: 'debt', kind: pays, sameName: true, sameAmount, days: 0, clear, debtId: d.id, name: d.name, balanceMinor: d.balanceMinor, contactId: d.contactId, dueDate: d.dueDate });
-  });
+  const open = debts.filter((d) => d.settledAt === null && !viaSchedule.has(d.id)).map((d) => ({
+    d, names: [d.name, d.contactName ?? ''], sign: d.side === 'owe' ? (-1 as const) : (1 as const), balanceMinor: d.balanceMinor, contactId: d.contactId,
+  }));
+  const sign = kind === null ? null : kind === 'income' ? 1 : -1;
+  for (const { debt: { d }, sameAmount, clear } of debtsPaidBy({ sign, amountMinor, description: description ?? '', chosen }, open)) {
+    out.push({
+      as: 'debt', kind: d.side === 'owe' ? 'expense' : 'income', sameName: true, sameAmount, days: 0, clear: clear && !scheduled,
+      debtId: d.id, name: d.name, balanceMinor: d.balanceMinor, contactId: d.contactId, dueDate: d.dueDate,
+    });
+  }
   return out;
+}
+
+// ── Qué deuda paga una línea ─────────────────────────────────────────────────────────
+
+export interface PayableDebt {
+  /** El de la deuda y el de su persona. */
+  names: readonly string[];
+  /** 1: me abonan; −1: abono yo. */
+  sign: 1 | -1;
+  balanceMinor: Minor;
+  contactId?: Id | null;
+}
+
+/**
+ * Las deudas que puede pagar una línea, la más probable delante: la misma regla al importar y al conciliar. Hace falta la
+ * persona (elegida, o nombrada en el texto ella o la deuda) y que el monto quepa en lo que falta: un monto igual no basta
+ * para tocar la cuenta de otro. Manda la elegida, luego la que más palabras comparte y luego el monto justo.
+ * `clear`: la primera, si ninguna otra encaja igual de bien.
+ */
+export function debtsPaidBy<T extends PayableDebt>(
+  line: { sign: 1 | -1 | null; amountMinor: Minor; description: string; chosen?: ReadonlySet<Id> }, debts: readonly T[],
+): Array<{ debt: T; sameAmount: boolean; clear: boolean }> {
+  const own = wordsOf(line.description);
+  const hitsOf = (name: string): number => {
+    const words = wordsOf(name);
+    const shared = sharedWords(words, own).length;
+    return shared >= Math.min(2, words.length) ? shared : 0;
+  };
+  const found = debts.flatMap((debt) => {
+    if ((line.sign !== null && debt.sign !== line.sign) || debt.balanceMinor < line.amountMinor) return [];
+    const person = debt.contactId != null && line.chosen?.has(debt.contactId) === true;
+    const hits = Math.max(0, ...debt.names.map(hitsOf));
+    return person || hits > 0 ? [{ debt, person, hits, sameAmount: debt.balanceMinor === line.amountMinor }] : [];
+  });
+  const rank = (a: (typeof found)[number], b: (typeof found)[number]) => Number(b.person) - Number(a.person) || b.hits - a.hits || Number(b.sameAmount) - Number(a.sameAmount);
+  found.sort(rank);
+  return found.map(({ debt, sameAmount }, i) => ({ debt, sameAmount, clear: i === 0 && (found.length === 1 || rank(found[0]!, found[1]!) !== 0) }));
 }

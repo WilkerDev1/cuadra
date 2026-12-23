@@ -823,6 +823,15 @@ describe('importCsv: confirmación (usa createMany de 2A)', () => {
     expect(await Promise.all(used.map(label))).toEqual(['Electricidad', null, 'Alquiler', 'Bombillas', null]);
   });
 
+  it('reconoce la deuda por el nombre de su persona, como al conciliar', async () => {
+    const { imp } = await setup();
+    const c = h!.cuadra;
+    const contactId = (await c.contacts.create({ workspaceId: S.ws, name: 'Juana Ejemplo' })).value.id;
+    const debt = (await c.debts.create({ workspaceId: S.ws, side: 'owe', name: 'Préstamo del horno', contactId, initial: { amountMinor: 80_000, date: '2026-05-01' } })).value.id;
+    const p = await imp.preview(S.ws, S.cash, table(['Fecha', 'Concepto', 'Monto'], [['08/06/2026', 'PAGO JUANA EJEMPLO', '-500.00']]), base({}));
+    expect(p.rows[0]!.match).toMatchObject({ as: 'debt', debtId: debt });
+  });
+
   it('reconoce el fijo y la deuda que una fila cumple, una sola vez, y se aceptan con el movimiento importado', async () => {
     const { imp } = await setup();
     const c = h!.cuadra;

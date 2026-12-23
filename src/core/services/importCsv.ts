@@ -130,7 +130,7 @@ function matchRows(rows: readonly ImportPreviewRow[], st: UpcomingState): void {
   const last = open.reduce((max, r) => (r.draft!.date > max ? r.draft!.date : max), '');
   if (last === '') return;
   const agenda = scheduleItems(st, addDays(last, LINK_DAYS));
-  const debts = [...st.debts.values()].filter((d) => d.settledAt === null);
+  const debts = [...st.debts.values()].filter((d) => d.settledAt === null).map((d) => ({ ...d, contactName: d.contactId === null ? null : st.ws.options.get(d.contactId)?.label }));
   if (agenda.length === 0 && debts.length === 0) return;
   const found = open.flatMap((row) => {
     const match = matchExpected(partialOf(row.draft!), agenda, debts).find((m) => m.clear);
