@@ -3,9 +3,10 @@
 import { useId, useMemo, type CSSProperties, type ReactNode } from 'react';
 import type { Account, Currency, ReportDocument, StatementLine, SummaryGroup, TransactionRow } from '../../core';
 import { toIsoDate } from '../../core';
+import { periodText } from '../../app/data/period';
 import { useT } from '../../i18n';
 import { formatDate } from '../../i18n/format';
-import { AmountText, EmptyState, Table, type TableColumn } from '../../ui';
+import { AmountText, EmptyState, MoneyNotes, Table, type TableColumn } from '../../ui';
 import { chunkByMonth, filterLines, hasSection, joinNames, lowerFirst, withRunningBalances } from './model';
 
 export interface ReportPaperProps {
@@ -33,15 +34,17 @@ function issued(at: string): { date: string; time: string } {
   };
 }
 
-/** Rango bajo la etiqueta del periodo; se omite si la etiqueta ya es ese mes completo («noviembre 2026»). */
-function periodRange(doc: ReportDocument): string | null {
+/**
+ * Cómo se nombra el periodo. Unas fechas sueltas, como las de un periodo cortado en hoy, se dicen cortas
+ * («1–23 dic 2026»). Un nombre («2026») lleva debajo sus fechas, salvo que ya sea ese mes completo («noviembre 2026»).
+ */
+function periodHeading(doc: ReportDocument): { name: string; range: string | null } {
   const { from, to, label } = doc.meta.period;
-  if (from === null || to === null || from === to) return null;
-  const sameMonth = from.slice(0, 7) === to.slice(0, 7);
-  const fullMonth = sameMonth && from.endsWith('-01') && to === lastDayOf(to);
-  if (fullMonth && /\d{4}/.test(label)) return null;
-  if (label.includes(formatDate(from)) && label.includes(formatDate(to))) return null;
-  return `${formatDate(from)} – ${formatDate(to)}`;
+  if (from === null || to === null) return { name: label, range: null };
+  if (label.includes(formatDate(from)) && label.includes(formatDate(to))) return { name: periodText(from, to), range: null };
+  const fullMonth = from.slice(0, 7) === to.slice(0, 7) && from.endsWith('-01') && to === lastDayOf(to);
+  if (from === to || (fullMonth && /\d{4}/.test(label))) return { name: label, range: null };
+  return { name: label, range: `${formatDate(from)} – ${formatDate(to)}` };
 }
 
 function lastDayOf(iso: string): string {
@@ -77,7 +80,7 @@ export function ReportPaper({ doc, title, kindLine, zoom }: ReportPaperProps) {
   const titleId = useId();
   const { currency } = doc.meta;
   const emitted = issued(doc.meta.generatedAt);
-  const range = periodRange(doc);
+  const period = periodHeading(doc);
   const filters = filterLines(doc.meta.filterDescription);
   const accountName = new Map(doc.accounts.map((a) => [a.id, a.name]));
   const name = (id: string) => accountName.get(id) ?? '';
@@ -95,8 +98,8 @@ export function ReportPaper({ doc, title, kindLine, zoom }: ReportPaperProps) {
           </h1>
           {kindLine === undefined ? null : <p className="rep-head__kind">{kindLine}</p>}
           <p className="rep-head__period">
-            <strong>{doc.meta.period.label}</strong>
-            {range === null ? null : <span className="num"> · {range}</span>}
+            <strong>{period.name}</strong>
+            {period.range === null ? null : <span className="num"> · {period.range}</span>}
           </p>
           {filters.length === 0 ? null : <p className="rep-head__filters">{filters.join(' · ')}</p>}
           <p className="rep-head__issued">{t('doc.issued', emitted)}</p>
@@ -107,6 +110,9 @@ export function ReportPaper({ doc, title, kindLine, zoom }: ReportPaperProps) {
         ) : (
           <>
             {showStatement ? <StatementTable doc={doc} currency={currency} t={t} /> : null}
+            {showStatement && doc.scheduled !== null ? (
+              <MoneyNotes todayMinor={doc.statement.closingMinor} scheduledMinor={doc.scheduled.balanceMinor} currency={currency} notation="parens" />
+            ) : null}
             {doc.byField.map(({ field, groups }) => (
               <GroupsTable key={field.id} label={field.label} groups={groups} currency={currency} t={t} />
             ))}
