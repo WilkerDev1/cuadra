@@ -90,11 +90,14 @@ function draftRow(base: ImportPreviewRow, d: QuickDraft, text: string, ctx: Read
   // Un saldo final o disponible no es un movimiento: se queda como total. Con su verbo («pagué 300 del saldo final») sí lo es.
   if (d.kind?.source !== 'text' && isBalanceLabel(description)) return base;
   let kind = d.kind?.value ?? null;
+  // Con otras cifras, lo de la otra vez solo se propone (regla 13).
+  let sure = d.kind?.source !== 'history' || d.kind.confidence !== 'low';
   if (OPENING_RE.test(normalizeSearch(description))) {
     const negative = (d.kind?.source === 'text' && kind === 'expense') || /\(\s*(?:(?:rd|us)?\$)?\s*\d[\d.,]*\s*\)/i.test(base.raw[0]!);
     kind = directionOf({ value: negative ? -1 : 1, mark: null }, { by: 'sign' }, true, () => null).side === 'in' ? 'income' : 'expense';
+    sure = true;
   }
-  if (kind === null) issues.add('unclear_kind');
+  if (kind === null || !sure) issues.add('unclear_kind');
   const to = d.toAccountId?.value ?? null;
   const transfer = kind === 'transfer' && to !== null && to !== from ? { fromAccountId: from, toAccountId: to } : null;
   if (kind === 'transfer' && transfer === null) issues.add('unclear_kind');

@@ -34,7 +34,7 @@ import {
 import type { ParsedLine } from '../statements/types';
 import { normalizeSearch } from '../text';
 import type { Currency, Direction, Field, FieldValue, FieldValues, Id, IsoDate, Minor } from '../types';
-import { directionOf, sidedColumn, type Basis, type Written } from './direction';
+import { directionOf, sidedColumn, type Basis, type Sided, type Written } from './direction';
 import type { ColumnMapping, ImportIssue, ImportOpening, ImportPreviewRow, StatedTotal } from './types';
 
 /** Lo que hace falta saber del libro para leer un archivo. */
@@ -108,17 +108,19 @@ export function finishRow(row: ImportPreviewRow, issues: Set<ImportIssue>, ctx: 
 const ignored = (row: ImportPreviewRow, why: ImportIssue): ImportPreviewRow => ({ ...row, status: 'ignored', issues: [why] });
 
 /** Entra o sale, cuando el archivo no lo dice: por su categoría, por la última vez y por sus palabras. */
-function guessSide(description: string, values: FieldValues, ctx: ReadingContext): Direction | null {
+function guessSide(description: string, values: FieldValues, ctx: ReadingContext): Sided | null {
   for (const f of ctx.fields) {
     const v = f.role === 'category' ? values[f.id] : undefined;
     const applies = v?.type === 'list' ? f.options.find((o) => o.id === v.optionId)?.appliesTo : undefined;
-    if (applies === 'in' || applies === 'out') return applies;
+    if (applies === 'in' || applies === 'out') return { side: applies, sure: true };
   }
   const { kind } = autofill({ kind: null, accountId: null, amountMinor: null, date: null, description, values }, ctx.fill);
-  if (kind !== null) return kind.value === 'income' ? 'in' : 'out';
-  if (/^(?:ventas?|vendi|vendimos|cobros?|cobre|ingresos?)(?![a-z])/.test(normalizeSearch(description))) return 'in';
-  const sign = signFromWords(description);
-  return sign === 0 ? null : sign > 0 ? 'in' : 'out';
+  const sign = /^(?:ventas?|vendi|vendimos|cobros?|cobre|ingresos?)(?![a-z])/.test(normalizeSearch(description)) ? 1 : signFromWords(description);
+  const words: Direction | null = sign === 0 ? null : sign > 0 ? 'in' : 'out';
+  if (kind === null) return words === null ? null : { side: words, sure: true };
+  const past: Direction = kind.value === 'income' ? 'in' : 'out';
+  // Lo que solo coincide sin las cifras, o solo se parece, lo tienen que confirmar las palabras (regla 13).
+  return { side: past, sure: kind.confidence !== 'low' || words === past };
 }
 
 // ── Leer cada columna ────────────────────────────────────────────────────────────────

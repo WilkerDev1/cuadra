@@ -125,6 +125,19 @@ describe('archivos raros', () => {
     expect((await read(raw, mapping('out'))).rows[0]).toMatchObject({ draft: { kind: 'expense' }, issues: [] });
   });
 
+  it('una costumbre que solo coincide al quitar los números propone el lado, pero se pregunta', async () => {
+    const T = h.cuadra.transactions;
+    await T.create({ accountId: cash, kind: 'income', amountMinor: 100, date: '2026-05-01', description: 'Terminal 0231' });
+    await T.create({ accountId: cash, kind: 'expense', amountMinor: 100, date: '2026-05-01', description: 'Compra El Sol 8871' });
+    await T.create({ accountId: cash, kind: 'income', amountMinor: 100, date: '2026-05-01', description: 'Retiro 15' });
+    // La misma cifra es la misma costumbre; con otra, solo si además lo dicen las palabras de la línea.
+    const p = await read(imp().parse('Fecha,Concepto,Monto\n01/06/2026,Terminal 0231,50\n02/06/2026,Terminal 0977,70\n03/06/2026,Compra El Sol 4532,80\n04/06/2026,Retiro 99,90\n'));
+    expect(p.rows.map(side)).toEqual(['+50', '+70?', '-80', '+90?']);
+
+    const pasted = await imp().previewText(ws, cash, '3 junio Terminal 0231 RD$50\n4 junio Terminal 0977 RD$70');
+    expect(pasted.rows.map(side)).toEqual(['+50', '+70?']);
+  });
+
   it('las columnas dicen «Entró» y «Salió», como habla la gente', async () => {
     const p = await read(csv(latin1('Fecha;Detalle;Entr\xf3;Sali\xf3\n2/6/2026;Venta de cemento;12.500,00;\n;Flete;;1.800,00\n')));
     expect(lines(p)).toEqual(['2026-06-02 +12500 Venta de cemento', '2026-06-02 -1800 Flete']);

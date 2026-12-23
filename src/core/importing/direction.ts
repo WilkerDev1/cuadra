@@ -44,7 +44,7 @@ export function sidedColumn(side: Direction, values: readonly Written[]): SidedC
 const sure = (side: Direction): Sided => ({ side, sure: true });
 
 /** `guess`: lo que se deduce de la fila (categoría, costumbre, palabras), solo cuando el archivo no lo dice. */
-export function directionOf({ value, mark }: Written, basis: Basis, opening: boolean, guess: () => Direction | null): Sided {
+export function directionOf({ value, mark }: Written, basis: Basis, opening: boolean, guess: () => Sided | null): Sided {
   if (mark !== null) return sure(mark);
   const negative = value < 0;
   // Un saldo inicial es a favor salvo que se diga lo contrario.
@@ -60,11 +60,8 @@ export function directionOf({ value, mark }: Written, basis: Basis, opening: boo
     case 'type':
       if (basis.type === 'in' || basis.type === 'out') return sure(basis.type);
       if (basis.type === 'transfer') return negative ? sure('out') : basis.signed ? sure('in') : { side: 'out', sure: false };
-      return { side: negative ? 'out' : (guess() ?? 'out'), sure: false };
-    case 'row': {
-      if (value <= 0) return sure(negative ? 'out' : 'in');
-      const side = guess();
-      return side === null ? { side: 'out', sure: false } : sure(side);
-    }
+      return { side: negative ? 'out' : (guess()?.side ?? 'out'), sure: false };
+    case 'row':
+      return value <= 0 ? sure(negative ? 'out' : 'in') : (guess() ?? { side: 'out', sure: false });
   }
 }
