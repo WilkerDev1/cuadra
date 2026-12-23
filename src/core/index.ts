@@ -289,6 +289,7 @@ export { normalizeSearch } from './text';
 export {
   dateWithWeekendRule,
   describeRule,
+  onceOn,
   invalidRuleField,
   lastDueDate,
   monthlyEquivalent,

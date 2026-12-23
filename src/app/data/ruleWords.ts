@@ -1,5 +1,5 @@
 // Cómo se dice cada cuánto pasa algo. Lo usan Por venir y el Historial: la misma regla se lee igual en todas partes.
-import { describeRule, type ScheduleRule } from '../../core';
+import { describeRule, onceOn, type ScheduleRule } from '../../core';
 import { formatDate, getLocale } from '../../i18n/format';
 
 type T = (key: string, params?: Record<string, string | number>) => string;
@@ -8,12 +8,9 @@ const weekdayName = (iso: number): string => new Intl.DateTimeFormat(getLocale()
 const monthName = (month: number): string => new Intl.DateTimeFormat(getLocale(), { month: 'long', timeZone: 'UTC' }).format(new Date(Date.UTC(2024, month - 1, 15)));
 const list = (items: string[]): string => new Intl.ListFormat(getLocale(), { type: 'conjunction' }).format(items);
 
-/** Con una sola fecha no hay nada que se repita (la ronda que toca cobrar de un san). */
-const isOnce = (rule: ScheduleRule): boolean => rule.maxTimes === 1 || rule.endDate === rule.startDate;
-
 /** «Cada 15 y último día», «Cada lunes y jueves», «Cada 3 meses, el 5», «Cada 14 de febrero». */
 export function ruleWords(rule: ScheduleRule, t: T): string {
-  if (isOnce(rule)) return t('upcoming.rule.once');
+  if (onceOn(rule) !== null) return t('upcoming.rule.once');
   const d = describeRule(rule);
   if (d.yearly !== null && d.every === 1) return t('upcoming.rule.yearly', { day: d.yearly.day, month: monthName(d.yearly.month) });
   const last = d.lastDayOfMonth ? [t('upcoming.rule.last')] : [];
@@ -34,6 +31,6 @@ export function ruleWords(rule: ScheduleRule, t: T): string {
 /** Cuándo acaba, si acaba: «hasta el 5 jun 2027». */
 export function endWords(rule: ScheduleRule, t: T): string | null {
   const ends = describeRule(rule).ends;
-  if (ends === null || isOnce(rule)) return null;
+  if (ends === null || onceOn(rule) !== null) return null;
   return ends.by === 'date' ? t('upcoming.rule.until', { date: formatDate(ends.date) }) : t('upcoming.rule.times', { n: ends.times, date: formatDate(ends.lastDate) });
 }

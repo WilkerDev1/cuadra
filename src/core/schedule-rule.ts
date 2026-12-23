@@ -205,10 +205,17 @@ export function describeRule(rule: ScheduleRule): RuleDescription {
   };
 }
 
+/** La fecha de una regla que no se repite (el cobro de un san, algo de una vez), o `null` si se repite. */
+export function onceOn(rule: ScheduleRule): IsoDate | null {
+  if (rule.endDate === rule.startDate) return rule.startDate;
+  return rule.maxTimes === 1 ? lastDueDate(rule) : null;
+}
+
 // ── Equivalente al mes ───────────────────────────────────────────────────────────────
 
-/** Veces que cae la regla en un año de 365 días, como fracción. */
+/** Veces que cae la regla en un año de 365 días, como fracción. Lo que pasa una sola vez no pesa al mes ni al año. */
 function timesPerYear(rule: ScheduleRule): { num: number; den: number } {
+  if (onceOn(rule) !== null) return { num: 0, den: 1 };
   switch (rule.freq) {
     case 'day':
       return { num: 365, den: rule.every };
