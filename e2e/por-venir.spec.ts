@@ -56,6 +56,23 @@ test('fijos: crear uno con el teclado, moverlo de día, pausarlo y volver', asyn
   await expect(page.getByRole('button', { name: 'Pausar', exact: true })).toBeVisible();
 });
 
+test('lo que se repite: «Sí» lo pone, y «Deshacer» lo quita del todo', async ({ page, colmado: _ }) => {
+  const ws = await personal(page);
+  await go(page, `/e/${ws}/por-venir/fijos`);
+  const main = page.getByRole('main');
+  const yes = main.getByRole('button', { name: /^Sí, .+ se repite/ }).first();
+  const name = /^Sí, (.+) se repite/.exec((await yes.getAttribute('aria-label')) ?? '')![1]!;
+  const entries = main.getByRole('link', { name, exact: false });
+  await yes.click();
+  await expect(page.getByText(`«${name}»`).or(page.getByText(new RegExp(`${name}.*`))).last()).toBeVisible();
+  await expect(main.getByRole('button', { name: `Sí, ${name} se repite` })).toHaveCount(0);
+  await expect(entries).toHaveCount(1);
+  await undo(page).click();
+  // Vuelve a proponerse, y no queda entre los terminados.
+  await expect(main.getByRole('button', { name: `Sí, ${name} se repite` })).toBeVisible();
+  await expect(main.getByText('Terminados')).toHaveCount(0);
+});
+
 test('proyección: probar otro monto dice cómo queda y no guarda nada hasta que se pide', async ({ page, colmado: _ }) => {
   const ws = await personal(page);
   await go(page, `/e/${ws}/por-venir/proyeccion`);
