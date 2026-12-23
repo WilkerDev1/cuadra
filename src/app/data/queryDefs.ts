@@ -10,6 +10,7 @@ import type {
   Profile,
   IsoDate,
   TableName,
+  TryingChange,
   TxFilter,
   TxSort,
   ViewRecipe,
@@ -133,6 +134,9 @@ export const queryDefs = {
     ),
   goals: (ws: Id, opts?: { includeClosed?: boolean; accountId?: Id }) =>
     def(['goals.list', ws, opts ?? null], GOAL_TABLES, (c) => c.goals.list(ws, opts)),
+  budgetProposal: (ws: Id, month: string) =>
+    def(['budgets.propose', ws, month], [...TX_TABLES, 'budget_lines'], (c) => c.budgets.propose(ws, { from: 'median', month, direction: 'out' })),
+  goalsOverview: (ws: Id) => def(['goals.overview', ws], [...GOAL_TABLES, 'accounts', 'transactions'], (c) => c.goals.overview(ws)),
   goal: (ws: Id, id: Id) => def(['goals.get', ws, id], GOAL_TABLES, (c) => c.goals.get(id)),
   /** Fotos y PDF de un movimiento, sin su contenido (ese se pide de uno en uno con attachments.read). */
   attachments: (ws: Id, transactionId: Id) =>
@@ -154,7 +158,22 @@ export const queryDefs = {
   /** Lo que queda por poner tras contestarlas. */
   setupTasks: (ws: Id) =>
     def(['profile.tasks', ws], ['settings', 'accounts', 'transactions', 'field_options', 'schedules', 'schedule_field_values', 'subscriptions', 'card_terms', 'sans'], (c) => c.profile.tasks(ws)),
-  payday: (ws: Id) => def(['payday.get', ws], UPCOMING_TABLES, (c) => c.payday.get(ws)),
+  /** `days`: hasta cuándo mirar si no hay un ingreso fijo por delante. */
+  payday: (ws: Id, days?: number) => def(['payday.get', ws, days ?? null], UPCOMING_TABLES, (c) => c.payday.get(ws, days === undefined ? {} : { days })),
+  schedules: (ws: Id) => def(['schedules.list', ws], UPCOMING_TABLES, (c) => c.schedules.list(ws, { includeEnded: true })),
+  schedule: (ws: Id, id: Id) => def(['schedules.get', ws, id], UPCOMING_TABLES, (c) => c.schedules.get(id)),
+  agenda: (ws: Id, range: { from: IsoDate; to: IsoDate }) => def(['schedules.agenda', ws, range], UPCOMING_TABLES, (c) => c.schedules.agenda(ws, range)),
+  /** Lo que se repite en lo anotado y todavía no es un fijo. */
+  scheduleIdeas: (ws: Id) => def(['schedules.suggest', ws], UPCOMING_TABLES, (c) => c.schedules.suggest(ws)),
+  /** Fechas pendientes que ya parecen anotadas a mano. */
+  noted: (ws: Id) => def(['schedules.noted', ws], UPCOMING_TABLES, (c) => c.schedules.noted(ws)),
+  forecast: (ws: Id, opts: { days: 30 | 60 | 90; trying?: TryingChange }) => def(['forecast.get', ws, opts], UPCOMING_TABLES, (c) => c.forecast.get(ws, opts)),
+  monthlyFixed: (ws: Id) => def(['forecast.monthly', ws], UPCOMING_TABLES, (c) => c.forecast.monthly(ws)),
+  /** Deudas sin saldar de un lado: las que un fijo puede ir pagando. */
+  openDebts: (ws: Id, side: 'owe' | 'owed') => def(['debts.list', ws, side], UPCOMING_TABLES, (c) => c.debts.list(ws, { side })),
+  /** Lo que se puede repartir ahora: un ingreso fijo recién llegado, o el que se diga. */
+  allocation: (ws: Id, transactionId?: Id) =>
+    def(['allocation.propose', ws, transactionId ?? null], UPCOMING_TABLES, (c) => c.allocation.propose(ws, transactionId === undefined ? {} : { transactionId })),
   subscriptions: (ws: Id) => def(['subscriptions.overview', ws], ['subscriptions', 'schedules', 'schedule_occurrences', 'transactions', 'transaction_groups'], (c) => c.subscriptions.overview(ws)),
   subscriptionIdeas: (ws: Id) => def(['subscriptions.suggest', ws], ['subscriptions', 'schedules', 'transactions', 'settings'], (c) => c.subscriptions.suggest(ws)),
   smallSpend: (ws: Id, range: { from: IsoDate; to: IsoDate }, limit?: number) =>

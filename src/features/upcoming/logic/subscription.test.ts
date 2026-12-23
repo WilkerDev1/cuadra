@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { SubscriptionView } from '../../core';
-import { isNews, noteOf, tintFor } from './logic';
+import type { SubscriptionView } from '../../../core';
+import { isNews, noteOf, tintFor } from './subscription';
 
 const base: SubscriptionView = {
   scheduleId: 's', description: 'Netflix', service: null, accountId: 'a', amountMinor: 79_500, amountIsEstimate: false,

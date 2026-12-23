@@ -1,0 +1,56 @@
+// Nuevo fijo: en blanco, con lo que diga la dirección o con lo que se vio repetido en el libro.
+import { useSearchParams } from 'react-router';
+import { useWorkspaceId } from '../../../app/data/hooks';
+import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
+import { useSheet } from '../../../app/registry/sheet';
+import { useToday } from '../../../app/state/day';
+import { nextOccurrence, type Id, type Minor, type Mutation, type ScheduleRule } from '../../../core';
+import { Skeleton } from '../../../ui';
+import { FixedForm } from '../components/FixedForm';
+import { useIdeas } from '../components/Ideas';
+import { useAmountField } from '../components/words';
+import { askOf, createInput, draftOfIdea, emptyFixed, type FixedDraft } from '../logic/form';
+import '../upcoming.css';
+
+export function Component() {
+  const ws = useWorkspaceId();
+  const sheet = useSheet();
+  const today = useToday();
+  const { text } = useAmountField();
+  const [params] = useSearchParams();
+  const ask = askOf(params);
+  const ideas = useIdeas();
+  const create = useCuadraMutation(
+    async (c, { draft, minor }: { draft: FixedDraft; minor: Minor }): Promise<Mutation<{ id: Id; name: string }>> => {
+      const input = createInput(draft, minor, ws, today);
+      if (!draft.subscription) {
+        const m = await c.schedules.create(input);
+        return { ...m, value: { id: m.value.id, name: m.value.description } };
+      }
+      const { kind: _kind, toAccountId: _to, debtId: _debt, ...rest } = input;
+      const first = nextOccurrence(input.rule as ScheduleRule, today);
+      const m = await c.subscriptions.create({ ...rest, trialEndsOn: draft.trial ? (first?.date ?? null) : null });
+      return { ...m, value: { id: m.value.scheduleId, name: m.value.description } };
+    },
+    { successToast: (s) => ({ key: 'upcoming.toast.created', params: { name: s.name } }), undo: (c, s) => c.schedules.end(s.id) },
+  );
+  if (ask.idea !== undefined && ideas.isPending) return <Skeleton rows={7} />;
+  const idea = ideas.data?.find((i) => i.key === ask.idea);
+  return (
+    <FixedForm
+      initial={idea === undefined ? emptyFixed(today, ask) : draftOfIdea(idea, today, text)}
+      saving={create.isPending}
+      onSave={(draft, minor) =>
+        create.mutate(
+          { draft, minor },
+          {
+            onSuccess: () => {
+              sheet.setDirty(false);
+              sheet.back();
+            },
+          },
+        )
+      }
+    />
+  );
+}

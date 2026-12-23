@@ -4,13 +4,14 @@ import { queryDefs } from '../../../app/data/queryDefs';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { useGo } from '../../../app/registry/navigation';
-import { hrefOf } from '../../../app/registry/links';
+import { hrefFor, hrefOf } from '../../../app/registry/links';
 import { COMMON_SERVICES, type ScheduleRule, type SubscriptionView } from '../../../core';
 import { useT } from '../../../i18n';
 import { AmountText, Banner, Button, Chip, EmptyState, HeroAmount, IconButton, List, ListItem, PageHeader, Skeleton } from '../../../ui';
 import { Mark, NoteText } from '../components/Note';
-import { everyKey } from '../logic';
-import '../subscriptions.css';
+import { useWords } from '../components/words';
+import { newFixedPath } from '../logic/form';
+import '../upcoming.css';
 
 /** Por venir → Suscripciones: cuánto suman, cada una con lo suyo, y las que se vieron en lo anotado. */
 export function Component() {
@@ -24,15 +25,16 @@ export function Component() {
   const ideas = seen.data ?? [];
   const accept = useCuadraMutation((c, key: string) => c.subscriptions.accept(ws, key), {
     successToast: (s) => ({ key: 'subscriptions.toast.added', params: { name: s.description } }),
+    undo: (c, s) => c.schedules.end(s.scheduleId),
   });
   const dismiss = useCuadraMutation(async (c, key: string) => ({ value: await c.subscriptions.dismiss(ws, key), warnings: [], auditActionId: null }));
-  const base = `/e/${ws}/por-venir/suscripciones`;
+  const words = useWords();
 
   const header = (
     <PageHeader
       title={t('subscriptions.title')}
       actions={
-        <Button variant="secondary" icon={Plus} onClick={() => go(`${base}/nueva`)}>
+        <Button variant="secondary" icon={Plus} onClick={() => go(newFixedPath(ws, { subscription: true }))}>
           {t('subscriptions.add')}
         </Button>
       }
@@ -52,18 +54,18 @@ export function Component() {
       meta={<NoteText sub={s} all={all} />}
       muted={s.status === 'cancelled' || s.status === 'finished' || s.status === 'paused'}
       trailing={<AmountText minor={s.amountMinor} currency={currency} neutral />}
-      trailingMeta={t(everyKey(s.rule))}
-      href={hrefOf(`${base}/${s.scheduleId}`)}
-      onOpen={() => go(`${base}/${s.scheduleId}`)}
+      trailingMeta={words.rule(s.rule)}
+      href={hrefOf(hrefFor({ type: 'schedule', id: s.scheduleId }, ws))}
+      onOpen={() => go(hrefFor({ type: 'schedule', id: s.scheduleId }, ws))}
     />
   );
 
   return (
-    <div className="subs">
+    <div className="up">
       {header}
       {active.length === 0 ? null : <HeroAmount label={t('subscriptions.month')} minor={monthlyMinor} currency={currency} meta={t('subscriptions.year', { amount: money(yearlyMinor) })} />}
       {ideas.length === 0 ? null : (
-        <section className="subs-ideas" aria-labelledby="subs-ideas">
+        <section className="up-part" aria-labelledby="subs-ideas">
           <h2 id="subs-ideas" className="t-title-lg">
             {t('subscriptions.found')}
           </h2>
@@ -73,10 +75,10 @@ export function Component() {
                 key={s.key}
                 lead={<Mark name={s.draft.description} />}
                 title={s.draft.description}
-                meta={t('subscriptions.found.meta', { amount: money(s.draft.amountMinor), every: t(everyKey(s.draft.rule as ScheduleRule)) })}
+                meta={t('subscriptions.found.meta', { amount: money(s.draft.amountMinor), every: words.rule(s.draft.rule as ScheduleRule) })}
                 control={
-                  <span className="subs-answer">
-                    <Button size="sm" variant="filled" icon={Check} loading={accept.isPending && accept.variables === s.key} onClick={() => accept.mutate(s.key)} aria-label={`${t('subscriptions.found.yes')}: ${s.draft.description}`}>
+                  <span className="up-answer">
+                    <Button size="sm" variant="secondary" icon={Check} loading={accept.isPending && accept.variables === s.key} onClick={() => accept.mutate(s.key)} aria-label={`${t('subscriptions.found.yes')}: ${s.draft.description}`}>
                       {t('subscriptions.found.yes')}
                     </Button>
                     <IconButton size="sm" icon={X} label={t('subscriptions.found.no', { name: s.draft.description })} onClick={() => dismiss.mutate(s.key)} />
@@ -91,14 +93,14 @@ export function Component() {
         <EmptyState
           message={t('subscriptions.empty')}
           action={COMMON_SERVICES.slice(0, 6).map((s) => (
-            <Chip key={s.key} onClick={() => go(`${base}/nueva?cual=${encodeURIComponent(s.name)}`)}>
+            <Chip key={s.key} onClick={() => go(newFixedPath(ws, { subscription: true, name: s.name }))}>
               {s.name}
             </Chip>
           ))}
         />
       )}
       {cancelled.length === 0 ? null : (
-        <section className="subs-ideas" aria-labelledby="subs-over">
+        <section className="up-part" aria-labelledby="subs-over">
           <h2 id="subs-over" className="t-title-lg">
             {t('subscriptions.over')}
           </h2>
