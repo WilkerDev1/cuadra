@@ -10,7 +10,7 @@ import { NavItem } from './NavItem';
 import { WorkspaceSwitcher } from './WorkspaceSwitcher';
 
 /**
- * Riel (desde 600 px): espacio, Anotar, los siete destinos, buscar y bloquear. Plegado lleva el nombre bajo el icono;
+ * Riel (desde 600 px): espacio, Anotar, los ocho destinos (Ajustes, al pie), buscar y bloquear. Plegado lleva el nombre bajo el icono;
  * abierto (desde 1024 px, se recuerda), al lado. Cabe entero en 720 px de alto.
  */
 export function Rail({ wsId, active, open }: { wsId: string; active: DestinationId | null; open: boolean }) {

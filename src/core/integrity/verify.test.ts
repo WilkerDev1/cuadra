@@ -4,6 +4,10 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createTestCuadra, type TestCuadra } from '../../test/harness';
 import { tamper } from '../../test/tamper';
 import type { SqlExecutor } from '../ports';
+import { createEventBus } from '../events';
+import { createAuditWriter } from '../services/audit';
+import { insertSql, recordValues, type FilingRecord } from '../sql/rows';
+import { mutate, type CoreDeps, type UowCtx } from '../uow';
 import type { Account, Field, Id, IntegrityProblem, Transaction, Workspace } from '../types';
 import { MAX_PROBLEMS, ProblemSink } from './verify';
 
@@ -24,6 +28,7 @@ afterEach(async () => {
   await t.driver.close();
 });
 
+const coreDeps = (c: TestCuadra): CoreDeps => ({ driver: c.driver, clock: c.clock, ids: c.ids, events: createEventBus(), audit: createAuditWriter(c), locale: 'es-DO' });
 const sale = async (amountMinor = 12_500, date = '2026-05-10', accountId = caja.id): Promise<Transaction> =>
   (await t.cuadra.transactions.create({ accountId, kind: 'income', amountMinor, date, description: 'Venta' })).value;
 const verify = (id: Id | null = ws.id) => t.cuadra.integrity.verify(id);
@@ -282,6 +287,39 @@ describe('la app no blanquea un cambio hecho por fuera', () => {
     expect(await problems()).toEqual([{ code: 'movement_changed', transactionId: tx.id, accountId: caja.id, seq: tx.seq }]);
   });
 
+  it('filing_changed: lo presentado se retocó, se borró o se anuló sin dejar constancia', async () => {
+    const deps = coreDeps(t);
+    const row: FilingRecord = {
+      id: 'envio', workspace_id: ws.id, obligation: '606', period: '2026-05', status: 'filed', filed_at: '2026-06-10',
+      reference: 'OFV-1', content_hash: 'abc', voided_at: null, void_reason: null, created_at: '2026-06-10T12:00:00.000Z',
+    };
+    const log = (ctx: UowCtx, action: 'file' | 'void', changes: Array<{ path: string; new: unknown }>) =>
+      ctx.audit.record(ctx.tx, {
+        workspaceId: ws.id, action, entityType: 'filing', entityId: row.id, accountId: null, batchId: null, message: `audit.filing.${action}`,
+        params: {}, changes: changes.map((c) => ({ entityId: row.id, path: c.path, old: null, new: c.new })),
+      });
+    await mutate(deps, ws.id, 'filings.file', async (ctx) => {
+      await ctx.tx.run(insertSql('filings'), recordValues('filings', row));
+      await log(ctx, 'file', [{ path: '*', new: row }]);
+    });
+    const before = await verify();
+    expect(before.ok).toBe(true);
+    const changed = [{ code: 'filing_changed', filingId: row.id }];
+    await tamper(t.driver, "UPDATE filings SET content_hash = 'otro'");
+    expect(await problems()).toEqual(changed);
+    await tamper(t.driver, "UPDATE filings SET content_hash = 'abc', voided_at = '2026-06-11T00:00:00.000Z'");
+    expect(await problems()).toEqual(changed);
+    await tamper(t.driver, 'UPDATE filings SET voided_at = NULL');
+    expect((await verify()).fingerprint).toBe(before.fingerprint);
+    await mutate(deps, ws.id, 'filings.void', async (ctx) => {
+      await ctx.tx.run("UPDATE filings SET voided_at = '2026-06-12T00:00:00.000Z', void_reason = 'no era'");
+      await log(ctx, 'void', [{ path: 'voided_at', new: '2026-06-12T00:00:00.000Z' }]);
+    });
+    expect(await problems()).toEqual([]);
+    await tamper(t.driver, 'DELETE FROM filings');
+    expect(await problems()).toEqual(changed);
+  });
+
   it('dejar puesto el modo mantenimiento no apaga las protecciones de la app', async () => {
     await t.driver.run("INSERT INTO settings (scope_id, key, value, updated_at) VALUES ('', 'sys.maintenance', '1', '')");
     await sale();
@@ -306,6 +344,24 @@ describe('huella', () => {
     await second.cuadra.backup.restoreAll(backup.json, { confirm: true });
     expect((await second.cuadra.integrity.verify(ws.id)).fingerprint).toBe(before);
     await second.driver.close();
+  });
+
+  it('un comprobante cambia la huella; una pregunta del contador, no', async () => {
+    const tx = await sale();
+    const before = (await verify()).fingerprint;
+    const at = '2026-06-15T12:00:00.000Z';
+    await t.driver.run("INSERT INTO questions (id, workspace_id, text, asked_at) VALUES ('q', ?, '¿De qué fue?', ?)", [ws.id, at]);
+    await t.driver.run("INSERT INTO question_items (question_id, transaction_id) VALUES ('q', ?)", [tx.id]);
+    expect((await verify()).fingerprint).toBe(before);
+    await t.driver.run(
+      "INSERT INTO vouchers (id, workspace_id, side, number, doc_date, report_month, created_at, updated_at) VALUES ('v', ?, 'issued', 'B0100000001', '2026-05-10', '2026-05', ?, ?)",
+      [ws.id, at, at],
+    );
+    const withVoucher = (await verify()).fingerprint;
+    expect(withVoucher).not.toBe(before);
+    await t.driver.run("INSERT INTO voucher_links (id, voucher_id, transaction_id, created_at) VALUES ('l', 'v', ?, ?)", [tx.id, at]);
+    expect((await verify()).fingerprint).not.toBe(withVoucher);
+    expect((await verify()).ok).toBe(true);
   });
 
   it('no cambia por el color de una cuenta ni por emitir un código', async () => {

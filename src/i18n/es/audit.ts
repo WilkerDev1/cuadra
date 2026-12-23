@@ -115,6 +115,22 @@ export default {
   'audit.books.entry': 'Se anotó el asiento n.º {number}: {memo}',
   'audit.books.void': 'Se anuló el asiento n.º {number}: {reason}',
 
+  // ── Presupuesto ──
+  'audit.budget.set': 'Se puso un tope a «{label}»',
+  'audit.budget.clear': 'Se quitó el tope de «{label}»',
+  'audit.budget.set_goal': 'Se puso una meta a «{label}»',
+  'audit.budget.clear_goal': 'Se quitó la meta de «{label}»',
+  'audit.budget.set_many': 'Se cambió el presupuesto de {count, plural, one {# categoría} other {# categorías}}',
+
+  // ── Apartados ──
+  'audit.goal.create': 'Se creó el apartado «{name}»',
+  'audit.goal.edit': 'Se cambió el apartado «{name}»',
+  'audit.goal.put': 'Se metió dinero en el apartado «{name}»',
+  'audit.goal.take': 'Se sacó dinero del apartado «{name}»',
+  'audit.goal.put_many': '{count, plural, one {Se metió dinero en # apartado} other {Se metió dinero en # apartados}}',
+  'audit.goal.close': 'Se cerró el apartado «{name}»',
+  'audit.goal.reopen': 'Se reabrió el apartado «{name}»',
+
   // ── Ajustes ──
   'audit.settings': 'Se cambiaron los ajustes',
 } as const;
