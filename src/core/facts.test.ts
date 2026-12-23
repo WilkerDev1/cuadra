@@ -72,6 +72,21 @@ describe('en los servicios', () => {
     expect(last().facts).toEqual([{ fact: 'debt_cleared', debtId: tab, name: 'Ana', side: 'owed' }]);
   });
 
+  it('con otra deuda pendiente no se dice que la persona está al día: se nombra la que se pagó', async () => {
+    const ana = (await h.cuadra.contacts.create({ workspaceId: ws, name: 'Ana' })).value.id;
+    const open = async (name: string, side: 'owed' | 'owe', amountMinor: number) =>
+      (await h.cuadra.debts.create({ workspaceId: ws, side, contactId: ana, name, initial: { amountMinor, date: '2026-06-01' } })).value.id;
+    const [loan, tab, mine] = [await open('Préstamo', 'owed', 500), await open('Fiado', 'owed', 300), await open('Lo mío', 'owe', 200)];
+    const pay = async (id: Id, amountMinor: number) => {
+      await h.cuadra.debts.addPayment(id, { accountId: cash, amountMinor });
+      return last().facts;
+    };
+    expect(await pay(loan, 500)).toEqual([{ fact: 'debt_cleared', debtId: loan, name: 'Préstamo', side: 'owed', rest: true }]);
+    // Lo que tú le debes a ella es otra cuenta: no le quita estar al día contigo.
+    expect(await pay(tab, 300)).toEqual([{ fact: 'debt_cleared', debtId: tab, name: 'Ana', side: 'owed' }]);
+    expect(await pay(mine, 200)).toEqual([{ fact: 'debt_cleared', debtId: mine, name: 'Ana', side: 'owe' }]);
+  });
+
   it('una deuda se paga al abonar, una vez; pagar de más o borrar un cargo no lo repite', async () => {
     const pay = (amountMinor: number) => h.cuadra.debts.addPayment(debt, { accountId: cash, amountMinor });
     await pay(400);

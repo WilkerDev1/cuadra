@@ -119,7 +119,10 @@ export function factOf(facts: readonly DomainFact[]): Moment | null {
   const paid = facts.find((f) => f.fact === 'invoice_paid');
   if (paid !== undefined) return moment('invoice_paid', { subjectId: paid.invoiceId, params: { number: paid.number } });
   const cleared = facts.find((f) => f.fact === 'debt_cleared');
-  if (cleared !== undefined) return moment('debt_cleared', { subjectId: cleared.debtId, params: { name: cleared.name }, announce: cleared.side === 'owed' ? 'moments.debt_cleared' : 'moments.debt_cleared_owe' });
+  if (cleared !== undefined) {
+    const announce = `moments.debt_cleared${cleared.rest === true ? '_one' : ''}${cleared.side === 'owed' ? '' : '_owe'}`;
+    return moment('debt_cleared', { subjectId: cleared.debtId, params: { name: cleared.name }, announce });
+  }
   const balanced = facts.find((f) => f.fact === 'statement_balanced');
   // Aquí sí se compararon dos cifras, la del banco y la del libro: lleva sello.
   if (balanced !== undefined) return moment('statement_balanced', { subjectId: balanced.statementId, stamp: true });

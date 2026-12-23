@@ -30,7 +30,7 @@ import { assertOpenDates, closedThrough } from '../integrity/period';
 import { cleanName } from './accounts';
 import type { AuditRecordInput } from './audit';
 import { sameContactSql } from './contact-store';
-import { AMOUNT, COUNTS, insertDebtEntries, loadDebtStatus, noteDebtCleared, reopenDebt, requireDebt, warnOverpaid, WITHHELD, type DebtStatus, type NewDebtEntry } from './debt-store';
+import { AMOUNT, COUNTS, debtTotals, insertDebtEntries, loadDebtStatus, noteDebtCleared, reopenDebt, requireDebt, warnOverpaid, WITHHELD, type DebtStatus, type NewDebtEntry } from './debt-store';
 import { localDay } from './schedule-store';
 import { insertMovements } from './transactions';
 import {
@@ -46,7 +46,7 @@ import { requireWorkspace } from './workspaces';
 
 /** Los libros suman con esta misma definición (core/books/facts.ts). */
 export { AMOUNT as DEBT_LINE_AMOUNT, COUNTS as DEBT_LINE_COUNTS } from './debt-store';
-export { insertDebtEntries, loadDebts, loadLedgers, noteDebtCleared, requireDebt, warnOverpaid, type DebtLedger, type DebtStatus, type NewDebtEntry } from './debt-store';
+export { debtTotals, insertDebtEntries, loadDebts, loadLedgers, noteDebtCleared, requireDebt, warnOverpaid, type DebtLedger, type DebtStatus, type NewDebtEntry } from './debt-store';
 
 /** El movimiento que hay detrás de una línea. */
 export interface DebtEntryMovement {
@@ -246,26 +246,6 @@ async function loadEntries(tx: SqlExecutor, debtId: Id): Promise<DebtLine[]> {
 }
 
 const SAME_CONTACT = sameContactSql('contact');
-
-/** La ÚNICA cifra de «te deben» y «debes» (docs/ARCHITECTURE.md 3.14). */
-export async function debtTotals(tx: SqlExecutor, workspaceId: Id, opts: { contactId?: Id } = {}): Promise<DebtTotals> {
-  const rows = await tx.all<{ side: string; above: number; below: number }>(
-    `SELECT side, SUM(MAX(b, 0)) AS above, SUM(MAX(-b, 0)) AS below FROM (
-       SELECT d.side AS side, COALESCE(SUM(CASE WHEN ${COUNTS} THEN CASE e.kind WHEN 'charge' THEN 1 ELSE -1 END * ${AMOUNT} END), 0) AS b
-       FROM debts d LEFT JOIN debt_entries e ON e.debt_id = d.id LEFT JOIN transactions t ON t.id = e.transaction_id
-       WHERE d.workspace_id = :ws AND d.settled_at IS NULL${opts.contactId === undefined ? '' : ` AND d.contact_option_id IN ${SAME_CONTACT}`}
-       GROUP BY d.id
-     ) GROUP BY side`,
-    { ws: workspaceId, ...(opts.contactId === undefined ? {} : { contact: opts.contactId }) },
-  );
-  const of = (side: DebtSide) => rows.find((r) => r.side === side);
-  return {
-    owedMinor: Number(of('owed')?.above ?? 0),
-    oweMinor: Number(of('owe')?.above ?? 0),
-    owedCreditMinor: Number(of('owed')?.below ?? 0),
-    oweCreditMinor: Number(of('owe')?.below ?? 0),
-  };
-}
 
 /**
  * La libreta abierta de un contacto. Es una por lado; si alguien tiene varias, la que ya lleve facturas, luego la que

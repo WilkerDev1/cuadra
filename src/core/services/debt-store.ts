@@ -9,7 +9,8 @@ import { insertSql, recordValues, selectColumns, type DebtRecord } from '../sql/
 import type { Debt, DebtEntry, DebtSide, DebtSummary, Id, IsoDate, Minor, TaxAmount } from '../types';
 import type { UowCtx } from '../uow';
 import type { AuditRecordInput } from './audit';
-import { loadContact } from './contact-store';
+import { loadContact, sameContactSql } from './contact-store';
+import type { DebtTotals } from './debts';
 import { localDay, marks, requireSchedule, skipIdleDates } from './schedule-store';
 
 // Alias fijos en todas las consultas: d = debts, e = debt_entries, t = transactions (LEFT JOIN).
@@ -274,12 +275,35 @@ async function linkPayments(
   return out;
 }
 
-/** Anota el hecho si con esto quedó en cero. Se nombra a la persona; sin ella, la libreta. */
+/** La ÚNICA cifra de «te deben» y «debes» (docs/ARCHITECTURE.md 3.14). */
+export async function debtTotals(tx: SqlExecutor, workspaceId: Id, opts: { contactId?: Id } = {}): Promise<DebtTotals> {
+  const rows = await tx.all<{ side: string; above: number; below: number }>(
+    `SELECT side, SUM(MAX(b, 0)) AS above, SUM(MAX(-b, 0)) AS below FROM (
+       SELECT d.side AS side, COALESCE(SUM(CASE WHEN ${COUNTS} THEN CASE e.kind WHEN 'charge' THEN 1 ELSE -1 END * ${AMOUNT} END), 0) AS b
+       FROM debts d LEFT JOIN debt_entries e ON e.debt_id = d.id LEFT JOIN transactions t ON t.id = e.transaction_id
+       WHERE d.workspace_id = :ws AND d.settled_at IS NULL${opts.contactId === undefined ? '' : ` AND d.contact_option_id IN ${sameContactSql('contact')}`}
+       GROUP BY d.id
+     ) GROUP BY side`,
+    { ws: workspaceId, ...(opts.contactId === undefined ? {} : { contact: opts.contactId }) },
+  );
+  const of = (side: DebtSide) => rows.find((r) => r.side === side);
+  return {
+    owedMinor: Number(of('owed')?.above ?? 0),
+    oweMinor: Number(of('owe')?.above ?? 0),
+    owedCreditMinor: Number(of('owed')?.below ?? 0),
+    oweCreditMinor: Number(of('owe')?.below ?? 0),
+  };
+}
+
+/** Anota el hecho si con esto quedó en cero. Se nombra a la persona; sin ella, o si aún falta otra de ese lado, la deuda. */
 export async function noteDebtCleared(ctx: UowCtx, after: DebtSummary, before: Pick<DebtSummary, 'balanceMinor' | 'paidMinor'>): Promise<void> {
   const fact = debtCleared(after, before, after);
   if (fact?.fact !== 'debt_cleared') return;
   const who = after.contactId === null ? null : await loadContact(ctx.tx, after.contactId);
-  ctx.fact(who === null ? fact : { ...fact, name: who.name });
+  if (who === null) return ctx.fact(fact);
+  const all = await debtTotals(ctx.tx, after.workspaceId, { contactId: who.id });
+  const rest = (after.side === 'owed' ? all.owedMinor : all.oweMinor) > 0;
+  ctx.fact(rest ? { ...fact, rest: true } : { ...fact, name: who.name });
 }
 
 /** Avisa si con lo que se acaba de abonar la deuda quedó por debajo de cero. */
