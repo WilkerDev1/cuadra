@@ -111,7 +111,7 @@ function EmptyLedger({
   const elsewhere = onAllDates !== undefined && isDateLimited(filter) ? everywhere : null;
 
   if (elsewhere !== null && elsewhere.isPending) return <Skeleton rows={3} />;
-  const others = (elsewhere?.data?.count ?? 0) + (elsewhere?.data?.voidedCount ?? 0);
+  const others = elsewhere?.data?.count ?? 0;
   if (others > 0 && onAllDates !== undefined)
     return (
       <EmptyState
