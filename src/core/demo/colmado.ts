@@ -447,7 +447,7 @@ export function planColmado(opts: PlanOptions): DemoPlan {
         { key: 'inmobiliaria', label: 'Inmobiliaria Los Pinos' },
         { key: 'contador_externo', label: 'Servicios Contables del Este' },
       ],
-      categoria: [{ key: 'luz', label: 'Luz' }],
+      categoria: [{ key: 'luz', label: 'Luz' }, { key: 'equipos', label: 'Equipos del negocio', appliesTo: 'out' }],
     },
     items: b.items,
     steps: b.steps,
