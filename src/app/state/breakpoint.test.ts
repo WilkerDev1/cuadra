@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { atLeast, breakpointFor } from './breakpoint';
 
-describe('breakpointFor (DESIGN §8.1)', () => {
+describe('breakpointFor (DESIGN §2.5)', () => {
   it.each([
     [0, 'compact'],
     [390, 'compact'],

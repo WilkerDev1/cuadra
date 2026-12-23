@@ -5,7 +5,7 @@ import {
   findNavByGoKey,
   findQuickActionByShortcut,
   findRegistryProblems,
-  groupNav,
+  selectDestinations,
   selectHomeCards,
   selectLockScreen,
   selectNav,
@@ -16,13 +16,12 @@ import {
 import type { FeatureModule, NavEntry, QuickAction } from './types';
 
 const icon = (() => null) as unknown as NavEntry['icon'];
-const nav = (id: string, order: number, placement: NavEntry['placement'] = 'primary', extra: Partial<NavEntry> = {}): NavEntry => ({
+const nav = (id: string, order: number, destination: NavEntry['destination'] = 'movements', extra: Partial<NavEntry> = {}): NavEntry => ({
   id,
-  scope: 'workspace',
+  destination,
   to: id,
   labelKey: id,
   icon,
-  placement,
   order,
   ...extra,
 });
@@ -37,24 +36,30 @@ const quick = (id: string, order: number, shortcut?: string): QuickAction => ({
 });
 
 describe('registro de features', () => {
-  const a: FeatureModule = { id: 'a', nav: [nav('a2', 2), nav('a9', 9, 'more')], quickActions: [] };
+  const a: FeatureModule = { id: 'a', nav: [nav('a2', 2), nav('a9', 9, 'control')], quickActions: [] };
   const b: FeatureModule = {
     id: 'b',
     nav: [nav('b1', 1)],
     quickActions: [{ id: 'q', labelKey: 'q', icon, tone: 'in', to: 'nuevo', order: 3 }],
   };
 
-  it('ordena la navegación por order y filtra por ubicación', () => {
-    expect(selectNav([a, b], 'workspace', 'primary').map((n) => n.id)).toEqual(['b1', 'a2']);
-    expect(selectNav([a, b], 'workspace').map((n) => n.id)).toEqual(['b1', 'a2', 'a9']);
-    expect(selectNav([a, b], 'root')).toEqual([]);
+  it('los destinos salen en su orden fijo, con sus secciones por order, y los vacíos no salen', () => {
+    const home: FeatureModule = { id: 'h', nav: [nav('inicio', 10, 'home', { to: '' })] };
+    const found = selectDestinations([a, home, b]);
+    expect(found.map((d) => [d.id, d.sections.map((n) => n.id)])).toEqual([
+      ['home', ['inicio']],
+      ['movements', ['b1', 'a2']],
+      ['control', ['a9']],
+    ]);
+    expect(found[1]?.landing.id).toBe('b1');
+    expect(selectNav([a, home, b]).map((n) => n.id)).toEqual(['inicio', 'b1', 'a2', 'a9']);
   });
   it('reúne las acciones rápidas', () => {
     expect(selectQuickActions([a, b]).map((q) => q.id)).toEqual(['q']);
   });
   it('desempata el mismo order por id para que el orden sea estable', () => {
     const f: FeatureModule = { id: 'f', nav: [nav('z', 1), nav('m', 1), nav('a', 1)] };
-    expect(selectNav([f], 'workspace').map((n) => n.id)).toEqual(['a', 'm', 'z']);
+    expect(selectNav([f]).map((n) => n.id)).toEqual(['a', 'm', 'z']);
   });
   it('oculta features con prefijo _ fuera de desarrollo', () => {
     const mods = { './x/index.ts': { feature: { id: '_gallery' } }, './y/index.ts': { feature: { id: 'home' } } };
@@ -78,26 +83,12 @@ describe('registro de features', () => {
     expect(selectSettingsSections([f], 'root').map((s) => s.id)).toEqual(['s1']);
   });
 
-  describe('barra inferior y grupos', () => {
-    const primary = [nav('inicio', 1), nav('mov', 2), nav('resumen', 3), nav('cuentas', 4)];
-    it('deja 2 destinos en la barra inferior y el resto va a «Más»', () => {
-      const { tabs, overflow } = splitBottomBar(primary);
-      expect(tabs.map((n) => n.id)).toEqual(['inicio', 'mov']);
-      expect(overflow.map((n) => n.id)).toEqual(['resumen', 'cuentas']);
+  describe('barra inferior', () => {
+    it('hasta cinco destinos caben todos', () => {
+      expect(splitBottomBar([1, 2, 3, 4, 5])).toEqual({ tabs: [1, 2, 3, 4, 5], overflow: [] });
     });
-    it('agrupa en el orden Libro, Configuración, App y omite los bloques vacíos', () => {
-      const entries = [
-        nav('campos', 2, 'more', { group: 'config' }),
-        nav('cuentas', 3, 'more'),
-        nav('acerca', 1, 'more', { group: 'app' }),
-        nav('resumen', 1, 'more', { group: 'book' }),
-      ];
-      expect(groupNav(entries).map((g) => [g.group, g.entries.map((e) => e.id)])).toEqual([
-        ['book', ['resumen', 'cuentas']],
-        ['config', ['campos']],
-        ['app', ['acerca']],
-      ]);
-      expect(groupNav([nav('x', 1, 'more', { group: 'app' })]).map((g) => g.group)).toEqual(['app']);
+    it('con más de cinco, los cuatro primeros y el resto a «Más»', () => {
+      expect(splitBottomBar([1, 2, 3, 4, 5, 6, 7])).toEqual({ tabs: [1, 2, 3, 4], overflow: [5, 6, 7] });
     });
   });
 
@@ -108,7 +99,7 @@ describe('registro de features', () => {
       expect(findQuickActionByShortcut(actions, 'x')).toBeUndefined();
     });
     it('encuentra el destino de g + letra', () => {
-      const entries = [nav('inicio', 1, 'primary', { goKey: 'i' }), nav('mov', 2, 'primary', { goKey: 'M' })];
+      const entries = [nav('inicio', 1, 'home', { goKey: 'i' }), nav('mov', 2, 'movements', { goKey: 'M' })];
       expect(findNavByGoKey(entries, 'm')?.id).toBe('mov');
       expect(findNavByGoKey(entries, 'z')).toBeUndefined();
     });
@@ -138,10 +129,10 @@ describe('registro de features', () => {
       expect(findRegistryProblems([a, b])).toEqual([]);
     });
     it('detecta ids, atajos y rutas repetidos', () => {
-      const f1: FeatureModule = { id: 'f', nav: [nav('x', 1, 'primary', { goKey: 'i' })], quickActions: [quick('q', 1, 'e')] };
+      const f1: FeatureModule = { id: 'f', nav: [nav('x', 1, 'movements', { goKey: 'i' })], quickActions: [quick('q', 1, 'e')] };
       const f2: FeatureModule = {
         id: 'f',
-        nav: [nav('x', 2, 'primary', { goKey: 'I' })],
+        nav: [nav('x', 1, 'movements', { goKey: 'I' })],
         quickActions: [quick('q2', 2, 'E'), quick('q3', 3, 'g')],
         routes: [
           { path: 'nuevo', scope: 'workspace', lazy: async () => ({ Component: () => null }) },
@@ -152,7 +143,8 @@ describe('registro de features', () => {
       expect(problems).toEqual(
         expect.arrayContaining([
           'id de feature repetido: f',
-          'id de navegación repetido: workspace:x',
+          'id de navegación repetido: x',
+          'orden en el destino repetido: movements:1',
           'atajo de acción repetido: e',
           'goKey repetido: i',
           'ruta repetido: workspace:nuevo',
@@ -160,18 +152,17 @@ describe('registro de features', () => {
         ]),
       );
     });
-    it('avisa de más de 4 primarias, dos pantallas de bloqueo y hojas en scope root', () => {
+    it('avisa de dos pantallas de bloqueo y hojas en scope root', () => {
       const lazy = async () => ({ Component: () => null });
-      const many: FeatureModule = { id: 'm', nav: [1, 2, 3, 4, 5].map((n) => nav(`n${n}`, n)) };
       const l1: FeatureModule = { id: 'l1', lockScreen: { lazy } };
       const l2: FeatureModule = {
         id: 'l2',
         lockScreen: { lazy },
         routes: [{ path: 'x', scope: 'root', presentation: 'sheet', lazy }],
       };
-      const problems = findRegistryProblems([many, l1, l2]);
+      const problems = findRegistryProblems([l1, l2]);
       expect(problems).toEqual(
-        expect.arrayContaining(['más de 4 entradas primarias (5)', 'más de una lockScreen', 'ruta sheet en scope root: l2/x']),
+        expect.arrayContaining(['más de una lockScreen', 'ruta sheet en scope root: l2/x']),
       );
     });
   });

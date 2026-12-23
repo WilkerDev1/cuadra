@@ -4,7 +4,7 @@ import { IconButton } from '../../ui';
 import { useUiStore } from '../state/uiStore';
 import { WorkspaceSwitcher } from './WorkspaceSwitcher';
 
-/** Encabezado de 56 px en móvil: chip del espacio (abre el selector) y buscar. */
+/** Encabezado del móvil: el espacio abierto (toca para cambiar) y buscar. */
 export function TopBar() {
   const t = useT();
   const open = useUiStore((s) => s.openOverlay);

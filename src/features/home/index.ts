@@ -5,5 +5,5 @@ import type { FeatureModule } from '../../app/registry/types';
 export const feature: FeatureModule = {
   id: 'home',
   routes: [{ path: '', scope: 'workspace', titleKey: 'home.title', lazy: () => import('./routes/Home') }],
-  nav: [{ id: 'home', scope: 'workspace', to: '', labelKey: 'home.title', icon: House, placement: 'primary', group: 'book', order: 10, goKey: 'i' }],
+  nav: [{ id: 'home', destination: 'home', to: '', labelKey: 'home.title', icon: House, order: 10, goKey: 'i' }],
 };

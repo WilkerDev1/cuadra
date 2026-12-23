@@ -150,12 +150,15 @@ cuadra/
     │   ├── boot.ts              # openDatabase → createCuadra → estado de arranque
     │   ├── router.tsx           # createHashRouter a partir del registro
     │   ├── shell/               # privado del shell: BootView (carga, «abierta en otra pestaña», cedida,
-    │   │                        # error), AppShell (+ avisos de solo-memoria y versión nueva), BottomTabs,
-    │   │                        # Sidebar, Fab, ToastHost, NotFound, WorkspaceStatus, bootInfo
+    │   │                        # error), AppShell (+ avisos de solo-memoria y versión nueva), NavBar,
+    │   │                        # Rail, SectionTabs, Anotar, ToastHost, NotFound, WorkspaceStatus, bootInfo
     │   ├── registry/            # PÚBLICO para features
     │   │   ├── types.ts         # FeatureModule, FeatureRoute, NavEntry, QuickAction, HomeCardDef...
     │   │   ├── collect.ts       # import.meta.glob('../../features/*/index.ts', { eager: true })
-    │   │   └── hooks.ts         # useNav(), useQuickActions(), useHomeCards(), useSettingsSections()
+    │   │   ├── destinations.ts  # los siete destinos fijos (DESIGN.md §5)
+    │   │   ├── navigation.ts    # useGo(): navegar con transición de vista
+    │   │   ├── links.ts         # resolveTo(), hrefOf()
+    │   │   └── hooks.ts         # useDestinations(), useNav(), useQuickActions(), useHomeCards(), useSettingsSections()
     │   ├── data/                # PÚBLICO para features
     │   │   ├── CuadraProvider.tsx
     │   │   ├── queryClient.ts
@@ -168,10 +171,10 @@ cuadra/
     │   ├── tokens.css           # variables CSS (DESIGN.md)
     │   ├── base.css             # reset, tipografía, utilidades mínimas
     │   ├── index.ts
-    │   ├── primitives/          # Button, IconButton, Card, Sheet, Dialog, Segmented, Chip, Input,
+    │   ├── primitives/          # Button, IconButton, Card, Sheet, Dialog, ButtonGroup, Chip, Input,
     │   │                        # Select (con "+ Crear …"), Switch, DateField, Toast, EmptyState,
-    │   │                        # Skeleton, ListRow (acciones al deslizar), InfoTip, Banner, Stack
-    │   ├── domain/              # presentacionales con tipos del núcleo: MoneyText, AmountKeypad,
+    │   │                        # Skeleton, List y ListItem (acciones al deslizar), InfoTip, Banner, Stack
+    │   ├── domain/              # presentacionales con tipos del núcleo: AmountText, AmountKeypad,
     │   │                        # KindBadge, AccountChip, FieldInput, FilterChips, PeriodPicker
     │   └── charts/              # SVG a mano: Bars, Donut, Line, Sparkline (+ uPlot opcional)
     ├── i18n/
@@ -1855,11 +1858,13 @@ export interface FeatureRoute {
   lazy: () => Promise<{ Component: React.ComponentType }>;
   presentation?: 'page' | 'sheet';                 // sheet: hoja inferior en móvil, panel lateral en escritorio
   titleKey?: string;
+  fab?: false;                                     // sin el botón flotante «Anotar»
 }
 export interface NavEntry {
-  id: string; scope: Scope; to: string; labelKey: string; icon: LucideIcon;
-  placement: 'primary' | 'more' | 'settings';     // primary: barra inferior/lateral (máx. 4)
-  order: number;
+  id: string; to: string; labelKey: string; icon: LucideIcon; order: number;
+  destination: DestinationId;                      // uno de los siete destinos; la entrada es una pantalla dentro de él
+  tabKey?: string;                                 // nombre corto de la pestaña
+  goKey?: string;                                  // atajo `g` + letra
 }
 export interface QuickAction {                      // lo que ofrece el botón "+" (FAB)
   id: string; labelKey: string; icon: LucideIcon; tone: 'in' | 'out' | 'neutral';
@@ -1912,7 +1917,6 @@ Las tarjetas del inicio (saldo, flujo mensual, cuentas, recordatorio de respaldo
 
 **Añadidos de la Oleada 2 al registro** (`src/app/registry/types.ts`, cuya cabecera trae un ejemplo completo):
 
-- `NavEntry.group` y `NavEntry.goKey` (atajo `g` + letra).
 - `lockScreen?: LockScreenDef` en `FeatureModule` (`{ lazy: () => import(...) }` con `Component(props: LockScreenProps)`). Solo la feature `auth` debería registrarla; el shell (`LockGate`) la muestra a pantalla completa cuando `auth.mustLock`, oculta la app sin desmontarla y engancha el auto-bloqueo. Sin `lockScreen` registrada no se bloquea nada.
 - `InspectorPanel` (`app/registry/inspector`): portal al inspector fijo desde 1280 px, hoja lateral o inferior en anchos menores. `useSheet()` (`app/registry/sheet`) da `close` y `setDirty` a las rutas `presentation: 'sheet'`.
 - `findRegistryProblems` avisa en desarrollo de ids o atajos repetidos.
@@ -1970,8 +1974,10 @@ Un `:wsId` que no existe muestra «Este espacio no existe» (lo resuelve `AppShe
 
 Navegación (derivada del registro, sin listas fijas en el shell):
 
-- **Móvil:** barra inferior con 2 destinos `primary` (Inicio, Movimientos) + «Más» + la pastilla Anotar (DESIGN §8.2). El resto de `primary` (Cuentas, Resumen), las entradas `more` y las secciones de ajustes van a `/e/:wsId/mas`, sin repetir destinos ni subpáginas de ajustes.
-- **Escritorio:** barra lateral con Inicio, Movimientos, Cuentas, Resumen; luego Informes, Captura, Historial, Lotes; luego Campos y listas, Importar, Respaldo, Plantillas, Contraseña y bloqueo; al pie «Ajustes del espacio» y «Ajustes» (instalación).
+- **Destinos:** siete y fijos (`registry/destinations.ts`): Inicio, Movimientos, Por venir, Análisis, Cuentas, Control y Ajustes. Las features registran pantallas dentro de ellos con `NavEntry.destination`; un destino sin pantallas no aparece. Reglas y ejemplo en DESIGN.md §5.
+- **Móvil:** barra inferior de hasta cinco sitios (`splitBottomBar`): caben todos o van los cuatro primeros y «Más» (`/e/:wsId/mas`), que lista los demás con sus pantallas y las secciones de Ajustes. «Anotar» flota aparte, menos en Ajustes, en «Más» y en las rutas con `fab: false`.
+- **Desde 600 px:** riel con espacio, Anotar, los destinos y Buscar; desde 1024 px se abre y se cierra (`uiStore.railOpen`). Las páginas de la raíz que son de Ajustes (respaldo, plantillas, seguridad) conservan la navegación del último espacio (`RootShell`).
+- **Pestañas:** un destino con dos pantallas o más las enseña como título (`SectionTabs`); en un detalle no salen (`shell/navigation.ts`).
 - **Paleta (Ctrl+K):** las `quickActions`, todas las entradas de navegación más las secciones de ajustes que no tengan ya entrada propia, hasta 5 espacios sin buscar, y las acciones de la app.
 - **Atajos `g` + letra:** `i` Inicio, `m` Movimientos, `c` Cuentas, `r` Resumen, `n` Informes, `h` Historial. Anotar: `e`/`s`/`t` y `r` (Ráfaga, sin `g` delante). `realRegistry.test.ts` comprueba que `findRegistryProblems` no avisa con el registro real.
 
@@ -1993,7 +1999,7 @@ El panel (`features/home`, `?p=month|quarter|year|12m[:offset]`) dibuja sus dos 
 - **Cubos** (`buildBuckets`): suman todos los días del cubo, también los posteriores a hoy. Un movimiento con fecha futura cuenta en la barra de su cubo (dibujada «programada»: lavado y contorno discontinuo), así la suma de las barras es siempre `period.totals` y el clic en una barra abre en Movimientos exactamente lo que suma. El cierre de cada cubo (`closeMinor`) es el saldo hasta hoy; `endMinor` cuenta lo programado.
 - **Saldo** (`BalanceChart`): la apertura en el borde izquierdo y el cierre de cada cubo al centro de su cubo, bajo su rótulo (`centeredX`; el cursor elige la posición más cercana con `nearestOf`). La línea sólida acaba en hoy; si hay programados, sigue un tramo de puntos (`PeriodChart.projection`) hasta el último. El área se cierra en el cero, no en el fondo. La comparación punteada con el periodo anterior se alinea por posición y solo se dibuja si cubre al menos un tercio de las posiciones (si no, sin línea ni leyenda).
 - **Ejes:** rótulos centrados en su cubo que no salen del lienzo (`AxisLabels`, el primero y el último se apoyan en el borde); los de días futuros no se atenúan (contraste ≥4.5:1), lo futuro lo marca el eje punteado. La columna de la escala Y tiene un ancho mínimo, la cabecera del flujo va siempre en dos renglones, «Volver a hoy» reserva su sitio y la comparación de los KPI reserva dos renglones: al cambiar de modo o de periodo nada salta.
-- **Movimiento:** trazo y barras se animan solo en la primera entrada (`useSettled` pone `.is-settled`); al cambiar de periodo las series cambian sin volver a animarse (DESIGN §14). Con movimiento reducido, nada.
+- **Movimiento:** trazo y barras se animan solo en la primera entrada (`useSettled` pone `.is-settled`); al cambiar de periodo las series cambian sin volver a animarse (DESIGN.md §6). Con movimiento reducido, nada.
 - **Nombres de periodo:** los rangos de meses enteros se acortan en títulos, pizarra y KPI (`chartPeriodLabel`: «dic 2025 – nov 2026»).
 - **Móvil:** la mini-línea del saldo va de la apertura del mes a hoy (ignora los días posteriores de `daily`).
 
@@ -2123,7 +2129,7 @@ Reglas de propiedad: **una carpeta = un dueño por oleada**. Fuera de su carpeta
 | **1A Andamiaje** | Sonnet medium | raíz (`package.json`, configs, `index.html`, `public/`, `scripts/`), `src/main.tsx`, `src/app/**`, `src/i18n/index.ts`, `src/i18n/format.ts`, `src/i18n/es/{index,common}.ts`, `src/test/{setup,architecture.test}.ts` | Vite 8 + React 19 + TS 7 estricto + Vitest + PWA (prompt) + hash router desde el registro (con una feature de prueba), shell vacío con barra inferior/lateral y FAB que leen el registro, `CuadraProvider`/`useCuadraQuery` | `app/registry/types.ts` y `app/data/*` con las firmas de 5.1–5.2 |
 | **1B Contratos del núcleo** | Opus high | `src/core/{index,ports,types,errors,result,money,dates,ids,text,events,uow,recipes}.ts`, `src/core/sql/**`, `src/core/services/*.ts` (stubs), `src/i18n/es/errors.ts`, `src/test/harness.ts` | Tipos y firmas exactas de la sección 3; `Money`, `dates`, `ids`, `compileFilter` **implementados con sus pruebas** (1–15); cada servicio como stub que lanza `not_implemented`; `createCuadra` cableado | Todo `src/core/index.ts` compila; `createTestCuadra` funciona con el driver de 1C |
 | **1C Datos** | Opus medium | `src/data/**` | `001_init.sql` (sección 2.2), `migrate.ts` (pruebas 16–21), `nodeDriver`, `wasmDriver` + `db.worker.ts` + `tabLock` + `idbStore` + respaldo `:memory:`+IDB, `mutex`, `openDatabase()` | `SqlDriver` según 3.1 (copiado literal de este documento hasta que 1B lo publique) |
-| **1D Sistema de diseño** | Opus medium | `src/ui/**`, `src/features/_gallery/**` | `tokens.css` (DESIGN.md), primitivas, `ui/domain` (AmountKeypad, MoneyText, FieldInput, FilterChips, PeriodPicker), gráficas SVG; galería en `#/_ui` con claro/oscuro y 360 px | Props tipadas de cada componente; `ui/index.ts` |
+| **1D Sistema de diseño** | Opus medium | `src/ui/**`, `src/features/_gallery/**` | `tokens.css` (DESIGN.md), primitivas, `ui/domain` (AmountKeypad, AmountText, FieldInput, FilterChips, PeriodPicker), gráficas SVG; galería en `#/_ui` con claro/oscuro y 360 px | Props tipadas de cada componente; `ui/index.ts` |
 
 Orden interno: 1B publica `ports.ts` y `types.ts` en la primera hora; 1C y 1D se basan en este documento mientras tanto.
 

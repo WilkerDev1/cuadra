@@ -5,7 +5,7 @@ export default {
   'settings.back': 'Ajustes',
   'settings.index.label': 'Secciones de ajustes',
   'settings.sec.space': 'Espacio',
-  'settings.sec.accounts': 'Cuentas',
+  'settings.sec.accounts': 'Orden de las cuentas',
   'settings.sec.fields': 'Campos y listas',
   'settings.sec.views': 'Vistas guardadas',
 

@@ -8,7 +8,7 @@ import { cx, htmlAttrs } from '../lib';
 export interface ChipProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'value'> {
   /** `choice` pastilla seleccionable; `filter` con valor y ×; `info` estático. */
   variant?: 'choice' | 'filter' | 'info';
-  /** Solo `choice`: seleccionado (fondo tinta, texto papel; nunca lima). */
+  /** Solo `choice`: seleccionado (pastilla verde; nunca lima). */
   selected?: boolean;
   icon?: LucideIcon;
   /** Solo `filter`: valor del filtro tras la etiqueta («Periodo: Este mes»). */
@@ -19,7 +19,7 @@ export interface ChipProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>,
   tint?: string;
 }
 
-/** Chip de 36px con objetivo táctil de 48px. */
+/** Filtros y opciones cortas que se combinan. Para elegir una sola entre 2 a 5, `ButtonGroup`. */
 export const Chip = forwardRef<HTMLButtonElement, ChipProps>(function Chip(
   { variant = 'choice', selected = false, icon: Icon, value, onRemove, tint, className, children, type = 'button', ...rest },
   ref,
@@ -57,21 +57,21 @@ export const Chip = forwardRef<HTMLButtonElement, ChipProps>(function Chip(
   );
 });
 
-// ── Segmented ───────────────────────────────────────────────────────────────────────────
+// ── Grupo de botones conectado ──────────────────────────────────────────────────────────
 
-export interface SegmentedOption<V extends string> {
+export interface GroupOption<V extends string> {
   value: V;
   label: ReactNode;
   icon?: LucideIcon;
-  /** Color del subrayado del activo (p. ej. `var(--out)` para salida). */
+  /** Color de la opción activa (p. ej. `var(--c-out)` para salida). */
   tone?: string;
   disabled?: boolean;
 }
 
-export interface SegmentedProps<V extends string> {
+export interface ButtonGroupProps<V extends string> {
   /** Nombre accesible del grupo. */
   label: string;
-  options: readonly SegmentedOption<V>[];
+  options: readonly GroupOption<V>[];
   value: V;
   onChange: (value: V) => void;
   /** Ocupa todo el ancho, segmentos iguales. */
@@ -79,8 +79,8 @@ export interface SegmentedProps<V extends string> {
   className?: string;
 }
 
-/** Control segmentado de 2 a 4 opciones; `role="radiogroup"` con flechas. */
-export function Segmented<V extends string>({ label, options, value, onChange, fullWidth, className }: SegmentedProps<V>) {
+/** Elegir una entre 2 a 5: la elegida se redondea y se rellena. `role="radiogroup"` con flechas. */
+export function ButtonGroup<V extends string>({ label, options, value, onChange, fullWidth, className }: ButtonGroupProps<V>) {
   const refs = useRef<Array<HTMLButtonElement | null>>([]);
   const onKey = (e: KeyboardEvent, index: number) => {
     const dir = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0;
@@ -97,7 +97,7 @@ export function Segmented<V extends string>({ label, options, value, onChange, f
     }
   };
   return (
-    <div role="radiogroup" aria-label={label} className={cx('ui-seg', fullWidth === true && 'ui-seg--full', className)}>
+    <div role="radiogroup" aria-label={label} className={cx('ui-group', fullWidth === true && 'ui-group--full', className)}>
       {options.map((opt, i) => {
         const active = opt.value === value;
         const Icon = opt.icon;
@@ -112,7 +112,7 @@ export function Segmented<V extends string>({ label, options, value, onChange, f
             aria-checked={active}
             tabIndex={active ? 0 : -1}
             disabled={opt.disabled}
-            className="ui-seg__opt"
+            className="ui-group__opt"
             style={opt.tone === undefined ? undefined : ({ '--seg-tone': opt.tone } as CSSProperties)}
             onClick={() => onChange(opt.value)}
             onKeyDown={(e) => onKey(e, i)}
@@ -126,6 +126,9 @@ export function Segmented<V extends string>({ label, options, value, onChange, f
   );
 }
 
+/** @deprecated Usa `ButtonGroup`. */
+export const Segmented = ButtonGroup;
+
 // ── Switch ──────────────────────────────────────────────────────────────────────────────
 
 export interface SwitchProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'type' | 'onChange'> {
@@ -137,7 +140,7 @@ export interface SwitchProps extends Omit<InputHTMLAttributes<HTMLInputElement>,
   layout?: 'inline' | 'row';
 }
 
-/** Interruptor sí/no: `<input type="checkbox" switch>` con `role="switch"` para los navegadores sin él. */
+/** Algo que se enciende y se apaga y vale al instante. Si espera a «Guardar», `Checkbox`. Es un `<input type="checkbox" switch>` con `role="switch"` para los navegadores sin él. */
 export const Switch = forwardRef<HTMLInputElement, SwitchProps>(function Switch(
   { label, description, onChange, layout = 'row', className, id, ...rest },
   ref,
@@ -171,3 +174,56 @@ export const Switch = forwardRef<HTMLInputElement, SwitchProps>(function Switch(
     </div>
   );
 });
+
+// ── Casilla y opción única ──────────────────────────────────────────────────────────────
+
+export interface CheckboxProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'type' | 'onChange'> {
+  label: ReactNode;
+  description?: ReactNode;
+  /** Marcada a medias (cabecera de una lista con algunas filas marcadas). */
+  indeterminate?: boolean;
+  /** Solo la casilla: la etiqueta queda para lectores de pantalla (filas de tabla). */
+  hideLabel?: boolean;
+  onChange?: (checked: boolean) => void;
+}
+
+/** Marcar varias cosas, o aceptar algo que se envía con el formulario. */
+export const Checkbox = forwardRef<HTMLInputElement, CheckboxProps>(function Checkbox(
+  { label, description, indeterminate = false, hideLabel, onChange, className, ...rest },
+  ref,
+) {
+  const set = (el: HTMLInputElement | null) => {
+    if (el !== null) el.indeterminate = indeterminate;
+    if (typeof ref === 'function') ref(el);
+    else if (ref !== null) ref.current = el;
+  };
+  const input = <input ref={set} type="checkbox" className="ui-check" onChange={(e) => onChange?.(e.currentTarget.checked)} {...rest} />;
+  return <ChoiceLabel {...{ label, description, hideLabel, className }}>{input}</ChoiceLabel>;
+});
+
+export interface RadioProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'type' | 'onChange'> {
+  label: ReactNode;
+  description?: ReactNode;
+  onSelect?: () => void;
+}
+
+/** Una entre varias que necesitan explicación o no caben en un `ButtonGroup`. Van juntas en un `fieldset`. */
+export const Radio = forwardRef<HTMLInputElement, RadioProps>(function Radio({ label, description, onSelect, className, ...rest }, ref) {
+  return (
+    <ChoiceLabel {...{ label, description, className }}>
+      <input ref={ref} type="radio" className="ui-check" onChange={() => onSelect?.()} {...rest} />
+    </ChoiceLabel>
+  );
+});
+
+function ChoiceLabel({ label, description, hideLabel, className, children }: { label: ReactNode; description?: ReactNode; hideLabel?: boolean | undefined; className?: string | undefined; children: ReactNode }) {
+  return (
+    <label className={cx('ui-choice', className)}>
+      {children}
+      <span className={hideLabel === true ? 'visually-hidden' : 'ui-choice__text'}>
+        <span>{label}</span>
+        {description === undefined ? null : <span className="ui-choice__desc">{description}</span>}
+      </span>
+    </label>
+  );
+}

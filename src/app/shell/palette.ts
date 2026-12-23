@@ -1,11 +1,11 @@
-// Paleta de comandos (Ctrl/⌘+K, DESIGN §8.3). Lógica pura: construye las entradas a partir del registro y de los
+// Paleta de comandos (Ctrl/⌘+K, DESIGN §5). Lógica pura: construye las entradas a partir del registro y de los
 // espacios, y las filtra sin tildes ni mayúsculas. El componente solo pinta y ejecuta `run`.
 import type { LucideIcon } from 'lucide-react';
 import type { Currency, Id, Minor, WorkspaceSummary } from '../../core';
 import { normalizeSearch } from '../../core/text';
-import type { NavEntry, QuickAction, SettingsSectionDef } from '../registry/types';
+import type { NavEntry, QuickAction, Scope, SettingsSectionDef } from '../registry/types';
 import type { ThemeChoice } from '../state/uiStore';
-import { resolveTo } from './workspaceLink';
+import { resolveTo } from '../registry/links';
 
 export type PaletteSection = 'actions' | 'go' | 'workspaces' | 'app';
 
@@ -26,6 +26,8 @@ export interface PaletteItem {
   /** Palabras extra que también encuentran la entrada (ya traducidas o fijas). */
   keywords?: string[];
   icon?: LucideIcon;
+  /** Un espacio lleva su distintivo en lugar de icono. */
+  space?: Pick<WorkspaceSummary, 'id' | 'name' | 'color'>;
   tone?: QuickAction['tone'];
   run: PaletteRun;
 }
@@ -36,7 +38,7 @@ export interface PaletteSources {
   t: (key: string, params?: Record<string, string | number>) => string;
   wsId: Id | undefined;
   quickActions: readonly QuickAction[];
-  /** Navegación del espacio actual (sin repetir) y de la raíz. */
+  /** Las secciones de los destinos del espacio actual. */
   nav: readonly NavEntry[];
   /** Secciones de ajustes: las que no tengan ya una entrada de navegación con el mismo destino también salen. */
   sections?: readonly SettingsSectionDef[];
@@ -55,9 +57,9 @@ export function buildPaletteItems(src: PaletteSources): PaletteItem[] {
       items.push({
         id: `quick:${action.id}`,
         section: 'actions',
-        label: t('common.palette.record', { name: t(action.labelKey) }),
+        label: t(action.labelKey),
         ...(action.shortcut === undefined ? {} : { hint: action.shortcut.toUpperCase() }),
-        keywords: [t('common.fab.label'), t(action.labelKey)],
+        keywords: [t('common.fab.label')],
         icon: action.icon,
         tone: action.tone,
         run: { type: 'navigate', to: resolveTo('workspace', action.to, wsId) },
@@ -66,22 +68,21 @@ export function buildPaletteItems(src: PaletteSources): PaletteItem[] {
   }
 
   const seen = new Set<string>();
-  const destinations: NavEntry[] = [...src.nav];
-  for (const s of src.sections ?? []) {
-    destinations.push({ id: `settings:${s.id}`, scope: s.scope, to: s.to, labelKey: s.labelKey, icon: s.icon, placement: 'settings', order: s.order });
-  }
-  for (const entry of destinations) {
+  const entries: Array<Pick<NavEntry, 'id' | 'to' | 'labelKey' | 'icon' | 'goKey'> & { scope: Scope; setting: boolean }> = [
+    ...src.nav.map((n) => ({ ...n, scope: 'workspace' as const, setting: false })),
+    ...(src.sections ?? []).map((s) => ({ ...s, setting: true })),
+  ];
+  for (const entry of entries) {
     if (entry.scope === 'workspace' && wsId === undefined) continue;
     const dest = `${entry.scope}:${entry.to}`;
     if (seen.has(dest)) continue;
     seen.add(dest);
-    const fromSection = entry.id.startsWith('settings:');
     items.push({
-      id: `go:${entry.scope}:${entry.id}`,
+      id: entry.setting ? `go:settings:${entry.scope}:${entry.id}` : `go:${entry.id}`,
       section: 'go',
-      label: t(fromSection ? 'common.palette.goToSetting' : 'common.palette.goTo', { name: t(entry.labelKey) }),
+      label: entry.setting ? t('common.palette.goToSetting', { name: t(entry.labelKey) }) : t(entry.labelKey),
       ...(entry.goKey === undefined ? {} : { hint: `G ${entry.goKey.toUpperCase()}` }),
-      keywords: [t(entry.labelKey)],
+      keywords: [t(entry.labelKey), t('common.palette.section.go')],
       icon: entry.icon,
       run: { type: 'navigate', to: resolveTo(entry.scope, entry.to, wsId) },
     });
@@ -93,6 +94,7 @@ export function buildPaletteItems(src: PaletteSources): PaletteItem[] {
       id: `ws:${ws.id}`,
       section: 'workspaces',
       label: ws.name,
+      space: { id: ws.id, name: ws.name, color: ws.color },
       hint: src.formatMoney(ws.balanceMinor, ws.currency),
       keywords: [ws.ownerName, t('common.palette.space')],
       run: { type: 'navigate', to: `/e/${ws.id}` },

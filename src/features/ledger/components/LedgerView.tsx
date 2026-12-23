@@ -1,10 +1,11 @@
 // Lista de libro virtualizada (ventana completa: la página es quien hace scroll). Móvil: filas por día con
 // cabecera pegada y acciones al deslizar. Escritorio: tabla densa con columnas de campos y subtotales por día.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { Link } from 'react-router';
 import { defaultRangeExtractor, useWindowVirtualizer, type Range } from '@tanstack/react-virtual';
 import { systemClock, type Field, type TransactionRow, type TxFilter } from '../../../core';
 import { useInfiniteTransactions, useTotals, useWorkspaceId } from '../../../app/data/hooks';
+import { useGo } from '../../../app/registry/navigation';
 import { atLeast, useBreakpoint } from '../../../app/state/breakpoint';
 import { errorMessage } from '../../../app/data/errorMessage';
 import { useT } from '../../../i18n';
@@ -34,7 +35,7 @@ export interface LedgerViewProps {
 export function LedgerView({ filter, filtered, onClearFilters, onAllDates, totals = true, emptyMessage }: LedgerViewProps) {
   const t = useT();
   const ws = useWorkspaceId();
-  const navigate = useNavigate();
+  const go = useGo();
   const currency = useCurrency();
   const { accounts, fields } = useLookups();
   const wide = atLeast(useBreakpoint(), 'expanded');
@@ -59,7 +60,7 @@ export function LedgerView({ filter, filtered, onClearFilters, onAllDates, total
       </Banner>
     );
 
-  const open = (row: TransactionRow) => void navigate(`/e/${ws}/movimientos/${row.id}`);
+  const open = (row: TransactionRow) => go(`/e/${ws}/movimientos/${row.id}`);
   const list =
     items.length === 0 ? (
       <EmptyLedger
@@ -106,7 +107,7 @@ function EmptyLedger({
 }) {
   const t = useT();
   const ws = useWorkspaceId();
-  const navigate = useNavigate();
+  const go = useGo();
   const everywhere = useTotals({ ...filter, period: { preset: 'all' } });
   const elsewhere = onAllDates !== undefined && isDateLimited(filter) ? everywhere : null;
 
@@ -132,7 +133,7 @@ function EmptyLedger({
     <EmptyState
       message={message}
       action={
-        <Button variant="secondary" onClick={() => void navigate(`/e/${ws}/nuevo`)}>
+        <Button variant="secondary" onClick={() => go(`/e/${ws}/nuevo`)}>
           {t('ledger.empty.firstAction')}
         </Button>
       }

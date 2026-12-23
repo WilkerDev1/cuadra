@@ -38,24 +38,7 @@
 }
 
 /* Marca pequeña sobre el título: el sello como punto final (DESIGN §1, §10.1) */
-.wsp-brand {
-  display: flex;
-  align-items: baseline;
-  margin: 0 0 calc(-1 * var(--s-2));
-  font-size: var(--t-h3);
-  font-weight: var(--w-display);
-  font-stretch: 125%;
-  letter-spacing: -0.02em;
-  line-height: 1;
-  color: var(--ink);
-}
-.wsp-brand__seal {
-  inline-size: 0.32em;
-  block-size: 0.32em;
-  margin-inline-start: 0.08em;
-  background: var(--lime);
-  border: calc(var(--bw) * 1.5) solid var(--ink);
-}
+.wsp-brand { margin: 0 0 calc(-1 * var(--s-2)); font-size: var(--t-h3); }
 
 /* ---------- Lista de lomos ---------- */
 .wsp-list {

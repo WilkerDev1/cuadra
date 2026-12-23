@@ -1,4 +1,4 @@
-// Clases de ancho del shell (DESIGN §8.1). El CSS usa container queries sobre `page` (el cuerpo); aquí está su espejo
+// Clases de ancho del shell (DESIGN §2.5). El CSS usa container queries sobre `page` (el cuerpo); aquí está su espejo
 // en JS para lo que cambia la ESTRUCTURA (hoja o inspector, menú o hoja): mide el mismo contenedor, no el viewport.
 import { useSyncExternalStore } from 'react';
 

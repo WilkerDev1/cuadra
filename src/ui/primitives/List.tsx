@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Ellipsis, type LucideIcon } from 'lucide-react';
+import { ChevronRight, Ellipsis, type LucideIcon } from 'lucide-react';
 import { useT } from '../../i18n';
 import { cx } from '../lib';
+import { morphFrom } from '../motion';
 
 export interface RowAction {
   id: string;
@@ -12,34 +13,43 @@ export interface RowAction {
   onSelect: () => void;
 }
 
-export interface ListRowProps {
-  /** Concepto, en una línea con elipsis (el monto nunca se trunca). */
+export interface ListItemProps {
+  /** Una línea con elipsis (el monto nunca se trunca). */
   title: ReactNode;
-  /** Meta en --ink-3: «Materiales · Caja · n.º 0142». */
+  /** Segunda línea, datos separados por «·». */
   meta?: ReactNode;
-  /** Columna derecha: normalmente un AmountText row. */
+  /** A la derecha: `AmountText`, un valor, un contador. */
   trailing?: ReactNode;
-  /** Bajo el monto: saldo corrido en --ink-3. */
+  /** Bajo lo anterior: saldo corrido, fecha. */
   trailingMeta?: ReactNode;
-  /** Icono a la izquierda (tipo de cuenta, tipo de campo). */
   icon?: LucideIcon;
-  /** Concepto tachado y mini-etiqueta «Anulado». */
+  /** En lugar del icono: logotipo, casilla, distintivo del tipo. */
+  lead?: ReactNode;
+  /** Control propio a la derecha (`Switch`, `Menu`, `IconButton`), fuera de la zona que abre la fila. */
+  control?: ReactNode;
+  /** Flecha: abrir lleva a otra pantalla (listas de ajustes, no movimientos). */
+  chevron?: boolean;
+  /** Tachado y con la palabra «Anulado». Si pasa a anulado delante de ti, el tachado se traza. */
   voided?: boolean;
-  /** Inactivo (campo desactivado, cuenta archivada): en --ink-3. */
+  /** Inactivo o archivado. */
   muted?: boolean;
-  /** Fila seleccionada (borde izquierdo 2px tinta). */
+  /** Abierto en el panel o marcado. */
   selected?: boolean;
-  /** Tocar la fila abre el detalle. */
+  /** Tocar la fila. */
   onOpen?: () => void;
-  /** Acciones al deslizar a la izquierda; también accesibles con el botón ⋯. */
+  /** La fila es un enlace (`#/e/…`): se puede abrir en otra pestaña. Con `onOpen`, el clic normal lo atiende `onOpen`. */
+  href?: string;
+  /** Al deslizar a la izquierda y también con el botón ⋯. */
   actions?: readonly RowAction[];
   /** Nombre corto para «Más acciones de …» (por defecto el título si es texto). */
   name?: string;
+  /** Sitio en el grupo cuando la lista está virtualizada y el CSS no puede saberlo. */
+  place?: 'first' | 'middle' | 'last' | 'only';
   className?: string;
 }
 
-/** Fila de libro de alto `--fila` con acciones al deslizar (scroll-snap) y alternativa ⋯ visible. */
-export function ListRow({ title, meta, trailing, trailingMeta, icon: Icon, voided, muted, selected, onOpen, actions, name, className }: ListRowProps) {
+/** Fila de lista: datos a la izquierda, cifra a la derecha. Vive dentro de `List`. */
+export function ListItem({ title, meta, trailing, trailingMeta, icon: Icon, lead, control, chevron, voided, muted, selected, onOpen, href, actions, name, place, className }: ListItemProps) {
   const t = useT();
   const scroller = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLDivElement>(null);
@@ -47,6 +57,9 @@ export function ListRow({ title, meta, trailing, trailingMeta, icon: Icon, voide
   const [revealed, setRevealed] = useState(false);
   const hasActions = actions !== undefined && actions.length > 0;
   const label = name ?? (typeof title === 'string' ? title : '');
+
+  const wasVoided = useRef(voided);
+  const justVoided = voided === true && wasVoided.current !== true;
 
   useEffect(() => {
     const el = scroller.current;
@@ -77,10 +90,11 @@ export function ListRow({ title, meta, trailing, trailingMeta, icon: Icon, voide
 
   const content = (
     <>
+      {lead === undefined ? null : <span className="ui-row__lead">{lead}</span>}
       {Icon === undefined ? null : <Icon aria-hidden="true" className="ui-row__icon" />}
       <span className="ui-row__text">
         <span className="ui-row__title truncate">
-          {title}
+          {voided === true ? <span className={cx('ui-strike', justVoided && 'ui-strike--draw')}>{title}</span> : title}
           {voided === true ? <span className="ui-row__void">{t('ui.kind.voided')}</span> : null}
         </span>
         {meta === undefined ? null : <span className="ui-row__meta truncate">{meta}</span>}
@@ -91,6 +105,7 @@ export function ListRow({ title, meta, trailing, trailingMeta, icon: Icon, voide
           {trailingMeta === undefined ? null : <span className="ui-row__trail-meta num">{trailingMeta}</span>}
         </span>
       )}
+      {chevron === true ? <ChevronRight aria-hidden="true" className="ui-row__go" /> : null}
     </>
   );
 
@@ -101,6 +116,7 @@ export function ListRow({ title, meta, trailing, trailingMeta, icon: Icon, voide
       data-voided={voided === true || undefined}
       data-muted={muted === true || undefined}
       data-selected={selected === true || undefined}
+      data-place={place}
       onKeyDown={(e) => {
         if (e.key !== 'Escape' || !revealed) return;
         e.stopPropagation();
@@ -118,13 +134,35 @@ export function ListRow({ title, meta, trailing, trailingMeta, icon: Icon, voide
           }
         }}
       >
-        {onOpen === undefined ? (
+        {href !== undefined ? (
+          <a
+            className="ui-row__main"
+            href={href}
+            aria-current={selected === true ? 'page' : undefined}
+            onClick={(e) => {
+              if (onOpen === undefined || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+              e.preventDefault();
+              if (chevron !== true) morphFrom(scroller.current);
+              onOpen();
+            }}
+          >
+            {content}
+          </a>
+        ) : onOpen === undefined ? (
           <div className="ui-row__main">{content}</div>
         ) : (
-          <button type="button" className="ui-row__main" onClick={onOpen}>
+          <button
+            type="button"
+            className="ui-row__main"
+            onClick={() => {
+              if (chevron !== true) morphFrom(scroller.current);
+              onOpen();
+            }}
+          >
             {content}
           </button>
         )}
+        {control === undefined ? null : <div className="ui-row__control">{control}</div>}
         {hasActions ? (
           <button
             ref={moreBtn}
@@ -166,39 +204,50 @@ export function ListRow({ title, meta, trailing, trailingMeta, icon: Icon, voide
   );
 }
 
-export interface LedgerListProps {
+/** @deprecated Usa `ListItem`. */
+export const ListRow = ListItem;
+
+export interface ListProps {
   children: ReactNode;
   /** Nombre accesible de la lista. */
   label?: string;
   className?: string;
 }
 
-/** Contenedor con renglones de fondo atados a `--fila`. */
-export function LedgerList({ children, label, className }: LedgerListProps) {
+/** Lista segmentada: cada hijo es una pieza separada 2 px, con las esquinas de fuera redondas. */
+export function List({ children, label, className }: ListProps) {
   return (
-    <div role="list" aria-label={label} className={cx('ui-ledger', 'ruled', className)}>
+    <div role="list" aria-label={label} className={cx('ui-list', className)}>
       {children}
     </div>
   );
 }
 
-export interface LedgerDayProps {
+/** @deprecated Usa `List`. */
+export const LedgerList = List;
+
+export interface ListGroupProps {
   /** «Martes 24 nov». */
   label: ReactNode;
-  /** «neto +RD$3,200.00» (normalmente un AmountText row). */
+  /** A la derecha: el neto del día. */
   total?: ReactNode;
   children: ReactNode;
 }
 
-/** Grupo de día con cabecera sticky de alto `--fila`. */
-export function LedgerDay({ label, total, children }: LedgerDayProps) {
+/** Grupo con cabecera pegajosa (un día, un tipo). Dentro lleva sus filas; no necesita `List`. */
+export function ListGroup({ label, total, children }: ListGroupProps) {
   return (
-    <div role="listitem" className="ui-ledger__day">
-      <div className="ui-ledger__head">
-        <span className="ui-ledger__date">{label}</span>
-        {total === undefined ? null : <span className="ui-ledger__total">{total}</span>}
+    <div role="listitem" className="ui-listgroup">
+      <div className="ui-listgroup__head">
+        <span>{label}</span>
+        {total === undefined ? null : <span className="ui-listgroup__total">{total}</span>}
       </div>
-      <div role="list">{children}</div>
+      <div role="list" className="ui-list">
+        {children}
+      </div>
     </div>
   );
 }
+
+/** @deprecated Usa `ListGroup`. */
+export const LedgerDay = ListGroup;

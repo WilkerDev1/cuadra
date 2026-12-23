@@ -18,7 +18,7 @@ export const feature: FeatureModule = {
     { path: 'lotes/:batchId', scope: 'workspace', titleKey: 'ledger.batch.title', lazy: () => import('./routes/BatchDetail') },
   ],
   nav: [
-    { id: 'movements', scope: 'workspace', to: 'movimientos', labelKey: 'ledger.nav', icon: Rows3, placement: 'primary', group: 'book', order: 20, goKey: 'm' },
-    { id: 'batches', scope: 'workspace', to: 'lotes', labelKey: 'ledger.batches.title', icon: Layers, placement: 'more', group: 'book', order: 45 },
+    { id: 'movements', destination: 'movements', to: 'movimientos', labelKey: 'ledger.nav', icon: Rows3, order: 10, goKey: 'm' },
+    { id: 'batches', destination: 'movements', to: 'lotes', labelKey: 'ledger.batches.title', icon: Layers, order: 30 },
   ],
 };

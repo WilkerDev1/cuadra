@@ -164,7 +164,6 @@ export default {
   'ledger.value.unknownAccount': '(cuenta desconocida)',
 
   'ledger.batches.title': 'Lotes',
-  'ledger.batches.link': 'Lotes',
   'ledger.batches.back': '← Lotes',
   'ledger.batches.empty': 'Los lotes que guardes aparecerán aquí y podrás anularlos enteros.',
   'ledger.batches.noneUnbalanced': 'Todos los lotes con total de control cuadran.',

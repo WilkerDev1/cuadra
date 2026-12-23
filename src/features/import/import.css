@@ -483,6 +483,6 @@
   scrollbar-width: none;
   padding-block: var(--s-1);
 }
-.imp-filter .ui-seg {
+.imp-filter .ui-group {
   inline-size: max-content;
 }

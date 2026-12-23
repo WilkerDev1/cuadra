@@ -111,8 +111,8 @@ export default defineConfig({
         // app vivía en la raíz del sitio se reconocen como la misma app y pasan solas a abrir `/app/`.
         id: './',
         categories: ['finance', 'business', 'productivity'],
-        theme_color: '#f4f7ef',
-        background_color: '#f4f7ef',
+        theme_color: '#eff4ec',
+        background_color: '#eff4ec',
         icons: [
           { src: 'pwa-64x64.png', sizes: '64x64', type: 'image/png' },
           { src: 'pwa-192x192.png', sizes: '192x192', type: 'image/png' },
@@ -143,8 +143,8 @@ export default defineConfig({
         globPatterns: ['**/*.{js,css,html,svg,png,ico,woff2,wasm,json}'],
         // sqlite-wasm emite su worker1 y el proxy del VFS "opfs"; Cuadra usa su propio worker con
         // opfs-sahpool, así que no hacen falta sin conexión.
-        // La fuente vietnamita nunca se descarga para texto en español (unicode-range).
-        globIgnores: ['**/sqlite3-worker1-*.js', '**/sqlite3-opfs-async-proxy-*.js', '**/*vietnamese*'],
+        // Los juegos vietnamita y aborigen de la fuente nunca se descargan para texto en español (unicode-range).
+        globIgnores: ['**/sqlite3-worker1-*.js', '**/sqlite3-opfs-async-proxy-*.js', '**/*vietnamese*', '**/*canadian-aboriginal*'],
         maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
         navigateFallback: 'index.html',
         cleanupOutdatedCaches: true,

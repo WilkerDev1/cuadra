@@ -229,8 +229,8 @@ describe('reglas de dependencia (ARCHITECTURE.md 1.3)', () => {
     });
     it('ui no importa app, features ni servicios', () => {
       expect(checkInternal(n('ui/primitives/Button.tsx'), n('app/registry/types.ts'))).not.toBeNull();
-      expect(checkInternal(n('ui/domain/MoneyText.tsx'), n('core/index.ts'))).not.toBeNull();
-      expect(checkInternal(n('ui/domain/MoneyText.tsx'), n('core/money.ts'))).toBeNull();
+      expect(checkInternal(n('ui/domain/AmountText.tsx'), n('core/index.ts'))).not.toBeNull();
+      expect(checkInternal(n('ui/domain/AmountText.tsx'), n('core/money.ts'))).toBeNull();
     });
     it('las features no se importan entre sí ni tocan shell/data/servicios', () => {
       expect(checkInternal(n('features/ledger/hooks.ts'), n('features/capture/index.ts'))).not.toBeNull();

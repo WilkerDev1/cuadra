@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode 
 import { Ellipsis, Info, X, type LucideIcon } from 'lucide-react';
 import { useT } from '../../i18n';
 import { closeTopLayer, cx, htmlAttrs, lightDismissFallback } from '../lib';
+import { morphTo } from '../motion';
 import { Button } from './Button';
 
 /** Abre o cierra un `<dialog>` modal según `open`, con salida animada y clic fuera de respaldo. */
@@ -65,7 +66,7 @@ export interface SheetProps {
   headerAction?: ReactNode;
   /** Pie fijo (acciones). */
   footer?: ReactNode;
-  /** Fondo teñido (p. ej. `var(--out-wash)` en Nuevo movimiento). */
+  /** Tinte del tipo de movimiento (`var(--c-out-container)`): se mezcla con el fondo de la hoja. */
   tint?: string;
   /** Oculta el título visualmente (sigue siendo el nombre accesible). */
   hideTitle?: boolean;
@@ -90,6 +91,14 @@ export function Sheet({ open, onClose, title, variant = 'auto', height = 'tall',
       requestAnimationFrame(() => titleRef.current?.focus());
     }
   }, [open]);
+  // La fila tocada se convierte en esta hoja: entonces la hoja no hace además su propia entrada.
+  useEffect(() => {
+    const el = ref.current;
+    if (!open || !morphTo(el)) return;
+    el?.setAttribute('data-morph', '');
+    const timer = window.setTimeout(() => el?.removeAttribute('data-morph'), 700);
+    return () => window.clearTimeout(timer);
+  }, [open, ref]);
   return (
     <dialog
       ref={ref}
@@ -220,12 +229,12 @@ export interface InfoTipProps {
   children: ReactNode;
   /** Nombre accesible del botón (por defecto «Más información»). */
   label?: string;
-  /** `warn` usa --warn-ink en el icono (avisos suaves que no bloquean). */
+  /** `warn` tiñe el icono de aviso. */
   tone?: 'info' | 'warn';
   className?: string;
 }
 
-/** Icono Info de 16px que abre un popover anclado con la explicación. */
+/** Icono de 16 px que abre un popover anclado con la explicación. */
 export function InfoTip({ children, label, tone = 'info', className }: InfoTipProps) {
   const t = useT();
   const id = useId();

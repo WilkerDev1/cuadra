@@ -15,6 +15,7 @@ export interface RouteHandle {
   presentation: 'page' | 'sheet';
   titleKey?: string;
   sheetHeight?: 'half' | 'tall' | 'full';
+  fab?: false;
 }
 
 function toRoute(route: FeatureRoute): RouteObject {
@@ -22,6 +23,7 @@ function toRoute(route: FeatureRoute): RouteObject {
     presentation: route.presentation ?? 'page',
     ...(route.titleKey === undefined ? {} : { titleKey: route.titleKey }),
     ...(route.sheetHeight === undefined ? {} : { sheetHeight: route.sheetHeight }),
+    ...(route.fab === undefined ? {} : { fab: route.fab }),
   };
   const lazy = async () => ({ Component: (await route.lazy()).Component });
   if (route.path === '') return { index: true, lazy, handle };

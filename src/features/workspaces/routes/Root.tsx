@@ -6,7 +6,7 @@ import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
 import { useUiStore } from '../../../app/state/uiStore';
 import type { WorkspaceSummary } from '../../../core';
 import { useT } from '../../../i18n';
-import { Banner, Button, EmptyState, Input, Segmented, Skeleton, type MenuItem } from '../../../ui';
+import { Banner, Button, EmptyState, Input, Segmented, Skeleton, Wordmark, type MenuItem } from '../../../ui';
 import { ActiveRow, ArchivedRow } from '../components/WorkspaceRow';
 import { EditDialog } from '../components/EditDialog';
 import { PurgeDialog } from '../components/PurgeDialog';
@@ -93,8 +93,7 @@ function Picker({ list }: { list: readonly WorkspaceSummary[] }) {
   return (
     <div className="wsp">
       <p className="wsp-brand" aria-hidden="true">
-        {t('common.appName')}
-        <span className="wsp-brand__seal" />
+        <Wordmark />
       </p>
       <header className="wsp-head">
         <h1 className="wsp-head__title">{t('workspaces.title')}</h1>
