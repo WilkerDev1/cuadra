@@ -66,7 +66,7 @@ test('Anotar abre el formulario; su menú, las demás formas', async ({ page, co
   if (mobile) await anotar.dispatchEvent('contextmenu');
   else await page.keyboard.press('n');
   const menu = page.getByRole('menu');
-  await expect(menu.getByRole('menuitem')).toHaveCount(4);
+  await expect(menu.getByRole('menuitem')).toHaveCount(5); // entrada, salida, transferencia, escribir o pegar, varios seguidos
   await expect(menu.getByRole('menuitem').first()).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(menu).toBeHidden();

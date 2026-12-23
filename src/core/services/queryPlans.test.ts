@@ -102,6 +102,26 @@ describe('planes de consulta y viajes al motor', () => {
     for (const p of [...all.plans, ...one.plans]) expect(p.plan, p.sql).not.toMatch(FULL_SCAN);
   });
 
+  it('saber si una fila es parte de una compra dividida es una búsqueda por clave, sin viajes extra', async () => {
+    const t = await cuadra.transactions.create({ accountId: cash, kind: 'expense', amountMinor: 900, date: '2026-06-12', description: 'Mercado' });
+    await cuadra.transactions.split(t.value.id, { parts: [{ amountMinor: 500 }, { amountMinor: 400 }] });
+    const { trips: n, plans } = await watch(() => cuadra.queries.listTransactions(ws, { filter: {} }));
+    expect(planOf(plans, 'transaction_groups')).toMatch(/SEARCH rg USING PRIMARY KEY \(transaction_id=\?\)/);
+    expect(planOf(plans, 'transaction_groups')).not.toMatch(/SCAN r[gmt]\b/);
+    expect(n).toBeLessThanOrEqual(3);
+    for (const p of (await watch(() => cuadra.signals.list(ws))).plans) expect(p.plan, p.sql).not.toMatch(/SCAN r[gmt]\b/);
+  });
+
+  it('los adjuntos de un movimiento, y cuántos tiene cada fila de un listado, salen por índice y sin leer las fotos', async () => {
+    const list = await watch(() => cuadra.queries.listTransactions(ws, { filter: {}, limit: 50 }).then((r) => cuadra.attachments.list(r.items[0]!.id)));
+    const counts = await watch(() => cuadra.queries.listTransactions(ws, { filter: {}, limit: 50 }).then((r) => cuadra.attachments.counts(r.items.map((t) => t.id))));
+    for (const { plans } of [list, counts]) {
+      expect(planOf(plans, 'FROM attachments a')).toMatch(/SEARCH a USING (COVERING )?INDEX attachments_tx/);
+      expect(planOf(plans, 'FROM attachments a')).not.toMatch(/SCAN (a|k[togm]|t)\b/);
+      expect(plans.some((p) => p.sql.includes('attachment_blobs'))).toBe(false);
+    }
+  });
+
   it('anotar un movimiento no recorre el libro y cuesta pocos viajes', async () => {
     const { trips: n, plans } = await watch(() =>
       cuadra.transactions.create({ accountId: cash, kind: 'expense', amountMinor: 50, date: '2026-06-11', description: 'Pan' }),
@@ -140,5 +160,18 @@ describe('planes de consulta y viajes al motor', () => {
     }
     expect(counts[1]).toBe(counts[0]);
     expect(counts[0]).toBeLessThanOrEqual(20);
+  });
+
+  it('editar y anular miran los vínculos en un solo viaje y sin recorrer el libro', async () => {
+    const { id } = (await cuadra.transactions.create({ accountId: cash, kind: 'expense', amountMinor: 70, date: '2026-06-11', description: 'Leche' })).value;
+    const text = await watch(() => cuadra.transactions.update(id, { description: 'Leche fresca' }));
+    const amount = await watch(() => cuadra.transactions.update(id, { amountMinor: 80 }));
+    const voided = await watch(() => cuadra.transactions.void(id));
+    // Corregir el concepto no mueve nada enlazado: cuesta lo de antes de la guarda. Lo demás, un viaje más.
+    expect(text.trips).toBeLessThanOrEqual(22);
+    expect(amount.trips).toBeLessThanOrEqual(23 + 1);
+    expect(voided.trips).toBeLessThanOrEqual(20 + 1);
+    for (const p of [...amount.plans, ...voided.plans]) expect(p.plan, p.sql).not.toMatch(FULL_SCAN);
+    expect(planOf(voided.plans, 'schedule_occurrences')).not.toMatch(/SCAN (e|o|si|s|g|d)\b/);
   });
 });

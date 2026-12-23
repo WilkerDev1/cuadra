@@ -55,6 +55,8 @@ export interface Account {
   archivedAt: Timestamp | null;
   createdAt: Timestamp;
   updatedAt: Timestamp;
+  /** Guarda el dinero de un san: no es una cuenta de la persona, ni sale entre ellas ni suma en el total. */
+  heldFor?: 'san';
 }
 export interface AccountWithBalance extends Account {
   balanceMinor: Minor;
@@ -158,6 +160,10 @@ export type Warning =
   | { code: 'option_inactive'; fieldId: Id; optionId: Id }
   | { code: 'option_missing'; fieldId: Id; optionId: Id }
   | { code: 'debt_overpaid'; debtId: Id; balanceMinor: Minor } // se abonó más de lo que quedaba (saldo negativo)
+  | { code: 'debt_balance'; debtId: Id; name: string; balanceMinor: Minor } // cambió lo que falta de una deuda abierta
+  | { code: 'debt_reopened'; debtId: Id; name: string; balanceMinor: Minor } // se anuló un pago de una deuda ya pagada: vuelve a estar abierta
+  | { code: 'invoice_unpaid'; invoiceId: Id; number: number | null } // se anuló o rebajó un cobro: vuelve a faltarle dinero
+  | { code: 'schedule_date_kept'; scheduleId: Id; dueDate: IsoDate } // se anuló lo que registró un fijo: esa fecha no se vuelve a pedir sola
   | { code: 'account_has_schedules'; accountId: Id; count: number } // se archivó una cuenta que usan fijos en marcha
   | { code: 'reserved_over_balance'; accountId: Id; availableMinor: Minor }; // el saldo quedó por debajo de lo apartado
 
@@ -508,6 +514,8 @@ export type IntegrityProblem =
   | { code: 'journal_changed'; journalEntryId: Id } // un asiento de ajuste cambió por fuera, falta o sobra
   | { code: 'statement_changed'; statementId: Id } // una conciliación terminada ya no dice lo que se terminó, o falta
   | { code: 'filing_changed'; filingId: Id } // lo presentado ya no dice lo que se anotó, o falta
+  | { code: 'attachment_changed'; attachmentId: Id; transactionId: Id } // la foto no es la que se guardó, o su ficha no es la del historial
+  | { code: 'attachment_missing'; attachmentId: Id } // el historial la nombra y ya no está
   | { code: 'closing_drift'; closingId: Id; throughDate: IsoDate } // lo cerrado ya no suma lo que sumaba
   | { code: 'code_orphan'; verificationCode: string }; // un código emitido apunta a un punto de la cadena que ya no es ese
 
@@ -516,6 +524,8 @@ export interface IntegrityReport {
   checkedAt: Timestamp;
   actions: number;
   movements: number;
+  /** Fotos y PDF comprobados, también los quitados. */
+  attachments: number;
   /** Desde cuándo cubre la cadena (los datos previos se sellaron ese día). */
   since: Timestamp | null;
   head: { pos: number; hash: string } | null;

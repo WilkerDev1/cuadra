@@ -76,7 +76,12 @@ export type BackupTable =
   | 'filings'
   | 'questions'
   | 'question_items'
-  | 'ledger_notes';
+  | 'ledger_notes'
+  | 'subscriptions'
+  | 'card_terms'
+  | 'sans'
+  | 'san_members'
+  | 'san_payments';
 
 /**
  * Tablas respaldadas en orden de claves foráneas (se insertan así y se borran al revés). Las nuevas van AL
@@ -138,6 +143,12 @@ export const BACKUP_TABLES: readonly BackupTable[] = [
   'questions',
   'question_items',
   'ledger_notes',
+  // esquema 6
+  'subscriptions',
+  'card_terms',
+  'sans',
+  'san_members',
+  'san_payments',
 ];
 
 /** Esquema en que apareció cada tabla que no estaba en el 1. */
@@ -183,6 +194,11 @@ const TABLE_SINCE: Partial<Record<BackupTable, number>> = {
   questions: 5,
   question_items: 5,
   ledger_notes: 5,
+  subscriptions: 6,
+  card_terms: 6,
+  sans: 6,
+  san_members: 6,
+  san_payments: 6,
 };
 
 /** Tablas que tiene un respaldo de esa versión de esquema. */
@@ -430,6 +446,11 @@ const ORDER_BY: Record<BackupTable, string> = {
   questions: 'id',
   question_items: 'question_id, transaction_id',
   ledger_notes: 'ledger_account_id, period',
+  subscriptions: 'schedule_id',
+  card_terms: 'account_id',
+  sans: 'id',
+  san_members: 'san_id, number',
+  san_payments: 'san_id, round, number',
 };
 
 function scopeFilter(table: BackupTable, scope: BackupScope): { where: string; params: SqlValue[] } {
@@ -479,6 +500,13 @@ function scopeFilter(table: BackupTable, scope: BackupScope): { where: string; p
       return { where: 'WHERE voucher_id IN (SELECT id FROM vouchers WHERE workspace_id = ?)', params: [ws] };
     case 'question_items':
       return { where: 'WHERE question_id IN (SELECT id FROM questions WHERE workspace_id = ?)', params: [ws] };
+    case 'subscriptions':
+      return { where: 'WHERE schedule_id IN (SELECT id FROM schedules WHERE workspace_id = ?)', params: [ws] };
+    case 'card_terms':
+      return { where: 'WHERE account_id IN (SELECT id FROM accounts WHERE workspace_id = ?)', params: [ws] };
+    case 'san_members':
+    case 'san_payments':
+      return { where: 'WHERE san_id IN (SELECT id FROM sans WHERE workspace_id = ?)', params: [ws] };
     case 'ledger_notes':
       return { where: 'WHERE ledger_account_id IN (SELECT id FROM ledger_accounts WHERE workspace_id = ?)', params: [ws] };
     case 'audit_seals':
@@ -493,18 +521,39 @@ async function readTables(tx: SqlExecutor, scope: BackupScope): Promise<BackupFi
   for (const table of BACKUP_TABLES) {
     const columns = [...COLUMNS[table]];
     const { where, params } = scopeFilter(table, scope);
+    if (table === 'attachment_blobs') {
+      tables[table] = { columns, rows: await readBlobs(tx, where, params) };
+      continue;
+    }
     const rows = await tx.all(`SELECT ${columns.join(', ')} FROM ${table} ${where} ORDER BY ${ORDER_BY[table]}`, params);
     tables[table] = {
       columns,
-      rows: rows.map((r) =>
-        columns.map((c) => {
-          const v = r[c] ?? null;
-          return v instanceof Uint8Array ? bytesToBase64(v) : v;
-        }),
-      ),
+      rows: rows.map((r) => columns.map((c) => r[c] ?? null)),
     };
   }
   return tables;
+}
+
+/** Los adjuntos, de uno en uno: pedirlos juntos cruzaría todas las fotos del libro de golpe entre el worker y la página. */
+async function readBlobs(tx: SqlExecutor, where: string, params: SqlValue[]): Promise<SqlValue[][]> {
+  const keys = await tx.all<{ sha256: string }>(`SELECT sha256 FROM attachment_blobs ${where} ORDER BY sha256`, params);
+  const rows: SqlValue[][] = [];
+  for (const { sha256 } of keys) {
+    const blob = await tx.get<{ bytes: Uint8Array }>('SELECT bytes FROM attachment_blobs WHERE sha256 = ?', [sha256]);
+    rows.push([sha256, bytesToBase64(blob!.bytes)]);
+  }
+  return rows;
+}
+
+/** Lo que ocupa un texto en UTF-8, sin hacer otra copia: con fotos son cientos de megas. */
+function utf8Length(text: string): number {
+  let total = text.length;
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    // Las dos mitades de un par sustituto suman cuatro bytes: dos cada una.
+    if (c > 0x7f) total += c > 0x7ff && (c < 0xd800 || c > 0xdfff) ? 2 : 1;
+  }
+  return total;
 }
 
 function col(t: { columns: string[] }, name: string): number {
@@ -728,6 +777,11 @@ const ID_COLUMNS: Record<BackupTable, readonly string[]> = {
   questions: ['id', 'workspace_id'],
   question_items: ['question_id', 'transaction_id'],
   ledger_notes: ['ledger_account_id'],
+  subscriptions: ['schedule_id'],
+  card_terms: ['account_id'],
+  sans: ['id', 'workspace_id', 'account_id', 'holder_option_id'],
+  san_members: ['san_id'],
+  san_payments: ['san_id'],
 };
 const JSON_COLUMNS: Record<BackupTable, readonly string[]> = {
   workspaces: [],
@@ -782,6 +836,11 @@ const JSON_COLUMNS: Record<BackupTable, readonly string[]> = {
   questions: [],
   question_items: [],
   ledger_notes: [],
+  subscriptions: [],
+  card_terms: [],
+  sans: [],
+  san_members: [],
+  san_payments: [],
 };
 
 function createRemapper(map: ReadonlyMap<string, string>) {
@@ -860,11 +919,13 @@ function rowsOfWorkspace(file: BackupFile, ws: Id): Record<BackupTable, { column
   const ledgerAccounts = byWs('ledger_accounts');
   const vouchers = byWs('vouchers');
   const questions = byWs('questions');
+  const accounts = byWs('accounts');
+  const sans = byWs('sans');
   const setScope = col(t.settings, 'scope_id');
   const setKey = col(t.settings, 'key');
   return {
     workspaces,
-    accounts: byWs('accounts'),
+    accounts,
     batches: byWs('batches'),
     fields,
     field_options: options,
@@ -915,6 +976,11 @@ function rowsOfWorkspace(file: BackupFile, ws: Id): Record<BackupTable, { column
     questions,
     question_items: byParent('question_items', 'question_id', idsOf(questions)),
     ledger_notes: byParent('ledger_notes', 'ledger_account_id', idsOf(ledgerAccounts)),
+    subscriptions: byParent('subscriptions', 'schedule_id', scheduleIds),
+    card_terms: byParent('card_terms', 'account_id', idsOf(accounts)),
+    sans,
+    san_members: byParent('san_members', 'san_id', idsOf(sans)),
+    san_payments: byParent('san_payments', 'san_id', idsOf(sans)),
   };
 }
 
@@ -1016,7 +1082,7 @@ export function createBackupService(deps: CoreDeps, options: BackupServiceOption
       file,
       json,
       text,
-      bytes: new TextEncoder().encode(text).length,
+      bytes: utf8Length(text),
       encrypted: password !== undefined,
       verified: true,
       suggestedName: `${base}-${deps.clock.today()}.cuadra.json`,

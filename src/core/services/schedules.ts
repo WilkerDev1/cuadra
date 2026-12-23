@@ -579,6 +579,38 @@ export async function writePosts(ctx: UowCtx, st: UpcomingState, plans: readonly
   };
 }
 
+/** Valida y escribe un fijo dentro de la transacción de quien llama. Sin historial: devuelve sus líneas. */
+export async function insertSchedule(ctx: UowCtx, ws: WorkspaceContext, input: CreateScheduleInput): Promise<{ schedule: Schedule; changes: AuditRecordInput['changes'] }> {
+  const now = ctx.clock.now().toISOString();
+  const estimate = input.amountIsEstimate ?? false;
+  const s: Schedule = {
+    id: ctx.ids.next(),
+    workspaceId: input.workspaceId,
+    kind: input.kind,
+    accountId: input.accountId,
+    toAccountId: input.kind === 'transfer' ? (input.toAccountId ?? null) : null,
+    amountMinor: input.amountMinor,
+    amountIsEstimate: estimate,
+    description: text(input.description),
+    notes: text(input.notes),
+    values: presentValues(normalizeValues(input.values)),
+    debtId: input.debtId ?? null,
+    rule: normalizeRule(input.rule),
+    mode: estimate ? 'confirm' : (input.mode ?? 'confirm'),
+    pausedAt: null,
+    endedAt: null,
+    createdAt: now,
+    updatedAt: now,
+  };
+  await assertSchedule(ctx.tx, ws, s, null);
+  assertBacklog(s, ctx.clock.today());
+  await ctx.tx.run(insertSql('schedules'), recordValues('schedules', scheduleToRecord(s)));
+  ctx.touch('schedules');
+  await writeValues(ctx, s.id, {}, s.values);
+  const { id, workspaceId: _ws, createdAt: _c, updatedAt: _u, pausedAt: _p, endedAt: _e, ...snapshot } = s;
+  return { schedule: s, changes: [{ entityId: id, path: '*', new: snapshot }] };
+}
+
 // ── Servicio ─────────────────────────────────────────────────────────────────────────
 
 export function createSchedulesService(deps: CoreDeps): SchedulesService {
@@ -715,41 +747,14 @@ export function createSchedulesService(deps: CoreDeps): SchedulesService {
 
     async create(input) {
       return mutate(deps, input.workspaceId, 'schedules.create', async (ctx) => {
-        const ws = await loadWorkspaceContext(ctx.tx, input.workspaceId);
-        const now = ctx.clock.now().toISOString();
-        const estimate = input.amountIsEstimate ?? false;
-        const s: Schedule = {
-          id: ctx.ids.next(),
-          workspaceId: input.workspaceId,
-          kind: input.kind,
-          accountId: input.accountId,
-          toAccountId: input.kind === 'transfer' ? (input.toAccountId ?? null) : null,
-          amountMinor: input.amountMinor,
-          amountIsEstimate: estimate,
-          description: text(input.description),
-          notes: text(input.notes),
-          values: presentValues(normalizeValues(input.values)),
-          debtId: input.debtId ?? null,
-          rule: normalizeRule(input.rule),
-          mode: estimate ? 'confirm' : (input.mode ?? 'confirm'),
-          pausedAt: null,
-          endedAt: null,
-          createdAt: now,
-          updatedAt: now,
-        };
-        await assertSchedule(ctx.tx, ws, s, null);
-        assertBacklog(s, today());
-        await ctx.tx.run(insertSql('schedules'), recordValues('schedules', scheduleToRecord(s)));
-        ctx.touch('schedules');
-        await writeValues(ctx, s.id, {}, s.values);
-        const { id, workspaceId: _ws, createdAt: _c, updatedAt: _u, pausedAt: _p, endedAt: _e, ...snapshot } = s;
-        await record(ctx, s, {
+        const { schedule, changes } = await insertSchedule(ctx, await loadWorkspaceContext(ctx.tx, input.workspaceId), input);
+        await record(ctx, schedule, {
           action: 'create',
           message: 'audit.schedule.create',
-          params: { description: s.description, kind: s.kind, amountMinor: s.amountMinor },
-          changes: [{ entityId: id, path: '*', new: snapshot }],
+          params: { description: schedule.description, kind: schedule.kind, amountMinor: schedule.amountMinor },
+          changes,
         });
-        return viewOf(ctx.tx, s);
+        return viewOf(ctx.tx, schedule);
       });
     },
 

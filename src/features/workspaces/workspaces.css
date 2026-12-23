@@ -222,7 +222,7 @@ a.wsp-lomo:active {
   border-radius: var(--r-1);
   background: var(--swatch);
   color: var(--bg);
-  transition: transform var(--d-press) var(--ease-out);
+  transition: transform var(--motion-spatial-fast);
 }
 .wsp-tint__chip svg {
   inline-size: var(--icon-row);

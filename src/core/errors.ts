@@ -77,6 +77,7 @@ export const ERROR_CODES = [
   'debt_settled',
   'debt_not_settled',
   'debt_side_mismatch', // el movimiento no va en el sentido de la deuda (abonar lo que debo es una salida)
+  'debt_has_balance', // cerrar como pagada una deuda a la que le falta: details.balanceMinor
   'debt_transaction_linked', // el movimiento ya está en otra deuda
   // Uso profesional (esquema 4).
   'contact_exists', // ya hay un contacto con ese nombre o documento: details.contactId
@@ -104,7 +105,13 @@ export const ERROR_CODES = [
   'goal_closed',
   'attachment_too_large', // details.maxBytes
   'attachment_type', // solo imágenes y PDF
-  'split_mismatch', // las partes no suman el total: details.differenceMinor
+  'split_mismatch', // las partes no suman el total: details.differenceMinor; o se tocó una suelta: details.reason, details.transactionIds
+  // El dinero de cada día (esquema 6).
+  'san_invalid', // el san no cuadra: details.field ('numbers', 'quotaMinor', 'mine', 'priorRounds', 'startDate')
+  'san_closed',
+  'san_open_position', // cerrar un san con dinero pendiente: details.positionMinor
+  'card_terms_invalid', // corte y límite, solo en una tarjeta y entre 1 y 31
+  'share_invalid', // las partes de la cuenta pasan de lo que costó, o no hay con quién partirla
   'write_without_history', // se tocó un movimiento sin dejar acción en el historial (red de seguridad)
   'text_too_long', // descripción, notas o etiqueta pasan del máximo: details.reason ('description' | 'notes' | 'label') y details.max
 ] as const;

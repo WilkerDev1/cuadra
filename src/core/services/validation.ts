@@ -349,12 +349,12 @@ const placeholders = (n: number) => Array.from({ length: n }, () => '?').join(',
  * Avisos de varios guardados en orden (captura en tabla: el saldo corre fila a fila). Tolera borradores a
  * medio escribir: lo que no es válido simplemente no avisa. Como mucho tres consultas.
  */
-/** Saldo de unas cuentas (todo lo activo) y lo apartado en ellas, en una sentencia. */
+/** Saldo de unas cuentas (todo lo activo) y lo apartado en ellas, en una sentencia. La de un san no sale: en contra es una deuda, no un descubierto. */
 export async function balancesOf(tx: SqlExecutor, accountIds: readonly Id[]): Promise<Array<{ accountId: Id; balanceMinor: Minor; reservedMinor: Minor }>> {
   const rows = await tx.all<{ id: string; b: number; r: number }>(
     `SELECT a.id, COALESCE((SELECT SUM(CASE t.direction WHEN 'in' THEN t.amount_minor ELSE -t.amount_minor END)
          FROM transactions t WHERE t.account_id = a.id AND t.status = 'active'), 0) AS b, ${reservedSql('a.id')} AS r
-     FROM accounts a WHERE a.id IN (${placeholders(accountIds.length)})`,
+     FROM accounts a WHERE a.id IN (${placeholders(accountIds.length)}) AND a.held_for IS NULL`,
     accountIds,
   );
   return rows.map((r) => ({ accountId: r.id, balanceMinor: Number(r.b), reservedMinor: Number(r.r) }));
@@ -474,7 +474,9 @@ export async function computeWarnings(tx: SqlExecutor, items: readonly WarnItem[
         delta.set(p.accountId, Money.sub(delta.get(p.accountId) ?? 0, p.signedMinor));
       }
       for (const [accountId, d] of delta) {
-        const after = Money.add(running.get(accountId) ?? 0, d);
+        const now = running.get(accountId);
+        if (now === undefined) continue;
+        const after = Money.add(now, d);
         running.set(accountId, after);
         if (d < 0) for (const w of lowBalance(accountId, after, reserved.get(accountId) ?? 0)) push(w);
       }

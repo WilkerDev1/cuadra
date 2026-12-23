@@ -1202,6 +1202,13 @@ function statsFromCube(cube: readonly CubeCell[], openings: ReadonlyMap<Id, Id>)
 
 // ═════════════════════════════════════════ Servicio ═════════════════════════════════════════
 
+/** El dinero de la persona: sin las cuentas que guardan un san. Ese va a lo que le deben o debe, no al saldo. */
+function ownMoney(ctx: WsContext, cube: CubeCell[]): { ctx: WsContext; cube: CubeCell[] } {
+  const held = new Set(ctx.accounts.filter((a) => a.heldFor !== undefined).map((a) => a.id));
+  if (held.size === 0) return { ctx, cube };
+  return { ctx: { ...ctx, accounts: ctx.accounts.filter((a) => !held.has(a.id)) }, cube: cube.filter((c) => !held.has(c.accountId)) };
+}
+
 export function createQueriesService(deps: CoreDeps): QueriesService {
   const { driver, clock } = deps;
 
@@ -1308,7 +1315,7 @@ export function createQueriesService(deps: CoreDeps): QueriesService {
       `SELECT a.id AS id, COALESCE(SUM(${signedSql('t')}), 0) AS bal
        FROM accounts a
        LEFT JOIN transactions t ON t.account_id = a.id AND t.status = 'active'${asOf !== null ? ' AND t.date <= :asof' : ''}
-       WHERE a.workspace_id = :ws GROUP BY a.id`,
+       WHERE a.workspace_id = :ws AND a.held_for IS NULL GROUP BY a.id`,
       asOf !== null ? { ws: workspaceId, asof: asOf } : { ws: workspaceId },
     );
     if (rows.length === 0) await assertWorkspace(driver, workspaceId);
@@ -1401,8 +1408,7 @@ export function createQueriesService(deps: CoreDeps): QueriesService {
     }
     return readTx(deps, async (tx) => {
       // Dos sentencias: contexto + cubo diario (un solo recorrido de los movimientos).
-      const ctx = await loadContext(tx, workspaceId, { settings: BACKUP_KEYS });
-      const cube = await queryCube(tx, workspaceId);
+      const { ctx, cube } = ownMoney(await loadContext(tx, workspaceId, { settings: BACKUP_KEYS }), await queryCube(tx, workspaceId));
       const stats = statsFromCube(cube, ctx.openings);
       const first = addMonths(`${month}-01`, -11);
       const last = monthRange(month).to;
@@ -1457,12 +1463,12 @@ export function createQueriesService(deps: CoreDeps): QueriesService {
 
     return readTx(deps, async (tx) => {
       // 1 · Contexto, ajustes de respaldo y lotes descuadrados.
-      const ctx = await loadContext(tx, workspaceId, { settings: BACKUP_KEYS, unbalanced: true });
+      const all = await loadContext(tx, workspaceId, { settings: BACKUP_KEYS, unbalanced: true });
       const warnings: Warning[] = [];
 
       // 2 · Cubo diario por cuenta: saldos, flujo mensual, totales de los periodos, series y repartos
       //     que no son de campo salen de este único recorrido.
-      const cube = await queryCube(tx, workspaceId);
+      const { ctx, cube } = ownMoney(all, await queryCube(tx, workspaceId));
       const stats = statsFromCube(cube, ctx.openings);
       const flowByMonth = new Map<string, Totals>();
       let curTotals = emptyTotals();

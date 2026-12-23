@@ -7,6 +7,8 @@ export default {
   'audit.tx.create': 'Se anotó el n.º {seq}: {description}',
   'audit.tx.edit': 'Se editó el n.º {seq}: {description}',
   'audit.tx.void': 'Se anuló el n.º {seq}: {description}',
+  'audit.tx.void_reason': 'Se escribió por qué se anuló el n.º {seq}: {description}',
+  'audit.tx.move': 'El n.º {seq} de «{from}» pasó a «{to}» con el n.º {toSeq}: {description}',
   'audit.tx.restore': 'Se restauró el n.º {seq}: {description}',
   'audit.transfer.create': 'Se anotó la transferencia n.º {seq}: {description}',
   'audit.transfer.edit': 'Se editó la transferencia n.º {seq}: {description}',
@@ -16,6 +18,14 @@ export default {
   'audit.opening.edit': 'Se cambió el saldo inicial',
   'audit.opening.void': 'Se anuló el saldo inicial',
   'audit.opening.restore': 'Se restauró el saldo inicial',
+
+  // ── Suscripciones ──
+  'audit.subscription.create': 'Se anotó la suscripción «{description}»',
+  'audit.subscription.mark': '«{description}» ahora se lleva como suscripción',
+  'audit.subscription.unmark': '«{description}» dejó de llevarse como suscripción',
+  'audit.subscription.trial': 'Se cambió hasta cuándo es gratis «{description}»',
+  'audit.subscription.cancel': 'Se marcó como cancelada «{description}» desde el {on}',
+  'audit.subscription.resume': 'Volvió la suscripción «{description}»',
 
   // ── Compras divididas ──
   'audit.split.create': 'Se anotó el n.º {seq}, dividido en {parts} partes: {description}',
@@ -31,6 +41,8 @@ export default {
   'audit.batch.import': '{count, plural, one {Se importó # movimiento} other {Se importaron # movimientos}}',
   'audit.batch.void': '{count, plural, one {Se anuló el lote «{label}» (# movimiento)} other {Se anuló el lote «{label}» (# movimientos)}}',
   'audit.batch.restore': '{count, plural, one {Se restauró el lote «{label}» (# movimiento)} other {Se restauró el lote «{label}» (# movimientos)}}',
+  'audit.bulk.reclassify': '{count, plural, one {Se cambió # movimiento} other {Se cambiaron # movimientos}} a «{what}»',
+  'audit.bulk.revert': '{count, plural, one {Se deshizo un cambio en # movimiento} other {Se deshizo un cambio en # movimientos}}',
   'audit.import.commit': '{imported, plural, one {Se importó # movimiento de «{fileName}»} other {Se importaron # movimientos de «{fileName}»}}',
   'audit.demo.seed': 'Se cargaron los datos de ejemplo «{name}» ({transactions} movimientos)',
 
@@ -146,6 +158,10 @@ export default {
   'audit.goal.put_many': '{count, plural, one {Se metió dinero en # apartado} other {Se metió dinero en # apartados}}',
   'audit.goal.close': 'Se cerró el apartado «{name}»',
   'audit.goal.reopen': 'Se reabrió el apartado «{name}»',
+
+  'audit.attachment.add': '{count, plural, one {Se adjuntó «{name}» al n.º {seq}: {description}} other {Se adjuntaron # archivos al n.º {seq}: {description}}}',
+  'audit.attachment.remove': 'Se quitó «{name}» del n.º {seq}: {description}',
+  'audit.attachment.restore': 'Se recuperó «{name}» en el n.º {seq}: {description}',
 
   // ── Ajustes ──
   'audit.settings': 'Se cambiaron los ajustes',

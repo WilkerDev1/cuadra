@@ -5,11 +5,13 @@ import { createEventBus, type ChangeEvent } from './events';
 import { defaultIdGen } from './ids';
 import type { Clock, IdGen, SqlDriver, SqlDriverInfo } from './ports';
 import { createAccountsService, type AccountsService } from './services/accounts';
+import { createAttachmentsService, type AttachmentsService } from './services/attachments';
 import { createAuditService, createAuditWriter, type AuditService } from './services/audit';
 import { createAuthService, type AuthService } from './services/auth';
 import { createBackupService, type AutoCopySink, type BackupService } from './services/backup';
 import { createBooksService, type BooksService } from './services/books';
 import { createBatchesService, type BatchesService } from './services/batches';
+import { createBulkService, type BulkService } from './services/bulk';
 import { createBudgetsService, type BudgetsService } from './services/budgets';
 import { createCashService, type CashService } from './services/cash';
 import { createClosingsService, type ClosingsService } from './services/closings';
@@ -27,9 +29,11 @@ import { createSchedulesService, type SchedulesService } from './services/schedu
 import { createSettingsService, type SettingsService } from './services/settings';
 import { createSignalsService, type SignalsService } from './services/signals';
 import { createSplitsService, type SplitsService } from './services/splits';
+import { createSubscriptionsService, type SubscriptionsService } from './services/subscriptions';
 import { createTemplatesService, type TemplatesService } from './services/templates';
 import { createTransactionsService, type TransactionsService } from './services/transactions';
 import { createViewsService, type ViewsService } from './services/views';
+import { createUsageService, type UsageService } from './services/usage';
 import { createWorkspacesService, type WorkspacesService } from './services/workspaces';
 import type { CoreDeps } from './uow';
 
@@ -60,6 +64,8 @@ export interface Cuadra {
   /** Movimientos; y las compras divididas: createSplit, split, unsplit, splitOf. */
   readonly transactions: TransactionsService & SplitsService;
   readonly batches: BatchesService;
+  /** El mismo cambio a muchos movimientos, en una acción y con vuelta atrás. */
+  readonly bulk: BulkService;
   readonly fields: FieldsService;
   readonly queries: QueriesService;
   readonly reports: ReportsService;
@@ -74,6 +80,8 @@ export interface Cuadra {
   readonly demo: DemoService;
   /** Lo que se repite: fijos, agenda y registro de lo que vence. */
   readonly schedules: SchedulesService;
+  /** Fijos de salida que se pagan por estar suscrito. */
+  readonly subscriptions: SubscriptionsService;
   /** Lo que debo y lo que me deben. */
   readonly debts: DebtsService;
   /** Hacia dónde va el saldo, y cuánto está comprometido al mes. */
@@ -82,6 +90,8 @@ export interface Cuadra {
   readonly budgets: BudgetsService;
   /** Apartados: dinero separado dentro de una cuenta sin moverlo. */
   readonly goals: GoalsService;
+  /** Fotos y PDF de los movimientos. */
+  readonly attachments: AttachmentsService;
   /** Verificación del libro: cadena del historial, sellos de los movimientos y códigos impresos. */
   readonly integrity: IntegrityService;
   readonly closings: ClosingsService;
@@ -92,6 +102,8 @@ export interface Cuadra {
   readonly signals: SignalsService;
   /** Contabilidad derivada: catálogo, diario, mayor, balanza y estados. */
   readonly books: BooksService;
+  /** Cuánto hay guardado de cada módulo del espacio. */
+  readonly usage: UsageService;
   /** Se emite tras cada COMMIT con las tablas tocadas. La UI invalida consultas con esto. */
   subscribe(listener: (e: ChangeEvent) => void): () => void;
   readonly info: { driver: SqlDriverInfo; schemaVersion: number };
@@ -117,6 +129,7 @@ export function createCuadra(deps: CuadraDeps): Cuadra {
     accounts: createAccountsService(core),
     transactions: { ...createTransactionsService(core), ...createSplitsService(core) },
     batches: createBatchesService(core),
+    bulk: createBulkService(core),
     fields: createFieldsService(core),
     queries: createQueriesService(core),
     reports,
@@ -134,16 +147,19 @@ export function createCuadra(deps: CuadraDeps): Cuadra {
     importCsv: createImportCsvService(core),
     demo: createDemoService(core),
     schedules: createSchedulesService(core),
+    subscriptions: createSubscriptionsService(core),
     debts: createDebtsService(core),
     forecast: createForecastService(core),
     budgets: createBudgetsService(core),
     goals: createGoalsService(core),
+    attachments: createAttachmentsService(core),
     integrity: createIntegrityService(core, reports),
     closings: createClosingsService(core, signals),
     cash: createCashService(core),
     reconciliation: createReconciliationService(core),
     signals,
     books: createBooksService(core),
+    usage: createUsageService(core),
     subscribe: (listener) => events.subscribe(listener),
     info: Object.freeze({ driver: deps.driver.info, schemaVersion: deps.schemaVersion ?? 0 }),
   };
@@ -189,6 +205,14 @@ export {
   type RuleOccurrence,
 } from './schedule-rule';
 export * from './quicktext';
+export {
+  attachmentName,
+  MAX_ATTACHMENT_BYTES,
+  MAX_MOVEMENT_ATTACHMENTS,
+  MAX_MOVEMENT_BYTES,
+  sniffMime,
+  type AttachmentMime,
+} from './attachments';
 export { shareOut, splitBalance, type SplitBalance } from './split';
 export { TABLE_NAMES, type ChangeEvent, type TableName } from './events';
 export {
@@ -255,6 +279,7 @@ export {
 } from './services/auth';
 
 export type { AccountsService, OpeningInput } from './services/accounts';
+export type { Attachment, AttachmentsService, AttachmentUsage, NewAttachment } from './services/attachments';
 export type { AuditService } from './services/audit';
 export type { AuthErrorCode, AuthService, AuthStatus } from './services/auth';
 export type {
@@ -283,6 +308,7 @@ export type {
   BudgetState,
   UnbudgetedRow,
 } from './services/budgets';
+export type { BulkChangeResult, BulkSelection, BulkService, BulkSkip, BulkSkipReason, ReclassifyInput, SimilarMovements } from './services/bulk';
 export type { CashCountInput, CashExpectation, CashService } from './services/cash';
 export type { ClosingAttention, ClosingPreview, ClosingsService, ClosingSuggestion } from './services/closings';
 export type {
@@ -310,10 +336,12 @@ export type {
   ImportCsvService,
   ImportIssue,
   ImportOpening,
+  ImportCheck,
   ImportPreview,
   ImportPreviewResult,
   ImportPreviewRow,
   ImportRowStatus,
+  ImportResult,
   ImportTotals,
   RawTable,
   ResolvedDateFormat,
@@ -396,4 +424,5 @@ export type {
   TxPatch,
 } from './services/transactions';
 export type { SavedView, ViewsService } from './services/views';
+export type { StoredModule, UsageService } from './services/usage';
 export type { WorkspacesService } from './services/workspaces';
