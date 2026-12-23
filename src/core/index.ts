@@ -31,6 +31,7 @@ import { createQuestionsService, type QuestionsService } from './services/questi
 import { createRelationsService, type RelationsService } from './services/relations';
 import { createReportsService, type ReportsService } from './services/reports';
 import { createReviewsService, type ReviewsService } from './services/reviews';
+import { createSansService, type SansService } from './services/sans';
 import { createSchedulesService, type SchedulesService } from './services/schedules';
 import { createSettingsService, type SettingsService } from './services/settings';
 import { createPaydayService, type PaydayService } from './services/payday';
@@ -95,6 +96,8 @@ export interface Cuadra {
   readonly schedules: SchedulesService;
   /** Fijos de salida que se pagan por estar suscrito. */
   readonly subscriptions: SubscriptionsService;
+  /** San: turnos, cuotas y manos. */
+  readonly sans: SansService;
   /** Corte y límite de las tarjetas. */
   readonly cards: CardsService;
   /** Lo que queda para gastar hasta el próximo ingreso fijo. */
@@ -179,6 +182,7 @@ export function createCuadra(deps: CuadraDeps): Cuadra {
     demo: createDemoService(core),
     schedules: createSchedulesService(core),
     subscriptions: createSubscriptionsService(core),
+    sans: createSansService(core),
     cards: createCardsService(core),
     payday: createPaydayService(core),
     smallSpend: createSmallSpendService(core),

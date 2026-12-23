@@ -27,6 +27,18 @@ export default {
   'audit.subscription.cancel': 'Se marcó como cancelada «{description}» desde el {on}',
   'audit.subscription.resume': 'Volvió la suscripción «{description}»',
 
+  // ── San ──
+  'audit.san.create': 'Se anotó el san «{name}», de {numbers} números',
+  'audit.san.edit': 'Se cambió el san «{name}»',
+  'audit.san.member': 'En el san «{name}», el número {number} es de {member}',
+  'audit.san.paid': 'En el san «{name}», el número {number} puso la ronda {round}',
+  'audit.san.unpaid': 'En el san «{name}», se quitó la marca del número {number} en la ronda {round}',
+  'audit.san.put': 'Se puso una cuota en el san «{name}»',
+  'audit.san.receive': 'Se cobró la mano del san «{name}»',
+  'audit.san.close': 'Se cerró el san «{name}»',
+  'audit.san.write_off': 'Se cerró el san «{name}» y se dio por perdido lo pendiente',
+  'audit.san.reopen': 'Se volvió a abrir el san «{name}»',
+
   // ── Tarjetas y cuentas partidas ──
   'audit.card.terms': 'Se puso el corte de «{name}»: corta el {closingDay} y se paga antes del {dueDay}',
   'audit.card.clear': 'Se quitó el corte de «{name}»',
