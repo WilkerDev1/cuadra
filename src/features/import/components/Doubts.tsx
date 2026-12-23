@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { CircleAlert, CopyCheck, CircleHelp, EyeOff, Landmark, Sparkles, Tag, type LucideIcon } from 'lucide-react';
+import { CircleAlert, Coins, CopyCheck, CircleHelp, EyeOff, Landmark, Sparkles, Tag, type LucideIcon } from 'lucide-react';
 import { useAccounts, useMoneyFormat } from '../../../app/data/hooks';
 import { AccountPicker } from '../../../app/data/pickers';
 import { DOUBT_ISSUES, doubtsOf, newOptionsOf, type Decision, type Doubt, type Id, type ImportIssue, type ImportPreview, type Review } from '../../../core';
@@ -12,7 +12,10 @@ const ICON: Record<Doubt, LucideIcon> = { unread: CircleAlert, kind: CircleHelp,
 export interface DoubtsProps {
   preview: ImportPreview;
   review: Review;
-  taxes: boolean;
+  /** Líneas ilegibles de las que no hay texto que enseñar: se cuentan. */
+  unlisted: number;
+  /** null: el espacio no lleva impuestos, no hay nada que preguntar. */
+  taxes: boolean | null;
   onTaxes: (on: boolean) => void;
   onShow: (showing: Showing) => void;
   onDecide: (...ds: Decision[]) => void;
@@ -21,7 +24,7 @@ export interface DoubtsProps {
 }
 
 /** Lo que conviene mirar, junto por causa y con su respuesta al lado. Lo demás no se pregunta. */
-export function Doubts({ preview, review, taxes, onTaxes, onShow, onDecide, onAccount }: DoubtsProps) {
+export function Doubts({ preview, review, unlisted, taxes, onTaxes, onShow, onDecide, onAccount }: DoubtsProps) {
   const t = useT();
   const money = useMoneyFormat();
   const accounts = useAccounts().data ?? [];
@@ -49,10 +52,15 @@ export function Doubts({ preview, review, taxes, onTaxes, onShow, onDecide, onAc
   const options = newOptionsOf(review, preview);
   const similar = options.filter((o) => o.similar.length > 0);
   const fresh = options.filter((o) => o.similar.length === 0);
-  const taxed = review.rows.filter((r) => review.include.has(r.index) && (r.filled?.taxIds?.value.length ?? 0) > 0).length;
+  const taxed = taxes === null ? 0 : review.rows.filter((r) => review.include.has(r.index) && (r.filled?.taxIds?.value.length ?? 0) > 0).length;
   const out = outOf(review);
-  const doubts = doubtsOf(review);
-  if (doubts.length + options.length + preview.unknownAccounts.length + preview.wrongTotals.length + taxed + out.length === 0) return null;
+  // Las de otra moneda se leyeron bien: se cuentan aparte de las que no.
+  const foreign = review.rows.filter((r) => r.issues.includes('foreign_currency')).map((r) => r.index);
+  const doubts = doubtsOf(review).flatMap((d) => {
+    const rows = d.doubt === 'unread' ? d.rows.filter((i) => !foreign.includes(i)) : d.rows;
+    return rows.length === 0 ? [] : [{ doubt: d.doubt, rows }];
+  });
+  if (doubts.length + options.length + preview.unknownAccounts.length + preview.wrongTotals.length + taxed + out.length + foreign.length === 0) return null;
   return (
     <List label={t('import.doubts')} className="imp-doubts">
       {preview.unknownAccounts.map((a) => (
@@ -68,8 +76,15 @@ export function Doubts({ preview, review, taxes, onTaxes, onShow, onDecide, onAc
         <ListItem key={`t${w.index}`} icon={CircleAlert} title={t('import.wrongTotal')} meta={t('import.wrongTotal.meta', { stated: money(w.statedMinor), sum: money(w.sumMinor) })} />
       ))}
       {doubts.map(({ doubt, rows }) => (
-        <ListItem key={doubt} icon={ICON[doubt]} title={t(`import.doubt.${doubt}`, { n: rows.length })} onOpen={() => onShow(doubt)} control={answers(doubt, rows)} />
+        <ListItem
+          key={doubt}
+          icon={ICON[doubt]}
+          title={t(`import.doubt.${doubt}`, { n: rows.length + (doubt === 'unread' ? unlisted : 0) })}
+          onOpen={() => onShow(doubt === 'unread' ? { rows, label: t('import.showing.unread') } : doubt)}
+          control={answers(doubt, rows)}
+        />
       ))}
+      {foreign.length === 0 ? null : <ListItem icon={Coins} title={t('import.foreign', { n: foreign.length })} onOpen={() => onShow({ rows: foreign, label: t('import.showing.foreign') })} />}
       {similar.map((o) => (
         <ListItem
           key={`o${o.fieldId}${o.label}`}
@@ -87,7 +102,7 @@ export function Doubts({ preview, review, taxes, onTaxes, onShow, onDecide, onAc
       {fresh.length === 0 ? null : (
         <ListItem icon={Tag} title={t('import.newOptions', { n: fresh.length })} meta={fresh.map((o) => o.label).join(', ')} onOpen={() => onShow({ rows: fresh.flatMap((o) => o.rows), label: t('import.newOptions', { n: fresh.length }) })} />
       )}
-      {taxed === 0 ? null : <div role="listitem" className="imp-switch"><Switch label={t('import.taxes', { n: taxed })} checked={taxes} onChange={onTaxes} /></div>}
+      {taxed === 0 ? null : <div role="listitem" className="imp-switch"><Switch label={t('import.taxes', { n: taxed })} checked={taxes === true} onChange={onTaxes} /></div>}
       {out.length === 0 ? null : <ListItem icon={EyeOff} title={t('import.out', { n: out.length })} meta={whyOut(out, t)} onOpen={() => onShow('out')} />}
     </List>
   );

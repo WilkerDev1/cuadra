@@ -50,8 +50,9 @@ export function Rows({ rows, include, fields, accounts, currency, accountId, onO
 
   const metaOf = (r: ImportPreviewRow): string[] => {
     if (r.draft === null) return r.issues.map((i) => t(issueKey(i)));
-    if (r.transfer !== null) return [`${nameOf(r.transfer.fromAccountId) ?? ''} → ${nameOf(r.transfer.toAccountId) ?? ''}`];
-    if (r.status === 'duplicate' && r.duplicateOf !== null) return [t('import.row.known', { seq: r.duplicateOf.seq, date: formatDate(r.duplicateOf.date) })];
+    const out = include.has(r.index) ? [] : [t('import.row.out')];
+    if (r.transfer !== null) return [...out, `${nameOf(r.transfer.fromAccountId) ?? ''} → ${nameOf(r.transfer.toAccountId) ?? ''}`];
+    if (r.status === 'duplicate' && r.duplicateOf !== null) return [...out, t('import.row.known', { seq: r.duplicateOf.seq, date: formatDate(r.duplicateOf.date) })];
     const said = listFields.flatMap((f) => {
       const v2 = valueOf(r, f.id);
       if (v2 === null) return [];
@@ -60,6 +61,8 @@ export function Rows({ rows, include, fields, accounts, currency, accountId, onO
     const doubt = r.issues[0];
     const why = listFields.map((f) => r.filled?.values[f.id]).find((x) => x !== undefined && x.source !== 'said')?.why;
     return [
+      // Se dice con palabras: el color solo no basta.
+      ...out,
       ...said,
       ...(r.draft.accountId === accountId ? [] : [nameOf(r.draft.accountId) ?? '']),
       ...(doubt !== undefined && doubt !== 'opening_suspect' ? [t(issueKey(doubt))] : why === undefined ? [] : [t(`import.why.${why}`)]),
@@ -118,6 +121,6 @@ const dayLabel = (iso: IsoDate): string => {
 const SAID = new Set([
   'unparseable_date', 'amount_empty', 'empty', 'both_amounts', 'unknown_account', 'account_archived', 'description_required', 'not_a_number', 'too_many_decimals', 'too_large', 'text_too_long', 'zero_amount', 'far_date',
   'before_opening', 'possible_duplicate', 'duplicate_in_file', 'option_inactive', 'invalid_value', 'field_inactive', 'period_closed', 'foreign_currency', 'total_row', 'title_row', 'voided_row', 'other_side',
-  'date_from_above', 'date_assumed', 'unclear_kind',
+  'date_from_above', 'date_assumed', 'unclear_kind', 'pending',
 ]);
 export const issueKey = (issue: string): string => `import.issue.${SAID.has(issue) ? issue : 'other'}`;

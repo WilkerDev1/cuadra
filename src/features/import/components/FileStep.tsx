@@ -3,14 +3,15 @@ import { useRef, type ClipboardEvent, type DragEvent } from 'react';
 import { useState } from 'react';
 import { useCuadra } from '../../../app/data/CuadraProvider';
 import { saveFileOrWarn } from '../../../app/data/download';
+import { errorMessage } from '../../../app/data/errorMessage';
 import { sheetsToXlsxBlob } from '../../../app/data/sheets';
-import type { Id } from '../../../core';
+import type { DomainError, Id } from '../../../core';
 import { useT } from '../../../i18n';
 import { Banner, Button, cx, Field, Textarea } from '../../../ui';
 import { IMPORT_ACCEPT, type ReadFailure } from '../source';
 
 /** Paso 1: un archivo o una lista pegada, en el mismo sitio. */
-export function FileStep({ workspaceId, text, onText, onFile, reading, failure }: { workspaceId: Id; text: string; onText: (text: string) => void; onFile: (file: File) => void; reading: boolean; failure: ReadFailure | null }) {
+export function FileStep({ workspaceId, text, onText, onFile, reading, failure }: { workspaceId: Id; text: string; onText: (text: string) => void; onFile: (file: File) => void; reading: boolean; failure: ReadFailure | DomainError | null }) {
   const t = useT();
   const cuadra = useCuadra();
   const picker = useRef<HTMLInputElement>(null);
@@ -45,7 +46,7 @@ export function FileStep({ workspaceId, text, onText, onFile, reading, failure }
         </Button>
         <span className="imp-drop__kinds">{t('import.file.kinds')}</span>
       </div>
-      {failure === null ? null : <Banner tone="error">{t(`import.file.${failure}`)}</Banner>}
+      {failure === null ? null : <Banner tone="error">{typeof failure === 'string' ? t(`import.file.${failure}`) : errorMessage(failure, t)}</Banner>}
       <Field label={t('import.text.label')}>
         <Textarea rows={8} value={text} onChange={(e) => onText(e.currentTarget.value)} placeholder={t('import.text.example')} spellCheck={false} />
       </Field>
