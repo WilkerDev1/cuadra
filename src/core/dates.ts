@@ -247,6 +247,16 @@ export function previousRange(from: IsoDate | null, to: IsoDate | null, rules: P
   return { from: addDays(from, -(diffDays(from, to) + 1)), to: addDays(from, -1) };
 }
 
+/**
+ * Los mismos días del periodo anterior: del 1 al 15 de mayo si hoy es 15 de junio. Un periodo entero se compara con otro
+ * entero, aunque uno tenga más días. Un mes a medias contra uno completo siempre parece que gastó menos.
+ */
+export function sameDaysBefore(range: { from: IsoDate; to: IsoDate }, end: IsoDate, rules: PeriodRules = CALENDAR): { from: IsoDate; to: IsoDate } {
+  const before = previousRange(range.from, range.to, rules)!;
+  const to = end >= range.to || end < range.from ? before.to : addDays(before.from, diffDays(range.from, end));
+  return { from: before.from, to: to < before.to ? to : before.to };
+}
+
 // ── Etiquetas en español (informes y resúmenes; la UI tiene además i18n/format) ─────────
 
 const MONTHS = [

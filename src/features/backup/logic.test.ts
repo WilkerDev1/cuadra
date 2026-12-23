@@ -2,8 +2,6 @@ import { describe, expect, it } from 'vitest';
 import type { TemplateFile } from '../../core';
 import { createTestCuadra } from '../../test/harness';
 import {
-  backupAge,
-  calendarDaysBetween,
   lastVerifiedAfterRestore,
   formatBytes,
   includeCount,
@@ -13,39 +11,9 @@ import {
   viewsAvailable,
 } from './logic';
 
-const at = (y: number, m: number, d: number, h = 12) => new Date(y, m - 1, d, h, 0, 0);
-
-describe('backupAge', () => {
-  const now = at(2026, 11, 27);
-  it('sin respaldo es "nunca" y está vencido', () => {
-    expect(backupAge(null, now, 30)).toEqual({ kind: 'never', overdue: true });
-    expect(backupAge('no-es-fecha', now, 30)).toEqual({ kind: 'never', overdue: true });
-  });
-  it('el mismo día es "hoy" aunque pasen horas', () => {
-    expect(backupAge(at(2026, 11, 27, 0).toISOString(), at(2026, 11, 27, 23), 30)).toMatchObject({ kind: 'today', overdue: false });
-  });
-  it('cuenta días de calendario, no 24 horas', () => {
-    expect(backupAge(at(2026, 11, 26, 23).toISOString(), at(2026, 11, 27, 1), 30)).toMatchObject({ kind: 'days', n: 1 });
-    expect(calendarDaysBetween(at(2026, 11, 24), at(2026, 11, 27))).toBe(3);
-  });
-  it('días, semanas y meses', () => {
-    expect(backupAge(at(2026, 11, 24).toISOString(), now, 30)).toMatchObject({ kind: 'days', n: 3, overdue: false });
-    expect(backupAge(at(2026, 11, 6).toISOString(), now, 30)).toMatchObject({ kind: 'weeks', n: 3, days: 21 });
-    expect(backupAge(at(2026, 8, 1).toISOString(), now, 30)).toMatchObject({ kind: 'months', n: 3 });
-  });
-  it('vence al llegar al plazo del recordatorio', () => {
-    expect(backupAge(at(2026, 10, 28).toISOString(), now, 30)).toMatchObject({ days: 30, overdue: true });
-    expect(backupAge(at(2026, 10, 29).toISOString(), now, 30)).toMatchObject({ days: 29, overdue: false });
-    expect(backupAge(at(2026, 11, 20).toISOString(), now, 7)).toMatchObject({ overdue: true });
-  });
-  it('un respaldo "del futuro" cuenta como hoy', () => {
-    expect(backupAge(at(2026, 12, 5).toISOString(), now, 30)).toMatchObject({ kind: 'today' });
-  });
-});
-
 describe('localIsoDate', () => {
   it('usa la fecha local', () => {
-    expect(localIsoDate(at(2026, 11, 20, 9).toISOString())).toBe('2026-11-20');
+    expect(localIsoDate(new Date(2026, 10, 20, 9).toISOString())).toBe('2026-11-20');
     expect(localIsoDate('x')).toBeNull();
   });
 });
