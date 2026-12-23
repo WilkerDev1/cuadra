@@ -66,7 +66,7 @@ test('varias filas se revisan y se guardan juntas', async ({ page, colmado, mobi
   await expect(main.getByRole('heading', { level: 1, name: 'Revisar antes de guardar' })).toBeVisible();
   expect(page.url()).not.toContain('internet');
   // «Zunchos 45» no dice si entra o sale: no se guarda hasta decirlo.
-  await expect(main.getByRole('button', { name: 'Guardar 2 movimientos' })).toBeVisible();
+  await expect(main.getByRole('button', { name: 'Guardar (2)' })).toBeVisible();
   if (mobile) {
     await main.getByRole('button', { name: /Zunchos/ }).first().click();
     const row = page.getByRole('dialog', { name: 'Fila 3' });
@@ -77,7 +77,7 @@ test('varias filas se revisan y se guardan juntas', async ({ page, colmado, mobi
   } else {
     await main.getByRole('textbox', { name: 'Tipo, fila 3' }).fill('Salida');
   }
-  await main.getByRole('button', { name: 'Guardar 3 movimientos' }).click();
+  await main.getByRole('button', { name: 'Guardar (3)' }).click();
   await expect(main.getByRole('heading', { level: 1, name: 'Captura en lote' })).toBeVisible();
   await expectBalance(page, colmado, 'Banco', before - 120_000 + 90_000);
 });

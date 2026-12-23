@@ -200,7 +200,7 @@ export default {
   'capture.review.chooseKind': 'Elegir',
   'capture.review.source': 'Texto: «{text}»',
   'capture.review.pickAmount': 'Usar {amount}',
-  'capture.review.save': '{n, plural, =0 {Guardar} one {Guardar # movimiento} other {Guardar # movimientos}}',
+  'capture.review.save': '{n, plural, =0 {Guardar} other {Guardar (#)}}',
   'capture.review.fix': 'Completa las filas marcadas para poder guardar.',
   'capture.review.confirmErrors': '{n, plural, one {# fila está incompleta y se queda aquí.} other {# filas están incompletas y se quedan aquí.}} {ok, plural, one {Se guarda la otra.} other {Se guardan las otras #.}}',
   'capture.review.discardBody': 'Todavía no se guardaron.',

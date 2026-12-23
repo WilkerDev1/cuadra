@@ -427,6 +427,8 @@ tr:focus-within .cap-grid__x .ui-iconbtn, .cap-grid__x .ui-iconbtn:focus-visible
   padding: var(--s-2) var(--gutter);
   background: var(--bg);
 }
+.cap-review__list ~ .cap-review__actions > .cap-meta, .cap-review__list ~ .cap-review__actions > .cap-error { flex-basis: 100%; }
+.cap-review__list ~ .cap-review__actions > .ui-btn--primary { flex: 1; }
 .shell:has(.cap-review__list) .bottom-bar .anotar--pill { display: none; }
 .cap-review__issue { display: inline-flex; align-items: center; gap: var(--s-1); color: var(--warn-ink); }
 .cap-review__issue svg { flex: none; inline-size: var(--icon-tip); block-size: var(--icon-tip); }
