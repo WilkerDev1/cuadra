@@ -381,6 +381,11 @@ const headerKind = (h: string): ColumnKind => (h === '' ? 'unknown' : roleOf(h) 
 export function detectColumns(raw: RawTable, fields: readonly Field[] = []): ColumnGuess[] {
   const ratio = (cells: readonly Cell[], pred: (c: Cell) => boolean) => cells.filter(pred).length / cells.length;
   const isDateCell = (c: Cell) => parseDateCell(c, 'auto') !== null && !(typeof c === 'number' && c < 20000);
+  // Un monto que se pasa de grande sigue siendo un monto: la fila lo dirá.
+  const isAmountCell = (c: Cell, locale: string) => {
+    const r = parseAmountCell(c, locale, PROBE_CURRENCY);
+    return r.ok || r.error === 'too_large';
+  };
   const guesses: ColumnGuess[] = raw.headers.map((header, column) => {
     const h = normHeader(header);
     const field = fields.find((f) => h !== '' && f.active && (normHeader(f.label) === h || normHeader(f.key) === h));
@@ -393,7 +398,7 @@ export function detectColumns(raw: RawTable, fields: readonly Field[] = []): Col
     let kind = headerKind(h);
     // «Gasto» puede ser el monto o el nombre del gasto: lo dice lo que hay debajo.
     const cells = kind === 'amount' || kind === 'amount_in' || kind === 'amount_out' || kind === 'date' ? columnCells(raw, column).slice(0, 500) : [];
-    if (cells.length > 0 && ratio(cells, kind === 'date' ? isDateCell : (c) => parseAmountCell(c, detectNumberLocale([c]), PROBE_CURRENCY).ok) < 0.5) kind = 'unknown';
+    if (cells.length > 0 && ratio(cells, kind === 'date' ? isDateCell : (c) => isAmountCell(c, detectNumberLocale([c]))) < 0.5) kind = 'unknown';
     return { column, header, kind, confidence: kind === 'unknown' ? 'none' : 'header' };
   });
   const has = (k: ColumnKind) => guesses.some((g) => g.kind === k);
@@ -404,7 +409,7 @@ export function detectColumns(raw: RawTable, fields: readonly Field[] = []): Col
     const locale = detectNumberLocale(cells);
     if (!has('date') && ratio(cells, isDateCell) >= 0.8) {
       Object.assign(g, { kind: 'date', confidence: 'content' });
-    } else if (!has('amount') && !has('amount_in') && !has('amount_out') && ratio(cells, (c) => parseAmountCell(c, locale, PROBE_CURRENCY).ok) >= 0.8) {
+    } else if (!has('amount') && !has('amount_in') && !has('amount_out') && ratio(cells, (c) => isAmountCell(c, locale)) >= 0.8) {
       Object.assign(g, { kind: 'amount', confidence: 'content' });
     } else if (!has('description') && roleOf(normHeader(g.header)) === undefined && ratio(cells, (c) => typeof c === 'string' && /\p{L}/u.test(c)) >= 0.8) {
       Object.assign(g, { kind: 'description', confidence: 'content' });
