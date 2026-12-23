@@ -332,6 +332,8 @@ export type TaxRecord = {
   deactivated_at: string | null;
   created_at: string;
   updated_at: string;
+  valid_from: string | null;
+  valid_to: string | null;
 };
 
 export type TransactionTaxRecord = {
@@ -364,6 +366,7 @@ export type InvoiceRecord = {
   void_reason: string | null;
   created_at: string;
   updated_at: string;
+  related_invoice_id: string | null;
 };
 
 export type InvoiceLineRecord = {
@@ -435,6 +438,7 @@ export type LedgerLinkRecord = {
   workspace_id: string;
   source: string;
   source_id: string;
+  from_date: string;
   ledger_account_id: string;
 };
 
@@ -518,6 +522,118 @@ export type TransactionGroupRecord = {
   created_at: string;
 };
 
+export type OptionTaxRecord = { option_id: string; direction: string; tax_id: string };
+
+export type OptionFiscalRecord = {
+  option_id: string;
+  purchase_type: number | null;
+  income_type: number | null;
+  updated_at: string;
+};
+
+export type DebtEntryTaxRecord = {
+  debt_entry_id: string;
+  tax_id: string;
+  base_minor: number;
+  amount_minor: number;
+};
+
+export type FiscalProfileRecord = {
+  workspace_id: string;
+  from_date: string;
+  legal_name: string;
+  tax_id_kind: string | null;
+  tax_id: string | null;
+  person: string;
+  regime: string;
+  size: string | null;
+  fiscal_year_end: string;
+  billing: string;
+  has_employees: number;
+  created_at: string;
+  updated_at: string;
+};
+
+export type VoucherRecord = {
+  id: string;
+  workspace_id: string;
+  side: string;
+  number: string | null;
+  doc_date: string;
+  report_month: string;
+  contact_option_id: string | null;
+  modifies: string | null;
+  purchase_type: number | null;
+  income_type: number | null;
+  goods_minor: number;
+  services_minor: number;
+  selective_minor: number;
+  other_taxes_minor: number;
+  tip_minor: number;
+  vat_to_cost_minor: number;
+  source: string;
+  voided_at: string | null;
+  void_code: number | null;
+  void_reason: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type VoucherLinkRecord = {
+  id: string;
+  voucher_id: string;
+  transaction_id: string | null;
+  debt_entry_id: string | null;
+  invoice_id: string | null;
+  created_at: string;
+};
+
+export type FiscalSequenceRecord = {
+  workspace_id: string;
+  prefix: string;
+  from_number: number;
+  to_number: number;
+  next_number: number;
+  expires_on: string | null;
+  closed_at: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type FilingRecord = {
+  id: string;
+  workspace_id: string;
+  obligation: string;
+  period: string;
+  status: string;
+  filed_at: string;
+  reference: string;
+  content_hash: string | null;
+  voided_at: string | null;
+  void_reason: string | null;
+  created_at: string;
+};
+
+export type QuestionRecord = {
+  id: string;
+  workspace_id: string;
+  text: string;
+  asked_at: string;
+  answer: string | null;
+  answered_at: string | null;
+  closed_at: string | null;
+};
+
+export type QuestionItemRecord = { question_id: string; transaction_id: string };
+
+export type LedgerNoteRecord = {
+  ledger_account_id: string;
+  period: string;
+  text: string;
+  created_at: string;
+  updated_at: string;
+};
+
 export type SettingRecord = { scope_id: string; key: string; value: string; updated_at: string };
 
 /** Columnas en orden de DDL, para SELECT e INSERT. */
@@ -596,14 +712,14 @@ export const COLUMNS = {
   ],
   taxes: [
     'id', 'workspace_id', 'key', 'name', 'kind', 'rate_bp', 'applies_to', 'sort_order', 'deactivated_at',
-    'created_at', 'updated_at',
+    'created_at', 'updated_at', 'valid_from', 'valid_to',
   ],
   transaction_taxes: ['transaction_id', 'tax_id', 'base_minor', 'amount_minor'],
   invoices: [
     'id', 'workspace_id', 'kind', 'number', 'status', 'contact_option_id', 'issue_date', 'due_date',
     'fiscal_number', 'category_option_id', 'notes', 'subtotal_minor', 'discount_minor', 'tax_minor',
     'total_minor', 'quote_id', 'debt_entry_id', 'issued_at', 'voided_at', 'void_reason', 'created_at',
-    'updated_at',
+    'updated_at', 'related_invoice_id',
   ],
   invoice_lines: [
     'invoice_id', 'ord', 'description', 'quantity_milli', 'unit_price_minor', 'discount_minor', 'tax_id',
@@ -619,7 +735,7 @@ export const COLUMNS = {
   ledger_accounts: [
     'id', 'workspace_id', 'code', 'name', 'class', 'system_key', 'archived_at', 'created_at', 'updated_at',
   ],
-  ledger_links: ['workspace_id', 'source', 'source_id', 'ledger_account_id'],
+  ledger_links: ['workspace_id', 'source', 'source_id', 'from_date', 'ledger_account_id'],
   journal_entries: [
     'id', 'workspace_id', 'number', 'date', 'memo', 'total_minor', 'voided_at', 'void_reason', 'created_at',
   ],
@@ -638,6 +754,29 @@ export const COLUMNS = {
     'created_at',
   ],
   transaction_groups: ['transaction_id', 'group_id', 'created_at'],
+  option_taxes: ['option_id', 'direction', 'tax_id'],
+  option_fiscal: ['option_id', 'purchase_type', 'income_type', 'updated_at'],
+  debt_entry_taxes: ['debt_entry_id', 'tax_id', 'base_minor', 'amount_minor'],
+  fiscal_profiles: [
+    'workspace_id', 'from_date', 'legal_name', 'tax_id_kind', 'tax_id', 'person', 'regime', 'size', 'fiscal_year_end',
+    'billing', 'has_employees', 'created_at', 'updated_at',
+  ],
+  vouchers: [
+    'id', 'workspace_id', 'side', 'number', 'doc_date', 'report_month', 'contact_option_id', 'modifies', 'purchase_type',
+    'income_type', 'goods_minor', 'services_minor', 'selective_minor', 'other_taxes_minor', 'tip_minor',
+    'vat_to_cost_minor', 'source', 'voided_at', 'void_code', 'void_reason', 'created_at', 'updated_at',
+  ],
+  voucher_links: ['id', 'voucher_id', 'transaction_id', 'debt_entry_id', 'invoice_id', 'created_at'],
+  fiscal_sequences: [
+    'workspace_id', 'prefix', 'from_number', 'to_number', 'next_number', 'expires_on', 'closed_at', 'created_at', 'updated_at',
+  ],
+  filings: [
+    'id', 'workspace_id', 'obligation', 'period', 'status', 'filed_at', 'reference', 'content_hash', 'voided_at',
+    'void_reason', 'created_at',
+  ],
+  questions: ['id', 'workspace_id', 'text', 'asked_at', 'answer', 'answered_at', 'closed_at'],
+  question_items: ['question_id', 'transaction_id'],
+  ledger_notes: ['ledger_account_id', 'period', 'text', 'created_at', 'updated_at'],
 } as const;
 
 /** "t.id, t.workspace_id, …" para SELECT con alias. */
