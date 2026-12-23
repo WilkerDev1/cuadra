@@ -73,6 +73,8 @@ const SCHEMA_5_TABLES = [
   'ledger_notes',
 ] as const satisfies readonly BackupTable[];
 
+const SCHEMA_6_TABLES = ['subscriptions', 'card_terms', 'sans', 'san_members', 'san_payments'] as const satisfies readonly BackupTable[];
+
 /** Versión actual del sobre del respaldo. */
 export const CURRENT_FORMAT_VERSION = 1;
 
@@ -110,6 +112,16 @@ export const SCHEMA_UPGRADERS: readonly BackupUpgrader[] = [
       addColumn(file, 'taxes', 'valid_to', null);
       addColumn(file, 'invoices', 'related_invoice_id', null);
       for (const table of SCHEMA_5_TABLES) file.tables[table] = { columns: [...COLUMNS[table]], rows: [] };
+      return file;
+    },
+  },
+  {
+    // 006 añade tablas y una marca a las cuentas que guardan un san. Ninguna de las que había lo hace.
+    from: 5,
+    to: 6,
+    upgrade(file) {
+      addColumn(file, 'accounts', 'held_for', null);
+      for (const table of SCHEMA_6_TABLES) file.tables[table] = { columns: [...COLUMNS[table]], rows: [] };
       return file;
     },
   },

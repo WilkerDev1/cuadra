@@ -392,7 +392,7 @@ async function exportSetup(tx: SqlExecutor, ws: Workspace, modules: readonly str
 async function buildExport(tx: SqlExecutor, workspaceId: Id, opts: ExportTemplateOptions): Promise<TemplateFile> {
   const ws = toWorkspace(await requireWorkspace(tx, workspaceId));
   const accountRows = await tx.all<AccountRecord>(
-    `SELECT ${selectColumns('accounts')} FROM accounts WHERE workspace_id = ? AND archived_at IS NULL
+    `SELECT ${selectColumns('accounts')} FROM accounts WHERE workspace_id = ? AND archived_at IS NULL AND held_for IS NULL
      ORDER BY sort_order, created_at, id`,
     [workspaceId],
   );

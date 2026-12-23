@@ -4,7 +4,8 @@
 import { TEMPLATE_DESTINATIONS, type TemplateDestination } from '../../templates/schema';
 import { isFiscalMonth } from '../books/fiscal';
 import { DomainError } from '../errors';
-import type { Id, Timestamp } from '../types';
+import { Money } from '../money';
+import type { Id, Minor, Timestamp } from '../types';
 import { mutate, type CoreDeps, type UowCtx } from '../uow';
 
 export interface SettingsMap {
@@ -34,6 +35,10 @@ export interface WorkspaceSettingsMap {
   modules: Record<string, boolean>;
   /** Cuándo se ofreció cada módulo: se ofrece una sola vez. */
   'modules.offered': Record<string, Timestamp>;
+  /** Suscripciones propuestas a las que se dijo que no (ScheduleSuggestion.key). */
+  'subscriptions.dismissed': string[];
+  /** Hasta cuánto es un gasto hormiga. null: el que sale de lo que gasta cada quien. */
+  'smallSpend.capMinor': Minor | null;
 }
 
 /** Lo que un espacio decide de su marco al crearlo. Lo que falte lo pone la plantilla. */
@@ -99,6 +104,8 @@ export const WORKSPACE_SETTINGS_SPEC: { [K in keyof WorkspaceSettingsMap]: Spec<
   'nav.order': { fallback: [], valid: isDestinations },
   modules: { fallback: {}, valid: isByModule(isBool) },
   'modules.offered': { fallback: {}, valid: isByModule(isDate) },
+  'subscriptions.dismissed': { fallback: [], valid: isStringArray },
+  'smallSpend.capMinor': { fallback: null, valid: (v): v is Minor | null => v === null || (Money.isValidAmount(v) && v > 0) },
   'books.fiscalYearStart': { fallback: 1, valid: isFiscalMonth },
 };
 

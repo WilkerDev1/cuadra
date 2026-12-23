@@ -27,6 +27,7 @@ import { createSchedulesService, type SchedulesService } from './services/schedu
 import { createSettingsService, type SettingsService } from './services/settings';
 import { createSignalsService, type SignalsService } from './services/signals';
 import { createSplitsService, type SplitsService } from './services/splits';
+import { createSubscriptionsService, type SubscriptionsService } from './services/subscriptions';
 import { createTemplatesService, type TemplatesService } from './services/templates';
 import { createTransactionsService, type TransactionsService } from './services/transactions';
 import { createViewsService, type ViewsService } from './services/views';
@@ -77,6 +78,8 @@ export interface Cuadra {
   readonly demo: DemoService;
   /** Lo que se repite: fijos, agenda y registro de lo que vence. */
   readonly schedules: SchedulesService;
+  /** Fijos de salida que se pagan por estar suscrito. */
+  readonly subscriptions: SubscriptionsService;
   /** Lo que debo y lo que me deben. */
   readonly debts: DebtsService;
   /** Hacia dónde va el saldo, y cuánto está comprometido al mes. */
@@ -138,6 +141,7 @@ export function createCuadra(deps: CuadraDeps): Cuadra {
     importCsv: createImportCsvService(core),
     demo: createDemoService(core),
     schedules: createSchedulesService(core),
+    subscriptions: createSubscriptionsService(core),
     debts: createDebtsService(core),
     forecast: createForecastService(core),
     budgets: createBudgetsService(core),

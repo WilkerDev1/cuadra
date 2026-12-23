@@ -340,7 +340,7 @@ const FINGERPRINT_TABLES = [
   'invoice_payments', 'statements', 'statement_lines', 'statement_items', 'ledger_accounts', 'ledger_links',
   'journal_entries', 'journal_lines', 'budget_lines', 'goals', 'goal_moves', 'attachments', 'transaction_groups',
   'option_taxes', 'option_fiscal', 'debt_entry_taxes', 'fiscal_profiles', 'vouchers', 'voucher_links', 'fiscal_sequences',
-  'filings', 'ledger_notes',
+  'filings', 'ledger_notes', 'subscriptions', 'card_terms', 'sans', 'san_members', 'san_payments',
 ] as const;
 const COSMETIC = new Set(['color', 'icon', 'sort_order', 'show_in_list', 'updated_at']);
 const PARENT: Partial<Record<(typeof FINGERPRINT_TABLES)[number], string>> = {
@@ -360,13 +360,17 @@ const PARENT: Partial<Record<(typeof FINGERPRINT_TABLES)[number], string>> = {
   debt_entry_taxes: 'tax_id IN (SELECT id FROM taxes WHERE workspace_id = ?)',
   voucher_links: 'voucher_id IN (SELECT id FROM vouchers WHERE workspace_id = ?)',
   ledger_notes: 'ledger_account_id IN (SELECT id FROM ledger_accounts WHERE workspace_id = ?)',
+  subscriptions: 'schedule_id IN (SELECT id FROM schedules WHERE workspace_id = ?)',
+  card_terms: 'account_id IN (SELECT id FROM accounts WHERE workspace_id = ?)',
+  san_members: 'san_id IN (SELECT id FROM sans WHERE workspace_id = ?)',
+  san_payments: 'san_id IN (SELECT id FROM sans WHERE workspace_id = ?)',
 };
 
 /**
  * Huella corta del libro, para comparar dos dispositivos o un respaldo restaurado leyéndola en voz alta. Cubre lo
  * que hay ahora: moneda, cuentas, campos y opciones, todos los movimientos (también anulados) con sus números y
  * valores e impuestos, deudas, fijos, cierres, arqueos y contabilidad (facturas, conciliaciones, asientos, fotos por
- * su huella; perfil fiscal, comprobantes y lo presentado). No cubre lo que es de cada equipo (colores, orden, vistas,
+ * su huella; perfil fiscal, comprobantes y lo presentado), suscripciones, cortes de tarjeta y sanes. No cubre lo que es de cada equipo (colores, orden, vistas,
  * ajustes, contraseña), ni las preguntas del contador (hablan del libro, no lo cambian), ni el historial: imprimir un
  * informe deja una acción, y eso no hace distintos dos libros iguales. Un
  * espacio importado estrena ids, así que su huella no es la del original. Son 40 bits: basta para notar una

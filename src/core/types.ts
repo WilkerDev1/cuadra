@@ -55,6 +55,8 @@ export interface Account {
   archivedAt: Timestamp | null;
   createdAt: Timestamp;
   updatedAt: Timestamp;
+  /** Guarda el dinero de un san: no es una cuenta de la persona, ni sale entre ellas ni suma en el total. */
+  heldFor?: 'san';
 }
 export interface AccountWithBalance extends Account {
   balanceMinor: Minor;
