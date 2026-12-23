@@ -109,7 +109,7 @@ export async function currentSeals(tx: SqlExecutor, workspaceId: Id): Promise<Se
   for (;;) {
     const rows = await tx.all<TransactionRecord>(
       `SELECT ${selectColumns('transactions', 't')} FROM transactions t
-       WHERE t.id > ? AND t.workspace_id = ? ORDER BY t.id LIMIT ${CHUNK}`,
+       WHERE t.id > ? AND +t.workspace_id = ? ORDER BY t.id LIMIT ${CHUNK}`, // «+»: por id, sin ordenar el libro en cada lote
       [after, workspaceId],
     );
     for (const { row, seal } of await sealRows(tx, rows)) out.push([row.id, seal]);
@@ -163,7 +163,7 @@ async function chainLegacy(tx: SqlExecutor, scope: string, before: Id): Promise<
   for (;;) {
     const actions = await tx.all<AuditLogRecord>(
       `SELECT ${selectColumns('audit_log')} FROM audit_log
-       WHERE id > ? AND id <> ? AND workspace_id IS ? ORDER BY id LIMIT ${CHUNK}`,
+       WHERE id > ? AND id <> ? AND +workspace_id IS ? ORDER BY id LIMIT ${CHUNK}`,
       [after, before, scope === '' ? null : scope],
     );
     const last = actions[actions.length - 1];

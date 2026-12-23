@@ -20,7 +20,7 @@ import {
 import type { Id, IntegrityProblem, IntegrityReport, IsoDate } from '../types';
 import { base32Of, canonicalJson, codeStands, ISSUE_MESSAGE } from './codes';
 import { periodFigures, sameFigures, type ClosingSnapshot } from './period';
-import { chainHash, groupBy, scopeOf, sealOf, sealRows, type SealPair } from './seal';
+import { chainHash, groupBy, scopeOf, sealOf, type SealedMovement, type SealPair } from './seal';
 
 /** Problemas que se devuelven con detalle; el resto solo se cuenta. */
 export const MAX_PROBLEMS = 100;
@@ -106,27 +106,56 @@ type MovementState = { seal: string; accountId: Id; seq: number };
 
 const pairsOf = (seals: readonly AuditSealRecord[] | undefined): SealPair[] => (seals ?? []).map((s) => [s.transaction_id, s.hash]);
 
+/** Columnas de una tabla para `packed`. Un REAL va con quote(): como número de JSON perdería cifras. */
+const packedColumns = (columns: readonly string[], alias: string): string =>
+  columns.map((c) => (c === 'value_number' ? `CASE WHEN ${alias}.${c} IS NOT NULL THEN quote(${alias}.${c}) END` : `${alias}.${c}`)).join(', ');
+
+/**
+ * Filas de `columns` como un solo texto JSON. Con cien mil movimientos, crear un objeto por fila en el worker y
+ * clonarlo a la página cuesta más que calcular los hashes; un texto por lote cruza de una vez.
+ */
+async function packed<T>(ex: Pick<SqlExecutor, 'get'>, columns: readonly string[], alias: string, from: string, params: SqlValue[]): Promise<T[]> {
+  const row = await ex.get<{ j: string }>(`SELECT json_group_array(json_array(${packedColumns(columns, alias)})) AS j FROM ${from}`, params);
+  const number = columns.indexOf('value_number');
+  return (JSON.parse(row?.j ?? '[]') as SqlValue[][]).map((values) => {
+    const out: Record<string, SqlValue> = {};
+    for (let i = 0; i < columns.length; i++) out[columns[i]!] = values[i]!;
+    if (number >= 0 && values[number] !== null) out['value_number'] = Number(values[number]);
+    return out as T;
+  });
+}
+
 /** Un lote de eslabones detrás de donde va `walk`. Devuelve los movimientos que sellan, o null si no quedan. */
-async function walkBatch(ex: Pick<SqlExecutor, 'all'>, scope: string, walk: ChainWalk): Promise<Id[] | null> {
-  const links = await ex.all<AuditChainRecord>(
-    `SELECT ${selectColumns('audit_chain')} FROM audit_chain WHERE scope = ? AND pos > ? ORDER BY pos LIMIT ${BATCH}`,
-    [scope, walk.pos],
-  );
+async function walkBatch(ex: Pick<SqlExecutor, 'get'>, scope: string, walk: ChainWalk): Promise<Id[] | null> {
+  const at: SqlValue[] = [scope, walk.pos];
+  const batch = `(SELECT * FROM audit_chain WHERE scope = ? AND pos > ? ORDER BY pos LIMIT ${BATCH}) c`;
+  const links = await packed<AuditChainRecord>(ex, COLUMNS.audit_chain, 'c', batch, at);
   if (links.length === 0) return null;
-  const ids = [JSON.stringify(links.map((l) => l.action_id))];
-  const actions = await ex.all<AuditLogRecord>(
-    `SELECT ${selectColumns('audit_log')} FROM audit_log WHERE id IN (SELECT value FROM json_each(?))`, ids);
-  const changes = await ex.all<AuditChangeRecord>(
-    `SELECT ${selectColumns('audit_log_changes')} FROM audit_log_changes WHERE action_id IN (SELECT value FROM json_each(?)) ORDER BY action_id, ord`, ids);
-  const seals = await ex.all<AuditSealRecord>(
-    `SELECT ${selectColumns('audit_seals')} FROM audit_seals WHERE action_id IN (SELECT value FROM json_each(?))`, ids);
+  links.sort((a, b) => a.pos - b.pos);
+  const actions = await packed<AuditLogRecord>(ex, COLUMNS.audit_log, 'a', `${batch} JOIN audit_log a ON a.id = c.action_id`, at);
+  const changes = await packed<AuditChangeRecord>(ex, COLUMNS.audit_log_changes, 'x', `${batch} JOIN audit_log_changes x ON x.action_id = c.action_id`, at);
+  const seals = await packed<AuditSealRecord>(ex, COLUMNS.audit_seals, 's', `${batch} JOIN audit_seals s ON s.action_id = c.action_id`, at);
   const actionById = new Map(actions.map((a) => [a.id, a]));
-  const changesOf = groupBy(changes, (c) => c.action_id);
+  const changesOf = groupBy(changes.sort((a, b) => a.ord - b.ord), (c) => c.action_id);
   const sealsOf = groupBy(seals, (s) => s.action_id);
   for (const link of links) {
     walk.step(link, actionById.get(link.action_id), changesOf.get(link.action_id) ?? [], pairsOf(sealsOf.get(link.action_id)));
   }
   return seals.map((s) => s.transaction_id);
+}
+
+/** Lo que entra en el sello; search_text y updated_at no. */
+const SEALED_COLUMNS = COLUMNS.transactions.filter((c) => c !== 'search_text' && c !== 'updated_at');
+
+/** Sellos de lo que hay hoy en un lote de movimientos (`rows`: subconsulta con sus filas). */
+async function readSeals(ex: Pick<SqlExecutor, 'get'>, rows: string, params: SqlValue[], into: Map<Id, MovementState>): Promise<Id[]> {
+  const movements = await packed<SealedMovement>(ex, SEALED_COLUMNS, 't', `(${rows}) t`, params);
+  const values = groupBy(
+    await packed<FieldValueRecord>(ex, COLUMNS.transaction_field_values, 'v', `(${rows}) t JOIN transaction_field_values v ON v.transaction_id = t.id`, params),
+    (v) => v.transaction_id,
+  );
+  for (const t of movements) into.set(t.id, { seal: sealOf(t, values.get(t.id) ?? []), accountId: t.account_id, seq: t.seq });
+  return movements.map((t) => t.id);
 }
 
 function compareMovements(latest: ReadonlyMap<Id, string>, current: ReadonlyMap<Id, MovementState>, problems: ProblemSink): void {
@@ -304,21 +333,14 @@ async function attempt(driver: SqlDriver, clock: Clock, workspaceId: Id | null, 
   advance();
   while ((await walkBatch(driver, scope, walk)) !== null) advance();
 
-  const readMovements = async (ex: SqlExecutor, rows: readonly TransactionRecord[]) => {
-    for (const { row, seal } of await sealRows(ex, rows)) current.set(row.id, { seal, accountId: row.account_id, seq: Number(row.seq) });
-  };
   if (workspaceId !== null) {
     for (let after = ''; ; ) {
       // Sin transacción entre las dos lecturas: si algo cambia en medio, el final lo vuelve a leer.
-      const rows = await driver.all<TransactionRecord>(
-        `SELECT ${selectColumns('transactions')} FROM transactions WHERE workspace_id = ? AND id > ? ORDER BY id LIMIT ${BATCH}`,
-        [workspaceId, after],
-      );
-      await readMovements(driver, rows);
+      // «+» para que recorra por id: con el índice del espacio, SQLite ordenaría el libro entero en cada lote.
+      const ids = await readSeals(driver, `SELECT * FROM transactions WHERE +workspace_id = ? AND id > ? ORDER BY id LIMIT ${BATCH}`, [workspaceId, after], current);
       advance();
-      const last = rows[rows.length - 1];
-      if (last === undefined || rows.length < BATCH) break;
-      after = last.id;
+      if (ids.length < BATCH) break;
+      after = ids.reduce((max, id) => (id > max ? id : max), after);
     }
   }
 
@@ -332,10 +354,7 @@ async function attempt(driver: SqlDriver, clock: Clock, workspaceId: Id | null, 
       for (const id of ids) changed.add(id);
     }
     if (changed.size > 0) {
-      await readMovements(tx, await tx.all<TransactionRecord>(
-        `SELECT ${selectColumns('transactions')} FROM transactions WHERE workspace_id = ? AND id IN (SELECT value FROM json_each(?))`,
-        [scope, JSON.stringify([...changed])],
-      ));
+      await readSeals(tx, 'SELECT * FROM transactions WHERE workspace_id = ? AND id IN (SELECT value FROM json_each(?))', [scope, JSON.stringify([...changed])], current);
     }
     await checkUnchained(tx, scope, problems);
     if (workspaceId !== null) {

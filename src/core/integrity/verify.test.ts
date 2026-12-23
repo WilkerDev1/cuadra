@@ -3,6 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createTestCuadra, type TestCuadra } from '../../test/harness';
 import { tamper } from '../../test/tamper';
+import type { SqlExecutor } from '../ports';
 import type { Account, Field, Id, IntegrityProblem, Transaction, Workspace } from '../types';
 import { MAX_PROBLEMS, ProblemSink } from './verify';
 
@@ -300,6 +301,33 @@ describe('huella', () => {
     expect((await verify()).fingerprint).toBe(before);
     await t.cuadra.accounts.update(caja.id, { name: 'Caja chica' });
     expect((await verify()).fingerprint).not.toBe(before);
+  });
+});
+
+describe('coste', () => {
+  it('ningún lote ordena el libro entero', async () => {
+    const seen = new Set<string>();
+    const watch = (ex: SqlExecutor) => {
+      for (const m of ['all', 'get'] as const) {
+        const original = ex[m].bind(ex) as (sql: string, params?: never) => Promise<never>;
+        ex[m] = ((sql: string, params?: never) => {
+          if (/LIMIT \d{3,}/.test(sql)) seen.add(sql);
+          return original(sql, params);
+        }) as never;
+      }
+    };
+    const transaction = t.driver.transaction.bind(t.driver);
+    watch(t.driver);
+    t.driver.transaction = ((fn: (tx: SqlExecutor) => Promise<unknown>) => transaction((tx) => (watch(tx), fn(tx)))) as typeof t.driver.transaction;
+    await tamper(t.driver, 'DELETE FROM audit_seals', 'DELETE FROM audit_chain');
+    await t.cuadra.integrity.ensureSealed();
+    await verify();
+    expect(seen.size).toBeGreaterThanOrEqual(6);
+    for (const sql of [...seen]) {
+      const nulls = Array.from({ length: (sql.match(/\?/g) ?? []).length }, () => null);
+      const plan = await t.driver.all<{ detail: string }>(`EXPLAIN QUERY PLAN ${sql}`, nulls);
+      expect(plan.map((p) => p.detail).join('; '), sql).not.toContain('TEMP B-TREE');
+    }
   });
 });
 
