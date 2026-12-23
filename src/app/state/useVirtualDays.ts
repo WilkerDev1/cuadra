@@ -1,8 +1,8 @@
-// La lista virtualizada con el desplazamiento de la página. Se pinta solo lo que se ve, más la cabecera del día que toca,
+// Una lista por días, virtualizada, con el desplazamiento de la página. Se pinta solo lo que se ve, más la cabecera del día que toca,
 // que queda pegada arriba.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { defaultRangeExtractor, useWindowVirtualizer, type Range } from '@tanstack/react-virtual';
-import { activeDayIndex, type LedgerItem } from '../logic/days';
+import { activeDayIndex, type DayListItem } from './dayList';
 
 /** Medidas de los tokens en píxeles, y las vuelve a mirar si cambian (ratón, texto grande, densidad). */
 export function useTokenPx<K extends string>(tokens: Readonly<Record<K, string>>): Record<K, number> {
@@ -55,7 +55,7 @@ function useScrollMargin(ref: RefObject<HTMLElement | null>, above: number): num
   return margin;
 }
 
-export interface VirtualLedgerOptions {
+export interface VirtualDaysOptions {
   /** El elemento que contiene las filas: la lista, o el cuerpo de la tabla. */
   ref: RefObject<HTMLElement | null>;
   row: number;
@@ -65,7 +65,7 @@ export interface VirtualLedgerOptions {
   onEnd: () => void;
 }
 
-export function useVirtualLedger(items: readonly LedgerItem[], { ref, row, day, above, onEnd }: VirtualLedgerOptions) {
+export function useVirtualDays(items: readonly DayListItem[], { ref, row, day, above, onEnd }: VirtualDaysOptions) {
   const margin = useScrollMargin(ref, above);
   const days = useMemo(() => items.flatMap((it, i) => (it.type === 'day' ? [i] : [])), [items]);
   const active = useRef<number | null>(null);
@@ -87,8 +87,13 @@ export function useVirtualLedger(items: readonly LedgerItem[], { ref, row, day, 
     rangeExtractor,
     getItemKey: (i) => items[i]?.key ?? i,
   });
-  // Con otra medida de fila (de ratón a dedo, más densidad), lo estimado se rehace.
-  useEffect(() => v.measure(), [v, row, day]);
+  // Con otra medida de fila (de ratón a dedo, letra más grande), lo estimado se rehace y lo que está a la vista se mide de nuevo:
+  // si no, las filas de alto libre se quedan con la medida supuesta y se tapan.
+  useEffect(() => {
+    v.measure();
+    v.getTotalSize(); // Con lo supuesto ya puesto, o medir lo mismo que antes no contaría como cambio.
+    v.elementsCache.forEach((el) => v.measureElement(el as HTMLElement));
+  }, [v, row, day]);
   const virtual = v.getVirtualItems();
   const last = virtual.at(-1)?.index ?? -1;
   useEffect(() => {

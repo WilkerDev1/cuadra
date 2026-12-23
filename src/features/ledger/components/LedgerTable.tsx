@@ -5,6 +5,7 @@ import { useWorkspaceId } from '../../../app/data/hooks';
 import { useChangeContext } from '../../../app/record/ChangeHistory';
 import { useOpenDetail } from '../../../app/registry/inspector';
 import { useToday } from '../../../app/state/day';
+import { useTokenPx, useVirtualDays } from '../../../app/state/useVirtualDays';
 import { useT } from '../../../i18n';
 import { AmountText, RowMark, cx } from '../../../ui';
 import { columnsFor, type Column } from '../logic/columns';
@@ -14,7 +15,6 @@ import type { FilterSection } from './FilterSheet';
 import { DayTotal, PartsToggle } from './LedgerRows';
 import type { LedgerListProps } from './LedgerView';
 import { categoryOf, fieldText, RowAmount, useRowText } from './rowParts';
-import { useTokenPx, useVirtualLedger } from './useVirtualLedger';
 
 export function LedgerTable({ items, ctx, entering, selection, ids, keys, openParts, onToggleParts, onOpen, onEnd, width, onFilter }: LedgerListProps & { width: number; onFilter?: (section: FilterSection) => void }) {
   const t = useT();
@@ -24,7 +24,7 @@ export function LedgerTable({ items, ctx, entering, selection, ids, keys, openPa
   const text = useRowText();
   const detail = useOpenDetail();
   const px = useTokenPx({ row: 'var(--row-h-dense)', day: 'var(--ctl-h)', above: 'calc(var(--sticky-top) + var(--ctl-h))' });
-  const { v, virtual, margin, active } = useVirtualLedger(items, { ref: keys.ref, ...px, onEnd });
+  const { v, virtual, margin, active } = useVirtualDays(items, { ref: keys.ref, ...px, onEnd });
   keys.scrollTo.current = (i) => v.scrollToIndex(i);
 
   const filled = useMemo(() => new Set(items.flatMap((it) => (it.type === 'day' ? [] : Object.keys(it.row.values)))), [items]);
