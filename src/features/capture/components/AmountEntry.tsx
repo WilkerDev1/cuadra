@@ -4,7 +4,7 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode 
 import type { Minor } from '../../../core';
 import { useT } from '../../../i18n';
 import { getLocale } from '../../../i18n/format';
-import { AmountKeypad, AmountText, Button, Field, Input, formatExpression, type AmountKeypadHandle } from '../../../ui';
+import { AmountKeypad, AmountText, Button, Field, Input, SheetSave, formatExpression, type AmountKeypadHandle } from '../../../ui';
 import { useCurrency } from '../hooks';
 import { parseAmountText } from '../logic/amount';
 
@@ -73,7 +73,7 @@ function KeypadEntry({ kind, expr, onExprChange, onSubmit, onAnother, submitLabe
   );
 }
 
-function FieldEntry({ kind, expr, onExprChange, onSubmit, onAnother, submitLabel, anotherLabel, busy, error, children, autoFocus, focusSignal }: AmountEntryProps) {
+function FieldEntry({ expr, onExprChange, onSubmit, onAnother, submitLabel, anotherLabel, busy, error, children, autoFocus, focusSignal }: AmountEntryProps) {
   const t = useT('capture');
   const currency = useCurrency();
   const locale = getLocale();
@@ -122,16 +122,8 @@ function FieldEntry({ kind, expr, onExprChange, onSubmit, onAnother, submitLabel
 
   const invalid = touched && (parsed.status === 'invalid' || zero);
   const message = parsed.status === 'invalid' ? t('amount.invalid') : t('amount.zero');
-  const typed = kind === 'income' || kind === 'expense' ? kind : null;
-  const shown = minor ?? 0;
   return (
     <div className="cap-form" onKeyDown={onKey}>
-      <output id={resultId} className="cap-form__result" aria-live="polite" htmlFor={inputId}>
-        <span className="cap-form__expr num" aria-hidden={!(parsed.status === 'ok' && parsed.hasOps)}>
-          {parsed.status === 'ok' && parsed.hasOps ? formatExpression(parsed.expr, locale) : ' '}
-        </span>
-        <AmountText minor={shown} size="hero" {...(typed !== null && shown > 0 ? { kind: typed } : { neutral: true })} currency={currency} />
-      </output>
       <Field id={inputId} label={t('amount.label')} {...(invalid ? { error: message } : {})}>
         <Input
           ref={inputRef}
@@ -158,23 +150,33 @@ function FieldEntry({ kind, expr, onExprChange, onSubmit, onAnother, submitLabel
           }}
         />
       </Field>
+      {/* La cuenta, solo si hay alguna que hacer: el monto ya se lee en su campo. */}
+      <output id={resultId} className="cap-form__result" aria-live="polite" htmlFor={inputId}>
+        {parsed.status === 'ok' && parsed.hasOps ? (
+          <>
+            {formatExpression(parsed.expr, locale)} = <AmountText minor={parsed.minor} neutral currency={currency} />
+          </>
+        ) : null}
+      </output>
       {children}
       {error === undefined || error === null ? null : (
         <p className="cap-error" role="alert">
           {error}
         </p>
       )}
-      <div className="cap-form__actions">
-        <Button variant="primary" onClick={() => submit(false)} loading={busy === true} aria-keyshortcuts="Control+Enter">
-          {submitLabel}
-        </Button>
-        {onAnother === undefined ? null : (
-          <Button variant="secondary" onClick={() => submit(true)} disabled={busy === true} aria-keyshortcuts="Control+Shift+Enter">
-            {anotherLabel ?? t('saveAnother')}
-          </Button>
-        )}
-      </div>
       <p className="cap-form__keys">{onAnother === undefined ? t('keys.save') : t('keys.saveAnother')}</p>
+      <SheetSave>
+        <div className="cap-form__actions">
+          {onAnother === undefined ? null : (
+            <Button variant="secondary" size="lg" onClick={() => submit(true)} disabled={busy === true} aria-keyshortcuts="Control+Shift+Enter">
+              {anotherLabel ?? t('saveAnother')}
+            </Button>
+          )}
+          <Button variant="primary" size="lg" onClick={() => submit(false)} loading={busy === true} aria-keyshortcuts="Control+Enter">
+            {submitLabel}
+          </Button>
+        </div>
+      </SheetSave>
     </div>
   );
 }

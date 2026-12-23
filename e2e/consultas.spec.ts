@@ -1,6 +1,7 @@
 // Filtros y vistas guardadas, panel → movimientos y Resumen por categoría: las cifras cuadran entre pantallas.
 import type { Page } from '@playwright/test';
 import { expect, go, minorOf, test } from './fixtures';
+import { choose } from './helpers';
 
 /** Todas las cifras visibles de un texto, en orden. */
 function amounts(text: string): number[] {
@@ -10,19 +11,22 @@ function amounts(text: string): number[] {
 async function filterTotals(page: Page) {
   const region = page.getByRole('main').getByRole('region', { name: 'Totales del filtro' });
   await expect(region).toContainText('RD$');
-  const [inMinor = 0, outMinor = 0] = amounts(await region.innerText());
-  const count = /(\d[\d,]*) movimientos?/.exec(await region.innerText())?.[1] ?? '';
+  // Por su nombre: el neto va antes o después según el ancho.
+  const text = (await region.innerText()).replace(/\s+/g, ' ');
+  const after = (name: string) => amounts(text.slice(text.indexOf(name)))[0] ?? 0;
+  const [inMinor, outMinor] = [after('Entró'), after('Salió')];
+  const count = /(\d[\d,]*) movimientos?/.exec(text)?.[1] ?? '';
   return { inMinor: Math.abs(inMinor), outMinor: Math.abs(outMinor), count };
 }
 
 test('filtro y vista guardada', async ({ page, colmado }) => {
   await go(page, `/e/${colmado}/movimientos`);
   const all = await filterTotals(page);
-  await page.getByRole('button', { name: 'Filtros' }).click();
+  await page.getByRole('button', { name: 'Filtros', exact: true }).click();
   const sheet = page.getByRole('dialog', { name: 'Filtros' });
   await sheet.getByRole('group', { name: 'Tipo' }).getByRole('button', { name: 'Salida', exact: true }).click();
   await sheet.getByRole('group', { name: 'Categoría' }).getByRole('button', { name: 'Electricidad', exact: true }).click();
-  await sheet.getByRole('button', { name: 'Aplicar' }).click();
+  await sheet.getByRole('button', { name: /^Ver [\d,]+ movimientos?$/ }).click();
   await expect(sheet).toBeHidden();
   await expect(page).toHaveURL(/[?&]f=/);
   const filtered = await filterTotals(page);
@@ -37,7 +41,8 @@ test('filtro y vista guardada', async ({ page, colmado }) => {
   await expect(save).toBeHidden();
 
   const views = page.getByRole('group', { name: 'Vistas guardadas' });
-  await views.getByRole('button', { name: 'Todo', exact: true }).click();
+  // Tocar la que se está viendo la quita.
+  await views.getByRole('button', { name: 'Luz E2E', exact: true }).click();
   await expect.poll(async () => (await filterTotals(page)).outMinor).toBe(all.outMinor);
   await views.getByRole('button', { name: 'Luz E2E', exact: true }).click();
   await expect.poll(async () => (await filterTotals(page)).outMinor).toBe(filtered.outMinor);
@@ -83,7 +88,7 @@ test('resumen por categoría y su detalle', async ({ page, colmado, mobile }) =>
   // Con varias pruebas en paralelo la pantalla puede tardar en atar sus controles: se repite hasta que la URL
   // recoge la agrupación.
   await expect(async () => {
-    await controls.getByRole('combobox', { name: 'Agrupar por' }).selectOption({ label: 'Categoría' });
+    await choose(controls.getByRole('combobox', { name: 'Agrupar por' }), 'Categoría');
     await expect(page).toHaveURL(/[?&]por=(?!mes)/, { timeout: 2_000 });
   }).toPass({ timeout: 20_000 });
   await controls.getByRole('radiogroup', { name: 'Medida' }).getByText('Salidas', { exact: true }).click();

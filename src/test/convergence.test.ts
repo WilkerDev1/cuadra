@@ -52,7 +52,7 @@ describe('funciones', () => {
   /** Del núcleo y sin pantalla todavía. Al usarla, se quita. */
   const PENDING: Partial<Record<keyof Cuadra, readonly string[]>> = {
     accounts: ['get'],
-    attachments: ['counts', 'list', 'read', 'remove', 'restore'],
+    attachments: ['counts'],
     attention: ['closing'],
     backup: ['copyBefore', 'read'],
     books: ['fiscalYear'],
@@ -73,7 +73,7 @@ describe('funciones', () => {
     signals: ['list', 'review', 'unreview'],
     taxes: ['changeRate', 'create', 'deactivate', 'defaults', 'documents', 'enable', 'position', 'reactivate', 'setDefaults', 'suggest', 'update'],
     templates: ['applyWithKeys', 'get'],
-    transactions: ['createSplit', 'fillContext', 'habits', 'moveToAccount', 'setVoidReason', 'split', 'splitOf', 'unsplit'],
+    transactions: ['habits'],
     views: ['get'],
     vouchers: ['attach', 'get', 'link', 'list', 'unlink', 'update', 'void'],
     workspaces: ['create', 'reorder'],

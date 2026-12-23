@@ -235,6 +235,43 @@ describe('pausar, reanudar y terminar', () => {
   });
 });
 
+describe('deshacer lo que cambia el fijo entero', () => {
+  it('reanudar: otra vez en pausa desde el mismo día, y nada queda omitido', async () => {
+    const id = await make({ rule: { freq: 'week', startDate: '2026-06-01' }, amountMinor: 1_000 });
+    await S().pause(id);
+    const { pausedAt } = await S().get(id);
+    h.clock.setToday('2026-07-06');
+    const r = await S().resume(id);
+    expect((await S().undo(r.auditActionId!)).value.done.map((o) => o.dueDate)).toEqual(['2026-06-15', '2026-06-22', '2026-06-29']);
+    expect(await S().get(id)).toMatchObject({ status: 'paused', pausedAt, overdueCount: 2, occurrences: [] });
+    expect((await h.cuadra.audit.forEntity('schedule', id))[0]).toMatchObject({ action: 'pause', message: 'audit.schedule.undo_resume' });
+  });
+
+  it('volver a poner: otra vez terminado, con la fecha de antes', async () => {
+    const id = await make({ rule: monthly('2026-07-01') });
+    await S().end(id);
+    const { endedAt } = await S().get(id);
+    h.clock.setToday('2026-09-15');
+    const r = await S().reopen(id);
+    await S().undo(r.auditActionId!);
+    expect(await S().get(id)).toMatchObject({ status: 'ended', endedAt, occurrences: [] });
+  });
+
+  it('crear: el fijo termina; si desde entonces se pausó o cambió otra cosa, lo de después no se pisa', async () => {
+    const m = await S().create({ workspaceId: ws, kind: 'expense', accountId: cash, amountMinor: 5_000, description: 'Gas', rule: monthly('2026-07-01') });
+    await S().undo(m.auditActionId!);
+    expect(await S().list(ws)).toEqual([]);
+    const id = await make();
+    await S().pause(id);
+    h.clock.setToday('2026-08-03');
+    const r = await S().resume(id);
+    await S().pause(id);
+    const { pausedAt } = await S().get(id);
+    expect((await S().undo(r.auditActionId!)).auditActionId).toBeNull();
+    expect((await S().get(id)).pausedAt).toBe(pausedAt);
+  });
+});
+
 describe('editar', () => {
   it('cambiar la regla solo afecta a lo no resuelto', async () => {
     const id = await make({ rule: monthly('2026-04-01') });

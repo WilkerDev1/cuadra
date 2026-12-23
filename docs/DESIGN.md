@@ -115,17 +115,12 @@ Todo sale de `src/ui`. Si existe aquí, no lo escribas en tu feature. Las propie
 | Acción solo con icono | `IconButton` | Únicamente iconos conocidos; `label` obligatorio |
 | Más de dos acciones | `Menu` | |
 | Contestar una pregunta que ocupa la pantalla | `ChoiceTiles` | No dentro de un formulario |
-| Elegir 1 de 2 a 5, a la vista | `ButtonGroup` | No para navegar entre pantallas |
-| Elegir 1 de muchas | `Select` si son pocas y fijas; `Combobox` si crecen | Con `onCreate` crea al vuelo, sin diálogo y con las parecidas arriba |
-| Elegir cuenta | `AccountPicker` (`app/data/pickers`) | `Combobox` con saldo, por uso, y crear |
-| Elegir persona, categoría u otra lista | `OptionPicker` (`app/data/pickers`) | `Combobox` por uso, y crear en el campo |
-| Sí o no, con efecto inmediato | `Switch` | |
-| Marcar varias, o aceptar | `Checkbox`; una de varias con texto, `Radio` | Nunca un `<input>` suelto |
+| Primera vez de una pantalla, o casi vacía | `StartTiles` | Piezas de color que abren el formulario con el nombre puesto. Sin nada, `fill`; con pocos, una fila con lo que falta |
+| De qué es algo: un propósito, un servicio | `TintMark` | Icono o letra sobre una de las ocho tintas. El nombre, siempre al lado |
+| Rellenar o elegir un dato | La pieza de su dato | Ver «Qué pieza para cada dato», aquí abajo |
 | Filtros activos | `FilterChips`, `PeriodPicker` | |
 | Etiqueta pequeña | `Chip variant="info"` | |
-| Campo con su etiqueta | `Field` + `Input`, `Textarea`, `DateField`, `FieldInput` | |
-| Monto en móvil | `AmountKeypad` | |
-| Formulario o detalle | Ruta con `presentation: 'sheet'` | El marco pone hoja en móvil y panel en ancho. Si es largo, el botón va en `SheetSave` |
+| Formulario o detalle | Ruta con `presentation: 'sheet'` | El marco pone hoja en móvil y panel en ancho. El formulario se arma como dice §4 «Formulario» |
 | Pregunta o confirmación | `Dialog` | El título nombra la consecuencia |
 | Resultado de una acción | `useToast` | Con «Deshacer» si se puede |
 | Algo que la persona debe resolver | `Banner` | Uno por pantalla |
@@ -148,11 +143,41 @@ Todo sale de `src/ui`. Si existe aquí, no lo escribas en tu feature. Las propie
 | Cuánto va de un tope o de una meta | `Meter` | `pending` es lo que ya tiene dueño. La cifra siempre al lado, escrita |
 | Lo que casi nunca hace falta | `Disclosure` | «Más» en un formulario, «Historial» en una ficha |
 | Gráficas | `Bars`, `Line`, `Ladder`, `Sparkline` | |
-| Saldo de aquí a unas semanas | `Projection` | Marca el día más bajo con su cifra; con flechas o el dedo, el día elegido |
+| Saldo de aquí a unas semanas | `Projection` | Marca el día más bajo; su cifra la dice la pantalla. Con flechas o el dedo, el día elegido lleva la suya |
 
 `Fab` no se usa en una pantalla: la lima es solo de «Anotar» y la pone el marco; la de crear, del color de la app, sale de `PageHeader create`. Nunca están las dos en la misma esquina: en ancho «Anotar» vive en el riel.
 
 Obsoletos, con el mismo comportamiento hasta que se migren: `Segmented` → `ButtonGroup`; `ListRow` → `ListItem`; `LedgerList` → `List`; `LedgerDay` → `ListGroup`; `.meta`, `.small`, `.ink-2` → `.t-meta`, `.t-body-sm`.
+
+### 3.1 Qué pieza para cada dato
+
+Un campo es un trozo de papel con su rótulo dentro. **Donde hay renglón, se escribe; donde hay flecha, se elige; donde hay candado, no se toca y dice por qué.** Todo va en un `Field`, y los `Field` en un `FieldGroup`.
+
+| El dato | La pieza | Lo que hay que saber |
+|---|---|---|
+| Texto corto | `Input` | El `placeholder` es un ejemplo o nada: nunca repite el rótulo |
+| Texto que se repite: un concepto | `Combobox text onText` | Lo escrito vale tal cual, y además sugiere |
+| Texto largo | `Textarea` | Papel rayado que crece |
+| Teléfono, correo, RNC o cédula | `Input type="tel"`, `type="email"`, `format="taxId"` | Se ordenan solos y dicen qué les falta. Avisan, no impiden guardar |
+| Dinero | `MoneyInput` (`app/data`). Si es la única cifra y hay teclado de montos, `AmountKeypad` | Entiende «1500+250» |
+| Fecha de algo que se anota | `DateField posting` | Lo de un periodo cerrado sale con candado |
+| Fecha por venir | `DateField future="ok"`, con `min` si va después de otra | Los atajos van hacia delante |
+| Fecha que puede faltar | `clearable` | Vacía se lee «Sin fecha» |
+| Una de 2 a 4, cortas | `ButtonGroup` | Todas a la vista. No para navegar |
+| Una de pocas y fijas | `Select` | Con 8 o más trae buscador |
+| Una cuenta | `AccountPicker` (`app/data/pickers`) | Con su saldo, y crea |
+| Una persona, una categoría, otra lista del espacio | `OptionPicker` (`app/data/pickers`) | Por uso, con su color, y crea en el campo |
+| Una persona, cuando es la primera pregunta | `Combobox layout="inline" featured={4}` | Las de siempre en grande, con lo que deben. Elegida, `PersonLine` |
+| Una que se reconoce mejor viéndola | Cada opción dibujada: `NewFieldDialog`, `ReportList` | Un dibujo hecho con sus datos, no un icono |
+| Sí o no | `Switch` si vale al momento; `Checkbox` si se guarda con lo demás | Van en el `FieldGroup`, sin `Field` |
+| Varios textos | `TextList` | Enter añade, pegar varias líneas también |
+| Varias filas con lo mismo | `EditableRows` con `blank` | El renglón en blanco sustituye al botón «Añadir» |
+| Lo que no se puede cambiar | `Field lock="Mes cerrado hasta el 30 nov"` | El porqué, siempre |
+| Lo que calcula la app | Texto o `AmountText`, fuera de un `Field` | Nunca un campo de solo lectura |
+| Cualquiera, en una fila de filtros | `Select` y `DateField` con `size="chip"` y `aria-label` | Sin `Field`. Elegido, se entinta |
+| Un campo propio del espacio | `FieldInput` | Elige la pieza por su tipo |
+
+Del `Field`: `lead`, el protagonista; `half`, media fila; `aside`, un dato breve junto al rótulo («opcional»); `help`, si sin ella se equivocarían; `error`, con qué hacer. El `id` va en el `Field`, no en el control, o el control se queda sin nombre.
 
 **Iconos:** Lucide, trazo por defecto, `--icon-row` en filas y botones, `--icon-nav` en la navegación. Un icono significa una sola cosa en toda la app.
 
@@ -175,7 +200,7 @@ Los nombres de las pestañas tienen todo el ancho: un botón al lado las tapa en
 
 Un botón que solo sirve cuando algo cambió («Guardar») sale cuando cambia. `node scripts/tour.mjs` avisa de la pantalla que se pasa: más de una fila, más del 15 % del alto o un grupo partido en dos.
 
-**Lista.** `PageHeader` → filtros en una fila que se desliza → totales si los hay → `ListGroup` por día o `List`. Tocar abre el detalle; deslizar o ⋯ da las acciones. Más de cien filas, virtualiza y pasa `place`.
+**Lista.** `PageHeader` → filtros en una fila que se desliza → totales si los hay → `ListGroup` por día o `List`. En esa fila van el mes, los filtros, buscar en la lista y las vistas guardadas; a lo ancho sube junto al título, y en el teléfono, buscar es un icono que ocupa la fila mientras se escribe. Tocar abre el detalle; deslizar o ⋯ da las acciones. Más de cien filas, virtualiza y pasa `place`.
 
 **Detalle.** Ruta `sheet` y `Detail`, igual para un movimiento, una persona, una factura o una deuda: qué es, cifra (`AmountText size="l"`), nombre, fecha, dos o tres acciones y ⋯, datos, relacionado, historial. Los campos vacíos no se enseñan. Un dato que lleva a algún sitio es un enlace en toda la fila (`href`). `Related` recibe los datos hechos y sabe a dónde va cada cosa (`app/registry/entities`); lo que todavía no tiene pantalla se enseña sin enlace.
 
@@ -192,7 +217,50 @@ const keys = useListKeys({ rows: ids, selection, actions: { c: category, a: void
 
 **Tarea.** Traer, conciliar, contar, cerrar: ruta `task`, a pantalla completa. El paso va en la dirección (`?paso=columnas`): recargar no lo pierde y Atrás vuelve al anterior. Un paso al que todavía no se puede llegar (`reachable`) devuelve al último posible. El botón dice lo que pasa: «Traer 48 movimientos», no «Siguiente». Lo que hay que tener a la vista (el total, la foto) va en `aside`.
 
-**Formulario.** Ruta `sheet`, una columna. Primero lo que casi siempre cambia; lo opcional, tras «Más datos». Etiqueta encima, error debajo del campo. Un botón principal al pie, siempre a la vista. No lo deshabilites: al pulsarlo, señala lo que falta y lleva el foco allí. `useSheet().setDirty(true)` al editar.
+**Formulario.** Ruta `sheet`. Se compone, no se apila:
+
+1. **Di qué se está haciendo en una frase** («fiarle 350 a Carmen hasta el viernes»). Lo que está en la frase va primero y en ese orden. Lo que no está, detrás, y si casi nunca se toca, en un `Disclosure`.
+2. **Un protagonista** (`lead`): la cifra, o el nombre de lo que se crea. Uno o ninguno.
+3. **Un `FieldGroup` por asunto.** Uno solo no lleva título. Tres como mucho; si salen más, sobra algo o es una tarea con pasos.
+4. **Parejas de dos en dos** (`half`): dos datos cortos que se leen juntos, como Fecha y Vence. `half="wide"` si necesitan sitio, como Teléfono y Correo. Nunca una mitad suelta.
+5. **Lo que se sabe viene puesto**: hoy, la cuenta de siempre, lo que falta por cobrar.
+6. **Lo de casi siempre se ve sin desplazarse** a 390 × 844, y el botón principal no sale nunca de la vista: `SheetSave` en una hoja, el pie de `TaskFrame` en una tarea. Dice lo que hace: «Emitir n.º 12».
+7. **Un botón suelto no gasta una fila.** Va dentro de lo que cambia («Poner descuento», en el renglón de conceptos) o en ⋯.
+8. **No deshabilites el botón principal**: al pulsarlo, señala lo que falta y lleva el foco allí. `useSheet().setDirty(true)` al editar.
+
+*¿Una columna o dos?* Una, siempre, en hoja y en panel; las parejas no son columnas. Dos solo en página o tarea, y la segunda no lleva más campos de lo mismo: lleva el papel que se está rellenando, o lo que no sale en él. Si lo que se rellena acaba siendo un documento, se escribe sobre el documento (la factura) o se ve cambiar a su lado (Datos del negocio). No las dos cosas a la vez.
+
+*Iconos* en los campos: solo si se reconocen antes que el rótulo, y en todos los del bloque o en ninguno.
+
+*Ajustes que se guardan solos*: `AutoText`, y `useSpaceSettingParts` si el ajuste tiene varias partes. Con `useSpaceSetting`, dos campos seguidos se pisan.
+
+```tsx
+// Antes: cinco cajas iguales. Nada manda, «Vence» no se puede quitar y guardar queda bajo el pliegue.
+<Field label="Persona"><Select options={people} … /></Field>
+<Field label="Monto"><Input … /></Field>
+<Field label="Fecha"><DateField … /></Field>
+<Field label="Vence"><DateField … /></Field>
+<Field label="Nota"><Input placeholder="Escribe una nota" … /></Field>
+<Button variant="primary">Guardar</Button>
+
+// Después: a quién, cuánto y hasta cuándo.
+<FieldGroup>
+  <Field label="Persona"><OptionPicker field={contacts} … /></Field>
+  <Field label="Monto" lead><MoneyInput … /></Field>
+  <Field label="Fecha" half><DateField posting today={today} … /></Field>
+  <Field label="Vence" half><DateField future="ok" clearable min={date} today={today} … /></Field>
+  <Field label="Nota" aside="opcional"><Input … /></Field>
+</FieldGroup>
+<SheetSave><Button variant="primary" size="lg">Anotar deuda</Button></SheetSave>
+```
+
+En un formulario no van: campos fuera de un `FieldGroup`; un `<select>` o una fecha del sistema; bordes o cajas alrededor de un campo; un rótulo encima, fuera del campo; «Datos generales» y otros títulos que no dicen nada; ayuda bajo cada campo; asteriscos de obligatorio (se marca lo opcional, si hace falta); un botón «Añadir» donde cabe un renglón en blanco; una vista previa de lo que ya se está escribiendo.
+
+En las E2E, `choose(select, 'Banco')` y `fillDate(campo, '15/12/2026')` de `e2e/helpers.ts`: ni `Select` ni `DateField` son del sistema.
+
+**Anotar.** Se abre en el tipo que más se usa y basta el monto. Lo que se propone por costumbre se dice («Como otras veces: …») y se quita de un toque; nada se guarda sin que la persona pulse. Sin concepto se llama como su tipo, y sin categoría queda en «Por completar». En el teléfono, el monto, las teclas y el botón de guardar no salen de la vista. Un lote a medias se guarda solo en el equipo y se retoma donde se dejó.
+
+**Cambiar varios.** Lo marcado se cambia en una sola hoja (`/cambiar`): antes de aceptar dice cuántos cambian y cuáles no, y por qué. Al terminar, un aviso con «Deshacer».
 
 **Panel** (Inicio, Análisis). Una pieza protagonista y luego dos a cuatro grupos, de más a menos importante. En ancho, dos columnas como mucho. Cada bloque lleva a algún sitio. No repitas una cifra que ya está en pantalla.
 
@@ -235,6 +303,7 @@ nav: [
 ```
 
 - `order` menor: la pantalla a la que lleva el destino. De 10 en 10. En Control, Historial va en 90: la portada debe quedar por debajo.
+- `within`: id de la pantalla que la contiene. Sale en Buscar y en «Más», sin pestaña propia: deja marcada la de la otra. Suscripciones vive así dentro de Fijos.
 - `tabKey`: nombre corto para la pestaña (una palabra). `goKey`: letra tras `g`, sin repetir.
 - `fab: false` en la ruta si la pantalla ya tiene su botón principal. En Ajustes y «Más» el botón no sale.
 - Lo que se configura va en `settingsSections`, no en `nav`.
@@ -309,7 +378,7 @@ Español claro, de tú, para quien no sabe contabilidad.
 5. Degradados, brillos, vidrio, sombras en lo que no flota, emojis.
 6. Fila de tarjetas iguales con icono, número y texto. Usa `InOut`, `List` o una sola cifra.
 7. Colores, tamaños, radios o duraciones sueltos. Nombres obsoletos en código nuevo.
-8. Un `<button>`, `<select>`, casilla o diálogo hechos en la feature.
+8. Un `<button>`, `<select>`, casilla, fecha o diálogo hechos en la feature.
 9. Dinero sin `AmountText`, centrado, cortado con «…» o alineado a la izquierda en una tabla.
 10. Todo en mayúsculas; más de dos tamaños de texto en una fila.
 11. El mismo dato, enlace o acción dos veces en la pantalla. Un botón que lleva a una pestaña visible.
@@ -336,5 +405,5 @@ Español claro, de tú, para quien no sabe contabilidad.
 | `auth`, `capture`, `onboarding`, `workspaces` | Casillas y opciones hechas a mano → `Checkbox`, `Radio` |
 | `workspaces`, `onboarding` | Lomos y tinta propios → `SpaceMark`, `spaceTint` |
 | `settings` | «Plantilla del espacio» y «Plantillas» son una sola cosa |
-| `ledger`, `insights`, `reports`, `audit`, `settings`, `backup` | Cabeceras propias → `PageHeader`; listas propias → `List` |
+| `insights`, `reports`, `audit`, `settings`, `backup` | Cabeceras propias → `PageHeader`; listas propias → `List` |
 | Todas | Tokens obsoletos (§2.6). Las menciones a «DESIGN §10.x» en comentarios son del documento anterior: bórralas |

@@ -186,6 +186,8 @@ cuadra/
     │   │   ├── useCuadraQuery.ts
     │   │   ├── useCuadraMutation.ts
     │   │   └── hooks.ts         # useWorkspace, useAccounts, useFields, useBalances, useSetting...
+    │   ├── record/              # PÚBLICO: piezas de la ficha de un registro que usan varias features: Receipts (fotos
+    │   │                        # y PDF), SplitParts (reparto), TaxChips, ChangeHistory (historial con palabras), relations
     │   ├── moments/             # PÚBLICO: qué se celebra, se confirma o solo se responde (§5.1)
     │   ├── day/                 # DayWatcher: el día nuevo y los fijos vencidos de cada espacio (§5.1)
     │   └── state/
@@ -214,8 +216,8 @@ cuadra/
     │   ├── onboarding/          # P-02 aviso, plantilla, moneda, saldos iniciales, datos de ejemplo
     │   ├── home/                # P-03 inicio (pinta las HomeCards del registro)
     │   ├── accounts/            # P-04 cuentas: lista, orden, archivo, la página de cada una y contar la caja
-    │   ├── ledger/              # P-05 libro/movimientos, P-09 detalle + historial, filtros guardados
-    │   ├── capture/             # P-06 formulario + teclado, P-07 tabla, P-08 transferencia
+    │   ├── ledger/              # P-05 lista, ficha, dividir, cambiar varios, filtros guardados y lotes
+    │   ├── capture/             # P-06 formulario + teclado, P-07 lote (ráfaga o tabla), P-08 transferencia
     │   ├── upcoming/            # Por venir: agenda, fijos y suscripciones (un formulario y una ficha), proyección, presupuesto, apartados, repartir
     │   ├── insights/            # P-10 resumen configurable con gráficas
     │   ├── reports/             # P-11 informes + exportación
@@ -2574,6 +2576,7 @@ export interface NavEntry {
   destination: DestinationId;                      // uno de los ocho destinos; la entrada es una pantalla dentro de él
   tabKey?: string;                                 // nombre corto de la pestaña
   goKey?: string;                                  // atajo `g` + letra
+  within?: string;                                 // id de la pantalla que la contiene: sin pestaña propia
 }
 export interface QuickAction {                      // lo que ofrece el botón "+" (FAB)
   id: string; labelKey: string; icon: LucideIcon; tone: 'in' | 'out' | 'neutral';
@@ -2718,7 +2721,7 @@ View Transitions al navegar donde `document.startViewTransition` exista. El shel
 - `t('capture.saveAndNew')`, `t('audit.tx.edit', { seq: 12 })` con interpolación `{seq}` y plural simple `{n, plural, one {# movimiento} other {# movimientos}}` (implementación propia mínima, sin dependencia). Clave inexistente: en dev, `⟦clave⟧` visible y `console.warn`; en prod, la clave.
 - `useT()` devuelve `t`; los errores de dominio se traducen con `t('errors.' + code)` (archivo `errors.ts`, dueño: núcleo).
 - **Formato:** `src/i18n/format.ts` con `Intl` cacheado por locale: `formatMoney` (envuelve `Money.format` con la moneda del espacio), `formatDate` (`26 nov 2026`), `formatDayHeader` (`Hoy`, `Ayer`, `jueves 26`), `formatPeriod` (`noviembre 2026`, `T4 2026`). Locale por defecto **`es-DO`**, moneda por defecto **DOP, 2 decimales, símbolo `RD$`**. Locale en ajustes de instalación; moneda por espacio (un contador puede tener un cliente en USD).
-- Semana empieza en lunes. Fechas de entrada con `<input type="date">` nativo + atajos (Hoy, Ayer) en chips.
+- La semana empieza el día que diga el espacio (lunes si no dice nada). Las fechas se escriben o se eligen en `DateField`, que entiende «ayer» y «15/12»; las reglas del espacio (primer día, periodo cerrado) le llegan por `SpaceDateRules`.
 
 ### 5.5 Panel de Inicio (escritorio): gráficas por periodo
 

@@ -11,7 +11,7 @@ export function historySheet(
   t: Translate,
 ): Sheet {
   // El núcleo interpola el mensaje con `params` de texto y número; igual que en pantalla.
-  const base = auditToSheet(entries.map((e) => ({ ...e, params: textParams(e.params) })), { accounts: ctx.accounts }, t);
+  const base = auditToSheet(entries.map((e) => ({ ...e, params: textParams(e.params, ctx.change) })), { accounts: ctx.accounts }, t);
   const actionAt = base.columns.findIndex((c) => c.key === 'action');
   const changesAt = base.columns.findIndex((c) => c.key === 'changes');
   // Lo que se entrega lleva sus montos: no sirve el formato de la pantalla, que los tapa si se esconden.

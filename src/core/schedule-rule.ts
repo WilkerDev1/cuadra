@@ -186,7 +186,7 @@ export function describeRule(rule: ScheduleRule): RuleDescription {
   else if (freq === 'month' && every === 1 && days.length === 2) pattern = 'semimonthly';
   else if (freq === 'month' && days.length === 1) pattern = every === 1 ? 'monthly' : every === 3 ? 'quarterly' : every === 6 ? 'semiannual' : every === 12 ? 'yearly' : 'custom';
   else if (freq === 'year' && every === 1) pattern = 'yearly';
-  const lastDate = rule.maxTimes === null ? null : lastDueDate(rule);
+  const lastDue = rule.maxTimes === null ? null : lastDueDate(rule);
   return {
     pattern,
     freq,
@@ -197,18 +197,25 @@ export function describeRule(rule: ScheduleRule): RuleDescription {
     yearly: freq === 'year' ? { month: Number(rule.startDate.slice(5, 7)), day: Number(rule.startDate.slice(8, 10)) } : null,
     weekend: rule.weekend,
     ends:
-      rule.maxTimes !== null && lastDate !== null && (rule.endDate === null || lastDate < rule.endDate)
-        ? { by: 'times', times: rule.maxTimes, lastDate }
+      rule.maxTimes !== null && lastDue !== null && (rule.endDate === null || lastDue < rule.endDate)
+        ? { by: 'times', times: rule.maxTimes, lastDate: dateWithWeekendRule(lastDue, rule.weekend) }
         : rule.endDate !== null
           ? { by: 'date', date: rule.endDate }
           : null,
   };
 }
 
+/** El día en que pasa lo que no se repite (el cobro de un san, algo de una vez), ya corrido si cae en fin de semana. `null`: se repite. */
+export function onceOn(rule: ScheduleRule): IsoDate | null {
+  const due = rule.endDate === rule.startDate ? rule.startDate : rule.maxTimes === 1 ? lastDueDate(rule) : null;
+  return due === null ? null : dateWithWeekendRule(due, rule.weekend);
+}
+
 // ── Equivalente al mes ───────────────────────────────────────────────────────────────
 
-/** Veces que cae la regla en un año de 365 días, como fracción. */
+/** Veces que cae la regla en un año de 365 días, como fracción. Lo que pasa una sola vez no pesa al mes ni al año. */
 function timesPerYear(rule: ScheduleRule): { num: number; den: number } {
+  if (onceOn(rule) !== null) return { num: 0, den: 1 };
   switch (rule.freq) {
     case 'day':
       return { num: 365, den: rule.every };

@@ -151,3 +151,9 @@ export async function saveFileOrWarn(blob: Blob, name: string): Promise<SaveOutc
     return 'cancelled';
   }
 }
+
+/** Una dirección local para enseñar un archivo dentro de la app. Quien la pide la suelta al dejar de enseñarlo. */
+export function localUrl(blob: Blob): { url: string; release: () => void } {
+  const url = URL.createObjectURL(blob);
+  return { url, release: () => URL.revokeObjectURL(url) };
+}

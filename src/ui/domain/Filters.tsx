@@ -7,7 +7,8 @@ import { cx, htmlAttrs } from '../lib';
 import { Button } from '../primitives/Button';
 import { Chip } from '../primitives/Choice';
 import { Combobox, type ComboOption } from '../primitives/Combobox';
-import { DateField, Field, Input } from '../primitives/Form';
+import { DateField } from '../primitives/DateField';
+import { Field, Input } from '../primitives/Form';
 import { Switch } from '../primitives/Choice';
 
 // ── FieldInput ──────────────────────────────────────────────────────────────────────────
@@ -70,6 +71,8 @@ export function FieldInput({ field, value, onChange, today, onCreateOption, uses
           <DateField
             today={today}
             quick={false}
+            clearable
+            future="ok"
             value={value?.type === 'date' ? value.value : ''}
             onChange={(iso) => onChange(iso === '' ? undefined : { type: 'date', value: iso })}
           />

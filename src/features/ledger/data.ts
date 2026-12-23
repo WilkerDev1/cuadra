@@ -1,12 +1,15 @@
 // Datos y estado compartidos por las pantallas del libro.
 import { useCallback, useMemo } from 'react';
 import { useSearchParams } from 'react-router';
-import type { Account, Batch, Currency, DateRange, Field, Id, TransactionRow, TxFilter } from '../../core';
+import { reportToSheets, transactionsToSheet, type Account, type Batch, type BulkMove, type BulkSelection, type Cuadra, type Currency, type DateRange, type Field, type FieldValue, type Id, type TransactionRow, type TxFilter } from '../../core';
 import { useCuadra } from '../../app/data/CuadraProvider';
+import type { ExportSource } from '../../app/data/ExportButton';
 import { useAccounts, useFields, useWorkspace, useWorkspaceId } from '../../app/data/hooks';
 import { TX_TABLES } from '../../app/data/queryDefs';
 import { useCuadraQuery } from '../../app/data/useCuadraQuery';
-import { getLocale } from '../../i18n/format';
+import { useReversible } from '../../app/data/useReversible';
+import { useToday } from '../../app/state/day';
+import { useT } from '../../i18n';
 import { DEFAULT_CURRENCY } from '../../ui';
 import { readLedgerSearch, writeLedgerSearch } from '../../app/data/txFilterUrl';
 
@@ -22,29 +25,18 @@ export function useLookups(): { accounts: Account[]; fields: Field[]; ready: boo
 }
 
 /** Filtro de la pantalla leído de la URL y su escritor (`replace` para no llenar el historial al teclear). */
-export function useUrlFilter(opts: { defaultPeriod: DateRange; fixedAccountId?: Id }) {
+export function useUrlFilter({ defaultPeriod }: { defaultPeriod: DateRange }) {
   const [search, setSearch] = useSearchParams();
-  const state = useMemo(() => readLedgerSearch(search, { period: opts.defaultPeriod }), [search, opts.defaultPeriod]);
-  const filter = useMemo<TxFilter>(
-    () => (opts.fixedAccountId === undefined ? state.filter : { ...state.filter, accountIds: [opts.fixedAccountId] }),
-    [state.filter, opts.fixedAccountId],
-  );
+  const state = useMemo(() => readLedgerSearch(search, { period: defaultPeriod }), [search, defaultPeriod]);
   const setFilter = useCallback(
-    (next: TxFilter, how: { replace?: boolean } = {}) => {
-      const qs = writeLedgerSearch(next, {
-        defaultPeriod: opts.defaultPeriod,
-        keep: search,
-        ...(opts.fixedAccountId === undefined ? {} : { fixedAccountId: opts.fixedAccountId }),
-      });
-      setSearch(qs, { replace: how.replace === true });
-    },
-    [opts.defaultPeriod, opts.fixedAccountId, search, setSearch],
+    (next: TxFilter, how: { replace?: boolean } = {}) => setSearch(writeLedgerSearch(next, { defaultPeriod, keep: search }), { replace: how.replace === true }),
+    [defaultPeriod, search, setSearch],
   );
-  return { filter, setFilter, viewId: state.viewId, invalid: state.invalid };
+  return { filter: state.filter, setFilter, viewId: state.viewId, invalid: state.invalid };
 }
 
 /** Todas las filas del filtro (para exportar): páginas de 500 hasta el final. */
-export function useFetchAll() {
+function useFetchAll() {
   const cuadra = useCuadra();
   const ws = useWorkspaceId();
   return useCallback(
@@ -62,6 +54,82 @@ export function useFetchAll() {
   );
 }
 
+/** Lo que se hace a lo marcado: poner campos, o cambiar fecha, cuenta, impuestos o estado. */
+export type BulkCall = { set: Readonly<Record<Id, FieldValue | null>> } | { move: BulkMove };
+
+/** `reconciled`: también lo ya conciliado. Solo cuenta al poner campos: el monto, la fecha y la cuenta de eso no cambian. */
+export const sendBulk = (c: Cuadra, workspaceId: Id, select: BulkSelection, call: BulkCall, opts: { reconciled?: boolean; dryRun?: boolean } = {}) => {
+  const dryRun = opts.dryRun === true;
+  return 'set' in call
+    ? c.bulk.reclassify({ workspaceId, select, set: call.set, dryRun, ...(opts.reconciled === true ? { include: ['reconciled'] } : {}) })
+    : c.bulk.move({ workspaceId, select, change: call.move, dryRun });
+};
+
+/** Cambiar en bloque al momento, con su aviso y «Deshacer». */
+export function useBulkApply() {
+  const cuadra = useCuadra();
+  const ws = useWorkspaceId();
+  const run = useReversible();
+  return (select: BulkSelection, call: BulkCall, toast: { key: string; params: Record<string, string | number> }, opts: { reconciled?: boolean } = {}) =>
+    run(async () => {
+      const action = (await sendBulk(cuadra, ws, select, call, opts)).auditActionId;
+      return async () => (action === null ? undefined : cuadra.bulk.revert(action));
+    }, toast);
+}
+
+/** Lo que se exporta de un filtro, menos lo quitado a mano. */
+export function useExportSource() {
+  const t = useT();
+  const fetchAll = useFetchAll();
+  const cuadra = useCuadra();
+  const ws = useWorkspaceId();
+  const currency = useCurrency();
+  const today = useToday();
+  const { accounts, fields } = useLookups();
+  return (name: string, select: { filter: TxFilter; except?: readonly Id[] }): ExportSource => {
+    const out = new Set(select.except);
+    return {
+      name: `${t('ledger.title')} ${name} ${today}`,
+      sheets: async (format) => {
+        const movements = transactionsToSheet((await fetchAll(select.filter)).filter((r) => !out.has(r.id)), fields, { accounts, currency, today });
+        // El informe suma todo el filtro: con algo quitado a mano, o en un CSV, va solo la tabla.
+        if (format === 'csv' || out.size > 0) return [movements];
+        // El libro del contador: los movimientos y, del mismo filtro, el resumen y las cuentas del informe.
+        const doc = await cuadra.reports.build(ws, { ...cuadra.reports.preset('summary', select.filter.period ?? { preset: 'all' }), filter: select.filter });
+        return reportToSheets(doc, undefined, movements);
+      },
+    };
+  };
+}
+
+/** Los nombres de lo que un filtro solo trae por su id: «de la deuda Juana», «del lote Caja 22 dic». */
+export function useFilterNames(filter: TxFilter): ReadonlyMap<string, string> {
+  const ws = useWorkspaceId();
+  const { taxIds = [], debtId, invoiceId, scheduleId, batchId } = filter;
+  const names = useCuadraQuery({
+    key: ['ledger.filterNames', ws, taxIds, debtId ?? '', invoiceId ?? '', scheduleId ?? '', batchId ?? ''],
+    tables: ['taxes', 'debts', 'invoices', 'schedules', 'batches', 'field_options'],
+    fn: async (c) => {
+      const found = new Map<string, string>();
+      // Un enlace viejo puede traer un id que ya no está: ese se queda sin nombre.
+      const add = async (id: Id | undefined, read: (id: Id) => Promise<string | null>) => {
+        const name = id === undefined ? null : await read(id).catch(() => null);
+        if (id !== undefined && name !== null && name !== '') found.set(id, name);
+      };
+      if (taxIds.length > 0) for (const x of await c.taxes.list(ws, { includeInactive: true })) found.set(x.id, x.name);
+      await add(debtId, async (id) => (await c.debts.get(id)).name);
+      await add(invoiceId, async (id) => ((n) => (n === null ? null : String(n)))((await c.invoices.get(id)).number));
+      await add(scheduleId, async (id) => (await c.schedules.get(id)).description);
+      await add(batchId, async (id) => (await c.batches.get(id)).label);
+      return found;
+    },
+    enabled: taxIds.length > 0 || [debtId, invoiceId, scheduleId, batchId].some((x) => x !== undefined),
+    keepPrevious: true,
+  }).data;
+  return names ?? NO_NAMES;
+}
+const NO_NAMES: ReadonlyMap<string, string> = new Map();
+
 export function useBatches() {
   const ws = useWorkspaceId();
   return useCuadraQuery<Batch[]>({ key: ['ledger.batches', ws], tables: ['batches', 'transactions'], fn: (c) => c.batches.list(ws, { limit: 1000 }) });
@@ -75,8 +143,4 @@ export function useBatch(id: Id | undefined) {
     fn: (c) => c.batches.get(id ?? ''),
     enabled: id !== undefined,
   });
-}
-
-export function useLocale(): string {
-  return getLocale();
 }

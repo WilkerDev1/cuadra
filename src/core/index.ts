@@ -289,6 +289,7 @@ export { normalizeSearch } from './text';
 export {
   dateWithWeekendRule,
   describeRule,
+  onceOn,
   invalidRuleField,
   lastDueDate,
   monthlyEquivalent,
@@ -471,6 +472,7 @@ export type { BackupKey, KeySource } from './crypto';
 export type { BatchesService, CaptureInput, CaptureResult, CaptureRow, CaptureRowError } from './services/batches';
 export type { BookRange, BooksPack, BooksService, JournalSource } from './services/books';
 export type * from './books/types';
+export { paceOf } from './services/budgets';
 export type {
   BudgetItemInput,
   BudgetMonth,
@@ -483,7 +485,7 @@ export type {
   BudgetState,
   UnbudgetedRow,
 } from './services/budgets';
-export type { BulkChangeResult, BulkSelection, BulkService, BulkSkip, BulkSkipReason, ReclassifyInput, SimilarMovements } from './services/bulk';
+export type { BulkChangeResult, BulkMove, BulkMoveInput, BulkSelection, BulkService, BulkSkip, BulkSkipReason, ReclassifyInput, SimilarMovements } from './services/bulk';
 export type { CashClue, CashComparison, CashCounted, CashCountInput, CashDay, CashDayPart, CashDeposit, CashExpectation, CashExplanation, CashMovement, CashService } from './services/cash';
 export type { ClosingPreview, ClosingsService, ClosingSuggestion } from './services/closings';
 export type {
@@ -674,7 +676,7 @@ export type {
 export { DUPLICATE_WINDOW_DAYS, isBackupOverdue } from './services/attention';
 export type { AttentionService } from './services/attention';
 export type { SignalsService } from './services/signals';
-export type { InvoiceIssuerSettings, SettingsMap, SettingsService, SpaceSetup, WorkspaceSettingsMap } from './services/settings';
+export type { CaptureDrafts, InvoiceIssuerSettings, SettingsMap, SettingsService, SpaceSetup, WorkspaceSettingsMap } from './services/settings';
 export type { SplitReceipt, SplitsService } from './services/splits';
 export type {
   AppliedTemplate,

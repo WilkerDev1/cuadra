@@ -65,6 +65,10 @@ export default {
   'audit.batch.void': '{count, plural, one {Se anuló el lote «{label}» (# movimiento)} other {Se anuló el lote «{label}» (# movimientos)}}',
   'audit.batch.restore': '{count, plural, one {Se restauró el lote «{label}» (# movimiento)} other {Se restauró el lote «{label}» (# movimientos)}}',
   'audit.bulk.reclassify': '{count, plural, one {Se cambió # movimiento} other {Se cambiaron # movimientos}} a «{what}»',
+  'audit.bulk.date': '{count, plural, one {Se cambió la fecha de # movimiento} other {Se cambió la fecha de # movimientos}} al {date}',
+  'audit.bulk.account': '{count, plural, one {# movimiento pasó} other {# movimientos pasaron}} a «{to}»',
+  'audit.bulk.taxes': '{count, plural, one {Se cambiaron los impuestos de # movimiento} other {Se cambiaron los impuestos de # movimientos}}: {what}',
+  'audit.bulk.void': '{count, plural, one {Se anuló # movimiento a la vez} other {Se anularon # movimientos a la vez}}',
   'audit.bulk.revert': '{count, plural, one {Se deshizo un cambio en # movimiento} other {Se deshizo un cambio en # movimientos}}',
   'audit.import.commit': '{imported, plural, one {Se importó # movimiento de «{fileName}»} other {Se importaron # movimientos de «{fileName}»}}',
   'audit.demo.seed': 'Se cargaron los datos de ejemplo «{name}» ({transactions} movimientos)',
@@ -137,6 +141,9 @@ export default {
   'audit.schedule.skip_many': '{count, plural, one {Se omitió # fecha de los fijos} other {Se omitieron # fechas de los fijos}}',
   'audit.schedule.unskip': 'Se recuperó «{description}» del {dueDate}',
   'audit.schedule.undo': '{count, plural, one {Se deshizo «{description}» del {dueDate}: vuelve a estar pendiente} other {Se deshicieron # fechas de los fijos: vuelven a estar pendientes}}',
+  'audit.schedule.undo_create': 'Se deshizo: «{description}» ya no está entre los fijos',
+  'audit.schedule.undo_resume': 'Se deshizo: el fijo «{description}» sigue en pausa',
+  'audit.schedule.undo_reopen': 'Se deshizo: «{description}» sigue terminado',
   'audit.schedule.reopen': '{skipped, plural, =0 {Se volvió a poner el fijo «{description}»} one {Se volvió a poner el fijo «{description}» (se omitió # fecha)} other {Se volvió a poner el fijo «{description}» (se omitieron # fechas)}}',
 
   // ── Deudas ──

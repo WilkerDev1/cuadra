@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Destination } from '../registry/select';
 import type { DestinationId, NavEntry, SettingsSectionDef } from '../registry/types';
-import { locate, tabHref, tabsOf } from './navigation';
+import { locate, tabFor, tabHref, tabsOf } from './navigation';
 
 const icon = (() => null) as unknown as NavEntry['icon'];
 const dest = (id: DestinationId, ...to: string[]): Destination => {
@@ -61,5 +61,21 @@ describe('tabsOf', () => {
     expect(tabsOf(all[2])).toEqual([]);
     expect(tabsOf(dest('settings', 'a', 'b'))).toEqual([]);
     expect(tabsOf(undefined)).toEqual([]);
+  });
+  it('una pantalla que vive dentro de otra no lleva pestaña: marca la de quien la contiene', () => {
+    const upcoming = dest('upcoming', 'agenda', 'fijos', 'suscripciones');
+    const [, fixed, subs] = upcoming.sections as [NavEntry, NavEntry, NavEntry];
+    subs.within = 'fijos';
+    const tabs = tabsOf(upcoming);
+    expect(tabs.map((s) => s.id)).toEqual(['agenda', 'fijos']);
+    expect(tabFor(tabs, subs)).toBe(fixed);
+    expect(tabFor(tabs, fixed)).toBe(fixed);
+  });
+  it('lo que se abre desde otro sitio no es pestaña, pero sigue en su destino', () => {
+    const [first, second] = dest('movements', 'movimientos', 'lotes').sections as [NavEntry, NavEntry];
+    const third: NavEntry = { ...second, id: 'x', to: 'x' };
+    const tabs = (...sections: NavEntry[]) => tabsOf({ ...dest('movements', 'movimientos'), sections }).map((s) => s.id);
+    expect(tabs(first, { ...second, tab: false })).toEqual([]);
+    expect(tabs(first, { ...second, tab: false }, third)).toEqual(['movimientos', 'x']);
   });
 });

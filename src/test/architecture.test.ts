@@ -43,7 +43,8 @@ export function classify(relPath: string): Node {
   if (top === 'features') return { layer: 'feature', path, feature: second };
   if (top === 'app') {
     // `app/settings` es el marco de Ajustes que comparten las features: mismas reglas que el registro.
-    if (second === 'registry' || second === 'settings') return { layer: 'registry', path };
+    // `app/record`, lo que comparten la ficha de una cosa y el formulario que la anota.
+    if (second === 'registry' || second === 'settings' || second === 'record') return { layer: 'registry', path };
     if (second === 'data') return { layer: 'app-data', path };
     // `app/paper` dibuja, imprime y guarda en PDF cualquier documento: lo comparten las features.
     if (second === 'state' || second === 'moments' || second === 'paper') return { layer: 'app-state', path };
@@ -88,7 +89,7 @@ export function checkInternal(from: Node, to: Node): Verdict {
       return deny('i18n solo importa core/money, core/dates y core/types');
     case 'ui':
       if (to.layer === 'ui' || to.layer === 'i18n') return null;
-      if (['core/types', 'core/money', 'core/dates'].includes(to.path)) return null;
+      if (['core/types', 'core/money', 'core/dates', 'core/fiscal/tax-id'].includes(to.path)) return null;
       return deny('ui solo importa módulos puros de core, i18n y ui');
     case 'registry':
     case 'app-data':

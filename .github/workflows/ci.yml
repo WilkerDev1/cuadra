@@ -1,11 +1,9 @@
-# Comprobaciones de cada PR y de cada push a una rama que no sea main (main la cubre pages.yml).
+# Comprobaciones de cada PR. Una rama sin PR se comprueba a mano; main la cubre pages.yml.
 # Las acciones van fijadas por commit, con la versión al lado.
 name: CI
 
 on:
   pull_request:
-  push:
-    branches-ignore: [main]
   workflow_dispatch:
 
 permissions:
@@ -38,14 +36,14 @@ jobs:
       - run: pnpm build:pages
 
   e2e:
-    name: E2E ${{ matrix.shard }}/4
+    name: E2E ${{ matrix.shard }}/5
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     strategy:
       # Que un fragmento falle no esconde lo que digan los demás.
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -65,7 +63,7 @@ jobs:
       # Con la caché llena no descarga nada: solo pone las bibliotecas del sistema.
       - run: pnpm exec playwright install --with-deps --no-shell chromium
       # playwright.config.ts compila la app y la sirve antes de probar.
-      - run: pnpm e2e --shard=${{ matrix.shard }}/4 --output=e2e-resultados
+      - run: pnpm e2e --shard=${{ matrix.shard }}/5 --output=e2e-resultados
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

@@ -10,7 +10,9 @@ import { useToday } from '../../../app/state/day';
 import { isOpenAccount } from '../../../core';
 import { useT } from '../../../i18n';
 import { Banner, Button, DateField, Field, Input, SheetSave } from '../../../ui';
+import { GoalMark } from '../components/looks';
 import { useAmountField } from '../components/words';
+import { goalTint } from '../logic/goalLook';
 import '../upcoming.css';
 
 export function Component() {
@@ -48,7 +50,7 @@ export function Component() {
       return;
     }
     create.mutate(
-      { workspaceId: ws, accountId, name: name.trim(), targetMinor: targetMinor === 0 ? null : targetMinor, targetDate: date === '' || targetMinor === 0 ? null : date, initialMinor },
+      { workspaceId: ws, accountId, name: name.trim(), color: `tint-${goalTint({ name, color: null })}`, targetMinor: targetMinor === 0 ? null : targetMinor, targetDate: date === '' || targetMinor === 0 ? null : date, initialMinor },
       {
         onSuccess: () => {
           sheet.setDirty(false);
@@ -60,9 +62,12 @@ export function Component() {
   const bad = (on: boolean, key: string) => (tried && on ? { error: t(key) } : {});
   return (
     <form className="up-form" onSubmit={save} noValidate>
-      <Field label={t('upcoming.goal.name')} {...bad(name.trim() === '', 'upcoming.goal.bad.name')}>
-        <Input value={name} onChange={(e) => edit(setName)(e.currentTarget.value)} maxLength={80} autoComplete="off" />
-      </Field>
+      <div className="up-who">
+        <GoalMark goal={{ name, color: null }} size="3rem" />
+        <Field label={t('upcoming.goal.name')} {...bad(name.trim() === '', 'upcoming.goal.bad.name')}>
+          <Input value={name} onChange={(e) => edit(setName)(e.currentTarget.value)} maxLength={80} autoComplete="off" />
+        </Field>
+      </div>
       <Field label={t('upcoming.goal.target')} aside={t('upcoming.optional')} {...bad(targetMinor === null, 'upcoming.form.bad.amount')}>
         <Input inputMode="decimal" className="num" prefix={amount.prefix} value={target} onChange={(e) => edit(setTarget)(e.currentTarget.value)} autoComplete="off" />
       </Field>

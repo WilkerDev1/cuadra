@@ -1,5 +1,5 @@
 // De qué espacio son los ajustes que se están viendo: el de la ruta o, en las pantallas de la app, el último abierto.
-import { useCallback } from 'react';
+import { useCallback, useRef } from 'react';
 import type { Id, SettingsMap, WorkspaceSettingsMap, WorkspaceSummary } from '../../core';
 import { useCuadra } from '../data/CuadraProvider';
 import { useOptionalWorkspaceId, useSetting, useWorkspaces } from '../data/hooks';
@@ -48,6 +48,42 @@ export function useSpaceSetting<K extends Key>(
     [cuadra, reversible, wsId, key],
   );
   return [data as WorkspaceSettingsMap[K] | undefined, save];
+}
+
+/**
+ * Un ajuste hecho de partes, cada una con su campo. Guarda (y deshace) solo la que cambia, sobre lo que haya en ese
+ * momento y por turnos: con el valor entero, escribir dos campos seguidos dejaba el primero como estaba.
+ */
+export function useSpaceSettingParts<K extends Key>(
+  wsId: Id | undefined,
+  key: K,
+): [WorkspaceSettingsMap[K] | undefined, (part: Partial<WorkspaceSettingsMap[K]>, toast?: { key: string; params?: Record<string, string | number> }) => Promise<boolean>] {
+  const cuadra = useCuadra();
+  const reversible = useReversible();
+  const [value] = useSpaceSetting(wsId, key);
+  const turn = useRef<Promise<unknown>>(Promise.resolve());
+  const save = useCallback(
+    (part: Partial<WorkspaceSettingsMap[K]>, toast?: { key: string; params?: Record<string, string | number> }) => {
+      const merge = (change: Partial<WorkspaceSettingsMap[K]>) => {
+        const done = turn.current.then(async () => {
+          if (wsId === undefined) throw new Error(`«${key}» se guardó sin espacio`);
+          const before = await cuadra.settings.getWs(wsId, key);
+          // Lo que no estaba puesto vuelve a no estarlo: un `undefined` no es un valor.
+          const next = Object.entries({ ...(before as object), ...change }).filter(([, v]) => v !== undefined);
+          await cuadra.settings.setWs(wsId, key, Object.fromEntries(next) as unknown as WorkspaceSettingsMap[K]);
+          return Object.fromEntries(Object.keys(change).map((k) => [k, (before as Record<string, unknown>)[k]])) as Partial<WorkspaceSettingsMap[K]>;
+        });
+        turn.current = done.catch(() => undefined);
+        return done;
+      };
+      return reversible(async (): Promise<Undo> => {
+        const before = await merge(part);
+        return () => merge(before);
+      }, toast === undefined ? undefined : { ...toast, about: `${wsId}:${key}` });
+    },
+    [cuadra, reversible, wsId, key],
+  );
+  return [value, save];
 }
 
 /** Un ajuste de la app guardado en la base: `[valor, guardar]`. Si no se pudo guardar, se dice. */

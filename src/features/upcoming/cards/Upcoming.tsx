@@ -1,7 +1,9 @@
-// Inicio: lo atrasado y lo próximo, con su «Pagado» en la fila. Encima, el ingreso que acaba de llegar y falta repartir.
+// Inicio: lo de hoy y lo próximo, con su «Pagado» en la fila. Lo atrasado ya está en «Pide atención». Encima, el ingreso
+// que acaba de llegar y falta repartir.
 import { useWorkspaceId } from '../../../app/data/hooks';
 import { queryDefs } from '../../../app/data/queryDefs';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
+import { useToday } from '../../../app/state/day';
 import { AgendaRow } from '../components/AgendaRow';
 import { ArrivalLine } from '../components/ArrivalLine';
 import { refKey } from '../logic/agenda';
@@ -11,7 +13,8 @@ const SHOWN = 4;
 
 export function Component() {
   const ws = useWorkspaceId();
-  const items = useCuadraQuery(queryDefs.forecast(ws, { days: 30 })).data?.items ?? [];
+  const today = useToday();
+  const items = (useCuadraQuery(queryDefs.forecast(ws, { days: 30 })).data?.items ?? []).filter((i) => i.date >= today);
   const noted = useCuadraQuery(queryDefs.noted(ws)).data;
   return (
     <>

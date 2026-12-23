@@ -35,8 +35,14 @@ export function tabHref(destination: Destination, section: NavEntry, wsId: strin
   return kept.size === 0 ? path : `${path}?${kept.toString()}`;
 }
 
-/** Las secciones que se enseñan como pestañas. Ajustes tiene su propia lista y un destino de una sola pantalla no lleva. */
+/** Las secciones que se enseñan como pestañas. Ajustes tiene su propia lista y un destino de una sola pestaña no lleva. */
 export function tabsOf(destination: Destination | undefined): NavEntry[] {
-  if (destination === undefined || destination.id === 'settings' || destination.sections.length < 2) return [];
-  return destination.sections;
+  if (destination === undefined || destination.id === 'settings') return [];
+  const tabs = destination.sections.filter((s) => s.tab !== false && s.within === undefined);
+  return tabs.length < 2 ? [] : tabs;
+}
+
+/** La pestaña que queda marcada: la propia o, en una pantalla que vive dentro de otra, la de esa otra. */
+export function tabFor(tabs: readonly NavEntry[], section: NavEntry): NavEntry {
+  return tabs.find((s) => s.id === (section.within ?? section.id)) ?? section;
 }

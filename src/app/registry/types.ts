@@ -28,7 +28,7 @@
 //     // una, el shell pinta sus pestañas encima de la página. Un destino sin secciones no aparece.
 //     // `tabKey` es el nombre corto de la pestaña; `goKey`, la `g` + letra del atajo.
 //     nav: [
-//       { id: 'capture', destination: 'movements', to: 'captura', labelKey: 'capture.nav', tabKey: 'common.section.capture',
+//       { id: 'capture', destination: 'movements', to: 'captura', labelKey: 'capture.nav', tab: false,
 //         icon: Rows3, order: 20 },
 //     ],
 //
@@ -127,6 +127,8 @@ export interface NavEntry {
   labelKey: string;
   /** Nombre corto en las pestañas del destino. Por defecto, `labelKey`. */
   tabKey?: string;
+  /** `false`: no es pestaña. Se llega desde otro sitio (el ⋯ de la primera, Anotar) y desde la búsqueda. */
+  tab?: false;
   icon: LucideIcon;
   /** Orden dentro del destino. La primera es a la que lleva el destino. */
   order: number;
@@ -134,6 +136,8 @@ export interface NavEntry {
   goKey?: string;
   /** Solo con este módulo puesto. */
   flag?: ModuleId;
+  /** Id de la sección que la contiene: se encuentra en la búsqueda y en «Más», pero no lleva pestaña propia. */
+  within?: string;
 }
 
 /** Lo que ofrece el botón «Anotar» (FAB). */
