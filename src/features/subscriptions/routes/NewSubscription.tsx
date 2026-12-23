@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react';
+import { useSearchParams } from 'react-router';
 import { useAccounts, useCurrency, useMoneyParse, useWorkspaceId } from '../../../app/data/hooks';
 import { queryDefs } from '../../../app/data/queryDefs';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
@@ -7,7 +8,7 @@ import { useSheet } from '../../../app/registry/sheet';
 import { useToday } from '../../../app/state/day';
 import { COMMON_SERVICES, matchService } from '../../../core';
 import { useT } from '../../../i18n';
-import { Button, ButtonGroup, Chip, DateField, Field, Input, Select, Switch } from '../../../ui';
+import { Button, ButtonGroup, Chip, DateField, Field, Input, Select, Switch, SheetSave } from '../../../ui';
 import '../subscriptions.css';
 
 type Every = 'week' | 'month' | 'year';
@@ -21,7 +22,9 @@ export function Component() {
   const currency = useCurrency();
   const accounts = useAccounts().data ?? [];
   const had = useCuadraQuery(queryDefs.subscriptions(ws)).data;
-  const [name, setName] = useState('');
+  // La lista de comunes llega aquí con el nombre ya puesto.
+  const [params] = useSearchParams();
+  const [name, setName] = useState(() => (params.get('cual') ?? '').slice(0, 80));
   const [amount, setAmount] = useState('');
   const [every, setEvery] = useState<Every>('month');
   const [next, setNext] = useState(today);
@@ -82,9 +85,11 @@ export function Component() {
       <Field label={t('subscriptions.form.account')}>
         <Select value={account} onChange={touch(setAccountId)} options={accounts.map((a) => ({ value: a.id, label: a.name }))} />
       </Field>
-      <Button type="submit" variant="primary" size="lg" fullWidth loading={create.isPending} className="subs-form__save">
-        {t('subscriptions.form.save')}
-      </Button>
+      <SheetSave>
+        <Button type="submit" variant="primary" size="lg" fullWidth loading={create.isPending}>
+          {t('subscriptions.form.save')}
+        </Button>
+      </SheetSave>
     </form>
   );
 }

@@ -5,9 +5,9 @@ import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { useGo } from '../../../app/registry/navigation';
 import { hrefOf } from '../../../app/registry/links';
-import type { ScheduleRule, SubscriptionView } from '../../../core';
+import { COMMON_SERVICES, type ScheduleRule, type SubscriptionView } from '../../../core';
 import { useT } from '../../../i18n';
-import { AmountText, Banner, Button, EmptyState, HeroAmount, IconButton, List, ListItem, PageHeader, Skeleton } from '../../../ui';
+import { AmountText, Banner, Button, Chip, EmptyState, HeroAmount, IconButton, List, ListItem, PageHeader, Skeleton } from '../../../ui';
 import { Mark, NoteText } from '../components/Note';
 import { everyKey } from '../logic';
 import '../subscriptions.css';
@@ -20,7 +20,8 @@ export function Component() {
   const money = useMoneyFormat();
   const currency = useCurrency();
   const q = useCuadraQuery(queryDefs.subscriptions(ws));
-  const ideas = useCuadraQuery(queryDefs.subscriptionIdeas(ws)).data ?? [];
+  const seen = useCuadraQuery(queryDefs.subscriptionIdeas(ws));
+  const ideas = seen.data ?? [];
   const accept = useCuadraMutation((c, key: string) => c.subscriptions.accept(ws, key), {
     successToast: (s) => ({ key: 'subscriptions.toast.added', params: { name: s.description } }),
   });
@@ -86,7 +87,16 @@ export function Component() {
           </List>
         </section>
       )}
-      {active.length > 0 ? <List label={t('subscriptions.title')}>{active.map(row)}</List> : ideas.length === 0 ? <EmptyState message={t('subscriptions.empty')} /> : null}
+      {active.length > 0 ? <List label={t('subscriptions.title')}>{active.map(row)}</List> : ideas.length > 0 || seen.isPending ? null : (
+        <EmptyState
+          message={t('subscriptions.empty')}
+          action={COMMON_SERVICES.slice(0, 6).map((s) => (
+            <Chip key={s.key} onClick={() => go(`${base}/nueva?cual=${encodeURIComponent(s.name)}`)}>
+              {s.name}
+            </Chip>
+          ))}
+        />
+      )}
       {cancelled.length === 0 ? null : (
         <section className="subs-ideas" aria-labelledby="subs-over">
           <h2 id="subs-over" className="t-title-lg">

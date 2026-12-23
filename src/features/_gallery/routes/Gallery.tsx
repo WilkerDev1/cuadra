@@ -1,11 +1,11 @@
 // Galería del sistema de diseño (#/_ui): cada pieza con sus estados, en claro y en oscuro a la vez.
 // Los datos son de ejemplo. Si cambias una pieza de src/ui, compruébala aquí.
 import { useId, useState, type ReactNode } from 'react';
-import { ArrowLeft, Ban, Check, Copy, Download, Eye, History, Layers, Lock, Pencil, Plus, Search, Tag, Trash2 } from 'lucide-react';
+import { ArrowLeft, Ban, Check, Copy, Download, Droplets, Eye, History, House, Layers, Lock, Pencil, Plus, Search, Smartphone, Tag, Trash2 } from 'lucide-react';
 import type { DateRange, FieldValue, TxKind } from '../../../core/types';
 import { useT } from '../../../i18n';
 import {
-  AccountChip, AmountKeypad, AmountText, Banner, Bars, Button, ButtonGroup, Card, Checkbox, Chip, Combobox, DateField,
+  AccountChip, AmountKeypad, AmountText, Banner, Bars, Button, ButtonGroup, Card, Checkbox, Chip, ChoiceTiles, Combobox, DateField,
   Dialog, DoneMark, DoubleRule, EmptyState, Fab, Field, FieldInput, FilterChips, HeroAmount, IconButton, InOut, InfoTip, Input,
   KIND_TONE, KindBadge, Ladder, Line, List, ListGroup, ListItem, LoadingIndicator, Menu, MovementRow, PageHeader,
   PeriodPicker, Progress, Radio, Select, Sheet, Skeleton, SpaceMark, Sparkline, SplitButton, Stamp, StampSlot, Switch, Table, Textarea,
@@ -153,8 +153,13 @@ function Choices() {
   const [on, setOn] = useState(true);
   const [radio, setRadio] = useState('a');
   const name = useId();
+  const [tiles, setTiles] = useState<string[]>(['agua']);
   return (
     <>
+      <h3 id={`${name}-tiles`} className="t-title-sm">
+        Respuestas a pantalla completa
+      </h3>
+      <ChoiceTiles multiple labelledBy={`${name}-tiles`} columns={3} value={tiles} onChange={setTiles} options={[{ value: 'casa', label: 'Alquiler', icon: House }, { value: 'agua', label: 'Agua', icon: Droplets }, { value: 'tel', label: 'Teléfono', icon: Smartphone }]} />
       <Row label="Grupo conectado: una entre pocas">
         <ButtonGroup label="Periodo" value={period} onChange={setPeriod} options={[{ value: 'mes', label: 'Mes' }, { value: 'tri', label: 'Trimestre' }, { value: 'ano', label: 'Año' }]} />
       </Row>

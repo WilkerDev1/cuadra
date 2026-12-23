@@ -112,6 +112,7 @@ Todo sale de `src/ui`. Si existe aquí, no lo escribas en tu feature. Las propie
 | Acción con variantes (Exportar CSV, XLSX…) | `SplitButton` | |
 | Acción solo con icono | `IconButton` | Únicamente iconos conocidos; `label` obligatorio |
 | Más de dos acciones | `Menu` | |
+| Contestar una pregunta que ocupa la pantalla | `ChoiceTiles` | No dentro de un formulario |
 | Elegir 1 de 2 a 5, a la vista | `ButtonGroup` | No para navegar entre pantallas |
 | Elegir 1 de muchas | `Select`; con búsqueda, `Combobox` | |
 | Sí o no, con efecto inmediato | `Switch` | |
