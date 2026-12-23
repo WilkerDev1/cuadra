@@ -8,6 +8,9 @@ import { invoiceTitle } from '../paper/invoicePaper';
 import { usePlace } from '../use';
 import { StateWord } from './StateWord';
 
+/** Un borrador se sigue escribiendo; lo demás se mira. */
+export const invoicePath = (i: Pick<InvoiceSummary, 'id' | 'state'>): string => (i.state === 'draft' ? `facturas/${i.id}/editar` : `facturas/${i.id}`);
+
 /** Facturas y cotizaciones en filas. `withPerson: false` en la ficha de la persona, que ya dice quién es. */
 export function InvoiceList({ items, currency, label, withPerson = true, selected = null }: { items: readonly InvoiceSummary[]; currency: Currency; label: string; withPerson?: boolean; selected?: string | null }) {
   const t = useT();
@@ -31,7 +34,7 @@ export function InvoiceList({ items, currency, label, withPerson = true, selecte
             selected={selected === i.id}
             trailing={<AmountText minor={amount} currency={currency} neutral voided={i.state === 'voided'} />}
             trailingMeta={<StateWord state={i.state} />}
-            {...open(i.state === 'draft' ? `facturas/${i.id}/editar` : `facturas/${i.id}`)}
+            {...open(invoicePath(i))}
           />
         );
       })}
