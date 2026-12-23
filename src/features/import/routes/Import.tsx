@@ -11,12 +11,13 @@ import { entityPath } from '../../../app/registry/entities';
 import { useGo } from '../../../app/registry/navigation';
 import { useSheet } from '../../../app/registry/sheet';
 import { TaskFrame, useTask } from '../../../app/registry/task';
+import { useBreakpoint } from '../../../app/state/breakpoint';
 import { leaveFile, takeFile } from '../../../app/state/openedFile';
 import { clearSharedText, peekSharedText } from '../../../app/state/sharedText';
 import { doubtsOf, isDomainError, rowTotals, type AccountWithBalance, type ColumnMapping, type Currency, type Decision, type Field as SpaceField, type Id } from '../../../core';
 import { useT } from '../../../i18n';
 import { formatDate, getLocale } from '../../../i18n/format';
-import { Banner, Button, Chip, EmptyState, Field, InOut, Progress, Select, Sheet, Skeleton } from '../../../ui';
+import { Banner, Button, Chip, EmptyState, Field, IconButton, InOut, Progress, Select, Sheet, Skeleton } from '../../../ui';
 import { Columns } from '../components/Columns';
 import { Doubts } from '../components/Doubts';
 import { FileStep } from '../components/FileStep';
@@ -48,6 +49,7 @@ function Bring({ accounts, fields, currency }: { accounts: readonly AccountWithB
   const cuadra = useCuadra();
   const go = useGo();
   const sheet = useSheet();
+  const compact = useBreakpoint() === 'compact';
   const pushToast = usePushToast();
   const warn = (error: unknown) => pushToast({ message: 'common.error.toast', params: { message: errorMessage(error, t) }, tone: 'warn' });
 
@@ -229,9 +231,9 @@ function Bring({ accounts, fields, currency }: { accounts: readonly AccountWithB
             action={
               <span className="imp-actions">
                 {book.review ? null : (
-                  <Button onClick={() => { leaveFile(book.file); go('/respaldo'); }}>{t('import.book.restore')}</Button>
+                  <Button size="sm" onClick={() => { leaveFile(book.file); go('/respaldo'); }}>{t('import.book.restore')}</Button>
                 )}
-                <Button onClick={() => { leaveFile(book.file); go('/abrir'); }}>{t(book.review ? 'import.book.see' : 'import.book.client')}</Button>
+                <Button size="sm" onClick={() => { leaveFile(book.file); go('/abrir'); }}>{t(book.review ? 'import.book.see' : 'import.book.client')}</Button>
               </span>
             }
           />
@@ -243,19 +245,25 @@ function Bring({ accounts, fields, currency }: { accounts: readonly AccountWithB
   const aside = (
     <div className="imp-aside">
       {reading === null ? null : <Totals reading={reading} currency={currency} />}
-      <Field label={t('import.account')}>
-        <AccountPicker accounts={accounts} value={accountId} onChange={chooseAccount} />
-      </Field>
-      {source?.kind === 'table' && source.sheets.length > 1 ? (
-        <Field label={t('import.sheet')}>
-          <Select options={source.sheets.map((s) => ({ value: s.sheet, label: s.sheet }))} value={source.sheet ?? ''} onChange={(v) => take(pickSheet(ctx, source.sheets, source.file, source.name, v))} />
+      <div className="imp-aside__set">
+        <Field label={t('import.account')}>
+          <AccountPicker accounts={accounts} value={accountId} onChange={chooseAccount} />
         </Field>
-      ) : null}
-      {source?.kind === 'table' && reading !== null ? (
-        <Button icon={Columns3} onClick={() => setColumnsOpen(true)}>
-          {t('import.columns')}
-        </Button>
-      ) : null}
+        {source?.kind === 'table' && source.sheets.length > 1 ? (
+          <Field label={t('import.sheet')}>
+            <Select options={source.sheets.map((s) => ({ value: s.sheet, label: s.sheet }))} value={source.sheet ?? ''} onChange={(v) => take(pickSheet(ctx, source.sheets, source.file, source.name, v))} />
+          </Field>
+        ) : null}
+        {source?.kind === 'table' && reading !== null ? (
+          compact ? (
+            <IconButton label={t('import.columns')} icon={Columns3} onClick={() => setColumnsOpen(true)} />
+          ) : (
+            <Button icon={Columns3} onClick={() => setColumnsOpen(true)}>
+              {t('import.columns')}
+            </Button>
+          )
+        ) : null}
+      </div>
     </div>
   );
   const columns = source?.kind === 'table' ? <Columns raw={source.raw} fields={fields} targets={targets} options={options} missing={mapped.ok ? [] : mapped.missing} onChange={setColumns} /> : null;

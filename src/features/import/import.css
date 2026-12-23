@@ -11,11 +11,12 @@
 .imp-file > :last-child > .ui-btn--ghost { margin-inline-start: calc(-1 * var(--s-3)); }
 .imp-actions { display: flex; flex-wrap: wrap; gap: var(--s-2); }
 
-.imp-aside { display: grid; gap: var(--s-3); }
-/* En el teléfono va encima de lo dudoso: que ocupe poco. */
+.imp-aside, .imp-aside__set { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-3); }
+/* En estrecho va encima de lo dudoso: las cifras y una sola fila de controles. */
 @media (width < 840px) {
-  .imp-aside { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: end; }
-  .imp-aside > :first-child:not(.ui-field), .imp-aside > .ui-btn:nth-child(4) { grid-column: 1 / -1; }
+  .imp-aside__set { display: flex; align-items: end; gap: var(--s-2); }
+  .imp-aside__set > .ui-field { flex: 1 1 0; min-inline-size: 0; }
+  .imp-aside__set > :not(.ui-field) { flex: none; }
 }
 .imp-switch { padding-inline: var(--s-4); }
 /* En el teléfono la respuesta va debajo de la duda: al lado no cabe lo que se pregunta. */
@@ -45,4 +46,9 @@
 .imp-done { display: grid; align-content: center; gap: var(--s-6); min-block-size: 100%; max-inline-size: 40rem; margin-inline: auto; }
 .imp-done__head { display: flex; align-items: center; gap: var(--s-4); }
 .imp-done__head h2:focus { outline: none; }
-.imp-done__actions { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+.imp-done__actions { display: flex; gap: var(--s-2); }
+/* En el teléfono los tres no caben en una fila: el principal entero y los otros dos, a medias, debajo. */
+@media (width < 600px) {
+  .imp-done__actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .imp-done__actions > :first-child { grid-column: 1 / -1; }
+}
