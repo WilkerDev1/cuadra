@@ -151,6 +151,18 @@ describe('organizarlo', () => {
   });
 });
 
+describe('organizarlo con número propio', () => {
+  it('poner mi cuota me tacha en el tablero, y mi número no se marca a mano', async () => {
+    const s = await create({ organizer: true });
+    const mine = s.terms.mine[0]!;
+    expect(s.board!.rounds[0]!.missing).toContain(mine);
+    const { value } = await h.cuadra.sans.put(s.id);
+    expect(value.board!.rounds[0]!.missing).not.toContain(mine);
+    expect(value.board!.rounds[1]!.missing).toContain(mine);
+    await expect(h.cuadra.sans.setPaid(s.id, { round: 2, number: mine, paid: true })).rejects.toMatchObject({ code: 'san_invalid' });
+  });
+});
+
 describe('cambiarlo y cerrarlo', () => {
   it('el nombre y la cuenta de donde sale se cambian; la agenda lo sigue', async () => {
     const s = await create();

@@ -50,7 +50,7 @@ export function Component() {
         <fieldset className="san-round__who" disabled={san.closedAt !== null}>
           <legend className="t-title">{t('sans.round.who')}</legend>
           {san.turns.map((m) => (
-            <Checkbox key={m.number} label={labelOf(m.number)} {...(m.mine || m.name !== null ? { description: t('sans.turn.number', { n: m.number }) } : {})} checked={put.shown(m.number, !missing.has(m.number))} onChange={(paid) => void put.ask(m.number, paid)} />
+            <Checkbox key={m.number} label={labelOf(m.number)} {...(m.mine ? { description: t('sans.round.yours'), disabled: true } : m.name !== null ? { description: t('sans.turn.number', { n: m.number }) } : {})} checked={put.shown(m.number, !missing.has(m.number))} onChange={(paid) => void put.ask(m.number, paid)} />
           ))}
         </fieldset>
       )}
