@@ -658,8 +658,9 @@ describe('queries: inicio y panel', () => {
     expect(d.balance.totalMinor).toBe(bal.totalMinor);
     expect(d.period).toMatchObject({ from: '2026-06-01', to: '2026-06-30', label: 'junio 2026' });
     expect(d.period.totals).toMatchObject({ inMinor: 5500, outMinor: 29000, count: 5 });
-    expect(d.previousPeriod).toMatchObject({ from: '2026-05-01', to: '2026-05-31', label: 'mayo 2026' });
-    expect(d.previousPeriod?.totals).toMatchObject({ inMinor: 90000, outMinor: 0 });
+    // Hoy es 15: se compara con mayo hasta el 15, no con mayo entero.
+    expect(d.previousPeriod).toMatchObject({ from: '2026-05-01', to: '2026-05-31', through: '2026-05-15', label: 'mayo 2026' });
+    expect(d.previousPeriod?.totals).toMatchObject({ inMinor: 0, outMinor: 0 });
     expect(d.balance.periodChangeMinor).toBe(5500 - 29000);
 
     expect(d.flow.map((f) => f.key)).toEqual(['2026-01', '2026-02', '2026-03', '2026-04', '2026-05', '2026-06']);
@@ -682,8 +683,15 @@ describe('queries: inicio y panel', () => {
     expect(d.breakdown.field).toEqual({ id: cat.id, label: 'Categoría' });
     expect(d.breakdown.groups.map((g) => [g.label, g.current.outMinor, g.previous?.inMinor])).toEqual([
       ['Servicios', 29000, 0],
-      ['Ventas', 0, 80000],
-      ['Sin valor', 0, 10000],
+      ['Sin valor', 0, 0],
+    ]);
+    // Un mes terminado se compara con el anterior entero.
+    const may = await q.dashboard(ws, { period: { preset: 'last_month' }, breakdown: { by: 'field', fieldId: cat.id } });
+    expect(may.previousPeriod).toMatchObject({ from: '2026-04-01', to: '2026-04-30', through: '2026-04-30', totals: { inMinor: 0, outMinor: 120000 } });
+    expect(may.breakdown.groups.map((g) => [g.label, g.current.inMinor, g.previous?.outMinor])).toEqual([
+      ['Ventas', 80000, 0],
+      ['Sin valor', 10000, 0],
+      ['Servicios', 0, 120000],
     ]);
     const cur = d.breakdown.groups.reduce((s, g) => s + g.current.inMinor, 0);
     expect(cur).toBe(d.period.totals.inMinor);

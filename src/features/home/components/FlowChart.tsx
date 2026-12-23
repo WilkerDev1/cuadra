@@ -1,12 +1,11 @@
 // Entradas y salidas del periodo, por día (mes), semana (trimestre) o mes (año y 12 meses): barras espejadas
 // (entradas arriba, salidas abajo con trama). En semanas y meses el neto va como punto unido por una línea fina; por
 // día sería ruido y queda en la ficha. Los cubos que aún no llegan quedan vacíos, salvo los movimientos con fecha
-// posterior a hoy, que se dibujan como barras programadas (contorno discontinuo): así las barras suman lo mismo que
-// los totales del periodo. Las semanas recortadas al borde del trimestre llevan una barra más estrecha. Cursor y
+// posterior a hoy, que se dibujan como barras programadas (contorno discontinuo). Las semanas recortadas al borde del trimestre llevan una barra más estrecha. Cursor y
 // teclado fijan un cubo; clic o Intro abre sus movimientos.
 import { useId, useMemo, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react';
 import { Link } from 'react-router';
-import type { Currency } from '../../../core';
+import type { Currency, Totals } from '../../../core';
 import { useMoneyFormat } from '../../../app/data/hooks';
 import { useT } from '../../../i18n';
 import { AmountText, cx, useAmountString } from '../../../ui';
@@ -24,6 +23,8 @@ const reachable = (b: Bucket) => !b.future || b.pending;
 
 export interface FlowChartProps {
   chart: PeriodChart;
+  /** Lo que entró y salió en el periodo, hasta hoy. `null` si ya se dice en otra parte. */
+  totals: Pick<Totals, 'inMinor' | 'outMinor' | 'netMinor'> | null;
   /** «noviembre 2026». */
   periodLabel: string;
   currency: Currency;
@@ -31,7 +32,7 @@ export interface FlowChartProps {
   onOpen: (bucket: BucketRange) => void;
 }
 
-export function FlowChart({ chart, periodLabel, currency, hrefFor, onOpen }: FlowChartProps) {
+export function FlowChart({ chart, totals, periodLabel, currency, hrefFor, onOpen }: FlowChartProps) {
   const t = useT();
   const fmt = useMoneyFormat();
   const amountString = useAmountString();
@@ -88,7 +89,6 @@ export function FlowChart({ chart, periodLabel, currency, hrefFor, onOpen }: Flo
     setSel(next);
   };
 
-  const total = buckets.reduce((a, b) => ({ in: a.in + b.inMinor, out: a.out + b.outMinor }), { in: 0, out: 0 });
   const active = shown === null ? undefined : geo.bars[shown];
   const axisText = (v: number) => (v === 0 ? '0' : `${v > 0 ? '+' : '−'}${fmt(Math.abs(v), { compact: true })}`);
   const widest = geo.ticks.reduce((w, tk) => (axisText(tk.value).length > w.length ? axisText(tk.value) : w), '');
@@ -116,18 +116,20 @@ export function FlowChart({ chart, periodLabel, currency, hrefFor, onOpen }: Flo
         <h2 className="home-h2">
           {t('home.flow.title')} <span className="home-h2__period">· {periodLabel}</span>
         </h2>
-        <div className="home-flow__readout" aria-hidden="true">
-          <span className="home-flow__fig">
-            <AmountText minor={total.in} kind="income" size="m" currency={currency} />
-          </span>
-          <span className="home-flow__fig">
-            <AmountText minor={total.out} kind="expense" size="m" currency={currency} />
-          </span>
-          <span className="home-flow__fig home-flow__net">
-            <span className="home-flow__netlabel">{t('home.kpi.net')}</span>
-            <AmountText minor={total.in - total.out} size="m" currency={currency} />
-          </span>
-        </div>
+        {totals === null ? null : (
+          <div className="home-flow__readout" aria-hidden="true">
+            <span className="home-flow__fig">
+              <AmountText minor={totals.inMinor} kind="income" size="m" currency={currency} />
+            </span>
+            <span className="home-flow__fig">
+              <AmountText minor={totals.outMinor} kind="expense" size="m" currency={currency} />
+            </span>
+            <span className="home-flow__fig home-flow__net">
+              <span className="home-flow__netlabel">{t('home.kpi.net')}</span>
+              <AmountText minor={totals.netMinor} size="m" currency={currency} />
+            </span>
+          </div>
+        )}
       </figcaption>
       <p className="visually-hidden" aria-live="polite">
         {announce}
