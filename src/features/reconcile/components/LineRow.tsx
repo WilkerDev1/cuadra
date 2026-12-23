@@ -1,6 +1,6 @@
 // Una línea del banco sin resolver: lo que dice el banco, lo que propone Cuadra y un botón para aceptarlo.
 import { ArrowLeftRight, CalendarPlus, EyeOff, Handshake, Link2, ListPlus, Unlink } from 'lucide-react';
-import { useEffect, useRef, type ReactNode } from 'react';
+import { memo, useEffect, useRef, type ReactNode } from 'react';
 import { useCurrency, useMoneyFormat, useWorkspaceId } from '../../../app/data/hooks';
 import { OptionPicker } from '../../../app/data/pickers';
 import { hrefFor, hrefOf } from '../../../app/registry/links';
@@ -19,8 +19,8 @@ export interface LineRowProps {
   desk: Desk;
   line: StatementLineView;
   editable: boolean;
-  /** Un movimiento del libro por su `id`, si está a mano. */
-  movementOf: (id: Id) => StatementMovement | undefined;
+  /** El movimiento del libro del que habla la fila: el que se le parece o el que se propone. */
+  about: StatementMovement | undefined;
   /** Es la que se está emparejando al lado. */
   selected: boolean;
   onAccept: (line: StatementLineView) => void;
@@ -31,11 +31,17 @@ export interface LineRowProps {
   place?: ListItemProps['place'];
 }
 
-export function LineRow({ desk, line, editable, movementOf, selected, onAccept, onAsk, onPair, onDo, place }: LineRowProps) {
+/** De la mesa entera, cada fila mira lo suyo: marcar una casilla no repinta las demás. Las funciones no cambian. */
+const same = (a: LineRowProps, b: LineRowProps): boolean =>
+  a.line === b.line && a.about === b.about && a.selected === b.selected && a.editable === b.editable && a.place === b.place &&
+  a.desk.ctx === b.desk.ctx && a.desk.failed === b.desk.failed && a.desk.category === b.desk.category && a.desk.taxes === b.desk.taxes &&
+  a.desk.today === b.desk.today && a.desk.waiting(a.line.id) === b.desk.waiting(b.line.id);
+
+export const LineRow = memo(function LineRow({ desk, line, editable, about, selected, onAccept, onAsk, onPair, onDo, place }: LineRowProps) {
   const t = useT();
   const go = useGo();
   const currency = useCurrency();
-  const { offer, to, says } = useOffer(desk, line, movementOf);
+  const { offer, to, says } = useOffer(desk, line, about);
   const waiting = desk.waiting(line.id);
   const name = line.description;
   const failed = desk.failed.get(line.id);
@@ -105,7 +111,7 @@ export function LineRow({ desk, line, editable, movementOf, selected, onAccept, 
           })}
     />
   );
-}
+}, same);
 
 /** La categoría, en la propia fila: se toca, se elige y el foco vuelve al botón de aceptar. */
 function CategoryCell({ desk, line }: { desk: Desk; line: StatementLineView }) {
@@ -164,7 +170,7 @@ interface Said {
 }
 
 /** Lo que propone la fila, dicho en una frase, y qué abre tocarla. */
-function useOffer(desk: Desk, line: StatementLineView, movementOf: LineRowProps['movementOf']): { offer: Offer | null; to: string | null; says: Said[] } {
+function useOffer(desk: Desk, line: StatementLineView, about: StatementMovement | undefined): { offer: Offer | null; to: string | null; says: Said[] } {
   const t = useT();
   const ws = useWorkspaceId();
   const money = useMoneyFormat();
@@ -177,20 +183,18 @@ function useOffer(desk: Desk, line: StatementLineView, movementOf: LineRowProps[
   if (offer === null) return { offer, to: null, says: closed };
   if (offer.do === 'changed') return { offer, to: movementPath(offer.movement.id), says: [{ text: t('reconciliation.say.changed', { amount: money(offer.movement.amountMinor), name: offer.movement.description }), warn: true }] };
   if (offer.do === 'look') {
-    const m = movementOf(offer.near.movementId);
     const why = t(`reconciliation.near.${offer.near.why}`);
-    return { offer, to: movementPath(offer.near.movementId), says: [{ text: m === undefined ? why : t('reconciliation.say.near', { why, name: m.description, amount: money(Math.abs(m.amountMinor)) }), warn: true }] };
+    return { offer, to: movementPath(offer.near.movementId), says: [{ text: about === undefined ? why : t('reconciliation.say.near', { why, name: about.description, amount: money(Math.abs(about.amountMinor)) }), warn: true }] };
   }
   const p = offer.proposal;
   if (p.as === 'match') {
     const first = p.transactionIds[0];
-    const m = first === undefined ? undefined : movementOf(first);
     const doubt = p.reasons.find((r) => r.code === 'several_alike' || r.code === 'sum');
     return {
       offer,
       to: first === undefined ? null : movementPath(first),
       says: [
-        { text: m === undefined ? t('reconciliation.propose.match') : t('reconciliation.say.match', { name: m.description, date: formatShortDate(m.date, today) }) },
+        { text: about === undefined ? t('reconciliation.propose.match') : t('reconciliation.say.match', { name: about.description, date: formatShortDate(about.date, today) }) },
         ...(doubt === undefined ? [] : [{ text: t(`reconciliation.reason.${doubt.code}`, { ...doubt } as Record<string, string | number>) }]),
       ],
     };

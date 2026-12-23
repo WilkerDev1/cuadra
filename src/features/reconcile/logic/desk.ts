@@ -129,6 +129,13 @@ export const withSolved = (v: StatementView, lineIds: ReadonlySet<Id>, state: 'm
   lines: v.lines.map((l) => (lineIds.has(l.id) ? { ...l, state, proposal: null, near: null } : l)),
 });
 
+/** El movimiento del libro del que habla la fila de una línea. */
+export function aboutOf(line: StatementLineView): Id | undefined {
+  const offer = offerOf(line);
+  if (offer?.do === 'look') return offer.near.movementId;
+  return offer?.do === 'match' ? offer.proposal.transactionIds[0] : undefined;
+}
+
 /** De qué está hecha la diferencia, sin lo que no dice nada que no se vea ya. */
 export const partsOf = (v: Pick<StatementView, 'parts'>): DifferencePart[] => v.parts.filter((p) => p.code !== 'unmarked');
 

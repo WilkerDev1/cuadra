@@ -13,7 +13,7 @@ import type { DifferencePartCode, Id, StatementLineView, StatementRecordItem, St
 import { useT } from '../../../i18n';
 import { formatShortDate } from '../../../i18n/format';
 import { AmountText, Button, Dialog, EmptyState, List, ListItem, LongList, Menu, prefersReducedMotion, type LongListHandle } from '../../../ui';
-import { bookRows, byHand, clearLines, openLines } from '../logic/desk';
+import { aboutOf, bookRows, byHand, clearLines, openLines } from '../logic/desk';
 import { Asks } from './Asks';
 import { Balance } from './Balance';
 import { FixSheet } from './BankSays';
@@ -91,6 +91,18 @@ export function Desk({ view: v }: { view: StatementView }) {
     });
   };
   const accept = (line: StatementLineView, own?: Partial<StatementRecordItem>) => advance(line, () => desk.accept(line, own));
+  // Lo que reciben las filas no cambia nunca: así solo se repinta la que cambió.
+  const latest = useRef({ accept, pair, advance });
+  latest.current = { accept, pair, advance };
+  const acts = useMemo(
+    () => ({
+      onAccept: (line: StatementLineView) => latest.current.accept(line),
+      onPair: (line: StatementLineView) => latest.current.pair(line),
+      onDo: (line: StatementLineView, act: () => Promise<boolean>) => latest.current.advance(line, act),
+      onAsk: setAsking,
+    }),
+    [],
+  );
 
   const onPart = useCallback((code: DifferencePartCode) => {
     if (code === 'opening_gap' || code === 'file_gap') return setFixing(true);
@@ -138,7 +150,7 @@ export function Desk({ view: v }: { view: StatementView }) {
           </div>
           <LongList ref={lineList} items={lines} keyOf={(l) => l.id} label={t('reconciliation.lines.title')} estimate={72}>
             {(line, place) => (
-              <LineRow desk={desk} line={line} editable={editable} movementOf={(id) => byId.get(id)} selected={detail?.endsWith(`/emparejar/${line.id}`) === true} onAccept={accept} onAsk={setAsking} onPair={pair} onDo={advance} place={place} />
+              <LineRow desk={desk} line={line} editable={editable} about={byId.get(aboutOf(line) ?? '')} selected={detail?.endsWith(`/emparejar/${line.id}`) === true} {...acts} place={place} />
             )}
           </LongList>
         </section>

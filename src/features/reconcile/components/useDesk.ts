@@ -11,12 +11,13 @@ import { playMoment, statementDone } from '../../../app/moments';
 import { useModule } from '../../../app/registry/hooks';
 import { useToday } from '../../../app/state/day';
 import { useUiStore } from '../../../app/state/uiStore';
-import { DomainError, type Id, type StatementLineView, type StatementRecordItem, type StatementSummary, type StatementView } from '../../../core';
+import { DomainError, type Id, type StatementLineView, type StatementRecordItem, type StatementSummary, type StatementView, type Tax } from '../../../core';
 import { t as tGlobal, useT, type TranslateParams } from '../../../i18n';
 import { formatShortDate } from '../../../i18n/format';
 import { itemsOf, itemOf, withMark, withSolved, type RecordContext } from '../logic/desk';
 
 type Undo = () => Promise<unknown>;
+const NO_TAXES: readonly Tax[] = [];
 
 export function useDesk(view: StatementView) {
   const t = useT();
@@ -35,7 +36,7 @@ export function useDesk(view: StatementView) {
   const category = fields?.find((f) => f.active && f.role === 'category' && f.type === 'list') ?? null;
   const closedThrough = useCuadraQuery(queryDefs.closing(ws)).data?.closing?.throughDate ?? null;
   const taxesOn = useModule('taxes');
-  const taxes = useCuadraQuery({ ...queryDefs.taxes(ws), enabled: taxesOn }).data ?? [];
+  const taxes = useCuadraQuery({ ...queryDefs.taxes(ws), enabled: taxesOn }).data ?? NO_TAXES;
 
   /** Categorías cambiadas en la fila y aún sin anotar. */
   const [chosen, setChosen] = useState<ReadonlyMap<Id, Id | null>>(new Map());

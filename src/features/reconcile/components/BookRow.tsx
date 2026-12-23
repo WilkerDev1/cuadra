@@ -1,5 +1,6 @@
 // Un movimiento del libro que el banco pasó o no: la casilla lo marca, y tocar la fila también. La flecha abre su ficha.
 import { ChevronRight } from 'lucide-react';
+import { memo } from 'react';
 import { useCurrency, useWorkspaceId } from '../../../app/data/hooks';
 import { hrefFor } from '../../../app/registry/links';
 import { useGo } from '../../../app/registry/navigation';
@@ -19,7 +20,11 @@ export interface BookRowProps {
   place?: ListItemProps['place'];
 }
 
-export function BookRow({ desk, movement: m, checked, editable, solves = false, place }: BookRowProps) {
+/** Solo se repinta la fila que cambia. */
+const same = (a: BookRowProps, b: BookRowProps): boolean =>
+  a.movement === b.movement && a.checked === b.checked && a.editable === b.editable && a.solves === b.solves && a.place === b.place && a.desk.today === b.desk.today;
+
+export const BookRow = memo(function BookRow({ desk, movement: m, checked, editable, solves = false, place }: BookRowProps) {
   const t = useT();
   const go = useGo();
   const ws = useWorkspaceId();
@@ -46,4 +51,4 @@ export function BookRow({ desk, movement: m, checked, editable, solves = false, 
         : { onOpen: open })}
     />
   );
-}
+}, same);
