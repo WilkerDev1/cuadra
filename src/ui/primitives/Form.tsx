@@ -3,7 +3,6 @@ import {
   forwardRef,
   useContext,
   useId,
-  useLayoutEffect,
   useMemo,
   useState,
   type InputHTMLAttributes,
@@ -23,8 +22,6 @@ interface FieldCtx {
   id: string;
   describedBy: string | undefined;
   invalid: boolean;
-  /** Un control con id propio lo avisa, para que la etiqueta apunte a él. Devuelve cómo soltarlo. */
-  claim: (id: string) => () => void;
 }
 const FieldContext = createContext<FieldCtx | null>(null);
 
@@ -55,23 +52,11 @@ export function Field({ label, help, error, aside, id, children, className }: Fi
   const helpId = help === undefined ? undefined : `${controlId}-help`;
   const errorId = error === undefined || error === null || error === false ? undefined : `${controlId}-err`;
   const describedBy = [errorId, helpId].filter(Boolean).join(' ') || undefined;
-  const [own, setOwn] = useState<string | null>(null);
-  const ctx = useMemo(
-    () => ({
-      id: controlId,
-      describedBy,
-      invalid: errorId !== undefined,
-      claim: (its: string) => {
-        setOwn((cur) => cur ?? its);
-        return () => setOwn((cur) => (cur === its ? null : cur));
-      },
-    }),
-    [controlId, describedBy, errorId],
-  );
+  const ctx = useMemo(() => ({ id: controlId, describedBy, invalid: errorId !== undefined }), [controlId, describedBy, errorId]);
   return (
     <div className={cx('ui-field', errorId !== undefined && 'ui-field--invalid', className)}>
       <div className="ui-field__head">
-        <label className="ui-field__label" htmlFor={own ?? controlId}>
+        <label className="ui-field__label" htmlFor={controlId}>
           {label}
         </label>
         {aside === undefined ? null : <span className="ui-field__aside">{aside}</span>}
@@ -95,10 +80,6 @@ export function Field({ label, help, error, aside, id, children, className }: Fi
 /** Lo que un control toma del `Field` que lo envuelve. */
 export function useControlProps(id: string | undefined, describedBy: string | undefined, invalid: boolean | undefined) {
   const ctx = useFieldControl();
-  const claim = ctx?.claim;
-  const stray = id !== undefined && id !== ctx?.id;
-  // Sin esto, un control con id propio dentro de un `Field` se queda sin nombre: la etiqueta apunta a un id que no existe.
-  useLayoutEffect(() => (stray ? claim?.(id) : undefined), [stray, id, claim]);
   return {
     // Manda el del `Field`: con otro, su etiqueta no nombraría a nadie.
     id: ctx?.id ?? id,
