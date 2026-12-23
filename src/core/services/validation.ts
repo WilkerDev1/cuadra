@@ -8,6 +8,7 @@
 //   negative_balance). Se calculan por lotes: pocas consultas aunque haya miles de filas.
 import { diffDays, isIsoDate } from '../dates';
 import { DomainError } from '../errors';
+import { assertOpenDates } from '../integrity/period';
 import { MAX_MINOR, Money } from '../money';
 import type { SqlExecutor } from '../ports';
 import {
@@ -47,6 +48,8 @@ export interface WorkspaceContext {
   options: Map<Id, FieldOptionRecord>;
   /** Cuentas pedidas que existen pero son de otro espacio. */
   foreignAccounts: Set<Id>;
+  /** Última fecha cerrada, o null. */
+  closedThrough: IsoDate | null;
 }
 
 /**
@@ -55,13 +58,14 @@ export interface WorkspaceContext {
  * `not_found` si el espacio no existe. Las columnas son TEXT/INTEGER (sin BLOB ni REAL): JSON las conserva.
  */
 export async function loadWorkspaceContext(tx: SqlExecutor, workspaceId: Id): Promise<WorkspaceContext> {
-  const row = await tx.get<{ workspace: string | null; accounts: string; fields: string; options: string }>(
+  const row = await tx.get<{ workspace: string | null; accounts: string; fields: string; options: string; closed: string | null }>(
     `SELECT
        (SELECT ${jsonObjectSql('workspaces', 'w')} FROM workspaces w WHERE w.id = :ws) AS workspace,
        (SELECT json_group_array(${jsonObjectSql('accounts', 'a')}) FROM accounts a WHERE a.workspace_id = :ws) AS accounts,
        (SELECT json_group_array(${jsonObjectSql('fields', 'f')}) FROM fields f WHERE f.workspace_id = :ws) AS fields,
        (SELECT json_group_array(${jsonObjectSql('field_options', 'o')})
-          FROM field_options o JOIN fields f ON f.id = o.field_id WHERE f.workspace_id = :ws) AS options`,
+          FROM field_options o JOIN fields f ON f.id = o.field_id WHERE f.workspace_id = :ws) AS options,
+       (SELECT MAX(c.through_date) FROM period_closings c WHERE c.workspace_id = :ws AND c.reopened_at IS NULL) AS closed`,
     { ws: workspaceId },
   );
   if (!row || row.workspace === null) throw new DomainError('not_found', { entity: 'workspace', id: workspaceId });
@@ -75,6 +79,7 @@ export async function loadWorkspaceContext(tx: SqlExecutor, workspaceId: Id): Pr
     fields: new Map(fields.map((f) => [f.id, f])),
     options: new Map(options.map((o) => [o.id, o])),
     foreignAccounts: new Set(),
+    closedThrough: row.closed,
   };
 }
 
@@ -275,6 +280,8 @@ export function assertLeg(
   assertAccount(ctx, leg.accountId, { isNew: opts.isNew });
   assertAmount(leg.amountMinor);
   assertDate(leg.date);
+  // Al editar manda transactions.change, que mira la fecha de antes y la de después (y deja guardar sin cambios).
+  if (opts.isNew) assertOpenDates(ctx.closedThrough, [leg.date]);
   assertDescription(leg.description);
   assertMaxLength(leg.description, MAX_DESCRIPTION_LENGTH, 'description');
   assertMaxLength(leg.notes, MAX_NOTES_LENGTH, 'notes');

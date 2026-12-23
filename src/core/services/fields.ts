@@ -2,6 +2,7 @@
 // aparecen solos en el formulario, los filtros y las agrupaciones. Se desactivan en vez de borrarse; solo
 // se borra lo que nunca se usó (ni siquiera en un anulado). El tipo no cambia nunca (F-31).
 import { DomainError } from '../errors';
+import { assertOpenDates, closedThrough } from '../integrity/period';
 import type { SqlExecutor } from '../ports';
 import {
   insertSql,
@@ -13,7 +14,7 @@ import {
   type FieldRecord,
 } from '../sql/rows';
 import { editDistance, normalizeSearch } from '../text';
-import type { AppliesTo, Field, FieldOption, FieldRole, FieldType, Id, Mutation } from '../types';
+import type { AppliesTo, Field, FieldOption, FieldRole, FieldType, Id, IsoDate, Mutation } from '../types';
 import { mutate, readTx, type CoreDeps, type UowCtx } from '../uow';
 import { requireWorkspace } from './workspaces';
 import { assertMaxLength, MAX_LABEL_LENGTH } from './validation';
@@ -735,14 +736,16 @@ export function createFieldsService(deps: CoreDeps): FieldsService {
           throw new DomainError('merge_different_field', { sourceId, targetId });
         }
         if (target.deactivated_at !== null) throw new DomainError('option_inactive', { optionId: targetId });
-        const moved = await ctx.tx.all<{ transaction_id: string }>(
-          'SELECT transaction_id FROM transaction_field_values WHERE value_option_id = ? ORDER BY transaction_id',
+        const moved = await ctx.tx.all<{ transaction_id: string; date: IsoDate }>(
+          `SELECT v.transaction_id, t.date FROM transaction_field_values v JOIN transactions t ON t.id = v.transaction_id
+           WHERE v.value_option_id = ? ORDER BY v.transaction_id`,
           [sourceId],
         );
         const schedules = await ctx.tx.all<{ schedule_id: string }>(
           'SELECT schedule_id FROM schedule_field_values WHERE value_option_id = ? ORDER BY schedule_id',
           [sourceId],
         );
+        assertOpenDates(await closedThrough(ctx.tx, workspaceId), moved.map((m) => m.date), { optionId: sourceId });
         const now = ctx.clock.now().toISOString();
         await ctx.tx.run('UPDATE transaction_field_values SET value_option_id = ? WHERE value_option_id = ?', [targetId, sourceId]);
         // Los fijos (también los terminados) siguen a la opción nueva: lo próximo que registren sale con ella.

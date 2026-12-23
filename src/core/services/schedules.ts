@@ -10,6 +10,7 @@ import { DomainError, isDomainError, type ErrorCode } from '../errors';
 import { Money } from '../money';
 import type { SqlExecutor } from '../ports';
 import { invalidRuleField, monthlyEquivalent, occurrenceOn, occurrencesBetween, rebaseRule, ruleDays, type RuleOccurrence } from '../schedule-rule';
+import { closedThrough } from '../integrity/period';
 import { fieldValueToRecord, insertSql, recordValues } from '../sql/rows';
 import type {
   AgendaItem,
@@ -31,7 +32,6 @@ import { mutate, readTx, type CoreDeps, type UowCtx } from '../uow';
 import type { AuditRecordInput } from './audit';
 import { debtMovementKind, insertDebtEntries, loadDebts, principalToStore, requireDebt, warnOverpaid, type NewDebtEntry } from './debts';
 import {
-  closedThrough,
   loadOccurrences,
   loadSchedules,
   localDay,

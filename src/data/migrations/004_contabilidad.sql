@@ -367,23 +367,42 @@ WHEN (SELECT account_id FROM statements WHERE id = NEW.statement_id) IS NOT (SEL
 BEGIN SELECT RAISE(ABORT, 'workspace_mismatch'); END;
 
 -- Los impuestos son contenido del movimiento: se sellan con él y no cambian en un periodo cerrado.
-CREATE TRIGGER unsealed_tax_insert AFTER INSERT ON transaction_taxes
-WHEN NOT EXISTS (SELECT 1 FROM settings WHERE scope_id = '' AND key = 'sys.maintenance')
-BEGIN INSERT INTO sys_unsealed (transaction_id) SELECT NEW.transaction_id WHERE NOT EXISTS (SELECT 1 FROM sys_unsealed WHERE transaction_id = NEW.transaction_id); END;
+-- La imagen que se compara con el sello anterior pasa a incluirlos.
+DROP VIEW sys_movement_image;
+CREATE VIEW sys_movement_image AS
+SELECT t.id AS transaction_id, json_object(
+  't', json_object('id', t.id, 'workspace_id', t.workspace_id, 'account_id', t.account_id, 'seq', t.seq, 'kind', t.kind,
+    'direction', t.direction, 'amount_minor', t.amount_minor, 'date', t.date, 'description', t.description,
+    'notes', t.notes, 'status', t.status, 'void_reason', t.void_reason, 'voided_at', t.voided_at,
+    'voided_with_batch', t.voided_with_batch, 'batch_id', t.batch_id, 'transfer_group_id', t.transfer_group_id,
+    'recorded_at', t.recorded_at),
+  'v', json((SELECT json_group_array(json_object('field_id', v.field_id, 'value_text', v.value_text,
+      'value_number', CASE WHEN v.value_number IS NOT NULL THEN quote(v.value_number) END, 'value_date', v.value_date,
+      'value_option_id', v.value_option_id, 'value_bool', v.value_bool))
+    FROM transaction_field_values v WHERE v.transaction_id = t.id)),
+  'x', json((SELECT json_group_array(json_array(x.tax_id, x.base_minor, x.amount_minor))
+    FROM transaction_taxes x WHERE x.transaction_id = t.id))
+) AS image FROM transactions t;
+CREATE TRIGGER unsealed_tax_insert BEFORE INSERT ON transaction_taxes
+WHEN NOT EXISTS (SELECT 1 FROM sys_unsealed WHERE transaction_id = NEW.transaction_id)
+ AND NOT EXISTS (SELECT 1 FROM settings WHERE scope_id = '' AND key = 'sys.maintenance')
+BEGIN INSERT INTO sys_unsealed (transaction_id, before) SELECT transaction_id, image FROM sys_movement_image WHERE transaction_id = NEW.transaction_id; END;
 CREATE TRIGGER closed_tax_insert BEFORE INSERT ON transaction_taxes
 WHEN EXISTS (SELECT 1 FROM transactions t JOIN period_closings c ON c.workspace_id = t.workspace_id AND c.reopened_at IS NULL AND c.through_date >= t.date WHERE t.id = NEW.transaction_id)
  AND NOT EXISTS (SELECT 1 FROM settings WHERE scope_id = '' AND key = 'sys.maintenance')
 BEGIN SELECT RAISE(ABORT, 'period_closed'); END;
-CREATE TRIGGER unsealed_tax_update AFTER UPDATE ON transaction_taxes
-WHEN NOT EXISTS (SELECT 1 FROM settings WHERE scope_id = '' AND key = 'sys.maintenance')
-BEGIN INSERT INTO sys_unsealed (transaction_id) SELECT NEW.transaction_id WHERE NOT EXISTS (SELECT 1 FROM sys_unsealed WHERE transaction_id = NEW.transaction_id); END;
+CREATE TRIGGER unsealed_tax_update BEFORE UPDATE ON transaction_taxes
+WHEN NOT EXISTS (SELECT 1 FROM sys_unsealed WHERE transaction_id = OLD.transaction_id)
+ AND NOT EXISTS (SELECT 1 FROM settings WHERE scope_id = '' AND key = 'sys.maintenance')
+BEGIN INSERT INTO sys_unsealed (transaction_id, before) SELECT transaction_id, image FROM sys_movement_image WHERE transaction_id = OLD.transaction_id; END;
 CREATE TRIGGER closed_tax_update BEFORE UPDATE ON transaction_taxes
 WHEN EXISTS (SELECT 1 FROM transactions t JOIN period_closings c ON c.workspace_id = t.workspace_id AND c.reopened_at IS NULL AND c.through_date >= t.date WHERE t.id = OLD.transaction_id)
  AND NOT EXISTS (SELECT 1 FROM settings WHERE scope_id = '' AND key = 'sys.maintenance')
 BEGIN SELECT RAISE(ABORT, 'period_closed'); END;
-CREATE TRIGGER unsealed_tax_delete AFTER DELETE ON transaction_taxes
-WHEN NOT EXISTS (SELECT 1 FROM settings WHERE scope_id = '' AND key = 'sys.maintenance')
-BEGIN INSERT INTO sys_unsealed (transaction_id) SELECT OLD.transaction_id WHERE NOT EXISTS (SELECT 1 FROM sys_unsealed WHERE transaction_id = OLD.transaction_id); END;
+CREATE TRIGGER unsealed_tax_delete BEFORE DELETE ON transaction_taxes
+WHEN NOT EXISTS (SELECT 1 FROM sys_unsealed WHERE transaction_id = OLD.transaction_id)
+ AND NOT EXISTS (SELECT 1 FROM settings WHERE scope_id = '' AND key = 'sys.maintenance')
+BEGIN INSERT INTO sys_unsealed (transaction_id, before) SELECT transaction_id, image FROM sys_movement_image WHERE transaction_id = OLD.transaction_id; END;
 CREATE TRIGGER closed_tax_delete BEFORE DELETE ON transaction_taxes
 WHEN EXISTS (SELECT 1 FROM transactions t JOIN period_closings c ON c.workspace_id = t.workspace_id AND c.reopened_at IS NULL AND c.through_date >= t.date WHERE t.id = OLD.transaction_id)
  AND NOT EXISTS (SELECT 1 FROM settings WHERE scope_id = '' AND key = 'sys.maintenance')

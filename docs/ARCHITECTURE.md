@@ -79,6 +79,9 @@ cuadra/
     │   ├── events.ts            # ChangeEvent, EventBus
     │   ├── uow.ts               # unidad de trabajo: transacción + auditoría + eventos
     │   ├── recipes.ts           # TxFilter, GroupBy, ViewRecipe (v1) + validación/resolución
+    │   ├── denominations.ts     # billetes y monedas por moneda, para el arqueo
+    │   ├── signals.ts           # umbrales de las señales y su cálculo puro
+    │   ├── integrity/           # cadena del historial, verificación, códigos y periodos cerrados (3.10)
     │   ├── sql/                 # SQL compartido (fragmentos y compilador de filtros)
     │   │   ├── filter.ts        # compileFilter(TxFilter) → { where, params }
     │   │   └── rows.ts          # mapeo fila SQL ↔ tipo de dominio
@@ -96,6 +99,10 @@ cuadra/
     │   │   ├── settings.ts
     │   │   ├── templates.ts     # aplicar plantilla JSON
     │   │   ├── backup.ts        # export/import JSON versionado
+    │   │   ├── integrity.ts     # verificar el libro, emitir y buscar códigos
+    │   │   ├── closings.ts      # cierre y reapertura de periodos
+    │   │   ├── cash.ts          # arqueo de caja
+    │   │   ├── signals.ts       # señales y su revisión
     │   │   └── importCsv.ts     # mapeo, vista previa, confirmación
     │   ├── export/              # tablas neutras para CSV/XLSX a partir de ReportDocument
     │   │   └── tabular.ts
@@ -110,7 +117,9 @@ cuadra/
     │   ├── migrations/
     │   │   ├── index.ts         # [{ version: 1, name: 'init', sql }] (import '?raw')
     │   │   ├── 001_init.sql
-    │   │   └── 003_perf_indexes.sql   # solo índices (docs/RENDIMIENTO.md)
+    │   │   ├── 002_porvenir_y_control.sql
+    │   │   ├── 003_perf_indexes.sql   # solo índices (docs/RENDIMIENTO.md)
+    │   │   └── 004_contabilidad.sql   # contactos, impuestos, facturas, conciliación, asientos… (PLAN-0.2 §9)
     │   ├── mutex.ts             # serializa llamadas y transacciones sobre una conexión
     │   ├── serialDriver.ts      # SqlDriver común: mutex + BEGIN IMMEDIATE/COMMIT/ROLLBACK + errores
     │   ├── errors.ts            # SqlError, DataError (fallos del adaptador), RAISE → DomainError
@@ -1362,6 +1371,7 @@ export interface AuthService {
   setAutoLock(minutes: number): Promise<void>;   // 0 = nunca; 1–1440; 5 por defecto
   touch(): void;                                 // la UI lo llama con cada interacción
   checkIdle(): boolean;                          // la UI lo llama cada ~15 s y en visibilitychange
+  confirmPassword(password: string): Promise<void>; // antes de algo delicado; no toca la sesión, mismo límite de intentos
   encrypt(plaintext: string): Promise<EncryptedEnvelope>;   // con la contraseña de la sesión abierta
   decrypt(envelope: EncryptedEnvelope): Promise<string>;
   subscribe(listener: (s: AuthStatus) => void): () => void;
@@ -1426,13 +1436,13 @@ export type BackupTable = 'workspaces' | 'accounts' | 'batches' | 'fields' | 'fi
 - **Tablas, no objetos de dominio:** el respaldo es un volcado fiel (incluye `seq`, `next_seq`, historial). Legible con cualquier visor JSON (espíritu de Paisa/Ledger).
 - **Excluido:** `schema_migrations` y las claves `sys.*` y `auth.*` de `settings` (estado interno y hashes de la contraseña del equipo). Restaurar conserva las de la instalación: un respaldo nunca cambia la contraseña local.
 - **Cifrado opcional:** con contraseña, el archivo es un sobre `EncryptedEnvelope` (AES-256-GCM, clave PBKDF2-SHA256, sal e IV nuevos por archivo, cabecera autenticada). Un respaldo hecho antes de cambiar la contraseña se abre solo con la contraseña con la que se hizo.
-- **Versiones:** `schemaVersion > actual` → `backup_from_newer_version` ("actualiza Cuadra"). `schemaVersion < actual` → se aplican en memoria los *upgraders* `src/core/services/backup-upgrades/<n>.ts` (uno por cada migración que cambie forma) antes de insertar. 001 no necesita ninguno.
+- **Versiones:** `schemaVersion > actual` → `backup_from_newer_version` ("actualiza Cuadra"). `schemaVersion < actual` → se aplican en memoria los *upgraders* `src/core/services/backup-upgrades/<n>.ts` (uno por cada migración que cambie forma) antes de insertar. 001 no necesita ninguno. Un respaldo del esquema 1 no trae las tablas de la 002 (`backupTablesOf`): se restauran vacías y `ensureSealed` estrena la cadena.
 - **Restaurar todo:** `exportBytes()` → copia automática (destino `CuadraDeps.backupAutoCopy`; si falla, no se restaura; sin destino, dentro de la base en `sys.backup.autoCopy`) → transacción: `INSERT sys.maintenance` → `DELETE` de todas las tablas en orden inverso de FK → `INSERT` en orden de FK con `runMany` → `DELETE sys.maintenance` → acción `backup_restore` en historial → `PRAGMA foreign_key_check` vacío o ROLLBACK.
 - **Importar un espacio:** se genera un mapa `idViejo → idNuevo` para todas las filas del espacio (incluidos `transfer_group_id`, `merged_into_id`, `params/meta` que contengan ids conocidos) y se inserta en modo mantenimiento (para conservar `seq`).
 
 ### 3.8 Notas de la Oleada 2 (donde el código cambió el contrato)
 
-**Migración 002: no se hizo.** `createMany` con 5 000 borradores tarda 415–494 ms en Node (la referencia mínima que impone el trigger, reservar e insertar fila a fila, es 304 ms). Queda para la Oleada 4 medirlo en el navegador real (OPFS); si pasa de ~1,5 s, el diseño propuesto para la 002 es que el trigger exija `seq = MAX(seq) + 1` y `seq < next_seq`, reservar un bloque por cuenta con un solo UPDATE e insertar con `runMany`. Tampoco se añadió el índice de cobertura `tx_ws_agg` que propuso 2C (baja el cubo del panel de ~15 a ~10 ms en Node): necesitaría esa migración.
+**Una migración para el volumen: no se hizo** (la 002 que existe hoy es otra cosa: 3.10). `createMany` con 5 000 borradores tarda 415–494 ms en Node (la referencia mínima que impone el trigger, reservar e insertar fila a fila, es 304 ms). Queda para la Oleada 4 medirlo en el navegador real (OPFS); si pasa de ~1,5 s, el diseño propuesto para la 002 es que el trigger exija `seq = MAX(seq) + 1` y `seq < next_seq`, reservar un bloque por cuenta con un solo UPDATE e insertar con `runMany`. Tampoco se añadió el índice de cobertura `tx_ws_agg` que propuso 2C (baja el cubo del panel de ~15 a ~10 ms en Node): necesitaría esa migración.
 
 **Movimientos (2A).**
 - Crear con un campo u opción inactivos es error duro (`field_inactive`, `option_inactive`); editar conserva los valores que no cambian y vaciar siempre se permite. Editar un anulado → `already_voided`; `duplicate` de un saldo inicial → `opening_exists`.
@@ -1492,6 +1502,102 @@ export type BackupTable = 'workspaces' | 'accounts' | 'batches' | 'fields' | 'fi
 - Los libros de ejemplo (`src/core/demo`) van en su propio bloque: se piden al cargar uno.
 - `main.tsx` registra el service worker siempre: unos segundos después de abrir el libro (para no competir por la red con la primera pantalla) o al momento si no se abre. Y el precache ya no lleva la galería ni la fuente vietnamita (112 entradas).
 - Al compilar se añade un meta CSP con `wasm-unsafe-eval` y `connect-src 'self' ipc: http://ipc.localhost` para Tauri.
+
+### 3.10 Integridad del libro y control (0.2)
+
+Diseño de [PLAN-0.2.md](PLAN-0.2.md) §3. El esquema está en `002_porvenir_y_control.sql`; el código, en `src/core/integrity/` y en los servicios `integrity`, `closings`, `cash` y `signals`.
+
+**La cadena.** Cada acción del historial ocupa una posición en la cadena de su ámbito (el espacio, o `''` para el historial de instalación) y guarda el hash de la anterior (`audit_chain`). La escribe la unidad de trabajo al final de cada `mutate`, en la misma transacción. Un servicio que cambie movimientos sin dejar acción hace fallar la transacción.
+
+| Qué se resume | Contenido | Dónde queda |
+|---|---|---|
+| Sello de un movimiento | Todas sus columnas menos `search_text` y `updated_at`, más los valores de sus campos. 128 bits de SHA-256 | `audit_seals`, uno por cada acción que lo tocó |
+| Eslabón | Ámbito, posición, hash anterior, la acción completa, sus líneas de cambio y los sellos que produjo. SHA-256 entero | `audit_chain` |
+| Código de verificación | Espacio, tipo, título, receta con fechas concretas, cifras impresas y el punto de la cadena en que se emitió. 60 bits en base32 de Crockford | `verification_codes` y el papel |
+| Huella del libro | Moneda, cuentas, campos y opciones, sellos de todos los movimientos, deudas, fijos, cierres y arqueos. 40 bits | No se guarda: sale en cada verificación |
+
+El sello se calcula con lo que se lee de la base, no con lo que el servicio cree haber escrito. Unos triggers apuntan en `sys_unsealed` cada movimiento tocado y cómo estaba antes del primer cambio (vista `sys_movement_image`). Si ese «antes» no coincide con su último sello, alguien lo cambió por fuera: se queda con el sello viejo y verificar lo señala, así que editarlo después desde la app no lo blanquea. Al empezar cada `mutate` se quitan las marcas y el modo mantenimiento que hubiera dejado alguien por fuera.
+
+Los libros de antes de la 0.2 estrenan la cadena con `integrity.ensureSealed()`, que se llama en cada arranque: encadena el historial que había y sella los movimientos como estén ese día. De lo anterior no responde; `IntegrityReport.since` dice desde cuándo cubre.
+
+**Qué detecta `verify`.** Cada fila de la tabla tiene una prueba que manipula la base de verdad, quitando los triggers (`integrity/verify.test.ts`).
+
+| Problema | Qué pasó por fuera de la app |
+|---|---|
+| `movement_changed` | Se cambió un movimiento o un valor de sus campos |
+| `movement_unsealed`, `movement_missing` | Se metió un movimiento, o se borró uno que tenía sello |
+| `seq_gap` | Falta un número de una cuenta |
+| `chain_broken`, `chain_gap`, `action_unchained` | Se cambió, se quitó o se añadió una acción del historial |
+| `closing_drift` | Un periodo cerrado ya no suma lo que sumaba |
+| `count_changed` | Un arqueo ya no dice lo que se anotó, o falta |
+| `code_orphan` | Un código emitido se cambió, se borró o apunta a un punto de la cadena que ya no es ese |
+
+**Qué no detecta.** No hay clave secreta: el libro está en el equipo de quien lo usa, y quien sepa programar puede calcular los mismos hashes.
+
+- Rehacer la cadena entera, cortar el final o borrarla para que se estrene de nuevo. Solo lo delata algo que esté fuera del equipo: un código impreso, la huella apuntada o un respaldo guardado en otro sitio. Si se borró, además, `since` es reciente.
+- Volver a un respaldo antiguo completo: es un libro coherente, solo que de antes. Los códigos impresos después salen como `unknown`.
+- Lo que se anotó mal o con mentira desde la propia app. Para eso están las señales y el historial.
+- El nombre de una cuenta o de una opción no entra en los sellos. Cambia la huella, pero no sale como problema.
+- La hora: es la del equipo y no se comprueba.
+
+**La huella** sirve para comparar dos equipos, o un respaldo restaurado, leyéndola en voz alta. No incluye el historial (imprimir un informe deja una acción y no cambia el libro) ni colores, orden, vistas o ajustes. Un espacio importado estrena ids, así que su huella no es la del original. 40 bits notan una diferencia, pero no resisten a quien busque a propósito dos libros con la misma.
+
+```ts
+export interface IntegrityService {
+  ensureSealed(): Promise<Id[]>;                 // espacios en los que se estrenó la cadena; idempotente
+  /** null: historial de instalación. Por lotes, no escribe nada. Cancelar lanza signal.reason. */
+  verify(workspaceId: Id | null, opts?: { onProgress?(p: { done: number; total: number }): void;
+    signal?: AbortSignal }): Promise<IntegrityReport>;
+  issueCode(input): Promise<{ code: string; display: string }>;  // para un informe, mejor reports.issueCode
+  verifyCode(text: string): Promise<VerificationResult>;         // admite guiones, minúsculas, O por 0, I y L por 1
+}
+export interface ClosingsService {
+  suggest(workspaceId: Id): Promise<{ throughDate: IsoDate | null; minDate: IsoDate | null; maxDate: IsoDate }>;
+  preview(workspaceId: Id, throughDate: IsoDate): Promise<ClosingPreview>;  // saldos, totales y `attention`
+  close(workspaceId: Id, input: { throughDate: IsoDate; note?: string }): Promise<Mutation<PeriodClosing>>;
+  reopen(id: Id, reason: string): Promise<Mutation<PeriodClosing>>;
+  list(workspaceId: Id): Promise<PeriodClosing[]>;               // también los reabiertos
+  current(workspaceId: Id): Promise<PeriodClosing | null>;
+}
+export interface CashService {
+  expected(accountId: Id): Promise<{ accountId: Id; date: IsoDate; expectedMinor: Minor;
+    denominations: Denomination[] | null; last: CashCount | null }>;
+  count(input: { accountId: Id; countedMinor?: Minor; breakdown?: Array<{ valueMinor: Minor; quantity: number }>;
+    note?: string; adjustment?: { description?: string; values?: FieldValues } }): Promise<Mutation<CashCount>>;
+  list(workspaceId: Id, opts?: { accountId?: Id; limit?: number }): Promise<CashCount[]>;
+  last(accountId: Id): Promise<CashCount | null>;
+}
+export interface SignalsService {
+  list(workspaceId: Id, opts?: { from?: IsoDate; to?: IsoDate; includeReviewed?: boolean }): Promise<Signal[]>;
+  review(key: string, note?: string): Promise<Mutation<Signal>>;
+  unreview(key: string): Promise<Mutation<void>>;
+}
+// reports.issueCode(workspaceId, doc, título): código de un ReportDocument ya armado, para imprimirlo en él.
+```
+
+**Verificar.** `problems` trae como mucho 100, repartidos entre los tipos, y `problemCount` el total. Se puede seguir anotando mientras corre: al final, una transacción corta lee lo que haya cambiado.
+
+**Códigos.** `match`: el libro da las mismas cifras y su historial de entonces sigue ahí. `changed`: algo cambió. Con `historyIntact` en `false`, el historial de entonces se reescribió. En `true` sigue ahí: el cambio está en el historial o, si se hizo por fuera, lo señala `verify`. `unknown`: no salió de este libro. Pedir dos veces el código del mismo informe, sin nada anotado en medio, da el mismo. Emitir uno deja una acción.
+
+**Cierres.** Hasta la fecha cerrada no se crea, edita, anula ni restaura nada. El servicio responde `period_closed` con `details.throughDate`, y un trigger lo impide por debajo. Al importar sale como error de cada fila. Guardar sin cambios un movimiento de un periodo cerrado no es un error. El cierre empieza el día siguiente al anterior, guarda saldos, totales y último número de cada cuenta, y emite su código. Solo se reabre el último, y con motivo; si hay contraseña, la interfaz la pide antes con `auth.confirmPassword`, porque el núcleo no sabe quién está delante. `attention` (fijos sin registrar, señales sin revisar, cajas sin contar) avisa y no impide cerrar.
+
+**Arqueo.** Lo esperado es el saldo con fecha de hoy o anterior, y se vuelve a calcular al guardar. La diferencia queda anotada siempre. El ajuste es opcional: un movimiento normal, con fecha de hoy, en la misma unidad de trabajo. Las piezas de cada moneda están en `src/core/denominations.ts` (DOP, USD y EUR); con otra moneda, `denominations` es `null` y se pide solo el total.
+
+**Señales.** Son consultas sobre lo ya anotado, no se guardan. Los umbrales, cada uno con su porqué, están en `src/core/signals.ts`. Se guarda solo la revisión, por `key`, que lleva los valores que dispararon la señal: si cambian, es otra señal. El texto lo compone la interfaz con `facts`, donde siempre está `on` (el día en que pasó) y, si una señal representa a un lote entero, `batchCount`. En las de un movimiento están además `seq`, `description`, `kind`, `direction` y `amountMinor`.
+
+| Regla | Salta cuando | `facts` propios |
+|---|---|---|
+| `backdated` | Se anotó 45 días o más después de su fecha | `days` |
+| `lowered` | El monto se rebajó al menos un 5 %, pasadas 24 h | `originalMinor`, `days` |
+| `late_void` | Se anuló 7 días o más después de anotarlo | `days`, `reason` |
+| `changed_after_count` | Se tocó algo que ya entraba en un arqueo, o se añadió con fecha de más de 3 días antes | `change`, `countDate` |
+| `unusual_amount` | Está muy por encima de lo habitual en su categoría (mediana y MAD sobre el logaritmo, con 12 movimientos o más) | `category`, `usualMinor`, `times`, `samples` |
+| `duplicate` | Mismo monto, cuenta y descripción a 3 días o menos, si no es rutina | `otherId`, `otherSeq`, `otherDate`, `days` |
+| `count_difference` | Un arqueo no cuadró por un 0,5 % o más de lo esperado | `account`, `expectedMinor`, `countedMinor`, `differenceMinor`, `adjusted` |
+
+**Respaldo.** Restaurar todo trae la cadena tal cual. Importar un espacio le da ids nuevos, así que empieza otra cadena; en la acción `workspace_import` quedan el último hash del original y si cuadraba (`sourceChainHash`, `sourceChainPos`, `sourceChainOk`). Sus cierres llegan sin código (`PeriodClosing.code` es `null`), porque el del papel es del libro original. Al borrar un espacio, el historial de instalación guarda el hash con el que acababa (`chainPos`, `chainHash`).
+
+**Coste.** Medido en Chromium con OPFS, en una máquina ocupada con otras tareas, con 100 000 movimientos y otras tantas acciones: verificar, 4,4 s, sin bloquear la interfaz más de 0,15 s seguidos; estrenar la cadena, 10,3 s, una sola vez; señales, 1,0 s; vista previa de un cierre, 1,1 s. Los lotes recorren las tablas por id; una prueba comprueba que ninguna consulta ordena el libro entero.
 
 ---
 
@@ -2131,7 +2237,7 @@ Los errores de SQLite llegan con su código (`SqlError`) y los `RAISE` de los tr
 
 **Decisión.** Movimientos se anulan; campos y opciones se desactivan; vistas se ocultan; el historial solo crece (triggers). `seq` se reserva en la misma transacción que el `INSERT` y **la cuenta de un movimiento no se cambia** (la UI ofrece "Mover a otra cuenta" = anular + crear, enlazados en el historial).
 **Por qué.** Es lo que pide la especificación (F-16, F-29, F-53, F-59) y lo que da confianza a un contador. Permitir cambiar de cuenta dejaría huecos en `seq` o exigiría renumerar.
-**Consecuencias.** El único escape es el modo mantenimiento (restaurar todo, borrar un espacio). El historial es honesto contra errores, no contra fraude: quien tenga el archivo puede alterarlo (F-60 queda para después con una cadena de hashes).
+**Consecuencias.** El único escape es el modo mantenimiento (restaurar todo, borrar un espacio). El historial es honesto contra errores; contra quien altere el archivo por fuera, desde la 0.2 hay una cadena de hashes y códigos impresos (3.10), que delatan el cambio pero no lo impiden.
 
 ### ADR-6 · TanStack Query + eventos por tabla; zustand solo para la interfaz
 

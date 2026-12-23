@@ -12,6 +12,7 @@
 import Papa from 'papaparse';
 import { addDays, diffDays, isIsoDate } from '../dates';
 import { DomainError, type ErrorCode } from '../errors';
+import { closedThrough } from '../integrity/period';
 import { MAX_MINOR, Money, type MoneyParseError } from '../money';
 import type { SqlExecutor } from '../ports';
 import { err, ok, type Result } from '../result';
@@ -595,6 +596,7 @@ interface Ctx {
   accounts: AccountRecord[];
   fields: Field[];
   openings: Map<Id, IsoDate>;
+  closedThrough: IsoDate | null;
 }
 
 async function loadCtx(tx: SqlExecutor, workspaceId: Id, accountId: Id): Promise<Ctx> {
@@ -620,6 +622,7 @@ async function loadCtx(tx: SqlExecutor, workspaceId: Id, accountId: Id): Promise
     accounts,
     fields: fieldRows.map((f) => toField(f, options)),
     openings: new Map(openingRows.map((r) => [r.account_id, r.date])),
+    closedThrough: await closedThrough(tx, workspaceId),
   };
 }
 
@@ -634,6 +637,7 @@ const ERROR_ISSUES = new Set<ImportIssue>([
   'account_archived',
   'description_required',
   'text_too_long',
+  'period_closed',
   'empty',
   'not_a_number',
   'too_many_decimals',
@@ -714,6 +718,7 @@ export function createImportCsvService(deps: CoreDeps): ImportCsvService {
 
       const date = parseDateCell(at(row, mapping.date.column), dateFormat, { today });
       if (date === null) issues.add('unparseable_date');
+      else if (ctx.closedThrough !== null && date <= ctx.closedThrough) issues.add('period_closed');
 
       let signed: Minor | null = null;
       if (mapping.amount.mode === 'split') {

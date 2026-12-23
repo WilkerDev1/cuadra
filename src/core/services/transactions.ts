@@ -9,6 +9,7 @@
 // Todo error previsible sale como DomainError ANTES de escribir: nunca dejamos que un UNIQUE o un CHECK
 // del esquema llegue como SqlError.
 import { DomainError } from '../errors';
+import { assertOpenDates } from '../integrity/period';
 import { Money } from '../money';
 import { runSeries, type SqlExecutor, type SqlStep } from '../ports';
 import {
@@ -133,10 +134,9 @@ export interface TransactionsService {
 // ── Lectura ──────────────────────────────────────────────────────────────────────────
 
 interface Loaded {
-  record: TransactionRecord;
   tx: Transaction;
   /** El otro lado si es transferencia. */
-  other: { record: TransactionRecord; tx: Transaction } | null;
+  other: { tx: Transaction } | null;
 }
 
 const TX_COLUMNS = selectColumns('transactions');
@@ -161,8 +161,8 @@ async function loadOne(ex: SqlExecutor, id: Id): Promise<Loaded> {
   );
   const cp = (r: TransactionRecord) => ({ accountId: r.account_id, transactionId: r.id, seq: Number(r.seq) });
   const tx = toTransaction(record, values.get(id) ?? {}, otherRecord ? cp(otherRecord) : null);
-  const other = otherRecord ? { record: otherRecord, tx: toTransaction(otherRecord, values.get(otherRecord.id) ?? {}, cp(record)) } : null;
-  return { record, tx, other };
+  const other = otherRecord ? { tx: toTransaction(otherRecord, values.get(otherRecord.id) ?? {}, cp(record)) } : null;
+  return { tx, other };
 }
 
 /** Espacio de un movimiento (inmutable: se puede leer fuera de la transacción). */
@@ -645,6 +645,8 @@ export function createTransactionsService(deps: CoreDeps): TransactionsService {
       const { afters, params } = build(loaded, ws, now);
       const changes = befores.flatMap((b, i) => diffTransaction(b, afters[i]!).map((c) => ({ entityId: b.id, ...c })));
       if (changes.length === 0) return loaded.tx;
+      // Ni cambiar lo cerrado ni moverlo dentro o fuera: cuentan la fecha de antes y la de después.
+      assertOpenDates(ws.closedThrough, [...befores, ...afters].map((x) => x.date), { id });
       const grown =
         sumAmountsOrThrow(afters.map((a) => a.amountMinor)) - sumAmountsOrThrow(befores.map((b) => b.amountMinor));
       await assertWorkspaceCapacity(ctx.tx, workspaceId, grown);

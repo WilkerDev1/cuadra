@@ -2,6 +2,7 @@
 // sus movimientos activos de todo tipo (I-1). Se archivan, no se borran; el orden es manual.
 import { isIsoDate } from '../dates';
 import { DomainError } from '../errors';
+import { assertOpenDates, closedThrough } from '../integrity/period';
 import { Money } from '../money';
 import type { SqlExecutor } from '../ports';
 import { insertSql, recordValues, selectColumns, toAccount, type AccountRecord } from '../sql/rows';
@@ -120,6 +121,7 @@ export async function insertOpeningTx(
     input.accountId,
   ]);
   if (existing) throw new DomainError('opening_exists', { accountId: input.accountId, transactionId: existing.id });
+  assertOpenDates(await closedThrough(ctx.tx, input.workspaceId), [input.opening.date]);
   await assertWorkspaceCapacity(ctx.tx, input.workspaceId, input.opening.amountMinor);
   const reserved = await ctx.tx.get<{ seq: number }>(
     'UPDATE accounts SET next_seq = next_seq + 1 WHERE id = ? RETURNING next_seq - 1 AS seq',

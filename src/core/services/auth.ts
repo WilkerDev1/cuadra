@@ -72,6 +72,12 @@ export interface AuthService {
   /** Olvidé la contraseña: la clave de recuperación pone una nueva y abre la sesión. La clave sigue valiendo. */
   unlockWithRecoveryKey(recoveryKey: string, newPassword: string): Promise<void>;
   lock(): void;
+  /**
+   * Vuelve a pedir la contraseña antes de algo delicado (reabrir un periodo, restaurar un respaldo) sin cerrar ni
+   * abrir la sesión. Mismo límite de intentos que unlock. Sin contraseña activada no hay nada que confirmar y
+   * termina bien; con la sesión bloqueada, auth_locked.
+   */
+  confirmPassword(password: string): Promise<void>;
   changePassword(currentPassword: string, nextPassword: string): Promise<void>;
   /** Nueva clave de recuperación (la anterior deja de valer). Pide la contraseña actual. */
   regenerateRecoveryKey(password: string): Promise<{ recoveryKey: string }>;
@@ -525,6 +531,22 @@ export function createAuthService(deps: CoreDeps, opts: AuthServiceOptions = {})
       clearSession();
       publish();
     },
+
+    confirmPassword: (password) =>
+      serial(async () => {
+        const p = await load();
+        if (!p.enabled) return;
+        requireUnlockedPassword(p);
+        let reset: PersistedPatch;
+        try {
+          reset = await verifyThrottled(p, password, p.passwordHash, 'wrong_password');
+        } finally {
+          publish(); // la interfaz ve el intento gastado o la espera
+        }
+        if (Object.keys(reset).length > 0) await write('auth.confirm', reset);
+        session.lastActivityMs = nowMs();
+        publish();
+      }),
 
     changePassword: (currentPassword, nextPassword) =>
       serial(async () => {

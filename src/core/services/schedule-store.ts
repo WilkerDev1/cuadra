@@ -146,19 +146,6 @@ export async function loadOccurrences(tx: SqlExecutor, of: { workspaceId: Id } |
   return out;
 }
 
-/** Hasta qué fecha está cerrado el espacio, o null. */
-export async function closedThrough(tx: Pick<SqlExecutor, 'get'>, workspaceId: Id): Promise<IsoDate | null> {
-  const r = await tx.get<{ d: string | null }>(
-    'SELECT MAX(through_date) AS d FROM period_closings WHERE workspace_id = ? AND reopened_at IS NULL',
-    [workspaceId],
-  );
-  return r?.d ?? null;
-}
-
-export function assertOpenPeriod(closed: IsoDate | null, date: IsoDate): void {
-  if (closed !== null && date <= closed) throw new DomainError('period_closed', { throughDate: closed, date });
-}
-
 // ── Fechas sin resolver ──────────────────────────────────────────────────────────────
 
 const isResolved = (row: OccurrenceRow | undefined): boolean => row !== undefined && row.status !== 'pending';

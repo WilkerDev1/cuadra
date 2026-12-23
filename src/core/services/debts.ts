@@ -23,9 +23,10 @@ import type {
   TxKind,
 } from '../types';
 import { mutate, readTx, type CoreDeps, type UowCtx } from '../uow';
+import { assertOpenDates, closedThrough } from '../integrity/period';
 import { cleanName } from './accounts';
 import type { AuditRecordInput } from './audit';
-import { assertOpenPeriod, closedThrough, localDay, requireSchedule, skipIdleDates } from './schedule-store';
+import { localDay, requireSchedule, skipIdleDates } from './schedule-store';
 import { insertMovements } from './transactions';
 import {
   assertDate,
@@ -429,7 +430,6 @@ interface AddedEntry {
 
 async function addEntry(ctx: UowCtx, ws: WorkspaceContext, debt: DebtSummary, kind: DebtEntry['kind'], input: DebtChargeInput): Promise<AddedEntry> {
   const note = cleanNote(input.note);
-  const closed = await closedThrough(ctx.tx, debt.workspaceId);
   let movement: DebtEntryMovement | null = null;
   let amountMinor: Minor | null;
   let date: IsoDate;
@@ -439,12 +439,12 @@ async function addEntry(ctx: UowCtx, ws: WorkspaceContext, debt: DebtSummary, ki
     movement = await requireLinkable(ctx.tx, debt, kind, input.transactionId);
     amountMinor = principalToStore(movement.amountMinor, input.principalMinor);
     date = movement.date;
-    assertOpenPeriod(closed, date);
+    assertOpenDates(ws.closedThrough, [date]);
   } else {
     date = input.date ?? ctx.clock.today();
     assertDate(date);
     assertPositive(input.amountMinor);
-    assertOpenPeriod(closed, date);
+    assertOpenDates(ws.closedThrough, [date]);
     if (input.accountId === undefined) {
       await assertDebtCapacity(ctx.tx, debt.workspaceId, input.amountMinor);
       amountMinor = input.amountMinor;
@@ -629,7 +629,7 @@ export function createDebtsService(deps: CoreDeps): DebtsService {
         if (debt.settledAt !== null) throw new DomainError('debt_settled', { debtId: debt.id });
         const entry = (await ctx.tx.get<DebtEntryRecord>(`SELECT ${selectColumns('debt_entries')} FROM debt_entries WHERE id = ?`, [entryId]))!;
         if (entry.voided_at !== null) throw new DomainError('already_voided', { id: entryId });
-        assertOpenPeriod(await closedThrough(ctx.tx, workspaceId), entry.date);
+        assertOpenDates(await closedThrough(ctx.tx, workspaceId), [entry.date]);
         const line = (await loadEntries(ctx.tx, debt.id)).find((e) => e.id === entryId)!;
         const now = ctx.clock.now().toISOString();
         await ctx.tx.run('UPDATE debt_entries SET voided_at = ? WHERE id = ?', [now, entryId]);

@@ -14,6 +14,8 @@ import { base64ToBytes, bytesToBase64, decryptText, encryptText, isEncryptedEnve
 import { DomainError, isDomainError, type ErrorCode } from '../errors';
 import { MAX_MINOR } from '../money';
 import { TABLE_NAMES } from '../events';
+import { ensureSealed } from '../integrity/start';
+import { verifyTables } from '../integrity/verify';
 import type { SqlExecutor, SqlValue } from '../ports';
 import { COLUMNS, toWorkspace, type WorkspaceRecord } from '../sql/rows';
 import { sha256Hex } from '../sha256';
@@ -987,7 +989,7 @@ export function createBackupService(deps: CoreDeps, options: BackupServiceOption
 
     async restoreAll(text, opts) {
       if (opts?.confirm !== true) throw new DomainError('confirmation_mismatch');
-      const { file } = await load(text, opts.password, freshInfo());
+      const { file, needsUpgrade } = await load(text, opts.password, freshInfo());
       if (file.scope !== 'all') throw invalid('scope_workspace');
 
       // Copia automática del estado actual ANTES de tocar nada.
@@ -1032,6 +1034,8 @@ export function createBackupService(deps: CoreDeps, options: BackupServiceOption
         });
         ctx.touch(...TABLE_NAMES);
       });
+      // Un respaldo de antes de la cadena la estrena ya, no con lo primero que se anote.
+      if (needsUpgrade) await ensureSealed(deps);
       return { ...counts, autoCopy: { name: copy.name, storedIn: options.autoCopy ? 'external' : 'database' } };
     },
 
@@ -1040,6 +1044,9 @@ export function createBackupService(deps: CoreDeps, options: BackupServiceOption
       const rows = rowsOfWorkspace(file, sourceWorkspaceId);
       const source = rows.workspaces.rows[0];
       if (source === undefined) throw new DomainError('not_found', { entity: 'workspace', id: sourceWorkspaceId });
+      // La cadena del original se queda en el archivo: aquí consta con qué hash acababa y si cuadraba. No impide
+      // importar (puede ser justo lo que se quiere mirar).
+      const chain = await verifyTables(file.tables, sourceWorkspaceId, () => new Promise((resolve) => setTimeout(resolve, 0)));
 
       // Mapa idViejo → idNuevo. Se generan en el orden de los ids viejos para conservar el orden temporal
       // de los uuidv7 (el historial se ordena por id).
@@ -1109,6 +1116,9 @@ export function createBackupService(deps: CoreDeps, options: BackupServiceOption
             accounts: rows.accounts.rows.length,
             transactions: rows.transactions.rows.length,
             backupCreatedAt: file.createdAt,
+            sourceChainPos: chain?.pos ?? 0,
+            sourceChainHash: chain?.hash ?? null,
+            sourceChainOk: chain?.ok ?? null, // null: el respaldo no traía cadena
           },
           changes: [],
         });

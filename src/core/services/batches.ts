@@ -4,6 +4,7 @@
 // - void/restore: anulan o restauran el lote entero en una acción; restaurar solo revive lo que anuló el
 //   lote (voided_with_batch = 1), nunca lo anulado a mano antes.
 import { DomainError, isDomainError, type ErrorCode } from '../errors';
+import { assertOpenDates, closedThrough } from '../integrity/period';
 import { MAX_MINOR, Money, type MoneyParseError } from '../money';
 import type { SqlExecutor } from '../ports';
 import { selectColumns, toBatch, type BatchRecord } from '../sql/rows';
@@ -189,7 +190,7 @@ async function workspaceOfBatch(ex: Pick<SqlExecutor, 'get'>, id: Id): Promise<I
   return r.workspace_id;
 }
 
-type BatchTxRow = { id: string; account_id: string; direction: 'in' | 'out'; amount_minor: number; transfer_group_id: string | null };
+type BatchTxRow = { id: string; account_id: string; direction: 'in' | 'out'; amount_minor: number; date: IsoDate; transfer_group_id: string | null };
 
 /** Lado mínimo para calcular el saldo tras restaurar (solo cuenta, sentido y monto importan). */
 const restoredLeg = (r: BatchTxRow): Leg => ({
@@ -307,11 +308,12 @@ export function createBatchesService(deps: CoreDeps): BatchesService {
       return mutate(deps, workspaceId, 'batches.void', async (ctx) => {
         const batch = await loadBatch(ctx.tx, id);
         const rows = await ctx.tx.all<BatchTxRow>(
-          `SELECT id, account_id, direction, amount_minor, transfer_group_id FROM transactions
+          `SELECT id, account_id, direction, amount_minor, date, transfer_group_id FROM transactions
            WHERE batch_id = ? AND status = 'active' ORDER BY account_id, seq`,
           [id],
         );
         if (rows.length === 0) throw new DomainError('already_voided', { batchId: id });
+        assertOpenDates(await closedThrough(ctx.tx, workspaceId), rows.map((r) => r.date), { batchId: id });
         const [warnings = []] = await computeWarnings(
           ctx.tx,
           [{ legs: [], previous: rows.map((r) => ({ accountId: r.account_id, signedMinor: Money.signed(Number(r.amount_minor), r.direction) })) }],
@@ -346,11 +348,12 @@ export function createBatchesService(deps: CoreDeps): BatchesService {
       return mutate(deps, workspaceId, 'batches.restore', async (ctx) => {
         const batch = await loadBatch(ctx.tx, id);
         const rows = await ctx.tx.all<BatchTxRow>(
-          `SELECT id, account_id, direction, amount_minor, transfer_group_id FROM transactions
+          `SELECT id, account_id, direction, amount_minor, date, transfer_group_id FROM transactions
            WHERE batch_id = ? AND status = 'voided' AND voided_with_batch = 1 ORDER BY account_id, seq`,
           [id],
         );
         if (rows.length === 0) throw new DomainError('not_voided', { batchId: id });
+        assertOpenDates(await closedThrough(ctx.tx, workspaceId), rows.map((r) => r.date), { batchId: id });
         const [warnings = []] = await computeWarnings(
           ctx.tx,
           [{ legs: rows.map((r) => restoredLeg(r)) }],
