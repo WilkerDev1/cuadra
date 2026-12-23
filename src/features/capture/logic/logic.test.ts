@@ -317,21 +317,21 @@ describe('transferencia', () => {
     expect(choose(p, 'from', 'banco')).toEqual({ fromId: 'banco', toId: 'caja' });
     expect(swap(p)).toEqual({ fromId: 'banco', toId: 'caja' });
   });
-  it('pagar la tarjeta: el dinero va a la tarjeta aunque sea la última cuenta usada', () => {
+  it('pagar la tarjeta: el dinero va a la tarjeta aunque sea la cuenta con que se abre Nuevo', () => {
     const card = { ...account('tarjeta', 'Tarjeta', -80_000), type: 'card' as const };
     const other = { ...account('otra', 'Otra tarjeta', -5_000), type: 'card' as const };
     const all = [card, other, ...ACCOUNTS];
-    expect(openingPair(all, { to: 'tarjeta', last: 'tarjeta' })).toEqual({ fromId: 'caja', toId: 'tarjeta' });
-    expect(openingPair(all, { to: 'tarjeta', last: 'banco' })).toEqual({ fromId: 'banco', toId: 'tarjeta' });
+    expect(openingPair(all, { to: 'tarjeta', usual: 'tarjeta' })).toEqual({ fromId: 'caja', toId: 'tarjeta' });
+    expect(openingPair(all, { to: 'tarjeta', usual: 'banco' })).toEqual({ fromId: 'banco', toId: 'tarjeta' });
     // No se propone pagar una tarjeta con otra, salvo que se pida.
-    expect(openingPair(all, { to: 'tarjeta', last: 'otra' })).toEqual({ fromId: 'caja', toId: 'tarjeta' });
-    expect(openingPair(all, { from: 'otra', to: 'tarjeta', last: 'banco' })).toEqual({ fromId: 'otra', toId: 'tarjeta' });
-    expect(openingPair([card, other], { to: 'tarjeta', last: 'tarjeta' })).toEqual({ fromId: 'otra', toId: 'tarjeta' });
+    expect(openingPair(all, { to: 'tarjeta', usual: 'otra' })).toEqual({ fromId: 'caja', toId: 'tarjeta' });
+    expect(openingPair(all, { from: 'otra', to: 'tarjeta', usual: 'banco' })).toEqual({ fromId: 'otra', toId: 'tarjeta' });
+    expect(openingPair([card, other], { to: 'tarjeta', usual: 'tarjeta' })).toEqual({ fromId: 'otra', toId: 'tarjeta' });
   });
-  it('sin destino, o con uno archivado, sale de la que se pide o de la última', () => {
-    expect(openingPair(ACCOUNTS, { from: 'banco', last: 'caja' })).toEqual({ fromId: 'banco', toId: 'caja' });
-    expect(openingPair(ACCOUNTS, { last: 'banco' })).toEqual({ fromId: 'banco', toId: 'caja' });
-    expect(openingPair(ACCOUNTS, { to: 'old', last: 'banco' })).toEqual({ fromId: 'banco', toId: 'caja' });
+  it('sin destino, o con uno archivado, sale de la que se pide o de la de siempre', () => {
+    expect(openingPair(ACCOUNTS, { from: 'banco', usual: 'caja' })).toEqual({ fromId: 'banco', toId: 'caja' });
+    expect(openingPair(ACCOUNTS, { usual: 'banco' })).toEqual({ fromId: 'banco', toId: 'caja' });
+    expect(openingPair(ACCOUNTS, { to: 'old', usual: 'banco' })).toEqual({ fromId: 'banco', toId: 'caja' });
     expect(openingPair(ACCOUNTS, {})).toEqual({ fromId: 'caja', toId: 'banco' });
   });
   it('saldos resultantes', () => {

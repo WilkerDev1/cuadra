@@ -48,7 +48,7 @@ export function Component() {
     );
   }
   const monto = search.get('monto');
-  const pair = openingPair(accounts.data, { from: search.get('cuenta'), to: search.get('hacia'), last: defaults.data?.accountIds[0] ?? null });
+  const pair = openingPair(accounts.data, { from: search.get('cuenta'), to: search.get('hacia'), usual: defaults.data?.accountIds[0] ?? null });
   return (
     <TransferForm
       reading={delivered}

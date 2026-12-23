@@ -18,14 +18,14 @@ export function defaultPair(accounts: readonly AccountWithBalance[], preferredFr
 
 /**
  * Con qué par se abre la pantalla. Si se pide a dónde va («Pagar la tarjeta»), ese lado no se mueve y se busca de dónde
- * sale: la que se pida, la última usada o la primera que no sea otra tarjeta.
+ * sale: la que se pida, la de siempre (Ajustes, «Nuevo») o la primera que no sea otra tarjeta.
  */
-export function openingPair(accounts: readonly AccountWithBalance[], ask: { from?: Id | null; to?: Id | null; last?: Id | null }): TransferPair {
+export function openingPair(accounts: readonly AccountWithBalance[], ask: { from?: Id | null; to?: Id | null; usual?: Id | null }): TransferPair {
   const active = accounts.filter((a) => isOpenAccount(a));
   const to = active.find((a) => a.id === ask.to);
-  if (to === undefined) return defaultPair(accounts, active.find((a) => a.id === ask.from)?.id ?? ask.last ?? null);
+  if (to === undefined) return defaultPair(accounts, active.find((a) => a.id === ask.from)?.id ?? ask.usual ?? null);
   const rest = active.filter((a) => a.id !== to.id);
-  const from = rest.find((a) => a.id === ask.from) ?? rest.find((a) => a.id === ask.last && a.type !== 'card') ?? rest.find((a) => a.type !== 'card') ?? rest[0];
+  const from = rest.find((a) => a.id === ask.from) ?? rest.find((a) => a.id === ask.usual && a.type !== 'card') ?? rest.find((a) => a.type !== 'card') ?? rest[0];
   return { fromId: from?.id ?? null, toId: to.id };
 }
 
