@@ -36,6 +36,7 @@ export const TX_TABLES: TableName[] = [
   'fields',
   'field_options',
   'batches',
+  'transaction_groups',
 ];
 
 /** Lo que cambia lo apartado y, con ello, el disponible de las cuentas. */
@@ -95,6 +96,9 @@ export const queryDefs = {
     ),
   transaction: (ws: Id, id: Id) =>
     def(['transactions.get', ws, id], ['transactions', 'transaction_field_values'], (c) => c.transactions.get(id)),
+  /** La compra dividida de la que es parte un movimiento, o null. */
+  splitOf: (ws: Id, id: Id) =>
+    def(['transactions.splitOf', ws, id], ['transactions', 'transaction_field_values', 'transaction_groups'], (c) => c.transactions.splitOf(id)),
   transactionHistory: (ws: Id, id: Id) =>
     def(['transactions.history', ws, id], ['transactions', 'transaction_field_values', 'audit_log'], (c) =>
       c.transactions.history(id),

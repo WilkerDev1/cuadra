@@ -29,6 +29,7 @@ import { csvSafeText, csvUnsafeText } from '../export/tabular';
 import type { Currency, Direction, Field, FieldValue, FieldValues, Id, IsoDate, Minor, Mutation, Warning } from '../types';
 import { mutate, readTx, type CoreDeps } from '../uow';
 import type { OpeningInput } from './accounts';
+import { receiptHeadSql, receiptMinorSql } from './receipts';
 import { createTransactionsService, type CreateManyDraft, type TxDraft } from './transactions';
 import { charLength, MAX_DESCRIPTION_LENGTH, MAX_LABEL_LENGTH, MAX_NOTES_LENGTH } from './validation';
 
@@ -930,10 +931,11 @@ export function createImportCsvService(deps: CoreDeps): ImportCsvService {
         date: string;
         description: string;
       }>(
-        `SELECT id, account_id, seq, direction, amount_minor, date, description FROM transactions
-         WHERE workspace_id = ? AND status = 'active' AND kind IN ('income', 'expense')
-           AND account_id IN (${accountIds.map(() => '?').join(', ')}) AND date BETWEEN ? AND ?
-         ORDER BY date, seq`,
+        // El banco trae la compra entera: una dividida se compara con el total de su recibo.
+        `SELECT t.id, t.account_id, t.seq, t.direction, ${receiptMinorSql('t')} AS amount_minor, t.date, t.description FROM transactions t
+         WHERE t.workspace_id = ? AND t.status = 'active' AND t.kind IN ('income', 'expense') AND ${receiptHeadSql('t')}
+           AND t.account_id IN (${accountIds.map(() => '?').join(', ')}) AND t.date BETWEEN ? AND ?
+         ORDER BY t.date, t.seq`,
         [workspaceId, ...accountIds, from, to],
       );
       const keyOf = (account: string, direction: string, amount: number, date: string, desc: string) =>
