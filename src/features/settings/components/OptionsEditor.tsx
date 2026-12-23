@@ -8,7 +8,7 @@ import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { useReversible, type Undo } from '../../../app/data/useReversible';
 import { AutoText, FoldRow, SortGrip, useSortable } from '../../../app/settings';
 import { useT } from '../../../i18n';
-import { Button, ButtonGroup, Input, List } from '../../../ui';
+import { Button, ButtonGroup, FieldGroup, Input, List } from '../../../ui';
 import { APPLIES_OPTIONS, canDeleteOption, canReactivateOption, findOptions, splitActive } from '../lib/fieldRules';
 import { tintCss } from '../lib/tint';
 import { Group } from './Group';
@@ -168,20 +168,22 @@ function OptionDetail({ field, option, uses, act, onMerge }: { field: Field; opt
     );
   return (
     <>
-      <AutoText
-        label={t('field.name')}
-        value={label}
-        check={(v) => (v === '' ? t('new.nameRequired') : findOptions(field.options.filter((o) => o.id !== id && o.active), v).exact ? t('options.duplicate') : null)}
-        onSave={(next) => save({ label: next }, { key: 'settings.options.renamed', params: { label: next } })}
-      />
-      <Group label={t('space.color')}>
-        <TintPicker label={t('options.tint', { name: label })} value={color} onChange={(next) => void save({ color: next })} allowNone />
-      </Group>
-      {field.appliesTo !== 'both' ? null : (
-        <Group label={t('field.applies')}>
-          <ButtonGroup label={t('field.applies')} value={appliesTo} onChange={(next) => void save({ appliesTo: next })} options={APPLIES_OPTIONS.map((a) => ({ value: a, label: t(`appliesShort.${a}`) }))} fullWidth />
+      <FieldGroup>
+        <AutoText
+          label={t('field.name')}
+          value={label}
+          check={(v) => (v === '' ? t('new.nameRequired') : findOptions(field.options.filter((o) => o.id !== id && o.active), v).exact ? t('options.duplicate') : null)}
+          onSave={(next) => save({ label: next }, { key: 'settings.options.renamed', params: { label: next } })}
+        />
+        <Group label={t('space.color')}>
+          <TintPicker label={t('options.tint', { name: label })} value={color} onChange={(next) => void save({ color: next })} allowNone />
         </Group>
-      )}
+        {field.appliesTo !== 'both' ? null : (
+          <Group label={t('field.applies')}>
+            <ButtonGroup label={t('field.applies')} value={appliesTo} onChange={(next) => void save({ appliesTo: next })} options={APPLIES_OPTIONS.map((a) => ({ value: a, label: t(`appliesShort.${a}`) }))} fullWidth />
+          </Group>
+        )}
+      </FieldGroup>
       <div className="set-actions">
         {onMerge === undefined ? null : (
           <Button variant="secondary" icon={Combine} onClick={onMerge}>

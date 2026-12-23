@@ -12,6 +12,7 @@ import { features } from './registry/collect';
 import { BootInfoContext } from './data/bootInfo';
 import { MomentProvider } from './moments';
 import { LoadingScreen } from './shell/LoadingScreen';
+import { followLinks } from './shell/linkClicks';
 import { LockGate } from './shell/LockGate';
 import { useUiStore } from './state/uiStore';
 import { isSkippedTransition } from '../ui';
@@ -67,8 +68,11 @@ function Screens({ main }: { main: DataRouter }) {
       void home().then(() => setLentRouter((r) => (r === own ? null : r)));
     };
   }, [main, wsId]);
+  // Los enlaces sueltos van por el router que se está viendo: prestado, el principal no pinta nada.
+  const shown = lentRouter ?? main;
+  useEffect(() => followLinks(shown), [shown]);
   if ((wsId === null) !== (lentRouter === null)) return <LoadingScreen />;
-  return <RouterProvider router={lentRouter ?? main} />;
+  return <RouterProvider router={shown} />;
 }
 
 /**

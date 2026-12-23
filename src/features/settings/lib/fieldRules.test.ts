@@ -5,7 +5,6 @@ import {
   canReactivateOption,
   findDuplicateLabel,
   findOptions,
-  parseOptionLines,
   rolesFor,
   splitActive,
 } from './fieldRules';
@@ -54,18 +53,6 @@ describe('findDuplicateLabel', () => {
   });
   it('vacío no es duplicado', () => {
     expect(findDuplicateLabel('  ', fields)).toBe(false);
-  });
-});
-
-describe('parseOptionLines', () => {
-  it('parte por línea, coma o punto y coma y limpia', () => {
-    expect(parseOptionLines('Luz\n  Agua ,Internet;;')).toEqual(['Luz', 'Agua', 'Internet']);
-  });
-  it('quita repetidas aunque cambien tildes o mayúsculas', () => {
-    expect(parseOptionLines('Café\ncafe\nCAFÉ\nTé')).toEqual(['Café', 'Té']);
-  });
-  it('colapsa espacios internos', () => {
-    expect(parseOptionLines('Gastos   varios')).toEqual(['Gastos varios']);
   });
 });
 

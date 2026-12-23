@@ -3,6 +3,7 @@ import { Navigate, useLocation, useMatches, useOutlet, useParams, type RouteObje
 import { t } from '../../i18n';
 import { useAuth } from '../data/auth';
 import { useRememberProfile, useWorkspace } from '../data/hooks';
+import { SpaceDateRules } from '../data/SpaceDateRules';
 import { useLockScreenDef } from '../registry/hooks';
 import { trailOf } from '../registry/trail';
 import type { RouteHandle } from '../registry/types';
@@ -38,18 +39,21 @@ export function LentShell({ routes }: { routes: RouteObject[] }) {
   if (lent === null || Screen === null) return null;
   if (wsId !== lent.workspaceId) return <Navigate to={`/e/${lent.workspaceId}`} replace />;
   return (
-    <div className="shell shell--root">
-      <main id="main" ref={main} className="shell-main shell-main--root">
-        <Suspense fallback={null}>
-          <Screen />
-        </Suspense>
-      </main>
-      {trail === null ? null : (
-        <RouteSheet trail={trail} handle={handle} main={main}>
-          {outlet}
-        </RouteSheet>
-      )}
-      <ToastHost />
-    </div>
+    // Quien tiene el aparato tampoco puede elegir un día ya cerrado.
+    <SpaceDateRules ws={wsId}>
+      <div className="shell shell--root">
+        <main id="main" ref={main} className="shell-main shell-main--root">
+          <Suspense fallback={null}>
+            <Screen />
+          </Suspense>
+        </main>
+        {trail === null ? null : (
+          <RouteSheet trail={trail} handle={handle} main={main}>
+            {outlet}
+          </RouteSheet>
+        )}
+        <ToastHost />
+      </div>
+    </SpaceDateRules>
   );
 }

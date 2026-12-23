@@ -4,7 +4,7 @@ import { useCuadra } from '../../../app/data/CuadraProvider';
 import { errorMessage } from '../../../app/data/errorMessage';
 import { AUTH_PIN_PATTERN, type WorkspaceSummary } from '../../../core';
 import { useT } from '../../../i18n';
-import { Button, Field, Select } from '../../../ui';
+import { Button, Field, FieldGroup, Select } from '../../../ui';
 import { PinField } from './PinField';
 
 export function LendForm({ spaces, current }: { spaces: readonly WorkspaceSummary[]; current: string }) {
@@ -35,23 +35,25 @@ export function LendForm({ spaces, current }: { spaces: readonly WorkspaceSummar
 
   return (
     <form className="auth-form" onSubmit={(e) => void submit(e)} noValidate>
-      {spaces.length < 2 ? null : (
-        <Field label={t('auth.lend.space')}>
-          <Select value={workspaceId} onChange={setWorkspaceId} options={spaces.map((w) => ({ value: w.id, label: w.name }))} />
-        </Field>
-      )}
-      <PinField
-        ref={input}
-        visible
-        label={t('auth.lend.pin')}
-        help={error === null ? t('auth.lend.pinHelp') : undefined}
-        value={pin}
-        onChange={(v) => {
-          setPin(v);
-          setError(null);
-        }}
-        error={error ?? undefined}
-      />
+      <FieldGroup>
+        {spaces.length < 2 ? null : (
+          <Field label={t('auth.lend.space')}>
+            <Select value={workspaceId} onChange={setWorkspaceId} options={spaces.map((w) => ({ value: w.id, label: w.name }))} />
+          </Field>
+        )}
+        <PinField
+          ref={input}
+          visible
+          label={t('auth.lend.pin')}
+          help={error === null ? t('auth.lend.pinHelp') : undefined}
+          value={pin}
+          onChange={(v) => {
+            setPin(v);
+            setError(null);
+          }}
+          error={error ?? undefined}
+        />
+      </FieldGroup>
       <div className="auth-form__actions">
         <Button type="submit" variant="filled" loading={pending}>
           {t('auth.lend.submit')}

@@ -8,7 +8,7 @@ import { useReversible } from '../../../app/data/useReversible';
 import { useGo } from '../../../app/registry/navigation';
 import { AutoText, FoldRow, SettingGroup, SettingsPage, SortGrip, useSortable } from '../../../app/settings';
 import { useT } from '../../../i18n';
-import { Button, EmptyState } from '../../../ui';
+import { Button, EmptyState, FieldGroup } from '../../../ui';
 import { Gate } from '../components/Load';
 import { labelKey } from '../lib/fieldRules';
 import '../settings.css';
@@ -115,12 +115,14 @@ function ViewsOf({ kind, views, ctx }: { kind: Kind; views: ViewRow[]; ctx: { fi
             sort={sort.itemProps(view.id)}
             {...(views.length > 1 ? { control: <SortGrip bind={sort.grip(view.id)} /> } : {})}
           >
-            <AutoText
-              label={t('field.name')}
-              value={view.name}
-              check={(v) => (v === '' ? t('new.nameRequired') : views.some((o) => o.id !== view.id && labelKey(o.name) === labelKey(v)) ? t('views.duplicateName') : null)}
-              onSave={(name) => rename(view, name)}
-            />
+            <FieldGroup>
+              <AutoText
+                label={t('field.name')}
+                value={view.name}
+                check={(v) => (v === '' ? t('new.nameRequired') : views.some((o) => o.id !== view.id && labelKey(o.name) === labelKey(v)) ? t('views.duplicateName') : null)}
+                onSave={(name) => rename(view, name)}
+              />
+            </FieldGroup>
             <div className="set-actions">
               <Button variant="secondary" icon={ExternalLink} onClick={() => go(`/e/${ws}/${path(view.id)}`)}>
                 {t('views.open')}

@@ -93,6 +93,7 @@
   /* ---------- Papeles de uso ---------- */
   --page: var(--c-surface);
   --card: light-dark(var(--c-surface-container-lowest), var(--c-surface-container));
+  --field-bg: var(--card);        /* papel de un campo; dentro de una tarjeta, un tono más hondo */
   --c-error: var(--c-out);
   --c-on-error: var(--c-on-out);
   --c-error-container: var(--c-out-container);
@@ -187,7 +188,8 @@
   --touch: 3rem;                  /* zona táctil mínima: 48 px */
   --row-h: 4rem;                  /* fila con dos líneas */
   --row-h-dense: 2.75rem;         /* fila de tabla */
-  --ctl-h: 3rem;                  /* botón, campo */
+  --ctl-h: 3rem;                  /* botón, campo suelto */
+  --field-pad-y: 0.625rem;        /* aire de un campo por arriba: 64 px de alto con el dedo, 56 con el ratón */
   --ctl-h-sm: 2.5rem;             /* chip, botón pequeño */
   --ctl-h-lg: 3.5rem;             /* botón principal de una pantalla, FAB */
   --key-h: 4rem;                  /* tecla de montos */
@@ -225,6 +227,7 @@
     --row-h: 3.5rem;
     --row-h-dense: 2.5rem;
     --ctl-h: 2.5rem;
+    --field-pad-y: 0.4375rem;
     --ctl-h-sm: 2rem;
     --ctl-h-lg: 3rem;
   }

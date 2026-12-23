@@ -4,7 +4,7 @@ import { useCuadra } from '../../../app/data/CuadraProvider';
 import { useAuth, usePushToast } from '../../../app/data/hooks';
 import { useT } from '../../../i18n';
 import { getLocale } from '../../../i18n/format';
-import { Button, Dialog } from '../../../ui';
+import { Button, Dialog, FieldGroup } from '../../../ui';
 import { notedSince } from '../logic/loan';
 import { useAttempts, WaitLine } from './Attempts';
 import { PasswordField } from './PasswordField';
@@ -62,7 +62,9 @@ export function ReturnDialog({ onClose }: { onClose: () => void }) {
     <Dialog open onClose={onClose} title={t('auth.lent.return')} confirmLabel={t('auth.lent.return')} onConfirm={() => void submit()} confirmLoading={pending}>
       {released ? null : (
         <form className="auth-form" onSubmit={(e) => void submit(e)} noValidate>
-          {by === 'pin' ? <PinField key="pin" label={t('auth.lend.pin')} {...field} /> : <PasswordField key="password" id="current-password" label={t('auth.lock.passwordLabel')} autoComplete="current-password" enterKeyHint="go" {...field} />}
+          <FieldGroup>
+            {by === 'pin' ? <PinField key="pin" label={t('auth.lend.pin')} {...field} /> : <PasswordField key="password" id="current-password" label={t('auth.lock.passwordLabel')} autoComplete="current-password" enterKeyHint="go" {...field} />}
+          </FieldGroup>
           {errors.general === undefined ? null : (
             <p className="auth-form__error" role="alert">
               {errors.general}

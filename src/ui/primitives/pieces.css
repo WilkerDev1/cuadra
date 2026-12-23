@@ -185,3 +185,30 @@ textarea.ui-edit__input { resize: vertical; field-sizing: content; min-block-siz
 .ui-meter > .ui-meter__pending { inline-size: calc(var(--p) * 100%); background: repeating-linear-gradient(135deg, var(--mt) 0 1.5px, color-mix(in srgb, var(--mt) 22%, transparent) 1.5px 5px); transition: inline-size var(--motion-spatial); }
 @media (prefers-reduced-motion: reduce) { .ui-meter > span { transition: none; } }
 @media (forced-colors: active) { .ui-meter { border: 1px solid CanvasText; } .ui-meter__done { background: CanvasText; } }
+
+/* ---------- Por dónde empezar ---------- */
+.ui-tint { --size: 2.5rem; position: relative; flex: none; display: inline-grid; place-items: center; inline-size: var(--size); block-size: var(--size); isolation: isolate; color: var(--c-on-primary); font: var(--type-title-md-em); }
+.ui-tint::before { content: ""; position: absolute; z-index: -1; inset: 0; background: var(--tint); clip-path: var(--morph-square); transition: clip-path var(--motion-spatial-fast); }
+.ui-tint svg { inline-size: calc(var(--size) * 0.5); block-size: calc(var(--size) * 0.5); }
+.ui-starts {
+  --cols: 2; --gap: var(--s-2);
+  /* Las columnas pedidas; con la letra al 200 % caben menos y se reducen solas */
+  display: grid; gap: var(--gap); grid-template-columns: repeat(auto-fit, minmax(max(8.5rem, (100% - var(--gap) * (var(--cols) - 1)) / var(--cols)), 1fr));
+  grid-auto-rows: minmax(6.25rem, 1fr);
+  margin: 0; padding: 0; list-style: none;
+}
+.ui-starts--fill { min-block-size: min(100dvh - 17rem, 44rem); }
+.ui-start {
+  display: flex; flex-direction: column; justify-content: space-between; gap: var(--s-3); block-size: 100%; min-inline-size: 0;
+  padding: var(--s-3) var(--s-4) var(--s-3) var(--s-3); border-radius: var(--shape-xl);
+  background-color: var(--tint-soft); color: var(--c-on-surface); font: var(--type-title-md); text-decoration: none;
+  overflow-wrap: anywhere; touch-action: manipulation;
+  transition: border-radius var(--motion-spatial-fast), --state var(--motion-effects-fast);
+}
+.ui-start .ui-tint { --size: 3rem; }
+.ui-start__label { padding-inline-start: var(--s-1); }
+.ui-start:active { border-radius: var(--shape-md); }
+.ui-start:is(:hover, :focus-visible) .ui-tint::before { clip-path: var(--morph-clover); }
+@container page (width >= 37.5rem) { .ui-starts { --cols: 3; --gap: var(--s-3); grid-auto-rows: minmax(8.5rem, 1fr); } .ui-start { padding: var(--s-4); } .ui-start .ui-tint { --size: 4rem; } }
+@container page (width >= 64rem) { .ui-starts { --cols: 4; } }
+@media (forced-colors: active) { .ui-start { border: 1px solid LinkText; } }

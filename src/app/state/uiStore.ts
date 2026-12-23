@@ -17,6 +17,8 @@ export interface Toast {
   message: string;
   /** Parámetros de interpolación del mensaje. */
   params?: Record<string, string | number>;
+  /** De qué habla. El nuevo sustituye al que siga en pantalla sobre lo mismo: rellenar seis datos no apila seis avisos. */
+  about?: string;
   /** `warn`: aviso que no exige acción (errores traducidos de una mutación). */
   tone?: 'info' | 'warn';
   undo?: () => void;
@@ -109,7 +111,7 @@ export const useUiStore = create<UiState>()(
       pushToast: (toast) => {
         toastSeq += 1;
         const id = toastSeq;
-        set((s) => ({ toasts: [...s.toasts, { ...toast, id }] }));
+        set((s) => ({ toasts: [...s.toasts.filter((x) => toast.about === undefined || x.about !== toast.about), { ...toast, id }] }));
         return id;
       },
       dismissToast: (id) => set((s) => ({ toasts: s.toasts.filter((x) => x.id !== id) })),

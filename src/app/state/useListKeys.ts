@@ -6,7 +6,7 @@
 //   <div ref={keys.ref} {...selection.listProps}>…</div>
 import { useEffect, useRef, type RefObject } from 'react';
 import { listClaims, resolveListKey, useListKeysStore, type ListActionKey } from './listKeys';
-import { isTypingTarget } from './typing';
+import { isTypingTarget, onPageTitle } from './typing';
 import { useUiStore } from './uiStore';
 import type { Selection } from './useSelection';
 
@@ -75,8 +75,9 @@ export function useListKeys<E extends HTMLElement = HTMLDivElement>(options: Lis
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.defaultPrevented || document.documentElement.dataset['locked'] === 'true') return;
       const id = focused();
-      // Ctrl A con el foco en otra parte (un informe al lado) selecciona su texto, como siempre.
-      const near = id !== null || document.activeElement === document.body || ref.current?.contains(document.activeElement) === true;
+      // Ctrl A con el foco en otra parte (un informe al lado) selecciona su texto, como siempre. Recién llegado a la
+      // página nadie ha elegido otra parte: el foco sigue en el título.
+      const near = id !== null || document.activeElement === document.body || onPageTitle() || ref.current?.contains(document.activeElement) === true;
       if ((e.ctrlKey || e.metaKey) && !near) return;
       const command = resolveListKey(
         {

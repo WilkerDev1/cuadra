@@ -17,12 +17,6 @@
 .lg-bar { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-3); min-inline-size: 0; }
 .lg-bar__row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); }
 .lg-search { position: relative; display: block; flex: 1 1 9rem; min-inline-size: 9rem; max-inline-size: 16rem; }
-.lg-search__icon {
-  position: absolute; z-index: 1; inset-block-start: 50%; inset-inline-start: var(--s-3); translate: 0 -50%;
-  inline-size: var(--icon-row); block-size: var(--icon-row);
-  color: var(--c-on-surface-variant); pointer-events: none;
-}
-.lg-search .ui-input__control { padding-inline-start: calc(var(--s-3) + var(--icon-row) + var(--s-2)); }
 .lg-views { display: flex; flex: 3 1 0; align-items: center; gap: var(--s-2); min-inline-size: 0; }
 .lg-views > :not(.lg-views__scroll) { flex-shrink: 0; }
 .lg-views__scroll { display: flex; gap: var(--s-2); min-inline-size: 0; }
@@ -116,14 +110,22 @@
 .lg-table { min-inline-size: 0; }
 .lg-t { table-layout: fixed; border-collapse: separate; border-spacing: 0; }
 .lg-t__markcol { inline-size: 2.75rem; }
-@media (hover: none) { .lg-t:not([data-picking]) .lg-t__markcol { display: none; } }
+/* Sin casillas (al tacto o en estrecho), la primera columna es el concepto. */
+@media (hover: none) {
+  .lg-t:not([data-picking]) .lg-t__markcol { display: none; }
+  .lg-t:not([data-picking]) thead .ui-table__mark + th { border-start-start-radius: var(--shape-lg-inc); }
+}
+@container (width < 40rem) {
+  .lg-t .lg-t__markcol { display: none; }
+  .lg-t thead .ui-table__mark + th { border-start-start-radius: var(--shape-lg-inc); }
+}
 .lg-t thead th { inset-block-start: var(--sticky-top); z-index: 3; block-size: var(--ctl-h); padding-block: 0; }
 .lg-t thead tr > :first-child { border-start-start-radius: var(--shape-lg-inc); }
 .lg-t thead tr > :last-child { border-start-end-radius: var(--shape-lg-inc); }
 .lg-t__by { max-inline-size: 100%; min-block-size: var(--ctl-h-sm); margin-inline: calc(-1 * var(--s-2)); padding-inline: var(--s-2); border-radius: var(--shape-sm); font: inherit; color: inherit; }
 @media (hover: hover) { .lg-t__by:hover { background: color-mix(in srgb, currentColor var(--state-hover), transparent); } }
 /* La cabecera del día se queda bajo la de la tabla; la del día siguiente la empuja al llegar. */
-.lg-t .lg-t__day th {
+.lg-t .lg-t__day > * {
   inset-block-start: calc(var(--sticky-top) + var(--ctl-h)); z-index: 2;
   block-size: var(--ctl-h); padding-block: 0;
   background: var(--c-surface-container-high); color: var(--c-on-surface);

@@ -303,6 +303,12 @@ button.ui-inout__half:active, .ui-inout__half[aria-pressed="true"] { border-radi
 @media (prefers-reduced-motion: reduce) { @keyframes ui-seal-in {} }
 
 /* ---------- Distintivo de espacio ---------- */
+.ui-person {
+  display: grid; place-items: center; flex: none; inline-size: var(--mark-size, 2.5rem); block-size: var(--mark-size, 2.5rem); border-radius: 50%;
+  background: var(--mark-bg); color: color-mix(in srgb, var(--mark) 65%, var(--c-on-surface));
+  font: 700 calc(var(--mark-size, 2.5rem) * .36)/1 var(--font); letter-spacing: .01em;
+}
+.ui-person--lg { --mark-size: 3.5rem; }
 .ui-space {
   --size: 2.5rem;
   display: inline-grid; place-items: center; flex: none;

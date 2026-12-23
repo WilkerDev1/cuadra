@@ -12,7 +12,7 @@ export function Card({ id, titleKey, to, children }: { id: string; titleKey: str
   const ws = useWorkspaceId();
   return (
     <section className="up-part up-card" aria-labelledby={`up-card-${id}`}>
-      <h2 id={`up-card-${id}`} className="t-title-lg">
+      <h2 id={`up-card-${id}`} className="t-title">
         <Link to={`/e/${ws}/${to}`}>
           {t(titleKey)}
           <ChevronRight aria-hidden="true" />

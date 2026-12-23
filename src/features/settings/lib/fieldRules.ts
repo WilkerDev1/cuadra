@@ -67,17 +67,3 @@ export function findOptions(options: readonly FieldOption[], text: string): { op
   if (wanted === '') return { options: [...options], exact: false, all: true };
   return { options: options.filter((o) => labelKey(o.label).includes(wanted)), exact: options.some((o) => labelKey(o.label) === wanted), all: false };
 }
-
-/** Texto libre (una opción por línea o separadas por coma) → opciones sin vacíos ni repetidas. */
-export function parseOptionLines(text: string): string[] {
-  const seen = new Set<string>();
-  const out: string[] = [];
-  for (const raw of text.split(/[\n,;]/)) {
-    const label = raw.trim().replace(/\s+/g, ' ');
-    const key = labelKey(label);
-    if (key === '' || seen.has(key)) continue;
-    seen.add(key);
-    out.push(label);
-  }
-  return out;
-}

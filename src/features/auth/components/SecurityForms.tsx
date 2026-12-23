@@ -5,7 +5,7 @@ import { errorMessage } from '../../../app/data/errorMessage';
 import { usePushToast } from '../../../app/data/hooks';
 import type { AuthStatus } from '../../../core';
 import { useT } from '../../../i18n';
-import { Button, Field, Input } from '../../../ui';
+import { Button, Field, FieldGroup, Input } from '../../../ui';
 import { firstErrorField, MAX_PROFILE_NAME_LENGTH, validateNewPassword, validateSetup, type SetupErrors } from '../logic/password';
 import { PasswordField } from './PasswordField';
 import { useAttempts, WaitLine } from './Attempts';
@@ -55,41 +55,43 @@ export function SetupForm({ onReveal }: { onReveal: (r: Reveal) => void }) {
 
   return (
     <form className="auth-form" onSubmit={(e) => void submit(e)} noValidate>
-      <Field id="profile-name" label={t('auth.setup.profileNameLabel')} help={t('auth.setup.profileNameHint')} error={err('profileName')}>
-        <Input
-          ref={refs.profileName}
-          name="username"
-          value={profileName}
-          onChange={(e) => setProfileName(e.currentTarget.value)}
-          autoComplete="username"
-          spellCheck={false}
-          autoCorrect="off"
+      <FieldGroup>
+        <Field id="profile-name" label={t('auth.setup.profileNameLabel')} help={t('auth.setup.profileNameHint')} error={err('profileName')}>
+          <Input
+            ref={refs.profileName}
+            name="username"
+            value={profileName}
+            onChange={(e) => setProfileName(e.currentTarget.value)}
+            autoComplete="username"
+            spellCheck={false}
+            autoCorrect="off"
+            enterKeyHint="next"
+            maxLength={MAX_PROFILE_NAME_LENGTH + 20}
+            required
+          />
+        </Field>
+        <PasswordField
+          ref={refs.password}
+          id="new-password"
+          label={t('auth.setup.passwordLabel')}
+          value={password}
+          onChange={setPassword}
+          autoComplete="new-password"
+          meter
           enterKeyHint="next"
-          maxLength={MAX_PROFILE_NAME_LENGTH + 20}
-          required
+          error={err('password')}
         />
-      </Field>
-      <PasswordField
-        ref={refs.password}
-        id="new-password"
-        label={t('auth.setup.passwordLabel')}
-        value={password}
-        onChange={setPassword}
-        autoComplete="new-password"
-        meter
-        enterKeyHint="next"
-        error={err('password')}
-      />
-      <PasswordField
-        ref={refs.confirm}
-        id="confirm-password"
-        label={t('auth.setup.confirmLabel')}
-        value={confirm}
-        onChange={setConfirm}
-        autoComplete="new-password"
-        enterKeyHint="done"
-        error={err('confirm')}
-      />
+        <PasswordField
+          ref={refs.confirm}
+          id="confirm-password"
+          label={t('auth.setup.confirmLabel')}
+          value={confirm}
+          onChange={setConfirm}
+          autoComplete="new-password"
+          enterKeyHint="done"
+          error={err('confirm')}
+        />
+      </FieldGroup>
       {serverError === null ? null : (
         <p className="auth-form__error" role="alert">
           {serverError}
@@ -159,37 +161,39 @@ export function ChangePasswordForm({ status, onDone }: { status: AuthStatus; onD
   return (
     <form className="auth-form" onSubmit={(e) => void submit(e)} noValidate>
       <input type="text" name="username" autoComplete="username" value={status.profileName ?? ''} readOnly hidden />
-      <PasswordField
-        ref={refs.current}
-        id="change-current-password"
-        label={t('auth.settings.currentPasswordLabel')}
-        value={current}
-        onChange={setCurrent}
-        autoComplete="current-password"
-        enterKeyHint="next"
-        error={errors.current}
-      />
-      <PasswordField
-        ref={refs.password}
-        id="change-new-password"
-        label={t('auth.settings.newPasswordLabel')}
-        value={password}
-        onChange={setPassword}
-        autoComplete="new-password"
-        meter
-        enterKeyHint="next"
-        error={errors.password}
-      />
-      <PasswordField
-        ref={refs.confirm}
-        id="change-confirm-password"
-        label={t('auth.setup.confirmLabel')}
-        value={confirm}
-        onChange={setConfirm}
-        autoComplete="new-password"
-        enterKeyHint="done"
-        error={errors.confirm}
-      />
+      <FieldGroup>
+        <PasswordField
+          ref={refs.current}
+          id="change-current-password"
+          label={t('auth.settings.currentPasswordLabel')}
+          value={current}
+          onChange={setCurrent}
+          autoComplete="current-password"
+          enterKeyHint="next"
+          error={errors.current}
+        />
+        <PasswordField
+          ref={refs.password}
+          id="change-new-password"
+          label={t('auth.settings.newPasswordLabel')}
+          value={password}
+          onChange={setPassword}
+          autoComplete="new-password"
+          meter
+          enterKeyHint="next"
+          error={errors.password}
+        />
+        <PasswordField
+          ref={refs.confirm}
+          id="change-confirm-password"
+          label={t('auth.setup.confirmLabel')}
+          value={confirm}
+          onChange={setConfirm}
+          autoComplete="new-password"
+          enterKeyHint="done"
+          error={errors.confirm}
+        />
+      </FieldGroup>
       {errors.general === undefined ? null : (
         <p className="auth-form__error" role="alert">
           {errors.general}
@@ -253,16 +257,18 @@ function SinglePasswordForm({
     <form className="auth-form" onSubmit={(e) => void submit(e)} noValidate>
       <p className="auth-form__note">{note}</p>
       <input type="text" name="username" autoComplete="username" value={status.profileName ?? ''} readOnly hidden />
-      <PasswordField
-        ref={ref}
-        id={id}
-        label={t('auth.settings.currentPasswordLabel')}
-        value={password}
-        onChange={setPassword}
-        autoComplete="current-password"
-        enterKeyHint="done"
-        error={errors.current}
-      />
+      <FieldGroup>
+        <PasswordField
+          ref={ref}
+          id={id}
+          label={t('auth.settings.currentPasswordLabel')}
+          value={password}
+          onChange={setPassword}
+          autoComplete="current-password"
+          enterKeyHint="done"
+          error={errors.current}
+        />
+      </FieldGroup>
       {errors.general === undefined ? null : (
         <p className="auth-form__error" role="alert">
           {errors.general}

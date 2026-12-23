@@ -1,6 +1,5 @@
 // Buscar en el concepto y las notas: filtra 300 ms después de dejar de teclear, o ya mismo con Enter o al salir del campo.
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import { Search } from 'lucide-react';
 import { useT } from '../../../i18n';
 import { Input } from '../../../ui';
 
@@ -43,7 +42,6 @@ export function SearchBox({ value, onChange, open, onOpen }: SearchBoxProps) {
   }, [open]);
   return (
     <search className="lg-search">
-      <Search aria-hidden="true" className="lg-search__icon" />
       <label className="visually-hidden" htmlFor={id}>
         {t('ledger.search.label')}
       </label>
@@ -61,6 +59,8 @@ export function SearchBox({ value, onChange, open, onOpen }: SearchBoxProps) {
         }}
         onKeyDown={(e) => {
           if (e.key !== 'Enter' && e.key !== 'Escape') return;
+          // El navegador vacía un campo de búsqueda con Esc: aquí Esc cierra, y lo buscado se queda.
+          e.preventDefault();
           flush(e.currentTarget.value);
           onOpen(false, true);
         }}

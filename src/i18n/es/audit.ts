@@ -143,6 +143,9 @@ export default {
   'audit.schedule.skip_many': '{count, plural, one {Se omitió # fecha de los fijos} other {Se omitieron # fechas de los fijos}}',
   'audit.schedule.unskip': 'Se recuperó «{description}» del {dueDate}',
   'audit.schedule.undo': '{count, plural, one {Se deshizo «{description}» del {dueDate}: vuelve a estar pendiente} other {Se deshicieron # fechas de los fijos: vuelven a estar pendientes}}',
+  'audit.schedule.undo_create': 'Se deshizo: «{description}» ya no está entre los fijos',
+  'audit.schedule.undo_resume': 'Se deshizo: el fijo «{description}» sigue en pausa',
+  'audit.schedule.undo_reopen': 'Se deshizo: «{description}» sigue terminado',
   'audit.schedule.reopen': '{skipped, plural, =0 {Se volvió a poner el fijo «{description}»} one {Se volvió a poner el fijo «{description}» (se omitió # fecha)} other {Se volvió a poner el fijo «{description}» (se omitieron # fechas)}}',
 
   // ── Deudas ──

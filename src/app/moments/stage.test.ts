@@ -51,6 +51,16 @@ describe('una voz por hecho', () => {
     expect(s.voice).toEqual(['aviso con Deshacer']);
   });
 
+  it('un hecho y la fila que entra (la última cuota de una deuda): un solo aviso, el que se puede deshacer', () => {
+    const s = setup();
+    s.stage.play(backup); // del libro
+    s.stage.play({ ...backup }, () => s.voice.push('aviso con Deshacer'));
+    s.stage.play(recordSaved('t1'));
+    expect(s.mount('record_saved', 't1').state).toBe('play');
+    s.tick(5000);
+    expect(s.voice).toEqual(['aviso con Deshacer']);
+  });
+
   it('montar, desmontar y montar: play y luego still, con un solo anuncio y sin aviso', () => {
     const s = setup();
     s.stage.play(backup);

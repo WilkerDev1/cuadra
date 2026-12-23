@@ -1,7 +1,7 @@
 // Ajustes por dentro: lo que se cambia se guarda al momento, se ve y se puede deshacer.
 import type { Page } from '@playwright/test';
 import { expect, go, test } from './fixtures';
-import { keypad } from './helpers';
+import { fillDate, keypad } from './helpers';
 
 const main = (page: Page) => page.getByRole('main');
 const undo = (page: Page) => page.getByRole('button', { name: 'Deshacer' }).last().click();
@@ -173,6 +173,28 @@ test('prestar para anotar: solo se anota, sigue prestado al recargar y vuelve co
   await expect(page.getByRole('navigation').first()).toBeVisible();
   await byTransfer();
   await expect(tax).not.toBeChecked();
+});
+
+test('prestado, un día ya cerrado no se elige y no se crean categorías', async ({ page, colmado, mobile }) => {
+  await go(page, `/e/${colmado}/cierres`);
+  await main(page).getByRole('button', { name: /^Cerrar (con \d+ pendientes?|\w+)$/ }).click();
+  await page.getByRole('dialog', { name: /^¿Cerrar / }).getByRole('button', { name: 'Cerrar el mes' }).click();
+  await expect(main(page).getByText(/^Cerrado: /)).toBeVisible();
+  await go(page, '/seguridad');
+  await main(page).getByRole('button', { name: 'Prestar para anotar' }).click();
+  await main(page).getByRole('textbox', { name: 'PIN' }).fill('4821');
+  await main(page).getByRole('button', { name: 'Prestar', exact: true }).click();
+  await page.getByRole('button', { name: 'Salida', exact: true }).click();
+  const form = page.getByRole('dialog', { name: 'Nuevo movimiento' });
+
+  if (mobile) await form.getByRole('button', { name: 'Otra', exact: true }).click();
+  const category = form.getByRole('combobox', { name: 'Categoría' });
+  await category.fill('Categoría inventada');
+  await expect(page.getByRole('option', { name: /Crear/ })).toHaveCount(0);
+
+  if (mobile) await form.getByRole('button', { name: /^Fecha: / }).click();
+  await fillDate(form.getByRole('textbox', { name: 'Fecha', exact: true }), '1/1/2020');
+  await expect(form.getByText('Ese día ya está cerrado', { exact: false })).toBeVisible();
 });
 
 test('reglas y protección: dice lo obligatorio y el cierre, y guarda desde qué monto avisa una señal', async ({ page, colmado }) => {
