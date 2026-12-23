@@ -22,9 +22,9 @@ describe('umbrales', () => {
     expect(invoicePaid({ id: 'i', number: 7 }, 0, 0)).toBeNull();
     expect(invoicePaid({ id: 'i', number: null }, 5, 0)).toBeNull();
 
-    expect(statementBalanced({ id: 's', accountId: 'a' }, -3, 0)).toEqual({ fact: 'statement_balanced', statementId: 's', accountId: 'a' });
-    expect(statementBalanced({ id: 's', accountId: 'a' }, 0, 0)).toBeNull();
-    expect(statementBalanced({ id: 's', accountId: 'a' }, 3, 1)).toBeNull();
+    expect(statementBalanced({ id: 's', accountId: 'a' }, false, true)).toEqual({ fact: 'statement_balanced', statementId: 's', accountId: 'a' });
+    expect(statementBalanced({ id: 's', accountId: 'a' }, true, true)).toBeNull();
+    expect(statementBalanced({ id: 's', accountId: 'a' }, true, false)).toBeNull();
 
     const goal = { id: 'g', name: 'Viaje', targetMinor: 100 };
     expect(goalReached(goal, 90, 100)).toEqual({ fact: 'goal_reached', goalId: 'g', name: 'Viaje' });
@@ -97,6 +97,36 @@ describe('en los servicios', () => {
     await h.cuadra.transactions.restore(paid);
     expect(last().facts).toEqual(cleared());
     await h.cuadra.transactions.update(paid, { description: 'Otro texto' });
+    expect(last().facts).toEqual([]);
+  });
+
+  it('un apartado que llega a su meta', async () => {
+    const goal = async (name: string, targetMinor: number | null) => (await h.cuadra.goals.create({ workspaceId: ws, accountId: cash, name, targetMinor })).value.id;
+    await h.cuadra.transactions.create({ accountId: cash, kind: 'income', amountMinor: 10_000, date: '2026-06-01', description: 'Venta' });
+    const trip = await goal('Viaje', 100);
+    const free = await goal('Colchón', null);
+    await h.cuadra.goals.put(trip, { amountMinor: 60 });
+    expect(last().facts).toEqual([]);
+    await h.cuadra.goals.put(trip, { amountMinor: 40 });
+    expect(last().facts).toEqual([{ fact: 'goal_reached', goalId: trip, name: 'Viaje' }]);
+    await h.cuadra.goals.put(trip, { amountMinor: 5 });
+    expect(last().facts).toEqual([]);
+    await h.cuadra.goals.take(trip, { amountMinor: 50 });
+    // En dos partidas dentro de la misma acción: se cuenta una vez.
+    await h.cuadra.goals.putMany(ws, [{ goalId: trip, amountMinor: 20 }, { goalId: free, amountMinor: 30 }, { goalId: trip, amountMinor: 30 }]);
+    expect(last().facts).toEqual([{ fact: 'goal_reached', goalId: trip, name: 'Viaje' }]);
+  });
+
+  it('una conciliación que ya cuadra, sin líneas sueltas', async () => {
+    const sale = (amount: number, description: string) => h.cuadra.transactions.create({ accountId: cash, kind: 'income', amountMinor: amount, date: '2026-06-10', description });
+    const a = (await sale(100, 'A')).value.id;
+    const b = (await sale(50, 'B')).value.id;
+    const st = (await h.cuadra.reconciliation.start({ accountId: cash, closingMinor: 150, throughDate: '2026-06-15' })).value.statement.id;
+    await h.cuadra.reconciliation.mark(st, [a]);
+    expect(last().facts).toEqual([]);
+    await h.cuadra.reconciliation.mark(st, [b]);
+    expect(last().facts).toEqual([{ fact: 'statement_balanced', statementId: st, accountId: cash }]);
+    await h.cuadra.reconciliation.unmark(st, [b]);
     expect(last().facts).toEqual([]);
   });
 
