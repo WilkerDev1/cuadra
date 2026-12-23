@@ -161,6 +161,9 @@ export const queryDefs = {
   /** El comprobante de un movimiento, si tiene. */
   voucherOf: (ws: Id, transactionId: Id) =>
     def(['vouchers.of', ws, transactionId], ['vouchers', 'voucher_links'], async (c) => ({ voucher: (await c.vouchers.list(ws, { target: { transactionId } }))[0] ?? null })),
+  /** Con qué otros va el comprobante de un movimiento. */
+  companionsOf: (ws: Id, transactionId: Id) =>
+    def(['vouchers.companions', ws, transactionId], ['vouchers', 'voucher_links', 'transactions', 'debt_entries', 'period_closings'], (c) => c.vouchers.companions(transactionId)),
   /** También los que ya no se usan: para leer lo que llevan los movimientos de antes. */
   allTaxes: (ws: Id) => def(['taxes.list', ws, 'all'], ['taxes'], (c) => c.taxes.list(ws, { includeInactive: true })),
   transactionHistory: (ws: Id, id: Id) =>

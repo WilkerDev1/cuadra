@@ -115,6 +115,11 @@
 .tx-do { display: grid; gap: var(--s-2); inline-size: 100%; }
 .tx-do__more { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--s-2); }
 .tx-do__more > :only-child { margin-inline: auto; }
+.tx-pick { display: grid; gap: var(--s-2); margin: 0; padding: 0; border: 0; min-inline-size: 0; }
+.tx-pick > legend { margin-block-end: var(--s-2); padding: 0; font: var(--type-title-md); }
+.tx-pick .ui-choice { min-block-size: var(--touch); }
+.tx-pick .ui-choice__text { flex: 1; min-inline-size: 0; }
+.tx-pick__row { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 var(--s-4); }
 .tx-voucher { display: grid; justify-items: start; gap: var(--s-2); }
 .tx-voucher > .ui-fields { inline-size: 100%; }
 .tx-ecf { display: grid; gap: var(--s-1); inline-size: 100%; padding: var(--s-4) var(--s-5); border-radius: var(--shape-lg-inc); background: var(--c-in-container); color: var(--c-on-in-container); }

@@ -15,6 +15,7 @@ import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { ChangeHistory, useChangeContext } from '../../../app/record/ChangeHistory';
 import { Receipts, useAttach, useFileDrop } from '../../../app/record/Receipts';
 import { useRelations } from '../../../app/record/relations';
+import { SameReceipt } from '../../../app/record/SameReceipt';
 import { entityPath } from '../../../app/registry/entities';
 import { useModule } from '../../../app/registry/hooks';
 import { hrefOf } from '../../../app/registry/links';
@@ -67,6 +68,7 @@ function Movement({ tx }: { tx: Transaction }) {
   const voided = tx.status === 'voided';
   const { over, drop } = useFileDrop(add, !voided);
   const noticeText = useNoticeText();
+  const taxesOn = useModule('taxes');
 
   const run: Record<DetailVerb, () => void> = {
     edit: () => go(`/e/${ws}/nuevo?editar=${tx.id}`),
@@ -123,6 +125,7 @@ function Movement({ tx }: { tx: Transaction }) {
           );
         })}
         <Data tx={tx} incomplete={ready ? (fields) => lacksCategory(tx, fields, related) : () => null} />
+        {taxesOn && tx.kind !== 'transfer' ? <SameReceipt transactionId={tx.id} currency={currency} /> : null}
         <Related wsId={ws} items={items} currency={currency} />
         <Similar tx={tx} />
         <Asked tx={tx} />

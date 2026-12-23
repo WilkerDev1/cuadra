@@ -137,6 +137,8 @@ test('presentado que cambia se marca otra vez desde el formulario, y un mes que 
   await go(page, `/e/${ws}/impuestos/tarjeta`);
   await sheet(page).getByRole('textbox', { name: /te retuvo la tarjeta/ }).fill('100');
   await sheet(page).getByRole('button', { name: 'Guardar' }).click();
+  // La hoja vuelve atrás al guardar: navegar antes de que se cierre deshacía el salto al formulario.
+  await expect(page.getByRole('textbox', { name: /te retuvo la tarjeta/ })).toHaveCount(0);
   await go(page, `/e/${ws}/impuestos/it1`);
   await main(page).getByRole('button', { name: 'Marcar otra vez' }).click();
   await expect(sheet(page).getByRole('textbox', { name: /Número de recepción/ })).toBeVisible();
@@ -144,4 +146,69 @@ test('presentado que cambia se marca otra vez desde el formulario, y un mes que 
   await go(page, `/e/${ws}/impuestos?periodo=2030-01-01..2030-01-31`);
   await expect(main(page).getByRole('heading', { name: 'Lo que te toca' })).toBeVisible();
   await expect(main(page).getByText(/2030/)).toHaveCount(0);
+});
+
+test('una compra pagada en dos movimientos: se dice que es la misma factura, se separa y se corrige', async ({ page, colmado: _, mobile }) => {
+  const ws = await studio(page);
+  const rentals = async () => {
+    await go(page, `/e/${ws}/impuestos/606`);
+    // Tabla en escritorio, lista en el teléfono.
+    const rows = main(page).locator('.tx-row, tbody tr').filter({ hasText: 'Alquiler de Equipos' });
+    await expect(rows.first()).toBeVisible();
+    return rows;
+  };
+  // Del ejemplo salen dos compras al mismo suplidor: a la segunda se le escribe el número de la primera.
+  const rows = await rentals();
+  const [first, second] = (await rows.allTextContents()).map((text) => /B01\d{8}/.exec(text)![0]);
+  const before = await rows.count();
+  await rows.nth(1).getByText(second!).click();
+  await sheet(page).getByRole('button', { name: 'Editar', exact: true }).click();
+  const ncf = page.getByRole('textbox', { name: /NCF/ });
+  const more = page.getByRole('button', { name: 'Más campos' });
+  await expect(ncf.or(more)).toBeVisible();
+  if (!(await ncf.isVisible())) await more.click();
+  await ncf.fill(first!);
+  await page.getByRole('button', { name: /^Guardar/ }).first().click();
+  await expect(ncf).toHaveCount(0);
+
+  const repeated = sheet(page).getByRole('heading', { name: 'El comprobante está repetido' });
+  const fix = async () => {
+    await go(page, `/e/${ws}/impuestos/arreglar`);
+    await expect(page.locator('.tx-fix h3')).toBeVisible();
+    for (let i = 0; i < 8 && !(await repeated.isVisible()); i += 1) await sheet(page).getByRole('button', { name: 'Luego' }).click();
+    await expect(repeated).toBeVisible();
+  };
+  await fix();
+  await expect(sheet(page).locator('.ui-row')).toHaveCount(2);
+  if (mobile) {
+    await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
+    await expect.poll(() => sheet(page).evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(1);
+    await fix();
+  }
+  await sheet(page).getByRole('button', { name: 'Son la misma factura' }).click();
+  await expect(repeated).toHaveCount(0);
+  await undo(page).click();
+  await expect(repeated).toBeVisible();
+  await sheet(page).getByRole('button', { name: 'Son la misma factura' }).click();
+  await expect(repeated).toHaveCount(0);
+
+  // En el 606 es un solo renglón, y la ficha dice con cuál va.
+  const united = await rentals();
+  await expect(united).toHaveCount(before - 1);
+  await united.filter({ hasText: first! }).getByText(first!).click();
+  const same = sheet(page).getByRole('list', { name: 'Misma factura' });
+  await same.getByRole('button', { name: /^Separar/ }).click();
+  await expect(same).toHaveCount(0);
+  await undo(page).click();
+  await expect(same).toBeVisible();
+  await same.getByRole('button', { name: /^Separar/ }).click();
+  await expect(same).toHaveCount(0);
+
+  await fix();
+  await sheet(page).getByRole('button', { name: 'Corregir un número' }).click();
+  await sheet(page).getByRole('radio').last().check();
+  await sheet(page).getByRole('textbox', { name: /Número correcto/ }).fill(second!);
+  await sheet(page).getByRole('button', { name: /^Guardar/ }).click();
+  await expect(repeated).toHaveCount(0);
+  await expect((await rentals()).filter({ hasText: second! })).toHaveCount(1);
 });

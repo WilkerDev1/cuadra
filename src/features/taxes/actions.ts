@@ -135,6 +135,18 @@ export function useFixes() {
             for (const back of undo.toReversed()) await back();
           };
         }, { key: 'taxes.toast.paper' }),
+      /** El mismo papel respalda todos: se anota una vez. */
+      unite: (voucherId: Id, targets: VoucherTarget[]) =>
+        act(async () => {
+          await cuadra.vouchers.link(voucherId, targets);
+          return () => cuadra.vouchers.unlink(voucherId, targets);
+        }, { key: 'taxes.toast.united' }),
+      renumber: (transactionId: Id, number: string) =>
+        act(async () => {
+          const before = (await cuadra.transactions.get(transactionId)).values[field!] ?? null;
+          await cuadra.transactions.update(transactionId, { values: { [field!]: { type: 'text', value: number } } });
+          return () => cuadra.transactions.update(transactionId, { values: { [field!]: before } });
+        }, { key: 'taxes.toast.renumbered' }),
       voidUnused: (input: { from: string; to: string; date: string; code: number }) =>
         act(async () => {
           await cuadra.fiscal.voidUnused(ws, input);

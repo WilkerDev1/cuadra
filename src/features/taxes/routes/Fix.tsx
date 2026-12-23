@@ -7,9 +7,9 @@ import { monthReady, playMoment, useMoment } from '../../../app/moments';
 import { hrefFor, hrefOf, resolveTo } from '../../../app/registry/links';
 import { useGo } from '../../../app/registry/navigation';
 import { useSheet } from '../../../app/registry/sheet';
-import { guessTaxId, parseVoucher, shiftMonth, suggestPurchaseType, type ContactDetail, type FiscalIssue, type FiscalMonth, type Id, type Minor, type VoucherExtra } from '../../../core';
+import { guessTaxId, parseVoucher, shiftMonth, suggestPurchaseType, type ContactDetail, type FiscalIssue, type FiscalMonth, type Id, type Minor, type RepeatedCopy, type VoucherExtra } from '../../../core';
 import { useT } from '../../../i18n';
-import { AmountText, Button, DoneMark, EmptyState, Field, FieldGroup, Input, List, ListItem, Meter, Select, SheetSave, Skeleton } from '../../../ui';
+import { AmountText, Button, DoneMark, EmptyState, Field, FieldGroup, Input, List, ListItem, Meter, Radio, Select, SheetSave, Skeleton } from '../../../ui';
 import { useFixes } from '../actions';
 import { Failed, useFocusWhenLost } from '../components/bits';
 import { BoxField, ForeignFields, useForeign } from '../components/VoucherData';
@@ -162,12 +162,12 @@ function Step(props: StepProps) {
     case 'card_withheld':
       return <CardStep {...step} suggestedMinor={fix.fix.suggestedMinor} />;
     default:
-      return <OpenStep {...step} />;
+      return fix.code === 'repeated' ? <RepeatedStep {...step} /> : <OpenStep {...step} />;
   }
 }
 
 /** Todos los pasos son iguales: qué falta, de qué papel, el dato y dos botones. */
-function Frame({ fix, title, children, save, saveLabel, busy, other, skip, last }: { fix: Fix; title: string; children?: ReactNode; save: () => void; saveLabel?: string; busy: boolean; other?: { label: string; run: () => void }; skip: () => void; last: boolean }) {
+function Frame({ fix, title, children, save, saveLabel, busy, other, skip, last, paper = true }: { fix: Fix; title: string; /** false: el paso ya enseña de qué movimientos habla. */ paper?: boolean; children?: ReactNode; save: () => void; saveLabel?: string; busy: boolean; other?: { label: string; run: () => void }; skip: () => void; last: boolean }) {
   const t = useT();
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -178,7 +178,7 @@ function Frame({ fix, title, children, save, saveLabel, busy, other, skip, last 
   return (
     <form className="tx-step" onSubmit={submit} noValidate>
       <h3 ref={heading}>{title}</h3>
-      {'data' in fix ? <Paper i={fix} /> : null}
+      {paper && 'data' in fix ? <Paper i={fix} /> : null}
       {children}
       <SheetSave>
         <div className="tx-do">
@@ -415,6 +415,93 @@ function GapStep({ fix, skip, last, from, to }: StepProps<FiscalIssue> & { from:
           <Select value={code} onChange={setCode} options={VOID_CODES.map((c) => ({ value: String(c), label: t(`invoices.void.code.${c}`) }))} />
         </Field>
       </FieldGroup>
+    </Frame>
+  );
+}
+
+/** El mismo número en dos sitios: o es una factura pagada en partes, o uno está mal escrito. */
+function RepeatedStep({ fix, m, skip, last }: StepProps<FiscalIssue>) {
+  const t = useT();
+  const go = useGo();
+  const ws = useWorkspaceId();
+  const currency = useCurrency();
+  const fixes = useFixes();
+  const words = useTaxWords();
+  const copies = fix.copies ?? [];
+  const locked = (c: RepeatedCopy) => m.closedThrough !== null && c.date <= m.closedThrough;
+  const editable = copies.filter((c) => c.target !== null && 'transactionId' in c.target && !locked(c));
+  const canUnite = fix.unite === true && !copies.some(locked);
+  const [correcting, setCorrecting] = useState(false);
+  const [picked, setPicked] = useState(() => (editable.find((c) => c.ref.id === fix.ref?.id) ?? editable.at(-1))?.ref.id);
+  const [text, setText] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const run = async (what: Promise<boolean>) => {
+    setBusy(true);
+    await what;
+    setBusy(false);
+  };
+  const number = String(fix.data['number'] ?? '');
+  const name = (c: RepeatedCopy) => c.description || fix.contact?.name || number;
+  const amount = (c: RepeatedCopy) => <AmountText minor={c.totalMinor} currency={currency} neutral />;
+  const renaming = editable.length > 0 && (correcting || !canUnite);
+  const [first, ...others] = copies;
+  const unite = () => void run(fixes.unite(first!.voucherId!, others.map((c) => c.target!)));
+  const renumber = () => {
+    const parsed = parseVoucher(text);
+    if (!parsed.ok) return setError(t(text.trim() === '' ? 'taxes.fix.bad.empty' : 'taxes.fix.bad.voucher'));
+    if (parsed.value.value === number) return setError(t('taxes.same.still'));
+    void run(fixes.renumber(picked!, parsed.value.value));
+  };
+  const open = () => go(hrefFor(fix.ref!, ws));
+  const [save, saveLabel] = renaming ? [renumber, undefined] : canUnite ? [unite, t('taxes.same.yes')] : [open, t(fix.ref?.type === 'movement' ? 'taxes.fix.open' : 'taxes.fix.openOther')];
+  // Se informa en el mes de la fecha del comprobante, que es la del primero.
+  const month = first !== undefined && copies.some((c) => c.date.slice(0, 7) !== first.date.slice(0, 7)) ? first.date.slice(0, 7) : null;
+  return (
+    <Frame
+      fix={fix}
+      paper={false}
+      title={words.issue(fix)}
+      save={save}
+      {...(saveLabel === undefined ? {} : { saveLabel })}
+      busy={busy}
+      skip={skip}
+      last={last}
+      {...(canUnite && editable.length > 0 ? { other: { label: t(correcting ? 'taxes.same.back' : 'taxes.same.fix'), run: () => { setCorrecting(!correcting); setError(null); } } } : {})}
+    >
+      <p className="tx-note num">{dots([fix.contact?.name, number])}</p>
+      {renaming ? (
+        <>
+          <fieldset className="tx-pick">
+            <legend>{t('taxes.same.which')}</legend>
+            {copies.map((c) => (
+              <Radio
+                key={c.voucherId ?? c.ref.id}
+                name="copy"
+                label={<span className="tx-pick__row"><span>{name(c)}</span>{amount(c)}</span>}
+                description={words.date(c.date)}
+                checked={picked === c.ref.id}
+                disabled={!editable.includes(c)}
+                onSelect={() => setPicked(c.ref.id)}
+              />
+            ))}
+          </fieldset>
+          <FieldGroup>
+            <Field label={t('taxes.same.number')} {...(error === null ? {} : { error })}>
+              <Input value={text} onChange={(e) => { setText(e.currentTarget.value); setError(null); }} placeholder="B0100000123" autoComplete="off" autoCapitalize="characters" spellCheck={false} className="num" />
+            </Field>
+          </FieldGroup>
+        </>
+      ) : (
+        <>
+          <List label={t('taxes.fix.others')}>
+            {copies.map((c) => (
+              <ListItem key={c.voucherId ?? c.ref.id} wrap title={name(c)} meta={words.date(c.date)} trailing={amount(c)} href={hrefOf(hrefFor(c.ref, ws))} onOpen={() => go(hrefFor(c.ref, ws))} />
+            ))}
+          </List>
+          {canUnite && month !== null ? <p className="tx-note">{t('taxes.same.month', { month: words.month(month) })}</p> : null}
+        </>
+      )}
     </Frame>
   );
 }

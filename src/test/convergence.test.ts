@@ -77,7 +77,6 @@ describe('funciones', () => {
     templates: ['applyWithKeys', 'get'],
     transactions: ['habits'],
     views: ['get'],
-    vouchers: ['link', 'unlink'],
     workspaces: ['create', 'reorder'],
   };
   /** Nunca la tendrán: las usan otras funciones del núcleo o los guiones. */
