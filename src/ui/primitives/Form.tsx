@@ -13,6 +13,8 @@ import {
 } from 'react';
 import { CircleAlert, ChevronsUpDown } from 'lucide-react';
 import { useT } from '../../i18n';
+import { getLocale } from '../../i18n/format';
+import { withThousands } from '../domain/amountText';
 import { cx } from '../lib';
 
 // ── Field ───────────────────────────────────────────────────────────────────────────────
@@ -105,7 +107,7 @@ export function useControlProps(id: string | undefined, describedBy: string | un
 }
 
 export interface InputProps extends InputHTMLAttributes<HTMLInputElement> {
-  /** Texto fijo a la izquierda dentro del campo (p. ej. `RD$`). */
+  /** Texto fijo a la izquierda dentro del campo: `RD$`. Con `inputMode="decimal"` es dinero, y al salir del campo se lee con sus miles. */
   prefix?: string;
   /** Texto o resultado a la derecha (el `amount` muestra aquí el resultado de la aritmética). */
   suffix?: ReactNode;
@@ -114,10 +116,13 @@ export interface InputProps extends InputHTMLAttributes<HTMLInputElement> {
 
 /** Campo de texto de 48/40px. Dentro de `Field` toma id y descripciones solo. */
 export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
-  { prefix, suffix, invalid, className, id, 'aria-describedby': describedBy, ...rest },
+  { prefix, suffix, invalid, className, id, 'aria-describedby': describedBy, value, onFocus, onBlur, ...rest },
   ref,
 ) {
   const control = useControlProps(id, describedBy, invalid);
+  // Mientras se escribe, tal cual: poner los miles movería el cursor.
+  const [writing, setWriting] = useState(false);
+  const shown = prefix !== undefined && rest.inputMode === 'decimal' && !writing && typeof value === 'string' ? withThousands(value, getLocale()) : value;
   return (
     <span className={cx('ui-input', className)}>
       {prefix === undefined ? null : (
@@ -125,7 +130,23 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
           {prefix}
         </span>
       )}
-      <input ref={ref} className="ui-input__control" {...control} {...rest} />
+      <input
+        ref={ref}
+        className="ui-input__control"
+        {...control}
+        {...rest}
+        {...(shown === undefined ? {} : { value: shown })}
+        onFocus={(e) => {
+          setWriting(true);
+          // Ya, y no en el siguiente pintado: quien lo selecciona todo al entrar perdería la selección.
+          if (typeof value === 'string' && e.currentTarget.value !== value) e.currentTarget.value = value;
+          onFocus?.(e);
+        }}
+        onBlur={(e) => {
+          setWriting(false);
+          onBlur?.(e);
+        }}
+      />
       {suffix === undefined ? null : <span className="ui-input__suffix">{suffix}</span>}
     </span>
   );
