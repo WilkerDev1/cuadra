@@ -52,6 +52,9 @@ describe('guardar preguntando dónde', () => {
       return { createWritable: async () => ({ write: async () => undefined, close: async () => undefined }) };
     });
     expect(await saveFile(new Blob(['x'], { type: 'application/json' }), 'r.json', { ask: 'Respaldo' })).toBe('saved');
+    // Con sitio elegido, un disco lleno es un fallo: no se tapa con una descarga ni cuenta como guardado.
+    vi.stubGlobal('showSaveFilePicker', async () => ({ createWritable: async () => ({ write: () => Promise.reject(new DOMException('lleno', 'QuotaExceededError')), close: async () => undefined }) }));
+    await expect(saveFile(new Blob(['x']), 'r.json', { ask: 'Respaldo' })).rejects.toThrow('lleno');
     expect(picked).toEqual([{ suggestedName: 'r.json', types: [{ description: 'Respaldo', accept: { 'application/json': ['.json'] } }] }]);
   });
 });

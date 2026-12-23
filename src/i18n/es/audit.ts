@@ -112,6 +112,7 @@ export default {
   'audit.option.deactivate': 'Se desactivó la opción «{label}»',
   'audit.option.reactivate': 'Se reactivó la opción «{label}»',
   'audit.option.delete': 'Se borró la opción sin usar «{label}»',
+  'audit.contact.unmerge': '«{name}» volvió a ir aparte de «{target}»',
   'audit.option.merge': '{movedCount, plural, =0 {«{sourceLabel}» se fusionó con «{targetLabel}»} one {«{sourceLabel}» se fusionó con «{targetLabel}» (# movimiento)} other {«{sourceLabel}» se fusionó con «{targetLabel}» (# movimientos)}}',
 
   // ── Vistas guardadas ──
@@ -134,6 +135,8 @@ export default {
   'audit.schedule.skip': 'Se omitió «{description}» del {dueDate}',
   'audit.schedule.skip_many': '{count, plural, one {Se omitió # fecha de los fijos} other {Se omitieron # fechas de los fijos}}',
   'audit.schedule.unskip': 'Se recuperó «{description}» del {dueDate}',
+  'audit.schedule.undo': '{count, plural, one {Se deshizo «{description}» del {dueDate}: vuelve a estar pendiente} other {Se deshicieron # fechas de los fijos: vuelven a estar pendientes}}',
+  'audit.schedule.reopen': '{skipped, plural, =0 {Se volvió a poner el fijo «{description}»} one {Se volvió a poner el fijo «{description}» (se omitió # fecha)} other {Se volvió a poner el fijo «{description}» (se omitieron # fechas)}}',
 
   // ── Deudas ──
   'audit.debt.create': 'Se anotó la deuda «{name}»',
@@ -172,14 +175,22 @@ export default {
   // ── Impuestos ──
   'audit.tax.set_default': 'Se eligieron los impuestos de «{label}»',
   'audit.tax.clear_default': '«{label}» ya no propone impuestos',
-  'audit.fiscal.profile': 'Se cambió el perfil fiscal',
-  'audit.fiscal.profile_from': 'Se cambió el perfil fiscal desde el {from}',
   'audit.tax.enable': 'Se activaron los impuestos',
   'audit.tax.create': 'Se creó el impuesto «{name}»',
   'audit.tax.edit': 'Se cambió el impuesto «{name}»',
   'audit.tax.rate': 'Desde el {from}, «{oldName}» pasa a ser «{name}»',
   'audit.tax.deactivate': 'Se desactivó el impuesto «{name}»',
   'audit.tax.reactivate': 'Se reactivó el impuesto «{name}»',
+
+  // ── Datos fiscales, numeración y lo que se presenta ──
+  'audit.fiscal.profile': 'Se cambiaron los datos fiscales',
+  'audit.fiscal.profile_from': 'Se cambiaron los datos fiscales desde el {from}',
+  'audit.fiscal.category': 'Se eligió a qué va «{label}» en los envíos a la DGII',
+  'audit.fiscal.sequence': 'Se registraron los comprobantes del {from} al {to}',
+  'audit.fiscal.sequence_close': 'Se dejó de usar un rango de comprobantes {prefix}',
+  'audit.fiscal.unused': '{count, plural, one {Se anuló # comprobante sin usar} other {Se anularon # comprobantes sin usar}}, del {from} al {to}',
+  'audit.filing.file': 'Se marcó como presentado: {obligation} de {period}',
+  'audit.filing.void': 'Se quitó la marca de presentado de {obligation} de {period}: {reason}',
 
   // ── Verificación ──
   'audit.integrity.start': '{movements, plural, =0 {Se activó la verificación} one {Se activó la verificación con # movimiento} other {Se activó la verificación con # movimientos}}',
@@ -191,6 +202,7 @@ export default {
   'audit.cash.match': 'Se contó «{name}» y cuadró',
   'audit.cash.count': 'Se contó «{name}» y no cuadró',
   'audit.cash.adjusted': 'Se contó «{name}» y se anotó el ajuste n.º {seq}',
+  'audit.cash.sold': 'Se contó «{name}» y se anotó la venta del día, n.º {seq}',
   'audit.statement.start': 'Se empezó a conciliar «{name}» hasta el {through}',
   'audit.statement.record': '{count, plural, one {Se anotó # movimiento desde el estado de cuenta de «{name}»} other {Se anotaron # movimientos desde el estado de cuenta de «{name}»}}',
   'audit.statement.group': 'Se emparejaron {count} líneas del banco con un movimiento en «{name}»',
@@ -232,6 +244,8 @@ export default {
   'audit.goal.put': 'Se metió dinero en el apartado «{name}»',
   'audit.goal.take': 'Se sacó dinero del apartado «{name}»',
   'audit.goal.put_many': '{count, plural, one {Se metió dinero en # apartado} other {Se metió dinero en # apartados}}',
+  'audit.allocation.apply': 'Se repartió lo que había para gastar',
+  'audit.allocation.undo': 'Se deshizo un reparto',
   'audit.goal.close': 'Se cerró el apartado «{name}»',
   'audit.goal.reopen': 'Se reabrió el apartado «{name}»',
 

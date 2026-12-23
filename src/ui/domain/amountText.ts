@@ -11,6 +11,14 @@ export type AmountTextResult =
   | { status: 'ok'; expr: string; minor: Minor; hasOps: boolean }
   | { status: 'invalid'; expr: string; reason: 'invalid' | 'negative' | 'too_large' };
 
+/** El monto escrito, con sus miles: `33100.5` → `33,100.5`. Lo que ya los lleva, una cuenta («1500+250») o algo que no es un número, igual. */
+export function withThousands(text: string, locale: string): string {
+  const { decimal, group } = localeSeparators(locale);
+  const [int = '', ...rest] = text.split(decimal);
+  if (!/^\d{4,}$/.test(int) || rest.length > 1 || !/^\d*$/.test(rest[0] ?? '')) return text;
+  return [int.replace(/\B(?=(\d{3})+(?!\d))/g, group), ...rest].join(decimal);
+}
+
 /** Decimales que admite un factor de `×` (no es dinero: `× 0.18`, `× 1.0825`). */
 export const MAX_FACTOR_DIGITS = 6;
 

@@ -232,6 +232,309 @@ describe('categorías y cuentas del contador que el cliente no tiene', () => {
   });
 });
 
+describe('impuestos que pone el contador', () => {
+  let itbis: string;
+  let isr: string;
+  /** Los dos libros llevan impuestos, y son los mismos. */
+  beforeEach(async () => {
+    const taxes = (await client().taxes.enable(b.ws)).value;
+    itbis = taxes.find((x) => x.key === 'itbis_18')!.id;
+    isr = taxes.find((x) => x.key === 'ret_isr_10' || x.key === 'ret_isr_15')!.id;
+    await b.send();
+  });
+  const add = async (taxes?: Array<{ taxId: string; baseMinor?: number; amountMinor?: number }>) =>
+    (await office().transactions.create({ accountId: b.cash, kind: 'expense', amountMinor: 11_800, date: '2026-06-20', description: 'Hielo', ...(taxes === undefined ? {} : { taxes }) })).value;
+
+  it('en uno nuevo viajan con él', async () => {
+    const made = await add([{ taxId: itbis }]);
+    const seen = await b.giveBack();
+    expect(seen.proposals).toMatchObject([{ op: 'add', state: 'ready', lines: [{ path: `tax:${itbis}`, name: 'ITBIS 18 %', old: null, new: { type: 'tax', baseMinor: 10_000, amountMinor: 1_800 } }] }]);
+    await client().reviews.apply(seen.file);
+    expect((await client().transactions.get(made.id)).taxes).toEqual([{ taxId: itbis, baseMinor: 10_000, amountMinor: 1_800 }]);
+    await both();
+  });
+
+  it('en uno que ya existía son una propuesta suya: ponerlos, corregirlos y quitarlos', async () => {
+    await client().transactions.update(b.tx.agua, { taxes: [{ taxId: itbis }] });
+    await client().transactions.update(b.tx.raro, { taxes: [{ taxId: itbis }] });
+    await b.send();
+    await office().transactions.update(b.tx.luz, { taxes: [{ taxId: itbis }], values: b.cat('Luz') });
+    await office().transactions.update(b.tx.agua, { taxes: [{ taxId: itbis, amountMinor: 5_000 }] });
+    await office().transactions.update(b.tx.raro, { taxes: [] });
+
+    const seen = await b.giveBack();
+    const of = (id: string) => seen.proposals.filter((p) => p.movement?.id === id);
+    expect(of(b.tx.luz)).toMatchObject([{ op: 'classify' }, { op: 'taxes', state: 'ready', lines: [{ path: `tax:${itbis}`, name: 'ITBIS 18 %', old: null, new: { baseMinor: 271_186, amountMinor: 48_814 } }] }]);
+    expect(of(b.tx.agua)).toMatchObject([{ op: 'taxes', lines: [{ old: { amountMinor: 6_864 }, new: { amountMinor: 5_000 } }] }]);
+    expect(of(b.tx.raro)).toMatchObject([{ op: 'taxes', lines: [{ old: { type: 'tax' }, new: null }] }]);
+
+    // La categoría se puede aceptar sin los impuestos.
+    await client().reviews.apply(seen.file, { reject: [of(b.tx.raro)[0]!.index] });
+    for (const id of [b.tx.luz, b.tx.agua]) expect((await client().transactions.get(id)).taxes).toEqual((await office().transactions.get(id)).taxes);
+    expect((await client().transactions.get(b.tx.raro)).taxes).toHaveLength(1);
+    await both();
+    // Lo aceptado sale como hecho la próxima vez, y con el libro nuevo no queda nada pendiente de eso.
+    expect((await b.giveBack()).proposals.map((p) => p.state).sort()).toEqual(['already', 'already', 'already', 'ready']);
+  });
+
+  it('una retención también, y el abono de una deuda cuenta lo retenido', async () => {
+    const debt = (await client().debts.create({ workspaceId: b.ws, side: 'owe', name: 'Taller', initial: { amountMinor: 100_000, date: '2026-06-01' } })).value;
+    const paid = (await client().transactions.create({ accountId: b.bank, kind: 'expense', amountMinor: 85_000, date: '2026-06-10', description: 'Pago al taller' })).value.id;
+    await client().debts.addPayment(debt.id, { transactionId: paid } as never);
+    await b.send();
+    await office().transactions.update(paid, { taxes: [{ taxId: isr }] });
+    const { file } = await b.giveBack();
+    await client().reviews.apply(file);
+    const balance = async (who: ReturnType<typeof client>) => (await who.debts.get(debt.id)).balanceMinor;
+    expect(await balance(client())).toBe(await balance(office()));
+    expect(await balance(client())).toBeLessThan(15_000);
+    await both();
+  });
+
+  it('chocan y se bloquean como lo demás', async () => {
+    await office().transactions.update(b.tx.luz, { taxes: [{ taxId: itbis }] });
+    await office().transactions.update(b.tx.mayo, { taxes: [{ taxId: itbis }] });
+    await client().transactions.update(b.tx.luz, { amountMinor: 330_000 });
+    await client().closings.close(b.ws, { throughDate: '2026-05-31' });
+    const seen = await b.giveBack();
+    expect(seen.proposals.find((p) => p.movement?.id === b.tx.luz)).toMatchObject({ state: 'conflict' });
+    expect(seen.proposals.find((p) => p.movement?.id === b.tx.mayo)).toMatchObject({ state: 'blocked', reason: 'period_closed' });
+  });
+
+  it('un impuesto que el cliente no tiene se dice por su nombre y no se aplica; el de su juego se reconoce', async () => {
+    const own = (await office().taxes.create({ workspaceId: b.ws, name: 'Propina legal', kind: 'vat', rateBp: 1_000 })).value.id;
+    await office().transactions.update(b.tx.luz, { taxes: [{ taxId: own }] });
+    const made = await add([{ taxId: own }]);
+    const seen = await b.giveBack();
+    expect(seen.proposals).toHaveLength(2);
+    for (const p of seen.proposals) expect(p).toMatchObject({ state: 'blocked', reason: 'tax_not_applicable', details: { reason: 'unknown' }, lines: [{ name: 'Propina legal' }] });
+    expect((await client().reviews.apply(seen.file)).value).toMatchObject({ applied: 0, blocked: 2 });
+    expect(await codeOf(client().transactions.get(made.id))).toBe('not_found');
+    await both();
+  });
+
+  it('si cada uno activó los impuestos por su lado, son los mismos', async () => {
+    const two = await twoBooks();
+    try {
+      await two.send();
+      const theirs = (await two.office.cuadra.taxes.enable(two.ws)).value.find((x) => x.key === 'itbis_18')!.id;
+      await two.office.cuadra.transactions.update(two.tx.luz, { taxes: [{ taxId: theirs }] });
+      expect((await two.giveBack()).proposals[0]).toMatchObject({ state: 'blocked', details: { reason: 'unknown' } });
+      const mine = (await two.client.cuadra.taxes.enable(two.ws)).value.find((x) => x.key === 'itbis_18')!.id;
+      const seen = await two.giveBack();
+      expect(seen.proposals[0]).toMatchObject({ state: 'ready', lines: [{ path: `tax:${mine}` }] });
+      await two.client.cuadra.reviews.apply(seen.file);
+      expect((await two.client.cuadra.transactions.get(two.tx.luz)).taxes).toMatchObject([{ taxId: mine, amountMinor: 48_814 }]);
+      expect((await two.verify(two.client)).ok).toBe(true);
+    } finally {
+      await two.close();
+    }
+  });
+
+  it('con otro monto en la copia no viajan: se dice', async () => {
+    await office().transactions.update(b.tx.luz, { amountMinor: 118_000, taxes: [{ taxId: itbis }] });
+    expect((await office().reviews.draft(b.ws)).left).toMatchObject([{ what: 'amount', count: 1 }, { what: 'taxes', count: 1, transactionIds: [b.tx.luz] }]);
+  });
+});
+
+describe('compras divididas en la copia', () => {
+  const total = async (who: ReturnType<typeof client>) => (await who.accounts.list(b.ws)).reduce((sum, a) => sum + a.balanceMinor, 0);
+  const halves = (aMinor: number, bMinor: number) => ({ parts: [{ amountMinor: aMinor, values: b.cat('Luz') }, { amountMinor: bMinor, values: b.cat('Agua') }] });
+
+  it('dividir una del cliente no viaja a medias: se dice y su dinero no se mueve', async () => {
+    const before = await total(client());
+    await office().transactions.split(b.tx.raro, halves(300_000, 150_000));
+    await classify(b.tx.luz, 'Luz');
+    const { left } = await office().reviews.draft(b.ws);
+    expect(left).toMatchObject([{ what: 'split', count: 1 }]);
+    const seen = await b.giveBack();
+    expect(seen.proposals).toMatchObject([{ op: 'classify', movement: { id: b.tx.luz } }]);
+    await client().reviews.apply(seen.file);
+    expect(await total(client())).toBe(before);
+    expect(await total(client())).toBe(await total(office()));
+    await both();
+  });
+
+  it('cambiar o juntar una que el cliente ya tenía dividida, tampoco', async () => {
+    const [head, other] = (await client().transactions.split(b.tx.raro, halves(300_000, 150_000))).value.parts;
+    await b.send();
+    const before = await total(client());
+    await office().transactions.split(head!.id, { parts: [{ id: head!.id, amountMinor: 200_000 }, { id: other!.id, amountMinor: 150_000 }, { amountMinor: 100_000 }] });
+    expect((await office().reviews.draft(b.ws))).toMatchObject({ proposals: [], left: [{ what: 'split', count: 1 }] });
+    await office().transactions.unsplit(head!.id);
+    expect((await office().reviews.draft(b.ws))).toMatchObject({ proposals: [], left: [{ what: 'split', count: 1 }] });
+    await classify(b.tx.luz, 'Luz');
+    await client().reviews.apply((await b.giveBack()).file);
+    expect(await total(client())).toBe(before);
+    await both();
+  });
+
+  it('dividida y vuelta a juntar no cambió: lo demás de ese movimiento sí viaja', async () => {
+    await office().transactions.split(b.tx.raro, halves(300_000, 150_000));
+    await office().transactions.unsplit(b.tx.raro);
+    await classify(b.tx.raro, 'Agua');
+    const { proposals, left } = await office().reviews.draft(b.ws);
+    expect(proposals).toMatchObject([{ op: 'classify', movement: { id: b.tx.raro } }]);
+    expect(left).toEqual([]);
+  });
+
+  it('en una dividida que nadie repartió de nuevo se puede corregir una parte', async () => {
+    const [, other] = (await client().transactions.split(b.tx.raro, halves(300_000, 150_000))).value.parts;
+    await b.send();
+    await classify(other!.id, 'Varios');
+    expect(await office().reviews.draft(b.ws)).toMatchObject({ proposals: [{ op: 'classify', movement: { id: other!.id } }], left: [] });
+  });
+
+  it('una compra nueva que nació dividida llega entera, y repartirla después de aceptada ya no', async () => {
+    const made = (await office().transactions.createSplit({ accountId: b.cash, kind: 'expense', amountMinor: 140_000, date: '2026-06-08', description: 'Ferretería', ...halves(100_000, 40_000) })).value;
+    await office().transactions.split(made.parts[0]!.id, { parts: made.parts.map((p, i) => ({ id: p.id, amountMinor: i === 0 ? 90_000 : 50_000 })) });
+    const seen = await b.giveBack();
+    expect(seen.proposals.map((p) => [p.op, p.movement?.amountMinor]).sort()).toEqual([['add', 50_000], ['add', 90_000]]);
+    expect((await office().reviews.draft(b.ws)).left).toEqual([]);
+    const before = await total(client());
+    await client().reviews.apply(seen.file);
+    expect(await total(client())).toBe(before - 140_000);
+    expect(await total(client())).toBe(await total(office()));
+    await both();
+
+    // El contador reparte de nuevo sobre lo que el cliente ya aceptó, y abre un libro más nuevo: no se cuela nada.
+    await office().transactions.split(made.parts[0]!.id, { parts: made.parts.map((p) => ({ id: p.id, amountMinor: 70_000 })) });
+    const check = await office().reviews.checkBook(await b.book());
+    expect(check).toMatchObject({ status: 'newer', pending: 0, lost: [{ what: 'split', count: 1 }] });
+    await b.send();
+    expect(await total(office())).toBe(await total(client()));
+    await both();
+  });
+});
+
+describe('comprobante, contactos y nombres que completa el contador', () => {
+  it('corregir el NCF corrige también el comprobante', async () => {
+    const field = (await client().fields.create({ workspaceId: b.ws, label: 'Comprobante', type: 'text', role: 'reference' })).value.id;
+    await client().transactions.update(b.tx.luz, { values: { [field]: { type: 'text', value: 'B0100000001' } } });
+    await b.send();
+    await office().transactions.update(b.tx.luz, { values: { [field]: { type: 'text', value: 'B0100000002' } } });
+    await office().transactions.update(b.tx.agua, { values: { [field]: { type: 'text', value: 'B0100000003' } } });
+    await client().reviews.apply((await b.giveBack()).file);
+    const papers = () =>
+      b.client.driver.all('SELECT v.number, l.transaction_id AS t FROM vouchers v JOIN voucher_links l ON l.voucher_id = v.id WHERE v.voided_at IS NULL ORDER BY v.number');
+    expect(await papers()).toEqual([{ number: 'B0100000002', t: b.tx.luz }, { number: 'B0100000003', t: b.tx.agua }]);
+    await both();
+  });
+
+  it('la ficha de un contacto viaja como una propuesta suya', async () => {
+    await office().contacts.update(b.o['Edesur']!, { name: 'Edesur Dominicana', taxId: '101010632', phone: '809-555-0101', creditDays: 30, kind: 'supplier' });
+    const seen = await b.giveBack();
+    expect(seen.proposals).toMatchObject([
+      {
+        op: 'option', state: 'ready', movement: null, option: { id: b.o['Edesur'], label: 'Edesur', contact: true, isNew: false },
+        lines: [
+          { path: 'label', old: 'Edesur', new: 'Edesur Dominicana' },
+          { path: 'contact:kind', old: 'other', new: 'supplier' },
+          { path: 'contact:taxId', old: null, new: '1-01-01063-2' },
+          { path: 'contact:phone', old: '', new: '809-555-0101' },
+          { path: 'contact:creditDays', old: null, new: { type: 'number', value: 30 } },
+        ],
+      },
+    ]);
+    expect((await client().reviews.apply(seen.file)).value).toMatchObject({ applied: 1 });
+    expect(await client().contacts.get(b.o['Edesur']!)).toMatchObject({ name: 'Edesur Dominicana', taxId: { kind: 'rnc', value: '101010632' }, phone: '809-555-0101', creditDays: 30, kind: 'supplier' });
+    await both();
+    expect((await b.giveBack()).proposals).toMatchObject([{ op: 'option', state: 'already' }]);
+  });
+
+  it('un contacto que creó el contador llega con su ficha, aunque no lo use ningún movimiento', async () => {
+    const made = (await office().contacts.create({ workspaceId: b.ws, name: 'Ferretería Ejemplo', taxId: '101010632' })).value;
+    const seen = await b.giveBack();
+    expect(seen.proposals).toMatchObject([{ op: 'option', state: 'ready', option: { label: 'Ferretería Ejemplo', contact: true, isNew: true }, lines: [{ path: 'contact:taxId', old: null, new: '1-01-01063-2' }] }]);
+    await client().reviews.apply(seen.file);
+    expect(await client().contacts.get(made.id)).toMatchObject({ name: 'Ferretería Ejemplo', taxId: { value: '101010632' } });
+    await both();
+  });
+
+  it('una categoría que renombró cambia de nombre donde ya se usaba', async () => {
+    await office().fields.updateOption(b.o['Varios']!, { label: 'Gastos menores' });
+    const seen = await b.giveBack();
+    expect(seen.proposals).toMatchObject([{ op: 'option', state: 'ready', option: { label: 'Varios', contact: false, fieldId: b.category }, lines: [{ path: 'label', old: 'Varios', new: 'Gastos menores' }] }]);
+    await client().reviews.apply(seen.file);
+    expect(await b.labelOf(b.client, b.tx.luz)).toBe('Gastos menores');
+    await both();
+  });
+
+  it('lo que el cliente cambió en lo mismo choca; un nombre o un documento que ya usa otro no entra', async () => {
+    await office().contacts.update(b.o['Edesur']!, { phone: '809-555-0101' });
+    await office().contacts.update(b.o['Ana']!, { taxId: '101010632' });
+    await office().fields.updateOption(b.o['Varios']!, { label: 'Internet' });
+    await client().contacts.update(b.o['Edesur']!, { phone: '809-555-0999' });
+    await client().contacts.create({ workspaceId: b.ws, name: 'Otro', taxId: '101010632' });
+    await client().fields.addOption(b.category, { label: 'internet' });
+    const seen = await b.giveBack();
+    const by = Object.fromEntries(seen.proposals.map((p) => [p.option!.label, p]));
+    expect(by['Edesur']).toMatchObject({ state: 'conflict', lines: [{ old: '809-555-0999', new: '809-555-0101' }] });
+    expect(by['Ana']).toMatchObject({ state: 'blocked', reason: 'contact_exists', details: { reason: 'same_tax_id' } });
+    expect(by['Varios']).toMatchObject({ state: 'blocked', reason: 'duplicate_label' });
+    // Lo que tocó en otra cosa no estorba, y si decide quedarse con lo del contador, entra.
+    expect((await client().reviews.apply(seen.file, { take: [by['Edesur']!.index] })).value).toMatchObject({ applied: 1, blocked: 2 });
+    expect(await client().contacts.get(b.o['Edesur']!)).toMatchObject({ phone: '809-555-0101' });
+    await both();
+  });
+
+  it('con un libro más nuevo, lo que no se devolvió se vuelve a poner', async () => {
+    await office().contacts.update(b.o['Edesur']!, { taxId: '101010632' });
+    await client().transactions.create({ accountId: b.bank, kind: 'expense', amountMinor: 100, date: '2026-06-25', description: 'Café' });
+    expect(await b.send()).toMatchObject({ status: 'newer', reapplied: 1, clashes: [], lost: [] });
+    expect(await office().contacts.get(b.o['Edesur']!)).toMatchObject({ taxId: { value: '101010632' } });
+    expect((await b.giveBack()).proposals).toMatchObject([{ op: 'option', state: 'ready' }]);
+    await both();
+  });
+
+  it('lo que no cabe se dice con su cuenta: opciones sin usar, desactivadas o fundidas, y fotos', async () => {
+    await office().fields.addOption(b.category, { label: 'Internet' });
+    await office().fields.deactivateOption(b.o['Agua']!);
+    await office().contacts.update(b.o['Edesur']!, { phone: '1' });
+    const draft = await office().reviews.draft(b.ws);
+    expect(draft.left).toEqual([{ what: 'option', count: 2, transactionIds: [] }]);
+    expect(draft.proposals).toHaveLength(1);
+  });
+});
+
+describe('versiones del archivo', () => {
+  it('uno de los de antes se abre igual', async () => {
+    const seal = (id: string) => b.office.driver.get<{ hash: string }>('SELECT s.hash FROM audit_seals s JOIN audit_chain c ON c.action_id = s.action_id WHERE s.transaction_id = ? ORDER BY c.pos DESC LIMIT 1', [id]);
+    await classify(b.tx.agua, 'Agua');
+    const { base, workspaceId } = (await b.giveBack()).file;
+    const [luz, raro] = [(await seal(b.tx.luz))!.hash, (await seal(b.tx.raro))!.hash];
+    const [added, option, question] = [b.office.ids.next(), b.office.ids.next(), b.office.ids.next()];
+    // Tal como lo escribía la versión anterior: sin impuestos ni lista de impuestos.
+    const old = {
+      format: 'cuadra-review', formatVersion: 1, id: b.office.ids.next(), workspaceId, base, createdAt: '2026-07-02T10:00:00.000Z', period: '2026-06', from: 'Ana Contadora',
+      ops: [
+        { op: 'classify', transactionId: b.tx.luz, seal: luz, values: { [b.category]: { type: 'list', optionId: option } } },
+        { op: 'note', transactionId: b.tx.luz, seal: luz, description: 'Edesur, junio' },
+        { op: 'void', transactionId: b.tx.raro, seal: raro, reason: 'Repetido' },
+        { op: 'add', id: added, draft: { amountMinor: 12_000, date: '2026-06-20', description: 'Hielo', notes: '', values: {}, accountId: b.cash, kind: 'expense' } },
+      ],
+      options: [{ id: option, fieldId: b.category, label: 'Energía', color: null, appliesTo: 'out' }],
+      questions: [{ id: question, text: '¿Y esto?', askedAt: '2026-07-02T09:00:00.000Z', answer: null, answeredAt: null, closedAt: null, transactionIds: [b.tx.venta] }],
+      closeThrough: null,
+    };
+    const seen = await client().reviews.read(JSON.stringify(old));
+    expect(seen.proposals.map((p) => p.state)).toEqual(['ready', 'ready', 'ready', 'ready']);
+    expect((await client().reviews.apply(seen.file)).value).toMatchObject({ applied: 4, questions: 1 });
+    expect(await b.labelOf(b.client, b.tx.luz)).toBe('Energía');
+    expect((await client().transactions.get(added)).taxes).toEqual([]);
+    await both();
+  });
+
+  it('solo pide una versión nueva si lleva algo que las de antes perderían', async () => {
+    await classify(b.tx.luz, 'Luz');
+    const first = (await b.giveBack()).file;
+    expect(first.formatVersion).toBe(1);
+    expect('taxes' in JSON.parse((await office().reviews.export(b.ws, { from: 'Ana', period: '2026-06' })).text)).toBe(false);
+    await office().contacts.update(b.o['Edesur']!, { phone: '1' });
+    expect((await b.giveBack()).file.formatVersion).toBe(2);
+  });
+});
+
 describe('preguntas', () => {
   it('llegan aunque no se acepte nada, se contestan, y la respuesta vuelve con el siguiente libro', async () => {
     await office().questions.ask({ workspaceId: b.ws, transactionIds: [b.tx.raro], text: '¿De qué fue esto?' });
@@ -280,11 +583,17 @@ describe('se lee como si lo hubiera escrito alguien con mala intención', () => 
       { ...good, options: [{ id: other, fieldId: b.category, label: 'x', color: 'url(javascript:1)', appliesTo: 'both' }] },
       { ...good, ops: [{ op: 'add', id: other, draft: { accountId: b.bank, kind: 'income', amountMinor: 1.5, date: '2026-06-01', description: 'x' } }] },
       { ...good, ops: [{ op: 'add', id: other, draft: { accountId: b.bank, kind: 'opening', amountMinor: 5, date: '2026-06-01', description: 'x' } }] },
+      { ...good, ops: [{ op: 'taxes', transactionId: b.tx.luz, seal: 'a'.repeat(32), taxes: [{ taxId: other, baseMinor: 1.5, amountMinor: 1 }] }] },
+      { ...good, ops: [{ op: 'taxes', transactionId: b.tx.luz, seal: 'a'.repeat(32), taxes: [{ taxId: other, baseMinor: 1, amountMinor: 1 }, { taxId: other, baseMinor: 1, amountMinor: 1 }] }] },
+      { ...good, taxes: [{ id: other, key: 'x', name: '', kind: 'vat', rateBp: 1_800 }] }, { ...good, taxes: [{ id: other, key: null, name: 'X', kind: 'otro', rateBp: 1_800 }] },
+      { ...good, ops: [{ op: 'option', optionId: b.o['Ana'], set: {}, was: {} }] }, { ...good, ops: [{ op: 'option', optionId: b.o['Ana'], set: { label: ' ' }, was: { label: 'Ana' } }] },
+      { ...good, ops: [{ op: 'option', optionId: b.o['Ana'], set: { phone: 'x'.repeat(5_000) }, was: { phone: '' } }] }, { ...good, ops: [{ op: 'option', optionId: b.o['Ana'], set: { creditDays: -1 }, was: { creditDays: null } }] },
+      { ...good, ops: [{ op: 'option', optionId: b.o['Ana'], set: { taxId: { kind: 'x', value: '1' } }, was: { taxId: null } }] }, { ...good, ops: [{ op: 'option', optionId: b.o['Ana'], set: { phone: '1' }, was: {} }] },
       withOp('journal', { lines: 'x' }), withOp('journal', { memo: ' ' }), withOp('journal', { lines: [{ ledgerAccountId: other, code: '9.9', name: 'x', class: 'expense', debitMinor: 1, creditMinor: 0 }] }),
     ];
     const codes = await Promise.all(bad.map((raw) => read(raw).then(() => 'aceptado', (e: { code?: string }) => e.code ?? String(e))));
     expect(codes.map((c, i) => [i, c]).filter(([, c]) => c !== 'review_invalid')).toEqual([]);
-    expect(await codeOf(read({ ...good, formatVersion: 2 }))).toBe('backup_from_newer_version');
+    expect(await codeOf(read({ ...good, formatVersion: 3 }))).toBe('backup_from_newer_version');
     expect((await read(good)).proposals).toHaveLength(2);
   });
 
@@ -310,18 +619,22 @@ describe('se lee como si lo hubiera escrito alguien con mala intención', () => 
     const other = (await client().workspaces.create({ name: 'Mi casa', currency: { code: 'DOP', minorDigits: 2 } })).value.id;
     const account = (await client().accounts.create({ workspaceId: other, name: 'Mía', type: 'cash' })).value.id;
     const mine = (await client().transactions.create({ accountId: account, kind: 'expense', amountMinor: 700, date: '2026-06-02', description: 'Privado' })).value.id;
+    const person = (await client().contacts.create({ workspaceId: other, name: 'Mía' })).value.id;
     const raw = {
       ...good,
       ops: [
         { op: 'void', transactionId: mine, seal: 'a'.repeat(32), reason: 'x' },
         { op: 'add', id: mine, draft: { accountId: b.bank, kind: 'expense', amountMinor: 5, date: '2026-06-01', description: 'x' } },
         { op: 'add', id: b.client.ids.next(), draft: { accountId: account, kind: 'expense', amountMinor: 5, date: '2026-06-01', description: 'x' } },
+        { op: 'taxes', transactionId: mine, seal: 'a'.repeat(32), taxes: [] },
+        { op: 'option', optionId: person, set: { label: 'Tuya' }, was: { label: 'Mía' } },
       ],
       questions: [{ ...good.questions[0]!, transactionIds: [mine] }],
     };
     const seen = await read(raw);
-    expect(seen.proposals.map((p) => [p.state, p.movement?.description === 'Privado'])).toEqual([['blocked', false], ['blocked', false], ['blocked', false]]);
-    await client().reviews.apply(seen.file, { take: [0, 1, 2] });
+    expect(seen.proposals.map((p) => [p.state, p.movement?.description === 'Privado'])).toEqual(Array.from({ length: 5 }, () => ['blocked', false]));
+    await client().reviews.apply(seen.file, { take: [0, 1, 2, 3, 4] });
+    expect((await client().contacts.get(person)).name).toBe('Mía');
     expect(await client().transactions.get(mine)).toMatchObject({ status: 'active', amountMinor: 700 });
     expect((await client().questions.list(b.ws))[0]!.movements).toEqual([]);
   });

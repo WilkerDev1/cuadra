@@ -113,6 +113,7 @@ export default {
   'ui.period.to': 'Hasta',
   'ui.period.apply': 'Aplicar',
   'ui.period.range': '{from} al {to}',
+  'ui.period.until': 'hasta el {to}',
 
   'ui.filters.label': 'Filtros',
   'ui.filters.add': '+ Filtro',
@@ -124,6 +125,9 @@ export default {
   'ui.chart.in': 'Entró',
   'ui.chart.out': 'Salió',
   'ui.chart.balance': 'Saldo',
+  'ui.chart.before': 'Antes',
+  'ui.chart.lowest': 'Lo más bajo, {day}',
+  'ui.chart.floor': 'Apartado',
   'ui.chart.day': 'Día',
   'ui.chart.label': 'Concepto',
   'ui.chart.amount': 'Monto',

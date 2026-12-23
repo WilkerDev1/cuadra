@@ -53,11 +53,16 @@ export interface InOutProps {
   /** Tocar una mitad: ver esos movimientos. */
   onOpenIn?: () => void;
   onOpenOut?: () => void;
+  /** Cuando no son «Entró» y «Salió»: «Te deben» y «Debes». */
+  inLabel?: string;
+  outLabel?: string;
+  /** Las mitades filtran lo de abajo: cuál está puesta. `null`, ninguna. */
+  pressed?: 'in' | 'out' | null;
   className?: string;
 }
 
 /** Lo que entró y lo que salió, en dos piezas conectadas. Las cifras se ajustan solas al ancho. */
-export function InOut({ inMinor, outMinor, currency, inMeta, outMeta, onOpenIn, onOpenOut, className }: InOutProps) {
+export function InOut({ inMinor, outMinor, currency, inMeta, outMeta, onOpenIn, onOpenOut, inLabel, outLabel, pressed, className }: InOutProps) {
   const t = useT();
   const half = (side: 'in' | 'out', minor: Minor, meta: ReactNode, onOpen: (() => void) | undefined) => {
     const Icon = side === 'in' ? ArrowDownLeft : ArrowUpRight;
@@ -65,9 +70,9 @@ export function InOut({ inMinor, outMinor, currency, inMeta, outMeta, onOpenIn, 
       <>
         <span className="ui-inout__label">
           <Icon aria-hidden="true" />
-          {t(`ui.chart.${side}`)}
+          {(side === 'in' ? inLabel : outLabel) ?? t(`ui.chart.${side}`)}
         </span>
-        <AmountText minor={minor} size="m" kind={side === 'in' ? 'income' : 'expense'} animate {...(currency === undefined ? {} : { currency })} />
+        <AmountText minor={minor} size="m" {...((side === 'in' ? inLabel : outLabel) === undefined ? { kind: side === 'in' ? 'income' : 'expense' } : { neutral: true })} animate {...(currency === undefined ? {} : { currency })} />
         {meta === undefined ? null : <span className="ui-inout__meta">{meta}</span>}
       </>
     );
@@ -75,7 +80,7 @@ export function InOut({ inMinor, outMinor, currency, inMeta, outMeta, onOpenIn, 
     return onOpen === undefined ? (
       <div className={cls}>{body}</div>
     ) : (
-      <button type="button" className={cls} onClick={onOpen}>
+      <button type="button" className={cls} onClick={onOpen} {...(pressed === undefined ? {} : { 'aria-pressed': pressed === side })}>
         {body}
       </button>
     );

@@ -138,6 +138,8 @@ export const SCHEMA_UPGRADERS: readonly BackupUpgrader[] = [
       return file;
     },
   },
+  // 009 solo cambia un disparador.
+  { from: 8, to: 9, upgrade: (file) => file },
 ];
 
 /** Upgraders del sobre. La versión 1 es la primera publicada. */

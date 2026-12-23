@@ -46,6 +46,9 @@ export const test = base.extend<Fixtures>({
       locale: 'es-DO',
       timezoneId: 'America/Santo_Domingo',
       acceptDownloads: true,
+      // Sin un idioma UTF-8 (una sesión ssh), Chromium no lee una ruta con tildes y al elegir ese archivo no entrega
+      // nada. La carpeta de cada prueba lleva su título.
+      env: { ...(process.env as Record<string, string>), LC_ALL: 'C.UTF-8' },
       ...(baseURL ? { baseURL } : {}),
     });
     // Chromium tiene showSaveFilePicker, pero sin pantalla el diálogo nativo se cancela solo. Sin él, la app cae a

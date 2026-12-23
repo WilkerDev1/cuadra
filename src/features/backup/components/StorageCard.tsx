@@ -1,11 +1,13 @@
 import { ShieldCheck } from 'lucide-react';
 import { useCallback, useEffect, useId, useState } from 'react';
 import { useBootInfo } from '../../../app/data/hooks';
+import { queryDefs } from '../../../app/data/queryDefs';
+import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { useUiStore } from '../../../app/state/uiStore';
 import { useT } from '../../../i18n';
 import { getLocale } from '../../../i18n/format';
 import { Banner, Button, Card } from '../../../ui';
-import { formatBytes } from '../logic';
+import { formatBytes, nearlyFull } from '../logic';
 
 interface StorageApi {
   persisted?: () => Promise<boolean>;
@@ -30,6 +32,7 @@ export function StorageCard() {
   const [persisted, setPersisted] = useState<boolean | null>(storage.persistGranted);
   const [usage, setUsage] = useState<{ used: number; quota: number } | null | 'unknown'>(null);
   const [asking, setAsking] = useState(false);
+  const files = useCuadraQuery(queryDefs.attachmentUsage()).data;
 
   const refresh = useCallback(async () => {
     const api = storageApi();
@@ -81,9 +84,16 @@ export function StorageCard() {
           {storage.fallbackReason === null ? '' : ` ${t('backup.storage.fallback', { reason: storage.fallbackReason })}`}
         </Banner>
       ) : null}
+      {!memory && !native && nearlyFull(ratio) ? <Banner tone="warn">{t('backup.storage.nearlyFull')}</Banner> : null}
       <dl className="bk-facts">
         <dt>{t('backup.storage.where')}</dt>
         <dd>{t(`backup.storage.kind.${kind}`)}</dd>
+        {files === undefined || files.storedBytes === 0 ? null : (
+          <>
+            <dt>{t('backup.storage.files')}</dt>
+            <dd className="num">{t('backup.storage.filesValue', { n: files.files + files.removedFiles, size: formatBytes(files.storedBytes, getLocale()).replace(' ', '\u00a0') })}</dd>
+          </>
+        )}
         {native ? null : (
           <>
             <dt>{t('backup.storage.persistence')}</dt>

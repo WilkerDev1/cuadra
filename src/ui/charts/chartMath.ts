@@ -63,3 +63,25 @@ export function sparkPoints(values: readonly number[], w: number, h: number, pad
   const step = values.length > 1 ? w / (values.length - 1) : 0;
   return values.map((v, i) => ({ x: r(i * step), y: r(h - pad - ((v - min) / span) * (h - pad * 2)) }));
 }
+
+export interface BalanceScale {
+  /** Lo que marca el borde de arriba y el de abajo. El cero siempre está dentro: cuánto falta para quedarse sin nada. */
+  top: Minor;
+  bottom: Minor;
+  y(minor: Minor): number;
+}
+
+/** Escala de un saldo que puede bajar de cero, en `height` px con margen arriba y abajo. */
+export function balanceScale(values: readonly Minor[], height: number, pad = 8): BalanceScale {
+  const max = Math.max(0, ...values);
+  const min = Math.min(0, ...values);
+  const top = max === 0 ? 0 : niceCeil(max);
+  const bottom = min === 0 ? 0 : -niceCeil(-min);
+  const span = top - bottom || 1;
+  return { top, bottom, y: (minor) => r(pad + ((top - minor) / span) * (height - pad * 2)) };
+}
+
+/** Los días en los que el saldo cambia, con el primero, el último y los que se pidan: lo que cuenta la tabla. */
+export function turningPoints<T extends { date: IsoDate; balanceMinor: Minor }>(points: readonly T[], keep: readonly IsoDate[] = []): T[] {
+  return points.filter((p, i) => i === 0 || i === points.length - 1 || p.balanceMinor !== points[i - 1]!.balanceMinor || keep.includes(p.date));
+}

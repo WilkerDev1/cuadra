@@ -16,7 +16,7 @@ import type { Goal, GoalMove, Id, IsoDate, Minor, Mutation } from '../types';
 import { mutate, readTx, type CoreDeps, type UowCtx } from '../uow';
 import { cleanName, requireAccount } from './accounts';
 import type { AuditRecordInput } from './audit';
-import { accountMoney } from './balances';
+import { accountMoney, spaceMoney } from './balances';
 import { assertMaxLength, isStorableDate, MAX_LABEL_LENGTH, MAX_NOTES_LENGTH } from './validation';
 import { requireWorkspace } from './workspaces';
 
@@ -59,7 +59,18 @@ export interface GoalProposal {
   amountMinor: Minor;
 }
 
+/** Los apartados de un vistazo. */
+export interface GoalsOverview {
+  /** Lo apartado en las cuentas del espacio: la cifra de Inicio y de Cuentas. */
+  savedMinor: Minor;
+  /** Lo que queda sin apartar en ellas. */
+  availableMinor: Minor;
+  open: GoalView[];
+  closed: GoalView[];
+}
+
 export interface GoalsService {
+  overview(workspaceId: Id): Promise<GoalsOverview>;
   /** Abiertos en su orden y, si se piden, los cerrados detrás. */
   list(workspaceId: Id, opts?: { includeClosed?: boolean; accountId?: Id }): Promise<GoalView[]>;
   get(id: Id): Promise<GoalDetail>;
@@ -123,7 +134,7 @@ export function goalPlan(g: {
 
 type GoalRow = GoalRecord & { saved: number; this_month: number };
 
-async function loadGoals(tx: SqlExecutor, where: { ids: readonly Id[] } | { workspaceId: Id; includeClosed: boolean; accountId?: Id }, today: IsoDate): Promise<GoalView[]> {
+export async function loadGoals(tx: SqlExecutor, where: { ids: readonly Id[] } | { workspaceId: Id; includeClosed: boolean; accountId?: Id }, today: IsoDate): Promise<GoalView[]> {
   const month = `${monthKey(today)}-01`;
   const conds: string[] = [];
   const params: Array<string> = [month, addMonths(month, 1)];
@@ -169,14 +180,14 @@ async function loadGoals(tx: SqlExecutor, where: { ids: readonly Id[] } | { work
   });
 }
 
-async function requireGoal(tx: SqlExecutor, id: Id, today: IsoDate): Promise<GoalView> {
+export async function requireGoal(tx: SqlExecutor, id: Id, today: IsoDate): Promise<GoalView> {
   const [goal] = await loadGoals(tx, { ids: [id] }, today);
   if (goal === undefined) throw new DomainError('not_found', { entity: 'goal', id });
   return goal;
 }
 
 /** Disponible de una cuenta con el dinero que hay hoy: lo fechado para después aún no se puede apartar. */
-async function availableToday(tx: SqlExecutor, accountId: Id, today: IsoDate): Promise<Minor> {
+export async function availableToday(tx: SqlExecutor, accountId: Id, today: IsoDate): Promise<Minor> {
   const money = (await accountMoney(tx, [accountId], today)).get(accountId);
   if (money === undefined) throw new DomainError('not_found', { entity: 'account', id: accountId });
   const available = money.availableMinor;
@@ -207,7 +218,7 @@ async function assertNameFree(tx: SqlExecutor, workspaceId: Id, name: string, ex
 }
 
 /** La cuenta donde se aparta: activa, del mismo espacio y que no sea una tarjeta. */
-async function assertHolder(tx: SqlExecutor, workspaceId: Id, accountId: Id): Promise<void> {
+export async function assertHolder(tx: SqlExecutor, workspaceId: Id, accountId: Id): Promise<void> {
   const account = await requireAccount(tx, accountId);
   if (account.workspace_id !== workspaceId) throw new DomainError('workspace_mismatch', { accountId });
   if (account.archived_at !== null) throw new DomainError('account_archived', { accountId });
@@ -217,7 +228,7 @@ async function assertHolder(tx: SqlExecutor, workspaceId: Id, accountId: Id): Pr
 // ── Escritura ────────────────────────────────────────────────────────────────────────
 
 /** Escribe una línea ya validada. `amountMinor` con signo. */
-async function insertMove(ctx: UowCtx, goalId: Id, move: { amountMinor: Minor; date: IsoDate; note: string }): Promise<AuditRecordInput['changes'][number]> {
+export async function insertGoalMove(ctx: UowCtx, goalId: Id, move: { amountMinor: Minor; date: IsoDate; note: string }): Promise<AuditRecordInput['changes'][number]> {
   const record: GoalMoveRecord = {
     id: ctx.ids.next(),
     goal_id: goalId,
@@ -232,7 +243,7 @@ async function insertMove(ctx: UowCtx, goalId: Id, move: { amountMinor: Minor; d
 }
 
 /** No se saca lo que no había: ni hoy ni, si la fecha es anterior, en ningún día desde entonces. */
-async function assertSaved(tx: SqlExecutor, goal: GoalView, amountMinor: Minor, date: IsoDate): Promise<void> {
+export async function assertSaved(tx: SqlExecutor, goal: GoalView, amountMinor: Minor, date: IsoDate): Promise<void> {
   const days = await tx.all<{ date: string; saved: number }>(
     'SELECT date, SUM(SUM(amount_minor)) OVER (ORDER BY date) AS saved FROM goal_moves WHERE goal_id = ? GROUP BY date ORDER BY date',
     [goal.id],
@@ -286,7 +297,7 @@ export function createGoalsService(deps: CoreDeps): GoalsService {
         await assertHolder(ctx.tx, workspaceId, goal.accountId);
         await assertRoom(ctx, goal.accountId, input.amountMinor);
       } else await assertSaved(ctx.tx, goal, input.amountMinor, date);
-      const change = await insertMove(ctx, id, { amountMinor: sign * input.amountMinor, date, note });
+      const change = await insertGoalMove(ctx, id, { amountMinor: sign * input.amountMinor, date, note });
       const after = await requireGoal(ctx.tx, id, today);
       await record(ctx, goal, {
         action: 'reserve',
@@ -300,6 +311,15 @@ export function createGoalsService(deps: CoreDeps): GoalsService {
   }
 
   return {
+    overview: (workspaceId) =>
+      readTx(deps, async (tx) => {
+        await requireWorkspace(tx, workspaceId);
+        const today = deps.clock.today();
+        const goals = await loadGoals(tx, { workspaceId, includeClosed: true }, today);
+        const { reservedMinor, availableMinor } = await spaceMoney(tx, workspaceId, today);
+        return { savedMinor: reservedMinor, availableMinor, open: goals.filter((g) => g.closedAt === null), closed: goals.filter((g) => g.closedAt !== null) };
+      }),
+
     list: (workspaceId, opts = {}) =>
       readTx(deps, async (tx) => {
         await requireWorkspace(tx, workspaceId);
@@ -351,7 +371,7 @@ export function createGoalsService(deps: CoreDeps): GoalsService {
         const changes: AuditRecordInput['changes'] = [
           { entityId: goal.id, path: '*', new: { name, accountId: input.accountId, targetMinor, targetDate, color: goal.color } },
         ];
-        if (initial !== 0) changes.push(await insertMove(ctx, goal.id, { amountMinor: initial, date: ctx.clock.today(), note: '' }));
+        if (initial !== 0) changes.push(await insertGoalMove(ctx, goal.id, { amountMinor: initial, date: ctx.clock.today(), note: '' }));
         await record(ctx, { id: goal.id, workspaceId: input.workspaceId, accountId: input.accountId }, {
           action: 'create',
           message: 'audit.goal.create',
@@ -423,7 +443,7 @@ export function createGoalsService(deps: CoreDeps): GoalsService {
           assertPositive(amountMinor);
           await assertHolder(ctx.tx, workspaceId, goal.accountId);
           await assertRoom(ctx, goal.accountId, amountMinor);
-          changes.push(await insertMove(ctx, goalId, { amountMinor, date: today, note: '' }));
+          changes.push(await insertGoalMove(ctx, goalId, { amountMinor, date: today, note: '' }));
           sumMinor = Money.add(sumMinor, amountMinor);
         }
         const ids = [...new Set(items.map((i) => i.goalId))];

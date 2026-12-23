@@ -36,6 +36,8 @@ export default {
   'workspaces.purge.backup': 'Guardar antes un respaldo de este espacio',
   'workspaces.purge.noCopy': 'No se guardó el respaldo, así que no se borró nada.',
   'workspaces.purge.confirm': 'Eliminar para siempre',
+  'workspaces.purge.sent': 'Busca {name} en tus descargas. El espacio no se ha borrado todavía.',
+  'workspaces.purge.confirmSent': 'Ya tengo el archivo, eliminar',
   'workspaces.purge.cancel': 'Cancelar',
   'workspaces.clients': 'Clientes, {month}',
   'workspaces.clients.show': 'Qué clientes se ven',
