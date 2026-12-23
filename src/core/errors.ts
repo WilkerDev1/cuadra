@@ -105,6 +105,12 @@ export const ERROR_CODES = [
   'attachment_too_large', // details.maxBytes
   'attachment_type', // solo imágenes y PDF
   'split_mismatch', // las partes no suman el total: details.differenceMinor
+  // El dinero de cada día (esquema 6).
+  'san_invalid', // el san no cuadra: details.field ('numbers', 'quotaMinor', 'mine', 'priorRounds', 'startDate')
+  'san_closed',
+  'san_open_position', // cerrar un san con dinero pendiente: details.positionMinor
+  'card_terms_invalid', // corte y límite, solo en una tarjeta y entre 1 y 31
+  'share_invalid', // las partes de la cuenta pasan de lo que costó, o no hay con quién partirla
   'write_without_history', // se tocó un movimiento sin dejar acción en el historial (red de seguridad)
   'text_too_long', // descripción, notas o etiqueta pasan del máximo: details.reason ('description' | 'notes' | 'label') y details.max
 ] as const;
