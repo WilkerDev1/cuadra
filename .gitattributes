@@ -1,0 +1,16 @@
+# Finales de línea LF en todos los sistemas: en Windows no aparecen archivos «cambiados» sin haberlos tocado.
+* text=auto eol=lf
+*.{bat,cmd} text eol=crlf
+
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.ico binary
+*.icns binary
+*.woff2 binary
+*.wasm binary
+*.pdf binary
+*.xlsx binary
+
+pnpm-lock.yaml linguist-generated
