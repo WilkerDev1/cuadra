@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Los de THEME_COLOR (src/app/state/theme.ts): se ven hasta que la web pinta. -->
+<resources>
+    <color name="fondo">#F4F7EF</color>
+</resources>

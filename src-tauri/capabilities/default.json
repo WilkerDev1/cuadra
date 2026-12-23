@@ -1,7 +1,17 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Permisos mínimos de la ventana principal. Los comandos db_* y save_file son propios de la app.",
+  "description": "Lo justo para la ventana principal: los comandos del libro y guardar un archivo. Nada de core:default, plugins ni archivos.",
   "windows": ["main"],
-  "permissions": ["core:default"]
+  "permissions": [
+    "allow-db-open",
+    "allow-db-all",
+    "allow-db-run",
+    "allow-db-run-many",
+    "allow-db-run-series",
+    "allow-db-exec",
+    "allow-db-export",
+    "allow-db-close",
+    "allow-save-file"
+  ]
 }

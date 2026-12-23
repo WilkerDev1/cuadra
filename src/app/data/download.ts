@@ -2,6 +2,8 @@
 // todas las features: en el navegador, enlace `download` con una URL `blob:`; en Tauri, el diálogo nativo
 // «Guardar como» que el arranque registra con `setNativeSaver` (app/data no importa `data/**`).
 
+import { useUiStore } from '../state/uiStore';
+
 export type NativeSaver = (suggestedName: string, data: Uint8Array) => Promise<string | null>;
 
 let native: NativeSaver | null = null;
@@ -9,6 +11,11 @@ let native: NativeSaver | null = null;
 /** Lo llama el arranque cuando el adaptador es Tauri. */
 export function setNativeSaver(saver: NativeSaver | null): void {
   native = saver;
+}
+
+/** ¿Los archivos salen por el diálogo nativo? */
+export function hasNativeSaver(): boolean {
+  return native !== null;
 }
 
 export type SaveOutcome = 'saved' | 'cancelled';
@@ -33,6 +40,19 @@ export async function saveFile(blob: Blob, name: string): Promise<SaveOutcome> {
   // Revocar en el mismo tick puede cortar la descarga en algunos navegadores.
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
   return 'saved';
+}
+
+/**
+ * `saveFile` para quien no trata el error: si no se pudo escribir (disco lleno, carpeta sin permiso) lo dice con un
+ * aviso y cuenta como no guardado.
+ */
+export async function saveFileOrWarn(blob: Blob, name: string): Promise<SaveOutcome> {
+  try {
+    return await saveFile(blob, name);
+  } catch {
+    useUiStore.getState().pushToast({ message: 'common.saveFailed', params: { name }, tone: 'warn' });
+    return 'cancelled';
+  }
 }
 
 /** Igual que `saveFile` con texto. */

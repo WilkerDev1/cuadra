@@ -1,0 +1,171 @@
+# Plataformas
+
+Cuadra es la misma web en todas partes. En escritorio y Android va dentro de una cáscara de Tauri 2 que aporta SQLite nativo, los diálogos de archivos y lo propio de cada sistema. Cómo está hecha: [ARCHITECTURE.md, 7.3](ARCHITECTURE.md).
+
+## Qué está probado
+
+Fecha de esta tabla: 23 de diciembre de 2026, versión 0.1.0. «Sin probar» quiere decir justo eso: puede que funcione, pero nadie lo ha visto.
+
+| Sistema | Estado | Dónde se probó |
+|---|---|---|
+| Navegador y PWA | La versión principal | Chromium, con las pruebas de `e2e/` |
+| Linux (escritorio) | Compila y está recorrido | Arch Linux x86-64, WebKitGTK 2.54, Wayland y X11, en una sesión gráfica virtual |
+| Android | Compila y está recorrido en el emulador | Emulador con Android 16 (x86-64) |
+| Android en un teléfono real (ARM) | El APK lleva el código ARM de 64 bits, **sin probar** | |
+| Windows | **Sin compilar ni probar** aquí; `release.yml` lo compila | |
+| macOS | **Sin compilar ni probar** aquí; `release.yml` lo compila | |
+| iOS | No existe | |
+
+### Función por función
+
+«Sí» es que se hizo a mano y se vio funcionar.
+
+| Función | Linux | Android (emulador) |
+|---|---|---|
+| Cargar los ejemplos, anotar, cerrar y reabrir con los datos | Sí | Sí |
+| Guardar un respaldo con el diálogo del sistema | Sí | Sí (7,4 MB en Descargas) |
+| Elegir un respaldo y restaurarlo | Sí | Sí (un espacio de 1.177 movimientos) |
+| Cancelar al guardar avisa y no da el respaldo por hecho | Sí | Sin probar |
+| Tema claro y oscuro del sistema | Sí | Sí, barras incluidas |
+| Una sola ventana, tamaño y posición recordados | Sí | No aplica |
+| Atrás: cierra el teclado, luego la hoja, luego vuelve a Inicio y sale | No aplica | Sí |
+| Teclado: el botón de guardar queda por encima | No aplica | Sí |
+| Girar la pantalla sin perder lo que se ve | No aplica | Sí |
+| Compartir un texto desde otra app hacia Cuadra | No aplica | **Sin probar** |
+| Imprimir un informe | Sin probar | **Sin probar** |
+| Icono adaptable y monocromo | No aplica | Incluidos, sin mirarlos en el lanzador |
+
+### Lo que se sabe que va peor
+
+- **Los ejemplos tardan en Android.** Son 8.625 movimientos anotados uno a uno, con unas 11.700 llamadas entre la pantalla y SQLite. En el emulador, con el equipo muy cargado, tardó unos 5 minutos. En un teléfono real no se ha medido. Anotar un movimiento son unas 10 llamadas y no se nota.
+- **Avisos de «no responde» en el emulador.** Android los mostró tres veces al abrir la app, siempre con el equipo sin CPU ni memoria libres. Ajustes de Android tardaba entonces 6 segundos en abrir, y Cuadra entre 3 y 8. Con algo más de margen, tres arranques seguidos tardaron entre 1,8 y 2,7 segundos sin avisos. Apunta a la máquina, pero falta confirmarlo en un teléfono.
+- **Si se cierra la app mientras carga los ejemplos**, queda un espacio de ejemplo a medias. Se puede eliminar.
+
+## Dónde quedan los datos
+
+| Sistema | Carpeta |
+|---|---|
+| Linux | `~/.local/share/app.cuadra.desktop/cuadra.sqlite3` |
+| Windows | `%APPDATA%\app.cuadra.desktop\cuadra.sqlite3` |
+| macOS | `~/Library/Application Support/app.cuadra.desktop/cuadra.sqlite3` |
+| Android | Almacenamiento privado de la app. Se borra al desinstalarla o al borrar sus datos |
+
+El navegador y la app nativa son libros distintos, aunque estén en el mismo equipo. Para pasar de uno a otro: respaldo y restaurar.
+
+En Android, la copia de seguridad de Google no incluye el libro; el traspaso directo de un teléfono a otro, sí.
+
+## Compilar
+
+Hace falta en todos los sistemas: Node 26, pnpm (la versión de `packageManager` en `package.json`; `corepack enable` la instala) y Rust 1.90 o posterior con [rustup](https://rustup.rs). La primera compilación tarda varios minutos y ocupa unos gigas en `src-tauri/target`.
+
+```bash
+pnpm install
+pnpm tauri dev                 # con recarga en caliente
+pnpm tauri build --no-bundle   # solo el ejecutable
+pnpm tauri build               # el ejecutable y los instaladores de tu sistema
+```
+
+No uses `cargo build` a secas: el ejecutable buscaría la web en `localhost:5173`.
+
+### Windows
+
+1. **Herramientas de C++ de Microsoft.** Instala [Build Tools para Visual Studio](https://visualstudio.microsoft.com/es/visual-cpp-build-tools/) y marca «Desarrollo para el escritorio con C++». Rust y SQLite no compilan sin ellas.
+2. **WebView2.** Viene con Windows 11 y con Windows 10 al día. Si falta, instala el «Evergreen Bootstrapper» desde la [página de WebView2](https://developer.microsoft.com/microsoft-edge/webview2/).
+3. **Rust** con [rustup-init.exe](https://rustup.rs). Tiene que decir `stable-x86_64-pc-windows-msvc` (`rustup show`); el de `gnu` no sirve.
+4. **Node 26**, y luego `corepack enable` en una terminal de administrador.
+5. Cierra y abre la terminal para que tome el `PATH`, y compila como arriba.
+
+Si algo falla:
+
+- `link.exe not found`: falta el paso 1, o la terminal es anterior a instalarlo.
+- PowerShell no deja ejecutar `pnpm`: usa `pnpm.cmd`, o `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
+- La compilación va muy lenta o se bloquean archivos: excluye la carpeta del proyecto en Windows Defender. No la pongas dentro de OneDrive.
+- Rutas demasiado largas: clona cerca de la raíz (`C:\dev\cuadra`).
+
+El instalador queda en `src-tauri\target\release\bundle\nsis\`. Como va sin firmar, SmartScreen avisa: «Más información» y «Ejecutar de todas formas».
+
+### Linux
+
+Debian y Ubuntu (22.04 o posterior):
+
+```bash
+sudo apt install build-essential curl file libwebkit2gtk-4.1-dev libssl-dev librsvg2-dev patchelf
+```
+
+Fedora:
+
+```bash
+sudo dnf install webkit2gtk4.1-devel openssl-devel librsvg2-devel patchelf && sudo dnf group install c-development
+```
+
+Arch:
+
+```bash
+sudo pacman -S --needed base-devel webkit2gtk-4.1 openssl librsvg patchelf
+```
+
+Si la ventana sale en blanco (pasa con algunos controladores de NVIDIA): `WEBKIT_DISABLE_DMABUF_RENDERER=1 ./cuadra`.
+
+### macOS
+
+`xcode-select --install` y compila como arriba. Sin firma de Apple, la primera vez hay que abrir la app desde Ajustes del Sistema, en Privacidad y seguridad.
+
+### Android
+
+Se puede compilar desde Windows, Linux o macOS. Lo más cómodo es instalar [Android Studio](https://developer.android.com/studio) y, en su SDK Manager, marcar:
+
+- Android SDK Platform 37 y SDK Build-Tools 36
+- NDK (Side by side) 27.2.12479018
+- Android SDK Command-line Tools
+
+Variables de entorno (ajusta las rutas; en Windows el SDK suele estar en `%LOCALAPPDATA%\Android\Sdk`):
+
+```bash
+export JAVA_HOME=/ruta/al/jdk-21           # vale el de Android Studio (carpeta jbr)
+export ANDROID_HOME=$HOME/Android/Sdk
+export NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018
+rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
+```
+
+```bash
+pnpm tauri android dev                                    # en un emulador o un teléfono con depuración USB
+pnpm tauri android build --apk --target aarch64           # APK para teléfonos de hoy
+pnpm tauri android build --apk --target aarch64 armv7 x86_64
+```
+
+El APK queda en `src-tauri/gen/android/app/build/outputs/apk/universal/release/`. En Windows hay que activar antes el «Modo para desarrolladores»: Tauri crea enlaces simbólicos.
+
+**`src-tauri/gen/android` está en git, y no se regenera.** Ahí vive código nuestro que `tauri android init` no sabe crear: `MainActivity.kt` (barras del sistema, teclado, texto compartido, impresión), el manifest sin permiso de INTERNET, las reglas de copia de seguridad, el icono adaptable y la firma. Lo que Tauri vuelve a generar en cada compilación lo excluyen los `.gitignore` de dentro. Al subir de versión de Tauri conviene generar uno nuevo en otra carpeta y comparar.
+
+Los iconos salen de `src-tauri/icons/android-src/`: `pnpm tauri icon src-tauri/icons/android-src/iconos.json -o <carpeta>` y se copian los `mipmap-*` a `gen/android/app/src/main/res/`.
+
+## Publicar una versión
+
+1. Sube la versión en `package.json` y en `src-tauri/Cargo.toml` (una prueba comprueba que coinciden).
+2. `git tag v0.2.0 && git push origin v0.2.0`.
+3. `.github/workflows/release.yml` compila Linux (deb, rpm, AppImage), Windows (instalador), macOS (dmg universal) y Android (APK), y deja un **borrador** de release con `SHA256SUMS.txt`.
+4. Alguien descarga, prueba y publica el borrador.
+
+El flujo está validado con actionlint, pero **todavía no se ha ejecutado en GitHub**. Lanzarlo a mano (Actions, «Publicación», «Run workflow») compila todo sin crear la release: es la forma de probarlo.
+
+### Firma
+
+Hoy no hay ninguna clave, ni en el repositorio ni en los secretos.
+
+**Android es la que urge.** Android solo actualiza una app si la versión nueva lleva la misma firma. Sin clave propia, cada compilación en GitHub firma con una clave de usar y tirar (el archivo lleva «prueba» en el nombre) y para cambiar de versión hay que desinstalar, **y eso borra el libro**. No repartas esos APK a nadie que vaya a anotar dinero de verdad. Una persona del equipo crea la clave una vez y la guarda fuera del repositorio, con copia: si se pierde, no hay más actualizaciones.
+
+```bash
+keytool -genkeypair -v -keystore cuadra.jks -alias cuadra -keyalg RSA -keysize 4096 -validity 10000
+```
+
+| Secreto de GitHub | Contenido | ¿Lo usa ya `release.yml`? |
+|---|---|---|
+| `ANDROID_KEYSTORE_BASE64` | `base64 -w0 cuadra.jks` | Sí |
+| `ANDROID_KEYSTORE_PASSWORD` | Contraseña del almacén | Sí |
+| `ANDROID_KEY_ALIAS` | `cuadra` | Sí |
+| `ANDROID_KEY_PASSWORD` | Contraseña de la clave | Sí |
+| `APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`, `APPLE_SIGNING_IDENTITY` | Certificado «Developer ID» (.p12 en base64), su contraseña y su nombre. Exige la cuenta de pago de Apple | No: hay que pasarlos como variables al paso de compilar |
+| `APPLE_ID`, `APPLE_PASSWORD`, `APPLE_TEAM_ID` | Para que Apple certifique la app (notarización) | No, igual que los anteriores |
+| Windows | Un certificado de firma de código o un servicio de firma en la nube; se configura en `bundle.windows` de `tauri.conf.json` | No |
+
+Para firmar en local, crea `src-tauri/gen/android/keystore.properties` (git lo ignora) con `storeFile` (ruta absoluta), `storePassword`, `keyAlias` y `keyPassword`. Sin ese archivo se usa la clave de depuración de tu máquina.

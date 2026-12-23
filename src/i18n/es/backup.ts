@@ -89,7 +89,7 @@ export default {
   'backup.storage.kind.wasm-opfs': 'Este navegador, en su espacio privado',
   'backup.storage.kind.wasm-memory-idb': 'Este navegador, con copia en su base interna',
   'backup.storage.kind.node': 'Archivo de pruebas',
-  'backup.storage.kind.tauri': 'App de escritorio',
+  'backup.storage.kind.tauri': 'En un archivo de este equipo',
   'backup.storage.kind.memory': 'Solo memoria',
   'backup.storage.persistence': 'Protección',
   'backup.storage.persistent': 'Protegido: el navegador no lo borra solo',

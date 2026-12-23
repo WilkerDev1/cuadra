@@ -1,6 +1,6 @@
 // Guardar y leer archivos en el navegador: `showSaveFilePicker` si existe (Chromium) y, si no, un enlace de
 // descarga. Todo con detección de capacidades; nada de esto toca el núcleo.
-import { saveFile } from '../../app/data/download';
+import { hasNativeSaver, saveFile } from '../../app/data/download';
 
 export type SaveResult = 'saved' | 'cancelled';
 
@@ -18,11 +18,6 @@ export function hasSavePicker(): boolean {
   return savePicker() !== undefined;
 }
 
-/** Descarga con un enlace temporal (el navegador decide la carpeta) o, en Tauri, con «Guardar como». */
-export function downloadBlob(blob: Blob, name: string): void {
-  void saveFile(blob, name);
-}
-
 export interface SaveOptions {
   name: string;
   text: string;
@@ -38,7 +33,8 @@ export interface SaveOptions {
  */
 export async function saveTextFile({ name, text, description, mime = 'application/json', extension = '.json' }: SaveOptions): Promise<SaveResult> {
   const blob = new Blob([text], { type: mime });
-  const picker = savePicker();
+  // En Windows, WebView2 también trae `showSaveFilePicker`; en la app nativa siempre va el diálogo nativo.
+  const picker = hasNativeSaver() ? undefined : savePicker();
   if (picker !== undefined) {
     try {
       const handle = await picker({ suggestedName: name, types: [{ description, accept: { [mime]: [extension] } }] });

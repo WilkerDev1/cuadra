@@ -1,4 +1,4 @@
-// Adaptador de escritorio: SqlBackend sobre los comandos db_* de src-tauri (ARCHITECTURE.md 7.3).
+// Adaptador nativo (escritorio y Android): SqlBackend sobre los comandos db_* de src-tauri (ARCHITECTURE.md 7.3).
 // El mutex y las transacciones BEGIN IMMEDIATE/COMMIT/ROLLBACK son los de createSerialDriver, igual
 // que en el worker WASM: Rust solo ejecuta SQL sobre su única conexión. Sin lógica de negocio aquí.
 import type { Row, SqlDriver, SqlParams, SqlValue } from '../../core/ports';
@@ -6,7 +6,11 @@ import { SqlError } from '../errors';
 import { createSerialDriver, type SqlBackend } from '../serialDriver';
 
 /** Forma de `invoke` de @tauri-apps/api/core que usamos (inyectable en pruebas). */
-export type TauriInvoke = <T>(cmd: string, args?: Record<string, unknown>) => Promise<T>;
+export type TauriInvoke = <T>(
+  cmd: string,
+  args?: Record<string, unknown> | Uint8Array,
+  options?: { headers: Record<string, string> },
+) => Promise<T>;
 
 export interface TauriDriverDeps {
   invoke?: TauriInvoke;
@@ -57,7 +61,7 @@ async function defaultInvoke(): Promise<TauriInvoke> {
 
 export async function openTauriDriver(deps: TauriDriverDeps = {}): Promise<SqlDriver> {
   const rawInvoke = deps.invoke ?? (await defaultInvoke());
-  const invoke: TauriInvoke = async <T>(cmd: string, args?: Record<string, unknown>) => {
+  const invoke: TauriInvoke = async <T>(cmd: string, args?: Record<string, unknown> | Uint8Array) => {
     try {
       return await rawInvoke<T>(cmd, args);
     } catch (err) {
@@ -76,6 +80,8 @@ export async function openTauriDriver(deps: TauriDriverDeps = {}): Promise<SqlDr
     },
     run: (sql, params) => invoke<{ changes: number }>('db_run', { sql, params: encodeParams(params) }),
     runMany: (sql, rows) => invoke<{ changes: number }>('db_run_many', { sql, rows: rows.map(encodeParams) }),
+    runSeries: (steps) =>
+      invoke<{ changes: number[] }>('db_run_series', { steps: steps.map((s) => ({ sql: s.sql, params: encodeParams(s.params) })) }),
     exec: (sql) => invoke<void>('db_exec', { sql }),
     exportBytes: async () => {
       const data = await invoke<ArrayBuffer | number[]>('db_export');
@@ -87,8 +93,8 @@ export async function openTauriDriver(deps: TauriDriverDeps = {}): Promise<SqlDr
 }
 
 /**
- * «Guardar como» nativo (comando save_file de Rust). Devuelve la ruta elegida o null si se canceló.
- * Para el respaldo en escritorio; el texto se codifica en UTF-8.
+ * «Guardar como» nativo (comando save_file de Rust). Devuelve lo elegido o null si se canceló. Los bytes van como
+ * cuerpo de la petición, sin pasar por JSON: un respaldo grande no se multiplica por cuatro en memoria.
  */
 export async function saveFileDialog(
   suggestedName: string,
@@ -98,7 +104,7 @@ export async function saveFileDialog(
   const invoke = deps.invoke ?? (await defaultInvoke());
   const bytes = typeof data === 'string' ? new TextEncoder().encode(data) : data;
   try {
-    return await invoke<string | null>('save_file', { suggestedName, data: Array.from(bytes) });
+    return await invoke<string | null>('save_file', bytes, { headers: { 'x-name': encodeURIComponent(suggestedName) } });
   } catch (err) {
     throw toSqlError(err);
   }

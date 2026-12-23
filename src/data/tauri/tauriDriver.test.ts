@@ -6,14 +6,15 @@ import { openTauriDriver, saveFileDialog, type TauriInvoke } from './tauriDriver
 
 interface Call {
   cmd: string;
-  args?: Record<string, unknown>;
+  args?: Record<string, unknown> | Uint8Array;
+  options?: unknown;
 }
 
 function fake(handler: (cmd: string, args?: Record<string, unknown>) => unknown | Promise<unknown>) {
   const calls: Call[] = [];
-  const invoke: TauriInvoke = async <T>(cmd: string, args?: Record<string, unknown>) => {
-    calls.push(args === undefined ? { cmd } : { cmd, args });
-    return (await handler(cmd, args)) as T;
+  const invoke: TauriInvoke = async <T>(cmd: string, args?: Record<string, unknown> | Uint8Array, options?: unknown) => {
+    calls.push({ cmd, ...(args === undefined ? {} : { args }), ...(options === undefined ? {} : { options }) });
+    return (await handler(cmd, args instanceof Uint8Array ? undefined : args)) as T;
   };
   return { calls, invoke };
 }
@@ -45,6 +46,13 @@ describe('tauriDriver', () => {
     ]);
   });
 
+  it('runSeries manda todas las sentencias en una sola llamada', async () => {
+    const { calls, invoke } = fake((cmd) => (cmd === 'db_run_series' ? { changes: [1, 2] } : open(cmd)));
+    const db = await openTauriDriver({ invoke });
+    expect(await db.runSeries!([{ sql: 'A', params: [new Uint8Array([1])] }, { sql: 'B' }])).toEqual({ changes: [1, 2] });
+    expect(calls.slice(1)).toEqual([{ cmd: 'db_run_series', args: { steps: [{ sql: 'A', params: [[1]] }, { sql: 'B', params: null }] } }]);
+  });
+
   it('get sin filas devuelve undefined', async () => {
     const { invoke } = fake((cmd) => (cmd === 'db_all' ? [] : open(cmd)));
     const db = await openTauriDriver({ invoke });
@@ -74,7 +82,7 @@ describe('tauriDriver', () => {
     await db.transaction(async (tx) => {
       await tx.run('INSERT INTO t VALUES (1)');
     });
-    expect(calls.slice(1).map((c) => (c.cmd === 'db_exec' ? String(c.args?.sql) : c.cmd))).toEqual(['BEGIN IMMEDIATE', 'db_run', 'COMMIT']);
+    expect(calls.slice(1).map((c) => (c.cmd === 'db_exec' ? String((c.args as { sql: string }).sql) : c.cmd))).toEqual(['BEGIN IMMEDIATE', 'db_run', 'COMMIT']);
 
     calls.length = 0;
     await expect(
@@ -83,7 +91,7 @@ describe('tauriDriver', () => {
         throw new Error('boom');
       }),
     ).rejects.toThrow('boom');
-    expect(calls.map((c) => (c.cmd === 'db_exec' ? String(c.args?.sql) : c.cmd))).toEqual(['BEGIN IMMEDIATE', 'db_run', 'ROLLBACK']);
+    expect(calls.map((c) => (c.cmd === 'db_exec' ? String((c.args as { sql: string }).sql) : c.cmd))).toEqual(['BEGIN IMMEDIATE', 'db_run', 'ROLLBACK']);
   });
 
   it('el mutex serializa: una llamada suelta espera a que termine la transacción', async () => {
@@ -152,10 +160,10 @@ describe('tauriDriver', () => {
     await expect(db.all('SELECT 1')).rejects.toBeInstanceOf(DataError);
   });
 
-  it('saveFileDialog codifica texto en UTF-8 y devuelve la ruta (o null al cancelar)', async () => {
+  it('saveFileDialog manda los bytes como cuerpo y el nombre en la cabecera, y devuelve la ruta (o null al cancelar)', async () => {
     const { calls, invoke } = fake(() => '/home/u/respaldo.json');
-    expect(await saveFileDialog('respaldo.json', 'ñ', { invoke })).toBe('/home/u/respaldo.json');
-    expect(calls[0]).toEqual({ cmd: 'save_file', args: { suggestedName: 'respaldo.json', data: [195, 177] } });
+    expect(await saveFileDialog('año.json', 'ñ', { invoke })).toBe('/home/u/respaldo.json');
+    expect(calls[0]).toEqual({ cmd: 'save_file', args: new Uint8Array([195, 177]), options: { headers: { 'x-name': 'a%C3%B1o.json' } } });
     const cancelled = fake(() => null);
     expect(await saveFileDialog('x.csv', new Uint8Array([1]), { invoke: cancelled.invoke })).toBeNull();
   });

@@ -10,6 +10,7 @@ import type { SqlDriver, SqlDriverInfo } from '../core/ports';
 import { DomainError } from '../core/errors';
 import { DataError } from './errors';
 import { migrate, type MigrateResult } from './migrate';
+import type { NativeShell } from './tauri/nativeShell';
 import { isIndexedDbAvailable, openIdbStore, saveSnapshot, type ByteStore } from './wasm/idbStore';
 import { acquireTabLock, type TabLockHandle, type TabLockOptions } from './wasm/tabLock';
 import { openWasmDriver, spawnDbWorker, WorkerClient, type WasmDriver, type WorkerPortLike } from './wasm/wasmDriver';
@@ -17,6 +18,7 @@ import { openWasmDriver, spawnDbWorker, WorkerClient, type WasmDriver, type Work
 export type { Row, SqlDriver, SqlDriverInfo, SqlExecutor, SqlParams, SqlValue } from '../core/ports';
 export { DataError, SqlError, type DataErrorCode } from './errors';
 export { LATEST_SCHEMA_VERSION } from './migrations';
+export type { NativeShell } from './tauri/nativeShell';
 
 /** Lo que recibe el destino de la copia previa a restaurar (forma de AutoCopy del núcleo). */
 export interface RestoreCopy {
@@ -143,6 +145,17 @@ export async function nativeFileSaver(): Promise<NativeFileSaver | null> {
   const mod = await load();
   return (name, data) => mod.saveFileDialog(name, data);
 }
+
+/** Lo que la cáscara nativa ofrece a la interfaz (botón Atrás, tema, texto compartido); null en el navegador. */
+export async function openNativeShell(): Promise<NativeShell | null> {
+  return isNative() ? (await import('./tauri/nativeShell')).createNativeShell() : null;
+}
+
+/** ¿Corre dentro de Tauri (escritorio o Android)? */
+export function isNative(): boolean {
+  return detectTauri();
+}
+
 // Si src/data/tauri/tauriDriver.ts no existe, el glob queda vacío y el build no se rompe.
 // Cuando 3G lo cree con `export async function openTauriDriver(): Promise<SqlDriver>`, entra solo.
 const tauriLoaders = import.meta.glob<TauriModule>('./tauri/tauriDriver.ts');

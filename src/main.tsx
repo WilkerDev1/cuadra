@@ -2,6 +2,7 @@ import './ui/styles.css';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { boot, type BootState } from './app/boot';
+import { startNative } from './app/native';
 import { registerServiceWorker } from './app/pwa';
 import { BootView } from './app/shell/BootView';
 import { preloadApp } from './app/shell/loadApp';
@@ -37,6 +38,7 @@ function render(state: BootState): void {
 
 // Un arranque que no llega a ningún estado (la base no responde) tampoco se queda sin service worker.
 setTimeout(registerOnce, NEVER_READY_MS);
+void startNative();
 
 // boot() vive fuera de React: el candado entre pestañas no debe pedirse dos veces (StrictMode).
 void boot({
