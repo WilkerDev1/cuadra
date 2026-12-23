@@ -177,6 +177,14 @@ describe('lo de una sola vez', () => {
     expect(monthlyEquivalent(once, 1_000_000)).toBe(0);
     expect(monthlyEquivalent(first, 1_000_000)).toBe(0);
   });
+
+  it('si cae en fin de semana, dice el día en que se registra', () => {
+    const on = (weekend: ScheduleRule['weekend']) => rule({ freq: 'day', startDate: '2027-01-09', endDate: '2027-01-09', weekend }); // sábado
+    expect([onceOn(on('keep')), onceOn(on('before')), onceOn(on('after'))]).toEqual(['2027-01-09', '2027-01-08', '2027-01-11']);
+    expect(onceOn(on('after'))).toBe(nextOccurrence(on('after'), '2027-01-01')?.date);
+    // La última de varias, igual: el 10 de enero es domingo.
+    expect(describeRule(rule({ days: [10], startDate: '2026-11-10', maxTimes: 3, weekend: 'after' })).ends).toEqual({ by: 'times', times: 3, lastDate: '2027-01-11' });
+  });
 });
 
 describe('equivalente al mes', () => {

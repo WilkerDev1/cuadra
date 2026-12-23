@@ -186,7 +186,7 @@ export function describeRule(rule: ScheduleRule): RuleDescription {
   else if (freq === 'month' && every === 1 && days.length === 2) pattern = 'semimonthly';
   else if (freq === 'month' && days.length === 1) pattern = every === 1 ? 'monthly' : every === 3 ? 'quarterly' : every === 6 ? 'semiannual' : every === 12 ? 'yearly' : 'custom';
   else if (freq === 'year' && every === 1) pattern = 'yearly';
-  const lastDate = rule.maxTimes === null ? null : lastDueDate(rule);
+  const lastDue = rule.maxTimes === null ? null : lastDueDate(rule);
   return {
     pattern,
     freq,
@@ -197,18 +197,18 @@ export function describeRule(rule: ScheduleRule): RuleDescription {
     yearly: freq === 'year' ? { month: Number(rule.startDate.slice(5, 7)), day: Number(rule.startDate.slice(8, 10)) } : null,
     weekend: rule.weekend,
     ends:
-      rule.maxTimes !== null && lastDate !== null && (rule.endDate === null || lastDate < rule.endDate)
-        ? { by: 'times', times: rule.maxTimes, lastDate }
+      rule.maxTimes !== null && lastDue !== null && (rule.endDate === null || lastDue < rule.endDate)
+        ? { by: 'times', times: rule.maxTimes, lastDate: dateWithWeekendRule(lastDue, rule.weekend) }
         : rule.endDate !== null
           ? { by: 'date', date: rule.endDate }
           : null,
   };
 }
 
-/** La fecha de una regla que no se repite (el cobro de un san, algo de una vez), o `null` si se repite. */
+/** El día en que pasa lo que no se repite (el cobro de un san, algo de una vez), ya corrido si cae en fin de semana. `null`: se repite. */
 export function onceOn(rule: ScheduleRule): IsoDate | null {
-  if (rule.endDate === rule.startDate) return rule.startDate;
-  return rule.maxTimes === 1 ? lastDueDate(rule) : null;
+  const due = rule.endDate === rule.startDate ? rule.startDate : rule.maxTimes === 1 ? lastDueDate(rule) : null;
+  return due === null ? null : dateWithWeekendRule(due, rule.weekend);
 }
 
 // ── Equivalente al mes ───────────────────────────────────────────────────────────────
