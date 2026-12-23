@@ -293,3 +293,26 @@ export function entryParts(e: Pick<AuditEntry, 'action' | 'entityType' | 'messag
   // Un movimiento sin concepto: «Se anotó el n.º 12», sin los dos puntos colgando.
   return { title: said.replace(/:\s*$/, ''), did: null };
 }
+
+/** Si la frase ya dice ese valor, tal cual y no como trozo de otro («20» no está en «2026»). */
+export const says = (sentence: string, value: string): boolean =>
+  ` ${sentence} `.split(value).some((before, i, all) => i < all.length - 1 && !/[\p{L}\p{N}]$/u.test(before) && !/^[\p{L}\p{N}]/u.test(all[i + 1]!));
+
+/** Con qué parámetros dice la frase un antes y un después: un cambio de nombre o una fusión. */
+const RENAMES = [['oldName', 'name'], ['oldLabel', 'label'], ['sourceLabel', 'targetLabel']] as const;
+const NAMING: ReadonlySet<string> = new Set(['name', 'label', 'description']);
+
+/**
+ * Las líneas que añaden algo a la frase de la entrada. Lo puesto de nuevo que ella ya dice, y el antes y después que
+ * cuenta entero, no se repiten debajo. Se compara con lo que se hizo, no con el nombre de la cosa: poner la categoría
+ * «Farmacia» a un gasto que se llama «Farmacia» sí es un cambio.
+ */
+export function newsLines(e: AuditEntry, ctx: ChangeContext): ChangeLine[] {
+  const { title, did } = entryParts(e, ctx);
+  const p = e.params ?? {};
+  return changeLines(e, ctx).filter((l) => {
+    if (l.new === null) return true;
+    if (l.old !== null) return !RENAMES.some(([from, to]) => p[from] === l.old && p[to] === l.new);
+    return !(says(did ?? title, l.new) || (NAMING.has(l.path) && l.new === title));
+  });
+}

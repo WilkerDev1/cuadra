@@ -3,8 +3,8 @@ import type { AuditEntry } from '../../core';
 import { t as translate } from '../../i18n';
 import { dictionary } from '../../i18n/es';
 import { createTestCuadra } from '../../test/harness';
-import { entryParts } from './model';
-import { flatten, mergeChanges, says, tell } from './story';
+import { entryParts, newsLines, says } from './model';
+import { flatten, mergeChanges, tell } from './story';
 
 let n = 0;
 /** `at`: segundos antes de las 12. */
@@ -117,4 +117,13 @@ it('un valor ya dicho en la frase no se repite debajo, y un trozo de otro númer
   expect(says('Se cerró hasta el 31 oct 2026', '20')).toBe(false);
   expect(says('Hasta 2026, o el 20', '20')).toBe(true);
   expect(says('Se creó la cuenta «Caja»', 'Caja')).toBe(true);
+});
+
+it('lo que la frase ya cuenta no se repite; lo que coincide con el nombre de la cosa, sí se ve', () => {
+  const ctx = { t: (k: string, p?: Record<string, string | number>) => translate(k, p), formatMoney: String, formatDate: (d: string) => d, fields: [] };
+  const name = (old: string | null, now: string) => [{ entityId: 'x', path: 'name', old, new: now }];
+  const said = (over: Partial<AuditEntry>) => newsLines(entry(0, over), ctx).map((l) => [l.old, l.new]);
+  expect(said({ message: 'audit.account.rename', entityType: 'account', params: { oldName: 'Caja', name: 'Caja chica' }, changes: name('Caja', 'Caja chica') })).toEqual([]);
+  // La nota que dice lo mismo que el concepto es un dato nuevo.
+  expect(said({ params: { seq: 12, description: 'Farmacia' }, changes: [{ entityId: 'tx1', path: 'notes', old: null, new: 'Farmacia' }] })).toEqual([[null, 'Farmacia']]);
 });

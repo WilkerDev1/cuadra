@@ -9,8 +9,8 @@ import { useGo } from '../../../app/registry/navigation';
 import type { AuditEntry } from '../../../core';
 import { hasKey, useT } from '../../../i18n';
 import { AmountText, Button, ListItem } from '../../../ui';
-import { changeLines, entryAmount, entryName, entryParts, entryTarget, undoOf, type ChangeContext } from '../model';
-import { says, type Story } from '../story';
+import { entryAmount, entryName, entryParts, entryTarget, newsLines, undoOf, type ChangeContext } from '../model';
+import type { Story } from '../story';
 import { EntryMark } from './EntryMark';
 
 const MAX_LINES = 3;
@@ -30,15 +30,15 @@ export function StoryRow({ story, place, part = false, row }: { story: Story; pl
   const { head } = story;
   const { title, did } = entryParts(head, row.ctx);
   // De un cambio a varios, la frase ya dice cómo quedaron; qué tenía cada uno está en su ficha.
-  // Lo que se puso de nuevo y ya está en la frase no se repite debajo.
-  const lines = head.message.startsWith('audit.bulk.') ? [] : changeLines(head, row.ctx).filter((l) => l.old !== null || l.new === null || !says(title, l.new));
+  const lines = head.message.startsWith('audit.bulk.') ? [] : newsLines(head, row.ctx);
   const target = entryTarget(head, row.ws);
   const account = row.accountName(head.accountId);
   // Lo conciliado o cerrado de un cambio en bloque puede dejar de estarlo: ese sí se puede volver a intentar.
   const undo = undoOf(head);
   const canUndo = !part && undo !== null && (head.reverted === undefined || (head.reverted === 'part' && undo === 'bulk'));
   const meta = [
-    did,
+    // Desplegada, la frase es la misma que la de arriba: solo se dice si trae su número.
+    part && did !== null && !/\d/.test(did) ? null : did,
     story.times > 1 && /\.(edit|change)$/.test(head.message) ? t('times', { n: story.times }) : null,
     // La cuenta sobra si la frase ya la nombra.
     account === null || `${title} ${did ?? ''}`.includes(account) ? null : account,

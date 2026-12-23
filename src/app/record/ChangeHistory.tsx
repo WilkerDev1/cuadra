@@ -5,7 +5,7 @@ import { toIsoDate, type AuditEntry, type Id } from '../../core';
 import { useT } from '../../i18n';
 import { formatDate } from '../../i18n/format';
 import { DetailHistory, Skeleton } from '../../ui';
-import { changeLines, entryText, oldestFirst, type ChangeContext } from '../data/changes';
+import { entryText, newsLines, oldestFirst, type ChangeContext } from '../data/changes';
 import { errorMessage } from '../data/errorMessage';
 import { useAccounts, useFields, useMoneyFormat, useWorkspaceId } from '../data/hooks';
 import { queryDefs } from '../data/queryDefs';
@@ -59,7 +59,7 @@ export function ChangeHistory({ entries, error }: { entries: readonly AuditEntry
           <time className="rec-history__when num" dateTime={e.at}>
             {formatDate(toIsoDate(new Date(e.at)))}, {clockTime(e.at)}
           </time>
-          <ChangeLines lines={changeLines(e, ctx)} />
+          <ChangeLines lines={newsLines(e, ctx)} />
         </li>
       ))}
     </ol>

@@ -23,6 +23,8 @@
 /* La cosa, y en su esquina lo que se le hizo. */
 .aud-mark { position: relative; display: grid; inline-size: 2.5rem; min-block-size: 2.5rem; }
 .aud-part .aud-mark { min-block-size: 0; }
+/* Lo desplegado cuelga de la fila de arriba: un tono más bajo lo dice. */
+.aud-part .ui-row { background: var(--c-surface-container-low); }
 /* La pieza de color se dibuja con aire alrededor; aquí llena su sitio, como la de un movimiento. */
 .aud-mark > .ui-tint { --size: 3rem; margin: -0.25rem; }
 /* Aquí no se corta nada: lo que dice una entrada se lee entero, y las palabras solo se parten cuando ya no caben. */

@@ -262,4 +262,4 @@ export function undoReport(done: number, kept: ReadonlyArray<{ reason: string; c
 }
 
 // Qué cambió, en palabras: es la misma traducción que usa el pie de cada ficha.
-export { actionLabelKey, changeLines, describeChange, entryName, entryParts, textParams, type ChangeContext, type ChangeLine } from '../../app/data/changes';
+export { actionLabelKey, changeLines, describeChange, entryName, entryParts, newsLines, says, textParams, type ChangeContext, type ChangeLine } from '../../app/data/changes';
