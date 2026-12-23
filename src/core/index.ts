@@ -559,10 +559,10 @@ export type {
   TaxRange,
   TaxVoucher,
 } from './services/taxes';
-export type { VouchersService } from './services/vouchers';
+export type { Companion, Companions, VouchersService } from './services/vouchers';
 export type { CategoryType, FileInput, FileProblem, FiscalFile, FiscalFilePreview, FiscalPack, FiscalService } from './services/fiscal';
 export type {
-  BridgeReason, BridgeStep, CarriedCredit, FigureChange, Filing, FiscalDocument, FiscalIssue, FiscalIssueCode, FiscalMonth, FormTotals, IssueFix, MonthObligation, MonthVat, ObligationState, WithheldLine, WithheldSide,
+  BridgeReason, BridgeStep, CarriedCredit, FigureChange, Filing, FiscalDocument, FiscalIssue, FiscalIssueCode, FiscalMonth, FormTotals, IssueFix, MonthObligation, MonthVat, ObligationState, RepeatedCopy, WithheldLine, WithheldSide,
 } from './services/fiscal-month';
 export type { EcfCandidate, EcfReading, SaveEcfInput } from './services/fiscal-ecf';
 export type { FiscalOutlook, FiscalProfileInput, StoredFiscalProfile } from './services/fiscal-profile';

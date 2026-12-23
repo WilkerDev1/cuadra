@@ -2161,7 +2161,7 @@ La costumbre se aprende de los 20 000 movimientos más recientes. Es una propues
 
 #### Comprobantes
 
-La persona ve un solo campo, «Comprobante» (papel `reference`). Lo que escribe, si tiene forma de NCF, se normaliza (`b01-7` → `B0100000007`) y queda también en `vouchers` en la misma transacción. La tabla añade lo que el campo no sabe: fecha del papel, mes en que se informa, qué corrige. Un comprobante puede respaldar varias cosas (`vouchers.link`): mitad efectivo y mitad tarjeta, o las partes de un recibo dividido.
+La persona ve un solo campo, «Comprobante» (papel `reference`). Lo que escribe, si tiene forma de NCF, se normaliza (`b01-7` → `B0100000007`) y queda también en `vouchers` en la misma transacción. La tabla añade lo que el campo no sabe: fecha del papel, mes en que se informa, qué corrige. Un comprobante puede respaldar varias cosas (`vouchers.link`): mitad efectivo y mitad tarjeta, o las partes de un recibo dividido. Lo unido anula su copia propia sin soltar sus enlaces, y `unlink` se la devuelve. «Por arreglar» ofrece unir un comprobante repetido del mismo suplidor, y la ficha del movimiento, separarlo (`vouchers.companions`).
 
 `number: null` significa «no tiene», y es una respuesta: deja de pedirse al cerrar el mes. `core/fiscal/voucher.ts` sabe el tipo de cada número y si da crédito; lo que las guías no afirman queda en `depends`. `source` dice de dónde salió: escrito, de un QR, de un XML o de una factura. **Cuadra no emite comprobantes fiscales ni los consulta.**
 

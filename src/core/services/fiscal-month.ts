@@ -172,6 +172,16 @@ export type IssueFix =
   | { do: 'card_withheld'; suggestedMinor: Minor } // fiscal.setCardWithheld
   | { do: 'review_sheet' } // la hoja del IT-1
   | { do: 'open' };
+/** Cada sitio donde está un comprobante repetido. */
+export interface RepeatedCopy {
+  ref: EntityRef;
+  target: VoucherTarget | null;
+  voucherId: Id | null;
+  date: IsoDate;
+  description: string;
+  totalMinor: Minor;
+}
+
 export interface FiscalIssue {
   code: FiscalIssueCode;
   fix: IssueFix;
@@ -182,6 +192,10 @@ export interface FiscalIssue {
   voucherId: Id | null;
   /** Lo demás que forma el problema. */
   others: EntityRef[];
+  /** Solo en `repeated`: este y los demás, del más viejo al más nuevo. */
+  copies?: RepeatedCopy[];
+  /** Solo en `repeated`: son compras del mismo suplidor y se puede decir que son la misma factura. */
+  unite?: boolean;
   date: IsoDate;
   contact: { id: Id; name: string } | null;
   /** De qué es, como se anotó. Vacío: un número que no respalda nada. */
@@ -544,6 +558,7 @@ async function issuesOf(tx: SqlExecutor, clock: Clock, workspaceId: Id, b: Month
     const k = known.get(i.id)!;
     return {
       code: i.code, fix: fixOf(i, k), ref: k.ref, target: k.target, voucherId: k.voucherId, others: i.others.flatMap((id) => known.get(id)?.ref ?? []), date: k.entry.date, contact: k.contact, description: k.description, totalMinor: k.entry.totalMinor, data: i.data,
+      ...(i.code === 'repeated' ? repeatedOf([k, ...i.others.flatMap((id) => known.get(id) ?? [])]) : {}),
     };
   });
   for (const g of rows.groups) {
@@ -562,6 +577,18 @@ async function issuesOf(tx: SqlExecutor, clock: Clock, workspaceId: Id, b: Month
   if (pending('it1') || pending('606')) out.push(...withholdingOf(b));
   if (pending('it1')) out.push(...cardOf(b), ...sheetIssuesOf(b, sheet));
   return out;
+}
+
+function repeatedOf(all: readonly Known[]): Pick<FiscalIssue, 'copies' | 'unite'> {
+  const [first] = all;
+  const same = (k: Known) =>
+    (k.contact !== null && k.contact.id === first!.contact?.id) || (k.entry.party !== null && k.entry.party.value !== '' && k.entry.party.value === first!.entry.party?.value);
+  return {
+    copies: all
+      .map((k): RepeatedCopy => ({ ref: k.ref!, target: k.target, voucherId: k.voucherId, date: k.entry.date, description: k.description, totalMinor: k.entry.totalMinor }))
+      .toSorted((a, b) => a.date.localeCompare(b.date)),
+    unite: all.every((k) => k.entry.side === 'received' && k.target !== null && k.voucherId !== null && same(k)),
+  };
 }
 
 const FILES: readonly FilingForm[] = ['606', '607', '608', '609'];

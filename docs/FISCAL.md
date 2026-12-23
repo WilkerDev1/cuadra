@@ -71,6 +71,7 @@ Las reglas de la herramienta de prevalidación salen de leerla, no de ejecutarla
 
 ## Lo que se decide al armar cada formulario
 
+- **Una compra pagada en partes.** Con el mismo comprobante y el mismo suplidor en varios movimientos, la persona dice si son la misma factura. Unidos son un renglón: monto e ITBIS sumados, en el mes de la fecha del comprobante (la del primer pago). La fecha y la forma de pago salen de lo pagado hasta el final de ese mes: lo pagado después no las cambia.
 - **Pagos al exterior en el 606.** En un comprobante B17 o E47 las columnas 17 y 18 (tipo y monto de ISR retenido) van vacías: ningún tipo admite el 27 % y la [herramienta][prevalidador] rechazaría la línea. Lo retenido se paga con el IR-17 y se informa en el 609.
 - **Pagos al exterior en el IR-17.** Desde julio de 2026, las regalías van en la casilla 22 y el software, la publicidad y los datos, en la 23, al 15 % ([Ley 30-26][ley], [formulario][ir17]). Antes de julio, y todo lo demás, en la 10.
 - **609.** Un pago al exterior en el libro hace que toque, aunque los datos fiscales no digan que se paga fuera.
