@@ -70,6 +70,8 @@ export function EntryForm({ initial, original }: EntryFormProps) {
   const [rev, setRev] = useState(0);
   const [focusSignal, setFocusSignal] = useState(0);
   const descRef = useRef<HTMLInputElement>(null);
+  // `busy` llega un render tarde: dos toques seguidos anotaban el movimiento dos veces.
+  const saving = useRef(false);
   const [, saveLastKind] = useWorkspaceSetting('capture.lastKind');
   const [, saveLastAccount] = useWorkspaceSetting('capture.lastAccountId');
 
@@ -130,6 +132,7 @@ export function EntryForm({ initial, original }: EntryFormProps) {
   };
 
   const save = async (amount: Minor, another: boolean) => {
+    if (saving.current) return;
     const errs = validateEntry(state, amount, fields);
     setErrors(errs);
     if (errs.includes('description')) {
@@ -142,6 +145,7 @@ export function EntryForm({ initial, original }: EntryFormProps) {
       return;
     }
     setSaveError(null);
+    saving.current = true;
     try {
       if (original !== undefined) {
         const p = buildPatch(original, state, amount, fields, fromFields);
@@ -151,7 +155,10 @@ export function EntryForm({ initial, original }: EntryFormProps) {
         return;
       }
       const d = buildTxDraft(state, amount, fields);
-      if (d === null) return;
+      if (d === null) {
+        saving.current = false;
+        return;
+      }
       const r = await create.mutateAsync(d);
       void saveLastKind(state.kind).catch(() => undefined);
       void saveLastAccount(d.accountId).catch(() => undefined);
@@ -164,11 +171,14 @@ export function EntryForm({ initial, original }: EntryFormProps) {
         setErrors([]);
         setPanel(null);
         setFocusSignal((n) => n + 1);
+        saving.current = false;
       } else {
         setDirty(false);
         sheet.close();
       }
     } catch (e) {
+      // Al cerrar la hoja sigue en true: un toque tardío no debe anotar otra vez.
+      saving.current = false;
       setSaveError(errorMessage(e, tGlobal));
     }
   };

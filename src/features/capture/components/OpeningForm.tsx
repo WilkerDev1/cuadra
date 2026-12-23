@@ -1,6 +1,6 @@
 // Editar el saldo inicial de una cuenta: monto, a favor o en contra, y fecha (`transactions.setOpening`).
 import { Scale } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { errorMessage } from '../../../app/data/errorMessage';
 import { useAccounts } from '../../../app/data/hooks';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
@@ -25,6 +25,7 @@ export function OpeningForm({ original }: { original: Transaction }) {
   const [direction, setDirection] = useState<Direction>(original.direction);
   const [date, setDate] = useState(original.date);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const saving = useRef(false);
   const { setDirty } = sheet;
   useEffect(() => setDirty(expr !== initialExpr || direction !== original.direction || date !== original.date), [expr, direction, date, initialExpr, original, setDirty]);
 
@@ -33,6 +34,8 @@ export function OpeningForm({ original }: { original: Transaction }) {
     { successToast: 'capture.toast.updated', errorToast: false },
   );
   const submit = async (amountMinor: Minor) => {
+    if (saving.current) return;
+    saving.current = true;
     setSaveError(null);
     try {
       const unchanged = amountMinor === original.amountMinor && direction === original.direction && date === original.date;
@@ -40,6 +43,7 @@ export function OpeningForm({ original }: { original: Transaction }) {
       setDirty(false);
       sheet.close();
     } catch (e) {
+      saving.current = false;
       setSaveError(errorMessage(e, tGlobal));
     }
   };

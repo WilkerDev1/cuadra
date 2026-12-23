@@ -1,5 +1,5 @@
 // Diálogos de cuenta: crear, renombrar/cambiar tipo y saldo inicial.
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Money, systemClock, type AccountType, type AccountWithBalance, type Currency, type Direction } from '../../../core';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
 import { useMoneyParse, useTransaction, useWorkspaceId } from '../../../app/data/hooks';
@@ -66,13 +66,16 @@ function AccountEditDialog({ mode, currency, onClose }: { mode: Exclude<Mode, { 
   );
   const busy = create.isPending || update.isPending;
 
+  const sending = useRef(false);
   const submit = async (e?: FormEvent) => {
     e?.preventDefault();
+    if (sending.current) return;
     setError(null);
     if (name.trim() === '') {
       setError({ field: 'name', message: t('errors.name_required') });
       return;
     }
+    sending.current = true;
     try {
       if (editing !== null) {
         await update.mutateAsync({ id: editing.id, name: name.trim(), type });
@@ -91,6 +94,8 @@ function AccountEditDialog({ mode, currency, onClose }: { mode: Exclude<Mode, { 
       onClose();
     } catch (err) {
       setError({ field: 'name', message: errorMessage(err, t) });
+    } finally {
+      sending.current = false;
     }
   };
 
