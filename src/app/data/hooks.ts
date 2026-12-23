@@ -49,9 +49,10 @@ type Q<T> = UseQueryResult<T, DomainError>;
 
 // ── Espacio de la ruta ─────────────────────────────────────────────────────────────────
 
-/** Id del espacio de la ruta `/e/:wsId`. Lanza si se usa fuera de esa ruta. */
-export function useWorkspaceId(): Id {
-  const { wsId } = useParams();
+/** Id del espacio de la ruta `/e/:wsId`. Lanza si se usa fuera de esa ruta, salvo que le digan cuál (`given`). */
+export function useWorkspaceId(given?: Id): Id {
+  const route = useParams().wsId;
+  const wsId = given ?? route;
   if (wsId === undefined) throw new Error('useWorkspaceId se usó fuera de /e/:wsId');
   return wsId;
 }
@@ -216,12 +217,13 @@ export function useDashboard(opts?: DashboardOptions) {
 
 /**
  * Lo que pide atención en este espacio, lo más urgente primero. Todos leen la misma consulta y toman su parte con `select`
- * (una función fija, no una nueva por pintado): Inicio, las insignias de la navegación y los avisos.
+ * (una función fija, no una nueva por pintado): Inicio, las insignias de la navegación y los avisos. La navegación dice de
+ * qué espacio (`wsId`): también acompaña a Respaldo o Seguridad, que no cuelgan de ninguno.
  */
 export function useAttention(): Q<AttentionItem[]>;
-export function useAttention<R>(select: (items: AttentionItem[]) => R): Q<R>;
-export function useAttention<R>(select?: (items: AttentionItem[]) => R): Q<AttentionItem[] | R> {
-  return useCuadraQuery<AttentionItem[], AttentionItem[] | R>({ ...queryDefs.attention(useWorkspaceId()), ...(select === undefined ? {} : { select }) });
+export function useAttention<R>(select: (items: AttentionItem[]) => R, wsId?: Id): Q<R>;
+export function useAttention<R>(select?: (items: AttentionItem[]) => R, wsId?: Id): Q<AttentionItem[] | R> {
+  return useCuadraQuery<AttentionItem[], AttentionItem[] | R>({ ...queryDefs.attention(useWorkspaceId(wsId)), ...(select === undefined ? {} : { select }) });
 }
 
 // ── Vistas guardadas e historial ────────────────────────────────────────────────────────

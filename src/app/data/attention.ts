@@ -2,8 +2,9 @@
 // el mismo asunto se dice igual en todas partes.
 import type { AttentionItem, AttentionKind, Id, Minor, TxFilter } from '../../core';
 import { t } from '../../i18n';
-import { formatDate, formatPeriod } from '../../i18n/format';
+import { formatDate, formatPeriod, getLocale } from '../../i18n/format';
 import type { DestinationId } from '../registry/types';
+import { ageText } from './backupAge';
 import { movementsHref } from './txFilterUrl';
 
 export interface AttentionLine {
@@ -39,7 +40,7 @@ function textOf(it: AttentionItem): string {
       if (it.count > 1) return t(`${key}.batch`, facts(it));
       return t(key, it.facts['description'] === '' ? { description: t(`ui.kind.${it.facts['kind']}`) } : facts(it));
     case 'backup_overdue':
-      return t(it.facts['daysSince'] === undefined ? `${key}.never` : key, facts(it));
+      return it.facts['daysSince'] === undefined ? t(`${key}.never`) : t(key, { age: ageText(Number(it.facts['daysSince'])).toLocaleLowerCase(getLocale()) });
     case 'filing_due':
       return t(it.facts['confirmed'] === 1 ? key : `${key}.month`, { name: obligationName(it), date: it.facts['confirmed'] === 1 ? formatDate(it.date!) : formatPeriod(it.date!, 'month') });
     default:
@@ -50,13 +51,16 @@ function textOf(it: AttentionItem): string {
 /** «606», «IT-1»: las siglas con que se conoce lo que se presenta. */
 export const obligationName = (it: AttentionItem): string => t(`attention.filing.${it.facts['obligation']}`);
 
+/** La misma tabla o el mismo archivo cargado dos veces: lo que sobra es el lote, y en su ficha se anula entero. */
+const isRepeatedBatch = (it: AttentionItem): boolean => it.kind === 'duplicate' && it.facts['batchId'] !== undefined;
+
 /** Los movimientos que cuenta la línea: la lista que abre suma lo mismo. `null`: no son movimientos. */
 export function attentionFilter(it: AttentionItem): TxFilter | null {
   const { from, to } = it.facts;
   const period = { ...(from === undefined ? {} : { from: String(from) }), to: String(to) };
   switch (it.kind) {
     case 'duplicate':
-      return { ids: everySide([it]), period: { preset: 'all' } };
+      return isRepeatedBatch(it) ? null : { ids: everySide([it]), period: { preset: 'all' } };
     case 'movement_unclassified':
       return { incomplete: true, period };
     case 'receipt_missing':
@@ -70,6 +74,8 @@ export function attentionHref(ws: Id, it: AttentionItem, landing: string): strin
   const filter = attentionFilter(it);
   if (filter !== null) return movementsHref(ws, filter);
   switch (it.kind) {
+    case 'duplicate':
+      return `/e/${ws}/lotes/${it.facts['batchId']}`;
     case 'backup_overdue':
       return '/respaldo';
     case 'question_open':
@@ -91,7 +97,7 @@ export function attentionHref(ws: Id, it: AttentionItem, landing: string): strin
 
 function moneyOf(it: AttentionItem): Pick<AttentionLine, 'minor' | 'flow'> {
   const minor = it.amountMinor;
-  if (minor === null) return { minor: null, flow: null };
+  if (minor === null || isRepeatedBatch(it)) return { minor: null, flow: null };
   switch (it.kind) {
     case 'schedule_due':
     case 'schedule_held':
@@ -114,7 +120,7 @@ function moneyOf(it: AttentionItem): Pick<AttentionLine, 'minor' | 'flow'> {
 export function attentionLines(ws: Id, items: readonly AttentionItem[], landingOf: Landing): AttentionLine[] {
   const groups = new Map<string, AttentionItem[]>();
   for (const it of items) {
-    const key = `${it.kind}:${it.destination}`;
+    const key = isRepeatedBatch(it) ? it.key : `${it.kind}:${it.destination}`;
     const group = groups.get(key);
     if (group) group.push(it);
     else groups.set(key, [it]);

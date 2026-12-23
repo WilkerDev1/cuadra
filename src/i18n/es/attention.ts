@@ -27,7 +27,7 @@ export default {
   'attention.duplicate': '¿Duplicado? {description}',
   'attention.duplicate.batch': '¿Cargado dos veces? {n} movimientos',
   'attention.duplicate.many': '{n} posibles duplicados en 30 días',
-  'attention.backup_overdue': '{daysSince, plural, one {Último respaldo hace # día} other {Último respaldo hace # días}}',
+  'attention.backup_overdue': 'Último respaldo {age}',
   'attention.backup_overdue.never': 'Aún no hay respaldo',
   'attention.account_unreconciled': '{name}: sin conciliar',
   'attention.account_unreconciled.many': '{n} cuentas sin conciliar',

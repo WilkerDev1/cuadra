@@ -290,7 +290,8 @@ describe('identidad de saldos con operaciones aleatorias deterministas', () => {
         { status: 'all', period: { from: '2025-06-01', to: '2026-01-31' } },
       ];
       for (const filter of filters) {
-        const t = await c.queries.totals(ws, filter);
+        // Un resumen cuenta hasta hoy: lo ya fechado aún no ha entrado ni salido.
+        const t = await c.queries.totals(ws, filter, { untilToday: true });
         for (const groupBy of groupings) {
           const s = await c.queries.summarize(ws, { filter, groupBy, split: { by: 'account' } });
           const label = `${JSON.stringify(filter)} ${JSON.stringify(groupBy)}`;

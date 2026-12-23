@@ -69,17 +69,25 @@ export function formatPct(ratio: number): string {
   return new Intl.NumberFormat(getLocale(), { style: 'percent', maximumFractionDigits: Math.abs(ratio) < 0.1 ? 1 : 0 }).format(Math.abs(ratio));
 }
 
-/** «12 % más que octubre 2026» / «Igual que…» / «Nada en…»; si el signo cambia, «En octubre: +RD$…». */
-export function useCompare(): (cur: Minor, prev: Minor, prevLabel: string) => string {
+/** Contra qué se compara: el periodo anterior por su nombre o, si este va a medias, el día hasta el que se contó. */
+export interface Against {
+  name: string;
+  until: string | null;
+}
+
+/** «12 % más que octubre 2026» o «12 % más que al 23 oct»; si el signo cambia, «En octubre: +RD$…». */
+export function useCompare(): (cur: Minor, prev: Minor, against: Against) => string {
   const t = useT();
   const fmt = useMoneyFormat();
-  return (cur, prev, prevLabel) => {
+  return (cur, prev, against) => {
+    const say = (how: 'more' | 'less' | 'same' | 'none' | 'flip', params: Record<string, string> = {}) =>
+      against.until === null ? t(`home.compare.${how}`, { ...params, period: against.name }) : t(`home.compare.until.${how}`, { ...params, date: against.until });
     // Signo distinto, o los dos negativos («662 % menos» con una caída seis veces mayor se lee al revés): el monto.
-    if (cur !== 0 && prev !== 0 && (cur < 0 !== prev < 0 || cur < 0)) return t('home.compare.flip', { period: prevLabel, amount: fmt(prev, { sign: 'always' }).replace('-', '\u2212') });
+    if (cur !== 0 && prev !== 0 && (cur < 0 !== prev < 0 || cur < 0)) return say('flip', { amount: fmt(prev, { sign: 'always' }).replace('-', '\u2212') });
     const r = changeRatio(cur, prev);
-    if (r === null) return cur === 0 ? t('home.compare.same', { period: prevLabel }) : t('home.compare.none', { period: prevLabel });
-    if (Math.abs(r) < 0.005) return t('home.compare.same', { period: prevLabel });
-    return t(r > 0 ? 'home.compare.more' : 'home.compare.less', { pct: formatPct(r), period: prevLabel });
+    if (r === null) return say(cur === 0 ? 'same' : 'none');
+    if (Math.abs(r) < 0.005) return say('same');
+    return say(r > 0 ? 'more' : 'less', { pct: formatPct(r) });
   };
 }
 
