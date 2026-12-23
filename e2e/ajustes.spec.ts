@@ -139,6 +139,27 @@ test('prestar para anotar: solo se anota, sigue prestado al recargar y vuelve co
   await go(page, `/e/${colmado}`);
   await expect(form).toBeHidden();
 
+  // El impuesto por transferencia se marca para lo que se anota, sin cambiar lo que tiene puesto quien presta.
+  const tax = form.getByRole('switch', { name: /por transferencia/ });
+  const byTransfer = async () => {
+    await go(page, `/e/${colmado}/nuevo?tipo=salida`);
+    if (mobile) await keypad(page, '1000');
+    else await form.getByRole('textbox', { name: 'Monto' }).fill('1000');
+    if (mobile) await form.getByRole('button', { name: /^Cuenta: .*Cambiar$/ }).click();
+    else await form.getByRole('combobox', { name: 'Cuenta' }).click();
+    await page.getByRole('option').filter({ hasText: 'Banco' }).click();
+    if (mobile) await form.getByRole('button', { name: /^Más campos/ }).click();
+    await form.getByRole('combobox', { name: 'Método de pago' }).click();
+    await page.getByRole('option', { name: 'Transferencia' }).click();
+    if (mobile) await form.getByRole('button', { name: 'Listo' }).click();
+  };
+  await byTransfer();
+  await expect(tax).not.toBeChecked();
+  await tax.click();
+  await expect(tax).toBeChecked();
+  await go(page, `/e/${colmado}`);
+  await expect(form).toBeHidden();
+
   await page.getByRole('button', { name: 'Devolver' }).click();
   const back = page.getByRole('dialog', { name: 'Devolver' });
   await back.getByLabel('PIN').fill('0000');
@@ -148,6 +169,8 @@ test('prestar para anotar: solo se anota, sigue prestado al recargar y vuelve co
   await back.getByRole('button', { name: 'Devolver' }).click();
   await expect(page.getByText('Se anotaron 2 movimientos mientras estuvo prestado.')).toBeVisible();
   await expect(page.getByRole('navigation').first()).toBeVisible();
+  await byTransfer();
+  await expect(tax).not.toBeChecked();
 });
 
 test('reglas y protección: dice lo obligatorio y el cierre, y guarda desde qué monto avisa una señal', async ({ page, colmado }) => {
