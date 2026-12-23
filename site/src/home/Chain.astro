@@ -7,7 +7,7 @@ const hashes = links(ENTRIES);
 const code = codeFrom(hashes.at(-1) ?? '');
 ---
 
-<section class="screen chain" data-chain data-moment="sello-roto" aria-labelledby="sellos">
+<section class="screen chain" data-chain aria-labelledby="sellos">
   <div class="wrap">
     <h2 id="sellos">Si alguien cambia un monto, se nota.</h2>
     <p>Cada movimiento queda sellado con el siguiente. Cambia una cifra y mira su sello.</p>
@@ -33,7 +33,7 @@ const code = codeFrom(hashes.at(-1) ?? '');
     </ol>
     <div class="ruling">
       <p data-ruling role="status">Los cuatro sellos cuadran.</p>
-      <button type="button" class="chain-undo" data-undo hidden>Devolver los montos</button>
+      <button type="button" class="button button--quiet" data-undo hidden>Devolver los montos</button>
     </div>
   </div>
 </section>

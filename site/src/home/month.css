@@ -82,6 +82,9 @@
 @media (max-width: 56rem) {
   .cal { --k: 2; }
 }
+@media (max-width: 56rem) and (min-height: 60rem) {
+  .cal { --k: 3; }
+}
 @media (max-width: 40rem) {
   .cal { --k: 3; }
   .slip { padding-inline: 0.3rem; font-size: 0.8125rem; }
@@ -90,6 +93,8 @@
   .days li:not(:nth-child(5n)):not(.pay):not(:first-child) span { visibility: hidden; }
   .days li:nth-child(30) span { visibility: hidden; }
   .days span { display: block; margin-inline: -0.5rem; }
+  .days li:first-child span { margin-inline-start: 0; inline-size: max-content; }
+  .days li:last-child span { margin-inline: -1rem 0; text-align: end; }
 }
 @media (scripting: none) {
   .slip { cursor: default; }

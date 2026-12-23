@@ -1,18 +1,21 @@
 /* Una libreta que cambia de hojas según la respuesta. No lleva JavaScript: son tres botones de opción y sus hojas. */
-.profile > .wrap { display: grid; grid-template: "title binder" auto "answers binder" 1fr / minmax(0, 5fr) minmax(0, 7fr); gap: clamp(1.25rem, 4svh, 2.25rem) clamp(2rem, 5vw, 5rem); }
+.profile > .wrap { display: grid; grid-template: "title binder" auto "answers binder" 1fr / var(--five); gap: clamp(1.25rem, 4svh, 2.25rem) 1.5rem; }
 .profile h2 { grid-area: title; }
-.answers { grid-area: answers; min-inline-size: 0; margin: 0; padding: 0; border: 0; }
-.answers legend { max-inline-size: 26em; padding: 0; font-size: clamp(1.0625rem, 1.4vw, 1.25rem); line-height: 1.45; text-wrap: pretty; }
+@media (min-width: 56.01rem) {
+  .answers, .profile h2 { margin-inline-end: clamp(0rem, 3vw, 3rem); }
+}
+.answers { grid-area: answers; min-inline-size: 0; margin-block: 0; margin-inline-start: 0; padding: 0; border: 0; }
+.answers legend { max-inline-size: 26em; padding: 0; font-size: clamp(1.0625rem, 1.4vw, 1.25rem); line-height: 1.45; text-wrap: balance; }
 .answers label { position: relative; display: block; margin-block-start: 0.5rem; cursor: pointer; }
 .answers legend + label { margin-block-start: clamp(1.25rem, 3.5svh, 2.25rem); }
-.answers input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
+.answers input { position: absolute; z-index: 1; inset: 0; appearance: none; margin: 0; border-radius: 1.25rem; cursor: pointer; }
+.answers input:checked { border-radius: 2.4rem; }
 .answers span { display: flex; align-items: center; min-block-size: clamp(3.5rem, 8.4svh, 4.75rem); padding-inline: 1.5rem; border-radius: 1.25rem; background: var(--c-surface-container-high); font-size: clamp(1.25rem, 1.9vw, 1.75rem); font-weight: var(--w-strong); transition: border-radius var(--motion-spatial), background-color var(--motion-effects), scale var(--motion-spatial-fast); }
 .answers span::after { content: ''; inline-size: 1rem; block-size: 1rem; margin-inline-start: auto; background: currentColor; scale: 0; rotate: -90deg; transition: scale var(--motion-spatial), rotate var(--motion-spatial); }
 .answers label:hover span { background: var(--c-surface-container-highest); }
 .answers label:active span { scale: 0.98; }
 .answers :checked + span { border-radius: 2.4rem; background: var(--c-highlight); color: var(--c-on-highlight); }
 .answers :checked + span::after { scale: 1; rotate: 0deg; }
-.answers :focus-visible + span { outline: 3px solid var(--focus-ring); outline-offset: 3px; }
 
 /* ---------- La libreta ---------- */
 .binder { --rim: clamp(0.6rem, 1vw, 1rem); grid-area: binder; position: relative; display: grid; padding: var(--rim) 0 var(--rim) var(--rim); perspective: 130rem; perspective-origin: 0 40%; }
@@ -51,13 +54,11 @@
 .leaf--clientes .list:not(.list--book) { grid-column: 1 / -1; }
 
 @media (max-width: 64rem) and (min-width: 56.01rem) {
-  .profile > .wrap { column-gap: 2rem; }
   .leaf p > span + span { display: none; }
 }
 @media (max-width: 56rem) {
   .profile > .wrap { grid-template: "title" auto "answers" auto "binder" 1fr / minmax(0, 1fr); }
   .answers span { min-block-size: 3.25rem; }
-  .binder { margin-inline-start: 0.5rem; }
 }
 @media (max-width: 40rem) {
   .leaf { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; }

@@ -37,15 +37,11 @@
 .ruling { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem 1.5rem; min-block-size: 3rem; }
 .ruling p { margin: 0; font-size: clamp(1.25rem, 2vw, 1.75rem); font-weight: var(--w-strong); line-height: 1.25; }
 .chain.is-forged .ruling p { color: var(--c-out); }
-.chain-undo { min-block-size: 3rem; padding: 0 1.5rem; border: 0; border-radius: 1.5rem; background: var(--c-primary); color: var(--c-on-primary); font: var(--w-strong) 1.0625rem/1 var(--font); cursor: pointer; transition: border-radius var(--motion-spatial-fast), scale var(--motion-spatial-fast), background-color var(--motion-effects-fast); }
-.chain-undo[hidden] { display: none; }
-.chain-undo:hover { background: color-mix(in srgb, var(--c-primary) 86%, var(--c-highlight)); }
-.chain-undo:active { border-radius: 0.85rem; scale: 0.97; }
 
 @media (max-width: 56rem) {
   /* De arriba abajo: los sellos cosen el borde de una hoja con el de la siguiente. */
   .links { --stamp: 4.5rem; margin-block: 1.25rem 1rem; grid-template-columns: minmax(0, 1fr); }
-  .link-in { grid-template: "name sum" auto "day sum" auto / minmax(0, 1fr) auto; align-content: center; block-size: 5.75rem; padding-block: 0.5rem; box-shadow: 0 1px 2px rgb(0 20 10 / 0.18), 0 6px 12px -4px rgb(0 20 10 / 0.2); }
+  .link-in { grid-template: "name sum" auto "day sum" auto / minmax(0, 1fr) auto; align-content: center; block-size: clamp(5.75rem, 11svh, 8.5rem); padding-block: 0.5rem; box-shadow: 0 1px 2px rgb(0 20 10 / 0.18), 0 6px 12px -4px rgb(0 20 10 / 0.2); }
   .link-sum { grid-area: sum; align-self: center; font-size: 1.25rem; margin-inline-end: calc(var(--stamp) + 0.25rem); }
   .link-sum input { inline-size: 5.4em; }
   .seam { inset: auto 0.75rem calc(var(--stamp) / -2 - 1px) auto; margin: 0; }
@@ -53,11 +49,13 @@
   .half--kept { clip-path: inset(50% -10% -10% -10%); }
   .is-broken .half--own { transform: translate(-0.6rem, -0.25rem) rotate(-7deg); }
   .is-broken .half--kept { transform: translate(0.2rem, 0.2rem); }
-  .link:nth-last-child(2) .half--kept rect { stroke: #f0f5ee; }
-.link:nth-last-child(2) .half--kept path { fill: #f0f5ee; }
-.link--end .link-in { display: flex; flex-direction: column; justify-content: center; gap: 0.4rem; block-size: auto; min-block-size: 7rem; padding-block: 1rem; padding-inline: clamp(1rem, 1.7vw, 1.75rem) calc(var(--stamp) + 1.25rem); }
+  .link--end .link-in { display: flex; flex-direction: column; justify-content: center; gap: 0.4rem; block-size: auto; min-block-size: 7rem; padding-block: 1rem; padding-inline: clamp(1rem, 1.7vw, 1.75rem) calc(var(--stamp) + 1.25rem); }
   .code { align-self: start; gap: 0.25rem; }
   .code span { display: flex; gap: 0.5em; }
+}
+@media (min-width: 40.01rem) and (max-width: 56rem) {
+  .links { --stamp: 5.75rem; }
+  .link-sum { font-size: 1.75rem; }
 }
 @media (scripting: none) {
   .link-sum input { border-block-end-color: #0000; }

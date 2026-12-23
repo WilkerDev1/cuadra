@@ -76,6 +76,7 @@ export function mount(root: HTMLElement): void {
   wire();
   // Para seguir sin conexión hay que tener ya lo que falta por ver.
   loadAll();
+  void import('../hero/understand');
   count();
   new PerformanceObserver(count).observe({ type: 'resource' });
 }
