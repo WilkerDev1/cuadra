@@ -22,6 +22,7 @@ export const ERROR_CODES = [
   'option_inactive',
   'field_in_use',
   'option_in_use',
+  'role_in_use', // ya hay otro campo activo con ese papel: details.fieldId, details.label
   'field_type_immutable',
   'field_value_type_mismatch',
   'duplicate_label',

@@ -410,9 +410,8 @@ describe('adversarial: campos y opciones', () => {
     await c.fields.addOption(cat.id, { label: 'LUZ' });
     expect(await codeOf(c.fields.reactivateOption(luz))).toBe('duplicate_label');
     await c.fields.mergeOptions(elec, (await c.fields.list(ws))[0]!.options.find((o) => o.label === 'LUZ')!.id);
-    // Reactivar una opción fusionada la separa del destino; no debe chocar con el CHECK del esquema.
-    const r = await c.fields.reactivateOption(elec);
-    expect(r.value).toMatchObject({ active: true, mergedIntoId: null });
+    // Una fusionada no vuelve: sus movimientos ya son de la otra.
+    expect(await codeOf(c.fields.reactivateOption(elec))).toBe('option_inactive');
   });
 
   it('borrar un campo u opción usado solo por anulados → field_in_use / option_in_use', async () => {

@@ -957,9 +957,11 @@ export function createTransactionsService(deps: CoreDeps): TransactionsService {
         const l = await loadOne(tx, id);
         if (l.tx.kind === 'opening') throw new DomainError('opening_exists', { accountId: l.tx.accountId, transactionId: id });
         const ws = await loadWorkspaceContext(tx, l.tx.workspaceId);
+        // Lo que quedó con una opción fusionada (en un mes cerrado) sale con la que la absorbió.
+        const current = (v: FieldValue): FieldValue => (v.type === 'list' ? { ...v, optionId: ws.options.get(v.optionId)?.merged_into_id ?? v.optionId } : v);
         const usable = (all: FieldValues): FieldValues =>
           Object.fromEntries(
-            Object.entries(all).filter(
+            Object.entries(all).map(([fieldId, v]): [Id, FieldValue] => [fieldId, current(v)]).filter(
               ([fieldId, v]) => ws.fields.get(fieldId)?.deactivated_at === null && (v.type !== 'list' || ws.options.get(v.optionId)?.deactivated_at === null),
             ),
           );

@@ -155,6 +155,8 @@ export type Warning =
   | { code: 'field_missing'; fieldKeyOrId: string }
   | { code: 'option_inactive'; fieldId: Id; optionId: Id }
   | { code: 'option_missing'; fieldId: Id; optionId: Id }
+  | { code: 'option_has_links'; optionId: Id; schedules: number } // se desactivó y la siguen usando fijos, presupuesto, impuestos o libros
+  | { code: 'merge_links_differ'; optionId: Id; name: string } // las dos tenían cuenta contable o impuestos distintos: quedaron los del destino
   | { code: 'debt_overpaid'; debtId: Id; balanceMinor: Minor } // se abonó más de lo que quedaba (saldo negativo)
   | { code: 'debt_balance'; debtId: Id; name: string; balanceMinor: Minor } // cambió lo que falta de una deuda abierta
   | { code: 'debt_reopened'; debtId: Id; name: string; balanceMinor: Minor } // se anuló un pago de una deuda ya pagada: vuelve a estar abierta

@@ -24,6 +24,7 @@ import {
   toIsoDate,
   type PeriodUnit,
 } from '../dates';
+import { canonicalOf } from '../canonical';
 import { DomainError } from '../errors';
 import type { Clock, SqlExecutor, SqlValue } from '../ports';
 import { describeFilter, isFiltered, parseViewRecipe, resolvePeriod, validateRecipe } from '../recipes';
@@ -810,7 +811,7 @@ export function buildDimension(
             join,
             expr: `${alias}.value_option_id`,
             params,
-            key: (raw) => (raw === null || raw === undefined ? null : String(raw)),
+            key: (raw) => (raw === null || raw === undefined ? null : canonicalOf(byId, String(raw))), // las fusionadas, con su destino
             meta: (key) => {
               if (key === null) return { label: NO_VALUE, color: null, inactive: false };
               const o = byId.get(key);
@@ -1619,7 +1620,7 @@ export function createQueriesService(deps: CoreDeps): QueriesService {
           if (intOf(r['b']) !== 1) continue;
           const k = r[alias];
           if (k === null || k === undefined) continue;
-          const key = String(k);
+          const key = canonicalOf(options, String(k));
           const s = sums.get(key) ?? { i: 0, o: 0, ci: 0, co: 0 };
           s.i = minorOf(s.i + minorOf(r['i']));
           s.o = minorOf(s.o + minorOf(r['o']));

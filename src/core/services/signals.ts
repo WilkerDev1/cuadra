@@ -193,11 +193,11 @@ async function changedAfterCount(tx: SqlExecutor, ws: Id): Promise<Signal[]> {
 
 async function unusual(tx: SqlExecutor, ws: Id): Promise<Signal[]> {
   const groups = await tx.all<{ option_id: string; label: string; direction: string; amounts: string }>(
-    `SELECT o.id AS option_id, o.label, t.direction, json_group_array(t.amount_minor) AS amounts
-     FROM fields f JOIN field_options o ON o.field_id = f.id
+    `SELECT c.id AS option_id, c.label, t.direction, json_group_array(t.amount_minor) AS amounts
+     FROM fields f JOIN field_options o ON o.field_id = f.id JOIN field_options c ON c.id = COALESCE(o.merged_into_id, o.id)
        JOIN transaction_field_values v ON v.value_option_id = o.id JOIN transactions t ON t.id = v.transaction_id
      WHERE f.workspace_id = ? AND f.role = 'category' AND t.status = 'active' AND t.kind IN ('income', 'expense') AND t.amount_minor > 0
-     GROUP BY o.id, t.direction ORDER BY o.id, t.direction`,
+     GROUP BY c.id, t.direction ORDER BY c.id, t.direction`,
     [ws],
   );
   const out: Signal[] = [];
@@ -206,7 +206,7 @@ async function unusual(tx: SqlExecutor, ws: Id): Promise<Signal[]> {
     if (range === null || range.unusual.size === 0) continue;
     const rows = await tx.all<Subject>(
       `SELECT ${ROW} FROM transaction_field_values v JOIN transactions t ON t.id = v.transaction_id
-       WHERE v.value_option_id = ? AND t.direction = ? AND t.status = 'active' AND t.kind IN ('income', 'expense')
+       WHERE v.value_option_id IN (SELECT id FROM field_options WHERE COALESCE(merged_into_id, id) = ?) AND t.direction = ? AND t.status = 'active' AND t.kind IN ('income', 'expense')
          AND t.amount_minor IN (SELECT value FROM json_each(?)) ORDER BY t.date, t.id`,
       [g.option_id, g.direction, JSON.stringify([...range.unusual])],
     );

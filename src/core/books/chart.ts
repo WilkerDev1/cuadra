@@ -2,6 +2,7 @@
 //
 // Mientras nadie cambia nada, no hay filas: el catálogo de serie se calcula y sus ids salen siempre iguales, así que
 // lo que se abre hoy se puede volver a abrir mañana. El primer cambio lo guarda entero, con esos mismos ids.
+import { canonicalOf } from '../canonical';
 import { sha256Hex } from '../sha256';
 import type { AccountType, AppliesTo, Direction, Id, IsoDate, LedgerAccount, LedgerClass } from '../types';
 import {
@@ -98,12 +99,6 @@ export function stableId(workspaceId: Id, key: string): Id {
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-8${h.slice(13, 16)}-${variant}${h.slice(17, 20)}-${h.slice(20, 32)}`;
 }
 
-/**
- * Por quién cuenta una opción: si se fusionó, por su destino. Un salto basta (merged_into_id no hace cadenas).
- * Aislado aquí: cuando exista `core/canonical.ts`, se llama a su `canonicalOf`.
- */
-export const canonicalCategory = (categories: ReadonlyMap<Id, Pick<ChartCategory, 'mergedIntoId'>>, id: Id): Id => categories.get(id)?.mergedIntoId ?? id;
-
 export function buildChart(input: ChartInput): Chart {
   const kind = chartKindOf(input.templateId);
   const accounts = new Map<Id, BookAccount>(input.stored.map((a) => [a.id, { ...a, stored: true, moneyAccountIds: [] }]));
@@ -174,7 +169,7 @@ export function buildChart(input: ChartInput): Chart {
 
   // Una devolución va a la misma cuenta que la compra: si la categoría es de un solo sentido, manda ese.
   const categoryOf = (ref: Extract<Ref, { to: 'option' }>) => {
-    const id = canonicalCategory(categories, ref.id);
+    const id = canonicalOf(categories, ref.id);
     const c = categories.get(id);
     return { id, c, natural: (c === undefined ? null : naturalDirection(c)) ?? ref.direction };
   };

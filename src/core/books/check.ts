@@ -1,10 +1,10 @@
 // Lo que un contador querría arreglar antes de usar los libros. Cada punto dice cuántos, cuánto y cómo abrirlos.
+import { canonicalOf } from '../canonical';
 import type { SqlExecutor } from '../ports';
 import { loadDebts } from '../services/debts';
 import { minorOf } from '../services/queries';
 import type { Id, IsoDate, Minor } from '../types';
 import { isEngineKey, TWO_SIDED_KEYS } from './catalog';
-import { canonicalCategory } from './chart';
 import type { Books } from './context';
 import { isDebitNature } from './statements';
 import { mergeSums, netOf, sumBook } from './sums';
@@ -57,7 +57,7 @@ export async function checkBooks(tx: SqlExecutor, books: Books, asOf: IsoDate): 
   const unlinked = new Map<Id, { count: number; minor: Minor }>();
   const note = (id: Id | null, direction: 'in' | 'out', count: number, minor: Minor) => {
     if (id === null || chart.linkOf({ to: 'option', id, direction }, asOf).how !== 'none') return;
-    const own = canonicalCategory(chart.categories, id);
+    const own = canonicalOf(chart.categories, id);
     const seen = unlinked.get(own) ?? { count: 0, minor: 0 };
     unlinked.set(own, { count: seen.count + count, minor: seen.minor + minor });
   };
