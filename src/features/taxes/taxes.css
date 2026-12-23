@@ -11,9 +11,6 @@
 .tx-row .ui-row__meta:has(.tx-block) { display: block; hyphens: manual; }
 .tx-steps .ui-row__title { hyphens: manual; }
 
-/* ---------- El mes ---------- */
-.tx .ui-month { --month-w: 9.5rem; }
-
 /* ---------- La cifra y de dónde sale ---------- */
 .tx-hero .ui-hero__meta { display: grid; gap: var(--s-1); }
 .tx-hero [data-late] { justify-self: start; padding: var(--s-1) var(--s-3); border-radius: var(--shape-full); background: var(--c-warn-container); color: var(--c-on-warn-container); font-weight: var(--w-medium); }

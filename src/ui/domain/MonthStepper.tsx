@@ -13,7 +13,7 @@ export interface MonthStepperProps {
 export function MonthStepper({ label, onStep, nextDisabled = false }: MonthStepperProps) {
   const t = useT();
   return (
-    <span className="ui-month">
+    <span className="ui-month" data-year={/\d/.test(label) || undefined}>
       <IconButton icon={ChevronLeft} label={t('ui.month.prev')} onClick={() => onStep(-1)} />
       <span aria-live="polite">{label}</span>
       <IconButton icon={ChevronRight} label={t('ui.month.next')} disabled={nextDisabled} onClick={() => onStep(1)} />
