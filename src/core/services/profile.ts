@@ -57,11 +57,13 @@ const categoryId = (ws: WorkspaceContext, key: string): Id | null =>
   [...ws.options.values()].find((o) => o.key === key && o.deactivated_at === null && ws.fields.get(o.field_id)?.role === 'category')?.id ?? null;
 
 async function pendingTasks(tx: SqlExecutor, workspaceId: Id): Promise<SetupTask[]> {
-  const settings = await readSettings(tx, workspaceId, ['profile', 'setup.done']);
+  const settings = await readSettings(tx, workspaceId, ['profile', 'setup.done', 'modules']);
   const profile = parseProfile(settings['profile']);
   if (profile === null) return [];
   const plan = planFromProfile(profile);
   const done = new Set(doneOf(settings));
+  // Lo que se apagó en Ajustes no se pide.
+  const off = (id: string) => WORKSPACE_SETTINGS_SPEC.modules.valid(settings['modules']) && settings['modules'][id] === false;
   const ws = await loadWorkspaceContext(tx, workspaceId);
   const facts = await tx.get<{ used: string; cards: string; subs: number; sans: number; lock: string | null }>(
     `SELECT (SELECT json_group_array(DISTINCT account_id) FROM transactions WHERE workspace_id = :ws AND status = 'active') AS used,
@@ -87,8 +89,8 @@ async function pendingTasks(tx: SqlExecutor, workspaceId: Id): Promise<SetupTask
     ...plan.fixed.filter((f) => !covered(f)).map((fixed): SetupTask => ({ key: `fixed:${fixed.key}`, kind: 'fixed', fixed, accountId: main?.id ?? null })),
     ...plan.setup.flatMap((step): SetupTask[] => {
       if (step === 'card') return card === undefined ? [] : [{ key: 'card', kind: 'card', accountId: card.id }];
-      if (step === 'subscriptions') return Number(facts!.subs) === 1 ? [] : [{ key: step, kind: step }];
-      if (step === 'san') return Number(facts!.sans) === 1 ? [] : [{ key: step, kind: step }];
+      if (step === 'subscriptions') return Number(facts!.subs) === 1 || off(step) ? [] : [{ key: step, kind: step }];
+      if (step === 'san') return Number(facts!.sans) === 1 || off(step) ? [] : [{ key: step, kind: step }];
       return facts!.lock === 'true' ? [] : [{ key: step, kind: step }];
     }),
   ];
@@ -217,11 +219,12 @@ export function createProfileService(deps: CoreDeps, templates: TemplatesService
         const defs = new Map((file.fields.find((f) => f.role === 'category')?.options ?? []).map((o) => [o.key, o]));
         // Si ya hay una con ese nombre, hecha a mano, sirve la suya.
         const add = change.add.flatMap((k) => defs.get(k) ?? []).filter((o) => !active.has(labelKey(o.label)));
-        if (field !== undefined && add.length > 0) await insertOptionsTx(ctx, field.id, add);
+        const created = field === undefined || add.length === 0 ? [] : await insertOptionsTx(ctx, field.id, add);
         const flip = async (keys: readonly string[], value: string | null) => {
           for (const o of options.filter((x) => x.key !== null && keys.includes(x.key))) await ctx.tx.run('UPDATE field_options SET deactivated_at = ?, updated_at = ? WHERE id = ?', [value, at, o.id]);
         };
-        await flip(change.show.filter((k) => !active.has(labelKey(options.find((o) => o.key === k)!.label))), null);
+        const show = change.show.filter((k) => !active.has(labelKey(options.find((o) => o.key === k)!.label)));
+        await flip(show, null);
         await flip(change.hide, at);
         if (add.length + change.show.length + change.hide.length > 0) ctx.touch('field_options');
         await ctx.audit.record(ctx.tx, {
@@ -231,6 +234,8 @@ export function createProfileService(deps: CoreDeps, templates: TemplatesService
             { entityId: workspaceId, path: 'profile', old: prev, new: next },
             ...change.turnOn.map((m) => ({ entityId: workspaceId, path: `module:${m}`, old: false, new: true })),
             ...change.turnOff.map((m) => ({ entityId: workspaceId, path: `module:${m}`, old: true, new: false })),
+            ...created.map((o) => ({ entityId: o.id, path: '*', new: { fieldId: o.field_id, label: o.label, color: o.color, appliesTo: o.applies_to } })),
+            ...show.map((k) => options.find((o) => o.key === k)!).map((o) => ({ entityId: o.id, path: 'deactivated_at', old: o.deactivated_at, new: null })),
             ...change.hide.map((k) => ({ entityId: options.find((o) => o.key === k)!.id, path: 'deactivated_at', old: null, new: at })),
           ],
         });

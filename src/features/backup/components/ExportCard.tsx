@@ -116,7 +116,7 @@ export function ExportCard() {
             </InfoTip>
           ) : null}
         </p>
-        <p className="bk-status__meta">{loadingLast ? '' : lastDate === null ? t('backup.last.neverDesc') : t('backup.last.on', { date: formatDate(lastDate, getLocale()) })}</p>
+        {lastDate === null && !loadingLast ? null : <p className="bk-status__meta">{lastDate === null ? '' : t('backup.last.on', { date: formatDate(lastDate, getLocale()) })}</p>}
       </div>
 
       <form className="bk-form" onSubmit={(e) => void onSubmit(e)} noValidate>
@@ -162,7 +162,7 @@ export function ExportCard() {
         ) : null}
 
         <div className="bk-actions">
-          <Button type="submit" variant="primary" icon={Download} loading={busy} disabled={noSpaces}>
+          <Button type="submit" variant="filled" icon={Download} loading={busy} disabled={noSpaces}>
             {busy ? t('backup.export.preparing') : plainOnPurpose ? t('backup.export.downloadPlain') : t('backup.export.download')}
           </Button>
           {result !== null && canShare ? (

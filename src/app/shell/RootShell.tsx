@@ -34,7 +34,9 @@ export function RootShell() {
   const last = useUiStore((s) => s.lastWorkspaceId);
   const spaces = useWorkspaces();
   const open = useRailOpen(useBreakpoint());
-  const space = SETTINGS_PATHS.includes(pathname) ? spaces.data?.find((w) => w.id === last) : undefined;
+  const inSettings = SETTINGS_PATHS.includes(pathname);
+  const space = inSettings || handle?.lost === true ? spaces.data?.find((w) => w.id === last) : undefined;
+  const active = inSettings ? 'settings' : null;
   useSpaceAccent(spaces.data?.find((w) => w.id === last));
   useRouteEffects(main, { page, covered: false, titleKey: handle?.titleKey });
   return (
@@ -43,14 +45,14 @@ export function RootShell() {
       {space === undefined ? null : (
         <>
           <TopBar wsId={space.id} />
-          <Rail wsId={space.id} active="settings" open={open} />
+          <Rail wsId={space.id} active={active} open={open} />
         </>
       )}
       <main id="main" ref={main} className={space === undefined ? 'shell-main shell-main--root' : 'shell-main'}>
         <ShellBanners />
         <Outlet />
       </main>
-      {space === undefined ? null : <NavBar wsId={space.id} active="settings" />}
+      {space === undefined ? null : <NavBar wsId={space.id} active={active} />}
       <ShellChrome />
     </div>
   );
