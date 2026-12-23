@@ -2,16 +2,15 @@ import { Ellipsis } from 'lucide-react';
 import { Link } from 'react-router';
 import { useT } from '../../i18n';
 import { setNavDirection } from '../../ui';
-import { useDestinations } from '../registry/hooks';
+import { useBottomBar } from '../registry/hooks';
 import { resolveTo } from '../registry/links';
-import { splitBottomBar } from '../registry/select';
 import type { DestinationId } from '../registry/types';
 import { NavItem } from './NavItem';
 
-/** Barra inferior (menos de 600 px): hasta cinco sitios; lo que no cabe está en «Más». */
+/** Barra inferior (menos de 600 px): hasta cinco sitios, los de la plantilla del espacio; lo que no cabe está en «Más». */
 export function NavBar({ wsId, active }: { wsId: string; active: DestinationId | 'more' | null }) {
   const t = useT();
-  const { tabs, overflow } = splitBottomBar(useDestinations());
+  const { tabs, overflow } = useBottomBar(wsId);
   const inMore = active === 'more' || overflow.some((d) => d.id === active);
   const at = tabs.findIndex((d) => d.id === active);
   return (

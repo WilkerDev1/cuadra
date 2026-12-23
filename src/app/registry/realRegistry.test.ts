@@ -1,5 +1,6 @@
 // El registro real (todas las features de src/features): sin choques y sin entradas huérfanas.
 import { describe, expect, it } from 'vitest';
+import { TEMPLATE_DESTINATIONS } from '../../templates';
 import { dictionary } from '../../i18n/es/index';
 import { features } from './collect';
 import { DESTINATIONS } from './destinations';
@@ -32,6 +33,10 @@ describe('registro real', () => {
     ]);
     keys.push(...DESTINATIONS.map((d) => d.labelKey));
     expect(keys.filter((k) => dictionary[k] === undefined)).toEqual([]);
+  });
+  it('son ocho, en el orden del mapa, y las plantillas conocen los mismos', () => {
+    expect(DESTINATIONS.map((d) => d.id)).toEqual(['home', 'movements', 'upcoming', 'accounts', 'people', 'analysis', 'control', 'settings']);
+    expect(TEMPLATE_DESTINATIONS).toEqual(DESTINATIONS.map((d) => d.id));
   });
   it('los destinos siguen el mapa de la app y llevan a su primera pantalla', () => {
     const landing = Object.fromEntries(selectDestinations(real).map((d) => [d.id, d.landing.to]));

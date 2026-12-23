@@ -15,6 +15,7 @@ import type {
   AuditAction,
   DashboardOptions,
 } from '../../core';
+import { profileOf } from './spaceProfile';
 import type { QueryDef } from './useCuadraQuery';
 
 export type { QueryDef } from './useCuadraQuery';
@@ -50,6 +51,8 @@ export const queryDefs = {
       return c.workspaces.list(opts);
     }),
   workspace: (id: Id) => def(['workspaces.get', id], ['workspaces'], (c) => c.workspaces.get(id)),
+  /** Lo que la plantilla del espacio decide sobre el marco (barra del móvil). */
+  spaceProfile: (ws: Id) => def(['space.profile', ws], ['workspaces'], async (c) => profileOf(await c.workspaces.get(ws), c.templates.list())),
   accounts: (ws: Id, opts?: { includeArchived?: boolean; asOf?: IsoDate }) =>
     def(['accounts.list', ws, opts?.includeArchived ?? false, opts?.asOf ?? null], ['accounts', 'transactions'], (c) =>
       c.accounts.list(ws, opts),
