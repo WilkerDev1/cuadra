@@ -29,9 +29,9 @@
                 │   wasm/  sqlite-wasm + opfs-sahpool en Worker (+ candado)│
                 │   wasm/  respaldo :memory: + IndexedDB si no hay OPFS    │
                 │   node/  node:sqlite (solo pruebas)                      │
-                │   tauri/ invoke → rusqlite (escritorio)                  │
+                │   tauri/ invoke → rusqlite (escritorio y Android)       │
                 └──────────────────────────────────────────────────────────┘
-  Rust          src-tauri: cáscara fina, 6 comandos db_* + diálogos/fs
+  Rust          src-tauri: cáscara fina, 8 comandos db_* + guardar
 ```
 
 Un solo dialecto SQL (SQLite ≥ 3.45, en la práctica 3.54.1 en WASM y en Node 26). El núcleo escribe ese SQL una vez y los tres adaptadores lo ejecutan sin traducir.
@@ -612,7 +612,7 @@ export interface SqlExecutor {
   runMany(sql: string, rows: readonly SqlParams[]): Promise<{ changes: number }>;
   /**
    * Sentencias DISTINTAS en orden, en una sola ida, atómicas. Opcional (Oleada 4): node, el worker WASM y
-   * `serialDriver` lo tienen; Tauri no. Los servicios llaman al helper `runSeries(exec, steps)`, que usa el
+   * `serialDriver` lo tienen, y Tauri. Los servicios llaman al helper `runSeries(exec, steps)`, que usa el
    * método si existe y si no ejecuta sentencia a sentencia (mismo resultado dentro de una transacción).
    */
   runSeries?(steps: readonly SqlStep[]): Promise<{ changes: number[] }>;
@@ -2043,47 +2043,52 @@ Contratos previos: `Cuadra` completo, `app/data/hooks.ts`, `app/registry`, `ui`.
 
 ### Oleada 5 — Publicación
 
-Documentación (README, LICENSES con atribuciones), GitHub Pages (`base: './'`), binarios Tauri Linux si da tiempo. Android nativo queda fuera (faltan NDK y JDK 21); la PWA cubre Android.
+Documentación (README, LICENSES con atribuciones), GitHub Pages (`base: './'`), binarios Tauri Linux si da tiempo. Android nativo llegó en la 0.2 (7.3).
 
-### 7.3 Qué va en Tauri (real desde la Oleada 4)
+### 7.3 Qué va en Tauri (escritorio y Android)
 
-Solo lo que el navegador del sistema no da: SQLite nativo y el diálogo «Guardar como».
+Solo lo que el navegador del sistema no da: SQLite nativo, el diálogo «Guardar como» y lo propio de cada plataforma. Qué está probado y cómo se compila: [PLATAFORMAS.md](PLATAFORMAS.md).
 
 ```
 src-tauri/
-├── Cargo.toml        # tauri = "~2.12", tauri-build = "~2.7", tauri-plugin-dialog = "~2.8",
-│                     # rusqlite = { version = "0.43", features = ["bundled"] }, serde, serde_json
-│                     # rangos con "~": que cargo no suba a 3.0.0-alpha. Sin plugin-fs: Rust escribe el archivo.
-│                     # release: opt-level "s", lto, codegen-units 1, panic abort, strip
-├── tauri.conf.json   # app.cuadra.desktop, ventana 1200×800 (mín. 360×640), frontendDist ../dist, csp null
-│                     # (la CSP va como <meta> en el HTML de producción, ver 3.9)
-├── capabilities/default.json   # solo core:default; los comandos db_* y save_file son de la app
+├── Cargo.toml               # rangos con "~": que cargo no suba a 3.0.0-alpha. rust-version = la mayor de las dependencias
+├── tauri.conf.json          # app.cuadra.desktop, versión leída de package.json, CSP en cabecera
+├── tauri.android.conf.json  # app.cuadra.android, Android 8 (API 26) o posterior
+├── build.rs                 # declara los comandos: cada uno necesita permiso
+├── capabilities/            # default (db_*, save_file), desktop (tema de la ventana), android (Atrás y salir)
+├── icons/android-src/       # capas del icono adaptable; `pnpm tauri icon` genera los mipmap
+├── gen/android/             # proyecto de Gradle, versionado (manifest, MainActivity.kt, firma)
 └── src/
-    ├── main.rs       # llama a cuadra_lib::run()
-    ├── lib.rs        # Builder + plugin de diálogo + manage(DbState) + comandos
-    └── db.rs         # conexión rusqlite en Mutex, en app_data_dir()/cuadra.sqlite3 (10 pruebas cargo)
+    ├── main.rs              # llama a cuadra_lib::run()
+    ├── lib.rs               # plugins, comandos, guardado y cierre del libro al salir
+    └── db.rs                # conexión rusqlite única detrás de un Mutex, en app_data_dir()/cuadra.sqlite3
 ```
 
 Comandos (reciben el MISMO SQL que el núcleo envía al worker):
 
 | Comando | Firma | Nota |
 |---|---|---|
-| `db_open` | `() -> DbInfo { sqlite_version, path }` | abre, `foreign_keys=ON`, `journal_mode=WAL` |
+| `db_open` | `() -> DbInfo { sqlite_version, path }` | abre o reutiliza la conexión; si el webview se recargó a mitad de una transacción, la deshace |
 | `db_all` | `(sql, params?) -> Vec<JsonRow>` | parámetros JSON (posicionales o con nombre) → `rusqlite::types::Value`; BLOB en ida y vuelta |
 | `db_run` | `(sql, params?) -> { changes }` | |
 | `db_run_many` | `(sql, rows) -> { changes }` | sentencia preparada reutilizada, atómica |
+| `db_run_series` | `(steps) -> { changes[] }` | sentencias distintas en orden, atómicas, en una sola ida (`runSeries` del puerto) |
 | `db_exec` | `(sql)` | migraciones, `BEGIN IMMEDIATE`, `COMMIT`, `ROLLBACK` |
 | `db_export` | `() -> bytes` | `VACUUM INTO` a un temporal y lectura (respuesta binaria cruda) |
-| `db_close` | `()` | checkpoint del WAL |
-| `save_file` | `(suggestedName, data: bytes) -> ruta \| null` | diálogo nativo «Guardar como» y escritura; null si se cancela |
+| `db_close` | `()` | checkpoint del WAL y cierre |
+| `save_file` | cuerpo: bytes; cabecera `x-name` → `destino \| null` | «Guardar como» nativo; null si se cancela |
 
-Los errores de SQLite llegan con su código (`SqlError`) y los `RAISE` de los triggers con el código de dominio como mensaje (`DomainError`). `runSeries` no está en Rust: el núcleo cae a sentencia a sentencia (3.1).
+**La conexión.** WAL con `synchronous=FULL`, `foreign_keys=ON`, modo defensivo, `trusted_schema=OFF` y cero bases adjuntas: el SQL del webview no puede abrir ni escribir otros archivos (`db_export` abre ese límite solo mientras dura su `VACUUM INTO`). Un entero que JavaScript redondearía es un error, no una cifra cambiada. En Unix la carpeta es 0700 y el libro 0600. Al salir se pasa el WAL y queda un solo archivo; si el proceso muere antes, el WAL se aplica al reabrir.
 
-**Lado TypeScript.** `src/data/tauri/tauriDriver.ts` exporta `openTauriDriver()` y `saveFileDialog()`, con 11 pruebas con un `invoke` simulado. Usa `createSerialDriver`, el mismo mutex y las mismas transacciones explícitas que el worker. `openDatabase()` lo elige con `'__TAURI_INTERNALS__' in window`; si no, worker OPFS; si OPFS falla, `:memory:` + IndexedDB. Con Tauri detectado nunca cae a WASM. Las descargas de la app (respaldo, CSV, XLSX, plantillas, clave de recuperación) pasan todas por `app/data/download.ts`: en el navegador es un enlace `download`, y en Tauri el arranque registra `save_file` con `setNativeSaver`, así que salen por el diálogo nativo. La lógica de negocio no entra en Rust.
+**Guardar y abrir.** En escritorio se escribe en un temporal y se renombra, así un disco lleno no estropea el respaldo anterior. En Android el selector del sistema entrega un `content://` y Rust escribe a través de `tauri-plugin-fs` (sin permisos de archivos para el webview). Abrir usa el `<input type="file">` de siempre: los dos webviews muestran el selector nativo.
 
-**Compilar.** Hay que usar `pnpm tauri build --no-bundle` (o `pnpm tauri build` para los paquetes). Ese comando compila `dist/` y el binario con la función `custom-protocol`. Un `cargo build --release` a secas no lleva esa función y carga `devUrl` (localhost:5173) en lugar de la app incrustada. Esa es la causa más probable de que la primera prueba de humo, la de la Oleada 3G, no abriera la base. El binario de Linux pesa unos 8 MB y la compilación incremental tarda alrededor de 1 min.
+**Seguridad del webview.** La CSP va en `tauri.conf.json` (cabecera) además del `<meta>` de la compilación web; no permite red, workers, marcos ni código en línea. Las capacidades no incluyen `core:default`. El APK de publicación no pide permiso de INTERNET. En la app nativa no se registra el service worker: los archivos ya van en el ejecutable y una caché vieja taparía los nuevos.
 
-**Verificado (Linux, Wayland).** El binario arranca, carga la app incrustada, `db_open` crea `~/.local/share/app.cuadra.desktop/cuadra.sqlite3` en WAL y las migraciones crean las 12 tablas. Falta recorrer la interfaz dentro de Tauri (no hay WebDriver de WebKitGTK instalado), probar `save_file` con un clic real, y probar Windows y macOS.
+Los errores de SQLite llegan con su código (`SqlError`) y los `RAISE` de los triggers con el código de dominio como mensaje (`DomainError`).
+
+**Lado TypeScript.** `src/data/tauri/tauriDriver.ts` exporta `openTauriDriver()` y `saveFileDialog()`. Usa `createSerialDriver`, el mismo mutex y las mismas transacciones explícitas que el worker. `openDatabase()` lo elige con `'__TAURI_INTERNALS__' in window`; con Tauri detectado nunca cae a WASM. Las descargas pasan todas por `app/data/download.ts`: en el navegador es un enlace `download`, y en Tauri el arranque registra `save_file` con `setNativeSaver`. `src/data/tauri/nativeShell.ts` cubre lo demás (Atrás, barras del sistema, texto compartido, impresión) y `src/app/native.ts` decide qué hacer con ello: Atrás cierra lo que esté encima, luego retrocede y al final sale; el texto compartido espera en `sessionStorage` y abre `#/compartir`, la misma entrada que el `share_target` de la web.
+
+**Compilar.** Siempre con `pnpm tauri build` o `pnpm tauri android build`. Un `cargo build --release` a secas no lleva la función `custom-protocol` y carga `devUrl` en lugar de la app incrustada.
 
 ---
 

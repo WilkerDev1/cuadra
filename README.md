@@ -50,17 +50,18 @@ pnpm e2e         # Playwright (móvil 390x844 y escritorio 1440x900)
 
 `pnpm e2e` compila la app y la sirve con `vite preview` en el puerto 4173. Usa el Chromium que tenga instalado Playwright.
 
-Escritorio con Tauri 2:
+Escritorio (Linux, Windows, macOS) y Android, con Tauri 2:
 
 ```bash
-pnpm tauri build --no-bundle
+pnpm tauri build --no-bundle                      # el ejecutable de escritorio
+pnpm tauri android build --apk --target aarch64   # el APK
 ```
 
-Genera el binario sin paquetes (en Linux, `src-tauri/target/release/cuadra`). Hace falta la cadena de Rust. El crate declara `rust-version = "1.77"`, pero las versiones fijadas en `Cargo.lock` piden más: `tauri` 2.12.7 declara 1.90 y `rusqlite` 0.43.0, 1.89. En la práctica hace falta Rust 1.90 o posterior. También hacen falta las dependencias de sistema de Tauri en Linux: WebKitGTK 4.1, `build-essential`, `curl`, `wget`, `file`, `libxdo-dev`, `libssl-dev`, `libayatana-appindicator3-dev` y `librsvg2-dev`. Esa lista no está en el repositorio: sale de la guía oficial de Tauri para Debian/Ubuntu, y en otras distribuciones los nombres cambian. Usa este comando y no un `cargo build --release` a secas: sin la función `custom-protocol` el binario intenta cargar `localhost:5173` en lugar de la app incrustada.
+Hacen falta Rust 1.90 o posterior y las herramientas de cada sistema. Los requisitos, qué está probado y qué no, y cómo se publica una versión: [docs/PLATAFORMAS.md](docs/PLATAFORMAS.md). No uses `cargo build` a secas: el ejecutable buscaría la web en `localhost:5173`.
 
 ## Stack y arquitectura
 
-TypeScript, React 19 y Vite, con SQLite compilado a WASM como base local. La lógica de dominio es TypeScript puro y habla con la base a través de un único puerto asíncrono (`SqlDriver`), de modo que el mismo SQL corre en el navegador, en Node (pruebas) y en Tauri. Tauri 2 es solo una cáscara fina de escritorio. Los montos son enteros en unidad menor, nunca flotantes. Detalle completo en [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+TypeScript, React 19 y Vite, con SQLite compilado a WASM como base local. La lógica de dominio es TypeScript puro y habla con la base a través de un único puerto asíncrono (`SqlDriver`), de modo que el mismo SQL corre en el navegador, en Node (pruebas) y en Tauri. Tauri 2 es solo una cáscara fina para escritorio y Android. Los montos son enteros en unidad menor, nunca flotantes. Detalle completo en [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 Capas:
 
@@ -69,7 +70,7 @@ Capas:
 - `src/ui/` e `src/i18n/`: sistema de diseño y cadenas en español.
 - `src/core/`: dominio sin DOM ni React: dinero, cuentas, movimientos, campos, consultas, historial, plantillas, respaldo, importación, cifrado y datos de ejemplo.
 - `src/data/`: migraciones SQL y adaptadores del puerto: worker WASM con OPFS (con candado entre pestañas), respaldo en memoria más IndexedDB si no hay OPFS, `node:sqlite` para pruebas y Tauri con `rusqlite`.
-- `src-tauri/`: cáscara de escritorio en Rust: comandos `db_*` y diálogo «Guardar como».
+- `src-tauri/`: cáscara nativa en Rust: comandos `db_*`, diálogo «Guardar como» y el proyecto de Android (`gen/android`).
 
 ## Decisiones de producto
 
