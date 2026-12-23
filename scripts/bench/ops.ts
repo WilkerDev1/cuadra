@@ -42,8 +42,8 @@ const median = (xs: number[]): number => [...xs].sort((a, b) => a - b)[Math.floo
 export interface OpsOptions {
   /** Filas de la importación. */
   importRows: number;
-  /** Respaldo y restauración (lo más largo). */
-  backup: boolean;
+  /** Solo respaldo y restauración (lo más largo): va aparte, con un libro menor. */
+  backupOnly?: boolean;
   onProgress?: (name: string) => void;
 }
 
@@ -68,6 +68,15 @@ export async function runOps(cuadra: Cuadra, trips: () => number, book: BenchBoo
     return last;
   };
 
+  if (opts.backupOnly === true) {
+    const before = await q.totals(ws, { status: 'all' });
+    const copy = await measure('Respaldo completo', 1, () => cuadra.backup.export({ scope: 'all' }), false);
+    await measure('Restaurar el respaldo', 1, () => cuadra.backup.restoreAll(copy.text, { confirm: true }), false);
+    const after = await q.totals(ws, { status: 'all' });
+    if (JSON.stringify(before) !== JSON.stringify(after)) throw new Error('los totales cambiaron al restaurar');
+    return out;
+  }
+
   // Lecturas, como las piden las pantallas.
   const all = await measure('Movimientos: primera página, sin filtro', 5, () => q.listTransactions(ws, { filter: {} }));
   await measure('Movimientos: página siguiente', 5, () => q.listTransactions(ws, { filter: {}, cursor: all.nextCursor! }));
@@ -88,7 +97,10 @@ export async function runOps(cuadra: Cuadra, trips: () => number, book: BenchBoo
     q.summarize(ws, { filter: { period: { preset: 'last_12_months' } }, groupBy: { by: 'field', fieldId: book.category } }),
   );
   await measure('Resumen de todo por mes', 5, () => q.summarize(ws, { filter: {}, groupBy: { by: 'period', unit: 'month' } }));
-  await measure('Informe detallado del último mes', 3, () => cuadra.reports.build(ws, cuadra.reports.preset('detailed', { preset: 'last_month' })));
+  const report = cuadra.reports.preset('detailed', { preset: 'last_month' });
+  await measure('Informe detallado del último mes', 3, () => cuadra.reports.build(ws, report));
+  await measure('Informe detallado del último mes, una cuenta', 1, () =>
+    cuadra.reports.build(ws, { ...report, filter: { ...report.filter, accountIds: [accounts[0]!] } }), false);
 
   // Escrituras.
   await measure('Anotar un movimiento', 5, (i) =>
@@ -113,13 +125,5 @@ export async function runOps(cuadra: Cuadra, trips: () => number, book: BenchBoo
   const include = preview.rows.filter((r) => r.draft !== null).map((r) => r.index);
   const done = await measure(`${label}: guardar`, 1, () => cuadra.importCsv.commit(ws, accounts[2]!, preview, { include, fileName: 'medicion.csv', mapping: mapping as never }), false);
   if (done.value.imported !== opts.importRows) throw new Error(`se importaron ${done.value.imported} filas de ${opts.importRows}`);
-
-  if (opts.backup) {
-    const before = await q.totals(ws, { status: 'all' });
-    const copy = await measure('Respaldo completo', 1, () => cuadra.backup.export({ scope: 'all' }), false);
-    await measure('Restaurar el respaldo', 1, () => cuadra.backup.restoreAll(copy.text, { confirm: true }), false);
-    const after = await q.totals(ws, { status: 'all' });
-    if (JSON.stringify(before) !== JSON.stringify(after)) throw new Error('los totales cambiaron al restaurar');
-  }
   return out;
 }

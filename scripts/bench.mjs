@@ -8,7 +8,7 @@
 //   pnpm bench --solo arranque        una parte (repetible)
 //   pnpm bench --json salida.json     además, guarda las cifras
 //   pnpm bench --contra base.json     compara con una medición guardada
-//   --filas 100000   --sin-respaldo   --sin-compilar (usa dist/ tal cual)
+//   --filas 100000   --filas-respaldo 20000   --sin-respaldo   --sin-compilar (usa dist/ tal cual)
 import { chromium } from '@playwright/test';
 import { createReadStream, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -26,11 +26,13 @@ const only = args.flatMap((a, i) => (a === '--solo' ? [args[i + 1]] : []));
 const wants = (part) => only.length === 0 || only.includes(part);
 
 const COUNT = Number(one('filas', '100000'));
+/** El respaldo y la restauración se miden con un libro menor: son lo más lento y no cabrían en un minuto. */
+const BACKUP_COUNT = has('sin-respaldo') ? 0 : Number(one('filas-respaldo', '20000'));
 const IMPORT_ROWS = 5_000;
 const CPU_RATE = 4;
 /** Red móvil lenta: 1,6 Mbit/s de bajada y 150 ms de ida y vuelta. */
 const NET = { bytesPerSecond: (1.6 * 1024 * 1024) / 8, rttMs: 150 };
-const REPS = { cold: 3, warm: 5 };
+const REPS = { cold: 3, warm: 3 };
 
 const root = resolve(import.meta.dirname, '..');
 const work = join(root, 'node_modules', '.cache', 'cuadra-bench', String(process.pid));
@@ -69,7 +71,7 @@ const COMPRESSED = new Set(['.html', '.js', '.css', '.wasm', '.svg', '.webmanife
  * limita aquí y no con las herramientas del navegador, para que alcance también al worker y al service worker.
  */
 function startServer(dist) {
-  const state = { limited: false, bytes: 0, requests: 0, free: 0 };
+  const state = { limited: false, bytes: 0, requests: 0, free: 0, log: [] };
   const cache = new Map();
   const body = (file) => {
     if (!cache.has(file)) {
@@ -96,6 +98,7 @@ function startServer(dist) {
     }
     const { data, gzip } = body(file);
     state.requests += 1;
+    state.log.push(`${Math.round(performance.now() - t0)} ms  ${Math.round(data.length / 1024)} KB  ${path}`);
     if (state.limited) await sleep(NET.rttMs);
     res.writeHead(200, { 'content-type': type, 'content-length': data.length, 'cache-control': 'max-age=600', ...(gzip ? { 'content-encoding': 'gzip' } : {}) });
     const CHUNK = 8 * 1024;
@@ -186,6 +189,7 @@ async function measureStartup(context, server, ws) {
     await blank.close();
     const { page, result } = await openApp(context, server, ws);
     cold.push(result);
+    if (has('ver') && i === 0) console.log(server.state.log.slice(-result.requests).join('\n'));
     await page.close();
   }
   // En caliente: con el service worker ya instalado (la descarga de la instalación no se limita).
@@ -249,7 +253,12 @@ try {
   const { bytes, book } = await node.createBook(COUNT);
   writeFileSync(file, bytes);
   say(`libro de ${COUNT} movimientos (${Math.round(bytes.length / 1048576)} MB)`);
-  const opts = { importRows: IMPORT_ROWS, backup: !has('sin-respaldo') };
+  const small = BACKUP_COUNT > 0 && (wants('navegador') || wants('nucleo')) ? await node.createBook(BACKUP_COUNT) : null;
+  const smallFile = join(work, 'respaldo.sqlite3');
+  if (small !== null) writeFileSync(smallFile, small.bytes);
+  const opts = { importRows: IMPORT_ROWS };
+  const parts = [[book, opts, ''], ...(small === null ? [] : [[small.book, { ...opts, backupOnly: true }, ` (${BACKUP_COUNT} movimientos)`]])];
+  const merge = (tables) => Object.assign({}, ...tables.map(([suffix, t]) => Object.fromEntries(Object.entries(t).map(([k, v]) => [k + suffix, v]))));
 
   if (browser) {
     const dist = join(root, 'dist');
@@ -271,17 +280,27 @@ try {
       say('arranque medido');
     }
     if (wants('navegador')) {
-      await openBench();
-      const { kind, ops } = await page.evaluate(([b, o]) => globalThis.bench.run(b, o), [book, opts]);
-      if (kind !== 'wasm-opfs') throw new Error(`se esperaba OPFS y se usó ${kind}`);
-      result.navegador = table(ops);
+      const done = [];
+      for (const [b, o, suffix] of parts) {
+        await openBench();
+        if (o.backupOnly === true) {
+          await page.evaluate(() => globalThis.bench.seed('/__bench/respaldo.sqlite3'));
+          await openBench();
+        }
+        const { kind, ops } = await page.evaluate(([x, y]) => globalThis.bench.run(x, y), [b, o]);
+        if (kind !== 'wasm-opfs') throw new Error(`se esperaba OPFS y se usó ${kind}`);
+        done.push([suffix, table(ops)]);
+      }
+      result.navegador = merge(done);
       say('navegador medido');
     }
     await context.close();
     context = null;
   }
   if (wants('nucleo')) {
-    result.nucleo = table(await node.runNode(file, book, opts));
+    const done = [];
+    for (const [b, o, suffix] of parts) done.push([suffix, table(await node.runNode(o.backupOnly === true ? smallFile : file, b, o))]);
+    result.nucleo = merge(done);
     say('núcleo medido');
   }
 
