@@ -1,7 +1,7 @@
 // Qué toca presentar y hasta cuándo, según el perfil. Puro: recibe el mes y devuelve las fechas.
 //
 // Fuentes: calendario del contribuyente 2026 y tabla de fechas de la DGII, calendario 2027 de la TSS, Código Tributario
-// (arts. 314 y 328), Ley 30-26 (art. 23), Decreto 265-19 y guía del RST. El calendario de la DGII llega hasta enero de
+// (arts. 314, 353 y 405), Ley 30-26 (art. 23), Decreto 265-19 y guías de la DGII. El calendario de la DGII llega hasta enero de
 // 2027: lo que viene después es la misma regla con los feriados publicados, y sale con `basis: 'calculated'`.
 import { addDays, monthRange } from '../../dates';
 import { holidaysOf, lastBusinessDay, nthBusinessDay, onOrNextBusinessDay, shiftMonth } from './holidays';
@@ -195,7 +195,7 @@ function annual(p: FiscalProfile, month: string): Draft[] {
 
   out.push(...advances(p, month));
   if (!isBusiness(p)) {
-    if (month.endsWith('-03')) out.push({ key: 'ir1', ...last, nominalDate: `${month}-31`, source: 'Código Tributario, art. 328, y calendario de la DGII' });
+    if (month.endsWith('-03')) out.push({ key: 'ir1', ...last, nominalDate: `${month}-31`, source: 'Guía 9 y calendario del contribuyente, DGII: 31 de marzo' });
     return out;
   }
   for (const closed of [y - 1, y]) {
@@ -203,7 +203,7 @@ function annual(p: FiscalProfile, month: string): Draft[] {
     const year = { period: String(closed), covers: closingDate.slice(0, 7) };
     const first = isSole(p) ? `${closed + 1}-04-30` : addDays(closingDate, 120);
     if (first.startsWith(month)) {
-      const source = isSole(p) ? 'Calendario del contribuyente, DGII: negocios de único dueño' : 'Código Tributario, art. 328: 120 días después del cierre';
+      const source = isSole(p) ? 'Calendario del contribuyente, DGII: negocios de único dueño' : 'Instructivo del IR-2, DGII: 120 días después del cierre';
       out.push({ key: 'ir2', ...year, nominalDate: first, source, ...(isSole(p) ? { note: 'sole_proprietor_form' as const } : {}) });
       out.push({ key: 'assets', ...year, period: month, nominalDate: first, source: 'Código Tributario, art. 405: con la declaración del ISR', installment: { number: 1, of: 2, shareBp: 5000 } });
     }
