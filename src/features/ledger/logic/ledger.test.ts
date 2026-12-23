@@ -4,7 +4,7 @@ import { batchBalance, batchRowSummary } from './batch';
 import { belongsTo } from './workspace';
 import { activeDayIndex, collapseTransfers, groupByDay, padSeq } from './days';
 import { exportFileName, moneyFormat, sheetToCsv, sheetToXlsxData } from './exportFile';
-import { filterChips, setFieldCondition, toggle } from './filterChips';
+import { filterChips, isDateLimited, setFieldCondition, toggle } from './filterChips';
 import { actionKey, changeLines } from './history';
 import {
   decodeBase64Url,
@@ -322,5 +322,16 @@ describe('belongsTo', () => {
   it('solo lo del espacio de la ruta', () => {
     expect(belongsTo({ workspaceId: 'w1' }, 'w1')).toBe(true);
     expect(belongsTo({ workspaceId: 'w2' }, 'w1')).toBe(false);
+  });
+});
+
+describe('isDateLimited', () => {
+  it('solo un periodo que deja fechas fuera puede esconder movimientos', () => {
+    expect(isDateLimited({})).toBe(false);
+    expect(isDateLimited({ period: { preset: 'all' } })).toBe(false);
+    expect(isDateLimited({ period: {} })).toBe(false);
+    expect(isDateLimited({ period: { preset: 'this_month' } })).toBe(true);
+    expect(isDateLimited({ period: { from: '2026-12-01' } })).toBe(true);
+    expect(isDateLimited({ period: { to: '2026-12-31' } })).toBe(true);
   });
 });

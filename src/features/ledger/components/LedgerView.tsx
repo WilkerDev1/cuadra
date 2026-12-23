@@ -4,13 +4,14 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { Link, useNavigate } from 'react-router';
 import { defaultRangeExtractor, useWindowVirtualizer, type Range } from '@tanstack/react-virtual';
 import { systemClock, type Field, type TransactionRow, type TxFilter } from '../../../core';
-import { useInfiniteTransactions, useWorkspaceId } from '../../../app/data/hooks';
+import { useInfiniteTransactions, useTotals, useWorkspaceId } from '../../../app/data/hooks';
 import { atLeast, useBreakpoint } from '../../../app/state/breakpoint';
 import { errorMessage } from '../../../app/data/errorMessage';
 import { useT } from '../../../i18n';
 import { formatDate, getLocale } from '../../../i18n/format';
 import { AmountText, Banner, Button, EmptyState, ListRow, Skeleton, amountParts, cx } from '../../../ui';
 import { activeDayIndex, collapseTransfers, groupByDay, padSeq, type DayItem, type LedgerItem } from '../logic/days';
+import { isDateLimited } from '../logic/filterChips';
 import { useCurrency, useLookups } from '../data';
 import { dayHeader } from './format';
 import { fieldText, RowAmount, useRowActions, useRowText, VoidDialog, type RowCtx } from './rowParts';
@@ -23,12 +24,14 @@ export interface LedgerViewProps {
   /** Estado vacío cuando no hay filtros (primer uso) o con filtros (sin resultados). */
   filtered: boolean;
   onClearFilters?: () => void;
+  /** Quita solo el límite de fechas (conserva los demás filtros). Sin él no se ofrece. */
+  onAllDates?: () => void;
   /** Muestra la barra de totales del filtro. */
   totals?: boolean;
   emptyMessage?: string;
 }
 
-export function LedgerView({ filter, filtered, onClearFilters, totals = true, emptyMessage }: LedgerViewProps) {
+export function LedgerView({ filter, filtered, onClearFilters, onAllDates, totals = true, emptyMessage }: LedgerViewProps) {
   const t = useT();
   const ws = useWorkspaceId();
   const navigate = useNavigate();
@@ -59,22 +62,13 @@ export function LedgerView({ filter, filtered, onClearFilters, totals = true, em
   const open = (row: TransactionRow) => void navigate(`/e/${ws}/movimientos/${row.id}`);
   const list =
     items.length === 0 ? (
-      filtered ? (
-        <EmptyState
-          variant="no-results"
-          message={t('ledger.empty.filtered')}
-          {...(onClearFilters === undefined ? {} : { action: <Button onClick={onClearFilters}>{t('ledger.filter.clear')}</Button> })}
-        />
-      ) : (
-        <EmptyState
-          message={emptyMessage ?? t('ledger.empty.first')}
-          action={
-            <Button variant="secondary" onClick={() => void navigate(`/e/${ws}/nuevo`)}>
-              {t('ledger.empty.firstAction')}
-            </Button>
-          }
-        />
-      )
+      <EmptyLedger
+        filter={filter}
+        filtered={filtered}
+        message={emptyMessage ?? t('ledger.empty.first')}
+        {...(onClearFilters === undefined ? {} : { onClearFilters })}
+        {...(onAllDates === undefined ? {} : { onAllDates })}
+      />
     ) : wide ? (
       <LedgerTable items={items} ctx={ctx} fields={fields} onOpen={open} onEnd={more} />
     ) : (
@@ -88,6 +82,61 @@ export function LedgerView({ filter, filtered, onClearFilters, totals = true, em
       {query.isFetchingNextPage ? <p className="lg-more">{t('ledger.loadingMore')}</p> : null}
       <VoidDialog target={voiding} onClose={() => setVoiding(null)} />
     </div>
+  );
+}
+
+// ── Lista vacía ──────────────────────────────────────────────────────────────────────
+
+/**
+ * Nada que enseñar. Antes de decir «aquí van tus movimientos» se mira si los hay en otras fechas: con el mes en curso
+ * vacío (día 1, o recién importado un extracto del mes pasado) el libro parecía haber perdido los datos.
+ */
+function EmptyLedger({
+  filter,
+  filtered,
+  message,
+  onClearFilters,
+  onAllDates,
+}: {
+  filter: TxFilter;
+  filtered: boolean;
+  message: string;
+  onClearFilters?: () => void;
+  onAllDates?: () => void;
+}) {
+  const t = useT();
+  const ws = useWorkspaceId();
+  const navigate = useNavigate();
+  const everywhere = useTotals({ ...filter, period: { preset: 'all' } });
+  const elsewhere = onAllDates !== undefined && isDateLimited(filter) ? everywhere : null;
+
+  if (elsewhere !== null && elsewhere.isPending) return <Skeleton rows={3} />;
+  const others = (elsewhere?.data?.count ?? 0) + (elsewhere?.data?.voidedCount ?? 0);
+  if (others > 0 && onAllDates !== undefined)
+    return (
+      <EmptyState
+        variant="no-results"
+        message={t('ledger.empty.otherDates', { n: others })}
+        action={<Button onClick={onAllDates}>{t('ledger.empty.allDates')}</Button>}
+      />
+    );
+  if (filtered)
+    return (
+      <EmptyState
+        variant="no-results"
+        message={t('ledger.empty.filtered')}
+        {...(onClearFilters === undefined ? {} : { action: <Button onClick={onClearFilters}>{t('ledger.filter.clear')}</Button> })}
+      />
+    );
+  return (
+    <EmptyState
+      message={message}
+      action={
+        <Button variant="secondary" onClick={() => void navigate(`/e/${ws}/nuevo`)}>
+          {t('ledger.empty.firstAction')}
+        </Button>
+      }
+    />
   );
 }
 

@@ -64,6 +64,7 @@ export function Component() {
         filter={filter}
         filtered={filtered}
         onClearFilters={() => setFilter({ period: DEFAULT_PERIOD, accountIds: [accountId] })}
+        onAllDates={() => setFilter({ ...filter, period: { preset: 'all' } })}
         emptyMessage={t('ledger.account.empty')}
       />
     </div>
