@@ -236,6 +236,15 @@ export function createAccountsService(deps: CoreDeps): AccountsService {
         { path: 'archived_at', old: current.archived_at, new: archivedAt },
       ]);
       ctx.touch('accounts');
+      if (archived) {
+        // Sus fijos no se pierden, pero dejan de registrarse solos: quedan por confirmar hasta elegir otra cuenta.
+        const using = await ctx.tx.get<{ n: number }>(
+          'SELECT COUNT(*) AS n FROM schedules WHERE workspace_id = ? AND ended_at IS NULL AND (account_id = ? OR to_account_id = ?)',
+          [current.workspace_id, id, id],
+        );
+        const count = Number(using?.n ?? 0);
+        if (count > 0) ctx.warn({ code: 'account_has_schedules', accountId: id, count });
+      }
       return toAccount(next);
     });
   }

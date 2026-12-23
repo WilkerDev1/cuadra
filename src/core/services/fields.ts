@@ -43,8 +43,9 @@ export interface FieldsService {
   reorder(workspaceId: Id, ids: Id[]): Promise<void>;
   deactivate(id: Id): Promise<Mutation<Field>>;
   reactivate(id: Id): Promise<Mutation<Field>>;
-  usage(id: Id): Promise<{ total: number; active: number; voided: number }>;
-  /** Solo si usage.total === 0 (incluye anulados) → si no, 'field_in_use'. */
+  /** Movimientos que lo usan. `schedules` solo aparece si además lo usan fijos (también impiden borrarlo). */
+  usage(id: Id): Promise<{ total: number; active: number; voided: number; schedules?: number }>;
+  /** Solo si no lo usa ningún movimiento (ni anulado) ni fijo → si no, 'field_in_use'. */
   delete(id: Id): Promise<void>;
 
   addOption(fieldId: Id, input: { label: string; color?: string; appliesTo?: AppliesTo }): Promise<Mutation<FieldOption>>;
@@ -402,6 +403,7 @@ export function createFieldsService(deps: CoreDeps): FieldsService {
   async function optionUsage(tx: SqlExecutor, optionId: Id): Promise<number> {
     const r = await tx.get<{ n: number }>(
       `SELECT (SELECT COUNT(*) FROM transaction_field_values WHERE value_option_id = :id)
+            + (SELECT COUNT(*) FROM schedule_field_values WHERE value_option_id = :id)
             + (SELECT COUNT(*) FROM field_options WHERE merged_into_id = :id) AS n`,
       { id: optionId },
     );
@@ -545,7 +547,14 @@ export function createFieldsService(deps: CoreDeps): FieldsService {
            WHERE v.field_id = ?`,
           [id],
         );
-        return { total: Number(r?.total ?? 0), active: Number(r?.active ?? 0), voided: Number(r?.voided ?? 0) };
+        const s = await tx.get<{ n: number }>('SELECT COUNT(*) AS n FROM schedule_field_values WHERE field_id = ?', [id]);
+        const schedules = Number(s?.n ?? 0);
+        return {
+          total: Number(r?.total ?? 0),
+          active: Number(r?.active ?? 0),
+          voided: Number(r?.voided ?? 0),
+          ...(schedules > 0 ? { schedules } : {}),
+        };
       });
     },
 
@@ -553,7 +562,11 @@ export function createFieldsService(deps: CoreDeps): FieldsService {
       const workspaceId = await workspaceOfField(id);
       await mutate(deps, workspaceId, 'field.delete', async (ctx) => {
         const field = await loadField(ctx.tx, id);
-        const used = await ctx.tx.get<{ n: number }>('SELECT COUNT(*) AS n FROM transaction_field_values WHERE field_id = ?', [id]);
+        const used = await ctx.tx.get<{ n: number }>(
+          `SELECT (SELECT COUNT(*) FROM transaction_field_values WHERE field_id = :id)
+                + (SELECT COUNT(*) FROM schedule_field_values WHERE field_id = :id) AS n`,
+          { id },
+        );
         if ((used?.n ?? 0) > 0) throw new DomainError('field_in_use', { fieldId: id, count: used?.n });
         await ctx.tx.run('UPDATE field_options SET merged_into_id = NULL WHERE field_id = ?', [id]);
         await ctx.tx.run('DELETE FROM field_options WHERE field_id = ?', [id]);
@@ -726,8 +739,17 @@ export function createFieldsService(deps: CoreDeps): FieldsService {
           'SELECT transaction_id FROM transaction_field_values WHERE value_option_id = ? ORDER BY transaction_id',
           [sourceId],
         );
+        const schedules = await ctx.tx.all<{ schedule_id: string }>(
+          'SELECT schedule_id FROM schedule_field_values WHERE value_option_id = ? ORDER BY schedule_id',
+          [sourceId],
+        );
         const now = ctx.clock.now().toISOString();
         await ctx.tx.run('UPDATE transaction_field_values SET value_option_id = ? WHERE value_option_id = ?', [targetId, sourceId]);
+        // Los fijos (también los terminados) siguen a la opción nueva: lo próximo que registren sale con ella.
+        if (schedules.length > 0) {
+          await ctx.tx.run('UPDATE schedule_field_values SET value_option_id = ? WHERE value_option_id = ?', [targetId, sourceId]);
+          ctx.touch('schedule_field_values');
+        }
         // Lo que antes se fusionó en el origen apunta ahora al destino (sin cadenas).
         await ctx.tx.run('UPDATE field_options SET merged_into_id = ?, updated_at = ? WHERE merged_into_id = ?', [
           targetId,
@@ -757,6 +779,7 @@ export function createFieldsService(deps: CoreDeps): FieldsService {
             { path: 'merged_into_id', old: source.merged_into_id, new: targetId },
             // Una línea por movimiento afectado: su historial muestra el cambio de valor.
             ...moved.map((m) => ({ entityId: m.transaction_id, path: fieldPath, old: sourceId, new: targetId })),
+            ...schedules.map((s) => ({ entityId: s.schedule_id, path: fieldPath, old: sourceId, new: targetId })),
           ],
         });
         ctx.touch('field_options');
