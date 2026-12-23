@@ -83,8 +83,7 @@ test('una factura: escribirla, emitirla, cobrar una parte y no poder anularla co
 
   // El historial lo cuenta con palabras y lleva a la factura.
   await go(page, `/e/${colmado}/historial`);
-  await expect(page.getByText('Se emitió la factura n.º 1 a «Doña Carmen»')).toBeVisible();
-  await page.getByRole('link', { name: 'Ver documento' }).first().click();
+  await page.getByRole('link', { name: /^Doña Carmen Se emitió la factura n\.º 1/ }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Factura n.º 1' })).toBeVisible();
 });
 

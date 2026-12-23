@@ -32,6 +32,8 @@ test('de Inicio a Pendientes: posponer quita la fila y baja el número; deshacer
 
   // Otro día, con el teclado.
   await list.getByRole('button', { name: /^Más acciones de Julio/ }).press('Enter');
+  // El menú pone el foco en su primera opción al abrirse: antes de eso, el Enter caería en ella.
+  await expect(page.getByRole('menuitem', { name: 'Mañana' })).toBeFocused();
   await page.getByRole('menuitem', { name: 'Elegir día' }).press('Enter');
   const days = page.getByRole('dialog', { name: '¿Qué día vuelve?' });
   await expect(days.getByRole('listitem').or(days.getByRole('button'))).not.toHaveCount(0);
