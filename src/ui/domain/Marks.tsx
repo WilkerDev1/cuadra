@@ -73,10 +73,30 @@ export function Stamp({ variant = 'cuadra', play = false, delay = 0, size = '3re
   );
 }
 
-/** «Listo»: algo terminó y no hubo dos cuentas que comparar. El texto de al lado dice qué. */
-export function DoneMark({ size = '3rem', className }: { size?: string; className?: string }) {
+export interface StampSlotProps {
+  /** `working` se está comprobando; `play` acaba de coincidir; `still` ya estaba comprobado. */
+  state: 'working' | 'play' | 'still';
+  size?: string;
+  label?: string;
+}
+
+/**
+ * El sitio del sello mientras se comprueba algo que tarda: el indicador trabaja, se queda en su cuadro y el sello lo ocupa.
+ * Quien lo usa dice con texto qué se está comprobando.
+ */
+export function StampSlot({ state, size = '3rem', label }: StampSlotProps) {
   return (
-    <span className={cx('ui-donemark', className)} style={{ inlineSize: size, blockSize: size }} aria-hidden="true">
+    <span className="ui-stampslot" style={{ '--size': size } as CSSProperties}>
+      {state === 'still' ? null : <span className={cx('ui-loading__shape', state === 'play' && 'ui-stampslot__settle')} aria-hidden="true" />}
+      {state === 'working' ? null : <Stamp play={state === 'play'} delay={330} size={size} {...(label === undefined ? {} : { label })} />}
+    </span>
+  );
+}
+
+/** «Listo»: algo terminó y no hubo dos cuentas que comparar. El texto de al lado dice qué. */
+export function DoneMark({ size = '3rem', play = false, className }: { size?: string; /** Entra: acaba de terminar delante de la persona. */ play?: boolean; className?: string }) {
+  return (
+    <span className={cx('ui-donemark', play && 'ui-donemark--play', className)} style={{ inlineSize: size, blockSize: size }} aria-hidden="true">
       <Check />
     </span>
   );

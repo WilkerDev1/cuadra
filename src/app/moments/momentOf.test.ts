@@ -1,0 +1,88 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import type { ImportCheck } from '../../core';
+import { hasKey, t } from '../../i18n';
+import { backupVerified, batchBalanced, grade, importDone, isUnattended, MOMENT_KINDS, momentOf, recordSaved, setupDone, type Moment } from './momentOf';
+
+const NONE = { celebratedToday: new Set<never>() };
+const zero = { count: 1, openingMinor: 0, inMinor: 0, outMinor: 0 };
+const check = (bookIn: number): ImportCheck => ({ file: { ...zero, inMinor: 5000 }, book: { ...zero, inMinor: bookIn }, matches: bookIn === 5000 });
+
+/** Los motivos que el núcleo emite de verdad, leídos de sus servicios. */
+function emittedReasons(): string[] {
+  const dir = resolve(import.meta.dirname, '../../core/services');
+  const out = new Set<string>();
+  for (const name of readdirSync(dir)) {
+    if (!name.endsWith('.ts') || /\.(test|testkit|fixture)\.ts$/.test(name)) continue;
+    const code = readFileSync(join(dir, name), 'utf8');
+    for (const call of code.matchAll(/\bmutate\(\s*deps,\s*[^,]+,([^;{]*?),\s*async/g)) {
+      for (const reason of (call[1] ?? '').matchAll(/'([a-zA-Z]+\.[a-zA-Z.]+)'/g)) out.add(reason[1] as string);
+    }
+  }
+  return [...out];
+}
+
+describe('el sello sale de comparar, no del nivel', () => {
+  it('un lote con diferencia, o sin total de control, no es un momento', () => {
+    expect(batchBalanced('b', 1500, 1500)).toMatchObject({ kind: 'batch_balanced', level: 'confirm', stamp: true, subjectId: 'b' });
+    expect(batchBalanced('b', 1500, 1501)).toBeNull();
+    expect(batchBalanced('b', 1500, null)).toBeNull();
+  });
+
+  it('una importación lleva sello solo si las dos sumas dan lo mismo', () => {
+    const base = { batchId: 'b', imported: 3 };
+    expect(importDone({ ...base, check: check(5000) })).toMatchObject({ stamp: true, announce: 'moments.import_matched' });
+    expect(importDone({ ...base, check: check(4999) })).toMatchObject({ stamp: false, announce: 'moments.import_done' });
+    expect(importDone({ ...base, check: null })).toMatchObject({ stamp: false, announce: 'moments.import_done' });
+  });
+
+  it('un respaldo que no se volvió a leer no lleva sello', () => {
+    expect(backupVerified({ verified: false, first: false }).stamp).toBe(false);
+    expect(backupVerified({ verified: true, first: false }).stamp).toBe(true);
+  });
+
+  it('guardar y terminar la configuración no comparan nada', () => {
+    expect(recordSaved('t')).toMatchObject({ level: 'response', stamp: false, subjectId: 't' });
+    expect(setupDone('w')).toMatchObject({ level: 'confirm', stamp: false });
+  });
+});
+
+describe('niveles', () => {
+  const party: Moment = { ...setupDone('w'), level: 'celebrate' };
+  it('la segunda celebración del mismo tipo en un día baja a confirmación', () => {
+    expect(grade(party, NONE).level).toBe('celebrate');
+    expect(grade(party, { celebratedToday: new Set(['setup_done']) }).level).toBe('confirm');
+    expect(grade(party, { celebratedToday: new Set(['import_done']) }).level).toBe('celebrate');
+  });
+  it('confirmar y responder no cambian', () => {
+    expect(grade(recordSaved('t'), { celebratedToday: new Set(['record_saved']) }).level).toBe('response');
+  });
+});
+
+describe('momentOf', () => {
+  it('un motivo no es un hecho: ninguno trae momento por sí solo', () => {
+    const reasons = emittedReasons();
+    expect(reasons).toEqual(expect.arrayContaining(['batches.capture', 'debts.settle', 'closings.close', 'backup.markVerified', 'schedules.runDue']));
+    for (const reason of reasons) expect(momentOf({ workspaceId: 'w', tables: ['transactions'], reason, action: null, facts: [] }, NONE), reason).toBeNull();
+  });
+
+  it('lo automático y lo que llega de una vez nunca celebra', () => {
+    for (const r of ['schedules.runDue', 'importCsv.commit', 'import.options', 'demo.seed', 'backup.restore', 'backup.markVerified', 'template.apply']) expect(isUnattended(r), r).toBe(true);
+    for (const r of ['schedules.post', 'batches.capture', 'transactions.createMany', 'debts.settle']) expect(isUnattended(r), r).toBe(false);
+  });
+});
+
+describe('textos', () => {
+  it('cada tipo tiene el suyo, sin exclamaciones ni rayas', () => {
+    const keys = [...MOMENT_KINDS.map((k) => `moments.${k}`), 'moments.import_matched', 'moments.backup_first'];
+    for (const key of keys) {
+      expect(hasKey(key), key).toBe(true);
+      expect(t(key, { n: 2 }), key).not.toMatch(/[¡!—⟦{]/);
+    }
+  });
+  it('la importación cuenta bien uno y varios', () => {
+    expect(t('moments.import_matched', { n: 1 })).toBe('1 movimiento anotado. El archivo y el libro suman lo mismo.');
+    expect(t('moments.import_done', { n: 120 })).toBe('120 movimientos anotados');
+  });
+});

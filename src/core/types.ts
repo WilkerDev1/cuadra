@@ -472,7 +472,11 @@ export interface Occurrence {
 /** Una línea de la agenda: algo que entra o sale en una fecha por venir (o atrasada). */
 export interface AgendaItem {
   key: string; // estable para listas
-  source: 'schedule' | 'debt' | 'invoice' | 'transaction'; // transaction: movimiento ya anotado con fecha futura
+  /**
+   * transaction: movimiento ya anotado con fecha futura. invoice: una factura por cobrar, por su vencimiento. card: el
+   * corte de una tarjeta. bonus: el doble sueldo que se espera.
+   */
+  source: 'schedule' | 'debt' | 'invoice' | 'transaction' | 'card' | 'bonus';
   date: IsoDate;
   dueDate: IsoDate;
   description: string;

@@ -1,6 +1,7 @@
 ---
 import '../styles/site.css';
 import { HANDOFF_HASH, HANDOFF_SCRIPT } from '../lib/handoff';
+import { outline } from '../lib/letters';
 import { absolute, APP, ISSUES, NAME, path, REPO } from '../lib/site';
 
 interface Props {
@@ -43,6 +44,10 @@ const foot = [
   ],
   [{ href: REPO, label: 'Código en GitHub' }, { href: ISSUES, label: 'Avisar de un fallo' }],
 ];
+// El nombre al pie, medido por la tinta: así toca los dos bordes. El punto es el cuadro de la marca.
+const word = outline('cuadra', 700, 100, -0.045);
+const dot = { side: word.em * 0.2, x: word.ink.right + word.em * 0.07 };
+const wordBox = [word.ink.left, -word.ink.top, dot.x + dot.side - word.ink.left, word.ink.top - word.ink.bottom].map(Math.round).join(' ');
 const current = (to: string) => (at === to ? 'page' : at.startsWith(to) ? 'true' : undefined);
 ---
 
@@ -70,7 +75,7 @@ const current = (to: string) => (at === to ? 'page' : at.startsWith(to) ? 'true'
     <meta property="og:image:type" content="image/png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="Que todo cuadre. Cuadra." />
+    <meta property="og:image:alt" content="Que todo cuadre. Cuadra, la libreta de tu dinero." />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="theme-color" media="(prefers-color-scheme: light)" content="#00391e" />
     <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0f1d15" />
@@ -79,8 +84,8 @@ const current = (to: string) => (at === to ? 'page' : at.startsWith(to) ? 'true'
     <link rel="apple-touch-icon" href={path('apple-touch-icon-180x180.png')} />
   </head>
   <body class:list={{ home }}>
-    <a class="skip-link" href="#contenido">Saltar al contenido</a>
     <header class="nav site-header">
+      <a class="skip-link" href="#contenido">Saltar al contenido</a>
       <div class="wrap">
         <a class="brand" href={path()} aria-current={at === '' ? 'page' : undefined}>
           <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><rect x="2" y="2" width="20" height="20" /></svg>
@@ -115,7 +120,10 @@ const current = (to: string) => (at === to ? 'page' : at.startsWith(to) ? 'true'
             </nav>
           ))}
         </div>
-        <p class="foot-word" aria-hidden="true" data-word>cuadra<svg viewBox="0 0 1 1"><rect width="1" height="1" /></svg></p>
+        <svg class="foot-word" viewBox={wordBox} aria-hidden="true" data-word>
+          {word.glyphs.map(({ x, d }) => <path transform={`matrix(1 0 0 -1 ${x} 0)`} d={d} />)}
+          <rect x={dot.x} y={-dot.side} width={dot.side} height={dot.side} />
+        </svg>
       </div>
     </footer>
   </body>

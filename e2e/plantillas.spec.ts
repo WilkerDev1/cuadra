@@ -18,7 +18,7 @@ test('guardar espacio como plantilla y crear desde ella', async ({ page, colmado
   const create = page.getByRole('region', { name: 'Crear un espacio con una plantilla' });
   const [chooser] = await Promise.all([page.waitForEvent('filechooser'), create.getByRole('button', { name: 'Elegir archivo de plantilla' }).click()]);
   await chooser.setFiles(file);
-  await expect(create.getByText(/3 cuentas · 6 campos/)).toBeVisible();
+  await expect(create.getByText(/3 cuentas · 5 campos/)).toBeVisible();
   await create.getByRole('textbox', { name: 'Nombre del espacio' }).fill('Sucursal E2E');
   await create.getByRole('button', { name: 'Crear espacio' }).click();
   await expect(page.getByText('Espacio «Sucursal E2E» creado').first()).toBeVisible();

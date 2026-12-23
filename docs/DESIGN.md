@@ -112,6 +112,7 @@ Todo sale de `src/ui`. Si existe aquí, no lo escribas en tu feature. Las propie
 | Acción con variantes (Exportar CSV, XLSX…) | `SplitButton` | |
 | Acción solo con icono | `IconButton` | Únicamente iconos conocidos; `label` obligatorio |
 | Más de dos acciones | `Menu` | |
+| Contestar una pregunta que ocupa la pantalla | `ChoiceTiles` | No dentro de un formulario |
 | Elegir 1 de 2 a 5, a la vista | `ButtonGroup` | No para navegar entre pantallas |
 | Elegir 1 de muchas | `Select`; con búsqueda, `Combobox` | |
 | Sí o no, con efecto inmediato | `Switch` | |
@@ -131,7 +132,9 @@ Todo sale de `src/ui`. Si existe aquí, no lo escribas en tu feature. Las propie
 | Bloque destacado | `Card` | `forest` una por pantalla. Nunca dentro de otra |
 | Un espacio | `SpaceMark` | |
 | La marca | `Wordmark` | |
-| Algo cuadró o se anuló | `Stamp` | |
+| Dos cuentas dieron lo mismo, o algo se anuló | `Stamp` | Nunca para «listo» ni «guardado» |
+| Se está comprobando y luego coincide | `StampSlot` | El sello ocupa el sitio del indicador |
+| Algo terminó y no había qué comparar | `DoneMark` | El texto de al lado dice qué |
 | Tipo de movimiento, cuenta | `KindBadge`, `AccountChip` | |
 | Gráficas | `Bars`, `Line`, `Ladder`, `Sparkline` | |
 
@@ -220,11 +223,15 @@ transition: translate var(--motion-spatial), opacity var(--motion-effects);
 | Entre destinos y pestañas | El marco. En navegación propia, `setNavDirection('forward' \| 'back', 'x' \| 'y')` antes de ir |
 | Cambio grande dentro de la página | `withTransition(() => setState(…))` |
 | Cifra que cambia | `<AmountText animate>` |
-| Resaltador que se traza | `HeroAmount`, o `highlight` en `AmountText` |
-| Algo cuadró | `<Stamp animate>`; un total nuevo, `<DoubleRule animate animateKey={total}>` |
+| Resaltador que se traza | `HeroAmount`, o `highlight` en `AmountText`. Se traza al llegar; si la cifra cambia, se queda quieto. `highlightKey` lo vuelve a trazar al cambiar de periodo |
+| Algo cuadró delante de la persona | `<Stamp play={useMoment(…) === 'play'}>`: se dibuja y vibra una vez; al volver ya está puesto |
+| Un total nuevo | `<DoubleRule animate animateKey={total}>` |
+| Fila recién anotada | `ui-enter`, con `useMomentIn('record_saved', ids)` |
 | Algo se anuló | `voided` en la fila: el tachado se traza |
 
-Con movimiento reducido todo se queda en un fundido de 120 ms. Lo hace `base.css`: no lo repitas, pero compruébalo.
+Con movimiento reducido nada cambia de sitio, tamaño ni forma: queda un fundido o el resultado puesto. Las transiciones se paran solas si usan los tokens espaciales. Un `@keyframes` que mueve algo lleva debajo, en la misma hoja, su versión quieta con el mismo nombre dentro de `@media (prefers-reduced-motion: reduce)`; lo comprueba `src/ui/reducedMotion.test.ts`.
+
+**En la mano.** `haptic('key' | 'hold' | 'stamp' | 'warn')` dice qué pasó y el sistema decide cómo se nota. Vibran el teclado de montos, la pulsación larga, el sello al caer y un rechazo. Nada más.
 
 ## 7. Textos
 
@@ -268,6 +275,7 @@ Español claro, de tú, para quien no sabe contabilidad.
 14. Botón deshabilitado sin decir por qué. Diálogo para avisar de un éxito.
 15. Animar alto, ancho o márgenes; rebote en opacidad o color.
 16. Iconos de adorno: si no ayuda a reconocer, fuera.
+17. El sello sin dos cuentas que coincidan: ni en «guardado», ni en una bienvenida, ni en una deuda en cero.
 
 ## 10. Antes de dar por buena una pantalla
 

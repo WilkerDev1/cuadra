@@ -7,6 +7,7 @@ import type { Currency } from '../types';
 import { MAX_STATEMENT_BYTES } from './limits';
 import { readStatement, type StatementSource } from './read';
 import type { ParsedStatement, StatementLayout } from './types';
+import { cpuNow } from '../../test/cpu';
 
 const DOP: Currency = { code: 'DOP', minorDigits: 2 };
 const TODAY = '2026-06-30';
@@ -316,13 +317,13 @@ describe('archivos equivocados, hostiles o enormes', () => {
     ['etiquetas a medias', `<OFX>${'<a '.repeat(200_000)}`],
     ['cierres sin apertura', `<OFX>${'</a>'.repeat(300_000)}`],
   ])('no se cuelga con %s', (_, content) => {
-    const start = performance.now();
+    const start = cpuNow();
     try {
       read(text(content));
     } catch (e) {
       if (!isDomainError(e)) throw e;
     }
-    expect(performance.now() - start).toBeLessThan(4_000);
+    expect(cpuNow() - start).toBeLessThan(4_000);
   });
   it('una celda enorme se recorta y los caracteres de control desaparecen', () => {
     const s = one(text(`Fecha,Descripción,Monto\n01/06/2026,"A\u0000\u202EB ${'z'.repeat(1_000_000)}",-1.00\n02/06/2026,ok,-2.00\n`));

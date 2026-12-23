@@ -149,3 +149,15 @@ export function usePresets(wsId?: string): { current: PresetId | null; effect(id
 export function useLockScreenDef(): LockScreenDef | null {
   return memo('lock', () => selectLockScreen(features));
 }
+
+/**
+ * Las tarjetas de Inicio de un espacio que nace de las preguntas: las que pide su plan, en su orden, y detrás las de
+ * siempre. Vacío si coincide con lo que saldría sin decir nada.
+ */
+export function homeCardsForPlan(wanted: readonly string[], modules: readonly string[]): string[] {
+  const known = knownCards().filter((c) => c.module === null || modules.includes(c.module));
+  const usual = known.filter((c) => c.defaultVisible).map((c) => c.id);
+  const asked = wanted.filter((id) => known.some((c) => c.id === id));
+  const all = [...new Set([...asked, ...usual])];
+  return all.join() === usual.join() ? [] : all;
+}

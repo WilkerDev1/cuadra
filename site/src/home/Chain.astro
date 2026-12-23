@@ -1,0 +1,39 @@
+---
+import './chain.css';
+import { money } from '../hero/motion';
+import { codeFrom, ENTRIES, links, stampPath } from './chain';
+
+const hashes = links(ENTRIES);
+const code = codeFrom(hashes.at(-1) ?? '');
+---
+
+<section class="screen chain" data-chain aria-labelledby="sellos">
+  <div class="wrap">
+    <h2 id="sellos">Si alguien cambia un monto, se nota.</h2>
+    <p>Cada movimiento queda sellado con el siguiente. Cambia una cifra y mira su sello.</p>
+    <ol class="links" data-theme="light" data-ui="historial">
+      {ENTRIES.map(({ id, text, day, direction, cents }, i) => (
+        <li class="link" data-link={id}>
+          <div class="link-in">
+            <label for={`monto-${id}`}>{text}</label>
+            <span class="link-day">{day}</span>
+            <span class:list={['link-sum', direction]}><span aria-hidden="true">{direction === 'in' ? '+' : '−'}</span><input id={`monto-${id}`} type="text" inputmode="decimal" autocomplete="off" maxlength="12" value={money(cents)} readonly /></span>
+          </div>
+          <span class="seam" aria-hidden="true">
+            {['own', 'kept'].map((side) => <svg class={`half half--${side}`} viewBox="-1.25 -1.25 10.5 10.5"><rect x="-0.75" y="-0.75" width="9.5" height="9.5" /><path d={stampPath(hashes[i] ?? '')} /></svg>)}
+          </span>
+        </li>
+      ))}
+      <li class="link link--end">
+        <div class="link-in">
+          <span>Código del cierre</span>
+          <p class="code" data-code><span>{code.map((part) => <b>{part}</b>)}</span></p>
+        </div>
+      </li>
+    </ol>
+    <div class="ruling">
+      <p data-ruling role="status">Los cuatro sellos cuadran.</p>
+      <button type="button" class="button button--quiet" data-undo hidden>Devolver los montos</button>
+    </div>
+  </div>
+</section>

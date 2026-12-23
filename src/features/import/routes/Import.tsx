@@ -4,6 +4,7 @@ import { Link } from 'react-router';
 import { useCuadra } from '../../../app/data/CuadraProvider';
 import { errorMessage } from '../../../app/data/errorMessage';
 import { useAccounts, useFields, useWorkspace, useWorkspaceId } from '../../../app/data/hooks';
+import { importDone, playMoment } from '../../../app/moments';
 import { useUiStore } from '../../../app/state/uiStore';
 import { Money, type ColumnMapping, type ImportPreviewResult, type ImportResult } from '../../../core';
 import { useT } from '../../../i18n';
@@ -109,7 +110,7 @@ export function Component() {
     try {
       const out = await cuadra.importCsv.commit(wsId, accountId, preview, { include: [...include].sort((a, b) => a - b), fileName: loaded.fileName, mapping: usedMapping });
       setDone({ ...out.value, fileName: loaded.fileName });
-      toast({ message: 'import.done.toast' });
+      playMoment(importDone(out.value));
     } catch (error) {
       fail(error);
     } finally {

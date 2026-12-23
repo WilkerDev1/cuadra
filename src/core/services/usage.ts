@@ -13,6 +13,9 @@ const COUNTS = {
   budget: `SELECT COUNT(*) FROM budget_lines b WHERE b.workspace_id = ? AND b.amount_minor > 0
     AND NOT EXISTS (SELECT 1 FROM budget_lines n WHERE n.workspace_id = b.workspace_id AND n.option_id = b.option_id AND n.direction = b.direction AND n.from_month > b.from_month)`,
   goals: 'SELECT COUNT(*) FROM goals WHERE workspace_id = ? AND closed_at IS NULL',
+  subscriptions: `SELECT COUNT(*) FROM subscriptions u JOIN schedules s ON s.id = u.schedule_id
+    WHERE s.workspace_id = ? AND u.unmarked_at IS NULL AND u.cancelled_on IS NULL AND s.ended_at IS NULL`,
+  san: 'SELECT COUNT(*) FROM sans WHERE workspace_id = ? AND closed_at IS NULL',
 } as const;
 
 export type StoredModule = keyof typeof COUNTS;

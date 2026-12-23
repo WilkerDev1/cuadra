@@ -5,6 +5,7 @@ import { createRng } from '../demo/prng';
 import { createTestCuadra } from '../../test/harness';
 import { seedAccount, seedWorkspace } from './movements.testkit';
 import type { TxDraft } from './transactions';
+import { cpuNow } from '../../test/cpu';
 
 it('abrir, leer y marcar con 2 000 líneas y 5 000 movimientos', async () => {
   const h = await createTestCuadra({ today: '2026-06-30' });
@@ -25,9 +26,9 @@ it('abrir, leer y marcar con 2 000 líneas y 5 000 movimientos', async () => {
     });
     const text = ['Fecha,Descripción,Débito,Crédito', ...lines].join('\n');
     const time = async <T>(fn: () => Promise<T>): Promise<[T, number]> => {
-      const t0 = performance.now();
+      const t0 = cpuNow();
       const value = await fn();
-      return [value, performance.now() - t0];
+      return [value, cpuNow() - t0];
     };
     const [opened, start] = await time(() => h.cuadra.reconciliation.start({ accountId: bank, source: { kind: 'text', text }, closingMinor: 1 }));
     const { id } = opened.value.statement;

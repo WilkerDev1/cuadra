@@ -340,7 +340,7 @@ export function assertOption(ws: WorkspaceContext, role: 'contact' | 'category',
 }
 
 /** El movimiento de una deuda lleva su contacto, para que informes y filtros por persona lo encuentren. */
-function withContact(ws: WorkspaceContext, contactId: Id | null, values: FieldValues | undefined): FieldValues | undefined {
+export function withContact(ws: WorkspaceContext, contactId: Id | null, values: FieldValues | undefined): FieldValues | undefined {
   const option = contactId === null ? undefined : ws.options.get(contactId);
   const field = option && ws.fields.get(option.field_id);
   if (!field || field.deactivated_at !== null || option.deactivated_at !== null || values?.[field.id] !== undefined) return values;
@@ -468,13 +468,13 @@ export async function addEntry(ctx: UowCtx, ws: WorkspaceContext, debt: DebtSumm
   };
 }
 
-/** Abre una deuda y devuelve sus líneas de historial. La acción la escribe quien llama. */
+/** Valida y escribe una deuda sin líneas, dentro de la transacción de quien llama. Sin historial: devuelve sus líneas. */
 export async function insertDebt(
   ctx: UowCtx,
   ws: WorkspaceContext,
-  input: { side: DebtSide; name?: string | undefined; contactId: Id | null; notes?: string; dueDate?: IsoDate | null },
+  input: { side: DebtSide; contactId?: Id | null; name?: string | undefined; notes?: string; dueDate?: IsoDate | null },
 ): Promise<{ debt: DebtSummary; changes: AuditRecordInput['changes'] }> {
-  const { side, contactId, notes = '', dueDate = null } = input;
+  const { side, contactId = null, notes = '', dueDate = null } = input;
   assertOption(ws, 'contact', contactId);
   const name = cleanDebtName(input.name ?? (contactId === null ? undefined : ws.options.get(contactId)?.label));
   const now = ctx.clock.now().toISOString();
@@ -482,16 +482,7 @@ export async function insertDebt(
   await ctx.tx.run(
     insertSql('debts'),
     recordValues('debts', {
-      id,
-      workspace_id: ws.workspace.id,
-      side,
-      name,
-      notes,
-      due_date: dueDate,
-      settled_at: null,
-      settled_as: null,
-      created_at: now,
-      updated_at: now,
+      id, workspace_id: ws.workspace.id, side, name, notes, due_date: dueDate, settled_at: null, settled_as: null, created_at: now, updated_at: now,
       contact_option_id: contactId,
     }),
   );

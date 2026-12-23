@@ -60,9 +60,13 @@ function plain(text: string): string {
 const BY_KEY = new Map(ENTRIES.map((e) => [e.service.key, e.service]));
 export const serviceByKey = (key: string): Service | null => BY_KEY.get(key) ?? null;
 
+/** Criba de un vistazo: casi ninguna descripción nombra un servicio, y esto se mira en cada una del libro. */
+const ANY = new RegExp(` (?:${[...new Set(ENTRIES.map((e) => e.words))].join('|')}) `);
+
 /** Qué servicio nombra una descripción, o null. */
 export function matchService(description: string): Service | null {
   const text = ` ${plain(description)} `;
+  if (!ANY.test(text)) return null;
   const alone = (words: string) => text.replace(` ${words} `, ' ').split(' ').every((w) => w === '' || FILLER.has(w) || /\d/.test(w));
   for (const e of ENTRIES) {
     if (!text.includes(` ${e.words} `)) continue;

@@ -284,8 +284,8 @@
 .sheet-step:not([data-way="none"]) { animation: ui-fade-in var(--motion-effects) both; }
 @media (prefers-reduced-motion: no-preference) {
   .sheet-step:not([data-way="none"]) { animation: ui-fade-in var(--motion-effects) both, sheet-step var(--motion-spatial) both; }
+  @keyframes sheet-step { from { translate: calc(var(--step) * var(--s-10)) 0; } }
 }
-@keyframes sheet-step { from { translate: calc(var(--step) * var(--s-10)) 0; } }
 
 /* ───────────────────────── Búsqueda ───────────────────────── */
 .palette {

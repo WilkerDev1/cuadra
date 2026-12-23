@@ -23,10 +23,10 @@ export const BILLS: readonly Bill[] = [
   { id: 'san', name: 'El san', cents: -300_000, days: [24] },
 ];
 
-/** Lo que vale un cuadro de alto, y cuántos hay por encima y por debajo de cero. */
-export const UNIT = 400_000;
-export const ABOVE = 7.5;
-export const BELOW = 3.7;
+/** Lo que vale un cuadro de alto, y cuántos hay por encima y por debajo de cero: ningún reparto de estos pagos se sale. */
+export const UNIT = 500_000;
+export const ABOVE = 6;
+export const BELOW = 3;
 
 export interface Month {
   first: string;
@@ -83,4 +83,12 @@ export function plan(month: Month, bills: readonly Bill[]): Plan {
 }
 
 export const verdict = (month: Month, { short }: Plan): string =>
-  short === null ? `En ${month.name} te alcanza.` : `El ${short} de ${month.name} te quedas corto.`;
+  short === null ? `En ${month.name} te alcanza el dinero.` : `El ${short} de ${month.name} te quedas corto.`;
+
+/** El dato que acompaña al dibujo: cuánto falta, o lo mínimo que queda, y desde qué día hay sitio para decirlo. */
+export function lowest({ balances, low, short }: Plan): { word: string; cents: number; from: number } {
+  if (short === null) return { word: `Lo más bajo, el ${low.day}`, cents: low.cents, from: low.day };
+  let end = low.day;
+  while ((balances[end] ?? 0) < 0) end++;
+  return { word: 'Te faltan', cents: -low.cents, from: end + 1 };
+}

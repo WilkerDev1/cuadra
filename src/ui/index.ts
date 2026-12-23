@@ -27,13 +27,15 @@ export type { TableProps, TableColumn } from './primitives/Table';
 // Elegir y escribir
 export { Chip, ButtonGroup, Segmented, Switch, Checkbox, Radio } from './primitives/Choice';
 export type { ChipProps, ButtonGroupProps, GroupOption, GroupOption as SegmentedOption, SwitchProps, CheckboxProps, RadioProps } from './primitives/Choice';
+export { ChoiceTiles } from './primitives/ChoiceTiles';
+export type { ChoiceTilesProps, TileOption } from './primitives/ChoiceTiles';
 export { Field, Input, Textarea, Select, Combobox, DateField, useFieldControl } from './primitives/Form';
 export type { FieldProps, InputProps, TextareaProps, SelectProps, SelectOption, ComboboxProps, DateFieldProps } from './primitives/Form';
 
 // Encima de la pantalla
-export { Sheet, Dialog, InfoTip, Menu } from './primitives/Overlay';
+export { Sheet, SheetSave, Dialog, InfoTip, Menu } from './primitives/Overlay';
 export type { SheetProps, DialogProps, InfoTipProps, MenuProps, MenuItem } from './primitives/Overlay';
-export { ToastRegion, ToastProvider, useToast } from './primitives/Toast';
+export { announce, ToastRegion, ToastProvider, useToast } from './primitives/Toast';
 export type { ToastItem, ToastRegionProps } from './primitives/Toast';
 export { LoadingIndicator, Progress } from './primitives/Progress';
 export type { LoadingIndicatorProps, ProgressProps } from './primitives/Progress';
@@ -47,14 +49,15 @@ export { MovementRow } from './domain/MovementRow';
 export type { MovementRowProps } from './domain/MovementRow';
 export { MoneyNotes } from './domain/MoneyNotes';
 export type { MoneyNotesProps } from './domain/MoneyNotes';
+export { BootScreen } from './domain/BootScreen';
 export { Wordmark } from './domain/Wordmark';
 export { SpaceMark } from './domain/SpaceMark';
 export type { SpaceMarkProps } from './domain/SpaceMark';
 export { spaceInitial, spaceTint } from './domain/spaceTint';
 export { AmountKeypad } from './domain/AmountKeypad';
 export type { AmountKeypadProps, AmountKeypadHandle } from './domain/AmountKeypad';
-export { Stamp, DoneMark, DoubleRule, Total, KindBadge, AccountChip, KIND_ICON, KIND_TONE, ACCOUNT_ICON } from './domain/Marks';
-export type { StampProps, DoubleRuleProps, TotalProps, KindBadgeProps, AccountChipProps } from './domain/Marks';
+export { Stamp, StampSlot, DoneMark, DoubleRule, Total, KindBadge, AccountChip, KIND_ICON, KIND_TONE, ACCOUNT_ICON } from './domain/Marks';
+export type { StampProps, StampSlotProps, DoubleRuleProps, TotalProps, KindBadgeProps, AccountChipProps } from './domain/Marks';
 export { FieldInput, FilterChips, PeriodPicker, FIELD_TYPE_ICON } from './domain/Filters';
 export type { FieldInputProps, FilterChipsProps, ActiveFilter, PeriodPickerProps } from './domain/Filters';
 export {

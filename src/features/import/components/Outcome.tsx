@@ -1,5 +1,6 @@
 import { type Ref } from 'react';
 import { Link } from 'react-router';
+import { useMoment } from '../../../app/moments';
 import type { Currency, Id, ImportCheck, ImportResult } from '../../../core';
 import { useT } from '../../../i18n';
 import { AmountText, Banner, Button, DoneMark, Stamp } from '../../../ui';
@@ -18,17 +19,21 @@ export function Outcome({ workspaceId, result, fileName, currency, heading, onAn
   const t = useT();
   const { check } = result;
   const matches = check?.matches === true;
+  // El foco llega al título, que ya dice cuántos entraron; el veredicto va en su descripción. No se anuncia aparte.
+  const play = useMoment('import_done', result.batchId, { spoken: true }) === 'play';
   return (
     <section className="imp-done" aria-labelledby="imp-done-h">
-      {matches ? <Stamp play delay={350} size="4rem" label={t('import.check.matches')} /> : <DoneMark size="4rem" />}
+      {matches ? <Stamp play={play} delay={350} size="4rem" label={t('import.check.matches')} /> : <DoneMark play={play} size="4rem" />}
       <div className="imp-done__text">
-        <h2 id="imp-done-h" className="imp-h2" ref={heading} tabIndex={-1}>
+        <h2 id="imp-done-h" className="imp-h2" ref={heading} tabIndex={-1} aria-describedby="imp-done-v">
           {t('import.done.title', { n: result.imported })}
         </h2>
         {check === null ? <p className="imp-note">{t('import.check.unread')}</p> : <Sums check={check} currency={currency} />}
-        {matches ? <p className="imp-done__verdict">{t('import.check.matches')}</p> : null}
-        {result.skipped > 0 ? <p className="imp-done__verdict num">{t('import.done.skipped', { n: result.skipped })}</p> : null}
-        {check !== null && !matches && result.skipped === 0 ? <Banner tone="warn">{t('import.check.differs')}</Banner> : null}
+        <div id="imp-done-v" className="imp-done__verdict">
+          {matches ? <p>{t('import.check.matches')}</p> : null}
+          {result.skipped > 0 ? <p className="num">{t('import.done.skipped', { n: result.skipped })}</p> : null}
+          {check !== null && !matches && result.skipped === 0 ? <Banner tone="warn">{t('import.check.differs')}</Banner> : null}
+        </div>
         <p className="imp-note num">
           {t('import.done.body', { name: fileName })}
           {result.createdOptions > 0 ? ` ${t('import.done.options', { n: result.createdOptions })}` : ''}

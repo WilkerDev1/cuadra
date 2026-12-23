@@ -9,6 +9,7 @@ import { buildSearchText } from '../text';
 import type { Id } from '../types';
 import { prng } from './ledger.fixture';
 import { seedAccount, seedWorkspace } from './movements.testkit';
+import { cpuNow } from '../../test/cpu';
 
 const N = 100_000;
 const BUDGET_MS = 400;
@@ -65,9 +66,9 @@ it(`con ${N} movimientos, 40 fijos y 40 deudas todo responde al momento`, async 
     let value!: T;
     const seen: number[] = [];
     for (let i = 0; i < runs; i += 1) {
-      const t0 = performance.now();
+      const t0 = cpuNow();
       value = await fn();
-      seen.push(performance.now() - t0);
+      seen.push(cpuNow() - t0);
     }
     ms[name] = Number(seen.sort((a, b) => a - b)[Math.floor(runs / 2)]!.toFixed(1));
     return value;

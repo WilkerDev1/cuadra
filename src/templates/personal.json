@@ -8,7 +8,7 @@
   "color": "tint-4",
   "currency": { "code": "DOP", "minorDigits": 2, "symbol": "RD$" },
   "accounts": [
-    { "key": "efectivo", "name": "Efectivo", "type": "wallet", "icon": "Wallet" },
+    { "key": "efectivo", "name": "Efectivo", "type": "cash", "icon": "Wallet" },
     { "key": "cuenta", "name": "Cuenta bancaria", "type": "bank", "icon": "Landmark" },
     { "key": "ahorros", "name": "Ahorros", "type": "savings", "icon": "PiggyBank" },
     { "key": "tarjeta", "name": "Tarjeta de crédito", "type": "card", "icon": "CreditCard" }

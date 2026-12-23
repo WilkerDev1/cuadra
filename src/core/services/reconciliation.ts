@@ -20,6 +20,7 @@ import type { ParsedLine, ParsedStatement, StatementLayout, StatementNote, State
 import type { BankStatement, FieldValues, Id, IsoDate, Minor, Mutation, Timestamp, TxFilter, TxKind } from '../types';
 import { mutate, readTx, type CoreDeps, type UowCtx } from '../uow';
 import type { AuditRecordInput } from './audit';
+import { signedSql } from './balances';
 import { addEntry, debtMovementKind } from './debts';
 import { loadUpcoming, planPost, scheduleItems, writePosts, type PostPlan, type UpcomingState } from './schedules';
 import type { StatementMemory } from './settings';
@@ -217,7 +218,7 @@ const DEFAULT_DESCRIPTION = 'Movimiento del banco';
 /** Motivo que pone el núcleo al dejar fuera lo que pasó antes del saldo inicial del libro. */
 export const BEFORE_OPENING_REASON = 'Ya está en el saldo inicial';
 
-const SIGNED = "CASE t.direction WHEN 'in' THEN t.amount_minor ELSE -t.amount_minor END";
+const SIGNED = signedSql();
 
 export function toStatement(r: StatementRecord): BankStatement {
   return {

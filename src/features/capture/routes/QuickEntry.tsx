@@ -1,6 +1,7 @@
 // /e/:wsId/nuevo?tipo=entrada|salida&cuenta=&desde=:txId  ·  /e/:wsId/nuevo?editar=:txId
 // Decide qué formulario pintar y con qué datos: nuevo, duplicado (`desde`) o edición (`editar`, con las reglas de
 // transferencias y saldos iniciales). El shell pone la hoja / el inspector.
+import { isOpenAccount } from '../../../core';
 import { useEffect, useState } from 'react';
 import { Navigate, useSearchParams } from 'react-router';
 import { useSheet } from '../../../app/registry/sheet';
@@ -86,7 +87,7 @@ function DuplicateEntry({ id }: { id: string }) {
   if (!own.has('fromAccountId' in d ? d.fromAccountId : d.accountId)) return <OtherWorkspace />;
   if ('fromAccountId' in d) return <Navigate to={`/e/${ws}/transferencia?desde=${encodeURIComponent(id)}`} replace />;
   // Si la cuenta de origen ya está archivada, se propone otra activa.
-  const accountId = pickAccount((accounts.data ?? []).filter((a) => a.archivedAt === null), [d.accountId]);
+  const accountId = pickAccount((accounts.data ?? []).filter((a) => isOpenAccount(a)), [d.accountId]);
   if (accountId === null) return <NoAccounts />;
   return (
     <EntryForm
