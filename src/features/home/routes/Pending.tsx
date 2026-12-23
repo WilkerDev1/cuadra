@@ -52,7 +52,7 @@ function Board({ data }: { data: Pending }) {
   const currency = useCurrency();
   const dates = usePostable();
   const [params, setParams] = useSearchParams();
-  const { lines, done, quiet } = useSettling(data.lines, data.later);
+  const { lines, done } = useSettling(data.lines, data.later);
   const whole = arrange(lines, null);
   const totalled = whole.first !== null && isWorthTotalling(data.lines);
   // Un filtro que se quedó sin nada, o sin la cifra que lo quita, no deja la pantalla en blanco.
@@ -60,7 +60,7 @@ function Board({ data }: { data: Pending }) {
   const side = totalled && asked !== undefined && lines.some((l) => l.side === asked) ? asked : null;
   const { first, groups, chores } = side === null ? whole : arrange(lines, side);
   const keys = useListKeys({ rows: [...groups.flatMap((g) => g.rows), ...chores].map((l) => l.id) });
-  const row = (line: AttentionLine, dated = true) => <PendingRow key={line.id} line={line} dates={dates(line)} dated={dated} done={done.has(line.id)} onSkip={quiet} />;
+  const row = (line: AttentionLine, dated = true) => <PendingRow key={line.id} line={line} dates={dates(line)} dated={dated} done={done.has(line.id)} menu />;
 
   const totals = attentionTotals(data.lines.flatMap((l) => l.items));
   const about = (of: Side) => (data.lines.some((l) => l.side === of && l.estimate) ? t('attention.about') : undefined);
@@ -92,7 +92,7 @@ function Board({ data }: { data: Pending }) {
           />
         )}
         {idle && tasks === null ? <AllDone data={data} /> : null}
-        {first === null ? null : <FirstUp line={first} dates={dates(first)} done={done.has(first.id)} onSkip={quiet} />}
+        {first === null ? null : <FirstUp line={first} dates={dates(first)} done={done.has(first.id)} />}
         {groups.length === 0 ? null : (
           <List label={t('attention.title')} className="pend-groups">
             {groups.map((g) => (

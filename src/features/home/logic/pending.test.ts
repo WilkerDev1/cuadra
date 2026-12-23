@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { AttentionGroup, AttentionLine } from '../../../app/data/attention';
 import type { AttentionItem } from '../../../core';
-import { arrange, inPlace, isWorthTotalling, resolvedBetween } from './pending';
+import { arrange, inPlace, isAnswer, isWorthTotalling, resolvedBetween } from './pending';
 
 const line = (id: string, group: AttentionGroup, patch: Partial<AttentionLine> = {}): AttentionLine =>
   ({ id, group, side: null, minor: 100, items: [{ key: id } as AttentionItem], ...patch }) as AttentionLine;
@@ -50,4 +50,9 @@ describe('lo que se acaba de resolver', () => {
     expect(ids(inPlace([b, c], [a], [a, b, c]))).toEqual(['a', 'b', 'c']);
     expect(ids(inPlace([], [a, b], [a, b]))).toEqual(['a', 'b']);
   });
+});
+
+it('solo contestar da algo por hecho: omitir, cambiar la fecha o perdonar quitan la fila sin marca', () => {
+  for (const reason of ['schedules.post', 'schedules.postMany', 'invoices.collect', 'debts.addPayment', 'cash.count', 'closings.close', 'backup.markVerified']) expect(isAnswer(reason), reason).toBe(true);
+  for (const reason of ['schedules.skip', 'schedules.update', 'debts.update', 'debts.settle', 'transactions.update', 'tx.update', 'attention.snooze', 'schedules.undo']) expect(isAnswer(reason), reason).toBe(false);
 });

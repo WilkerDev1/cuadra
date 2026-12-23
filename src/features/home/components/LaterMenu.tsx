@@ -10,7 +10,7 @@ import { useT } from '../../../i18n';
 import { formatLongDay } from '../../../i18n/format';
 import { Dialog, List, ListItem, Menu } from '../../../ui';
 
-export function LaterMenu({ line, onSkip }: { line: AttentionLine; onSkip: (id: string) => void }) {
+export function LaterMenu({ line }: { line: AttentionLine }) {
   const t = useT();
   const today = useToday();
   const snooze = useSnooze();
@@ -27,9 +27,7 @@ export function LaterMenu({ line, onSkip }: { line: AttentionLine; onSkip: (id: 
     snooze.mutate({ keys: line.items.map((it) => it.key), until: day, toast: day === days[0] ? { key: 'attention.later.doneTomorrow', params: { name } } : { key: 'attention.later.done', params: { name, date: formatLongDay(day) } } });
   };
   const drop = () => {
-    if (date === null) return;
-    onSkip(line.id);
-    skip.mutate({ ...date, name: line.title });
+    if (date !== null) skip.mutate({ ...date, name: line.title });
   };
   return (
     <>

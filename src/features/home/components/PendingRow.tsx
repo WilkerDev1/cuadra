@@ -22,8 +22,8 @@ export interface PendingProps {
 export interface PendingRowProps extends PendingProps {
   /** Dentro del grupo «Hoy» no hace falta repetirlo. */
   dated?: boolean;
-  /** Se fue sin hacerse: «Esta vez no». Sin esto, la fila no lleva menú (la tarjeta de Inicio). */
-  onSkip?: (id: string) => void;
+  /** Con «Más acciones» (la pantalla de Pendientes; en la tarjeta de Inicio no). */
+  menu?: boolean;
 }
 
 /** ¿Lleva botón? Si su paso es lo mismo que tocar la fila, no: la palabra va dentro de ella. */
@@ -47,10 +47,14 @@ export function StepButton({ line, dates, ...look }: PendingProps & Pick<ButtonP
 /** Cómo acabó, en una palabra. */
 export function useDoneWord(): (line: AttentionLine) => string {
   const t = useT();
-  return (line) => (line.step.does === 'post' ? line.step.word : t(line.side === null ? 'attention.done' : `attention.done.${line.side}`));
+  return (line) => {
+    // Un fijo se dice como se contestó, se haya abierto o no su formulario: lo que llega «Llegó», no «Cobrado».
+    if (line.kind === 'schedule_due' || line.kind === 'schedule_held') return t(`upcoming.done.${line.flow ?? 'expense'}`);
+    return t(line.side === null ? 'attention.done' : `attention.done.${line.side}`);
+  };
 }
 
-export function PendingRow({ line, dates, dated = true, done = false, onSkip }: PendingRowProps) {
+export function PendingRow({ line, dates, dated = true, done = false, menu = false }: PendingRowProps) {
   const t = useT();
   const go = useGo();
   const currency = useCurrency();
@@ -61,7 +65,7 @@ export function PendingRow({ line, dates, dated = true, done = false, onSkip }: 
   const detail = line.onlyToday && !dated ? null : line.detail;
   const amount = line.minor === null ? null : <FixedAmount minor={line.minor} kind={line.flow ?? 'transfer'} estimate={line.estimate} />;
   const button = hasButton({ line, dates }) ? <StepButton line={line} dates={dates} size="sm" variant="secondary" /> : null;
-  const later = onSkip === undefined ? null : <LaterMenu line={line} onSkip={onSkip} />;
+  const later = menu ? <LaterMenu line={line} /> : null;
   // Lo que no apura no enseña su cifra en columna: es lo que descuadra un lote, no dinero que esperar.
   const about = quiet && line.minor !== null ? <AmountText minor={line.minor} currency={currency} size="table" neutral /> : null;
   const word = button !== null ? null : <span className="pend-go">{line.step.does === 'open' ? line.step.word : t('attention.step.review')}</span>;

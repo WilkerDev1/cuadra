@@ -10,7 +10,7 @@ import { LaterMenu } from './LaterMenu';
 import { PendingMark } from './PendingMark';
 import { hasButton, StepButton, useDoneWord, type PendingProps } from './PendingRow';
 
-export function FirstUp({ line, dates, done = false, onSkip }: PendingProps & { onSkip: (id: string) => void }) {
+export function FirstUp({ line, dates, done = false }: PendingProps) {
   const t = useT();
   const doneWord = useDoneWord();
   return (
@@ -19,7 +19,7 @@ export function FirstUp({ line, dates, done = false, onSkip }: PendingProps & { 
       <div className="pend-first__what" key={line.id}>
         {done ? <DoneMark size="3.5rem" play /> : <PendingMark line={line} large />}
         <What line={line} detail={done ? doneWord(line) : line.detail} />
-        {done ? null : <span className="pend-first__later"><LaterMenu line={line} onSkip={onSkip} /></span>}
+        {done ? null : <span className="pend-first__later"><LaterMenu line={line} /></span>}
       </div>
       <div className="pend-first__do">
         {line.minor === null ? null : (

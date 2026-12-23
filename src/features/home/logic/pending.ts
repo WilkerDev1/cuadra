@@ -27,6 +27,19 @@ export function arrange(lines: readonly AttentionLine[], side: Side | null): Arr
 /** Un lado se suma arriba cuando son varias cosas: con una sola, su cifra ya está a la vista. */
 export const isWorthTotalling = (lines: readonly AttentionLine[]): boolean => (['in', 'out'] as const).some((side) => lines.filter((l) => l.side === side && l.minor !== null).length > 1);
 
+/**
+ * Los cambios que son contestar: anotar, cobrar, pagar, enlazar, cerrar, contar, conciliar, revisar, presentar y respaldar.
+ * Lo demás que quita una fila (omitir, cambiar la fecha, perdonar, anular, terminar el fijo) no es haberlo hecho.
+ */
+const ANSWERS: ReadonlySet<string> = new Set([
+  'schedules.post', 'schedules.postMany', 'schedules.link', 'schedules.runDue',
+  'transactions.create', 'transactions.createMany', 'transactions.createSplit', 'batches.capture', 'share.split', 'transferTax.pay',
+  'debts.addPayment', 'invoices.collect', 'invoices.applyPayment',
+  'closings.close', 'reconciliation.finish', 'cash.count', 'questions.answer', 'questions.close', 'signals.review',
+  'vouchers.attach', 'attachments.add', 'filings.file', 'backup.markVerified',
+]);
+export const isAnswer = (reason: string): boolean => ANSWERS.has(reason);
+
 /** Lo que estaba y ya no pide nada. Lo pospuesto no cuenta, ni un grupo que se separa al bajar de cuántos junta. */
 export function resolvedBetween(before: readonly AttentionLine[], now: readonly AttentionLine[], later: readonly AttentionLine[]): AttentionLine[] {
   const left = new Set([...now, ...later].flatMap((l) => l.items.map((it) => it.key)));
