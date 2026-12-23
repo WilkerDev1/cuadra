@@ -92,50 +92,50 @@
 
 .ppl-lines { container: ppllines / inline-size; min-inline-size: 0; }
 .ppl-lines__head { display: none; }
-.ppl-line { display: grid; grid-template-columns: 3rem minmax(0, 1fr) auto; gap: var(--s-2) var(--s-3); align-items: start; }
-.ppl-line__what { grid-column: 1 / -1; }
-.ppl-line__sum { display: grid; justify-items: end; align-content: start; min-inline-size: 5rem; }
-.ppl-line__sum .ui-field__label { min-block-size: 1.125rem; }
-.ppl-line__sum .ui-amount { line-height: 1.875rem; }
+.ppl-item { display: grid; grid-template-columns: 3rem minmax(0, 1fr) auto; gap: var(--s-2) var(--s-3); align-items: start; }
+.ppl-item__what { grid-column: 1 / -1; }
+.ppl-item__sum { display: grid; justify-items: end; align-content: start; min-inline-size: 5rem; }
+.ppl-item__sum .ui-field__label { min-block-size: 1.125rem; }
+.ppl-item__sum .ui-amount { line-height: 1.875rem; }
 /* La moneda la dice el total: en cada celda solo estorba a la cifra. */
-.ppl-line__price .ui-input__prefix { display: none; }
+.ppl-item__price .ui-input__prefix { display: none; }
 .ppl-lines__rest { display: none; }
-.ppl-line__off { grid-column: 1 / 3; }
-.ppl-line__off + .ppl-line__tax { grid-column: 3; min-inline-size: 7.5rem; }
-.ppl-lines:not([data-discounts]) .ppl-line__tax { grid-column: 1 / 3; }
-.ppl-line__sum { order: 1; }
-.ppl-line[data-folded] { grid-template-columns: minmax(0, 1fr) auto; align-items: end; }
-.ppl-line[data-folded] > .ppl-line__what { grid-column: auto; }
+.ppl-item__off { grid-column: 1 / 3; }
+.ppl-item__off + .ppl-item__tax { grid-column: 3; min-inline-size: 7.5rem; }
+.ppl-lines:not([data-discounts]) .ppl-item__tax { grid-column: 1 / 3; }
+.ppl-item__sum { order: 1; }
+.ppl-item[data-folded] { grid-template-columns: minmax(0, 1fr) auto; align-items: end; }
+.ppl-item[data-folded] > .ppl-item__what { grid-column: auto; }
 @container ppllines (width < 40rem) {
   /* La × va en la esquina, junto al concepto: los números usan todo el ancho y caben nueve cifras. */
   .ppl-lines .ui-rowedit:has(> .ui-rowedit__x) { grid-template-columns: auto minmax(0, 1fr); padding-inline-end: var(--s-4); }
   .ppl-lines .ui-rowedit { position: relative; align-items: start; }
   .ppl-lines .ui-rowedit__x { position: absolute; inset: var(--s-1) var(--s-1) auto auto; }
-  .ppl-lines .ui-rowedit:has(> .ui-rowedit__x) .ppl-line__what { padding-inline-end: calc(var(--touch) - var(--s-2)); }
+  .ppl-lines .ui-rowedit:has(> .ui-rowedit__x) .ppl-item__what { padding-inline-end: calc(var(--touch) - var(--s-2)); }
   .ppl-lines .ui-rowedit__grip[data-off] { inline-size: var(--s-3); }
   /* Con un solo concepto, su importe es el total, que va justo debajo. */
-  .ppl-lines[data-one]:not([data-taxes], [data-discounts]) .ppl-line__sum { display: none; }
-  .ppl-lines[data-one]:not([data-taxes], [data-discounts]) .ppl-line__price { grid-column: 2 / -1; }
+  .ppl-lines[data-one]:not([data-taxes], [data-discounts]) .ppl-item__sum { display: none; }
+  .ppl-lines[data-one]:not([data-taxes], [data-discounts]) .ppl-item__price { grid-column: 2 / -1; }
 }
 @container ppllines (width >= 40rem) {
-  .ppl-line { --price: 8.5rem; --cols: minmax(0, 1fr) 3.5rem var(--price); grid-template-columns: var(--cols) 7rem; align-items: start; }
-  .ppl-lines[data-discounts] .ppl-line { --cols: minmax(0, 1fr) 3.5rem var(--price) 5rem; }
-  .ppl-lines[data-taxes] .ppl-line { --price: 7.5rem; --cols: minmax(0, 1fr) 3.5rem var(--price) 7rem; }
-  .ppl-lines[data-taxes][data-discounts] .ppl-line { --cols: minmax(0, 1fr) 3rem 7rem 4.5rem 6.5rem; gap: var(--s-3); }
-  .ppl-lines .ppl-line > * { grid-column: auto; order: 0; }
-  .ppl-lines .ppl-line[data-folded] { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+  .ppl-item { --price: 8.5rem; --cols: minmax(0, 1fr) 3.5rem var(--price); grid-template-columns: var(--cols) 7rem; align-items: start; }
+  .ppl-lines[data-discounts] .ppl-item { --cols: minmax(0, 1fr) 3.5rem var(--price) 5rem; }
+  .ppl-lines[data-taxes] .ppl-item { --price: 7.5rem; --cols: minmax(0, 1fr) 3.5rem var(--price) 7rem; }
+  .ppl-lines[data-taxes][data-discounts] .ppl-item { --cols: minmax(0, 1fr) 3rem 7rem 4.5rem 6.5rem; gap: var(--s-3); }
+  .ppl-lines .ppl-item > * { grid-column: auto; order: 0; }
+  .ppl-lines .ppl-item[data-folded] { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
   /* Las columnas no se mueven porque una fila tenga asa o × y otra no. */
   .ppl-lines .ui-rowedit__grip[data-off] { inline-size: var(--touch); }
   .ppl-lines .ui-rowedit:not(:has(> .ui-rowedit__x)) .ui-rowedit__body { padding-inline-end: var(--touch); }
   .ppl-lines .ppl-lines__head { display: grid; min-block-size: 0; font: var(--type-label-md); color: var(--c-on-surface-variant); }
   .ppl-lines__head .ui-rowedit__body { padding-block: var(--s-2) 0; }
-  .ppl-lines__head .ppl-line__sum { justify-self: end; }
-  .ppl-lines .ui-rowsedit .ppl-line :is(.ui-field__head, .ui-field__label) { position: absolute; inline-size: 1px; block-size: 1px; min-block-size: 0; overflow: hidden; clip-path: inset(50%); }
-  .ppl-line[data-folded] .ui-field { flex-direction: row; align-items: center; gap: var(--s-3); }
-  .ppl-lines .ui-rowsedit .ppl-line[data-folded] :is(.ui-field__head, .ui-field__label) { position: static; inline-size: auto; block-size: auto; clip-path: none; overflow: visible; }
-  .ppl-line[data-folded] .ui-combobox { flex: 1 1 0; }
-  .ppl-line :is(.ui-input, .ui-select)[data-bare] { --in-h: 2.25rem; }
-  .ppl-line__sum .ui-amount { line-height: 2.25rem; }
+  .ppl-lines__head .ppl-item__sum { justify-self: end; }
+  .ppl-lines .ui-rowsedit .ppl-item :is(.ui-field__head, .ui-field__label) { position: absolute; inline-size: 1px; block-size: 1px; min-block-size: 0; overflow: hidden; clip-path: inset(50%); }
+  .ppl-item[data-folded] .ui-field { flex-direction: row; align-items: center; gap: var(--s-3); }
+  .ppl-lines .ui-rowsedit .ppl-item[data-folded] :is(.ui-field__head, .ui-field__label) { position: static; inline-size: auto; block-size: auto; clip-path: none; overflow: visible; }
+  .ppl-item[data-folded] .ui-combobox { flex: 1 1 0; }
+  .ppl-item :is(.ui-input, .ui-select)[data-bare] { --in-h: 2.25rem; }
+  .ppl-item__sum .ui-amount { line-height: 2.25rem; }
   .ppl-lines__rest {
     --row: 3.25rem; display: block; margin-block-start: var(--seg-gap); block-size: calc(var(--row) * var(--left)); cursor: text;
     background: repeating-linear-gradient(transparent 0 calc(var(--row) - 1px), var(--c-outline-variant) calc(var(--row) - 1px) var(--row)) var(--s-4) 0 / calc(100% - 2 * var(--s-4)) 100% no-repeat var(--field-bg);

@@ -75,7 +75,8 @@ export function PersonPick({ value, onChange, onClear, side, onlyPending = false
       placeholder={t(onlyPending ? 'contacts.search' : 'contacts.who.placeholder')}
       {...(id === undefined ? {} : { id })}
       {...(onClear === undefined ? {} : { onClear })}
-      {...(onlyPending ? {} : { onCreate: async (name: string) => onChange((await create.mutateAsync(name)).value.id) })}
+      // Sin la lista delante no se sabe si ya está: un Enter rápido crearía a otra «Carmen».
+      {...(onlyPending || q.data === undefined ? {} : { onCreate: async (name: string) => onChange((await create.mutateAsync(name)).value.id) })}
     />
   );
 }

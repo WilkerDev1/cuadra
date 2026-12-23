@@ -70,8 +70,8 @@ export function LineEditor({ lines, onChange, taxes, offered, taxIncluded, usual
     const wrong = problems.get(l.key);
     const err = (part: LineProblem) => (wrong === part ? { error: t(`invoices.line.${part}.bad`) } : {});
     return (
-      <div className="ppl-line" role="group" aria-label={t('invoices.line.n', { n: i + 1 })} data-folded={folded || undefined}>
-        <Field className="ppl-line__what" label={t(folded ? 'invoices.line.next' : 'invoices.paper.description')} id={lineFieldId(l.key, 'description')} {...err('description')}>
+      <div className="ppl-item" role="group" aria-label={t('invoices.line.n', { n: i + 1 })} data-folded={folded || undefined}>
+        <Field className="ppl-item__what" label={t(folded ? 'invoices.line.next' : 'invoices.paper.description')} id={lineFieldId(l.key, 'description')} {...err('description')}>
           <Combobox
             options={known} value={null} text={l.description} maxLength={300}
             onText={(description) => patch(l, { description })}
@@ -89,13 +89,13 @@ export function LineEditor({ lines, onChange, taxes, offered, taxIncluded, usual
           />
         </Field>
         {folded ? (
-          discounts ? null : <Button size="sm" variant="ghost" icon={Percent} className="ppl-line__discount" onClick={() => setDiscounts(true)}>{t('invoices.line.discount')}</Button>
+          discounts ? null : <Button size="sm" variant="ghost" icon={Percent} className="ppl-item__discount" onClick={() => setDiscounts(true)}>{t('invoices.line.discount')}</Button>
         ) : (
           <>
-            <Field className="ppl-line__qty" label={t('invoices.paper.quantity')} id={lineFieldId(l.key, 'quantity')} {...err('quantity')}>
+            <Field className="ppl-item__qty" label={t('invoices.paper.quantity')} id={lineFieldId(l.key, 'quantity')} {...err('quantity')}>
               <Input className="num" value={l.quantity} inputMode="decimal" autoComplete="off" maxLength={12} onFocus={(e) => e.currentTarget.select()} onChange={(e) => patch(l, { quantity: e.currentTarget.value })} />
             </Field>
-            <Field className="ppl-line__price" label={t('invoices.paper.price')} id={lineFieldId(l.key, 'price')} {...err('price')}>
+            <Field className="ppl-item__price" label={t('invoices.paper.price')} id={lineFieldId(l.key, 'price')} {...err('price')}>
               <MoneyInput
                 value={l.priceMinor}
                 onChange={(priceMinor) => patch(l, { priceMinor })}
@@ -107,16 +107,16 @@ export function LineEditor({ lines, onChange, taxes, offered, taxIncluded, usual
               />
             </Field>
             {discounts ? (
-              <Field className="ppl-line__off" label={t('invoices.paper.discount')} id={lineFieldId(l.key, 'discount')} {...err('discount')}>
+              <Field className="ppl-item__off" label={t('invoices.paper.discount')} id={lineFieldId(l.key, 'discount')} {...err('discount')}>
                 <DiscountInput value={l.discount} onChange={(discount) => patch(l, { discount })} />
               </Field>
             ) : null}
             {offered.length === 0 ? null : (
-              <Field className="ppl-line__tax" label={t('invoices.paper.tax')}>
+              <Field className="ppl-item__tax" label={t('invoices.paper.tax')}>
                 <Select value={l.taxId ?? ''} onChange={(v) => patch(l, { taxId: v === '' ? null : v })} options={[{ value: '', label: t('invoices.line.noTax') }, ...offered.map((x) => ({ value: x.id, label: x.name })), ...(l.taxId === null || offered.some((x) => x.id === l.taxId) ? [] : [{ value: l.taxId, label: taxes.get(l.taxId)?.name ?? '' }])]} />
               </Field>
             )}
-            <p className="ppl-line__sum">
+            <p className="ppl-item__sum">
               <span className="ui-field__label">{t('invoices.paper.amount')}</span>
               {r?.ok === true ? <AmountText minor={r.line.totalMinor} currency={currency} neutral symbol={false} /> : null}
             </p>
@@ -131,13 +131,13 @@ export function LineEditor({ lines, onChange, taxes, offered, taxIncluded, usual
       <div className="ui-rowedit ppl-lines__head" aria-hidden="true">
         <span className="ui-rowedit__grip" data-off="" />
         <div className="ui-rowedit__body">
-          <div className="ppl-line">
-            <span className="ppl-line__what">{t('invoices.paper.description')}</span>
-            <span className="ppl-line__qty">{t('invoices.paper.quantity')}</span>
-            <span className="ppl-line__price">{t('invoices.paper.price')}</span>
-            {discounts ? <span className="ppl-line__off">{t('invoices.paper.discount')}</span> : null}
-            {offered.length === 0 ? null : <span className="ppl-line__tax">{t('invoices.paper.tax')}</span>}
-            <span className="ppl-line__sum">{t('invoices.paper.amount')}</span>
+          <div className="ppl-item">
+            <span className="ppl-item__what">{t('invoices.paper.description')}</span>
+            <span className="ppl-item__qty">{t('invoices.paper.quantity')}</span>
+            <span className="ppl-item__price">{t('invoices.paper.price')}</span>
+            {discounts ? <span className="ppl-item__off">{t('invoices.paper.discount')}</span> : null}
+            {offered.length === 0 ? null : <span className="ppl-item__tax">{t('invoices.paper.tax')}</span>}
+            <span className="ppl-item__sum">{t('invoices.paper.amount')}</span>
           </div>
         </div>
       </div>

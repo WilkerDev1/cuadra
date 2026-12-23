@@ -41,6 +41,7 @@ function Goal({ g }: { g: GoalDetail }) {
   const t = useT();
   const ws = useWorkspaceId();
   const sheet = useSheet();
+  const today = useToday();
   const words = useWords();
   const currency = useCurrency();
   const cuadra = useCuadra();
@@ -78,7 +79,7 @@ function Goal({ g }: { g: GoalDetail }) {
         },
         ...(g.targetMinor === null ? [] : [{
           id: 'date', label: t('upcoming.goal.by'),
-          value: <EditableField label={t('upcoming.goal.by')} type="date" value={g.targetDate ?? ''} placeholder={t('upcoming.goal.by.add')} {...(g.targetDate === null ? {} : { display: formatDate(g.targetDate) })} say={(v) => formatDate(v)} onSave={(v) => goals.update(g.id, { targetDate: v === '' ? null : v })} />,
+          value: <EditableField label={t('upcoming.goal.by')} type="date" today={today} value={g.targetDate ?? ''} placeholder={t('upcoming.goal.by.add')} {...(g.targetDate === null ? {} : { display: formatDate(g.targetDate) })} say={(v) => formatDate(v)} onSave={(v) => goals.update(g.id, { targetDate: v === '' ? null : v })} />,
         }]),
         ...(g.dueThisMonthMinor === null || g.monthlyMinor === null ? [] : [{ id: 'month', label: t('upcoming.goal.thisMonth'), value: t(g.dueThisMonthMinor === 0 ? 'upcoming.goal.thisMonth.done' : 'upcoming.goal.thisMonth.left', { amount: words.money(g.dueThisMonthMinor), put: words.money(g.thisMonthMinor) }) }]),
         {
