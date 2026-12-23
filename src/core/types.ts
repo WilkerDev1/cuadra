@@ -274,6 +274,8 @@ export type AuditAction =
   | 'reserve' // dinero apartado o devuelto
   | 'attach'
   | 'detach'
+  | 'file' // obligación presentada (entity_type 'filing', copia de la fila en '*')
+  | 'review_apply' // devolución del contador aplicada (entity_id = id del archivo; la base no deja repetirla)
   | 'seal'; // la cadena del historial empezó a cubrir datos anteriores a ella
 
 export interface AuditEntry {
@@ -484,6 +486,7 @@ export type IntegrityProblem =
   | { code: 'movement_missing'; transactionId: Id } // tiene sello y ya no está en el libro
   | { code: 'seq_gap'; accountId: Id; seq: number } // falta un número de la cuenta
   | { code: 'count_changed'; cashCountId: Id } // un arqueo ya no dice lo que se anotó, o falta
+  | { code: 'filing_changed'; filingId: Id } // lo presentado ya no dice lo que se anotó, o falta
   | { code: 'closing_drift'; closingId: Id; throughDate: IsoDate } // lo cerrado ya no suma lo que sumaba
   | { code: 'code_orphan'; verificationCode: string }; // un código emitido apunta a un punto de la cadena que ya no es ese
 
