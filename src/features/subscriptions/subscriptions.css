@@ -12,4 +12,3 @@
 .subs-facts dd { font: var(--type-title-sm); text-align: end; }
 .subs-trial { display: grid; gap: var(--s-3); }
 .subs-chips { display: flex; flex-wrap: wrap; gap: var(--s-2); margin-block-start: calc(-1 * var(--s-2)); }
-.subs-form__save { position: sticky; inset-block-end: 0; }
