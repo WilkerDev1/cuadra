@@ -38,6 +38,7 @@ function row(p: Partial<TransactionRow> & { id: string; date: string }): Transac
     values: {},
     taxes: [],
     runningMinor: null,
+    split: null,
     ...p,
   };
 }

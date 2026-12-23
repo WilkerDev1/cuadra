@@ -13,6 +13,7 @@
 // - Lo escrito a mano manda: el recibo dice lo que dice. Lo que no se escribió se calcula alrededor.
 import { DomainError } from './errors';
 import { MAX_MINOR, Money } from './money';
+import { shareOut } from './split';
 import type { Direction, Id, IsoDate, Minor, Tax, TaxAmount } from './types';
 
 export type TaxRule = Pick<Tax, 'id' | 'key' | 'kind' | 'rateBp' | 'appliesTo' | 'sortOrder' | 'active' | 'from' | 'to'>;
@@ -207,15 +208,21 @@ export function readBreakdown(amountMinor: Minor, lines: readonly TaxAmount[], r
 export const sameTaxes = (a: readonly TaxAmount[], b: readonly TaxAmount[]): boolean =>
   a.length === b.length && a.every((x) => b.some((y) => x.taxId === y.taxId && x.baseMinor === y.baseMinor && x.amountMinor === y.amountMinor));
 
-/** ¿Salieron de la tasa, o alguien los escribió a mano? */
-export function followsRates(amountMinor: Minor, lines: readonly TaxAmount[], rules: TaxRules): boolean {
+/**
+ * ¿Salieron de la tasa, o alguien los escribió a mano? `slackMinor`: centavos de más o de menos que se perdonan; la suma
+ * de varias partes de un recibo se separa de la cuenta del total hasta un centavo por parte.
+ */
+export function followsRates(amountMinor: Minor, lines: readonly TaxAmount[], rules: TaxRules, slackMinor = 0): boolean {
   if (lines.length === 0) return true;
   const inputs = lines.map((l) => ({ taxId: l.taxId }));
   const now = readBreakdown(amountMinor, lines, rules);
+  const near = (a: Minor, b: Minor) => Math.abs(a - b) <= slackMinor;
+  const matches = (expected: TaxAmount[]) =>
+    expected.every((x) => lines.some((y) => x.taxId === y.taxId && near(x.baseMinor, y.baseMinor) && near(x.amountMinor, y.amountMinor)));
   try {
     return (
-      sameTaxes(computeTaxes('gross', now.grossMinor, inputs, rules).lines, lines) ||
-      (now.baseMinor >= 0 && sameTaxes(computeTaxes('base', now.baseMinor, inputs, rules).lines, lines))
+      matches(computeTaxes('gross', now.grossMinor, inputs, rules).lines) ||
+      (now.baseMinor >= 0 && matches(computeTaxes('base', now.baseMinor, inputs, rules).lines))
     );
   } catch {
     return false;
@@ -226,9 +233,9 @@ export function followsRates(amountMinor: Minor, lines: readonly TaxAmount[], ru
 const stored = (lines: TaxAmount[]): TaxAmount[] => lines.sort((a, b) => (a.taxId < b.taxId ? -1 : 1));
 
 /** Cambió el monto y nadie tocó los impuestos: si seguían la tasa se recalculan; si no, se quedan y tienen que caber. */
-export function rescaleTaxes(before: Minor, after: Minor, lines: readonly TaxAmount[], rules: TaxRules): TaxAmount[] {
+export function rescaleTaxes(before: Minor, after: Minor, lines: readonly TaxAmount[], rules: TaxRules, slackMinor = 0): TaxAmount[] {
   if (lines.length === 0 || before === after) return [...lines];
-  if (followsRates(before, lines, rules)) return stored(computeTaxes('total', after, lines.map((l) => ({ taxId: l.taxId })), rules).lines);
+  if (followsRates(before, lines, rules, slackMinor)) return stored(computeTaxes('total', after, lines.map((l) => ({ taxId: l.taxId })), rules).lines);
   // Escrito a mano: el impuesto se queda. Su base también, salvo que fuera todo lo que había.
   const old = readBreakdown(before, lines, rules);
   const kept = lines.map(({ taxId, baseMinor, amountMinor }): TaxInput => {
@@ -237,6 +244,71 @@ export function rescaleTaxes(before: Minor, after: Minor, lines: readonly TaxAmo
     return baseMinor === whole ? { taxId, amountMinor } : { taxId, baseMinor, amountMinor };
   });
   return stored(computeTaxes('total', after, kept, rules).lines);
+}
+
+/**
+ * Un recibo repartido en partes: qué impuestos le tocan a cada una. `lines` son los del recibo entero y `amounts` suma
+ * su monto. Lo que sale siempre cumple:
+ * - cada línea suma, entre todas las partes, la del recibo: ni un centavo de más ni de menos;
+ * - en cada parte, base + ITBIS − retenido es su monto, y nada es negativo.
+ *
+ * Si seguían la tasa, cada parte hace su propia cuenta y los centavos de diferencia van a la última (o a la anterior,
+ * si ahí no caben). Los escritos a mano se reparten en proporción al monto.
+ */
+export function shareTaxes(lines: readonly TaxAmount[], amounts: readonly Minor[], rules: TaxRules): TaxAmount[][] {
+  if (lines.length === 0) return amounts.map(() => []);
+  const receipt = readBreakdown(plus(...amounts), lines, rules);
+  const vat = lines.map((l) => rules.get(l.taxId)?.kind !== 'withholding');
+  // De qué es base cada línea: de todo lo que hay (y entonces, en cada parte también) o de un trozo que apuntó alguien.
+  const wholeOf = lines.map((l, x): 'vat' | 'net' | null => {
+    const rule = rules.get(l.taxId);
+    if (!vat[x] && rule !== undefined && isVatWithholding(rule)) return l.baseMinor === receipt.vatMinor ? 'vat' : null;
+    return l.baseMinor === receipt.baseMinor ? 'net' : null;
+  });
+  const byRate = wholeOf.every((w) => w !== null) && followsRates(receipt.totalMinor, lines, rules, amounts.length);
+  const taxOf: Minor[][] = byRate
+    ? amounts.map((amount) => {
+        const own = computeTaxes('total', amount, lines.map((l) => ({ taxId: l.taxId })), rules).lines;
+        return lines.map((l) => own.find((o) => o.taxId === l.taxId)!.amountMinor);
+      })
+    : (() => {
+        const shares = lines.map((l) => shareOut(l.amountMinor, amounts));
+        return amounts.map((_, i) => shares.map((s) => s[i]!));
+      })();
+
+  /** Lo que queda sin ITBIS en una parte. Negativo: le tocó más impuesto del que cabe. */
+  const net = (i: number): Minor => amounts[i]! - taxOf[i]!.reduce((s, t, x) => s + (vat[x] ? t : -t), 0);
+  const last = amounts.length - 1;
+  // Primero el ITBIS y después lo retenido, que se calcula sobre él.
+  for (const x of [...lines.keys()].sort((a, b) => Number(vat[b]) - Number(vat[a]))) {
+    let left = lines[x]!.amountMinor - taxOf.reduce((s, t) => s + t[x]!, 0);
+    for (let i = last; i >= 0 && left !== 0; i -= 1) {
+      const room = left > 0 ? (vat[x] ? Math.max(net(i), 0) : left) : vat[x] ? taxOf[i]![x]! : Math.min(taxOf[i]![x]!, Math.max(net(i), 0));
+      const step = Math.sign(left) * Math.min(Math.abs(left), room);
+      taxOf[i]![x]! += step;
+      left -= step;
+    }
+    taxOf[last]![x]! += left;
+  }
+  // En partes de pocos centavos el redondeo puede pasarse: lo que no cabe se va a la parte con más sitio.
+  for (let i = 0; i <= last; i += 1) {
+    while (net(i) < 0) {
+      const x = [...lines.keys()].filter((k) => vat[k]).reduce((a, b) => (taxOf[i]![b]! > taxOf[i]![a]! ? b : a));
+      const to = amounts.reduce((best, _, j) => (net(j) > net(best) ? j : best), 0);
+      const step = Math.min(-net(i), taxOf[i]![x]!, net(to));
+      taxOf[i]![x]! -= step;
+      taxOf[to]![x]! += step;
+    }
+  }
+  const bases = lines.map((l, x) => (wholeOf[x] === null ? shareOut(l.baseMinor, amounts) : null));
+  return amounts.map((_, i) => {
+    const vatMinor = taxOf[i]!.reduce((s, t, x) => s + (vat[x] ? t : 0), 0);
+    return stored(
+      lines
+        .map((l, x) => ({ taxId: l.taxId, baseMinor: bases[x]?.[i] ?? (wholeOf[x] === 'vat' ? vatMinor : net(i)), amountMinor: taxOf[i]![x]! }))
+        .filter((l) => l.baseMinor > 0 || l.amountMinor > 0),
+    );
+  });
 }
 
 /** ¿Vale ese día? Manda la fecha del movimiento, no la de hoy: lo de junio se anota con la tasa de junio. */

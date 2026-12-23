@@ -178,6 +178,8 @@ const WITHHELD = `COALESCE((SELECT SUM(x.amount_minor) FROM transaction_taxes x 
   WHERE x.transaction_id = t.id AND k.kind = 'withholding'), 0)`;
 const AMOUNT = `(CASE WHEN t.id IS NULL THEN e.amount_minor WHEN e.amount_minor IS NULL THEN t.amount_minor + ${WITHHELD}
   ELSE MIN(e.amount_minor, t.amount_minor + ${WITHHELD}) END)`;
+/** Los libros suman con esta misma definición (core/books/facts.ts). */
+export { AMOUNT as DEBT_LINE_AMOUNT, COUNTS as DEBT_LINE_COUNTS };
 
 type DebtRow = DebtRecord & { charged: number | null; paid: number | null; last_date: string | null; schedule_ids: string };
 

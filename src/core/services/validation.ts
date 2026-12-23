@@ -29,6 +29,7 @@ import type { Direction, FieldValue, FieldValues, Id, IsoDate, Minor, Tax, TxKin
 import type { CoreDeps } from '../uow';
 import type { TransferDraft, TxDraft } from './transactions';
 import { reservedSql } from './available';
+import { receiptHeadSql, receiptMinorSql } from './receipts';
 
 /** Aviso far_date: fecha a más de estos días de hoy (prueba 84). */
 export const FAR_DATE_DAYS = 90;
@@ -415,9 +416,10 @@ export async function computeWarnings(tx: SqlExecutor, items: readonly WarnItem[
       const min = dates.reduce((a, b) => (b < a ? b : a));
       const max = dates.reduce((a, b) => (b > a ? b : a));
       const rows = await tx.all<DuplicateCandidate>(
-        `SELECT id, seq, account_id, direction, amount_minor, date, description FROM transactions
-         WHERE status = 'active' AND kind <> 'opening' AND account_id IN (${placeholders(accountIds.length)})
-           AND date BETWEEN date(?, '-${DUPLICATE_WINDOW_DAYS} days') AND date(?, '+${DUPLICATE_WINDOW_DAYS} days')`,
+        // Una compra dividida se compara entera: una vez y con su total.
+        `SELECT t.id, t.seq, t.account_id, t.direction, ${receiptMinorSql('t')} AS amount_minor, t.date, t.description FROM transactions t
+         WHERE t.status = 'active' AND t.kind <> 'opening' AND t.account_id IN (${placeholders(accountIds.length)}) AND ${receiptHeadSql('t')}
+           AND t.date BETWEEN date(?, '-${DUPLICATE_WINDOW_DAYS} days') AND date(?, '+${DUPLICATE_WINDOW_DAYS} days')`,
         [...accountIds, min, max],
       );
       for (const r of rows) {
@@ -503,6 +505,7 @@ export async function voucherWarnings(
     Object.entries(leg.values).flatMap(([fieldId, v]) => (v.type === 'text' && looksLikeVoucher(v.value) ? [{ leg, fieldId, parsed: parseVoucher(v.value) }] : [])),
   );
   if (found.length === 0) return [];
+  const told = new Set<string>(); // las partes de un recibo traen el mismo papel: se avisa una vez
   const numbers = [...new Set(found.flatMap((f) => (f.parsed.ok ? [f.parsed.value.value] : [])))];
   const rows = await tx.all<{ field_id: Id; contact_field: Id | null; id: Id | null; seq: number; direction: string; value: string; contact: Id | null }>(
     `SELECT f.id AS field_id, cf.id AS contact_field, t.id, t.seq, t.direction, v.value_text AS value,
@@ -518,6 +521,9 @@ export async function voucherWarnings(
   const out: Warning[] = [];
   for (const { leg, fieldId, parsed } of found) {
     if (!rows.some((r) => r.field_id === fieldId)) continue; // un texto cualquiera, no el campo del comprobante
+    const text = parsed.ok ? parsed.value.value : JSON.stringify(leg.values[fieldId]);
+    if (told.has(text)) continue;
+    told.add(text);
     if (!parsed.ok) {
       out.push({ code: 'voucher_invalid', reason: parsed.error.reason, suggestion: parsed.error.suggestion });
       continue;
@@ -569,6 +575,8 @@ export function draftLegs(draft: TxDraft | TransferDraft): Leg[] {
 
 type EditingState = {
   ids: Id[];
+  /** Lo que suman las demás partes de su recibo: la compra que se compara es la entera. */
+  siblingsMinor: Minor;
   previous: Contribution[];
   values: FieldValues;
 };
@@ -577,10 +585,13 @@ async function loadEditing(tx: SqlExecutor, editingId: Id | undefined): Promise<
   if (editingId === undefined) return null;
   const rows = await tx.all<{ id: string; account_id: string; direction: string; amount_minor: number; status: string }>(
     `SELECT id, account_id, direction, amount_minor, status FROM transactions
-     WHERE id = ? OR (transfer_group_id IS NOT NULL
-       AND transfer_group_id = (SELECT transfer_group_id FROM transactions WHERE id = ?))`,
-    [editingId, editingId],
+     WHERE id = :id OR (transfer_group_id IS NOT NULL
+       AND transfer_group_id = (SELECT transfer_group_id FROM transactions WHERE id = :id))
+       OR id IN (SELECT m.transaction_id FROM transaction_groups g JOIN transaction_groups m ON m.group_id = g.group_id WHERE g.transaction_id = :id)`,
+    { id: editingId },
   );
+  const self = rows.find((r) => r.id === editingId);
+  const siblings = rows.filter((r) => r.id !== editingId && r.account_id === self?.account_id);
   if (rows.length === 0) return null;
   const valueRows = await tx.all<FieldValueRecord>(
     `SELECT ${selectColumns('transaction_field_values')} FROM transaction_field_values WHERE transaction_id = ?`,
@@ -589,6 +600,7 @@ async function loadEditing(tx: SqlExecutor, editingId: Id | undefined): Promise<
   const values = groupFieldValues(valueRows).get(editingId) ?? {};
   return {
     ids: rows.map((r) => r.id),
+    siblingsMinor: siblings.reduce((sum, r) => Money.add(sum, Number(r.amount_minor)), 0),
     previous: rows
       .filter((r) => r.status === 'active')
       .map((r) => ({ accountId: r.account_id, signedMinor: Money.signed(Number(r.amount_minor), r.direction as Direction) })),
@@ -617,7 +629,7 @@ export function createValidationService(deps: Pick<CoreDeps, 'clock'>): Validati
     },
 
     async warnings(tx, workspaceId, draft, opts = {}) {
-      const legs = draftLegs(draft);
+      let legs = draftLegs(draft);
       // Cuentas de otro espacio: el guardado las rechazaría; aquí no se avisa de nada.
       const owned = await tx.all<{ id: string }>(
         `SELECT id FROM accounts WHERE workspace_id = ? AND id IN (${placeholders(legs.length)})`,
@@ -626,6 +638,8 @@ export function createValidationService(deps: Pick<CoreDeps, 'clock'>): Validati
       const ownedIds = new Set(owned.map((r) => r.id));
       if (!legs.every((l) => ownedIds.has(l.accountId))) return [];
       const editing = await loadEditing(tx, opts.editingId);
+      const siblingsMinor = editing?.siblingsMinor ?? 0;
+      if (siblingsMinor > 0) legs = legs.map((l) => (Money.isValidAmount(l.amountMinor) ? { ...l, amountMinor: Money.add(l.amountMinor, siblingsMinor) } : l));
       const [warnings] = await computeWarnings(
         tx,
         [{ legs, previous: editing?.previous ?? [], excludeIds: editing?.ids ?? [] }],

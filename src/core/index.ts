@@ -8,6 +8,7 @@ import { createAccountsService, type AccountsService } from './services/accounts
 import { createAuditService, createAuditWriter, type AuditService } from './services/audit';
 import { createAuthService, type AuthService } from './services/auth';
 import { createBackupService, type AutoCopySink, type BackupService } from './services/backup';
+import { createBooksService, type BooksService } from './services/books';
 import { createBatchesService, type BatchesService } from './services/batches';
 import { createBudgetsService, type BudgetsService } from './services/budgets';
 import { createCashService, type CashService } from './services/cash';
@@ -25,6 +26,7 @@ import { createSchedulesService, type SchedulesService } from './services/schedu
 import { createSettingsService, type SettingsService } from './services/settings';
 import { createSignalsService, type SignalsService } from './services/signals';
 import { createTaxesService, type TaxesService } from './services/taxes';
+import { createSplitsService, type SplitsService } from './services/splits';
 import { createTemplatesService, type TemplatesService } from './services/templates';
 import { createVouchersService, type VouchersService } from './services/vouchers';
 import { createTransactionsService, type TransactionsService } from './services/transactions';
@@ -56,7 +58,8 @@ export interface CuadraDeps {
 export interface Cuadra {
   readonly workspaces: WorkspacesService;
   readonly accounts: AccountsService;
-  readonly transactions: TransactionsService;
+  /** Movimientos; y las compras divididas: createSplit, split, unsplit, splitOf. */
+  readonly transactions: TransactionsService & SplitsService;
   readonly batches: BatchesService;
   readonly fields: FieldsService;
   readonly queries: QueriesService;
@@ -90,6 +93,8 @@ export interface Cuadra {
   /** Arqueo de caja. */
   readonly cash: CashService;
   readonly signals: SignalsService;
+  /** Contabilidad derivada: catálogo, diario, mayor, balanza y estados. */
+  readonly books: BooksService;
   /** Se emite tras cada COMMIT con las tablas tocadas. La UI invalida consultas con esto. */
   subscribe(listener: (e: ChangeEvent) => void): () => void;
   readonly info: { driver: SqlDriverInfo; schemaVersion: number };
@@ -110,7 +115,7 @@ export function createCuadra(deps: CuadraDeps): Cuadra {
   const iterations = deps.pbkdf2Iterations;
   const reports = createReportsService(core);
   const signals = createSignalsService(core);
-  const transactions = createTransactionsService(core);
+  const transactions = { ...createTransactionsService(core), ...createSplitsService(core) };
   return {
     workspaces: createWorkspacesService(core),
     accounts: createAccountsService(core),
@@ -143,6 +148,7 @@ export function createCuadra(deps: CuadraDeps): Cuadra {
     closings: createClosingsService(core, signals),
     cash: createCashService(core),
     signals,
+    books: createBooksService(core),
     subscribe: (listener) => events.subscribe(listener),
     info: Object.freeze({ driver: deps.driver.info, schemaVersion: deps.schemaVersion ?? 0 }),
   };
@@ -188,6 +194,7 @@ export {
   type RuleOccurrence,
 } from './schedule-rule';
 export * from './quicktext';
+export { shareOut, splitBalance, type SplitBalance } from './split';
 export { TABLE_NAMES, type ChangeEvent, type TableName } from './events';
 export {
   describeFilter,
@@ -267,6 +274,8 @@ export type {
   BackupTable,
 } from './services/backup';
 export type { BatchesService, CaptureInput, CaptureResult, CaptureRow, CaptureRowError } from './services/batches';
+export type { BookRange, BooksPack, BooksService, JournalSource } from './services/books';
+export type * from './books/types';
 export type {
   BudgetItemInput,
   BudgetMonth,
@@ -345,7 +354,8 @@ export type {
   ScheduleView,
 } from './services/schedules';
 export type { SignalsService } from './services/signals';
-export type { SettingsMap, SettingsService, WorkspaceSettingsMap } from './services/settings';
+export type { SettingsMap, SettingsService, SpaceSetup, WorkspaceSettingsMap } from './services/settings';
+export type { SplitReceipt, SplitsService } from './services/splits';
 export type {
   AppliedTemplate,
   ApplyTemplateInput,
@@ -364,6 +374,8 @@ export type {
 export type {
   CreateManyDraft,
   CreateManyInput,
+  SplitDraft,
+  SplitPartInput,
   TransactionsService,
   TransferDraft,
   TxDraft,

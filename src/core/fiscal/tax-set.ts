@@ -2,9 +2,9 @@
 // una fila, se puede cambiar de nombre, desactivar o añadir otra. Una tasa que la ley cambió trae las dos filas, la
 // vieja con su fecha de fin, para que un movimiento de antes se anote con la de su día.
 //
-// Fuente: Código Tributario (arts. 309, 341 y 343), Ley 30-26 y Aviso 10-26 de la DGII para el cambio del 1 de julio
-// de 2026, y el folleto de retenciones de la DGII de diciembre de 2026 (informativo, sin validez legal).
+// Los porcentajes, sus fechas y su fuente están en do/rates.ts. Aquí solo se elige cuáles se ofrecen y cómo se llaman.
 import type { AppliesTo, IsoDate, TaxKind } from '../types';
+import { RATES, type RateKey } from './do/rates';
 
 export interface TaxSetEntry {
   key: string;
@@ -20,32 +20,30 @@ export interface TaxSetEntry {
   slot: number;
 }
 
-const LAW_30_26 = '2026-07-01';
-const BEFORE_LAW_30_26 = '2026-06-30';
-const entry = (slot: number, key: string, name: string, kind: TaxKind, rateBp: number, more: Partial<TaxSetEntry> = {}): TaxSetEntry => ({
-  slot,
-  key,
-  name,
-  kind,
-  rateBp,
-  appliesTo: 'both',
-  from: null,
-  to: null,
-  ...more,
-});
+/** Una tasa de la ley en todos sus tramos: una entrada por tramo, en el mismo sitio. La fecha y el porcentaje salen de `RATES`. */
+const byLaw = (slot: number, rate: RateKey, key: string, label: string, kind: TaxKind): TaxSetEntry[] =>
+  RATES[rate].map((row, n) => ({
+    slot,
+    key: `${key}_${row.value / 100}`,
+    name: `${label} ${row.value / 100} %`,
+    kind,
+    rateBp: row.value,
+    appliesTo: 'both',
+    // Del primer tramo se sabe desde cuándo hay fuente, no desde cuándo vale: en el libro no pone límite.
+    from: n === 0 ? null : row.from,
+    to: row.to,
+  }));
 
 export const DOMINICAN_TAX_SET: readonly TaxSetEntry[] = [
-  entry(0, 'itbis_18', 'ITBIS 18 %', 'vat', 1800),
-  entry(1, 'itbis_16', 'ITBIS 16 %', 'vat', 1600),
-  entry(2, 'itbis_exento', 'Exento de ITBIS', 'vat', 0),
+  ...byLaw(0, 'itbis_general', 'itbis', 'ITBIS', 'vat'),
+  ...byLaw(1, 'itbis_reduced', 'itbis', 'ITBIS', 'vat'),
+  { slot: 2, key: 'itbis_exento', name: 'Exento de ITBIS', kind: 'vat', rateBp: 0, appliesTo: 'both', from: null, to: null },
   // A una sociedad por servicios profesionales o alquiler de equipos (NG 02-05).
-  entry(3, 'ret_itbis_30', 'Retención de ITBIS 30 %', 'withholding', 3000),
+  ...byLaw(3, 'vat_withheld_30', 'ret_itbis', 'Retención de ITBIS', 'withholding'),
   // A personas físicas por servicios, vigilancia, RST y compras a no registrados.
-  entry(4, 'ret_itbis_100', 'Retención de ITBIS 100 %', 'withholding', 10_000),
-  // Honorarios, comisiones y alquileres pagados a personas físicas.
-  entry(5, 'ret_isr_15', 'Retención de ISR 15 %', 'withholding', 1500, { from: LAW_30_26 }),
+  ...byLaw(4, 'vat_withheld_100', 'ret_itbis', 'Retención de ITBIS', 'withholding'),
+  // Honorarios, comisiones y alquileres pagados a personas físicas: los dos llevan siempre la misma tasa.
+  ...byLaw(5, 'isr_fees', 'ret_isr', 'Retención de ISR', 'withholding'),
   // Servicios técnicos y trabajos no personales.
-  entry(6, 'ret_isr_3', 'Retención de ISR 3 %', 'withholding', 300, { from: LAW_30_26 }),
-  entry(5, 'ret_isr_10', 'Retención de ISR 10 %', 'withholding', 1000, { to: BEFORE_LAW_30_26 }),
-  entry(6, 'ret_isr_2', 'Retención de ISR 2 %', 'withholding', 200, { to: BEFORE_LAW_30_26 }),
+  ...byLaw(6, 'isr_technical', 'ret_isr', 'Retención de ISR', 'withholding'),
 ];

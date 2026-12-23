@@ -12,7 +12,7 @@ import { parseVoucher, looksLikeVoucher, type VoucherType } from '../fiscal/vouc
 import { DOMINICAN_TAX_SET } from '../fiscal/tax-set';
 import { Money } from '../money';
 import type { SqlExecutor } from '../ports';
-import { insertSql, parseTaxes, recordValues, selectColumns, taxesJsonSql, toTax, type TaxRecord } from '../sql/rows';
+import { insertSql, parseTaxes, recordValues, selectColumns, taxesJsonSql, toTax, vatAlreadyCountedSql, type TaxRecord } from '../sql/rows';
 import { inForce, isVatWithholding, readBreakdown, taxInForce, taxRejected, VAT_WITHHOLDING_PREFIX, type TaxBreakdown, type TaxInput } from '../tax-math';
 import type { AppliesTo, Direction, Id, IsoDate, Minor, Mutation, Tax, TaxIdKind, TaxKind } from '../types';
 import { mutate, readTx, type CoreDeps, type UowCtx } from '../uow';
@@ -271,10 +271,7 @@ export async function loadTaxDocuments(tx: SqlExecutor, taxes: ReadonlyMap<Id, T
      FROM (
        SELECT 'transaction' AS source, t.id, t.seq AS number, t.account_id, NULL AS debt_id, t.date, t.direction, t.description, t.amount_minor AS total,
          ${roleOption('category')} AS category, ${roleOption('contact')} AS contact_id, ${voucherJson('transaction_id', 't.id')} AS voucher, ${REFERENCE} AS reference,
-         EXISTS (SELECT 1 FROM debt_entries e JOIN debt_entries c ON c.debt_id = e.debt_id AND c.kind = 'charge' AND c.voided_at IS NULL
-                 WHERE e.transaction_id = t.id AND e.voided_at IS NULL AND e.kind = 'payment'
-                   AND (EXISTS (SELECT 1 FROM debt_entry_taxes y JOIN taxes k ON k.id = y.tax_id AND k.kind = 'vat' WHERE y.debt_entry_id = c.id)
-                     OR EXISTS (SELECT 1 FROM invoice_lines n JOIN invoices i ON i.id = n.invoice_id WHERE i.debt_entry_id = c.id AND n.tax_id IS NOT NULL))) AS already_taxed,
+         ${vatAlreadyCountedSql('t')} AS already_taxed,
          ${taxesJsonSql('t.id')} AS taxes
        FROM transactions t
        WHERE t.workspace_id = :ws AND t.status = 'active' AND t.kind IN ('income', 'expense') AND ${within('t.date', 't.id', 'transaction_id')}

@@ -45,6 +45,7 @@ import type {
   Warning,
 } from '../types';
 import { mutate, readTx, type CoreDeps, type UowCtx } from '../uow';
+import { receiptHeadSql } from './receipts';
 import { OPENING_DESCRIPTION, type OpeningInput } from './accounts';
 import { diffTransaction, transactionHistory, type AuditRecordInput } from './audit';
 import {
@@ -70,7 +71,7 @@ import {
   type WarnItem,
   type WorkspaceContext,
 } from './validation';
-import { insertVouchers, syncMovementVoucher, vouchersOf } from './voucher-store';
+import { insertVouchers, syncVouchers, vouchersOf } from './voucher-store';
 
 export interface TxDraft {
   accountId: Id;
@@ -94,6 +95,24 @@ export interface TransferDraft {
   description: string;
   notes?: string;
   values?: FieldValues;
+}
+/** Una parte de un recibo dividido. */
+export interface SplitPartInput {
+  /** Movimiento que ya es parte del recibo. Sin él, la parte ocupa el primero libre o nace. */
+  id?: Id;
+  amountMinor: Minor;
+  /** Lo propio de la parte (su categoría). Se suma a los valores del recibo; null vacía. */
+  values?: Record<Id, FieldValue | null>;
+  notes?: string;
+  /**
+   * Los impuestos de esta parte sola ([] ninguno). Sin darlos se le reparten los del recibo: los de una tasa se calculan
+   * sobre su monto y la última parte cuadra el centavo, de modo que la suma es la del recibo.
+   */
+  taxes?: readonly TaxInput[];
+}
+/** Una compra que va a varias categorías. `amountMinor` es el total del recibo y las partes lo suman; `taxes`, los de las partes que no traen los suyos. */
+export interface SplitDraft extends TxDraft {
+  parts: SplitPartInput[];
 }
 export type TxPatch = Partial<Pick<TxDraft, 'kind' | 'amountMinor' | 'date' | 'description' | 'notes'>> & {
   values?: Record<Id, FieldValue | null>; // null = vaciar
@@ -144,13 +163,21 @@ export interface TransactionsService {
   createTransfer(draft: TransferDraft): Promise<Mutation<{ out: Transaction; in: Transaction }>>;
   /** Crea o edita el único saldo inicial de la cuenta. */
   setOpening(accountId: Id, input: OpeningInput): Promise<Mutation<Transaction>>;
-  /** En transferencias aplica a los dos lados (monto, fecha, descripción, notas, valores). */
+  /**
+   * En transferencias aplica a los dos lados (monto, fecha, descripción, notas, valores). En una compra dividida, fecha,
+   * descripción, tipo y comprobante van a todas las partes, y notas, impuestos y los demás valores solo a esta; su monto
+   * se cambia con split.
+   * 'account_change_forbidden': para mover de cuenta, la UI ofrece "anular y registrar en otra".
+   */
   update(id: Id, patch: TxPatch): Promise<Mutation<Transaction>>;
-  /** 'account_change_forbidden': para mover de cuenta, la UI ofrece "anular y registrar en otra". */
+  /** Anular o restaurar una parte de una compra dividida anula o restaura la compra entera. */
   void(id: Id, reason?: string): Promise<Mutation<Transaction>>;
   restore(id: Id): Promise<Mutation<Transaction>>;
-  /** Devuelve un borrador (no guarda, no consume seq) con fecha de hoy y los mismos valores activos. */
-  duplicate(id: Id, opts?: { date?: IsoDate }): Promise<TxDraft | TransferDraft>;
+  /**
+   * Devuelve un borrador (no guarda, no consume seq) con fecha de hoy y los mismos valores activos. De una compra
+   * dividida, el recibo entero con sus `parts`, listo para createSplit (también en otra cuenta).
+   */
+  duplicate(id: Id, opts?: { date?: IsoDate }): Promise<TxDraft | TransferDraft | SplitDraft>;
   history(id: Id): Promise<AuditEntry[]>; // incluye el otro lado si es transferencia
   suggestDescriptions(
     workspaceId: Id,
@@ -164,54 +191,75 @@ export interface TransactionsService {
 
 // ── Lectura ──────────────────────────────────────────────────────────────────────────
 
-interface Loaded {
+export interface Loaded {
   tx: Transaction;
   /** El otro lado si es transferencia. */
   other: { tx: Transaction } | null;
+  /** Si alguna vez se dividió: su grupo y todas sus partes por número, también las juntadas (monto 0). */
+  receipt: { groupId: Id; members: Transaction[] } | null;
 }
 
 const TX_COLUMNS = selectColumns('transactions');
 
-async function loadOne(ex: SqlExecutor, id: Id): Promise<Loaded> {
-  const record = await ex.get<TransactionRecord & { taxes: string }>(
-    `SELECT ${TX_COLUMNS}, ${taxesJsonSql('transactions.id')} AS taxes FROM transactions WHERE id = ?`,
-    [id],
+/** Dos viajes: el movimiento con los que van con él (otro lado o partes), y los valores de todos. */
+export async function loadOne(ex: SqlExecutor, id: Id): Promise<Loaded> {
+  const records = await ex.all<TransactionRecord & { split_group: string | null; taxes: string }>(
+    `SELECT ${TX_COLUMNS}, (SELECT g.group_id FROM transaction_groups g WHERE g.transaction_id = transactions.id) AS split_group,
+       ${taxesJsonSql('transactions.id')} AS taxes
+     FROM transactions WHERE id IN (
+       SELECT :id
+       UNION SELECT o.id FROM transactions t JOIN transactions o ON o.transfer_group_id = t.transfer_group_id WHERE t.id = :id
+       UNION SELECT m.transaction_id FROM transaction_groups g JOIN transaction_groups m ON m.group_id = g.group_id WHERE g.transaction_id = :id
+     ) ORDER BY account_id, seq`,
+    { id },
   );
+  const record = records.find((r) => r.id === id);
   if (!record) throw new DomainError('not_found', { entity: 'transaction', id });
-  const otherRecord =
-    record.transfer_group_id === null
-      ? undefined
-      : await ex.get<TransactionRecord>(`SELECT ${TX_COLUMNS} FROM transactions WHERE transfer_group_id = ? AND id <> ?`, [
-          record.transfer_group_id,
-          id,
-        ]);
-  const ids = otherRecord ? [id, otherRecord.id] : [id];
   const values = groupFieldValues(
     await ex.all<FieldValueRecord>(
       `SELECT ${selectColumns('transaction_field_values')} FROM transaction_field_values
-       WHERE transaction_id IN (${ids.map(() => '?').join(', ')})`,
-      ids,
+       WHERE transaction_id IN (${records.map(() => '?').join(', ')})`,
+      records.map((r) => r.id),
     ),
   );
   const cp = (r: TransactionRecord) => ({ accountId: r.account_id, transactionId: r.id, seq: Number(r.seq) });
-  const tx = toTransaction(record, values.get(id) ?? {}, otherRecord ? cp(otherRecord) : null, parseTaxes(record.taxes));
-  const other = otherRecord ? { tx: toTransaction(otherRecord, values.get(otherRecord.id) ?? {}, cp(record)) } : null;
-  return { tx, other };
+  if (record.transfer_group_id !== null) {
+    const pair = records.find((r) => r.id !== id);
+    const tx = toTransaction(record, values.get(id) ?? {}, pair ? cp(pair) : null);
+    return { tx, other: pair ? { tx: toTransaction(pair, values.get(pair.id) ?? {}, cp(record)) } : null, receipt: null };
+  }
+  const members = records.map((r) => toTransaction(r, values.get(r.id) ?? {}, null, parseTaxes(r.taxes)));
+  return {
+    tx: members.find((m) => m.id === id)!,
+    other: null,
+    receipt: record.split_group === null ? null : { groupId: record.split_group, members },
+  };
 }
 
 /** Espacio de un movimiento (inmutable: se puede leer fuera de la transacción). */
-async function workspaceOfTransaction(ex: Pick<SqlExecutor, 'get'>, id: Id): Promise<Id> {
+export async function workspaceOfTransaction(ex: Pick<SqlExecutor, 'get'>, id: Id): Promise<Id> {
   const row = await ex.get<{ workspace_id: string }>('SELECT workspace_id FROM transactions WHERE id = ?', [id]);
   if (!row) throw new DomainError('not_found', { entity: 'transaction', id });
   return row.workspace_id;
 }
 
-const legsOf = (l: Loaded): Transaction[] => (l.other ? [l.tx, l.other.tx] : [l.tx]);
+/** El movimiento y todo lo que cambia con él: el otro lado, o las demás partes de su recibo. */
+const legsOf = (l: Loaded): Transaction[] =>
+  l.other ? [l.tx, l.other.tx] : [l.tx, ...(l.receipt?.members ?? []).filter((m) => m.id !== l.tx.id)];
 
-const contributionOf = (t: Pick<Transaction, 'accountId' | 'amountMinor' | 'direction' | 'status'>): Contribution[] =>
+/** Las partes vivas de un recibo. Las que se juntaron quedaron con monto 0 (receipts.ts). */
+export const livePartsOf = (members: readonly Transaction[]): Transaction[] => members.filter((m, i) => i === 0 || m.amountMinor > 0);
+
+/** ¿Está dividido ahora mismo? */
+const isDivided = (l: Loaded): boolean => l.receipt !== null && livePartsOf(l.receipt.members).length > 1;
+
+/** Una parte que se juntó con las demás: existe para que no falte su número. */
+const isJoined = (l: Loaded, t: Transaction): boolean => t.amountMinor === 0 && l.receipt !== null && l.receipt.members[0]!.id !== t.id;
+
+export const contributionOf = (t: Pick<Transaction, 'accountId' | 'amountMinor' | 'direction' | 'status'>): Contribution[] =>
   t.status === 'active' ? [{ accountId: t.accountId, signedMinor: Money.signed(t.amountMinor, t.direction) }] : [];
 
-const asLeg = (t: Transaction): Leg => ({
+export const asLeg = (t: Transaction): Leg => ({
   accountId: t.accountId,
   kind: t.kind,
   direction: t.direction,
@@ -225,7 +273,7 @@ const asLeg = (t: Transaction): Leg => ({
 // ── Escritura de filas nuevas ────────────────────────────────────────────────────────
 
 /** Fila nueva aún sin seq. */
-interface PendingRow extends Leg {
+export interface PendingRow extends Leg {
   id: Id;
   transferGroupId: Id | null;
   status: 'active' | 'voided';
@@ -289,7 +337,7 @@ function normalizeItem(draft: CreateManyDraft | TxDraft | TransferDraft, ids: Uo
 }
 
 /** Un NCF bien escrito se guarda siempre igual («b01-123» → «B0100000123»): así se busca y se compara. */
-function canonicalVouchers<V extends FieldValue | null>(ctx: WorkspaceContext, values: Readonly<Record<Id, V>>): Record<Id, V> {
+export function canonicalVouchers<V extends FieldValue | null>(ctx: WorkspaceContext, values: Readonly<Record<Id, V>>): Record<Id, V> {
   const out: Record<Id, V> = { ...values };
   for (const [fieldId, v] of Object.entries(out)) {
     if (v?.type !== 'text' || ctx.fields.get(fieldId)?.role !== 'reference') continue;
@@ -347,13 +395,15 @@ const taxToRecord = (transactionId: Id, x: TaxAmount): TransactionTaxRecord => (
  * escritura) y todos los pares van en UNA ida al worker con runSeries; los valores de campos en un runMany.
  * Si algo no cuadra, el trigger aborta y la transacción entera se deshace. Devuelve los registros.
  */
-async function insertRows(
+export async function insertRows(
   uow: Pick<UowCtx, 'tx' | 'clock' | 'touch' | 'ids'>,
   workspace: WorkspaceContext,
   rows: readonly PendingRow[],
   batchId: Id | null,
   /** Sentencias que deben ir antes en el mismo viaje (el INSERT del lote, al que apuntan las filas). */
   before: readonly SqlStep[] = [],
+  /** El papel de un recibo dividido es uno para todas sus partes: `shared` si nace ahora, `later` si ya existe y lo enlaza quien llama. */
+  vouchers: 'each' | 'shared' | 'later' = 'each',
 ): Promise<TransactionRecord[]> {
   const workspaceId = workspace.workspace.id;
   const now = uow.clock.now().toISOString();
@@ -431,12 +481,12 @@ async function insertRows(
     uow.touch('transaction_taxes');
   }
   uow.touch('transactions', 'accounts');
-  await insertVouchers(uow, workspaceId, vouchersOf(workspace, rows));
+  if (vouchers !== 'later') await insertVouchers(uow, workspaceId, vouchersOf(workspace, rows), { shared: vouchers === 'shared' });
   return records;
 }
 
 /** Instantánea para la línea '*' del historial al crear. */
-function snapshot(r: TransactionRecord, { values, taxes }: Pick<PendingRow, 'values' | 'taxes'>): Record<string, unknown> {
+export function snapshot(r: TransactionRecord, { values, taxes }: Pick<PendingRow, 'values' | 'taxes'>): Record<string, unknown> {
   return {
     accountId: r.account_id,
     seq: Number(r.seq),
@@ -452,7 +502,7 @@ function snapshot(r: TransactionRecord, { values, taxes }: Pick<PendingRow, 'val
   };
 }
 
-function toTransactions(records: readonly TransactionRecord[], rows: readonly PendingRow[]): Transaction[] {
+export function toTransactions(records: readonly TransactionRecord[], rows: readonly PendingRow[]): Transaction[] {
   return records.map((r, i) => {
     const other = r.transfer_group_id === null ? undefined : records.find((o) => o.transfer_group_id === r.transfer_group_id && o.id !== r.id);
     const { values, taxes } = rows[i]!;
@@ -592,7 +642,7 @@ export async function insertBatch(
 // ── Actualizaciones ──────────────────────────────────────────────────────────────────
 
 /** Escribe el estado `after` de un lado (y sus valores de campos que cambiaron). */
-async function writeEdits(
+export async function writeEdits(
   uow: Pick<UowCtx, 'tx' | 'touch'>,
   before: Transaction,
   after: Transaction,
@@ -655,6 +705,10 @@ async function writeEdits(
   uow.touch('transactions');
 }
 
+/** Los lados activos para avisar: un recibo dividido es una sola compra, con su total. */
+export const asOneLeg = (parts: readonly Transaction[]): Leg[] =>
+  parts.length === 0 ? [] : [{ ...asLeg(parts[0]!), amountMinor: sumAmountsOrThrow(parts.map((p) => p.amountMinor)) }];
+
 /** Un movimiento y, si es transferencia, su otro lado. */
 type Sides = { tx: Transaction; other: { tx: Transaction } | null };
 
@@ -669,7 +723,7 @@ function auditTarget(l: Sides): { entityType: 'transaction' | 'transfer'; entity
 const messageKey = (l: Sides, verb: 'create' | 'edit' | 'void' | 'restore') =>
   `audit.${l.tx.kind === 'transfer' ? 'transfer' : l.tx.kind === 'opening' ? 'opening' : 'tx'}.${verb}`;
 
-function auditParams(t: Transaction, extra: Record<string, unknown> = {}): Record<string, unknown> {
+export function auditParams(t: Transaction, extra: Record<string, unknown> = {}): Record<string, unknown> {
   return { seq: t.seq, kind: t.kind, amountMinor: t.amountMinor, description: t.description, date: t.date, ...extra };
 }
 
@@ -733,8 +787,10 @@ export function createTransactionsService(deps: CoreDeps): TransactionsService {
         sumAmountsOrThrow(afters.map((a) => a.amountMinor)) - sumAmountsOrThrow(befores.map((b) => b.amountMinor));
       await assertWorkspaceCapacity(ctx.tx, workspaceId, grown);
 
+      const active = afters.filter((a) => a.status === 'active');
+      const divided = isDivided(loaded);
       const item: WarnItem = {
-        legs: afters.filter((a) => a.status === 'active').map(asLeg),
+        legs: divided ? asOneLeg(active) : active.map(asLeg),
         previous: befores.flatMap(contributionOf),
         excludeIds: befores.map((b) => b.id),
       };
@@ -746,18 +802,21 @@ export function createTransactionsService(deps: CoreDeps): TransactionsService {
       for (const w of warnings) ctx.warn(w);
       if (verb === 'edit') for (const w of await voucherWarnings(ctx.tx, workspaceId, afters, befores.map((b) => b.id))) ctx.warn(w);
 
-      for (const [i, b] of befores.entries()) {
-        await writeEdits(ctx, b, afters[i]!, now);
-        if (verb === 'edit') await syncMovementVoucher(ctx, ws, b, afters[i]!);
-      }
+      const touched = new Set(changes.map((c) => c.entityId));
+      for (const [i, b] of befores.entries()) if (touched.has(b.id)) await writeEdits(ctx, b, afters[i]!, now);
+      if (verb === 'edit') await syncVouchers(ctx, ws, befores, afters);
       const target = auditTarget(loaded);
+      // Cambiar la categoría de una parte es cosa de esa parte; lo demás le pasa a la compra entera.
+      const whole = divided && [...touched].some((x) => x !== id);
       await ctx.audit.record(ctx.tx, {
         workspaceId,
         action: verb,
         ...target,
         batchId: loaded.tx.batchId,
-        message: messageKey(loaded, verb),
-        params: auditParams(afters[0]!, params),
+        message: whole ? `audit.split.${verb}` : messageKey(loaded, verb),
+        params: whole
+          ? auditParams(afters[0]!, { ...params, amountMinor: sumAmountsOrThrow(afters.map((a) => a.amountMinor)), parts: livePartsOf(loaded.receipt!.members).length })
+          : auditParams(afters[0]!, params),
         changes,
       });
       const counterpart = loaded.tx.counterpart;
@@ -833,11 +892,21 @@ export function createTransactionsService(deps: CoreDeps): TransactionsService {
           }
           kind = p.kind;
         }
-        const rawValues = canonicalVouchers(ws, normalizeValues(p.values));
+        if (p.amountMinor !== undefined && p.amountMinor !== l.tx.amountMinor && isDivided(l)) {
+          throw new DomainError('split_mismatch', { reason: 'part', id });
+        }
+        const asked = canonicalVouchers(ws, normalizeValues(p.values));
+        // El papel es del recibo entero: en una compra dividida se corrige en todas sus partes.
+        const shared = Object.fromEntries(Object.entries(asked).filter(([fieldId]) => ws.fields.get(fieldId)?.role === 'reference'));
+        // Al quitar los impuestos con el cambio de tipo, se quitan de la compra entera.
+        const stripped = kind !== l.tx.kind && p.taxes?.length === 0;
         if (p.taxes !== undefined && p.taxes.length > 0 && l.tx.kind !== 'income' && l.tx.kind !== 'expense') throw taxRejected('movement', { id });
         // El impuesto de una venta no es el de una compra: al cambiar el sentido, la persona dice cuál va.
-        if (kind !== l.tx.kind && p.taxes === undefined && l.tx.taxes.length > 0) throw taxRejected('direction', { id });
+        if (kind !== l.tx.kind && !stripped && legsOf(l).some((b) => b.taxes.length > 0 && (b.id !== id || p.taxes === undefined))) throw taxRejected('direction', { id });
         const afters = legsOf(l).map((b) => {
+          // De un recibo, las notas y los valores son de cada parte; en una transferencia, de los dos lados.
+          const own = l.receipt === null || b.id === id;
+          const rawValues = own ? asked : shared;
           const values: FieldValues = { ...b.values };
           for (const [fieldId, v] of Object.entries(rawValues)) {
             if (v === null) delete values[fieldId];
@@ -848,18 +917,18 @@ export function createTransactionsService(deps: CoreDeps): TransactionsService {
             ...b,
             kind,
             direction,
-            amountMinor: p.amountMinor ?? b.amountMinor,
+            amountMinor: own ? (p.amountMinor ?? b.amountMinor) : b.amountMinor,
             date: p.date ?? b.date,
             description: p.description !== undefined ? (typeof p.description === 'string' ? p.description.trim() : '') : b.description,
-            notes: p.notes !== undefined ? (p.notes ?? '').trim() : b.notes,
+            notes: own && p.notes !== undefined ? (p.notes ?? '').trim() : b.notes,
             values,
             updatedAt: now,
           };
           assertLeg(ws, asLeg(after), { isNew: false, previousValues: b.values, rawValues });
           after.taxes =
-            p.taxes === undefined
-              ? rescaleTaxes(b.amountMinor, after.amountMinor, b.taxes, ws.taxes)
-              : resolveTaxes({ ...after, taxes: p.taxes, keep: new Set(b.taxes.map((x) => x.taxId)) }, ws.taxes);
+            stripped || (own && p.taxes !== undefined)
+              ? resolveTaxes({ ...after, taxes: p.taxes!, keep: new Set(b.taxes.map((x) => x.taxId)) }, ws.taxes)
+              : rescaleTaxes(b.amountMinor, after.amountMinor, b.taxes, ws.taxes);
           return after;
         });
         return { afters };
@@ -870,7 +939,7 @@ export function createTransactionsService(deps: CoreDeps): TransactionsService {
       const why = typeof reason === 'string' && reason.trim() !== '' ? reason.trim() : null;
       return change(id, 'transactions.void', 'void', (l, _ws, now) => {
         if (l.tx.status === 'voided') throw new DomainError('already_voided', { id });
-        const afters = legsOf(l).map((b) => ({ ...b, status: 'voided' as const, voidReason: why, voidedAt: now, updatedAt: now }));
+        const afters = legsOf(l).map((b) => (b.status === 'voided' ? b : { ...b, status: 'voided' as const, voidReason: why, voidedAt: now, updatedAt: now }));
         return { afters, params: { reason: why } };
       });
     },
@@ -878,7 +947,10 @@ export function createTransactionsService(deps: CoreDeps): TransactionsService {
     async restore(id) {
       return change(id, 'transactions.restore', 'restore', (l, _ws, now) => {
         if (l.tx.status === 'active') throw new DomainError('not_voided', { id });
-        const afters = legsOf(l).map((b) => ({ ...b, status: 'active' as const, voidReason: null, voidedAt: null, updatedAt: now }));
+        if (isJoined(l, l.tx)) throw new DomainError('split_mismatch', { reason: 'joined', id });
+        const afters = legsOf(l).map((b) =>
+          b.status === 'active' || isJoined(l, b) ? b : { ...b, status: 'active' as const, voidReason: null, voidedAt: null, updatedAt: now },
+        );
         return { afters };
       });
     },
@@ -889,15 +961,16 @@ export function createTransactionsService(deps: CoreDeps): TransactionsService {
         const l = await loadOne(tx, id);
         if (l.tx.kind === 'opening') throw new DomainError('opening_exists', { accountId: l.tx.accountId, transactionId: id });
         const ws = await loadWorkspaceContext(tx, l.tx.workspaceId);
-        const values: FieldValues = {};
-        for (const [fieldId, v] of Object.entries(l.tx.values)) {
-          const field = ws.fields.get(fieldId);
-          if (!field || field.deactivated_at !== null) continue;
-          if (v.type === 'list' && ws.options.get(v.optionId)?.deactivated_at !== null) continue;
-          // El comprobante es de aquel papel: repetirlo sería declararlo dos veces.
-          if (v.type === 'text' && field.role === 'reference' && looksLikeVoucher(v.value)) continue;
-          values[fieldId] = v;
-        }
+        const usable = (all: FieldValues): FieldValues =>
+          Object.fromEntries(
+            Object.entries(all).filter(([fieldId, v]) => {
+              const field = ws.fields.get(fieldId);
+              if (field?.deactivated_at !== null || (v.type === 'list' && ws.options.get(v.optionId)?.deactivated_at !== null)) return false;
+              // El comprobante es de aquel papel: repetirlo sería declararlo dos veces.
+              return !(v.type === 'text' && field.role === 'reference' && looksLikeVoucher(v.value));
+            }),
+          );
+        const values = usable(l.tx.values);
         const date = opts.date ?? deps.clock.today();
         const common = { amountMinor: l.tx.amountMinor, date, description: l.tx.description, notes: l.tx.notes, values };
         if (l.tx.kind === 'transfer') {
@@ -905,8 +978,23 @@ export function createTransactionsService(deps: CoreDeps): TransactionsService {
           const inn = l.tx.direction === 'in' ? l.tx : l.other!.tx;
           return { fromAccountId: out.accountId, toAccountId: inn.accountId, ...common } satisfies TransferDraft;
         }
-        const taxes = taxesAt(l.tx, ws, date);
-        return { accountId: l.tx.accountId, kind: l.tx.kind as 'income' | 'expense', ...common, ...(taxes.length > 0 ? { taxes } : {}) } satisfies TxDraft;
+        const withTaxes = (taxes: TaxInput[]) => (taxes.length > 0 ? { taxes } : {});
+        const single = { accountId: l.tx.accountId, kind: l.tx.kind as 'income' | 'expense', ...common } satisfies TxDraft;
+        if (!isDivided(l)) return { ...single, ...withTaxes(taxesAt(l.tx, ws, date)) };
+        const live = livePartsOf(l.receipt!.members);
+        const parts = live.map((m) => ({ amountMinor: m.amountMinor, notes: m.notes, values: usable(m.values), taxes: taxesAt(m, ws, date) }));
+        const [first, ...rest] = parts.map((p) => p.values);
+        const shared = Object.fromEntries(Object.entries(first!).filter(([fieldId, v]) => rest.every((o) => fieldValueEquals(o[fieldId], v))));
+        // Si todas llevan los mismos, son los del recibo: se reparten al guardar y suman lo que él dice.
+        const same = parts.every((p) => JSON.stringify(p.taxes) === JSON.stringify(parts[0]!.taxes)) && parts[0]!.taxes.every((x) => x.amountMinor === undefined && x.baseMinor === undefined);
+        return {
+          ...single,
+          amountMinor: sumAmountsOrThrow(parts.map((p) => p.amountMinor)),
+          notes: '',
+          values: shared,
+          ...(same ? withTaxes(parts[0]!.taxes) : {}),
+          parts: same ? parts.map(({ taxes: _own, ...p }) => p) : parts,
+        } satisfies SplitDraft;
       });
     },
 
@@ -929,7 +1017,7 @@ export function createTransactionsService(deps: CoreDeps): TransactionsService {
                ROW_NUMBER() OVER (PARTITION BY lower(t.description)
                                   ORDER BY t.date DESC, t.recorded_at DESC, t.id DESC) AS rn
              FROM transactions t
-             WHERE t.workspace_id = ? AND t.status = 'active'
+             WHERE t.workspace_id = ? AND t.status = 'active' AND ${receiptHeadSql('t')}
                AND t.kind IN (${kinds.map(() => '?').join(', ')})
                AND t.search_text LIKE ? ESCAPE '\\'
            ) s WHERE s.rn = 1

@@ -51,6 +51,7 @@ const row = (over: Partial<TransactionRow>): TransactionRow => ({
   values: {},
   taxes: [],
   runningMinor: null,
+  split: null,
   ...over,
 });
 

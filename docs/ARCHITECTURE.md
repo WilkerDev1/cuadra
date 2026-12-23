@@ -106,6 +106,8 @@ cuadra/
     │   │   ├── cash.ts          # arqueo de caja
     │   │   ├── signals.ts       # señales y su revisión
     │   │   └── importCsv.ts     # mapeo, vista previa, confirmación
+    │   ├── tabular/             # celdas, fechas, montos y columnas de CSV y Excel (importar y conciliar)
+    │   ├── statements/          # leer estados de cuenta, emparejar y proponer (3.12). Puro
     │   ├── export/              # tablas neutras para CSV/XLSX a partir de ReportDocument
     │   │   └── tabular.ts
     │   └── demo/                # generador determinista de datos de ejemplo
@@ -166,7 +168,9 @@ cuadra/
     │   │   ├── useCuadraQuery.ts
     │   │   ├── useCuadraMutation.ts
     │   │   └── hooks.ts         # useWorkspace, useAccounts, useFields, useBalances, useSetting...
+    │   ├── day/                 # DayWatcher: el día nuevo y los fijos vencidos de cada espacio (§5.1)
     │   └── state/
+    │       ├── day.ts           # useToday(): el día de hoy, que cambia solo; PÚBLICO
     │       └── uiStore.ts       # zustand: tema, hoja abierta, borradores; PÚBLICO (solo lectura de tipos)
     ├── ui/                      # SISTEMA DE DISEÑO
     │   ├── tokens.css           # variables CSS (DESIGN.md)
@@ -225,7 +229,7 @@ El encargo pedía el puerto en `src/data`. Lo pongo en el núcleo (inversión de
 
 | Capa | Puede importar | No puede importar |
 |---|---|---|
-| `core/**` | `core/**`, `date-fns`, `papaparse` (solo en `importCsv.ts`), tipos de `templates/schema.ts` | React, DOM (`window`, `document`), `node:*`, `data/**`, `app/**`, `ui/**`, `features/**` |
+| `core/**` | `core/**`, `date-fns`, `papaparse` (solo en `tabular/csv.ts`), tipos de `templates/schema.ts` | React, DOM (`window`, `document`), `node:*`, `data/**`, `app/**`, `ui/**`, `features/**` |
 | `data/**` | `core/ports`, `core/errors`, `@sqlite.org/sqlite-wasm`, `@tauri-apps/api` | `core/services/**`, `app/**`, `ui/**`, `features/**`. `data/node/**` no lo importa nada fuera de pruebas |
 | `templates/**` | `core/types` (solo `import type`) | todo lo demás |
 | `i18n/**` | `core/money`, `core/dates`, `core/types` | `app/**`, `features/**` |
@@ -1847,6 +1851,11 @@ export function useAuth(): { ready; enabled; locked; mustLock; status: AuthStatu
 ```
 
 Optimismo: no hace falta. Una escritura local tarda < 10 ms; la UI espera la promesa y anima el resultado.
+
+**El día cambia solo.** `src/app/day/DayWatcher.tsx`, uno en `App`, mira el calendario al abrir, al volver a la ventana (`visibilitychange`, `focus`), cada minuto mientras se ve y a medianoche aunque no se vea. Con un día nuevo, del reloj o de la zona, cambia `useToday()` e invalida toda la caché. Con el libro abierto, y una vez por día y espacio, llama a `schedules.runDue()` en cada espacio activo: al abrir, al desbloquear, al aparecer un espacio y al restaurar un respaldo. Si uno falla, los demás siguen y se reintenta al volver a la ventana. Lo que cambia así no rueda ni avisa: `holdStill()` deja quietas las cifras.
+
+- Una pantalla que pinta «hoy», «hace 3 días» o un periodo relativo lee `useToday()`, no `systemClock.today()` ni `new Date()`: si no, se queda en ayer.
+- Nadie más llama a `runDue()` al abrir. Quien crea un fijo automático ya vencido sí puede, para verlo al momento.
 
 ### 5.2 Registro de features (añadir una no toca el shell)
 

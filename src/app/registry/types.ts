@@ -14,7 +14,7 @@
 //     // (la feature `home` reclama `''` en `workspace`; `workspaces` reclama `''` en `root`).
 //     // `presentation: 'sheet'` → el SHELL pone el contenedor (hoja inferior en móvil, hoja lateral en
 //     // tableta/escritorio, inspector fijo ≥ 1280 px), el botón Cerrar y el título (`titleKey`); el componente solo
-//     // dibuja el cuerpo. Dentro puede usar `useSheet()` para cerrar o avisar de «cambios sin guardar».
+//     // dibuja el cuerpo. Dentro puede usar `useSheet()` para cerrar, volver un paso o avisar de «cambios sin guardar».
 //     routes: [
 //       { path: 'nuevo', scope: 'workspace', presentation: 'sheet', titleKey: 'capture.new.title',
 //         lazy: () => import('./routes/QuickEntry') },                // el módulo exporta `Component`
@@ -39,11 +39,15 @@
 //       { id: 'xfer', labelKey: 'capture.transfer', icon: ArrowLeftRight, tone: 'neutral', to: 'transferencia', order: 3, shortcut: 't' },
 //     ],
 //
-//     // Tarjetas del inicio (las pinta la feature `home` en el orden de `home.cards`).
+//     // Tarjetas de Inicio (las pinta `HomeCards`): las que diga el espacio, su plantilla o, si no, `defaultVisible`.
 //     homeCards: [
 //       { id: 'balance', titleKey: 'home.balance', order: 1, size: 'full', defaultVisible: true,
 //         lazy: () => import('./cards/Balance') },                     // exporta `Component({ workspaceId })`
 //     ],
+//
+//     // Módulo (`modules.ts`): con `flag` en la feature, o en una sola entrada de estas listas, lo suyo solo sale si el
+//     // espacio lleva ese módulo. `uses: ['taxes']` si solo cambia algo por dentro; ahí se pregunta `useModule('taxes')`.
+//     flag: 'invoices',
 //
 //     // Secciones de Ajustes (índice de /e/:wsId/ajustes, página «Más» y búsqueda).
 //     settingsSections: [
@@ -62,6 +66,7 @@
 import type { LucideIcon } from 'lucide-react';
 import type { ComponentType } from 'react';
 import type { Id } from '../../core';
+import type { ModuleId } from './modules';
 
 /** `workspace` → montado bajo `/e/:wsId`. */
 export type Scope = 'root' | 'workspace';
@@ -83,6 +88,18 @@ export interface FeatureRoute {
   titleKey?: string;
   /** `false`: sin el botón flotante «Anotar» en móvil, porque la pantalla ya tiene su acción principal. */
   fab?: false;
+  /**
+   * Qué lista va detrás de una hoja abierta por enlace directo (`facturas`, relativo al espacio; `''` = inicio). Sin
+   * decirlo es la página más cercana por arriba: `movimientos/:txId` → `movimientos`.
+   */
+  behind?: string;
+}
+
+/** Lo que cada ruta lleva en `handle` (lo pone `router.tsx` a partir de `FeatureRoute`). */
+export interface RouteHandle extends Pick<FeatureRoute, 'titleKey' | 'sheetHeight' | 'fab' | 'behind'> {
+  presentation: 'page' | 'sheet';
+  /** La pantalla de una página, para pintarla también detrás de una hoja. */
+  screen?: () => ComponentType;
 }
 
 /** Los ocho destinos de Cuadra, siempre en este orden (`destinations.ts` pone el nombre y el icono). */
@@ -103,6 +120,8 @@ export interface NavEntry {
   order: number;
   /** Tecla tras `g` para ir aquí: `g` y luego `i`/`m`/`c`/`r`. */
   goKey?: string;
+  /** Solo con este módulo puesto. */
+  flag?: ModuleId;
 }
 
 /** Lo que ofrece el botón «Anotar» (FAB). */
@@ -116,6 +135,8 @@ export interface QuickAction {
   order: number;
   /** Una letra, fuera de campos de texto: `e` entrada, `s` salida, `t` transferencia, `r` ráfaga. */
   shortcut?: string;
+  /** Solo con este módulo puesto. */
+  flag?: ModuleId;
 }
 
 export interface HomeCardDef {
@@ -123,7 +144,10 @@ export interface HomeCardDef {
   titleKey: string;
   order: number;
   size: 'full' | 'half';
+  /** Visible sin que el espacio ni su plantilla digan nada. */
   defaultVisible: boolean;
+  /** Solo con este módulo puesto. */
+  flag?: ModuleId;
   lazy: () => Promise<{ Component: ComponentType<{ workspaceId: Id }> }>;
 }
 
@@ -134,6 +158,8 @@ export interface SettingsSectionDef {
   icon: LucideIcon;
   to: string;
   order: number;
+  /** Solo con este módulo puesto. */
+  flag?: ModuleId;
 }
 
 /** Lo que recibe la pantalla de bloqueo. Desbloquear/bloquear van por `useAuth()` de `app/data/hooks`. */
@@ -156,6 +182,8 @@ export interface FeatureModule {
   settingsSections?: SettingsSectionDef[];
   /** Solo una feature debería registrarla; el shell usa la primera por orden de id. */
   lockScreen?: LockScreenDef;
-  /** Feature desactivable por espacio en el futuro. */
-  flag?: string;
+  /** Toda la feature pertenece a este módulo: con él apagado no se enseña nada suyo. Sus rutas siguen abriendo. */
+  flag?: ModuleId;
+  /** Módulos que solo cambian algo por dentro (campos de un formulario, una línea). Pregúntalos con `useModule(id)`. */
+  uses?: readonly ModuleId[];
 }

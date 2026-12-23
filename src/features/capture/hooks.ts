@@ -5,10 +5,13 @@ import { useCuadra } from '../../app/data/CuadraProvider';
 import { useCuadraQuery } from '../../app/data/useCuadraQuery';
 import { useSetting, useWorkspace, useWorkspaceId } from '../../app/data/hooks';
 import { useBreakpoint } from '../../app/state/breakpoint';
-import { parseQuickText, systemClock, type Currency, type FieldValues, type Id, type IsoDate, type Minor, type TransferDraft, type TxDraft, type TxKind, type Warning } from '../../core';
+import { useToday } from '../../app/state/day';
+import { parseQuickText, type Currency, type FieldValues, type Id, type Minor, type TransferDraft, type TxDraft, type TxKind, type Warning } from '../../core';
 import { getLocale } from '../../i18n/format';
 import { amountParts, DEFAULT_CURRENCY } from '../../ui';
 import { conceptsToLookUp, mergeSuggestions, type Reading } from './logic/quick';
+
+export { useToday };
 
 // ── Entorno ───────────────────────────────────────────────────────────────────────────
 
@@ -29,11 +32,6 @@ export function useKeypadMode(): boolean {
   const [systemKeyboard] = useSetting('capture.systemKeyboard');
   if (systemKeyboard === true) return false;
   return breakpoint === 'compact' || coarse;
-}
-
-/** Hoy según el reloj del núcleo (fecha local del usuario). */
-export function useToday(): IsoDate {
-  return systemClock.today();
 }
 
 /**

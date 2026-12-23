@@ -74,6 +74,31 @@ export async function withTransition(update: () => void): Promise<void> {
   await transition.updateCallbackDone;
 }
 
+let holds = 0;
+/** Lo que tarda React en pintar lo que ya llegó: sin este margen, la cifra rodaría justo al soltar. */
+const HOLD_TAIL_MS = 150;
+
+/**
+ * Las cifras ruedan cuando las cambió la persona. Lo que cambia por su cuenta (otro día, un fijo automático) se
+ * pone al día quieto mientras esto dure. Devuelve cómo soltar.
+ */
+export function holdStill(): () => void {
+  let held = true;
+  holds += 1;
+  return () => {
+    if (!held) return;
+    held = false;
+    setTimeout(() => {
+      holds -= 1;
+    }, HOLD_TAIL_MS);
+  };
+}
+
+/** ¿Hay que cambiar las cifras sin que rueden? */
+export function isStill(): boolean {
+  return holds > 0;
+}
+
 const SKIPPED = new Set(['AbortError', 'TimeoutError', 'InvalidStateError']);
 
 /**

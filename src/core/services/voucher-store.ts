@@ -84,9 +84,10 @@ export function voucherRecord(ctx: Uow, workspaceId: Id, v: NewVoucher, at: stri
 
 /**
  * Anota comprobantes ya validados y sus enlaces. Un número propio que ya existe no se repite: se enlaza con el que hay
- * (dos cobros de la misma factura). Los recibidos sí pueden repetirse, y de eso se avisa. Devuelve el id de cada uno.
+ * (dos cobros de la misma factura). Los recibidos sí pueden repetirse, y de eso se avisa; con `shared` son las partes de
+ * un mismo recibo, y a igual número, un solo papel. Devuelve el id de cada uno.
  */
-export async function insertVouchers(ctx: Uow, workspaceId: Id, items: readonly NewVoucher[]): Promise<Id[]> {
+export async function insertVouchers(ctx: Uow, workspaceId: Id, items: readonly NewVoucher[], opts: { shared?: boolean } = {}): Promise<Id[]> {
   if (items.length === 0) return [];
   const at = ctx.clock.now().toISOString();
   const issued = [...new Set(items.flatMap((v) => (v.side === 'issued' && v.number !== null ? [v.number] : [])))];
@@ -101,13 +102,13 @@ export async function insertVouchers(ctx: Uow, workspaceId: Id, items: readonly 
   const records: VoucherRecord[] = [];
   const links: VoucherLinkRecord[] = [];
   const ids = items.map((v) => {
-    const own = v.side === 'issued' && v.number !== null ? known.get(v.number) : undefined;
-    let id = own;
+    const once = v.number !== null && (v.side === 'issued' || opts.shared === true) ? v.number : null;
+    let id = once === null ? undefined : known.get(once);
     if (id === undefined) {
       const record = voucherRecord(ctx, workspaceId, v, at);
       records.push(record);
       id = record.id;
-      if (v.side === 'issued' && v.number !== null) known.set(v.number, id);
+      if (once !== null) known.set(once, id);
     }
     links.push(linkRecord(ctx, id, v.target, at));
     return id;
@@ -152,47 +153,110 @@ export function vouchersOf(ws: WorkspaceContext, rows: ReadonlyArray<Pick<Transa
   });
 }
 
-type Linked = { id: string; side: string; number: string | null; doc_date: string; report_month: string; source: string; links: number };
+interface LinkedVoucher {
+  id: Id;
+  side: string;
+  number: string | null;
+  docDate: IsoDate;
+  reportMonth: string;
+  source: string;
+  /** Cuántas cosas respalda en total, también fuera de estos movimientos. */
+  links: number;
+  /** Cuáles de estos movimientos. */
+  members: Set<Id>;
+}
 
-/** Cambió un movimiento: su comprobante lo sigue. Sin NCF antes ni después no va a la base. */
-export async function syncMovementVoucher(ctx: Uow, ws: WorkspaceContext, before: Transaction, after: Transaction): Promise<void> {
-  const old = writtenVoucher(ws, before);
-  const next = writtenVoucher(ws, after);
-  const moved = before.date !== after.date;
-  if (old === null && next === null) return;
-  if (old === next && !moved && before.direction === after.direction) return;
-  const now = ctx.clock.now().toISOString();
-  const side = after.direction === 'in' ? 'issued' : 'received';
-  const linked = await ctx.tx.all<Linked>(
-    `SELECT v.id, v.side, v.number, v.doc_date, v.report_month, v.source, (SELECT COUNT(*) FROM voucher_links x WHERE x.voucher_id = v.id) AS links
-     FROM voucher_links l JOIN vouchers v ON v.id = l.voucher_id WHERE l.transaction_id = ? AND v.voided_at IS NULL ORDER BY v.created_at, v.id`,
-    [after.id],
+async function linkedVouchers(tx: Pick<SqlExecutor, 'all'>, ids: readonly Id[]): Promise<LinkedVoucher[]> {
+  const rows = await tx.all<{ id: string; side: string; number: string | null; doc_date: string; report_month: string; source: string; links: number; transaction_id: string }>(
+    `SELECT v.id, v.side, v.number, v.doc_date, v.report_month, v.source, l.transaction_id,
+       (SELECT COUNT(*) FROM voucher_links x WHERE x.voucher_id = v.id) AS links
+     FROM voucher_links l JOIN vouchers v ON v.id = l.voucher_id
+     WHERE l.transaction_id IN (SELECT value FROM json_each(?)) AND v.voided_at IS NULL ORDER BY v.created_at, v.id`,
+    [JSON.stringify(ids)],
   );
-  const current = linked.find((v) => v.number === old);
-  // El papel solo de este movimiento cambia con él. El que respalda más cosas (o es de una factura) se queda como está.
-  const mine = current !== undefined && Number(current.links) === 1 && current.source !== 'invoice';
-  if (mine && next !== null && current.side === side) {
-    const taken =
-      side === 'issued' && next !== old
-        ? await ctx.tx.get<{ id: string }>("SELECT id FROM vouchers WHERE workspace_id = ? AND side = 'issued' AND number = ? AND voided_at IS NULL", [after.workspaceId, next])
-        : undefined;
-    if (taken === undefined) {
-      const follows = moved && current.doc_date === before.date;
-      const docDate = follows ? after.date : current.doc_date;
-      const month = follows && current.report_month === before.date.slice(0, 7) ? after.date.slice(0, 7) : current.report_month;
-      await ctx.tx.run('UPDATE vouchers SET number = ?, doc_date = ?, report_month = ?, updated_at = ? WHERE id = ?', [next, docDate, month, now, current.id]);
-      ctx.touch('vouchers');
-      return;
+  const out = new Map<Id, LinkedVoucher>();
+  for (const r of rows) {
+    const known = out.get(r.id);
+    if (known) known.members.add(r.transaction_id);
+    else {
+      const v = { id: r.id, side: r.side, number: r.number, docDate: r.doc_date, reportMonth: r.report_month, source: r.source, links: Number(r.links) };
+      out.set(r.id, { ...v, members: new Set([r.transaction_id]) });
     }
   }
-  // Solo cambió la fecha, y el papel es compartido, se anuló aparte o viene de antes de que hubiera tabla: no se toca.
-  if (old === next && (current === undefined || current.side === side)) return;
-  if (current !== undefined) {
-    await ctx.tx.run('DELETE FROM voucher_links WHERE voucher_id = ? AND transaction_id = ?', [current.id, after.id]);
-    if (mine) await ctx.tx.run('UPDATE vouchers SET voided_at = ?, updated_at = ? WHERE id = ?', [now, now, current.id]);
+  return [...out.values()];
+}
+
+/**
+ * Cambió un movimiento, o un recibo entero (sus partes comparten papel): el comprobante lo sigue. `befores` y `afters`
+ * son los de antes y los de después; una parte puede haber nacido o haberse juntado. Sin NCF antes ni después no va a
+ * la base.
+ *
+ * Solo se mueve lo que nació del campo: un comprobante que se anuló o se enlazó aparte se queda como está.
+ */
+export async function syncVouchers(ctx: Uow, ws: WorkspaceContext, befores: readonly Transaction[], afters: readonly Transaction[]): Promise<void> {
+  const before = befores[0]!;
+  const after = afters[0]!;
+  const old = new Map(befores.map((t) => [t.id, writtenVoucher(ws, t)]));
+  const next = new Map(afters.map((t) => [t.id, writtenVoucher(ws, t)]));
+  const olds = new Set([...old.values()].filter((n) => n !== null));
+  const news = new Set([...next.values()].filter((n) => n !== null));
+  if (olds.size === 0 && news.size === 0) return;
+  const moved = before.date !== after.date;
+  const turned = before.direction !== after.direction;
+  const ids = [...new Set([...old.keys(), ...next.keys()])];
+  if (!moved && !turned && ids.every((id) => old.has(id) && next.has(id) && old.get(id) === next.get(id))) return;
+
+  const now = ctx.clock.now().toISOString();
+  const side = after.direction === 'in' ? 'issued' : 'received';
+  const linked = (await linkedVouchers(ctx.tx, ids)).filter((v) => v.number !== null && olds.has(v.number));
+  // El papel solo de este recibo cambia con él. El que respalda más cosas (o es de una factura) se queda como está.
+  const mine = (v: LinkedVoucher) => v.links === v.members.size && v.source !== 'invoice';
+  const write = async (v: LinkedVoucher, number: string) => {
+    const follows = moved && v.docDate === before.date;
+    const docDate = follows ? after.date : v.docDate;
+    const reportMonth = follows && v.reportMonth === before.date.slice(0, 7) ? after.date.slice(0, 7) : v.reportMonth;
+    if (number === v.number && docDate === v.docDate && reportMonth === v.reportMonth) return;
+    await ctx.tx.run('UPDATE vouchers SET number = ?, doc_date = ?, report_month = ?, updated_at = ? WHERE id = ?', [number, docDate, reportMonth, now, v.id]);
+    ctx.touch('vouchers');
+  };
+
+  /** Qué movimientos de aquí le quedan a cada comprobante. Los que no salen aquí se sueltan. */
+  const holders = new Map<Id, Set<Id>>();
+  for (const number of news) {
+    const own = afters.filter((t) => next.get(t.id) === number);
+    let v = linked.find((x) => x.number === number && x.side === side);
+    if (v !== undefined) {
+      if (mine(v)) await write(v, number);
+    } else if (olds.has(number) && !turned) {
+      continue; // se anuló aparte o viene de antes de que hubiera tabla
+    } else {
+      const renamed = linked.find((x) => x.side === side && mine(x) && !news.has(x.number!) && !holders.has(x.id));
+      const taken =
+        renamed !== undefined && side === 'issued'
+          ? await ctx.tx.get<{ id: string }>("SELECT id FROM vouchers WHERE workspace_id = ? AND side = 'issued' AND number = ? AND voided_at IS NULL", [after.workspaceId, number])
+          : undefined;
+      if (renamed === undefined || taken !== undefined) {
+        await insertVouchers(ctx, after.workspaceId, vouchersOf(ws, own), { shared: true });
+        continue;
+      }
+      await write(renamed, number);
+      v = renamed;
+    }
+    holders.set(v.id, new Set(own.map((t) => t.id)));
+    const missing = own.filter((t) => !v.members.has(t.id));
+    if (missing.length > 0) {
+      await ctx.tx.runMany(insertSql('voucher_links'), missing.map((t) => recordValues('voucher_links', linkRecord(ctx, v.id, { transactionId: t.id }, now))));
+      ctx.touch('voucher_links');
+    }
+  }
+  for (const v of linked) {
+    const stays = holders.get(v.id) ?? new Set<Id>();
+    const gone = [...v.members].filter((id) => !stays.has(id));
+    if (gone.length === 0) continue;
+    await ctx.tx.runMany('DELETE FROM voucher_links WHERE voucher_id = ? AND transaction_id = ?', gone.map((id) => [v.id, id]));
+    if (stays.size === 0 && mine(v)) await ctx.tx.run('UPDATE vouchers SET voided_at = ?, updated_at = ? WHERE id = ?', [now, now, v.id]);
     ctx.touch('vouchers', 'voucher_links');
   }
-  if (next !== null) await insertVouchers(ctx, after.workspaceId, vouchersOf(ws, [after]));
 }
 
 // ── Validación de lo que se escribe aparte del campo ─────────────────────────────────

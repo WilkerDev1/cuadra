@@ -4,7 +4,7 @@ import { isDomainError } from './errors';
 import { MAX_MINOR, Money } from './money';
 import { prng } from './services/ledger.fixture';
 import { DOMINICAN_TAX_SET } from './fiscal/tax-set';
-import { computeTaxes, followsRates, inForce, readBreakdown, rescaleTaxes, resolveTaxes, type TaxInput, type TaxRule } from './tax-math';
+import { computeTaxes, followsRates, inForce, readBreakdown, rescaleTaxes, resolveTaxes, shareTaxes, type TaxInput, type TaxRule } from './tax-math';
 
 const rule = (id: string, kind: TaxRule['kind'], rateBp: number, sortOrder: number, key: string | null = id): TaxRule => ({ id, key, kind, rateBp, appliesTo: 'both', sortOrder, active: true, from: null, to: null });
 const RULES = new Map<string, TaxRule>(
@@ -185,5 +185,53 @@ describe('propiedades', () => {
     const mixed = computeTaxes('total', 148_000, [{ taxId: 'exento', baseMinor: 30_000 }, { taxId: 'itbis_18', baseMinor: 100_000 }], RULES).lines;
     expect(rescaleTaxes(148_000, 150_000, mixed, RULES)).toEqual([line('exento', 30_000, 0), line('itbis_18', 100_000, 18_000)]);
     expect(reasonOf(() => rescaleTaxes(10_000, 500, manual, RULES))).toBe('exceeds_amount');
+  });
+});
+
+describe('un recibo en partes', () => {
+  it('cada parte hace su cuenta y el último centavo cuadra en la última', () => {
+    // 100.00 con ITBIS dentro: 84.75 + 15.25. En cinco partes de 20.00, cada una lleva 3.05: suma justa.
+    expect(shareTaxes([line('itbis_18', 8475, 1525)], [2000, 2000, 2000, 2000, 2000], RULES).map(([l]) => l!.amountMinor)).toEqual([305, 305, 305, 305, 305]);
+    // En tres: 5.08 + 5.08 + 5.09.
+    expect(shareTaxes([line('itbis_18', 8475, 1525)], [3333, 3333, 3334], RULES)).toEqual([[line('itbis_18', 2825, 508)], [line('itbis_18', 2825, 508)], [line('itbis_18', 2825, 509)]]);
+    expect(shareTaxes([line('itbis_18', 8475, 1525)], [10_000], RULES)).toEqual([[line('itbis_18', 8475, 1525)]]);
+  });
+
+  it('lo escrito a mano y lo que solo grava un trozo se reparten en proporción', () => {
+    expect(shareTaxes([line('itbis_18', 10_000, 1700)], [5850, 5850], RULES)).toEqual([[line('itbis_18', 5000, 850)], [line('itbis_18', 5000, 850)]]);
+    // De 1,000.00 solo 300.00 llevan ITBIS (54.00).
+    expect(shareTaxes([line('itbis_18', 30_000, 5400)], [40_000, 60_000], RULES)).toEqual([[line('itbis_18', 12_000, 2160)], [line('itbis_18', 18_000, 3240)]]);
+  });
+
+  it('propiedad: con cualquier juego y cualquier reparto, las partes suman el recibo y cada una cuadra con su monto', () => {
+    const next = prng(97);
+    const sets = [ids('itbis_18'), ids('itbis_16'), ids('exento'), ids('itbis_18', 'otro_10'), ids('itbis_18', 'ret_itbis_30'), ids('itbis_18', 'ret_itbis_100', 'ret_isr_15'), ids('ret_isr_3')];
+    let byHand = 0;
+    for (let k = 0; k < 3000; k += 1) {
+      const n = [1, 2, 5, 9][k % 4]!;
+      // Partes de verdad y partes de céntimos, que es donde el redondeo no cabe.
+      const amounts = Array.from({ length: n }, () => 1 + Math.floor(next() * (next() < 0.4 ? 12 : 90_000)));
+      const total = amounts.reduce((a, b) => a + b, 0);
+      const set = sets[k % sets.length]!;
+      let lines = computeTaxes('total', total, set, RULES).lines;
+      if (next() < 0.3 && lines[0]!.amountMinor > 2) {
+        const off = 1 + Math.floor(next() * 2);
+        lines = computeTaxes('total', total, [{ taxId: set[0]!.taxId, amountMinor: lines[0]!.amountMinor - off }, ...set.slice(1)], RULES).lines;
+        byHand += 1;
+      }
+      const shares = shareTaxes(lines, amounts, RULES);
+      for (const l of lines) {
+        const mine = shares.flatMap((s) => s.filter((x) => x.taxId === l.taxId));
+        expect(mine.reduce((s, x) => s + x.baseMinor, 0)).toBe(l.baseMinor);
+        expect(mine.reduce((s, x) => s + x.amountMinor, 0)).toBe(l.amountMinor);
+      }
+      shares.forEach((s, i) => {
+        const b = readBreakdown(amounts[i]!, s, RULES);
+        expect(b.baseMinor).toBeGreaterThanOrEqual(0);
+        expect(b.baseMinor + b.vatMinor - b.withheldMinor).toBe(amounts[i]);
+        for (const l of s) expect(Math.min(l.baseMinor, l.amountMinor)).toBeGreaterThanOrEqual(0);
+      });
+    }
+    expect(byHand).toBeGreaterThan(300);
   });
 });
