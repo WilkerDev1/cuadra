@@ -1,5 +1,4 @@
 // La ficha de un fijo, y la de una suscripción: es el mismo. Lo que toca ahora, sus datos y lo que ya se registró.
-import { useEffect } from 'react';
 import { useParams, useSearchParams } from 'react-router';
 import { Ban, Pause, Pencil, Play, Repeat2, RotateCcw, Undo2, Unlink } from 'lucide-react';
 import { useAccounts, useCurrency, useFields, useMoneyFormat, useWorkspaceId } from '../../../app/data/hooks';
@@ -13,7 +12,6 @@ import { entityPath } from '../../../app/registry/entities';
 import { useModule } from '../../../app/registry/hooks';
 import { hrefFor, hrefOf } from '../../../app/registry/links';
 import { useGo } from '../../../app/registry/navigation';
-import { useSheet } from '../../../app/registry/sheet';
 import { useToday } from '../../../app/state/day';
 import { addDays, type Id, type IsoDate, type ScheduleDetail, type ScheduleOccurrence, type SubscriptionView } from '../../../core';
 import { useT } from '../../../i18n';
@@ -47,14 +45,9 @@ function Fixed({ s, sub, all }: { s: ScheduleDetail; sub: SubscriptionView | und
   const t = useT();
   const go = useGo();
   const ws = useWorkspaceId();
-  const sheet = useSheet();
   const words = useWords();
   const currency = useCurrency();
   const { id, description: name } = s;
-  useEffect(() => {
-    sheet.setTitle(name);
-    return () => sheet.setTitle(null);
-  }, [sheet, name]);
 
   const ends = endWords(s.rule, t);
   const actions = useActions(s, sub);

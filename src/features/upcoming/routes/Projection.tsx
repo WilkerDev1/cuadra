@@ -42,7 +42,7 @@ export function Component() {
             setDays(Number(d) as Days);
             setDay(null);
           }}
-          options={SPANS.map((d) => ({ value: String(d), label: t('upcoming.span.days', { n: d }) }))}
+          options={SPANS.map((d, i) => ({ value: String(d), label: i === SPANS.length - 1 ? t('upcoming.span.days', { n: d }) : <><span aria-hidden="true">{d}</span><span className="visually-hidden">{t('upcoming.span.days', { n: d })}</span></> }))}
         />
       }
     />
@@ -77,13 +77,9 @@ function Day({ view, day }: { view: ForecastView; day: IsoDate }) {
   const today = useToday();
   // Lo atrasado se cuenta hoy, y ahí se enseña.
   const items = view.items.filter((i) => (i.date < today ? today : i.date) === day);
-  const point = view.points.find((p) => p.date === day);
   return (
     <section className="up-part" aria-labelledby="up-day" aria-live="polite">
-      <div className="up-part__head">
-        <h2 id="up-day" className="t-title-lg">{words.long(day)}</h2>
-        {point === undefined ? null : <span className="t-body num">{t('upcoming.dayBalance', { amount: words.money(point.balanceMinor) })}</span>}
-      </div>
+      <h2 id="up-day" className="t-title-lg">{words.long(day)}</h2>
       {items.length === 0 ? <p className="t-body-sm">{t('upcoming.dayNothing')}</p> : (
         <List label={words.long(day)}>{items.map((i) => <AgendaRow key={i.key} item={i} dated={false} />)}</List>
       )}

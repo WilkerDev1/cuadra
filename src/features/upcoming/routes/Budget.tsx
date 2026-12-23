@@ -1,5 +1,5 @@
 // Por venir → Presupuesto: lo que queda del mes, y cada categoría contra su tope. El tope se cambia en la fila.
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useCurrency, useSpaceProfile, useWorkspaceId } from '../../../app/data/hooks';
@@ -58,6 +58,8 @@ export function Component() {
   const b = q.data;
   if (b.field === null) return <div className="up">{header}<EmptyState variant="no-results" message={t('upcoming.budget.noField')} /></div>;
   const { out } = b;
+  // Lo que solo está por salir aún no se ha gastado.
+  const loose = out.unbudgeted.filter((r) => r.usedMinor !== 0);
   const none = out.rows.length + b.in.rows.length === 0;
   return (
     <div className="up">
@@ -70,10 +72,10 @@ export function Component() {
           meta={t(out.committedMinor > 0 ? 'upcoming.budget.usedAnd' : 'upcoming.budget.used', { used: words.money(out.usedMinor), total: words.money(out.amountMinor), committed: words.money(out.committedMinor) })}
         />
       )}
-      {none ? <Start month={month} /> : null}
+      {none ? <Start month={month} other={loose.length === 0 ? null : <Loose b={b} rows={loose} />} /> : null}
       <Rows b={b} rows={byNeed(out.rows)} label={t('upcoming.budget.caps')} />
       <Rows b={b} rows={byNeed(b.in.rows)} label={t('upcoming.budget.goals')} />
-      <Loose b={b} rows={out.unbudgeted} />
+      {none ? null : <Loose b={b} rows={loose} />}
     </div>
   );
 }
@@ -92,9 +94,10 @@ function Rows({ b, rows, label }: { b: BudgetMonth; rows: readonly BudgetRow[]; 
   const t = useT();
   const currency = useCurrency();
   const open = useOpen(b);
-  const wide = atLeast(useBreakpoint(), 'expanded');
+  const width = useBreakpoint();
+  const wide = atLeast(width, 'expanded');
   if (rows.length === 0) return null;
-  const cap = (r: BudgetRow) => <Cap month={b.month} optionId={r.optionId} name={r.label} minor={r.amountMinor} direction={r.direction} />;
+  const cap = (r: BudgetRow) => <span className="up-cap"><Cap month={b.month} optionId={r.optionId} name={r.label} minor={r.amountMinor} direction={r.direction} size="table" /></span>;
   if (!wide)
     return (
       <section className="up-part" aria-label={label}>
@@ -102,13 +105,19 @@ function Rows({ b, rows, label }: { b: BudgetMonth; rows: readonly BudgetRow[]; 
           {rows.map((r) => (
             <ListItem
               key={r.optionId}
-              className="up-budget"
+              className="up-under up-row"
               title={r.label}
-              meta={<BudgetLine r={r} />}
               trailing={<AmountText minor={r.usedMinor} currency={currency} neutral />}
               muted={!r.active}
               {...open(r.optionId)}
-              control={<span className="up-cap">{t('upcoming.budget.of')} {cap(r)}</span>}
+              control={
+                <BudgetLine r={r}>
+                  <span className="up-cap">
+                    <span>{t(r.direction === 'in' ? 'upcoming.budget.ofGoal' : 'upcoming.budget.of')}</span>
+                    <Cap month={b.month} optionId={r.optionId} name={r.label} minor={r.amountMinor} direction={r.direction} size="table" align={width === 'compact' ? 'start' : 'end'} />
+                  </span>
+                </BudgetLine>
+              }
             />
           ))}
         </List>
@@ -144,6 +153,7 @@ function Loose({ b, rows }: { b: BudgetMonth; rows: readonly UnbudgetedRow[] }) 
         {rows.map((r) => (
           <ListItem
             key={r.optionId ?? 'none'}
+            className="up-under up-row"
             title={r.label ?? t('upcoming.budget.none')}
             muted={!r.active}
             trailing={<AmountText minor={r.usedMinor} currency={currency} neutral />}
@@ -157,13 +167,13 @@ function Loose({ b, rows }: { b: BudgetMonth; rows: readonly UnbudgetedRow[] }) 
 }
 
 /** Sin topes: los que salen de lo que se gasta un mes normal, para retocarlos y ponerlos de una vez. */
-function Start({ month }: { month: string }) {
+function Start({ month, other }: { month: string; other: ReactNode }) {
   const t = useT();
   const ws = useWorkspaceId();
   const q = useCuadraQuery(queryDefs.budgetProposal(ws, month));
   if (q.data === undefined) return <Skeleton rows={6} />;
   const items = q.data.items.slice(0, PROPOSED);
-  return items.length === 0 ? <EmptyState message={t('upcoming.budget.empty')} /> : <Proposal key={month} month={month} items={items} from={q.data.monthsUsed} />;
+  return items.length === 0 ? (other ?? <EmptyState message={t('upcoming.budget.empty')} />) : <Proposal key={month} month={month} items={items} from={q.data.monthsUsed} />;
 }
 
 function Proposal({ month, items, from }: { month: string; items: BudgetProposal['items']; from: number }) {

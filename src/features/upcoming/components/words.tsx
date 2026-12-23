@@ -4,7 +4,7 @@ import { useCurrency, useMoneyFormat, useMoneyParse } from '../../../app/data/ho
 import { useToday } from '../../../app/state/day';
 import type { IsoDate, Minor, ScheduleKind, ScheduleRule } from '../../../core';
 import { useT } from '../../../i18n';
-import { formatLongDay, formatShortDate, minorToDecimalString } from '../../../i18n/format';
+import { formatLongDay, formatShortDate, isNearDate, minorToDecimalString } from '../../../i18n/format';
 import { AmountText, type AmountSize } from '../../../ui';
 import { ruleWords } from '../../../app/data/ruleWords';
 
@@ -18,7 +18,7 @@ export function useWords() {
       /** «15 dic». */
       short: (iso: IsoDate) => formatShortDate(iso, today),
       /** «martes 15 dic». */
-      long: (iso: IsoDate) => formatLongDay(iso, { year: iso.slice(0, 4) !== today.slice(0, 4) }),
+      long: (iso: IsoDate) => formatLongDay(iso, { year: !isNearDate(iso, today) }),
       /** «~RD$2,300.00» si el monto cambia cada vez. */
       money: (minor: Minor, estimate = false) => `${estimate ? '~' : ''}${money(minor)}`,
     }),
@@ -34,7 +34,7 @@ export function FixedAmount({ minor, kind, estimate = false, size = 'row', plain
     <span className="up-amount">
       {estimate ? (
         <>
-          <span aria-hidden="true">~</span>
+          <span aria-hidden="true" className="up-amount__about">~</span>
           <span className="visually-hidden">{t('upcoming.about')} </span>
         </>
       ) : null}

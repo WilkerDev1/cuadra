@@ -1,5 +1,5 @@
 // La ficha de un apartado: cuánto hay, meter y sacar, y cada línea que lo formó. Sus datos se cambian en el sitio.
-import { useEffect, useState, type FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import { useParams, useSearchParams } from 'react-router';
 import { ArrowDownToLine, ArrowUpFromLine, CircleCheck, PiggyBank, RotateCcw } from 'lucide-react';
 import { AccountPicker } from '../../../app/data/pickers';
@@ -12,7 +12,6 @@ import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { useReversible } from '../../../app/data/useReversible';
 import { hrefFor, hrefOf } from '../../../app/registry/links';
-import { useSheet } from '../../../app/registry/sheet';
 import { useToday } from '../../../app/state/day';
 import { isOpenAccount, type GoalDetail, type Minor } from '../../../core';
 import { useT } from '../../../i18n';
@@ -40,7 +39,6 @@ export function Component() {
 function Goal({ g }: { g: GoalDetail }) {
   const t = useT();
   const ws = useWorkspaceId();
-  const sheet = useSheet();
   const words = useWords();
   const currency = useCurrency();
   const cuadra = useCuadra();
@@ -54,10 +52,6 @@ function Goal({ g }: { g: GoalDetail }) {
   const closed = g.state === 'closed';
   const say = useGoalWords();
   const share = progressOf(g);
-  useEffect(() => {
-    sheet.setTitle(g.name);
-    return () => sheet.setTitle(null);
-  }, [sheet, g.name]);
   const { goals } = cuadra;
   const toggle = (key: string, now: () => Promise<unknown>, back: () => Promise<unknown>) => () => void act(async () => { await now(); return back; }, { key: `upcoming.toast.${key}`, params: { name: g.name } });
 
@@ -96,7 +90,7 @@ function Goal({ g }: { g: GoalDetail }) {
   return (
     <Detail
       badge={<PiggyBank aria-hidden="true" />}
-      kind={t('upcoming.goal.one')}
+      kind={t('upcoming.goal.inside')}
       title={g.name}
       amount={<AmountText minor={g.savedMinor} currency={currency} size="l" neutral />}
       meta={say(g)}
@@ -117,7 +111,7 @@ function Goal({ g }: { g: GoalDetail }) {
         <DetailSection title={t('upcoming.goal.moves')}>
           <List label={t('upcoming.goal.moves')}>
             {g.moves.slice(0, SHOWN).map((m) => (
-              <ListItem key={m.id} title={t(m.amountMinor < 0 ? 'upcoming.goal.took' : 'upcoming.goal.putDone')} meta={[formatDate(m.date), m.note].filter((x) => x !== '').join(' · ')} trailing={<AmountText minor={m.amountMinor} currency={currency} neutral />} />
+              <ListItem key={m.id} title={t(m.amountMinor < 0 ? 'upcoming.goal.took' : 'upcoming.goal.putDone')} meta={[words.short(m.date), m.note].filter((x) => x !== '').join(' · ')} trailing={<AmountText minor={m.amountMinor} currency={currency} neutral />} />
             ))}
           </List>
         </DetailSection>

@@ -1,10 +1,11 @@
 // Una categoría del presupuesto: cuánto lleva, cuánto queda y su tope, que se cambia en el sitio.
+import type { ReactNode } from 'react';
 import { useWorkspaceId } from '../../../app/data/hooks';
 import { useCuadra } from '../../../app/data/CuadraProvider';
 import { EditableField } from '../../../app/data/EditableField';
 import type { BudgetMonth, BudgetRow, Direction, Id } from '../../../core';
 import { useT } from '../../../i18n';
-import { AmountText, Meter } from '../../../ui';
+import { AmountText, Meter, type AmountSize } from '../../../ui';
 import { useCurrency } from '../../../app/data/hooks';
 import { shareOf, toneOf } from '../logic/budget';
 import { useAmountField, useWords } from './words';
@@ -18,24 +19,27 @@ export function useBudgetWords(): (r: BudgetRow) => string {
     if (r.direction === 'in') return t(r.remainingMinor <= 0 ? 'upcoming.budget.reached' : 'upcoming.budget.toCome', { amount });
     if (r.state === 'over') return t('upcoming.budget.over', { amount: words.money(r.usedMinor - r.amountMinor) });
     if (r.state === 'committed_over') return t('upcoming.budget.committedOver', { amount });
-    if (r.state === 'at_risk') return t('upcoming.budget.atRisk', { amount });
-    return t('upcoming.budget.left', { amount });
+    if (r.state === 'at_risk') return t('upcoming.budget.atRisk');
+    return r.remainingMinor === 0 ? t('upcoming.budget.exact') : t('upcoming.budget.left', { amount });
   };
 }
 
 /** La barra con su texto. La cifra ya está escrita: la barra es dibujo. */
-export function BudgetLine({ r }: { r: BudgetRow }) {
+export function BudgetLine({ r, children }: { r: BudgetRow; children?: ReactNode }) {
   const tone = toneOf(r);
   return (
     <span className="up-gauge">
       <Meter {...shareOf(r)} tone={r.direction === 'in' ? 'ok' : tone} />
-      <span className={tone === 'ok' ? undefined : 'up-warn'}>{useBudgetWords()(r)}</span>
+      <span className="up-gauge__say">
+        <span className={tone === 'ok' ? undefined : 'up-warn'}>{useBudgetWords()(r)}</span>
+        {children}
+      </span>
     </span>
   );
 }
 
 /** El tope, tocándolo. Vacío lo quita; donde no hay, lo pone. */
-export function Cap({ month, optionId, name, minor, direction }: { month: BudgetMonth['month']; optionId: Id; name: string; minor: number; direction: Direction }) {
+export function Cap({ month, optionId, name, minor, direction, size = 'row', align = 'end' }: { month: BudgetMonth['month']; optionId: Id; name: string; minor: number; direction: Direction; size?: AmountSize; align?: 'start' | 'end' }) {
   const t = useT();
   const ws = useWorkspaceId();
   const cuadra = useCuadra();
@@ -47,9 +51,9 @@ export function Cap({ month, optionId, name, minor, direction }: { month: Budget
       label={t(direction === 'in' ? 'upcoming.budget.goalOf' : 'upcoming.budget.capOf', { name })}
       value={amount.text(minor)}
       type="decimal"
-      align="end"
+      align={align}
       placeholder={t(direction === 'in' ? 'upcoming.budget.addGoal' : 'upcoming.budget.add')}
-      display={<AmountText minor={minor} currency={currency} neutral />}
+      display={<AmountText minor={minor} currency={currency} size={size} neutral />}
       say={(v) => words.money(amount.readOrZero(v) ?? 0)}
       validate={(v) => (amount.readOrZero(v) === null ? t('upcoming.form.bad.amount') : null)}
       onSave={(v) => cuadra.budgets.set(ws, { optionId, direction, amountMinor: amount.readOrZero(v) ?? 0, fromMonth: month })}

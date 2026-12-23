@@ -1,4 +1,5 @@
 // Un apartado en una línea: cuánto hay, cuánto falta y a qué paso.
+import type { ReactNode } from 'react';
 import type { GoalView } from '../../../core';
 import { useT } from '../../../i18n';
 import { Meter } from '../../../ui';
@@ -18,12 +19,15 @@ export function useGoalWords(): (g: GoalView) => string {
   };
 }
 
-export function GoalLine({ g }: { g: GoalView }) {
+export function GoalLine({ g, children }: { g: GoalView; children?: ReactNode }) {
   const share = progressOf(g);
   return (
     <span className="up-gauge">
       {share === null ? null : <Meter value={share} />}
-      <span className={g.state === 'overdue' ? 'up-warn' : undefined}>{useGoalWords()(g)}</span>
+      <span className="up-gauge__say">
+        <span className={g.state === 'overdue' ? 'up-warn' : undefined}>{useGoalWords()(g)}</span>
+        {children}
+      </span>
     </span>
   );
 }

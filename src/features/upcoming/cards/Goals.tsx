@@ -20,7 +20,7 @@ export function Component() {
     <Card id="goals" titleKey="upcoming.goals" to="por-venir/apartados">
       {open.slice(0, SHOWN).map((g) => {
         const to = hrefFor({ type: 'goal', id: g.id }, ws);
-        return <ListItem key={g.id} title={g.name} meta={<GoalLine g={g} />} trailing={<AmountText minor={g.savedMinor} currency={currency} neutral />} href={hrefOf(to)} onOpen={() => go(to)} />;
+        return <ListItem key={g.id} className="up-under up-row" title={g.name} trailing={<AmountText minor={g.savedMinor} currency={currency} neutral />} href={hrefOf(to)} onOpen={() => go(to)} control={<GoalLine g={g} />} />;
       })}
     </Card>
   );

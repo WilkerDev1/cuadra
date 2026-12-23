@@ -42,21 +42,25 @@ export function Component() {
     return (
       <ListItem
         key={g.id}
-        className="up-goal"
+        className="up-under up-row"
         title={g.name}
-        meta={<GoalLine g={g} />}
         muted={g.state === 'closed'}
         trailing={<AmountText minor={g.savedMinor} currency={currency} neutral />}
         {...(g.targetMinor === null ? {} : { trailingMeta: t('upcoming.goal.of', { amount: words.money(g.targetMinor) }) })}
         href={hrefOf(to)}
         onOpen={() => go(to)}
-        {...(g.state === 'closed' ? {} : { control: <Button size="sm" variant="secondary" onClick={() => go(`${to}?mover=apartar`)} aria-label={t('upcoming.goal.putIn', { name: g.name })}>{t('upcoming.goal.put')}</Button> })}
+        control={
+          <GoalLine g={g}>
+            {g.state === 'closed' ? null : <Button size="sm" variant="secondary" onClick={() => go(`${to}?mover=apartar`)} aria-label={t('upcoming.goal.putIn', { name: g.name })}>{t('upcoming.goal.put')}</Button>}
+          </GoalLine>
+        }
       />
     );
   };
   return (
     <div className="up">
-      {header}
+      {/* Sin ninguno, el botón de crear son las sugerencias. */}
+      {open.length === 0 ? <PageHeader title={t('upcoming.goals')} /> : header}
       {open.length === 0 ? null : (
         <HeroAmount
           label={t('upcoming.goal.saved')}
@@ -80,6 +84,7 @@ export function Component() {
                 const name = t(`upcoming.goal.common.${c}`);
                 return <Chip key={c} onClick={() => go(`${fresh}?cual=${encodeURIComponent(name)}`)}>{name}</Chip>;
               })}
+              <Chip icon={Plus} onClick={() => go(fresh)}>{t('upcoming.goal.common.other')}</Chip>
             </span>
           }
         />

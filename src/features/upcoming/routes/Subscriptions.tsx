@@ -73,6 +73,7 @@ export function Component() {
             {ideas.map((s) => (
               <ListItem
                 key={s.key}
+                className="up-row"
                 lead={<Mark name={s.draft.description} />}
                 title={s.draft.description}
                 meta={t('subscriptions.found.meta', { amount: money(s.draft.amountMinor), every: words.rule(s.draft.rule as ScheduleRule) })}

@@ -1,4 +1,5 @@
 // Lo que se repite en lo anotado y aún no es un fijo, con su «Sí». Y, sin nada de eso, lo que casi todo el mundo paga.
+import { useState } from 'react';
 import { Check, X } from 'lucide-react';
 import { useWorkspaceId } from '../../../app/data/hooks';
 import { queryDefs } from '../../../app/data/queryDefs';
@@ -7,6 +8,7 @@ import { useReversible } from '../../../app/data/useReversible';
 import { useCuadra } from '../../../app/data/CuadraProvider';
 import { hrefOf } from '../../../app/registry/links';
 import { useGo } from '../../../app/registry/navigation';
+import { atLeast, useBreakpoint } from '../../../app/state/breakpoint';
 import type { ScheduleRule } from '../../../core';
 import { useT } from '../../../i18n';
 import { Button, Chip, EmptyState, IconButton, List, ListItem, Skeleton } from '../../../ui';
@@ -14,14 +16,15 @@ import { COMMON, newFixedPath } from '../logic/form';
 import { useAcceptIdea } from './answers';
 import { FixedAmount, useWords } from './words';
 
-const MAX = 6;
+/** Dos a la vez: al contestar una, entra la siguiente. */
+const MAX = 2;
 
 export function useIdeas() {
   return useCuadraQuery(queryDefs.scheduleIdeas(useWorkspaceId()));
 }
 
 /** «Internet, RD$1,850.00, cada día 5. ¿Se repite?» Tocar la fila abre el formulario ya escrito, para retocarlo. */
-export function Ideas() {
+export function Ideas({ max = MAX }: { max?: number }) {
   const t = useT();
   const go = useGo();
   const ws = useWorkspaceId();
@@ -30,22 +33,34 @@ export function Ideas() {
   const act = useReversible();
   const ideas = useIdeas().data ?? [];
   const accept = useAcceptIdea();
+  const wide = atLeast(useBreakpoint(), 'medium');
+  const [all, setAll] = useState(false);
   if (ideas.length === 0) return null;
   return (
     <section className="up-part" aria-labelledby="up-ideas">
-      <h2 id="up-ideas" className="t-title-lg">
-        {t('upcoming.ideas')}
-      </h2>
+      <div className="up-part__head">
+        <h2 id="up-ideas" className="t-title-lg">
+          {t('upcoming.ideas')}
+        </h2>
+        {all || ideas.length <= max ? null : (
+          <Button size="sm" variant="ghost" onClick={() => setAll(true)}>
+            {t('upcoming.ideas.all', { n: ideas.length })}
+          </Button>
+        )}
+      </div>
       <List label={t('upcoming.ideas')}>
-        {ideas.slice(0, MAX).map((idea) => {
+        {(all ? ideas : ideas.slice(0, max)).map((idea) => {
           const { description: name, amountMinor, amountIsEstimate = false, kind, rule } = idea.draft;
           const to = newFixedPath(ws, { idea: idea.key });
+          const every = words.rule(rule as ScheduleRule);
           return (
             <ListItem
               key={idea.key}
               title={name}
-              meta={words.rule(rule as ScheduleRule)}
-              trailing={<FixedAmount minor={amountMinor} kind={kind} estimate={amountIsEstimate} />}
+              className="up-row"
+              // En estrecho el monto baja a la segunda línea: el nombre es lo que se reconoce.
+              meta={wide ? every : <><FixedAmount minor={amountMinor} kind={kind} estimate={amountIsEstimate} size="table" /> {every}</>}
+              {...(wide ? { trailing: <FixedAmount minor={amountMinor} kind={kind} estimate={amountIsEstimate} /> } : {})}
               href={hrefOf(to)}
               onOpen={() => go(to)}
               control={
@@ -84,7 +99,7 @@ export function StartFixed() {
   const ws = useWorkspaceId();
   const ideas = useIdeas();
   if (ideas.isPending) return <Skeleton rows={4} />;
-  if ((ideas.data ?? []).length > 0) return <Ideas />;
+  if ((ideas.data ?? []).length > 0) return <Ideas max={6} />;
   return (
     <EmptyState
       message={t('upcoming.start')}
