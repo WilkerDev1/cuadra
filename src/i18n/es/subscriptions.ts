@@ -9,7 +9,6 @@ export default {
   'subscriptions.retry': 'Reintentar',
 
   'subscriptions.found': '¿Las sigues pagando?',
-  'subscriptions.found.meta': '{amount} · {every}',
   'subscriptions.found.yes': 'Sí',
   'subscriptions.found.no': 'No es una suscripción: {name}',
   'subscriptions.toast.added': '{name} ya está en tus suscripciones',

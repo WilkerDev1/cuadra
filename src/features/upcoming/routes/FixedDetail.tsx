@@ -5,6 +5,7 @@ import { useAccounts, useCurrency, useFields, useMoneyFormat, useWorkspaceId } f
 import { useCuadra } from '../../../app/data/CuadraProvider';
 import { EditableField } from '../../../app/data/EditableField';
 import { queryDefs } from '../../../app/data/queryDefs';
+import { movementsHref } from '../../../app/data/txFilterUrl';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { useReversible } from '../../../app/data/useReversible';
@@ -13,7 +14,7 @@ import { useModule } from '../../../app/registry/hooks';
 import { hrefFor, hrefOf } from '../../../app/registry/links';
 import { useGo } from '../../../app/registry/navigation';
 import { useToday } from '../../../app/state/day';
-import { addDays, type Id, type IsoDate, type ScheduleDetail, type ScheduleOccurrence, type SubscriptionView } from '../../../core';
+import { addDays, onceOn, type Id, type IsoDate, type Mutation, type ScheduleDetail, type ScheduleOccurrence, type SubscriptionView } from '../../../core';
 import { useT } from '../../../i18n';
 import { formatDate } from '../../../i18n/format';
 import { AmountText, Banner, Button, Detail, DetailData, DetailSection, IconButton, KindBadge, List, ListItem, Skeleton, Switch, type DetailAction, type DetailRow, type MenuItem } from '../../../ui';
@@ -59,7 +60,7 @@ function Fixed({ s, sub, all }: { s: ScheduleDetail; sub: SubscriptionView | und
       amount={<FixedAmount minor={s.amountMinor} kind={s.kind} estimate={s.amountIsEstimate} size="l" plain={sub !== undefined} />}
       meta={
         <>
-          {[words.rule(s.rule), ends, s.status === 'active' ? null : t(`upcoming.status.${s.status}`)].filter((x) => x !== null).join(' · ')}
+          {[words.when(s.rule), ends, s.status === 'active' ? null : t(`upcoming.status.${s.status}`)].filter((x) => x !== null).join(' · ')}
           {sub === undefined ? null : (
             <span className="up-block">
               <NoteText sub={sub} all={all} detail />
@@ -127,14 +128,16 @@ function Facts({ s, sub }: { s: ScheduleDetail; sub: SubscriptionView | undefine
     undo: (c) => c.subscriptions.setTrial(s.id, sub?.trial?.endsOn ?? null),
   });
   const over = s.status === 'ended' || s.status === 'finished';
+  // Su única fecha ya está bajo el nombre.
+  const once = onceOn(s.rule) !== null;
   const account = (id: Id | null, key: string): DetailRow[] => {
     const a = accounts?.find((x) => x.id === id);
     return a === undefined ? [] : [{ id: key, label: t(`upcoming.fact.${key}`), value: a.name, href: hrefOf(hrefFor({ type: 'account', id: a.id }, ws)) }];
   };
   const debtPath = s.debtId === null ? null : entityPath(ws, 'debt', s.debtId);
   const rows: DetailRow[] = [
-    ...(s.next === null || over ? [] : [{ id: 'next', label: t('upcoming.fact.next'), value: words.long(s.next.date) }]),
-    ...(s.rule.freq === 'month' && s.rule.every === 1 && (s.rule.days?.length ?? 1) === 1 ? [] : [{ id: 'monthly', label: t('upcoming.fact.monthly'), value: words.money(s.monthlyMinor, true) }]),
+    ...(s.next === null || over || once ? [] : [{ id: 'next', label: t('upcoming.fact.next'), value: words.long(s.next.date) }]),
+    ...(once || (s.rule.freq === 'month' && s.rule.every === 1 && (s.rule.days?.length ?? 1) === 1) ? [] : [{ id: 'monthly', label: t('upcoming.fact.monthly'), value: words.money(s.monthlyMinor, true) }]),
     ...(sub === undefined ? [] : [{ id: 'yearly', label: t('upcoming.fact.yearly'), value: money(sub.yearlyMinor) }]),
     ...(sub?.priceChange == null
       ? []
@@ -206,8 +209,8 @@ function History({ s, currency }: { s: ScheduleDetail; currency: ReturnType<type
   return (
     <DetailSection
       title={t(`upcoming.history.${s.kind}`)}
-      {...(s.occurrences.length > SHOWN && s.kind !== 'transfer'
-        ? { action: <Button size="sm" variant="ghost" onClick={() => go(`/e/${ws}/movimientos?q=${encodeURIComponent(s.description)}`)}>{t('upcoming.history.all')}</Button> }
+      {...(s.occurrences.length > SHOWN
+        ? { action: <Button size="sm" variant="ghost" onClick={() => go(movementsHref(ws, { scheduleId: s.id, period: { preset: 'all' } }))}>{t('upcoming.history.all')}</Button> }
         : {})}
     >
       <List label={t(`upcoming.history.${s.kind}`)}>{s.occurrences.slice(0, SHOWN).map(row)}</List>
@@ -224,22 +227,23 @@ function useActions(s: ScheduleDetail, sub: SubscriptionView | undefined): { mai
   const canSubscribe = useModule('subscriptions');
   const { id, description: name } = s;
   const { schedules, subscriptions } = cuadra;
-  const run = (key: string, now: () => Promise<unknown>, back: () => Promise<unknown>, params: Record<string, string> = {}) => () =>
+  /** Sin `back`, deshace la propia acción: vuelve a su fecha de antes, y lo que se omitió de paso deja de estarlo. */
+  const run = (key: string, now: () => Promise<Mutation<unknown>>, back?: () => Promise<unknown>, params: Record<string, string> = {}) => () =>
     void act(
       async () => {
-        await now();
-        return back;
+        const { auditActionId: done } = await now();
+        return back ?? (() => (done === null ? Promise.resolve() : schedules.undo(done)));
       },
       { key: `upcoming.toast.${key}`, params: { name, ...params } },
     );
   const pause = { id: 'pause', label: t('upcoming.pause'), icon: Pause, onSelect: run('paused', () => schedules.pause(id), () => schedules.resume(id)) };
-  const resume = { id: 'resume', label: t('upcoming.resume'), icon: Play, onSelect: run('resumed', () => schedules.resume(id), () => schedules.pause(id)) };
+  const resume = { id: 'resume', label: t('upcoming.resume'), icon: Play, onSelect: run('resumed', () => schedules.resume(id)) };
   const end = { id: 'end', label: t('upcoming.end'), icon: Ban, onSelect: run('ended', () => schedules.end(id), () => schedules.reopen(id)) };
-  const reopen = { id: 'reopen', label: t('upcoming.reopen'), icon: RotateCcw, onSelect: run('reopened', () => schedules.reopen(id), () => schedules.end(id)) };
+  const reopen = { id: 'reopen', label: t('upcoming.reopen'), icon: RotateCcw, onSelect: run('reopened', () => schedules.reopen(id)) };
 
   if (sub !== undefined) {
     const cancel = { id: 'cancel', label: t('upcoming.sub.cancel'), icon: Ban, onSelect: run('cancelled', () => subscriptions.cancel(id), () => subscriptions.resume(id), { amount: money(sub.yearlyMinor) }) };
-    const again = { id: 'again', label: t('upcoming.sub.resume'), icon: RotateCcw, onSelect: run('reopened', () => subscriptions.resume(id), () => subscriptions.cancel(id)) };
+    const again = { id: 'again', label: t('upcoming.sub.resume'), icon: RotateCcw, onSelect: run('reopened', () => subscriptions.resume(id)) };
     const unmark = { id: 'unmark', label: t('upcoming.sub.unmark'), icon: Unlink, onSelect: run('unmarked', () => subscriptions.unmark(id), () => subscriptions.mark(id)) };
     if (s.status === 'ended') return { main: [again], more: [] };
     return { main: [cancel], more: [...(s.status === 'paused' ? [resume] : s.status === 'active' ? [pause] : []), unmark] };

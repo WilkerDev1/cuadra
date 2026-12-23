@@ -47,8 +47,8 @@ export function Component() {
       }
     />
   );
-  if (now.isError) return <>{header}<Banner tone="error" action={<Button onClick={() => void now.refetch()}>{t('upcoming.retry')}</Button>}>{t('upcoming.error')}</Banner></>;
-  if (now.data === undefined) return <>{header}<Skeleton rows={7} /></>;
+  if (now.isError) return <div className="up">{header}<Banner tone="error" action={<Button onClick={() => void now.refetch()}>{t('upcoming.retry')}</Button>}>{t('upcoming.error')}</Banner></div>;
+  if (now.data === undefined) return <div className="up">{header}<Skeleton rows={7} /></div>;
 
   const view = trying !== null && then.data !== undefined ? then.data : now.data;
   const low = lowWords(view);
@@ -59,7 +59,8 @@ export function Component() {
         label={low.label}
         minor={view.lowest.balanceMinor}
         currency={currency}
-        meta={low.warn ?? t('upcoming.endsWith', { date: words.short(view.to), amount: words.money(view.endMinor) })}
+        // Si acaba en lo más bajo, la cifra ya está escrita.
+        {...(low.warn !== null ? { meta: low.warn } : view.endMinor === view.lowest.balanceMinor ? {} : { meta: t('upcoming.endsWith', { date: words.short(view.to), amount: words.money(view.endMinor) }) })}
       />
       <Balance view={view} before={trying === null ? undefined : now.data} selected={day} onSelect={setDay} />
       <div className="up-two">

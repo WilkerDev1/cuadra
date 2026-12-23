@@ -51,19 +51,19 @@ export function Component() {
   const failed = payday.isError ? payday : forecast.isError ? forecast : fixed.isError ? fixed : null;
   if (failed !== null)
     return (
-      <>
+      <div className="up">
         {header}
         <Banner tone="error" action={<Button onClick={() => void failed.refetch()}>{t('upcoming.retry')}</Button>}>
           {t('upcoming.error')}
         </Banner>
-      </>
+      </div>
     );
   if (payday.data === undefined || forecast.data === undefined || fixed.data === undefined)
     return (
-      <>
+      <div className="up">
         {header}
         <Skeleton rows={7} />
-      </>
+      </div>
     );
 
   const items = forecast.data.items;

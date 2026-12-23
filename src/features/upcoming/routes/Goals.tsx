@@ -34,8 +34,8 @@ export function Component() {
       }
     />
   );
-  if (q.isError) return <>{header}<Banner tone="error" action={<Button onClick={() => void q.refetch()}>{t('upcoming.retry')}</Button>}>{t('upcoming.error')}</Banner></>;
-  if (q.data === undefined) return <>{header}<Skeleton rows={6} /></>;
+  if (q.isError) return <div className="up">{header}<Banner tone="error" action={<Button onClick={() => void q.refetch()}>{t('upcoming.retry')}</Button>}>{t('upcoming.error')}</Banner></div>;
+  if (q.data === undefined) return <div className="up">{header}<Skeleton rows={6} /></div>;
   const { savedMinor, availableMinor, open, closed } = q.data;
   const row = (g: GoalView) => {
     const to = hrefFor({ type: 'goal', id: g.id }, ws);

@@ -39,12 +39,12 @@ export function Component() {
   const failed = list.isError ? list : monthly.isError ? monthly : null;
   if (failed !== null)
     return (
-      <>
+      <div className="up">
         {header}
         <Banner tone="error" action={<Button onClick={() => void failed.refetch()}>{t('upcoming.retry')}</Button>}>{t('upcoming.error')}</Banner>
-      </>
+      </div>
     );
-  if (list.data === undefined || monthly.data === undefined) return <>{header}<Skeleton rows={7} /></>;
+  if (list.data === undefined || monthly.data === undefined) return <div className="up">{header}<Skeleton rows={7} /></div>;
   if (list.data.length === 0) return <div className="up">{header}<StartFixed /></div>;
 
   const { outMinor, inMinor, netMinor, approximate } = monthly.data;
@@ -116,10 +116,10 @@ function Row({ s }: { s: ScheduleView }) {
     <ListItem
       className="up-row"
       title={s.description}
-      meta={trouble === null ? [words.rule(s.rule), ...(s.next === null || resting(s) ? [] : [words.short(s.next.date)])].join(' · ') : <span className="up-warn">{trouble}</span>}
+      meta={trouble === null ? words.when(s.rule, resting(s) ? null : (s.next?.date ?? null)) : <span className="up-warn">{trouble}</span>}
       muted={resting(s)}
       trailing={<FixedAmount minor={s.amountMinor} kind={s.kind} estimate={s.amountIsEstimate} />}
-      {...(isMonthly(s) || resting(s) || s.kind === 'transfer' ? {} : { trailingMeta: t('upcoming.perMonth', { amount: words.money(s.monthlyMinor) }) })}
+      {...(isMonthly(s) || s.monthlyMinor === 0 || resting(s) || s.kind === 'transfer' ? {} : { trailingMeta: t('upcoming.perMonth', { amount: words.money(s.monthlyMinor) }) })}
       href={hrefOf(to)}
       onOpen={() => go(to)}
     />

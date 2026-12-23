@@ -14,6 +14,7 @@ import { minorToDecimalString } from '../../../i18n/format';
 import { Button, IconButton, ListItem } from '../../../ui';
 import { answerOf, blockOf, refOf } from '../logic/agenda';
 import { doneKey, useLinkNoted, usePost } from './answers';
+import { useRowParts } from './rowParts';
 import { FixedAmount, useWords } from './words';
 
 /** A dónde lleva: la ficha del fijo en esa fecha, la deuda, la factura, la tarjeta o el movimiento ya anotado. */
@@ -58,6 +59,7 @@ export function AgendaRow({ item, noted, selected = false, dated = true, brief =
   const today = useToday();
   const post = usePost();
   const link = useLinkNoted();
+  const parts = useRowParts();
   const [other, setOther] = useState(false);
   const path = itemPath(item, ws);
   const block = blockOf(item);
@@ -66,7 +68,8 @@ export function AgendaRow({ item, noted, selected = false, dated = true, brief =
   const account = accounts?.find((a) => a.id === item.accountId)?.name;
   const extra = EXTRA[item.source];
   const wide = atLeast(useBreakpoint(), 'medium');
-  const facts = [dated ? (brief ? words.short(item.date) : words.long(item.date)) : undefined, extra === undefined ? (brief || (dated && !wide) ? undefined : account) : t(extra)].filter((x) => x !== undefined);
+  // En estrecho, la fecha corta y sin la cuenta.
+  const facts = [dated ? (brief || !wide ? words.short(item.date) : words.long(item.date)) : undefined, extra === undefined ? (brief || !wide ? undefined : account) : t(extra)].filter((x) => x !== undefined);
   const meta =
     block !== null ? <span className="up-warn">{blockText(t, block)}</span>
     : same !== undefined ? t('upcoming.noted', { amount: words.money(same.transaction.amountMinor), date: words.short(same.transaction.date) })
@@ -96,18 +99,12 @@ export function AgendaRow({ item, noted, selected = false, dated = true, brief =
       </Button>
     ) : undefined;
 
-  // Con un botón de palabra en la fila, en estrecho el monto baja a la segunda línea: el nombre es lo que se reconoce.
-  const worded = !wide && control !== undefined && (same !== undefined || answer === 'pay_card' || item.date <= today);
-  const amount = <FixedAmount minor={item.amountMinor} kind={item.kind} estimate={item.amountIsEstimate} size={worded ? 'table' : 'row'} />;
   return (
     <ListItem
       rowId={item.key}
-      className="up-row"
+      {...parts({ amount: (size) => <FixedAmount minor={item.amountMinor} kind={item.kind} estimate={item.amountIsEstimate} size={size} />, when: meta, control })}
       title={item.description}
-      meta={worded ? <>{amount} {meta}</> : meta}
-      {...(worded ? {} : { trailing: amount })}
       selected={selected}
-      {...(control === undefined ? {} : { control })}
       {...(path === null ? {} : { href: hrefOf(path), onOpen: () => go(path) })}
     />
   );

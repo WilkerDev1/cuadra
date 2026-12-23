@@ -6,7 +6,7 @@
 .up-block { display: grid; gap: var(--s-3); }
 .up-warn { color: var(--c-warn); font-weight: var(--w-medium); }
 .up-amount { white-space: nowrap; }
-.up-amount__about { margin-inline-end: 0.15em; color: var(--c-on-surface-variant); }
+.up-amount__about { font: var(--type-body-sm); color: var(--c-on-surface-variant); }
 /* El nombre es lo que se reconoce: antes dos líneas que cortado. */
 .up-row :is(.ui-row__title, .ui-row__meta).truncate { white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
 .up-row .ui-row__title { hyphens: auto; }
@@ -20,7 +20,7 @@
   .up-row .ui-row__trail { margin-inline-start: 0; }
   .up-row .ui-row__control { padding: 0 var(--s-4) var(--s-3); }
 }
-.up-row .ui-row__meta .up-amount { margin-inline-end: var(--s-1); font-weight: var(--w-medium); }
+.up-row .ui-row__meta .up-amount { font-weight: var(--w-medium); }
 @container page (width < 600px) { .up h2.t-title-lg { font: var(--type-title-md); } }
 .up-chips { display: flex; flex-wrap: wrap; gap: var(--s-2); }
 .ui-empty .up-chips .ui-chip { background-color: var(--c-surface-container); }
@@ -56,6 +56,10 @@
 .up-under .ui-row { flex-wrap: wrap; }
 .up-under .ui-row__main { flex: 1 0 100%; padding-block-end: 0; }
 .up-under .ui-row__control { flex: 1 0 100%; min-inline-size: 0; padding: 0 var(--s-4) var(--s-2); }
+/* Se tocan 48 px aunque se vea menos: el nombre, hasta su barra; el tope, por arriba y por abajo. */
+.up-under .ui-row__main, .up-cap .ui-edit__value { position: relative; }
+.up-under .ui-row__main::after { content: ''; position: absolute; inset: 0 0 calc(var(--s-4) * -1); }
+.up-cap .ui-edit__value::after { content: ''; position: absolute; inset: calc((100% - 3rem) / 2) 0; }
 @container page (width >= 600px) {
   .up-under:not(:has(.up-gauge)) .ui-row { flex-wrap: nowrap; }
   .up-under:not(:has(.up-gauge)) .ui-row__main { flex: 1; padding-block-end: var(--s-2); }

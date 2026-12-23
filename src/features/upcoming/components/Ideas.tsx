@@ -8,12 +8,12 @@ import { useReversible } from '../../../app/data/useReversible';
 import { useCuadra } from '../../../app/data/CuadraProvider';
 import { hrefOf } from '../../../app/registry/links';
 import { useGo } from '../../../app/registry/navigation';
-import { atLeast, useBreakpoint } from '../../../app/state/breakpoint';
 import type { ScheduleRule } from '../../../core';
 import { useT } from '../../../i18n';
 import { Button, Chip, EmptyState, IconButton, List, ListItem, Skeleton } from '../../../ui';
 import { COMMON, newFixedPath } from '../logic/form';
 import { useAcceptIdea } from './answers';
+import { useRowParts } from './rowParts';
 import { FixedAmount, useWords } from './words';
 
 /** Dos a la vez: al contestar una, entra la siguiente. */
@@ -33,7 +33,7 @@ export function Ideas({ max = MAX }: { max?: number }) {
   const act = useReversible();
   const ideas = useIdeas().data ?? [];
   const accept = useAcceptIdea();
-  const wide = atLeast(useBreakpoint(), 'medium');
+  const parts = useRowParts();
   const [all, setAll] = useState(false);
   if (ideas.length === 0) return null;
   return (
@@ -52,18 +52,16 @@ export function Ideas({ max = MAX }: { max?: number }) {
         {(all ? ideas : ideas.slice(0, max)).map((idea) => {
           const { description: name, amountMinor, amountIsEstimate = false, kind, rule } = idea.draft;
           const to = newFixedPath(ws, { idea: idea.key });
-          const every = words.rule(rule as ScheduleRule);
           return (
             <ListItem
               key={idea.key}
               title={name}
-              className="up-row"
-              // En estrecho el monto baja a la segunda línea: el nombre es lo que se reconoce.
-              meta={wide ? every : <><FixedAmount minor={amountMinor} kind={kind} estimate={amountIsEstimate} size="table" /> {every}</>}
-              {...(wide ? { trailing: <FixedAmount minor={amountMinor} kind={kind} estimate={amountIsEstimate} /> } : {})}
               href={hrefOf(to)}
               onOpen={() => go(to)}
-              control={
+              {...parts({
+                amount: (size) => <FixedAmount minor={amountMinor} kind={kind} estimate={amountIsEstimate} size={size} />,
+                when: words.rule(rule as ScheduleRule),
+                control: (
                 <span className="up-answer">
                   <Button size="sm" variant="secondary" icon={Check} loading={accept.isPending && accept.variables.key === idea.key} onClick={() => accept.mutate(idea)} aria-label={t('upcoming.ideas.yesTo', { name })}>
                     {t('upcoming.ideas.yes')}
@@ -83,7 +81,8 @@ export function Ideas({ max = MAX }: { max?: number }) {
                     }
                   />
                 </span>
-              }
+                ),
+              })}
             />
           );
         })}

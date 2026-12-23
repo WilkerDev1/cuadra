@@ -9,7 +9,9 @@ import { COMMON_SERVICES, type ScheduleRule, type SubscriptionView } from '../..
 import { useT } from '../../../i18n';
 import { AmountText, Banner, Button, Chip, EmptyState, HeroAmount, IconButton, List, ListItem, PageHeader, Skeleton } from '../../../ui';
 import { Mark, NoteText } from '../components/Note';
-import { useWords } from '../components/words';
+import { undoAction, withAction } from '../components/answers';
+import { useRowParts } from '../components/rowParts';
+import { FixedAmount, useWords } from '../components/words';
 import { newFixedPath } from '../logic/form';
 import '../upcoming.css';
 
@@ -23,12 +25,13 @@ export function Component() {
   const q = useCuadraQuery(queryDefs.subscriptions(ws));
   const seen = useCuadraQuery(queryDefs.subscriptionIdeas(ws));
   const ideas = seen.data ?? [];
-  const accept = useCuadraMutation((c, key: string) => c.subscriptions.accept(ws, key), {
-    successToast: (s) => ({ key: 'subscriptions.toast.added', params: { name: s.description } }),
-    undo: (c, s) => c.schedules.end(s.scheduleId),
+  const accept = useCuadraMutation((c, key: string) => withAction(c.subscriptions.accept(ws, key)), {
+    successToast: (s) => ({ key: 'subscriptions.toast.added', params: { name: s.value.description } }),
+    undo: undoAction,
   });
   const dismiss = useCuadraMutation(async (c, key: string) => ({ value: await c.subscriptions.dismiss(ws, key), warnings: [], auditActionId: null }));
   const words = useWords();
+  const parts = useRowParts();
 
   const header = (
     <PageHeader
@@ -40,8 +43,8 @@ export function Component() {
       }
     />
   );
-  if (q.isError) return <>{header}<Banner tone="error" action={<Button onClick={() => void q.refetch()}>{t('subscriptions.retry')}</Button>}>{t('subscriptions.error')}</Banner></>;
-  if (q.data === undefined) return <>{header}<Skeleton rows={6} /></>;
+  if (q.isError) return <div className="up">{header}<Banner tone="error" action={<Button onClick={() => void q.refetch()}>{t('subscriptions.retry')}</Button>}>{t('subscriptions.error')}</Banner></div>;
+  if (q.data === undefined) return <div className="up">{header}<Skeleton rows={6} /></div>;
   const { active, cancelled, monthlyMinor, yearlyMinor, savedYearlyMinor } = q.data;
   const all = [...active, ...cancelled];
 
@@ -73,18 +76,20 @@ export function Component() {
             {ideas.map((s) => (
               <ListItem
                 key={s.key}
-                className="up-row"
                 lead={<Mark name={s.draft.description} />}
                 title={s.draft.description}
-                meta={t('subscriptions.found.meta', { amount: money(s.draft.amountMinor), every: words.rule(s.draft.rule as ScheduleRule) })}
-                control={
+                {...parts({
+                  amount: (size) => <FixedAmount minor={s.draft.amountMinor} kind="expense" estimate={s.draft.amountIsEstimate ?? false} size={size} plain />,
+                  when: words.rule(s.draft.rule as ScheduleRule),
+                  control: (
                   <span className="up-answer">
                     <Button size="sm" variant="secondary" icon={Check} loading={accept.isPending && accept.variables === s.key} onClick={() => accept.mutate(s.key)} aria-label={`${t('subscriptions.found.yes')}: ${s.draft.description}`}>
                       {t('subscriptions.found.yes')}
                     </Button>
                     <IconButton size="sm" icon={X} label={t('subscriptions.found.no', { name: s.draft.description })} onClick={() => dismiss.mutate(s.key)} />
                   </span>
-                }
+                  ),
+                })}
               />
             ))}
           </List>

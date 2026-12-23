@@ -2,7 +2,7 @@
 import { useMemo } from 'react';
 import { useCurrency, useMoneyFormat, useMoneyParse } from '../../../app/data/hooks';
 import { useToday } from '../../../app/state/day';
-import type { IsoDate, Minor, ScheduleKind, ScheduleRule } from '../../../core';
+import { onceOn, type IsoDate, type Minor, type ScheduleKind, type ScheduleRule } from '../../../core';
 import { useT } from '../../../i18n';
 import { formatLongDay, formatShortDate, isNearDate, minorToDecimalString } from '../../../i18n/format';
 import { AmountText, type AmountSize } from '../../../ui';
@@ -15,18 +15,24 @@ export function useWords() {
   return useMemo(
     () => ({
       rule: (rule: ScheduleRule) => ruleWords(rule, t),
+      /** «Cada día 5 · 5 ene». Lo que pasa una sola vez dice solo su fecha. */
+      when: (rule: ScheduleRule, next: IsoDate | null = null) => {
+        const once = onceOn(rule);
+        if (once !== null) return formatShortDate(once, today);
+        return next === null ? ruleWords(rule, t) : `${ruleWords(rule, t)} · ${formatShortDate(next, today)}`;
+      },
       /** «15 dic». */
       short: (iso: IsoDate) => formatShortDate(iso, today),
       /** «martes 15 dic». */
       long: (iso: IsoDate) => formatLongDay(iso, { year: !isNearDate(iso, today) }),
-      /** «~RD$2,300.00» si el monto cambia cada vez. */
-      money: (minor: Minor, estimate = false) => `${estimate ? '~' : ''}${money(minor)}`,
+      /** «aprox. RD$2,300.00» si el monto cambia cada vez. */
+      money: (minor: Minor, estimate = false) => (estimate ? `${t('upcoming.about')} ${money(minor)}` : money(minor)),
     }),
     [t, today, money],
   );
 }
 
-/** El monto de un fijo. Con «~» si es una estimación; el lector oye «más o menos». */
+/** El monto de un fijo. Con «aprox.» delante si cambia cada vez: así los decimales siguen en columna. */
 export function FixedAmount({ minor, kind, estimate = false, size = 'row', plain = false }: { minor: Minor; kind: ScheduleKind; estimate?: boolean; size?: AmountSize; plain?: boolean }) {
   const t = useT();
   const currency = useCurrency();
@@ -34,8 +40,8 @@ export function FixedAmount({ minor, kind, estimate = false, size = 'row', plain
     <span className="up-amount">
       {estimate ? (
         <>
-          <span aria-hidden="true" className="up-amount__about">~</span>
-          <span className="visually-hidden">{t('upcoming.about')} </span>
+          <span aria-hidden="true" className="up-amount__about">{t('upcoming.about')} </span>
+          <span className="visually-hidden">{t('upcoming.about.say')} </span>
         </>
       ) : null}
       <AmountText minor={minor} currency={currency} size={size} {...(plain || kind === 'transfer' ? { neutral: true } : { kind })} />
