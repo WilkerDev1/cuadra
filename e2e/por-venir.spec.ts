@@ -117,18 +117,41 @@ test('apartados: crear uno, meter y sacar', async ({ page, colmado: _ }) => {
   const ws = await personal(page);
   await go(page, `/e/${ws}/por-venir/apartados`);
   const main = page.getByRole('main');
-  await main.getByRole('link', { name: 'Viaje', exact: true }).click();
-  await expect(page.getByRole('textbox', { name: 'Nombre' })).toHaveValue('Viaje');
+  await main.getByRole('link', { name: 'Navidad', exact: true }).click();
+  await expect(page.getByRole('textbox', { name: 'Nombre' })).toHaveValue('Navidad');
   await page.getByRole('textbox', { name: /^Meta/ }).fill('50000');
   await page.getByRole('button', { name: 'Guardar', exact: true }).click();
-  await main.getByRole('button', { name: 'Apartar para Viaje' }).click();
+  await main.getByRole('button', { name: 'Apartar para Navidad' }).click();
   await page.getByRole('textbox', { name: 'Cuánto apartas' }).fill('2000');
   await page.keyboard.press('Enter');
-  await expect(page.getByText('RD$2,000.00 para Viaje').last()).toBeVisible();
+  await expect(page.getByText('RD$2,000.00 para Navidad').last()).toBeVisible();
   await page.getByRole('button', { name: 'Sacar', exact: true }).first().click();
   await page.getByRole('textbox', { name: 'Cuánto sacas' }).fill('500');
   await page.keyboard.press('Enter');
   await expect(page.getByText('Faltan RD$48,500.00').last()).toBeVisible();
+});
+
+test('espacio nuevo: cada pantalla trae lo que la llena, y el primer tope se pone en su fila', async ({ page, colmado: _ }) => {
+  await go(page, '/bienvenida/plantillas');
+  await page.getByRole('main').getByText('Finanzas personales', { exact: true }).click();
+  await page.waitForURL(/#\/e\/[^/]+$/);
+  const ws = wsFromUrl(page);
+  const main = page.getByRole('main');
+  await go(page, `/e/${ws}/por-venir/presupuesto`);
+  await expect(main.getByRole('heading', { name: '¿Cuánto quieres gastar al mes?' })).toBeVisible();
+  const cap = main.getByRole('button', { name: /^Tope de Supermercado y colmado/ });
+  await cap.click();
+  await main.getByRole('textbox', { name: /^Tope de Supermercado y colmado/ }).fill('12000');
+  await page.keyboard.press('Enter');
+  await expect(main.getByText('Queda del mes')).toBeVisible();
+  // Las demás siguen ahí para ponerles el suyo.
+  await expect(main.getByRole('heading', { name: 'Sin tope' })).toBeVisible();
+  await undo(page).click();
+  await expect(main.getByRole('heading', { name: '¿Cuánto quieres gastar al mes?' })).toBeVisible();
+
+  await go(page, `/e/${ws}/por-venir/proyeccion`);
+  await main.getByRole('link', { name: 'Alquiler', exact: true }).click();
+  await expect(page.getByRole('textbox', { name: 'Nombre' })).toHaveValue('Alquiler');
 });
 
 test('repartir: la cuenta cuadra con lo que se escribe', async ({ page, colmado: _ }) => {
