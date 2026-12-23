@@ -145,7 +145,8 @@ export interface MonthVat {
 export type FiscalIssueCode =
   | VoucherIssueCode
   | 'unconfirmed' // el ITBIS se calculó y nadie lo ha mirado
-  | 'untyped'; // la categoría no dice su tipo de gasto, y sin él no sale el 606
+  | 'untyped' // la categoría no dice su tipo de gasto, y sin él no sale el 606
+  | 'file_blocked'; // un dato del papel no deja salir el archivo: cuál, en `data.file` (`FilingProblemCode`)
 /** Qué lo arregla. Cada uno es una acción que ya existe. */
 export type IssueFix =
   | { do: 'add_voucher' } // vouchers.attach, o `number: null` si no tiene
@@ -156,6 +157,7 @@ export type IssueFix =
   | { do: 'void_unused'; from: string; to: string } // fiscal.voidUnused
   | { do: 'confirm_estimate'; voucherId: Id } // vouchers.update(voucherId, { extra: { estimated: undefined } })
   | { do: 'set_type'; optionId: Id } // fiscal.setCategory: una vez por categoría
+  | { do: 'set_modifies'; voucherId: Id } // vouchers.update(voucherId, { modifies }): qué comprobante corrige la nota
   | { do: 'refile'; obligation: ObligationKey } // fiscal.file otra vez
   | { do: 'open' };
 export interface FiscalIssue {
@@ -491,7 +493,9 @@ async function relatedDocuments(tx: SqlExecutor, workspaceId: Id, rows: FiscalRo
   return missing.length === 0 ? [] : loadTaxDocuments(tx, rows.taxes, workspaceId, { ids: missing });
 }
 
-async function issuesOf(tx: SqlExecutor, clock: Clock, workspaceId: Id, b: MonthBook, changed: readonly Filing[], reports606: boolean): Promise<FiscalIssue[]> {
+/** Lo que se hace mirando los comprobantes uno a uno. */
+const PAPERS: ReadonlySet<ObligationKey> = new Set(['606', '607', '608', '609', 'it1']);
+async function issuesOf(tx: SqlExecutor, clock: Clock, workspaceId: Id, b: MonthBook, changed: readonly Filing[], obligations: readonly MonthObligation[]): Promise<FiscalIssue[]> {
   const { rows, month } = b;
   const isVat = (id: Id) => rows.taxes.get(id)?.kind === 'vat';
   const known = new Map<Id, Known>();
@@ -515,7 +519,9 @@ async function issuesOf(tx: SqlExecutor, clock: Clock, workspaceId: Id, b: Month
 
   const ranges: SequenceRange[] = (await loadSequences(tx, workspaceId, b.today)).map(({ prefix, from, to }) => ({ prefix, from, to }));
   const filed = changed.flatMap((f) => (f.obligation === '606' || f.obligation === '607' || f.obligation === '608' ? [{ form: f.obligation, period: f.period, filedAt: f.createdAt }] : []));
-  const found = voucherIssues({ month, entries: [...known.values()].map((k) => k.entry), filed, ranges });
+  // Quien no presenta formatos ni ITBIS (el RST) no tiene comprobantes que completar: a nadie se le piden.
+  const asked = b.profile === null || obligations.some((o) => PAPERS.has(o.key));
+  const found = !asked ? [] : voucherIssues({ month, entries: [...known.values()].map((k) => k.entry), filed, ranges });
   const out = found.map((i): FiscalIssue => {
     const k = known.get(i.id)!;
     return {
@@ -531,8 +537,36 @@ async function issuesOf(tx: SqlExecutor, clock: Clock, workspaceId: Id, b: Month
       data: { number: g.voucher.number, vat: k.entry.vat.reduce((s, l) => s + l.amountMinor, 0), estimated: estimated.join() },
     });
   }
-  if (reports606) out.push(...untypedOf(b, known));
+  if (obligations.some((o) => o.key === '606')) out.push(...untypedOf(b, known));
+  // Lo presentado ya salió: lo que hoy lo frenaría no es un pendiente.
+  out.push(...blockedOf(b, known, out, FILES.filter((form) => obligations.some((o) => o.key === form && o.state !== 'filed'))));
   return out;
+}
+
+const FILES: readonly FilingForm[] = ['606', '607', '608', '609'];
+/**
+ * Lo que frena un archivo y ninguna otra regla cuenta: sin esto, arreglar todos los avisos no bastaría para sacarlo.
+ * De cada papel, una cosa a la vez.
+ */
+function blockedOf(b: MonthBook, known: ReadonlyMap<Id, Known>, found: readonly FiscalIssue[], forms: readonly FilingForm[]): FiscalIssue[] {
+  const told = new Set(found.flatMap((i) => (i.code === 'month_filed' || i.code === 'unconfirmed' ? [] : [i.ref, ...i.others].flatMap((r) => r?.id ?? []))));
+  return forms.flatMap((form) =>
+    fileOfMonth(form, b).file.problems.flatMap((p): FiscalIssue[] => {
+      const ref = p.id === null ? undefined : b.rows.refs.get(p.id);
+      if (p.severity !== 'blocks' || ref === undefined || told.has(ref.id)) return [];
+      told.add(ref.id);
+      const k = known.get(p.id!);
+      const contactId = k?.contact?.id;
+      const fix: IssueFix =
+        (p.code === 'modifies_missing' || p.code === 'modifies_format' || p.code === 'modifies_type') && k?.voucherId != null ? { do: 'set_modifies', voucherId: k.voucherId }
+        : (p.code === 'party_missing' || p.code === 'party_format') && contactId !== undefined ? { do: 'add_tax_id', contactId }
+        : { do: 'open' };
+      return [{
+        code: 'file_blocked', fix, ref, target: k?.target ?? null, voucherId: k?.voucherId ?? null, others: [], date: k?.entry.date ?? monthRange(b.month).to, contact: k?.contact ?? null, description: k?.description ?? '', totalMinor: k?.entry.totalMinor ?? 0,
+        data: { form, file: p.code, number: k?.entry.number ?? null },
+      }];
+    }),
+  );
 }
 
 /** Compras que irían al 606 sin tipo de gasto. Se pregunta por la categoría, una vez, y no por cada compra. */
@@ -597,7 +631,9 @@ export async function nextDue(tx: SqlExecutor, workspaceId: Id, today: IsoDate):
   if (profile === null) return null;
   const done = (await readFiled(tx, [workspaceId])).get(workspaceId)!;
   const month = today.slice(0, 7);
-  return obligationsBetween(profile, month, shiftMonth(month, 12)).find((o) => o.dueDate >= today && !isFiled(done, o)) ?? null;
+  const ahead = obligationsBetween(profile, month, shiftMonth(month, 12)).filter((o) => o.dueDate >= today && !isFiled(done, o));
+  // Lo que quizá ni toca, por un «no sé» del perfil, no se anuncia delante de lo que toca seguro.
+  return ahead.find((o) => o.note !== 'profile_unknown') ?? ahead[0] ?? null;
 }
 
 // ── El mes ───────────────────────────────────────────────────────────────────────────
@@ -635,6 +671,6 @@ export async function fiscalMonth(tx: SqlExecutor, workspaceId: Id, month: strin
       toPayMinor: sheet.toPayMinor, newCreditMinor: sheet.newCreditMinor, withholdingToPayMinor: sheet.withholdingToPayMinor, totalMinor: sheet.totalMinor, sheet, ...bridge,
     },
     withheld: { made: withheldSide(reported.lines, 'vat_to_remit', 'isr_to_remit'), suffered: withheldSide(reported.lines, 'withheld', 'isr_withheld') },
-    issues: await issuesOf(tx, clock, workspaceId, b, changed, due.some((o) => o.key === '606')),
+    issues: await issuesOf(tx, clock, workspaceId, b, changed, obligations),
   };
 }

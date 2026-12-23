@@ -78,6 +78,7 @@ export const FISCAL_LABELS: Readonly<Record<string, string>> = {
   'fiscal.issue.month_filed': 'Cambió después de presentar el mes',
   'fiscal.issue.unconfirmed': 'El ITBIS se calculó y falta confirmarlo',
   'fiscal.issue.untyped': 'Falta el tipo de gasto',
+  'fiscal.issue.file_blocked': 'Un dato no deja salir el archivo',
   // Nombres cortos y nuestros. En el formulario manda el número.
   'export.it1.A1': 'Con valor fiscal', 'export.it1.A2': 'De consumo', 'export.it1.A3': 'Notas de débito', 'export.it1.A4': 'Notas de crédito', 'export.it1.A5': 'Registro único de ingresos',
   'export.it1.A6': 'Regímenes especiales', 'export.it1.A7': 'Gubernamentales', 'export.it1.A8': 'Exportaciones', 'export.it1.A9': 'Otras operaciones que suman', 'export.it1.A10': 'Otras operaciones que restan', 'export.it1.A11': 'Total de operaciones',

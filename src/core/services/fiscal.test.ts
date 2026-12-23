@@ -127,6 +127,25 @@ describe('el mes', () => {
     expect(after.vat.bridge.map((b) => b.reason)).toEqual(['no_voucher']);
   });
 
+  it('lo que frena un archivo y nada más cuenta también sale, y arreglarlo lo suelta', async () => {
+    await k.buy(50_000, { who: supplier, voucher: ncf('B01', 7) });
+    const note = await k.buy(10_000, { who: supplier, voucher: ncf('B04', 3) });
+    const blocked = async () => (await fiscal().month(k.ws, '2026-06')).issues.filter((i) => i.code === 'file_blocked');
+    const [issue, ...more] = await blocked();
+    expect(more).toEqual([]);
+    expect(issue).toMatchObject({ ref: { id: note }, data: { form: '607', file: 'modifies_missing', number: ncf('B04', 3) } });
+    if (issue!.fix.do !== 'set_modifies') throw new Error(issue!.fix.do);
+    await k.cuadra.vouchers.update(issue!.fix.voucherId, { modifies: ncf('B01', 7) });
+    expect(await blocked()).toEqual([]);
+  });
+
+  it('en el RST no se piden comprobantes: no hay a quién mandárselos', async () => {
+    await k.buy(10_000, { who: supplier });
+    expect((await fiscal().month(k.ws, '2026-06')).issues.map((i) => i.code)).toEqual(['missing']);
+    await fiscal().saveProfile(k.ws, { regime: 'rst_income' });
+    expect((await fiscal().month(k.ws, '2026-06')).issues).toEqual([]);
+  });
+
   it('funciona en una base de la versión 8 de antes de sus dos últimos índices', async () => {
     for (const name of ['vouchers_voided', 'tfv_text']) await k.driver.run(`DROP INDEX ${name}`);
     await fiscal().voidUnused(k.ws, { from: ncf('B01', 1), to: ncf('B01', 2), date: '2026-06-12', code: 5 });
@@ -245,6 +264,9 @@ describe('lo que pide la pantalla', () => {
     expect((await next()).key).toMatch(/^(rst|rst_quota|tss|ir3|infotep)$/);
     const bare = await fiscalKit({ profile: null });
     expect(await bare.cuadra.fiscal.nextDue(bare.ws)).toBeNull();
+    // Con «no sé» si hay empleados, la TSS puede no tocar: delante va lo que sí.
+    await fiscal().saveProfile(k.ws, { regime: 'rst_income', hasEmployees: 'unknown' });
+    expect((await fiscal().nextDue(k.ws))?.note).not.toBe('profile_unknown');
   });
 
   it('enseña lo que tocaría con unas respuestas sin guardarlas', async () => {
