@@ -59,7 +59,7 @@ export function Component() {
       return c.debts.chargeContact({ workspaceId: ws, side, contactId: who!, ...line, ...(dueDate === null ? {} : { dueDate }) });
     },
     {
-      successToast: (r, amount) => ({ key: side === 'owed' ? 'contacts.toast.charged' : 'contacts.toast.owed', params: { amount: money(amount), name: r.debt.name, balance: money(r.debt.balanceMinor) } }),
+      successToast: (r, amount) => ({ key: side === 'owed' ? 'contacts.toast.charged' : 'contacts.toast.owed', params: { amount: money(amount), name: contact?.name ?? r.debt.name, balance: money(r.debt.balanceMinor) } }),
       undo: (c, r) => c.debts.voidEntry(r.entry.id),
     },
   );
