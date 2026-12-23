@@ -5,14 +5,15 @@
 import type {
   Cuadra,
   DateRange,
+  EntityRef,
   GroupBy,
   Id,
   Profile,
   IsoDate,
-  EntityRef,
   TableName,
   TryingChange,
   TxFilter,
+  TxKind,
   TxSort,
   ViewRecipe,
   AuditAction,
@@ -58,9 +59,10 @@ const CASH_TABLES: TableName[] = ['cash_counts', 'transactions', 'accounts'];
 const STATEMENT_TABLES: TableName[] = [
   'statements', 'statement_lines', 'statement_items', 'transactions', 'transaction_field_values', 'transaction_groups', 'accounts', 'schedules', 'schedule_occurrences', 'debts', 'debt_entries', 'field_options',
 ];
-/** Todo lo que puede colgar de un movimiento, o prohibirle algo. */
+/** Lo que puede aparecer en «Relacionado» de cualquier cosa, o impedirle un cambio. */
 const RELATED_TABLES: TableName[] = [
-  'transactions', 'transaction_groups', 'accounts', 'batches', 'schedules', 'schedule_occurrences', 'debts', 'debt_entries', 'invoices', 'invoice_payments', 'statements', 'statement_items', 'cash_counts', 'period_closings', 'goals', 'field_options',
+  'transactions', 'transaction_groups', 'transaction_field_values', 'accounts', 'batches', 'schedules', 'schedule_occurrences', 'schedule_field_values', 'debts', 'debt_entries',
+  'invoices', 'invoice_payments', 'statements', 'statement_items', 'cash_counts', 'period_closings', 'goals', 'contacts', 'field_options',
 ];
 /** Lo que mueve una deuda, una factura o la ficha de alguien. */
 export const PEOPLE_TABLES: TableName[] = [
@@ -79,6 +81,9 @@ export interface TxPage {
   cursor?: string;
   sort?: TxSort;
 }
+
+/** El tipo de la mayoría de lo último anotado; empatado, salida. Así un cobro suelto no cambia con qué se abre mañana. */
+export const usualKind = (recent: readonly TxKind[]): 'income' | 'expense' => (recent.filter((k) => k === 'income').length * 2 > recent.length ? 'income' : 'expense');
 
 export const queryDefs = {
   workspaces: (opts?: { includeArchived?: boolean }) =>
@@ -109,8 +114,8 @@ export const queryDefs = {
   statement: (ws: Id, id: Id) => def(['reconciliation.get', ws, id], STATEMENT_TABLES, (c) => c.reconciliation.get(id)),
   openStatement: (ws: Id, accountId: Id) => def(['reconciliation.current', ws, accountId], STATEMENT_TABLES, (c) => c.reconciliation.current(accountId)),
   statements: (ws: Id, accountId: Id) => def(['reconciliation.history', ws, accountId], ['statements', 'statement_lines', 'statement_items', 'accounts'], (c) => c.reconciliation.history(accountId)),
-  /** Qué tiene alrededor una cosa y, de un movimiento, qué no se le puede hacer. */
-  relations: (ws: Id, ref: EntityRef) => def(['relations.of', ws, ref], RELATED_TABLES, (c) => c.relations.of(ref)),
+  /** Lo que tiene alrededor una cosa y lo que no se le puede hacer. */
+  relations: (ws: Id, ref: EntityRef) => def(['relations.of', ws, ref.type, ref.id], RELATED_TABLES, (c) => c.relations.of(ref)),
   balances: (ws: Id, opts?: { asOf?: IsoDate }) =>
     def(['queries.balances', ws, opts?.asOf ?? null], ['accounts', 'transactions'], (c) => c.queries.balances(ws, opts)),
   balanceSeries: (ws: Id, input: { accountIds?: Id[]; period: DateRange; unit: 'day' | 'month' }) =>
@@ -120,12 +125,13 @@ export const queryDefs = {
   fieldDimensions: (ws: Id) => def(['fields.dimensions', ws], ['fields', 'field_options'], (c) => c.fields.dimensions(ws)),
   formSchema: (ws: Id, kind: 'income' | 'expense' | 'transfer') =>
     def(['fields.formSchema', ws, kind], ['fields', 'field_options'], (c) => c.fields.formSchema(ws, kind)),
-  /** Con qué abre Nuevo: lo que el espacio decidió o, si no, lo último que se usó. Y los campos que exige. */
+  /** Con qué abre Nuevo: lo que el espacio decidió o, si no, lo que más se anota. Y los campos que exige. */
   captureDefaults: (ws: Id) =>
-    def(['capture.defaults', ws], ['settings'], async (c) => {
+    def(['capture.defaults', ws], ['settings', 'transactions'], async (c) => {
       const s = await c.settings.allWs(ws);
+      const recent = async () => (await c.queries.listTransactions(ws, { filter: { period: { preset: 'all' }, kinds: ['income', 'expense'] }, sort: { by: 'recorded_at', dir: 'desc' }, limit: 10 })).items;
       return {
-        kind: s['capture.kind'] === 'last' ? s['capture.lastKind'] : s['capture.kind'],
+        kind: s['capture.kind'] === 'last' ? usualKind((await recent()).map((r) => r.kind)) : s['capture.kind'],
         accountIds: [s['capture.accountId'], s['capture.lastAccountId']],
         required: s['capture.required'],
       };
@@ -152,6 +158,8 @@ export const queryDefs = {
   /** La compra dividida de la que es parte un movimiento, o null. */
   splitOf: (ws: Id, id: Id) =>
     def(['transactions.splitOf', ws, id], ['transactions', 'transaction_field_values', 'transaction_groups'], (c) => c.transactions.splitOf(id)),
+  /** También los que ya no se usan: para leer lo que llevan los movimientos de antes. */
+  allTaxes: (ws: Id) => def(['taxes.list', ws, 'all'], ['taxes'], (c) => c.taxes.list(ws, { includeInactive: true })),
   transactionHistory: (ws: Id, id: Id) =>
     def(['transactions.history', ws, id], ['transactions', 'transaction_field_values', 'audit_log'], (c) =>
       c.transactions.history(id),
@@ -250,7 +258,6 @@ export const queryDefs = {
   invoiceDefaults: (ws: Id, input: NonNullable<Parameters<Cuadra['invoices']['defaults']>[1]>) => def(['invoices.defaults', ws, input], PEOPLE_TABLES, (c) => c.invoices.defaults(ws, input)),
   invoiceLines: (ws: Id, input: Parameters<Cuadra['invoices']['suggestLines']>[1]) => def(['invoices.suggestLines', ws, input], PEOPLE_TABLES, (c) => c.invoices.suggestLines(ws, input)),
   taxes: (ws: Id) => def(['taxes.list', ws], ['taxes'], (c) => c.taxes.list(ws)),
-  related: (ws: Id, ref: Parameters<Cuadra['relations']['of']>[0]) => def(['relations.of', ws, ref], [...PEOPLE_TABLES, ...TX_TABLES, 'schedule_occurrences', 'goals'], (c) => c.relations.of(ref)),
   entityHistory: (ws: Id, entityType: string, id: Id) => def(['audit.forEntity', ws, entityType, id], ['audit_log'], (c) => c.audit.forEntity(entityType, id)),
   card: (ws: Id, accountId: Id) => def(['cards.get', ws, accountId], ['card_terms', 'accounts', 'transactions'], (c) => c.cards.get(accountId)),
   setting: <K extends Parameters<Cuadra['settings']['get']>[0]>(key: K) =>

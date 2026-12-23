@@ -2,7 +2,7 @@
 import { useMemo } from 'react';
 import { useParams } from 'react-router';
 import { ArrowLeft, Ban, Copy, Ellipsis, FileMinus, FileText, Wallet } from 'lucide-react';
-import { EntityHistory } from '../../../app/data/EntityHistory';
+import { EntityHistory } from '../../../app/record/ChangeHistory';
 import { useCurrency, useMoneyFormat, useWorkspaceId } from '../../../app/data/hooks';
 import { queryDefs } from '../../../app/data/queryDefs';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';

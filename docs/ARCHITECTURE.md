@@ -186,6 +186,8 @@ cuadra/
     │   │   ├── useCuadraQuery.ts
     │   │   ├── useCuadraMutation.ts
     │   │   └── hooks.ts         # useWorkspace, useAccounts, useFields, useBalances, useSetting...
+    │   ├── record/              # PÚBLICO: piezas de la ficha de un registro que usan varias features: Receipts (fotos
+    │   │                        # y PDF), SplitParts (reparto), TaxChips, ChangeHistory (historial con palabras), relations
     │   ├── moments/             # PÚBLICO: qué se celebra, se confirma o solo se responde (§5.1)
     │   ├── day/                 # DayWatcher: el día nuevo y los fijos vencidos de cada espacio (§5.1)
     │   └── state/
@@ -214,8 +216,8 @@ cuadra/
     │   ├── onboarding/          # P-02 aviso, plantilla, moneda, saldos iniciales, datos de ejemplo
     │   ├── home/                # P-03 inicio (pinta las HomeCards del registro)
     │   ├── accounts/            # P-04 cuentas: lista, orden, archivo, la página de cada una y contar la caja
-    │   ├── ledger/              # P-05 libro/movimientos, P-09 detalle + historial, filtros guardados
-    │   ├── capture/             # P-06 formulario + teclado, P-07 tabla, P-08 transferencia
+    │   ├── ledger/              # P-05 lista, ficha, dividir, cambiar varios, filtros guardados y lotes
+    │   ├── capture/             # P-06 formulario + teclado, P-07 lote (ráfaga o tabla), P-08 transferencia
     │   ├── upcoming/            # Por venir: agenda, fijos y suscripciones (un formulario y una ficha), proyección, presupuesto, apartados, repartir
     │   ├── insights/            # P-10 resumen configurable con gráficas
     │   ├── reports/             # P-11 informes + exportación

@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import type { AuditEntry, Batch, Field, Totals, TransactionRow, TxFilter } from '../../../core';
+import type { Batch, Field, Totals, TransactionRow, TxFilter } from '../../../core';
+import { t as translate } from '../../../i18n';
 import { batchBalance, batchRowSummary } from './batch';
 import { belongsTo } from './workspace';
 import { activeDayIndex, collapseTransfers, groupByDay, padSeq } from './days';
 import { filterChips, isDateLimited, setFieldCondition, toggle } from './filterChips';
-import { actionKey, changeLines } from './history';
 import {
   decodeBase64Url,
   encodeBase64Url,
@@ -61,8 +61,9 @@ const FIELD: Field = {
   ],
 };
 
-const t = (key: string, p?: Record<string, string | number>) => (p === undefined ? key : `${key}${JSON.stringify(p)}`);
 const money = (m: number) => `$${m}`;
+/** Con los textos de verdad: lo que se prueba es la frase. */
+const say = (key: string, p?: Record<string, string | number>) => translate(key, p);
 
 describe('urlState', () => {
   it('base64url ida y vuelta con tildes y sin relleno', () => {
@@ -162,90 +163,39 @@ describe('days', () => {
   });
 });
 
-describe('history', () => {
-  const ctx = { money, date: (d: string) => `D${d}`, fields: [FIELD], t };
-  const entry = (changes: AuditEntry['changes'], action: AuditEntry['action'] = 'edit'): AuditEntry => ({
-    id: 'e',
-    workspaceId: 'w',
-    at: '2026-11-26T14:32:00Z',
-    action,
-    entityType: 'transaction',
-    entityId: 'x',
-    accountId: null,
-    batchId: null,
-    message: 'audit.tx.edit',
-    params: null,
-    changes,
-  });
-
-  it('traduce montos, fechas, opciones y omite la instantánea y duplicados', () => {
-    const lines = changeLines(
-      entry([
-        { entityId: 'a', path: '*', old: null, new: {} },
-        { entityId: 'a', path: 'amount_minor', old: 150000, new: 185000 },
-        { entityId: 'b', path: 'amount_minor', old: 150000, new: 185000 },
-        { entityId: 'a', path: 'date', old: '2026-11-01', new: '2026-11-02' },
-        { entityId: 'a', path: 'field:f1', old: { type: 'list', optionId: 'o2' }, new: { type: 'list', optionId: 'o1' } },
-        { entityId: 'a', path: 'notes', old: '', new: 'ojo' },
-        { entityId: 'a', path: 'status', old: 'active', new: 'voided' },
-      ]),
-      ctx,
-    );
-    expect(lines).toEqual([
-      { labelKey: 'amount', old: '$150000', new: '$185000' },
-      { labelKey: 'date', old: 'D2026-11-01', new: 'D2026-11-02' },
-      { labelKey: 'field', fieldLabel: 'Categoría', old: 'Varios', new: 'Materiales' },
-      { labelKey: 'notes', old: null, new: 'ojo' },
-      { labelKey: 'status', old: 'ledger.status.active', new: 'ledger.status.voided' },
-    ]);
-    expect(actionKey(entry([], 'batch_void'))).toBe('ledger.action.void');
-    expect(actionKey(entry([], 'demo_seed'))).toBe('ledger.action.create');
-  });
-});
-
 describe('filterChips', () => {
-  it('un chip por criterio, cada uno con el filtro sin él', () => {
-    const filter = {
-      period: { preset: 'this_month' as const },
-      accountIds: ['a1', 'a2'],
-      kinds: ['expense' as const],
-      amount: { min: 100, max: 900 },
-      fields: [{ fieldId: 'f1', op: 'any_of' as const, optionIds: ['o1'] }],
-    };
-    const chips = filterChips(filter, {
-      accounts: [{ id: 'a1', name: 'Caja' } as never, { id: 'a2', name: 'Banco' } as never],
-      fields: [FIELD],
-      money,
-      date: (d) => d,
-      t,
-    });
-    expect(chips.map((c) => c.id)).toEqual(['account', 'kind', 'amount', 'field:f1']);
-    expect(chips[0]?.value).toBe('ledger.filter.many{"first":"Caja","n":1}');
-    expect(chips[3]?.value).toBe('Materiales');
-    expect(chips[3]?.without.fields).toBeUndefined();
-    expect(chips[0]?.without.accountIds).toBeUndefined();
-    expect(chips[2]?.value).toBe('ledger.filter.between{"min":"$100","max":"$900"}');
-  });
+  const base = { accounts: [{ id: 'a1', name: 'Caja' } as never, { id: 'a2', name: 'Banco' } as never, { id: 'a3', name: 'Otra' } as never], fields: [FIELD], money, date: (d: string) => d, t: say };
+  /** Los trozos, seguidos: así se lee en pantalla. */
+  const phrase = (filter: TxFilter, over = {}) => filterChips(filter, { ...base, ...over }).map((c) => `${c.lead} ${c.value}`.trim()).join(' · ');
 
-  it('cada criterio que trae un enlace sale con su × y se quita solo', () => {
+  it('se lee como una frase', () => {
+    expect(phrase({ kinds: ['expense'], accountIds: ['a1'], fields: [{ fieldId: 'f1', op: 'any_of', optionIds: ['o1'] }], amount: { min: 500 }, text: ' café ' })).toBe('solo salidas · de Caja · en Materiales · desde $500 · con «café»');
+    expect(phrase({ accountIds: ['a1', 'a2'], amount: { min: 100, max: 900 } })).toBe('de Caja o Banco · desde $100 hasta $900');
+    expect(phrase({ accountIds: ['a1', 'a3'], amount: { min: 100, max: 100 } })).toBe('de Caja u Otra · de $100');
+    expect(phrase({ accountIds: ['a1', 'a2', 'a3'], amount: { max: 900 } })).toBe('de Caja y 2 más · hasta $900');
+    expect(phrase({ fields: [{ fieldId: 'f1', op: 'empty' }], status: 'voided', incomplete: true, hasAttachment: false })).toBe('sin categoría · solo anulados · sin foto ni PDF · por completar');
+    expect(phrase({ status: 'all', ids: ['x'], debtId: 'd', invoiceId: 'i' }, { names: new Map([['d', 'Juana']]) })).toBe('con anulados · solo 1 elegido · de la deuda Juana · de una factura');
+  });
+  it('un campo cualquiera dice su nombre', () => {
+    const field = (over: Partial<Field>) => ({ fields: [{ ...FIELD, role: null, label: 'Kilos', ...over }] });
+    expect(phrase({ fields: [{ fieldId: 'f1', op: 'between', min: 3 }] }, field({ type: 'number' }))).toBe('Kilos desde 3');
+    expect(phrase({ fields: [{ fieldId: 'f1', op: 'is', value: true }] }, field({ type: 'bool', label: 'Facturable' }))).toBe('Facturable sí');
+    expect(phrase({ fields: [{ fieldId: 'f1', op: 'any_of', optionIds: ['o1', 'o2'] }] }, field({ label: 'Proyecto' }))).toBe('Proyecto Materiales o Varios');
+    expect(phrase({ fields: [{ fieldId: 'f1', op: 'any_of', optionIds: ['o1'] }] }, field({ role: 'contact' }))).toBe('con Materiales');
+  });
+  it('cada criterio que trae un enlace se quita solo', () => {
     const filter: TxFilter = {
-      ids: ['t1', 't2'], taxIds: ['x'], groupId: 'g', statementId: 's', debtId: 'd', invoiceId: 'i', scheduleId: 'f', ledgerAccountId: 'l',
-      reconciled: false, hasAttachment: true, incomplete: true,
+      kinds: ['income'], accountIds: ['a1'], ids: ['t1', 't2'], taxIds: ['x'], batchId: 'b', groupId: 'g', statementId: 's', debtId: 'd', invoiceId: 'i', scheduleId: 'f', ledgerAccountId: 'l',
+      reconciled: false, hasAttachment: true, incomplete: true, receiptMissing: false,
     };
-    const chips = filterChips(filter, { accounts: [], fields: [], money, date: (d) => d, t, names: new Map([['d', 'Juana']]) });
+    const chips = filterChips(filter, base);
     expect(chips.map((c) => c.id)).toEqual(Object.keys(filter));
     for (const c of chips) {
       const { [c.id as keyof TxFilter]: _gone, ...rest } = filter;
       expect(c.without, c.id).toEqual(rest);
+      expect(`${c.lead}${c.value}`, c.id).not.toContain('ledger.');
     }
-    const value = (id: string) => chips.find((c) => c.id === id)?.value;
-    expect([value('ids'), value('debtId'), value('reconciled'), value('hasAttachment')]).toEqual(['ledger.filter.chosen{"n":2}', 'Juana', 'ledger.value.no', 'ledger.value.yes']);
-    expect(filterChips({ ids: [], taxIds: [] }, { accounts: [], fields: [], money, date: (d) => d, t }).map((c) => c.id)).toEqual(['ids']);
-  });
-
-  it('la cuenta fija de la pantalla no sale', () => {
-    const chips = filterChips({ accountIds: ['a1'] }, { accounts: [], fields: [], money, date: (d) => d, t, fixedAccountId: 'a1' });
-    expect(chips).toEqual([]);
+    expect(filterChips({ ids: [], taxIds: [] }, base).map((c) => `${c.lead} ${c.value}`)).toEqual(['solo ninguno']);
   });
 
   it('cambia y alterna', () => {

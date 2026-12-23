@@ -11,7 +11,7 @@ export const feature: FeatureModule = {
     { path: 'captura', scope: 'workspace', titleKey: 'capture.table.title', fab: false, lazy: () => import('./routes/TableCapture') },
   ],
   nav: [
-    { id: 'capture', destination: 'movements', to: 'captura', labelKey: 'capture.nav', tabKey: 'common.section.capture', icon: TableProperties, order: 20 },
+    { id: 'capture', destination: 'movements', to: 'captura', labelKey: 'capture.nav', tab: false, icon: TableProperties, order: 20 },
   ],
   quickActions: [
     { id: 'in', labelKey: 'capture.quick.in', icon: ArrowDownLeft, tone: 'in', to: 'nuevo?tipo=entrada', order: 1, shortcut: 'e' },

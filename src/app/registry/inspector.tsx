@@ -21,13 +21,22 @@ export interface InspectorContextValue {
   target: HTMLElement | null;
   /** Reserva la columna del inspector mientras haya un panel; devuelve la función que la libera. */
   claim(): () => void;
+  /** La ruta de la ficha que hay encima de la página, o `null`. La página no la ve en su propia dirección (`PageAt`). */
+  open: string | null;
 }
 
 export const InspectorContext = createContext<InspectorContextValue>({
   mode: 'sheet',
   target: null,
   claim: () => () => undefined,
+  open: null,
 });
+
+/** La ficha abierta sobre la página, para señalar su fila: `/e/…/movimientos/…`. Solo con el panel al lado. */
+export function useOpenDetail(): string | null {
+  const { mode, open } = useContext(InspectorContext);
+  return mode === 'inspector' ? open : null;
+}
 
 export interface InspectorPanelProps {
   title: ReactNode;

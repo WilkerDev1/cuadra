@@ -8,7 +8,7 @@ import { Money } from '../money';
 import type { StatementLayout } from '../statements/types';
 import { parseProfile, PAY_CADENCES, type PayCadence, type Profile } from '../profile';
 import { CALENDAR, isIsoDate, LAST_MONTH_START } from '../dates';
-import type { Id, InvoiceKind, IsoDate, Minor, Timestamp } from '../types';
+import type { FieldValues, Id, InvoiceKind, IsoDate, Minor, Timestamp } from '../types';
 import { mutate, type CoreDeps, type UowCtx } from '../uow';
 
 export interface SettingsMap {
@@ -34,9 +34,8 @@ export interface SettingsMap {
   'capture.systemKeyboard': boolean;
 }
 export interface WorkspaceSettingsMap {
-  'capture.lastKind': 'income' | 'expense';
   'capture.lastAccountId': Id | null;
-  /** Con qué tipo abre Nuevo. `last`: el último que se usó. */
+  /** Con qué tipo abre Nuevo. `last`: el que más se anota últimamente. */
   'capture.kind': 'last' | 'income' | 'expense';
   /** Con qué cuenta abre Nuevo. null: la última que se usó. */
   'capture.accountId': Id | null;
@@ -44,6 +43,8 @@ export interface WorkspaceSettingsMap {
   'capture.required': Id[];
   /** El 0.20 % al pagar por transferencia. ask: se ofrece; on: ya viene marcado; off: no se ofrece. */
   'capture.transferTax': 'ask' | 'on' | 'off';
+  /** Un lote a medio anotar. Se retoma donde se dejó y se vacía al guardarlo o descartarlo. */
+  'capture.draft': CaptureDrafts;
   'home.cards': string[]; // ids de HomeCardDef visibles y su orden; vacío: las de la plantilla
   'ledger.columns': Id[];
   /** Por cuenta: cómo se leyó su último estado de cuenta (3.12). Lo escribe `reconciliation.start`. */
@@ -92,6 +93,17 @@ export interface WorkspaceSettingsMap {
   'contacts.reminded': Record<Id, Timestamp>;
   /** Pares que se parecen y ya se dijo que son personas distintas: los dos ids en orden, con «+» en medio. */
   'contacts.distinct': string[];
+}
+
+/** Uno por forma de anotar: con el teclado del móvil o en la tabla. */
+export interface CaptureDrafts {
+  keypad?: { accountId: Id; kind: 'income' | 'expense'; /** Total de control, como se escribió. */ control: string; lines: CaptureDraftLine[] };
+  grid?: { accountId: Id; kind: 'income' | 'expense'; control: string; label: string; date: IsoDate; /** Lo escrito en cada celda, por columna. */ rows: Array<Record<string, string>> };
+}
+export interface CaptureDraftLine {
+  minor: Minor;
+  description: string;
+  values: FieldValues;
 }
 
 export interface InvoiceIssuerSettings {
@@ -179,6 +191,19 @@ const isStartNumbers = (v: unknown): v is Partial<Record<InvoiceKind, number>> =
 const isByContact = (v: unknown): v is Record<Id, Timestamp> =>
   typeof v === 'object' && v !== null && !Array.isArray(v) && Object.keys(v).length <= 5_000 && Object.entries(v).every(([k, x]) => k !== '' && isDate(x));
 
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+const MAX_DRAFT = 2_000;
+const isDraft = (v: unknown, list: 'lines' | 'rows', each: (x: Record<string, unknown>) => boolean): boolean => {
+  if (v === undefined) return true;
+  if (!isRecord(v) || typeof v['accountId'] !== 'string' || (v['kind'] !== 'income' && v['kind'] !== 'expense') || typeof v['control'] !== 'string') return false;
+  const items = v[list];
+  return Array.isArray(items) && items.length <= MAX_DRAFT && items.every((x) => isRecord(x) && each(x));
+};
+const isDrafts = (v: unknown): v is CaptureDrafts =>
+  isRecord(v) &&
+  isDraft(v['keypad'], 'lines', (x) => Money.isValidAmount(x['minor']) && typeof x['description'] === 'string' && isRecord(x['values'])) &&
+  isDraft(v['grid'], 'rows', (x) => Object.values(x).every((cell) => typeof cell === 'string'));
+
 export const SETTINGS_SPEC: { [K in keyof SettingsMap]: Spec<SettingsMap[K]> } = {
   locale: { fallback: 'es-DO', valid: (v): v is string => typeof v === 'string' && /^[a-z]{2,3}(-[A-Z]{2})?$/.test(v) },
   theme: { fallback: 'system', valid: (v): v is SettingsMap['theme'] => v === 'system' || v === 'light' || v === 'dark' },
@@ -199,15 +224,12 @@ export const SETTINGS_SPEC: { [K in keyof SettingsMap]: Spec<SettingsMap[K]> } =
 };
 
 export const WORKSPACE_SETTINGS_SPEC: { [K in keyof WorkspaceSettingsMap]: Spec<WorkspaceSettingsMap[K]> } = {
-  'capture.lastKind': {
-    fallback: 'expense',
-    valid: (v): v is WorkspaceSettingsMap['capture.lastKind'] => v === 'income' || v === 'expense',
-  },
   'capture.lastAccountId': { fallback: null, valid: isNullableString },
   'capture.kind': { fallback: 'last', valid: (v): v is WorkspaceSettingsMap['capture.kind'] => v === 'last' || v === 'income' || v === 'expense' },
   'capture.accountId': { fallback: null, valid: isNullableString },
   'capture.required': { fallback: [], valid: isStringArray },
   'capture.transferTax': { fallback: 'ask', valid: (v): v is WorkspaceSettingsMap['capture.transferTax'] => v === 'ask' || v === 'on' || v === 'off' },
+  'capture.draft': { fallback: {}, valid: isDrafts },
   'home.cards': { fallback: [], valid: isStringArray },
   'ledger.columns': { fallback: [], valid: isStringArray },
   'reconciliation.accounts': {

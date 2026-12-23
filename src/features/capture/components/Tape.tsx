@@ -57,7 +57,7 @@ export function TapeTotals({ sumMinor, controlMinor, count }: TapeTotalsProps) {
           <DoubleRule animate={play} animateKey={sumMinor} />
           <p className="cap-tape__cuadra">
             <span>{t('tape.square')}</span>
-            <Stamp play={play} size="2.25rem" label={t('tape.squareLabel')} />
+            <Stamp play={play} size="var(--cap-stamp, 2.25rem)" label={t('tape.squareLabel')} />
           </p>
         </div>
       ) : (
@@ -97,13 +97,13 @@ export function Tape({ lines, sumMinor, controlMinor, title, empty, className }:
   );
 }
 
-/** Minicinta: las últimas 3 líneas anotadas en esta hoja y su suma (Ráfaga desde «+ otro»). */
+/** Minicinta: lo último anotado en esta hoja y su suma (Ráfaga y «+ otro»). Lo que se puede corregir sale entero y se desliza; si no, las tres últimas. */
 export function MiniTape({ lines, controlMinor = null, onSelect, selected }: { lines: readonly TapeLine[]; controlMinor?: Minor | null; onSelect?: (index: number) => void; selected?: number | null }) {
   const t = useT('capture');
   const currency = useCurrency();
   let sum = 0;
   for (const l of lines) sum += l.minor;
-  const last = lines.map((line, index) => ({ line, index })).slice(-3).reverse();
+  const last = lines.map((line, index) => ({ line, index })).slice(onSelect === undefined ? -3 : 0).reverse();
   return (
     <section className="cap-mini" aria-label={t('tape.mini')}>
       <ol className="cap-mini__lines">

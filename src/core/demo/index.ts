@@ -2,6 +2,7 @@
 // que services/demo.ts traduce a ids y escribe.
 import { isIsoDate } from '../dates';
 import { DomainError } from '../errors';
+import { withExtras } from './extras';
 import { withUpcoming } from './upcoming';
 import { planColmado } from './colmado';
 import { planDespacho } from './despacho';
@@ -21,7 +22,7 @@ export function planDemo(profile: DemoProfileId, opts: Partial<PlanOptions> & { 
   const months = opts.months ?? DEMO_MONTHS;
   if (!Number.isInteger(months) || months < 2 || months > 36) throw new RangeError(`meses de demo inválidos: ${months}`);
   const full: PlanOptions = { seed: opts.seed ?? DEMO_SEED, anchor: opts.anchor, months };
-  return withUpcoming(PLANNERS[profile](full));
+  return withExtras(withUpcoming(PLANNERS[profile](full)));
 }
 
 const PLANNERS: Record<DemoProfileId, (opts: PlanOptions) => DemoPlan> = { colmado: planColmado, despacho: planDespacho, personal: planPersonal, iglesia: planIglesia };

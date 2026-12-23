@@ -40,14 +40,6 @@ export function controlGate(control: { status: 'empty' | 'ok' | 'invalid' }, dif
   return 'save';
 }
 
-/** Las últimas `n` líneas, la más reciente arriba, con su índice real. */
-export function tail(lines: readonly BurstLine[], n = 3): Array<{ line: BurstLine; index: number }> {
-  return lines
-    .map((line, index) => ({ line, index }))
-    .slice(-n)
-    .reverse();
-}
-
 export function toCaptureRows(lines: readonly BurstLine[]): CaptureRow[] {
   return lines.map((l) => ({
     amount: l.minor,

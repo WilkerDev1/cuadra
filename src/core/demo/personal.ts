@@ -73,6 +73,11 @@ export function planPersonal(opts: PlanOptions): DemoPlan {
   const tripDate = trip === undefined ? null : dayIn(trip, 14);
   const carRepair = dayIn(months[4] ?? start, 18);
 
+  // El café de cada mañana desde hace dos meses: de a poco, que es como se notan los gastos hormiga. Con su propio
+  // azar para no mover la tirada del resto.
+  const coffee = createRng(opts.seed ^ 0xcafe);
+  const coffeeFrom = addDays(anchor, -60);
+
   for (const date of eachDay(start, anchor)) {
     if (tripDate !== null && date === addDays(tripDate, -1)) {
       b.transfer({ from: 'cuenta', to: 'efectivo', amountMinor: rd(14_000), date, description: 'Retiro para el viaje' });
@@ -182,6 +187,7 @@ export function planPersonal(opts: PlanOptions): DemoPlan {
       if (rng.chance(0.5)) cash(date, amount, 'Almuerzo', { categoria: 'restaurantes', comercio: 'cafeteria_oficina' });
       else b.tx({ account: 'cuenta', kind: 'expense', amountMinor: amount, date, description: 'Almuerzo', values: { categoria: 'restaurantes', metodo_pago: 'tarjeta_debito', comercio: 'cafeteria_oficina' } });
     }
+    if (workday && date >= coffeeFrom && coffee.chance(0.75)) cash(date, coffee.rangeMinor(rd(60), rd(110), rd(5)), 'Café de la mañana', { categoria: 'restaurantes', comercio: 'cafeteria_oficina' });
     if (rng.chance(0.09)) charge(date, rng.rangeMinor(rd(1_000), rd(2_500), rd(50)), 'Combustible', { categoria: 'transporte', comercio: 'estacion_combustible' });
     if ((wd === 5 || wd === 6) && rng.chance(0.2)) charge(date, rng.rangeMinor(rd(900), rd(3_500), rd(50)), 'Cena fuera', { categoria: 'restaurantes', comercio: 'restaurante_patio' });
     if (rng.chance(0.05)) charge(date, rng.rangeMinor(rd(450), rd(1_200), rd(25)), 'Pedido de comida a domicilio', { categoria: 'restaurantes' });
@@ -268,7 +274,10 @@ export function planPersonal(opts: PlanOptions): DemoPlan {
     openings,
     extraAccounts: [],
     extraFields: [],
-    extraOptions: { comercio: COMERCIOS.map((c) => ({ key: c.key, label: c.label })) },
+    extraOptions: {
+      comercio: COMERCIOS.map((c) => ({ key: c.key, label: c.label })),
+      categoria: [{ key: 'compra_vehiculo', label: 'Compra del vehículo', appliesTo: 'out' }],
+    },
     items: b.items,
     steps: b.steps,
     reconciled: ['tarjeta'],
