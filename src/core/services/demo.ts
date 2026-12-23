@@ -15,19 +15,8 @@
 // eventos de cambio se acumulan y salen UNO por espacio al terminar (la UI no recalcula a cada bloque);
 // el progreso se informa con onProgress. Si algo falla, el espacio se borra entero (workspaces.purge).
 import { FixedClock } from '../dates';
-import {
-  countPlanTransactions,
-  DEMO_PROFILES,
-  isDemoProfileId,
-  planDemo,
-  recordedOn,
-  type DemoItem,
-  type DemoPlan,
-  type DemoProfile,
-  type DemoProfileId,
-  type DemoValue,
-  type DemoValues,
-} from '../demo';
+import { countPlanTransactions, recordedOn, type DemoItem, type DemoPlan, type DemoProfileId, type DemoValue, type DemoValues } from '../demo/plan';
+import { DEMO_PROFILES, isDemoProfileId, type DemoProfile } from '../demo/profiles';
 import { DomainError } from '../errors';
 import type { ChangeListener, EventBus, TableName } from '../events';
 import { Money } from '../money';
@@ -46,7 +35,8 @@ import { createTransactionsService, type CreateManyDraft } from './transactions'
 import { createViewsService } from './views';
 import { createWorkspacesService } from './workspaces';
 
-export type { DemoProfile, DemoProfileId } from '../demo';
+export type { DemoProfileId } from '../demo/plan';
+export type { DemoProfile } from '../demo/profiles';
 
 export interface DemoSeedResult {
   workspace: Workspace;
@@ -81,8 +71,8 @@ export interface DemoSeedOptions {
 
 export interface DemoService {
   profiles(): DemoProfile[];
-  /** Plan puro (sin escribir): para la vista previa y las pruebas de determinismo. */
-  plan(profile: DemoProfileId, opts?: { seed?: number; months?: number; anchor?: IsoDate }): DemoPlan;
+  /** Plan puro (sin escribir): para la vista previa y las pruebas de determinismo. Pide los libros al usarlo. */
+  plan(profile: DemoProfileId, opts?: { seed?: number; months?: number; anchor?: IsoDate }): Promise<DemoPlan>;
   /** Crea un espacio nuevo is_demo=1 con ~14 meses que terminan en clock.today(). */
   seed(profile: DemoProfileId, opts?: DemoSeedOptions): Promise<Mutation<DemoSeedResult>>;
   /** Los cuatro perfiles, en orden (colmado, despacho, personal, iglesia). Si uno falla no queda ninguno. */
@@ -248,12 +238,14 @@ export function buildStatementSheet(
 export function createDemoService(deps: CoreDeps): DemoService {
   const workspaces = createWorkspacesService(deps);
 
-  const plan: DemoService['plan'] = (profile, opts = {}) =>
-    planDemo(profile, {
+  const plan: DemoService['plan'] = async (profile, opts = {}) => {
+    const { planDemo } = await import('../demo');
+    return planDemo(profile, {
       anchor: opts.anchor ?? deps.clock.today(),
       ...(opts.seed === undefined ? {} : { seed: opts.seed }),
       ...(opts.months === undefined ? {} : { months: opts.months }),
     });
+  };
 
   const planUnits = (p: DemoPlan): number => countPlanTransactions(p) + p.steps.length + p.views.length;
 
@@ -500,7 +492,7 @@ export function createDemoService(deps: CoreDeps): DemoService {
 
   async function seedMany(profiles: readonly DemoProfileId[], opts: DemoSeedOptions): Promise<Array<Mutation<DemoSeedResult>>> {
     for (const profile of profiles) if (!isDemoProfileId(profile)) throw new DomainError('not_found', { entity: 'demo_profile', profile });
-    const plans = profiles.map((profile) => plan(profile, opts));
+    const plans = await Promise.all(profiles.map((profile) => plan(profile, opts)));
     const grand = plans.reduce((s, p) => s + planUnits(p), 0);
     const out: Array<Mutation<DemoSeedResult>> = [];
     let before = 0;
