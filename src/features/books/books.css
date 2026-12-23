@@ -8,6 +8,13 @@
 .lb-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-2); min-block-size: var(--touch); }
 .lb-when { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); margin-inline-start: auto; }
 @container lb (width < 40rem) { .lb-when { inline-size: 100%; } .lb-when > .ui-btn { margin-inline-start: auto; } }
+/* En el teléfono, el libro, su periodo y con qué se compara caben en una sola fila; si no, se desliza hasta el borde. */
+@container lb (width < 30rem) {
+  .lb-bar { flex-wrap: nowrap; justify-content: flex-start; overflow-x: auto; scrollbar-width: none; margin-inline: calc(var(--gutter) * -1); padding-inline: var(--gutter); }
+  .lb-bar > *, .lb-when > * { flex: none; }
+  .lb-when { flex-wrap: nowrap; inline-size: auto; margin-inline-start: 0; }
+  .lb-switch { font: var(--type-title-md-em); }
+}
 .lb-heading { display: flex; align-items: center; gap: var(--s-1); min-inline-size: 0; }
 .lb-heading__name { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .lb-switch { display: inline-flex; align-items: center; gap: var(--s-1); min-block-size: var(--touch); padding-inline: var(--s-3); margin-inline-start: calc(-1 * var(--s-3)); border: 0; border-radius: var(--shape-full); background: transparent; color: var(--c-on-surface); font: var(--type-title-lg-em); text-align: start; cursor: pointer; }
@@ -131,7 +138,10 @@
 }
 
 /* ---------- Listas ---------- */
-.lb-list { display: grid; gap: var(--s-4); }
+.lb-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-4); }
+/* Con la letra grande, ni las cifras ni el total de un grupo ensanchan la página: el total baja de renglón. */
+.lb-list :is([role="listitem"], .ui-listgroup, .ui-list) { grid-template-columns: minmax(0, 1fr); min-inline-size: 0; }
+.lb-list .ui-listgroup__head { flex-wrap: wrap; }
 /* Aquí el nombre es media respuesta: se lee entero aunque ocupe dos líneas. */
 .lb-list .ui-row__title { white-space: normal; overflow: visible; }
 .lb-list .ui-row { min-block-size: var(--touch); }

@@ -49,7 +49,7 @@ export function Frame({ book, source = null, action, children }: FrameProps) {
       },
       { replace: true },
     );
-  // En ancho, arriba, junto a las pestañas. En estrecho, en la línea del título: una fila de botones menos antes del libro.
+  // En ancho, junto al título; en el teléfono, en la barra de arriba. En medio, en la línea del libro.
   const size = useBreakpoint();
   const wide = atLeast(size, 'expanded');
   const compact = size === 'compact';
@@ -57,14 +57,13 @@ export function Frame({ book, source = null, action, children }: FrameProps) {
   return (
     <>
       {/* En ancho siempre lleva su hueco, aunque no haya nada que hacer: así el libro no salta de sitio al cambiar. */}
-      <PageHeader title={t('books.title')} {...(wide ? { actions } : {})} />
+      <PageHeader title={t('books.title')} {...(wide || compact ? { actions } : {})} />
       <div className="lb-frame">
         <div className="lb">
           <BookIndex current={book} review={review} />
           <div className="lb-doc">
             <header className="lb-bar">
               <BookTitle book={book} review={review} {...(EXPLAINED.includes(book) ? { tip: t(`books.tip.${book}`) } : {})} />
-              {compact && action === undefined ? actions : null}
               {TIMELESS.includes(book) ? null : (
                 <div className="lb-when">
                   <PeriodPicker value={period} onChange={setPeriod} today={today} presets={ANALYSIS_PRESETS} />
@@ -77,11 +76,11 @@ export function Frame({ book, source = null, action, children }: FrameProps) {
                       options={(['previous', 'last_year', 'none'] as const).map((c) => ({ value: COMPARES[c], label: t(`books.compare.${c}`) }))}
                     />
                   ) : null}
-                  {wide ? null : action}
+                  {wide || compact ? null : action}
                 </div>
               )}
               {!compact && !wide && action === undefined ? actions : null}
-              {TIMELESS.includes(book) && !wide ? action : null}
+              {TIMELESS.includes(book) && !wide && !compact ? action : null}
             </header>
             {children}
           </div>
