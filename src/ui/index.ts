@@ -27,6 +27,8 @@ export type { TableProps, TableColumn } from './primitives/Table';
 // Elegir y escribir
 export { Chip, ButtonGroup, Segmented, Switch, Checkbox, Radio } from './primitives/Choice';
 export type { ChipProps, ButtonGroupProps, GroupOption, GroupOption as SegmentedOption, SwitchProps, CheckboxProps, RadioProps } from './primitives/Choice';
+export { ChoiceTiles } from './primitives/ChoiceTiles';
+export type { ChoiceTilesProps, TileOption } from './primitives/ChoiceTiles';
 export { Field, Input, Textarea, Select, Combobox, DateField, useFieldControl } from './primitives/Form';
 export type { FieldProps, InputProps, TextareaProps, SelectProps, SelectOption, ComboboxProps, DateFieldProps } from './primitives/Form';
 
@@ -47,6 +49,7 @@ export { MovementRow } from './domain/MovementRow';
 export type { MovementRowProps } from './domain/MovementRow';
 export { MoneyNotes } from './domain/MoneyNotes';
 export type { MoneyNotesProps } from './domain/MoneyNotes';
+export { BootScreen } from './domain/BootScreen';
 export { Wordmark } from './domain/Wordmark';
 export { SpaceMark } from './domain/SpaceMark';
 export type { SpaceMarkProps } from './domain/SpaceMark';
