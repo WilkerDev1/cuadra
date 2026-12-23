@@ -50,7 +50,7 @@ describe('tauriDriver', () => {
     const { calls, invoke } = fake((cmd) => (cmd === 'db_run_series' ? { changes: [1, 2] } : open(cmd)));
     const db = await openTauriDriver({ invoke });
     expect(await db.runSeries!([{ sql: 'A', params: [new Uint8Array([1])] }, { sql: 'B' }])).toEqual({ changes: [1, 2] });
-    expect(calls.slice(1)).toEqual([{ cmd: 'db_run_series', args: { steps: [{ sql: 'A', params: [[1]] }, { sql: 'B', params: null }] } }]);
+    expect(calls.slice(1)).toEqual([{ cmd: 'db_run_series', args: { steps: [{ sql: 'A', params: [{ $blob: 'AQ==' }] }, { sql: 'B', params: null }] } }]);
   });
 
   it('get sin filas devuelve undefined', async () => {
@@ -59,11 +59,11 @@ describe('tauriDriver', () => {
     expect(await db.get('SELECT 1 WHERE 0')).toBeUndefined();
   });
 
-  it('los BLOB viajan como listas de bytes y vuelven como Uint8Array', async () => {
-    const { calls, invoke } = fake((cmd) => (cmd === 'db_all' ? [{ b: [1, 2, 255] }] : cmd === 'db_run' ? { changes: 1 } : open(cmd)));
+  it('los BLOB viajan en base64 y vuelven como Uint8Array', async () => {
+    const { calls, invoke } = fake((cmd) => (cmd === 'db_all' ? [{ b: { $blob: 'AQL/' } }] : cmd === 'db_run' ? { changes: 1 } : open(cmd)));
     const db = await openTauriDriver({ invoke });
     await db.run('INSERT INTO t VALUES (?)', [new Uint8Array([9, 8])]);
-    expect(calls[1]).toEqual({ cmd: 'db_run', args: { sql: 'INSERT INTO t VALUES (?)', params: [[9, 8]] } });
+    expect(calls[1]).toEqual({ cmd: 'db_run', args: { sql: 'INSERT INTO t VALUES (?)', params: [{ $blob: 'CQg=' }] } });
     const row = await db.get<{ b: Uint8Array }>('SELECT b FROM t');
     expect(row!.b).toBeInstanceOf(Uint8Array);
     expect(Array.from(row!.b)).toEqual([1, 2, 255]);

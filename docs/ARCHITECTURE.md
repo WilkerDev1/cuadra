@@ -1938,7 +1938,7 @@ El ritmo es una regla de tres: lo gastado suelto hasta hoy, repetido los días q
 
 - El original se conserva con su número y baja de monto. Los demás nacen con los suyos. Todo es una acción.
 - Al juntar, la parte que sobra queda anulada con monto 0. Así la suma de **todas** las filas del grupo da el recibo, y una parte juntada se distingue de una compra anulada. Dividir otra vez la reutiliza.
-- Fecha, concepto, tipo, anular y restaurar son de la compra entera, se pida desde la parte que se pida. Categoría y notas son de cada una. El monto se cambia con `split`. La cuenta no se cambia en ningún movimiento.
+- Fecha, concepto, tipo, anular y restaurar son de la compra entera, se pida desde la parte que se pida. Categoría y notas son de cada una. El monto se cambia con `split`. Para pasarla a otra cuenta hay que juntarla antes (`moveToAccount` responde `split_mismatch`, `part_account`).
 - Para deshacer un cambio de reparto se pide `splitOf` antes y se vuelve a pasar a `split`.
 - No se divide el abono o cargo de una deuda, el cumplimiento de un fijo ni una transferencia (`split_mismatch` con `reason`), ni lo que está en una conciliación terminada (`movement_reconciled`). Las guardas están en `assertCanSplit`.
 - Los impuestos se reparten en proporción al monto. Si base e impuesto suman el monto, también lo hacen en cada parte. Al cambiar el reparto, la parte que no cambia de monto conserva los suyos.
@@ -1955,7 +1955,7 @@ Quien lea movimientos para **contar compras** (duplicados, señales, sugerencias
 | Formato | WebP, JPEG, PNG y PDF | `attachment_type`; con `heic`, `empty` o `damaged` si se sabe por qué |
 
 - Quitar oculta, no borra, y sigue ocupando: `usage` lo da aparte (`removedBytes`). Volver a añadir la misma foto la recupera.
-- En una compra dividida la foto es del recibo: queda en la primera parte y se ve desde todas. En una transferencia, desde los dos lados.
+- En una compra dividida la foto es del recibo: queda en la primera parte y se ve desde todas. En una transferencia, desde los dos lados. Al pasar un movimiento a otra cuenta, el nuevo se lleva sus fotos sin guardar el contenido otra vez.
 - En un periodo cerrado se puede añadir el recibo que faltaba, porque no cambia ninguna cifra. Quitarlo, no. A un movimiento anulado no se le añade.
 - `verify` lee cada archivo, de uno en uno, y lo compara con su huella, y cada ficha con la copia que lleva el historial. Un archivo cambiado, ocultado o metido por fuera sale como `attachment_changed`; uno borrado, como `attachment_missing`.
 
