@@ -824,8 +824,8 @@ describe('importCsv: confirmación (usa createMany de 2A)', () => {
     ]);
     const mapping = base({ fields: { [S.fCat]: { column: 3 } } });
     const p = await imp.preview(S.ws, S.cash, raw, mapping);
-    const power = { value: { type: 'list', optionId: S.oElectricidad }, source: 'habit', confidence: 'medium' };
-    expect(p.rows.map((r) => r.filled?.values[S.fCat])).toEqual([power, power, { value: { type: 'list', optionId: S.oAlquiler }, source: 'said', confidence: 'high' }, undefined, undefined]);
+    const power = { value: { type: 'list', optionId: S.oElectricidad }, source: 'habit', confidence: 'medium', why: 'last_time' };
+    expect(p.rows.map((r) => r.filled?.values[S.fCat])).toEqual([power, power, { value: { type: 'list', optionId: S.oAlquiler }, source: 'said', confidence: 'high', why: 'said' }, undefined, undefined]);
     expect(p.rows[0]!.draft!.values).toEqual({}); // proponer no cambia lo que se importaría
     const m = await imp.commit(S.ws, S.cash, p, { include: [0, 1, 2, 3, 4], fill: [0, 2, 3, 4], fileName: 'junio.csv', mapping });
     const used = await Promise.all(m.value.rows.map(async (r) => (await c.transactions.get(r.transactionId)).values[S.fCat]));

@@ -70,6 +70,8 @@ export interface QuickSuggestion {
   lastValues: FieldValues;
   kind: 'income' | 'expense';
   accountId: Id;
+  last?: string;
+  named?: string;
 }
 
 export interface QuickTextContext {

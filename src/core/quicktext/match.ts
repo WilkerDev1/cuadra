@@ -1,6 +1,6 @@
 // Nombres del libro (cuentas y opciones de lista) dentro del texto: sin tildes, en singular o plural y con una errata.
 import { editDistance } from '../text';
-import type { AccountType, Id } from '../types';
+import type { AccountType, Field, Id } from '../types';
 import { fold, overlaps, tokenize, type Token } from './text';
 import type { Confidence, Span } from './types';
 
@@ -19,6 +19,9 @@ const GENERIC = new Set([
   'fondo', 'cliente', 'proveedor', 'general', 'ocasional', 'extra', 'local', 'dueno', 'contado', 'banco', 'bancaria', 'tarjeta', 'caja', 'credito', 'debito',
   'actividad', 'proyecto', 'trabajo', 'material', 'automatico', 'movil', 'persona', 'salir', 'social', 'profesional', 'casa', 'mes', 'dia', 'anticipo',
 ]);
+
+/** No distingue un concepto de otro: «pago», «compra». */
+export const isGeneric = (word: string): boolean => GENERIC.has(stem(word));
 
 /** Singular aproximado: basta para comparar «ofrenda» con «Ofrendas». */
 const stem = (w: string): string => (w.length > 3 && w.endsWith('s') ? w.slice(0, -1) : w);
@@ -39,14 +42,29 @@ function sequenceAt(tokens: readonly Token[], at: number, words: readonly string
   });
 }
 
+interface Names {
+  list: Name[];
+  owners: Map<string, Set<Id>>;
+}
+/** Un archivo pregunta miles de veces por los mismos nombres: se preparan una vez. */
+const prepared = new WeakMap<ReadonlyArray<{ id: Id; label: string }>, Names>();
+function prepare(names: ReadonlyArray<{ id: Id; label: string }>): Names {
+  let out = prepared.get(names);
+  if (out === undefined) {
+    const list: Name[] = names.map((n) => ({ id: n.id, words: tokenize(fold(n.label.normalize('NFC'))).map((t) => t.text) }));
+    const owners = new Map<string, Set<Id>>();
+    for (const n of list) {
+      for (const w of n.words) owners.set(stem(w), (owners.get(stem(w)) ?? new Set()).add(n.id));
+    }
+    prepared.set(names, (out = { list, owners }));
+  }
+  return out;
+}
+
 /** Todas las apariciones de los nombres en el texto (pueden solaparse; ver `best`). */
 export function findNames(folded: string, within: Span, names: ReadonlyArray<{ id: Id; label: string }>): NameHit[] {
   const tokens = tokenize(folded, within);
-  const list: Name[] = names.map((n) => ({ id: n.id, words: tokenize(fold(n.label.normalize('NFC'))).map((t) => t.text) }));
-  const owners = new Map<string, Set<Id>>();
-  for (const n of list) {
-    for (const w of n.words) owners.set(stem(w), (owners.get(stem(w)) ?? new Set()).add(n.id));
-  }
+  const { list, owners } = prepare(names);
   const hits: NameHit[] = [];
   const push = (id: Id, from: number, to: number, level: NameHit['level']) => hits.push({ id, start: tokens[from]!.start, end: tokens[to]!.end, level });
   for (const n of list) {
@@ -63,6 +81,13 @@ export function findNames(folded: string, within: Span, names: ReadonlyArray<{ i
     });
   }
   return hits;
+}
+
+/** Las opciones de un campo que el texto nombra. Una persona, solo si no hay duda de que es ella. */
+export function namesOf(f: Pick<Field, 'role'>, options: ReadonlyArray<{ id: Id; label: string }>, folded: string, within: Span): NameHit[] {
+  const hits = findNames(folded, within, options);
+  if (f.role === 'category') return [...hits, ...findCategoryWords(folded, within, options)];
+  return f.role === 'contact' ? hits.filter((h) => h.level > 1) : hits;
 }
 
 /** El mejor hallazgo: más nivel y, a igualdad, más largo. `null` si dos nombres distintos empatan. */

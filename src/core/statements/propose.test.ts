@@ -2,15 +2,17 @@ import { describe, expect, it } from 'vitest';
 import { createRng } from '../demo/prng';
 import { balanceOf, type BalanceInput, type LineState } from './balance';
 import type { MatchLine } from './match';
-import { habitKey, proposeForLines, readable, type DebtCandidate, type HabitCandidate, type PendingCandidate } from './propose';
+import { conceptKey } from '../autofill';
+import { proposeForLines, readable, type DebtCandidate, type MovementFill, type PendingCandidate, type TransferCandidate } from './propose';
 
 let n = 0;
 const line = (date: string, amountMinor: number, description: string): MatchLine => ({ id: `l${(n += 1)}`, ord: n, date, amountMinor, description, reference: '' });
 const pending = (scheduleId: string, date: string, amountMinor: number, description: string, estimate = false): PendingCandidate => ({ scheduleId, dueDate: date, date, description, amountMinor, estimate });
 const debt = (debtId: string, sign: 1 | -1, balanceMinor: number, ...names: string[]): DebtCandidate => ({ debtId, names, sign, balanceMinor, dueDate: null });
-const habit = (text: string, more: Partial<HabitCandidate> = {}): HabitCandidate => ({ text, from: 'bank', sign: -1, description: text, values: {}, otherAccountId: null, ...more });
-const propose = (lines: MatchLine[], c: { pending?: PendingCandidate[]; debts?: DebtCandidate[]; habits?: HabitCandidate[] }) => {
-  const r = proposeForLines(lines, { pending: c.pending ?? [], debts: c.debts ?? [], habits: c.habits ?? [] });
+const transfer = (text: string, more: Partial<TransferCandidate> = {}): TransferCandidate => ({ text, sign: -1, description: 'Ahorro', otherAccountId: 'ahorros', last: '2026-05-01', ...more });
+const NOTHING: MovementFill = { concept: null, values: {}, taxIds: [], why: null, last: null };
+const propose = (lines: MatchLine[], c: { pending?: PendingCandidate[]; debts?: DebtCandidate[]; transfers?: TransferCandidate[]; fill?: Partial<MovementFill> }) => {
+  const r = proposeForLines(lines, { pending: c.pending ?? [], debts: c.debts ?? [], transfers: c.transfers ?? [] }, () => ({ ...NOTHING, ...c.fill }));
   return lines.map((l) => r.get(l.id)!);
 };
 
@@ -19,7 +21,7 @@ describe('qué proponer para una línea sin pareja', () => {
     const [p] = propose([line('2026-06-05', -12_500_00, 'PAGO ALQUILER PEDRO EJEMPLO')], {
       pending: [pending('alquiler', '2026-06-01', -12_500_00, 'Alquiler del local')],
       debts: [debt('d', -1, 50_000_00, 'Pedro Ejemplo')],
-      habits: [habit('PAGO ALQUILER PEDRO EJEMPLO')],
+      transfers: [transfer('PAGO ALQUILER PEDRO EJEMPLO')],
     });
     expect(p).toMatchObject({ as: 'schedule', scheduleId: 'alquiler', sameAmount: true });
   });
@@ -46,22 +48,25 @@ describe('qué proponer para una línea sin pareja', () => {
   it('si dos deudas encajan igual, no se propone ninguna', () => {
     expect(propose([line('2026-06-05', 100_00, 'DE JUANA EJEMPLO')], { debts: [debt('a', 1, 500_00, 'Juana Ejemplo'), debt('b', 1, 900_00, 'Juana Ejemplo')] })[0]).toMatchObject({ as: 'movement' });
   });
-  it('la costumbre: misma descripción con otras cifras, o las palabras del libro dentro de la del banco', () => {
+  it('un movimiento lleva lo que diga el motor; sin nada, el texto del banco', () => {
     const values = { cat: { type: 'list' as const, optionId: 'comida' } };
-    const r = propose([line('2026-06-05', -10_00, 'COMPRA TARJETA EL SOL 8871'), line('2026-06-05', -10_00, 'COMPRA SUPERMERCADO LUNA CHURCHILL'), line('2026-06-05', 10_00, 'COMPRA TARJETA EL SOL 1111')], {
-      habits: [habit('COMPRA TARJETA EL SOL 4532', { description: 'Compra del mes', values }), habit('Supermercado Luna', { from: 'book', values })],
-    });
-    expect(r).toEqual([
-      { as: 'movement', description: 'Compra del mes', values, from: 'habit' },
-      { as: 'movement', description: 'Supermercado Luna', values, from: 'habit' },
-      { as: 'movement', description: 'Compra tarjeta el sol 1111', values: {}, from: 'bank' },
-    ]);
+    const l = () => [line('2026-06-05', -10_00, 'COMPRA TARJETA EL SOL 8871')];
+    expect(propose(l(), { fill: { concept: 'Compra del mes', values, taxIds: ['itbis'], why: 'last_time' } })[0]).toEqual({ as: 'movement', description: 'Compra del mes', values, taxIds: ['itbis'], from: 'habit', why: 'last_time' });
+    expect(propose(l(), {})[0]).toEqual({ as: 'movement', description: 'Compra tarjeta el sol 8871', values: {}, taxIds: [], from: 'bank', why: null });
   });
   it('si la última vez fue una transferencia, se propone igual', () => {
-    expect(propose([line('2026-06-05', -10_00, 'TRANSF AHORRO 99')], { habits: [habit('TRANSF AHORRO 12', { description: 'Ahorro', otherAccountId: 'ahorros' })] })[0]).toEqual({ as: 'transfer', otherAccountId: 'ahorros', description: 'Ahorro' });
+    const l = () => [line('2026-06-05', -10_00, 'TRANSF AHORRO 99')];
+    const again = { as: 'transfer', otherAccountId: 'ahorros', description: 'Ahorro' };
+    expect(propose(l(), { transfers: [transfer('TRANSF AHORRO 12')] })[0]).toEqual(again);
+    expect(propose(l(), { transfers: [transfer('Ahorro')] })[0]).toEqual(again);
+    expect(propose(l(), { transfers: [transfer('TRANSF AHORRO 12', { sign: 1 })] })[0]!.as).toBe('movement');
+    // Manda lo más reciente.
+    expect(propose(l(), { transfers: [transfer('TRANSF AHORRO 12')], fill: { last: '2026-04-01' } })[0]).toEqual(again);
+    expect(propose(l(), { transfers: [transfer('TRANSF AHORRO 12')], fill: { last: '2026-05-02' } })[0]!.as).toBe('movement');
+    expect(propose(l(), { transfers: [transfer('Ahorro')], fill: { last: '2026-04-01' } })[0]!.as).toBe('movement');
   });
   it('textos', () => {
-    expect(habitKey('Compra  Tarjeta #4532 EL-SOL')).toBe('compra tarjeta el sol');
+    expect(conceptKey('Compra  Tarjeta #4532 EL-SOL')).toBe('compra tarjeta el sol');
     expect(readable('PAGO DE LUZ')).toBe('Pago de luz');
     expect(readable('Pago de Luz')).toBe('Pago de Luz');
   });

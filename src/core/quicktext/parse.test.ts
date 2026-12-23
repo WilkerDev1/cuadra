@@ -103,7 +103,7 @@ describe('cuentas y transferencias', () => {
 
 describe('campos', () => {
   it.each([
-    ['pagué la electricidad 300', 'Electricidad', 'high'],
+    ['pagué la electricidad 300', 'Electricidad', 'medium'],
     ['pagué electrisidad 300', 'Electricidad', 'low'],
     ['pagué internet 300', 'Internet y teléfono', 'medium'],
     ['gasolina 300', 'Transporte y combustible', 'medium'],

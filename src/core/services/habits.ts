@@ -10,7 +10,7 @@ import { receiptHeadSql } from './receipts';
 import { loadTaxDefaults, loadTaxes } from './taxes';
 
 /** Más conceptos que estos ya son de los que se usan una vez. */
-export const MAX_HABITS = 500;
+export const MAX_HABITS = 2_000;
 
 /**
  * Los valores de unos movimientos, como se pondrían hoy: sin lo desactivado, lo fusionado con su destino y sin el
@@ -32,8 +32,8 @@ export async function lastValuesOf(tx: Pick<SqlExecutor, 'all'>, ids: readonly I
 
 /** Los conceptos más usados, entradas y salidas por separado. El mismo concepto en los dos sentidos sale dos veces. */
 export async function loadHabits(tx: Pick<SqlExecutor, 'all'>, workspaceId: Id): Promise<Habit[]> {
-  const rows = await tx.all<{ id: string; description: string; uses: number; kind: 'income' | 'expense'; account_id: string }>(
-    `SELECT id, description, uses, kind, account_id FROM (
+  const rows = await tx.all<{ id: string; description: string; uses: number; kind: 'income' | 'expense'; account_id: string; last: string }>(
+    `SELECT id, description, uses, kind, account_id, date || recorded_at AS last FROM (
        SELECT t.id, t.description, t.date, t.recorded_at, t.kind, t.account_id,
          COUNT(*) OVER (PARTITION BY t.kind, lower(t.description)) AS uses,
          ROW_NUMBER() OVER (PARTITION BY t.kind, lower(t.description) ORDER BY t.date DESC, t.recorded_at DESC, t.id DESC) AS rn
@@ -43,7 +43,24 @@ export async function loadHabits(tx: Pick<SqlExecutor, 'all'>, workspaceId: Id):
     [workspaceId, MAX_HABITS],
   );
   const values = await lastValuesOf(tx, rows.map((r) => r.id));
-  return rows.map((r) => ({ description: r.description, uses: Number(r.uses), kind: r.kind, accountId: r.account_id, lastValues: values.get(r.id) ?? {} }));
+  return rows.map((r) => ({ description: r.description, uses: Number(r.uses), kind: r.kind, accountId: r.account_id, lastValues: values.get(r.id) ?? {}, last: r.last }));
+}
+
+/** Las líneas del banco ya anotadas en el libro, con lo que se anotó: el banco no lo llama como la persona. */
+async function loadBankHabits(tx: Pick<SqlExecutor, 'all'>, workspaceId: Id): Promise<Habit[]> {
+  const rows = await tx.all<{ id: string; text: string; description: string; kind: 'income' | 'expense'; account_id: string; last: string }>(
+    `SELECT id, text, description, kind, account_id, last FROM (
+       SELECT t.id, l.description AS text, t.description, t.kind, t.account_id, t.date || t.recorded_at AS last,
+         ROW_NUMBER() OVER (PARTITION BY t.kind, lower(l.description) ORDER BY t.date DESC, t.recorded_at DESC, t.id DESC) AS rn
+       FROM statement_items i JOIN statement_lines l ON l.id = i.line_id JOIN transactions t ON t.id = i.transaction_id
+       WHERE t.workspace_id = ? AND t.status = 'active' AND t.kind IN ('income', 'expense')
+         AND NOT EXISTS (SELECT 1 FROM statement_items o WHERE o.line_id = i.line_id AND o.transaction_id <> i.transaction_id)
+     ) WHERE rn = 1 AND lower(text) <> lower(description) ORDER BY last DESC, id DESC LIMIT ?`,
+    [workspaceId, MAX_HABITS],
+  );
+  const values = await lastValuesOf(tx, rows.map((r) => r.id));
+  // Sin usos: el movimiento ya cuenta en su propio concepto.
+  return rows.map((r) => ({ description: r.text, named: r.description, uses: 0, kind: r.kind, accountId: r.account_id, lastValues: values.get(r.id) ?? {}, last: r.last }));
 }
 
 export async function loadFillContext(tx: SqlExecutor, workspaceId: Id): Promise<FillContext> {
@@ -54,7 +71,7 @@ export async function loadFillContext(tx: SqlExecutor, workspaceId: Id): Promise
   );
   const accounts = await tx.all<{ id: string; archived_at: string | null }>('SELECT id, archived_at FROM accounts WHERE workspace_id = ? AND held_for IS NULL', [workspaceId]);
   return {
-    habits: await loadHabits(tx, workspaceId),
+    habits: [...(await loadHabits(tx, workspaceId)), ...(await loadBankHabits(tx, workspaceId))],
     fields: fields.map((f) => toField(f, options)),
     accounts: accounts.map((a) => ({ id: a.id, archivedAt: a.archived_at })),
     taxes: await loadTaxDefaults(tx, new Map((await loadTaxes(tx, workspaceId)).map((t) => [t.id, t])), workspaceId),

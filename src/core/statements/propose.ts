@@ -2,7 +2,7 @@
 // En orden: un fijo pendiente, el abono de una deuda, lo que se hizo la última vez con esa descripción y, si no hay
 // nada de eso, un movimiento con el texto del banco. Solo propone; crea quien acepta.
 import { diffDays } from '../dates';
-import { normalizeSearch } from '../text';
+import { conceptKey, type FillWhy } from '../autofill';
 import type { FieldValues, Id, IsoDate, Minor } from '../types';
 import { sharedWords, wordsOf, type MatchLine } from './match';
 
@@ -25,32 +25,37 @@ export interface DebtCandidate {
   balanceMinor: Minor;
   dueDate: IsoDate | null;
 }
-/** Lo que se hizo antes con una descripción. El primero de la lista es el más reciente. */
-export interface HabitCandidate {
+/** Una transferencia hecha antes con una descripción. El primero de la lista es el más reciente. */
+export interface TransferCandidate {
   /** La del banco (si viene de una conciliación) o la del libro. */
   text: string;
-  from: 'bank' | 'book';
   sign: 1 | -1;
   description: string;
+  otherAccountId: Id;
+  last: string;
+}
+/** Con qué se anota una línea que no encaja con nada: lo que dice el mismo motor que rellena el formulario. */
+export interface MovementFill {
+  /** Cómo se llama en el libro, si ya se anotó antes. */
+  concept: string | null;
   values: FieldValues;
-  /** Era una transferencia con esta otra cuenta. */
-  otherAccountId: Id | null;
+  /** Los impuestos de siempre. Solo se proponen: se anotan si la persona los acepta. */
+  taxIds: Id[];
+  why: FillWhy | null;
+  /** Cuándo se anotó por última vez ese mismo texto como entrada o como gasto. */
+  last: string | null;
 }
 
 export type LineProposal =
   | { as: 'schedule'; scheduleId: Id; dueDate: IsoDate; description: string; expectedMinor: Minor; sameAmount: boolean }
   | { as: 'debt'; debtId: Id; name: string; balanceMinor: Minor }
   | { as: 'transfer'; otherAccountId: Id; description: string }
-  | { as: 'movement'; description: string; values: FieldValues; from: 'habit' | 'bank' };
+  | { as: 'movement'; description: string; values: FieldValues; taxIds: Id[]; from: 'habit' | 'bank'; why: FillWhy | null };
 
 const DAYS_BEFORE = 5;
 const DAYS_AFTER = 7;
 /** Lo que puede variar un fijo que se marcó como estimado (la luz, el agua). */
 const ESTIMATE_PERCENT = 35;
-
-/** «COMPRA TARJETA EL SOL 4532» y «COMPRA TARJETA EL SOL 8871» son la misma costumbre: las cifras no cuentan. */
-export const habitKey = (text: string): string =>
-  normalizeSearch(text).split(/[^a-z0-9]+/).filter((w) => w !== '' && !/\d/.test(w)).join(' ');
 
 /** «COMPRA SUPERMERCADO EL SOL» → «Compra supermercado el sol»; lo que ya trae minúsculas se deja. */
 export function readable(text: string): string {
@@ -75,7 +80,8 @@ function pendingScore(line: MatchLine, words: readonly string[], p: PendingCandi
 
 export function proposeForLines(
   lines: readonly MatchLine[],
-  candidates: { pending: readonly PendingCandidate[]; debts: readonly DebtCandidate[]; habits: readonly HabitCandidate[] },
+  candidates: { pending: readonly PendingCandidate[]; debts: readonly DebtCandidate[]; transfers: readonly TransferCandidate[] },
+  fillOf: (line: MatchLine) => MovementFill,
 ): Map<string, LineProposal> {
   const out = new Map<string, LineProposal>();
   const words = new Map(lines.map((l) => [l.id, wordsOf(l.description)]));
@@ -115,31 +121,32 @@ export function proposeForLines(
     out.set(line.id, { as: 'debt', debtId: best.d.debtId, name: best.d.names[0]!, balanceMinor: best.d.balanceMinor });
   }
 
-  const exact = new Map<string, HabitCandidate>();
-  const byWord = new Map<string, Array<{ h: HabitCandidate; words: string[] }>>();
-  for (const h of candidates.habits) {
-    const key = `${h.sign}|${habitKey(h.text)}`;
-    if (habitKey(h.text) !== '' && !exact.has(key)) exact.set(key, h);
-    const own = wordsOf(h.text);
+  // Lo que se hizo la última vez con esa descripción: una transferencia, o lo que diga el motor de propuestas.
+  const exact = new Map<string, TransferCandidate>();
+  const byWord = new Map<string, Array<{ t: TransferCandidate; words: string[] }>>();
+  for (const t of candidates.transfers) {
+    const key = conceptKey(t.text);
+    if (key !== '' && !exact.has(`${t.sign}|${key}`)) exact.set(`${t.sign}|${key}`, t);
+    const own = wordsOf(t.text);
     if (own.length === 0) continue;
     const list = byWord.get(own[0]!);
-    if (list === undefined) byWord.set(own[0]!, [{ h, words: own }]);
-    else if (list.length < 50) list.push({ h, words: own });
+    if (list === undefined) byWord.set(own[0]!, [{ t, words: own }]);
+    else if (list.length < 50) list.push({ t, words: own });
   }
   for (const line of lines) {
     if (out.has(line.id)) continue;
     const sign = line.amountMinor > 0 ? 1 : -1;
     const own = words.get(line.id)!;
-    // La misma descripción o, si no, una cuyas palabras están todas en la línea; gana la que más dice.
-    const habit =
-      exact.get(`${sign}|${habitKey(line.description)}`) ??
-      own
-        .flatMap((w) => byWord.get(w) ?? [])
-        .filter((x) => x.h.sign === sign && x.words.every((w) => own.includes(w)))
-        .sort((a, b) => b.words.length - a.words.length)[0]?.h;
-    if (habit === undefined) out.set(line.id, { as: 'movement', description: readable(line.description), values: {}, from: 'bank' });
-    else if (habit.otherAccountId !== null) out.set(line.id, { as: 'transfer', otherAccountId: habit.otherAccountId, description: habit.description });
-    else out.set(line.id, { as: 'movement', description: habit.description, values: habit.values, from: 'habit' });
+    const fill = fillOf(line);
+    const same = exact.get(`${sign}|${conceptKey(line.description)}`);
+    // La misma descripción o, si no se ha anotado nunca, una cuyas palabras están todas en la línea; gana la que más dice.
+    const transfer = same !== undefined
+      ? fill.last === null || same.last > fill.last ? same : undefined
+      : fill.last !== null ? undefined : own.flatMap((w) => byWord.get(w) ?? [])
+        .filter((x) => x.t.sign === sign && x.words.every((w) => own.includes(w)))
+        .sort((a, b) => b.words.length - a.words.length)[0]?.t;
+    if (transfer !== undefined) out.set(line.id, { as: 'transfer', otherAccountId: transfer.otherAccountId, description: transfer.description });
+    else out.set(line.id, { as: 'movement', description: fill.concept ?? readable(line.description), values: fill.values, taxIds: fill.taxIds, from: fill.why === null ? 'bank' : 'habit', why: fill.why });
   }
   return out;
 }

@@ -52,7 +52,7 @@ import { mutate, readTx, type CoreDeps, type UowCtx } from '../uow';
 import type { OpeningInput } from './accounts';
 import type { AuditRecordInput } from './audit';
 import { matchExisting, parseReferences, referencesSql } from './duplicates';
-import { loadHabits } from './habits';
+import { loadFillContext } from './habits';
 import { receiptHeadSql, receiptMinorSql } from './receipts';
 import { loadUpcoming, scheduleItems, type UpcomingState } from './schedules';
 import { loadTaxDefaults, loadTaxes } from './taxes';
@@ -399,10 +399,9 @@ export function createImportCsvService(deps: CoreDeps): ImportCsvService {
   ): Promise<ImportPreviewResult> {
     const today = deps.clock.today();
     // Lo que hace falta para proponer se lee aquí, una vez para todas las filas.
-    const { ctx, habits, taxes, upcoming } = await readTx(deps, async (tx) => ({
+    const { ctx, fillCtx, upcoming } = await readTx(deps, async (tx) => ({
       ctx: await loadCtx(tx, workspaceId, accountId),
-      habits: await loadHabits(tx, workspaceId),
-      taxes: await taxDefaultsFor(tx, workspaceId),
+      fillCtx: await loadFillContext(tx, workspaceId),
       upcoming: await loadUpcoming(tx, workspaceId, today),
     }));
     for (const fieldId of Object.keys(mapping.fields)) {
@@ -711,7 +710,6 @@ export function createImportCsvService(deps: CoreDeps): ImportCsvService {
     }
 
     matchRows(rows, upcoming);
-    const fillCtx = { habits, taxes, fields: ctx.fields, accounts: ctx.accounts.map((a) => ({ id: a.id, archivedAt: a.archived_at })) };
     for (const r of rows) {
       if (r.draft === null || r.status === 'opening_suspect') continue;
       const filled = autofill(partialOf(r.draft), { ...fillCtx, expected: r.match ?? null });

@@ -62,8 +62,39 @@ describe('autofill: quién manda', () => {
 
   it('el número del terminal o de la factura no estorba para reconocer un concepto', () => {
     const habits: Habit[] = [{ description: 'COMPRA SUPERMERCADO EL SOL 4532', uses: 2, kind: 'expense', accountId: 'caja', lastValues: { [CAT]: list('Compra de mercancía') } }];
-    expect(category(draft({ description: 'COMPRA SUPERMERCADO EL SOL 8871' }), { habits })).toEqual(['Compra de mercancía', 'habit', 'low']);
+    expect(category(draft({ description: 'COMPRA SUPERMERCADO EL SOL 8871' }), { habits })).toEqual(['Compra de mercancía', 'habit', 'medium']);
     expect(category(draft({ description: '8871' }), { habits })).toBeNull();
+  });
+
+  it('con una sola palabra y otro número no se copia a quién se le pagó', () => {
+    const habits: Habit[] = [{ description: 'Cheque 1203', uses: 1, kind: 'expense', accountId: 'banco', lastValues: { [CAT]: list('Nómina'), [WHO]: list('Ana Pérez') } }];
+    const filled = autofill(draft({ description: 'Cheque 1204' }), { ...CTX, habits });
+    expect([filled.values[CAT]?.confidence, filled.values[WHO]]).toEqual(['low', undefined]);
+  });
+
+  it('a igual concepto manda lo último, aunque otro se usara más', () => {
+    const at = (description: string, last: string, uses: number, cat: string): Habit => ({ description, last, uses, kind: 'expense', accountId: 'caja', lastValues: { [CAT]: list(cat) } });
+    const habits = [at('Super El Sol 11', '2026-01-01', 9, 'Agua'), at('Súper El Sol 12', '2026-02-01', 1, 'Nómina')];
+    expect(category(draft({ description: 'SUPER EL SOL 99' }), { habits })?.[0]).toBe('Nómina');
+    expect(category(draft({ description: 'super el sol 11' }), { habits })?.[0]).toBe('Agua');
+  });
+
+  it('dice por qué: la última vez, el nombre, la persona o un parecido', () => {
+    const why = (description: string, over: Partial<PartialDraft> = {}) => {
+      const { values, concept } = autofill(draft({ description, ...over }), CTX);
+      return [CAT, WHO, 'Método de pago'].map((id) => (values[id]?.value.type === 'list' ? `${values[id].value.optionId}/${values[id].why}` : null)).concat(concept);
+    };
+    expect(why('Tornillos')).toEqual(['Suministros y empaques/last_time', 'Ferretería Central/last_time', null, 'Tornillos']);
+    expect(why('Clavos de Ferretería Central')).toEqual(['Suministros y empaques/person', 'Ferretería Central/name', null, null]);
+    expect(why('Recibo del agua en efectivo')).toEqual(['Agua/name', null, 'Efectivo/name', null]);
+    expect(why('COMPRA HIELO PARA LA NEVERA SUCURSAL 3')).toEqual(['Suministros y empaques/alike', null, null, 'Hielo para la nevera']);
+    expect(why('Compra', {})).toEqual([null, null, null, null]);
+  });
+
+  it('una línea del banco ya anotada enseña cómo se llama en el libro', () => {
+    const habits: Habit[] = [{ description: 'POS 4532 SM EL SOL', named: 'Compra del mes', uses: 0, kind: 'expense', accountId: 'banco', lastValues: { [CAT]: list('Compra de mercancía') } }];
+    const filled = autofill(draft({ description: 'POS 8871 SM EL SOL' }), { ...CTX, habits });
+    expect([filled.concept, filled.values[CAT]?.why]).toEqual(['Compra del mes', 'last_time']);
   });
 
   it('una opción fusionada vale por la que quedó; una desactivada, por nada', () => {
@@ -81,7 +112,7 @@ describe('autofill: quién manda', () => {
       autofill(draft({ description: 'Pan del día', ...over }), {
         ...CTX, taxes: taxDefaultsOf(new Map([['itbis', { ...itbis, from }]]), [{ optionId: 'Compra de mercancía', direction, taxIds: ['itbis'] }], []),
       }).taxIds;
-    expect(taxes()).toEqual({ value: ['itbis'], source: 'default', confidence: 'medium' });
+    expect(taxes()).toEqual({ value: ['itbis'], source: 'default', confidence: 'medium', why: 'usual_tax' });
     expect(taxes({ values: { [CAT]: list('Agua') } })).toBeNull();
     expect(taxes({}, { ...tax, from: '2027-01-01' })).toBeNull();
     expect(taxes({ date: '2027-01-01' }, { ...tax, from: '2027-01-01' })?.value).toEqual(['itbis']);

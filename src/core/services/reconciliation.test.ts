@@ -339,7 +339,7 @@ describe('anotar lo que falta', () => {
     });
     expect(line(v, 'PEDRO').proposal).toMatchObject({ as: 'debt', debtId: owed, name: 'Pedro Ejemplo' });
     expect(line(v, 'ALQUILER').proposal).toMatchObject({ as: 'schedule', scheduleId: rent, dueDate: '2026-06-28', sameAmount: true });
-    expect(line(v, 'COMISION').proposal).toEqual({ as: 'movement', description: 'Comision manejo de cuenta', values: {}, from: 'bank' });
+    expect(line(v, 'COMISION').proposal).toEqual({ as: 'movement', description: 'Comision manejo de cuenta', values: pick('Comisiones'), taxIds: [], from: 'habit', why: 'name' });
 
     const audits = await countRows(h.driver, 'audit_log');
     const r = await R().record(v.statement.id, v.lines.map((l) => (l.description.startsWith('RETIRO') ? { lineId: l.id, as: 'transfer' as const, otherAccountId: cash, description: 'Retiro para caja' } : { lineId: l.id })));
@@ -380,7 +380,7 @@ describe('anotar lo que falta', () => {
     const done = await R().record(may.statement.id, [{ lineId: may.lines[0]!.id, description: 'Comisión del banco', values: pick('Comisiones') }]);
     await R().finish(may.statement.id);
     const june = await start({ source: csv(982_500, [['2026-06-30', -18_000, 'COMISION MANEJO CTA 0630']]) });
-    expect(june.lines[0]!.proposal).toEqual({ as: 'movement', description: 'Comisión del banco', values: pick('Comisiones'), from: 'habit' });
+    expect(june.lines[0]!.proposal).toEqual({ as: 'movement', description: 'Comisión del banco', values: pick('Comisiones'), taxIds: [], from: 'habit', why: 'last_time' });
     // Si la categoría se fusionó, propone la que quedó.
     await h.cuadra.fields.mergeOptions(category.options['Comisiones']!, category.options['Luz']!);
     expect((await R().get(june.statement.id)).lines[0]!.proposal).toMatchObject({ values: pick('Luz') });

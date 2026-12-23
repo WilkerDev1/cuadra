@@ -160,6 +160,8 @@ export interface DescriptionSuggestion {
   lastValues: FieldValues;
   /** Los impuestos que llevó, sin montos: con el nuevo se calculan. */
   lastTaxes: TaxInput[];
+  /** Cuándo fue la última vez. */
+  last: string;
 }
 
 export interface TransactionsService {
@@ -1127,8 +1129,8 @@ export function createTransactionsService(deps: CoreDeps): TransactionsService {
       const kinds: TxKind[] = opts.kind ? [opts.kind] : ['income', 'expense'];
       const pattern = `${escapeLike(normalizeSearch(prefix))}%`;
       return readTx(deps, async (tx) => {
-        const rows = await tx.all<{ id: string; description: string; uses: number; kind: 'income' | 'expense'; account_id: string; taxes: string }>(
-          `SELECT s.id, s.description, s.uses, s.kind, s.account_id, ${taxesJsonSql('s.id')} AS taxes FROM (
+        const rows = await tx.all<{ id: string; description: string; uses: number; kind: 'income' | 'expense'; account_id: string; taxes: string; last: string }>(
+          `SELECT s.id, s.date || s.recorded_at AS last, s.description, s.uses, s.kind, s.account_id, ${taxesJsonSql('s.id')} AS taxes FROM (
              SELECT t.id, t.description, t.date, t.recorded_at, t.kind, t.account_id,
                COUNT(*) OVER (PARTITION BY lower(t.description)) AS uses,
                ROW_NUMBER() OVER (PARTITION BY lower(t.description)
@@ -1152,6 +1154,7 @@ export function createTransactionsService(deps: CoreDeps): TransactionsService {
           accountId: r.account_id,
           lastValues: values.get(r.id) ?? {},
           lastTaxes: parseTaxes(r.taxes).map(({ taxId }) => ({ taxId })),
+          last: r.last,
         }));
       });
     },

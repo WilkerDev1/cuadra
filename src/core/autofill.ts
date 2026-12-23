@@ -4,13 +4,17 @@
 // Manda, en este orden:
 //   1. lo dicho: lo que la persona escribió o eligió, o lo que trae el archivo;
 //   2. lo esperado: el fijo o la deuda con que encaja (matchExpected);
-//   3. la costumbre exacta: lo último que se hizo con ese mismo concepto;
-//   4. la costumbre del contacto: la categoría que casi siempre lleva;
-//   5. un concepto parecido: solo el tipo y la categoría, con poca seguridad;
-//   6. los impuestos de siempre para esa categoría y esa persona (core/tax-defaults.ts).
+//   3. la costumbre exacta: lo último que se hizo con ese mismo concepto, o con esa misma línea del banco;
+//   4. lo que el texto nombra: una persona, un método o una categoría del libro;
+//   5. la costumbre del contacto: la categoría que casi siempre lleva;
+//   6. un concepto parecido: solo el tipo y la categoría, con poca seguridad;
+//   7. los impuestos de siempre para esa categoría y esa persona (core/tax-defaults.ts).
+// Un nombre completo de persona o de método pesa más que la costumbre: está escrito.
 // Nunca rellena monto ni fecha, ni una persona porque el concepto se parezca. La costumbre no se guarda en ninguna parte:
 // es lo último que se hizo, y corregir o fusionar una categoría la corrige sola.
 import { conceptWords } from './quicktext/concept';
+import { best, dropCovered, isGeneric, LEVEL_CONFIDENCE, namesOf, type NameHit } from './quicktext/match';
+import { fold } from './quicktext/text';
 import type { Confidence } from './quicktext/types';
 import { matchSchedules, type PendingDate } from './schedule-match';
 import { sharedWords, wordsOf } from './statements/match';
@@ -28,7 +32,7 @@ export interface PartialDraft {
   date: IsoDate | null;
   description: string | null;
   values: FieldValues;
-  /** Campos de `values` que se dedujeron en vez de decirse con su nombre. Una categoría así cede ante la costumbre. */
+  /** Campos de `values` que se dedujeron en vez de decirse con su nombre. Ceden ante la costumbre. */
   guessed?: ReadonlySet<Id>;
 }
 
@@ -39,9 +43,13 @@ export interface Habit {
   kind: 'income' | 'expense';
   accountId: Id;
   lastValues: FieldValues;
+  /** Cuándo fue la última vez: a igual concepto manda lo más reciente. */
+  last?: string;
+  /** `description` es el texto del banco, y en el libro se anotó con este otro. */
+  named?: string;
 }
 export interface FillContext {
-  /** Los conceptos más usados (`transactions.habits`). */
+  /** Los conceptos más usados y las líneas del banco ya anotadas. */
   habits: readonly Habit[];
   fields: readonly Field[];
   accounts: ReadonlyArray<{ id: Id; archivedAt: string | null }>;
@@ -51,10 +59,16 @@ export interface FillContext {
   expected?: ExpectedMatch | null;
 }
 
+/**
+ * De dónde salió, para decirlo en una frase. `last_time`: el mismo concepto. `name`: el texto lo nombra. `person`: lo que
+ * suele llevar esa persona. `alike`: un concepto parecido. `usual_tax`: los impuestos de siempre.
+ */
+export type FillWhy = 'said' | 'expected' | 'last_time' | 'name' | 'person' | 'alike' | 'usual_tax';
 export interface Filled<T> {
   value: T;
-  source: 'said' | 'expected' | 'habit' | 'default';
+  source: 'said' | 'expected' | 'habit' | 'name' | 'default';
   confidence: Confidence;
+  why: FillWhy;
 }
 export interface FillResult {
   kind: Filled<ScheduleKind> | null;
@@ -62,6 +76,10 @@ export interface FillResult {
   /** Lo dicho y lo rellenado: `source` los distingue. */
   values: Record<Id, Filled<FieldValue>>;
   taxIds: Filled<Id[]> | null;
+  /** Cómo se llama en el libro lo que se hizo con este texto. null: aún no tiene nombre propio. */
+  concept: string | null;
+  /** Cuándo se hizo lo mismo por última vez. null: no se ha hecho. */
+  last: string | null;
 }
 
 // ── Qué vale para cada tipo ──────────────────────────────────────────────────────────
@@ -83,9 +101,15 @@ function usable(f: Field, value: FieldValue, kind: ScheduleKind | null): FieldVa
 
 // ── Costumbres ───────────────────────────────────────────────────────────────────────
 
+interface Known {
+  habit: Habit;
+  words: string[];
+}
 interface HabitIndex {
-  byConcept: Map<string, Habit[]>;
-  words: Array<{ habit: Habit; words: string[] }>;
+  byText: Map<string, Habit[]>;
+  byKey: Map<string, Habit[]>;
+  /** Cada palabra, con los conceptos que la llevan. */
+  byWord: Map<string, Known[]>;
 }
 /** Importar pregunta por miles de filas con las mismas costumbres: se preparan una vez. */
 const indexes = new WeakMap<readonly Habit[], HabitIndex>();
@@ -93,35 +117,65 @@ const indexes = new WeakMap<readonly Habit[], HabitIndex>();
 /** Las palabras que comparan dos conceptos. El número de la factura o del terminal no cuenta. */
 const plainWords = (text: string): string[] => conceptWords(text).filter((w) => !/\d/.test(w));
 
+/** «COMPRA EL SOL 4532» y «Compra El Sol 8871» son el mismo concepto: ni tildes, ni signos, ni las palabras con cifras. */
+export const conceptKey = (text: string): string =>
+  normalizeSearch(text).split(/[^a-z0-9]+/).filter((w) => w !== '' && !/\d/.test(w)).join(' ');
+
 function indexOf(habits: readonly Habit[]): HabitIndex {
   let index = indexes.get(habits);
   if (index === undefined) {
-    index = { byConcept: new Map(), words: [] };
-    for (const habit of [...habits].sort((a, b) => b.uses - a.uses)) {
-      const key = normalizeSearch(habit.description);
-      index.byConcept.set(key, [...(index.byConcept.get(key) ?? []), habit]);
-      const words = plainWords(habit.description);
-      if (words.length > 0) index.words.push({ habit, words });
+    const made: HabitIndex = { byText: new Map(), byKey: new Map(), byWord: new Map() };
+    const { byText, byKey, byWord } = (index = made);
+    const add = <T>(map: Map<string, T[]>, key: string, value: T) => {
+      const list = map.get(key);
+      if (list === undefined) map.set(key, [value]);
+      else list.push(value);
+    };
+    for (const habit of [...habits].sort((a, b) => (b.last ?? '').localeCompare(a.last ?? '') || b.uses - a.uses)) {
+      add(byText, normalizeSearch(habit.description), habit);
+      add(byKey, conceptKey(habit.description), habit);
+      const words = [...new Set(plainWords(habit.description))];
+      for (const w of words) add(byWord, w, { habit, words });
     }
+    // Entre parecidos manda el más usado, no el último.
+    for (const list of byWord.values()) list.sort((a, b) => b.habit.uses - a.habit.uses);
     indexes.set(habits, index);
   }
   return index;
 }
 
-type Past = { habit: Habit; exact: boolean };
+interface Past {
+  habit: Habit;
+  /** `alike`: uno que lo contiene, o que está entero dentro del texto. */
+  how: 'exact' | 'alike';
+}
 
-/** Lo que se hizo antes con ese concepto, o con uno que lo contiene. Si se usó de las dos formas, no enseña nada. */
-function pastOf(draft: PartialDraft, kind: 'income' | 'expense' | null, habits: readonly Habit[]): Past | 'unclear' | null {
+/** Lo que se hizo antes con ese concepto, o con uno parecido. Si se usó de las dos formas, no enseña nada. */
+function pastOf(draft: PartialDraft, kind: 'income' | 'expense' | null, habits: readonly Habit[]): Past | null {
   if (draft.description === null) return null;
-  const { byConcept, words } = indexOf(habits);
+  const { byText, byKey, byWord } = indexOf(habits);
   const ofKind = (h: Habit) => kind === null || h.kind === kind;
-  const same = (byConcept.get(normalizeSearch(draft.description)) ?? []).filter(ofKind);
-  if (same.length > 0) return same.some((h) => h.kind !== same[0]!.kind) ? 'unclear' : { habit: same[0]!, exact: true };
-  const own = plainWords(draft.description);
+  const pick = (list: readonly Habit[], how: Past['how']): Past | null => (list.some((h) => h.kind !== list[0]!.kind) ? null : { habit: list[0]!, how });
+  const same = (byText.get(normalizeSearch(draft.description)) ?? []).filter(ofKind);
+  if (same.length > 0) return pick(same, 'exact');
+  const own = [...new Set(plainWords(draft.description))];
   if (own.length === 0) return null;
-  const alike = words.filter((w) => ofKind(w.habit) && own.every((x) => w.words.includes(x)));
-  if (alike.length === 0) return null;
-  return alike.some((w) => w.habit.kind !== alike[0]!.habit.kind) ? 'unclear' : { habit: alike[0]!.habit, exact: false };
+  const key = (byKey.get(conceptKey(draft.description)) ?? []).filter(ofKind);
+  // «Cheque 1203» y «Cheque 1204» comparten una palabra, no a quién se le pagó.
+  if (key.length > 0) return pick(key, own.length > 1 ? 'exact' : 'alike');
+  const larger = own.some((w) => !byWord.has(w)) ? [] : byWord.get(own[0]!)!.filter((k) => ofKind(k.habit) && own.every((x) => k.words.includes(x)));
+  if (larger.length > 0) return pick(larger.map((k) => k.habit), 'alike');
+  // Un concepto del libro entero dentro del texto: gana el que más dice.
+  const inside = own.flatMap((w) => (byWord.get(w) ?? []).filter((k) => k.words[0] === w && ofKind(k.habit) && k.words.every((x) => own.includes(x)) && !k.words.every(isGeneric)));
+  const most = Math.max(0, ...inside.map((k) => k.words.length));
+  return most === 0 ? null : pick(inside.filter((k) => k.words.length === most).map((k) => k.habit), 'alike');
+}
+
+/** Lo que el texto nombra de un campo. */
+function namedIn(f: Field, kind: ScheduleKind | null, text: string): { value: FieldValue; level: NameHit['level'] } | null {
+  const folded = fold(text.normalize('NFC'));
+  const hit = best(dropCovered(namesOf(f, usableOptions(f, kind), folded, { start: 0, end: folded.length })));
+  return hit === null ? null : { value: { type: 'list', optionId: hit.id }, level: hit.level };
 }
 
 /** La categoría que lleva más de la mitad de lo hecho con ese contacto. */
@@ -143,48 +197,76 @@ function usualCategory(contact: { fieldId: Id; optionId: Id }, category: Field, 
 // ── Rellenar ─────────────────────────────────────────────────────────────────────────
 
 export function autofill(draft: PartialDraft, ctx: FillContext): FillResult {
-  const said = <T>(value: T): Filled<T> => ({ value, source: 'said', confidence: 'high' });
-  const out: FillResult = { kind: draft.kind === null ? null : said(draft.kind), accountId: draft.accountId === null ? null : said(draft.accountId), values: {}, taxIds: null };
-  for (const [id, value] of Object.entries(draft.values)) out.values[id] = { value, source: 'said', confidence: draft.guessed?.has(id) === true ? 'low' : 'high' };
+  const said = <T>(value: T): Filled<T> => ({ value, source: 'said', confidence: 'high', why: 'said' });
+  const out: FillResult = {
+    kind: draft.kind === null ? null : said(draft.kind), accountId: draft.accountId === null ? null : said(draft.accountId), values: {}, taxIds: null, concept: null, last: null,
+  };
+  for (const [id, value] of Object.entries(draft.values)) out.values[id] = { ...said(value), confidence: draft.guessed?.has(id) === true ? 'low' : 'high' };
 
   const isOpen = (id: Id): boolean => ctx.accounts.some((a) => a.id === id && a.archivedAt === null);
-  const put = (f: Field, value: FieldValue | undefined, source: 'expected' | 'habit', confidence: Confidence, overGuess = false) => {
+  const put = (f: Field, value: FieldValue | undefined, from: Pick<Filled<unknown>, 'source' | 'confidence' | 'why'>, overGuess = false) => {
     const now = out.values[f.id];
-    const free = now === undefined || (overGuess && f.role === 'category' && now.source === 'said' && now.confidence !== 'high');
+    const free = now === undefined || (overGuess && now.source === 'said' && now.confidence !== 'high');
     const v = value === undefined || !free ? null : usable(f, value, out.kind?.value ?? null);
-    if (v !== null) out.values[f.id] = { value: v, source, confidence };
+    if (v !== null) out.values[f.id] = { value: v, ...from };
   };
 
   // Lo esperado.
+  const EXPECTED = { source: 'expected', confidence: 'high', why: 'expected' } as const;
   const exp = ctx.expected ?? null;
   if (exp !== null) {
-    out.kind ??= { value: exp.kind, source: 'expected', confidence: 'high' };
-    if (exp.as === 'schedule' && isOpen(exp.accountId)) out.accountId ??= { value: exp.accountId, source: 'expected', confidence: 'high' };
+    out.kind ??= { value: exp.kind, ...EXPECTED };
+    if (exp.as === 'schedule' && isOpen(exp.accountId)) out.accountId ??= { value: exp.accountId, ...EXPECTED };
     for (const f of fieldsFor(ctx.fields, out.kind.value)) {
-      if (exp.as === 'schedule') put(f, exp.values[f.id], 'expected', 'high', true);
-      else if (f.role === 'contact' && exp.contactId !== null) put(f, { type: 'list', optionId: exp.contactId }, 'expected', 'high');
+      if (exp.as === 'schedule') put(f, exp.values[f.id], EXPECTED, true);
+      else if (f.role === 'contact' && exp.contactId !== null) put(f, { type: 'list', optionId: exp.contactId }, EXPECTED);
     }
   }
   const kind = out.kind?.value ?? null;
   if (kind === 'transfer') return out;
 
-  // La costumbre del concepto, la del contacto y, al final, lo parecido.
   const past = pastOf(draft, kind, ctx.habits);
-  if (past !== null && past !== 'unclear') out.kind ??= { value: past.habit.kind, source: 'habit', confidence: past.exact ? 'medium' : 'low' };
-  const known = (out.kind?.value ?? null) as 'income' | 'expense' | null;
-  const fields = fieldsFor(ctx.fields, known);
-  const category = fields.find((f) => f.role === 'category' && f.type === 'list');
-  if (past !== null && past !== 'unclear' && past.exact) {
-    if (isOpen(past.habit.accountId)) out.accountId ??= { value: past.habit.accountId, source: 'habit', confidence: 'medium' };
-    for (const f of fields) if (f.type === 'list') put(f, past.habit.lastValues[f.id], 'habit', 'medium', true);
+  if (past !== null) {
+    const exact = past.how === 'exact';
+    out.kind ??= { value: past.habit.kind, source: 'habit', confidence: exact ? 'medium' : 'low', why: exact ? 'last_time' : 'alike' };
+    const { named, description } = past.habit;
+    if (exact) out.last = past.habit.last ?? null;
+    out.concept = named ?? (/\d/.test(description) ? null : description);
   }
+  const lists = () => fieldsFor(ctx.fields, out.kind?.value).filter((f) => f.type === 'list');
+  // Lo que el texto nombra. Una categoría que solo sirve de entrada, o de salida, dice también el tipo.
+  const names = draft.description === null ? [] : lists().flatMap((f) => {
+    const hit = namedIn(f, out.kind?.value ?? null, draft.description!);
+    return hit === null ? [] : [{ f, ...hit }];
+  });
+  const putNames = (which: (n: (typeof names)[number]) => boolean, overGuess = false) => {
+    for (const { f, value, level } of names.filter(which)) put(f, value, { source: 'name', confidence: level === 1 ? 'low' : f.role === 'category' ? 'medium' : LEVEL_CONFIDENCE[level], why: 'name' }, overGuess);
+  };
+  const named = names.find((n) => n.f.role === 'category');
+  if (out.kind === null && named?.value.type === 'list') {
+    const { optionId } = named.value;
+    const applies = named.f.options.find((o) => o.id === optionId)!.appliesTo;
+    if (applies !== 'both') out.kind = { value: applies === 'in' ? 'income' : 'expense', source: 'name', confidence: 'medium', why: 'name' };
+  }
+
+  // El nombre completo, la costumbre del concepto, lo demás que nombra, la costumbre de la persona y, al final, lo parecido.
+  putNames((n) => n.level === 3 && n.f.role !== 'category', true);
+  const known = (out.kind?.value ?? null) as 'income' | 'expense' | null;
+  const fields = lists();
+  const category = fields.find((f) => f.role === 'category');
+  if (past?.how === 'exact') {
+    const LAST = { source: 'habit', confidence: 'medium', why: 'last_time' } as const;
+    if (isOpen(past.habit.accountId)) out.accountId ??= { value: past.habit.accountId, ...LAST };
+    for (const f of fields) put(f, past.habit.lastValues[f.id], LAST, true);
+  }
+  putNames(() => true);
   const contact = fields.find((f) => f.role === 'contact');
   const who = contact === undefined ? undefined : out.values[contact.id]?.value;
   if (category !== undefined && known !== null) {
     if (contact !== undefined && who?.type === 'list') {
-      put(category, usualCategory({ fieldId: contact.id, optionId: who.optionId }, category, known, ctx.habits) ?? undefined, 'habit', 'medium');
+      put(category, usualCategory({ fieldId: contact.id, optionId: who.optionId }, category, known, ctx.habits) ?? undefined, { source: 'habit', confidence: 'medium', why: 'person' });
     }
-    if (past !== null && past !== 'unclear') put(category, past.habit.lastValues[category.id], 'habit', 'low');
+    if (past !== null) put(category, past.habit.lastValues[category.id], { source: 'habit', confidence: 'low', why: 'alike' });
   }
   if (ctx.taxes !== undefined && known !== null) {
     const chosen = category === undefined ? undefined : out.values[category.id];
@@ -192,7 +274,7 @@ export function autofill(draft: PartialDraft, ctx: FillContext): FillResult {
       direction: known === 'income' ? 'in' : 'out', date: draft.date,
       categoryOptionId: chosen?.value.type === 'list' ? chosen.value.optionId : null, contactId: who?.type === 'list' ? who.optionId : null,
     });
-    if (taxIds.length > 0) out.taxIds = { value: taxIds, source: 'default', confidence: chosen?.confidence === 'low' ? 'low' : 'medium' };
+    if (taxIds.length > 0) out.taxIds = { value: taxIds, source: 'default', confidence: chosen?.confidence === 'low' ? 'low' : 'medium', why: 'usual_tax' };
   }
   return out;
 }
