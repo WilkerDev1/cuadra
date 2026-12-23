@@ -171,13 +171,25 @@ export function mergePages(pages: ReadonlyArray<{ items: AuditEntry[] }>): Audit
 
 // ── Qué dice cada entrada ───────────────────────────────────────────────────────────────
 
+/** Cobrar una factura o abonar una deuda no lo dice en `kind`: lo dice de qué lado está. */
+function paidKind(e: AuditEntry): TxKind | undefined {
+  if (e.message === 'audit.invoice.collect') return 'income';
+  if (e.message !== 'audit.debt.payment' && e.message !== 'audit.debt.link_payment') return undefined;
+  return e.params?.['side'] === 'owed' ? 'income' : 'expense';
+}
+
+const MOVEMENTS: ReadonlySet<string> = new Set(['transaction', 'transfer', 'split', 'batch']);
+const PAYMENTS: ReadonlySet<string> = new Set(['audit.schedule.post', 'audit.schedule.auto', 'audit.schedule.link', 'audit.debt.payment', 'audit.debt.link_payment', 'audit.invoice.collect']);
+/** Dinero que de verdad se movió: va con su signo y su color. El monto de un fijo o de una deuda que se crea es un dato. */
+export const movedMoney = (e: Pick<AuditEntry, 'entityType' | 'message'>): boolean => MOVEMENTS.has(e.entityType) || PAYMENTS.has(e.message);
+
 /**
  * Monto que acompaña a la entrada: el del movimiento o el total de un lote de un solo sentido. Un lote sin sentido
  * (datos de ejemplo, importaciones mixtas) suma entradas y salidas: ese total no significa nada y no se muestra.
  */
 export function entryAmount(e: AuditEntry): { minor: Minor; kind: TxKind | undefined } | null {
   const p = e.params ?? {};
-  const kindParam = p['kind'];
+  const kindParam = p['kind'] ?? paidKind(e);
   const kind = kindParam === 'income' || kindParam === 'expense' || kindParam === 'transfer' || kindParam === 'opening' ? kindParam : undefined;
   const single = typeof p['amountMinor'] === 'number' ? p['amountMinor'] : null;
   const total = typeof p['sumMinor'] === 'number' && kind !== undefined ? p['sumMinor'] : null;
@@ -227,16 +239,23 @@ export function entryTarget(e: AuditEntry, wsId: Id): string | null {
     case 'san':
     case 'closing':
       return id === null ? null : entityPath(wsId, e.entityType, id);
+    // Un arqueo o una conciliación sin pantalla propia se abren por su cuenta, como en Pendientes.
     case 'cash_count':
-      return id === null ? null : entityPath(wsId, 'count', id);
-    case 'statement':
-      return id === null ? null : entityPath(wsId, 'reconciliation', id);
+    case 'statement': {
+      const own = id === null ? null : entityPath(wsId, e.entityType === 'statement' ? 'reconciliation' : 'count', id);
+      return own ?? (e.accountId === null ? null : entityPath(wsId, 'account', e.accountId));
+    }
     // Un borrador descartado ya no tiene ficha.
     case 'invoice':
       return id === null || e.message.endsWith('.discard') ? null : entityPath(wsId, 'invoice', id);
-    // Una persona es una opción de su lista: la distingue lo que dice la entrada.
-    case 'option':
-      return id === null || !isContact(e) ? null : entityPath(wsId, 'contact', id);
+    // Una persona es una opción de su lista: la distingue lo que dice la entrada. Las demás viven en su campo.
+    case 'option': {
+      if (isContact(e)) return id === null ? null : entityPath(wsId, 'contact', id);
+      const field = e.params?.['fieldId'];
+      return typeof field === 'string' ? `/e/${wsId}/ajustes/campos/${field}` : null;
+    }
+    case 'field':
+      return id === null || e.message === 'audit.field.delete' ? null : `/e/${wsId}/ajustes/campos/${id}`;
     default:
       return null;
   }

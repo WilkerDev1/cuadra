@@ -9,7 +9,7 @@ import { useGo } from '../../../app/registry/navigation';
 import type { AuditEntry } from '../../../core';
 import { hasKey, useT } from '../../../i18n';
 import { AmountText, Button, ListItem } from '../../../ui';
-import { entryAmount, entryName, entryParts, entryTarget, newsLines, undoOf, type ChangeContext } from '../model';
+import { entryAmount, entryName, entryParts, entryTarget, movedMoney, newsLines, undoOf, type ChangeContext } from '../model';
 import type { Story } from '../story';
 import { EntryMark } from './EntryMark';
 
@@ -100,7 +100,6 @@ function Amount({ entry }: { entry: AuditEntry }) {
   const currency = useCurrency();
   const amount = entryAmount(entry);
   if (amount === null) return null;
-  // Con su color y su signo solo si es dinero que se movió: el monto de un fijo o de una deuda es un dato.
-  const moved = ['transaction', 'transfer', 'split', 'batch'].includes(entry.entityType) && amount.kind !== undefined;
+  const moved = movedMoney(entry) && amount.kind !== undefined;
   return <AmountText minor={amount.minor} currency={currency} size="row" {...(moved ? { kind: amount.kind! } : { neutral: true })} voided={GONE.has(entry.action)} />;
 }

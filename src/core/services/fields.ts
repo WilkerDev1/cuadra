@@ -615,8 +615,8 @@ export function createFieldsService(deps: CoreDeps): FieldsService {
           action: 'create',
           entityType: 'option',
           entityId: record.id,
-          message: 'audit.option.create',
-          params: { label: record.label, fieldId, fieldLabel: field.label },
+          // Una persona dada de alta al anotar es la misma persona que dada de alta en su pantalla.
+          ...(field.role === 'contact' ? { message: 'audit.contact.create', params: { name: record.label } } : { message: 'audit.option.create', params: { label: record.label, fieldId, fieldLabel: field.label } }),
           changes: [{ path: '*', new: { fieldId, label: record.label, color: record.color, appliesTo: record.applies_to } }],
         });
         ctx.touch('field_options');
