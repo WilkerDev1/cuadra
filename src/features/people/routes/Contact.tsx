@@ -124,7 +124,7 @@ function Person({ c }: { c: ContactDetail }) {
           <List label={t('contacts.schedules')}>
             {c.schedules.map((s) => {
               const next = nextOccurrence(s.rule, today)?.date;
-              return <ListItem key={s.id} title={s.description} {...(next === undefined ? {} : { meta: t('contacts.next', { date: formatShortDate(next, today) }) })} trailing={<AmountText minor={s.amountMinor} currency={currency} neutral />} />;
+              return <ListItem key={s.id} title={s.description} {...(next === undefined ? {} : { meta: t('contacts.next', { date: formatShortDate(next, today) }) })} trailing={<AmountText minor={s.amountMinor} currency={currency} neutral />} chevron {...open(`fijos/${s.id}`)} />;
             })}
           </List>
         </DetailSection>

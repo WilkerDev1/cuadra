@@ -160,7 +160,7 @@ function Account({ account }: { account: AccountWithBalance }) {
               <section className="acc-part" aria-labelledby="acc-checks">
                 <div className="acc-part__head">
                   <h2 id="acc-checks" className="t-title-lg">
-                    {t('accounts.page.checks')}
+                    {t('accounts.checks.title')}
                   </h2>
                   {checks.length > CHECKS_SHOWN ? (
                     <a className="acc-link" href={hrefOf(`${base}/comprobaciones`)}>
@@ -168,7 +168,7 @@ function Account({ account }: { account: AccountWithBalance }) {
                     </a>
                   ) : null}
                 </div>
-                <CheckList checks={checks.slice(0, CHECKS_SHOWN)} label={t('accounts.page.checks')} />
+                <CheckList checks={checks.slice(0, CHECKS_SHOWN)} label={t('accounts.checks.title')} />
               </section>
             )}
           </div>
