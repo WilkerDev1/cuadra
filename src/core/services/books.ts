@@ -2,17 +2,17 @@
 // Nada de lo que se lee aquí está guardado salvo el catálogo, sus enlaces y los asientos. Las reglas están en
 // core/books/rules.ts y el SQL en core/books/facts.ts; este archivo valida, escribe y arma los documentos.
 import { addDays, addMonths, isIsoDate, monthKey, monthRange } from '../dates';
-import { CLASS_DIGIT, DEFAULT_PREFIX, isEngineKey, isLedgerCode, nextCode } from '../books/catalog';
+import { CLASS_DIGIT, DEFAULT_PREFIX, isEngineKey, isLedgerCode, isResultClass, nextCode } from '../books/catalog';
 import { canonicalCategory, isArchivable, type BookAccount, type Chart, type LinkedRef } from '../books/chart';
 import { checkBooks } from '../books/check';
 import { loadBooks, type Books } from '../books/context';
-import { FIRST_DAY, readCells, readJournal, type HeadType, type JournalRow, type Place } from '../books/facts';
+import { FIRST_DAY, readFlowCells, readJournal, type HeadType, type JournalRow, type Place } from '../books/facts';
 import { naturalDirection } from '../books/propose';
 import { fiscalYearOf, lastYearRange, type FiscalYear } from '../books/fiscal';
 import { readEntries, readLedgerLines, type RawLedgerLine } from '../books/lines';
 import { accountRecord, changeLink, storeCatalog, type Changes } from '../books/start';
 import { balanceSheet, cashAccountIds, cashFlow, cashPostings, incomeStatement, isDebitNature, refOf, trialBalance, type BalancePoint, type CashPeriod } from '../books/statements';
-import { addPosting, netOf, slotsFor, sumBook, type AccountSum, type Sums } from '../books/sums';
+import { addPosting, mergeSums, netOf, slotsFor, sumBook, type AccountSum, type Sums } from '../books/sums';
 import type {
   Adjustment, AdjustmentInput, BalanceSheet, BookEntry, BooksCheck, CashFlow, Catalog, CatalogAccount, CompareWith, ComparePeriod,
   IncomeStatement, JournalBook, LedgerBook, LedgerLine, LinkSource, LinkView, TrialBalance,
@@ -149,25 +149,33 @@ export function createBooksService(deps: CoreDeps): BooksService {
   }
 
   async function balance(tx: SqlExecutor, books: Books, asOf: IsoDate, compareTo: IsoDate | null): Promise<BalanceSheet> {
-    const point = async (date: IsoDate): Promise<BalancePoint> => {
-      const fiscalYear = fiscalYearOf(date, books.fiscalYearStart);
-      const { buckets } = await sumBook(tx, books.scope, books.chart, books.settlements, { to: date, cuts: [fiscalYear.from] });
-      return { date, fiscalYear, before: buckets[0]!, year: buckets[1]! };
+    // Las dos fechas salen de la misma lectura, partida donde empieza cada ejercicio y donde acaba cada fecha.
+    const dates = [asOf, ...(compareTo === null ? [] : [compareTo])];
+    const years = dates.map((date) => fiscalYearOf(date, books.fiscalYearStart));
+    const to = dates.reduce((a, b) => (a > b ? a : b));
+    const cuts = [...new Set([...years.map((y) => y.from), ...dates.map((d) => addDays(d, 1))])].filter((d) => d <= to).sort();
+    const { buckets } = await sumBook(tx, books.scope, books.chart, books.settlements, {
+      to, cuts, documentDate: asOf, accounts: new Set(books.chart.accounts.filter((a) => !isResultClass(a.class)).map((a) => a.id)),
+    });
+    const point = (i: number): BalancePoint => {
+      const [date, fiscalYear] = [dates[i]!, years[i]!];
+      const between = (from: IsoDate, until: IsoDate) => mergeSums(buckets.filter((_, n) => (cuts[n - 1] ?? FIRST_DAY) >= from && (cuts[n - 1] ?? FIRST_DAY) < until));
+      return { date, fiscalYear, before: between(FIRST_DAY, fiscalYear.from), year: between(fiscalYear.from, addDays(date, 1)) };
     };
-    return balanceSheet(books.chart, headerOf(books), await point(asOf), compareTo === null ? null : await point(compareTo), (d) => addDays(d, -1));
+    return balanceSheet(books.chart, headerOf(books), point(0), compareTo === null ? null : point(1), (d) => addDays(d, -1));
   }
 
   async function cash(tx: SqlExecutor, books: Books, range: { from: IsoDate; to: IsoDate }, compare: CompareWith | undefined): Promise<CashFlow> {
     const period = async (from: IsoDate, to: IsoDate): Promise<CashPeriod> => {
       const slots = slotsFor(books.chart, { from, to });
-      const cells = await readCells(tx, books.scope, { from, to, cuts: slots.cuts }, { flows: true });
+      const cells = await readFlowCells(tx, books.scope, { from, to, cuts: slots.cuts });
       const rows = await tx.all<{ id: string; b: number }>(
         `SELECT t.account_id AS id, SUM(${signedSql()}) AS b FROM accounts a CROSS JOIN transactions t ON t.workspace_id = a.workspace_id AND t.account_id = a.id
          WHERE a.workspace_id = ? AND t.status = 'active' AND t.date < ? GROUP BY t.account_id`,
         [books.scope.workspaceId, from],
       );
       const cashIds = new Set(cashAccountIds(books.chart, to));
-      return { openingMinor: rows.reduce((s, r) => s + (cashIds.has(r.id) ? minorOf(r.b) : 0), 0), movements: cells.movements, taxes: cells.taxes, slots };
+      return { openingMinor: rows.reduce((s, r) => s + (cashIds.has(r.id) ? minorOf(r.b) : 0), 0), cells, slots };
     };
     const now = await period(range.from, range.to);
     const other = compareRange(compare, range.from, range.to);
@@ -436,7 +444,7 @@ export function createBooksService(deps: CoreDeps): BooksService {
         } else {
           const total: Sums = new Map();
           if (cashIds === null) {
-            const { buckets } = await sumBook(tx, scope, chart, settlements, { to, cuts: from === null ? [] : [from] });
+            const { buckets } = await sumBook(tx, scope, chart, settlements, { to, cuts: from === null ? [] : [from], accounts: target });
             opening = from === null ? 0 : accounts.reduce((s, a) => s + netOf(buckets[0]!.get(a.id)), 0) * sign;
             for (const a of accounts) {
               const sum = buckets.at(-1)!.get(a.id);
@@ -446,8 +454,8 @@ export function createBooksService(deps: CoreDeps): BooksService {
           } else {
             opening = 0;
             const slots = slotsFor(chart, { from: from ?? FIRST_DAY, to });
-            const cells = await readCells(tx, scope, { from: from ?? FIRST_DAY, to, cuts: slots.cuts }, { flows: true });
-            for (const p of cashPostings(chart, { ...cells, slots }, cashIds, to)) {
+            const cells = await readFlowCells(tx, scope, { from: from ?? FIRST_DAY, to, cuts: slots.cuts });
+            for (const p of cashPostings(chart, { cells, slots }, cashIds, to)) {
               if (target.has(p.account.id) && (loans === null || p.loan === null || p.loan === loans)) addPosting(total, { id: 'all' }, p.minor);
             }
           }

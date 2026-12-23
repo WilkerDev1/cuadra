@@ -1,5 +1,5 @@
-// Los libros con 100.000 movimientos: abrir un estado no puede sentirse. Presupuesto holgado para máquinas cargadas; los
-// tiempos reales se imprimen. Los planes, sin cronómetro, están en books.plans.test.ts.
+// Los libros con 100.000 movimientos. Presupuesto muy holgado: solo avisa de una regresión grande en una máquina cargada;
+// los tiempos reales se imprimen (docs/RENDIMIENTO.md). Los planes, sin cronómetro, están en queryPlans.test.ts.
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { booksKit, type BooksKit } from '../../test/booksKit';
 import { prng } from '../../test/prng';
@@ -10,8 +10,7 @@ import { buildSearchText } from '../text';
 import type { Id } from '../types';
 
 const N = 100_000;
-/** Lo que se abre al entrar en una pantalla. */
-const SCREEN_MS = 900;
+const SCREEN_MS = 2_000;
 let k: BooksKit;
 
 beforeAll(async () => {

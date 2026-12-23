@@ -1,15 +1,15 @@
 // Diario y mayor: los apuntes uno a uno, por páginas. Las reglas son las mismas que las de las sumas.
 import type { SqlExecutor } from '../ports';
 import type { Id, IsoDate, Minor } from '../types';
-import type { BookAccount, Chart } from './chart';
+import type { BookAccount } from './chart';
 import type { Books } from './context';
 import {
   readDebtLines, readHeads, readJournal, readMovements,
-  type DebtRow, type Head, type HeadNeeds, type HeadType, type JournalRow, type MovementRow, type Place, type Settlement,
+  type DebtRow, type Head, type HeadType, type JournalRow, type MovementRow, type Place, type Settlement,
 } from './facts';
 import { postDebt, postDebtTaxes, postJournal, postMovement, postSettlement, postTaxes, type Posting, type Ref } from './rules';
 import { isControl, loanOf, refOf } from './statements';
-import { accountOf } from './sums';
+import { accountOf, needsFor } from './sums';
 import type { AccountRef, BookEntry, EntryKind, EntryLine, LineSource } from './types';
 
 /** Un hecho suelto con sus apuntes, ya en cuentas del catálogo. */
@@ -150,25 +150,6 @@ export interface RawLedgerLine {
   minor: Minor;
   against: AccountRef[];
   source: LineSource;
-}
-
-/** Qué puede acabar en esas cuentas, con cualquier enlace que haya tenido. */
-function needsFor(chart: Chart, target: ReadonlySet<Id>, documentDate: IsoDate): HeadNeeds {
-  const dates = ['0000-00-00', ...chart.boundaries];
-  const hits = (ref: Ref) => dates.some((date) => target.has(chart.resolve(ref, date).id));
-  const both = (to: 'option' | 'tax', id: Id) => (['in', 'out'] as const).some((direction) => hits({ to, id, direction }));
-  const has = (...keys: Array<Parameters<Chart['system']>[0]>) => keys.some((k) => target.has(chart.system(k).id));
-  return {
-    accountIds: [...chart.money.keys()].filter((id) => target.has(chart.resolve({ to: 'money', id }, documentDate).id)),
-    optionIds: [...chart.categories.keys()].filter((id) => both('option', id)),
-    taxIds: [...chart.taxes.keys()].filter((id) => both('tax', id)),
-    ledgerIds: [...target],
-    openings: has('opening_equity'),
-    unclassified: has('unclassified_in', 'unclassified_out'),
-    debts: has('receivable', 'payable', 'interest_income', 'interest_expense', 'unclassified_in', 'unclassified_out'),
-    counted: has('cash_over_short'),
-    settlements: has('receivable', 'payable', 'interest_income', 'interest_expense', 'unclassified_in', 'unclassified_out', 'bad_debts', 'other_income'),
-  };
 }
 
 export interface LedgerScan {

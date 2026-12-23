@@ -112,4 +112,52 @@ describe('planes de consulta y viajes al motor', () => {
     // (docs/ARCHITECTURE.md §3.10).
     expect(n).toBeLessThanOrEqual(20);
   });
+
+  it('los libros: cada pasada empieza por su índice y ninguna recorre movimientos, impuestos ni valores enteros', async () => {
+    // Con de todo, para que no se salte ninguna pasada: impuestos, deudas, facturas, arqueos y asientos.
+    const { books, debts, fields, cash: counts } = cuadra;
+    const at = '2026-06-15T00:00:00.000Z';
+    await h.driver.run(
+      "INSERT INTO taxes (id, workspace_id, key, name, kind, rate_bp, applies_to, sort_order, created_at, updated_at) VALUES ('itbis', ?, 'itbis', 'ITBIS', 'vat', 1800, 'both', 0, ?, ?)", [ws, at, at]);
+    const option = (await fields.list(ws)).find((f) => f.role === 'category')!.options[0]!.id;
+    const debt = (await debts.create({ workspaceId: ws, side: 'owed', name: 'Ana', initial: { amountMinor: 500, categoryOptionId: option } })).value.id;
+    await debts.addPayment(debt, { accountId: cash, amountMinor: 200 });
+    await counts.count({ accountId: cash, countedMinor: 1_000, adjustment: {} });
+    const { accounts } = await books.catalog(ws);
+    const id = (key: string) => accounts.find((a) => a.systemKey === key)!.id;
+    await books.adjust({ workspaceId: ws, date: '2026-06-14', memo: 'Ajuste', lines: [{ ledgerAccountId: id('bad_debts'), debitMinor: 5 }, { ledgerAccountId: id('other_income'), creditMinor: 5 }] });
+
+    const read: Record<string, [maxTrips: number, fn: () => Promise<unknown>]> = {
+      balanza: [21, () => books.trialBalance(ws, { from: null })],
+      'balanza del mes': [21, () => books.trialBalance(ws, { from: '2026-06-01' })],
+      resultados: [21, () => books.incomeStatement(ws, { from: '2026-06-01' })],
+      balance: [21, () => books.balanceSheet(ws, { compareTo: 'last_year' })],
+      flujo: [17, () => books.cashFlow(ws)],
+      diario: [17, () => books.journal(ws)],
+      'mayor de una cuenta de dinero': [21, () => books.ledger(ws, { accountIds: [accounts.find((a) => a.moneyAccountIds.includes(cash))!.id] })],
+      'mayor de una categoría': [23, () => books.ledger(ws, { accountIds: [id('sales')] })],
+      comprobador: [27, () => books.check(ws)],
+    };
+    // Alias de facts.ts: t movimientos, x impuestos, v y w valores, e líneas de deuda, l líneas de factura o de asiento.
+    const SCAN = /SCAN (t|o|x|v\d*|w|e|l|i|g|h|transactions|transaction_taxes|transaction_field_values|debt_entries)\b(?! VIRTUAL)/;
+    for (const [name, [max, fn]] of Object.entries(read)) {
+      const { trips: n, plans } = await watch(fn);
+      for (const p of plans) expect(p.plan, `${name}: ${p.sql}`).not.toMatch(SCAN);
+      expect(n, name).toBeLessThanOrEqual(max);
+    }
+
+    const all = (await watch(() => books.trialBalance(ws, { from: null }))).plans;
+    // El dinero sale del índice, sin abrir los movimientos.
+    expect(planOf(all, 't.account_id, t.kind, t.direction, COUNT(*)')).toMatch(/SEARCH t USING COVERING INDEX tx_ws_book/);
+    expect(planOf(all, 'FROM transaction_field_values v CROSS JOIN')).toMatch(/SEARCH v USING COVERING INDEX tfv_field_option \(field_id=\?/);
+    expect(planOf(all, 'FROM taxes k CROSS JOIN')).toMatch(/SEARCH x USING INDEX transaction_taxes_tax/);
+    // Una página del diario va por sus ids, no por el libro entero.
+    expect(planOf((await watch(() => books.journal(ws))).plans, ') want CROSS JOIN transactions t')).toMatch(/SEARCH t USING INDEX sqlite_autoindex_transactions_1 \(id=\?\)/);
+    // De un mes, por sus fechas.
+    const month = (await watch(() => books.incomeStatement(ws, { from: '2026-06-01' }))).plans;
+    expect(planOf(month, 'AS category, COUNT(*)')).toMatch(/SEARCH t USING INDEX tx_ws_status \(workspace_id=\? AND status=\? AND date>\? AND date<\?\)/);
+    // El mayor de una caja no mira categorías ni impuestos.
+    const box = (await watch(read['mayor de una cuenta de dinero']![1])).plans;
+    expect(box.some((p) => p.sql.includes('FROM taxes k CROSS JOIN') || p.sql.includes('FROM transaction_field_values v'))).toBe(false);
+  });
 });

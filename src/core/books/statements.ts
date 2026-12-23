@@ -2,7 +2,7 @@
 import type { Id, IsoDate, Minor } from '../types';
 import { balanceGroupOf, CONTRA_KEYS, isDebitClass, isOtherIncomeCode, isResultClass, type BalanceGroup } from './catalog';
 import type { BookAccount, Chart } from './chart';
-import type { MovementCell, TaxCell } from './facts';
+import type { FlowCells } from './facts';
 import { postMovement, postTaxes, type Posting, type Ref } from './rules';
 import { accountOf, netOf, type Slots, type Sums } from './sums';
 import type {
@@ -201,20 +201,19 @@ function flowSection(a: BookAccount, loan: boolean | null): CashFlowSection {
 export interface CashPeriod {
   /** Saldo de las cuentas de dinero que son activo, al empezar. */
   openingMinor: Minor;
-  movements: readonly MovementCell[];
-  taxes: readonly TaxCell[];
+  cells: FlowCells;
   slots: Slots;
 }
 
 /** Contrapartidas de lo que pasó por el efectivo. Cambiadas de signo, son el flujo. */
 export function* cashPostings(
-  chart: Chart, p: Pick<CashPeriod, 'movements' | 'taxes' | 'slots'>, cash: ReadonlySet<Id>, documentDate: IsoDate,
+  chart: Chart, p: Pick<CashPeriod, 'cells' | 'slots'>, cash: ReadonlySet<Id>, documentDate: IsoDate,
 ): Generator<{ account: BookAccount; minor: Minor; loan: boolean | null }> {
   const place = (posting: Posting, slot: number, loan: boolean) => {
     const account = accountOf(chart, posting, p.slots.at[slot]!.date, documentDate);
     return { account, minor: posting.minor, loan: loanOf(account, posting.ref, loan) };
   };
-  for (const c of p.movements) {
+  for (const c of p.cells.movements) {
     if (!cash.has(c.accountId) || c.kind === 'opening') continue;
     if (c.kind === 'transfer') {
       // Entre cuentas de efectivo no hay flujo. Lo que va a una tarjeta sí: es pagarla.
@@ -223,7 +222,7 @@ export function* cashPostings(
       }
     } else for (const posting of postMovement(c)) if (posting.ref.to !== 'money') yield place(posting, c.slot, c.loan);
   }
-  for (const c of p.taxes) if (cash.has(c.accountId)) for (const posting of postTaxes(c, [c.tax])) yield place(posting, c.slot, false);
+  for (const c of p.cells.taxes) if (cash.has(c.accountId)) for (const posting of postTaxes(c, [c.tax])) yield place(posting, c.slot, false);
 }
 
 export function cashFlow(chart: Chart, header: Header, range: { from: IsoDate; to: IsoDate }, now: CashPeriod, compare: (ComparePeriod & { period: CashPeriod }) | null): CashFlow {
@@ -233,7 +232,7 @@ export function cashFlow(chart: Chart, header: Header, range: { from: IsoDate; t
   [now, ...(compare === null ? [] : [compare.period])].forEach((p, i) => {
     const documentDate = i === 0 ? range.to : compare!.to;
     const cash = new Set(cashAccountIds(chart, documentDate));
-    for (const c of p.movements) if (c.kind === 'opening' && cash.has(c.accountId)) openings[i] = openings[i]! + (c.direction === 'in' ? c.amountMinor : -c.amountMinor);
+    for (const c of p.cells.movements) if (c.kind === 'opening' && cash.has(c.accountId)) openings[i] = openings[i]! + (c.direction === 'in' ? c.amountMinor : -c.amountMinor);
     for (const { account, minor, loan } of cashPostings(chart, p, cash, documentDate)) {
       const key = `${account.id}:${loan ?? ''}`;
       const line = lines.get(key) ?? { section: flowSection(account, loan), account, loan, minor: [0, 0] };
