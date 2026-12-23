@@ -8,8 +8,8 @@ import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { useSheet } from '../../../app/registry/sheet';
 import { useToday } from '../../../app/state/day';
 import { useT } from '../../../i18n';
+import { formatShortDate } from '../../../i18n/format';
 import { AmountText, Banner, Checkbox, Skeleton } from '../../../ui';
-import { shortDate } from '../components/parts';
 import '../sans.css';
 
 /** Quien lo organiza marca quién puso en una ronda. */
@@ -27,7 +27,7 @@ export function Component() {
   const put = useAsked((number: number, paid: boolean) => setPaid.mutateAsync({ number, paid }), q.refetch);
   const san = q.data;
   const round = san?.board?.rounds[n - 1];
-  const title = round === undefined ? null : t('sans.round.title', { n, date: shortDate(round.date, today) });
+  const title = round === undefined ? null : t('sans.round.title', { n, date: formatShortDate(round.date, today) });
   useEffect(() => {
     setTitle(title);
     return () => setTitle(null);

@@ -34,7 +34,6 @@ export default {
   'sans.toast.closed': '{name}: cerrado',
   'sans.toast.reopened': '{name}: abierto otra vez',
   'sans.toast.created': '{name} ya está anotado',
-  'sans.undoReason': 'Deshecho al momento',
   'sans.fact.put': 'Has puesto',
   'sans.fact.toPut': 'Te falta poner',
   'sans.fact.received': 'Has cobrado',

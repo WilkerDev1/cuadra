@@ -163,6 +163,8 @@ export function actionLabelKey(e: Pick<AuditEntry, 'action' | 'entityType'>): st
   const recorded = e.entityType === 'transaction' || e.entityType === 'transfer' || e.entityType === 'split' || e.entityType === 'batch' || e.entityType === null;
   // «Reabrir» es de un mes o de una deuda: no es lo mismo.
   if (e.action === 'reopen' && e.entityType === 'debt') return 'action.reopen_debt';
+  // Poner o cobrar un san no es registrar un fijo: puede no haber ninguno.
+  if (e.action === 'post' && e.entityType === 'san') return 'action.post_san';
   return e.action === 'create' && !recorded ? 'action.created' : `action.${e.action}`;
 }
 

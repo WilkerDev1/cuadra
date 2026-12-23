@@ -120,6 +120,8 @@ describe('texto de cada entrada', () => {
     expect(entryTarget(entry({ entityType: 'option', entityId: 'o1', message: 'audit.option.rename' }), 'ws')).toBeNull();
     expect(actionLabelKey({ action: 'reopen', entityType: 'debt' })).toBe('action.reopen_debt');
     expect(actionLabelKey({ action: 'reopen', entityType: 'closing' })).toBe('action.reopen');
+    expect(actionLabelKey({ action: 'post', entityType: 'san' })).toBe('action.post_san');
+    expect(actionLabelKey({ action: 'post', entityType: 'schedule' })).toBe('action.post');
   });
 
   it('lo que cambió de una persona o una deuda se lee, sin nombres de columna ni identificadores', () => {

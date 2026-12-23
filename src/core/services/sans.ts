@@ -17,7 +17,8 @@ import { cleanName, insertAccountTx, insertOpeningTx, requireAccount } from './a
 import type { AuditRecordInput } from './audit';
 import { loadOccurrences, loadSchedules, openOccurrences, rowsOf, writeOccurrences } from './schedule-store';
 import { insertSchedule } from './schedules';
-import { insertMovements } from './transactions';
+import { insertMovements, legsOf, loadOne } from './transactions';
+import { voidMovements } from './undo';
 import { assertDate, assertMaxLength, loadWorkspaceContext, MAX_LABEL_LENGTH, MAX_NOTES_LENGTH, type WorkspaceContext } from './validation';
 
 export interface SanMove {
@@ -33,6 +34,8 @@ export interface SanView {
   id: Id;
   workspaceId: Id;
   name: string;
+  /** La cuenta que guarda su dinero. null si no tengo número. */
+  accountId: Id | null;
   /** Quién lo lleva, si no soy yo. */
   holderId: Id | null;
   organizer: boolean;
@@ -77,6 +80,8 @@ export interface SansService {
   put(id: Id, opts?: { accountId?: Id; date?: IsoDate }): Promise<Mutation<SanView>>;
   /** Cobra la mano que toca. */
   receive(id: Id, opts?: { accountId?: Id; date?: IsoDate }): Promise<Mutation<SanView>>;
+  /** Deshace un poner o un cobrar: anula la transferencia y su fecha vuelve a estar pendiente. Anular el movimiento a mano no la reabre. */
+  undoMove(id: Id, transactionId: Id): Promise<Mutation<SanView>>;
   /** Con dinero pendiente exige `writeOff`: se da por perdido (o por perdonado) y entonces sí es un gasto o un ingreso. */
   close(id: Id, opts?: { writeOff?: boolean }): Promise<Mutation<SanView>>;
   reopen(id: Id): Promise<Mutation<SanView>>;
@@ -135,6 +140,7 @@ async function loadSans(tx: SqlExecutor, where: { id: Id } | { workspaceId: Id; 
       id: r.id,
       workspaceId: r.workspace_id,
       name: r.name,
+      accountId: r.account_id,
       holderId: r.holder_option_id,
       organizer: Number(r.organizer) === 1,
       notes: r.notes,
@@ -373,6 +379,23 @@ export function createSansService(deps: CoreDeps): SansService {
 
     put: (id, opts = {}) => moveMoney(id, 'put', opts),
     receive: (id, opts = {}) => moveMoney(id, 'hand', opts),
+
+    undoMove: (id, transactionId) =>
+      change(id, 'undoMove', async (ctx, san, ws) => {
+        const legs = legsOf(await loadOne(ctx.tx, transactionId));
+        const own = legs.find((l) => l.accountId === san.account_id);
+        if (own === undefined) throw new DomainError('not_found', { entity: 'transaction', id: transactionId });
+        const ids = new Set(legs.map((l) => l.id));
+        const rows = await loadOccurrences(ctx.tx, { workspaceId: san.workspace_id });
+        const dates = [...rows].flatMap(([scheduleId, byDate]) =>
+          [...byDate].flatMap(([dueDate, r]) => (r.status === 'posted' && r.transactionId !== null && ids.has(r.transactionId) ? [{ scheduleId, dueDate, transactionId: r.transactionId }] : [])),
+        );
+        const changes = await voidMovements(ctx, ws.closedThrough, [transactionId]);
+        if (changes.length === 0 && dates.length === 0) return;
+        await writeOccurrences(ctx, dates.map(({ scheduleId, dueDate }) => ({ scheduleId, dueDate, status: 'pending' })));
+        changes.unshift(...dates.map((d) => ({ entityId: d.scheduleId, path: `occurrence:${d.dueDate}`, old: d.transactionId, new: 'pending' })));
+        await record(ctx, san, { action: 'void', message: own.direction === 'in' ? 'audit.san.put_undo' : 'audit.san.receive_undo', params: { amountMinor: own.amountMinor, date: own.date }, changes });
+      }),
 
     close: (id, opts = {}) =>
       change(id, 'close', async (ctx, san, ws) => {

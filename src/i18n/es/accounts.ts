@@ -56,6 +56,7 @@ export default {
   'accounts.action.reconcile': 'Conciliar',
   'accounts.action.resume': 'Seguir conciliando',
   'accounts.action.transfer': 'Transferir',
+  'accounts.action.san': 'Abrir el san',
   'accounts.action.terms': 'Corte y fecha límite',
 
   // La página de una cuenta
