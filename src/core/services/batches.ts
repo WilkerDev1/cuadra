@@ -11,6 +11,7 @@ import { selectColumns, toBatch, type BatchRecord } from '../sql/rows';
 import type { Batch, FieldValues, Id, IsoDate, Minor, Mutation, Warning } from '../types';
 import { mutate, readTx, type CoreDeps } from '../uow';
 import { applyEffects, linksOf, rulesFor, type LinkEffect } from './movement-guard';
+import { receiptHeadSql } from './receipts';
 import { insertBatch, type TxDraft } from './transactions';
 import {
   assertAccount,
@@ -167,14 +168,14 @@ async function parseCapture(tx: SqlExecutor, deps: Pick<CoreDeps, 'locale'>, inp
 
 // ── Lectura de lotes ─────────────────────────────────────────────────────────────────
 
-/** Conteos lógicos: una transferencia cuenta como un movimiento. */
+/** Conteos lógicos: una transferencia o una compra dividida cuentan como un movimiento. */
 const BATCH_SELECT = `SELECT ${selectColumns('batches', 'b')},
   (SELECT COUNT(DISTINCT COALESCE(t.transfer_group_id, t.id)) FROM transactions t
-     WHERE t.batch_id = b.id AND t.status = 'active') AS active_count,
+     WHERE t.batch_id = b.id AND t.status = 'active' AND ${receiptHeadSql('t')}) AS active_count,
   (SELECT COUNT(DISTINCT COALESCE(t.transfer_group_id, t.id)) FROM transactions t
-     WHERE t.batch_id = b.id AND t.status = 'voided') AS voided_count,
+     WHERE t.batch_id = b.id AND t.status = 'voided' AND ${receiptHeadSql('t')}) AS voided_count,
   (SELECT COUNT(DISTINCT COALESCE(t.transfer_group_id, t.id)) FROM transactions t
-     WHERE t.batch_id = b.id AND t.status = 'voided' AND t.voided_with_batch = 1) AS restorable_count
+     WHERE t.batch_id = b.id AND t.status = 'voided' AND t.voided_with_batch = 1 AND ${receiptHeadSql('t')}) AS restorable_count
   FROM batches b`;
 
 type BatchRow = BatchRecord & { active_count: number; voided_count: number; restorable_count: number };
@@ -199,9 +200,11 @@ type BatchTxRow = {
   date: IsoDate;
   description: string;
   status: 'active' | 'voided';
-  transfer_group_id: string | null;
+  /** Lo que va junto: los dos lados de una transferencia o las partes de una compra. */
+  group_id: string | null;
 };
-const BATCH_TX = 'SELECT id, account_id, direction, amount_minor, date, description, status, transfer_group_id FROM transactions';
+const BATCH_TX = `SELECT id, account_id, direction, amount_minor, date, description, status,
+  COALESCE(transfer_group_id, (SELECT g.group_id FROM transaction_groups g WHERE g.transaction_id = transactions.id)) AS group_id FROM transactions`;
 
 /** Las mismas reglas que al anular o restaurar uno a uno: basta un movimiento que no se pueda tocar para no tocar ninguno. */
 async function guardRows(tx: SqlExecutor, workspaceId: Id, rows: readonly BatchTxRow[], status: BatchTxRow['status']): Promise<LinkEffect[]> {
@@ -225,7 +228,7 @@ const restoredLeg = (r: BatchTxRow): Leg => ({
   values: {},
 });
 
-const logicalCount = (rows: readonly BatchTxRow[]) => new Set(rows.map((r) => r.transfer_group_id ?? r.id)).size;
+const logicalCount = (rows: readonly BatchTxRow[]) => new Set(rows.map((r) => r.group_id ?? r.id)).size;
 
 // ── Servicio ─────────────────────────────────────────────────────────────────────────
 

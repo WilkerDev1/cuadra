@@ -1,7 +1,7 @@
 // Guarda de vínculos: qué más se mueve cuando cambia un movimiento que ya está enlazado a otra cosa (una deuda, la
 // fecha de un fijo, una conciliación, una factura, un impuesto, una compra dividida, un arqueo).
 //
-// Todo cambio de un movimiento pasa por aquí, venga de una edición, de un lote o de una división: lo que está
+// Todo cambio de un movimiento pasa por aquí, venga de una edición o de un lote: lo que está
 // terminado (periodo, conciliación, deuda perdonada) lo impide, y lo que sigue vivo se actualiza en la MISMA acción
 // de historial. El alta no pasa: lo nuevo no tiene vínculos.
 //
@@ -13,7 +13,7 @@ import { DomainError } from '../errors';
 import { assertOpenDates } from '../integrity/period';
 import { Money } from '../money';
 import { runSeries, type SqlExecutor, type SqlStep, type SqlValue } from '../ports';
-import type { DebtEntry, DebtSide, Id, IsoDate, Minor, TaxAmount, TaxKind, Timestamp, Transaction, Warning } from '../types';
+import type { DebtEntry, DebtSide, Id, IsoDate, Minor, TaxAmount, TaxKind, Transaction, Warning } from '../types';
 import type { UowCtx } from '../uow';
 import type { AuditRecordInput } from './audit';
 import { loadDebts, reopenDebt } from './debt-store';
@@ -29,11 +29,6 @@ export interface MovementChange {
 export interface LinkedTax extends TaxAmount {
   kind: TaxKind;
   rateBp: number;
-}
-export interface SplitPart {
-  id: Id;
-  status: Transaction['status'];
-  voidedAt: Timestamp | null;
 }
 
 export interface MovementLinks {
@@ -52,8 +47,8 @@ export interface MovementLinks {
   statement: { statementId: Id; done: boolean } | null;
   /** Facturas emitidas que su abono paga. */
   invoices: Array<{ id: Id; number: number | null }>;
-  /** Las partes de su compra dividida, incluida ella. */
-  split: { groupId: Id; parts: SplitPart[] } | null;
+  /** Las partes de su compra dividida, incluida ella. Las que se juntaron (monto 0) ya no cuentan. */
+  split: { groupId: Id; partIds: Id[] } | null;
   /** El arqueo cuyo ajuste es. */
   cashCountId: Id | null;
   taxes: LinkedTax[];
@@ -111,8 +106,8 @@ export async function linksOf(tx: Pick<SqlExecutor, 'all'>, ids: readonly Id[]):
          WHERE p.debt_entry_id = e.id AND i.status = 'issued') AS invoices,
        (SELECT json_group_array(json_object('taxId', x.tax_id, 'baseMinor', x.base_minor, 'amountMinor', x.amount_minor, 'kind', k.kind, 'rateBp', k.rate_bp))
          FROM transaction_taxes x JOIN taxes k ON k.id = x.tax_id WHERE x.transaction_id = m.id) AS taxes,
-       (SELECT json_group_array(json_object('id', t.id, 'status', t.status, 'voidedAt', t.voided_at))
-         FROM transaction_groups p JOIN transactions t ON t.id = p.transaction_id WHERE p.group_id = g.group_id) AS parts
+       (SELECT json_group_array(t.id)
+         FROM transaction_groups p JOIN transactions t ON t.id = p.transaction_id WHERE p.group_id = g.group_id AND t.amount_minor > 0) AS parts
      FROM m
      LEFT JOIN debt_entries e ON e.transaction_id = m.id AND e.voided_at IS NULL
      LEFT JOIN debts d ON d.id = e.debt_id
@@ -144,7 +139,7 @@ export async function linksOf(tx: Pick<SqlExecutor, 'all'>, ids: readonly Id[]):
         schedule: r.schedule_id === null ? null : { scheduleId: r.schedule_id, dueDate: r.due_date as IsoDate },
         statement: r.statement_id === null ? null : { statementId: r.statement_id, done: r.statement_status === 'done' },
         invoices: JSON.parse(r.invoices) as MovementLinks['invoices'],
-        split: r.group_id === null ? null : { groupId: r.group_id, parts: JSON.parse(r.parts) as SplitPart[] },
+        split: r.group_id === null ? null : { groupId: r.group_id, partIds: JSON.parse(r.parts) as Id[] },
         cashCountId: r.cash_count_id,
         taxes: JSON.parse(r.taxes) as LinkedTax[],
       },
@@ -228,26 +223,11 @@ export function applyRules(links: MovementLinks, before: MovementState, after: M
   return effects;
 }
 
-/** De una compra dividida no se toca una parte suelta: el total dejaría de ser el de la factura o el del banco. */
+/** De una compra dividida no cambia una parte suelta: el total dejaría de ser el de la factura o el del banco. */
 function assertWholePurchase(split: NonNullable<MovementLinks['split']>, { before, after }: MovementChange, changing: ReadonlySet<Id>): void {
-  const others = split.parts.filter((p) => p.id !== before.id);
-  const refuse = (reason: string) => {
-    throw new DomainError('split_mismatch', { id: before.id, reason, groupId: split.groupId, transactionIds: split.parts.map((p) => p.id) });
-  };
-  if (before.status !== after.status) {
-    if (after.status === 'voided') {
-      if (others.some((p) => p.status === 'active' && !changing.has(p.id))) refuse('whole_purchase');
-    } else {
-      // Una parte que se quitó al volver a dividir no vuelve: sumaría de más. Las que se anularon juntas, sí.
-      if (others.some((p) => p.status === 'active')) refuse('part_amount');
-      const own = split.parts.find((p) => p.id === before.id);
-      if (others.some((p) => p.voidedAt === own?.voidedAt && !changing.has(p.id))) refuse('whole_purchase');
-    }
-    return;
-  }
-  if (others.every((p) => p.status !== 'active')) return;
-  if (before.amountMinor !== after.amountMinor || before.direction !== after.direction) refuse('part_amount');
-  if (before.date !== after.date && others.some((p) => p.status === 'active' && !changing.has(p.id))) refuse('whole_purchase');
+  if (before.status === after.status && before.date === after.date && before.direction === after.direction) return;
+  if (split.partIds.every((id) => changing.has(id))) return;
+  throw new DomainError('split_mismatch', { id: before.id, reason: 'whole_purchase', groupId: split.groupId, transactionIds: split.partIds });
 }
 
 /** Las reglas de un guardado entero: cada movimiento, y además que las compras divididas cambien completas. */

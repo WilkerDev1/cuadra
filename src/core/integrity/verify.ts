@@ -13,6 +13,7 @@ import {
   type AuditSealRecord,
   type CashCountRecord,
   type FieldValueRecord,
+  type JournalEntryRecord,
   type FilingRecord,
   type PeriodClosingRecord,
   type TransactionRecord,
@@ -262,6 +263,34 @@ async function checkCounts(tx: SqlExecutor, workspaceId: Id, problems: ProblemSi
 }
 
 /**
+ * Asientos de ajuste. Su contenido no cambia nunca y anularlos deja rastro, así que cada uno tiene que ser igual a la
+ * copia que guardó el historial. Con ella delante, un asiento descuadrado solo puede venir de fuera.
+ */
+async function checkJournals(tx: SqlExecutor, workspaceId: Id, problems: ProblemSink): Promise<void> {
+  const rows = await tx.all<JournalEntryRecord & { lines: string }>(
+    `SELECT ${selectColumns('journal_entries', 'j')},
+       (SELECT json_group_array(json_array(l.ord, l.ledger_account_id, l.debit_minor, l.credit_minor, l.note) ORDER BY l.ord) FROM journal_lines l WHERE l.entry_id = j.id) AS lines
+     FROM journal_entries j WHERE j.workspace_id = ? ORDER BY j.number`,
+    [workspaceId],
+  );
+  const recorded = await tx.all<{ id: string; path: string; copy: string | null }>(
+    `SELECT a.entity_id AS id, c.path, c.new_value AS copy FROM audit_log a CROSS JOIN audit_log_changes c ON c.action_id = a.id AND c.entity_id = a.entity_id
+     WHERE a.workspace_id = ? AND a.action = 'journal' AND a.entity_type = 'journal_entry' AND c.path IN ('*', 'voided')`,
+    [workspaceId],
+  );
+  const copies = new Map<Id, Record<string, unknown>>();
+  // Los dos trozos suman la fila: lo que se creó y, si se anuló, cuándo y por qué.
+  for (const r of [...recorded].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))) copies.set(r.id, { ...copies.get(r.id), ...parse<Record<string, unknown>>(r.copy) });
+  for (const row of rows) {
+    const copy = copies.get(row.id);
+    copies.delete(row.id);
+    const same = copy !== undefined && COLUMNS.journal_entries.every((c) => copy[c] === row[c]) && JSON.stringify(copy['lines']) === row.lines;
+    if (!same) problems.add({ code: 'journal_changed', journalEntryId: row.id });
+  }
+  for (const journalEntryId of copies.keys()) problems.add({ code: 'journal_changed', journalEntryId });
+}
+
+/**
  * Lo presentado: lo firma alguien, así que se compara con la copia que lleva su acción ('file' sobre 'filing', con la
  * fila entera en '*'). Anularlo es otra acción ('void'); el resto de la fila no cambia nunca.
  */
@@ -413,6 +442,7 @@ async function attempt(driver: SqlDriver, clock: Clock, workspaceId: Id | null, 
       await checkSeq(tx, workspaceId, problems);
       await checkClosings(tx, workspaceId, problems);
       await checkCounts(tx, workspaceId, problems);
+      await checkJournals(tx, workspaceId, problems);
       await checkFilings(tx, workspaceId, problems);
       await checkCodes(tx, workspaceId, problems);
     }

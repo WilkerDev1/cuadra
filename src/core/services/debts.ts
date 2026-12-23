@@ -39,6 +39,8 @@ import {
 } from './validation';
 import { requireWorkspace } from './workspaces';
 
+/** Los libros suman con esta misma definición (core/books/facts.ts). */
+export { AMOUNT as DEBT_LINE_AMOUNT, COUNTS as DEBT_LINE_COUNTS } from './debt-store';
 export { insertDebtEntries, loadDebts, requireDebt, warnOverpaid, type NewDebtEntry } from './debt-store';
 
 /** El movimiento que hay detrás de una línea. */
@@ -127,7 +129,7 @@ export interface DebtsService {
   addPayment(id: Id, input: DebtPaymentInput): Promise<Mutation<DebtEntryResult>>;
   /** Quita la línea de la deuda. El movimiento, si lo hay, sigue en el libro: para anularlo está transactions.void. */
   voidEntry(entryId: Id): Promise<Mutation<DebtSummary>>;
-  /** Cierra la deuda. Termina los fijos que la pagaban y devuelve cuáles. «Pagada» con saldo: `debt_has_balance`. */
+  /** Cierra la deuda. Termina los fijos que la pagaban y devuelve cuáles. «Pagada» con saldo (sin contar lo retenido): `debt_has_balance`. */
   settle(id: Id, as: 'paid' | 'forgiven'): Promise<Mutation<{ debt: DebtSummary; endedScheduleIds: Id[] }>>;
   /** La reabre y pone otra vez en marcha los fijos que terminó `settle`. */
   reopen(id: Id): Promise<Mutation<{ debt: DebtSummary; resumedScheduleIds: Id[] }>>;
@@ -153,6 +155,18 @@ type EntryRow = DebtEntryRecord & {
   t_description: string | null;
   t_status: string | null;
 };
+
+/** Lo retenido en los pagos que cuentan de una deuda. */
+async function withheldOf(tx: SqlExecutor, debtId: Id): Promise<Minor> {
+  const r = await tx.get<{ n: number }>(
+    `SELECT COALESCE(SUM(x.amount_minor), 0) AS n FROM debt_entries e JOIN debts d ON d.id = e.debt_id
+       JOIN transactions t ON t.id = e.transaction_id JOIN transaction_taxes x ON x.transaction_id = t.id
+       JOIN taxes k ON k.id = x.tax_id AND k.kind = 'withholding'
+     WHERE e.debt_id = ? AND e.kind = 'payment' AND ${COUNTS}`,
+    [debtId],
+  );
+  return Number(r?.n ?? 0);
+}
 
 async function loadEntries(tx: SqlExecutor, debtId: Id): Promise<DebtLine[]> {
   const rows = await tx.all<EntryRow>(
@@ -528,7 +542,10 @@ export function createDebtsService(deps: CoreDeps): DebtsService {
         const debt = await requireDebt(ctx.tx, id);
         if (debt.settledAt !== null) throw new DomainError('debt_settled', { debtId: id });
         // «Pagada» con saldo haría desaparecer dinero sin decir a dónde fue: o se abona o se perdona el resto.
-        if (as === 'paid' && debt.balanceMinor > 0) throw new DomainError('debt_has_balance', { debtId: id, balanceMinor: debt.balanceMinor });
+        // Lo que se retuvo al pagar no falta: está en el impuesto, y los libros lo compensan al cerrar.
+        if (as === 'paid' && debt.balanceMinor > 0 && debt.balanceMinor > (await withheldOf(ctx.tx, id))) {
+          throw new DomainError('debt_has_balance', { debtId: id, balanceMinor: debt.balanceMinor });
+        }
         const now = ctx.clock.now().toISOString();
         await ctx.tx.run('UPDATE debts SET settled_at = ?, settled_as = ?, updated_at = ? WHERE id = ?', [now, as, now, id]);
         ctx.touch('debts');

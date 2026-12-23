@@ -95,6 +95,8 @@ export const ERROR_CODES = [
   'statement_file_invalid', // no se reconoce el extracto: details.reason
   'movement_reconciled', // el movimiento ya está conciliado: details.statementId
   'ledger_code_used',
+  'ledger_code_invalid', // details.reason: 'format', o 'class' si no empieza por el número de su clase
+  'ledger_class_mismatch', // una tarjeta va a un pasivo y el resto del dinero a un activo: details.expected
   'ledger_account_in_use', // tiene asientos o enlaces: no se archiva
   'ledger_account_locked', // las cuentas de dinero se mueven con movimientos, no con asientos
   'journal_unbalanced', // debe ≠ haber: details.differenceMinor

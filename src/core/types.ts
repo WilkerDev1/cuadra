@@ -61,6 +61,10 @@ export interface AccountWithBalance extends Account {
   lastMovementDate: IsoDate | null;
   isNegative: boolean;
   openingTransactionId: Id | null;
+  /** Lo apartado dentro de esta cuenta (apartados abiertos). */
+  reservedMinor: Minor;
+  /** Lo que se puede usar: balanceMinor − reservedMinor. Negativo: el saldo bajó de lo apartado. null en tarjetas. */
+  availableMinor: Minor | null;
 }
 
 export type FieldValue =
@@ -96,6 +100,8 @@ export interface Transaction {
 /** Fila de listado: añade saldo corrido cuando el listado es de una sola cuenta. */
 export interface TransactionRow extends Transaction {
   runningMinor: Minor | null;
+  /** Si es parte de una compra dividida: cuál (1 es el original), de cuántas y el total del recibo. */
+  split: { groupId: Id; part: number; parts: number; totalMinor: Minor } | null;
 }
 
 export interface Field {
@@ -154,7 +160,8 @@ export type Warning =
   | { code: 'debt_reopened'; debtId: Id; name: string; balanceMinor: Minor } // se anuló un pago de una deuda ya pagada: vuelve a estar abierta
   | { code: 'invoice_unpaid'; invoiceId: Id; number: number | null } // se anuló o rebajó un cobro: vuelve a faltarle dinero
   | { code: 'schedule_date_kept'; scheduleId: Id; dueDate: IsoDate } // se anuló lo que registró un fijo: esa fecha no se vuelve a pedir sola
-  | { code: 'account_has_schedules'; accountId: Id; count: number }; // se archivó una cuenta que usan fijos en marcha
+  | { code: 'account_has_schedules'; accountId: Id; count: number } // se archivó una cuenta que usan fijos en marcha
+  | { code: 'reserved_over_balance'; accountId: Id; availableMinor: Minor }; // el saldo quedó por debajo de lo apartado
 
 /** Resultado de toda mutación: lo creado/cambiado + avisos que no bloquearon. */
 export interface Mutation<T> {
@@ -474,6 +481,14 @@ export interface Forecast {
   lowest: { date: IsoDate; balanceMinor: Minor };
   /** Primer día en que el saldo baja de cero, si lo hay. */
   firstNegative: IsoDate | null;
+  /** Lo que se puede usar hoy en las cuentas que se miran, sin las tarjetas: la misma cifra del inicio. */
+  availableMinor: Minor;
+  /** Lo apartado en ellas: un piso fijo bajo la línea del saldo. */
+  reservedMinor: Minor;
+  /** Primer día en que el saldo previsto baja de ese piso, si lo hay. */
+  firstBelowReserved: IsoDate | null;
+  /** Lo que habría que sacar de los apartados en el día más bajo; 0 si no hace falta. */
+  reservedShortfallMinor: Minor;
   items: AgendaItem[];
   /** Entra o sale algún monto estimado: la cifra es aproximada. */
   approximate: boolean;
@@ -490,6 +505,7 @@ export type IntegrityProblem =
   | { code: 'movement_missing'; transactionId: Id } // tiene sello y ya no está en el libro
   | { code: 'seq_gap'; accountId: Id; seq: number } // falta un número de la cuenta
   | { code: 'count_changed'; cashCountId: Id } // un arqueo ya no dice lo que se anotó, o falta
+  | { code: 'journal_changed'; journalEntryId: Id } // un asiento de ajuste cambió por fuera, falta o sobra
   | { code: 'filing_changed'; filingId: Id } // lo presentado ya no dice lo que se anotó, o falta
   | { code: 'closing_drift'; closingId: Id; throughDate: IsoDate } // lo cerrado ya no suma lo que sumaba
   | { code: 'code_orphan'; verificationCode: string }; // un código emitido apunta a un punto de la cadena que ya no es ese
@@ -740,7 +756,17 @@ export interface Goal {
   targetDate: IsoDate | null;
   sortOrder: number;
   closedAt: Timestamp | null;
+  /** Lo que hay apartado. En uno cerrado, lo que había al cerrarlo (ya no cuenta como apartado). */
   savedMinor: Minor;
+}
+/** Una línea de un apartado: + se metió, − se sacó. */
+export interface GoalMove {
+  id: Id;
+  goalId: Id;
+  amountMinor: Minor;
+  date: IsoDate;
+  note: string;
+  createdAt: Timestamp;
 }
 
 export interface Attachment {

@@ -106,6 +106,8 @@ cuadra/
     │   │   ├── cash.ts          # arqueo de caja
     │   │   ├── signals.ts       # señales y su revisión
     │   │   └── importCsv.ts     # mapeo, vista previa, confirmación
+    │   ├── tabular/             # celdas, fechas, montos y columnas de CSV y Excel (importar y conciliar)
+    │   ├── statements/          # leer estados de cuenta, emparejar y proponer (3.12). Puro
     │   ├── export/              # tablas neutras para CSV/XLSX a partir de ReportDocument
     │   │   └── tabular.ts
     │   └── demo/                # generador determinista de datos de ejemplo
@@ -156,7 +158,7 @@ cuadra/
     │   ├── registry/            # PÚBLICO para features
     │   │   ├── types.ts         # FeatureModule, FeatureRoute, NavEntry, QuickAction, HomeCardDef...
     │   │   ├── collect.ts       # import.meta.glob('../../features/*/index.ts', { eager: true })
-    │   │   ├── destinations.ts  # los siete destinos fijos (DESIGN.md §5)
+    │   │   ├── destinations.ts  # los ocho destinos fijos (DESIGN.md §5)
     │   │   ├── navigation.ts    # useGo(): navegar con transición de vista
     │   │   ├── links.ts         # resolveTo(), hrefOf()
     │   │   └── hooks.ts         # useDestinations(), useNav(), useQuickActions(), useHomeCards(), useSettingsSections()
@@ -166,7 +168,9 @@ cuadra/
     │   │   ├── useCuadraQuery.ts
     │   │   ├── useCuadraMutation.ts
     │   │   └── hooks.ts         # useWorkspace, useAccounts, useFields, useBalances, useSetting...
+    │   ├── day/                 # DayWatcher: el día nuevo y los fijos vencidos de cada espacio (§5.1)
     │   └── state/
+    │       ├── day.ts           # useToday(): el día de hoy, que cambia solo; PÚBLICO
     │       └── uiStore.ts       # zustand: tema, hoja abierta, borradores; PÚBLICO (solo lectura de tipos)
     ├── ui/                      # SISTEMA DE DISEÑO
     │   ├── tokens.css           # variables CSS (DESIGN.md)
@@ -225,7 +229,7 @@ El encargo pedía el puerto en `src/data`. Lo pongo en el núcleo (inversión de
 
 | Capa | Puede importar | No puede importar |
 |---|---|---|
-| `core/**` | `core/**`, `date-fns`, `papaparse` (solo en `importCsv.ts`), tipos de `templates/schema.ts` | React, DOM (`window`, `document`), `node:*`, `data/**`, `app/**`, `ui/**`, `features/**` |
+| `core/**` | `core/**`, `date-fns`, `papaparse` (solo en `tabular/csv.ts`), tipos de `templates/schema.ts` | React, DOM (`window`, `document`), `node:*`, `data/**`, `app/**`, `ui/**`, `features/**` |
 | `data/**` | `core/ports`, `core/errors`, `@sqlite.org/sqlite-wasm`, `@tauri-apps/api` | `core/services/**`, `app/**`, `ui/**`, `features/**`. `data/node/**` no lo importa nada fuera de pruebas |
 | `templates/**` | `core/types` (solo `import type`) | todo lo demás |
 | `i18n/**` | `core/money`, `core/dates`, `core/types` | `app/**`, `features/**` |
@@ -1467,7 +1471,7 @@ export type BackupTable = 'workspaces' | 'accounts' | 'batches' | 'fields' | 'fi
 
 **Por venir (0.2).** `schedule-rule.ts` calcula las fechas de un fijo (puro, sin reloj). `services/schedules.ts` (`cuadra.schedules`) las registra, `services/debts.ts` (`cuadra.debts`) lleva las deudas y `services/forecast.ts` (`cuadra.forecast`) proyecta el saldo; ninguno guarda totales.
 
-**Guarda de vínculos (0.2).** Todo cambio de un movimiento (`transactions.update`, `void`, `restore`, `batches.void`, `batches.restore`) pasa por `services/movement-guard.ts`: `linksOf` lee en un viaje a qué está enlazado (deuda, fecha de un fijo, conciliación, facturas, impuestos, compra dividida, arqueo), `rulesFor` lanza lo que lo impide y `applyEffects` escribe lo que cambia con él en la misma acción de historial. Lo terminado manda: un periodo cerrado, una conciliación terminada o una deuda perdonada no se tocan. Anular el pago de una deuda ya pagada la reabre con sus fijos (`debt_reopened`). Una deuda no se cierra como pagada si le falta (`debt_has_balance`). Una parte de una compra dividida no se anula sola: `split_mismatch`, o `{ wholePurchase: true }` para todas. `transactions.moveToAccount` anula y anota en la otra cuenta con los vínculos heredados (`inheritLinks`), y `transactions.setVoidReason` escribe el motivo después. Quien añada otra cosa que se enlace a un movimiento la añade a `linksOf` y decide ahí qué pasa al anular, restaurar, editar y mover.
+**Guarda de vínculos (0.2).** Todo cambio de un movimiento (`transactions.update`, `void`, `restore`, `batches.void`, `batches.restore`) pasa por `services/movement-guard.ts`: `linksOf` lee en un viaje a qué está enlazado (deuda, fecha de un fijo, conciliación, facturas, impuestos, compra dividida, arqueo), `rulesFor` lanza lo que lo impide y `applyEffects` escribe lo que cambia con él en la misma acción de historial. Lo terminado manda: un periodo cerrado, una conciliación terminada o una deuda perdonada no se tocan. Anular el pago de una deuda ya pagada la reabre con sus fijos (`debt_reopened`). Una deuda no se cierra como pagada si le falta (`debt_has_balance`). Una compra dividida cambia entera (fecha, concepto, tipo, anular, restaurar); un lote que solo trae una de sus partes no la anula suelta (`split_mismatch`). `transactions.moveToAccount` anula y anota en la otra cuenta con los vínculos heredados (`inheritLinks`), y `transactions.setVoidReason` escribe el motivo después. Quien añada otra cosa que se enlace a un movimiento la añade a `linksOf` y decide ahí qué pasa al anular, restaurar, editar y mover.
 - `schedule_occurrences` solo tiene filas de lo ya resuelto (`posted`, `skipped`) o retenido (`pending`: nunca se registra solo). Lo demás se calcula de la regla. Una fecha registrada no se vuelve a pedir aunque se anule su movimiento.
 - `runDue` registra lo automático vencido, cada fecha en su propia unidad de trabajo; con más de 31, o con un impedimento, no registra y devuelve el motivo. La UI lo llama al abrir, al cambiar el día y al crear un fijo automático.
 - Registrar una fecha es UNA acción (`post`) que incluye el movimiento y, si el fijo paga una deuda, su abono. Para eso `transactions.ts` expone `insertMovements(ctx, ws, drafts)`: el alta sin transacción ni historial propios.
@@ -1850,6 +1854,11 @@ export function useAuth(): { ready; enabled; locked; mustLock; status: AuthStatu
 
 Optimismo: no hace falta. Una escritura local tarda < 10 ms; la UI espera la promesa y anima el resultado.
 
+**El día cambia solo.** `src/app/day/DayWatcher.tsx`, uno en `App`, mira el calendario al abrir, al volver a la ventana (`visibilitychange`, `focus`), cada minuto mientras se ve y a medianoche aunque no se vea. Con un día nuevo, del reloj o de la zona, cambia `useToday()` e invalida toda la caché. Con el libro abierto, y una vez por día y espacio, llama a `schedules.runDue()` en cada espacio activo: al abrir, al desbloquear, al aparecer un espacio y al restaurar un respaldo. Si uno falla, los demás siguen y se reintenta al volver a la ventana. Lo que cambia así no rueda ni avisa: `holdStill()` deja quietas las cifras.
+
+- Una pantalla que pinta «hoy», «hace 3 días» o un periodo relativo lee `useToday()`, no `systemClock.today()` ni `new Date()`: si no, se queda en ayer.
+- Nadie más llama a `runDue()` al abrir. Quien crea un fijo automático ya vencido sí puede, para verlo al momento.
+
 ### 5.2 Registro de features (añadir una no toca el shell)
 
 ```ts
@@ -1865,7 +1874,7 @@ export interface FeatureRoute {
 }
 export interface NavEntry {
   id: string; to: string; labelKey: string; icon: LucideIcon; order: number;
-  destination: DestinationId;                      // uno de los siete destinos; la entrada es una pantalla dentro de él
+  destination: DestinationId;                      // uno de los ocho destinos; la entrada es una pantalla dentro de él
   tabKey?: string;                                 // nombre corto de la pestaña
   goKey?: string;                                  // atajo `g` + letra
 }
@@ -1977,8 +1986,8 @@ Un `:wsId` que no existe muestra «Este espacio no existe» (lo resuelve `AppShe
 
 Navegación (derivada del registro, sin listas fijas en el shell):
 
-- **Destinos:** siete y fijos (`registry/destinations.ts`): Inicio, Movimientos, Por venir, Análisis, Cuentas, Control y Ajustes. Las features registran pantallas dentro de ellos con `NavEntry.destination`; un destino sin pantallas no aparece. Reglas y ejemplo en DESIGN.md §5.
-- **Móvil:** barra inferior de hasta cinco sitios (`splitBottomBar`): caben todos o van los cuatro primeros y «Más» (`/e/:wsId/mas`), que lista los demás con sus pantallas y las secciones de Ajustes. «Anotar» flota aparte, menos en Ajustes, en «Más» y en las rutas con `fab: false`.
+- **Destinos:** ocho y fijos (`registry/destinations.ts`): Inicio, Movimientos, Por venir, Cuentas, Personas, Análisis, Control y Ajustes. Las features registran pantallas dentro de ellos con `NavEntry.destination`; un destino sin pantallas no aparece. Reglas y ejemplo en DESIGN.md §5.
+- **Móvil:** barra inferior de hasta cinco sitios (`useBottomBar`): caben todos o van cuatro y «Más» (`/e/:wsId/mas`). Los cuatro los dice la plantilla del espacio (`navBar` del archivo; por defecto `DEFAULT_NAV_BAR`), y el hueco de un destino sin pantallas lo toma el siguiente. «Más» lista los demás con sus pantallas y las secciones de Ajustes. «Anotar» flota aparte, menos en Ajustes, en «Más» y en las rutas con `fab: false`.
 - **Desde 600 px:** riel con espacio, Anotar, los destinos y Buscar; desde 1024 px se abre y se cierra (`uiStore.railOpen`). Las páginas de la raíz que son de Ajustes (respaldo, plantillas, seguridad) conservan la navegación del último espacio (`RootShell`).
 - **Pestañas:** un destino con dos pantallas o más las enseña como título (`SectionTabs`); en un detalle no salen (`shell/navigation.ts`).
 - **Paleta (Ctrl+K):** las `quickActions`, todas las entradas de navegación más las secciones de ajustes que no tengan ya entrada propia, hasta 5 espacios sin buscar, y las acciones de la app.

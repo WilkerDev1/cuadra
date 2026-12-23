@@ -185,15 +185,6 @@ describe.each<Via>(['movimiento', 'lote'])('anular por %s', (via) => {
     expect(await countRows(h.driver, 'transactions')).toBe(before);
   });
 
-  it('una parte de una compra dividida, no: la compra entera', async () => {
-    const a = await made(via, { amountMinor: 30_000 });
-    const b = await made('movimiento', { amountMinor: 20_000 });
-    const group = await split(a.id, b.id);
-    const e = await detailsOf(a.void());
-    expect(e).toMatchObject({ code: 'split_mismatch', reason: 'whole_purchase', groupId: group });
-    expect([await statusOf(a.id), await statusOf(b.id)]).toEqual(['active', 'active']);
-  });
-
   it('con impuestos: se quedan con él, sin contar', async () => {
     const vat = await seedTax();
     const m = await made(via);
@@ -244,13 +235,20 @@ describe('anular: lo que solo pasa de uno en uno', () => {
     const [a, b, c] = [await made('movimiento', { amountMinor: 30_000 }), await made('movimiento', { amountMinor: 20_000 }), await made('movimiento', { amountMinor: 10_000 })];
     await split(a.id, b.id, c.id);
     const before = await countRows(h.driver, 'audit_log');
-    await tx().void(b.id, 'devuelta', { wholePurchase: true });
+    await tx().void(b.id, 'devuelta');
     for (const m of [a, b, c]) expect(await tx().get(m.id)).toMatchObject({ status: 'voided', voidReason: 'devuelta' });
     expect(await countRows(h.driver, 'audit_log')).toBe(before + 1);
-    expect((await tx().history(c.id))[0]).toMatchObject({ message: 'audit.tx.void', params: { parts: 3 } });
-    expect(await detailsOf(tx().restore(a.id))).toMatchObject({ code: 'split_mismatch', reason: 'whole_purchase' });
-    await tx().restore(a.id, { wholePurchase: true });
+    expect((await tx().history(c.id))[0]).toMatchObject({ message: 'audit.split.void', params: { parts: 3 } });
+    await tx().restore(a.id);
     for (const m of [a, b, c]) expect(await statusOf(m.id)).toBe('active');
+  });
+
+  it('un lote que solo trae una parte de la compra no la anula suelta', async () => {
+    const a = await made('lote', { amountMinor: 30_000 });
+    const b = await made('movimiento', { amountMinor: 20_000 });
+    const group = await split(a.id, b.id);
+    expect(await detailsOf(a.void())).toMatchObject({ code: 'split_mismatch', reason: 'whole_purchase', groupId: group });
+    expect([await statusOf(a.id), await statusOf(b.id)]).toEqual(['active', 'active']);
   });
 
   it('el lote con la compra entera dentro se anula y se restaura', async () => {
@@ -259,14 +257,25 @@ describe('anular: lo que solo pasa de uno en uno', () => {
     const ids = (await h.driver.all<{ id: string }>('SELECT id FROM transactions WHERE batch_id = ?', [r.batchId])).map((x) => x.id);
     await split(...ids);
     await h.cuadra.batches.void(r.batchId);
-    expect((await h.cuadra.batches.restore(r.batchId)).value.restoredCount).toBe(2);
+    expect((await h.cuadra.batches.restore(r.batchId)).value.restoredCount).toBe(1); // una compra
+    for (const id of ids) expect(await statusOf(id)).toBe('active');
   });
 
-  it('la parte que se quitó al volver a dividir no vuelve sola', async () => {
-    const [a, b] = [await made('movimiento', { amountMinor: 30_000 }), await made('movimiento', { amountMinor: 20_000 })];
-    await b.void();
-    await split(a.id, b.id);
-    expect(await detailsOf(b.restore())).toMatchObject({ code: 'split_mismatch', reason: 'part_amount' });
+  it('la parte que se juntó no cuenta: ni estorba al lote ni vuelve', async () => {
+    const m = await made('lote', { amountMinor: 50_000 });
+    const [, second] = (await tx().split(m.id, { parts: [{ amountMinor: 30_000 }, { amountMinor: 20_000 }] })).value.parts;
+    await tx().unsplit(m.id);
+    await m.void();
+    await m.restore();
+    expect(await tx().get(m.id)).toMatchObject({ status: 'active', amountMinor: 50_000 });
+    expect(await tx().get(second!.id)).toMatchObject({ status: 'voided', amountMinor: 0 });
+    await tx().void(m.id, 'mía');
+    expect((await tx().get(second!.id)).voidReason).not.toBe('mía');
+    await tx().setVoidReason(m.id, 'otra');
+    expect((await tx().get(second!.id)).voidReason).not.toBe('otra');
+    await tx().restore(m.id);
+    // Ya no está dividida: se puede pasar de cuenta como cualquiera.
+    expect((await tx().moveToAccount(m.id, bank)).value).toMatchObject({ accountId: bank, amountMinor: 50_000 });
   });
 
   it('un lote con varios pagos de la misma deuda avisa una vez, con el saldo final', async () => {
@@ -384,11 +393,13 @@ describe('editar el monto', () => {
   it('una parte de una compra dividida: solo desde «Dividir»', async () => {
     const [a, b] = [await made('movimiento', { amountMinor: 30_000 }), await made('movimiento', { amountMinor: 20_000 })];
     await split(a.id, b.id);
-    expect(await detailsOf(tx().update(a.id, { amountMinor: 1 }))).toMatchObject({ code: 'split_mismatch', reason: 'part_amount' });
-    expect(await codeOf(tx().update(a.id, { kind: 'income' }))).toBe('split_mismatch');
-    // La categoría, el concepto y las notas son de cada parte.
+    expect(await detailsOf(tx().update(a.id, { amountMinor: 1 }))).toMatchObject({ code: 'split_mismatch', reason: 'part' });
+    // Las notas son de cada parte; el concepto y el tipo, de la compra.
     await tx().update(a.id, { description: 'Arroz', notes: 'saco' });
-    expect((await tx().get(b.id)).description).toBe('Pago');
+    expect(await tx().get(b.id)).toMatchObject({ description: 'Arroz', notes: '' });
+    const vat = await seedTax();
+    await seal(b.id, [{ sql: 'INSERT INTO transaction_taxes VALUES (?, ?, ?, ?)', params: [b.id, vat, 16_949, 3_051] }]);
+    expect(await detailsOf(tx().update(a.id, { kind: 'income' }))).toMatchObject({ code: 'tax_not_applicable', id: b.id });
   });
 });
 
@@ -451,6 +462,16 @@ describe('deudas: cerrar, reabrir y quitar líneas', () => {
     expect((await debts().settle(debt, 'paid')).value.debt).toMatchObject({ settledAs: 'paid', balanceMinor: 0 });
   });
 
+  it('lo retenido al pagar no falta; un centavo más, sí', async () => {
+    const isr = await seedTax('withholding', 1000);
+    const m = await made('movimiento');
+    const debt = await debtPaidBy(m, 55_000);
+    await seal(m.id, [{ sql: 'INSERT INTO transaction_taxes VALUES (?, ?, ?, ?)', params: [m.id, isr, 49_990, 4_999] }]);
+    expect(await codeOf(debts().settle(debt, 'paid'))).toBe('debt_has_balance');
+    await seal(m.id, [{ sql: 'UPDATE transaction_taxes SET base_minor = ?, amount_minor = ? WHERE transaction_id = ?', params: [50_000, 5_000, m.id] }]);
+    expect((await debts().settle(debt, 'paid')).value.debt).toMatchObject({ settledAs: 'paid', balanceMinor: 5_000 });
+  });
+
   it('con saldo a favor sí se cierra como pagada', async () => {
     const debt = await debtPaidBy(await made('movimiento'), 40_000);
     expect((await debts().settle(debt, 'paid')).value.debt).toMatchObject({ settledAs: 'paid', balanceMinor: -10_000 });
@@ -510,7 +531,7 @@ describe('motivo después de anular', () => {
   it('una compra dividida anulada entera lleva un solo motivo', async () => {
     const [a, b] = [await made('movimiento', { amountMinor: 30_000 }), await made('movimiento', { amountMinor: 20_000 })];
     await split(a.id, b.id);
-    await tx().void(a.id, undefined, { wholePurchase: true });
+    await tx().void(a.id);
     await tx().setVoidReason(b.id, 'Devuelta');
     expect((await tx().get(a.id)).voidReason).toBe('Devuelta');
   });
@@ -587,8 +608,7 @@ describe('pasar a otra cuenta', () => {
     const b = await made('movimiento', { date: '2026-05-10', amountMinor: 1 });
     await split(m.id, b.id);
     expect(await detailsOf(tx().moveToAccount(m.id, bank))).toMatchObject({ code: 'split_mismatch', reason: 'part_account' });
-    await m.void().catch(() => undefined);
-    await tx().void(m.id, '', { wholePurchase: true });
+    await m.void();
     expect(await codeOf(tx().moveToAccount(m.id, bank))).toBe('already_voided');
   });
 });
