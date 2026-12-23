@@ -8,7 +8,7 @@ import { useUiStore } from '../../../app/state/uiStore';
 import { isCryptoAvailable, type BackupInspection, type BackupKey } from '../../../core';
 import { useT } from '../../../i18n';
 import { formatDate, getLocale } from '../../../i18n/format';
-import { Banner, Button, Card, Dialog, DoneMark, EmptyState, Field, InfoTip, Input } from '../../../ui';
+import { Banner, Button, Card, Dialog, DoneMark, Field, InfoTip, Input } from '../../../ui';
 import { lastVerifiedAfterRestore, localIsoDate, MAX_BACKUP_BYTES } from '../logic';
 
 type View =
@@ -233,7 +233,9 @@ export function RestoreCard() {
       {view.kind === 'idle' ? (
         <>
           {view.discarded === true ? <Banner tone="info">{t('backup.restore.discarded')}</Banner> : null}
-          <EmptyState message={t('backup.restore.empty')} rows={3} action={<PickButton onClick={pick} label={t('backup.restore.pick')} />} />
+          <div>
+            <PickButton onClick={pick} label={t('backup.restore.pick')} />
+          </div>
         </>
       ) : null}
 
