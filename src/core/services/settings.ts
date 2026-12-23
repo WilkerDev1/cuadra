@@ -244,12 +244,7 @@ export async function writeSpaceSetupTx(ctx: UowCtx, workspaceId: Id, setup: Spa
   if (setup.period !== undefined) await writeTx(ctx, workspaceId, 'period.unit', setup.period, WORKSPACE_SETTINGS_SPEC);
 }
 
-/** Un ajuste del espacio dentro de la transacción de quien llama. */
-export async function readWsSetting<K extends keyof WorkspaceSettingsMap>(tx: Pick<UowCtx['tx'], 'get'>, workspaceId: Id, key: K): Promise<WorkspaceSettingsMap[K]> {
-  const spec = specOf(WORKSPACE_SETTINGS_SPEC, key);
-  const row = await tx.get<{ value: string }>('SELECT value FROM settings WHERE scope_id = ? AND key = ?', [workspaceId, key]);
-  return (row === undefined ? fallbackOf(spec) : valueOf(spec, row.value)) as WorkspaceSettingsMap[K];
-}
+/** Escribirlo dentro de la transacción de quien llama. */
 export const writeWsSetting = <K extends keyof WorkspaceSettingsMap>(ctx: UowCtx, workspaceId: Id, key: K, value: WorkspaceSettingsMap[K]): Promise<void> =>
   writeTx(ctx, workspaceId, key, value, WORKSPACE_SETTINGS_SPEC);
 
