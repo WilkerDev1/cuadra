@@ -54,11 +54,11 @@ export async function loadSequences(tx: Pick<SqlExecutor, 'all'>, workspaceId: I
 export const usualPrefix = (kind: InvoiceKind, hasRnc: boolean): string | null => (kind === 'quote' ? null : kind === 'credit_note' ? 'B04' : hasRnc ? 'B01' : 'B02');
 
 /**
- * El siguiente número libre de ese tipo. null: nunca se registró un rango suyo, y se factura sin número como siempre. Si los
+ * El siguiente número libre de ese tipo entre los rangos del espacio, leídos a la fecha del documento. null: nunca se registró un rango suyo, y se factura sin número como siempre. Si los
  * hay y ninguno sirve ese día, `fiscal_sequence_unavailable`: quedarse callado dejaría una venta sin comprobante.
  */
-export async function nextVoucher(tx: Pick<SqlExecutor, 'all'>, workspaceId: Id, prefix: string, date: IsoDate): Promise<string | null> {
-  const own = (await loadSequences(tx, workspaceId, date)).filter((s) => s.prefix === prefix);
+export function nextVoucher(sequences: readonly FiscalSequence[], prefix: string): string | null {
+  const own = sequences.filter((s) => s.prefix === prefix);
   if (own.length === 0) return null;
   const s = own.find((x) => x.state === 'active');
   if (s === undefined) throw new DomainError('fiscal_sequence_unavailable', { prefix, reason: own.some((x) => x.state === 'expired') ? 'expired' : 'exhausted' });

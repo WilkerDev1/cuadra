@@ -17,7 +17,7 @@ import { AGING_BUCKETS, agingBucket, collectionOf, computeLine, invoiceTotals, t
 import { MAX_MINOR, Money } from '../money';
 import { assertOpenDates } from '../integrity/period';
 import type { SqlExecutor } from '../ports';
-import { insertSql, recordValues, selectColumns, toCurrency, type InvoiceLineRecord, type InvoiceRecord } from '../sql/rows';
+import { insertSql, recordValues, selectColumns, toCurrency, type InvoiceLineRecord, type InvoiceRecord, type WorkspaceRecord } from '../sql/rows';
 import { computeTaxes, taxInForce, taxRejected, type TaxInput } from '../tax-math';
 import { normalizeSearch } from '../text';
 import type { Contact, Currency, DebtSide, FieldValues, Id, Invoice, InvoiceKind, InvoiceLine, IsoDate, Minor, Mutation, TaxIdKind, Timestamp } from '../types';
@@ -273,16 +273,16 @@ export interface InvoicesService {
 
 const refOf = (i: Invoice): InvoiceRef => ({ id: i.id, kind: i.kind, number: i.number, status: i.status, issueDate: i.issueDate, totalMinor: i.totalMinor });
 
-export async function loadIssuer(tx: Pick<SqlExecutor, 'all' | 'get'>, workspaceId: Id, date: IsoDate): Promise<Issuer> {
-  const typed = await readWsSetting(tx, workspaceId, 'invoices.issuer');
-  const r = (await tx.get<{ name: string; owner_name: string; logo: string | null }>('SELECT name, owner_name, logo_data_url AS logo FROM workspaces WHERE id = ?', [workspaceId]))!;
-  const profile = await profileOn(tx, workspaceId, date);
+/** Recibe el espacio ya leído: quien pide el papel lo tiene siempre delante. */
+export async function loadIssuer(tx: Pick<SqlExecutor, 'all' | 'get'>, ws: WorkspaceRecord, date: IsoDate): Promise<Issuer> {
+  const typed = await readWsSetting(tx, ws.id, 'invoices.issuer');
+  const profile = await profileOn(tx, ws.id, date);
   return {
     ...typed,
-    name: r.owner_name.trim() || r.name,
+    name: ws.owner_name.trim() || ws.name,
     legalName: profile?.legalName.trim() || typed.legalName,
     taxId: profile?.taxId?.value ?? typed.taxId,
-    logoDataUrl: r.logo,
+    logoDataUrl: ws.logo_data_url,
     electronic: profile?.billing === 'electronic',
   };
 }
@@ -554,9 +554,11 @@ const draftColumns = (d: Draft) => {
 /** El comprobante de su rango. Una nota solo lo lleva si lo llevaba la factura que corrige. */
 async function takeVoucher(tx: SqlExecutor, workspaceId: Id, d: Draft, related: StoredInvoice | null, asked: string | null | undefined): Promise<string | null> {
   if (asked === null || (d.kind === 'credit_note' && related?.fiscalNumber == null)) return null;
+  if (related?.fiscalNumber?.startsWith('E') ?? false) return null; // a un e-CF solo lo corrige otro, y Cuadra no los emite
+  const own = await loadSequences(tx, workspaceId, d.issueDate);
+  if (own.length === 0) return null; // quien no numera aquí no paga la lectura del cliente
   const prefix = d.kind === 'credit_note' ? 'B04' : (asked?.toUpperCase() ?? usualPrefix(d.kind, (d.contactId === null ? null : await loadContact(tx, d.contactId))?.taxId?.kind === 'rnc'));
-  if (prefix === null || (related?.fiscalNumber?.startsWith('E') ?? false)) return null; // a un e-CF solo lo corrige otro, y Cuadra no los emite
-  return nextVoucher(tx, workspaceId, prefix, d.issueDate);
+  return prefix === null ? null : nextVoucher(own, prefix);
 }
 
 async function insertDraft(ctx: UowCtx, workspaceId: Id, d: Draft, links: { quoteId?: Id; relatedInvoiceId?: Id } = {}): Promise<Id> {
@@ -760,7 +762,7 @@ export function createInvoicesService(deps: CoreDeps): InvoicesService {
       return readTx(deps, async (tx) => {
         const i = await detailOf(tx, id, today());
         const ws = await loadWorkspaceContext(tx, i.workspaceId);
-        const issuer = await loadIssuer(tx, i.workspaceId, i.issueDate);
+        const issuer = await loadIssuer(tx, ws.workspace, i.issueDate);
         const taxes = new Map<Id, InvoiceDocument['taxes'][number]>();
         for (const l of i.lines) {
           const tax = l.taxId === null ? undefined : ws.taxes.get(l.taxId);
