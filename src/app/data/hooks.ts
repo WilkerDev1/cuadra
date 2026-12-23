@@ -27,7 +27,7 @@ import {
   type WorkspaceSettingsMap,
 } from '../../core';
 import type { AttentionItem, CashTotals, DashboardOptions, DomainError, Page, Totals, TransactionRow, TxFilter, TxSort, ViewRecipe } from '../../core';
-import { getLocale } from '../../i18n/format';
+import { getLocale, typographicMinus } from '../../i18n/format';
 import { useCuadra } from './CuadraProvider';
 import { queryDefs, TX_TABLES } from './queryDefs';
 import { DEFAULT_PROFILE, type SpaceProfile } from './spaceProfile';
@@ -274,12 +274,12 @@ export function useMoneyFormat(): (minor: Minor, o?: { sign?: 'auto' | 'always';
   const hidden = useAmountsHidden();
   return useCallback(
     (minor, o) =>
-      hidden ? maskedAmount(currency) : Money.format(minor, {
+      hidden ? maskedAmount(currency) : typographicMinus(Money.format(minor, {
         locale: getLocale(),
         currency,
         ...(o?.sign === undefined ? {} : { sign: o.sign }),
         ...(o?.compact === undefined ? {} : { compact: o.compact }),
-      }),
+      })),
     [currency, hidden],
   );
 }

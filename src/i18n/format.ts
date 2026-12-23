@@ -7,6 +7,8 @@ export type { IsoDate, Minor };
 export const DEFAULT_LOCALE = 'es-DO';
 export const DEFAULT_CURRENCY = 'DOP';
 const MINUS = '−';
+/** El menos de Cuadra es el tipográfico, también en una frase: lo que `Intl` escribe con guion se cambia. */
+export const typographicMinus = (text: string): string => text.replace('-', MINUS);
 
 let activeLocale = DEFAULT_LOCALE;
 export function setLocale(locale: string): void {
