@@ -108,6 +108,7 @@ describe('texto de cada entrada', () => {
     expect(entryTarget(xfer, 'ws')).toEqual({ to: '/e/ws/movimientos/tx9', kind: 'transfer' });
     expect(entryTarget(entry({ entityType: 'batch', entityId: 'b1', batchId: 'b1' }), 'ws')).toEqual({ to: '/e/ws/lotes/b1', kind: 'batch' });
     expect(entryTarget(entry({ entityType: 'account', entityId: 'a1' }), 'ws')?.to).toBe('/e/ws/cuentas/a1');
+    expect(entryTarget(entry({ action: 'count', entityType: 'cash_count', entityId: 'c1' }), 'ws')).toEqual({ to: '/e/ws/arqueos/c1', kind: 'count' });
     expect(entryTarget(entry({ entityType: 'view', entityId: 'v1' }), 'ws')).toBeNull();
     expect(entryTarget(entry({ entityType: 'transaction', entityId: null }), 'ws')).toBeNull();
   });

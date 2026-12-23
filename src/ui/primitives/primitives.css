@@ -123,7 +123,7 @@
 .ui-group__opt svg { inline-size: 1.125rem; block-size: 1.125rem; }
 .ui-group__opt:disabled { color: color-mix(in srgb, currentColor 45%, transparent); }
 @container page (width < 360px) { .ui-group .ui-group__opt { padding-inline: var(--s-2); font-stretch: var(--wd-table); } }
-@container (width < 24rem) { .ui-group--full .ui-group__opt { flex: 1 1 auto; padding-inline: var(--s-2); gap: var(--s-1); font-stretch: var(--wd-table); } }
+@container (width < 24rem) { .ui-group--full .ui-group__opt { flex: 1 1 auto; padding-inline: var(--s-2); gap: var(--s-1); font-stretch: var(--wd-table); white-space: normal; } }
 
 .ui-split { display: inline-flex; gap: 2px; }
 .ui-split .ui-btn { border-start-end-radius: var(--shape-xs); border-end-end-radius: var(--shape-xs); }
@@ -305,7 +305,7 @@
 .ui-skeleton__row { block-size: var(--row-h); border-radius: var(--seg-inner); background: var(--card); opacity: .6; }
 .ui-skeleton__row:nth-of-type(1) { border-start-start-radius: var(--seg-outer); border-start-end-radius: var(--seg-outer); }
 .ui-skeleton__row:last-of-type { border-end-start-radius: var(--seg-outer); border-end-end-radius: var(--seg-outer); }
-.ui-skeleton__label { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: var(--s-3); color: var(--c-on-surface-variant); font: var(--type-label-lg); }
+.ui-skeleton__spin { position: absolute; inset: 0; display: grid; place-items: center; }
 
 /* ---------- Chip ---------- */
 .ui-chip {

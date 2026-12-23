@@ -76,7 +76,6 @@ export default {
   'capture.toast.batchVoided': '{n, plural, one {Lote anulado · # movimiento} other {Lote anulado · # movimientos}}',
   'capture.toast.batchRestored': '{n, plural, one {Lote restaurado · # movimiento} other {Lote restaurado · # movimientos}}',
 
-  'capture.state.loading': 'Abriendo el libro…',
   'capture.state.error': 'No pudimos abrir este espacio. Tus datos siguen en el dispositivo.',
   'capture.state.retry': 'Reintentar',
   'capture.state.noAccounts': 'Para anotar hace falta una cuenta activa.',

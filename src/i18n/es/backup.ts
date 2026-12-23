@@ -23,7 +23,6 @@ export default {
   'backup.age.days': '{n, plural, one {Hace # día} other {Hace # días}}',
   'backup.age.weeks': '{n, plural, one {Hace # semana} other {Hace # semanas}}',
   'backup.age.months': '{n, plural, one {Hace # mes} other {Hace # meses}}',
-  'backup.last.overdue': 'Pasó más tiempo del que pediste: {n, plural, one {# día} other {# días}}.',
   'backup.last.overdueLabel': 'Respaldo atrasado',
 
   // Descargar
@@ -50,10 +49,9 @@ export default {
   // Restaurar
   'backup.restore.title': 'Restaurar',
   'backup.restore.words': 'recuperar, abrir respaldo, cargar copia, traer mis datos, volver atrás',
-  'backup.restore.tip': 'Antes guardamos una copia de lo que hay ahora.',
+  'backup.restore.tip': 'Primero verás qué trae el archivo. Antes de reemplazar nada, Cuadra guarda una copia de lo que hay ahora.',
   'backup.restore.pick': 'Elegir archivo',
   'backup.restore.pickAnother': 'Elegir otro archivo',
-  'backup.restore.empty': 'Primero verás qué trae el archivo.',
   'backup.restore.discarded': 'Cuadra se bloqueó y cerró el respaldo que tenías abierto. No se cambió nada.',
   'backup.restore.noFile': 'El navegador no entregó el archivo. Elígelo otra vez.',
   'backup.restore.reading': 'Leyendo el archivo…',
@@ -79,7 +77,6 @@ export default {
   'backup.restore.done': 'Datos restaurados',
   'backup.restore.doneBody': '{ws, plural, one {# espacio} other {# espacios}} · {tx, plural, one {# movimiento} other {# movimientos}}',
   'backup.restore.doneCopy': 'Lo que había antes quedó en «Copias de este equipo».',
-  'backup.restore.fail': 'No se pudo leer el archivo.',
 
   // Copias automáticas
   'backup.copies.title': 'Copias de este equipo',
@@ -119,6 +116,9 @@ export default {
   'backup.storage.usage': 'Uso',
   'backup.storage.usageValue': '{used} de {quota}',
   'backup.storage.usageUnknown': 'No disponible',
+  'backup.storage.files': 'Fotos y archivos',
+  'backup.storage.filesValue': '{n} · {size}',
+  'backup.storage.nearlyFull': 'Queda poco sitio para Cuadra en este navegador. Descarga un respaldo y libera espacio en el equipo.',
   'backup.storage.memoryWarn': 'Estos datos se pierden al cerrar. Descarga un respaldo antes de salir.',
   'backup.storage.fallback': 'Motivo: {reason}',
 

@@ -730,3 +730,56 @@ describe('propiedades', () => {
     }
   });
 });
+
+describe('una cuenta archivada con la conciliación a medias', () => {
+  it('se queda en pausa: se lee, no se cambia, y al recuperar la cuenta sigue donde estaba', async () => {
+    const { sale } = await month().then((m) => ({ sale: m.sale }));
+    const v = await start({ closingMinor: 1_250_000, throughDate: '2026-06-30' });
+    const id = v.statement.id;
+    await R().mark(id, [sale]);
+    const before = await R().get(id);
+    await h.cuadra.accounts.archive(bank);
+
+    expect(await R().get(id)).toEqual(before);
+    const refused = [
+      R().mark(id, [sale]), R().unmark(id, [sale]), R().markBefore(id), R().match(id, []), R().unmatch(id, []), R().ignore(id, [], 'x'), R().unignore(id, []),
+      R().record(id, []), R().update(id, { closingMinor: 1 }), R().finish(id), R().discard(id),
+    ];
+    for (const r of await Promise.allSettled(refused)) expect(r).toMatchObject({ status: 'rejected', reason: { code: 'account_archived' } });
+
+    await h.cuadra.accounts.unarchive(bank);
+    expect(await R().get(id)).toEqual(before);
+    expect((await R().unmark(id, [sale])).value.differenceMinor).not.toBe(before.differenceMinor);
+  });
+});
+
+describe('lo que se cruza', () => {
+  it('avisa al llegar a cero sin nada pendiente, y no otra vez al seguir en cero', async () => {
+    const facts: unknown[] = [];
+    h.cuadra.subscribe((e) => facts.push(...e.facts));
+    await opening(1_000_000);
+    const a = await add('2026-06-05', 5_000, 'Uno');
+    const b = await add('2026-06-06', -5_000, 'Dos');
+    const v = await start({ closingMinor: 1_000_000, throughDate: '2026-06-30' });
+    const id = v.statement.id;
+    await R().mark(id, [a]);
+    expect(facts).toEqual([]);
+    await R().markBefore(id, '2026-06-30');
+    expect(facts).toEqual([{ fact: 'statement_balanced', statementId: id, accountId: bank }]);
+    await R().unmark(id, [a, b]);
+    expect(facts).toHaveLength(1);
+  });
+
+  it('una línea del banco sin resolver no es haber cuadrado', async () => {
+    const facts: unknown[] = [];
+    h.cuadra.subscribe((e) => facts.push(...e.facts));
+    await opening(1_000_000);
+    const v = await start({ source: csv(1_000_000, [['2026-06-03', 5_000, 'ALGO RARO'], ['2026-06-04', -5_000, 'SU DEVOLUCION'], ['2026-06-05', -700, 'COMISION']]) });
+    expect(v.differenceMinor).toBe(-700);
+    const [one, two, three] = v.lines.map((l) => l.id);
+    expect((await R().record(v.statement.id, [{ lineId: three!, as: 'movement' }])).value.summary).toMatchObject({ differenceMinor: 0, pendingLines: 2 });
+    expect(facts).toEqual([]);
+    await R().record(v.statement.id, [{ lineId: one!, as: 'movement' }, { lineId: two!, as: 'movement' }]);
+    expect(facts).toEqual([{ fact: 'statement_balanced', statementId: v.statement.id, accountId: bank }]);
+  });
+});

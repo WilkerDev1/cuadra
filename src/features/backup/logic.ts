@@ -1,34 +1,8 @@
-// Lógica pura de Respaldo: antigüedad del último respaldo, tamaños y recorte de una
-// plantilla antes de descargarla. Sin DOM ni React: se prueba en logic.test.ts.
+// Lógica pura de Respaldo: fechas, tamaños y recorte de una plantilla antes de descargarla.
+// Sin DOM ni React: se prueba en logic.test.ts.
 import type { TemplateFile } from '../../core';
 
-// ── Antigüedad del respaldo ────────────────────────────────────────────────────────────
-
-export type BackupAge =
-  | { kind: 'never'; overdue: true }
-  | { kind: 'today' | 'days' | 'weeks' | 'months'; n: number; days: number; overdue: boolean };
-
-const DAY_MS = 86_400_000;
-
-/** Días enteros de calendario entre dos instantes (según la fecha local de cada uno). */
-export function calendarDaysBetween(from: Date, to: Date): number {
-  const a = Date.UTC(from.getFullYear(), from.getMonth(), from.getDate());
-  const b = Date.UTC(to.getFullYear(), to.getMonth(), to.getDate());
-  return Math.round((b - a) / DAY_MS);
-}
-
-/** «Hace 3 días»: unidad y cantidad, y si ya pasó el recordatorio (`reminderDays` días o más). */
-export function backupAge(lastVerifiedAt: string | null, now: Date, reminderDays: number): BackupAge {
-  if (lastVerifiedAt === null) return { kind: 'never', overdue: true };
-  const at = new Date(lastVerifiedAt);
-  if (Number.isNaN(at.getTime())) return { kind: 'never', overdue: true };
-  const days = Math.max(0, calendarDaysBetween(at, now));
-  const overdue = days >= reminderDays;
-  if (days === 0) return { kind: 'today', n: 0, days, overdue };
-  if (days < 14) return { kind: 'days', n: days, days, overdue };
-  if (days < 60) return { kind: 'weeks', n: Math.floor(days / 7), days, overdue };
-  return { kind: 'months', n: Math.floor(days / 30), days, overdue };
-}
+// ── Fechas ─────────────────────────────────────────────────────────────────────────────
 
 /** Fecha local `YYYY-MM-DD` de un instante ISO (null si no se puede leer). */
 export function localIsoDate(timestamp: string): string | null {
@@ -38,11 +12,16 @@ export function localIsoDate(timestamp: string): string | null {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
 }
 
+/** Desde el 80 % de lo que da el navegador: queda sitio para descargar un respaldo y decidir con calma. */
+export const nearlyFull = (ratio: number | null): boolean => ratio !== null && ratio >= 0.8;
+
 /** «23 dic 2026, 7:48 a. m.»: dos copias del mismo día se distinguen por la hora. */
 export function formatMoment(timestamp: string, locale = 'es-DO'): string {
   const d = new Date(timestamp);
   if (Number.isNaN(d.getTime())) return '—';
-  return new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }).format(d);
+  return new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' })
+    .format(d)
+    .replace(/(\d) ([ap])\. m\./u, '$1\u00a0$2.\u00a0m.'); // la hora no se parte entre dos líneas
 }
 
 // ── Tamaños ────────────────────────────────────────────────────────────────────────────
@@ -76,8 +55,6 @@ export function lastVerifiedAfterRestore(previousLocal: string | null, fileCreat
 
 // ── Archivo elegido ────────────────────────────────────────────────────────────────────
 
-/** Se lee por partes, así que el tope solo descarta lo que no puede ser un respaldo (un disco, un vídeo). */
-export const MAX_BACKUP_BYTES = 8 * 1024 * 1024 * 1024;
 export const MAX_TEMPLATE_BYTES = 2 * 1024 * 1024;
 
 // ── Plantilla: qué incluir ─────────────────────────────────────────────────────────────

@@ -6,14 +6,14 @@ import type { Currency, DashboardData } from '../../../core';
 import { useT } from '../../../i18n';
 import { getLocale } from '../../../i18n/format';
 import { AmountText, Button, Segmented, Select, useAmountString, cx, type SelectOption } from '../../../ui';
-import { useCompare } from './shared';
+import { useCompare, type Against } from './shared';
 
 const VISIBLE = 7;
 
 export interface BreakdownProps {
   breakdown: DashboardData['breakdown'];
   currency: Currency;
-  prevLabel: string | null;
+  against: Against | null;
   dimension: string;
   dimensions: readonly SelectOption[];
   onDimension: (value: string) => void;
@@ -23,7 +23,7 @@ export interface BreakdownProps {
   labelFor?: (group: DashboardData['breakdown']['groups'][number]) => string;
 }
 
-export function Breakdown({ breakdown, currency, prevLabel, dimension, dimensions, onDimension, onMeasure, hrefFor, labelFor }: BreakdownProps) {
+export function Breakdown({ breakdown, currency, against, dimension, dimensions, onDimension, onMeasure, hrefFor, labelFor }: BreakdownProps) {
   const t = useT();
   const compare = useCompare();
   const amountString = useAmountString();
@@ -69,7 +69,7 @@ export function Breakdown({ breakdown, currency, prevLabel, dimension, dimension
             const cur = valueOf(g.current);
             const prev = g.previous === null ? null : valueOf(g.previous);
             const label = labelFor?.(g) ?? g.label;
-            const cmp = prev === null || prevLabel === null ? '' : compare(cur, prev, prevLabel);
+            const cmp = prev === null || against === null ? '' : compare(cur, prev, against);
             const amount = amountString(cur, { locale: getLocale(), currency });
             return (
               <li key={g.key ?? '∅'} style={{ '--i': i } as CSSProperties}>
@@ -93,7 +93,7 @@ export function Breakdown({ breakdown, currency, prevLabel, dimension, dimension
                     {pct(cur)}
                   </span>
                   <span className="home-bd__delta" aria-hidden="true">
-                    {prev === null || prevLabel === null ? '' : deltaShort(cur, prev)}
+                    {prev === null || against === null ? '' : deltaShort(cur, prev)}
                   </span>
                 </Link>
               </li>
@@ -102,10 +102,10 @@ export function Breakdown({ breakdown, currency, prevLabel, dimension, dimension
         </ol>
       )}
       <div className="home-bd__foot">
-        {prevLabel === null || rows.length === 0 ? <span /> : (
+        {against === null || rows.length === 0 ? <span /> : (
           <span className="home-bd__legend">
             <span className="home-bd__legend-tick" aria-hidden="true" />
-            {t('home.breakdown.prev', { period: prevLabel })}
+            {against.until === null ? t('home.breakdown.prev', { period: against.name }) : t('home.breakdown.prevUntil', { date: against.until })}
           </span>
         )}
         {rows.length > VISIBLE ? (

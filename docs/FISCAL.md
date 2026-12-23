@@ -20,6 +20,8 @@ Todo en `src/core/fiscal/`. Son funciones puras: no leen la base, no usan la red
 | `do/ecf/` | `parseEcfUrl`, `parseEcfXml` y `ecfDraft`: de un e-CF recibido a un borrador |
 | `do/voucher-issues.ts` | Comprobantes con problemas de un mes |
 
+Quien las une con el libro es `cuadra.fiscal` ([ARCHITECTURE.md](ARCHITECTURE.md) 3.16): las pantallas usan ese servicio y no estas funciones.
+
 Las funciones devuelven códigos y datos, no frases. El texto lo escribe la interfaz.
 
 ## Cómo se usa

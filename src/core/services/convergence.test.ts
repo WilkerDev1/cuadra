@@ -205,16 +205,31 @@ const FIGURES: Record<string, (b: Book) => Promise<Paths>> = {
   'Entró, Salió y Quedó el mes pasado': async (b) => {
     const { cuadra } = b.h;
     const period = monthRange(LAST_MONTH);
-    const panel = await cuadra.queries.dashboard(b.ws, { period: monthRange(MONTH) });
+    const panel = await cuadra.queries.dashboard(b.ws, { period });
     const report = await summaryReport(b, period);
     return {
       totales: flow(await cuadra.queries.totals(b.ws, { period })),
       Movimientos: flow((await cuadra.queries.listTransactions(b.ws, { filter: { period }, limit: 1 })).cash),
       'Inicio en el móvil': flow((await cuadra.queries.home(b.ws)).previousMonth),
-      panel: flow(panel.previousPeriod!.totals),
+      panel: flow(panel.period.totals),
       'panel, barras del año': flow(panel.flow.find((m) => m.key === LAST_MONTH)!),
       informe: flow(report.totals),
       'informe, estado': [report.statement.inMinor, report.statement.outMinor, report.statement.inMinor - report.statement.outMinor],
+    };
+  },
+  'Los mismos días del mes pasado, con los que se compara este': async (b) => {
+    const { queries } = b.h.cuadra;
+    const by = { by: 'account' } as const;
+    const { previousPeriod, breakdown } = await queries.dashboard(b.ws, { period: monthRange(MONTH), breakdown: by });
+    const { through } = previousPeriod!;
+    const from = previousPeriod!.from!;
+    expect([from, through]).toEqual([`${LAST_MONTH}-01`, `${LAST_MONTH}-${TODAY.slice(8)}`]);
+    const sum = (side: 'inMinor' | 'outMinor') => breakdown.groups.reduce((n, g) => n + g.previous![side], 0);
+    const [inMinor, outMinor] = [sum('inMinor'), sum('outMinor')];
+    return {
+      totales: flow(await queries.totals(b.ws, { period: { from, to: through } })),
+      panel: flow(previousPeriod!.totals),
+      'panel, reparto': [inMinor, outMinor, inMinor - outMinor],
     };
   },
   'Cuántos movimientos hay este mes': async (b) => {

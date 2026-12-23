@@ -171,14 +171,22 @@ export default {
   // ── Impuestos ──
   'audit.tax.set_default': 'Se eligieron los impuestos de «{label}»',
   'audit.tax.clear_default': '«{label}» ya no propone impuestos',
-  'audit.fiscal.profile': 'Se cambió el perfil fiscal',
-  'audit.fiscal.profile_from': 'Se cambió el perfil fiscal desde el {from}',
   'audit.tax.enable': 'Se activaron los impuestos',
   'audit.tax.create': 'Se creó el impuesto «{name}»',
   'audit.tax.edit': 'Se cambió el impuesto «{name}»',
   'audit.tax.rate': 'Desde el {from}, «{oldName}» pasa a ser «{name}»',
   'audit.tax.deactivate': 'Se desactivó el impuesto «{name}»',
   'audit.tax.reactivate': 'Se reactivó el impuesto «{name}»',
+
+  // ── Datos fiscales, numeración y lo que se presenta ──
+  'audit.fiscal.profile': 'Se cambiaron los datos fiscales',
+  'audit.fiscal.profile_from': 'Se cambiaron los datos fiscales desde el {from}',
+  'audit.fiscal.category': 'Se eligió a qué va «{label}» en los envíos a la DGII',
+  'audit.fiscal.sequence': 'Se registraron los comprobantes del {from} al {to}',
+  'audit.fiscal.sequence_close': 'Se dejó de usar un rango de comprobantes {prefix}',
+  'audit.fiscal.unused': '{count, plural, one {Se anuló # comprobante sin usar} other {Se anularon # comprobantes sin usar}}, del {from} al {to}',
+  'audit.filing.file': 'Se marcó como presentado: {obligation} de {period}',
+  'audit.filing.void': 'Se quitó la marca de presentado de {obligation} de {period}: {reason}',
 
   // ── Verificación ──
   'audit.integrity.start': '{movements, plural, =0 {Se activó la verificación} one {Se activó la verificación con # movimiento} other {Se activó la verificación con # movimientos}}',
@@ -190,6 +198,7 @@ export default {
   'audit.cash.match': 'Se contó «{name}» y cuadró',
   'audit.cash.count': 'Se contó «{name}» y no cuadró',
   'audit.cash.adjusted': 'Se contó «{name}» y se anotó el ajuste n.º {seq}',
+  'audit.cash.sold': 'Se contó «{name}» y se anotó la venta del día, n.º {seq}',
   'audit.statement.start': 'Se empezó a conciliar «{name}» hasta el {through}',
   'audit.statement.record': '{count, plural, one {Se anotó # movimiento desde el estado de cuenta de «{name}»} other {Se anotaron # movimientos desde el estado de cuenta de «{name}»}}',
   'audit.statement.group': 'Se emparejaron {count} líneas del banco con un movimiento en «{name}»',

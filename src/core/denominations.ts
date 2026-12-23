@@ -24,3 +24,6 @@ export function denominationsOf(currency: Pick<Currency, 'code' | 'minorDigits'>
       .filter((d) => Number.isInteger(d.valueMinor));
   return [...list(known.bills, 'bill'), ...list(known.coins, 'coin')];
 }
+
+/** Lo que suman unas piezas. */
+export const piecesTotal = (pieces: ReadonlyArray<{ valueMinor: Minor; quantity: number }>): Minor => pieces.reduce((sum, p) => sum + p.valueMinor * p.quantity, 0);

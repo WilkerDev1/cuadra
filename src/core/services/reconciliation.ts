@@ -771,12 +771,13 @@ async function loadView(tx: SqlExecutor, id: Id, today: IsoDate): Promise<Statem
 export function createReconciliationService(deps: CoreDeps): ReconciliationService {
   const workspaceOf = async (id: Id): Promise<Id> => (await requireStatement(deps.driver, id)).workspace_id;
 
-  /** Una escritura sobre una conciliación abierta. */
+  /** Una escritura sobre una conciliación abierta. Con la cuenta archivada está en pausa: se lee y no se cambia. */
   async function change<T>(id: Id, reason: string, fn: (ctx: UowCtx, core: Core) => Promise<T>): Promise<Mutation<T>> {
     return mutate(deps, await workspaceOf(id), reason, async (ctx) => {
       const core = await loadCore(ctx.tx, id);
       requireOpen(core);
       if (core.workspaceArchived) throw new DomainError('workspace_archived', { workspaceId: core.row.workspace_id });
+      if (core.account.archived_at !== null) throw new DomainError('account_archived', { accountId: core.account.id });
       return fn(ctx, core);
     });
   }

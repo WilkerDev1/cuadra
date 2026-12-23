@@ -7,6 +7,7 @@
 // - Los textos salen de `t(clave)`; si no hay traducción (t ausente o devuelve la clave) se usa el español
 //   por defecto de LABELS_ES, así la exportación nunca muestra claves crudas.
 import { toIsoDate } from '../dates';
+import { FISCAL_LABELS } from './fiscal-labels';
 import { Money } from '../money';
 import type {
   Account,
@@ -46,6 +47,7 @@ export interface Sheet {
 }
 
 export const LABELS_ES: Readonly<Record<string, string>> = {
+  ...FISCAL_LABELS,
   'export.sheet.movements': 'Movimientos',
   'export.sheet.voided': 'Anulados',
   'export.sheet.summary': 'Resumen',

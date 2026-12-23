@@ -49,6 +49,11 @@ export default {
   'home.compare.same': 'Igual que {period}',
   'home.compare.none': 'Nada en {period}',
   'home.compare.flip': 'En {period}: {amount}',
+  'home.compare.until.more': '{pct} más que al {date}',
+  'home.compare.until.less': '{pct} menos que al {date}',
+  'home.compare.until.same': 'Igual que al {date}',
+  'home.compare.until.none': 'Nada hasta el {date}',
+  'home.compare.until.flip': 'Al {date}: {amount}',
 
   'home.flow.title': 'Entradas y salidas',
   'home.flow.aria': 'Entradas y salidas de {period}, por {unit}. Entradas hacia arriba y salidas hacia abajo. Usa las flechas para recorrerlas e Intro para abrir sus movimientos.',
@@ -82,6 +87,7 @@ export default {
   'home.breakdown.less': 'Ver menos',
   'home.breakdown.row': '{label}: {amount}, {share} del total. {compare}',
   'home.breakdown.prev': '{period}',
+  'home.breakdown.prevUntil': 'Al {date}',
 
   'home.accounts.title': 'Cuentas',
   'home.accounts.trend': 'Tendencia de {name}',

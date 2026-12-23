@@ -25,7 +25,15 @@ describe('cada asunto, en una línea que se lee y se abre', () => {
       { text: '¿Duplicado? Luz', href: movementsHref('w', { ids: ['x', 'y'], period: { preset: 'all' } }), minor: 900, flow: 'expense' },
     ]);
     expect(lines([{ ...dup, facts: { ...dup.facts, description: '' } }])[0]!.text).toBe('¿Duplicado? Salida');
-    expect(lines([{ ...dup, count: 12 }])[0]!.text).toBe('¿Cargado dos veces? 12 movimientos');
+  });
+
+  it('una carga repetida abre su lote, que es lo que sobra, y no se mezcla con los duplicados sueltos', () => {
+    const twice = item('duplicate', { destination: 'movements', count: 12, amountMinor: 900, facts: { description: 'Luz', laterId: 'y', earlierId: 'x', kind: 'expense', batchId: 'b2' } });
+    const loose = ['1', '2', '3'].map((id) => item('duplicate', { destination: 'movements', facts: { description: 'Luz', laterId: `y${id}`, earlierId: `x${id}`, kind: 'expense' } }));
+    expect(lines([loose[0]!, twice, loose[1]!, loose[2]!])).toMatchObject([
+      { text: '3 posibles duplicados en 30 días' },
+      { text: '¿Cargado dos veces? 12 movimientos', href: '/e/w/lotes/b2', minor: null },
+    ]);
   });
 
   it('con más de dos del mismo tipo, una sola línea que los abre todos', () => {
@@ -45,7 +53,7 @@ describe('cada asunto, en una línea que se lee y se abre', () => {
   });
 
   it('respaldo y fijos con varias fechas', () => {
-    expect(lines([item('backup_overdue', { facts: { daysSince: 41, reminderDays: 30 } })])).toMatchObject([{ text: 'Último respaldo hace 41 días', href: '/respaldo' }]);
+    expect(lines([item('backup_overdue', { facts: { daysSince: 41, reminderDays: 30 } })])).toMatchObject([{ text: 'Último respaldo hace 5 semanas', href: '/respaldo' }]);
     expect(lines([item('backup_overdue', { facts: { reminderDays: 30 } })])[0]!.text).toBe('Aún no hay respaldo');
     const fixed = item('schedule_due', { destination: 'upcoming', count: 3, amountMinor: 30, facts: { description: 'Alquiler', kind: 'expense' } });
     expect(lines([fixed])).toMatchObject([{ text: 'Alquiler: 3 fechas por registrar', minor: 30, flow: 'expense', href: '/e/w/upcoming' }]);

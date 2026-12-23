@@ -1,4 +1,4 @@
-// Libro: movimientos del espacio, libro de una cuenta, detalle con historial y lotes (DESIGN §10.5, §10.10).
+// Libro: movimientos del espacio, detalle con historial y lotes (DESIGN §10.5, §10.10).
 import { Layers, Rows3 } from 'lucide-react';
 import type { FeatureModule } from '../../app/registry/types';
 
@@ -6,8 +6,6 @@ export const feature: FeatureModule = {
   id: 'ledger',
   routes: [
     { path: 'movimientos', scope: 'workspace', titleKey: 'ledger.title', lazy: () => import('./routes/Movements') },
-    { path: 'cuentas/:accountId', scope: 'workspace', titleKey: 'ledger.account.title', lazy: () => import('./routes/AccountLedger') },
-    { path: 'cuentas/:accountId/corte', scope: 'workspace', presentation: 'sheet', sheetHeight: 'half', titleKey: 'ledger.card.title', lazy: () => import('./routes/CardTerms') },
     {
       path: 'movimientos/:txId',
       scope: 'workspace',
