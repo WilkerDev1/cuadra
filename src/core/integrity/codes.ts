@@ -82,6 +82,11 @@ export async function codeStands(tx: SqlExecutor, r: VerificationCodeRecord): Pr
   return link?.hash === r.chain_hash;
 }
 
+/** ¿Mismos totales? Los anulados no cuentan: anotar algo y anularlo después no cambia lo que dice el papel. */
+export function sameTotals(a: Totals, b: Totals): boolean {
+  return (Object.keys(a) as Array<keyof Totals>).every((k) => k === 'voidedCount' || a[k] === b[k]);
+}
+
 export interface CodeRequest {
   workspaceId: Id;
   kind: 'report' | 'closing';

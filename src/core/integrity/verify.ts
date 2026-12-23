@@ -11,6 +11,7 @@ import {
   type AuditChangeRecord,
   type AuditLogRecord,
   type AuditSealRecord,
+  type CashCountRecord,
   type FieldValueRecord,
   type PeriodClosingRecord,
   type TransactionRecord,
@@ -203,6 +204,30 @@ async function checkClosings(tx: SqlExecutor, workspaceId: Id, problems: Problem
   }
 }
 
+/** Arqueos: igual que los cierres, contra la copia que lleva su acción. */
+async function checkCounts(tx: SqlExecutor, workspaceId: Id, problems: ProblemSink): Promise<void> {
+  const columns = COLUMNS.cash_counts;
+  const rows = await tx.all<CashCountRecord>(`SELECT ${selectColumns('cash_counts')} FROM cash_counts WHERE workspace_id = ? ORDER BY created_at, id`, [workspaceId]);
+  const recorded = await tx.all<{ id: string; copy: string | null }>(
+    `SELECT a.entity_id AS id, (SELECT c.new_value FROM audit_log_changes c WHERE c.action_id = a.id AND c.entity_id = a.entity_id AND c.path = '*') AS copy
+     FROM audit_log a WHERE a.workspace_id = ? AND a.action = 'count' AND a.entity_type = 'cash_count'`,
+    [workspaceId],
+  );
+  const copies = new Map(recorded.map((r) => [r.id, parse<Record<string, SqlValue>>(r.copy)]));
+  for (const row of rows) {
+    const copy = copies.get(row.id);
+    copies.delete(row.id);
+    if (!copy || columns.some((c) => c !== 'breakdown' && copy[c] !== row[c]) || !sameBreakdown(copy['breakdown'], row.breakdown)) {
+      problems.add({ code: 'count_changed', cashCountId: row.id });
+    }
+  }
+  for (const cashCountId of copies.keys()) problems.add({ code: 'count_changed', cashCountId });
+}
+
+/** El desglose es JSON dentro de JSON: se compara por contenido. */
+const sameBreakdown = (a: SqlValue | undefined, b: string | null): boolean =>
+  JSON.stringify(parse(a as string | null)) === JSON.stringify(parse(b));
+
 /** Códigos que ya no dicen lo que decían, que apuntan a otra cadena o que se borraron (el historial los nombra). */
 async function checkCodes(tx: SqlExecutor, workspaceId: Id, problems: ProblemSink): Promise<void> {
   const rows = await tx.all<VerificationCodeRecord>(
@@ -317,6 +342,7 @@ async function attempt(driver: SqlDriver, clock: Clock, workspaceId: Id | null, 
       compareMovements(walk.latest, current, problems);
       await checkSeq(tx, workspaceId, problems);
       await checkClosings(tx, workspaceId, problems);
+      await checkCounts(tx, workspaceId, problems);
       await checkCodes(tx, workspaceId, problems);
     }
     // La cadena cubre desde que se activó sobre datos previos; si nació con el espacio, desde el principio.

@@ -470,6 +470,7 @@ export type IntegrityProblem =
   | { code: 'movement_unsealed'; transactionId: Id; accountId: Id; seq: number }
   | { code: 'movement_missing'; transactionId: Id } // tiene sello y ya no está en el libro
   | { code: 'seq_gap'; accountId: Id; seq: number } // falta un número de la cuenta
+  | { code: 'count_changed'; cashCountId: Id } // un arqueo ya no dice lo que se anotó, o falta
   | { code: 'closing_drift'; closingId: Id; throughDate: IsoDate } // lo cerrado ya no suma lo que sumaba
   | { code: 'code_orphan'; verificationCode: string }; // un código emitido apunta a un punto de la cadena que ya no es ese
 
@@ -557,6 +558,8 @@ export interface VerificationResult {
   kind: 'report' | 'closing' | null;
   title: string | null;
   createdAt: Timestamp | null;
+  /** false: el historial de cuando se imprimió ya no está o se reescribió, aunque las cifras coincidan. */
+  historyIntact: boolean | null;
   /** Totales que se imprimieron y los que da hoy la misma receta. */
   printed: Totals | null;
   current: Totals | null;

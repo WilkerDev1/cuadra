@@ -68,6 +68,17 @@ export default {
 
   // ── Verificación ──
   'audit.integrity.start': '{movements, plural, =0 {Se activó la verificación} one {Se activó la verificación con # movimiento} other {Se activó la verificación con # movimientos}}',
+  'audit.code.issue': 'Se emitió el código {display} para «{title}»',
+
+  // ── Cierres, arqueo y señales ──
+  'audit.closing.close': 'Se cerró el periodo hasta el {through}',
+  'audit.closing.reopen': 'Se reabrió el periodo cerrado hasta el {through}: {reason}',
+  'audit.cash.match': 'Se contó «{name}» y cuadró',
+  'audit.cash.count': 'Se contó «{name}» y no cuadró',
+  'audit.cash.adjusted': 'Se contó «{name}» y se anotó el ajuste n.º {seq}',
+  'audit.signal.review': 'Se marcó una señal como revisada',
+  'audit.signal.review_note': 'Se marcó una señal como revisada: {note}',
+  'audit.signal.unreview': 'Una señal volvió a quedar sin revisar',
 
   // ── Ajustes ──
   'audit.settings': 'Se cambiaron los ajustes',
