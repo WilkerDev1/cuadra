@@ -1592,12 +1592,12 @@ export function createQueriesService(deps: CoreDeps): QueriesService {
         return { role, field: { id: field.id, label: field.label }, byOut: pick('o'), byIn: pick('i') };
       });
 
-      // 4 · Últimos movimientos activos.
+      // 4 · Últimos movimientos activos. Un saldo inicial es de dónde se parte, no algo que pasó.
       const recent =
         recentLimit === 0
           ? []
           : await selectRows(tx, {
-              where: "t.workspace_id = :ws AND t.status = 'active'",
+              where: "t.workspace_id = :ws AND t.status = 'active' AND t.kind <> 'opening'",
               params: { ws: workspaceId },
               order: orderFor({ by: 'date', dir: 'desc' }, false),
               limit: recentLimit,

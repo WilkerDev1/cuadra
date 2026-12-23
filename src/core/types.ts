@@ -5,6 +5,8 @@
 // core/dates (regla 1.3). Sus módulos de origen (recipes.ts, services/*.ts) las reexportan, así que
 // `import type { TxFilter } from './recipes'` y `from './types'` son equivalentes.
 
+import type { DomainFact } from './facts';
+
 export type Id = string; // uuidv7
 export type IsoDate = string; // 'YYYY-MM-DD'
 export type Timestamp = string; // ISO-8601 UTC
@@ -188,6 +190,8 @@ export interface Mutation<T> {
   value: T;
   warnings: Warning[];
   auditActionId: Id | null;
+  /** Los umbrales que se cruzaron al guardar (facts.ts): los mismos del evento, para que quien guardó diga eso y no otra cosa. */
+  facts?: readonly DomainFact[];
 }
 
 // ── Recetas (3.4): solo las formas de datos; la lógica vive en recipes.ts ─────────────
@@ -638,7 +642,10 @@ export interface CashCount {
   differenceMinor: Minor;
   breakdown: Array<{ valueMinor: Minor; quantity: number }> | null;
   note: string;
+  /** El ajuste o, en un cierre del día, la venta. */
   adjustmentTransactionId: Id | null;
+  /** `day_sales`: lo que sobraba se anotó como la venta del día. */
+  mode: 'check' | 'day_sales';
   createdAt: Timestamp;
 }
 
@@ -723,6 +730,8 @@ export interface VerificationResult {
   /** Lo mismo con el saldo final. Puede ser lo único que cambió: un movimiento anterior al periodo. */
   printedBalanceMinor: Minor | null;
   currentBalanceMinor: Minor | null;
+  /** Cuentas de los libros que hoy dan otras cifras. null: el papel no traía los libros. */
+  booksChanged: number | null;
 }
 
 // ── Uso profesional (esquema 4). docs/PLAN-0.2.md §9 ─────────────────────────────────

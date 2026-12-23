@@ -20,7 +20,7 @@ export interface VoucherEntry {
   date: IsoDate;
   /** Mes en que se reporta ('AAAA-MM'). */
   reportMonth: string;
-  /** 1 a 11: tipo de gasto del 606, de la categoría. null: esa salida no va al 606. */
+  /** 1 a 11: tipo de gasto del 606, de la categoría. null: no se sabe; sin ITBIS, esa salida no va al 606. */
   expenseType: number | null;
   /** Una línea por impuesto: sobre cuánto y cuánto. */
   vat: ReadonlyArray<{ baseMinor: Minor; amountMinor: Minor }>;
@@ -98,7 +98,7 @@ export function voucherIssues({ month, entries, filed = [], ranges = [] }: Vouch
   for (const entry of entries) {
     const text = entry.number?.trim() ?? '';
     if (text === '') {
-      if (inMonth(entry) && entry.side === 'received' && !entry.voided && !entry.declined && entry.expenseType !== null) add('missing', entry.id, { total: entry.totalMinor });
+      if (inMonth(entry) && entry.side === 'received' && !entry.voided && !entry.declined && (entry.expenseType !== null || entry.vat.some((l) => l.amountMinor > 0))) add('missing', entry.id, { total: entry.totalMinor });
       continue;
     }
     const parsed = parseVoucher(text);

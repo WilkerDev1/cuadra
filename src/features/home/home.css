@@ -266,7 +266,6 @@
 
 /* Flujo mensual */
 .home-flow { margin: 0; display: grid; gap: var(--s-3); min-inline-size: 0; }
-/* Título y totales siempre en dos renglones: la cabecera mide lo mismo con un título corto («2026») o largo. */
 .home-flow__head {
   display: grid;
   justify-items: start;

@@ -27,6 +27,8 @@ export interface Payday<T extends PaydayItem = PaydayItem> {
   next: T | null;
   /** Ingresos fijos que ya tocaban y siguen sin anotar. No están contados. */
   waiting: T[];
+  /** Hasta cuándo se cuenta lo que sale: el día de cobro o, sin él, el que se pidió. null: ninguno de los dos. */
+  until: IsoDate | null;
   /** Días que hay que cubrir: hoy cuenta, el de cobro no. */
   days: number | null;
   /** Lo que hay hoy para gastar. */
@@ -44,7 +46,8 @@ export interface Payday<T extends PaydayItem = PaydayItem> {
 
 export const isSpendable = (a: PaydayAccount): boolean => a.type !== 'card' && a.type !== 'savings' && a.apart !== true;
 
-export function untilPayday<T extends PaydayItem>(input: { today: IsoDate; accounts: readonly PaydayAccount[]; agenda: readonly T[] }): Payday<T> {
+/** `otherwise`: hasta cuándo mirar lo que sale si no hay ningún ingreso fijo por delante. */
+export function untilPayday<T extends PaydayItem>(input: { today: IsoDate; accounts: readonly PaydayAccount[]; agenda: readonly T[]; otherwise?: IsoDate }): Payday<T> {
   const { today } = input;
   const pool = new Set(input.accounts.filter(isSpendable).map((a) => a.id));
   const availableMinor = Money.sum(input.accounts.filter(isSpendable).map((a) => a.availableMinor ?? 0));
@@ -55,13 +58,15 @@ export function untilPayday<T extends PaydayItem>(input: { today: IsoDate; accou
   // Sin cuenta decidida (una deuda, el pago de la tarjeta), saldrá de una de estas.
   const fromPool = (i: T) => i.kind !== 'income' && (i.accountId === null || pool.has(i.accountId));
   const staysInPool = (i: T) => i.kind === 'transfer' && i.toAccountId !== null && pool.has(i.toAccountId);
-  const outs = next === null ? [] : live.filter((i) => i.date < next.date && fromPool(i) && !staysInPool(i));
+  const until = next?.date ?? input.otherwise ?? null;
+  const outs = until === null ? [] : live.filter((i) => i.date < until && fromPool(i) && !staysInPool(i));
   const outMinor = Money.sum(outs.map((i) => i.amountMinor));
   const days = next === null ? null : diffDays(today, next.date);
   const leftMinor = next === null ? null : availableMinor - outMinor;
   return {
     next,
     waiting,
+    until,
     days,
     availableMinor,
     outs,
@@ -71,3 +76,6 @@ export function untilPayday<T extends PaydayItem>(input: { today: IsoDate; accou
     approximate: outs.some((i) => i.amountIsEstimate),
   };
 }
+
+/** Lo que queda de `baseMinor` tras apartar y pasar a ahorros. Negativo: se está repartiendo más de lo que hay. */
+export const afterSharing = (baseMinor: Minor, amounts: readonly Minor[]): Minor => baseMinor - Money.sum(amounts);

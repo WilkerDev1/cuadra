@@ -3,13 +3,14 @@ import { useEffect, useId, useRef, useState, type ChangeEvent, type FormEvent } 
 import { Link } from 'react-router';
 import { useAuth } from '../../../app/data/hooks';
 import { useCuadra } from '../../../app/data/CuadraProvider';
+import { BACKUP_ACCEPT, MAX_BACKUP_BYTES } from '../../../app/data/backupFile';
 import { errorMessage } from '../../../app/data/errorMessage';
 import { useUiStore } from '../../../app/state/uiStore';
 import { isCryptoAvailable, type BackupInspection, type BackupKey } from '../../../core';
 import { useT } from '../../../i18n';
 import { formatDate, getLocale } from '../../../i18n/format';
 import { Banner, Button, Card, Dialog, DoneMark, Field, InfoTip, Input } from '../../../ui';
-import { lastVerifiedAfterRestore, localIsoDate, MAX_BACKUP_BYTES } from '../logic';
+import { lastVerifiedAfterRestore, localIsoDate } from '../logic';
 
 type View =
   /** `discarded`: había un respaldo abierto y se cerró solo (bloqueo de la sesión). Se dice: volver en silencio al inicio parece un fallo. */
@@ -223,7 +224,7 @@ export function RestoreCard() {
         ref={picker}
         type="file"
         className="visually-hidden"
-        accept=".zip,.cuadra,.json,application/zip,application/json,application/octet-stream,text/plain"
+        accept={BACKUP_ACCEPT}
         tabIndex={-1}
         aria-hidden="true"
         data-testid="restore-file"
