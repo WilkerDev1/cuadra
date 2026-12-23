@@ -468,6 +468,7 @@ export type IntegrityProblem =
   | { code: 'action_unchained'; actionId: Id }
   | { code: 'movement_changed'; transactionId: Id; accountId: Id; seq: number } // no coincide con su último sello
   | { code: 'movement_unsealed'; transactionId: Id; accountId: Id; seq: number }
+  | { code: 'movement_missing'; transactionId: Id } // tiene sello y ya no está en el libro
   | { code: 'seq_gap'; accountId: Id; seq: number } // falta un número de la cuenta
   | { code: 'closing_drift'; closingId: Id; throughDate: IsoDate } // lo cerrado ya no suma lo que sumaba
   | { code: 'code_orphan'; verificationCode: string }; // un código emitido apunta a un punto de la cadena que ya no es ese
@@ -496,11 +497,16 @@ export interface AccountSnapshot {
 export interface PeriodClosing {
   id: Id;
   workspaceId: Id;
+  /** Primer día que cierra: el siguiente al cierre anterior. null: desde el principio del libro. */
+  fromDate: IsoDate | null;
   throughDate: IsoDate;
   note: string;
+  /** Saldos al final de throughDate. */
   accounts: AccountSnapshot[];
+  /** Totales de fromDate a throughDate. */
   totals: Totals;
-  code: string; // código de verificación del cierre
+  /** Código de verificación, sin guiones (formatCode). null: el cierre vino con un espacio importado. */
+  code: string | null;
   closedAt: Timestamp;
   reopenedAt: Timestamp | null;
   reopenReason: string | null;
@@ -534,6 +540,7 @@ export interface Signal {
   rule: SignalRule;
   /** high: conviene mirarlo hoy. */
   weight: 'high' | 'normal';
+  /** Fecha del movimiento o del arqueo. El día en que pasó lo que se señala va en facts.on. */
   date: IsoDate;
   transactionId: Id | null;
   cashCountId: Id | null;
@@ -544,12 +551,16 @@ export interface Signal {
 }
 
 export interface VerificationResult {
-  /** unknown: ese código no salió de este libro. */
+  /** unknown: ese código no salió de este libro. changed: el libro ya no da lo que se imprimió. */
   status: 'match' | 'changed' | 'unknown';
+  workspaceId: Id | null;
   kind: 'report' | 'closing' | null;
   title: string | null;
   createdAt: Timestamp | null;
   /** Totales que se imprimieron y los que da hoy la misma receta. */
   printed: Totals | null;
   current: Totals | null;
+  /** Lo mismo con el saldo final. Puede ser lo único que cambió: un movimiento anterior al periodo. */
+  printedBalanceMinor: Minor | null;
+  currentBalanceMinor: Minor | null;
 }

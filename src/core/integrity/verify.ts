@@ -1,0 +1,399 @@
+// Verificación del libro: vuelve a calcular la cadena y los sellos y los compara con lo guardado. Va por lotes y
+// fuera de una transacción larga, para que la app siga respondiendo; al final, una transacción corta se pone al
+// día con lo que se haya anotado mientras tanto y hace las comprobaciones de conjunto.
+import type { Clock, SqlDriver, SqlExecutor, SqlValue } from '../ports';
+import { DomainError } from '../errors';
+import { sha256Hex } from '../sha256';
+import {
+  COLUMNS,
+  selectColumns,
+  type AuditChainRecord,
+  type AuditChangeRecord,
+  type AuditLogRecord,
+  type AuditSealRecord,
+  type FieldValueRecord,
+  type PeriodClosingRecord,
+  type TransactionRecord,
+  type VerificationCodeRecord,
+} from '../sql/rows';
+import type { Id, IntegrityProblem, IntegrityReport, IsoDate } from '../types';
+import { base32Of, canonicalJson, codeStands, ISSUE_MESSAGE } from './codes';
+import { periodFigures, sameFigures, type ClosingSnapshot } from './period';
+import { chainHash, groupBy, scopeOf, sealOf, sealRows, type SealPair } from './seal';
+
+/** Problemas que se devuelven con detalle; el resto solo se cuenta. */
+export const MAX_PROBLEMS = 100;
+/** Filas por consulta: unos milisegundos de cálculo entre una respuesta del worker y la siguiente. */
+const BATCH = 1_000;
+
+export interface VerifyOptions {
+  onProgress?: (p: { done: number; total: number }) => void;
+  /** Cancela entre lotes: lanza signal.reason. */
+  signal?: AbortSignal;
+}
+
+/**
+ * Cuenta todos los problemas y guarda una muestra. Se reparte entre los tipos: mil movimientos cambiados no
+ * pueden esconder que además falta una acción.
+ */
+export class ProblemSink {
+  count = 0;
+  private readonly byCode = new Map<string, IntegrityProblem[]>();
+
+  add(p: IntegrityProblem, times = 1): void {
+    this.count += times;
+    const list = this.byCode.get(p.code);
+    if (list === undefined) this.byCode.set(p.code, [p]);
+    else if (list.length < MAX_PROBLEMS) list.push(p);
+  }
+
+  /** Números que faltan de `from` a `to`, incluidos. Un hueco enorme no se recorre: solo se cuenta. */
+  addRange(from: number, to: number, problem: (n: number) => IntegrityProblem): void {
+    for (let n = from; n <= to && n < from + MAX_PROBLEMS; n++) this.add(problem(n));
+    this.count += Math.max(0, to - from + 1 - MAX_PROBLEMS);
+  }
+
+  sample(): IntegrityProblem[] {
+    const lists = [...this.byCode.values()];
+    const take = lists.map(() => 0);
+    for (let left = MAX_PROBLEMS, moved = true; left > 0 && moved; ) {
+      moved = false;
+      lists.forEach((list, i) => {
+        if (left > 0 && take[i]! < list.length) {
+          take[i]! += 1;
+          left -= 1;
+          moved = true;
+        }
+      });
+    }
+    return lists.flatMap((list, i) => list.slice(0, take[i]));
+  }
+}
+
+/** Recorre los eslabones en orden y recuerda el último sello de cada movimiento. No toca la base. */
+export class ChainWalk {
+  pos = 0;
+  hash = '';
+  actions = 0;
+  readonly latest = new Map<Id, string>();
+
+  constructor(
+    private readonly scope: string,
+    private readonly problems: ProblemSink,
+  ) {}
+
+  step(link: AuditChainRecord, action: AuditLogRecord | undefined, changes: readonly AuditChangeRecord[], seals: readonly SealPair[]): void {
+    const gap = link.pos !== this.pos + 1;
+    if (gap) this.problems.addRange(this.pos + 1, link.pos - 1, (pos) => ({ code: 'chain_gap', pos }));
+    // Cada eslabón se juzga con el hash anterior que él mismo guarda: un cambio señala su sitio y no todo lo que
+    // viene detrás. El salto entre dos se comprueba aparte. El espacio de la acción no se resume (ya va en el
+    // ámbito), así que hay que mirarlo: cambiarlo la escondería del historial.
+    const sound =
+      action !== undefined &&
+      scopeOf(action.workspace_id) === this.scope &&
+      (gap || link.prev_hash === this.hash) &&
+      chainHash({ scope: this.scope, pos: link.pos, prevHash: link.prev_hash }, action, changes, seals) === link.hash;
+    if (!sound) this.problems.add({ code: 'chain_broken', pos: link.pos, actionId: link.action_id });
+    for (const [id, hash] of seals) this.latest.set(id, hash);
+    this.pos = link.pos;
+    this.hash = link.hash;
+    this.actions += 1;
+  }
+}
+
+type MovementState = { seal: string; accountId: Id; seq: number };
+
+const pairsOf = (seals: readonly AuditSealRecord[] | undefined): SealPair[] => (seals ?? []).map((s) => [s.transaction_id, s.hash]);
+
+/** Un lote de eslabones detrás de donde va `walk`. Devuelve los movimientos que sellan, o null si no quedan. */
+async function walkBatch(ex: Pick<SqlExecutor, 'all'>, scope: string, walk: ChainWalk): Promise<Id[] | null> {
+  const links = await ex.all<AuditChainRecord>(
+    `SELECT ${selectColumns('audit_chain')} FROM audit_chain WHERE scope = ? AND pos > ? ORDER BY pos LIMIT ${BATCH}`,
+    [scope, walk.pos],
+  );
+  if (links.length === 0) return null;
+  const ids = [JSON.stringify(links.map((l) => l.action_id))];
+  const actions = await ex.all<AuditLogRecord>(
+    `SELECT ${selectColumns('audit_log')} FROM audit_log WHERE id IN (SELECT value FROM json_each(?))`, ids);
+  const changes = await ex.all<AuditChangeRecord>(
+    `SELECT ${selectColumns('audit_log_changes')} FROM audit_log_changes WHERE action_id IN (SELECT value FROM json_each(?)) ORDER BY action_id, ord`, ids);
+  const seals = await ex.all<AuditSealRecord>(
+    `SELECT ${selectColumns('audit_seals')} FROM audit_seals WHERE action_id IN (SELECT value FROM json_each(?))`, ids);
+  const actionById = new Map(actions.map((a) => [a.id, a]));
+  const changesOf = groupBy(changes, (c) => c.action_id);
+  const sealsOf = groupBy(seals, (s) => s.action_id);
+  for (const link of links) {
+    walk.step(link, actionById.get(link.action_id), changesOf.get(link.action_id) ?? [], pairsOf(sealsOf.get(link.action_id)));
+  }
+  return seals.map((s) => s.transaction_id);
+}
+
+function compareMovements(latest: ReadonlyMap<Id, string>, current: ReadonlyMap<Id, MovementState>, problems: ProblemSink): void {
+  for (const [transactionId, { seal, accountId, seq }] of current) {
+    const sealed = latest.get(transactionId);
+    if (sealed === undefined) problems.add({ code: 'movement_unsealed', transactionId, accountId, seq });
+    else if (sealed !== seal) problems.add({ code: 'movement_changed', transactionId, accountId, seq });
+  }
+  for (const transactionId of latest.keys()) {
+    if (!current.has(transactionId)) problems.add({ code: 'movement_missing', transactionId });
+  }
+}
+
+const parse = <T>(json: string | null | undefined): T | null => (json === null || json === undefined ? null : (JSON.parse(json) as T));
+
+async function checkUnchained(tx: SqlExecutor, scope: string, problems: ProblemSink): Promise<void> {
+  const rows = await tx.all<{ id: string }>(
+    `SELECT a.id FROM audit_log a WHERE a.workspace_id IS ?
+       AND NOT EXISTS (SELECT 1 FROM audit_chain c WHERE c.action_id = a.id AND c.scope = ?) ORDER BY a.id`,
+    [scope === '' ? null : scope, scope],
+  );
+  for (const { id } of rows) problems.add({ code: 'action_unchained', actionId: id });
+}
+
+/** Números de cuenta que faltan, también al final: next_seq recuerda cuántos hubo. */
+async function checkSeq(tx: SqlExecutor, workspaceId: Id, problems: ProblemSink): Promise<void> {
+  const gaps = await tx.all<{ account_id: string; a: number; b: number }>(
+    `SELECT account_id, prev + 1 AS a, seq - 1 AS b FROM (
+       SELECT t.account_id, t.seq, LAG(t.seq, 1, 0) OVER (PARTITION BY t.account_id ORDER BY t.seq) AS prev
+       FROM accounts x JOIN transactions t ON t.account_id = x.id WHERE x.workspace_id = :ws)
+     WHERE seq <> prev + 1
+     UNION ALL
+     SELECT id, last + 1, next_seq - 1 FROM (
+       SELECT x.id, x.next_seq, COALESCE((SELECT MAX(t.seq) FROM transactions t WHERE t.account_id = x.id), 0) AS last
+       FROM accounts x WHERE x.workspace_id = :ws)
+     WHERE next_seq > last + 1
+     ORDER BY 1, 2`,
+    { ws: workspaceId },
+  );
+  for (const g of gaps) problems.addRange(Number(g.a), Number(g.b), (seq) => ({ code: 'seq_gap', accountId: g.account_id, seq }));
+}
+
+/**
+ * Cierres. La fila de period_closings no va en la cadena, pero la acción que la creó sí y lleva una copia: se
+ * comparan. Así se nota un cierre retocado, reabierto sin dejar constancia o borrado. Después, si sigue activo,
+ * que las cifras de hoy sean las que se cerraron.
+ */
+async function checkClosings(tx: SqlExecutor, workspaceId: Id, problems: ProblemSink): Promise<void> {
+  const rows = await tx.all<PeriodClosingRecord>(
+    `SELECT ${selectColumns('period_closings')} FROM period_closings WHERE workspace_id = ? ORDER BY through_date, id`, [workspaceId]);
+  const history = await tx.all<{ action: string; id: string; params: string | null; snapshot: string | null }>(
+    `SELECT a.action, a.entity_id AS id, a.params,
+       (SELECT c.new_value FROM audit_log_changes c WHERE c.action_id = a.id AND c.path = '*') AS snapshot
+     FROM audit_log a WHERE a.workspace_id = ? AND a.entity_type = 'closing' AND a.action IN ('close', 'reopen')`,
+    [workspaceId],
+  );
+  const closes = new Map(history.filter((h) => h.action === 'close').map((h) => [h.id, h]));
+  const reopened = new Set(history.filter((h) => h.action === 'reopen').map((h) => h.id));
+  for (const row of rows) {
+    const snapshot = JSON.parse(row.snapshot) as ClosingSnapshot;
+    const recorded = closes.get(row.id);
+    const params = parse<{ throughDate?: IsoDate }>(recorded?.params);
+    closes.delete(row.id);
+    const faithful =
+      recorded !== undefined &&
+      params?.throughDate === row.through_date &&
+      canonicalJson(parse(recorded.snapshot)) === canonicalJson(snapshot) &&
+      reopened.has(row.id) === (row.reopened_at !== null);
+    const stands =
+      faithful && (row.reopened_at !== null || sameFigures(snapshot, await periodFigures(tx, workspaceId, snapshot.fromDate, row.through_date)));
+    if (!stands) problems.add({ code: 'closing_drift', closingId: row.id, throughDate: row.through_date });
+  }
+  for (const [closingId, h] of closes) {
+    problems.add({ code: 'closing_drift', closingId, throughDate: parse<{ throughDate?: IsoDate }>(h.params)?.throughDate ?? '' });
+  }
+}
+
+/** Códigos que ya no dicen lo que decían, que apuntan a otra cadena o que se borraron (el historial los nombra). */
+async function checkCodes(tx: SqlExecutor, workspaceId: Id, problems: ProblemSink): Promise<void> {
+  const rows = await tx.all<VerificationCodeRecord>(
+    `SELECT ${selectColumns('verification_codes')} FROM verification_codes WHERE workspace_id = ? ORDER BY created_at, id`, [workspaceId]);
+  const known = new Set(rows.map((r) => r.code));
+  for (const r of rows) if (!(await codeStands(tx, r))) problems.add({ code: 'code_orphan', verificationCode: r.code });
+  // Los códigos no viajan al importar un espacio: solo cuentan los emitidos desde entonces.
+  const issued = await tx.all<{ code: string | null }>(
+    `SELECT a.params ->> '$.code' AS code FROM audit_chain c JOIN audit_log a ON a.id = c.action_id
+     WHERE c.scope = :ws AND (a.message = '${ISSUE_MESSAGE}' OR (a.action = 'close' AND a.entity_type = 'closing'))
+       AND c.pos > COALESCE((SELECT MAX(i.pos) FROM audit_chain i JOIN audit_log b ON b.id = i.action_id
+                             WHERE i.scope = :ws AND b.action = 'workspace_import'), 0)`,
+    { ws: workspaceId },
+  );
+  for (const { code } of issued) if (code !== null && !known.has(code)) problems.add({ code: 'code_orphan', verificationCode: code });
+}
+
+/** Tablas que entran en la huella además de los movimientos, sin lo que solo es aspecto u orden en pantalla. */
+const FINGERPRINT_TABLES = [
+  'accounts', 'fields', 'field_options', 'debts', 'debt_entries', 'schedules', 'schedule_field_values',
+  'schedule_occurrences', 'period_closings', 'cash_counts',
+] as const;
+const COSMETIC = new Set(['color', 'icon', 'sort_order', 'show_in_list', 'updated_at']);
+const PARENT: Partial<Record<(typeof FINGERPRINT_TABLES)[number], string>> = {
+  field_options: 'field_id IN (SELECT id FROM fields WHERE workspace_id = ?)',
+  debt_entries: 'debt_id IN (SELECT id FROM debts WHERE workspace_id = ?)',
+  schedule_field_values: 'schedule_id IN (SELECT id FROM schedules WHERE workspace_id = ?)',
+  schedule_occurrences: 'schedule_id IN (SELECT id FROM schedules WHERE workspace_id = ?)',
+};
+
+/**
+ * Huella corta del libro, para comparar dos dispositivos o un respaldo restaurado leyéndola en voz alta. Cubre lo
+ * que hay ahora: moneda, cuentas, campos y opciones, todos los movimientos (también anulados) con sus números y
+ * valores, deudas, fijos, cierres y arqueos. No cubre lo que es de cada equipo (colores, orden, vistas, ajustes,
+ * contraseña) ni el historial: imprimir un informe deja una acción, y eso no hace distintos dos libros iguales. Un
+ * espacio importado estrena ids, así que su huella no es la del original. Son 40 bits: basta para notar una
+ * diferencia, no para resistir a quien busque a propósito dos libros con la misma.
+ */
+async function fingerprintOf(tx: SqlExecutor, workspaceId: Id, current: ReadonlyMap<Id, MovementState>): Promise<string> {
+  const parts: unknown[] = [1, await tx.get('SELECT id, name, currency_code, minor_digits FROM workspaces WHERE id = ?', [workspaceId])];
+  for (const table of FINGERPRINT_TABLES) {
+    const columns = COLUMNS[table].filter((c) => !COSMETIC.has(c));
+    const rows = await tx.all(
+      `SELECT ${columns.join(', ')} FROM ${table} WHERE ${PARENT[table] ?? 'workspace_id = ?'} ORDER BY 1, 2`, [workspaceId]);
+    parts.push([table, rows.map((r) => columns.map((c) => r[c] ?? null))]);
+  }
+  const seals = [...current.keys()].sort().map((id) => current.get(id)!.seal).join('');
+  parts.push(sha256Hex(seals));
+  const short = base32Of(sha256Hex(JSON.stringify(parts)), 8);
+  return `${short.slice(0, 4)}-${short.slice(4)}`;
+}
+
+/** El libro se reemplazó mientras se verificaba (restaurar un respaldo): hay que empezar de nuevo. */
+class LedgerReplaced extends Error {}
+
+async function attempt(driver: SqlDriver, clock: Clock, workspaceId: Id | null, opts: VerifyOptions): Promise<IntegrityReport> {
+  const scope = scopeOf(workspaceId);
+  const problems = new ProblemSink();
+  const walk = new ChainWalk(scope, problems);
+  const current = new Map<Id, MovementState>();
+  const size = await driver.get<{ ws: number; actions: number; movements: number }>(
+    `SELECT (SELECT COUNT(*) FROM workspaces WHERE id = :s) AS ws,
+            (SELECT COUNT(*) FROM audit_chain WHERE scope = :s) AS actions,
+            (SELECT COUNT(*) FROM transactions WHERE workspace_id = :s) AS movements`,
+    { s: scope },
+  );
+  if (workspaceId !== null && Number(size?.ws ?? 0) === 0) throw new DomainError('not_found', { entity: 'workspace', id: workspaceId });
+  const total = Math.max(1, Number(size?.actions ?? 0) + Number(size?.movements ?? 0));
+  const advance = () => {
+    opts.signal?.throwIfAborted();
+    opts.onProgress?.({ done: Math.min(total, walk.actions + current.size), total });
+  };
+
+  advance();
+  while ((await walkBatch(driver, scope, walk)) !== null) advance();
+
+  const readMovements = async (ex: SqlExecutor, rows: readonly TransactionRecord[]) => {
+    for (const { row, seal } of await sealRows(ex, rows)) current.set(row.id, { seal, accountId: row.account_id, seq: Number(row.seq) });
+  };
+  if (workspaceId !== null) {
+    for (let after = ''; ; ) {
+      // Sin transacción entre las dos lecturas: si algo cambia en medio, el final lo vuelve a leer.
+      const rows = await driver.all<TransactionRecord>(
+        `SELECT ${selectColumns('transactions')} FROM transactions WHERE workspace_id = ? AND id > ? ORDER BY id LIMIT ${BATCH}`,
+        [workspaceId, after],
+      );
+      await readMovements(driver, rows);
+      advance();
+      const last = rows[rows.length - 1];
+      if (last === undefined || rows.length < BATCH) break;
+      after = last.id;
+    }
+  }
+
+  const report = await driver.transaction(async (tx) => {
+    if (walk.pos > 0) {
+      const link = await tx.get<{ hash: string }>('SELECT hash FROM audit_chain WHERE scope = ? AND pos = ?', [scope, walk.pos]);
+      if (link?.hash !== walk.hash) throw new LedgerReplaced();
+    }
+    const changed = new Set<Id>();
+    for (let ids = await walkBatch(tx, scope, walk); ids !== null; ids = await walkBatch(tx, scope, walk)) {
+      for (const id of ids) changed.add(id);
+    }
+    if (changed.size > 0) {
+      await readMovements(tx, await tx.all<TransactionRecord>(
+        `SELECT ${selectColumns('transactions')} FROM transactions WHERE workspace_id = ? AND id IN (SELECT value FROM json_each(?))`,
+        [scope, JSON.stringify([...changed])],
+      ));
+    }
+    await checkUnchained(tx, scope, problems);
+    if (workspaceId !== null) {
+      compareMovements(walk.latest, current, problems);
+      await checkSeq(tx, workspaceId, problems);
+      await checkClosings(tx, workspaceId, problems);
+      await checkCodes(tx, workspaceId, problems);
+    }
+    // La cadena cubre desde que se activó sobre datos previos; si nació con el espacio, desde el principio.
+    const since = await tx.get<{ at: string }>(
+      `SELECT a.at FROM audit_chain c JOIN audit_log a ON a.id = c.action_id
+       WHERE c.scope = ? ORDER BY a.action IN ('seal', 'workspace_import') DESC, CASE WHEN a.action IN ('seal', 'workspace_import') THEN -c.pos ELSE c.pos END LIMIT 1`,
+      [scope],
+    );
+    return {
+      ok: problems.count === 0,
+      checkedAt: clock.now().toISOString(),
+      actions: walk.actions,
+      movements: current.size,
+      since: since?.at ?? null,
+      head: walk.pos === 0 ? null : { pos: walk.pos, hash: walk.hash },
+      fingerprint: workspaceId === null ? '' : await fingerprintOf(tx, workspaceId, current),
+      problems: problems.sample(),
+      problemCount: problems.count,
+    };
+  });
+  opts.onProgress?.({ done: total, total });
+  return report;
+}
+
+/** Verifica un espacio, o el historial de instalación con null. No escribe nada. */
+export async function verifyLedger(driver: SqlDriver, clock: Clock, workspaceId: Id | null, opts: VerifyOptions = {}): Promise<IntegrityReport> {
+  for (let tries = 0; ; tries++) {
+    try {
+      return await attempt(driver, clock, workspaceId, opts);
+    } catch (e) {
+      if (!(e instanceof LedgerReplaced) || tries >= 2) throw e;
+    }
+  }
+}
+
+// ── Cadena de un respaldo, antes de importarlo ───────────────────────────────────────
+
+type FileTable = { columns: readonly string[]; rows: readonly SqlValue[][] };
+export type ChainTables = Record<
+  'transactions' | 'transaction_field_values' | 'audit_log' | 'audit_log_changes' | 'audit_chain' | 'audit_seals',
+  FileTable
+>;
+
+/**
+ * Comprueba la cadena y los sellos de un espacio dentro de un respaldo, en memoria y sin escribir. null: el
+ * respaldo no trae cadena (es anterior a ella). `pause` cede el hilo entre lotes.
+ */
+export async function verifyTables(
+  tables: ChainTables,
+  workspaceId: Id,
+  pause: () => Promise<void> = async () => undefined,
+): Promise<{ pos: number; hash: string; ok: boolean } | null> {
+  const records = <T>(t: FileTable, keep?: { column: string; value: SqlValue }): T[] => {
+    const at = keep === undefined ? -1 : t.columns.indexOf(keep.column);
+    const rows = keep === undefined ? t.rows : t.rows.filter((r) => r[at] === keep.value);
+    return rows.map((r) => Object.fromEntries(t.columns.map((c, i) => [c, r[i] ?? null])) as T);
+  };
+  const chain = records<AuditChainRecord>(tables.audit_chain, { column: 'scope', value: workspaceId }).sort((a, b) => a.pos - b.pos);
+  if (chain.length === 0) return null;
+  const log = records<AuditLogRecord>(tables.audit_log, { column: 'workspace_id', value: workspaceId });
+  const actions = new Map(log.map((a) => [a.id, a]));
+  const changes = groupBy(records<AuditChangeRecord>(tables.audit_log_changes).sort((a, b) => a.ord - b.ord), (c) => c.action_id);
+  const seals = groupBy(records<AuditSealRecord>(tables.audit_seals), (s) => s.action_id);
+  const values = groupBy(records<FieldValueRecord>(tables.transaction_field_values), (v) => v.transaction_id);
+  const problems = new ProblemSink();
+  const walk = new ChainWalk(workspaceId, problems);
+  for (const [i, link] of chain.entries()) {
+    if (i % BATCH === BATCH - 1) await pause();
+    walk.step(link, actions.get(link.action_id), changes.get(link.action_id) ?? [], pairsOf(seals.get(link.action_id)));
+    actions.delete(link.action_id);
+  }
+  for (const actionId of actions.keys()) problems.add({ code: 'action_unchained', actionId });
+  const current = new Map<Id, MovementState>();
+  for (const [i, t] of records<TransactionRecord>(tables.transactions, { column: 'workspace_id', value: workspaceId }).entries()) {
+    if (i % BATCH === BATCH - 1) await pause();
+    current.set(t.id, { seal: sealOf(t, values.get(t.id) ?? []), accountId: t.account_id, seq: t.seq });
+  }
+  compareMovements(walk.latest, current, problems);
+  return { pos: walk.pos, hash: walk.hash, ok: problems.count === 0 };
+}

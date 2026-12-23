@@ -7,7 +7,7 @@
 // (integrity/seal.ts). Tocar movimientos sin dejar acción es un fallo de programación: se deshace todo.
 import type { ChangeEvent, EventBus, TableName } from './events';
 import { DomainError } from './errors';
-import { sealAction } from './integrity/seal';
+import { clearForeignMarks, hasUnsealed, sealAction } from './integrity/seal';
 import type { Clock, IdGen, SqlDriver, SqlExecutor } from './ports';
 import type { AuditWriter } from './services/audit';
 import type { Id, Mutation, Warning } from './types';
@@ -78,6 +78,7 @@ export async function mutate<T>(
         }
       },
     };
+    await clearForeignMarks(tx);
     let result: T;
     try {
       result = await fn(ctx);
@@ -89,6 +90,8 @@ export async function mutate<T>(
     else if (touched.has('transactions') || touched.has('transaction_field_values')) {
       throw new DomainError('write_without_history', { reason });
     }
+    // Lo que marcaron los triggers manda sobre lo que dijo el servicio con touch().
+    if (await hasUnsealed(tx)) throw new DomainError('write_without_history', { reason });
     return result;
   });
 

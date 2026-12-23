@@ -107,7 +107,7 @@ describe('esquema sobre SQLite real', () => {
 
   it('todas las tablas son STRICT y el esquema pasa integrity_check', async () => {
     const tables = await db.all<{ name: string; strict: number }>(
-      "SELECT name, strict FROM pragma_table_list WHERE schema = 'main' AND name NOT LIKE 'sqlite_%'",
+      "SELECT name, strict FROM pragma_table_list WHERE schema = 'main' AND type = 'table' AND name NOT LIKE 'sqlite_%'",
     );
     expect(tables.map((t) => t.name).sort()).toEqual([
       'accounts',

@@ -48,7 +48,7 @@ async function check(scope: Id): Promise<string[]> {
     const actions = await tx.get<{ n: number }>('SELECT COUNT(*) AS n FROM audit_log WHERE workspace_id IS ?', [scope === '' ? null : scope]);
     if (actions!.n !== chain.length) problems.push(`unchained:${actions!.n - chain.length}`);
     if (scope !== '') {
-      for (const [id, hash] of await currentSeals(tx, scope, 'all')) {
+      for (const [id, hash] of await currentSeals(tx, scope)) {
         if (latest.get(id) !== hash) problems.push(`movement:${id}`);
       }
     }
