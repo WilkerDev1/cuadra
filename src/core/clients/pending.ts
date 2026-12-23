@@ -3,10 +3,8 @@
 import { obligationsFor, type Obligation } from '../fiscal/do/obligations';
 import { shiftMonth } from '../fiscal/do/holidays';
 import type { FiscalProfile } from '../fiscal/do/types';
-import type { TaxIdValue } from '../fiscal/tax-id';
 import type { SqlExecutor } from '../ports';
 import { minorOf } from '../services/queries';
-import { selectColumns, type FiscalProfileRecord } from '../sql/rows';
 import type { AccountType, Id, IsoDate, Minor } from '../types';
 
 export interface PendingPeriod {
@@ -42,10 +40,12 @@ const SPACES = `s AS MATERIALIZED (
 /**
  * Salida que debe llevar comprobante: tiene ITBIS o su categoría va en el 606, y nadie le ha puesto uno. «No tiene»
  * también es una respuesta: es un comprobante sin número. Vale el número escrito en el campo de referencia (NCF).
+ * Pagar lo que se compró a crédito no lo pide: el comprobante es de la compra, que es el cargo de la deuda.
  */
 const NEEDS_RECEIPT = `t.kind = 'expense' AND t.status = 'active'
   AND (EXISTS (SELECT 1 FROM transaction_taxes x JOIN taxes k ON k.id = x.tax_id WHERE x.transaction_id = t.id AND k.kind = 'vat')
     OR EXISTS (SELECT 1 FROM transaction_field_values v JOIN option_fiscal o ON o.option_id = v.value_option_id WHERE v.transaction_id = t.id AND v.field_id = s.category AND o.purchase_type IS NOT NULL))
+  AND NOT EXISTS (SELECT 1 FROM debt_entries e WHERE e.transaction_id = t.id AND e.kind = 'payment' AND e.voided_at IS NULL)
   AND NOT EXISTS (SELECT 1 FROM voucher_links l JOIN vouchers c ON c.id = l.voucher_id WHERE l.transaction_id = t.id AND c.voided_at IS NULL)
   AND NOT EXISTS (SELECT 1 FROM transaction_field_values v JOIN fields f ON f.id = v.field_id WHERE v.transaction_id = t.id AND f.role = 'reference' AND trim(v.value_text) <> '')`;
 
@@ -105,26 +105,7 @@ export async function receiptsMissing(tx: SqlExecutor, period: PendingPeriod): P
 
 // ── Lo que se declara ────────────────────────────────────────────────────────────────
 
-/** El perfil que valía ese día en cada espacio. */
-export async function readProfiles(tx: SqlExecutor, workspaceIds: readonly Id[], date: IsoDate): Promise<Map<Id, FiscalProfile>> {
-  const rows = await tx.all<FiscalProfileRecord>(
-    `SELECT ${selectColumns('fiscal_profiles', 'p')} FROM json_each(?) j CROSS JOIN fiscal_profiles p ON p.workspace_id = j.value WHERE p.from_date <= ? ORDER BY p.from_date`, [JSON.stringify(workspaceIds), date]);
-  return new Map(
-    rows.map((r) => [
-      r.workspace_id,
-      {
-        legalName: r.legal_name,
-        taxId: r.tax_id === null ? null : { kind: r.tax_id_kind as TaxIdValue['kind'], value: r.tax_id },
-        person: r.person as FiscalProfile['person'],
-        regime: r.regime as FiscalProfile['regime'],
-        size: r.size as FiscalProfile['size'],
-        fiscalYearEnd: r.fiscal_year_end as FiscalProfile['fiscalYearEnd'],
-        billing: r.billing as FiscalProfile['billing'],
-        hasEmployees: Number(r.has_employees) === 1,
-      },
-    ]),
-  );
-}
+export { readProfiles } from '../services/fiscal-profile';
 
 /** Lo que ya se marcó como presentado: `${obligación}|${periodo}` de cada espacio. */
 export async function readFiled(tx: SqlExecutor, workspaceIds: readonly Id[]): Promise<Map<Id, Set<string>>> {

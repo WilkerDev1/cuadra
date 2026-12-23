@@ -1,9 +1,9 @@
 // Historial general: lógica pura (filtros ⇄ URL, agrupar por día, texto legible de cada cambio, enlaces).
 import { isIsoDate, presetRange, toIsoDate } from '../../core';
-import type { AuditAction, AuditEntry, DateRange, Field, Id, IsoDate, Minor, PeriodPreset, TxKind } from '../../core';
+import type { AuditAction, AuditEntry, DateRange, Field, Id, IsoDate, Minor, PeriodPreset, PeriodRules, TxKind } from '../../core';
 import { PERIOD_PRESETS } from '../../core';
 import { hrefFor } from '../../app/registry/links';
-import { dayDiff } from '../../i18n/format';
+import { dayDiff, formatMonthName, formatWeekdayName } from '../../i18n/format';
 
 // ── Filtros ─────────────────────────────────────────────────────────────────────────────
 
@@ -83,8 +83,8 @@ export interface AuditQuery {
 }
 
 /** Filtros → entrada de `audit.list` (el periodo preestablecido se resuelve contra `today`). */
-export function toQuery(f: AuditFilters, today: IsoDate): AuditQuery {
-  const range = 'preset' in f.period ? presetRange(f.period.preset, today) : { from: f.period.from ?? null, to: f.period.to ?? null };
+export function toQuery(f: AuditFilters, today: IsoDate, rules?: PeriodRules): AuditQuery {
+  const range = 'preset' in f.period ? presetRange(f.period.preset, today, rules) : { from: f.period.from ?? null, to: f.period.to ?? null };
   return {
     ...(range.from === null ? {} : { from: range.from }),
     ...(range.to === null ? {} : { to: range.to }),
@@ -272,6 +272,18 @@ export function describeChange(c: AuditEntry['changes'][number], ctx: ChangeCont
   if (c.path.startsWith('field:')) {
     const field = ctx.fields.find((f) => f.id === c.path.slice('field:'.length));
     return known(field?.label ?? ctx.t('auditlog.path.field'), (v) => fieldValueText(v, field, ctx));
+  }
+  if (c.path.startsWith('setting:')) {
+    const key = c.path.slice('setting:'.length);
+    return known(ctx.t(`auditlog.setting.${key}`), (v) =>
+      typeof v !== 'number' ? plain(v)
+      : key === 'period.weekStart' ? formatWeekdayName(v)
+      : key === 'books.fiscalYearStart' ? formatMonthName(v)
+      : String(v));
+  }
+  if (c.path === 'profile' || c.path === 'deactivated_at') return null;
+  if (c.path.startsWith('module:')) {
+    return known(ctx.t(`common.module.${c.path.slice('module:'.length)}`), (v) => ctx.t(v === true ? 'auditlog.value.on' : 'auditlog.value.off'));
   }
   // Estructuras (recetas de vistas, plantillas): no se enseñan como texto; el mensaje ya dice qué se guardó.
   if (typeof c.old === 'object' && c.old !== null) return null;

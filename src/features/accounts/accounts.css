@@ -57,6 +57,7 @@
 .card-bill__when.is-late { color: var(--c-warn); }
 .card-bill__meta { font: var(--type-body-sm); color: var(--c-on-surface-variant); }
 .card-bill__actions { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+.card-bill__actions > .ui-btn--ghost:only-child { margin-inline-start: calc(var(--s-3) * -1); }
 .card-bill__set { justify-self: start; align-self: start; }
 .card-terms { display: grid; gap: var(--s-5); }
 

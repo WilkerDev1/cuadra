@@ -5,7 +5,7 @@
 // 2027: lo que viene después es la misma regla con los feriados publicados, y sale con `basis: 'calculated'`.
 import { addDays, monthRange } from '../../dates';
 import { holidaysOf, isBusinessDay, lastBusinessDay, nthBusinessDay, onOrNextBusinessDay, shiftMonth } from './holidays';
-import type { FiscalProfile, IsoDate } from './types';
+import type { FiscalProfile, IsoDate, ProfileQuestion } from './types';
 
 export type ObligationKey =
   | 'tss' // seguridad social
@@ -33,6 +33,7 @@ export type ObligationNote =
   | 'assets_day_pending' // el día 30 sale del calendario de 2026, no de la ley
   | 'sole_proprietor_form' // la fecha es oficial; con qué formulario y tasa, hay que verlo con el contador
   | 'infotep_weekend' // cae en día no laborable y no se sabe si se corre: se recuerda sin correrlo
+  | 'profile_unknown' // depende de algo del perfil a lo que se contestó «no sé»
   | 'rst_rules_pending'; // el reglamento de la Ley 30-26 puede cambiar cuotas y topes
 
 export interface Installment {
@@ -102,7 +103,7 @@ const isSole = (p: FiscalProfile): boolean => p.person === 'natural' && p.solePr
 const isBusiness = (p: FiscalProfile): boolean => p.person === 'company' || isSole(p);
 const isRst = (p: FiscalProfile): boolean => p.regime === 'rst_income' || p.regime === 'rst_purchases';
 /** El año fiscal de una persona física es el calendario. */
-const closing = (p: FiscalProfile): string => (p.person === 'company' ? p.fiscalYearEnd : '12-31');
+export const closingOf = (p: Pick<FiscalProfile, 'person' | 'fiscalYearEnd'>): string => (p.person === 'company' ? p.fiscalYearEnd : '12-31');
 
 function monthly(p: FiscalProfile, month: string): Draft[] {
   const period = shiftMonth(month, -1);
@@ -139,7 +140,7 @@ function monthly(p: FiscalProfile, month: string): Draft[] {
 
 /** El ejercicio al que la DGII llama «2027» cierra entre junio de 2027 y marzo de 2028 (Aviso 10-26). */
 function exercise(p: FiscalProfile, month: string): { number: number; index: number; previousClosing: string } {
-  const end = Number(closing(p).slice(0, 2));
+  const end = Number(closingOf(p).slice(0, 2));
   const m = Number(month.slice(5));
   const closes = Number(month.slice(0, 4)) + (m > end ? 1 : 0);
   return { number: end === 3 ? closes - 1 : closes, index: (m - end + 12) % 12 || 12, previousClosing: `${closes - 1}-${String(end).padStart(2, '0')}` };
@@ -205,7 +206,7 @@ function annual(p: FiscalProfile, month: string): Draft[] {
     return out;
   }
   for (const closed of [y - 1, y]) {
-    const closingDate = `${closed}-${closing(p)}`;
+    const closingDate = `${closed}-${closingOf(p)}`;
     const year = { period: String(closed), covers: closingDate.slice(0, 7) };
     const first = isSole(p) ? `${closed + 1}-04-30` : addDays(closingDate, 120);
     if (first.startsWith(month)) {
@@ -257,16 +258,50 @@ function assertMonth(month: string): void {
   if (!MONTH.test(month)) throw new RangeError(`mes inválido: ${month}`);
 }
 
-/** Lo que vence en ese mes ('AAAA-MM'), en orden de fecha. Lo del mes anterior se declara en este. */
+/** Lo que podría ser cada respuesta que falta. */
+const ALTERNATIVES: { readonly [K in ProfileQuestion]: ReadonlyArray<FiscalProfile[K]> } = {
+  person: ['natural', 'company'],
+  regime: ['ordinary', 'rst_income', 'rst_purchases', 'none'],
+  size: ['micro', 'small', 'medium', 'large'],
+  fiscalYearEnd: ['12-31', '03-31', '06-30', '09-30'],
+  billing: ['none', 'paper', 'electronic', 'mixed'],
+  hasEmployees: [false, true],
+  soleProprietor: [false, true],
+  vatPayer: [false, true],
+  commercialActivity: [false, true],
+  paysAbroad: [false, true],
+};
+/** De estas se enseña también lo que solo tocaría con la otra respuesta: más vale preguntarlo que callarlo. */
+const ASK: ReadonlySet<ProfileQuestion> = new Set(['hasEmployees', 'soleProprietor', 'paysAbroad']);
+const sameDue = (a: Obligation, b: Obligation): boolean => a.key === b.key && a.period === b.period && a.dueDate === b.dueDate && a.installment?.of === b.installment?.of;
+
+/**
+ * Lo que vence en ese mes ('AAAA-MM'), en orden de fecha. Lo del mes anterior se declara en este. Lo que cambiaría con
+ * alguna de las respuestas que faltan sale sin confirmar.
+ */
 export function obligationsFor(p: FiscalProfile, month: string): Obligation[] {
   assertMonth(month);
+  const out = dueIn(p, month);
+  for (const question of p.unknown ?? []) {
+    for (const value of ALTERNATIVES[question]) {
+      const other = dueIn({ ...p, [question]: value }, month);
+      for (const o of out) if (!other.some((x) => sameDue(o, x))) Object.assign(o, { confirmed: false, basis: 'calculated', note: o.note ?? 'profile_unknown' } satisfies Partial<Obligation>);
+      if (ASK.has(question)) out.push(...other.filter((o) => !out.some((x) => sameDue(o, x))).map((o): Obligation => ({ ...o, confirmed: false, basis: 'calculated', note: 'profile_unknown' })));
+    }
+  }
+  return out.sort(byDue);
+}
+
+const byDue = (a: Obligation, b: Obligation): number => (a.dueDate < b.dueDate ? -1 : a.dueDate > b.dueDate ? 1 : ORDER.indexOf(a.key) - ORDER.indexOf(b.key));
+
+function dueIn(p: FiscalProfile, month: string): Obligation[] {
   // Una fecha de fin de mes puede saltar al siguiente: se miran los dos y manda el día en que vence.
   return [shiftMonth(month, -1), month]
     .flatMap((m) => [...monthly(p, m), ...annual(p, m)])
     .filter((d) => p.since === undefined || d.covers >= p.since)
     .map(finish)
     .filter((o) => o.dueDate.startsWith(month))
-    .sort((a, b) => (a.dueDate < b.dueDate ? -1 : a.dueDate > b.dueDate ? 1 : ORDER.indexOf(a.key) - ORDER.indexOf(b.key)));
+    .sort(byDue);
 }
 
 /** Lo mismo para varios meses, los dos incluidos. */

@@ -18,9 +18,9 @@ test('cuenta y persona nuevas desde Nuevo movimiento', async ({ page, colmado, m
 
   if (mobile) await form.getByRole('button', { name: 'Más campos' }).click();
   const person = form.getByRole('combobox', { name: 'Cliente o proveedor' });
-  await person.fill('Cliente ocacional');
+  await person.fill('Cliente al contdo');
   // La parecida está a la vista, como una opción más; Enter crea la nueva.
-  await expect(form.getByRole('option', { name: 'Cliente ocasional' })).toBeVisible();
+  await expect(form.getByRole('option', { name: 'Cliente al contado' })).toBeVisible();
   await person.fill('Doña Prueba');
   await person.press('Enter');
   await expect(page.getByText('«Doña Prueba» creada')).toBeVisible();

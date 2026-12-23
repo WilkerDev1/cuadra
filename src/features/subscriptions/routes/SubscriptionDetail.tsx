@@ -119,7 +119,7 @@ function Detail({ sub, all }: { sub: SubscriptionView; all: readonly Subscriptio
           <Switch label={t('subscriptions.detail.trial.set')} checked={sub.status === 'trial'} onChange={(on) => setTrial.mutate(on ? (sub.next?.date ?? today) : null)} />
           {sub.status === 'trial' ? (
             <Field label={t('subscriptions.detail.trial')}>
-              <DateField value={sub.trial!.endsOn} today={today} min={today} onChange={(d) => d !== '' && setTrial.mutate(d)} />
+              <DateField quick={false} future="ok" value={sub.trial!.endsOn} today={today} min={today} onChange={(d) => d !== '' && setTrial.mutate(d)} />
             </Field>
           ) : null}
         </div>

@@ -1,10 +1,10 @@
 // Ajustes: el mapa entero menos lo que ponen `backup` (respaldo, plantillas), `import` y `auth`. Liviano: descriptores,
 // los valores de la lista y los controles sueltos, que también usa el buscador.
-import { Blocks, Bookmark, House, Info, Keyboard, Monitor, Moon, Palette, PanelBottom, Settings, SquarePen, IdCard, Sun, Tags, Type } from 'lucide-react';
+import { Blocks, Bookmark, CalendarRange, House, Info, Keyboard, Monitor, Moon, Palette, PanelBottom, Settings, SquarePen, IdCard, Sun, Tags, Type } from 'lucide-react';
 import type { FeatureModule } from '../../app/registry/types';
 import { canVibrate } from '../../ui';
-import { deviceChoice, deviceSwitch, hasKeyboard, hasModules, hasTouch, useAmountStyle, useCaptureKind, useSingleKeys, useSystemKeypad, useThemeChoice } from './lib/controls';
-import { useCurrencyValue, useFieldsValue, useFormatsValue, useHomeValue, useModulesValue, useThemeValue, useVersionValue } from './lib/values';
+import { deviceChoice, deviceSwitch, hasKeyboard, hasModules, hasTouch, useAmountStyle, useCaptureKind, usePeriodUnit, useSingleKeys, useSystemKeypad, useThemeChoice, useWeekStart } from './lib/controls';
+import { useCurrencyValue, useFieldsValue, useFormatsValue, useHomeValue, useModulesValue, usePeriodsValue, useThemeValue, useVersionValue } from './lib/values';
 
 export const feature: FeatureModule = {
   id: 'settings',
@@ -16,6 +16,7 @@ export const feature: FeatureModule = {
     { path: 'ajustes/inicio', scope: 'workspace', titleKey: 'settings.sec.home', lazy: () => import('./routes/HomeCards') },
     { path: 'ajustes/barra', scope: 'workspace', titleKey: 'settings.sec.bar', lazy: () => import('./routes/Bar') },
     { path: 'ajustes/anotar', scope: 'workspace', titleKey: 'settings.sec.capture', lazy: () => import('./routes/Capture') },
+    { path: 'ajustes/periodos', scope: 'workspace', titleKey: 'settings.sec.periods', lazy: () => import('./routes/Periods') },
     { path: 'ajustes/campos', scope: 'workspace', titleKey: 'settings.sec.fields', lazy: () => import('./routes/Fields') },
     { path: 'ajustes/campos/:fieldId', scope: 'workspace', titleKey: 'settings.sec.fields', lazy: () => import('./routes/FieldDetail') },
     { path: 'ajustes/vistas', scope: 'workspace', titleKey: 'settings.sec.views', lazy: () => import('./routes/Views') },
@@ -32,6 +33,7 @@ export const feature: FeatureModule = {
     { id: 'bar', scope: 'workspace', labelKey: 'settings.sec.bar', wordsKey: 'settings.sec.bar.words', icon: PanelBottom, to: 'ajustes/barra', order: 40 },
     { id: 'capture', scope: 'workspace', labelKey: 'settings.sec.capture', wordsKey: 'settings.sec.capture.words', icon: SquarePen, to: 'ajustes/anotar', order: 50 },
     { id: 'fields', scope: 'workspace', labelKey: 'settings.sec.fields', wordsKey: 'settings.sec.fields.words', icon: Tags, to: 'ajustes/campos', order: 60, useValue: useFieldsValue },
+    { id: 'periods', scope: 'workspace', labelKey: 'settings.sec.periods', wordsKey: 'settings.sec.periods.words', icon: CalendarRange, to: 'ajustes/periodos', order: 70, useValue: usePeriodsValue },
     // Las vistas viven donde se usan: aquí se llega buscándolas.
     { id: 'views', scope: 'workspace', labelKey: 'settings.sec.views', wordsKey: 'settings.sec.views.words', icon: Bookmark, to: 'ajustes/vistas', order: 120, unlisted: true },
 
@@ -54,6 +56,14 @@ export const feature: FeatureModule = {
     { id: 'capture.account', section: 'capture', labelKey: 'settings.capture.account', wordsKey: 'settings.capture.account.words' },
     { id: 'capture.fields', section: 'capture', labelKey: 'settings.capture.fields', wordsKey: 'settings.capture.fields.words' },
     { id: 'capture.keypad', section: 'capture', labelKey: 'settings.capture.keypad', wordsKey: 'settings.capture.keypad.words', control: { kind: 'switch', use: useSystemKeypad }, available: hasTouch },
+
+    {
+      id: 'periods.unit', section: 'periods', labelKey: 'settings.periods.unit', wordsKey: 'settings.periods.unit.words',
+      control: { kind: 'choice', use: usePeriodUnit, options: (['month', 'half_month', 'week'] as const).map((value) => ({ value, labelKey: `settings.periods.unit.${value}` })) },
+    },
+    { id: 'periods.start', section: 'periods', labelKey: 'settings.periods.start', wordsKey: 'settings.periods.start.words' },
+    { id: 'periods.week', section: 'periods', labelKey: 'settings.periods.week', wordsKey: 'settings.periods.week.words', control: { kind: 'choice', use: useWeekStart, options: [{ value: '1', labelKey: 'settings.periods.week.1' }, { value: '7', labelKey: 'settings.periods.week.7' }] } },
+    { id: 'periods.fiscal', section: 'periods', labelKey: 'settings.periods.fiscal', wordsKey: 'settings.periods.fiscal.words', flag: 'books' },
 
     {
       id: 'appearance.theme', section: 'appearance', labelKey: 'settings.theme', wordsKey: 'settings.theme.words',

@@ -10,9 +10,8 @@ import { LoadError, Loading, NoAccounts, OtherWorkspace } from '../components/St
 import { TransferForm } from '../components/TransferForm';
 import { useCurrency, useToday } from '../hooks';
 import { exprFromMinor } from '../logic/amount';
-import { pickAccount } from '../logic/entry';
 import { clearInbox, peekInbox } from '../logic/inbox';
-import { defaultPair } from '../logic/transfer';
+import { defaultPair, openingPair } from '../logic/transfer';
 import '../capture.css';
 
 export function Component() {
@@ -49,10 +48,7 @@ export function Component() {
     );
   }
   const monto = search.get('monto');
-  const from = pickAccount(accounts.data, [search.get('cuenta'), defaults.data?.accountIds[0]]);
-  // «Pagar la tarjeta» trae a dónde va; de dónde sale lo elige quien paga.
-  const to = pickAccount(accounts.data, [search.get('hacia')]);
-  const pair = to === null ? defaultPair(accounts.data, from) : defaultPair(accounts.data, from ?? accounts.data.find((a) => isOpenAccount(a) && a.type !== 'card' && a.id !== to)?.id ?? null, to);
+  const pair = openingPair(accounts.data, { from: search.get('cuenta'), to: search.get('hacia'), last: defaults.data?.accountIds[0] ?? null });
   return (
     <TransferForm
       reading={delivered}

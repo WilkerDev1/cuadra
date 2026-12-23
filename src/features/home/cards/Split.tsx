@@ -5,7 +5,6 @@ import type { DashboardData, GroupBy } from '../../../core';
 import { useT } from '../../../i18n';
 import type { SelectOption } from '../../../ui';
 import { Breakdown } from '../components/Breakdown';
-import { periodFilter } from '../logic/period';
 import { useHomeLinks } from '../useHomeModel';
 import { useCardData, usePanel } from './data';
 import '../home.css';
@@ -17,7 +16,7 @@ export function Component({ layout }: HomeCardProps) {
   return home === null ? null : <Split {...home} />;
 }
 
-function Split({ d, sel, today, measure, setParam }: NonNullable<ReturnType<typeof useCardData>> & { d: DashboardData }) {
+function Split({ d, period, measure, setParam }: NonNullable<ReturnType<typeof useCardData>> & { d: DashboardData }) {
   const t = useT();
   const fields = useFields();
   const links = useHomeLinks();
@@ -37,7 +36,7 @@ function Split({ d, sel, today, measure, setParam }: NonNullable<ReturnType<type
       dimensions={dimensions}
       onDimension={(v) => setParam('d', v)}
       onMeasure={(v) => setParam('m', v === 'in' ? 'in' : null)}
-      hrefFor={(key) => links.group(by, key, periodFilter(sel, today), measure === 'in' ? 'income' : 'expense')}
+      hrefFor={(key) => links.group(by, key, period, measure === 'in' ? 'income' : 'expense')}
       labelFor={(g) => (by.by === 'account' && g.key !== null ? (accountName.get(g.key) ?? g.label) : g.label)}
     />
   );

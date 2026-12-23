@@ -1,5 +1,5 @@
 // Lo que hay puesto, para la derecha de cada fila de la lista de Ajustes. Corto y sin esperar: mientras carga, nada.
-import { useWorkspace } from '../../../app/data/hooks';
+import { useSpaceProfile, useWorkspace } from '../../../app/data/hooks';
 import { queryDefs } from '../../../app/data/queryDefs';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { useHomeCards, useModules } from '../../../app/registry/hooks';
@@ -30,6 +30,12 @@ export function useHomeValue(wsId: Id | undefined) {
   const t = useT('settings');
   const n = useHomeCards(wsId).filter(isFreeCard).length;
   return t('home.value', { n });
+}
+
+export function usePeriodsValue(wsId: Id | undefined) {
+  const t = useT('settings');
+  const { periodUnit, rules } = useSpaceProfile(wsId);
+  return rules.monthStart === 1 ? t(`periods.unit.${periodUnit}`) : t('periods.value', { day: rules.monthStart });
 }
 
 export function useThemeValue() {

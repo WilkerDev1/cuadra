@@ -93,6 +93,7 @@ export default {
   // Lo que queda por poner
   'onboarding.setup.title': 'Para empezar',
   'onboarding.setup.have': '¿Cuánto hay?',
+  'onboarding.setup.owe': '¿Cuánto debes?',
   'onboarding.setup.howMuch': '¿Cuánto es?',
   'onboarding.setup.card': 'Corte de la tarjeta',
   'onboarding.setup.subscriptions': 'Tus suscripciones',

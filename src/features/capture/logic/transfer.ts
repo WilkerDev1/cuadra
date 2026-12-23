@@ -16,6 +16,19 @@ export function defaultPair(accounts: readonly AccountWithBalance[], preferredFr
   return { fromId, toId };
 }
 
+/**
+ * Con qué par se abre la pantalla. Si se pide a dónde va («Pagar la tarjeta»), ese lado no se mueve y se busca de dónde
+ * sale: la que se pida, la última usada o la primera que no sea otra tarjeta.
+ */
+export function openingPair(accounts: readonly AccountWithBalance[], ask: { from?: Id | null; to?: Id | null; last?: Id | null }): TransferPair {
+  const active = accounts.filter((a) => isOpenAccount(a));
+  const to = active.find((a) => a.id === ask.to);
+  if (to === undefined) return defaultPair(accounts, active.find((a) => a.id === ask.from)?.id ?? ask.last ?? null);
+  const rest = active.filter((a) => a.id !== to.id);
+  const from = rest.find((a) => a.id === ask.from) ?? rest.find((a) => a.id === ask.last && a.type !== 'card') ?? rest.find((a) => a.type !== 'card') ?? rest[0];
+  return { fromId: from?.id ?? null, toId: to.id };
+}
+
 /** Elegir una cuenta en un lado: si coincide con la del otro lado, se intercambian. */
 export function choose(pair: TransferPair, side: 'from' | 'to', id: Id): TransferPair {
   if (side === 'from') return id === pair.toId ? { fromId: id, toId: pair.fromId } : { ...pair, fromId: id };

@@ -4,6 +4,8 @@ export default {
   'home.heading': 'Inicio de {name}',
 
   'home.period.group': 'Periodo',
+  'home.period.week': 'Semana',
+  'home.period.half_month': 'Quincena',
   'home.period.month': 'Mes',
   'home.period.quarter': 'Trimestre',
   'home.period.year': 'Año',
@@ -36,7 +38,10 @@ export default {
   'home.kpi.out': 'Salió',
   'home.kpi.net': 'Neto',
   'home.kpi.open': 'Ver lo que {what} en {period}',
-  'home.kpi.month': 'Este mes',
+  'home.kpi.month': 'Este periodo',
+  'home.kpi.this.month': 'Este mes',
+  'home.kpi.this.half_month': 'Esta quincena',
+  'home.kpi.this.week': 'Esta semana',
   'home.kpi.info': 'Cuenta hasta hoy. Las transferencias entre cuentas y los saldos iniciales no son entrada ni salida.',
 
   'home.compare.more': '{pct} más que {period}',

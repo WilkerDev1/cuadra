@@ -731,6 +731,26 @@ export interface TaxAmount {
 }
 
 /** Comprobante: qué documento respalda qué. Lo que se puede deducir de lo enlazado (contacto, tipo) va en null. */
+/** Lo que piden los formatos y no se deduce del movimiento. Todo se puede dejar sin poner. */
+export interface VoucherExtra {
+  /** 1 a 7: forma de pago del 606. Sin ella, sale de la cuenta con la que se pagó. */
+  paymentMethod?: number;
+  /** 1 a 9: tipo de retención de ISR del 606. */
+  isrType?: number;
+  /** Casilla del IT-1 donde va el ITBIS retenido: 39, 40, 42, 43, 44 o 47. */
+  withholdingBox?: number;
+  /** Para qué ventas fue la compra. */
+  vatUse?: 'exports' | 'goods' | 'services';
+  /** Por qué su ITBIS se va al costo. */
+  costReason?: 'exempt' | 'building' | 'other';
+  /** Parte del ITBIS sujeta a proporcionalidad. */
+  proportionalMinor?: Minor;
+  /** Pago al exterior (609). */
+  foreign?: { country: string; serviceDetail: number | null; related: boolean };
+  /** Lo que no venía en el comprobante y se calculó. Mientras esté, es un borrador por confirmar. */
+  estimated?: Array<'vat' | 'split'>;
+}
+
 export interface Voucher {
   id: Id;
   workspaceId: Id;
@@ -751,6 +771,7 @@ export interface Voucher {
   otherTaxesMinor: Minor;
   tipMinor: Minor;
   vatToCostMinor: Minor;
+  extra: VoucherExtra;
   /** 'typed', 'invoice', 'qr', 'xml'… */
   source: string;
   links: Array<{ transactionId: Id | null; debtEntryId: Id | null; invoiceId: Id | null }>;

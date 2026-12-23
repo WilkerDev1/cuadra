@@ -7,15 +7,16 @@
 //   3. la costumbre exacta: lo último que se hizo con ese mismo concepto;
 //   4. la costumbre del contacto: la categoría que casi siempre lleva;
 //   5. un concepto parecido: solo el tipo y la categoría, con poca seguridad;
-//   6. los impuestos que propone la categoría.
+//   6. los impuestos de siempre para esa categoría y esa persona (core/tax-defaults.ts).
 // Nunca rellena monto ni fecha, ni una persona porque el concepto se parezca. La costumbre no se guarda en ninguna parte:
 // es lo último que se hizo, y corregir o fusionar una categoría la corrige sola.
 import { conceptWords } from './quicktext/concept';
 import type { Confidence } from './quicktext/types';
 import { matchSchedules, type PendingDate } from './schedule-match';
 import { sharedWords, wordsOf } from './statements/match';
+import { usualTaxes, type TaxDefaults } from './tax-defaults';
 import { normalizeSearch } from './text';
-import type { AgendaItem, AppliesTo, DebtSummary, Direction, Field, FieldOption, FieldValue, FieldValues, Id, IsoDate, Minor, ScheduleKind } from './types';
+import type { AgendaItem, AppliesTo, DebtSummary, Field, FieldOption, FieldValue, FieldValues, Id, IsoDate, Minor, ScheduleKind } from './types';
 
 /** Un movimiento a medio escribir. null: aún no se sabe. */
 export interface PartialDraft {
@@ -39,20 +40,13 @@ export interface Habit {
   accountId: Id;
   lastValues: FieldValues;
 }
-export interface OptionTax {
-  optionId: Id;
-  direction: Direction;
-  taxId: Id;
-  /** Desde y hasta cuándo rige el impuesto. null: sin límite. */
-  validFrom: IsoDate | null;
-  validTo: IsoDate | null;
-}
 export interface FillContext {
   /** Los conceptos más usados (`transactions.habits`). */
   habits: readonly Habit[];
   fields: readonly Field[];
   accounts: ReadonlyArray<{ id: Id; archivedAt: string | null }>;
-  optionTaxes?: readonly OptionTax[];
+  /** Sin él no se proponen impuestos. */
+  taxes?: TaxDefaults;
   /** De `matchExpected`: lo que la persona aceptó, o lo que se le va a proponer. */
   expected?: ExpectedMatch | null;
 }
@@ -184,24 +178,21 @@ export function autofill(draft: PartialDraft, ctx: FillContext): FillResult {
     if (isOpen(past.habit.accountId)) out.accountId ??= { value: past.habit.accountId, source: 'habit', confidence: 'medium' };
     for (const f of fields) if (f.type === 'list') put(f, past.habit.lastValues[f.id], 'habit', 'medium', true);
   }
+  const contact = fields.find((f) => f.role === 'contact');
+  const who = contact === undefined ? undefined : out.values[contact.id]?.value;
   if (category !== undefined && known !== null) {
-    const contact = fields.find((f) => f.role === 'contact');
-    const who = contact === undefined ? undefined : out.values[contact.id]?.value;
     if (contact !== undefined && who?.type === 'list') {
       put(category, usualCategory({ fieldId: contact.id, optionId: who.optionId }, category, known, ctx.habits) ?? undefined, 'habit', 'medium');
     }
     if (past !== null && past !== 'unclear') put(category, past.habit.lastValues[category.id], 'habit', 'low');
-
-    const chosen = out.values[category.id];
-    if (chosen?.value.type === 'list') {
-      const { optionId } = chosen.value;
-      const { date } = draft;
-      const taxIds = (ctx.optionTaxes ?? [])
-        .filter((x) => x.optionId === optionId && x.direction === (known === 'income' ? 'in' : 'out'))
-        .filter((x) => date === null || ((x.validFrom === null || x.validFrom <= date) && (x.validTo === null || date <= x.validTo)))
-        .map((x) => x.taxId);
-      if (taxIds.length > 0) out.taxIds = { value: taxIds, source: 'default', confidence: chosen.confidence === 'low' ? 'low' : 'medium' };
-    }
+  }
+  if (ctx.taxes !== undefined && known !== null) {
+    const chosen = category === undefined ? undefined : out.values[category.id];
+    const taxIds = usualTaxes(ctx.taxes, {
+      direction: known === 'income' ? 'in' : 'out', date: draft.date,
+      categoryOptionId: chosen?.value.type === 'list' ? chosen.value.optionId : null, contactId: who?.type === 'list' ? who.optionId : null,
+    });
+    if (taxIds.length > 0) out.taxIds = { value: taxIds, source: 'default', confidence: chosen?.confidence === 'low' ? 'low' : 'medium' };
   }
   return out;
 }

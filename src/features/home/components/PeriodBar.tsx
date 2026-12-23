@@ -2,9 +2,10 @@
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useT } from '../../../i18n';
 import { cx, IconButton, Segmented } from '../../../ui';
-import { PERIOD_KINDS, type PeriodKind, type PeriodSel } from '../logic/period';
+import type { PayCadence } from '../../../core';
+import { periodKinds, type PeriodKind, type PeriodSel } from '../logic/period';
 
-export function PeriodBar({ sel, label, onChange }: { sel: PeriodSel; label: string; onChange: (s: PeriodSel) => void }) {
+export function PeriodBar({ sel, unit, label, onChange }: { sel: PeriodSel; unit: PayCadence; label: string; onChange: (s: PeriodSel) => void }) {
   const t = useT();
   return (
     <div className="home-bar">
@@ -29,7 +30,7 @@ export function PeriodBar({ sel, label, onChange }: { sel: PeriodSel; label: str
         label={t('home.period.group')}
         value={sel.kind}
         onChange={(kind) => onChange({ kind, offset: 0 })}
-        options={PERIOD_KINDS.map((k) => ({ value: k, label: t(`home.period.${k}`) }))}
+        options={periodKinds(unit).map((k) => ({ value: k, label: t(`home.period.${k}`) }))}
       />
     </div>
   );

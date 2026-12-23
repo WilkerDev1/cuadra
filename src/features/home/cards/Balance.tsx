@@ -3,14 +3,13 @@
 import { Link } from 'react-router';
 import type { HomeCardProps } from '../../../app/registry/types';
 import { useHomeCards } from '../../../app/registry/hooks';
-import type { DashboardData } from '../../../core';
+import type { DashboardData, DateRange } from '../../../core';
 import { useT } from '../../../i18n';
 import { formatDate } from '../../../i18n/format';
 import { AmountText, InfoTip, MoneyNotes, Sparkline } from '../../../ui';
 import { BalanceChart } from '../components/BalanceChart';
 import { PaydaySlab, usePayday } from '../components/Payday';
 import { useCompare, useWidth } from '../components/shared';
-import { periodFilter } from '../logic/period';
 import { useHomeLinks } from '../useHomeModel';
 import { useCardData, usePanel } from './data';
 import '../home.css';
@@ -18,14 +17,16 @@ import '../home.css';
 export function Component({ layout }: HomeCardProps) {
   const home = useCardData(layout);
   if (home === null) return null;
-  return layout === 'narrow' ? <Narrow d={home.d} /> : <Slab d={home.d} period={periodFilter(home.sel, home.today)} />;
+  return layout === 'narrow' ? <Narrow d={home.d} /> : <Slab d={home.d} period={home.period} />;
 }
 
 function Narrow({ d }: { d: DashboardData }) {
   const t = useT();
   const [ref, width] = useWidth<HTMLDivElement>(320);
   const payday = usePayday();
-  if (payday != null) return <PaydaySlab payday={payday} balanceMinor={d.balance.totalMinor} currency={d.currency} />;
+  // La cifra grande sale una vez: el sitio espera a saber si es el saldo o lo que queda hasta el cobro.
+  if (payday === undefined) return <div className="home-mslab" aria-busy="true" />;
+  if (payday !== null) return <PaydaySlab payday={payday} balanceMinor={d.balance.totalMinor} currency={d.currency} />;
   // De la apertura del mes al cierre de hoy: lo programado para después no se dibuja.
   const trend = [d.dailyOpeningMinor, ...d.daily.filter((x) => x.date <= d.today).map((x) => x.balanceMinor)];
   return (
@@ -43,7 +44,7 @@ function Narrow({ d }: { d: DashboardData }) {
   );
 }
 
-function Slab({ d, period }: { d: DashboardData; period: ReturnType<typeof periodFilter> }) {
+function Slab({ d, period }: { d: DashboardData; period: DateRange }) {
   const t = useT();
   const compare = useCompare();
   const links = useHomeLinks();

@@ -133,6 +133,17 @@ export function formatRelativeDay(iso: IsoDate, today: IsoDate, locale: string =
   return formatter.format(dayDiff(iso, today), 'day');
 }
 
+/** `enero` … `diciembre`: `month` de 1 a 12. */
+export function formatMonthName(month: number, locale: string = activeLocale): string {
+  return dateFormatter(locale, 'monthName', { month: 'long' }).format(new Date(Date.UTC(2026, month - 1, 15, 12)));
+}
+
+/** `lunes` … `domingo`: `day` de 1 a 7. */
+export function formatWeekdayName(day: number, locale: string = activeLocale): string {
+  // El 1 de junio de 2026 es lunes.
+  return dateFormatter(locale, 'weekday', { weekday: 'long' }).format(new Date(Date.UTC(2026, 5, day, 12)));
+}
+
 export type PeriodKind = 'month' | 'quarter' | 'year';
 
 /** `noviembre 2026`, `T4 2026`, `2026`. `iso` es cualquier día del periodo. */

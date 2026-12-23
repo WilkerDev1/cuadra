@@ -1,7 +1,7 @@
 // Cubos de las gráficas del panel: el periodo elegido se parte en días (mes), semanas (trimestre) o meses (año y
 // 12 meses) y los puntos diarios de `queries.dashboard` se suman en ellos. Puro: recibe `today`, nunca lee el reloj.
 // Los montos entran y salen en unidad menor (enteros).
-import { addDays, diffDays, monthRange, type IsoDate, type Minor, type TxFilter } from '../../../core';
+import { addDays, CALENDAR, diffDays, monthKey, monthRange, weekRange, type IsoDate, type Minor, type PeriodRules, type TxFilter } from '../../../core';
 
 export type Grain = 'day' | 'week' | 'month';
 
@@ -57,17 +57,17 @@ export function isWeekend(iso: IsoDate): boolean {
   return weekday(iso) >= 5;
 }
 
-/** Cubos que cubren [from, to] sin huecos ni solapes: días; semanas de lunes a domingo y meses, recortados al rango. */
-export function bucketRanges(from: IsoDate, to: IsoDate, grain: Grain): BucketRange[] {
+/** Cubos que cubren [from, to] sin huecos ni solapes: días, y las semanas y los meses del espacio recortados al rango. */
+export function bucketRanges(from: IsoDate, to: IsoDate, grain: Grain, rules: PeriodRules = CALENDAR): BucketRange[] {
   const out: BucketRange[] = [];
   let d = from;
   while (d <= to) {
     let end: IsoDate;
     if (grain === 'day') end = d;
-    else if (grain === 'week') end = addDays(d, 6 - weekday(d));
-    else end = monthRange(d.slice(0, 7)).to;
+    else if (grain === 'week') end = weekRange(d, rules).to;
+    else end = monthRange(monthKey(d, rules), rules).to;
     if (end > to) end = to;
-    out.push({ key: grain === 'month' ? d.slice(0, 7) : d, from: d, to: end });
+    out.push({ key: grain === 'month' ? monthKey(d, rules) : d, from: d, to: end });
     d = addDays(end, 1);
   }
   return out;
@@ -141,9 +141,10 @@ export function previousLine(
   range: { from: IsoDate; to: IsoDate },
   grain: Grain,
   n: number,
+  rules: PeriodRules = CALENDAR,
 ): { values: Minor[]; ranges: BucketRange[] } {
   if (prev === null || prev.balances.length === 0) return { values: [], ranges: [] };
-  const ranges = bucketRanges(range.from, range.to, grain).slice(0, n);
+  const ranges = bucketRanges(range.from, range.to, grain, rules).slice(0, n);
   const days = prev.balances.map((b) => ({ date: b.date, inMinor: 0, outMinor: 0, netMinor: 0, balanceMinor: b.balanceMinor, count: 0 }));
   const closes = buildBuckets(ranges, days, range.to, prev.openingMinor).map((b) => b.closeMinor ?? prev.openingMinor);
   return { values: [prev.openingMinor, ...closes], ranges };
@@ -153,12 +154,12 @@ export function previousLine(
 const DAY_TICK_GAP = 4;
 
 /**
- * Días rotulados del eje de un mes: hoy (si cae dentro), el primer día y los lunes, descartando los que quedan a
+ * Días rotulados del eje de un mes: hoy (si cae dentro), el primer día y los que empiezan semana, descartando los que quedan a
  * menos de `DAY_TICK_GAP` días de uno ya puesto. Devuelve índices ordenados.
  */
-export function dayTicks(ranges: readonly BucketRange[], today: IsoDate | null): number[] {
+export function dayTicks(ranges: readonly BucketRange[], today: IsoDate | null, rules: PeriodRules = CALENDAR): number[] {
   const todayIdx = today === null ? -1 : ranges.findIndex((r) => r.from === today);
-  const candidates = [todayIdx, 0, ...ranges.flatMap((r, i) => (weekday(r.from) === 0 ? [i] : []))].filter((i) => i >= 0);
+  const candidates = [todayIdx, 0, ...ranges.flatMap((r, i) => (weekRange(r.from, rules).from === r.from ? [i] : []))].filter((i) => i >= 0);
   const kept: number[] = [];
   for (const i of candidates) {
     if (kept.every((k) => Math.abs(k - i) >= DAY_TICK_GAP)) kept.push(i);
@@ -186,6 +187,8 @@ export function bucketFilter(range: { from: IsoDate; to: IsoDate }): TxFilter {
 /** Lo que necesitan las dos gráficas del panel para un periodo, con la misma rejilla. */
 export interface PeriodChart {
   grain: Grain;
+  /** Días con rótulo cuando la rejilla es por días. */
+  ticks: number[];
   from: IsoDate;
   to: IsoDate;
   buckets: Bucket[];
@@ -221,12 +224,12 @@ export interface PeriodChartInput {
 }
 
 /** Cubos, línea de saldo y comparación de un resultado de `queries.dashboard`. */
-export function periodChart(d: PeriodChartInput): PeriodChart {
+export function periodChart(d: PeriodChartInput, rules: PeriodRules = CALENDAR): PeriodChart {
   const from = d.period.from ?? d.daily[0]?.date ?? d.today;
   const lastDay = d.daily.at(-1)?.date ?? d.today;
   const to = d.period.to ?? (lastDay > d.today ? lastDay : d.today);
   const grain = grainFor(from, to);
-  const buckets = buildBuckets(bucketRanges(from, to, grain), d.daily, d.today, d.dailyOpeningMinor);
+  const buckets = buildBuckets(bucketRanges(from, to, grain, rules), d.daily, d.today, d.dailyOpeningMinor);
   const line = balanceLine(d.dailyOpeningMinor, buckets);
   let lastIndex = 0;
   line.forEach((v, i) => {
@@ -234,9 +237,11 @@ export function periodChart(d: PeriodChartInput): PeriodChart {
   });
   const pp = d.previousPeriod;
   const prevLine =
-    pp === null || pp.from === null || pp.to === null ? null : previousLine(d.previousDaily, { from: pp.from, to: pp.to }, grain, buckets.length);
+    pp === null || pp.from === null || pp.to === null ? null : previousLine(d.previousDaily, { from: pp.from, to: pp.to }, grain, buckets.length, rules);
+  const today = d.today >= from && d.today <= to ? d.today : null;
   return {
     grain,
+    ticks: grain === 'day' ? dayTicks(buckets, today, rules) : grain === 'week' ? monthStarts(buckets) : buckets.map((_, i) => i),
     from,
     to,
     buckets,
@@ -244,7 +249,7 @@ export function periodChart(d: PeriodChartInput): PeriodChart {
     lastIndex,
     prev: prevPart(prevLine, pp?.label, line.length),
     projection: projectionPart(buckets, line, lastIndex),
-    today: d.today >= from && d.today <= to ? d.today : null,
+    today,
     quiet: buckets.every((b) => b.inMinor === 0 && b.outMinor === 0),
   };
 }
