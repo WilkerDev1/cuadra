@@ -21,6 +21,7 @@ export default {
   'auditlog.filter.action': 'Qué se hizo',
   'auditlog.filter.thing': 'A qué',
   'auditlog.filter.account': 'Cuenta',
+  'auditlog.filter.archived': '{name} (archivada)',
 
   // Qué se hizo (filtro)
   'auditlog.group.record': 'Anotado',

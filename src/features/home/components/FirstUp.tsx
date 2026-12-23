@@ -31,7 +31,7 @@ export function FirstUp({ line, dates, done = false, onSkip }: PendingProps & { 
   );
 }
 
-/** El nombre abre su ficha, salvo que el botón ya lleve ahí. */
+/** El nombre abre su ficha, salvo que el botón ya lleve ahí. Uno que anota no lleva: mirar la ficha antes sigue siendo posible. */
 function What({ line, detail }: { line: AttentionLine; detail: string | null }) {
   const go = useGo();
   const text = (
@@ -40,7 +40,7 @@ function What({ line, detail }: { line: AttentionLine; detail: string | null }) 
       {detail === null ? null : <span className="pend-first__detail">{detail}</span>}
     </>
   );
-  if (line.step.does === 'open' || line.step.href === line.href) return <span className="pend-first__text">{text}</span>;
+  if (line.step.does !== 'post' && line.step.href === line.href) return <span className="pend-first__text">{text}</span>;
   return (
     <a
       className="pend-first__text"

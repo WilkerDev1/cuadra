@@ -1,9 +1,9 @@
 // Los criterios del historial: qué se hizo, a qué y en qué cuenta. Cada toque se aplica al momento en la lista de detrás.
 import type { ReactNode } from 'react';
-import { isOpenAccount, type Account } from '../../../core';
+import type { Account } from '../../../core';
 import { useT } from '../../../i18n';
 import { Button, Chip, Sheet } from '../../../ui';
-import { ACTION_GROUP_KEYS, NO_FILTERS, offeredThings, type AuditFilters } from '../model';
+import { ACTION_GROUP_KEYS, NO_FILTERS, offeredAccounts, offeredThings, type AuditFilters } from '../model';
 
 export interface HistoryFiltersProps {
   open: boolean;
@@ -37,7 +37,7 @@ export function HistoryFilters({ open, filters, accounts, modules, onChange, onC
         <Choice title={t('filter.thing')} options={offeredThings(modules, filters.thing).map((k) => ({ id: k, label: t(`thing.${k}`) }))} value={filters.thing} onChange={(thing) => onChange({ ...filters, thing })} />
         <Choice
           title={t('filter.account')}
-          options={accounts.filter((a) => isOpenAccount(a) || a.id === filters.accountId).map((a) => ({ id: a.id, label: a.name }))}
+          options={offeredAccounts(accounts, filters.accountId).map((a) => ({ id: a.id, label: a.archivedAt === null ? a.name : t('filter.archived', { name: a.name }) }))}
           value={filters.accountId}
           onChange={(accountId) => onChange({ ...filters, accountId })}
         />

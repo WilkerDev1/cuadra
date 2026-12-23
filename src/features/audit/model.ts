@@ -1,6 +1,6 @@
 // Historial general: lógica pura (filtros ⇄ URL, atajos, texto de cada entrada, enlaces). Cómo se juntan, en `story.ts`.
 import { isIsoDate, presetRange, toIsoDate } from '../../core';
-import type { AuditAction, AuditEntry, DateRange, Id, IsoDate, Minor, PeriodPreset, PeriodRules, TxKind } from '../../core';
+import type { Account, AuditAction, AuditEntry, DateRange, Id, IsoDate, Minor, PeriodPreset, PeriodRules, TxKind } from '../../core';
 import { PERIOD_PRESETS } from '../../core';
 import { movementsHref } from '../../app/data/txFilterUrl';
 import { entityPath } from '../../app/registry/entities';
@@ -51,6 +51,10 @@ export const offeredThings = (modules: readonly string[], chosen: Thing | null):
     const def: { types: readonly string[]; module?: ModuleId } = THINGS[k];
     return def.module === undefined || modules.includes(def.module) || k === chosen;
   });
+
+/** Las archivadas también tienen historia: van detrás. La que guarda el dinero de un san, solo si ya está puesta. */
+export const offeredAccounts = (accounts: readonly Account[], chosen: Id | null): Account[] =>
+  accounts.filter((a) => a.heldFor === undefined || a.id === chosen).sort((a, b) => Number(a.archivedAt !== null) - Number(b.archivedAt !== null));
 
 export interface AuditFilters {
   period: DateRange;

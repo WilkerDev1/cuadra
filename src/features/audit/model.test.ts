@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import type { AuditAction, AuditEntry, Field } from '../../core';
+import type { Account, AuditAction, AuditEntry, Field } from '../../core';
 import { Money } from '../../core';
 import { hasKey, t as translate } from '../../i18n';
 import { dictionary } from '../../i18n/es';
@@ -22,6 +22,7 @@ import {
   isFiltered,
   localDay,
   mergePages,
+  offeredAccounts,
   offeredThings,
   quickFilters,
   quickOf,
@@ -111,6 +112,13 @@ describe('cada cosa del historial tiene su texto', () => {
     expect(offeredThings(['invoices'], null)).toContain('invoices');
     expect(offeredThings([], 'invoices')).toContain('invoices');
     expect(offeredThings([], null)).toContain('debts');
+  });
+
+  it('las cuentas archivadas se ofrecen detrás; la de un san, solo si ya está puesta', () => {
+    const account = (id: string, over: Partial<Account> = {}) => ({ id, archivedAt: null, ...over }) as Account;
+    const all = [account('vieja', { archivedAt: '2026-05-01T00:00:00.000Z' }), account('caja'), account('san', { heldFor: 'san' }), account('banco')];
+    expect(offeredAccounts(all, null).map((a) => a.id)).toEqual(['caja', 'banco', 'vieja']);
+    expect(offeredAccounts(all, 'san').map((a) => a.id)).toEqual(['caja', 'san', 'banco', 'vieja']);
   });
 
   it('un asiento de ajuste se abre', () => {
