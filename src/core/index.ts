@@ -317,7 +317,6 @@ export {
 } from './attachments';
 export { shareOut, splitBalance, type SplitBalance } from './split';
 export { TABLE_NAMES, type ChangeEvent, type EventAction, type TableName } from './events';
-export { debtCleared } from './facts';
 export type { DomainFact } from './facts';
 export {
   describeFilter,
@@ -486,6 +485,7 @@ export type {
   DebtTotals,
 } from './services/debts';
 export { MAX_CREDIT_DAYS } from './services/contacts';
+export { debtMovementKind } from './services/debts';
 export type {
   ContactBalance,
   ContactDetail,

@@ -1,6 +1,6 @@
 // Lo que comparten las pantallas de Personas, Deudas y Facturas: a dónde se va, cómo se dicen las cosas en un papel y las
 // acciones que se hacen desde más de un sitio.
-import { useCallback, useMemo } from 'react';
+import { useCallback, useMemo, type MouseEvent } from 'react';
 import { useCuadra } from '../../app/data/CuadraProvider';
 import { useCurrency, useFields, useWorkspaceId, useWorkspaceSetting } from '../../app/data/hooks';
 import { openExternal } from '../../app/data/openExternal';
@@ -69,6 +69,15 @@ export function useRetire(): (who: { id: Id; name: string; active: boolean }) =>
       { key: who.active ? 'contacts.toast.retired' : 'contacts.toast.back', params: { name: who.name } },
     );
 }
+
+/** Un enlace dentro de una fila de tabla: el clic normal lo atiende la fila; con Ctrl se abre aparte. */
+export const linkIn = ({ href }: { href: string }) => ({
+  href,
+  onClick: (e: MouseEvent) => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey) e.stopPropagation();
+    else e.preventDefault();
+  },
+});
 
 export const sideWord = (side: DebtSide, many = false): string => tGlobal(`contacts.side.${side}${many ? '.many' : ''}`);
 export const pushToast = (...args: Parameters<ReturnType<typeof useUiStore.getState>['pushToast']>) => useUiStore.getState().pushToast(...args);

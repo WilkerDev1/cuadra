@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import type { ContactSummary, Tax } from '../../../core';
+import type { ContactSummary, DebtSummary, Tax } from '../../../core';
 import { t } from '../../../i18n';
 import { compute, draftProblems, isBlank, newLine, parsePercent, previewLines, toContent, toInput, type Draft, type DraftLine } from './invoiceDraft';
-import { dueText, groupPeople, limitState, positionOf, remindedText, standingOf, statementLabel, whatsAppNumber, whatsAppUrl } from './people';
+import { dueText, firstDate, groupDebts, groupPeople, installmentsOf, lastDate, limitState, positionOf, remindedText, standingOf, statementLabel, whatsAppNumber, whatsAppUrl } from './people';
 import { formatQuantity, parseQuantity } from './quantity';
 
 const person = (name: string, b: Partial<ContactSummary>): ContactSummary =>
@@ -103,5 +103,32 @@ describe('el borrador de una factura', () => {
 
   it('«10 %» es porcentaje y «150» no', () => {
     expect(['10%', '10 %', '7,5 %', '100%', '101%', '150', 'x%'].map(parsePercent)).toEqual([1000, 1000, 750, 10_000, null, null, null]);
+  });
+});
+
+describe('deudas', () => {
+  const debt = (over: Partial<DebtSummary>): DebtSummary => ({ id: 'd', side: 'owed', settledAt: null, settledAs: null, dueDate: null, chargedMinor: 100, paidMinor: 0, balanceMinor: 100, ...over }) as DebtSummary;
+  it('primero lo vencido; lo abierto y deshecho no sale', () => {
+    const items = [
+      debt({ id: 'cerrada', settledAt: '2026-06-01T00:00:00Z' }),
+      debt({ id: 'cero', balanceMinor: 0, paidMinor: 100 }),
+      debt({ id: 'hoy', dueDate: '2026-06-15' }),
+      debt({ id: 'ayer', dueDate: '2026-06-14' }),
+      debt({ id: 'deshecha', chargedMinor: 0, balanceMinor: 0 }),
+    ];
+    expect(groupDebts(items, '2026-06-15').map((g) => [g.id, g.items.map((d) => d.id)])).toEqual([['overdue', ['ayer']], ['pending', ['hoy']], ['clear', ['cero']], ['closed', ['cerrada']]]);
+  });
+  it('los plazos suman justo lo que falta: la diferencia va en el último', () => {
+    expect(installmentsOf(10_000, 3)).toEqual({ eachMinor: 3_334, lastMinor: 3_332 });
+    expect(installmentsOf(10_000, 4)).toEqual({ eachMinor: 2_500, lastMinor: 2_500 });
+    expect(installmentsOf(10_000, 1)).toEqual({ eachMinor: 10_000, lastMinor: 10_000 });
+    expect(installmentsOf(5, 10)).toEqual({ eachMinor: 1, lastMinor: 0 });
+  });
+  it('la primera cuota es la que toca después de hoy, y la última sale de la misma regla', () => {
+    expect(firstDate('week', '2026-06-15')).toBe('2026-06-22');
+    expect(firstDate('fortnight', '2026-06-15')).toBe('2026-06-30');
+    expect(firstDate('month', '2026-06-15')).toBe('2026-07-15');
+    expect(lastDate('fortnight', '2026-06-30', 3)).toBe('2026-07-31');
+    expect(lastDate('month', '2026-07-15', 1)).toBe('2026-07-15');
   });
 });

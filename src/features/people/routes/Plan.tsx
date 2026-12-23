@@ -1,0 +1,98 @@
+// Poner plazos a lo que falta: cuántos, cada cuándo y desde qué día. Cada fecha sale en Por venir y se confirma allí.
+import { useState, type FormEvent } from 'react';
+import { useParams } from 'react-router';
+import { useAccounts, useCurrency, useMoneyFormat, useWorkspaceId } from '../../../app/data/hooks';
+import { AccountPicker } from '../../../app/data/pickers';
+import { queryDefs } from '../../../app/data/queryDefs';
+import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
+import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
+import { useSheet } from '../../../app/registry/sheet';
+import { useToday } from '../../../app/state/day';
+import { debtMovementKind, isOpenAccount, type DebtDetail, type Id } from '../../../core';
+import { useT } from '../../../i18n';
+import { formatDate } from '../../../i18n/format';
+import { AmountText, Banner, Button, ButtonGroup, DateField, EmptyState, Field, Input, SheetSave, Skeleton } from '../../../ui';
+import { firstDate, installmentsOf, lastDate, MAX_INSTALLMENTS, planRule, type PlanEvery } from '../logic/people';
+import '../people.css';
+
+export function Component() {
+  const t = useT();
+  const { debtId = '' } = useParams();
+  const q = useCuadraQuery(queryDefs.debt(useWorkspaceId(), debtId));
+  if (q.isError) return <Banner tone="info">{t('contacts.gone')}</Banner>;
+  if (q.data === undefined) return <Skeleton rows={4} />;
+  if (q.data.settledAt !== null || q.data.balanceMinor <= 0) return <EmptyState rows={2} message={t('debts.zero')} />;
+  return <Form d={q.data} />;
+}
+
+function Form({ d }: { d: DebtDetail }) {
+  const t = useT();
+  const ws = useWorkspaceId();
+  const today = useToday();
+  const sheet = useSheet();
+  const money = useMoneyFormat();
+  const currency = useCurrency();
+  const accounts = (useAccounts().data ?? []).filter((a) => isOpenAccount(a));
+  const defaults = useCuadraQuery(queryDefs.captureDefaults(ws)).data;
+  const [count, setCount] = useState('3');
+  const [every, setEvery] = useState<PlanEvery>('fortnight');
+  const [start, setStart] = useState<string | null>(null);
+  const [picked, setPicked] = useState<Id | null>(null);
+  const [wrong, setWrong] = useState(false);
+  const n = /^\d+$/.test(count.trim()) ? Number(count) : 0;
+  const ok = n >= 1 && n <= MAX_INSTALLMENTS;
+  const from = start ?? firstDate(every, today);
+  const { eachMinor, lastMinor } = installmentsOf(d.balanceMinor, ok ? n : 1);
+  const accountId = picked ?? defaults?.accountIds.find((id) => accounts.some((a) => a.id === id)) ?? accounts[0]?.id ?? null;
+  const save = useCuadraMutation(
+    (c) => c.schedules.create({ workspaceId: ws, kind: debtMovementKind(d.side, 'payment'), accountId: accountId!, amountMinor: eachMinor, description: d.name, debtId: d.id, mode: 'confirm', rule: planRule(every, from, n) }),
+    { successToast: { key: 'debts.toast.planned', params: { n, amount: money(eachMinor) } }, undo: (c, s) => c.schedules.end(s.id) },
+  );
+  if (accounts.length === 0) return <EmptyState rows={2} message={t('contacts.noAccount')} />;
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (!ok) {
+      setWrong(true);
+      document.getElementById('plan-count')?.focus();
+      return;
+    }
+    save.mutate(undefined, {
+      onSuccess: () => {
+        sheet.setDirty(false);
+        sheet.back();
+      },
+    });
+  };
+  const dirty = <T,>(set: (v: T) => void) => (v: T) => {
+    set(v);
+    sheet.setDirty(true);
+  };
+  return (
+    <form className="ppl-form" noValidate onSubmit={submit}>
+      <output className="ppl-plan" aria-live="polite">
+        {ok ? (
+          <>
+            <span className="t-body-sm">{t('debts.plan.each', { n })}</span>
+            <AmountText minor={eachMinor} currency={currency} size="l" neutral />
+            <span className="t-body-sm">{t(n === 1 ? 'debts.plan.on' : lastMinor === eachMinor ? 'debts.plan.until' : 'debts.plan.untilLess', { date: formatDate(lastDate(every, from, n)), amount: money(lastMinor) })}</span>
+          </>
+        ) : null}
+      </output>
+      <Field label={t('debts.plan.count')} {...(wrong && !ok ? { error: t('debts.plan.count.bad', { max: MAX_INSTALLMENTS }) } : {})}>
+        <Input id="plan-count" value={count} inputMode="numeric" autoComplete="off" maxLength={3} onChange={(e) => dirty(setCount)(e.currentTarget.value)} />
+      </Field>
+      <Field label={t('debts.plan.every')}>
+        <ButtonGroup label={t('debts.plan.every')} options={(['week', 'fortnight', 'month'] as const).map((v) => ({ value: v, label: t(`debts.plan.${v}`) }))} value={every} onChange={dirty(setEvery)} fullWidth />
+      </Field>
+      <Field label={t('debts.plan.first')}>
+        <DateField value={from} today={today} min={today} future="ok" onChange={(v) => v !== '' && dirty(setStart)(v)} />
+      </Field>
+      <Field label={t(d.side === 'owed' ? 'contacts.account.in' : 'contacts.account.out')}>
+        <AccountPicker accounts={accounts} value={accountId} onChange={dirty(setPicked)} />
+      </Field>
+      <SheetSave>
+        <Button type="submit" variant="primary" size="lg" fullWidth loading={save.isPending}>{t('debts.plan.do')}</Button>
+      </SheetSave>
+    </form>
+  );
+}

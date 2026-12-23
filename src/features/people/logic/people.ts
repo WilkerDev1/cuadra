@@ -1,6 +1,6 @@
 // Lo que decide la zona Personas sin pintar nada: en qué grupo va cada quien, qué dice su fila, y los mensajes que se
 // preparan para enviar. El dinero llega sumado del núcleo; aquí no se suma ni se resta.
-import type { ContactBalance, ContactStatementLine, ContactSummary, DebtSide, IsoDate, Minor } from '../../../core';
+import { addDays, lastDueDate, Money, nextOccurrence, type ContactBalance, type ContactStatementLine, type ContactSummary, type DebtLine, type DebtSide, type DebtSummary, type IsoDate, type Minor, type ScheduleRule } from '../../../core';
 import type { TFunction } from '../../../i18n';
 import { dayDiff, formatDateShort } from '../../../i18n/format';
 
@@ -50,6 +50,46 @@ export function statementLabel(l: Pick<ContactStatementLine, 'what' | 'number' |
   const label = t(`contacts.statement.${l.what}`, { number: l.number ?? '' }).trim();
   return l.note === '' ? label : l.what === 'charge' ? l.note : `${label} · ${l.note}`;
 }
+
+/** Una línea de una deuda: lo que se escribió y, si no, qué fue. */
+export function debtLineLabel(l: Pick<DebtLine, 'kind' | 'note' | 'invoice' | 'movement'>, t: TFunction): string {
+  if (l.invoice !== null) return t('invoices.numbered', { kind: t(`invoices.kind.${l.invoice.kind}`), number: l.invoice.number ?? '' });
+  return l.note !== '' ? l.note : l.movement !== null && l.movement.description !== '' ? l.movement.description : t(`contacts.statement.${l.kind}`);
+}
+
+// ── Deudas ───────────────────────────────────────────────────────────────────────────
+
+export type DebtGroupId = Standing | 'closed';
+export function debtStanding(d: Pick<DebtSummary, 'settledAt' | 'balanceMinor' | 'dueDate'>, today: IsoDate): DebtGroupId {
+  if (d.settledAt !== null) return 'closed';
+  if (d.balanceMinor <= 0) return 'clear';
+  return d.dueDate !== null && d.dueDate < today ? 'overdue' : 'pending';
+}
+/** Con alguna línea que cuente. La que se abrió y se deshizo no se enseña. */
+export const isRealDebt = (d: Pick<DebtSummary, 'chargedMinor' | 'paidMinor'>): boolean => d.chargedMinor > 0 || d.paidMinor > 0;
+
+/** Lo vencido, lo pendiente, lo que ya está en cero y lo cerrado. Dentro, primero lo que vence antes. */
+export function groupDebts(items: readonly DebtSummary[], today: IsoDate): { id: DebtGroupId; items: DebtSummary[] }[] {
+  const real = items.filter(isRealDebt);
+  return (['overdue', 'pending', 'clear', 'closed'] as const).map((id) => ({ id, items: real.filter((d) => debtStanding(d, today) === id) })).filter((g) => g.items.length > 0);
+}
+
+export type PlanEvery = 'week' | 'fortnight' | 'month';
+export const MAX_INSTALLMENTS = 120;
+/** De cuánto sale cada cuota. Si no da exacto, la última es la que baja. */
+export function installmentsOf(balanceMinor: Minor, count: number): { eachMinor: Minor; lastMinor: Minor } {
+  const each = Money.allocate(balanceMinor, Array.from({ length: count }, () => 1))[0]!;
+  return { eachMinor: each, lastMinor: Math.max(Money.sub(balanceMinor, Money.sum(Array.from({ length: count - 1 }, () => each))), 0) };
+}
+/** Cada cuándo, desde la primera fecha. «Quincena» es el 15 y el último día, como se cobra aquí. */
+export function planRule(every: PlanEvery, startDate: IsoDate, count: number | null): ScheduleRule {
+  const base = { every: 1, startDate, endDate: null, maxTimes: count, weekend: 'keep' as const };
+  return every === 'fortnight' ? { ...base, freq: 'month', days: [15, 31] } : { ...base, freq: every, days: null };
+}
+/** La primera cuota que se propone: la que toca después de hoy. */
+export const firstDate = (every: PlanEvery, today: IsoDate): IsoDate => nextOccurrence(planRule(every, today, null), addDays(today, 1))?.dueDate ?? today;
+/** Cuándo cae la última. */
+export const lastDate = (every: PlanEvery, startDate: IsoDate, count: number): IsoDate => lastDueDate(planRule(every, startDate, count)) ?? startDate;
 
 // ── Escribirle ───────────────────────────────────────────────────────────────────────
 

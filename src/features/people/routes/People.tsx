@@ -16,7 +16,7 @@ import { useT } from '../../../i18n';
 import { formatDateShort } from '../../../i18n/format';
 import { AmountText, Banner, Button, cx, EmptyState, IconButton, InOut, Input, List, ListGroup, ListItem, PageHeader, Skeleton, Table, type TableColumn } from '../../../ui';
 import { dueText, groupPeople, positionOf, remindedText, standingOf } from '../logic/people';
-import { sideWord, usePlace } from '../use';
+import { linkIn, sideWord, usePlace } from '../use';
 import '../people.css';
 
 /** Con menos, se ven todas de un vistazo. */
@@ -106,7 +106,7 @@ export function Component() {
   );
 
   const columns: TableColumn<ContactSummary>[] = [
-    { key: 'name', header: t('contacts.col.name'), grow: true, render: (c) => <a className="ppl-link truncate" {...link(open(`personas/${c.id}`))}>{c.name}</a> },
+    { key: 'name', header: t('contacts.col.name'), grow: true, render: (c) => <a className="ppl-link truncate" {...linkIn(open(`personas/${c.id}`))}>{c.name}</a> },
     ...(side === 'owe' ? [] : [{ key: 'owed', header: t('contacts.side.owed'), align: 'end' as const, numeric: true, render: (c: ContactSummary) => cell(c.owedMinor), footer: total(totals.owedMinor) }]),
     ...(side === 'owed' ? [] : [{ key: 'owe', header: t('contacts.side.owe'), align: 'end' as const, numeric: true, render: (c: ContactSummary) => cell(c.oweMinor), footer: total(totals.oweMinor) }]),
     { key: 'due', header: t('contacts.col.due'), width: '11rem', render: (c) => <span className={cx(standingOf(c) === 'overdue' && 'ppl-late')}>{standingOf(c) === 'clear' ? '' : (dueText(c.nextDueDate, today, t) ?? '')}</span> },
@@ -183,15 +183,6 @@ export function Component() {
     };
   }
 }
-
-/** Un enlace dentro de una fila de tabla: el clic normal lo atiende la fila; con Ctrl se abre aparte. */
-const link = ({ href }: { href: string }) => ({
-  href,
-  onClick: (e: React.MouseEvent) => {
-    if (e.metaKey || e.ctrlKey || e.shiftKey) e.stopPropagation();
-    else e.preventDefault();
-  },
-});
 
 /** Dos que parecen la misma persona. Se juntan al tocar y se puede deshacer; decir que no, tampoco pregunta. */
 function Alike() {
