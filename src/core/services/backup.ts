@@ -14,6 +14,8 @@ import { decryptText, encryptText, isEncryptedEnvelope, type CryptoOptions } fro
 import { DomainError, isDomainError, type ErrorCode } from '../errors';
 import { MAX_MINOR } from '../money';
 import { TABLE_NAMES } from '../events';
+import { ensureSealed } from '../integrity/start';
+import { verifyTables } from '../integrity/verify';
 import type { SqlExecutor, SqlValue } from '../ports';
 import { COLUMNS, toWorkspace, type WorkspaceRecord } from '../sql/rows';
 import { normalizeSearch } from '../text';
@@ -841,6 +843,8 @@ export function createBackupService(deps: CoreDeps, options: BackupServiceOption
         });
         ctx.touch(...TABLE_NAMES);
       });
+      // Un respaldo anterior a la cadena la estrena ya, no con lo primero que se anote.
+      await ensureSealed(deps);
       return { ...counts, autoCopy: { name: copy.name, storedIn: options.autoCopy ? 'external' : 'database' } };
     },
 
@@ -849,6 +853,9 @@ export function createBackupService(deps: CoreDeps, options: BackupServiceOption
       const rows = rowsOfWorkspace(file, sourceWorkspaceId);
       const source = rows.workspaces.rows[0];
       if (source === undefined) throw new DomainError('not_found', { entity: 'workspace', id: sourceWorkspaceId });
+      // La cadena del original se queda en el archivo: aquí consta con qué hash acababa y si cuadraba. No impide
+      // importar (puede ser justo lo que se quiere mirar).
+      const chain = await verifyTables(file.tables, sourceWorkspaceId, () => new Promise((resolve) => setTimeout(resolve, 0)));
 
       // Mapa idViejo → idNuevo. Se generan en el orden de los ids viejos para conservar el orden temporal
       // de los uuidv7 (el historial se ordena por id).
@@ -918,6 +925,9 @@ export function createBackupService(deps: CoreDeps, options: BackupServiceOption
             accounts: rows.accounts.rows.length,
             transactions: rows.transactions.rows.length,
             backupCreatedAt: file.createdAt,
+            sourceChainPos: chain?.pos ?? 0,
+            sourceChainHash: chain?.hash ?? null,
+            sourceChainOk: chain?.ok ?? null, // null: el respaldo no traía cadena
           },
           changes: [],
         });

@@ -9,6 +9,7 @@
 // Todo error previsible sale como DomainError ANTES de escribir: nunca dejamos que un UNIQUE o un CHECK
 // del esquema llegue como SqlError.
 import { DomainError } from '../errors';
+import { assertOpenDates } from '../integrity/period';
 import { Money } from '../money';
 import { runSeries, type SqlExecutor, type SqlStep } from '../ports';
 import {
@@ -39,7 +40,7 @@ import type {
 } from '../types';
 import { mutate, readTx, type CoreDeps, type UowCtx } from '../uow';
 import { OPENING_DESCRIPTION, type OpeningInput } from './accounts';
-import { diffTransaction, transactionHistory } from './audit';
+import { diffTransaction, transactionHistory, type AuditRecordInput } from './audit';
 import {
   assertAccount,
   assertAmount,
@@ -133,10 +134,9 @@ export interface TransactionsService {
 // ── Lectura ──────────────────────────────────────────────────────────────────────────
 
 interface Loaded {
-  record: TransactionRecord;
   tx: Transaction;
   /** El otro lado si es transferencia. */
-  other: { record: TransactionRecord; tx: Transaction } | null;
+  other: { tx: Transaction } | null;
 }
 
 const TX_COLUMNS = selectColumns('transactions');
@@ -161,8 +161,8 @@ async function loadOne(ex: SqlExecutor, id: Id): Promise<Loaded> {
   );
   const cp = (r: TransactionRecord) => ({ accountId: r.account_id, transactionId: r.id, seq: Number(r.seq) });
   const tx = toTransaction(record, values.get(id) ?? {}, otherRecord ? cp(otherRecord) : null);
-  const other = otherRecord ? { record: otherRecord, tx: toTransaction(otherRecord, values.get(otherRecord.id) ?? {}, cp(record)) } : null;
-  return { record, tx, other };
+  const other = otherRecord ? { tx: toTransaction(otherRecord, values.get(otherRecord.id) ?? {}, cp(record)) } : null;
+  return { tx, other };
 }
 
 /** Espacio de un movimiento (inmutable: se puede leer fuera de la transacción). */
@@ -395,6 +395,29 @@ function toTransactions(records: readonly TransactionRecord[], rows: readonly Pe
   });
 }
 
+// ── Uno solo dentro de una unidad de trabajo ajena ──────────────────────────────────
+
+/**
+ * Valida e inserta un movimiento, una transferencia o un saldo inicial con ctx.tx, con sus avisos y SIN escribir
+ * historial: devuelve las líneas para que el llamador las ponga en su única acción (p. ej. el ajuste de un arqueo).
+ */
+export async function insertDraft(
+  ctx: Pick<UowCtx, 'tx' | 'clock' | 'ids' | 'touch' | 'warn'>,
+  workspaceId: Id,
+  draft: CreateManyDraft | TransferDraft,
+): Promise<{ created: Transaction[]; changes: AuditRecordInput['changes'] }> {
+  const ws = await loadWorkspaceContext(ctx.tx, workspaceId);
+  const item = normalizeItem(draft, ctx.ids);
+  await assertItems(ctx.tx, ws, [item]);
+  const [warnings = []] = await computeWarnings(ctx.tx, [{ legs: item.rows }], { today: ctx.clock.today() });
+  for (const w of warnings) ctx.warn(w);
+  const records = await insertRows(ctx, ws, item.rows, null);
+  return {
+    created: toTransactions(records, item.rows),
+    changes: records.map((r, i) => ({ entityId: r.id, path: '*', new: snapshot(r, item.rows[i]!.values) })),
+  };
+}
+
 // ── Lote (createMany) dentro de una unidad de trabajo ajena ───────────────────────────
 
 export interface InsertBatchResult {
@@ -575,15 +598,9 @@ export function createTransactionsService(deps: CoreDeps): TransactionsService {
     const firstAccount = 'fromAccountId' in draft ? draft.fromAccountId : draft.accountId;
     const workspaceId = await workspaceOfAccount(deps.driver, firstAccount);
     return mutate(deps, workspaceId, reason, async (ctx) => {
-      const ws = await loadWorkspaceContext(ctx.tx, workspaceId);
-      const item = normalizeItem(draft, ctx.ids);
-      await assertItems(ctx.tx, ws, [item]);
-      const [warnings = []] = await computeWarnings(ctx.tx, [{ legs: item.rows }], { today: ctx.clock.today() });
-      for (const w of warnings) ctx.warn(w);
-      const records = await insertRows(ctx, ws, item.rows, null);
-      const created = toTransactions(records, item.rows);
+      const { created, changes } = await insertDraft(ctx, workspaceId, draft);
       const first = created[0]!;
-      const loaded: Loaded = { record: records[0]!, tx: first, other: created[1] ? { record: records[1]!, tx: created[1] } : null };
+      const loaded: Loaded = { tx: first, other: created[1] ? { tx: created[1] } : null };
       const target = auditTarget(loaded);
       await ctx.audit.record(ctx.tx, {
         workspaceId,
@@ -592,7 +609,7 @@ export function createTransactionsService(deps: CoreDeps): TransactionsService {
         batchId: null,
         message: messageKey(loaded, 'create'),
         params: auditParams(first, created[1] ? { toAccountId: created[1].accountId } : {}),
-        changes: records.map((r, i) => ({ entityId: r.id, path: '*', new: snapshot(r, item.rows[i]!.values) })),
+        changes,
       });
       return created;
     });
@@ -614,6 +631,8 @@ export function createTransactionsService(deps: CoreDeps): TransactionsService {
       const { afters, params } = build(loaded, ws, now);
       const changes = befores.flatMap((b, i) => diffTransaction(b, afters[i]!).map((c) => ({ entityId: b.id, ...c })));
       if (changes.length === 0) return loaded.tx;
+      // Ni cambiar lo cerrado ni moverlo dentro o fuera: cuentan la fecha de antes y la de después.
+      assertOpenDates(ws.closedThrough, [...befores, ...afters].map((x) => x.date), { id });
       const grown =
         sumAmountsOrThrow(afters.map((a) => a.amountMinor)) - sumAmountsOrThrow(befores.map((b) => b.amountMinor));
       await assertWorkspaceCapacity(ctx.tx, workspaceId, grown);

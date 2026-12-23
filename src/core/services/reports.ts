@@ -10,6 +10,7 @@
 // los movimientos que cumplen el filtro: antes del periodo (saldo inicial) y dentro (líneas).
 import { addDays, fromIsoDate } from '../dates';
 import { DomainError } from '../errors';
+import { issueVerificationCode } from '../integrity/codes';
 import type { SqlExecutor, SqlValue } from '../ports';
 import { describeFilter, isFiltered, parseViewRecipe, resolvePeriod, validateRecipe } from '../recipes';
 import { compileFilter } from '../sql/filter';
@@ -26,6 +27,7 @@ import type {
   StatementLine,
   SummaryGroup,
   Timestamp,
+  Totals,
   TransactionRow,
   TxFilter,
   ViewRecipe,
@@ -39,6 +41,7 @@ import {
   minorOf,
   orderFor,
   queryGroups,
+  queryTotals,
   selectRows,
   signedSql,
   singleAccountOf,
@@ -66,6 +69,8 @@ export interface ReportDocument {
     includeVoided: boolean;
   };
   statement: StatementLine;
+  /** Totales del periodo con el filtro de la receta (los que cubre el código de verificación). */
+  totals: Totals;
   byAccount: Array<{ account: Account } & StatementLine>;
   byField: Array<{ field: Field; groups: SummaryGroup[] }>;
   transfers: Array<{ date: IsoDate; fromAccountId: Id; toAccountId: Id; amountMinor: Minor; description: string }>;
@@ -85,6 +90,11 @@ export interface ReportsService {
   build(workspaceId: Id, recipe: ReportRecipe): Promise<ReportDocument>;
   /** Recetas listas: resumido y detallado (10.1). */
   preset(form: 'summary' | 'detailed', period: DateRange): ReportRecipe;
+  /**
+   * Código de verificación del informe tal como se armó, para imprimirlo en él. Pedirlo dos veces con el libro
+   * igual da el mismo. `display` lleva los guiones.
+   */
+  issueCode(workspaceId: Id, doc: ReportDocument, title: string): Promise<{ code: string; display: string }>;
 }
 
 const SUMMARY_SECTIONS: ReportRecipe['sections'] = ['header', 'statement', 'by_account', 'by_field', 'transfers'];
@@ -321,6 +331,7 @@ export function createReportsService(deps: CoreDeps): ReportsService {
           includeVoided: recipe.includeVoided,
         },
         statement,
+        totals: await queryTotals(tx, workspaceId, withStatus(filter, 'active'), clock),
         byAccount,
         byField,
         transfers,
@@ -351,5 +362,13 @@ export function createReportsService(deps: CoreDeps): ReportsService {
     };
   }
 
-  return { build, preset };
+  async function issueCode(workspaceId: Id, doc: ReportDocument, title: string): Promise<{ code: string; display: string }> {
+    const { from, to } = doc.meta.period;
+    // El periodo impreso, con sus fechas: «este mes» daría otra cosa el mes que viene.
+    const period: DateRange = from === null && to === null ? { preset: 'all' } : { ...(from === null ? {} : { from }), ...(to === null ? {} : { to }) };
+    const recipe: ReportRecipe = { ...doc.recipe, filter: { ...doc.recipe.filter, period } };
+    return issueVerificationCode(deps, { workspaceId, kind: 'report', title, content: { recipe, totals: doc.totals, statement: doc.statement } });
+  }
+
+  return { build, preset, issueCode };
 }

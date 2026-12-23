@@ -2,6 +2,7 @@
 // propia moneda. Se archivan y se recuperan; el borrado definitivo (F-03) exige escribir el nombre exacto
 // y corre en modo mantenimiento dentro de una sola transacción.
 import { DomainError } from '../errors';
+import { chainHead } from '../integrity/seal';
 import type { SqlExecutor } from '../ports';
 import { insertSql, recordValues, selectColumns, toWorkspace, type WorkspaceRecord } from '../sql/rows';
 import type { Currency, Id, Mutation, Workspace, WorkspaceSummary } from '../types';
@@ -309,6 +310,7 @@ export function createWorkspacesService(deps: CoreDeps): WorkspacesService {
                   (SELECT COUNT(*) FROM transactions WHERE workspace_id = :ws) AS transactions`,
           { ws: id },
         );
+        const head = await chainHead(ctx.tx, id);
         const now = ctx.clock.now().toISOString();
         await ctx.tx.run('INSERT INTO settings (scope_id, key, value, updated_at) VALUES (?, ?, ?, ?)', [
           '',
@@ -331,7 +333,14 @@ export function createWorkspacesService(deps: CoreDeps): WorkspacesService {
           accountId: null,
           batchId: null,
           message: 'audit.workspace.purge',
-          params: { name: current.name, accounts: counts?.accounts ?? 0, transactions: counts?.transactions ?? 0 },
+          params: {
+            name: current.name,
+            accounts: counts?.accounts ?? 0,
+            transactions: counts?.transactions ?? 0,
+            // Con qué acababa el libro: un respaldo suyo se puede cotejar después de borrarlo.
+            chainPos: head?.pos ?? 0,
+            chainHash: head?.hash ?? null,
+          },
           changes: [{ entityId: id, path: '*', old: workspaceSnapshot(current) }],
         });
         ctx.touch(
