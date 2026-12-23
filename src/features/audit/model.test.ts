@@ -337,6 +337,8 @@ describe('rótulos del historial', () => {
     expect(quickOf(quickFilters('sinceClosing', '2026-10-02'), '2026-11-02')).toBeNull();
     expect(quickOf(NO_FILTERS, '2026-11-02')).toBeNull();
     expect(quickOf({ ...quickFilters('voided', ''), accountId: 'a1' }, null)).toBeNull();
+    // Otro filtro encima no quita el corte del cierre: se suma.
+    expect(quickOf({ ...quickFilters('sinceClosing', '2026-11-02'), accountId: 'a1', group: 'void' }, '2026-11-02')).toBe('sinceClosing');
     expect(localDay('2026-11-26T16:00:00-04:00')).toBe('2026-11-26');
   });
 

@@ -80,7 +80,7 @@ export function Component() {
 
   const accountName = useMemo(() => new Map((accounts ?? []).map((a) => [a.id, a.name])), [accounts]);
   // Lo que un atajo ya dice no se repite debajo.
-  const chips = quick !== null ? [] : [
+  const chips = quick === 'voided' ? [] : [
     ...(filters.group === null ? [] : [{ id: 'group', label: t('filter.action'), value: t(`group.${filters.group}`), without: { ...filters, group: null } }]),
     ...(filters.thing === null ? [] : [{ id: 'thing', label: t('filter.thing'), value: t(`thing.${filters.thing}`), without: { ...filters, thing: null } }]),
     ...(filters.accountId === null ? [] : [{ id: 'account', label: t('filter.account'), value: accountName.get(filters.accountId) ?? '', without: { ...filters, accountId: null } }]),
@@ -90,8 +90,14 @@ export function Component() {
     const strip = el?.parentElement;
     if (el != null && strip != null) strip.scrollTo({ left: el.offsetLeft + el.offsetWidth / 2 - strip.clientWidth / 2 });
   }, []);
+  // «Desde el cierre» solo pone y quita su corte: lo demás que esté filtrado se queda.
+  const toggle = (id: Quick): AuditFilters => {
+    if (id === 'voided') return quick === id ? NO_FILTERS : quickFilters(id, today);
+    const { period } = quick === id ? NO_FILTERS : quickFilters(id, closedOn ?? today);
+    return { ...filters, period };
+  };
   const shortcut = (id: Quick) => (
-    <Chip ref={quick === id ? chosen : undefined} selected={quick === id} onClick={() => setFilters(quick === id ? NO_FILTERS : quickFilters(id, closedOn ?? today))}>
+    <Chip ref={quick === id ? chosen : undefined} selected={quick === id} onClick={() => setFilters(toggle(id))}>
       {t(`quick.${id}`)}
     </Chip>
   );

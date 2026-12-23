@@ -137,11 +137,13 @@ export function quickFilters(quick: Quick, closedOn: IsoDate): AuditFilters {
   return quick === 'voided' ? { ...NO_FILTERS, period: { preset: 'this_month' }, group: 'void' } : { ...NO_FILTERS, period: { from: closedOn } };
 }
 
-/** El atajo que está puesto, si lo que hay es justo eso. */
+/**
+ * El atajo que está puesto. «Anulado este mes» es justo eso; «desde el cierre» es un corte en el tiempo, y lo demás que se
+ * filtre lo acota sin quitarlo.
+ */
 export function quickOf(f: AuditFilters, closedOn: IsoDate | null): Quick | null {
-  const same = (other: AuditFilters) => filtersToParams(f).toString() === filtersToParams(other).toString();
-  if (same(quickFilters('voided', ''))) return 'voided';
-  return closedOn !== null && same(quickFilters('sinceClosing', closedOn)) ? 'sinceClosing' : null;
+  if (filtersToParams(f).toString() === filtersToParams(quickFilters('voided', '')).toString()) return 'voided';
+  return closedOn !== null && !('preset' in f.period) && f.period.from === closedOn && f.period.to === undefined ? 'sinceClosing' : null;
 }
 
 /** Desde el cierre es desde que se cerró, no desde esa mañana: el núcleo filtra por días. */
