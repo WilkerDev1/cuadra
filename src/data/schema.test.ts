@@ -111,16 +111,29 @@ describe('esquema sobre SQLite real', () => {
     );
     expect(tables.map((t) => t.name).sort()).toEqual([
       'accounts',
+      'attachment_blobs',
+      'attachments',
       'audit_chain',
       'audit_log',
       'audit_log_changes',
       'audit_seals',
       'batches',
+      'budget_lines',
       'cash_counts',
+      'contacts',
       'debt_entries',
       'debts',
       'field_options',
       'fields',
+      'goal_moves',
+      'goals',
+      'invoice_lines',
+      'invoice_payments',
+      'invoices',
+      'journal_entries',
+      'journal_lines',
+      'ledger_accounts',
+      'ledger_links',
       'period_closings',
       'saved_views',
       'schedule_field_values',
@@ -129,8 +142,14 @@ describe('esquema sobre SQLite real', () => {
       'schema_migrations',
       'settings',
       'signal_reviews',
+      'statement_items',
+      'statement_lines',
+      'statements',
       'sys_unsealed',
+      'taxes',
       'transaction_field_values',
+      'transaction_groups',
+      'transaction_taxes',
       'transactions',
       'verification_codes',
       'workspaces',
@@ -138,7 +157,7 @@ describe('esquema sobre SQLite real', () => {
     expect(tables.every((t) => Number(t.strict) === 1)).toBe(true);
     expect(await db.get('PRAGMA integrity_check')).toEqual({ integrity_check: 'ok' });
     const triggers = await db.all("SELECT name FROM sqlite_master WHERE type = 'trigger'");
-    expect(triggers.length).toBe(51);
+    expect(triggers.length).toBe(112);
   });
 
   it('COLUMNS (core/sql/rows.ts) tiene exactamente las columnas de cada tabla, en su orden', async () => {

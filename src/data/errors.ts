@@ -16,6 +16,8 @@ export const TRIGGER_ERROR_CODES = [
   'seq_decrease',
   'options_require_list_field',
   'period_closed',
+  'invoice_issued',
+  'statement_done',
 ] as const satisfies readonly ErrorCode[];
 
 const TRIGGER_CODE_PATTERN = new RegExp(`(?:^|[\\s:])(${TRIGGER_ERROR_CODES.join('|')})\\s*$`);

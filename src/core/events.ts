@@ -21,7 +21,25 @@ export type TableName =
   | 'period_closings'
   | 'cash_counts'
   | 'signal_reviews'
-  | 'verification_codes';
+  | 'verification_codes'
+  | 'contacts'
+  | 'taxes'
+  | 'transaction_taxes'
+  | 'invoices'
+  | 'invoice_lines'
+  | 'invoice_payments'
+  | 'statements'
+  | 'statement_lines'
+  | 'statement_items'
+  | 'ledger_accounts'
+  | 'ledger_links'
+  | 'journal_entries'
+  | 'journal_lines'
+  | 'budget_lines'
+  | 'goals'
+  | 'goal_moves'
+  | 'attachments'
+  | 'transaction_groups';
 
 export const TABLE_NAMES = [
   'workspaces',
@@ -43,6 +61,24 @@ export const TABLE_NAMES = [
   'cash_counts',
   'signal_reviews',
   'verification_codes',
+  'contacts',
+  'taxes',
+  'transaction_taxes',
+  'invoices',
+  'invoice_lines',
+  'invoice_payments',
+  'statements',
+  'statement_lines',
+  'statement_items',
+  'ledger_accounts',
+  'ledger_links',
+  'journal_entries',
+  'journal_lines',
+  'budget_lines',
+  'goals',
+  'goal_moves',
+  'attachments',
+  'transaction_groups',
 ] as const satisfies readonly TableName[];
 
 export interface ChangeEvent {

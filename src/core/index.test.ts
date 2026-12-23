@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { LATEST_SCHEMA_VERSION } from '../data/migrations';
 import { createTestCuadra, TEST_TODAY, type TestCuadra } from '../test/harness';
-import { LATEST_SCHEMA_VERSION } from '../data/migrations';
 import { createCuadra, type Cuadra } from './index';
 
 let h: TestCuadra | undefined;

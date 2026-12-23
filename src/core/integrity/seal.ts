@@ -24,8 +24,14 @@ export type SealPair = readonly [transactionId: Id, hash: string];
 /** Ámbito de la cadena de una acción. */
 export const scopeOf = (workspaceId: Id | null): string => workspaceId ?? '';
 
-/** Sello de un movimiento: 128 bits de SHA-256 de todo lo que lo define. `values`, en cualquier orden. */
-export function sealOf(t: TransactionRecord, values: readonly FieldValueRecord[]): string {
+/** Impuesto de un movimiento, tal como entra en su sello. */
+export type SealTax = readonly [taxId: Id, baseMinor: number, amountMinor: number];
+
+/**
+ * Sello de un movimiento: 128 bits de SHA-256 de todo lo que lo define. `values` y `taxes`, en cualquier orden.
+ * Sin impuestos, el contenido es el mismo que antes de que existieran: los sellos anteriores siguen valiendo.
+ */
+export function sealOf(t: TransactionRecord, values: readonly FieldValueRecord[], taxes: readonly SealTax[] = []): string {
   const fields = values
     .map((v) => [v.field_id, v.value_text, v.value_number, v.value_date, v.value_option_id, v.value_bool] as const)
     .sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
@@ -33,6 +39,7 @@ export function sealOf(t: TransactionRecord, values: readonly FieldValueRecord[]
     JSON.stringify([
       SEAL_VERSION, t.id, t.account_id, t.seq, t.kind, t.direction, t.amount_minor, t.date, t.description, t.notes,
       t.status, t.void_reason, t.voided_at, t.batch_id, t.transfer_group_id, t.recorded_at, fields,
+      ...(taxes.length > 0 ? [[...taxes].sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))] : []),
     ]),
   ).slice(0, 32);
 }
@@ -72,8 +79,10 @@ export async function currentSeals(tx: SqlExecutor, workspaceId: Id, which: 'all
   const out: SealPair[] = [];
   let after = '';
   for (;;) {
-    const rows = await tx.all<TransactionRecord>(
-      `SELECT ${selectColumns('transactions', 't')} FROM ${from}
+    const rows = await tx.all<TransactionRecord & { taxes: string }>(
+      `SELECT ${selectColumns('transactions', 't')},
+         (SELECT json_group_array(json_array(x.tax_id, x.base_minor, x.amount_minor)) FROM transaction_taxes x WHERE x.transaction_id = t.id) AS taxes
+       FROM ${from}
        WHERE t.id > ? AND t.workspace_id = ? ORDER BY t.id LIMIT ${CHUNK}`,
       [after, workspaceId],
     );
@@ -90,7 +99,7 @@ export async function currentSeals(tx: SqlExecutor, workspaceId: Id, which: 'all
       if (list) list.push(v);
       else byTx.set(v.transaction_id, [v]);
     }
-    for (const r of rows) out.push([r.id, sealOf(r, byTx.get(r.id) ?? [])]);
+    for (const r of rows) out.push([r.id, sealOf(r, byTx.get(r.id) ?? [], JSON.parse(r.taxes) as SealTax[])]);
     if (rows.length < CHUNK) return out;
     after = last.id;
   }

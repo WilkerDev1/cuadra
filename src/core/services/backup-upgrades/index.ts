@@ -37,6 +37,28 @@ const SCHEMA_2_TABLES = [
   'verification_codes',
 ] as const satisfies readonly BackupTable[];
 
+const SCHEMA_4_TABLES = [
+  'contacts',
+  'taxes',
+  'transaction_taxes',
+  'invoices',
+  'invoice_lines',
+  'invoice_payments',
+  'statements',
+  'statement_lines',
+  'statement_items',
+  'ledger_accounts',
+  'ledger_links',
+  'journal_entries',
+  'journal_lines',
+  'budget_lines',
+  'goals',
+  'goal_moves',
+  'attachment_blobs',
+  'attachments',
+  'transaction_groups',
+] as const satisfies readonly BackupTable[];
+
 /** Versión actual del sobre del respaldo. */
 export const CURRENT_FORMAT_VERSION = 1;
 
@@ -53,6 +75,17 @@ export const SCHEMA_UPGRADERS: readonly BackupUpgrader[] = [
   },
   // 003 solo cambia índices.
   { from: 2, to: 3, upgrade: (file) => file },
+  {
+    // 004 añade tablas y dos columnas que admiten NULL.
+    from: 3,
+    to: 4,
+    upgrade(file) {
+      addColumn(file, 'debts', 'contact_option_id', null);
+      addColumn(file, 'debt_entries', 'category_option_id', null);
+      for (const table of SCHEMA_4_TABLES) file.tables[table] = { columns: [...COLUMNS[table]], rows: [] };
+      return file;
+    },
+  },
 ];
 
 /** Upgraders del sobre. La versión 1 es la primera publicada. */

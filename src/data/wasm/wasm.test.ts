@@ -4,7 +4,7 @@
 import sqlite3InitModule, { type Sqlite3Static } from '@sqlite.org/sqlite-wasm';
 import { afterEach, describe, expect, it } from 'vitest';
 import { DomainError } from '../../core/errors';
-import { LATEST_SCHEMA_VERSION, openDatabase, type OpenedDatabase } from '../index';
+import { openDatabase, type OpenedDatabase } from '../index';
 import { SqlError } from '../errors';
 import { migrate, readSchemaVersion } from '../migrate';
 import { LATEST_SCHEMA_VERSION } from '../migrations';
