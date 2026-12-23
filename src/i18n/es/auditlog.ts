@@ -40,6 +40,7 @@ export default {
   'auditlog.action.created': 'Creación',
   'auditlog.action.edit': 'Editado',
   'auditlog.action.void': 'Anulado',
+  'auditlog.action.discard': 'Borrador descartado',
   'auditlog.action.restore': 'Restaurado',
   'auditlog.action.batch_create': 'Lote',
   'auditlog.action.batch_void': 'Lote anulado',

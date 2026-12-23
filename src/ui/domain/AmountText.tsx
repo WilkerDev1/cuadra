@@ -16,7 +16,7 @@ export type AmountSize = 'hero' | 'l' | 'm' | 'row' | 'table';
 export interface AmountTextProps {
   /** Entero en unidad menor. Con `kind` llega positivo; sin `kind` es un saldo con signo. */
   minor: Minor;
-  currency?: Currency;
+  currency: Currency;
   locale?: string;
   /** `hero` protagonista (usa `HeroAmount`), `l` saldo de una cuenta, `m` totales y fichas, `row` filas, `table` tablas. */
   size?: AmountSize;
@@ -99,7 +99,7 @@ function rolling(text: string, roll: Roll, after = 0): ReactNode {
 /** Toda cifra de dinero de la app: signo antes que color, tabular, nunca truncada, leída en palabras. */
 export function AmountText({
   minor,
-  currency = DEFAULT_CURRENCY,
+  currency,
   locale,
   size = 'row',
   notation = 'sign',

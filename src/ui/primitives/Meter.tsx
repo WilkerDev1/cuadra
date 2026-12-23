@@ -1,4 +1,4 @@
-import type { CSSProperties } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import { cx } from '../lib';
 
 export interface MeterProps {
@@ -10,15 +10,26 @@ export interface MeterProps {
   tone?: 'ok' | 'warn' | 'over';
   /** Nombre y lectura para el lector de pantalla. Sin él la barra es un dibujo: las cifras tienen que estar al lado. */
   label?: string;
+  /** «RD$1,800 de RD$2,000». Con él, el rótulo y la cifra se leen encima y la barra es el dibujo. */
+  detail?: ReactNode;
   className?: string;
 }
 
 const clamp = (n: number) => Math.min(1, Math.max(0, Number.isFinite(n) ? n : 0));
 
 /** Cuánto de un tope o de una meta: presupuesto, apartado, factura a medio pagar. Para algo que avanza solo, `Progress`. */
-export function Meter({ value, pending = 0, tone = 'ok', label, className }: MeterProps) {
+export function Meter({ value, pending = 0, tone = 'ok', label, detail, className }: MeterProps) {
   const done = clamp(value);
   const both = clamp(value + pending);
+  if (detail !== undefined) {
+    return (
+      <span className={cx('ui-metered', className)} data-tone={tone}>
+        <span>{label}</span>
+        <span className="num">{detail}</span>
+        <Meter value={value} pending={pending} tone={tone} />
+      </span>
+    );
+  }
   return (
     <span
       className={cx('ui-meter', `ui-meter--${tone}`, className)}

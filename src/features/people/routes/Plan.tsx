@@ -11,7 +11,7 @@ import { useToday } from '../../../app/state/day';
 import { debtMovementKind, isOpenAccount, type DebtDetail, type Id } from '../../../core';
 import { useT } from '../../../i18n';
 import { formatDate } from '../../../i18n/format';
-import { AmountText, Banner, Button, ButtonGroup, DateField, EmptyState, Field, Input, SheetSave, Skeleton } from '../../../ui';
+import { AmountText, Banner, Button, ButtonGroup, DateField, EmptyState, Field, FieldGroup, Input, SheetSave, Skeleton } from '../../../ui';
 import { firstDate, installmentsOf, lastDate, MAX_INSTALLMENTS, planRule, type PlanEvery } from '../logic/people';
 import '../people.css';
 
@@ -78,18 +78,20 @@ function Form({ d }: { d: DebtDetail }) {
           </>
         ) : null}
       </output>
-      <Field id="plan-count" label={t('debts.plan.count')} {...(wrong && !ok ? { error: t('debts.plan.count.bad', { max: MAX_INSTALLMENTS }) } : {})}>
-        <Input value={count} inputMode="numeric" autoComplete="off" maxLength={3} onChange={(e) => dirty(setCount)(e.currentTarget.value)} />
-      </Field>
-      <Field label={t('debts.plan.every')}>
-        <ButtonGroup label={t('debts.plan.every')} options={(['week', 'fortnight', 'month'] as const).map((v) => ({ value: v, label: t(`debts.plan.${v}`) }))} value={every} onChange={dirty(setEvery)} fullWidth />
-      </Field>
-      <Field label={t('debts.plan.first')}>
-        <DateField value={from} today={today} min={today} future="ok" quick={false} onChange={(v) => v !== '' && dirty(setStart)(v)} />
-      </Field>
-      <Field label={t(d.side === 'owed' ? 'contacts.account.in' : 'contacts.account.out')}>
-        <AccountPicker accounts={accounts} value={accountId} onChange={dirty(setPicked)} />
-      </Field>
+      <FieldGroup>
+        <Field id="plan-count" label={t('debts.plan.count')} {...(wrong && !ok ? { error: t('debts.plan.count.bad', { max: MAX_INSTALLMENTS }) } : {})}>
+          <Input value={count} inputMode="numeric" autoComplete="off" maxLength={3} onChange={(e) => dirty(setCount)(e.currentTarget.value)} />
+        </Field>
+        <Field label={t('debts.plan.every')}>
+          <ButtonGroup label={t('debts.plan.every')} options={(['week', 'fortnight', 'month'] as const).map((v) => ({ value: v, label: t(`debts.plan.${v}`) }))} value={every} onChange={dirty(setEvery)} fullWidth />
+        </Field>
+        <Field label={t('debts.plan.first')}>
+          <DateField value={from} today={today} min={today} future="ok" quick={false} onChange={(v) => v !== '' && dirty(setStart)(v)} />
+        </Field>
+        <Field label={t(d.side === 'owed' ? 'contacts.account.in' : 'contacts.account.out')}>
+          <AccountPicker accounts={accounts} value={accountId} onChange={dirty(setPicked)} />
+        </Field>
+      </FieldGroup>
       <SheetSave>
         <Button type="submit" variant="primary" size="lg" fullWidth loading={save.isPending}>{t('debts.plan.do')}</Button>
       </SheetSave>

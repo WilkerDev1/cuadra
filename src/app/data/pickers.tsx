@@ -6,7 +6,7 @@ import { isOpenAccount } from '../../core';
 import { useT } from '../../i18n';
 import { ACCOUNT_ICON, AmountText, Combobox, cssColor, type ComboboxProps, type ComboOption } from '../../ui';
 import { accountTypeFromName } from './accountType';
-import { useAuth, useWorkspace, useWorkspaceId } from './hooks';
+import { useAuth, useCurrency, useWorkspaceId } from './hooks';
 import { queryDefs } from './queryDefs';
 import { useCuadraMutation } from './useCuadraMutation';
 import { useCuadraQuery } from './useCuadraQuery';
@@ -48,7 +48,7 @@ export interface AccountPickerProps extends Shared {
 
 /** Cuenta, con su saldo. Dentro de un `Field`, o con `label`. */
 export function AccountPicker({ accounts, value, onChange, onClear, create = true, ...rest }: AccountPickerProps) {
-  const currency = useWorkspace().data?.currency;
+  const currency = useCurrency();
   const uses = useUses({ by: 'account' });
   const add = useCreateAccount();
   // Prestado no se crea nada: lo nuevo no es cosa de quien tiene el aparato.
@@ -59,7 +59,7 @@ export function AccountPicker({ accounts, value, onChange, onClear, create = tru
     icon: ACCOUNT_ICON[a.type],
     inactive: !isOpenAccount(a),
     uses: uses.get(a.id) ?? 0,
-    detail: <AmountText minor={a.balanceMinor} size="row" {...(currency === undefined ? {} : { currency })} />,
+    detail: <AmountText minor={a.balanceMinor} size="row" currency={currency} />,
   }));
   return (
     <Combobox

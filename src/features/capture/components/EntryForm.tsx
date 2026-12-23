@@ -624,6 +624,7 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
           <AccountChip
             name={account?.name ?? t('account.choose')}
             accountType={account?.type ?? 'cash'}
+            currency={currency}
             aria-expanded={panel === 'account'}
             aria-label={t('account.change', { name: account?.name ?? '' })}
             onClick={() => toggle('account')}

@@ -304,6 +304,7 @@ export type AuditAction =
   | 'edit'
   | 'void'
   | 'restore'
+  | 'discard' // se tiró un borrador. No es anular: el documento nunca llegó a valer
   | 'batch_create'
   | 'batch_void'
   | 'batch_restore'

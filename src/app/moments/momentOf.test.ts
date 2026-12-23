@@ -83,6 +83,8 @@ describe('momentOf', () => {
     const cleared = { fact: 'debt_cleared', debtId: 'd', name: 'Ana', side: 'owed' } as const;
     expect(factOf([cleared])).toMatchObject({ kind: 'debt_cleared', level: 'confirm', stamp: false, subjectId: 'd', params: { name: 'Ana' } });
     expect(factOf([{ ...cleared, side: 'owe' }])?.announce).toBe('moments.debt_cleared_owe');
+    expect(factOf([{ ...cleared, rest: true }])?.announce).toBe('moments.debt_cleared_one');
+    expect(factOf([{ ...cleared, side: 'owe', rest: true }])?.announce).toBe('moments.debt_cleared_one_owe');
     expect(factOf([cleared, { fact: 'invoice_paid', invoiceId: 'i', number: 7 }])).toMatchObject({ kind: 'invoice_paid', subjectId: 'i', params: { number: 7 } });
     expect(factOf([])).toBeNull();
     const event = { workspaceId: 'w', tables: ['debts' as const], action: null, facts: [cleared] };
@@ -108,7 +110,7 @@ describe('momentOf', () => {
 
 describe('textos', () => {
   it('cada tipo tiene el suyo, sin exclamaciones ni rayas', () => {
-    const keys = [...MOMENT_KINDS.map((k) => `moments.${k}`), 'moments.import_matched', 'moments.backup_first', 'moments.debt_cleared_owe'];
+    const keys = [...MOMENT_KINDS.map((k) => `moments.${k}`), 'moments.import_matched', 'moments.backup_first', 'moments.debt_cleared_owe', 'moments.debt_cleared_one', 'moments.debt_cleared_one_owe'];
     for (const key of keys) {
       expect(hasKey(key), key).toBe(true);
       expect(t(key, { n: 2, name: 'Ana', number: 7, date: '30 nov' }), key).not.toMatch(/[¡!—⟦{]/);
