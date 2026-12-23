@@ -16,6 +16,7 @@ import {
   type JournalEntryRecord,
   type FilingRecord,
   type PeriodClosingRecord,
+  type StatementRecord,
   type TransactionRecord,
   type TransactionTaxRecord,
   type VerificationCodeRecord,
@@ -23,6 +24,7 @@ import {
 import type { Id, IntegrityProblem, IntegrityReport, IsoDate } from '../types';
 import { base32Of, canonicalJson, codeStands, ISSUE_MESSAGE } from './codes';
 import { periodFigures, sameFigures, type ClosingSnapshot } from './period';
+import { EMPTY_STATEMENT_DIGEST, statementDigests } from './statement';
 import { chainHash, groupBy, scopeOf, sealOf, type SealedMovement, type SealedTax, type SealPair } from './seal';
 
 /** Problemas que se devuelven con detalle; el resto solo se cuenta. */
@@ -263,6 +265,37 @@ async function checkCounts(tx: SqlExecutor, workspaceId: Id, problems: ProblemSi
 }
 
 /**
+ * Conciliaciones. La acción que termina una lleva copia de la fila y un resumen de sus líneas y parejas; manda la última
+ * de terminar, reabrir o descartar. Así se nota una retocada, terminada o reabierta sin dejar constancia, o borrada.
+ */
+async function checkStatements(tx: SqlExecutor, workspaceId: Id, problems: ProblemSink): Promise<void> {
+  const rows = await tx.all<StatementRecord>(`SELECT ${selectColumns('statements')} FROM statements WHERE workspace_id = ? ORDER BY created_at, id`, [workspaceId]);
+  const history = await tx.all<{ action: string; id: string; copy: string | null }>(
+    `SELECT a.action, a.entity_id AS id, (SELECT c.new_value FROM audit_log_changes c WHERE c.action_id = a.id AND c.entity_id = a.entity_id AND c.path = '*') AS copy
+     FROM audit_log a LEFT JOIN audit_chain k ON k.action_id = a.id WHERE a.workspace_id = ? AND a.entity_type = 'statement' ORDER BY k.pos, a.at, a.id`,
+    [workspaceId],
+  );
+  if (rows.length === 0 && history.length === 0) return;
+  const digests = await statementDigests(tx, { workspaceId });
+  const last = new Map<Id, (typeof history)[number]>();
+  // Anotar, agrupar o dejar fuera una línea también pasan por el historial, pero no cambian su estado.
+  for (const h of history) if (!last.has(h.id) || ['reconcile', 'reopen', 'void'].includes(h.action)) last.set(h.id, h);
+  for (const row of rows) {
+    const h = last.get(row.id);
+    last.delete(row.id);
+    const expected = h?.action === 'reconcile' ? 'done' : h?.action === 'void' ? 'discarded' : 'open';
+    const copy = row.status === 'done' ? parse<Record<string, SqlValue>>(h?.copy) : null;
+    const faithful =
+      h !== undefined &&
+      row.status === expected &&
+      (row.status !== 'done' ||
+        (copy !== null && COLUMNS.statements.every((c) => copy[c] === row[c]) && copy['digest'] === (digests.get(row.id) ?? EMPTY_STATEMENT_DIGEST)));
+    if (!faithful) problems.add({ code: 'statement_changed', statementId: row.id });
+  }
+  for (const statementId of last.keys()) problems.add({ code: 'statement_changed', statementId });
+}
+
+/**
  * Asientos de ajuste. Su contenido no cambia nunca y anularlos deja rastro, así que cada uno tiene que ser igual a la
  * copia que guardó el historial. Con ella delante, un asiento descuadrado solo puede venir de fuera.
  */
@@ -442,6 +475,7 @@ async function attempt(driver: SqlDriver, clock: Clock, workspaceId: Id | null, 
       await checkSeq(tx, workspaceId, problems);
       await checkClosings(tx, workspaceId, problems);
       await checkCounts(tx, workspaceId, problems);
+      await checkStatements(tx, workspaceId, problems);
       await checkJournals(tx, workspaceId, problems);
       await checkFilings(tx, workspaceId, problems);
       await checkCodes(tx, workspaceId, problems);

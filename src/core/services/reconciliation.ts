@@ -8,7 +8,7 @@
 // - Que un movimiento conciliado no cambie lo guardan movement-guard.ts y el trigger `reconciled_movement` (005).
 import { addDays } from '../dates';
 import { DomainError, isDomainError, isErrorCode, type ErrorCode } from '../errors';
-import { sha256Hex } from '../sha256';
+import { EMPTY_STATEMENT_DIGEST, statementDigests } from '../integrity/statement';
 import type { SqlExecutor, SqlValue } from '../ports';
 import { fromJson, insertSql, recordValues, selectColumns, toCurrency, type AccountRecord, type StatementLineRowRecord, type StatementRecord, type WorkspaceRecord } from '../sql/rows';
 import { balanceOf, type LineState, type StatementBalance } from '../statements/balance';
@@ -250,9 +250,11 @@ const MOVEMENT = `t.id, t.seq, t.date, t.kind, t.description, t.status, ${SIGNED
 
 type LineNote = { ignored: string } | { with: Id };
 type LineCore = Omit<StatementLineView, 'proposal' | 'near'> & { ignoredAt: Timestamp | null; main: boolean };
+type CoreRow = StatementRecord & { account_name: string; account_archived: string | null; workspace_archived: string | null; before_minor: number };
 interface Core {
   row: StatementRecord;
-  account: AccountRecord;
+  account: Pick<AccountRecord, 'id' | 'name' | 'archived_at'>;
+  workspaceArchived: boolean;
   beforeMinor: Minor;
   lines: LineCore[];
   byId: ReadonlyMap<Id, LineCore>;
@@ -276,14 +278,17 @@ async function requireAccount(tx: Pick<SqlExecutor, 'get'>, id: Id): Promise<Acc
 
 /** La conciliación con sus líneas y parejas. El estado de cada línea sale de lo guardado; no se apunta en ningún sitio. */
 async function loadCore(tx: SqlExecutor, id: Id): Promise<Core> {
-  const row = await requireStatement(tx, id);
-  const account = await requireAccount(tx, row.account_id);
-  const before = await tx.get<{ minor: number }>(
-    `SELECT COALESCE(SUM(${SIGNED}), 0) AS minor FROM statements s JOIN statement_items i ON i.statement_id = s.id
-     JOIN transactions t ON t.id = i.transaction_id
-     WHERE s.account_id = ? AND s.status = 'done' AND t.status = 'active' AND s.id <> ? AND (s.through_date < ? OR (s.through_date = ? AND s.created_at < ?))`,
-    [row.account_id, id, row.through_date, row.through_date, row.created_at],
+  // La cabecera y lo ya conciliado en las anteriores, en un viaje.
+  const head = await tx.get<CoreRow>(
+    `SELECT ${selectColumns('statements', 'x')}, a.name AS account_name, a.archived_at AS account_archived, w.archived_at AS workspace_archived,
+       (SELECT COALESCE(SUM(${SIGNED}), 0) FROM statements s JOIN statement_items i ON i.statement_id = s.id JOIN transactions t ON t.id = i.transaction_id
+         WHERE s.account_id = x.account_id AND s.status = 'done' AND t.status = 'active' AND s.id <> x.id
+           AND (s.through_date < x.through_date OR (s.through_date = x.through_date AND s.created_at < x.created_at))) AS before_minor
+     FROM statements x JOIN accounts a ON a.id = x.account_id JOIN workspaces w ON w.id = x.workspace_id WHERE x.id = ?`,
+    [id],
   );
+  if (head === undefined) throw new DomainError('not_found', { entity: 'statement', id });
+  const { account_name, account_archived, workspace_archived, before_minor, ...row } = head;
   const lineRows = await tx.all<StatementLineRowRecord>(`SELECT ${selectColumns('statement_lines')} FROM statement_lines WHERE statement_id = ? ORDER BY ord`, [id]);
   const items = await tx.all<MovementRow & { line_id: string | null; marked_at: string }>(
     `SELECT ${MOVEMENT}, i.line_id, i.created_at AS marked_at FROM statement_items i JOIN transactions t ON t.id = i.transaction_id
@@ -293,8 +298,8 @@ async function loadCore(tx: SqlExecutor, id: Id): Promise<Core> {
   const notes = new Map<Id, LineNote>();
   if (lineRows.some((l) => l.ignored_at !== null)) {
     const found = await tx.all<{ line: string; note: string | null }>(
-      `SELECT c.entity_id AS line, c.new_value AS note FROM audit_log a JOIN audit_log_changes c ON c.action_id = a.id
-       WHERE a.entity_type = 'statement' AND a.entity_id = ? AND c.path = 'line' ORDER BY a.at, a.id`,
+      `SELECT c.entity_id AS line, c.new_value AS note FROM audit_log a JOIN audit_log_changes c ON c.action_id = a.id LEFT JOIN audit_chain k ON k.action_id = a.id
+       WHERE a.entity_type = 'statement' AND a.entity_id = ? AND c.path = 'line' ORDER BY k.pos, a.at, a.id`,
       [id],
     );
     for (const f of found) {
@@ -343,7 +348,9 @@ async function loadCore(tx: SqlExecutor, id: Id): Promise<Core> {
       main: with_ === null,
     };
   });
-  return { row, account, beforeMinor: Number(before?.minor ?? 0), lines, byId: new Map(lines.map((l) => [l.id, l])), marked };
+  return {
+    row, account: { id: row.account_id, name: account_name, archived_at: account_archived }, workspaceArchived: workspace_archived !== null, beforeMinor: Number(before_minor), lines, byId: new Map(lines.map((l) => [l.id, l])), marked,
+  };
 }
 
 function summaryOf(core: Core, free: readonly StatementMovement[] = []): StatementSummary {
@@ -362,24 +369,38 @@ function summaryOf(core: Core, free: readonly StatementMovement[] = []): Stateme
 /** Los de la cuenta que no están en ninguna conciliación, de más nuevo a más viejo. */
 const FREE = "t.account_id = ? AND t.status = 'active' AND NOT EXISTS (SELECT 1 FROM statement_items i WHERE i.transaction_id = t.id)";
 
-type CandidateRow = MovementRow & { notes: string; extra: string | null; transfer_group_id: string | null };
-async function loadFree(tx: SqlExecutor, accountId: Id, from: IsoDate | null, to: IsoDate, limit: number): Promise<CandidateRow[]> {
-  return tx.all<CandidateRow>(
-    `SELECT ${MOVEMENT}, t.notes, t.transfer_group_id,
+type FreeRow = MovementRow & { notes: string; extra: string | null; transfer_group_id: string | null; split_group: string | null };
+async function loadFree(tx: SqlExecutor, accountId: Id, from: IsoDate | null, to: IsoDate, limit: number): Promise<FreeRow[]> {
+  return tx.all<FreeRow>(
+    `SELECT ${MOVEMENT}, t.notes, t.transfer_group_id, (SELECT g.group_id FROM transaction_groups g WHERE g.transaction_id = t.id) AS split_group,
        (SELECT group_concat(COALESCE(o.label, v.value_text), ' ') FROM transaction_field_values v
           LEFT JOIN field_options o ON o.id = v.value_option_id WHERE v.transaction_id = t.id) AS extra
      FROM transactions t WHERE ${FREE} AND t.date BETWEEN ? AND ? ORDER BY t.date DESC, t.seq DESC LIMIT ?`,
     [accountId, from ?? '1900-01-01', to, limit],
   );
 }
-const toCandidate = (r: CandidateRow): MatchMovement => ({
-  id: r.id,
-  date: r.date,
-  amountMinor: Number(r.signed),
-  description: r.description,
-  extra: `${r.extra ?? ''} ${r.notes.slice(0, 300)}`,
-  transfer: r.transfer_group_id !== null,
-});
+
+interface Candidates {
+  list: MatchMovement[];
+  /** De lo emparejado a los movimientos de verdad. */
+  expand: (ids: readonly Id[]) => Id[];
+}
+/** Con quién se compara cada línea. Una compra dividida pasó por el banco de una vez, así que sus partes van juntas. */
+async function loadCandidates(tx: SqlExecutor, core: Core): Promise<Candidates> {
+  const rows = await loadFree(tx, core.account.id, windowStart(core), addDays(core.row.through_date, DAYS_AHEAD), MAX_CANDIDATES);
+  const receipts = new Map<Id, FreeRow[]>();
+  for (const r of rows) receipts.set(r.split_group ?? r.id, [...(receipts.get(r.split_group ?? r.id) ?? []), r]);
+  const parts = new Map([...receipts.values()].map((list) => [list[0]!.id, list.map((r) => r.id)]));
+  const list = [...receipts.values()].map((all): MatchMovement => ({
+    id: all[0]!.id,
+    date: all[0]!.date,
+    amountMinor: all.reduce((t, r) => t + Number(r.signed), 0),
+    description: [...new Set(all.map((r) => r.description))].join(' '),
+    extra: all.map((r) => `${r.extra ?? ''} ${r.notes.slice(0, 300)}`).join(' '),
+    transfer: all[0]!.transfer_group_id !== null,
+  }));
+  return { list, expand: (ids) => ids.flatMap((id) => parts.get(id) ?? [id]) };
+}
 const toMatchLine = (l: Pick<LineCore, 'id' | 'ord' | 'date' | 'amountMinor' | 'description' | 'reference'>): MatchLine => ({
   id: l.id, ord: l.ord, date: l.date, amountMinor: l.amountMinor, description: l.description, reference: l.reference,
 });
@@ -599,22 +620,6 @@ const auditOf = (core: Core, more: Pick<AuditRecordInput, 'action' | 'message' |
 });
 
 /**
- * Lo que dice una terminada, sin ids: así vale también para el espacio importado. Entra lo que tapa la diferencia (líneas,
- * parejas, montos y si cuentan), y verificar lo compara con la copia que lleva la acción.
- */
-export async function statementDigest(tx: SqlExecutor, id: Id): Promise<string> {
-  const lines = await tx.all<{ ord: number; date: string; amount_minor: number; description: string; reference: string; ignored: number }>(
-    'SELECT ord, date, amount_minor, description, reference, ignored_at IS NOT NULL AS ignored FROM statement_lines WHERE statement_id = ? ORDER BY ord', [id]);
-  const items = await tx.all<{ seq: number; signed: number; active: number; ord: number | null }>(
-    `SELECT t.seq, ${SIGNED} AS signed, t.status = 'active' AS active, l.ord FROM statement_items i JOIN transactions t ON t.id = i.transaction_id
-     LEFT JOIN statement_lines l ON l.id = i.line_id WHERE i.statement_id = ? ORDER BY t.seq`, [id]);
-  return sha256Hex(JSON.stringify([
-    lines.map((l) => [Number(l.ord), l.date, Number(l.amount_minor), l.description, l.reference, Number(l.ignored)]),
-    items.map((i) => [Number(i.seq), Number(i.signed), Number(i.active), i.ord === null ? null : Number(i.ord)]),
-  ]));
-}
-
-/**
  * La casilla «Conciliado» de antes. Con la primera conciliación terminada deja de pedirse: el campo se desactiva (sus
  * marcas se quedan y se puede reactivar) y las vistas que filtraban por él pasan al filtro nuevo.
  */
@@ -703,10 +708,10 @@ async function proposalsFor(tx: SqlExecutor, core: Core, st: UpcomingState): Pro
   const pending = core.lines.filter((l) => l.state === 'pending').map(toMatchLine);
   const proposals = new Map<Id, StatementProposal>();
   if (pending.length === 0) return { proposals, near: new Map() };
-  const candidates = await loadFree(tx, core.account.id, windowStart(core), addDays(core.row.through_date, DAYS_AHEAD), MAX_CANDIDATES);
-  const result = matchStatement(pending, candidates.map(toCandidate));
+  const { list, expand } = await loadCandidates(tx, core);
+  const result = matchStatement(pending, list);
   for (const m of result.matches) {
-    for (const lineId of m.lineIds) proposals.set(lineId, { as: 'match', lineIds: m.lineIds, transactionIds: m.movementIds, sure: m.level === 'sure', reasons: m.reasons });
+    for (const lineId of m.lineIds) proposals.set(lineId, { as: 'match', lineIds: m.lineIds, transactionIds: expand(m.movementIds), sure: m.level === 'sure', reasons: m.reasons });
   }
   const rest = pending.filter((l) => !proposals.has(l.id));
   if (rest.length > 0) {
@@ -762,8 +767,7 @@ export function createReconciliationService(deps: CoreDeps): ReconciliationServi
     return mutate(deps, await workspaceOf(id), reason, async (ctx) => {
       const core = await loadCore(ctx.tx, id);
       requireOpen(core);
-      const ws = await ctx.tx.get<{ archived_at: string | null }>('SELECT archived_at FROM workspaces WHERE id = ?', [core.row.workspace_id]);
-      if (ws?.archived_at != null) throw new DomainError('workspace_archived', { workspaceId: core.row.workspace_id });
+      if (core.workspaceArchived) throw new DomainError('workspace_archived', { workspaceId: core.row.workspace_id });
       return fn(ctx, core);
     });
   }
@@ -859,9 +863,9 @@ export function createReconciliationService(deps: CoreDeps): ReconciliationServi
         const changes: AuditRecordInput['changes'] = [];
         const isFirst = (await ctx.tx.get("SELECT 1 AS x FROM statements WHERE account_id = ? AND status = 'done' LIMIT 1", [account.id])) === undefined;
         if (core.lines.length > 0) {
-          const candidates = await loadFree(ctx.tx, account.id, windowStart(core), addDays(row.through_date, DAYS_AHEAD), MAX_CANDIDATES);
-          const sure = matchStatement(core.lines.map(toMatchLine), candidates.map(toCandidate)).matches.filter((m) => m.level === 'sure');
-          await link(ctx, core, sure.map((m) => ({ lineIds: m.lineIds, transactionIds: m.movementIds })));
+          const { list, expand } = await loadCandidates(ctx.tx, core);
+          const sure = matchStatement(core.lines.map(toMatchLine), list).matches.filter((m) => m.level === 'sure');
+          await link(ctx, core, sure.map((m) => ({ lineIds: m.lineIds, transactionIds: expand(m.movementIds) })));
           core = await loadCore(ctx.tx, row.id);
           if (isFirst) {
             const old = await settleOpening(ctx, core);
@@ -990,7 +994,7 @@ export function createReconciliationService(deps: CoreDeps): ReconciliationServi
         const now = nowOf(ctx);
         const row: StatementRecord = { ...core.row, status: 'done', done_at: now, updated_at: now };
         await ctx.tx.run("DELETE FROM statement_items WHERE statement_id = ? AND transaction_id IN (SELECT id FROM transactions WHERE status = 'voided')", [id]);
-        const digest = await statementDigest(ctx.tx, id);
+        const digest = (await statementDigests(ctx.tx, { id })).get(id) ?? EMPTY_STATEMENT_DIGEST;
         await ctx.tx.run("UPDATE statements SET status = 'done', done_at = ?, updated_at = ? WHERE id = ?", [now, now, id]);
         ctx.touch('statements', 'statement_items');
         const old = await retireOldField(ctx, row.workspace_id);

@@ -64,7 +64,7 @@ describe('definiciones de consultas', () => {
 
   it('el listado de movimientos depende de todas las tablas que lo alteran', () => {
     expect(queryDefs.transactions('w', {}).tables).toEqual(TX_TABLES);
-    for (const table of ['transactions', 'transaction_field_values', 'accounts', 'fields', 'field_options', 'batches']) {
+    for (const table of ['transactions', 'transaction_field_values', 'accounts', 'fields', 'field_options', 'batches', 'transaction_groups', 'statements', 'statement_items']) {
       expect(TX_TABLES).toContain(table);
     }
     expect(queryDefs.workspaces().tables).toEqual(expect.arrayContaining(['workspaces', 'accounts', 'transactions']));

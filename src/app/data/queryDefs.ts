@@ -37,6 +37,8 @@ export const TX_TABLES: TableName[] = [
   'field_options',
   'batches',
   'transaction_groups',
+  'statements',
+  'statement_items',
 ];
 
 /** Lo que cambia lo apartado y, con ello, el disponible de las cuentas. */

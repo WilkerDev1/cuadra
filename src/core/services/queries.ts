@@ -44,6 +44,7 @@ import {
   type TransactionRecord,
   type WorkspaceRecord,
 } from '../sql/rows';
+import { statementOfRowSql, toStatementMark } from '../sql/statements';
 import type {
   Account,
   AccountWithBalance,
@@ -491,7 +492,7 @@ export interface RowQuery {
   runningAccountId?: Id | null;
 }
 
-type RowRecord = TransactionRecord & { vals: string; cp: string | null; split: string | null; running_minor: number | null };
+type RowRecord = TransactionRecord & { vals: string; cp: string | null; split: string | null; mark: string | null; running_minor: number | null };
 
 export async function selectRows(exec: SqlExecutor, q: RowQuery): Promise<TransactionRow[]> {
   const params: Record<string, SqlValue> = { ...q.params };
@@ -535,6 +536,7 @@ export async function selectRows(exec: SqlExecutor, q: RowQuery): Promise<Transa
       (SELECT json_array(o.account_id, o.id, o.seq) FROM transactions o
          WHERE p.transfer_group_id IS NOT NULL AND o.transfer_group_id = p.transfer_group_id AND o.id <> p.id) AS cp,
       ${splitOfRowSql('p')} AS split,
+      ${statementOfRowSql('p')} AS mark,
       ${runningCol}
     FROM ${from}
     ORDER BY ${orderBy(q.order, 'p')}`;
@@ -563,7 +565,7 @@ function rowFromRecord(r: RowRecord): TransactionRow {
     const [accountId, transactionId, seq] = JSON.parse(r.cp) as [Id, Id, number];
     counterpart = { accountId, transactionId, seq };
   }
-  const tx = toTransaction(r, values, counterpart);
+  const tx = toTransaction(r, values, counterpart, toStatementMark(r.mark));
   let split: TransactionRow['split'] = null;
   if (r.split !== null) {
     const [groupId, part, parts, total] = JSON.parse(r.split) as [Id, number, number, number];

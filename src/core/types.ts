@@ -93,6 +93,8 @@ export interface Transaction {
   transferGroupId: Id | null;
   /** Solo en transferencias: la cuenta del otro lado y el id del otro movimiento. */
   counterpart: { accountId: Id; transactionId: Id; seq: number } | null;
+  /** La conciliación donde está marcado. Con `done`, monto y fecha quedan fijos hasta reabrirla. */
+  statement: { id: Id; done: boolean; throughDate: IsoDate } | null;
   recordedAt: Timestamp;
   updatedAt: Timestamp;
   values: FieldValues;
@@ -504,6 +506,7 @@ export type IntegrityProblem =
   | { code: 'seq_gap'; accountId: Id; seq: number } // falta un número de la cuenta
   | { code: 'count_changed'; cashCountId: Id } // un arqueo ya no dice lo que se anotó, o falta
   | { code: 'journal_changed'; journalEntryId: Id } // un asiento de ajuste cambió por fuera, falta o sobra
+  | { code: 'statement_changed'; statementId: Id } // una conciliación terminada ya no dice lo que se terminó, o falta
   | { code: 'filing_changed'; filingId: Id } // lo presentado ya no dice lo que se anotó, o falta
   | { code: 'closing_drift'; closingId: Id; throughDate: IsoDate } // lo cerrado ya no suma lo que sumaba
   | { code: 'code_orphan'; verificationCode: string }; // un código emitido apunta a un punto de la cadena que ya no es ese

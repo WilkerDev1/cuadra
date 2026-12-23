@@ -112,4 +112,33 @@ describe('planes de consulta y viajes al motor', () => {
     // (docs/ARCHITECTURE.md §3.10).
     expect(n).toBeLessThanOrEqual(20);
   });
+
+  it('«sin conciliar» y el dato de cada fila salen por clave, en los mismos viajes', async () => {
+    const plain = await watch(() => cuadra.queries.listTransactions(ws, { filter: { accountIds: [cash] } }));
+    const open = await watch(() => cuadra.queries.listTransactions(ws, { filter: { accountIds: [cash], reconciled: false } }));
+    expect(open.trips).toBe(plain.trips);
+    for (const p of open.plans) {
+      expect(p.plan, p.sql).not.toMatch(FULL_SCAN);
+      expect(p.plan, p.sql).not.toMatch(/SCAN (si|st|statements|statement_items)\b/);
+    }
+    expect(planOf(open.plans, 'AS mark')).toMatch(/SEARCH si USING PRIMARY KEY \(transaction_id=\?\)/);
+    const id = (await cuadra.queries.listTransactions(ws, { filter: {}, limit: 1 })).items[0]!.id;
+    expect((await watch(() => cuadra.transactions.get(id))).trips).toBeLessThanOrEqual(4); // con BEGIN y COMMIT
+  });
+
+  it('una conciliación se lee entera en pocos viajes, tenga las líneas que tenga', async () => {
+    const text = (n: number) => ['Fecha,Descripción,Monto,Balance', ...Array.from({ length: n }, (_, i) => `2026-06-10,VENTA ${i},${((100 + i) / 100).toFixed(2)},${(i * 10).toFixed(2)}`)].join('\n');
+    const counts: number[] = [];
+    for (const n of [5, 60]) {
+      const v = (await cuadra.reconciliation.start({ accountId: cash, source: { kind: 'text', text: text(n) }, closingMinor: 1 })).value;
+      const { trips: read, plans } = await watch(() => cuadra.reconciliation.get(v.statement.id));
+      counts.push(read);
+      for (const p of plans) expect(p.plan, p.sql).not.toMatch(FULL_SCAN);
+      const lines = v.lines.filter((l) => l.state === 'matched').slice(0, 1).map((l) => l.id);
+      if (lines.length > 0) expect((await watch(() => cuadra.reconciliation.unmatch(v.statement.id, lines))).trips).toBeLessThanOrEqual(15);
+      await cuadra.reconciliation.discard(v.statement.id);
+    }
+    expect(counts[1]).toBe(counts[0]);
+    expect(counts[0]).toBeLessThanOrEqual(20);
+  });
 });

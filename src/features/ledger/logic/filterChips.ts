@@ -94,6 +94,10 @@ export function filterChips(filter: TxFilter, ctx: ChipsCtx): FilterChip[] {
     const { batchId: _b, ...rest } = filter;
     chips.push({ id: 'batch', label: ctx.t('ledger.filter.batch'), value: ctx.t('ledger.filter.batchOne'), without: rest });
   }
+  if (filter.reconciled !== undefined) {
+    const { reconciled, ...rest } = filter;
+    chips.push({ id: 'reconciled', label: ctx.t('ledger.filter.reconciled'), value: ctx.t(reconciled ? 'ledger.filter.reconciled.yes' : 'ledger.filter.reconciled.no'), without: rest });
+  }
   for (const cond of filter.fields ?? []) {
     const field = ctx.fields.find((f) => f.id === cond.fieldId);
     const others = (filter.fields ?? []).filter((c) => c !== cond);

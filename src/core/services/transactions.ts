@@ -23,6 +23,7 @@ import {
   type FieldValueRecord,
   type TransactionRecord,
 } from '../sql/rows';
+import { statementOfRowSql, toStatementMark } from '../sql/statements';
 import { buildSearchText, escapeLike, normalizeSearch } from '../text';
 import type {
   AuditEntry,
@@ -168,8 +169,9 @@ const TX_COLUMNS = selectColumns('transactions');
 
 /** Dos viajes: el movimiento con los que van con él (otro lado o partes), y los valores de todos. */
 export async function loadOne(ex: SqlExecutor, id: Id): Promise<Loaded> {
-  const records = await ex.all<TransactionRecord & { split_group: string | null }>(
-    `SELECT ${TX_COLUMNS}, (SELECT g.group_id FROM transaction_groups g WHERE g.transaction_id = transactions.id) AS split_group
+  const records = await ex.all<TransactionRecord & { split_group: string | null; mark: string | null }>(
+    `SELECT ${TX_COLUMNS}, (SELECT g.group_id FROM transaction_groups g WHERE g.transaction_id = transactions.id) AS split_group,
+       ${statementOfRowSql('transactions')} AS mark
      FROM transactions WHERE id IN (
        SELECT :id
        UNION SELECT o.id FROM transactions t JOIN transactions o ON o.transfer_group_id = t.transfer_group_id WHERE t.id = :id
@@ -189,10 +191,10 @@ export async function loadOne(ex: SqlExecutor, id: Id): Promise<Loaded> {
   const cp = (r: TransactionRecord) => ({ accountId: r.account_id, transactionId: r.id, seq: Number(r.seq) });
   if (record.transfer_group_id !== null) {
     const pair = records.find((r) => r.id !== id);
-    const tx = toTransaction(record, values.get(id) ?? {}, pair ? cp(pair) : null);
-    return { tx, other: pair ? { tx: toTransaction(pair, values.get(pair.id) ?? {}, cp(record)) } : null, receipt: null };
+    const tx = toTransaction(record, values.get(id) ?? {}, pair ? cp(pair) : null, toStatementMark(record.mark));
+    return { tx, other: pair ? { tx: toTransaction(pair, values.get(pair.id) ?? {}, cp(record), toStatementMark(pair.mark)) } : null, receipt: null };
   }
-  const members = records.map((r) => toTransaction(r, values.get(r.id) ?? {}, null));
+  const members = records.map((r) => toTransaction(r, values.get(r.id) ?? {}, null, toStatementMark(r.mark)));
   return {
     tx: members.find((m) => m.id === id)!,
     other: null,

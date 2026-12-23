@@ -162,6 +162,7 @@ function checkFilter(x: unknown, path: string): Check {
   if (x['text'] !== undefined && typeof x['text'] !== 'string') return `${path}.text`;
   if (x['status'] !== undefined && !oneOf(['active', 'voided', 'all'] as const, x['status'])) return `${path}.status`;
   if (x['batchId'] !== undefined && typeof x['batchId'] !== 'string') return `${path}.batchId`;
+  if (x['reconciled'] !== undefined && typeof x['reconciled'] !== 'boolean') return `${path}.reconciled`;
   if (x['fields'] !== undefined) {
     if (!Array.isArray(x['fields'])) return `${path}.fields`;
     for (const [i, c] of x['fields'].entries()) {
@@ -438,6 +439,7 @@ export function isFiltered(filter: TxFilter): boolean {
     (filter.text?.trim() ?? '') !== '' ||
     (filter.status !== undefined && filter.status !== 'active') ||
     filter.batchId !== undefined ||
+    filter.reconciled !== undefined ||
     (filter.fields?.length ?? 0) > 0
   );
 }
@@ -478,6 +480,7 @@ export function describeFilter(
   if (filter.status === 'voided') lines.push('Estado: Anulados');
   if (filter.status === 'all') lines.push('Estado: Todos');
   if (filter.batchId !== undefined) lines.push('Lote: uno solo');
+  if (filter.reconciled !== undefined) lines.push(`Banco: ${filter.reconciled ? 'Conciliados' : 'Sin conciliar'}`);
 
   const byId = new Map(ctx.fields.map((f) => [f.id, f]));
   for (const cond of filter.fields ?? []) {

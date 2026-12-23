@@ -292,6 +292,36 @@ describe('emparejar', () => {
   });
 });
 
+describe('dato y filtro', () => {
+  it('cada movimiento dice en qué conciliación está, y «sin conciliar» lo filtra', async () => {
+    const m = await month();
+    const extra = await add('2026-06-30', -1_000, 'Cheque sin cobrar');
+    const ids = async (reconciled: boolean) => (await h.cuadra.queries.listTransactions(ws, { filter: { accountIds: [bank], reconciled } })).items.map((r) => r.id).sort();
+    const v = await start({ source: m.source });
+    const row = async (id: Id) => (await h.cuadra.queries.listTransactions(ws, { filter: { accountIds: [bank] } })).items.find((r) => r.id === id)!;
+    // Abierta: se ve la marca, pero todavía no cuenta como conciliado.
+    expect((await row(m.sale)).statement).toEqual({ id: v.statement.id, done: false, throughDate: '2026-06-30' });
+    expect((await row(extra)).statement).toBeNull();
+    expect(await ids(true)).toEqual([]);
+    await R().record(v.statement.id, [{ lineId: line(v, 'COMISION').id }]);
+    await R().finish(v.statement.id);
+    expect((await T().get(m.sale)).statement).toEqual({ id: v.statement.id, done: true, throughDate: '2026-06-30' });
+    expect(await ids(false)).toEqual([extra]);
+    expect(await ids(true)).toHaveLength(4);
+    expect(await h.cuadra.queries.totals(ws, { accountIds: [bank], reconciled: false })).toMatchObject({ count: 1 });
+  });
+
+  it('una compra dividida es una sola línea del banco', async () => {
+    await opening(100_000);
+    const buy = await add('2026-06-10', -30_000, 'Supermercado El Sol');
+    await T().split(buy, { parts: [{ amountMinor: 10_000, values: pick('Luz') }, { amountMinor: 20_000, values: pick('Ventas') }] });
+    const v = await start({ source: csv(100_000, [['2026-06-11', -30_000, 'COMPRA SUPERMERCADO EL SOL']]) });
+    expect(v.lines[0]).toMatchObject({ state: 'matched', auto: true });
+    expect(v.lines[0]!.movements).toHaveLength(2);
+    expect(v).toMatchObject({ differenceMinor: 0, ready: true });
+  });
+});
+
 describe('anotar lo que falta', () => {
   it('en bloque y en una sola acción: fijo, abono, transferencia y movimiento, cada uno por su puerta', async () => {
     await opening(5_000_000);
