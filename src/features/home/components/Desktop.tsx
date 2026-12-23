@@ -2,8 +2,9 @@
 // columnas desiguales (flujo y reparto | atención, cuentas y recientes).
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useMemo } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { useDashboard, useFields, useWorkspace } from '../../../app/data/hooks';
+import { useGo } from '../../../app/registry/navigation';
 import { periodLabel, systemClock, type DashboardData, type GroupBy } from '../../../core';
 import { useT } from '../../../i18n';
 import { AmountText, IconButton, InfoTip, Segmented, cx, type SelectOption } from '../../../ui';
@@ -27,7 +28,7 @@ const dimensionValue = (g: GroupBy): string => (g.by === 'field' ? `field:${g.fi
 
 export function Desktop() {
   const t = useT();
-  const navigate = useNavigate();
+  const go = useGo();
   const [params, setParams] = useSearchParams();
   const today = systemClock.today();
   const sel = parsePeriodParam(params.get('p'));
@@ -117,7 +118,7 @@ export function Desktop() {
 
       <div className="home-grid">
         <div className="home-main">
-          <FlowChart chart={chart} periodLabel={chartLabel} currency={d.currency} hrefFor={openBucket} onOpen={(b) => void navigate(openBucket(b))} />
+          <FlowChart chart={chart} periodLabel={chartLabel} currency={d.currency} hrefFor={openBucket} onOpen={(b) => go(openBucket(b))} />
           <Breakdown
             breakdown={d.breakdown}
             currency={d.currency}
