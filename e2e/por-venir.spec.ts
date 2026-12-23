@@ -98,9 +98,17 @@ test('presupuesto: los topes propuestos se ponen de una vez, y una categoría ab
   const ws = await personal(page);
   await go(page, `/e/${ws}/por-venir/presupuesto`);
   const main = page.getByRole('main');
+  // Antes que nada, cuánto va; retocar un tope propuesto aún no guarda nada.
+  await expect(main.getByText('Llevas gastado')).toBeVisible();
+  const name = /^(Tope de .+?): /.exec((await main.getByRole('button', { name: /^Tope de / }).first().getAttribute('aria-label')) ?? '')![1]!;
+  const cap = main.getByRole('button', { name });
+  await cap.click();
+  await main.getByRole('textbox', { name }).fill('1234');
+  await page.keyboard.press('Enter');
+  await expect(cap).toContainText('1,234');
   await main.getByRole('button', { name: 'Usar estos topes' }).click();
   await expect(main.getByText('Queda del mes')).toBeVisible();
-  await expect(main.getByRole('button', { name: /^Tope de / }).first()).toBeVisible();
+  await expect(cap).toContainText('1,234');
   await undo(page).click();
   await expect(main.getByRole('button', { name: 'Usar estos topes' })).toBeVisible();
 });
@@ -109,7 +117,7 @@ test('apartados: crear uno, meter y sacar', async ({ page, colmado: _ }) => {
   const ws = await personal(page);
   await go(page, `/e/${ws}/por-venir/apartados`);
   const main = page.getByRole('main');
-  await main.getByRole('button', { name: 'Viaje', exact: true }).click();
+  await main.getByRole('link', { name: 'Viaje', exact: true }).click();
   await expect(page.getByRole('textbox', { name: 'Nombre' })).toHaveValue('Viaje');
   await page.getByRole('textbox', { name: /^Meta/ }).fill('50000');
   await page.getByRole('button', { name: 'Guardar', exact: true }).click();

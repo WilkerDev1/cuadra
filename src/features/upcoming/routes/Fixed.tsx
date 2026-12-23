@@ -12,6 +12,7 @@ import { useT } from '../../../i18n';
 import { AmountText, Banner, Button, HeroAmount, List, ListGroup, ListItem, PageHeader, Skeleton, Table, type TableColumn } from '../../../ui';
 import { blockText } from '../components/AgendaRow';
 import { Ideas, StartFixed } from '../components/Ideas';
+import { useRowParts } from '../components/rowParts';
 import { FixedAmount, useWords } from '../components/words';
 import { groupFixed, isMonthly, type FixedGroup } from '../logic/fixed';
 import { newFixedPath } from '../logic/form';
@@ -111,14 +112,16 @@ function Row({ s }: { s: ScheduleView }) {
   const ws = useWorkspaceId();
   const words = useWords();
   const trouble = useTrouble()(s);
+  const parts = useRowParts();
   const to = hrefFor({ type: 'schedule', id: s.id }, ws);
   return (
     <ListItem
-      className="up-row"
+      {...parts({
+        amount: (size) => <FixedAmount minor={s.amountMinor} kind={s.kind} estimate={s.amountIsEstimate} size={size} />,
+        when: trouble === null ? words.when(s.rule, resting(s) ? null : (s.next?.date ?? null)) : <span className="up-warn">{trouble}</span>,
+      })}
       title={s.description}
-      meta={trouble === null ? words.when(s.rule, resting(s) ? null : (s.next?.date ?? null)) : <span className="up-warn">{trouble}</span>}
       muted={resting(s)}
-      trailing={<FixedAmount minor={s.amountMinor} kind={s.kind} estimate={s.amountIsEstimate} />}
       {...(isMonthly(s) || s.monthlyMinor === 0 || resting(s) || s.kind === 'transfer' ? {} : { trailingMeta: t('upcoming.perMonth', { amount: words.money(s.monthlyMinor) }) })}
       href={hrefOf(to)}
       onOpen={() => go(to)}

@@ -2,6 +2,8 @@
 .up { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--section-gap); }
 .up-part { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-3); }
 .up-part__head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--s-1) var(--s-4); }
+.up-part__head--do { align-items: center; }
+.up-starts { max-inline-size: 36rem; }
 .up-part[data-rest] :is(td, td a) { color: var(--c-on-surface-variant); }
 .up-block { display: grid; gap: var(--s-3); }
 .up-warn { color: var(--c-warn); font-weight: var(--w-medium); }
@@ -13,7 +15,17 @@
 /* Con muchas cifras el monto baja a su línea, a la derecha, antes que dejar el nombre en tres letras. */
 .up-row .ui-row__main { flex-wrap: wrap; row-gap: 0; }
 .up-row .ui-row__text { flex: 1 1 7.5rem; }
+.up-row .ui-row__main:not(:has(.ui-row__trail)) { flex-wrap: nowrap; }
 .up-row .ui-row__trail { margin-inline-start: auto; }
+@container page (width < 37.5rem) {
+  .up-row--full { --up-mark: 2.5rem; }
+  .up-row--full .ui-row__main { position: relative; align-items: baseline; align-content: center; }
+  .up-row--full .ui-row__text { display: contents; }
+  .up-row--full .ui-row__title { flex: 1 0 100%; }
+  .up-row--full .ui-row__meta { flex: 0 1 auto; min-inline-size: 0; }
+  .up-row--full .ui-row__main:has(.ui-row__lead) { padding-inline-start: calc(2 * var(--s-4) + var(--up-mark)); }
+  .up-row--full .ui-row__lead { position: absolute; inset-inline-start: var(--s-4); inset-block: 0; }
+}
 @container (width < 15rem) {
   .up-row .ui-row { flex-wrap: wrap; }
   .up-row .ui-row__main { flex: 1 0 100%; }
@@ -26,9 +38,9 @@
 .up-said > span + span { position: relative; }
 .up-said > span + span::before { content: '·'; position: absolute; inset-inline-end: 100%; inline-size: 0.75em; text-align: center; }
 @container page (width < 37.5rem) { .up h2.t-title-lg { font: var(--type-title-md); } }
-.up-chips { display: flex; flex-wrap: wrap; gap: var(--s-2); }
-.ui-empty .up-chips .ui-chip { background-color: var(--c-surface-container); }
-.up-chips--near { margin-block-start: calc(-1 * var(--s-3)); }
+/* Nombres a un toque bajo el campo: una sola fila que se desliza, sobre el tono de la hoja. */
+.up-chips { display: flex; gap: var(--s-2); overflow-x: auto; overscroll-behavior-inline: contain; scrollbar-width: none; margin-block: calc(-1 * var(--s-4)) calc(-1 * var(--s-1)); margin-inline: calc(var(--gutter) * -1); padding: var(--s-1) var(--gutter); }
+.up-chips .ui-chip { flex: none; background-color: var(--c-surface-container-high); }
 .up-answer { display: flex; align-items: center; gap: var(--s-1); }
 
 /* ---------- Dos partes: la lista y, al lado, lo que la explica ---------- */
@@ -99,9 +111,7 @@ td .up-cap { display: flex; justify-content: flex-end; min-inline-size: max-cont
 .up-due form { display: grid; gap: var(--s-4); }
 .up-due__do { display: flex; flex-wrap: wrap; gap: var(--s-2); }
 
-/* ---------- Topes propuestos y reparto ---------- */
-.up-proposal { justify-items: start; gap: var(--s-5); padding: var(--s-5); border-radius: var(--shape-xl); background: var(--card); }
-.up-proposal__rows { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr)); gap: var(--s-4); inline-size: 100%; }
+/* ---------- Reparto ---------- */
 .up-share { display: grid; gap: var(--s-4); margin: 0; padding: 0; border: 0; min-inline-size: 0; }
 .up-share legend { padding: 0; margin-block-end: var(--s-3); }
 .up-sum dd { text-align: end; }

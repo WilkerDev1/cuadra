@@ -38,13 +38,17 @@ export function BudgetLine({ r, children }: { r: BudgetRow; children?: ReactNode
   );
 }
 
+/** El tope, como se lee. */
+export function CapFigure({ minor, size = 'row' }: { minor: number; size?: AmountSize }) {
+  return <AmountText minor={minor} currency={useCurrency()} size={size} neutral />;
+}
+
 /** El tope, tocándolo. Vacío lo quita; donde no hay, lo pone. */
 export function Cap({ month, optionId, name, minor, direction, size = 'row', align = 'end' }: { month: BudgetMonth['month']; optionId: Id; name: string; minor: number; direction: Direction; size?: AmountSize; align?: 'start' | 'end' }) {
   const t = useT();
   const ws = useWorkspaceId();
   const cuadra = useCuadra();
   const amount = useAmountField();
-  const currency = useCurrency();
   const words = useWords();
   return (
     <EditableField
@@ -53,7 +57,7 @@ export function Cap({ month, optionId, name, minor, direction, size = 'row', ali
       type="decimal"
       align={align}
       placeholder={t(direction === 'in' ? 'upcoming.budget.addGoal' : 'upcoming.budget.add')}
-      display={<AmountText minor={minor} currency={currency} size={size} neutral />}
+      display={<CapFigure minor={minor} size={size} />}
       say={(v) => words.money(amount.readOrZero(v) ?? 0)}
       validate={(v) => (amount.readOrZero(v) === null ? t('upcoming.form.bad.amount') : null)}
       onSave={(v) => cuadra.budgets.set(ws, { optionId, direction, amountMinor: amount.readOrZero(v) ?? 0, fromMonth: month })}

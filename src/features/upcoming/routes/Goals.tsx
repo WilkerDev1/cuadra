@@ -8,9 +8,10 @@ import { hrefFor, hrefOf } from '../../../app/registry/links';
 import { useGo } from '../../../app/registry/navigation';
 import type { GoalView } from '../../../core';
 import { useT } from '../../../i18n';
-import { AmountText, Banner, Button, Chip, EmptyState, HeroAmount, List, ListItem, PageHeader, Skeleton } from '../../../ui';
+import { AmountText, Banner, Button, HeroAmount, List, ListItem, PageHeader, Skeleton } from '../../../ui';
 import { ArrivalLine } from '../components/ArrivalLine';
 import { GoalLine } from '../components/goals';
+import { Starts } from '../components/Starts';
 import { useWords } from '../components/words';
 import '../upcoming.css';
 
@@ -59,7 +60,7 @@ export function Component() {
   };
   return (
     <div className="up">
-      {/* Sin ninguno, el botón de crear son las sugerencias. */}
+      {/* Sin ninguno, se crea desde las sugerencias. */}
       {open.length === 0 ? <PageHeader title={t('upcoming.goals')} /> : header}
       {open.length === 0 ? null : (
         <HeroAmount
@@ -76,17 +77,15 @@ export function Component() {
       )}
       <ArrivalLine />
       {open.length > 0 ? <List label={t('upcoming.goals')}>{open.map(row)}</List> : (
-        <EmptyState
-          message={t('upcoming.goal.empty')}
-          action={
-            <span className="up-chips">
-              {COMMON.map((c) => {
-                const name = t(`upcoming.goal.common.${c}`);
-                return <Chip key={c} onClick={() => go(`${fresh}?cual=${encodeURIComponent(name)}`)}>{name}</Chip>;
-              })}
-              <Chip icon={Plus} onClick={() => go(fresh)}>{t('upcoming.goal.common.other')}</Chip>
-            </span>
-          }
+        <Starts
+          ask={t('upcoming.goal.empty')}
+          items={[
+            ...COMMON.map((c) => {
+              const name = t(`upcoming.goal.common.${c}`);
+              return { key: c, name, to: `${fresh}?cual=${encodeURIComponent(name)}` };
+            }),
+            { key: 'other', name: t('upcoming.goal.common.other'), to: fresh },
+          ]}
         />
       )}
       {closed.length === 0 ? null : (

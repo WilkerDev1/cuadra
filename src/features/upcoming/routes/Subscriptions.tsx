@@ -1,4 +1,4 @@
-import { Check, Plus, X } from 'lucide-react';
+import { Plus, X } from 'lucide-react';
 import { useMoneyFormat, useCurrency, useWorkspaceId } from '../../../app/data/hooks';
 import { queryDefs } from '../../../app/data/queryDefs';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
@@ -7,10 +7,11 @@ import { useGo } from '../../../app/registry/navigation';
 import { hrefFor, hrefOf } from '../../../app/registry/links';
 import { COMMON_SERVICES, type ScheduleRule, type SubscriptionView } from '../../../core';
 import { useT } from '../../../i18n';
-import { AmountText, Banner, Button, Chip, EmptyState, HeroAmount, IconButton, List, ListItem, PageHeader, Skeleton } from '../../../ui';
+import { AmountText, Banner, Button, HeroAmount, IconButton, List, ListItem, PageHeader, Skeleton } from '../../../ui';
 import { Mark, NoteText } from '../components/Note';
 import { undoAction, withAction } from '../components/answers';
 import { useRowParts } from '../components/rowParts';
+import { Starts } from '../components/Starts';
 import { FixedAmount, useWords } from '../components/words';
 import { newFixedPath } from '../logic/form';
 import '../upcoming.css';
@@ -54,10 +55,9 @@ export function Component() {
       lead={<Mark name={s.description} />}
       title={s.description}
       name={s.description}
-      meta={<NoteText sub={s} all={all} />}
-      muted={s.status === 'cancelled' || s.status === 'finished' || s.status === 'paused'}
-      trailing={<AmountText minor={s.amountMinor} currency={currency} neutral />}
+      {...parts({ amount: (size) => <AmountText minor={s.amountMinor} currency={currency} size={size} neutral />, when: <NoteText sub={s} all={all} /> })}
       trailingMeta={words.rule(s.rule)}
+      muted={s.status === 'cancelled' || s.status === 'finished' || s.status === 'paused'}
       href={hrefOf(hrefFor({ type: 'schedule', id: s.scheduleId }, ws))}
       onOpen={() => go(hrefFor({ type: 'schedule', id: s.scheduleId }, ws))}
     />
@@ -83,7 +83,7 @@ export function Component() {
                   when: words.rule(s.draft.rule as ScheduleRule),
                   control: (
                   <span className="up-answer">
-                    <Button size="sm" variant="secondary" icon={Check} loading={accept.isPending && accept.variables === s.key} onClick={() => accept.mutate(s.key)} aria-label={`${t('subscriptions.found.yes')}: ${s.draft.description}`}>
+                    <Button size="sm" variant="secondary" loading={accept.isPending && accept.variables === s.key} onClick={() => accept.mutate(s.key)} aria-label={`${t('subscriptions.found.yes')}: ${s.draft.description}`}>
                       {t('subscriptions.found.yes')}
                     </Button>
                     <IconButton size="sm" icon={X} label={t('subscriptions.found.no', { name: s.draft.description })} onClick={() => dismiss.mutate(s.key)} />
@@ -96,13 +96,9 @@ export function Component() {
         </section>
       )}
       {active.length > 0 ? <List label={t('subscriptions.title')}>{active.map(row)}</List> : ideas.length > 0 || seen.isPending ? null : (
-        <EmptyState
-          message={t('subscriptions.empty')}
-          action={COMMON_SERVICES.slice(0, 6).map((s) => (
-            <Chip key={s.key} onClick={() => go(newFixedPath(ws, { subscription: true, name: s.name }))}>
-              {s.name}
-            </Chip>
-          ))}
+        <Starts
+          ask={t('subscriptions.empty')}
+          items={COMMON_SERVICES.slice(0, 6).map((s) => ({ key: s.key, name: s.name, lead: <Mark name={s.name} />, to: newFixedPath(ws, { subscription: true, name: s.name }) }))}
         />
       )}
       {cancelled.length === 0 ? null : (

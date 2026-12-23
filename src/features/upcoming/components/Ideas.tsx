@@ -1,6 +1,6 @@
 // Lo que se repite en lo anotado y aún no es un fijo, con su «Sí». Y, sin nada de eso, lo que casi todo el mundo paga.
 import { useState } from 'react';
-import { Check, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import { useWorkspaceId } from '../../../app/data/hooks';
 import { queryDefs } from '../../../app/data/queryDefs';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
@@ -10,10 +10,11 @@ import { hrefOf } from '../../../app/registry/links';
 import { useGo } from '../../../app/registry/navigation';
 import type { ScheduleRule } from '../../../core';
 import { useT } from '../../../i18n';
-import { Button, Chip, EmptyState, IconButton, List, ListItem, Skeleton } from '../../../ui';
+import { Button, IconButton, List, ListItem, Skeleton } from '../../../ui';
 import { COMMON, newFixedPath } from '../logic/form';
 import { useAcceptIdea } from './answers';
 import { useRowParts } from './rowParts';
+import { Starts } from './Starts';
 import { FixedAmount, useWords } from './words';
 
 /** Dos a la vez: al contestar una, entra la siguiente. */
@@ -63,7 +64,7 @@ export function Ideas({ max = MAX }: { max?: number }) {
                 when: words.rule(rule as ScheduleRule),
                 control: (
                 <span className="up-answer">
-                  <Button size="sm" variant="secondary" icon={Check} loading={accept.isPending && accept.variables.key === idea.key} onClick={() => accept.mutate(idea)} aria-label={t('upcoming.ideas.yesTo', { name })}>
+                  <Button size="sm" variant="secondary" loading={accept.isPending && accept.variables.key === idea.key} onClick={() => accept.mutate(idea)} aria-label={t('upcoming.ideas.yesTo', { name })}>
                     {t('upcoming.ideas.yes')}
                   </Button>
                   <IconButton
@@ -94,26 +95,10 @@ export function Ideas({ max = MAX }: { max?: number }) {
 /** Sin ningún fijo: lo que ya se repite en el libro o, si no se ve nada, lo de casi todas las casas. */
 export function StartFixed() {
   const t = useT();
-  const go = useGo();
   const ws = useWorkspaceId();
   const ideas = useIdeas();
   if (ideas.isPending) return <Skeleton rows={4} />;
   if ((ideas.data ?? []).length > 0) return <Ideas max={6} />;
-  return (
-    <EmptyState
-      message={t('upcoming.start')}
-      action={
-        <span className="up-chips">
-          {COMMON.map((c) => {
-            const name = t(`upcoming.start.${c.key}`);
-            return (
-              <Chip key={c.key} onClick={() => go(newFixedPath(ws, { kind: c.kind, name }))}>
-                {name}
-              </Chip>
-            );
-          })}
-        </span>
-      }
-    />
-  );
+  const name = (key: string) => t(`upcoming.start.${key}`);
+  return <Starts ask={t('upcoming.start')} items={COMMON.map((c) => ({ key: c.key, name: name(c.key), to: newFixedPath(ws, { kind: c.kind, name: name(c.key) }) }))} />;
 }
