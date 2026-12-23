@@ -21,8 +21,10 @@
   .up-row .ui-row__control { padding: 0 var(--s-4) var(--s-3); }
 }
 .up-row .ui-row__meta .up-amount { font-weight: var(--w-medium); }
-/* «Cada día 5» baja entero: el 5 no se queda solo en otra línea. */
-.up-when { display: inline-block; max-inline-size: 100%; }
+/* «monto · cuándo»: si no cabe, el cuándo baja entero y su punto queda fuera del recorte, no colgando. */
+.up-said { display: flex; flex-wrap: wrap; column-gap: 0.75em; overflow: clip; }
+.up-said > span + span { position: relative; }
+.up-said > span + span::before { content: '·'; position: absolute; inset-inline-end: 100%; inline-size: 0.75em; text-align: center; }
 @container page (width < 37.5rem) { .up h2.t-title-lg { font: var(--type-title-md); } }
 .up-chips { display: flex; flex-wrap: wrap; gap: var(--s-2); }
 .ui-empty .up-chips .ui-chip { background-color: var(--c-surface-container); }

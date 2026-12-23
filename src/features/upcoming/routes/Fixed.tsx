@@ -7,7 +7,7 @@ import { hrefFor, hrefOf } from '../../../app/registry/links';
 import { useModule } from '../../../app/registry/hooks';
 import { useGo } from '../../../app/registry/navigation';
 import { atLeast, useBreakpoint } from '../../../app/state/breakpoint';
-import type { ScheduleView } from '../../../core';
+import { onceOn, type ScheduleView } from '../../../core';
 import { useT } from '../../../i18n';
 import { AmountText, Banner, Button, HeroAmount, List, ListGroup, ListItem, PageHeader, Skeleton, Table, type TableColumn } from '../../../ui';
 import { blockText } from '../components/AgendaRow';
@@ -154,7 +154,7 @@ function Wide({ group }: { group: FixedGroup }) {
     { key: 'account', header: t('upcoming.col.account'), width: '14rem', hideStacked: true, render: (s) => (s.kind === 'transfer' ? `${name(s.accountId)} → ${name(s.toAccountId)}` : name(s.accountId)) },
     { key: 'amount', header: t('upcoming.col.amount'), align: 'end', numeric: true, width: '10rem', render: (s) => <FixedAmount minor={s.amountMinor} kind={s.kind} estimate={s.amountIsEstimate} size="table" plain={!live} /> },
     ...(live && group.id !== 'transfer'
-      ? [{ key: 'month', hideStacked: true, header: t('upcoming.col.month'), align: 'end' as const, numeric: true, width: '10rem', render: (s: ScheduleView) => <FixedAmount minor={s.monthlyMinor} kind={s.kind} size="table" plain /> }]
+      ? [{ key: 'month', hideStacked: true, header: t('upcoming.col.month'), align: 'end' as const, numeric: true, width: '10rem', render: (s: ScheduleView) => (onceOn(s.rule) === null ? <FixedAmount minor={s.monthlyMinor} kind={s.kind} size="table" plain /> : null) }]
       : []),
   ];
   const label = t(`upcoming.group.${group.id}`);
