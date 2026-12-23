@@ -493,16 +493,21 @@ export async function selectRows(exec: SqlExecutor, q: RowQuery): Promise<Transa
     limit = ' LIMIT :lim';
   }
   let runningCol = 'NULL AS running_minor';
-  let runningJoin = '';
+  let from = 'page p';
   if (q.runningAccountId) {
     params['racc'] = q.runningAccountId;
     runningCol = 'r.running_minor';
-    runningJoin = `LEFT JOIN (
-        SELECT x.id, SUM(CASE WHEN x.status = 'active' THEN ${signedSql('x')} ELSE 0 END)
-               OVER (ORDER BY x.date, x.seq ROWS UNBOUNDED PRECEDING) AS running_minor
-        FROM transactions x
-        WHERE x.account_id = :racc AND x.date <= (SELECT MAX(date) FROM page)
-      ) r ON r.id = p.id`;
+    // El acumulado de la cuenta sale entero de tx_account_date y manda él (CROSS JOIN fija el orden): de sus filas quedan
+    // las de la página y cada una se abre por (account_id, seq), que es único. Al revés, SQLite cruzaba cada fila de la
+    // página con toda la cuenta: un año de una cuenta grande en el informe detallado no terminaba.
+    from = `(
+        SELECT w.seq, w.running_minor FROM (
+          SELECT x.seq, SUM(CASE WHEN x.status = 'active' THEN ${signedSql('x')} ELSE 0 END)
+                 OVER (ORDER BY x.date, x.seq ROWS UNBOUNDED PRECEDING) AS running_minor
+          FROM transactions x
+          WHERE x.account_id = :racc AND x.date <= (SELECT MAX(date) FROM page)
+        ) w WHERE w.seq IN (SELECT seq FROM page)
+      ) r CROSS JOIN transactions p ON p.account_id = :racc AND p.seq = r.seq`;
   }
   const sql = `WITH page AS (
       SELECT t.* FROM transactions t WHERE ${where} ORDER BY ${orderBy(q.order, 't')}${limit}
@@ -513,7 +518,7 @@ export async function selectRows(exec: SqlExecutor, q: RowQuery): Promise<Transa
       (SELECT json_array(o.account_id, o.id, o.seq) FROM transactions o
          WHERE p.transfer_group_id IS NOT NULL AND o.transfer_group_id = p.transfer_group_id AND o.id <> p.id) AS cp,
       ${runningCol}
-    FROM page p ${runningJoin}
+    FROM ${from}
     ORDER BY ${orderBy(q.order, 'p')}`;
   const rows = await exec.all<RowRecord>(sql, params);
   return rows.map(rowFromRecord);
