@@ -1936,7 +1936,7 @@ export interface ReconciliationService {
 }
 ```
 
-**Abrir.** Hay una abierta por cuenta como mucho. `start` marca lo seguro y recuerda cómo se leyó el archivo y el número de cuenta (ajuste `reconciliation.accounts`); si el número cambia, `preview` avisa con `otherAccount`. Un archivo que se solapa con lo terminado salta las líneas repetidas y corre el saldo inicial; si están todas, es `already_imported`. Una tarjeta que enseña lo que debes en positivo se lee al derecho (`flipped`). Otra moneda se rechaza, salvo `ignoreCurrency`.
+**Abrir.** Hay una abierta por cuenta como mucho. `start` marca lo seguro y recuerda cómo se leyó el archivo y el número de cuenta (ajuste `reconciliation.accounts`); si el número cambia, `preview` avisa con `otherAccount`. Un archivo que se solapa con lo terminado salta las líneas repetidas y corre el saldo inicial; si están todas, es `already_imported`, salvo que `preview` pida `listReconciled`, que las da en `reconciled` con su puesto: así Traer las deja fuera fila a fila y una cuenta ya conciliada no echa abajo el archivo. Una tarjeta que enseña lo que debes en positivo se lee al derecho (`flipped`). Otra moneda se rechaza, salvo `ignoreCurrency`.
 
 **La primera vez.** El libro ya tiene movimientos de antes del archivo. Se dan por conciliados al abrir si su suma da el saldo inicial del banco: todos, los que tenían la casilla antigua, o los primeros por fecha. Si el libro nació a mitad del estado de cuenta, lo anterior se deja fuera con el motivo «Ya está en el saldo inicial». Si nada cuadra no se marca nada, se explica con `opening_gap` y queda `markBefore`.
 

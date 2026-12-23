@@ -140,13 +140,49 @@ describe('reconocer lo que llega', () => {
     expect(await readFile(ctx, file('banco.ofx', content()))).toMatchObject({ ok: false, reason: { code: 'statement_file_invalid', details: { reason } } });
   });
 
-  it('un extracto ya conciliado dice que ya lo está', async () => {
-    const content = ofx(statement('DOP', '1', [['-100.00', 'SUPER']]));
+  /** Lo que se vería al abrirlo en esa cuenta: fila, motivo y si entra. */
+  const open = async (content: string, accountId = ctx.accountId) => {
+    const result = await readFile({ ...ctx, accountId }, file('banco.ofx', content));
+    if (!result.ok || result.source.kind !== 'table') throw new Error('no se leyó como tabla');
+    const { source } = result;
+    const mapping = mappingOf(source);
+    const base = await previewOf(ctx.cuadra, await workspaceId(), accountId, source, mapping);
+    const reading = readingOf(null, { source, mapping, accountId, base }, ctx.fields);
+    const rows = reading.review.rows.map((r) => [r.draft?.description ?? r.raw[1], r.issues.join(), reading.review.include.has(r.index)]);
+    return { source, mapping, reading, rows };
+  };
+  /** Deja conciliadas, y terminada, las líneas de ese archivo en la cuenta. */
+  const reconcile = async (content: string, closingMinor: number) => {
     const { reconciliation } = ctx.cuadra;
     const { value } = await reconciliation.start({ accountId: ctx.accountId, source: { kind: 'bytes', bytes: new TextEncoder().encode(content) } });
-    await reconciliation.record(value.statement.id, [{ lineId: value.lines[0]!.id }]);
+    await reconciliation.record(value.statement.id, value.lines.map((l) => ({ lineId: l.id })));
+    await reconciliation.update(value.statement.id, { openingMinor: 0, closingMinor });
     await reconciliation.finish(value.statement.id);
-    expect(await readFile(ctx, file('banco.ofx', content))).toMatchObject({ ok: false, reason: { details: { reason: 'already_imported' } } });
+  };
+
+  it('lo ya conciliado se cuenta y se queda fuera fila a fila; lo demás entra', async () => {
+    const done: Array<[string, string]> = [['-100.00', 'SUPER'], ['-50.00', 'PAN']];
+    await reconcile(ofx(statement('DOP', '1', done)), -15_000);
+    const { reading, rows, source } = await open(ofx(statement('DOP', '1', [...done, ['-10.00', 'NUEVO']])));
+    expect(rows).toEqual([['SUPER', 'reconciled', false], ['PAN', 'reconciled', false], ['NUEVO', '', true]]);
+    expect(source).toMatchObject({ statement: true });
+    const { value } = await bring(ctx.cuadra, await workspaceId(), reading, { taxes: false });
+    expect(value).toMatchObject({ imported: 1, skipped: 0, check: { matches: true } });
+    expect((await inBook()).map(([, name]) => name)).toEqual(['NUEVO', 'Pan', 'Super']);
+  });
+
+  it('un extracto ya conciliado entero lo dice en sus filas y no ofrece conciliarlo otra vez', async () => {
+    const content = ofx(statement('DOP', '1', [['-100.00', 'SUPER']]));
+    await reconcile(content, -10_000);
+    const { rows, source } = await open(content);
+    expect(rows).toEqual([['SUPER', 'reconciled', false]]);
+    expect(source).toMatchObject({ statement: false });
+  });
+
+  it('una cuenta del archivo ya conciliada no echa abajo las demás', async () => {
+    await reconcile(ofx(statement('DOP', '1', [['-100.00', 'SUPER']])), -10_000);
+    const { rows } = await open(ofx(statement('DOP', '1', [['-100.00', 'SUPER']]), statement('DOP', '2', [['-40.00', 'HOTEL']])));
+    expect(rows.map(([name, issues]) => [name, issues])).toEqual([['SUPER', 'reconciled'], ['HOTEL', 'unknown_account']]);
   });
 
   it('un extracto en otra moneda no entra con las mismas cifras', async () => {

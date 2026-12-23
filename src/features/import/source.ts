@@ -38,6 +38,8 @@ export type Source =
       leftOut: readonly LeftOut[];
       /** Líneas ilegibles de las que el lector no guardó el texto. */
       unlisted: number;
+      /** Las filas que ya están en una conciliación terminada de la cuenta. */
+      reconciled: ReadonlySet<number>;
     }
   | { kind: 'text'; name: string; text: string };
 
@@ -66,6 +68,7 @@ interface TableOver {
   statement?: boolean;
   leftOut?: readonly LeftOut[];
   unlisted?: number;
+  reconciled?: ReadonlySet<number>;
 }
 
 function tableOf(ctx: ReadContext, raw: RawTable, over: TableOver): ReadResult {
@@ -75,7 +78,7 @@ function tableOf(ctx: ReadContext, raw: RawTable, over: TableOver): ReadResult {
   const { importCsv } = ctx.cuadra;
   const suggested = importCsv.suggestMapping(raw, [...ctx.fields]);
   const statement = over.statement ?? importCsv.looksLikeStatement(raw, suggested, [...ctx.fields], ctx.currency);
-  return { ok: true, source: { kind: 'table', name: over.name, raw, sheets: over.sheets ?? [], sheet: over.sheet ?? null, file: over.file, statement, suggested, leftOut, unlisted: over.unlisted ?? 0 } };
+  return { ok: true, source: { kind: 'table', name: over.name, raw, sheets: over.sheets ?? [], sheet: over.sheet ?? null, file: over.file, statement, suggested, leftOut, unlisted: over.unlisted ?? 0, reconciled: over.reconciled ?? new Set() } };
 }
 
 /** La hoja pedida o la primera que se entiende: un libro suele empezar por una portada o un resumen. */
@@ -111,11 +114,14 @@ const SKIPPED: Record<SkippedRow['reason'], ImportIssue> = {
   // No es un aviso del motor: solo lo dicen los extractos, y tiene su frase en la pantalla.
   pending: 'pending' as ImportIssue,
 };
+/** Igual que `pending`: lo dice solo la pantalla. */
+const RECONCILED = 'reconciled' as ImportIssue;
 
 /** OFX, QIF, CAMT o MT940: las líneas las lee quien concilia. Si trae varias cuentas, cada línea dice de cuál es. */
 async function readBank(ctx: ReadContext, file: File, bytes: Uint8Array): Promise<ReadResult> {
-  // La moneda se compara aquí, cuenta por cuenta: una en dólares no echa abajo las demás.
-  const input = { accountId: ctx.accountId, source: { kind: 'bytes' as const, bytes }, ignoreCurrency: true };
+  // La moneda se compara aquí y lo conciliado se mira fila a fila: una cuenta en dólares o ya conciliada no echa abajo
+  // las demás.
+  const input = { accountId: ctx.accountId, source: { kind: 'bytes' as const, bytes }, ignoreCurrency: true, listReconciled: true };
   const first = await ctx.cuadra.reconciliation.preview({ ...input, index: 0 });
   const tables = [first, ...(await Promise.all(first.accounts.slice(1).map((_, i) => ctx.cuadra.reconciliation.preview({ ...input, index: i + 1 }))))];
   const many = tables.length > 1;
@@ -131,33 +137,44 @@ async function readBank(ctx: ReadContext, file: File, bytes: Uint8Array): Promis
   const rows: RawTable['rows'][number][] = [];
   const leftOut: LeftOut[] = [];
   let unlisted = 0;
+  const reconciled = new Set<number>();
   tables.forEach((p, i) => {
     const account = p.accounts[p.index];
     const name = many ? [account?.name ?? account?.number ?? String(p.index + 1)] : [];
-    const lines = statementTable(p.lines, minorDigits).rows.map((r) => [...r, ...name]);
+    // Todas en su sitio, también las conciliadas: así una fila es la misma se lea con la cuenta que se lea.
+    const all = [...p.lines];
+    for (const { at, line } of p.reconciled) all.splice(at, 0, line);
+    if (foreign[i] === null) for (const { at } of p.reconciled) reconciled.add(rows.length + at);
+    const lines = statementTable(all, minorDigits).rows.map((r) => [...r, ...name]);
     if (foreign[i] === null) rows.push(...lines);
     else leftOut.push(...lines.map((r) => ({ issue: 'foreign_currency' as const, raw: r.map(String) })));
     leftOut.push(...p.skipped.map((s) => ({ issue: SKIPPED[s.reason], raw: ['', s.text, '', '', ...name] })));
     const skipped = p.notes.find((n) => n.code === 'rows_skipped');
     if (skipped !== undefined && 'count' in skipped) unlisted += skipped.count - p.skipped.length;
   });
-  return tableOf(ctx, { headers: many ? [...headers, 'Cuenta'] : headers, rows }, { name: file.name, file, statement: !many, leftOut, unlisted });
+  // Sin nada nuevo no hay qué conciliar.
+  return tableOf(ctx, { headers: many ? [...headers, 'Cuenta'] : headers, rows }, { name: file.name, file, statement: !many && first.lines.length > 0, leftOut, unlisted, reconciled });
 }
 
 /** Lo que se va a revisar: la vista previa del motor y, detrás, lo que el lector del banco dejó fuera. */
 export async function previewOf(cuadra: Cuadra, workspaceId: Id, accountId: Id, source: Source, mapping: ColumnMapping | null, pace: PaceOptions = {}): Promise<ImportPreview> {
   if (source.kind === 'text') return cuadra.importCsv.previewText(workspaceId, accountId, source.text, pace);
   const preview = await cuadra.importCsv.preview(workspaceId, accountId, source.raw, mapping!, pace);
+  // Lo conciliado se lee con lo demás, para saber qué movimiento es el de cada una, y después se queda fuera.
+  const rows = preview.rows.map((r): ImportPreviewRow =>
+    source.reconciled.has(r.index) ? { ...r, status: 'ignored', skipByDefault: true, opening: null, transfer: null, issues: [RECONCILED], pendingOptions: [], filled: null, match: null } : r,
+  );
   const left = source.leftOut.map(({ issue, raw }, i): ImportPreviewRow => ({
-    index: preview.rows.length + i, status: 'error', skipByDefault: true, draft: null, opening: null, transfer: null, issues: [issue], pendingOptions: [], duplicateOf: null, filled: null, match: null, raw,
+    index: rows.length + i, status: 'error', skipByDefault: true, draft: null, opening: null, transfer: null, issues: [issue], pendingOptions: [], duplicateOf: null, filled: null, match: null, raw,
   }));
-  return { ...preview, rows: [...preview.rows, ...left] };
+  return { ...preview, rows: [...rows, ...left] };
 }
 
 /** Traer lo revisado, tal como se leyó: la cuenta y las columnas son las de la lectura, no las del selector. */
 export function bring(cuadra: Cuadra, workspaceId: Id, reading: Reading, opts: PaceOptions & { taxes: boolean }) {
   const { source, mapping, accountId, base, review: { rows, include } } = reading;
-  return cuadra.importCsv.commit(workspaceId, accountId, { ...base, rows: [...rows], fileTotals: rowTotals(rows, () => true) }, {
+  // Lo que no es un movimiento, o ya está conciliado, no cuenta en lo que suma el archivo.
+  return cuadra.importCsv.commit(workspaceId, accountId, { ...base, rows: [...rows], fileTotals: rowTotals(rows, (r) => r.status !== 'ignored') }, {
     include: [...include], fill: [...include], fileName: source.name, ...(mapping === null ? {} : { mapping }), ...opts,
   });
 }

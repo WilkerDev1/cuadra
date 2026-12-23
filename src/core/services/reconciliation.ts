@@ -48,6 +48,8 @@ export interface StatementInput {
   throughDate?: IsoDate;
   /** El archivo dice estar en otra moneda y aun así se quiere usar. */
   ignoreCurrency?: boolean;
+  /** Se lee aunque todo esté ya conciliado, para decir cuáles son. Solo para `preview`. */
+  listReconciled?: boolean;
 }
 
 export interface StatementPreview {
@@ -63,6 +65,8 @@ export interface StatementPreview {
   lines: ParsedLine[];
   /** Líneas que se saltan porque ya están en una conciliación terminada. */
   alreadyReconciled: number;
+  /** Esas líneas, y en qué puesto iban entre todas. */
+  reconciled: Array<{ at: number; line: ParsedLine }>;
   skipped: ParsedStatement['skipped'];
   notes: StatementNote[];
   /** Solo si venía en columnas: para enseñarla y corregir `layout`. */
@@ -445,7 +449,7 @@ async function prepare(tx: SqlExecutor, input: StatementInput, today: IsoDate): 
   let parsed: ParsedStatement | null = null;
   let remembered = false;
   const preview: StatementPreview = {
-    accounts: [], index: 0, fromDate: null, throughDate: null, openingMinor: null, closingMinor: null, lines: [], alreadyReconciled: 0,
+    accounts: [], index: 0, fromDate: null, throughDate: null, openingMinor: null, closingMinor: null, lines: [], alreadyReconciled: 0, reconciled: [],
     skipped: [], notes: [], table: null, remembered: false, flipped: false, otherAccount: false, openStatementId: open?.id ?? null,
   };
   if (input.source !== undefined) {
@@ -483,17 +487,18 @@ async function prepare(tx: SqlExecutor, input: StatementInput, today: IsoDate): 
       [account.id, lines[0]?.date ?? today],
     );
     const left = new Map(seen.map((r) => [r.key, r]));
-    const fresh = lines.filter((l) => {
+    const fresh = lines.filter((l, at) => {
       const r = left.get(`${l.date}|${l.amountMinor}|${l.description}|${l.reference}`);
       if (r === undefined || Number(r.n) === 0) return true;
       r.n = Number(r.n) - 1;
       if (openingMinor !== null) openingMinor += l.amountMinor;
+      preview.reconciled.push({ at, line: l });
       return false;
     });
-    if (lines.length > 0 && fresh.length === 0) throw fileInvalid('already_imported', { statementId: seen[0]!.statement_id });
-    preview.alreadyReconciled = lines.length - fresh.length;
+    if (lines.length > 0 && fresh.length === 0 && input.listReconciled !== true) throw fileInvalid('already_imported', { statementId: seen[0]!.statement_id });
+    preview.alreadyReconciled = preview.reconciled.length;
     preview.lines = fresh;
-    preview.fromDate = preview.alreadyReconciled > 0 ? fresh[0]!.date : parsed.fromDate;
+    preview.fromDate = preview.alreadyReconciled > 0 ? (fresh[0]?.date ?? null) : parsed.fromDate;
     preview.throughDate = parsed.throughDate !== null && parsed.throughDate > addDays(today, 1) ? [today, fresh.at(-1)?.date ?? today].reduce((a, b) => (a > b ? a : b)) : parsed.throughDate;
     // Sin saldos en el archivo, se sigue desde el último que dijo el banco.
     preview.openingMinor = openingMinor ?? (last === undefined ? null : Number(last.closing_minor));

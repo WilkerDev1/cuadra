@@ -121,6 +121,6 @@ const dayLabel = (iso: IsoDate): string => {
 const SAID = new Set([
   'unparseable_date', 'amount_empty', 'empty', 'both_amounts', 'unknown_account', 'account_archived', 'description_required', 'not_a_number', 'too_many_decimals', 'too_large', 'text_too_long', 'zero_amount', 'far_date',
   'before_opening', 'possible_duplicate', 'duplicate_in_file', 'option_inactive', 'invalid_value', 'field_inactive', 'period_closed', 'foreign_currency', 'total_row', 'title_row', 'voided_row', 'other_side',
-  'date_from_above', 'date_assumed', 'unclear_kind', 'pending',
+  'date_from_above', 'date_assumed', 'unclear_kind', 'pending', 'reconciled',
 ]);
 export const issueKey = (issue: string): string => `import.issue.${SAID.has(issue) ? issue : 'other'}`;
