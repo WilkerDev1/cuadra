@@ -1,0 +1,44 @@
+import { describe, expect, it } from 'vitest';
+import { sanBoard, sanState, sanTurns, type SanTerms, type SanView } from '../../core';
+import { lineOf, nextMove, passedRounds, roundOf, ruleOf } from './logic';
+
+const terms: SanTerms = { quotaMinor: 200_000, numbers: 4, mine: [2], freq: 'month', every: 1, days: null, startDate: '2026-01-10', priorRounds: 0 };
+const TODAY = '2026-03-01';
+const san = (put: number, hand: number, over: Partial<SanView> = {}, t = terms): SanView => ({
+  id: 's', workspaceId: 'w', name: 'San', holderId: null, organizer: false, notes: '', terms: t, closedAt: null,
+  state: t.mine.length === 0 ? null : sanState(t, { putMinor: put * 200_000, receivedMinor: hand * 800_000 }, TODAY),
+  turns: sanTurns(t).map((x) => ({ ...x, name: null })), contribution: null, moves: [], board: null, ...over,
+});
+
+describe('san en una línea', () => {
+  it('la mano que ya tocaba va antes que las cuotas', () => {
+    expect(lineOf(san(1, 0))).toEqual({ kind: 'handLate', date: '2026-02-10' });
+    expect(nextMove(san(1, 0), TODAY)).toBe('receive');
+  });
+  it('después de cobrar, queda poner', () => {
+    expect(lineOf(san(1, 1))).toEqual({ kind: 'late', rounds: 1 });
+    expect(nextMove(san(2, 1), TODAY)).toBe('put');
+    expect(lineOf(san(4, 1))).toEqual({ kind: 'done' });
+    expect(nextMove(san(4, 1), TODAY)).toBe('close');
+  });
+  it('quien solo lo organiza ve quién falta y no tiene cuota', () => {
+    const only = { ...terms, mine: [] };
+    const paid = [1, 2, 3, 4].flatMap((n) => [{ round: 1, number: n }, ...(n > 1 ? [{ round: 2, number: n }] : [])]);
+    const s = san(0, 0, { organizer: true, board: sanBoard(only, paid, TODAY) }, only);
+    expect(lineOf(s)).toEqual({ kind: 'missing', count: 1 });
+    expect(nextMove(s, TODAY)).toBeNull();
+    expect(roundOf(s)).toBe(3);
+  });
+  it('cerrado no ofrece nada', () => expect(nextMove(san(1, 0, { closedAt: '2026-02-01T00:00:00Z' }), TODAY)).toBeNull());
+});
+
+describe('formulario', () => {
+  it('la quincena son el 15 y el último día', () => {
+    const t = { ...terms, ...ruleOf('fortnight'), startDate: '2026-02-01' };
+    expect(sanTurns(t).map((x) => x.date)).toEqual(['2026-02-15', '2026-02-28', '2026-03-15', '2026-03-31']);
+  });
+  it('las rondas pasadas no cuentan la de hoy', () => {
+    expect(passedRounds(terms, '2026-02-10')).toBe(1);
+    expect(passedRounds(terms, '2026-02-11')).toBe(2);
+  });
+});

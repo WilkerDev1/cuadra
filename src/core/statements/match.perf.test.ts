@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createRng } from '../demo/prng';
 import { addDays } from '../dates';
 import { matchStatement, type MatchLine, type MatchMovement } from './match';
+import { cpuNow } from '../../test/cpu';
 
 const LINES = 2_000;
 const MOVEMENTS = 5_000;
@@ -24,9 +25,9 @@ describe('emparejar 2 000 líneas con 5 000 movimientos', () => {
   it.each(['real', 'round', 'same'] as const)('en menos de un segundo (%s)', (kind) => {
     const { lines, movements } = build(kind);
     matchStatement(lines.slice(0, 50), movements.slice(0, 50));
-    const start = performance.now();
+    const start = cpuNow();
     const r = matchStatement(lines, movements);
-    const elapsed = performance.now() - start;
+    const elapsed = cpuNow() - start;
     expect(r.matches.length).toBeGreaterThan(LINES / 3);
     expect(elapsed).toBeLessThan(1_000);
   });

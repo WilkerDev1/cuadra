@@ -39,6 +39,7 @@ import { focusPart } from './focusPart';
 import { QuickText } from './QuickText';
 import { MiniTape, type TapeLine } from './Tape';
 import { SoftWarnings } from './SoftWarnings';
+import { useTransferTax } from './useTransferTax';
 
 type Panel = 'account' | 'date' | 'fields' | null;
 type SegValue = 'income' | 'expense' | 'transfer';
@@ -133,7 +134,8 @@ export function EntryForm({ initial, original, quick }: EntryFormProps) {
     successToast: 'capture.toast.updated',
     errorToast: false,
   });
-  const busy = create.isPending || update.isPending;
+  const tax = useTransferTax({ enabled: !editing, state, minor, fields, account: accounts.find((a) => a.id === state.accountId) });
+  const busy = create.isPending || update.isPending || tax.busy;
 
   const patch = (next: Partial<EntryState>) => {
     setState((s) => ({ ...s, ...next }));
@@ -267,7 +269,7 @@ export function EntryForm({ initial, original, quick }: EntryFormProps) {
         saving.current = false;
         return;
       }
-      const r = await create.mutateAsync(d);
+      const r = { value: tax.on ? (await tax.pay(d)).value.payment : (await create.mutateAsync(d)).value };
       void saveLastKind(state.kind).catch(() => undefined);
       void saveLastAccount(d.accountId).catch(() => undefined);
       if (another) {
@@ -349,6 +351,7 @@ export function EntryForm({ initial, original, quick }: EntryFormProps) {
     );
   const warningsView = (
     <>
+      {tax.view}
       {staleView}
       <SoftWarnings warnings={warnings} />
     </>

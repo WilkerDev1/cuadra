@@ -1,4 +1,5 @@
 // Reglas puras de la Transferencia (DESIGN §10.7): par de cuentas por defecto, invertir y saldos resultantes.
+import { isOpenAccount } from '../../../core';
 import type { AccountWithBalance, Id, Minor } from '../../../core';
 
 export interface TransferPair {
@@ -8,7 +9,7 @@ export interface TransferPair {
 
 /** Desde = la preferida (o la primera activa); Hacia = la siguiente activa distinta. */
 export function defaultPair(accounts: readonly AccountWithBalance[], preferredFrom: Id | null, preferredTo: Id | null = null): TransferPair {
-  const active = accounts.filter((a) => a.archivedAt === null);
+  const active = accounts.filter((a) => isOpenAccount(a));
   const fromId = active.find((a) => a.id === preferredFrom)?.id ?? active[0]?.id ?? null;
   const toId =
     active.find((a) => a.id === preferredTo && a.id !== fromId)?.id ?? active.find((a) => a.id !== fromId)?.id ?? null;
