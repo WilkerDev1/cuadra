@@ -9,7 +9,8 @@ import { createAllocationService, type AllocationService } from './services/allo
 import { createAttachmentsService, type AttachmentsService } from './services/attachments';
 import { createAuditService, createAuditWriter, type AuditService } from './services/audit';
 import { createAuthService, type AuthService } from './services/auth';
-import { createBackupService, type AutoCopySink, type BackupService } from './services/backup';
+import { createBackupService, type BackupService } from './services/backup';
+import type { CopyStore } from './services/copies';
 import { createBooksService, type BooksService } from './services/books';
 import { createBatchesService, type BatchesService } from './services/batches';
 import { createBulkService, type BulkService } from './services/bulk';
@@ -65,10 +66,10 @@ export interface CuadraDeps {
   /** Versión de la app que se escribe en los respaldos (la cáscara pasa la de package.json). */
   appVersion?: string;
   /**
-   * Destino de la copia automática previa a restaurar un respaldo (IndexedDB en web, datos de la app en
-   * Tauri). Sin él, la copia se guarda dentro de la propia base (`sys.backup.autoCopy`).
+   * Dónde se guardan las copias que Cuadra hace sola antes de reemplazar el libro. Sin él, en memoria: se pierden al
+   * cerrar.
    */
-  backupAutoCopy?: AutoCopySink;
+  copies?: CopyStore;
   /**
    * Iteraciones PBKDF2 de la contraseña local y de los respaldos cifrados. Por defecto 600 000 (OWASP);
    * el arnés de pruebas usa 1 000. Nunca bajarlo en producción.
@@ -178,7 +179,7 @@ export function createCuadra(deps: CuadraDeps): Cuadra {
   const reports = createReportsService(core);
   const backup = createBackupService(core, {
     ...(deps.appVersion === undefined ? {} : { appVersion: deps.appVersion }),
-    ...(deps.backupAutoCopy === undefined ? {} : { autoCopy: deps.backupAutoCopy }),
+    ...(deps.copies === undefined ? {} : { copies: deps.copies }),
     ...(deps.schemaVersion === undefined || deps.schemaVersion === 0 ? {} : { schemaVersion: deps.schemaVersion }),
     ...(iterations === undefined ? {} : { encryption: { iterations } }),
   });
@@ -446,16 +447,19 @@ export type { Attachment, AttachmentsService, AttachmentUsage, NewAttachment } f
 export type { AuditService } from './services/audit';
 export type { AuthErrorCode, AuthService, AuthStatus } from './services/auth';
 export type {
-  AutoCopy,
-  AutoCopySink,
   BackupExport,
   BackupFile,
+  BackupInput,
   BackupInspection,
   BackupScope,
   BackupService,
   BackupServiceOptions,
   BackupTable,
+  OpenBackup,
+  Restored,
 } from './services/backup';
+export type { CopyReason, CopyStore, SafetyCopy } from './services/copies';
+export type { BackupKey, KeySource } from './crypto';
 export type { BatchesService, CaptureInput, CaptureResult, CaptureRow, CaptureRowError } from './services/batches';
 export type { BookRange, BooksPack, BooksService, JournalSource } from './services/books';
 export type * from './books/types';
@@ -634,7 +638,7 @@ export type {
   ScheduleStatus,
   ScheduleView,
 } from './services/schedules';
-export { DUPLICATE_WINDOW_DAYS } from './services/attention';
+export { DUPLICATE_WINDOW_DAYS, isBackupOverdue } from './services/attention';
 export type { AttentionService } from './services/attention';
 export type { SignalsService } from './services/signals';
 export type { InvoiceIssuerSettings, SettingsMap, SettingsService, SpaceSetup, WorkspaceSettingsMap } from './services/settings';

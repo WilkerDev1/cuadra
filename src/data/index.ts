@@ -11,43 +11,15 @@ import { DomainError } from '../core/errors';
 import { DataError } from './errors';
 import { migrate, type MigrateResult } from './migrate';
 import type { NativeShell } from './tauri/nativeShell';
-import { isIndexedDbAvailable, openIdbStore, saveSnapshot, type ByteStore } from './wasm/idbStore';
+import { openIdbStore, saveSnapshot, type ByteStore } from './wasm/idbStore';
 import { acquireTabLock, type TabLockHandle, type TabLockOptions } from './wasm/tabLock';
 import { openWasmDriver, spawnDbWorker, WorkerClient, type WasmDriver, type WorkerPortLike } from './wasm/wasmDriver';
 
 export type { Row, SqlDriver, SqlDriverInfo, SqlExecutor, SqlParams, SqlValue } from '../core/ports';
+export { createDeviceCopies } from './copies';
 export { DataError, SqlError, type DataErrorCode } from './errors';
 export { LATEST_SCHEMA_VERSION } from './migrations';
 export type { NativeShell } from './tauri/nativeShell';
-
-/** Lo que recibe el destino de la copia previa a restaurar (forma de AutoCopy del núcleo). */
-export interface RestoreCopy {
-  name: string;
-  createdAt: string;
-  bytes: Uint8Array;
-}
-
-/**
- * Destino de la copia automática previa a restaurar un respaldo (CuadraDeps.backupAutoCopy): guarda el
- * archivo SQLite completo en IndexedDB junto a las copias previas a migrar (se conservan las más recientes).
- * Sin IndexedDB devuelve undefined y el núcleo guarda la copia dentro de la propia base.
- */
-export function createRestoreCopySink(deps: { store?: ByteStore } = {}): ((copy: RestoreCopy) => Promise<void>) | undefined {
-  if (deps.store === undefined && !isIndexedDbAvailable()) return undefined;
-  let store: Promise<ByteStore> | null = null;
-  return async (copy) => {
-    store ??= deps.store === undefined ? openIdbStore() : Promise.resolve(deps.store);
-    const at = new Date(copy.createdAt);
-    let ready: ByteStore;
-    try {
-      ready = await store;
-    } catch (err) {
-      store = null; // un fallo al abrir no deja la restauración rota hasta recargar
-      throw err;
-    }
-    await saveSnapshot(ready, `antes-de-restaurar:${copy.name}`, copy.bytes, Number.isNaN(at.getTime()) ? new Date() : at);
-  };
-}
 
 export interface OpenDatabaseOptions {
   /**
@@ -129,14 +101,14 @@ const localMarker: OpfsMarker = {
 
 type TauriModule = {
   openTauriDriver: () => Promise<SqlDriver>;
-  saveFileDialog: (suggestedName: string, data: string | Uint8Array) => Promise<string | null>;
+  saveFileDialog: (suggestedName: string, data: Blob) => Promise<string | null>;
 };
 
 /** Guarda un archivo con el diálogo nativo: ruta elegida, o null si se canceló. */
-export type NativeFileSaver = (suggestedName: string, data: Uint8Array) => Promise<string | null>;
+export type NativeFileSaver = (suggestedName: string, data: Blob) => Promise<string | null>;
 
 /**
- * En Tauri, el diálogo nativo de «Guardar como» (comando `save_file`): el webview no descarga enlaces `blob:`
+ * En Tauri, el diálogo nativo de «Guardar como» (comandos `save_*`): el webview no descarga enlaces `blob:`
  * de forma fiable. En el navegador, null (se usa la descarga normal).
  */
 export async function nativeFileSaver(): Promise<NativeFileSaver | null> {
@@ -355,6 +327,27 @@ async function migrateOrClose(driver: SqlDriver, openStore: () => Promise<ByteSt
     return await migrate(driver, {
       beforeMigrate: ({ from, to }) => snapshotBefore(driver, openStore, `before-migrate-v${from}-to-v${to}`),
     });
+  } catch (err) {
+    await driver.close().catch(() => undefined);
+    throw err;
+  }
+}
+
+/**
+ * Abre una imagen de SQLite suelta en su propio worker, en memoria y puesta al día: es como se lee una copia guardada
+ * por una versión anterior. No toca el libro abierto ni guarda nada.
+ */
+export async function openImage(image: Uint8Array, spawnWorker: () => WorkerPortLike = spawnDbWorker): Promise<{ driver: SqlDriver; schemaVersion: number }> {
+  const client = new WorkerClient(spawnWorker());
+  let driver: SqlDriver;
+  try {
+    driver = await openWasmDriver(client, { mode: 'image', image });
+  } catch (err) {
+    client.terminate();
+    throw err;
+  }
+  try {
+    return { driver, schemaVersion: (await migrate(driver)).to };
   } catch (err) {
     await driver.close().catch(() => undefined);
     throw err;

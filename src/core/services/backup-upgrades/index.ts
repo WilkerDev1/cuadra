@@ -3,7 +3,7 @@
 // (n → n+1). La cadena no admite huecos: una migración que no cambia la forma de las tablas respaldadas
 // (índices, triggers) registra uno que devuelve el archivo tal cual.
 //
-// Además, el sobre (formatVersion) se normaliza con FORMAT_UPGRADERS; hoy solo existe la versión 1.
+// Además, el sobre (formatVersion) se normaliza con FORMAT_UPGRADERS.
 import { DomainError } from '../../errors';
 import type { SqlValue } from '../../ports';
 import { COLUMNS } from '../../sql/rows';
@@ -16,7 +16,7 @@ export interface BackupUpgrader {
   upgrade(file: BackupFile): BackupFile;
 }
 
-/** Normaliza el sobre de una versión antigua de formato a la siguiente. Recibe el JSON tal cual. */
+/** Normaliza el sobre de una versión antigua de formato a la siguiente. Devuelve otro objeto: no toca el que recibe. */
 export interface FormatUpgrader {
   from: number;
   to: number;
@@ -76,7 +76,7 @@ const SCHEMA_5_TABLES = [
 const SCHEMA_6_TABLES = ['subscriptions', 'card_terms', 'sans', 'san_members', 'san_payments'] as const satisfies readonly BackupTable[];
 
 /** Versión actual del sobre del respaldo. */
-export const CURRENT_FORMAT_VERSION = 1;
+export const CURRENT_FORMAT_VERSION = 2;
 
 /** Un upgrader por migración a partir de la 002. */
 export const SCHEMA_UPGRADERS: readonly BackupUpgrader[] = [
@@ -143,7 +143,21 @@ export const SCHEMA_UPGRADERS: readonly BackupUpgrader[] = [
 ];
 
 /** Upgraders del sobre. La versión 1 es la primera publicada. */
-export const FORMAT_UPGRADERS: readonly FormatUpgrader[] = [];
+export const FORMAT_UPGRADERS: readonly FormatUpgrader[] = [
+  {
+    // En el 1 las fotos iban en base64 dentro de su tabla. En el 2 la tabla solo dice cuáles hay (quien abre el archivo
+    // se queda antes con las que traía dentro).
+    from: 1,
+    to: 2,
+    upgrade(raw) {
+      const tables = raw['tables'] as Partial<BackupFile['tables']>;
+      const photos = tables.attachment_blobs;
+      if (photos === undefined) return { ...raw };
+      const at = photos.columns.indexOf('sha256');
+      return { ...raw, tables: { ...tables, attachment_blobs: { columns: ['sha256'], rows: photos.rows.map((r) => [r[at] ?? null]) } } };
+    },
+  },
+];
 
 function clone<T>(value: T): T {
   return structuredClone(value);
@@ -162,6 +176,7 @@ export function upgradeBackup(
   if (file.schemaVersion > targetSchema) {
     throw new DomainError('backup_from_newer_version', { schemaVersion: file.schemaVersion, current: targetSchema });
   }
+  if (file.schemaVersion === targetSchema) return file; // lo normal, y copiar un libro entero cuesta
   let current = clone(file);
   while (current.schemaVersion < targetSchema) {
     const step = upgraders.find((u) => u.from === current.schemaVersion);
@@ -177,26 +192,21 @@ export function upgradeBackup(
   return current;
 }
 
+/** La versión de formato que dice tener un archivo, si esta versión de la app la entiende. */
+export function declaredFormat(raw: Record<string, unknown>): number {
+  const version = raw['formatVersion'];
+  if (typeof version !== 'number' || !Number.isInteger(version) || version < 1) throw new DomainError('backup_invalid', { reason: 'format_version' });
+  if (version > CURRENT_FORMAT_VERSION) throw new DomainError('backup_from_newer_version', { formatVersion: version, current: CURRENT_FORMAT_VERSION });
+  return version;
+}
+
 /** Normaliza el sobre (formatVersion) hasta la versión actual. No muta la entrada. */
-export function upgradeFormat(
-  raw: Record<string, unknown>,
-  upgraders: readonly FormatUpgrader[] = FORMAT_UPGRADERS,
-): Record<string, unknown> {
-  let current = clone(raw);
-  const declared = current['formatVersion'];
-  if (typeof declared !== 'number' || !Number.isInteger(declared)) {
-    throw new DomainError('backup_invalid', { reason: 'format_version' });
-  }
-  let version: number = declared;
-  if (version > CURRENT_FORMAT_VERSION) {
-    throw new DomainError('backup_from_newer_version', { formatVersion: version, current: CURRENT_FORMAT_VERSION });
-  }
-  while (version < CURRENT_FORMAT_VERSION) {
-    const step = upgraders.find((u) => u.from === version);
+export function upgradeFormat(raw: Record<string, unknown>, upgraders: readonly FormatUpgrader[] = FORMAT_UPGRADERS): Record<string, unknown> {
+  let current = raw;
+  for (let version = declaredFormat(raw); version < CURRENT_FORMAT_VERSION; version++) {
+    const step = upgraders.find((u) => u.from === version && u.to === version + 1);
     if (step === undefined) throw new DomainError('backup_invalid', { reason: 'missing_format_upgrader', from: version });
-    current = step.upgrade(current);
-    current['formatVersion'] = step.to;
-    version = step.to;
+    current = { ...step.upgrade(current), formatVersion: step.to };
   }
   return current;
 }

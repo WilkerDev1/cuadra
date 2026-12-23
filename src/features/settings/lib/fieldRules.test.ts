@@ -3,6 +3,7 @@ import {
   appearsInTransfers,
   canDeleteField,
   canDeleteOption,
+  canReactivateOption,
   findDuplicateLabel,
   parseOptionLines,
   splitActive,
@@ -68,5 +69,13 @@ describe('appearsInTransfers', () => {
   it('solo los campos de ambos sentidos salen en transferencias', () => {
     expect(appearsInTransfers('both')).toBe(true);
     expect(appearsInTransfers('in')).toBe(false);
+  });
+});
+
+describe('canReactivateOption', () => {
+  it('vuelve lo desactivado, no lo que se fusionó', () => {
+    expect(canReactivateOption({ active: false, mergedIntoId: null })).toBe(true);
+    expect(canReactivateOption({ active: false, mergedIntoId: 'otra' })).toBe(false);
+    expect(canReactivateOption({ active: true, mergedIntoId: null })).toBe(false);
   });
 });

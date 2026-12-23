@@ -4,7 +4,7 @@
 //   poner a mano. Con menos de dos semanas anotadas no se inventa.
 // - Se agrupa por lo que ES, no por cómo se escribió: «Café», «cafesito» y «café con leche» son lo mismo.
 // - Es un dato. Aquí no hay juicio: ni «demasiado», ni consejo, ni meta.
-import { addDays, CALENDAR, diffDays, monthKey, monthRange, previousRange, type PeriodRules } from './dates';
+import { addDays, CALENDAR, diffDays, monthKey, monthRange, sameDaysBefore, type PeriodRules } from './dates';
 import { editDistance, normalizeSearch } from './text';
 import type { Id, IsoDate, Minor } from './types';
 
@@ -179,14 +179,6 @@ const YEAR_WINDOW = 90;
 
 /** a × num ÷ den, exacto, con un redondeo (la mitad sube). */
 const ratio = (a: Minor, num: number, den: number): Minor => Number((BigInt(a) * BigInt(num) * 2n + BigInt(den)) / (BigInt(den) * 2n));
-
-/** Los mismos días del período anterior: del 1 al 15 de mayo si hoy es 15 de junio. */
-function sameDaysBefore(range: Span, end: IsoDate, rules: PeriodRules): Span {
-  const before = previousRange(range.from, range.to, rules)!;
-  // Un período entero contra otro entero, aunque uno tenga más días.
-  const to = end === range.to ? before.to : addDays(before.from, diffDays(range.from, end));
-  return { from: before.from, to: to < before.to ? to : before.to };
-}
 
 /** Las fechas que hay que leer para contestar por `range`: el período, el anterior y los 90 días del ritmo. */
 export function smallSpendWindow(range: Span, today: IsoDate, rules: PeriodRules = CALENDAR): Span {

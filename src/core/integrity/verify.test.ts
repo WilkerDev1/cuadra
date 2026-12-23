@@ -278,7 +278,7 @@ describe('manipulación por fuera de la app', () => {
     expect(await problems()).toEqual([]); // abierta
     await R.finish(id);
     expect(await problems()).toEqual([]);
-    const { text: good } = await t.cuadra.backup.export({ scope: 'all' });
+    const { blob: good } = await t.cuadra.backup.export({ scope: 'all' });
     const changed = [{ code: 'statement_changed', statementId: id }];
     for (const sql of [
       'UPDATE statements SET closing_minor = closing_minor + 1',
@@ -297,7 +297,7 @@ describe('manipulación por fuera de la app', () => {
     await R.reopen(id);
     expect(await problems()).toEqual([]);
     await R.finish(id);
-    const copy = (await t.cuadra.backup.importWorkspace((await t.cuadra.backup.export({ scope: 'all' })).text, ws.id)).value.id;
+    const copy = (await t.cuadra.backup.importWorkspace((await t.cuadra.backup.export({ scope: 'all' })).blob, ws.id)).value.id;
     expect((await t.cuadra.integrity.verify(copy)).problems).toEqual([]);
     await tamper(t.driver, 'DELETE FROM statement_items', 'DELETE FROM statement_lines', 'DELETE FROM statements');
     expect(await problems()).toEqual(changed);
@@ -410,12 +410,12 @@ describe('huella', () => {
     const backup = await t.cuadra.backup.export({ scope: 'all' });
     await t.cuadra.transactions.update(tx.id, { amountMinor: 1 });
     expect((await verify()).fingerprint).not.toBe(before);
-    await t.cuadra.backup.restoreAll(backup.json, { confirm: true });
+    await t.cuadra.backup.restoreAll(backup.blob, { confirm: true });
     const after = await verify();
     expect(after).toMatchObject({ ok: true, fingerprint: before });
 
     const second = await createTestCuadra({ seed: 9 });
-    await second.cuadra.backup.restoreAll(backup.json, { confirm: true });
+    await second.cuadra.backup.restoreAll(backup.blob, { confirm: true });
     expect((await second.cuadra.integrity.verify(ws.id)).fingerprint).toBe(before);
     await second.driver.close();
   });

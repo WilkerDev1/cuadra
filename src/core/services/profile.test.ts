@@ -64,6 +64,12 @@ describe('lo que queda por poner', () => {
     expect(await keys(ws.id)).toContain('san');
     expect(await codeOf(h.cuadra.profile.addFixed(ws.id, 'fixed:salary', { amountMinor: 1, accountId: 'x', description: 'X' }))).toBe('not_found');
   });
+  it('lo que se apagó en Ajustes no se pide', async () => {
+    const ws = await start(personalProfile({ spending: ['san', 'subscriptions'] }));
+    expect(await keys(ws.id)).toEqual(expect.arrayContaining(['san', 'subscriptions']));
+    await h.cuadra.settings.setWs(ws.id, 'modules', { ...(await h.cuadra.settings.getWs(ws.id, 'modules')), san: false, subscriptions: false });
+    expect(await keys(ws.id)).toEqual(['opening:Efectivo', 'opening:Cuenta bancaria']);
+  });
   it('la tarjeta pide su corte; la contraseña, solo a quien presta el teléfono', async () => {
     const home = await start(personalProfile({ spending: ['debt'] }));
     expect(await keys(home.id)).toContain('card');
@@ -98,12 +104,17 @@ describe('volver a contestar', () => {
     expect((await h.cuadra.settings.getWs(ws.id, 'modules'))['san']).toBe(true);
     expect(await h.cuadra.settings.getWs(ws.id, 'period.unit')).toBe('half_month');
     expect(await h.cuadra.profile.get(ws.id)).toEqual(next);
-    expect((await h.cuadra.audit.list(ws.id, {})).items[0]).toMatchObject({ action: 'config', message: 'audit.profile.change' });
+    const said = (await h.cuadra.audit.list(ws.id, {})).items[0]!;
+    expect(said).toMatchObject({ action: 'config', message: 'audit.profile.change' });
+    // Las categorías que añadió quedan en el historial, no solo las que escondió.
+    const added = (await h.cuadra.fields.list(ws.id)).find((f) => f.role === 'category')!.options.filter((o) => ['Salud y farmacia', 'Seguro médico'].includes(o.label));
+    expect(said.changes.filter((c) => c.path === '*').map((c) => c.entityId).sort()).toEqual(expect.arrayContaining(added.map((o) => o.id).sort()));
     // Y a la vuelta, reaparece la que se escondió en vez de crearse otra.
     await h.cuadra.profile.change(ws.id, personalProfile({ income: ['salary'], payEvery: 'month', spending: ['housing', 'school', 'going_out'] }));
     const all = (await h.cuadra.fields.list(ws.id, { includeInactive: true })).find((f) => f.role === 'category')!.options.filter((o) => o.label === 'Restaurantes y salidas');
     expect(all).toHaveLength(1);
     expect(all[0]!.active).toBe(true);
+    expect((await h.cuadra.audit.list(ws.id, {})).items[0]!.changes).toContainEqual(expect.objectContaining({ entityId: all[0]!.id, path: 'deactivated_at', new: null }));
   });
   it('lo que se tocó a mano se respeta, y contestar lo mismo no escribe nada', async () => {
     const profile = personalProfile({ spending: ['housing'] });

@@ -59,7 +59,7 @@ describe('funciones', () => {
     books: ['adjust', 'adjustment', 'adjustments', 'archiveAccount', 'balanceSheet', 'cashFlow', 'catalog', 'check', 'createAccount', 'draftFrom', 'fiscalYear', 'incomeStatement', 'journal', 'ledger', 'link', 'links', 'pack', 'suggestCode', 'trialBalance', 'unarchiveAccount', 'updateAccount', 'voidAdjustment'],
     cards: ['list'],
     cash: ['count', 'expected', 'last', 'list'],
-    closings: ['current', 'preview'],
+    closings: ['preview'],
     contacts: ['create', 'duplicates', 'get', 'list', 'statement', 'update'],
     debts: ['addCharge', 'addPayment', 'chargeContact', 'create', 'get', 'reopen', 'totals', 'update', 'voidEntry'],
     demo: ['plan'],

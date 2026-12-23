@@ -5,7 +5,7 @@ import { expect, go, test } from './fixtures';
 
 test('guardar espacio como plantilla y crear desde ella', async ({ page, colmado }) => {
   await go(page, `/e/${colmado}/ajustes/plantilla`);
-  const card = page.getByRole('region', { name: 'Guardar un espacio como plantilla' });
+  const card = page.getByRole('region', { name: 'Guardar como plantilla' });
   await card.getByRole('textbox', { name: 'Nombre de la plantilla' }).fill('Colmado E2E');
   const [download] = await Promise.all([page.waitForEvent('download'), card.getByRole('button', { name: 'Descargar plantilla' }).click()]);
   const file = join(test.info().outputDir, download.suggestedFilename());

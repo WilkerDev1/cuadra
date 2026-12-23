@@ -5,7 +5,7 @@
 // - Al devolver no sale un libro sino propuestas (review/). El cliente ve cada una y decide; lo que él tocó después
 //   choca y no se aplica solo.
 // - Cuando llega un libro más nuevo, sustituye a la copia y lo que quedaba sin devolver se vuelve a poner encima.
-import { encryptText, decryptText, isEncryptedEnvelope, type CryptoOptions } from '../crypto';
+import { encryptText, decryptText, isEncryptedEnvelope, type BackupKey, type CryptoOptions } from '../crypto';
 import { DomainError } from '../errors';
 import { TABLE_NAMES } from '../events';
 import { chainHead } from '../integrity/seal';
@@ -17,7 +17,8 @@ import { isReview, MAX_OPS, MAX_QUESTIONS, parseReview, REVIEW_FORMAT, REVIEW_VE
 import type { ChainPoint, NotReturned, Proposal, ReviewFile, ReviewQuestion } from '../review/types';
 import type { Id, IsoDate, Mutation, Timestamp } from '../types';
 import { mutate, readTx, type CoreDeps } from '../uow';
-import { BACKUP_TABLES, COPY_KEY, enterMaintenance, insertRows, leaveMaintenance, rowsOfWorkspace, type BackupFile, type BackupService } from './backup';
+import { BACKUP_TABLES, COPY_KEY, enterMaintenance, envelopeOf, insertRows, leaveMaintenance, rowsOfWorkspace, type BackupFile, type BackupInput, type BackupService, type PhotoReader } from './backup';
+import type { SafetyCopy } from './copies';
 import { loadWorkspaceContext } from './validation';
 import { purgeRows, requireWorkspace } from './workspaces';
 
@@ -62,8 +63,8 @@ export interface OpenedBook extends BookCheck {
   reapplied: number;
   /** Los que ya no se pueden poner: el cliente tocó lo mismo. Se quedan como los tiene él. */
   clashes: Proposal[];
-  /** Copia de antes, cuando se sustituyó un libro. */
-  autoCopy: string | null;
+  /** Copia de lo que había, cuando se sustituyó un libro. */
+  copy: SafetyCopy | null;
 }
 
 export interface ReviewDraft {
@@ -106,13 +107,13 @@ export interface ReviewOutcome {
 
 export interface ReviewsService {
   /** Mira qué es un archivo antes de pedir nada. */
-  kindOf(text: string, opts?: { password?: string }): Promise<FileKind>;
+  kindOf(input: BackupInput, opts?: { password?: BackupKey }): Promise<FileKind>;
 
   // ── Contador ──
   /** Qué pasaría al abrir este libro. No escribe nada. `workspaceId`, si el archivo trae varios. */
-  checkBook(text: string, opts?: { password?: string; workspaceId?: Id }): Promise<BookCheck>;
+  checkBook(input: BackupInput, opts?: { password?: BackupKey; workspaceId?: Id }): Promise<BookCheck>;
   /** Abre el libro de un cliente como copia para revisar, o pone al día la que ya había. */
-  openBook(text: string, opts?: { password?: string; workspaceId?: Id }): Promise<OpenedBook>;
+  openBook(input: BackupInput, opts?: { password?: BackupKey; workspaceId?: Id }): Promise<OpenedBook>;
   /** null: el espacio es de este equipo, no una copia. */
   copyOf(workspaceId: Id): Promise<BookCopy | null>;
   copies(): Promise<BookCopy[]>;
@@ -123,7 +124,7 @@ export interface ReviewsService {
 
   // ── Cliente ──
   /** Lee una devolución contra el libro de este equipo. No escribe nada. */
-  read(text: string, opts?: { password?: string }): Promise<ReviewPreview>;
+  read(input: BackupInput, opts?: { password?: BackupKey }): Promise<ReviewPreview>;
   /** Aplica lo decidido en una sola acción de historial. Las preguntas se guardan siempre. */
   apply(file: ReviewFile, decisions?: ReviewDecisions): Promise<Mutation<ReviewOutcome>>;
 }
@@ -165,6 +166,7 @@ export function createReviewsService(deps: CoreDeps, backup: BackupService, opti
 
   interface Incoming {
     file: BackupFile;
+    photo: PhotoReader;
     workspaceId: Id;
     rows: ReturnType<typeof rowsOfWorkspace>;
     head: ChainPoint;
@@ -173,8 +175,8 @@ export function createReviewsService(deps: CoreDeps, backup: BackupService, opti
     since: number;
   }
 
-  async function examine(text: string, opts: { password?: string; workspaceId?: Id }): Promise<Incoming> {
-    const file = await backup.read(text, opts.password === undefined ? {} : { password: opts.password });
+  async function examine(input: BackupInput, opts: { password?: BackupKey; workspaceId?: Id }): Promise<Incoming> {
+    const { file, photo } = await backup.read(input, opts.password === undefined ? {} : { password: opts.password });
     const workspaceId = opts.workspaceId ?? (file.workspaceIds.length === 1 ? file.workspaceIds[0] : undefined);
     const rows = workspaceId === undefined ? undefined : rowsOfWorkspace(file, workspaceId, { chain: true });
     const source = rows?.workspaces.rows[0];
@@ -194,10 +196,10 @@ export function createReviewsService(deps: CoreDeps, backup: BackupService, opti
     };
     return readTx(deps, async (tx) => {
       const exists = await tx.get('SELECT id FROM workspaces WHERE id = ?', [workspaceId]);
-      if (exists === undefined) return { file, workspaceId, rows, head, check, mark: null, since: 0 };
+      if (exists === undefined) return { file, photo, workspaceId, rows, head, check, mark: null, since: 0 };
       const mark = await readMark(tx, workspaceId);
       if (mark === null) throw new DomainError('book_is_yours', { workspaceId });
-      if (mark.base.pos === head.pos && mark.base.hash === head.hash) return { file, workspaceId, rows, head, check: { ...check, status: 'same' }, mark, since: 0 };
+      if (mark.base.pos === head.pos && mark.base.hash === head.hash) return { file, photo, workspaceId, rows, head, check: { ...check, status: 'same' }, mark, since: 0 };
       // El que llega continúa al de la copia si contiene su último eslabón.
       const [posAt, hashAt] = ['pos', 'hash'].map((c) => rows.audit_chain.columns.indexOf(c)) as [number, number];
       const continues = rows.audit_chain.rows.some((r) => r[posAt] === mark.base.pos && r[hashAt] === mark.base.hash);
@@ -210,14 +212,14 @@ export function createReviewsService(deps: CoreDeps, backup: BackupService, opti
       const entityAt = rows.audit_log.columns.indexOf('entity_id');
       const since = pendingSince(mark, new Set(rows.audit_log.rows.filter((r) => r[actionAt] === 'review_apply').map((r) => r[entityAt] ?? null)));
       const { ops, questions, left } = await collectChanges(tx, await loadWorkspaceContext(tx, workspaceId), mark.base, since);
-      return { file, workspaceId, rows, head, check: { ...check, status: 'newer', pending: ops.length + questions.length, lost: left }, mark, since };
+      return { file, photo, workspaceId, rows, head, check: { ...check, status: 'newer', pending: ops.length + questions.length, lost: left }, mark, since };
     });
   }
 
-  async function openBook(text: string, opts: { password?: string; workspaceId?: Id } = {}): Promise<OpenedBook> {
-    const { file, workspaceId, rows, head, check, mark, since } = await examine(text, opts);
-    if (check.status === 'same') return { ...check, reapplied: 0, clashes: [], autoCopy: null };
-    const copy = check.status === 'newer' ? await backup.copyBefore() : null;
+  async function openBook(input: BackupInput, opts: { password?: BackupKey; workspaceId?: Id } = {}): Promise<OpenedBook> {
+    const { file, photo, workspaceId, rows, head, check, mark, since } = await examine(input, opts);
+    if (check.status === 'same') return { ...check, reapplied: 0, clashes: [], copy: null };
+    const copy = check.status === 'newer' ? await backup.copyBefore('review') : null;
     const at = (table: keyof typeof rows, column: string) => rows[table].columns.indexOf(column);
     const m = await mutate(deps, workspaceId, 'reviews.openBook', async (ctx) => {
       const now = ctx.clock.now().toISOString();
@@ -228,11 +230,10 @@ export function createReviewsService(deps: CoreDeps, backup: BackupService, opti
       row[at('workspaces', 'sort_order')] = Number(order?.n ?? 0);
       row[at('workspaces', 'archived_at')] = null;
 
-      // Con la copia de antes dentro de la base, los triggers la leerían en cada fila: entra al final.
       await enterMaintenance(ctx.tx, now);
       if (mark !== null) await purgeRows(ctx.tx, workspaceId);
       await ctx.tx.run('DELETE FROM sys_unsealed WHERE transaction_id NOT IN (SELECT id FROM transactions)');
-      for (const table of BACKUP_TABLES) await insertRows(ctx.tx, table, rows[table]);
+      for (const table of BACKUP_TABLES) await insertRows(ctx.tx, table, rows[table], photo);
       await leaveMaintenance(ctx.tx, [workspaceId]);
       await writeMark(ctx.tx, workspaceId, { base: head, receivedAt: now, bookAt: file.createdAt, verified: check.verified, returns: (mark?.returns ?? []).map((r) => ({ ...r, pos: 0 })) }, now);
       ctx.touch(...TABLE_NAMES);
@@ -259,10 +260,10 @@ export function createReviewsService(deps: CoreDeps, backup: BackupService, opti
         accountId: null,
         batchId: null,
       });
-      if (copy !== null) await copy.keep(ctx.tx);
       return { reapplied, clashes: clashes.map(proposalOf) };
     });
-    return { ...check, ...m.value, autoCopy: copy?.name ?? null };
+    await copy?.settle();
+    return { ...check, ...m.value, copy: copy?.copy ?? null };
   }
 
   // ── Devolver ──
@@ -284,8 +285,8 @@ export function createReviewsService(deps: CoreDeps, backup: BackupService, opti
     return row?.d ?? null;
   }
 
-  async function parseText(text: string, password: string | undefined): Promise<unknown> {
-    if (typeof text !== 'string' || text.length > MAX_REVIEW_CHARS) throw new DomainError('review_invalid', { reason: 'size' });
+  async function parseText(input: BackupInput, password: BackupKey | undefined): Promise<unknown> {
+    if ((typeof input === 'string' ? input.length : input.size) > MAX_REVIEW_CHARS) throw new DomainError('review_invalid', { reason: 'size' });
     const parse = (t: string): unknown => {
       try {
         return JSON.parse(t);
@@ -293,7 +294,7 @@ export function createReviewsService(deps: CoreDeps, backup: BackupService, opti
         throw new DomainError('review_invalid', { reason: 'json' });
       }
     };
-    const raw = parse(text);
+    const raw = parse(typeof input === 'string' ? input : await input.text());
     if (!isEncryptedEnvelope(raw)) return raw;
     if (password === undefined || password === '') throw new DomainError('password_required');
     return parse(await decryptText(password, raw));
@@ -311,7 +312,12 @@ export function createReviewsService(deps: CoreDeps, backup: BackupService, opti
   }
 
   return {
-    async kindOf(text, opts = {}) {
+    async kindOf(input, opts = {}) {
+      const locked = opts.password === undefined || opts.password === '';
+      // Un ZIP, suelto o cifrado por bloques, solo puede ser un libro: una devolución es siempre un texto.
+      const envelope = await envelopeOf(input);
+      if (envelope !== 'text') return envelope === 'sealed' && locked ? 'locked' : 'backup';
+      const text = typeof input === 'string' ? input : await input.text();
       let raw: unknown;
       try {
         raw = JSON.parse(text);
@@ -319,14 +325,14 @@ export function createReviewsService(deps: CoreDeps, backup: BackupService, opti
         return 'unknown';
       }
       if (isEncryptedEnvelope(raw)) {
-        if (opts.password === undefined || opts.password === '') return 'locked';
+        if (locked) return 'locked';
         raw = await parseText(text, opts.password);
       }
       if (isReview(raw)) return 'review';
       return typeof raw === 'object' && raw !== null && (raw as { format?: unknown }).format === 'cuadra-backup' ? 'backup' : 'unknown';
     },
 
-    checkBook: async (text, opts = {}) => (await examine(text, opts)).check,
+    checkBook: async (input, opts = {}) => (await examine(input, opts)).check,
     openBook,
 
     async copyOf(workspaceId) {
@@ -378,8 +384,8 @@ export function createReviewsService(deps: CoreDeps, backup: BackupService, opti
       return { file, text, encrypted, suggestedName: `cuadra-revision-${input.period}.cuadra.json` };
     },
 
-    async read(text, opts = {}) {
-      const file = parseReview(await parseText(text, opts.password));
+    async read(input, opts = {}) {
+      const file = parseReview(await parseText(input, opts.password));
       return readTx(deps, async (tx) => {
         const { name, appliedAt } = await locate(tx, file);
         const ws = await loadWorkspaceContext(tx, file.workspaceId);

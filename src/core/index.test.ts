@@ -47,7 +47,7 @@ describe('createCuadra y createTestCuadra', () => {
       settings: ['get', 'set', 'getWs', 'setWs', 'all', 'allWs', 'patchWs'],
       usage: ['byModule'],
       templates: ['list', 'get', 'preview', 'apply', 'applyWithKeys', 'validate', 'parse', 'exportFromWorkspace', 'serialize'],
-      backup: ['export', 'markVerified', 'inspect', 'restoreAll', 'importWorkspace', 'lastAutoCopy'],
+      backup: ['export', 'markVerified', 'inspect', 'read', 'restoreAll', 'importWorkspace', 'copyBefore', 'copies', 'copyFile', 'restoreCopy', 'deleteCopy'],
       importCsv: ['parse', 'decode', 'fromRows', 'detectColumns', 'suggestMapping', 'preview', 'commit', 'templateCsv', 'templateTable'],
       demo: ['profiles', 'plan', 'seed'],
       schedules: ['list', 'get', 'create', 'update', 'pause', 'resume', 'end', 'agenda', 'post', 'link', 'linkCandidates', 'postMany', 'skip', 'skipMany', 'unskip', 'runDue', 'suggest'],

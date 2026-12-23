@@ -186,7 +186,7 @@ const FIGURES: Record<string, (b: Book) => Promise<Paths>> = {
     const month = monthRange(MONTH);
     const panel = await cuadra.queries.dashboard(b.ws, { period: month });
     const home = await cuadra.queries.home(b.ws);
-    const total = async (by: 'account' | 'kind') => (await cuadra.queries.summarize(b.ws, { filter: { period: thisMonth, kinds: ['income', 'expense'] }, groupBy: { by } })).groups;
+    const total = async (by: 'account' | 'kind') => (await cuadra.queries.summarize(b.ws, { filter: { period: month, kinds: ['income', 'expense'] }, groupBy: { by } })).groups;
     const added = (rows: ReadonlyArray<{ inMinor: Minor; outMinor: Minor; netMinor: Minor }>) => [sum(rows.map((r) => r.inMinor)), sum(rows.map((r) => r.outMinor)), sum(rows.map((r) => r.netMinor))];
     const last = home.monthly.at(-1)!;
     return {
@@ -205,16 +205,31 @@ const FIGURES: Record<string, (b: Book) => Promise<Paths>> = {
   'Entró, Salió y Quedó el mes pasado': async (b) => {
     const { cuadra } = b.h;
     const period = monthRange(LAST_MONTH);
-    const panel = await cuadra.queries.dashboard(b.ws, { period: monthRange(MONTH) });
+    const panel = await cuadra.queries.dashboard(b.ws, { period });
     const report = await summaryReport(b, period);
     return {
       totales: flow(await cuadra.queries.totals(b.ws, { period })),
       Movimientos: flow((await cuadra.queries.listTransactions(b.ws, { filter: { period }, limit: 1 })).cash),
       'Inicio en el móvil': flow((await cuadra.queries.home(b.ws)).previousMonth),
-      panel: flow(panel.previousPeriod!.totals),
+      panel: flow(panel.period.totals),
       'panel, barras del año': flow(panel.flow.find((m) => m.key === LAST_MONTH)!),
       informe: flow(report.totals),
       'informe, estado': [report.statement.inMinor, report.statement.outMinor, report.statement.inMinor - report.statement.outMinor],
+    };
+  },
+  'Los mismos días del mes pasado, con los que se compara este': async (b) => {
+    const { queries } = b.h.cuadra;
+    const by = { by: 'account' } as const;
+    const { previousPeriod, breakdown } = await queries.dashboard(b.ws, { period: monthRange(MONTH), breakdown: by });
+    const { through } = previousPeriod!;
+    const from = previousPeriod!.from!;
+    expect([from, through]).toEqual([`${LAST_MONTH}-01`, `${LAST_MONTH}-${TODAY.slice(8)}`]);
+    const sum = (side: 'inMinor' | 'outMinor') => breakdown.groups.reduce((n, g) => n + g.previous![side], 0);
+    const [inMinor, outMinor] = [sum('inMinor'), sum('outMinor')];
+    return {
+      totales: flow(await queries.totals(b.ws, { period: { from, to: through } })),
+      panel: flow(previousPeriod!.totals),
+      'panel, reparto': [inMinor, outMinor, inMinor - outMinor],
     };
   },
   'Cuántos movimientos hay este mes': async (b) => {
@@ -425,6 +440,10 @@ async function addEverything(b: Book): Promise<void> {
 
   const san = (await cuadra.sans.create({ workspaceId, name: 'San de prueba', accountId: bank, quotaMinor: 500_00, numbers: 6, mine: [4], freq: 'month', startDate: TODAY })).value.id;
   await cuadra.sans.put(san);
+  // Otro que se cayó: lo que se da por perdido sí es un gasto.
+  const lost = (await cuadra.sans.create({ workspaceId, name: 'San que se cayó', accountId: bank, quotaMinor: 350_00, numbers: 6, mine: [4], freq: 'month', startDate: TODAY })).value.id;
+  await cuadra.sans.put(lost);
+  await cuadra.sans.close(lost, { writeOff: true });
 
   const option = b.category?.options.find((o) => o.active && o.appliesTo !== 'in');
   if (option !== undefined) {

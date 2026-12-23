@@ -1,17 +1,14 @@
 // Lo que Respaldo enseña y deja cambiar desde la lista de Ajustes y su buscador.
 import { useSetting } from '../../app/data/hooks';
 import { useInstallSetting } from '../../app/settings/space';
-import { useT } from '../../i18n';
-import { backupAge } from './logic';
+import { ageText, backupAge } from '../../app/data/backupAge';
 
 /** Cuándo fue el último: «Hace 3 días», «Nunca». */
 export function useBackupValue() {
-  const t = useT();
   const [last] = useSetting('backup.lastVerifiedAt');
   const [days] = useSetting('backup.reminderDays');
   if (last === undefined) return undefined;
-  const age = backupAge(last, new Date(), days ?? 30);
-  return age.kind === 'never' ? t('backup.last.never') : age.kind === 'today' ? t('backup.age.today') : t(`backup.age.${age.kind}`, { n: age.n });
+  return ageText(backupAge(last, new Date(), days ?? 30).days);
 }
 
 export function useReminder(): readonly [string | undefined, (value: string) => void] {

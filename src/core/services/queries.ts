@@ -23,6 +23,7 @@ import {
   periodKeySql,
   periodKeyStart,
   previousRange,
+  sameDaysBefore,
   shiftMonth,
   systemClock,
   type PeriodRules,
@@ -79,7 +80,7 @@ import type {
 } from '../types';
 import type { CoreDeps } from '../uow';
 import { readTx } from '../uow';
-import { inTotalSql, isOverdrawn, signedSql, spaceMoney, type AccountMoney } from './balances';
+import { heldFlow, inTotalSql, isOverdrawn, signedSql, spaceMoney, type AccountMoney } from './balances';
 import { splitOfRowSql } from './receipts';
 
 /** Máximo de puntos de la serie diaria del panel. */
@@ -160,8 +161,11 @@ export interface DashboardData {
   };
   /** Si el periodo incluye hoy, sus totales, el reparto y el top llegan hasta hoy. */
   period: DashboardRange;
-  /** Periodo anterior equivalente (mes → mes anterior, trimestre → trimestre anterior, n días → n días antes). */
-  previousPeriod: DashboardRange | null;
+  /**
+   * Periodo anterior equivalente (mes → mes anterior, trimestre → trimestre anterior, n días → n días antes). Sus totales,
+   * y los del reparto, llegan hasta `through`: con el periodo en curso, los mismos días que lleva este; si no, su último día.
+   */
+  previousPeriod: (DashboardRange & { through: IsoDate }) | null;
   /** Flujo mensual (entradas, salidas, neto) de los últimos `months` meses; huecos en cero. El mes en curso, hasta hoy. */
   flow: Array<{ key: string; label: string; inMinor: Minor; outMinor: Minor; netMinor: Minor; count: number }>;
   /** Saldo al cierre de cada paso. `byAccount` incluye todas las cuentas; `totalMinor` acaba en `balance.totalMinor`. */
@@ -912,14 +916,16 @@ export async function summarizeWith(
   const shape = parseViewRecipe(recipe);
   if (!shape.ok) throw new DomainError('invalid_recipe', { path: shape.error });
   const validated = validateRecipe(shape.value as typeof recipe, ctx.fields);
-  const filter = validated.recipe.filter;
   const clock = withRules(deps.clock, ctx.rules);
+  const { filter } = validated.recipe;
+  // Igual que Inicio y Movimientos: lo fechado después de hoy aún no ha entrado ni salido. El periodo se enseña entero.
+  const counted = untilToday(filter, clock);
   const period = resolvePeriod(filter.period, clock);
   const dimCtx = { accounts: ctx.accounts, fields: ctx.fields, range: period, locale: deps.locale, rules: ctx.rules, ...(filter.kinds ? { kinds: filter.kinds } : {}) };
   const first = buildDimension(validated.recipe.groupBy, dimCtx, 'g1');
   const second = validated.recipe.split ? buildDimension(validated.recipe.split, dimCtx, 'g2') : undefined;
-  const groups = await queryGroups(exec, { workspaceId, filter, clock, first, second });
-  const totals = await queryTotals(exec, workspaceId, withStatus(filter, 'active'), clock);
+  const groups = await queryGroups(exec, { workspaceId, filter: counted, clock, first, second });
+  const totals = await queryTotals(exec, workspaceId, withStatus(counted, 'active'), clock);
   return {
     groups,
     totals,
@@ -1120,7 +1126,13 @@ function accountsOf(ctx: WsContext, money: readonly AccountMoney[], cube: readon
 function ownMoney(ctx: WsContext, cube: CubeCell[]): { ctx: WsContext; cube: CubeCell[] } {
   const held = new Set(ctx.accounts.filter((a) => a.heldFor !== undefined).map((a) => a.id));
   if (held.size === 0) return { ctx, cube };
-  return { ctx: { ...ctx, accounts: ctx.accounts.filter((a) => !held.has(a.id)) }, cube: cube.filter((c) => !held.has(c.accountId)) };
+  const own = cube.flatMap((c): CubeCell[] => {
+    if (!held.has(c.accountId)) return [c];
+    if (c.inCount + c.outCount === 0) return [];
+    const flow = heldFlow(c.totals);
+    return [{ ...c, signedMinor: 0, totals: { ...emptyTotals(), ...flow, netMinor: minorOf(flow.inMinor - flow.outMinor), count: c.inCount + c.outCount } }];
+  });
+  return { ctx: { ...ctx, accounts: ctx.accounts.filter((a) => !held.has(a.id)) }, cube: own };
 }
 
 export function createQueriesService(deps: CoreDeps): QueriesService {
@@ -1377,8 +1389,9 @@ export function createQueriesService(deps: CoreDeps): QueriesService {
         (from === null || d >= from) && (to === null || d <= to);
       // Lo fechado después de hoy aún no se ha movido: no entra en los totales, el reparto ni el top del periodo.
       const cashTo = cashEnd(period, today);
+      const prevThrough = prev === null ? null : sameDaysBefore({ from: period.from!, to: period.to! }, cashTo ?? today, rules).to;
       const bucketOf = (d: IsoDate): 0 | 1 | 2 =>
-        within(d, period.from, cashTo) ? 1 : prev !== null && within(d, prev.from, prev.to) ? 2 : 0;
+        within(d, period.from, cashTo) ? 1 : prev !== null && within(d, prev.from, prevThrough) ? 2 : 0;
 
       const warnings: Warning[] = [];
 
@@ -1436,7 +1449,7 @@ export function createQueriesService(deps: CoreDeps): QueriesService {
 
       // 3 · Reparto (periodo actual frente al anterior) y top de categorías y contactos.
       const breakdownBy = pickBreakdown(opts.breakdown, ctx.fields, warnings);
-      const dimCtx = { accounts: ctx.accounts, fields: ctx.fields, range: period, locale: deps.locale, rules };
+      const dimCtx = { accounts: all.accounts, fields: ctx.fields, range: period, locale: deps.locale, rules };
       const dim = buildDimension(breakdownBy, dimCtx, 'g0');
       const cur = new Map<string | null, Agg>();
       const old = new Map<string | null, Agg>();
@@ -1496,7 +1509,7 @@ export function createQueriesService(deps: CoreDeps): QueriesService {
         };
         const inCur = between(period.from, cashTo, 'c');
         // El periodo anterior solo hace falta si el reparto es de campo.
-        const inPrev = prev && breakdownBy.by === 'field' ? between(prev.from, prev.to, 'p') : '0';
+        const inPrev = prev && breakdownBy.by === 'field' ? between(prev.from, prevThrough, 'p') : '0';
         for (const j of joined) Object.assign(p, j.dim.params);
         const rows = await tx.all(
           `SELECT CASE WHEN ${inCur} THEN 1 ELSE 2 END AS b,
@@ -1625,7 +1638,7 @@ export function createQueriesService(deps: CoreDeps): QueriesService {
         },
         period: { ...period, totals: curTotals },
         previousPeriod: prev
-          ? { from: prev.from, to: prev.to, label: resolvePeriod(prev, clock).label, totals: prevTotals }
+          ? { from: prev.from, to: prev.to, label: resolvePeriod(prev, clock).label, totals: prevTotals, through: prevThrough! }
           : null,
         flow: flowKeys.map((key) => {
           const t = flowByMonth.get(key) ?? emptyTotals();

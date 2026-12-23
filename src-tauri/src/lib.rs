@@ -2,8 +2,10 @@
 //! guardado; la lógica de negocio vive en TypeScript (ADR-1).
 
 mod db;
+mod save;
 
 use db::{DbError, DbInfo, DbState, JsonRow, OpenDb, RunResult, SeriesResult, Step};
+use save::{SaveState, Saving};
 use serde_json::Value;
 use tauri::ipc::{InvokeBody, Request, Response};
 use tauri::{AppHandle, Manager, RunEvent, State};
@@ -76,31 +78,52 @@ fn db_close(state: State<'_, DbState>) -> Result<(), DbError> {
     state.close()
 }
 
-/// Diálogo nativo «Guardar como» y escritura del archivo. El cuerpo son los bytes y el nombre sugerido va en la
-/// cabecera `x-name` (codificado como URI). Devuelve lo que eligió la persona, o `None` si canceló.
+fn saving_error() -> DbError {
+    DbError::msg("el guardado quedó inutilizable")
+}
+
+/// Diálogo nativo «Guardar como». Devuelve lo que eligió la persona, o `None` si canceló; el contenido llega después,
+/// por partes, con `save_chunk`, y no hay archivo hasta `save_end`.
 #[tauri::command(async)]
-fn save_file(app: AppHandle, request: Request<'_>) -> Result<Option<String>, DbError> {
-    let name = request
-        .headers()
-        .get("x-name")
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| percent_encoding::percent_decode_str(v).decode_utf8().ok())
-        .map(|v| safe_name(&v))
-        .ok_or_else(|| DbError::msg("falta el nombre del archivo"))?;
-    // En Android el puente no admite cuerpos binarios y Tauri los manda como lista JSON.
-    let data = match request.body() {
-        InvokeBody::Raw(bytes) => bytes.clone(),
-        InvokeBody::Json(value) => {
-            serde_json::from_value(value.clone()).map_err(|_| DbError::msg("el contenido debe ser una lista de bytes"))?
-        }
-    };
+fn save_begin(app: AppHandle, state: State<'_, SaveState>, name: String) -> Result<Option<String>, DbError> {
+    let name = safe_name(&name);
     let mut dialog = app.dialog().file().set_title("Guardar").set_file_name(&name);
     if let Some((_, ext)) = name.rsplit_once('.') {
         dialog = dialog.add_filter(ext.to_uppercase(), &[ext]);
     }
     let Some(file) = dialog.blocking_save_file() else { return Ok(None) };
-    write_picked(&app, &file, &data)?;
-    Ok(Some(file.to_string()))
+    let picked = file.to_string();
+    *state.0.lock().map_err(|_| saving_error())? = Some(open_picked(&app, file)?);
+    Ok(Some(picked))
+}
+
+/// Un trozo, en orden. El cuerpo son los bytes; en Android el puente no admite cuerpos binarios y Tauri los manda como
+/// lista JSON.
+#[tauri::command(async)]
+fn save_chunk(state: State<'_, SaveState>, request: Request<'_>) -> Result<(), DbError> {
+    let mut guard = state.0.lock().map_err(|_| saving_error())?;
+    let saving = guard.as_mut().ok_or_else(|| DbError::msg("no hay ningún archivo a medio guardar"))?;
+    match request.body() {
+        InvokeBody::Raw(bytes) => saving.write(bytes),
+        InvokeBody::Json(value) => {
+            let bytes: Vec<u8> =
+                serde_json::from_value(value.clone()).map_err(|_| DbError::msg("el contenido debe ser una lista de bytes"))?;
+            saving.write(&bytes)
+        }
+    }
+}
+
+#[tauri::command(async)]
+fn save_end(state: State<'_, SaveState>) -> Result<(), DbError> {
+    let saving = state.0.lock().map_err(|_| saving_error())?.take();
+    saving.ok_or_else(|| DbError::msg("no hay ningún archivo a medio guardar"))?.finish()
+}
+
+/// Abandona lo que estuviera a medias.
+#[tauri::command(async)]
+fn save_cancel(state: State<'_, SaveState>) -> Result<(), DbError> {
+    state.0.lock().map_err(|_| saving_error())?.take();
+    Ok(())
 }
 
 /// Un nombre, nunca una ruta: sin separadores ni caracteres que Windows no admite.
@@ -114,22 +137,17 @@ fn safe_name(name: &str) -> String {
 }
 
 #[cfg(desktop)]
-fn write_picked(_app: &AppHandle, file: &FilePath, data: &[u8]) -> Result<(), DbError> {
-    let path = file.clone().into_path().map_err(|e| DbError::msg(e.to_string()))?;
-    db::write_atomic(&path, data)
+fn open_picked(_app: &AppHandle, file: FilePath) -> Result<Saving, DbError> {
+    Saving::atomic(&file.into_path().map_err(|e| DbError::msg(e.to_string()))?)
 }
 
 /// El selector de Android entrega un `content://` (Descargas, Drive…), que solo se abre a través del sistema.
 #[cfg(mobile)]
-fn write_picked(app: &AppHandle, file: &FilePath, data: &[u8]) -> Result<(), DbError> {
-    use std::io::Write;
+fn open_picked(app: &AppHandle, file: FilePath) -> Result<Saving, DbError> {
     use tauri_plugin_fs::{FsExt, OpenOptions};
     let mut options = OpenOptions::new();
     options.write(true).truncate(true);
-    let mut out = app.fs().open(file.clone(), options)?;
-    out.write_all(data)?;
-    out.flush()?;
-    Ok(())
+    Ok(Saving::direct(app.fs().open(file, options)?))
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -155,6 +173,7 @@ pub fn run() {
     builder
         .plugin(tauri_plugin_dialog::init())
         .manage(DbState::default())
+        .manage(SaveState::default())
         .invoke_handler(tauri::generate_handler![
             db_open,
             db_all,
@@ -164,7 +183,10 @@ pub fn run() {
             db_exec,
             db_export,
             db_close,
-            save_file
+            save_begin,
+            save_chunk,
+            save_end,
+            save_cancel
         ])
         .build(tauri::generate_context!())
         .expect("no se pudo iniciar Cuadra")
