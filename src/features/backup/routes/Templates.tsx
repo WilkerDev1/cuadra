@@ -1,17 +1,12 @@
-import { useT } from '../../../i18n';
-import { Page } from '../components/Page';
-import { TemplateExport } from '../components/TemplateExport';
+import { SettingsPage } from '../../../app/settings';
 import { TemplateImport } from '../components/TemplateImport';
+import '../backup.css';
 
-/** Plantillas (raíz): crear un espacio con un archivo y guardar un espacio como plantilla. */
+/** `/plantillas`: crear un espacio con el archivo de una plantilla. Guardarla es de cada espacio (`ajustes/plantilla`). */
 export function Component() {
-  const t = useT();
   return (
-    <Page title={t('backup.tpl.title')}>
-      <div className="bk-grid bk-grid--even">
-        <TemplateImport />
-        <TemplateExport title={t('backup.tpl.export')} />
-      </div>
-    </Page>
+    <SettingsPage section="template-import">
+      <TemplateImport />
+    </SettingsPage>
   );
 }

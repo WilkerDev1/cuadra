@@ -23,6 +23,11 @@ export type SetupTask =
   | { key: string; kind: 'card'; accountId: Id }
   | { key: string; kind: 'subscriptions' | 'san' | 'lock' };
 
+export interface ProfileChangeOptions {
+  /** Los módulos puestos. Un espacio de plantilla lleva algunos sin haberlos guardado, y eso lo sabe quien tiene el registro. */
+  modules?: readonly string[];
+}
+
 export interface ProfileService {
   /** Crea el espacio de un perfil: cuentas, categorías y marco, en una sola acción. */
   start(input: { profile: Profile; name: string; currency?: Currency; /** Las tarjetas de Inicio que esta versión tiene, en orden. */ homeCards?: string[] }): Promise<Mutation<Workspace>>;
@@ -33,7 +38,9 @@ export interface ProfileService {
   dismiss(workspaceId: Id, key: string, done?: boolean): Promise<void>;
   /** Pone el monto a un fijo sugerido: lo crea y quita la tarea. `day`: el del mes (o de la semana) si no es el habitual. */
   addFixed(workspaceId: Id, key: string, input: { amountMinor: Minor; accountId: Id; description: string; day?: number }): Promise<Mutation<ScheduleView>>;
-  change(workspaceId: Id, next: Profile): Promise<Mutation<ProfileChange>>;
+  /** Lo que haría `change`, sin tocar nada. */
+  preview(workspaceId: Id, next: Profile, opts?: ProfileChangeOptions): Promise<ProfileChange>;
+  change(workspaceId: Id, next: Profile, opts?: ProfileChangeOptions): Promise<Mutation<ProfileChange>>;
 }
 
 /** Dos fijos con la misma categoría (luz y agua) no se distinguen por ella: esos se dan por hechos al ponerlos. */
@@ -86,6 +93,29 @@ async function pendingTasks(tx: SqlExecutor, workspaceId: Id): Promise<SetupTask
     }),
   ];
   return tasks.filter((t) => !done.has(t.key));
+}
+
+/** Qué cambia al contestar esto en este espacio, con lo que hace falta para escribirlo. */
+async function weigh(tx: SqlExecutor, workspaceId: Id, next: Profile, on: readonly string[] | undefined) {
+  const ws = await loadWorkspaceContext(tx, workspaceId);
+  const settings = await readSettings(tx, workspaceId, ['profile', 'modules']);
+  const prev = parseProfile(settings['profile']);
+  const own = (WORKSPACE_SETTINGS_SPEC.modules.valid(settings['modules']) ? settings['modules'] : {}) as Record<string, boolean>;
+  const field = [...ws.fields.values()].find((f) => f.role === 'category' && f.type === 'list' && f.deactivated_at === null);
+  const options = [...ws.options.values()].filter((o) => o.field_id === field?.id);
+  const used = new Set(
+    (await tx.all<{ id: string }>(
+      `SELECT DISTINCT value_option_id AS id FROM transaction_field_values WHERE field_id = :f AND value_option_id IS NOT NULL
+       UNION SELECT value_option_id FROM schedule_field_values WHERE field_id = :f AND value_option_id IS NOT NULL
+       UNION SELECT option_id FROM budget_lines WHERE workspace_id = :ws`,
+      { f: field?.id ?? '', ws: workspaceId },
+    )).map((r) => r.id),
+  );
+  const change = profileChange(prev, next, {
+    modules: PLAN_MODULES.filter((m): m is PlanModule => (on === undefined ? own[m] === true : on.includes(m))),
+    categories: options.flatMap((o) => (o.key === null || o.merged_into_id !== null ? [] : [{ key: o.key, used: used.has(o.id), active: o.deactivated_at === null }])),
+  });
+  return { ws, prev, own, field, options, change };
 }
 
 export function createProfileService(deps: CoreDeps, templates: TemplatesService): ProfileService {
@@ -161,30 +191,19 @@ export function createProfileService(deps: CoreDeps, templates: TemplatesService
         return toView(st, st.schedules.find((s) => s.id === schedule.id)!);
       }),
 
-    async change(workspaceId, raw) {
+    preview: (workspaceId, raw, opts) =>
+      readTx(deps, async (tx) => {
+        const next = parseProfile(raw);
+        if (next === null) throw new DomainError('invalid_setting', { key: 'profile', reason: 'invalid_value' });
+        return (await weigh(tx, workspaceId, next, opts?.modules)).change;
+      }),
+
+    async change(workspaceId, raw, opts) {
       const next = parseProfile(raw);
       if (next === null) throw new DomainError('invalid_setting', { key: 'profile', reason: 'invalid_value' });
       const { plan, file } = templateOf(next);
       return mutate(deps, workspaceId, 'profile.change', async (ctx) => {
-        const ws = await loadWorkspaceContext(ctx.tx, workspaceId);
-        const settings = await readSettings(ctx.tx, workspaceId, ['profile', 'modules', 'period.unit']);
-        const prev = parseProfile(settings['profile']);
-        const own = (WORKSPACE_SETTINGS_SPEC.modules.valid(settings['modules']) ? settings['modules'] : {}) as Record<string, boolean>;
-        const modules = PLAN_MODULES.filter((m): m is PlanModule => own[m] === true);
-        const field = [...ws.fields.values()].find((f) => f.role === 'category' && f.type === 'list' && f.deactivated_at === null);
-        const options = [...ws.options.values()].filter((o) => o.field_id === field?.id);
-        const used = new Set(
-          (await ctx.tx.all<{ id: string }>(
-            `SELECT DISTINCT value_option_id AS id FROM transaction_field_values WHERE field_id = :f AND value_option_id IS NOT NULL
-             UNION SELECT value_option_id FROM schedule_field_values WHERE field_id = :f AND value_option_id IS NOT NULL
-             UNION SELECT option_id FROM budget_lines WHERE workspace_id = :ws`,
-            { f: field?.id ?? '', ws: workspaceId },
-          )).map((r) => r.id),
-        );
-        const change = profileChange(prev, next, {
-          modules,
-          categories: options.flatMap((o) => (o.key === null || o.merged_into_id !== null ? [] : [{ key: o.key, used: used.has(o.id), active: o.deactivated_at === null }])),
-        });
+        const { ws, prev, own, field, options, change } = await weigh(ctx.tx, workspaceId, next, opts?.modules);
         const moved = change.turnOn.length + change.turnOff.length + change.add.length + change.show.length + change.hide.length > 0;
         if (!moved && JSON.stringify(prev) === JSON.stringify(next)) return change;
 

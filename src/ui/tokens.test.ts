@@ -82,6 +82,23 @@ describe('contraste', () => {
       ]);
     });
 
+    it(`con el color del espacio también se lee (${theme})`, () => {
+      const of = (name: string) => tokens.get(name)![theme];
+      const mix = (a: string, b: string, share: number) =>
+        `#${[1, 3, 5].map((i) => Math.round(parseInt(a.slice(i, i + 2), 16) * share + parseInt(b.slice(i, i + 2), 16) * (1 - share)).toString(16).padStart(2, '0')).join('')}`;
+      const bad: string[] = [];
+      for (let n = 1; n <= 8; n += 1) {
+        const primary = mix(of(`--tint-${n}`), of('on-surface'), 0.8);
+        const pairs = [
+          ...SURFACES.map((bg) => [primary, of(bg), bg] as const),
+          [of('surface-container-lowest'), primary, 'botón'] as const,
+          [of('on-surface'), of(`--tint-${n}-container`), 'elegido'] as const,
+        ];
+        for (const [fg, bg, what] of pairs) if (contrast(fg, bg) < 4.5) bad.push(`tinta ${n}, ${what}: ${contrast(fg, bg).toFixed(2)}`);
+      }
+      expect(bad).toEqual([]);
+    });
+
     it(`contornos y gráficos ≥ 3:1 (${theme})`, () => {
       min(3, [
         ...SURFACES.map((bg) => ['outline', bg] as const),

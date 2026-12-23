@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ChevronRight, Ellipsis, type LucideIcon } from 'lucide-react';
 import { useT } from '../../i18n';
-import { cx } from '../lib';
+import { cx, prefersReducedMotion } from '../lib';
 import { morphFrom } from '../motion';
 import { RowMark, type RowMarkState } from './RowMark';
 
@@ -87,8 +87,7 @@ export function ListItem({ title, meta, trailing, trailingMeta, icon: Icon, lead
   const toggle = () => {
     const el = scroller.current;
     if (el === null) return;
-    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    el.scrollTo({ left: revealed ? 0 : el.scrollWidth, behavior: reduce ? 'auto' : 'smooth' });
+    el.scrollTo({ left: revealed ? 0 : el.scrollWidth, behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
     setRevealed(!revealed);
     if (!revealed) requestAnimationFrame(() => panel.current?.querySelector('button')?.focus());
   };

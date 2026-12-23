@@ -30,6 +30,7 @@ import { queryDefs, TX_TABLES } from './queryDefs';
 import { DEFAULT_PROFILE, type SpaceProfile } from './spaceProfile';
 import { useCuadraQuery } from './useCuadraQuery';
 import { useUiStore, type UiState } from '../state/uiStore';
+import { maskedAmount, useAmountsHidden } from '../../ui/domain/hidden';
 
 export { useBootInfo } from './bootInfo';
 export { useAuth, type UseAuth, type AuthStatus } from './auth';
@@ -238,17 +239,19 @@ export function useCurrency(): Currency {
   return data?.currency ?? FALLBACK_CURRENCY;
 }
 
+/** Montos dentro de un texto. Con «Esconder montos», tapados como los demás. */
 export function useMoneyFormat(): (minor: Minor, o?: { sign?: 'auto' | 'always'; compact?: boolean }) => string {
   const currency = useCurrency();
+  const hidden = useAmountsHidden();
   return useCallback(
     (minor, o) =>
-      Money.format(minor, {
+      hidden ? maskedAmount(currency) : Money.format(minor, {
         locale: getLocale(),
         currency,
         ...(o?.sign === undefined ? {} : { sign: o.sign }),
         ...(o?.compact === undefined ? {} : { compact: o.compact }),
       }),
-    [currency],
+    [currency, hidden],
   );
 }
 

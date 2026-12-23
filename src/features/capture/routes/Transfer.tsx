@@ -3,6 +3,7 @@ import { isOpenAccount } from '../../../core';
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { useAccounts, useWorkspaceId } from '../../../app/data/hooks';
+import { queryDefs } from '../../../app/data/queryDefs';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { useT } from '../../../i18n';
 import { LoadError, Loading, NoAccounts, OtherWorkspace } from '../components/States';
@@ -30,7 +31,8 @@ export function Component() {
     fn: (c) => c.transactions.duplicate(fromTx ?? ''),
     enabled: fromTx !== null,
   });
-  if (accounts.isPending || (fromTx !== null && dup.isPending)) return <Loading />;
+  const defaults = useCuadraQuery(queryDefs.captureDefaults(ws));
+  if (accounts.isPending || defaults.isPending || (fromTx !== null && dup.isPending)) return <Loading />;
   if (accounts.isError) return <LoadError error={accounts.error} onRetry={() => void accounts.refetch()} />;
   if (fromTx !== null && dup.isError) return <LoadError error={dup.error} onRetry={() => void dup.refetch()} />;
   const active = accounts.data.filter((a) => isOpenAccount(a));
@@ -47,7 +49,7 @@ export function Component() {
     );
   }
   const monto = search.get('monto');
-  const from = pickAccount(accounts.data, [search.get('cuenta')]);
+  const from = pickAccount(accounts.data, [search.get('cuenta'), defaults.data?.accountIds[0]]);
   // «Pagar la tarjeta» trae a dónde va; de dónde sale lo elige quien paga.
   const to = pickAccount(accounts.data, [search.get('hacia')]);
   const pair = to === null ? defaultPair(accounts.data, from) : defaultPair(accounts.data, from ?? accounts.data.find((a) => isOpenAccount(a) && a.type !== 'card' && a.id !== to)?.id ?? null, to);

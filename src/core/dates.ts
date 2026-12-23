@@ -195,10 +195,28 @@ const MONTHS = [
 ] as const;
 const MONTHS_SHORT = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'] as const;
 
-/** "26 nov 2026". */
+/** Cómo se escribe una fecha: «26 nov 2026», «26/11/2026» o «2026-11-26». La elige la persona en Ajustes. */
+export type DateStyle = 'words' | 'numbers' | 'iso';
+let style: DateStyle = 'words';
+export function setDateStyle(next: DateStyle): void {
+  style = next;
+}
+export const dateStyle = (): DateStyle => style;
+
+/** «26 nov 2026», en el formato elegido. */
 export function dayLabel(iso: IsoDate): string {
   const [y, m, d] = iso.split('-');
+  if (style === 'iso') return iso;
+  if (style === 'numbers') return `${d}/${m}/${y}`;
   return `${Number(d)} ${MONTHS_SHORT[Number(m) - 1] ?? m} ${y}`;
+}
+
+/** Sin el año: «26 nov», «26/11» o «11-26». */
+export function dayMonthLabel(iso: IsoDate): string {
+  const [, m, d] = iso.split('-');
+  if (style === 'iso') return `${m}-${d}`;
+  if (style === 'numbers') return `${d}/${m}`;
+  return `${Number(d)} ${MONTHS_SHORT[Number(m) - 1] ?? m}`;
 }
 
 /** "noviembre 2026". */
