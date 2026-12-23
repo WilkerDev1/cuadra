@@ -1,7 +1,6 @@
 // Upgraders de respaldos (ARCHITECTURE.md 3.7). Un respaldo hecho con una versión de esquema anterior se
 // lleva a la actual EN MEMORIA, antes de insertar nada, aplicando en cadena un upgrader por cada migración
-// que cambie la forma de las tablas respaldadas (n → n+1). La migración 001 es la primera: aún no hay
-// ninguno. Al añadir la migración 002 que, por ejemplo, agregue una columna, se añade aquí su upgrader
+// (n → n+1). Al añadir una migración que, por ejemplo, agregue una columna, se añade aquí su upgrader
 // (archivo `<n>.ts` con un `BackupUpgrader`) y se registra en SCHEMA_UPGRADERS.
 //
 // Además, el sobre (formatVersion) se normaliza con FORMAT_UPGRADERS; hoy solo existe la versión 1.
@@ -26,8 +25,11 @@ export interface FormatUpgrader {
 /** Versión actual del sobre del respaldo. */
 export const CURRENT_FORMAT_VERSION = 1;
 
-/** Un upgrader por migración que cambie la forma de las tablas respaldadas. 001 no necesita ninguno. */
-export const SCHEMA_UPGRADERS: readonly BackupUpgrader[] = [];
+/**
+ * Un upgrader por migración a partir de la 002, aunque no cambie la forma de las tablas respaldadas: la cadena
+ * no admite huecos. La 002 solo toca índices, así que el respaldo pasa tal cual.
+ */
+export const SCHEMA_UPGRADERS: readonly BackupUpgrader[] = [{ from: 1, to: 2, upgrade: (file) => file }];
 
 /** Upgraders del sobre. La versión 1 es la primera publicada. */
 export const FORMAT_UPGRADERS: readonly FormatUpgrader[] = [];
