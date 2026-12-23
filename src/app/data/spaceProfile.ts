@@ -1,6 +1,6 @@
 // Lo que el espacio decide sobre el marco: módulos, orden de los destinos, barra del móvil y tarjetas de Inicio. Cada cosa sale de lo que el
 // espacio guardó (`settings`: al crearlo o después) y, si no dijo nada, de la plantilla con la que nació.
-import type { TemplateFile, Workspace, WorkspaceSettingsMap } from '../../core';
+import { CALENDAR, type PayCadence, type PeriodRules, type TemplateFile, type Workspace, type WorkspaceSettingsMap } from '../../core';
 import { DEFAULT_NAV_BAR } from '../registry/destinations';
 import { moduleDef, resolveModules, type ModuleId } from '../registry/modules';
 import type { DestinationId } from '../registry/types';
@@ -16,12 +16,16 @@ export interface SpaceProfile {
   homeCards: readonly string[] | null;
   /** Orden de los destinos en el riel, la barra y «Más»; vacío: el de siempre. */
   navOrder: readonly DestinationId[];
+  /** Cuándo empiezan su mes y su semana. */
+  rules: PeriodRules;
+  /** Por qué período abre Inicio: su mes, su quincena o su semana. */
+  periodUnit: PayCadence;
 }
 
-export const DEFAULT_PROFILE: SpaceProfile = { templateId: null, navBar: DEFAULT_NAV_BAR, modules: [], homeCards: null, navOrder: [] };
+export const DEFAULT_PROFILE: SpaceProfile = { templateId: null, navBar: DEFAULT_NAV_BAR, modules: [], homeCards: null, navOrder: [], rules: CALENDAR, periodUnit: 'month' };
 
-export type SpaceChoices = Pick<WorkspaceSettingsMap, 'modules' | 'nav.bar' | 'nav.order' | 'home.cards'>;
-const NOTHING: SpaceChoices = { modules: {}, 'nav.bar': [], 'nav.order': [], 'home.cards': [] };
+export type SpaceChoices = Pick<WorkspaceSettingsMap, 'modules' | 'nav.bar' | 'nav.order' | 'home.cards' | 'period.unit' | 'period.monthStart' | 'period.weekStart'>;
+const NOTHING: SpaceChoices = { modules: {}, 'nav.bar': [], 'nav.order': [], 'home.cards': [], 'period.unit': 'month', 'period.monthStart': CALENDAR.monthStart, 'period.weekStart': CALENDAR.weekStart };
 
 /**
  * La barra de partida: la de la plantilla, con el destino que trae cada módulo puesto en el último sitio (Facturas trae
@@ -43,5 +47,7 @@ export function profileOf(workspace: Pick<Workspace, 'templateId'>, templates: r
     modules,
     homeCards: filled(own['home.cards']) ?? filled(template?.homeCards),
     navOrder: own['nav.order'],
+    rules: { monthStart: own['period.monthStart'], weekStart: own['period.weekStart'] },
+    periodUnit: own['period.unit'],
   };
 }

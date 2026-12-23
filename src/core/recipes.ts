@@ -97,7 +97,7 @@ export function resolvePeriod(
 ): { from: IsoDate | null; to: IsoDate | null; label: string } {
   if (range === undefined) return { from: null, to: null, label: periodLabel(null, null) };
   if ('preset' in range) {
-    const { from, to } = presetRange(range.preset, clock.today());
+    const { from, to } = presetRange(range.preset, clock.today(), clock.rules);
     return { from, to, label: periodLabel(from, to) };
   }
   const from = range.from ?? null;

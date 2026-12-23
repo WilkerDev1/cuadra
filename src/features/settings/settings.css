@@ -206,7 +206,10 @@
 .set-form__name { grid-column: 1; display: grid; font: var(--type-body-lg); font-weight: var(--w-medium); overflow-wrap: anywhere; }
 .set-form__name small { font: var(--type-body-sm); color: var(--c-on-surface-variant); }
 .set-form__control { grid-column: 1 / -1; grid-row: 2; min-inline-size: 0; padding-inline-end: var(--s-2); }
+.set-form__control[data-inline] { grid-column: 2; grid-row: 1; padding-inline-end: 0; }
 .set-form__control :is(input, select) { background: transparent; }
+.set-form + .ajgroup__head { margin-block-start: var(--s-4); }
+.set-form__field .ui-chip--choice[aria-pressed="false"] { background-color: var(--c-surface-container-high); color: var(--c-on-surface-variant); }
 .set-form__remove { grid-column: 3; }
 
 /* ───────── Qué lleva ───────── */
@@ -235,3 +238,27 @@
 .set-place { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-2); min-inline-size: 0; }
 .set-place__title { margin: 0; font: var(--type-label-lg); color: var(--c-on-surface-variant); }
 .set-place .ajmini { --mini-z: .6; }
+
+/* ── Periodos: el mes en curso, y dentro lo que suma Inicio ────────────────────────────── */
+.set-cal { display: grid; gap: var(--s-4); padding: var(--s-5) var(--s-4) var(--s-4); border-radius: var(--shape-xl); background: var(--c-surface-container-low); }
+.set-cal__now { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--s-1) var(--s-4); margin: 0; padding-inline: var(--s-2); }
+.set-cal__what { font: var(--type-title-md); color: var(--c-on-surface-variant); }
+.set-cal__range { font: var(--type-headline-sm); color: var(--c-on-surface); }
+.set-cal__grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); row-gap: var(--s-1); }
+.set-cal__head { padding-block-end: var(--s-1); text-align: center; font: var(--type-label-md); color: var(--c-on-surface-variant); }
+.set-cal__day {
+  position: relative; isolation: isolate; display: grid; place-items: center; block-size: 44px; padding: 0; border: 0;
+  background: none; font: var(--type-body-lg); color: var(--c-on-surface-variant); cursor: pointer;
+}
+/* La banda corre seguida de un día a otro; el redondeo, solo donde empieza y donde acaba. */
+.set-cal__day.is-in { background: var(--c-surface-container-highest); color: var(--c-on-surface); }
+.set-cal__day.is-now { background: var(--c-primary-container); color: var(--c-on-primary-container); }
+.set-cal__day.is-first, .set-cal__day.is-in:nth-child(7n + 1) { border-start-start-radius: var(--shape-full); border-end-start-radius: var(--shape-full); }
+.set-cal__day.is-last, .set-cal__day.is-in:nth-child(7n) { border-start-end-radius: var(--shape-full); border-end-end-radius: var(--shape-full); }
+.set-cal__day.is-today { font-weight: 700; }
+.set-cal__day.is-today::after { content: ''; position: absolute; inset-block-end: 6px; inline-size: 5px; block-size: 5px; border-radius: 50%; background: currentColor; }
+.set-cal__day::before { content: ''; position: absolute; z-index: -1; inset-block: 2px; inline-size: 40px; border-radius: var(--shape-full); }
+.set-cal__day:disabled { cursor: default; }
+@media (hover: hover) { .set-cal__day:enabled:hover::before { background: color-mix(in srgb, currentColor var(--state-hover), transparent); } }
+.set-cal__day:enabled:active::before { background: color-mix(in srgb, currentColor var(--state-press), transparent); }
+.set-cal__start .ajrow__control { inline-size: 5rem; }

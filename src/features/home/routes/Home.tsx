@@ -1,7 +1,7 @@
 // Ruta índice del espacio (/e/:wsId). Escritorio (≥ 1024 px de shell, DESIGN §8.1) → panel en dos columnas; si no, una.
 // Se elige en JS porque cambia la estructura y la consulta, no solo el estilo. Lo que hay dentro lo ponen las tarjetas.
 import { Suspense } from 'react';
-import { useWorkspace } from '../../../app/data/hooks';
+import { useSpaceProfile, useWorkspace } from '../../../app/data/hooks';
 import { atLeast, useBreakpoint } from '../../../app/state/breakpoint';
 import { periodLabel } from '../../../core';
 import { useT } from '../../../i18n';
@@ -22,13 +22,14 @@ export function Component() {
   const { query, sel, today, setParam } = useHomeData(layout);
   const ws = useWorkspace();
   const links = useHomeLinks();
+  const { rules, periodUnit } = useSpaceProfile();
   const payday = usePayday();
   const heading = <h1 className="visually-hidden">{t('home.heading', { name: ws.data?.name ?? '' })}</h1>;
   if (query.isError && query.data === undefined) return <HomeError heading={heading} onRetry={() => void query.refetch()} />;
   if (query.data === undefined || payday === undefined) return <HomeLoading heading={heading} />;
   if (query.data.isEmpty) return <HomeEmpty heading={heading} recordHref={links.record} />;
   // Calculado aquí y no del resultado: el rótulo cambia al instante aunque la consulta nueva no haya llegado.
-  const range = periodRange(sel, today);
+  const range = periodRange(sel, today, rules);
   return (
     <Suspense fallback={<HomeLoading heading={heading} />}>
       <div className={cx('home', layout === 'wide' ? 'home--desk' : 'home--mob', layout === 'wide' && query.isFetching && 'is-refreshing')}>
@@ -36,8 +37,9 @@ export function Component() {
         {layout === 'narrow' ? null : (
           <PeriodBar
             sel={sel}
+            unit={periodUnit}
             label={chartPeriodLabel(periodLabel(range.from, range.to), range.from, range.to)}
-            onChange={(s) => setParam('p', s.kind === 'month' && s.offset === 0 ? null : formatPeriodParam(s))}
+            onChange={(s) => setParam('p', s.kind === periodUnit && s.offset === 0 ? null : formatPeriodParam(s))}
           />
         )}
         <HomeCards layout={layout} />

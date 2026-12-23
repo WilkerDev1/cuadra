@@ -3,11 +3,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { Bookmark, ChevronDown, Copy, Pencil, Save, Settings2, SlidersHorizontal, Trash2 } from 'lucide-react';
-import { previousRange, resolvePeriod, systemClock } from '../../../core';
+import { previousRange, resolvePeriod } from '../../../core';
 import type { Field, GroupBy, SavedView, SummaryResult } from '../../../core';
 import { useCuadra } from '../../../app/data/CuadraProvider';
 import { errorMessage } from '../../../app/data/errorMessage';
-import { useAccounts, useFieldDimensions, useMoneyFormat, useSummary, useViews, useWorkspace, useWorkspaceId } from '../../../app/data/hooks';
+import { useAccounts, useFieldDimensions, useMoneyFormat, useSpaceClock, useSummary, useViews, useWorkspace, useWorkspaceId } from '../../../app/data/hooks';
 import { queryDefs } from '../../../app/data/queryDefs';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { useBreakpoint } from '../../../app/state/breakpoint';
@@ -127,12 +127,13 @@ export function Component() {
   };
 
   // ── Datos ──────────────────────────────────────────────────────────────────────────
+  const clock = useSpaceClock();
   const filter = stateFilter(state);
   const input = { filter, groupBy: state.groupBy, ...(state.split === null ? {} : { split: state.split }) };
   const summary = useSummary(input);
-  const resolved = resolvePeriod(state.period, systemClock);
+  const resolved = resolvePeriod(state.period, clock);
   const canCompare = resolved.from !== null && resolved.to !== null;
-  const prevRange = state.compare && canCompare ? previousRange(resolved.from, resolved.to) : null;
+  const prevRange = state.compare && canCompare ? previousRange(resolved.from, resolved.to, clock.rules) : null;
   const prevInput = { filter: { ...filter, period: prevRange ?? { preset: 'all' as const } }, groupBy: state.groupBy };
   const prev = useCuadraQuery({ ...queryDefs.summary(ws, prevInput), enabled: prevRange !== null, keepPrevious: true });
 
@@ -165,7 +166,7 @@ export function Component() {
     state.measure === 'count' ? t('insights.count.value', { n: v }) : money(v);
 
   // ── Enlaces a Movimientos ──────────────────────────────────────────────────────────
-  const ctx = { fields };
+  const ctx = { fields, clock };
   const pointHref = (p: Point) => movementsHref(ws, groupTxFilter(filter, state.groupBy, p.key, ctx));
   const rowHref = (r: TableRow) =>
     r.depth === 0 || r.parent === null || state.split === null

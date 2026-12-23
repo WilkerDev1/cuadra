@@ -1,24 +1,16 @@
 // Fechas de calendario (ARCHITECTURE.md 2.1, 3.4): `IsoDate` 'YYYY-MM-DD' sin hora ni zona; las marcas
-// del sistema son ISO-8601 UTC. Toda la aritmética es de calendario local (date-fns), semana de lunes.
+// del sistema son ISO-8601 UTC. Toda la aritmética es de calendario local (date-fns).
 import {
   addDays as dfAddDays,
   addMonths as dfAddMonths,
-  addQuarters,
-  addWeeks,
-  addYears,
   differenceInCalendarDays,
   endOfMonth,
   endOfQuarter,
-  endOfWeek,
   endOfYear,
   startOfMonth,
   startOfQuarter,
   startOfWeek,
   startOfYear,
-  subDays,
-  subMonths,
-  subQuarters,
-  subYears,
 } from 'date-fns';
 import type { Clock } from './ports';
 import type { IsoDate, PeriodPreset, Timestamp } from './types';
@@ -26,7 +18,6 @@ import type { IsoDate, PeriodPreset, Timestamp } from './types';
 export type { IsoDate, PeriodPreset, Timestamp } from './types';
 export type PeriodUnit = 'day' | 'week' | 'month' | 'quarter' | 'year';
 
-const WEEK = { weekStartsOn: 1 } as const; // lunes (es-DO)
 const ISO_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
 
 /** ¿Es una fecha 'YYYY-MM-DD' que existe en el calendario? */
@@ -81,110 +72,179 @@ export function compareIsoDate(a: IsoDate, b: IsoDate): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
-export function monthKey(iso: IsoDate): string {
-  return iso.slice(0, 7);
+// ── Desde cuándo se cuenta un mes ───────────────────────────────────────────────────────
+
+/**
+ * Cómo cuenta un espacio sus meses y semanas (Ajustes → Períodos). Trimestre y año son tres y doce de sus meses, así que
+ * siempre suman lo mismo. Lo fiscal, los cierres y los estados de cuenta van por el calendario y no lo miran.
+ */
+export interface PeriodRules {
+  /** Día en que empieza el mes, 1 a 28. */
+  monthStart: number;
+  /** 1: lunes; 7: domingo. */
+  weekStart: 1 | 7;
+}
+export const CALENDAR: PeriodRules = { monthStart: 1, weekStart: 1 };
+/** El último día en que puede empezar un mes: todos lo tienen. */
+export const LAST_MONTH_START = 28;
+
+/**
+ * Un mes corrido lleva el nombre del que tiene más días suyos: del 25 de noviembre al 24 de diciembre es diciembre; del 5
+ * de noviembre al 4 de diciembre, noviembre.
+ */
+const namedByEnd = (r: PeriodRules): boolean => r.monthStart > 15;
+const MONTH = /^(\d{4})-(\d{2})$/;
+
+/** `n` meses después de 'YYYY-MM'. */
+export function shiftMonth(month: string, n: number): string {
+  const [, y, m] = MONTH.exec(month) ?? [];
+  const at = Number(y) * 12 + Number(m) - 1 + n;
+  return `${String(Math.floor(at / 12)).padStart(4, '0')}-${String((((at % 12) + 12) % 12) + 1).padStart(2, '0')}`;
+}
+
+/** El mes al que pertenece un día, 'YYYY-MM'. */
+export function monthKey(iso: IsoDate, rules: PeriodRules = CALENDAR): string {
+  const own = iso.slice(0, 7);
+  if (rules.monthStart === 1) return own;
+  return shiftMonth(own, (Number(iso.slice(8)) >= rules.monthStart ? 0 : -1) + (namedByEnd(rules) ? 1 : 0));
 }
 
 /** Primer y último día de un mes 'YYYY-MM'. */
-export function monthRange(month: string): { from: IsoDate; to: IsoDate } {
-  const from = `${month}-01`;
-  return { from, to: toIsoDate(endOfMonth(fromIsoDate(from))) };
+export function monthRange(month: string, rules: PeriodRules = CALENDAR): { from: IsoDate; to: IsoDate } {
+  if (rules.monthStart === 1) {
+    const from = `${month}-01`;
+    return { from, to: toIsoDate(endOfMonth(fromIsoDate(from))) };
+  }
+  const start = shiftMonth(month, namedByEnd(rules) ? -1 : 0);
+  const day = String(rules.monthStart).padStart(2, '0');
+  return { from: `${start}-${day}`, to: addDays(`${shiftMonth(start, 1)}-${day}`, -1) };
 }
 
-function startOf(date: Date, unit: PeriodUnit): Date {
-  switch (unit) {
-    case 'day':
-      return date;
-    case 'week':
-      return startOfWeek(date, WEEK);
-    case 'month':
-      return startOfMonth(date);
-    case 'quarter':
-      return startOfQuarter(date);
-    case 'year':
-      return startOfYear(date);
-  }
+/** Las dos quincenas de un mes: los primeros quince días y lo que queda. */
+export function halfRange(iso: IsoDate, rules: PeriodRules = CALENDAR): { from: IsoDate; to: IsoDate } {
+  const { from, to } = monthRange(monthKey(iso, rules), rules);
+  const second = addDays(from, 15);
+  return iso < second ? { from, to: addDays(second, -1) } : { from: second, to };
 }
 
-function step(date: Date, unit: PeriodUnit): Date {
-  switch (unit) {
-    case 'day':
-      return dfAddDays(date, 1);
-    case 'week':
-      return addWeeks(date, 1);
-    case 'month':
-      return dfAddMonths(date, 1);
-    case 'quarter':
-      return addQuarters(date, 1);
-    case 'year':
-      return addYears(date, 1);
-  }
+export function weekRange(iso: IsoDate, rules: PeriodRules = CALENDAR): { from: IsoDate; to: IsoDate } {
+  const from = toIsoDate(startOfWeek(fromIsoDate(iso), { weekStartsOn: rules.weekStart === 7 ? 0 : 1 }));
+  return { from, to: addDays(from, 6) };
+}
+
+const quarterOf = (month: string): string => `${month.slice(0, 4)}-Q${Math.floor((Number(month.slice(5, 7)) - 1) / 3) + 1}`;
+/** Primer y último mes de una clave de mes, trimestre o año. */
+function monthsOf(key: string, unit: 'month' | 'quarter' | 'year'): [first: string, last: string] {
+  if (unit === 'month') return [key, key];
+  if (unit === 'year') return [`${key}-01`, `${key}-12`];
+  const first = `${key.slice(0, 4)}-${String((Number(key.slice(6)) - 1) * 3 + 1).padStart(2, '0')}`;
+  return [first, shiftMonth(first, 2)];
 }
 
 /**
  * Clave estable y ordenable del periodo que contiene la fecha:
- * día 'YYYY-MM-DD', semana = lunes 'YYYY-MM-DD', mes 'YYYY-MM', trimestre 'YYYY-Qn', año 'YYYY'.
+ * día 'YYYY-MM-DD', semana = su primer día 'YYYY-MM-DD', mes 'YYYY-MM', trimestre 'YYYY-Qn', año 'YYYY'.
  */
-export function periodKey(iso: IsoDate, unit: PeriodUnit): string {
+export function periodKey(iso: IsoDate, unit: PeriodUnit, rules: PeriodRules = CALENDAR): string {
   switch (unit) {
     case 'day':
       return iso;
     case 'week':
-      return toIsoDate(startOfWeek(fromIsoDate(iso), WEEK));
+      return weekRange(iso, rules).from;
     case 'month':
-      return iso.slice(0, 7);
+      return monthKey(iso, rules);
     case 'quarter':
-      return `${iso.slice(0, 4)}-Q${Math.floor((Number(iso.slice(5, 7)) - 1) / 3) + 1}`;
+      return quarterOf(monthKey(iso, rules));
     case 'year':
-      return iso.slice(0, 4);
+      return monthKey(iso, rules).slice(0, 4);
   }
 }
 
+/** Primer día del periodo de una clave. */
+export function periodKeyStart(key: string, unit: PeriodUnit, rules: PeriodRules = CALENDAR): IsoDate {
+  return unit === 'day' || unit === 'week' ? key : monthRange(monthsOf(key, unit)[0], rules).from;
+}
+
+/** Último día del periodo de una clave. */
+export function periodKeyEnd(key: string, unit: PeriodUnit, rules: PeriodRules = CALENDAR): IsoDate {
+  if (unit === 'day') return key;
+  return unit === 'week' ? addDays(key, 6) : monthRange(monthsOf(key, unit)[1], rules).to;
+}
+
 /** Todas las claves de periodo entre dos fechas (inclusive), para rellenar huecos con cero. */
-export function enumeratePeriodKeys(from: IsoDate, to: IsoDate, unit: PeriodUnit): string[] {
+export function enumeratePeriodKeys(from: IsoDate, to: IsoDate, unit: PeriodUnit, rules: PeriodRules = CALENDAR): string[] {
   if (from > to) return [];
-  const keys: string[] = [];
-  const end = fromIsoDate(to);
-  for (let d = startOf(fromIsoDate(from), unit); d <= end; d = step(d, unit)) {
-    keys.push(periodKey(toIsoDate(d), unit));
+  const last = periodKey(to, unit, rules);
+  const keys = [periodKey(from, unit, rules)];
+  while (keys.at(-1)! < last) {
+    const key = keys.at(-1)!;
+    if (unit === 'day' || unit === 'week') keys.push(addDays(key, unit === 'day' ? 1 : 7));
+    else {
+      const next = shiftMonth(monthsOf(key, unit)[1], 1);
+      keys.push(unit === 'month' ? next : unit === 'quarter' ? quarterOf(next) : next.slice(0, 4));
+    }
   }
   return keys;
 }
 
+/** Expresión SQL de la clave de mes, trimestre o año de una columna de fecha: lo mismo que `periodKey`. */
+export function periodKeySql(column: string, unit: 'month' | 'quarter' | 'year', rules: PeriodRules = CALENDAR): string {
+  const month =
+    rules.monthStart === 1
+      ? `substr(${column}, 1, 7)`
+      : `strftime('%Y-%m', ${column}, '-${rules.monthStart - 1} days'${namedByEnd(rules) ? ", 'start of month', '+1 month'" : ''})`;
+  if (unit === 'month') return month;
+  const year = rules.monthStart === 1 ? `substr(${column}, 1, 4)` : `substr(${month}, 1, 4)`;
+  if (unit === 'year') return year;
+  const number = rules.monthStart === 1 ? `substr(${column}, 6, 2)` : `substr(${month}, 6, 2)`;
+  return `${year} || '-Q' || ((CAST(${number} AS INTEGER) + 2) / 3)`;
+}
+
 /** Rango [from, to] (inclusive) de un preset relativo a `today`. 'all' → sin límites. */
-export function presetRange(preset: PeriodPreset, today: IsoDate): { from: IsoDate | null; to: IsoDate | null } {
-  const t = fromIsoDate(today);
-  const range = (a: Date, b: Date) => ({ from: toIsoDate(a), to: toIsoDate(b) });
+export function presetRange(preset: PeriodPreset, today: IsoDate, rules: PeriodRules = CALENDAR): { from: IsoDate | null; to: IsoDate | null } {
+  const month = monthKey(today, rules);
+  const months = (first: string, last: string) => ({ from: monthRange(first, rules).from, to: monthRange(last, rules).to });
   switch (preset) {
     case 'today':
       return { from: today, to: today };
     case 'this_week':
-      return range(startOfWeek(t, WEEK), endOfWeek(t, WEEK));
+      return weekRange(today, rules);
     case 'this_month':
-      return range(startOfMonth(t), endOfMonth(t));
-    case 'last_month': {
-      const p = subMonths(startOfMonth(t), 1);
-      return range(p, endOfMonth(p));
-    }
+      return monthRange(month, rules);
+    case 'last_month':
+      return monthRange(shiftMonth(month, -1), rules);
     case 'this_quarter':
-      return range(startOfQuarter(t), endOfQuarter(t));
-    case 'last_quarter': {
-      const p = subQuarters(startOfQuarter(t), 1);
-      return range(p, endOfQuarter(p));
-    }
+      return months(...monthsOf(quarterOf(month), 'quarter'));
+    case 'last_quarter':
+      return months(...monthsOf(quarterOf(shiftMonth(month, -3)), 'quarter'));
     case 'this_year':
-      return range(startOfYear(t), endOfYear(t));
-    case 'last_year': {
-      const p = subYears(startOfYear(t), 1);
-      return range(p, endOfYear(p));
-    }
+      return months(...monthsOf(month.slice(0, 4), 'year'));
+    case 'last_year':
+      return months(...monthsOf(shiftMonth(month, -12).slice(0, 4), 'year'));
     case 'last_30_days':
-      return range(subDays(t, 29), t);
+      return { from: addDays(today, -29), to: today };
     case 'last_12_months':
-      return range(subMonths(startOfMonth(t), 11), endOfMonth(t));
+      return months(shiftMonth(month, -11), month);
     case 'all':
       return { from: null, to: null };
   }
+}
+
+/**
+ * Periodo anterior equivalente: si el rango son meses completos, los mismos meses justo antes (mes → mes anterior,
+ * trimestre → trimestre anterior, año → año anterior); si es una quincena, la de antes; si no, el mismo número de días
+ * justo antes. Sin límites (todo el historial) no hay periodo anterior.
+ */
+export function previousRange(from: IsoDate | null, to: IsoDate | null, rules: PeriodRules = CALENDAR): { from: IsoDate; to: IsoDate } | null {
+  if (from === null || to === null || from > to) return null;
+  const [first, last] = [monthKey(from, rules), monthKey(to, rules)];
+  if (monthRange(first, rules).from === from && monthRange(last, rules).to === to) {
+    const span = enumeratePeriodKeys(from, to, 'month', rules).length;
+    return { from: monthRange(shiftMonth(first, -span), rules).from, to: addDays(from, -1) };
+  }
+  const half = halfRange(from, rules);
+  if (half.from === from && half.to === to) return halfRange(addDays(from, -1), rules);
+  return { from: addDays(from, -(diffDays(from, to) + 1)), to: addDays(from, -1) };
 }
 
 // ── Etiquetas en español (informes y resúmenes; la UI tiene además i18n/format) ─────────
