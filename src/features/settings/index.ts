@@ -1,10 +1,10 @@
 // Ajustes: el mapa entero menos lo que ponen `backup` (respaldo, plantillas), `import` y `auth`. Liviano: descriptores,
 // los valores de la lista y los controles sueltos, que también usa el buscador.
-import { Blocks, Bookmark, CalendarRange, House, Info, Keyboard, Monitor, Moon, Palette, PanelBottom, Settings, SquarePen, IdCard, Sun, Tags, Type } from 'lucide-react';
+import { Blocks, Bookmark, CalendarRange, Gavel, House, Info, Keyboard, Monitor, Moon, Palette, PanelBottom, Settings, SquarePen, IdCard, Sun, Tags, Type } from 'lucide-react';
 import type { FeatureModule } from '../../app/registry/types';
 import { canVibrate } from '../../ui';
 import { deviceChoice, deviceSwitch, hasKeyboard, hasModules, hasTouch, useAmountStyle, useCaptureKind, usePeriodUnit, useSingleKeys, useSystemKeypad, useThemeChoice, useWeekStart } from './lib/controls';
-import { useBarValue, useCaptureValue, useCurrencyValue, useFieldsValue, useFormatsValue, useHomeValue, useModulesValue, usePeriodsValue, useThemeValue, useVersionValue } from './lib/values';
+import { useBarValue, useCaptureValue, useCurrencyValue, useFieldsValue, useFormatsValue, useHomeValue, useModulesValue, usePeriodsValue, useRulesValue, useThemeValue, useVersionValue } from './lib/values';
 
 export const feature: FeatureModule = {
   id: 'settings',
@@ -17,6 +17,7 @@ export const feature: FeatureModule = {
     { path: 'ajustes/barra', scope: 'workspace', titleKey: 'settings.sec.bar', lazy: () => import('./routes/Bar') },
     { path: 'ajustes/anotar', scope: 'workspace', titleKey: 'settings.sec.capture', lazy: () => import('./routes/Capture') },
     { path: 'ajustes/periodos', scope: 'workspace', titleKey: 'settings.sec.periods', lazy: () => import('./routes/Periods') },
+    { path: 'ajustes/reglas', scope: 'workspace', titleKey: 'settings.sec.rules', lazy: () => import('./routes/Rules') },
     { path: 'ajustes/campos', scope: 'workspace', titleKey: 'settings.sec.fields', lazy: () => import('./routes/Fields') },
     { path: 'ajustes/campos/:fieldId', scope: 'workspace', titleKey: 'settings.sec.fields', lazy: () => import('./routes/FieldDetail') },
     { path: 'ajustes/vistas', scope: 'workspace', titleKey: 'settings.sec.views', lazy: () => import('./routes/Views') },
@@ -34,6 +35,7 @@ export const feature: FeatureModule = {
     { id: 'capture', scope: 'workspace', labelKey: 'settings.sec.capture', wordsKey: 'settings.sec.capture.words', icon: SquarePen, to: 'ajustes/anotar', order: 50, useValue: useCaptureValue },
     { id: 'fields', scope: 'workspace', labelKey: 'settings.sec.fields', wordsKey: 'settings.sec.fields.words', icon: Tags, to: 'ajustes/campos', order: 60, useValue: useFieldsValue },
     { id: 'periods', scope: 'workspace', labelKey: 'settings.sec.periods', wordsKey: 'settings.sec.periods.words', icon: CalendarRange, to: 'ajustes/periodos', order: 70, useValue: usePeriodsValue },
+    { id: 'rules', scope: 'workspace', labelKey: 'settings.sec.rules', wordsKey: 'settings.sec.rules.words', icon: Gavel, to: 'ajustes/reglas', order: 85, useValue: useRulesValue },
     // Las vistas viven donde se usan: aquí se llega buscándolas.
     { id: 'views', scope: 'workspace', labelKey: 'settings.sec.views', wordsKey: 'settings.sec.views.words', icon: Bookmark, to: 'ajustes/vistas', order: 120, unlisted: true },
 
@@ -64,6 +66,9 @@ export const feature: FeatureModule = {
     { id: 'periods.start', section: 'periods', labelKey: 'settings.periods.start', wordsKey: 'settings.periods.start.words' },
     { id: 'periods.week', section: 'periods', labelKey: 'settings.periods.week', wordsKey: 'settings.periods.week.words', control: { kind: 'choice', use: useWeekStart, options: [{ value: '1', labelKey: 'settings.periods.week.1' }, { value: '7', labelKey: 'settings.periods.week.7' }] } },
     { id: 'periods.fiscal', section: 'periods', labelKey: 'settings.periods.fiscal', wordsKey: 'settings.periods.fiscal.words', flag: 'books' },
+
+    { id: 'rules.closing', section: 'rules', labelKey: 'closing.title', wordsKey: 'settings.rules.closing.words' },
+    { id: 'rules.signals', section: 'rules', labelKey: 'settings.rules.signals.label', wordsKey: 'settings.rules.signals.words' },
 
     {
       id: 'appearance.theme', section: 'appearance', labelKey: 'settings.theme', wordsKey: 'settings.theme.words',

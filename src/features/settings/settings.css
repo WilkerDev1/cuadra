@@ -130,3 +130,8 @@
 @media (hover: hover) { .set-cal__day:enabled:hover::before { background: color-mix(in srgb, currentColor var(--state-hover), transparent); } }
 .set-cal__day:enabled:active::before { background: color-mix(in srgb, currentColor var(--state-press), transparent); }
 .set-cal__start .ajrow__control { inline-size: 5rem; }
+
+/* ───────── Reglas y protección ───────── */
+.set-rules__amount { inline-size: 10rem; max-inline-size: 100%; }
+.set-rules__amount .ui-input__control { text-align: end; font-variant-numeric: var(--num); }
+.set-rules__bad .ajrow__hint { color: var(--c-warn); }

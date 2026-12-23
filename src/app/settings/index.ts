@@ -4,7 +4,7 @@ export type { SettingsPageProps } from './SettingsPage';
 export { ChoiceRow, ControlRow, SettingGroup, SettingRow, SwitchRow } from './rows';
 export { sectionPath, settingsHome, useInstallSetting, useSettingsSpace, useSpaceSetting } from './space';
 export { ShortcutList } from './ShortcutList';
-export { AutoText } from './AutoText';
+export { AutoText, useAutoText } from './AutoText';
 export type { AutoTextProps } from './AutoText';
 export { FoldRow } from './FoldRow';
 export type { FoldRowProps } from './FoldRow';

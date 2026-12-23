@@ -11,8 +11,14 @@ export interface AutoTextProps extends Omit<InputProps, 'value' | 'onChange' | '
   onSave: (value: string) => Promise<boolean>;
 }
 
-/** Un texto que se guarda solo: al salir del campo o con Intro. Esc deja lo que había. */
-export function AutoText({ label, help, value, check, onSave, onKeyDown, onBlur, ...rest }: AutoTextProps) {
+interface AutoSave extends Pick<AutoTextProps, 'value' | 'onSave'> {
+  check?: AutoTextProps['check'] | undefined;
+  onKeyDown?: AutoTextProps['onKeyDown'] | undefined;
+  onBlur?: AutoTextProps['onBlur'] | undefined;
+}
+
+/** Lo que hace que un campo se guarde solo: al salir o con Intro. Esc deja lo que había. Para una fila sin `Field`. */
+export function useAutoText({ value, check, onSave, onKeyDown, onBlur }: AutoSave) {
   const [draft, setDraft] = useState(value);
   const [error, setError] = useState<string | null>(null);
   const editing = useRef(false);
@@ -34,35 +40,41 @@ export function AutoText({ label, help, value, check, onSave, onKeyDown, onBlur,
     if (wrong === null && !(await onSave(next))) setDraft(value);
   };
 
+  const input: Pick<InputProps, 'value' | 'onChange' | 'onBlur' | 'onKeyDown' | 'autoComplete' | 'enterKeyHint'> = {
+    autoComplete: 'off',
+    enterKeyHint: 'done',
+    value: draft,
+    onChange: (e) => {
+      editing.current = true;
+      setDraft(e.target.value);
+      setError(null);
+    },
+    onBlur: (e) => {
+      void commit();
+      onBlur?.(e);
+    },
+    onKeyDown: (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        void commit();
+      } else if (e.key === 'Escape' && draft !== value) {
+        e.preventDefault();
+        editing.current = false;
+        setDraft(value);
+        setError(null);
+      }
+      onKeyDown?.(e);
+    },
+  };
+  return { error, input };
+}
+
+/** Un texto que se guarda solo: al salir del campo o con Intro. Esc deja lo que había. */
+export function AutoText({ label, help, value, check, onSave, onKeyDown, onBlur, ...rest }: AutoTextProps) {
+  const { error, input } = useAutoText({ value, check, onSave, onKeyDown, onBlur });
   return (
     <Field label={label} help={help} error={error ?? undefined}>
-      <Input
-        autoComplete="off"
-        enterKeyHint="done"
-        {...rest}
-        value={draft}
-        onChange={(e) => {
-          editing.current = true;
-          setDraft(e.target.value);
-          setError(null);
-        }}
-        onBlur={(e) => {
-          void commit();
-          onBlur?.(e);
-        }}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') {
-            e.preventDefault();
-            void commit();
-          } else if (e.key === 'Escape' && draft !== value) {
-            e.preventDefault();
-            editing.current = false;
-            setDraft(value);
-            setError(null);
-          }
-          onKeyDown?.(e);
-        }}
-      />
+      <Input {...input} {...rest} />
     </Field>
   );
 }

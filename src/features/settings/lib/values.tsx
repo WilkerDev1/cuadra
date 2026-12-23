@@ -8,6 +8,7 @@ import { useSpaceSetting } from '../../../app/settings/space';
 import { useUiStore } from '../../../app/state/uiStore';
 import type { Id } from '../../../core';
 import { useT } from '../../../i18n';
+import { formatDayMonth } from '../../../i18n/format';
 import { amountStyleOf } from './controls';
 import { useSetting } from '../../../app/data/hooks';
 
@@ -51,6 +52,13 @@ export function usePeriodsValue(wsId: Id | undefined) {
   const t = useT('settings');
   const { periodUnit, rules } = useSpaceProfile(wsId);
   return rules.monthStart === 1 ? t(`periods.unit.${periodUnit}`) : t('periods.value', { day: rules.monthStart });
+}
+
+export function useRulesValue(wsId: Id | undefined) {
+  const t = useT('settings');
+  const { data } = useCuadraQuery({ ...queryDefs.closing(wsId ?? ''), enabled: wsId !== undefined });
+  if (data === undefined) return undefined;
+  return data.closing === null ? t('rules.value.none') : t('rules.value', { date: formatDayMonth(data.closing.throughDate) });
 }
 
 export function useThemeValue() {
