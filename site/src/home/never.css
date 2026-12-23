@@ -1,0 +1,15 @@
+/* En Cuadra tachar es anular: se sigue leyendo lo que decía. */
+.never { background: var(--c-highlight); color: var(--c-on-highlight); }
+.never :focus-visible { outline-color: var(--c-on-highlight); }
+.never > .wrap { display: grid; grid-template-rows: auto 1fr; gap: clamp(1.5rem, 5svh, 3rem); }
+.never dl { display: grid; grid-auto-rows: 1fr; margin: 0; border-block-end: 3px solid currentColor; }
+.never dl > div { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); align-items: center; gap: 0.5rem clamp(2rem, 5vw, 5rem); padding-block: 0.75rem; border-block-start: 3px solid currentColor; }
+.never dt { font-size: clamp(1.75rem, 3.9vw, 4rem); font-weight: var(--w-bold); line-height: 1.05; letter-spacing: -0.03em; }
+.never dt span { position: relative; display: inline-block; }
+.never dt svg { position: absolute; inset: 0.02em -0.12em auto; inline-size: calc(100% + 0.24em); block-size: 1em; overflow: visible; fill: none; stroke: var(--c-forest); stroke-width: 0.11em; stroke-linecap: round; }
+.never dt path { vector-effect: non-scaling-stroke; }
+.never dd { max-inline-size: 26em; margin: 0; font-size: clamp(1.0625rem, 1.6vw, 1.5rem); line-height: 1.35; text-wrap: pretty; }
+@media (max-width: 56rem) {
+  .never dl { grid-auto-rows: auto; align-content: space-evenly; }
+  .never dl > div { grid-template-columns: minmax(0, 1fr); padding-block: 1.25rem; }
+}

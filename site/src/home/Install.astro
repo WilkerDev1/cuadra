@@ -1,0 +1,60 @@
+---
+import './install.css';
+import { latestRelease } from '../lib/releases';
+import { absolute, APP, path } from '../lib/site';
+
+const release = await latestRelease();
+const address = new URL(absolute('app/'));
+const url = (address.host + address.pathname).replace(/\/$/, '');
+
+/** Cada aparato: qué se toca en el navegador, qué sale y qué se dice. */
+const ways = [
+  {
+    id: 'computadora', label: 'Computadora', open: 'Ábrela en Chrome o Edge.', press: 'Pulsa el icono que está junto a la dirección.', menu: null,
+    pick: 'Instalar', icon: 'M4 5h16v11H4zM8 20h8M12 8v5m-2.5-2.5L12 13l2.5-2.5', note: null,
+  },
+  {
+    id: 'android', label: 'Android', open: 'Ábrela en Chrome.', press: 'Toca el menú de los tres puntos.', menu: ['Nueva pestaña', 'Historial', 'Descargas'],
+    pick: 'Instalar app', icon: 'M12 5v.01M12 12v.01M12 19v.01', note: null,
+  },
+  {
+    id: 'iphone', label: 'iPhone', open: 'Ábrela en Safari.', press: 'Toca Compartir.', menu: ['Copiar', 'Agregar a favoritos'],
+    pick: 'Agregar a inicio', icon: 'M12 15V3m-3.5 3.5L12 3l3.5 3.5M7 10H5v11h14V10h-2', note: 'En iPhone todavía no se ha probado.',
+  },
+];
+---
+
+<section class="screen on-paper install" data-install id="instalar" aria-labelledby="instala">
+  <div class="wrap">
+    <h2 id="instala">Instala Cuadra desde el navegador.</h2>
+    <fieldset class="ways">
+      <legend class="hidden">Tu aparato</legend>
+      {ways.map(({ id, label }, i) => <label><input type="radio" name="aparato" value={id} checked={i === 0} /><span>{label}</span></label>)}
+    </fieldset>
+    <div class="scenes">
+      {ways.map(({ id, label, open, press, menu, pick, icon, note }) => (
+        <div class={`scene scene--${id}`} role="group" aria-label={label}>
+          <div class="bar" aria-hidden="true">
+            <span class="bar-url"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" /></svg><span>{url}</span></span>
+            <span class="bar-key"><svg viewBox="0 0 24 24"><path d={icon} /></svg></span>
+          </div>
+          <ol class="steps">
+            <li>{open}</li>
+            <li>{press}</li>
+            <li>Elige <strong>{pick}</strong>.{note && <span> {note}</span>}</li>
+          </ol>
+          <div class="pop" aria-hidden="true">
+            {menu
+              ? <>{menu.map((item) => <span>{item}</span>)}<b>{pick}</b></>
+              : <><span class="pop-app"><svg viewBox="0 0 24 24"><rect x="2" y="2" width="20" height="20" /></svg>Cuadra</span><b>{pick}</b></>}
+          </div>
+        </div>
+      ))}
+    </div>
+    <p class="install-more">
+      {release && <>Instaladores {release.version}: {release.downloads.map(({ system, url: file, megabytes }, i) => <>{i > 0 && ', '}<a href={file}>{system}</a> ({Math.round(megabytes)} MB)</>)}. </>}
+      <a class="button" href={APP}>Abrir Cuadra</a>
+      <a href={path('descargar/')}>Ver los pasos de cada aparato</a>
+    </p>
+  </div>
+</section>

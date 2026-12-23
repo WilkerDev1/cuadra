@@ -17,7 +17,7 @@
 }
 .screen > .wrap { min-inline-size: 0; padding-block: var(--pad-t) var(--pad-b); }
 .screen h2, .site-footer h2 { margin: 0; font-size: clamp(2.375rem, 5vw, 5rem); font-weight: var(--w-bold); line-height: 0.98; letter-spacing: -0.035em; text-wrap: balance; }
-.screen h2 + p { max-inline-size: 32em; margin: 1rem 0 0; font-size: clamp(1.0625rem, 1.4vw, 1.25rem); line-height: 1.45; text-wrap: pretty; }
+.screen h2 + p { max-inline-size: 32em; margin: 1rem 0 0; font-size: clamp(1.0625rem, 1.4vw, 1.25rem); line-height: 1.45; text-wrap: balance; }
 .on-forest { background: var(--c-forest); color: var(--c-on-forest); }
 .on-forest :focus-visible { outline-color: var(--c-highlight); }
 .on-paper { background: var(--c-surface-container-lowest); }
@@ -28,4 +28,18 @@
 }
 @media (max-width: 40rem) {
   .screen { --box: calc((100cqi - 2 * var(--home-edge)) / 10); }
+}
+
+html:has(.home) { scroll-padding: 0; }
+
+/* ---------- Cierre ---------- */
+.site-footer--home .wrap { min-block-size: 100svh; padding-block: var(--pad-t) clamp(1rem, 3svh, 2rem); }
+.closing-say { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1.5rem 2rem; }
+.closing-say .button { min-block-size: 3.5rem; padding-inline: 1.75rem; border-radius: 1.75rem; }
+.is-stamped svg { animation: word-stamp 720ms 120ms cubic-bezier(0.4, 0, 0.5, 1) both; }
+@keyframes word-stamp {
+  0% { transform: none; }
+  45% { transform: translateY(-1.35em) rotate(-24deg) scale(1.35); animation-timing-function: cubic-bezier(0.6, 0, 1, 0.6); }
+  72% { transform: scale(1.14, 0.8); }
+  100% { transform: none; }
 }

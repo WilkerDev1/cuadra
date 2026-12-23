@@ -1,0 +1,14 @@
+/* Un libro abierto: cada renglón de la izquierda es el mismo hecho que el de la derecha. */
+.ledger { background: var(--c-surface-container-high); }
+.spread { inline-size: 100%; margin-block-start: clamp(1.5rem, 4svh, 2.5rem); border-collapse: collapse; background: var(--c-surface-container-lowest); font-size: clamp(1rem, 1.35vw, 1.25rem); font-variant-numeric: var(--num); }
+.spread :is(th, td) { padding: 0.5rem 1.25rem; border-block-end: 1px solid var(--c-outline-variant); text-align: start; vertical-align: middle; }
+.spread thead th { padding-block: 1rem; border-block-end: 3px solid currentColor; }
+.spread tbody th { font: 500 1.25em/1.2 var(--hand); }
+.spread td span { display: block; min-block-size: 1.45em; }
+.spread :is(td, th):is(:nth-child(2), :nth-child(4), :nth-child(5)), .spread tfoot :is(td:nth-child(3), td:nth-child(4)) { text-align: end; }
+.spread tr > :nth-child(3), .spread tfoot td:nth-child(2) { border-inline-start: 2px solid var(--c-outline); }
+.spread tbody tr:hover { background: color-mix(in srgb, var(--c-highlight) 38%, transparent); }
+.spread tfoot :is(th, td) { border: 0; font-weight: var(--w-bold); }
+@media (max-width: 56rem) {
+  .spread { display: block; overflow-x: auto; }
+}

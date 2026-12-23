@@ -1,0 +1,43 @@
+---
+import './ledger.css';
+import { defaultChart } from '../../../src/core/books/catalog';
+import { postDebt, postMovement, type MovementFact, type Posting } from '../../../src/core/books/rules';
+import { money } from '../hero/motion';
+
+// Los apuntes los hacen las mismas reglas de partida doble de la app; aquí solo se escriben.
+const plain = { counted: false, debt: null, principalMinor: 0, vatMinor: 0, withheldMinor: 0 } as const;
+const fact = (accountId: string, kind: MovementFact['kind'], direction: MovementFact['direction'], amountMinor: number, more: Partial<MovementFact> = {}): MovementFact =>
+  ({ ...plain, accountId, kind, direction, categoryId: null, amountMinor, ...more });
+const facts: { said: string; cents: string; postings: Posting[] }[] = [
+  { said: 'Venta del día', cents: money(845_000, true), postings: postMovement(fact('Caja', 'income', 'in', 845_000, { categoryId: 'sales' })) },
+  { said: 'Luz, con el banco', cents: money(-150_000), postings: postMovement(fact('Banco', 'expense', 'out', 150_000, { categoryId: 'utilities' })) },
+  { said: 'Le fié a Ramón', cents: money(120_000), postings: postDebt({ side: 'owed', kind: 'charge', categoryId: 'sales', amountMinor: 120_000, vatMinor: 0, withheldMinor: 0 }) },
+  { said: 'Ramón abonó', cents: money(50_000, true), postings: postMovement(fact('Caja', 'income', 'in', 50_000, { debt: { side: 'owed', kind: 'payment' }, principalMinor: 50_000 })) },
+  { said: 'De la caja al banco', cents: money(500_000), postings: [...postMovement(fact('Banco', 'transfer', 'in', 500_000)), ...postMovement(fact('Caja', 'transfer', 'out', 500_000))] },
+];
+const chart = new Map(defaultChart('business').map(({ key, name }) => [key as string, name]));
+const nameOf = ({ ref }: Posting): string => (ref.to === 'money' ? ref.id : chart.get(ref.to === 'system' ? ref.key : ref.id) ?? ref.id);
+const rows = facts.map((row) => ({ ...row, postings: [...row.postings].sort((a, b) => b.minor - a.minor) }));
+const total = rows.flatMap(({ postings }) => postings).reduce((sum, { minor }) => sum + Math.max(0, minor), 0);
+---
+
+<section class="screen ledger" data-ledger aria-labelledby="lecturas">
+  <div class="wrap">
+    <h2 id="lecturas">Un libro, dos lecturas.</h2>
+    <p>El colmado anota como habla. El contador lee lo mismo en partida doble.</p>
+    <table class="spread" data-ui="libro">
+      <thead><tr><th scope="col">En el colmado</th><th scope="col"><span class="hidden">Monto</span></th><th scope="col">Con el contador</th><th scope="col">Debe</th><th scope="col">Haber</th></tr></thead>
+      <tbody>
+        {rows.map(({ said, cents, postings }) => (
+          <tr>
+            <th scope="row">{said}</th><td>{cents}</td>
+            <td>{postings.map((p) => <span>{nameOf(p)}</span>)}</td>
+            <td>{postings.map((p) => <span>{p.minor > 0 ? money(p.minor) : ''}</span>)}</td>
+            <td>{postings.map((p) => <span>{p.minor < 0 ? money(-p.minor) : ''}</span>)}</td>
+          </tr>
+        ))}
+      </tbody>
+      <tfoot><tr><th scope="row" colspan="2"></th><td>Sumas iguales</td><td><b>{money(total)}</b></td><td><b>{money(total)}</b></td></tr></tfoot>
+    </table>
+  </div>
+</section>
