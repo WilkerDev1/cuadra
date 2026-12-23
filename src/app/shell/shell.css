@@ -286,6 +286,7 @@
   .sheet-step:not([data-way="none"]) { animation: ui-fade-in var(--motion-effects) both, sheet-step var(--motion-spatial) both; }
 }
 @keyframes sheet-step { from { translate: calc(var(--step) * var(--s-10)) 0; } }
+@media (prefers-reduced-motion: reduce) { @keyframes sheet-step { from { opacity: 0; } } }
 
 /* ───────────────────────── Búsqueda ───────────────────────── */
 .palette {
