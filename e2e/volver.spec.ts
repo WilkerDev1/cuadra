@@ -7,6 +7,10 @@ import { sheet } from './helpers';
 const h1 = (page: Page, name: string | RegExp) => page.getByRole('main').getByRole('heading', { level: 1, name });
 const rows = (page: Page) => page.getByRole('main').locator('a.lg-t__link, .ui-row__main').filter({ visible: true });
 const detail = (page: Page, mobile: boolean) => sheet(page, mobile, /^Movimiento/);
+const duplicate = async (page: Page, mobile: boolean) => {
+  await detail(page, mobile).getByRole('button', { name: 'Más acciones' }).click();
+  await page.getByRole('menuitem', { name: 'Duplicar' }).click();
+};
 
 test('Movimientos, ficha, cuenta y Atrás: detrás de la ficha está Movimientos', async ({ page, colmado, mobile }) => {
   await go(page, `/e/${colmado}/movimientos?q=venta`);
@@ -22,7 +26,7 @@ test('Movimientos, ficha, cuenta y Atrás: detrás de la ficha está Movimientos
   await expect(detail(page, mobile)).toBeHidden();
 });
 
-test('volver de otra pantalla deja la lista donde estaba y el foco en su fila', async ({ page, colmado }) => {
+test('volver de otra pantalla deja la lista donde estaba y el foco en su fila', async ({ page, colmado, mobile }) => {
   await go(page, `/e/${colmado}/movimientos`);
   await expect(rows(page).first()).toBeVisible();
   await page.mouse.wheel(0, 2400);
@@ -34,7 +38,7 @@ test('volver de otra pantalla deja la lista donde estaba y el foco en su fila', 
   await row.click();
   await expect(page).toHaveURL(/\/movimientos\/[\w-]+$/);
   const top = await page.evaluate(() => window.scrollY);
-  await page.getByRole('link').filter({ hasText: /Caja|Banco|Efectivo/ }).filter({ visible: true }).last().click();
+  await detail(page, mobile).getByRole('link').filter({ hasText: /Caja|Banco|Efectivo/ }).first().click();
   await expect(page).toHaveURL(/\/cuentas\/[\w-]+$/);
   expect(await page.evaluate(() => window.scrollY)).toBeLessThan(200);
   await page.goBack();
@@ -50,13 +54,13 @@ test('de ficha en ficha: ‹ baja una y × las cierra todas', async ({ page, col
   await expect(detail(page, mobile)).toBeVisible();
   await expect(detail(page, mobile).getByRole('button', { name: 'Atrás' })).toBeHidden();
   const first = page.url();
-  await detail(page, mobile).getByRole('button', { name: 'Duplicar' }).click();
+  await duplicate(page, mobile);
   const entry = sheet(page, mobile, /^(Nuevo|Duplicar)/);
   await expect(entry).toBeVisible();
   await entry.getByRole('button', { name: 'Atrás' }).click();
   await expect(page).toHaveURL(first);
   await expect(detail(page, mobile)).toBeVisible();
-  await detail(page, mobile).getByRole('button', { name: 'Duplicar' }).click();
+  await duplicate(page, mobile);
   await entry.getByRole('button', { name: 'Cerrar' }).click();
   await expect(page).toHaveURL(/\/movimientos$/);
   await expect(page.getByRole('dialog').filter({ visible: true })).toHaveCount(0);

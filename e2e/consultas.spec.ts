@@ -10,8 +10,11 @@ function amounts(text: string): number[] {
 async function filterTotals(page: Page) {
   const region = page.getByRole('main').getByRole('region', { name: 'Totales del filtro' });
   await expect(region).toContainText('RD$');
-  const [inMinor = 0, outMinor = 0] = amounts(await region.innerText());
-  const count = /(\d[\d,]*) movimientos?/.exec(await region.innerText())?.[1] ?? '';
+  // Por su nombre: el neto va antes o después según el ancho.
+  const text = (await region.innerText()).replace(/\s+/g, ' ');
+  const after = (name: string) => amounts(text.slice(text.indexOf(name)))[0] ?? 0;
+  const [inMinor, outMinor] = [after('Entró'), after('Salió')];
+  const count = /(\d[\d,]*) movimientos?/.exec(text)?.[1] ?? '';
   return { inMinor: Math.abs(inMinor), outMinor: Math.abs(outMinor), count };
 }
 
