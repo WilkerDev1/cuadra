@@ -1,19 +1,18 @@
 // /e/:wsId/historial — historial general del espacio, agrupado por día. DESIGN 10.12.
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { useSearchParams } from 'react-router';
 import { keepPreviousData, useInfiniteQuery } from '@tanstack/react-query';
-import { FileDown } from 'lucide-react';
 import { useCuadra } from '../../../app/data/CuadraProvider';
+import { ExportButton, type ExportSource } from '../../../app/data/ExportButton';
 import { useAccounts, useFields, useMoneyFormat, useWorkspace, useWorkspaceId } from '../../../app/data/hooks';
-import { useUiStore } from '../../../app/state/uiStore';
+import { exportTranslate } from '../../../app/data/sheets';
 import { systemClock } from '../../../core';
 import type { AuditEntry } from '../../../core';
 import { useT } from '../../../i18n';
 import { formatDate } from '../../../i18n/format';
 import { Banner, Button, EmptyState, Field, LedgerDay, PeriodPicker, Select, Skeleton } from '../../../ui';
 import { EntryRow } from '../EntryRow';
-import { downloadCsv, fileName } from '../download';
-import { exportTranslate, historyCsv, historySheet } from '../exportAudit';
+import { historySheet } from '../exportAudit';
 import {
   dayHeading,
   ACTION_GROUP_KEYS,
@@ -39,9 +38,7 @@ export function Component() {
   const tAll = useT();
   const wsId = useWorkspaceId();
   const cuadra = useCuadra();
-  const pushToast = useUiStore((s) => s.pushToast);
   const [params, setParams] = useSearchParams();
-  const [exporting, setExporting] = useState(false);
   const accounts = useAccounts({ includeArchived: true });
   const fields = useFields({ includeInactive: true });
   const workspace = useWorkspace();
@@ -71,10 +68,10 @@ export function Component() {
   const currency = workspace.data?.currency;
   const filtered = isFiltered(filters);
 
-  const exportCsv = async () => {
-    if (currency === undefined) return;
-    setExporting(true);
-    try {
+  const source: ExportSource = {
+    name: `${t('title')} ${workspace.data?.name ?? ''} ${today}`,
+    sheets: async () => {
+      if (currency === undefined) return [];
       const all: AuditEntry[] = [];
       let cursor: string | undefined;
       for (let i = 0; i < EXPORT_MAX_PAGES; i += 1) {
@@ -83,28 +80,21 @@ export function Component() {
         if (page.nextCursor === null) break;
         cursor = page.nextCursor;
       }
-      const sheet = historySheet(
-        all,
-        { accounts: accounts.data ?? [], currency, amountHeader: t('export.amount'), actionLabel: (e) => t(`action.${e.action}`), change: ctx, emptyValue: t('empty.value') },
-        exportTranslate(tAll),
-      );
-      const name = fileName(t('export.base'), workspace.data?.name ?? '', today);
-      const outcome = await downloadCsv(historyCsv(sheet), name);
-      if (outcome === 'saved') pushToast({ message: 'auditlog.exported', params: { name } });
-    } catch {
-      pushToast({ message: 'auditlog.exportFailed', tone: 'warn' });
-    } finally {
-      setExporting(false);
-    }
+      return [
+        historySheet(
+          all,
+          { accounts: accounts.data ?? [], currency, amountHeader: t('export.amount'), actionLabel: (e) => t(`action.${e.action}`), change: ctx, emptyValue: t('empty.value') },
+          exportTranslate(tAll),
+        ),
+      ];
+    },
   };
 
   return (
     <div className="aud">
       <header className="aud-head">
         <h1 className="aud-title">{t('title')}</h1>
-        <Button variant="secondary" icon={FileDown} loading={exporting} disabled={currency === undefined || entries.length === 0} onClick={() => void exportCsv()}>
-          {t('csv')}
-        </Button>
+        <ExportButton source={source} disabled={currency === undefined || entries.length === 0} />
       </header>
       <p className="aud-note">{t('note')}</p>
 

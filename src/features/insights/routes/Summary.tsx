@@ -2,7 +2,7 @@
 // El estado vive en la query string; una vista guardada es la base y la URL lleva lo que cambia encima.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
-import { Bookmark, ChevronDown, Copy, Download, Pencil, Save, Settings2, SlidersHorizontal, Trash2 } from 'lucide-react';
+import { Bookmark, ChevronDown, Copy, Pencil, Save, Settings2, SlidersHorizontal, Trash2 } from 'lucide-react';
 import { previousRange, resolvePeriod, systemClock } from '../../../core';
 import type { Field, GroupBy, SavedView, SummaryResult } from '../../../core';
 import { useCuadra } from '../../../app/data/CuadraProvider';
@@ -41,7 +41,7 @@ import { SummaryChart } from '../components/SummaryChart';
 import { SummaryTable } from '../components/SummaryTable';
 import { FiltersSheet } from '../components/FiltersSheet';
 import { ViewList } from '../components/ViewList';
-import { csvFileName, sheetToCsv, summarySheet } from '../model/csv';
+import { summarySheet } from '../model/sheet';
 import { boolValue, removeField, selectedOptions } from '../model/filters';
 import { buildPoints, change, groupTxFilter, measureOf, previousTotal, movementsHref, sumGroups, type Point, type TableRow } from '../model/series';
 import {
@@ -71,7 +71,7 @@ import {
   type SummaryState,
 } from '../model/state';
 import '../insights.css';
-import { saveFileOrWarn } from '../../../app/data/download';
+import { ExportButton, type ExportSource } from '../../../app/data/ExportButton';
 
 type Dimension = Field & { groupable: boolean; filterable: boolean };
 type NameDialog = { mode: 'save' | 'rename'; name: string; error: string | null } | null;
@@ -298,25 +298,25 @@ export function Component() {
   const prevTotal = previousTotal(prevGroups, state.measure);
   const empty = result !== undefined && flows.count === 0;
 
-  // ── CSV ────────────────────────────────────────────────────────────────────────────
-  const exportCsv = () => {
-    if (result === undefined) return;
-    const sheet = summarySheet({
-      result,
-      currency,
-      groupHeader: groupLabel(state.groupBy),
-      ...(state.split === null ? {} : { splitHeader: groupLabel(state.split) }),
-      name: title,
-      ...(prevTotal === null ? {} : { compare: { header: `${t('insights.table.previous')} (${measureLabel(state.measure)})`, points, total: prevTotal, money: state.measure !== 'count' } }),
-    });
-    const blob = new Blob(['﻿', sheetToCsv(sheet)], { type: 'text/csv;charset=utf-8' });
-    void saveFileOrWarn(blob, csvFileName(title, today)).then((outcome) => {
-      if (outcome === 'saved') toast('insights.export.done');
-    });
+  // ── Exportar ────────────────────────────────────────────────────────────────────────────
+  const source: ExportSource = {
+    name: `${title} ${today}`,
+    sheets: async () => {
+      if (result === undefined) return [];
+      return [
+        summarySheet({
+          result,
+          currency,
+          groupHeader: groupLabel(state.groupBy),
+          ...(state.split === null ? {} : { splitHeader: groupLabel(state.split) }),
+          name: title,
+          ...(prevTotal === null ? {} : { compare: { header: `${t('insights.table.previous')} (${measureLabel(state.measure)})`, points, total: prevTotal, money: state.measure !== 'count' } }),
+        }),
+      ];
+    },
   };
 
   const menuItems: MenuItem[] = [
-    { id: 'csv', label: t('insights.export.label'), icon: Download, disabled: result === undefined || empty, onSelect: exportCsv },
     ...(view === null
       ? []
       : [
@@ -501,9 +501,7 @@ export function Component() {
           <Button variant="secondary" icon={Bookmark} className="ins-views-btn" onClick={() => setViewsOpen(true)}>
             {t('insights.views.title')}
           </Button>
-          <Button variant="secondary" icon={Download} className="ins-csv-btn" aria-label={t('insights.export.label')} disabled={result === undefined || empty} {...(empty ? { disabledReason: t('insights.empty.period') } : {})} onClick={exportCsv}>
-            {t('insights.export.csv')}
-          </Button>
+          <ExportButton source={source} disabled={result === undefined || empty} />
           <Menu label={t('insights.views.actions')} items={menuItems} {...(view === null ? { className: 'ins-menu--compact' } : {})} />
           {view === null ? (
             <Button variant="secondary" icon={Save} onClick={() => setNameDialog({ mode: 'save', name: '', error: null })}>

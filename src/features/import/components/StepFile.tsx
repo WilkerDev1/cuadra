@@ -1,11 +1,12 @@
 import { FileSpreadsheet, FolderOpen, Download } from 'lucide-react';
 import { useId, useRef, useState, type ChangeEvent, type DragEvent } from 'react';
 import { useCuadra } from '../../../app/data/CuadraProvider';
+import { saveFile } from '../../../app/data/download';
 import { errorMessage } from '../../../app/data/errorMessage';
 import { useUiStore } from '../../../app/state/uiStore';
 import { useT } from '../../../i18n';
 import { Banner, Button, cx, Field, InfoTip, Select } from '../../../ui';
-import { csvBlob, downloadBlob, xlsxBlob } from '../files';
+import { csvBlob, xlsxBlob } from '../files';
 import { MAX_IMPORT_BYTES, readImportFile, type LoadedFile, type ReadFailure } from '../readFile';
 
 export interface StepFileProps {
@@ -51,8 +52,8 @@ export function StepFile({ workspaceId, loaded, file, onLoaded }: StepFileProps)
   const template = async (kind: 'csv' | 'xlsx') => {
     try {
       const name = t('import.template.fileName');
-      if (kind === 'csv') await downloadBlob(csvBlob(await cuadra.importCsv.templateCsv(workspaceId)), `${name}.csv`);
-      else await downloadBlob(await xlsxBlob(await cuadra.importCsv.templateTable(workspaceId), t('import.template.sheet')), `${name}.xlsx`);
+      if (kind === 'csv') await saveFile(csvBlob(await cuadra.importCsv.templateCsv(workspaceId)), `${name}.csv`);
+      else await saveFile(await xlsxBlob(await cuadra.importCsv.templateTable(workspaceId), t('import.template.sheet')), `${name}.xlsx`);
     } catch (error) {
       toast({ message: 'common.error.toast', params: { message: errorMessage(error, t) }, tone: 'warn' });
     }

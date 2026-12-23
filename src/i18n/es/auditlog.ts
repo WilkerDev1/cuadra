@@ -105,10 +105,6 @@ export default {
   'auditlog.value.no': 'No',
 
   // Exportación
-  'auditlog.csv': 'CSV',
   'auditlog.exporting': 'Preparando…',
-  'auditlog.exported': 'Se descargó {name}',
-  'auditlog.exportFailed': 'No se pudo preparar el archivo. Prueba de nuevo.',
   'auditlog.export.amount': 'Monto',
-  'auditlog.export.base': 'Historial',
 } as const;

@@ -2,12 +2,12 @@ import { Download } from 'lucide-react';
 import { useEffect, useId, useMemo, useState } from 'react';
 import { useCuadra } from '../../../app/data/CuadraProvider';
 import { useWorkspaces } from '../../../app/data/hooks';
+import { saveTextFile } from '../../../app/data/download';
 import { errorMessage } from '../../../app/data/errorMessage';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { useUiStore } from '../../../app/state/uiStore';
 import { useT } from '../../../i18n';
 import { Banner, Button, Card, EmptyState, Field, InfoTip, Input, Select, Switch, Textarea } from '../../../ui';
-import { saveTextFile } from '../files';
 import { includeCount, normalizeInclude, pruneTemplate, viewsAvailable, type TemplateInclude } from '../logic';
 import { LoadError } from './Page';
 
@@ -60,7 +60,7 @@ export function TemplateExport({ workspaceId, title }: { workspaceId?: string; t
     setBusy(true);
     try {
       const file = cuadra.templates.serialize(validation.value);
-      const res = await saveTextFile({ name: file.fileName, text: file.json, description: t('backup.tpl.title'), extension: '.json' });
+      const res = await saveTextFile(file.json, file.fileName, 'application/json', { ask: t('backup.tpl.title') });
       if (res === 'saved') toast({ message: 'backup.tpl.downloaded' });
     } catch (error) {
       toast({ message: 'common.error.toast', params: { message: errorMessage(error, t) }, tone: 'warn' });

@@ -1,0 +1,133 @@
+import { FileDown, FileSpreadsheet, Printer, Share2, type LucideIcon } from 'lucide-react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
+import type { Sheet } from '../../core';
+import { useT } from '../../i18n';
+import { SplitButton, type ButtonSize } from '../../ui';
+import { useUiStore } from '../state/uiStore';
+import { canShareFile, fileStem, saveFileOrWarn, shareFile } from './download';
+import { errorMessage } from './errorMessage';
+import { MIME, sheetsToCsv, sheetsToXlsxBlob } from './sheets';
+
+/** Lo que una pantalla da para exportarse. Las hojas se piden al tocar: pueden leer mucho más de lo que se ve. */
+export interface ExportSource {
+  /** De qué es: «Movimientos Colmado La Esquina noviembre 2026». De aquí sale el nombre del archivo. */
+  name: string;
+  sheets(): Promise<readonly Sheet[]>;
+  /** Lo que se imprime o se guarda en PDF. `'page'`: la pantalla ya tiene sus estilos de impresión. Sin él no hay PDF. */
+  printable?: ReactNode | 'page';
+}
+
+export type ExportFormat = 'pdf' | 'xlsx' | 'csv' | 'share';
+const ICON: Record<ExportFormat, LucideIcon> = { pdf: Printer, xlsx: FileSpreadsheet, csv: FileDown, share: Share2 };
+
+/** Con qué se comparte: Excel si el navegador lo acepta; si no, CSV; `null` si no comparte archivos. */
+export function shareFormat(can: (name: string, mime: string) => boolean = canShareFile): 'xlsx' | 'csv' | null {
+  return can('a.xlsx', MIME.xlsx) ? 'xlsx' : can('a.csv', MIME.csv) ? 'csv' : null;
+}
+
+/** Lo que se puede hacer con algo, en su orden, y cuál va a la vista: lo último que se usó, si aquí se puede. */
+export function exportChoices(input: { printable: boolean; share: boolean; last: ExportFormat }): { main: ExportFormat; rest: ExportFormat[] } {
+  const all: ExportFormat[] = [...(input.printable ? (['pdf'] as const) : []), 'xlsx', 'csv', ...(input.share ? (['share'] as const) : [])];
+  const main = all.includes(input.last) ? input.last : 'xlsx';
+  return { main, rest: all.filter((f) => f !== main) };
+}
+
+async function fileOf(source: ExportSource, kind: 'xlsx' | 'csv'): Promise<{ blob: Blob; name: string }> {
+  const sheets = await source.sheets();
+  const blob = kind === 'xlsx' ? await sheetsToXlsxBlob(sheets) : new Blob([sheetsToCsv(sheets)], { type: MIME.csv });
+  return { blob, name: `${fileStem(source.name)}.${kind}` };
+}
+
+export interface ExportButtonProps {
+  source: ExportSource;
+  variant?: 'filled' | 'secondary';
+  size?: ButtonSize;
+  /** Nada que exportar todavía. */
+  disabled?: boolean;
+  className?: string;
+}
+
+/** Exportar, igual en toda la app: lo último usado a la vista (PDF, Excel, CSV o Compartir) y lo demás en la flecha. */
+export function ExportButton({ source, variant = 'secondary', size = 'md', disabled = false, className }: ExportButtonProps) {
+  const t = useT('common');
+  const tAll = useT();
+  const last = useUiStore((s) => s.exportAs);
+  const setLast = useUiStore((s) => s.setExportAs);
+  const pushToast = useUiStore((s) => s.pushToast);
+  const [busy, setBusy] = useState(false);
+  // Cuenta de impresiones: cada toque monta un papel nuevo aunque el navegador no avise de que terminó el anterior.
+  const [printing, setPrinting] = useState(0);
+  const share = useMemo(() => shareFormat(), []);
+  const { main, rest } = exportChoices({ printable: source.printable !== undefined, share: share !== null, last });
+
+  const send = async (file: { blob: Blob; name: string }) => {
+    // Si preparar el archivo se comió el permiso del toque, el aviso trae el suyo para compartir.
+    if ((await shareFile(file.blob, file.name)) === 'blocked') {
+      pushToast({ message: 'common.export.ready', params: { name: file.name }, action: { label: 'common.export.share', run: () => void send(file) } });
+    }
+  };
+  const run = async (format: ExportFormat) => {
+    setLast(format);
+    if (format === 'pdf') {
+      setPrinting((n) => n + 1);
+      return;
+    }
+    setBusy(true);
+    try {
+      const file = await fileOf(source, format === 'share' ? (share ?? 'csv') : format);
+      if (format === 'share') await send(file);
+      else if ((await saveFileOrWarn(file.blob, file.name)) === 'saved') pushToast({ message: 'common.export.saved', params: { name: file.name } });
+    } catch (error) {
+      pushToast({ message: 'common.error.toast', params: { message: errorMessage(error, tAll) }, tone: 'warn' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <>
+      <SplitButton
+        variant={variant}
+        size={size}
+        icon={ICON[main]}
+        label={t(`export.${main}Label`)}
+        menuLabel={t('export.more')}
+        disabled={disabled}
+        loading={busy}
+        onClick={() => void run(main)}
+        items={rest.map((f) => ({ id: f, label: t(`export.${f}`), icon: ICON[f], onSelect: () => void run(f) }))}
+        {...(className === undefined ? {} : { className })}
+      >
+        {t(`export.${main}`)}
+      </SplitButton>
+      {printing > 0 ? (
+        <Print key={printing} name={fileStem(source.name)} onDone={() => setPrinting(0)}>
+          {source.printable === 'page' ? null : source.printable}
+        </Print>
+      ) : null}
+    </>
+  );
+}
+
+/** Imprime su contenido solo, o la pantalla tal cual si no trae. El PDF toma su nombre del título del documento. */
+function Print({ name, onDone, children }: { name: string; onDone: () => void; children: ReactNode }) {
+  const alone = children !== null;
+  useEffect(() => {
+    const { title, documentElement: root } = document;
+    const finish = () => onDone();
+    document.title = name;
+    if (alone) root.dataset['printing'] = '';
+    window.addEventListener('afterprint', finish, { once: true });
+    // Un fotograma para que el papel esté pintado. `print` detiene la página mientras el diálogo está abierto.
+    const frame = requestAnimationFrame(() => requestAnimationFrame(() => window.print()));
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener('afterprint', finish);
+      document.title = title;
+      delete root.dataset['printing'];
+    };
+    // Se imprime una vez por toque.
+  }, []);
+  return alone ? createPortal(<div className="ui-print">{children}</div>, document.body) : null;
+}

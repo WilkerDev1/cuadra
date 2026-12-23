@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type { Id } from '../../core';
+import type { ExportFormat } from '../data/ExportButton';
 import type { SpaceProfile } from '../data/spaceProfile';
 import { applyTheme } from './theme';
 
@@ -15,6 +16,8 @@ export interface Toast {
   /** `warn`: aviso que no exige acción (errores traducidos de una mutación). */
   tone?: 'info' | 'warn';
   undo?: () => void;
+  /** Otra acción que no es deshacer. `label` es una clave i18n. */
+  action?: { label: string; run: () => void };
 }
 
 /** Superficies que se abren desde atajos o botones de distintas partes del shell. */
@@ -37,6 +40,9 @@ export interface UiState {
   /** Perfil de cada espacio la última vez que se abrió: el marco se pinta sin esperar a la base. */
   profiles: Record<Id, SpaceProfile>;
   rememberProfile(id: Id, profile: SpaceProfile): void;
+  /** Con qué se exportó la última vez: es lo que `ExportButton` deja a la vista. */
+  exportAs: ExportFormat;
+  setExportAs(format: ExportFormat): void;
   setTheme(theme: ThemeChoice): void;
   setLastWorkspaceId(id: Id | null): void;
   pushToast(toast: Omit<Toast, 'id'>): number;
@@ -71,6 +77,8 @@ export const useUiStore = create<UiState>()(
       setRailOpen: (railOpen) => set({ railOpen }),
       profiles: {},
       rememberProfile: (id, profile) => set((s) => (JSON.stringify(s.profiles[id]) === JSON.stringify(profile) ? s : { profiles: { ...s.profiles, [id]: profile } })),
+      exportAs: 'xlsx',
+      setExportAs: (exportAs) => set({ exportAs }),
       setTheme: (theme) => set({ theme }),
       setLastWorkspaceId: (lastWorkspaceId) => set({ lastWorkspaceId }),
       pushToast: (toast) => {
@@ -87,7 +95,7 @@ export const useUiStore = create<UiState>()(
     {
       name: 'cuadra.ui',
       version: 1,
-      partialize: (s) => ({ theme: s.theme, lastWorkspaceId: s.lastWorkspaceId, singleKeyShortcuts: s.singleKeyShortcuts, railOpen: s.railOpen, profiles: s.profiles }),
+      partialize: (s) => ({ theme: s.theme, lastWorkspaceId: s.lastWorkspaceId, singleKeyShortcuts: s.singleKeyShortcuts, railOpen: s.railOpen, profiles: s.profiles, exportAs: s.exportAs }),
       storage: {
         getItem: (name) => {
           try {

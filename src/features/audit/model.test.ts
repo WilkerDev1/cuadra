@@ -3,7 +3,8 @@ import type { AuditEntry, Field } from '../../core';
 import { Money } from '../../core';
 import { t as translate } from '../../i18n';
 import { createTestCuadra, type TestCuadra } from '../../test/harness';
-import { historyCsv, historySheet, exportTranslate } from './exportAudit';
+import { exportTranslate, sheetsToCsv } from '../../app/data/sheets';
+import { historySheet } from './exportAudit';
 import {
   ACTION_GROUPS,
   NO_FILTERS,
@@ -169,7 +170,7 @@ describe('de punta a punta contra el núcleo', () => {
     }
     const accounts = await cuadra.accounts.list(ws.id, { includeArchived: true });
     const sheet = historySheet(page.items, { accounts, currency: ws.currency, amountHeader: 'Monto', actionLabel: (e) => e.action, change: { ...ctx, fields: [] }, emptyValue: 'vacío' }, exportTranslate(translate));
-    const csv = historyCsv(sheet);
+    const csv = sheetsToCsv([sheet]);
     expect(csv.startsWith('﻿')).toBe(true);
     expect(csv).toContain('1234.56');
     expect(csv).toContain('Monto: RD$1,234.56 → RD$2,000.00');

@@ -3,7 +3,8 @@ import Papa from 'papaparse';
 import { reportToSheets, type Sheet } from '../../core';
 import { ledgerFixture } from '../../core/services/ledger.fixture';
 import { createTestCuadra, type TestCuadra } from '../../test/harness';
-import { fileStem, moneyFormat, sheetsToCsv, sheetsToExcel, sheetsToXlsxBlob, toExcelCell } from './exporters';
+import { fileStem } from './download';
+import { moneyFormat, sheetsToCsv, sheetsToExcel, sheetsToXlsxBlob, toExcelCell } from './sheets';
 
 let h: TestCuadra | undefined;
 afterEach(async () => {
@@ -97,5 +98,34 @@ describe('nombre de archivo', () => {
   it('quita tildes, espacios y signos', () => {
     expect(fileStem('Informe resumido', 'Colmado Ñandú, SRL', 'noviembre 2026')).toBe('Informe-resumido-Colmado-Nandu-SRL-noviembre-2026');
     expect(fileStem('///')).toBe('informe');
+  });
+});
+
+describe('una hoja suelta', () => {
+  const sheet = {
+    name: 'Movimientos',
+    columns: [
+      { key: 'description', header: 'Descripción', type: 'text' as const },
+      { key: 'in', header: 'Entrada', type: 'money' as const },
+      { key: 'seq', header: 'Nº', type: 'integer' as const },
+    ],
+    rows: [
+      ['=SUMA(A1)', 185050, 7],
+      ['Pan', null, 8],
+    ],
+    currency: { code: 'DOP', minorDigits: 2 as const, symbol: 'RD$' },
+  };
+  it('CSV con BOM, dinero decimal y protección de fórmulas', () => {
+    const csv = sheetsToCsv([sheet]);
+    expect(csv.startsWith('﻿')).toBe(true);
+    expect(csv).toContain("'=SUMA(A1),1850.50,7");
+  });
+  it('XLSX con número y formato de moneda', () => {
+    const data = sheetsToExcel([sheet])[0]?.data ?? [];
+    expect(data[0]?.[0]).toMatchObject({ value: 'Descripción', fontWeight: 'bold' });
+    expect(data[1]?.[1]).toEqual({ value: 1850.5, type: Number, format: '#,##0.00;(#,##0.00)' });
+    expect(data[2]?.[1]).toBeNull();
+    expect(moneyFormat(0)).toBe('#,##0;(#,##0)');
+    expect(fileStem('Movimientos', 'Colmado La Esquina (Ejemplo)', '2026-11-27')).toBe('Movimientos-Colmado-La-Esquina-Ejemplo-2026-11-27');
   });
 });

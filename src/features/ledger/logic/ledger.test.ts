@@ -3,7 +3,6 @@ import type { AuditEntry, Batch, Field, Totals, TransactionRow } from '../../../
 import { batchBalance, batchRowSummary } from './batch';
 import { belongsTo } from './workspace';
 import { activeDayIndex, collapseTransfers, groupByDay, padSeq } from './days';
-import { exportFileName, moneyFormat, sheetToCsv, sheetToXlsxData } from './exportFile';
 import { filterChips, isDateLimited, setFieldCondition, toggle } from './filterChips';
 import { actionKey, changeLines } from './history';
 import {
@@ -236,35 +235,6 @@ describe('filterChips', () => {
     expect(setFieldCondition(f, 'f1', null).fields).toBeUndefined();
     expect(toggle(['a'], 'b')).toEqual(['a', 'b']);
     expect(toggle(['a', 'b'], 'a')).toEqual(['b']);
-  });
-});
-
-describe('export', () => {
-  const sheet = {
-    name: 'Movimientos',
-    columns: [
-      { key: 'description', header: 'Descripción', type: 'text' as const },
-      { key: 'in', header: 'Entrada', type: 'money' as const },
-      { key: 'seq', header: 'Nº', type: 'integer' as const },
-    ],
-    rows: [
-      ['=SUMA(A1)', 185050, 7],
-      ['Pan', null, 8],
-    ],
-    currency: { code: 'DOP', minorDigits: 2 as const, symbol: 'RD$' },
-  };
-  it('CSV con BOM, dinero decimal y protección de fórmulas', () => {
-    const csv = sheetToCsv(sheet, (rows) => rows.map((r) => r.map((c) => (c === null ? '' : String(c))).join(',')).join('\n'));
-    expect(csv.startsWith('﻿')).toBe(true);
-    expect(csv).toContain("'=SUMA(A1),1850.50,7");
-  });
-  it('XLSX con número y formato de moneda', () => {
-    const data = sheetToXlsxData(sheet);
-    expect(data[0]?.[0]).toMatchObject({ value: 'Descripción', fontWeight: 'bold' });
-    expect(data[1]?.[1]).toEqual({ value: 1850.5, type: Number, format: '#,##0.00' });
-    expect(data[2]?.[1]).toEqual({ value: null });
-    expect(moneyFormat(0)).toBe('#,##0');
-    expect(exportFileName('Colmado La Esquina (Ejemplo)', '2026-11-27', 'csv')).toBe('colmado-la-esquina-ejemplo-2026-11-27.csv');
   });
 });
 
