@@ -125,3 +125,23 @@ test('con la letra al doble, nada se sale de la pantalla del teléfono', async (
     await expect.poll(() => page.locator('.shell-main').evaluate((e) => e.scrollWidth - e.clientWidth), { message: path }).toBeLessThanOrEqual(1);
   }
 });
+
+test('presentado que cambia se marca otra vez desde el formulario, y un mes que no ha llegado no se ofrece', async ({ page, colmado: _ }) => {
+  const ws = await studio(page);
+  await month(page, ws);
+  await go(page, `/e/${ws}/impuestos/it1`);
+  await main(page).getByRole('button', { name: 'Marcar presentado' }).click();
+  await sheet(page).getByRole('button', { name: 'Marcar presentado' }).click();
+  await expect(main(page).getByText(/^Presentado el /)).toBeVisible();
+  // Anotar lo que retuvo la tarjeta cambia la cifra presentada.
+  await go(page, `/e/${ws}/impuestos/tarjeta`);
+  await sheet(page).getByRole('textbox', { name: /te retuvo la tarjeta/ }).fill('100');
+  await sheet(page).getByRole('button', { name: 'Guardar' }).click();
+  await go(page, `/e/${ws}/impuestos/it1`);
+  await main(page).getByRole('button', { name: 'Marcar otra vez' }).click();
+  await expect(sheet(page).getByRole('textbox', { name: /Número de recepción/ })).toBeVisible();
+
+  await go(page, `/e/${ws}/impuestos?periodo=2030-01-01..2030-01-31`);
+  await expect(main(page).getByRole('heading', { name: 'Lo que te toca' })).toBeVisible();
+  await expect(main(page).getByText(/2030/)).toHaveCount(0);
+});

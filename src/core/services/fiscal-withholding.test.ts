@@ -51,6 +51,15 @@ describe('la hoja del IT-1 que no cuadra', () => {
   });
 });
 
+describe('un mes cerrado', () => {
+  it('dice hasta dónde está cerrado, para enseñarlo con candado', async () => {
+    const k = await august();
+    expect((await month(k)).closedThrough).toBeNull();
+    await k.cuadra.closings.close(k.ws, { throughDate: '2026-08-31' });
+    expect((await month(k)).closedThrough).toBe('2026-08-31');
+  });
+});
+
 describe('lo que retiene la tarjeta', () => {
   it('se pregunta cuánto, se propone el 2 % de lo cobrado y va en la casilla 27 del Anexo A', async () => {
     const k = await august();
