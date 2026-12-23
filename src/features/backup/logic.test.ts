@@ -5,6 +5,7 @@ import {
   backupAge,
   calendarDaysBetween,
   lastVerifiedAfterRestore,
+  nearlyFull,
   formatBytes,
   includeCount,
   localIsoDate,
@@ -58,6 +59,12 @@ describe('formatBytes', () => {
     expect(formatBytes(1_258_291)).toBe('1.2 MB');
     expect(formatBytes(1_258_291, 'es-ES')).toBe('1,2 MB');
     expect(formatBytes(-1)).toBe('—');
+  });
+});
+
+describe('nearlyFull', () => {
+  it('avisa desde el 80 % y calla si no se sabe', () => {
+    expect([null, 0.5, 0.79, 0.8, 1].map(nearlyFull)).toEqual([false, false, false, true, true]);
   });
 });
 

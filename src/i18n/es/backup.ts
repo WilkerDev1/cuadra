@@ -124,6 +124,9 @@ export default {
   'backup.storage.usage': 'Uso',
   'backup.storage.usageValue': '{used} de {quota}',
   'backup.storage.usageUnknown': 'No disponible',
+  'backup.storage.files': 'Fotos y archivos',
+  'backup.storage.filesValue': '{n} · {size}',
+  'backup.storage.nearlyFull': 'Queda poco sitio para Cuadra en este navegador. Descarga un respaldo y libera espacio en el equipo.',
   'backup.storage.memoryWarn': 'Los datos están solo en memoria y se pierden al cerrar. Descarga un respaldo antes de salir.',
   'backup.storage.fallback': 'Motivo: {reason}',
 
