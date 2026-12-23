@@ -61,7 +61,7 @@ function Card({ d }: { d: DebtDetail }) {
     undo: (c) => c.debts.settle(d.id, d.settledAs ?? 'paid'),
   });
 
-  const add: DetailAction = { id: 'add', label: t('debts.add'), icon: CirclePlus, onSelect: () => go(`personas/fiar?deuda=${d.id}`) };
+  const add: DetailAction = { id: 'add', label: t('debts.add.do'), icon: CirclePlus, onSelect: () => go(`personas/fiar?deuda=${d.id}`) };
   const actions: DetailAction[] = closed
     ? [{ id: 'reopen', label: t('debts.reopen'), icon: RotateCcw, loading: reopen.isPending, onSelect: () => reopen.mutate(undefined) }]
     : left > 0
@@ -75,10 +75,11 @@ function Card({ d }: { d: DebtDetail }) {
           ...(d.scheduleIds.length > 0 ? [] : [{ id: 'plan', label: t('debts.plan'), icon: CalendarClock, onSelect: () => go(`deudas/${d.id}/plazos`) }]),
           { id: 'forgive', label: t(d.side === 'owed' ? 'debts.forgive' : 'debts.forgiven'), icon: HeartHandshake, onSelect: () => forgive.mutate(undefined) },
         ];
-  const meta = closed ? t(`debts.closedOn.${d.settledAs ?? 'paid'}`, { date: formatDate(d.settledAt!.slice(0, 10)) }) : left === 0 ? t('debts.zero') : dueText(d.dueDate, today, t);
+  const meta = closed ? t(`debts.closedOn.${d.settledAs ?? 'paid'}`, { date: formatDate(d.settledAt!.slice(0, 10)) }) : left === 0 ? t('debts.zero') : dueText(d.nextDueDate, today, t);
   const rows: DetailRow[] = [
     ...(contact === undefined ? [] : [{ id: 'contact', label: t('contacts.one'), value: contact.label, href: hrefOf(hrefFor(contact.ref, ws)) }]),
-    ...(closed
+    // Si la fecha es la de sus facturas, se cambia en ellas.
+    ...(closed || (d.dueDate === null && d.nextDueDate !== null)
       ? []
       : [{
           id: 'due', label: t('contacts.dueDate'),

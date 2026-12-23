@@ -72,8 +72,7 @@ export default {
   'contacts.error': 'No se pudieron leer las personas.',
   'contacts.gone': 'Esto ya no está en la libreta.',
   'contacts.empty': 'Nadie te debe ni le debes a nadie',
-  'contacts.unnamed': 'Sin persona',
-  'contacts.unnamed.meta': 'Deudas que no dicen de quién son',
+  'contacts.unnamed': 'Deudas sin persona',
   'contacts.last': 'Última vez, {date}',
   'contacts.also': 'le debes {amount}',
   'contacts.credit': '{amount} a su favor',
@@ -94,7 +93,6 @@ export default {
   'contacts.group.overdue': 'Vencido',
   'contacts.group.pending': 'Pendiente',
   'contacts.group.clear': 'Al día',
-  'contacts.group.unnamed': 'Sin persona',
   // ── Dos que parecen la misma ──
   'contacts.alike': 'Parecen la misma persona',
   'contacts.alike.pair': '¿{a} y {b} son la misma persona?',

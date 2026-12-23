@@ -1,6 +1,6 @@
 // Lo que decide la zona Personas sin pintar nada: en qué grupo va cada quien, qué dice su fila, y los mensajes que se
 // preparan para enviar. El dinero llega sumado del núcleo; aquí no se suma ni se resta.
-import { addDays, lastDueDate, Money, nextOccurrence, type ContactBalance, type ContactStatementLine, type ContactSummary, type DebtLine, type DebtSide, type DebtSummary, type IsoDate, type Minor, type ScheduleRule } from '../../../core';
+import { addDays, lastDueDate, Money, nextOccurrence, type ContactBalance, type ContactStatementLine, type ContactSummary, type DebtLine, type DebtSide, type DebtStatus, type IsoDate, type Minor, type ScheduleRule } from '../../../core';
 import type { TFunction } from '../../../i18n';
 import { dayDiff, formatShortDate } from '../../../i18n/format';
 
@@ -25,6 +25,14 @@ export function standingOf(c: ContactBalance): Standing {
   return c.owedMinor > 0 || c.oweMinor > 0 ? 'pending' : 'clear';
 }
 
+/** Bajo «Te deben» y «Debes»: cuánto de eso ya venció. */
+export function overdueMeta(b: ContactBalance, money: (minor: Minor) => string, t: TFunction): { inMeta?: string; outMeta?: string } {
+  return {
+    ...(b.owedOverdueMinor > 0 ? { inMeta: t('contacts.overdue', { amount: money(b.owedOverdueMinor) }) } : {}),
+    ...(b.oweOverdueMinor > 0 ? { outMeta: t('contacts.overdue', { amount: money(b.oweOverdueMinor) }) } : {}),
+  };
+}
+
 export interface PeopleGroup {
   id: Standing;
   items: ContactSummary[];
@@ -45,6 +53,12 @@ export function dueText(due: IsoDate | null, today: IsoDate, t: TFunction): stri
   return t('contacts.due.on', { date: formatShortDate(due, today) });
 }
 
+/** Lo mismo bajo un título que ya dice «Vence»: solo la fecha, y lo atrasado con sus días. */
+export function dueCell(due: IsoDate | null, today: IsoDate, t: TFunction): string {
+  if (due === null) return '';
+  return due < today ? dueText(due, today, t)! : due === today ? t('ui.date.today') : formatShortDate(due, today);
+}
+
 /** Una línea de la cuenta. Lo que escribió la persona («Arroz y aceite») dice más que «Cargo». */
 export function statementLabel(l: Pick<ContactStatementLine, 'what' | 'number' | 'note'>, t: TFunction): string {
   const label = t(`contacts.statement.${l.what}`, { number: l.number ?? '' }).trim();
@@ -60,18 +74,18 @@ export function debtLineLabel(l: Pick<DebtLine, 'kind' | 'note' | 'invoice' | 'm
 // ── Deudas ───────────────────────────────────────────────────────────────────────────
 
 export type DebtGroupId = Standing | 'closed';
-export function debtStanding(d: Pick<DebtSummary, 'settledAt' | 'balanceMinor' | 'dueDate'>, today: IsoDate): DebtGroupId {
+export function debtStanding(d: Pick<DebtStatus, 'settledAt' | 'balanceMinor' | 'overdueMinor'>): DebtGroupId {
   if (d.settledAt !== null) return 'closed';
   if (d.balanceMinor <= 0) return 'clear';
-  return d.dueDate !== null && d.dueDate < today ? 'overdue' : 'pending';
+  return d.overdueMinor > 0 ? 'overdue' : 'pending';
 }
 /** Con alguna línea que cuente. La que se abrió y se deshizo no se enseña. */
-export const isRealDebt = (d: Pick<DebtSummary, 'chargedMinor' | 'paidMinor'>): boolean => d.chargedMinor > 0 || d.paidMinor > 0;
+export const isRealDebt = (d: Pick<DebtStatus, 'chargedMinor' | 'paidMinor'>): boolean => d.chargedMinor > 0 || d.paidMinor > 0;
 
 /** Lo vencido, lo pendiente, lo que ya está en cero y lo cerrado. Dentro, primero lo que vence antes. */
-export function groupDebts(items: readonly DebtSummary[], today: IsoDate): { id: DebtGroupId; items: DebtSummary[] }[] {
+export function groupDebts(items: readonly DebtStatus[]): { id: DebtGroupId; items: DebtStatus[] }[] {
   const real = items.filter(isRealDebt);
-  return (['overdue', 'pending', 'clear', 'closed'] as const).map((id) => ({ id, items: real.filter((d) => debtStanding(d, today) === id) })).filter((g) => g.items.length > 0);
+  return (['overdue', 'pending', 'clear', 'closed'] as const).map((id) => ({ id, items: real.filter((d) => debtStanding(d) === id) })).filter((g) => g.items.length > 0);
 }
 
 export type PlanEvery = 'week' | 'fortnight' | 'month';

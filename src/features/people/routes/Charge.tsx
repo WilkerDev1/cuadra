@@ -59,7 +59,7 @@ export function Component() {
       return c.debts.chargeContact({ workspaceId: ws, side, contactId: who!, ...line, ...(dueDate === null ? {} : { dueDate }) });
     },
     {
-      successToast: (r, amount) => ({ key: side === 'owed' ? 'contacts.toast.charged' : 'contacts.toast.owed', params: { amount: money(amount), name: r.debt.name, balance: money(r.debt.balanceMinor) } }),
+      successToast: (r, amount) => ({ key: side === 'owed' ? 'contacts.toast.charged' : 'contacts.toast.owed', params: { amount: money(amount), name: contact?.name ?? r.debt.name, balance: money(r.debt.balanceMinor) } }),
       undo: (c, r) => c.debts.voidEntry(r.entry.id),
     },
   );
@@ -99,7 +99,7 @@ export function Component() {
         <WhoLine contact={contact} side={side} {...(fixed === null ? { onChange: () => setWho(null) } : {})} />
       ) : (
         <List>
-          <ListItem title={debt.name} trailing={<AmountText minor={Math.max(debt.balanceMinor, 0)} neutral />} trailingMeta={sideWord(debt.side)} />
+          <ListItem wrap title={debt.name} trailing={<AmountText minor={Math.max(debt.balanceMinor, 0)} neutral />} trailingMeta={sideWord(debt.side)} />
         </List>
       )}
     </MoneyForm>

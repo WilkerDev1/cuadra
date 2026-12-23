@@ -5,9 +5,9 @@ import { FileText, Search } from 'lucide-react';
 import { useCurrency, useMoneyFormat, useWorkspaceId } from '../../../app/data/hooks';
 import { queryDefs } from '../../../app/data/queryDefs';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
-import { atLeast, useBreakpoint } from '../../../app/state/breakpoint';
 import { useToday } from '../../../app/state/day';
 import { useListKeys } from '../../../app/state/useListKeys';
+import { useRoom } from '../../../app/state/useRoom';
 import type { InvoiceFilter, InvoiceSummary } from '../../../core';
 import { useT } from '../../../i18n';
 import { formatShortDate } from '../../../i18n/format';
@@ -15,7 +15,7 @@ import { AmountText, Banner, Button, ButtonGroup, Chip, cx, EmptyState, HeroAmou
 import { InvoiceList, invoicePath } from '../components/InvoiceList';
 import { StateWord } from '../components/StateWord';
 import { invoiceTitle } from '../paper/invoicePaper';
-import { linkIn, usePlace } from '../use';
+import { linkIn, TABLE_REM, usePlace } from '../use';
 import '../people.css';
 
 const VIEWS = { all: { kinds: ['invoice', 'credit_note'] }, pending: { kinds: ['invoice'], states: ['open', 'partial', 'overdue'] }, quotes: { kinds: ['quote'] } } as const satisfies Record<string, InvoiceFilter>;
@@ -31,7 +31,7 @@ export function Component() {
   const today = useToday();
   const money = useMoneyFormat();
   const currency = useCurrency();
-  const wide = atLeast(useBreakpoint(), 'expanded');
+  const [room, wide] = useRoom(TABLE_REM);
   const [params, setParams] = useSearchParams();
   const person = params.get('persona');
   const view: View = params.get('ver') === 'pendientes' ? 'pending' : params.get('ver') === 'cotizaciones' ? 'quotes' : 'all';
@@ -80,12 +80,12 @@ export function Component() {
     { key: 'who', header: t('invoices.customer'), grow: true, render: (i) => <span className="truncate">{i.contact?.name ?? t('invoices.noCustomer')}</span> },
     { key: 'date', header: t('contacts.date'), width: '7rem', render: (i) => formatShortDate(i.issueDate, today) },
     { key: 'due', header: t('contacts.col.due'), width: '7rem', render: (i) => (i.dueDate === null ? '' : <span className={cx(i.state === 'overdue' && 'ppl-late')}>{formatShortDate(i.dueDate, today)}</span>) },
-    { key: 'state', header: t('invoices.col.state'), width: '9rem', render: (i) => <StateWord state={i.state} /> },
+    { key: 'state', header: t('invoices.col.state'), width: '9rem', render: (i) => <StateWord state={i.state} kind={i.kind} /> },
     { key: 'total', header: t('invoices.paper.total'), align: 'end', numeric: true, render: (i) => <AmountText minor={i.totalMinor} currency={currency} size="table" neutral voided={i.state === 'voided'} /> },
     ...(view === 'quotes' ? [] : [{ key: 'left', header: t('invoices.paper.pending'), align: 'end' as const, numeric: true, render: (i: InvoiceSummary) => (i.pendingMinor > 0 ? <AmountText minor={i.pendingMinor} currency={currency} size="table" neutral /> : '') }]),
   ];
   return (
-    <div className="ppl">
+    <div className="ppl" ref={room}>
       <PageHeader title={t('invoices.title')} actions={create} />
       <HeroAmount label={t('invoices.pending')} minor={pendingMinor} currency={currency} {...(overdueMinor > 0 ? { meta: t('contacts.overdue', { amount: money(overdueMinor) }) } : {})} />
       <div className="ppl-bar">

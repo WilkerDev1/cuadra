@@ -100,7 +100,7 @@ function Person({ c }: { c: ContactDetail }) {
         <DetailSection title={t('debts.title')}>
           <List label={t('debts.title')}>
             {openDebts.map((d) => (
-              <ListItem key={d.id} wrap icon={Handshake} title={d.name} meta={[sideWord(d.side), dueText(d.dueDate, today, t)].filter((x) => x !== null).join(' · ')} trailing={<AmountText minor={Math.max(d.balanceMinor, 0)} currency={currency} neutral />} chevron {...open(`deudas/${d.id}`)} />
+              <ListItem key={d.id} wrap icon={Handshake} title={d.name} meta={[sideWord(d.side), dueText(d.nextDueDate, today, t)].filter((x) => x !== null).join(' · ')} trailing={<AmountText minor={Math.max(d.balanceMinor, 0)} currency={currency} neutral />} chevron {...open(`deudas/${d.id}`)} />
             ))}
           </List>
         </DetailSection>

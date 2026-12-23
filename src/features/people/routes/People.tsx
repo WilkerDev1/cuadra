@@ -8,15 +8,15 @@ import { queryDefs } from '../../../app/data/queryDefs';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { useReversible } from '../../../app/data/useReversible';
 import { useOpenCard } from '../../../app/registry/open';
-import { atLeast, useBreakpoint } from '../../../app/state/breakpoint';
 import { useToday } from '../../../app/state/day';
 import { useListKeys } from '../../../app/state/useListKeys';
-import type { ContactBalance, ContactSummary, DebtSide } from '../../../core';
+import { useRoom } from '../../../app/state/useRoom';
+import type { ContactSummary, DebtSide } from '../../../core';
 import { useT } from '../../../i18n';
 import { formatShortDate } from '../../../i18n/format';
 import { AmountText, Banner, Button, cx, EmptyState, IconButton, InOut, Input, List, ListGroup, ListItem, PageHeader, Skeleton, Table, type TableColumn } from '../../../ui';
-import { dueText, groupPeople, positionOf, remindedText, standingOf } from '../logic/people';
-import { linkIn, sideWord, usePlace } from '../use';
+import { dueCell, dueText, groupPeople, overdueMeta, positionOf, remindedText, standingOf } from '../logic/people';
+import { linkIn, sideWord, TABLE_REM, usePlace } from '../use';
 import '../people.css';
 
 /** Con menos, se ven todas de un vistazo. */
@@ -29,7 +29,7 @@ export function Component() {
   const today = useToday();
   const currency = useCurrency();
   const money = useMoneyFormat();
-  const wide = atLeast(useBreakpoint(), 'expanded');
+  const [room, wide] = useRoom(TABLE_REM);
   const [params, setParams] = useSearchParams();
   const asked = params.get('lado');
   const side: DebtSide | null = asked === 'owed' || asked === 'owe' ? asked : null;
@@ -52,15 +52,15 @@ export function Component() {
       { replace: true },
     );
 
+  const nobody = everyone.data !== undefined && everyone.data.items.length === 0;
+  const nothing = nobody && q.data !== undefined && positionOf(q.data.unnamed, side) === null;
   const header = (
     <PageHeader
       title={t('contacts.title')}
       actions={
         <>
           <IconButton icon={UserPlus} label={t('contacts.new')} onClick={() => go('personas/nueva')} />
-          <Button icon={HandCoins} onClick={() => go('personas/fiar')}>
-            {t('contacts.charge')}
-          </Button>
+          {nothing ? null : <Button icon={HandCoins} onClick={() => go('personas/fiar')}>{t('contacts.charge')}</Button>}
         </>
       }
     />
@@ -69,9 +69,8 @@ export function Component() {
   if (q.data === undefined) return <>{header}<Skeleton rows={6} /></>;
 
   const { items, totals, unnamed } = q.data;
-  const nobody = everyone.data !== undefined && everyone.data.items.length === 0;
   const loose = query === '' ? positionOf(unnamed, side) : null;
-  if (nobody && loose === null) {
+  if (nothing) {
     return (
       <div className="ppl">
         {header}
@@ -98,7 +97,6 @@ export function Component() {
   const looseRow = loose === null ? null : (
     <ListItem
       title={t('contacts.unnamed')}
-      meta={t('contacts.unnamed.meta')}
       trailing={<AmountText minor={loose.minor} currency={currency} neutral />}
       trailingMeta={sideWord(loose.side)}
       {...open(`deudas?lado=${loose.side}`)}
@@ -109,7 +107,7 @@ export function Component() {
     { key: 'name', header: t('contacts.col.name'), grow: true, render: (c) => <a className="ppl-link truncate" {...linkIn(open(`personas/${c.id}`))}>{c.name}</a> },
     ...(side === 'owe' ? [] : [{ key: 'owed', header: t('contacts.side.owed'), align: 'end' as const, numeric: true, render: (c: ContactSummary) => cell(c.owedMinor), footer: total(totals.owedMinor) }]),
     ...(side === 'owed' ? [] : [{ key: 'owe', header: t('contacts.side.owe'), align: 'end' as const, numeric: true, render: (c: ContactSummary) => cell(c.oweMinor), footer: total(totals.oweMinor) }]),
-    { key: 'due', header: t('contacts.col.due'), width: '11rem', render: (c) => <span className={cx(standingOf(c) === 'overdue' && 'ppl-late')}>{standingOf(c) === 'clear' ? '' : (dueText(c.nextDueDate, today, t) ?? '')}</span> },
+    { key: 'due', header: t('contacts.col.due'), width: '11rem', render: (c) => <span className={cx(standingOf(c) === 'overdue' && 'ppl-late')}>{standingOf(c) === 'clear' ? '' : dueCell(c.nextDueDate, today, t)}</span> },
     { key: 'last', header: t('contacts.col.last'), width: '7rem', render: (c) => (c.lastDate === null ? '' : formatShortDate(c.lastDate, today)) },
     { key: 'act', header: t('contacts.col.act'), align: 'end', width: '6.5rem', render: (c) => <span onClick={(e) => e.stopPropagation()}>{act(c)}</span> },
   ];
@@ -122,7 +120,7 @@ export function Component() {
 
   const groups = groupPeople(items);
   return (
-    <div className="ppl">
+    <div className="ppl" ref={room}>
       {header}
       <InOut
         inLabel={t('contacts.side.owed.many')}
@@ -133,7 +131,7 @@ export function Component() {
         pressed={side === 'owed' ? 'in' : side === 'owe' ? 'out' : null}
         onOpenIn={() => filter('owed')}
         onOpenOut={() => filter('owe')}
-        {...lateMeta(totals)}
+        {...overdueMeta(totals, money, t)}
       />
       {side === null && query === '' ? <Alike /> : null}
       {(everyone.data?.items.length ?? 0) < SEARCH_FROM ? null : (
@@ -143,10 +141,7 @@ export function Component() {
         {items.length === 0 && looseRow === null ? (
           <EmptyState variant="no-results" rows={2} message={query === '' ? t(side === 'owe' ? 'contacts.none.owe' : 'contacts.none.owed') : t('contacts.none.search', { text: query })} />
         ) : wide ? (
-          <>
-            {items.length === 0 ? null : <Table variant="summary" caption={t('contacts.title')} columns={columns} rows={items} rowKey={(c) => c.id} selectedKey={opened} scroll={false} footer={query === '' && looseRow === null} onRowClick={(c) => go(`personas/${c.id}`)} />}
-            {looseRow === null ? null : <List className="ppl-loose">{looseRow}</List>}
-          </>
+          items.length === 0 ? null : <Table variant="summary" caption={t('contacts.title')} columns={columns} rows={items} rowKey={(c) => c.id} selectedKey={opened} scroll={false} footer={query === '' && looseRow === null} onRowClick={(c) => go(`personas/${c.id}`)} />
         ) : (
           <div role="list" aria-label={t('contacts.title')}>
             {groups.map((g) => (
@@ -170,19 +165,12 @@ export function Component() {
                 })}
               </ListGroup>
             ))}
-            {looseRow === null ? null : <ListGroup label={t('contacts.group.unnamed')}>{looseRow}</ListGroup>}
           </div>
         )}
+        {looseRow === null ? null : <List className="ppl-loose">{looseRow}</List>}
       </div>
     </div>
   );
-
-  function lateMeta(b: ContactBalance): { inMeta?: string; outMeta?: string } {
-    return {
-      ...(b.owedOverdueMinor > 0 ? { inMeta: t('contacts.overdue', { amount: money(b.owedOverdueMinor) }) } : {}),
-      ...(b.oweOverdueMinor > 0 ? { outMeta: t('contacts.overdue', { amount: money(b.oweOverdueMinor) }) } : {}),
-    };
-  }
 }
 
 /** Dos que parecen la misma persona. Se juntan al tocar y se puede deshacer; decir que no, tampoco pregunta. */

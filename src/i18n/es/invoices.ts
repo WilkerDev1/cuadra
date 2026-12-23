@@ -3,6 +3,8 @@ export default {
   // ── En qué está cada una (invoice-math.invoiceState) ──
   'invoices.state.draft': 'Borrador',
   'invoices.state.open': 'Por cobrar',
+  'invoices.open.quote': 'Vigente',
+  'invoices.open.credit_note': 'Aplicada',
   'invoices.state.overdue': 'Vencida',
   'invoices.state.partial': 'Cobrada en parte',
   'invoices.state.paid': 'Cobrada',

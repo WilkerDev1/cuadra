@@ -10,7 +10,7 @@ import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { useSheet } from '../../../app/registry/sheet';
 import { useToday } from '../../../app/state/day';
-import { isOpenAccount, type DebtSide, type DebtSummary, type Id, type Minor } from '../../../core';
+import { isOpenAccount, type DebtSide, type DebtStatus, type Id, type Minor } from '../../../core';
 import { t as tGlobal, useT } from '../../../i18n';
 import { formatShortDate } from '../../../i18n/format';
 import { AmountText, Banner, DateField, EmptyState, Input, List, ListItem, Select, Skeleton } from '../../../ui';
@@ -20,7 +20,7 @@ import { dueText } from '../logic/people';
 import '../people.css';
 
 /** Primero la que vence antes: es la que se cobra. */
-const byDue = (a: DebtSummary, b: DebtSummary) => (a.dueDate ?? '9999').localeCompare(b.dueDate ?? '9999') || a.createdAt.localeCompare(b.createdAt);
+const byDue = (a: DebtStatus, b: DebtStatus) => (a.nextDueDate ?? '9999').localeCompare(b.nextDueDate ?? '9999') || a.createdAt.localeCompare(b.createdAt);
 
 export function Component() {
   const t = useT();
@@ -64,20 +64,26 @@ export function Component() {
     );
   }
   if (theirs.length === 0) return <EmptyState rows={2} message={t(mine === 'owed' ? 'contacts.owes.nothing' : 'contacts.owe.nothing')} />;
-  return <Debts side={mine} debts={theirs} />;
+  return <Debts side={mine} debts={theirs} named={target.contact === null} />;
 }
 
-/** Con varias deudas se dice a cuál va; con una, no hay nada que elegir. */
-function Debts({ side, debts }: { side: DebtSide; debts: readonly DebtSummary[] }) {
+/** Con varias deudas se dice a cuál va; con una, no hay nada que elegir. `named`: se llegó desde una deuda, que se dice. */
+function Debts({ side, debts, named }: { side: DebtSide; debts: readonly DebtStatus[]; named: boolean }) {
   const t = useT();
+  const ws = useWorkspaceId();
   const today = useToday();
   const [picked, setPicked] = useState(debts[0]!.id);
   const debt = debts.find((d) => d.id === picked) ?? debts[0]!;
-  const which: Extra[] = debts.length === 1 ? [] : [{ id: 'debt', label: t('debts.which'), value: debt.name, icon: Handshake, field: <Select value={debt.id} onChange={setPicked} options={debts.map((d) => ({ value: d.id, label: [d.name, dueText(d.dueDate, today, t)].filter((x) => x !== null).join(' · ') }))} /> }];
-  return <Pay key={debts.length} side={side} subject={{ type: 'debt', debt }} name={debt.name} meta={dueText(debt.dueDate, today, t)} pendingMinor={debt.balanceMinor} first={which} />;
+  // Se le cobra a la persona, no a su libreta.
+  const who = useCuadraQuery({ ...queryDefs.contact(ws, debt.contactId ?? ''), enabled: debt.contactId !== null });
+  if (debt.contactId !== null && who.data === undefined && !who.isError) return <Skeleton rows={4} />;
+  const name = who.data?.name ?? debt.name;
+  const meta = [named && name !== debt.name ? debt.name : null, dueText(debt.nextDueDate, today, t)].filter((x) => x !== null).join(' · ');
+  const which: Extra[] = debts.length === 1 ? [] : [{ id: 'debt', label: t('debts.which'), value: debt.name, icon: Handshake, field: <Select value={debt.id} onChange={setPicked} options={debts.map((d) => ({ value: d.id, label: [d.name, dueText(d.nextDueDate, today, t)].filter((x) => x !== null).join(' · ') }))} /> }];
+  return <Pay key={debts.length} side={side} subject={{ type: 'debt', debt }} name={name} meta={meta === '' ? null : meta} pendingMinor={debt.balanceMinor} first={which} />;
 }
 
-type Subject = { type: 'debt'; debt: DebtSummary } | { type: 'invoice'; id: Id; number: number | null };
+type Subject = { type: 'debt'; debt: DebtStatus } | { type: 'invoice'; id: Id; number: number | null };
 type Paid = { transactionId: Id | null; leftMinor: Minor };
 
 function Pay({ side, subject, name, meta, pendingMinor, first = [] }: { side: DebtSide; subject: Subject; name: string; meta: string | null; pendingMinor: Minor; first?: readonly Extra[] }) {
@@ -138,7 +144,7 @@ function Pay({ side, subject, name, meta, pendingMinor, first = [] }: { side: De
       }
     >
       <List>
-        <ListItem title={name} {...(meta === null ? {} : { meta })} trailing={<AmountText minor={pendingMinor} neutral />} trailingMeta={t(side === 'owed' ? 'contacts.side.owed' : 'contacts.side.owe')} />
+        <ListItem wrap title={name} {...(meta === null ? {} : { meta })} trailing={<AmountText minor={pendingMinor} neutral />} trailingMeta={t(side === 'owed' ? 'contacts.side.owed' : 'contacts.side.owe')} />
       </List>
     </MoneyForm>
   );

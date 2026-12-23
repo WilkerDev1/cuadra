@@ -90,9 +90,9 @@ function Form({ i }: { i: InvoiceDetail }) {
         </Field>
       )}
       <SheetSave>
-        <div className="ppl-share__do">
-          <Button type="submit" variant="danger" size="lg" loading={annul.isPending}>{t('invoices.void')}</Button>
-          {i.kind === 'credit_note' ? null : <Button size="lg" loading={correct.isPending} onClick={() => run('correct')}>{t('invoices.correct')}</Button>}
+        <div className="ppl-stack">
+          <Button type="submit" variant="danger" size="lg" fullWidth loading={annul.isPending}>{t('invoices.void')}</Button>
+          {i.kind === 'credit_note' ? null : <Button size="lg" fullWidth loading={correct.isPending} onClick={() => run('correct')}>{t('invoices.correct')}</Button>}
         </div>
       </SheetSave>
     </form>

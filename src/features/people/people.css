@@ -37,10 +37,11 @@
 .ppl-share__text { font: var(--type-body-md); field-sizing: content; min-block-size: 12rem; }
 .ppl-share__do { display: flex; flex-wrap: wrap; gap: var(--s-2); }
 .ppl-share__do > :first-child { flex: 1 1 12rem; }
+.ppl-stack { display: grid; gap: var(--s-2); }
 
 /* Deudas y sus plazos. */
 .ppl-total { display: inline-grid; gap: var(--s-1); }
-.ppl-plan { display: grid; gap: var(--s-1); margin: 0; font: var(--type-body-lg); }
+.ppl-plan { display: grid; justify-items: start; gap: var(--s-1); margin: 0; font: var(--type-body-lg); }
 .ppl-more { justify-self: center; }
 .ppl-home { display: grid; gap: var(--s-3); }
 
@@ -48,8 +49,9 @@
 .ppl-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-3); }
 .ppl-bar .ppl-search { flex: 1 1 16rem; }
 
-/* Una factura. El papel manda en ancho; en estrecho, primero lo que falta y qué hacer. */
-.ppl-doc { container: ppldoc / inline-size; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--section-gap); }
+/* Una factura. El papel manda en ancho; en estrecho o con un panel al lado, primero lo que falta y qué hacer. */
+.ppl-doc { container: ppldoc / inline-size; display: grid; gap: var(--section-gap); inline-size: 100%; max-inline-size: var(--content-max); margin-inline: auto; }
+.ppl-doc__grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--section-gap); }
 .ppl-doc__side { display: grid; align-content: start; gap: var(--s-6); min-inline-size: 0; }
 .ppl-back { margin-inline-start: calc(var(--s-3) * -1); }
 .ppl-doc__sum { display: grid; justify-items: start; gap: var(--s-1); }
@@ -58,11 +60,10 @@
 .ppl-doc__do { display: flex; flex-wrap: wrap; gap: var(--s-2); }
 .ppl-doc__do > .ui-btn--filled { flex: 1 1 100%; }
 .ppl-doc__paper { min-inline-size: 0; max-inline-size: 48rem; }
-@container page (width >= 56rem) {
-  .ppl-doc { grid-template-columns: minmax(0, 1fr) minmax(18rem, 24rem); column-gap: var(--s-10); }
-  .ppl-doc > .ui-pagehead { grid-column: 1 / -1; }
-  .ppl-doc__paper { grid-area: 2 / 1; }
-  .ppl-doc__side { grid-area: 2 / 2; }
+@container ppldoc (width >= 48rem) {
+  .ppl-doc__grid { grid-template-columns: minmax(0, 1fr) minmax(18rem, 24rem); column-gap: var(--s-10); }
+  .ppl-doc__paper { grid-area: 1 / 1; }
+  .ppl-doc__side { grid-area: 1 / 2; }
 }
 
 /* Escribirla: el papel al lado, a un ancho en que se lee. */
@@ -82,7 +83,7 @@
 @container ppllines (width >= 34rem) {
   .ppl-lineform { --cols: minmax(0, 1fr) 4.5rem 7.5rem; grid-template-columns: var(--cols) minmax(5.5rem, max-content) var(--touch); gap: var(--s-2); }
   .ppl-lines[data-discounts] .ppl-lineform { --cols: minmax(0, 1fr) 4.5rem 7rem 5.5rem; }
-  .ppl-lines[data-taxes] .ppl-lineform { --cols: minmax(0, 1fr) 4.5rem 7rem 8.5rem; }
+  .ppl-lines[data-taxes] .ppl-lineform { --cols: minmax(0, 1fr) 4.5rem 7rem 9.75rem; }
   .ppl-lineform__what { grid-column: auto; }
   .ppl-lineform.is-next { margin-block-start: var(--s-2); padding-block-start: 0; border: 0; }
   /* Los rótulos, una vez arriba, como en una tabla; en las demás filas los sigue leyendo el lector. */
@@ -94,12 +95,12 @@
 }
 /* Con descuento e impuesto a la vez, el concepto necesita su renglón hasta que hay sitio de verdad. */
 @container ppllines (34rem <= width < 50rem) {
-  .ppl-lines[data-taxes][data-discounts] .ppl-lineform { --cols: 5rem minmax(0, 1fr) 6rem 8.5rem; }
+  .ppl-lines[data-taxes][data-discounts] .ppl-lineform { --cols: 5rem minmax(0, 1fr) 6rem 9.75rem; }
   .ppl-lines[data-taxes][data-discounts] .ppl-lineform__what { grid-column: 1 / -1; }
   .ppl-lines[data-taxes][data-discounts] .ppl-lineform.is-next { margin-block-start: var(--s-4); }
 }
 @container ppllines (width >= 50rem) {
-  .ppl-lines[data-taxes][data-discounts] .ppl-lineform { --cols: minmax(0, 1fr) 4.5rem 7rem 6rem 8.5rem; }
+  .ppl-lines[data-taxes][data-discounts] .ppl-lineform { --cols: minmax(0, 1fr) 4.5rem 7rem 6rem 9.75rem; }
 }
 .ppl-sums { display: grid; gap: var(--s-1); margin: 0; justify-self: end; inline-size: min(100%, 20rem); }
 .ppl-sums > div { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 var(--s-4); color: var(--c-on-surface-variant); }

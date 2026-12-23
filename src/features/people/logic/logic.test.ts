@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import type { ContactSummary, DebtSummary, Tax } from '../../../core';
+import type { ContactSummary, DebtStatus, Tax } from '../../../core';
 import { t } from '../../../i18n';
 import { compute, draftProblems, isBlank, newLine, parsePercent, previewLines, stillWrong, toContent, toInput, type Draft, type DraftLine } from './invoiceDraft';
-import { dueText, firstDate, groupDebts, groupPeople, installmentsOf, lastDate, limitState, positionOf, remindedText, standingOf, statementLabel, whatsAppNumber, whatsAppUrl } from './people';
+import { dueCell, dueText, firstDate, groupDebts, groupPeople, installmentsOf, lastDate, limitState, positionOf, remindedText, standingOf, statementLabel, whatsAppNumber, whatsAppUrl } from './people';
 import { formatQuantity, parseQuantity } from './quantity';
 
 const person = (name: string, b: Partial<ContactSummary>): ContactSummary =>
@@ -117,16 +117,20 @@ describe('el borrador de una factura', () => {
 });
 
 describe('deudas', () => {
-  const debt = (over: Partial<DebtSummary>): DebtSummary => ({ id: 'd', side: 'owed', settledAt: null, settledAs: null, dueDate: null, chargedMinor: 100, paidMinor: 0, balanceMinor: 100, ...over }) as DebtSummary;
+  const debt = (over: Partial<DebtStatus>): DebtStatus => ({ id: 'd', side: 'owed', settledAt: null, settledAs: null, nextDueDate: null, overdueMinor: 0, chargedMinor: 100, paidMinor: 0, balanceMinor: 100, ...over }) as DebtStatus;
   it('primero lo vencido; lo abierto y deshecho no sale', () => {
     const items = [
       debt({ id: 'cerrada', settledAt: '2026-06-01T00:00:00Z' }),
       debt({ id: 'cero', balanceMinor: 0, paidMinor: 100 }),
-      debt({ id: 'hoy', dueDate: '2026-06-15' }),
-      debt({ id: 'ayer', dueDate: '2026-06-14' }),
+      debt({ id: 'hoy', nextDueDate: '2026-06-15' }),
+      debt({ id: 'ayer', nextDueDate: '2026-06-14', overdueMinor: 40 }),
       debt({ id: 'deshecha', chargedMinor: 0, balanceMinor: 0 }),
     ];
-    expect(groupDebts(items, '2026-06-15').map((g) => [g.id, g.items.map((d) => d.id)])).toEqual([['overdue', ['ayer']], ['pending', ['hoy']], ['clear', ['cero']], ['closed', ['cerrada']]]);
+    expect(groupDebts(items).map((g) => [g.id, g.items.map((d) => d.id)])).toEqual([['overdue', ['ayer']], ['pending', ['hoy']], ['clear', ['cero']], ['closed', ['cerrada']]]);
+  });
+  it('bajo «Vence» va la fecha sola, y lo atrasado con sus días', () => {
+    const cell = (due: string | null) => dueCell(due, '2026-06-15', t);
+    expect([cell(null), cell('2026-06-12'), cell('2026-06-15'), cell('2026-06-20')]).toEqual(['', 'Venció hace 3 días', 'Hoy', '20 jun']);
   });
   it('los plazos suman justo lo que falta: la diferencia va en el último', () => {
     expect(installmentsOf(10_000, 3)).toEqual({ eachMinor: 3_334, lastMinor: 3_332 });
