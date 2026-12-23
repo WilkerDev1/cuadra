@@ -136,6 +136,7 @@ describe('texto de cada entrada', () => {
     expect(line('setting:period.monthStart', 1, 25)).toMatchObject({ label: 'Día en que empieza el mes', old: '1', new: '25' });
     expect(line('setting:period.weekStart', 1, 7)).toMatchObject({ label: 'La semana empieza el', old: 'lunes', new: 'domingo' });
     expect(line('setting:books.fiscalYearStart', 1, 10)).toMatchObject({ old: 'enero', new: 'octubre' });
+    expect(line('setting:signals.minMinor', 0, 50000)).toMatchObject({ label: 'Señales desde', old: 'RD$0.00', new: 'RD$500.00' });
     expect(line('module:invoices', false, true)).toMatchObject({ label: 'Facturas', old: 'Quitado', new: 'Puesto' });
     expect(line('profile', null, { use: 'personal' })).toBeNull();
   });

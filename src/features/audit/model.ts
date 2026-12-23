@@ -322,6 +322,7 @@ export function describeChange(c: AuditEntry['changes'][number], ctx: ChangeCont
       typeof v !== 'number' ? plain(v)
       : key === 'period.weekStart' ? formatWeekdayName(v)
       : key === 'books.fiscalYearStart' ? formatMonthName(v)
+      : key === 'signals.minMinor' ? ctx.formatMoney(v)
       : String(v));
   }
   if (c.path === 'profile' || c.path === 'deactivated_at') return null;

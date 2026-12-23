@@ -225,7 +225,13 @@ export const WORKSPACE_SETTINGS_SPEC: { [K in keyof WorkspaceSettingsMap]: Spec<
 };
 
 /** Cambian cómo se lee el libro sin tocar ni un movimiento: queda en el historial quién manda desde cuándo. */
-const READS_THE_BOOK: ReadonlySet<string> = new Set<keyof WorkspaceSettingsMap>(['period.monthStart', 'period.weekStart', 'books.fiscalYearStart']);
+const IN_HISTORY: ReadonlyMap<string, 'audit.workspace.periods' | 'audit.workspace.signals'> = new Map<keyof WorkspaceSettingsMap, 'audit.workspace.periods' | 'audit.workspace.signals'>([
+  ['period.monthStart', 'audit.workspace.periods'],
+  ['period.weekStart', 'audit.workspace.periods'],
+  ['books.fiscalYearStart', 'audit.workspace.periods'],
+  // Desde qué monto avisa una señal es un control: bajarlo o subirlo no puede pasar sin rastro.
+  ['signals.minMinor', 'audit.workspace.signals'],
+]);
 
 function specOf(table: Record<string, Spec<unknown>>, key: string): Spec<unknown> {
   const spec = Object.hasOwn(table, key) ? table[key] : undefined;
@@ -309,18 +315,22 @@ export function createSettingsService(deps: CoreDeps): SettingsService {
     await mutate(deps, workspaceId, `settings.${entries.map(([key]) => key).join('+')}`, async (ctx) => {
       const ws = workspaceId === null ? undefined : await ctx.tx.get<{ name: string }>('SELECT name FROM workspaces WHERE id = ?', [workspaceId]);
       if (workspaceId !== null && ws === undefined) throw new DomainError('not_found', { entity: 'workspace', id: workspaceId });
-      const changes: Array<{ entityId: Id; path: string; old: unknown; new: unknown }> = [];
+      const logged = new Map<'audit.workspace.periods' | 'audit.workspace.signals', Array<{ entityId: Id; path: string; old: unknown; new: unknown }>>();
       for (const [key, value] of entries) {
         const changed = await writeTx(ctx, scope, key, value, table);
-        if (changed !== null && workspaceId !== null && READS_THE_BOOK.has(key)) changes.push({ entityId: workspaceId, path: `setting:${key}`, old: changed.old, new: value });
+        const message = IN_HISTORY.get(key);
+        if (changed === null || workspaceId === null || message === undefined) continue;
+        logged.set(message, [...(logged.get(message) ?? []), { entityId: workspaceId, path: `setting:${key}`, old: changed.old, new: value }]);
       }
-      if (changes.length === 0) return;
-      // Los montos no cambian, pero lo que suma cada período sí: hay que volver a leerlos.
-      ctx.touch('transactions');
-      await ctx.audit.record(ctx.tx, {
-        workspaceId, action: 'config', entityType: 'workspace', entityId: workspaceId, accountId: null, batchId: null,
-        message: 'audit.workspace.periods', params: { name: ws!.name }, changes,
-      });
+      if (workspaceId === null) return;
+      for (const [message, changes] of logged) {
+        // Los montos no cambian, pero lo que suma cada período sí: hay que volver a leerlos.
+        if (message === 'audit.workspace.periods') ctx.touch('transactions');
+        await ctx.audit.record(ctx.tx, {
+          workspaceId, action: 'config', entityType: 'workspace', entityId: workspaceId, accountId: null, batchId: null,
+          message, params: { name: ws!.name }, changes,
+        });
+      }
     });
   }
 

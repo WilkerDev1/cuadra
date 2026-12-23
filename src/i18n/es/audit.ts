@@ -86,6 +86,7 @@ export default {
   'audit.workspace.create': 'Se creó el espacio «{name}»',
   'audit.workspace.edit': 'Se cambió la configuración del espacio «{name}»',
   'audit.workspace.periods': 'Se cambió cuándo empiezan los periodos de «{name}»',
+  'audit.workspace.signals': 'Se cambió desde qué monto avisan las señales de «{name}»',
   'audit.workspace.rename': 'El espacio ahora se llama «{name}»',
   'audit.workspace.archive': 'Se archivó el espacio «{name}»',
   'audit.workspace.unarchive': 'Se recuperó el espacio «{name}»',
