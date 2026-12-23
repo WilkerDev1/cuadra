@@ -3,10 +3,11 @@ import { useCurrency, useWorkspaceId } from '../../../app/data/hooks';
 import { queryDefs } from '../../../app/data/queryDefs';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
-import type { DebtSide, Id } from '../../../core';
+import { useToday } from '../../../app/state/day';
+import type { ContactSummary, DebtSide, Id } from '../../../core';
 import { useT } from '../../../i18n';
-import { AmountText, Combobox, type ComboOption } from '../../../ui';
-import { positionOf } from '../logic/people';
+import { AmountText, Combobox, PersonMark, type ComboOption } from '../../../ui';
+import { lastText, positionOf, type Position } from '../logic/people';
 
 export interface PersonPickProps {
   value: Id | null;
@@ -17,16 +18,26 @@ export interface PersonPickProps {
   /** Solo quien tiene algo de ese lado (cobrar, pagar). Sin él, todas, y se puede crear al escribir. */
   onlyPending?: boolean;
   layout?: 'popover' | 'inline';
+  /** Segunda línea de cada quien, en lugar de la última vez: cuándo vence lo suyo. */
+  hint?: (id: Id) => string | null;
   /** Más filas: deudas sin persona. */
   extra?: readonly ComboOption[];
   id?: string;
   label?: string;
 }
 
-/** Elegir a quién, con lo que falta al lado. Escribir un nombre nuevo lo crea ahí mismo. */
-export function PersonPick({ value, onChange, onClear, side, onlyPending = false, layout = 'popover', extra = [], id, label }: PersonPickProps): ReactNode {
+/** Quién va antes que con quien más se trata: a quien se le pasó la fecha, quien ya tiene cuenta abierta y, después, la clientela (o los proveedores, del otro lado). */
+const weight = (c: ContactSummary, p: Position | null, side: DebtSide): number =>
+  (p?.overdue === true ? 1_000_000 : 0) + (p === null ? 0 : 500_000) + (c.kind === (side === 'owed' ? 'customer' : 'supplier') || c.kind === 'both' ? 100_000 : 0);
+
+/** Cuántas personas salen en grande: las de todos los días, donde llega el pulgar. */
+const FEATURED = 4;
+
+/** Elegir a quién por su cara, con lo que falta al lado. Escribir un nombre nuevo lo crea ahí mismo. */
+export function PersonPick({ value, onChange, onClear, side, onlyPending = false, layout = 'popover', hint, extra = [], id, label }: PersonPickProps): ReactNode {
   const t = useT();
   const ws = useWorkspaceId();
+  const today = useToday();
   const currency = useCurrency();
   const q = useCuadraQuery(queryDefs.contacts(ws, onlyPending ? { side } : {}));
   const create = useCuadraMutation((c, name: string) => c.contacts.create({ workspaceId: ws, name }), {
@@ -34,12 +45,23 @@ export function PersonPick({ value, onChange, onClear, side, onlyPending = false
   });
   const options: ComboOption[] = (q.data?.items ?? []).map((c) => {
     const p = positionOf(c, side);
+    const line = (hint === undefined ? null : hint(c.id)) ?? lastText(c.lastDate, today);
     return {
       value: c.id,
       label: c.name,
+      mark: <PersonMark id={c.id} name={c.name} />,
       inactive: !c.active,
-      uses: p === null ? c.movementCount : c.movementCount + 100_000,
-      ...(p === null ? {} : { detail: <AmountText minor={p.minor} currency={currency} neutral /> }),
+      uses: c.movementCount + weight(c, p, side),
+      ...(line === null ? {} : { hint: line }),
+      ...(p === null
+        ? {}
+        : {
+            detail: (
+              <span className="ppl-owes">
+                {onlyPending ? null : t(side === 'owed' ? 'contacts.pick.owed' : 'contacts.pick.owe')} <AmountText minor={p.minor} currency={currency} neutral />
+              </span>
+            ),
+          }),
     };
   });
   return (
@@ -48,6 +70,7 @@ export function PersonPick({ value, onChange, onClear, side, onlyPending = false
       value={value}
       onChange={onChange}
       layout={layout}
+      featured={FEATURED}
       label={label ?? t('contacts.who')}
       placeholder={t(onlyPending ? 'contacts.search' : 'contacts.who.placeholder')}
       {...(id === undefined ? {} : { id })}
