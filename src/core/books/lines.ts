@@ -8,6 +8,7 @@ import {
   type DebtRow, type Head, type HeadType, type JournalRow, type MovementRow, type Place, type Settlement,
 } from './facts';
 import { postDebt, postDebtTaxes, postJournal, postMovement, postSettlement, postTaxes, type Posting, type Ref } from './rules';
+import type { VatShift } from './vat-shifts';
 import { isControl, loanOf, refOf } from './statements';
 import { accountOf, needsFor } from './sums';
 import type { AccountRef, BookEntry, EntryKind, EntryLine, LineSource } from './types';
@@ -22,6 +23,18 @@ interface Fact {
   settledAs?: 'paid' | 'forgiven';
 }
 
+const refKey = (r: Ref): string => (r.to === 'system' ? `s:${r.key}` : `${r.to}:${r.id}:${'direction' in r ? r.direction : ''}`);
+/** Los apuntes de un hecho con sus correcciones de ITBIS ya sumadas: en el diario se ve el resultado, no la ida y la vuelta. */
+function netted(postings: Posting[], shifts: readonly Posting[] | undefined): Posting[] {
+  if (shifts === undefined) return postings;
+  const out = new Map<string, Posting>();
+  for (const p of [...postings, ...shifts]) {
+    const known = out.get(refKey(p.ref));
+    out.set(refKey(p.ref), { ref: p.ref, minor: (known?.minor ?? 0) + p.minor });
+  }
+  return [...out.values()].filter((p) => p.minor !== 0);
+}
+
 /** Lee por ids lo que hay detrás de unas cabezas y le aplica las reglas. */
 async function readFacts(tx: SqlExecutor, books: Books, heads: readonly Head[], whole: boolean, documentDate: IsoDate): Promise<Fact[]> {
   const { chart, scope } = books;
@@ -30,6 +43,12 @@ async function readFacts(tx: SqlExecutor, books: Books, heads: readonly Head[], 
   const debts = new Map((await readDebtLines(tx, ids('debt'))).map((d) => [d.id, d]));
   const journalIds = ids('journal');
   const journal = new Map((journalIds.length === 0 ? [] : await readJournal(tx, 'j.id IN (SELECT value FROM json_each(?))', [JSON.stringify(journalIds)])).map((j) => [j.id, j]));
+  const shifted = (source: VatShift['source']) => {
+    const out = new Map<Id, Posting[]>();
+    for (const v of scope.vatShifts) if (v.source === source) out.set(v.id, [...(out.get(v.id) ?? []), ...v.postings]);
+    return out;
+  };
+  const shifts = { movement: shifted('movement'), debt: shifted('debt') };
   const settled = new Map(books.settlements.map((s) => [s.debtId, s]));
 
   const place = (date: IsoDate, list: ReadonlyArray<{ posting: Posting; source: LineSource; note?: string }>): Fact['postings'] =>
@@ -38,7 +57,7 @@ async function readFacts(tx: SqlExecutor, books: Books, heads: readonly Head[], 
   const ofMovement = (m: MovementRow): Fact => {
     const source: LineSource = { type: 'movement', id: m.id, accountId: m.accountId, seq: m.seq };
     const debt: LineSource | null = m.debtId === null ? null : { type: 'debt', id: m.debtId, entryId: m.debtEntryId };
-    const postings = [...postMovement(m), ...postTaxes(m, m.taxes)];
+    const postings = netted([...postMovement(m), ...postTaxes(m, m.taxes)], shifts.movement.get(m.id));
     return {
       head: { type: 'movement', id: m.id, date: m.date, at: m.at }, memo: m.description, movement: m,
       kind: m.kind === 'opening' ? 'opening' : m.kind === 'transfer' ? 'transfer' : 'movement',
@@ -50,7 +69,7 @@ async function readFacts(tx: SqlExecutor, books: Books, heads: readonly Head[], 
     const source: LineSource = d.invoice === null ? { type: 'debt', id: d.debtId, entryId: d.id } : { type: 'invoice', id: d.invoice.id, number: d.invoice.number, debtId: d.debtId };
     return {
       head: h, memo: d.note === '' ? d.name : `${d.name}: ${d.note}`, movement: null, kind: d.invoice === null ? 'debt' : 'invoice',
-      postings: place(h.date, [...postDebt(d), ...postDebtTaxes(d, d.taxes)].map((posting) => ({ posting, source }))),
+      postings: place(h.date, netted([...postDebt(d), ...postDebtTaxes(d, d.taxes)], shifts.debt.get(d.id)).map((posting) => ({ posting, source }))),
     };
   };
   const ofSettlement = (h: Head, s: Settlement): Fact => ({

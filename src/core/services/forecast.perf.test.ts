@@ -9,10 +9,10 @@ import { buildSearchText } from '../text';
 import type { Id } from '../types';
 import { prng } from './ledger.fixture';
 import { seedAccount, seedWorkspace } from './movements.testkit';
-import { cpuNow } from '../../test/cpu';
+import { cpuNow, underLoad } from '../../test/cpu';
 
 const N = 100_000;
-const BUDGET_MS = 400;
+const BUDGET_MS = underLoad(400);
 let h: TestCuadra;
 let ws: Id;
 let accounts: Id[];

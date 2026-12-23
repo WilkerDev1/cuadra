@@ -12,6 +12,7 @@ import { fieldValueToRecord, groupFieldValues, insertSql, recordValues, selectCo
 import { escapeLike, normalizeSearch } from '../text';
 import type { Direction, FieldValue, FieldValues, Id, IsoDate, Minor, Mutation, TxFilter, TxKind } from '../types';
 import { mutate, readTx, type CoreDeps, type UowCtx } from '../uow';
+import { spaceClock } from './space-clock';
 import { assertValues, fieldValueEquals, loadWorkspaceContext, normalizeValues, type WorkspaceContext } from './validation';
 import { canonicalVouchers, syncVoucherWrites } from './voucher-store';
 
@@ -147,7 +148,7 @@ async function loadByIds(tx: SqlExecutor, workspaceId: Id, asked: readonly Id[])
 
 async function select(tx: SqlExecutor, deps: Pick<CoreDeps, 'clock'>, workspaceId: Id, selection: BulkSelection): Promise<Unit[]> {
   if ('ids' in selection) return loadByIds(tx, workspaceId, selection.ids);
-  const { where, params } = compileFilter(selection.filter, { workspaceId, clock: deps.clock });
+  const { where, params } = compileFilter(selection.filter, { workspaceId, clock: await spaceClock(tx, deps.clock, workspaceId) });
   const units = await loadUnits(tx, where, params);
   if (selection.except === undefined || selection.except.length === 0) return units;
   const except = new Set(selection.except);

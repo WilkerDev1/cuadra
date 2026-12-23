@@ -74,10 +74,13 @@ export function withModules(features: readonly FeatureModule[], on: readonly Mod
 
 const usesOf = (f: FeatureModule): { module: ModuleId; labelKey: string | null }[] => (f.uses ?? []).map((u) => (typeof u === 'string' ? { module: u, labelKey: null } : u));
 
-/** Los módulos que ya hacen algo: alguna feature los nombra. Los demás no se ofrecen, igual que un destino vacío. */
+/**
+ * Los módulos que ya hacen algo: una pantalla, un acceso, una tarjeta o algo por dentro. Los demás no se ofrecen, igual que
+ * un destino vacío; tener solo ajustes no cuenta, porque no habría nada que ajustar.
+ */
 export function usedModules(features: readonly FeatureModule[]): ModuleDef[] {
   const named = new Set(
-    features.flatMap((f) => [f, ...(f.nav ?? []), ...(f.quickActions ?? []), ...(f.homeCards ?? []), ...(f.settingsSections ?? []), ...(f.settings ?? [])].flatMap(flagsOf).concat(usesOf(f).map((u) => u.module))),
+    features.flatMap((f) => [f, ...(f.nav ?? []), ...(f.quickActions ?? []), ...(f.homeCards ?? [])].flatMap(flagsOf).concat(usesOf(f).map((u) => u.module))),
   );
   return MODULES.filter((m) => named.has(m.id));
 }

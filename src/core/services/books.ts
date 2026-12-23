@@ -2,7 +2,7 @@
 // Nada de lo que se lee aquí está guardado salvo el catálogo, sus enlaces y los asientos. Las reglas están en
 // core/books/rules.ts y el SQL en core/books/facts.ts; este archivo valida, escribe y arma los documentos.
 import { canonicalOf } from '../canonical';
-import { addDays, addMonths, isIsoDate, monthKey, monthRange } from '../dates';
+import { addDays, addMonths, isIsoDate, monthKey, monthRange, previousRange } from '../dates';
 import { CLASS_DIGIT, DEFAULT_PREFIX, isEngineKey, isLedgerCode, isResultClass, nextCode } from '../books/catalog';
 import { isArchivable, type BookAccount, type Chart, type LinkedRef } from '../books/chart';
 import { checkBooks } from '../books/check';
@@ -27,7 +27,6 @@ import type { Id, IsoDate, LedgerClass, Minor, Mutation } from '../types';
 import { mutate, readTx, type CoreDeps, type UowCtx } from '../uow';
 import { cleanName } from './accounts';
 import { balancesBefore } from './balances';
-import { previousRange } from './queries';
 import { assertDate, assertMaxLength, MAX_LABEL_LENGTH, MAX_NOTES_LENGTH } from './validation';
 
 /** Lo que se pide si no se dice cuánto, y lo más que se da de una vez. */

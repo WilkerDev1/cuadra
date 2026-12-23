@@ -227,6 +227,8 @@ describe('módulos', () => {
   it('solo se ofrecen los que alguna feature nombra, y todos tienen nombre', () => {
     expect(usedModules(features).map((m) => m.id)).toEqual(['invoices', 'taxes', 'books']);
     expect(usedModules([{ id: 'sola' }])).toEqual([]);
+    // Un ajuste preparado para lo que aún no existe no lo ofrece.
+    expect(usedModules([{ id: 'sola', settings: [{ id: 'x', section: 'y', labelKey: 'z', flag: 'books' }] }])).toEqual([]);
     for (const m of MODULES) for (const key of [m.labelKey, `${m.labelKey}.adds`, `${m.labelKey}.words`]) expect(t(key), key).not.toBe(key);
   });
 

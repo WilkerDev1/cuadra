@@ -11,6 +11,7 @@ import { localDay } from '../services/schedule-store';
 import { vatAlreadyCountedSql } from '../sql/rows';
 import type { DebtSide, Direction, Id, IsoDate, Minor, Timestamp, TxKind } from '../types';
 import type { LedgerLink, LinkSource } from './chart';
+import type { VatShift } from './vat-shifts';
 import type { ContraFact, DebtEntryKind, DebtFact, MovementFact, SettlementFact, TaxFact, TaxKind } from './rules';
 
 export interface Scope {
@@ -21,6 +22,8 @@ export interface Scope {
   hasTaxes: boolean;
   hasDebts: boolean;
   hasCounts: boolean;
+  /** Lo que el comprobante corrige del ITBIS. */
+  vatShifts: readonly VatShift[];
 }
 
 export const FIRST_DAY: IsoDate = '0000-00-00';
@@ -365,6 +368,7 @@ export interface FlowTaxCell extends TaxCell {
 export interface FlowCells {
   movements: FlowCell[];
   taxes: FlowTaxCell[];
+  shifts: Array<{ slot: number; accountId: Id; postings: VatShift['postings'] }>;
 }
 
 /** Aquí sí hace falta cruzar la cuenta con la contrapartida. Es siempre un periodo, así que se empieza por sus fechas. */
@@ -398,6 +402,7 @@ export async function readFlowCells(tx: SqlExecutor, s: Scope, range: CellRange)
       amountMinor: minorOf(r['a']), principalMinor: minorOf(r['p']), vatMinor: minorOf(r['v']), withheldMinor: minorOf(r['w']),
     })),
     taxes: taxes.map((r) => ({ ...flowOf(r), accountId: r['account_id'] as Id, tax: taxOf(r) })),
+    shifts: s.vatShifts.flatMap((v) => (v.accountId === null || v.date < range.from || v.date > range.to ? [] : [{ slot: range.cuts.filter((c) => c <= v.date).length, accountId: v.accountId, postings: v.postings }])),
   };
 }
 

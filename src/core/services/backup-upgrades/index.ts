@@ -127,8 +127,19 @@ export const SCHEMA_UPGRADERS: readonly BackupUpgrader[] = [
   },
   // 007 solo cambia un índice.
   { from: 6, to: 7, upgrade: (file) => file },
-  // 008 solo cambia un disparador.
-  { from: 7, to: 8, upgrade: (file) => file },
+  {
+    // 008 da detalle al perfil fiscal y a los comprobantes, y cifras a lo presentado.
+    from: 7,
+    to: 8,
+    upgrade(file) {
+      addColumn(file, 'fiscal_profiles', 'details', '{}');
+      addColumn(file, 'vouchers', 'details', '{}');
+      addColumn(file, 'filings', 'figures', null);
+      return file;
+    },
+  },
+  // 009 solo cambia un disparador.
+  { from: 8, to: 9, upgrade: (file) => file },
 ];
 
 /** Upgraders del sobre. La versión 1 es la primera publicada. */
