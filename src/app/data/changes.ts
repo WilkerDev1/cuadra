@@ -214,7 +214,7 @@ export function changeLines(e: AuditEntry, ctx: ChangeContext): ChangeLine[] {
     const line = describeChange(c, ctx);
     if (line === null) continue;
     // Con los montos ocultos, el de antes y el de ahora se leen igual: que cambió se dice de todos modos.
-    const masked = line.old !== null && c.old !== c.new && /_minor$|^budget:/.test(c.path);
+    const masked = line.old !== null && c.old !== c.new && /minor$|^budget:/i.test(c.path);
     if (line.old === line.new && !masked) continue;
     lines.set(JSON.stringify([line.label, line.old, line.new]), line);
   }

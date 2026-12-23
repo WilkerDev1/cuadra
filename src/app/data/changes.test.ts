@@ -74,8 +74,9 @@ describe('el historial en palabras', () => {
   });
 
   it('con los montos ocultos se sigue diciendo que el monto cambió, sin enseñarlo', () => {
-    const e = { action: 'edit', changes: [{ entityId: 'x', path: 'amount_minor', old: 100, new: 200 }] } as unknown as AuditEntry;
-    expect(changeLines(e, { ...ctx, formatMoney: () => 'RD$••••' })).toMatchObject([{ label: 'Monto', old: 'RD$••••', new: 'RD$••••' }]);
+    const hidden = (path: string) => changeLines({ action: 'edit', changes: [{ entityId: 'x', path, old: 100, new: 200 }] } as unknown as AuditEntry, { ...ctx, formatMoney: () => 'RD$••••' });
+    expect(hidden('amount_minor')).toMatchObject([{ label: 'Monto', old: 'RD$••••', new: 'RD$••••' }]);
+    expect(hidden('setting:signals.minMinor')).toMatchObject([{ label: 'Señales desde', new: 'RD$••••' }]);
   });
 
   it('un cambio en bloque no repite la misma línea cien veces', () => {
