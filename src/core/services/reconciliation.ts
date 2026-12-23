@@ -10,11 +10,13 @@ import { autofill, type FillContext } from '../autofill';
 import { addDays } from '../dates';
 import { DomainError, isDomainError, isErrorCode, type ErrorCode } from '../errors';
 import { statementBalanced } from '../facts';
+import { closedThrough } from '../integrity/period';
 import { EMPTY_STATEMENT_DIGEST, statementDigests } from '../integrity/statement';
 import type { SqlExecutor, SqlValue } from '../ports';
 import { fromJson, insertSql, recordValues, selectColumns, toCurrency, type AccountRecord, type StatementLineRowRecord, type StatementRecord, type WorkspaceRecord } from '../sql/rows';
 import { balanceOf, type LineState, type StatementBalance } from '../statements/balance';
 import { fileInvalid } from '../statements/limits';
+import { pairGap } from '../statements/pair';
 import { matchStatement, type MatchLine, type MatchMovement, type MatchReason, type NearMatch } from '../statements/match';
 import { proposeForLines, readable, type DebtCandidate, type LineProposal, type MovementFill, type PendingCandidate, type TransferCandidate } from '../statements/propose';
 import { readStatement, type StatementSource } from '../statements/read';
@@ -27,8 +29,10 @@ import { signedSql } from './balances';
 import { addEntry, debtMovementKind } from './debts';
 import { loadFillContext } from './habits';
 import { loadUpcoming, planPost, scheduleItems, writePosts, type PostPlan, type UpcomingState } from './schedules';
+import { occurrenceLine, writeOccurrences } from './schedule-store';
 import type { StatementMemory } from './settings';
 import { insertMovements, type TransferDraft, type TxDraft } from './transactions';
+import { voidMovements } from './undo';
 import { assertDate, assertMaxLength, MAX_DESCRIPTION_LENGTH, MAX_NOTES_LENGTH } from './validation';
 
 // ── Contrato ─────────────────────────────────────────────────────────────────────────
@@ -201,6 +205,11 @@ export interface ReconciliationService {
   unignore(id: Id, lineIds: readonly Id[]): Promise<Mutation<StatementSummary>>;
   /** Acepta lo propuesto o anota lo que falta, en bloque y en una sola acción. Lo que no se pueda, vuelve en `failed`. */
   record(id: Id, items: readonly StatementRecordItem[]): Promise<Mutation<StatementRecordResult>>;
+  /**
+   * Deshace lo que hizo `record`, con lo que devolvió en `done`: anula lo que creó (y con ello el abono), vuelve a pedir
+   * el fijo y suelta las parejas. Lo que ya estaba anotado se queda en el libro.
+   */
+  takeBack(id: Id, done: StatementRecordResult['done']): Promise<Mutation<StatementSummary>>;
   /** Corrige lo que dice el banco. `openingMinor: null` lo quita. */
   update(id: Id, patch: { openingMinor?: Minor | null; closingMinor?: Minor; throughDate?: IsoDate }): Promise<Mutation<StatementSummary>>;
   /** Solo con diferencia cero y sin líneas pendientes: si no, `statement_unbalanced`. */
@@ -920,11 +929,9 @@ export function createReconciliationService(deps: CoreDeps): ReconciliationServi
         const links = pairs.map((p): Link => {
           const lines = linesOf(core, p.lineIds);
           const transactionIds = [...new Set(p.transactionIds)];
-          if (lines.length === 0 || transactionIds.length === 0) throw new DomainError('not_found', { entity: lines.length === 0 ? 'statement_line' : 'transaction' });
-          const differenceMinor = sumOf(lines) - sumOf(transactionIds.map((t) => found.get(t)!));
-          if (differenceMinor !== 0 || (lines.length > 1 && transactionIds.length > 1)) {
-            throw new DomainError('statement_unbalanced', { reason: differenceMinor === 0 ? 'many_to_many' : 'pair', differenceMinor, lineIds: p.lineIds });
-          }
+          const { differenceMinor, problem } = pairGap(lines, transactionIds.map((t) => found.get(t)!));
+          if (problem === 'empty') throw new DomainError('not_found', { entity: lines.length === 0 ? 'statement_line' : 'transaction' });
+          if (problem !== null) throw new DomainError('statement_unbalanced', { reason: problem, differenceMinor, lineIds: p.lineIds });
           return { lineIds: lines.map((l) => l.id), transactionIds };
         });
         const used = links.flatMap((l) => [...l.lineIds, ...l.transactionIds]);
@@ -997,6 +1004,38 @@ export function createReconciliationService(deps: CoreDeps): ReconciliationServi
       change(id, 'reconciliation.record', async (ctx, core) => {
         const result = await recordItems(ctx, core, items);
         return { ...result, summary: await answer(ctx, core) };
+      }),
+
+    takeBack: (id, done) =>
+      change(id, 'reconciliation.takeBack', async (ctx, core) => {
+        const made: Id[] = [];
+        const lines: LineCore[] = [];
+        for (const d of done) {
+          const [line] = linesOf(core, [d.lineId]) as [LineCore];
+          // Ya se soltó, o se anuló desde otro sitio: no queda nada que deshacer.
+          if (line.movements.length === 0) continue;
+          const own = new Set(line.movements.map((m) => m.id));
+          const strange = d.transactionIds.find((t) => !own.has(t));
+          if (strange !== undefined) throw new DomainError('not_found', { entity: 'transaction', id: strange });
+          lines.push(line);
+          if (d.as !== 'match') made.push(...d.transactionIds);
+        }
+        const changes: AuditRecordInput['changes'] = [];
+        if (made.length > 0) {
+          changes.push(...(await voidMovements(ctx, await closedThrough(ctx.tx, core.row.workspace_id), made)));
+          // El movimiento del fijo puede ser el otro lado de una transferencia.
+          const due = await ctx.tx.all<{ schedule_id: string; due_date: string; transaction_id: string }>(
+            `SELECT o.schedule_id, o.due_date, o.transaction_id FROM schedule_occurrences o JOIN transactions t ON t.id = o.transaction_id
+             WHERE o.status = 'posted' AND (t.id IN (SELECT value FROM json_each(:ids))
+               OR t.transfer_group_id IN (SELECT x.transfer_group_id FROM transactions x WHERE x.transfer_group_id IS NOT NULL AND x.id IN (SELECT value FROM json_each(:ids))))`,
+            { ids: JSON.stringify(made) },
+          );
+          await writeOccurrences(ctx, due.map((o) => ({ scheduleId: o.schedule_id, dueDate: o.due_date, status: 'pending' })));
+          changes.unshift(...due.map((o) => occurrenceLine({ scheduleId: o.schedule_id, dueDate: o.due_date }, o.transaction_id, 'pending')));
+        }
+        await release(ctx, lines);
+        if (changes.length > 0) await ctx.audit.record(ctx.tx, auditOf(core, { action: 'void', message: 'audit.statement.takeBack', params: { count: made.length }, changes }));
+        return answer(ctx, core);
       }),
 
     update: (id, patch) =>
