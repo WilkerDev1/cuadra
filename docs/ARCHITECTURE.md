@@ -103,7 +103,8 @@ cuadra/
     │   │   ├── audit.ts         # AuditWriter (interno) + lectura
     │   │   ├── settings.ts
     │   │   ├── templates.ts     # aplicar plantilla JSON
-    │   │   ├── backup.ts        # export/import JSON versionado
+    │   │   ├── backup.ts        # respaldo: exportar, comprobar, restaurar, copias
+    │   │   ├── copies.ts        # cuántas copias automáticas se quedan; almacén en memoria
     │   │   ├── integrity.ts     # verificar el libro, emitir y buscar códigos
     │   │   ├── closings.ts      # cierre y reapertura de periodos
     │   │   ├── cash.ts          # arqueo de caja
@@ -118,6 +119,7 @@ cuadra/
     │   │   └── importCsv.ts     # mapeo, vista previa, confirmación
     │   ├── tabular/             # celdas, fechas, montos y columnas de CSV y Excel (importar y conciliar)
     │   ├── statements/          # leer estados de cuenta, emparejar y proponer (3.12). Puro
+    │   ├── archive/             # ZIP sin comprimir y cifrado por bloques, ambos por partes (3.7)
     │   ├── export/              # tablas neutras para CSV/XLSX a partir de ReportDocument
     │   │   ├── tabular.ts
     │   │   └── books.ts         # los libros como hojas
@@ -138,6 +140,7 @@ cuadra/
     │   │   ├── 005_tejido.sql         # enlaces contables con fecha, comprobantes, perfil fiscal, presentado, preguntas
     │   │   ├── 006_vida_diaria.sql    # suscripciones, corte de tarjeta, sanes y sus rondas; accounts.held_for
     │   │   └── 007_adjuntos.sql       # índice de los archivos de un movimiento, quitados incluidos
+    │   ├── copies.ts            # las copias automáticas en IndexedDB (`cuadra-copias`), aparte del libro
     │   ├── mutex.ts             # serializa llamadas y transacciones sobre una conexión
     │   ├── serialDriver.ts      # SqlDriver común: mutex + BEGIN IMMEDIATE/COMMIT/ROLLBACK + errores
     │   ├── errors.ts            # SqlError, DataError (fallos del adaptador), RAISE → DomainError
@@ -148,7 +151,7 @@ cuadra/
     │   │   ├── protocol.ts      # mensajes worker ↔ cliente
     │   │   ├── workerHost.ts    # lógica del worker (probable en Node con MessageChannel)
     │   │   ├── tabLock.ts       # navigator.locks + BroadcastChannel ("usar aquí")
-    │   │   └── idbStore.ts      # get/put de bytes en IndexedDB (respaldo y copias automáticas)
+    │   │   └── idbStore.ts      # get/put de bytes en IndexedDB (libro sin OPFS e imágenes `snapshot:`)
     │   ├── node/
     │   │   └── nodeDriver.ts    # node:sqlite DatabaseSync envuelto en Promise (SOLO pruebas)
     │   └── tauri/
@@ -699,8 +702,8 @@ export interface CuadraDeps {
   locale?: string;               // 'es-DO'
   schemaVersion?: number;        // la da migrate() en boot/harness (el núcleo no ve src/data)
   appVersion?: string;           // se escribe en los respaldos; boot la toma de package.json (define de Vite)
-  backupAutoCopy?: AutoCopySink; // copia previa a restaurar (boot: createRestoreCopySink() → IndexedDB);
-                                 // sin él, la copia queda dentro de la propia base (sys.backup.autoCopy)
+  copies?: CopyStore;            // copias previas a reemplazar el libro (contrato en core/ports; almacén en src/data/copies.ts);
+                                 // sin él, en memoria
   pbkdf2Iterations?: number;     // contraseña local y respaldos cifrados; 600 000 por defecto, 1 000 en el arnés
 }
 export function createCuadra(deps: CuadraDeps): Cuadra;
@@ -732,7 +735,7 @@ export interface Cuadra {
 // StrictMode no pida el candado dos veces; informa por onState: loading | blocked(takeOver) | ready | released(reopen) | error.
 const db = await openDatabase({ onBlocked, onReleaseRequested, onPersistError });  // src/data/index.ts → OpenedDatabase
 const cuadra = createCuadra({ driver: db, locale: 'es-DO', schemaVersion: db.schema.to,
-  appVersion: import.meta.env.VITE_APP_VERSION, backupAutoCopy: createRestoreCopySink() });
+  appVersion: import.meta.env.VITE_APP_VERSION, copies });   // copies: src/data/copies.ts
 // <App cuadra info={{ storage: db.storage, schema: db.schema, … }}/> → <CuadraProvider> (una QueryClient por fachada)
 ```
 
@@ -1320,22 +1323,28 @@ export interface TemplatesService {
 // (details.issues); si solo fallan recetas de vistas → invalid_recipe.
 
 // ── Respaldo ───────────────────────────────────────────────────────────
+export type BackupInput = Blob | string;                      // string: solo un respaldo de formato 1
 export interface BackupService {
-  /** F-81/83/84: arma el archivo, lo vuelve a leer y compara checksum y conteos antes de devolverlo.
-   *  Con password, `text` es el sobre cifrado (AES-256-GCM + PBKDF2, src/core/crypto.ts). */
-  export(opts: BackupScope & { password?: string }): Promise<{
-    file: BackupFile; json: string; text: string; bytes: number; encrypted: boolean; verified: true;
-    suggestedName: string }>;                                // cuadra-2026-11-26.cuadra.json
+  /** F-81/83/84: escribe el archivo por partes, lo relee entero y compara antes de devolverlo. */
+  export(opts: BackupScope & { password?: BackupKey }): Promise<{
+    blob: Blob; bytes: number; encrypted: boolean; verified: true; createdAt: Timestamp;
+    counts: Record<BackupTable, number>; suggestedName: string }>;   // cuadra-2026-11-26.cuadra.zip, o .cuadra cifrado
   /** La UI llama esto cuando el archivo ya se guardó/descargó. */
   markVerified(at?: Timestamp): Promise<void>;
   /** Sin escribir nada. Cifrado sin contraseña → ok:false, encrypted:true, error:'password_required'. */
-  inspect(text: string, opts?: { password?: string }): Promise<BackupInspection>;
-  /** F-87: reemplaza TODO. Antes guarda copia automática (destino externo o, si no hay, dentro de la BD). */
-  restoreAll(text: string, opts: { confirm: true; password?: string }): Promise<{ workspaces: number; transactions: number;
-    autoCopy: { name: string; storedIn: 'external' | 'database' } }>;
+  inspect(input: BackupInput, opts?: { password?: BackupKey }): Promise<BackupInspection>;
+  /** Leído, comprobado y subido a la versión actual. Las fotos se piden de una en una por su huella. */
+  read(input: BackupInput, opts?: { password?: BackupKey }): Promise<{ file: BackupFile; photo(sha256: string): Promise<Uint8Array> }>;
+  /** F-87: reemplaza TODO. Antes guarda una copia de lo que hay y la relee; si no puede, `copy_failed` y no sigue. */
+  restoreAll(input: BackupInput, opts: { confirm: true; password?: BackupKey }): Promise<{ workspaces: number; transactions: number; copy: SafetyCopy }>;
   /** F-88: un espacio del respaldo entra como espacio NUEVO, con ids nuevos. */
-  importWorkspace(text: string, sourceWorkspaceId: Id, opts?: { rename?: string; password?: string }): Promise<Mutation<Workspace>>;
-  lastAutoCopy(): Promise<{ name: string; createdAt: Timestamp; json: string } | null>;
+  importWorkspace(input: BackupInput, sourceWorkspaceId: Id, opts?: { rename?: string; password?: BackupKey }): Promise<Mutation<Workspace>>;
+  /** Para quien vaya a reemplazar el libro por otra vía (reviews.openBook). `settle()` retira las más viejas. */
+  copyBefore(reason: CopyReason): Promise<{ copy: SafetyCopy; settle(): Promise<void> }>;
+  copies(): Promise<SafetyCopy[]>;                             // de la más reciente a la más antigua
+  copyFile(id: Id): Promise<Blob>;
+  restoreCopy(id: Id, opts: { confirm: true }): Promise<{ workspaces: number; transactions: number; copy: SafetyCopy }>;
+  deleteCopy(id: Id): Promise<void>;
 }
 export interface BackupInspection {
   ok: boolean; error?: ErrorCode; encrypted: boolean; formatVersion: number; schemaVersion: number; appVersion: string;
@@ -1466,13 +1475,15 @@ Patrón obligatorio dentro de cada mutación: (1) leer estado previo, (2) valida
 
 **Hechos (0.2).** Lo que la acción no cuenta por sí sola va en `event.facts`: `debt_cleared`, `invoice_paid`, `statement_balanced`, `goal_reached`, `batch_balanced`. `core/facts.ts` tiene una función pura por hecho: recibe la cifra de antes y la de después, que el servicio ya leyó, y devuelve null si no se cruzó nada; el servicio hace `ctx.fact(goalReached(goal, antes, después))`. Reglas: solo al cruzar, no por estar ya cruzado; ninguna lectura de más; salen tras el COMMIT, y si se deshace no salen. Cerrar un mes, saldar una deuda o terminar una conciliación ya lo dice `event.action`. Quien avise o celebre mira `reason`: `schedules.runDue`, `import.*`, `demo.*` y `backup.*` no se cuentan uno por uno.
 
-### 3.7 Formato del respaldo (JSON versionado)
+### 3.7 Formato del respaldo (ZIP con el libro y las fotos aparte)
+
+Desde el formato 2 el respaldo es un ZIP corriente, sin comprimir, que se abre con cualquier programa: `libro.json` (el `BackupFile` de abajo, sin la columna `bytes`) y cada foto en `fotos/<sha256>`, con la extensión de su tipo. Se escribe y se lee de foto en foto. Al abrir solo se admite lo que `core/archive/zip.ts` sabe escribir: nada comprimido, ningún nombre raro, y cada foto se contrasta con su huella. Los `.cuadra.json` de formato 1, con las fotos en base64, se siguen abriendo.
 
 ```ts
 // src/core/services/backup.ts
 export interface BackupFile {
   format: 'cuadra-backup';
-  formatVersion: 1;                  // forma del sobre
+  formatVersion: 1 | 2;              // 2: ZIP con las fotos aparte; 1: un solo JSON
   schemaVersion: number;             // migración de la BD que lo produjo (001 → 1)
   appVersion: string;                // package.json version
   createdAt: Timestamp;
@@ -1489,9 +1500,10 @@ export type BackupTable = 'workspaces' | 'accounts' | 'batches' | 'fields' | 'fi
 
 - **Tablas, no objetos de dominio:** el respaldo es un volcado fiel (incluye `seq`, `next_seq`, historial). Legible con cualquier visor JSON (espíritu de Paisa/Ledger).
 - **Excluido:** `schema_migrations` y las claves `sys.*` y `auth.*` de `settings` (estado interno y hashes de la contraseña del equipo). Restaurar conserva las de la instalación: un respaldo nunca cambia la contraseña local.
-- **Cifrado opcional:** con contraseña, el archivo es un sobre `EncryptedEnvelope` (AES-256-GCM, clave PBKDF2-SHA256, sal e IV nuevos por archivo, cabecera autenticada). Un respaldo hecho antes de cambiar la contraseña se abre solo con la contraseña con la que se hizo.
+- **Cifrado opcional:** el ZIP entero va cifrado por bloques de 1 MB (`core/archive/sealed.ts`, construcción STREAM sobre AES-256-GCM, clave PBKDF2-SHA256, sal y nonce nuevos por archivo). El número de bloque y la marca de último van en el nonce, y la cabecera autentica todos los bloques: quitar, cortar o cambiar de orden no descifra. Se llama `.cuadra`, porque ya no lo abre un programa de ZIP. Los sobres antiguos (`EncryptedEnvelope`) se siguen abriendo. Un respaldo hecho antes de cambiar la contraseña se abre solo con la contraseña con la que se hizo.
 - **Versiones:** `schemaVersion > actual` → `backup_from_newer_version` ("actualiza Cuadra"). `schemaVersion < actual` → se aplican en memoria los *upgraders* `src/core/services/backup-upgrades/<n>.ts` (uno por cada migración que cambie forma) antes de insertar. 001 no necesita ninguno. Un respaldo del esquema 1 no trae las tablas de la 002 (`backupTablesOf`): se restauran vacías y `ensureSealed` estrena la cadena.
-- **Restaurar todo:** `exportBytes()` → copia automática (destino `CuadraDeps.backupAutoCopy`; si falla, no se restaura; sin destino, dentro de la base en `sys.backup.autoCopy`) → transacción: `INSERT sys.maintenance` → `DELETE` de todas las tablas en orden inverso de FK → `INSERT` en orden de FK por bloques de 200 filas y en tandas de `ROWS_PER_TRIP` (de una en una, con triggers, escribía gigas de temporales; en un solo `SAVEPOINT` el tiempo crece con el cuadrado de las filas) → `DELETE sys.maintenance` → sin destino externo, la copia entra en `settings` (al final: los triggers miran esa tabla en cada fila) → acción `backup_restore` en historial → `PRAGMA foreign_key_check` vacío o ROLLBACK.
+- **Restaurar todo:** `copyBefore('restore')` (un respaldo entero en `CuadraDeps.copies`, releído; si falla, `copy_failed` y no se restaura) → transacción: `INSERT sys.maintenance` → `DELETE` de todas las tablas en orden inverso de FK → `INSERT` en orden de FK por bloques de 200 filas y en tandas de `ROWS_PER_TRIP` (de una en una, con triggers, escribía gigas de temporales; en un solo `SAVEPOINT` el tiempo crece con el cuadrado de las filas) → `DELETE sys.maintenance` → acción `backup_restore` en historial → `PRAGMA foreign_key_check` vacío o ROLLBACK.
+- **Copias de este equipo:** se guarda una antes de restaurar, de volver a otra copia y de abrir encima el libro de un cliente. Quedan las 3 últimas (`MAX_COPIES`), y la más vieja sale cuando la nueva ya sirvió. Las de otro libro encontrado en el navegador no se retiran nunca solas. También se enseñan las imágenes de antes de migrar, salvo en Tauri, donde la CSP no deja abrir el worker que las convierte. Van en claro, como el libro.
 - **Importar un espacio:** se genera un mapa `idViejo → idNuevo` para todas las filas del espacio (incluidos `transfer_group_id`, `merged_into_id`, `params/meta` que contengan ids conocidos) y se inserta en modo mantenimiento (para conservar `seq`).
 
 ### 3.8 Notas de la Oleada 2 (donde el código cambió el contrato)
@@ -1558,7 +1570,7 @@ export type BackupTable = 'workspaces' | 'accounts' | 'batches' | 'fields' | 'fi
 
 **CSV y Excel.** `sheetToRows` protege también las cabeceras con `csvSafeText`, igual que el CSV modelo. `parseCsvText` aplica `csvUnsafeText`, la inversa exacta, a todas las celdas, así que exportar e importar devuelve el texto tal cual. `tableFromRows` y los exportadores de informes ya no usan `Math.max(...)` ni `push(...)` con miles de argumentos: con 130 000 filas leen en unos 170 ms.
 
-**Respaldo.** `backup.lastVerifiedAt` es un ajuste local (`LOCAL_ONLY_SQL`): restaurar no lo pisa con la marca del archivo. Un respaldo cifrado se llama `cuadra-AAAA-MM-DD.cuadra.json`, sin el nombre del espacio. La interfaz cifra con la contraseña de la sesión (`auth.encrypt`) y ya no ofrece una contraseña aparte para el respaldo. Los archivos antiguos hechos con otra contraseña se siguen abriendo pidiéndola.
+**Respaldo.** `backup.lastVerifiedAt` es un ajuste local (`LOCAL_ONLY_SQL`): restaurar no lo pisa con la marca del archivo. Un respaldo cifrado se llama `cuadra-AAAA-MM-DD.cuadra`, sin el nombre del espacio. La interfaz cifra con la contraseña de la sesión (`auth.fileKey`) y ya no ofrece una contraseña aparte para el respaldo. Los archivos antiguos hechos con otra contraseña se siguen abriendo pidiéndola.
 
 **Periodos.** `PRESET_NAMES` dice «Mes/Trimestre/Año anterior», igual que el selector. Los nombres de las vistas de plantilla también cambiaron, pero los espacios ya creados conservan el nombre guardado.
 
@@ -2025,15 +2037,7 @@ Quien lea movimientos para **contar compras** (duplicados, señales, sugerencias
 
 Un BLOB cruza los tres adaptadores como `Uint8Array`. En Tauri viaja en base64 dentro de `{ "$blob": … }`: como lista de números, `serde_json` gastaba 32 bytes por cada byte.
 
-**Respaldo con muchas fotos.** Van en base64 dentro del JSON. Medido en Node con fotos de 300 KB que no se pueden comprimir más:
-
-| Fotos | Archivo | Exportar | Restaurar |
-|---|---|---|---|
-| 100 (29 MB) | 39 MB | 2,3 s, pico de 0,6 GB | 5,0 s, pico de 1,1 GB |
-| 250 (73 MB) | 98 MB | 6,1 s, pico de 1,1 GB | 9,3 s, pico de 1,7 GB |
-| 500 (146 MB) | 197 MB | 10,6 s, pico de 1,9 GB | Sin medir; por la pendiente, unos 2,8 GB |
-
-La memoria crece con el tamaño de las fotos porque el archivo entero existe varias veces a la vez: tablas, texto, suma y la relectura que lo comprueba. En un teléfono esto se queda sin memoria mucho antes que en un equipo de escritorio, y en Chromium un texto no puede pasar de 512 MB (unas 1 300 fotos). **Propuesta, sin hacer:** un respaldo que sea un ZIP sin comprimir, con `libro.json` (el formato actual sin la columna `bytes`) y cada foto en `fotos/<sha256>`. El nombre ya es su comprobación, y se escribe y se lee de una en una. Pide subir `formatVersion`, que `backup.inspect` y `restoreAll` reciban un archivo y no un texto, y cifrar por entradas. Hasta entonces, la pantalla de respaldo puede avisar con `attachments.usage()` a partir de unos 50 MB.
+**Respaldo con muchas fotos.** Desde el formato 2 las fotos pasan de una en una (3.7) y la memoria no crece con ellas. Con 500 fotos de 300 KB, exportar pide 310 MB de pico y restaurar 330 MB; antes, exportar pedía 1,9 GB. Las medidas están en [RENDIMIENTO.md](RENDIMIENTO.md).
 
 Donde no hay OPFS, la base entera se vuelca a IndexedDB tras cada cambio: con muchas fotos, anotar se hace lento.
 
@@ -2390,7 +2394,7 @@ Ningún servicio se da por terminado sin sus pruebas en verde. Todas usan `creat
 104. `misma semilla y misma fecha ancla → mismo plan (hash idéntico)`
 105. `colmado cubre 14 meses, tiene transferencias, lotes y anulados, y cumple I-1..I-9`
 
-Además (Oleada 2): las demás pruebas de `demo.test.ts` (cuentas negativa y archivada, campos fusionados/renombrados/desactivados, historial fechado, vistas y panel, despacho y personal con los cinco tipos de campo e importación), `core/services/structure-errors.test.ts` (códigos nuevos), `i18n/audit.test.ts` (textos del historial), `data/restoreCopies.test.ts` (copia previa a restaurar), `app/data/auth.test.ts` (auto-bloqueo) y la de `backup.test.ts` que comprueba que `auth.*` no sale en el respaldo. Conciliación (3.12): `core/statements/*.test.ts` (cada formato con su muestra, archivos hostiles, emparejado al azar) y `core/services/reconciliation.test.ts` (de abrir a terminar, lo que queda fijo y deshacer al azar).
+Además (Oleada 2): las demás pruebas de `demo.test.ts` (cuentas negativa y archivada, campos fusionados/renombrados/desactivados, historial fechado, vistas y panel, despacho y personal con los cinco tipos de campo e importación), `core/services/structure-errors.test.ts` (códigos nuevos), `i18n/audit.test.ts` (textos del historial), `data/copies.test.ts` (copias de este equipo), `app/data/auth.test.ts` (auto-bloqueo) y la de `backup.test.ts` que comprueba que `auth.*` no sale en el respaldo. Conciliación (3.12): `core/statements/*.test.ts` (cada formato con su muestra, archivos hostiles, emparejado al azar) y `core/services/reconciliation.test.ts` (de abrir a terminar, lo que queda fijo y deshacer al azar).
 
 **`src/test/architecture.test.ts`**
 106. `core no importa react, DOM, node:* ni otras capas`
@@ -2846,7 +2850,7 @@ src-tauri/
 ├── tauri.conf.json          # app.cuadra.desktop, versión leída de package.json, CSP en cabecera
 ├── tauri.android.conf.json  # app.cuadra.android, Android 8 (API 26) o posterior
 ├── build.rs                 # declara los comandos: cada uno necesita permiso
-├── capabilities/            # default (db_*, save_file), desktop (tema de la ventana), android (Atrás y salir)
+├── capabilities/            # default (db_*, save_*), desktop (tema de la ventana), android (Atrás y salir)
 ├── icons/android-src/       # capas del icono adaptable; `pnpm tauri icon` genera los mipmap
 ├── gen/android/             # proyecto de Gradle, versionado (manifest, MainActivity.kt, firma)
 └── src/
@@ -2867,7 +2871,9 @@ Comandos (reciben el MISMO SQL que el núcleo envía al worker):
 | `db_exec` | `(sql)` | migraciones, `BEGIN IMMEDIATE`, `COMMIT`, `ROLLBACK` |
 | `db_export` | `() -> bytes` | `VACUUM INTO` a un temporal y lectura (respuesta binaria cruda) |
 | `db_close` | `()` | checkpoint del WAL y cierre |
-| `save_file` | cuerpo: bytes; cabecera `x-name` → `destino \| null` | «Guardar como» nativo; null si se cancela |
+| `save_begin` | `(name) -> destino \| null` | «Guardar como» nativo; null si se cancela |
+| `save_chunk` | cuerpo: bytes | un trozo más, en orden |
+| `save_end` / `save_cancel` | `()` | deja el archivo en su sitio, o abandona el temporal |
 
 **La conexión.** WAL con `synchronous=FULL`, `foreign_keys=ON`, modo defensivo, `trusted_schema=OFF` y cero bases adjuntas: el SQL del webview no puede abrir ni escribir otros archivos (`db_export` abre ese límite solo mientras dura su `VACUUM INTO`). Un entero que JavaScript redondearía es un error, no una cifra cambiada. En Unix la carpeta es 0700 y el libro 0600. Al salir se pasa el WAL y queda un solo archivo; si el proceso muere antes, el WAL se aplica al reabrir.
 
@@ -2877,7 +2883,7 @@ Comandos (reciben el MISMO SQL que el núcleo envía al worker):
 
 Los errores de SQLite llegan con su código (`SqlError`) y los `RAISE` de los triggers con el código de dominio como mensaje (`DomainError`).
 
-**Lado TypeScript.** `src/data/tauri/tauriDriver.ts` exporta `openTauriDriver()` y `saveFileDialog()`. Usa `createSerialDriver`, el mismo mutex y las mismas transacciones explícitas que el worker. `openDatabase()` lo elige con `'__TAURI_INTERNALS__' in window`; con Tauri detectado nunca cae a WASM. Las descargas pasan todas por `app/data/download.ts`: en el navegador es un enlace `download`, y en Tauri el arranque registra `save_file` con `setNativeSaver`. `src/data/tauri/nativeShell.ts` cubre lo demás (Atrás, barras del sistema, texto compartido, impresión) y `src/app/native.ts` decide qué hacer con ello: Atrás cierra lo que esté encima, luego retrocede y al final sale; el texto compartido espera en `sessionStorage` y abre `#/compartir`, la misma entrada que el `share_target` de la web.
+**Lado TypeScript.** `src/data/tauri/tauriDriver.ts` exporta `openTauriDriver()` y `saveFileDialog()`. Usa `createSerialDriver`, el mismo mutex y las mismas transacciones explícitas que el worker. `openDatabase()` lo elige con `'__TAURI_INTERNALS__' in window`; con Tauri detectado nunca cae a WASM. Las descargas pasan todas por `app/data/download.ts`: en el navegador es un enlace `download`, y en Tauri el arranque registra con `setNativeSaver` el guardado por trozos (`save_*`), que nunca lleva el archivo entero en memoria. `src/data/tauri/nativeShell.ts` cubre lo demás (Atrás, barras del sistema, texto compartido, impresión) y `src/app/native.ts` decide qué hacer con ello: Atrás cierra lo que esté encima, luego retrocede y al final sale; el texto compartido espera en `sessionStorage` y abre `#/compartir`, la misma entrada que el `share_target` de la web.
 
 **Compilar.** Siempre con `pnpm tauri build` o `pnpm tauri android build`. Un `cargo build --release` a secas no lleva la función `custom-protocol` y carga `devUrl` en lugar de la app incrustada.
 
@@ -2929,15 +2935,15 @@ Los errores de SQLite llegan con su código (`SqlError`) y los `RAISE` de los tr
 **Por qué.** Siete agentes en paralelo sin tocar un archivo común; añadir o quitar un módulo es crear o borrar una carpeta. Los módulos por espacio (`flag`) se apoyan en lo mismo.
 **Consecuencias.** Lo compartido sube a `ui/domain` o `app/data`; la prueba de arquitectura lo vigila.
 
-### ADR-8 · Respaldo como JSON versionado de tablas
+### ADR-8 · Respaldo como tablas en JSON versionado, dentro de un ZIP
 
-**Decisión.** El respaldo es un JSON (`format`, `formatVersion`, `schemaVersion`, `checksum`, tablas como columnas + filas), no el archivo `.sqlite`.
+**Decisión.** El respaldo es un ZIP con las fotos aparte y un JSON (`format`, `formatVersion`, `schemaVersion`, `checksum`, tablas como columnas + filas), no el archivo `.sqlite`.
 **Por qué.** Es el mismo en web, escritorio y Android; se puede inspeccionar antes de restaurar (P-14 muestra qué contiene); permite importar un solo espacio con ids nuevos; se verifica al crearlo (F-84). El `.sqlite` crudo depende del adaptador (OPFS no expone un archivo descargable sin exportar).
-**Consecuencias.** Las migraciones que cambien la forma de una tabla deben traer su *upgrader* de respaldo. `exportBytes()` se reserva para copias automáticas internas antes de migrar o restaurar.
+**Consecuencias.** Las migraciones que cambien la forma de una tabla deben traer su *upgrader* de respaldo. `exportBytes()` se reserva para la copia de antes de migrar.
 
 ### ADR-9 · OPFS sahpool en worker con candado entre pestañas; nunca un segundo libro
 
-**Decisión.** `opfs-sahpool` funciona sin COOP/COEP (GitHub Pages) pero admite una sola conexión. `navigator.locks.request('cuadra-db')` protege la apertura; la pestaña sin candado muestra "Cuadra está abierta en otra pestaña · Usar aquí" (BroadcastChannel → la otra pestaña hace `pauseVfs()` y suelta el candado). Sin OPFS: `:memory:` hidratado desde IndexedDB y volcado con espera de 500 ms tras cada transacción y en `visibilitychange`. Nunca `kvvfs`. Si el libro ya se guardó en OPFS (marca `cuadra.opfs` en localStorage) y no se deja abrir, se reintenta con un worker nuevo y, si sigue sin abrir, sale la pantalla de error: nunca un libro vacío. Si OPFS está vacío y hay un libro en IndexedDB, se copia a OPFS y el de IndexedDB queda como copia automática.
+**Decisión.** `opfs-sahpool` funciona sin COOP/COEP (GitHub Pages) pero admite una sola conexión. `navigator.locks.request('cuadra-db')` protege la apertura; la pestaña sin candado muestra "Cuadra está abierta en otra pestaña · Usar aquí" (BroadcastChannel → la otra pestaña hace `pauseVfs()` y suelta el candado). Sin OPFS: `:memory:` hidratado desde IndexedDB y volcado con espera de 500 ms tras cada transacción y en `visibilitychange`. Nunca `kvvfs`. Si el libro ya se guardó en OPFS (marca `cuadra.opfs` en localStorage) y no se deja abrir, se reintenta con un worker nuevo y, si sigue sin abrir, sale la pantalla de error: nunca un libro vacío. Si OPFS está vacío y hay un libro en IndexedDB, se copia a OPFS y el de IndexedDB queda como copia. Si hay libro en los dos y no son el mismo, se abre el que contiene al otro; si ninguno lo contiene, el de más historial. El otro queda entre las copias como «otro libro» y la app lo dice. Si no cabe la copia, no se toca ninguno. Una pestaña con cambios que no pudo guardar no cede el candado. `localStorage` recuerda que hubo un libro: si al volver no está, se avisa en vez de enseñar una libreta nueva como si nada.
 **Por qué.** Probado en la verificación técnica: una segunda pestaña rompe el access handle y caer a otro almacenamiento crea datos divergentes.
 **Consecuencias.** `navigator.storage.persist()` al arrancar y estado visible en Ajustes.
 

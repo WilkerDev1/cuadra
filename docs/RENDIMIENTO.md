@@ -120,6 +120,20 @@ Una corrida de cada versión, seguidas. La segunda es anterior al último cambio
 
 La bajada de descarga y peticiones es firme; **la mejora en segundos no está demostrada**. Con la máquina menos cargada, la versión anterior dio 6,6 s en frío y 2,0 s en caliente. Estas corridas usan un libro de 5000 movimientos y son anteriores a que el saldo dejara de esperar a la lista de espacios. El service worker guarda lo mismo que antes (3 MB).
 
+## Respaldo con fotos
+
+En Node, con fotos de 300 KB que no se pueden comprimir. Los tiempos de después se tomaron con la máquina muy cargada; la memoria no depende de eso.
+
+| 500 fotos (146 MB) | Antes | Después |
+| --- | ---: | ---: |
+| Exportar | 10,6 s · 1,9 GB | 5,4 s · 310 MB |
+| Restaurar | sin medir | 34,6 s · 330 MB |
+| Exportar cifrado | sin medir | 17,9 s · 318 MB |
+| Restaurar cifrado | sin medir | 64,0 s · 356 MB |
+| Archivo | 197 MB | 148 MB |
+
+Con 250 fotos, restaurar pedía antes 1,7 GB. Falta medirlo en un navegador y en un teléfono.
+
 ## Qué se cambió
 
 - **Índices (`003_perf_indexes.sql`).** Saldos, totales y saldo corrido salen del índice sin abrir cada fila, y el listado por fecha sale ya ordenado. Se quitó `tx_ws_desc`, que nadie usaba.
