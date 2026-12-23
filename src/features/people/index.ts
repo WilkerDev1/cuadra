@@ -1,6 +1,7 @@
 // Feature `people`: Personas, Deudas y Facturas. Lo que te deben, lo que debes y el papel que se entrega.
 import { FileText, HandCoins, Handshake, UsersRound, Wallet } from 'lucide-react';
 import type { FeatureModule } from '../../app/registry/types';
+import { useDocumentsValue } from './settings';
 
 const sheet = { scope: 'workspace', presentation: 'sheet' } as const;
 const task = { scope: 'workspace', presentation: 'task' } as const;
@@ -36,5 +37,5 @@ export const feature: FeatureModule = {
     { id: 'invoice', labelKey: 'invoices.new', icon: FileText, to: 'facturas/nueva', order: 8, tone: 'neutral', flag: 'invoices' },
   ],
   homeCards: [{ id: 'people', titleKey: 'contacts.title', order: 45, size: 'half', defaultVisible: true, lazy: () => import('./components/HomeCard') }],
-  settingsSections: [{ id: 'documents', scope: 'workspace', labelKey: 'invoices.settings.title', wordsKey: 'invoices.settings.words', icon: FileText, to: 'ajustes/documentos', order: 80, flag: 'invoices' }],
+  settingsSections: [{ id: 'documents', scope: 'workspace', labelKey: 'invoices.settings.title', wordsKey: 'invoices.settings.words', icon: FileText, to: 'ajustes/documentos', order: 80, flag: 'invoices', useValue: useDocumentsValue }],
 };
