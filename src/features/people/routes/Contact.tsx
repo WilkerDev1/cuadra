@@ -62,7 +62,7 @@ function Person({ c }: { c: ContactDetail }) {
     ...(c.debts.length > 0 ? [{ id: 'share', label: t('contacts.share'), icon: Share2, onSelect: () => go(`personas/${c.id}/estado`) }] : []),
     ...(invoicing && position !== null ? [bill] : []),
     ...(both ? [{ id: 'pay', label: t('contacts.payWhatIOwe'), icon: Wallet, onSelect: () => go(`personas/cobrar?persona=${c.id}&lado=owe`) }] : []),
-    ...(openDebts.length === 1 && position !== null ? [{ id: 'plan', label: t('debts.plan'), icon: CalendarClock, onSelect: () => go(`deudas/${openDebts[0]!.id}/plazos`) }] : []),
+    ...(openDebts.length === 1 && position !== null && openDebts[0]!.scheduleIds.length === 0 ? [{ id: 'plan', label: t('debts.plan'), icon: CalendarClock, onSelect: () => go(`deudas/${openDebts[0]!.id}/plazos`) }] : []),
     { id: 'owe', label: t('contacts.owe.do.long'), icon: ShoppingBasket, onSelect: () => go(`personas/fiar?persona=${c.id}&lado=owe`) },
     { id: 'retire', label: t(c.active ? 'contacts.retire' : 'contacts.bring'), icon: c.active ? EyeOff : Eye, onSelect: () => void retire(c) },
   ];

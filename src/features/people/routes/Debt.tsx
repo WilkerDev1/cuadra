@@ -71,7 +71,8 @@ function Card({ d }: { d: DebtDetail }) {
     left === 0
       ? []
       : [
-          { id: 'plan', label: t('debts.plan'), icon: CalendarClock, onSelect: () => go(`deudas/${d.id}/plazos`) },
+          // Con plazos puestos, se cambian donde están: en su fijo, que sale abajo.
+          ...(d.scheduleIds.length > 0 ? [] : [{ id: 'plan', label: t('debts.plan'), icon: CalendarClock, onSelect: () => go(`deudas/${d.id}/plazos`) }]),
           { id: 'forgive', label: t(d.side === 'owed' ? 'debts.forgive' : 'debts.forgiven'), icon: HeartHandshake, onSelect: () => forgive.mutate(undefined) },
         ];
   const meta = closed ? t(`debts.closedOn.${d.settledAs ?? 'paid'}`, { date: formatDate(d.settledAt!.slice(0, 10)) }) : left === 0 ? t('debts.zero') : dueText(d.dueDate, today, t);
