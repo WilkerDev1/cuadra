@@ -32,8 +32,10 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
+      - run: pnpm --filter cuadra-site lint
       - run: pnpm test
-      - run: pnpm build
+      # App y sitio como se publican, con la revisión de enlaces, metadatos y CSP.
+      - run: pnpm build:pages
 
   e2e:
     name: E2E ${{ matrix.shard }}/4

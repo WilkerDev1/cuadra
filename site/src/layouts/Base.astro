@@ -1,0 +1,106 @@
+---
+import '../styles/site.css';
+import { HANDOFF_HASH, HANDOFF_SCRIPT } from '../lib/handoff';
+import { absolute, APP, NAME, path, REPO } from '../lib/site';
+
+interface Props {
+  title: string;
+  description: string;
+  /** Ruta de la página dentro del sitio, sin barra inicial: `docs/instalar/`. */
+  at: string;
+  /** Solo la portada: manda a la app los enlaces viejos y las instalaciones antiguas. */
+  handoff?: boolean;
+  index?: boolean;
+  type?: 'website' | 'article';
+}
+
+const { title, description, at, handoff = false, index = true, type = 'website' } = Astro.props;
+const fullTitle = title === NAME ? `${NAME}: tu libro de caja` : `${title} · ${NAME}`;
+const url = absolute(at);
+
+// Todo sale de este sitio y no hay más script que el de la portada. `frame-ancestors` no vale en <meta>.
+const csp = [
+  "default-src 'none'",
+  `script-src ${handoff ? `'${HANDOFF_HASH}'` : "'none'"}`,
+  "style-src 'self'",
+  "img-src 'self'",
+  "font-src 'self'",
+  "base-uri 'none'",
+  "form-action 'none'",
+].join('; ');
+
+const nav = [
+  { to: 'docs/', label: 'Guía' },
+  { to: 'descargar/', label: 'Instalar' },
+  { to: 'novedades/', label: 'Novedades' },
+];
+const legal = [
+  { to: 'privacidad/', label: 'Privacidad' },
+  { to: 'terminos/', label: 'Términos' },
+  { to: 'licencias/', label: 'Licencias' },
+];
+const current = (to: string) => (at === to ? 'page' : at.startsWith(to) ? 'true' : undefined);
+---
+
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content={csp} />
+    {handoff && <script is:inline set:html={HANDOFF_SCRIPT} />}
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="referrer" content="strict-origin-when-cross-origin" />
+    <title>{fullTitle}</title>
+    <meta name="description" content={description} />
+    {index ? <link rel="canonical" href={url} /> : <meta name="robots" content="noindex" />}
+    <meta property="og:type" content={type} />
+    <meta property="og:site_name" content={NAME} />
+    <meta property="og:locale" content="es_DO" />
+    <meta property="og:title" content={fullTitle} />
+    <meta property="og:description" content={description} />
+    {index && <meta property="og:url" content={url} />}
+    <meta property="og:image" content={absolute('og.png')} />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Cuadra. Tu libro de caja, al día y sin enredos." />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f4f7ef" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0f1d15" />
+    <link rel="icon" href={path('favicon.ico')} sizes="48x48" />
+    <link rel="icon" href={path('favicon.svg')} sizes="any" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href={path('apple-touch-icon-180x180.png')} />
+  </head>
+  <body>
+    <a class="skip" href="#contenido">Saltar al contenido</a>
+    <header class="site-header">
+      <a class="brand" href={path()} aria-current={at === '' ? 'page' : undefined}>
+        <img src={path('favicon.svg')} alt="" width="32" height="32" />
+        {NAME}
+      </a>
+      <nav aria-label="Principal">
+        <ul>
+          {nav.map(({ to, label }) => (
+            <li><a href={path(to)} aria-current={current(to)}>{label}</a></li>
+          ))}
+          <li><a href={REPO}>GitHub</a></li>
+        </ul>
+      </nav>
+      <a class="button" href={APP}>Abrir Cuadra</a>
+    </header>
+    <main id="contenido" tabindex="-1">
+      <slot />
+    </main>
+    <footer class="site-footer">
+      <nav aria-label="Legal">
+        <ul>
+          {legal.map(({ to, label }) => (
+            <li><a href={path(to)} aria-current={current(to)}>{label}</a></li>
+          ))}
+        </ul>
+      </nav>
+      <p>Software libre con licencia MIT.</p>
+    </footer>
+  </body>
+</html>

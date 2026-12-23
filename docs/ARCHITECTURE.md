@@ -54,10 +54,12 @@ cuadra/
 ├── tsconfig.node.json           # vite/vitest config, src/data/node/**, **/*.test.ts, src/test/**; @types/node
 ├── playwright.config.ts         # e2e en Ola 4
 ├── public/                      # iconos PWA generados (192, 512, maskable-512), favicon.svg
-├── docs/                        # PLAN, ARCHITECTURE, DESIGN, RESEARCH, LICENSES
+├── docs/                        # PLAN, ARCHITECTURE, DESIGN, RESEARCH, LICENSES; guia/ (guía de uso, la publica el sitio)
+├── site/                        # sitio público (Astro): portada, guía, legales, novedades. ADR-10
 ├── e2e/                         # pruebas Playwright (Ola 4)
 ├── scripts/
-│   └── gen-icons.ts             # @vite-pwa/assets-generator
+│   ├── gen-icons.ts             # @vite-pwa/assets-generator
+│   └── pages/                   # arma y revisa dist-pages/ (sitio + app/ + service worker de relevo)
 ├── src-tauri/                   # cáscara Rust (sección 7.3)
 │   ├── Cargo.toml
 │   ├── tauri.conf.json
@@ -2267,3 +2269,17 @@ Los errores de SQLite llegan con su código (`SqlError`) y los `RAISE` de los tr
 **Decisión.** `opfs-sahpool` funciona sin COOP/COEP (GitHub Pages) pero admite una sola conexión. `navigator.locks.request('cuadra-db')` protege la apertura; la pestaña sin candado muestra "Cuadra está abierta en otra pestaña · Usar aquí" (BroadcastChannel → la otra pestaña hace `pauseVfs()` y suelta el candado). Sin OPFS: `:memory:` hidratado desde IndexedDB y volcado con espera de 500 ms tras cada transacción y en `visibilitychange`. Nunca `kvvfs`. Si el libro ya se guardó en OPFS (marca `cuadra.opfs` en localStorage) y no se deja abrir, se reintenta con un worker nuevo y, si sigue sin abrir, sale la pantalla de error: nunca un libro vacío. Si OPFS está vacío y hay un libro en IndexedDB, se copia a OPFS y el de IndexedDB queda como copia automática.
 **Por qué.** Probado en la verificación técnica: una segunda pestaña rompe el access handle y caer a otro almacenamiento crea datos divergentes.
 **Consecuencias.** `navigator.storage.persist()` al arrancar y estado visible en Ajustes.
+
+### ADR-10 · El sitio en la raíz, la app en `/app/`, y un service worker de relevo
+
+**Contexto.** Hasta la 0.1 la app se publicaba en la raíz de Pages, con un service worker que atendía toda la raíz. Había enlaces `…/cuadra/#/…` repartidos, instalaciones y libros guardados.
+**Decisión.** `pnpm build:pages` pone el sitio (`site/`, Astro) en la raíz de `dist-pages/` y la app en `app/`. El origen no cambia, así que OPFS, IndexedDB y `localStorage` son los mismos: no se copia ni se convierte ningún dato. `pnpm build`, `pnpm dev` y Tauri siguen igual, con `base: './'`.
+
+| Quién llega | Qué pasa |
+|---|---|
+| Enlace viejo `#/…` a la raíz | El único script de la portada (`site/src/lib/handoff.ts`) lo manda a `/app/#/…` |
+| Instalación que abre la raíz | El mismo script, por `display-mode`. El `id` del manifest no cambia, así que el navegador puede actualizar `start_url` y `scope` |
+| Navegador con el service worker viejo | Recibe en su misma dirección `sw.js` el de relevo (`scripts/pages/root-sw.js`) |
+
+El relevo guarda la app nueva entera **antes** de activarse. Si la app vieja está abierta espera a que se pulse «Actualizar» o se cierre, para no cortar una anotación. Si solo hay abiertas otras páginas (`docs/`, `app/`), que el viejo contesta mal, se activa enseguida y las reabre. Cuando la app nueva tiene su propio service worker lo avisa (`src/app/pwa.ts`) y el relevo suelta su copia.
+**Consecuencias.** El relevo se queda instalado, casi vacío, en quien venía de la 0.1: sin él, una instalación que aún apunte a la raíz no abriría sin conexión. No se puede borrar `sw.js` de la raíz ni cambiar el `id` del manifest. Con la app vieja abierta en una pestaña, otra pestaña en `/app/` sale en blanco hasta que la primera se actualice o se cierre. `e2e/mudanza.spec.ts` compila la última versión de la raíz y comprueba todo el recorrido.

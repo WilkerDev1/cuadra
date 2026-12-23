@@ -1,0 +1,16 @@
+---
+import Base from '../layouts/Base.astro';
+import { APP, path } from '../lib/site';
+---
+
+<Base title="Página no encontrada" description="Esta dirección no existe en el sitio de Cuadra." at="404.html" index={false}>
+  <article class="text">
+    <h1>Esta página no existe</h1>
+    <p>Lo que hayas anotado sigue en tu dispositivo.</p>
+    <ul>
+      <li><a href={APP}>Abrir Cuadra</a></li>
+      <li><a href={path('docs/')}>Ver la guía</a></li>
+      <li><a href={path()}>Ir a la portada</a></li>
+    </ul>
+  </article>
+</Base>

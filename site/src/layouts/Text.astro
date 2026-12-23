@@ -1,0 +1,21 @@
+---
+// Página de texto: un título y su contenido, a ancho de lectura.
+import Base from './Base.astro';
+import { formatDate, isoDate } from '../lib/site';
+
+interface Props {
+  title: string;
+  description: string;
+  at: string;
+  updated?: Date;
+}
+const { title, description, at, updated } = Astro.props;
+---
+
+<Base {title} {description} {at}>
+  <article class="text">
+    <h1>{title}</h1>
+    {updated && <p class="meta">Actualizado el <time datetime={isoDate(updated)}>{formatDate(updated)}</time></p>}
+    <slot />
+  </article>
+</Base>

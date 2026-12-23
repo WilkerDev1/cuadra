@@ -43,6 +43,18 @@ Solo se usan para compilar, probar y generar iconos; no se distribuyen en la apl
 | vite-plugin-pwa | 2.0.0 | MIT | https://github.com/vite-pwa/vite-plugin-pwa |
 | vitest | 5.1.2 | MIT | https://vitest.dev |
 
+### Sitio público (`site/package.json`)
+
+Solo compilan el sitio. Lo que se publica es HTML, CSS, imágenes y la fuente Archivo; ninguno de estos paquetes viaja en él.
+
+| Paquete | Versión | Licencia (SPDX) | Proyecto |
+|---|---|---|---|
+| astro | 7.5.2 | MIT | https://astro.build |
+| fontkit | 3.1.1 | MIT | https://github.com/foliojs/fontkit |
+| sharp | 0.35.6 | Apache-2.0 | https://sharp.pixelplumbing.com |
+
+`sharp` usa libvips (LGPL-3.0-or-later) como biblioteca aparte, en binarios `@img/sharp-libvips-*` que se descargan al instalar. Cuadra no la modifica ni la distribuye.
+
 ## Crates de Rust (`src-tauri/Cargo.toml`)
 
 | Crate | Versión (Cargo.lock) | Licencia (SPDX) | Proyecto |
@@ -91,6 +103,7 @@ Las pone la plantilla de Tauri: `androidx.webkit` 1.14.0, `androidx.appcompat` 1
 
 ## Copyleft
 
+- Al compilar el sitio, `sharp` trae libvips (LGPL) como dependencia transitiva; ver arriba.
 - No hay ninguna dependencia directa con licencia GPL, AGPL, LGPL ni MPL. Todas las directas son MIT, ISC, Apache-2.0, OFL-1.1 o dobles de MIT/Apache-2.0. SQLite, de dominio público, va incluido dentro de `@sqlite.org/sqlite-wasm` y de `rusqlite`.
 - Dependencias transitivas con MPL-2.0 (copyleft débil, a nivel de archivo) en `src-tauri/Cargo.lock`, con la licencia leída en el registro local de Cargo: `option-ext` 0.2.0, `cssparser` 0.37.0, `cssparser-macros` 0.7.1, `dtoa-short` 0.3.5 y `selectors` 0.38.0. El lockfile también fija `cssparser` 0.38.0 y `selectors` 0.41.0, que no están descargados; su licencia no se pudo leer, aunque es de esperar que sea la misma. `option-ext` llega por `dirs-sys` y `dirs` (que usan `tauri`, `tauri-build`, `tray-icon` y `wry`); `cssparser` y `selectors` llegan por `dom_query`, que usan `tauri-utils` y `wry`. MPL-2.0 exige publicar las modificaciones a esos archivos si se modifican; usarlas sin modificar como dependencia no impone obligaciones sobre el código propio. Cuadra no las modifica.
 - No se auditó el árbol transitivo completo, ni el de npm ni el de Cargo. Antes de una distribución pública conviene generarlo con una herramienta como `cargo license` o `cargo deny` para Rust y `pnpm licenses list` para npm.
