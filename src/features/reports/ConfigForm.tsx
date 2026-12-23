@@ -2,7 +2,7 @@
 import type { ReactNode } from 'react';
 import { Save } from 'lucide-react';
 import type { Account, Field } from '../../core';
-import { systemClock } from '../../core';
+import { useToday } from '../../app/state/day';
 import { useT } from '../../i18n';
 import { Button, Chip, InfoTip, PeriodPicker, Segmented, Switch } from '../../ui';
 import { MAX_GROUPS, REPORT_PERIODS, groupableFields, toggleLimited, type ReportConfig, type ReportForm } from './model';
@@ -33,6 +33,7 @@ function Group({ legend, aside, children }: { legend: string; aside?: ReactNode;
 
 export function ConfigForm({ config, onChange, accounts, fields, onSaveAs, onUpdate, updating }: ConfigFormProps) {
   const t = useT('reports');
+  const today = useToday();
   const dims = groupableFields(fields);
   const set = (patch: Partial<ReportConfig>) => onChange({ ...config, ...patch });
   const full = config.groupByFieldIds.length >= MAX_GROUPS;
@@ -51,7 +52,7 @@ export function ConfigForm({ config, onChange, accounts, fields, onSaveAs, onUpd
       />
 
       <Group legend={t('cfg.period')}>
-        <PeriodPicker value={config.period} onChange={(period) => set({ period })} today={systemClock.today()} presets={REPORT_PERIODS} />
+        <PeriodPicker value={config.period} onChange={(period) => set({ period })} today={today} presets={REPORT_PERIODS} />
       </Group>
 
       <Group legend={t('cfg.accounts')} aside={<InfoTip>{t('cfg.accounts.hint')}</InfoTip>}>
