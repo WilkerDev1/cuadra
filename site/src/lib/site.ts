@@ -15,7 +15,8 @@ export function absolute(to = ''): string {
   return new URL(path(to), import.meta.env.SITE).href;
 }
 
-export const APP = path('app/');
+/** `null` si el sitio se publica sin la app al lado (`CUADRA_APP=off`): entonces nada enlaza a ella ni se indexa. */
+export const APP = process.env['CUADRA_APP'] === 'off' ? null : path('app/');
 
 const longDate = new Intl.DateTimeFormat('es-DO', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
 export const formatDate = (date: Date): string => longDate.format(date);

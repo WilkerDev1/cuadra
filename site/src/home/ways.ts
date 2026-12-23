@@ -1,6 +1,6 @@
-import { absolute } from '../lib/site';
+import { absolute, APP } from '../lib/site';
 
-const address = new URL(absolute('app/'));
+const address = new URL(absolute(APP === null ? '' : 'app/'));
 export const appAddress = (address.host + address.pathname).replace(/\/$/, '');
 
 /** Instalar en cada aparato: qué se toca en el navegador, qué se abre y cómo se dice. */

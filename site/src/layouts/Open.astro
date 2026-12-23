@@ -1,0 +1,6 @@
+---
+// El botón que abre la app o, si todavía no se ha publicado con el sitio, que viene pronto.
+import { APP } from '../lib/site';
+---
+
+{APP === null ? <span class="button button--soon">Muy pronto</span> : <a class="button" itemprop={Astro.props.itemprop} href={APP}>Abrir Cuadra</a>}
