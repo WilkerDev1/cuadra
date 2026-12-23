@@ -87,13 +87,15 @@ function tableOf(ctx: ReadContext, raw: RawTable, over: TableOver): ReadResult {
   return { ok: true, source: { kind: 'table', name: over.name, raw, sheets: over.sheets ?? [], sheet: over.sheet ?? null, file: over.file, statement, suggested, leftOut, unlisted: over.unlisted ?? 0, reconciled: over.reconciled ?? null } };
 }
 
-/** La hoja pedida o la primera que se entiende: un libro suele empezar por una portada o un resumen. */
+/** La hoja pedida, la de «Movimientos» o la primera que se entiende: un libro suele empezar por una portada o un resumen. */
 export function pickSheet(ctx: ReadContext, sheets: readonly WorkbookSheet[], file: File | null, name: string, wanted?: string): ReadResult {
   const { importCsv } = ctx.cuadra;
   if (sheets.some((s) => s.data.length > MAX_IMPORT_ROWS + PREAMBLE)) return { ok: false, reason: 'tooMany' };
   // Una hoja sin filas bajo su cabecera (una portada, un resumen de un título) ni se elige ni se ofrece.
   const tables = sheets.map((s) => ({ s, raw: importCsv.fromRows(s.data as never) })).filter((x) => x.raw.rows.length > 0);
-  const chosen = tables.find((x) => x.s.sheet === wanted) ?? tables.find((x) => isComplete(importCsv.suggestMapping(x.raw, [...ctx.fields]))) ?? tables[0];
+  const readable = tables.filter((x) => isComplete(importCsv.suggestMapping(x.raw, [...ctx.fields])));
+  // En un informe de Cuadra, las transferencias también se leen: lo que entró y salió está en «Movimientos».
+  const chosen = tables.find((x) => x.s.sheet === wanted) ?? readable.find((x) => normalizeSearch(x.s.sheet) === 'movimientos') ?? readable[0] ?? tables[0];
   return chosen === undefined ? { ok: false, reason: 'empty' } : tableOf(ctx, chosen.raw, { name, file, sheets: tables.map((x) => x.s), sheet: chosen.s.sheet });
 }
 

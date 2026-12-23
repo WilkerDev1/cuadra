@@ -180,6 +180,17 @@ describe('reconocer lo que llega', () => {
     expect(await readFile(ctx, file('libro.xml', '<?xml version="1.0"?>\n<Workbook/>'))).toEqual({ ok: false, reason: 'unsupported' });
   });
 
+  it('del informe detallado exportado se lee la hoja de movimientos, no la de transferencias', async () => {
+    const ws = await workspaceId();
+    const [from, to] = accounts.map((a) => a.id);
+    await ctx.cuadra.transactions.createTransfer({ fromAccountId: from!, toAccountId: to!, amountMinor: 5_000, date: '2026-06-03', description: 'A caja' });
+    const doc = await ctx.cuadra.reports.build(ws, ctx.cuadra.reports.preset('detailed', { preset: 'all' }));
+    const writer = ((data: never, options: never) => ({ toBlob: async () => new Blob([Uint8Array.from(await (await writeXlsx(data, options)).toBuffer())]) })) as never;
+    const blob = await sheetsToXlsxBlob(reportToSheets(doc), writer);
+    const result = await readFile(ctx, new File([blob], 'informe.xlsx'));
+    expect(result).toMatchObject({ ok: true, source: { sheet: 'Movimientos' } });
+  });
+
   /** Lo que se vería al abrirlo en esa cuenta: fila, motivo y si entra. */
   const open = async (content: string, accountId = ctx.accountId) => {
     const result = await readFile({ ...ctx, accountId }, file('banco.ofx', content));
