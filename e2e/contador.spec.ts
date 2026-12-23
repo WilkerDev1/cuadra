@@ -103,6 +103,8 @@ test('el libro va al contador, vuelve con cambios y una pregunta, y el cliente l
     await desk.keyboard.press('c');
     await choose(desk, /Pasar a/, 'Transporte y combustible');
     await desk.keyboard.press('Control+Enter');
+    // «Hay cambios sin devolver» ya lo decía la pregunta: el que avisa de que el cambio entró es este.
+    await expect(desk.getByText('1 movimiento cambiado a Transporte y combustible')).toBeVisible();
     await expect(desk.getByText('Hay cambios sin devolver')).toBeVisible();
 
     await go(desk, `/e/${colmado}/devolver`);
