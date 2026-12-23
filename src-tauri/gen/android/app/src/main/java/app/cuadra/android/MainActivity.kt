@@ -26,6 +26,8 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import java.io.File
 import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
 import java.io.RandomAccessFile
 import org.json.JSONObject
 
@@ -77,12 +79,26 @@ class MainActivity : TauriActivity() {
       return true
     }
     if (intent.type != "text/plain") return false
-    val text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()?.take(MAX_SHARED) ?: return false
+    // Uno de más: así la web sabe que no cabía entero y lo dice, en vez de recibirlo cortado.
+    val text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()?.take(MAX_SHARED + 1) ?: return false
     synchronized(this) { sharedText = text }
     return true
   }
 
   private val sharedCopy by lazy { File(cacheDir, "compartido") }
+
+  /** Copia contando: el tamaño que declara la otra app puede faltar o mentir. */
+  private fun copyShared(input: InputStream, out: OutputStream): Long {
+    val chunk = ByteArray(CHUNK)
+    var total = 0L
+    while (true) {
+      val read = input.read(chunk)
+      if (read < 0) return total
+      total += read
+      if (total > MAX_SHARED_FILE) return TOO_BIG
+      out.write(chunk, 0, read)
+    }
+  }
 
   /** Puente con `src/data/tauri/nativeShell.ts`. El webview llama desde otro hilo. */
   private inner class Bridge {
@@ -109,8 +125,9 @@ class MainActivity : TauriActivity() {
         contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
       } catch (_: RuntimeException) { null }
       val size = try {
-        contentResolver.openInputStream(uri)?.use { input -> sharedCopy.outputStream().use { input.copyTo(it) } } ?: -1L
+        contentResolver.openInputStream(uri)?.use { input -> sharedCopy.outputStream().use { copyShared(input, it) } } ?: -1L
       } catch (_: IOException) { -1L } catch (_: RuntimeException) { -1L }
+      if (size < 0) sharedCopy.delete()
       return JSONObject().put("name", name ?: "").put("type", contentResolver.getType(uri) ?: "").put("size", size).toString()
     }
 
@@ -176,5 +193,8 @@ class MainActivity : TauriActivity() {
   private companion object {
     const val MAX_SHARED = 500_000
     const val CHUNK = 512 * 1024
+    /** El mismo tope que `compartir-sw.js`. */
+    const val MAX_SHARED_FILE = 200L * 1024 * 1024
+    const val TOO_BIG = -2L
   }
 }

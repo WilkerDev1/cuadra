@@ -65,6 +65,6 @@ export async function startNative(): Promise<void> {
   setHapticEngine(shell.haptic);
   // La misma entrada que el share_target de la web.
   shell.onSharedText((text) => deliverSharedText(text));
-  shell.onSharedFile((file) => deliverSharedFile(file === null ? null : { file, more: 0 }));
+  shell.onSharedFile((file) => deliverSharedFile(file instanceof File ? { file, more: 0 } : file));
   await shell.onBack((canGoBack) => goBack(shell, canGoBack));
 }
