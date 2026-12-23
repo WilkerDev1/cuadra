@@ -79,14 +79,16 @@
 .ppl-lineform__sum { align-self: center; min-block-size: 1lh; }
 .ppl-lineform__drop { justify-self: end; }
 .ppl-lineform:not(:has(.ppl-lineform__sum > .ui-amount)) .ppl-lineform__sum { visibility: hidden; }
-/* Con una sola línea su importe es el total, que va justo debajo. */
-@container ppllines (width < 34rem) {
+/* La tabla pide sitio: el precio lleva su moneda y sus miles y no puede cortarse. Sin sitio, cada línea es su bloque,
+   y con una sola su importe es el total, que va justo debajo. */
+@container ppllines (width < 40rem) {
   .ppl-lineform:only-child > .ppl-lineform__sum { display: none; }
 }
-@container ppllines (width >= 34rem) {
-  .ppl-lineform { --cols: minmax(0, 1fr) 4.5rem 7.5rem; grid-template-columns: var(--cols) minmax(5.5rem, max-content) var(--touch); gap: var(--s-2); }
-  .ppl-lines[data-discounts] .ppl-lineform { --cols: minmax(0, 1fr) 4.5rem 7rem 5.5rem; }
-  .ppl-lines[data-taxes] .ppl-lineform { --cols: minmax(0, 1fr) 4.5rem 7rem 9.75rem; }
+@container ppllines (width >= 40rem) {
+  .ppl-lineform { --price: 10rem; --cols: minmax(0, 1fr) 4.5rem var(--price); grid-template-columns: var(--cols) minmax(5.5rem, max-content) var(--touch); gap: var(--s-2); }
+  .ppl-lines[data-discounts] .ppl-lineform { --cols: minmax(0, 1fr) 4.5rem var(--price) 5.5rem; }
+  .ppl-lines[data-taxes] .ppl-lineform { --cols: minmax(0, 1fr) 4.5rem var(--price) 9.75rem; }
+  .ppl-lines[data-taxes][data-discounts] .ppl-lineform { --cols: minmax(0, 1fr) 4.5rem var(--price) 5.5rem 9.75rem; }
   .ppl-lineform__what { grid-column: auto; }
   .ppl-lineform.is-next { margin-block-start: var(--s-2); padding-block-start: 0; border: 0; }
   /* Los rótulos, una vez arriba, como en una tabla; en las demás filas los sigue leyendo el lector. */
@@ -96,14 +98,13 @@
   .ppl-lineform__drop { align-self: start; margin-block-start: calc((var(--ctl-h) - var(--touch)) / 2); }
   .ppl-lineform:not(.is-next) > .ppl-lineform__drop { margin-block-start: calc(var(--head) + (var(--ctl-h) - var(--touch)) / 2); }
 }
-/* Con descuento e impuesto a la vez, el concepto necesita su renglón hasta que hay sitio de verdad. */
-@container ppllines (34rem <= width < 50rem) {
-  .ppl-lines[data-taxes][data-discounts] .ppl-lineform { --cols: 5rem minmax(0, 1fr) 6rem 9.75rem; }
-  .ppl-lines[data-taxes][data-discounts] .ppl-lineform__what { grid-column: 1 / -1; }
-  .ppl-lines[data-taxes][data-discounts] .ppl-lineform.is-next { margin-block-start: var(--s-4); }
-}
-@container ppllines (width >= 50rem) {
-  .ppl-lines[data-taxes][data-discounts] .ppl-lineform { --cols: minmax(0, 1fr) 4.5rem 7rem 6rem 9.75rem; }
+/* Con descuento o impuesto, el concepto necesita su renglón hasta que hay sitio de verdad. */
+@container ppllines (40rem <= width < 50rem) {
+  .ppl-lines[data-discounts] .ppl-lineform { --cols: 4.5rem minmax(0, 1fr) 5.5rem; }
+  .ppl-lines[data-taxes] .ppl-lineform { --cols: 4.5rem minmax(0, 1fr) 9.75rem; }
+  .ppl-lines[data-taxes][data-discounts] .ppl-lineform { --cols: 4.5rem minmax(0, 1fr) 5.5rem 9.75rem; }
+  .ppl-lines:is([data-taxes], [data-discounts]) .ppl-lineform__what { grid-column: 1 / -1; }
+  .ppl-lines:is([data-taxes], [data-discounts]) .ppl-lineform.is-next { margin-block-start: var(--s-4); }
 }
 .ppl-sums { display: grid; gap: var(--s-1); margin: 0; justify-self: end; inline-size: min(100%, 20rem); }
 .ppl-sums > div { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 var(--s-4); color: var(--c-on-surface-variant); }
