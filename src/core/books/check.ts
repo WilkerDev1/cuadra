@@ -6,7 +6,7 @@ import type { Id, IsoDate, Minor } from '../types';
 import { isEngineKey, TWO_SIDED_KEYS } from './catalog';
 import { canonicalCategory } from './chart';
 import type { Books } from './context';
-import { readTaxedLoose } from './facts';
+import { readTaxedLoose, readWithheld } from './facts';
 import { isDebitNature } from './statements';
 import { mergeSums, netOf, sumBook } from './sums';
 import type { BookOpen, BooksCheck, CheckCode, CheckIssue, CheckItem } from './types';
@@ -79,7 +79,10 @@ export async function checkBooks(tx: SqlExecutor, books: Books, asOf: IsoDate): 
   if (loose.some((c) => c.vatMinor !== 0 || c.withheldMinor !== 0)) addLoose('tax_without_category', await readTaxedLoose(tx, scope, asOf));
 
   // ── Deudas y facturas ──
-  const half = settlements.filter((s) => s.as === 'paid' && s.balanceMinor > 0 && s.date <= asOf);
+  const short = settlements.filter((s) => s.as === 'paid' && s.balanceMinor > 0 && s.date <= asOf);
+  // Si lo que falta es lo que se retuvo al pagar, está en su impuesto: no se perdió nada (misma regla que debts.settle).
+  const withheld = short.length === 0 ? new Map<Id, Minor>() : await readWithheld(tx, short.map((s) => s.debtId));
+  const half = short.filter((s) => s.balanceMinor > (withheld.get(s.debtId) ?? 0));
   add('debt_settled_with_balance', 'fix', half.map((s) => ({ id: s.debtId, label: s.name, count: 1, minor: s.balanceMinor, open: { type: 'debts', ids: [s.debtId] } })), { type: 'debts', ids: half.map((s) => s.debtId) });
   const over = scope.hasDebts ? (await loadDebts(tx, { workspaceId: scope.workspaceId, includeSettled: false })).filter((d) => d.balanceMinor < 0) : [];
   add('debt_overpaid', 'review', over.map((d) => ({ id: d.id, label: d.name, count: 1, minor: -d.balanceMinor, open: { type: 'debts', ids: [d.id] } })), { type: 'debts', ids: over.map((d) => d.id) });

@@ -108,6 +108,8 @@ describe('derivación', () => {
     expect(await netByKey(k)).toEqual({ Banco: 900, receivable: 100, withholding_advance: 100, sales: -1_000, unclassified_in: -100 });
     await k.cuadra.debts.settle(f.debtId, 'paid');
     expect(await netByKey(k)).toEqual({ Banco: 900, withholding_advance: 100, sales: -1_000 });
+    // Lo que falta es justo lo retenido: no hay nada que arreglar.
+    expect(await k.cuadra.books.check(k.ws)).toMatchObject({ ready: true, issues: [] });
   });
 
   it('la tarjeta es un pasivo: gastar con ella y pagarla', async () => {

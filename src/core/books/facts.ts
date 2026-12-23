@@ -408,6 +408,18 @@ export async function readTaxedLoose(tx: SqlExecutor, s: Scope, to: IsoDate): Pr
   return rows.map((r) => ({ direction: r['direction'] as Direction, count: Number(r['n']), amountMinor: minorOf(r['a']) }));
 }
 
+/** Lo que se retuvo en los abonos de cada deuda. La misma cuenta que hace `debts.settle` para dejarla dar por pagada. */
+export async function readWithheld(tx: SqlExecutor, debtIds: readonly Id[]): Promise<Map<Id, Minor>> {
+  const rows = await tx.all<{ id: string; n: number }>(
+    `SELECT d.id, SUM(x.amount_minor) AS n FROM (SELECT value AS id FROM json_each(?)) want CROSS JOIN debts d ON d.id = want.id
+       CROSS JOIN debt_entries e ON e.debt_id = d.id AND e.kind = 'payment' CROSS JOIN transactions t ON t.id = e.transaction_id
+       CROSS JOIN transaction_taxes x ON x.transaction_id = t.id JOIN taxes k ON k.id = x.tax_id AND k.kind = 'withholding'
+     WHERE ${DEBT_LINE_COUNTS} GROUP BY d.id`,
+    [JSON.stringify(debtIds)],
+  );
+  return new Map(rows.map((r) => [r.id, minorOf(r.n)]));
+}
+
 // ── Suelto: cabezas (qué toca en la página) y hechos (con todo lo suyo) ──────────────
 
 export type HeadType = 'movement' | 'debt' | 'settlement' | 'journal';
