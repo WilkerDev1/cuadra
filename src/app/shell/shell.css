@@ -25,7 +25,7 @@
 .shell-main--root > .shell-banners { padding: var(--s-4) var(--gutter) 0; }
 
 /* Una fila que se convierte en su detalle: el marco se queda quieto detrás */
-:root[data-morph] :is(.shell-main, .topbar, .navbar, .rail, .anotar--float) { view-transition-name: none; }
+:root[data-morph] :is(.shell-main, .topbar, .navbar, .rail, .anotar--float, .shell-create) { view-transition-name: none; }
 
 .skip-link {
   position: absolute; z-index: var(--z-fab); inset: calc(-1 * var(--s-16)) auto auto var(--s-2);
@@ -274,6 +274,20 @@
   .sections ul { padding-inline-end: 0; }
   .sections__actions { padding-inline: 0; }
 }
+
+/* ───────────────────────── Crear, en la esquina (≥ 600 px) ─────────────────────────
+   Va en la esquina de la página, no de la ventana: con el panel abierto, a su izquierda. */
+.shell-create {
+  position: fixed; z-index: var(--z-fab); inset: auto calc(var(--content-end, 0px) + var(--gutter)) var(--s-6) auto;
+  view-transition-name: cuadra-create;
+  transition: scale var(--motion-spatial-fast), opacity var(--motion-effects-fast), visibility var(--motion-effects-fast) allow-discrete;
+}
+.shell-create:empty { display: none; }
+.shell-main:has(> .shell-create:not(:empty)) { padding-block-end: 7rem; }
+.shell:has(.shell-create:not(:empty)) { --toast-bottom: 4.5rem; }
+/* Se aparta mientras hay filas marcadas o un formulario abierto al lado */
+.shell:has(.ui-selbar, .inspector form) .shell-create { scale: 0.6; opacity: 0; visibility: hidden; }
+
 /* Pantallas bajas: sin aire entre bloques; si aun así no cabe, se desplazan solo los destinos */
 @media (height < 50rem) {
   .rail { gap: var(--s-1); padding-block: var(--s-1); }

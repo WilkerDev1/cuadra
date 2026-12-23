@@ -159,6 +159,15 @@
 .ui-fab:active { border-radius: var(--shape-md); }
 .ui-fab--flat { box-shadow: none; }
 .ui-fabmenu { display: inline-flex; }
+/* Crear algo en una pantalla: del color de la app, para que la lima siga siendo solo de «Anotar» */
+.ui-create { display: inline-flex; gap: 2px; }
+.ui-create .ui-fab { background-color: var(--c-primary-container); color: var(--c-on-primary-container); }
+.ui-create[data-split] .ui-create__main .ui-fab { border-start-end-radius: var(--shape-xs); border-end-end-radius: var(--shape-xs); }
+.ui-create__more.ui-fab { min-inline-size: 3rem; padding: 0; border-start-start-radius: var(--shape-xs); border-end-start-radius: var(--shape-xs); }
+.ui-create .ui-fab:active { border-radius: var(--shape-md); }
+.ui-create:has(:popover-open) .ui-create__more.ui-fab { border-radius: 1.75rem; }
+.ui-create:has(:popover-open) .ui-create__more svg { rotate: 180deg; }
+.ui-create:has(:popover-open) .ui-create__main .ui-fab svg { rotate: none; }
 .ui-fabmenu:has(:popover-open) .ui-fab { border-radius: 1.75rem; }
 .ui-fabmenu:has(:popover-open) .ui-fab svg { rotate: 135deg; }
 .ui-fabmenu__pop {

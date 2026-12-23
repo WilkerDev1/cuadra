@@ -3,7 +3,7 @@ export default {
   'sans.title': 'Sanes',
   'sans.one': 'San',
   'sans.new': 'Nuevo san',
-  'sans.add': 'Nuevo',
+  'sans.add': 'Nuevo san',
   'sans.round': 'Ronda',
   'sans.numbers': 'Quién lleva cada número',
   'sans.empty': 'Ningún san anotado.',
