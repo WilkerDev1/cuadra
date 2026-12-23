@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { ChevronRight, Ellipsis, type LucideIcon } from 'lucide-react';
+import { ChevronDown, ChevronRight, Ellipsis, type LucideIcon } from 'lucide-react';
 import { useT } from '../../i18n';
 import { cx, prefersReducedMotion } from '../lib';
 import { morphFrom } from '../motion';
@@ -19,6 +19,8 @@ export interface ListItemProps {
   title: ReactNode;
   /** Segunda línea, datos separados por «·». */
   meta?: ReactNode;
+  /** Bajo lo anterior y sin cortar: qué cambió, un motivo. Con sitio, en su propia columna. No va con `stacked`. */
+  extra?: ReactNode;
   /** A la derecha: `AmountText`, un valor, un contador. */
   trailing?: ReactNode;
   /** Bajo lo anterior: saldo corrido, fecha. */
@@ -32,6 +34,8 @@ export interface ListItemProps {
   stacked?: boolean;
   /** Flecha: abrir lleva a otra pantalla (listas de ajustes, no movimientos). */
   chevron?: boolean;
+  /** Al tocarla despliega otras filas debajo: `true` si ya están. */
+  expanded?: boolean;
   /** Tachado y con la palabra «Anulado». Si pasa a anulado delante de ti, el tachado se traza. */
   voided?: boolean;
   /** Inactivo o archivado. */
@@ -58,7 +62,7 @@ export interface ListItemProps {
 }
 
 /** Fila de lista: datos a la izquierda, cifra a la derecha. Vive dentro de `List`. */
-export function ListItem({ title, meta, trailing, trailingMeta, icon: Icon, lead, control, stacked = false, chevron, voided, muted, wrap, mark, rowId, selected, onOpen, href, actions, name, place, className }: ListItemProps) {
+export function ListItem({ title, meta, extra, trailing, trailingMeta, icon: Icon, lead, control, stacked = false, chevron, expanded, voided, muted, wrap, mark, rowId, selected, onOpen, href, actions, name, place, className }: ListItemProps) {
   const two = wrap ?? control !== undefined;
   const t = useT();
   const scroller = useRef<HTMLDivElement>(null);
@@ -108,6 +112,7 @@ export function ListItem({ title, meta, trailing, trailingMeta, icon: Icon, lead
         </span>
         {meta === undefined ? null : <span className={cx('ui-row__meta', two ? 'ui-row__two' : 'truncate')}>{meta}</span>}
       </span>
+      {extra === undefined ? null : <span className="ui-row__extra">{extra}</span>}
       {trailing === undefined && trailingMeta === undefined ? null : (
         <span className="ui-row__trail">
           {trailing}
@@ -115,6 +120,7 @@ export function ListItem({ title, meta, trailing, trailingMeta, icon: Icon, lead
         </span>
       )}
       {chevron === true ? <ChevronRight aria-hidden="true" className="ui-row__go" /> : null}
+      {expanded === undefined ? null : <ChevronDown aria-hidden="true" className="ui-row__go ui-row__go--down" />}
     </>
   );
 
@@ -167,8 +173,9 @@ export function ListItem({ title, meta, trailing, trailingMeta, icon: Icon, lead
           <button
             type="button"
             className="ui-row__main"
+            aria-expanded={expanded}
             onClick={() => {
-              if (chevron !== true) morphFrom(scroller.current);
+              if (chevron !== true && expanded === undefined) morphFrom(scroller.current);
               onOpen();
             }}
           >

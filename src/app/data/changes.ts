@@ -210,7 +210,8 @@ export function changeLines(e: AuditEntry, ctx: ChangeContext): ChangeLine[] {
     if (line === null || line.old === line.new) continue;
     lines.set(JSON.stringify([line.label, line.old, line.new]), line);
   }
-  return [...lines.values()];
+  // Las notas, al final: son lo más largo y lo que menos se compara.
+  return [...lines.values()].sort((a, b) => Number(a.path === 'notes') - Number(b.path === 'notes'));
 }
 
 /** Clave del rótulo de la acción: «Anotado» es solo de movimientos; crear una vista, un campo o una cuenta es «Creación». */
@@ -249,4 +250,38 @@ export function entryText(e: AuditEntry, ctx: ChangeContext): string {
 export function oldestFirst(entries: readonly AuditEntry[]): AuditEntry[] {
   const born = (e: AuditEntry) => (e.changes.some((c) => c.path === '*') || e.action === 'create' || e.action === 'batch_create' ? 0 : 1);
   return [...entries].sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : born(a) - born(b)));
+}
+
+/** Cómo se llama lo que se tocó, si la entrada lo guarda. */
+export const entryName = (e: Pick<AuditEntry, 'params'>): string | null =>
+  [...QUOTED, 'number'].map((key) => e.params?.[key]).find((v): v is string => typeof v === 'string' && v.trim() !== '') ?? null;
+
+/** Con qué parámetro termina la frase: lo que se anotó, tras dos puntos; una cosa con nombre, entre comillas. */
+const AFTER_COLON = ['description', 'memo', 'text'] as const;
+const QUOTED = ['name', 'description', 'label'] as const;
+/** «Se cambiaron los datos de «María»», partida, no puede quedarse en «Se cambiaron los datos de». */
+const LOOSE_END = / (de|del|a|al|en|con|para)$/;
+
+/**
+ * La misma frase, en dos: de qué cosa va («Alquiler del local») y qué se le hizo («Se creó el fijo»). Si el nombre no
+ * cierra la frase, va entera como título y no hay segunda parte.
+ */
+export function entryParts(e: Pick<AuditEntry, 'action' | 'entityType' | 'message' | 'params'>, ctx: Pick<ChangeContext, 't' | 'formatDate'>): { title: string; did: string | null } {
+  const params = textParams(e.params, ctx);
+  const said = ctx.t(e.message, params);
+  // Un mensaje sin texto no enseña su clave: se cae al nombre de la acción.
+  if (said === e.message || said.startsWith('⟦')) return { title: ctx.t(`auditlog.${actionLabelKey(e)}`), did: null };
+  const cut = (tail: string, name: string) => ({ title: name, did: said.slice(0, -tail.length).trimEnd().replace(LOOSE_END, '') });
+  for (const key of AFTER_COLON) {
+    const name = String(params[key] ?? '').trim();
+    if (name !== '' && said.endsWith(`: ${name}`)) return cut(`: ${name}`, name);
+  }
+  if (said.startsWith('Se ')) {
+    for (const key of QUOTED) {
+      const name = String(params[key] ?? '').trim();
+      if (name !== '' && said.endsWith(`«${name}»`)) return cut(`«${name}»`, name);
+    }
+  }
+  // Un movimiento sin concepto: «Se anotó el n.º 12», sin los dos puntos colgando.
+  return { title: said.replace(/:\s*$/, ''), did: null };
 }

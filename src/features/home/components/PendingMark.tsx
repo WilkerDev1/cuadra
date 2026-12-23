@@ -1,27 +1,29 @@
 // De qué es cada asunto, antes de leerlo: una persona por su inicial; lo demás, por su icono, el mismo que en su pantalla.
-import { BookLock, CircleDashed, Copy, CreditCard, FileCheck2, FileText, Handshake, Layers, MessageCircleQuestion, PiggyBank, Repeat, Save, Scale, TrendingDown, Wallet, type LucideIcon } from 'lucide-react';
+import { Copy, CreditCard, Save, TrendingDown } from 'lucide-react';
 import type { AttentionLine } from '../../../app/data/attention';
+import { thingMark, type ThingMark } from '../../../app/registry/marks';
 import type { AttentionKind } from '../../../core';
-import { PersonMark, TintMark, type Tint } from '../../../ui';
+import { PersonMark, TintMark } from '../../../ui';
 
-const LOOK: Partial<Record<AttentionKind, { icon: LucideIcon; tint: Tint }>> = {
-  schedule_due: { icon: Repeat, tint: 4 },
-  schedule_held: { icon: Repeat, tint: 4 },
-  debt_due: { icon: Handshake, tint: 5 },
-  invoice_overdue: { icon: FileText, tint: 5 },
+/** De qué cosa va cada asunto. Lo que no es de ninguna trae lo suyo. */
+const LOOK: Partial<Record<AttentionKind, ThingMark>> = {
+  schedule_due: thingMark('schedule'),
+  schedule_held: thingMark('schedule'),
+  debt_due: thingMark('debt'),
+  invoice_overdue: thingMark('invoice'),
   card_due: { icon: CreditCard, tint: 7 },
-  filing_due: { icon: FileCheck2, tint: 3 },
-  account_negative: { icon: Wallet, tint: 2 },
-  question_open: { icon: MessageCircleQuestion, tint: 2 },
+  filing_due: thingMark('filing'),
+  account_negative: thingMark('account'),
+  question_open: thingMark('question'),
   forecast_short: { icon: TrendingDown, tint: 7 },
-  goal_over_balance: { icon: PiggyBank, tint: 1 },
-  statement_open: { icon: Scale, tint: 8 },
-  batch_unbalanced: { icon: Layers, tint: 8 },
+  goal_over_balance: thingMark('goal'),
+  statement_open: thingMark('statement'),
+  batch_unbalanced: thingMark('batch'),
   duplicate: { icon: Copy, tint: 8 },
-  period_open: { icon: BookLock, tint: 8 },
+  period_open: thingMark('closing'),
   backup_overdue: { icon: Save, tint: 8 },
 };
-const OTHER = { icon: CircleDashed, tint: 8 } as const;
+const OTHER = thingMark('');
 
 /** Sin color: una tarea del libro que puede esperar. */
 export function PendingIcon({ kind }: { kind: AttentionKind }) {
