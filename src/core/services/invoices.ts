@@ -851,7 +851,8 @@ export function createInvoicesService(deps: CoreDeps): InvoicesService {
         await writeLines(ctx, id, []);
         const none: Draft = { ...prev, contactId: null, dueDate: null, categoryOptionId: null, fiscalNumber: null, notes: '', lines: [] };
         await updateRow(ctx, id, draftColumns(none));
-        await record(ctx, ws, prev, { action: 'void', message: MESSAGES[prev.kind].discard, changes: diffOf(id, prev, none) });
+        // Nunca 'void': eso es anular un emitido, y la verificación lo lee así aunque el borrador vuelva y se emita.
+        await record(ctx, ws, prev, { action: 'discard', message: MESSAGES[prev.kind].discard, changes: diffOf(id, prev, none) });
       });
     },
     async restoreDraft(id, content) {

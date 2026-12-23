@@ -78,7 +78,7 @@ export function EntryRow({ entry, wsId, currency, accountName, ctx }: EntryRowPr
             currency={currency}
             size="row"
             {...(amount.kind === undefined ? { neutral: true } : { kind: amount.kind })}
-            {...(entry.action === 'void' || entry.action === 'batch_void' ? { voided: true } : {})}
+            {...(entry.action === 'void' || entry.action === 'batch_void' || entry.action === 'discard' ? { voided: true } : {})}
           />
         )}
       </div>

@@ -12,7 +12,7 @@ import { dayDiff, formatDate, formatMonthName, formatWeekdayName } from '../../i
 export const ACTION_GROUPS = {
   record: ['create', 'batch_create', 'import', 'issue', 'post', 'journal', 'file'],
   edit: ['edit', 'merge', 'budget', 'reserve', 'attach', 'detach', 'settle', 'skip', 'pause', 'resume', 'end', 'review_apply'],
-  void: ['void', 'batch_void'],
+  void: ['void', 'batch_void', 'discard'],
   restore: ['restore', 'batch_restore', 'reopen'],
   check: ['count', 'reconcile', 'close', 'review'],
   structure: ['config', 'archive', 'unarchive', 'template_apply'],
@@ -351,7 +351,7 @@ export function changeLines(e: AuditEntry, ctx: ChangeContext): ChangeLine[] {
   if (SUMMARY_ONLY.includes(e.action)) return [];
   const lines: ChangeLine[] = [];
   for (const c of e.changes) {
-    if (e.action === 'void' || e.action === 'restore') {
+    if (e.action === 'void' || e.action === 'discard' || e.action === 'restore') {
       if (c.path !== 'void_reason') continue;
       if (e.action === 'restore') continue;
     } else if (e.action === 'create') continue;

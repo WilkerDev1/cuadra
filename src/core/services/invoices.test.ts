@@ -345,6 +345,20 @@ describe('recuperar un borrador tirado', () => {
     await I().issue(d.id);
     expect((await I().get(q.id)).state).toBe('accepted');
     expect((await t.cuadra.integrity.verify(ws))).toMatchObject({ ok: true, problems: [] });
+    // Tirar no es anular: con 'void' la verificación daría el documento por anulado.
+    expect((await t.cuadra.audit.forEntity('invoice', d.id)).map((a) => a.action).reverse()).toEqual(['create', 'discard', 'restore', 'issue']);
+  });
+
+  it('tirado y recuperado dos veces, y anulado después: cuadra en cada paso', async () => {
+    const d = await draft({}, 'quote');
+    for (let i = 0; i < 2; i++) {
+      await I().discard(d.id);
+      await I().restoreDraft(d.id, { contactId: ana(), lines: [vat(10_000)] });
+    }
+    await I().issue(d.id);
+    expect((await t.cuadra.integrity.verify(ws)).ok).toBe(true);
+    await I().void(d.id, { reason: 'x' });
+    expect((await t.cuadra.integrity.verify(ws)).ok).toBe(true);
   });
 
   it('una nota de crédito vuelve a su factura y su cliente', async () => {
@@ -354,6 +368,7 @@ describe('recuperar un borrador tirado', () => {
     const back = (await I().restoreDraft(n.id, { contactId: ana(), lines: [vat(4_000)], notes: 'Devolvió una' })).value;
     expect(back).toMatchObject({ id: n.id, kind: 'credit_note', relatedInvoiceId: f.id, contactId: ana(), totalMinor: 4_720 });
     expect((await I().issue(n.id)).value.status).toBe('issued');
+    expect((await t.cuadra.integrity.verify(ws)).ok).toBe(true);
   });
 
   it('solo lo tirado se recupera, y con algo dentro', async () => {

@@ -2152,6 +2152,7 @@ export interface InvoicesService {
   create(input: CreateInvoiceInput): Promise<Mutation<InvoiceDetail>>;
   update(id: Id, patch: InvoiceContent): Promise<Mutation<InvoiceDetail>>;       // solo en borrador; las líneas, completas
   discard(id: Id): Promise<Mutation<void>>;
+  restoreDraft(id: Id, content: InvoiceContent): Promise<Mutation<InvoiceDetail>>; // el tirado vuelve, el mismo
   issue(id: Id, opts?: { patch?: InvoiceContent; paid?: InvoicePaymentInput; voucher?: string | null }): Promise<Mutation<InvoiceDetail>>;
   collect(id: Id, input: InvoicePaymentInput): Promise<Mutation<InvoiceDetail>>;
   applyPayment(entryId: Id, invoices: ReadonlyArray<{ invoiceId: Id; amountMinor: Minor }>): Promise<Mutation<void>>;
@@ -2199,7 +2200,7 @@ export interface InvoicesService {
 - **Cobrar con retención:** pasar `withhold` con los impuestos y nada más; la base sale de la factura. `amountMinor` es lo que entró de verdad, sin lo retenido. Si la certificación dice otra cosa, `taxes` con los montos.
 - **Cobrar desde la persona:** `debts.addPayment(debtId, …)`, y el reparto lo hace el núcleo. **Fiar:** `debts.chargeContact`, que busca o abre la deuda.
 - **Corregir a qué factura fue un cobro:** el `entryId` está en `InvoiceDetail.payments`. `explicit: false` quiere decir que nadie lo eligió y cubrió lo más viejo.
-- **Descartar** es para borradores y no pide motivo; **anular**, para lo emitido.
+- **Descartar** es para borradores y no pide motivo; **anular**, para lo emitido. En el historial son acciones distintas (`discard` y `void`): `verify` da por anulado cualquier documento con un `void`. «Deshacer» usa `restoreDraft`, que rellena la misma fila y conserva su cotización o su factura.
 - **El papel:** si `InvoiceDocument.fiscal` es `null`, no puede llamarse comprobante fiscal. El emisor sale del perfil fiscal y de `invoices.issuer` (`settings.setWs`); el logotipo, del espacio.
 - **Hechos tras guardar** (`ChangeEvent.facts`): `invoice_paid`, una por factura que ese cobro dejó sin pendiente, también al emitir de contado; `debt_cleared`, si la persona ya no debe nada. Pueden venir los dos. Solo sale al anotar o enlazar un cobro: restaurarlo o corregir su monto no lo repite. Quien guardó los tiene en `Mutation.facts`, y `useCuadraMutation` dice con ellos una sola cosa en lugar del aviso normal, con el mismo «Deshacer».
 - **«Este año» de una persona** (`contacts.get`) cuenta hasta hoy: lo fechado después no suma, como en Inicio y Análisis.
