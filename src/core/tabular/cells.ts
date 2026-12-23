@@ -445,7 +445,7 @@ const SIDE_PAIR_RE = /^(?:dc|(?:c|cr|credit|credito) (?:d|db|dr|debit|debito)|(?
 
 /** Qué dice el nombre de una columna, ya pasado por `normHeader`. */
 export const headerKind = (h: string): ColumnKind =>
-  h === '' ? 'unknown' : roleOf(h) !== undefined ? 'field' : (sideOfAmount(h) ?? HEADERS.find(([, words]) => headerIs(h, words))?.[0] ?? 'unknown');
+  h === '' ? 'unknown' : roleOf(h) !== undefined ? 'field' : /(^| )currency$/.test(h) ? 'currency' : (sideOfAmount(h) ?? HEADERS.find(([, words]) => headerIs(h, words))?.[0] ?? 'unknown');
 
 /** Columnas probables por cabecera, si lo que contienen no la desmiente, y las demás por su contenido. */
 export function detectColumns(raw: RawTable, fields: readonly Field[] = []): ColumnGuess[] {

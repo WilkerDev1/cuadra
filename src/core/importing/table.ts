@@ -305,13 +305,13 @@ export async function readTable(raw: RawTable, mapping: ColumnMapping, ctx: Read
     return amount.mode === 'signed' && amount.positive === 'each' ? { by: 'row' } : { by: 'sign' };
   };
 
-  // La moneda de la columna «Moneda», la que acompaña al monto o la de su cabecera.
-  const currencyColumn = raw.headers.findIndex((h, i) => !amountColumns.includes(i) && headerKind(normHeader(h)) === 'currency');
+  // La moneda de las columnas «Moneda» (una de origen y otra de destino), la que acompaña al monto o la de su cabecera.
+  const currencyColumns = raw.headers.flatMap((h, i) => (!amountColumns.includes(i) && headerKind(normHeader(h)) === 'currency' ? [i] : []));
   const headerCurrency = amountColumns.map((c) => currencyIn(raw.headers[c] ?? ''));
   const isForeign = (row: readonly Cell[]): boolean => {
-    const said = textAt(row, currencyColumn < 0 ? undefined : currencyColumn);
     // Un número ahí («Moneda Nacional», un código) no nombra una moneda.
-    if (said !== '' && !/\d/.test(said)) return !isCurrency(said, ctx.currency);
+    const said = currencyColumns.map((c) => textAt(row, c)).filter((x) => x !== '' && !/\d/.test(x));
+    if (said.length > 0) return said.some((x) => !isCurrency(x, ctx.currency));
     return amountColumns.some((c, i) => {
       const named = isBlank(at(row, c)) ? null : (currencyIn(cellToText(at(row, c))) ?? headerCurrency[i]);
       return named != null && named !== ctx.currency.code;

@@ -345,6 +345,10 @@ describe('bancos y pasarelas de fuera', () => {
       expect(await sides(`Date,Description,${out},${into}\n01/06/2026,a,45.10,\n02/06/2026,b,,100\n`)).toEqual(['-45.1', '+100']);
     }
   });
+
+  it('con moneda de origen y de destino, basta que una sea otra para quedarse fuera', async () => {
+    expect(await sides('Date,Description,Amount,Source currency,Target currency\n13/06/2026,a,-10,DOP,USD\n14/06/2026,b,-20,DOP,DOP\n')).toEqual(['foreign_currency', '-20']);
+  });
 });
 
 describe('un archivo del banco solo con entradas', () => {
