@@ -14,6 +14,7 @@ import {
   onePerBatch,
   parseSignalKey,
   SETUP_DAYS,
+  signalAmount,
   signalKey,
   UNUSUAL_HIGH_TIMES,
   unusualAmounts,
@@ -23,13 +24,14 @@ import type { Id, IsoDate, Mutation, Signal } from '../types';
 import { mutate, readTx, type CoreDeps } from '../uow';
 import { findDuplicates } from './duplicates';
 import { receiptHeadIdSql, receiptHeadSql, receiptMinorSql } from './receipts';
+import { readWsSetting } from './settings';
 import { assertMaxLength, MAX_NOTES_LENGTH } from './validation';
 import { requireWorkspace } from './workspaces';
 
 export interface SignalsService {
   /**
    * Las importantes primero y, dentro, las más recientes. Con fechas, las del movimiento o las del día en que pasó
-   * lo que se señala (facts.on). Las revisadas solo salen con includeReviewed.
+   * lo que se señala (facts.on). Las revisadas solo salen con includeReviewed; las de menos de `signals.minMinor`, nunca.
    */
   list(workspaceId: Id, opts?: { from?: IsoDate; to?: IsoDate; includeReviewed?: boolean }): Promise<Signal[]>;
   /** Marca una señal como revisada; otra vez, cambia la nota. `not_found` si ya no salta con esos valores. */
@@ -293,8 +295,9 @@ export function createSignalsService(deps: CoreDeps): SignalsService {
         await requireWorkspace(tx, workspaceId);
         const { from = '', to = '9999-99-99' } = opts;
         const inside = (d: string | number | undefined) => typeof d === 'string' && d >= from && d <= to;
+        const min = await readWsSetting(tx, workspaceId, 'signals.minMinor');
         return (await all(tx, workspaceId)).filter(
-          (s) => (opts.includeReviewed === true || s.reviewed === null) && (inside(s.date) || inside(s.facts['on'])),
+          (s) => signalAmount(s) >= min && (opts.includeReviewed === true || s.reviewed === null) && (inside(s.date) || inside(s.facts['on'])),
         );
       }),
 

@@ -54,6 +54,9 @@ export interface UiState {
   /** Con los montos escondidos, la persona pidió verlos. Dura lo que la app esté delante. */
   peeking: boolean;
   setPeeking(on: boolean): void;
+  /** El aparato está prestado (lo dice `cuadra.auth`): los montos van tapados y no se pueden destapar. */
+  lent: boolean;
+  setLent(on: boolean): void;
   /** Tinta (1 a 8) del último espacio abierto, para pintar con ella desde el primer instante. */
   accentTint: number;
   setAccentTint(tint: number): void;
@@ -97,6 +100,9 @@ export const useUiStore = create<UiState>()(
       setPref: (key, value) => set((s) => ({ prefs: { ...s.prefs, [key]: value }, ...(key === 'hideAmounts' ? { peeking: false } : {}) })),
       peeking: false,
       setPeeking: (peeking) => set({ peeking }),
+      lent: false,
+      // Los avisos de quien lo presta llevan «Deshacer»: no se quedan para el siguiente.
+      setLent: (lent) => set((s) => (s.lent === lent ? s : lent ? { lent, toasts: [], overlay: null } : { lent })),
       accentTint: 1,
       setAccentTint: (accentTint) => set((s) => (s.accentTint === accentTint ? s : { accentTint })),
       setLastWorkspaceId: (lastWorkspaceId) => set({ lastWorkspaceId }),
@@ -147,6 +153,8 @@ export const useUiStore = create<UiState>()(
   ),
 );
 
+const hides = ({ lent, prefs, peeking }: UiState): boolean => lent || (prefs.hideAmounts && !peeking);
+
 // El tema y las preferencias se aplican nada más cargar el módulo (antes de que la base abra) y con cada cambio: sin
 // parpadeo de claro a oscuro ni letra que crece delante de ti.
 if (typeof document !== 'undefined') {
@@ -160,7 +168,7 @@ if (typeof document !== 'undefined') {
     if (state.theme !== prev.theme) applyTheme(state.theme);
     if (state.accentTint !== prev.accentTint) applyAccentTint(state.accentTint);
     if (state.prefs !== prev.prefs) applyPrefs(state.prefs);
-    setAmountsHidden(state.prefs.hideAmounts && !state.peeking);
+    setAmountsHidden(hides(state));
     if (state.prefs.lessMotion !== prev.prefs.lessMotion) applyLessMotion(state.prefs.lessMotion);
   });
   // Al irse de la app vuelven a taparse: quien la abra después no se encuentra las cifras a la vista.
@@ -168,9 +176,6 @@ if (typeof document !== 'undefined') {
     if (document.hidden && useUiStore.getState().peeking) useUiStore.getState().setPeeking(false);
   });
   // Un informe impreso sin cifras no sirve: el papel sale entero.
-  window.addEventListener('beforeprint', () => flushSync(() => setAmountsHidden(false)));
-  window.addEventListener('afterprint', () => {
-    const { prefs: now, peeking } = useUiStore.getState();
-    setAmountsHidden(now.hideAmounts && !peeking);
-  });
+  window.addEventListener('beforeprint', () => flushSync(() => setAmountsHidden(useUiStore.getState().lent)));
+  window.addEventListener('afterprint', () => setAmountsHidden(hides(useUiStore.getState())));
 }

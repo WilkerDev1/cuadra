@@ -6,7 +6,7 @@ import { useEffect, useState } from 'react';
 import { Navigate, useSearchParams } from 'react-router';
 import { useSheet } from '../../../app/registry/sheet';
 import { useT } from '../../../i18n';
-import { useAccounts, useTransaction, useWorkspaceId } from '../../../app/data/hooks';
+import { useAccounts, useAuth, useTransaction, useWorkspaceId } from '../../../app/data/hooks';
 import { queryDefs } from '../../../app/data/queryDefs';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { clearSharedText, peekSharedText } from '../../../app/state/sharedText';
@@ -24,7 +24,9 @@ import '../capture.css';
 export function Component() {
   const [search] = useSearchParams();
   const ws = useWorkspaceId();
-  const params = parseEntryParams(search);
+  const asked = parseEntryParams(search);
+  // Con el aparato prestado solo se anota: ni se abre lo que ya hay ni se pasa dinero entre cuentas.
+  const params = useAuth().lent === null ? asked : { ...asked, editId: null, fromTxId: null, kind: asked.kind === 'transfer' ? null : asked.kind };
   const t = useT();
   const { setTitle } = useSheet();
   const titleKey = params.editId !== null ? 'capture.entry.editTitle' : params.fromTxId !== null ? 'capture.entry.duplicateTitle' : 'capture.entry.newTitle';

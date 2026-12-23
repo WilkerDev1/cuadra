@@ -1,6 +1,7 @@
 // Ajustes por dentro: lo que se cambia se guarda al momento, se ve y se puede deshacer.
 import type { Page } from '@playwright/test';
 import { expect, go, test } from './fixtures';
+import { keypad } from './helpers';
 
 const main = (page: Page) => page.getByRole('main');
 const undo = (page: Page) => page.getByRole('button', { name: 'Deshacer' }).last().click();
@@ -73,4 +74,43 @@ test('las vistas guardadas se renombran, se eliminan y vuelven', async ({ page, 
   await list.getByRole('button', { name: 'Abrir' }).click();
   await expect(page).toHaveURL(new RegExp(`/e/${colmado}/movimientos\\?`));
   await expect(page.getByRole('heading', { level: 1, name: 'Movimientos' })).toBeAttached();
+});
+
+test('prestar para anotar: solo se anota, sigue prestado al recargar y vuelve con el PIN', async ({ page, colmado, mobile }) => {
+  await go(page, '/seguridad');
+  await main(page).getByRole('button', { name: 'Prestar para anotar' }).click();
+  await main(page).getByRole('textbox', { name: 'PIN' }).fill('4821');
+  await main(page).getByRole('button', { name: 'Prestar', exact: true }).click();
+
+  const home = page.getByRole('heading', { level: 1, name: /Colmado La Esquina/ });
+  await expect(home).toBeVisible();
+  await expect(page.getByRole('navigation')).toHaveCount(0);
+  // Ninguna otra dirección abre, y al recargar sigue igual.
+  for (const path of [`/e/${colmado}/movimientos`, `/e/${colmado}/cuentas`, `/e/${colmado}/transferencia`, '/respaldo', '/seguridad', '/']) {
+    await go(page, path);
+    await expect(page, path).toHaveURL(new RegExp(`#/e/${colmado}$`));
+  }
+  await page.reload();
+  await expect(home).toBeVisible();
+
+  await page.getByRole('button', { name: 'Entrada', exact: true }).click();
+  const form = page.getByRole('dialog', { name: 'Nuevo movimiento' });
+  await expect(form.getByRole('radio', { name: 'Transferencia' })).toHaveCount(0);
+  if (mobile) await keypad(page, '350');
+  else await form.getByRole('textbox', { name: 'Monto' }).fill('350');
+  await form.getByRole('textbox', { name: 'Concepto' }).fill('Venta prestada');
+  await form.getByRole('button', { name: mobile ? 'Anotar entrada' : 'Guardar', exact: true }).click();
+  await expect(form).toBeHidden();
+  await expect(main(page).getByText('Venta prestada')).toBeVisible();
+  await expect(main(page).getByText('350.00')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Devolver' }).click();
+  const back = page.getByRole('dialog', { name: 'Devolver' });
+  await back.getByLabel('PIN').fill('0000');
+  await back.getByRole('button', { name: 'Devolver' }).click();
+  await expect(back.getByText('Ese no es el PIN.')).toBeVisible();
+  await back.getByLabel('PIN').fill('4821');
+  await back.getByRole('button', { name: 'Devolver' }).click();
+  await expect(page.getByText('Se anotó 1 movimiento mientras estuvo prestado.')).toBeVisible();
+  await expect(page.getByRole('navigation').first()).toBeVisible();
 });

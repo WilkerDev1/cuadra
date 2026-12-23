@@ -5,7 +5,7 @@ import { CalendarDays, ChevronDown, Lock, SlidersHorizontal } from 'lucide-react
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AccountPicker } from '../../../app/data/pickers';
 import { errorMessage } from '../../../app/data/errorMessage';
-import { useAccounts, useFormSchema, useWorkspaceId, useWorkspaceSetting } from '../../../app/data/hooks';
+import { useAccounts, useAuth, useFormSchema, useWorkspaceId, useWorkspaceSetting } from '../../../app/data/hooks';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
 import { recordSaved } from '../../../app/moments';
 import { useSheet } from '../../../app/registry/sheet';
@@ -72,6 +72,7 @@ export function EntryForm({ initial, original, quick }: EntryFormProps) {
   const currency = useCurrency();
   const money = useSignedAmount();
   const editing = original !== undefined;
+  const lent = useAuth().lent !== null;
 
   const accounts = useAccounts({ includeArchived: editing }).data ?? [];
   const [reading, setReading] = useState<Reading | null>(quick?.reading ?? null);
@@ -303,7 +304,7 @@ export function EntryForm({ initial, original, quick }: EntryFormProps) {
   const kindOptions: SegmentedOption<SegValue>[] = [
     { value: 'income', label: tGlobal('ui.kind.income'), tone: 'var(--in)' },
     { value: 'expense', label: tGlobal('ui.kind.expense'), tone: 'var(--out)' },
-    ...(editing ? [] : [{ value: 'transfer' as const, label: tGlobal('ui.kind.transfer'), tone: 'var(--xfer)' }]),
+    ...(editing || lent ? [] : [{ value: 'transfer' as const, label: tGlobal('ui.kind.transfer'), tone: 'var(--xfer)' }]),
   ];
   const lockedKind = original !== undefined && original.kind !== 'income' && original.kind !== 'expense';
   const segmented = lockedKind ? null : (

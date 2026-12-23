@@ -167,6 +167,19 @@ describe('revisión y filtro', () => {
     await expect(t.cuadra.signals.list('nada')).rejects.toMatchObject({ code: 'not_found' });
   });
 
+  it('por debajo del monto elegido no se avisa; rebajar cuenta por lo que era', async () => {
+    const tx = await add(2_000, '2026-06-15');
+    await add(1_999, '2026-03-01');
+    t.clock.setToday('2026-06-18');
+    await t.cuadra.transactions.update(tx.id, { amountMinor: 100 });
+    expect(await list()).toHaveLength(2);
+    await t.cuadra.settings.setWs(ws.id, 'signals.minMinor', 2_000);
+    expect((await list()).map((s) => s.rule)).toEqual(['lowered']);
+    await t.cuadra.settings.setWs(ws.id, 'signals.minMinor', 2_001);
+    expect(await list()).toEqual([]);
+    expect(await list({ includeReviewed: true })).toEqual([]);
+  });
+
   it('la revisión viaja al importar el espacio', async () => {
     await add(100, '2026-03-01');
     await t.cuadra.signals.review((await list())[0]!.key, 'visto');

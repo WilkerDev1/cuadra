@@ -5,6 +5,7 @@ import { features as collected } from './registry/collect';
 import { nextTrail, spotOf } from './registry/trail';
 import type { FeatureModule, FeatureRoute, RouteHandle } from './registry/types';
 import { AppShell } from './shell/AppShell';
+import { LentShell } from './shell/LentShell';
 import { LoadingScreen } from './shell/LoadingScreen';
 import { MorePage } from './shell/MorePage';
 import { NotFound } from './shell/NotFound';
@@ -141,5 +142,32 @@ function withTrail(router: DataRouter, routes: RouteObject[]): DataRouter {
 
 export function createRouter(features: readonly FeatureModule[] = collected) {
   const routes = buildRoutes(features);
+  return withTrail(createHashRouter(routes), routes);
+}
+
+function ToLent() {
+  const { lent } = useAuth();
+  return lent === null ? null : <Navigate to={`/e/${lent.workspaceId}`} replace />;
+}
+
+/** Con el aparato prestado no hay más pantallas que estas. Cualquier otra dirección lleva a la de anotar. */
+export function buildLentRoutes(features: readonly FeatureModule[]): RouteObject[] {
+  const open = features.flatMap((f) => f.routes ?? []).filter((r) => r.scope === 'workspace' && r.whileLent === true).map(toRoute);
+  const workspace: RouteObject = { path: '/e/:wsId', children: [{ index: true, element: null, handle: { presentation: 'page' } satisfies RouteHandle }, ...open] };
+  return [
+    {
+      path: '/',
+      errorElement: <Crash />,
+      hydrateFallbackElement: <LoadingScreen />,
+      children: [
+        { ...workspace, element: <LentShell routes={[workspace]} /> },
+        { path: '*', element: <ToLent /> },
+      ],
+    },
+  ];
+}
+
+export function createLentRouter(features: readonly FeatureModule[] = collected) {
+  const routes = buildLentRoutes(features);
   return withTrail(createHashRouter(routes), routes);
 }

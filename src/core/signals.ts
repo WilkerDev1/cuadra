@@ -68,6 +68,9 @@ export function parseSignalKey(key: string): { rule: SignalRule; subject: Id } |
   return RULES.has(rule) && subject !== '' ? { rule: rule as SignalRule, subject } : null;
 }
 
+/** El dinero del que habla: lo que faltó o sobró al contar, lo que era antes de rebajarlo o, si no, el movimiento. */
+export const signalAmount = ({ facts }: Pick<Signal, 'facts'>): Minor => Math.abs(Number(facts['differenceMinor'] ?? facts['originalMinor'] ?? facts['amountMinor'] ?? 0));
+
 // ── Cálculo ──────────────────────────────────────────────────────────────────────────
 
 const middle = (sorted: readonly number[]): number => {

@@ -1,37 +1,33 @@
-import { KeyRound, Lock, LockOpen, ShieldCheck, ShieldOff } from 'lucide-react';
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+// /seguridad: esconder montos, prestar el aparato y la contraseña con lo suyo. Cada cosa se abre en su fila.
+import { KeyRound, Lock, LockOpen, ShieldCheck, Smartphone } from 'lucide-react';
+import { useEffect, useState, type ReactNode } from 'react';
+import { useLocation } from 'react-router';
 import { useCuadra } from '../../../app/data/CuadraProvider';
-import { useAuth, usePushToast } from '../../../app/data/hooks';
-import { errorMessage } from '../../../app/data/errorMessage';
+import { useAuth, usePushToast, useWorkspaces } from '../../../app/data/hooks';
+import { useReversible } from '../../../app/data/useReversible';
+import { ControlRow, FoldRow, SettingGroup, SettingRow, SettingsPage, useSettingsSpace } from '../../../app/settings';
 import { isCryptoAvailable, type AuthStatus } from '../../../core';
-import { SettingGroup, SettingRow, SettingsPage } from '../../../app/settings';
 import { useT } from '../../../i18n';
 import { formatDate } from '../../../i18n/format';
-import { Banner, Button, Field, Input, Skeleton } from '../../../ui';
-import { PasswordField } from '../components/PasswordField';
+import { Banner, Button, ListItem, Select, Skeleton } from '../../../ui';
+import { LendForm } from '../components/LendForm';
 import { RecoveryKeyReveal } from '../components/RecoveryKeyReveal';
-import { useCountdown } from '../components/useCountdown';
-import { autoLockOptions, classifyUnlockError, formatCountdown, laterRetryAt } from '../logic/lock';
-import {
-  firstErrorField,
-  MAX_PROFILE_NAME_LENGTH,
-  validateNewPassword,
-  validateSetup,
-  type SetupErrors,
-} from '../logic/password';
+import { ChangePasswordForm, DisableForm, RegenerateForm, SetupForm, type Reveal } from '../components/SecurityForms';
+import { autoLockOptions } from '../logic/lock';
 import { localIsoDate } from '../logic/recoveryFile';
 import '../auth.css';
 
-type Reveal = { recoveryKey: string; profileName: string | null; doneToast: string };
+type Fold = 'lend' | 'setup' | 'change' | 'recovery' | 'disable';
 
-/** /seguridad: activar la contraseña, clave de recuperación, bloqueo automático, cambiar y quitar. */
 export function Component() {
   const t = useT();
   const auth = useAuth();
+  const pushToast = usePushToast();
+  const asked = (useLocation().state as { setting?: string } | null)?.setting;
   const [loadError, setLoadError] = useState(false);
   const [reveal, setReveal] = useState<Reveal | null>(null);
-  const pushToast = usePushToast();
-  const crypto = isCryptoAvailable();
+  const [open, setOpen] = useState<Fold | null>(asked === 'security.lend' ? 'lend' : asked === 'security.password' ? (auth.enabled ? 'change' : 'setup') : null);
+  const { status } = auth;
 
   const load = () => {
     setLoadError(false);
@@ -44,519 +40,95 @@ export function Component() {
     if (auth.locked) setReveal(null);
   }, [auth.locked]);
 
-  const status = auth.status;
-  let body: ReactNode;
-  if (loadError && status === null) {
-    body = (
-      <Banner tone="warn" action={<Button onClick={load}>{t('auth.settings.retry')}</Button>}>
-        {t('auth.settings.error')}
-      </Banner>
-    );
-  } else if (status === null) {
-    body = <Skeleton label={t('auth.settings.loading')} rows={4} />;
-  } else if (reveal !== null) {
-    body = (
-      <RecoveryKeyReveal
-        recoveryKey={reveal.recoveryKey}
-        profileName={reveal.profileName}
-        onDone={() => {
-          pushToast({ message: reveal.doneToast });
-          setReveal(null);
-        }}
-      />
-    );
-  } else {
-    body = (
-      <div className="auth-sec__grid">
-        <div className="auth-sec__main">
-          {status.enabled ? (
-            <EnabledPanel status={status} onReveal={setReveal} />
-          ) : crypto ? (
-            <SetupForm onReveal={setReveal} />
-          ) : (
-            <p className="auth-sec__nocrypto">
-              <ShieldOff aria-hidden="true" />
-              <span>{t('auth.notice.cryptoUnavailable')}</span>
-            </p>
-          )}
-        </div>
-        <ScopeLedger />
-      </div>
+  const fold = (id: Fold, icon: ReactNode, title: string, hint: string | undefined, body: ReactNode) => (
+    <FoldRow lead={icon} title={title} {...(hint === undefined ? {} : { hint })} open={open === id} onOpen={(on) => setOpen(on ? id : null)}>
+      {body}
+    </FoldRow>
+  );
+
+  if (reveal !== null) {
+    return (
+      <SettingsPage section="security">
+        <RecoveryKeyReveal
+          recoveryKey={reveal.recoveryKey}
+          profileName={reveal.profileName}
+          onDone={() => {
+            pushToast({ message: reveal.doneToast });
+            setReveal(null);
+            setOpen(null);
+          }}
+        />
+      </SettingsPage>
     );
   }
-
   return (
-    <SettingsPage section="security" meta={status === null ? undefined : <StatusLine status={status} />}>
-      <SettingGroup>
+    <SettingsPage section="security">
+      <SettingGroup title={t('auth.sec.others')}>
         <SettingRow id="security.hideAmounts" />
+        <Lend fold={(body) => fold('lend', <Smartphone aria-hidden="true" className="ajfold__icon" />, t('auth.lend.title'), t('auth.lend.hint'), body)} />
       </SettingGroup>
-      {body}
+      {loadError && status === null ? (
+        <Banner tone="warn" action={<Button onClick={load}>{t('auth.settings.retry')}</Button>}>
+          {t('auth.settings.error')}
+        </Banner>
+      ) : status === null ? (
+        <Skeleton label={t('auth.settings.loading')} rows={4} />
+      ) : (
+        <SettingGroup title={t('auth.password')} note={t('auth.notice.scope')}>
+          {!status.enabled && !isCryptoAvailable() ? (
+            <ListItem icon={ShieldCheck} title={t('auth.setup.title')} meta={t('auth.notice.cryptoUnavailable')} muted />
+          ) : !status.enabled ? (
+            fold('setup', <ShieldCheck aria-hidden="true" className="ajfold__icon" />, t('auth.setup.title'), undefined, <SetupForm onReveal={setReveal} />)
+          ) : (
+            <>
+              <ListItem icon={Lock} title={t('auth.lock.lockNow')} onOpen={auth.lock} />
+              <AutoLock current={status.autoLockMinutes} />
+              {fold('change', <KeyRound aria-hidden="true" className="ajfold__icon" />, t('auth.settings.change'), changedAt(t, status), <ChangePasswordForm status={status} onDone={() => setOpen(null)} />)}
+              {fold(
+                'recovery',
+                <KeyRound aria-hidden="true" className="ajfold__icon" />,
+                t('auth.recovery.regenerate'),
+                t(status.hasRecoveryKey ? 'auth.settings.recoveryOk' : 'auth.settings.recoveryMissing'),
+                <RegenerateForm status={status} onReveal={setReveal} />,
+              )}
+              {fold('disable', <LockOpen aria-hidden="true" className="ajfold__icon" />, t('auth.settings.disable'), undefined, <DisableForm status={status} onDone={() => setOpen(null)} />)}
+            </>
+          )}
+        </SettingGroup>
+      )}
     </SettingsPage>
   );
 }
 
-function StatusLine({ status }: { status: AuthStatus }) {
-  const t = useT();
-  const changed = status.passwordChangedAt === null ? null : formatDate(localIsoDate(new Date(status.passwordChangedAt)));
-  return (
-    <p className="auth-sec__status" data-on={status.enabled || undefined}>
-      {status.enabled ? <ShieldCheck aria-hidden="true" /> : <LockOpen aria-hidden="true" />}
-      <span className="auth-sec__status-main">{status.enabled ? t('auth.settings.statusOn') : t('auth.settings.statusOff')}</span>
-      {status.enabled ? (
-        <span className="auth-sec__status-meta">
-          {[
-            status.profileName === null ? null : t('auth.settings.profile', { name: status.profileName }),
-            changed === null ? null : t('auth.settings.passwordChangedAt', { date: changed }),
-          ]
-            .filter((x) => x !== null)
-            .join(' · ')}
-        </span>
-      ) : null}
-    </p>
-  );
+const changedAt = (t: ReturnType<typeof useT>, { passwordChangedAt }: AuthStatus) =>
+  passwordChangedAt === null ? undefined : t('auth.settings.passwordChangedAt', { date: formatDate(localIsoDate(new Date(passwordChangedAt))) });
+
+/** Sin ningún espacio no hay nada que prestar. */
+function Lend({ fold }: { fold: (body: ReactNode) => ReactNode }) {
+  const spaces = useWorkspaces().data;
+  const current = useSettingsSpace();
+  const first = spaces?.find((w) => w.id === current?.id) ?? spaces?.[0];
+  return spaces === undefined || first === undefined ? null : fold(<LendForm spaces={spaces} current={first.id} />);
 }
 
-/** Qué protege la contraseña, como un renglón de libro: honesto y en tres filas. */
-function ScopeLedger() {
-  const t = useT();
-  const rows = [
-    { label: t('auth.scope.entry'), value: t('auth.scope.entryValue'), icon: Lock, tone: 'on' },
-    { label: t('auth.scope.backups'), value: t('auth.scope.backupsValue'), icon: ShieldCheck, tone: 'on' },
-    { label: t('auth.scope.device'), value: t('auth.scope.deviceValue'), icon: ShieldOff, tone: 'off' },
-  ] as const;
-  return (
-    <section className="auth-scope" aria-labelledby="auth-scope-title">
-      <h2 id="auth-scope-title" className="auth-scope__title">
-        {t('auth.scope.title')}
-      </h2>
-      <dl className="auth-scope__list">
-        {rows.map(({ label, value, icon: Icon, tone }) => (
-          <div key={label} className="auth-scope__row" data-tone={tone}>
-            <dt>{label}</dt>
-            <dd>
-              <Icon aria-hidden="true" />
-              {value}
-            </dd>
-          </div>
-        ))}
-      </dl>
-      <p className="auth-scope__note">{t('auth.scope.deviceNote')}</p>
-    </section>
-  );
-}
-
-// ── Alta ──────────────────────────────────────────────────────────────────────────────
-
-type SetupField = 'profileName' | 'password' | 'confirm';
-
-function SetupForm({ onReveal }: { onReveal: (r: Reveal) => void }) {
+function AutoLock({ current }: { current: number }) {
   const t = useT();
   const cuadra = useCuadra();
-  const refs = {
-    profileName: useRef<HTMLInputElement>(null),
-    password: useRef<HTMLInputElement>(null),
-    confirm: useRef<HTMLInputElement>(null),
-  };
-  const [profileName, setProfileName] = useState('');
-  const [password, setPassword] = useState('');
-  const [confirm, setConfirm] = useState('');
-  const [errors, setErrors] = useState<SetupErrors>({});
-  const [serverError, setServerError] = useState<string | null>(null);
-  const [pending, setPending] = useState(false);
-
-  const submit = async (e: FormEvent) => {
-    e.preventDefault();
-    if (pending) return;
-    const next = validateSetup({ profileName, password, confirm });
-    setErrors(next);
-    setServerError(null);
-    const first = firstErrorField<SetupField>(next, ['profileName', 'password', 'confirm']);
-    if (first !== null) {
-      refs[first].current?.focus();
-      return;
-    }
-    setPending(true);
-    try {
-      const { recoveryKey } = await cuadra.auth.setup({ profileName, password });
-      onReveal({ recoveryKey, profileName: profileName.trim(), doneToast: 'auth.setup.done' });
-    } catch (error) {
-      setServerError(errorMessage(error, t));
-    } finally {
-      setPending(false);
-    }
-  };
-
-  const err = (k: keyof SetupErrors) => (errors[k] === undefined ? undefined : t(errors[k]));
-
+  const reversible = useReversible();
+  const name = (m: number) => (m === 0 ? t('auth.settings.autoLockNever') : m >= 60 && m % 60 === 0 ? t('auth.settings.autoLockHours', { count: m / 60 }) : t('auth.settings.autoLockMinutes', { count: m }));
   return (
-    <form className="auth-form auth-sec__form" onSubmit={(e) => void submit(e)} noValidate>
-      <h2 className="auth-form__title">{t('auth.setup.title')}</h2>
-      <Field id="profile-name" label={t('auth.setup.profileNameLabel')} help={t('auth.setup.profileNameHint')} error={err('profileName')}>
-        <Input
-          ref={refs.profileName}
-          name="username"
-          value={profileName}
-          onChange={(e) => setProfileName(e.currentTarget.value)}
-          autoComplete="username"
-          spellCheck={false}
-          autoCorrect="off"
-          enterKeyHint="next"
-          maxLength={MAX_PROFILE_NAME_LENGTH + 20}
-          required
-        />
-      </Field>
-      <PasswordField
-        ref={refs.password}
-        id="new-password"
-        label={t('auth.setup.passwordLabel')}
-        value={password}
-        onChange={setPassword}
-        autoComplete="new-password"
-        meter
-        enterKeyHint="next"
-        error={err('password')}
+    <ControlRow title={t('auth.settings.autoLockLabel')} anchor="security.lock">
+      <Select
+        aria-label={t('auth.settings.autoLockLabel')}
+        value={String(current)}
+        options={autoLockOptions(current).map((m) => ({ value: String(m), label: name(m) }))}
+        onChange={(m) =>
+          void reversible(async () => {
+            await cuadra.auth.setAutoLock(Number(m));
+            return () => cuadra.auth.setAutoLock(current);
+          })
+        }
       />
-      <PasswordField
-        ref={refs.confirm}
-        id="confirm-password"
-        label={t('auth.setup.confirmLabel')}
-        value={confirm}
-        onChange={setConfirm}
-        autoComplete="new-password"
-        enterKeyHint="done"
-        error={err('confirm')}
-      />
-      {serverError === null ? null : (
-        <p className="auth-form__error" role="alert">
-          {serverError}
-        </p>
-      )}
-      <p className="auth-form__note">{t('auth.notice.noRecovery')}</p>
-      <div className="auth-form__actions">
-        <Button type="submit" variant="primary" icon={ShieldCheck} loading={pending}>
-          {t('auth.setup.submit')}
-        </Button>
-      </div>
-    </form>
-  );
-}
-
-// ── Activada ──────────────────────────────────────────────────────────────────────────
-
-function EnabledPanel({ status, onReveal }: { status: AuthStatus; onReveal: (r: Reveal) => void }) {
-  const t = useT();
-  const auth = useAuth();
-  return (
-    <div className="auth-sec__stack">
-      <div className="auth-sec__lockrow">
-        <Button icon={Lock} onClick={() => auth.lock()}>
-          {t('auth.lock.lockNow')}
-        </Button>
-      </div>
-      <AutoLockChoice current={status.autoLockMinutes} />
-      <div className="auth-acts">
-        <ActionDetails title={t('auth.settings.change')} icon={KeyRound}>
-          <ChangePasswordForm status={status} />
-        </ActionDetails>
-        <ActionDetails title={t('auth.recovery.regenerate')} icon={KeyRound}>
-          <RegenerateForm status={status} onReveal={onReveal} />
-        </ActionDetails>
-        <ActionDetails title={t('auth.settings.disable')} icon={LockOpen} tone="danger">
-          <DisableForm status={status} />
-        </ActionDetails>
-      </div>
-    </div>
-  );
-}
-
-function ActionDetails({ title, icon: Icon, tone, children }: { title: string; icon: typeof Lock; tone?: 'danger'; children: ReactNode }) {
-  return (
-    <details name="auth-action" className="auth-act" data-tone={tone}>
-      <summary className="auth-act__summary">
-        <Icon aria-hidden="true" />
-        <span>{title}</span>
-      </summary>
-      <div className="auth-act__body">{children}</div>
-    </details>
-  );
-}
-
-function minutesLabel(t: ReturnType<typeof useT>, m: number): string {
-  if (m === 0) return t('auth.settings.autoLockNever');
-  if (m >= 60 && m % 60 === 0) return t('auth.settings.autoLockHours', { count: m / 60 });
-  return t('auth.settings.autoLockMinutes', { count: m });
-}
-
-function AutoLockChoice({ current }: { current: number }) {
-  const t = useT();
-  const cuadra = useCuadra();
-  const [saved, setSaved] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const options = autoLockOptions(current);
-  const change = async (m: number) => {
-    setError(null);
-    setSaved(null);
-    try {
-      await cuadra.auth.setAutoLock(m);
-      setSaved(t('auth.settings.autoLockSaved', { value: minutesLabel(t, m) }));
-    } catch (e) {
-      setError(errorMessage(e, t));
-    }
-  };
-  return (
-    <fieldset className="auth-auto">
-      <legend className="auth-auto__legend">{t('auth.settings.autoLockLabel')}</legend>
-      <div className="auth-auto__opts">
-        {options.map((m) => (
-          <label key={m} className="auth-auto__opt">
-            <input type="radio" name="auto-lock" value={m} checked={current === m} onChange={() => void change(m)} />
-            <span>{minutesLabel(t, m)}</span>
-          </label>
-        ))}
-      </div>
-      <p className="auth-auto__status" role="status">
-        {error ?? saved ?? ''}
-      </p>
-    </fieldset>
-  );
-}
-
-/** Estado común de los formularios que piden la contraseña actual (cuentan como intento fallido). */
-function useCurrentPasswordForm(status: AuthStatus) {
-  const t = useT();
-  const [failureRetry, setFailureRetry] = useState<string | null>(null);
-  const left = useCountdown(laterRetryAt(failureRetry, status.retryAt));
-  const handle = (error: unknown): { current?: string; general?: string } => {
-    const f = classifyUnlockError(error);
-    if (f.kind === 'wrong') {
-      setFailureRetry(f.retryAt);
-      return { current: t('auth.form.wrongCurrent') };
-    }
-    if (f.kind === 'wait') {
-      setFailureRetry(f.retryAt);
-      return {};
-    }
-    return { general: errorMessage(error, t) };
-  };
-  return { waiting: left > 0, clock: formatCountdown(left), handle };
-}
-
-function WaitLine({ clock }: { clock: string }) {
-  const t = useT();
-  return (
-    <p className="auth-form__wait">
-      <span role="status">{t('auth.lock.waitReason')}</span>{' '}
-      <span role="timer" className="num">
-        {t('auth.lock.waitShort', { time: clock })}
-      </span>
-    </p>
-  );
-}
-
-function ChangePasswordForm({ status }: { status: AuthStatus }) {
-  const t = useT();
-  const cuadra = useCuadra();
-  const pushToast = usePushToast();
-  const refs = {
-    current: useRef<HTMLInputElement>(null),
-    password: useRef<HTMLInputElement>(null),
-    confirm: useRef<HTMLInputElement>(null),
-  };
-  const [current, setCurrent] = useState('');
-  const [password, setPassword] = useState('');
-  const [confirm, setConfirm] = useState('');
-  const [errors, setErrors] = useState<{ current?: string; password?: string; confirm?: string; general?: string }>({});
-  const [pending, setPending] = useState(false);
-  const { waiting, clock, handle } = useCurrentPasswordForm(status);
-
-  const submit = async (e: FormEvent) => {
-    e.preventDefault();
-    if (pending || waiting) return;
-    const v = validateNewPassword({ password, confirm });
-    const next = {
-      ...(current.length === 0 ? { current: t('auth.settings.changePasswordFirst') } : {}),
-      ...(v.password === undefined ? {} : { password: t(v.password) }),
-      ...(v.confirm === undefined ? {} : { confirm: t(v.confirm) }),
-    };
-    setErrors(next);
-    const first = firstErrorField<'current' | 'password' | 'confirm'>(next, ['current', 'password', 'confirm']);
-    if (first !== null) {
-      refs[first].current?.focus();
-      return;
-    }
-    setPending(true);
-    try {
-      await cuadra.auth.changePassword(current, password);
-      setCurrent('');
-      setPassword('');
-      setConfirm('');
-      pushToast({ message: 'auth.settings.changeDone' });
-    } catch (error) {
-      const r = handle(error);
-      setErrors(r);
-      if (r.current !== undefined) {
-        refs.current.current?.focus();
-        refs.current.current?.select();
-      }
-    } finally {
-      setPending(false);
-    }
-  };
-
-  return (
-    <form className="auth-form" onSubmit={(e) => void submit(e)} noValidate>
-      <input type="text" name="username" autoComplete="username" value={status.profileName ?? ''} readOnly hidden />
-      <PasswordField
-        ref={refs.current}
-        id="change-current-password"
-        label={t('auth.settings.currentPasswordLabel')}
-        value={current}
-        onChange={setCurrent}
-        autoComplete="current-password"
-        enterKeyHint="next"
-        error={errors.current}
-      />
-      <PasswordField
-        ref={refs.password}
-        id="change-new-password"
-        label={t('auth.settings.newPasswordLabel')}
-        value={password}
-        onChange={setPassword}
-        autoComplete="new-password"
-        meter
-        enterKeyHint="next"
-        error={errors.password}
-      />
-      <PasswordField
-        ref={refs.confirm}
-        id="change-confirm-password"
-        label={t('auth.setup.confirmLabel')}
-        value={confirm}
-        onChange={setConfirm}
-        autoComplete="new-password"
-        enterKeyHint="done"
-        error={errors.confirm}
-      />
-      {errors.general === undefined ? null : (
-        <p className="auth-form__error" role="alert">
-          {errors.general}
-        </p>
-      )}
-      <p className="auth-form__note">{t('auth.notice.oldBackups')}</p>
-      {waiting ? <WaitLine clock={clock} /> : null}
-      <div className="auth-form__actions">
-        <Button type="submit" loading={pending} disabled={waiting} disabledReason={t('auth.lock.waitReason')}>
-          {t('auth.settings.changeSubmit')}
-        </Button>
-      </div>
-    </form>
-  );
-}
-
-function SinglePasswordForm({
-  status,
-  id,
-  note,
-  submitLabel,
-  danger,
-  onSubmit,
-}: {
-  status: AuthStatus;
-  id: string;
-  note: string;
-  submitLabel: string;
-  danger?: boolean;
-  onSubmit: (password: string) => Promise<void>;
-}) {
-  const t = useT();
-  const ref = useRef<HTMLInputElement>(null);
-  const [password, setPassword] = useState('');
-  const [errors, setErrors] = useState<{ current?: string; general?: string }>({});
-  const [pending, setPending] = useState(false);
-  const { waiting, clock, handle } = useCurrentPasswordForm(status);
-
-  const submit = async (e: FormEvent) => {
-    e.preventDefault();
-    if (pending || waiting) return;
-    if (password.length === 0) {
-      setErrors({ current: t('auth.settings.changePasswordFirst') });
-      ref.current?.focus();
-      return;
-    }
-    setPending(true);
-    try {
-      await onSubmit(password);
-    } catch (error) {
-      const r = handle(error);
-      setErrors(r);
-      ref.current?.focus();
-      ref.current?.select();
-    } finally {
-      setPending(false);
-    }
-  };
-
-  return (
-    <form className="auth-form" onSubmit={(e) => void submit(e)} noValidate>
-      <p className="auth-form__note">{note}</p>
-      <input type="text" name="username" autoComplete="username" value={status.profileName ?? ''} readOnly hidden />
-      <PasswordField
-        ref={ref}
-        id={id}
-        label={t('auth.settings.currentPasswordLabel')}
-        value={password}
-        onChange={setPassword}
-        autoComplete="current-password"
-        enterKeyHint="done"
-        error={errors.current}
-      />
-      {errors.general === undefined ? null : (
-        <p className="auth-form__error" role="alert">
-          {errors.general}
-        </p>
-      )}
-      {waiting ? <WaitLine clock={clock} /> : null}
-      <div className="auth-form__actions">
-        <Button type="submit" variant={danger === true ? 'danger' : 'secondary'} loading={pending} disabled={waiting} disabledReason={t('auth.lock.waitReason')}>
-          {submitLabel}
-        </Button>
-      </div>
-    </form>
-  );
-}
-
-function RegenerateForm({ status, onReveal }: { status: AuthStatus; onReveal: (r: Reveal) => void }) {
-  const t = useT();
-  const cuadra = useCuadra();
-  return (
-    <SinglePasswordForm
-      status={status}
-      id="regen-current-password"
-      note={t('auth.recovery.regenerateBody')}
-      submitLabel={t('auth.settings.regenerateSubmit')}
-      onSubmit={async (password) => {
-        const { recoveryKey } = await cuadra.auth.regenerateRecoveryKey(password);
-        onReveal({ recoveryKey, profileName: status.profileName, doneToast: 'auth.recovery.created' });
-      }}
-    />
-  );
-}
-
-function DisableForm({ status }: { status: AuthStatus }) {
-  const t = useT();
-  const cuadra = useCuadra();
-  const pushToast = usePushToast();
-  return (
-    <SinglePasswordForm
-      status={status}
-      id="disable-current-password"
-      note={t('auth.settings.disableBody')}
-      submitLabel={t('auth.settings.disableSubmit')}
-      danger
-      onSubmit={async (password) => {
-        await cuadra.auth.disable(password);
-        pushToast({ message: 'auth.settings.disableDone' });
-      }}
-    />
+    </ControlRow>
   );
 }

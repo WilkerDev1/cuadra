@@ -52,6 +52,8 @@ export interface WorkspaceSettingsMap {
   'subscriptions.dismissed': string[];
   /** Cómo salió la última verificación del libro. La escribe la pantalla que verifica, al terminar. */
   'integrity.last': { checkedAt: Timestamp; problemCount: number } | null;
+  /** Desde qué monto avisa una señal. 0: desde cualquiera. */
+  'signals.minMinor': Minor;
   /** Hasta cuánto es un gasto hormiga. null: el que sale de lo que gasta cada quien. */
   'smallSpend.capMinor': Minor | null;
   /** Lo que se contestó al empezar (core/profile). null: el espacio nació sin preguntas. */
@@ -188,6 +190,7 @@ export const WORKSPACE_SETTINGS_SPEC: { [K in keyof WorkspaceSettingsMap]: Spec<
       return typeof v === 'object' && isDate(x.checkedAt) && Number.isSafeInteger(x.problemCount) && (x.problemCount as number) >= 0;
     },
   },
+  'signals.minMinor': { fallback: 0, valid: (v): v is Minor => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 },
   'smallSpend.capMinor': { fallback: null, valid: (v): v is Minor | null => v === null || (Money.isValidAmount(v) && v > 0) },
   'books.fiscalYearStart': { fallback: 1, valid: isFiscalMonth },
   'invoices.issuer': { fallback: { legalName: '', taxId: '', address: '', phone: '', email: '', footer: '' }, valid: isIssuer },

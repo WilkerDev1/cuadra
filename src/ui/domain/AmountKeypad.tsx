@@ -205,7 +205,7 @@ export const AmountKeypad = forwardRef<AmountKeypadHandle, AmountKeypadProps>(fu
           <span className="ui-keypad__row">
             {showKindWord ? <span className="ui-keypad__kind">{t(`ui.kind.${kind}`)}</span> : null}
             <span key={shake} className={cx('ui-keypad__value', shake > 0 && 'is-shaking')}>
-              <AmountText minor={minor} size="hero" highlight={minor > 0} currency={currency} locale={loc} neutral />
+              <AmountText minor={minor} size="hero" reveal highlight={minor > 0} currency={currency} locale={loc} neutral />
             </span>
           </span>
           <span id={msgId} className="ui-keypad__msg" data-visible={msgText !== '' || undefined}>

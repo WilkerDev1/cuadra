@@ -130,7 +130,7 @@ function FieldEntry({ kind, expr, onExprChange, onSubmit, onAnother, submitLabel
         <span className="cap-form__expr num" aria-hidden={!(parsed.status === 'ok' && parsed.hasOps)}>
           {parsed.status === 'ok' && parsed.hasOps ? formatExpression(parsed.expr, locale) : ' '}
         </span>
-        <AmountText minor={shown} size="hero" {...(typed !== null && shown > 0 ? { kind: typed } : { neutral: true })} currency={currency} />
+        <AmountText minor={shown} size="hero" reveal {...(typed !== null && shown > 0 ? { kind: typed } : { neutral: true })} currency={currency} />
       </output>
       <Field id={inputId} label={t('amount.label')} {...(invalid ? { error: message } : {})}>
         <Input

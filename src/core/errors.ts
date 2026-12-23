@@ -65,6 +65,9 @@ export const ERROR_CODES = [
   'password_too_long',
   'profile_name_required',
   'invalid_auto_lock',
+  'invalid_pin', // el PIN para prestar el aparato: 4 a 8 cifras
+  'wrong_pin',
+  'app_lent', // ya está prestado
   'crypto_unavailable', // sin crypto.subtle (contexto no seguro: http://ip-de-la-red)
   // 0.2: periodos cerrados, fijos y deudas.
   'fiscal_profile_invalid', // una respuesta del perfil fiscal no es de las posibles: details.field

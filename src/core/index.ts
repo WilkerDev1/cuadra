@@ -436,6 +436,7 @@ export {
   AUTH_MAX_PASSWORD_LENGTH,
   AUTH_MAX_PROFILE_NAME_LENGTH,
   AUTH_MIN_PASSWORD_LENGTH,
+  AUTH_PIN_PATTERN,
 } from './services/auth';
 
 export type { AccountsService, OpeningInput } from './services/accounts';
