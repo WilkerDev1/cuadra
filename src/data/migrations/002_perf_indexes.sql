@@ -7,5 +7,9 @@ CREATE INDEX tx_ws_book ON transactions (workspace_id, account_id, date, status,
 DROP INDEX tx_account_date;
 CREATE INDEX tx_account_date ON transactions (account_id, date, seq, status, direction, amount_minor);
 
+-- El listado por fecha, en su orden exacto: los primeros 50 (o los 8 del panel) sin ordenar antes todo el libro.
+DROP INDEX tx_ws_status;
+CREATE INDEX tx_ws_status ON transactions (workspace_id, status, date, recorded_at, id);
+
 -- Ninguna consulta busca por descripción exacta (la búsqueda usa search_text) y encarecía cada alta.
 DROP INDEX tx_ws_desc;

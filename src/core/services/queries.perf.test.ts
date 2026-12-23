@@ -163,7 +163,7 @@ describe(`queries con ${N} movimientos`, () => {
       "SELECT t.id FROM transactions t WHERE t.workspace_id = :ws AND t.status = 'active' ORDER BY t.date DESC, t.recorded_at DESC, t.id DESC LIMIT 51",
       { ws },
     );
-    expect(page).toMatch(/USING INDEX tx_ws_(date|status)/);
+    expect(page).toMatch(/USING (COVERING )?INDEX tx_ws_(date|status)/);
     // Listado de una cuenta: índice de cuenta y fecha, sin ordenar aparte.
     const account = await plan(
       "SELECT t.id FROM transactions t WHERE t.workspace_id = :ws AND t.status = 'active' AND t.account_id IN (:a) ORDER BY t.date DESC, t.seq DESC LIMIT 51",

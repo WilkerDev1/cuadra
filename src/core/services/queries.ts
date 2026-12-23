@@ -1096,7 +1096,7 @@ interface CubeCell {
 }
 
 /**
- * Un solo recorrido de los movimientos del espacio agrupado por cuenta y día (índice tx_ws_date). A escala
+ * Un solo recorrido de los movimientos del espacio agrupado por cuenta y día (índice tx_ws_book). A escala
  * real son unos pocos miles de celdas, de las que salen saldos, flujo, totales por periodo y series.
  */
 async function queryCube(exec: SqlExecutor, workspaceId: Id): Promise<CubeCell[]> {

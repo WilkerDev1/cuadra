@@ -85,6 +85,8 @@ describe('planes de consulta y viajes al motor', () => {
   it('el panel de inicio suma los saldos desde el índice, sin abrir cada movimiento', async () => {
     const { trips: n, plans } = await watch(() => cuadra.queries.dashboard(ws));
     expect(planOf(plans, 'GROUP BY t.account_id, t.date')).toMatch(/USING COVERING INDEX tx_ws_book/);
+    // Los últimos movimientos salen ya ordenados del índice: ordenar el libro entero para 8 filas era lo más lento.
+    expect(planOf(plans, 'LIMIT :lim')).not.toMatch(/SEARCH t [^|]*\| USE TEMP B-TREE/);
     for (const p of plans) expect(p.plan, p.sql).not.toMatch(FULL_SCAN);
     expect(n).toBeLessThanOrEqual(8);
   });
@@ -92,6 +94,7 @@ describe('planes de consulta y viajes al motor', () => {
   it('el listado: totales desde el índice y saldo corrido sin abrir cada fila de la cuenta', async () => {
     const all = await watch(() => cuadra.queries.listTransactions(ws, { filter: {} }));
     expect(planOf(all.plans, 'ws_exists')).toMatch(/USING COVERING INDEX tx_ws_book/);
+    expect(planOf(all.plans, 'LIMIT :lim')).not.toMatch(/SEARCH t [^|]*\| USE TEMP B-TREE/);
     expect(all.trips).toBeLessThanOrEqual(3);
     const one = await watch(() => cuadra.queries.listTransactions(ws, { filter: { accountIds: [cash] } }));
     expect(planOf(one.plans, 'running_minor')).toMatch(/USING COVERING INDEX tx_account_date/);
