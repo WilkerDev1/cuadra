@@ -47,6 +47,8 @@ import {
   requireSchedule,
   rowsOf,
   scheduleToRecord,
+  endedBeforeStart,
+  neverWas,
   occurrenceLine,
   skipIdleDates,
   writeOccurrences,
@@ -873,7 +875,7 @@ export function createSchedulesService(deps: CoreDeps): SchedulesService {
     const now = ctx.clock.now().toISOString();
     const created = say.message === 'audit.schedule.undo_create';
     const pausedAt = past.lines.find((l) => l.path === 'paused_at')?.old as string | undefined;
-    const endedAt = created ? now : (past.lines.find((l) => l.path === 'ended_at')?.old as string | undefined);
+    const endedAt = created ? endedBeforeStart(s) : (past.lines.find((l) => l.path === 'ended_at')?.old as string | undefined);
     if (s.endedAt !== null || (pausedAt !== undefined && s.pausedAt !== null)) return { done: [], failed: [] };
     const [column, old, value] = pausedAt === undefined ? (['ended_at', s.endedAt, endedAt ?? now] as const) : (['paused_at', s.pausedAt, pausedAt] as const);
     await ctx.tx.run(`UPDATE schedules SET ${column} = ?, updated_at = ? WHERE id = ?`, [value, now, s.id]);
@@ -946,7 +948,7 @@ export function createSchedulesService(deps: CoreDeps): SchedulesService {
     async list(workspaceId, opts = {}) {
       return readTx(deps, async (tx) => {
         const st = await loadUpcoming(tx, workspaceId, today(), { includeEnded: opts.includeEnded ?? false });
-        return st.schedules.map((s) => toView(st, s));
+        return st.schedules.filter((s) => !neverWas(s)).map((s) => toView(st, s));
       });
     },
 

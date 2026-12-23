@@ -16,7 +16,7 @@ import { groupFieldValues, selectColumns, type FieldValueRecord } from '../sql/r
 import { normalizeSearch } from '../text';
 import type { FieldValue, FieldValues, Id, IsoDate, Minor, ScheduleRule } from '../types';
 import { receiptHeadSql, receiptMinorSql } from './receipts';
-import { loadSchedules, marks } from './schedule-store';
+import { loadSchedules, marks, neverWas } from './schedule-store';
 import type { CreateScheduleInput } from './schedules';
 import { fieldValueEquals, type WorkspaceContext } from './validation';
 
@@ -224,7 +224,7 @@ export async function suggestSchedules(
     for (const [key, group] of await groupsSince(tx, workspaceId, addDays(today, -YEARLY_WINDOW_DAYS), today, YEARLY_MAX_TIMES)) if (isYearly(group.seen)) merged.set(key, group);
   }
 
-  const schedules = await loadSchedules(tx, workspaceId, { includeEnded: true });
+  const schedules = (await loadSchedules(tx, workspaceId, { includeEnded: true })).filter((s) => !neverWas(s));
   const covered = new Set(schedules.flatMap((s) => (s.kind === 'expense' ? (matchService(s.description)?.key ?? []) : [])));
   const found: ScheduleSuggestion[] = [];
   for (const [key, { kind, seen, service }] of merged) {

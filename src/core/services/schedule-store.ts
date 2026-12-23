@@ -198,6 +198,10 @@ export async function writeOccurrences(
   ctx.touch('schedule_occurrences');
 }
 
+/** Se deshizo al crearlo: terminó antes de empezar. No sale en las listas ni tapa lo que se detecta; su historial se conserva. */
+export const neverWas = (s: Pick<Schedule, 'createdAt' | 'endedAt'>): boolean => s.endedAt !== null && s.endedAt < s.createdAt;
+export const endedBeforeStart = (s: Pick<Schedule, 'createdAt'>): string => new Date(Date.parse(s.createdAt) - 1).toISOString();
+
 /** Una fecha que cambia, en el historial. */
 export const occurrenceLine = (ref: { scheduleId: Id; dueDate: IsoDate }, old: string | null, next: string) => ({ entityId: ref.scheduleId, path: `occurrence:${ref.dueDate}`, old, new: next });
 

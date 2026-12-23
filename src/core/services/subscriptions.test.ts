@@ -163,7 +163,7 @@ describe('deshacer', () => {
     const m = await make('Netflix', 69_500);
     await h.cuadra.schedules.undo(m.auditActionId!);
     expect(await subs().overview(ws)).toMatchObject({ active: [], cancelled: [], monthlyMinor: 0, savedYearlyMinor: 0 });
-    expect(await h.cuadra.schedules.list(ws)).toEqual([]);
+    expect(await h.cuadra.schedules.list(ws, { includeEnded: true })).toEqual([]);
     expect((await h.cuadra.audit.list(ws, {})).items[0]).toMatchObject({ action: 'end', message: 'audit.schedule.undo_create', params: { description: 'Netflix' } });
     // Repetirlo no cambia nada.
     expect((await h.cuadra.schedules.undo(m.auditActionId!)).auditActionId).toBeNull();
@@ -171,8 +171,10 @@ describe('deshacer', () => {
   it('tampoco la aceptada de una sugerencia', async () => {
     await pay('Netflix', ['2026-05-10', '2026-06-10'], 69_500);
     const m = await subs().accept(ws, (await subs().suggest(ws))[0]!.key);
+    expect(await subs().suggest(ws)).toEqual([]);
     await h.cuadra.schedules.undo(m.auditActionId!);
     expect(await subs().overview(ws)).toMatchObject({ active: [], cancelled: [], savedYearlyMinor: 0 });
+    expect(await subs().suggest(ws)).toHaveLength(1); // se vuelve a proponer
   });
   it('volver a ponerla en marcha: otra vez cancelada en su fecha, con lo que se cobró después y sin fechas omitidas', async () => {
     const id = (await make('Netflix', 69_500, { rule: monthly(10, '2026-06-10') })).value.scheduleId;
