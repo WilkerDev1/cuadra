@@ -36,7 +36,14 @@ export function createRestoreCopySink(deps: { store?: ByteStore } = {}): ((copy:
   return async (copy) => {
     store ??= deps.store === undefined ? openIdbStore() : Promise.resolve(deps.store);
     const at = new Date(copy.createdAt);
-    await saveSnapshot(await store, `antes-de-restaurar:${copy.name}`, copy.bytes, Number.isNaN(at.getTime()) ? new Date() : at);
+    let ready: ByteStore;
+    try {
+      ready = await store;
+    } catch (err) {
+      store = null; // un fallo al abrir no deja la restauración rota hasta recargar
+      throw err;
+    }
+    await saveSnapshot(ready, `antes-de-restaurar:${copy.name}`, copy.bytes, Number.isNaN(at.getTime()) ? new Date() : at);
   };
 }
 
@@ -84,9 +91,39 @@ export interface OpenDatabaseDeps {
   locks?: LockManager | null;
   createChannel?: TabLockOptions['createChannel'];
   storage?: Pick<StorageManager, 'persist'> | null;
+  /** ¿Este navegador ya guardó el libro en OPFS alguna vez? Por defecto, una marca en localStorage. */
+  opfsMarker?: OpfsMarker;
+  /** Esperas entre reintentos de OPFS cuando el libro vive ahí. */
+  retryDelaysMs?: readonly number[];
   /** Para escuchar visibilitychange/pagehide; null en pruebas. */
   lifecycle?: Pick<Window, 'addEventListener' | 'removeEventListener'> | null;
 }
+
+export interface OpfsMarker {
+  get(): boolean;
+  set(): void;
+}
+
+const OPFS_MARKER_KEY = 'cuadra.opfs';
+/** Al recargar deprisa, el worker de la página anterior tarda un momento en soltar los archivos de OPFS. */
+const OPFS_RETRY_DELAYS_MS = [150, 400, 1000, 2000] as const;
+
+const localMarker: OpfsMarker = {
+  get() {
+    try {
+      return globalThis.localStorage?.getItem(OPFS_MARKER_KEY) === '1';
+    } catch {
+      return false;
+    }
+  },
+  set() {
+    try {
+      globalThis.localStorage?.setItem(OPFS_MARKER_KEY, '1');
+    } catch {
+      // sin localStorage no hay marca: se comporta como la primera vez
+    }
+  },
+};
 
 type TauriModule = {
   openTauriDriver: () => Promise<SqlDriver>;
@@ -200,17 +237,46 @@ export async function openDatabase(options: OpenDatabaseOptions = {}, deps: Open
 
   try {
     const persistGranted = await requestPersistence(deps.storage);
-    const client = new WorkerClient((deps.spawnWorker ?? spawnDbWorker)());
-    client.onEvent((event) => {
-      if (event.event === 'persist_error') options.onPersistError?.(event.message);
-    });
+    const connect = (): WorkerClient => {
+      const next = new WorkerClient((deps.spawnWorker ?? spawnDbWorker)());
+      next.onEvent((event) => {
+        if (event.event === 'persist_error') options.onPersistError?.(event.message);
+      });
+      return next;
+    };
+    const marker = deps.opfsMarker ?? localMarker;
+    const opfsHasBook = marker.get();
+    const delays = opfsHasBook ? [...(deps.retryDelaysMs ?? OPFS_RETRY_DELAYS_MS)] : [];
+    let client = connect();
 
     let fallbackReason: string | null = null;
-    try {
-      driver = await openWasmDriver(client, { mode: 'opfs' });
-    } catch (err) {
-      if (err instanceof DomainError) throw err; // sqlite_too_old: no tiene sentido reintentar
-      fallbackReason = err instanceof Error ? err.message : String(err);
+    for (;;) {
+      try {
+        driver = await openWasmDriver(client, { mode: 'opfs' });
+        marker.set();
+        break;
+      } catch (err) {
+        if (err instanceof DomainError) {
+          client.terminate();
+          throw err; // sqlite_too_old: no tiene sentido reintentar
+        }
+        fallbackReason = err instanceof Error ? err.message : String(err);
+      }
+      const delay = delays.shift();
+      if (delay === undefined) break;
+      // sqlite-wasm recuerda el fallo de instalación: hace falta un worker nuevo.
+      client.terminate();
+      await new Promise((resolve) => setTimeout(resolve, delay));
+      if (released) throw new DataError('database_released');
+      client = connect();
+    }
+    if (driver !== null) fallbackReason = null;
+    else if (opfsHasBook) {
+      // El libro está en OPFS y no se deja abrir. Caer a otro almacenamiento enseñaría un libro vacío (o uno viejo) y
+      // lo que se anotara ahí quedaría en un segundo libro (ADR-9): mejor decirlo y no tocar nada.
+      client.terminate();
+      throw new DataError('storage_unavailable', 'No se pudo abrir el libro guardado en este navegador', { opfs: fallbackReason });
+    } else {
       try {
         driver = await openWasmDriver(client, { mode: 'memory-idb' });
       } catch (fallbackErr) {

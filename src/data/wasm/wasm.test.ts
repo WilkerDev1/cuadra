@@ -19,11 +19,54 @@ interface FakeWorker extends WorkerPortLike {
   readonly terminated: boolean;
 }
 
-function fakeWorker(store: ByteStore | null, persistDelayMs = 5): FakeWorker {
+/**
+ * El SQLite de Node con un OPFS de mentira: los archivos viven en `files` y sobreviven al «worker». `fail` hace fallar
+ * la instalación, como cuando el worker de la página anterior aún no soltó los archivos.
+ */
+function withOpfs(files: Map<string, Uint8Array>, fail: () => boolean = () => false): () => Promise<Sqlite3Static> {
+  return async () => {
+    const real = await loadSqlite();
+    class PoolDb extends real.oo1.DB {
+      constructor(private readonly file: string) {
+        super(':memory:', 'c');
+        const bytes = files.get(file);
+        if (bytes === undefined) {
+          files.set(file, new Uint8Array());
+        } else if (bytes.byteLength > 0) {
+          const p = real.wasm.allocFromTypedArray(bytes);
+          const flags = real.capi.SQLITE_DESERIALIZE_FREEONCLOSE | real.capi.SQLITE_DESERIALIZE_RESIZEABLE;
+          this.checkRc(real.capi.sqlite3_deserialize(this.pointer!, 'main', p, bytes.byteLength, bytes.byteLength, flags));
+        }
+      }
+      override close(): void {
+        if (this.pointer !== undefined) files.set(this.file, real.capi.sqlite3_js_db_export(this.pointer));
+        super.close();
+      }
+    }
+    const pool = {
+      isPaused: () => false,
+      pauseVfs: () => undefined,
+      getFileNames: () => [...files.keys()],
+      importDb: async (name: string, bytes: Uint8Array) => {
+        files.set(name, bytes.slice());
+        return bytes.byteLength;
+      },
+      OpfsSAHPoolDb: PoolDb,
+    };
+    return Object.assign(Object.create(real) as Sqlite3Static, {
+      installOpfsSAHPoolVfs: async () => {
+        if (fail()) throw new Error('NoModificationAllowedError: Access Handles cannot be created');
+        return pool as never;
+      },
+    });
+  };
+}
+
+function fakeWorker(store: ByteStore | null, persistDelayMs = 5, load: () => Promise<Sqlite3Static> = loadSqlite): FakeWorker {
   const { port1, port2 } = new MessageChannel();
   let terminated = false;
   const host = createWorkerHost({
-    loadSqlite,
+    loadSqlite: load,
     openByteStore: async () => store,
     persistDelayMs,
     post: (message, transfer) => port2.postMessage(message, transfer ?? []),
@@ -299,6 +342,80 @@ describe('openDatabase', () => {
     expect(error).toBeInstanceOf(Error);
     expect(error).not.toMatchObject({ code: 'tauri_driver_pending' });
     expect(wasmTried).toBe(false);
+  });
+
+  const marker = (on = false) => {
+    let seen = on;
+    return { get: () => seen, set: () => void (seen = true) };
+  };
+  const NOTE = "INSERT INTO settings (scope_id, key, value, updated_at) VALUES ('', 'who', '\"yo\"', 't')";
+  const READ_NOTE = "SELECT value FROM settings WHERE key = 'who'";
+
+  it('OPFS ocupado un momento (recarga rápida): reintenta con otro worker y abre el mismo libro', async () => {
+    const store = createMemoryByteStore();
+    const files = new Map<string, Uint8Array>();
+    const opfsMarker = marker();
+    let failures = 0;
+    const spawned: FakeWorker[] = [];
+    const options = {
+      ...deps(store),
+      opfsMarker,
+      retryDelaysMs: [1, 1, 1],
+      spawnWorker: () => {
+        const w = fakeWorker(store, 5, withOpfs(files, () => failures-- > 0));
+        spawned.push(w);
+        return w;
+      },
+    };
+    const first = await openDatabase({}, options);
+    expect(first.info.kind).toBe('wasm-opfs');
+    expect(opfsMarker.get()).toBe(true);
+    await first.run(NOTE);
+    await first.close();
+
+    failures = 2;
+    spawned.length = 0;
+    const again = await openDatabase({}, options);
+    open.push(again);
+    expect(again.info.kind).toBe('wasm-opfs');
+    expect(await again.get(READ_NOTE)).toEqual({ value: '"yo"' });
+    expect(spawned.map((w) => w.terminated)).toEqual([true, true, false]);
+  });
+
+  it('si el libro está en OPFS y no se puede abrir, da error: nunca enseña un libro vacío', async () => {
+    const store = createMemoryByteStore();
+    const options = {
+      ...deps(store),
+      opfsMarker: marker(true),
+      retryDelaysMs: [1, 1],
+      spawnWorker: () => fakeWorker(store, 5, withOpfs(new Map(), () => true)),
+    };
+    await expect(openDatabase({}, options)).rejects.toMatchObject({ name: 'DataError', code: 'storage_unavailable' });
+    expect(await store.keys()).toEqual([]);
+  });
+
+  it('cuando el navegador estrena OPFS, el libro que estaba en IndexedDB pasa a OPFS', async () => {
+    const store = createMemoryByteStore();
+    const before = await openDatabase({}, deps(store));
+    expect(before.info.kind).toBe('wasm-memory-idb');
+    await before.run(NOTE);
+    await before.close();
+
+    const files = new Map<string, Uint8Array>();
+    const options = { ...deps(store), opfsMarker: marker(), spawnWorker: () => fakeWorker(store, 5, withOpfs(files)) };
+    const after = await openDatabase({}, options);
+    expect(after.info.kind).toBe('wasm-opfs');
+    expect(await after.get(READ_NOTE)).toEqual({ value: '"yo"' });
+    await after.run("UPDATE settings SET value = '\"ahora en OPFS\"' WHERE key = 'who'");
+    await after.close();
+    // La copia vieja queda como copia automática, no como un segundo libro que pueda volver a abrirse.
+    const keys = await store.keys();
+    expect(keys.filter((k) => k.startsWith(SNAPSHOT_PREFIX))).toHaveLength(1);
+    expect(keys).toHaveLength(1);
+
+    const again = await openDatabase({}, options);
+    open.push(again);
+    expect(await again.get(READ_NOTE)).toEqual({ value: '"ahora en OPFS"' });
   });
 
   it('una BD de una versión más nueva no se toca: db_from_newer_version', async () => {
