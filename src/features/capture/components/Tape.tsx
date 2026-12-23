@@ -42,7 +42,7 @@ export function TapeTotals({ sumMinor, controlMinor, count }: TapeTotalsProps) {
           <DoubleRule animate animateKey={sumMinor} />
           <p className="cap-tape__cuadra">
             <span>{t('tape.square')}</span>
-            <Stamp animate size="2.25rem" label={t('tape.squareLabel')} />
+            <Stamp play size="2.25rem" label={t('tape.squareLabel')} />
           </p>
         </div>
       ) : (

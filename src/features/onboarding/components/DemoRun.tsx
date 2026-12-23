@@ -1,4 +1,4 @@
-import { Banner, Button, Stamp } from '../../../ui';
+import { Banner, Button, DoneMark } from '../../../ui';
 import { useT } from '../../../i18n';
 import type { DemoPhase } from '../logic';
 
@@ -11,7 +11,7 @@ export interface DemoState {
   failed: string | null;
 }
 
-/** Barra de progreso real de `demo.seedAll`: porcentaje, fase y perfil en curso. Al terminar, el sello. */
+/** Barra de progreso real de `demo.seedAll`: porcentaje, fase y perfil en curso. */
 export function DemoRun({ state, onRetry, onBack }: { state: DemoState; onRetry: () => void; onBack: () => void }) {
   const t = useT();
   const done = state.phase === 'done' && state.failed === null;
@@ -31,7 +31,7 @@ export function DemoRun({ state, onRetry, onBack }: { state: DemoState; onRetry:
         </>
       ) : done ? (
         <div className="onb-run__done" role="status">
-          <Stamp animate size="5rem" label={t('onboarding.demo.done')} />
+          <DoneMark size="5rem" />
           <p className="onb-run__phase">{t('onboarding.demo.done')}</p>
         </div>
       ) : (

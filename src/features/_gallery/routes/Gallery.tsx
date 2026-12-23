@@ -290,7 +290,7 @@ function Marks() {
   return (
     <>
       <Row>
-        <Stamp key={k} animate size="4rem" />
+        <Stamp key={k} play size="4rem" />
         <Stamp variant="anulado" />
         <span style={{ font: 'var(--type-headline-lg)' }}>
           <Wordmark key={k} stamp />

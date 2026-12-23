@@ -402,7 +402,7 @@ export function Component() {
               {state.measure === 'count' ? (
                 <p className="ins-hero__count num">{t('insights.count.value', { n: totalValue })}</p>
               ) : (
-                <AmountText minor={totalValue} size="l" currency={currency} highlight neutral={state.measure !== 'net' || totalValue >= 0} />
+                <AmountText minor={totalValue} size="l" currency={currency} highlight highlightKey={`${state.measure} ${result.period.label}`} neutral={state.measure !== 'net' || totalValue >= 0} />
               )}
               {prevTotal === null || prevRange === null ? null : (
                 <p className="ins-hero__cmp">
