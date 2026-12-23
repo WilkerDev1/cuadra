@@ -62,7 +62,7 @@ export interface WithholdingLine {
   form: 'ir17' | 'it1';
   /** Tipo de retención de la columna 17 del 606. */
   code606: string | null;
-  /** Casilla de la sección A del IT-1. */
+  /** Casilla de la sección A del IT-1 o del IR-17 vigente en esa fecha. */
   box: number | null;
 }
 export interface Withholding {
@@ -111,21 +111,23 @@ function charge(form: 'ir17' | 'it1', key: RateKey, base: Minor, date: IsoDate, 
 
 function isrFor({ payer, payee, concept, date, baseMinor, electronicVoucher }: Payment): WithholdingLine {
   if (!isIsrAgent(payer)) return none('ir17', 'payer_not_agent', NOTICE_AGENT);
-  const isr = (key: RateKey, code606?: string, confirmed = true) => charge('ir17', key, baseMinor, date, { confirmed, ...(code606 === undefined ? {} : { code606 }) });
+  const isr = (key: RateKey, box: number, code606?: string, confirmed = true) => charge('ir17', key, baseMinor, date, { box, confirmed, ...(code606 === undefined ? {} : { code606 }) });
+  // Regalías y licencias tienen casilla propia desde que tienen tasa propia.
+  const abroadBox = (box: number) => (date >= '2026-07-01' ? box : 10);
   if (payee.abroad === true) {
-    if (concept === 'royalties') return isr('isr_abroad_royalties');
-    if (concept === 'software_license' || concept === 'online_ads' || concept === 'data_storage') return isr('isr_abroad_digital');
-    if (concept === 'dividends') return isr('isr_dividends');
-    if (concept === 'interest') return isr('isr_abroad_interest');
-    return concept === 'goods' ? none('ir17', 'goods', 'Código Tributario, art. 305') : isr('isr_abroad');
+    if (concept === 'royalties') return isr('isr_abroad_royalties', abroadBox(22));
+    if (concept === 'software_license' || concept === 'online_ads' || concept === 'data_storage') return isr('isr_abroad_digital', abroadBox(23));
+    if (concept === 'dividends') return isr('isr_dividends', 5);
+    if (concept === 'interest') return isr('isr_abroad_interest', payee.person === 'company' ? 6 : 8);
+    return concept === 'goods' ? none('ir17', 'goods', 'Código Tributario, art. 305') : isr('isr_abroad', 10);
   }
-  if (concept === 'dividends') return isr('isr_dividends');
+  if (concept === 'dividends') return isr('isr_dividends', 5);
   // Al emisor electrónico autorizado que factura con e-CF, el Estado no le retiene el 5 %. Sin saber si lo está, se
   // propone y se avisa.
   const fromState = () =>
     electronicVoucher === true && payee.electronicIssuer === true
       ? none('ir17', 'electronic_issuer', 'Ley 32-23, art. 34, y Decreto 587-24, art. 44')
-      : isr('isr_state', '07', !(electronicVoucher === true && payee.electronicIssuer === undefined));
+      : isr('isr_state', 12, '07', !(electronicVoucher === true && payee.electronicIssuer === undefined));
   if (payee.person === 'company') return payer.state === true ? fromState() : none('ir17', 'payee_company', NOTICE_AGENT);
   // El cuadro del RST en el folleto de la DGII sigue diciendo 10 %: se propone la tasa de la ley, sin darla por segura.
   const confirmed = !isRst(payee) && !isRst(payer);
@@ -134,18 +136,18 @@ function isrFor({ payer, payee, concept, date, baseMinor, electronicVoucher }: P
       return payer.state === true ? fromState() : none('ir17', 'goods', NOTICE_AGENT);
     case 'real_estate_rent':
     case 'equipment_rent':
-      return isr('isr_rent', '01', confirmed);
+      return isr('isr_rent', 1, '01', confirmed);
     case 'technical':
-      return isr('isr_technical', '04', confirmed);
+      return isr('isr_technical', 17, '04', confirmed);
     case 'construction':
       // El folleto nombra la albañilería al 3 %; si alcanza a todo contratista de obra no está claro.
-      return isr('isr_technical', '04', false);
+      return isr('isr_technical', 17, '04', false);
     case 'interest':
-      return isr('isr_interest_natural', '06');
+      return isr('isr_interest_natural', 11, '06');
     case 'royalties':
-      return isr('isr_other', '03', confirmed);
+      return isr('isr_other', 16, '03', confirmed);
     default:
-      return isr('isr_fees', '02', confirmed);
+      return isr('isr_fees', 2, '02', confirmed);
   }
 }
 

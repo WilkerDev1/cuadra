@@ -121,6 +121,24 @@ describe('quién retiene qué', () => {
     expect(at(pay(company, natural, 'interest', { vatMinor: 0 }))).toEqual(['06', null]);
   });
 
+  it.each<[string, Payment, number]>([
+    ['alquiler', pay(company, natural, 'real_estate_rent'), 1],
+    ['honorarios', pay(company, natural, 'professional'), 2],
+    ['dividendos', pay(company, natural, 'dividends', { vatMinor: 0 }), 5],
+    ['intereses a sociedad del exterior', pay(company, abroad, 'interest', { vatMinor: 0 }), 6],
+    ['intereses a persona del exterior', pay(company, { ...abroad, person: 'natural' }, 'interest', { vatMinor: 0 }), 8],
+    ['servicios del exterior', pay(company, abroad, 'other_service', { vatMinor: 0 }), 10],
+    ['intereses a persona física', pay(company, natural, 'interest', { vatMinor: 0 }), 11],
+    ['pagos del Estado', pay(state, company, 'goods'), 12],
+    ['regalías a persona física', pay(company, natural, 'royalties'), 16],
+    ['servicios técnicos', pay(company, natural, 'technical'), 17],
+    ['regalías al exterior', pay(company, abroad, 'royalties', { vatMinor: 0 }), 22],
+    ['licencias', pay(company, abroad, 'software_license', { vatMinor: 0 }), 23],
+    ['licencias, antes de tener casilla propia', pay(company, abroad, 'software_license', { vatMinor: 0, date: '2026-06-30' }), 10],
+  ])('casilla del IR-17: %s', (_name, payment, box) => {
+    expect(withholdingFor(payment).isr.box).toBe(box);
+  });
+
   it('sin regla para esa fecha lo dice, no pone cero callado', () => {
     expect(withholdingFor(pay(company, natural, 'professional', { date: '2010-01-01' })).isr).toMatchObject({ applies: false, reason: 'unknown_date', confirmed: false });
   });

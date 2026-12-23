@@ -71,7 +71,7 @@ export const RATES: Readonly<Record<RateKey, readonly Dated<BasisPoints>[]>> = {
   isr_phone_games: dated([500, FLOOR, 'Norma General 08-2011; folleto de retenciones de la DGII, diciembre de 2026', false]),
   isr_cattle: dated([100, '2025-06-01', 'Norma General 04-2025; instructivo del 606']),
   isr_abroad: dated([2700, FLOOR, 'Código Tributario, arts. 297 y 305']),
-  isr_abroad_interest: dated([1000, FLOOR, 'Código Tributario, art. 306; el folleto de la DGII de diciembre de 2026 dice 5 %', false]),
+  isr_abroad_interest: dated([1000, FLOOR, 'Código Tributario, art. 306, y formulario IR-17 de 2026 (casillas 6 y 8). El 5 % es solo el de la Ley 57-2007']),
   isr_abroad_royalties: dated([2700, FLOOR, 'Código Tributario, arts. 297 y 305'], [1500, LAW_30_26, 'Ley 30-26, art. 21, y Aviso 10-26 de la DGII']),
   isr_abroad_digital: dated([2700, FLOOR, 'Código Tributario, arts. 297 y 305'], [1500, LAW_30_26, 'Ley 30-26, art. 22, y Aviso 10-26 de la DGII']),
 
