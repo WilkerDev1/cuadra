@@ -129,7 +129,7 @@ describe('los cinco sitios dicen lo mismo', () => {
   it('cargar dos veces la misma tabla es un descuido, no uno por fila', async () => {
     const rows = ['Pan', 'Leche', 'Queso'].map((description, i) => ({ amount: 1_000 + i, description }));
     for (let n = 0; n < 2; n += 1) await h.cuadra.batches.capture({ workspaceId: ws, accountId: caja, kind: 'expense', date: DATE, rows });
-    expect((await h.cuadra.signals.list(ws)).map((s) => [s.rule, s.facts['batchCount']])).toEqual([['duplicate', 3]]);
+    expect((await h.cuadra.signals.list(ws)).map((s) => [s.rule, s.facts['batchCount'], s.facts['batchMinor']])).toEqual([['duplicate', 3, 3_003]]);
     expect(await home()).toMatchObject([{ count: 3 }]);
   });
 });

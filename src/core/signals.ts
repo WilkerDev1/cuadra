@@ -68,8 +68,8 @@ export function parseSignalKey(key: string): { rule: SignalRule; subject: Id } |
   return RULES.has(rule) && subject !== '' ? { rule: rule as SignalRule, subject } : null;
 }
 
-/** El dinero del que habla: lo que faltó o sobró al contar, lo que era antes de rebajarlo o, si no, el movimiento. */
-export const signalAmount = ({ facts }: Pick<Signal, 'facts'>): Minor => Math.abs(Number(facts['differenceMinor'] ?? facts['originalMinor'] ?? facts['amountMinor'] ?? 0));
+/** El dinero del que habla: el de todo el lote, lo que faltó o sobró al contar, lo que era antes de rebajarlo o, si no, el movimiento. */
+export const signalAmount = ({ facts }: Pick<Signal, 'facts'>): Minor => Math.abs(Number(facts['batchMinor'] ?? facts['differenceMinor'] ?? facts['originalMinor'] ?? facts['amountMinor'] ?? 0));
 
 // ── Cálculo ──────────────────────────────────────────────────────────────────────────
 
@@ -101,7 +101,7 @@ export function unusualAmounts(amounts: readonly Minor[]): { median: number; sam
 
 /**
  * Una acción sobre un lote entero es una sola cosa que mirar. Deja la primera señal de cada grupo, con cuántas
- * representa en facts.batchCount.
+ * representa en facts.batchCount y cuánto suman en facts.batchMinor: el monto del primero no dice lo que vale el lote.
  */
 export function onePerBatch<T extends { signal: Signal; group: string | null }>(found: readonly T[]): Signal[] {
   const first = new Map<string, Signal>();
@@ -110,6 +110,7 @@ export function onePerBatch<T extends { signal: Signal; group: string | null }>(
     const seen = group === null ? undefined : first.get(group);
     if (seen !== undefined) {
       seen.facts['batchCount'] = Number(seen.facts['batchCount'] ?? 1) + 1;
+      seen.facts['batchMinor'] = signalAmount(seen) + signalAmount(signal);
       continue;
     }
     if (group !== null) first.set(group, signal);

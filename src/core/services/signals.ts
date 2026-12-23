@@ -222,7 +222,7 @@ async function unusual(tx: SqlExecutor, ws: Id): Promise<Signal[]> {
 }
 
 async function duplicates(tx: SqlExecutor, ws: Id): Promise<Signal[]> {
-  return (await findDuplicates(tx, ws)).map(({ key, earlier, later, days, count }) => ({
+  return (await findDuplicates(tx, ws)).map(({ key, earlier, later, days, count, totalMinor }) => ({
     key,
     rule: 'duplicate',
     weight: 'normal',
@@ -233,7 +233,7 @@ async function duplicates(tx: SqlExecutor, ws: Id): Promise<Signal[]> {
     facts: {
       seq: later.seq, description: later.description, kind: later.kind, direction: later.direction, amountMinor: later.amountMinor,
       otherId: earlier.id, otherSeq: earlier.seq, otherDate: earlier.date, days, on: localDay(later.recordedAt),
-      ...(count > 1 ? { batchCount: count } : {}),
+      ...(count > 1 ? { batchCount: count, batchMinor: totalMinor } : {}),
     },
     reviewed: null,
   }));
