@@ -492,7 +492,8 @@ describe('demo.seedAll', () => {
       }
       // Cierre de "todo" = saldos de hoy; el inicial de un mes = el cierre del mes anterior.
       const all = await h.cuadra.reports.build(id, h.cuadra.reports.preset('summary', { preset: 'all' }));
-      const balances = await h.cuadra.accounts.list(id, { includeArchived: true });
+      // Lo que guarda un san no es de la persona: ni Inicio ni el informe lo suman.
+      const balances = (await h.cuadra.accounts.list(id, { includeArchived: true })).filter((x) => x.heldFor === undefined);
       expect(all.statement.closingMinor, profile).toBe(balances.reduce((s, a) => s + a.balanceMinor, 0));
       const nov = await h.cuadra.reports.build(id, h.cuadra.reports.preset('summary', { from: '2025-11-01', to: '2025-11-30' }));
       const dec = await h.cuadra.reports.build(id, h.cuadra.reports.preset('summary', { from: '2025-12-01', to: '2025-12-31' }));
