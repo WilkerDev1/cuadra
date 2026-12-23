@@ -2709,7 +2709,7 @@ View Transitions al navegar donde `document.startViewTransition` exista. El shel
 - `t('capture.saveAndNew')`, `t('audit.tx.edit', { seq: 12 })` con interpolación `{seq}` y plural simple `{n, plural, one {# movimiento} other {# movimientos}}` (implementación propia mínima, sin dependencia). Clave inexistente: en dev, `⟦clave⟧` visible y `console.warn`; en prod, la clave.
 - `useT()` devuelve `t`; los errores de dominio se traducen con `t('errors.' + code)` (archivo `errors.ts`, dueño: núcleo).
 - **Formato:** `src/i18n/format.ts` con `Intl` cacheado por locale: `formatMoney` (envuelve `Money.format` con la moneda del espacio), `formatDate` (`26 nov 2026`), `formatDayHeader` (`Hoy`, `Ayer`, `jueves 26`), `formatPeriod` (`noviembre 2026`, `T4 2026`). Locale por defecto **`es-DO`**, moneda por defecto **DOP, 2 decimales, símbolo `RD$`**. Locale en ajustes de instalación; moneda por espacio (un contador puede tener un cliente en USD).
-- Semana empieza en lunes. Fechas de entrada con `<input type="date">` nativo + atajos (Hoy, Ayer) en chips.
+- La semana empieza el día que diga el espacio (lunes si no dice nada). Las fechas se escriben o se eligen en `DateField`, que entiende «ayer» y «15/12»; las reglas del espacio (primer día, periodo cerrado) le llegan por `SpaceDateRules`.
 
 ### 5.5 Panel de Inicio (escritorio): gráficas por periodo
 
