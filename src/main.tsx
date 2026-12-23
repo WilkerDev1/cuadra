@@ -7,6 +7,18 @@ import { BootView } from './app/shell/BootView';
 import { preloadApp } from './app/shell/loadApp';
 import { useUiStore } from './app/state/uiStore';
 
+// Instalar el service worker descarga unos 3 MB que, en la primera visita, competían con la app por la red del
+// teléfono: espera a que se vea el saldo. Pero se registra pase lo que pase con la base: si una versión publicada no
+// logra abrirla (error, otra pestaña), el aviso de versión nueva debe poder llegar para salir de la versión rota.
+const AFTER_READY_MS = 5_000;
+const NEVER_READY_MS = 15_000;
+let registered = false;
+function registerOnce(): void {
+  if (registered) return;
+  registered = true;
+  void registerServiceWorker();
+}
+
 const container = document.getElementById('root');
 if (container === null) throw new Error('Falta #root en index.html');
 const root = createRoot(container);
@@ -18,11 +30,13 @@ function render(state: BootState): void {
     </StrictMode>,
   );
   if (state.status === 'error') console.error('[cuadra] no se pudo abrir el libro', state.error);
+  // Con el libro abierto se deja terminar la primera pantalla; en cualquier otra (error, otra pestaña), ya.
+  if (state.status === 'ready') setTimeout(registerOnce, AFTER_READY_MS);
+  else if (state.status !== 'loading') registerOnce();
 }
 
-// El service worker se registra pase lo que pase con la base: si una versión publicada no logra abrirla (error,
-// otra pestaña), el aviso de versión nueva debe poder llegar igualmente para salir de la versión rota.
-void registerServiceWorker();
+// Un arranque que no llega a ningún estado (la base no responde) tampoco se queda sin service worker.
+setTimeout(registerOnce, NEVER_READY_MS);
 
 // boot() vive fuera de React: el candado entre pestañas no debe pedirse dos veces (StrictMode).
 void boot({

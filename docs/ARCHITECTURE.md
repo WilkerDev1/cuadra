@@ -109,7 +109,8 @@ cuadra/
     │   ├── migrate.ts           # runner de migraciones
     │   ├── migrations/
     │   │   ├── index.ts         # [{ version: 1, name: 'init', sql }] (import '?raw')
-    │   │   └── 001_init.sql
+    │   │   ├── 001_init.sql
+    │   │   └── 002_perf_indexes.sql   # solo índices (docs/RENDIMIENTO.md)
     │   ├── mutex.ts             # serializa llamadas y transacciones sobre una conexión
     │   ├── serialDriver.ts      # SqlDriver común: mutex + BEGIN IMMEDIATE/COMMIT/ROLLBACK + errores
     │   ├── errors.ts            # SqlError, DataError (fallos del adaptador), RAISE → DomainError
@@ -393,6 +394,7 @@ CREATE INDEX tx_account_date ON transactions (account_id, date, seq);
 CREATE INDEX tx_ws_status    ON transactions (workspace_id, status, kind, date);
 CREATE INDEX tx_batch        ON transactions (batch_id) WHERE batch_id IS NOT NULL;
 CREATE INDEX tx_ws_desc      ON transactions (workspace_id, description COLLATE NOCASE);
+-- La 002 añade tx_ws_book, rehace tx_account_date y tx_ws_status y quita tx_ws_desc (docs/RENDIMIENTO.md).
 
 CREATE TABLE transaction_field_values (
   transaction_id   TEXT NOT NULL REFERENCES transactions (id),
@@ -1372,7 +1374,7 @@ export type DemoProfileId = 'colmado' | 'despacho' | 'personal';
 export interface DemoService {
   profiles(): Array<{ id: DemoProfileId; name: string; description: string; templateId: string }>;
   /** Plan puro, sin escribir (determinismo y vista previa). */
-  plan(profile: DemoProfileId, opts?: { seed?: number; months?: number; anchor?: IsoDate }): DemoPlan;
+  plan(profile: DemoProfileId, opts?: { seed?: number; months?: number; anchor?: IsoDate }): Promise<DemoPlan>;
   /** Crea un espacio nuevo is_demo=1 con ~14 meses que terminan en clock.today(). Avisos: saldo negativo FINAL. */
   seed(profile: DemoProfileId, opts?: { seed?: number; months?: number }): Promise<Mutation<{
     workspace: Workspace; transactions: number; batches: number; steps: number }>>;
@@ -1460,7 +1462,7 @@ export type BackupTable = 'workspaces' | 'accounts' | 'batches' | 'fields' | 'fi
 
 **Puerto.** `SqlExecutor.runSeries?` (ver 3.1) y el helper `runSeries(exec, steps)`. Se exportan desde `src/core/index.ts` `csvSafeText` y el tipo `SqlStep`.
 
-**Escritura en bloque.** `insertRows` (de `createMany`, `insertBatch`, importación y demo) calcula los `seq` de antemano y manda el INSERT del lote más los pares «reservar `seq` + INSERT» en un solo `runSeries`; el trigger `tx_seq_reserved` no cambia y aborta si algún número no cuadra, así que la migración 002 sigue sin hacer falta. `loadWorkspaceContext` lee espacio, cuentas, campos y opciones en una sola consulta JSON. En `insertBatch` el saldo final solo se consulta para las cuentas que bajan. Carga de los datos de ejemplo en producción (`vite preview`, perfil nuevo): de 22,0 s y 26 930 mensajes al worker a unos 6 s y 8 461 mensajes, mismo resultado.
+**Escritura en bloque.** `insertRows` (de `createMany`, `insertBatch`, importación y demo) calcula los `seq` de antemano y manda el INSERT del lote más los pares «reservar `seq` + INSERT» en un solo `runSeries`; el trigger `tx_seq_reserved` no cambia y aborta si algún número no cuadra, así que no hubo que cambiarlo. `loadWorkspaceContext` lee espacio, cuentas, campos y opciones en una sola consulta JSON. En `insertBatch` el saldo final solo se consulta para las cuentas que bajan. Carga de los datos de ejemplo en producción (`vite preview`, perfil nuevo): de 22,0 s y 26 930 mensajes al worker a unos 6 s y 8 461 mensajes, mismo resultado.
 
 **Lecturas.**
 - `listTransactions`: las páginas con cursor reutilizan los totales de la primera si el filtro resuelto es el mismo y `total_changes()` no cambió (una sola conexión, ADR-9). El tipo de retorno no cambia.
@@ -1479,8 +1481,9 @@ export type BackupTable = 'workspaces' | 'accounts' | 'batches' | 'fields' | 'fi
 
 **Arranque y PWA (shell).**
 - El bloque de entrada pesa 207 kB (62 kB gzip), frente a los 940 kB de antes. `react` (218 kB) y `core` (315 kB) van en grupos propios que se precargan en paralelo, y la app (router y features) se pide mientras se abre la base.
-- El plugin `bootHints` añade `preload` del wasm y del worker.
-- `main.tsx` registra el service worker siempre, y el precache ya no lleva la galería ni la fuente vietnamita (111 entradas).
+- El plugin `bootHints` añade `preload` del wasm y del worker y, detrás, `modulepreload` de los bloques de la app y del Inicio.
+- Los libros de ejemplo (`src/core/demo`) van en su propio bloque: se piden al cargar uno.
+- `main.tsx` registra el service worker siempre: unos segundos después de abrir el libro (para no competir por la red con la primera pantalla) o al momento si no se abre. Y el precache ya no lleva la galería ni la fuente vietnamita (112 entradas).
 - Al compilar se añade un meta CSP con `wasm-unsafe-eval` y `connect-src 'self' ipc: http://ipc.localhost` para Tauri.
 
 ---
@@ -1891,7 +1894,7 @@ export function mulberry32(seed: number): () => number;     // [0,1)
 export interface Rng { next(): number; int(min: number, max: number): number; pick<T>(xs: readonly T[]): T;
   chance(p: number): boolean; normalMinor(meanMinor: Minor, sdMinor: Minor, roundTo: Minor): Minor }
 
-// src/core/demo/plan.ts (tipos, hashPlan, calendario) · index.ts (planDemo, DEMO_PROFILES) · colmado|despacho|personal|iglesia.ts
+// src/core/demo/plan.ts (tipos, hashPlan, calendario) · profiles.ts (DEMO_PROFILES) · index.ts (planDemo) · colmado|despacho|personal|iglesia.ts
 // Forma real: DemoPlan gana profile, start/anchor, extraAccounts, extraFields, extraOptions, steps (la historia)
 // y backupVerifiedDaysAgo; los anulados van como pasos 'void' en vez de `voids`. Esquema de abajo = idea original.
 export interface DemoPlan {
