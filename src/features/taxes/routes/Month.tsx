@@ -6,11 +6,12 @@ import { useWorkspace, useWorkspaceId } from '../../../app/data/hooks';
 import { exportTranslate } from '../../../app/data/sheets';
 import { resolveTo } from '../../../app/registry/links';
 import { useGo } from '../../../app/registry/navigation';
-import { fiscalPackToSheets } from '../../../core';
+import { atLeast, useBreakpoint } from '../../../app/state/breakpoint';
+import { fiscalPackToSheets, shiftMonth } from '../../../core';
 import { useT } from '../../../i18n';
-import { Menu, PageHeader, Skeleton } from '../../../ui';
+import { Menu, MonthStepper, PageHeader, Skeleton } from '../../../ui';
 import { Agenda } from '../components/Agenda';
-import { Failed, MonthStepper } from '../components/bits';
+import { Failed } from '../components/bits';
 import { Hero, NextHero } from '../components/Hero';
 import { NotYours, ToFix, Unsure, Withheld } from '../components/Side';
 import { Start } from '../components/Start';
@@ -29,18 +30,20 @@ export function Component() {
   const q = useTax(taxDefs.month(ws, month ?? last), month !== undefined);
   const next = useTax(taxDefs.next(ws)).data;
   const m = q.data;
+  // En el teléfono, la barra de arriba solo tiene sitio para el icono.
+  const wide = atLeast(useBreakpoint(), 'expanded');
   const settings = (path: string) => () => go(resolveTo('workspace', `ajustes/impuestos${path}`, ws));
   // Sin datos fiscales no hay nada que entregar ni que ordenar.
   const known = m !== undefined && m.profile !== null;
   const header = (
     <PageHeader
       title={t('taxes.title')}
-      {...(month === undefined || (m !== undefined && !known) ? {} : { tools: <MonthStepper month={month} last={last} onChange={setMonth} /> })}
+      {...(month === undefined || (m !== undefined && !known) ? {} : { tools: <MonthStepper label={monthText(month)} onStep={(by) => setMonth(shiftMonth(month, by))} nextDisabled={month >= last} /> })}
       {...(known
         ? {
             actions: (
               <>
-                <ExportButton source={{ name: `${t('taxes.title')} ${space} ${monthText(m.month)}`, sheets: async () => fiscalPackToSheets(await cuadra.fiscal.pack(ws, m.month), { t: exportTranslate(t) }) }} />
+                <ExportButton bare={!wide} source={{ name: `${t('taxes.title')} ${space} ${monthText(m.month)}`, sheets: async () => fiscalPackToSheets(await cuadra.fiscal.pack(ws, m.month), { t: exportTranslate(t) }) }} />
                 <Menu
                   label={t('taxes.more')}
                   items={[

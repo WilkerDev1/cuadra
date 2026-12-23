@@ -1,5 +1,5 @@
 // /e/:ws/impuestos/datos?como=company (hoja): lo mínimo para saber qué toca. Se ve cambiar mientras se contesta.
-import { useEffect, useId, useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { useSearchParams } from 'react-router';
 import { errorMessage } from '../../../app/data/errorMessage';
 import { useWorkspaceId } from '../../../app/data/hooks';
@@ -7,7 +7,8 @@ import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
 import { useSheet } from '../../../app/registry/sheet';
 import { guessTaxId, type FiscalProfileInput } from '../../../core';
 import { useT } from '../../../i18n';
-import { Banner, Button, ButtonGroup, Field, Input, SheetSave } from '../../../ui';
+import { Banner, Button, ButtonGroup, Field, FieldGroup, Input, SheetSave } from '../../../ui';
+import { focusBad } from '../components/bits';
 import { taxDefs, useFiscalMonth, useTax } from '../data';
 import { isWho, startOf } from '../model';
 import { useTaxWords } from '../words';
@@ -39,9 +40,10 @@ export function Component() {
   // En el RST sin saber cuál, se enseña el de ingresos, que es el de quien da servicios.
   const input: FiscalProfileInput = { ...base, ...answers, ...(who === 'rst' && answers.regime === 'unknown' ? { regime: 'rst_income' as const } : {}) };
   const save = useCuadraMutation((c, i: FiscalProfileInput) => c.fiscal.saveProfile(ws, i), { errorToast: false });
-  const submit = (e: FormEvent) => {
+  const submit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (taxId.trim() !== '' && id === null) return setError(t('taxes.fix.bad.taxId'));
+    focusBad(e.currentTarget);
+    if (taxId.trim() !== '' && id === null) return setError(t('contacts.taxId.length'));
     if (id?.problem === 'digit' && error === null) return setError(t('contacts.taxId.digit'));
     save.mutate({ ...input, ...(id === null ? {} : { taxId: { kind: id.kind, value: id.value } }), ...(legalName.trim() === '' ? {} : { legalName: legalName.trim() }) }, {
       onSuccess: () => {
@@ -53,21 +55,25 @@ export function Component() {
   const yes = (v: Answer['hasEmployees']) => (v === true ? 'yes' : v === false ? 'no' : 'unknown');
   return (
     <form className="tx-step" onSubmit={submit} noValidate>
-      {who === 'unsure' ? (
-        <>
-          <Ask label={t('taxes.profile.person')} value={answers.person ?? 'unknown'} options={['natural', 'company', 'unknown']} name="taxes.person" onChange={(v) => answer({ person: v })} />
-          <Ask label={t('taxes.profile.regime')} value={answers.regime ?? 'unknown'} options={['ordinary', 'rst_income', 'unknown']} name="taxes.regime" onChange={(v) => answer({ regime: v })} />
-        </>
-      ) : null}
-      {who === 'rst' ? <Ask label={t('taxes.profile.rst')} value={answers.regime ?? 'unknown'} options={['rst_income', 'rst_purchases', 'unknown']} name="taxes.rst" onChange={(v) => answer({ regime: v })} /> : null}
-      <Field label={t(who === 'company' ? 'taxes.profile.rnc' : who === 'natural' ? 'taxes.profile.cedula' : 'taxes.profile.taxId')} aside={t('upcoming.optional')} {...(error === null ? {} : { error })}>
-        <Input value={taxId} onChange={(e) => { setTaxId(e.currentTarget.value); setError(null); sheet.setDirty(true); }} inputMode="numeric" autoComplete="off" className="num" />
-      </Field>
-      <Field label={t('taxes.profile.name')} aside={t('upcoming.optional')}>
-        <Input value={legalName} onChange={(e) => { setLegalName(e.currentTarget.value); sheet.setDirty(true); }} maxLength={120} autoComplete="organization" />
-      </Field>
-      <Ask label={t('taxes.profile.employees')} value={yes(answers.hasEmployees)} options={['yes', 'no', 'unknown']} name="taxes.yes" onChange={(v) => answer({ hasEmployees: v === 'unknown' ? 'unknown' : v === 'yes' })} />
-      {who === 'rst' ? null : <Ask label={t('taxes.profile.billing')} value={(answers.billing ?? 'unknown') as string} options={['paper', 'electronic', 'none', 'unknown']} name="taxes.billing" onChange={(v) => answer({ billing: v as NonNullable<Answer['billing']> })} />}
+      <FieldGroup>
+        <Field label={t(who === 'company' ? 'taxes.profile.rnc' : who === 'natural' ? 'taxes.profile.cedula' : 'taxes.profile.taxId')} aside={t('upcoming.optional')} {...(error === null ? {} : { error })}>
+          <Input format="taxId" value={taxId} onChange={(e) => { setTaxId(e.currentTarget.value); setError(null); sheet.setDirty(true); }} className="num" />
+        </Field>
+        <Field label={t('taxes.profile.name')} aside={t('upcoming.optional')}>
+          <Input value={legalName} onChange={(e) => { setLegalName(e.currentTarget.value); sheet.setDirty(true); }} maxLength={120} autoComplete="organization" />
+        </Field>
+      </FieldGroup>
+      <FieldGroup>
+        {who === 'unsure' ? (
+          <>
+            <Ask label={t('taxes.profile.person')} value={answers.person ?? 'unknown'} options={['natural', 'company', 'unknown']} name="taxes.person" onChange={(v) => answer({ person: v })} />
+            <Ask label={t('taxes.profile.regime')} value={answers.regime ?? 'unknown'} options={['ordinary', 'rst_income', 'unknown']} name="taxes.regime" onChange={(v) => answer({ regime: v })} />
+          </>
+        ) : null}
+        {who === 'rst' ? <Ask label={t('taxes.profile.rst')} value={answers.regime ?? 'unknown'} options={['rst_income', 'rst_purchases', 'unknown']} name="taxes.rst" onChange={(v) => answer({ regime: v })} /> : null}
+        <Ask label={t('taxes.profile.hasEmployees')} value={yes(answers.hasEmployees)} options={['yes', 'no', 'unknown']} name="taxes.yes" onChange={(v) => answer({ hasEmployees: v === 'unknown' ? 'unknown' : v === 'yes' })} />
+        {who === 'rst' ? null : <Ask label={t('taxes.profile.billing')} value={(answers.billing ?? 'unknown') as string} options={['paper', 'electronic', 'none', 'unknown']} name="taxes.billing" onChange={(v) => answer({ billing: v as NonNullable<Answer['billing']> })} />}
+      </FieldGroup>
       {month === undefined ? null : <Outlook ws={ws} input={input} month={month} />}
       {save.error === null ? null : <Banner tone="error">{errorMessage(save.error, t)}</Banner>}
       <SheetSave>
@@ -79,12 +85,10 @@ export function Component() {
 
 function Ask<V extends string>({ label, value, options, name, onChange }: { label: string; value: V; options: readonly V[]; name: string; onChange: (v: V) => void }) {
   const t = useT();
-  const id = useId();
   return (
-    <div className="tx-ask" role="group" aria-labelledby={id}>
-      <p id={id} className="ui-field__label">{label}</p>
+    <Field label={label}>
       <ButtonGroup label={label} fullWidth value={value} onChange={onChange} options={options.map((v) => ({ value: v, label: t(`${name}.${v}`) }))} />
-    </div>
+    </Field>
   );
 }
 

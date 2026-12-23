@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { CategoryType, FiscalDocument, FiscalIssue, FiscalMonth, It1Sheet, MonthObligation, SheetBox } from '../../core';
-import { accountOf, boxText, byReason, correctable, currentFix, dueGroups, fixesOf, fixKey, ir17Total, isBalance, it1Ids, looksLikeEcf, monthIn, proposals, rangeNumber, sequenceTone, whyBlocked } from './model';
+import { accountOf, boxText, correctable, currentFix, dueGroups, firstFixes, fixesOf, fixKey, ir17Total, isBalance, it1Ids, looksLikeEcf, monthIn, proposals, rangeNumber, sequenceTone, sinceMonths, subjectOf, whyBlocked, withheldLabel } from './model';
 
 const obligation = (o: Partial<MonthObligation>): MonthObligation =>
   ({ key: '606', period: '2026-11', dueDate: '2026-12-15', confirmed: true, whenEmpty: 'file_zero', installment: null, note: null, state: 'pending', filing: null, deliverable: true, figures: null, changes: [], ...o }) as MonthObligation;
@@ -58,8 +58,25 @@ describe('arreglar de uno en uno', () => {
     expect(currentFix(list, new Set(), b)).toBe(list[1]);
     expect(currentFix(list, new Set([a, b]), null)).toBeNull();
   });
-  it('se cuentan por lo que falta', () => {
-    expect(byReason([issue({}), issue({ code: 'no_tax_id' }), issue({ code: 'no_tax_id' })], (f) => f.code)).toEqual([['no_tax_id', 2], ['missing', 1]]);
+  it('cada una dice de cuál es: el concepto y la persona, o lo que haya', () => {
+    const who = { id: 'c1', name: 'Ferretería Ejemplo' };
+    expect(subjectOf(issue({ description: 'Tóner', contact: who, totalMinor: 500 }))).toEqual({ name: 'Tóner', who: who.name, totalMinor: 500 });
+    expect(subjectOf(issue({ description: 'Arreglo — Ferretería Ejemplo', contact: who })).who).toBeNull();
+    expect(subjectOf(issue({ contact: who }))).toMatchObject({ name: who.name, who: null, totalMinor: null });
+    expect(subjectOf(issue({ data: { number: 'B0100000009' } })).name).toBe('B0100000009');
+    expect(subjectOf(issue({ code: 'own_gap', data: { from: 'B0100000002', to: 'B0100000004' } })).name).toBe('B0100000002 – B0100000004');
+  });
+  it('con muchas, las primeras y cuántas más; nunca «y 1 más»', () => {
+    const many = (n: number) => Array.from({ length: n }, (_, i) => issue({ ref: { type: 'movement', id: `m${i}` } }));
+    expect([2, 3, 4, 5, 12].map((n) => firstFixes(many(n))).map((f) => [f.shown.length, f.more])).toEqual([[2, 0], [3, 0], [4, 0], [3, 2], [3, 9]]);
+  });
+  it('lo retenido dice de qué impuesto es', () => {
+    expect([[0, 0], [5, 0], [0, 5], [5, 5]].map(([vatMinor, isrMinor]) => withheldLabel('made', { vatMinor: vatMinor!, isrMinor: isrMinor! }))).toEqual(['taxes.withheld.made', 'taxes.withheld.made.vat', 'taxes.withheld.made.isr', 'taxes.withheld.made.both']);
+  });
+  it('el primer mes que se declara se elige de una lista, también si es más viejo', () => {
+    expect(sinceMonths('2026-12', null).slice(0, 3)).toEqual(['2026-12', '2026-11', '2026-10']);
+    expect(sinceMonths('2026-12', null)).toHaveLength(61);
+    expect(sinceMonths('2026-12', '2019-03').at(-1)).toBe('2019-03');
   });
   it('una nota corrige un comprobante de la misma persona, del mismo lado y no posterior', () => {
     const note = doc({ id: 'n', ref: { type: 'movement', id: 'n' }, number: 'B0400000001', date: '2026-11-20' });

@@ -8,12 +8,12 @@ import { useGo } from '../../../app/registry/navigation';
 import { useSheet } from '../../../app/registry/sheet';
 import { guessTaxId, parseVoucher, shiftMonth, suggestPurchaseType, type FiscalIssue, type FiscalMonth, type Id } from '../../../core';
 import { useT } from '../../../i18n';
-import { AmountText, Button, DoneMark, Field, Input, List, ListItem, Meter, Select, SheetSave, Skeleton } from '../../../ui';
+import { AmountText, Button, DoneMark, Field, FieldGroup, Input, List, ListItem, Meter, Select, SheetSave, Skeleton } from '../../../ui';
 import { useFixes } from '../actions';
 import { Failed } from '../components/bits';
 import { useVoucherEntry, VoucherField } from '../components/VoucherField';
 import { obligationHref, taxDefs, taxHref, useFiscalMonth, useTax } from '../data';
-import { correctable, currentFix, fixesOf, fixKey, isForm, toFile, type Fix } from '../model';
+import { correctable, currentFix, fixesOf, fixKey, isForm, subjectOf, toFile, type Fix } from '../model';
 import { VOID_CODES, useTypeOptions, useTaxWords } from '../words';
 import '../taxes.css';
 
@@ -31,7 +31,13 @@ export function Component() {
   const place = `${ws}|${month ?? ''}`;
   const [later, setLater] = useState<ReadonlySet<string>>(new Set());
   const { setTitle } = sheet;
-  useEffect(() => setLater(LATER.get(place) ?? new Set()), [place]);
+  const asked = search.get('cual');
+  useEffect(() => {
+    const kept = new Set(LATER.get(place));
+    // Pedida desde el mes, sale aunque antes se dejara para luego.
+    if (asked !== null && kept.delete(asked)) LATER.set(place, kept);
+    setLater(kept);
+  }, [place, asked]);
   useEffect(() => {
     if (month !== undefined) setTitle(t('taxes.fix.titleOf', { month: words.month(month) }));
   }, [month, setTitle, t, words]);
@@ -41,7 +47,7 @@ export function Component() {
   if (q.data === undefined || month === undefined) return <Skeleton rows={4} />;
   const list = fixesOf(q.data);
   most.current = Math.max(most.current, list.length);
-  const fix = currentFix(list, later, search.get('cual'));
+  const fix = currentFix(list, later, asked);
   if (fix === null) return <Finished m={q.data} left={list.length} worked={most.current > list.length} again={() => { LATER.delete(place); setLater(new Set()); }} />;
   const skip = () => {
     const next = new Set([...later, fixKey(fix)]);
@@ -155,13 +161,14 @@ function Paper({ i }: { i: FiscalIssue }) {
   const t = useT();
   if (i.code === 'own_gap') return null;
   const count = Number(i.data['count'] ?? 1);
-  const who = i.code === 'untyped' && count > 1 ? t('taxes.fix.purchases', { n: count }) : (i.contact?.name ?? null);
+  const subject = subjectOf(i);
+  const who = i.code === 'untyped' && count > 1 ? t('taxes.fix.purchases', { n: count }) : subject.who;
   const number = i.data['number'];
   return (
     <div className="tx-paper">
-      <p className="tx-paper__what">{i.description === '' ? (who ?? String(number ?? '')) : i.description}</p>
+      <p className="tx-paper__what">{subject.name}</p>
       <AmountText minor={i.totalMinor} currency={currency} size="m" neutral />
-      <p className="tx-paper__meta num">{[who !== null && i.description !== '' && !i.description.includes(who) ? who : null, words.date(i.date), typeof number === 'string' && number !== '' ? number : null].filter(Boolean).join(' · ')}</p>
+      <p className="tx-paper__meta num">{[who, words.date(i.date), typeof number === 'string' && number !== '' && number !== subject.name ? number : null].filter(Boolean).join(' · ')}</p>
     </div>
   );
 }
@@ -222,7 +229,7 @@ function TaxIdStep({ fix, skip, last, contactId }: StepProps & { contactId: Id |
   const name = 'data' in fix ? (fix.contact?.name ?? '') : '';
   const save = async () => {
     const id = guessTaxId(text);
-    if (id === null) return setError(t('taxes.fix.bad.taxId'));
+    if (id === null) return setError(t('contacts.taxId.length'));
     if (id.problem === 'digit' && warned.current !== id.value) {
       warned.current = id.value;
       return setError(t('contacts.taxId.digit'));
@@ -233,9 +240,11 @@ function TaxIdStep({ fix, skip, last, contactId }: StepProps & { contactId: Id |
   };
   return (
     <Frame fix={fix} title={'data' in fix ? words.issue(fix) : t('taxes.fix.own')} save={() => void save()} busy={busy} skip={skip} last={last}>
-      <Field label={contactId === null ? t('taxes.profile.taxId') : t('taxes.fix.taxIdOf', { name })} {...(error === null ? {} : { error })}>
-        <Input value={text} onChange={(e) => { setText(e.currentTarget.value); setError(null); }} inputMode="numeric" autoComplete="off" autoFocus className="num" />
-      </Field>
+      <FieldGroup>
+        <Field label={contactId === null ? t('taxes.profile.taxId') : t('taxes.fix.taxIdOf', { name })} {...(error === null ? {} : { error })}>
+          <Input format="taxId" value={text} onChange={(e) => { setText(e.currentTarget.value); setError(null); }} autoFocus className="num" />
+        </Field>
+      </FieldGroup>
     </Frame>
   );
 }
@@ -260,9 +269,11 @@ function TypeStep({ fix, skip, last, optionId }: StepProps<FiscalIssue> & { opti
   };
   return (
     <Frame fix={fix} title={t('taxes.fix.typeOf', { label })} save={() => void save()} busy={busy} skip={skip} last={last}>
-      <Field label={t('taxes.types.purchase')} {...(wrong ? { error: t('taxes.fix.bad.type') } : {})} {...(picked === null && value !== '' ? { aside: t('taxes.types.suggested') } : {})}>
-        <Select value={value} onChange={(v) => { setPicked(v); setWrong(false); }} options={options} {...(value === '' ? { placeholder: t('taxes.types.pick') } : {})} />
-      </Field>
+      <FieldGroup>
+        <Field label={t('taxes.types.purchase')} {...(wrong ? { error: t('taxes.fix.bad.type') } : {})} {...(picked === null && value !== '' ? { aside: t('taxes.types.suggested') } : {})}>
+          <Select value={value} onChange={(v) => { setPicked(v); setWrong(false); }} options={options} {...(value === '' ? { placeholder: t('taxes.types.pick') } : {})} />
+        </Field>
+      </FieldGroup>
     </Frame>
   );
 }
@@ -300,9 +311,11 @@ function ModifiesStep({ fix, m, skip, last, voucherId }: StepProps<FiscalIssue> 
           ))}
         </List>
       )}
-      <Field label={t('taxes.fix.modifies.number')} {...(error === null ? {} : { error })}>
-        <Input value={text} onChange={(e) => { setText(e.currentTarget.value); setError(null); }} placeholder="B0100000123" autoComplete="off" autoCapitalize="characters" spellCheck={false} className="num" />
-      </Field>
+      <FieldGroup>
+        <Field label={t('taxes.fix.modifies.number')} {...(error === null ? {} : { error })}>
+          <Input value={text} onChange={(e) => { setText(e.currentTarget.value); setError(null); }} placeholder="B0100000123" autoComplete="off" autoCapitalize="characters" spellCheck={false} className="num" />
+        </Field>
+      </FieldGroup>
     </Frame>
   );
 }
@@ -358,9 +371,11 @@ function GapStep({ fix, skip, last, from, to }: StepProps<FiscalIssue> & { from:
     <Frame fix={fix} title={words.issue(fix)} save={() => void save()} saveLabel={t('taxes.unused.save', { n })} busy={busy} skip={skip} last={last}>
       <p className="tx-range num">{from === to ? from : `${from} – ${to}`}</p>
       <p>{t('taxes.unused.why')}</p>
-      <Field label={t('invoices.void.code')}>
-        <Select value={code} onChange={setCode} options={VOID_CODES.map((c) => ({ value: String(c), label: t(`invoices.void.code.${c}`) }))} />
-      </Field>
+      <FieldGroup>
+        <Field label={t('invoices.void.code')}>
+          <Select value={code} onChange={setCode} options={VOID_CODES.map((c) => ({ value: String(c), label: t(`invoices.void.code.${c}`) }))} />
+        </Field>
+      </FieldGroup>
     </Frame>
   );
 }

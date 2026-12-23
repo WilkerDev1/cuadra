@@ -1,5 +1,5 @@
 // La lógica de la pantalla de Impuestos, sin React y sin cuentas: las cifras las da `cuadra.fiscal`.
-import { addDays, isIsoDate, suggestIncomeType, suggestPurchaseType, type CategoryType, type FileProblem, type FiscalDocument, type FiscalFilePreview, type FiscalIssue, type FiscalMonth, type FiscalProfileInput, type FiscalSequence, type Id, type IsoDate, type It1Sheet, type Minor, type MonthObligation, type Obligation, type SheetBox } from '../../core';
+import { addDays, isIsoDate, shiftMonth, suggestIncomeType, suggestPurchaseType, type CategoryType, type FileProblem, type FiscalDocument, type FiscalFilePreview, type FiscalIssue, type FiscalMonth, type FiscalProfileInput, type FiscalSequence, type Id, type IsoDate, type It1Sheet, type Minor, type MonthObligation, type Obligation, type SheetBox } from '../../core';
 
 // ── El mes ───────────────────────────────────────────────────────────────────────────
 
@@ -69,6 +69,12 @@ export function accountOf({ vat }: FiscalMonth): MonthAccount {
   return { kind: 'pay', minor: vat.totalMinor, alsoCreditMinor: vat.newCreditMinor, lines: kept };
 }
 
+/** Cómo se llama lo retenido de un lado: dice de qué impuesto es, para no confundirlo con la línea de ITBIS de la cifra. */
+export function withheldLabel(side: 'made' | 'suffered', { vatMinor, isrMinor }: { vatMinor: Minor; isrMinor: Minor }): string {
+  if (vatMinor === 0 && isrMinor === 0) return `taxes.withheld.${side}`;
+  return `taxes.withheld.${side}.${isrMinor === 0 ? 'vat' : vatMinor === 0 ? 'isr' : 'both'}`;
+}
+
 // ── Lo que falta ─────────────────────────────────────────────────────────────────────
 
 /** Sin mi RNC no sale ningún archivo: es de la persona y no de un movimiento, así que no viene en `issues`. */
@@ -88,11 +94,23 @@ export function fixesOf(m: Pick<FiscalMonth, 'issues' | 'profile' | 'obligations
   const own = m.profile !== null && m.profile.taxId === null && m.obligations.some((o) => isForm(o.key) && isFileForm(o.key));
   return [...(own ? [OWN] : []), ...list.filter((i) => i.code === 'untyped'), ...list.filter((i) => i.code !== 'untyped')];
 }
-/** Cuántos hay de cada cosa, de más a menos. */
-export function byReason(fixes: readonly Fix[], name: (f: Fix) => string): Array<[string, number]> {
-  const out = new Map<string, number>();
-  for (const f of fixes) out.set(name(f), (out.get(name(f)) ?? 0) + 1);
-  return [...out].toSorted((a, b) => b[1] - a[1]);
+/**
+ * De cuál se habla: el movimiento como se anotó o, sin concepto, la persona o el número. `who` es la persona cuando el
+ * nombre no la dice ya. `null`: es algo tuyo y no de un papel.
+ */
+export function subjectOf(f: Fix): { name: string | null; who: string | null; totalMinor: Minor | null } {
+  if (!('data' in f)) return { name: null, who: null, totalMinor: null };
+  const { from, to, number } = f.data;
+  // Un hueco en tu numeración no tiene movimiento: son los números.
+  if (f.code === 'own_gap') return { name: from === to ? String(from) : `${from} – ${to}`, who: null, totalMinor: null };
+  const contact = f.contact?.name ?? null;
+  const name = f.description !== '' ? f.description : (contact ?? (typeof number === 'string' && number !== '' ? number : null));
+  return { name, who: contact !== null && name !== null && !name.includes(contact) ? contact : null, totalMinor: f.totalMinor === 0 ? null : f.totalMinor };
+}
+/** Las primeras que se enseñan y cuántas quedan. Nunca «y 1 más»: en su sitio cabe esa. */
+export function firstFixes(list: readonly Fix[], most = 3): { shown: Fix[]; more: number } {
+  const shown = list.slice(0, list.length === most + 1 ? list.length : most);
+  return { shown, more: list.length - shown.length };
 }
 export function fixKey(f: Fix): string {
   if (!('data' in f)) return f.code;
@@ -193,6 +211,12 @@ export function startOf(who: Who): FiscalProfileInput {
 
 /** Lo que se pegó no es un número: es el enlace del QR o el XML entero. */
 export const looksLikeEcf = (text: string): boolean => /^\s*(\uFEFF?<|https?:\/\/)/i.test(text);
+
+/** Los meses que se ofrecen como primero que se declara: cinco años hacia atrás desde este, más el que ya esté puesto. */
+export function sinceMonths(now: string, chosen: string | null): string[] {
+  const months = Array.from({ length: 61 }, (_, i) => shiftMonth(now, -i));
+  return chosen === null || months.includes(chosen) ? months : [...months, chosen].toSorted().reverse();
+}
 
 /** «2026-12» → el primero de ese mes, para los formatos de fecha. */
 export const firstOf = (month: string): IsoDate => (isIsoDate(`${month}-01`) ? `${month}-01` : '2000-01-01');

@@ -7,7 +7,8 @@ import { useSheet } from '../../../app/registry/sheet';
 import { useToday } from '../../../app/state/day';
 import { VOUCHER_TYPES, type NewSequence } from '../../../core';
 import { useT } from '../../../i18n';
-import { Banner, Button, DateField, Field, Input, Select, SheetSave } from '../../../ui';
+import { Banner, Button, DateField, Field, FieldGroup, Input, Select, SheetSave } from '../../../ui';
+import { focusBad } from '../components/bits';
 import { rangeNumber } from '../model';
 import '../taxes.css';
 
@@ -33,8 +34,9 @@ export function Component() {
   };
   const [first, last, going] = [rangeNumber(from), rangeNumber(to), next.trim() === '' ? undefined : rangeNumber(next)];
   const bad = { from: first === null, to: last === null || (first !== null && last < first), next: going === null };
-  const submit = (e: FormEvent) => {
+  const submit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    focusBad(e.currentTarget);
     setTried(true);
     if (bad.from || bad.to || bad.next) return;
     add.mutate({ prefix, from: first!, to: last!, ...(going == null ? {} : { next: going }), expiresOn: expires === '' ? null : expires }, {
@@ -47,13 +49,13 @@ export function Component() {
   const error = (on: boolean, key: string) => (tried && on ? { error: t(key) } : {});
   return (
     <form className="tx-step" onSubmit={submit} noValidate>
-      <Field label={t('taxes.seq.type')}><Select value={prefix} onChange={setPrefix} options={types} /></Field>
-      <div className="tx-pair">
-        <Field label={t('taxes.seq.from')} {...error(bad.from, 'taxes.seq.bad.number')}><Input value={from} onChange={(e) => typed(setFrom)(e.currentTarget.value)} inputMode="numeric" autoComplete="off" className="num" placeholder="1" /></Field>
-        <Field label={t('taxes.seq.to')} {...error(bad.to, first !== null && last !== null ? 'taxes.seq.bad.order' : 'taxes.seq.bad.number')}><Input value={to} onChange={(e) => typed(setTo)(e.currentTarget.value)} inputMode="numeric" autoComplete="off" className="num" placeholder="500" /></Field>
-      </div>
-      <Field label={t('taxes.seq.expiresOn')} aside={t('upcoming.optional')}><DateField quick={false} future="ok" value={expires} today={today} onChange={(v) => { setExpires(v); sheet.setDirty(true); }} /></Field>
-      <Field label={t('taxes.seq.going')} aside={t('upcoming.optional')} {...error(bad.next, 'taxes.seq.bad.number')}><Input value={next} onChange={(e) => typed(setNext)(e.currentTarget.value)} inputMode="numeric" autoComplete="off" className="num" /></Field>
+      <FieldGroup>
+        <Field label={t('taxes.seq.type')}><Select value={prefix} onChange={setPrefix} options={types} /></Field>
+        <Field label={t('taxes.seq.from')} half {...error(bad.from, 'taxes.seq.bad.number')}><Input value={from} onChange={(e) => typed(setFrom)(e.currentTarget.value)} inputMode="numeric" autoComplete="off" className="num" placeholder="1" /></Field>
+        <Field label={t('taxes.seq.to')} half {...error(bad.to, first !== null && last !== null ? 'taxes.seq.bad.order' : 'taxes.seq.bad.number')}><Input value={to} onChange={(e) => typed(setTo)(e.currentTarget.value)} inputMode="numeric" autoComplete="off" className="num" placeholder="500" /></Field>
+        <Field label={t('taxes.seq.expiresOn')} aside={t('upcoming.optional')}><DateField quick={false} future="ok" clearable value={expires} today={today} onChange={(v) => { setExpires(v); sheet.setDirty(true); }} /></Field>
+        <Field label={t('taxes.seq.going')} aside={t('upcoming.optional')} {...error(bad.next, 'taxes.seq.bad.number')}><Input value={next} onChange={(e) => typed(setNext)(e.currentTarget.value)} inputMode="numeric" autoComplete="off" className="num" /></Field>
+      </FieldGroup>
       {add.error === null ? null : <Banner tone="error">{errorMessage(add.error, t)}</Banner>}
       <SheetSave><Button type="submit" variant="primary" size="lg" fullWidth loading={add.isPending}>{t('taxes.seq.save')}</Button></SheetSave>
     </form>

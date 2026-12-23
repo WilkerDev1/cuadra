@@ -2,10 +2,10 @@
 import { useParams } from 'react-router';
 import { useWorkspaceId } from '../../../app/data/hooks';
 import type { FiscalMonth, MonthObligation, ObligationKey, StoredFiscalProfile } from '../../../core';
-import { formatTaxId } from '../../../core';
+import { formatTaxId, shiftMonth } from '../../../core';
 import { useT } from '../../../i18n';
-import { EmptyState, PageHeader, Skeleton } from '../../../ui';
-import { BackToMonth, Failed, MonthStepper } from '../components/bits';
+import { EmptyState, MonthStepper, PageHeader, Skeleton } from '../../../ui';
+import { BackToMonth, Failed } from '../components/bits';
 import { Boxes, Bridge } from '../components/Boxes';
 import { Consumers, Lines } from '../components/Lines';
 import { Steps } from '../components/Steps';
@@ -22,7 +22,7 @@ export function Component() {
   const { month, last, setMonth } = useFiscalMonth();
   const q = useTax(taxDefs.month(ws, month ?? last), month !== undefined);
   if (!isForm(form)) return <EmptyState variant="no-results" message={t('taxes.form.unknown')} />;
-  const header = month === undefined ? null : <PageHeader className="tx-formhead" lead={<BackToMonth month={month} />} title={words.name({ key: form })} tools={<MonthStepper month={month} last={last} onChange={setMonth} />} />;
+  const header = month === undefined ? null : <PageHeader className="tx-formhead" lead={<BackToMonth month={month} />} title={words.name({ key: form })} tools={<MonthStepper label={monthText(month)} onStep={(by) => setMonth(shiftMonth(month, by))} nextDisabled={month >= last} />} />;
   if (q.isError) return <div className="tx">{header}<Failed retry={() => void q.refetch()} /></div>;
   if (q.data === undefined) return <div className="tx">{header}<Skeleton rows={6} /></div>;
   return (

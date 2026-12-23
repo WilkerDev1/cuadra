@@ -9,8 +9,8 @@ import { useSheet } from '../../../app/registry/sheet';
 import { useToday } from '../../../app/state/day';
 import type { FileInput, Filing, FiscalMonth, Minor, MonthObligation, ObligationKey } from '../../../core';
 import { useT } from '../../../i18n';
-import { Button, DateField, DetailData, DoneMark, Field, Input, SheetSave, Skeleton } from '../../../ui';
-import { Failed } from '../components/bits';
+import { Button, DateField, DetailData, DoneMark, Field, FieldGroup, Input, SheetSave, Skeleton } from '../../../ui';
+import { Failed, focusBad } from '../components/bits';
 import { taxDefs, useFiscalMonth, useTax } from '../data';
 import { firstOf } from '../model';
 import { useTaxWords } from '../words';
@@ -81,23 +81,26 @@ function Mark({ obligation, period, o, m }: { obligation: ObligationKey; period:
       sheet.back();
     }
   };
-  const submit = (e: FormEvent) => {
+  const submit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    focusBad(e.currentTarget);
     void save(zero ? 'filed_zero' : 'filed');
   };
   return (
     <form className="tx-step" onSubmit={submit} noValidate>
-      <Field label={t('taxes.file.date')} {...(tried && badDate ? { error: t('taxes.file.bad.date') } : {})}>
-        <DateField value={date} onChange={(v) => { setDate(v); sheet.setDirty(true); }} today={today} min={min} max={today} />
-      </Field>
-      <Field label={t('taxes.file.reference')} aside={t('upcoming.optional')}>
-        <Input value={reference} onChange={(e) => { setReference(e.currentTarget.value); sheet.setDirty(true); }} maxLength={80} autoComplete="off" className="num" />
-      </Field>
-      {asksCredit ? (
-        <Field label={t('taxes.file.credit')} {...(tried && badCredit ? { error: t('taxes.file.bad.credit') } : {})}>
-          <MoneyInput value={credit.minor} onChange={(minor, ok) => setCredit({ minor, ok })} />
+      <FieldGroup>
+        <Field label={t('taxes.file.date')} {...(tried && badDate ? { error: t('taxes.file.bad.date') } : {})}>
+          <DateField value={date} onChange={(v) => { setDate(v); sheet.setDirty(true); }} today={today} min={min} max={today} />
         </Field>
-      ) : null}
+        <Field label={t('taxes.file.reference')} aside={t('upcoming.optional')}>
+          <Input value={reference} onChange={(e) => { setReference(e.currentTarget.value); sheet.setDirty(true); }} maxLength={80} autoComplete="off" className="num" />
+        </Field>
+        {asksCredit ? (
+          <Field label={t('taxes.file.credit')} {...(tried && badCredit ? { error: t('taxes.file.bad.credit') } : {})}>
+            <MoneyInput value={credit.minor} onChange={(minor, ok) => setCredit({ minor, ok })} />
+          </Field>
+        ) : null}
+      </FieldGroup>
       <p className="tx-note">{t('taxes.file.note')}</p>
       <SheetSave>
         <div className="tx-do">

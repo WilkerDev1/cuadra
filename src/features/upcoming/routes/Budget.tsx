@@ -1,7 +1,6 @@
 // Por venir → Presupuesto: lo que queda del mes, y cada categoría contra su tope. El tope se cambia en la fila.
 import { useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useCurrency, useFieldOptions, useSpaceProfile, useWorkspaceId } from '../../../app/data/hooks';
 import { queryDefs } from '../../../app/data/queryDefs';
 import { movementsHref } from '../../../app/data/txFilterUrl';
@@ -14,7 +13,7 @@ import { useToday } from '../../../app/state/day';
 import { monthKey, shiftMonth, type BudgetMonth, type BudgetProposal, type BudgetRow, type Id, type UnbudgetedRow } from '../../../core';
 import { useT } from '../../../i18n';
 import { formatMonthName } from '../../../i18n/format';
-import { AmountText, Banner, Button, EditableValue, EmptyState, HeroAmount, IconButton, List, ListItem, PageHeader, Skeleton, Table, type TableColumn } from '../../../ui';
+import { AmountText, Banner, Button, EditableValue, EmptyState, HeroAmount, List, ListItem, MonthStepper, PageHeader, Skeleton, Table, type TableColumn } from '../../../ui';
 import { BudgetLine, Cap, CapFigure } from '../components/budget';
 import { useAmountField, useWords } from '../components/words';
 import { byNeed, proposedRows, spentFilter, untouched } from '../logic/budget';
@@ -49,11 +48,7 @@ export function Component() {
     <PageHeader
       title={t('upcoming.budget')}
       tools={
-        <span className="up-month">
-          <IconButton icon={ChevronLeft} label={t('upcoming.month.prev')} onClick={() => step(-1)} />
-          <span aria-live="polite">{month.slice(0, 4) === current.slice(0, 4) ? name : `${name} ${month.slice(0, 4)}`}</span>
-          <IconButton icon={ChevronRight} label={t('upcoming.month.next')} disabled={month >= shiftMonth(current, MONTHS_AHEAD)} onClick={() => step(1)} />
-        </span>
+        <MonthStepper label={month.slice(0, 4) === current.slice(0, 4) ? name : `${name} ${month.slice(0, 4)}`} onStep={step} nextDisabled={month >= shiftMonth(current, MONTHS_AHEAD)} />
       }
     />
   );

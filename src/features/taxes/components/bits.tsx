@@ -1,26 +1,13 @@
 import { useEffect, useState } from 'react';
-import { ArrowLeft, Check, ChevronLeft, ChevronRight, Copy } from 'lucide-react';
+import { ArrowLeft, Check, Copy } from 'lucide-react';
 import { useWorkspaceId } from '../../../app/data/hooks';
 import { useGo } from '../../../app/registry/navigation';
 import { useUiStore } from '../../../app/state/uiStore';
-import { shiftMonth, type IsoDate } from '../../../core';
+import type { IsoDate } from '../../../core';
 import { useT } from '../../../i18n';
 import { formatMonthName } from '../../../i18n/format';
 import { Banner, Button, IconButton } from '../../../ui';
 import { taxHref } from '../data';
-import { monthText } from '../words';
-
-/** ‹ Noviembre 2026 › */
-export function MonthStepper({ month, last, onChange }: { month: string; last: string; onChange: (month: string) => void }) {
-  const t = useT();
-  return (
-    <span className="tx-month">
-      <IconButton icon={ChevronLeft} label={t('upcoming.month.prev')} onClick={() => onChange(shiftMonth(month, -1))} />
-      <span aria-live="polite">{monthText(month)}</span>
-      <IconButton icon={ChevronRight} label={t('upcoming.month.next')} disabled={month >= last} onClick={() => onChange(shiftMonth(month, 1))} />
-    </span>
-  );
-}
 
 /** El día en grande, como en un calendario de pared. Sin día seguro, solo el mes. */
 export function DateLeaf({ date, confirmed, late = false }: { date: IsoDate; confirmed: boolean; late?: boolean }) {
@@ -62,4 +49,9 @@ export function CopyButton({ text, name }: { text: string; name: string }) {
       () => pushToast({ message: 'taxes.copy.failed', tone: 'warn' }),
     );
   return <IconButton className="tx-copy" icon={done ? Check : Copy} label={t(done ? 'taxes.copy.done' : 'taxes.copy', { name })} data-done={done || undefined} onClick={() => void copy()} />;
+}
+
+/** Tras pulsar guardar, el foco va al primer campo que quedó señalado (DESIGN §4 «Formulario»). */
+export function focusBad(form: HTMLFormElement): void {
+  requestAnimationFrame(() => form.querySelector<HTMLElement>('[aria-invalid="true"], .ui-field--invalid :is(input, button)')?.focus());
 }

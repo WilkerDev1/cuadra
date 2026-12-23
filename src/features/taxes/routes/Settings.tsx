@@ -10,9 +10,12 @@ import { useGo } from '../../../app/registry/navigation';
 import { AutoText, ChoiceRow, ControlRow, SettingGroup, SettingsPage } from '../../../app/settings';
 import { formatTaxId, guessTaxId, type FiscalProfileInput, type Minor, type ProfileQuestion, type StoredFiscalProfile } from '../../../core';
 import { useT } from '../../../i18n';
-import { Button, EmptyState, Field, Input, ListItem, Select, Skeleton } from '../../../ui';
+import { Button, EmptyState, Field, FieldGroup, ListItem, Select, Skeleton } from '../../../ui';
+import { useToday } from '../../../app/state/day';
 import { Failed } from '../components/bits';
 import { taxDefs, useTax } from '../data';
+import { sinceMonths } from '../model';
+import { monthText } from '../words';
 import '../taxes.css';
 
 type Save = (input: FiscalProfileInput) => Promise<boolean>;
@@ -52,6 +55,7 @@ function wasOf(p: StoredFiscalProfile | null, k: keyof FiscalProfileInput): unkn
 
 function Profile({ p, save }: { p: StoredFiscalProfile; save: Save }) {
   const t = useT();
+  const today = useToday();
   const unsure = (k: ProfileQuestion) => p.unknown?.includes(k) === true;
   const options = <V extends string>(name: string, values: readonly V[]) => [...values, 'unknown' as const].map((v) => ({ value: v, label: t(`${name}.${v}`) }));
   const pick = <K extends ProfileQuestion>(k: K, title: string, name: string, values: readonly string[]) => (
@@ -70,16 +74,16 @@ function Profile({ p, save }: { p: StoredFiscalProfile; save: Save }) {
   const rst = p.regime === 'rst_income' || p.regime === 'rst_purchases';
   return (
     <>
-      <section className="tx-fields">
+      <FieldGroup>
         <AutoText
           label={t('taxes.profile.taxId')}
           value={p.taxId === null ? '' : formatTaxId(p.taxId)}
-          inputMode="numeric"
+          format="taxId"
           className="num"
           check={(v) => {
             if (v === '') return null;
             const id = guessTaxId(v);
-            return id === null ? t('taxes.fix.bad.taxId') : id.problem === 'digit' ? t('contacts.taxId.digit') : null;
+            return id === null ? t('contacts.taxId.length') : id.problem === 'digit' ? t('contacts.taxId.digit') : null;
           }}
           onSave={(v) => {
             const id = guessTaxId(v);
@@ -87,7 +91,7 @@ function Profile({ p, save }: { p: StoredFiscalProfile; save: Save }) {
           }}
         />
         <AutoText label={t('taxes.profile.name')} value={p.legalName} maxLength={120} onSave={(legalName) => save({ legalName })} />
-      </section>
+      </FieldGroup>
       <SettingGroup title={t('taxes.settings.declare')}>
         {pick('person', 'taxes.profile.person', 'taxes.person', ['natural', 'company'])}
         {long('regime', 'taxes.profile.regime', 'taxes.regime', ['ordinary', 'rst_income', 'rst_purchases', 'none'])}
@@ -103,22 +107,17 @@ function Profile({ p, save }: { p: StoredFiscalProfile; save: Save }) {
         {rst ? null : <ChoiceRow title={t('taxes.profile.sells')} options={(['goods', 'services', 'both'] as const).map((v) => ({ value: v, label: t(`taxes.sells.${v}`) }))} value={p.sells ?? 'goods'} onChange={(sells) => void save({ sells })} />}
         {company ? long('fiscalYearEnd', 'taxes.profile.yearEnd', 'taxes.yearEnd', ['12-31', '03-31', '06-30', '09-30']) : null}
       </SettingGroup>
-      <SettingGroup title={t('taxes.settings.since')}>
-        <ControlRow title={t('taxes.profile.since')} className="tx-pick">
-          <Input
-            type="month"
-            className="num"
-            aria-label={t('taxes.profile.since')}
-            defaultValue={p.since ?? ''}
-            key={p.since ?? ''}
-            onBlur={(e) => {
-              const next = e.currentTarget.value === '' ? null : e.currentTarget.value;
-              if (next !== (p.since ?? null)) void save({ since: next });
-            }}
+      <FieldGroup title={t('taxes.settings.since')}>
+        <Field label={t('taxes.profile.since')} {...(rst ? {} : { half: 'wide' as const })}>
+          <Select
+            value={p.since ?? ''}
+            placeholder={t('taxes.profile.since.none')}
+            options={sinceMonths(today.slice(0, 7), p.since ?? null).map((m) => ({ value: m, label: monthText(m) }))}
+            onChange={(v) => void save({ since: v === '' ? null : v })}
           />
-        </ControlRow>
+        </Field>
         {rst ? null : <Credit p={p} save={save} />}
-      </SettingGroup>
+      </FieldGroup>
     </>
   );
 }
@@ -133,18 +132,16 @@ function Credit({ p, save }: { p: StoredFiscalProfile; save: Save }) {
     if (!writing.current) setDraft({ minor: kept, ok: true });
   }, [kept]);
   return (
-    <div role="listitem" className="ajrow tx-ctl">
-      <Field label={t('taxes.profile.credit')} {...(draft.ok ? {} : { error: t('taxes.file.bad.credit') })}>
-        <MoneyInput
-          value={draft.minor}
-          onChange={(minor, ok) => { writing.current = true; setDraft({ minor, ok }); }}
-          onBlur={() => {
-            writing.current = false;
-            if (draft.ok && draft.minor !== kept && (draft.minor ?? 0) >= 0) void save({ openingCreditMinor: draft.minor });
-          }}
-        />
-      </Field>
-    </div>
+    <Field label={t('taxes.profile.credit')} half="wide" {...(draft.ok ? {} : { error: t('taxes.file.bad.credit') })}>
+      <MoneyInput
+        value={draft.minor}
+        onChange={(minor, ok) => { writing.current = true; setDraft({ minor, ok }); }}
+        onBlur={() => {
+          writing.current = false;
+          if (draft.ok && draft.minor !== kept && (draft.minor ?? 0) >= 0) void save({ openingCreditMinor: draft.minor });
+        }}
+      />
+    </Field>
   );
 }
 

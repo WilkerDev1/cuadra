@@ -10,7 +10,7 @@ import { useT } from '../../../i18n';
 import { AmountText, Button, EmptyState, List, ListItem, SheetSave, Skeleton } from '../../../ui';
 import { Failed } from '../components/bits';
 import { taxDefs, taxHref, useFiscalMonth, useTax } from '../data';
-import { cited, isBalance, it1Ids, it1Measure, signed, type Measure } from '../model';
+import { cited, isBalance, it1Ids, it1Measure, signed, withheldLabel, type Measure } from '../model';
 import { useBoxName, useTaxWords } from '../words';
 import '../taxes.css';
 
@@ -125,8 +125,8 @@ function Rows({ rows, label }: { rows: readonly Row[]; label: string }) {
 function Withheld({ m, side }: { m: FiscalMonth; side: 'made' | 'suffered' }) {
   const t = useT();
   const words = useTaxWords();
-  useTitle(t(`taxes.withheld.${side}`));
   const { vat, isr, vatMinor, isrMinor } = m.withheld[side];
+  useTitle(t(withheldLabel(side, m.withheld[side])));
   const rows = (list: typeof vat, name: string) => list.map((l, i): Row => ({ key: `${name}${l.ref.id}${i}`, ref: l.ref, title: l.contact?.name ?? l.description, meta: [l.contact === null ? null : l.description, words.date(l.date)].filter(Boolean).join(' · '), minor: l.amountMinor }));
   return (
     <div className="tx-behind">

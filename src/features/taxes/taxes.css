@@ -12,9 +12,7 @@
 .tx-steps .ui-row__title { hyphens: manual; }
 
 /* ---------- El mes ---------- */
-.tx-month { display: flex; align-items: center; margin-inline: calc(var(--s-3) * -1); font: var(--type-title-md); }
-.tx-month > span { flex: 0 1 9.5rem; min-inline-size: 0; font-size: min(1em, 7.5cqi); text-align: center; }
-.tx-month > span::first-letter { text-transform: uppercase; }
+.tx .ui-month { --month-w: 9.5rem; }
 
 /* ---------- La cifra y de dónde sale ---------- */
 .tx-hero .ui-hero__meta { display: grid; gap: var(--s-1); }
@@ -69,9 +67,11 @@
 .tx-fixcard h2 { display: flex; align-items: center; gap: var(--s-2); color: inherit; }
 .tx-fixcard h2 svg { flex: none; inline-size: var(--icon-nav); block-size: var(--icon-nav); }
 .tx-fixcard > .ui-btn { max-inline-size: 26rem; }
-.tx-fixcard ul { display: grid; gap: var(--s-1); margin: 0; padding: 0; list-style: none; }
-.tx-fixcard li { display: flex; justify-content: space-between; gap: var(--s-3); }
-.tx-fixcard li .num { font-weight: var(--w-strong); }
+/* Cada línea se toca: la lista llega a los bordes de la tarjeta y hereda su tinta. */
+.tx-fixcard .ui-list { margin-inline: calc(var(--s-3) * -1); }
+.tx-fixcard .ui-row { background-color: color-mix(in srgb, var(--c-on-warn-container) 7%, transparent); color: inherit; }
+.tx-fixcard :is(.ui-row__meta, .ui-row__go, .ui-amount) { color: inherit; }
+.tx-fixcard__more { margin-block-start: calc(var(--s-3) * -1); font: var(--type-label-lg); }
 .tx-unsure { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-3); padding: var(--s-4) var(--s-5); border-radius: var(--shape-xl); background: var(--card); }
 .tx-unsure p { flex: 1 1 12rem; text-wrap: pretty; }
 .tx-ok, .tx-alldone { display: flex; align-items: center; gap: var(--s-3); margin: 0; }
@@ -108,7 +108,7 @@
 .tx-do__more { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--s-2); }
 .tx-do__more > :only-child { margin-inline: auto; }
 .tx-voucher { display: grid; justify-items: start; gap: var(--s-2); }
-.tx-voucher > .ui-field { inline-size: 100%; }
+.tx-voucher > .ui-fields { inline-size: 100%; }
 .tx-ecf { display: grid; gap: var(--s-1); inline-size: 100%; padding: var(--s-4) var(--s-5); border-radius: var(--shape-lg-inc); background: var(--c-in-container); color: var(--c-on-in-container); }
 .tx-ecf__who { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 var(--s-4); font: var(--type-title-md); }
 .tx-ecf .tx-note { color: inherit; }
@@ -188,15 +188,12 @@ a.tx-box__name:hover { text-decoration: underline; text-underline-offset: 0.2em;
 .tx-all { justify-self: start; }
 
 /* ---------- Los datos ---------- */
-.tx-ask { display: grid; gap: var(--s-2); }
-.tx-ask .ui-group { flex-wrap: wrap; }
-.tx-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(9rem, 100%), 1fr)); gap: var(--s-4); }
+/* Cuatro respuestas no caben en una línea del teléfono. */
+.tx-step .ui-field .ui-group { flex-wrap: wrap; }
 .tx-outlook { display: grid; gap: var(--s-3); padding: var(--s-4) var(--s-5); border-radius: var(--shape-lg-inc); background: var(--c-secondary-container); color: var(--c-on-secondary-container); }
 .tx-outlook ul { display: flex; flex-wrap: wrap; gap: var(--s-2); margin: 0; padding: 0; list-style: none; }
 .tx-outlook li { padding: var(--s-1) var(--s-3); border-radius: var(--shape-sm); background: var(--c-surface-container-lowest); color: var(--c-on-surface); font: var(--type-label-lg); }
 .tx-outlook .tx-note { color: inherit; }
-.tx-fields { display: grid; gap: var(--s-4); }
-.tx-ctl .ui-field { inline-size: 100%; }
 .tx-pick .ajrow__text { flex: 1 1 0; }
 .tx-pick .ajrow__control { flex: 0 1 12.5rem; }
 .tx-pick .ajrow__control > * { inline-size: 100%; min-inline-size: 0; }

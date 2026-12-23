@@ -7,7 +7,7 @@ import { useCurrency, useWorkspaceId } from '../../../app/data/hooks';
 import { formatTaxId, parseVoucher, type EcfReading, type Minor } from '../../../core';
 import { useT } from '../../../i18n';
 import { formatDate } from '../../../i18n/format';
-import { AmountText, Button, Field, Input } from '../../../ui';
+import { AmountText, Button, Field, FieldGroup, Input } from '../../../ui';
 import { looksLikeEcf } from '../model';
 
 interface QrReader {
@@ -81,9 +81,11 @@ export function VoucherField({ entry, label, expectedMinor, autoFocus }: { entry
   const canPhoto = qrReader() !== undefined;
   return (
     <div className="tx-voucher">
-      <Field label={label} {...(entry.error === null ? {} : { error: entry.error })}>
-        <Input value={entry.text} onChange={(e) => entry.setText(e.currentTarget.value)} placeholder="B0100000123" autoComplete="off" autoCapitalize="characters" spellCheck={false} autoFocus={autoFocus} className="num" />
-      </Field>
+      <FieldGroup>
+        <Field label={label} {...(entry.error === null ? {} : { error: entry.error })}>
+          <Input value={entry.text} onChange={(e) => entry.setText(e.currentTarget.value)} placeholder="B0100000123" autoComplete="off" autoCapitalize="characters" spellCheck={false} autoFocus={autoFocus} className="num" />
+        </Field>
+      </FieldGroup>
       {suggestion === null ? null : <Button size="sm" className="tx-suggest" onClick={() => entry.setText(suggestion)}>{t('taxes.fix.use', { value: suggestion })}</Button>}
       {entry.reading === null ? (
         <>
