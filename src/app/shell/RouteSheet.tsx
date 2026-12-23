@@ -138,6 +138,8 @@ export function RouteSheet({ trail, handle, main, children }: { trail: Trail; ha
   pageKey.current = trail.key;
   useEffect(
     () => () => {
+      // Quien ya se fue a otra fila mientras se cerraba se queda en ella: la siguiente tecla es para esa.
+      if (document.activeElement !== null && document.activeElement !== document.body) return;
       const el = opener.current;
       if (el instanceof HTMLElement && el !== document.body && el.isConnected && el.checkVisibility()) {
         el.focus({ preventScroll: true });
