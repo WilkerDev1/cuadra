@@ -6,6 +6,7 @@ import perfIndexes003 from './003_perf_indexes.sql?raw';
 import contabilidad004 from './004_contabilidad.sql?raw';
 import tejido005 from './005_tejido.sql?raw';
 import vida006 from './006_vida_diaria.sql?raw';
+import deshacer007 from './007_deshacer_fijo.sql?raw';
 
 export interface Migration {
   readonly version: number;
@@ -20,6 +21,7 @@ export const MIGRATIONS: readonly Migration[] = [
   { version: 4, name: 'contabilidad', sql: contabilidad004 },
   { version: 5, name: 'tejido', sql: tejido005 },
   { version: 6, name: 'vida_diaria', sql: vida006 },
+  { version: 7, name: 'deshacer_fijo', sql: deshacer007 },
 ];
 
 /** Versión de esquema que espera esta compilación de la app. */
