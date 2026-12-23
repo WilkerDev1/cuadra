@@ -53,7 +53,7 @@ describe('funciones', () => {
   const PENDING: Partial<Record<keyof Cuadra, readonly string[]>> = {
     accounts: ['get'],
     attachments: ['counts', 'list', 'read', 'remove', 'restore', 'usage'],
-    attention: ['closing'],
+    attention: ['closing', 'snooze', 'waiting'],
     audit: ['forEntity'],
     backup: ['copyBefore', 'read'],
     books: ['adjust', 'adjustment', 'adjustments', 'archiveAccount', 'balanceSheet', 'cashFlow', 'catalog', 'check', 'createAccount', 'draftFrom', 'fiscalYear', 'incomeStatement', 'journal', 'ledger', 'link', 'links', 'pack', 'suggestCode', 'trialBalance', 'unarchiveAccount', 'updateAccount', 'voidAdjustment'],
@@ -67,6 +67,7 @@ describe('funciones', () => {
     importCsv: ['detectColumns'],
     integrity: ['issueCode', 'verify', 'verifyCode'],
     invoices: ['aging', 'applyPayment', 'collect', 'correct', 'create', 'creditNote', 'defaults', 'discard', 'document', 'duplicate', 'fromQuote', 'get', 'issue', 'list', 'suggestLines', 'update', 'void'],
+    notices: ['rings'],
     questions: ['counts', 'get', 'reopen'],
     reconciliation: ['current', 'discard', 'finish', 'get', 'history', 'ignore', 'mark', 'markBefore', 'match', 'record', 'reopen', 'start', 'status', 'unignore', 'unmark', 'unmatch', 'update'],
     relations: ['of'],

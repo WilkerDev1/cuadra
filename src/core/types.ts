@@ -689,16 +689,18 @@ export type AttentionKind =
   | 'signal'
   | 'book_missing' // en el mes que se cierra no hay ni un movimiento
   | 'question_open' // sin contestar
-  | 'filing_due'; // lo que se declara y no se ha marcado como presentado
+  | 'filing_due' // lo que se declara y no se ha marcado como presentado
+  | 'forecast_short' // con lo anotado y lo que viene, el dinero no llega a ese día
+  | 'period_open'; // un mes terminado y sin cerrar
 
 export interface AttentionItem {
-  /** Estable, `${kind}:${id}`: sirve a las listas, a los avisos y a «ya te lo dije». */
+  /** Estable, `${kind}:${id}`: sirve a las listas, a los avisos y a posponer. La de un fijo lleva su fecha: la de enero no hereda lo que se pospuso en diciembre. */
   key: string;
   kind: AttentionKind;
   destination: DestinationKey;
   /** now: cuenta en la insignia. soon: solo en la lista. closing: solo al cerrar un periodo. */
   urgency: 'now' | 'soon' | 'closing';
-  /** 1, o cuántos agrupa: las fechas de un fijo, los movimientos sin categoría. */
+  /** 1, o cuántos agrupa: los movimientos sin categoría, las preguntas. */
   count: number;
   amountMinor: Minor | null;
   date: IsoDate | null;

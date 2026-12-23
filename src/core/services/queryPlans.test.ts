@@ -111,7 +111,7 @@ describe('planes de consulta y viajes al motor', () => {
     const driver = h.driver;
     h.driver = own.driver;
     const { trips: n, plans } = await watch(() => app.attention.list(id)).finally(() => { h.driver = driver; });
-    expect((await app.attention.list(id)).map((i) => i.kind)).toEqual(['schedule_due', 'debt_due', 'account_negative', 'duplicate', 'duplicate', 'backup_overdue']);
+    expect((await app.attention.list(id)).map((i) => i.kind)).toEqual(['schedule_due', 'debt_due', 'schedule_due', 'account_negative', 'duplicate', 'duplicate']);
     expect(n).toBeLessThanOrEqual(11);
     for (const p of plans) expect(p.plan, p.sql).not.toMatch(FULL_SCAN);
     await own.driver.close();

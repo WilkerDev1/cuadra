@@ -1653,6 +1653,9 @@ export interface SignalsService {
 export interface AttentionService {
   list(workspaceId: Id): Promise<AttentionItem[]>;               // lo de ahora, lo más urgente primero
   closing(workspaceId: Id, period: { from: IsoDate | null; to: IsoDate }): Promise<AttentionItem[]>;
+  /** Hasta 7 días. Devuelve cómo estaba cada clave: pasárselo otra vez deshace. `null` lo devuelve a la lista ya. */
+  snooze(workspaceId: Id, keys: readonly string[], until: IsoDate | null): Promise<Mutation<Record<string, IsoDate | null>>>;
+  waiting(opts?: { except?: Id }): Promise<Array<{ workspaceId: Id; name: string; count: number }>>; // lo de ahora en los demás espacios
 }
 // reports.issueCode(workspaceId, doc, título): código de un ReportDocument ya armado, para imprimirlo en él.
 ```
@@ -1683,9 +1686,11 @@ export interface AttentionService {
 
 | `kind` | Sale cuando | Urgencia |
 |---|---|---|
-| `schedule_due` | Un fijo tiene fechas hasta hoy sin registrar ni omitir. Una línea por fijo | `now` |
+| `schedule_due` | Un fijo tiene una fecha hasta hoy sin registrar ni omitir. Un asunto por fecha: la de enero no hereda lo que se pospuso en diciembre | `now` |
 | `schedule_held` | Lo mismo, pero algo impide registrarlo; `facts.reason` dice qué | `now` |
-| `debt_due`, `invoice_overdue` | Una deuda venció o vence hoy, o una factura emitida pasó su fecha. Lo que ya dice la factura no se repite en la deuda | `now` |
+| `debt_due`, `invoice_overdue` | Una deuda venció o vence hoy, o una factura emitida pasó su fecha. Lo que se debe sale tres días antes. Lo que ya dice la factura no se repite en la deuda | `now`; antes de su fecha, `soon` |
+| `forecast_short` | Con lo anotado y lo que viene, el dinero no llega a un día de los próximos 7. No sale donde se anotan ventas casi todos los días: la proyección no las conoce | `soon` |
+| `period_open` | Un mes terminado sigue sin cerrar. Solo a quien lleva un negocio, declara o ya cerró alguna vez | `soon` |
 | `account_negative` | Saldo de hoy por debajo de cero, salvo tarjetas | `now` |
 | `integrity_failed` | La última verificación (`integrity.last`) encontró problemas | `now` |
 | `question_open` | Preguntas sin contestar. En la copia de un cliente solo sale al cerrar: contesta él, no quien la revisa | `now` |
@@ -1693,7 +1698,7 @@ export interface AttentionService {
 | `goal_over_balance` | Hay más apartado que saldo | `soon` |
 | `statement_open`, `batch_unbalanced` | Una conciliación a medias; un lote que no da su total | `soon` |
 | `duplicate` | Posible duplicado de los últimos 30 días. Su `key` es la de la señal: `signals.review(key)` lo quita | `soon` |
-| `backup_overdue` | Toca respaldar | `soon` |
+| `backup_overdue` | Toca respaldar. Si nunca se ha hecho, con 20 movimientos y una semana de libro | `soon` |
 | `book_missing` | En el mes que se cierra no hay ni un movimiento | `closing` |
 | `account_unreconciled`, `cash_uncounted` | Una cuenta sin conciliar; una caja sin contar | `closing` |
 | `receipt_missing`, `movement_unclassified` | Movimientos sin comprobante; sin categoría | `closing` |
@@ -1715,6 +1720,10 @@ export interface AttentionService {
 Al cerrar varios meses de una vez, conciliar, contar y presentar se miran en el último.
 
 Los fijos salen de la misma agenda que Por venir, así que las dos pantallas dicen siempre lo mismo. En pausa no insisten; los automáticos se registran solos y `list` no los pide, pero `closing` sí los cuenta. Un espacio archivado no pide nada. Un módulo nuevo que tenga algo que avisar añade aquí su `kind`, con su prueba en `attention.test.ts`.
+
+**Posponer.** Quita el asunto de la lista, de las insignias y de los avisos hasta su día, como mucho una semana. Vive en los ajustes del espacio (`attention.snoozed`; el del respaldo, en los de la instalación), no en el historial: no cambia el libro. El cierre no lo mira, porque el mes se cierra con lo que hay. Una verificación fallida no se pospone.
+
+**Cualquier día.** `datedItems(facts, día)` es el registro para lo que depende de una fecha: `list` lo pide para hoy y los avisos (3.16) para los 35 próximos. Una regla que cambie cambia en los dos.
 
 **Respaldo.** Restaurar todo trae la cadena tal cual. Importar un espacio le da ids nuevos, así que empieza otra cadena; en la acción `workspace_import` quedan el último hash del original y si cuadraba (`sourceChainHash`, `sourceChainPos`, `sourceChainOk`). Sus cierres llegan sin código (`PeriodClosing.code` es `null`), porque el del papel es del libro original. Al borrar un espacio, el historial de instalación guarda el hash con el que acababa (`chainPos`, `chainHash`).
 
@@ -2223,6 +2232,26 @@ El libro bueno es siempre el del cliente. El contador trabaja sobre una copia y 
 | El mismo archivo otra vez | `review_applied`, con la fecha (índice único `audit_review_once`) |
 
 Llega por mensajería, así que `parse.ts` lo trata como entrada hostil: tipos, tamaños, ids, repetidos y caracteres que engañan, y el objeto se arma de nuevo solo con lo conocido. Que un valor sea válido en este libro lo deciden las mismas comprobaciones que al anotar a mano, y anular pasa por la guarda de vínculos. Un asiento de ajuste toma el número que sigue en el libro del cliente; `integrity/verify.ts` lo compara con la línea `journal` de la acción que lo trajo.
+
+---
+
+### 3.16 Avisos (0.2)
+
+`services/notices.ts` responde de qué avisar en los próximos 35 días, en todos los espacios que avisan. No hay otra lista: recorre los días y pregunta al registro (3.10) qué pediría cada uno; `core/notices/rings.ts` solo dice en cuáles suena. Es de lectura.
+
+| Asunto | Suena |
+|---|---|
+| Un fijo por confirmar | Su día, y tres después si sigue ahí |
+| Lo que se debe | Tres días antes y su día |
+| Lo que deben | Su día y una semana después |
+| Factura vencida | Al día siguiente y a los 15 |
+| El dinero no alcanza | Tres días antes |
+| Lo que se declara | Cinco días antes y el día laborable anterior, contando desde la fecha de la regla |
+| Un mes sin cerrar | El día 5 |
+| Respaldo | El día que toca |
+
+Lo pospuesto suena el día que vuelve. Lo demás se ve en Pendientes y no suena. Un `Ring` lleva nombres, números y periodos, nunca un monto: la lista de lo que puede llevar está en `FACTS`.
+
 
 ## 4. Invariantes y pruebas (tests-first)
 

@@ -622,7 +622,7 @@ describe('queries: inicio y panel', () => {
     // Una tarjeta con deuda es lo normal; una billetera por debajo de cero, no.
     const asks = async (kind: string, id = ws) => (await h!.cuadra.attention.list(id)).filter((i) => i.kind === kind);
     expect((await asks('account_negative')).map((i) => [i.facts['name'], i.amountMinor])).toEqual([['Billetera', -1000]]);
-    expect((await asks('backup_overdue'))[0]?.facts).toEqual({ reminderDays: 30 });
+    expect(await asks('backup_overdue')).toEqual([]); // nunca hubo, pero con cuatro movimientos aún no se pide
 
     await fx.setting('backup.lastVerifiedAt', '2026-06-01T10:00:00.000Z');
     await fx.setting('backup.reminderDays', 30);

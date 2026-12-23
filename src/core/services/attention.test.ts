@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createTestCuadra, type TestCuadra } from '../../test/harness';
 import type { AttentionItem, AttentionKind, Id } from '../types';
 import type { CreateScheduleInput } from './schedules';
+import { waitingCount } from './attention';
 import { seedAccount, seedField, seedWorkspace, type SeededField } from './movements.testkit';
 
 const T = '2026-06-01T00:00:00.000Z';
@@ -52,14 +53,14 @@ it('un libro al día no pide nada, y uno vacío tampoco', async () => {
 });
 
 describe('fijos', () => {
-  it('una línea por fijo, con sus fechas sin resolver y la más atrasada delante', async () => {
+  it('una por fecha sin resolver, con la fecha en la clave y la más atrasada delante', async () => {
     const id = await fixed();
-    expect(await list()).toEqual([
-      {
-        key: `schedule_due:${id}`, kind: 'schedule_due', destination: 'upcoming', urgency: 'now', count: 3, amountMinor: 15_000, date: '2026-04-05',
-        ref: { type: 'schedule', id, dueDate: '2026-04-05' }, facts: { description: 'Alquiler', kind: 'expense', estimate: 0, reason: 'confirm' },
-      },
-    ]);
+    const items = await list();
+    expect(items.map((i) => i.key)).toEqual(['2026-04-05', '2026-05-05', '2026-06-05'].map((d) => `schedule_due:${id}:${d}`));
+    expect(items[0]).toEqual({
+      key: `schedule_due:${id}:2026-04-05`, kind: 'schedule_due', destination: 'upcoming', urgency: 'now', count: 1, amountMinor: 5_000, date: '2026-04-05',
+      ref: { type: 'schedule', id, dueDate: '2026-04-05' }, facts: { description: 'Alquiler', kind: 'expense', estimate: 0, reason: 'confirm' },
+    });
     await h.cuadra.schedules.skip(id, '2026-04-05');
     await h.cuadra.schedules.post(id, '2026-05-05');
     expect(await list()).toMatchObject([{ count: 1, date: '2026-06-05', amountMinor: 5_000 }]);
@@ -70,7 +71,7 @@ describe('fijos', () => {
   it('si algo lo impide lo dice, y con qué motivo', async () => {
     const id = await fixed({ accountId: bank, rule: { freq: 'month', startDate: '2026-06-05' } });
     await h.cuadra.accounts.archive(bank);
-    expect(await list()).toMatchObject([{ key: `schedule_held:${id}`, urgency: 'now', facts: { reason: 'account_archived' } }]);
+    expect(await list()).toMatchObject([{ key: `schedule_held:${id}:2026-06-05`, urgency: 'now', facts: { reason: 'account_archived' } }]);
   });
 
   it('un automático se registra solo: no se pide; en pausa tampoco insiste, y lo de mañana aún no toca', async () => {
@@ -84,9 +85,9 @@ describe('fijos', () => {
   it('el cierre y Por venir dicen los mismos fijos del periodo', async () => {
     const id = await fixed({ rule: { freq: 'week', startDate: '2026-05-04' } });
     const agenda = (await h.cuadra.schedules.agenda(ws, { from: '2026-05-01', to: '2026-05-31' })).filter((i) => i.source === 'schedule');
-    const [line] = of(await closing(), 'schedule_due');
-    expect(line).toMatchObject({ ref: { id }, count: agenda.length, date: agenda[0]!.date, amountMinor: agenda.reduce((s, i) => s + i.amountMinor, 0) });
-    expect(of(await closing('2026-06-01', '2026-06-15'), 'schedule_due')).toMatchObject([{ count: 3 }]);
+    expect(agenda).toHaveLength(4);
+    expect(of(await closing(), 'schedule_due').map((i) => [i.ref!.id, i.date, i.amountMinor])).toEqual(agenda.map((i) => [id, i.date, i.amountMinor]));
+    expect(of(await closing('2026-06-01', '2026-06-15'), 'schedule_due')).toHaveLength(3);
   });
 });
 
@@ -117,6 +118,15 @@ describe('deudas y facturas', () => {
     expect((await list()).map((i) => i.kind)).toEqual(['schedule_due']);
     await h.cuadra.schedules.pause(pays);
     expect((await list()).map((i) => [i.kind, i.ref, i.amountMinor])).toEqual([['debt_due', { type: 'debt', id }, 5_000]]);
+  });
+
+  it('lo que debo se dice tres días antes, sin contar todavía; lo que me deben, no', async () => {
+    const mine = await debt('owe', 'Suplidor', 30_000, '2026-06-18');
+    await debt('owe', 'Más tarde', 30_000, '2026-06-19');
+    await debt('owed', 'Juana', 20_000, '2026-06-18');
+    expect(await list()).toMatchObject([{ key: `debt_due:${mine}`, urgency: 'soon', date: '2026-06-18' }]);
+    h.clock.setToday('2026-06-18');
+    expect(of(await list(), 'debt_due').map((i) => [i.facts['name'], i.urgency])).toEqual([['Suplidor', 'now'], ['Juana', 'now'], ['Más tarde', 'soon']]);
   });
 
   it('una factura vencida se dice una vez: su parte no se repite en la deuda', async () => {
@@ -153,7 +163,27 @@ describe('cuentas', () => {
     await add('expense', 3_000, { accountId: bank });
     await add('expense', 90_000, { accountId: card });
     await add('expense', 2_000_000, { date: '2026-06-16' });
-    expect(await list()).toMatchObject([{ key: `account_negative:${bank}`, destination: 'accounts', urgency: 'now', amountMinor: -3_000, facts: { name: 'Banco' } }]);
+    expect(of(await list(), 'account_negative')).toMatchObject([{ key: `account_negative:${bank}`, destination: 'accounts', urgency: 'now', amountMinor: -3_000, facts: { name: 'Banco' } }]);
+  });
+
+  it('el dinero no alcanza: una semana antes, y no donde se vende casi a diario', async () => {
+    const short = async () => of(await list(), 'forecast_short');
+    await fixed({ amountMinor: 1_100_000, rule: { freq: 'month', startDate: '2026-06-23' } });
+    expect(await short()).toEqual([]);
+    h.clock.setToday('2026-06-16');
+    expect(await short()).toMatchObject([{ key: `forecast_short:${ws}`, destination: 'upcoming', urgency: 'soon', date: '2026-06-23', amountMinor: null }]);
+    const id = await add('income', 200_000, { date: '2026-06-16' });
+    expect(await short()).toEqual([]);
+    await h.cuadra.transactions.void(id);
+    expect(await short()).toHaveLength(1);
+    for (let day = 2; day <= 16; day += 1) await add('income', 100, { date: `2026-06-${String(day).padStart(2, '0')}` });
+    expect(await short()).toEqual([]);
+  });
+
+  it('si ya se está bajo cero no hay nada que anunciar: lo dice la cuenta', async () => {
+    await add('expense', 1_500_000);
+    await fixed({ rule: { freq: 'month', startDate: '2026-06-18' } });
+    expect((await list()).map((i) => i.kind)).toEqual(['account_negative']);
   });
 
   it('apartado por encima del saldo: lo que falta', async () => {
@@ -203,12 +233,88 @@ describe('control y respaldo', () => {
     await expect(h.cuadra.settings.setWs(ws, 'integrity.last', { checkedAt: 'ayer', problemCount: -1 })).rejects.toMatchObject({ code: 'invalid_setting' });
   });
 
-  it('respaldo: a los 30 días, o si nunca se hizo', async () => {
-    await h.cuadra.settings.set('backup.lastVerifiedAt', '2026-05-10T12:00:00.000Z');
-    expect(await list()).toMatchObject([{ key: 'backup_overdue:app', destination: 'settings', urgency: 'soon', facts: { daysSince: 36, reminderDays: 30 } }]);
-    await h.cuadra.settings.set('backup.lastVerifiedAt', null);
-    expect((await list())[0]?.facts).toEqual({ reminderDays: 30 });
+  it('un mes terminado sin cerrar, solo a quien cierra', async () => {
+    const open = async () => of(await list(), 'period_open');
+    await add('income', 100, { date: '2026-05-10' });
+    expect(await open()).toEqual([]);
+    await h.cuadra.closings.close(ws, { throughDate: '2026-04-30' });
+    expect(await open()).toMatchObject([{ key: 'period_open:2026-05', destination: 'control', urgency: 'soon', date: '2026-06-01', facts: { month: '2026-05' } }]);
+    await h.cuadra.closings.close(ws, { throughDate: '2026-05-31' });
+    expect(await open()).toEqual([]);
   });
+
+  it('respaldo: a los 30 días; sin ninguno, cuando ya hay algo que perder', async () => {
+    await h.cuadra.settings.set('backup.lastVerifiedAt', '2026-05-10T12:00:00.000Z');
+    expect(await list()).toMatchObject([{ key: 'backup_overdue:app', destination: 'settings', urgency: 'soon', date: '2026-06-09', facts: { daysSince: 36, reminderDays: 30 } }]);
+    await h.cuadra.settings.set('backup.lastVerifiedAt', null);
+    for (let i = 1; i < 19; i += 1) await add('income', i);
+    h.clock.setToday('2026-06-22');
+    expect(await list()).toEqual([]); // una semana, pero 19 movimientos
+    await add('income', 19);
+    expect((await list())[0]?.facts).toEqual({ reminderDays: 30 });
+    h.clock.setToday('2026-06-21');
+    expect(await list()).toEqual([]); // 20 movimientos, pero seis días
+  });
+});
+
+describe('posponer', () => {
+  const snooze = async (keys: string[], until: string | null) => (await h.cuadra.attention.snooze(ws, keys, until)).value;
+
+  it('esconde el asunto, baja el número y vuelve solo ese día, sin mover el vencimiento', async () => {
+    const id = await fixed({ rule: { freq: 'month', startDate: '2026-05-15' } });
+    const [may, june] = (await list()).map((i) => i.key) as [string, string];
+    await snooze([may], '2026-06-17');
+    expect((await list()).map((i) => i.key)).toEqual([june]);
+    expect(waitingCount(await list())).toBe(1);
+    expect((await h.cuadra.schedules.agenda(ws, { from: '2026-06-15', to: '2026-06-15' })).map((i) => i.dueDate)).toEqual(['2026-05-15', '2026-06-15']);
+    h.clock.setToday('2026-06-17');
+    expect((await list()).map((i) => i.key)).toEqual([may, june]);
+    await h.cuadra.schedules.post(id, '2026-05-15');
+    expect((await list()).map((i) => i.key)).toEqual([june]);
+  });
+
+  it('se deshace con lo que devuelve, y una fecha nueva no hereda lo pospuesto', async () => {
+    await fixed({ rule: { freq: 'week', startDate: '2026-06-10' } });
+    const [first] = (await list()).map((i) => i.key) as [string];
+    expect(await snooze([first], '2026-06-18')).toEqual({ [first]: null });
+    expect(await snooze([first], '2026-06-20')).toEqual({ [first]: '2026-06-18' });
+    h.clock.setToday('2026-06-17');
+    expect(await list()).toMatchObject([{ date: '2026-06-17' }]);
+    await snooze([first], null);
+    expect(await list()).toHaveLength(2);
+  });
+
+  it('una semana como mucho; una verificación fallida no se pospone; al cerrar se dice todo', async () => {
+    for (const day of ['2026-06-15', '2026-06-23', 'mañana']) await expect(snooze(['x:1'], day)).rejects.toMatchObject({ code: 'invalid_date' });
+    await h.cuadra.settings.setWs(ws, 'integrity.last', { checkedAt: T, problemCount: 2 });
+    await fixed({ rule: { freq: 'month', startDate: '2026-05-20' } });
+    const keys = (await list()).map((i) => i.key);
+    expect(keys[0]).toBe(`integrity_failed:${ws}`);
+    await snooze(keys, '2026-06-20');
+    expect((await list()).map((i) => i.key)).toEqual([keys[0]]);
+    expect(of(await closing(), 'schedule_due')).toHaveLength(1);
+  });
+
+  it('el respaldo es de todos: pospuesto en un espacio, pospuesto en los demás', async () => {
+    const other = await seedWorkspace(h, { name: 'Casa' });
+    const box = await seedAccount(h, other, { name: 'Caja' });
+    await h.cuadra.transactions.create({ accountId: box, kind: 'income', amountMinor: 1, date: '2026-06-10', description: 'x' });
+    await h.cuadra.settings.set('backup.lastVerifiedAt', '2026-05-01T12:00:00.000Z');
+    await snooze(['backup_overdue:app'], '2026-06-16');
+    expect(await h.cuadra.attention.list(other)).toEqual([]);
+    h.clock.setToday('2026-06-16');
+    expect(await h.cuadra.attention.list(other)).toHaveLength(1);
+  });
+});
+
+it('lo que espera en los demás espacios es lo mismo que su insignia; uno callado no cuenta', async () => {
+  const other = await seedWorkspace(h, { name: 'Casa' });
+  const box = await seedAccount(h, other, { name: 'Caja' });
+  await h.cuadra.schedules.create({ workspaceId: other, kind: 'expense', accountId: box, amountMinor: 5, description: 'Luz', rule: { freq: 'month', startDate: '2026-05-05' } });
+  expect(await h.cuadra.attention.waiting({ except: ws })).toEqual([{ workspaceId: other, name: 'Casa', count: 2 }]);
+  expect(await h.cuadra.attention.waiting()).toHaveLength(2);
+  await h.cuadra.settings.setWs(other, 'attention.muted', true);
+  expect(await h.cuadra.attention.waiting({ except: ws })).toEqual([]);
 });
 
 it('primero lo de ahora; cada clave, una vez; un espacio archivado no pide nada', async () => {
@@ -216,9 +322,9 @@ it('primero lo de ahora; cada clave, una vez; un espacio archivado no pide nada'
   await add('expense', 3_000, { accountId: bank });
   await add('expense', 45_000, { description: 'Ferretería' });
   await add('expense', 45_000, { description: 'Ferretería' });
-  await h.cuadra.settings.set('backup.lastVerifiedAt', null);
+  await h.cuadra.settings.set('backup.lastVerifiedAt', '2026-01-01T12:00:00.000Z');
   const items = await list();
-  expect(items.map((i) => i.kind)).toEqual(['schedule_due', 'account_negative', 'duplicate', 'backup_overdue']);
+  expect(items.map((i) => i.kind)).toEqual(['schedule_due', 'schedule_due', 'schedule_due', 'account_negative', 'duplicate', 'backup_overdue']);
   expect(new Set(items.map((i) => i.key)).size).toBe(items.length);
   await h.cuadra.workspaces.archive(ws);
   expect(await list()).toEqual([]);

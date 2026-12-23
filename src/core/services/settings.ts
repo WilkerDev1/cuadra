@@ -7,8 +7,8 @@ import { DomainError } from '../errors';
 import { Money } from '../money';
 import type { StatementLayout } from '../statements/types';
 import { parseProfile, PAY_CADENCES, type PayCadence, type Profile } from '../profile';
-import { CALENDAR, LAST_MONTH_START } from '../dates';
-import type { Id, InvoiceKind, Minor, Timestamp } from '../types';
+import { CALENDAR, isIsoDate, LAST_MONTH_START } from '../dates';
+import type { Id, InvoiceKind, IsoDate, Minor, Timestamp } from '../types';
 import { mutate, type CoreDeps, type UowCtx } from '../uow';
 
 export interface SettingsMap {
@@ -20,6 +20,16 @@ export interface SettingsMap {
   'backup.reminderDays': number; // 30
   'workspace.lastOpened': Id | null;
   'demo.offered': boolean;
+  /** Lo pospuesto que no es de ningún espacio (el respaldo). */
+  'attention.snoozed': Record<string, IsoDate>;
+  /** Avisos de este aparato: no viajan en el respaldo (backup.ts, `isLocalOnlySetting`). */
+  'notices.enabled': boolean;
+  /** Hora en punto del resumen, de 7 a 21. */
+  'notices.hour': number;
+  /** Escritorio: arrancar con el sistema para avisar también con Cuadra cerrada. */
+  'notices.whenClosed': boolean;
+  /** Ya se ofreció avisar, al anotar algo con fecha. No se vuelve a ofrecer. */
+  'notices.asked': boolean;
   /** Montos con el teclado del sistema en vez del teclado propio (accesibilidad, lectores de pantalla). */
   'capture.systemKeyboard': boolean;
 }
@@ -56,6 +66,10 @@ export interface WorkspaceSettingsMap {
   'allocation.last': AllocationMemory;
   /** Cómo salió la última verificación del libro. La escribe la pantalla que verifica, al terminar. */
   'integrity.last': { checkedAt: Timestamp; problemCount: number } | null;
+  /** Pendientes pospuestos: clave del asunto (AttentionItem.key) y el día en que vuelve. */
+  'attention.snoozed': Record<string, IsoDate>;
+  /** Este espacio no avisa ni suma en el icono de la app. */
+  'attention.muted': boolean;
   /** Hasta cuánto es un gasto hormiga. null: el que sale de lo que gasta cada quien. */
   'smallSpend.capMinor': Minor | null;
   /** Lo que se contestó al empezar (core/profile). null: el espacio nació sin preguntas. */
@@ -136,11 +150,18 @@ const isStringArray = (v: unknown): v is string[] =>
   Array.isArray(v) && v.length <= 200 && v.every((s) => typeof s === 'string' && s !== '');
 const isDestinations = (v: unknown): v is TemplateDestination[] => isStringArray(v) && v.every((d) => (TEMPLATE_DESTINATIONS as readonly string[]).includes(d));
 
+/** Cuántos pendientes pospuestos caben. Los que ya volvieron se quitan al escribir. */
+export const MAX_SNOOZED = 500;
+/** Entre qué horas puede sonar un aviso. */
+export const NOTICE_HOURS = { first: 7, last: 21 } as const;
+
 /** Por módulo. Se aceptan los que esta versión no conoce: pueden venir de una más nueva. */
 const isByModule = <T>(ok: (v: unknown) => v is T) => (v: unknown): v is Record<string, T> =>
   typeof v === 'object' && v !== null && !Array.isArray(v) && Object.keys(v).length <= 50 && Object.entries(v).every(([k, x]) => /^[a-z][a-z0-9_]{0,39}$/.test(k) && ok(x));
 const isAmounts = (v: unknown): v is Record<Id, Minor> =>
   typeof v === 'object' && v !== null && !Array.isArray(v) && Object.keys(v).length <= 200 && Object.values(v).every((n) => Money.isValidAmount(n));
+const isSnoozed = (v: unknown): v is Record<string, IsoDate> =>
+  typeof v === 'object' && v !== null && !Array.isArray(v) && Object.keys(v).length <= MAX_SNOOZED && Object.values(v).every(isIsoDate);
 const isBool = (v: unknown): v is boolean => typeof v === 'boolean';
 const isDate = (v: unknown): v is Timestamp => isTimestamp(v) && v !== null;
 
@@ -163,6 +184,11 @@ export const SETTINGS_SPEC: { [K in keyof SettingsMap]: Spec<SettingsMap[K]> } =
   },
   'workspace.lastOpened': { fallback: null, valid: isNullableString },
   'demo.offered': { fallback: false, valid: (v): v is boolean => typeof v === 'boolean' },
+  'attention.snoozed': { fallback: {}, valid: isSnoozed },
+  'notices.enabled': { fallback: false, valid: isBool },
+  'notices.hour': { fallback: 8, valid: (v): v is number => Number.isInteger(v) && (v as number) >= NOTICE_HOURS.first && (v as number) <= NOTICE_HOURS.last },
+  'notices.whenClosed': { fallback: false, valid: isBool },
+  'notices.asked': { fallback: false, valid: isBool },
   'capture.systemKeyboard': { fallback: false, valid: (v): v is boolean => typeof v === 'boolean' },
 };
 
@@ -207,6 +233,8 @@ export const WORKSPACE_SETTINGS_SPEC: { [K in keyof WorkspaceSettingsMap]: Spec<
       return typeof v === 'object' && isDate(x.checkedAt) && Number.isSafeInteger(x.problemCount) && (x.problemCount as number) >= 0;
     },
   },
+  'attention.snoozed': { fallback: {}, valid: isSnoozed },
+  'attention.muted': { fallback: false, valid: isBool },
   'smallSpend.capMinor': { fallback: null, valid: (v): v is Minor | null => v === null || (Money.isValidAmount(v) && v > 0) },
   'books.fiscalYearStart': { fallback: 1, valid: isFiscalMonth },
   'invoices.issuer': { fallback: { legalName: '', taxId: '', address: '', phone: '', email: '', footer: '' }, valid: isIssuer },
@@ -264,6 +292,18 @@ export async function writeSpaceSetupTx(ctx: UowCtx, workspaceId: Id, setup: Spa
   if (setup.homeCards !== undefined) await writeTx(ctx, workspaceId, 'home.cards', setup.homeCards, WORKSPACE_SETTINGS_SPEC);
   if (setup.profile !== undefined) await writeTx(ctx, workspaceId, 'profile', setup.profile, WORKSPACE_SETTINGS_SPEC);
   if (setup.period !== undefined) await writeTx(ctx, workspaceId, 'period.unit', setup.period, WORKSPACE_SETTINGS_SPEC);
+}
+
+/** Los que valen igual para un espacio que para toda la instalación (`scope` vacío). */
+type SharedKey = keyof SettingsMap & keyof WorkspaceSettingsMap;
+const tableOf = (scope: string): Record<string, Spec<unknown>> => (scope === '' ? SETTINGS_SPEC : WORKSPACE_SETTINGS_SPEC);
+export async function readSetting<K extends SharedKey>(tx: Pick<CoreDeps['driver'], 'get'>, scope: string, key: K): Promise<SettingsMap[K]> {
+  const row = await tx.get<{ value: string }>('SELECT value FROM settings WHERE scope_id = ? AND key = ?', [scope, key]);
+  const spec = specOf(tableOf(scope), key);
+  return (row === undefined ? fallbackOf(spec) : valueOf(spec, row.value)) as SettingsMap[K];
+}
+export async function writeSetting<K extends SharedKey>(ctx: UowCtx, scope: string, key: K, value: SettingsMap[K]): Promise<void> {
+  await writeTx(ctx, scope, key, value, tableOf(scope));
 }
 
 /** Escribirlo dentro de la transacción de quien llama. */
