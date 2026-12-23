@@ -76,8 +76,6 @@ export function lastVerifiedAfterRestore(previousLocal: string | null, fileCreat
 
 // ── Archivo elegido ────────────────────────────────────────────────────────────────────
 
-/** Se lee por partes, así que el tope solo descarta lo que no puede ser un respaldo (un disco, un vídeo). */
-export const MAX_BACKUP_BYTES = 8 * 1024 * 1024 * 1024;
 export const MAX_TEMPLATE_BYTES = 2 * 1024 * 1024;
 
 // ── Plantilla: qué incluir ─────────────────────────────────────────────────────────────

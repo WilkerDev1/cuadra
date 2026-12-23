@@ -2,8 +2,9 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { Page } from '@playwright/test';
+import type { BrowserContext, Page, PlaywrightWorkerArgs } from '@playwright/test';
 import { expect, findChromium, go, test, wsFromUrl } from './fixtures';
+import { enablePassword, PASSWORD } from './helpers';
 
 /** El parámetro `f` de Movimientos: el filtro en JSON y base64url. */
 const f = (filter: object) => Buffer.from(JSON.stringify(filter)).toString('base64url');
@@ -25,6 +26,29 @@ async function download(page: Page, button: string): Promise<string> {
   const path = join(test.info().outputDir, file.suggestedFilename());
   await file.saveAs(path);
   return path;
+}
+
+/** Otro equipo, con su propia base: la oficina del contador. */
+async function openOffice(playwright: PlaywrightWorkerArgs['playwright'], baseURL: string | undefined): Promise<{ office: BrowserContext; close: () => Promise<void> }> {
+  const dir = mkdtempSync(join(tmpdir(), 'cuadra-e2e-'));
+  const executablePath = findChromium();
+  const office = await playwright.chromium.launchPersistentContext(dir, {
+    ...(executablePath !== undefined ? { executablePath } : {}),
+    headless: true,
+    viewport: { width: 1440, height: 900 },
+    locale: 'es-DO',
+    timezoneId: 'America/Santo_Domingo',
+    acceptDownloads: true,
+    ...(baseURL ? { baseURL } : {}),
+  });
+  await office.addInitScript(() => Object.defineProperty(window, 'showSaveFilePicker', { value: undefined, configurable: true }));
+  return {
+    office,
+    close: async () => {
+      await office.close();
+      rmSync(dir, { recursive: true, force: true });
+    },
+  };
 }
 
 test('marcar lo que se ve, cambiarlo de una vez y deshacerlo', async ({ page, colmado }) => {
@@ -53,19 +77,9 @@ test('el libro va al contador, vuelve con cambios y una pregunta, y el cliente l
   test.setTimeout(300_000);
   await go(page, '/respaldo');
   const book = await download(page, 'Descargar respaldo');
+  expect(book).toMatch(/\.zip$/);
 
-  const dir = mkdtempSync(join(tmpdir(), 'cuadra-e2e-'));
-  const executablePath = findChromium();
-  const office = await playwright.chromium.launchPersistentContext(dir, {
-    ...(executablePath !== undefined ? { executablePath } : {}),
-    headless: true,
-    viewport: { width: 1440, height: 900 },
-    locale: 'es-DO',
-    timezoneId: 'America/Santo_Domingo',
-    acceptDownloads: true,
-    ...(baseURL ? { baseURL } : {}),
-  });
-  await office.addInitScript(() => Object.defineProperty(window, 'showSaveFilePicker', { value: undefined, configurable: true }));
+  const { office, close } = await openOffice(playwright, baseURL);
   let review: string;
   try {
     // La oficina abre el libro: es el mismo espacio, marcado como copia.
@@ -96,8 +110,7 @@ test('el libro va al contador, vuelve con cambios y una pregunta, y el cliente l
     await desk.getByRole('textbox', { name: 'Contraseña del archivo' }).fill('clave de prueba');
     review = await download(desk, 'Guardar archivo');
   } finally {
-    await office.close();
-    rmSync(dir, { recursive: true, force: true });
+    await close();
   }
 
   // El cliente lo abre, ve el cambio y lo acepta.
@@ -117,6 +130,32 @@ test('el libro va al contador, vuelve con cambios y una pregunta, y el cliente l
   await card.getByRole('button', { name: 'Contestar' }).click();
   await expect(card).toBeHidden();
   await expect(page.getByText('Está en la caja de facturas')).toBeVisible();
+});
+
+test('un libro con contraseña también se abre como copia', async ({ page, colmado, playwright, baseURL }) => {
+  test.setTimeout(180_000);
+  await enablePassword(page);
+  await go(page, '/respaldo');
+  const book = await download(page, 'Descargar respaldo');
+  expect(book).toMatch(/\.cuadra$/);
+  const { office, close } = await openOffice(playwright, baseURL);
+  try {
+    const desk = office.pages()[0] ?? (await office.newPage());
+    await openFile(desk, book);
+    const password = desk.getByLabel('Contraseña del archivo');
+    await password.fill('no es esta');
+    await desk.getByRole('button', { name: 'Abrir', exact: true }).click();
+    await expect(desk.getByText('Contraseña incorrecta.')).toBeVisible();
+    await password.fill(PASSWORD);
+    await desk.getByRole('button', { name: 'Abrir', exact: true }).click();
+    await desk.getByRole('button', { name: /Colmado La Esquina/ }).click();
+    await desk.getByRole('button', { name: 'Abrir como copia' }).click();
+    await desk.waitForURL(/#\/e\/[^/]+$/, { timeout: 90_000 });
+    expect(wsFromUrl(desk)).toBe(colmado);
+    await expect(desk.getByText('Copia para revisar')).toBeVisible();
+  } finally {
+    await close();
+  }
 });
 
 test('cerrar el mes con pendientes y reabrirlo', async ({ page, colmado }) => {
