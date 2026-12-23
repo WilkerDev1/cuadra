@@ -1,7 +1,7 @@
 /* Personas, Deudas y Facturas. Las piezas son las comunes; aquí solo cómo se colocan. */
 .ppl { display: grid; gap: var(--section-gap); min-inline-size: 0; }
 .ppl > * { min-inline-size: 0; }
-.ppl-late { color: var(--c-error); }
+.ppl-late { color: var(--c-warn); }
 .ppl-link { color: inherit; text-decoration: none; display: block; }
 .ppl-link:hover { text-decoration: underline; }
 .ppl-loose { margin-block-start: var(--s-3); }
@@ -40,7 +40,7 @@
 .ppl-badge { inline-size: 1.5rem; block-size: 1.5rem; }
 .ppl-limit[data-over] { color: var(--c-error); }
 .ppl-state { color: var(--c-on-surface-variant); }
-.ppl-state[data-state="overdue"] { color: var(--c-error); }
+.ppl-state[data-state="overdue"] { color: var(--c-warn); }
 .ppl-state[data-state="paid"] { color: var(--c-in); }
 
 /* Compartir: el mensaje como se manda, y sus dos botones. */

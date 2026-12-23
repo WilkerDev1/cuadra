@@ -3,9 +3,10 @@ import { CalendarClock } from 'lucide-react';
 import { useCurrency, useMoneyFormat, useWorkspaceId } from '../../../app/data/hooks';
 import { queryDefs } from '../../../app/data/queryDefs';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
+import { payCardPath } from '../../../app/registry/links';
 import { useGo } from '../../../app/registry/navigation';
 import { useToday } from '../../../app/state/day';
-import { Money, type Id } from '../../../core';
+import type { Id } from '../../../core';
 import { useT } from '../../../i18n';
 import { formatShortDate } from '../../../i18n/format';
 import { AmountText, Button, cx } from '../../../ui';
@@ -28,7 +29,7 @@ export function CardBill({ accountId }: { accountId: Id }) {
       </Button>
     );
   const owes = bill.leftMinor > 0;
-  const pay = `/e/${ws}/transferencia?hacia=${accountId}&monto=${Money.toDecimalString(bill.leftMinor, currency.minorDigits)}`;
+  const pay = payCardPath(ws, accountId, bill.leftMinor, currency.minorDigits);
   return (
     <section className="card-bill" aria-label={t('accounts.card.title')}>
       <div className="card-bill__main">

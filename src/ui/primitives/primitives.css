@@ -279,6 +279,9 @@
 @container page (width >= 64rem) { .ui-card { padding: var(--s-6); } }
 .ui-card--plain { background: var(--card); --hl-bg: var(--card); --field-bg: light-dark(var(--c-surface-container), var(--c-surface-container-highest)); }
 .ui-card--forest { background: var(--c-forest); color: var(--c-on-forest); }
+/* Sobre bosque, el botón principal se invierte: el bosque de siempre no se vería. */
+.ui-card--forest .ui-btn--filled { background-color: var(--c-on-forest); color: var(--c-forest); }
+.ui-card--forest .ui-iconbtn--ghost { color: var(--c-on-forest); }
 .ui-card--sunken { background: var(--c-surface-container-high); }
 .ui-card .ui-card { /* prohibido anidar: se aplana */ background: transparent; border-radius: 0; padding: 0; }
 
@@ -741,6 +744,18 @@ button.ui-chip:active:not(:disabled) { border-radius: var(--shape-xs); }
   .ui-row:has(> .ui-row__control) { flex-wrap: wrap; }
   .ui-row:has(> .ui-row__control) > .ui-row__main { flex-basis: 100%; }
   .ui-row > .ui-row__control { margin-inline-start: auto; padding-block-end: var(--s-2); }
+}
+/* La cifra arriba y su botón debajo, en una columna; el enlace ocupa toda la fila por detrás del botón. Depende del ancho
+   de la propia fila: en el teléfono y también en una columna estrecha de escritorio. */
+@container (15rem <= width < 28rem) {
+  .ui-row-swipe--stacked > .ui-row { display: grid; grid-template: auto auto / auto minmax(0, 1fr) auto; }
+  .ui-row-swipe--stacked .ui-row__main { grid-area: 1 / 1 / -1 / -1; display: grid; grid-template: subgrid / subgrid; column-gap: var(--s-3); padding-block: var(--s-3); }
+  .ui-row-swipe--stacked .ui-row__lead { grid-area: 1 / 1 / -1 / 2; }
+  .ui-row-swipe--stacked .ui-row__text { grid-area: 1 / 1 / -1 / 3; align-self: center; }
+  .ui-row-swipe--stacked .ui-row__lead ~ .ui-row__text { grid-column-start: 2; }
+  .ui-row-swipe--stacked .ui-row__trail { grid-area: 1 / 3 / 2 / 4; align-self: end; }
+  .ui-row-swipe--stacked .ui-row__control { grid-area: 2 / 3 / 3 / 4; position: relative; justify-self: end; padding-block-end: var(--s-2); }
+  .ui-row-swipe--stacked .ui-row__main:not(:has(> .ui-row__trail)) + .ui-row__control { grid-row-start: 1; padding-block: 0; }
 }
 [data-voided] .ui-row__title { color: var(--c-on-surface-variant); }
 [data-muted] :is(.ui-row__title, .ui-row__icon) { color: var(--c-on-surface-variant); }

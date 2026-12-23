@@ -28,6 +28,8 @@ export interface ListItemProps {
   lead?: ReactNode;
   /** Control propio a la derecha (`Switch`, `Menu`, `IconButton`), fuera de la zona que abre la fila. */
   control?: ReactNode;
+  /** Si la fila es estrecha, `control` va bajo la cifra, en su misma columna: el nombre se queda con el resto del ancho. */
+  stacked?: boolean;
   /** Flecha: abrir lleva a otra pantalla (listas de ajustes, no movimientos). */
   chevron?: boolean;
   /** Tachado y con la palabra «Anulado». Si pasa a anulado delante de ti, el tachado se traza. */
@@ -56,7 +58,7 @@ export interface ListItemProps {
 }
 
 /** Fila de lista: datos a la izquierda, cifra a la derecha. Vive dentro de `List`. */
-export function ListItem({ title, meta, trailing, trailingMeta, icon: Icon, lead, control, chevron, voided, muted, wrap, mark, rowId, selected, onOpen, href, actions, name, place, className }: ListItemProps) {
+export function ListItem({ title, meta, trailing, trailingMeta, icon: Icon, lead, control, stacked = false, chevron, voided, muted, wrap, mark, rowId, selected, onOpen, href, actions, name, place, className }: ListItemProps) {
   const two = wrap ?? control !== undefined;
   const t = useT();
   const scroller = useRef<HTMLDivElement>(null);
@@ -119,7 +121,7 @@ export function ListItem({ title, meta, trailing, trailingMeta, icon: Icon, lead
   return (
     <div
       ref={scroller}
-      className={cx('ui-row-swipe', hasActions && 'ui-row-swipe--actions', className)}
+      className={cx('ui-row-swipe', hasActions && 'ui-row-swipe--actions', stacked && 'ui-row-swipe--stacked', className)}
       data-voided={voided === true || undefined}
       data-muted={muted === true || undefined}
       data-selected={selected === true || mark?.checked === true || undefined}
