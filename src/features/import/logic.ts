@@ -49,7 +49,7 @@ export interface MapOptions {
 export const optionsOf = (mapping: Partial<ColumnMapping>): MapOptions => ({
   dateFormat: 'auto',
   amountLocale: 'auto',
-  positive: mapping.amount?.mode === 'signed' && mapping.amount.positive === 'each' ? 'each' : null,
+  positive: mapping.amount?.mode === 'one_side' ? mapping.amount.side : mapping.amount?.mode === 'signed' && mapping.amount.positive === 'each' ? 'each' : null,
   inValues: mapping.amount?.mode === 'with_type' ? mapping.amount.inValues : [],
 });
 
@@ -68,7 +68,9 @@ export function mappingFromTargets(targets: readonly Target[], opts: MapOptions)
   const description = at('description') ?? Object.values(fields)[0]?.column;
   let money: ColumnMapping['amount'] | undefined;
   if (amount !== undefined && typeColumn !== undefined) money = { mode: 'with_type', column: amount, typeColumn, inValues: [...opts.inValues] };
-  else if (amount !== undefined) money = { mode: 'signed', column: amount, ...(opts.positive === null ? {} : { positive: opts.positive }) };
+  // «Todos entran» o «Todos salen» dicho sobre el monto es literal; una columna Entra o Sale sigue la mayoría.
+  else if (amount !== undefined && (opts.positive === 'in' || opts.positive === 'out')) money = { mode: 'one_side', column: amount, side: opts.positive };
+  else if (amount !== undefined) money = { mode: 'signed', column: amount, ...(opts.positive === 'each' ? { positive: 'each' } : {}) };
   else if (inColumn !== undefined && outColumn !== undefined) money = { mode: 'split', inColumn, outColumn };
   else if (inColumn !== undefined || outColumn !== undefined) money = { mode: 'signed', column: (inColumn ?? outColumn)!, positive: inColumn === undefined ? 'out' : 'in' };
   const missing: Missing[] = [

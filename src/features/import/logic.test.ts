@@ -26,6 +26,7 @@ describe('qué es cada columna', () => {
       { mode: 'signed', column: 1 },
       { mode: 'signed', column: 1, positive: 'each' },
       { mode: 'signed', column: 1, positive: 'out' },
+      { mode: 'one_side', column: 1, side: 'out' },
       { mode: 'split', inColumn: 1, outColumn: 2 },
       { mode: 'with_type', column: 1, typeColumn: 2, inValues: ['Ingreso'] },
     ];
@@ -36,6 +37,16 @@ describe('qué es cada columna', () => {
       };
       expect(mappingFromTargets(targetsFromMapping(9, mapping), optionsOf(mapping))).toEqual({ ok: true, mapping });
     }
+  });
+
+  it('«Todos salen» y «Todos entran», elegidos sobre el monto, son literales; una columna Sale, no', () => {
+    const amount = (targets: Target[], positive: 'in' | 'out' | null) => {
+      const r = mappingFromTargets(targets, { ...optionsOf({}), positive });
+      return r.ok ? r.mapping.amount : r.missing;
+    };
+    expect(amount(['date', 'amount', 'description'], 'out')).toEqual({ mode: 'one_side', column: 1, side: 'out' });
+    expect(amount(['date', 'amount', 'description'], 'in')).toEqual({ mode: 'one_side', column: 1, side: 'in' });
+    expect(amount(['date', 'out', 'description'], null)).toEqual({ mode: 'signed', column: 1, positive: 'out' });
   });
 
   it('dice lo que falta, y sin concepto vale la persona o la categoría', () => {
