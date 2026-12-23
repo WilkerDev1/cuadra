@@ -8,8 +8,9 @@ import { cx, maskedAmount, SpaceMark, useAmountsHidden } from '../../ui';
 import { htmlAttrs, lightDismissFallback } from '../../ui/lib';
 import { useAuth } from '../data/auth';
 import { useWorkspaces } from '../data/hooks';
-import { useModules, useNav, useQuickActions, useSetModule, useSettingsSections } from '../registry/hooks';
+import { allFeatures, useModules, useNav, useQuickActions, useSetModule } from '../registry/hooks';
 import { useGo } from '../registry/navigation';
+import { buildSettingsIndex } from '../settings/index-model';
 import { useUiStore } from '../state/uiStore';
 import { buildPaletteItems, filterPalette, groupBySection, type PaletteItem, type PaletteRun } from './palette';
 
@@ -27,8 +28,6 @@ function PaletteDialog({ open }: { open: boolean }) {
   const auth = useAuth();
   const quickActions = useQuickActions();
   const nav = useNav();
-  const wsSections = useSettingsSections('workspace');
-  const rootSections = useSettingsSections('root');
   const workspaces = useWorkspaces();
   const modules = useModules();
   const setModule = useSetModule();
@@ -42,6 +41,8 @@ function PaletteDialog({ open }: { open: boolean }) {
   const [active, setActive] = useState(0);
   const hidden = useAmountsHidden();
 
+  const on = useMemo(() => modules.filter((m) => m.on).map((m) => m.id), [modules]);
+  const settings = useMemo(() => (open ? buildSettingsIndex({ t, features: allFeatures(), on, hasSpace: wsId !== undefined }) : []), [open, t, on, wsId]);
   const items = useMemo(
     () =>
       open
@@ -50,15 +51,15 @@ function PaletteDialog({ open }: { open: boolean }) {
             wsId,
             quickActions,
             nav,
-            sections: [...wsSections, ...rootSections],
+            settings,
+            on,
             workspaces: workspaces.data ?? [],
             formatMoney: (minor, currency) => (hidden ? maskedAmount(currency) : Money.format(minor, { locale: getLocale(), currency })),
             authEnabled: auth.enabled,
             theme,
-            modules,
           })
         : [],
-    [open, t, wsId, quickActions, nav, wsSections, rootSections, workspaces.data, auth.enabled, theme, modules, hidden],
+    [open, t, wsId, quickActions, nav, settings, on, workspaces.data, auth.enabled, theme, hidden],
   );
   const results = useMemo(() => filterPalette(items, query), [items, query]);
 
@@ -78,7 +79,7 @@ function PaletteDialog({ open }: { open: boolean }) {
 
   const run = (action: PaletteRun) => {
     closeOverlay('palette');
-    if (action.type === 'navigate') go(action.to);
+    if (action.type === 'navigate') go(action.to, action.setting === undefined ? undefined : { state: { setting: action.setting } });
     else if (action.type === 'theme') setTheme(action.value);
     else if (action.type === 'module') void setModule(action.id, action.on);
     else if (action.type === 'lock') void auth.lock();
