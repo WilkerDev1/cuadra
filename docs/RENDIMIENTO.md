@@ -41,6 +41,18 @@ Las dos versiones corrieron a la vez. El tiempo de CPU depende mucho menos de la
 | **Respaldo (20 000)** | 834 | **1047** |
 | Restaurar (20 000) | 4946 | 4694 |
 
+Filtros que llevan de una cifra a sus movimientos, con el mismo libro (primera página y totales, ms de CPU):
+
+| Filtro | Movimientos que trae | ms |
+| --- | ---: | ---: |
+| Sin filtro | 98 146 | 66 |
+| Una deuda, factura, fijo, conciliación, impuesto o compra dividida | 0 | menos de 1 |
+| Una selección | 500 | 4 |
+| Conciliados / sin conciliar | 0 / 98 146 | 49 / 88 |
+| Con foto / sin foto | 0 / 98 146 | 20 / 86 |
+| Por completar, todo el libro | 0 | 182 |
+| Por completar, este mes | 0 | 6 |
+
 Página siguiente, movimientos por día y filtro por categoría no cambian. Guardar una importación sale algo peor: hay un índice más ancho que mantener.
 
 El informe detallado de 12 meses de una cuenta con 10 000 movimientos no terminaba (se cortó tras más de 30 s) y ahora tarda unos 0,2 s: cruzaba cada fila con toda la cuenta.

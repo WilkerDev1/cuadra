@@ -212,6 +212,28 @@ export interface TxFilter {
   text?: string; // descripción + notas, normalizado
   status?: 'active' | 'voided' | 'all'; // por defecto 'active'
   batchId?: Id;
+  /** Estos y no otros: una selección, los que fallaron. Vacía es «ninguno», no «sin restricción». */
+  ids?: Id[];
+  /** Con alguno de estos impuestos. */
+  taxIds?: Id[];
+  /** Las partes de una compra dividida. */
+  groupId?: Id;
+  /** Lo marcado en una conciliación, terminada o no. */
+  statementId?: Id;
+  /** Los movimientos ligados a una deuda: préstamos y abonos que siguen contando. */
+  debtId?: Id;
+  /** Los cobros de una factura. */
+  invoiceId?: Id;
+  /** Lo que registró un fijo: uno por fecha; en una transferencia, el lado que sale. */
+  scheduleId?: Id;
+  /** Los que tocan una cuenta de los libros. Lo resuelve sql/ledger-account-filter.ts. */
+  ledgerAccountId?: Id;
+  /** Está (o no) en una conciliación terminada. */
+  reconciled?: boolean;
+  /** Tiene (o no) alguna foto o PDF. */
+  hasAttachment?: boolean;
+  /** Le falta (o no) la categoría: entradas y salidas que no son de una deuda ni el ajuste de un arqueo. */
+  incomplete?: boolean;
   fields?: FieldCondition[];
 }
 

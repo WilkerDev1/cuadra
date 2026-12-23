@@ -931,6 +931,18 @@ export interface TxFilter {
   text?: string;                         // descripción + notas, normalizado
   status?: 'active' | 'voided' | 'all';  // por defecto 'active'
   batchId?: Id;
+  // De una cifra a sus movimientos. Cada uno trae solo los suyos.
+  ids?: Id[];                            // estos y no otros; vacía = ninguno (es la única lista en que vacío no es «todo»)
+  taxIds?: Id[];                         // con alguno de estos impuestos
+  groupId?: Id;                          // las partes de una compra dividida
+  statementId?: Id;                      // lo marcado en una conciliación, terminada o no
+  debtId?: Id;                           // préstamos y abonos de una deuda
+  invoiceId?: Id;                        // los cobros de una factura
+  scheduleId?: Id;                       // lo que registró un fijo; en una transferencia, el lado que sale
+  ledgerAccountId?: Id;                  // los que tocan una cuenta de los libros (sql/ledger-account-filter.ts)
+  reconciled?: boolean;                  // en una conciliación terminada; el campo «Conciliado» a mano va en `fields`
+  hasAttachment?: boolean;
+  incomplete?: boolean;                  // entrada o salida sin categoría; ni deudas ni ajustes de arqueo (= «sin clasificar» de los libros)
   fields?: FieldCondition[];
 }
 
@@ -964,7 +976,8 @@ export function resolvePeriod(range: DateRange | undefined, clock: Clock): { fro
 export function validateRecipe<R extends ViewRecipe>(recipe: R, fields: Field[]): { recipe: R; warnings: Warning[] };
 /** Plantillas referencian claves ('categoria', 'categoria.ventas'); en la BD se guardan ids. */
 export function resolveTemplateRecipe(recipe: unknown, keyMap: TemplateKeyMap): ViewRecipe;
-export function describeFilter(filter: TxFilter, ctx: { fields: Field[]; accounts: Account[] }): string[]; // "Cuenta: Caja", ...
+// "Cuenta: Caja", … `names`: nombre de una deuda, un impuesto, un fijo…, si quien llama lo sabe; si no, "Deuda: una sola".
+export function describeFilter(filter: TxFilter, ctx: { fields: Field[]; accounts: Account[]; names?: ReadonlyMap<Id, string> }): string[];
 
 // src/core/sql/filter.ts
 export function compileFilter(filter: TxFilter, ctx: { workspaceId: Id; clock: Clock; alias?: string }):

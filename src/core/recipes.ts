@@ -61,6 +61,10 @@ export const REPORT_SECTIONS = [
   'signature',
 ] as const satisfies readonly ReportSection[];
 
+/** Criterios de TxFilter que apuntan a una cosa del espacio, y los de sí o no. */
+export const FILTER_LINKS = ['groupId', 'statementId', 'debtId', 'invoiceId', 'scheduleId', 'ledgerAccountId'] as const satisfies ReadonlyArray<keyof TxFilter>;
+export const FILTER_FLAGS = ['reconciled', 'hasAttachment', 'incomplete'] as const satisfies ReadonlyArray<keyof TxFilter>;
+
 const TX_KINDS = ['income', 'expense', 'transfer', 'opening'] as const satisfies readonly TxKind[];
 
 /** Claves de plantilla → ids de la BD. Opciones con clave completa 'campo.opcion'. */
@@ -170,7 +174,9 @@ function checkFilter(x: unknown, path: string): Check {
   }
   if (x['text'] !== undefined && typeof x['text'] !== 'string') return `${path}.text`;
   if (x['status'] !== undefined && !oneOf(['active', 'voided', 'all'] as const, x['status'])) return `${path}.status`;
-  if (x['batchId'] !== undefined && typeof x['batchId'] !== 'string') return `${path}.batchId`;
+  for (const k of ['ids', 'taxIds'] as const) if (x[k] !== undefined && !isStrArray(x[k])) return `${path}.${k}`;
+  for (const k of ['batchId', ...FILTER_LINKS] as const) if (x[k] !== undefined && typeof x[k] !== 'string') return `${path}.${k}`;
+  for (const k of FILTER_FLAGS) if (x[k] !== undefined && typeof x[k] !== 'boolean') return `${path}.${k}`;
   if (x['fields'] !== undefined) {
     if (!Array.isArray(x['fields'])) return `${path}.fields`;
     for (const [i, c] of x['fields'].entries()) {
@@ -447,9 +453,28 @@ export function isFiltered(filter: TxFilter): boolean {
     (filter.text?.trim() ?? '') !== '' ||
     (filter.status !== undefined && filter.status !== 'active') ||
     filter.batchId !== undefined ||
+    filter.ids !== undefined ||
+    (filter.taxIds?.length ?? 0) > 0 ||
+    FILTER_LINKS.some((k) => filter[k] !== undefined) ||
+    FILTER_FLAGS.some((k) => filter[k] !== undefined) ||
     (filter.fields?.length ?? 0) > 0
   );
 }
+
+const LINK_LINES: Record<(typeof FILTER_LINKS)[number], readonly [label: string, one: string]> = {
+  groupId: ['Compra dividida', 'una sola'],
+  statementId: ['Conciliación', 'una sola'],
+  debtId: ['Deuda', 'una sola'],
+  invoiceId: ['Factura', 'una sola'],
+  scheduleId: ['Fijo', 'uno solo'],
+  ledgerAccountId: ['Cuenta de los libros', 'una sola'],
+};
+const FLAG_LINES: Record<(typeof FILTER_FLAGS)[number], string> = {
+  reconciled: 'Conciliado con el banco',
+  hasAttachment: 'Con foto o recibo',
+  incomplete: 'Por completar',
+};
+const chosen = (n: number): string => (n === 0 ? 'ninguno' : n === 1 ? '1 elegido' : `${n} elegidos`);
 
 function rangeText(from: string | undefined, to: string | undefined): string {
   if (from !== undefined && to !== undefined) return `de ${from} a ${to}`;
@@ -460,7 +485,14 @@ function rangeText(from: string | undefined, to: string | undefined): string {
 /** "Cuenta: Caja", "Categoría: Ventas, Compras"... en el orden de los criterios. */
 export function describeFilter(
   filter: TxFilter,
-  ctx: { fields: Field[]; accounts: Account[]; currency?: Currency; locale?: string },
+  ctx: {
+    fields: Field[];
+    accounts: Account[];
+    currency?: Currency;
+    locale?: string;
+    /** Nombre de lo que no es cuenta ni campo (impuesto, deuda, factura, fijo…), si quien llama lo sabe. */
+    names?: ReadonlyMap<Id, string>;
+  },
 ): string[] {
   const lines: string[] = [];
   const money = (m: number) =>
@@ -487,6 +519,16 @@ export function describeFilter(
   if (filter.status === 'voided') lines.push('Estado: Anulados');
   if (filter.status === 'all') lines.push('Estado: Todos');
   if (filter.batchId !== undefined) lines.push('Lote: uno solo');
+  if (filter.ids !== undefined) lines.push(`Movimientos: ${chosen(filter.ids.length)}`);
+  if (filter.taxIds && filter.taxIds.length > 0) {
+    const names = filter.taxIds.flatMap((id) => ctx.names?.get(id) ?? []);
+    lines.push(`Impuesto: ${names.length === filter.taxIds.length ? names.join(', ') : chosen(filter.taxIds.length)}`);
+  }
+  for (const k of FILTER_LINKS) {
+    const id = filter[k];
+    if (id !== undefined) lines.push(`${LINK_LINES[k][0]}: ${ctx.names?.get(id) ?? LINK_LINES[k][1]}`);
+  }
+  for (const k of FILTER_FLAGS) if (filter[k] !== undefined) lines.push(`${FLAG_LINES[k]}: ${filter[k] ? 'Sí' : 'No'}`);
 
   const byId = new Map(ctx.fields.map((f) => [f.id, f]));
   for (const cond of filter.fields ?? []) {

@@ -213,6 +213,8 @@ export { shareOut, splitBalance, type SplitBalance } from './split';
 export { TABLE_NAMES, type ChangeEvent, type TableName } from './events';
 export {
   describeFilter,
+  FILTER_FLAGS,
+  FILTER_LINKS,
   isFiltered,
   parseViewRecipe,
   PERIOD_PRESETS,
