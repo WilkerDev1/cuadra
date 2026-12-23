@@ -322,8 +322,10 @@ export function Component() {
   const empty = result !== undefined && flows.count === 0;
 
   // ── Exportar ────────────────────────────────────────────────────────────────────────────
+  // El archivo se nombra con el periodo que cuenta, el mismo de la pantalla.
+  const fileName = shown === undefined ? title : `${title} ${shown.from === null || counted === null ? shown.label : periodText(shown.from, counted)}`;
   const source: ExportSource = {
-    name: `${title} ${today}`,
+    name: fileName,
     sheets: async () => {
       if (result === undefined) return [];
       return [
