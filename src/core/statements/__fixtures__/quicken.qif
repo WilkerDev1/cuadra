@@ -1,0 +1,25 @@
+!Account
+NCuenta corriente
+TBank
+^
+!Type:Bank
+D6/1'26
+T10,000.00
+POpening Balance
+L[Cuenta corriente]
+^
+D6/3'26
+T-1,250.00
+N1042
+PImprenta Rápida
+MTarjetas de presentación
+LPublicidad
+^
+D6/28'26
+T4,300.50
+PDepósito
+SVentas
+$4,000.00
+SOtros
+$300.50
+^
