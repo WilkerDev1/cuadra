@@ -110,6 +110,17 @@ export function workspaceSnapshot(r: WorkspaceRecord): Record<string, unknown> {
 
 // Orden de borrado: de las hojas a la raíz (inverso de las claves foráneas).
 const PURGE_STATEMENTS: readonly string[] = [
+  'DELETE FROM ledger_notes WHERE ledger_account_id IN (SELECT id FROM ledger_accounts WHERE workspace_id = :ws)',
+  'DELETE FROM question_items WHERE question_id IN (SELECT id FROM questions WHERE workspace_id = :ws)',
+  'DELETE FROM questions WHERE workspace_id = :ws',
+  'DELETE FROM filings WHERE workspace_id = :ws',
+  'DELETE FROM fiscal_sequences WHERE workspace_id = :ws',
+  'DELETE FROM voucher_links WHERE voucher_id IN (SELECT id FROM vouchers WHERE workspace_id = :ws)',
+  'DELETE FROM vouchers WHERE workspace_id = :ws',
+  'DELETE FROM fiscal_profiles WHERE workspace_id = :ws',
+  'DELETE FROM debt_entry_taxes WHERE tax_id IN (SELECT id FROM taxes WHERE workspace_id = :ws)',
+  'DELETE FROM option_fiscal WHERE option_id IN (SELECT o.id FROM field_options o JOIN fields f ON f.id = o.field_id WHERE f.workspace_id = :ws)',
+  'DELETE FROM option_taxes WHERE tax_id IN (SELECT id FROM taxes WHERE workspace_id = :ws)',
   'DELETE FROM transaction_groups WHERE transaction_id IN (SELECT id FROM transactions WHERE workspace_id = :ws)',
   'DELETE FROM attachments WHERE workspace_id = :ws',
   'DELETE FROM attachment_blobs WHERE :ws IS NOT NULL AND sha256 NOT IN (SELECT sha256 FROM attachments)',
@@ -125,7 +136,7 @@ const PURGE_STATEMENTS: readonly string[] = [
   'DELETE FROM statements WHERE workspace_id = :ws',
   'DELETE FROM invoice_payments WHERE invoice_id IN (SELECT id FROM invoices WHERE workspace_id = :ws)',
   'DELETE FROM invoice_lines WHERE invoice_id IN (SELECT id FROM invoices WHERE workspace_id = :ws)',
-  'DELETE FROM invoices WHERE workspace_id = :ws AND quote_id IS NOT NULL',
+  'DELETE FROM invoices WHERE workspace_id = :ws AND (quote_id IS NOT NULL OR related_invoice_id IS NOT NULL)',
   'DELETE FROM invoices WHERE workspace_id = :ws',
   'DELETE FROM transaction_taxes WHERE transaction_id IN (SELECT id FROM transactions WHERE workspace_id = :ws)',
   'DELETE FROM taxes WHERE workspace_id = :ws',

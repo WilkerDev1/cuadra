@@ -3,12 +3,13 @@
 // - Saldo: movimientos activos con fecha hasta hoy, con signo. Es lo que hay.
 // - «Con lo ya fechado»: el saldo más lo anotado con fecha posterior. Va aparte y solo si difiere.
 // - Total del espacio: cuentas activas. Lo que quede en archivadas se dice en su propia línea.
-// - Disponible: saldo menos apartados abiertos. En una tarjeta no existe.
+// - Disponible: saldo menos apartados abiertos. Apartar no mueve el dinero: un arqueo y una conciliación lo cuentan
+//   igual. En una tarjeta no existe, porque su saldo es lo que se debe, y en el total no suma ni resta.
 // - Libre hasta fin de mes: disponible menos lo que falta por salir, con lo atrasado dentro. No cuenta con lo que
 //   entrará.
 import { monthKey, monthRange } from '../dates';
-import { MAX_MINOR } from '../money';
 import type { SqlExecutor, SqlValue } from '../ports';
+import { addCapped, type DayMove } from '../projection';
 import type { AccountType, AgendaItem, Id, IsoDate, Minor } from '../types';
 
 export interface AccountMoney {
@@ -34,7 +35,9 @@ export interface SpaceMoney {
   scheduledMinor: Minor;
   /** Lo que queda en cuentas archivadas: 0 casi siempre. */
   archivedMinor: Minor;
-  /** Total menos apartados. Sin apartados es el total. */
+  /** Lo apartado en cuentas activas. */
+  reservedMinor: Minor;
+  /** Lo disponible de cada cuenta activa, sumado: sin las tarjetas. */
   availableMinor: Minor;
   freeMinor: Minor | null;
 }
@@ -83,7 +86,7 @@ export const isOverdrawn = (type: AccountType, balanceMinor: Minor): boolean => 
 
 type AccountMoneyRow = MoneyRow & { id: Id; type: string; archived_at: string | null };
 
-/** Dinero de unas cuentas concretas (una sentencia). Las que no existen no salen. */
+/** Dinero de unas cuentas concretas al cierre de `today` (una sentencia). Las que no existen no salen. */
 export async function accountMoney(tx: SqlExecutor, accountIds: readonly Id[], today: IsoDate): Promise<Map<Id, AccountMoney>> {
   if (accountIds.length === 0) return new Map();
   const params: Record<string, SqlValue> = { today };
@@ -98,8 +101,25 @@ export async function accountMoney(tx: SqlExecutor, accountIds: readonly Id[], t
   return new Map(rows.map((r) => [r.id, moneyOf(r.id, r.type as AccountType, r)]));
 }
 
-/** Suma que se queda en el tope: una agenda con montos absurdos no puede romper la pantalla. */
-export const addCapped = (a: Minor, b: Minor): Minor => Math.max(-MAX_MINOR, Math.min(MAX_MINOR, a + b));
+/**
+ * Saldo de cada cuenta del espacio al empezar un día, en una sentencia; las que no tenían movimientos no salen. Para
+ * los estados con fecha fija. El de una cuenta un día concreto (el corte de una tarjeta) sale de accountMoney().
+ */
+export async function balancesBefore(tx: SqlExecutor, workspaceId: Id, date: IsoDate): Promise<Map<Id, Minor>> {
+  const rows = await tx.all<{ id: Id; b: number }>(
+    `SELECT t.account_id AS id, SUM(${signedSql('t')}) AS b FROM accounts a CROSS JOIN transactions t ON t.workspace_id = a.workspace_id AND t.account_id = a.id
+     WHERE a.workspace_id = ? AND t.status = 'active' AND t.date < ? GROUP BY t.account_id`,
+    [workspaceId, date],
+  );
+  return new Map(rows.map((r) => [r.id, safe(r.b)]));
+}
+
+/** Disponible de varias cuentas juntas. Las tarjetas no suman ni restan. */
+export const totalAvailable = (accounts: Iterable<Pick<AccountMoney, 'availableMinor'>>): Minor => {
+  let total = 0;
+  for (const m of accounts) total = safe(total + (m.availableMinor ?? 0));
+  return total;
+};
 
 /** Una línea de la agenda; si viene de schedules.ts trae además por qué espera. */
 export type PendingItem = AgendaItem & { reason?: string | null };
@@ -108,9 +128,10 @@ export type PendingItem = AgendaItem & { reason?: string | null };
  * Lo que una línea de la agenda mete y saca de unas cuentas; null si no las toca. Con `whole`, las cuentas son las
  * activas del espacio y cuenta también lo que aún no tiene cuenta (una deuda) o la tiene archivada (un fijo): ese
  * dinero hará falta igual. Un movimiento ya anotado en una archivada no, porque su dinero no está en el total.
+ * `outside`: cuentas activas que se dejan fuera a propósito.
  */
-export function effectOn(it: AgendaItem, accounts: ReadonlySet<Id>, whole: boolean): { in: Minor; out: Minor } | null {
-  const touches = (id: Id | null) => (id === null ? whole : accounts.has(id) || (whole && it.source === 'schedule'));
+export function effectOn(it: AgendaItem, accounts: ReadonlySet<Id>, whole: boolean, outside?: ReadonlySet<Id>): DayMove | null {
+  const touches = (id: Id | null) => (id === null ? whole : accounts.has(id) || (whole && it.source === 'schedule' && outside?.has(id) !== true));
   const from = touches(it.accountId);
   if (it.kind === 'transfer') {
     const to = touches(it.toAccountId);
@@ -136,14 +157,17 @@ export async function spaceMoney(tx: SqlExecutor, workspaceId: Id, today: IsoDat
   const sum = (pick: (m: AccountMoney) => Minor, inTotal = true) =>
     accounts.reduce((s, m) => (active.has(m.accountId) === inTotal ? safe(s + pick(m)) : s), 0);
   const totalMinor = sum((m) => m.balanceMinor);
-  const availableMinor = safe(totalMinor - sum((m) => m.reservedMinor));
+  const availableMinor = totalAvailable(accounts.filter((m) => active.has(m.accountId)));
 
   let freeMinor: Minor | null = null;
   if (agenda !== undefined) {
     const until = monthRange(monthKey(today)).to;
     const pending = agenda.filter((it) => it.date <= until && it.reason !== 'paused');
+    // Lo que se cargue a una tarjeta no sale de lo disponible; pagarla, sí.
+    const cards = new Set(rows.filter((r) => r.type === 'card').map((r) => r.id));
+    const spendable = new Set([...active].filter((id) => !cards.has(id)));
     freeMinor = pending.reduce((left, it) => {
-      const effect = effectOn(it, active, true);
+      const effect = effectOn(it, spendable, true, cards);
       // Una transferencia que entra o un cobro no liberan nada todavía: solo se resta.
       return effect === null ? left : addCapped(left, -effect.out);
     }, availableMinor);
@@ -157,6 +181,7 @@ export async function spaceMoney(tx: SqlExecutor, workspaceId: Id, today: IsoDat
     totalMinor,
     scheduledMinor: sum((m) => m.scheduledMinor),
     archivedMinor: sum((m) => m.balanceMinor, false),
+    reservedMinor: sum((m) => m.reservedMinor),
     availableMinor,
     freeMinor,
   };

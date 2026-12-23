@@ -75,6 +75,7 @@ import type {
 import type { CoreDeps } from '../uow';
 import { readTx } from '../uow';
 import { isOverdrawn, signedSql, spaceMoney, type AccountMoney } from './balances';
+import { receiptHeadSql, receiptMinorSql, splitOfRowSql } from './receipts';
 import { DUPLICATE_WINDOW_DAYS, similarDescriptions } from './validation';
 
 /** Días hacia atrás en que el panel busca posibles duplicados. */
@@ -88,6 +89,8 @@ export { signedSql };
 export interface HomeData {
   /** Total de las cuentas activas, hoy. */
   totalBalanceMinor: Minor;
+  /** Lo que se puede usar: saldo menos apartados, sin las tarjetas. */
+  availableMinor: Minor;
   /** El mes en curso, hasta hoy. */
   month: Totals;
   previousMonth: Totals;
@@ -146,7 +149,15 @@ export interface DashboardData {
   today: IsoDate;
   isEmpty: boolean;
   /** Dinero del espacio hoy (services/balances.ts) y cuánto ha cambiado el total dentro del periodo. */
-  balance: { totalMinor: Minor; scheduledMinor: Minor; archivedMinor: Minor; availableMinor: Minor; periodChangeMinor: Minor };
+  balance: {
+    totalMinor: Minor;
+    scheduledMinor: Minor;
+    archivedMinor: Minor;
+    /** Lo apartado en todas las cuentas, y lo que se puede usar (saldo menos apartados, sin las tarjetas). */
+    reservedMinor: Minor;
+    availableMinor: Minor;
+    periodChangeMinor: Minor;
+  };
   /** Si el periodo incluye hoy, sus totales, el reparto y el top llegan hasta hoy. */
   period: DashboardRange;
   /** Periodo anterior equivalente (mes → mes anterior, trimestre → trimestre anterior, n días → n días antes). */
@@ -476,7 +487,7 @@ export interface RowQuery {
   runningAccountId?: Id | null;
 }
 
-type RowRecord = TransactionRecord & { vals: string; cp: string | null; running_minor: number | null };
+type RowRecord = TransactionRecord & { vals: string; cp: string | null; split: string | null; running_minor: number | null };
 
 export async function selectRows(exec: SqlExecutor, q: RowQuery): Promise<TransactionRow[]> {
   const params: Record<string, SqlValue> = { ...q.params };
@@ -519,6 +530,7 @@ export async function selectRows(exec: SqlExecutor, q: RowQuery): Promise<Transa
          FROM transaction_field_values v WHERE v.transaction_id = p.id) AS vals,
       (SELECT json_array(o.account_id, o.id, o.seq) FROM transactions o
          WHERE p.transfer_group_id IS NOT NULL AND o.transfer_group_id = p.transfer_group_id AND o.id <> p.id) AS cp,
+      ${splitOfRowSql('p')} AS split,
       ${runningCol}
     FROM ${from}
     ORDER BY ${orderBy(q.order, 'p')}`;
@@ -548,7 +560,12 @@ function rowFromRecord(r: RowRecord): TransactionRow {
     counterpart = { accountId, transactionId, seq };
   }
   const tx = toTransaction(r, values, counterpart);
-  return { ...tx, runningMinor: r.running_minor === null ? null : minorOf(r.running_minor) };
+  let split: TransactionRow['split'] = null;
+  if (r.split !== null) {
+    const [groupId, part, parts, total] = JSON.parse(r.split) as [Id, number, number, number];
+    split = { groupId, part, parts, totalMinor: minorOf(total) };
+  }
+  return { ...tx, runningMinor: r.running_minor === null ? null : minorOf(r.running_minor), split };
 }
 
 // ── Cursor (keyset) ──────────────────────────────────────────────────────────────────
@@ -1426,6 +1443,7 @@ export function createQueriesService(deps: CoreDeps): QueriesService {
       const backup = backupState(ctx.settings, isEmpty, clock);
       return {
         totalBalanceMinor: money.totalMinor,
+        availableMinor: money.availableMinor,
         month: byMonth.get(month) ?? emptyTotals(),
         previousMonth: byMonth.get(previous) ?? emptyTotals(),
         monthly: enumeratePeriodKeys(first, last, 'month').map((key) => {
@@ -1684,9 +1702,9 @@ export function createQueriesService(deps: CoreDeps): QueriesService {
       // cada movimiento con su cuenta, unas 4 veces más rápido con 20 000 movimientos.
       const dupRows = await tx.all<{ x: string; y: string; dx: string; dy: string }>(
         `WITH w AS MATERIALIZED (
-             SELECT id, account_id, direction, kind, amount_minor, date, seq, description FROM transactions
-              WHERE workspace_id = :ws AND status = 'active' AND kind IN ('income', 'expense')
-                AND date BETWEEN date(:since, '-${DUPLICATE_WINDOW_DAYS} days') AND :today),
+             SELECT t.id, t.account_id, t.direction, t.kind, ${receiptMinorSql('t')} AS amount_minor, t.date, t.seq, t.description FROM transactions t
+              WHERE t.workspace_id = :ws AND t.status = 'active' AND t.kind IN ('income', 'expense') AND ${receiptHeadSql('t')}
+                AND t.date BETWEEN date(:since, '-${DUPLICATE_WINDOW_DAYS} days') AND :today),
            k AS (SELECT account_id, direction, kind, amount_minor FROM w
                   GROUP BY account_id, direction, kind, amount_minor HAVING COUNT(*) > 1),
            c AS MATERIALIZED (SELECT w.* FROM w JOIN k ON k.account_id = w.account_id AND k.direction = w.direction
@@ -1740,6 +1758,7 @@ export function createQueriesService(deps: CoreDeps): QueriesService {
           totalMinor: money.totalMinor,
           scheduledMinor: money.scheduledMinor,
           archivedMinor: money.archivedMinor,
+          reservedMinor: money.reservedMinor,
           availableMinor: money.availableMinor,
           periodChangeMinor,
         },

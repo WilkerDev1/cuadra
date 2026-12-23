@@ -75,10 +75,10 @@ describe('accountMoney', () => {
 });
 
 describe('spaceMoney', () => {
-  it('el total son las cuentas activas; lo archivado se dice aparte', async () => {
+  it('el total son las cuentas activas; lo archivado se dice aparte y lo disponible no cuenta la tarjeta', async () => {
     await goal(banco, [[40_000, '2026-06-01']]);
     expect(await spaceMoney(h.driver, ws, TODAY)).toMatchObject({
-      totalMinor: 250_000, scheduledMinor: -25_000, archivedMinor: 7_000, availableMinor: 210_000, freeMinor: null,
+      totalMinor: 250_000, scheduledMinor: -25_000, archivedMinor: 7_000, reservedMinor: 40_000, availableMinor: 250_000, freeMinor: null,
       accounts: [{ accountId: caja }, { accountId: banco }, { accountId: tarjeta }, { accountId: vieja }],
     });
   });
@@ -90,17 +90,19 @@ describe('spaceMoney', () => {
     await fixed({ amountMinor: 500_000, kind: 'income' }); // no libera nada hasta que entre
     await fixed({ amountMinor: 70_000, rule: { freq: 'month', startDate: '2026-07-01' } }); // el mes que viene
     await fixed({ amountMinor: 20_000, kind: 'transfer', toAccountId: banco }); // no sale del total
+    await fixed({ amountMinor: 500, accountId: tarjeta }); // sube la deuda, no baja lo disponible
+    await fixed({ amountMinor: 3_000, kind: 'transfer', accountId: banco, toAccountId: tarjeta }); // pagarla sí
     await h.cuadra.schedules.pause((await fixed({ amountMinor: 9_000 })).value.id);
     await h.cuadra.debts.create({ workspaceId: ws, side: 'owe', name: 'Suplidor', dueDate: '2026-06-25', initial: { amountMinor: 4_000 } });
     await h.cuadra.debts.create({ workspaceId: ws, side: 'owed', name: 'Ana', dueDate: '2026-06-25', initial: { amountMinor: 600 } });
 
     const agenda = await agendaItems(h.driver, await loadUpcoming(h.driver, ws, TODAY), { from: TODAY, to: '2026-08-31' });
     const money = await spaceMoney(h.driver, ws, TODAY, agenda);
-    // 250 000 − alquiler 30 000 − atrasado 1 000 − banco 2 000 − suplidor 4 000
-    expect(money).toMatchObject({ availableMinor: 250_000, freeMinor: 213_000 });
+    // 290 000 − alquiler 30 000 − atrasado 1 000 − banco 2 000 − pago de la tarjeta 3 000 − suplidor 4 000
+    expect(money).toMatchObject({ totalMinor: 250_000, availableMinor: 290_000, freeMinor: 250_000 });
     const committed = Object.fromEntries(money.accounts.map((m) => [m.accountId, m.committedMinor]));
     // La transferencia sí compromete la cuenta de la que sale. La deuda aún no tiene cuenta.
-    expect(committed).toEqual({ [caja]: 51_000, [banco]: 2_000, [tarjeta]: 0, [vieja]: 0 });
+    expect(committed).toEqual({ [caja]: 51_000, [banco]: 5_000, [tarjeta]: 500, [vieja]: 0 });
   });
 });
 

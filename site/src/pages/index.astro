@@ -1,85 +1,22 @@
 ---
-import { Picture } from 'astro:assets';
-import panel from '../../../docs/screens/demo-panel-escritorio-claro.png';
-import inicio from '../../../docs/screens/demo-inicio-movil.png';
+import '../home/home.css';
+import Hero from '../hero/Hero.astro';
+import Write from '../home/Write.astro';
 import Base from '../layouts/Base.astro';
-import { APP, path, REPO } from '../lib/site';
 ---
 
 <Base
   title="Cuadra"
-  description="Anota lo que entra y lo que sale de tu negocio y mira cuánto hay en cada cuenta. Gratis, sin registro y sin conexión."
+  description="La libreta de tu dinero: anota, mira cuánto hay y comprueba que cuadra. Gratis, sin registro y funciona sin internet."
   at=""
-  handoff
+  home
 >
-  <section class="home-hero">
-    <h1>Tu libro de caja, al día y sin enredos.</h1>
-    <p>Anota lo que entra y lo que sale, y mira cuánto hay en cada cuenta. Gratis, sin registro y también sin conexión.</p>
-    <p class="actions">
-      <a class="button" href={APP}>Abrir Cuadra</a>
-      <a href={path('descargar/')}>Instalar en el teléfono o el computador</a>
-    </p>
-    <figure class="home-shot">
-      <Picture
-        src={panel}
-        formats={['avif', 'webp']}
-        widths={[480, 960, 1440]}
-        sizes="(min-width: 75rem) 75rem, 100vw"
-        alt="Panel de un colmado de ejemplo: saldo total, entradas y salidas del periodo y gráficas."
-        loading="eager"
-        fetchpriority="high"
-      />
-      <figcaption class="meta">Datos de ejemplo.</figcaption>
-    </figure>
-  </section>
-
-  <section aria-labelledby="hace">
-    <h2 id="hace">Qué puedes hacer</h2>
-    <ul class="home-list">
-      <li><h3>Anotar rápido</h3><p>Entradas, salidas y transferencias, con un teclado que también suma y multiplica.</p></li>
-      <li><h3>Saber cuánto hay</h3><p>Caja, banco, tarjeta o ahorros: cada cuenta con su saldo.</p></li>
-      <li><h3>Traer tu Excel</h3><p>Importa archivos XLSX y CSV y revisa cada fila antes de guardar.</p></li>
-      <li><h3>Entregar informes</h3><p>Por periodo, cuenta o categoría, para imprimir o abrir en Excel.</p></li>
-      <li><h3>Llevar varios negocios</h3><p>Un espacio para cada negocio o cliente, sin mezclar nada.</p></li>
-      <li><h3>Ver qué cambió</h3><p>Los movimientos no se borran, se anulan. Cada cambio queda en el historial.</p></li>
-    </ul>
-    <figure class="home-shot">
-      <Picture
-        src={inicio}
-        formats={['avif', 'webp']}
-        widths={[390, 780]}
-        width={390}
-        sizes="390px"
-        alt="Inicio en el teléfono: saldo total, cuentas y últimos movimientos de un colmado de ejemplo."
-      />
-      <figcaption class="meta">Datos de ejemplo.</figcaption>
-    </figure>
-  </section>
-
-  <section class="home-text" aria-labelledby="datos">
-    <h2 id="datos">Tus datos se quedan contigo</h2>
-    <p>
-      Cuadra guarda todo en tu dispositivo. No hay cuentas de usuario ni un servidor nuestro que reciba lo que anotas.
-      Por eso, si borras los datos del navegador o pierdes el equipo, solo un respaldo te los devuelve.
-    </p>
-    <p class="actions">
-      <a href={path('docs/respaldo/')}>Guardar un respaldo</a>
-      <a href={path('privacidad/')}>Leer la política de privacidad</a>
-    </p>
-  </section>
-
-  <section class="home-text" aria-labelledby="no-hace">
-    <h2 id="no-hace">Lo que Cuadra no hace</h2>
-    <ul>
-      <li>No se conecta con bancos ni pide sus claves.</li>
-      <li>No sincroniza entre dispositivos.</li>
-      <li>No lleva contabilidad de partida doble ni prepara impuestos.</li>
-    </ul>
-  </section>
-
-  <section class="home-text" aria-labelledby="codigo">
-    <h2 id="codigo">Código abierto</h2>
-    <p>Es software libre con licencia MIT. Puedes leer el código, proponer cambios o avisar de un fallo.</p>
-    <p class="actions"><a href={REPO}>Ver Cuadra en GitHub</a></p>
-  </section>
+  <Hero />
+  <Write />
 </Base>
+
+<script>
+  import { near } from '../home/near';
+
+  near('[data-write]', () => import('../home/write'));
+</script>

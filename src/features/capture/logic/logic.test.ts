@@ -92,11 +92,11 @@ const account = (id: string, name: string, balanceMinor: number, archived = fals
   updatedAt: '',
   balanceMinor,
   scheduledMinor: 0,
-  reservedMinor: 0,
-  availableMinor: 0,
   lastMovementDate: null,
   isNegative: balanceMinor < 0,
   openingTransactionId: null,
+  reservedMinor: 0,
+  availableMinor: balanceMinor,
 });
 const ACCOUNTS = [account('caja', 'Caja', 1_240_000), account('banco', 'Banco', 310_000), account('old', 'Vieja', 0, true)];
 

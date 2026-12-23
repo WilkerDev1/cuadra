@@ -11,6 +11,7 @@ import { useAccounts, useFieldDimensions, useMoneyFormat, useSummary, useViews, 
 import { queryDefs } from '../../../app/data/queryDefs';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { useBreakpoint } from '../../../app/state/breakpoint';
+import { useToday } from '../../../app/state/day';
 import { useUiStore } from '../../../app/state/uiStore';
 import { useT } from '../../../i18n';
 import { formatDate, getLocale } from '../../../i18n/format';
@@ -88,7 +89,7 @@ export function Component() {
   const workspace = useWorkspace();
   const currency = workspace.data?.currency ?? DEFAULT_CURRENCY;
   const money = useMoneyFormat();
-  const today = systemClock.today();
+  const today = useToday();
   // En compacto (DESIGN 10.11) arriba solo van el periodo, Filtros y [Editar resumen]; la tabla se pliega.
   const compact = useBreakpoint() === 'compact';
   const [editOpen, setEditOpen] = useState(false);
@@ -401,7 +402,7 @@ export function Component() {
               {state.measure === 'count' ? (
                 <p className="ins-hero__count num">{t('insights.count.value', { n: totalValue })}</p>
               ) : (
-                <AmountText minor={totalValue} size="l" currency={currency} highlight neutral={state.measure !== 'net' || totalValue >= 0} />
+                <AmountText minor={totalValue} size="l" currency={currency} highlight highlightKey={`${state.measure} ${result.period.label}`} neutral={state.measure !== 'net' || totalValue >= 0} />
               )}
               {prevTotal === null || prevRange === null ? null : (
                 <p className="ins-hero__cmp">

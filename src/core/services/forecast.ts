@@ -5,12 +5,14 @@
 //   entra en su día, no antes.
 // - Lo atrasado cuenta hoy: sigue haciendo falta ese dinero. Lo atrasado de un fijo en pausa, no.
 // - Una transferencia no mueve el total. Mirando solo unas cuentas, sí mueve la de cada lado.
+// - Lo apartado no se resta del saldo: es un piso. Se dice qué día la línea baja de él.
 // - Una deuda con vencimiento aún no tiene cuenta: cuenta en el total, no al mirar unas cuentas concretas.
 import { addDays } from '../dates';
 import { DomainError } from '../errors';
-import type { Forecast, ForecastPoint, Id, IsoDate, Minor } from '../types';
+import { addCapped as add, projectDays, type DayMove } from '../projection';
+import type { Forecast, Id, IsoDate, Minor } from '../types';
 import { readTx, type CoreDeps } from '../uow';
-import { addCapped as add, effectOn, spaceMoney } from './balances';
+import { effectOn, spaceMoney, totalAvailable } from './balances';
 import { agendaItems, loadUpcoming, toView, type ScheduleAgendaItem } from './schedules';
 
 export interface ForecastView extends Forecast {
@@ -52,11 +54,12 @@ export function createForecastService(deps: CoreDeps): ForecastService {
         for (const id of only ?? []) if (!st.ws.accounts.has(id)) throw new DomainError('not_found', { entity: 'account', id });
         const money = await spaceMoney(tx, workspaceId, from);
         const accounts = new Set(only ?? money.accounts.map((m) => m.accountId).filter((id) => st.ws.accounts.get(id)?.archived_at === null));
-        const startMinor =
-          only === null ? money.totalMinor : money.accounts.reduce((sum, m) => (accounts.has(m.accountId) ? add(sum, m.balanceMinor) : sum), 0);
+        const seen = money.accounts.filter((m) => accounts.has(m.accountId));
+        const startMinor = seen.reduce((sum, m) => add(sum, m.balanceMinor), 0);
+        const reservedMinor = seen.reduce((sum, m) => add(sum, m.reservedMinor), 0);
 
         const items: ScheduleAgendaItem[] = [];
-        const byDay = new Map<IsoDate, { in: Minor; out: Minor }>();
+        const byDay = new Map<IsoDate, DayMove>();
         let approximate = false;
         for (const it of await agendaItems(tx, st, { from, to })) {
           if (it.reason === 'paused') continue;
@@ -69,23 +72,19 @@ export function createForecastService(deps: CoreDeps): ForecastService {
           byDay.set(day, { in: add(sum.in, effect.in), out: add(sum.out, effect.out) });
         }
 
-        const points: ForecastPoint[] = [];
-        let balanceMinor = startMinor;
-        for (let i = 0; i <= days; i += 1) {
-          const date = addDays(from, i);
-          const move = byDay.get(date) ?? { in: 0, out: 0 };
-          balanceMinor = add(balanceMinor, move.in - move.out);
-          points.push({ date, balanceMinor, inMinor: move.in, outMinor: move.out });
-        }
-        const lowest = points.reduce((low, p) => (p.balanceMinor < low.balanceMinor ? p : low));
+        const { points, endMinor, lowest, firstNegative } = projectDays(from, days, startMinor, byDay);
         return {
           from,
           to,
           startMinor,
-          endMinor: balanceMinor,
+          endMinor,
           points,
-          lowest: { date: lowest.date, balanceMinor: lowest.balanceMinor },
-          firstNegative: points.find((p) => p.balanceMinor < 0)?.date ?? null,
+          lowest,
+          firstNegative,
+          availableMinor: totalAvailable(seen),
+          reservedMinor,
+          firstBelowReserved: reservedMinor === 0 ? null : (points.find((p) => p.balanceMinor < reservedMinor)?.date ?? null),
+          reservedShortfallMinor: Math.min(reservedMinor, Math.max(0, reservedMinor - lowest.balanceMinor)),
           items,
           approximate,
         };

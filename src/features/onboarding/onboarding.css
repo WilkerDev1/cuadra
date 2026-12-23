@@ -303,7 +303,7 @@
   inline-size: var(--icon-row);
   block-size: var(--icon-row);
   color: var(--ink-2);
-  transition: rotate var(--d-micro) var(--ease-out);
+  transition: rotate var(--motion-spatial-fast);
 }
 .onb-lomo[data-selected] .onb-lomo__chev {
   rotate: 180deg;
@@ -318,18 +318,13 @@
 .onb-lomo__panel {
   block-size: 0;
   overflow: clip;
-  transition: block-size var(--d-sheet) var(--ease-out);
+  transition: block-size var(--motion-spatial);
 }
 .onb-lomo[data-selected] .onb-lomo__panel {
   block-size: auto;
 }
 .onb-lomo__panel-in {
   padding: 0 var(--s-4) var(--s-4) calc(var(--spine-w) + var(--s-4));
-}
-@media (prefers-reduced-motion: reduce) {
-  .onb-lomo__panel {
-    transition: none;
-  }
 }
 
 .onb-extra {
@@ -582,7 +577,7 @@
 .onb-progress::-webkit-progress-value {
   background: var(--ink);
   border-radius: var(--r-pill);
-  transition: inline-size var(--d-micro) linear;
+  transition: inline-size var(--dur-spatial-fast) linear;
 }
 .onb-progress::-moz-progress-bar {
   background: var(--ink);

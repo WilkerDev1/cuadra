@@ -1,6 +1,7 @@
 // Selección pura sobre el registro (sin React ni import.meta): se prueba con listas literales.
-import { DESTINATIONS, type DestinationDef } from './destinations';
+import { DEFAULT_NAV_BAR, DESTINATIONS, type DestinationDef } from './destinations';
 import type {
+  DestinationId,
   FeatureModule,
   HomeCardDef,
   LockScreenDef,
@@ -41,6 +42,12 @@ export function selectHomeCards(features: readonly FeatureModule[]): HomeCardDef
   return features.flatMap((f) => f.homeCards ?? []).sort(byOrder);
 }
 
+/** Las que el espacio o su plantilla eligieron, en ese orden; si nadie eligió, las visibles por defecto en el suyo. */
+export function pickHomeCards(cards: readonly HomeCardDef[], chosen: readonly string[] | null): HomeCardDef[] {
+  if (chosen === null) return cards.filter((c) => c.defaultVisible);
+  return chosen.flatMap((id) => cards.find((c) => c.id === id) ?? []);
+}
+
 export function selectSettingsSections(features: readonly FeatureModule[], scope: Scope): SettingsSectionDef[] {
   return features
     .flatMap((f) => f.settingsSections ?? [])
@@ -60,11 +67,20 @@ export function selectLockScreen(features: readonly FeatureModule[]): LockScreen
   return owners[0]?.lockScreen ?? null;
 }
 
-/** Barra inferior móvil: hasta cinco sitios. Si no caben todos, los cuatro primeros y «Más» con el resto. */
+/**
+ * Barra inferior móvil: hasta cinco sitios. Si no caben todos van cuatro y «Más» con el resto. Cuáles son esos cuatro lo
+ * dice la plantilla del espacio (`preferred`); el hueco de uno sin pantallas lo toma el siguiente destino, y Ajustes el
+ * último. Los que salen conservan el orden de siempre, para que la barra y el riel digan lo mismo.
+ */
 export const BOTTOM_BAR_MAX = 5;
-export function splitBottomBar<T>(destinations: readonly T[], max: number = BOTTOM_BAR_MAX): { tabs: T[]; overflow: T[] } {
-  const cut = destinations.length <= max ? destinations.length : max - 1;
-  return { tabs: destinations.slice(0, cut), overflow: destinations.slice(cut) };
+export function splitBottomBar<T extends { id: DestinationId }>(
+  destinations: readonly T[],
+  preferred: readonly DestinationId[] = DEFAULT_NAV_BAR,
+): { tabs: T[]; overflow: T[] } {
+  if (destinations.length <= BOTTOM_BAR_MAX) return { tabs: [...destinations], overflow: [] };
+  const rank = (d: T): number => (preferred.includes(d.id) ? 0 : d.id === 'settings' ? 2 : 1);
+  const chosen = new Set([...destinations].sort((a, b) => rank(a) - rank(b)).slice(0, BOTTOM_BAR_MAX - 1));
+  return { tabs: destinations.filter((d) => chosen.has(d)), overflow: destinations.filter((d) => !chosen.has(d)) };
 }
 
 /** Atajo de una letra de «Anotar» (e/s/t/r…). Insensible a mayúsculas. */

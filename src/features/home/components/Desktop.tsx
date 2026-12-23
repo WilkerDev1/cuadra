@@ -4,7 +4,8 @@ import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useMemo } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { useDashboard, useFields, useWorkspace } from '../../../app/data/hooks';
-import { periodLabel, systemClock, type DashboardData, type GroupBy } from '../../../core';
+import { useToday } from '../../../app/state/day';
+import { periodLabel, type DashboardData, type GroupBy } from '../../../core';
 import { useT } from '../../../i18n';
 import { AmountText, IconButton, InfoTip, MoneyNotes, Segmented, cx, type SelectOption } from '../../../ui';
 import { bucketFilter, periodChart } from '../logic/buckets';
@@ -29,7 +30,7 @@ export function Desktop() {
   const t = useT();
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
-  const today = systemClock.today();
+  const today = useToday();
   const sel = parsePeriodParam(params.get('p'));
   const breakdown = parseDimension(params.get('d'));
   const measure = params.get('m') === 'in' ? 'in' : 'out';

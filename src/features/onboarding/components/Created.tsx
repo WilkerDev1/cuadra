@@ -1,12 +1,12 @@
-import { Stamp } from '../../../ui';
+import { DoneMark } from '../../../ui';
 import { useT } from '../../../i18n';
 
-/** Fin del recorrido: el sello de cuadre se dibuja en el centro y la vista pasa al espacio nuevo. */
+/** Fin del recorrido: se dice que el espacio existe y la vista pasa a él. */
 export function Created({ name }: { name: string }) {
   const t = useT();
   return (
     <section className="onb-run onb-run--created" role="status" aria-live="polite">
-      <Stamp animate size="6rem" label={t('onboarding.done')} />
+      <DoneMark size="6rem" />
       <h1 className="onb-run__done-h" tabIndex={-1}>
         {t('onboarding.done')}
       </h1>

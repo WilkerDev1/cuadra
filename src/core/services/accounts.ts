@@ -201,6 +201,12 @@ export async function accountsWithBalance(
   });
 }
 
+/** Con apartados abiertos la cuenta no se archiva ni pasa a tarjeta: ese dinero dejaría de verse en el disponible. */
+async function assertNoGoals(tx: SqlExecutor, accountId: Id, reason: 'archive' | 'card'): Promise<void> {
+  const goals = await tx.all<{ id: string; name: string }>('SELECT id, name FROM goals WHERE account_id = ? AND closed_at IS NULL ORDER BY sort_order, id', [accountId]);
+  if (goals.length > 0) throw new DomainError('goal_exceeds_balance', { reason, accountId, goals });
+}
+
 type AccountPatch = Partial<Pick<Account, 'name' | 'type' | 'color' | 'icon'>>;
 
 // ── Servicio ─────────────────────────────────────────────────────────────────────────
@@ -232,7 +238,8 @@ export function createAccountsService(deps: CoreDeps): AccountsService {
     return mutate(deps, before.workspace_id, archived ? 'account.archive' : 'account.unarchive', async (ctx) => {
       const current = await requireAccount(ctx.tx, id);
       if ((current.archived_at !== null) === archived) return toAccount(current);
-      if (!archived) await assertNameFree(ctx.tx, current.workspace_id, current.name, id);
+      if (archived) await assertNoGoals(ctx.tx, id, 'archive');
+      else await assertNameFree(ctx.tx, current.workspace_id, current.name, id);
       const now = ctx.clock.now().toISOString();
       const archivedAt = archived ? now : null;
       await ctx.tx.run('UPDATE accounts SET archived_at = ?, updated_at = ? WHERE id = ?', [archivedAt, now, id]);
@@ -332,6 +339,7 @@ export function createAccountsService(deps: CoreDeps): AccountsService {
           if (next[key] !== current[key]) changes.push({ path: key, old: current[key], new: next[key] });
         }
         if (changes.length === 0) return toAccount(current);
+        if (next.type === 'card' && current.type !== 'card') await assertNoGoals(ctx.tx, id, 'card');
         if (next.name.toLocaleLowerCase('es') !== current.name.toLocaleLowerCase('es') && current.archived_at === null) {
           await assertNameFree(ctx.tx, current.workspace_id, next.name, id);
         }

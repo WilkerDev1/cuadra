@@ -52,6 +52,13 @@ export interface TemplateView {
   recipe: TemplateRecipe;
 }
 
+/**
+ * Destinos que una plantilla puede poner en la barra inferior del móvil. Son los de la app (`app/registry/destinations`;
+ * una prueba comprueba que coinciden).
+ */
+export const TEMPLATE_DESTINATIONS = ['home', 'movements', 'upcoming', 'accounts', 'people', 'analysis', 'control', 'settings'] as const;
+export type TemplateDestination = (typeof TEMPLATE_DESTINATIONS)[number];
+
 export interface TemplateFile {
   format: typeof TEMPLATE_FORMAT;
   formatVersion: number;
@@ -65,6 +72,12 @@ export interface TemplateFile {
   color?: string;
   /** Moneda sugerida; el usuario la confirma al crear el espacio. */
   currency?: Currency;
+  /** Los cuatro sitios de la barra inferior del móvil, además de «Más». Sin él, los de la app. */
+  navBar?: TemplateDestination[];
+  /** Módulos puestos (`app/registry/modules`). Las de Cuadra no lo llevan: su valor está en ese registro. */
+  modules?: string[];
+  /** Tarjetas de Inicio visibles y su orden. Sin él, las que cada una diga. */
+  homeCards?: string[];
   accounts: TemplateAccount[];
   fields: TemplateField[];
   views: TemplateView[];
@@ -433,6 +446,28 @@ function validateOptions(x: unknown, path: string, issues: Issues): TemplateOpti
   return out;
 }
 
+/** Lista de ids de un catálogo. Los que esta versión no conoce se dejan fuera: una plantilla más nueva abre igual. */
+function knownIds<T extends string>(o: Obj, key: string, known: readonly T[], issues: Issues): T[] | undefined {
+  if (!has(o, key)) return undefined;
+  const v = o[key];
+  if (!Array.isArray(v) || v.length > 50) {
+    issues.add(key, `«${key}» debe ser una lista.`);
+    return undefined;
+  }
+  return known.filter((id) => v.includes(id));
+}
+
+/** Lista de ids que esta capa no conoce (módulos, tarjetas): se mira la forma, no si existen. */
+function idList(o: Obj, key: string, issues: Issues): string[] | undefined {
+  if (!has(o, key)) return undefined;
+  const v = o[key];
+  if (!Array.isArray(v) || v.length > 50 || !v.every((id): id is string => typeof id === 'string' && /^[a-zA-Z][\w.-]{0,59}$/.test(id))) {
+    issues.add(key, `«${key}» debe ser una lista de nombres cortos, sin espacios.`);
+    return undefined;
+  }
+  return [...new Set(v)];
+}
+
 interface RefContext {
   accounts: ReadonlySet<string>;
   fields: ReadonlyMap<string, TemplateField>;
@@ -592,6 +627,9 @@ export function validateTemplateFile(input: unknown): TemplateValidation {
   });
   const color = optionalColor(input, '$', issues);
   const currency = has(input, 'currency') ? validateCurrency(input['currency'], issues) : undefined;
+  const navBar = knownIds(input, 'navBar', TEMPLATE_DESTINATIONS, issues);
+  const modules = idList(input, 'modules', issues);
+  const homeCards = idList(input, 'homeCards', issues);
   const accounts = validateAccounts(input['accounts'], issues);
   const fields = validateFields(input['fields'], issues);
   const ctx: RefContext = {
@@ -618,6 +656,9 @@ export function validateTemplateFile(input: unknown): TemplateValidation {
   };
   if (color !== undefined) file.color = color;
   if (currency !== undefined) file.currency = currency;
+  if (navBar !== undefined && navBar.length > 0) file.navBar = navBar;
+  if (modules !== undefined) file.modules = modules;
+  if (homeCards !== undefined && homeCards.length > 0) file.homeCards = homeCards;
   return { ok: true, value: file };
 }
 

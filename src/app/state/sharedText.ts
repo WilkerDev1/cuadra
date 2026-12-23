@@ -16,7 +16,7 @@ let waiting: string | null = null;
 type Win = Pick<Window, 'location' | 'history' | 'sessionStorage'>;
 
 /** `sessionStorage` puede lanzar (modo privado, cuota): entonces solo queda la memoria. */
-function store(win: Win, value: string | null): void {
+function store(win: Pick<Win, 'sessionStorage'>, value: string | null): void {
   try {
     if (value === null) win.sessionStorage.removeItem(KEY);
     else win.sessionStorage.setItem(KEY, value);
@@ -39,6 +39,15 @@ export function receiveSharedText(win: Win = window): void {
     url.hash = SHARE_PATH;
   }
   win.history.replaceState(null, '', url.href);
+}
+
+/** La app de Android lo recibe sin pasar por la dirección (app/native.ts). */
+export function deliverSharedText(text: string, win: Pick<Win, 'location' | 'sessionStorage'> = window): void {
+  const clean = text.trim().slice(0, MAX_TEXT);
+  if (clean === '') return;
+  waiting = clean;
+  store(win, clean);
+  win.location.hash = SHARE_PATH;
 }
 
 /** El texto que espera, sin gastarlo. */

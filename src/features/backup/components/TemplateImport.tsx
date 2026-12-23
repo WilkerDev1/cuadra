@@ -6,7 +6,7 @@ import { errorMessage } from '../../../app/data/errorMessage';
 import { useUiStore } from '../../../app/state/uiStore';
 import type { TemplateFile, TemplateIssue, TemplatePreview } from '../../../core';
 import { useT } from '../../../i18n';
-import { Banner, Button, Card, EmptyState, Field, Input, Stamp } from '../../../ui';
+import { Banner, Button, Card, DoneMark, EmptyState, Field, Input } from '../../../ui';
 import { MAX_TEMPLATE_BYTES } from '../logic';
 
 type View =
@@ -146,7 +146,7 @@ export function TemplateImport() {
 
       {view.kind === 'created' ? (
         <div className="bk-done" role="status">
-          <Stamp animate size="3.5rem" />
+          <DoneMark size="3.5rem" />
           <div className="bk-done__text">
             <p className="bk-done__title">{t('backup.tpl.created', { name: view.name })}</p>
             <div className="bk-actions">

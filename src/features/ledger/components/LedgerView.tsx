@@ -3,9 +3,10 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { Link } from 'react-router';
 import { defaultRangeExtractor, useWindowVirtualizer, type Range } from '@tanstack/react-virtual';
-import { systemClock, type Field, type TransactionRow, type TxFilter } from '../../../core';
+import type { Field, TransactionRow, TxFilter } from '../../../core';
 import { useInfiniteTransactions, useTotals, useWorkspaceId } from '../../../app/data/hooks';
 import { useGo } from '../../../app/registry/navigation';
+import { useToday } from '../../../app/state/day';
 import { atLeast, useBreakpoint } from '../../../app/state/breakpoint';
 import { errorMessage } from '../../../app/data/errorMessage';
 import { useT } from '../../../i18n';
@@ -234,7 +235,7 @@ function LedgerRows({
   onVoid: (row: TransactionRow) => void;
 }) {
   const t = useT();
-  const today = systemClock.today();
+  const today = useToday();
   const { ref, margin } = useScrollMargin();
   const rowPx = useRowPx();
   const { v, virtual, active } = useLedgerVirtualizer(items, { margin, estimate: rowPx, sticky: true, onEnd });
@@ -310,7 +311,7 @@ function LedgerTable({
 }) {
   const t = useT();
   const ws = useWorkspaceId();
-  const today = systemClock.today();
+  const today = useToday();
   const { ref, margin } = useScrollMargin();
   const rowPx = useRowPx();
   const { v, virtual } = useLedgerVirtualizer(items, { margin, estimate: rowPx, sticky: false, onEnd });
