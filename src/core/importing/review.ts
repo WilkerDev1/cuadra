@@ -1,8 +1,9 @@
 // Revisar lo leído antes de guardarlo: qué hay que mirar, corregir una fila y las que son como ella. Funciones puras: cada
 // decisión es una `Decision`, y las mismas sobre otra lectura del mismo archivo dan lo mismo.
+import { usualTaxes, type TaxDefaults } from '../tax-defaults';
 import { normalizeSearch } from '../text';
 import type { Field, FieldValue, Id, IsoDate } from '../types';
-import { conceptOf } from './table';
+import { conceptOf, openingOf } from './table';
 import type { ImportIssue, ImportPreview, ImportPreviewRow } from './types';
 
 /** `value: null` deja el campo vacío, también lo propuesto. */
@@ -20,6 +21,8 @@ export interface Review {
   rows: readonly ImportPreviewRow[];
   /** Lo que se va a traer. */
   include: ReadonlySet<number>;
+  /** Con qué se vuelven a calcular los impuestos de una fila corregida. */
+  taxDefaults?: TaxDefaults | undefined;
 }
 
 /** Lo que pide una mirada, en el orden en que conviene resolverlo. */
@@ -35,11 +38,14 @@ export const DOUBT_ISSUES: Readonly<Partial<Record<Doubt, readonly ImportIssue[]
 };
 const NAMED = new Set<ImportIssue>(Object.values(DOUBT_ISSUES).flat());
 
-export const canBring = (r: ImportPreviewRow): boolean => r.draft !== null && r.status !== 'error' && r.status !== 'empty' && r.status !== 'ignored';
+/** Un saldo que la cuenta ya tiene no se puede traer: no es un movimiento. */
+export const canBring = (r: ImportPreviewRow): boolean =>
+  r.draft !== null && r.status !== 'error' && r.status !== 'empty' && r.status !== 'ignored' && !(r.status === 'opening_suspect' && r.opening === null);
 
-export const startReview = (preview: Pick<ImportPreview, 'rows'>): Review => ({
+export const startReview = (preview: Pick<ImportPreview, 'rows'> & Partial<Pick<ImportPreview, 'taxDefaults'>>): Review => ({
   rows: preview.rows,
   include: new Set(preview.rows.filter((r) => canBring(r) && !r.skipByDefault).map((r) => r.index)),
+  taxDefaults: preview.taxDefaults,
 });
 
 /** Campos que se proponen solo por parecido y nadie ha confirmado. */
@@ -93,7 +99,12 @@ function changed(r: ImportPreviewRow, change: RowChange, fields: readonly Field[
   if (r.draft === null) return r;
   if ('date' in change) return calm({ ...r, draft: { ...r.draft, date: change.date } }, ['date_from_above', 'date_assumed', 'far_date']);
   if ('kind' in change) {
-    if (r.transfer !== null) return r;
+    if (r.transfer !== null) {
+      // Decir que entró o salió en una transferencia es decir de qué lado está la cuenta de la fila.
+      const { fromAccountId, toAccountId } = r.transfer;
+      const turned = change.kind === r.draft.kind ? {} : { transfer: { fromAccountId: toAccountId, toAccountId: fromAccountId }, draft: { ...r.draft, kind: change.kind } };
+      return calm({ ...r, ...turned }, ['unclear_kind']);
+    }
     const side = change.kind === 'income' ? 'in' : 'out';
     // Una categoría de gasto no vale para una entrada: lo propuesto que ya no encaja se va; lo que dice el archivo, no.
     const fits = (id: Id, v: FieldValue) => {
@@ -122,6 +133,29 @@ function accepted(r: ImportPreviewRow): ImportPreviewRow {
   return { ...r, filled: { ...r.filled, values: Object.fromEntries(Object.entries(r.filled.values).map(([id, v]) => [id, alike.includes(id) ? { ...v, confidence: 'medium' as const } : v])) } };
 }
 
+/**
+ * Los impuestos de siempre de una fila, sobre lo que de verdad se va a guardar (lo dicho y lo propuesto, no lo que solo
+ * se parece): lo que se enseña en `filled.taxIds` es lo que entra.
+ */
+export function withTaxes(r: ImportPreviewRow, defaults: TaxDefaults, fields: readonly Field[]): ImportPreviewRow {
+  const { draft } = r;
+  if (draft === null) return r;
+  const found = (role: 'category' | 'contact') => {
+    const field = fields.find((f) => f.role === role && f.type === 'list');
+    return field === undefined ? null : valueOf(r, field.id);
+  };
+  const optionOf = (v: RowValue | null) => (v !== null && 'value' in v && v.from !== 'alike' && v.value.type === 'list' ? v.value.optionId : null);
+  const category = found('category');
+  // Una transferencia o un saldo inicial no llevan; una categoría recién creada, todavía tampoco.
+  const none = r.transfer !== null || r.opening !== null || r.status === 'opening_suspect' || draft.amountMinor === 0 || category?.from === 'new';
+  const ids = none
+    ? []
+    : usualTaxes(defaults, { direction: draft.kind === 'income' ? 'in' : 'out', date: draft.date, categoryOptionId: optionOf(category), contactId: optionOf(found('contact')) });
+  if (ids.length === 0) return r.filled == null ? r : { ...r, filled: { ...r.filled, taxIds: null } };
+  const filled = r.filled ?? { kind: null, accountId: null, values: {}, taxIds: null, concept: null, last: null };
+  return { ...r, filled: { ...filled, taxIds: { value: ids, source: 'default', confidence: 'medium', why: 'usual_tax' } } };
+}
+
 export function decide(review: Review, d: Decision, fields: readonly Field[]): Review {
   const which = new Set(d.rows);
   if (d.do === 'include') {
@@ -129,7 +163,13 @@ export function decide(review: Review, d: Decision, fields: readonly Field[]): R
     for (const r of review.rows) if (which.has(r.index)) (d.on && canBring(r) ? include.add(r.index) : include.delete(r.index));
     return { ...review, include };
   }
-  const next = (r: ImportPreviewRow) => (d.do === 'change' ? changed(r, d.change, fields) : d.do === 'accept' ? accepted(r) : calm(r, d.issues));
+  const next = (r: ImportPreviewRow) => {
+    if (d.do === 'settle') return calm(r, d.issues);
+    let out = d.do === 'change' ? changed(r, d.change, fields) : accepted(r);
+    // Lo que se corrige en un saldo inicial es lo que se guarda.
+    if (out.opening !== null && out.draft !== null) out = { ...out, opening: openingOf(out.draft, out.opening.description) };
+    return review.taxDefaults === undefined ? out : withTaxes(out, review.taxDefaults, fields);
+  };
   return { ...review, rows: review.rows.map((r) => (which.has(r.index) ? next(r) : r)) };
 }
 

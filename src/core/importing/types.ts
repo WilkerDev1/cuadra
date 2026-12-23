@@ -4,6 +4,7 @@ import type { ErrorCode } from '../errors';
 import type { MoneyParseError } from '../money';
 import type { OpeningInput } from '../services/accounts';
 import type { TxDraft } from '../services/transactions';
+import type { TaxDefaults } from '../tax-defaults';
 import type { DateFormat, ResolvedDateFormat } from '../tabular/cells';
 import type { Direction, Id, IsoDate, Minor, Warning } from '../types';
 
@@ -142,6 +143,8 @@ export interface ImportPreview {
   fingerprint: string;
   earlier: EarlierImport | null;
   resolved: { dateFormat: ResolvedDateFormat; amountLocale: string };
+  /** Los impuestos de siempre: con ellos se recalculan los de una fila corregida. */
+  taxDefaults: TaxDefaults;
 }
 
 export interface ImportResult {

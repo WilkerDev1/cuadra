@@ -12,29 +12,32 @@ import { autofill, matchExpected, type PartialDraft } from '../autofill';
 import { addDays } from '../dates';
 import { differentReference } from '../duplicates';
 import { DomainError } from '../errors';
-import { looksLikeStatement, OPENING_RE, readTable, suggestMapping, type ReadingContext, type ReadRows } from '../importing/table';
+import { canBring, withTaxes } from '../importing/review';
+import { looksLikeStatement, OPENING_RE, openingOf, readTable, suggestMapping, type ReadingContext, type ReadRows } from '../importing/table';
 import { pastedTable, readPasted } from '../importing/text';
 import type { ColumnMapping, EarlierImport, ImportCheck, ImportPreview, ImportPreviewRow, ImportResult, ImportTotals } from '../importing/types';
-import { closedThrough } from '../integrity/period';
+import { assertOpenDates, closedThrough } from '../integrity/period';
 import { MAX_MINOR, Money } from '../money';
 import { createPace, type Pace, type PaceOptions } from '../pace';
 import type { SqlExecutor, SqlValue } from '../ports';
 import { LINK_DAYS } from '../schedule-match';
 import { sha256Hex } from '../sha256';
-import { selectColumns, toAccount, toCurrency, type AccountRecord, type WorkspaceRecord } from '../sql/rows';
+import { insertSql, recordValues, selectColumns, toAccount, toCurrency, toJson, type AccountRecord, type WorkspaceRecord } from '../sql/rows';
+import { NO_TAX_DEFAULTS } from '../tax-defaults';
 import { cellToText, decodeCsvBytes, tableFromRows, type Cell, type RawTable, type TextEncoding } from '../tabular/cells';
 import { parseCsvText } from '../tabular/csv';
-import { usualTaxes } from '../tax-defaults';
 import { editDistance, normalizeSearch } from '../text';
-import type { Account, Currency, Direction, Field, Id, IsoDate, Minor, Mutation } from '../types';
+import type { Account, Currency, Direction, Field, FieldOption, Id, IsoDate, Minor, Mutation } from '../types';
 import { mutate, readTx, type CoreDeps, type UowCtx } from '../uow';
-import type { AuditRecordInput } from './audit';
+import { diffTransaction, type AuditRecordInput } from './audit';
+import { batchRowsSql, removedByUndo } from './batches';
 import { matchExisting, parseReferences, referencesSql } from './duplicates';
 import { loadFillContext } from './habits';
 import { receiptHeadSql, receiptMinorSql } from './receipts';
 import { loadUpcoming, scheduleItems, type UpcomingState } from './schedules';
-import { insertBatch, recordBatch, type CreateManyDraft, type CreateManyInput, type TxDraft } from './transactions';
-import { normalizeValues, presentValues, referencesOf } from './validation';
+import { readWsSetting } from './settings';
+import { insertBatch, loadOne, recordBatch, writeEdits, type CreateManyDraft, type CreateManyInput, type InsertBatchResult, type TxDraft } from './transactions';
+import { assertWorkspaceCapacity, normalizeValues, presentValues, referencesOf } from './validation';
 
 export * from '../tabular/cells';
 export * from '../importing/types';
@@ -88,8 +91,8 @@ const NO_TOTALS: ImportTotals = { inMinor: 0, outMinor: 0, openingMinor: 0, tran
 async function batchTotals(tx: SqlExecutor, batchId: Id): Promise<ImportTotals> {
   const groups = await tx.all<{ kind: string; direction: Direction; total: number; n: number }>(
     `SELECT kind, direction, SUM(amount_minor) AS total, COUNT(*) AS n FROM transactions
-     WHERE batch_id = ? AND status = 'active' GROUP BY kind, direction`,
-    [batchId],
+     WHERE id IN (${batchRowsSql(':batch')}) AND status = 'active' GROUP BY kind, direction`,
+    { batch: batchId },
   );
   const totals = { ...NO_TOTALS };
   for (const g of groups) {
@@ -157,7 +160,10 @@ const partialOf = (d: TxDraft): PartialDraft => ({
   kind: d.kind, accountId: d.accountId, amountMinor: d.amountMinor, date: d.date, description: d.description, values: presentValues(normalizeValues(d.values)),
 });
 
-async function loadReading(tx: SqlExecutor, workspaceId: Id, accountId: Id, today: IsoDate): Promise<ReadingContext & { records: Account[] }> {
+/** `undone`: las opciones que se fueron al deshacer una importación; al traerlo otra vez, vuelven. */
+type Reading = ReadingContext & { records: Account[]; undone: FieldOption[] };
+
+async function loadReading(tx: SqlExecutor, workspaceId: Id, accountId: Id, today: IsoDate): Promise<Reading> {
   const ws = await tx.get<WorkspaceRecord>('SELECT * FROM workspaces WHERE id = ?', [workspaceId]);
   if (ws === undefined) throw new DomainError('not_found', { entity: 'workspace', id: workspaceId });
   if (ws.archived_at !== null) throw new DomainError('workspace_archived', { id: workspaceId });
@@ -166,10 +172,16 @@ async function loadReading(tx: SqlExecutor, workspaceId: Id, accountId: Id, toda
   if (account.workspace_id !== workspaceId) throw new DomainError('workspace_mismatch', { accountId });
   if (account.archived_at !== null) throw new DomainError('account_archived', { accountId });
   const records = (await tx.all<AccountRecord>(`SELECT ${selectColumns('accounts')} FROM accounts WHERE workspace_id = ? AND held_for IS NULL ORDER BY sort_order, id`, [workspaceId])).map(toAccount);
-  const openings = await tx.all<{ account_id: string; date: string }>("SELECT account_id, date FROM transactions WHERE workspace_id = ? AND kind = 'opening'", [workspaceId]);
+  // Un saldo inicial anulado no cuenta como existente.
+  const openings = await tx.all<{ account_id: string; date: string }>("SELECT account_id, date FROM transactions WHERE workspace_id = ? AND kind = 'opening' AND status = 'active'", [workspaceId]);
   const fill = await loadFillContext(tx, workspaceId);
+  // Con el módulo apagado no se pone ningún impuesto.
+  if ((await readWsSetting(tx, workspaceId, 'modules'))['taxes'] === false) fill.taxes = NO_TAX_DEFAULTS;
+  const gone = new Set(await removedByUndo(tx, fill.fields.flatMap((f) => f.options.filter((o) => !o.active).map((o) => o.id))));
   return {
-    accountId, currency: toCurrency(ws), today, accounts: records, records, fields: fill.fields, fill,
+    accountId, currency: toCurrency(ws), today, accounts: records, records, fill,
+    fields: fill.fields.map((f) => ({ ...f, options: f.options.filter((o) => !gone.has(o.id)) })),
+    undone: fill.fields.flatMap((f) => f.options.filter((o) => gone.has(o.id))),
     openings: new Map(openings.map((r) => [r.account_id, r.date])),
     closedThrough: await closedThrough(tx, workspaceId),
   };
@@ -193,8 +205,8 @@ async function earlierImport(tx: SqlExecutor, workspaceId: Id, fingerprint: stri
   for (const b of found) {
     // Cada fila dio un movimiento, en su orden; de una transferencia, el lado que sale es el primero.
     const written = await tx.all<{ id: string; seq: number; date: string; status: string }>(
-      "SELECT id, seq, date, status FROM transactions WHERE batch_id = ? AND NOT (kind = 'transfer' AND direction = 'in') ORDER BY id",
-      [b.id],
+      `SELECT id, seq, date, status FROM transactions WHERE id IN (${batchRowsSql(':batch', false)}) AND NOT (kind = 'transfer' AND direction = 'in') ORDER BY id`,
+      { batch: b.id },
     );
     const indexes = JSON.parse(b.indexes) as number[];
     if (indexes.length !== written.length) continue;
@@ -223,7 +235,7 @@ export function createImportCsvService(deps: CoreDeps): ImportCsvService {
     const { rows } = read;
     capVolume(rows);
     markOpenings(rows, ctx.openings);
-    await markDuplicates(workspaceId, rows, earlier?.rows ?? new Map(), pace);
+    await markDuplicates(workspaceId, rows, earlier?.rows ?? new Map(), read.parts, pace);
     matchRows(rows, upcoming);
     await propose(rows, ctx, pace);
     return {
@@ -238,6 +250,7 @@ export function createImportCsvService(deps: CoreDeps): ImportCsvService {
       fingerprint,
       earlier: earlier?.batch ?? null,
       resolved: read.resolved,
+      taxDefaults: ctx.fill.taxes!,
     };
   }
 
@@ -262,21 +275,23 @@ export function createImportCsvService(deps: CoreDeps): ImportCsvService {
     const taken = new Set<Id>(known.keys());
     for (const r of rows) {
       if (r.draft === null || !OPENING_RE.test(normalizeSearch(r.draft.description))) continue;
-      const { accountId, amountMinor, kind, date, description } = r.draft;
+      const { accountId, description } = r.draft;
       r.status = 'opening_suspect';
       r.issues = r.issues.filter((i) => i !== 'before_opening');
       if (taken.has(accountId)) r.skipByDefault = true;
       else {
         taken.add(accountId);
-        r.opening = { accountId, amountMinor, direction: kind === 'income' ? 'in' : 'out', date, description };
+        r.opening = openingOf(r.draft, description);
       }
     }
   }
 
   /** Lo que ya está en el libro: porque es el mismo archivo, porque es idéntico o porque se parece (core/duplicates.ts). */
-  async function markDuplicates(workspaceId: Id, rows: readonly ImportPreviewRow[], before: ReadonlyMap<number, { id: Id; seq: number; date: IsoDate }>, pace: Pace): Promise<void> {
+  async function markDuplicates(workspaceId: Id, rows: readonly ImportPreviewRow[], before: ReadonlyMap<number, { id: Id; seq: number; date: IsoDate }>, partRows: ReadonlySet<number>, pace: Pace): Promise<void> {
     const isRepeated = (r: ImportPreviewRow, t: { id: Id; seq: number; date: IsoDate }) => {
-      Object.assign(r, { status: 'duplicate', skipByDefault: true, opening: null, duplicateOf: { transactionId: t.id, seq: t.seq, date: t.date } });
+      // La que dice un saldo que la cuenta ya tiene sigue siendo eso: nunca entra como movimiento.
+      const status = r.status === 'opening_suspect' && r.opening === null ? r.status : 'duplicate';
+      Object.assign(r, { status, skipByDefault: true, duplicateOf: { transactionId: t.id, seq: t.seq, date: t.date } });
     };
     for (const r of rows) {
       const same = r.draft === null ? undefined : before.get(r.index);
@@ -288,31 +303,49 @@ export function createImportCsvService(deps: CoreDeps): ImportCsvService {
     let [from, to] = [candidates[0]!.draft.date, candidates[0]!.draft.date];
     for (const { draft: { date } } of candidates) [from, to] = [date < from ? date : from, date > to ? date : to];
     const accountIds = [...new Set(candidates.map((r) => r.draft.accountId))];
-    const existing = await deps.driver.all<{ id: string; account_id: string; seq: number; kind: string; direction: Direction; amount_minor: number; date: string; description: string; refs: string | null }>(
-      // El banco trae la compra entera: una dividida se compara con el total de su recibo.
-      `SELECT t.id, t.account_id, t.seq, t.kind, t.direction, ${receiptMinorSql('t')} AS amount_minor, t.date, t.description, ${referencesSql} AS refs FROM transactions t
-       WHERE t.workspace_id = ? AND t.status = 'active' AND t.kind IN ('income', 'expense', 'transfer') AND ${receiptHeadSql('t')}
+    type Existing = { id: string; account_id: string; seq: number; kind: string; direction: Direction; amount_minor: number; date: string; description: string; refs: string | null; group_id: string | null };
+    const load = (amount: string, only: string) => deps.driver.all<Existing>(
+      `SELECT t.id, t.account_id, t.seq, t.kind, t.direction, ${amount} AS amount_minor, t.date, t.description, ${referencesSql} AS refs,
+         (SELECT g.group_id FROM transaction_groups g WHERE g.transaction_id = t.id) AS group_id FROM transactions t
+       WHERE t.workspace_id = ? AND t.status = 'active' AND t.kind IN ('income', 'expense', 'transfer') AND ${only}
          AND t.account_id IN (SELECT value FROM json_each(?)) AND t.date BETWEEN ? AND ?
        ORDER BY t.date, t.seq`,
       [workspaceId, JSON.stringify(accountIds), addDays(from, -3), addDays(to, 3)],
     );
+    // El banco trae la compra entera: una dividida se compara con el total de su recibo. Cuadra la exporta por partes, y
+    // solo una fila que dice ser una parte se compara con ellas.
+    const existing = await load(receiptMinorSql('t'), receiptHeadSql('t'));
+    const parts = candidates.some((r) => partRows.has(r.index)) ? await load('t.amount_minor', 't.amount_minor > 0 AND EXISTS (SELECT 1 FROM transaction_groups g WHERE g.transaction_id = t.id)') : [];
     const keyOf = (account: string, direction: string, amount: Minor, date: string, text: string) => `${account}|${direction}|${amount}|${date}|${normalizeSearch(text)}`;
-    const pool = new Map<string, typeof existing>();
-    for (const e of existing) {
-      const key = keyOf(e.account_id, e.direction, Number(e.amount_minor), e.date, e.description);
-      const list = pool.get(key);
-      if (list === undefined) pool.set(key, [e]);
-      else list.push(e);
+    const rowKey = ({ draft: d }: (typeof candidates)[number]) => keyOf(d.accountId, d.kind === 'income' ? 'in' : 'out', d.amountMinor, d.date, d.description);
+    const matches = new Map<ImportPreviewRow, Existing>();
+    /** Recibos ya gastados enteros: sus partes no valen otra vez. */
+    const spent = new Set<string>();
+    for (const list of [existing, parts]) {
+      const pool = new Map<string, Existing[]>();
+      for (const e of list) {
+        if (e.group_id !== null && spent.has(e.group_id)) continue;
+        const key = keyOf(e.account_id, e.direction, Number(e.amount_minor), e.date, e.description);
+        const same = pool.get(key);
+        if (same === undefined) pool.set(key, [e]);
+        else same.push(e);
+      }
+      for (const r of candidates) {
+        if (matches.has(r) || (list === parts && !partRows.has(r.index))) continue;
+        const references = referencesOf(r.draft.values ?? {});
+        const same = pool.get(rowKey(r)) ?? [];
+        const at = same.findIndex((e) => !differentReference({ references }, { references: parseReferences(e.refs) }));
+        if (at < 0) continue;
+        const match = same.splice(at, 1)[0]!;
+        matches.set(r, match);
+        if (list === existing && match.group_id !== null) spent.add(match.group_id);
+      }
     }
     const seen = new Set<string>();
     const unseen: typeof candidates = [];
     for (const r of candidates) {
-      const d = r.draft;
-      const key = keyOf(d.accountId, d.kind === 'income' ? 'in' : 'out', d.amountMinor, d.date, d.description);
-      const references = referencesOf(d.values ?? {});
-      const same = pool.get(key) ?? [];
-      const at = same.findIndex((e) => !differentReference({ references }, { references: parseReferences(e.refs) }));
-      const match = at < 0 ? undefined : same.splice(at, 1)[0];
+      const key = rowKey(r);
+      const match = matches.get(r);
       if (match !== undefined) isRepeated(r, { id: match.id, seq: Number(match.seq), date: match.date });
       else if (seen.has(key)) {
         r.issues.push('duplicate_in_file');
@@ -340,17 +373,15 @@ export function createImportCsvService(deps: CoreDeps): ImportCsvService {
   }
 
   async function propose(rows: readonly ImportPreviewRow[], ctx: ReadingContext, pace: Pace): Promise<void> {
-    const category = ctx.fields.find((f) => f.role === 'category')?.id;
     for (const [i, r] of rows.entries()) {
       if (r.draft !== null && r.status !== 'opening_suspect' && r.status !== 'duplicate' && r.transfer === null) {
         const filled = autofill(partialOf(r.draft), { ...ctx.fill, expected: r.match ?? null });
         // Una opción que se va a crear ya es lo que dice el archivo.
-        for (const p of r.pendingOptions) {
-          delete filled.values[p.fieldId];
-          if (p.fieldId === category) filled.taxIds = null;
-        }
+        for (const p of r.pendingOptions) delete filled.values[p.fieldId];
         r.filled = filled;
       }
+      // Los impuestos se enseñan sobre lo que de verdad se va a guardar.
+      if (r.draft !== null) r.filled = withTaxes(r, ctx.fill.taxes!, ctx.fields).filled ?? null;
       await pace('propose', i + 1, rows.length);
     }
   }
@@ -362,11 +393,15 @@ export function createImportCsvService(deps: CoreDeps): ImportCsvService {
       return { ...o, similar: similar.map(({ id, label }) => ({ id, label })) };
     });
 
-  /** Las opciones nuevas del archivo, dentro de la importación: una por campo y texto; si ya hay una activa, se reutiliza. */
-  async function createOptions(u: UowCtx, fields: readonly Field[], wanted: ReadonlyMap<string, { fieldId: Id; label: string }>): Promise<{ idOf: Map<string, Id>; changes: AuditRecordInput['changes'] }> {
+  /**
+   * Las opciones nuevas del archivo, dentro de la importación: una por campo y texto. Si ya hay una activa, se reutiliza;
+   * si la había quitado deshacer una importación, vuelve.
+   */
+  async function createOptions(u: UowCtx, { fields, undone }: Reading, wanted: ReadonlyMap<string, { fieldId: Id; label: string }>): Promise<{ idOf: Map<string, Id>; changes: AuditRecordInput['changes'] }> {
     const idOf = new Map<string, Id>();
     const changes: AuditRecordInput['changes'] = [];
     const rows: SqlValue[][] = [];
+    const revived: Id[] = [];
     const nextOrder = new Map<Id, number>();
     const now = u.clock.now().toISOString();
     for (const [key, { fieldId, label }] of wanted) {
@@ -376,6 +411,13 @@ export function createImportCsvService(deps: CoreDeps): ImportCsvService {
       const same = field.options.find((o) => o.active && normalizeSearch(o.label) === normalizeSearch(label));
       if (same !== undefined) {
         idOf.set(key, same.id);
+        continue;
+      }
+      const again = undone.find((o) => o.fieldId === fieldId && normalizeSearch(o.label) === normalizeSearch(label));
+      if (again !== undefined) {
+        idOf.set(key, again.id);
+        revived.push(again.id);
+        changes.push({ entityId: again.id, path: 'active', old: false, new: true });
         continue;
       }
       const sortOrder = nextOrder.get(fieldId) ?? field.options.reduce((max, o) => Math.max(max, o.sortOrder), -1) + 1;
@@ -393,7 +435,36 @@ export function createImportCsvService(deps: CoreDeps): ImportCsvService {
       );
       u.touch('field_options');
     }
+    if (revived.length > 0) {
+      await u.tx.run('UPDATE field_options SET deactivated_at = NULL, updated_at = ? WHERE id IN (SELECT value FROM json_each(?))', [now, JSON.stringify(revived)]);
+      u.touch('field_options');
+    }
     return { idOf, changes };
+  }
+
+  /** El saldo inicial anulado vuelve con lo que dice ahora el archivo: una cuenta solo puede tener uno. */
+  async function reviveOpening(u: UowCtx, workspaceId: Id, closed: IsoDate | null, id: Id, draft: CreateManyDraft & { kind: 'opening' }): Promise<AuditRecordInput['changes']> {
+    const { tx: before } = await loadOne(u.tx, id);
+    assertOpenDates(closed, [before.date, draft.date]);
+    await assertWorkspaceCapacity(u.tx, workspaceId, draft.amountMinor - before.amountMinor);
+    const now = u.clock.now().toISOString();
+    const after = {
+      ...before, amountMinor: draft.amountMinor, direction: draft.direction, date: draft.date, description: draft.description ?? before.description,
+      status: 'active' as const, voidReason: null, voidedAt: null, updatedAt: now,
+    };
+    await writeEdits(u, before, after, now);
+    return diffTransaction(before, after).map((c) => ({ entityId: id, ...c }));
+  }
+
+  /** El lote de una importación sin movimientos nuevos: solo revivió el saldo inicial. */
+  async function insertEmptyBatch(u: UowCtx, input: Omit<CreateManyInput, 'drafts' | 'audit'>): Promise<InsertBatchResult> {
+    const batchId = u.ids.next();
+    await u.tx.run(insertSql('batches'), recordValues('batches', {
+      id: batchId, workspace_id: input.workspaceId, account_id: input.batch.accountId, source: input.batch.source, label: input.batch.label ?? '',
+      control_total_minor: null, control_mismatch_accepted: 0, meta: toJson(input.batch.meta), created_at: u.clock.now().toISOString(),
+    }));
+    u.touch('batches');
+    return { batchId, ids: [], transactions: [], sumMinor: 0 };
   }
 
   async function commit(workspaceId: Id, accountId: Id, previewData: ImportPreview, opts: CommitOptions): Promise<Mutation<ImportResult>> {
@@ -408,8 +479,10 @@ export function createImportCsvService(deps: CoreDeps): ImportCsvService {
       const wanted = new Map<string, { fieldId: Id; label: string }>();
       const optionKey = (p: { fieldId: Id; label: string }) => `${p.fieldId}|${normalizeSearch(p.label)}`;
       for (const row of previewData.rows) {
-        if (!include.has(row.index) || row.draft === null || row.status === 'error' || row.status === 'empty' || row.status === 'ignored') continue;
-        if (row.opening !== null && !openingTaken.has(row.opening.accountId)) {
+        if (!include.has(row.index) || row.draft === null || !canBring(row)) continue;
+        if (row.opening !== null) {
+          // Ya tiene saldo inicial: no entra otra vez, y menos como un movimiento.
+          if (openingTaken.has(row.opening.accountId)) continue;
           openingTaken.add(row.opening.accountId);
           const o = row.opening;
           chosen.push({
@@ -431,29 +504,36 @@ export function createImportCsvService(deps: CoreDeps): ImportCsvService {
       if (chosen.length === 0) throw new DomainError('batch_empty');
       const skipped = previewData.rows.filter((r) => r.status !== 'empty' && r.status !== 'ignored').length - chosen.length;
 
-      const options = await createOptions(u, ctx.fields, wanted);
+      const options = await createOptions(u, ctx, wanted);
       for (const { row, draft } of chosen) {
         if (draft.kind === 'opening' || !('values' in draft) || draft.values === undefined) continue;
         for (const [fieldId, v] of Object.entries(row.filled?.values ?? {})) {
           if (v.source !== 'said' && (v.confidence === 'low' ? alike : accepted).has(row.index)) draft.values[fieldId] ??= v.value;
         }
         for (const p of row.pendingOptions) draft.values[p.fieldId] = { type: 'list', optionId: options.idOf.get(optionKey(p))! };
+        // Se guardan los impuestos que se enseñaron, ni uno más.
+        const taxIds = opts.taxes === true && ctx.fill.taxes !== NO_TAX_DEFAULTS ? (row.filled?.taxIds?.value ?? []) : [];
+        if (draft.kind !== 'transfer' && taxIds.length > 0) draft.taxes = taxIds.map((taxId) => ({ taxId }));
       }
 
-      if (opts.taxes === true) {
-        const optionOf = (values: TxDraft['values'], role: 'category' | 'contact'): Id | null => {
-          const field = ctx.fields.find((f) => f.role === role && values?.[f.id]?.type === 'list');
-          const value = field && values?.[field.id];
-          return value?.type === 'list' ? value.optionId : null;
-        };
-        const defaults = ctx.fill.taxes!;
-        for (const { draft } of chosen) {
-          if (draft.kind === 'opening' || draft.kind === 'transfer' || draft.amountMinor === 0) continue;
-          const taxIds = usualTaxes(defaults, {
-            direction: draft.kind === 'income' ? 'in' : 'out', date: draft.date, categoryOptionId: optionOf(draft.values, 'category'), contactId: optionOf(draft.values, 'contact'),
-          });
-          if (taxIds.length > 0) draft.taxes = taxIds.map((taxId) => ({ taxId }));
-        }
+      const voided = new Map(
+        (await u.tx.all<{ id: string; account_id: string }>("SELECT id, account_id FROM transactions WHERE workspace_id = ? AND kind = 'opening' AND status = 'voided'", [workspaceId]))
+          .map((r) => [r.account_id, r.id]),
+      );
+      const revivedId = (c: (typeof chosen)[number]) => (c.draft.kind === 'opening' ? voided.get(c.accountId) : undefined);
+      // Los revividos van primero, por id: son más viejos que los nuevos, y en ese orden los busca `earlierImport`.
+      const revived = chosen.filter((c) => revivedId(c) !== undefined).sort((a, b) => (revivedId(a)! < revivedId(b)! ? -1 : 1));
+      const fresh = chosen.filter((c) => revivedId(c) === undefined);
+      const adopted = revived.map((c) => revivedId(c)!);
+      const changes = [...options.changes];
+      for (const c of revived) changes.push(...(await reviveOpening(u, workspaceId, ctx.closedThrough, revivedId(c)!, c.draft as CreateManyDraft & { kind: 'opening' })));
+      // Lo revivido deja de ser del lote que lo trajo antes.
+      for (const id of adopted) {
+        await u.tx.run(
+          `UPDATE batches SET meta = json_set(COALESCE(meta, '{}'), '$.released', json_insert(COALESCE(json_extract(meta, '$.released'), '[]'), '$[#]', :id))
+           WHERE workspace_id = :ws AND (id = (SELECT batch_id FROM transactions WHERE id = :id) OR EXISTS (SELECT 1 FROM json_each(batches.meta, '$.adopted') j WHERE j.value = :id))`,
+          { id, ws: workspaceId },
+        );
       }
 
       const accountsUsed = new Set(chosen.map((c) => c.accountId));
@@ -472,20 +552,24 @@ export function createImportCsvService(deps: CoreDeps): ImportCsvService {
             imported: chosen.length,
             skipped,
             createdOptionIds: createdIds,
-            rowIndexes: chosen.map((c) => c.row.index),
+            rowIndexes: [...revived, ...fresh].map((c) => c.row.index),
+            ...(adopted.length === 0 ? {} : { adopted }),
           },
         },
-        drafts: chosen.map((c) => c.draft),
+        drafts: fresh.map((c) => c.draft),
         audit: { action: 'import', message: 'audit.import.commit', params: { fileName: opts.fileName, imported: chosen.length, skipped, createdOptions: createdIds.length } },
       };
-      const result = await insertBatch(u, input, pace);
-      await recordBatch(u, input, result, options.changes);
+      const result = fresh.length === 0 ? await insertEmptyBatch(u, input) : await insertBatch(u, input, pace);
+      // El historial cuenta también lo revivido.
+      const params = { ...(input.audit.params as Record<string, unknown>), count: chosen.length, sumMinor: Money.sum([result.sumMinor, ...revived.map((c) => (c.draft as { amountMinor: Minor }).amountMinor)]) };
+      await recordBatch(u, { ...input, audit: { ...input.audit, params } }, result, changes);
+      const idOf = new Map([...revived.map((c) => [c.row.index, revivedId(c)!] as const), ...fresh.map((c, i) => [c.row.index, result.ids[i]!] as const)]);
       return {
         batchId: result.batchId,
         imported: chosen.length,
         skipped,
         createdOptions: createdIds.length,
-        rows: chosen.map((c, i) => ({ index: c.row.index, transactionId: result.ids[i]! })),
+        rows: chosen.map((c) => ({ index: c.row.index, transactionId: idOf.get(c.row.index)! })),
       };
     });
     const { batchId, skipped } = m.value;

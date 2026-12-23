@@ -105,4 +105,55 @@ describe('revisar lo leído', () => {
     const p = await h.cuadra.importCsv.preview(ws, cash, raw, mapping);
     expect(p.rows.map((r) => [r.draft?.date, r.draft?.kind, r.draft?.amountMinor])).toEqual([['2026-06-01', 'expense', 123450], ['2026-06-02', 'income', 5]]);
   });
+
+  it('lo que se corrige en un saldo inicial es lo que se guarda', async () => {
+    const p = await previewOf('Fecha,Concepto,Monto\n01/05/2026,Saldo inicial,10000\n02/05/2026,Venta,500\n');
+    const review = run(startReview(p), { do: 'change', rows: [0], change: { kind: 'expense' } }, { do: 'change', rows: [0], change: { date: '2026-04-30' } });
+    expect(review.rows[0]!.opening).toMatchObject({ direction: 'out', date: '2026-04-30' });
+    await h.cuadra.importCsv.commit(ws, cash, { ...p, rows: [...review.rows] }, { include: [...review.include], fileName: 'a.csv' });
+    expect(await h.driver.get("SELECT direction, date FROM transactions WHERE kind = 'opening'")).toEqual({ direction: 'out', date: '2026-04-30' });
+  });
+
+  it('un saldo que la cuenta ya tiene no entra, ni pidiéndolo', async () => {
+    const file = 'Fecha,Concepto,Monto\n01/05/2026,Saldo anterior,10000\n02/05/2026,Venta,500\n';
+    const first = await previewOf(file);
+    await h.cuadra.importCsv.commit(ws, cash, first, { include: [0, 1], fileName: 'a.csv' });
+    const p = await previewOf(file.replace('500', '600'));
+    const review = run(startReview(p), { do: 'include', rows: [0, 1], on: true });
+    expect([...review.include]).toEqual([1]);
+    const done = await h.cuadra.importCsv.commit(ws, cash, p, { include: [0, 1], fileName: 'b.csv' });
+    expect(done.value.imported).toBe(1);
+  });
+
+  it('decir de qué lado es una transferencia le da la vuelta', async () => {
+    const bank = await seedAccount(h, ws, { name: 'Banco' });
+    const p = await previewOf('Fecha,Concepto,Tipo,Monto,Cuenta destino\n01/06/2026,a,Transferencia,40,Banco\n');
+    expect(p.rows[0]).toMatchObject({ issues: ['unclear_kind'], transfer: { fromAccountId: cash, toAccountId: bank } });
+    const review = run(startReview(p), { do: 'change', rows: [0], change: { kind: 'income' } });
+    expect(review.rows[0]).toMatchObject({ issues: [], transfer: { fromAccountId: bank, toAccountId: cash } });
+  });
+
+  it('los impuestos que se enseñan son los que se guardan, también al corregir', async () => {
+    const { taxes, queries, settings, importCsv } = h.cuadra;
+    await taxes.enable(ws);
+    const vat = (await taxes.list(ws)).find((x) => x.key === 'itbis_18')!;
+    await taxes.setDefaults({ optionId: cat.options['Gasolina']!, direction: 'out', taxIds: [vat.id] });
+    const p = await previewOf('Fecha,Concepto,Monto\n01/06/2026,Zapatos,-1180\n');
+    const put = (option: string): Decision => ({ do: 'change', rows: [0], change: { fieldId: cat.id, value: list(cat.options[option]!) } });
+    const shown = (r: Review) => r.rows[0]!.filled?.taxIds?.value ?? [];
+    const saved = async (r: Review) => {
+      const { batchId } = (await importCsv.commit(ws, cash, { ...p, rows: [...r.rows] }, { include: [0], fileName: 'a.csv', taxes: true })).value;
+      return (await queries.listTransactions(ws, { filter: { batchId } })).items[0]!.taxes.map((t) => t.taxId);
+    };
+    const gas = run(startReview(p), put('Gasolina'));
+    const food = run(gas, put('Comida'));
+    expect([shown(startReview(p)), shown(gas), shown(food)]).toEqual([[], [vat.id], []]);
+    expect([await saved(gas), await saved(food)]).toEqual([[vat.id], []]);
+
+    // Con el módulo apagado, ninguno.
+    await settings.setWs(ws, 'modules', { taxes: false });
+    const off = await previewOf('Fecha,Concepto,Monto,Categoría\n02/06/2026,Bomba,-500,Gasolina\n');
+    expect(off.rows[0]!.filled?.taxIds ?? null).toBeNull();
+    expect(await saved(run(startReview(p), put('Gasolina')))).toEqual([]);
+  });
 });

@@ -8,7 +8,7 @@ import writeXlsx from 'write-excel-file/node';
 import { createTestCuadra, type TestCuadra } from '../../test/harness';
 import type { FieldValues, Id } from '../types';
 import { balanceOf, seedAccount, seedField, seedWorkspace, type SeededField } from '../services/movements.testkit';
-import { isComplete } from './table';
+import { isComplete, statementTable } from './table';
 import type { ColumnMapping, ImportPreview, ImportPreviewRow } from './types';
 import type { RawTable } from '../tabular/cells';
 
@@ -168,7 +168,138 @@ describe('archivos raros', () => {
   });
 });
 
+/** «+500» entró, «-200» salió, «?» se pregunta, «S» saldo inicial; lo que no entra, por qué. */
+const side = (r: ImportPreviewRow) => {
+  if (r.draft === null) return r.issues[0]!;
+  const into = r.opening === null ? r.draft.kind === 'income' : r.opening.direction === 'in';
+  return `${r.opening === null ? '' : 'S'}${into ? '+' : '-'}${r.draft.amountMinor / 100}${r.issues.includes('unclear_kind') ? '?' : ''}`;
+};
+
+describe('entró o salió', () => {
+  it.each<[string, string, string[], string]>([
+    // 1. Columna que ya dice de qué lado es.
+    ['salidas en negativo o entre paréntesis', 'Concepto,Débito', ['Luz,-500', 'Agua,(200.00)'], '-500 -200'],
+    ['una columna «Gasto» en negativo', 'Concepto,Gasto', ['Luz,-500', 'Agua,-200'], '-500 -200'],
+    ['débito y crédito, con el total debajo', 'Concepto,Débito,Crédito', ['Luz,-500,', 'Agua,-200,', 'Venta,,900', ',Total,700,900'], '-500 -200 +900 total_row'],
+    ['mayoría negativa: lo positivo es devolución', 'Concepto,Débito', ['Luz,-500', 'Agua,-200', 'Reverso comisión,50'], '-500 -200 +50'],
+    ['mayoría positiva: lo negativo es devolución', 'Concepto,Débito', ['Luz,500', 'Agua,200', 'Reverso,-50'], '-500 -200 +50'],
+    ['un solo valor es del lado de la columna', 'Concepto,Crédito', ['Venta,-500'], '+500'],
+    ['empate: se pregunta', 'Concepto,Débito', ['Luz,500', 'Reverso,-50'], '-500? -50?'],
+    ['en una columna de entradas, al revés', 'Concepto,Ingreso', ['Venta,-500', 'Venta lunes,-200', 'Devuelto,50'], '+500 +200 -50'],
+    ['anuladas y totales no cuentan para la mayoría', 'Concepto,Débito,Estado', ['Luz,-500,', 'a,300,Anulado', 'b,400,Anulado', ',Total,-500,'], '-500 voided_row voided_row total_row'],
+    ['«Monto Débito» y «Monto Crédito» son dos columnas', 'Concepto,Monto Débito,Monto Crédito', ['Luz,500,', 'Venta,,900'], '-500 +900'],
+    // 2. Marcas explícitas.
+    ['CR, DB, Dr y «+» sin ningún negativo', 'Concepto,Monto', ['TRF 1,500.00 CR', 'TRF 2,+900.00', 'a,300 Dr', 'b,100DB', 'c,200 Cr'], '+500 +900 -300 -100 +200'],
+    ['la marca manda sobre la columna', 'Concepto,Débito', ['x,500', 'y,20 CR'], '-500 +20'],
+    ['sin signos ni marcas, lo que diga cada fila', 'Concepto,Monto', ['Venta,500', 'Hielo,50'], '+500 -50?'],
+    ['con algún negativo, el signo', 'Concepto,Monto', ['a,100', 'b,-50'], '+100 -50'],
+    // 3. Columna «Tipo».
+    ['solo lo reconocido decide', 'Concepto,Tipo,Monto', ['a,Ingreso,100', 'b,Gasto,50', 'c,Ingreso,100', 'd,Cobro factura,900', 'e,,700', 'f,Devolución,70', 'g,Transferencia,40'], '+100 -50 +100 -900? -700? -70? -40?'],
+    // 4. Saldo inicial.
+    ['saldo inicial sin signo: a favor', 'Concepto,Monto', ['Saldo inicial,10000', 'Venta,500'], 'S+10000 +500'],
+    ['saldo inicial con menos', 'Concepto,Monto', ['Saldo inicial,-100', 'Venta,500', 'Hielo,-20'], 'S-100 +500 -20'],
+    ['saldo inicial entre paréntesis', 'Concepto,Monto', ['Saldo inicial,(100)', 'Venta,500'], 'S-100 +500'],
+    ['saldo inicial en la columna de salida', 'Concepto,Débito,Crédito', ['Saldo inicial,100,', 'Venta,,500'], 'S-100 +500'],
+    ['saldo inicial en la de entrada', 'Concepto,Débito,Crédito', ['Saldo inicial,,100', 'Luz,50,'], 'S+100 -50'],
+    // 5. Totales y saldos.
+    ['totales y saldos no son movimientos', 'Concepto,Monto', ['Venta,100', 'Venta lunes,200', ',Gran total,300', ',Suma,300', ',Monto total,300', ',Saldo anterior,80', ',Saldo,300', '30/06/2026,Saldo final,300', '30/06/2026,SALDO AL CIERRE,300', '30/06/2026,Saldo disponible al 30/06,300'], '+100 +200 total_row total_row total_row total_row total_row total_row total_row total_row'],
+    ['«Total del mes» con fecha, si cuadra, es un total', 'Concepto,Monto', ['Hielo,-100', 'Gas,-200', 'Total del mes,-300'], '-100 -200 total_row'],
+    ['si no cuadra es un movimiento: la gasolinera', 'Concepto,Monto', ['Hielo,-100', 'Total,-1500'], '-100 -1500'],
+  ])('%s', async (_, header, rows, want) => {
+    // Sin fecha si la fila empieza por coma; con la suya si ya la trae.
+    const file = [`Fecha,${header}`, ...rows.map((r) => (/^(?:,|\d\d\/)/.test(r) ? r : `01/06/2026,${r}`))].join('\n');
+    expect((await read(imp().parse(file))).rows.map(side).join(' ')).toBe(want);
+  });
+
+  it.each([
+    ['saldo inicial 10000', 'S+10000'],
+    ['saldo inicial -500', 'S-500'],
+    ['saldo inicial (500)', 'S-500'],
+    ['saldo al cierre: 900', 'total_row'],
+  ])('en un texto pegado, «%s»', async (text, want) => {
+    expect((await imp().previewText(ws, cash, text)).rows.map(side)).toEqual([want]);
+  });
+});
+
+describe('otra moneda', () => {
+  it('de la columna «Moneda», del monto o de su cabecera: se queda fuera', async () => {
+    const column = await read(imp().parse('Fecha,Concepto,Monto,Moneda\n01/06/2026,Hosting,-100,USD\n02/06/2026,Luz,-100,DOP\n03/06/2026,Pan,-50,pesos\n04/06/2026,Café,-20,RD$\n05/06/2026,Té,-10,MN\n'));
+    expect(column.rows.map(side)).toEqual(['foreign_currency', '-100', '-50', '-20', '-10']);
+    expect((await read(imp().parse('Fecha,Concepto,Monto\n01/06/2026,Hosting,US$ -40\n'))).rows.map(side)).toEqual(['foreign_currency']);
+    expect((await read(imp().parse('Fecha,Concepto,Monto (USD)\n01/06/2026,Hosting,-40\n'))).rows.map(side)).toEqual(['foreign_currency']);
+  });
+
+  it('la que declara un archivo del banco', async () => {
+    const lines = [{ date: '2026-06-01', description: 'Hosting', amountMinor: -4_000, reference: '' }];
+    const of = async (currency: string | null) => (await read(statementTable(lines as never, 2, currency))).rows.map(side);
+    expect([await of('USD'), await of('DOP'), await of(null)]).toEqual([['foreign_currency'], ['-40'], ['-40']]);
+  });
+});
+
+describe('una transferencia vista desde los dos lados', () => {
+  const file = (second: string, date = '01/06/2026') => imp().parse(`Fecha,Concepto,Monto,Cuenta,Cuenta destino\n01/06/2026,Envío a caja,-500,Banco,Caja\n${date},Recibido del banco,${second}\n`);
+
+  it.each([
+    ['en espejo y el mismo día, cada banco con su texto, es una', '500,Caja,Banco', '01/06/2026', [[], ['other_side']]],
+    ['a tres días o menos se avisa', '500,Caja,Banco', '04/06/2026', [[], ['possible_duplicate']]],
+    ['dos veces en la misma dirección son dos', '-500,Banco,Caja', '01/06/2026', [[], []]],
+  ])('%s', async (_, second, date, want) => {
+    expect((await read(file(second, date))).rows.map((r) => r.issues)).toEqual(want);
+  });
+});
+
+describe('fechas y pegados', () => {
+  it('la fecha que se hereda es la última escrita, aunque fuera de una anulada', async () => {
+    const p = await read(imp().parse('Fecha,Concepto,Monto,Estado\n01/05/2026,a,-1,\n20/05/2026,b,-2,Anulado\n,c,-3,\n'));
+    expect(lines(p)).toEqual(['2026-05-01 -1 a', 'voided_row', '2026-05-20 -3 c']);
+  });
+
+  it('dos columnas sin cabecera no son una tabla: no se pierde el primer renglón', async () => {
+    const text = 'Pan\t50\nLeche\t80\nHuevos\t90';
+    expect(imp().pastedTable(text)).toBeNull();
+    expect(lines(await imp().previewText(ws, cash, text))).toEqual(['2026-06-15 -50 Pan', '2026-06-15 -80 Leche', '2026-06-15 -90 Huevos']);
+  });
+
+  it('en una lista, la cuenta elegida manda sobre la costumbre', async () => {
+    await h.cuadra.transactions.create({ accountId: bank, kind: 'expense', amountMinor: 30_000, date: '2026-06-10', description: 'Hielo' });
+    const p = await imp().previewText(ws, cash, 'ayer gasté 500 hielo\nayer gasté 300 otra cosa');
+    expect(p.rows.map((r) => r.draft?.accountId)).toEqual([cash, cash]);
+  });
+
+  it('una categoría escrita con su nombre delante no se pierde', async () => {
+    const made = (await h.cuadra.fields.addOption(cat.id, { label: 'Compra de materiales', appliesTo: 'out' })).value.id;
+    const p = await imp().previewText(ws, cash, 'gasté 500 tela categoria: materiales');
+    expect(p.rows[0]!.draft?.values?.[cat.id]).toEqual({ type: 'list', optionId: made });
+  });
+
+  it('con tres decimales, «1.250» es uno y cuarto', async () => {
+    const other = await seedWorkspace(h, { minorDigits: 3 });
+    const caja = await seedAccount(h, other, { name: 'Caja' });
+    const raw = imp().parse('Fecha,Concepto,Salida\n01/06/2026,Pan,1.250\n02/06/2026,Luz,45.500\n');
+    const mapping = imp().suggestMapping(raw, []) as ColumnMapping;
+    expect((await imp().preview(other, caja, raw, mapping)).rows.map((r) => r.draft?.amountMinor)).toEqual([1_250, 45_500]);
+  });
+});
+
 describe('lo que sale de Cuadra vuelve a entrar', () => {
+  const exported = async () => {
+    const { transactionsToSheet, sheetToRows } = await import('../export/tabular');
+    const { csvText } = await import('../tabular/csv');
+    const rows = (await h.cuadra.queries.listTransactions(ws, { filter: {} })).items;
+    const sheet = transactionsToSheet(rows, await h.cuadra.fields.list(ws), { accounts: await h.cuadra.accounts.list(ws), currency: { code: 'DOP', minorDigits: 2 } });
+    return imp().parse(csvText(sheetToRows(sheet).map((r) => r.map((c) => (c === null ? '' : String(c))))));
+  };
+
+  it('una compra dividida se reconoce por sus partes, y no dos veces', async () => {
+    const T = h.cuadra.transactions;
+    const id = (await T.create({ accountId: cash, kind: 'expense', amountMinor: 3_000, date: '2026-06-01', description: 'Súper' })).value.id;
+    await T.split(id, { parts: [{ amountMinor: 1_000 }, { amountMinor: 2_000 }] });
+    expect((await read(await exported())).rows.map((r) => r.status)).toEqual(['duplicate', 'duplicate']);
+    // El recibo entero ya está gastado: sus partes, además, serían otra compra.
+    const both = imp().parse('Fecha,Concepto,Monto,Parte\n01/06/2026,Súper,-30,\n01/06/2026,Súper,-10,1 de 2\n01/06/2026,Súper,-20,2 de 2\n');
+    expect((await read(both)).rows.map((r) => r.status)).toEqual(['duplicate', 'ok', 'ok']);
+  });
+
   it('con sus transferencias, sin las anuladas y sin repetir nada', async () => {
     const T = h.cuadra.transactions;
     await T.create({ accountId: cash, kind: 'income', amountMinor: 10_000, date: '2026-06-01', description: 'Venta', values: { [cat.id]: { type: 'list', optionId: cat.options['Ventas']! } } });
@@ -243,6 +374,58 @@ describe('el mismo archivo dos veces', () => {
     expect([p.earlier, p.totals.count]).toEqual([null, 3]);
     await h.cuadra.batches.restore(first.batchId);
     expect(await active()).toContain('Ferretería');
+  });
+
+  const options = async () => (await h.cuadra.fields.list(ws)).find((f) => f.id === cat.id)!.options;
+  const made = async () => (await options()).find((o) => o.label === 'Ferretería')!;
+  const OPENING = 'Fecha,Concepto,Entrada,Salida\n01/05/2026,Saldo inicial,10000,\n02/05/2026,Venta,500,\n';
+
+  it('el saldo inicial vuelve, y deshacer y restaurar lo mueven con su lote', async () => {
+    const raw = () => imp().parse(OPENING);
+    const balance = () => balanceOf(h.driver, cash);
+    const first = await bring(raw());
+    await h.cuadra.batches.void(first.batchId);
+    const second = await bring(raw());
+    expect(second.check).toMatchObject({ matches: true, book: { openingMinor: 1_000_000, inMinor: 50_000 } });
+    expect(second.rows[0]!.transactionId).toBe(first.rows[0]!.transactionId);
+    expect((await h.cuadra.batches.list(ws)).map((b) => [b.activeCount, b.voidedCount])).toEqual([[2, 0], [0, 1]]);
+    expect((await read(raw())).totals.count).toBe(0);
+    await h.cuadra.batches.void(second.batchId);
+    expect(await balance()).toBe(0);
+    await h.cuadra.batches.restore(second.batchId);
+    expect(await balance()).toBe(1_050_000);
+    await h.cuadra.batches.void(second.batchId);
+    await bring(raw());
+    expect(await balance()).toBe(1_050_000);
+  });
+
+  it('también cuando el archivo solo trae el saldo inicial', async () => {
+    const raw = () => imp().parse('Fecha,Concepto,Monto\n01/05/2026,Saldo inicial,10000\n');
+    await h.cuadra.batches.void((await bring(raw())).batchId);
+    const again = await bring(raw());
+    expect([again.imported, await balanceOf(h.driver, cash)]).toEqual([1, 1_000_000]);
+    await h.cuadra.batches.void(again.batchId);
+    expect(await balanceOf(h.driver, cash)).toBe(0);
+  });
+
+  it('las categorías vuelven al traerlo otra vez, y deshacerlo otra vez las quita', async () => {
+    const first = await bring(csv(latin1(FILE)));
+    await h.cuadra.batches.void(first.batchId);
+    const second = await bring(csv(latin1(FILE)));
+    expect([second.createdOptions, (await made()).active, (await options()).filter((o) => o.label === 'Ferretería').length]).toEqual([1, true, 1]);
+    expect((await h.cuadra.queries.listTransactions(ws, { filter: { batchId: second.batchId } })).items.every((t) => t.values[cat.id] !== undefined)).toBe(true);
+    await h.cuadra.batches.void(second.batchId);
+    expect((await made()).active).toBe(false);
+  });
+
+  it('lo que la persona archivó a mano no vuelve por restaurar ni por repetir', async () => {
+    const first = await bring(csv(latin1(FILE)));
+    await h.cuadra.fields.deactivateOption((await made()).id);
+    await h.cuadra.batches.void(first.batchId);
+    await h.cuadra.batches.restore(first.batchId);
+    expect((await made()).active).toBe(false);
+    await h.cuadra.batches.void(first.batchId);
+    expect((await read(csv(latin1(FILE)))).rows[2]!.issues).toContain('option_inactive');
   });
 
   it('una categoría creada que ya se usa en otra cosa se queda', async () => {

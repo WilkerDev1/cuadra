@@ -13,7 +13,7 @@ import { mutate, readTx, type CoreDeps, type UowCtx } from '../uow';
 import type { AuditRecordInput } from './audit';
 import { applyEffects, linksOf, rulesFor, type LinkEffect } from './movement-guard';
 import { receiptHeadSql } from './receipts';
-import { onlyUsedByBatch } from './option-links';
+import { countOptionUses } from './option-links';
 import { insertBatch, type TxDraft } from './transactions';
 import {
   assertAccount,
@@ -170,14 +170,22 @@ async function parseCapture(tx: SqlExecutor, deps: Pick<CoreDeps, 'locale'>, inp
 
 // ── Lectura de lotes ─────────────────────────────────────────────────────────────────
 
+/**
+ * Los movimientos de un lote (`batch`: su id, en SQL): los que creó y el saldo inicial que revivió (`meta.adopted`: una
+ * cuenta solo tiene uno y `batch_id` no se cambia). Con `own`, sin los que ya son de un lote posterior (`meta.released`).
+ */
+export function batchRowsSql(batch: string, own = true): string {
+  const listed = (key: string) => `SELECT value FROM json_each((SELECT meta FROM batches WHERE id = ${batch}), '$.${key}')`;
+  return `SELECT id FROM transactions WHERE batch_id = ${batch} UNION ${listed('adopted')}${own ? ` EXCEPT ${listed('released')}` : ''}`;
+}
+
 /** Conteos lógicos: una transferencia o una compra dividida cuentan como un movimiento. */
+const countRows = (where: string) => `(SELECT COUNT(DISTINCT COALESCE(t.transfer_group_id, t.id)) FROM transactions t
+     WHERE t.id IN (${batchRowsSql('b.id')}) AND ${where} AND ${receiptHeadSql('t')})`;
 const BATCH_SELECT = `SELECT ${selectColumns('batches', 'b')},
-  (SELECT COUNT(DISTINCT COALESCE(t.transfer_group_id, t.id)) FROM transactions t
-     WHERE t.batch_id = b.id AND t.status = 'active' AND ${receiptHeadSql('t')}) AS active_count,
-  (SELECT COUNT(DISTINCT COALESCE(t.transfer_group_id, t.id)) FROM transactions t
-     WHERE t.batch_id = b.id AND t.status = 'voided' AND ${receiptHeadSql('t')}) AS voided_count,
-  (SELECT COUNT(DISTINCT COALESCE(t.transfer_group_id, t.id)) FROM transactions t
-     WHERE t.batch_id = b.id AND t.status = 'voided' AND t.voided_with_batch = 1 AND ${receiptHeadSql('t')}) AS restorable_count
+  ${countRows("t.status = 'active'")} AS active_count,
+  ${countRows("t.status = 'voided'")} AS voided_count,
+  ${countRows("t.status = 'voided' AND t.voided_with_batch = 1")} AS restorable_count
   FROM batches b`;
 
 type BatchRow = BatchRecord & { active_count: number; voided_count: number; restorable_count: number };
@@ -207,6 +215,22 @@ type BatchTxRow = {
 };
 const BATCH_TX = `SELECT id, account_id, direction, amount_minor, date, description, status,
   COALESCE(transfer_group_id, (SELECT g.group_id FROM transaction_groups g WHERE g.transaction_id = transactions.id)) AS group_id FROM transactions`;
+
+/** De unas opciones, las que desactivó deshacer una importación (no la persona) y pueden volver. */
+export async function removedByUndo(tx: Pick<SqlExecutor, 'all'>, optionIds: readonly Id[]): Promise<Id[]> {
+  if (optionIds.length === 0) return [];
+  const rows = await tx.all<{ id: string }>(
+    `SELECT o.id FROM json_each(?) j JOIN field_options o ON o.id = j.value
+     WHERE o.deactivated_at IS NOT NULL AND o.merged_into_id IS NULL
+       AND NOT EXISTS (SELECT 1 FROM field_options x WHERE x.field_id = o.field_id AND x.deactivated_at IS NULL AND x.label = o.label COLLATE NOCASE)
+       AND (SELECT action FROM audit_log WHERE id = MAX(
+         COALESCE((SELECT MAX(action_id) FROM audit_log_changes WHERE entity_id = o.id AND path = 'active'), ''),
+         COALESCE((SELECT MAX(a.id) FROM audit_log a JOIN audit_log_changes c ON c.action_id = a.id AND c.path = 'active'
+                   WHERE a.entity_type = 'option' AND a.entity_id = o.id), ''))) = 'batch_void'`,
+    [JSON.stringify(optionIds)],
+  );
+  return rows.map((r) => r.id);
+}
 
 /** Las mismas reglas que al anular o restaurar uno a uno: basta un movimiento que no se pueda tocar para no tocar ninguno. */
 async function guardRows(tx: SqlExecutor, workspaceId: Id, rows: readonly BatchTxRow[], status: BatchTxRow['status']): Promise<LinkEffect[]> {
@@ -239,18 +263,36 @@ async function toggleOptions(ctx: UowCtx, batch: Batch, active: boolean): Promis
   const row = await ctx.tx.get<{ ids: string | null }>("SELECT json_extract(meta, '$.createdOptionIds') AS ids FROM batches WHERE id = ?", [batch.id]);
   const created = row?.ids == null ? [] : (JSON.parse(row.ids) as Id[]);
   if (created.length === 0) return [];
-  const ids = active
-    ? (await ctx.tx.all<{ id: string }>(
-        `SELECT DISTINCT o.id FROM json_each(?) j JOIN field_options o ON o.id = j.value JOIN transaction_field_values v ON v.value_option_id = o.id JOIN transactions t ON t.id = v.transaction_id
-         WHERE o.deactivated_at IS NOT NULL AND o.merged_into_id IS NULL AND t.batch_id = ? AND t.status = 'active'`,
-        [JSON.stringify(created), batch.id],
-      )).map((r) => r.id)
-    : await onlyUsedByBatch(ctx.tx, created, batch.id);
+  const ids = active ? await usedAgain(ctx.tx, await removedByUndo(ctx.tx, created), batch.id) : await noLongerUsed(ctx.tx, created);
   if (ids.length === 0) return [];
   const now = ctx.clock.now().toISOString();
   await ctx.tx.run('UPDATE field_options SET deactivated_at = ?, updated_at = ? WHERE id IN (SELECT value FROM json_each(?))', [active ? null : now, now, JSON.stringify(ids)]);
   ctx.touch('field_options');
   return ids.map((entityId) => ({ entityId, path: 'active', old: !active, new: active }));
+}
+
+/** Al restaurar un lote vuelven las que sus movimientos usan. */
+async function usedAgain(tx: Pick<SqlExecutor, 'all'>, optionIds: readonly Id[], batchId: Id): Promise<Id[]> {
+  if (optionIds.length === 0) return [];
+  const rows = await tx.all<{ id: string }>(
+    `SELECT DISTINCT v.value_option_id AS id FROM transaction_field_values v JOIN transactions t ON t.id = v.transaction_id
+     WHERE t.id IN (${batchRowsSql(':batch')}) AND t.status = 'active' AND v.value_option_id IN (SELECT value FROM json_each(:ids))`,
+    { batch: batchId, ids: JSON.stringify(optionIds) },
+  );
+  return rows.map((r) => r.id);
+}
+
+/** Las que ya solo usan movimientos anulados con su lote: este, o el de una vez anterior que se trajo lo mismo. */
+async function noLongerUsed(tx: Pick<SqlExecutor, 'all' | 'get'>, optionIds: readonly Id[]): Promise<Id[]> {
+  const rows = await tx.all<{ id: string; gone: number }>(
+    `SELECT o.id, (SELECT COUNT(*) FROM transaction_field_values v JOIN transactions t ON t.id = v.transaction_id
+       WHERE v.value_option_id = o.id AND t.status = 'voided' AND t.voided_with_batch = 1) AS gone
+     FROM json_each(?) j JOIN field_options o ON o.id = j.value WHERE o.deactivated_at IS NULL`,
+    [JSON.stringify(optionIds)],
+  );
+  const out: Id[] = [];
+  for (const r of rows) if ((await countOptionUses(tx, r.id)) === Number(r.gone)) out.push(r.id);
+  return out;
 }
 
 const logicalCount = (rows: readonly BatchTxRow[]) => new Set(rows.map((r) => r.group_id ?? r.id)).size;
@@ -357,8 +399,8 @@ export function createBatchesService(deps: CoreDeps): BatchesService {
       return mutate(deps, workspaceId, 'batches.void', async (ctx) => {
         const batch = await loadBatch(ctx.tx, id);
         const rows = await ctx.tx.all<BatchTxRow>(
-          `${BATCH_TX} WHERE batch_id = ? AND status = 'active' ORDER BY account_id, seq`,
-          [id],
+          `${BATCH_TX} WHERE id IN (${batchRowsSql(':batch')}) AND status = 'active' ORDER BY account_id, seq`,
+          { batch: id },
         );
         if (rows.length === 0) throw new DomainError('already_voided', { batchId: id });
         const effects = await guardRows(ctx.tx, workspaceId, rows, 'voided');
@@ -370,9 +412,9 @@ export function createBatchesService(deps: CoreDeps): BatchesService {
         for (const w of warnings) ctx.warn(w);
         const now = ctx.clock.now().toISOString();
         await ctx.tx.run(
-          `UPDATE transactions SET status = 'voided', void_reason = ?, voided_at = ?, voided_with_batch = 1, updated_at = ?
-           WHERE batch_id = ? AND status = 'active'`,
-          [why, now, now, id],
+          `UPDATE transactions SET status = 'voided', void_reason = :why, voided_at = :now, voided_with_batch = 1, updated_at = :now
+           WHERE id IN (${batchRowsSql(':batch')}) AND status = 'active'`,
+          { why, now, batch: id },
         );
         const voidedCount = logicalCount(rows);
         const linked = [...(await applyEffects(ctx, effects)), ...(await toggleOptions(ctx, batch, false))];
@@ -397,8 +439,8 @@ export function createBatchesService(deps: CoreDeps): BatchesService {
       return mutate(deps, workspaceId, 'batches.restore', async (ctx) => {
         const batch = await loadBatch(ctx.tx, id);
         const rows = await ctx.tx.all<BatchTxRow>(
-          `${BATCH_TX} WHERE batch_id = ? AND status = 'voided' AND voided_with_batch = 1 ORDER BY account_id, seq`,
-          [id],
+          `${BATCH_TX} WHERE id IN (${batchRowsSql(':batch')}) AND status = 'voided' AND voided_with_batch = 1 ORDER BY account_id, seq`,
+          { batch: id },
         );
         if (rows.length === 0) throw new DomainError('not_voided', { batchId: id });
         const effects = await guardRows(ctx.tx, workspaceId, rows, 'active');
@@ -410,9 +452,9 @@ export function createBatchesService(deps: CoreDeps): BatchesService {
         for (const w of warnings) ctx.warn(w);
         const now = ctx.clock.now().toISOString();
         await ctx.tx.run(
-          `UPDATE transactions SET status = 'active', void_reason = NULL, voided_at = NULL, voided_with_batch = 0, updated_at = ?
-           WHERE batch_id = ? AND status = 'voided' AND voided_with_batch = 1`,
-          [now, id],
+          `UPDATE transactions SET status = 'active', void_reason = NULL, voided_at = NULL, voided_with_batch = 0, updated_at = :now
+           WHERE id IN (${batchRowsSql(':batch')}) AND status = 'voided' AND voided_with_batch = 1`,
+          { now, batch: id },
         );
         const restoredCount = logicalCount(rows);
         const linked = [...(await applyEffects(ctx, effects)), ...(await toggleOptions(ctx, batch, true))];
