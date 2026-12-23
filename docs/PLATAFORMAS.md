@@ -18,28 +18,28 @@ Fecha de esta tabla: 23 de diciembre de 2026, versión 0.1.0. «Sin probar» qui
 
 ### Función por función
 
-«Sí» es que se hizo a mano y se vio funcionar. En Android fue con el diseño y los datos de antes de integrar toda la 0.2; con la versión integrada falta repetirlo.
+«Sí» es que se hizo a mano y se vio funcionar.
 
 | Función | Linux | Android (emulador) |
 |---|---|---|
 | Cargar los ejemplos, anotar, cerrar y reabrir con los datos | Sí | Sí |
 | Abrir un libro de la versión anterior y pasarlo al esquema nuevo | Sí (8.625 movimientos) | Sin probar |
-| Guardar un respaldo con el diálogo del sistema | Sí | Sí (7,4 MB en Descargas) |
+| Guardar un respaldo con el diálogo del sistema | Sí | Sí (8,7 MB en Descargas) |
 | Elegir un respaldo y restaurarlo | Sí | Sí (un espacio de 1.177 movimientos) |
-| Cancelar al guardar avisa y no da el respaldo por hecho | Sí | Sin probar |
+| Cancelar al guardar avisa y no da el respaldo por hecho | Sí | Sí |
 | Tema claro y oscuro del sistema | Sí | Sí, barras incluidas |
 | Una sola ventana, tamaño y posición recordados | Sí | No aplica |
 | Atrás: cierra el teclado, luego la hoja, luego vuelve a Inicio y sale | No aplica | Sí |
 | Teclado: el botón de guardar queda por encima | No aplica | Sí |
 | Girar la pantalla sin perder lo que se ve | No aplica | Sí |
-| Compartir un texto desde otra app hacia Cuadra | No aplica | **Sin probar** |
-| Imprimir un informe | Sin probar | **Sin probar** |
-| Icono adaptable y monocromo | No aplica | Incluidos, sin mirarlos en el lanzador |
+| Compartir un texto desde otra app hacia Cuadra | No aplica | Sí, con la app abierta y cerrada |
+| Imprimir un informe | Sin probar | Se ve la vista previa; sin imprimir en papel |
+| Icono adaptable | No aplica | Sí. El monocromo, sin mirar |
 
 ### Lo que se sabe que va peor
 
-- **Los ejemplos tardan en Android.** Se anotan uno a uno, y en Android cada consulta a SQLite es un viaje de ida y vuelta entre la pantalla y Rust. En el emulador, con el equipo muy cargado, tardaron unos 5 minutos con unas 11.700 consultas. Eso fue antes de sumar los fijos y el control del historial: ahora son unas 22.500, y **no se ha vuelto a medir**. En Linux, con la misma versión, la carga tarda 31 segundos. Anotar un movimiento son 20 consultas y no debería notarse. El arreglo de fondo sería cargarlos desde un respaldo ya hecho.
-- **Avisos de «no responde» en el emulador.** Android los mostró tres veces al abrir la app, siempre con el equipo sin CPU ni memoria libres. Ajustes de Android tardaba entonces 6 segundos en abrir, y Cuadra entre 3 y 8. Con algo más de margen, tres arranques seguidos tardaron entre 1,8 y 2,7 segundos sin avisos. Apunta a la máquina, pero falta confirmarlo en un teléfono.
+- **Los ejemplos tardan en Android.** Son unas 22.500 consultas a SQLite, una a una, y en Android cada una es un viaje de ida y vuelta entre la pantalla y Rust. En el emulador tardaron 2 minutos y 11 segundos; en Linux, 31 segundos. En un teléfono real no se ha medido. Anotar un movimiento son unas 20 consultas. El arreglo de fondo sería cargarlos desde un respaldo ya hecho.
+- **El emulador dibuja por software y, con el equipo cargado, cada cuadro tarda cerca de un segundo.** Las respuestas de Rust esperan a ese mismo hilo, así que la app parece lenta: leer un texto compartido llegó a tardar más de 30 segundos. También salieron tres avisos de «no responde» al abrir la app con el equipo sin CPU ni memoria; Ajustes de Android tardaba entonces 6 segundos en abrir. Con más margen abre en 1,2 segundos y no hubo avisos. Falta confirmarlo todo en un teléfono.
 - **Si se cierra la app mientras carga los ejemplos**, queda un espacio de ejemplo a medias. Se puede eliminar.
 
 ## Dónde quedan los datos
