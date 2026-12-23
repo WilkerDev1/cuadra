@@ -99,8 +99,13 @@ export function tableFromRows(
   opts: { headerRow?: number | null; source?: 'csv' | 'xlsx' } = {},
 ): RawTable {
   const headerRowIndex = opts.headerRow === undefined ? findHeaderRow(rows) : opts.headerRow;
-  const headerCells = headerRowIndex === null ? [] : (rows[headerRowIndex] ?? []);
-  const body = headerRowIndex === null ? rows : rows.slice(headerRowIndex + 1);
+  const top = headerRowIndex === null ? [] : (rows[headerRowIndex] ?? []);
+  // En Excel, «Monto» combinado sobre «Débito» y «Crédito»: los nombres de abajo son los que dicen el lado.
+  const under = headerRowIndex === null ? [] : (rows[headerRowIndex + 1] ?? []);
+  const sides = under.filter((c) => !isBlank(c));
+  const two = sides.length >= 2 && sides.every((c) => typeof c === 'string' && /^amount_(in|out)$/.test(headerKind(normHeader(c))));
+  const headerCells = two ? Array.from({ length: Math.max(top.length, under.length) }, (_, i) => (isBlank(under[i]) ? top[i] : under[i])) : top;
+  const body = headerRowIndex === null ? rows : rows.slice(headerRowIndex + (two ? 2 : 1));
   // Bucle y no Math.max(...body): esparcir 120 000+ filas en argumentos desborda la pila.
   let width = headerCells.length;
   for (const r of body) if (r.length > width) width = r.length;

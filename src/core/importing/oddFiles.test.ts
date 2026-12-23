@@ -328,6 +328,16 @@ describe('bancos y pasarelas de fuera', () => {
     expect(imp().suggestMapping(imp().parse('ID,Fecha,Concepto,Source amount\n1,01/06/2026,a,100\n2,02/06/2026,b,70\n'), []).amount).toBeUndefined();
     expect(imp().suggestMapping(imp().parse('Fecha,Concepto,Enviado\n01/06/2026,a,100\n'), []).amount).toMatchObject({ column: 2 });
   });
+
+  it('«Monto» combinado sobre «Débito» y «Crédito»: mandan los nombres de abajo', async () => {
+    const p = await read(await xlsx([
+      ['Fecha', 'Descripción', 'Monto', null, 'Balance'],
+      [null, null, 'Débito', 'Crédito', null],
+      [day(2026, 6, 1), 'Luz', 100, null, 900],
+      [day(2026, 6, 2), 'Venta', null, 50, 950],
+    ]));
+    expect(lines(p)).toEqual(['2026-06-01 -100 Luz', '2026-06-02 +50 Venta']);
+  });
 });
 
 describe('un archivo del banco solo con entradas', () => {
