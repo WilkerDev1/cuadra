@@ -1,10 +1,12 @@
 // Ajustes de instalación y por espacio (ARCHITECTURE.md 3.5). Viven en `settings` como JSON; las claves
 // `sys.*` son internas (modo mantenimiento) y este servicio no las expone. Cada clave tiene valor por
 // defecto y validación de tipo, para que un valor raro no llegue nunca a la interfaz.
+import { TEMPLATE_DESTINATIONS, type TemplateDestination } from '../../templates/schema';
+import { isFiscalMonth } from '../books/fiscal';
 import { DomainError } from '../errors';
 import type { Id, Timestamp } from '../types';
 import type { StatementLayout } from '../statements/types';
-import { mutate, type CoreDeps } from '../uow';
+import { mutate, type CoreDeps, type UowCtx } from '../uow';
 
 export interface SettingsMap {
   // claves conocidas y su tipo
@@ -21,11 +23,27 @@ export interface SettingsMap {
 export interface WorkspaceSettingsMap {
   'capture.lastKind': 'income' | 'expense';
   'capture.lastAccountId': Id | null;
-  'home.cards': string[]; // ids de HomeCardDef visibles y su orden
+  'home.cards': string[]; // ids de HomeCardDef visibles y su orden; vacío: las de la plantilla
   'ledger.columns': Id[];
   /** Por cuenta: cómo se leyó su último estado de cuenta (3.12). Lo escribe `reconciliation.start`. */
   'reconciliation.accounts': Record<Id, StatementMemory>;
+  /** Mes en que empieza el año fiscal, 1 a 12. */
+  'books.fiscalYearStart': number;
+  /** Destinos de la barra inferior del móvil; vacío: los de la plantilla. */
+  'nav.bar': TemplateDestination[];
+  /** Módulos puestos o quitados a mano. Sin valor, el de la plantilla. Cuáles existen lo dice `app/registry/modules`. */
+  modules: Record<string, boolean>;
+  /** Cuándo se ofreció cada módulo: se ofrece una sola vez. */
+  'modules.offered': Record<string, Timestamp>;
 }
+
+/** Lo que un espacio decide de su marco al crearlo. Lo que falte lo pone la plantilla. */
+export interface SpaceSetup {
+  modules?: Record<string, boolean>;
+  navBar?: TemplateDestination[];
+  homeCards?: string[];
+}
+
 export interface StatementMemory {
   /** Número de cuenta que traía el archivo. */
   number: string | null;
@@ -51,6 +69,12 @@ const isTimestamp = (v: unknown): v is Timestamp | null =>
   v === null || (typeof v === 'string' && !Number.isNaN(Date.parse(v)));
 const isStringArray = (v: unknown): v is string[] =>
   Array.isArray(v) && v.length <= 200 && v.every((s) => typeof s === 'string' && s !== '');
+
+/** Por módulo. Se aceptan los que esta versión no conoce: pueden venir de una más nueva. */
+const isByModule = <T>(ok: (v: unknown) => v is T) => (v: unknown): v is Record<string, T> =>
+  typeof v === 'object' && v !== null && !Array.isArray(v) && Object.keys(v).length <= 50 && Object.entries(v).every(([k, x]) => /^[a-z][a-z0-9_]{0,39}$/.test(k) && ok(x));
+const isBool = (v: unknown): v is boolean => typeof v === 'boolean';
+const isDate = (v: unknown): v is Timestamp => isTimestamp(v) && v !== null;
 
 export const SETTINGS_SPEC: { [K in keyof SettingsMap]: Spec<SettingsMap[K]> } = {
   locale: { fallback: 'es-DO', valid: (v): v is string => typeof v === 'string' && /^[a-z]{2,3}(-[A-Z]{2})?$/.test(v) },
@@ -79,6 +103,13 @@ export const WORKSPACE_SETTINGS_SPEC: { [K in keyof WorkspaceSettingsMap]: Spec<
     valid: (v): v is Record<Id, StatementMemory> =>
       typeof v === 'object' && v !== null && !Array.isArray(v) && Object.values(v).every((m) => typeof m === 'object' && m !== null && 'layout' in m && 'signature' in m),
   },
+  'nav.bar': {
+    fallback: [],
+    valid: (v): v is TemplateDestination[] => isStringArray(v) && v.every((d) => (TEMPLATE_DESTINATIONS as readonly string[]).includes(d)),
+  },
+  modules: { fallback: {}, valid: isByModule(isBool) },
+  'modules.offered': { fallback: {}, valid: isByModule(isDate) },
+  'books.fiscalYearStart': { fallback: 1, valid: isFiscalMonth },
 };
 
 function specOf(table: Record<string, Spec<unknown>>, key: string): Spec<unknown> {
@@ -89,6 +120,26 @@ function specOf(table: Record<string, Spec<unknown>>, key: string): Spec<unknown
 
 /** Valor por defecto, copiado para que nadie mute el compartido. */
 const fallbackOf = (spec: Spec<unknown>): unknown => structuredClone(spec.fallback);
+
+/** Escribe un ajuste ya dentro de una transacción (crear un espacio con su marco). */
+async function writeTx(ctx: UowCtx, scope: string, key: string, value: unknown, table: Record<string, Spec<unknown>>): Promise<void> {
+  if (!specOf(table, key).valid(value)) throw new DomainError('invalid_setting', { key, reason: 'invalid_value' });
+  const json = JSON.stringify(value);
+  const current = await ctx.tx.get<{ value: string }>('SELECT value FROM settings WHERE scope_id = ? AND key = ?', [scope, key]);
+  if (current?.value === json) return;
+  await ctx.tx.run(
+    `INSERT INTO settings (scope_id, key, value, updated_at) VALUES (?, ?, ?, ?)
+     ON CONFLICT (scope_id, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+    [scope, key, json, ctx.clock.now().toISOString()],
+  );
+  ctx.touch('settings');
+}
+
+export async function writeSpaceSetupTx(ctx: UowCtx, workspaceId: Id, setup: SpaceSetup): Promise<void> {
+  if (setup.modules !== undefined) await writeTx(ctx, workspaceId, 'modules', setup.modules, WORKSPACE_SETTINGS_SPEC);
+  if (setup.navBar !== undefined) await writeTx(ctx, workspaceId, 'nav.bar', setup.navBar, WORKSPACE_SETTINGS_SPEC);
+  if (setup.homeCards !== undefined) await writeTx(ctx, workspaceId, 'home.cards', setup.homeCards, WORKSPACE_SETTINGS_SPEC);
+}
 
 export function createSettingsService(deps: CoreDeps): SettingsService {
   async function read(scope: string, key: string, table: Record<string, Spec<unknown>>): Promise<unknown> {
@@ -117,18 +168,7 @@ export function createSettingsService(deps: CoreDeps): SettingsService {
         const ws = await ctx.tx.get('SELECT id FROM workspaces WHERE id = ?', [workspaceId]);
         if (ws === undefined) throw new DomainError('not_found', { entity: 'workspace', id: workspaceId });
       }
-      const json = JSON.stringify(value);
-      const current = await ctx.tx.get<{ value: string }>('SELECT value FROM settings WHERE scope_id = ? AND key = ?', [
-        scope,
-        key,
-      ]);
-      if (current?.value === json) return;
-      await ctx.tx.run(
-        `INSERT INTO settings (scope_id, key, value, updated_at) VALUES (?, ?, ?, ?)
-         ON CONFLICT (scope_id, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
-        [scope, key, json, ctx.clock.now().toISOString()],
-      );
-      ctx.touch('settings');
+      await writeTx(ctx, scope, key, value, table);
     });
   }
 

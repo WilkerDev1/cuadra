@@ -144,6 +144,8 @@ const COUNTS = `(e.voided_at IS NULL AND (e.transaction_id IS NULL OR (t.status 
   AND t.direction = CASE WHEN (d.side = 'owe') = (e.kind = 'charge') THEN 'in' ELSE 'out' END)))`;
 const AMOUNT = `(CASE WHEN t.id IS NULL THEN e.amount_minor WHEN e.amount_minor IS NULL THEN t.amount_minor
   ELSE MIN(e.amount_minor, t.amount_minor) END)`;
+/** Los libros suman con esta misma definición (core/books/facts.ts). */
+export { AMOUNT as DEBT_LINE_AMOUNT, COUNTS as DEBT_LINE_COUNTS };
 
 type DebtRow = DebtRecord & { charged: number | null; paid: number | null; last_date: string | null; schedule_ids: string };
 

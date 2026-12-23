@@ -34,7 +34,7 @@ const stripExt = (p: string) => p.replace(/\.(d\.ts|tsx?|css|sql|json)$/, '');
 export function classify(relPath: string): Node {
   const path = stripExt(relPath.split(sep).join('/'));
   const [top = '', second = ''] = path.split('/');
-  if (/\.test$/.test(path) || top === 'test') return { layer: 'test', path };
+  if (/\.test(kit)?$/.test(path) || top === 'test') return { layer: 'test', path };
   if (top === 'core') return { layer: 'core', path };
   if (top === 'data') return { layer: second === 'node' ? 'data-node' : 'data', path };
   if (top === 'templates') return { layer: 'templates', path };

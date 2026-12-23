@@ -1,6 +1,7 @@
 import { Link } from 'react-router';
 import type { CSSProperties } from 'react';
-import { systemClock, type WorkspaceSummary } from '../../../core';
+import { useToday } from '../../../app/state/day';
+import type { WorkspaceSummary } from '../../../core';
 import { formatRelativeDay } from '../../../i18n/format';
 import { useT } from '../../../i18n';
 import { AmountText, Button, Chip, Menu, type MenuItem } from '../../../ui';
@@ -16,7 +17,7 @@ function Spine({ ws }: { ws: Pick<WorkspaceSummary, 'id' | 'name' | 'color'> }) 
 
 function Meta({ ws }: { ws: WorkspaceSummary }) {
   const t = useT();
-  const today = systemClock.today();
+  const today = useToday();
   const last =
     ws.lastMovementDate === null
       ? t('workspaces.noMovements')

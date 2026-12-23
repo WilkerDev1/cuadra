@@ -6,6 +6,7 @@ import { systemClock, transactionsToSheet, type DateRange, type SavedView, type 
 import { useMoneyFormat, useViews, useWorkspaceId } from '../../../app/data/hooks';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
 import { errorMessage } from '../../../app/data/errorMessage';
+import { useToday } from '../../../app/state/day';
 import { useUiStore } from '../../../app/state/uiStore';
 import { useT } from '../../../i18n';
 import { formatDate } from '../../../i18n/format';
@@ -33,6 +34,7 @@ export interface FilterBarProps {
 export function FilterBar({ filter, setFilter, defaultPeriod, fixedAccountId, views = false, exportName }: FilterBarProps) {
   const t = useT();
   const currency = useCurrency();
+  const today = useToday();
   const { accounts, fields } = useLookups();
   const [sheet, setSheet] = useState(false);
   const money = useMoneyFormat();
@@ -54,7 +56,7 @@ export function FilterBar({ filter, setFilter, defaultPeriod, fixedAccountId, vi
     <div className="lg-bar">
       {views ? <SavedViewsRow filter={filter} setFilter={setFilter} defaultPeriod={defaultPeriod} hasCriteria={chips.length > 0} /> : null}
       <div className="lg-bar__row">
-        <PeriodPicker value={filter.period ?? defaultPeriod} onChange={(p) => setFilter({ ...filter, period: p })} today={systemClock.today()} presets={PRESETS} />
+        <PeriodPicker value={filter.period ?? defaultPeriod} onChange={(p) => setFilter({ ...filter, period: p })} today={today} presets={PRESETS} />
         <SearchBox value={filter.text ?? ''} onChange={(text) => setFilter({ ...filter, text }, { replace: true })} />
         <Chip icon={SlidersHorizontal} selected={chips.length > 0} onClick={() => setSheet(true)} aria-haspopup="dialog" className="lg-filters">
           {chips.length > 0 ? t('ledger.filter.buttonN', { n: chips.length }) : t('ledger.filter.button')}

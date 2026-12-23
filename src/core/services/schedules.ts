@@ -46,6 +46,7 @@ import {
   type OccurrenceRow,
   type OccurrenceRows,
 } from './schedule-store';
+import { receiptHeadSql, receiptMinorSql } from './receipts';
 import { suggestSchedules, type ScheduleSuggestion } from './schedule-suggest';
 import { insertMovements, type TransferDraft, type TxDraft } from './transactions';
 import {
@@ -337,19 +338,19 @@ type FutureRow = {
   debt_id: string | null;
 };
 
-/** Movimientos activos ya anotados con fecha posterior a hoy. Una transferencia es una línea. */
+/** Movimientos activos ya anotados con fecha posterior a hoy. Una transferencia es una línea, y una compra dividida también. */
 export async function futureMovementItems(tx: SqlExecutor, workspaceId: Id, today: IsoDate, range: { from: IsoDate; to: IsoDate }): Promise<ScheduleAgendaItem[]> {
   const from = range.from > today ? range.from : addDays(today, 1);
   if (from > range.to) return [];
   const rows = await tx.all<FutureRow>(
-    `SELECT t.id, t.kind, t.direction, t.account_id, t.amount_minor, t.date, t.description, t2.account_id AS to_account_id,
+    `SELECT t.id, t.kind, t.direction, t.account_id, ${receiptMinorSql('t')} AS amount_minor, t.date, t.description, t2.account_id AS to_account_id,
        o.schedule_id, o.due_date, e.debt_id
      FROM transactions t
      LEFT JOIN transactions t2 ON t2.transfer_group_id = t.transfer_group_id AND t2.id <> t.id
      LEFT JOIN schedule_occurrences o ON o.transaction_id = t.id
      LEFT JOIN debt_entries e ON e.transaction_id = t.id AND e.voided_at IS NULL
      WHERE t.workspace_id = ? AND t.date BETWEEN ? AND ? AND t.status = 'active'
-       AND NOT (t.kind = 'transfer' AND t.direction = 'in')`,
+       AND NOT (t.kind = 'transfer' AND t.direction = 'in') AND ${receiptHeadSql('t')}`,
     [workspaceId, from, range.to],
   );
   return rows.map((r) => ({

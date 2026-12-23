@@ -42,6 +42,12 @@ export function selectHomeCards(features: readonly FeatureModule[]): HomeCardDef
   return features.flatMap((f) => f.homeCards ?? []).sort(byOrder);
 }
 
+/** Las que el espacio o su plantilla eligieron, en ese orden; si nadie eligió, las visibles por defecto en el suyo. */
+export function pickHomeCards(cards: readonly HomeCardDef[], chosen: readonly string[] | null): HomeCardDef[] {
+  if (chosen === null) return cards.filter((c) => c.defaultVisible);
+  return chosen.flatMap((id) => cards.find((c) => c.id === id) ?? []);
+}
+
 export function selectSettingsSections(features: readonly FeatureModule[], scope: Scope): SettingsSectionDef[] {
   return features
     .flatMap((f) => f.settingsSections ?? [])
