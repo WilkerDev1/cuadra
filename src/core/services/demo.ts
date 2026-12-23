@@ -22,13 +22,14 @@ import type { ChangeListener, EventBus, TableName } from '../events';
 import { Money } from '../money';
 import type { Clock } from '../ports';
 import { resolveTemplateRecipe } from '../recipes';
-import type { Field, FieldValue, Id, IsoDate, Mutation, Warning, Workspace } from '../types';
+import type { Field, FieldValue, Id, IsoDate, Mutation, Tax, Warning, Workspace } from '../types';
 import type { CoreDeps } from '../uow';
 import { createAccountsService } from './accounts';
 import { createAuditWriter } from './audit';
 import { createBatchesService } from './batches';
 import { createDebtsService } from './debts';
-import { fieldValue, lookup, toValues, type Keys } from './demo-keys';
+import { extraUnits, seedClosing, seedCount, seedInvoices, seedProfileData, seedShares, seedStatement, type ExtrasContext } from './demo-extras';
+import { fieldValue, lookup, taxOn, toValues, type Keys } from './demo-keys';
 import { createFieldsService } from './fields';
 import { createImportCsvService, type Cell, type ColumnMapping } from './importCsv';
 import { createReconciliationService } from './reconciliation';
@@ -133,7 +134,7 @@ function weekOf(d: IsoDate): string {
 
 const withNotes = <T extends object>(draft: T, notes: string | undefined): T => (notes === undefined ? draft : { ...draft, notes });
 
-function draftOf(keys: Keys, it: Extract<DemoItem, { t: 'tx' | 'transfer' }>): CreateManyDraft {
+function draftOf(keys: Keys, it: Extract<DemoItem, { t: 'tx' | 'transfer' }>, taxes: readonly Tax[]): CreateManyDraft {
   if (it.t === 'transfer') {
     return withNotes(
       {
@@ -156,6 +157,7 @@ function draftOf(keys: Keys, it: Extract<DemoItem, { t: 'tx' | 'transfer' }>): C
       date: it.date,
       description: it.description,
       values: toValues(keys, it.values),
+      ...(it.taxes === undefined ? {} : { taxes: it.taxes.map((code) => ({ taxId: taxOn(taxes, code, it.date) })) }),
     },
     it.notes,
   );
@@ -217,7 +219,7 @@ export function createDemoService(deps: CoreDeps): DemoService {
     });
   };
 
-  const planUnits = (p: DemoPlan): number => countPlanTransactions(p) + p.steps.length + p.views.length + p.debts.length + p.schedules.length + p.cards.length + p.reconciled.length;
+  const planUnits = (p: DemoPlan): number => countPlanTransactions(p) + p.steps.length + p.views.length + p.debts.length + p.schedules.length + p.cards.length + p.reconciled.length + extraUnits(p);
 
   async function seedPlan(
     p: DemoPlan,
@@ -250,6 +252,7 @@ export function createDemoService(deps: CoreDeps): DemoService {
       ...(p.workspace.ownerName === undefined ? {} : { ownerName: p.workspace.ownerName }),
       openingBalances: p.openings,
       isDemo: true,
+      ...(Object.keys(p.modules).length === 0 ? {} : { setup: { modules: p.modules } }),
     });
     const ws = applied.value.workspace;
     const workspaceId = ws.id;
@@ -294,6 +297,18 @@ export function createDemoService(deps: CoreDeps): DemoService {
       for (const f of await fields.list(workspaceId, { includeInactive: true })) keys.types[f.key] = f.type;
       const optionOf = (fieldKey: string, optionKey: string): Id => lookup(keys.options, `${fieldKey}.${optionKey}`, 'option');
       done = transactionCount;
+      const extras: ExtrasContext = {
+        deps: scripted,
+        clock,
+        plan: p,
+        keys,
+        workspaceId,
+        step: (units) => {
+          done += units;
+          report('history', done, total);
+        },
+      };
+      const taxes = await seedProfileData(extras);
       report('structure', done, total);
 
       // ── Movimientos ──
@@ -302,6 +317,9 @@ export function createDemoService(deps: CoreDeps): DemoService {
       let block: Array<Extract<DemoItem, { t: 'tx' | 'transfer' }>> = [];
       let blockWeek = '';
       let minute = 0;
+      // Lo de un conteo de caja se anota antes de contar, aunque su semana no haya acabado.
+      const counts = [...p.counts].sort((a, b) => (a.date < b.date ? -1 : 1));
+      let recordBy: IsoDate = p.anchor;
       const flush = async () => {
         if (block.length === 0) return;
         const first = block[0]!.date;
@@ -309,11 +327,12 @@ export function createDemoService(deps: CoreDeps): DemoService {
         const rows = block.reduce((n, it) => n + (it.t === 'transfer' ? 2 : 1), 0);
         // 20:00 y pico del día en que se anota el bloque (el domingo de su semana, o hoy): la historia del plan
         // empieza después (recordedOn).
-        clock.at(recordedOn(block[block.length - 1]!, p.anchor), 8 * 60 + (minute++ % 50));
+        const sunday = recordedOn(block[block.length - 1]!, p.anchor);
+        clock.at(sunday < recordBy ? sunday : recordBy, 8 * 60 + (minute++ % 50));
         const r = await transactions.createMany({
           workspaceId,
           batch: { source: 'demo', accountId: null, label: first === last ? `Anotado el ${ddmm(first)}` : `Anotado del ${ddmm(first)} al ${ddmm(last)}` },
-          drafts: block.map((it) => draftOf(keys, it)),
+          drafts: block.map((it) => draftOf(keys, it, taxes)),
           audit: { action: 'demo_seed', message: 'audit.demo.seed', params: { profile: p.profile, name: info.name, transactions: rows } },
         });
         block.forEach((it, i) => {
@@ -326,7 +345,21 @@ export function createDemoService(deps: CoreDeps): DemoService {
         report('movements', done, total);
       };
 
+      const countUpTo = async (before: IsoDate | null) => {
+        while (counts.length > 0 && (before === null || counts[0]!.date < before)) {
+          const c = counts.shift()!;
+          recordBy = c.date;
+          await flush();
+          recordBy = p.anchor;
+          const made = await seedCount({ ...extras, step: () => undefined }, c);
+          transactionCount += made;
+          done += made + 1;
+          report('movements', done, total);
+        }
+      };
+
       for (const it of p.items) {
+        await countUpTo(it.date);
         if (it.t === 'tx' || it.t === 'transfer') {
           const week = weekOf(it.date);
           if (block.length > 0 && (week !== blockWeek || block.length >= DEMO_BLOCK_MAX)) await flush();
@@ -380,6 +413,7 @@ export function createDemoService(deps: CoreDeps): DemoService {
         done += it.rows.length;
         report('movements', done, total);
       }
+      await countUpTo(null);
       await flush();
 
       // ── Historia ──
@@ -451,8 +485,18 @@ export function createDemoService(deps: CoreDeps): DemoService {
         if (name === undefined || people === undefined) return null;
         return people.options.find((o) => o.label === name)?.id ?? (await fields.addOption(people.id, { label: name })).value.id;
       };
+      const categoryOf = (key: string | undefined): Id | null => (key === undefined ? null : optionOf('categoria', key));
+      // Lo que mueve dinero se anota el día en que pasó, no hoy: si no, sale como anotado con atraso.
+      const recordAt = (date: IsoDate | undefined) => (date === undefined ? clock.at(p.anchor, -2 * 60) : clock.at(date, 5 * 60));
       for (const d of p.debts) {
-        const [first, ...more] = d.charges;
+        const charges = d.charges.map((c) =>
+          c.account === undefined
+            ? { amountMinor: c.amountMinor, date: c.date, categoryOptionId: categoryOf(c.category), ...(c.note === undefined ? {} : { note: c.note }) }
+            : { accountId: lookup(keys.accounts, c.account, 'account'), amountMinor: c.amountMinor, date: c.date, ...(c.note === undefined ? {} : { note: c.note }) },
+        );
+        const [first, ...more] = charges;
+        const when = (i: number) => (d.charges[i]?.account === undefined ? undefined : d.charges[i].date);
+        recordAt(when(0));
         const debt = await debts.create({
           workspaceId,
           side: d.side,
@@ -463,10 +507,24 @@ export function createDemoService(deps: CoreDeps): DemoService {
           ...(first === undefined ? {} : { initial: first }),
         });
         debtIds[d.key] = debt.value.id;
-        for (const c of more) await debts.addCharge(debt.value.id, c);
-        for (const pay of d.payments) await debts.addPayment(debt.value.id, { transactionId: ref(pay.ref), principalMinor: pay.principalMinor });
-        done += 1;
+        for (const [i, c] of more.entries()) {
+          recordAt(when(i + 1));
+          await debts.addCharge(debt.value.id, c);
+        }
+        for (const pay of d.payments) {
+          recordAt('ref' in pay ? undefined : pay.date);
+          await debts.addPayment(
+            debt.value.id,
+            'ref' in pay
+              ? { transactionId: ref(pay.ref), principalMinor: pay.principalMinor }
+              : { accountId: lookup(keys.accounts, pay.account, 'account'), amountMinor: pay.amountMinor, date: pay.date, values: toValues(keys, pay.values) },
+          );
+        }
+        const moved = d.charges.filter((c) => c.account !== undefined).length + d.payments.filter((x) => 'account' in x).length;
+        transactionCount += moved;
+        done += moved + 1;
       }
+      recordAt(undefined);
       for (const s of p.schedules) {
         const made = await schedules.create({
           workspaceId,
@@ -491,8 +549,6 @@ export function createDemoService(deps: CoreDeps): DemoService {
         await cards.setTerms(lookup(keys.accounts, c.account, 'account'), { closingDay: c.closingDay, dueDay: c.dueDay });
         done += 1;
       }
-      // Un libro con san lo lleva puesto: si no, lo sembrado no se vería.
-      if (p.sans.length > 0) await settings.setWs(workspaceId, 'modules', { san: true });
       for (const { account, members, ...san } of p.sans) {
         await sans.create({ workspaceId, ...san, accountId: lookup(keys.accounts, account, 'account'), members: members.flatMap((name, i) => (name === '' ? [] : [{ number: i + 1, name }])) });
         if (san.priorRounds > 0) {
@@ -501,16 +557,28 @@ export function createDemoService(deps: CoreDeps): DemoService {
         }
       }
 
+      // ── Facturas y cuentas compartidas ──
+      for (const extra of [await seedInvoices(extras, taxes), await seedShares(extras)]) {
+        transactionCount += extra;
+        done += extra;
+      }
+
       // ── Conciliadas hasta el mes pasado, a mano: así «sin conciliar» enseña lo de este mes ──
+      clock.at(p.anchor, -100);
       const lastMonth = addDays(`${p.anchor.slice(0, 8)}01`, -1);
+      const reconciledAt = new Map<string, number>();
       for (const key of p.reconciled) {
         const accountId = lookup(keys.accounts, key, 'account');
         const { statement } = (await reconciliation.start({ accountId, closingMinor: 0, throughDate: lastMonth })).value;
         const marked = await reconciliation.markBefore(statement.id);
         await reconciliation.update(statement.id, { closingMinor: marked.value.reconciledMinor });
         await reconciliation.finish(statement.id);
+        reconciledAt.set(key, marked.value.reconciledMinor);
         done += 1;
       }
+      // Y en alguna, el estado de este mes a medio emparejar. Lo demás que va encima, con el cierre al final.
+      for (const s of p.statements) await seedStatement(extras, s, reconciledAt.get(s.account) ?? 0);
+      await seedClosing(extras);
       report('history', done, total);
       if ((await settings.get('backup.lastVerifiedAt')) === null) {
         const at = new Date(clock.now().getTime() - p.backupVerifiedDaysAgo * 86_400_000).toISOString();
