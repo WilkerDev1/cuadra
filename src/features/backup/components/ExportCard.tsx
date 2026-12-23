@@ -2,7 +2,7 @@ import { CircleAlert, Download, Share2 } from 'lucide-react';
 import { useEffect, useId, useMemo, useState, type FormEvent } from 'react';
 import { useAuth, useSetting, useWorkspaces } from '../../../app/data/hooks';
 import { useCuadra } from '../../../app/data/CuadraProvider';
-import { canShareFile, saveTextFile, shareFile } from '../../../app/data/download';
+import { canShareFile, saveFile, shareFile } from '../../../app/data/download';
 import { errorMessage } from '../../../app/data/errorMessage';
 import { backupVerified, playMoment, useMoment } from '../../../app/moments';
 import { useUiStore } from '../../../app/state/uiStore';
@@ -10,13 +10,13 @@ import { isCryptoAvailable, type BackupScope } from '../../../core';
 import { formatDate, getLocale } from '../../../i18n/format';
 import { useT } from '../../../i18n';
 import { Button, Card, Field, InfoTip, Segmented, Select, StampSlot, Switch } from '../../../ui';
-import { backupAge, formatBytes, localIsoDate, sealBackup } from '../logic';
+import { backupAge, formatBytes, localIsoDate } from '../logic';
 
 interface ExportResult {
   name: string;
   bytes: number;
   encrypted: boolean;
-  text: string;
+  blob: Blob;
   /** El primero de este libro: hay que decir que se saque del equipo. */
   first: boolean;
 }
@@ -72,17 +72,16 @@ export function ExportCard() {
     setResult(null);
     try {
       const target: BackupScope = scope === 'all' ? { scope: 'all' } : { scope: 'workspace', workspaceId: wsId };
-      // El núcleo exporta en claro y lo verifica; si toca, se cifra con la contraseña de la sesión (cuadra.auth).
-      const out = await cuadra.backup.export(target);
-      const sealed = await sealBackup(out, withPassword ? cuadra.auth : null, localIsoDate(new Date().toISOString()) ?? '');
-      const saved = await saveTextFile(sealed.text, sealed.name, 'application/json', { ask: t('backup.export.download') });
+      // El núcleo lo escribe, lo vuelve a leer entero y lo compara antes de entregarlo.
+      const out = await cuadra.backup.export({ ...target, ...(withPassword ? { password: cuadra.auth.fileKey } : {}) });
+      const saved = await saveFile(out.blob, out.suggestedName, { ask: t('backup.export.download') });
       if (saved === 'cancelled') {
         toast({ message: 'backup.export.cancelled' });
         return;
       }
       await cuadra.backup.markVerified();
       const first = lastAt === null;
-      setResult({ name: sealed.name, bytes: sealed.bytes, encrypted: sealed.encrypted, text: sealed.text, first });
+      setResult({ name: out.suggestedName, bytes: out.bytes, encrypted: out.encrypted, blob: out.blob, first });
       playMoment(backupVerified({ verified: out.verified, first }));
     } catch (error) {
       toast({ message: 'common.error.toast', params: { message: errorMessage(error, t) }, tone: 'warn' });
@@ -91,11 +90,11 @@ export function ExportCard() {
     }
   };
 
-  const canShare = result !== null && canShareFile(result.name, 'application/json');
+  const canShare = result !== null && canShareFile(result.name, result.blob.type);
   const share = async () => {
     if (result === null) return;
     try {
-      await shareFile(new Blob([result.text], { type: 'application/json' }), result.name, t('backup.nav'));
+      await shareFile(result.blob, result.name, t('backup.nav'));
     } catch (error) {
       toast({ message: 'common.error.toast', params: { message: errorMessage(error, t) }, tone: 'warn' });
     }
@@ -117,7 +116,7 @@ export function ExportCard() {
             </InfoTip>
           ) : null}
         </p>
-        <p className="bk-status__meta">{loadingLast ? '' : lastDate === null ? t('backup.last.neverDesc') : t('backup.last.on', { date: formatDate(lastDate, getLocale()) })}</p>
+        {lastDate === null && !loadingLast ? null : <p className="bk-status__meta">{lastDate === null ? '' : t('backup.last.on', { date: formatDate(lastDate, getLocale()) })}</p>}
       </div>
 
       <form className="bk-form" onSubmit={(e) => void onSubmit(e)} noValidate>
@@ -163,7 +162,7 @@ export function ExportCard() {
         ) : null}
 
         <div className="bk-actions">
-          <Button type="submit" variant="primary" icon={Download} loading={busy} disabled={noSpaces}>
+          <Button type="submit" variant="filled" icon={Download} loading={busy} disabled={noSpaces}>
             {busy ? t('backup.export.preparing') : plainOnPurpose ? t('backup.export.downloadPlain') : t('backup.export.download')}
           </Button>
           {result !== null && canShare ? (

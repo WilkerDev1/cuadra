@@ -79,7 +79,7 @@ import type {
 } from '../types';
 import type { CoreDeps } from '../uow';
 import { readTx } from '../uow';
-import { inTotalSql, isOverdrawn, signedSql, spaceMoney, type AccountMoney } from './balances';
+import { heldFlow, inTotalSql, isOverdrawn, signedSql, spaceMoney, type AccountMoney } from './balances';
 import { splitOfRowSql } from './receipts';
 
 /** Máximo de puntos de la serie diaria del panel. */
@@ -912,14 +912,16 @@ export async function summarizeWith(
   const shape = parseViewRecipe(recipe);
   if (!shape.ok) throw new DomainError('invalid_recipe', { path: shape.error });
   const validated = validateRecipe(shape.value as typeof recipe, ctx.fields);
-  const filter = validated.recipe.filter;
   const clock = withRules(deps.clock, ctx.rules);
+  const { filter } = validated.recipe;
+  // Igual que Inicio y Movimientos: lo fechado después de hoy aún no ha entrado ni salido. El periodo se enseña entero.
+  const counted = untilToday(filter, clock);
   const period = resolvePeriod(filter.period, clock);
   const dimCtx = { accounts: ctx.accounts, fields: ctx.fields, range: period, locale: deps.locale, rules: ctx.rules, ...(filter.kinds ? { kinds: filter.kinds } : {}) };
   const first = buildDimension(validated.recipe.groupBy, dimCtx, 'g1');
   const second = validated.recipe.split ? buildDimension(validated.recipe.split, dimCtx, 'g2') : undefined;
-  const groups = await queryGroups(exec, { workspaceId, filter, clock, first, second });
-  const totals = await queryTotals(exec, workspaceId, withStatus(filter, 'active'), clock);
+  const groups = await queryGroups(exec, { workspaceId, filter: counted, clock, first, second });
+  const totals = await queryTotals(exec, workspaceId, withStatus(counted, 'active'), clock);
   return {
     groups,
     totals,
@@ -1120,7 +1122,13 @@ function accountsOf(ctx: WsContext, money: readonly AccountMoney[], cube: readon
 function ownMoney(ctx: WsContext, cube: CubeCell[]): { ctx: WsContext; cube: CubeCell[] } {
   const held = new Set(ctx.accounts.filter((a) => a.heldFor !== undefined).map((a) => a.id));
   if (held.size === 0) return { ctx, cube };
-  return { ctx: { ...ctx, accounts: ctx.accounts.filter((a) => !held.has(a.id)) }, cube: cube.filter((c) => !held.has(c.accountId)) };
+  const own = cube.flatMap((c): CubeCell[] => {
+    if (!held.has(c.accountId)) return [c];
+    if (c.inCount + c.outCount === 0) return [];
+    const flow = heldFlow(c.totals);
+    return [{ ...c, signedMinor: 0, totals: { ...emptyTotals(), ...flow, netMinor: minorOf(flow.inMinor - flow.outMinor), count: c.inCount + c.outCount } }];
+  });
+  return { ctx: { ...ctx, accounts: ctx.accounts.filter((a) => !held.has(a.id)) }, cube: own };
 }
 
 export function createQueriesService(deps: CoreDeps): QueriesService {
@@ -1436,7 +1444,7 @@ export function createQueriesService(deps: CoreDeps): QueriesService {
 
       // 3 · Reparto (periodo actual frente al anterior) y top de categorías y contactos.
       const breakdownBy = pickBreakdown(opts.breakdown, ctx.fields, warnings);
-      const dimCtx = { accounts: ctx.accounts, fields: ctx.fields, range: period, locale: deps.locale, rules };
+      const dimCtx = { accounts: all.accounts, fields: ctx.fields, range: period, locale: deps.locale, rules };
       const dim = buildDimension(breakdownBy, dimCtx, 'g0');
       const cur = new Map<string | null, Agg>();
       const old = new Map<string | null, Agg>();

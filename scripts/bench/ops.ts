@@ -78,7 +78,7 @@ export async function runOps(cuadra: Cuadra, trips: () => number, book: BenchBoo
   if (opts.backupOnly === true) {
     const before = await q.totals(ws, { status: 'all' });
     const copy = await measure('Respaldo completo', 1, () => cuadra.backup.export({ scope: 'all' }), false);
-    await measure('Restaurar el respaldo', 1, () => cuadra.backup.restoreAll(copy.text, { confirm: true }), false);
+    await measure('Restaurar el respaldo', 1, () => cuadra.backup.restoreAll(copy.blob, { confirm: true }), false);
     const after = await q.totals(ws, { status: 'all' });
     if (JSON.stringify(before) !== JSON.stringify(after)) throw new Error('los totales cambiaron al restaurar');
     return out;

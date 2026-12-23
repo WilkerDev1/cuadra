@@ -33,6 +33,11 @@ export function canDeleteOption(option: Pick<FieldOption, 'mergedIntoId'>, uses:
   return uses === 0 && option.mergedIntoId === null;
 }
 
+/** Lo fusionado no vuelve: sus movimientos ya son de la otra opción. */
+export function canReactivateOption(option: Pick<FieldOption, 'active' | 'mergedIntoId'>): boolean {
+  return !option.active && option.mergedIntoId === null;
+}
+
 /** Etiqueta comparable: sin tildes ni mayúsculas, igual que el núcleo. */
 export const labelKey = (label: string): string => normalizeSearch(label);
 

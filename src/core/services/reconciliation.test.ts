@@ -648,13 +648,13 @@ describe('respaldos', () => {
     await R().update(v.statement.id, { closingMinor: 70_000 });
     const before = await R().get(v.statement.id);
     await R().finish(v.statement.id);
-    const { text } = await h.cuadra.backup.export({ scope: 'all' });
-    await h.cuadra.backup.restoreAll(text, { confirm: true });
+    const { blob } = await h.cuadra.backup.export({ scope: 'all' });
+    await h.cuadra.backup.restoreAll(blob, { confirm: true });
     const shape = (x: StatementView) => [x.differenceMinor, x.lines.map((l) => [l.state, l.groupLineIds.length, l.movements.map((t) => t.description), l.ignoredReason])];
     expect(shape(await R().get(v.statement.id))).toEqual(shape(before));
     expect(await codeOf(T().void(rent))).toBe('movement_reconciled');
 
-    const copy = (await h.cuadra.backup.importWorkspace(text, ws)).value.id;
+    const copy = (await h.cuadra.backup.importWorkspace(blob, ws)).value.id;
     const account = (await h.cuadra.accounts.list(copy)).find((a) => a.name === 'Banco')!.id;
     const [own] = await R().history(account);
     expect(own!.statement.id).not.toBe(v.statement.id);
