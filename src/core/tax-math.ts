@@ -55,6 +55,7 @@ export type TaxRejection =
   | 'repeated'
   | 'exceeds_amount' // no cabe en el monto
   | 'needs_vat' // retención de ITBIS sin ITBIS
+  | 'on_payment' // una retención en una compra a crédito: va cuando se paga
   | 'movement'; // transferencias, saldos iniciales y cobros de factura no llevan
 export const taxRejected = (reason: TaxRejection, more: Record<string, unknown> = {}) => new DomainError('tax_not_applicable', { reason, ...more });
 
