@@ -145,16 +145,29 @@ export interface QuickAction {
   flag?: ModuleId;
 }
 
+/** `narrow`: una columna (móvil y su miniatura en Ajustes). `wide`: el panel de escritorio. */
+export type HomeLayout = 'narrow' | 'wide';
+export interface HomeCardProps {
+  workspaceId: Id;
+  layout: HomeLayout;
+}
+
 export interface HomeCardDef {
   id: string;
   titleKey: string;
   order: number;
+  /** En el panel de escritorio: `full` va en la columna ancha y `half` en la estrecha. */
   size: 'full' | 'half';
   /** Visible sin que el espacio ni su plantilla digan nada. */
   defaultVisible: boolean;
+  /** Siempre la primera y no se quita: con ella Inicio nunca queda vacío. */
+  pinned?: true;
+  /** Necesita sitio: solo sale en el panel de escritorio. */
+  wide?: true;
   /** Solo con este módulo puesto. */
   flag?: ModuleId;
-  lazy: () => Promise<{ Component: ComponentType<{ workspaceId: Id }> }>;
+  /** Si no tiene nada que decir, devuelve `null` y no ocupa sitio. */
+  lazy: () => Promise<{ Component: ComponentType<HomeCardProps> }>;
 }
 
 /** Los tres grupos de Ajustes: lo de este espacio, traer y guardar, y la app en este aparato. */

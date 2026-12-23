@@ -1,6 +1,6 @@
 // Ajustes: el mapa entero menos lo que ponen `backup` (respaldo, plantillas), `import` y `auth`. Liviano: descriptores,
 // los valores de la lista y los controles sueltos, que también usa el buscador.
-import { Bookmark, Info, Keyboard, Monitor, Moon, Palette, Settings, SquareStack, Sun, Tags, Type, Wallet } from 'lucide-react';
+import { Bookmark, Info, Keyboard, Monitor, Moon, Palette, Settings, IdCard, Sun, Tags, Type, Wallet } from 'lucide-react';
 import type { FeatureModule } from '../../app/registry/types';
 import { canVibrate } from '../../ui';
 import { deviceChoice, deviceSwitch, hasKeyboard, useAmountStyle, useSingleKeys, useThemeChoice } from './lib/controls';
@@ -23,7 +23,7 @@ export const feature: FeatureModule = {
   ],
   nav: [{ id: 'settings', destination: 'settings', to: 'ajustes', labelKey: 'settings.title', icon: Settings, order: 10 }],
   settingsSections: [
-    { id: 'space', scope: 'workspace', labelKey: 'settings.sec.space', wordsKey: 'settings.sec.space.words', icon: SquareStack, to: 'ajustes/espacio', order: 10, useValue: useCurrencyValue },
+    { id: 'space', scope: 'workspace', labelKey: 'settings.sec.space', wordsKey: 'settings.sec.space.words', icon: IdCard, to: 'ajustes/espacio', order: 10, useValue: useCurrencyValue },
     { id: 'fields', scope: 'workspace', labelKey: 'settings.sec.fields', wordsKey: 'settings.sec.fields.words', icon: Tags, to: 'ajustes/campos', order: 60, useValue: useFieldsValue },
     // El orden de las cuentas vive en Cuentas y las vistas, donde se usan: aquí se llega buscándolas.
     { id: 'accounts', scope: 'workspace', labelKey: 'settings.sec.accounts', wordsKey: 'settings.sec.accounts.words', icon: Wallet, to: 'ajustes/cuentas', order: 110, unlisted: true },

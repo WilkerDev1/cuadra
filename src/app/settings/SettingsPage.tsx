@@ -37,10 +37,12 @@ export interface SettingsPageProps {
   /** Adónde vuelve la flecha dentro de un tema. Por defecto, a la lista, y en ancho no hace falta. */
   back?: { to: string; label: string };
   actions?: ReactNode;
+  /** Lleva algo al lado que mirar mientras se cambia: gana ancho. */
+  wide?: boolean;
   children: ReactNode;
 }
 
-export function SettingsPage({ section, title, meta, back, actions, children }: SettingsPageProps) {
+export function SettingsPage({ section, title, meta, back, actions, wide: roomy, children }: SettingsPageProps) {
   const t = useT();
   const go = useGo();
   const root = useRef<HTMLDivElement>(null);
@@ -52,7 +54,7 @@ export function SettingsPage({ section, title, meta, back, actions, children }: 
   return (
     <div className="ajustes" ref={root} data-panes={wide ? 2 : 1}>
       {wide ? <Side current={section} /> : null}
-      <div className="ajustes__page">
+      <div className="ajustes__page" data-wide={roomy === true || undefined}>
         <PageHeader
           title={title ?? (def === undefined ? null : t(def.labelKey))}
           meta={meta}

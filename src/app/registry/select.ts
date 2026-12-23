@@ -59,12 +59,14 @@ export function selectHomeCards(features: readonly FeatureModule[]): HomeCardDef
 }
 
 /**
- * Las que el espacio o su plantilla eligieron, en ese orden; si nadie eligió, las visibles por defecto en el suyo. Si de
- * las elegidas no queda ninguna (eran de un módulo apagado o de otra versión), también: Inicio nunca sale vacío.
+ * Primero las fijas y luego las que el espacio o su plantilla eligieron, en ese orden; si nadie eligió, las visibles por
+ * defecto en el suyo. Si de las elegidas no queda ninguna (eran de un módulo apagado o de otra versión), también: Inicio
+ * nunca sale vacío.
  */
 export function pickHomeCards(cards: readonly HomeCardDef[], chosen: readonly string[] | null): HomeCardDef[] {
-  const picked = (chosen ?? []).flatMap((id) => cards.find((c) => c.id === id) ?? []);
-  return picked.length > 0 ? picked : cards.filter((c) => c.defaultVisible);
+  const free = cards.filter((c) => c.pinned !== true);
+  const picked = (chosen ?? []).flatMap((id) => free.find((c) => c.id === id) ?? []);
+  return [...cards.filter((c) => c.pinned === true), ...(picked.length > 0 ? picked : free.filter((c) => c.defaultVisible))];
 }
 
 export function selectSettingsSections(features: readonly FeatureModule[], scope: Scope): SettingsSectionDef[] {

@@ -235,6 +235,12 @@ describe('módulos', () => {
     const cards = [card('a', 1), card('b', 2, { defaultVisible: false }), card('c', 3)];
     expect(pickHomeCards(cards, null).map((c) => c.id)).toEqual(['a', 'c']);
     expect(pickHomeCards(cards, ['c', 'nada', 'b']).map((c) => c.id)).toEqual(['c', 'b']);
+    // Las fijas van siempre delante, se hayan nombrado o no, y no cuentan como elegidas.
+    const withPinned = [...cards, card('saldo', 4, { pinned: true })];
+    expect(pickHomeCards(withPinned, null).map((c) => c.id)).toEqual(['saldo', 'a', 'c']);
+    expect(pickHomeCards(withPinned, ['b']).map((c) => c.id)).toEqual(['saldo', 'b']);
+    expect(pickHomeCards(withPinned, ['saldo']).map((c) => c.id)).toEqual(['saldo', 'a', 'c']);
+    expect(cardsOf([{ id: 'home', homeCards: withPinned }]).map((c) => c.id)).toEqual(['a', 'b', 'c']);
   });
 });
 

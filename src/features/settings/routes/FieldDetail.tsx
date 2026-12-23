@@ -40,7 +40,7 @@ export function Component() {
           );
         }
         return (
-          <SettingsPage section="fields" title={field.label} back={back}>
+          <SettingsPage section="fields" title={field.label} back={back} wide>
             <div className="set-split">
               <FieldEditor field={field} fields={fields} />
               <FormPreview field={field} />

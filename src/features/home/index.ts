@@ -1,4 +1,5 @@
-// Inicio del espacio (DESIGN §10.3, PLAN «Panel de escritorio»): panel propio en escritorio e inicio propio en móvil.
+// Inicio del espacio (DESIGN §10.3): el saldo, siempre, y debajo las tarjetas que cada feature aporta y el espacio elige.
+// El orden de partida es el de `order`; los ids son los que nombran las plantillas y los perfiles (`home.cards`).
 import { House } from 'lucide-react';
 import type { FeatureModule } from '../../app/registry/types';
 
@@ -6,4 +7,13 @@ export const feature: FeatureModule = {
   id: 'home',
   routes: [{ path: '', scope: 'workspace', titleKey: 'home.title', lazy: () => import('./routes/Home') }],
   nav: [{ id: 'home', destination: 'home', to: '', labelKey: 'home.title', icon: House, order: 10, goKey: 'i' }],
+  homeCards: [
+    { id: 'balance', titleKey: 'home.balance.label', order: 0, size: 'full', defaultVisible: true, pinned: true, lazy: () => import('./cards/Balance') },
+    { id: 'month', titleKey: 'home.kpi.month', order: 20, size: 'full', defaultVisible: true, lazy: () => import('./cards/Month') },
+    { id: 'flow', titleKey: 'home.card.flow', order: 30, size: 'full', defaultVisible: true, wide: true, lazy: () => import('./cards/Flow') },
+    { id: 'breakdown', titleKey: 'home.card.breakdown', order: 40, size: 'full', defaultVisible: true, wide: true, lazy: () => import('./cards/Split') },
+    { id: 'attention', titleKey: 'home.attention.title', order: 50, size: 'half', defaultVisible: true, lazy: () => import('./cards/Attention') },
+    { id: 'accounts', titleKey: 'home.accounts.title', order: 60, size: 'half', defaultVisible: true, lazy: () => import('./cards/Accounts') },
+    { id: 'movements', titleKey: 'home.recent.title', order: 70, size: 'half', defaultVisible: true, lazy: () => import('./cards/Movements') },
+  ],
 };

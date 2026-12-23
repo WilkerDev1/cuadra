@@ -14,7 +14,9 @@
 
 /* Lista y tema, uno al lado del otro */
 .ajustes[data-panes="2"] { grid-template-columns: clamp(17rem, 34%, 21rem) minmax(0, 1fr); gap: var(--s-10); }
-.ajustes[data-panes="2"] > .ajustes__page { margin-inline: 0; max-inline-size: 46rem; view-transition-name: ajustes-tema; }
+.ajustes[data-panes="2"] > .ajustes__page { margin-inline: 0; view-transition-name: ajustes-tema; }
+/* Con algo al lado que mirar mientras se cambia (la vista previa de un campo) */
+.ajustes__page[data-wide] { max-inline-size: 52rem; }
 .ajustes__side {
   position: sticky; inset-block-start: 0;
   max-block-size: 100dvh; margin-block: calc(var(--s-6) * -1); padding-block: var(--s-6);
@@ -32,7 +34,7 @@
 /* ---------- La lista ---------- */
 .ajlist, .ajlist__groups { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-6); min-inline-size: 0; }
 .ajlist { gap: var(--s-5); }
-.ajlist__space { display: flex; align-items: center; gap: var(--s-3); margin: 0; padding-inline: var(--s-3); font: var(--type-title-lg-em); }
+.ajlist__space.ajgroup__head { justify-content: flex-start; flex-wrap: nowrap; padding-inline: var(--s-4); color: var(--c-on-surface); }
 .ajlist__name { min-inline-size: 0; overflow-wrap: anywhere; }
 
 .ajsearch { position: relative; display: flex; align-items: center; }

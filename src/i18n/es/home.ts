@@ -28,6 +28,10 @@ export default {
   'home.balance.scheduledTip': 'Con lo programado después de hoy',
   'home.balance.projAria': 'La línea de puntos suma lo programado después de hoy y llega a {amount}.',
 
+  'home.card.flow': 'Entradas y salidas',
+  'home.card.breakdown': 'En qué se va',
+  'home.side': 'Resumen',
+
   'home.kpi.in': 'Entró',
   'home.kpi.out': 'Salió',
   'home.kpi.net': 'Neto',

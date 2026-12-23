@@ -49,8 +49,8 @@ function GroupTitle({ id, space }: { id: string; space: WorkspaceSummary | undef
   const t = useT();
   if (id === 'space' && space !== undefined) {
     return (
-      <h2 className="ajlist__space">
-        <SpaceMark id={space.id} name={space.name} color={space.color} size="1.75rem" />
+      <h2 className="ajgroup__title ajgroup__head ajlist__space">
+        <SpaceMark id={space.id} name={space.name} color={space.color} size="1.5rem" />
         <span className="ajlist__name">{space.name}</span>
       </h2>
     );

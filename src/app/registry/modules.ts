@@ -93,10 +93,10 @@ export type ModulePlace =
   /** Solo cambia algo por dentro de una pantalla de esta feature (un campo al anotar). */
   | { kind: 'inside'; feature: string };
 
-/** Las tarjetas de Inicio de esta versión, cada una con su módulo. */
+/** Las tarjetas de Inicio que se pueden poner y quitar en esta versión, cada una con su módulo. */
 export function cardsOf(features: readonly FeatureModule[]): KnownCard[] {
   const owner = new Map(features.flatMap((f) => (f.homeCards ?? []).map((c) => [c.id, c.flag ?? f.flag ?? null] as const)));
-  return selectHomeCards(features).map((c) => ({ id: c.id, module: owner.get(c.id) ?? null, defaultVisible: c.defaultVisible }));
+  return selectHomeCards(features).filter((c) => c.pinned !== true).map((c) => ({ id: c.id, module: owner.get(c.id) ?? null, defaultVisible: c.defaultVisible }));
 }
 
 /** Lo que es de este módulo, sitio a sitio y en el orden en que se ve. */

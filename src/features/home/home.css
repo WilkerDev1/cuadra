@@ -256,6 +256,9 @@
   .home-grid { grid-template-columns: minmax(0, 8fr) minmax(0, 4fr); }
 }
 .home-main, .home-side { display: grid; align-content: start; gap: var(--s-8); min-inline-size: 0; }
+/* Una columna sin tarjetas (o con todas calladas) le deja su sitio a la otra. */
+.home-grid > :empty { display: none; }
+.home-grid:has(> :empty) { grid-template-columns: minmax(0, 1fr); }
 @container home (width >= 40rem) and (width < 60rem) {
   .home-side { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-8); }
   .home-side > .home-rec, .home-side > .home-acc:first-child { grid-column: 1 / -1; }
