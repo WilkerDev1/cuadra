@@ -43,6 +43,7 @@ import { mutate, readTx, type CoreDeps, type UowCtx } from '../uow';
 import { kinSql, receiptHeadSql } from './receipts';
 import { OPENING_DESCRIPTION, type OpeningInput } from './accounts';
 import { diffTransaction, transactionHistory, type AuditRecordInput } from './audit';
+import { accountMoney } from './balances';
 import { applyEffects, applyRules, inheritLinks, linksOf, NO_LINKS, rulesFor, type MovementLinks } from './movement-guard';
 import {
   assertAccount,
@@ -51,7 +52,6 @@ import {
   assertLeg,
   assertMaxLength,
   assertWorkspaceCapacity,
-  balancesOf,
   computeWarnings,
   createValidationService,
   draftLegs,
@@ -231,8 +231,8 @@ const isDivided = (l: Loaded): boolean => l.receipt !== null && livePartsOf(l.re
 /** Una parte que se juntó con las demás: existe para que no falte su número. */
 const isJoined = (l: Loaded, t: Transaction): boolean => t.amountMinor === 0 && l.receipt !== null && l.receipt.members[0]!.id !== t.id;
 
-export const contributionOf = (t: Pick<Transaction, 'accountId' | 'amountMinor' | 'direction' | 'status'>): Contribution[] =>
-  t.status === 'active' ? [{ accountId: t.accountId, signedMinor: Money.signed(t.amountMinor, t.direction) }] : [];
+export const contributionOf = (t: Pick<Transaction, 'accountId' | 'amountMinor' | 'direction' | 'status' | 'date'>): Contribution[] =>
+  t.status === 'active' ? [{ accountId: t.accountId, date: t.date, signedMinor: Money.signed(t.amountMinor, t.direction) }] : [];
 
 export const asLeg = (t: Transaction): Leg => ({
   accountId: t.accountId,
@@ -567,13 +567,13 @@ export async function insertBatch(
   // Saldo final negativo por cuenta (una consulta, y solo si alguna cuenta baja: las que suben no avisan).
   const deltas = new Map<Id, Minor>();
   for (const r of rows) {
-    if (r.status !== 'active') continue;
+    if (r.status !== 'active' || r.date > ctx.clock.today()) continue;
     deltas.set(r.accountId, Money.add(deltas.get(r.accountId) ?? 0, Money.signed(r.amountMinor, r.direction)));
   }
   const accountIds = [...deltas.keys()].filter((id) => (deltas.get(id) ?? 0) < 0);
   if (accountIds.length > 0) {
-    for (const b of await balancesOf(ctx.tx, accountIds)) {
-      for (const w of lowBalance(b.accountId, b.balanceMinor, b.reservedMinor)) ctx.warn(w);
+    for (const m of (await accountMoney(ctx.tx, accountIds, ctx.clock.today())).values()) {
+      for (const w of lowBalance(m, m.balanceMinor)) ctx.warn(w);
     }
   }
 

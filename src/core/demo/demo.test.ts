@@ -498,17 +498,18 @@ describe('demo.seedAll', () => {
     }
   });
 
-  it('cuentas: la tarjeta del colmado en negativo con su aviso y una cuenta archivada', async () => {
+  it('cuentas: la tarjeta del colmado con deuda, que no es un aviso, y una cuenta archivada', async () => {
     const accounts = await h.cuadra.accounts.list(ws.colmado, { includeArchived: true });
     const card = accounts.find((a) => a.name === 'Tarjeta de crédito');
-    expect(card?.isNegative).toBe(true);
-    expect(results[0]!.warnings).toContainEqual({ code: 'negative_balance', accountId: card!.id, balanceAfterMinor: card!.balanceMinor });
+    expect(card?.balanceMinor).toBeLessThan(0);
+    expect(card?.isNegative).toBe(false);
+    expect(results[0]!.warnings.filter((w) => w.code === 'negative_balance')).toEqual([]);
     const archived = accounts.filter((a) => a.archivedAt !== null);
     expect(archived.map((a) => a.name)).toEqual(['Cuenta de ahorro anterior']);
     expect(archived[0]?.balanceMinor).toBe(0);
     for (const a of accounts.filter((x) => x.type !== 'card')) expect(a.balanceMinor, a.name).toBeGreaterThanOrEqual(0);
     const dash = await h.cuadra.queries.dashboard(ws.colmado);
-    expect(dash.attention.negativeAccounts.map((a) => a.id)).toContain(card!.id);
+    expect(dash.attention.negativeAccounts).toEqual([]);
   });
 
   it('entradas, salidas, transferencias y saldos iniciales en cada espacio', async () => {

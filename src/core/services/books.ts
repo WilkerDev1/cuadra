@@ -25,7 +25,8 @@ import { insertSql, recordValues, type JournalEntryRecord } from '../sql/rows';
 import type { Id, IsoDate, LedgerClass, Minor, Mutation } from '../types';
 import { mutate, readTx, type CoreDeps, type UowCtx } from '../uow';
 import { cleanName } from './accounts';
-import { minorOf, previousRange, signedSql } from './queries';
+import { balancesBefore } from './balances';
+import { previousRange } from './queries';
 import { assertDate, assertMaxLength, MAX_LABEL_LENGTH, MAX_NOTES_LENGTH } from './validation';
 
 /** Lo que se pide si no se dice cuánto, y lo más que se da de una vez. */
@@ -169,13 +170,9 @@ export function createBooksService(deps: CoreDeps): BooksService {
     const period = async (from: IsoDate, to: IsoDate): Promise<CashPeriod> => {
       const slots = slotsFor(books.chart, { from, to });
       const cells = await readFlowCells(tx, books.scope, { from, to, cuts: slots.cuts });
-      const rows = await tx.all<{ id: string; b: number }>(
-        `SELECT t.account_id AS id, SUM(${signedSql()}) AS b FROM accounts a CROSS JOIN transactions t ON t.workspace_id = a.workspace_id AND t.account_id = a.id
-         WHERE a.workspace_id = ? AND t.status = 'active' AND t.date < ? GROUP BY t.account_id`,
-        [books.scope.workspaceId, from],
-      );
+      const opening = await balancesBefore(tx, books.scope.workspaceId, from);
       const cashIds = new Set(cashAccountIds(books.chart, to));
-      return { openingMinor: rows.reduce((s, r) => s + (cashIds.has(r.id) ? minorOf(r.b) : 0), 0), cells, slots };
+      return { openingMinor: [...opening].reduce((s, [id, minor]) => (cashIds.has(id) ? s + minor : s), 0), cells, slots };
     };
     const now = await period(range.from, range.to);
     const other = compareRange(compare, range.from, range.to);

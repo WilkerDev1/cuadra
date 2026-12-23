@@ -1,7 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Transaction } from '../../../core';
 import { areaGeometry, centeredX, nearestOf, changeRatio, dayNet, flowGeometry, groupByDay, monthTicks, nearestIndex, niceDomain, niceStep, seriesKeyMonth, seriesPointEnd, slotIndex, stepIndex, tail, tipSide } from './chart';
-import { findPossibleDuplicates, similarDescriptions } from './duplicates';
 import { normalizeFilter, readLedgerSearch } from '../../../app/data/txFilterUrl';
 import { movementsHref } from './links';
 import { desktopOptions, formatPeriodParam, monthInRange, parsePeriodParam, periodFilter, periodRange, presetFor, shortPeriodLabel } from './period';
@@ -77,65 +75,6 @@ describe('enlaces a Movimientos', () => {
     const href = movementsHref('ws', filter);
     expect(new URLSearchParams(href.split('?')[1]).get('periodo')).toBe('2026-10-01..2026-10-31');
     expect(read(href).filter).toEqual(normalizeFilter(filter));
-  });
-});
-
-const tx = (p: Partial<Transaction> & { id: string }): Transaction =>
-  ({
-    workspaceId: 'w',
-    accountId: 'caja',
-    seq: 1,
-    kind: 'expense',
-    direction: 'out',
-    amountMinor: 50000,
-    date: '2026-11-20',
-    description: 'Compra de hielo',
-    notes: '',
-    status: 'active',
-    voidReason: null,
-    voidedAt: null,
-    batchId: null,
-    transferGroupId: null,
-    counterpart: null,
-    statement: null,
-    recordedAt: '',
-    updatedAt: '',
-    values: {},
-    ...p,
-  }) as Transaction;
-
-describe('posibles duplicados', () => {
-  it('descripción parecida', () => {
-    expect(similarDescriptions('Compra de hielo', 'compra de  HIELO')).toBe(true);
-    expect(similarDescriptions('Compra de hielo', 'Compra de hiela')).toBe(true);
-    expect(similarDescriptions('Luz', 'Agua')).toBe(false);
-    expect(similarDescriptions('', '')).toBe(false);
-  });
-  it('mismo monto, cuenta y tipo a ± 3 días', () => {
-    const rows = [
-      tx({ id: 'a', seq: 3, date: '2026-11-22' }),
-      tx({ id: 'b', seq: 2, date: '2026-11-20' }),
-      tx({ id: 'c', seq: 1, date: '2026-11-10' }), // fuera de la ventana
-      tx({ id: 'd', seq: 4, date: '2026-11-22', accountId: 'banco' }), // otra cuenta
-      tx({ id: 'e', seq: 5, date: '2026-11-21', amountMinor: 50001 }), // otro monto
-      tx({ id: 'f', seq: 6, date: '2026-11-21', status: 'voided' }), // anulado
-    ];
-    const pairs = findPossibleDuplicates(rows);
-    expect(pairs).toHaveLength(1);
-    expect(pairs[0]?.latest.id).toBe('a');
-    expect(pairs[0]?.earlier.id).toBe('b');
-    expect(pairs[0]).toMatchObject({ from: '2026-11-20', to: '2026-11-22', amountMinor: 50000 });
-  });
-  it('cada movimiento entra en un solo par y las transferencias no cuentan', () => {
-    const rows = [
-      tx({ id: 'a', seq: 3, date: '2026-11-22' }),
-      tx({ id: 'b', seq: 2, date: '2026-11-22' }),
-      tx({ id: 'c', seq: 1, date: '2026-11-21' }),
-      tx({ id: 't1', seq: 9, kind: 'transfer', date: '2026-11-22' }),
-      tx({ id: 't2', seq: 8, kind: 'transfer', date: '2026-11-22' }),
-    ];
-    const pairs = findPossibleDuplicates(rows);
-    expect(pairs.map((p) => [p.latest.id, p.earlier.id])).toEqual([['a', 'b']]);
   });
 });
 

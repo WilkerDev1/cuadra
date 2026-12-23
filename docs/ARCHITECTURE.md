@@ -768,7 +768,7 @@ export interface Workspace {
   createdAt: Timestamp; updatedAt: Timestamp;
 }
 export interface WorkspaceSummary extends Workspace {
-  balanceMinor: Minor; accountCount: number; lastMovementDate: IsoDate | null;
+  balanceMinor: Minor; /* cuentas activas, hoy */ accountCount: number; lastMovementDate: IsoDate | null;
 }
 
 export interface Account {
@@ -777,7 +777,8 @@ export interface Account {
   archivedAt: Timestamp | null; createdAt: Timestamp; updatedAt: Timestamp;
 }
 export interface AccountWithBalance extends Account {
-  balanceMinor: Minor; lastMovementDate: IsoDate | null; isNegative: boolean;
+  balanceMinor: Minor; scheduledMinor: Minor; reservedMinor: Minor; availableMinor: Minor | null; // services/balances.ts
+  lastMovementDate: IsoDate | null; isNegative: boolean; // nunca en tarjetas
   openingTransactionId: Id | null;
 }
 
@@ -941,6 +942,18 @@ export interface TxFilter {
   text?: string;                         // descripción + notas, normalizado
   status?: 'active' | 'voided' | 'all';  // por defecto 'active'
   batchId?: Id;
+  // De una cifra a sus movimientos. Cada uno trae solo los suyos.
+  ids?: Id[];                            // estos y no otros; vacía = ninguno (es la única lista en que vacío no es «todo»)
+  taxIds?: Id[];                         // con alguno de estos impuestos
+  groupId?: Id;                          // las partes de una compra dividida
+  statementId?: Id;                      // lo marcado en una conciliación, terminada o no
+  debtId?: Id;                           // préstamos y abonos de una deuda
+  invoiceId?: Id;                        // los cobros de una factura
+  scheduleId?: Id;                       // lo que registró un fijo; en una transferencia, el lado que sale
+  ledgerAccountId?: Id;                  // los que tocan una cuenta de los libros (sql/ledger-account-filter.ts)
+  reconciled?: boolean;                  // en una conciliación terminada; el campo «Conciliado» a mano va en `fields`
+  hasAttachment?: boolean;
+  incomplete?: boolean;                  // entrada o salida sin categoría; ni deudas ni ajustes de arqueo (= «sin clasificar» de los libros)
   fields?: FieldCondition[];
   reconciled?: boolean;                  // en una conciliación terminada, o no (3.12)
 }
@@ -975,7 +988,8 @@ export function resolvePeriod(range: DateRange | undefined, clock: Clock): { fro
 export function validateRecipe<R extends ViewRecipe>(recipe: R, fields: Field[]): { recipe: R; warnings: Warning[] };
 /** Plantillas referencian claves ('categoria', 'categoria.ventas'); en la BD se guardan ids. */
 export function resolveTemplateRecipe(recipe: unknown, keyMap: TemplateKeyMap): ViewRecipe;
-export function describeFilter(filter: TxFilter, ctx: { fields: Field[]; accounts: Account[] }): string[]; // "Cuenta: Caja", ...
+// "Cuenta: Caja", … `names`: nombre de una deuda, un impuesto, un fijo…, si quien llama lo sabe; si no, "Deuda: una sola".
+export function describeFilter(filter: TxFilter, ctx: { fields: Field[]; accounts: Account[]; names?: ReadonlyMap<Id, string> }): string[];
 
 // src/core/sql/filter.ts
 export function compileFilter(filter: TxFilter, ctx: { workspaceId: Id; clock: Clock; alias?: string }):
@@ -1148,12 +1162,12 @@ export interface SummaryResult {
 
 export interface QueriesService {
   listTransactions(workspaceId: Id, input: { filter: TxFilter; sort?: TxSort; limit?: number; cursor?: string }):
-    Promise<Page<TransactionRow> & { totals: Totals }>;          // totales del conjunto filtrado completo
+    Promise<Page<TransactionRow> & { totals: Totals; cash: CashTotals }>; // del conjunto filtrado completo; `cash`, hasta hoy
   /** Agrupado por día con subtotal diario, para la lista móvil. */
   listByDay(workspaceId: Id, input: { filter: TxFilter; limit?: number; cursor?: string }):
     Promise<Page<{ date: IsoDate; inMinor: Minor; outMinor: Minor; items: TransactionRow[] }>>;
-  totals(workspaceId: Id, filter: TxFilter): Promise<Totals>;
-  balances(workspaceId: Id, opts?: { asOf?: IsoDate }): Promise<{ byAccount: Record<Id, Minor>; totalMinor: Minor }>;
+  totals(workspaceId: Id, filter: TxFilter, opts?: { untilToday?: boolean }): Promise<Totals>;
+  balances(workspaceId: Id, opts?: { asOf?: IsoDate }): Promise<{ byAccount: Record<Id, Minor>; totalMinor: Minor; archivedMinor: Minor }>;
   /** Serie de saldo diario/mensual (gráfica de línea). */
   balanceSeries(workspaceId: Id, input: { accountIds?: Id[]; period: DateRange; unit: 'day' | 'month' }):
     Promise<Array<{ key: string; balanceMinor: Minor }>>;
@@ -1165,7 +1179,7 @@ export interface QueriesService {
     negativeAccounts: AccountWithBalance[]; isEmpty: boolean;
     backup: { lastVerifiedAt: Timestamp | null; reminderDays: number; overdue: boolean };
   }>;
-  /** Panel de escritorio completo en una llamada (4 sentencias en una transacción de lectura). */
+  /** Panel de escritorio completo en una llamada (una transacción de lectura; tope de viajes en queryPlans.test.ts). */
   dashboard(workspaceId: Id, opts?: DashboardOptions): Promise<DashboardData>;
 }
 // DashboardOptions: { period?, months? (1–60, 12), seriesUnit? ('day'|'week'|'month'), breakdown?: GroupBy,
@@ -1174,8 +1188,8 @@ export interface QueriesService {
 //   comparación, top de categorías y contactos, attention { negativeAccounts, unbalancedBatches,
 //   possibleDuplicates, backup }, recent, y para las gráficas del periodo (§5.5):
 //   - daily: un punto por día del periodo { date, inMinor, outMinor, netMinor, balanceMinor, count }, hasta
-//     hoy o, si hay movimientos con fecha posterior, hasta el último (sin pasar del fin del periodo): sus sumas
-//     son las de period.totals. Como mucho 1 100 días (los últimos).
+//     hoy o, si hay movimientos con fecha posterior, hasta el último (sin pasar del fin del periodo). Las sumas
+//     de los días hasta hoy son las de period.totals: lo fechado después aún no ha entrado ni salido. Como mucho 1 100 días (los últimos).
 //   - dailyOpeningMinor: saldo total al cierre del día anterior al primer punto.
 //   - previousDaily: { openingMinor, balances: [{ date, balanceMinor }] } del periodo anterior equivalente, o null.
 //   Tipos exactos en src/core/services/queries.ts; la fachada exporta además groupFilter() (clic en
@@ -1515,7 +1529,7 @@ export type BackupTable = 'workspaces' | 'accounts' | 'batches' | 'fields' | 'fi
 
 **Lecturas.**
 - `listTransactions`: las páginas con cursor reutilizan los totales de la primera si el filtro resuelto es el mismo y `total_changes()` no cambió (una sola conexión, ADR-9). El tipo de retorno no cambia.
-- `dashboard`: los posibles duplicados se buscan primero en la ventana de 90 días y solo se cruzan las filas cuyo monto se repite en la misma cuenta, sentido y tipo. Con 20 000 movimientos el panel del año baja de unos 146 a unos 118 ms en Node (prueba `queries.perf.test.ts`, umbral 150 ms).
+- `dashboard`: los posibles duplicados se buscan solo en los últimos 30 días y con la regla de las señales (3.10, «Duplicados»). Con 100 000 movimientos, 17 ms de los 144 del panel del mes en Node; el cruce anterior, de 90 días, costaba 29.
 - Worker `memory-idb`: un `run` solo cuenta como escritura si `sqlite3_stmt_readonly` dice que puede escribir, y un `exec` de solo BEGIN/COMMIT/END/ROLLBACK no cuenta. Las lecturas ya no vuelcan la base a IndexedDB.
 
 **Vistas.** Una vista nunca ensancha su filtro: ver la regla en 3.4. Aviso nuevo `{ code: 'option_missing'; fieldId; optionId }`, con su texto en `errors.warning.option_missing`.
@@ -1627,8 +1641,10 @@ export interface SignalsService {
 | `late_void` | Se anuló 7 días o más después de anotarlo | `days`, `reason` |
 | `changed_after_count` | Se tocó algo que ya entraba en un arqueo, o se añadió con fecha de más de 3 días antes | `change`, `countDate` |
 | `unusual_amount` | Está muy por encima de lo habitual en su categoría (mediana y MAD sobre el logaritmo, con 12 movimientos o más) | `category`, `usualMinor`, `times`, `samples` |
-| `duplicate` | Mismo monto, cuenta y descripción a 3 días o menos, si no es rutina | `otherId`, `otherSeq`, `otherDate`, `days` |
+| `duplicate` | Misma cuenta, sentido y monto, con descripción parecida y a 3 días o menos | `otherId`, `otherSeq`, `otherDate`, `days` |
 | `count_difference` | Un arqueo no cuadró por un 0,5 % o más de lo esperado | `account`, `expectedMinor`, `countedMinor`, `differenceMinor`, `adjusted` |
+
+**Duplicados.** Hay una sola regla (`core/duplicates.ts`; las consultas, en `services/duplicates.ts`) para los cinco sitios que avisan: anotar, la tabla de captura, importar, las señales e Inicio. No se avisa dentro de una misma tanda, ni con números de factura distintos, ni con números distintos en la descripción, ni de lo que se anota casi cada día. Una transferencia cuenta una vez y una compra dividida, entera. Revisar la señal quita el aviso en los demás sitios, también al corregir cualquiera de los dos; si después cambian el monto o la fecha, vuelve a salir. Importar distingue además lo idéntico, que se salta por defecto, y lo repetido dentro del archivo. `services/duplicates.test.ts` pasa cada caso por los cinco sitios.
 
 **Respaldo.** Restaurar todo trae la cadena tal cual. Importar un espacio le da ids nuevos, así que empieza otra cadena; en la acción `workspace_import` quedan el último hash del original y si cuadraba (`sourceChainHash`, `sourceChainPos`, `sourceChainOk`). Sus cierres llegan sin código (`PeriodClosing.code` es `null`), porque el del papel es del libro original. Al borrar un espacio, el historial de instalación guarda el hash con el que acababa (`chainPos`, `chainHash`).
 
@@ -1971,8 +1987,8 @@ Ningún servicio se da por terminado sin sus pruebas en verde. Todas usan `creat
 
 | # | Invariante |
 |---|---|
-| I-1 | Saldo de una cuenta = Σ con signo de sus movimientos **activos** de todo tipo |
-| I-2 | Saldo del espacio = Σ saldos de sus cuentas (incluidas archivadas) |
+| I-1 | Saldo de una cuenta = Σ con signo de sus movimientos **activos** de todo tipo con fecha **hasta hoy**. Lo fechado después va aparte (`scheduledMinor`, «Con lo ya fechado») |
+| I-2 | Total del espacio = Σ saldos de sus cuentas **activas**. Lo que quede en archivadas va aparte (`archivedMinor`, «En cuentas archivadas») |
 | I-3 | Entradas/salidas solo cuentan `income`/`expense`; transferencias y saldo inicial van en líneas propias |
 | I-4 | En el espacio, Σ transferencias entrantes = Σ salientes (activas) |
 | I-5 | Saldo inicial del periodo + saldos iniciales en el periodo + entradas − salidas + transf. entrantes − transf. salientes = saldo final (por cuenta y total) |
@@ -2019,9 +2035,11 @@ Ningún servicio se da por terminado sin sus pruebas en verde. Todas usan `creat
 20. `checksum distinto de una migración aplicada → migration_checksum`
 21. `foreign_keys está activo al abrir (PRAGMA foreign_keys = 1)`
 
+**`src/core/services/balances.test.ts`**: el dinero, definido una vez en `services/balances.ts` (`accountMoney`, `spaceMoney`). Con un movimiento futuro, una cuenta archivada con dinero y una tarjeta con deuda, Cuentas, Inicio, Espacios, arqueo, proyección y avisos dicen lo mismo. Lo disponible es el saldo menos los apartados abiertos; en una tarjeta no existe, así que en el total ni suma ni resta. Ninguna pantalla suma ni ninguna consulta reescribe esas definiciones.
+
 **`src/core/services/accounts.test.ts`**
 22. `saldo = inicial + entradas − salidas ± transferencias, sin anulados`
-23. `saldo del espacio = suma de saldos de cuentas, incluidas archivadas`
+23. `saldo del espacio = suma de los saldos de las cuentas activas; lo archivado va aparte`
 24. `una salida que deja la cuenta en negativo se guarda con aviso negative_balance`
 25. `cuenta archivada conserva movimientos y rechaza nuevos (account_archived)`
 26. `balances asOf excluye movimientos posteriores a la fecha`

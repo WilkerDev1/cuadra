@@ -1,6 +1,6 @@
 // Criterios activos de un filtro como chips («Tipo: Salida», «Categoría: Materiales +1»), cada uno con su
 // filtro sin ese criterio. El periodo no sale aquí: tiene su propio selector.
-import type { Account, Field, FieldCondition, Minor, TxFilter } from '../../../core';
+import { FILTER_FLAGS, FILTER_LINKS, type Account, type Field, type FieldCondition, type Minor, type TxFilter } from '../../../core';
 
 export interface FilterChip {
   id: string;
@@ -15,6 +15,8 @@ export interface ChipsCtx {
   money: (minor: Minor) => string;
   date: (iso: string) => string;
   t: (key: string, params?: Record<string, string | number>) => string;
+  /** Nombre de lo que no es cuenta ni campo (impuesto, deuda, factura, fijo…), si la pantalla lo sabe. */
+  names?: ReadonlyMap<string, string>;
   /** Cuenta fija de la pantalla: no se muestra ni se puede quitar. */
   fixedAccountId?: string;
 }
@@ -94,9 +96,23 @@ export function filterChips(filter: TxFilter, ctx: ChipsCtx): FilterChip[] {
     const { batchId: _b, ...rest } = filter;
     chips.push({ id: 'batch', label: ctx.t('ledger.filter.batch'), value: ctx.t('ledger.filter.batchOne'), without: rest });
   }
-  if (filter.reconciled !== undefined) {
-    const { reconciled, ...rest } = filter;
-    chips.push({ id: 'reconciled', label: ctx.t('ledger.filter.reconciled'), value: ctx.t(reconciled ? 'ledger.filter.reconciled.yes' : 'ledger.filter.reconciled.no'), without: rest });
+  const without = (key: keyof TxFilter): TxFilter => {
+    const rest: TxFilter = { ...filter };
+    delete rest[key];
+    return rest;
+  };
+  const chosen = (n: number) => ctx.t(n === 0 ? 'ledger.filter.none' : 'ledger.filter.chosen', { n });
+  if (filter.ids !== undefined) chips.push({ id: 'ids', label: ctx.t('ledger.filter.ids'), value: chosen(filter.ids.length), without: without('ids') });
+  if (filter.taxIds !== undefined && filter.taxIds.length > 0) {
+    const names = filter.taxIds.flatMap((id) => ctx.names?.get(id) ?? []);
+    chips.push({ id: 'taxIds', label: ctx.t('ledger.filter.taxIds'), value: names.length === filter.taxIds.length ? many(names, ctx.t) : chosen(filter.taxIds.length), without: without('taxIds') });
+  }
+  for (const key of FILTER_LINKS) {
+    const id = filter[key];
+    if (id !== undefined) chips.push({ id: key, label: ctx.t(`ledger.filter.${key}`), value: ctx.names?.get(id) ?? ctx.t(`ledger.filter.${key}.one`), without: without(key) });
+  }
+  for (const key of FILTER_FLAGS) {
+    if (filter[key] !== undefined) chips.push({ id: key, label: ctx.t(`ledger.filter.${key}`), value: ctx.t(filter[key] ? 'ledger.value.yes' : 'ledger.value.no'), without: without(key) });
   }
   for (const cond of filter.fields ?? []) {
     const field = ctx.fields.find((f) => f.id === cond.fieldId);

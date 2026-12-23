@@ -1,5 +1,5 @@
 // Apartados (docs/ARCHITECTURE.md 3.13): dinero separado dentro de una cuenta para algo, sin moverlo. No es un
-// movimiento: no toca el saldo, ni el arqueo, ni los informes; solo baja el disponible (services/available.ts).
+// movimiento: no toca el saldo, ni el arqueo, ni los informes; solo baja el disponible (services/balances.ts).
 //
 // - Lo apartado es la suma de sus líneas, que solo crecen: sacar es una línea negativa, nada se reescribe.
 // - No se aparta más de lo disponible hoy ni se saca más de lo que había en esa fecha.
@@ -15,7 +15,7 @@ import type { Goal, GoalMove, Id, IsoDate, Minor, Mutation } from '../types';
 import { mutate, readTx, type CoreDeps, type UowCtx } from '../uow';
 import { cleanName, requireAccount } from './accounts';
 import type { AuditRecordInput } from './audit';
-import { availableOf, reservedSql } from './available';
+import { accountMoney } from './balances';
 import { assertMaxLength, isStorableDate, MAX_LABEL_LENGTH, MAX_NOTES_LENGTH } from './validation';
 import { requireWorkspace } from './workspaces';
 
@@ -176,14 +176,9 @@ async function requireGoal(tx: SqlExecutor, id: Id, today: IsoDate): Promise<Goa
 
 /** Disponible de una cuenta con el dinero que hay hoy: lo fechado para después aún no se puede apartar. */
 async function availableToday(tx: SqlExecutor, accountId: Id, today: IsoDate): Promise<Minor> {
-  const r = await tx.get<{ type: string; b: number; r: number }>(
-    `SELECT a.type, COALESCE((SELECT SUM(CASE t.direction WHEN 'in' THEN t.amount_minor ELSE -t.amount_minor END) FROM transactions t
-        WHERE t.account_id = a.id AND t.status = 'active' AND t.date <= ?), 0) AS b, ${reservedSql('a.id')} AS r
-     FROM accounts a WHERE a.id = ?`,
-    [today, accountId],
-  );
-  if (r === undefined) throw new DomainError('not_found', { entity: 'account', id: accountId });
-  const available = availableOf(r.type, Number(r.b), Number(r.r));
+  const money = (await accountMoney(tx, [accountId], today)).get(accountId);
+  if (money === undefined) throw new DomainError('not_found', { entity: 'account', id: accountId });
+  const available = money.availableMinor;
   if (available === null) throw new DomainError('goal_exceeds_balance', { reason: 'card', accountId });
   return available;
 }

@@ -7,13 +7,14 @@
 //            `AAAA-MM-DD..AAAA-MM-DD` (cualquiera de los dos lados puede faltar: `..2026-11-30`).
 //   cuenta   uno o varios ids de cuenta separados por comas.
 //   f        un `TxFilter` (o parte de él) en JSON UTF-8 codificado en base64url sin relleno. Puede traer
-//            cualquier criterio (kinds, amount, text, status, batchId, fields, e incluso period/accountIds).
+//            cualquier criterio (kinds, amount, text, status, batchId, ids, debtId, reconciled, fields… e incluso
+//            period/accountIds).
 //   vista    id de una vista guardada de tipo filtro: se abre y se reescribe como los parámetros de arriba.
 //
 // Precedencia: valores por defecto < `f` < `periodo`/`cuenta`. Un `f` o un `periodo` mal formados se ignoran
 // (no rompen la pantalla). Sin `periodo` ni `f.period`, el periodo es el de por defecto de la pantalla
 // (`this_month` en Movimientos).
-import { parseViewRecipe, PERIOD_PRESETS, type DateRange, type Id, type PeriodPreset, type TxFilter } from '../../core';
+import { FILTER_FLAGS, FILTER_LINKS, parseViewRecipe, PERIOD_PRESETS, type DateRange, type Id, type PeriodPreset, type TxFilter } from '../../core';
 
 export const PARAM = { period: 'periodo', account: 'cuenta', filter: 'f', view: 'vista' } as const;
 
@@ -88,7 +89,10 @@ export function normalizeFilter(filter: TxFilter): TxFilter {
   if (text !== '') out.text = text;
   if (filter.status !== undefined && filter.status !== 'active') out.status = filter.status;
   if (filter.batchId !== undefined) out.batchId = filter.batchId;
-  if (filter.reconciled !== undefined) out.reconciled = filter.reconciled;
+  if (filter.ids !== undefined) out.ids = [...new Set(filter.ids)].sort(); // vacía es «ninguno»: se queda
+  if (filter.taxIds !== undefined && filter.taxIds.length > 0) out.taxIds = [...new Set(filter.taxIds)].sort();
+  for (const k of FILTER_LINKS) if (filter[k] !== undefined) out[k] = filter[k];
+  for (const k of FILTER_FLAGS) if (filter[k] !== undefined) out[k] = filter[k];
   if (filter.fields !== undefined && filter.fields.length > 0) {
     out.fields = [...filter.fields].sort((a, b) => (a.fieldId < b.fieldId ? -1 : a.fieldId > b.fieldId ? 1 : 0));
   }

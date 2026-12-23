@@ -364,7 +364,7 @@ describe('nadie se confunde', () => {
     expect((await c.queries.dashboard(ws)).attention.possibleDuplicates.count).toBe(0);
     expect(await c.signals.list(ws)).toEqual([]);
     const twin = await buy(10_000, { date: '2026-06-11' });
-    expect((await c.queries.dashboard(ws)).attention.possibleDuplicates.items).toEqual([{ transactionId: twin.id, duplicateOfId: t.id }]);
+    expect((await c.queries.dashboard(ws)).attention.possibleDuplicates.items).toMatchObject([{ transactionId: twin.id, duplicateOfId: t.id, amountMinor: 10_000 }]);
     expect((await c.signals.list(ws)).map((s) => [s.rule, s.facts['amountMinor']])).toEqual([['duplicate', 10_000]]);
   });
 

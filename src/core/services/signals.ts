@@ -8,9 +8,6 @@ import {
   BACKDATED_HIGH_DAYS,
   COUNT_GRACE_DAYS,
   COUNT_TOLERANCE_SHARE,
-  DUPLICATE_DAYS,
-  duplicatePairs,
-  isRoutine,
   LATE_VOID_DAYS,
   LOWERED_AFTER_HOURS,
   LOWERED_MIN_SHARE,
@@ -22,9 +19,9 @@ import {
   unusualAmounts,
 } from '../signals';
 import { insertSql, recordValues, type SignalReviewRecord } from '../sql/rows';
-import { normalizeSearch } from '../text';
 import type { Id, IsoDate, Mutation, Signal } from '../types';
 import { mutate, readTx, type CoreDeps } from '../uow';
+import { findDuplicates } from './duplicates';
 import { receiptHeadIdSql, receiptHeadSql, receiptMinorSql } from './receipts';
 import { assertMaxLength, MAX_NOTES_LENGTH } from './validation';
 import { requireWorkspace } from './workspaces';
@@ -223,52 +220,28 @@ async function unusual(tx: SqlExecutor, ws: Id): Promise<Signal[]> {
 }
 
 async function duplicates(tx: SqlExecutor, ws: Id): Promise<Signal[]> {
-  const rows = await tx.all<Subject & { reference: string | null }>(
-    `SELECT ${ROW},
-       (SELECT group_concat(COALESCE(v.value_text, v.value_number), ' ') FROM transaction_field_values v JOIN fields f ON f.id = v.field_id
-        WHERE v.transaction_id = t.id AND f.role = 'reference') AS reference
-     FROM (SELECT t.*, LAG(t.date) OVER w AS prev, LEAD(t.date) OVER w AS next FROM (
-             SELECT ${SUBJECT} FROM transactions t WHERE t.workspace_id = ? AND t.status = 'active' AND t.kind <> 'opening' AND ${ONE_THING}
-           ) t WHERE t.amount_minor > 0
-           WINDOW w AS (PARTITION BY t.account_id, t.direction, t.amount_minor ORDER BY t.date)) t
-     WHERE julianday(t.date) - julianday(t.prev) <= ${DUPLICATE_DAYS} OR julianday(t.next) - julianday(t.date) <= ${DUPLICATE_DAYS}`,
-    [ws],
-  );
-  const pairs = duplicatePairs(
-    rows.map((t) => ({
-      ...t,
-      recordedAt: t.recorded_at,
-      batchId: t.batch_id,
-      group: JSON.stringify([t.account_id, t.kind, t.direction, t.amount_minor, normalizeSearch(t.description)]),
-      reference: t.reference === null ? null : normalizeSearch(t.reference),
-    })),
-    diffDays,
-  );
-  const spread = pairs.filter((p) => p.days > 0);
-  const habits = new Map(
-    (spread.length === 0 ? [] : await tx.all<{ account_id: string; description: string; n: number; first: string; last: string }>(
-      `SELECT account_id, description, COUNT(*) AS n, MIN(date) AS first, MAX(date) AS last FROM transactions t
-       WHERE workspace_id = ? AND status = 'active' AND ${receiptHeadSql('t')} AND description IN (SELECT value FROM json_each(?)) GROUP BY account_id, description`,
-      [ws, JSON.stringify([...new Set(spread.map((p) => p.later.description))])],
-    )).map((h) => [`${h.account_id}:${h.description}`, isRoutine(h.n, diffDays(h.first, h.last))]),
-  );
-  const kept = pairs.filter(({ later, days }) => days === 0 || habits.get(`${later.account_id}:${later.description}`) !== true);
-  kept.sort((a, b) => (a.later.date < b.later.date ? -1 : a.later.date > b.later.date ? 1 : a.later.id < b.later.id ? -1 : 1));
-  return onePerBatch(
-    kept.map(({ earlier, later, days }): Found => ({
-      // Volver a cargar una tabla o un archivo entero es un descuido, no cien.
-      group: later.batch_id === null || earlier.batch_id === null ? null : `${earlier.batch_id}:${later.batch_id}`,
-      signal: about(later, 'duplicate', 'normal', [earlier.id, later.amount_minor, later.date, earlier.date], {
-        otherId: earlier.id, otherSeq: Number(earlier.seq), otherDate: earlier.date, days, on: localDay(later.recorded_at),
-      }),
-    })),
-  );
+  return (await findDuplicates(tx, ws)).map(({ key, earlier, later, days, count }) => ({
+    key,
+    rule: 'duplicate',
+    weight: 'normal',
+    date: later.date,
+    transactionId: later.id,
+    cashCountId: null,
+    accountId: later.accountId,
+    facts: {
+      seq: later.seq, description: later.description, kind: later.kind, direction: later.direction, amountMinor: later.amountMinor,
+      otherId: earlier.id, otherSeq: earlier.seq, otherDate: earlier.date, days, on: localDay(later.recordedAt),
+      ...(count > 1 ? { batchCount: count } : {}),
+    },
+    reviewed: null,
+  }));
 }
 
 async function countDifferences(tx: SqlExecutor, ws: Id): Promise<Signal[]> {
   const rows = await tx.all<{ id: string; account_id: string; account: string; date: string; expected: number; counted: number; adjustment: string | null }>(
-    `SELECT c.id, c.account_id, a.name AS account, c.date, c.expected_minor AS expected, c.counted_minor AS counted, c.adjustment_transaction_id AS adjustment
+    `SELECT c.id, c.account_id, a.name AS account, c.date, c.expected_minor AS expected, c.counted_minor AS counted, t.id AS adjustment
      FROM cash_counts c JOIN accounts a ON a.id = c.account_id
+       LEFT JOIN transactions t ON t.id = c.adjustment_transaction_id AND t.status = 'active'
      WHERE c.workspace_id = ? AND c.counted_minor <> c.expected_minor
        AND abs(c.counted_minor - c.expected_minor) >= abs(c.expected_minor) * ${COUNT_TOLERANCE_SHARE} ORDER BY c.created_at, c.id`,
     [ws],

@@ -21,17 +21,14 @@ import {
   type FieldRecord,
   type WorkspaceRecord,
 } from '../sql/rows';
-import { editDistance, normalizeSearch } from '../text';
 import type { Direction, FieldValue, FieldValues, Id, IsoDate, Minor, TxKind, Warning } from '../types';
 import type { CoreDeps } from '../uow';
+import { accountMoney, type AccountMoney } from './balances';
+import { matchExisting, type ExistingCharge } from './duplicates';
 import type { TransferDraft, TxDraft } from './transactions';
-import { reservedSql } from './available';
-import { receiptHeadSql, receiptMinorSql } from './receipts';
 
 /** Aviso far_date: fecha a más de estos días de hoy (prueba 84). */
 export const FAR_DATE_DAYS = 90;
-/** Aviso possible_duplicate: mismo monto, cuenta y descripción parecida en ± estos días (prueba 85). */
-export const DUPLICATE_WINDOW_DAYS = 3;
 
 export interface ValidationService {
   /** Validaciones duras: lanza DomainError (invalid_amount, invalid_date, description_required, account_archived…). */
@@ -294,22 +291,10 @@ export function assertLeg(
 
 // ── Avisos suaves ────────────────────────────────────────────────────────────────────
 
-/** ¿Dos descripciones son "parecidas"? Sin mayúsculas ni tildes; igual, contenida o con ≤ 1–2 erratas. */
-export function similarDescriptions(a: string, b: string): boolean {
-  const x = normalizeSearch(a);
-  const y = normalizeSearch(b);
-  if (x === '' || y === '') return false;
-  if (x === y) return true;
-  const shorter = Math.min(x.length, y.length);
-  if (shorter >= 4 && (x.includes(y) || y.includes(x))) return true;
-  const longer = Math.max(x.length, y.length);
-  const tolerance = longer >= 8 ? 2 : longer >= 4 ? 1 : 0;
-  return tolerance > 0 && Math.abs(x.length - y.length) <= tolerance && editDistance(x, y) <= tolerance;
-}
-
-/** Contribución con signo de un lado al saldo de su cuenta. */
+/** Contribución con signo de un lado al saldo de su cuenta. La fecha dice si ya cuenta en el de hoy. */
 export interface Contribution {
   accountId: Id;
+  date: IsoDate;
   signedMinor: Minor;
 }
 
@@ -327,45 +312,29 @@ export interface WarnOptions {
   today: IsoDate;
   /** zero_amount, far_date, before_opening. Por defecto true. */
   basic?: boolean;
-  /** possible_duplicate (una consulta por lote). Por defecto true. */
+  /** possible_duplicate (una consulta por lote; alguna más solo si algo se parece). Por defecto true. */
   duplicates?: boolean;
-  /** negative_balance con saldo corrido en el orden de los items. Por defecto true. */
+  /** negative_balance: el saldo de hoy (balances.ts), corrido en el orden de los items. Por defecto true. */
   negative?: boolean;
 }
 
-type DuplicateCandidate = {
-  id: string;
-  seq: number;
-  account_id: string;
-  direction: string;
-  amount_minor: number;
-  date: string;
-  description: string;
-};
+/** Valores que podrían ser un número de factura: cuáles lo son lo dice el papel del campo. */
+export const referencesOf = (values: FieldValues): Record<Id, string> =>
+  Object.fromEntries(Object.entries(values).flatMap(([id, v]) => (v.type === 'text' || v.type === 'number' ? [[id, String(v.value)]] : [])));
 
 const placeholders = (n: number) => Array.from({ length: n }, () => '?').join(', ');
 
+/** Lo que se avisa de una cuenta que acaba de bajar: en negativo o, si no, por debajo de lo apartado. En una tarjeta, nada. */
+export function lowBalance(m: Pick<AccountMoney, 'accountId' | 'reservedMinor' | 'availableMinor'>, balanceAfterMinor: Minor): Warning[] {
+  if (m.availableMinor === null) return [];
+  if (balanceAfterMinor < 0) return [{ code: 'negative_balance', accountId: m.accountId, balanceAfterMinor }];
+  return balanceAfterMinor < m.reservedMinor ? [{ code: 'reserved_over_balance', accountId: m.accountId, availableMinor: balanceAfterMinor - m.reservedMinor }] : [];
+}
+
 /**
  * Avisos de varios guardados en orden (captura en tabla: el saldo corre fila a fila). Tolera borradores a
- * medio escribir: lo que no es válido simplemente no avisa. Como mucho tres consultas.
+ * medio escribir: lo que no es válido simplemente no avisa. Tres consultas, salvo que algo se parezca a lo ya anotado.
  */
-/** Saldo de unas cuentas (todo lo activo) y lo apartado en ellas, en una sentencia. La de un san no sale: en contra es una deuda, no un descubierto. */
-export async function balancesOf(tx: SqlExecutor, accountIds: readonly Id[]): Promise<Array<{ accountId: Id; balanceMinor: Minor; reservedMinor: Minor }>> {
-  const rows = await tx.all<{ id: string; b: number; r: number }>(
-    `SELECT a.id, COALESCE((SELECT SUM(CASE t.direction WHEN 'in' THEN t.amount_minor ELSE -t.amount_minor END)
-         FROM transactions t WHERE t.account_id = a.id AND t.status = 'active'), 0) AS b, ${reservedSql('a.id')} AS r
-     FROM accounts a WHERE a.id IN (${placeholders(accountIds.length)}) AND a.held_for IS NULL`,
-    accountIds,
-  );
-  return rows.map((r) => ({ accountId: r.id, balanceMinor: Number(r.b), reservedMinor: Number(r.r) }));
-}
-
-/** Lo que se avisa de una cuenta que acaba de bajar: en negativo o, si no, por debajo de lo apartado. */
-export function lowBalance(accountId: Id, balanceAfterMinor: Minor, reservedMinor: Minor): Warning[] {
-  if (balanceAfterMinor < 0) return [{ code: 'negative_balance', accountId, balanceAfterMinor }];
-  return balanceAfterMinor < reservedMinor ? [{ code: 'reserved_over_balance', accountId, availableMinor: balanceAfterMinor - reservedMinor }] : [];
-}
-
 export async function computeWarnings(tx: SqlExecutor, items: readonly WarnItem[], opts: WarnOptions): Promise<Warning[][]> {
   const basic = opts.basic ?? true;
   const duplicates = opts.duplicates ?? true;
@@ -377,15 +346,9 @@ export async function computeWarnings(tx: SqlExecutor, items: readonly WarnItem[
   if (accountIds.length === 0) return out;
   const excluded = new Set(items.flatMap((it) => it.excludeIds ?? []));
 
-  // Saldos actuales (todo lo activo, de cualquier fecha: I-1).
-  const balances = new Map<Id, Minor>();
-  const reserved = new Map<Id, Minor>();
-  if (negative) {
-    for (const r of await balancesOf(tx, accountIds)) {
-      balances.set(r.accountId, r.balanceMinor);
-      reserved.set(r.accountId, r.reservedMinor);
-    }
-  }
+  // Lo que hay hoy. Lo fechado para después no lo mueve: de eso avisa la proyección.
+  const money = negative ? await accountMoney(tx, accountIds, opts.today) : new Map<Id, AccountMoney>();
+  const countsToday = (date: string) => !isStorableDate(date) || date <= opts.today;
 
   // Saldos iniciales activos (los del propio lote mandan sobre los guardados).
   const openings = new Map<Id, IsoDate>();
@@ -401,31 +364,20 @@ export async function computeWarnings(tx: SqlExecutor, items: readonly WarnItem[
     }
   }
 
-  // Candidatos a duplicado: misma cuenta, ventana de fechas del lote ± 3 días.
-  const candidates = new Map<string, DuplicateCandidate[]>();
-  if (duplicates) {
-    const dates = items.flatMap((it) => it.legs.filter((l) => l.kind !== 'opening').map((l) => l.date)).filter(isStorableDate);
-    if (dates.length > 0) {
-      const min = dates.reduce((a, b) => (b < a ? b : a));
-      const max = dates.reduce((a, b) => (b > a ? b : a));
-      const rows = await tx.all<DuplicateCandidate>(
-        // Una compra dividida se compara entera: una vez y con su total.
-        `SELECT t.id, t.seq, t.account_id, t.direction, ${receiptMinorSql('t')} AS amount_minor, t.date, t.description FROM transactions t
-         WHERE t.status = 'active' AND t.kind <> 'opening' AND t.account_id IN (${placeholders(accountIds.length)}) AND ${receiptHeadSql('t')}
-           AND t.date BETWEEN date(?, '-${DUPLICATE_WINDOW_DAYS} days') AND date(?, '+${DUPLICATE_WINDOW_DAYS} days')`,
-        [...accountIds, min, max],
-      );
-      for (const r of rows) {
-        if (excluded.has(r.id)) continue;
-        const key = `${r.account_id}|${r.direction}|${Number(r.amount_minor)}`;
-        const list = candidates.get(key);
-        if (list) list.push(r);
-        else candidates.set(key, [r]);
-      }
-    }
-  }
+  // Posibles duplicados: la regla y sus excepciones están en core/duplicates.ts.
+  const drafts = items.flatMap((it, index) =>
+    it.legs.flatMap((leg) => {
+      const oneSide = leg.kind !== 'opening' && !(leg.kind === 'transfer' && leg.direction === 'in');
+      if (!duplicates || !oneSide || !isStorableDate(leg.date) || !Money.isValidAmount(leg.amountMinor)) return [];
+      return [{ index, draft: { ...leg, references: referencesOf(leg.values), editing: it.excludeIds ?? [] } }];
+    }),
+  );
+  const repeated = new Map<number, ExistingCharge[]>();
+  (await matchExisting(tx, drafts.map((d) => d.draft), { excludeIds: excluded })).forEach((match, i) => {
+    if (match !== null) repeated.set(drafts[i]!.index, [...(repeated.get(drafts[i]!.index) ?? []), match]);
+  });
 
-  const running = new Map(balances);
+  const running = new Map([...money].map(([id, m]) => [id, m.balanceMinor]));
   items.forEach((it, index) => {
     const warnings = out[index]!;
     const seen = new Set<string>();
@@ -450,27 +402,16 @@ export async function computeWarnings(tx: SqlExecutor, items: readonly WarnItem[
       }
     }
 
-    if (duplicates) {
-      for (const leg of it.legs) {
-        if (leg.kind === 'opening' || !isStorableDate(leg.date) || !Money.isValidAmount(leg.amountMinor)) continue;
-        const list = candidates.get(`${leg.accountId}|${leg.direction}|${leg.amountMinor}`) ?? [];
-        let best: { c: DuplicateCandidate; gap: number } | null = null;
-        for (const c of list) {
-          const gap = Math.abs(diffDays(c.date, leg.date));
-          if (gap > DUPLICATE_WINDOW_DAYS || !similarDescriptions(c.description, leg.description)) continue;
-          if (!best || gap < best.gap || (gap === best.gap && Number(c.seq) > Number(best.c.seq))) best = { c, gap };
-        }
-        if (best) push({ code: 'possible_duplicate', transactionId: best.c.id, seq: Number(best.c.seq) });
-      }
-    }
+    for (const match of repeated.get(index) ?? []) push({ code: 'possible_duplicate', transactionId: match.id, seq: match.seq });
 
     if (negative) {
       const delta = new Map<Id, Minor>();
       for (const leg of it.legs) {
-        if (!Money.isValidAmount(leg.amountMinor)) continue;
+        if (!Money.isValidAmount(leg.amountMinor) || !countsToday(leg.date)) continue;
         delta.set(leg.accountId, Money.add(delta.get(leg.accountId) ?? 0, Money.signed(leg.amountMinor, leg.direction)));
       }
       for (const p of it.previous ?? []) {
+        if (!countsToday(p.date)) continue;
         delta.set(p.accountId, Money.sub(delta.get(p.accountId) ?? 0, p.signedMinor));
       }
       for (const [accountId, d] of delta) {
@@ -478,7 +419,8 @@ export async function computeWarnings(tx: SqlExecutor, items: readonly WarnItem[
         if (now === undefined) continue;
         const after = Money.add(now, d);
         running.set(accountId, after);
-        if (d < 0) for (const w of lowBalance(accountId, after, reserved.get(accountId) ?? 0)) push(w);
+        const low = money.get(accountId);
+        if (d < 0 && low !== undefined) for (const w of lowBalance(low, after)) push(w);
       }
     }
   });
@@ -523,8 +465,8 @@ type EditingState = {
 
 async function loadEditing(tx: SqlExecutor, editingId: Id | undefined): Promise<EditingState | null> {
   if (editingId === undefined) return null;
-  const rows = await tx.all<{ id: string; account_id: string; direction: string; amount_minor: number; status: string }>(
-    `SELECT id, account_id, direction, amount_minor, status FROM transactions
+  const rows = await tx.all<{ id: string; account_id: string; direction: string; amount_minor: number; status: string; date: string }>(
+    `SELECT id, account_id, direction, amount_minor, status, date FROM transactions
      WHERE id = :id OR (transfer_group_id IS NOT NULL
        AND transfer_group_id = (SELECT transfer_group_id FROM transactions WHERE id = :id))
        OR id IN (SELECT m.transaction_id FROM transaction_groups g JOIN transaction_groups m ON m.group_id = g.group_id WHERE g.transaction_id = :id)`,
@@ -543,7 +485,7 @@ async function loadEditing(tx: SqlExecutor, editingId: Id | undefined): Promise<
     siblingsMinor: siblings.reduce((sum, r) => Money.add(sum, Number(r.amount_minor)), 0),
     previous: rows
       .filter((r) => r.status === 'active')
-      .map((r) => ({ accountId: r.account_id, signedMinor: Money.signed(Number(r.amount_minor), r.direction as Direction) })),
+      .map((r) => ({ accountId: r.account_id, date: r.date, signedMinor: Money.signed(Number(r.amount_minor), r.direction as Direction) })),
     values,
   };
 }

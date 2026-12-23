@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createTestCuadra, type TestCuadra } from '../../test/harness';
 import { createCuadra, type Cuadra } from '../index';
 import type { SqlDriver, SqlExecutor, SqlParams } from '../ports';
-import type { Id } from '../types';
+import type { Id, TxFilter } from '../types';
 import { ledgerFixture } from './ledger.fixture';
 
 let h: TestCuadra;
@@ -100,6 +100,15 @@ describe('planes de consulta y viajes al motor', () => {
     expect(planOf(one.plans, 'running_minor')).toMatch(/USING COVERING INDEX tx_account_date/);
     expect(planOf(one.plans, 'running_minor')).toMatch(/SEARCH p USING INDEX \S+ \(account_id=\? AND seq=\?\)/);
     for (const p of [...all.plans, ...one.plans]) expect(p.plan, p.sql).not.toMatch(FULL_SCAN);
+  });
+
+  it('de una deuda, una factura o una selección se va directo a sus movimientos, sin recorrer el espacio', async () => {
+    const filters: TxFilter[] = [{ ids: ['x'] }, { taxIds: ['x'] }, { groupId: 'x' }, { statementId: 'x' }, { debtId: 'x' }, { invoiceId: 'x' }, { scheduleId: 'x' }];
+    for (const filter of filters) {
+      const { trips: n, plans } = await watch(() => cuadra.queries.listTransactions(ws, { filter: { ...filter, period: { preset: 'this_year' } } }));
+      for (const needle of ['ws_exists', 'LIMIT :lim']) expect(planOf(plans, needle), JSON.stringify(filter)).toMatch(/SEARCH t USING (COVERING )?INDEX sqlite_autoindex_transactions_1 \(id=\?\)/);
+      expect(n).toBeLessThanOrEqual(3);
+    }
   });
 
   it('saber si una fila es parte de una compra dividida es una búsqueda por clave, sin viajes extra', async () => {

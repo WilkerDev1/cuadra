@@ -9,6 +9,7 @@ import { resolvePeriod } from '../recipes';
 import { escapeLike, searchTerms } from '../text';
 import type { FieldCondition, Id, TxFilter } from '../types';
 import { reconciledSql } from './statements';
+import { ledgerAccountSql } from './ledger-account-filter';
 
 export interface CompiledFilter {
   where: string;
@@ -77,9 +78,54 @@ function fieldCondition(cond: FieldCondition, t: string, p: Params): string | nu
   }
 }
 
+const attachedSql = (t: string): string => `EXISTS (SELECT 1 FROM attachments x WHERE x.transaction_id = ${t}.id AND x.removed_at IS NULL)`;
+
+/**
+ * Por completar: entrada o salida sin categoría. Es la misma regla que «sin clasificar» en los libros (books/check.ts):
+ * lo ligado a una deuda ya dijo de qué era al fiarse, y el ajuste de un arqueo es sobrante o faltante. Además hace falta
+ * un campo de categoría que se pueda llenar en ese sentido; si no, el aviso no tendría arreglo.
+ */
+const incompleteSql = (t: string, ws: string): string => {
+  // Qué campos son y qué ajustes hay es igual para todas las filas: esas subconsultas se leen una sola vez.
+  const category = `FROM fields cf WHERE cf.workspace_id = ${ws} AND cf.role = 'category'`;
+  const fillable = (direction: 'in' | 'out') => `EXISTS (SELECT 1 ${category} AND cf.deactivated_at IS NULL AND cf.applies_to IN ('both', '${direction}'))`;
+  return `(((${t}.kind = 'income' AND ${fillable('in')}) OR (${t}.kind = 'expense' AND ${fillable('out')}))
+    AND NOT EXISTS (SELECT 1 FROM transaction_field_values cv WHERE cv.transaction_id = ${t}.id AND cv.field_id IN (SELECT cf.id ${category}))
+    AND NOT EXISTS (SELECT 1 FROM debt_entries de WHERE de.transaction_id = ${t}.id AND de.voided_at IS NULL)
+    AND ${t}.id NOT IN (SELECT cc.adjustment_transaction_id FROM cash_counts cc WHERE cc.workspace_id = ${ws} AND cc.adjustment_transaction_id IS NOT NULL))`;
+};
+
+/** De una cifra a sus movimientos (docs/ARCHITECTURE.md 3.4): lo que liga un movimiento con otra cosa. */
+function linkConditions(f: TxFilter, t: string, ws: string, p: Params): string[] {
+  const out: string[] = [];
+  const among = (subquery: string) => out.push(`${t}.id IN (${subquery})`);
+  // En un solo parámetro: una selección puede tener más ids que parámetros admite SQLite.
+  if (f.ids !== undefined) among(`SELECT value FROM json_each(${p.add(JSON.stringify(f.ids))})`);
+  if (f.taxIds && f.taxIds.length > 0) among(`SELECT x.transaction_id FROM transaction_taxes x WHERE x.tax_id IN (${p.list(f.taxIds)})`);
+  if (f.groupId !== undefined) among(`SELECT x.transaction_id FROM transaction_groups x WHERE x.group_id = ${p.add(f.groupId)}`);
+  if (f.statementId !== undefined) among(`SELECT x.transaction_id FROM statement_items x WHERE x.statement_id = ${p.add(f.statementId)}`);
+  if (f.debtId !== undefined) {
+    among(`SELECT x.transaction_id FROM debt_entries x WHERE x.debt_id = ${p.add(f.debtId)} AND x.transaction_id IS NOT NULL AND x.voided_at IS NULL`);
+  }
+  if (f.invoiceId !== undefined) {
+    among(`SELECT x.transaction_id FROM invoice_payments ip JOIN debt_entries x ON x.id = ip.debt_entry_id
+      WHERE ip.invoice_id = ${p.add(f.invoiceId)} AND x.transaction_id IS NOT NULL AND x.voided_at IS NULL`);
+  }
+  if (f.scheduleId !== undefined) among(`SELECT x.transaction_id FROM schedule_occurrences x WHERE x.schedule_id = ${p.add(f.scheduleId)} AND x.transaction_id IS NOT NULL`);
+  if (f.ledgerAccountId !== undefined) out.push(ledgerAccountSql(t, f.ledgerAccountId, (v) => p.add(v)));
+  const flag = (value: boolean | undefined, sql: string) => {
+    if (value !== undefined) out.push(value ? sql : `NOT ${sql}`);
+  };
+  flag(f.reconciled, reconciledSql(t));
+  flag(f.hasAttachment, attachedSql(t));
+  flag(f.incomplete, incompleteSql(t, ws));
+  return out;
+}
+
 /**
  * Compila un filtro. Siempre incluye el espacio; el estado por defecto es 'active'.
- * Listas vacías (accountIds: [], kinds: [], optionIds: []) significan "sin restricción" (chip limpio).
+ * Listas vacías (accountIds: [], kinds: [], taxIds: [], optionIds: []) significan "sin restricción" (chip limpio). `ids`
+ * es la excepción: una selección vacía no trae nada.
  */
 export function compileFilter(filter: TxFilter, ctx: CompileFilterContext): CompiledFilter {
   const t = ctx.alias ?? 't';
@@ -87,7 +133,11 @@ export function compileFilter(filter: TxFilter, ctx: CompileFilterContext): Comp
   if (!IDENT.test(t)) throw new RangeError(`alias inválido: ${t}`);
   if (!IDENT.test(prefix)) throw new RangeError(`prefijo inválido: ${prefix}`);
   const p = new Params(prefix);
-  const where: string[] = [`${t}.workspace_id = ${p.add(ctx.workspaceId)}`];
+  const ws = p.add(ctx.workspaceId);
+  // Con uno de estos criterios se va directo a sus movimientos. SQLite no sabe que son pocos y recorrería el espacio
+  // entero por su índice: el + le quita esa salida.
+  const few = [filter.ids, filter.taxIds?.[0], filter.groupId, filter.statementId, filter.debtId, filter.invoiceId, filter.scheduleId].some((x) => x !== undefined);
+  const where: string[] = [`${few ? '+' : ''}${t}.workspace_id = ${ws}`];
 
   const status = filter.status ?? 'active';
   if (status !== 'all') where.push(`${t}.status = ${p.add(status)}`);
@@ -107,7 +157,7 @@ export function compileFilter(filter: TxFilter, ctx: CompileFilterContext): Comp
     where.push(`${t}.search_text LIKE ${p.add(`%${escapeLike(term)}%`)} ESCAPE '\\'`);
   }
   if (filter.batchId !== undefined) where.push(`${t}.batch_id = ${p.add(filter.batchId)}`);
-  if (filter.reconciled !== undefined) where.push(`${filter.reconciled ? '' : 'NOT '}${reconciledSql(t)}`);
+  where.push(...linkConditions(filter, t, ws, p));
 
   for (const cond of filter.fields ?? []) {
     const sql = fieldCondition(cond, t, p);

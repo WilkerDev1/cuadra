@@ -130,6 +130,12 @@ button.ui-inout__half:active { border-radius: var(--shape-lg); }
 .ui-total__label { font: var(--type-title-md); padding-block-start: 0.1em; }
 .ui-total--single .ui-total__label { font: var(--type-body-lg); color: var(--c-on-surface-variant); }
 
+/* ---------- Letra pequeña de un saldo ---------- */
+.ui-money-notes { display: grid; gap: var(--s-1); color: var(--c-on-surface-variant); font: var(--type-body-sm); }
+.ui-money-notes__line { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--s-2); }
+.ui-money-notes .ui-amount { font: inherit; font-variant-numeric: tabular-nums; color: inherit; }
+.ui-money-notes--forest { color: var(--c-on-forest-variant); }
+
 /* ---------- Sello ---------- */
 .ui-stamp { overflow: visible; }
 .ui-stamp__fill { fill: var(--c-highlight); }
