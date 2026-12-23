@@ -5,7 +5,7 @@ import { createTestCuadra, type TestCuadra } from '../../test/harness';
 import { encryptText } from '../crypto';
 import { isDomainError } from '../errors';
 import { createEventBus, type ChangeEvent } from '../events';
-import type { Row, SqlExecutor } from '../ports';
+import { ROWS_PER_TRIP, type Row, type SqlExecutor } from '../ports';
 import type { CoreDeps } from '../uow';
 import { createAuditWriter } from './audit';
 import {
@@ -643,6 +643,55 @@ describe('backup-upgrades', () => {
 });
 
 describe('backup con los servicios reales', () => {
+  it('un libro grande se restaura en tandas, y la copia automática no estorba a los triggers', async () => {
+    h = await createTestCuadra();
+    const c = h.cuadra;
+    const ws = (await c.workspaces.create({ name: 'Grande' })).value;
+    const caja = (await c.accounts.create({ workspaceId: ws.id, name: 'Caja' })).value;
+    const nota = (await c.fields.create({ workspaceId: ws.id, label: 'Nota', type: 'text' })).value;
+
+    // Cada ida al adaptador es un SAVEPOINT: con miles de filas dentro, SQLite tarda con el cuadrado de las filas.
+    const calls: Array<{ sql: string; rows: number }> = [];
+    const transaction = h.driver.transaction.bind(h.driver);
+    h.driver.transaction = (fn) =>
+      transaction((tx) =>
+        fn({
+          ...tx,
+          run: (sql, params) => {
+            calls.push({ sql: `${sql} ${JSON.stringify(params ?? [])}`, rows: 1 });
+            return tx.run(sql, params);
+          },
+          runMany: (sql, rows) => {
+            calls.push({ sql, rows: rows.length });
+            return tx.runMany(sql, rows);
+          },
+        }),
+      );
+    const biggest = () => Math.max(...calls.map((x) => x.rows));
+
+    const rows = Array.from({ length: 1_300 }, (_, i) => ({ amount: 100 + i, description: `Venta ${i}`, values: { [nota.id]: { type: 'text' as const, value: `n${i}` } } }));
+    const saved = await c.batches.capture({ workspaceId: ws.id, accountId: caja.id, kind: 'income', date: '2026-05-01', rows });
+    expect(saved).toMatchObject({ status: 'saved' });
+
+    const out = await c.backup.export({ scope: 'all' });
+    const before = await transaction((tx) => dump(tx));
+    for (const round of ['primera', 'segunda']) {
+      calls.length = 0;
+      await c.backup.restoreAll(out.text, { confirm: true });
+      expect(biggest(), round).toBeLessThanOrEqual(ROWS_PER_TRIP);
+      // La copia (un JSON de varios MB en `settings`) entra después del último borrado e inserción: los triggers
+      // miran `settings` en cada fila y, con ella dentro, SQLite la lee entera cada vez.
+      const copyAt = calls.findIndex((x) => x.sql.includes('INSERT INTO settings') && x.sql.includes('sys.backup.autoCopy'));
+      const lastBulk = calls.findLastIndex((x) => /DELETE FROM (?!settings)|INSERT INTO (transactions|transaction_field_values|audit_log_changes) /.test(x.sql) && !x.sql.includes('backup_restore'));
+      expect(copyAt, round).toBeGreaterThan(lastBulk);
+      const oldCopyGone = calls.findIndex((x) => x.sql.includes('DELETE FROM settings') && x.sql.includes('sys.backup.autoCopy'));
+      expect(oldCopyGone, round).toBeGreaterThanOrEqual(0);
+      expect(oldCopyGone, round).toBeLessThan(calls.findIndex((x) => x.sql.startsWith('DELETE FROM audit_log')));
+    }
+    expect(await transaction((tx) => dump(tx, { skipRestoreAction: true }))).toEqual(before);
+    expect(await c.backup.lastAutoCopy()).not.toBeNull();
+  });
+
   it('lo creado con los servicios sobrevive a exportar, restaurar e importar como espacio nuevo', async () => {
     h = await createTestCuadra();
     const c = h.cuadra;
