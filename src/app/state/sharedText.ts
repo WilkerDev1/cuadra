@@ -1,17 +1,28 @@
-// Texto que otra app comparte con Cuadra (`share_target` del manifest). Llega en la dirección (`?texto=…`): se saca
-// de ahí antes de pintar nada, y espera en memoria y en `sessionStorage` hasta que el formulario lo recoge. Así
-// sobrevive a la pantalla de bloqueo y a una recarga, y no queda en la barra de direcciones ni al volver atrás.
-// Con la app instalada lo atiende el service worker, sin red. Límite de un `share_target` por GET: el navegador apunta
-// la dirección con que se abrió en su propio historial, y eso una página no lo puede borrar (ARCHITECTURE §5.6).
+// Lo que otra app comparte con Cuadra: un texto o un archivo. Con la app instalada llega por POST y lo atiende el service
+// worker sin salir del equipo (`public/compartir-sw.js`): lo deja en una caché y abre la app con `?compartido=1`. Las
+// instalaciones de antes mandan el texto en la dirección (`?texto=…`), y Android lo entrega directo (app/native.ts).
+// Venga de donde venga, sale de la dirección antes de pintar nada, y espera a que se quite la contraseña. El texto espera
+// en memoria y en `sessionStorage`, así sobrevive a una recarga, hasta que una pantalla lo recoge.
 import { MAX_TEXT } from '../../core/quicktext/limits';
 
-/** Parámetros de `share_target` en vite.config.ts. */
-export const SHARE_PARAMS = { text: 'texto', title: 'titulo' } as const;
-/** Ruta que espera al desbloqueo y abre el formulario (router.tsx). */
+/** Parámetros de `share_target` en vite.config.ts y en compartir-sw.js. */
+export const SHARE_PARAMS = { text: 'texto', title: 'titulo', done: 'compartido' } as const;
+/** Ruta que espera al desbloqueo y reparte lo que llegó (router.tsx). */
 export const SHARE_PATH = '/compartir';
+export const SHARED_CACHE = 'cuadra-compartido';
+/** Una lista larga cabe; un libro entero pegado, no. */
+export const MAX_SHARED_TEXT = 500_000;
 const KEY = 'cuadra.shared';
 
 let waiting: string | null = null;
+let waitingFile: SharedFile | null = null;
+let failed = false;
+
+export interface SharedFile {
+  file: File;
+  /** Cuántos más venían con él: se abre uno a la vez. */
+  more: number;
+}
 
 type Win = Pick<Window, 'location' | 'history' | 'sessionStorage'>;
 
@@ -25,29 +36,83 @@ function store(win: Pick<Win, 'sessionStorage'>, value: string | null): void {
   }
 }
 
-/** Recoge el texto de la dirección y la deja limpia. Se llama una vez, antes de arrancar. */
-export function receiveSharedText(win: Win = window): void {
+function keep(text: string, win: Pick<Win, 'sessionStorage'>): boolean {
+  const clean = text.trim().slice(0, MAX_SHARED_TEXT);
+  if (clean === '') return false;
+  waiting = clean;
+  store(win, clean);
+  return true;
+}
+
+/** Recoge lo compartido de la dirección y la deja limpia. Se llama una vez, antes de arrancar. */
+export function receiveSharedText(win: Win = window, stored: CacheStorage | undefined = globalThis.caches): void {
   const url = new URL(win.location.href);
-  const { text: textKey, title: titleKey } = SHARE_PARAMS;
-  if (!url.searchParams.has(textKey) && !url.searchParams.has(titleKey)) return;
-  const text = (url.searchParams.get(textKey) ?? '').trim() || (url.searchParams.get(titleKey) ?? '').trim();
-  url.searchParams.delete(textKey);
-  url.searchParams.delete(titleKey);
-  if (text !== '') {
-    waiting = text.slice(0, MAX_TEXT);
-    store(win, waiting);
-    url.hash = SHARE_PATH;
+  const { text, title, done } = SHARE_PARAMS;
+  const { searchParams } = url;
+  if (![text, title, done].some((key) => searchParams.has(key))) {
+    // Un archivo que nadie llegó a abrir no se queda guardado.
+    if (url.hash !== `#${SHARE_PATH}`) void stored?.delete(SHARED_CACHE).catch(() => undefined);
+    return;
   }
+  const result = searchParams.get(done);
+  const typed = (searchParams.get(text) ?? '').trim() || (searchParams.get(title) ?? '').trim();
+  for (const key of [text, title, done]) searchParams.delete(key);
+  failed = result === 'no';
+  if (keep(typed, win) || result === '1' || failed) url.hash = SHARE_PATH;
   win.history.replaceState(null, '', url.href);
 }
 
 /** La app de Android lo recibe sin pasar por la dirección (app/native.ts). */
 export function deliverSharedText(text: string, win: Pick<Win, 'location' | 'sessionStorage'> = window): void {
-  const clean = text.trim().slice(0, MAX_TEXT);
-  if (clean === '') return;
-  waiting = clean;
-  store(win, clean);
+  if (keep(text, win)) win.location.hash = SHARE_PATH;
+}
+
+/** `null`: Android no pudo leer el archivo. */
+export function deliverSharedFile(file: SharedFile | null, win: Pick<Win, 'location'> = window): void {
+  waitingFile = file;
+  failed = file === null;
   win.location.hash = SHARE_PATH;
+}
+
+/** Lo que espera, una sola vez: el archivo, o el texto (que se queda en `peekSharedText` hasta que alguien lo lea). */
+export async function collectShared(win: Win = window, stored: CacheStorage | undefined = globalThis.caches): Promise<{ file: SharedFile } | { text: string } | { failed: true } | null> {
+  if (failed) {
+    failed = false;
+    return { failed: true };
+  }
+  if (waitingFile !== null) {
+    const file = waitingFile;
+    waitingFile = null;
+    return { file };
+  }
+  try {
+    if (stored !== undefined && (await stored.has(SHARED_CACHE))) {
+      const cache = await stored.open(SHARED_CACHE);
+      const [request] = await cache.keys();
+      const response = request === undefined ? undefined : await cache.match(request);
+      if (request !== undefined && response !== undefined) {
+        if (request.url.endsWith('/texto')) keep(await response.text(), win);
+        else {
+          const type = response.headers.get('content-type') ?? '';
+          const file = new File([await response.blob()], decodeURIComponent(response.headers.get('x-nombre') ?? ''), { type });
+          await stored.delete(SHARED_CACHE);
+          return { file: { file, more: Number(response.headers.get('x-mas') ?? 0) } };
+        }
+      }
+      await stored.delete(SHARED_CACHE);
+    }
+  } catch {
+    return { failed: true };
+  }
+  const text = peekSharedText(win);
+  return text === null ? null : { text };
+}
+
+/** ¿Una lista o una tabla copiada, y no la frase de un movimiento? */
+export function looksLikeList(text: string): boolean {
+  const lines = text.split(/\r?\n/).filter((line) => line.trim() !== '');
+  if (lines.length > 1 && lines.every((line) => line.includes('\t'))) return true;
+  return lines.length > 2 && lines.filter((line) => /\d/.test(line)).length * 2 > lines.length;
 }
 
 /** El texto que espera, sin gastarlo. */
@@ -60,7 +125,12 @@ export function peekSharedText(win: Win = window): string | null {
   }
 }
 
-/** Ya está en el formulario: se olvida. */
+/** Para el formulario de un movimiento, que no lee más que esto. */
+export function trimSharedText(win: Win = window): void {
+  keep((peekSharedText(win) ?? '').slice(0, MAX_TEXT), win);
+}
+
+/** Ya está en su pantalla: se olvida. */
 export function clearSharedText(win: Win = window): void {
   waiting = null;
   store(win, null);

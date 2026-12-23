@@ -1,5 +1,5 @@
 // Lo que la cáscara nativa da a la interfaz además del libro. En Android hay un puente propio (`CuadraAndroid`, en
-// MainActivity.kt) para lo que Tauri no cubre: color de las barras del sistema, texto compartido, impresión y vibración.
+// MainActivity.kt) para lo que Tauri no cubre: color de las barras del sistema, lo compartido desde otra app, impresión y vibración.
 
 export interface NativeShell {
   platform: 'desktop' | 'android';
@@ -10,6 +10,8 @@ export interface NativeShell {
   setTheme(theme: { choice: 'light' | 'dark' | null; dark: boolean; color: string }): Promise<void>;
   /** Texto que otra app mandó a Cuadra con «Compartir», incluido el que la abrió. Llega una sola vez. */
   onSharedText(handler: (text: string) => void): void;
+  /** Archivo que otra app mandó con «Compartir». `null`: no se pudo leer. */
+  onSharedFile(handler: (file: File | null) => void): void;
   /** El webview de Android no implementa `window.print`; null donde sí funciona. */
   print: (() => void) | null;
   /** La vibración de Android, que obedece al ajuste del teléfono y no pide permiso; null fuera de Android. */
@@ -20,8 +22,37 @@ interface AndroidBridge {
   setBars(dark: boolean, color: string): void;
   /** Devuelve el texto pendiente y lo olvida; '' si no hay. */
   takeSharedText(): string;
+  /** Los datos del archivo pendiente en JSON (`SharedFileInfo`), y se queda listo para leerse; '' si no hay. */
+  takeSharedFile(): string;
+  /** Un trozo del archivo desde `offset`, en base64; '' al llegar al final. */
+  readSharedFile(offset: number): string;
+  dropSharedFile(): void;
   print(): void;
   haptic(kind: string): void;
+}
+
+interface SharedFileInfo {
+  name: string;
+  type: string;
+  /** Negativo: no se pudo copiar. */
+  size: number;
+}
+
+/** El archivo entero, trozo a trozo: por el puente solo pasan textos, y uno de varios MB de una vez lo ahoga. */
+async function readShared(bridge: AndroidBridge, info: SharedFileInfo): Promise<File | null> {
+  try {
+    const parts: Uint8Array<ArrayBuffer>[] = [];
+    for (let read = 0; read < info.size; ) {
+      const chunk = Uint8Array.from(atob(bridge.readSharedFile(read)), (c) => c.charCodeAt(0));
+      if (chunk.length === 0) return null;
+      parts.push(chunk);
+      read += chunk.length;
+      await new Promise((done) => setTimeout(done));
+    }
+    return info.size < 0 ? null : new File(parts, info.name, { type: info.type });
+  } finally {
+    bridge.dropSharedFile();
+  }
 }
 
 export const SHARED_EVENT = 'cuadra:compartido';
@@ -52,6 +83,15 @@ export function createNativeShell(deps: NativeShellDeps = {}): NativeShell {
       const take = (): void => {
         const text = bridge.takeSharedText().trim();
         if (text !== '') handler(text);
+      };
+      target.addEventListener(SHARED_EVENT, take);
+      take();
+    },
+    onSharedFile(handler) {
+      if (bridge === null) return;
+      const take = (): void => {
+        const info = bridge.takeSharedFile();
+        if (info !== '') void readShared(bridge, JSON.parse(info) as SharedFileInfo).then(handler, () => handler(null));
       };
       target.addEventListener(SHARED_EVENT, take);
       take();

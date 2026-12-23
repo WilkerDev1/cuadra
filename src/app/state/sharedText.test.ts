@@ -1,5 +1,7 @@
+import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it } from 'vitest';
-import { clearSharedText, deliverSharedText, peekSharedText, receiveSharedText } from './sharedText';
+import { MAX_TEXT } from '../../core/quicktext/limits';
+import { clearSharedText, collectShared, deliverSharedFile, deliverSharedText, looksLikeList, peekSharedText, receiveSharedText, SHARED_CACHE, trimSharedText } from './sharedText';
 
 function fakeWindow(href: string, broken = false) {
   const data = new Map<string, string>();
@@ -60,5 +62,106 @@ describe('texto compartido', () => {
     expect(peekSharedText(f.win)).toBe('luz & agua, 50%');
     expect(f.data.get('cuadra.shared')).toBe('luz & agua, 50%');
     expect(f.win.location.hash).toBe('/compartir');
+  });
+});
+
+/** El service worker de verdad, con una caché de mentira. */
+function worker(broken = false) {
+  const boxes = new Map<string, Map<string, Response>>();
+  const caches = {
+    has: async (name: string) => boxes.has(name),
+    delete: async (name: string) => boxes.delete(name),
+    open: async (name: string) => {
+      if (broken) throw new Error('sin espacio');
+      const box = boxes.get(name) ?? new Map<string, Response>();
+      boxes.set(name, box);
+      return {
+        put: async (url: string, response: Response) => void box.set(url, response),
+        keys: async () => [...box.keys()].map((url) => ({ url })),
+        match: async (request: { url: string }) => box.get(request.url),
+      };
+    },
+  } as unknown as CacheStorage;
+  let listener: (event: unknown) => void = () => undefined;
+  const self = { registration: { scope: 'https://x.test/app/' }, addEventListener: (_: string, fn: typeof listener) => void (listener = fn) };
+  new Function('self', 'caches', readFileSync('public/compartir-sw.js', 'utf8'))(self, caches);
+  const send = async (url: string, init: RequestInit) => {
+    let answer: Promise<Response> | undefined;
+    listener({ request: new Request(url, init), respondWith: (r: Promise<Response>) => void (answer = r) });
+    return answer === undefined ? null : (await answer).headers.get('location');
+  };
+  const share = (parts: Record<string, string | File | File[]>) => {
+    const body = new FormData();
+    for (const [name, value] of Object.entries(parts)) for (const v of [value].flat()) body.append(name, v);
+    return send('https://x.test/app/compartir', { method: 'POST', body });
+  };
+  return { caches, boxes, send, share };
+}
+
+describe('lo compartido por POST', () => {
+  it('un archivo espera en el equipo con su nombre, se recoge una vez y no queda copia', async () => {
+    const sw = worker();
+    const to = await sw.share({ titulo: '', archivos: [new File(['a;b'], 'ventas ñ.csv', { type: 'text/csv' }), new File(['x'], 'otro.csv')] });
+    expect(to).toBe('https://x.test/app/?compartido=1');
+    const f = fakeWindow(to!);
+    receiveSharedText(f.win, sw.caches);
+    expect(f.href()).toBe('https://x.test/app/#/compartir');
+    const shared = await collectShared(f.win, sw.caches);
+    expect(shared).toMatchObject({ file: { more: 1, file: { name: 'ventas ñ.csv', type: 'text/csv' } } });
+    expect(await (shared as { file: { file: File } }).file.file.text()).toBe('a;b');
+    expect(sw.boxes.has(SHARED_CACHE)).toBe(false);
+    expect(await collectShared(f.win, sw.caches)).toBeNull();
+  });
+  it('un texto llega igual y espera a que lo lean', async () => {
+    const sw = worker();
+    const f = fakeWindow((await sw.share({ titulo: 'Nota', texto: 'luz 300' }))!);
+    receiveSharedText(f.win, sw.caches);
+    expect(await collectShared(f.win, sw.caches)).toEqual({ text: 'luz 300' });
+    expect(peekSharedText(f.win)).toBe('luz 300');
+  });
+  it('si no se pudo guardar, se dice; sin nada, se abre la app y ya', async () => {
+    const f = fakeWindow((await worker(true).share({ texto: 'luz 300' }))!);
+    receiveSharedText(f.win);
+    expect(await collectShared(f.win)).toEqual({ failed: true });
+    expect(await collectShared(f.win)).toBeNull();
+    const g = fakeWindow((await worker().share({ texto: ' ' }))!);
+    receiveSharedText(g.win);
+    expect(g.href()).toBe('https://x.test/app/');
+  });
+  it('lo demás no es suyo', async () => {
+    const sw = worker();
+    expect(await sw.send('https://x.test/app/compartir', {})).toBeNull();
+    expect(await sw.send('https://x.test/otra', { method: 'POST', body: 'x' })).toBeNull();
+  });
+  it('lo que nadie abrió se borra al arrancar de forma normal', async () => {
+    const sw = worker();
+    await sw.share({ texto: 'luz 300' });
+    receiveSharedText(fakeWindow('https://x.test/app/#/compartir').win, sw.caches);
+    expect(sw.boxes.size).toBe(1);
+    receiveSharedText(fakeWindow('https://x.test/app/#/e/1').win, sw.caches);
+    expect(sw.boxes.size).toBe(0);
+  });
+  it('Android lo entrega en memoria, o dice que no pudo', async () => {
+    const f = fakeWindow('https://x.test/');
+    const file = new File(['x'], 'a.csv');
+    deliverSharedFile({ file, more: 0 }, f.win);
+    expect(f.win.location.hash).toBe('/compartir');
+    expect(await collectShared(f.win)).toEqual({ file: { file, more: 0 } });
+    deliverSharedFile(null, f.win);
+    expect(await collectShared(f.win)).toEqual({ failed: true });
+  });
+});
+
+describe('a dónde va un texto', () => {
+  it('una lista o una tabla se distinguen de una frase', () => {
+    for (const list of ['hielo 300\npan 200\nagua 50', 'fecha\tmonto\n1/2\t300', 'Gastos de ayer\nhielo 300\npan 200\nagua 50']) expect(looksLikeList(list), list).toBe(true);
+    for (const one of ['pagué 300 de luz', 'pagué 300\nluz', 'Hola\ncómo estás\nte debo 300']) expect(looksLikeList(one), one).toBe(false);
+  });
+  it('al formulario va recortado', () => {
+    const f = fakeWindow('https://x.test/');
+    deliverSharedText('a'.repeat(MAX_TEXT + 5), f.win);
+    expect(peekSharedText(f.win)).toHaveLength(MAX_TEXT + 5);
+    trimSharedText(f.win);
+    expect(peekSharedText(f.win)).toHaveLength(MAX_TEXT);
   });
 });

@@ -33,6 +33,9 @@ describe('nativeShell', () => {
         pending = '';
         return text;
       },
+      takeSharedFile: () => '',
+      readSharedFile: () => '',
+      dropSharedFile: vi.fn(),
     };
     const shell = createNativeShell({ bridge, target, app: load });
     await shell.setTheme({ choice: null, dark: true, color: '#0f1d15' });
@@ -54,5 +57,40 @@ describe('nativeShell', () => {
     await shell.onBack(back);
     app.onBackButtonPress.mock.calls[0]![0]({ canGoBack: true });
     expect(back).toHaveBeenCalledWith(true);
+  });
+
+  it('un archivo compartido pasa a trozos por el puente y se borra al terminar; si no se pudo leer, se sabe', async () => {
+    const bytes = Uint8Array.from({ length: 700 }, (_, i) => i % 256);
+    const target = new EventTarget();
+    let info = JSON.stringify({ name: 'ventas.xlsx', type: 'application/x', size: 700 });
+    const bridge = {
+      setBars: vi.fn(),
+      print: vi.fn(),
+      haptic: vi.fn(),
+      takeSharedText: () => '',
+      takeSharedFile: () => {
+        const now = info;
+        info = '';
+        return now;
+      },
+      readSharedFile: (at: number) => btoa(String.fromCharCode(...bytes.slice(at, at + 256))),
+      dropSharedFile: vi.fn(),
+    };
+    const shell = createNativeShell({ bridge, target, app: fakeApp().load });
+    const seen: Array<File | null> = [];
+    shell.onSharedFile((file) => seen.push(file));
+    await vi.waitFor(() => expect(seen).toHaveLength(1));
+    expect(seen[0]).toMatchObject({ name: 'ventas.xlsx', type: 'application/x', size: 700 });
+    expect(new Uint8Array(await seen[0]!.arrayBuffer())).toEqual(bytes);
+    expect(bridge.dropSharedFile).toHaveBeenCalledOnce();
+    info = JSON.stringify({ name: 'x', type: '', size: -1 });
+    target.dispatchEvent(new Event(SHARED_EVENT));
+    await vi.waitFor(() => expect(seen).toHaveLength(2));
+    expect(seen[1]).toBeNull();
+    // Se corta a medias (el otro programa lo borró): tampoco entra un archivo mocho.
+    info = JSON.stringify({ name: 'x', type: '', size: 900 });
+    target.dispatchEvent(new Event(SHARED_EVENT));
+    await vi.waitFor(() => expect(seen).toHaveLength(3));
+    expect(seen[2]).toBeNull();
   });
 });

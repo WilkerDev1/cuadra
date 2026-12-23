@@ -26,6 +26,7 @@ import {
   type RawTable,
   type ResolvedDateFormat,
 } from '../tabular/cells';
+import type { ParsedLine } from '../statements/types';
 import { normalizeSearch } from '../text';
 import type { Currency, Direction, Field, FieldValue, FieldValues, Id, IsoDate, Minor } from '../types';
 import type { ColumnMapping, ImportIssue, ImportPreviewRow, StatedTotal } from './types';
@@ -437,3 +438,11 @@ export function looksLikeStatement(raw: RawTable, mapping: Partial<ColumnMapping
 
 /** Dos filas dicen lo mismo: corregir una corrige la otra. */
 export const conceptOf = (description: string): string => conceptKey(description) || normalizeSearch(description);
+
+/** Un archivo del banco que no viene en columnas (OFX, QIF, MT940…), como tabla. */
+export function statementTable(lines: readonly ParsedLine[], minorDigits: number): RawTable {
+  return {
+    headers: ['Fecha', 'Descripción', 'Monto', 'Referencia'],
+    rows: lines.map((l) => [l.date, l.description, Money.toDecimalString(l.amountMinor, minorDigits), l.reference]),
+  };
+}
