@@ -26,7 +26,7 @@ export function SetupCard({ workspaceId }: { workspaceId: Id }) {
   const cuadra = useCuadra();
   const toast = useUiStore((s) => s.pushToast);
   const tasks = useCuadraQuery(queryDefs.setupTasks(workspaceId)).data ?? [];
-  const [open, setOpen] = useState<string | null>(null);
+  const [open, setOpen] = useState<AmountTask | null>(null);
   if (tasks.length === 0) return null;
 
   const nameOf = (task: SetupTask) => (task.kind === 'opening' ? task.name : task.kind === 'fixed' ? t(`onboarding.fixed.${task.fixed.key}`) : t(`onboarding.setup.${task.kind}`));
@@ -36,11 +36,9 @@ export function SetupCard({ workspaceId }: { workspaceId: Id }) {
   };
   const amounts = tasks.filter(asksAmount);
   // Al guardar una, la hoja pasa a la siguiente sin cerrarse: poner tres montos son tres montos, no nueve toques.
-  const current = amounts.find((a) => a.key === open) ?? null;
-  const after = (task: AmountTask) => {
-    const next = amounts[amounts.indexOf(task) + 1];
-    setOpen(next?.key ?? null);
-  };
+  // Se guarda la tarea abierta y no su clave: al anotar el monto la lista se relee sin ella, a veces antes de que el
+  // guardado conteste, y la hoja se cerraba a mitad del paso.
+  const after = (task: AmountTask) => setOpen(amounts[amounts.findIndex((a) => a.key === task.key) + 1] ?? null);
 
   return (
     <section className="setup" aria-labelledby="setup-h">
@@ -57,14 +55,14 @@ export function SetupCard({ workspaceId }: { workspaceId: Id }) {
             chevron
             {...(asksAmount(task) ? { trailing: <span className="setup__ask">{t(task.kind === 'fixed' ? 'onboarding.setup.howMuch' : task.type === 'card' ? 'onboarding.setup.owe' : 'onboarding.setup.have')}</span> } : {})}
             onOpen={() => {
-              if (asksAmount(task)) setOpen(task.key);
+              if (asksAmount(task)) setOpen(task);
               else go(SCREEN_OF[task.kind](workspaceId, 'accountId' in task ? task.accountId : null));
             }}
             actions={[{ id: 'later', label: t('onboarding.setup.later'), onSelect: () => later(task) }]}
           />
         ))}
       </List>
-      <AmountSheet workspaceId={workspaceId} task={current} name={current === null ? '' : nameOf(current)} onClose={() => setOpen(null)} onDone={after} onLater={(task) => { later(task); after(task); }} />
+      <AmountSheet workspaceId={workspaceId} task={open} name={open === null ? '' : nameOf(open)} onClose={() => setOpen(null)} onDone={after} onLater={(task) => { later(task); after(task); }} />
     </section>
   );
 }
