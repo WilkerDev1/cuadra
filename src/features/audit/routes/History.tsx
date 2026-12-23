@@ -6,7 +6,7 @@ import { useCuadra } from '../../../app/data/CuadraProvider';
 import { ExportButton, type ExportSource } from '../../../app/data/ExportButton';
 import { useAccounts, useFields, useMoneyFormat, useWorkspace, useWorkspaceId } from '../../../app/data/hooks';
 import { exportTranslate } from '../../../app/data/sheets';
-import { systemClock } from '../../../core';
+import { useToday } from '../../../app/state/day';
 import type { AuditEntry } from '../../../core';
 import { useT } from '../../../i18n';
 import { formatDate } from '../../../i18n/format';
@@ -44,7 +44,7 @@ export function Component() {
   const workspace = useWorkspace();
   const formatMoney = useMoneyFormat();
 
-  const today = systemClock.today();
+  const today = useToday();
   const filters = useMemo(() => filtersFromParams(params), [params]);
   const query = useMemo(() => toQuery(filters, today), [filters, today]);
   const setFilters = (next: AuditFilters) => setParams(filtersToParams(next), { replace: true });

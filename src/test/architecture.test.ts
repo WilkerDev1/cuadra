@@ -34,7 +34,7 @@ const stripExt = (p: string) => p.replace(/\.(d\.ts|tsx?|css|sql|json)$/, '');
 export function classify(relPath: string): Node {
   const path = stripExt(relPath.split(sep).join('/'));
   const [top = '', second = ''] = path.split('/');
-  if (/\.test$/.test(path) || top === 'test') return { layer: 'test', path };
+  if (/\.test(kit)?$/.test(path) || top === 'test') return { layer: 'test', path };
   if (top === 'core') return { layer: 'core', path };
   if (top === 'data') return { layer: second === 'node' ? 'data-node' : 'data', path };
   if (top === 'templates') return { layer: 'templates', path };
@@ -123,8 +123,8 @@ export function checkExternal(from: Node, spec: string): Verdict {
   if (NODE_BUILTIN.test(spec) && from.layer !== 'data-node') return deny('node:* solo en data/node y pruebas');
   if (from.layer === 'core') {
     const allowed = ['date-fns'];
-    if (from.path === 'core/services/importCsv') allowed.push('papaparse');
-    return matches(spec, allowed) ? null : deny('core solo usa date-fns (y papaparse en importCsv)');
+    if (from.path === 'core/tabular/csv') allowed.push('papaparse');
+    return matches(spec, allowed) ? null : deny('core solo usa date-fns (y papaparse en tabular/csv)');
   }
   if (from.layer === 'templates') return deny('templates no importa paquetes');
   if (from.layer === 'data' || from.layer === 'data-node') {
@@ -243,7 +243,7 @@ describe('reglas de dependencia (ARCHITECTURE.md 1.3)', () => {
       expect(checkExternal(n('core/money.ts'), 'react')).not.toBeNull();
       expect(checkExternal(n('core/money.ts'), 'node:fs')).not.toBeNull();
       expect(checkExternal(n('core/dates.ts'), 'date-fns')).toBeNull();
-      expect(checkExternal(n('core/services/importCsv.ts'), 'papaparse')).toBeNull();
+      expect(checkExternal(n('core/tabular/csv.ts'), 'papaparse')).toBeNull();
       expect(checkExternal(n('core/services/queries.ts'), 'papaparse')).not.toBeNull();
     });
     it('data solo ve ports y errors, y data/node es solo de pruebas', () => {

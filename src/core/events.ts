@@ -39,7 +39,18 @@ export type TableName =
   | 'goals'
   | 'goal_moves'
   | 'attachments'
-  | 'transaction_groups';
+  | 'transaction_groups'
+  | 'option_taxes'
+  | 'option_fiscal'
+  | 'debt_entry_taxes'
+  | 'fiscal_profiles'
+  | 'vouchers'
+  | 'voucher_links'
+  | 'fiscal_sequences'
+  | 'filings'
+  | 'questions'
+  | 'question_items'
+  | 'ledger_notes';
 
 export const TABLE_NAMES = [
   'workspaces',
@@ -79,6 +90,17 @@ export const TABLE_NAMES = [
   'goal_moves',
   'attachments',
   'transaction_groups',
+  'option_taxes',
+  'option_fiscal',
+  'debt_entry_taxes',
+  'fiscal_profiles',
+  'vouchers',
+  'voucher_links',
+  'fiscal_sequences',
+  'filings',
+  'questions',
+  'question_items',
+  'ledger_notes',
 ] as const satisfies readonly TableName[];
 
 export interface ChangeEvent {

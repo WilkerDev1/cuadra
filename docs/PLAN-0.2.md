@@ -58,7 +58,7 @@ La interfaz adopta los fundamentos de **Material 3 Expressive** (roles de color 
 - **Color con significado:** primario para la acción, contenedores tonales para agrupar, y entrada, salida, transferencia y aviso siempre acompañados de signo, icono o texto.
 - **Movimiento por resortes** que explica qué cambió: la forma cede al pulsar, el contenedor se transforma en su detalle, la cifra rueda, el resaltador se traza, el sello se estampa. Solo `transform`, `opacity` y `clip-path`; interrumpible; nunca retrasa la captura; con movimiento reducido, fundido.
 - **Accesibilidad como requisito:** WCAG 2.2 AA, 48 px táctiles, teclado completo, lector de pantalla, texto del sistema al 200 %, colores forzados.
-- **Navegación corta.** Cinco destinos en móvil (**Inicio** · **Movimientos** · **Por venir** · **Análisis** · **Más**) (en un negocio, **Personas** en el cuarto sitio) y ocho en escritorio, siempre con etiqueta; Ajustes va al pie. Todo lo demás, a dos toques. El mapa completo está en la sección 9.
+- **Navegación corta.** Ocho destinos en escritorio y cuatro más «Más» en el teléfono, siempre con etiqueta; Ajustes va al pie. El cuarto sitio del teléfono depende de la plantilla: **Personas** en un negocio, **Análisis** en lo demás. Todo lo demás, a dos toques. El mapa completo está en la sección 9.
 - **El sitio web usa los mismos tokens.** App y sitio se reconocen como la misma cosa.
 
 ## 6. Plataformas
@@ -133,6 +133,60 @@ Todo lo anterior entra en el historial, en la huella del libro y en el respaldo,
 
 Las piezas que un espacio personal no necesita (libros, impuestos, facturas) no estorban: un espacio las tiene puestas o no, lo decide la plantilla con la que nace y se cambia con un interruptor.
 
-### 9.4 Límites dichos
+### 9.4 Para quien solo quiere ordenar su dinero
+
+- **Unas preguntas al empezar.** Para qué la quieres, cómo te llega el dinero, en qué se te va. Se tocan, se pueden saltar y nada sale del aparato. De ahí salen los módulos, la barra del teléfono, las categorías y las tarjetas de Inicio. Quien organiza su sueldo no ve facturas; quien vende sola no ve lo pensado para un contador. Se vuelve a contestar en Ajustes y nunca borra nada.
+- **Suscripciones.** Se detectan en lo ya anotado. Cuánto suman al mes y al año, cuál subió de precio y qué prueba está por acabarse.
+- **Gastos hormiga.** Lo pequeño que se repite, con su total del mes y del año. Un dato, nunca un regaño.
+- **Hasta que cobres.** Cuánto queda para gastar hasta el próximo ingreso, y cuánto es por día.
+- **Lo de aquí.** El san con sus turnos, el corte y la fecha límite de la tarjeta, el doble sueldo y el 0.20 % por transferir a otros.
+
+### 9.5 Límites dichos
 
 Cuadra prepara y ordena; no declara por nadie. Los formatos para la DGII se generan con lo anotado y los revisa quien los firma. Un NCF se valida en su forma, no contra la DGII, porque eso necesita red.
+
+## 10. Una sola app por dentro
+
+Cada pieza nueva se conecta con las demás por los mismos sitios. Sin bus de eventos, sin tareas de fondo y sin tablas de resultados guardados: todo se deriva del libro.
+
+| Qué | Dónde vive | Quién lo lee |
+|---|---|---|
+| **Cuánto hay.** El saldo es hasta hoy; lo ya fechado va aparte | `services/balances.ts` | Inicio, Cuentas, Espacios, arqueo, conciliación, proyección y libros |
+| **Qué se repite.** Una regla de duplicado | `core/duplicates.ts` | Anotar, importar, señales y cierre |
+| **Qué pide atención.** Una lista con su urgencia y su enlace | `services/attention.ts` | Inicio, insignias, avisos del sistema y cierre |
+| **Qué acaba de pasar.** Acción y hechos tras cada escritura | `ChangeEvent` | Refresco, momentos y avisos |
+| **Qué no se puede romper.** Lo contado, conciliado, facturado o cerrado | `services/movement-guard.ts` | Anular, editar y restaurar, uno a uno y en lote |
+| **Qué se rellena solo.** La costumbre, el impuesto y el contacto | `core/autofill.ts` | Formulario, tabla, texto e importación |
+| **A dónde lleva.** Toda cifra, fila y aviso se abre | `registry/links.ts` | Todas las pantallas |
+
+`services/convergence.test.ts` comprueba, sobre cada libro de ejemplo, que la misma cifra sale igual por todos los caminos. Cada pieza nueva añade su fila.
+
+**Reglas que valen en toda la app**
+
+- El cierre avisa de lo que falta y nunca impide cerrar. Lo pendiente queda escrito en el cierre.
+- Enlazar un movimiento con un fijo, una deuda o una línea del banco se propone y se acepta con un toque. Nunca se hace solo.
+- Lo reversible se hace y se deshace. Solo pregunta antes lo que toca algo contado, conciliado o facturado.
+- Una deuda abierta por persona y lado, con sus facturas dentro.
+
+## 11. Avisos y momentos
+
+Un hecho del libro tiene dos salidas. Si pide algo, es un **aviso**: una fila en Pendientes que se va sola cuando el libro dice que ya está. Si termina algo, es un **momento**: una respuesta en el sitio donde pasó, una vez.
+
+- **Sin servidor.** El libro no cambia con la app cerrada, así que los avisos de los próximos 35 días se calculan al salir y valen hasta la próxima apertura. En Android los muestra el sistema; en la web, lo que cada navegador permita, dicho tal cual en Ajustes.
+- **Sin montos** en los avisos del sistema. La pantalla bloqueada la ve cualquiera.
+- **Uno al día como mucho**, agrupado, y se puede posponer hasta siete días.
+- **Cada gesto significa una cosa.** La cifra rueda porque la acabas de cambiar. El resaltador señala la que importa. La doble raya cierra un total. **El sello** solo sale cuando dos cuentas hechas por separado dan lo mismo: arqueo exacto, conciliación en cero, verificación, lote con control, respaldo releído e importación que coincide con su archivo.
+- **Sin confeti, medallas, rachas ni felicitaciones.** Celebrar es parar un segundo en la cifra que lo merece.
+
+## 12. Fases
+
+| Fase | Qué queda hecho | Cómo se sabe que terminó |
+|---|---|---|
+| **1. Cimientos** | Núcleo con integridad, fijos, deudas y proyección; captura por texto; sistema visual nuevo; escritorio y Android; sitio público | Unido y con sus pruebas en verde |
+| **2. Tejido** | La sección 10 entera, la migración 005, ocho destinos, volver siempre a donde estabas, una sola pieza por función | La prueba de convergencia pasa sobre cada libro de ejemplo |
+| **3. Oficio** | Libros, conciliación, contactos, facturas, presupuesto, apartados, fotos y dividir. Perfil fiscal, comprobantes, 606, 607 y 608, IR-17 y reglas con fecha. Cartera de clientes, abrir el libro de un cliente y devolvérselo con propuestas. Cerrar el día y fiar en tres toques. Perfil al empezar, suscripciones, gastos hormiga, san | Un contador recibe un libro, encuentra lo dudoso, lo corrige y lo devuelve sin salir de Cuadra |
+| **4. Pantallas** | Cada área rehecha sobre las piezas comunes, buscador universal, primera vez y llegada desde Excel | Los doce recorridos, a 390 y a 1440, con teclado y con lector |
+| **5. Avisos y momentos** | La sección 11 en las tres plataformas | Un aviso real en un teléfono con la app cerrada |
+| **6. Calidad** | Datos de ejemplo de todo lo nuevo, pruebas de punta a punta, rendimiento con 100 000 movimientos, revisión de gente y modelos que no lo construyeron, guía y textos legales al día | Nada abierto que haga perder datos, dé una cifra falsa o deje a alguien sin salida |
+
+Las fases se solapan. Lo que manda es el orden de dependencias: primero la definición única de cada cifra y después las pantallas que la enseñan.

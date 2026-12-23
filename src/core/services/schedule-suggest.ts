@@ -11,6 +11,7 @@ import { monthlyEquivalent, nextOccurrence } from '../schedule-rule';
 import { groupFieldValues, selectColumns, type FieldValueRecord } from '../sql/rows';
 import { normalizeSearch } from '../text';
 import type { FieldValues, Id, IsoDate, Minor, ScheduleRule } from '../types';
+import { receiptHeadSql, receiptMinorSql } from './receipts';
 import { loadSchedules, marks } from './schedule-store';
 import type { CreateScheduleInput } from './schedules';
 import { fieldValueEquals, similarDescriptions, type WorkspaceContext } from './validation';
@@ -129,9 +130,9 @@ export async function suggestSchedules(tx: SqlExecutor, ws: WorkspaceContext, to
   // Lo muy frecuente se descarta en SQL: un libro de 100.000 movimientos no viaja entero a JS.
   const groups = await tx.all<{ account_id: string; kind: string; description: string; seen: string }>(
     `SELECT t.account_id, t.kind, MAX(t.description) AS description,
-       json_group_array(json_array(t.id, t.date, t.amount_minor, t.description)) AS seen
+       json_group_array(json_array(t.id, t.date, ${receiptMinorSql('t')}, t.description)) AS seen
      FROM transactions t
-     WHERE t.workspace_id = ? AND t.date BETWEEN ? AND ? AND t.status = 'active' AND t.kind IN ('income', 'expense')
+     WHERE t.workspace_id = ? AND t.date BETWEEN ? AND ? AND t.status = 'active' AND t.kind IN ('income', 'expense') AND ${receiptHeadSql('t')}
        AND NOT EXISTS (SELECT 1 FROM schedule_occurrences o WHERE o.transaction_id = t.id)
      GROUP BY t.account_id, t.kind, t.description HAVING COUNT(*) <= ${MAX_TIMES}`,
     [workspaceId, addDays(today, -WINDOW_DAYS), today],

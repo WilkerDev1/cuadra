@@ -52,3 +52,7 @@ export function distributedLicenses(): PackageLicense[] {
 }
 
 export const ownLicense = (): string => readFileSync(join(ROOT, 'LICENSE'), 'utf8').trim();
+
+/** Shantell Sans no llega como dependencia: el sitio lleva un recorte propio, y la OFL pide que su aviso viaje con él. */
+export const handLicense = (): string =>
+  readFileSync(join(ROOT, 'site/src/fonts/cuadra-mano.LICENSE.txt'), 'utf8').trim();

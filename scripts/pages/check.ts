@@ -52,8 +52,10 @@ for (const page of pages) {
 
   const csp = decode(all(html, /http-equiv="Content-Security-Policy" content="([^"]+)"/g)[0] ?? '');
   if (!csp.startsWith("default-src 'none'")) fail('sin CSP');
-  for (const code of [...html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)].map((m) => m[1] ?? '')) {
-    if (!csp.includes(`'sha256-${createHash('sha256').update(code).digest('base64')}'`)) fail('script que la CSP bloquea');
+  for (const [, attributes = '', code = ''] of html.matchAll(/<script([^>]*)>([\s\S]*?)<\/script>/g)) {
+    // Los externos son de este sitio: más abajo se comprueba que existen.
+    const allowed = /\ssrc=/.test(attributes) ? "'self'" : `'sha256-${createHash('sha256').update(code).digest('base64')}'`;
+    if (!(csp.split('; ').find((rule) => rule.startsWith('script-src ')) ?? '').includes(allowed)) fail('script que la CSP bloquea');
   }
   if (/\sstyle="|<style[\s>]/.test(html)) fail('estilo en línea que la CSP bloquea');
   if (/<img(?![^>]*\salt=)/.test(html)) fail('imagen sin alt');

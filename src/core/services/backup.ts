@@ -65,7 +65,18 @@ export type BackupTable =
   | 'goal_moves'
   | 'attachment_blobs'
   | 'attachments'
-  | 'transaction_groups';
+  | 'transaction_groups'
+  | 'option_taxes'
+  | 'option_fiscal'
+  | 'debt_entry_taxes'
+  | 'fiscal_profiles'
+  | 'vouchers'
+  | 'voucher_links'
+  | 'fiscal_sequences'
+  | 'filings'
+  | 'questions'
+  | 'question_items'
+  | 'ledger_notes';
 
 /**
  * Tablas respaldadas en orden de claves foráneas (se insertan así y se borran al revés). Las nuevas van AL
@@ -115,6 +126,18 @@ export const BACKUP_TABLES: readonly BackupTable[] = [
   'attachment_blobs',
   'attachments',
   'transaction_groups',
+  // esquema 5
+  'option_taxes',
+  'option_fiscal',
+  'debt_entry_taxes',
+  'fiscal_profiles',
+  'vouchers',
+  'voucher_links',
+  'fiscal_sequences',
+  'filings',
+  'questions',
+  'question_items',
+  'ledger_notes',
 ];
 
 /** Esquema en que apareció cada tabla que no estaba en el 1. */
@@ -149,6 +172,17 @@ const TABLE_SINCE: Partial<Record<BackupTable, number>> = {
   attachment_blobs: 4,
   attachments: 4,
   transaction_groups: 4,
+  option_taxes: 5,
+  option_fiscal: 5,
+  debt_entry_taxes: 5,
+  fiscal_profiles: 5,
+  vouchers: 5,
+  voucher_links: 5,
+  fiscal_sequences: 5,
+  filings: 5,
+  questions: 5,
+  question_items: 5,
+  ledger_notes: 5,
 };
 
 /** Tablas que tiene un respaldo de esa versión de esquema. */
@@ -376,7 +410,7 @@ const ORDER_BY: Record<BackupTable, string> = {
   statement_lines: 'id',
   statement_items: 'transaction_id',
   ledger_accounts: 'id',
-  ledger_links: 'workspace_id, source, source_id',
+  ledger_links: 'workspace_id, source, source_id, from_date',
   journal_entries: 'id',
   journal_lines: 'entry_id, ord',
   budget_lines: 'id',
@@ -385,6 +419,17 @@ const ORDER_BY: Record<BackupTable, string> = {
   attachment_blobs: 'sha256',
   attachments: 'id',
   transaction_groups: 'transaction_id',
+  option_taxes: 'option_id, direction, tax_id',
+  option_fiscal: 'option_id',
+  debt_entry_taxes: 'debt_entry_id, tax_id',
+  fiscal_profiles: 'workspace_id, from_date',
+  vouchers: 'id',
+  voucher_links: 'id',
+  fiscal_sequences: 'workspace_id, prefix, from_number',
+  filings: 'id',
+  questions: 'id',
+  question_items: 'question_id, transaction_id',
+  ledger_notes: 'ledger_account_id, period',
 };
 
 function scopeFilter(table: BackupTable, scope: BackupScope): { where: string; params: SqlValue[] } {
@@ -425,6 +470,17 @@ function scopeFilter(table: BackupTable, scope: BackupScope): { where: string; p
       return { where: 'WHERE goal_id IN (SELECT id FROM goals WHERE workspace_id = ?)', params: [ws] };
     case 'attachment_blobs':
       return { where: 'WHERE sha256 IN (SELECT sha256 FROM attachments WHERE workspace_id = ?)', params: [ws] };
+    case 'option_taxes':
+    case 'option_fiscal':
+      return { where: 'WHERE option_id IN (SELECT o.id FROM field_options o JOIN fields f ON f.id = o.field_id WHERE f.workspace_id = ?)', params: [ws] };
+    case 'debt_entry_taxes':
+      return { where: 'WHERE debt_entry_id IN (SELECT e.id FROM debt_entries e JOIN debts d ON d.id = e.debt_id WHERE d.workspace_id = ?)', params: [ws] };
+    case 'voucher_links':
+      return { where: 'WHERE voucher_id IN (SELECT id FROM vouchers WHERE workspace_id = ?)', params: [ws] };
+    case 'question_items':
+      return { where: 'WHERE question_id IN (SELECT id FROM questions WHERE workspace_id = ?)', params: [ws] };
+    case 'ledger_notes':
+      return { where: 'WHERE ledger_account_id IN (SELECT id FROM ledger_accounts WHERE workspace_id = ?)', params: [ws] };
     case 'audit_seals':
       return { where: 'WHERE action_id IN (SELECT id FROM audit_log WHERE workspace_id = ?)', params: [ws] };
     default:
@@ -645,7 +701,7 @@ const ID_COLUMNS: Record<BackupTable, readonly string[]> = {
   contacts: ['option_id', 'workspace_id'],
   taxes: ['id', 'workspace_id'],
   transaction_taxes: ['transaction_id', 'tax_id'],
-  invoices: ['id', 'workspace_id', 'contact_option_id', 'category_option_id', 'quote_id', 'debt_entry_id'],
+  invoices: ['id', 'workspace_id', 'contact_option_id', 'category_option_id', 'quote_id', 'debt_entry_id', 'related_invoice_id'],
   invoice_lines: ['invoice_id', 'tax_id'],
   invoice_payments: ['invoice_id', 'debt_entry_id'],
   statements: ['id', 'workspace_id', 'account_id'],
@@ -661,6 +717,17 @@ const ID_COLUMNS: Record<BackupTable, readonly string[]> = {
   attachment_blobs: [],
   attachments: ['id', 'workspace_id', 'transaction_id'],
   transaction_groups: ['transaction_id', 'group_id'],
+  option_taxes: ['option_id', 'tax_id'],
+  option_fiscal: ['option_id'],
+  debt_entry_taxes: ['debt_entry_id', 'tax_id'],
+  fiscal_profiles: ['workspace_id'],
+  vouchers: ['id', 'workspace_id', 'contact_option_id'],
+  voucher_links: ['id', 'voucher_id', 'transaction_id', 'debt_entry_id', 'invoice_id'],
+  fiscal_sequences: ['workspace_id'],
+  filings: ['id', 'workspace_id'],
+  questions: ['id', 'workspace_id'],
+  question_items: ['question_id', 'transaction_id'],
+  ledger_notes: ['ledger_account_id'],
 };
 const JSON_COLUMNS: Record<BackupTable, readonly string[]> = {
   workspaces: [],
@@ -704,6 +771,17 @@ const JSON_COLUMNS: Record<BackupTable, readonly string[]> = {
   attachment_blobs: [],
   attachments: [],
   transaction_groups: [],
+  option_taxes: [],
+  option_fiscal: [],
+  debt_entry_taxes: [],
+  fiscal_profiles: [],
+  vouchers: [],
+  voucher_links: [],
+  fiscal_sequences: [],
+  filings: [],
+  questions: [],
+  question_items: [],
+  ledger_notes: [],
 };
 
 function createRemapper(map: ReadonlyMap<string, string>) {
@@ -776,6 +854,12 @@ function rowsOfWorkspace(file: BackupFile, ws: Id): Record<BackupTable, { column
   const journal = byWs('journal_entries');
   const goals = byWs('goals');
   const attachments = byWs('attachments');
+  const options = pick('field_options', (r) => fieldIds.has(cell(r, optField)));
+  const optionIds = idsOf(options);
+  const debtEntries = byParent('debt_entries', 'debt_id', debtIds);
+  const ledgerAccounts = byWs('ledger_accounts');
+  const vouchers = byWs('vouchers');
+  const questions = byWs('questions');
   const setScope = col(t.settings, 'scope_id');
   const setKey = col(t.settings, 'key');
   return {
@@ -783,7 +867,7 @@ function rowsOfWorkspace(file: BackupFile, ws: Id): Record<BackupTable, { column
     accounts: byWs('accounts'),
     batches: byWs('batches'),
     fields,
-    field_options: pick('field_options', (r) => fieldIds.has(cell(r, optField))),
+    field_options: options,
     transactions,
     transaction_field_values: pick('transaction_field_values', (r) => txIds.has(cell(r, tfvTx))),
     saved_views: byWs('saved_views'),
@@ -791,7 +875,7 @@ function rowsOfWorkspace(file: BackupFile, ws: Id): Record<BackupTable, { column
     audit_log_changes: pick('audit_log_changes', (r) => actionIds.has(cell(r, chAction))),
     settings: pick('settings', (r) => cell(r, setScope) === ws && !isLocalOnlySetting(String(cell(r, setKey)))),
     debts,
-    debt_entries: byParent('debt_entries', 'debt_id', debtIds),
+    debt_entries: debtEntries,
     schedules,
     schedule_field_values: byParent('schedule_field_values', 'schedule_id', scheduleIds),
     schedule_occurrences: byParent('schedule_occurrences', 'schedule_id', scheduleIds),
@@ -810,7 +894,7 @@ function rowsOfWorkspace(file: BackupFile, ws: Id): Record<BackupTable, { column
     statements,
     statement_lines: byParent('statement_lines', 'statement_id', idsOf(statements)),
     statement_items: byParent('statement_items', 'statement_id', idsOf(statements)),
-    ledger_accounts: byWs('ledger_accounts'),
+    ledger_accounts: ledgerAccounts,
     ledger_links: byWs('ledger_links'),
     journal_entries: journal,
     journal_lines: byParent('journal_lines', 'entry_id', idsOf(journal)),
@@ -820,6 +904,17 @@ function rowsOfWorkspace(file: BackupFile, ws: Id): Record<BackupTable, { column
     attachment_blobs: byParent('attachment_blobs', 'sha256', idsOf(attachments, 'sha256')),
     attachments,
     transaction_groups: byParent('transaction_groups', 'transaction_id', txIds),
+    option_taxes: byParent('option_taxes', 'option_id', optionIds),
+    option_fiscal: byParent('option_fiscal', 'option_id', optionIds),
+    debt_entry_taxes: byParent('debt_entry_taxes', 'debt_entry_id', idsOf(debtEntries)),
+    fiscal_profiles: byWs('fiscal_profiles'),
+    vouchers,
+    voucher_links: byParent('voucher_links', 'voucher_id', idsOf(vouchers)),
+    fiscal_sequences: byWs('fiscal_sequences'),
+    filings: byWs('filings'),
+    questions,
+    question_items: byParent('question_items', 'question_id', idsOf(questions)),
+    ledger_notes: byParent('ledger_notes', 'ledger_account_id', idsOf(ledgerAccounts)),
   };
 }
 

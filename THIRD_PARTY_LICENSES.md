@@ -84,6 +84,12 @@ Las pone la plantilla de Tauri: `androidx.webkit` 1.14.0, `androidx.appcompat` 1
 - Titulares de derechos: The Radio-Canada Project Authors (https://github.com/cbcrc/radiocanadafonts).
 - La OFL permite usar, incrustar y redistribuir la fuente con el software, siempre que se conserve el aviso de derechos y la licencia, y que la fuente no se venda por separado.
 
+### Fuente Shantell Sans (solo en el sitio)
+
+- Licencia: SIL Open Font License 1.1 (OFL-1.1). El texto completo está en `site/src/fonts/cuadra-mano.LICENSE.txt` y en la página de licencias del sitio.
+- Titulares de derechos: The Shantell Sans Project Authors (https://github.com/arrowtype/shantell-sans).
+- `site/src/fonts/cuadra-mano.woff2` es un recorte de la fuente: solo lleva los caracteres que se escriben a mano en la portada.
+
 ### SQLite
 
 - Licencia: dominio público (https://www.sqlite.org/copyright.html).

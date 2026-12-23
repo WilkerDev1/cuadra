@@ -5,7 +5,8 @@ import { useMemo } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { useDashboard, useFields, useWorkspace } from '../../../app/data/hooks';
 import { useGo } from '../../../app/registry/navigation';
-import { periodLabel, systemClock, type DashboardData, type GroupBy } from '../../../core';
+import { useToday } from '../../../app/state/day';
+import { periodLabel, type DashboardData, type GroupBy } from '../../../core';
 import { useT } from '../../../i18n';
 import { AmountText, IconButton, InfoTip, Segmented, cx, type SelectOption } from '../../../ui';
 import { bucketFilter, periodChart } from '../logic/buckets';
@@ -30,7 +31,7 @@ export function Desktop() {
   const t = useT();
   const go = useGo();
   const [params, setParams] = useSearchParams();
-  const today = systemClock.today();
+  const today = useToday();
   const sel = parsePeriodParam(params.get('p'));
   const breakdown = parseDimension(params.get('d'));
   const measure = params.get('m') === 'in' ? 'in' : 'out';
