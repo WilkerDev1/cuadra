@@ -5,11 +5,12 @@ import { useAuth, useSetting, useWorkspaces } from '../../../app/data/hooks';
 import { useCuadra } from '../../../app/data/CuadraProvider';
 import { canShareFile, saveTextFile, shareFile } from '../../../app/data/download';
 import { errorMessage } from '../../../app/data/errorMessage';
+import { backupVerified, playMoment, useMoment } from '../../../app/moments';
 import { useUiStore } from '../../../app/state/uiStore';
 import { isCryptoAvailable, type BackupScope } from '../../../core';
 import { formatDate, getLocale } from '../../../i18n/format';
 import { useT } from '../../../i18n';
-import { Button, Card, Field, InfoTip, Segmented, Select, Switch } from '../../../ui';
+import { Button, Card, Field, InfoTip, Segmented, Select, StampSlot, Switch } from '../../../ui';
 import { backupAge, formatBytes, localIsoDate, sealBackup } from '../logic';
 
 interface ExportResult {
@@ -17,6 +18,8 @@ interface ExportResult {
   bytes: number;
   encrypted: boolean;
   text: string;
+  /** El primero de este libro: hay que decir que se saque del equipo. */
+  first: boolean;
 }
 
 /** Estado del último respaldo + descarga: la acción principal de la pantalla. */
@@ -36,6 +39,7 @@ export function ExportCard() {
   const [encrypt, setEncrypt] = useState(true);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<ExportResult | null>(null);
+  const stamp = useMoment('backup_verified', null);
 
   const list = workspaces.data ?? [];
   useEffect(() => {
@@ -78,8 +82,9 @@ export function ExportCard() {
         return;
       }
       await cuadra.backup.markVerified();
-      setResult({ name: sealed.name, bytes: sealed.bytes, encrypted: sealed.encrypted, text: sealed.text });
-      toast({ message: 'backup.export.saved' });
+      const first = lastAt === null;
+      setResult({ name: sealed.name, bytes: sealed.bytes, encrypted: sealed.encrypted, text: sealed.text, first });
+      playMoment(backupVerified({ verified: out.verified, first }));
     } catch (error) {
       toast({ message: 'common.error.toast', params: { message: errorMessage(error, t) }, tone: 'warn' });
     } finally {
@@ -168,12 +173,23 @@ export function ExportCard() {
             </Button>
           ) : null}
         </div>
-        {result === null ? null : (
-          <p className="bk-result" role="status">
-            {t('backup.export.result', { name: result.name, size: formatBytes(result.bytes, getLocale()) })} ·{' '}
-            {result.encrypted ? t('backup.export.encryptedTag') : t('backup.export.plainTag')}
-          </p>
-        )}
+        {/* Se dice una vez y por el momento: aquí no hay otra región viva. */}
+        {busy || result !== null ? (
+          <div className="bk-proof">
+            <StampSlot state={result === null ? 'working' : stamp} />
+            {result === null ? null : (
+              <div className="bk-proof__text">
+                <p className="bk-proof__title">{t('moments.backup_verified')}</p>
+                <p className="bk-result">
+                  {t('backup.export.result', { name: result.name, size: formatBytes(result.bytes, getLocale()).replace(' ', '\u00a0') })}
+                  {'\u00a0· '}
+                  {result.encrypted ? t('backup.export.encryptedTag') : t('backup.export.plainTag')}
+                </p>
+                {result.first ? <p className="bk-result">{t('backup.export.takeOut')}</p> : null}
+              </div>
+            )}
+          </div>
+        ) : null}
       </form>
     </Card>
   );

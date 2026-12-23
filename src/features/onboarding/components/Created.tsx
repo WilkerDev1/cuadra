@@ -1,16 +1,21 @@
+import { useMoment } from '../../../app/moments';
+import type { Id } from '../../../core';
 import { DoneMark } from '../../../ui';
 import { useT } from '../../../i18n';
 
-/** Fin del recorrido: se dice que el espacio existe y la vista pasa a él. */
-export function Created({ name }: { name: string }) {
+/** Fin del recorrido: el espacio existe, se puede anotar, y la vista pasa a él. El foco llega al título, que ya lo dice. */
+export function Created({ id, name }: { id: Id; name: string }) {
   const t = useT();
+  const play = useMoment('setup_done', id, { spoken: true }) === 'play';
   return (
-    <section className="onb-run onb-run--created" role="status" aria-live="polite">
-      <DoneMark size="6rem" />
-      <h1 className="onb-run__done-h" tabIndex={-1}>
-        {t('onboarding.done')}
+    <section className="onb-run onb-run--created">
+      <DoneMark play={play} size="6rem" />
+      <h1 className="onb-run__done-h" tabIndex={-1} aria-describedby="onb-created-name">
+        {t('moments.setup_done')}
       </h1>
-      <p className="onb-run__profile">{name}</p>
+      <p id="onb-created-name" className="onb-run__profile">
+        {name}
+      </p>
     </section>
   );
 }

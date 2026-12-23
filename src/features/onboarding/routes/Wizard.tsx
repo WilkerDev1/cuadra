@@ -4,6 +4,7 @@ import { useCuadra } from '../../../app/data/CuadraProvider';
 import { errorMessage } from '../../../app/data/errorMessage';
 import { useWorkspaces } from '../../../app/data/hooks';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
+import { playMoment, setupDone } from '../../../app/moments';
 import { systemClock, type Id } from '../../../core';
 import { useT } from '../../../i18n';
 import { Banner, Button, Skeleton } from '../../../ui';
@@ -32,7 +33,7 @@ import '../onboarding.css';
 type Phase = { kind: 'steps' } | { kind: 'demo' } | { kind: 'created'; id: Id; name: string };
 
 const FIRST_TEMPLATE = 'negocio';
-/** Lo que se queda «Espacio creado» en pantalla antes de pasar al espacio: el tiempo de leerlo. */
+/** Lo que se queda «Todo listo para anotar» en pantalla antes de pasar al espacio: el tiempo de leerlo. */
 const READ_MS = 900;
 /** Desde aquí la vista previa de la plantilla va en un panel aparte (el CSS usa el mismo corte en rem). */
 const WIDE_QUERY = '(min-width: 60rem)';
@@ -108,6 +109,7 @@ export function Component() {
   const finish = (id: Id, name: string) => {
     draft.reset();
     setPhase({ kind: 'created', id, name });
+    playMoment(setupDone(id));
     window.setTimeout(() => {
       if (mounted.current) void navigate(`/e/${id}`, { replace: true, viewTransition: true });
     }, READ_MS);
@@ -198,7 +200,7 @@ export function Component() {
     return (
       <div className="onb" ref={rootRef}>
         <div className="onb-page onb-page--center">
-          <Created name={phase.name} />
+          <Created id={phase.id} name={phase.name} />
         </div>
       </div>
     );

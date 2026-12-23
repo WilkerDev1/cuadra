@@ -179,6 +179,7 @@ cuadra/
     │   │   ├── useCuadraQuery.ts
     │   │   ├── useCuadraMutation.ts
     │   │   └── hooks.ts         # useWorkspace, useAccounts, useFields, useBalances, useSetting...
+    │   ├── moments/             # PÚBLICO: qué se celebra, se confirma o solo se responde (§5.1)
     │   ├── day/                 # DayWatcher: el día nuevo y los fijos vencidos de cada espacio (§5.1)
     │   └── state/
     │       ├── day.ts           # useToday(): el día de hoy, que cambia solo; PÚBLICO
@@ -245,9 +246,9 @@ El encargo pedía el puerto en `src/data`. Lo pongo en el núcleo (inversión de
 | `templates/**` | `core/types` (solo `import type`) | todo lo demás |
 | `i18n/**` | `core/money`, `core/dates`, `core/types` | `app/**`, `features/**` |
 | `ui/**` | `core/types`, `core/money`, `core/dates` (puros), `i18n/**`, `lucide-react`, `motion` | `core/services/**`, `core/index` (fachada), `app/**`, `features/**`, `data/**` |
-| `app/registry`, `app/data`, `app/state` | `core/index`, `ui/**`, `i18n/**`, `@tanstack/react-query`, `zustand` | `features/**`, `app/shell/**` |
+| `app/registry`, `app/data`, `app/state`, `app/moments` | `core/index`, `ui/**`, `i18n/**`, `@tanstack/react-query`, `zustand` | `features/**`, `app/shell/**` |
 | `app/shell`, `app/router`, `app/App`, `app/boot` | todo lo de arriba + `data/index` | `features/<x>/**` salvo `features/*/index.ts` vía `collect.ts` |
-| `features/<x>/**` | `core/index` y módulos puros de `core`, `ui/**`, `i18n/**`, `app/registry`, `app/data`, `app/state` | **otras features**, `app/shell/**`, `data/**`, `core/services/**` directo |
+| `features/<x>/**` | `core/index` y módulos puros de `core`, `ui/**`, `i18n/**`, `app/registry`, `app/data`, `app/state`, `app/moments` | **otras features**, `app/shell/**`, `data/**`, `core/services/**` directo |
 
 Reglas adicionales:
 
@@ -1387,7 +1388,8 @@ export interface ImportCsvService {
   /** Nada se guarda antes de esto. Crea opciones nuevas + un lote 'import'. Nunca toca movimientos existentes. */
   commit(workspaceId: Id, accountId: Id, preview: ImportPreview,
          opts: { include: number[] /* índices de filas */; fileName: string; mapping: ColumnMapping }):
-    Promise<Mutation<{ batchId: Id; imported: number; skipped: number; createdOptions: number }>>;
+    Promise<Mutation<{ batchId: Id; imported: number; skipped: number; createdOptions: number;
+      check: { file: ImportTotals; book: ImportTotals; matches: boolean } | null }>>; // el lote releído contra el archivo entero
   /** CSV modelo con las columnas de los campos del espacio (Frappe Books). */
   templateCsv(workspaceId: Id): Promise<string>;
   /** Lo mismo como tabla, para escribir un .xlsx con write-excel-file. */
@@ -2223,6 +2225,7 @@ export function useCuadraQuery<T>(opts: {
 export function useCuadraMutation<I, O>(fn: (c: Cuadra, input: I) => Promise<Mutation<O>>, opts?: {
   successToast?: string | ((o: O) => string);   // clave i18n
   undo?: (c: Cuadra, o: O) => Promise<unknown>; // toast "Deshacer" (p. ej. anular lo recién creado)
+  moment?: (o: O, input: I) => Moment | null;   // §5.1 «Una voz por hecho»: si una pantalla lo enseña, no sale el aviso
 }): UseMutationResult<Mutation<O>, DomainError, I>;
 
 // src/app/data/CuadraProvider.tsx — puente núcleo → caché
@@ -2269,6 +2272,8 @@ export function useAuth(): { ready; enabled; locked; mustLock; status: AuthStatu
 ```
 
 Optimismo: no hace falta. Una escritura local tarda < 10 ms; la UI espera la promesa y anima el resultado.
+
+**Una voz por hecho.** `src/app/moments` decide qué merece respuesta. `momentOf.ts` es puro: cada tipo tiene un nivel (`response`, `confirm`, `celebrate`), un texto en `i18n/es/moments.ts` y un sello que se calcula de las dos cifras, nunca se supone. La pantalla que termina algo llama a `playMoment(m)`; el componente que lo enseña pregunta con `useMoment(kind, subjectId)` y recibe `play` una sola vez, y `still` al volver. Quien lo enseña habla por él: se anuncia una vez y no sale aviso. Si en 400 ms nadie lo enseña, sale un aviso con el mismo texto. Una `response` (guardar) habla siempre por su aviso, con «Deshacer», y la fila entra con `useMomentIn`. `momentOf(evento)` devuelve hoy `null`: `reason` dice con qué orden se escribió, no qué quedó. Cuando `ChangeEvent` traiga `action` y `facts`, se leen ahí y `MomentProvider` ya los reproduce.
 
 **El día cambia solo.** `src/app/day/DayWatcher.tsx`, uno en `App`, mira el calendario al abrir, al volver a la ventana (`visibilitychange`, `focus`), cada minuto mientras se ve y a medianoche aunque no se vea. Con un día nuevo, del reloj o de la zona, cambia `useToday()` e invalida toda la caché. Con el libro abierto, y una vez por día y espacio, llama a `schedules.runDue()` en cada espacio activo: al abrir, al desbloquear, al aparecer un espacio y al restaurar un respaldo. Si uno falla, los demás siguen y se reintenta al volver a la ventana. Lo que cambia así no rueda ni avisa: `holdStill()` deja quietas las cifras.
 

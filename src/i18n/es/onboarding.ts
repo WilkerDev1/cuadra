@@ -70,7 +70,6 @@ export default {
   'onboarding.opening.create': 'Crear espacio',
   'onboarding.opening.owed': '{amount} por pagar',
 
-  'onboarding.done': 'Espacio creado',
   'onboarding.creating': 'Creando el espacio…',
 
   'onboarding.demo.title': 'Preparando los ejemplos',

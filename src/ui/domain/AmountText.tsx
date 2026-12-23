@@ -78,6 +78,13 @@ function rolling(text: string, roll: Roll, after = 0): ReactNode {
     const place = after + text.length - i;
     const from = roll.get(place);
     if (from === undefined) return ch;
+    if (!/\d/.test(ch)) {
+      return (
+        <span key={place} className="ui-roll-sep" style={{ '--i': i } as CSSProperties}>
+          {ch}
+        </span>
+      );
+    }
     return (
       <span key={place} className="ui-roll" style={{ '--from': from, '--to': Number(ch), '--i': i } as CSSProperties}>
         {ch}
