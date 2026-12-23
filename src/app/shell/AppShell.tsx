@@ -50,7 +50,12 @@ export function AppShell({ routes }: { routes: RouteObject[] }) {
 
   // Panel fijo: el aside existe siempre en ancho amplio; la columna solo se abre mientras alguien lo ocupa.
   const [target, setTarget] = useState<HTMLElement | null>(null);
+  // Los botones de la página: en la barra de arriba en el teléfono, en la fila de las pestañas en lo demás.
   const [slot, setSlot] = useState<HTMLElement | null>(null);
+  const bar = breakpoint === 'compact';
+  // Lo que se crea en la página flota en la esquina; en el teléfono esa esquina es de «Anotar».
+  const [corner, setCorner] = useState<HTMLElement | null>(null);
+  const actionsSlot = useMemo(() => ({ at: slot, bar, create: corner }), [slot, bar, corner]);
   const [claims, setClaims] = useState(0);
   const claim = useCallback(() => {
     setClaims((n) => n + 1);
@@ -88,14 +93,15 @@ export function AppShell({ routes }: { routes: RouteObject[] }) {
     <InspectorContext.Provider value={inspector}>
       <div className="shell" data-inspector={claims > 0 ? '' : undefined} data-rail={railOpen ? 'open' : 'closed'} data-fab={showFab ? '' : undefined}>
         <SkipLink target={main} />
-        <TopBar />
+        <TopBar {...(bar ? { actions: setSlot } : {})} />
         <Rail wsId={wsId} active={place?.destination ?? null} open={railOpen} />
         <main id="main" ref={main} className="shell-main" data-sections={place?.section != null && tabs.length > 0 ? '' : undefined}>
           <ShellBanners />
           {destination !== undefined && place?.section != null && tabs.length > 0 ? (
-            <SectionTabs destination={destination} sections={tabs} current={place.section} wsId={wsId} actions={setSlot} />
+            <SectionTabs destination={destination} sections={tabs} current={place.section} wsId={wsId} {...(bar ? {} : { actions: setSlot })} />
           ) : null}
-          <PageActionsSlot value={slot}>
+          {bar ? null : <div ref={setCorner} className="shell-create" />}
+          <PageActionsSlot value={actionsSlot}>
             {missing ? <WorkspaceMissing /> : <PageAt matches={pageMatches} location={page} navigationType={navigationType} />}
           </PageActionsSlot>
         </main>

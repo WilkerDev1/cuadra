@@ -40,7 +40,7 @@ test('suscripciones: anotar una con el teclado, cancelarla y volver', async ({ p
   await main.getByRole('button', { name: 'Sí: Gimnasio' }).click();
   await expect(main.getByRole('link', { name: /Gimnasio/ })).toBeVisible();
 
-  await main.getByRole('button', { name: 'Nueva', exact: true }).focus();
+  await page.getByRole('button', { name: 'Nueva suscripción' }).focus();
   await page.keyboard.press('Enter');
   // Es el formulario de cualquier fijo, con la suscripción ya marcada.
   await expect(page.getByRole('switch', { name: 'Es una suscripción' })).toBeChecked();

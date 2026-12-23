@@ -1,8 +1,9 @@
-import { createContext, createElement, useContext, useEffect, useState, type CSSProperties, type HTMLAttributes, type ReactNode } from 'react';
+import { Fragment, createContext, createElement, useContext, useEffect, useState, type CSSProperties, type HTMLAttributes, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { CircleAlert, Info, type LucideIcon } from 'lucide-react';
 import { useT } from '../../i18n';
 import { cx } from '../lib';
+import { PageCreateButton, type PageCreate } from './PageCreate';
 import { LoadingIndicator } from './Progress';
 
 type Space = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 8 | 10 | 12 | 16;
@@ -128,8 +129,12 @@ export interface PageHeaderProps {
   title: ReactNode;
   /** Dato corto bajo el título («12 cuentas»). Nunca una explicación. */
   meta?: ReactNode;
-  /** Botones a la derecha, dos como mucho; el resto a un `Menu`. */
+  /** Lo que se crea aquí. En ancho flota abajo a la derecha; en el teléfono, con su icono en la barra de arriba. */
+  create?: PageCreate;
+  /** Botones a la derecha, dos como mucho; el resto a un `Menu`. En el teléfono van en la barra de arriba, solo con su icono. */
   actions?: ReactNode;
+  /** Lo que cambia lo que se ve, no una acción: el mes, el alcance. En el teléfono se queda en la página. */
+  tools?: ReactNode;
   /** A la izquierda del título: volver, cambiar de mes. */
   lead?: ReactNode;
   /** 2 cuando la pantalla ya tiene su `h1` y esto es un panel dentro de ella. */
@@ -137,14 +142,23 @@ export interface PageHeaderProps {
   className?: string;
 }
 
-/** Donde las pestañas hacen de título, los botones de la pantalla van en su misma fila: el marco dice cuál. */
-export const PageActionsSlot = createContext<HTMLElement | null>(null);
+/**
+ * Dónde pone el marco los botones de la pantalla: en la fila de las pestañas, que hacen de título, o, en el teléfono, en
+ * la barra de arriba (`bar`), para que nada se interponga entre el título y lo que se vino a ver. Sin pestañas, `at` es
+ * `null` y se quedan junto al título. `create` es la esquina de abajo a la derecha, que en el teléfono es de «Anotar».
+ */
+export const PageActionsSlot = createContext<{ at: HTMLElement | null; bar: boolean; create: HTMLElement | null } | null>(null);
+/** `true` para lo que se pinta en la barra del teléfono: ahí solo caben iconos. */
+export const ActionsInBar = createContext(false);
 
 /** Cabecera de toda pantalla. Pone el único `h1`. */
-export function PageHeader({ title, meta, actions, lead, level = 1, className }: PageHeaderProps) {
+export function PageHeader({ title, meta, create, actions, tools, lead, level = 1, className }: PageHeaderProps) {
   const Heading = level === 1 ? 'h1' : 'h2';
-  const slot = useContext(PageActionsSlot);
-  const buttons = actions === undefined ? null : <div className="ui-pagehead__actions">{actions}</div>;
+  const frame = useContext(PageActionsSlot);
+  const slot = level === 1 ? frame : null;
+  const bar = slot?.bar === true;
+  const row = [tools, bar ? null : actions, create !== undefined && slot === null ? <PageCreateButton create={create} at="row" /> : null].filter((part) => part != null);
+  const beside = row.length === 0 ? null : <div className="ui-pagehead__actions">{row.map((part, i) => <Fragment key={i}>{part}</Fragment>)}</div>;
   return (
     <header className={cx('ui-pagehead', className)}>
       {lead}
@@ -152,7 +166,17 @@ export function PageHeader({ title, meta, actions, lead, level = 1, className }:
         {title}
         {meta === undefined ? null : <span className="ui-pagehead__meta">{meta}</span>}
       </Heading>
-      {level === 1 && slot !== null ? createPortal(buttons, slot) : buttons}
+      {bar || slot === null || slot.at === null ? beside : createPortal(beside, slot.at)}
+      {bar && slot.at !== null
+        ? createPortal(
+            <ActionsInBar value={true}>
+              {create === undefined ? null : <PageCreateButton create={create} at="bar" />}
+              {actions}
+            </ActionsInBar>,
+            slot.at,
+          )
+        : null}
+      {!bar && slot?.create != null && create !== undefined ? createPortal(<PageCreateButton create={create} at="float" />, slot.create) : null}
     </header>
   );
 }
