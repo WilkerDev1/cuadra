@@ -31,6 +31,7 @@ function fakeCuadra(overrides: Record<string, unknown> = {}) {
     },
     views: { list: method('views.list') },
     audit: { list: method('audit.list') },
+    attention: { list: method('attention.list') },
     settings: { get: method('settings.get'), getWs: method('settings.getWs') },
   } as unknown as Cuadra;
   return { cuadra, calls };
@@ -50,6 +51,7 @@ describe('definiciones de consultas', () => {
       queryDefs.summary('w1', { filter: {}, groupBy: { by: 'kind' } }),
       queryDefs.home('w1'),
       queryDefs.dashboard('w1'),
+      queryDefs.attention('w1'),
       queryDefs.views('w1', 'filter'),
       queryDefs.audit('w1', {}),
       queryDefs.workspaceSetting('w1', 'home.cards'),
@@ -70,7 +72,8 @@ describe('definiciones de consultas', () => {
     expect(queryDefs.workspaces().tables).toEqual(expect.arrayContaining(['workspaces', 'accounts', 'transactions']));
     expect(queryDefs.views('w', 'summary').tables).toEqual(['saved_views']);
     expect(queryDefs.audit('w', {}).tables).toEqual(['audit_log']);
-    expect(queryDefs.home('w').tables).toContain('settings');
+    // Lo que pide atención cambia con un ajuste (respaldo, verificación), un fijo, una deuda o una revisión.
+    expect(queryDefs.attention('w').tables).toEqual(expect.arrayContaining([...TX_TABLES, 'settings', 'schedule_occurrences', 'debt_entries', 'signal_reviews', 'goal_moves']));
   });
 
   it('llama al servicio correcto con los argumentos del hook', async () => {

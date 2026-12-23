@@ -19,7 +19,7 @@ async function seed(url: string): Promise<void> {
 async function run(book: BenchBook, opts: Omit<OpsOptions, 'onProgress'>): Promise<{ kind: string; ops: OpResult[] }> {
   const db = await openDatabase();
   const counted = countTrips(db);
-  const cuadra = createCuadra({ driver: counted.driver, schemaVersion: db.schema.to, backupAutoCopy: async () => undefined });
+  const cuadra = createCuadra({ driver: counted.driver, schemaVersion: db.schema.to });
   const ops = await runOps(cuadra, counted.read, book, { ...opts, onProgress: (name) => console.log(`[bench] ${name}`) });
   await db.close();
   return { kind: db.storage.kind, ops };

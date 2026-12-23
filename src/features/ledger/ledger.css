@@ -716,3 +716,19 @@
 .lg-day {
   padding-inline: var(--gutter) calc(var(--s-1) + var(--target) + var(--s-1));
 }
+
+/* ---------- Marcar filas en la tabla (en las filas lo pone `ListItem`) ---------- */
+.lg-t .lg-t__mark { inline-size: 1%; padding-inline: var(--s-2) 0; }
+.lg-t td.lg-t__mark .ui-check { opacity: 0; }
+.lg-t[data-picking] td.lg-t__mark .ui-check, .lg-t__row:is(:focus-within, [data-marked]) td.lg-t__mark .ui-check { opacity: 1; }
+@media (hover: hover) { .lg-t__row:hover td.lg-t__mark .ui-check { opacity: 1; } }
+@media (hover: none) { .lg-t:not([data-picking]) td.lg-t__mark .ui-check { display: none; } }
+.lg-t .lg-t__row[data-marked] td { background: var(--c-secondary-container); }
+
+/* ---------- Cambiar en bloque, parecidos y preguntas ---------- */
+.lg-bulk { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-4); }
+.lg-bulk p { margin: 0; }
+.lg-bulk__count { font: var(--type-title-md); overflow-wrap: anywhere; }
+.lg-bulk__preview { display: grid; gap: var(--s-1); font: var(--type-body-md); color: var(--c-on-surface-variant); }
+.lg-asked { display: grid; justify-items: start; gap: var(--s-2); }
+.lg-asked .lg-dl { inline-size: 100%; }

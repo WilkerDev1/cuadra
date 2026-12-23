@@ -1,7 +1,8 @@
-// Respaldo JSON versionado (ARCHITECTURE.md 3.7, pruebas 90–94). Los datos se siembran con SQL directo:
+// Respaldo versionado (ARCHITECTURE.md 3.7, pruebas 90–94). Los datos se siembran con SQL directo:
 // el respaldo es un volcado de tablas y no depende de los servicios de movimientos ni de estructura.
 import { afterEach, describe, expect, it } from 'vitest';
 import { LATEST_SCHEMA_VERSION } from '../../data/migrations';
+import { backupFile, legacyBackup, packBackup, rewriteBackup, unpackBackup } from '../../test/backups';
 import { createTestCuadra, type TestCuadra } from '../../test/harness';
 import { encryptText } from '../crypto';
 import { isDomainError } from '../errors';
@@ -12,14 +13,13 @@ import { createAuditWriter } from './audit';
 import {
   BACKUP_TABLES,
   backupTablesOf,
-  computeChecksum,
   createBackupService,
-  type AutoCopy,
   type BackupFile,
   type BackupService,
 } from './backup';
 import { dropColumn, upgradeBackup, type BackupUpgrader } from './backup-upgrades';
 import { createAuthService } from './auth';
+import { createMemoryCopyStore, MAX_COPIES, type CopyStore } from './copies';
 
 let h: TestCuadra | undefined;
 afterEach(async () => {
@@ -341,7 +341,7 @@ function coreDeps(t: TestCuadra, events: ChangeEvent[] = []): CoreDeps {
   return { driver: t.driver, clock: t.clock, ids: t.ids, events: bus, audit: createAuditWriter(t), locale: 'es-DO' };
 }
 
-async function setup(opts: { autoCopy?: (c: AutoCopy) => Promise<void> } = {}): Promise<{
+async function setup(opts: { copies?: CopyStore } = {}): Promise<{
   backup: BackupService;
   s: Seed;
   events: ChangeEvent[];
@@ -350,7 +350,7 @@ async function setup(opts: { autoCopy?: (c: AutoCopy) => Promise<void> } = {}): 
   const s = await h.driver.transaction(seed);
   const events: ChangeEvent[] = [];
   const backup = createBackupService(coreDeps(h, events), {
-    ...(opts.autoCopy ? { autoCopy: opts.autoCopy } : {}),
+    ...(opts.copies ? { copies: opts.copies } : {}),
     encryption: { iterations: 1000 },
   });
   return { backup, s, events };
@@ -366,14 +366,6 @@ async function expectCode(p: Promise<unknown>, code: string): Promise<void> {
   throw new Error(`se esperaba ${code}`);
 }
 
-/** Reescribe un respaldo en claro y recalcula su checksum (para simular archivos manipulados "bien"). */
-async function rewrite(json: string, fn: (f: BackupFile) => void): Promise<string> {
-  const file = JSON.parse(json) as BackupFile;
-  fn(file);
-  file.checksum = await computeChecksum(file.tables);
-  return JSON.stringify(file);
-}
-
 describe('backup', () => {
   it('exportar y restaurar deja las mismas filas en todas las tablas respaldadas', async () => {
     const { backup, s } = await setup();
@@ -381,12 +373,13 @@ describe('backup', () => {
     const out = await backup.export({ scope: 'all' });
     expect(out.verified).toBe(true);
     expect(out.encrypted).toBe(false);
-    expect(out.suggestedName).toBe('cuadra-2026-06-15.cuadra.json');
-    expect(out.file.counts.transactions).toBe(8);
-    expect(out.file.counts.settings).toBe(2); // sys.auth no sale del equipo
-    expect(out.text).toContain('"format":"cuadra-backup"');
-    expect(out.text).not.toContain('secreto');
-    expect(out.bytes).toBe(new TextEncoder().encode(out.text).length);
+    expect(out.suggestedName).toBe('cuadra-2026-06-15.cuadra.zip');
+    expect(out.counts.transactions).toBe(8);
+    expect(out.counts.settings).toBe(2); // sys.auth no sale del equipo
+    const text = await out.blob.text(); // sin comprimir: lo de dentro se lee tal cual
+    expect(text).toContain('"format":"cuadra-backup"');
+    expect(text).not.toContain('secreto');
+    expect(out.bytes).toBe(out.blob.size);
 
     // Cambios posteriores: un espacio nuevo, un nombre cambiado y una opción nueva.
     await h!.driver.transaction(async (tx) => {
@@ -395,7 +388,7 @@ describe('backup', () => {
       await tx.run("INSERT INTO field_options (id, field_id, label, created_at, updated_at) VALUES ('o', ?, 'Nueva', ?, ?)", [s.fCat, T0, T0]);
     });
 
-    const result = await backup.restoreAll(out.text, { confirm: true });
+    const result = await backup.restoreAll(out.blob, { confirm: true });
     expect(result).toMatchObject({ workspaces: 2, transactions: 8 });
     const after = await h!.driver.transaction((tx) => dump(tx, { skipRestoreAction: true }));
     expect(after).toEqual(before);
@@ -443,7 +436,7 @@ describe('backup', () => {
           },
         }),
       );
-    await backup.restoreAll(out.text, { confirm: true });
+    await backup.restoreAll(out.blob, { confirm: true });
     h!.driver.transaction = transaction;
 
     expect(inserts.sentences).toBeGreaterThan(0);
@@ -458,13 +451,13 @@ describe('backup', () => {
     const out = await backup.export({ scope: 'all' });
     const stored = await h!.driver.get<{ value: string }>("SELECT value FROM settings WHERE key = 'auth.passwordHash'");
     expect(stored).toBeDefined();
-    expect(out.text).not.toContain(JSON.parse(stored!.value).hash ?? stored!.value);
-    const exported = out.file.tables.settings;
+    expect(await out.blob.text()).not.toContain(JSON.parse(stored!.value).hash ?? stored!.value);
+    const exported = (await backupFile(out.blob)).tables.settings;
     const keyAt = exported.columns.indexOf('key');
     expect(exported.rows.some((r) => String(r[keyAt]).startsWith('auth.'))).toBe(false);
 
     // Un archivo manipulado que sí trae auth.* tampoco las impone al restaurar.
-    const forged = await rewrite(out.text, (f) => {
+    const forged = await rewriteBackup(out.blob, (f) => {
       const t = f.tables.settings;
       const row = t.columns.map((c) => (c === 'scope_id' ? '' : c === 'key' ? 'auth.passwordHash' : c === 'value' ? '"ajeno"' : T0));
       t.rows.push(row);
@@ -480,12 +473,12 @@ describe('backup', () => {
 
   it('checksum alterado → backup_checksum', async () => {
     const { backup } = await setup();
-    const { text } = await backup.export({ scope: 'all' });
-    const file = JSON.parse(text) as BackupFile;
+    const { blob } = await backup.export({ scope: 'all' });
+    const file = await backupFile(blob);
     const tx = file.tables.transactions;
     const amountAt = tx.columns.indexOf('amount_minor');
     tx.rows[0]![amountAt] = 1; // alguien "corrige" un monto a mano
-    const tampered = JSON.stringify(file);
+    const tampered = await packBackup(file);
     const inspection = await backup.inspect(tampered);
     expect(inspection.ok).toBe(false);
     expect(inspection.error).toBe('backup_checksum');
@@ -494,8 +487,8 @@ describe('backup', () => {
 
   it('respaldo con schemaVersion mayor → backup_from_newer_version', async () => {
     const { backup } = await setup();
-    const { text } = await backup.export({ scope: 'all' });
-    const newer = await rewrite(text, (f) => {
+    const { blob } = await backup.export({ scope: 'all' });
+    const newer = await rewriteBackup(blob, (f) => {
       f.schemaVersion = 99;
     });
     const inspection = await backup.inspect(newer);
@@ -507,14 +500,11 @@ describe('backup', () => {
   it('importar un espacio suelto crea ids nuevos, conserva seq y no toca los existentes', async () => {
     const { backup, s, events } = await setup();
     const out = await backup.export({ scope: 'workspace', workspaceId: s.wsA });
-    expect(out.file.scope).toBe('workspace');
-    expect(out.file.workspaceIds).toEqual([s.wsA]);
-    expect(out.file.counts.workspaces).toBe(1);
-    expect(out.file.counts.transactions).toBe(7);
-    expect(out.suggestedName).toBe('cuadra-colmado-la-esquina-2026-06-15.cuadra.json');
+    expect(await backupFile(out.blob)).toMatchObject({ scope: 'workspace', workspaceIds: [s.wsA], counts: { workspaces: 1, transactions: 7 } });
+    expect(out.suggestedName).toBe('cuadra-colmado-la-esquina-2026-06-15.cuadra.zip');
 
     const before = await h!.driver.transaction((tx) => dump(tx));
-    const m = await backup.importWorkspace(out.text, s.wsA);
+    const m = await backup.importWorkspace(out.blob, s.wsA);
     const ws = m.value;
     expect(ws.id).not.toBe(s.wsA);
     expect(ws.name).toBe('Colmado La Esquina (2)');
@@ -588,28 +578,23 @@ describe('backup', () => {
 
     // Con rename y desde un respaldo completo.
     const all = await backup.export({ scope: 'all' });
-    const again = await backup.importWorkspace(all.text, s.wsB, { rename: 'Personal (copia)' });
+    const again = await backup.importWorkspace(all.blob, s.wsB, { rename: 'Personal (copia)' });
     expect(again.value.name).toBe('Personal (copia)');
-    await expectCode(backup.importWorkspace(all.text, 'no-existe'), 'not_found');
+    await expectCode(backup.importWorkspace(all.blob, 'no-existe'), 'not_found');
   });
 
-  it('restaurar todo guarda antes una copia automática y escribe backup_restore', async () => {
-    const copies: AutoCopy[] = [];
-    const { backup, s, events } = await setup({
-      autoCopy: async (c) => {
-        copies.push(c);
-      },
-    });
+  it('restaurar todo guarda antes una copia y escribe backup_restore', async () => {
+    const { backup, s, events } = await setup();
     const out = await backup.export({ scope: 'all' });
     await h!.driver.run("UPDATE workspaces SET name = 'Cambiado' WHERE id = ?", [s.wsA]);
 
-    await backup.restoreAll(out.text, { confirm: true });
-    expect(copies).toHaveLength(1);
-    const copy = copies[0]!;
-    // La copia es el estado de justo antes: archivo SQLite completo y respaldo JSON con el nombre cambiado.
-    expect(new TextDecoder().decode(copy.bytes.subarray(0, 15))).toBe('SQLite format 3');
-    expect(copy.json).toContain('Cambiado');
-    expect(copy.name).toMatch(/^cuadra-antes-de-restaurar-2026-06-15T12-00-00\.cuadra\.json$/);
+    const { copy } = await backup.restoreAll(out.blob, { confirm: true });
+    expect(copy).toMatchObject({ reason: 'restore', createdAt: '2026-06-15T12:00:00.000Z', workspaces: 2, transactions: 8 });
+    expect(await backup.copies()).toEqual([copy]);
+    // La copia es el estado de justo antes, con el nombre cambiado.
+    const kept = await backup.copyFile(copy.id);
+    expect(kept.size).toBe(copy.bytes);
+    expect(await kept.text()).toContain('Cambiado');
 
     const ws = await h!.driver.get<{ name: string }>('SELECT name FROM workspaces WHERE id = ?', [s.wsA]);
     expect(ws?.name).toBe('Colmado La Esquina');
@@ -618,43 +603,21 @@ describe('backup', () => {
     );
     expect(restored).toHaveLength(1);
     expect(restored[0]).toMatchObject({ entity_type: 'installation', workspace_id: null });
-    expect(JSON.parse(restored[0]!.params)).toMatchObject({ workspaces: 2, transactions: 8 });
+    expect(JSON.parse(restored[0]!.params)).toMatchObject({ workspaces: 2, transactions: 8, copyId: copy.id });
     expect(events.at(-1)?.reason).toBe('backup.restore');
-
-    // Sin destino externo, la copia queda dentro de la propia base (clave sys.*, que la restauración no pisa).
-    h!.clock.set('2026-06-16T09:30:00Z');
-    const local = createBackupService(coreDeps(h!));
-    await local.restoreAll(out.text, { confirm: true });
-    const stored = await local.lastAutoCopy();
-    expect(stored?.name).toBe('cuadra-antes-de-restaurar-2026-06-16T09-30-00.cuadra.json');
-    expect((await local.inspect(stored!.json)).ok).toBe(true);
-  });
-
-  it('si la copia automática falla no se restaura nada', async () => {
-    const { s } = await setup();
-    const failing = createBackupService(coreDeps(h!), {
-      autoCopy: async () => {
-        throw new Error('disco lleno');
-      },
-    });
-    const out = await failing.export({ scope: 'all' });
-    await h!.driver.run("UPDATE workspaces SET name = 'Cambiado' WHERE id = ?", [s.wsA]);
-    await expect(failing.restoreAll(out.text, { confirm: true })).rejects.toThrow('disco lleno');
-    const ws = await h!.driver.get<{ name: string }>('SELECT name FROM workspaces WHERE id = ?', [s.wsA]);
-    expect(ws?.name).toBe('Cambiado');
   });
 
   it('una restauración que rompe claves foráneas hace ROLLBACK y no deja el modo mantenimiento', async () => {
     const { backup, s } = await setup();
     const out = await backup.export({ scope: 'all' });
-    const broken = await rewrite(out.text, (f) => {
+    const broken = await rewriteBackup(out.blob, (f) => {
       const t = f.tables.transaction_field_values;
       t.rows[0]![t.columns.indexOf('value_option_id')] = '01900000-0000-7000-8000-000000000404';
     });
     await h!.driver.run("UPDATE workspaces SET name = 'Cambiado' WHERE id = ?", [s.wsA]);
     await expectCode(backup.restoreAll(broken, { confirm: true }), 'backup_invalid');
     // Clave foránea rota sin trigger que la cace antes: la detecta PRAGMA foreign_key_check.
-    const dangling = await rewrite(out.text, (f) => {
+    const dangling = await rewriteBackup(out.blob, (f) => {
       const t = f.tables.transactions;
       t.rows[0]![t.columns.indexOf('batch_id')] = '01900000-0000-7000-8000-000000000405';
     });
@@ -673,9 +636,9 @@ describe('backup', () => {
   it('restoreAll rechaza un respaldo de un solo espacio y exige confirmación', async () => {
     const { backup, s } = await setup();
     const one = await backup.export({ scope: 'workspace', workspaceId: s.wsA });
-    await expectCode(backup.restoreAll(one.text, { confirm: true }), 'backup_invalid');
+    await expectCode(backup.restoreAll(one.blob, { confirm: true }), 'backup_invalid');
     const all = await backup.export({ scope: 'all' });
-    await expectCode(backup.restoreAll(all.text, { confirm: false as unknown as true }), 'confirmation_mismatch');
+    await expectCode(backup.restoreAll(all.blob, { confirm: false as unknown as true }), 'confirmation_mismatch');
     await expectCode(backup.export({ scope: 'workspace', workspaceId: 'no-existe' }), 'not_found');
   });
 
@@ -684,27 +647,28 @@ describe('backup', () => {
     const out = await backup.export({ scope: 'all', password: 'clave segura' });
     expect(out.encrypted).toBe(true);
     expect(out.verified).toBe(true);
-    expect(out.text).toContain('"format":"cuadra-encrypted"');
-    expect(out.text).not.toContain('Colmado');
+    expect(out.suggestedName).toBe('cuadra-2026-06-15.cuadra');
+    expect(await out.blob.text()).toMatch(/^\{"format":"cuadra-encrypted"/);
+    expect(await out.blob.text()).not.toContain('Colmado');
 
-    const locked = await backup.inspect(out.text);
+    const locked = await backup.inspect(out.blob);
     expect(locked).toMatchObject({ ok: false, encrypted: true, error: 'password_required' });
-    const wrong = await backup.inspect(out.text, { password: 'otra' });
+    const wrong = await backup.inspect(out.blob, { password: 'otra' });
     expect(wrong).toMatchObject({ ok: false, encrypted: true, error: 'wrong_password' });
-    const open = await backup.inspect(out.text, { password: 'clave segura' });
-    expect(open).toMatchObject({ ok: true, encrypted: true, scope: 'all', formatVersion: 1, schemaVersion: LATEST_SCHEMA_VERSION, needsUpgrade: false });
+    const open = await backup.inspect(out.blob, { password: 'clave segura' });
+    expect(open).toMatchObject({ ok: true, encrypted: true, scope: 'all', formatVersion: 2, schemaVersion: LATEST_SCHEMA_VERSION, needsUpgrade: false });
     expect(open.workspaces).toEqual([
       { id: s.wsA, name: 'Colmado La Esquina', transactions: 7, accounts: 2 },
       { id: s.wsB, name: 'Finanzas personales', transactions: 1, accounts: 1 },
     ]);
 
-    await expectCode(backup.restoreAll(out.text, { confirm: true }), 'password_required');
-    await expectCode(backup.restoreAll(out.text, { confirm: true, password: 'otra' }), 'wrong_password');
+    await expectCode(backup.restoreAll(out.blob, { confirm: true }), 'password_required');
+    await expectCode(backup.restoreAll(out.blob, { confirm: true, password: 'otra' }), 'wrong_password');
     await h!.driver.run("UPDATE workspaces SET name = 'Cambiado' WHERE id = ?", [s.wsA]);
-    await backup.restoreAll(out.text, { confirm: true, password: 'clave segura' });
+    await backup.restoreAll(out.blob, { confirm: true, password: 'clave segura' });
     const ws = await h!.driver.get<{ name: string }>('SELECT name FROM workspaces WHERE id = ?', [s.wsA]);
     expect(ws?.name).toBe('Colmado La Esquina');
-    const m = await backup.importWorkspace(out.text, s.wsB, { password: 'clave segura' });
+    const m = await backup.importWorkspace(out.blob, s.wsB, { password: 'clave segura' });
     expect(m.value.name).toBe('Finanzas personales (2)');
   });
 
@@ -724,11 +688,11 @@ describe('backup', () => {
       expect(r.error).toBe('backup_invalid');
     }
     const out = await backup.export({ scope: 'all' });
-    const r = await backup.inspect(out.text);
+    const r = await backup.inspect(out.blob);
     expect(r).toMatchObject({ ok: true, encrypted: false, appVersion: '0.1.0', createdAt: '2026-06-15T12:00:00.000Z' });
     expect(await h!.driver.transaction((tx) => dump(tx))).toEqual(before);
     // Conteos que no cuadran con las filas también invalidan.
-    const lying = await rewrite(out.text, (f) => {
+    const lying = await rewriteBackup(out.blob, (f) => {
       f.counts.transactions = 3;
     });
     expect((await backup.inspect(lying)).error).toBe('backup_invalid');
@@ -747,9 +711,9 @@ describe('backup', () => {
     const { backup } = await setup();
     await backup.markVerified('2026-06-01T08:00:00.000Z');
     const out = await backup.export({ scope: 'all' });
-    expect(JSON.stringify(out.file.tables.settings)).not.toContain('backup.lastVerifiedAt');
+    expect(JSON.stringify((await backupFile(out.blob)).tables.settings)).not.toContain('backup.lastVerifiedAt');
     await backup.markVerified('2026-06-14T08:00:00.000Z');
-    await backup.restoreAll(out.text, { confirm: true });
+    await backup.restoreAll(out.blob, { confirm: true });
     const row = await h!.driver.get<{ value: string }>("SELECT value FROM settings WHERE scope_id = '' AND key = 'backup.lastVerifiedAt'");
     expect(JSON.parse(row!.value)).toBe('2026-06-14T08:00:00.000Z');
   });
@@ -757,7 +721,7 @@ describe('backup', () => {
   it('un respaldo cifrado de un espacio no lleva el nombre del espacio en el nombre sugerido', async () => {
     const { backup, s } = await setup();
     const out = await backup.export({ scope: 'workspace', workspaceId: s.wsA, password: 'clave segura' });
-    expect(out.suggestedName).toBe('cuadra-2026-06-15.cuadra.json');
+    expect(out.suggestedName).toBe('cuadra-2026-06-15.cuadra');
   });
 });
 
@@ -783,7 +747,7 @@ describe('backup de la contabilidad', () => {
     for (const table of BOOK_TABLES) expect(before[table]!.length, table).toBeGreaterThan(0);
     const out = await backup.export({ scope: 'all' });
     expect(out.verified).toBe(true);
-    await backup.restoreAll(out.text, { confirm: true });
+    await backup.restoreAll(out.blob, { confirm: true });
     expect(await h!.driver.transaction((tx) => dump(tx, { skipRestoreAction: true }))).toEqual(before);
     const blob = await h!.driver.get<{ bytes: Uint8Array }>('SELECT bytes FROM attachment_blobs WHERE sha256 = ?', [sha256]);
     expect(new Uint8Array(blob!.bytes)).toEqual(photo);
@@ -793,10 +757,10 @@ describe('backup de la contabilidad', () => {
   it('importado como espacio nuevo, todo queda enlazado dentro del espacio nuevo y la foto no se duplica', async () => {
     const { backup, s } = await withBooks();
     const out = await backup.export({ scope: 'workspace', workspaceId: s.wsA });
-    const ws = (await backup.importWorkspace(out.text, s.wsA)).value.id;
+    const ws = (await backup.importWorkspace(out.blob, s.wsA)).value.id;
     expect(await h!.driver.all('PRAGMA foreign_key_check')).toEqual([]);
-    const before = JSON.parse(out.text) as BackupFile;
-    const after = JSON.parse((await backup.export({ scope: 'workspace', workspaceId: ws })).text) as BackupFile;
+    const before = await backupFile(out.blob);
+    const after = await backupFile((await backup.export({ scope: 'workspace', workspaceId: ws })).blob);
     for (const table of BOOK_TABLES) expect(after.counts[table], table).toBe(before.counts[table]);
     expect(await h!.driver.get('SELECT count(*) AS n FROM attachment_blobs')).toEqual({ n: 1 });
     // Ningún id del original sobrevive en el espacio importado, ni siquiera en los enlaces sin clave foránea.
@@ -810,7 +774,7 @@ describe('backup de la contabilidad', () => {
     const { backup } = await withBooks();
     const out = await backup.export({ scope: 'all' });
     // El mismo libro como lo habría escrito la versión anterior: sin las tablas ni las columnas de la 005.
-    const old = await rewrite(out.text, (f) => {
+    const old = await legacyBackup(out.blob, (f) => {
       const links = f.tables.ledger_links;
       links.rows = links.rows.filter((r) => r[links.columns.indexOf('from_date')] === '1000-01-01');
       const invoices = f.tables.invoices;
@@ -850,12 +814,165 @@ describe('backup de la contabilidad', () => {
   it('una foto alterada en el archivo no entra aunque el checksum cuadre', async () => {
     const { backup } = await withBooks();
     const out = await backup.export({ scope: 'all' });
-    const bad = await rewrite(out.text, (f) => {
-      const row = f.tables['attachment_blobs']!.rows[0]!;
-      const i = f.tables['attachment_blobs']!.columns.indexOf('bytes');
-      row[i] = btoa('otra foto');
+    const bad = await legacyBackup(out.blob, (f) => {
+      f.tables.attachment_blobs.rows[0]![1] = btoa('otra foto');
     });
     await expectCode(backup.restoreAll(bad, { confirm: true }), 'backup_invalid');
+    expect((await backup.inspect(bad)).error).toBe('backup_invalid');
+    const swapped = await rewriteBackup(out.blob, (_, photos) => {
+      for (const name of photos.keys()) photos.set(name, new TextEncoder().encode('otra foto'));
+    });
+    await expectCode(backup.restoreAll(swapped, { confirm: true }), 'backup_invalid');
+    expect((await backup.inspect(swapped)).error).toBe('backup_invalid');
+  });
+
+  it('las fotos van en su propio archivo, con su huella por nombre, y se leen de una en una', async () => {
+    const { backup, sha256, photo } = await withBooks();
+    const out = await backup.export({ scope: 'all' });
+    const { file, photos } = await unpackBackup(out.blob);
+    expect([...photos.keys()]).toEqual([`fotos/${sha256}.bin`]);
+    expect([...photos.values()]).toEqual([photo]);
+    expect(file.formatVersion).toBe(2);
+    expect(file.tables.attachment_blobs).toEqual({ columns: ['sha256'], rows: [[sha256]] });
+  });
+
+  it('fotos de menos, de más, repetidas o enormes → backup_invalid', async () => {
+    const { backup, sha256, photo } = await withBooks();
+    const out = await backup.export({ scope: 'all' });
+    const cases: Record<string, Parameters<typeof rewriteBackup>[1]> = {
+      falta: (_, photos) => photos.clear(),
+      sobra: (_, photos) => photos.set(`fotos/${'0'.repeat(64)}.jpg`, photo),
+      repetida: (_, photos) => photos.set(`fotos/${sha256}.jpg`, photo),
+      enorme: (_, photos) => photos.set(`fotos/${sha256}.bin`, new Uint8Array(8 * 1024 * 1024 + 1)),
+      'dos filas': (f) => {
+        f.tables.attachment_blobs.rows.push([sha256]);
+        f.counts.attachment_blobs = 2;
+      },
+      'otra ruta': (_, photos) => photos.set('../fuera.jpg', photo),
+      'dice ser del formato 1': (f) => {
+        f.formatVersion = 1;
+      },
+    };
+    for (const [label, change] of Object.entries(cases)) {
+      const bad = await rewriteBackup(out.blob, change);
+      expect((await backup.inspect(bad)).error, label).toBe('backup_invalid');
+      await expectCode(backup.restoreAll(bad, { confirm: true }), 'backup_invalid');
+    }
+    expect(await backup.copies()).toEqual(expect.any(Array));
+  });
+
+  it('un respaldo de formato 1, suelto o en su sobre cifrado, se abre con sus fotos', async () => {
+    const { backup, sha256, photo } = await withBooks();
+    const before = await h!.driver.transaction((tx) => dump(tx));
+    const text = await legacyBackup((await backup.export({ scope: 'all' })).blob);
+    const sealed = JSON.stringify(await encryptText('clave vieja', text, { iterations: 1000 }));
+    expect(await backup.inspect(text)).toMatchObject({ ok: true, formatVersion: 1, needsUpgrade: true });
+    expect(await backup.inspect(new Blob([sealed]))).toMatchObject({ ok: false, encrypted: true, error: 'password_required' });
+    for (const [input, password] of [[text, undefined], [new Blob([text]), undefined], [new Blob([sealed]), 'clave vieja']] as const) {
+      await h!.driver.transaction(async (tx) => {
+        await tx.run("INSERT INTO settings (scope_id, key, value, updated_at) VALUES ('', 'sys.maintenance', 'true', ?)", [T0]);
+        await tx.run('DELETE FROM attachments');
+        await tx.run('DELETE FROM attachment_blobs');
+        await tx.run("DELETE FROM settings WHERE key = 'sys.maintenance'");
+      });
+      await backup.restoreAll(input, { confirm: true, ...(password === undefined ? {} : { password }) });
+      const after = await h!.driver.transaction((tx) => dump(tx));
+      for (const table of ['transactions', ...BOOK_TABLES]) expect(after[table], table).toEqual(before[table]);
+      const blob = await h!.driver.get<{ bytes: Uint8Array }>('SELECT bytes FROM attachment_blobs WHERE sha256 = ?', [sha256]);
+      expect(new Uint8Array(blob!.bytes)).toEqual(photo);
+    }
+  });
+
+  it('sin WebCrypto (http://<ip-lan>) también se exporta y se restaura', async () => {
+    const { backup } = await withBooks();
+    const real = Object.getOwnPropertyDescriptor(globalThis, 'crypto')!;
+    Object.defineProperty(globalThis, 'crypto', { value: { getRandomValues: crypto.getRandomValues.bind(crypto) }, configurable: true });
+    try {
+      const out = await backup.export({ scope: 'all' });
+      await backup.restoreAll(out.blob, { confirm: true });
+      await expectCode(backup.export({ scope: 'all', password: 'clave' }), 'crypto_unavailable');
+    } finally {
+      Object.defineProperty(globalThis, 'crypto', real);
+    }
+  });
+});
+
+describe('copias de antes de reemplazar el libro', () => {
+  const rename = (name: string, id: string) => h!.driver.run('UPDATE workspaces SET name = ? WHERE id = ?', [name, id]);
+  const nameOf = async (id: string) => (await h!.driver.get<{ name: string }>('SELECT name FROM workspaces WHERE id = ?', [id]))?.name;
+
+  it('se vuelve a una copia, y lo que había queda en otra', async () => {
+    const { backup, s } = await setup();
+    const out = await backup.export({ scope: 'all' });
+    await rename('Lo de hoy', s.wsA);
+    const { copy } = await backup.restoreAll(out.blob, { confirm: true });
+    h!.clock.set('2026-06-16T09:30:00Z');
+    await expectCode(backup.restoreCopy(copy.id, { confirm: false as unknown as true }), 'confirmation_mismatch');
+    const back = await backup.restoreCopy(copy.id, { confirm: true });
+    expect(await nameOf(s.wsA)).toBe('Lo de hoy');
+    expect(back).toMatchObject({ workspaces: 2, transactions: 8 });
+    expect((await backup.copies()).map((c) => c.id)).toEqual([back.copy.id, copy.id]);
+    await backup.deleteCopy(copy.id);
+    expect((await backup.copies()).map((c) => c.id)).toEqual([back.copy.id]);
+    await expectCode(backup.restoreCopy(copy.id, { confirm: true }), 'not_found');
+  });
+
+  it('se guardan las últimas; la vieja sale cuando la restauración ya terminó, no antes', async () => {
+    const store = createMemoryCopyStore();
+    const { backup, s } = await setup({ copies: store });
+    const out = await backup.export({ scope: 'all' });
+    await store.save({ id: 'otro', createdAt: T0, reason: 'other_book', bytes: 1, workspaces: 1, transactions: 1 }, new Blob(['x']));
+    const ids: string[] = [];
+    for (let i = 0; i < MAX_COPIES + 2; i++) {
+      h!.clock.set(`2026-06-${16 + i}T09:30:00Z`);
+      ids.unshift((await backup.restoreAll(out.blob, { confirm: true })).copy.id);
+    }
+    expect((await backup.copies()).map((c) => c.id)).toEqual([...ids.slice(0, MAX_COPIES), 'otro']);
+    const broken = await rewriteBackup(out.blob, (f) => {
+      const t = f.tables.transactions;
+      t.rows[0]![t.columns.indexOf('batch_id')] = 'no-existe';
+    });
+    await rename('Cambiado', s.wsA);
+    await expectCode(backup.restoreAll(broken, { confirm: true }), 'backup_invalid');
+    expect((await backup.copies()).map((c) => c.id)).toEqual(expect.arrayContaining(ids.slice(0, MAX_COPIES)));
+    expect(await nameOf(s.wsA)).toBe('Cambiado');
+  });
+
+  it('si la copia no se puede guardar, o guardada no se puede leer, no se toca nada', async () => {
+    const memory = createMemoryCopyStore();
+    const failing: Record<string, CopyStore> = {
+      'sin espacio': { ...memory, save: () => Promise.reject(new DOMException('lleno', 'QuotaExceededError')) },
+      'se guardó cortada': { ...memory, open: async (id) => (await memory.open(id)).slice(0, 3000) },
+      'se guardó otra cosa': { ...memory, open: async (id) => rewriteBackup(await memory.open(id), (f) => { f.tables.workspaces.rows[0]![1] = 'x'; }) },
+    };
+    for (const [label, copies] of Object.entries(failing)) {
+      const { backup, s } = await setup({ copies });
+      const out = await backup.export({ scope: 'all' });
+      await rename('Cambiado', s.wsA);
+      await expectCode(backup.restoreAll(out.blob, { confirm: true }), 'copy_failed');
+      expect(await nameOf(s.wsA), label).toBe('Cambiado');
+      expect(await memory.list(), label).toEqual([]);
+      await h!.driver.close();
+      h = undefined;
+    }
+  });
+
+  it('la copia que la 0.1 dejó dentro del libro pasa a las demás, y solo sale de él si se guardó', async () => {
+    const store = createMemoryCopyStore();
+    const { backup, s } = await setup({ copies: store });
+    const old = JSON.parse(await legacyBackup((await backup.export({ scope: 'all' })).blob)) as BackupFile;
+    const put = () => h!.driver.run("INSERT INTO settings (scope_id, key, value, updated_at) VALUES ('', 'sys.backup.autoCopy', ?, ?)", [JSON.stringify({ name: 'x', createdAt: T0, backup: old }), T0]);
+    const inside = async () => (await h!.driver.all("SELECT 1 FROM settings WHERE key = 'sys.backup.autoCopy'")).length;
+    await put();
+    const full = createBackupService(coreDeps(h!), { copies: { ...store, save: () => Promise.reject(new Error('lleno')) } });
+    expect(await full.copies()).toEqual([]);
+    expect(await inside()).toBe(1);
+    const [copy] = await backup.copies();
+    expect(copy).toMatchObject({ createdAt: T0, reason: 'restore', workspaces: 2, transactions: 8 });
+    expect(await inside()).toBe(0);
+    await rename('Cambiado', s.wsA);
+    await backup.restoreCopy(copy!.id, { confirm: true });
+    expect(await nameOf(s.wsA)).toBe('Colmado La Esquina');
   });
 });
 
@@ -922,7 +1039,7 @@ describe('backup-upgrades', () => {
 });
 
 describe('backup con los servicios reales', () => {
-  it('un libro grande se restaura en tandas, y la copia automática no estorba a los triggers', async () => {
+  it('un libro grande se restaura en tandas, y la copia previa no queda dentro del libro', async () => {
     h = await createTestCuadra();
     const c = h.cuadra;
     const ws = (await c.workspaces.create({ name: 'Grande' })).value;
@@ -956,19 +1073,13 @@ describe('backup con los servicios reales', () => {
     const before = await transaction((tx) => dump(tx));
     for (const round of ['primera', 'segunda']) {
       calls.length = 0;
-      await c.backup.restoreAll(out.text, { confirm: true });
+      await c.backup.restoreAll(out.blob, { confirm: true });
       expect(biggest(), round).toBeLessThanOrEqual(ROWS_PER_TRIP);
-      // La copia (un JSON de varios MB en `settings`) entra después del último borrado e inserción: los triggers
-      // miran `settings` en cada fila y, con ella dentro, SQLite la lee entera cada vez.
-      const copyAt = calls.findIndex((x) => x.sql.includes('INSERT INTO settings') && x.sql.includes('sys.backup.autoCopy'));
-      const lastBulk = calls.findLastIndex((x) => /DELETE FROM (?!settings)|INSERT INTO (transactions|transaction_field_values|audit_log_changes) /.test(x.sql) && !x.sql.includes('backup_restore'));
-      expect(copyAt, round).toBeGreaterThan(lastBulk);
-      const oldCopyGone = calls.findIndex((x) => x.sql.includes('DELETE FROM settings') && x.sql.includes('sys.backup.autoCopy'));
-      expect(oldCopyGone, round).toBeGreaterThanOrEqual(0);
-      expect(oldCopyGone, round).toBeLessThan(calls.findIndex((x) => x.sql.startsWith('DELETE FROM audit_log')));
+      // Los triggers miran `settings` en cada fila: la copia no puede estar ahí.
+      expect(calls.some((x) => x.sql.includes('INSERT INTO settings') && x.sql.length > 10_000 && !x.sql.includes('?, ?'))).toBe(false);
     }
     expect(await transaction((tx) => dump(tx, { skipRestoreAction: true }))).toEqual(before);
-    expect(await c.backup.lastAutoCopy()).not.toBeNull();
+    expect(await c.backup.copies()).toHaveLength(2);
   });
 
   it('lo creado con los servicios sobrevive a exportar, restaurar e importar como espacio nuevo', async () => {
@@ -991,11 +1102,11 @@ describe('backup con los servicios reales', () => {
     const balances = await c.queries.balances(ws.id);
     const out = await backup.export({ scope: 'all' });
     await c.transactions.create({ accountId: caja.id, kind: 'expense', amountMinor: 1, date: '2026-05-04', description: 'Después' });
-    await backup.restoreAll(out.text, { confirm: true });
+    await backup.restoreAll(out.blob, { confirm: true });
     expect(await h.driver.transaction((tx) => dump(tx, { skipRestoreAction: true }))).toEqual(before);
     expect(await c.queries.balances(ws.id)).toEqual(balances);
 
-    const copy = (await backup.importWorkspace(out.text, ws.id)).value;
+    const copy = (await backup.importWorkspace(out.blob, ws.id)).value;
     const copied = await c.queries.balances(copy.id);
     expect(copied.totalMinor).toBe(balances.totalMinor);
     expect(Object.values(copied.byAccount).sort()).toEqual(Object.values(balances.byAccount).sort());
@@ -1068,11 +1179,11 @@ describe('backup con los servicios reales', () => {
 
     await c.schedules.post(quota, '2026-06-05');
     await c.schedules.end(save);
-    await backup.restoreAll(all.text, { confirm: true });
+    await backup.restoreAll(all.blob, { confirm: true });
     expect(await h.driver.transaction((tx) => dump(tx, { skipRestoreAction: true }))).toEqual(before);
     expect(await seen(h, ws)).toEqual(was);
 
-    const imported = await backup.importWorkspace(out.text, ws);
+    const imported = await backup.importWorkspace(out.blob, ws);
     const copy = imported.value.id;
     // Los automáticos llegan en pausa (la copia no anota sola); lo demás, igual. Reanudado el mismo día, idéntico.
     expect(imported.warnings).toEqual([{ code: 'schedules_paused', count: 1 }]);
@@ -1117,7 +1228,7 @@ describe('backup con los servicios reales', () => {
     const c = h.cuadra;
     const { ws } = await upcoming(h);
     const backup = createBackupService(coreDeps(h));
-    const copy = (await backup.importWorkspace((await backup.export({ scope: 'workspace', workspaceId: ws })).text, ws)).value.id;
+    const copy = (await backup.importWorkspace((await backup.export({ scope: 'workspace', workspaceId: ws })).blob, ws)).value.id;
     h.clock.setToday('2026-06-25');
     expect((await c.schedules.runDue(ws)).posted.map((p) => p.dueDate)).toEqual(['2026-06-18', '2026-06-22', '2026-06-25']);
     expect((await c.schedules.runDue(copy)).posted).toEqual([]);
@@ -1129,7 +1240,7 @@ describe('backup con los servicios reales', () => {
 
   it('un respaldo del esquema 1 (sin las tablas nuevas) se abre, se restaura y se importa sin fijos ni deudas', async () => {
     const { backup, s } = await setup();
-    const v1 = await rewrite((await backup.export({ scope: 'all' })).text, (f) => {
+    const v1 = await legacyBackup((await backup.export({ scope: 'all' })).blob, (f) => {
       f.schemaVersion = 1;
       for (const t of BACKUP_TABLES.filter((x) => !backupTablesOf(1).includes(x))) {
         delete (f.tables as Partial<BackupFile['tables']>)[t];

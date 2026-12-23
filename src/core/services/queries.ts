@@ -25,7 +25,6 @@ import {
   previousRange,
   shiftMonth,
   systemClock,
-  toIsoDate,
   type PeriodRules,
   type PeriodUnit,
 } from '../dates';
@@ -40,13 +39,11 @@ import {
   parseTaxes,
   taxesJsonSql,
   toAccount,
-  toBatch,
   toField,
   toFieldValue,
   toTransaction,
   toWorkspace,
   type AccountRecord,
-  type BatchRecord,
   type FieldOptionRecord,
   type FieldRecord,
   type FieldValueRecord,
@@ -57,7 +54,6 @@ import { statementOfRowSql, toStatementMark } from '../sql/statements';
 import type {
   Account,
   AccountWithBalance,
-  Batch,
   CashTotals,
   Currency,
   DateRange,
@@ -72,7 +68,6 @@ import type {
   Page,
   SummaryGroup,
   SummaryResult,
-  Timestamp,
   Totals,
   Transaction,
   TransactionRow,
@@ -84,12 +79,9 @@ import type {
 } from '../types';
 import type { CoreDeps } from '../uow';
 import { readTx } from '../uow';
-import { isOverdrawn, signedSql, spaceMoney, type AccountMoney } from './balances';
-import { findDuplicates } from './duplicates';
+import { heldFlow, inTotalSql, isOverdrawn, signedSql, spaceMoney, type AccountMoney } from './balances';
 import { splitOfRowSql } from './receipts';
 
-/** Días hacia atrás en que el panel busca posibles duplicados. */
-export const DASHBOARD_DUPLICATE_DAYS = 30;
 /** Máximo de puntos de la serie diaria del panel. */
 export const DASHBOARD_DAILY_MAX = 1_100;
 
@@ -105,9 +97,7 @@ export interface HomeData {
   month: Totals;
   previousMonth: Totals;
   monthly: Array<{ key: string; inMinor: Minor; outMinor: Minor }>; // últimos 12 meses
-  negativeAccounts: AccountWithBalance[];
   isEmpty: boolean;
-  backup: { lastVerifiedAt: Timestamp | null; reminderDays: number; overdue: boolean };
 }
 
 // ── Panel de escritorio (amplía la interfaz de 1B: ver informe de 2C) ───────────────
@@ -204,20 +194,6 @@ export interface DashboardData {
     byOut: DashboardTopItem[];
     byIn: DashboardTopItem[];
   }>;
-  attention: {
-    negativeAccounts: AccountWithBalance[];
-    unbalancedBatches: Array<{ batch: Batch; sumMinor: Minor; differenceMinor: Minor }>;
-    /**
-     * Posibles duplicados de los últimos `days` días que nadie ha revisado (la regla, en core/duplicates.ts).
-     * `items`: el que se anotó después y el original, como mucho 20, de lo más nuevo a lo más viejo.
-     */
-    possibleDuplicates: {
-      count: number;
-      days: number;
-      items: Array<{ transactionId: Id; duplicateOfId: Id; accountId: Id; kind: TxKind; amountMinor: Minor; description: string; from: IsoDate; to: IsoDate }>;
-    };
-    backup: { lastVerifiedAt: Timestamp | null; daysSince: number | null; reminderDays: number; overdue: boolean };
-  };
   recent: TransactionRow[];
   warnings: Warning[];
 }
@@ -236,7 +212,7 @@ export interface QueriesService {
   totals(workspaceId: Id, filter: TxFilter, opts?: { untilToday?: boolean }): Promise<Totals>;
   /** Saldos hoy o al cierre de `asOf`. `byAccount` trae también las archivadas; `totalMinor` es de las activas. */
   balances(workspaceId: Id, opts?: { asOf?: IsoDate }): Promise<{ byAccount: Record<Id, Minor>; totalMinor: Minor; archivedMinor: Minor }>;
-  /** Serie de saldo diario/mensual (gráfica de línea). */
+  /** Serie de saldo diario/mensual (gráfica de línea). Sin cuentas, la del total del espacio (services/balances.ts). */
   balanceSeries(
     workspaceId: Id,
     input: { accountIds?: Id[]; period: DateRange; unit: 'day' | 'month' },
@@ -366,51 +342,17 @@ export interface WsContext {
   workspace: Workspace;
   accounts: Account[];
   fields: Field[];
-  settings: Record<string, unknown>;
   /** Cómo cuenta este espacio sus meses y semanas. */
   rules: PeriodRules;
   /** Saldo inicial de cada cuenta (cualquier estado): cuenta → id del movimiento. */
   openings: Map<Id, Id>;
-  /** Lotes con total de control que no cuadran (o con descuadre aceptado) y aún tienen activos. */
-  unbalanced: Array<{ batch: Batch; sumMinor: Minor; differenceMinor: Minor }>;
 }
 
 const jsonObject = (cols: readonly string[], alias: string) =>
   `json_object(${cols.map((c) => `'${c}', ${alias}.${c}`).join(', ')})`;
 
-/**
- * Lee espacio, cuentas, campos con opciones y, si se piden, ajustes y lotes descuadrados.
- * Lanza not_found si el espacio no existe.
- */
-export async function loadContext(
-  exec: SqlExecutor,
-  workspaceId: Id,
-  opts: { settings?: string[]; unbalanced?: boolean } = {},
-): Promise<WsContext> {
-  const params: Record<string, SqlValue> = { ws: workspaceId };
-  const extra: string[] = [];
-  if (opts.settings && opts.settings.length > 0) {
-    const names = opts.settings.map((key, i) => {
-      params[`sk${i}`] = key;
-      return `:sk${i}`;
-    });
-    extra.push(
-      `(SELECT json_group_object(s.key, json(s.value)) FROM settings s WHERE s.scope_id = '' AND s.key IN (${names.join(', ')})) AS settings_json`,
-    );
-  }
-  if (opts.unbalanced) {
-    extra.push(
-      `(SELECT json_group_array(json_array(${jsonObject(COLUMNS.batches, 'y')}, y.s, y.ac, y.vc, y.rc)) FROM (
-         SELECT b.*, COALESCE(SUM(CASE WHEN t.status = 'active' THEN t.amount_minor END), 0) AS s,
-                SUM(CASE WHEN t.status = 'active' THEN 1 ELSE 0 END) AS ac,
-                SUM(CASE WHEN t.status = 'voided' THEN 1 ELSE 0 END) AS vc,
-                SUM(CASE WHEN t.status = 'voided' AND t.voided_with_batch = 1 THEN 1 ELSE 0 END) AS rc
-         FROM batches b JOIN transactions t ON t.batch_id = b.id
-         WHERE b.workspace_id = w.id AND b.control_total_minor IS NOT NULL
-         GROUP BY b.id
-         HAVING ac > 0 AND (s <> b.control_total_minor OR b.control_mismatch_accepted = 1)) y) AS unbalanced_json`,
-    );
-  }
+/** Lee espacio, cuentas y campos con opciones, en un viaje. Lanza not_found si el espacio no existe. */
+export async function loadContext(exec: SqlExecutor, workspaceId: Id): Promise<WsContext> {
   const sql = `SELECT w.*, ${rulesSql('w.id')} AS rules_json,
       (SELECT json_group_array(${jsonObject(COLUMNS.accounts, 'a')}) FROM accounts a WHERE a.workspace_id = w.id) AS accounts_json,
       (SELECT json_group_array(${jsonObject(COLUMNS.fields, 'f')}) FROM fields f WHERE f.workspace_id = w.id) AS fields_json,
@@ -418,9 +360,8 @@ export async function loadContext(
          WHERE o.field_id IN (SELECT id FROM fields WHERE workspace_id = w.id)) AS options_json,
       (SELECT json_group_array(json_array(x.account_id, x.id)) FROM transactions x
          WHERE x.kind = 'opening' AND x.account_id IN (SELECT id FROM accounts WHERE workspace_id = w.id)) AS openings_json
-      ${extra.map((e) => `, ${e}`).join('')}
     FROM workspaces w WHERE w.id = :ws`;
-  const row = await exec.get(sql, params);
+  const row = await exec.get(sql, { ws: workspaceId });
   if (row === undefined) throw new DomainError('not_found', { entity: 'workspace', id: workspaceId });
 
   const parse = <T>(v: SqlValue | undefined, fallback: T): T =>
@@ -432,21 +373,12 @@ export async function loadContext(
   const fields = parse<FieldRecord[]>(row['fields_json'], [])
     .map((f) => toField(f, options))
     .sort((a, b) => a.sortOrder - b.sortOrder || a.label.localeCompare(b.label, 'es'));
-  const unbalanced = parse<Array<[BatchRecord, number, number, number, number]>>(row['unbalanced_json'], []).map(
-    ([b, s, ac, vc, rc]) => {
-      const batch = toBatch({ ...b, active_count: ac, voided_count: vc, restorable_count: rc });
-      const sumMinor = minorOf(s);
-      return { batch, sumMinor, differenceMinor: minorOf(sumMinor - (batch.controlTotalMinor ?? 0)) };
-    },
-  );
   return {
     workspace: toWorkspace(row as unknown as WorkspaceRecord),
     accounts,
     fields,
-    settings: parse<Record<string, unknown>>(row['settings_json'], {}),
     rules: rulesFrom(row['rules_json']),
     openings: new Map(parse<Array<[Id, Id]>>(row['openings_json'], [])),
-    unbalanced,
   };
 }
 
@@ -980,14 +912,16 @@ export async function summarizeWith(
   const shape = parseViewRecipe(recipe);
   if (!shape.ok) throw new DomainError('invalid_recipe', { path: shape.error });
   const validated = validateRecipe(shape.value as typeof recipe, ctx.fields);
-  const filter = validated.recipe.filter;
   const clock = withRules(deps.clock, ctx.rules);
+  const { filter } = validated.recipe;
+  // Igual que Inicio y Movimientos: lo fechado después de hoy aún no ha entrado ni salido. El periodo se enseña entero.
+  const counted = untilToday(filter, clock);
   const period = resolvePeriod(filter.period, clock);
   const dimCtx = { accounts: ctx.accounts, fields: ctx.fields, range: period, locale: deps.locale, rules: ctx.rules, ...(filter.kinds ? { kinds: filter.kinds } : {}) };
   const first = buildDimension(validated.recipe.groupBy, dimCtx, 'g1');
   const second = validated.recipe.split ? buildDimension(validated.recipe.split, dimCtx, 'g2') : undefined;
-  const groups = await queryGroups(exec, { workspaceId, filter, clock, first, second });
-  const totals = await queryTotals(exec, workspaceId, withStatus(filter, 'active'), clock);
+  const groups = await queryGroups(exec, { workspaceId, filter: counted, clock, first, second });
+  const totals = await queryTotals(exec, workspaceId, withStatus(counted, 'active'), clock);
   return {
     groups,
     totals,
@@ -1080,20 +1014,6 @@ export function groupFilter(
       return out;
     }
   }
-}
-
-// ── Respaldo (lo que dice settings) ─────────────────────────────────────────────────
-
-const BACKUP_KEYS = ['backup.lastVerifiedAt', 'backup.reminderDays'];
-
-function backupState(settings: Record<string, unknown>, isEmpty: boolean, clock: Clock) {
-  const raw = settings['backup.lastVerifiedAt'];
-  const lastVerifiedAt = typeof raw === 'string' && !Number.isNaN(Date.parse(raw)) ? raw : null;
-  const days = settings['backup.reminderDays'];
-  const reminderDays = typeof days === 'number' && Number.isFinite(days) && days > 0 ? days : 30;
-  const daysSince = lastVerifiedAt === null ? null : Math.max(0, diffDays(toIsoDate(new Date(lastVerifiedAt)), clock.today()));
-  const overdue = !isEmpty && (daysSince === null || daysSince > reminderDays);
-  return { lastVerifiedAt, reminderDays, daysSince, overdue };
 }
 
 // ── Cubo diario por cuenta (panel e inicio) ─────────────────────────────────────────
@@ -1202,7 +1122,13 @@ function accountsOf(ctx: WsContext, money: readonly AccountMoney[], cube: readon
 function ownMoney(ctx: WsContext, cube: CubeCell[]): { ctx: WsContext; cube: CubeCell[] } {
   const held = new Set(ctx.accounts.filter((a) => a.heldFor !== undefined).map((a) => a.id));
   if (held.size === 0) return { ctx, cube };
-  return { ctx: { ...ctx, accounts: ctx.accounts.filter((a) => !held.has(a.id)) }, cube: cube.filter((c) => !held.has(c.accountId)) };
+  const own = cube.flatMap((c): CubeCell[] => {
+    if (!held.has(c.accountId)) return [c];
+    if (c.inCount + c.outCount === 0) return [];
+    const flow = heldFlow(c.totals);
+    return [{ ...c, signedMinor: 0, totals: { ...emptyTotals(), ...flow, netMinor: minorOf(flow.inMinor - flow.outMinor), count: c.inCount + c.outCount } }];
+  });
+  return { ctx: { ...ctx, accounts: ctx.accounts.filter((a) => !held.has(a.id)) }, cube: own };
 }
 
 export function createQueriesService(deps: CoreDeps): QueriesService {
@@ -1343,6 +1269,8 @@ export function createQueriesService(deps: CoreDeps): QueriesService {
           })
           .join(', ')})`,
       );
+    } else {
+      conds.push(`t.account_id IN (SELECT a.id FROM accounts a WHERE a.workspace_id = :ws AND ${inTotalSql('a')})`);
     }
     if (range.to !== null) {
       params['to'] = range.to;
@@ -1403,7 +1331,7 @@ export function createQueriesService(deps: CoreDeps): QueriesService {
     }
     return readTx(deps, async (tx) => {
       // Tres sentencias: contexto, cubo diario y dinero de las cuentas.
-      const { ctx, cube } = ownMoney(await loadContext(tx, workspaceId, { settings: BACKUP_KEYS }), await queryCube(tx, workspaceId));
+      const { ctx, cube } = ownMoney(await loadContext(tx, workspaceId), await queryCube(tx, workspaceId));
       const today = clock.today();
       const { rules } = ctx;
       const month = input.month ?? monthKey(today, rules);
@@ -1417,9 +1345,6 @@ export function createQueriesService(deps: CoreDeps): QueriesService {
         byMonth.set(m, addTotals(byMonth.get(m) ?? emptyTotals(), c.totals));
       }
       const previous = shiftMonth(month, -1);
-      const accounts = accountsOf(ctx, money.accounts, cube);
-      const isEmpty = cube.length === 0;
-      const backup = backupState(ctx.settings, isEmpty, clock);
       return {
         totalBalanceMinor: money.totalMinor,
         availableMinor: money.availableMinor,
@@ -1429,9 +1354,7 @@ export function createQueriesService(deps: CoreDeps): QueriesService {
           const t = byMonth.get(key);
           return { key, inMinor: t?.inMinor ?? 0, outMinor: t?.outMinor ?? 0 };
         }),
-        negativeAccounts: accounts.filter((a) => a.isNegative && a.archivedAt === null),
-        isEmpty,
-        backup: { lastVerifiedAt: backup.lastVerifiedAt, reminderDays: backup.reminderDays, overdue: backup.overdue },
+        isEmpty: cube.length === 0,
       };
     });
   }
@@ -1446,8 +1369,8 @@ export function createQueriesService(deps: CoreDeps): QueriesService {
     const measure = opts.measure ?? 'out';
     if (!['in', 'out', 'net'].includes(measure)) throw new DomainError('invalid_recipe', { path: 'measure' });
     return readTx(deps, async (tx) => {
-      // 1 · Contexto, ajustes de respaldo y lotes descuadrados.
-      const all = await loadContext(tx, workspaceId, { settings: BACKUP_KEYS, unbalanced: true });
+      // 1 · Contexto. Lo que pide atención no está aquí: es de attention.list.
+      const all = await loadContext(tx, workspaceId);
       const { rules } = all;
       const today = clock.today();
       const period = resolvePeriod(shape.period, withRules(clock, rules));
@@ -1521,7 +1444,7 @@ export function createQueriesService(deps: CoreDeps): QueriesService {
 
       // 3 · Reparto (periodo actual frente al anterior) y top de categorías y contactos.
       const breakdownBy = pickBreakdown(opts.breakdown, ctx.fields, warnings);
-      const dimCtx = { accounts: ctx.accounts, fields: ctx.fields, range: period, locale: deps.locale, rules };
+      const dimCtx = { accounts: all.accounts, fields: ctx.fields, range: period, locale: deps.locale, rules };
       const dim = buildDimension(breakdownBy, dimCtx, 'g0');
       const cur = new Map<string | null, Agg>();
       const old = new Map<string | null, Agg>();
@@ -1675,10 +1598,7 @@ export function createQueriesService(deps: CoreDeps): QueriesService {
               limit: recentLimit,
             });
 
-      // 5 · Posibles duplicados recientes que nadie ha revisado, con la misma regla que las señales.
-      const duplicates = await findDuplicates(tx, workspaceId, { since: addDays(today, -(DASHBOARD_DUPLICATE_DAYS - 1)), pending: true });
-
-      // 6 · Serie diaria del periodo y del anterior equivalente (de los mismos datos del cubo).
+      // 5 · Serie diaria del periodo y del anterior equivalente (de los mismos datos del cubo).
       let daily: DashboardData['daily'] = [];
       let dailyOpeningMinor: Minor = 0;
       let previousDaily: DashboardData['previousDaily'] = null;
@@ -1699,12 +1619,10 @@ export function createQueriesService(deps: CoreDeps): QueriesService {
       }
 
       const allAccounts = accountsOf(ctx, money.accounts, cube);
-      const isEmpty = cube.length === 0;
-      const backup = backupState(ctx.settings, isEmpty, clock);
       return {
         currency: ctx.workspace.currency,
         today,
-        isEmpty,
+        isEmpty: cube.length === 0,
         balance: {
           totalMinor: money.totalMinor,
           scheduledMinor: money.scheduledMinor,
@@ -1743,25 +1661,6 @@ export function createQueriesService(deps: CoreDeps): QueriesService {
           }),
         },
         top,
-        attention: {
-          negativeAccounts: allAccounts.filter((a) => a.isNegative && a.archivedAt === null),
-          unbalancedBatches: ctx.unbalanced,
-          possibleDuplicates: {
-            count: duplicates.length,
-            days: DASHBOARD_DUPLICATE_DAYS,
-            items: duplicates.slice(-20).reverse().map(({ earlier, later }) => ({
-              transactionId: later.id,
-              duplicateOfId: earlier.id,
-              accountId: later.accountId,
-              kind: later.kind as TxKind,
-              amountMinor: later.amountMinor,
-              description: later.description,
-              from: later.date < earlier.date ? later.date : earlier.date,
-              to: later.date < earlier.date ? earlier.date : later.date,
-            })),
-          },
-          backup,
-        },
         recent,
         warnings,
       };

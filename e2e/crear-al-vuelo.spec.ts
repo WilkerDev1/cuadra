@@ -23,7 +23,7 @@ test('cuenta y persona nuevas desde Nuevo movimiento', async ({ page, colmado, m
   await expect(form.getByRole('option', { name: 'Cliente al contado' })).toBeVisible();
   await person.fill('Doña Prueba');
   await person.press('Enter');
-  await expect(page.getByText('«Doña Prueba» creada')).toBeVisible();
+  await expect(page.getByText('Se añadió «Doña Prueba»')).toBeVisible();
   await expect(person).toHaveValue('Doña Prueba');
   await expect(page.getByRole('alertdialog')).toHaveCount(0);
 

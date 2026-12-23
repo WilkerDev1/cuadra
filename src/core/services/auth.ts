@@ -21,6 +21,8 @@ import {
   DEFAULT_PBKDF2_ITERATIONS,
   type EncryptedEnvelope,
   type PasswordHash,
+  passwordKey,
+  type KeySource,
 } from '../crypto';
 import { DomainError, type ErrorCode } from '../errors';
 import type { SqlExecutor } from '../ports';
@@ -89,7 +91,12 @@ export interface AuthService {
   touch(): void;
   /** Bloquea si venció la inactividad. Devuelve true si acaba de bloquear. */
   checkIdle(): boolean;
-  /** Cifra con la contraseña de la sesión abierta (respaldos). */
+  /**
+   * La contraseña de la sesión como llave de un respaldo: da claves ya derivadas y no extraíbles, nunca la contraseña.
+   * Con la sesión bloqueada, auth_locked.
+   */
+  readonly fileKey: KeySource;
+  /** Cifra un texto con la contraseña de la sesión abierta. */
   encrypt(plaintext: string): Promise<EncryptedEnvelope>;
   /** Descifra con la contraseña de la sesión; wrong_password si el sobre se hizo con otra. */
   decrypt(envelope: EncryptedEnvelope): Promise<string>;
@@ -634,6 +641,11 @@ export function createAuthService(deps: CoreDeps, opts: AuthServiceOptions = {})
     },
 
     checkIdle,
+
+    fileKey: {
+      iterations: encryptionIterations,
+      aesKey: (salt, iterations) => serial(async () => passwordKey(requireUnlockedPassword(await load())).aesKey(salt, iterations)),
+    },
 
     encrypt: (plaintext) =>
       serial(async () => {

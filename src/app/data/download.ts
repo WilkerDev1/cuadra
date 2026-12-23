@@ -4,7 +4,7 @@
 // importa `data/**`). Para tablas no hace falta llamar aquí: usa `ExportButton`.
 import { useUiStore } from '../state/uiStore';
 
-export type NativeSaver = (suggestedName: string, data: Uint8Array) => Promise<string | null>;
+export type NativeSaver = (suggestedName: string, data: Blob) => Promise<string | null>;
 
 let native: NativeSaver | null = null;
 
@@ -43,10 +43,7 @@ export interface SaveOptions {
  * navegador siempre resuelve `saved` (la gestiona él).
  */
 export async function saveFile(blob: Blob, name: string, opts: SaveOptions = {}): Promise<SaveOutcome> {
-  if (native !== null) {
-    const bytes = new Uint8Array(await blob.arrayBuffer());
-    return (await native(name, bytes)) === null ? 'cancelled' : 'saved';
-  }
+  if (native !== null) return (await native(name, blob)) === null ? 'cancelled' : 'saved';
   const picker = opts.ask === undefined ? undefined : savePicker();
   if (picker !== undefined) {
     const mime = blob.type.split(';')[0] || 'application/octet-stream';
@@ -105,6 +102,21 @@ export async function shareFile(blob: Blob, name: string, title = name): Promise
   } catch (e) {
     if (e instanceof DOMException && e.name === 'AbortError') return 'cancelled';
     if (e instanceof DOMException && e.name === 'NotAllowedError') return 'blocked';
+    throw e;
+  }
+}
+
+/** Comparte un texto por el menú del sistema o, donde no lo hay, lo copia. */
+export async function shareText(text: string): Promise<'shared' | 'copied' | 'cancelled'> {
+  if (typeof navigator.share !== 'function') {
+    await navigator.clipboard.writeText(text);
+    return 'copied';
+  }
+  try {
+    await navigator.share({ text });
+    return 'shared';
+  } catch (e) {
+    if (e instanceof DOMException && e.name === 'AbortError') return 'cancelled';
     throw e;
   }
 }

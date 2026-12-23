@@ -8,11 +8,12 @@ import { allFeatures, useModules, useSetModule, useSettingsSections } from '../r
 import { hrefOf } from '../registry/links';
 import type { ModuleId } from '../registry/modules';
 import { useGo } from '../registry/navigation';
-import type { SettingsSectionDef } from '../registry/types';
+import type { SettingsGroupId, SettingsSectionDef } from '../registry/types';
 import { buildSettingsIndex, groupSections, searchSettings, type SettingsHit } from './index-model';
 import { useListState } from './listState';
 import { ControlRow, DefRow } from './rows';
 import { sectionPath, useSettingsSpace } from './space';
+import './settings.css';
 
 export function SettingsList({ current, compact }: { current?: string | undefined; compact: boolean }) {
   const t = useT();
@@ -40,6 +41,26 @@ export function SettingsList({ current, compact }: { current?: string | undefine
       ) : (
         <Results query={query} space={space} compact={compact} />
       )}
+    </div>
+  );
+}
+
+/** Un grupo de la lista fuera de Ajustes: «Más» lleva Traer datos y Respaldo a dos toques. */
+export function SettingsGroupList({ id, wsId }: { id: SettingsGroupId; wsId: Id | undefined }) {
+  const wsSections = useSettingsSections('workspace', wsId);
+  const rootSections = useSettingsSections('root', wsId);
+  const group = useMemo(() => groupSections([...wsSections, ...rootSections], wsId !== undefined).find((g) => g.id === id), [wsSections, rootSections, wsId, id]);
+  if (group === undefined) return null;
+  return (
+    <div className="ajlist">
+      <section className="ajgroup">
+        <GroupTitle id={id} space={undefined} />
+        <List>
+          {group.sections.map((s) => (
+            <SectionRow key={`${s.scope}:${s.id}`} section={s} wsId={wsId} current={false} compact />
+          ))}
+        </List>
+      </section>
     </div>
   );
 }

@@ -8,7 +8,7 @@ describe('saveFile con el diálogo nativo (Tauri)', () => {
   it('pasa nombre y bytes, y devuelve saved con una ruta', async () => {
     const calls: Array<{ name: string; text: string }> = [];
     setNativeSaver(async (name, data) => {
-      calls.push({ name, text: new TextDecoder().decode(data) });
+      calls.push({ name, text: await data.text() });
       return `/home/x/${name}`;
     });
     expect(await saveTextFile('ñandú,1', 'a.csv', 'text/csv')).toBe('saved');

@@ -128,7 +128,7 @@ describe('el dinero de un san no está entre las cuentas', () => {
     // Cobrar la mano antes de haber puesto tanto: se le debe al san, y no es una cuenta en negativo.
     const take = await h.cuadra.transactions.createTransfer({ ...put, fromAccountId: san, toAccountId: caja, amountMinor: 20_000 });
     expect(take.warnings).toEqual([]);
-    expect((await h.cuadra.queries.dashboard(ws)).attention.negativeAccounts).toEqual([]);
+    expect((await h.cuadra.attention.list(ws)).map((i) => i.kind)).not.toContain('account_negative');
   });
 });
 
@@ -177,7 +177,7 @@ describe('la misma cifra en todas las pantallas', () => {
   });
 
   it('una tarjeta con deuda no pide atención; una caja en negativo, sí', async () => {
-    const negatives = async () => (await h.cuadra.queries.dashboard(ws)).attention.negativeAccounts.map((a) => a.name);
+    const negatives = async () => (await h.cuadra.attention.list(ws)).filter((i) => i.kind === 'account_negative').map((i) => i.facts['name']);
     expect(await negatives()).toEqual([]);
     expect((await h.cuadra.accounts.get(tarjeta)).isNegative).toBe(false);
     const { warnings } = await h.cuadra.transactions.create({ accountId: tarjeta, kind: 'expense', amountMinor: 5, date: TODAY, description: 'Otra compra' });

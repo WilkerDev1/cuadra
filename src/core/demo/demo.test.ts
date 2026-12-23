@@ -384,6 +384,7 @@ async function fingerprint(h: TestCuadra, ws: Id) {
 
 describe('demo.seedAll', () => {
   let h: TestCuadra;
+  const kindsIn = async (id: Id) => (await h.cuadra.attention.list(id)).map((i) => i.kind);
   let results: Array<Mutation<DemoSeedResult>>;
   const progress: DemoProgress[] = [];
   const events: ChangeEvent[] = [];
@@ -491,7 +492,8 @@ describe('demo.seedAll', () => {
       }
       // Cierre de "todo" = saldos de hoy; el inicial de un mes = el cierre del mes anterior.
       const all = await h.cuadra.reports.build(id, h.cuadra.reports.preset('summary', { preset: 'all' }));
-      const balances = await h.cuadra.accounts.list(id, { includeArchived: true });
+      // Lo que guarda un san no es de la persona: ni Inicio ni el informe lo suman.
+      const balances = (await h.cuadra.accounts.list(id, { includeArchived: true })).filter((x) => x.heldFor === undefined);
       expect(all.statement.closingMinor, profile).toBe(balances.reduce((s, a) => s + a.balanceMinor, 0));
       const nov = await h.cuadra.reports.build(id, h.cuadra.reports.preset('summary', { from: '2025-11-01', to: '2025-11-30' }));
       const dec = await h.cuadra.reports.build(id, h.cuadra.reports.preset('summary', { from: '2025-12-01', to: '2025-12-31' }));
@@ -509,8 +511,7 @@ describe('demo.seedAll', () => {
     expect(archived.map((a) => a.name)).toEqual(['Cuenta de ahorro anterior']);
     expect(archived[0]?.balanceMinor).toBe(0);
     for (const a of accounts.filter((x) => x.type !== 'card')) expect(a.balanceMinor, a.name).toBeGreaterThanOrEqual(0);
-    const dash = await h.cuadra.queries.dashboard(ws.colmado);
-    expect(dash.attention.negativeAccounts).toEqual([]);
+    expect(await kindsIn(ws.colmado)).not.toContain('account_negative');
   });
 
   it('entradas, salidas, transferencias y saldos iniciales en cada espacio', async () => {
@@ -619,8 +620,7 @@ describe('demo.seedAll', () => {
     expect(dup.active).toBe(false);
     expect(dup.mergedIntoId).toBe(ministerio.options.find((o) => o.label === 'Jóvenes')!.id);
     // El aviso de respaldo vencido es lo único que pide atención (ninguna cuenta en negativo).
-    const dash = await h.cuadra.queries.dashboard(id);
-    expect(dash.attention.negativeAccounts).toEqual([]);
+    expect(await kindsIn(id)).not.toContain('account_negative');
   });
 
   it('una opción renombrada, dos opciones fusionadas y un campo desactivado que conserva lo histórico', async () => {
@@ -736,7 +736,7 @@ describe('demo.seedAll', () => {
   it('respaldo: queda uno verificado hace 41 días, así el recordatorio sale vencido', async () => {
     const at = await h.cuadra.settings.get('backup.lastVerifiedAt');
     expect(at?.slice(0, 10)).toBe(addDays(ANCHOR, -41));
-    for (const profile of PROFILES) expect((await h.cuadra.queries.dashboard(ws[profile])).attention.backup.overdue, profile).toBe(true);
+    for (const profile of PROFILES) expect(await kindsIn(ws[profile]), profile).toContain('backup_overdue');
   });
 
   it('por venir: fijos y deudas en cada espacio, nada que se registre solo al abrir, y algo que confirmar', async () => {

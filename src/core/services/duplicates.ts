@@ -75,22 +75,26 @@ async function historyOf(tx: SqlExecutor, charges: ReadonlyArray<Pick<Charge, 'a
 
 const habitKey = (c: Pick<Charge, 'accountId' | 'description'>) => `${c.accountId}|${c.description}`;
 
-/** Lo que se anota cada pocos días en esas cuentas, con el monto que sea. */
-async function habitsOf(tx: SqlExecutor, charges: ReadonlyArray<Pick<Charge, 'accountId' | 'description'>>): Promise<Set<string>> {
-  if (charges.length === 0) return new Set();
-  const rows = await tx.all<{ account_id: Id; description: string; n: number; first: IsoDate; last: IsoDate }>(
-    `SELECT account_id, description, COUNT(*) AS n, MIN(date) AS first, MAX(date) AS last FROM transactions t
+/**
+ * Lo que quita un aviso, en una lectura: `habits`, lo que se anota cada pocos días en esas cuentas con el monto que sea;
+ * `reviewed`, las claves que la persona ya miró.
+ */
+async function excusesOf(tx: SqlExecutor, charges: ReadonlyArray<Pick<Charge, 'accountId' | 'description'>>, keys: readonly string[]): Promise<{ habits: Set<string>; reviewed: Set<string> }> {
+  const habits = new Set<string>();
+  const reviewed = new Set<string>();
+  if (charges.length === 0 && keys.length === 0) return { habits, reviewed };
+  const rows = await tx.all<{ account_id: Id | null; text: string; n: number; first: IsoDate; last: IsoDate }>(
+    `SELECT account_id, description AS text, COUNT(*) AS n, MIN(date) AS first, MAX(date) AS last FROM transactions t
      WHERE ${receiptHeadSql('t')} AND account_id IN (SELECT value FROM json_each(?)) AND status = 'active' AND description IN (SELECT value FROM json_each(?))
-     GROUP BY account_id, description`,
-    [JSON.stringify([...new Set(charges.map((c) => c.accountId))]), JSON.stringify([...new Set(charges.map((c) => c.description))])],
+     GROUP BY account_id, description
+     UNION ALL SELECT NULL, signal_key, 0, '', '' FROM signal_reviews WHERE signal_key IN (SELECT value FROM json_each(?))`,
+    [JSON.stringify([...new Set(charges.map((c) => c.accountId))]), JSON.stringify([...new Set(charges.map((c) => c.description))]), JSON.stringify(keys)],
   );
-  return new Set(rows.filter((r) => isRoutine(Number(r.n), diffDays(r.first, r.last))).map((r) => habitKey({ accountId: r.account_id, description: r.description })));
-}
-
-async function reviewedKeys(tx: SqlExecutor, keys: readonly string[]): Promise<Set<string>> {
-  if (keys.length === 0) return new Set();
-  const rows = await tx.all<{ k: string }>('SELECT signal_key AS k FROM signal_reviews WHERE signal_key IN (SELECT value FROM json_each(?))', [JSON.stringify(keys)]);
-  return new Set(rows.map((r) => r.k));
+  for (const r of rows) {
+    if (r.account_id === null) reviewed.add(r.text);
+    else if (isRoutine(Number(r.n), diffDays(r.first, r.last))) habits.add(habitKey({ accountId: r.account_id, description: r.text }));
+  }
+  return { habits, reviewed };
 }
 
 // ── Lo que ya está anotado ───────────────────────────────────────────────────────────
@@ -128,7 +132,11 @@ export async function findDuplicates(tx: SqlExecutor, workspaceId: Id, opts: { s
     const since = opts.since;
     pairs = duplicatePairs(rows, await historyOf(tx, pairs.map((p) => p.later))).filter((p) => p.later.date >= since || p.earlier.date >= since);
   }
-  const habits = await habitsOf(tx, pairs.filter((p) => p.days > 0).flatMap((p) => [p.later, p.earlier]));
+  const { habits, reviewed } = await excusesOf(
+    tx,
+    pairs.filter((p) => p.days > 0).flatMap((p) => [p.later, p.earlier]),
+    opts.pending === true ? pairs.map((p) => duplicateKey(p.later, p.earlier)) : [],
+  );
   const kept = pairs
     .filter((p) => p.days === 0 || !(habits.has(habitKey(p.later)) || habits.has(habitKey(p.earlier))))
     .sort((a, b) => (a.later.date < b.later.date ? -1 : a.later.date > b.later.date ? 1 : a.later.id < b.later.id ? -1 : 1));
@@ -145,8 +153,6 @@ export async function findDuplicates(tx: SqlExecutor, workspaceId: Id, opts: { s
     if (group !== null) batches.set(group, found);
     out.push(found);
   }
-  if (opts.pending !== true) return out;
-  const reviewed = await reviewedKeys(tx, out.map((d) => d.key));
   return out.filter((d) => !reviewed.has(d.key));
 }
 
@@ -212,14 +218,13 @@ export async function matchExisting(
     if (hits.length > 0) found.set(d, hits.sort((a, b) => a.days - b.days || b.row.seq - a.row.seq));
   }
   const spread = [...found].filter(([, hits]) => hits[0]!.days > 0);
-  const habits = await habitsOf(tx, spread.flatMap(([d, hits]) => [d, hits[0]!.row]));
   // Lo que la persona ya revisó no vuelve a avisar al corregir otra cosa de ese movimiento.
   const pairKeys = (d: ChargeDraft, row: DuplicateRow): string[] =>
     (d.editing ?? []).flatMap((id) => {
       const self = { id, amountMinor: d.amountMinor, date: d.date };
       return [duplicateKey(self, row), duplicateKey(row, self)];
     });
-  const reviewed = await reviewedKeys(tx, [...found].flatMap(([d, hits]) => hits.flatMap((h) => pairKeys(d, h.row))));
+  const { habits, reviewed } = await excusesOf(tx, spread.flatMap(([d, hits]) => [d, hits[0]!.row]), [...found].flatMap(([d, hits]) => hits.flatMap((h) => pairKeys(d, h.row))));
   return drafts.map((d) => {
     const hits = d === null ? undefined : found.get(d);
     if (d === null || hits === undefined) return null;

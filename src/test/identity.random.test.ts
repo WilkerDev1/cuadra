@@ -290,7 +290,8 @@ describe('identidad de saldos con operaciones aleatorias deterministas', () => {
         { status: 'all', period: { from: '2025-06-01', to: '2026-01-31' } },
       ];
       for (const filter of filters) {
-        const t = await c.queries.totals(ws, filter);
+        // Un resumen cuenta hasta hoy: lo ya fechado aún no ha entrado ni salido.
+        const t = await c.queries.totals(ws, filter, { untilToday: true });
         for (const groupBy of groupings) {
           const s = await c.queries.summarize(ws, { filter, groupBy, split: { by: 'account' } });
           const label = `${JSON.stringify(filter)} ${JSON.stringify(groupBy)}`;
@@ -324,7 +325,7 @@ describe('identidad de saldos con operaciones aleatorias deterministas', () => {
       // I-15: exportar → restaurar deja los mismos saldos.
       const before = await c.queries.balances(ws);
       const ex = await c.backup.export({ scope: 'all' });
-      await c.backup.restoreAll(ex.text, { confirm: true });
+      await c.backup.restoreAll(ex.blob, { confirm: true });
       expect(await c.queries.balances(ws)).toEqual(before);
     }, 60_000);
   }

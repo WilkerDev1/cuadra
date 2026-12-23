@@ -125,7 +125,7 @@ describe('verificar el libro detecta un asiento tocado por fuera', () => {
     const a = (await books.adjust(depreciation())).value;
     await books.voidAdjustment((await books.adjust(depreciation({ memo: 'Mal' }))).value.id, 'Error');
     const file = await backup.export({ scope: 'workspace', workspaceId: k.ws });
-    const copy = (await backup.importWorkspace(file.text, k.ws)).value;
+    const copy = (await backup.importWorkspace(file.blob, k.ws)).value;
     expect((await integrity.verify(copy.id)).problems).toEqual([]);
     expect((await books.adjustments(copy.id, { includeVoided: true })).map((x) => [x.number, x.memo, x.voidReason])).toEqual([[2, 'Mal', 'Error'], [1, a.memo, null]]);
     const rows = async (ws: Id) => (await books.trialBalance(ws)).rows.map((r) => [r.code, r.name, r.closingDebitMinor, r.closingCreditMinor]);

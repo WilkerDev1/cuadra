@@ -61,6 +61,11 @@ const RELATED_TABLES: TableName[] = [
   'transactions', 'transaction_groups', 'accounts', 'batches', 'schedules', 'schedule_occurrences', 'debts', 'debt_entries', 'invoices', 'invoice_payments', 'statements', 'statement_items', 'cash_counts', 'period_closings', 'goals', 'field_options',
 ];
 const SAN_TABLES: TableName[] = ['sans', 'san_members', 'san_payments', 'schedules', 'schedule_occurrences', 'transactions', 'accounts'];
+/** De todo esto depende lo que pide atención: fijos, deudas, facturas, saldos, lotes, cierres y revisiones. */
+const ATTENTION_TABLES: TableName[] = [
+  ...TX_TABLES, ...GOAL_TABLES, 'workspaces', 'settings', 'schedules', 'schedule_field_values', 'schedule_occurrences', 'debts',
+  'debt_entries', 'invoices', 'invoice_payments', 'statements', 'period_closings', 'signal_reviews', 'questions', 'question_items', 'fiscal_profiles', 'filings',
+];
 
 export interface TxPage {
   limit?: number;
@@ -149,10 +154,16 @@ export const queryDefs = {
   summary: (ws: Id, input: { filter: TxFilter; groupBy: GroupBy; split?: GroupBy }) =>
     def(['queries.summary', ws, input], TX_TABLES, (c) => c.queries.summarize(ws, input)),
   home: (ws: Id, input?: { month?: string }) =>
-    def(['queries.home', ws, input?.month ?? null], [...TX_TABLES, ...GOAL_TABLES, 'settings'], (c) => c.queries.home(ws, input)),
+    def(['queries.home', ws, input?.month ?? null], [...TX_TABLES, ...GOAL_TABLES], (c) => c.queries.home(ws, input)),
   /** Panel de escritorio completo en una llamada (queries.dashboard). */
   dashboard: (ws: Id, opts?: DashboardOptions) =>
-    def(['queries.dashboard', ws, opts ?? null], [...TX_TABLES, ...GOAL_TABLES, 'settings'], (c) => c.queries.dashboard(ws, opts)),
+    def(['queries.dashboard', ws, opts ?? null], [...TX_TABLES, ...GOAL_TABLES], (c) => c.queries.dashboard(ws, opts)),
+  /** Lo que pide atención. Una sola lectura por espacio: cada sitio toma su parte con `select` (hooks.useAttention). */
+  attention: (ws: Id) =>
+    def(['attention', ws], ATTENTION_TABLES, async (c) => {
+      await yieldTurn(); // el marco la pide en todas las pantallas: primero, lo que la persona vino a ver
+      return c.attention.list(ws);
+    }),
   budget: (ws: Id, month?: string) =>
     def(['budgets.month', ws, month ?? null], [...TX_TABLES, 'budget_lines', 'schedules', 'schedule_field_values', 'schedule_occurrences', 'debts', 'debt_entries'], (c) =>
       c.budgets.month(ws, month),
@@ -170,8 +181,15 @@ export const queryDefs = {
     ws: Id,
     input: { from?: IsoDate; to?: IsoDate; accountId?: Id; actions?: AuditAction[]; entityType?: string; limit?: number; cursor?: string },
   ) => def(['audit.list', ws, input], ['audit_log'], (c) => c.audit.list(ws, input)),
+  /** null si el libro es de este equipo; si no, la marca de copia para revisar. */
+  bookCopy: (ws: Id) => def(['reviews.copyOf', ws], ['settings', 'workspaces', 'audit_log'], (c) => c.reviews.copyOf(ws)),
+  /** Lo que se devolvería al dueño del libro. */
+  reviewDraft: (ws: Id) =>
+    def(['reviews.draft', ws], [...TX_TABLES, 'questions', 'question_items', 'journal_entries', 'period_closings', 'audit_log', 'settings'], (c) => c.reviews.draft(ws)),
+  questionCounts: (ws: Id) => def(['questions.counts', ws], ['questions', 'question_items'], (c) => c.questions.counts(ws)),
+  closingSuggestion: (ws: Id) => def(['closings.suggest', ws], ['period_closings', 'transactions'], (c) => c.closings.suggest(ws)),
   /** Lo guardado de cada módulo («3 facturas»). */
-  moduleUsage: (ws: Id) => def(['usage.byModule', ws], ['invoices', 'vouchers', 'journal_entries', 'budget_lines', 'goals'], (c) => c.usage.byModule(ws)),
+  moduleUsage: (ws: Id) => def(['usage.byModule', ws], ['invoices', 'vouchers', 'journal_entries', 'budget_lines', 'goals', 'subscriptions', 'schedules', 'sans'], (c) => c.usage.byModule(ws)),
   /** Lo contestado en las preguntas del principio; `profile` null si el espacio nació de otra manera. */
   profile: (ws: Id) => def(['profile.get', ws], ['settings'], async (c) => ({ profile: await c.profile.get(ws) })),
   /** Qué cambiaría al contestar esto. `modules`: los puestos, también los que vienen de la plantilla. */
@@ -182,7 +200,7 @@ export const queryDefs = {
     def(['profile.tasks', ws], ['settings', 'accounts', 'transactions', 'field_options', 'schedules', 'schedule_field_values', 'subscriptions', 'card_terms', 'sans'], (c) => c.profile.tasks(ws)),
   payday: (ws: Id) => def(['payday.get', ws], UPCOMING_TABLES, (c) => c.payday.get(ws)),
   subscriptions: (ws: Id) => def(['subscriptions.overview', ws], ['subscriptions', 'schedules', 'schedule_occurrences', 'transactions', 'transaction_groups'], (c) => c.subscriptions.overview(ws)),
-  subscriptionIdeas: (ws: Id) => def(['subscriptions.suggest', ws], ['subscriptions', 'schedules', 'transactions', 'settings'], (c) => c.subscriptions.suggest(ws)),
+  subscriptionIdeas: (ws: Id) => def(['subscriptions.suggest', ws], ['subscriptions', 'schedules', 'transactions', 'accounts', 'settings'], (c) => c.subscriptions.suggest(ws)),
   smallSpend: (ws: Id, range: { from: IsoDate; to: IsoDate }, limit?: number) =>
     def(['smallSpend.get', ws, range, limit ?? null], [...TX_TABLES, 'settings', 'schedule_occurrences'], (c) => c.smallSpend.get(ws, range, limit === undefined ? {} : { limit })),
   sans: (ws: Id, opts?: { includeClosed?: boolean }) => def(['sans.list', ws, opts?.includeClosed ?? false], SAN_TABLES, (c) => c.sans.list(ws, opts)),
