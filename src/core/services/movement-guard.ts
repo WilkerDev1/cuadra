@@ -9,10 +9,12 @@
 //   const effects = rulesFor(links, pairs, closedThrough);      // lanza lo que no se puede
 //   … se escriben los movimientos …
 //   const changes = await applyEffects(ctx, effects);           // líneas para la acción de quien llama
+import { attachmentCopy } from '../attachments';
 import { DomainError } from '../errors';
 import { assertOpenDates } from '../integrity/period';
 import { Money } from '../money';
 import { runSeries, type SqlExecutor, type SqlStep } from '../ports';
+import { insertSql, recordValues, selectColumns, type AttachmentRecord } from '../sql/rows';
 import type { DebtEntry, DebtSide, Id, IsoDate, Minor, TaxAmount, TaxKind, Transaction, Warning } from '../types';
 import type { UowCtx } from '../uow';
 import type { AuditRecordInput } from './audit';
@@ -292,15 +294,19 @@ export async function inheritLinks(ctx: UowCtx, pairs: ReadonlyArray<{ from: Id;
       ctx.touch('debt_entries', 'invoice_payments');
     }
   }
+  const photoIds = extras.filter((x) => x.what === 'attachment').map((x) => x.id);
+  const photos = new Map(
+    photoIds.length === 0
+      ? []
+      : (await ctx.tx.all<AttachmentRecord>(`SELECT ${selectColumns('attachments')} FROM attachments WHERE id IN (SELECT value FROM json_each(?))`, [JSON.stringify(photoIds)])).map((r) => [r.id, r]),
+  );
   for (const x of extras) {
     const to = toOf.get(x.of);
     if (x.what === 'invoice') throw new DomainError('invoice_issued', { invoiceId: x.id }); // es su cargo: se corrige anulándola
     else if (x.what === 'attachment') {
-      steps.push({
-        sql: `INSERT INTO attachments (id, workspace_id, transaction_id, sha256, name, mime, size, width, height, removed_at, created_at)
-          SELECT ?, workspace_id, ?, sha256, name, mime, size, width, height, NULL, ? FROM attachments WHERE id = ?`,
-        params: [ctx.ids.next(), to!, now, x.id],
-      });
+      const record: AttachmentRecord = { ...photos.get(x.id)!, id: ctx.ids.next(), transaction_id: to!, created_at: now };
+      steps.push({ sql: insertSql('attachments'), params: recordValues('attachments', record) });
+      changes.push({ entityId: to!, path: `attachment:${record.id}`, new: attachmentCopy(record) });
       ctx.touch('attachments');
     } else if (x.what === 'voucher') {
       steps.push({

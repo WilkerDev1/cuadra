@@ -347,7 +347,8 @@ async function checkAttachments(tx: SqlExecutor, workspaceId: Id, bad: ReadonlyS
   const recorded = await tx.all<{ path: string; copy: string | null }>(
     `SELECT c.path, c.new_value AS copy FROM audit_log a JOIN audit_chain k ON k.action_id = a.id AND k.scope = a.workspace_id
        JOIN audit_log_changes c ON c.action_id = a.id
-     WHERE a.workspace_id = ? AND a.action IN ('attach', 'detach') AND c.path LIKE 'attachment:%' ORDER BY k.pos`,
+     WHERE a.workspace_id = ? AND (a.action IN ('attach', 'detach') OR a.message = 'audit.tx.move')
+       AND c.path LIKE 'attachment:%' ORDER BY k.pos`, // pasar un movimiento a otra cuenta se lleva sus fotos
     [workspaceId],
   );
   const copies = new Map(recorded.map((r) => [r.path.slice('attachment:'.length), r.copy]));
