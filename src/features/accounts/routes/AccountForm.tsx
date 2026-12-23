@@ -13,7 +13,7 @@ import { useSheet } from '../../../app/registry/sheet';
 import { useToday } from '../../../app/state/day';
 import { Money, type AccountType, type AccountWithBalance, type Direction, type IsoDate, type Lock, type Transaction } from '../../../core';
 import { useT } from '../../../i18n';
-import { getLocale } from '../../../i18n/format';
+import { amountExample, getLocale } from '../../../i18n/format';
 import { Banner, Button, ButtonGroup, DateField, Field, Input, Select, SheetSave, Skeleton } from '../../../ui';
 import { parseOpening, TYPE_ORDER } from '../logic/accounts';
 import '../accounts.css';
@@ -95,7 +95,7 @@ function Form({ account, opening, lock }: { account?: AccountWithBalance; openin
     if (lock === undefined && (amount.trim() !== '' || opening !== undefined)) {
       // Vaciarlo es decir que empezó en cero.
       const r = parseOpening({ amount: amount.trim() === '' ? '0' : amount, direction, date }, parse);
-      if (!r.ok) return fail('amount', t(`accounts.error.${r.error}`));
+      if (!r.ok) return fail('amount', t(`accounts.error.${r.error}`, { example: amountExample(currency.minorDigits) }));
       const same = opening === undefined ? r.value.amountMinor === 0 : r.value.amountMinor === opening.amountMinor && direction === opening.direction && date === opening.date;
       if (!same) next = r.value;
     }

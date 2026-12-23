@@ -5,7 +5,7 @@ import { lineOf, nextMove, passedRounds, roundOf, ruleOf } from './logic';
 const terms: SanTerms = { quotaMinor: 200_000, numbers: 4, mine: [2], freq: 'month', every: 1, days: null, startDate: '2026-01-10', priorRounds: 0 };
 const TODAY = '2026-03-01';
 const san = (put: number, hand: number, over: Partial<SanView> = {}, t = terms): SanView => ({
-  id: 's', workspaceId: 'w', name: 'San', holderId: null, organizer: false, notes: '', terms: t, closedAt: null,
+  id: 's', accountId: 'cuenta', workspaceId: 'w', name: 'San', holderId: null, organizer: false, notes: '', terms: t, closedAt: null,
   state: t.mine.length === 0 ? null : sanState(t, { putMinor: put * 200_000, receivedMinor: hand * 800_000 }, TODAY),
   turns: sanTurns(t).map((x) => ({ ...x, name: null })), contribution: null, moves: [], board: null, ...over,
 });

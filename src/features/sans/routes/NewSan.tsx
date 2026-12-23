@@ -6,8 +6,8 @@ import { useSheet } from '../../../app/registry/sheet';
 import { useToday } from '../../../app/state/day';
 import { MAX_SAN_NUMBERS, sanPot, sanTurns, type CreateSanInput } from '../../../core';
 import { useT } from '../../../i18n';
+import { formatShortDate } from '../../../i18n/format';
 import { Banner, Button, ButtonGroup, Chip, Combobox, DateField, Field, Input, Select, Switch, SheetSave } from '../../../ui';
-import { shortDate } from '../components/parts';
 import { passedRounds, ruleOf, type SanEvery } from '../logic';
 import '../sans.css';
 
@@ -74,17 +74,17 @@ export function Component() {
   if (accounts.length === 0) return <Banner tone="info">{t('sans.form.accountNone')}</Banner>;
   return (
     <form className="sans-form" onSubmit={save}>
-      <Field label={t('sans.form.name')} {...err('name', 'sans.form.nameEmpty')}>
-        <Input id="san-name" value={name} maxLength={60} placeholder={t('sans.form.namePlaceholder')} autoComplete="off" onChange={(e) => dirty(setName)(e.target.value)} />
+      <Field id="san-name" label={t('sans.form.name')} {...err('name', 'sans.form.nameEmpty')}>
+        <Input value={name} maxLength={60} placeholder={t('sans.form.namePlaceholder')} autoComplete="off" onChange={(e) => dirty(setName)(e.target.value)} />
       </Field>
-      <Field label={t('sans.form.quota')} {...err('quota', 'sans.form.quotaBad')}>
-        <Input id="san-quota" inputMode="decimal" prefix={currency.symbol ?? currency.code} value={quota} autoComplete="off" onChange={(e) => dirty(setQuota)(e.target.value)} />
+      <Field id="san-quota" label={t('sans.form.quota')} {...err('quota', 'sans.form.quotaBad')}>
+        <Input inputMode="decimal" prefix={currency.symbol ?? currency.code} value={quota} autoComplete="off" onChange={(e) => dirty(setQuota)(e.target.value)} />
       </Field>
       <Field label={t('sans.form.every')}>
         <ButtonGroup fullWidth label={t('sans.form.every')} value={every} onChange={dirty(setEvery)} options={(['day', 'week', 'fortnight', 'month'] as const).map((value) => ({ value, label: t(`sans.form.${value}`) }))} />
       </Field>
-      <Field label={t('sans.form.count')} {...err('count', 'sans.form.countBad')}>
-        <Input id="san-count" inputMode="numeric" value={count} onChange={(e) => { dirty(setCount)(e.target.value); const next = Number(e.target.value); setMine((m) => m.filter((x) => x <= next)); }} />
+      <Field id="san-count" label={t('sans.form.count')} {...err('count', 'sans.form.countBad')}>
+        <Input inputMode="numeric" value={count} onChange={(e) => { dirty(setCount)(e.target.value); const next = Number(e.target.value); setMine((m) => m.filter((x) => x <= next)); }} />
       </Field>
       {okCount ? (
         <Field label={t('sans.form.mine')} {...err('mine', 'sans.form.mineBad')}>
@@ -117,7 +117,7 @@ export function Component() {
           />
         </Field>
       )}
-      {pot === null ? null : <p className="san-total t-title">{first === undefined ? t('sans.form.totalOnly', { amount: money(pot) }) : t('sans.form.total', { amount: money(pot), date: shortDate(first.date, today) })}</p>}
+      {pot === null ? null : <p className="san-total t-title">{first === undefined ? t('sans.form.totalOnly', { amount: money(pot) }) : t('sans.form.total', { amount: money(pot), date: formatShortDate(first.date, today) })}</p>}
       <SheetSave>
         <Button type="submit" variant="primary" size="lg" fullWidth loading={create.isPending}>
           {t('sans.form.save')}

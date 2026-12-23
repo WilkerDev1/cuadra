@@ -1,12 +1,14 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import type { AuditEntry, Field } from '../../core';
+import type { AuditAction, AuditEntry, Field } from '../../core';
 import { Money } from '../../core';
-import { t as translate } from '../../i18n';
+import { hasKey, t as translate } from '../../i18n';
+import { dictionary } from '../../i18n/es';
 import { createTestCuadra, type TestCuadra } from '../../test/harness';
 import { exportTranslate, sheetsToCsv } from '../../app/data/sheets';
 import { historySheet } from './exportAudit';
 import {
   ACTION_GROUPS,
+  ENTITY_TYPES,
   NO_FILTERS,
   actionLabelKey,
   dayHeading,
@@ -22,6 +24,7 @@ import {
   textParams,
   toQuery,
   type ChangeContext,
+  type LinkKind,
 } from './model';
 
 const entry = (over: Partial<AuditEntry>): AuditEntry => ({
@@ -69,6 +72,35 @@ describe('filtros ⇄ URL', () => {
     const q = toQuery({ ...NO_FILTERS, period: { preset: 'this_month' }, group: 'record', entity: 'transaction', accountId: 'a1' }, '2026-11-27');
     expect(q).toEqual({ from: '2026-11-01', to: '2026-11-30', accountId: 'a1', actions: [...ACTION_GROUPS.record], entityType: 'transaction' });
     expect(toQuery(NO_FILTERS, '2026-11-27')).toEqual({});
+  });
+});
+
+describe('cada cosa del historial tiene su texto', () => {
+  // Objetos y no listas: si el núcleo añade una acción o aquí un enlace, esto deja de compilar.
+  const actions: Record<AuditAction, true> = {
+    create: true, edit: true, void: true, restore: true, batch_create: true, batch_void: true, batch_restore: true, import: true, merge: true, config: true,
+    archive: true, unarchive: true, template_apply: true, demo_seed: true, backup_restore: true, workspace_import: true, post: true, skip: true, pause: true,
+    resume: true, end: true, settle: true, close: true, reopen: true, count: true, review: true, issue: true, reconcile: true, journal: true, budget: true,
+    reserve: true, attach: true, detach: true, file: true, review_apply: true, seal: true,
+  };
+  const links: Record<LinkKind, true> = { transaction: true, transfer: true, batch: true, account: true, count: true, schedule: true, goal: true, debt: true, invoice: true, contact: true, journal: true };
+
+  it('cada acción tiene rótulo y un solo grupo en el filtro', () => {
+    const grouped: AuditAction[] = Object.values(ACTION_GROUPS).flat();
+    for (const action of Object.keys(actions) as AuditAction[]) {
+      expect(hasKey(`auditlog.action.${action}`), action).toBe(true);
+      expect(grouped.filter((a) => a === action), action).toHaveLength(1);
+    }
+  });
+
+  it('los elementos del filtro son los que tienen nombre, y cada enlace dice a qué lleva', () => {
+    const named = Object.keys(dictionary).filter((k) => k.startsWith('auditlog.entity.')).map((k) => k.slice('auditlog.entity.'.length));
+    expect([...ENTITY_TYPES].sort()).toEqual(named.sort());
+    for (const kind of Object.keys(links)) expect(hasKey(`auditlog.link.${kind}`), kind).toBe(true);
+  });
+
+  it('un asiento de ajuste se abre', () => {
+    expect(entryTarget(entry({ entityType: 'journal_entry', entityId: 'j1' }), 'w')).toEqual({ to: '/e/w/asientos/j1', kind: 'journal' });
   });
 });
 
@@ -120,6 +152,8 @@ describe('texto de cada entrada', () => {
     expect(entryTarget(entry({ entityType: 'option', entityId: 'o1', message: 'audit.option.rename' }), 'ws')).toBeNull();
     expect(actionLabelKey({ action: 'reopen', entityType: 'debt' })).toBe('action.reopen_debt');
     expect(actionLabelKey({ action: 'reopen', entityType: 'closing' })).toBe('action.reopen');
+    expect(actionLabelKey({ action: 'post', entityType: 'san' })).toBe('action.post_san');
+    expect(actionLabelKey({ action: 'post', entityType: 'schedule' })).toBe('action.post');
   });
 
   it('lo que cambió de una persona o una deuda se lee, sin nombres de columna ni identificadores', () => {
@@ -198,12 +232,14 @@ describe('de punta a punta contra el núcleo', () => {
       expect(text, e.message).not.toMatch(/⟦|^audit\./);
     }
     const accounts = await cuadra.accounts.list(ws.id, { includeArchived: true });
-    const sheet = historySheet(page.items, { accounts, currency: ws.currency, amountHeader: 'Monto', actionLabel: (e) => e.action, change: { ...ctx, fields: [] }, emptyValue: 'vacío' }, exportTranslate(translate));
+    const sheet = historySheet(page.items, { accounts, currency: ws.currency, amountHeader: 'Monto', change: { ...ctx, fields: [] }, emptyValue: 'vacío' }, exportTranslate(translate));
     const csv = sheetsToCsv([sheet]);
     expect(csv.startsWith('﻿')).toBe(true);
     expect(csv).toContain('1234.56');
     expect(csv).toContain('Monto: RD$1,234.56 → RD$2,000.00');
     expect(csv).not.toContain('amount_minor');
+    // La acción se dice como en pantalla: crear una cuenta no es «Anotado».
+    expect(csv).toContain('Creación');
     expect(csv).not.toContain('accountId');
     expect(csv).toContain('Motivo de anulación: vacío → Registrado dos veces');
     expect(csv).not.toMatch(/,-?\d+\.\d{3,}/);

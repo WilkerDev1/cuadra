@@ -17,7 +17,8 @@ import { cleanName, insertAccountTx, insertOpeningTx, requireAccount } from './a
 import type { AuditRecordInput } from './audit';
 import { loadOccurrences, loadSchedules, openOccurrences, rowsOf, writeOccurrences } from './schedule-store';
 import { insertSchedule } from './schedules';
-import { insertMovements } from './transactions';
+import { insertMovements, legsOf, loadOne } from './transactions';
+import { voidMovements } from './undo';
 import { assertDate, assertMaxLength, loadWorkspaceContext, MAX_LABEL_LENGTH, MAX_NOTES_LENGTH, type WorkspaceContext } from './validation';
 
 export interface SanMove {
@@ -33,6 +34,8 @@ export interface SanView {
   id: Id;
   workspaceId: Id;
   name: string;
+  /** La cuenta que guarda su dinero. null si no tengo número. */
+  accountId: Id | null;
   /** Quién lo lleva, si no soy yo. */
   holderId: Id | null;
   organizer: boolean;
@@ -77,6 +80,8 @@ export interface SansService {
   put(id: Id, opts?: { accountId?: Id; date?: IsoDate }): Promise<Mutation<SanView>>;
   /** Cobra la mano que toca. */
   receive(id: Id, opts?: { accountId?: Id; date?: IsoDate }): Promise<Mutation<SanView>>;
+  /** Deshace un poner o un cobrar: anula la transferencia y su fecha vuelve a estar pendiente. Anular el movimiento a mano no la reabre. */
+  undoMove(id: Id, transactionId: Id): Promise<Mutation<SanView>>;
   /** Con dinero pendiente exige `writeOff`: se da por perdido (o por perdonado) y entonces sí es un gasto o un ingreso. */
   close(id: Id, opts?: { writeOff?: boolean }): Promise<Mutation<SanView>>;
   reopen(id: Id): Promise<Mutation<SanView>>;
@@ -130,20 +135,22 @@ async function loadSans(tx: SqlExecutor, where: { id: Id } | { workspaceId: Id; 
     const names = new Map(members.filter((m) => m.san_id === r.id).map((m) => [Number(m.number), m.name]));
     const { put } = partsOf(schedules, r.account_id);
     const open = put === null ? [] : openOccurrences(put, rowsOf(occurrences, put.id), '2999-12-31');
+    const putMinor = opening.putMinor + sum('put');
     return {
       id: r.id,
       workspaceId: r.workspace_id,
       name: r.name,
+      accountId: r.account_id,
       holderId: r.holder_option_id,
       organizer: Number(r.organizer) === 1,
       notes: r.notes,
       terms,
       closedAt: r.closed_at,
-      state: r.account_id === null ? null : sanState(terms, { putMinor: opening.putMinor + sum('put'), receivedMinor: opening.receivedMinor + sum('hand') }, today),
+      state: r.account_id === null ? null : sanState(terms, { putMinor, receivedMinor: opening.receivedMinor + sum('hand') }, today),
       turns: sanTurns(terms).map((t) => ({ ...t, name: names.get(t.number) ?? null })),
       contribution: put === null || put.endedAt !== null ? null : { scheduleId: put.id, accountId: put.accountId, amountMinor: put.amountMinor, next: open[0] ?? null, overdue: open.filter((o) => o.date < today).length },
       moves: own,
-      board: Number(r.organizer) === 1 ? sanBoard(terms, paid.filter((p) => p.san_id === r.id).map((p) => ({ round: Number(p.round), number: Number(p.number) })), today) : null,
+      board: Number(r.organizer) === 1 ? sanBoard(terms, paid.filter((p) => p.san_id === r.id).map((p) => ({ round: Number(p.round), number: Number(p.number) })), today, putMinor) : null,
     };
   });
 }
@@ -356,6 +363,8 @@ export function createSansService(deps: CoreDeps): SansService {
         if (Number(san.organizer) !== 1) throw new DomainError('san_invalid', { field: 'organizer' });
         const inRange = (n: number) => Number.isInteger(n) && n >= 1 && n <= Number(san.numbers);
         if (!inRange(round) || !inRange(number)) throw new DomainError('san_invalid', { field: 'numbers' });
+        // Lo mío lo dice el dinero (`put`), no una marca.
+        if (termsOf(san).mine.includes(number)) throw new DomainError('san_invalid', { field: 'number', reason: 'mine' });
         const date = paid ? (on ?? ctx.clock.today()) : null;
         if (date !== null) assertDate(date, { field: 'on' });
         const before = await ctx.tx.get<{ paid_on: string | null }>('SELECT paid_on FROM san_payments WHERE san_id = ? AND round = ? AND number = ?', [id, round, number]);
@@ -370,6 +379,23 @@ export function createSansService(deps: CoreDeps): SansService {
 
     put: (id, opts = {}) => moveMoney(id, 'put', opts),
     receive: (id, opts = {}) => moveMoney(id, 'hand', opts),
+
+    undoMove: (id, transactionId) =>
+      change(id, 'undoMove', async (ctx, san, ws) => {
+        const legs = legsOf(await loadOne(ctx.tx, transactionId));
+        const own = legs.find((l) => l.accountId === san.account_id);
+        if (own === undefined) throw new DomainError('not_found', { entity: 'transaction', id: transactionId });
+        const ids = new Set(legs.map((l) => l.id));
+        const rows = await loadOccurrences(ctx.tx, { workspaceId: san.workspace_id });
+        const dates = [...rows].flatMap(([scheduleId, byDate]) =>
+          [...byDate].flatMap(([dueDate, r]) => (r.status === 'posted' && r.transactionId !== null && ids.has(r.transactionId) ? [{ scheduleId, dueDate, transactionId: r.transactionId }] : [])),
+        );
+        const changes = await voidMovements(ctx, ws.closedThrough, [transactionId]);
+        if (changes.length === 0 && dates.length === 0) return;
+        await writeOccurrences(ctx, dates.map(({ scheduleId, dueDate }) => ({ scheduleId, dueDate, status: 'pending' })));
+        changes.unshift(...dates.map((d) => ({ entityId: d.scheduleId, path: `occurrence:${d.dueDate}`, old: d.transactionId, new: 'pending' })));
+        await record(ctx, san, { action: 'void', message: own.direction === 'in' ? 'audit.san.put_undo' : 'audit.san.receive_undo', params: { amountMinor: own.amountMinor, date: own.date }, changes });
+      }),
 
     close: (id, opts = {}) =>
       change(id, 'close', async (ctx, san, ws) => {

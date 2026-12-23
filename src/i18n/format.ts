@@ -52,6 +52,9 @@ export function minorToDecimalString(minor: Minor, decimals: number): string {
   return `${negative ? '-' : ''}${int}${decimals > 0 ? `.${frac}` : ''}`;
 }
 
+/** Un monto de ejemplo escrito como lo vuelve a leer un campo, con los separadores elegidos. */
+export const amountExample = (decimals = 2): string => formatMoney(1500 * 10 ** decimals, { decimals, hideSymbol: true });
+
 export function formatMoney(minor: Minor, options: MoneyFormatOptions = {}): string {
   if (!Number.isSafeInteger(minor)) throw new RangeError('formatMoney espera un entero en unidad menor');
   const { locale = activeLocale, currency = DEFAULT_CURRENCY, decimals = 2, sign = 'auto', compact = false } = options;

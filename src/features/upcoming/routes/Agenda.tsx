@@ -1,7 +1,7 @@
 // Por venir → Agenda: lo que sale de aquí al día de cobro, y cada cosa con su «Pagado». En ancho, el saldo va al lado.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router';
-import { CheckCheck, ChevronRight, Plus } from 'lucide-react';
+import { CheckCheck, ChevronRight } from 'lucide-react';
 import { useCurrency, useWorkspaceId } from '../../../app/data/hooks';
 import { queryDefs } from '../../../app/data/queryDefs';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
@@ -41,11 +41,7 @@ export function Component() {
   const header = (
     <PageHeader
       title={t('upcoming.agenda')}
-      actions={
-        <Button variant="secondary" icon={Plus} onClick={() => go(newFixedPath(ws))}>
-          {t('upcoming.new')}
-        </Button>
-      }
+      create={{ label: t('upcoming.new'), onSelect: () => go(newFixedPath(ws)) }}
     />
   );
   const failed = payday.isError ? payday : forecast.isError ? forecast : fixed.isError ? fixed : null;

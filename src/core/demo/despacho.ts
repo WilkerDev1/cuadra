@@ -19,6 +19,7 @@ import {
   seasonPercent,
   sortPlan,
   type DemoPlan,
+  type DemoTax,
   type DemoValues,
   type PlanOptions,
 } from './plan';
@@ -182,7 +183,11 @@ export function planDespacho(opts: PlanOptions): DemoPlan {
       const p = rng.pick(PROVEEDORES);
       const amount = rng.rangeMinor(rd(p.min), rd(p.max), rd(50));
       const values: DemoValues = { categoria: p.c, centro_costo: p.centro, contacto: p.key, metodo_pago: rng.pick(['transferencia', 'transferencia', 'cheque']), itbis: p.key === 'traductora' ? 'exento' : 'gravado_18' };
-      if (rng.chance(0.85)) values['ncf'] = ncf(rng.chance(0.7) ? 'B01' : 'B11', (ncfOut += 1));
+      if (rng.chance(0.85)) {
+        // El comprobante de compras (B11) solo se le hace a una persona; una empresa entrega el suyo.
+        const own = !rng.chance(0.7) && (p.key === 'fotografo_libre' || p.key === 'traductora');
+        values['ncf'] = ncf(own ? 'B11' : 'B01', (ncfOut += 1));
+      }
       const date = dayIn(m, rng.int(2, 28));
       values['fecha_factura'] = addDays(date, -rng.int(0, 20));
       b.tx({ account: 'banco_operativo', kind: 'expense', amountMinor: amount, date, description: `${p.d} — ${p.label}`, values });
@@ -227,6 +232,30 @@ export function planDespacho(opts: PlanOptions): DemoPlan {
     if (excess > rd(50_000)) {
       b.tx({ account: 'banco_operativo', kind: 'expense', amountMinor: roundToUnit(percentOf(excess, 80), rd(1_000)), date, description: 'Distribución de utilidades a los socios', values: { categoria: 'retiros_socios', centro_costo: 'administracion', metodo_pago: 'transferencia', itbis: 'exento' } });
     }
+  }
+
+  // ── Los dos últimos meses completos y el que corre llevan ITBIS y retenciones: son los que se declaran en Cuadra.
+  // Del mes pasado quedan dos datos por arreglar: un suplidor sin RNC y una compra sin comprobante ──
+  const last = months[months.length - 2];
+  if (last !== undefined) {
+    b.tx({ account: 'banco_operativo', kind: 'expense', amountMinor: rd(6_800), date: dayIn(last, 11), description: 'Reparación del aire acondicionado — Refrigeración Don Pello', values: { categoria: 'mantenimiento', centro_costo: 'administracion', contacto: 'refrigeracion', metodo_pago: 'transferencia', ncf: ncf('B01', 7001), itbis: 'gravado_18' } });
+    b.tx({ account: 'banco_operativo', kind: 'expense', amountMinor: rd(3_540), date: dayIn(last, 19), description: 'Tóner y papel para la impresora', values: { categoria: 'materiales', centro_costo: 'administracion', metodo_pago: 'transferencia', itbis: 'gravado_18' } });
+  }
+  // Los B11 los numera el propio estudio: van seguidos, en el orden de las fechas.
+  b.items
+    .flatMap((it) => (it.t === 'tx' && String(it.values['ncf']).startsWith('B11') ? [it] : []))
+    .sort((x, y) => compareIsoDate(x.date, y.date))
+    .forEach((it, i) => (it.values['ncf'] = ncf('B11', 5001 + i)));
+  const fiscalFrom = months[months.length - 3] ?? start;
+  const VAT: Record<string, DemoTax> = { gravado_18: 'itbis', gravado_16: 'itbis_reducido', exento: 'exento' };
+  /** Personas físicas: al pagarles se retiene. */
+  const WITHHELD: Record<string, DemoTax[]> = { contador: ['ret_itbis_100', 'ret_isr'], fotografo_libre: ['ret_itbis_100', 'ret_isr'], traductora: ['ret_isr'] };
+  for (const it of b.items) {
+    if (it.t !== 'tx' || compareIsoDate(it.date, fiscalFrom) < 0) continue;
+    const vat = VAT[String(it.values['itbis'])];
+    // Sin comprobante no hay ITBIS que declarar; la excepción es la compra que quedó por arreglar.
+    if (vat === undefined || (it.values['ncf'] === undefined && it.description !== 'Tóner y papel para la impresora')) continue;
+    it.taxes = [vat, ...(it.kind === 'expense' ? (WITHHELD[String(it.values['contacto'])] ?? []) : [])];
   }
 
   // ── Un mes histórico importado desde Excel (el extracto del banco del cuarto mes) ──
@@ -300,6 +329,7 @@ export function planDespacho(opts: PlanOptions): DemoPlan {
         ...PROVEEDORES.map((p) => ({ key: p.key, label: p.label })),
         { key: 'arrendador', label: 'Torre Empresarial del Este' },
         { key: 'contador', label: 'Lic. Ramón Peña, contador' },
+        { key: 'refrigeracion', label: 'Refrigeración Don Pello' },
       ],
       categoria: [
         { key: 'itbis_pagado', label: 'ITBIS pagado' },

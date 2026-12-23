@@ -15,7 +15,9 @@ test('cada destino está a un toque y dice dónde estás', async ({ page, colmad
   await expect(h1(page, 'Movimientos')).toBeAttached();
   await expect(nav.getByRole('link', { name: 'Movimientos' })).toHaveAttribute('aria-current', 'page');
   await expect(nav.getByRole('link', { name: 'Inicio' })).not.toHaveAttribute('aria-current', 'page');
-  await nav.getByRole('link', { name: 'Cuentas' }).click();
+  // Un colmado lleva Por venir y Personas en la barra del teléfono; Cuentas queda en «Más».
+  if (mobile) await nav.getByRole('link', { name: 'Más' }).click();
+  await (mobile ? page.getByRole('main') : nav).getByRole('link', { name: 'Cuentas' }).click();
   await expect(h1(page, 'Cuentas')).toBeVisible();
 
   const names = await nav.getByRole('link').allInnerTexts();
@@ -42,19 +44,29 @@ test('cada destino está a un toque y dice dónde estás', async ({ page, colmad
 });
 
 test('las pantallas de un destino son pestañas y el detalle no las lleva', async ({ page, colmado }) => {
-  await go(page, `/e/${colmado}/movimientos`);
-  const tabs = page.getByRole('navigation', { name: 'Pantallas de Movimientos' });
-  await expect(tabs.getByRole('link', { name: 'Movimientos' })).toHaveAttribute('aria-current', 'page');
-  await tabs.getByRole('link', { name: 'Lotes' }).click();
-  await expect(tabs.getByRole('link', { name: 'Lotes' })).toHaveAttribute('aria-current', 'page');
-  await expect(primary(page).getByRole('link', { name: 'Movimientos' })).toHaveAttribute('aria-current', 'page');
-  await tabs.getByRole('link', { name: 'Captura' }).click();
-  await expect(page).toHaveURL(/\/captura$/);
+  await go(page, `/e/${colmado}/resumen`);
+  const tabs = page.getByRole('navigation', { name: 'Pantallas de Análisis' });
+  await expect(tabs.getByRole('link', { name: 'Resumen' })).toHaveAttribute('aria-current', 'page');
+  await tabs.getByRole('link', { name: 'Informes' }).click();
+  await expect(tabs.getByRole('link', { name: 'Informes' })).toHaveAttribute('aria-current', 'page');
+  await expect(primary(page).getByRole('link', { name: 'Análisis' })).toHaveAttribute('aria-current', 'page');
   await page.goBack();
+  await expect(page).toHaveURL(/\/resumen/);
+  await go(page, `/e/${colmado}/informes/resumido`);
+  await expect(tabs).toBeHidden();
+  await expect(h1(page, /./)).toBeVisible();
+});
+
+test('los lotes se abren desde Movimientos, que no reparte su sitio en pestañas', async ({ page, colmado }) => {
+  await go(page, `/e/${colmado}/movimientos`);
+  await expect(h1(page, 'Movimientos')).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Pantallas de Movimientos' })).toBeHidden();
+  await page.getByRole('button', { name: 'Más de Movimientos' }).click();
+  await page.getByRole('menuitem', { name: 'Lotes' }).click();
   await expect(page).toHaveURL(/\/lotes$/);
+  await expect(primary(page).getByRole('link', { name: 'Movimientos' })).toHaveAttribute('aria-current', 'page');
   await page.getByRole('main').getByRole('listitem').locator('.ui-row__main').first().click();
   await expect(page).toHaveURL(/\/lotes\/[\w-]+$/);
-  await expect(tabs).toBeHidden();
   await expect(h1(page, /./)).toBeVisible();
 });
 
@@ -67,7 +79,10 @@ test('Anotar abre el formulario; su menú, las demás formas', async ({ page, co
   if (mobile) await anotar.dispatchEvent('contextmenu');
   else await page.keyboard.press('n');
   const menu = page.getByRole('menu');
-  await expect(menu.getByRole('menuitem')).toHaveText([/^Entrada/, /^Salida/, /^Transferencia/, /^Escribir o pegar/, /^Captura en lote/, /^Partir una cuenta/]);
+  // Primero las de siempre; detrás, las que ponen los módulos encendidos.
+  const names = await menu.getByRole('menuitem').allInnerTexts();
+  expect(names.slice(0, 5)).toEqual([/^Entrada/, /^Salida/, /^Transferencia/, /^Escribir o pegar/, /^Captura en lote/].map((name) => expect.stringMatching(name)));
+  expect(names).toEqual(expect.arrayContaining([/^Fiar/, /^Cobrar/, /^Partir una cuenta/, /^Facturar/].map((name) => expect.stringMatching(name))));
   await expect(menu.getByRole('menuitem').first()).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(menu).toBeHidden();

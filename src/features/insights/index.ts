@@ -7,7 +7,7 @@ export const feature: FeatureModule = {
   uses: ['small_spend'],
   routes: [
     { path: 'resumen', scope: 'workspace', titleKey: 'insights.title', lazy: () => import('./routes/Summary') },
-    { path: 'resumen/hormiga', scope: 'workspace', presentation: 'sheet', sheetHeight: 'half', titleKey: 'insights.small.cap', lazy: () => import('./routes/SmallCap') },
+    { path: 'resumen/hormiga', scope: 'workspace', presentation: 'sheet', sheetHeight: 'half', titleKey: 'insights.small.title', lazy: () => import('./routes/SmallCap') },
     { path: 'resumen/hormiga/:groupKey', scope: 'workspace', presentation: 'sheet', titleKey: 'insights.small.title', lazy: () => import('./routes/SmallGroup') },
   ],
   homeCards: [

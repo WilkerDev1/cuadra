@@ -5,7 +5,7 @@ import type { Account, Currency, ReportDocument, StatementLine, SummaryGroup, Tr
 import { toIsoDate } from '../../core';
 import { periodText } from '../../app/data/period';
 import { useT } from '../../i18n';
-import { formatDate } from '../../i18n/format';
+import { formatDate, formatDayMonth } from '../../i18n/format';
 import { AmountText, EmptyState, MoneyNotes, Table, type TableColumn } from '../../ui';
 import { chunkByMonth, filterLines, hasSection, joinNames, lowerFirst, withRunningBalances } from './model';
 
@@ -310,7 +310,7 @@ function MovementsTable({ rows: raw, doc, accounts, t }: { rows: TransactionRow[
   const byMonth = chunks !== null && chunks.length > 1;
   const columns: TableColumn<TransactionRow>[] = [
     // Partido por meses, el mes y el año ya están en el título de cada tramo: la fecha va corta.
-    { key: 'date', header: t('doc.col.date'), numeric: true, width: byMonth ? '4rem' : '6.5rem', render: (r) => (byMonth ? formatDate(r.date).replace(/ \d{4}$/, '') : formatDate(r.date)) },
+    { key: 'date', header: t('doc.col.date'), numeric: true, width: byMonth ? '4rem' : '6.5rem', render: (r) => (byMonth ? formatDayMonth(r.date) : formatDate(r.date)) },
     { key: 'seq', header: t('doc.col.seq'), numeric: true, hideStacked: true, width: '3.25rem', render: (r) => String(r.seq).padStart(4, '0') },
     ...(multi ? [{ key: 'account', header: t('doc.col.account'), hideStacked: false, width: '6rem', render: (r: TransactionRow) => name(r.accountId) }] : []),
     { key: 'desc', header: t('doc.col.concept'), grow: true, render: (r) => conceptOf(r, accounts, t) },

@@ -13,6 +13,8 @@ export default {
   'attention.debt_due.owe.many': '{n} deudas por pagar',
   'attention.debt_due.owed': 'Por cobrar: {name}',
   'attention.debt_due.owed.many': '{n} deudas por cobrar',
+  'attention.card_due': 'Por pagar: {name}',
+  'attention.card_due.many': '{n} tarjetas por pagar',
   'attention.invoice_overdue': 'Factura {number} vencida: {name}',
   'attention.invoice_overdue.many': '{n} facturas vencidas',
   'attention.account_negative': '{name} en negativo',

@@ -453,6 +453,8 @@ const FIGURES: Record<string, (b: Book) => Promise<Paths>> = {
 async function addEverything(b: Book): Promise<void> {
   const { cuadra } = b.h;
   const workspaceId = b.ws;
+  // Algún libro de ejemplo trae un mes cerrado: para anotar con fecha vieja, antes se reabre.
+  for (const c of await cuadra.closings.list(workspaceId)) if (c.reopenedAt === null) await cuadra.closings.reopen(c.id, 'Pruebas de convergencia');
   const account = async (name: string, type: 'bank' | 'cash' | 'card' | 'savings', amountMinor: Minor) =>
     (await cuadra.accounts.create({ workspaceId, name, type, ...(amountMinor === 0 ? {} : { opening: { amountMinor, direction: 'in' as const, date: '2026-01-02' } }) })).value.id;
   const bank = await account('Convergencia', 'bank', 50_000_00);

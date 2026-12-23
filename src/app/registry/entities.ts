@@ -1,9 +1,9 @@
 // Dónde se abre cada cosa. Una sola tabla: lo relacionado, los enlaces de una ficha y el buscador salen de aquí.
-import { CalendarClock, CalendarCheck2, Calculator, FileText, Handshake, Layers, PiggyBank, Receipt, Scale, UserRound, Wallet, type LucideIcon } from 'lucide-react';
+import { CalendarClock, CalendarCheck2, Calculator, FileText, Handshake, Layers, PiggyBank, Receipt, RotateCw, Scale, UserRound, Wallet, type LucideIcon } from 'lucide-react';
 import type { Id } from '../../core';
 import { features } from './collect';
 
-export type EntityKind = 'transaction' | 'contact' | 'account' | 'invoice' | 'debt' | 'schedule' | 'goal' | 'reconciliation' | 'count' | 'closing' | 'batch';
+export type EntityKind = 'transaction' | 'contact' | 'account' | 'invoice' | 'debt' | 'schedule' | 'goal' | 'reconciliation' | 'count' | 'closing' | 'batch' | 'san';
 
 const ENTITIES: Record<EntityKind, { path: string; icon: LucideIcon }> = {
   transaction: { path: 'movimientos', icon: Receipt },
@@ -17,14 +17,15 @@ const ENTITIES: Record<EntityKind, { path: string; icon: LucideIcon }> = {
   count: { path: 'arqueos', icon: Calculator },
   closing: { path: 'cierres', icon: CalendarCheck2 },
   batch: { path: 'lotes', icon: Layers },
+  san: { path: 'personas/sanes', icon: RotateCw },
 };
 
 export const entityIcon = (kind: EntityKind): LucideIcon => ENTITIES[kind].icon;
 
-/** Rutas `cosa/:id` que alguna feature registró. Se mira una vez. */
+/** Rutas `cosa/:id` o `parte/cosa/:id` que alguna feature registró. Se mira una vez. */
 let opened: Set<string> | null = null;
 const opens = (path: string): boolean => {
-  opened ??= new Set(features.flatMap((f) => (f.routes ?? []).flatMap((r) => (r.scope === 'workspace' && /^[^/]+\/:\w+$/.test(r.path) ? [r.path.split('/')[0] ?? ''] : []))));
+  opened ??= new Set(features.flatMap((f) => (f.routes ?? []).flatMap((r) => (r.scope === 'workspace' && /^[^:]+\/:\w+$/.test(r.path) ? [r.path.slice(0, r.path.indexOf('/:'))] : []))));
   return opened.has(path);
 };
 

@@ -110,7 +110,7 @@ function Logo({ ws, src }: { ws: Id; src: string | null }) {
       {src === null ? null : <img className="ppl-logo" src={src} alt="" />}
       <Button size="sm" loading={busy} {...(src === null ? { icon: ImagePlus } : {})} onClick={() => file.current?.click()}>{t(src === null ? 'invoices.settings.logo.put' : 'invoices.settings.logo.change')}</Button>
       {src === null ? null : <Button size="sm" variant="ghost" onClick={() => void set(null)}>{t('invoices.settings.logo.drop')}</Button>}
-      <input ref={file} type="file" accept="image/*" hidden aria-label={t('invoices.settings.logo')} onChange={(e) => { void pick(e.currentTarget.files?.[0]); e.currentTarget.value = ''; }} />
+      <input ref={file} type="file" accept="image/*" hidden onChange={(e) => { void pick(e.currentTarget.files?.[0]); e.currentTarget.value = ''; }} />
     </ControlRow>
   );
 }

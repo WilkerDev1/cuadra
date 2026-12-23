@@ -3,6 +3,7 @@
 import type { AttentionItem, AttentionKind, Id, Minor, TxFilter } from '../../core';
 import { t } from '../../i18n';
 import { formatDate, formatPeriod, getLocale } from '../../i18n/format';
+import { hrefFor } from '../registry/links';
 import type { DestinationId } from '../registry/types';
 import { ageText } from './backupAge';
 import { movementsHref } from './txFilterUrl';
@@ -84,12 +85,42 @@ export function attentionHref(ws: Id, it: AttentionItem, landing: string): strin
       return `/e/${ws}/impuestos`;
     case 'book_missing':
       return `/e/${ws}/importar`;
+    case 'goal_over_balance':
+      return `/e/${ws}/por-venir/apartados`;
   }
-  switch (it.ref?.type) {
-    case 'account':
-      return movementsHref(ws, { accountIds: [it.ref.id] });
-    case 'batch':
-      return `/e/${ws}/lotes/${it.ref.id}`;
+  const { ref } = it;
+  if (ref === null) return landing;
+  // Por lo que es antes que por a qué apunta: la caja se cuenta, aunque hable de una cuenta como los otros dos.
+  switch (it.kind) {
+    case 'account_negative':
+      return movementsHref(ws, { accountIds: [ref.id] });
+    case 'cash_uncounted':
+      return `${hrefFor(ref, ws)}/contar`;
+    case 'account_unreconciled':
+    case 'card_due':
+    case 'debt_due':
+    case 'invoice_overdue':
+    case 'batch_unbalanced':
+      return hrefFor(ref, ws);
+    default:
+      return landing;
+  }
+}
+
+/** Con varias cosas del mismo tipo, la lista ya filtrada; si el destino no tiene una más precisa, su portada. */
+function groupHref(ws: Id, group: readonly AttentionItem[], landing: string): string {
+  const { kind, facts } = group[0]!;
+  switch (kind) {
+    case 'duplicate':
+      return movementsHref(ws, { ids: everySide(group), period: { preset: 'all' } });
+    case 'batch_unbalanced':
+      return `/e/${ws}/lotes?ver=descuadrados`;
+    case 'invoice_overdue':
+      return `/e/${ws}/facturas?ver=pendientes`;
+    case 'debt_due':
+      return `/e/${ws}/deudas?lado=${facts['side']}`;
+    case 'goal_over_balance':
+      return `/e/${ws}/por-venir/apartados`;
     default:
       return landing;
   }
@@ -133,13 +164,7 @@ export function attentionLines(ws: Id, items: readonly AttentionItem[], landingO
     if (COUNTED.has(kind)) return [{ id: key, kind, text: t(`attention.${kind}`, { n: group.reduce((n, it) => n + it.count, 0) }), href: landing, minor: null, flow: null }];
     if (group.length <= APART) return group.map((it) => ({ id: it.key, kind, text: textOf(it), href: attentionHref(ws, it, landing), ...moneyOf(it) }));
     const name = kind === 'debt_due' ? `${kind}.${first.facts['side']}` : kind;
-    const href =
-      kind === 'duplicate'
-        ? movementsHref(ws, { ids: everySide(group), period: { preset: 'all' } })
-        : kind === 'batch_unbalanced'
-          ? `/e/${ws}/lotes?ver=descuadrados`
-          : landing;
-    return [{ id: key, kind, text: t(`attention.${name}.many`, { n: group.length }), href, minor: null, flow: null }];
+    return [{ id: key, kind, text: t(`attention.${name}.many`, { n: group.length }), href: groupHref(ws, group, landing), minor: null, flow: null }];
   });
 }
 

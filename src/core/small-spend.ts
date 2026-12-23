@@ -23,8 +23,8 @@ export interface SmallGroup {
   count: number;
   totalMinor: Minor;
   averageMinor: Minor;
-  /** Al ritmo de los últimos 90 días (o los que haya anotados). */
-  yearlyMinor: Minor;
+  /** Estimación: el ritmo de los últimos 90 días (o los que haya anotados), en cifra redonda. null si el período ya es de un año. */
+  yearlyMinor: Minor | null;
   /** Contra los mismos días del período anterior. null: no estaba anotado. */
   trend: { direction: 'up' | 'down' | 'same'; previousMinor: Minor } | null;
   /** La categoría que más lleva, para ponerle un tope. */
@@ -44,7 +44,7 @@ export interface SmallSpend {
   /** De todos los grupos, también los que no caben en la lista. */
   count: number;
   totalMinor: Minor;
-  yearlyMinor: Minor;
+  yearlyMinor: Minor | null;
 }
 
 interface Span {
@@ -82,6 +82,12 @@ function roundNumber(n: Minor): Minor {
   const unit = 10 ** (String(n).length - 2);
   const tens = n / unit;
   return ROUND.reduce((best, r) => (Math.abs(r - tens) < Math.abs(best - tens) ? r : best)) * unit;
+}
+
+/** Una estimación se dice con dos cifras: «50,000», no «50,471.39». */
+function roughly(n: Minor): Minor {
+  const unit = 10 ** Math.max(0, String(n).length - 2);
+  return Math.round(n / unit) * unit;
 }
 
 /** El tope que le toca a cada quien. El mes corriente es el de en medio: una compra enorme no lo mueve. */
@@ -176,6 +182,8 @@ function labelOf(list: readonly SmallTx[]): string {
 const MIN_TIMES = 3;
 const timesFor = (days: number): number => Math.max(MIN_TIMES, Math.floor(days / 30) + 2);
 const YEAR_WINDOW = 90;
+/** Desde aquí el período ya es un año: proyectarlo repetiría la misma cifra. */
+const YEAR_DAYS = 360;
 
 /** a × num ÷ den, exacto, con un redondeo (la mitad sube). */
 const ratio = (a: Minor, num: number, den: number): Minor => Number((BigInt(a) * BigInt(num) * 2n + BigInt(den)) / (BigInt(den) * 2n));
@@ -206,7 +214,7 @@ export function smallSpend(input: {
   const autoCapMinor = capFrom(stats, today, rules);
   const own = input.capMinor ?? null;
   const capMinor = own ?? autoCapMinor;
-  const empty: SmallSpend = { capMinor, capIsOwn: own !== null, autoCapMinor, groups: [], moreGroups: 0, count: 0, totalMinor: 0, yearlyMinor: 0 };
+  const empty: SmallSpend = { capMinor, capIsOwn: own !== null, autoCapMinor, groups: [], moreGroups: 0, count: 0, totalMinor: 0, yearlyMinor: null };
   const end = range.to < today ? range.to : today;
   if (capMinor === null || stats.first === null || end < range.from) return empty;
 
@@ -231,12 +239,16 @@ export function smallSpend(input: {
   const minTimes = timesFor(diffDays(range.from > stats.first ? range.from : stats.first, end) + 1);
   const paceFrom = [addDays(end, 1 - YEAR_WINDOW), stats.first].sort().at(-1)!;
   const paceDays = diffDays(paceFrom, end) + 1;
+  const projects = diffDays(range.from, range.to) + 1 < YEAR_DAYS;
+  let paceMinor = 0;
   const sum = (list: readonly SmallTx[]) => list.reduce((s, t) => s + t.amountMinor, 0);
   const groups = merged.flatMap(({ key, known, list }): SmallGroup[] => {
     const inside = list.filter((t) => t.date >= range.from);
     if (inside.length < minTimes) return [];
     const totalMinor = sum(inside);
     const previousMinor = sum(list.filter((t) => t.date >= before.from && t.date <= before.to));
+    const pace = sum(list.filter((t) => t.date >= paceFrom));
+    paceMinor += pace;
     const categories = new Map<Id, number>();
     for (const t of inside) if (t.categoryId !== null) categories.set(t.categoryId, (categories.get(t.categoryId) ?? 0) + 1);
     return [{
@@ -245,7 +257,7 @@ export function smallSpend(input: {
       count: inside.length,
       totalMinor,
       averageMinor: ratio(totalMinor, 1, inside.length),
-      yearlyMinor: ratio(sum(list.filter((t) => t.date >= paceFrom)), 365, paceDays),
+      yearlyMinor: projects ? roughly(ratio(pace, 365, paceDays)) : null,
       trend:
         stats.first! > before.from
           ? null
@@ -262,6 +274,6 @@ export function smallSpend(input: {
     moreGroups: groups.length - shown.length,
     count: groups.reduce((s, g) => s + g.count, 0),
     totalMinor: groups.reduce((s, g) => s + g.totalMinor, 0),
-    yearlyMinor: groups.reduce((s, g) => s + g.yearlyMinor, 0),
+    yearlyMinor: projects ? roughly(ratio(paceMinor, 365, paceDays)) : null,
   };
 }

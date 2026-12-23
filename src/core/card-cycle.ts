@@ -51,7 +51,8 @@ export interface CardBill extends CardCycle {
   daysLeft: number;
 }
 
-const SOON_DAYS = 7;
+/** Con cuántos días de adelanto se dice que un corte está por vencer. */
+export const CARD_SOON_DAYS = 7;
 
 /** `balanceAtClosingMinor`: saldo de la tarjeta al final del día de corte (en negativo se debe). `paidSinceMinor`: lo transferido a ella después. */
 export function cardBill(input: { terms: CardTerms; today: IsoDate; balanceAtClosingMinor: Minor; paidSinceMinor: Minor }): CardBill {
@@ -59,7 +60,7 @@ export function cardBill(input: { terms: CardTerms; today: IsoDate; balanceAtClo
   const billMinor = Math.max(0, -input.balanceAtClosingMinor);
   const leftMinor = Math.max(0, billMinor - input.paidSinceMinor);
   const daysLeft = diffDays(input.today, cycle.dueOn);
-  const state: CardBillState = billMinor === 0 ? 'none' : leftMinor === 0 ? 'paid' : daysLeft < 0 ? 'late' : daysLeft <= SOON_DAYS ? 'soon' : 'open';
+  const state: CardBillState = billMinor === 0 ? 'none' : leftMinor === 0 ? 'paid' : daysLeft < 0 ? 'late' : daysLeft <= CARD_SOON_DAYS ? 'soon' : 'open';
   return { ...cycle, billMinor, leftMinor, state, daysLeft };
 }
 

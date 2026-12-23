@@ -2,7 +2,7 @@
 // texto con cada trozo entendido convertido en botón: tocarlo lleva al control para corregirlo. Nunca guarda. Varias
 // filas van a la revisión; una transferencia, a su formulario.
 import { ClipboardPaste, Keyboard, Pencil, X } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useWorkspaceId } from '../../../app/data/hooks';
 import { useSheet } from '../../../app/registry/sheet';
 import { useGo } from '../../../app/registry/navigation';
@@ -36,9 +36,11 @@ export interface QuickTextProps {
   /** Monto actual del formulario: si ya hay, no se pregunta cuál es. */
   amountMinor: Minor | null;
   onAmount: (minor: Minor) => void;
+  /** Junto al chip, mientras está plegado: lo de siempre. */
+  beside?: ReactNode;
 }
 
-export function QuickText({ form, keypad, open, onOpenChange, incoming = null, onIncomingRead, autoFocus = false, reading, onReading, describe, onPart, amountMinor, onAmount }: QuickTextProps) {
+export function QuickText({ form, keypad, open, onOpenChange, incoming = null, onIncomingRead, autoFocus = false, reading, onReading, describe, onPart, amountMinor, onAmount, beside }: QuickTextProps) {
   const t = useT('capture');
   const ws = useWorkspaceId();
   const go = useGo();
@@ -155,7 +157,8 @@ export function QuickText({ form, keypad, open, onOpenChange, incoming = null, o
 
   if (!writing) {
     return (
-      <div className="cap-chips">
+      <div className="cap-chips cap-chips--scroll">
+        {beside}
         <Chip icon={ClipboardPaste} aria-expanded={false} onClick={() => onOpenChange(true)}>
           {t('text.open')}
         </Chip>

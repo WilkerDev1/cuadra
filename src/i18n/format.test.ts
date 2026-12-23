@@ -1,12 +1,32 @@
 import { describe, expect, it } from 'vitest';
+import { Money } from '../core';
+import { t } from './index';
 import {
+  amountExample,
   formatDate,
   formatDayHeader,
   formatMoney,
   formatPeriod,
   formatRelativeDay,
+  getLocale,
+  setLocale,
   minorToDecimalString,
 } from './format';
+
+describe('el ejemplo de un monto mal escrito', () => {
+  it('es uno que ese mismo campo acepta, con los separadores elegidos', () => {
+    const before = getLocale();
+    for (const [locale, written] of [['es-DO', '1,500.00'], ['es-CO', '1.500,00']] as const) {
+      setLocale(locale);
+      expect(amountExample()).toBe(written);
+      expect(Money.parse(amountExample(), { locale, currency: { code: 'DOP', minorDigits: 2 } })).toEqual({ ok: true, value: 150_000 });
+      for (const key of ['accounts.error.not_a_number', 'ledger.filter.amountError.not_a_number']) {
+        expect(t(key, { example: amountExample() })).toBe(`Escribe solo números, por ejemplo ${written}.`);
+      }
+    }
+    setLocale(before);
+  });
+});
 
 describe('formatMoney', () => {
   it('formatea DOP con símbolo RD$ y separadores es-DO', () => {

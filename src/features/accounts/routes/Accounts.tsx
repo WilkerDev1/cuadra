@@ -13,7 +13,7 @@ import { SortGrip, useSortable } from '../../../app/settings';
 import { atLeast, useBreakpoint } from '../../../app/state/breakpoint';
 import type { AccountStanding, AccountWithBalance, Id } from '../../../core';
 import { useT } from '../../../i18n';
-import { ACCOUNT_ICON, AmountText, Banner, Button, EmptyState, HeroAmount, IconButton, List, ListItem, Menu, MoneyNotes, PageHeader, Skeleton, Table, type MenuItem, type TableColumn } from '../../../ui';
+import { ACCOUNT_ICON, AmountText, Banner, Button, EmptyState, HeroAmount, List, ListItem, Menu, MoneyNotes, PageHeader, Skeleton, Table, type MenuItem, type TableColumn } from '../../../ui';
 import { useArchive } from '../components/archive';
 import { Notes } from '../components/notes';
 import { checkOf, fullOrder, notesOf, splitArchived } from '../logic/accounts';
@@ -55,23 +55,15 @@ export function Component() {
   const header = (
     <PageHeader
       title={t('accounts.title')}
+      {...(ordering && !wide ? {} : { create: { label: t('accounts.new'), onSelect: create } })}
       actions={
-        ordering && !wide ? (
+        wide ? undefined : ordering ? (
           <Button variant="filled" onClick={() => setOrdering(false)}>
             {t('accounts.order.done')}
           </Button>
-        ) : (
-          <>
-            {wide ? (
-              <Button variant="secondary" icon={Plus} onClick={create}>
-                {t('accounts.new')}
-              </Button>
-            ) : (
-              <IconButton icon={Plus} label={t('accounts.new')} onClick={create} />
-            )}
-            {!wide && active.length > 1 ? <Menu label={t('accounts.moreList')} items={[{ id: 'order', label: t('accounts.order.start'), icon: ListOrdered, onSelect: () => setOrdering(true) }]} /> : null}
-          </>
-        )
+        ) : active.length > 1 ? (
+          <Menu label={t('accounts.moreList')} items={[{ id: 'order', label: t('accounts.order.start'), icon: ListOrdered, onSelect: () => setOrdering(true) }]} />
+        ) : undefined
       }
     />
   );
