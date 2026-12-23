@@ -110,7 +110,7 @@ export function DateField({
   /** Para escribirla donde el campo no está a mano: en la hoja y al abrir una ficha. */
   const typed = (
     <span className="ui-input ui-cal__typed">
-      <DateText value={value} today={today} name={t('ui.date.type')} control={{ 'data-control': '' }} onTake={take} onEmpty={() => (clearable ? onChange('') : undefined)} onUnread={(text) => setNote(t('ui.date.unread', { text }))} onDone={() => close(true)} />
+      <DateText optional={clearable} value={value} today={today} name={t('ui.date.type')} control={{ 'data-control': '' }} onTake={take} onEmpty={() => (clearable ? onChange('') : undefined)} onUnread={(text) => setNote(t('ui.date.unread', { text }))} onDone={() => close(true)} />
     </span>
   );
   const calendar = (
@@ -160,6 +160,7 @@ export function DateField({
       ) : (
         <span className="ui-input" data-bare={field === null ? undefined : ''}>
           <DateText
+            optional={clearable}
             ref={input}
             value={value}
             today={today}
@@ -233,6 +234,8 @@ interface DateTextProps {
   autoFocus?: boolean;
   /** En el teléfono, tocarlo abre la hoja: que no salga además el teclado. */
   compact?: boolean;
+  /** Se puede quedar sin fecha: vacía lo dice, en lugar de pedir un día. */
+  optional?: boolean;
   /** `false`: no vale, y se queda la de antes. */
   onTake: (iso: IsoDate) => boolean;
   onEmpty: () => void;
@@ -243,7 +246,7 @@ interface DateTextProps {
 }
 
 /** El texto de la fecha: en reposo se lee, al entrar se escribe. */
-function DateText({ ref, value, today, control, name, disabled, readOnly, autoFocus, compact = false, onTake, onEmpty, onUnread, onClick, onDown, onDone }: DateTextProps) {
+function DateText({ ref, value, today, control, name, disabled, readOnly, autoFocus, compact = false, optional = false, onTake, onEmpty, onUnread, onClick, onDown, onDone }: DateTextProps) {
   const t = useT();
   /** Lo que se está escribiendo; `null`: en reposo. */
   const [typed, setTyped] = useState<string | null>(null);
@@ -271,7 +274,7 @@ function DateText({ ref, value, today, control, name, disabled, readOnly, autoFo
       autoCorrect="off"
       spellCheck={false}
       enterKeyHint="done"
-      placeholder={t('ui.date.placeholder')}
+      placeholder={t(typed === null ? (optional ? 'ui.date.none' : 'ui.date.choose') : 'ui.date.placeholder')}
       aria-label={name}
       disabled={disabled}
       readOnly={readOnly}

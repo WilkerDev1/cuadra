@@ -146,6 +146,7 @@
 .ui-options__list { min-inline-size: 0; outline: none; }
 .ui-options__pop { max-inline-size: none; }
 .ui-options__pop.ui-options__list, .ui-options__pop .ui-options__list { max-block-size: min(21rem, 46dvb); overflow: auto; overscroll-behavior: contain; }
+.ui-options__pop:empty { visibility: hidden; }
 .ui-options__empty { padding: var(--s-4); color: var(--c-on-surface-variant); font: var(--type-body-md); }
 .ui-opt {
   display: flex; align-items: center; gap: var(--s-3);
@@ -172,6 +173,8 @@
 /* Una línea la separa de las parecidas: crear es otra cosa que elegir. */
 .ui-opt + .ui-opt--create { position: relative; margin-block-start: calc(var(--s-1) * 2 + var(--bw)); }
 .ui-opt + .ui-opt--create::before { content: ""; position: absolute; inset-inline: var(--s-3); inset-block-start: calc((var(--s-1) + var(--bw)) * -1); border-block-start: var(--bw) solid var(--c-outline-variant); }
+/* El color de una categoría. */
+.ui-opt__dot { inline-size: 0.875rem; block-size: 0.875rem; margin: 0.1875rem; border-radius: 50%; background: var(--dot, var(--c-outline-variant)); }
 /* En el campo, la marca de lo elegido va a su medida. */
 [data-bare] .ui-opt__mark { --mark-size: 1.625rem; }
 
@@ -255,6 +258,12 @@
 .ui-rowedit:not(:has(> .ui-rowedit__x)) .ui-rowedit__body { padding-inline-end: var(--s-3); }
 .ui-rowedit:has(.ui-input--line > :focus-visible) { border-radius: var(--seg-outer); background-color: var(--c-secondary-container); }
 .ui-rowedit--gone { grid-template-columns: minmax(0, 1fr) auto; padding-inline: var(--s-4) var(--s-2); background-color: color-mix(in srgb, var(--field-bg) 45%, transparent); color: var(--c-on-surface-variant); font: var(--type-body-md); }
+
+/* Una fila con varios campos (un concepto con su precio): el papel es el de la fila; cada campo pone solo su renglón. */
+.ui-rowedit .ui-rowedit__body .ui-field { padding: 0; background: none; border-radius: 0; }
+.ui-rowedit:has(.ui-field [data-control]:is(:focus-visible, [aria-expanded="true"])) { border-radius: var(--seg-outer); background-color: var(--c-secondary-container); }
+/* Dentro de un bloque, la lista es una parte más: el redondeo de fuera lo pone el bloque. */
+.ui-fields__box .ui-rowedit:not(:has([data-control]:focus-visible)) { border-radius: var(--seg-inner); }
 
 /* ---------- Ordenar ---------- */
 .ui-grip {

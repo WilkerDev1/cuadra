@@ -31,6 +31,14 @@ export interface ComboboxProps {
   layout?: 'popover' | 'inline';
   /** Con `inline`: cuántas de las más usadas salen como piezas grandes, al alcance del pulgar, antes que las demás. */
   featured?: number;
+  /**
+   * Texto libre que además sugiere (el concepto de una factura): lo escrito es el valor y vale tal cual. Elegir una
+   * sugerencia llama a `onChange` con ella, y Enter sin haber elegido queda para quien escucha `onKeyDown`.
+   */
+  text?: string;
+  onText?: (text: string) => void;
+  maxLength?: number;
+  onKeyDown?: (e: KeyboardEvent<HTMLInputElement>) => void;
   disabled?: boolean;
   autoFocus?: boolean;
   id?: string;
@@ -40,7 +48,7 @@ export interface ComboboxProps {
 }
 
 export function Combobox({
-  options, value, onChange, onClear, onCreate, label, placeholder, layout = 'popover', featured = 0, disabled = false, autoFocus = false, id, invalid, className, 'aria-describedby': describedBy,
+  options, value, onChange, onClear, onCreate, label, placeholder, layout = 'popover', featured = 0, text: written = '', onText, maxLength, onKeyDown, disabled = false, autoFocus = false, id, invalid, className, 'aria-describedby': describedBy,
 }: ComboboxProps) {
   const t = useT();
   const control = useControlProps(id, describedBy, invalid);
@@ -50,6 +58,7 @@ export function Combobox({
   const anchor = field?.anchor ?? own;
   const locked = disabled || field?.locked === true;
   const inline = layout === 'inline';
+  const free = onText !== undefined;
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const selected = options.find((o) => o.value === value);
@@ -60,12 +69,13 @@ export function Combobox({
   const creating = useRef(false);
   const [open, setOpen] = useState(false);
   const [moved, setMoved] = useState<number | null>(null);
-  const resting = inline ? '' : (selected?.label ?? (value === null || value === '' ? '' : created));
+  const resting = free ? written : inline ? '' : (selected?.label ?? (value === null || value === '' ? '' : created));
   const text = typed ?? resting;
-  const shown = open || inline;
-  const { rows, canCreate, initial } = rankOptions(options, typed ?? '', { create: onCreate !== undefined, value });
+  const { rows, canCreate, initial } = rankOptions(options, free ? written : (typed ?? ''), { create: onCreate !== undefined, value });
   const total = rows.length + (canCreate ? 1 : 0);
-  const active = moved === null ? initial : Math.min(moved, total - 1);
+  // Sin nada que sugerir, o si lo único es lo ya escrito, no se abre nada.
+  const shown = inline || (open && !(free && (total === 0 || (total === 1 && rows[0]?.label === written.trim()))));
+  const active = moved === null ? (free ? -1 : initial) : Math.min(moved, total - 1);
   const optionId = (i: number) => `${listId}-${i}`;
 
   const show = () => {
@@ -116,17 +126,21 @@ export function Combobox({
 
   const onKey = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.nativeEvent.isComposing || e.keyCode === 229 || e.ctrlKey || e.metaKey || e.altKey) return;
+    pressed(e);
+    if (!e.defaultPrevented) onKeyDown?.(e);
+  };
+  const pressed = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
       if (!shown) show();
-      else if (total > 0) setMoved((active + (e.key === 'ArrowDown' ? 1 : -1) + total) % total);
+      else if (total > 0) setMoved(active < 0 ? (e.key === 'ArrowDown' ? 0 : total - 1) : (active + (e.key === 'ArrowDown' ? 1 : -1) + total) % total);
     } else if (e.key === 'Enter' && shown && active >= 0 && (!inline || typed !== null || moved !== null)) {
       e.preventDefault();
       choose(active);
     } else if (e.key === 'Tab' && !e.shiftKey && typed !== null && typed.trim() !== '' && active >= 0) {
       // Escribir y pasar al campo siguiente es elegir: lo mismo que Enter, sin quedarse.
       choose(active);
-    } else if (e.key === 'Escape' && (open || typed !== null)) {
+    } else if (e.key === 'Escape' && (free ? shown : open || typed !== null)) {
       // Esc cierra la lista, no la hoja que la contiene.
       e.preventDefault();
       e.stopPropagation();
@@ -207,14 +221,16 @@ export function Combobox({
           readOnly={field?.locked === true}
           autoFocus={autoFocus}
           value={text}
-          placeholder={placeholder ?? t(onCreate !== undefined ? 'ui.select.searchOrCreate' : inline ? 'ui.select.search' : 'ui.select.placeholder')}
+          maxLength={maxLength}
+          placeholder={free ? placeholder : placeholder ?? t(onCreate !== undefined ? 'ui.select.searchOrCreate' : inline ? 'ui.select.search' : 'ui.select.placeholder')}
           onChange={(e) => {
-            setTyped(e.currentTarget.value);
+            if (free) onText(e.currentTarget.value);
+            else setTyped(e.currentTarget.value);
             setMoved(null);
             show();
           }}
           onClick={() => {
-            if (!shown) inputRef.current?.select();
+            if (!shown && !free) inputRef.current?.select();
             show();
           }}
           onBlur={leave}
@@ -236,7 +252,7 @@ export function Combobox({
           >
             <X aria-hidden="true" />
           </button>
-        ) : inline ? null : (
+        ) : inline || free ? null : (
           <ChevronDown aria-hidden="true" className="ui-select__chevron" />
         )}
       </span>

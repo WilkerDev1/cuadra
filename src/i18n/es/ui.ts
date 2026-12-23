@@ -45,6 +45,8 @@ export default {
   'ui.date.pick': 'Elegir fecha',
   'ui.date.future': 'La fecha es futura',
   'ui.date.placeholder': 'dd/mm/aaaa',
+  'ui.date.none': 'Sin fecha',
+  'ui.date.choose': 'Elegir día',
   'ui.date.open': 'Calendario de {label}',
   'ui.date.type': 'Escribir la fecha',
   'ui.date.shortcuts': 'Fechas a mano',
