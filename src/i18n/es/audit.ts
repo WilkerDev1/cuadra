@@ -66,6 +66,32 @@ export default {
   'audit.view.duplicate': 'Se duplicó una vista como «{name}»',
   'audit.view.remove': 'Se quitó la vista «{name}»',
 
+  // ── Fijos ──
+  'audit.schedule.create': 'Se creó el fijo «{description}»',
+  'audit.schedule.edit': 'Se cambió el fijo «{description}»',
+  'audit.schedule.pause': 'Se puso en pausa el fijo «{description}»',
+  'audit.schedule.resume': '{skipped, plural, =0 {Se reanudó el fijo «{description}»} one {Se reanudó el fijo «{description}» (se omitió # fecha de la pausa)} other {Se reanudó el fijo «{description}» (se omitieron # fechas de la pausa)}}',
+  'audit.schedule.end': 'Se terminó el fijo «{description}»',
+  'audit.schedule.post': 'Se registró el n.º {seq} de un fijo: {description}',
+  'audit.schedule.auto': 'Se registró solo el n.º {seq}: {description}',
+  'audit.schedule.post_many': '{count, plural, one {Se registró # fecha de los fijos} other {Se registraron # fechas de los fijos}}',
+  'audit.schedule.skip': 'Se omitió «{description}» del {dueDate}',
+  'audit.schedule.skip_many': '{count, plural, one {Se omitió # fecha de los fijos} other {Se omitieron # fechas de los fijos}}',
+  'audit.schedule.unskip': 'Se recuperó «{description}» del {dueDate}',
+
+  // ── Deudas ──
+  'audit.debt.create': 'Se anotó la deuda «{name}»',
+  'audit.debt.edit': 'Se cambió la deuda «{name}»',
+  'audit.debt.charge': 'Se sumó un cargo a la deuda «{name}»',
+  'audit.debt.payment': 'Se anotó un abono a la deuda «{name}»',
+  'audit.debt.link_charge': 'Se enlazó el n.º {seq} como cargo de la deuda «{name}»',
+  'audit.debt.link_payment': 'Se enlazó el n.º {seq} como abono de la deuda «{name}»',
+  'audit.debt.void_charge': 'Se anuló un cargo de la deuda «{name}»',
+  'audit.debt.void_payment': 'Se anuló un abono de la deuda «{name}»',
+  'audit.debt.paid': 'Se saldó la deuda «{name}»',
+  'audit.debt.forgiven': 'Se perdonó la deuda «{name}»',
+  'audit.debt.reopen': 'Se reabrió la deuda «{name}»',
+
   // ── Verificación ──
   'audit.integrity.start': '{movements, plural, =0 {Se activó la verificación} one {Se activó la verificación con # movimiento} other {Se activó la verificación con # movimientos}}',
 

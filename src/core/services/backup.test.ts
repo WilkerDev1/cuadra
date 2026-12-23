@@ -11,6 +11,7 @@ import type { CoreDeps } from '../uow';
 import { createAuditWriter } from './audit';
 import {
   BACKUP_TABLES,
+  backupTablesOf,
   computeChecksum,
   createBackupService,
   type AutoCopy,
@@ -872,5 +873,120 @@ describe('backup con los servicios reales', () => {
     const newLuz = fields[0]!.options.find((o) => o.label === 'Luz')!;
     expect(newLuz.active).toBe(false);
     expect(fields[0]!.options.find((o) => o.id === newLuz.mergedIntoId)?.label).toBe('Electricidad');
+  });
+
+  /** Un espacio con todo lo de «Por venir»: registrada, omitida, retenida, pausado, terminado, deuda con y sin movimiento. */
+  async function upcoming(t: TestCuadra) {
+    const c = t.cuadra;
+    const ws = (await c.workspaces.create({ name: 'Taller' })).value.id;
+    const caja = (await c.accounts.create({ workspaceId: ws, name: 'Caja', opening: { amountMinor: 5_000_000, direction: 'in', date: '2026-01-01' } })).value.id;
+    const banco = (await c.accounts.create({ workspaceId: ws, name: 'Banco' })).value.id;
+    const cat = (await c.fields.create({ workspaceId: ws, label: 'Categoría', type: 'list', options: [{ label: 'Alquiler' }] })).value;
+    const values = { [cat.id]: { type: 'list' as const, optionId: cat.options[0]!.id } };
+    const debt = (await c.debts.create({ workspaceId: ws, side: 'owe', name: 'Cooperativa', dueDate: '2026-12-01', initial: { amountMinor: 900_000, date: '2026-01-10' } })).value.id;
+    const wrong = (await c.debts.addCharge(debt, { amountMinor: 7, date: '2026-02-01' })).value;
+    await c.debts.voidEntry(wrong.entry.id);
+    const client = (await c.debts.create({ workspaceId: ws, side: 'owed', name: 'Cliente', initial: { amountMinor: 40_000 } })).value.id;
+    await c.debts.settle(client, 'forgiven');
+    const make = async (description: string, over: object = {}) =>
+      (await c.schedules.create({ workspaceId: ws, kind: 'expense', accountId: caja, amountMinor: 100_000, description, rule: { freq: 'month', startDate: '2026-04-05' }, ...over })).value.id;
+    const quota = await make('Cuota', { debtId: debt, values });
+    await c.schedules.post(quota, '2026-04-05', { principalMinor: 80_000 });
+    await c.schedules.skip(quota, '2026-05-05');
+    const save = await make('Ahorro', { kind: 'transfer', toAccountId: banco, mode: 'auto', rule: { freq: 'week', days: [1, 4], weekend: 'after', startDate: '2026-06-11', maxTimes: 6 } });
+    await c.schedules.pause(await make('Pausado'));
+    await c.schedules.end(await make('Terminado'));
+    await c.schedules.runDue(ws);
+    return { ws, debt, quota, save };
+  }
+  /** Lo que ve la persona, sin ids: tiene que ser idéntico en el original y en la copia. */
+  async function seen(t: TestCuadra, ws: string) {
+    const c = t.cuadra;
+    const names = new Map((await c.accounts.list(ws)).map((a) => [a.id, a.name]));
+    const list = await c.schedules.list(ws, { includeEnded: true });
+    const debts = await c.debts.list(ws, { includeSettled: true });
+    const f = await c.forecast.get(ws, { days: 90 });
+    return {
+      schedules: list
+        .map((s) => [s.description, s.status, s.overdueCount, s.next?.dueDate, s.rule, names.get(s.accountId), s.toAccountId && names.get(s.toAccountId), Object.values(s.values).length, debts.find((d) => d.id === s.debtId)?.name])
+        .sort((a, b) => String(a[0]).localeCompare(String(b[0]))),
+      debts: debts.map((d) => [d.name, d.side, d.balanceMinor, d.dueDate, d.settledAs]).sort(),
+      points: f.points,
+      items: f.items.map((i) => [i.date, i.description, i.amountMinor, i.state]).sort(),
+      monthly: (await c.forecast.monthly(ws)).netMinor,
+    };
+  }
+
+  it('fijos, sus fechas y deudas: ida y vuelta exacta, y como espacio nuevo con ids propios', async () => {
+    h = await createTestCuadra();
+    const c = h.cuadra;
+    const { ws, debt, quota, save } = await upcoming(h);
+    const statuses = await h.driver.all<{ status: string }>('SELECT DISTINCT status FROM schedule_occurrences ORDER BY status');
+    expect(statuses.map((r) => r.status)).toEqual(['posted', 'skipped']);
+    const backup = createBackupService(coreDeps(h));
+    const before = await h.driver.transaction((tx) => dump(tx));
+    const was = await seen(h, ws);
+    expect(was.debts).toEqual([['Cliente', 'owed', expect.any(Number), null, 'forgiven'], ['Cooperativa', 'owe', 820_000, '2026-12-01', null]]);
+    const out = await backup.export({ scope: 'workspace', workspaceId: ws });
+    const all = await backup.export({ scope: 'all' });
+
+    await c.schedules.post(quota, '2026-06-05');
+    await c.schedules.end(save);
+    await backup.restoreAll(all.text, { confirm: true });
+    expect(await h.driver.transaction((tx) => dump(tx, { skipRestoreAction: true }))).toEqual(before);
+    expect(await seen(h, ws)).toEqual(was);
+
+    const copy = (await backup.importWorkspace(out.text, ws)).value.id;
+    expect(await seen(h, copy)).toEqual(was);
+    const ids = async (sql: string, id: string) => (await h!.driver.all<{ id: string }>(sql, [id])).map((r) => r.id);
+    for (const sql of [
+      'SELECT id FROM schedules WHERE workspace_id = ?',
+      'SELECT id FROM debts WHERE workspace_id = ?',
+      'SELECT e.id FROM debt_entries e JOIN debts d ON d.id = e.debt_id WHERE d.workspace_id = ?',
+      'SELECT o.transaction_id AS id FROM schedule_occurrences o JOIN schedules s ON s.id = o.schedule_id WHERE o.transaction_id IS NOT NULL AND s.workspace_id = ?',
+    ]) {
+      const [a, b] = [await ids(sql, ws), await ids(sql, copy)];
+      expect(b, sql).toHaveLength(a.length);
+      expect(a.length).toBeGreaterThan(0);
+      expect(b.filter((id) => a.includes(id)), sql).toEqual([]);
+    }
+    // Todo lo enlazado de la copia apunta a la copia.
+    expect(
+      await h.driver.all(
+        `SELECT s.id FROM schedules s JOIN schedule_occurrences o ON o.schedule_id = s.id JOIN transactions t ON t.id = o.transaction_id WHERE t.workspace_id <> s.workspace_id
+         UNION ALL SELECT d.id FROM debts d JOIN debt_entries e ON e.debt_id = d.id JOIN transactions t ON t.id = e.transaction_id WHERE t.workspace_id <> d.workspace_id
+         UNION ALL SELECT s.id FROM schedules s JOIN schedule_field_values v ON v.schedule_id = s.id JOIN fields f ON f.id = v.field_id WHERE f.workspace_id <> s.workspace_id`,
+      ),
+    ).toEqual([]);
+
+    // La copia sigue viva y no toca al original; lo ya registrado no se repite.
+    expect((await c.schedules.runDue(copy)).posted).toEqual([]);
+    const quota2 = (await c.schedules.list(copy)).find((s) => s.description === 'Cuota')!;
+    await c.schedules.post(quota2.id, '2026-06-05');
+    expect((await c.debts.get(quota2.debtId!)).balanceMinor).toBe(720_000);
+    expect((await c.debts.get(debt)).balanceMinor).toBe(820_000);
+    // El historial importado nombra al fijo nuevo.
+    expect((await c.audit.forEntity('schedule', quota2.id)).map((e) => e.action)).toEqual(expect.arrayContaining(['create', 'post', 'skip']));
+  });
+
+  it('un respaldo del esquema 1 (sin las tablas nuevas) se abre, se restaura y se importa sin fijos ni deudas', async () => {
+    const { backup, s } = await setup();
+    const v1 = await rewrite((await backup.export({ scope: 'all' })).text, (f) => {
+      f.schemaVersion = 1;
+      for (const t of BACKUP_TABLES.filter((x) => !backupTablesOf(1).includes(x))) {
+        delete (f.tables as Partial<BackupFile['tables']>)[t];
+        delete (f.counts as Partial<BackupFile['counts']>)[t];
+      }
+    });
+    expect(Object.keys((JSON.parse(v1) as BackupFile).tables)).not.toContain('schedules');
+    expect(await backup.inspect(v1)).toMatchObject({ ok: true, schemaVersion: 1, needsUpgrade: true });
+    await backup.restoreAll(v1, { confirm: true });
+    const copy = (await backup.importWorkspace(v1, s.wsA)).value.id;
+    const c = h!.cuadra;
+    for (const ws of [s.wsA, copy]) {
+      expect(await c.schedules.list(ws, { includeEnded: true })).toEqual([]);
+      expect(await c.debts.list(ws, { includeSettled: true })).toEqual([]);
+      expect((await c.forecast.get(ws, { days: 30 })).startMinor).toBe((await c.queries.balances(ws)).totalMinor);
+    }
   });
 });

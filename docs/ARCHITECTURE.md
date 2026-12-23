@@ -1449,6 +1449,13 @@ export type BackupTable = 'workspaces' | 'accounts' | 'batches' | 'fields' | 'fi
 
 **Inicio de sesión (2F).** Ver `AuthService` en 3.5. Contraseña de 8 a 1 024 caracteres (normalizada a NFC); la clave de recuperación (6 grupos de 4 símbolos Crockford, el último de control) sigue sirviendo tras usarla; los intentos fallidos no van al historial; si otra vía reescribe `auth.*`, el servicio relee y bloquea.
 
+**Por venir (0.2).** `schedule-rule.ts` calcula las fechas de un fijo (puro, sin reloj). `services/schedules.ts` (`cuadra.schedules`) las registra, `services/debts.ts` (`cuadra.debts`) lleva las deudas y `services/forecast.ts` (`cuadra.forecast`) proyecta el saldo; ninguno guarda totales.
+- `schedule_occurrences` solo tiene filas de lo ya resuelto (`posted`, `skipped`) o retenido (`pending`: nunca se registra solo). Lo demás se calcula de la regla. Una fecha registrada no se vuelve a pedir aunque se anule su movimiento.
+- `runDue` registra lo automático vencido, cada fecha en su propia unidad de trabajo; con más de 31, o con un impedimento, no registra y devuelve el motivo. La UI lo llama al abrir, al cambiar el día y al crear un fijo automático.
+- Registrar una fecha es UNA acción (`post`) que incluye el movimiento y, si el fijo paga una deuda, su abono. Para eso `transactions.ts` expone `insertMovements(ctx, ws, drafts)`: el alta sin transacción ni historial propios.
+- El saldo de una deuda depende de sus movimientos: quien lo muestre debe refrescar también con los cambios de `transactions`.
+- `schedules.suggest` propone fijos con una regla explicable (cabecera de `schedule-suggest.ts`). Descartar una sugerencia es cosa de la UI, con su `key`.
+
 **Revisión adversarial (cierre de la Oleada 2).** Pruebas en `src/test/adversarial.test.ts` y `src/test/identity.random.test.ts` (modelo independiente con BigInt sobre operaciones aleatorias deterministas). Cambios de contrato que salieron de ahí:
 - *Techo de volumen por espacio:* la suma de `amount_minor` de todos los movimientos del espacio (activos y anulados; una transferencia cuenta sus dos lados) no pasa de `MAX_MINOR` (unos 90 billones de pesos). Lo comprueban `assertWorkspaceCapacity` (validation.ts) al crear y al editar al alza, y `insertOpeningTx`; si no cabe → `invalid_amount` con `details.reason = 'workspace_total_too_large'`. Así ningún saldo, total ni grupo sale de los enteros seguros (antes, dos montos cercanos a 2^53 rompían `Money.add` con un `RangeError` y dejaban el panel sin leer).
 - *Captura e importación:* la fila que haría pasar la suma del lote o del archivo de `MAX_MINOR` sale como `too_large` (error de fila), no como `RangeError`.
@@ -1922,6 +1929,8 @@ Reglas comunes: semilla fija `20261126`; ancla = `clock.today()` (los datos siem
 3. La historia (ediciones, anulaciones con motivo, una restauración, lote "Día duplicado" anulado, fusión de opciones, renombre, campo desactivado, cuenta archivada) con los servicios públicos y un reloj guionizado: cada acción de historial lleva la fecha en que ocurre en el plan.
 
 Si algo falla tras crear el espacio, se borra entero (`workspaces.purge`). Además del colmado y el despacho hay un tercer perfil, **"Mis finanzas"** (plantilla Finanzas personales: salario quincenal, ahorro, tarjeta, un estado de cuenta importado y un viaje anotado en la tabla de captura), y un cuarto, **"Iglesia Camino de Luz"** (plantilla Organización, 6.3), para probar el caso de una organización sin fines de lucro. `seedAll` los carga en ese orden. Volúmenes con ancla 2026-11-27 (`countPlanTransactions`): colmado 4 785 movimientos, despacho 1 197, personal 1 241, iglesia 1 532; en total 8 755, dentro del rango 6 000–9 000 que fija la prueba. Tiempo de `seedAll` con los cuatro: ≈ 3,5 s en Node y ≈ 11,6 s en el navegador (la iglesia, ≈ 2,1 s). Si no había respaldo verificado, se registra uno de hace 41 días para que el recordatorio salga vencido. Solo las tarjetas pasan por saldo negativo; caja y bancos nunca (prueba). Tiempo en Node: colmado ≈ 0,6–0,9 s.
+
+**Por venir en los ejemplos.** `demo/upcoming.ts` añade fijos y deudas a cada plan, sin movimientos nuevos. Los fijos empiezan después del ancla, salvo uno por perfil, estimado y con dos días de atraso. Las cuotas de los préstamos se enlazan a pagos que ya están en el libro.
 
 ### 6.1 Perfil "Colmado La Esquina" (plantilla Negocio pequeño)
 

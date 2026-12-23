@@ -148,7 +148,9 @@ export type Warning =
   | { code: 'field_inactive'; fieldId: Id }
   | { code: 'field_missing'; fieldKeyOrId: string }
   | { code: 'option_inactive'; fieldId: Id; optionId: Id }
-  | { code: 'option_missing'; fieldId: Id; optionId: Id };
+  | { code: 'option_missing'; fieldId: Id; optionId: Id }
+  | { code: 'debt_overpaid'; debtId: Id; balanceMinor: Minor } // se abonó más de lo que quedaba (saldo negativo)
+  | { code: 'account_has_schedules'; accountId: Id; count: number }; // se archivó una cuenta que usan fijos en marcha
 
 /** Resultado de toda mutación: lo creado/cambiado + avisos que no bloquearon. */
 export interface Mutation<T> {

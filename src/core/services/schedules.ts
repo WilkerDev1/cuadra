@@ -1,0 +1,1005 @@
+// Fijos (docs/PLAN-0.2.md §2): lo que se repite. Un fijo es una regla de fechas y la plantilla de un movimiento.
+//
+// - Cada fecha se resuelve UNA vez: se registra o se omite. La garantía es la clave (fijo, dueDate) del esquema más
+//   la comprobación dentro de la misma transacción que anota el movimiento: ni dos pestañas ni un corte duplican.
+// - 'pending' es una fecha que debía registrarse sola y espera a la persona (eran demasiadas, algo lo impidió, o
+//   se recuperó tras omitirla). Desde ahí nunca se registra sola.
+// - Registrar es definitivo para la fecha: si después se anula el movimiento, la fecha no vuelve a pedirse.
+import { addDays, diffDays } from '../dates';
+import { DomainError, isDomainError, type ErrorCode } from '../errors';
+import { Money } from '../money';
+import type { SqlExecutor } from '../ports';
+import { invalidRuleField, monthlyEquivalent, occurrenceOn, occurrencesBetween, rebaseRule, ruleDays, type RuleOccurrence } from '../schedule-rule';
+import { fieldValueToRecord, insertSql, recordValues } from '../sql/rows';
+import type {
+  AgendaItem,
+  DebtSummary,
+  FieldValue,
+  FieldValues,
+  Id,
+  IsoDate,
+  Minor,
+  Mutation,
+  Occurrence,
+  Schedule,
+  ScheduleKind,
+  ScheduleMode,
+  ScheduleRule,
+  Transaction,
+} from '../types';
+import { mutate, readTx, type CoreDeps, type UowCtx } from '../uow';
+import type { AuditRecordInput } from './audit';
+import { debtMovementKind, insertDebtEntries, loadDebts, principalToStore, requireDebt, warnOverpaid, type NewDebtEntry } from './debts';
+import {
+  closedThrough,
+  loadOccurrences,
+  loadSchedules,
+  localDay,
+  marks,
+  nextOpen,
+  openOccurrences,
+  requireSchedule,
+  rowsOf,
+  scheduleToRecord,
+  skipIdleDates,
+  writeOccurrences,
+  type OccurrenceRow,
+  type OccurrenceRows,
+} from './schedule-store';
+import { suggestSchedules, type ScheduleSuggestion } from './schedule-suggest';
+import { insertMovements, type TransferDraft, type TxDraft } from './transactions';
+import {
+  assertDate,
+  assertLeg,
+  assertValues,
+  draftLegs,
+  fieldValueEquals,
+  loadWorkspaceContext,
+  normalizeValues,
+  presentValues,
+  resolveForeignAccounts,
+  type WorkspaceContext,
+} from './validation';
+import { requireWorkspace } from './workspaces';
+
+/** Con más vencidas que estas a la vez, los automáticos no se registran solos: se pregunta en bloque. */
+export const MAX_AUTO_POSTS = 31;
+/** Fechas ya vencidas que puede traer una regla nueva. Más es casi seguro un año mal escrito. */
+const MAX_BACKLOG = 1000;
+/** Ventana máxima de una agenda, en días. */
+const MAX_AGENDA_DAYS = 1830;
+
+// ── Formas públicas ──────────────────────────────────────────────────────────────────
+
+/** Regla tal como se pide: lo que falta toma su valor habitual. */
+export type ScheduleRuleInput = Pick<ScheduleRule, 'freq' | 'startDate'> & Partial<ScheduleRule>;
+
+export interface CreateScheduleInput {
+  workspaceId: Id;
+  kind: ScheduleKind;
+  accountId: Id;
+  toAccountId?: Id | null;
+  amountMinor: Minor;
+  /** El monto cambia cada vez. Obliga a confirmar, diga lo que diga `mode`. */
+  amountIsEstimate?: boolean;
+  description: string;
+  notes?: string;
+  values?: FieldValues;
+  /** Cada registro abona esta deuda. */
+  debtId?: Id | null;
+  rule: ScheduleRuleInput;
+  mode?: ScheduleMode; // por defecto 'confirm'
+}
+export type SchedulePatch = Partial<Omit<CreateScheduleInput, 'workspaceId' | 'rule' | 'values'>> & {
+  rule?: Partial<ScheduleRule>;
+  values?: Record<Id, FieldValue | null>; // null = vaciar
+};
+
+/** active: en marcha. finished: la regla se acabó y no queda nada pendiente. ended: lo terminó la persona. */
+export type ScheduleStatus = 'active' | 'paused' | 'ended' | 'finished';
+
+export interface ScheduleView extends Schedule {
+  status: ScheduleStatus;
+  /** Próxima fecha sin resolver, hoy o después. */
+  next: RuleOccurrence | null;
+  /** Fechas ya pasadas sin registrar ni omitir. */
+  overdueCount: number;
+  /** Lo que supone al mes (prorrateado). */
+  monthlyMinor: Minor;
+  /** Lo que hoy impediría registrarlo tal como está (cuenta archivada, opción desactivada…). */
+  issue: ErrorCode | null;
+}
+export interface ScheduleDetail extends ScheduleView {
+  /** Fechas registradas u omitidas, de la más nueva a la más vieja. */
+  occurrences: ScheduleOccurrence[];
+}
+export interface ScheduleOccurrence extends Occurrence {
+  /** Lo que se registró de verdad; null si se omitió. */
+  amountMinor: Minor | null;
+  /** El movimiento que dejó está anulado. */
+  voided: boolean;
+}
+
+/**
+ * Por qué una fecha espera a la persona. null: se registra sola.
+ *   confirm, estimate  el fijo pide confirmar, o su monto cambia
+ *   held               automático que se retuvo (demasiados a la vez, o hubo un problema ya resuelto)
+ *   paused             quedó atrasada antes de la pausa
+ *   debt_overpaid      la deuda que abona ya no debe tanto
+ *   un código de error lo que lo impide: account_archived, option_inactive, field_inactive, period_closed…
+ */
+export type AgendaReason = 'confirm' | 'estimate' | 'held' | 'paused' | 'debt_overpaid' | ErrorCode;
+export interface ScheduleAgendaItem extends AgendaItem {
+  reason: AgendaReason | null;
+}
+
+export interface PostOverrides {
+  amountMinor?: Minor;
+  date?: IsoDate; // por defecto, la de la regla con su ajuste
+  accountId?: Id;
+  toAccountId?: Id;
+  description?: string;
+  notes?: string;
+  values?: Record<Id, FieldValue | null>; // se suman a los del fijo; null = vaciar
+  /** En fijos que pagan una deuda: cuánto va a la deuda. El resto son intereses. */
+  principalMinor?: Minor;
+}
+export interface OccurrenceRef {
+  scheduleId: Id;
+  dueDate: IsoDate;
+}
+export interface PostedOccurrence extends OccurrenceRef {
+  /** En transferencias, el lado de salida. */
+  transaction: Transaction;
+}
+export interface BulkResult<T> {
+  done: T[];
+  /** Las que no se pudieron, con su motivo. No impiden las demás. */
+  failed: Array<OccurrenceRef & { reason: ErrorCode }>;
+}
+export interface RunDueResult {
+  posted: PostedOccurrence[];
+  /** Vencidas hasta hoy que esperan a la persona, con el porqué en `reason`. */
+  toConfirm: ScheduleAgendaItem[];
+  /** Automáticas retenidas: para preguntar en bloque («¿registrar las 40?» → postMany o skipMany). */
+  deferred: ScheduleAgendaItem[];
+}
+
+export interface SchedulesService {
+  list(workspaceId: Id, opts?: { includeEnded?: boolean }): Promise<ScheduleView[]>;
+  get(id: Id): Promise<ScheduleDetail>;
+  create(input: CreateScheduleInput): Promise<Mutation<ScheduleView>>;
+  /** Cambiar la regla solo afecta a lo que no está resuelto (ver rebaseRule). */
+  update(id: Id, patch: SchedulePatch): Promise<Mutation<ScheduleView>>;
+  pause(id: Id): Promise<Mutation<ScheduleView>>;
+  /** Lo que cayó durante la pausa se da por omitido; lo de hoy sigue pendiente. */
+  resume(id: Id): Promise<Mutation<ScheduleView>>;
+  /** Para siempre. Lo registrado se queda; lo pendiente deja de pedirse. */
+  end(id: Id): Promise<Mutation<ScheduleView>>;
+  /**
+   * Lo que entra y sale entre dos fechas: fijos sin resolver, movimientos ya anotados con fecha futura y deudas con
+   * vencimiento. Las atrasadas van primero, y salen siempre que la ventana incluya hoy.
+   */
+  agenda(workspaceId: Id, range: { from: IsoDate; to: IsoDate }): Promise<ScheduleAgendaItem[]>;
+  /** Registra una fecha: vencida, futura u omitida antes. */
+  post(scheduleId: Id, dueDate: IsoDate, overrides?: PostOverrides): Promise<Mutation<PostedOccurrence>>;
+  postMany(workspaceId: Id, items: ReadonlyArray<OccurrenceRef & PostOverrides>): Promise<Mutation<BulkResult<PostedOccurrence>>>;
+  skip(scheduleId: Id, dueDate: IsoDate): Promise<Mutation<Occurrence>>;
+  skipMany(workspaceId: Id, items: readonly OccurrenceRef[]): Promise<Mutation<BulkResult<OccurrenceRef>>>;
+  /** Vuelve a pedirla. Espera confirmación aunque el fijo sea automático. */
+  unskip(scheduleId: Id, dueDate: IsoDate): Promise<Mutation<Occurrence>>;
+  /**
+   * Registra los automáticos vencidos y dice qué falta por decidir. Se llama al abrir y al cambiar de día; repetirla
+   * o llamarla desde dos pestañas a la vez no duplica nada.
+   */
+  runDue(workspaceId: Id): Promise<RunDueResult>;
+  /** Movimientos que se repiten y podrían ser fijos. Pocas y seguras; `draft` va directo a create(). */
+  suggest(workspaceId: Id): Promise<ScheduleSuggestion[]>;
+}
+
+// ── Estado del espacio (lo comparten la agenda, runDue y la proyección) ──────────────
+
+export interface UpcomingState {
+  today: IsoDate;
+  ws: WorkspaceContext;
+  schedules: Schedule[];
+  rows: ReadonlyMap<Id, OccurrenceRows>;
+  debts: ReadonlyMap<Id, DebtSummary>;
+  closed: IsoDate | null;
+}
+
+export async function loadUpcoming(tx: SqlExecutor, workspaceId: Id, today: IsoDate, opts: { includeEnded?: boolean } = {}): Promise<UpcomingState> {
+  const ws = await loadWorkspaceContext(tx, workspaceId);
+  const debts = await loadDebts(tx, { workspaceId, includeSettled: true });
+  return {
+    today,
+    ws,
+    schedules: await loadSchedules(tx, workspaceId, { includeEnded: opts.includeEnded ?? false }),
+    rows: await loadOccurrences(tx, { workspaceId }),
+    debts: new Map(debts.map((d) => [d.id, d])),
+    closed: await closedThrough(tx, workspaceId),
+  };
+}
+
+/** Lo que impide registrar el fijo tal como está, con independencia de la fecha. */
+function issueOf(st: UpcomingState, s: Schedule): ErrorCode | null {
+  if (st.ws.workspace.archived_at !== null) return 'workspace_archived';
+  for (const id of [s.accountId, s.toAccountId]) {
+    if (id !== null && st.ws.accounts.get(id)?.archived_at !== null) return 'account_archived';
+  }
+  for (const [fieldId, v] of Object.entries(s.values)) {
+    if (st.ws.fields.get(fieldId)?.deactivated_at !== null) return 'field_inactive';
+    if (v.type === 'list' && st.ws.options.get(v.optionId)?.deactivated_at !== null) return 'option_inactive';
+  }
+  if (s.debtId !== null && st.debts.get(s.debtId)?.settledAt !== null) return 'debt_settled';
+  return null;
+}
+
+function reasonOf(st: UpcomingState, s: Schedule, o: RuleOccurrence, row: OccurrenceRow | undefined): AgendaReason | null {
+  const issue = issueOf(st, s);
+  if (issue !== null) return issue;
+  if (st.closed !== null && o.date <= st.closed) return 'period_closed';
+  if (s.pausedAt !== null) return 'paused';
+  if (s.amountIsEstimate) return 'estimate';
+  if (s.mode === 'confirm') return 'confirm';
+  const debt = s.debtId === null ? undefined : st.debts.get(s.debtId);
+  if (debt && o.date <= st.today && debt.chargedMinor > 0 && debt.balanceMinor < s.amountMinor) return 'debt_overpaid';
+  if (row?.status === 'pending') return 'held';
+  return null;
+}
+
+const stateOf = (date: IsoDate, today: IsoDate): AgendaItem['state'] => (date < today ? 'overdue' : date === today ? 'today' : 'upcoming');
+
+const byDate = (a: ScheduleAgendaItem, b: ScheduleAgendaItem): number =>
+  a.date < b.date ? -1 : a.date > b.date ? 1 : a.key < b.key ? -1 : a.key > b.key ? 1 : 0;
+
+/**
+ * Fechas de fijos sin resolver hasta `to`, con todas las atrasadas. Un fijo que paga una deuda deja de proyectarse
+ * en cuanto lo proyectado la cubre: nadie sigue pagando un préstamo ya saldado.
+ */
+export function scheduleItems(st: UpcomingState, to: IsoDate): ScheduleAgendaItem[] {
+  const items = st.schedules.flatMap((s) => {
+    const rows = rowsOf(st.rows, s.id);
+    return openOccurrences(s, rows, to).map((o): ScheduleAgendaItem => ({
+      key: `s:${s.id}:${o.dueDate}`,
+      source: 'schedule',
+      date: o.date,
+      dueDate: o.dueDate,
+      description: s.description,
+      kind: s.kind,
+      amountMinor: s.amountMinor,
+      amountIsEstimate: s.amountIsEstimate,
+      accountId: s.accountId,
+      toAccountId: s.toAccountId,
+      scheduleId: s.id,
+      debtId: s.debtId,
+      transactionId: null,
+      mode: s.mode,
+      state: stateOf(o.date, st.today),
+      reason: reasonOf(st, s, o, rows.get(o.dueDate)),
+    }));
+  });
+  items.sort(byDate);
+  const left = new Map<Id, Minor>();
+  return items.filter((it) => {
+    if (it.debtId === null) return true;
+    const debt = st.debts.get(it.debtId);
+    if (!debt || debt.chargedMinor === 0) return true; // sin cargos anotados no se sabe cuánto falta
+    const remaining = left.get(debt.id) ?? debt.balanceMinor;
+    if (it.date > st.today && remaining <= 0) return false;
+    left.set(debt.id, remaining - it.amountMinor);
+    return true;
+  });
+}
+
+/** Deudas abiertas con vencimiento hasta `to`: solo lo que sus propios fijos no llegan a cubrir para esa fecha. */
+export function debtItems(st: UpcomingState, scheduled: readonly ScheduleAgendaItem[], to: IsoDate): ScheduleAgendaItem[] {
+  const out: ScheduleAgendaItem[] = [];
+  for (const d of st.debts.values()) {
+    if (d.settledAt !== null || d.dueDate === null || d.dueDate > to || d.balanceMinor <= 0) continue;
+    const limit = d.dueDate > st.today ? d.dueDate : st.today;
+    let amountMinor = d.balanceMinor;
+    for (const it of scheduled) if (it.debtId === d.id && it.date <= limit) amountMinor -= it.amountMinor;
+    if (amountMinor <= 0) continue;
+    out.push({
+      key: `d:${d.id}`,
+      source: 'debt',
+      date: d.dueDate,
+      dueDate: d.dueDate,
+      description: d.name,
+      kind: debtMovementKind(d.side, 'payment'),
+      amountMinor,
+      amountIsEstimate: false,
+      accountId: null,
+      toAccountId: null,
+      scheduleId: null,
+      debtId: d.id,
+      transactionId: null,
+      mode: null,
+      state: stateOf(d.dueDate, st.today),
+      reason: 'confirm',
+    });
+  }
+  return out;
+}
+
+type FutureRow = {
+  id: string;
+  kind: string;
+  direction: string;
+  account_id: string;
+  amount_minor: number;
+  date: string;
+  description: string;
+  to_account_id: string | null;
+  schedule_id: string | null;
+  due_date: string | null;
+  debt_id: string | null;
+};
+
+/** Movimientos activos ya anotados con fecha posterior a hoy. Una transferencia es una línea. */
+export async function futureMovementItems(tx: SqlExecutor, workspaceId: Id, today: IsoDate, range: { from: IsoDate; to: IsoDate }): Promise<ScheduleAgendaItem[]> {
+  const from = range.from > today ? range.from : addDays(today, 1);
+  if (from > range.to) return [];
+  const rows = await tx.all<FutureRow>(
+    `SELECT t.id, t.kind, t.direction, t.account_id, t.amount_minor, t.date, t.description, t2.account_id AS to_account_id,
+       o.schedule_id, o.due_date, e.debt_id
+     FROM transactions t
+     LEFT JOIN transactions t2 ON t2.transfer_group_id = t.transfer_group_id AND t2.id <> t.id
+     LEFT JOIN schedule_occurrences o ON o.transaction_id = t.id
+     LEFT JOIN debt_entries e ON e.transaction_id = t.id AND e.voided_at IS NULL
+     WHERE t.workspace_id = ? AND t.date BETWEEN ? AND ? AND t.status = 'active'
+       AND NOT (t.kind = 'transfer' AND t.direction = 'in')`,
+    [workspaceId, from, range.to],
+  );
+  return rows.map((r) => ({
+    key: `t:${r.id}`,
+    source: 'transaction',
+    date: r.date,
+    dueDate: r.due_date ?? r.date,
+    description: r.description,
+    // Un saldo inicial con fecha futura también mueve el saldo ese día.
+    kind: r.kind === 'transfer' ? 'transfer' : r.direction === 'in' ? 'income' : 'expense',
+    amountMinor: Number(r.amount_minor),
+    amountIsEstimate: false,
+    accountId: r.account_id,
+    toAccountId: r.to_account_id,
+    scheduleId: r.schedule_id,
+    debtId: r.debt_id,
+    transactionId: r.id,
+    mode: null,
+    state: 'upcoming',
+    reason: null,
+  }));
+}
+
+/** Todo lo que viene hasta `to`, con lo atrasado delante. */
+export async function agendaItems(tx: SqlExecutor, st: UpcomingState, range: { from: IsoDate; to: IsoDate }): Promise<ScheduleAgendaItem[]> {
+  const { from, to } = range;
+  const { today } = st;
+  // Lo que cubren los fijos de una deuda se mira hasta hoy aunque la ventana sea anterior.
+  const scheduled = scheduleItems(st, to > today ? to : today);
+  const withOverdue = from <= today && today <= to;
+  const items = [...scheduled, ...debtItems(st, scheduled, to)].filter(
+    (it) => it.date <= to && (it.date >= from || (withOverdue && it.state === 'overdue')),
+  );
+  items.push(...(await futureMovementItems(tx, st.ws.workspace.id, today, range)));
+  return items.sort(byDate);
+}
+
+// ── Vista de un fijo ─────────────────────────────────────────────────────────────────
+
+export function toView(st: UpcomingState, s: Schedule): ScheduleView {
+  const rows = rowsOf(st.rows, s.id);
+  const next = nextOpen(s, rows, st.today);
+  const overdueCount = openOccurrences(s, rows, addDays(st.today, -1)).length;
+  const status: ScheduleStatus =
+    s.endedAt !== null ? 'ended' : s.pausedAt !== null ? 'paused' : next === null && overdueCount === 0 ? 'finished' : 'active';
+  return {
+    ...s,
+    status,
+    next,
+    overdueCount,
+    monthlyMinor: monthlyEquivalent(s.rule, s.amountMinor),
+    issue: status === 'ended' || status === 'finished' ? null : issueOf(st, s),
+  };
+}
+
+// ── Validar un fijo ──────────────────────────────────────────────────────────────────
+
+function normalizeRule(input: ScheduleRuleInput): ScheduleRule {
+  const rule: ScheduleRule = {
+    freq: input.freq,
+    every: input.every ?? 1,
+    days: input.days ?? null,
+    weekend: input.weekend ?? 'keep',
+    startDate: input.startDate,
+    endDate: input.endDate ?? null,
+    maxTimes: input.maxTimes ?? null,
+  };
+  assertDate(rule.startDate, { field: 'startDate' });
+  if (rule.endDate !== null) assertDate(rule.endDate, { field: 'endDate' });
+  assertRule(rule);
+  // Los días quedan escritos: cambiar luego startDate no los mueve sin querer.
+  return { ...rule, days: rule.freq === 'week' || rule.freq === 'month' ? ruleDays(rule) : null };
+}
+function assertRule(rule: ScheduleRule): void {
+  const field = invalidRuleField(rule);
+  if (field !== null) throw new DomainError('schedule_invalid', { field });
+}
+
+/** Comprobaciones duras de un fijo. Lo que ya tenía y no cambia se respeta (cuenta archivada, opción inactiva). */
+async function assertSchedule(tx: SqlExecutor, ws: WorkspaceContext, next: Schedule, prev: Schedule | null): Promise<void> {
+  if (ws.workspace.archived_at !== null) throw new DomainError('workspace_archived', { workspaceId: ws.workspace.id });
+  if (!['income', 'expense', 'transfer'].includes(next.kind)) throw new DomainError('schedule_invalid', { field: 'kind' });
+  if (!['auto', 'confirm'].includes(next.mode)) throw new DomainError('schedule_invalid', { field: 'mode' });
+  if (!Money.isValidAmount(next.amountMinor) || next.amountMinor === 0) throw new DomainError('invalid_amount', { amount: next.amountMinor });
+  if (next.kind === 'transfer') {
+    if (next.toAccountId === null) throw new DomainError('transfer_requires_both_sides', { field: 'toAccountId' });
+    if (next.toAccountId === next.accountId) throw new DomainError('transfer_same_account', { accountId: next.accountId });
+  }
+  const accounts = [next.accountId, ...(next.toAccountId === null ? [] : [next.toAccountId])];
+  await resolveForeignAccounts(tx, ws, accounts);
+  const kept = new Set([prev?.accountId, prev?.toAccountId]);
+  for (const accountId of accounts) {
+    assertLeg(
+      ws,
+      {
+        accountId,
+        kind: next.kind,
+        direction: next.kind === 'income' ? 'in' : 'out',
+        amountMinor: next.amountMinor,
+        date: next.rule.startDate,
+        description: next.description,
+        notes: next.notes,
+        values: next.values,
+      },
+      { isNew: !kept.has(accountId), previousValues: prev?.values ?? {} },
+    );
+  }
+  if (next.debtId !== null) {
+    const debt = await requireDebt(tx, next.debtId);
+    if (debt.workspaceId !== next.workspaceId) throw new DomainError('workspace_mismatch', { debtId: debt.id });
+    const expected = debtMovementKind(debt.side, 'payment');
+    if (next.kind !== expected) throw new DomainError('debt_side_mismatch', { debtId: debt.id, expected, kind: next.kind });
+    if (debt.settledAt !== null && prev?.debtId !== next.debtId) throw new DomainError('debt_settled', { debtId: debt.id });
+  }
+}
+
+async function writeValues(ctx: UowCtx, id: Id, before: FieldValues, after: FieldValues): Promise<void> {
+  const changed = [...new Set([...Object.keys(before), ...Object.keys(after)])].filter((f) => !fieldValueEquals(before[f], after[f]));
+  if (changed.length === 0) return;
+  await ctx.tx.run(`DELETE FROM schedule_field_values WHERE schedule_id = ? AND field_id IN (${marks(changed.length)})`, [id, ...changed]);
+  const rows = changed.flatMap((fieldId) => {
+    const v = after[fieldId];
+    if (v === undefined) return [];
+    const { transaction_id, ...cols } = fieldValueToRecord(id, fieldId, v);
+    return [recordValues('schedule_field_values', { schedule_id: transaction_id, ...cols })];
+  });
+  if (rows.length > 0) await ctx.tx.runMany(insertSql('schedule_field_values'), rows);
+  ctx.touch('schedule_field_values');
+}
+
+/** Lo que cambió, para el historial. La regla va entera: la interfaz la describe con describeRule. */
+function diffSchedule(a: Schedule, b: Schedule): AuditRecordInput['changes'] {
+  const lines: AuditRecordInput['changes'] = [];
+  const push = (path: string, old: unknown, next: unknown) => {
+    if (JSON.stringify(old) !== JSON.stringify(next)) lines.push({ entityId: a.id, path, old, new: next });
+  };
+  push('kind', a.kind, b.kind);
+  push('account_id', a.accountId, b.accountId);
+  push('to_account_id', a.toAccountId, b.toAccountId);
+  push('amount_minor', a.amountMinor, b.amountMinor);
+  push('amount_is_estimate', a.amountIsEstimate, b.amountIsEstimate);
+  push('description', a.description, b.description);
+  push('notes', a.notes, b.notes);
+  push('debt_id', a.debtId, b.debtId);
+  push('mode', a.mode, b.mode);
+  push('rule', a.rule, b.rule);
+  for (const f of [...new Set([...Object.keys(a.values), ...Object.keys(b.values)])].sort()) {
+    if (!fieldValueEquals(a.values[f], b.values[f])) lines.push({ entityId: a.id, path: `field:${f}`, old: a.values[f] ?? null, new: b.values[f] ?? null });
+  }
+  return lines;
+}
+
+const text = (value: unknown): string => (typeof value === 'string' ? value.trim() : '');
+const occurrenceLine = (ref: OccurrenceRef, old: string | null, next: string) => ({ entityId: ref.scheduleId, path: `occurrence:${ref.dueDate}`, old, new: next });
+
+// ── Registrar ────────────────────────────────────────────────────────────────────────
+
+interface PostPlan {
+  schedule: Schedule;
+  dueDate: IsoDate;
+  draft: TxDraft | TransferDraft;
+  principalMinor: Minor | null;
+  previous: string | null;
+}
+
+/** La fecha existe en el fijo y sigue sin registrar. */
+function requireOccurrence(st: UpcomingState, ref: OccurrenceRef): { schedule: Schedule; occurrence: RuleOccurrence; row: OccurrenceRow | undefined } {
+  const schedule = st.schedules.find((s) => s.id === ref.scheduleId);
+  if (!schedule) throw new DomainError('not_found', { entity: 'schedule', id: ref.scheduleId });
+  assertDate(ref.dueDate, { field: 'dueDate' });
+  const row = rowsOf(st.rows, schedule.id).get(ref.dueDate);
+  if (row?.status === 'posted') throw new DomainError('occurrence_resolved', { ...pick(ref), transactionId: row.transactionId });
+  if (schedule.endedAt !== null) throw new DomainError('schedule_ended', { scheduleId: schedule.id });
+  const occurrence = occurrenceOn(schedule.rule, ref.dueDate);
+  if (occurrence === null) throw new DomainError('occurrence_not_due', pick(ref));
+  return { schedule, occurrence, row };
+}
+const pick = (ref: OccurrenceRef): { scheduleId: Id; dueDate: IsoDate } => ({ scheduleId: ref.scheduleId, dueDate: ref.dueDate });
+
+/** Comprueba una fecha y arma su movimiento, sin escribir. Todo lo previsible sale aquí como DomainError. */
+async function planPost(tx: SqlExecutor, st: UpcomingState, ref: OccurrenceRef & PostOverrides): Promise<PostPlan> {
+  const { schedule: s, occurrence, row } = requireOccurrence(st, ref);
+  const values = { ...s.values } as Record<Id, FieldValue | null>;
+  for (const [fieldId, v] of Object.entries(normalizeValues(ref.values))) values[fieldId] = v;
+  const common = {
+    amountMinor: ref.amountMinor ?? s.amountMinor,
+    date: ref.date ?? occurrence.date,
+    description: ref.description ?? s.description,
+    notes: ref.notes ?? s.notes,
+    values: presentValues(values),
+  };
+  const accountId = ref.accountId ?? s.accountId;
+  const draft: TxDraft | TransferDraft =
+    s.kind === 'transfer'
+      ? { fromAccountId: accountId, toAccountId: ref.toAccountId ?? (s.toAccountId as Id), ...common }
+      : { accountId, kind: s.kind, ...common };
+  const legs = draftLegs(draft);
+  await resolveForeignAccounts(tx, st.ws, legs.map((l) => l.accountId));
+  if (legs.length === 2 && legs[0]!.accountId === legs[1]!.accountId) throw new DomainError('transfer_same_account', { accountId });
+  assertValues(st.ws, values);
+  for (const leg of legs) assertLeg(st.ws, leg, { isNew: true });
+  if (st.closed !== null && common.date <= st.closed) throw new DomainError('period_closed', { throughDate: st.closed, date: common.date });
+  let principalMinor: Minor | null = null;
+  if (s.debtId !== null) {
+    if (st.debts.get(s.debtId)?.settledAt !== null) throw new DomainError('debt_settled', { debtId: s.debtId });
+    if (common.amountMinor > 0) principalMinor = principalToStore(common.amountMinor, ref.principalMinor);
+  }
+  return { schedule: s, dueDate: ref.dueDate, draft, principalMinor, previous: row?.status ?? null };
+}
+
+/** Anota lo planeado: movimientos, estado de cada fecha y abonos a deudas. Sin historial: lo escribe quien llama. */
+async function writePosts(ctx: UowCtx, st: UpcomingState, plans: readonly PostPlan[]): Promise<{ posted: PostedOccurrence[]; changes: AuditRecordInput['changes'] }> {
+  const inserted = await insertMovements(ctx, st.ws, plans.map((p) => p.draft));
+  const posted = plans.map((p, i) => ({ scheduleId: p.schedule.id, dueDate: p.dueDate, transaction: inserted.items[i]![0]! }));
+  await writeOccurrences(ctx, posted.map((p) => ({ scheduleId: p.scheduleId, dueDate: p.dueDate, status: 'posted', transactionId: p.transaction.id })));
+  const entries = plans.flatMap((p, i): NewDebtEntry[] => {
+    const t = posted[i]!.transaction;
+    if (p.schedule.debtId === null || t.amountMinor === 0) return []; // un mes en cero no abona nada
+    return [{ debtId: p.schedule.debtId, kind: 'payment', amountMinor: p.principalMinor, date: t.date, note: '', transactionId: t.id }];
+  });
+  const debts = await insertDebtEntries(ctx, entries);
+  for (const debtId of new Set(entries.map((e) => e.debtId))) warnOverpaid(ctx, await requireDebt(ctx.tx, debtId));
+  return {
+    posted,
+    changes: [...inserted.changes, ...plans.map((p, i) => occurrenceLine({ scheduleId: p.schedule.id, dueDate: p.dueDate }, p.previous, posted[i]!.transaction.id)), ...debts.changes],
+  };
+}
+
+// ── Servicio ─────────────────────────────────────────────────────────────────────────
+
+export function createSchedulesService(deps: CoreDeps): SchedulesService {
+  const today = () => deps.clock.today();
+
+  async function workspaceOf(id: Id): Promise<Id> {
+    const r = await deps.driver.get<{ workspace_id: string }>('SELECT workspace_id FROM schedules WHERE id = ?', [id]);
+    if (!r) throw new DomainError('not_found', { entity: 'schedule', id });
+    return r.workspace_id;
+  }
+  const viewOf = async (tx: SqlExecutor, s: Pick<Schedule, 'id' | 'workspaceId'>): Promise<ScheduleView> => {
+    const st = await loadUpcoming(tx, s.workspaceId, today(), { includeEnded: true });
+    return toView(st, st.schedules.find((x) => x.id === s.id)!);
+  };
+  const record = (
+    ctx: UowCtx,
+    s: Pick<Schedule, 'id' | 'workspaceId' | 'accountId'>,
+    entry: Pick<AuditRecordInput, 'action' | 'message' | 'params' | 'changes'>,
+  ) =>
+    ctx.audit.record(ctx.tx, {
+      workspaceId: s.workspaceId,
+      entityType: 'schedule',
+      entityId: s.id,
+      accountId: s.accountId,
+      batchId: null,
+      ...entry,
+    });
+
+  /** pause, resume y end: una marca, su acción y lo que haga falta de paso. Si ya está así, no hace nada. */
+  async function mark(
+    id: Id,
+    verb: 'pause' | 'resume' | 'end',
+    apply: (ctx: UowCtx, s: Schedule, now: string) => Promise<{ column: 'paused_at' | 'ended_at'; value: string | null; params: Record<string, unknown> } | null>,
+  ): Promise<Mutation<ScheduleView>> {
+    const workspaceId = await workspaceOf(id);
+    return mutate(deps, workspaceId, `schedules.${verb}`, async (ctx) => {
+      const s = await requireSchedule(ctx.tx, id);
+      const now = ctx.clock.now().toISOString();
+      const change = await apply(ctx, s, now);
+      if (change !== null) {
+        const old = change.column === 'paused_at' ? s.pausedAt : s.endedAt;
+        await ctx.tx.run(`UPDATE schedules SET ${change.column} = ?, updated_at = ? WHERE id = ?`, [change.value, now, id]);
+        ctx.touch('schedules');
+        const message = { pause: 'audit.schedule.pause', resume: 'audit.schedule.resume', end: 'audit.schedule.end' }[verb];
+        await record(ctx, s, {
+          action: verb,
+          message,
+          params: { description: s.description, ...change.params },
+          changes: [{ entityId: id, path: change.column, old, new: change.value }],
+        });
+      }
+      return viewOf(ctx.tx, s);
+    });
+  }
+
+  async function postOne(ref: OccurrenceRef & PostOverrides, workspaceId: Id): Promise<Mutation<PostedOccurrence>> {
+    return mutate(deps, workspaceId, 'schedules.post', async (ctx) => {
+      const st = await loadUpcoming(ctx.tx, workspaceId, today(), { includeEnded: true });
+      return postPlanned(ctx, st, await planPost(ctx.tx, st, ref), 'audit.schedule.post');
+    });
+  }
+  async function postPlanned(ctx: UowCtx, st: UpcomingState, plan: PostPlan, message: 'audit.schedule.post' | 'audit.schedule.auto'): Promise<PostedOccurrence> {
+    const { posted, changes } = await writePosts(ctx, st, [plan]);
+    const t = posted[0]!.transaction;
+    await record(ctx, { ...plan.schedule, accountId: t.accountId }, {
+      action: 'post',
+      message,
+      params: { seq: t.seq, kind: t.kind, amountMinor: t.amountMinor, description: t.description, date: t.date, dueDate: plan.dueDate },
+      changes,
+    });
+    return posted[0]!;
+  }
+
+  /** Un automático vencido. null si ya no toca: otra pestaña lo registró, o algo cambió desde que se miró. */
+  async function postAuto(ref: OccurrenceRef, workspaceId: Id): Promise<PostedOccurrence | null> {
+    const m = await mutate(deps, workspaceId, 'schedules.runDue', async (ctx) => {
+      const st = await loadUpcoming(ctx.tx, workspaceId, today());
+      const s = st.schedules.find((x) => x.id === ref.scheduleId);
+      if (!s) return null;
+      const rows = rowsOf(st.rows, s.id);
+      const o = openOccurrences(s, rows, st.today).find((x) => x.dueDate === ref.dueDate);
+      if (!o || rows.has(ref.dueDate) || reasonOf(st, s, o, undefined) !== null) return null;
+      return postPlanned(ctx, st, await planPost(ctx.tx, st, ref), 'audit.schedule.auto');
+    });
+    return m.value;
+  }
+
+  /** Retiene fechas automáticas: a partir de aquí las decide la persona. */
+  async function hold(workspaceId: Id, refs: readonly OccurrenceRef[]): Promise<void> {
+    if (refs.length === 0) return;
+    await mutate(deps, workspaceId, 'schedules.hold', async (ctx) => {
+      const rows = await loadOccurrences(ctx.tx, { workspaceId });
+      const free = refs.filter((r) => !rowsOf(rows, r.scheduleId).has(r.dueDate));
+      await writeOccurrences(ctx, free.map((r) => ({ ...pick(r), status: 'pending' })));
+    });
+  }
+
+  const dueItems = (tx: SqlExecutor, workspaceId: Id): Promise<{ st: UpcomingState; items: ScheduleAgendaItem[] }> =>
+    loadUpcoming(tx, workspaceId, today()).then((st) => ({ st, items: scheduleItems(st, st.today) }));
+
+  const isHeld = (st: UpcomingState, it: ScheduleAgendaItem): boolean => rowsOf(st.rows, it.scheduleId as Id).has(it.dueDate);
+
+  return {
+    async list(workspaceId, opts = {}) {
+      return readTx(deps, async (tx) => {
+        const st = await loadUpcoming(tx, workspaceId, today(), { includeEnded: opts.includeEnded ?? false });
+        return st.schedules.map((s) => toView(st, s));
+      });
+    },
+
+    async get(id) {
+      return readTx(deps, async (tx) => {
+        const s = await requireSchedule(tx, id);
+        const rows = await tx.all<{ due_date: string; status: string; transaction_id: string | null; amount_minor: number | null; date: string | null; tx_status: string | null }>(
+          `SELECT o.due_date, o.status, o.transaction_id, t.amount_minor, t.date, t.status AS tx_status
+           FROM schedule_occurrences o LEFT JOIN transactions t ON t.id = o.transaction_id
+           WHERE o.schedule_id = ? AND o.status <> 'pending' ORDER BY o.due_date DESC`,
+          [id],
+        );
+        return {
+          ...(await viewOf(tx, s)),
+          occurrences: rows.map((r) => ({
+            scheduleId: id,
+            dueDate: r.due_date,
+            date: r.date ?? occurrenceOn(s.rule, r.due_date)?.date ?? r.due_date,
+            status: r.status as Occurrence['status'],
+            transactionId: r.transaction_id,
+            amountMinor: r.amount_minor === null ? null : Number(r.amount_minor),
+            voided: r.tx_status === 'voided',
+          })),
+        };
+      });
+    },
+
+    async create(input) {
+      return mutate(deps, input.workspaceId, 'schedules.create', async (ctx) => {
+        const ws = await loadWorkspaceContext(ctx.tx, input.workspaceId);
+        const now = ctx.clock.now().toISOString();
+        const estimate = input.amountIsEstimate ?? false;
+        const s: Schedule = {
+          id: ctx.ids.next(),
+          workspaceId: input.workspaceId,
+          kind: input.kind,
+          accountId: input.accountId,
+          toAccountId: input.kind === 'transfer' ? (input.toAccountId ?? null) : null,
+          amountMinor: input.amountMinor,
+          amountIsEstimate: estimate,
+          description: text(input.description),
+          notes: text(input.notes),
+          values: presentValues(normalizeValues(input.values)),
+          debtId: input.debtId ?? null,
+          rule: normalizeRule(input.rule),
+          mode: estimate ? 'confirm' : (input.mode ?? 'confirm'),
+          pausedAt: null,
+          endedAt: null,
+          createdAt: now,
+          updatedAt: now,
+        };
+        await assertSchedule(ctx.tx, ws, s, null);
+        assertBacklog(s, today());
+        await ctx.tx.run(insertSql('schedules'), recordValues('schedules', scheduleToRecord(s)));
+        ctx.touch('schedules');
+        await writeValues(ctx, s.id, {}, s.values);
+        const { id, workspaceId: _ws, createdAt: _c, updatedAt: _u, pausedAt: _p, endedAt: _e, ...snapshot } = s;
+        await record(ctx, s, {
+          action: 'create',
+          message: 'audit.schedule.create',
+          params: { description: s.description, kind: s.kind, amountMinor: s.amountMinor },
+          changes: [{ entityId: id, path: '*', new: snapshot }],
+        });
+        return viewOf(ctx.tx, s);
+      });
+    },
+
+    async update(id, patch) {
+      const workspaceId = await workspaceOf(id);
+      return mutate(deps, workspaceId, 'schedules.update', async (ctx) => {
+        const prev = await requireSchedule(ctx.tx, id);
+        if (prev.endedAt !== null) throw new DomainError('schedule_ended', { scheduleId: id });
+        const ws = await loadWorkspaceContext(ctx.tx, workspaceId);
+        const rows = rowsOf(await loadOccurrences(ctx.tx, { scheduleId: id }), id);
+        const kind = patch.kind ?? prev.kind;
+        const estimate = patch.amountIsEstimate ?? prev.amountIsEstimate;
+        const values = { ...prev.values } as Record<Id, FieldValue | null>;
+        for (const [f, v] of Object.entries(normalizeValues(patch.values))) values[f] = v;
+        let covered: IsoDate[] = [];
+        let rule = prev.rule;
+        if (patch.rule !== undefined) {
+          const freqChanged = patch.rule.freq !== undefined && patch.rule.freq !== prev.rule.freq;
+          const wanted = normalizeRule({ ...prev.rule, ...(freqChanged ? { days: null } : {}), ...patch.rule });
+          const resolved = new Set([...rows].filter(([, r]) => r.status !== 'pending').map(([due]) => due));
+          ({ rule, covered } = rebaseRule(prev.rule, wanted, resolved, today()));
+          assertRule(rule);
+        }
+        const next: Schedule = {
+          ...prev,
+          kind,
+          accountId: patch.accountId ?? prev.accountId,
+          toAccountId: kind === 'transfer' ? (patch.toAccountId ?? prev.toAccountId) : null,
+          amountMinor: patch.amountMinor ?? prev.amountMinor,
+          amountIsEstimate: estimate,
+          description: patch.description === undefined ? prev.description : text(patch.description),
+          notes: patch.notes === undefined ? prev.notes : text(patch.notes),
+          values: presentValues(values),
+          debtId: patch.debtId === undefined ? prev.debtId : patch.debtId,
+          rule,
+          mode: estimate ? 'confirm' : (patch.mode ?? prev.mode),
+        };
+        await assertSchedule(ctx.tx, ws, next, prev);
+        const changes = diffSchedule(prev, next);
+        if (changes.length === 0) return viewOf(ctx.tx, prev);
+        const ruleChanged = changes.some((c) => c.path === 'rule');
+        if (ruleChanged) assertBacklog(next, today());
+        next.updatedAt = ctx.clock.now().toISOString();
+        const r = scheduleToRecord(next);
+        await ctx.tx.run(
+          `UPDATE schedules SET kind = ?, account_id = ?, to_account_id = ?, amount_minor = ?, amount_is_estimate = ?, description = ?,
+             notes = ?, debt_id = ?, freq = ?, every = ?, days = ?, weekend = ?, start_date = ?, end_date = ?, max_times = ?,
+             mode = ?, updated_at = ? WHERE id = ?`,
+          [
+            r.kind, r.account_id, r.to_account_id, r.amount_minor, r.amount_is_estimate, r.description, r.notes, r.debt_id, r.freq, r.every,
+            r.days, r.weekend, r.start_date, r.end_date, r.max_times, r.mode, r.updated_at, id,
+          ],
+        );
+        ctx.touch('schedules');
+        await writeValues(ctx, id, prev.values, next.values);
+        await writeOccurrences(ctx, covered.map((dueDate) => ({ scheduleId: id, dueDate, status: 'skipped' })));
+        changes.push(...covered.map((dueDate) => occurrenceLine({ scheduleId: id, dueDate }, rows.get(dueDate)?.status ?? null, 'skipped')));
+        // Pasar a automático (o mover sus fechas) no registra de golpe lo que ya estaba atrasado: eso se pregunta.
+        if (next.mode === 'auto' && (prev.mode !== 'auto' || ruleChanged)) {
+          const known = rowsOf(await loadOccurrences(ctx.tx, { scheduleId: id }), id);
+          const late = openOccurrences(next, known, addDays(today(), -1)).filter((o) => !known.has(o.dueDate));
+          await writeOccurrences(ctx, late.map((o) => ({ scheduleId: id, dueDate: o.dueDate, status: 'pending' })));
+        }
+        await record(ctx, next, { action: 'edit', message: 'audit.schedule.edit', params: { description: next.description }, changes });
+        return viewOf(ctx.tx, next);
+      });
+    },
+
+    pause: (id) =>
+      mark(id, 'pause', async (_ctx, s, now) => {
+        if (s.endedAt !== null) throw new DomainError('schedule_ended', { scheduleId: id });
+        return s.pausedAt !== null ? null : { column: 'paused_at', value: now, params: {} };
+      }),
+
+    resume: (id) =>
+      mark(id, 'resume', async (ctx, s) => {
+        if (s.endedAt !== null) throw new DomainError('schedule_ended', { scheduleId: id });
+        if (s.pausedAt === null) return null;
+        const skipped = await skipIdleDates(ctx, s, localDay(s.pausedAt), today());
+        return { column: 'paused_at', value: null, params: { skipped } };
+      }),
+
+    end: (id) =>
+      mark(id, 'end', async (ctx, s, now) => {
+        if (s.endedAt !== null) return null;
+        const pending = openOccurrences(s, rowsOf(await loadOccurrences(ctx.tx, { scheduleId: id }), id), today()).length;
+        return { column: 'ended_at', value: now, params: { pending } };
+      }),
+
+    async agenda(workspaceId, range) {
+      assertDate(range.from, { field: 'from' });
+      assertDate(range.to, { field: 'to' });
+      if (diffDays(range.from, range.to) > MAX_AGENDA_DAYS) throw new DomainError('invalid_date', { field: 'to', maxDays: MAX_AGENDA_DAYS });
+      return readTx(deps, async (tx) => agendaItems(tx, await loadUpcoming(tx, workspaceId, today()), range));
+    },
+
+    async post(scheduleId, dueDate, overrides = {}) {
+      return postOne({ ...overrides, scheduleId, dueDate }, await workspaceOf(scheduleId));
+    },
+
+    async postMany(workspaceId, items) {
+      return mutate(deps, workspaceId, 'schedules.postMany', async (ctx) => {
+        const st = await loadUpcoming(ctx.tx, workspaceId, today(), { includeEnded: true });
+        const plans: PostPlan[] = [];
+        const failed: BulkResult<never>['failed'] = [];
+        const seen = new Set<string>();
+        for (const item of items) {
+          try {
+            const key = `${item.scheduleId}:${item.dueDate}`;
+            if (seen.has(key)) throw new DomainError('occurrence_resolved', pick(item));
+            plans.push(await planPost(ctx.tx, st, item));
+            seen.add(key);
+          } catch (error) {
+            if (!isDomainError(error)) throw error;
+            failed.push({ ...pick(item), reason: error.code });
+          }
+        }
+        if (plans.length === 0) return { done: [], failed };
+        const { posted, changes } = await writePosts(ctx, st, plans);
+        await ctx.audit.record(ctx.tx, {
+          workspaceId,
+          action: 'post',
+          entityType: 'schedule',
+          entityId: null,
+          accountId: null,
+          batchId: null,
+          message: 'audit.schedule.post_many',
+          params: { count: posted.length, sumMinor: posted.reduce((sum, p) => sum + p.transaction.amountMinor, 0) },
+          changes,
+        });
+        return { done: posted, failed };
+      });
+    },
+
+    async skip(scheduleId, dueDate) {
+      const workspaceId = await workspaceOf(scheduleId);
+      return mutate(deps, workspaceId, 'schedules.skip', async (ctx) => {
+        const st = await loadUpcoming(ctx.tx, workspaceId, today(), { includeEnded: true });
+        const { schedule, occurrence, row } = requireOccurrence(st, { scheduleId, dueDate });
+        if (row?.status !== 'skipped') {
+          await writeOccurrences(ctx, [{ scheduleId, dueDate, status: 'skipped' }]);
+          await record(ctx, schedule, {
+            action: 'skip',
+            message: 'audit.schedule.skip',
+            params: { description: schedule.description, dueDate },
+            changes: [occurrenceLine({ scheduleId, dueDate }, row?.status ?? null, 'skipped')],
+          });
+        }
+        return { scheduleId, ...occurrence, status: 'skipped', transactionId: null };
+      });
+    },
+
+    async skipMany(workspaceId, items) {
+      return mutate(deps, workspaceId, 'schedules.skipMany', async (ctx) => {
+        const st = await loadUpcoming(ctx.tx, workspaceId, today(), { includeEnded: true });
+        const done = new Map<string, OccurrenceRef>();
+        const failed: BulkResult<never>['failed'] = [];
+        const changes: AuditRecordInput['changes'] = [];
+        for (const item of items) {
+          try {
+            const key = `${item.scheduleId}:${item.dueDate}`;
+            const { row } = requireOccurrence(st, item);
+            if (row?.status === 'skipped' || done.has(key)) continue;
+            done.set(key, pick(item));
+            changes.push(occurrenceLine(item, row?.status ?? null, 'skipped'));
+          } catch (error) {
+            if (!isDomainError(error)) throw error;
+            failed.push({ ...pick(item), reason: error.code });
+          }
+        }
+        if (done.size > 0) {
+          await writeOccurrences(ctx, [...done.values()].map((r) => ({ ...r, status: 'skipped' })));
+          await ctx.audit.record(ctx.tx, {
+            workspaceId,
+            action: 'skip',
+            entityType: 'schedule',
+            entityId: null,
+            accountId: null,
+            batchId: null,
+            message: 'audit.schedule.skip_many',
+            params: { count: done.size },
+            changes,
+          });
+        }
+        return { done: [...done.values()], failed };
+      });
+    },
+
+    async unskip(scheduleId, dueDate) {
+      const workspaceId = await workspaceOf(scheduleId);
+      return mutate(deps, workspaceId, 'schedules.unskip', async (ctx) => {
+        const st = await loadUpcoming(ctx.tx, workspaceId, today(), { includeEnded: true });
+        const { schedule, occurrence, row } = requireOccurrence(st, { scheduleId, dueDate });
+        if (row?.status === 'skipped') {
+          await writeOccurrences(ctx, [{ scheduleId, dueDate, status: 'pending' }]);
+          await record(ctx, schedule, {
+            action: 'restore',
+            message: 'audit.schedule.unskip',
+            params: { description: schedule.description, dueDate },
+            changes: [occurrenceLine({ scheduleId, dueDate }, 'skipped', 'pending')],
+          });
+        }
+        return { scheduleId, ...occurrence, status: 'pending', transactionId: null };
+      });
+    },
+
+    async runDue(workspaceId) {
+      const first = await readTx(deps, async (tx) => {
+        const ws = await requireWorkspace(tx, workspaceId);
+        return ws.archived_at === null ? dueItems(tx, workspaceId) : null;
+      });
+      if (first === null) return { posted: [], toConfirm: [], deferred: [] };
+
+      const auto = first.items.filter((it) => it.mode === 'auto' && !isHeld(first.st, it));
+      const ready = auto.filter((it) => it.reason === null);
+      const tooMany = ready.length > MAX_AUTO_POSTS;
+      // Lo que algo impide queda retenido desde ya: reabrir un periodo no debe registrar cosas por sorpresa.
+      const blocked = auto.filter((it) => it.reason !== null && it.reason !== 'paused');
+      const toHold: OccurrenceRef[] = [...blocked, ...(tooMany ? ready : [])].map((it) => ({ scheduleId: it.scheduleId as Id, dueDate: it.dueDate }));
+
+      const posted: PostedOccurrence[] = [];
+      const errors = new Map<string, ErrorCode>();
+      for (const it of tooMany ? [] : ready) {
+        const ref: OccurrenceRef = { scheduleId: it.scheduleId as Id, dueDate: it.dueDate };
+        try {
+          const done = await postAuto(ref, workspaceId);
+          if (done) posted.push(done);
+        } catch (error) {
+          if (!isDomainError(error)) throw error;
+          errors.set(it.key, error.code);
+          toHold.push(ref);
+        }
+      }
+      await hold(workspaceId, toHold);
+
+      const { st, items } = posted.length === 0 && toHold.length === 0 ? first : await readTx(deps, (tx) => dueItems(tx, workspaceId));
+      // Un automático que quedó libre entre tanto (otra pestaña, otro cambio) saldrá en la próxima pasada.
+      const waiting = items.filter((it) => it.reason !== null || isHeld(st, it)).map((it) => ({ ...it, reason: errors.get(it.key) ?? it.reason }));
+      return { posted, toConfirm: waiting.filter((it) => it.reason !== 'held'), deferred: waiting.filter((it) => it.reason === 'held') };
+    },
+
+    async suggest(workspaceId) {
+      return readTx(deps, async (tx) => suggestSchedules(tx, await loadWorkspaceContext(tx, workspaceId), today()));
+    },
+  };
+}
+
+function assertBacklog(s: Schedule, today: IsoDate): void {
+  // Con tope de veces la cuenta para en cuanto se pasa: una regla diaria desde el año 1026 no recorre mil años.
+  const capped = { ...s.rule, maxTimes: Math.min(s.rule.maxTimes ?? Infinity, MAX_BACKLOG + 1) };
+  if (occurrencesBetween(capped, addDays(s.rule.startDate, -2), today).length > MAX_BACKLOG) {
+    throw new DomainError('schedule_invalid', { field: 'startDate', max: MAX_BACKLOG });
+  }
+}
