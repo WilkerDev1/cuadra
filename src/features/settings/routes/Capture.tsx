@@ -1,6 +1,6 @@
 // ajustes/anotar: Nuevo por dentro. Con qué abre, y sus campos sobre el formulario mismo: se arrastran, se quitan y se
 // marca cuáles no pueden faltar.
-import { CalendarDays, Minus, Plus } from 'lucide-react';
+import { CalendarDays, Check, Minus, Plus } from 'lucide-react';
 import type { AccountWithBalance, Field, Id } from '../../../core';
 import { useCuadra } from '../../../app/data/CuadraProvider';
 import { useAccounts, useFields, useWorkspace, useWorkspaceId } from '../../../app/data/hooks';
@@ -103,11 +103,11 @@ function FormEditor({ fields, accounts }: { fields: readonly Field[]; accounts: 
                     {name}
                     {field.appliesTo === 'both' ? null : <small>{t(`settings.applies.${field.appliesTo}`)}</small>}
                   </span>
-                  <div className="set-form__control" inert>
+                  <div className="set-form__control" data-inline={field.type === 'bool' || undefined} inert>
                     <ControlMini field={field} />
                   </div>
                   {field.type === 'bool' ? null : (
-                    <Chip selected={must} aria-label={t('settings.capture.requiredNamed', { name })} onClick={() => ask(id, !must)}>
+                    <Chip selected={must} {...(must ? { icon: Check } : {})} aria-label={t('settings.capture.requiredNamed', { name })} onClick={() => ask(id, !must)}>
                       {t('settings.capture.required')}
                     </Chip>
                   )}

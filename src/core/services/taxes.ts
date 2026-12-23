@@ -3,10 +3,10 @@
 // - Los impuestos se activan por espacio: sin filas en `taxes` nada de esto se ve ni cuesta un viaje.
 // - Una tasa no se edita: cambiarla crea otra fila y le pone fin a la anterior. Lo ya anotado no se mueve, y un
 //   movimiento de antes se puede anotar con la tasa de su día.
-// - `position` es la ÚNICA cifra de ITBIS del mes, y es la del IT-1. Cada cosa cuenta en el mes en que se informa su
-//   comprobante (sin él, en el de su fecha): la factura, al emitirla; la compra o venta a crédito, al hacerla. Lo retenido
-//   cuenta el día en que se pagó. El ITBIS llevado al costo no se adelanta, y una nota de crédito resta. Abonar algo que ya contó su ITBIS no lo cuenta
-//   otra vez (aunque el movimiento lo traiga para calcular una retención), pero sí lo que se retuvo.
+// - `position` es la ÚNICA cifra de ITBIS del mes. Va por la fecha del documento, como los libros: la factura, al emitirla;
+//   la compra o venta a crédito, al hacerla. Abonar algo que ya contó su ITBIS no lo cuenta otra vez (aunque el movimiento lo
+//   traiga para calcular una retención), pero sí lo que se retuvo. El ITBIS llevado al costo no se adelanta, y una nota de
+//   crédito resta. La misma cuenta por mes de informe, que es la de los envíos, la hace `cuadra.fiscal` con `positionOf`.
 import { addDays, isIsoDate, monthRange } from '../dates';
 import { DomainError } from '../errors';
 import { isLateNote, shareCost } from '../fiscal/do/vat-credit';
@@ -15,19 +15,15 @@ import { DOMINICAN_TAX_SET } from '../fiscal/tax-set';
 import { Money } from '../money';
 import type { SqlExecutor } from '../ports';
 import { insertSql, parseTaxes, recordValues, selectColumns, taxesJsonSql, toTax, vatAlreadyCountedSql, type TaxRecord } from '../sql/rows';
-import { inForce, isVatWithholding, readBreakdown, taxInForce, taxRejected, VAT_WITHHOLDING_PREFIX, type TaxBreakdown, type TaxInput } from '../tax-math';
+import { NO_TAX_DEFAULTS, taxDefaultsOf, usualTaxes, type TaxDefaults, type TaxHint } from '../tax-defaults';
+import { inForce, isVatWithholding, readBreakdown, taxRejected, VAT_WITHHOLDING_PREFIX, type TaxBreakdown, type TaxInput } from '../tax-math';
 import type { AppliesTo, Direction, Id, IsoDate, Minor, Mutation, Tax, TaxIdKind, TaxKind, Timestamp, VoucherExtra } from '../types';
 import { mutate, readTx, type CoreDeps, type UowCtx } from '../uow';
 import type { AuditRecordInput } from './audit';
 import { assertMaxLength, MAX_LABEL_LENGTH } from './validation';
 import { requireWorkspace } from './workspaces';
 
-export interface TaxHint {
-  direction: Direction;
-  date: IsoDate;
-  categoryOptionId?: Id | null;
-  contactId?: Id | null;
-}
+export type { TaxHint } from '../tax-defaults';
 
 /** El papel que respalda una venta o una compra. */
 export interface TaxVoucher {
@@ -190,45 +186,44 @@ export async function loadTaxes(tx: SqlExecutor, workspaceId: Id): Promise<Tax[]
   return rows.map(toTax);
 }
 
+/** La opción de un campo con papel en un movimiento (alias t); si se fusionó, la que quedó. */
+const usedOption = (role: 'category' | 'contact'): string =>
+  `(SELECT COALESCE(o.merged_into_id, o.id) FROM transaction_field_values v JOIN fields f ON f.id = v.field_id AND f.role = '${role}'
+     JOIN field_options o ON o.id = v.value_option_id WHERE v.transaction_id = t.id ORDER BY f.sort_order LIMIT 1)`;
+
+/** La costumbre se aprende de los movimientos más recientes: en un libro grande, leerlos todos tardaría segundos. */
+export const LEARNED_FROM = 20_000;
+
 /**
- * La ÚNICA lectura de «qué impuestos le tocan a esto». Por orden:
- *   1. los del último movimiento con esa categoría y ese contacto, si llevaba alguno (a esta persona se le retiene);
- *   2. los que la categoría tiene puestos para ese sentido (`option_taxes`);
- *   3. la costumbre: los del último movimiento con esa categoría o, sin categoría, con ese contacto.
- * Cada uno con la tasa que vale en su fecha.
+ * Lo que necesita `usualTaxes` (core/tax-defaults.ts), en una consulta; en un espacio sin impuestos, ninguna. Con
+ * `hints` solo se trae lo que contesta a esas preguntas. Pagar una deuda no enseña nada: el impuesto lo llevó la compra.
  */
-export async function defaultTaxes(tx: SqlExecutor, taxes: ReadonlyMap<Id, Tax>, workspaceId: Id, hints: readonly TaxHint[]): Promise<TaxInput[][]> {
-  if (taxes.size === 0 || hints.length === 0) return hints.map(() => []);
-  const rows = await tx.all<{ i: number; own: string; same_contact: number | null; taxes: string | null }>(
-    `SELECT CAST(j.key AS INTEGER) AS i,
-       (SELECT json_group_array(o.tax_id) FROM option_taxes o
-        WHERE o.option_id = json_extract(j.value, '$.category') AND o.direction = json_extract(j.value, '$.direction')) AS own,
-       json_extract(j.value, '$.contact') IS NOT NULL AND EXISTS (SELECT 1 FROM transaction_field_values c WHERE c.transaction_id = l.id
-         AND c.value_option_id = json_extract(j.value, '$.contact')) AS same_contact,
-       CASE WHEN l.id IS NOT NULL THEN ${taxesJsonSql('l.id')} END AS taxes
-     FROM json_each(:hints) j LEFT JOIN transactions l ON l.id = (SELECT t.id
-        FROM transaction_field_values v JOIN transactions t ON t.id = v.transaction_id
-        WHERE v.value_option_id = COALESCE(json_extract(j.value, '$.category'), json_extract(j.value, '$.contact'))
-          AND t.workspace_id = :ws AND t.status = 'active' AND t.kind IN ('income', 'expense')
-          AND t.direction = json_extract(j.value, '$.direction')
-          AND NOT EXISTS (SELECT 1 FROM debt_entries e WHERE e.transaction_id = t.id AND e.voided_at IS NULL AND e.kind = 'payment')
-        ORDER BY EXISTS (SELECT 1 FROM transaction_field_values c
-                         WHERE c.transaction_id = t.id AND c.value_option_id = json_extract(j.value, '$.contact')) DESC,
-          t.date DESC, t.recorded_at DESC, t.id DESC
-        LIMIT 1)
-     ORDER BY i`,
-    { ws: workspaceId, hints: JSON.stringify(hints.map((h) => ({ category: h.categoryOptionId ?? null, contact: h.contactId ?? null, direction: h.direction }))) },
+export async function loadTaxDefaults(tx: SqlExecutor, taxes: ReadonlyMap<Id, Tax>, workspaceId: Id, hints?: readonly TaxHint[]): Promise<TaxDefaults> {
+  const asked = hints === undefined ? null : [...new Set(hints.flatMap((h) => h.categoryOptionId ?? h.contactId ?? []))];
+  if (taxes.size === 0 || asked?.length === 0) return NO_TAX_DEFAULTS;
+  const rows = await tx.all<{ what: 'own' | 'last'; direction: Direction; category: Id | null; contact: Id | null; taxes: string }>(
+    `WITH m AS (
+       SELECT t.id, t.direction, ${usedOption('category')} AS category, ${usedOption('contact')} AS contact, t.date || t.recorded_at || t.id AS at
+       FROM (SELECT id, direction, date, recorded_at FROM transactions WHERE workspace_id = :ws AND status = 'active' AND kind IN ('income', 'expense')
+         ORDER BY date DESC, recorded_at DESC, id DESC LIMIT ${LEARNED_FROM}) t
+       WHERE NOT EXISTS (SELECT 1 FROM debt_entries e WHERE e.transaction_id = t.id AND e.voided_at IS NULL AND e.kind = 'payment')
+     ), l AS (SELECT id, direction, category, contact, MAX(at) AS at FROM m
+         WHERE ${asked === null ? 'COALESCE(category, contact) IS NOT NULL' : 'category IN (SELECT value FROM json_each(:asked)) OR contact IN (SELECT value FROM json_each(:asked))'}
+         GROUP BY direction, category, contact)
+     SELECT 'last' AS what, l.direction, l.category, l.contact, (SELECT json_group_array(x.tax_id) FROM transaction_taxes x WHERE x.transaction_id = l.id) AS taxes, l.at FROM l
+     UNION ALL
+     SELECT 'own', o.direction, o.option_id, NULL, json_group_array(o.tax_id), '' FROM taxes k JOIN option_taxes o ON o.tax_id = k.id WHERE k.workspace_id = :ws GROUP BY o.direction, o.option_id
+     ORDER BY at DESC`,
+    { ws: workspaceId, ...(asked === null ? {} : { asked: JSON.stringify(asked) }) },
   );
-  return hints.map((h, i) => {
-    const last = parseTaxes(rows[i]?.taxes).map((x) => x.taxId);
-    const own = JSON.parse(rows[i]?.own ?? '[]') as Id[];
-    const personal = Number(rows[i]?.same_contact ?? 0) === 1 && last.length > 0;
-    const ids = (own.length === 0 || personal ? last : own).flatMap((taxId) => {
-      const now = taxInForce(taxes, taxId, h.date);
-      return now === null ? [] : [now];
-    });
-    return [...new Set(ids)].map((taxId) => ({ taxId }));
-  });
+  const read = (what: 'own' | 'last') => rows.filter((r) => r.what === what).map((r) => ({ ...r, optionId: r.category!, taxIds: JSON.parse(r.taxes) as Id[] }));
+  return taxDefaultsOf(taxes, read('own'), read('last'));
+}
+
+/** Una respuesta por pregunta. */
+export async function defaultTaxes(tx: SqlExecutor, taxes: ReadonlyMap<Id, Tax>, workspaceId: Id, hints: readonly TaxHint[]): Promise<TaxInput[][]> {
+  const defaults = await loadTaxDefaults(tx, taxes, workspaceId, hints);
+  return hints.map((h) => usualTaxes(defaults, h).map((taxId) => ({ taxId })));
 }
 
 type DocumentRow = {
@@ -516,10 +511,12 @@ export async function taxPosition(tx: SqlExecutor, workspaceId: Id, month: strin
   if (!isIsoDate(`${month}-01`)) throw new DomainError('invalid_date', { month });
   const range = monthRange(month);
   const taxes = new Map((await loadTaxes(tx, workspaceId)).map((x) => [x.id, x]));
-  const documents = taxes.size === 0 ? [] : await loadTaxDocuments(tx, taxes, workspaceId, { month });
-  const numbers = documents.flatMap((d) => (d.direction === 'out' && d.voucher?.number != null && looksLikeVoucher(d.voucher.number) ? [d.voucher.number] : []));
-  return { month, ...range, ...positionOf(documents, taxes, await loadUses(tx, workspaceId, numbers), month) };
+  const documents = taxes.size === 0 ? [] : await loadTaxDocuments(tx, taxes, workspaceId, range);
+  return { month, ...range, ...positionOf(documents, taxes, await loadUses(tx, workspaceId, receivedNumbers(documents))) };
 }
+/** Los números de comprobante de lo que se compró, para `loadUses`. */
+export const receivedNumbers = (documents: readonly TaxDocument[]): string[] =>
+  documents.flatMap((d) => (d.direction === 'out' && d.voucher?.number != null && looksLikeVoucher(d.voucher.number) ? [d.voucher.number] : []));
 
 // ── Escritura ────────────────────────────────────────────────────────────────────────
 

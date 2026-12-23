@@ -125,10 +125,12 @@ export const SCHEMA_UPGRADERS: readonly BackupUpgrader[] = [
       return file;
     },
   },
+  // 007 solo cambia un índice.
+  { from: 6, to: 7, upgrade: (file) => file },
   {
-    // 007 da detalle al perfil fiscal y a los comprobantes, y cifras a lo presentado.
-    from: 6,
-    to: 7,
+    // 008 da detalle al perfil fiscal y a los comprobantes, y cifras a lo presentado.
+    from: 7,
+    to: 8,
     upgrade(file) {
       addColumn(file, 'fiscal_profiles', 'details', '{}');
       addColumn(file, 'vouchers', 'details', '{}');

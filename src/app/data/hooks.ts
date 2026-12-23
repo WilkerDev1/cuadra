@@ -4,6 +4,7 @@
 import {
   keepPreviousData,
   useInfiniteQuery,
+  usePrefetchQuery,
   type UseInfiniteQueryResult,
   type InfiniteData,
   type UseQueryResult,
@@ -12,6 +13,7 @@ import { useCallback, useEffect, useMemo } from 'react';
 import { useParams } from 'react-router';
 import {
   Money,
+  systemClock,
   type Currency,
   type Field,
   type FieldOption,
@@ -20,6 +22,7 @@ import {
   type MoneyParseError,
   type Result,
   type SettingsMap,
+  type SpaceClock,
   type Workspace,
   type WorkspaceSettingsMap,
 } from '../../core';
@@ -29,6 +32,7 @@ import { useCuadra } from './CuadraProvider';
 import { queryDefs, TX_TABLES } from './queryDefs';
 import { DEFAULT_PROFILE, type SpaceProfile } from './spaceProfile';
 import { useCuadraQuery } from './useCuadraQuery';
+import { useToday } from '../state/day';
 import { useUiStore, type UiState } from '../state/uiStore';
 import { maskedAmount, useAmountsHidden } from '../../ui/domain/hidden';
 
@@ -85,10 +89,23 @@ export function useSpaceProfile(id?: Id): SpaceProfile {
   return useMemo(() => data ?? (known === undefined ? DEFAULT_PROFILE : { ...DEFAULT_PROFILE, ...known }), [data, known]);
 }
 
-/** Guarda el perfil leído para la próxima vez. Lo llama el marco, una vez por espacio. */
+/** El reloj del espacio: hoy, y cuándo empiezan su mes y su semana. Con él, «este mes» es el mismo que suma el núcleo. */
+export function useSpaceClock(id?: Id): SpaceClock {
+  const today = useToday();
+  const { rules } = useSpaceProfile(id);
+  return useMemo(() => ({ now: () => systemClock.now(), today: () => today, rules }), [today, rules]);
+}
+
+/**
+ * Guarda el perfil leído para la próxima vez. Lo llama el marco, una vez por espacio. Se pide al pintar el marco, antes que
+ * nada de la pantalla: la primera vez que se abre un espacio no espera detrás de las cifras.
+ */
 export function useRememberProfile(wsId: Id): void {
   const remember = useUiStore((s) => s.rememberProfile);
-  const { data } = useCuadraQuery(queryDefs.spaceProfile(wsId));
+  const cuadra = useCuadra();
+  const def = queryDefs.spaceProfile(wsId);
+  usePrefetchQuery({ queryKey: def.key, queryFn: () => def.fn(cuadra), meta: { tables: def.tables } });
+  const { data } = useCuadraQuery(def);
   useEffect(() => {
     if (data !== undefined) remember(wsId, data);
   }, [wsId, data, remember]);

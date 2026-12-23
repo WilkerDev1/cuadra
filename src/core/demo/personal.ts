@@ -54,7 +54,8 @@ export function planPersonal(opts: PlanOptions): DemoPlan {
 
   const months = monthStarts(start, anchor);
   const mergeAt = months[5] ?? addDays(anchor, 1);
-  const cardByMonth = new Map<string, Minor>();
+  // Lo que ya se debía al empezar se paga con el primer corte.
+  const cardByMonth = new Map<string, Minor>([[addDays(`${start.slice(0, 7)}-01`, -1).slice(0, 7), openings.tarjeta.amountMinor]]);
   const charge = (date: IsoDate, amountMinor: Minor, description: string, values: DemoValues): string | null => {
     const ref = b.tx({ account: 'tarjeta', kind: 'expense', amountMinor, date, description, values: { metodo_pago: 'tarjeta_credito', ...values } });
     if (ref !== null) cardByMonth.set(date.slice(0, 7), Money.add(cardByMonth.get(date.slice(0, 7)) ?? 0, amountMinor));
@@ -236,6 +237,25 @@ export function planPersonal(opts: PlanOptions): DemoPlan {
     });
     if (i === 0) b.step({ t: 'edit', at: addDays(it.date, 3), ref: it.ref as string, patch: { values: { categoria: 'hogar' }, notes: 'Corregido con el recibo; era para la casa' } });
   });
+  // El último pago cubre el corte entero, contando lo que cambió la historia: la demo no abre con la tarjeta vencida.
+  const lastPay = b.items.filter((it) => it.t === 'transfer' && it.to === 'tarjeta').at(-1);
+  if (lastPay?.t === 'transfer') {
+    const cut = `${lastPay.date.slice(0, 7)}-01`;
+    let owed = openings.tarjeta.amountMinor;
+    for (const it of b.items) {
+      if (it.t === 'transfer' && it.to === 'tarjeta' && it !== lastPay) owed = Money.add(owed, -it.amountMinor);
+      else if (it.t === 'tx' && it.account === 'tarjeta' && it.date < cut) {
+        let amount = it.amountMinor;
+        for (const s of b.steps) {
+          if (s.t === 'void' && s.ref === it.ref) amount = 0;
+          else if (s.t === 'restore' && s.ref === it.ref) amount = it.amountMinor;
+          else if (s.t === 'edit' && s.ref === it.ref && s.patch.amountMinor !== undefined) amount = s.patch.amountMinor;
+        }
+        owed = Money.add(owed, amount);
+      } else if (it.t === 'import' && it.account === 'tarjeta') for (const r of it.rows) owed = Money.add(owed, r.kind === 'expense' ? r.amountMinor : -r.amountMinor);
+    }
+    if (owed > 0) lastPay.amountMinor = owed;
+  }
   b.step({ t: 'merge_options', at: mergeAt, field: 'comercio', source: 'super_economico_dup', target: 'super_economico' });
   b.step({ t: 'rename_option', at: months[7] ?? start, field: 'comercio', option: 'colmado_esquina', label: 'Colmado Don Chepe' });
 

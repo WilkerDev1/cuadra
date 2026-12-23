@@ -1,5 +1,5 @@
--- src/data/migrations/007_fiscal.sql
--- Lo que las reglas de la DGII preguntan y la 005 no guardaba (ARCHITECTURE.md 3.15). Va en JSON porque la lista cambia con
+-- src/data/migrations/008_fiscal.sql
+-- Lo que las reglas de la DGII preguntan y la 005 no guardaba (ARCHITECTURE.md 3.16). Va en JSON porque la lista cambia con
 -- cada norma y nada de ello se busca ni se suma: la forma la comprueba el servicio.
 
 -- Negocio de único dueño, si paga ITBIS, desde qué mes declara, saldo a favor con el que empieza… y a qué se contestó «no sé».

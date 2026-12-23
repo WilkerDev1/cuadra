@@ -5,7 +5,7 @@ import { queryDefs } from '../../../app/data/queryDefs';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { useGo } from '../../../app/registry/navigation';
 import { useToday } from '../../../app/state/day';
-import type { Id } from '../../../core';
+import { Money, type Id } from '../../../core';
 import { useT } from '../../../i18n';
 import { formatDate } from '../../../i18n/format';
 import { AmountText, Button, cx } from '../../../ui';
@@ -31,7 +31,7 @@ export function CardBill({ accountId }: { accountId: Id }) {
       </Button>
     );
   const owes = bill.leftMinor > 0;
-  const pay = `/e/${ws}/transferencia?hacia=${accountId}&monto=${(bill.leftMinor / 10 ** currency.minorDigits).toFixed(currency.minorDigits)}`;
+  const pay = `/e/${ws}/transferencia?hacia=${accountId}&monto=${Money.toDecimalString(bill.leftMinor, currency.minorDigits)}`;
   return (
     <section className="card-bill" aria-label={t('ledger.card.title')}>
       <div className="card-bill__main">

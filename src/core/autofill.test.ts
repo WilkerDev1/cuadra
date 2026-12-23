@@ -2,7 +2,8 @@
 import { describe, expect, it } from 'vitest';
 import { autofill, matchExpected, type FillContext, type Habit, type PartialDraft } from './autofill';
 import { ACCOUNTS, field, FIELDS, list, one, SUGGESTIONS } from './quicktext/quicktext.fixture';
-import type { AgendaItem, DebtSummary } from './types';
+import { taxDefaultsOf } from './tax-defaults';
+import type { AgendaItem, DebtSummary, Direction, IsoDate, Tax } from './types';
 
 const CAT = 'Categoría';
 const WHO = 'Cliente o proveedor';
@@ -74,13 +75,17 @@ describe('autofill: quién manda', () => {
   });
 
   it('los impuestos salen de la categoría que quedó, si rigen ese día y van en ese sentido', () => {
-    const tax = { optionId: 'Compra de mercancía', direction: 'out' as const, taxId: 'itbis', validFrom: null, validTo: null };
-    const taxes = (over: Partial<PartialDraft> = {}, optionTaxes = [tax]) => autofill(draft({ description: 'Pan del día', ...over }), { ...CTX, optionTaxes }).taxIds;
+    const itbis = { id: 'itbis', kind: 'vat', rateBp: 1800, appliesTo: 'both', key: null, sortOrder: 0, active: true, from: null, to: null } as unknown as Tax;
+    const tax = { direction: 'out' as Direction, from: null as IsoDate | null };
+    const taxes = (over: Partial<PartialDraft> = {}, { direction, from } = tax) =>
+      autofill(draft({ description: 'Pan del día', ...over }), {
+        ...CTX, taxes: taxDefaultsOf(new Map([['itbis', { ...itbis, from }]]), [{ optionId: 'Compra de mercancía', direction, taxIds: ['itbis'] }], []),
+      }).taxIds;
     expect(taxes()).toEqual({ value: ['itbis'], source: 'default', confidence: 'medium' });
     expect(taxes({ values: { [CAT]: list('Agua') } })).toBeNull();
-    expect(taxes({}, [{ ...tax, validFrom: '2027-01-01' as never }])).toBeNull();
-    expect(taxes({ date: '2027-01-01' }, [{ ...tax, validFrom: '2027-01-01' as never }])?.value).toEqual(['itbis']);
-    expect(taxes({}, [{ ...tax, direction: 'in' as never }])).toBeNull();
+    expect(taxes({}, { ...tax, from: '2027-01-01' })).toBeNull();
+    expect(taxes({ date: '2027-01-01' }, { ...tax, from: '2027-01-01' })?.value).toEqual(['itbis']);
+    expect(taxes({}, { ...tax, direction: 'in' })).toBeNull();
   });
 
   it('una transferencia no lleva categoría', () => expect(autofill(draft({ kind: 'transfer', description: 'Pan del día' }), CTX).values).toEqual({}));

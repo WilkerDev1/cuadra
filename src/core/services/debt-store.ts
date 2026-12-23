@@ -1,6 +1,7 @@
 // Lectura y escritura de deudas que comparten deudas, fijos y la guarda de vínculos (movement-guard.ts). Interno: la
 // interfaz usa el servicio (debts.ts).
 import { DomainError } from '../errors';
+import { invoicePaid } from '../facts';
 import { planLinks, settleLedger, type LedgerCharge, type LedgerPayment, type Settlement } from '../invoice-math';
 import { Money } from '../money';
 import type { SqlExecutor } from '../ports';
@@ -212,6 +213,7 @@ async function linkPayments(
   for (const [debtId, ledger] of ledgers) {
     const mine = payments.filter((p) => p.debtId === debtId);
     const known = ledger.payments.filter((p) => !mine.some((m) => m.id === p.id));
+    const before = settleLedger(ledger.charges, known).pending;
     for (const m of mine) {
       const payment = ledger.payments.find((p) => p.id === m.id);
       if (payment === undefined) continue; // su movimiento no cuenta
@@ -219,6 +221,10 @@ async function linkPayments(
       known.push({ ...payment, links: planned });
       if (planned.length > 0) out.set(m.id, planned);
     }
+    // Sin movimiento es una nota de crédito: la baja, pero nadie la pagó.
+    if (!mine.some((m) => known.some((p) => p.id === m.id && p.transactionId !== null))) continue;
+    const { pending } = settleLedger(ledger.charges, known);
+    for (const c of ledger.charges) if (c.invoiceId !== null) ctx.fact(invoicePaid({ id: c.invoiceId, number: c.invoiceNumber }, before.get(c.id) ?? 0, pending.get(c.id) ?? 0));
   }
   const rows = [...out].flatMap(([id, links]) => links.map((l) => ({ invoice_id: l.invoiceId, debt_entry_id: id, amount_minor: l.amountMinor, created_at: at })));
   if (rows.length > 0) {

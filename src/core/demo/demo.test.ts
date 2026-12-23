@@ -770,7 +770,7 @@ describe('demo.seedAll', () => {
     const [san] = await h.cuadra.sans.list(ws.personal);
     expect(san).toMatchObject({ name: 'San de la oficina', organizer: true });
     const [card] = await h.cuadra.cards.list(ws.personal);
-    expect(card?.bill).not.toBeNull();
+    expect(card?.bill).toMatchObject({ leftMinor: 0 });
     expect((await h.cuadra.smallSpend.get(ws.personal, { from: '2026-11-01', to: ANCHOR })).groups.length).toBeGreaterThan(0);
   });
 

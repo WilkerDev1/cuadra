@@ -200,6 +200,23 @@ describe('cobrar', () => {
     expect(await audits(b.id)).toEqual(['audit.invoice.create', 'audit.invoice.issue', 'audit.invoice.collect', 'audit.invoice.collect']);
   });
 
+  it('el evento dice qué facturas quedaron cobradas: una vez, y no por una nota de crédito', async () => {
+    const a = await issued({ issueDate: '2026-06-01' });
+    const b = await issued({ issueDate: '2026-06-05' });
+    const seen: string[][] = [];
+    const off = t.cuadra.subscribe((e) => seen.push((e.facts ?? []).map((f) => (f.fact === 'invoice_paid' ? `${f.fact}:${f.number}` : f.fact))));
+    await I().collect(a.id, { accountId: caja, amountMinor: 1_800 });
+    await I().collect(a.id, { accountId: caja });
+    await t.cuadra.debts.addPayment(a.debtId!, { accountId: caja, amountMinor: 11_800 });
+    const c = await issued();
+    const note = (await I().creditNote(c.id)).value;
+    expect((await I().issue(note.id)).value.state).not.toBe('draft');
+    expect((await I().get(c.id)).pendingMinor).toBe(0);
+    const d = await issued({}, { accountId: caja });
+    expect(seen).toEqual([[], [`invoice_paid:${a.number}`], [`invoice_paid:${b.number}`, 'debt_cleared'], [], [], [], [], [], [`invoice_paid:${d.number}`]]);
+    off();
+  });
+
   it('un fiado anotado después con fecha anterior no cambia qué factura quedó cobrada', async () => {
     const a = await issued();
     await t.cuadra.debts.addPayment(a.debtId!, { accountId: caja, amountMinor: 11_800 });

@@ -521,6 +521,8 @@ export function createDemoService(deps: CoreDeps): DemoService {
         await cards.setTerms(lookup(keys.accounts, c.account, 'account'), { closingDay: c.closingDay, dueDay: c.dueDay });
         done += 1;
       }
+      // Un libro con san lo lleva puesto: si no, lo sembrado no se vería.
+      if (p.sans.length > 0) await settings.setWs(workspaceId, 'modules', { san: true });
       for (const { account, members, ...san } of p.sans) {
         await sans.create({ workspaceId, ...san, accountId: lookup(keys.accounts, account, 'account'), members: members.flatMap((name, i) => (name === '' ? [] : [{ number: i + 1, name }])) });
         if (san.priorRounds > 0) {

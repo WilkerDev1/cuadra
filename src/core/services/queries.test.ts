@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { createTestCuadra, type TestCuadra } from '../../test/harness';
+import { previousRange } from '../dates';
 import { isDomainError } from '../errors';
 import type { DateRange, FieldType, Id, SummaryGroup, Totals, TransactionRow, TxFilter } from '../types';
 import { ledgerFixture, type LedgerFixture } from './ledger.fixture';
-import { groupFilter, previousRange } from './queries';
+import { groupFilter } from './queries';
 
 let h: TestCuadra | undefined;
 afterEach(async () => {

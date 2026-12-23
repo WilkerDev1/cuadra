@@ -470,13 +470,14 @@ describe('deudas: cerrar, reabrir y quitar líneas', () => {
     expect((await debts().settle(debt, 'paid')).value.debt).toMatchObject({ settledAs: 'paid', balanceMinor: -10_000 });
   });
 
-  it('reabrir una perdonada con ese día ya cerrado, no; una pagada, sí', async () => {
-    const [forgiven, paid] = [await debtPaidBy(await made('movimiento', { amountMinor: 10_000 }), 80_000), await debtPaidBy(await made('movimiento'))];
+  it('con ese día ya cerrado no se reabre una perdonada ni una pagada de más; una pagada justa, sí', async () => {
+    const [forgiven, over, paid] = [await debtPaidBy(await made('movimiento', { amountMinor: 10_000 }), 80_000), await debtPaidBy(await made('movimiento'), 40_000), await debtPaidBy(await made('movimiento'))];
     await debts().settle(forgiven, 'forgiven');
+    await debts().settle(over, 'paid');
     await debts().settle(paid, 'paid');
     h.clock.advance(3 * 86_400_000);
     await close('2026-06-16');
-    expect(await detailsOf(debts().reopen(forgiven))).toMatchObject({ code: 'period_closed', date: '2026-06-15' });
+    for (const id of [forgiven, over]) expect(await detailsOf(debts().reopen(id))).toMatchObject({ code: 'period_closed', date: '2026-06-15' });
     expect((await debts().reopen(paid)).value.debt.settledAt).toBeNull();
     await reopenPeriod();
     expect((await debts().reopen(forgiven)).value.debt.settledAt).toBeNull();

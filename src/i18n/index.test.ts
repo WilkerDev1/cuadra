@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { STORED_MODULES } from '../core/services/usage';
 import { buildDictionary } from './es/index';
 import { dictionary } from './es/index';
 import { interpolate, scoped, t } from './index';
@@ -20,6 +21,12 @@ describe('diccionario', () => {
       'capture.in': 'Entrada',
       'errors.not_found': 'No existe',
     });
+  });
+});
+
+describe('lo que cada módulo guarda', () => {
+  it('tiene su cuenta escrita', () => {
+    for (const id of STORED_MODULES) expect(dictionary[`settings.mod.stored.${id}`], id).toBeDefined();
   });
 });
 

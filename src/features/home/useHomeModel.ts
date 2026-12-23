@@ -1,6 +1,6 @@
 // Derivados del panel que comparten escritorio y móvil: enlaces, lo que pide atención y la categoría para las filas.
 import { useMemo } from 'react';
-import { useFields, useWorkspaceId } from '../../app/data/hooks';
+import { useFields, useSpaceProfile, useWorkspaceId } from '../../app/data/hooks';
 import { groupFilter, monthRange, type DashboardData, type DateRange, type Field, type GroupBy, type Id, type TxFilter } from '../../core';
 import { useT } from '../../i18n';
 import { movementsHref } from './logic/links';
@@ -20,6 +20,7 @@ export interface HomeLinks {
 
 export function useHomeLinks(): HomeLinks {
   const ws = useWorkspaceId();
+  const { rules } = useSpaceProfile();
   const fields = useFields({ includeInactive: true });
   return useMemo(() => {
     const fieldType = (id: Id) => fields.data?.find((f) => f.id === id)?.type;
@@ -27,7 +28,7 @@ export function useHomeLinks(): HomeLinks {
       movements: (filter = {}) => movementsHref(ws, filter),
       account: (id) => movementsHref(ws, { accountIds: [id] }),
       tx: (id) => `/e/${ws}/movimientos/${id}`,
-      month: (key) => movementsHref(ws, { period: monthRange(key), kinds: ['income', 'expense'] }),
+      month: (key) => movementsHref(ws, { period: monthRange(key, rules), kinds: ['income', 'expense'] }),
       group: (groupBy, key, period, kind) => {
         const ft = groupBy.by === 'field' ? fieldType(groupBy.fieldId) : undefined;
         const base: TxFilter = kind === undefined ? { period } : { period, kinds: [kind] };
@@ -35,7 +36,7 @@ export function useHomeLinks(): HomeLinks {
       },
       record: `/e/${ws}/nuevo?tipo=entrada`,
     };
-  }, [ws, fields.data]);
+  }, [ws, fields.data, rules]);
 }
 
 /** El campo de categoría (rol), o la primera lista activa: da la meta de las filas recientes. */

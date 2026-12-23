@@ -40,10 +40,12 @@ const SPACES = `s AS MATERIALIZED (
 /**
  * Salida que debe llevar comprobante: tiene ITBIS o su categoría va en el 606, y nadie le ha puesto uno. «No tiene»
  * también es una respuesta: es un comprobante sin número. Vale el número escrito en el campo de referencia (NCF).
+ * Pagar lo que se compró a crédito no lo pide: el comprobante es de la compra, que es el cargo de la deuda.
  */
 const NEEDS_RECEIPT = `t.kind = 'expense' AND t.status = 'active'
   AND (EXISTS (SELECT 1 FROM transaction_taxes x JOIN taxes k ON k.id = x.tax_id WHERE x.transaction_id = t.id AND k.kind = 'vat')
     OR EXISTS (SELECT 1 FROM transaction_field_values v JOIN option_fiscal o ON o.option_id = v.value_option_id WHERE v.transaction_id = t.id AND v.field_id = s.category AND o.purchase_type IS NOT NULL))
+  AND NOT EXISTS (SELECT 1 FROM debt_entries e WHERE e.transaction_id = t.id AND e.kind = 'payment' AND e.voided_at IS NULL)
   AND NOT EXISTS (SELECT 1 FROM voucher_links l JOIN vouchers c ON c.id = l.voucher_id WHERE l.transaction_id = t.id AND c.voided_at IS NULL)
   AND NOT EXISTS (SELECT 1 FROM transaction_field_values v JOIN fields f ON f.id = v.field_id WHERE v.transaction_id = t.id AND f.role = 'reference' AND trim(v.value_text) <> '')`;
 

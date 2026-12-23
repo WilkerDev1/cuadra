@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
+import { CALENDAR } from '../../core';
 import { BUNDLED_TEMPLATES } from '../../templates';
 import { DEFAULT_NAV_BAR } from '../registry/destinations';
 import { profileOf, type SpaceChoices } from './spaceProfile';
 
-const of = (templateId: string | null, own: Partial<SpaceChoices> = {}) => profileOf({ templateId }, BUNDLED_TEMPLATES, { modules: {}, 'nav.bar': [], 'nav.order': [], 'home.cards': [], ...own });
+const of = (templateId: string | null, own: Partial<SpaceChoices> = {}) =>
+  profileOf({ templateId }, BUNDLED_TEMPLATES, { modules: {}, 'nav.bar': [], 'nav.order': [], 'home.cards': [], 'period.unit': 'month', 'period.monthStart': 1, 'period.weekStart': 1, ...own });
 
 describe('perfil del espacio', () => {
   it('en un negocio el cuarto sitio del móvil es Personas; en los demás, Análisis', () => {
@@ -11,7 +13,7 @@ describe('perfil del espacio', () => {
     for (const id of ['personal', 'despacho', 'organizacion', 'blanco']) expect(of(id).navBar, id).toEqual(DEFAULT_NAV_BAR);
   });
   it('sin plantilla, o con una que ya no viene con la app, el de siempre y sin módulos', () => {
-    for (const id of [null, 'mi_taller']) expect(of(id)).toEqual({ templateId: id, navBar: DEFAULT_NAV_BAR, modules: [], homeCards: null, navOrder: [] });
+    for (const id of [null, 'mi_taller']) expect(of(id)).toEqual({ templateId: id, navBar: DEFAULT_NAV_BAR, modules: [], homeCards: null, navOrder: [], rules: CALENDAR, periodUnit: 'month' });
   });
   it('cada plantilla trae sus módulos', () => {
     expect(of('negocio').modules).toEqual(['invoices']);
@@ -29,6 +31,9 @@ describe('perfil del espacio', () => {
     expect(of('despacho').navBar).toEqual(['home', 'movements', 'upcoming', 'analysis']);
     expect(of('despacho', { modules: { invoices: true } }).navBar).toEqual(['home', 'movements', 'upcoming', 'people']);
     expect(of('despacho', { modules: { invoices: false } }).navBar).toEqual(DEFAULT_NAV_BAR);
+  });
+  it('cuándo empieza su mes y por qué periodo abre Inicio', () => {
+    expect(of('personal', { 'period.monthStart': 25, 'period.weekStart': 7, 'period.unit': 'half_month' })).toMatchObject({ rules: { monthStart: 25, weekStart: 7 }, periodUnit: 'half_month' });
   });
   it('la barra que eligió la persona no se la cambia ningún módulo', () => {
     expect(of('despacho', { modules: { invoices: true }, 'nav.bar': ['home', 'accounts'] }).navBar).toEqual(['home', 'accounts']);
