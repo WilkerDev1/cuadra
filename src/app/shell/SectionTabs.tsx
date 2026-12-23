@@ -6,31 +6,47 @@ import type { Destination } from '../registry/select';
 import type { NavEntry } from '../registry/types';
 import { tabHref } from './navigation';
 
+export interface SectionTabsProps {
+  destination: Destination;
+  sections: readonly NavEntry[];
+  current: NavEntry;
+  wsId: string;
+  /** El hueco, en la misma fila, donde la pantalla pone sus botones. */
+  actions: (slot: HTMLElement | null) => void;
+}
+
 /**
  * Pestañas de un destino con varias pantallas (Movimientos · Captura · Lotes). Hacen de título: el `h1` de la página
- * se queda solo para lectores de pantalla (shell.css), así el nombre no sale dos veces.
+ * se queda solo para lectores de pantalla (shell.css), así el nombre no sale dos veces. Si no caben, se desplazan.
  */
-export function SectionTabs({ destination, sections, current, wsId }: { destination: Destination; sections: readonly NavEntry[]; current: NavEntry; wsId: string }) {
+export function SectionTabs({ destination, sections, current, wsId, actions }: SectionTabsProps) {
   const t = useT();
   const [search] = useSearchParams();
   const list = useRef<HTMLUListElement>(null);
   const at = sections.indexOf(current);
   useEffect(() => {
-    // La pestaña actual siempre a la vista, sin mover la página.
     const ul = list.current;
     if (ul === null) return;
-    const center = () => {
-      const a = ul.querySelector<HTMLElement>('[aria-current]');
-      if (a !== null) ul.scrollLeft = a.offsetLeft - (ul.clientWidth - a.offsetWidth) / 2;
+    // El borde se difumina solo por donde queda algo por ver.
+    const edges = () => {
+      ul.toggleAttribute('data-before', ul.scrollLeft > 2);
+      ul.toggleAttribute('data-after', ul.scrollLeft + ul.clientWidth < ul.scrollWidth - 2);
     };
-    center();
-    // Al abrirse un panel al lado queda menos sitio.
-    const watch = new ResizeObserver(center);
-    watch.observe(ul);
-    return () => watch.disconnect();
+    // La pestaña actual siempre a la vista, sin mover la página. También cuando se abre el panel y queda menos sitio.
+    const resize = new ResizeObserver(() => {
+      const a = ul.querySelector<HTMLElement>('[aria-current]');
+      if (a) ul.scrollLeft = a.offsetLeft - (ul.clientWidth - a.offsetWidth) / 2;
+      edges();
+    });
+    resize.observe(ul);
+    ul.addEventListener('scroll', edges, { passive: true });
+    return () => {
+      resize.disconnect();
+      ul.removeEventListener('scroll', edges);
+    };
   }, [current]);
   return (
-    <nav className="sections" aria-label={t('common.nav.sections', { name: t(destination.labelKey) })}>
+    <nav className="sections" aria-label={t('common.nav.sections', { name: t(destination.labelKey) })} data-many={sections.length > 4 ? '' : undefined}>
       <ul ref={list}>
         {sections.map((s, i) => (
           <li key={s.id}>
@@ -45,6 +61,7 @@ export function SectionTabs({ destination, sections, current, wsId }: { destinat
           </li>
         ))}
       </ul>
+      <div ref={actions} className="sections__actions" />
     </nav>
   );
 }

@@ -17,7 +17,7 @@ export { Fab, Toolbar } from './primitives/Fab';
 export type { FabProps, FabHandle, FabMenuItem, ToolbarProps } from './primitives/Fab';
 
 // Estructura
-export { PageHeader, Stack, Card, Banner, EmptyState, Skeleton } from './primitives/Layout';
+export { PageActionsSlot, PageHeader, Stack, Card, Banner, EmptyState, Skeleton } from './primitives/Layout';
 export type { PageHeaderProps, StackProps, CardProps, BannerProps, EmptyStateProps, SkeletonProps } from './primitives/Layout';
 export { List, ListItem, ListGroup, ListRow, LedgerList, LedgerDay } from './primitives/List';
 export type { ListProps, ListItemProps, ListGroupProps, RowAction } from './primitives/List';
