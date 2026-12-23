@@ -3,7 +3,8 @@ import { Delete, Plus } from 'lucide-react';
 import type { Currency, Minor, TxKind } from '../../core/types';
 import { useT } from '../../i18n';
 import { getLocale } from '../../i18n/format';
-import { cx, vibrate } from '../lib';
+import { haptic } from '../haptics';
+import { cx } from '../lib';
 import { AmountText, DEFAULT_CURRENCY } from './AmountText';
 import { appendKey, evaluateExpression, formatExpression, localeSeparators, sanitizePastedAmount, type KeypadKey } from './amountLogic';
 import { pastedAmountExpr } from './amountText';
@@ -102,10 +103,7 @@ export const AmountKeypad = forwardRef<AmountKeypadHandle, AmountKeypadProps>(fu
     onExpressionChange?.(next, r.ok ? r.minor : null);
     if (zeroMsg) setZeroMsg(false);
   };
-  const press = (key: KeypadKey) => {
-    vibrate(8);
-    update(appendKey(expr, key, digits));
-  };
+  const press = (key: KeypadKey) => update(appendKey(expr, key, digits));
   useImperativeHandle(ref, () => ({ focus: () => inputRef.current?.focus(), clear: () => update('') }));
 
   const submit = (another: boolean) => {
@@ -113,7 +111,7 @@ export const AmountKeypad = forwardRef<AmountKeypadHandle, AmountKeypadProps>(fu
     if (failure !== null || minor <= 0) {
       setShake((n) => n + 1);
       setZeroMsg(true);
-      vibrate([10, 30, 10]);
+      haptic('warn');
       inputRef.current?.focus();
       return;
     }
@@ -148,10 +146,11 @@ export const AmountKeypad = forwardRef<AmountKeypadHandle, AmountKeypadProps>(fu
     if (e.button !== 0) return;
     e.preventDefault(); // conserva el foco en el campo real
     pointerFired.current = true;
+    haptic('key');
     press(key);
     if (key === 'backspace') {
       holdTimer.current = window.setTimeout(() => {
-        vibrate(20);
+        haptic('hold');
         update('');
       }, 500);
     }
@@ -163,6 +162,7 @@ export const AmountKeypad = forwardRef<AmountKeypadHandle, AmountKeypadProps>(fu
       pointerFired.current = false;
       return;
     }
+    haptic('key');
     press(key);
   };
 

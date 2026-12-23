@@ -33,6 +33,8 @@ export default {
   'audit.batch.import': '{count, plural, one {Se importó # movimiento} other {Se importaron # movimientos}}',
   'audit.batch.void': '{count, plural, one {Se anuló el lote «{label}» (# movimiento)} other {Se anuló el lote «{label}» (# movimientos)}}',
   'audit.batch.restore': '{count, plural, one {Se restauró el lote «{label}» (# movimiento)} other {Se restauró el lote «{label}» (# movimientos)}}',
+  'audit.bulk.reclassify': '{count, plural, one {Se cambió # movimiento} other {Se cambiaron # movimientos}} a «{what}»',
+  'audit.bulk.revert': '{count, plural, one {Se deshizo un cambio en # movimiento} other {Se deshizo un cambio en # movimientos}}',
   'audit.import.commit': '{imported, plural, one {Se importó # movimiento de «{fileName}»} other {Se importaron # movimientos de «{fileName}»}}',
   'audit.demo.seed': 'Se cargaron los datos de ejemplo «{name}» ({transactions} movimientos)',
 
