@@ -7,6 +7,8 @@ export default {
   'audit.tx.create': 'Se anotó el n.º {seq}: {description}',
   'audit.tx.edit': 'Se editó el n.º {seq}: {description}',
   'audit.tx.void': 'Se anuló el n.º {seq}: {description}',
+  'audit.tx.void_reason': 'Se escribió por qué se anuló el n.º {seq}: {description}',
+  'audit.tx.move': 'El n.º {seq} de «{from}» pasó a «{to}» con el n.º {toSeq}: {description}',
   'audit.tx.restore': 'Se restauró el n.º {seq}: {description}',
   'audit.transfer.create': 'Se anotó la transferencia n.º {seq}: {description}',
   'audit.transfer.edit': 'Se editó la transferencia n.º {seq}: {description}',

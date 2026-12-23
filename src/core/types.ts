@@ -150,6 +150,10 @@ export type Warning =
   | { code: 'option_inactive'; fieldId: Id; optionId: Id }
   | { code: 'option_missing'; fieldId: Id; optionId: Id }
   | { code: 'debt_overpaid'; debtId: Id; balanceMinor: Minor } // se abonó más de lo que quedaba (saldo negativo)
+  | { code: 'debt_balance'; debtId: Id; name: string; balanceMinor: Minor } // cambió lo que falta de una deuda abierta
+  | { code: 'debt_reopened'; debtId: Id; name: string; balanceMinor: Minor } // se anuló un pago de una deuda ya pagada: vuelve a estar abierta
+  | { code: 'invoice_unpaid'; invoiceId: Id; number: number | null } // se anuló o rebajó un cobro: vuelve a faltarle dinero
+  | { code: 'schedule_date_kept'; scheduleId: Id; dueDate: IsoDate } // se anuló lo que registró un fijo: esa fecha no se vuelve a pedir sola
   | { code: 'account_has_schedules'; accountId: Id; count: number }; // se archivó una cuenta que usan fijos en marcha
 
 /** Resultado de toda mutación: lo creado/cambiado + avisos que no bloquearon. */

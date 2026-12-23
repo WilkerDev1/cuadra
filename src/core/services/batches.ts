@@ -4,12 +4,13 @@
 // - void/restore: anulan o restauran el lote entero en una acción; restaurar solo revive lo que anuló el
 //   lote (voided_with_batch = 1), nunca lo anulado a mano antes.
 import { DomainError, isDomainError, type ErrorCode } from '../errors';
-import { assertOpenDates, closedThrough } from '../integrity/period';
+import { closedThrough } from '../integrity/period';
 import { MAX_MINOR, Money, type MoneyParseError } from '../money';
 import type { SqlExecutor } from '../ports';
 import { selectColumns, toBatch, type BatchRecord } from '../sql/rows';
 import type { Batch, FieldValues, Id, IsoDate, Minor, Mutation, Warning } from '../types';
 import { mutate, readTx, type CoreDeps } from '../uow';
+import { applyEffects, linksOf, rulesFor, type LinkEffect } from './movement-guard';
 import { insertBatch, type TxDraft } from './transactions';
 import {
   assertAccount,
@@ -190,16 +191,36 @@ async function workspaceOfBatch(ex: Pick<SqlExecutor, 'get'>, id: Id): Promise<I
   return r.workspace_id;
 }
 
-type BatchTxRow = { id: string; account_id: string; direction: 'in' | 'out'; amount_minor: number; date: IsoDate; transfer_group_id: string | null };
+type BatchTxRow = {
+  id: string;
+  account_id: string;
+  direction: 'in' | 'out';
+  amount_minor: number;
+  date: IsoDate;
+  description: string;
+  status: 'active' | 'voided';
+  transfer_group_id: string | null;
+};
+const BATCH_TX = 'SELECT id, account_id, direction, amount_minor, date, description, status, transfer_group_id FROM transactions';
 
-/** Lado mínimo para calcular el saldo tras restaurar (solo cuenta, sentido y monto importan). */
+/** Las mismas reglas que al anular o restaurar uno a uno: basta un movimiento que no se pueda tocar para no tocar ninguno. */
+async function guardRows(tx: SqlExecutor, workspaceId: Id, rows: readonly BatchTxRow[], status: BatchTxRow['status']): Promise<LinkEffect[]> {
+  const links = await linksOf(tx, rows.map((r) => r.id));
+  const changes = rows.map((r) => {
+    const before = { id: r.id, direction: r.direction, amountMinor: Number(r.amount_minor), date: r.date, status: r.status };
+    return { before, after: { ...before, status } };
+  });
+  return rulesFor(links, changes, await closedThrough(tx, workspaceId));
+}
+
+/** Lo justo para los avisos al restaurar: el saldo y si mientras tanto se anotó otra vez. */
 const restoredLeg = (r: BatchTxRow): Leg => ({
   accountId: r.account_id,
   kind: 'income',
   direction: r.direction,
   amountMinor: Number(r.amount_minor),
-  date: '',
-  description: '',
+  date: r.date,
+  description: r.description,
   notes: '',
   values: {},
 });
@@ -308,12 +329,11 @@ export function createBatchesService(deps: CoreDeps): BatchesService {
       return mutate(deps, workspaceId, 'batches.void', async (ctx) => {
         const batch = await loadBatch(ctx.tx, id);
         const rows = await ctx.tx.all<BatchTxRow>(
-          `SELECT id, account_id, direction, amount_minor, date, transfer_group_id FROM transactions
-           WHERE batch_id = ? AND status = 'active' ORDER BY account_id, seq`,
+          `${BATCH_TX} WHERE batch_id = ? AND status = 'active' ORDER BY account_id, seq`,
           [id],
         );
         if (rows.length === 0) throw new DomainError('already_voided', { batchId: id });
-        assertOpenDates(await closedThrough(ctx.tx, workspaceId), rows.map((r) => r.date), { batchId: id });
+        const effects = await guardRows(ctx.tx, workspaceId, rows, 'voided');
         const [warnings = []] = await computeWarnings(
           ctx.tx,
           [{ legs: [], previous: rows.map((r) => ({ accountId: r.account_id, signedMinor: Money.signed(Number(r.amount_minor), r.direction) })) }],
@@ -327,6 +347,7 @@ export function createBatchesService(deps: CoreDeps): BatchesService {
           [why, now, now, id],
         );
         const voidedCount = logicalCount(rows);
+        const linked = await applyEffects(ctx, effects);
         await ctx.audit.record(ctx.tx, {
           workspaceId,
           action: 'batch_void',
@@ -336,7 +357,7 @@ export function createBatchesService(deps: CoreDeps): BatchesService {
           batchId: id,
           message: 'audit.batch.void',
           params: { count: voidedCount, reason: why, label: batch.label, source: batch.source },
-          changes: rows.map((r) => ({ entityId: r.id, path: 'status', old: 'active', new: 'voided' })),
+          changes: [...rows.map((r) => ({ entityId: r.id, path: 'status', old: 'active', new: 'voided' })), ...linked],
         });
         ctx.touch('transactions');
         return { voidedCount };
@@ -348,16 +369,15 @@ export function createBatchesService(deps: CoreDeps): BatchesService {
       return mutate(deps, workspaceId, 'batches.restore', async (ctx) => {
         const batch = await loadBatch(ctx.tx, id);
         const rows = await ctx.tx.all<BatchTxRow>(
-          `SELECT id, account_id, direction, amount_minor, date, transfer_group_id FROM transactions
-           WHERE batch_id = ? AND status = 'voided' AND voided_with_batch = 1 ORDER BY account_id, seq`,
+          `${BATCH_TX} WHERE batch_id = ? AND status = 'voided' AND voided_with_batch = 1 ORDER BY account_id, seq`,
           [id],
         );
         if (rows.length === 0) throw new DomainError('not_voided', { batchId: id });
-        assertOpenDates(await closedThrough(ctx.tx, workspaceId), rows.map((r) => r.date), { batchId: id });
+        const effects = await guardRows(ctx.tx, workspaceId, rows, 'active');
         const [warnings = []] = await computeWarnings(
           ctx.tx,
           [{ legs: rows.map((r) => restoredLeg(r)) }],
-          { today: ctx.clock.today(), basic: false, duplicates: false },
+          { today: ctx.clock.today(), basic: false },
         );
         for (const w of warnings) ctx.warn(w);
         const now = ctx.clock.now().toISOString();
@@ -367,6 +387,7 @@ export function createBatchesService(deps: CoreDeps): BatchesService {
           [now, id],
         );
         const restoredCount = logicalCount(rows);
+        const linked = await applyEffects(ctx, effects);
         await ctx.audit.record(ctx.tx, {
           workspaceId,
           action: 'batch_restore',
@@ -376,7 +397,7 @@ export function createBatchesService(deps: CoreDeps): BatchesService {
           batchId: id,
           message: 'audit.batch.restore',
           params: { count: restoredCount, label: batch.label, source: batch.source },
-          changes: rows.map((r) => ({ entityId: r.id, path: 'status', old: 'voided', new: 'active' })),
+          changes: [...rows.map((r) => ({ entityId: r.id, path: 'status', old: 'voided', new: 'active' })), ...linked],
         });
         ctx.touch('transactions');
         return { restoredCount };
