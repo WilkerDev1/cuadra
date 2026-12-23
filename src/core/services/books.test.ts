@@ -1,7 +1,7 @@
 // Los libros sobre una base de verdad: cada caso del encargo, visto en la balanza y en el diario.
 import { afterEach, describe, expect, it } from 'vitest';
 import { codeOf } from './movements.testkit';
-import { addTax, booksKit, expense, income, invoice, netByKey, settledBefore, showEntry, taxed, type BooksKit } from './books.testkit';
+import { addTax, booksKit, expense, income, invoice, netByKey, settledBefore, showEntry, taxed, type BooksKit } from '../../test/booksKit';
 
 let k: BooksKit;
 afterEach(() => k?.driver.close());
@@ -109,6 +109,8 @@ describe('derivación', () => {
     expect((await k.cuadra.debts.get(f.debtId)).balanceMinor).toBe(0);
     await k.cuadra.debts.settle(f.debtId, 'paid');
     expect(await netByKey(k)).toEqual({ Banco: 900, withholding_advance: 100, sales: -1_000 });
+    // Lo que falta es justo lo retenido: no hay nada que arreglar.
+    expect(await k.cuadra.books.check(k.ws)).toMatchObject({ ready: true, issues: [] });
   });
 
   it('el ITBIS de una factura cobrada con retención se cuenta una vez, igual que en la posición del mes', async () => {
@@ -249,6 +251,21 @@ describe('enlaces con meses cerrados', () => {
     // Quitarlo con meses cerrados detrás vuelve a la propuesta desde ahora, sin tocar lo de antes.
     await link(null);
     expect(await rows()).toEqual([{ from_date: '1000-01-01', key: 'fees' }, { from_date: '2026-06-16', key: 'advertising' }]);
+  });
+
+  it('lo cerrado tampoco se mueve si su propuesta aún no se había guardado', async () => {
+    k = await booksKit();
+    const itbis = await addTax(k, 'ITBIS', 'vat', 1800);
+    await taxed(k, await income(k, 118, 'ventas', { date: '2026-05-31' }), [itbis, 100, 18]);
+    await taxed(k, await income(k, 236, 'ventas', { date: '2026-06-01' }), [itbis, 200, 36]);
+    await expense(k, 40, 'publicidad', { date: '2026-05-30' });
+    // Una devolución usa el enlace de su categoría, que es de salidas.
+    await income(k, 5, 'publicidad', { date: '2026-06-02' });
+    await k.cuadra.closings.close(k.ws, { throughDate: '2026-05-31' });
+    await k.cuadra.books.link({ workspaceId: k.ws, source: 'tax_in', sourceId: itbis, ledgerAccountId: await at('withholding_payable') });
+    await k.cuadra.books.link({ workspaceId: k.ws, source: 'option_in', sourceId: k.cat['publicidad']!, ledgerAccountId: await at('fees') });
+    expect(await rows()).toEqual([{ from_date: '1000-01-01', key: 'advertising' }, { from_date: '2026-06-01', key: 'fees' }]);
+    expect(await netByKey(k)).toEqual({ Caja: 319, sales: -300, vat_payable: -18, withholding_payable: -36, advertising: 40, fees: -5 });
   });
 
   it('lo que nunca tuvo cuenta se clasifica también en lo cerrado', async () => {

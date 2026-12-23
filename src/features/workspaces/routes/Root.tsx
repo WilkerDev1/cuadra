@@ -1,8 +1,9 @@
 import { Archive, ArchiveRestore, Pencil, Plus, Trash2 } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import { Navigate, useNavigate } from 'react-router';
+import { Navigate } from 'react-router';
 import { useWorkspaces } from '../../../app/data/hooks';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
+import { useGo } from '../../../app/registry/navigation';
 import { useUiStore } from '../../../app/state/uiStore';
 import type { WorkspaceSummary } from '../../../core';
 import { useT } from '../../../i18n';
@@ -62,7 +63,7 @@ export function Component() {
 
 function Picker({ list }: { list: readonly WorkspaceSummary[] }) {
   const t = useT();
-  const navigate = useNavigate();
+  const go = useGo();
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState<WorkspaceSort>('recent');
   const [editing, setEditing] = useState<{ ws: WorkspaceSummary; open: boolean } | null>(null);
@@ -88,7 +89,7 @@ function Picker({ list }: { list: readonly WorkspaceSummary[] }) {
     { id: 'purge', label: t('workspaces.purge'), icon: Trash2, tone: 'danger', onSelect: () => setPurging({ ws, open: true }) },
   ];
 
-  const create = () => void navigate('/bienvenida', { viewTransition: true });
+  const create = () => go('/bienvenida');
 
   return (
     <div className="wsp">

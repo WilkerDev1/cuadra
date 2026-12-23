@@ -23,7 +23,7 @@ import {
   type Workspace,
   type WorkspaceSettingsMap,
 } from '../../core';
-import type { DashboardOptions, DomainError, Page, Totals, TransactionRow, TxFilter, TxSort, ViewRecipe } from '../../core';
+import type { CashTotals, DashboardOptions, DomainError, Page, Totals, TransactionRow, TxFilter, TxSort, ViewRecipe } from '../../core';
 import { getLocale } from '../../i18n/format';
 import { useCuadra } from './CuadraProvider';
 import { queryDefs, TX_TABLES } from './queryDefs';
@@ -145,7 +145,7 @@ export function useTransactions(filter: TxFilter, page: { limit?: number; cursor
 export function useInfiniteTransactions(
   filter: TxFilter,
   opts: { limit?: number; sort?: TxSort } = {},
-): UseInfiniteQueryResult<InfiniteData<Page<TransactionRow> & { totals: Totals }, string | undefined>, DomainError> {
+): UseInfiniteQueryResult<InfiniteData<Page<TransactionRow> & { totals: Totals; cash: CashTotals }, string | undefined>, DomainError> {
   const cuadra = useCuadra();
   const ws = useWorkspaceId();
   return useInfiniteQuery({

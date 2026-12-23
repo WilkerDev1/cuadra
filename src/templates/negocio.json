@@ -71,8 +71,7 @@
       ]
     },
     { "key": "comprobante", "label": "Comprobante (NCF o factura)", "type": "text", "role": "reference", "showInList": true },
-    { "key": "vencimiento", "label": "Fecha de vencimiento", "type": "date", "appliesTo": "out" },
-    { "key": "conciliado", "label": "Conciliado", "type": "bool", "role": "reconciled" }
+    { "key": "vencimiento", "label": "Fecha de vencimiento", "type": "date", "appliesTo": "out" }
   ],
   "views": [
     {
@@ -95,7 +94,7 @@
       "recipe": {
         "v": 1,
         "kind": "filter",
-        "filter": { "accountIds": ["banco"], "fields": [{ "fieldId": "conciliado", "op": "is", "value": false }] },
+        "filter": { "accountIds": ["banco"], "reconciled": false },
         "sort": { "by": "date", "dir": "asc" }
       }
     },

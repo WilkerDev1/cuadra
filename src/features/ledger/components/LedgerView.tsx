@@ -79,7 +79,7 @@ export function LedgerView({ filter, filtered, onClearFilters, onAllDates, total
 
   return (
     <div className="lg-view">
-      {totals && firstPage !== undefined ? <TotalsBar totals={firstPage.totals} currency={currency} /> : null}
+      {totals && firstPage !== undefined ? <TotalsBar cash={firstPage.cash} totals={firstPage.totals} currency={currency} /> : null}
       {list}
       {query.isFetchingNextPage ? <p className="lg-more">{t('ledger.loadingMore')}</p> : null}
       <VoidDialog target={voiding} onClose={() => setVoiding(null)} />

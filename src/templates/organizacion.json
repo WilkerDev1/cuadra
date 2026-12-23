@@ -79,8 +79,7 @@
     },
     { "key": "recibo", "label": "Recibo n.º", "type": "text", "role": "reference", "showInList": true },
     { "key": "fecha_actividad", "label": "Fecha de la actividad", "type": "date" },
-    { "key": "asistentes", "label": "Asistentes", "type": "number", "appliesTo": "in" },
-    { "key": "conciliado", "label": "Conciliado", "type": "bool", "role": "reconciled" }
+    { "key": "asistentes", "label": "Asistentes", "type": "number", "appliesTo": "in" }
   ],
   "views": [
     {
@@ -114,7 +113,7 @@
       "recipe": {
         "v": 1,
         "kind": "filter",
-        "filter": { "accountIds": ["banco"], "fields": [{ "fieldId": "conciliado", "op": "is", "value": false }] }
+        "filter": { "accountIds": ["banco"], "reconciled": false }
       }
     },
     {

@@ -1,7 +1,7 @@
-// Descarga de archivos generados (respaldo, CSV, XLSX, plantilla, clave de recuperación). Un solo sitio para
-// todas las features: en el navegador, enlace `download` con una URL `blob:`; en Tauri, el diálogo nativo
-// «Guardar como» que el arranque registra con `setNativeSaver` (app/data no importa `data/**`).
-
+// Archivos que salen de la app (respaldo, CSV, Excel, plantilla, clave de recuperación): guardar y compartir. Un solo
+// sitio para todas las features. Al guardar, en el navegador es el selector de archivos si existe y se pide, o una
+// descarga; en Tauri, el diálogo nativo «Guardar como» que el arranque registra con `setNativeSaver` (app/data no
+// importa `data/**`). Para tablas no hace falta llamar aquí: usa `ExportButton`.
 import { useUiStore } from '../state/uiStore';
 
 export type NativeSaver = (suggestedName: string, data: Uint8Array) => Promise<string | null>;
@@ -20,14 +20,50 @@ export function hasNativeSaver(): boolean {
 
 export type SaveOutcome = 'saved' | 'cancelled';
 
+interface SaveHandle {
+  createWritable(): Promise<{ write(data: Blob): Promise<void>; close(): Promise<void> }>;
+}
+type SavePicker = (opts: { suggestedName: string; types?: Array<{ description: string; accept: Record<string, string[]> }> }) => Promise<SaveHandle>;
+
+function savePicker(): SavePicker | undefined {
+  const picker = (globalThis as { showSaveFilePicker?: unknown }).showSaveFilePicker;
+  return typeof picker === 'function' ? (picker as SavePicker) : undefined;
+}
+
+export interface SaveOptions {
+  /**
+   * Preguntar dónde guardarlo si el navegador sabe. Para lo que importa saber si se guardó de verdad (un respaldo):
+   * una descarga normal nunca lo dice. Es la descripción que enseña el selector.
+   */
+  ask?: string;
+}
+
 /**
- * Entrega `blob` como archivo `name`. En el navegador siempre resuelve 'saved' (la descarga la gestiona el
- * navegador); en Tauri, 'cancelled' si la persona cierra el diálogo sin guardar.
+ * Entrega `blob` como archivo `name`. `cancelled` si la persona cierra el diálogo sin guardar; una descarga normal del
+ * navegador siempre resuelve `saved` (la gestiona él).
  */
-export async function saveFile(blob: Blob, name: string): Promise<SaveOutcome> {
+export async function saveFile(blob: Blob, name: string, opts: SaveOptions = {}): Promise<SaveOutcome> {
   if (native !== null) {
     const bytes = new Uint8Array(await blob.arrayBuffer());
     return (await native(name, bytes)) === null ? 'cancelled' : 'saved';
+  }
+  const picker = opts.ask === undefined ? undefined : savePicker();
+  if (picker !== undefined) {
+    const mime = blob.type.split(';')[0] || 'application/octet-stream';
+    const extension = /\.[^.]+$/.exec(name)?.[0];
+    try {
+      const handle = await picker({
+        suggestedName: name,
+        ...(extension === undefined ? {} : { types: [{ description: opts.ask ?? '', accept: { [mime]: [extension] } }] }),
+      });
+      const writable = await handle.createWritable();
+      await writable.write(blob);
+      await writable.close();
+      return 'saved';
+    } catch (e) {
+      if (e instanceof DOMException && e.name === 'AbortError') return 'cancelled';
+      // Cualquier otro fallo del selector (iframe, permisos): se intenta la descarga normal.
+    }
   }
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -42,6 +78,51 @@ export async function saveFile(blob: Blob, name: string): Promise<SaveOutcome> {
   return 'saved';
 }
 
+/** Igual que `saveFile` con texto. */
+export function saveTextFile(text: string, name: string, mime = 'text/plain;charset=utf-8', opts: SaveOptions = {}): Promise<SaveOutcome> {
+  return saveFile(new Blob([text], { type: mime }), name, opts);
+}
+
+/** ¿Este navegador comparte archivos como este? Depende del tipo: muchos aceptan CSV y no Excel. */
+export function canShareFile(name: string, mime: string): boolean {
+  try {
+    if (typeof navigator === 'undefined' || typeof navigator.canShare !== 'function' || typeof navigator.share !== 'function') return false;
+    return navigator.canShare({ files: [new File([''], name, { type: mime.split(';')[0] ?? mime })] });
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Abre el menú de compartir del sistema. `cancelled` si se cierra sin elegir. `blocked`: preparar el archivo tardó más de
+ * lo que el navegador concede tras un toque; hace falta otro toque.
+ */
+export async function shareFile(blob: Blob, name: string, title = name): Promise<'shared' | 'cancelled' | 'blocked'> {
+  const file = new File([blob], name, { type: blob.type.split(';')[0] ?? blob.type });
+  try {
+    await navigator.share({ files: [file], title });
+    return 'shared';
+  } catch (e) {
+    if (e instanceof DOMException && e.name === 'AbortError') return 'cancelled';
+    if (e instanceof DOMException && e.name === 'NotAllowedError') return 'blocked';
+    throw e;
+  }
+}
+
+/** Nombre de archivo sin caracteres problemáticos: «Informe-Colmado-La-Esquina-noviembre-2026». */
+export function fileStem(...parts: readonly string[]): string {
+  const clean = parts
+    .map((p) =>
+      p
+        .normalize('NFD')
+        .replace(/\p{M}/gu, '')
+        .replace(/[^\p{L}\p{N}]+/gu, '-')
+        .replace(/^-+|-+$/g, ''),
+    )
+    .filter((p) => p !== '');
+  return clean.join('-').slice(0, 80).replace(/-+$/, '') || 'informe';
+}
+
 /**
  * `saveFile` para quien no trata el error: si no se pudo escribir (disco lleno, carpeta sin permiso) lo dice con un
  * aviso y cuenta como no guardado.
@@ -53,9 +134,4 @@ export async function saveFileOrWarn(blob: Blob, name: string): Promise<SaveOutc
     useUiStore.getState().pushToast({ message: 'common.saveFailed', params: { name }, tone: 'warn' });
     return 'cancelled';
   }
-}
-
-/** Igual que `saveFile` con texto. */
-export function saveTextFile(text: string, name: string, mime = 'text/plain;charset=utf-8'): Promise<SaveOutcome> {
-  return saveFile(new Blob([text], { type: mime }), name);
 }

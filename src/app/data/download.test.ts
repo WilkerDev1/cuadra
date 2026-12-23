@@ -20,6 +20,10 @@ describe('saveFile con el diálogo nativo (Tauri)', () => {
     expect(await saveFile(new Blob(['x']), 'b.json')).toBe('cancelled');
   });
 
+  it('quien trata el error se entera del fallo al guardar', async () => {
+    setNativeSaver(async () => Promise.reject(new Error('disco lleno')));
+    await expect(saveTextFile('{}', 'a.json')).rejects.toThrow('disco lleno');
+  });
   it('un fallo de escritura avisa y no cuenta como guardado', async () => {
     setNativeSaver(async () => Promise.reject(new Error('disco lleno')));
     await expect(saveFile(new Blob(['x']), 'c.csv')).rejects.toThrow('disco lleno');

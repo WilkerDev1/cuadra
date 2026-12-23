@@ -29,7 +29,7 @@ import {
 } from '../../templates/schema';
 import { DomainError, isDomainError } from '../errors';
 import type { SqlExecutor } from '../ports';
-import { resolveTemplateRecipe, type TemplateKeyMap } from '../recipes';
+import { FILTER_LINKS, resolveTemplateRecipe, type TemplateKeyMap } from '../recipes';
 import {
   insertSql,
   recordValues,
@@ -297,6 +297,8 @@ function recipeToKeys(recipe: ViewRecipe, rev: ReverseMap): ViewRecipe | null {
   const copy = structuredClone(recipe) as ViewRecipe;
   const filter = copy.filter;
   delete filter.batchId; // un lote es de este espacio
+  // También lo son una deuda, una factura o una selección. Quitarlos dejaría una vista que enseña de más: no viaja.
+  if (filter.ids !== undefined || (filter.taxIds?.length ?? 0) > 0 || FILTER_LINKS.some((k) => filter[k] !== undefined)) return null;
   if (filter.accountIds !== undefined && filter.accountIds.length > 0) {
     const keys = filter.accountIds.map((id) => rev.accounts.get(id));
     if (keys.some((k) => k === undefined)) return null;

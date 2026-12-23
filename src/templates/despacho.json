@@ -83,8 +83,7 @@
     },
     { "key": "ncf", "label": "NCF", "type": "text", "role": "reference", "showInList": true },
     { "key": "fecha_factura", "label": "Fecha de factura", "type": "date" },
-    { "key": "horas", "label": "Horas facturadas", "type": "number", "appliesTo": "in" },
-    { "key": "conciliado", "label": "Conciliado", "type": "bool", "role": "reconciled" }
+    { "key": "horas", "label": "Horas facturadas", "type": "number", "appliesTo": "in" }
   ],
   "views": [
     {
@@ -97,7 +96,7 @@
         "kind": "filter",
         "filter": {
           "accountIds": ["banco_operativo", "tarjeta_empresarial"],
-          "fields": [{ "fieldId": "conciliado", "op": "is", "value": false }]
+          "reconciled": false
         },
         "columns": ["date", "account", "description", "ncf", "amount"],
         "sort": { "by": "date", "dir": "asc" }

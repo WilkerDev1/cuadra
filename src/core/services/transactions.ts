@@ -8,8 +8,10 @@
 // - I-10 un guardado = una transacción SQL + como mucho una acción de historial (mutate).
 // Todo error previsible sale como DomainError ANTES de escribir: nunca dejamos que un UNIQUE o un CHECK
 // del esquema llegue como SqlError.
+import type { FillContext, Habit } from '../autofill';
 import { DomainError } from '../errors';
 import { looksLikeVoucher } from '../fiscal/voucher';
+import { batchBalanced } from '../facts';
 import { assertOpenDates, closedThrough } from '../integrity/period';
 import { Money } from '../money';
 import { runSeries, type SqlExecutor, type SqlStep } from '../ports';
@@ -28,6 +30,7 @@ import {
   type TransactionTaxRecord,
 } from '../sql/rows';
 import { followsRates, readBreakdown, rescaleTaxes, resolveTaxes, sameTaxes, taxInForce, taxRejected, type TaxInput } from '../tax-math';
+import { statementOfRowSql, toStatementMark } from '../sql/statements';
 import { buildSearchText, escapeLike, normalizeSearch } from '../text';
 import type {
   AuditEntry,
@@ -45,9 +48,11 @@ import type {
   Warning,
 } from '../types';
 import { mutate, readTx, type CoreDeps, type UowCtx } from '../uow';
+import { lastValuesOf, loadFillContext, loadHabits } from './habits';
 import { kinSql, receiptHeadSql } from './receipts';
 import { OPENING_DESCRIPTION, type OpeningInput } from './accounts';
 import { diffTransaction, transactionHistory, type AuditRecordInput } from './audit';
+import { accountMoney } from './balances';
 import { applyEffects, applyRules, inheritLinks, linksOf, NO_LINKS, rulesFor, type MovementLinks } from './movement-guard';
 import {
   assertAccount,
@@ -56,7 +61,6 @@ import {
   assertLeg,
   assertMaxLength,
   assertWorkspaceCapacity,
-  balancesOf,
   computeWarnings,
   createValidationService,
   draftLegs,
@@ -196,6 +200,10 @@ export interface TransactionsService {
     prefix: string,
     opts?: { kind?: TxKind; limit?: number },
   ): Promise<DescriptionSuggestion[]>;
+  /** Los 500 conceptos más usados, con lo último que se hizo con cada uno. */
+  habits(workspaceId: Id): Promise<Habit[]>;
+  /** Todo lo que pide `autofill` para rellenar un movimiento de este espacio. Se lee una vez y vale para cada tecla. */
+  fillContext(workspaceId: Id): Promise<FillContext>;
   /** Interno-público: inserción masiva en UNA transacción SQL y UNA acción de historial.
    *  Lo usan batches, importCsv y demo. */
   createMany(input: CreateManyInput): Promise<Mutation<{ batchId: Id; ids: Id[] }>>;
@@ -215,9 +223,9 @@ const TX_COLUMNS = selectColumns('transactions');
 
 /** Dos viajes: el movimiento con los que van con él (otro lado o partes), y los valores de todos. */
 export async function loadOne(ex: SqlExecutor, id: Id): Promise<Loaded> {
-  const records = await ex.all<TransactionRecord & { split_group: string | null; taxes: string }>(
+  const records = await ex.all<TransactionRecord & { split_group: string | null; taxes: string; mark: string | null }>(
     `SELECT ${TX_COLUMNS}, (SELECT g.group_id FROM transaction_groups g WHERE g.transaction_id = transactions.id) AS split_group,
-       ${taxesJsonSql('transactions.id')} AS taxes
+       ${taxesJsonSql('transactions.id')} AS taxes, ${statementOfRowSql('transactions')} AS mark
      FROM transactions WHERE id IN (${kinSql(':id')}) ORDER BY account_id, seq`,
     { id },
   );
@@ -233,10 +241,10 @@ export async function loadOne(ex: SqlExecutor, id: Id): Promise<Loaded> {
   const cp = (r: TransactionRecord) => ({ accountId: r.account_id, transactionId: r.id, seq: Number(r.seq) });
   if (record.transfer_group_id !== null) {
     const pair = records.find((r) => r.id !== id);
-    const tx = toTransaction(record, values.get(id) ?? {}, pair ? cp(pair) : null);
-    return { tx, other: pair ? { tx: toTransaction(pair, values.get(pair.id) ?? {}, cp(record)) } : null, receipt: null };
+    const tx = toTransaction(record, values.get(id) ?? {}, pair ? cp(pair) : null, [], toStatementMark(record.mark));
+    return { tx, other: pair ? { tx: toTransaction(pair, values.get(pair.id) ?? {}, cp(record), [], toStatementMark(pair.mark)) } : null, receipt: null };
   }
-  const members = records.map((r) => toTransaction(r, values.get(r.id) ?? {}, null, parseTaxes(r.taxes)));
+  const members = records.map((r) => toTransaction(r, values.get(r.id) ?? {}, null, parseTaxes(r.taxes), toStatementMark(r.mark)));
   return {
     tx: members.find((m) => m.id === id)!,
     other: null,
@@ -264,8 +272,8 @@ const isDivided = (l: Loaded): boolean => l.receipt !== null && livePartsOf(l.re
 /** Una parte que se juntó con las demás: existe para que no falte su número. */
 const isJoined = (l: Loaded, t: Transaction): boolean => t.amountMinor === 0 && l.receipt !== null && l.receipt.members[0]!.id !== t.id;
 
-export const contributionOf = (t: Pick<Transaction, 'accountId' | 'amountMinor' | 'direction' | 'status'>): Contribution[] =>
-  t.status === 'active' ? [{ accountId: t.accountId, signedMinor: Money.signed(t.amountMinor, t.direction) }] : [];
+export const contributionOf = (t: Pick<Transaction, 'accountId' | 'amountMinor' | 'direction' | 'status' | 'date'>): Contribution[] =>
+  t.status === 'active' ? [{ accountId: t.accountId, date: t.date, signedMinor: Money.signed(t.amountMinor, t.direction) }] : [];
 
 export const asLeg = (t: Transaction): Leg => ({
   accountId: t.accountId,
@@ -560,7 +568,7 @@ export interface InsertBatchResult {
  * negativo por cuenta; los avisos por fila los calcula quien llama (computeWarnings).
  */
 export async function insertBatch(
-  ctx: Pick<UowCtx, 'tx' | 'clock' | 'ids' | 'touch' | 'warn'>,
+  ctx: Pick<UowCtx, 'tx' | 'clock' | 'ids' | 'touch' | 'warn' | 'fact'>,
   input: Omit<CreateManyInput, 'audit'>,
 ): Promise<InsertBatchResult> {
   if (input.drafts.length === 0) throw new DomainError('batch_empty');
@@ -612,6 +620,7 @@ export async function insertBatch(
     }),
   };
   ctx.touch('batches');
+  ctx.fact(batchBalanced(batchId, sumMinor, control));
 
   const rows = items.flatMap((it) => it.rows);
   // El lote y sus filas en un solo viaje (el lote primero: las filas lo referencian).
@@ -620,13 +629,13 @@ export async function insertBatch(
   // Saldo final negativo por cuenta (una consulta, y solo si alguna cuenta baja: las que suben no avisan).
   const deltas = new Map<Id, Minor>();
   for (const r of rows) {
-    if (r.status !== 'active') continue;
+    if (r.status !== 'active' || r.date > ctx.clock.today()) continue;
     deltas.set(r.accountId, Money.add(deltas.get(r.accountId) ?? 0, Money.signed(r.amountMinor, r.direction)));
   }
   const accountIds = [...deltas.keys()].filter((id) => (deltas.get(id) ?? 0) < 0);
   if (accountIds.length > 0) {
-    for (const b of await balancesOf(ctx.tx, accountIds)) {
-      for (const w of lowBalance(b.accountId, b.balanceMinor, b.reservedMinor)) ctx.warn(w);
+    for (const m of (await accountMoney(ctx.tx, accountIds, ctx.clock.today())).values()) {
+      for (const w of lowBalance(m, m.balanceMinor)) ctx.warn(w);
     }
   }
 
@@ -636,6 +645,23 @@ export async function insertBatch(
     transactions: toTransactions(records, rows),
     sumMinor,
   };
+}
+
+/** La acción de historial de un lote guardado con insertBatch. */
+export async function recordBatch(ctx: UowCtx, input: Pick<CreateManyInput, 'workspaceId' | 'batch' | 'drafts' | 'audit'>, result: InsertBatchResult, changes: AuditRecordInput['changes'] = []): Promise<void> {
+  const { params } = input.audit;
+  const extra = params !== null && typeof params === 'object' && !Array.isArray(params) ? (params as Record<string, unknown>) : params === undefined ? {} : { value: params };
+  await ctx.audit.record(ctx.tx, {
+    workspaceId: input.workspaceId,
+    action: input.audit.action,
+    entityType: 'batch',
+    entityId: result.batchId,
+    accountId: input.batch.accountId,
+    batchId: result.batchId,
+    message: input.audit.message,
+    params: { count: input.drafts.length, sumMinor: result.sumMinor, source: input.batch.source, ...extra },
+    changes,
+  });
 }
 
 // ── Actualizaciones ──────────────────────────────────────────────────────────────────
@@ -1050,9 +1076,11 @@ export function createTransactionsService(deps: CoreDeps): TransactionsService {
         const l = await loadOne(tx, id);
         if (l.tx.kind === 'opening') throw new DomainError('opening_exists', { accountId: l.tx.accountId, transactionId: id });
         const ws = await loadWorkspaceContext(tx, l.tx.workspaceId);
+        // Lo que quedó con una opción fusionada (en un mes cerrado) sale con la que la absorbió.
+        const current = (v: FieldValue): FieldValue => (v.type === 'list' ? { ...v, optionId: ws.options.get(v.optionId)?.merged_into_id ?? v.optionId } : v);
         const usable = (all: FieldValues): FieldValues =>
           Object.fromEntries(
-            Object.entries(all).filter(([fieldId, v]) => {
+            Object.entries(all).map(([fieldId, v]): [Id, FieldValue] => [fieldId, current(v)]).filter(([fieldId, v]) => {
               const field = ws.fields.get(fieldId);
               if (field?.deactivated_at !== null || (v.type === 'list' && ws.options.get(v.optionId)?.deactivated_at !== null)) return false;
               // El comprobante es de aquel papel: repetirlo sería declararlo dos veces.
@@ -1116,15 +1144,7 @@ export function createTransactionsService(deps: CoreDeps): TransactionsService {
         );
         if (rows.length === 0) return [];
         const ids = rows.map((r) => r.id);
-        const stored = await tx.all<FieldValueRecord & { role: string | null }>(
-            `SELECT ${selectColumns('transaction_field_values', 'v')}, f.role AS role FROM transaction_field_values v
-             JOIN fields f ON f.id = v.field_id AND f.deactivated_at IS NULL
-             LEFT JOIN field_options o ON o.id = v.value_option_id
-             WHERE v.transaction_id IN (${ids.map(() => '?').join(', ')})
-               AND (v.value_option_id IS NULL OR o.deactivated_at IS NULL)`,
-            ids,
-          );
-        const values = groupFieldValues(stored.filter((v) => !(v.role === 'reference' && v.value_text !== null && looksLikeVoucher(v.value_text))));
+        const values = await lastValuesOf(tx, ids);
         return rows.map((r) => ({
           description: r.description,
           uses: Number(r.uses),
@@ -1136,30 +1156,13 @@ export function createTransactionsService(deps: CoreDeps): TransactionsService {
       });
     },
 
+    habits: (workspaceId) => readTx(deps, (tx) => loadHabits(tx, workspaceId)),
+    fillContext: (workspaceId) => readTx(deps, (tx) => loadFillContext(tx, workspaceId)),
+
     async createMany(input) {
       return mutate(deps, input.workspaceId, 'transactions.createMany', async (ctx) => {
         const result = await insertBatch(ctx, input);
-        const params = input.audit.params;
-        await ctx.audit.record(ctx.tx, {
-          workspaceId: input.workspaceId,
-          action: input.audit.action,
-          entityType: 'batch',
-          entityId: result.batchId,
-          accountId: input.batch.accountId,
-          batchId: result.batchId,
-          message: input.audit.message,
-          params: {
-            count: input.drafts.length,
-            sumMinor: result.sumMinor,
-            source: input.batch.source,
-            ...(params !== null && typeof params === 'object' && !Array.isArray(params)
-              ? (params as Record<string, unknown>)
-              : params === undefined
-                ? {}
-                : { value: params }),
-          },
-          changes: [],
-        });
+        await recordBatch(ctx, input, result);
         return { batchId: result.batchId, ids: result.ids };
       });
     },

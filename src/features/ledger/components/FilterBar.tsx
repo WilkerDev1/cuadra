@@ -1,22 +1,19 @@
 // Barra de filtros: periodo, búsqueda, chips de criterios, hoja de filtros, vistas guardadas y exportar.
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { Download, Search, SlidersHorizontal } from 'lucide-react';
-import papaparse from 'papaparse';
-import { systemClock, transactionsToSheet, type DateRange, type SavedView, type TxFilter } from '../../../core';
+import { Search, SlidersHorizontal } from 'lucide-react';
+import { transactionsToSheet, type DateRange, type SavedView, type TxFilter } from '../../../core';
+import { ExportButton, type ExportSource } from '../../../app/data/ExportButton';
 import { useMoneyFormat, useViews, useWorkspaceId } from '../../../app/data/hooks';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
 import { errorMessage } from '../../../app/data/errorMessage';
 import { useToday } from '../../../app/state/day';
-import { useUiStore } from '../../../app/state/uiStore';
 import { useT } from '../../../i18n';
 import { formatDate } from '../../../i18n/format';
 import { Button, Chip, Dialog, Field, FilterChips, Input, Menu, PeriodPicker } from '../../../ui';
-import { exportFileName, sheetToCsv, sheetToXlsxData } from '../logic/exportFile';
 import { filterChips } from '../logic/filterChips';
 import { normalizeFilter, sameFilter } from '../../../app/data/txFilterUrl';
 import { useCurrency, useFetchAll, useLookups } from '../data';
 import { FilterSheet } from './FilterSheet';
-import { saveFileOrWarn } from '../../../app/data/download';
 
 const PRESETS = ['today', 'this_week', 'this_month', 'last_month', 'last_30_days', 'this_quarter', 'this_year', 'last_year', 'all'] as const;
 
@@ -61,7 +58,7 @@ export function FilterBar({ filter, setFilter, defaultPeriod, fixedAccountId, vi
         <Chip icon={SlidersHorizontal} selected={chips.length > 0} onClick={() => setSheet(true)} aria-haspopup="dialog" className="lg-filters">
           {chips.length > 0 ? t('ledger.filter.buttonN', { n: chips.length }) : t('ledger.filter.button')}
         </Chip>
-        <ExportMenu filter={filter} name={exportName} />
+        <ExportFiltered filter={filter} name={exportName} />
       </div>
       {chips.length > 0 ? (
         <FilterChips
@@ -118,54 +115,17 @@ function SearchBox({ value, onChange }: { value: string; onChange: (text: string
 
 // ── Exportar ─────────────────────────────────────────────────────────────────────────
 
-function download(blob: Blob, name: string) {
-  void saveFileOrWarn(blob, name);
-}
-
-function ExportMenu({ filter, name }: { filter: TxFilter; name: string }) {
+function ExportFiltered({ filter, name }: { filter: TxFilter; name: string }) {
   const t = useT();
   const fetchAll = useFetchAll();
   const currency = useCurrency();
   const { accounts, fields } = useLookups();
-  const push = useUiStore((s) => s.pushToast);
-  const [busy, setBusy] = useState(false);
-
-  const run = async (kind: 'csv' | 'xlsx') => {
-    setBusy(true);
-    try {
-      const rows = await fetchAll(filter);
-      const sheet = transactionsToSheet(rows, fields, { accounts, currency });
-      const file = exportFileName(name, systemClock.today(), kind);
-      if (kind === 'csv') {
-        const csv = sheetToCsv(sheet, (r) => papaparse.unparse(r, { newline: '\r\n' }));
-        download(new Blob([csv], { type: 'text/csv;charset=utf-8' }), file);
-      } else {
-        const { default: writeXlsxFile } = await import('write-excel-file/browser');
-        const blob = await writeXlsxFile(sheetToXlsxData(sheet) as never, { sheet: sheet.name } as never).toBlob();
-        download(blob, file);
-      }
-      push({ message: 'ledger.export.done', params: { n: rows.length, file } });
-    } catch (err) {
-      push({ message: 'common.error.toast', params: { message: errorMessage(err, t) }, tone: 'warn' });
-    } finally {
-      setBusy(false);
-    }
+  const today = useToday();
+  const source: ExportSource = {
+    name: `${t('ledger.title')} ${name} ${today}`,
+    sheets: async () => [transactionsToSheet(await fetchAll(filter), fields, { accounts, currency })],
   };
-
-  return (
-    <Menu
-      label={t('ledger.export.label')}
-      items={[
-        { id: 'csv', label: t('ledger.export.csv'), onSelect: () => void run('csv') },
-        { id: 'xlsx', label: t('ledger.export.xlsx'), onSelect: () => void run('xlsx') },
-      ]}
-      trigger={(p) => (
-        <Button variant="ghost" icon={Download} loading={busy} className="lg-export" {...(p as object)}>
-          {t('ledger.export.button')}
-        </Button>
-      )}
-    />
-  );
+  return <ExportButton source={source} className="lg-export" />;
 }
 
 // ── Vistas guardadas (filtros) ──────────────────────────────────────────────────────────

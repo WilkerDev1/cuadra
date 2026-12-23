@@ -3,9 +3,9 @@
 // filas van a la revisión; una transferencia, a su formulario.
 import { ClipboardPaste, Keyboard, Pencil, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { useNavigate } from 'react-router';
 import { useWorkspaceId } from '../../../app/data/hooks';
 import { useSheet } from '../../../app/registry/sheet';
+import { useGo } from '../../../app/registry/navigation';
 import type { Minor, QuickDraft } from '../../../core';
 import { useT } from '../../../i18n';
 import { Button, Chip, Field, IconButton, Textarea, cx } from '../../../ui';
@@ -41,7 +41,7 @@ export interface QuickTextProps {
 export function QuickText({ form, keypad, open, onOpenChange, incoming = null, onIncomingRead, autoFocus = false, reading, onReading, describe, onPart, amountMinor, onAmount }: QuickTextProps) {
   const t = useT('capture');
   const ws = useWorkspaceId();
-  const navigate = useNavigate();
+  const go = useGo();
   const { setDirty } = useSheet();
   const readText = useQuickReader();
   const [text, setText] = useState(() => incoming ?? reading?.result.text ?? '');
@@ -73,7 +73,7 @@ export function QuickText({ form, keypad, open, onOpenChange, incoming = null, o
         } else {
           deliver({ workspaceId: ws, to, reading: r });
           setDirty(false);
-          void navigate(`/e/${ws}/${ROUTE[to]}`, { replace: true });
+          go(`/e/${ws}/${ROUTE[to]}`, { replace: true });
         }
       } catch {
         if (mine === turn.current) setProblem('text.failed');
@@ -81,7 +81,7 @@ export function QuickText({ form, keypad, open, onOpenChange, incoming = null, o
         if (mine === turn.current) setBusy(false);
       }
     },
-    [form, navigate, onOpenChange, onReading, readText, setDirty, ws],
+    [form, go, onOpenChange, onReading, readText, setDirty, ws],
   );
 
   // Lo compartido se lee solo, una vez. El texto queda en el campo aunque no se entienda.

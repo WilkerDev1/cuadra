@@ -1,6 +1,7 @@
-import { useEffect, useRef, type RefObject } from 'react';
-import { useLocation } from 'react-router';
+import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
+import type { Location } from 'react-router';
 import { t } from '../../i18n';
+import { locate, placeOf, remember, returnTo, windowScroller } from './placeMemory';
 
 /** «Movimiento · Cuadra», o solo «Cuadra» sin título. */
 export function setDocumentTitle(title: string | null): void {
@@ -12,34 +13,73 @@ export function useDocumentTitle(title: string | null): void {
   useEffect(() => setDocumentTitle(title), [title]);
 }
 
+/** La última página que se vio, del marco que sea: así se distingue abrir la app de cambiar de marco. */
+let seen: string | null = null;
+
+function focusTitle(main: HTMLElement): void {
+  const target = main.querySelector<HTMLElement>('h1') ?? main;
+  if (!target.hasAttribute('tabindex')) target.setAttribute('tabindex', '-1');
+  target.focus({ preventScroll: true });
+}
+
 /**
- * Tras cada cambio de ruta de página (no de hoja): sube al inicio, pasa el foco al título de la vista nueva
- * (DESIGN §8) y pone el título del documento. La primera carga no roba el foco.
+ * Tras cada cambio de página (no de hoja): a una nueva se entra por arriba y con el foco en su título (DESIGN §8); a
+ * una ya vista se vuelve al mismo desplazamiento y a la misma fila. Cambiar solo el filtro no mueve nada. Abrir la app no roba el foco.
+ * `page` es la página aunque tenga una hoja encima (`covered`), que es entonces la que pone el título del documento.
  */
-export function useRouteEffects(main: RefObject<HTMLElement | null>, opts: { enabled: boolean; titleKey?: string | undefined }): void {
-  const { pathname } = useLocation();
-  const previous = useRef<string | null>(null);
-  const { enabled, titleKey } = opts;
+export function useRouteEffects(main: RefObject<HTMLElement | null>, opts: { page: Location; covered: boolean; titleKey?: string | undefined }): void {
+  const { page, covered, titleKey } = opts;
+  const { key, pathname } = page;
+  const returning = useRef<ReturnType<typeof returnTo> | null>(null);
+  const current = useRef(key);
 
   useEffect(() => {
-    if (!enabled) return;
-    setDocumentTitle(titleKey === undefined ? null : t(titleKey));
-  }, [enabled, titleKey, pathname]);
+    if (!covered) setDocumentTitle(titleKey === undefined ? null : t(titleKey));
+  }, [covered, titleKey, pathname]);
 
   useEffect(() => {
-    if (!enabled) return;
-    const first = previous.current === null;
-    const changed = previous.current !== pathname;
-    previous.current = pathname;
-    if (first || !changed) return;
-    window.scrollTo({ top: 0 });
-    const frame = requestAnimationFrame(() => {
-      const el = main.current;
-      if (el === null) return;
-      const target = el.querySelector<HTMLElement>('h1') ?? el;
-      if (!target.hasAttribute('tabindex')) target.setAttribute('tabindex', '-1');
-      target.focus({ preventScroll: true });
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [enabled, pathname, main]);
+    const el = main.current;
+    if (el === null) return;
+    const onScroll = () => {
+      if (returning.current?.done() !== false) remember(current.current, { top: windowScroller.top() });
+    };
+    const onTouch = (e: Event) => {
+      const focus = e.target instanceof Element ? locate(el, e.target) : null;
+      if (focus !== null) remember(current.current, { focus });
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    // Safari no enfoca los enlaces ni los botones al tocarlos: también cuenta el toque.
+    el.addEventListener('focusin', onTouch);
+    el.addEventListener('click', onTouch, true);
+    return () => {
+      window.removeEventListener('scroll', onScroll);
+      el.removeEventListener('focusin', onTouch);
+      el.removeEventListener('click', onTouch, true);
+    };
+  }, [main]);
+
+  const was = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    const el = main.current;
+    if (el === null) return;
+    const opening = seen === null;
+    const samePage = was.current === pathname;
+    const place = placeOf(key);
+    current.current = key;
+    was.current = pathname;
+    seen = pathname;
+    if (place !== undefined) {
+      returning.current = returnTo(place, el, windowScroller, { focus: !opening, onMissing: () => focusTitle(el) });
+      if (!opening && place.focus === null) focusTitle(el);
+    } else if (samePage || opening) {
+      remember(key, { top: windowScroller.top() });
+    } else {
+      windowScroller.to(0);
+      remember(key, { top: 0 });
+      // La pantalla puede venir cargando: el título se enfoca en el fotograma siguiente.
+      const frame = requestAnimationFrame(() => focusTitle(el));
+      return () => cancelAnimationFrame(frame);
+    }
+    return () => returning.current?.cancel();
+  }, [key, pathname, main]);
 }

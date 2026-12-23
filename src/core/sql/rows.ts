@@ -999,6 +999,7 @@ export function toTransaction(
   values: FieldValues = {},
   counterpart: Transaction['counterpart'] = null,
   taxes: TaxAmount[] = [],
+  statement: Transaction['statement'] = null,
 ): Transaction {
   return {
     id: r.id,
@@ -1017,6 +1018,7 @@ export function toTransaction(
     batchId: r.batch_id,
     transferGroupId: r.transfer_group_id,
     counterpart,
+    statement,
     recordedAt: r.recorded_at,
     updatedAt: r.updated_at,
     values,

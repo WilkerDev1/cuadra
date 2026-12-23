@@ -247,5 +247,4 @@
 .ins-sheet-actions--end { justify-content: flex-end; }
 
 /* En compacto el CSV vive en el menú ⋯; en ancho, botón propio */
-@container ins (width < 40rem) { .ins-csv-btn { display: none; } }
 @container ins (width >= 40rem) { .ins-menu--compact { display: none; } }

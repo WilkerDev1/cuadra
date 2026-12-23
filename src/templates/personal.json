@@ -64,8 +64,7 @@
     },
     { "key": "comercio", "label": "Comercio o persona", "type": "list", "role": "contact", "options": [] },
     { "key": "vencimiento", "label": "Fecha de vencimiento", "type": "date", "appliesTo": "out" },
-    { "key": "imprevisto", "label": "Imprevisto", "type": "bool", "appliesTo": "out" },
-    { "key": "conciliado", "label": "Conciliado", "type": "bool", "role": "reconciled" }
+    { "key": "imprevisto", "label": "Imprevisto", "type": "bool", "appliesTo": "out" }
   ],
   "views": [
     {
@@ -85,7 +84,7 @@
       "recipe": {
         "v": 1,
         "kind": "filter",
-        "filter": { "accountIds": ["tarjeta"], "fields": [{ "fieldId": "conciliado", "op": "is", "value": false }] },
+        "filter": { "accountIds": ["tarjeta"], "reconciled": false },
         "sort": { "by": "date", "dir": "asc" }
       }
     },

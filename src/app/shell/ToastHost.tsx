@@ -39,7 +39,8 @@ export function ToastHost() {
         if (toast.undo !== undefined) {
           return { id: toast.id, message, tone: 'undo', action: { label: t('common.undo'), onAction: toast.undo } };
         }
-        return { id: toast.id, message, tone: toast.tone ?? 'info' };
+        const action = toast.action === undefined ? {} : { action: { label: t(toast.action.label), onAction: toast.action.run } };
+        return { id: toast.id, message, tone: toast.tone ?? 'info', ...action };
       }),
     [toasts, t],
   );

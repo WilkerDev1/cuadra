@@ -53,6 +53,8 @@ export const isResultClass = (c: LedgerClass): boolean => c === 'income' || c ==
 /** Dónde van las cuentas de dinero que se crean solas. */
 export const MONEY_PREFIX = '1.1.1';
 export const CARD_PREFIX = '2.1.2';
+/** La que guarda un san, junto a por cobrar: no es dinero que se tenga, es dinero que le deben (o que debe, si ya cobró). */
+export const HELD_PREFIX = '1.1.2';
 
 type Row = readonly [key: string, code: string, name: string];
 const rows = (...list: Row[]): Row[] => list;

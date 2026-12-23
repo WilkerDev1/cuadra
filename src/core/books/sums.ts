@@ -2,8 +2,8 @@
 import type { SqlExecutor } from '../ports';
 import type { Id, IsoDate, Minor } from '../types';
 import type { BookAccount, Chart } from './chart';
-import { FIRST_DAY, readCells, type Cells, type Scope, type Settlement } from './facts';
-import { postDebt, postDebtTaxes, postJournal, postMovement, postSettlement, postTaxes, type Posting } from './rules';
+import { FIRST_DAY, readCells, type Cells, type Needs, type Scope, type Settlement } from './facts';
+import { postContra, postDebt, postDebtTaxes, postJournal, postMoney, postSettlement, postTaxes, type Posting, type Ref } from './rules';
 
 export interface AccountSum {
   debitMinor: Minor;
@@ -43,6 +43,32 @@ export interface SumRequest {
   to: IsoDate;
   /** Cada corte abre un tramo: [desde…corte) [corte…hasta]. Devuelve cuts.length + 1 sumas. */
   cuts?: readonly IsoDate[];
+  /** Con qué fecha se sitúa el dinero. Por defecto, `to`. */
+  documentDate?: IsoDate;
+  /**
+   * Las únicas cuentas que hacen falta por separado: se lee solo lo que puede caer en ellas y lo demás sale junto en
+   * «sin clasificar», o no sale. Con todas las de balance, el total de ingresos y gastos sigue siendo exacto.
+   */
+  accounts?: ReadonlySet<Id>;
+}
+
+/** Qué puede acabar en esas cuentas, con cualquier enlace que haya tenido. */
+export function needsFor(chart: Chart, target: ReadonlySet<Id>, documentDate: IsoDate): Needs {
+  const dates = [FIRST_DAY, ...chart.boundaries];
+  const hits = (ref: Ref) => dates.some((date) => target.has(chart.resolve(ref, date).id));
+  const both = (to: 'option' | 'tax', id: Id) => (['in', 'out'] as const).some((direction) => hits({ to, id, direction }));
+  const has = (...keys: Array<Parameters<Chart['system']>[0]>) => keys.some((k) => target.has(chart.system(k).id));
+  return {
+    accountIds: [...chart.money.keys()].filter((id) => target.has(chart.resolve({ to: 'money', id }, documentDate).id)),
+    optionIds: [...chart.categories.keys()].filter((id) => both('option', id)),
+    taxIds: [...chart.taxes.keys()].filter((id) => both('tax', id)),
+    ledgerIds: [...target],
+    openings: has('opening_equity'),
+    unclassified: has('unclassified_in', 'unclassified_out'),
+    debts: has('receivable', 'payable', 'interest_income', 'interest_expense', 'unclassified_in', 'unclassified_out'),
+    counted: has('cash_over_short'),
+    settlements: has('receivable', 'payable', 'interest_income', 'interest_expense', 'unclassified_in', 'unclassified_out', 'bad_debts', 'other_income'),
+  };
 }
 
 /** Los tramos de fechas en los que nada cambia: ni de periodo ni de enlaces. */
@@ -65,12 +91,14 @@ export function slotsFor(chart: Pick<Chart, 'boundaries'>, req: SumRequest): Slo
 export async function sumBook(tx: SqlExecutor, scope: Scope, chart: Chart, settlements: readonly Settlement[], req: SumRequest): Promise<{ buckets: Sums[]; cells: Cells; slots: Slots }> {
   const from = req.from ?? FIRST_DAY;
   const slots = slotsFor(chart, req);
-  const cells = await readCells(tx, scope, { from, to: req.to, cuts: slots.cuts });
+  const documentDate = req.documentDate ?? req.to;
+  const cells = await readCells(tx, scope, { from, to: req.to, cuts: slots.cuts }, req.accounts === undefined ? null : needsFor(chart, req.accounts, documentDate));
   const buckets: Sums[] = Array.from({ length: (req.cuts ?? []).length + 1 }, () => new Map());
   const post = (slot: { bucket: number; date: IsoDate }, postings: readonly Posting[]) => {
-    for (const p of postings) addPosting(buckets[slot.bucket]!, accountOf(chart, p, slot.date, req.to), p.minor);
+    for (const p of postings) addPosting(buckets[slot.bucket]!, accountOf(chart, p, slot.date, documentDate), p.minor);
   };
-  for (const c of cells.movements) post(slots.at[c.slot]!, postMovement(c));
+  for (const c of cells.money) post(slots.at[c.slot]!, postMoney(c));
+  for (const c of cells.contra) post(slots.at[c.slot]!, postContra(c));
   for (const c of cells.taxes) post(slots.at[c.slot]!, postTaxes(c, [c.tax]));
   for (const c of cells.debts) post(slots.at[c.slot]!, postDebt(c));
   for (const c of cells.debtTaxes) post(slots.at[c.slot]!, postDebtTaxes(c, [c.tax]));

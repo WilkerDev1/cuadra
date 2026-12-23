@@ -4,13 +4,17 @@
 //   la comprobación dentro de la misma transacción que anota el movimiento: ni dos pestañas ni un corte duplican.
 // - 'pending' es una fecha que debía registrarse sola y espera a la persona (eran demasiadas, algo lo impidió, o
 //   se recuperó tras omitirla). Desde ahí nunca se registra sola.
-// - Registrar es definitivo para la fecha: si después se anula el movimiento, la fecha no vuelve a pedirse.
+// - Registrar es definitivo para la fecha: si después se anula el movimiento, la fecha no vuelve a pedirse sola. A
+//   mano sí se puede registrar de nuevo, o enlazar con el movimiento que se anotó en su lugar.
+// - Quien ya anotó el pago no lo anota otra vez: `link` da la fecha por registrada con ese movimiento.
 import { addDays, diffDays } from '../dates';
 import { DomainError, isDomainError, type ErrorCode } from '../errors';
+import { debtCleared } from '../facts';
 import { Money } from '../money';
 import type { SqlExecutor } from '../ports';
+import { LINK_DAYS, matchSchedules, scheduleMismatch, type MatchableMovement, type ScheduleMatch } from '../schedule-match';
 import { invalidRuleField, monthlyEquivalent, occurrenceOn, occurrencesBetween, rebaseRule, ruleDays, type RuleOccurrence } from '../schedule-rule';
-import { closedThrough } from '../integrity/period';
+import { assertOpenDates, closedThrough } from '../integrity/period';
 import { fieldValueToRecord, insertSql, parseTaxes, recordValues, taxesJsonSql } from '../sql/rows';
 import { taxInForce, taxRejected, type TaxInput } from '../tax-math';
 import type {
@@ -50,7 +54,7 @@ import {
 import { receiptHeadSql, receiptMinorSql } from './receipts';
 import { suggestSchedules, type ScheduleSuggestion } from './schedule-suggest';
 import { defaultTaxes, type TaxHint } from './taxes';
-import { insertMovements, type TransferDraft, type TxDraft } from './transactions';
+import { insertMovements, livePartsOf, loadOne, workspaceOfTransaction, type Loaded, type TransferDraft, type TxDraft } from './transactions';
 import {
   assertDate,
   assertLeg,
@@ -134,7 +138,12 @@ export interface ScheduleOccurrence extends Occurrence {
 export type AgendaReason = 'confirm' | 'estimate' | 'held' | 'paused' | 'debt_overpaid' | ErrorCode;
 export interface ScheduleAgendaItem extends AgendaItem {
   reason: AgendaReason | null;
+  /** Campos del fijo, para rellenar un movimiento que lo cumpla. Solo en fechas de fijos. */
+  values?: FieldValues;
 }
+
+/** Una fecha de un fijo en la agenda. */
+export type LinkableItem = ScheduleAgendaItem & { scheduleId: Id };
 
 export interface PostOverrides {
   amountMinor?: Minor;
@@ -188,6 +197,14 @@ export interface SchedulesService {
   agenda(workspaceId: Id, range: { from: IsoDate; to: IsoDate }): Promise<ScheduleAgendaItem[]>;
   /** Registra una fecha: vencida, futura u omitida antes. */
   post(scheduleId: Id, dueDate: IsoDate, overrides?: PostOverrides): Promise<Mutation<PostedOccurrence>>;
+  /**
+   * Da una fecha por registrada con un movimiento que ya está anotado, sin anotar otro. Tiene que ser de la misma
+   * cuenta y tipo, a 5 días o menos y del mismo monto (o a menos de un 35 % si es estimado): `link_mismatch` dice qué
+   * no encaja. Si el fijo paga una deuda, el movimiento la abona, salvo que ya la abonara.
+   */
+  link(scheduleId: Id, dueDate: IsoDate, transactionId: Id, opts?: { principalMinor?: Minor }): Promise<Mutation<PostedOccurrence>>;
+  /** Fechas pendientes que un movimiento ya anotado podría cumplir, la más probable primero. Solo propone. */
+  linkCandidates(transactionId: Id): Promise<Array<ScheduleMatch<LinkableItem>>>;
   postMany(workspaceId: Id, items: ReadonlyArray<OccurrenceRef & PostOverrides>): Promise<Mutation<BulkResult<PostedOccurrence>>>;
   skip(scheduleId: Id, dueDate: IsoDate): Promise<Mutation<Occurrence>>;
   skipMany(workspaceId: Id, items: readonly OccurrenceRef[]): Promise<Mutation<BulkResult<OccurrenceRef>>>;
@@ -287,6 +304,7 @@ export function scheduleItems(st: UpcomingState, to: IsoDate): ScheduleAgendaIte
       mode: s.mode,
       state: stateOf(o.date, st.today),
       reason: reasonOf(st, s, o, rows.get(o.dueDate)),
+      values: s.values,
     }));
   });
   items.sort(byDate);
@@ -539,7 +557,7 @@ const occurrenceLine = (ref: OccurrenceRef, old: string | null, next: string) =>
 
 // ── Registrar ────────────────────────────────────────────────────────────────────────
 
-interface PostPlan {
+export interface PostPlan {
   schedule: Schedule;
   dueDate: IsoDate;
   draft: TxDraft | TransferDraft;
@@ -547,13 +565,13 @@ interface PostPlan {
   previous: string | null;
 }
 
-/** La fecha existe en el fijo y sigue sin registrar. */
-function requireOccurrence(st: UpcomingState, ref: OccurrenceRef): { schedule: Schedule; occurrence: RuleOccurrence; row: OccurrenceRow | undefined } {
+/** La fecha existe en el fijo y sigue sin registrar. `reopened`: su movimiento se anuló y se registra de nuevo. */
+function requireOccurrence(st: UpcomingState, ref: OccurrenceRef, reopened = false): { schedule: Schedule; occurrence: RuleOccurrence; row: OccurrenceRow | undefined } {
   const schedule = st.schedules.find((s) => s.id === ref.scheduleId);
   if (!schedule) throw new DomainError('not_found', { entity: 'schedule', id: ref.scheduleId });
   assertDate(ref.dueDate, { field: 'dueDate' });
   const row = rowsOf(st.rows, schedule.id).get(ref.dueDate);
-  if (row?.status === 'posted') throw new DomainError('occurrence_resolved', { ...pick(ref), transactionId: row.transactionId });
+  if (row?.status === 'posted' && !reopened) throw new DomainError('occurrence_resolved', { ...pick(ref), transactionId: row.transactionId });
   if (schedule.endedAt !== null) throw new DomainError('schedule_ended', { scheduleId: schedule.id });
   const occurrence = occurrenceOn(schedule.rule, ref.dueDate);
   if (occurrence === null) throw new DomainError('occurrence_not_due', pick(ref));
@@ -561,9 +579,16 @@ function requireOccurrence(st: UpcomingState, ref: OccurrenceRef): { schedule: S
 }
 const pick = (ref: OccurrenceRef): { scheduleId: Id; dueDate: IsoDate } => ({ scheduleId: ref.scheduleId, dueDate: ref.dueDate });
 
+/** ¿Consta como registrada, pero con un movimiento que se anuló? */
+async function postedThenVoided(tx: SqlExecutor, st: UpcomingState, ref: OccurrenceRef): Promise<boolean> {
+  const row = rowsOf(st.rows, ref.scheduleId).get(ref.dueDate);
+  if (row?.status !== 'posted') return false;
+  return (await tx.get<{ status: string }>('SELECT status FROM transactions WHERE id = ?', [row.transactionId]))?.status === 'voided';
+}
+
 /** Comprueba una fecha y arma su movimiento, sin escribir. Todo lo previsible sale aquí como DomainError. */
-async function planPost(tx: SqlExecutor, st: UpcomingState, ref: OccurrenceRef & PostOverrides): Promise<PostPlan> {
-  const { schedule: s, occurrence, row } = requireOccurrence(st, ref);
+export async function planPost(tx: SqlExecutor, st: UpcomingState, ref: OccurrenceRef & PostOverrides): Promise<PostPlan> {
+  const { schedule: s, occurrence, row } = requireOccurrence(st, ref, await postedThenVoided(tx, st, ref));
   const values = { ...s.values } as Record<Id, FieldValue | null>;
   for (const [fieldId, v] of Object.entries(normalizeValues(ref.values))) values[fieldId] = v;
   const common = {
@@ -590,7 +615,15 @@ async function planPost(tx: SqlExecutor, st: UpcomingState, ref: OccurrenceRef &
     if (st.debts.get(s.debtId)?.settledAt !== null) throw new DomainError('debt_settled', { debtId: s.debtId });
     if (common.amountMinor > 0) principalMinor = principalToStore(common.amountMinor, ref.principalMinor);
   }
-  return { schedule: s, dueDate: ref.dueDate, draft, principalMinor, previous: row?.status ?? null };
+  return { schedule: s, dueDate: ref.dueDate, draft, principalMinor, previous: row?.transactionId ?? row?.status ?? null };
+}
+
+/** Tras abonar: avisa si se pagó de más y dice si con esto quedó en cero. */
+async function afterPayment(ctx: UowCtx, st: UpcomingState, debtId: Id): Promise<void> {
+  const after = await requireDebt(ctx.tx, debtId);
+  warnOverpaid(ctx, after);
+  const before = st.debts.get(debtId);
+  if (before !== undefined) ctx.fact(debtCleared(after, before, after));
 }
 
 /**
@@ -629,7 +662,7 @@ async function withTaxes(tx: SqlExecutor, ws: WorkspaceContext, plans: readonly 
 }
 
 /** Anota lo planeado: movimientos, estado de cada fecha y abonos a deudas. Sin historial: lo escribe quien llama. */
-async function writePosts(ctx: UowCtx, st: UpcomingState, plans: readonly PostPlan[]): Promise<{ posted: PostedOccurrence[]; changes: AuditRecordInput['changes'] }> {
+export async function writePosts(ctx: UowCtx, st: UpcomingState, plans: readonly PostPlan[]): Promise<{ posted: PostedOccurrence[]; changes: AuditRecordInput['changes'] }> {
   const inserted = await insertMovements(ctx, st.ws, await withTaxes(ctx.tx, st.ws, plans));
   const posted = plans.map((p, i) => ({ scheduleId: p.schedule.id, dueDate: p.dueDate, transaction: inserted.items[i]![0]! }));
   await writeOccurrences(ctx, posted.map((p) => ({ scheduleId: p.scheduleId, dueDate: p.dueDate, status: 'posted', transactionId: p.transaction.id })));
@@ -639,11 +672,66 @@ async function writePosts(ctx: UowCtx, st: UpcomingState, plans: readonly PostPl
     return [{ debtId: p.schedule.debtId, kind: 'payment', amountMinor: p.principalMinor, date: t.date, note: '', transactionId: t.id }];
   });
   const debts = await insertDebtEntries(ctx, entries);
-  for (const debtId of new Set(entries.map((e) => e.debtId))) warnOverpaid(ctx, await requireDebt(ctx.tx, debtId));
+  for (const debtId of new Set(entries.map((e) => e.debtId))) await afterPayment(ctx, st, debtId);
   return {
     posted,
     changes: [...inserted.changes, ...plans.map((p, i) => occurrenceLine({ scheduleId: p.schedule.id, dueDate: p.dueDate }, p.previous, posted[i]!.transaction.id)), ...debts.changes],
   };
+}
+
+// ── Enlazar con lo ya anotado ────────────────────────────────────────────────────────
+
+/** El movimiento tal como se compara con un fijo. En transferencias manda el lado de salida. */
+function asMatchable(l: Loaded): { head: Transaction; movement: MatchableMovement } {
+  const head = l.other !== null && l.tx.direction === 'in' ? l.other.tx : l.tx;
+  const other = l.other === null ? null : head === l.tx ? l.other.tx : l.tx;
+  const { accountId, amountMinor, date, description } = head;
+  return { head, movement: { kind: head.kind as ScheduleKind, accountId, toAccountId: other?.accountId ?? null, amountMinor, date, description } };
+}
+const isDivided = (l: Loaded): boolean => l.receipt !== null && livePartsOf(l.receipt.members).length > 1;
+
+async function linkedDate(tx: SqlExecutor, transactionId: Id): Promise<OccurrenceRef | null> {
+  const row = await tx.get<{ schedule_id: string; due_date: string }>('SELECT schedule_id, due_date FROM schedule_occurrences WHERE transaction_id = ?', [transactionId]);
+  return row ? { scheduleId: row.schedule_id, dueDate: row.due_date } : null;
+}
+
+async function linkOne(ctx: UowCtx, st: UpcomingState, ref: OccurrenceRef, transactionId: Id, principal: Minor | undefined): Promise<{ schedule: Schedule; head: Transaction; changes: AuditRecordInput['changes'] } | Transaction> {
+  if (st.ws.workspace.archived_at !== null) throw new DomainError('workspace_archived', { workspaceId: st.ws.workspace.id });
+  const loaded = await loadOne(ctx.tx, transactionId);
+  const { head, movement } = asMatchable(loaded);
+  if (head.workspaceId !== st.ws.workspace.id) throw new DomainError('workspace_mismatch', { transactionId });
+  if (head.status !== 'active') throw new DomainError('already_voided', { id: transactionId });
+  const has = await linkedDate(ctx.tx, head.id);
+  if (has !== null && has.scheduleId === ref.scheduleId && has.dueDate === ref.dueDate) return head;
+  const { schedule: s, occurrence, row } = requireOccurrence(st, ref, await postedThenVoided(ctx.tx, st, ref));
+  if (has !== null) throw new DomainError('occurrence_resolved', { ...has, transactionId: head.id });
+  // Un fijo registrado no se divide (splits.ts), así que lo dividido tampoco se enlaza.
+  if (isDivided(loaded)) throw new DomainError('split_mismatch', { reason: 'link', transactionId });
+  const mismatch = scheduleMismatch(movement, { ...s, date: occurrence.date });
+  if (mismatch !== null) throw new DomainError('link_mismatch', { ...pick(ref), transactionId: head.id, reason: mismatch });
+
+  await writeOccurrences(ctx, [{ ...pick(ref), status: 'posted', transactionId: head.id }]);
+  const changes: AuditRecordInput['changes'] = [
+    occurrenceLine(ref, row?.transactionId ?? row?.status ?? null, head.id),
+    // La misma línea vista desde el movimiento, para que salga en su historial.
+    { entityId: head.id, path: 'schedule', old: null, new: pick(ref) },
+  ];
+  if (s.debtId !== null) {
+    const entry = await ctx.tx.get<{ debt_id: string; kind: string }>('SELECT debt_id, kind FROM debt_entries WHERE transaction_id = ? AND voided_at IS NULL', [head.id]);
+    if (entry !== undefined && (entry.debt_id !== s.debtId || entry.kind !== 'payment')) {
+      throw new DomainError('debt_transaction_linked', { transactionId: head.id, debtId: entry.debt_id });
+    }
+    if (entry === undefined) {
+      if (st.debts.get(s.debtId)?.settledAt !== null) throw new DomainError('debt_settled', { debtId: s.debtId });
+      assertOpenDates(st.closed, [head.date]);
+      const added = await insertDebtEntries(ctx, [
+        { debtId: s.debtId, kind: 'payment', amountMinor: principalToStore(head.amountMinor, principal), date: head.date, note: '', transactionId: head.id },
+      ]);
+      changes.push(...added.changes);
+      await afterPayment(ctx, st, s.debtId);
+    }
+  }
+  return { schedule: s, head, changes };
 }
 
 /** Valida y escribe un fijo dentro de la transacción de quien llama. Sin historial: devuelve sus líneas. */
@@ -920,6 +1008,34 @@ export function createSchedulesService(deps: CoreDeps): SchedulesService {
 
     async post(scheduleId, dueDate, overrides = {}) {
       return postOne({ ...overrides, scheduleId, dueDate }, await workspaceOf(scheduleId));
+    },
+
+    async link(scheduleId, dueDate, transactionId, opts = {}) {
+      const workspaceId = await workspaceOf(scheduleId);
+      return mutate(deps, workspaceId, 'schedules.link', async (ctx) => {
+        const st = await loadUpcoming(ctx.tx, workspaceId, today(), { includeEnded: true });
+        const done = await linkOne(ctx, st, { scheduleId, dueDate }, transactionId, opts.principalMinor);
+        if (!('head' in done)) return { scheduleId, dueDate, transaction: done }; // ya estaba
+        const { schedule, head: t, changes } = done;
+        await record(ctx, { ...schedule, accountId: t.accountId }, {
+          action: 'edit',
+          message: 'audit.schedule.link',
+          params: { seq: t.seq, kind: t.kind, amountMinor: t.amountMinor, description: schedule.description, date: t.date, dueDate },
+          changes,
+        });
+        return { scheduleId, dueDate, transaction: t };
+      });
+    },
+
+    async linkCandidates(transactionId) {
+      return readTx(deps, async (tx) => {
+        const workspaceId = await workspaceOfTransaction(tx, transactionId);
+        const loaded = await loadOne(tx, transactionId);
+        const { head, movement } = asMatchable(loaded);
+        if (head.status !== 'active' || head.kind === 'opening' || isDivided(loaded) || (await linkedDate(tx, head.id)) !== null) return [];
+        const items = scheduleItems(await loadUpcoming(tx, workspaceId, today()), addDays(head.date, LINK_DAYS));
+        return matchSchedules(movement, items as LinkableItem[]);
+      });
     },
 
     async postMany(workspaceId, items) {

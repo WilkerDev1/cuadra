@@ -2,6 +2,7 @@
 // otra cosa. Anular y restaurar, además, por lote: las reglas son las mismas. Todo termina con el libro verificado.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createTestCuadra, type TestCuadra } from '../../test/harness';
+import { seedInvoice } from '../../test/invoices';
 import { isDomainError } from '../errors';
 import { createEventBus } from '../events';
 import { insertSql, recordValues } from '../sql/rows';
@@ -10,6 +11,7 @@ import { mutate } from '../uow';
 import { createAuditWriter } from './audit';
 import { linksOf } from './movement-guard';
 import { balanceOf, codeOf, countRows, deactivateOption, seedAccount, seedField, seedWorkspace } from './movements.testkit';
+import { seedStatement } from './statements.testkit';
 
 const T = '2026-06-01T00:00:00.000Z';
 let h: TestCuadra;
@@ -71,21 +73,12 @@ async function debtPaidBy(m: Made, owed: Minor = 50_000): Promise<Id> {
   await debts().addPayment(debt, { transactionId: m.id });
   return debt;
 }
-async function statementWith(txId: Id, status: 'open' | 'done', accountId = cash): Promise<Id> {
-  const id = h.ids.next();
-  await h.driver.run('INSERT INTO statements (id, workspace_id, account_id, source, through_date, closing_minor, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 0, ?, ?)', [id, ws, accountId, 'manual', '2026-06-30', T, T]);
-  await h.driver.run('INSERT INTO statement_items (transaction_id, statement_id, created_at) VALUES (?, ?, ?)', [txId, id, T]);
-  if (status === 'done') await h.driver.run("UPDATE statements SET status = 'done', done_at = ? WHERE id = ?", [T, id]);
-  return id;
-}
+const statementWith = (txId: Id, status: 'open' | 'done', accountId = cash): Promise<Id> =>
+  seedStatement(h, { workspaceId: ws, accountId, transactionIds: [txId], status });
+const reopenStatement = (id: Id) => h.cuadra.reconciliation.reopen(id);
 /** Factura emitida que cobra parte del abono de `txId`. */
 async function invoicePaidBy(txId: Id, amountMinor: Minor, number = 7): Promise<Id> {
-  const id = h.ids.next();
-  await h.driver.run(
-    `INSERT INTO invoices (id, workspace_id, kind, number, status, issue_date, subtotal_minor, total_minor, issued_at, created_at, updated_at)
-     VALUES (?, ?, 'invoice', ?, 'issued', '2026-06-01', ?, ?, ?, ?, ?)`,
-    [id, ws, number, amountMinor, amountMinor, T, T, T],
-  );
+  const id = await seedInvoice(h, ws, { number, totalMinor: amountMinor });
   const entry = await h.driver.get<{ id: string }>('SELECT id FROM debt_entries WHERE transaction_id = ? AND voided_at IS NULL', [txId]);
   await h.driver.run('INSERT INTO invoice_payments (invoice_id, debt_entry_id, amount_minor, created_at) VALUES (?, ?, ?, ?)', [id, entry!.id, amountMinor, T]);
   return id;
@@ -129,7 +122,7 @@ describe.each<Via>(['movimiento', 'lote'])('anular por %s', (via) => {
     const m = await made(via);
     const statement = await statementWith(m.id, 'done');
     expect(await detailsOf(m.void())).toMatchObject({ code: 'movement_reconciled', id: m.id, statementId: statement });
-    await h.driver.run("UPDATE statements SET status = 'open', done_at = NULL WHERE id = ?", [statement]);
+    await reopenStatement(statement);
     await m.void();
     expect(await statusOf(m.id)).toBe('voided');
   });
@@ -294,7 +287,7 @@ describe.each<Via>(['movimiento', 'lote'])('restaurar por %s', (via) => {
     await m.void();
     const statement = await statementWith(m.id, 'done');
     expect(await codeOf(m.restore())).toBe('movement_reconciled');
-    await h.driver.run("UPDATE statements SET status = 'open', done_at = NULL WHERE id = ?", [statement]);
+    await reopenStatement(statement);
     await close('2026-05-31');
     expect(await codeOf(m.restore())).toBe('period_closed');
     await reopenPeriod();
@@ -335,7 +328,7 @@ describe('editar el monto', () => {
     expect(await codeOf(tx().update(m.id, { amountMinor: 1 }))).toBe('movement_reconciled');
     // Lo que no cambia lo que dice el banco, sí.
     await tx().update(m.id, { description: 'Pago de mayo' });
-    await h.driver.run("UPDATE statements SET status = 'open', done_at = NULL WHERE id = ?", [s]);
+    await reopenStatement(s);
     await tx().update(m.id, { amountMinor: 40_000 });
     await close('2026-05-31');
     expect(await codeOf(tx().update(m.id, { amountMinor: 1 }))).toBe('period_closed');
@@ -600,7 +593,7 @@ describe('pasar a otra cuenta', () => {
     expect(await codeOf(tx().moveToAccount(m.id, await seedAccount(h, await seedWorkspace(h))))).toBe('workspace_mismatch');
     const s = await statementWith(m.id, 'done');
     expect(await codeOf(tx().moveToAccount(m.id, bank))).toBe('movement_reconciled');
-    await h.driver.run("UPDATE statements SET status = 'open', done_at = NULL WHERE id = ?", [s]);
+    await reopenStatement(s);
     await close('2026-05-31');
     expect(await codeOf(tx().moveToAccount(m.id, bank))).toBe('period_closed');
     await reopenPeriod();

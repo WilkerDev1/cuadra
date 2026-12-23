@@ -7,6 +7,7 @@ import type { SqlExecutor } from '../ports';
 import { insertSql, recordValues, selectColumns, toWorkspace, type WorkspaceRecord } from '../sql/rows';
 import type { Currency, Id, Mutation, Workspace, WorkspaceSummary } from '../types';
 import { mutate, readTx, type CoreDeps, type UowCtx } from '../uow';
+import { balanceSql, inTotalSql } from './balances';
 
 export interface WorkspacesService {
   list(opts?: { includeArchived?: boolean }): Promise<WorkspaceSummary[]>;
@@ -170,6 +171,11 @@ const PURGE_STATEMENTS: readonly string[] = [
   'DELETE FROM workspaces WHERE id = :ws',
 ];
 
+/** Borra todas las filas de un espacio. Solo en modo mantenimiento; quien llama deja constancia en el historial. */
+export async function purgeRows(tx: SqlExecutor, id: Id): Promise<void> {
+  for (const sql of PURGE_STATEMENTS) await tx.run(sql, { ws: id });
+}
+
 // ── Servicio ─────────────────────────────────────────────────────────────────────────
 
 export function createWorkspacesService(deps: CoreDeps): WorkspacesService {
@@ -202,14 +208,14 @@ export function createWorkspacesService(deps: CoreDeps): WorkspacesService {
         WorkspaceRecord & { balance_minor: number; account_count: number; last_date: string | null }
       >(
         `SELECT ${selectColumns('workspaces', 'w')},
-           COALESCE((SELECT SUM(CASE t.direction WHEN 'in' THEN t.amount_minor ELSE -t.amount_minor END)
-                     FROM transactions t WHERE t.workspace_id = w.id AND t.status = 'active'
-                       AND t.account_id NOT IN (SELECT id FROM accounts WHERE held_for IS NOT NULL)), 0) AS balance_minor,
-           (SELECT COUNT(*) FROM accounts a WHERE a.workspace_id = w.id AND a.archived_at IS NULL AND a.held_for IS NULL) AS account_count,
+           COALESCE((SELECT SUM(${balanceSql('a')}) FROM accounts a
+                     WHERE a.workspace_id = w.id AND ${inTotalSql('a')}), 0) AS balance_minor,
+           (SELECT COUNT(*) FROM accounts a WHERE a.workspace_id = w.id AND ${inTotalSql('a')}) AS account_count,
            (SELECT MAX(t.date) FROM transactions t WHERE t.workspace_id = w.id AND t.status = 'active') AS last_date
          FROM workspaces w
          ${opts.includeArchived ? '' : 'WHERE w.archived_at IS NULL'}
          ORDER BY w.archived_at IS NOT NULL, w.sort_order, w.created_at, w.id`,
+        { today: deps.clock.today() },
       );
       return rows.map((r) => ({
         ...toWorkspace(r),
@@ -355,7 +361,7 @@ export function createWorkspacesService(deps: CoreDeps): WorkspacesService {
           JSON.stringify({ reason: 'workspace_purge', workspaceId: id }),
           now,
         ]);
-        for (const sql of PURGE_STATEMENTS) await ctx.tx.run(sql, { ws: id });
+        await purgeRows(ctx.tx, id);
         await ctx.tx.run(
           "UPDATE settings SET value = 'null', updated_at = ? WHERE scope_id = '' AND key = 'workspace.lastOpened' AND value = ?",
           [now, JSON.stringify(id)],

@@ -1,7 +1,9 @@
-import { createHashRouter, Navigate, useParams, type RouteObject } from 'react-router';
+import { lazy, type ComponentType } from 'react';
+import { createHashRouter, createPath, Navigate, parsePath, resolvePath, useParams, type DataRouter, type RouteObject } from 'react-router';
 import { useAuth } from './data/auth';
 import { features as collected } from './registry/collect';
-import type { FeatureModule, FeatureRoute } from './registry/types';
+import { nextTrail, spotOf } from './registry/trail';
+import type { FeatureModule, FeatureRoute, RouteHandle } from './registry/types';
 import { AppShell } from './shell/AppShell';
 import { LoadingScreen } from './shell/LoadingScreen';
 import { MorePage } from './shell/MorePage';
@@ -11,23 +13,25 @@ import { WorkspaceStatus } from './shell/WorkspaceStatus';
 import { SHARE_PATH } from './state/sharedText';
 import { useUiStore } from './state/uiStore';
 
-export interface RouteHandle {
-  presentation: 'page' | 'sheet';
-  titleKey?: string;
-  sheetHeight?: 'half' | 'tall' | 'full';
-  fab?: false;
-}
-
 function toRoute(route: FeatureRoute): RouteObject {
+  let ready: ComponentType | null = null;
+  let screen: ComponentType | null = null;
+  const load = async () => {
+    ready = (await route.lazy()).Component;
+    return { Component: ready };
+  };
+  const { titleKey, sheetHeight, fab, behind } = route;
   const handle: RouteHandle = {
     presentation: route.presentation ?? 'page',
-    ...(route.titleKey === undefined ? {} : { titleKey: route.titleKey }),
-    ...(route.sheetHeight === undefined ? {} : { sheetHeight: route.sheetHeight }),
-    ...(route.fab === undefined ? {} : { fab: route.fab }),
+    // El mismo componente siempre: si cambiara de «por cargar» a «cargado», la página se volvería a montar.
+    screen: () => (screen ??= ready ?? lazy(async () => ({ default: (await load()).Component }))),
+    ...(titleKey === undefined ? {} : { titleKey }),
+    ...(sheetHeight === undefined ? {} : { sheetHeight }),
+    ...(fab === undefined ? {} : { fab }),
+    ...(behind === undefined ? {} : { behind }),
   };
-  const lazy = async () => ({ Component: (await route.lazy()).Component });
-  if (route.path === '') return { index: true, lazy, handle };
-  return { path: route.path, lazy, handle };
+  if (route.path === '') return { index: true, lazy: load, handle };
+  return { path: route.path, lazy: load, handle };
 }
 
 /** Solo si ninguna feature reclama `/` (la dueña es `workspaces`): abre el último espacio o la bienvenida. */
@@ -62,10 +66,14 @@ export function buildRoutes(features: readonly FeatureModule[]): RouteObject[] {
   const claimsRoot = all.some((r) => r.scope === 'root' && r.path === '');
   const claimsWorkspaceIndex = all.some((r) => r.scope === 'workspace' && r.path === '');
   // «Más» es del shell (la página móvil con lo que no cabe en la barra inferior): ninguna feature la define.
-  const more: RouteObject = { path: 'mas', element: <MorePage />, handle: { presentation: 'page', titleKey: 'common.more.title' } satisfies RouteHandle };
-  const workspaceChildren: RouteObject[] = claimsWorkspaceIndex
-    ? [more, ...workspaceRoutes]
-    : [{ index: true, element: <WorkspaceStatus /> }, more, ...workspaceRoutes];
+  const more: RouteObject = {
+    path: 'mas',
+    element: <MorePage />,
+    handle: { presentation: 'page', titleKey: 'common.more.title', screen: () => MorePage } satisfies RouteHandle,
+  };
+  const status: RouteObject = { index: true, element: <WorkspaceStatus />, handle: { presentation: 'page', screen: () => WorkspaceStatus } satisfies RouteHandle };
+  const workspaceChildren: RouteObject[] = claimsWorkspaceIndex ? [more, ...workspaceRoutes] : [status, more, ...workspaceRoutes];
+  const workspace: RouteObject = { path: '/e/:wsId', children: workspaceChildren };
   return [
     {
       path: '/',
@@ -80,13 +88,42 @@ export function buildRoutes(features: readonly FeatureModule[]): RouteObject[] {
         },
         { path: 'atajo/:tipo', element: <ShortcutRedirect /> },
         { path: SHARE_PATH.slice(1), element: <SharedRedirect /> },
-        { path: 'e/:wsId', element: <AppShell />, children: workspaceChildren },
+        { ...workspace, element: <AppShell routes={[workspace]} /> },
         { path: '*', element: <NotFound /> },
       ],
     },
   ];
 }
 
+/**
+ * Cada navegación lleva en su entrada qué página queda detrás (`registry/trail.ts`), venga de `useGo`, de un `<Link>` o
+ * de un `<Navigate>`: ninguna pantalla tiene que acordarse.
+ */
+function withTrail(router: DataRouter, routes: RouteObject[]): DataRouter {
+  const navigate = router.navigate.bind(router);
+  router.navigate = (async (to: Parameters<DataRouter['navigate']>[0] | number | null, opts?: Parameters<DataRouter['navigate']>[1]) => {
+    if (to === null) return navigate(to, opts);
+    if (typeof to === 'number') return navigate(to);
+    const here = router.state.location;
+    const from = spotOf(routes, here);
+    let target: string | typeof to = to;
+    const parts = typeof to === 'string' ? parsePath(to) : to;
+    // Cambiar el filtro de la lista con una ficha al lado: la dirección que cambia es la de la lista, no la de la ficha.
+    if (parts.pathname === undefined && parts.search !== undefined && from.trail !== null && opts?.fromRouteId !== router.state.matches.at(-1)?.route.id) {
+      target = createPath({ ...parts, pathname: parsePath(from.trail.bg).pathname ?? '/' });
+    }
+    const { pathname } = parts.pathname === undefined ? { pathname: typeof target === 'string' ? (parsePath(target).pathname ?? here.pathname) : here.pathname } : resolvePath(to, here.pathname);
+    const trail = nextTrail(routes, from, pathname, opts?.replace === true);
+    if (trail === null) return navigate(target, opts);
+    const { state, ...rest } = opts ?? {};
+    // De ficha a ficha se mueve solo el contenido de la hoja (AppShell): la página entera no hace transición.
+    const inside = from.trail !== null ? { viewTransition: false } : {};
+    return navigate(target, { ...rest, ...inside, state: { ...(state as object | null | undefined), trail } });
+  }) as DataRouter['navigate'];
+  return router;
+}
+
 export function createRouter(features: readonly FeatureModule[] = collected) {
-  return createHashRouter(buildRoutes(features));
+  const routes = buildRoutes(features);
+  return withTrail(createHashRouter(routes), routes);
 }

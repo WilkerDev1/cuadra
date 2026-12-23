@@ -49,6 +49,17 @@ export default {
   // ── Respaldo ──
   'audit.backup.restore': 'Se restauró un respaldo del {backupCreatedAt}',
   'audit.workspace.import': 'Se importó el espacio «{sourceName}» desde un respaldo como «{name}»',
+  'audit.workspace.import_paused': 'Se importó el espacio «{sourceName}» desde un respaldo como «{name}», con sus fijos automáticos en pausa',
+
+  // ── Contador ──
+  'audit.question.ask': 'Se preguntó: {text}',
+  'audit.question.answer': 'Se contestó «{text}»: {answer}',
+  'audit.question.close': '{count, plural, one {Se cerró una pregunta} other {Se cerraron # preguntas}}',
+  'audit.question.reopen': 'Se volvió a abrir una pregunta',
+  'audit.review.open': 'Se abrió el libro de «{name}» para revisarlo',
+  'audit.review.renew': 'Llegó un libro más nuevo de «{name}»',
+  'audit.review.reapply': '{count, plural, one {Llegó un libro más nuevo y se volvió a poner # cambio} other {Llegó un libro más nuevo y se volvieron a poner # cambios}}',
+  'audit.review.apply': '{applied, plural, =0 {Se revisó lo que devolvió {from} sin aplicar nada} one {Se aplicó # cambio de {from}} other {Se aplicaron # cambios de {from}}}',
 
   // ── Espacios ──
   'audit.workspace.create': 'Se creó el espacio «{name}»',
@@ -94,6 +105,7 @@ export default {
   'audit.schedule.resume': '{skipped, plural, =0 {Se reanudó el fijo «{description}»} one {Se reanudó el fijo «{description}» (se omitió # fecha de la pausa)} other {Se reanudó el fijo «{description}» (se omitieron # fechas de la pausa)}}',
   'audit.schedule.end': 'Se terminó el fijo «{description}»',
   'audit.schedule.post': 'Se registró el n.º {seq} de un fijo: {description}',
+  'audit.schedule.link': 'El n.º {seq} se enlazó con el fijo «{description}»',
   'audit.schedule.auto': 'Se registró solo el n.º {seq}: {description}',
   'audit.schedule.post_many': '{count, plural, one {Se registró # fecha de los fijos} other {Se registraron # fechas de los fijos}}',
   'audit.schedule.skip': 'Se omitió «{description}» del {dueDate}',
@@ -154,6 +166,13 @@ export default {
   'audit.cash.match': 'Se contó «{name}» y cuadró',
   'audit.cash.count': 'Se contó «{name}» y no cuadró',
   'audit.cash.adjusted': 'Se contó «{name}» y se anotó el ajuste n.º {seq}',
+  'audit.statement.start': 'Se empezó a conciliar «{name}» hasta el {through}',
+  'audit.statement.record': '{count, plural, one {Se anotó # movimiento desde el estado de cuenta de «{name}»} other {Se anotaron # movimientos desde el estado de cuenta de «{name}»}}',
+  'audit.statement.group': 'Se emparejaron {count} líneas del banco con un movimiento en «{name}»',
+  'audit.statement.ignore': '{count, plural, one {Se dejó fuera # línea del banco} other {Se dejaron fuera # líneas del banco}} en «{name}»: {reason}',
+  'audit.statement.done': 'Se concilió «{name}» hasta el {through}',
+  'audit.statement.reopen': 'Se reabrió la conciliación de «{name}» hasta el {through}',
+  'audit.statement.discard': 'Se descartó la conciliación de «{name}» hasta el {through}',
   'audit.signal.review': 'Se marcó una señal como revisada',
   'audit.signal.review_note': 'Se marcó una señal como revisada: {note}',
   'audit.signal.unreview': 'Una señal volvió a quedar sin revisar',

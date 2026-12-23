@@ -6,6 +6,7 @@
 //   - no cuenta si se anuló, si su movimiento está anulado o si le cambiaron el sentido.
 // Así, anular un pago devuelve la deuda sola y restaurarlo la vuelve a bajar.
 import { DomainError } from '../errors';
+import { debtCleared } from '../facts';
 import { MAX_MINOR, Money } from '../money';
 import type { SqlExecutor } from '../ports';
 import { insertSql, parseTaxes, recordValues, selectColumns, type DebtEntryRecord } from '../sql/rows';
@@ -387,7 +388,7 @@ const movementOf = (t: Transaction): DebtEntryMovement => ({
   status: t.status,
 });
 
-interface AddedEntry {
+export interface AddedEntry {
   entryId: Id;
   movement: DebtEntryMovement | null;
   changes: AuditRecordInput['changes'];
@@ -398,7 +399,7 @@ interface AddedEntry {
 const withheldIn = (ws: WorkspaceContext, taxes: readonly TaxAmount[]): Minor =>
   Money.sum(taxes.filter((x) => ws.taxes.get(x.taxId)?.kind === 'withholding').map((x) => x.amountMinor));
 
-/** Con `invoices`, un abono va primero a esas facturas. */
+/** Añade una línea a la deuda, con su movimiento si hace falta. Sin historial: lo escribe quien llama. Con `invoices`, un abono va primero a esas facturas. */
 export async function addEntry(ctx: UowCtx, ws: WorkspaceContext, debt: DebtSummary, kind: DebtEntry['kind'], input: DebtChargeInput, invoices: NewDebtEntry['invoices'] = []): Promise<AddedEntry> {
   const note = cleanNote(input.note);
   let movement: DebtEntryMovement | null = null;
@@ -552,6 +553,7 @@ export function createDebtsService(deps: CoreDeps): DebtsService {
       const after = await requireDebt(ctx.tx, id);
       if (kind === 'payment') warnOverpaid(ctx, after);
       else if (debt.side === 'owed') await warnCreditLimit(ctx, workspaceId, debt.contactId);
+      ctx.fact(debtCleared(after, debt, after));
       const entry = (await loadEntries(ctx.tx, id)).find((e) => e.id === added.entryId)!;
       return { debt: after, entry, transaction: added.movement };
     });

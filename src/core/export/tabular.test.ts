@@ -46,6 +46,7 @@ const row = (over: Partial<TransactionRow>): TransactionRow => ({
   batchId: null,
   transferGroupId: null,
   counterpart: null,
+  statement: null,
   recordedAt: '2026-06-01T00:00:00.000Z',
   updatedAt: '2026-06-01T00:00:00.000Z',
   values: {},

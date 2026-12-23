@@ -51,8 +51,8 @@ export function classify(relPath: string): Node {
   return { layer: 'other', path };
 }
 
-/** Módulos puros de core que la UI puede importar (todo menos servicios, SQL y unidad de trabajo). */
-const isPureCore = (path: string) => path.startsWith('core/') && !/^core\/(services|sql|uow|ports)(\/|$)/.test(path);
+/** Módulos puros de core que la UI puede importar (todo menos servicios, libros, SQL y unidad de trabajo). */
+const isPureCore = (path: string) => path.startsWith('core/') && !/^core\/(services|books|sql|uow|ports)(\/|$)/.test(path);
 const isCoreFacade = (path: string) => path === 'core/index';
 
 type Verdict = string | null;
@@ -201,6 +201,33 @@ export function findViolations(files: string[]): string[] {
   }
   return violations;
 }
+
+/**
+ * Navegar desde una feature es `useGo` (transición, relevo de la fila). `onboarding` está en obras en otra rama: su
+ * nombre sale de aquí cuando termine.
+ */
+const NAVIGATES_ON_ITS_OWN = ['features/onboarding/'];
+
+export function findLooseNavigation(files: string[]): string[] {
+  return files.flatMap((file) => {
+    const rel = relative(SRC, file).split(sep).join('/');
+    if (classify(rel).layer !== 'feature' || NAVIGATES_ON_ITS_OWN.some((p) => rel.startsWith(p))) return [];
+    return /\buseNavigate\b/.test(stripComments(readFileSync(file, 'utf8'))) ? [`${rel}: usa useGo de app/registry/navigation, no useNavigate`] : [];
+  });
+}
+
+describe('archivos', () => {
+  it('guardar y compartir archivos vive en un solo sitio', () => {
+    const owners = walk(SRC).filter((f) => classify(relative(SRC, f)).layer !== 'test' && /navigator\.share|showSaveFilePicker|createObjectURL\(blob\)/.test(stripComments(readFileSync(f, 'utf8'))));
+    expect(owners.map((f) => relative(SRC, f))).toEqual([join('app', 'data', 'download.ts')]);
+  });
+});
+
+describe('navegación', () => {
+  it('ninguna feature navega con useNavigate suelto', () => {
+    expect(findLooseNavigation(walk(SRC))).toEqual([]);
+  });
+});
 
 describe('reglas de dependencia (ARCHITECTURE.md 1.3)', () => {
   it('el árbol actual no viola ninguna regla', () => {
