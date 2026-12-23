@@ -250,7 +250,7 @@
 @container ins (width >= 40rem) { .ins-menu--compact { display: none; } }
 
 /* Gastos hormiga */
-.small { display: grid; gap: var(--s-3); }
-.small__head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--s-1) var(--s-4); }
-.small__cap { justify-self: start; }
-.small__sum { display: grid; justify-items: start; gap: var(--s-1); padding-block-end: var(--s-3); }
+.hormiga { display: grid; gap: var(--s-3); }
+.hormiga__head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--s-1) var(--s-4); }
+.hormiga__cap { justify-self: start; }
+.hormiga__sum { display: grid; justify-items: start; gap: var(--s-1); padding-block-end: var(--s-3); }

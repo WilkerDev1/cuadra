@@ -166,8 +166,9 @@ function labelOf(list: readonly SmallTx[]): string {
 
 // ── La lista ─────────────────────────────────────────────────────────────────────────
 
-/** Menos veces que estas no es una costumbre. */
+/** Menos veces que estas no es una costumbre. En un período largo, lo de una vez al mes es un fijo, no una hormiga. */
 const MIN_TIMES = 3;
+const timesFor = (days: number): number => Math.max(MIN_TIMES, Math.floor(days / 30) + 2);
 const YEAR_WINDOW = 90;
 
 /** a × num ÷ den, exacto, con un redondeo (la mitad sube). */
@@ -234,12 +235,13 @@ export function smallSpend(input: {
   }
 
   const before = previousRange(range, end);
+  const minTimes = timesFor(diffDays(range.from > stats.first ? range.from : stats.first, end) + 1);
   const paceFrom = [addDays(end, 1 - YEAR_WINDOW), stats.first].sort().at(-1)!;
   const paceDays = diffDays(paceFrom, end) + 1;
   const sum = (list: readonly SmallTx[]) => list.reduce((s, t) => s + t.amountMinor, 0);
   const groups = merged.flatMap(({ key, known, list }): SmallGroup[] => {
     const inside = list.filter((t) => t.date >= range.from);
-    if (inside.length < MIN_TIMES) return [];
+    if (inside.length < minTimes) return [];
     const totalMinor = sum(inside);
     const previousMinor = sum(list.filter((t) => t.date >= before.from && t.date <= before.to));
     const categories = new Map<Id, number>();

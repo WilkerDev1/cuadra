@@ -1,4 +1,4 @@
-.subs { display: grid; gap: var(--section-gap); }
+.subs { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--section-gap); }
 .subs-ideas { display: grid; gap: var(--s-3); }
 .subs-answer { display: flex; align-items: center; gap: var(--s-1); }
 .subs-news { color: var(--c-warn); font-weight: var(--w-medium); }
