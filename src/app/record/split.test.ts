@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { linesOf, problemOf, restOf, toParts, type PartLine } from './split';
+import { linesOf, linesOfDraft, problemOf, restOf, toParts, type PartLine } from './split';
 
 const line = (key: string, minor: number | null, optionId: string | null = null): PartLine => ({ key, minor, optionId });
 const category = { id: 'cat' };
@@ -23,6 +23,11 @@ describe('repartir una compra', () => {
     const tx = (id: string, amountMinor: number, optionId?: string) => ({ id, amountMinor, values: optionId === undefined ? {} : { cat: { type: 'list' as const, optionId } } });
     expect(linesOf([tx('m1', 700, 'x'), tx('m2', 300)], category)).toEqual([{ key: 'm1', id: 'm1', optionId: 'x', minor: 700 }, { key: 'm2', id: 'm2', optionId: null, minor: 300 }]);
     expect(linesOf([tx('m1', 700)], category)).toEqual([{ key: 'm1', id: 'm1', optionId: null, minor: 700 }, { key: 'new-1', optionId: null, minor: null }]);
+  });
+  it('duplicar una compra dividida trae sus partes, que todavía no son de nadie', () => {
+    const lines = linesOfDraft([{ amountMinor: 700, values: { cat: { type: 'list', optionId: 'x' } } }, { amountMinor: 300, values: { cat: null } }], category);
+    expect(lines).toEqual([{ key: 'part-0', optionId: 'x', minor: 700 }, { key: 'part-1', optionId: null, minor: 300 }]);
+    expect(problemOf(1_000, lines)).toBeNull();
   });
   it('quitar la categoría de una parte se guarda; sin campo de categoría no se toca nada', () => {
     const lines = [line('a', null, 'x'), { ...line('b', 300), id: 'm2' }];

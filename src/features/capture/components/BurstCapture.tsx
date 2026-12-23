@@ -39,7 +39,6 @@ export function BurstCapture({ initialAccountId, initialKind }: { initialAccount
   const [descFocused, setDescFocused] = useState(false);
   const [panel, setPanel] = useState<'account' | 'control' | null>(null);
   const pickAccount = panel === 'account';
-  const [descError, setDescError] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [focusSignal, setFocusSignal] = useState(0);
@@ -61,11 +60,7 @@ export function BurstCapture({ initialAccountId, initialKind }: { initialAccount
   const save = useSaveBatch();
 
   const add = (minor: Minor) => {
-    const desc = resolveDescription(description, values, fields);
-    if (desc === '') {
-      setDescError(true);
-      return;
-    }
+    const desc = resolveDescription(description, values, fields, tGlobal(`ui.kind.${kind}`));
     // En la ráfaga el único campo que se elige es la categoría: es el único que se puede exigir.
     const missing = category === undefined ? [] : missingFields(values, [category], required);
     if (missing.length > 0) {
@@ -78,7 +73,6 @@ export function BurstCapture({ initialAccountId, initialKind }: { initialAccount
     setEditing(null);
     setExpr('');
     setDescription('');
-    setDescError(false);
     setSaveError(null);
     setFocusSignal((n) => n + 1);
   };
@@ -184,7 +178,6 @@ export function BurstCapture({ initialAccountId, initialKind }: { initialAccount
           value={description}
           onChange={(v) => {
             setDescription(v);
-            if (v.trim() !== '') setDescError(false);
           }}
           onPick={(s) => {
             setDescription(s.description);
@@ -192,7 +185,6 @@ export function BurstCapture({ initialAccountId, initialKind }: { initialAccount
             setFocusSignal((n) => n + 1);
           }}
           kind={kind}
-          error={descError ? t('description.required') : null}
           onDone={() => setFocusSignal((n) => n + 1)}
           suggestWhenIdle={false}
           onFocusChange={setDescFocused}

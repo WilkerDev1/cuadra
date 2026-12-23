@@ -2,12 +2,12 @@
 // Todo el acceso a datos va por `useCuadraQuery` / hooks de app/data sobre los servicios del núcleo.
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useCuadra } from '../../app/data/CuadraProvider';
-import { queryDefs } from '../../app/data/queryDefs';
+import { queryDefs, TX_TABLES } from '../../app/data/queryDefs';
 import { useCuadraQuery } from '../../app/data/useCuadraQuery';
 import { useSetting, useWorkspace, useWorkspaceId } from '../../app/data/hooks';
 import { useBreakpoint } from '../../app/state/breakpoint';
 import { useToday } from '../../app/state/day';
-import { parseQuickText, type Currency, type FieldValues, type Id, type Minor, type TransferDraft, type TxDraft, type TxKind, type Warning } from '../../core';
+import { parseQuickText, type Currency, type DescriptionSuggestion, type FillContext, type Id, type Minor, type TransferDraft, type TxDraft, type TxKind, type Warning } from '../../core';
 import { getLocale } from '../../i18n/format';
 import { amountParts, DEFAULT_CURRENCY } from '../../ui';
 import { conceptsToLookUp, mergeSuggestions, type Reading } from './logic/quick';
@@ -79,12 +79,6 @@ export function useSoftWarnings(draft: TxDraft | TransferDraft | null, editingId
   return q.data ?? [];
 }
 
-export interface DescriptionSuggestion {
-  description: string;
-  uses: number;
-  lastValues: FieldValues;
-}
-
 /** Conceptos recientes que empiezan por lo escrito (los más usados primero). */
 export function useSuggestions(prefix: string, kind: 'income' | 'expense'): DescriptionSuggestion[] {
   const ws = useWorkspaceId();
@@ -96,6 +90,12 @@ export function useSuggestions(prefix: string, kind: 'income' | 'expense'): Desc
     keepPrevious: true,
   });
   return q.data ?? [];
+}
+
+/** Las costumbres del espacio, para rellenar solo. Se leen una vez y se consultan en cada tecla. */
+export function useFillContext(enabled: boolean): FillContext | undefined {
+  const ws = useWorkspaceId();
+  return useCuadraQuery({ key: ['capture.fill', ws], tables: [...TX_TABLES, 'taxes', 'option_taxes'], fn: (c) => c.transactions.fillContext(ws), enabled, keepPrevious: true }).data;
 }
 
 const NONE: readonly Id[] = [];

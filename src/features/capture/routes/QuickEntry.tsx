@@ -6,9 +6,10 @@ import { useEffect, useState } from 'react';
 import { Navigate, useSearchParams } from 'react-router';
 import { useSheet } from '../../../app/registry/sheet';
 import { useT } from '../../../i18n';
-import { useAccounts, useTransaction, useWorkspaceId } from '../../../app/data/hooks';
+import { useAccounts, useFormSchema, useTransaction, useWorkspaceId } from '../../../app/data/hooks';
 import { queryDefs } from '../../../app/data/queryDefs';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
+import { linesOfDraft } from '../../../app/record/split';
 import { clearSharedText, peekSharedText } from '../../../app/state/sharedText';
 import type { Transaction } from '../../../core';
 import { EntryForm } from '../components/EntryForm';
@@ -17,7 +18,7 @@ import { LoadError, Loading, NoAccounts, OtherWorkspace, VoidedNotice } from '..
 import { TransferForm } from '../components/TransferForm';
 import { useCurrency, useToday } from '../hooks';
 import { exprFromMinor } from '../logic/amount';
-import { parseEntryParams, pickAccount, stateFromTransaction, type EntryParams } from '../logic/entry';
+import { categoryField, parseEntryParams, pickAccount, stateFromTransaction, type EntryParams } from '../logic/entry';
 import { clearInbox, peekInbox } from '../logic/inbox';
 import '../capture.css';
 
@@ -63,6 +64,7 @@ function NewEntry({ params, monto, textMode, text }: { params: EntryParams; mont
     <EntryForm
       key={textMode ? 'texto' : 'campos'}
       initial={{ kind, accountId, expr, date: today, description: '', notes: '', values: {} }}
+      accountSaid={params.accountId === accountId}
       quick={{ incoming, onIncomingRead: clearSharedText, reading: delivered, open: textMode }}
     />
   );
@@ -77,7 +79,8 @@ function DuplicateEntry({ id }: { id: string }) {
     tables: ['transactions', 'transaction_field_values', 'fields', 'field_options'],
     fn: (c) => c.transactions.duplicate(id),
   });
-  if (dup.isPending || accounts.isPending) return <Loading />;
+  const schema = useFormSchema(dup.data !== undefined && 'kind' in dup.data ? dup.data.kind : 'expense');
+  if (dup.isPending || accounts.isPending || schema.isPending) return <Loading />;
   if (dup.isError) return <LoadError error={dup.error} onRetry={() => void dup.refetch()} />;
   const d = dup.data;
   const own = new Set((accounts.data ?? []).map((a) => a.id));
@@ -96,7 +99,10 @@ function DuplicateEntry({ id }: { id: string }) {
         description: d.description,
         notes: d.notes ?? '',
         values: d.values ?? {},
+        taxes: (d.taxes ?? []).map((x) => x.taxId),
       }}
+      accountSaid
+      {...('parts' in d ? { parts: linesOfDraft(d.parts, categoryField(schema.data?.fields ?? [])) } : {})}
     />
   );
 }

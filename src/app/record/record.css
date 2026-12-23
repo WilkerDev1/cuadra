@@ -57,6 +57,14 @@ span.rec-tile__face { cursor: default; }
 .rec-viewer__bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--s-2); }
 .rec-viewer__steps { display: flex; align-items: center; gap: var(--s-1); font: var(--type-label-lg); }
 
+/* ── Impuestos ── */
+.rec-taxes { display: grid; gap: var(--s-2); margin: 0; padding: 0; border: 0; min-inline-size: 0; }
+.rec-taxes legend { padding: 0; margin-block-end: var(--s-2); font: var(--type-label-lg); }
+.rec-taxes__chips { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+.rec-taxes__note { margin: 0; font: var(--type-body-sm); color: var(--c-on-surface-variant); font-variant-numeric: var(--num); }
+.rec-taxes__note:empty { display: none; }
+.rec-taxes__note[data-warn] { color: var(--c-warn); }
+
 /* ── Reparto ── */
 .rec-split { container: split / inline-size; display: grid; gap: var(--s-2); }
 .rec-split__list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--seg-gap); outline: none; }

@@ -4,7 +4,7 @@ import { Camera, ChevronLeft, ChevronRight, Download, FileText, ImagePlus, Trash
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import type { Attachment, Id, NewAttachment } from '../../core';
 import { useT } from '../../i18n';
-import { Button, IconButton, LoadingIndicator, Sheet, cx } from '../../ui';
+import { Button, Chip, IconButton, LoadingIndicator, Sheet, cx } from '../../ui';
 import { useCuadra } from '../data/CuadraProvider';
 import { hasNativeSaver, localUrl, saveFileOrWarn } from '../data/download';
 import { errorMessage } from '../data/errorMessage';
@@ -20,15 +20,19 @@ const ACCEPT = 'image/*,application/pdf';
 /** Con el dedo hay cámara; con ratón, `capture` no hace nada y serían dos botones para lo mismo. */
 const hasCamera = (): boolean => typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
 
-/** Guarda archivos en un movimiento: los prepara de uno en uno, dice los que no sirven y deja deshacer. */
-export function useAttach(): { attach: (transactionId: Id, files: readonly File[]) => Promise<void>; busy: boolean } {
+/**
+ * Guarda archivos en un movimiento: los prepara de uno en uno, dice los que no sirven y deja deshacer. `quiet`: van con un
+ * movimiento recién anotado, cuyo aviso ya deshace todo.
+ */
+export function useAttach(): { attach: (transactionId: Id, files: readonly File[], opts?: { quiet?: boolean }) => Promise<void>; busy: boolean } {
   const cuadra = useCuadra();
   const t = useT();
   const run = useReversible();
   const pushToast = usePushToast();
   const [busy, setBusy] = useState(false);
   const attach = useCallback(
-    async (transactionId: Id, files: readonly File[]) => {
+    async (transactionId: Id, files: readonly File[], { quiet = false }: { quiet?: boolean } = {}) => {
+      if (files.length === 0) return;
       setBusy(true);
       try {
         const ready: NewAttachment[] = [];
@@ -48,7 +52,7 @@ export function useAttach(): { attach: (transactionId: Id, files: readonly File[
               for (const a of added) await cuadra.attachments.remove(a.id);
             };
           },
-          { key: 'common.receipt.added', params: { n: ready.length } },
+          quiet ? undefined : { key: 'common.receipt.added', params: { n: ready.length } },
         );
       } finally {
         setBusy(false);
@@ -137,6 +141,34 @@ export function AddReceipt({ onFiles, busy = false, more = false, over = false }
       <input ref={photo} type="file" accept="image/*" capture="environment" hidden tabIndex={-1} aria-hidden="true" data-receipt="camera" onChange={(e) => pick(e.currentTarget)} />
       <input ref={file} type="file" accept={ACCEPT} multiple hidden tabIndex={-1} aria-hidden="true" data-receipt="file" onChange={(e) => pick(e.currentTarget)} />
     </div>
+  );
+}
+
+/** La cámara a un toque, para el formulario del móvil: cuántas van y otra más. */
+export function PhotoChip({ count, onFiles }: { count: number; onFiles: (files: File[]) => void }) {
+  const t = useT('common');
+  const photo = useRef<HTMLInputElement>(null);
+  return (
+    <>
+      <Chip icon={Camera} selected={count > 0} aria-label={count === 0 ? t('receipt.photo') : t('receipt.photoMore', { n: count })} onClick={() => photo.current?.click()}>
+        {count === 0 ? '' : String(count)}
+      </Chip>
+      <input
+        ref={photo}
+        type="file"
+        accept="image/*"
+        capture="environment"
+        hidden
+        tabIndex={-1}
+        aria-hidden="true"
+        data-receipt="camera"
+        onChange={(e) => {
+          const files = [...(e.currentTarget.files ?? [])];
+          e.currentTarget.value = '';
+          if (files.length > 0) onFiles(files);
+        }}
+      />
+    </>
   );
 }
 

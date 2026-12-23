@@ -256,14 +256,14 @@ button.ui-inout__half:active { border-radius: var(--shape-lg); }
   display: grid; place-items: center;
   min-block-size: var(--key-h);
   border-radius: calc(var(--key-h) / 2);
-  background-color: color-mix(in oklab, var(--card) 78%, var(--kind-tone, var(--c-primary)) 6%); color: var(--c-on-surface);
+  background-color: var(--card); color: var(--c-on-surface);
   font: 500 1.625rem/1 var(--font); font-variant-numeric: var(--num);
   touch-action: manipulation; user-select: none; -webkit-user-select: none;
   transition: border-radius var(--motion-spatial-fast), --state var(--motion-effects-fast);
 }
 .ui-key svg { inline-size: 1.5rem; block-size: 1.5rem; }
 .ui-key:active { border-radius: var(--shape-lg); }
-.ui-key--op, .ui-key--del { background-color: color-mix(in oklab, var(--kind-tone, var(--c-primary)) 16%, var(--card)); color: var(--c-on-surface); }
+.ui-key--op, .ui-key--del { background-color: var(--c-secondary-container); color: var(--c-on-secondary-container); }
 .ui-keypad__actions { display: grid; grid-template-columns: 1fr 3fr; gap: var(--s-1); }
 .ui-keypad__actions.is-single { grid-template-columns: 1fr; }
 .ui-keypad__actions .ui-btn { inline-size: 100%; }

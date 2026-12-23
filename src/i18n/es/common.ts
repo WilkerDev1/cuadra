@@ -110,8 +110,14 @@ export default {
   'common.split.few': 'Añade al menos otra parte.',
   'common.split.empty': 'Cada parte necesita un monto.',
 
+  'common.tax.label': 'Impuestos',
+  'common.tax.line': '{name}: {amount}',
+  'common.tax.tooMuch': 'Estos impuestos no caben en el monto.',
+
   'common.receipt.title': 'Recibo',
   'common.receipt.camera': 'Hacer foto',
+  'common.receipt.photo': 'Añadir foto del recibo',
+  'common.receipt.photoMore': '{n, plural, one {# foto. Añadir otra} other {# fotos. Añadir otra}}',
   'common.receipt.file': 'Elegir archivo',
   'common.receipt.add': 'Añadir foto o PDF',
   'common.receipt.another': 'Añadir otra',

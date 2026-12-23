@@ -78,7 +78,7 @@ describe('funciones', () => {
     signals: ['list', 'review', 'unreview'],
     taxes: ['changeRate', 'create', 'deactivate', 'defaults', 'documents', 'enable', 'position', 'reactivate', 'setDefaults', 'suggest', 'update'],
     templates: ['applyWithKeys', 'get'],
-    transactions: ['createSplit', 'fillContext', 'habits', 'moveToAccount'],
+    transactions: ['habits'],
     views: ['get'],
     vouchers: ['attach', 'get', 'link', 'list', 'unlink', 'update', 'void'],
     workspaces: ['create', 'reorder'],

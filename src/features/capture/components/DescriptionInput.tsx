@@ -2,7 +2,8 @@
 import { forwardRef, useState } from 'react';
 import { useT } from '../../../i18n';
 import { Chip, Field, Input } from '../../../ui';
-import { useSuggestions, type DescriptionSuggestion } from '../hooks';
+import type { DescriptionSuggestion } from '../../../core';
+import { useSuggestions } from '../hooks';
 import { visibleSuggestions } from '../logic/entry';
 
 export interface DescriptionInputProps {

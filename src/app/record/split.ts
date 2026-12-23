@@ -1,6 +1,6 @@
 // Repartir un movimiento entre varias categorías. La primera línea se queda con lo que falta y baja sola, así que mientras
 // las demás quepan el reparto siempre cuadra. Enteros en unidad menor.
-import type { Field, FieldValues, Id, Minor, SplitPartInput, Transaction } from '../../core';
+import type { Field, FieldValue, Id, Minor, SplitPartInput, Transaction } from '../../core';
 
 export interface PartLine {
   /** Solo para la pantalla. */
@@ -27,7 +27,7 @@ export function problemOf(totalMinor: Minor, lines: readonly PartLine[]): SplitP
   return rest === 0 || lines.slice(1).some((l) => l.minor === null || l.minor <= 0) ? 'empty' : null;
 }
 
-const optionOf = (values: FieldValues, fieldId: Id | undefined): Id | null => {
+const optionOf = (values: Readonly<Record<Id, FieldValue | null>>, fieldId: Id | undefined): Id | null => {
   const v = fieldId === undefined ? undefined : values[fieldId];
   return v?.type === 'list' ? v.optionId : null;
 };
@@ -36,6 +36,11 @@ const optionOf = (values: FieldValues, fieldId: Id | undefined): Id | null => {
 export function linesOf(parts: readonly Pick<Transaction, 'id' | 'values' | 'amountMinor'>[], category: Pick<Field, 'id'> | undefined): PartLine[] {
   const lines = parts.map((p): PartLine => ({ key: p.id, id: p.id, optionId: optionOf(p.values, category?.id), minor: p.amountMinor }));
   return lines.length > 1 ? lines : [...lines, { key: 'new-1', optionId: null, minor: null }];
+}
+
+/** Las líneas de un reparto que se vuelve a anotar: las mismas partes, sin ser las de nadie todavía. */
+export function linesOfDraft(parts: readonly SplitPartInput[], category: Pick<Field, 'id'> | undefined): PartLine[] {
+  return parts.map((p, i) => ({ key: `part-${i}`, optionId: optionOf(p.values ?? {}, category?.id), minor: p.amountMinor }));
 }
 
 /** Lo que recibe el núcleo. Con un problema sin resolver no se llama. */

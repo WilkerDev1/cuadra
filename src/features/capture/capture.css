@@ -2,13 +2,10 @@
    El layout responde a container queries (`cap-page`, `cap-entry`), nunca al viewport (DESIGN §8.1). */
 
 /* ───────────────────────── Comunes ───────────────────────── */
-.cap-meta { font-size: var(--t-meta); color: var(--ink-3); }
-.cap-error {
-  display: flex; gap: var(--s-2); align-items: flex-start;
-  font-size: var(--t-small); font-weight: var(--w-medium); color: var(--warn-ink);
-}
-.cap-label { font-size: var(--t-small); font-weight: var(--w-medium); color: var(--ink); }
-.cap-group { display: grid; gap: var(--s-1); min-inline-size: 0; }
+.cap-meta { font: var(--type-body-sm); color: var(--c-on-surface-variant); }
+.cap-error { font: var(--type-body-md-em); color: var(--c-warn); }
+.cap-label { font: var(--type-label-lg); }
+.cap-group { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-1); }
 .cap-chips { display: flex; flex-wrap: wrap; gap: var(--s-2); align-items: center; min-inline-size: 0; }
 .cap-chips--scroll {
   flex-wrap: nowrap; overflow-x: auto; overscroll-behavior-inline: contain;
@@ -17,64 +14,54 @@
   /* el objetivo táctil de 48px de los chips sobresale: margen para que no se recorte */
   margin-block: calc(var(--s-1) * -1);
 }
-.cap-chips--scroll::-webkit-scrollbar { display: none; }
 .cap-chips--scroll > * { scroll-snap-align: start; flex: none; }
+/* Dos filas de categorías que se deslizan juntas: seis a la vista, y las demás al lado. */
+.cap-cats { display: grid; grid-auto-flow: column; grid-template-rows: repeat(2, auto); justify-content: start; justify-items: start; }
 .cap-chip__inline { display: inline-flex; align-items: center; gap: var(--s-1); }
-.cap-chip__inline svg { inline-size: 1rem; block-size: 1rem; color: var(--ink-3); }
-.cap-chip--warn { box-shadow: inset 0 0 0 var(--bw-2) var(--warn-ink); }
+.cap-chip__inline svg { inline-size: 1rem; block-size: 1rem; }
+.cap-chip--warn { color: var(--c-warn); }
 .cap-chip--suggest { max-inline-size: 16rem; }
 .cap-chip--suggest .ui-chip__label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cap-fixed { display: inline-flex; align-items: center; gap: var(--s-1); }
 .cap-state { display: grid; gap: var(--s-3); justify-items: start; padding-block: var(--s-6); }
-.cap-state__text { font-size: var(--t-h3); color: var(--ink-2); }
+.cap-state__text { font: var(--type-title-md); color: var(--c-on-surface-variant); }
+
+/* Lo que puso la costumbre, dicho en una línea y con cómo quitarlo */
+.cap-usual { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); margin: 0; font: var(--type-body-sm); color: var(--c-on-surface-variant); }
+.cap-usual > span { min-inline-size: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+.cap-usual > button { position: relative; flex: none; padding: 0; font: var(--type-label-lg); color: var(--c-primary); }
+.cap-usual > button::after { content: ""; position: absolute; inset: calc((1lh - var(--touch)) / 2) calc(-1 * var(--s-2)); }
 
 /* ───────────────────────── Formulario (escritorio, inspector) ───────────────────────── */
-.cap-entry { display: grid; gap: var(--s-4); min-inline-size: 0; container: cap-entry / inline-size; }
-.cap-form { display: grid; gap: var(--s-4); min-inline-size: 0; }
-.cap-form__amount .ui-input__control {
-  font-size: var(--t-h2); font-weight: var(--w-strong); text-align: end;
-  font-variant-numeric: var(--num);
-}
-.cap-form .ui-input:has(.cap-form__amount), .cap-form__amount { min-block-size: var(--target); }
-.cap-form__result {
-  display: flex; flex-direction: column; align-items: flex-end; gap: var(--s-1);
-  min-inline-size: 0; container-type: inline-size;
-  padding-block: var(--s-2) var(--s-1);
-}
-.cap-form__expr { font-size: var(--t-small); color: var(--ink-3); min-block-size: 1.25rem; }
+.cap-entry { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-4); container: cap-entry / inline-size; }
+.cap-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-4); }
+.cap-form__amount.ui-input__control, .cap-form__amount .ui-input__control { font: var(--type-headline-sm-em); text-align: end; font-variant-numeric: var(--num); }
+.cap-form__result { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: flex-end; gap: 0 var(--s-2); margin-block-start: calc(-1 * var(--s-2)); font: var(--type-body-md); color: var(--c-on-surface-variant); font-variant-numeric: var(--num); }
+.cap-form__result:empty { display: none; }
+.cap-form__result .ui-amount { font: var(--type-title-md); color: var(--c-on-surface); }
 .cap-form__actions { display: flex; flex-wrap: wrap; gap: var(--s-2); }
 .cap-form__actions > * { flex: 1 1 auto; }
-.cap-form__keys { font-size: var(--t-meta); color: var(--ink-3); }
+.cap-form__keys { margin: 0; font: var(--type-body-sm); color: var(--c-on-surface-variant); }
 @media (pointer: coarse) { .cap-form__keys { display: none; } }
-
-.cap-fields { display: grid; gap: var(--s-4); }
+.cap-fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-4); }
+.cap-receipt { display: grid; gap: var(--s-2); }
+.cap-split { display: grid; gap: var(--s-2); justify-items: start; }
+.cap-split > .rec-split { inline-size: 100%; }
+.cap-split__open { justify-self: start; }
 
 /* Avisos suaves: línea discreta con icono, nunca una caja de color */
 .cap-warnings { display: grid; gap: var(--s-1); margin: 0; padding: 0; list-style: none; }
 .cap-warnings:empty { display: none; }
-.cap-warnings__item {
-  display: flex; gap: var(--s-2); align-items: flex-start;
-  font-size: var(--t-small); color: var(--warn-ink);
-}
+.cap-warnings__item { display: flex; gap: var(--s-2); align-items: flex-start; font: var(--type-body-md); color: var(--c-warn); }
 .cap-warnings__item svg { flex: none; inline-size: var(--icon-tip); block-size: var(--icon-tip); margin-block-start: 0.2em; }
 
-/* Cuentas */
-.cap-panel {
-  display: grid; gap: var(--s-3);
-  padding: var(--s-3);
-  background: var(--surface); border: var(--bw) solid var(--rule); border-radius: var(--r-2);
-}
+/* El panel que ocupa el sitio de las teclas */
+.cap-panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-4); padding-block: var(--s-2); }
 
-/* ───────────────────────── Móvil: teclado propio y lavado del tipo ───────────────────────── */
-/* La hoja ENTERA (asa y barra del título incluidas) se tiñe con el lavado del tipo (DESIGN §6, §10.6) a través del
-   gancho `--sheet-tint` de la hoja; así no queda una franja blanca arriba ni abajo. */
-.ui-sheet:has(.cap-entry--keypad[data-kind="expense"]) { --sheet-tint: var(--out-wash); }
-.ui-sheet:has(.cap-entry--keypad[data-kind="income"]) { --sheet-tint: var(--in-wash); }
-.ui-sheet:has(.cap-entry--keypad[data-kind="transfer"]) { --sheet-tint: var(--xfer-wash); }
+/* ───────────────────────── Móvil: teclado propio ───────────────────────── */
+/* El tipo lo dicen el selector y la palabra junto al monto: la hoja y el pie son los de siempre. */
 .cap-entry--keypad {
-  --cap-wash: var(--sheet-tint, var(--bg));
-  /* Teclas de 64 px (DESIGN §10.6) que ceden en pantallas bajas (360×740) para que «Anotar» quepa sin scroll. */
-  --cap-key: clamp(3rem, 7.4dvh, var(--key));
+  /* Teclas de 64 px que ceden en pantallas bajas para que «Anotar» quepa sin deslizar, nunca por debajo de 48. */
+  --cap-key: clamp(var(--touch), 6.8dvh, var(--key-h));
   display: flex; flex-direction: column;
   gap: var(--s-2);
   min-block-size: 100%;
@@ -83,20 +70,19 @@
 .cap-entry--keypad .ui-key { min-block-size: var(--cap-key); }
 .cap-entry--keypad .ui-keypad__actions .ui-btn--key { min-block-size: var(--cap-key); }
 .cap-entry--keypad > .ui-group { position: sticky; inset-block-start: 0; z-index: var(--z-sticky); flex: none; }
-/* Calculadora: el visor ocupa el aire que sobra y el concepto, los chips y las teclas quedan abajo, al alcance del
-   pulgar (antes quedaba un hueco vacío bajo «Anotar»). */
+/* Calculadora: el visor ocupa el aire que sobra; el concepto, las categorías y las teclas quedan abajo, al alcance del pulgar. */
 .cap-entry--keypad > .cap-amount { flex: 1 0 auto; display: flex; flex-direction: column; }
 .cap-amount { min-inline-size: 0; }
-.cap-amount .ui-keypad { gap: var(--s-2); flex: 1 0 auto; }
+.cap-amount .ui-keypad { gap: var(--s-3); flex: 1 0 auto; }
 .cap-amount .ui-keypad__display { min-block-size: 5.25rem; padding-block: 0; flex: 1 0 auto; }
-/* Anotar siempre a la vista: la fila de acciones se pega al pie de la hoja (sticky, no fixed) */
+/* Anotar siempre a la vista: la fila de acciones se pega al pie de la hoja, sobre su mismo fondo */
 .cap-entry--keypad:not(.cap-burst) .ui-keypad__actions {
   position: sticky; inset-block-end: calc(var(--s-4) * -1); z-index: var(--z-sticky);
   margin-inline: calc(var(--gutter) * -1);
-  padding: var(--s-2) var(--gutter) calc(var(--s-4) + var(--s-1));
-  background: var(--cap-wash);
+  padding: var(--s-1) var(--gutter) calc(var(--s-4) + var(--s-1));
+  background: var(--sheet-bg, var(--page));
 }
-.cap-desc { display: grid; gap: var(--s-2); min-inline-size: 0; }
+.cap-desc { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-2); }
 
 /* Filas de chips con scroll: se desvanecen por el lado donde queda más (modern-web-guidance
    ui-atoms/scrollability-affordance-hints). Sin animaciones ligadas al scroll no hay fundido: el chip cortado
@@ -108,9 +94,9 @@
     --cap-fade: 2.5rem;
     scroll-padding-inline: var(--cap-fade);
     mask:
-      linear-gradient(var(--ink), var(--ink)) no-clip subtract,
-      linear-gradient(to right, var(--ink), transparent) 0 0 / var(--cap-fade-start) 100% no-repeat no-clip,
-      linear-gradient(to right, transparent, var(--ink)) 100% 0 / var(--cap-fade-end) 100% no-repeat no-clip;
+      linear-gradient(black, black) no-clip subtract,
+      linear-gradient(to right, black, transparent) 0 0 / var(--cap-fade-start) 100% no-repeat no-clip,
+      linear-gradient(to right, transparent, black) 100% 0 / var(--cap-fade-end) 100% no-repeat no-clip;
     animation: cap-fade-in linear both, cap-fade-out linear both;
     animation-timeline: scroll(self inline);
     animation-range: 0 var(--cap-fade), calc(100% - var(--cap-fade)) 100%;
@@ -347,7 +333,6 @@ tr:focus-within .cap-grid__x .ui-iconbtn, .cap-grid__x .ui-iconbtn:focus-visible
 
 /* ───────────────────────── Ráfaga (móvil) ───────────────────────── */
 /* Es una página bajo la barra inferior: todo debe caber para que «Añadir línea» se vea sin bajar (DESIGN §10.9). */
-.cap-burst { --cap-wash: var(--bg); }
 .cap-burst__top { display: flex; align-items: center; gap: var(--s-2); min-inline-size: 0; }
 .cap-burst__top > .ui-group { flex: none; }
 .cap-burst__close { margin-inline-start: auto; }
@@ -370,8 +355,6 @@ tr:focus-within .cap-grid__x .ui-iconbtn, .cap-grid__x .ui-iconbtn:focus-visible
 .cap-quick { display: grid; gap: var(--s-2); min-inline-size: 0; }
 .cap-quick:focus { outline: none; }
 .cap-quick:focus-visible { outline: var(--bw-2) solid var(--focus-ring); outline-offset: 0; box-shadow: none; border-radius: var(--r-1); }
-/* Con el chip «Escribir o pegar», las teclas ceden un poco para que a 360×740 sigan cabiendo todas */
-.cap-entry--keypad:has(> .cap-chips) { --cap-key: clamp(var(--target), 6.4dvh, var(--key)); }
 /* En escritorio el campo empieza en un renglón y crece con lo escrito */
 .cap-entry--form > .cap-quick .ui-textarea { min-block-size: var(--target); }
 .cap-quick__actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); }
