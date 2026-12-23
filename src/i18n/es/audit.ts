@@ -106,6 +106,13 @@ export default {
   'audit.signal.review_note': 'Se marcó una señal como revisada: {note}',
   'audit.signal.unreview': 'Una señal volvió a quedar sin revisar',
 
+  // ── Presupuesto ──
+  'audit.budget.set': 'Se puso un tope a «{label}»',
+  'audit.budget.clear': 'Se quitó el tope de «{label}»',
+  'audit.budget.set_goal': 'Se puso una meta a «{label}»',
+  'audit.budget.clear_goal': 'Se quitó la meta de «{label}»',
+  'audit.budget.set_many': 'Se cambió el presupuesto de {count, plural, one {# categoría} other {# categorías}}',
+
   // ── Apartados ──
   'audit.goal.create': 'Se creó el apartado «{name}»',
   'audit.goal.edit': 'Se cambió el apartado «{name}»',

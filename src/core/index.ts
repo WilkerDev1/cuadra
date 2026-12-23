@@ -9,6 +9,7 @@ import { createAuditService, createAuditWriter, type AuditService } from './serv
 import { createAuthService, type AuthService } from './services/auth';
 import { createBackupService, type AutoCopySink, type BackupService } from './services/backup';
 import { createBatchesService, type BatchesService } from './services/batches';
+import { createBudgetsService, type BudgetsService } from './services/budgets';
 import { createCashService, type CashService } from './services/cash';
 import { createClosingsService, type ClosingsService } from './services/closings';
 import { createDebtsService, type DebtsService } from './services/debts';
@@ -73,6 +74,8 @@ export interface Cuadra {
   readonly debts: DebtsService;
   /** Hacia dónde va el saldo, y cuánto está comprometido al mes. */
   readonly forecast: ForecastService;
+  /** Topes por categoría y lo que queda este mes. */
+  readonly budgets: BudgetsService;
   /** Apartados: dinero separado dentro de una cuenta sin moverlo. */
   readonly goals: GoalsService;
   /** Verificación del libro: cadena del historial, sellos de los movimientos y códigos impresos. */
@@ -125,6 +128,7 @@ export function createCuadra(deps: CuadraDeps): Cuadra {
     schedules: createSchedulesService(core),
     debts: createDebtsService(core),
     forecast: createForecastService(core),
+    budgets: createBudgetsService(core),
     goals: createGoalsService(core),
     integrity: createIntegrityService(core, reports),
     closings: createClosingsService(core, signals),
@@ -254,6 +258,18 @@ export type {
   BackupTable,
 } from './services/backup';
 export type { BatchesService, CaptureInput, CaptureResult, CaptureRow, CaptureRowError } from './services/batches';
+export type {
+  BudgetItemInput,
+  BudgetMonth,
+  BudgetPace,
+  BudgetProposal,
+  BudgetRow,
+  BudgetSide,
+  BudgetSource,
+  BudgetsService,
+  BudgetState,
+  UnbudgetedRow,
+} from './services/budgets';
 export type { CashCountInput, CashExpectation, CashService } from './services/cash';
 export type { ClosingAttention, ClosingPreview, ClosingsService, ClosingSuggestion } from './services/closings';
 export type {

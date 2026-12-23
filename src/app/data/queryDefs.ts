@@ -98,6 +98,10 @@ export const queryDefs = {
   /** Panel de escritorio completo en una llamada (queries.dashboard). */
   dashboard: (ws: Id, opts?: DashboardOptions) =>
     def(['queries.dashboard', ws, opts ?? null], [...TX_TABLES, ...GOAL_TABLES, 'settings'], (c) => c.queries.dashboard(ws, opts)),
+  budget: (ws: Id, month?: string) =>
+    def(['budgets.month', ws, month ?? null], [...TX_TABLES, 'budget_lines', 'schedules', 'schedule_field_values', 'schedule_occurrences', 'debts', 'debt_entries'], (c) =>
+      c.budgets.month(ws, month),
+    ),
   goals: (ws: Id, opts?: { includeClosed?: boolean; accountId?: Id }) =>
     def(['goals.list', ws, opts ?? null], GOAL_TABLES, (c) => c.goals.list(ws, opts)),
   goal: (ws: Id, id: Id) => def(['goals.get', ws, id], GOAL_TABLES, (c) => c.goals.get(id)),

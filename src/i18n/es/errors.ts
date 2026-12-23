@@ -92,6 +92,7 @@ export default {
   'errors.ledger_account_locked': 'El dinero se mueve con movimientos, no con asientos.',
   'errors.journal_unbalanced': 'El debe y el haber no suman lo mismo.',
   'errors.budget_invalid': 'Revisa el monto y el mes.',
+  'errors.budget_invalid.option': 'Solo las categorías llevan presupuesto, y cada una en su sentido.',
   'errors.goal_exceeds_balance': 'No hay tanto disponible en esa cuenta.',
   'errors.goal_exceeds_balance.saved': 'En ese apartado no hay tanto.',
   'errors.goal_exceeds_balance.card': 'En una tarjeta no se puede apartar dinero.',
