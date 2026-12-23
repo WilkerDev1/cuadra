@@ -405,11 +405,11 @@ describe('fechas y pegados', () => {
 
 describe('lo que sale de Cuadra vuelve a entrar', () => {
   const exported = async () => {
-    const { transactionsToSheet, sheetToRows } = await import('../export/tabular');
-    const { csvText } = await import('../tabular/csv');
+    const { transactionsToSheet } = await import('../export/tabular');
+    const { sheetsToCsv } = await import('../../app/data/sheets');
     const rows = (await h.cuadra.queries.listTransactions(ws, { filter: {} })).items;
     const sheet = transactionsToSheet(rows, await h.cuadra.fields.list(ws), { accounts: await h.cuadra.accounts.list(ws), currency: { code: 'DOP', minorDigits: 2 } });
-    return imp().parse(csvText(sheetToRows(sheet).map((r) => r.map((c) => (c === null ? '' : String(c))))));
+    return imp().parse(sheetsToCsv([sheet]));
   };
 
   it('una compra dividida se reconoce por sus partes, y no dos veces', async () => {
@@ -474,11 +474,11 @@ describe('lo que sale de Cuadra vuelve a entrar', () => {
     await T.createTransfer({ fromAccountId: cash, toAccountId: bank, amountMinor: 5_000, date: '2026-06-02', description: 'Depósito' });
     const wrong = (await T.create({ accountId: cash, kind: 'expense', amountMinor: 700, date: '2026-06-03', description: 'Error' })).value.id;
     await T.void(wrong);
-    const { transactionsToSheet, sheetToRows } = await import('../export/tabular');
-    const { csvText } = await import('../tabular/csv');
+    const { transactionsToSheet } = await import('../export/tabular');
+    const { sheetsToCsv } = await import('../../app/data/sheets');
     const rows = (await h.cuadra.queries.listTransactions(ws, { filter: { includeVoided: true } as never })).items;
     const sheet = transactionsToSheet(rows, await h.cuadra.fields.list(ws), { accounts: await h.cuadra.accounts.list(ws), currency: { code: 'DOP', minorDigits: 2 } });
-    const raw = imp().parse(csvText(sheetToRows(sheet).map((r) => r.map((c) => (c === null ? '' : String(c))))));
+    const raw = imp().parse(sheetsToCsv([sheet]));
 
     // En este mismo libro no hay nada nuevo.
     expect((await read(raw)).rows.filter((r) => !r.skipByDefault)).toEqual([]);
