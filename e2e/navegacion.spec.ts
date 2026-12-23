@@ -82,7 +82,7 @@ test('Anotar abre el formulario; su menú, las demás formas', async ({ page, co
   // Primero las de siempre; detrás, las que ponen los módulos encendidos.
   const names = await menu.getByRole('menuitem').allInnerTexts();
   expect(names.slice(0, 5)).toEqual([/^Entrada/, /^Salida/, /^Transferencia/, /^Escribir o pegar/, /^Captura en lote/].map((name) => expect.stringMatching(name)));
-  expect(names).toEqual(expect.arrayContaining([/^Fiar/, /^Cobrar/, /^Partir una cuenta/, /^Nueva factura/].map((name) => expect.stringMatching(name))));
+  expect(names).toEqual(expect.arrayContaining([/^Fiar/, /^Cobrar/, /^Partir una cuenta/, /^Facturar/].map((name) => expect.stringMatching(name))));
   await expect(menu.getByRole('menuitem').first()).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(menu).toBeHidden();
