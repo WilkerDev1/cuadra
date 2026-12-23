@@ -37,10 +37,14 @@ test('volver de otra pantalla deja la lista donde estaba y el foco en su fila', 
   const name = (await row.innerText()).split('\n')[0] ?? '';
   await row.click();
   await expect(page).toHaveURL(/\/movimientos\/[\w-]+$/);
+  // `dispatchEvent`: el clic de Playwright puede desplazar la lista de detrás antes de salir, y aquí se mide su sitio.
+  const account = detail(page, mobile).getByRole('link').filter({ hasText: /Caja|Banco|Efectivo/ }).first();
+  await expect(account).toBeVisible();
   const top = await page.evaluate(() => window.scrollY);
-  await detail(page, mobile).getByRole('link').filter({ hasText: /Caja|Banco|Efectivo/ }).first().click();
+  await account.dispatchEvent('click', { button: 0 });
   await expect(page).toHaveURL(/\/cuentas\/[\w-]+$/);
-  expect(await page.evaluate(() => window.scrollY)).toBeLessThan(200);
+  await expect(h1(page, /Caja|Banco|Efectivo/)).toBeVisible();
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeLessThan(200);
   await page.goBack();
   await page.goBack();
   await expect(page).toHaveURL(/\/movimientos$/);

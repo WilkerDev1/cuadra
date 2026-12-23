@@ -29,7 +29,9 @@ function focusTitle(main: HTMLElement): void {
  */
 export function useRouteEffects(main: RefObject<HTMLElement | null>, opts: { page: Location; covered: boolean; titleKey?: string | undefined }): void {
   const { page, covered, titleKey } = opts;
-  const { key, pathname } = page;
+  const { pathname } = page;
+  // Lo que no abre el router (una dirección escrita a mano) llega siempre con la clave `default`: cada página, la suya.
+  const key = page.key === 'default' ? `default:${pathname}` : page.key;
   const returning = useRef<ReturnType<typeof returnTo> | null>(null);
   const current = useRef(key);
 
