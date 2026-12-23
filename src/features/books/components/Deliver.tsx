@@ -31,7 +31,7 @@ export function Deliver({ range }: { range: Range }) {
   const period = rangeText(range.from, cashEnd(range, today)!);
   const name = `${space} ${period} ${t('books.deliver.file')}`;
   const make = async (): Promise<{ pack: BooksPack; display: string }> => {
-    const pack = await cuadra.books.pack(ws, { ...(range.from === null ? {} : { from: range.from, compare: 'last_year' as const }), to: range.to });
+    const pack = await booksDefs.pack(ws, range)(cuadra);
     const { display } = await cuadra.books.issueCode(ws, pack, name);
     setCode({ display, of: period });
     return { pack, display };

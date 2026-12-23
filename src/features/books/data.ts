@@ -20,7 +20,12 @@ const def = <T>(ws: Id, name: string, args: unknown, tables: TableName[], fn: (c
 export interface Range {
   from: IsoDate | null;
   to: IsoDate;
+  /** «Todo»: no tiene fin. `to` sigue siendo hoy, que es hasta donde se cuenta; lo ya fechado se dice aparte. */
+  open?: boolean;
 }
+const NO_END: IsoDate = '9999-12-31';
+/** El fin que se le pide a un libro que lo corta en hoy: así sabe qué queda después. */
+const endOf = (range: Range): IsoDate => (range.open === true ? NO_END : range.to);
 /** «2026», «noviembre 2026», «1–23 dic 2026» o «hasta el 30 jun 2026». Con `today`, sin el año si es este. */
 export const rangeText = (from: IsoDate | null, to: IsoDate, today?: IsoDate): string => periodText(from === null || from <= EVER ? null : from, to, today);
 export const asOfText = (date: IsoDate): string => t('books.asOf', { date: formatDate(date) });
@@ -29,22 +34,24 @@ export const asOfText = (date: IsoDate): string => t('books.asOf', { date: forma
 const withCompare = (range: Range, compare: Compare): { compare?: CompareWith } => (compare === 'none' || range.from === null ? {} : { compare });
 
 export const booksDefs = {
-  income: (ws: Id, range: Range, compare: Compare) => def(ws, 'income', { ...range, compare }, BOOK_TABLES, (c) => c.books.incomeStatement(ws, { ...range, ...withCompare(range, compare) })),
+  income: (ws: Id, range: Range, compare: Compare) => def(ws, 'income', { ...range, compare }, BOOK_TABLES, (c) => c.books.incomeStatement(ws, { from: range.from, to: endOf(range), ...withCompare(range, compare) })),
   /** Con el periodo anterior, el balance se compara con el del día antes de empezar. */
   balance: (ws: Id, range: Range, compare: Compare, dayBefore: IsoDate | null) =>
     def(ws, 'balance', { ...range, compare }, BOOK_TABLES, (c) =>
       c.books.balanceSheet(ws, { asOf: range.to, ...(compare === 'last_year' ? { compareTo: 'last_year' as const } : compare === 'previous' && dayBefore !== null ? { compareTo: dayBefore } : {}) }),
     ),
   cash: (ws: Id, range: Range, compare: Compare) =>
-    def(ws, 'cash', { ...range, compare }, BOOK_TABLES, (c) => c.books.cashFlow(ws, { ...(range.from === null ? { from: EVER } : { from: range.from }), to: range.to, ...withCompare(range, compare) })),
+    def(ws, 'cash', { ...range, compare }, BOOK_TABLES, (c) => c.books.cashFlow(ws, { from: range.from ?? EVER, to: endOf(range), ...withCompare(range, compare) })),
   trial: (ws: Id, range: Range) => def(ws, 'trial', range, BOOK_TABLES, (c) => c.books.trialBalance(ws, range)),
+  /** El paquete del contador, con las mismas fechas que las pantallas. */
+  pack: (ws: Id, range: Range) => (c: Cuadra) => c.books.pack(ws, { from: range.from, to: endOf(range), ...(range.from === null ? {} : { compare: 'last_year' }) }),
   check: (ws: Id, asOf: IsoDate) => def(ws, 'check', asOf, BOOK_TABLES, (c) => c.books.check(ws, { asOf })),
   catalog: (ws: Id) => def(ws, 'catalog', null, CHART, (c) => c.books.catalog(ws)),
   links: (ws: Id) => def(ws, 'links', null, CHART, (c) => c.books.links(ws)),
   /** El último cierre: los cambios de cuenta valen desde el día siguiente. */
   closed: (ws: Id) => def(ws, 'closed', null, ['period_closings'], (c) => c.closings.current(ws)),
   adjustments: (ws: Id, range: Range) =>
-    def(ws, 'adjustments', range, ['journal_entries', 'journal_lines', ...CHART], (c) => c.books.adjustments(ws, { ...(range.from === null ? {} : { from: range.from }), to: range.to, includeVoided: true, limit: 1_000 })),
+    def(ws, 'adjustments', range, ['journal_entries', 'journal_lines', ...CHART], (c) => c.books.adjustments(ws, { ...(range.from === null ? {} : { from: range.from }), to: endOf(range), includeVoided: true, limit: 1_000 })),
   adjustment: (ws: Id, id: Id) => def(ws, 'adjustment', id, ['journal_entries', 'journal_lines', ...CHART], (c) => c.books.adjustment(id)),
 };
 

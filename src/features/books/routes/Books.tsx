@@ -29,8 +29,8 @@ import { parseBook, parseCompare, type Compare } from '../open';
 
 export function Component() {
   const [search] = useSearchParams();
-  const { from, to } = useAnalysisPeriod();
-  const range: Range = { from, to };
+  const { period, from, to } = useAnalysisPeriod();
+  const range: Range = { from, to, open: 'preset' in period && period.preset === 'all' };
   const book = parseBook(search.get('libro')) ?? 'income';
   const chosen = parseCompare(search.get('comparar'));
   switch (book) {

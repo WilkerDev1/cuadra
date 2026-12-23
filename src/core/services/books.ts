@@ -94,7 +94,7 @@ export interface BooksService {
   /** El año fiscal de una fecha (hoy) y el anterior. El mes en que empieza es el ajuste `books.fiscalYearStart`. */
   fiscalYear(workspaceId: Id, date?: IsoDate): Promise<{ startMonth: number; current: FiscalYear; previous: FiscalYear }>;
   /** Todo lo anterior de una vez, leído del mismo instante. Para exportar (core/export/books.ts). */
-  pack(workspaceId: Id, opts?: { from?: IsoDate; to?: IsoDate; compare?: CompareWith }): Promise<BooksPack>;
+  pack(workspaceId: Id, opts?: BookRange & { compare?: CompareWith }): Promise<BooksPack>;
   /** Código de verificación de los libros de unas fechas: basta su balanza. Los mismos libros sin cambios dan el mismo código. */
   issueCode(workspaceId: Id, of: Pick<BooksPack, 'trialBalance'>, title: string): Promise<{ code: string; display: string }>;
   check(workspaceId: Id, opts?: { asOf?: IsoDate }): Promise<BooksCheck>;
