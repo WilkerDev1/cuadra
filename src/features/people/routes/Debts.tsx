@@ -29,7 +29,8 @@ export function Component() {
   const asked = params.get('lado');
   const side: DebtSide | null = asked === 'owed' || asked === 'owe' ? asked : null;
   const [closed, setClosed] = useState(false);
-  // Los totales de Personas: la misma cifra, con lo vencido.
+  const sums = useCuadraQuery(queryDefs.debtTotals(ws));
+  // De Personas sale lo vencido, que los totales no traen.
   const people = useCuadraQuery(queryDefs.contacts(ws));
   const q = useCuadraQuery({ ...queryDefs.debts(ws, { ...(side === null ? {} : { side }), includeSettled: true }), keepPrevious: true });
   const opened = useOpenCard('deudas');
@@ -40,8 +41,8 @@ export function Component() {
 
   const nothing = q.data !== undefined && side === null && !q.data.some(isRealDebt);
   const header = <PageHeader title={t('debts.title')} actions={nothing ? undefined : <Button icon={Plus} onClick={() => go('deudas/nueva')}>{t('debts.new')}</Button>} />;
-  if (q.isError || people.isError) return <>{header}<Banner tone="error" action={<Button onClick={() => void Promise.all([q.refetch(), people.refetch()])}>{t('contacts.retry')}</Button>}>{t('debts.error')}</Banner></>;
-  if (q.data === undefined || people.data === undefined) return <>{header}<Skeleton rows={6} /></>;
+  if (q.isError || sums.isError || people.isError) return <>{header}<Banner tone="error" action={<Button onClick={() => void Promise.all([q.refetch(), sums.refetch(), people.refetch()])}>{t('contacts.retry')}</Button>}>{t('debts.error')}</Banner></>;
+  if (q.data === undefined || sums.data === undefined || people.data === undefined) return <>{header}<Skeleton rows={6} /></>;
   if (nothing) {
     return (
       <div className="ppl">
@@ -50,7 +51,6 @@ export function Component() {
       </div>
     );
   }
-  const { totals } = people.data;
   const settled = q.data.filter((d) => d.settledAt !== null && isRealDebt(d)).length;
 
   const act = (d: DebtStatus) =>
@@ -82,10 +82,10 @@ export function Component() {
       {header}
       <InOut
         inLabel={t('contacts.side.owed.many')} outLabel={t('contacts.side.owe.many')}
-        inMinor={totals.owedMinor} outMinor={totals.oweMinor} currency={currency}
+        inMinor={sums.data.owedMinor} outMinor={sums.data.oweMinor} currency={currency}
         pressed={side === 'owed' ? 'in' : side === 'owe' ? 'out' : null}
         onOpenIn={() => filter('owed')} onOpenOut={() => filter('owe')}
-        {...overdueMeta(totals, money, t)}
+        {...overdueMeta(people.data.totals, money, t)}
       />
       <div ref={keys.ref}>
         {rows.length === 0 ? (
