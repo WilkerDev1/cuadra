@@ -44,8 +44,8 @@ export interface MapOptions {
   amountLocale: string;
   /** Un monto sin signos: todos entran, todos salen o lo que diga cada fila. null: el archivo trae los signos. */
   positive: Direction | 'each' | null;
-  /** Valores de la columna de tipo que son entradas. */
-  inValues: readonly string[];
+  /** Valores de la columna de tipo que son entradas; puede no haber ninguna. null: no se sabe. */
+  inValues: readonly string[] | null;
   /** De dónde sale el concepto si ninguna columna lo es. */
   wordsColumn?: number | undefined;
 }
@@ -56,7 +56,7 @@ export const optionsOf = (mapping: Partial<ColumnMapping>): MapOptions => ({
   dateFormat: 'auto',
   amountLocale: 'auto',
   positive: mapping.amount?.mode === 'one_side' ? mapping.amount.side : mapping.amount?.mode === 'signed' && mapping.amount.positive === 'each' ? 'each' : null,
-  inValues: mapping.amount?.mode === 'with_type' ? mapping.amount.inValues : [],
+  inValues: mapping.amount?.mode === 'with_type' ? mapping.amount.inValues : null,
   wordsColumn: wordsOf(mapping),
 });
 
@@ -75,7 +75,7 @@ export function mappingFromTargets(targets: readonly Target[], opts: MapOptions)
   const named = Object.values(fields).map((f) => f.column);
   const description = at('description') ?? named.find((c) => c === opts.wordsColumn) ?? named[0];
   let money: ColumnMapping['amount'] | undefined;
-  if (amount !== undefined && typeColumn !== undefined) money = { mode: 'with_type', column: amount, typeColumn, inValues: [...opts.inValues] };
+  if (amount !== undefined && typeColumn !== undefined) money = { mode: 'with_type', column: amount, typeColumn, inValues: [...(opts.inValues ?? [])] };
   // «Todos entran» o «Todos salen» dicho sobre el monto es literal; una columna Entra o Sale sigue la mayoría.
   else if (amount !== undefined && (opts.positive === 'in' || opts.positive === 'out')) money = { mode: 'one_side', column: amount, side: opts.positive };
   else if (amount !== undefined) money = { mode: 'signed', column: amount, ...(opts.positive === 'each' ? { positive: 'each' } : {}) };
@@ -84,7 +84,7 @@ export function mappingFromTargets(targets: readonly Target[], opts: MapOptions)
   const missing: Missing[] = [
     ...(date === undefined ? (['date'] as const) : []),
     ...(money === undefined ? (['amount'] as const) : []),
-    ...(money?.mode === 'with_type' && money.inValues.length === 0 ? (['type_values'] as const) : []),
+    ...(money?.mode === 'with_type' && opts.inValues === null ? (['type_values'] as const) : []),
     ...(description === undefined ? (['description'] as const) : []),
   ];
   if (missing.length > 0 || date === undefined || money === undefined || description === undefined) return { ok: false, missing };

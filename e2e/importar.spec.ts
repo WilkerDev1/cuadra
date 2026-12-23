@@ -248,12 +248,12 @@ test('cada transferencia dice de dónde a dónde y se le da la vuelta sin tocar 
   await writeFile(file, `Fecha,Concepto,Tipo,Monto,Cuenta destino\n${lastMonth(1)},Pase uno,Transferencia,40,Ahorro del local\n${lastMonth(2)},Pase dos,Transferencia,60,Ahorro del local\n`, 'utf8');
   const task = await openImport(page, colmado);
   await choose(page, task, file);
-  await task.getByRole('button', { name: /Pase uno/ }).click();
+  await task.getByRole('button', { name: /^Transferencia Pase uno/ }).click();
   const sheet = page.getByRole('dialog', { name: 'Pase uno' });
   await expect(sheet.getByText(/→ Ahorro del local$/)).toBeVisible();
   await sheet.getByRole('radio', { name: 'Entró' }).click();
   await expect(sheet.getByText(/^Ahorro del local →/)).toBeVisible();
   await page.keyboard.press('Escape');
-  await expect(task.getByRole('button', { name: /Pase dos.*→ Ahorro del local/ })).toBeVisible();
+  await expect(task.getByRole('button', { name: /^Transferencia Pase dos.*→ Ahorro del local/ })).toBeVisible();
   await expect(task.getByText('1 no dice si entró o salió')).toBeVisible();
 });

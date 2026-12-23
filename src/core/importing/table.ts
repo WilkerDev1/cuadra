@@ -478,6 +478,16 @@ export async function readTable(raw: RawTable, mapping: ColumnMapping, ctx: Read
 
 // ── Casar las columnas ───────────────────────────────────────────────────────────────
 
+const TYPE_SETS = [IN_TYPE_VALUES, OUT_TYPE_VALUES, TRANSFER_TYPE_VALUES] as const;
+const typeCellsOf = (raw: RawTable, column: number): string[] => columnCells(raw, column).map((c) => cellToText(c).trim());
+
+/** Qué valores de una columna de tipo son entradas: puede no haber ninguna. null: no se reconoce nada, hay que preguntarlo. */
+export function entryTypes(raw: RawTable, column: number): string[] | null {
+  const cells = typeCellsOf(raw, column);
+  if (!cells.some((c) => TYPE_SETS.some((set) => set.has(normalizeSearch(c))))) return null;
+  return [...new Map(cells.filter((c) => IN_TYPE_VALUES.has(normalizeSearch(c))).map((c) => [normalizeSearch(c), c])).values()];
+}
+
 /** Qué es cada columna, sin preguntar. Lo que falte (la fecha, el monto o el concepto) hay que pedirlo. */
 export function suggestMapping(raw: RawTable, fields: readonly Field[]): Partial<ColumnMapping> {
   const guesses = detectColumns(raw, fields);
@@ -494,8 +504,8 @@ export function suggestMapping(raw: RawTable, fields: readonly Field[]): Partial
   const outColumn = first('amount_out');
   const amount = first('amount');
   const type = first('type');
-  const typeCells = type === undefined ? [] : columnCells(raw, type).map((c) => cellToText(c).trim());
-  const typed = typeCells.filter((c) => [IN_TYPE_VALUES, OUT_TYPE_VALUES, TRANSFER_TYPE_VALUES].some((set) => set.has(normalizeSearch(c)))).length;
+  const typeCells = type === undefined ? [] : typeCellsOf(raw, type);
+  const typed = typeCells.filter((c) => TYPE_SETS.some((set) => set.has(normalizeSearch(c)))).length;
   let amountCells: Cell[] = [];
   if (inColumn !== undefined && outColumn !== undefined) {
     out.amount = { mode: 'split', inColumn, outColumn };
@@ -513,8 +523,7 @@ export function suggestMapping(raw: RawTable, fields: readonly Field[]): Partial
       // tiene que reconocerse casi siempre. «Contado» o «Crédito» es cómo se pagó.
       const paid = typeCells.some((c) => normalizeSearch(c) === 'contado');
       if (type !== undefined && !paid && typed > 0 && (!signs || typed * 2 > typeCells.length)) {
-        const seen = new Map(typeCells.filter((c) => IN_TYPE_VALUES.has(normalizeSearch(c))).map((c) => [normalizeSearch(c), c]));
-        out.amount = { mode: 'with_type', column, typeColumn: type, inValues: [...seen.values()] };
+        out.amount = { mode: 'with_type', column, typeColumn: type, inValues: entryTypes(raw, type) ?? [] };
       } else {
         // Una columna «Gasto» sola son gastos. Un «Monto» sin ningún signo no lo dice: se mira cada fila.
         const positive = amount === undefined ? (inColumn !== undefined ? 'in' : 'out') : signs ? undefined : 'each';

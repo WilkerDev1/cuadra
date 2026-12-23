@@ -5,7 +5,7 @@ import { mkdtemp, readFile as readDisk, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { sheetsToXlsxBlob } from '../../app/data/sheets';
-import { reportToSheets, transactionsToSheet, type AccountWithBalance, type ColumnMapping, type Decision, type ImportPreview, type ImportPreviewRow } from '../../core';
+import { entryTypes, reportToSheets, transactionsToSheet, type AccountWithBalance, type ColumnMapping, type Decision, type ImportPreview, type ImportPreviewRow } from '../../core';
 import { createTestCuadra, type TestCuadra } from '../../test/harness';
 import importTexts from '../../i18n/es/import';
 import { seedAccount, seedWorkspace } from '../../core/services/movements.testkit';
@@ -53,6 +53,8 @@ describe('qué es cada columna', () => {
   it('dice lo que falta, y sin concepto vale la persona o la categoría', () => {
     expect(mappingFromTargets(['ignore', 'type'], optionsOf({}))).toEqual({ ok: false, missing: ['date', 'amount', 'description'] });
     expect(mappingFromTargets(['date', 'amount', 'type', 'description'], optionsOf({}))).toEqual({ ok: false, missing: ['type_values'] });
+    // Un archivo solo de gastos no tiene entradas que marcar.
+    expect(mappingFromTargets(['date', 'amount', 'type', 'description'], { ...optionsOf({}), inValues: [] })).toMatchObject({ ok: true, mapping: { amount: { inValues: [] } } });
     expect(mappingFromTargets(['date', 'amount', 'field:quien'], optionsOf({}))).toMatchObject({ ok: true, mapping: { description: { column: 2 } } });
   });
 
@@ -170,6 +172,12 @@ describe('reconocer lo que llega', () => {
   };
   const workspaceId = async () => (await ctx.cuadra.accounts.get(ctx.accountId)).workspaceId;
   const inBook = async () => (await ctx.cuadra.queries.listTransactions(await workspaceId(), { filter: {} })).items.map((t) => [t.accountId, t.description]).sort();
+
+  it('una columna Tipo sin ninguna entrada se lee sin preguntar', async () => {
+    const source = await tableOf('gastos.csv', 'Fecha,Concepto,Tipo,Monto\n01/06/2026,Pan,Gasto,40\n02/06/2026,Luz,Gasto,60\n');
+    expect(mappingOf(source).amount).toMatchObject({ mode: 'with_type', inValues: [] });
+    expect([entryTypes(source.raw, 2), entryTypes(source.raw, 1)]).toEqual([[], null]);
+  });
 
   it.each([
     ['con contraseña', 'cuentas.xlsx', new Uint8Array([0xd0, 0xcf, 0x11, 0xe0]), 'password'],

@@ -1,5 +1,5 @@
 import { useCurrency } from '../../../app/data/hooks';
-import type { DateFormat, Field as SpaceField, RawTable } from '../../../core';
+import { entryTypes, type DateFormat, type Field as SpaceField, type RawTable } from '../../../core';
 import { useT } from '../../../i18n';
 import { Chip, Field, FieldGroup, maskedAmount, Select, useAmountsHidden } from '../../../ui';
 import { assignTarget, BASE_TARGETS, shownCell, sampleOf, type MapOptions, type Missing, type Target } from '../logic';
@@ -22,6 +22,7 @@ export function Columns({ raw, fields, targets, options, missing, onChange }: Co
   const mask = useAmountsHidden() ? maskedAmount(currency) : null;
   const choices = [...BASE_TARGETS.map((value) => ({ value, label: t(`import.target.${value}`) })), ...fields.filter((f) => f.active).map((f) => ({ value: `field:${f.id}`, label: f.label }))];
   const type = targets.indexOf('type');
+  const entries = options.inValues ?? [];
   const set = (patch: Partial<MapOptions>) => onChange([...targets], { ...options, ...patch });
   return (
     <div className="imp-columns">
@@ -35,7 +36,7 @@ export function Columns({ raw, fields, targets, options, missing, onChange }: Co
       <FieldGroup>
         {raw.headers.map((header, column) => (
           <Field key={column} label={header === '' ? t('import.columns.unnamed', { n: column + 1 }) : header} help={sampleOf(raw, column, 3).map((x) => shownCell(x, mask)).join(' · ')}>
-            <Select options={choices} value={targets[column] ?? 'ignore'} onChange={(v) => onChange(assignTarget(targets, column, v as Target), options)} />
+            <Select options={choices} value={targets[column] ?? 'ignore'} onChange={(v) => onChange(assignTarget(targets, column, v as Target), v === 'type' ? { ...options, inValues: entryTypes(raw, column) } : options)} />
           </Field>
         ))}
       </FieldGroup>
@@ -43,7 +44,7 @@ export function Columns({ raw, fields, targets, options, missing, onChange }: Co
         <div role="group" aria-label={t('import.columns.inValues')} className="imp-columns__types">
           <span className="t-label">{t('import.columns.inValues')}</span>
           {sampleOf(raw, type, 12).map((v) => (
-            <Chip key={v} selected={options.inValues.includes(v)} onClick={() => set({ inValues: options.inValues.includes(v) ? options.inValues.filter((x) => x !== v) : [...options.inValues, v] })}>
+            <Chip key={v} selected={entries.includes(v)} onClick={() => set({ inValues: entries.includes(v) ? entries.filter((x) => x !== v) : [...entries, v] })}>
               {v}
             </Chip>
           ))}
