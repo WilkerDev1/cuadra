@@ -8,19 +8,20 @@ const books = (page: Page) => page.getByRole('main');
 test('de la cifra al movimiento y de vuelta, con el mismo periodo', async ({ page, colmado, mobile }) => {
   await go(page, `/e/${colmado}/libros?periodo=last_month&comparar=no`);
   const main = books(page);
+  await expect(main.getByRole('heading', { name: 'Resultados' })).toBeVisible();
   // En ancho es la tabla del contador; en el teléfono, una lista. La cifra es la misma.
   const row = mobile ? main.getByRole('link', { name: /^Ventas/ }).first() : main.getByRole('row', { name: /Ventas/ }).first();
-  await expect(row).toContainText(/\d\.\d{2}/);
-  const sales = minorOf(await row.innerText());
+  const figure = mobile ? row : row.getByRole('cell').last();
+  await expect(figure).toContainText(/\d\.\d{2}/);
+  const sales = minorOf(await figure.innerText());
   expect(sales).toBeGreaterThan(0);
 
   await (mobile ? row : row.getByRole('link')).click();
   await expect(page).toHaveURL(/\/mayor\//);
   await expect(main.getByRole('button', { name: /Mes anterior/ })).toBeVisible();
-  const now = main.locator('.lb-now');
-  await expect(now).toContainText(/\d\.\d{2}/);
-  // Una cuenta de resultados empieza el periodo en cero: su saldo es lo que decía el estado.
-  await expect.poll(async () => Math.abs(minorOf(await now.innerText()))).toBe(sales);
+  // El mayor dice arriba la misma cifra que se tocó, no lo que la cuenta arrastra desde siempre.
+  const now = main.locator('.lb-now .ui-amount');
+  await expect.poll(async () => minorOf(await now.innerText())).toBe(sales);
 
   const line = main.locator('a[href*="/movimientos/"]').first();
   await line.click();
@@ -28,14 +29,14 @@ test('de la cifra al movimiento y de vuelta, con el mismo periodo', async ({ pag
   await page.goBack();
   await expect(now).toBeVisible();
   await page.goBack();
-  await expect(row).toContainText(/\d\.\d{2}/);
-  expect(minorOf(await row.innerText())).toBe(sales);
+  await expect.poll(async () => minorOf(await figure.innerText())).toBe(sales);
 });
 
 test('asiento: dice cuánto falta, no se guarda descuadrado, se completa, se revierte y se anula', async ({ page, colmado, mobile }) => {
   await go(page, `/e/${colmado}/asientos/nuevo`);
   const form = sheet(page, mobile, 'Nuevo asiento');
   await form.getByRole('textbox', { name: 'Concepto' }).fill('Depreciación de la nevera');
+  const balance = form.locator('#adj-balance');
   const pick = async (line: number, name: string) => {
     const box = form.getByRole('group', { name: `Línea ${line}` }).getByRole('combobox', { name: 'Cuenta' });
     await box.click();
@@ -45,17 +46,17 @@ test('asiento: dice cuánto falta, no se guarda descuadrado, se completa, se rev
   await pick(1, 'Alquiler');
   await pick(2, 'Capital inicial');
   await form.getByRole('group', { name: 'Línea 1' }).getByRole('textbox', { name: 'Debe' }).fill('1250.50');
-  await expect(form.getByRole('status')).toContainText('Faltan RD$1,250.50 en el haber');
+  await expect(balance).toContainText('Faltan RD$1,250.50 en el haber');
   await form.getByRole('button', { name: 'Guardar asiento' }).click();
   await expect(page).toHaveURL(/asientos\/nuevo/);
   await form.getByRole('button', { name: 'Completar' }).click();
-  await expect(form.getByRole('status')).toContainText('Cuadra en RD$1,250.50');
+  await expect(balance).toContainText('Cuadra en RD$1,250.50');
   await form.getByRole('button', { name: 'Guardar asiento' }).click();
 
   const entry = sheet(page, mobile, 'Asiento de ajuste');
   await expect(entry.getByRole('heading', { name: 'Depreciación de la nevera' })).toBeVisible();
   await entry.getByRole('button', { name: 'Revertir' }).click();
-  await expect(form.getByRole('status')).toContainText('Cuadra en RD$1,250.50');
+  await expect(balance).toContainText('Cuadra en RD$1,250.50');
   await expect(form.getByRole('group', { name: 'Línea 1' }).getByRole('textbox', { name: 'Haber' })).toHaveValue(/1,?250\.50/);
   await form.getByRole('button', { name: 'Guardar asiento' }).click();
   await expect(entry.getByRole('heading', { name: /Reverso del asiento/ })).toBeVisible();
