@@ -1,12 +1,14 @@
 // Cómo se dicen las cosas en Por venir: una regla, una fecha, un monto que puede cambiar.
 import { useMemo } from 'react';
+import { FixedAmount } from '../../../app/data/FixedAmount';
 import { useCurrency, useMoneyFormat, useMoneyParse } from '../../../app/data/hooks';
 import { useToday } from '../../../app/state/day';
-import type { IsoDate, Minor, ScheduleKind, ScheduleRule } from '../../../core';
+import type { IsoDate, Minor, ScheduleRule } from '../../../core';
 import { useT } from '../../../i18n';
 import { formatLongDay, formatShortDate, minorToDecimalString } from '../../../i18n/format';
-import { AmountText, type AmountSize } from '../../../ui';
 import { ruleWords } from '../../../app/data/ruleWords';
+
+export { FixedAmount };
 
 export function useWords() {
   const t = useT();
@@ -23,23 +25,6 @@ export function useWords() {
       money: (minor: Minor, estimate = false) => `${estimate ? '~' : ''}${money(minor)}`,
     }),
     [t, today, money],
-  );
-}
-
-/** El monto de un fijo. Con «~» si es una estimación; el lector oye «más o menos». */
-export function FixedAmount({ minor, kind, estimate = false, size = 'row', plain = false }: { minor: Minor; kind: ScheduleKind; estimate?: boolean; size?: AmountSize; plain?: boolean }) {
-  const t = useT();
-  const currency = useCurrency();
-  return (
-    <span className="up-amount">
-      {estimate ? (
-        <>
-          <span aria-hidden="true">~</span>
-          <span className="visually-hidden">{t('upcoming.about')} </span>
-        </>
-      ) : null}
-      <AmountText minor={minor} currency={currency} size={size} {...(plain || kind === 'transfer' ? { neutral: true } : { kind })} />
-    </span>
   );
 }
 

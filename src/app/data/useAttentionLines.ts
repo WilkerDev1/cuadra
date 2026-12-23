@@ -1,0 +1,68 @@
+// Lo que pide atención en este espacio, listo para pintar. Lo leen la tarjeta de Inicio y la hoja de Pendientes: las
+// mismas líneas y el mismo número.
+import { useMemo } from 'react';
+import type { AttentionItem, Id, IsoDate, OccurrenceRef } from '../../core';
+import { useDestinations } from '../registry/hooks';
+import { resolveTo } from '../registry/links';
+import { useToday } from '../state/day';
+import { attentionLines, postable, waitingLines, type AttentionLine, type Landing } from './attention';
+import { useAttention, useWorkspaceId } from './hooks';
+import { queryDefs } from './queryDefs';
+import { useCuadraMutation } from './useCuadraMutation';
+import { useCuadraQuery } from './useCuadraQuery';
+
+export interface Pending {
+  lines: AttentionLine[];
+  /** Lo que cuenta la insignia. */
+  waiting: number;
+}
+
+/** `data` vacía mientras lee. Si falla, `isError`. */
+export function useAttentionLines(): { data: Pending | undefined; isError: boolean; refetch: () => void } {
+  const ws = useWorkspaceId();
+  const today = useToday();
+  const destinations = useDestinations();
+  const { data: items, isError, refetch } = useAttention();
+  const data = useMemo(() => {
+    if (items === undefined) return undefined;
+    const landing: Landing = (id) => {
+      const d = destinations.find((x) => x.id === id);
+      return d === undefined ? undefined : resolveTo('workspace', d.landing.to, ws);
+    };
+    return { lines: attentionLines(ws, items, landing, today), waiting: waitingLines(items, landing) };
+  }, [items, destinations, ws, today]);
+  return { data, isError, refetch: () => void refetch() };
+}
+
+const dateKey = (ref: OccurrenceRef): string => `${ref.scheduleId}:${ref.dueDate}`;
+
+/** Las fechas que se pueden anotar tal cual, sin las que parecen ya anotadas: esas se preguntan en su ficha. */
+export function usePostable(): (line: Pick<AttentionLine, 'items'>) => OccurrenceRef[] {
+  const noted = useCuadraQuery(queryDefs.noted(useWorkspaceId())).data;
+  return useMemo(() => {
+    // Mientras no se sepa, no se ofrece: anotarlo dos veces es peor que esperar un momento.
+    if (noted === undefined) return (): OccurrenceRef[] => [];
+    const seen = new Set(noted.map(dateKey));
+    return (line: Pick<AttentionLine, 'items'>) => postable(line).filter((ref) => !seen.has(dateKey(ref)));
+  }, [noted]);
+}
+
+/** Lo que Pendientes ya dice, para que otra tarjeta de la misma pantalla no lo repita. */
+export function toldIn(items: readonly AttentionItem[]): (row: { scheduleId: Id | null; debtId: Id | null; invoice?: { id: Id } | undefined; dueDate: IsoDate; date: IsoDate }) => boolean {
+  const told = new Set(items.map((it) => (it.ref?.type === 'schedule' ? `schedule:${it.ref.id}:${it.ref.dueDate}` : it.ref?.type === 'debt' ? `debt:${it.ref.id}:${it.date}` : `${it.ref?.type}:${it.ref?.id}`)));
+  return (row) =>
+    row.invoice !== undefined ? told.has(`invoice:${row.invoice.id}`) : row.scheduleId !== null ? told.has(`schedule:${row.scheduleId}:${row.dueDate}`) : row.debtId !== null && told.has(`debt:${row.debtId}:${row.date}`);
+}
+
+/** Aparta unos asuntos hasta un día, y «Deshacer» los deja como estaban. */
+export function useSnooze() {
+  const ws = useWorkspaceId();
+  return useCuadraMutation((c, i: { keys: readonly string[]; until: IsoDate; toast: { key: string; params: Record<string, string> } }) => c.attention.snooze(ws, i.keys, i.until), {
+    successToast: (_, i) => i.toast,
+    undo: async (c, before) => {
+      const byDay = new Map<IsoDate | null, string[]>();
+      for (const [key, day] of Object.entries(before)) byDay.set(day, [...(byDay.get(day) ?? []), key]);
+      for (const [day, keys] of byDay) await c.attention.snooze(ws, keys, day);
+    },
+  });
+}

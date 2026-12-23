@@ -53,7 +53,7 @@ describe('funciones', () => {
   const PENDING: Partial<Record<keyof Cuadra, readonly string[]>> = {
     accounts: ['get'],
     attachments: ['counts', 'list', 'read', 'remove', 'restore'],
-    attention: ['closing', 'snooze', 'waiting'],
+    attention: ['closing'],
     backup: ['copyBefore', 'read'],
     books: ['fiscalYear'],
     cards: ['list'],

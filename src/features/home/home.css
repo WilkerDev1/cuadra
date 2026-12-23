@@ -415,37 +415,34 @@
   .home-bd__share { display: none; }
 }
 
-/* Lo que pide atención */
-.home-att {
+/* Pendientes: la tarjeta y la hoja. El tono lo pone cada fila: solo lo atrasado va en tinta de aviso. */
+.pend { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-2); }
+.pend__head { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); }
+.pend__head h2 { display: flex; align-items: center; gap: var(--s-2); }
+.pend__count {
   display: grid;
-  gap: var(--s-2);
-  padding: var(--s-4);
-  border-radius: var(--r-2);
-  background: var(--warn-wash);
+  place-items: center;
+  min-inline-size: 1.5rem;
+  block-size: 1.5rem;
+  padding-inline: var(--s-1);
+  border-radius: var(--shape-full);
+  background: var(--c-warn-container);
+  color: var(--c-on-warn-container);
+  font: var(--type-label-md);
 }
-.home-att__h { display: flex; align-items: center; gap: var(--s-2); color: var(--ink); }
-.home-att__h svg { inline-size: 1.125rem; block-size: 1.125rem; color: var(--warn-ink); flex-shrink: 0; }
-.home-att__count { margin-inline-start: auto; font-size: var(--t-meta); font-weight: var(--w-medium); color: var(--ink-2); }
-.home-att__list { display: grid; margin: 0; padding: 0; list-style: none; }
-.home-att__item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--s-3);
-  min-block-size: var(--target);
-  padding-block: var(--s-1);
-  border-block-start: var(--bw) solid color-mix(in oklch, var(--warn-ink) 22%, transparent);
-  color: var(--ink);
-  text-decoration: none;
-  font-size: var(--t-small);
-}
-@media (hover: hover) {
-  .home-att__item:hover .home-att__text { text-decoration: underline; text-underline-offset: 3px; }
-}
-.home-att__text { min-inline-size: 0; text-wrap: pretty; }
-.home-att__item .ui-amount--row { font-size: var(--t-small); flex-shrink: 0; margin-inline-start: auto; }
-.home-att__go { flex-shrink: 0; inline-size: 1rem; block-size: 1rem; margin-inline-start: calc(-1 * var(--s-1)); color: var(--ink-3); }
-.home-att__text + .home-att__go { margin-inline-start: auto; }
+.pend__none { display: flex; align-items: center; gap: var(--s-3); margin: 0; padding: var(--s-3) var(--s-4); border-radius: var(--shape-lg); background: var(--card); font: var(--type-body-lg); }
+.pend-meta[data-late] { color: var(--c-warn); }
+/* El monto y la fecha se leen enteros: si no caben juntos, bajan, y el punto que quedaría al principio del renglón se
+   recorta con el borde. */
+.pend-row .ui-row__meta { white-space: normal; }
+.pend-meta { display: flex; flex-wrap: wrap; margin-inline-start: -0.75rem; }
+.pend-meta > span { display: flex; }
+.pend-meta > span::before { content: '\00b7'; flex: none; inline-size: 0.75rem; text-align: center; }
+.pend-meta .ui-amount { font: inherit; }
+.pend-sheet { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--section-gap); }
+.pend-groups { gap: 0; }
+/* En la hoja el fondo no es el de la página: la cabecera no se queda pegada ni pinta el suyo. */
+.pend-sheet .ui-listgroup__head { position: static; background: none; }
 
 /* Cuentas */
 .home-acc { display: grid; gap: var(--s-2); }

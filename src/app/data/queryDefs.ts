@@ -170,6 +170,8 @@ export const queryDefs = {
       await yieldTurn(); // el marco la pide en todas las pantallas: primero, lo que la persona vino a ver
       return c.attention.list(ws);
     }),
+  /** Cuánto espera en los demás espacios. Solo se pide al abrir Pendientes. */
+  waiting: (except: Id) => def(['attention.waiting', except], ATTENTION_TABLES, (c) => c.attention.waiting({ except })),
   budget: (ws: Id, month?: string) =>
     def(['budgets.month', ws, month ?? null], [...TX_TABLES, 'budget_lines', 'schedules', 'schedule_field_values', 'schedule_occurrences', 'debts', 'debt_entries'], (c) =>
       c.budgets.month(ws, month),

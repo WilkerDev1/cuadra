@@ -1,5 +1,7 @@
 // Contestar a una fecha desde la ficha: cuánto fue, cuándo, y «Pagado». O «Esta vez no».
 import { useState, type FormEvent } from 'react';
+import { doneKey, useLinkNoted, usePost, useSkip } from '../../../app/data/answers';
+import { blockText } from '../../../app/data/blockText';
 import { useWorkspaceId } from '../../../app/data/hooks';
 import { hrefFor, hrefOf } from '../../../app/registry/links';
 import { useToday } from '../../../app/state/day';
@@ -7,8 +9,6 @@ import type { NotedDate, ScheduleAgendaItem } from '../../../core';
 import { useT } from '../../../i18n';
 import { Button, DateField, Field, Input } from '../../../ui';
 import { blockOf, refOf } from '../logic/agenda';
-import { blockText } from './AgendaRow';
-import { doneKey, useLinkNoted, usePost, useSkip } from './answers';
 import { useAmountField, useWords } from './words';
 
 export function DueBlock({ item, noted, asked }: { item: ScheduleAgendaItem; noted: NotedDate | undefined; asked: boolean }) {

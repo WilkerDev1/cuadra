@@ -5,7 +5,6 @@
 .up-part[data-rest] :is(td, td a) { color: var(--c-on-surface-variant); }
 .up-block { display: grid; gap: var(--s-3); }
 .up-warn { color: var(--c-warn); font-weight: var(--w-medium); }
-.up-amount { white-space: nowrap; }
 .up-chips { display: flex; flex-wrap: wrap; gap: var(--s-2); }
 .up-chips--near { margin-block-start: calc(-1 * var(--s-3)); }
 .up-answer { display: flex; align-items: center; gap: var(--s-1); }

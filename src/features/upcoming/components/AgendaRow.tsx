@@ -1,18 +1,18 @@
 // Una fecha de la agenda: qué es, cuándo y cuánto, con su respuesta en la propia fila.
 import { useState } from 'react';
 import { Check, X } from 'lucide-react';
+import { doneKey, useLinkNoted, usePost } from '../../../app/data/answers';
+import { blockText } from '../../../app/data/blockText';
 import { useAccounts, useCurrency, useWorkspaceId } from '../../../app/data/hooks';
-import { errorMessage } from '../../../app/data/errorMessage';
 import { entityPath } from '../../../app/registry/entities';
 import { hrefFor, hrefOf } from '../../../app/registry/links';
 import { useGo } from '../../../app/registry/navigation';
 import { useToday } from '../../../app/state/day';
-import { DomainError, type ErrorCode, type Id, type NotedDate, type ScheduleAgendaItem } from '../../../core';
-import { useT, type TFunction } from '../../../i18n';
+import type { Id, NotedDate, ScheduleAgendaItem } from '../../../core';
+import { useT } from '../../../i18n';
 import { minorToDecimalString } from '../../../i18n/format';
 import { Button, IconButton, ListItem } from '../../../ui';
 import { answerOf, blockOf, refOf } from '../logic/agenda';
-import { doneKey, useLinkNoted, usePost } from './answers';
 import { FixedAmount, useWords } from './words';
 
 /** A dónde lleva: la ficha del fijo en esa fecha, la deuda, la factura, la tarjeta o el movimiento ya anotado. */
@@ -27,9 +27,6 @@ export function itemPath(item: ScheduleAgendaItem, ws: Id): string | null {
 /** Pagar el corte es una transferencia con el monto ya puesto, la misma que desde la ficha de la tarjeta. */
 export const payCardPath = (item: Pick<ScheduleAgendaItem, 'toAccountId' | 'amountMinor'>, ws: Id, minorDigits: number): string =>
   `/e/${ws}/transferencia?hacia=${item.toAccountId ?? ''}&monto=${minorToDecimalString(item.amountMinor, minorDigits)}`;
-
-export const blockText = (t: TFunction, code: NonNullable<ReturnType<typeof blockOf>>): string =>
-  code === 'paused' || code === 'debt_overpaid' ? t(`upcoming.block.${code}`) : errorMessage(new DomainError(code as ErrorCode), t);
 
 const EXTRA: Partial<Record<ScheduleAgendaItem['source'], string>> = { card: 'upcoming.source.card', bonus: 'upcoming.source.bonus', transaction: 'upcoming.source.transaction', invoice: 'upcoming.source.invoice' };
 

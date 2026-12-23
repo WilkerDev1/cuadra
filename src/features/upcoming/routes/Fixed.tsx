@@ -9,7 +9,7 @@ import { atLeast, useBreakpoint } from '../../../app/state/breakpoint';
 import type { ScheduleView } from '../../../core';
 import { useT } from '../../../i18n';
 import { Banner, Button, HeroAmount, List, ListGroup, ListItem, PageHeader, Skeleton, Table, type TableColumn } from '../../../ui';
-import { blockText } from '../components/AgendaRow';
+import { blockText } from '../../../app/data/blockText';
 import { Ideas, StartFixed } from '../components/Ideas';
 import { FixedAmount, useWords } from '../components/words';
 import { groupFixed, isMonthly, type FixedGroup } from '../logic/fixed';

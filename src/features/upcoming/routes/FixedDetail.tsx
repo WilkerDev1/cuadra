@@ -19,7 +19,7 @@ import { addDays, type Id, type IsoDate, type ScheduleDetail, type ScheduleOccur
 import { useT } from '../../../i18n';
 import { formatDate } from '../../../i18n/format';
 import { AmountText, Banner, Button, Detail, DetailData, DetailSection, IconButton, KindBadge, List, ListItem, Skeleton, Switch, type DetailAction, type DetailRow, type MenuItem } from '../../../ui';
-import { blockText } from '../components/AgendaRow';
+import { blockText } from '../../../app/data/blockText';
 import { DueBlock } from '../components/DueBlock';
 import { Mark, NoteText } from '../components/Note';
 import { FixedAmount, useWords } from '../components/words';
