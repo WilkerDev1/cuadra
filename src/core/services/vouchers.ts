@@ -1,0 +1,266 @@
+// Comprobantes (ARCHITECTURE.md 3.14). El número de un movimiento se escribe en su campo y llega aquí solo
+// (voucher-store.ts). Este servicio es para lo demás: decir que una compra no tiene comprobante, ponerlo a un cargo a
+// crédito, corregir su fecha o el mes en que se informa, y que un mismo papel respalde varias cosas.
+import { isIsoDate } from '../dates';
+import { DomainError } from '../errors';
+import { Money } from '../money';
+import type { SqlExecutor } from '../ports';
+import { insertSql, recordValues, selectColumns, type VoucherRecord } from '../sql/rows';
+import type { FieldValues, Id, Mutation, Voucher } from '../types';
+import { mutate, readTx, type CoreDeps, type UowCtx } from '../uow';
+import type { AuditRecordInput } from './audit';
+import type { TransactionsService } from './transactions';
+import { assertMaxLength, MAX_NOTES_LENGTH } from './validation';
+import { assertIssuedFree, insertVouchers, requireVoucherNumber, type VoucherDetails, type VoucherTarget } from './voucher-store';
+import { requireWorkspace } from './workspaces';
+
+export interface VouchersService {
+  /** Los de un mes de informe, o los de algo concreto. */
+  list(workspaceId: Id, opts: { reportMonth: string; side?: Voucher['side']; includeVoided?: boolean } | { target: VoucherTarget; includeVoided?: boolean }): Promise<Voucher[]>;
+  get(id: Id): Promise<Voucher>;
+  /** Pone el comprobante de algo ya anotado. `number: null` dice que no tiene (solo en lo que recibo). */
+  attach(target: VoucherTarget, input: { number: string | null } & VoucherDetails): Promise<Mutation<Voucher>>;
+  /** El mismo papel respalda otra cosa: la otra mitad del pago, la otra parte de una compra dividida. */
+  link(id: Id, target: VoucherTarget): Promise<Mutation<Voucher>>;
+  unlink(id: Id, target: VoucherTarget): Promise<Mutation<Voucher>>;
+  /** Todo menos el número: el de un movimiento se corrige en su campo. */
+  update(id: Id, patch: VoucherDetails): Promise<Mutation<Voucher>>;
+  /** `code`: motivo del 608, en los que di yo. El de una factura se anula con ella. */
+  void(id: Id, input: { reason: string; code?: number }): Promise<Mutation<Voucher>>;
+}
+
+const COLUMN_OF = {
+  docDate: 'doc_date',
+  reportMonth: 'report_month',
+  contactId: 'contact_option_id',
+  modifies: 'modifies',
+  purchaseType: 'purchase_type',
+  incomeType: 'income_type',
+  goodsMinor: 'goods_minor',
+  servicesMinor: 'services_minor',
+  selectiveMinor: 'selective_minor',
+  otherTaxesMinor: 'other_taxes_minor',
+  tipMinor: 'tip_minor',
+  vatToCostMinor: 'vat_to_cost_minor',
+} as const satisfies Record<keyof VoucherDetails, keyof VoucherRecord>;
+const MONEY = ['goodsMinor', 'servicesMinor', 'selectiveMinor', 'otherTaxesMinor', 'tipMinor', 'vatToCostMinor'] as const;
+
+type Row = VoucherRecord & { links: string };
+
+async function loadVouchers(tx: SqlExecutor, where: string, params: readonly (string | number | null)[]): Promise<Voucher[]> {
+  const rows = await tx.all<Row>(
+    `SELECT ${selectColumns('vouchers', 'v')},
+       (SELECT json_group_array(json_object('transactionId', l.transaction_id, 'debtEntryId', l.debt_entry_id, 'invoiceId', l.invoice_id))
+        FROM (SELECT * FROM voucher_links WHERE voucher_id = v.id ORDER BY created_at, id) l) AS links
+     FROM vouchers v WHERE ${where} ORDER BY v.doc_date, v.number, v.id`,
+    params,
+  );
+  return rows.map((r) => ({
+    id: r.id,
+    workspaceId: r.workspace_id,
+    side: r.side as Voucher['side'],
+    number: r.number,
+    docDate: r.doc_date,
+    reportMonth: r.report_month,
+    contactId: r.contact_option_id,
+    modifies: r.modifies,
+    purchaseType: r.purchase_type,
+    incomeType: r.income_type,
+    goodsMinor: Number(r.goods_minor),
+    servicesMinor: Number(r.services_minor),
+    selectiveMinor: Number(r.selective_minor),
+    otherTaxesMinor: Number(r.other_taxes_minor),
+    tipMinor: Number(r.tip_minor),
+    vatToCostMinor: Number(r.vat_to_cost_minor),
+    source: r.source,
+    links: JSON.parse(r.links) as Voucher['links'],
+    voidedAt: r.voided_at,
+    voidCode: r.void_code,
+    voidReason: r.void_reason,
+    createdAt: r.created_at,
+  }));
+}
+
+async function requireVoucher(tx: SqlExecutor, id: Id): Promise<Voucher> {
+  const [v] = await loadVouchers(tx, 'v.id = ?', [id]);
+  if (!v) throw new DomainError('not_found', { entity: 'voucher', id });
+  return v;
+}
+
+const targetOf = (t: VoucherTarget): { column: 'transaction_id' | 'debt_entry_id' | 'invoice_id'; id: Id } =>
+  'transactionId' in t ? { column: 'transaction_id', id: t.transactionId } : 'debtEntryId' in t ? { column: 'debt_entry_id', id: t.debtEntryId } : { column: 'invoice_id', id: t.invoiceId };
+
+interface TargetRow {
+  workspaceId: Id;
+  side: Voucher['side'];
+  date: string;
+}
+
+/** Qué es lo que se respalda. Lo anulado, una transferencia o un cobro sin sentido claro no llevan comprobante. */
+async function requireTarget(tx: SqlExecutor, target: VoucherTarget): Promise<TargetRow> {
+  const { column, id } = targetOf(target);
+  const row =
+    column === 'transaction_id'
+      ? await tx.get<{ ws: string; out: number; date: string; ok: number }>(
+          "SELECT workspace_id AS ws, direction = 'out' AS out, date, status = 'active' AND kind IN ('income', 'expense') AS ok FROM transactions WHERE id = ?", [id])
+      : column === 'debt_entry_id'
+        ? await tx.get<{ ws: string; out: number; date: string; ok: number }>(
+            `SELECT d.workspace_id AS ws, (d.side = 'owe') = (e.kind = 'charge') AS out, e.date, e.voided_at IS NULL AND e.transaction_id IS NULL AS ok
+             FROM debt_entries e JOIN debts d ON d.id = e.debt_id WHERE e.id = ?`, [id])
+        : await tx.get<{ ws: string; out: number; date: string; ok: number }>(
+            "SELECT workspace_id AS ws, 0 AS out, issue_date AS date, status = 'issued' AND kind <> 'quote' AS ok FROM invoices WHERE id = ?", [id]);
+  if (!row) throw new DomainError('not_found', { entity: column.slice(0, -3), id });
+  if (Number(row.ok) !== 1) throw new DomainError('already_voided', { id });
+  return { workspaceId: row.ws, side: Number(row.out) === 1 ? 'received' : 'issued', date: row.date };
+}
+
+function cleanDetails(d: VoucherDetails): VoucherDetails {
+  const out: VoucherDetails = { ...d };
+  if (d.docDate !== undefined && !isIsoDate(d.docDate)) throw new DomainError('invalid_date', { field: 'docDate' });
+  if (d.reportMonth !== undefined && !isIsoDate(`${d.reportMonth}-01`)) throw new DomainError('invalid_date', { field: 'reportMonth' });
+  for (const k of MONEY) if (d[k] !== undefined && !Money.isValidAmount(d[k])) throw new DomainError('invalid_amount', { field: k, amount: d[k] });
+  for (const k of ['purchaseType', 'incomeType'] as const) {
+    const v = d[k];
+    if (v != null && (!Number.isInteger(v) || v < 1 || v > 99)) throw new DomainError('invalid_amount', { field: k, amount: v });
+  }
+  if (d.modifies != null) out.modifies = d.modifies.trim() === '' ? null : requireVoucherNumber(d.modifies);
+  return out;
+}
+
+export function createVouchersService(deps: CoreDeps, transactions: Pick<TransactionsService, 'get' | 'update'>): VouchersService {
+  const record = (ctx: UowCtx, v: Pick<Voucher, 'id' | 'workspaceId'>, entry: Pick<AuditRecordInput, 'action' | 'message' | 'params' | 'changes'>) =>
+    ctx.audit.record(ctx.tx, { workspaceId: v.workspaceId, entityType: 'voucher', entityId: v.id, accountId: null, batchId: null, ...entry });
+  const labelOf = (v: Pick<Voucher, 'number'>) => ({ number: v.number ?? '' });
+
+  async function assertContact(tx: SqlExecutor, workspaceId: Id, contactId: Id | null | undefined): Promise<void> {
+    if (contactId == null) return;
+    const r = await tx.get("SELECT 1 FROM field_options o JOIN fields f ON f.id = o.field_id WHERE o.id = ? AND f.workspace_id = ? AND f.role = 'contact'", [contactId, workspaceId]);
+    if (!r) throw new DomainError('not_found', { entity: 'contact', id: contactId });
+  }
+
+  /** El campo donde se escribe el número de un movimiento, si el espacio lo tiene. */
+  const referenceField = async (workspaceId: Id): Promise<Id | null> =>
+    (await deps.driver.get<{ id: string }>(
+      "SELECT id FROM fields WHERE workspace_id = ? AND role = 'reference' AND type = 'text' AND deactivated_at IS NULL ORDER BY sort_order, id LIMIT 1", [workspaceId]))?.id ?? null;
+  const ofTarget = async (tx: SqlExecutor, target: VoucherTarget, includeVoided = false): Promise<Voucher[]> => {
+    const { column, id } = targetOf(target);
+    return loadVouchers(tx, `v.id IN (SELECT voucher_id FROM voucher_links WHERE ${column} = ?)${includeVoided ? '' : ' AND v.voided_at IS NULL'}`, [id]);
+  };
+
+  async function change(id: Id, reason: string, fn: (ctx: UowCtx, v: Voucher, now: string) => Promise<void>): Promise<Mutation<Voucher>> {
+    const { workspaceId } = await requireVoucher(deps.driver, id);
+    return mutate(deps, workspaceId, reason, async (ctx) => {
+      const v = await requireVoucher(ctx.tx, id);
+      if (v.voidedAt !== null) throw new DomainError('already_voided', { id });
+      await fn(ctx, v, ctx.clock.now().toISOString());
+      return requireVoucher(ctx.tx, id);
+    });
+  }
+
+  const service: VouchersService = {
+    async list(workspaceId, opts) {
+      return readTx(deps, async (tx) => {
+        await requireWorkspace(tx, workspaceId);
+        if ('target' in opts) return (await ofTarget(tx, opts.target, opts.includeVoided)).filter((v) => v.workspaceId === workspaceId);
+        const side = opts.side === undefined ? '' : ' AND v.side = ?';
+        return loadVouchers(tx, `v.workspace_id = ? AND v.report_month = ?${side}${opts.includeVoided ? '' : ' AND v.voided_at IS NULL'}`, [
+          workspaceId, opts.reportMonth, ...(opts.side === undefined ? [] : [opts.side])]);
+      });
+    },
+
+    get: (id) => readTx(deps, (tx) => requireVoucher(tx, id)),
+
+    async attach(target, { number: text, ...rest }) {
+      const details = cleanDetails(rest);
+      const number = text === null ? null : requireVoucherNumber(text);
+      const { workspaceId } = await requireTarget(deps.driver, target);
+      const field = number !== null && 'transactionId' in target ? await referenceField(workspaceId) : null;
+      if (field !== null && 'transactionId' in target) {
+        // El número se guarda donde la persona lo ve: el campo. Con él nace el comprobante, en la misma transacción.
+        const values: FieldValues = { [field]: { type: 'text', value: number! } };
+        const m = await transactions.update(target.transactionId, { values });
+        const v = (await ofTarget(deps.driver, target)).find((x) => x.number === number)!;
+        if (Object.keys(details).length === 0) return { ...m, value: v };
+        const d = await service.update(v.id, details);
+        return { ...d, warnings: [...m.warnings, ...d.warnings] };
+      }
+      return mutate(deps, workspaceId, 'vouchers.attach', async (ctx) => {
+        const t = await requireTarget(ctx.tx, target);
+        if (number === null && t.side === 'issued') throw new DomainError('fiscal_number_invalid', { reason: 'empty' });
+        const [current] = await ofTarget(ctx.tx, target);
+        if (current) throw new DomainError('fiscal_number_used', { voucherId: current.id });
+        if (number !== null && t.side === 'issued') await assertIssuedFree(ctx.tx, workspaceId, number);
+        await assertContact(ctx.tx, workspaceId, details.contactId);
+        const [id] = await insertVouchers(ctx, workspaceId, [{ ...details, docDate: details.docDate ?? t.date, side: t.side, number, target }]);
+        const v = await requireVoucher(ctx.tx, id!);
+        await record(ctx, v, {
+          action: 'create',
+          message: number === null ? 'audit.voucher.none' : 'audit.voucher.add',
+          params: labelOf(v),
+          changes: [{ entityId: v.id, path: '*', new: { side: v.side, number, docDate: v.docDate, reportMonth: v.reportMonth, ...details, ...target } }],
+        });
+        return v;
+      });
+    },
+
+    link: (id, target) =>
+      change(id, 'vouchers.link', async (ctx, v, now) => {
+        const t = await requireTarget(ctx.tx, target);
+        if (t.workspaceId !== v.workspaceId) throw new DomainError('workspace_mismatch', { id });
+        if (t.side !== v.side) throw new DomainError('debt_side_mismatch', { id });
+        const { column, id: targetId } = targetOf(target);
+        const current = await ofTarget(ctx.tx, target);
+        if (current.some((x) => x.id === id)) return;
+        // Lo que tenía su propia copia del mismo papel la suelta: ahora comparten uno.
+        for (const twin of current.filter((x) => x.number === v.number && x.links.length === 1 && x.source !== 'invoice')) {
+          await ctx.tx.run('DELETE FROM voucher_links WHERE voucher_id = ?', [twin.id]);
+          await ctx.tx.run('UPDATE vouchers SET voided_at = ?, updated_at = ? WHERE id = ?', [now, now, twin.id]);
+        }
+        await ctx.tx.run(insertSql('voucher_links'), recordValues('voucher_links', {
+          id: ctx.ids.next(), voucher_id: id, transaction_id: null, debt_entry_id: null, invoice_id: null, created_at: now, [column]: targetId }));
+        ctx.touch('vouchers', 'voucher_links');
+        await record(ctx, v, { action: 'edit', message: 'audit.voucher.link', params: labelOf(v), changes: [{ entityId: id, path: `link:${targetId}`, old: null, new: column }] });
+      }),
+
+    unlink: (id, target) =>
+      change(id, 'vouchers.unlink', async (ctx, v) => {
+        const { column, id: targetId } = targetOf(target);
+        if (v.source === 'invoice' && column === 'invoice_id') throw new DomainError('invoice_issued', { id });
+        const { changes } = await ctx.tx.run(`DELETE FROM voucher_links WHERE voucher_id = ? AND ${column} = ?`, [id, targetId]);
+        if (changes === 0) return;
+        ctx.touch('voucher_links');
+        await record(ctx, v, { action: 'edit', message: 'audit.voucher.unlink', params: labelOf(v), changes: [{ entityId: id, path: `link:${targetId}`, old: column, new: null }] });
+      }),
+
+    update(id, patch) {
+      const details = cleanDetails(patch);
+      return change(id, 'vouchers.update', async (ctx, v, now) => {
+        await assertContact(ctx.tx, v.workspaceId, details.contactId);
+        const next = { ...details };
+        // El mes sigue a la fecha mientras nadie lo haya puesto aparte.
+        if (next.docDate !== undefined && next.reportMonth === undefined && v.reportMonth === v.docDate.slice(0, 7)) next.reportMonth = next.docDate.slice(0, 7);
+        const changes = (Object.keys(COLUMN_OF) as Array<keyof VoucherDetails>)
+          .filter((k) => next[k] !== undefined && next[k] !== v[k])
+          .map((k) => ({ key: k, column: COLUMN_OF[k], old: v[k], new: next[k]! as string | number | null }));
+        if (changes.length === 0) return;
+        if (v.source === 'invoice' && changes.some((c) => c.key === 'docDate')) throw new DomainError('invoice_issued', { id });
+        await ctx.tx.run(`UPDATE vouchers SET ${changes.map((c) => `${c.column} = ?`).join(', ')}, updated_at = ? WHERE id = ?`, [...changes.map((c) => c.new), now, id]);
+        ctx.touch('vouchers');
+        await record(ctx, v, { action: 'edit', message: 'audit.voucher.edit', params: labelOf(v), changes: changes.map((c) => ({ entityId: id, path: c.column, old: c.old, new: c.new })) });
+      });
+    },
+
+    void(id, input) {
+      const reason = typeof input.reason === 'string' ? input.reason.trim() : '';
+      if (reason === '') return Promise.reject(new DomainError('reason_required'));
+      assertMaxLength(reason, MAX_NOTES_LENGTH, 'notes');
+      return change(id, 'vouchers.void', async (ctx, v, now) => {
+        if (v.source === 'invoice') throw new DomainError('invoice_issued', { id });
+        await ctx.tx.run('UPDATE vouchers SET voided_at = ?, void_code = ?, void_reason = ?, updated_at = ? WHERE id = ?', [now, input.code ?? null, reason, now, id]);
+        ctx.touch('vouchers');
+        await record(ctx, v, { action: 'void', message: 'audit.voucher.void', params: { ...labelOf(v), reason }, changes: [{ entityId: id, path: 'voided_at', old: null, new: now }] });
+      });
+    },
+  };
+  return service;
+}

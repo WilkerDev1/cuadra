@@ -2,10 +2,11 @@
 // que la persona escribió, no lo que se deduce del libro ni lo que la app creó sola (el catálogo, las tasas).
 import type { Id } from '../types';
 import type { CoreDeps } from '../uow';
+import { NOT_BLANK } from './invoice-store';
 
 /** Una consulta por módulo, con el espacio como único parámetro. Un módulo que no guarda nada suyo no está aquí. */
 const COUNTS = {
-  invoices: "SELECT COUNT(*) FROM invoices WHERE workspace_id = ? AND status <> 'voided'",
+  invoices: `SELECT COUNT(*) FROM invoices i WHERE i.workspace_id = ? AND i.status <> 'voided' AND ${NOT_BLANK}`,
   taxes: 'SELECT COUNT(*) FROM vouchers WHERE workspace_id = ? AND voided_at IS NULL',
   books: 'SELECT COUNT(*) FROM journal_entries WHERE workspace_id = ? AND voided_at IS NULL',
   // Un tope por categoría: el de un mes nuevo sustituye al de antes, no es otro. Con 0 se quitó.

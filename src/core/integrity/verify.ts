@@ -4,6 +4,7 @@
 import { attachmentCopy } from '../attachments';
 import type { Clock, SqlDriver, SqlExecutor, SqlValue } from '../ports';
 import { DomainError } from '../errors';
+import { linesJsonSql } from '../invoice-copy';
 import { sha256Hex } from '../sha256';
 import {
   COLUMNS,
@@ -15,6 +16,7 @@ import {
   type AuditSealRecord,
   type CashCountRecord,
   type FieldValueRecord,
+  type InvoiceRecord,
   type JournalEntryRecord,
   type FilingRecord,
   type PeriodClosingRecord,
@@ -23,7 +25,7 @@ import {
   type TransactionTaxRecord,
   type VerificationCodeRecord,
 } from '../sql/rows';
-import type { Id, IntegrityProblem, IntegrityReport, IsoDate } from '../types';
+import type { Id, IntegrityProblem, IntegrityReport, InvoiceKind, IsoDate } from '../types';
 import { base32Of, canonicalJson, codeStands, ISSUE_MESSAGE } from './codes';
 import { periodFigures, sameFigures, type ClosingSnapshot } from './period';
 import { EMPTY_STATEMENT_DIGEST, statementDigests } from './statement';
@@ -349,6 +351,37 @@ async function checkFilings(tx: SqlExecutor, workspaceId: Id, problems: ProblemS
   for (const filingId of copies.keys()) problems.add({ code: 'filing_changed', filingId });
 }
 
+/**
+ * Facturas, cotizaciones y notas de crédito emitidas: contra la copia íntegra que guardó emitirlas (invoice-copy.ts), con
+ * sus líneas. Lo único que cambia después es anularlas, y eso también tiene su acción. Un borrador no se mira: todavía
+ * no dice nada; pero uno que ya se había emitido no puede volver a serlo.
+ */
+async function checkInvoices(tx: SqlExecutor, workspaceId: Id, problems: ProblemSink): Promise<void> {
+  const rows = await tx.all<InvoiceRecord & { lines: string }>(
+    `SELECT ${selectColumns('invoices', 'i')}, ${linesJsonSql('i.id')} AS lines FROM invoices i WHERE i.workspace_id = ? AND i.status <> 'draft' ORDER BY i.created_at, i.id`,
+    [workspaceId],
+  );
+  const history = await tx.all<{ action: string; id: string; copy: string | null }>(
+    `SELECT a.action, a.entity_id AS id, (SELECT c.new_value FROM audit_log_changes c WHERE c.action_id = a.id AND c.entity_id = a.entity_id
+       AND c.path = CASE a.action WHEN 'issue' THEN '*' ELSE 'void_reason' END) AS copy
+     FROM audit_log a WHERE a.workspace_id = ? AND a.entity_type = 'invoice' AND a.action IN ('issue', 'void')`,
+    [workspaceId],
+  );
+  const copies = new Map(history.filter((h) => h.action === 'issue').map((h) => [h.id, parse<Record<string, unknown>>(h.copy)]));
+  const voided = new Map(history.filter((h) => h.action === 'void').map((h) => [h.id, parse<string>(h.copy)]));
+  const report = (r: Record<string, unknown>) =>
+    problems.add({ code: 'invoice_changed', invoiceId: r['id'] as Id, kind: r['kind'] as InvoiceKind, number: r['number'] == null ? null : Number(r['number']) });
+  for (const row of rows) {
+    const copy = copies.get(row.id);
+    copies.delete(row.id);
+    const { lines, ...columns } = row;
+    const faithful = copy && Object.entries(copy).every(([c, v]) => (c === 'lines' ? JSON.stringify(v) === lines : v === columns[c as keyof InvoiceRecord]));
+    // Sin acción que la anule, `voided` no tiene motivo: null, como la fila de una que sigue en pie.
+    if (!faithful || voided.has(row.id) !== (row.status === 'voided') || (voided.get(row.id) ?? null) !== row.void_reason) report(copy ?? columns);
+  }
+  for (const [id, copy] of copies) report({ ...copy, id });
+}
+
 /** El desglose es JSON dentro de JSON: se compara por contenido. */
 const sameBreakdown = (a: SqlValue | undefined, b: string | null): boolean =>
   JSON.stringify(parse(a as string | null)) === JSON.stringify(parse(b));
@@ -538,6 +571,7 @@ async function attempt(driver: SqlDriver, clock: Clock, workspaceId: Id | null, 
       await checkStatements(tx, workspaceId, problems);
       await checkJournals(tx, workspaceId, problems);
       await checkFilings(tx, workspaceId, problems);
+      await checkInvoices(tx, workspaceId, problems);
       await checkCodes(tx, workspaceId, problems);
       await checkContents(tx, workspaceId, checkedFiles, badFiles, () => undefined);
       attachments = await checkAttachments(tx, workspaceId, badFiles, problems);

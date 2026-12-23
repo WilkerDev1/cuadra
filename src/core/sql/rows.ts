@@ -21,6 +21,8 @@ import type {
   FieldValue,
   FieldValues,
   Id,
+  Tax,
+  TaxAmount,
   Transaction,
   TxKind,
   TxStatus,
@@ -954,10 +956,49 @@ export function fieldValueToRecord(transactionId: Id, fieldId: Id, v: FieldValue
   }
 }
 
+/**
+ * Impuestos de un movimiento como JSON, para leerlos en la misma sentencia que su fila. Salen por id de impuesto (la
+ * clave de la tabla): el orden en que se crearon.
+ */
+export const taxesJsonSql = (transactionId: string): string =>
+  `(SELECT json_group_array(json_array(x.tax_id, x.base_minor, x.amount_minor)) FROM transaction_taxes x WHERE x.transaction_id = ${transactionId})`;
+
+/**
+ * ¿Es un cobro o un pago de algo cuyo ITBIS ya se contó en su cargo (una factura, una compra a crédito)? El que trae
+ * solo sirve para calcular lo retenido: no se cuenta otra vez, ni en el ITBIS del mes ni en los libros. 0 o 1.
+ */
+export const vatAlreadyCountedSql = (transaction: string): string =>
+  `EXISTS (SELECT 1 FROM debt_entries pe JOIN debt_entries ce ON ce.debt_id = pe.debt_id AND ce.kind = 'charge' AND ce.voided_at IS NULL
+     WHERE pe.transaction_id = ${transaction}.id AND pe.voided_at IS NULL AND pe.kind = 'payment'
+       AND (EXISTS (SELECT 1 FROM debt_entry_taxes y JOIN taxes yk ON yk.id = y.tax_id AND yk.kind = 'vat' WHERE y.debt_entry_id = ce.id)
+         OR EXISTS (SELECT 1 FROM invoices yi JOIN invoice_lines yl ON yl.invoice_id = yi.id WHERE yi.debt_entry_id = ce.id AND yl.tax_id IS NOT NULL)))`;
+
+export const parseTaxes = (json: string | null | undefined): TaxAmount[] =>
+  json === null || json === undefined || json === '[]'
+    ? []
+    : (JSON.parse(json) as Array<[Id, number, number]>).map(([taxId, baseMinor, amountMinor]) => ({ taxId, baseMinor, amountMinor }));
+
+export function toTax(r: TaxRecord): Tax {
+  return {
+    id: r.id,
+    workspaceId: r.workspace_id,
+    key: r.key,
+    name: r.name,
+    kind: r.kind as Tax['kind'],
+    rateBp: num(r.rate_bp),
+    appliesTo: r.applies_to as AppliesTo,
+    sortOrder: num(r.sort_order),
+    active: r.deactivated_at === null,
+    from: r.valid_from,
+    to: r.valid_to,
+  };
+}
+
 export function toTransaction(
   r: TransactionRecord,
   values: FieldValues = {},
   counterpart: Transaction['counterpart'] = null,
+  taxes: TaxAmount[] = [],
   statement: Transaction['statement'] = null,
 ): Transaction {
   return {
@@ -981,6 +1022,7 @@ export function toTransaction(
     recordedAt: r.recorded_at,
     updatedAt: r.updated_at,
     values,
+    taxes,
   };
 }
 

@@ -58,7 +58,7 @@ export type FilingProblemCode =
   | 'amount_missing'
   | 'amount_not_allowed' // esa columna va vacía en ese tipo de comprobante
   | 'below_threshold' // consumo que va en el resumen y no en el detalle
-  | 'vat_exceeds_amount'
+  | 'vat_over_amount'
   | 'vat_rate_exceeded'
   | 'vat_not_allowed'
   | 'vat_part_exceeds' // retenido, al costo o en proporcionalidad mayor que el facturado
@@ -206,7 +206,7 @@ export class Checker {
   /** El ITBIS no pasa del monto ni de la tasa general sobre el monto más el selectivo, con 55 centavos de margen. */
   vat(v: { vatMinor: Minor; baseMinor: Minor; selectiveMinor: Minor; date: IsoDate; column: number }): void {
     if (v.vatMinor > v.baseMinor) {
-      this.block('vat_exceeds_amount', v.column, { vat: v.vatMinor, amount: v.baseMinor });
+      this.block('vat_over_amount', v.column, { vat: v.vatMinor, amount: v.baseMinor });
       return;
     }
     const rate = isIsoDate(v.date) ? rateOn('itbis_general', v.date) : null;

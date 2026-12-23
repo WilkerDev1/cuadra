@@ -5,14 +5,18 @@
 // - Juntar, o quitar una parte, no borra: la que sobra queda anulada con monto 0. Si se vuelve a mencionar, revive.
 // - El monto del recibo solo cambia si se pide (`amountMinor`). Fecha, concepto, tipo, anular y restaurar son de la
 //   compra entera y viven en transactions.ts; qué es un recibo para quien lee, en receipts.ts.
+// - Cada parte guarda sus impuestos y entre todas suman los del recibo (tax-math.shareTaxes). El comprobante es uno, de
+//   todas.
 import { DomainError } from '../errors';
 import { assertOpenDates } from '../integrity/period';
 import type { SqlExecutor } from '../ports';
-import { assertParts, shareOut } from '../split';
+import { Money } from '../money';
+import { assertParts } from '../split';
 import { insertSql, recordValues } from '../sql/rows';
-import type { FieldValues, Id, IsoDate, Minor, Mutation, Transaction, TxStatus } from '../types';
+import { resolveTaxes, rescaleTaxes, shareTaxes, type TaxInput } from '../tax-math';
+import type { FieldValues, Id, IsoDate, Minor, Mutation, TaxAmount, Transaction, TxStatus } from '../types';
 import { mutate, readTx, type CoreDeps, type UowCtx } from '../uow';
-import { diffTransaction, type AuditRecordInput } from './audit';
+import { diffTransaction } from './audit';
 import {
   asLeg,
   auditParams,
@@ -39,9 +43,11 @@ import {
   presentValues,
   resolveForeignAccounts,
   sumAmountsOrThrow,
+  voucherWarnings,
   workspaceOfAccount,
   type WorkspaceContext,
 } from './validation';
+import { canonicalVouchers, syncVouchers } from './voucher-store';
 
 /** Una compra dividida, entera. */
 export interface SplitReceipt {
@@ -144,52 +150,77 @@ async function carryStatement(ctx: UowCtx, headId: Id, born: readonly Id[], join
   if (joined.length + born.length > 0) ctx.touch('statement_items');
 }
 
-type TaxRow = { transaction_id: string; tax_id: string; base_minor: number; amount_minor: number };
+/** Una parte del reparto nuevo, para saber qué impuestos lleva. */
+interface TaxSeat {
+  /** El movimiento que ya la ocupaba, vivo; null si nace o revive. */
+  was: Transaction | null;
+  amountMinor: Minor;
+  /** Los que pide la persona solo para ella. */
+  asked: readonly TaxInput[] | undefined;
+}
+
+const taxKey = (lines: readonly TaxAmount[]): string => lines.map((l) => l.taxId).sort().join(' ');
+
+const sumTaxes = (parts: ReadonlyArray<readonly TaxAmount[]>): TaxAmount[] => {
+  const out = new Map<Id, TaxAmount>();
+  for (const l of parts.flat()) {
+    const at = out.get(l.taxId);
+    out.set(l.taxId, { taxId: l.taxId, baseMinor: Money.add(at?.baseMinor ?? 0, l.baseMinor), amountMinor: Money.add(at?.amountMinor ?? 0, l.amountMinor) });
+  }
+  return [...out.values()];
+};
 
 /**
- * Los impuestos del recibo no cambian al repartirlo. Las partes cuyo monto no cambia conservan los suyos; lo demás se
- * reparte por monto entre las que cambian o nacen (si no hay ninguna, entre todas).
+ * Los impuestos de cada parte al repartir de nuevo un recibo. La parte que no cambia de monto conserva los suyos y la
+ * que trae otros se queda con esos. Lo demás se junta y se vuelve a repartir (shareTaxes), de modo que el recibo suma
+ * lo mismo que antes. Se junta lo que lleva los mismos impuestos: si una parte paga ITBIS y otra es exenta, mover pesos
+ * de una a otra no convierte lo exento en gravado.
  */
-async function carryTaxes(ctx: UowCtx, before: readonly Transaction[], live: readonly Transaction[]): Promise<AuditRecordInput['changes']> {
-  const ids = [...new Set([...before, ...live].map((t) => t.id))];
-  const rows = await ctx.tx.all<TaxRow>(
-    'SELECT transaction_id, tax_id, base_minor, amount_minor FROM transaction_taxes WHERE transaction_id IN (SELECT value FROM json_each(?)) ORDER BY tax_id',
-    [JSON.stringify(ids)],
-  );
-  if (rows.length === 0) return [];
-  const had = new Map(before.map((t) => [t.id, t.amountMinor]));
-  const changed = live.filter((t) => had.get(t.id) !== t.amountMinor);
-  const receivers = changed.length > 0 ? changed : live;
-  const kept = new Set(changed.length > 0 ? live.filter((t) => !changed.includes(t)).map((t) => t.id) : []);
-  const weights = receivers.map((t) => t.amountMinor);
-  const pooled = rows.filter((r) => !kept.has(r.transaction_id));
-  const next = new Map<string, TaxRow>();
-  for (const taxId of new Set(pooled.map((r) => r.tax_id))) {
-    const own = pooled.filter((r) => r.tax_id === taxId);
-    const base = sumAmountsOrThrow(own.map((r) => Number(r.base_minor)));
-    const tax = sumAmountsOrThrow(own.map((r) => Number(r.amount_minor)));
-    const amounts = shareOut(tax, weights);
-    // Si el impuesto va dentro (base + impuesto = monto), en cada parte también; si no, la base se reparte aparte.
-    const inside = base + tax === sumAmountsOrThrow(weights);
-    const bases = inside ? weights.map((w, i) => w - amounts[i]!) : shareOut(base, weights);
-    receivers.forEach((t, i) => {
-      if (bases[i] === 0 && amounts[i] === 0) return;
-      next.set(`${t.id}:${taxId}`, { transaction_id: t.id, tax_id: taxId, base_minor: bases[i]!, amount_minor: amounts[i]! });
-    });
-  }
-  const old = new Map(pooled.map((r) => [`${r.transaction_id}:${r.tax_id}`, r]));
-  const same = (a: TaxRow | undefined, b: TaxRow | undefined) => a?.base_minor === b?.base_minor && a?.amount_minor === b?.amount_minor;
-  const keys = [...new Set([...old.keys(), ...next.keys()])].filter((k) => !same(old.get(k), next.get(k)));
-  const gone = keys.flatMap((k) => (old.has(k) ? [old.get(k)!] : []));
-  const added = keys.flatMap((k) => (next.has(k) ? [next.get(k)!] : []));
-  if (gone.length > 0) await ctx.tx.runMany('DELETE FROM transaction_taxes WHERE transaction_id = ? AND tax_id = ?', gone.map((r) => [r.transaction_id, r.tax_id]));
-  if (added.length > 0) await ctx.tx.runMany(insertSql('transaction_taxes'), added.map((r) => recordValues('transaction_taxes', r)));
-  if (keys.length > 0) ctx.touch('transaction_taxes');
-  const shown = (r: TaxRow | undefined) => (r === undefined ? null : { baseMinor: r.base_minor, amountMinor: r.amount_minor });
-  return keys.map((k) => {
-    const row = (next.get(k) ?? old.get(k))!;
-    return { entityId: row.transaction_id, path: `tax:${row.tax_id}`, old: shown(old.get(k)), new: shown(next.get(k)) };
+function carryTaxes(ws: WorkspaceContext, live: readonly Transaction[], seats: readonly TaxSeat[]): TaxAmount[][] {
+  const head = live[0]!;
+  const keep = new Set(live.flatMap((m) => m.taxes.map((x) => x.taxId)));
+  const own = seats.map(({ was, amountMinor, asked }): TaxAmount[] | null => {
+    if (asked !== undefined) return resolveTaxes({ amountMinor, direction: head.direction, date: head.date, taxes: asked, keep }, ws.taxes);
+    return was !== null && was.amountMinor === amountMinor ? was.taxes : null;
   });
+  if (live.every((m) => m.taxes.length === 0)) return own.map((x) => x ?? []);
+
+  const groups = new Map<string, { seats: number[]; from: Transaction[] }>();
+  seats.forEach(({ was }, i) => {
+    if (own[i] !== null) return;
+    const key = taxKey((was ?? head).taxes);
+    const group = groups.get(key) ?? { seats: [], from: [] };
+    group.seats.push(i);
+    groups.set(key, group);
+  });
+  if (groups.size === 0) return own.map((x) => x!);
+  const still = new Set(seats.flatMap((s) => (s.asked === undefined && s.was !== null && s.was.amountMinor === s.amountMinor ? [s.was.id] : [])));
+  // Lo que se junta con otras de impuestos distintos lleva los suyos allí, con su base.
+  const home = groups.get(taxKey(head.taxes)) ?? groups.values().next().value!;
+  for (const m of live) if (!still.has(m.id)) (groups.get(taxKey(m.taxes)) ?? home).from.push(m);
+
+  const out = [...own];
+  for (const [key, group] of groups) {
+    const amounts = group.seats.map((i) => seats[i]!.amountMinor);
+    let before = sumAmountsOrThrow(group.from.map((m) => m.amountMinor));
+    let lines = sumTaxes(group.from.map((m) => m.taxes));
+    // A lo del recibo se le quita lo que la persona ya puso en otra parte con los mismos impuestos.
+    seats.forEach((s, i) => {
+      if (s.asked === undefined || own[i]!.length === 0 || taxKey(own[i]!) !== key) return;
+      const rest = lines.map((l) => {
+        const o = own[i]!.find((x) => x.taxId === l.taxId);
+        return { taxId: l.taxId, baseMinor: l.baseMinor - (o?.baseMinor ?? 0), amountMinor: l.amountMinor - (o?.amountMinor ?? 0) };
+      });
+      if (before < s.amountMinor || rest.some((l) => l.baseMinor < 0 || l.amountMinor < 0)) return;
+      before -= s.amountMinor;
+      lines = rest;
+    });
+    const total = sumAmountsOrThrow(amounts);
+    const slack = live.length > 1 ? live.length : 0;
+    const shares = shareTaxes(rescaleTaxes(before, total, lines, ws.taxes, slack), amounts, ws.taxes);
+    group.seats.forEach((i, k) => (out[i] = shares[k]!));
+  }
+  return out.map((x) => x ?? []);
 }
 
 /** Deja el recibo de `loaded` repartido como dicen `parts`. */
@@ -218,9 +249,18 @@ async function apply(ctx: UowCtx, ws: WorkspaceContext, loaded: Loaded, parts: r
   seats.forEach((s, i) => {
     if (s === null) seats[i] = free.shift() ?? null;
   });
+  const alive = new Set(live.map((m) => m.id));
+  const taxes = carryTaxes(ws, live, parts.map((p, i) => ({ was: seats[i] && alive.has(seats[i].id) ? seats[i] : null, amountMinor: p.amountMinor, asked: p.taxes })));
   const contents = parts.map((p, i) => {
     const base = seats[i];
-    return { amountMinor: p.amountMinor, notes: notesOf(p, base?.notes ?? ''), values: merged(base?.values ?? head.values, p), previous: base?.values ?? head.values, raw: normalizeValues(p.values) };
+    return {
+      amountMinor: p.amountMinor,
+      notes: notesOf(p, base?.notes ?? ''),
+      values: canonicalVouchers(ws, merged(base?.values ?? head.values, p)),
+      previous: base?.values ?? head.values,
+      raw: normalizeValues(p.values),
+      taxes: taxes[i]!,
+    };
   });
   // El original nunca sale del recibo: si nadie lo nombra, la primera parte pasa a él.
   if (free[0]?.id === head.id) {
@@ -235,7 +275,7 @@ async function apply(ctx: UowCtx, ws: WorkspaceContext, loaded: Loaded, parts: r
   const born: PendingRow[] = [];
   contents.forEach((c, i) => {
     const seat = seats[i];
-    const text = { amountMinor: c.amountMinor, notes: c.notes, values: c.values };
+    const text = { amountMinor: c.amountMinor, notes: c.notes, values: c.values, taxes: c.taxes };
     const leg = { ...shared, ...text, accountId: head.accountId };
     assertLeg(ws, leg, { isNew: false, previousValues: c.previous, rawValues: c.raw });
     if (seat) afters.push({ before: seat, after: { ...seat, ...shared, ...text, status: 'active', voidReason: null, voidedAt: null, updatedAt: now } });
@@ -243,7 +283,7 @@ async function apply(ctx: UowCtx, ws: WorkspaceContext, loaded: Loaded, parts: r
   });
   for (const m of free) {
     const voidReason = `Se juntó con el n.º ${head.seq}`;
-    afters.push({ before: m, after: { ...m, amountMinor: 0, status: 'voided', voidReason, voidedAt: now, updatedAt: now } });
+    afters.push({ before: m, after: { ...m, amountMinor: 0, taxes: [], status: 'voided', voidReason, voidedAt: now, updatedAt: now } });
   }
 
   const groupId = loaded.receipt?.groupId ?? ctx.ids.next();
@@ -262,14 +302,14 @@ async function apply(ctx: UowCtx, ws: WorkspaceContext, loaded: Loaded, parts: r
   }
 
   for (const e of edits) await writeEdits(ctx, e.before, e.after, now);
-  const records = born.length === 0 ? [] : await insertRows(ctx, ws, born, head.batchId);
+  const records = born.length === 0 ? [] : await insertRows(ctx, ws, born, head.batchId, [], 'later');
   const grouped = [...(loaded.receipt === null ? [head.id] : []), ...born.map((b) => b.id)];
   if (grouped.length > 0) await link(ctx, groupId, grouped);
   const result = [...kept, ...toTransactions(records, born)].sort((a, b) => a.seq - b.seq);
 
   const revived = afters.filter((a) => a.before.status === 'voided').map((a) => a.before.id);
   await carryStatement(ctx, head.id, [...born.map((b) => b.id), ...revived], free.map((m) => m.id));
-  const taxLines = await carryTaxes(ctx, live, result);
+  await syncVouchers(ctx, ws, live, result);
 
   const verb = joining ? 'join' : live.length > 1 ? 'change' : 'split';
   await ctx.audit.record(ctx.tx, {
@@ -283,8 +323,7 @@ async function apply(ctx: UowCtx, ws: WorkspaceContext, loaded: Loaded, parts: r
     params: auditParams(head, { amountMinor: total, parts: result.length, ...(total === beforeMinor ? {} : { previousMinor: beforeMinor }) }),
     changes: [
       ...edits.flatMap((e) => e.lines.map((l) => ({ entityId: e.before.id, ...l }))),
-      ...records.map((r, i) => ({ entityId: r.id, path: '*', new: snapshot(r, born[i]!.values) })),
-      ...taxLines,
+      ...records.map((r, i) => ({ entityId: r.id, path: '*', new: snapshot(r, born[i]!) })),
     ],
   });
   return receiptOf(groupId, result);
@@ -314,12 +353,23 @@ export function createSplitsService(deps: CoreDeps): SplitsService {
           transferGroupId: null,
           status: 'active',
           voidReason: null,
+          taxes: [],
         }));
         for (const row of rows) assertLeg(ws, row, { isNew: true });
+        const { direction, date } = rows[0]!;
+        const free = rows.filter((_, i) => draft.parts[i]!.taxes === undefined);
+        const amounts = free.map((r) => r.amountMinor);
+        const receipt = resolveTaxes({ amountMinor: sumAmountsOrThrow(amounts), direction, date, taxes: free.length === 0 ? [] : (draft.taxes ?? []) }, ws.taxes);
+        shareTaxes(receipt, amounts, ws.taxes).forEach((lines, i) => (free[i]!.taxes = lines));
+        rows.forEach((row, i) => {
+          const asked = draft.parts[i]!.taxes;
+          if (asked !== undefined) row.taxes = resolveTaxes({ ...row, taxes: asked }, ws.taxes);
+          row.values = canonicalVouchers(ws, row.values);
+        });
         await assertWorkspaceCapacity(ctx.tx, workspaceId, draft.amountMinor);
         const [warnings = []] = await computeWarnings(ctx.tx, [{ legs: [{ ...rows[0]!, amountMinor: draft.amountMinor }] }], { today: ctx.clock.today() });
-        for (const w of warnings) ctx.warn(w);
-        const records = await insertRows(ctx, ws, rows, null);
+        for (const w of [...warnings, ...(await voucherWarnings(ctx.tx, workspaceId, rows))]) ctx.warn(w);
+        const records = await insertRows(ctx, ws, rows, null, [], 'shared');
         const groupId = ctx.ids.next();
         await link(ctx, groupId, rows.map((r) => r.id));
         const parts = toTransactions(records, rows);
@@ -332,7 +382,7 @@ export function createSplitsService(deps: CoreDeps): SplitsService {
           batchId: null,
           message: 'audit.split.create',
           params: auditParams(parts[0]!, { amountMinor: draft.amountMinor, parts: parts.length }),
-          changes: records.map((r, i) => ({ entityId: r.id, path: '*', new: snapshot(r, rows[i]!.values) })),
+          changes: records.map((r, i) => ({ entityId: r.id, path: '*', new: snapshot(r, rows[i]!) })),
         });
         return receiptOf(groupId, parts);
       });
