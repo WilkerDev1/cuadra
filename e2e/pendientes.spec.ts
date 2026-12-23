@@ -93,9 +93,10 @@ test('«Cobrar» abre el cobro con lo que falta ya puesto; al cobrarlo entero, d
   const list = pending(page);
   await list.getByRole('button', { name: /^Cobrar: Julio/ }).click();
   await expect(page).toHaveURL(/\/personas\/cobrar\?deuda=/);
-  const save = page.getByRole('button', { name: /^Cobrar RD\$3,400/ });
-  await expect(save).toBeVisible();
-  await save.click();
+  const cobrar = { name: 'Cobrar', exact: true };
+  const form = page.getByRole('dialog', cobrar).or(page.getByRole('region', cobrar));
+  await expect(form).toContainText('RD$3,400');
+  await form.getByRole('button', cobrar).click();
   await expect(page).toHaveURL(new RegExp(`/e/${ws}/pendientes$`));
   await expect(row(list, /^Julio, el del taller/)).toHaveCount(0);
 });
