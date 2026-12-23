@@ -1,0 +1,167 @@
+// Los pasos para presentar una hoja. Cuadra hace el primero; los otros los hace la persona fuera, y aquí solo los anota.
+import { useState, type ReactNode } from 'react';
+import { Download, ExternalLink, TriangleAlert } from 'lucide-react';
+import { useCuadra } from '../../../app/data/CuadraProvider';
+import { saveFileOrWarn } from '../../../app/data/download';
+import { errorMessage } from '../../../app/data/errorMessage';
+import { useWorkspaceId } from '../../../app/data/hooks';
+import { openExternal } from '../../../app/data/openExternal';
+import { hrefFor, hrefOf } from '../../../app/registry/links';
+import { useGo } from '../../../app/registry/navigation';
+import { useUiStore } from '../../../app/state/uiStore';
+import type { FiscalMonth, MonthObligation } from '../../../core';
+import { useT } from '../../../i18n';
+import { Button, Disclosure, DoneMark, List, ListItem, Skeleton } from '../../../ui';
+import { taxDefs, taxHref, useTax } from '../data';
+import { fixesOf, isFileForm, whyBlocked, type FormId } from '../model';
+import { useTaxWords } from '../words';
+
+/** La herramienta de la DGII que revisa el archivo antes de subirlo (docs/FISCAL.md). */
+const PREVALIDATOR = 'https://dgii.gov.do/herramientas/formularios/pre-validacion/Paginas/default.aspx';
+
+export function Steps({ form, m, o }: { form: FormId; m: FiscalMonth; o: MonthObligation | undefined }) {
+  const t = useT();
+  const go = useGo();
+  const ws = useWorkspaceId();
+  const words = useTaxWords();
+  if (o === undefined) return <aside className="tx-steps"><p>{t(m.profile === null ? 'taxes.steps.noProfile' : 'taxes.steps.notYours')}</p></aside>;
+  const mark = () => go(taxHref(ws, `presentado/${form}`, m.month, { de: o.period }));
+  const zero = o.figures?.['count'] === 0;
+  if (o.state === 'filed') {
+    const f = o.filing!;
+    return (
+      <aside className="tx-steps tx-steps--done">
+        <p className="tx-alldone"><DoneMark size="3rem" /><strong className="t-title-lg">{t(f.status === 'filed_zero' ? 'taxes.filed.zeroOn' : 'taxes.filed.on', { date: words.date(f.filedAt) })}</strong></p>
+        {f.reference === '' ? null : <p className="num">{t('taxes.filed.reference', { reference: f.reference })}</p>}
+        <div className="tx-do"><Button fullWidth onClick={mark}>{t('taxes.file.see')}</Button></div>
+        {isFileForm(form) && !zero ? <Again form={form} month={m.month} /> : null}
+      </aside>
+    );
+  }
+  const due = <p className="tx-steps__due" data-late={o.state === 'overdue' || undefined}>{words.due(o)}</p>;
+  if (zero && o.state !== 'changed') {
+    return (
+      <aside className="tx-steps">
+        {due}
+        <ol>
+          <Step title={t(o.whenEmpty === 'skip' ? 'taxes.steps.skip' : o.whenEmpty === 'file_zero' ? 'taxes.steps.zero' : 'taxes.steps.zeroUnknown')} />
+          {o.whenEmpty === 'skip' ? null : <Step title={t('taxes.steps.mark')}><Button variant="filled" size="lg" fullWidth onClick={mark}>{t('taxes.file.markZero')}</Button></Step>}
+        </ol>
+      </aside>
+    );
+  }
+  return (
+    <aside className="tx-steps">
+      {o.state === 'changed' ? <Changed o={o} m={m} /> : due}
+      <ol>
+        {isFileForm(form) ? <FileStep form={form} m={m} /> : <Step title={t('taxes.steps.copy')} />}
+        <Step title={t(isFileForm(form) ? 'taxes.steps.upload' : 'taxes.steps.type')}>
+          {isFileForm(form) ? <Button icon={ExternalLink} fullWidth onClick={() => openExternal(PREVALIDATOR)}>{t('taxes.steps.check')}</Button> : null}
+        </Step>
+        <Step title={t('taxes.steps.mark')}>
+          <Button fullWidth size="lg" {...(isFileForm(form) ? {} : { variant: 'filled' as const })} onClick={mark}>{t(o.state === 'changed' ? 'taxes.file.markAgain' : 'taxes.file.mark')}</Button>
+        </Step>
+      </ol>
+      <p className="tx-note">{t('taxes.steps.you')}</p>
+    </aside>
+  );
+}
+
+function Step({ title, children }: { title: string; children?: ReactNode }) {
+  return (
+    <li>
+      <div>
+        <p className="tx-steps__title">{title}</p>
+        {children}
+      </div>
+    </li>
+  );
+}
+
+function useDownload(form: '606' | '607' | '608' | '609', month: string) {
+  const t = useT();
+  const cuadra = useCuadra();
+  const ws = useWorkspaceId();
+  const pushToast = useUiStore((s) => s.pushToast);
+  const [busy, setBusy] = useState(false);
+  const run = async () => {
+    setBusy(true);
+    try {
+      const { fileName, text } = await cuadra.fiscal.export(ws, form, month);
+      if (text !== null && (await saveFileOrWarn(new Blob([text], { type: 'text/plain' }), fileName)) !== 'cancelled') pushToast({ message: 'common.export.saved', params: { name: fileName } });
+    } catch (e) {
+      pushToast({ message: 'common.error.toast', params: { message: errorMessage(e, t) }, tone: 'warn' });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return { run: () => void run(), busy };
+}
+
+function Again({ form, month }: { form: '606' | '607' | '608' | '609'; month: string }) {
+  const t = useT();
+  const file = useDownload(form, month);
+  return <Button variant="ghost" icon={Download} loading={file.busy} onClick={file.run}>{t('taxes.steps.downloadAgain')}</Button>;
+}
+
+/** El archivo, o qué le falta para salir. */
+function FileStep({ form, m }: { form: '606' | '607' | '608' | '609'; m: FiscalMonth }) {
+  const t = useT();
+  const go = useGo();
+  const ws = useWorkspaceId();
+  const file = useDownload(form, m.month);
+  const p = useTax(taxDefs.preview(ws, form, m.month)).data;
+  if (p === undefined) return <li><Skeleton rows={1} /></li>;
+  const blocked = whyBlocked(p);
+  if (p.text === null) {
+    const canFix = fixesOf(m).length > 0;
+    return (
+      <li data-blocked="">
+        <div>
+          <p className="tx-steps__title"><TriangleAlert aria-hidden="true" />{t('taxes.steps.blocked')}</p>
+          <List label={t('taxes.steps.blocked')}>
+            {blocked.map((b) => {
+              const to = b.ref === null ? null : hrefFor(b.ref, ws);
+              return <ListItem key={b.code} title={t(`fiscal.file.${b.code}`)} wrap {...(b.count < 2 ? {} : { trailing: <span className="num">{b.count}</span> })} {...(canFix || to === null ? {} : { href: hrefOf(to), onOpen: () => go(to), chevron: true })} />;
+            })}
+          </List>
+          {canFix ? <Button variant="filled" size="lg" fullWidth onClick={() => go(taxHref(ws, 'arreglar', m.month))}>{t('taxes.fix.go')}</Button> : null}
+        </div>
+      </li>
+    );
+  }
+  return (
+    <Step title={t('taxes.steps.download')}>
+      <Button variant="filled" size="lg" icon={Download} fullWidth loading={file.busy} onClick={file.run}>{t('taxes.steps.downloadFile')}</Button>
+      <p className="tx-file num">{p.fileName}</p>
+      {blocked.length === 0 ? null : (
+        <Disclosure label={t('taxes.steps.warns')} aside={blocked.length}>
+          <List label={t('taxes.steps.warns')}>{blocked.map((b) => <ListItem key={b.code} title={t(`fiscal.file.${b.code}`)} wrap {...(b.ref === null ? {} : { href: hrefOf(hrefFor(b.ref, ws)), onOpen: () => go(hrefFor(b.ref!, ws)) })} />)}</List>
+        </Disclosure>
+      )}
+    </Step>
+  );
+}
+
+/** Se marcó presentado y el libro ya dice otra cosa: qué cambió, y con qué. */
+function Changed({ o, m }: { o: MonthObligation; m: FiscalMonth }) {
+  const t = useT();
+  const go = useGo();
+  const ws = useWorkspaceId();
+  const words = useTaxWords();
+  const since = m.issues.filter((i) => i.code === 'month_filed' && i.data['form'] === o.key && i.ref !== null);
+  return (
+    <div className="tx-changed">
+      <p className="t-title-md"><TriangleAlert aria-hidden="true" />{t('taxes.changed.since', { date: words.date(o.filing!.filedAt) })}</p>
+      <ul>{(o.changes.length === 0 ? [t('taxes.changed.other')] : words.changed(o)).map((c) => <li key={c}>{c}</li>)}</ul>
+      {since.length === 0 ? null : (
+        <Disclosure label={t('taxes.changed.with')} aside={since.length}>
+          <List label={t('taxes.changed.with')}>
+            {since.slice(0, 20).map((i) => <ListItem key={i.ref!.id} title={i.description} meta={i.contact?.name} href={hrefOf(hrefFor(i.ref!, ws))} onOpen={() => go(hrefFor(i.ref!, ws))} />)}
+          </List>
+        </Disclosure>
+      )}
+      <p>{t('taxes.changed.do')}</p>
+    </div>
+  );
+}

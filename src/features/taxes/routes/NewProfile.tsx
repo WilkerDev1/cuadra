@@ -1,0 +1,106 @@
+// /e/:ws/impuestos/datos?como=company (hoja): lo mínimo para saber qué toca. Se ve cambiar mientras se contesta.
+import { useEffect, useId, useState, type FormEvent } from 'react';
+import { useSearchParams } from 'react-router';
+import { errorMessage } from '../../../app/data/errorMessage';
+import { useWorkspaceId } from '../../../app/data/hooks';
+import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
+import { useSheet } from '../../../app/registry/sheet';
+import { guessTaxId, type FiscalProfileInput } from '../../../core';
+import { useT } from '../../../i18n';
+import { Banner, Button, ButtonGroup, Field, Input, SheetSave } from '../../../ui';
+import { taxDefs, useFiscalMonth, useTax } from '../data';
+import { isWho, startOf } from '../model';
+import { useTaxWords } from '../words';
+import '../taxes.css';
+
+type Answer = Pick<FiscalProfileInput, 'person' | 'regime' | 'hasEmployees' | 'billing'>;
+
+export function Component() {
+  const t = useT();
+  const ws = useWorkspaceId();
+  const sheet = useSheet();
+  const { month } = useFiscalMonth();
+  const [search] = useSearchParams();
+  const asked = search.get('como');
+  const who = isWho(asked) ? asked : 'unsure';
+  const { setTitle } = sheet;
+  useEffect(() => setTitle(t(`taxes.start.${who}`)), [setTitle, t, who]);
+  const [taxId, setTaxId] = useState('');
+  const [legalName, setLegalName] = useState('');
+  // Sin tocar es lo mismo que «no sé»: se guarda como pregunta pendiente y nada de lo que dependa de ello va seguro.
+  const [answers, setAnswers] = useState<Answer>({ hasEmployees: 'unknown', ...(who === 'rst' ? { regime: 'unknown' as const } : { billing: 'unknown' as const }) });
+  const [error, setError] = useState<string | null>(null);
+  const answer = (patch: Answer) => {
+    setAnswers((a) => ({ ...a, ...patch }));
+    sheet.setDirty(true);
+  };
+  const id = taxId.trim() === '' ? null : guessTaxId(taxId);
+  const base = startOf(who);
+  // En el RST sin saber cuál, se enseña el de ingresos, que es el de quien da servicios.
+  const input: FiscalProfileInput = { ...base, ...answers, ...(who === 'rst' && answers.regime === 'unknown' ? { regime: 'rst_income' as const } : {}) };
+  const save = useCuadraMutation((c, i: FiscalProfileInput) => c.fiscal.saveProfile(ws, i), { errorToast: false });
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (taxId.trim() !== '' && id === null) return setError(t('taxes.fix.bad.taxId'));
+    if (id?.problem === 'digit' && error === null) return setError(t('contacts.taxId.digit'));
+    save.mutate({ ...input, ...(id === null ? {} : { taxId: { kind: id.kind, value: id.value } }), ...(legalName.trim() === '' ? {} : { legalName: legalName.trim() }) }, {
+      onSuccess: () => {
+        sheet.setDirty(false);
+        sheet.back();
+      },
+    });
+  };
+  const yes = (v: Answer['hasEmployees']) => (v === true ? 'yes' : v === false ? 'no' : 'unknown');
+  return (
+    <form className="tx-step" onSubmit={submit} noValidate>
+      {who === 'unsure' ? (
+        <>
+          <Ask label={t('taxes.profile.person')} value={answers.person ?? 'unknown'} options={['natural', 'company', 'unknown']} name="taxes.person" onChange={(v) => answer({ person: v })} />
+          <Ask label={t('taxes.profile.regime')} value={answers.regime ?? 'unknown'} options={['ordinary', 'rst_income', 'unknown']} name="taxes.regime" onChange={(v) => answer({ regime: v })} />
+        </>
+      ) : null}
+      {who === 'rst' ? <Ask label={t('taxes.profile.rst')} value={answers.regime ?? 'unknown'} options={['rst_income', 'rst_purchases', 'unknown']} name="taxes.rst" onChange={(v) => answer({ regime: v })} /> : null}
+      <Field label={t(who === 'company' ? 'taxes.profile.rnc' : who === 'natural' ? 'taxes.profile.cedula' : 'taxes.profile.taxId')} aside={t('upcoming.optional')} {...(error === null ? {} : { error })}>
+        <Input value={taxId} onChange={(e) => { setTaxId(e.currentTarget.value); setError(null); sheet.setDirty(true); }} inputMode="numeric" autoComplete="off" className="num" />
+      </Field>
+      <Field label={t('taxes.profile.name')} aside={t('upcoming.optional')}>
+        <Input value={legalName} onChange={(e) => { setLegalName(e.currentTarget.value); sheet.setDirty(true); }} maxLength={120} autoComplete="organization" />
+      </Field>
+      <Ask label={t('taxes.profile.employees')} value={yes(answers.hasEmployees)} options={['yes', 'no', 'unknown']} name="taxes.yes" onChange={(v) => answer({ hasEmployees: v === 'unknown' ? 'unknown' : v === 'yes' })} />
+      {who === 'rst' ? null : <Ask label={t('taxes.profile.billing')} value={(answers.billing ?? 'unknown') as string} options={['paper', 'electronic', 'none', 'unknown']} name="taxes.billing" onChange={(v) => answer({ billing: v as NonNullable<Answer['billing']> })} />}
+      {month === undefined ? null : <Outlook ws={ws} input={input} month={month} />}
+      {save.error === null ? null : <Banner tone="error">{errorMessage(save.error, t)}</Banner>}
+      <SheetSave>
+        <Button type="submit" variant="primary" size="lg" fullWidth loading={save.isPending}>{t('taxes.profile.save')}</Button>
+      </SheetSave>
+    </form>
+  );
+}
+
+function Ask<V extends string>({ label, value, options, name, onChange }: { label: string; value: V; options: readonly V[]; name: string; onChange: (v: V) => void }) {
+  const t = useT();
+  const id = useId();
+  return (
+    <div className="tx-ask" role="group" aria-labelledby={id}>
+      <p id={id} className="ui-field__label">{label}</p>
+      <ButtonGroup label={label} fullWidth value={value} onChange={onChange} options={options.map((v) => ({ value: v, label: t(`${name}.${v}`) }))} />
+    </div>
+  );
+}
+
+/** Lo que tocaría con lo contestado hasta ahora. */
+function Outlook({ ws, input, month }: { ws: string; input: FiscalProfileInput; month: string }) {
+  const t = useT();
+  const words = useTaxWords();
+  const o = useTax(taxDefs.outlook(ws, input, month)).data;
+  if (o === undefined) return null;
+  const keys = [...new Set(o.obligations.map((x) => x.key))];
+  const not = [...new Set(o.exemptions.map((x) => x.key))].filter((k) => !keys.includes(k));
+  return (
+    <section className="tx-outlook" aria-live="polite">
+      <h3 className="t-title-md">{t(keys.length === 0 ? 'taxes.outlook.none' : 'taxes.outlook', { month: words.month(month), n: keys.length })}</h3>
+      {keys.length === 0 ? null : <ul>{keys.map((k) => <li key={k}>{words.name({ key: k })}</li>)}</ul>}
+      {not.length === 0 ? null : <p className="tx-note">{t('taxes.outlook.not', { list: not.map((k) => words.name({ key: k })).join(', ') })}</p>}
+    </section>
+  );
+}

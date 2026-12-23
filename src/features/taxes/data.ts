@@ -1,0 +1,66 @@
+// Lo que Impuestos lee. El mes sale de casi todo lo que se anota: depende de todas esas tablas.
+import { useCallback, useMemo } from 'react';
+import { useSearchParams } from 'react-router';
+import { useSpaceClock, useWorkspaceId } from '../../app/data/hooks';
+import { periodDates, useAnalysisPeriod } from '../../app/data/period';
+import { TX_TABLES } from '../../app/data/queryDefs';
+import { formatPeriodParam, PARAM, parsePeriodParam } from '../../app/data/txFilterUrl';
+import { useCuadraQuery, type QueryDef } from '../../app/data/useCuadraQuery';
+import { monthRange, type Cuadra, type FilingForm, type FiscalProfileInput, type Id, type Obligation, type ObligationKey, type TableName } from '../../core';
+import { isForm, monthIn } from './model';
+
+const PROFILE: TableName[] = ['fiscal_profiles', 'settings', 'workspaces'];
+const BOOK: TableName[] = [
+  ...new Set<TableName>([
+    ...TX_TABLES, ...PROFILE, 'transaction_taxes', 'taxes', 'vouchers', 'voucher_links', 'filings', 'fiscal_sequences', 'option_fiscal', 'contacts', 'debts', 'debt_entries', 'debt_entry_taxes', 'invoices', 'invoice_payments',
+  ]),
+];
+const def = <T>(ws: Id, name: string, args: unknown, tables: TableName[], fn: (c: Cuadra) => Promise<T>): QueryDef<T> => ({ key: [`taxes.${name}`, ws, args], tables, fn });
+
+export const taxDefs = {
+  profile: (ws: Id) => def(ws, 'profile', null, PROFILE, (c) => c.fiscal.profile(ws)),
+  start: (ws: Id) => def(ws, 'start', null, [...PROFILE, 'filings'], (c) => c.fiscal.monthToFile(ws)),
+  next: (ws: Id) => def(ws, 'next', null, [...PROFILE, 'filings'], (c) => c.fiscal.nextDue(ws)),
+  outlook: (ws: Id, input: FiscalProfileInput, month: string) => def(ws, 'outlook', { input, month }, PROFILE, (c) => c.fiscal.outlook(ws, input, month)),
+  month: (ws: Id, month: string) => def(ws, 'month', month, BOOK, (c) => c.fiscal.month(ws, month)),
+  documents: (ws: Id, month: string) => def(ws, 'documents', month, BOOK, (c) => c.fiscal.documents(ws, month)),
+  filings: (ws: Id, obligation: ObligationKey, period: string) => def(ws, 'filings', { obligation, period }, ['filings'], (c) => c.fiscal.filings(ws, { obligation, period })),
+  preview: (ws: Id, form: FilingForm, month: string) => def(ws, 'preview', { form, month }, BOOK, (c) => c.fiscal.preview(ws, form, month)),
+  ir17: (ws: Id, month: string) => def(ws, 'ir17', month, BOOK, (c) => c.fiscal.ir17(ws, month)),
+  consumers: (ws: Id, month: string) => def(ws, 'consumers', month, BOOK, (c) => c.fiscal.consumers(ws, month)),
+  categories: (ws: Id) => def(ws, 'categories', null, ['option_fiscal', 'fields', 'field_options'], (c) => c.fiscal.categories(ws)),
+  sequences: (ws: Id) => def(ws, 'sequences', null, ['fiscal_sequences', 'vouchers'], (c) => c.fiscal.sequences(ws)),
+};
+
+export const useTax = <T>(definition: QueryDef<T>, enabled = true) => useCuadraQuery({ ...definition, enabled, keepPrevious: true });
+
+/** `/e/…/impuestos/606?periodo=…`: todo lo de Impuestos lleva su mes en la dirección. */
+export function taxHref(ws: Id, path: string, month: string, more: Record<string, string> = {}): string {
+  const search = new URLSearchParams({ ...more, [PARAM.period]: formatPeriodParam(monthRange(month)) });
+  return `/e/${ws}/impuestos${path === '' ? '' : `/${path}`}?${search.toString()}`;
+}
+
+/** Lo que tiene hoja abre su hoja; lo demás, dónde se marca. */
+export const obligationHref = (ws: Id, o: Pick<Obligation, 'key' | 'period' | 'dueDate'>, month: string): string =>
+  isForm(o.key) ? taxHref(ws, o.key, month) : taxHref(ws, `presentado/${o.key}`, month, { de: o.period });
+
+/**
+ * El mes de la pantalla. Sale del periodo de Análisis: si es un mes, ese; si es más largo, el que se está presentando
+ * cuando cae dentro y, si no, el último del periodo. `undefined` mientras no se sabe cuál se está presentando.
+ */
+export function useFiscalMonth(): { month: string | undefined; last: string; setMonth: (month: string) => void } {
+  const ws = useWorkspaceId();
+  const [search] = useSearchParams();
+  const clock = useSpaceClock();
+  const today = clock.today();
+  const { setPeriod } = useAnalysisPeriod();
+  const raw = search.get(PARAM.period);
+  const start = useTax(taxDefs.start(ws)).data;
+  const month = useMemo(() => {
+    const asked = parsePeriodParam(raw);
+    // Los meses de la DGII son los del calendario, empiece cuando empiece el mes del espacio.
+    return asked === null ? start : monthIn(periodDates(asked, today), start, today);
+  }, [raw, today, start]);
+  const setMonth = useCallback((next: string) => setPeriod(monthRange(next)), [setPeriod]);
+  return { month, last: today.slice(0, 7), setMonth };
+}
