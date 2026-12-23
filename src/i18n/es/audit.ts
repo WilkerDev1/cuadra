@@ -106,6 +106,15 @@ export default {
   'audit.signal.review_note': 'Se marcó una señal como revisada: {note}',
   'audit.signal.unreview': 'Una señal volvió a quedar sin revisar',
 
+  // ── Apartados ──
+  'audit.goal.create': 'Se creó el apartado «{name}»',
+  'audit.goal.edit': 'Se cambió el apartado «{name}»',
+  'audit.goal.put': 'Se metió dinero en el apartado «{name}»',
+  'audit.goal.take': 'Se sacó dinero del apartado «{name}»',
+  'audit.goal.put_many': '{count, plural, one {Se metió dinero en # apartado} other {Se metió dinero en # apartados}}',
+  'audit.goal.close': 'Se cerró el apartado «{name}»',
+  'audit.goal.reopen': 'Se reabrió el apartado «{name}»',
+
   // ── Ajustes ──
   'audit.settings': 'Se cambiaron los ajustes',
 } as const;

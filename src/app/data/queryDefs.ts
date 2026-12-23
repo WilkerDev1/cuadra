@@ -37,6 +37,9 @@ export const TX_TABLES: TableName[] = [
   'batches',
 ];
 
+/** Lo que cambia lo apartado y, con ello, el disponible de las cuentas. */
+export const GOAL_TABLES: TableName[] = ['goals', 'goal_moves'];
+
 export interface TxPage {
   limit?: number;
   cursor?: string;
@@ -51,7 +54,7 @@ export const queryDefs = {
     }),
   workspace: (id: Id) => def(['workspaces.get', id], ['workspaces'], (c) => c.workspaces.get(id)),
   accounts: (ws: Id, opts?: { includeArchived?: boolean; asOf?: IsoDate }) =>
-    def(['accounts.list', ws, opts?.includeArchived ?? false, opts?.asOf ?? null], ['accounts', 'transactions'], (c) =>
+    def(['accounts.list', ws, opts?.includeArchived ?? false, opts?.asOf ?? null], ['accounts', 'transactions', ...GOAL_TABLES], (c) =>
       c.accounts.list(ws, opts),
     ),
   balances: (ws: Id, opts?: { asOf?: IsoDate }) =>
@@ -91,10 +94,13 @@ export const queryDefs = {
   summary: (ws: Id, input: { filter: TxFilter; groupBy: GroupBy; split?: GroupBy }) =>
     def(['queries.summary', ws, input], TX_TABLES, (c) => c.queries.summarize(ws, input)),
   home: (ws: Id, input?: { month?: string }) =>
-    def(['queries.home', ws, input?.month ?? null], [...TX_TABLES, 'settings'], (c) => c.queries.home(ws, input)),
+    def(['queries.home', ws, input?.month ?? null], [...TX_TABLES, ...GOAL_TABLES, 'settings'], (c) => c.queries.home(ws, input)),
   /** Panel de escritorio completo en una llamada (queries.dashboard). */
   dashboard: (ws: Id, opts?: DashboardOptions) =>
-    def(['queries.dashboard', ws, opts ?? null], [...TX_TABLES, 'settings'], (c) => c.queries.dashboard(ws, opts)),
+    def(['queries.dashboard', ws, opts ?? null], [...TX_TABLES, ...GOAL_TABLES, 'settings'], (c) => c.queries.dashboard(ws, opts)),
+  goals: (ws: Id, opts?: { includeClosed?: boolean; accountId?: Id }) =>
+    def(['goals.list', ws, opts ?? null], GOAL_TABLES, (c) => c.goals.list(ws, opts)),
+  goal: (ws: Id, id: Id) => def(['goals.get', ws, id], GOAL_TABLES, (c) => c.goals.get(id)),
   views: <K extends ViewRecipe['kind']>(ws: Id, kind: K) =>
     def(['views.list', ws, kind], ['saved_views'], (c) => c.views.list(ws, kind)),
   audit: (

@@ -73,6 +73,7 @@ import type {
 } from '../types';
 import type { CoreDeps } from '../uow';
 import { readTx } from '../uow';
+import { availableOf, reservedSql, totalAvailable } from './available';
 import { DUPLICATE_WINDOW_DAYS, similarDescriptions } from './validation';
 
 /** Días hacia atrás en que el panel busca posibles duplicados. */
@@ -84,6 +85,8 @@ export type { Page, SummaryGroup, SummaryResult, Totals } from '../types';
 
 export interface HomeData {
   totalBalanceMinor: Minor;
+  /** Lo que se puede usar: saldo menos apartados, sin las tarjetas. */
+  availableMinor: Minor;
   month: Totals;
   previousMonth: Totals;
   monthly: Array<{ key: string; inMinor: Minor; outMinor: Minor }>; // últimos 12 meses
@@ -141,7 +144,13 @@ export interface DashboardData {
   today: IsoDate;
   isEmpty: boolean;
   /** Saldo de todo el espacio (todas las cuentas, todo lo activo) y su cambio dentro del periodo. */
-  balance: { totalMinor: Minor; periodChangeMinor: Minor };
+  balance: {
+    totalMinor: Minor;
+    periodChangeMinor: Minor;
+    /** Lo apartado en todas las cuentas, y lo que se puede usar (saldo menos apartados, sin las tarjetas). */
+    reservedMinor: Minor;
+    availableMinor: Minor;
+  };
   period: DashboardRange;
   /** Periodo anterior equivalente (mes → mes anterior, trimestre → trimestre anterior, n días → n días antes). */
   previousPeriod: DashboardRange | null;
@@ -346,6 +355,8 @@ export interface WsContext {
   settings: Record<string, unknown>;
   /** Saldo inicial de cada cuenta (cualquier estado): cuenta → id del movimiento. */
   openings: Map<Id, Id>;
+  /** Lo apartado en cada cuenta (solo las que tienen algo). */
+  reserved: Map<Id, Minor>;
   /** Lotes con total de control que no cuadran (o con descuadre aceptado) y aún tienen activos. */
   unbalanced: Array<{ batch: Batch; sumMinor: Minor; differenceMinor: Minor }>;
 }
@@ -392,7 +403,9 @@ export async function loadContext(
       (SELECT json_group_array(${jsonObject(COLUMNS.field_options, 'o')}) FROM field_options o
          WHERE o.field_id IN (SELECT id FROM fields WHERE workspace_id = w.id)) AS options_json,
       (SELECT json_group_array(json_array(x.account_id, x.id)) FROM transactions x
-         WHERE x.kind = 'opening' AND x.account_id IN (SELECT id FROM accounts WHERE workspace_id = w.id)) AS openings_json
+         WHERE x.kind = 'opening' AND x.account_id IN (SELECT id FROM accounts WHERE workspace_id = w.id)) AS openings_json,
+      (SELECT json_group_array(json_array(a.id, ${reservedSql('a.id')})) FROM accounts a
+         WHERE a.id IN (SELECT account_id FROM goals WHERE workspace_id = w.id AND closed_at IS NULL)) AS reserved_json
       ${extra.map((e) => `, ${e}`).join('')}
     FROM workspaces w WHERE w.id = :ws`;
   const row = await exec.get(sql, params);
@@ -420,11 +433,12 @@ export async function loadContext(
     fields,
     settings: parse<Record<string, unknown>>(row['settings_json'], {}),
     openings: new Map(parse<Array<[Id, Id]>>(row['openings_json'], [])),
+    reserved: new Map(parse<Array<[Id, Minor]>>(row['reserved_json'], [])),
     unbalanced,
   };
 }
 
-export function withBalance(account: Account, stats: AccountStats | undefined): AccountWithBalance {
+export function withBalance(account: Account, stats: AccountStats | undefined, reservedMinor: Minor = 0): AccountWithBalance {
   const balanceMinor = stats?.balanceMinor ?? 0;
   return {
     ...account,
@@ -432,6 +446,8 @@ export function withBalance(account: Account, stats: AccountStats | undefined): 
     lastMovementDate: stats?.lastMovementDate ?? null,
     isNegative: balanceMinor < 0,
     openingTransactionId: stats?.openingTransactionId ?? null,
+    reservedMinor,
+    availableMinor: availableOf(account.type, balanceMinor, reservedMinor),
   };
 }
 
@@ -1388,11 +1404,12 @@ export function createQueriesService(deps: CoreDeps): QueriesService {
         byMonth.set(m, addTotals(byMonth.get(m) ?? emptyTotals(), c.totals));
       }
       const previous = monthKey(addMonths(`${month}-01`, -1));
-      const accounts = ctx.accounts.map((a) => withBalance(a, stats.get(a.id)));
+      const accounts = ctx.accounts.map((a) => withBalance(a, stats.get(a.id), ctx.reserved.get(a.id)));
       const isEmpty = cube.length === 0;
       const backup = backupState(ctx.settings, isEmpty, clock);
       return {
         totalBalanceMinor: accounts.reduce((s, a) => minorOf(s + a.balanceMinor), 0),
+        availableMinor: totalAvailable(accounts),
         month: byMonth.get(month) ?? emptyTotals(),
         previousMonth: byMonth.get(previous) ?? emptyTotals(),
         monthly: enumeratePeriodKeys(first, last, 'month').map((key) => {
@@ -1685,7 +1702,7 @@ export function createQueriesService(deps: CoreDeps): QueriesService {
         }
       }
 
-      const allAccounts = ctx.accounts.map((a) => withBalance(a, stats.get(a.id)));
+      const allAccounts = ctx.accounts.map((a) => withBalance(a, stats.get(a.id), ctx.reserved.get(a.id)));
       const isEmpty = cube.length === 0;
       const backup = backupState(ctx.settings, isEmpty, clock);
       const periodChangeMinor = minorOf(
@@ -1699,7 +1716,12 @@ export function createQueriesService(deps: CoreDeps): QueriesService {
         currency: ctx.workspace.currency,
         today,
         isEmpty,
-        balance: { totalMinor: allAccounts.reduce((s, a) => minorOf(s + a.balanceMinor), 0), periodChangeMinor },
+        balance: {
+          totalMinor: allAccounts.reduce((s, a) => minorOf(s + a.balanceMinor), 0),
+          periodChangeMinor,
+          reservedMinor: allAccounts.reduce((s, a) => minorOf(s + a.reservedMinor), 0),
+          availableMinor: totalAvailable(allAccounts),
+        },
         period: { ...period, totals: curTotals },
         previousPeriod: prev
           ? { from: prev.from, to: prev.to, label: resolvePeriod(prev, clock).label, totals: prevTotals }

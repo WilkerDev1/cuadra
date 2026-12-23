@@ -61,6 +61,10 @@ export interface AccountWithBalance extends Account {
   lastMovementDate: IsoDate | null;
   isNegative: boolean;
   openingTransactionId: Id | null;
+  /** Lo apartado dentro de esta cuenta (apartados abiertos). */
+  reservedMinor: Minor;
+  /** Lo que se puede usar: balanceMinor − reservedMinor. Negativo: el saldo bajó de lo apartado. null en tarjetas. */
+  availableMinor: Minor | null;
 }
 
 export type FieldValue =
@@ -150,7 +154,8 @@ export type Warning =
   | { code: 'option_inactive'; fieldId: Id; optionId: Id }
   | { code: 'option_missing'; fieldId: Id; optionId: Id }
   | { code: 'debt_overpaid'; debtId: Id; balanceMinor: Minor } // se abonó más de lo que quedaba (saldo negativo)
-  | { code: 'account_has_schedules'; accountId: Id; count: number }; // se archivó una cuenta que usan fijos en marcha
+  | { code: 'account_has_schedules'; accountId: Id; count: number } // se archivó una cuenta que usan fijos en marcha
+  | { code: 'reserved_over_balance'; accountId: Id; availableMinor: Minor }; // el saldo quedó por debajo de lo apartado
 
 /** Resultado de toda mutación: lo creado/cambiado + avisos que no bloquearon. */
 export interface Mutation<T> {
@@ -468,6 +473,14 @@ export interface Forecast {
   lowest: { date: IsoDate; balanceMinor: Minor };
   /** Primer día en que el saldo baja de cero, si lo hay. */
   firstNegative: IsoDate | null;
+  /** Lo que se puede usar hoy en las cuentas que se miran, sin las tarjetas: la misma cifra del inicio. */
+  availableMinor: Minor;
+  /** Lo apartado en ellas: un piso fijo bajo la línea del saldo. */
+  reservedMinor: Minor;
+  /** Primer día en que el saldo previsto baja de ese piso, si lo hay. */
+  firstBelowReserved: IsoDate | null;
+  /** Lo que habría que sacar de los apartados en el día más bajo; 0 si no hace falta. */
+  reservedShortfallMinor: Minor;
   items: AgendaItem[];
   /** Entra o sale algún monto estimado: la cifra es aproximada. */
   approximate: boolean;
@@ -733,7 +746,17 @@ export interface Goal {
   targetDate: IsoDate | null;
   sortOrder: number;
   closedAt: Timestamp | null;
+  /** Lo que hay apartado. En uno cerrado, lo que había al cerrarlo (ya no cuenta como apartado). */
   savedMinor: Minor;
+}
+/** Una línea de un apartado: + se metió, − se sacó. */
+export interface GoalMove {
+  id: Id;
+  goalId: Id;
+  amountMinor: Minor;
+  date: IsoDate;
+  note: string;
+  createdAt: Timestamp;
 }
 
 export interface Attachment {

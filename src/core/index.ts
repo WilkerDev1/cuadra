@@ -15,6 +15,7 @@ import { createDebtsService, type DebtsService } from './services/debts';
 import { createDemoService, type DemoService } from './services/demo';
 import { createFieldsService, type FieldsService } from './services/fields';
 import { createForecastService, type ForecastService } from './services/forecast';
+import { createGoalsService, type GoalsService } from './services/goals';
 import { createImportCsvService, type ImportCsvService } from './services/importCsv';
 import { createIntegrityService, type IntegrityService } from './services/integrity';
 import { createQueriesService, type QueriesService } from './services/queries';
@@ -72,6 +73,8 @@ export interface Cuadra {
   readonly debts: DebtsService;
   /** Hacia dónde va el saldo, y cuánto está comprometido al mes. */
   readonly forecast: ForecastService;
+  /** Apartados: dinero separado dentro de una cuenta sin moverlo. */
+  readonly goals: GoalsService;
   /** Verificación del libro: cadena del historial, sellos de los movimientos y códigos impresos. */
   readonly integrity: IntegrityService;
   readonly closings: ClosingsService;
@@ -122,6 +125,7 @@ export function createCuadra(deps: CuadraDeps): Cuadra {
     schedules: createSchedulesService(core),
     debts: createDebtsService(core),
     forecast: createForecastService(core),
+    goals: createGoalsService(core),
     integrity: createIntegrityService(core, reports),
     closings: createClosingsService(core, signals),
     cash: createCashService(core),
@@ -266,6 +270,7 @@ export type {
 } from './services/debts';
 export type { DemoPhase, DemoProfile, DemoProfileId, DemoProgress, DemoSeedOptions, DemoSeedResult, DemoService } from './services/demo';
 export type { ForecastService, ForecastView, MonthlyOverview } from './services/forecast';
+export type { GoalDetail, GoalMoveInput, GoalPlan, GoalProposal, GoalsService, GoalState, GoalView } from './services/goals';
 export type { FieldsService, FormSchema } from './services/fields';
 export type {
   Cell,
