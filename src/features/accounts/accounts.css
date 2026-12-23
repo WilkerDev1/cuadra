@@ -1,4 +1,4 @@
-/* Cuentas: la lista, la página de una cuenta y su corte (DESIGN §10.4). */
+/* Cuentas: la lista, la página de una cuenta, su corte y contar la caja. */
 .acc { display: grid; gap: var(--section-gap); align-content: start; min-inline-size: 0; }
 .acc > .ui-hero { margin-block-end: var(--s-1); }
 

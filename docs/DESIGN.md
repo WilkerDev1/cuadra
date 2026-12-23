@@ -104,7 +104,7 @@ Todo sale de `src/ui`. Si existe aquí, no lo escribas en tu feature. Las propie
 | Un total | `Total` | `double` cierra; `single` subtotal |
 | Movimientos | `MovementRow` dentro de `ListGroup` por día | |
 | Cualquier otra lista | `List` + `ListItem` | Ajustes, cuentas, lotes, resultados. `chevron` si lleva a otra pantalla |
-| Muchas columnas (≥ 1024 px) | `Table` | En estrecho, `List` |
+| Muchas columnas (≥ 1024 px) | `Table` | En estrecho, `List`. `rowProps` para arrastrar una fila o marcarla |
 | Acción principal de una hoja, un diálogo o una pantalla sin marco | `Button variant="primary"` (lima) | Una. En formularios, `size="lg"` y a todo el ancho en móvil |
 | Acción principal de una página | `Button variant="filled"` (bosque) | Una como mucho |
 | Acción normal / de poco peso | `secondary` / `ghost` | |
@@ -315,6 +315,6 @@ Español claro, de tú, para quien no sabe contabilidad.
 |---|---|
 | `auth`, `capture`, `import`, `onboarding`, `workspaces` | Casillas y opciones hechas a mano → `Checkbox`, `Radio` |
 | `workspaces`, `onboarding` | Lomos y tinta propios → `SpaceMark`, `spaceTint` |
-| `settings` | «Orden de las cuentas» debería vivir en Cuentas. «Plantilla del espacio» y «Plantillas» son una sola cosa |
-| `accounts`, `ledger`, `insights`, `reports`, `audit`, `settings`, `backup`, `import` | Cabeceras propias → `PageHeader`; listas propias → `List` |
+| `settings` | «Plantilla del espacio» y «Plantillas» son una sola cosa |
+| `ledger`, `insights`, `reports`, `audit`, `settings`, `backup`, `import` | Cabeceras propias → `PageHeader`; listas propias → `List` |
 | Todas | Tokens obsoletos (§2.6). Las menciones a «DESIGN §10.x» en comentarios son del documento anterior: bórralas |

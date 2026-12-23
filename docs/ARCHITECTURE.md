@@ -208,7 +208,7 @@ cuadra/
     │   ├── workspaces/          # P-01 elegir espacio, archivar
     │   ├── onboarding/          # P-02 aviso, plantilla, moneda, saldos iniciales, datos de ejemplo
     │   ├── home/                # P-03 inicio (pinta las HomeCards del registro)
-    │   ├── accounts/            # P-04 lista de cuentas, orden, archivo
+    │   ├── accounts/            # P-04 cuentas: lista, orden, archivo, la página de cada una y contar la caja
     │   ├── ledger/              # P-05 libro/movimientos, P-09 detalle + historial, filtros guardados
     │   ├── capture/             # P-06 formulario + teclado, P-07 tabla, P-08 transferencia
     │   ├── insights/            # P-10 resumen configurable con gráficas
@@ -1654,6 +1654,12 @@ export interface SignalsService {
 
 **Arqueo.** Lo esperado es el saldo con fecha de hoy o anterior, y se vuelve a calcular al guardar. La diferencia queda anotada siempre. El ajuste es opcional: un movimiento normal, con fecha de hoy, en la misma unidad de trabajo. Las piezas de cada moneda están en `src/core/denominations.ts` (DOP, USD y EUR); con otra moneda, `denominations` es `null` y se pide solo el total.
 
+- `compare(id, contado)` dice la diferencia sin guardar nada. Si sobra y el espacio lleva ventas, trae `day`: la venta del día por diferencia, con las partes que la suman y los movimientos de cada una (`ids`).
+- `explain(id, diferencia)` da pistas: un movimiento repetido, uno anotado al revés o uno que vale justo eso; y lo anotado desde el último conteo.
+- `count({ mode: 'day_sales' })` anota lo que sobra como entrada en Ventas y guarda lo esperado igual a lo contado: en los libros es una venta, no un sobrante. `otherSales` anota lo vendido que entró en otra cuenta. Si falta dinero, es un conteo normal.
+- `count` devuelve `movementIds`. Deshacer es anularlos; el conteo se queda, porque se contó.
+- `deposit(id)` propone llevar al banco lo contado menos el fondo que quedó la última vez.
+
 **Señales.** Son consultas sobre lo ya anotado, no se guardan. Los umbrales, cada uno con su porqué, están en `src/core/signals.ts`. Se guarda solo la revisión, por `key`, que lleva los valores que dispararon la señal: si cambian, es otra señal. El texto lo compone la interfaz con `facts`, donde siempre está `on` (el día en que pasó) y, si una señal representa a un lote entero, `batchCount`. En las de un movimiento están además `seq`, `description`, `kind`, `direction` y `amountMinor`.
 
 | Regla | Salta cuando | `facts` propios |
@@ -1694,6 +1700,7 @@ Diseño de [PLAN-0.2.md](PLAN-0.2.md) §9.1. Las reglas están en `src/core/book
 | Deuda perdonada, el día en que se cerró | Cuentas incobrables; o por pagar | Por cobrar; u otros ingresos |
 | Deuda dada por pagada con saldo | Sin clasificar | Por cobrar; al revés si debía yo |
 | Ajuste de un arqueo, aunque lleve categoría | Faltantes y sobrantes, contra la caja | |
+| Venta del día, anotada al contar | La cuenta de dinero | Ventas |
 | Asiento de ajuste | Lo que diga | Lo que diga |
 
 - La factura entra por el cargo que dejó en la deuda. Ese cargo toma de ella la categoría y los impuestos, y por eso no se cuenta dos veces. Una factura emitida sin cargo no aparece: lo avisa `check`.
@@ -1786,6 +1793,8 @@ export interface BooksService {
 ### 3.12 Conciliación (0.2)
 
 Diseño de [PLAN-0.2.md](PLAN-0.2.md) §9. El esquema está en `004_contabilidad.sql` (`statements`, `statement_lines`, `statement_items`) y la red de lo conciliado, en `005_tejido.sql`. La lectura y el emparejado son puros y están en `src/core/statements/`; el servicio es `cuadra.reconciliation` (`services/reconciliation.ts`). Conciliar no cambia el libro: ni saldos, ni arqueos, ni asientos. Solo dice qué movimientos ya pasó el banco.
+
+**Cuenta archivada.** Archivarla no descarta su conciliación abierta: queda en pausa. Se lee, cualquier escritura responde `account_archived` y sigue donde estaba al recuperar la cuenta. `accounts.archiveCheck(id)` lo dice antes de archivar, junto con los apartados abiertos, que sí lo impiden.
 
 **La cuenta que manda.** Diferencia = saldo final del banco − lo conciliado. Lo conciliado es la suma de los movimientos activos marcados en las conciliaciones terminadas de esa cuenta más los de la abierta. `balance.ts` la reparte en `parts`, que suman siempre la diferencia exacta, y da `hints`: el movimiento que por sí solo la explica (falta marcarlo, sobra su marca o está al revés). La interfaz no calcula nada: pinta `differenceMinor`, `parts`, `hints` y `ready`.
 

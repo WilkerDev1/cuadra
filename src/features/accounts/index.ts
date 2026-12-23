@@ -1,4 +1,4 @@
-// Cuentas: la lista, la página de cada una y cómo se comprueba, contando o conciliando (DESIGN §10.4).
+// Cuentas: la lista, la página de cada una y cómo se comprueba, contando o conciliando.
 import { Landmark } from 'lucide-react';
 import type { FeatureModule } from '../../app/registry/types';
 
