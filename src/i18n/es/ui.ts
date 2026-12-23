@@ -2,6 +2,7 @@
 export default {
   'ui.brand': 'Cuadra',
   'ui.close': 'Cerrar',
+  'ui.back': 'Atrás',
   'ui.cancel': 'Cancelar',
   'ui.undo': 'Deshacer',
   'ui.loading': 'Cargando',

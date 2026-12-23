@@ -120,12 +120,6 @@ export default {
   'ledger.views.renamed': 'Vista renombrada',
   'ledger.views.removed': 'Vista quitada',
 
-  'ledger.export.label': 'Exportar lo filtrado',
-  'ledger.export.button': 'Exportar',
-  'ledger.export.csv': 'CSV',
-  'ledger.export.xlsx': 'Excel (.xlsx)',
-  'ledger.export.base': 'movimientos',
-  'ledger.export.done': '{n, plural, one {# movimiento exportado} other {# movimientos exportados}} · {file}',
 
   'ledger.action.create': 'Anotado',
   'ledger.action.edit': 'Editado',

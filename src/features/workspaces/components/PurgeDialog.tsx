@@ -1,12 +1,12 @@
 import { Download } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useCuadra } from '../../../app/data/CuadraProvider';
+import { saveTextFile } from '../../../app/data/download';
 import { errorMessage } from '../../../app/data/errorMessage';
 import { useUiStore } from '../../../app/state/uiStore';
 import type { WorkspaceSummary } from '../../../core';
 import { useT } from '../../../i18n';
 import { Button, Dialog, Field, Input } from '../../../ui';
-import { downloadText } from '../download';
 import { purgeNameMatches } from '../logic';
 
 /** Eliminación definitiva: hay que escribir el nombre exacto (`workspaces.purge`). Ofrece bajar un respaldo antes. */
@@ -39,7 +39,7 @@ export function PurgeDialog({ ws, open, onClose }: { ws: WorkspaceSummary | null
     try {
       const out = await cuadra.backup.export({ scope: 'workspace', workspaceId: ws.id });
       // Solo se da por descargado si se guardó: lo siguiente que hace la persona es borrar para siempre.
-      const outcome = await downloadText(out.suggestedName, out.text);
+      const outcome = await saveTextFile(out.text, out.suggestedName, 'application/json');
       setBackup(outcome === 'saved' ? 'done' : 'idle');
     } catch (e) {
       setBackup('idle');

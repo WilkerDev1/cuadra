@@ -3,13 +3,13 @@ import { useEffect, useId, useMemo, useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
 import { useAuth, useSetting, useWorkspaces } from '../../../app/data/hooks';
 import { useCuadra } from '../../../app/data/CuadraProvider';
+import { canShareFile, saveTextFile, shareFile } from '../../../app/data/download';
 import { errorMessage } from '../../../app/data/errorMessage';
 import { useUiStore } from '../../../app/state/uiStore';
 import { isCryptoAvailable, type BackupScope } from '../../../core';
 import { formatDate, getLocale } from '../../../i18n/format';
 import { useT } from '../../../i18n';
 import { Button, Card, Field, InfoTip, Segmented, Select, Switch } from '../../../ui';
-import { canShareFile, saveTextFile, shareFile } from '../files';
 import { backupAge, formatBytes, localIsoDate, sealBackup } from '../logic';
 
 interface ExportResult {
@@ -72,7 +72,7 @@ export function ExportCard() {
       // El núcleo exporta en claro y lo verifica; si toca, se cifra con la contraseña de la sesión (cuadra.auth).
       const out = await cuadra.backup.export(target);
       const sealed = await sealBackup(out, withPassword ? cuadra.auth : null, localIsoDate(new Date().toISOString()) ?? '');
-      const saved = await saveTextFile({ name: sealed.name, text: sealed.text, description: t('backup.export.download') });
+      const saved = await saveTextFile(sealed.text, sealed.name, 'application/json', { ask: t('backup.export.download') });
       if (saved === 'cancelled') {
         toast({ message: 'backup.export.cancelled' });
         return;
@@ -87,11 +87,11 @@ export function ExportCard() {
     }
   };
 
-  const shareFileObj = result === null ? null : new File([result.text], result.name, { type: 'application/json' });
+  const canShare = result !== null && canShareFile(result.name, 'application/json');
   const share = async () => {
-    if (shareFileObj === null) return;
+    if (result === null) return;
     try {
-      await shareFile(shareFileObj, t('backup.nav'));
+      await shareFile(new Blob([result.text], { type: 'application/json' }), result.name, t('backup.nav'));
     } catch (error) {
       toast({ message: 'common.error.toast', params: { message: errorMessage(error, t) }, tone: 'warn' });
     }
@@ -162,7 +162,7 @@ export function ExportCard() {
           <Button type="submit" variant="primary" icon={Download} loading={busy} disabled={noSpaces}>
             {busy ? t('backup.export.preparing') : plainOnPurpose ? t('backup.export.downloadPlain') : t('backup.export.download')}
           </Button>
-          {result !== null && shareFileObj !== null && canShareFile(shareFileObj) ? (
+          {result !== null && canShare ? (
             <Button variant="secondary" icon={Share2} onClick={() => void share()}>
               {t('backup.share')}
             </Button>

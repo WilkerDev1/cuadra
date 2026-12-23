@@ -1,8 +1,8 @@
 // ajustes/espacio: nombre, titular, tinta, moneda (con sus reglas) y archivar (DESIGN §10.15).
 import { useId, useState, type FormEvent } from 'react';
-import { useNavigate } from 'react-router';
 import { Money, type Currency, type Workspace } from '../../../core';
 import { useTotals, useWorkspace } from '../../../app/data/hooks';
+import { useGo } from '../../../app/registry/navigation';
 import { getLocale } from '../../../i18n/format';
 import { useT } from '../../../i18n';
 import { Banner, Button, Dialog, Field, InfoTip, Input, Segmented, Select } from '../../../ui';
@@ -44,7 +44,7 @@ function formatSample(currency: Currency): string {
 
 function WorkspaceForm({ workspace }: { workspace: Workspace }) {
   const t = useT('settings');
-  const navigate = useNavigate();
+  const go = useGo();
   const { run, error, clearError, busy } = useRun();
   const totals = useTotals({ status: 'all' });
   const locked = decimalsLocked((totals.data?.count ?? 0) + (totals.data?.voidedCount ?? 0));
@@ -99,7 +99,7 @@ function WorkspaceForm({ workspace }: { workspace: Workspace }) {
   const archive = async () => {
     setConfirmArchive(false);
     const r = await run((c) => c.workspaces.archive(workspace.id), () => ({ key: 'settings.space.archived', params: { name: workspace.name } }));
-    if (r.ok) void navigate('/');
+    if (r.ok) go('/');
   };
   const unarchive = () =>
     run((c) => c.workspaces.unarchive(workspace.id), () => ({ key: 'settings.space.unarchived', params: { name: workspace.name } }));

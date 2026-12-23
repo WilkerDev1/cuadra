@@ -1,9 +1,10 @@
 // ajustes/campos/:fieldId: editar un campo (nombre, dónde aparece, uso), sus opciones y borrarlo si nunca se usó.
 import { useState, type FormEvent } from 'react';
-import { Link, useNavigate, useParams } from 'react-router';
+import { Link, useParams } from 'react-router';
 import type { AppliesTo, Field, FieldRole } from '../../../core';
 import { useFields, useWorkspaceId } from '../../../app/data/hooks';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
+import { useGo } from '../../../app/registry/navigation';
 import { useT } from '../../../i18n';
 import { Banner, Button, Dialog, EmptyState, Field as FormField, FIELD_TYPE_ICON, InfoTip, Input, Segmented, Select, Switch } from '../../../ui';
 import { FormPreview } from '../components/FormPreview';
@@ -63,7 +64,7 @@ function useFieldUsage(fieldId: string) {
 function FieldEditor({ field, fields }: { field: Field; fields: Field[] }) {
   const t = useT('settings');
   const wsId = useWorkspaceId();
-  const navigate = useNavigate();
+  const go = useGo();
   const { run, error, busy } = useRun();
   const usage = useFieldUsage(field.id);
   const [label, setLabel] = useState(field.label);
@@ -113,7 +114,7 @@ function FieldEditor({ field, fields }: { field: Field; fields: Field[] }) {
       (c) => c.fields.delete(field.id),
       () => ({ key: 'settings.field.deleted', params: { label: field.label } }),
     );
-    if (r.ok) void navigate(`/e/${wsId}/ajustes/campos`, { replace: true });
+    if (r.ok) go(`/e/${wsId}/ajustes/campos`, { replace: true });
   };
 
   const deletable = canDeleteField(usage.data);

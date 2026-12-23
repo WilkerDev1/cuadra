@@ -1,8 +1,8 @@
 // Diálogo «Nuevo campo»: nombre, uno de los cinco tipos, dónde aparece y, si es lista, sus primeras opciones.
 import { useState, type KeyboardEvent } from 'react';
-import { useNavigate } from 'react-router';
 import type { AppliesTo, Field, FieldType } from '../../../core';
 import { useWorkspaceId } from '../../../app/data/hooks';
+import { useGo } from '../../../app/registry/navigation';
 import { useT } from '../../../i18n';
 import { Banner, Chip, Dialog, Field as FormField, FIELD_TYPE_ICON, Input, Segmented, Textarea } from '../../../ui';
 import { APPLIES_OPTIONS, FIELD_TYPES, findDuplicateLabel, parseOptionLines } from '../lib/fieldRules';
@@ -12,7 +12,7 @@ import { Group } from './Group';
 export function NewFieldDialog({ open, onClose, fields }: { open: boolean; onClose: () => void; fields: readonly Field[] }) {
   const t = useT('settings');
   const wsId = useWorkspaceId();
-  const navigate = useNavigate();
+  const go = useGo();
   const { run, error, clearError, busy } = useRun();
   const [label, setLabel] = useState('');
   const [type, setType] = useState<FieldType>('list');
@@ -56,7 +56,7 @@ export function NewFieldDialog({ open, onClose, fields }: { open: boolean; onClo
       const id = r.value.value.id;
       reset();
       onClose();
-      void navigate(`/e/${wsId}/ajustes/campos/${id}`);
+      go(`/e/${wsId}/ajustes/campos/${id}`);
     }
   };
 

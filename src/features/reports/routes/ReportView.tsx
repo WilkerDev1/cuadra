@@ -1,27 +1,20 @@
 // /e/:wsId/informes/:id  (resumido | detallado | id de una vista guardada). DESIGN 10.12.
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
-import { ChevronLeft, FileDown, FileSpreadsheet, Printer, Share2, SlidersHorizontal } from 'lucide-react';
+import { Link, useParams, useSearchParams } from 'react-router';
+import { ChevronLeft, SlidersHorizontal } from 'lucide-react';
 import { useCuadra } from '../../../app/data/CuadraProvider';
 import { errorMessage } from '../../../app/data/errorMessage';
+import { ExportButton, type ExportSource } from '../../../app/data/ExportButton';
 import { useAccounts, useFields, useViews, useWorkspaceId } from '../../../app/data/hooks';
+import { fileStem } from '../../../app/data/download';
+import { exportTranslate } from '../../../app/data/sheets';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
-import { useUiStore } from '../../../app/state/uiStore';
+import { useGo } from '../../../app/registry/navigation';
 import { isDomainError, reportToSheets } from '../../../core';
 import type { ReportRecipe } from '../../../core';
 import { useT } from '../../../i18n';
 import { Banner, Button, Dialog, EmptyState, Field, Input, Sheet, Skeleton } from '../../../ui';
 import { ConfigForm } from '../ConfigForm';
-import {
-  MIME,
-  canShareFiles,
-  downloadBlob,
-  exportTranslate,
-  fileStem,
-  shareFile,
-  sheetsToCsv,
-  sheetsToXlsxBlob,
-} from '../exporters';
 import {
   PRESET_IDS,
   applyParams,
@@ -39,7 +32,6 @@ import { ReportPaper, documentTitle, paperZoom } from '../ReportPaper';
 import { useReportDoc } from '../useReport';
 import '../reports.css';
 
-type Exporting = 'csv' | 'xlsx' | 'share' | null;
 
 export function Component() {
   const t = useT('reports');
@@ -47,19 +39,15 @@ export function Component() {
   const wsId = useWorkspaceId();
   const { id = '' } = useParams();
   const [params, setParams] = useSearchParams();
-  const navigate = useNavigate();
+  const go = useGo();
   const cuadra = useCuadra();
-  const pushToast = useUiStore((s) => s.pushToast);
   const views = useViews('report');
   const accounts = useAccounts();
   const fields = useFields();
   const [configOpen, setConfigOpen] = useState(false);
   const [saveOpen, setSaveOpen] = useState(false);
-  const [exporting, setExporting] = useState<Exporting>(null);
-  const [canShare, setCanShare] = useState(false);
   const stageRef = useRef<HTMLDivElement>(null);
   const [zoom, setZoom] = useState<number | null>(null);
-  useEffect(() => setCanShare(canShareFiles()), []);
 
   // En tableta la hoja es una Carta a escala, no una tabla apilada: se mide el escenario y se reduce.
   useEffect(() => {
@@ -97,7 +85,7 @@ export function Component() {
     if (baseConfig === null) return;
     if (preset && next.form !== PRESET_IDS[id]) {
       const qs = configToParams({ ...next }, defaultConfig(next.form)).toString();
-      void navigate(`/e/${wsId}/informes/${presetIdOf(next.form)}${qs === '' ? '' : `?${qs}`}`, { replace: true });
+      go(`/e/${wsId}/informes/${presetIdOf(next.form)}${qs === '' ? '' : `?${qs}`}`, { replace: true, viewTransition: false });
       return;
     }
     setParams(configToParams(next, baseConfig), { replace: true });
@@ -134,25 +122,10 @@ export function Component() {
     { successToast: (v) => ({ key: 'reports.cfg.updated', params: { name: v.name } }) },
   );
 
-  const exportAs = async (kind: Exclude<Exporting, null>) => {
-    if (doc === undefined) return;
-    setExporting(kind);
-    try {
-      const sheets = reportToSheets(doc, exportTranslate(tAll));
-      const asXlsx = kind === 'xlsx' || kind === 'share';
-      const blob = asXlsx ? await sheetsToXlsxBlob(sheets) : new Blob([sheetsToCsv(sheets)], { type: MIME.csv });
-      const file = `${stem}.${asXlsx ? 'xlsx' : 'csv'}`;
-      if (kind === 'share') {
-        if (await shareFile(blob, file)) pushToast({ message: 'reports.shared', params: { name: file } });
-      } else {
-        const outcome = await downloadBlob(blob, file);
-        if (outcome === 'saved') pushToast({ message: 'reports.exported', params: { name: file } });
-      }
-    } catch {
-      pushToast({ message: 'reports.exportFailed', tone: 'warn' });
-    } finally {
-      setExporting(null);
-    }
+  const source: ExportSource = {
+    name: stem,
+    sheets: async () => (doc === undefined ? [] : reportToSheets(doc, exportTranslate(tAll))),
+    printable: 'page',
   };
 
   const listPath = `/e/${wsId}/informes`;
@@ -194,20 +167,7 @@ export function Component() {
             {t('back')}
           </Link>
           <div className="rep-actions">
-            <Button variant="primary" icon={Printer} disabled={doc === undefined} onClick={() => window.print()}>
-              {t('print')}
-            </Button>
-            <Button variant="secondary" icon={FileDown} disabled={doc === undefined} loading={exporting === 'csv'} onClick={() => void exportAs('csv')}>
-              {t('csv')}
-            </Button>
-            <Button variant="secondary" icon={FileSpreadsheet} disabled={doc === undefined} loading={exporting === 'xlsx'} onClick={() => void exportAs('xlsx')}>
-              {t('xlsx')}
-            </Button>
-            {canShare ? (
-              <Button variant="secondary" icon={Share2} disabled={doc === undefined} loading={exporting === 'share'} onClick={() => void exportAs('share')}>
-                {t('share')}
-              </Button>
-            ) : null}
+            <ExportButton source={source} variant="filled" disabled={doc === undefined} />
             <Button variant="ghost" icon={SlidersHorizontal} className="rep-configure" onClick={() => setConfigOpen(true)}>
               {t('configure')}
             </Button>
@@ -262,7 +222,7 @@ export function Component() {
           try {
             const saved = await save.mutateAsync({ name, recipe: recipeForSave(config, recipe, view?.recipe) });
             setSaveOpen(false);
-            void navigate(`/e/${wsId}/informes/${saved.value.id}`, { replace: true });
+            go(`/e/${wsId}/informes/${saved.value.id}`, { replace: true, viewTransition: false });
             return null;
           } catch (e) {
             return isDomainError(e) && e.code === 'duplicate_label' ? t('cfg.nameTaken') : errorMessage(e, tAll);

@@ -32,10 +32,6 @@ export default {
 
   // Pantalla del informe
   'reports.back': 'Informes',
-  'reports.print': 'Imprimir / PDF',
-  'reports.csv': 'CSV',
-  'reports.xlsx': 'Excel',
-  'reports.share': 'Compartir',
   'reports.configure': 'Configurar',
   'reports.configure.title': 'Configurar informe',
   'reports.configure.done': 'Listo',
@@ -43,9 +39,6 @@ export default {
   'reports.error': 'No pudimos armar el informe. Tus datos no se tocaron.',
   'reports.notFound': 'No encontramos ese informe.',
   'reports.notFound.action': 'Ver informes',
-  'reports.exported': 'Se descargó {name}',
-  'reports.exportFailed': 'No se pudo preparar el archivo. Prueba de nuevo.',
-  'reports.shared': 'Se compartió {name}',
 
   // Configuración
   'reports.cfg.period': 'Periodo',
