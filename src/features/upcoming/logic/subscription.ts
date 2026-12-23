@@ -1,5 +1,5 @@
 // Lo que una suscripción dice en su fila: una sola cosa, la que más importa ahora.
-import { describeRule, type ScheduleRule, type SubscriptionView } from '../../core';
+import type { SubscriptionView } from '../../../core';
 
 export type Note =
   | { kind: 'after'; date: string }
@@ -29,8 +29,6 @@ export function noteOf(s: SubscriptionView, today: string): Note {
 export const isNews = (n: Note): boolean => n !== null && (n.kind === 'after' || n.kind === 'trial' || (n.kind === 'price' && n.up));
 
 const months = (from: string, to: string): number => (Number(to.slice(0, 4)) - Number(from.slice(0, 4))) * 12 + Number(to.slice(5, 7)) - Number(from.slice(5, 7));
-
-export const everyKey = (rule: ScheduleRule): string => `subscriptions.every.${describeRule(rule).pattern}`;
 
 /** Color de su inicial: siempre el mismo para el mismo nombre. No es su marca. */
 export function tintFor(name: string): string {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ladderSeries, linePath, niceCeil, sparkPoints, stepPath } from './chartMath';
+import { balanceScale, ladderSeries, linePath, niceCeil, sparkPoints, stepPath, turningPoints } from './chartMath';
 
 describe('niceCeil', () => {
   it('redondea a un tope legible', () => {
@@ -37,5 +37,29 @@ describe('paths', () => {
       { x: 0, y: 18 },
       { x: 64, y: 2 },
     ]);
+  });
+});
+
+describe('balanceScale', () => {
+  it('siempre lleva el cero dentro', () => {
+    const high = balanceScale([480_000, 500_000], 100, 0);
+    expect(high).toMatchObject({ top: 500_000, bottom: 0 });
+    expect(high.y(0)).toBe(100);
+    const under = balanceScale([400_000, -90_000], 100, 0);
+    expect(under).toMatchObject({ top: 500_000, bottom: -100_000 });
+    expect(under.y(500_000)).toBe(0);
+    expect(under.y(-100_000)).toBe(100);
+  });
+  it('todo a cero no divide entre cero', () => {
+    expect(balanceScale([0, 0], 100, 0).y(0)).toBe(0);
+  });
+});
+
+describe('turningPoints', () => {
+  it('se queda con los días en que cambia, los extremos y los pedidos', () => {
+    const at = (date: string, balanceMinor: number) => ({ date, balanceMinor });
+    const days = [at('2026-12-01', 5), at('2026-12-02', 5), at('2026-12-03', 3), at('2026-12-04', 3), at('2026-12-05', 3)];
+    expect(turningPoints(days).map((d) => d.date)).toEqual(['2026-12-01', '2026-12-03', '2026-12-05']);
+    expect(turningPoints(days, ['2026-12-04']).map((d) => d.date)).toEqual(['2026-12-01', '2026-12-03', '2026-12-04', '2026-12-05']);
   });
 });

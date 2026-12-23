@@ -213,6 +213,44 @@ describe('de punta a punta contra el núcleo', () => {
   });
 });
 
+describe('lo de Por venir', () => {
+  it('fijos, suscripciones, topes, apartados y repartos se leen con palabras y abren su ficha', async () => {
+    h = await createTestCuadra();
+    const { cuadra } = h;
+    const { value: ws } = await cuadra.workspaces.create({ name: 'Casa' });
+    const { value: bank } = await cuadra.accounts.create({ workspaceId: ws.id, name: 'Banco', type: 'bank', opening: { direction: 'in', amountMinor: 5_000_000, date: '2026-01-01' } });
+    const { value: field } = await cuadra.fields.create({ workspaceId: ws.id, label: 'Categoría', type: 'list', role: 'category', options: [{ label: 'Comida', appliesTo: 'out' }] });
+    const rule = { freq: 'month' as const, every: 1, days: [5], startDate: '2026-05-01' };
+    const { value: rent } = await cuadra.schedules.create({ workspaceId: ws.id, kind: 'expense', accountId: bank.id, amountMinor: 1_800_000, description: 'Alquiler', rule });
+    await cuadra.schedules.update(rent.id, { rule: { days: [15] }, amountMinor: 1_900_000, mode: 'auto', amountIsEstimate: false });
+    await cuadra.schedules.skip(rent.id, '2026-05-15');
+    await cuadra.schedules.pause(rent.id);
+    await cuadra.schedules.resume(rent.id);
+    await cuadra.schedules.end(rent.id);
+    await cuadra.schedules.reopen(rent.id);
+    const { value: sub } = await cuadra.subscriptions.create({ workspaceId: ws.id, accountId: bank.id, amountMinor: 79_500, description: 'Netflix', rule });
+    await cuadra.subscriptions.setTrial(sub.scheduleId, '2026-07-05');
+    await cuadra.subscriptions.cancel(sub.scheduleId);
+    const { value: goal } = await cuadra.goals.create({ workspaceId: ws.id, accountId: bank.id, name: 'Viaje', targetMinor: 900_000 });
+    await cuadra.goals.update(goal.id, { targetMinor: 1_000_000, targetDate: '2026-12-01' });
+    await cuadra.budgets.set(ws.id, { optionId: field.options[0]!.id, direction: 'out', amountMinor: 500_000, fromMonth: '2026-06' });
+    await cuadra.allocation.apply(ws.id, { fromAccountId: bank.id, goals: [{ goalId: goal.id, amountMinor: 100_000 }], savings: [] });
+
+    const { items } = await cuadra.audit.list(ws.id, {});
+    const about = items.filter((e) => ['schedule', 'goal', 'budget'].includes(e.entityType ?? ''));
+    expect(new Set(about.map((e) => e.entityType))).toEqual(new Set(['schedule', 'goal', 'budget']));
+    for (const e of about) {
+      const lines = changeLines(e, { ...ctx, formatDate: (d) => `el ${Number(d.slice(8))}` });
+      const all = [translate(e.message, textParams(e.params)), ...lines.flatMap((l) => [l.label, l.old ?? '', l.new ?? ''])].join(' | ');
+      expect(all, e.message).not.toMatch(/⟦|audit\.|auditlog\.|\b[a-z]+_[a-z_]+\b|[0-9a-f]{8}-|\d{4}-\d{2}-\d{2}|\{|undefined/);
+      expect(translate(`auditlog.${actionLabelKey(e)}`), e.action).not.toMatch(/⟦|auditlog/);
+      if (e.entityType !== 'budget' && e.entityId !== null) expect(entryTarget(e, ws.id)?.to).toMatch(/\/(fijos|apartados)\//);
+    }
+    const edit = about.find((e) => e.message === 'audit.schedule.edit')!;
+    expect(changeLines(edit, ctx)).toEqual(expect.arrayContaining([expect.objectContaining({ label: 'Cuándo', old: 'Cada día 5', new: 'Cada día 15' })]));
+  });
+});
+
 describe('rótulos del historial', () => {
   it('«Anotado» solo para movimientos; otras creaciones son «Creación»', () => {
     expect(actionLabelKey({ action: 'create', entityType: 'transaction' })).toBe('action.create');

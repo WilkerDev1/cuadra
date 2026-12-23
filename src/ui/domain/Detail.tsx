@@ -1,9 +1,10 @@
 // La ficha: lo mismo, en el mismo orden, para un movimiento, una persona, una factura o una deuda. Qué es y su número,
 // la cifra, cuándo, qué se puede hacer, la foto, los datos, lo relacionado y el historial. Va dentro de una ruta `sheet`.
-import { useId, useState, type ReactNode } from 'react';
-import { ChevronDown, ChevronRight, Ellipsis, type LucideIcon } from 'lucide-react';
+import { useId, type ReactNode } from 'react';
+import { ChevronRight, Ellipsis, type LucideIcon } from 'lucide-react';
 import { useT } from '../../i18n';
 import { cx } from '../lib';
+import { Disclosure } from '../primitives/Disclosure';
 import { Menu, type MenuItem } from '../primitives/Overlay';
 
 export interface DetailAction {
@@ -140,15 +141,9 @@ export function DetailSection({ title, action, children }: { title: string; acti
 /** Al final y plegado. Su contenido no se pide hasta que se abre. */
 export function DetailHistory({ count, children }: { count?: number; children: ReactNode }) {
   const t = useT();
-  const [opened, setOpened] = useState(false);
   return (
-    <details className="ui-detail__history" onToggle={(e) => e.currentTarget.open && setOpened(true)}>
-      <summary>
-        <span>{t('ui.detail.history')}</span>
-        {count === undefined ? null : <span className="ui-detail__count num">{t('ui.detail.changes', { n: count })}</span>}
-        <ChevronDown aria-hidden="true" />
-      </summary>
-      <div className="ui-detail__historybody">{opened ? children : null}</div>
-    </details>
+    <Disclosure label={t('ui.detail.history')} {...(count === undefined ? {} : { aside: t('ui.detail.changes', { n: count }) })}>
+      {children}
+    </Disclosure>
   );
 }

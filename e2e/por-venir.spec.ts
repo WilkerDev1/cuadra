@@ -1,0 +1,130 @@
+// Por venir: pagar lo que toca, llevar los fijos, ver hasta dónde baja el saldo, ponerse topes y apartar.
+import type { Page } from '@playwright/test';
+import { expect, go, minorOf, test, wsFromUrl } from './fixtures';
+
+/** De los espacios de ejemplo, el personal: tiene sueldo, fijos, suscripciones y una deuda. */
+async function personal(page: Page): Promise<string> {
+  await go(page, '/');
+  await page.getByRole('main').getByText('Mis finanzas', { exact: true }).first().click();
+  await page.waitForURL(/#\/e\/[^/]+$/);
+  await expect(page.getByRole('heading', { level: 1, name: /Mis finanzas/ })).toBeAttached();
+  return wsFromUrl(page);
+}
+const undo = (page: Page) => page.getByRole('button', { name: 'Deshacer' }).last();
+const overflow = (page: Page) => page.evaluate(() => Math.max(document.documentElement.scrollWidth - window.innerWidth, ...[...document.querySelectorAll('main, .ui-sheet[open] .ui-sheet__body')].map((el) => el.scrollWidth - el.clientWidth)));
+
+test('agenda: lo atrasado se paga con su monto, y se deshace', async ({ page, colmado: _ }) => {
+  const ws = await personal(page);
+  await go(page, `/e/${ws}/por-venir`);
+  const main = page.getByRole('main');
+  const late = main.getByRole('link', { name: /Mantenimiento del edificio/ }).first();
+  await expect(late).toBeVisible();
+  // El monto cambia cada vez: «Pagado» lo pregunta antes de anotarlo.
+  await main.getByRole('button', { name: 'Pagado: Mantenimiento del edificio' }).first().click();
+  await expect(page).toHaveURL(/\/fijos\/[^/]+\?fecha=/);
+  const amount = page.getByRole('textbox', { name: 'Monto', exact: true });
+  await expect(amount).toBeFocused();
+  await amount.fill('1950');
+  await page.getByRole('button', { name: 'Pagado', exact: true }).click();
+  await expect(page.getByText('Mantenimiento del edificio, pagado: RD$1,950.00').last()).toBeVisible();
+  await expect(page.getByRole('heading', { name: /^Tocaba el/ })).toHaveCount(0);
+  await undo(page).click();
+  await expect(page.getByRole('heading', { name: /^Tocaba el/ })).toBeVisible();
+});
+
+test('fijos: crear uno con el teclado, moverlo de día, pausarlo y volver', async ({ page, colmado: _ }) => {
+  const ws = await personal(page);
+  await go(page, `/e/${ws}/por-venir/fijos`);
+  const main = page.getByRole('main');
+  await main.getByRole('button', { name: 'Nuevo fijo' }).focus();
+  await page.keyboard.press('Enter');
+  await page.getByRole('textbox', { name: 'Nombre' }).fill('Gas E2E');
+  await page.getByRole('textbox', { name: 'Monto', exact: true }).fill('1200');
+  await expect(page.getByText(/^Cada día \d+\. La próxima, el /).or(page.getByText(/^El último día del mes\. La próxima, el /))).toBeVisible();
+  await page.keyboard.press('Enter');
+  const row = main.getByRole('link', { name: /Gas E2E/ });
+  await expect(row).toBeVisible();
+
+  await row.click();
+  await page.getByRole('button', { name: 'Editar', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Qué día' }).selectOption({ label: 'Día 12' });
+  await page.getByRole('button', { name: 'Guardar', exact: true }).click();
+  await expect(page.getByText(/Cada día 12/).last()).toBeVisible();
+  await page.getByRole('button', { name: 'Pausar', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Reanudar', exact: true })).toBeVisible();
+  await undo(page).click();
+  await expect(page.getByRole('button', { name: 'Pausar', exact: true })).toBeVisible();
+});
+
+test('proyección: probar otro monto dice cómo queda y no guarda nada hasta que se pide', async ({ page, colmado: _ }) => {
+  const ws = await personal(page);
+  await go(page, `/e/${ws}/por-venir/proyeccion`);
+  const main = page.getByRole('main');
+  const chart = main.getByRole('slider', { name: /^Saldo hasta el/ });
+  await expect(chart).toHaveAttribute('aria-valuetext', /^Lo más bajo/);
+  await chart.focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(chart).not.toHaveAttribute('aria-valuetext', /^Lo más bajo/);
+
+  await main.getByRole('combobox', { name: 'Elige un fijo' }).fill('Alquiler');
+  await page.getByRole('option', { name: /Alquiler del apartamento/ }).click();
+  await main.getByRole('textbox', { name: 'Monto' }).fill('30000');
+  await expect(main.getByText(/^Lo más bajo pasa de/)).toBeVisible();
+  await main.getByRole('button', { name: 'Dejarlo como estaba' }).click();
+  await expect(main.getByText(/^Lo más bajo pasa de/)).toHaveCount(0);
+  await go(page, `/e/${ws}/por-venir/fijos`);
+  await expect(main.getByRole('link', { name: /Alquiler del apartamento/ }).first()).toBeVisible();
+  await expect(main.getByText('18,000').first()).toBeVisible();
+});
+
+test('presupuesto: los topes propuestos se ponen de una vez, y una categoría abre lo que suma su cifra', async ({ page, colmado: _ }) => {
+  const ws = await personal(page);
+  await go(page, `/e/${ws}/por-venir/presupuesto`);
+  const main = page.getByRole('main');
+  await main.getByRole('button', { name: 'Usar estos topes' }).click();
+  await expect(main.getByText('Queda del mes')).toBeVisible();
+  await expect(main.getByRole('button', { name: /^Tope de / }).first()).toBeVisible();
+  await undo(page).click();
+  await expect(main.getByRole('button', { name: 'Usar estos topes' })).toBeVisible();
+});
+
+test('apartados: crear uno, meter y sacar', async ({ page, colmado: _ }) => {
+  const ws = await personal(page);
+  await go(page, `/e/${ws}/por-venir/apartados`);
+  const main = page.getByRole('main');
+  await main.getByRole('button', { name: 'Viaje', exact: true }).click();
+  await expect(page.getByRole('textbox', { name: 'Nombre' })).toHaveValue('Viaje');
+  await page.getByRole('textbox', { name: /^Meta/ }).fill('50000');
+  await page.getByRole('button', { name: 'Guardar', exact: true }).click();
+  await main.getByRole('button', { name: 'Apartar para Viaje' }).click();
+  await page.getByRole('textbox', { name: 'Cuánto apartas' }).fill('2000');
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('RD$2,000.00 para Viaje').last()).toBeVisible();
+  await page.getByRole('button', { name: 'Sacar', exact: true }).first().click();
+  await page.getByRole('textbox', { name: 'Cuánto sacas' }).fill('500');
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('Faltan RD$48,500.00').last()).toBeVisible();
+});
+
+test('repartir: la cuenta cuadra con lo que se escribe', async ({ page, colmado: _ }) => {
+  const ws = await personal(page);
+  await go(page, `/e/${ws}/por-venir/repartir`);
+  const left = page.locator('.up-share__left .ui-amount').first();
+  await expect(left).toBeVisible();
+  const field = page.getByRole('group', { name: 'Ahorros' }).getByRole('textbox').first();
+  await field.fill('0');
+  const before = minorOf(await left.innerText());
+  await field.fill('1500');
+  await expect.poll(async () => minorOf(await left.innerText())).toBe(before - 150_000);
+});
+
+test('letra al 200 %: nada se sale de la pantalla', async ({ page, colmado: _ }) => {
+  const ws = await personal(page);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
+  for (const path of ['', '/fijos', '/fijos/nuevo', '/proyeccion', '/presupuesto', '/apartados', '/apartados/nuevo', '/repartir']) {
+    await go(page, `/e/${ws}/por-venir${path}`);
+    await page.waitForTimeout(700);
+    expect(await overflow(page), path).toBeLessThanOrEqual(0);
+  }
+});

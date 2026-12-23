@@ -5,6 +5,7 @@ import { createEventBus, type ChangeEvent } from './events';
 import { defaultIdGen } from './ids';
 import type { Clock, IdGen, SqlDriver, SqlDriverInfo } from './ports';
 import { createAccountsService, type AccountsService } from './services/accounts';
+import { createAllocationService, type AllocationService } from './services/allocation';
 import { createAttachmentsService, type AttachmentsService } from './services/attachments';
 import { createAuditService, createAuditWriter, type AuditService } from './services/audit';
 import { createAuthService, type AuthService } from './services/auth';
@@ -113,6 +114,8 @@ export interface Cuadra {
   readonly cards: CardsService;
   /** Lo que queda para gastar hasta el próximo ingreso fijo. */
   readonly payday: PaydayService;
+  /** Repartir lo que llegó: apartar y pasar a ahorros en una acción. */
+  readonly allocation: AllocationService;
   /** Gastos hormiga. */
   readonly smallSpend: SmallSpendService;
   /** Partir una cuenta con alguien. */
@@ -216,6 +219,7 @@ export function createCuadra(deps: CuadraDeps): Cuadra {
     sans: createSansService(core),
     cards: createCardsService(core),
     payday: createPaydayService(core),
+    allocation: createAllocationService(core),
     smallSpend: createSmallSpendService(core),
     share: createShareService(core),
     transferTax: createTransferTaxService(core),
@@ -734,4 +738,9 @@ export { transferTax } from './fiscal/do/rates';
 export { cardCycle, installments, type CardBill, type CardTerms } from './card-cycle';
 export type { CardView } from './services/cards';
 export type { PaydayView } from './services/payday';
+export { afterSharing } from './payday';
+export type { AllocationInput, AllocationView, Arrival } from './services/allocation';
+export type { TryingChange } from './services/forecast';
+export type { NotedDate } from './services/schedules';
+export type { GoalsOverview } from './services/goals';
 export { evenShares, sharesOf } from './share-bill';

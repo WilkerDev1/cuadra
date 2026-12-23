@@ -172,6 +172,14 @@ describe('marcar un fijo que ya existía', () => {
     expect(await codeOf(subs().mark(income.id))).toBe('schedule_invalid');
     expect(await codeOf(subs().cancel('nada'))).toBe('not_found');
   });
+  it('una suscripción no pasa a ser otra cosa; una que dejó de serlo, sí', async () => {
+    const s = (await h.cuadra.schedules.create({ workspaceId: ws, kind: 'expense', accountId: bank, amountMinor: 30_000, description: 'Google One', rule: monthly(3) })).value;
+    await subs().mark(s.id);
+    await expect(h.cuadra.schedules.update(s.id, { kind: 'income' })).rejects.toMatchObject({ code: 'schedule_invalid', details: { field: 'kind' } });
+    await subs().unmark(s.id);
+    expect((await h.cuadra.schedules.update(s.id, { kind: 'income' })).value.kind).toBe('income');
+  });
+
   it('un movimiento anulado no es un cobro', async () => {
     const ids = await pay('Netflix', ['2026-04-10', '2026-05-10', '2026-06-10'], [69_500, 69_500, 99_900]);
     await make('Netflix', 69_500);

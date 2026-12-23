@@ -24,9 +24,10 @@ test('suscripciones: anotar una con el teclado, cancelarla y volver', async ({ p
 
   await main.getByRole('button', { name: 'Nueva', exact: true }).focus();
   await page.keyboard.press('Enter');
-  const name = page.getByRole('textbox', { name: 'Cuál' });
-  await name.fill('Diario E2E');
-  await page.getByRole('textbox', { name: 'Cuánto cobran' }).fill('400');
+  // Es el formulario de cualquier fijo, con la suscripción ya marcada.
+  await expect(page.getByRole('switch', { name: 'Es una suscripción' })).toBeChecked();
+  await page.getByRole('textbox', { name: 'Nombre' }).fill('Diario E2E');
+  await page.getByRole('textbox', { name: 'Monto', exact: true }).fill('400');
   await page.keyboard.press('Enter');
   const row = main.getByRole('link', { name: /Diario E2E/ });
   await expect(row).toBeVisible();
@@ -79,7 +80,7 @@ test('letra al 200 %: nada se sale de la pantalla', async ({ page, colmado: _ })
   const ws = await personal(page);
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
-  for (const path of ['', '/por-venir/suscripciones', '/por-venir/suscripciones/nueva', '/personas/sanes', '/personas/sanes/nuevo', '/resumen/hormiga', '/hasta-cobrar', '/partir', '/ajustes/uso']) {
+  for (const path of ['', '/por-venir/suscripciones', '/personas/sanes', '/personas/sanes/nuevo', '/resumen/hormiga', '/hasta-cobrar', '/partir', '/ajustes/uso']) {
     await go(page, `/e/${ws}${path}`);
     await page.waitForTimeout(700);
     expect(await overflow(page), path).toBeLessThanOrEqual(0);

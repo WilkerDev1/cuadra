@@ -6,17 +6,17 @@ import type { DateRange, FieldValue, TxKind } from '../../../core/types';
 import { useT } from '../../../i18n';
 import {
   ACCOUNT_ICON, AccountChip, AmountKeypad, AmountText, Banner, Bars, Button, ButtonGroup, Card, Checkbox, Chip, ChoiceTiles, Combobox, DateField,
-  Detail, DetailData, DetailHistory, Dialog, DoneMark, DoubleRule, EditableValue, EmptyState, Fab, Field, FieldInput, FilterChips, HeroAmount,
+  Detail, DetailData, DetailHistory, Dialog, Disclosure, DoneMark, DoubleRule, EditableValue, EmptyState, Fab, Field, FieldInput, FilterChips, HeroAmount,
   IconButton, InfoTip, InOut, Input,
-  KIND_TONE, KindBadge, Ladder, Line, List, ListGroup, ListItem, LoadingIndicator, Menu, MovementRow, PageHeader,
-  PeriodPicker, Progress, Radio, Select, SelectionBar, Sheet, Skeleton, SpaceMark, Sparkline, SplitButton, Stamp, StampSlot, Switch, Table, Textarea,
+  KIND_TONE, KindBadge, Ladder, Line, List, ListGroup, ListItem, LoadingIndicator, Menu, Meter, MovementRow, PageHeader,
+  PeriodPicker, Progress, Projection, Radio, Select, SelectionBar, Sheet, Skeleton, SpaceMark, Sparkline, SplitButton, Stamp, StampSlot, Switch, Table, Textarea,
   ToastProvider, Toolbar, Total, useToast, Wordmark, type ButtonSize, type ButtonVariant,
 } from '../../../ui';
 import { Related } from '../../../app/registry/related';
 import { TaskFrame, useTask } from '../../../app/registry/task';
 import { useListKeys } from '../../../app/state/useListKeys';
 import { useSelection } from '../../../app/state/useSelection';
-import { BARS, FIELDS, FLOWS, LINE, ROWS, SPARK, TODAY } from './sample';
+import { AHEAD, BARS, FIELDS, FLOWS, LINE, ROWS, SPARK, TODAY } from './sample';
 import '../gallery.css';
 
 const noop = () => {};
@@ -342,6 +342,9 @@ function Sheets() {
             { kind: 'contact', id: 'p', label: 'Ferretería Central' },
           ]}
         />
+        <Disclosure label="Más" aside="2 puestos">
+          <p>Lo que casi nunca hace falta.</p>
+        </Disclosure>
         <DetailHistory count={3}>
           <p>Anotado el 24 nov 2026, 9:12</p>
         </DetailHistory>
@@ -544,6 +547,9 @@ function States() {
       </Row>
       <Progress label="Importando" value={0.42} detail="143 de 340" />
       <Progress label="Listo" value={1} />
+      <Meter label="Comida" value={0.45} pending={0.2} />
+      <Meter label="Luz" value={0.7} pending={0.4} tone="warn" />
+      <Meter label="Salidas" value={1.2} tone="over" />
     </>
   );
 }
@@ -611,6 +617,9 @@ const SECTIONS: ReadonlyArray<readonly [title: string, render: () => ReactNode]>
       </Card>
       <Card>
         <Line title="Saldo por mes" points={LINE} step />
+      </Card>
+      <Card>
+        <Projection title="Saldo hasta el 24 dic" points={AHEAD} before={AHEAD.map((p) => ({ ...p, balanceMinor: p.balanceMinor + 400_000 }))} lowest={AHEAD.reduce((a, b) => (b.balanceMinor < a.balanceMinor ? b : a))} floorMinor={300_000} />
       </Card>
     </>
   )],

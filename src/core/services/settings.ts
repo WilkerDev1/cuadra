@@ -50,6 +50,10 @@ export interface WorkspaceSettingsMap {
   'modules.offered': Record<string, Timestamp>;
   /** Suscripciones propuestas a las que se dijo que no (ScheduleSuggestion.key). */
   'subscriptions.dismissed': string[];
+  /** Fijos propuestos a los que se dijo que no (ScheduleSuggestion.key). */
+  'schedules.dismissed': string[];
+  /** Cómo se repartió la última vez, para proponerlo la siguiente. */
+  'allocation.last': AllocationMemory;
   /** Cómo salió la última verificación del libro. La escribe la pantalla que verifica, al terminar. */
   'integrity.last': { checkedAt: Timestamp; problemCount: number } | null;
   /** Hasta cuánto es un gasto hormiga. null: el que sale de lo que gasta cada quien. */
@@ -84,6 +88,14 @@ export interface InvoiceIssuerSettings {
   email: string;
   /** Nota al pie: cuenta para transferir, garantía, gracias. */
   footer: string;
+}
+
+/** Lo que se apartó en cada apartado y se pasó a cada cuenta de ahorro la última vez. */
+export interface AllocationMemory {
+  /** El ingreso que ya se repartió (o para el que se dijo «Ahora no»): no se vuelve a ofrecer. */
+  transactionId: Id | null;
+  goals: Record<Id, Minor>;
+  savings: Record<Id, Minor>;
 }
 
 /** Lo que un espacio decide de su marco al crearlo. Lo que falte lo pone la plantilla. */
@@ -131,6 +143,8 @@ const isDestinations = (v: unknown): v is TemplateDestination[] => isStringArray
 /** Por módulo. Se aceptan los que esta versión no conoce: pueden venir de una más nueva. */
 const isByModule = <T>(ok: (v: unknown) => v is T) => (v: unknown): v is Record<string, T> =>
   typeof v === 'object' && v !== null && !Array.isArray(v) && Object.keys(v).length <= 50 && Object.entries(v).every(([k, x]) => /^[a-z][a-z0-9_]{0,39}$/.test(k) && ok(x));
+const isAmounts = (v: unknown): v is Record<Id, Minor> =>
+  typeof v === 'object' && v !== null && !Array.isArray(v) && Object.keys(v).length <= 200 && Object.values(v).every((n) => Money.isValidAmount(n));
 const isBool = (v: unknown): v is boolean => typeof v === 'boolean';
 const isDate = (v: unknown): v is Timestamp => isTimestamp(v) && v !== null;
 
@@ -180,6 +194,11 @@ export const WORKSPACE_SETTINGS_SPEC: { [K in keyof WorkspaceSettingsMap]: Spec<
   modules: { fallback: {}, valid: isByModule(isBool) },
   'modules.offered': { fallback: {}, valid: isByModule(isDate) },
   'subscriptions.dismissed': { fallback: [], valid: isStringArray },
+  'schedules.dismissed': { fallback: [], valid: isStringArray },
+  'allocation.last': {
+    fallback: { transactionId: null, goals: {}, savings: {} },
+    valid: (v): v is AllocationMemory => typeof v === 'object' && v !== null && 'goals' in v && 'savings' in v && 'transactionId' in v && isNullableString(v.transactionId) && isAmounts(v.goals) && isAmounts(v.savings),
+  },
   profile: { fallback: null, valid: (v): v is Profile | null => v === null || parseProfile(v) !== null },
   'period.unit': { fallback: 'month', valid: (v): v is PayCadence => (PAY_CADENCES as readonly unknown[]).includes(v) },
   'period.monthStart': { fallback: CALENDAR.monthStart, valid: (v): v is number => Number.isInteger(v) && (v as number) >= 1 && (v as number) <= LAST_MONTH_START },
@@ -253,6 +272,11 @@ export async function writeSpaceSetupTx(ctx: UowCtx, workspaceId: Id, setup: Spa
   if (setup.homeCards !== undefined) await writeTx(ctx, workspaceId, 'home.cards', setup.homeCards, WORKSPACE_SETTINGS_SPEC);
   if (setup.profile !== undefined) await writeTx(ctx, workspaceId, 'profile', setup.profile, WORKSPACE_SETTINGS_SPEC);
   if (setup.period !== undefined) await writeTx(ctx, workspaceId, 'period.unit', setup.period, WORKSPACE_SETTINGS_SPEC);
+}
+
+/** Escribirlo dentro de la transacción de quien llama. */
+export async function writeWsSetting<K extends keyof WorkspaceSettingsMap>(ctx: UowCtx, workspaceId: Id, key: K, value: WorkspaceSettingsMap[K]): Promise<void> {
+  await writeTx(ctx, workspaceId, key, value, WORKSPACE_SETTINGS_SPEC);
 }
 
 export function createSettingsService(deps: CoreDeps): SettingsService {
