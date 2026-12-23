@@ -289,6 +289,7 @@ export { normalizeSearch } from './text';
 export {
   dateWithWeekendRule,
   describeRule,
+  onceOn,
   invalidRuleField,
   lastDueDate,
   monthlyEquivalent,
@@ -471,6 +472,7 @@ export type { BackupKey, KeySource } from './crypto';
 export type { BatchesService, CaptureInput, CaptureResult, CaptureRow, CaptureRowError } from './services/batches';
 export type { BookRange, BooksPack, BooksService, JournalSource } from './services/books';
 export type * from './books/types';
+export { paceOf } from './services/budgets';
 export type {
   BudgetItemInput,
   BudgetMonth,

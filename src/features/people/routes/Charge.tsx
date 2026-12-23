@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { CalendarClock, CalendarDays, StickyNote, Tag } from 'lucide-react';
-import { useCurrency, useMoneyFormat, useWorkspaceId } from '../../../app/data/hooks';
+import { useMoneyFormat, useWorkspaceId } from '../../../app/data/hooks';
 import { OptionPicker } from '../../../app/data/pickers';
 import { queryDefs } from '../../../app/data/queryDefs';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
@@ -13,11 +13,12 @@ import { useToday } from '../../../app/state/day';
 import { addDays, type Id } from '../../../core';
 import { useT } from '../../../i18n';
 import { formatShortDate } from '../../../i18n/format';
-import { AmountText, DateField, Input, List, ListItem, Skeleton } from '../../../ui';
+import { DateField, Input, Skeleton } from '../../../ui';
 import { MoneyForm, type Extra } from '../components/MoneyForm';
 import { PersonPick } from '../components/PersonPick';
-import { WhoLine } from '../components/WhoLine';
-import { sideWord, useListField } from '../use';
+import { PersonLine } from '../components/PersonLine';
+import { balanceAfter, creditText, netPending } from '../logic/people';
+import { useListField } from '../use';
 import '../people.css';
 
 export function Component() {
@@ -25,7 +26,6 @@ export function Component() {
   const ws = useWorkspaceId();
   const today = useToday();
   const money = useMoneyFormat();
-  const currency = useCurrency();
   const sheet = useSheet();
   const { setTitle } = sheet;
   const [params] = useSearchParams();
@@ -60,7 +60,7 @@ export function Component() {
       return c.debts.chargeContact({ workspaceId: ws, side, contactId: who!, ...line, ...(dueDate === null ? {} : { dueDate }) });
     },
     {
-      successToast: (r, amount) => ({ key: side === 'owed' ? 'contacts.toast.charged' : 'contacts.toast.owed', params: { amount: money(amount), name: contact?.name ?? r.debt.name, balance: money(r.debt.balanceMinor) } }),
+      successToast: (r, amount) => ({ key: side === 'owed' ? 'contacts.toast.charged' : 'contacts.toast.owed', params: { amount: money(amount), name: contact?.name ?? r.debt.name, balance: money(Math.max(r.debt.balanceMinor, 0)) } }),
       undo: (c, r) => c.debts.voidEntry(r.entry.id),
     },
   );
@@ -75,8 +75,8 @@ export function Component() {
   }
   const extras: Extra[] = [
     { id: 'note', label: t(side === 'owed' ? 'contacts.note.owed' : 'contacts.note.owe'), value: note.trim() === '' ? t('contacts.note.short') : note, icon: StickyNote, field: <Input value={note} maxLength={200} autoComplete="off" onChange={(e) => { setNote(e.currentTarget.value); sheet.setDirty(true); }} /> },
-    { id: 'date', label: t('contacts.date'), value: date === today ? t('ui.date.today') : formatShortDate(date, today), icon: CalendarDays, field: <DateField value={date} today={today} quick onChange={(d) => d !== '' && setDate(d)} /> },
-    ...(debtId !== null ? [] : [{ id: 'due', label: t('contacts.dueDate'), value: dueDate === null ? t('contacts.dueDate.none') : t('contacts.due.on', { date: formatShortDate(dueDate, today) }), icon: CalendarClock, field: <DateField value={dueDate ?? ''} today={today} min={date} future="ok" quick={false} onChange={(d) => setDue(d === '' ? null : d)} /> }]),
+    { id: 'date', label: t('contacts.date'), value: date === today ? t('ui.date.today') : formatShortDate(date, today), icon: CalendarDays, half: debtId === null, field: <DateField value={date} today={today} posting onChange={(d) => d !== '' && setDate(d)} /> },
+    ...(debtId !== null ? [] : [{ id: 'due', label: t('contacts.dueDate'), value: dueDate === null ? t('contacts.dueDate.none') : t('contacts.due.on', { date: formatShortDate(dueDate, today) }), icon: CalendarClock, half: true, field: <DateField value={dueDate ?? ''} today={today} min={date} future="ok" clearable onChange={(d) => setDue(d === '' ? null : d)} /> }]),
     ...(category === undefined
       ? []
       : [{ id: 'category', label: category.label, value: category.options.find((o) => o.id === categoryId)?.label ?? category.label, icon: Tag, field: <OptionPicker field={category} value={categoryId} onChange={setChosen} onClear={() => setChosen(null)} kinds={[side === 'owed' ? 'income' : 'expense']} /> }]),
@@ -96,13 +96,25 @@ export function Component() {
         })
       }
     >
-      {debt === undefined ? (
-        <WhoLine contact={contact} side={side} {...(fixed === null ? { onChange: () => setWho(null) } : {})} />
-      ) : (
-        <List>
-          <ListItem wrap title={debt.name} trailing={<AmountText minor={Math.max(debt.balanceMinor, 0)} currency={currency} neutral />} trailingMeta={sideWord(debt.side)} />
-        </List>
-      )}
+      {(minor) => {
+        const theirs = contact === undefined ? 0 : side === 'owed' ? netPending(contact.owedMinor, contact.owedCreditMinor) : netPending(contact.oweMinor, contact.oweCreditMinor);
+        // Negativo: pagó de más, y lo que se anote ahora lo gasta primero.
+        const pending = debt?.balanceMinor ?? theirs;
+        const figure = (m: number) => (m < 0 ? creditText(side, money(-m), t) : money(m));
+        const limit = side === 'owed' ? (contact?.creditLimitMinor ?? null) : null;
+        const after = minor === null || minor <= 0 ? null : balanceAfter(pending, minor, 'charge');
+        const over = limit !== null && after !== null && after > limit;
+        const owes = pending < 0 ? figure(pending) : pending === 0 ? t(side === 'owed' ? 'contacts.owes.nothing' : 'contacts.owe.nothing') : t(side === 'owed' ? 'contacts.owes' : 'contacts.owe.amount', { amount: money(pending) });
+        return (
+          <PersonLine id={contact?.id ?? debt?.id ?? ''} name={contact?.name ?? debt?.name ?? '…'} {...(fixed === null ? { onChange: () => setWho(null) } : {})}>
+            {over ? (
+              <span data-over="">{t('contacts.limit.will', { amount: money(limit) })}</span>
+            ) : (
+              [owes, after === null ? (limit === null ? null : t('contacts.limit.of', { amount: money(limit) })) : t('contacts.after', { amount: figure(after) })].filter((x) => x !== null).join(' · ')
+            )}
+          </PersonLine>
+        );
+      }}
     </MoneyForm>
   );
 }

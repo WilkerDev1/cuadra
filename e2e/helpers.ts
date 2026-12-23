@@ -1,5 +1,5 @@
 // Ayudas de interfaz compartidas por las pruebas E2E.
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { expect, go, minorOf } from './fixtures';
 
 export function accountChip(page: Page, name: string) {
@@ -14,6 +14,28 @@ export async function balanceOf(page: Page, ws: string, name: string): Promise<n
   const chip = accountChip(page, name);
   await expect(chip).toContainText('RD$');
   return minorOf(await chip.innerText());
+}
+
+/** Elige en un `Select`, sea una lista bajo el campo o una hoja en el teléfono. `option`: cómo empieza su nombre. */
+export async function choose(select: Locator, option: string): Promise<void> {
+  await select.click();
+  await select.page().getByRole('option', { name: new RegExp(`^${option.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`) }).first().click();
+}
+
+/** Escribe en un `DateField` como una persona: «23/12/2026», «ayer», «15/3». Sin abrir el calendario. */
+export async function fillDate(field: Locator, text: string): Promise<void> {
+  await field.fill(text);
+  await field.blur();
+}
+
+/**
+ * Elige una opción del menú abierto. Espera a que termine de abrirse: con la máquina cargada, los reintentos del clic
+ * sobre algo que aún crece desplazan la página, y el clic cae fuera y lo cierra.
+ */
+export async function chooseItem(page: Page, name: string): Promise<void> {
+  const item = page.getByRole('menuitem', { name });
+  await item.evaluate((el) => Promise.allSettled((el.closest('[popover]')?.getAnimations() ?? []).map((a) => a.finished)));
+  await item.click();
 }
 
 const KEY_NAMES: Record<string, string> = {
@@ -48,6 +70,8 @@ export async function enablePassword(page: Page, password = PASSWORD): Promise<s
   await main.getByRole('checkbox').check();
   await main.locator('.auth-key__confirm').getByRole('button').click();
   await expect(main.getByText('Contraseña activada').first()).toBeVisible();
+  // El aviso sale bajo el puntero, que lo detiene, y taparía lo que toque la prueba después.
+  await page.mouse.move(0, 0);
   return key;
 }
 

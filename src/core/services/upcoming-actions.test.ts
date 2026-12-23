@@ -87,8 +87,9 @@ describe('deshacer lo que se hizo con una fecha', () => {
 
   it('no deshace otra cosa, ni lo de un periodo cerrado', async () => {
     const id = await make();
-    const [created] = await h.cuadra.audit.forEntity('schedule', id);
-    expect(await codeOf(S().undo(created!.id))).toBe('not_found');
+    // Cambiarlo se deshace con sus valores de antes (`update`), no por aquí.
+    const edited = await S().update(id, { amountMinor: 7_000 });
+    expect(await codeOf(S().undo(edited.auditActionId!))).toBe('not_found');
     const m = await S().post(id, '2026-06-05');
     await h.driver.run("INSERT INTO period_closings (id, workspace_id, through_date, snapshot, closed_at) VALUES ('c', ?, '2026-06-10', '{}', '2026-06-15T00:00:00.000Z')", [ws]);
     expect(await codeOf(S().undo(m.auditActionId!))).toBe('period_closed');

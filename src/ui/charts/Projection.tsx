@@ -18,7 +18,7 @@ export interface ProjectionProps {
   title: string;
   /** Un punto por día, sin huecos. */
   points: readonly ProjectionPoint[];
-  /** El día más bajo: queda marcado y con su cifra. */
+  /** El día más bajo: queda marcado. Su cifra la dice la pantalla. */
   lowest: ProjectionPoint;
   /** Dinero apartado: el piso bajo el saldo. */
   floorMinor?: Minor;
@@ -32,8 +32,8 @@ export interface ProjectionProps {
 }
 
 /**
- * El saldo de aquí a unas semanas, en escalones: cada uno es algo que entra o sale. El punto más bajo lleva su cifra; al
- * recorrerlo (dedo, ratón o flechas) la lleva el día elegido.
+ * El saldo de aquí a unas semanas, en escalones: cada uno es algo que entra o sale. Marca el punto más bajo; al recorrerlo
+ * (dedo, ratón o flechas) el día elegido lleva su cifra.
  */
 export function Projection({ title, points, lowest, floorMinor = 0, before, selected, onSelect, currency, height = 176 }: ProjectionProps) {
   const t = useT();
@@ -99,7 +99,6 @@ export function Projection({ title, points, lowest, floorMinor = 0, before, sele
         }}
       >
         <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} aria-hidden="true">
-          {scale.top === 0 ? null : <line x1={0} x2={width} y1={scale.y(scale.top)} y2={scale.y(scale.top)} className="ui-proj__guide" />}
           <path d={`${line}V${zero}H0Z`} className="ui-proj__area" />
           {scale.bottom < 0 ? <rect x={0} width={width} y={zero} height={Math.max(0, height - zero)} className="ui-proj__under" /> : null}
           <line x1={0} x2={width} y1={zero} y2={zero} className="ui-proj__zero" />
@@ -110,10 +109,10 @@ export function Projection({ title, points, lowest, floorMinor = 0, before, sele
           {low >= 0 && low !== shown ? <circle cx={middle(low)} cy={scale.y(lowest.balanceMinor)} r={4} className="ui-proj__low" /> : null}
           <circle cx={middle(shown)} cy={scale.y(mark.balanceMinor)} r={6} className={cx('ui-proj__dot', mark.balanceMinor < 0 && 'is-under')} />
         </svg>
-        <span className="ui-proj__tag" aria-hidden="true" data-below={scale.y(mark.balanceMinor) < 52 || undefined} style={{ '--x': `${middle(shown)}px`, '--y': `${scale.y(mark.balanceMinor)}px`, '--w': `${width}px` } as CSSProperties}>
+        {at < 0 ? null : <span className="ui-proj__tag" aria-hidden="true" data-below={scale.y(mark.balanceMinor) < 52 || undefined} style={{ '--x': `${middle(shown)}px`, '--y': `${scale.y(mark.balanceMinor)}px`, '--w': `${width}px` } as CSSProperties}>
           <span>{formatDayMonth(mark.date)}</span>
           <AmountText minor={mark.balanceMinor} currency={currency} size="row" neutral />
-        </span>
+        </span>}
         {floorMinor > 0 ? (
           <span className="ui-proj__name" aria-hidden="true" style={{ '--y': `${scale.y(floorMinor)}px` } as CSSProperties}>
             {t('ui.chart.floor')}

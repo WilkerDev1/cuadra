@@ -2,7 +2,7 @@
 // preparan para enviar. El dinero llega sumado del núcleo; aquí no se suma ni se resta.
 import { addDays, lastDueDate, Money, nextOccurrence, type ContactBalance, type ContactStatementLine, type ContactSummary, type DebtLine, type DebtSide, type DebtStatus, type IsoDate, type Minor, type ScheduleRule } from '../../../core';
 import type { TFunction } from '../../../i18n';
-import { dayDiff, formatShortDate } from '../../../i18n/format';
+import { dayDiff, formatRelativeDay, formatShortDate } from '../../../i18n/format';
 
 export type Standing = 'overdue' | 'pending' | 'clear';
 
@@ -140,6 +140,19 @@ export function remindedText(at: string | undefined, today: IsoDate, t: TFunctio
 // ── Límite ───────────────────────────────────────────────────────────────────────────
 
 export type LimitState = { limitMinor: Minor; over: boolean } | null;
+/** Lo de un lado en una sola cifra: lo que falta o, si no falta nada, lo pagado de más en negativo. */
+export const netPending = (pendingMinor: Minor, creditMinor: Minor): Minor => (pendingMinor > 0 ? pendingMinor : Money.sub(0, creditMinor));
+/** En cuánto queda si se anota esto: más al fiar, menos al cobrar. Al fiar puede seguir en negativo (aún a su favor); al cobrar no baja de cero. */
+export function balanceAfter(pendingMinor: Minor, minor: Minor, how: 'charge' | 'collect'): Minor {
+  return how === 'charge' ? Money.sum([pendingMinor, minor]) : Money.sub(pendingMinor, Math.min(minor, pendingMinor));
+}
+/** Cuándo fue la última vez, como se dice: «Hoy», «Hace 3 días» y, pasado un mes, «12 oct». */
+export function lastText(date: IsoDate | null, today: IsoDate): string | null {
+  if (date === null) return null;
+  const text = dayDiff(today, date) > 30 ? formatShortDate(date, today) : formatRelativeDay(date, today);
+  return text.charAt(0).toLocaleUpperCase() + text.slice(1);
+}
+
 export function limitState(c: { creditLimitMinor: Minor | null; owedMinor: Minor }): LimitState {
   return c.creditLimitMinor === null ? null : { limitMinor: c.creditLimitMinor, over: c.owedMinor > c.creditLimitMinor };
 }

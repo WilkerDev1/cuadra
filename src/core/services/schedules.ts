@@ -47,6 +47,9 @@ import {
   requireSchedule,
   rowsOf,
   scheduleToRecord,
+  endedBeforeStart,
+  neverWas,
+  occurrenceLine,
   skipIdleDates,
   writeOccurrences,
   type OccurrenceRow,
@@ -70,7 +73,7 @@ import {
   type WorkspaceContext,
 } from './validation';
 import { readWsSetting, writeWsSetting } from './settings';
-import { pastAction, voidMovements } from './undo';
+import { pastAction, voidMovements, type PastAction } from './undo';
 import { requireWorkspace } from './workspaces';
 
 /** Con más vencidas que estas a la vez, los automáticos no se registran solos: se pregunta en bloque. */
@@ -219,6 +222,8 @@ export interface SchedulesService {
   /**
    * Deshace una acción de registrar, enlazar u omitir (`auditActionId`), de una fecha o de varias, y vuelve a pedirlas.
    * Lo registrado se anula; lo enlazado sigue anotado y pierde el abono que se le añadió. Lo que ya cambió se salta.
+   * También deshace crear un fijo o una suscripción (termina, sin quedar como cancelada), reanudar y volver a poner
+   * (vuelve a su fecha de antes, y lo que se omitió de paso deja de estarlo).
    */
   undo(actionId: Id): Promise<Mutation<BulkResult<OccurrenceRef>>>;
   /**
@@ -238,6 +243,14 @@ export interface SchedulesService {
 export interface NotedDate extends OccurrenceRef {
   transaction: Pick<Transaction, 'id' | 'date' | 'amountMinor' | 'description'>;
 }
+/** Lo que cambió el fijo entero, y qué se dice al deshacerlo. */
+const UNDO_WHOLE: Record<string, { action: 'end' | 'pause'; message: string }> = {
+  'audit.schedule.create': { action: 'end', message: 'audit.schedule.undo_create' },
+  'audit.subscription.create': { action: 'end', message: 'audit.schedule.undo_create' },
+  'audit.schedule.resume': { action: 'pause', message: 'audit.schedule.undo_resume' },
+  'audit.schedule.reopen': { action: 'end', message: 'audit.schedule.undo_reopen' },
+  'audit.subscription.resume': { action: 'end', message: 'audit.schedule.undo_reopen' },
+};
 const UNDOABLE = ['post', 'auto', 'post_many', 'link', 'skip', 'skip_many'].map((verb) => `audit.schedule.${verb}`);
 const MAX_DISMISSED = 200;
 /** Más atrás no se busca si algo atrasado ya se anotó. */
@@ -589,7 +602,6 @@ function diffSchedule(a: Schedule, b: Schedule): AuditRecordInput['changes'] {
 }
 
 const text = (value: unknown): string => (typeof value === 'string' ? value.trim() : '');
-const occurrenceLine = (ref: OccurrenceRef, old: string | null, next: string) => ({ entityId: ref.scheduleId, path: `occurrence:${ref.dueDate}`, old, new: next });
 
 // ── Registrar ────────────────────────────────────────────────────────────────────────
 
@@ -834,7 +846,7 @@ export function createSchedulesService(deps: CoreDeps): SchedulesService {
   async function mark(
     id: Id,
     verb: 'pause' | 'resume' | 'end' | 'reopen',
-    apply: (ctx: UowCtx, s: Schedule, now: string) => Promise<{ column: 'paused_at' | 'ended_at'; value: string | null; params: Record<string, unknown> } | null>,
+    apply: (ctx: UowCtx, s: Schedule, now: string) => Promise<{ column: 'paused_at' | 'ended_at'; value: string | null; params: Record<string, unknown>; lines?: AuditRecordInput['changes'] } | null>,
   ): Promise<Mutation<ScheduleView>> {
     const workspaceId = await workspaceOf(id);
     return mutate(deps, workspaceId, `schedules.${verb}`, async (ctx) => {
@@ -850,11 +862,39 @@ export function createSchedulesService(deps: CoreDeps): SchedulesService {
           action: verb === 'reopen' ? 'resume' : verb,
           message,
           params: { description: s.description, ...change.params },
-          changes: [{ entityId: id, path: change.column, old, new: change.value }],
+          changes: [{ entityId: id, path: change.column, old, new: change.value }, ...(change.lines ?? [])],
         });
       }
       return viewOf(ctx.tx, s);
     });
+  }
+
+  /** Deja el fijo como estaba antes de la acción, si desde entonces nadie lo pausó ni lo terminó. */
+  async function undoWhole(ctx: UowCtx, past: PastAction, say: { action: 'end' | 'pause'; message: string }): Promise<BulkResult<OccurrenceRef>> {
+    const s = await requireSchedule(ctx.tx, past.entityId as Id);
+    const now = ctx.clock.now().toISOString();
+    const created = say.message === 'audit.schedule.undo_create';
+    const pausedAt = past.lines.find((l) => l.path === 'paused_at')?.old as string | undefined;
+    const endedAt = created ? endedBeforeStart(s) : (past.lines.find((l) => l.path === 'ended_at')?.old as string | undefined);
+    if (s.endedAt !== null || (pausedAt !== undefined && s.pausedAt !== null)) return { done: [], failed: [] };
+    const [column, old, value] = pausedAt === undefined ? (['ended_at', s.endedAt, endedAt ?? now] as const) : (['paused_at', s.pausedAt, pausedAt] as const);
+    await ctx.tx.run(`UPDATE schedules SET ${column} = ?, updated_at = ? WHERE id = ?`, [value, now, s.id]);
+    ctx.touch('schedules');
+    const changes: AuditRecordInput['changes'] = [{ entityId: s.id, path: column, old, new: value }];
+    if (past.message.startsWith('audit.subscription.')) {
+      const cancelledOn = (past.lines.find((l) => l.path === 'cancelled_on')?.old ?? null) as IsoDate | null;
+      await ctx.tx.run(`UPDATE subscriptions SET ${created ? 'unmarked_at' : 'cancelled_on'} = ?, updated_at = ? WHERE schedule_id = ?`, [created ? now : cancelledOn, now, s.id]);
+      ctx.touch('subscriptions');
+      changes.push({ entityId: s.id, ...(created ? { path: 'subscription', old: true, new: false } : { path: 'cancelled_on', old: null, new: cancelledOn }) });
+    }
+    const rows = rowsOf(await loadOccurrences(ctx.tx, { scheduleId: s.id }), s.id);
+    const done = past.lines
+      .filter((l) => l.path.startsWith('occurrence:') && l.new === 'skipped')
+      .map((l) => ({ scheduleId: s.id, dueDate: l.path.slice('occurrence:'.length) }))
+      .filter((o) => rows.get(o.dueDate)?.status === 'skipped');
+    await writeOccurrences(ctx, done.map((o) => ({ ...o, status: 'pending' })));
+    await record(ctx, s, { ...say, params: { description: s.description }, changes: [...changes, ...done.map((o) => occurrenceLine(o, 'skipped', 'pending'))] });
+    return { done, failed: [] };
   }
 
   async function postOne(ref: OccurrenceRef & PostOverrides, workspaceId: Id): Promise<Mutation<PostedOccurrence>> {
@@ -908,7 +948,7 @@ export function createSchedulesService(deps: CoreDeps): SchedulesService {
     async list(workspaceId, opts = {}) {
       return readTx(deps, async (tx) => {
         const st = await loadUpcoming(tx, workspaceId, today(), { includeEnded: opts.includeEnded ?? false });
-        return st.schedules.map((s) => toView(st, s));
+        return st.schedules.filter((s) => !neverWas(s)).map((s) => toView(st, s));
       });
     },
 
@@ -1021,8 +1061,8 @@ export function createSchedulesService(deps: CoreDeps): SchedulesService {
       mark(id, 'resume', async (ctx, s) => {
         if (s.endedAt !== null) throw new DomainError('schedule_ended', { scheduleId: id });
         if (s.pausedAt === null) return null;
-        const skipped = await skipIdleDates(ctx, s, localDay(s.pausedAt), today());
-        return { column: 'paused_at', value: null, params: { skipped } };
+        const lines = await skipIdleDates(ctx, s, localDay(s.pausedAt), today());
+        return { column: 'paused_at', value: null, params: { skipped: lines.length }, lines };
       }),
 
     end: (id) =>
@@ -1035,8 +1075,8 @@ export function createSchedulesService(deps: CoreDeps): SchedulesService {
     reopen: (id) =>
       mark(id, 'reopen', async (ctx, s) => {
         if (s.endedAt === null) return null;
-        const skipped = await skipIdleDates(ctx, s, localDay(s.endedAt), today());
-        return { column: 'ended_at', value: null, params: { skipped } };
+        const lines = await skipIdleDates(ctx, s, localDay(s.endedAt), today());
+        return { column: 'ended_at', value: null, params: { skipped: lines.length }, lines };
       }),
 
     async agenda(workspaceId, range) {
@@ -1185,7 +1225,9 @@ export function createSchedulesService(deps: CoreDeps): SchedulesService {
     },
 
     async undo(actionId) {
-      const past = await pastAction(deps.driver, actionId, UNDOABLE);
+      const past = await pastAction(deps.driver, actionId, [...UNDOABLE, ...Object.keys(UNDO_WHOLE)]);
+      const whole = UNDO_WHOLE[past.message];
+      if (whole !== undefined) return mutate(deps, past.workspaceId, 'schedules.undo', (ctx) => undoWhole(ctx, past, whole));
       return mutate(deps, past.workspaceId, 'schedules.undo', async (ctx) => {
         const st = await loadUpcoming(ctx.tx, past.workspaceId, today(), { includeEnded: true });
         const linked = past.message === 'audit.schedule.link';

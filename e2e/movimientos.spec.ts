@@ -1,6 +1,6 @@
 // Anotar con lo mínimo, repartir desde el mismo formulario y retomar un lote que quedó a medias.
 import { expect, go, test } from './fixtures';
-import { keypad, searchList, sheet } from './helpers';
+import { chooseItem, keypad, searchList, sheet } from './helpers';
 
 const incomplete = Buffer.from(JSON.stringify({ incomplete: true })).toString('base64url');
 
@@ -44,6 +44,8 @@ test('lo habitual se propone, se dice y se quita; y la compra se reparte sin sal
   await form.getByRole('button', { name: mobile ? 'Anotar salida' : 'Guardar', exact: true }).click();
   await expect(form).toBeHidden();
   await go(page, `/e/${colmado}/movimientos`);
+  // Playwright desplaza la página para llegar a los campos de abajo, y la lista solo pinta lo que se ve.
+  await page.evaluate(() => window.scrollTo(0, 0));
   const row = page.getByRole('main').getByRole(mobile ? 'listitem' : 'row').filter({ hasText: 'Compra de pan para reventa' }).first();
   await expect(row).toContainText('1,000.00');
 });
@@ -93,7 +95,7 @@ test('buscar y elegir varios están a un toque, y soltar lo buscado devuelve la 
     await main.getByRole('searchbox').press('Escape');
     await expect(main.getByRole('button', { name: 'Buscar en la lista' })).toBeFocused();
     await page.getByRole('button', { name: 'Más de Movimientos' }).click();
-    await page.getByRole('menuitem', { name: 'Elegir varios' }).click();
+    await chooseItem(page, 'Elegir varios');
   } else await main.getByRole('button', { name: 'Elegir', exact: true }).click();
   const boxes = main.getByRole('checkbox', { name: /Ventas de la/ });
   await boxes.nth(0).click();
