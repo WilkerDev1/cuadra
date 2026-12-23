@@ -15,11 +15,12 @@ export function Component() {
   const ws = useWorkspaceId();
   const { data } = useAttentionLines();
   const dates = usePostable();
-  const had = useRef(false);
+  // De qué espacio se vio algo pendiente: al cambiar de espacio la tarjeta sigue montada y no debe heredarlo.
+  const had = useRef<string | null>(null);
   if (data === undefined) return null;
   const { lines, waiting } = data;
-  if (lines.length > 0) had.current = true;
-  if (!had.current) return null;
+  if (lines.length > 0) had.current = ws;
+  if (had.current !== ws) return null;
   return (
     <section className="pend" aria-labelledby="pend-h">
       <div className="pend__head">

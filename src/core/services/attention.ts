@@ -444,7 +444,9 @@ export function createAttentionService(deps: CoreDeps, signals: Pick<SignalsServ
     async snooze(workspaceId, keys, until) {
       const today = clock.today();
       if (until !== null && (!isIsoDate(until) || until <= today || until > addDays(today, MAX_SNOOZE_DAYS))) throw new DomainError('invalid_date', { date: until });
-      return mutate(deps, workspaceId, 'attention.snooze', async (ctx) => {
+      // El respaldo es de todos: si se pospone, el cambio no es de un solo espacio y los demás también se releen.
+      const shared = keys.some((k) => k.startsWith('backup_overdue:'));
+      return mutate(deps, shared ? null : workspaceId, 'attention.snooze', async (ctx) => {
         await requireWorkspace(ctx.tx, workspaceId);
         const before: Record<string, IsoDate | null> = {};
         // El respaldo es de todos los espacios: pospuesto en uno, pospuesto en todos.

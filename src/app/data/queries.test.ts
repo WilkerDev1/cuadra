@@ -64,6 +64,13 @@ describe('definiciones de consultas', () => {
     expect(queryDefs.setting('theme').key[1]).toBeUndefined();
   });
 
+  it('«En otros espacios» se vuelve a leer con lo que pase en cualquiera de ellos, no solo en el abierto', () => {
+    const d = queryDefs.waiting('w1');
+    const event = { tables: ['schedule_occurrences'], workspaceId: 'w2' } as ChangeEvent;
+    expect(isAffected(event, { tables: d.tables }, d.key)).toBe(true);
+    expect(queryDefs.waiting('w2').key).not.toEqual(d.key);
+  });
+
   it('el listado de movimientos depende de todas las tablas que lo alteran', () => {
     expect(queryDefs.transactions('w', {}).tables).toEqual(TX_TABLES);
     for (const table of ['transactions', 'transaction_field_values', 'accounts', 'fields', 'field_options', 'batches', 'transaction_groups', 'statements', 'statement_items']) {

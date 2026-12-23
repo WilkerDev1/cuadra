@@ -346,7 +346,12 @@ describe('posponer', () => {
     const box = await seedAccount(h, other, { name: 'Caja' });
     await h.cuadra.transactions.create({ accountId: box, kind: 'income', amountMinor: 1, date: '2026-06-10', description: 'x' });
     await h.cuadra.settings.set('backup.lastVerifiedAt', '2026-05-01T12:00:00.000Z');
+    const events: Array<Id | null> = [];
+    const off = h.cuadra.subscribe((e) => events.push(e.workspaceId));
     await snooze(['backup_overdue:app'], '2026-06-16');
+    off();
+    // El cambio no es de un espacio: la pantalla vuelve a leer también lo que ya tenía de los otros.
+    expect(events).toEqual([null]);
     expect(await h.cuadra.attention.list(other)).toEqual([]);
     h.clock.setToday('2026-06-16');
     expect(await h.cuadra.attention.list(other)).toHaveLength(1);
