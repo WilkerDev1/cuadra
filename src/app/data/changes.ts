@@ -160,7 +160,12 @@ export const PREFIXES: Record<string, (rest: string, c: Change, ctx: ChangeConte
   /** Cómo cuenta el tiempo este espacio: el día del mes, el de la semana y el mes del año fiscal, por su nombre. */
   setting: (key, _c, ctx) => ({
     label: ctx.t(`auditlog.setting.${key}`),
-    say: (v, x) => (typeof v !== 'number' ? plain(v, x) : key === 'period.weekStart' ? formatWeekdayName(v) : key === 'books.fiscalYearStart' ? formatMonthName(v) : String(v)),
+    say: (v, x) =>
+      typeof v !== 'number' ? plain(v, x)
+      : key === 'period.weekStart' ? formatWeekdayName(v)
+      : key === 'books.fiscalYearStart' ? formatMonthName(v)
+      : key === 'signals.minMinor' ? x.formatMoney(v)
+      : String(v),
   }),
 };
 

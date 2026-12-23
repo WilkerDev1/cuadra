@@ -14,7 +14,7 @@ import type { AuditRecordInput } from './audit';
  * Dónde puede estar una opción: [tabla, columna, condición]. Una prueba lo compara con las claves ajenas del esquema,
  * así que una tabla nueva que apunte a una opción no se puede olvidar.
  */
-export const OPTION_USES: ReadonlyArray<readonly [table: string, column: string, where?: string]> = [
+export const OPTION_USES: ReadonlyArray<readonly [table: TableName, column: string, where?: string]> = [
   ['transaction_field_values', 'value_option_id'],
   ['schedule_field_values', 'value_option_id'],
   ['field_options', 'merged_into_id'],
@@ -30,6 +30,8 @@ export const OPTION_USES: ReadonlyArray<readonly [table: string, column: string,
   ['sans', 'holder_option_id'],
   ['ledger_links', 'source_id', "source IN ('option_in', 'option_out')"],
 ];
+/** Las tablas de esos usos: cuando cambia una, puede cambiar lo que se deja borrar. */
+export const OPTION_USE_TABLES: readonly TableName[] = [...new Set(OPTION_USES.map(([table]) => table))];
 /** Lo que solo tiene sentido con el papel que tiene su campo: valores y fijos valen con cualquiera. */
 const ROLE_USES = OPTION_USES.slice(3);
 
@@ -39,6 +41,12 @@ const countSql = (uses: typeof OPTION_USES, options: string): string =>
 /** Cuántas veces se usa una opción en todo el libro. */
 export async function countOptionUses(tx: Pick<SqlExecutor, 'get'>, optionId: Id): Promise<number> {
   return Number((await tx.get<{ n: number }>(`SELECT ${countSql(OPTION_USES, ':id')} AS n`, { id: optionId }))?.n ?? 0);
+}
+
+/** Las opciones de un campo que usa algo que no es un movimiento: un fijo, una ficha, una deuda, un tope, un impuesto… */
+export async function optionsUsedElsewhere(tx: Pick<SqlExecutor, 'all'>, fieldId: Id): Promise<Id[]> {
+  const used = OPTION_USES.slice(1).map(([table, column, where]) => `id IN (SELECT ${column} FROM ${table} WHERE ${column} IS NOT NULL${where === undefined ? '' : ` AND ${where}`})`);
+  return (await tx.all<{ id: string }>(`SELECT id FROM field_options WHERE field_id = ? AND (${used.join(' OR ')})`, [fieldId])).map((r) => r.id);
 }
 
 /** Usos de las opciones de un campo que dependen de su papel (fichas, deudas, facturas, presupuesto, enlaces). */

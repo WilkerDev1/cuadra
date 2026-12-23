@@ -3,7 +3,7 @@
 import { ArrowLeft } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { useT } from '../../i18n';
-import { IconButton, PageHeader, setNavDirection } from '../../ui';
+import { IconButton, PageHeader, setNavDirection, type PageHeaderProps } from '../../ui';
 import { allFeatures } from '../registry/hooks';
 import { useGo } from '../registry/navigation';
 import { enterSettings } from './listState';
@@ -37,6 +37,8 @@ export interface SettingsPageProps {
   /** Adónde vuelve la flecha dentro de un tema. Por defecto, a la lista, y en ancho no hace falta. */
   back?: { to: string; label: string };
   actions?: ReactNode;
+  /** Lo que se crea aquí (`PageHeader.create`). */
+  create?: PageHeaderProps['create'];
   /** Lleva algo al lado que mirar mientras se cambia: gana ancho. */
   wide?: boolean;
   children: ReactNode;
@@ -45,7 +47,7 @@ export interface SettingsPageProps {
 export const SettingsPage = (props: SettingsPageProps) => <Frame {...props} />;
 
 /** `index`: es la propia pantalla de Ajustes, abierta por uno de sus temas. El título de la página es «Ajustes». */
-function Frame({ section, title, meta, back, actions, wide: roomy, index = false, children }: SettingsPageProps & { index?: boolean }) {
+function Frame({ section, title, meta, back, actions, create, wide: roomy, index = false, children }: SettingsPageProps & { index?: boolean }) {
   const t = useT();
   const go = useGo();
   const root = useRef<HTMLDivElement>(null);
@@ -63,6 +65,7 @@ function Frame({ section, title, meta, back, actions, wide: roomy, index = false
           title={title ?? (def === undefined ? null : t(def.labelKey))}
           meta={meta}
           actions={actions}
+          {...(create === undefined ? {} : { create })}
           lead={
             up === null ? undefined : (
               <IconButton

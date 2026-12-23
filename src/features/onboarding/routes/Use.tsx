@@ -1,4 +1,4 @@
-// ajustes/uso, «Para qué lo uso»: las mismas preguntas del principio, contestadas otra vez. Se abre desde «Qué lleva» y
+// ajustes/uso, «Para qué lo uso»: las mismas preguntas del principio, contestadas otra vez. Se abre desde «Módulos» y
 // abajo dice qué cambia antes de guardar. Lo que se encendió a mano no se toca.
 import { useState } from 'react';
 import { useSpaceProfile, useWorkspace, useWorkspaceId } from '../../../app/data/hooks';

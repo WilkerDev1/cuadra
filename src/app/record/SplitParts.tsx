@@ -18,11 +18,13 @@ export interface SplitPartsProps {
   kind: 'income' | 'expense';
   /** Ya se intentó guardar: las líneas sin monto se señalan. */
   tried?: boolean;
+  /** El total se está escribiendo ahora: «Esconder montos» no lo tapa. */
+  reveal?: boolean;
 }
 
-export function SplitParts({ totalMinor, lines, onChange, category, kind, tried = false }: SplitPartsProps) {
+export function SplitParts({ totalMinor, lines, onChange, category, kind, tried = false, reveal = false }: SplitPartsProps) {
   const t = useT('common');
-  const money = useMoneyFormat();
+  const money = useMoneyFormat({ reveal });
   const parse = useMoneyParse();
   const currency = useCurrency();
   /** Lo tecleado, mientras se teclea: «12.» no es todavía un monto. */
@@ -73,7 +75,7 @@ export function SplitParts({ totalMinor, lines, onChange, category, kind, tried 
             {i === 0 ? (
               <p className="rec-split__rest">
                 <span>{t(rest < 0 ? 'split.overShort' : 'split.rest')}</span>
-                <AmountText minor={Math.abs(rest)} currency={currency} size="row" neutral animate />
+                <AmountText minor={Math.abs(rest)} currency={currency} size="row" neutral animate reveal={reveal} />
               </p>
             ) : (
               <>
