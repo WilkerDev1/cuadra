@@ -223,6 +223,16 @@ describe('archivos', () => {
     const owners = walk(SRC).filter((f) => classify(relative(SRC, f)).layer !== 'test' && /navigator\.share|showSaveFilePicker|createObjectURL\(blob\)/.test(stripComments(readFileSync(f, 'utf8'))));
     expect(owners.map((f) => relative(SRC, f))).toEqual([join('app', 'data', 'download.ts')]);
   });
+
+  // El que se toca es el botón. Si el campo de archivo también tiene nombre, el lector de pantalla anuncia dos iguales.
+  it('el campo de archivo no se anuncia: ya lo hace su botón', () => {
+    const loud = walk(SRC).flatMap((f) =>
+      (readFileSync(f, 'utf8').match(/<input\b(?:=>|[^>])*?type="file"(?:=>|[^>])*>/g) ?? [])
+        .filter((tag) => !/\shidden\s|aria-hidden="true"/.test(tag))
+        .map(() => relative(SRC, f)),
+    );
+    expect(loud).toEqual([]);
+  });
 });
 
 describe('navegación', () => {
