@@ -8,7 +8,7 @@ import { useUiStore } from '../../../app/state/uiStore';
 import type { BackupInspection } from '../../../core';
 import { useT } from '../../../i18n';
 import { formatDate, getLocale } from '../../../i18n/format';
-import { Banner, Button, Card, Dialog, EmptyState, Field, InfoTip, Input, Stamp } from '../../../ui';
+import { Banner, Button, Card, Dialog, DoneMark, EmptyState, Field, InfoTip, Input } from '../../../ui';
 import { isCryptoAvailable } from '../../../core';
 import { lastVerifiedAfterRestore, localIsoDate, MAX_BACKUP_BYTES, openBackupText } from '../logic';
 
@@ -347,7 +347,7 @@ export function RestoreCard() {
 
       {view.kind === 'restored' ? (
         <div className="bk-done" role="status">
-          <Stamp animate size="3.5rem" />
+          <DoneMark size="3.5rem" />
           <div className="bk-done__text">
             <p className="bk-done__title">{t('backup.restore.done')}</p>
             <p className="bk-note">{t('backup.restore.doneBody', { ws: view.workspaces, tx: view.transactions })}</p>

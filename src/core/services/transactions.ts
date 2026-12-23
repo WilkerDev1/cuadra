@@ -9,7 +9,7 @@
 // Todo error previsible sale como DomainError ANTES de escribir: nunca dejamos que un UNIQUE o un CHECK
 // del esquema llegue como SqlError.
 import { DomainError } from '../errors';
-import { assertOpenDates } from '../integrity/period';
+import { assertOpenDates, closedThrough } from '../integrity/period';
 import { Money } from '../money';
 import { runSeries, type SqlExecutor, type SqlStep } from '../ports';
 import {
@@ -39,14 +39,16 @@ import type {
   Warning,
 } from '../types';
 import { mutate, readTx, type CoreDeps, type UowCtx } from '../uow';
-import { receiptHeadSql } from './receipts';
+import { kinSql, receiptHeadSql } from './receipts';
 import { OPENING_DESCRIPTION, type OpeningInput } from './accounts';
 import { diffTransaction, transactionHistory, type AuditRecordInput } from './audit';
+import { applyEffects, applyRules, inheritLinks, linksOf, NO_LINKS, rulesFor, type MovementLinks } from './movement-guard';
 import {
   assertAccount,
   assertAmount,
   assertDate,
   assertLeg,
+  assertMaxLength,
   assertWorkspaceCapacity,
   balancesOf,
   computeWarnings,
@@ -54,6 +56,7 @@ import {
   draftLegs,
   fieldValueEquals,
   loadWorkspaceContext,
+  MAX_NOTES_LENGTH,
   lowBalance,
   normalizeValues,
   resolveForeignAccounts,
@@ -132,12 +135,22 @@ export interface TransactionsService {
   /**
    * En transferencias aplica a los dos lados (monto, fecha, descripción, notas, valores). En una compra dividida, fecha,
    * descripción y tipo van a todas las partes, y notas y valores solo a esta; su monto se cambia con split.
+   * Cambiar de cuenta es `account_change_forbidden`: para eso está `moveToAccount`.
    */
   update(id: Id, patch: TxPatch): Promise<Mutation<Transaction>>;
-  /** 'account_change_forbidden': para mover de cuenta, la UI ofrece "anular y registrar en otra". */
-  /** Anular o restaurar una parte de una compra dividida anula o restaura la compra entera. */
+  /**
+   * Anula. Los vínculos responden en la misma acción (movement-guard.ts): la deuda que saldaba se reabre, y lo cerrado
+   * o conciliado lo impide. Anular o restaurar una parte de una compra dividida anula o restaura la compra entera.
+   */
   void(id: Id, reason?: string): Promise<Mutation<Transaction>>;
   restore(id: Id): Promise<Mutation<Transaction>>;
+  /** El motivo de una anulación, escrito después: anular no espera por él. Vacío lo quita. */
+  setVoidReason(id: Id, reason: string): Promise<Mutation<Transaction>>;
+  /**
+   * Lo pasa a otra cuenta en una acción: anula el de aquí y anota uno igual allí, que hereda deuda, fecha del fijo,
+   * cobros de factura, impuestos, comprobante y fotos. En una transferencia mueve el lado pedido. Devuelve el nuevo.
+   */
+  moveToAccount(id: Id, accountId: Id): Promise<Mutation<Transaction>>;
   /**
    * Devuelve un borrador (no guarda, no consume seq) con fecha de hoy y los mismos valores activos. De una compra
    * dividida, el recibo entero con sus `parts`, listo para createSplit (también en otra cuenta).
@@ -170,11 +183,7 @@ const TX_COLUMNS = selectColumns('transactions');
 export async function loadOne(ex: SqlExecutor, id: Id): Promise<Loaded> {
   const records = await ex.all<TransactionRecord & { split_group: string | null }>(
     `SELECT ${TX_COLUMNS}, (SELECT g.group_id FROM transaction_groups g WHERE g.transaction_id = transactions.id) AS split_group
-     FROM transactions WHERE id IN (
-       SELECT :id
-       UNION SELECT o.id FROM transactions t JOIN transactions o ON o.transfer_group_id = t.transfer_group_id WHERE t.id = :id
-       UNION SELECT m.transaction_id FROM transaction_groups g JOIN transaction_groups m ON m.group_id = g.group_id WHERE g.transaction_id = :id
-     ) ORDER BY account_id, seq`,
+     FROM transactions WHERE id IN (${kinSql(':id')}) ORDER BY account_id, seq`,
     { id },
   );
   const record = records.find((r) => r.id === id);
@@ -296,7 +305,7 @@ function normalizeItem(draft: CreateManyDraft | TxDraft | TransferDraft, ids: Uo
 }
 
 /** Validación dura de todos los elementos en memoria (más una consulta para saldos iniciales). */
-async function assertItems(tx: SqlExecutor, ctx: WorkspaceContext, items: readonly PendingItem[]): Promise<void> {
+async function assertItems(tx: SqlExecutor, ctx: WorkspaceContext, items: readonly PendingItem[], opts: { inherited?: boolean } = {}): Promise<void> {
   await resolveForeignAccounts(tx, ctx, items.flatMap((it) => it.rows.map((r) => r.accountId)));
   const openingAccounts = new Set<Id>();
   items.forEach((it, index) => {
@@ -310,7 +319,9 @@ async function assertItems(tx: SqlExecutor, ctx: WorkspaceContext, items: readon
         if (openingAccounts.has(row.accountId)) throw new DomainError('opening_exists', { accountId: row.accountId });
         openingAccounts.add(row.accountId);
       }
-      for (const row of it.rows) assertLeg(ctx, row, { isNew: true, rawValues: it.rawValues });
+      for (const row of it.rows) {
+        assertLeg(ctx, row, { isNew: true, rawValues: it.rawValues, ...(opts.inherited === true ? { previousValues: row.values } : {}) });
+      }
     } catch (error) {
       if (error instanceof DomainError && items.length > 1) throw new DomainError(error.code, { ...error.details, index });
       throw error;
@@ -459,9 +470,11 @@ export async function insertMovements(
   ctx: UowCtx,
   ws: WorkspaceContext,
   drafts: ReadonlyArray<TxDraft | TransferDraft | CreateManyDraft>,
+  /** inherited: son copia de otros, así que pueden llevar una opción o un campo que ya está desactivado. */
+  opts: { inherited?: boolean } = {},
 ): Promise<InsertedMovements> {
   const items = drafts.map((d) => normalizeItem(d, ctx.ids));
-  await assertItems(ctx.tx, ws, items);
+  await assertItems(ctx.tx, ws, items, opts);
   const warnings = await computeWarnings(ctx.tx, items.map((it) => ({ legs: it.rows })), { today: ctx.clock.today() });
   for (const w of warnings.flat()) ctx.warn(w);
   const rows = items.flatMap((it) => it.rows);
@@ -639,6 +652,16 @@ function auditTarget(l: Sides): { entityType: 'transaction' | 'transfer'; entity
 const messageKey = (l: Sides, verb: 'create' | 'edit' | 'void' | 'restore') =>
   `audit.${l.tx.kind === 'transfer' ? 'transfer' : l.tx.kind === 'opening' ? 'opening' : 'tx'}.${verb}`;
 
+const cleanReason = (reason: unknown): string | null => {
+  const text = typeof reason === 'string' ? reason.trim() : '';
+  assertMaxLength(text, MAX_NOTES_LENGTH, 'notes');
+  return text === '' ? null : text;
+};
+
+/** ¿Cambia algo de lo que depende otra cosa? El concepto, las notas y los campos, no. */
+const movesLinks = (b: Transaction, a: Transaction): boolean =>
+  b.amountMinor !== a.amountMinor || b.date !== a.date || b.direction !== a.direction || b.status !== a.status;
+
 export function auditParams(t: Transaction, extra: Record<string, unknown> = {}): Record<string, unknown> {
   return { seq: t.seq, kind: t.kind, amountMinor: t.amountMinor, description: t.description, date: t.date, ...extra };
 }
@@ -685,10 +708,11 @@ export function createTransactionsService(deps: CoreDeps): TransactionsService {
       const now = ctx.clock.now().toISOString();
       const befores = legsOf(loaded);
       const { afters, params } = build(loaded, ws, now);
-      const changes = befores.flatMap((b, i) => diffTransaction(b, afters[i]!).map((c) => ({ entityId: b.id, ...c })));
-      if (changes.length === 0) return loaded.tx;
-      // Ni cambiar lo cerrado ni moverlo dentro o fuera: cuentan la fecha de antes y la de después.
-      assertOpenDates(ws.closedThrough, [...befores, ...afters].map((x) => x.date), { id });
+      const moved = befores.flatMap((b, i) => diffTransaction(b, afters[i]!).map((c) => ({ entityId: b.id, ...c })));
+      if (moved.length === 0) return loaded.tx;
+      // Corregir el concepto o la categoría no mueve nada de lo enlazado: ahí no hace falta ni mirarlo.
+      const links = befores.some((b, i) => movesLinks(b, afters[i]!)) ? await linksOf(ctx.tx, befores.map((b) => b.id)) : new Map<Id, MovementLinks>();
+      const effects = rulesFor(links, befores.map((before, i) => ({ before, after: afters[i]! })), ws.closedThrough);
       const grown =
         sumAmountsOrThrow(afters.map((a) => a.amountMinor)) - sumAmountsOrThrow(befores.map((b) => b.amountMinor));
       await assertWorkspaceCapacity(ctx.tx, workspaceId, grown);
@@ -703,12 +727,13 @@ export function createTransactionsService(deps: CoreDeps): TransactionsService {
       const [warnings = []] = await computeWarnings(ctx.tx, [item], {
         today: ctx.clock.today(),
         basic: verb === 'edit',
-        duplicates: verb === 'edit',
+        duplicates: verb !== 'void', // al restaurar, puede que mientras tanto se anotara otra vez
       });
       for (const w of warnings) ctx.warn(w);
 
-      const touched = new Set(changes.map((c) => c.entityId));
+      const touched = new Set(moved.map((c) => c.entityId));
       for (const [i, b] of befores.entries()) if (touched.has(b.id)) await writeEdits(ctx, b, afters[i]!, now);
+      const changes = [...moved, ...(await applyEffects(ctx, effects))];
       const target = auditTarget(loaded);
       // Cambiar la categoría de una parte es cosa de esa parte; lo demás le pasa a la compra entera.
       const whole = divided && [...touched].some((x) => x !== id);
@@ -828,7 +853,7 @@ export function createTransactionsService(deps: CoreDeps): TransactionsService {
     },
 
     async void(id, reason) {
-      const why = typeof reason === 'string' && reason.trim() !== '' ? reason.trim() : null;
+      const why = cleanReason(reason);
       return change(id, 'transactions.void', 'void', (l, _ws, now) => {
         if (l.tx.status === 'voided') throw new DomainError('already_voided', { id });
         const afters = legsOf(l).map((b) => (b.status === 'voided' ? b : { ...b, status: 'voided' as const, voidReason: why, voidedAt: now, updatedAt: now }));
@@ -844,6 +869,81 @@ export function createTransactionsService(deps: CoreDeps): TransactionsService {
           b.status === 'active' || isJoined(l, b) ? b : { ...b, status: 'active' as const, voidReason: null, voidedAt: null, updatedAt: now },
         );
         return { afters };
+      });
+    },
+
+    async setVoidReason(id, reason) {
+      const why = cleanReason(reason);
+      const workspaceId = await workspaceOfTransaction(deps.driver, id);
+      return mutate(deps, workspaceId, 'transactions.setVoidReason', async (ctx) => {
+        const loaded = await loadOne(ctx.tx, id);
+        if (loaded.tx.status === 'active') throw new DomainError('not_voided', { id });
+        // Lo que se anuló a la vez (el otro lado, las demás partes de la compra) lleva el mismo motivo.
+        const all = legsOf(loaded).filter((t) => t.id === id || !isJoined(loaded, t));
+        const changed = all.filter((t) => t.voidReason !== why);
+        if (changed.length === 0) return loaded.tx;
+        assertOpenDates(await closedThrough(ctx.tx, workspaceId), all.map((t) => t.date), { id });
+        const now = ctx.clock.now().toISOString();
+        // No pasa por writeEdits: escribir el motivo no saca al movimiento de lo que se restaura con su lote.
+        await ctx.tx.runMany('UPDATE transactions SET void_reason = ?, updated_at = ? WHERE id = ?', changed.map((t) => [why, now, t.id]));
+        ctx.touch('transactions');
+        await ctx.audit.record(ctx.tx, {
+          workspaceId,
+          action: 'edit',
+          ...auditTarget(loaded),
+          batchId: loaded.tx.batchId,
+          message: 'audit.tx.void_reason',
+          params: auditParams(loaded.tx, { reason: why }),
+          changes: changed.map((t) => ({ entityId: t.id, path: 'void_reason', old: t.voidReason, new: why })),
+        });
+        return { ...loaded.tx, voidReason: why, updatedAt: now };
+      });
+    },
+
+    async moveToAccount(id, accountId) {
+      const workspaceId = await workspaceOfTransaction(deps.driver, id);
+      return mutate(deps, workspaceId, 'transactions.moveToAccount', async (ctx) => {
+        const loaded = await loadOne(ctx.tx, id);
+        const { tx, other } = loaded;
+        if (tx.status === 'voided') throw new DomainError('already_voided', { id });
+        if (tx.accountId === accountId) return tx;
+        // El saldo inicial es de su cuenta: el de la otra se pone allí.
+        if (tx.kind === 'opening') throw new DomainError('account_change_forbidden', { id, reason: 'opening' });
+        const ws = await loadWorkspaceContext(ctx.tx, workspaceId);
+        await resolveForeignAccounts(ctx.tx, ws, [accountId]);
+        const target = assertAccount(ws, accountId, { isNew: true });
+        if (isDivided(loaded)) throw new DomainError('split_mismatch', { id, reason: 'part_account', groupId: loaded.receipt!.groupId });
+        const befores = other === null ? [tx] : [tx, other.tx];
+        const links = await linksOf(ctx.tx, befores.map((b) => b.id));
+        const now = ctx.clock.now().toISOString();
+        const voidReason = `Pasó a «${target.name}»`;
+        const afters = befores.map((b): Transaction => ({ ...b, status: 'voided', voidReason, voidedAt: now, updatedAt: now }));
+        for (const [i, b] of befores.entries()) {
+          const own = links.get(b.id) ?? NO_LINKS;
+          // Solo importa si deja anularlo: la deuda, el fijo y los impuestos siguen igual, con el movimiento nuevo.
+          applyRules({ ...NO_LINKS, statement: own.statement }, b, afters[i]!, ws.closedThrough);
+        }
+        for (const [i, b] of befores.entries()) await writeEdits(ctx, b, afters[i]!, now);
+        const common = { amountMinor: tx.amountMinor, date: tx.date, description: tx.description, notes: tx.notes, values: tx.values };
+        const draft: TxDraft | TransferDraft =
+          other === null
+            ? { accountId, kind: tx.kind as 'income' | 'expense', ...common }
+            : { fromAccountId: tx.direction === 'out' ? accountId : other.tx.accountId, toAccountId: tx.direction === 'in' ? accountId : other.tx.accountId, ...common };
+        const inserted = await insertMovements(ctx, ws, [draft], { inherited: true });
+        const created = inserted.items[0]!;
+        const twin = (b: Transaction) => created.find((t) => t.direction === b.direction)!;
+        const inherited = await inheritLinks(ctx, befores.map((b) => ({ from: b.id, to: twin(b).id, links: links.get(b.id) ?? NO_LINKS })));
+        const moved = twin(tx);
+        await ctx.audit.record(ctx.tx, {
+          workspaceId,
+          action: 'edit',
+          ...auditTarget(loaded),
+          batchId: tx.batchId,
+          message: 'audit.tx.move',
+          params: auditParams(tx, { from: ws.accounts.get(tx.accountId)?.name ?? '', to: target.name, toSeq: moved.seq, toAccountId: accountId, toTransactionId: moved.id }),
+          changes: [...befores.flatMap((b, i) => diffTransaction(b, afters[i]!).map((c) => ({ entityId: b.id, ...c }))), ...inserted.changes, ...inherited],
+        });
+        return moved;
       });
     },
 

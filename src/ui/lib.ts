@@ -1,5 +1,6 @@
 // Utilidades internas del sistema de diseño: clases, detección de funciones y top layer.
 import { useCallback, useEffect, useRef, useState, type MouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
+import { haptic } from './haptics';
 
 /** Une clases ignorando falsos. */
 export function cx(...parts: Array<string | false | null | undefined>): string {
@@ -35,16 +36,6 @@ export const supports = {
   popover: () => hasWindow && Object.hasOwn(HTMLElement.prototype, 'popover'),
   viewTransition: () => hasWindow && 'startViewTransition' in document,
 };
-
-/** Respuesta táctil si existe. */
-export function vibrate(pattern: number | number[]): void {
-  try {
-    const activated = (navigator as Navigator & { userActivation?: { hasBeenActive: boolean } }).userActivation?.hasBeenActive ?? true;
-    if (hasWindow && activated && 'vibrate' in navigator) navigator.vibrate(pattern);
-  } catch {
-    /* sin vibración: solo respuesta visual */
-  }
-}
 
 export function prefersReducedMotion(): boolean {
   return hasWindow && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -146,7 +137,7 @@ export function useLongPress(onLongPress: (() => void) | undefined) {
         if (e.button !== 0 || callback.current === undefined) return;
         timer.current = window.setTimeout(() => {
           fired.current = true;
-          vibrate(12);
+          haptic('hold');
           callback.current?.();
         }, LONG_PRESS_MS);
       },

@@ -112,6 +112,7 @@ describe('texto de cada entrada', () => {
   });
 
   it('un cambio de monto sale con el dinero formateado, nunca como entero crudo', () => {
+    expect(describeChange({ entityId: 'o1', path: 'budget:out:2026-06', old: null, new: 185000 }, ctx)).toMatchObject({ label: 'Al mes', old: null });
     const line = describeChange({ entityId: 'tx1', path: 'amount_minor', old: 150000, new: 185000 }, ctx);
     expect(line).toMatchObject({ label: 'Monto', old: 'RD$1,500.00', new: 'RD$1,850.00' });
   });

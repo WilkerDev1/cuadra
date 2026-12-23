@@ -8,7 +8,7 @@
 import { DomainError } from '../errors';
 import { MAX_MINOR, Money } from '../money';
 import type { SqlExecutor } from '../ports';
-import { insertSql, recordValues, selectColumns, type DebtEntryRecord, type DebtRecord } from '../sql/rows';
+import { insertSql, recordValues, selectColumns, type DebtEntryRecord } from '../sql/rows';
 import type {
   Debt,
   DebtEntry,
@@ -26,7 +26,8 @@ import { mutate, readTx, type CoreDeps, type UowCtx } from '../uow';
 import { assertOpenDates, closedThrough } from '../integrity/period';
 import { cleanName } from './accounts';
 import type { AuditRecordInput } from './audit';
-import { localDay, requireSchedule, skipIdleDates } from './schedule-store';
+import { AMOUNT, COUNTS, insertDebtEntries, loadDebts, reopenDebt, requireDebt, warnOverpaid } from './debt-store';
+import { localDay } from './schedule-store';
 import { insertMovements } from './transactions';
 import {
   assertDate,
@@ -37,6 +38,10 @@ import {
   type WorkspaceContext,
 } from './validation';
 import { requireWorkspace } from './workspaces';
+
+/** Los libros suman con esta misma definición (core/books/facts.ts). */
+export { AMOUNT as DEBT_LINE_AMOUNT, COUNTS as DEBT_LINE_COUNTS } from './debt-store';
+export { insertDebtEntries, loadDebts, requireDebt, warnOverpaid, type NewDebtEntry } from './debt-store';
 
 /** El movimiento que hay detrás de una línea. */
 export interface DebtEntryMovement {
@@ -124,7 +129,7 @@ export interface DebtsService {
   addPayment(id: Id, input: DebtPaymentInput): Promise<Mutation<DebtEntryResult>>;
   /** Quita la línea de la deuda. El movimiento, si lo hay, sigue en el libro: para anularlo está transactions.void. */
   voidEntry(entryId: Id): Promise<Mutation<DebtSummary>>;
-  /** Cierra la deuda. Termina los fijos que la pagaban y devuelve cuáles. */
+  /** Cierra la deuda. Termina los fijos que la pagaban y devuelve cuáles. «Pagada» con saldo (sin contar lo retenido): `debt_has_balance`. */
   settle(id: Id, as: 'paid' | 'forgiven'): Promise<Mutation<{ debt: DebtSummary; endedScheduleIds: Id[] }>>;
   /** La reabre y pone otra vez en marcha los fijos que terminó `settle`. */
   reopen(id: Id): Promise<Mutation<{ debt: DebtSummary; resumedScheduleIds: Id[] }>>;
@@ -139,84 +144,6 @@ export function debtMovementKind(side: DebtSide, kind: DebtEntry['kind']): 'inco
 
 // ── Lectura ──────────────────────────────────────────────────────────────────────────
 
-// Alias fijos en todas las consultas: d = debts, e = debt_entries, t = transactions (LEFT JOIN).
-const COUNTS = `(e.voided_at IS NULL AND (e.transaction_id IS NULL OR (t.status = 'active'
-  AND t.direction = CASE WHEN (d.side = 'owe') = (e.kind = 'charge') THEN 'in' ELSE 'out' END)))`;
-const AMOUNT = `(CASE WHEN t.id IS NULL THEN e.amount_minor WHEN e.amount_minor IS NULL THEN t.amount_minor
-  ELSE MIN(e.amount_minor, t.amount_minor) END)`;
-/** Los libros suman con esta misma definición (core/books/facts.ts). */
-export { AMOUNT as DEBT_LINE_AMOUNT, COUNTS as DEBT_LINE_COUNTS };
-
-type DebtRow = DebtRecord & { charged: number | null; paid: number | null; last_date: string | null; schedule_ids: string };
-
-export async function loadDebts(
-  tx: SqlExecutor,
-  where: { workspaceId: Id; includeSettled: boolean; side?: DebtSide } | { id: Id },
-): Promise<DebtSummary[]> {
-  const conds: string[] = [];
-  const params: string[] = [];
-  if ('id' in where) {
-    conds.push('d.id = ?');
-    params.push(where.id);
-  } else {
-    conds.push('d.workspace_id = ?');
-    params.push(where.workspaceId);
-    if (!where.includeSettled) conds.push('d.settled_at IS NULL');
-    if (where.side !== undefined) {
-      conds.push('d.side = ?');
-      params.push(where.side);
-    }
-  }
-  const rows = await tx.all<DebtRow>(
-    `SELECT ${selectColumns('debts', 'd')},
-       SUM(CASE WHEN e.kind = 'charge' AND ${COUNTS} THEN ${AMOUNT} END) AS charged,
-       SUM(CASE WHEN e.kind = 'payment' AND ${COUNTS} THEN ${AMOUNT} END) AS paid,
-       MAX(CASE WHEN ${COUNTS} THEN COALESCE(t.date, e.date) END) AS last_date,
-       (SELECT json_group_array(s.id) FROM (SELECT id FROM schedules WHERE debt_id = d.id AND ended_at IS NULL ORDER BY created_at, id) s) AS schedule_ids
-     FROM debts d
-     LEFT JOIN debt_entries e ON e.debt_id = d.id
-     LEFT JOIN transactions t ON t.id = e.transaction_id
-     WHERE ${conds.join(' AND ')}
-     GROUP BY d.id
-     ORDER BY d.settled_at IS NOT NULL, d.due_date IS NULL, d.due_date, d.name COLLATE NOCASE, d.id`,
-    params,
-  );
-  return rows.map((r) => {
-    const chargedMinor = Number(r.charged ?? 0);
-    const paidMinor = Number(r.paid ?? 0);
-    return {
-      ...toDebt(r),
-      chargedMinor,
-      paidMinor,
-      balanceMinor: Money.sub(chargedMinor, paidMinor),
-      lastEntryDate: r.last_date,
-      scheduleIds: JSON.parse(r.schedule_ids) as Id[],
-    };
-  });
-}
-
-function toDebt(r: DebtRecord): Debt {
-  return {
-    id: r.id,
-    workspaceId: r.workspace_id,
-    side: r.side as DebtSide,
-    name: r.name,
-    notes: r.notes,
-    dueDate: r.due_date,
-    settledAt: r.settled_at,
-    settledAs: r.settled_as as Debt['settledAs'],
-    contactId: r.contact_option_id,
-    createdAt: r.created_at,
-    updatedAt: r.updated_at,
-  };
-}
-
-export async function requireDebt(tx: SqlExecutor, id: Id): Promise<DebtSummary> {
-  const [debt] = await loadDebts(tx, { id });
-  if (!debt) throw new DomainError('not_found', { entity: 'debt', id });
-  return debt;
-}
-
 type EntryRow = DebtEntryRecord & {
   counts: number;
   amount: number;
@@ -228,6 +155,18 @@ type EntryRow = DebtEntryRecord & {
   t_description: string | null;
   t_status: string | null;
 };
+
+/** Lo retenido en los pagos que cuentan de una deuda. */
+async function withheldOf(tx: SqlExecutor, debtId: Id): Promise<Minor> {
+  const r = await tx.get<{ n: number }>(
+    `SELECT COALESCE(SUM(x.amount_minor), 0) AS n FROM debt_entries e JOIN debts d ON d.id = e.debt_id
+       JOIN transactions t ON t.id = e.transaction_id JOIN transaction_taxes x ON x.transaction_id = t.id
+       JOIN taxes k ON k.id = x.tax_id AND k.kind = 'withholding'
+     WHERE e.debt_id = ? AND e.kind = 'payment' AND ${COUNTS}`,
+    [debtId],
+  );
+  return Number(r?.n ?? 0);
+}
 
 async function loadEntries(tx: SqlExecutor, debtId: Id): Promise<DebtLine[]> {
   const rows = await tx.all<EntryRow>(
@@ -300,58 +239,6 @@ async function assertDebtCapacity(tx: SqlExecutor, workspaceId: Id, added: Minor
     [added, MAX_MINOR, workspaceId],
   );
   if (Number(row?.over ?? 0) !== 0) throw invalidAmount(added, { reason: 'workspace_total_too_large', max: MAX_MINOR });
-}
-
-export interface NewDebtEntry {
-  debtId: Id;
-  kind: DebtEntry['kind'];
-  /** null: lo que diga el movimiento. */
-  amountMinor: Minor | null;
-  date: IsoDate;
-  note: string;
-  transactionId: Id | null;
-  /** Solo sin movimiento: con él, la categoría es la suya. */
-  categoryOptionId?: Id | null;
-}
-
-/** Inserta líneas ya validadas dentro de la transacción de quien llama. Devuelve sus líneas de historial. */
-export async function insertDebtEntries(ctx: UowCtx, entries: readonly NewDebtEntry[]): Promise<{ ids: Id[]; changes: AuditRecordInput['changes'] }> {
-  if (entries.length === 0) return { ids: [], changes: [] };
-  const at = ctx.clock.now().toISOString();
-  const records = entries.map((e) => ({
-    id: ctx.ids.next(),
-    debt_id: e.debtId,
-    kind: e.kind,
-    amount_minor: e.amountMinor,
-    date: e.date,
-    note: e.note,
-    transaction_id: e.transactionId,
-    voided_at: null,
-    created_at: at,
-    category_option_id: e.categoryOptionId ?? null,
-  }));
-  await ctx.tx.runMany(insertSql('debt_entries'), records.map((r) => recordValues('debt_entries', r)));
-  ctx.touch('debt_entries');
-  return {
-    ids: records.map((r) => r.id),
-    changes: entries.map((e, i) => ({
-      entityId: e.debtId,
-      path: `entry:${records[i]!.id}`,
-      new: {
-        kind: e.kind,
-        amountMinor: e.amountMinor,
-        date: e.date,
-        note: e.note,
-        transactionId: e.transactionId,
-        ...(e.categoryOptionId ? { categoryOptionId: e.categoryOptionId } : {}),
-      },
-    })),
-  };
-}
-
-/** Avisa si con lo que se acaba de abonar la deuda quedó por debajo de cero. */
-export function warnOverpaid(ctx: UowCtx, debt: DebtSummary): void {
-  if (debt.balanceMinor < 0) ctx.warn({ code: 'debt_overpaid', debtId: debt.id, balanceMinor: debt.balanceMinor });
 }
 
 const cleanNote = (note: unknown): string => {
@@ -631,8 +518,9 @@ export function createDebtsService(deps: CoreDeps): DebtsService {
         if (debt.settledAt !== null) throw new DomainError('debt_settled', { debtId: debt.id });
         const entry = (await ctx.tx.get<DebtEntryRecord>(`SELECT ${selectColumns('debt_entries')} FROM debt_entries WHERE id = ?`, [entryId]))!;
         if (entry.voided_at !== null) throw new DomainError('already_voided', { id: entryId });
-        assertOpenDates(await closedThrough(ctx.tx, workspaceId), [entry.date]);
+        // La fecha que vale es la del movimiento: la de la línea se queda vieja cuando se corrige.
         const line = (await loadEntries(ctx.tx, debt.id)).find((e) => e.id === entryId)!;
+        assertOpenDates(await closedThrough(ctx.tx, workspaceId), [line.date]);
         const now = ctx.clock.now().toISOString();
         await ctx.tx.run('UPDATE debt_entries SET voided_at = ? WHERE id = ?', [now, entryId]);
         ctx.touch('debt_entries');
@@ -653,6 +541,11 @@ export function createDebtsService(deps: CoreDeps): DebtsService {
       return mutate(deps, workspaceId, 'debts.settle', async (ctx) => {
         const debt = await requireDebt(ctx.tx, id);
         if (debt.settledAt !== null) throw new DomainError('debt_settled', { debtId: id });
+        // «Pagada» con saldo haría desaparecer dinero sin decir a dónde fue: o se abona o se perdona el resto.
+        // Lo que se retuvo al pagar no falta: está en el impuesto, y los libros lo compensan al cerrar.
+        if (as === 'paid' && debt.balanceMinor > 0 && debt.balanceMinor > (await withheldOf(ctx.tx, id))) {
+          throw new DomainError('debt_has_balance', { debtId: id, balanceMinor: debt.balanceMinor });
+        }
         const now = ctx.clock.now().toISOString();
         await ctx.tx.run('UPDATE debts SET settled_at = ?, settled_as = ?, updated_at = ? WHERE id = ?', [now, as, now, id]);
         ctx.touch('debts');
@@ -678,30 +571,16 @@ export function createDebtsService(deps: CoreDeps): DebtsService {
       const workspaceId = await workspaceOf(id);
       return mutate(deps, workspaceId, 'debts.reopen', async (ctx) => {
         const debt = await requireDebt(ctx.tx, id);
-        if (debt.settledAt === null) throw new DomainError('debt_not_settled', { debtId: id });
-        const now = ctx.clock.now().toISOString();
-        await ctx.tx.run('UPDATE debts SET settled_at = NULL, settled_as = NULL, updated_at = ? WHERE id = ?', [now, id]);
-        ctx.touch('debts');
-        const ended = await ctx.tx.all<{ id: string }>('SELECT id FROM schedules WHERE debt_id = ? AND ended_at = ? ORDER BY created_at, id', [
-          id,
-          debt.settledAt,
-        ]);
-        for (const { id: scheduleId } of ended) {
-          await ctx.tx.run('UPDATE schedules SET ended_at = NULL, updated_at = ? WHERE id = ?', [now, scheduleId]);
-          ctx.touch('schedules');
-          // Como al reanudar una pausa: lo que cayó con la deuda cerrada no se reclama ahora.
-          await skipIdleDates(ctx, await requireSchedule(ctx.tx, scheduleId), localDay(debt.settledAt), ctx.clock.today());
-        }
+        // Lo perdonado ese día ya está en un cierre como pérdida: primero se reabre el periodo.
+        if (debt.settledAs === 'forgiven') assertOpenDates(await closedThrough(ctx.tx, workspaceId), [localDay(debt.settledAt!)], { debtId: id });
+        const { scheduleIds, changes } = await reopenDebt(ctx, debt);
         await record(ctx, debt, {
           action: 'reopen',
           message: 'audit.debt.reopen',
-          params: { name: debt.name, side: debt.side, schedules: ended.length },
-          changes: [
-            { entityId: id, path: 'settled_as', old: debt.settledAs, new: null },
-            ...ended.map((s) => ({ entityId: s.id, path: 'ended_at', old: debt.settledAt, new: null })),
-          ],
+          params: { name: debt.name, side: debt.side, schedules: scheduleIds.length },
+          changes,
         });
-        return { debt: await requireDebt(ctx.tx, id), resumedScheduleIds: ended.map((s) => s.id) };
+        return { debt: await requireDebt(ctx.tx, id), resumedScheduleIds: scheduleIds };
       });
     },
   };

@@ -1,7 +1,7 @@
 import { Download } from 'lucide-react';
 import { useEffect, useId, useMemo, useState } from 'react';
 import { useCuadra } from '../../../app/data/CuadraProvider';
-import { useWorkspaces } from '../../../app/data/hooks';
+import { useSpaceProfile, useWorkspaces } from '../../../app/data/hooks';
 import { errorMessage } from '../../../app/data/errorMessage';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { useUiStore } from '../../../app/state/uiStore';
@@ -27,10 +27,12 @@ export function TemplateExport({ workspaceId, title }: { workspaceId?: string; t
     if (picked === '' || !list.some((w) => w.id === picked)) setPicked(list[0]?.id ?? '');
   }, [list, picked, workspaceId]);
 
+  // Los módulos puestos, contando los de la plantilla con la que nació: el núcleo solo sabe de los puestos a mano.
+  const { modules } = useSpaceProfile(wsId);
   const exported = useCuadraQuery({
-    key: ['templates.export', wsId],
-    tables: ['workspaces', 'accounts', 'fields', 'field_options', 'saved_views'],
-    fn: (c) => c.templates.exportFromWorkspace(wsId),
+    key: ['templates.export', wsId, modules.join()],
+    tables: ['workspaces', 'accounts', 'fields', 'field_options', 'saved_views', 'settings'],
+    fn: (c) => c.templates.exportFromWorkspace(wsId, { modules }),
     enabled: wsId !== '',
   });
   const base = exported.data;

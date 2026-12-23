@@ -7,7 +7,7 @@ function fakeApp() {
 }
 
 describe('nativeShell', () => {
-  it('en escritorio: el tema va a Tauri y no hay Atrás, texto compartido ni impresión propia', async () => {
+  it('en escritorio: el tema va a Tauri y no hay Atrás, texto compartido, impresión ni vibración propias', async () => {
     const { app, load } = fakeApp();
     const shell = createNativeShell({ bridge: null, app: load });
     await shell.setTheme({ choice: 'dark', dark: true, color: '#000000' });
@@ -17,15 +17,17 @@ describe('nativeShell', () => {
     expect(app.setTheme).toHaveBeenCalledWith('dark');
     expect(app.onBackButtonPress).not.toHaveBeenCalled();
     expect(shell.print).toBeNull();
+    expect(shell.haptic).toBeNull();
   });
 
-  it('en Android: barras, Atrás y texto compartido, que se entrega una sola vez', async () => {
+  it('en Android: barras, vibración, Atrás y texto compartido, que se entrega una sola vez', async () => {
     const { app, load } = fakeApp();
     const target = new EventTarget();
     let pending = '  pagué 500 de luz ';
     const bridge = {
       setBars: vi.fn(),
       print: vi.fn(),
+      haptic: vi.fn(),
       takeSharedText: () => {
         const text = pending;
         pending = '';
@@ -44,6 +46,9 @@ describe('nativeShell', () => {
     pending = 'otro';
     target.dispatchEvent(new Event(SHARED_EVENT));
     expect(seen).toEqual(['pagué 500 de luz', 'otro']);
+
+    shell.haptic?.('stamp');
+    expect(bridge.haptic).toHaveBeenCalledExactlyOnceWith('stamp');
 
     const back = vi.fn();
     await shell.onBack(back);

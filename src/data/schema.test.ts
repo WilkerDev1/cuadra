@@ -119,6 +119,7 @@ describe('esquema sobre SQLite real', () => {
       'audit_seals',
       'batches',
       'budget_lines',
+      'card_terms',
       'cash_counts',
       'contacts',
       'debt_entries',
@@ -144,6 +145,9 @@ describe('esquema sobre SQLite real', () => {
       'period_closings',
       'question_items',
       'questions',
+      'san_members',
+      'san_payments',
+      'sans',
       'saved_views',
       'schedule_field_values',
       'schedule_occurrences',
@@ -154,6 +158,7 @@ describe('esquema sobre SQLite real', () => {
       'statement_items',
       'statement_lines',
       'statements',
+      'subscriptions',
       'sys_unsealed',
       'taxes',
       'transaction_field_values',
@@ -168,7 +173,7 @@ describe('esquema sobre SQLite real', () => {
     expect(tables.every((t) => Number(t.strict) === 1)).toBe(true);
     expect(await db.get('PRAGMA integrity_check')).toEqual({ integrity_check: 'ok' });
     const triggers = await db.all("SELECT name FROM sqlite_master WHERE type = 'trigger'");
-    expect(triggers.length).toBe(156);
+    expect(triggers.length).toBe(170);
   });
 
   it('COLUMNS (core/sql/rows.ts) tiene exactamente las columnas de cada tabla, en su orden', async () => {
