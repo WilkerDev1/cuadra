@@ -637,7 +637,7 @@ export type {
   ScheduleStatus,
   ScheduleView,
 } from './services/schedules';
-export { DUPLICATE_WINDOW_DAYS } from './services/attention';
+export { DUPLICATE_WINDOW_DAYS, isBackupOverdue } from './services/attention';
 export type { AttentionService } from './services/attention';
 export type { SignalsService } from './services/signals';
 export type { InvoiceIssuerSettings, SettingsMap, SettingsService, SpaceSetup, WorkspaceSettingsMap } from './services/settings';

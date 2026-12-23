@@ -1,34 +1,8 @@
-// Lógica pura de Respaldo: antigüedad del último respaldo, tamaños y recorte de una
-// plantilla antes de descargarla. Sin DOM ni React: se prueba en logic.test.ts.
+// Lógica pura de Respaldo: fechas, tamaños y recorte de una plantilla antes de descargarla.
+// Sin DOM ni React: se prueba en logic.test.ts.
 import type { TemplateFile } from '../../core';
 
-// ── Antigüedad del respaldo ────────────────────────────────────────────────────────────
-
-export type BackupAge =
-  | { kind: 'never'; overdue: true }
-  | { kind: 'today' | 'days' | 'weeks' | 'months'; n: number; days: number; overdue: boolean };
-
-const DAY_MS = 86_400_000;
-
-/** Días enteros de calendario entre dos instantes (según la fecha local de cada uno). */
-export function calendarDaysBetween(from: Date, to: Date): number {
-  const a = Date.UTC(from.getFullYear(), from.getMonth(), from.getDate());
-  const b = Date.UTC(to.getFullYear(), to.getMonth(), to.getDate());
-  return Math.round((b - a) / DAY_MS);
-}
-
-/** «Hace 3 días»: unidad y cantidad, y si ya pasó el recordatorio (`reminderDays` días o más). */
-export function backupAge(lastVerifiedAt: string | null, now: Date, reminderDays: number): BackupAge {
-  if (lastVerifiedAt === null) return { kind: 'never', overdue: true };
-  const at = new Date(lastVerifiedAt);
-  if (Number.isNaN(at.getTime())) return { kind: 'never', overdue: true };
-  const days = Math.max(0, calendarDaysBetween(at, now));
-  const overdue = days >= reminderDays;
-  if (days === 0) return { kind: 'today', n: 0, days, overdue };
-  if (days < 14) return { kind: 'days', n: days, days, overdue };
-  if (days < 60) return { kind: 'weeks', n: Math.floor(days / 7), days, overdue };
-  return { kind: 'months', n: Math.floor(days / 30), days, overdue };
-}
+// ── Fechas ─────────────────────────────────────────────────────────────────────────────
 
 /** Fecha local `YYYY-MM-DD` de un instante ISO (null si no se puede leer). */
 export function localIsoDate(timestamp: string): string | null {
