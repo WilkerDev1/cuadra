@@ -1,0 +1,264 @@
+// /e/:wsId/cierres — lo que falta antes de cerrar, cada cosa con su enlace, y los cierres anteriores.
+import { CalendarDays, CircleCheck, CircleDashed } from 'lucide-react';
+import { useRef, useState } from 'react';
+import { formatCode, type CloseStep, type IsoDate, type MonthClose, type PeriodClosing } from '../../../core';
+import { useCuadra } from '../../../app/data/CuadraProvider';
+import { errorMessage } from '../../../app/data/errorMessage';
+import { useAuth, useWorkspace, useWorkspaceId } from '../../../app/data/hooks';
+import { queryDefs } from '../../../app/data/queryDefs';
+import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
+import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
+import { features } from '../../../app/registry/collect';
+import { hrefOf } from '../../../app/registry/links';
+import { useGo } from '../../../app/registry/navigation';
+import { useToday } from '../../../app/state/day';
+import { useT } from '../../../i18n';
+import { formatDate, formatPeriod, getLocale } from '../../../i18n/format';
+import { AmountText, Banner, Button, Card, DateField, DEFAULT_CURRENCY, Dialog, DoneMark, EmptyState, Field, Input, List, ListItem, PageHeader, Skeleton } from '../../../ui';
+import { isMonthEnd, stepHref, stepNames } from '../logic';
+import '../closing.css';
+
+/** Lo que cambia algún paso: casi cualquier escritura del libro deja historial. */
+const TABLES = ['audit_log', 'transactions', 'questions', 'period_closings', 'signal_reviews', 'statements', 'cash_counts'] as const;
+
+const hasScreen = (path: string) => features.some((f) => f.routes?.some((r) => r.scope === 'workspace' && r.path === path) === true);
+
+export function Component() {
+  const t = useT();
+  const ws = useWorkspaceId();
+  const [chosen, setChosen] = useState<IsoDate | null>(null);
+  const [closed, setClosed] = useState<PeriodClosing | null>(null);
+  const suggestion = useCuadraQuery(queryDefs.closingSuggestion(ws));
+  const past = useCuadraQuery({ key: ['closings.list', ws], tables: ['period_closings'], fn: (c) => c.closings.list(ws) });
+  const through = chosen ?? suggestion.data?.throughDate ?? null;
+  const review = useCuadraQuery({
+    key: ['monthClose.review', ws, through],
+    tables: [...TABLES],
+    fn: (c) => c.monthClose.review(ws, through!),
+    enabled: through !== null && closed === null,
+    keepPrevious: true,
+  });
+  const error = suggestion.error ?? past.error ?? review.error;
+  if (error !== null) return <Banner tone="error" title={errorMessage(error, t)} />;
+  if (suggestion.data === undefined || past.data === undefined || (through !== null && closed === null && review.data === undefined)) return <Skeleton rows={6} />;
+
+  const active = past.data.filter((c) => c.reopenedAt === null);
+  return (
+    <div className="cls">
+      <PageHeader title={t('closing.title')} />
+      {closed !== null ? (
+        <JustClosed closing={closed} />
+      ) : through !== null && review.data !== undefined ? (
+        <Now
+          review={review.data}
+          bounds={{ min: suggestion.data.minDate, max: suggestion.data.maxDate }}
+          onDate={setChosen}
+          onClosed={(c) => {
+            setChosen(null);
+            setClosed(c);
+          }}
+        />
+      ) : active.length === 0 ? (
+        <EmptyState message={t('closing.empty')} />
+      ) : null}
+      {past.data.length === 0 ? null : <Past closings={past.data} latest={active[0]?.id ?? null} onReopened={() => setClosed(null)} />}
+    </div>
+  );
+}
+
+function useClosingName() {
+  const t = useT();
+  return (throughDate: IsoDate) => (isMonthEnd(throughDate) ? formatPeriod(throughDate, 'month') : t('closing.until', { date: formatDate(throughDate) }));
+}
+
+/** Qué falta en un paso, en una frase. */
+function useStepText() {
+  const t = useT();
+  return (s: CloseStep): string => {
+    const names = stepNames(s);
+    const list = new Intl.ListFormat(getLocale(), { type: 'conjunction' });
+    if (s.key === 'taxes') return t('closing.pending.taxes', { names: list.format(s.items.map((i) => t(`closing.tax.${String(i.facts['obligation'])}`))) });
+    if (names.length > 0 && names.length <= 3) return t(`closing.named.${s.key}`, { n: s.count, names: list.format(names) });
+    return t(`closing.pending.${s.key}`, { n: s.count });
+  };
+}
+
+function Now({ review, bounds, onDate, onClosed }: { review: MonthClose; bounds: { min: IsoDate | null; max: IsoDate }; onDate: (d: IsoDate) => void; onClosed: (c: PeriodClosing) => void }) {
+  const t = useT();
+  const ws = useWorkspaceId();
+  const go = useGo();
+  const today = useToday();
+  const currency = useWorkspace().data?.currency ?? DEFAULT_CURRENCY;
+  const nameOf = useClosingName();
+  const textOf = useStepText();
+  const [asking, setAsking] = useState(false);
+  const [dates, setDates] = useState(false);
+  const name = nameOf(review.throughDate);
+  const pending = review.steps.filter((s) => !s.done);
+  // Lo que quedaba por hacer se escribe en el cierre: quien lo lea después sabe con qué se cerró.
+  const note = pending.length === 0 ? '' : t('closing.note', { list: pending.map(textOf).join('; ') });
+  const close = useCuadraMutation((c, _: undefined) => c.closings.close(ws, { throughDate: review.throughDate, note }));
+  return (
+    <section className="cls-now" aria-labelledby="cls-month">
+      <h2 id="cls-month" className="cls-month">
+        {name}
+      </h2>
+      <List label={t('closing.steps')}>
+        {review.steps.map((s) => {
+          const to = stepHref(s, ws, hasScreen);
+          return (
+            <ListItem
+              key={s.key}
+              lead={
+                <span className={s.done ? 'cls-mark cls-mark--done' : 'cls-mark cls-mark--todo'}>
+                  {s.done ? <CircleCheck aria-hidden="true" /> : <CircleDashed aria-hidden="true" />}
+                </span>
+              }
+              title={t(`closing.step.${s.key}`)}
+              meta={s.done ? t('closing.ok') : textOf(s)}
+              muted={s.done}
+              {...(s.done || s.amountMinor === null ? {} : { trailing: <AmountText minor={s.amountMinor} currency={currency} neutral /> })}
+              {...(to === null ? {} : { chevron: true, href: hrefOf(to), onOpen: () => go(to) })}
+            />
+          );
+        })}
+      </List>
+      {dates ? (
+        <Field label={t('closing.date')}>
+          <DateField value={review.throughDate} onChange={onDate} today={today} quick={false} min={bounds.min ?? undefined} max={bounds.max} />
+        </Field>
+      ) : null}
+      <div className="cls-actions">
+        <Button variant="filled" size="lg" onClick={() => setAsking(true)}>
+          {pending.length === 0 ? t('closing.close', { name }) : t('closing.closeWith', { n: pending.length })}
+        </Button>
+        {dates ? null : (
+          <Button variant="ghost" size="lg" icon={CalendarDays} onClick={() => setDates(true)}>
+            {t('closing.otherDate')}
+          </Button>
+        )}
+      </div>
+      <Dialog
+        open={asking}
+        onClose={() => setAsking(false)}
+        title={t('closing.confirm', { name })}
+        description={t('closing.confirmBody', { date: formatDate(review.throughDate) })}
+        confirmLabel={t('closing.confirmAction')}
+        confirmLoading={close.isPending}
+        onConfirm={() =>
+          close.mutate(undefined, {
+            onSuccess: (r) => {
+              setAsking(false);
+              onClosed(r.value);
+            },
+            onError: () => setAsking(false),
+          })
+        }
+      />
+    </section>
+  );
+}
+
+function JustClosed({ closing }: { closing: PeriodClosing }) {
+  const t = useT();
+  const nameOf = useClosingName();
+  return (
+    <Card as="section" variant="forest" className="cls-done" role="status">
+      <DoneMark size="3.5rem" />
+      <h2 className="cls-month">{t('closing.done', { name: nameOf(closing.throughDate) })}</h2>
+      {closing.code === null ? null : <p className="cls-done__code">{formatCode(closing.code)}</p>}
+    </Card>
+  );
+}
+
+function Past({ closings, latest, onReopened }: { closings: readonly PeriodClosing[]; latest: string | null; onReopened: () => void }) {
+  const t = useT();
+  const cuadra = useCuadra();
+  const auth = useAuth();
+  const nameOf = useClosingName();
+  const [target, setTarget] = useState<PeriodClosing | null>(null);
+  const [errors, setErrors] = useState<{ reason?: string; password?: string }>({});
+  const reason = useRef<HTMLInputElement>(null);
+  const password = useRef<HTMLInputElement>(null);
+  const reopen = useCuadraMutation((c, x: { id: string; reason: string }) => c.closings.reopen(x.id, x.reason), { successToast: 'closing.reopened' });
+
+  const submit = async () => {
+    if (target === null) return;
+    const why = reason.current?.value.trim() ?? '';
+    if (why === '') {
+      setErrors({ reason: t('errors.reason_required') });
+      return reason.current?.focus();
+    }
+    if (auth.enabled) {
+      try {
+        await cuadra.auth.confirmPassword(password.current?.value ?? '');
+      } catch (error) {
+        setErrors({ password: errorMessage(error, t) });
+        return password.current?.focus();
+      }
+    }
+    reopen.mutate({ id: target.id, reason: why }, {
+      onSuccess: () => {
+        setTarget(null);
+        onReopened();
+      },
+    });
+  };
+  return (
+    <section className="cls-past" aria-labelledby="cls-past">
+      <h2 id="cls-past" className="cls-h2">
+        {t('closing.past')}
+      </h2>
+      <List>
+        {closings.map((c) => (
+          <ListItem
+            key={c.id}
+            title={<span className="cls-name">{nameOf(c.throughDate)}</span>}
+            name={nameOf(c.throughDate)}
+            meta={c.reopenedAt !== null ? t('closing.reopenedMeta', { reason: c.reopenReason ?? '' }) : [t('closing.closedAt', { date: formatDate(c.closedAt.slice(0, 10)) }), c.note].filter((x) => x !== '').join(' · ')}
+            muted={c.reopenedAt !== null}
+            {...(c.code === null ? {} : { trailingMeta: formatCode(c.code) })}
+            {...(c.id === latest
+              ? {
+                  control: (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      aria-label={t('closing.reopenName', { name: nameOf(c.throughDate) })}
+                      onClick={() => {
+                        setErrors({});
+                        setTarget(c);
+                      }}
+                    >
+                      {t('closing.reopen')}
+                    </Button>
+                  ),
+                }
+              : {})}
+          />
+        ))}
+      </List>
+      {target === null ? null : (
+        <Dialog
+          open
+          onClose={() => setTarget(null)}
+          title={t('closing.reopenName', { name: nameOf(target.throughDate) })}
+          confirmLabel={t('closing.reopen')}
+          confirmLoading={reopen.isPending}
+          onConfirm={() => void submit()}
+        >
+          <div className="cls-form">
+            <Field label={t('closing.reason')} error={errors.reason}>
+              <Input ref={reason} name="reason" maxLength={200} autoComplete="off" autoFocus />
+            </Field>
+            {auth.enabled ? (
+              <Field label={t('closing.password')} error={errors.password}>
+                <Input ref={password} type="password" name="password" autoComplete="current-password" />
+              </Field>
+            ) : null}
+          </div>
+        </Dialog>
+      )}
+    </section>
+  );
+}
