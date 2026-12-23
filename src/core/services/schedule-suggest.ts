@@ -39,7 +39,7 @@ const MAX_TIMES = 60;
 const MAX_SPREAD = 0.35;
 
 const MONTH_WORDS = new Set(
-  'enero febrero marzo abril mayo junio julio agosto septiembre setiembre octubre noviembre diciembre ene feb mar abr may jun jul ago sep set oct nov dic'.split(' '),
+  'enero febrero marzo abril mayo junio julio agosto septiembre setiembre octubre noviembre diciembre ene feb mar abr may jun jul ago sep sept set oct nov dic'.split(' '),
 );
 const TRAILING = new Set(['de', 'del', 'mes', 'al', 'y', 'n', 'no', 'num', 'quincena']);
 
