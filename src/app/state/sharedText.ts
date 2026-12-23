@@ -14,9 +14,12 @@ export const SHARED_CACHE = 'cuadra-compartido';
 export const MAX_SHARED_TEXT = 500_000;
 const KEY = 'cuadra.shared';
 
+/** Por qué no llegó lo compartido: no se pudo leer, el texto no cabe entero o el archivo es enorme. */
+export type ShareFailure = 'read' | 'long' | 'big';
+
 let waiting: string | null = null;
 let waitingFile: SharedFile | null = null;
-let failed = false;
+let failed: ShareFailure | null = null;
 
 export interface SharedFile {
   file: File;
@@ -36,8 +39,13 @@ function store(win: Pick<Win, 'sessionStorage'>, value: string | null): void {
   }
 }
 
+/** Lo que no cabe entero no se corta: una lista a medias parecería completa. */
 function keep(text: string, win: Pick<Win, 'sessionStorage'>): boolean {
-  const clean = text.trim().slice(0, MAX_SHARED_TEXT);
+  if (text.length > MAX_SHARED_TEXT) {
+    failed = 'long';
+    return false;
+  }
+  const clean = text.trim();
   if (clean === '') return false;
   waiting = clean;
   store(win, clean);
@@ -57,29 +65,32 @@ export function receiveSharedText(win: Win = window, stored: CacheStorage | unde
   const result = searchParams.get(done);
   const typed = (searchParams.get(text) ?? '').trim() || (searchParams.get(title) ?? '').trim();
   for (const key of [text, title, done]) searchParams.delete(key);
-  failed = result === 'no';
-  if (keep(typed, win) || result === '1' || failed) url.hash = SHARE_PATH;
+  failed = result === 'no' ? 'read' : result === 'grande' ? 'big' : null;
+  if (keep(typed, win) || result === '1' || failed !== null) url.hash = SHARE_PATH;
   win.history.replaceState(null, '', url.href);
 }
 
 /** La app de Android lo recibe sin pasar por la dirección (app/native.ts). */
 export function deliverSharedText(text: string, win: Pick<Win, 'location' | 'sessionStorage'> = window): void {
-  if (keep(text, win)) win.location.hash = SHARE_PATH;
+  if (keep(text, win) || failed !== null) win.location.hash = SHARE_PATH;
 }
 
-/** `null`: Android no pudo leer el archivo. */
-export function deliverSharedFile(file: SharedFile | null, win: Pick<Win, 'location'> = window): void {
-  waitingFile = file;
-  failed = file === null;
+/** `null`: Android no pudo leer el archivo. `'big'`: no lo copió por su tamaño. */
+export function deliverSharedFile(file: SharedFile | 'big' | null, win: Pick<Win, 'location'> = window): void {
+  waitingFile = typeof file === 'string' ? null : file;
+  failed = file === null ? 'read' : file === 'big' ? 'big' : null;
   win.location.hash = SHARE_PATH;
 }
 
 /** Lo que espera, una sola vez: el archivo, o el texto (que se queda en `peekSharedText` hasta que alguien lo lea). */
-export async function collectShared(win: Win = window, stored: CacheStorage | undefined = globalThis.caches): Promise<{ file: SharedFile } | { text: string } | { failed: true } | null> {
-  if (failed) {
-    failed = false;
-    return { failed: true };
-  }
+export async function collectShared(win: Win = window, stored: CacheStorage | undefined = globalThis.caches): Promise<{ file: SharedFile } | { text: string } | { failed: ShareFailure } | null> {
+  const gaveUp = () => {
+    const why = failed;
+    failed = null;
+    return why === null ? null : { failed: why };
+  };
+  const early = gaveUp();
+  if (early !== null) return early;
   if (waitingFile !== null) {
     const file = waitingFile;
     waitingFile = null;
@@ -102,8 +113,10 @@ export async function collectShared(win: Win = window, stored: CacheStorage | un
       await stored.delete(SHARED_CACHE);
     }
   } catch {
-    return { failed: true };
+    return { failed: 'read' };
   }
+  const late = gaveUp();
+  if (late !== null) return late;
   const text = peekSharedText(win);
   return text === null ? null : { text };
 }
