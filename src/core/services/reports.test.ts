@@ -312,6 +312,16 @@ describe('reports: exportación tabular', () => {
     expect(movements.footer!.at(-1)).toContain('Total programado');
   });
 
+  it('el resumen de lo marcado en Movimientos: el filtro llega sin periodo, o por ids con anulados', async () => {
+    const { reports, fx, ws, caja, voidedId } = await seed();
+    const paper = await fx.expense(caja, 700, '2026-03-05', 'Hielo');
+    // Lo que arma useExportSource: la receta resumida sin periodo y, encima, el filtro tal cual.
+    const of = async (filter: TxFilter) => (await reports.build(ws, { ...reports.preset('summary', filter.period ?? { preset: 'all' }), filter })).statement;
+    // Lo marcado: el anulado va en la tabla, pero no suma.
+    expect(await of({ ids: [paper, voidedId], status: 'all' })).toMatchObject({ inMinor: 0, outMinor: 700 });
+    expect(await of({ accountIds: [caja] })).toMatchObject({ outMinor: 15700, closingMinor: 74300 });
+  });
+
   it('dos hojas no se llaman igual, tampoco con un campo llamado «Movimientos» delante de Movimientos', async () => {
     const { reports, ws, cat } = await seed();
     const doc = await reports.build(ws, reports.preset('summary', { preset: 'all' }));
