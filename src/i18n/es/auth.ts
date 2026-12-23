@@ -110,7 +110,7 @@ export default {
   'auth.lent.usePassword': 'Usar la contraseña',
   'auth.lent.usePin': 'Usar el PIN',
   'auth.lent.forgot': 'Olvidé el PIN',
-  'auth.lent.releaseAt': 'Se podrá devolver sin PIN a partir del {when}.',
+  'auth.lent.releaseAt': 'Se podrá devolver sin PIN a partir del {when}',
   'auth.lent.returned': '{n, plural, =0 {No se anotó nada mientras estuvo prestado.} one {Se anotó # movimiento mientras estuvo prestado.} other {Se anotaron # movimientos mientras estuvo prestado.}}',
   'auth.lent.see': 'Ver',
   'auth.lock.locked': 'Bloqueada',

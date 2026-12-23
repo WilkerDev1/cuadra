@@ -6,6 +6,7 @@ import { isoToDmy, parseLooseDate } from './dates';
 import {
   applySuggestion,
   buildPatch,
+  hideBalances,
   buildTxDraft,
   isDirty,
   nextEntry,
@@ -478,5 +479,17 @@ describe('ráfaga', () => {
     expect(controlGate(control(''), null, 1)).toBe('confirm');
     expect(controlGate(control('1,562.49'), remaining(156_249, 156_249))).toBe('save');
     expect(controlGate(control('1,500'), remaining(150_000, 156_249))).toBe('confirm');
+  });
+});
+
+describe('con el aparato prestado', () => {
+  it('no sale ningún aviso que cuente cuánto hay en la cuenta', () => {
+    const shown = hideBalances([
+      { code: 'negative_balance', accountId: 'a', balanceAfterMinor: -100 },
+      { code: 'reserved_over_balance', accountId: 'a', availableMinor: -100 },
+      { code: 'possible_duplicate', transactionId: 't', seq: 12 },
+      { code: 'far_date', days: 90 },
+    ]);
+    expect(shown.map((w) => w.code)).toEqual(['possible_duplicate', 'far_date']);
   });
 });

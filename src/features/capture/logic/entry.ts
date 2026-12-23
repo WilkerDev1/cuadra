@@ -11,10 +11,15 @@ import type {
   Transaction,
   TxDraft,
   TxPatch,
+  Warning,
 } from '../../../core';
 import { isOpenAccount, normalizeSearch } from '../../../core';
 
 export type EntryKind = 'income' | 'expense';
+
+/** Lo que un aviso cuenta del saldo. Con el aparato prestado no salen: probando montos se adivinaría cuánto hay. */
+const TELLS_BALANCE: ReadonlySet<Warning['code']> = new Set(['negative_balance', 'reserved_over_balance']);
+export const hideBalances = (warnings: readonly Warning[]): Warning[] => warnings.filter((w) => !TELLS_BALANCE.has(w.code));
 
 export interface EntryState {
   kind: EntryKind;

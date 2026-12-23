@@ -44,7 +44,7 @@ export function LendForm({ spaces, current }: { spaces: readonly WorkspaceSummar
         ref={input}
         visible
         label={t('auth.lend.pin')}
-        help={t('auth.lend.pinHelp')}
+        help={error === null ? t('auth.lend.pinHelp') : undefined}
         value={pin}
         onChange={(v) => {
           setPin(v);

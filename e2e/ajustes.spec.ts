@@ -104,6 +104,29 @@ test('prestar para anotar: solo se anota, sigue prestado al recargar y vuelve co
   await expect(main(page).getByText('Venta prestada')).toBeVisible();
   await expect(main(page).getByText('350.00')).toBeVisible();
 
+  // Una salida enorme se anota sin que ningún aviso cuente cuánto queda, ni los saldos se vean al elegir cuenta.
+  const huge = async () => {
+    await page.getByRole('button', { name: 'Salida', exact: true }).click();
+    await expect(form.getByRole('button', { name: /Escribir o pegar|^Leer$/ })).toHaveCount(0);
+    if (mobile) await keypad(page, '9999999');
+    else await form.getByRole('textbox', { name: 'Monto' }).fill('9999999');
+    await form.getByRole('textbox', { name: 'Concepto' }).fill('Compra grande');
+  };
+  const submit = () => form.getByRole('button', { name: mobile ? 'Anotar salida' : 'Guardar', exact: true }).click();
+  await huge();
+  await submit();
+  await expect(form).toBeHidden();
+  await huge();
+  // El aviso de repetido dice que la comprobación corrió; el de saldo en negativo no puede estar a su lado.
+  await expect(form.getByText('¿Está repetido?', { exact: false })).toBeVisible();
+  await expect(form.getByText('quedará en', { exact: false })).toHaveCount(0);
+  if (mobile) await form.getByRole('button', { name: /^Cuenta: .*Cambiar$/ }).click();
+  else await form.getByRole('combobox', { name: 'Cuenta' }).click();
+  await expect(page.getByRole('option').filter({ hasText: 'Banco' })).toContainText('••••');
+  await expect(page.getByRole('option', { name: /Crear/ })).toHaveCount(0);
+  await go(page, `/e/${colmado}`);
+  await expect(form).toBeHidden();
+
   await page.getByRole('button', { name: 'Devolver' }).click();
   const back = page.getByRole('dialog', { name: 'Devolver' });
   await back.getByLabel('PIN').fill('0000');
@@ -111,6 +134,6 @@ test('prestar para anotar: solo se anota, sigue prestado al recargar y vuelve co
   await expect(back.getByText('Ese no es el PIN.')).toBeVisible();
   await back.getByLabel('PIN').fill('4821');
   await back.getByRole('button', { name: 'Devolver' }).click();
-  await expect(page.getByText('Se anotó 1 movimiento mientras estuvo prestado.')).toBeVisible();
+  await expect(page.getByText('Se anotaron 2 movimientos mientras estuvo prestado.')).toBeVisible();
   await expect(page.getByRole('navigation').first()).toBeVisible();
 });

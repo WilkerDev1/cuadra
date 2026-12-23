@@ -73,6 +73,8 @@ export function EntryForm({ initial, original, quick }: EntryFormProps) {
   const money = useSignedAmount();
   const editing = original !== undefined;
   const lent = useAuth().lent !== null;
+  // Varias filas o una transferencia van a pantallas que prestado no existen, y lo nuevo no es cosa de quien lo tiene.
+  const takesText = !editing && !lent;
 
   const accounts = useAccounts({ includeArchived: editing }).data ?? [];
   const [reading, setReading] = useState<Reading | null>(quick?.reading ?? null);
@@ -82,7 +84,7 @@ export function EntryForm({ initial, original, quick }: EntryFormProps) {
   });
   /** El formulario antes y después de la última lectura, para poder quitarla. */
   const filledBy = useRef(reading === null ? null : { before: initial, after: state });
-  const [quickOpen, setQuickOpen] = useState(quick !== undefined && (quick.open || quick.incoming !== null));
+  const [quickOpen, setQuickOpen] = useState(takesText && quick !== undefined && (quick.open || quick.incoming !== null));
   const [quickRev, setQuickRev] = useState(0);
   const root = useRef<HTMLDivElement>(null);
   const [baseline, setBaseline] = useState<EntryState>(initial);
@@ -214,7 +216,7 @@ export function EntryForm({ initial, original, quick }: EntryFormProps) {
     requestAnimationFrame(() => focusPart(root.current, part));
   };
   const quickView =
-    quick === undefined || editing ? null : (
+    quick === undefined || !takesText ? null : (
       <QuickText
         key={quickRev}
         form="entry"
@@ -383,7 +385,7 @@ export function EntryForm({ initial, original, quick }: EntryFormProps) {
           submitLabel={submitLabel}
           busy={busy}
           error={saveErr}
-          autoFocus={quick?.open !== true}
+          autoFocus={!takesText || quick?.open !== true}
           focusSignal={focusSignal}
         >
           {tape.length === 0 ? null : <MiniTape lines={tape} />}
@@ -391,7 +393,7 @@ export function EntryForm({ initial, original, quick }: EntryFormProps) {
           <div className="cap-group" data-part="account">
             {fixedAccount === null ? (
               <Field label={t('account.label')}>
-                <AccountPicker accounts={accounts} value={state.accountId} onChange={(accountId) => patch({ accountId })} />
+                <AccountPicker accounts={accounts} value={state.accountId} onChange={(accountId) => patch({ accountId })} create={!lent} />
               </Field>
             ) : (
               <>
@@ -485,6 +487,7 @@ export function EntryForm({ initial, original, quick }: EntryFormProps) {
               value={state.accountId}
               layout="inline"
               label={t('account.label')}
+              create={!lent}
               onChange={(accountId) => {
                 patch({ accountId });
                 setErrors((e) => e.filter((x) => x !== 'account'));

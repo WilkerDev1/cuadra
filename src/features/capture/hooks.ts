@@ -4,11 +4,12 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useCuadra } from '../../app/data/CuadraProvider';
 import { queryDefs } from '../../app/data/queryDefs';
 import { useCuadraQuery } from '../../app/data/useCuadraQuery';
-import { useWorkspace, useWorkspaceId } from '../../app/data/hooks';
+import { useAuth, useWorkspace, useWorkspaceId } from '../../app/data/hooks';
 import { useToday } from '../../app/state/day';
 import { parseQuickText, type Currency, type FieldValues, type Id, type Minor, type TransferDraft, type TxDraft, type TxKind, type Warning } from '../../core';
 import { getLocale } from '../../i18n/format';
 import { amountParts, DEFAULT_CURRENCY } from '../../ui';
+import { hideBalances } from './logic/entry';
 import { conceptsToLookUp, mergeSuggestions, type Reading } from './logic/quick';
 
 export { useToday };
@@ -57,8 +58,9 @@ export function useSoftWarnings(draft: TxDraft | TransferDraft | null, editingId
     enabled: debounced !== null,
     keepPrevious: true,
   });
+  const lent = useAuth().lent !== null;
   if (draft === null || debounced === null) return [];
-  return q.data ?? [];
+  return lent ? hideBalances(q.data ?? []) : (q.data ?? []);
 }
 
 export interface DescriptionSuggestion {

@@ -1,5 +1,5 @@
 // /seguridad: esconder montos, prestar el aparato y la contraseña con lo suyo. Cada cosa se abre en su fila.
-import { KeyRound, Lock, LockOpen, ShieldCheck, Smartphone } from 'lucide-react';
+import { KeyRound, LifeBuoy, Lock, LockOpen, ShieldCheck, Smartphone } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useLocation } from 'react-router';
 import { useCuadra } from '../../../app/data/CuadraProvider';
@@ -86,7 +86,7 @@ export function Component() {
               {fold('change', <KeyRound aria-hidden="true" className="ajfold__icon" />, t('auth.settings.change'), changedAt(t, status), <ChangePasswordForm status={status} onDone={() => setOpen(null)} />)}
               {fold(
                 'recovery',
-                <KeyRound aria-hidden="true" className="ajfold__icon" />,
+                <LifeBuoy aria-hidden="true" className="ajfold__icon" />,
                 t('auth.recovery.regenerate'),
                 t(status.hasRecoveryKey ? 'auth.settings.recoveryOk' : 'auth.settings.recoveryMissing'),
                 <RegenerateForm status={status} onReveal={setReveal} />,
