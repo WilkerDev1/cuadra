@@ -3,6 +3,7 @@ import type { AuditEntry } from '../../core';
 import { t as translate } from '../../i18n';
 import { dictionary } from '../../i18n/es';
 import { createTestCuadra } from '../../test/harness';
+import { fromChange } from '../../app/data/changes';
 import { entryParts, newsLines, says } from './model';
 import { mergeChanges } from '../../app/data/fold';
 import { flatten, tell } from './story';
@@ -145,4 +146,10 @@ it('lo que la frase ya cuenta no se repite; lo que coincide con el nombre de la 
   expect(said({ message: 'audit.account.rename', entityType: 'account', params: { oldName: 'Caja', name: 'Caja chica' }, changes: name('Caja', 'Caja chica') })).toEqual([]);
   // La nota que dice lo mismo que el concepto es un dato nuevo.
   expect(said({ params: { seq: 12, description: 'Farmacia' }, changes: [{ entityId: 'tx1', path: 'notes', old: null, new: 'Farmacia' }] })).toEqual([[null, 'Farmacia']]);
+});
+
+it('de dos notas largas que empiezan igual se enseña desde donde cambian', () => {
+  const note = 'Compra de materiales de construcción para la obra de la calle';
+  expect(fromChange(`${note} cinco`, `${note} siete`)).toEqual(['…de la calle cinco', '…de la calle siete']);
+  expect(fromChange('Luz', 'Luz de marzo')).toEqual(['Luz', 'Luz de marzo']);
 });

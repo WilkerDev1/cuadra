@@ -15,12 +15,14 @@
 .rec-change__values svg { display: inline-block; vertical-align: -0.15em; inline-size: 1em; block-size: 1em; margin-inline: var(--s-1); color: var(--c-on-surface-variant); }
 .rec-change del { color: var(--c-on-surface-variant); text-decoration-thickness: 1px; }
 .rec-change ins { text-decoration: none; font-weight: var(--w-medium); }
-/* En una lista, una nota larga no la estira: entera está en su ficha. */
-.rec-changes--brief .rec-change__values { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+/* En una lista, una nota larga no la estira: entera está en su ficha. Lo de antes y lo de ahora se cortan por separado,
+   para que el corte nunca se coma lo nuevo. */
+.rec-changes--brief [data-long] > del { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rec-changes--brief [data-long] > .rec-change__new { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
 .rec-empty { color: var(--c-on-surface-variant); font: var(--type-body-md); }
 @container detail (width < 20rem) { .rec-history li { grid-template-columns: minmax(0, 1fr); } }
 /* Letra al 200 % o muy estrecho: el valor, bajo su nombre. */
-@container (width < 15rem) { .rec-changes, .rec-change { grid-template-columns: minmax(0, 1fr); gap: 0; } .rec-changes { gap: var(--s-1); } .rec-changes--brief .rec-change__values { display: block; } }
+@container (width < 15rem) { .rec-changes, .rec-change { grid-template-columns: minmax(0, 1fr); gap: 0; } .rec-changes { gap: var(--s-1); } }
 
 /* ── Recibos ── */
 .rec-receipts { display: grid; gap: var(--s-2); }

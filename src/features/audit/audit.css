@@ -30,6 +30,21 @@
 /* Aquí no se corta nada: lo que dice una entrada se lee entero, y las palabras solo se parten cuando ya no caben. */
 .aud-list .ui-row__two { display: block; hyphens: manual; }
 @container (width < 15rem) { .aud-list .ui-row__two { hyphens: auto; } }
+/* Teléfono estrecho o letra grande: la cifra y la hora bajan bajo la frase, que se queda con todo el ancho. */
+@container (15rem <= width < 22rem) {
+  .aud-list .ui-row__lead { align-self: start; }
+  .aud-list .ui-row__main { flex-wrap: wrap; row-gap: var(--s-1); }
+  .aud-list .ui-row__text { flex: 1 1 0; }
+  .aud-list .ui-row__trail { order: 1; flex: 1 0 100%; flex-direction: row; flex-wrap: wrap; justify-content: space-between; align-items: baseline; column-gap: var(--s-3); padding-inline-start: calc(2.5rem + var(--s-3)); }
+  .aud-list .ui-row__trail time { white-space: nowrap; }
+  .aud-list .ui-row__main:has(> .ui-row__extra) { grid-template-columns: auto minmax(0, 1fr); }
+  .aud-list .ui-row__extra ~ .ui-row__trail { grid-area: 2 / 2; padding-inline-start: 0; }
+  .aud-list .ui-row__extra { grid-area: 3 / 1 / 4 / -1; }
+  /* Con «Deshacer», el botón va al final, en su renglón. */
+  .aud-list .ui-row-swipe--stacked > .ui-row { display: flex; flex-wrap: wrap; }
+  .aud-list .ui-row-swipe--stacked .ui-row__main { display: flex; flex-basis: 100%; }
+  .aud-list .ui-row-swipe--stacked .ui-row__control { margin-inline-start: auto; }
+}
 .aud-mark__did {
   position: absolute; inset: auto -0.375rem -0.375rem auto;
   display: grid; place-items: center; inline-size: 1.375rem; block-size: 1.375rem;

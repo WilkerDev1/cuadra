@@ -316,3 +316,14 @@ export function newsLines(e: AuditEntry, ctx: ChangeContext): ChangeLine[] {
     return !(says(did ?? title, l.new) || (NAMING.has(l.path) && l.new === title));
   });
 }
+
+/** Más larga que esto, una línea de cambio ya no cabe en un renglón. */
+export const LONG_CHANGE = 28;
+
+/** En una lista, de dos textos largos que empiezan igual se enseña desde donde cambian: si no, el corte se come el cambio. */
+export function fromChange(old: string, now: string): [string, string] {
+  let same = 0;
+  while (same < old.length && old[same] === now[same]) same += 1;
+  const cut = same > LONG_CHANGE ? old.lastIndexOf(' ', same - 12) : -1;
+  return cut > 0 ? [`…${old.slice(cut + 1)}`, `…${now.slice(cut + 1)}`] : [old, now];
+}
