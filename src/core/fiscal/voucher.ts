@@ -102,6 +102,9 @@ export function parseVoucher(text: string): Result<Voucher, VoucherError> {
   return fail('characters', fixed.ok ? fixed.value.value : fixed.error.suggestion);
 }
 
+/** Nota de crédito, en papel o electrónica: resta de lo que corrige. Pide el número ya normalizado. */
+export const isCreditNote = (number: string | null): boolean => number !== null && /^(?:B04|E34)\d/.test(number);
+
 /** ¿Está intentando ser un NCF? Para no reclamarle la forma a un «Recibo 45» o a una factura del exterior. */
 export function looksLikeVoucher(text: string): boolean {
   const s = text.normalize('NFKC').toUpperCase().trim();

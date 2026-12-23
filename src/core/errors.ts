@@ -66,6 +66,11 @@ export const ERROR_CODES = [
   'invalid_auto_lock',
   'crypto_unavailable', // sin crypto.subtle (contexto no seguro: http://ip-de-la-red)
   // 0.2: periodos cerrados, fijos y deudas.
+  'fiscal_profile_invalid', // una respuesta del perfil fiscal no es de las posibles: details.field
+  'fiscal_profile_missing',
+  'fiscal_sequence_invalid', // details.reason: 'prefix' | 'range' | 'overlap' | 'date'
+  'fiscal_sequence_unavailable', // details.reason: 'none' | 'exhausted' | 'expired', details.prefix
+  'ecf_invalid', // details.reason: el de EcfProblem, 'no_link' o 'direction'
   'period_closed', // la fecha cae en un periodo cerrado: details.throughDate
   'closing_not_latest', // solo se reabre el último cierre: details.throughDate
   'closing_already_reopened',

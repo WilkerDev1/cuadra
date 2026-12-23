@@ -3,10 +3,8 @@
 import { obligationsFor, type Obligation } from '../fiscal/do/obligations';
 import { shiftMonth } from '../fiscal/do/holidays';
 import type { FiscalProfile } from '../fiscal/do/types';
-import type { TaxIdValue } from '../fiscal/tax-id';
 import type { SqlExecutor } from '../ports';
 import { minorOf } from '../services/queries';
-import { selectColumns, type FiscalProfileRecord } from '../sql/rows';
 import type { AccountType, Id, IsoDate, Minor } from '../types';
 
 export interface PendingPeriod {
@@ -107,26 +105,7 @@ export async function receiptsMissing(tx: SqlExecutor, period: PendingPeriod): P
 
 // ── Lo que se declara ────────────────────────────────────────────────────────────────
 
-/** El perfil que valía ese día en cada espacio. */
-export async function readProfiles(tx: SqlExecutor, workspaceIds: readonly Id[], date: IsoDate): Promise<Map<Id, FiscalProfile>> {
-  const rows = await tx.all<FiscalProfileRecord>(
-    `SELECT ${selectColumns('fiscal_profiles', 'p')} FROM json_each(?) j CROSS JOIN fiscal_profiles p ON p.workspace_id = j.value WHERE p.from_date <= ? ORDER BY p.from_date`, [JSON.stringify(workspaceIds), date]);
-  return new Map(
-    rows.map((r) => [
-      r.workspace_id,
-      {
-        legalName: r.legal_name,
-        taxId: r.tax_id === null ? null : { kind: r.tax_id_kind as TaxIdValue['kind'], value: r.tax_id },
-        person: r.person as FiscalProfile['person'],
-        regime: r.regime as FiscalProfile['regime'],
-        size: r.size as FiscalProfile['size'],
-        fiscalYearEnd: r.fiscal_year_end as FiscalProfile['fiscalYearEnd'],
-        billing: r.billing as FiscalProfile['billing'],
-        hasEmployees: Number(r.has_employees) === 1,
-      },
-    ]),
-  );
-}
+export { readProfiles } from '../services/fiscal-profile';
 
 /** Lo que ya se marcó como presentado: `${obligación}|${periodo}` de cada espacio. */
 export async function readFiled(tx: SqlExecutor, workspaceIds: readonly Id[]): Promise<Map<Id, Set<string>>> {
