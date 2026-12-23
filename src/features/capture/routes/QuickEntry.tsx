@@ -1,12 +1,13 @@
 // /e/:wsId/nuevo?tipo=entrada|salida&cuenta=&desde=:txId  ·  /e/:wsId/nuevo?editar=:txId
 // Decide qué formulario pintar y con qué datos: nuevo, duplicado (`desde`) o edición (`editar`, con las reglas de
 // transferencias y saldos iniciales). El shell pone la hoja / el inspector.
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { Navigate, useSearchParams } from 'react-router';
 import { useSheet } from '../../../app/registry/sheet';
 import { useT } from '../../../i18n';
 import { useAccounts, useTransaction, useWorkspaceId } from '../../../app/data/hooks';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
+import { clearSharedText, peekSharedText } from '../../../app/state/sharedText';
 import type { Transaction } from '../../../core';
 import { EntryForm } from '../components/EntryForm';
 import { OpeningForm } from '../components/OpeningForm';
@@ -15,6 +16,7 @@ import { TransferForm } from '../components/TransferForm';
 import { useCurrency, useToday } from '../hooks';
 import { exprFromMinor } from '../logic/amount';
 import { parseEntryParams, pickAccount, stateFromTransaction, type EntryParams } from '../logic/entry';
+import { clearInbox, peekInbox } from '../logic/inbox';
 import '../capture.css';
 
 export function Component() {
@@ -37,13 +39,17 @@ export function Component() {
     return <Navigate to={`/e/${ws}/transferencia?${q.toString()}`} replace />;
   }
   if (params.fromTxId !== null) return <DuplicateEntry id={params.fromTxId} />;
-  return <NewEntry params={params} monto={search.get('monto')} />;
+  return <NewEntry params={params} monto={search.get('monto')} textMode={search.get('modo') === 'texto'} />;
 }
 
-function NewEntry({ params, monto }: { params: EntryParams; monto: string | null }) {
+function NewEntry({ params, monto, textMode }: { params: EntryParams; monto: string | null; textMode: boolean }) {
   const ws = useWorkspaceId();
   const today = useToday();
   const accounts = useAccounts();
+  // Lo que trae otra pantalla o comparte otra app. Lo compartido se olvida cuando ya se leyó, no antes.
+  const [delivered] = useState(() => peekInbox(ws, 'entry'));
+  const [incoming] = useState(() => (delivered === null ? peekSharedText() : null));
+  useEffect(() => clearInbox(delivered), [delivered]);
   const defaults = useCuadraQuery({
     key: ['capture.defaults', ws],
     tables: ['settings'],
@@ -55,7 +61,13 @@ function NewEntry({ params, monto }: { params: EntryParams; monto: string | null
   if (accountId === null) return <NoAccounts />;
   const kind = params.kind === 'income' || params.kind === 'expense' ? params.kind : (defaults.data?.kind ?? 'expense');
   const expr = monto !== null && /^[0-9.+\-*]+$/.test(monto) ? monto : '';
-  return <EntryForm initial={{ kind, accountId, expr, date: today, description: '', notes: '', values: {} }} />;
+  return (
+    <EntryForm
+      key={textMode ? 'texto' : 'campos'}
+      initial={{ kind, accountId, expr, date: today, description: '', notes: '', values: {} }}
+      quick={{ incoming, onIncomingRead: clearSharedText, reading: delivered, open: textMode }}
+    />
+  );
 }
 
 function DuplicateEntry({ id }: { id: string }) {

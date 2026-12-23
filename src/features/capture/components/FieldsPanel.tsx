@@ -59,15 +59,16 @@ export function FieldsPanel({ fields, values, onChange, today, exclude, rev = 0 
   return (
     <div className="cap-fields">
       {shown.map((f) => (
-        <FieldInput
-          key={`${f.id}:${rev}`}
-          field={f}
-          value={values[f.id]}
-          onChange={(v) => onChange(f.id, v)}
-          today={today}
-          listMode="combobox"
-          {...(f.type === 'list' ? { onCreateOption: (label?: string) => void ask(f, label) } : {})}
-        />
+        <div key={`${f.id}:${rev}`} data-part={`field:${f.id}`}>
+          <FieldInput
+            field={f}
+            value={values[f.id]}
+            onChange={(v) => onChange(f.id, v)}
+            today={today}
+            listMode="combobox"
+            {...(f.type === 'list' ? { onCreateOption: (label?: string) => void ask(f, label) } : {})}
+          />
+        </div>
       ))}
       {error === null ? null : (
         <p className="cap-meta" role="status">

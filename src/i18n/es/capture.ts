@@ -12,6 +12,7 @@ export default {
   'capture.quick.in': 'Entrada',
   'capture.quick.out': 'Salida',
   'capture.quick.transfer': 'Transferencia',
+  'capture.quick.text': 'Escribir o pegar',
   'capture.quick.burst': 'Captura en lote',
 
   'capture.kind.label': 'Tipo',
@@ -118,6 +119,12 @@ export default {
   'capture.grid.issue.option': 'No existe esa opción en la lista.',
   'capture.grid.issue.number': 'No es un número.',
   'capture.grid.issue.bool': 'Escribe sí o no.',
+  'capture.grid.issue.kind': 'Falta el tipo.',
+  'capture.grid.issue.account': 'No existe esa cuenta.',
+  'capture.grid.issue.to': 'Falta la cuenta de destino.',
+  'capture.grid.issue.same': 'Es la misma cuenta de salida.',
+  'capture.grid.issue.applies': 'No aplica a este tipo.',
+  'capture.grid.guessed': 'Dato deducido. Revísalo.',
   'capture.grid.save': 'Guardar lote',
   'capture.grid.saveN': '{n, plural, one {Guardar lote (#)} other {Guardar lote (#)}}',
   'capture.grid.saveAnyway': 'Guardar igual',
@@ -160,4 +167,71 @@ export default {
   'capture.batches.voidBody': '{n, plural, one {Su movimiento quedará tachado en el libro y dejará de sumar.} other {Sus # movimientos quedarán tachados en el libro y dejarán de sumar.}} Puedes restaurarlo después.',
   'capture.batches.reason': 'Motivo (opcional)',
   'capture.batches.reasonExample': 'Registrado dos veces',
+
+  'capture.text.open': 'Escribir o pegar',
+  'capture.text.label': 'Escribe o pega',
+  'capture.text.placeholder': 'pagué 1,500 de luz ayer con Banco',
+  'capture.text.read': 'Leer',
+  'capture.text.cancel': 'Volver al teclado',
+  'capture.text.result': 'Lo que entendimos',
+  'capture.text.understood': 'Entendido. {list}.',
+  'capture.text.value': '{name}: {value}',
+  'capture.text.mark': '{text}: {names}. Cambiar',
+  'capture.text.markCheck': '{text}: {names}. Revísalo',
+  'capture.text.usual': '{name}: {value}. Lo pusimos por costumbre. Cambiar',
+  'capture.text.edit': 'Cambiar el texto',
+  'capture.text.remove': 'Quitar lo leído',
+  'capture.text.none': 'No encontramos un movimiento en ese texto.',
+  'capture.text.declined': 'La operación fue rechazada: no hubo movimiento.',
+  'capture.text.failed': 'No pudimos leer el texto. Inténtalo otra vez.',
+  'capture.text.whichAmount': '¿Cuál es el monto?',
+  'capture.text.noAmount': 'Falta el monto.',
+  'capture.text.foreign': 'El monto está en otra moneda. Escríbelo en {currency}.',
+  'capture.text.severalDates': 'Hay más de una fecha. Revisa cuál es.',
+  'capture.text.noKind': 'No dice si entra o sale. Revisa el tipo.',
+  'capture.text.noAccounts': 'No dice las dos cuentas. Revísalas.',
+
+  'capture.review.title': 'Revisar antes de guardar',
+  'capture.review.caption': 'Filas leídas del texto',
+  'capture.review.defaults': 'Para las filas que no lo dicen',
+  'capture.review.kindIfMissing': 'Tipo si falta',
+  'capture.review.accountIfMissing': 'Cuenta si falta',
+  'capture.review.dateIfMissing': 'Fecha si falta',
+  'capture.review.chooseKind': 'Elegir',
+  'capture.review.source': 'Texto: «{text}»',
+  'capture.review.pickAmount': 'Usar {amount}',
+  'capture.review.save': '{n, plural, =0 {Guardar} one {Guardar # movimiento} other {Guardar # movimientos}}',
+  'capture.review.fix': 'Completa las filas marcadas para poder guardar.',
+  'capture.review.confirmErrors': '{n, plural, one {# fila está incompleta y se queda aquí.} other {# filas están incompletas y se quedan aquí.}} {ok, plural, one {Se guarda la otra.} other {Se guardan las otras #.}}',
+  'capture.review.discardBody': 'Todavía no se guardaron.',
+  'capture.review.truncated': 'El texto era muy largo y no se leyó entero.',
+  'capture.review.totals': '{n, plural, one {Dejamos fuera # renglón con el total.} other {Dejamos fuera # renglones con totales.}}',
+  'capture.review.declined': '{n, plural, one {Dejamos fuera # operación rechazada.} other {Dejamos fuera # operaciones rechazadas.}}',
+  'capture.review.noDescription': 'Sin concepto',
+  'capture.review.editTitle': 'Fila {n}',
+  'capture.review.remove': 'Quitar esta fila',
+  'capture.review.list': 'Movimientos por revisar',
+  'capture.review.sums': 'Entradas {in} · Salidas {out}',
+  'capture.toast.reviewed': '{n, plural, one {Guardado # movimiento} other {Guardados # movimientos}}',
+
+  'capture.ai.open': 'Con tu IA',
+  'capture.ai.title': 'Ordénalo con tu IA',
+  'capture.ai.body': 'Copia las instrucciones, pégalas en la IA que uses junto con tus notas o la foto del recibo, y pega aquí su respuesta.',
+  'capture.ai.warning': 'Lo que pegues en esa IA sale de tu dispositivo.',
+  'capture.ai.copy': 'Copiar instrucciones',
+  'capture.ai.copied': 'Instrucciones copiadas',
+  'capture.ai.copyFailed': 'No se pudo copiar. Selecciona el texto y cópialo.',
+  'capture.ai.prompt': `Convierte mis notas o la foto del recibo en renglones para mi libreta de caja. Hoy es {date}.
+
+Responde solo con los renglones, uno por movimiento, sin explicación ni encabezado, con este formato:
+fecha | tipo | monto | concepto | cuenta | categoría
+
+- fecha: día/mes/año.
+- tipo: entrada, salida o transferencia.
+- monto: solo el número, con punto para los decimales y sin separar los miles. El total pagado, no cada artículo.
+- cuenta: con qué se pagó o dónde entró, si lo dicen mis notas. En una transferencia: origen > destino.
+- Si un dato no aparece o no estás seguro, escribe ?. No inventes nada.
+
+Ejemplo:
+15/11/2026 | salida | 1500.00 | Factura de luz | Banco | Electricidad`,
 } as const;

@@ -1881,6 +1881,24 @@ El panel (`features/home`, `?p=month|quarter|year|12m[:offset]`) dibuja sus dos 
 
 ---
 
+### 5.6 Captura por texto
+
+`parseQuickText(text, ctx)` (`src/core/quicktext`) convierte una frase, una lista o un aviso pegado en borradores. Es puro y determinista: sin red, sin dependencias y sin código de terceros. Cada dato dice de qué trozo del texto salió (`spans`), si viene del texto o de la costumbre (`source`) y con cuánta seguridad (`confidence`). Lo que no está claro queda vacío y se anota en `missing` y `doubts`; con varios montos posibles, `amountOptions` los ofrece y no elige ninguno. Los avisos de banco se leen con reglas generales y ejemplos inventados: no hay formatos de ningún banco probados.
+
+- **Costumbres:** las sugerencias salen de `transactions.suggestDescriptions`, que además del concepto y los valores devuelve el tipo y la cuenta del último uso. Se lee en dos pasadas: con los 50 conceptos más usados por tipo y, si aparecen otros, buscándolos.
+- **Un movimiento** rellena el formulario. `fillEntry` y `fillTransfer` solo tocan lo que el texto dice; `unfill` quita lo que puso la lectura anterior y respeta lo cambiado a mano.
+- **Varios** van a la revisión (`TextReview`), que usa la tabla de captura con Tipo, Cuenta y Hacia por fila. Una fila con algo pendiente no se guarda. Las demás entran con `transactions.createMany` como un solo lote.
+- **Entre pantallas** lo leído viaja en memoria (`logic/inbox.ts`), nunca en la URL.
+- **«Con tu IA»** copia unas instrucciones fijas con la fecha de hoy. No llevan cuentas, categorías ni nada del libro. El formato de renglón es `fecha | tipo | monto | concepto | cuenta | categoría`; `?` es «no se sabe» y una transferencia lleva `origen > destino`.
+
+**Compartir desde Android.** El manifest declara `share_target` por GET (`?titulo=&texto=`). `receiveSharedText` corre antes de pintar nada: saca el texto de la dirección con `replaceState`, lo guarda en memoria y en `sessionStorage`, y abre `#/compartir`, que espera al desbloqueo y pasa a «Nuevo». El texto se borra de `sessionStorage` en cuanto se ha leído.
+
+Qué se garantiza y qué no:
+
+- Con la app instalada responde el service worker, así que el texto no sale del dispositivo. Si el service worker no estuviera (datos del sitio borrados), esa primera petición llegaría al servidor que aloja la app con el texto en la dirección.
+- El texto no queda en la barra de direcciones ni al volver atrás. **Sí queda en el historial del propio navegador**: comprobado en Chromium, que apunta la dirección con que se abrió la página aunque luego cambie. Evitarlo exige recibirlo por POST dentro del service worker.
+- Mientras espera al desbloqueo, el texto está sin cifrar en `sessionStorage`.
+
 ## 6. Datos de demostración
 
 `src/core/demo/` — sin DOM, determinista.
