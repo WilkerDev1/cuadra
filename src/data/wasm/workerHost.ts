@@ -209,6 +209,8 @@ export function createWorkerHost(options: WorkerHostOptions): WorkerHost {
     current.exec('PRAGMA foreign_keys = ON');
     current.exec(mode === 'opfs' ? 'PRAGMA journal_mode = TRUNCATE' : 'PRAGMA journal_mode = MEMORY');
     current.exec('PRAGMA busy_timeout = 3000');
+    // 16 MB en lugar de 2: restaurar y respaldar tardan la mitad (docs/RENDIMIENTO.md). Es un tope, no una reserva.
+    current.exec('PRAGMA cache_size = -16000');
     writeCounter = 0;
     persistedCounter = 0;
 
