@@ -1,7 +1,7 @@
 // Del SummaryResult del núcleo a lo que dibujan la gráfica y la tabla. Puro; montos siempre enteros en unidad
 // menor (las proporciones de pantalla y los porcentajes son flotantes, nunca dinero).
 import { groupFilter } from '../../../core';
-import type { Clock, Field, GroupBy, SummaryGroup, TxFilter } from '../../../core';
+import type { Clock, Field, GroupBy, PeriodUnit, SummaryGroup, TxFilter } from '../../../core';
 import { movementsHref as sharedMovementsHref } from '../../../app/data/txFilterUrl';
 import type { Measure } from './state';
 
@@ -27,23 +27,37 @@ export interface Point {
   id: string;
   label: string;
   value: number;
-  /** Valor del periodo anterior (alineado por posición en el tiempo, por clave en dimensiones). */
+  /** Valor del periodo anterior: en el tiempo, el del mismo sitio (`samePlace`); en dimensiones, el de la misma clave. */
   prev: number | null;
   group: SummaryGroup;
 }
 
-export function buildPoints(groups: readonly SummaryGroup[], measure: Measure, prev: readonly SummaryGroup[] | null, time: boolean): Point[] {
+/**
+ * El grupo anterior que ocupa el mismo sitio en el tiempo: el primero con el primero, el día 1 con el día 1. Entre años,
+ * los días van por fecha: con un 29 de febrero por medio, contar desde el principio los corre uno desde marzo.
+ */
+function samePlace(groups: readonly SummaryGroup[], prev: readonly SummaryGroup[], unit: PeriodUnit): (g: SummaryGroup, i: number) => SummaryGroup | undefined {
+  const [first, before] = [groups[0]?.key ?? '', prev[0]?.key ?? ''];
+  if (unit !== 'day' || first === before || first.slice(4) !== before.slice(4)) return (_, i) => prev[i];
+  const years = Number(first.slice(0, 4)) - Number(before.slice(0, 4));
+  const byDay = new Map(prev.map((g) => [g.key, g]));
+  return ({ key }) => (key === null ? undefined : byDay.get(`${String(Number(key.slice(0, 4)) - years).padStart(4, '0')}${key.slice(4)}`));
+}
+
+/** `unit`: en qué va el tiempo, o `null` si se agrupa por otra cosa. */
+export function buildPoints(groups: readonly SummaryGroup[], measure: Measure, prev: readonly SummaryGroup[] | null, unit: PeriodUnit | null): Point[] {
   const byKey = new Map((prev ?? []).map((g) => [g.key, g]));
-  // En el tiempo, el periodo anterior se alinea desde el final: el último mes con el último mes.
-  const offset = prev === null ? 0 : prev.length - groups.length;
+  const time = unit !== null;
+  const find = prev === null ? () => undefined : time ? samePlace(groups, prev, unit) : (g: SummaryGroup) => byKey.get(g.key);
   return groups.map((g, i) => {
-    const p = prev === null ? undefined : time ? prev[i + offset] : byKey.get(g.key);
+    // En el tiempo, lo que aún no ha llegado, o un 29 de febrero sin pareja, no tiene con qué compararse.
+    const p = find(g, i);
     return {
       key: g.key,
       id: g.key ?? '∅',
       label: g.label,
       value: measureOf(g, measure),
-      prev: prev === null ? null : p === undefined ? 0 : measureOf(p, measure),
+      prev: prev === null || (time && p === undefined) ? null : p === undefined ? 0 : measureOf(p, measure),
       group: g,
     };
   });

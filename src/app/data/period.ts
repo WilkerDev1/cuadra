@@ -2,9 +2,10 @@
 // pestañas lo llevan de una a otra (`carries` en `registry/destinations.ts`).
 import { useCallback, useMemo } from 'react';
 import { useSearchParams } from 'react-router';
-import { addMonths, monthKey, monthRange, presetRange, type DateRange, type IsoDate, type PeriodPreset, type PeriodRules } from '../../core';
+import { addMonths, cashEnd, monthKey, monthRange, presetRange, type DateRange, type IsoDate, type PeriodPreset, type PeriodRules } from '../../core';
+import { dateStyle } from '../../core/dates';
 import { t } from '../../i18n';
-import { formatDate, formatPeriod } from '../../i18n/format';
+import { formatDate, formatDayMonth, formatPeriod } from '../../i18n/format';
 import { useSpaceClock } from './hooks';
 import { formatPeriodParam, PARAM, parsePeriodParam } from './txFilterUrl';
 
@@ -18,13 +19,16 @@ export function periodDates(period: DateRange, today: IsoDate, rules?: PeriodRul
   return { from, to: to ?? (from !== null && from > today ? from : today) };
 }
 
-/** Unas fechas que son las de «Este año» se llaman «Este año»: una cifra abre su mayor con fechas y el rótulo no cambia. */
+/**
+ * Unas fechas que son las de «Este año» se llaman «Este año», también cortadas en hoy, que es hasta donde se cuenta:
+ * una cifra abre su mayor con las fechas que contó y el rótulo no cambia.
+ */
 export function namedPeriod(range: DateRange, today: IsoDate, rules?: PeriodRules): DateRange {
   if ('preset' in range) return range;
   const dates = periodDates(range, today, rules);
   const preset = ANALYSIS_PRESETS.find((p) => {
     const of = periodDates({ preset: p }, today, rules);
-    return of.from === dates.from && of.to === dates.to;
+    return of.from === dates.from && (of.to === dates.to || cashEnd(of, today) === dates.to);
   });
   return preset === undefined ? range : { preset };
 }
@@ -60,13 +64,21 @@ export function useAnalysisPeriod(): AnalysisPeriod {
   }, [raw, clock, setPeriod]);
 }
 
-/** «2026», «noviembre 2026», «T4 2026», «1 mar 2026 al 15 abr 2026» o «hasta el 30 jun 2026». */
-export function periodText(from: IsoDate | null, to: IsoDate): string {
+/**
+ * «2026», «noviembre 2026», «T4 2026», «1–23 dic 2026», «1 mar al 15 abr 2026» o «hasta el 30 jun 2026».
+ * Con `today`, unas fechas sueltas de este año no lo repiten: «1–23 dic».
+ */
+export function periodText(from: IsoDate | null, to: IsoDate, today?: IsoDate): string {
   if (from === null) return t('ui.period.until', { to: formatDate(to) });
   if (from.endsWith('-01-01') && to === `${from.slice(0, 4)}-12-31`) return formatPeriod(from, 'year');
   if (from.endsWith('-01') && monthRange(monthKey(to)).to === to) {
     if (from.slice(0, 7) === to.slice(0, 7)) return formatPeriod(from, 'month');
     if (Number(from.slice(5, 7)) % 3 === 1 && addMonths(from, 2).slice(0, 7) === to.slice(0, 7)) return formatPeriod(from, 'quarter');
   }
-  return from === to ? formatDate(from) : t('ui.period.range', { from: formatDate(from), to: formatDate(to) });
+  if (from === to) return formatDate(from);
+  // Con la fecha en letras, el año va una sola vez.
+  if (from.slice(0, 4) !== to.slice(0, 4) || dateStyle() !== 'words') return t('ui.period.range', { from: formatDate(from), to: formatDate(to) });
+  const year = today?.slice(0, 4) === to.slice(0, 4) ? '' : ` ${to.slice(0, 4)}`;
+  const end = `${formatDayMonth(to)}${year}`;
+  return from.slice(0, 7) === to.slice(0, 7) ? `${Number(from.slice(8))}–${end}` : t('ui.period.range', { from: formatDayMonth(from), to: end });
 }

@@ -368,7 +368,7 @@ Español claro, de tú, para quien no sabe contabilidad.
 - Un `h1` por pantalla, `h2` por grupo. Listas con `List`, tablas con `Table`.
 - El monto se lee en palabras («menos cuatro mil pesos»): lo hace `AmountText`.
 - Un gesto siempre tiene su botón. Un color, su palabra o su signo. Un icono, su `label`.
-- Al abrir una hoja el foco entra; al cerrarla vuelve. Lo hace el marco.
+- Al abrir una hoja o un panel el foco entra: al campo con `autoFocus` o, si no hay, al título. A quien ya está escribiendo dentro no se le quita. Al cerrar vuelve. Lo hace el marco (`enterFocus`).
 - A 320 px y con el texto al 200 % no hay desplazamiento lateral ni texto cortado que importe.
 
 ## 9. Prohibido

@@ -101,5 +101,7 @@ it('año fiscal y el mismo tramo del año pasado', () => {
   expect(fiscalYearOf('2026-06-15', 7)).toEqual({ from: '2025-07-01', to: '2026-06-30', label: '2025-2026' });
   expect(fiscalYearOf('2026-07-01', 7)).toEqual({ from: '2026-07-01', to: '2027-06-30', label: '2026-2027' });
   expect(lastYearRange('2025-02-01', '2025-02-28')).toEqual({ from: '2024-02-01', to: '2024-02-29' });
+  // Un año que va por el 28 de febrero se compara con los mismos días: el 29 del bisiesto no entra.
+  expect(lastYearRange('2025-01-01', '2025-02-28', true)).toEqual({ from: '2024-01-01', to: '2024-02-28' });
   expect(lastYearRange('2026-01-01', '2026-06-15')).toEqual({ from: '2025-01-01', to: '2025-06-15' });
 });

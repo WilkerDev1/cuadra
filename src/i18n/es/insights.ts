@@ -44,6 +44,8 @@ export default {
   'insights.compare.disabled': 'Elige un periodo con fechas para comparar',
   'insights.compare.more': '{diff} frente al periodo anterior',
   'insights.compare.same': 'Igual que el periodo anterior',
+  'insights.compare.until.more': '{diff} frente al {date}',
+  'insights.compare.until.same': 'Igual que al {date}',
   'insights.compare.range': 'Periodo anterior: {from} al {to}',
 
   'insights.count.value': '{n, plural, one {# movimiento} other {# movimientos}}',
