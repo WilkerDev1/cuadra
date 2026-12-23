@@ -103,6 +103,45 @@ export interface DebtLedger {
   settlement: Settlement;
 }
 
+/** Lo que falta de una libreta y, de eso, lo vencido. Cada factura con su fecha; lo demás, con la de la deuda. */
+export interface DebtDues {
+  pendingMinor: Minor;
+  overdueMinor: Minor;
+  /** Lo que vence antes de lo que falta; si ya pasó, desde cuándo se espera. */
+  nextDueDate: IsoDate | null;
+}
+/** La única definición de «vencido»: por persona, por deuda y en los totales. */
+export function duesOf(l: DebtLedger | undefined, today: IsoDate): DebtDues {
+  const out: DebtDues = { pendingMinor: 0, overdueMinor: 0, nextDueDate: null };
+  for (const c of l?.charges ?? []) {
+    const left = l!.settlement.pending.get(c.id) ?? 0;
+    if (left === 0) continue;
+    out.pendingMinor = Money.add(out.pendingMinor, left);
+    if (c.dueDate === null) continue;
+    if (c.dueDate < today) out.overdueMinor = Money.add(out.overdueMinor, left);
+    if (out.nextDueDate === null || c.dueDate < out.nextDueDate) out.nextDueDate = c.dueDate;
+  }
+  return out;
+}
+
+/** Una deuda como se enseña: con lo que ya venció y lo próximo que vence. Cerrada, nada. */
+export interface DebtStatus extends DebtSummary {
+  overdueMinor: Minor;
+  nextDueDate: IsoDate | null;
+}
+/** Abiertas primero, por lo que vence antes; luego las cerradas. */
+export async function loadDebtStatus(tx: SqlExecutor, where: Parameters<typeof loadDebts>[1], today: IsoDate): Promise<DebtStatus[]> {
+  const debts = await loadDebts(tx, where);
+  const ledgers = await loadLedgers(tx, 'ids' in where ? { debtIds: where.ids } : { workspaceId: where.workspaceId }, { open: true, ...('ids' in where || where.side === undefined ? {} : { side: where.side }) });
+  const rank = (d: DebtStatus): string => (d.settledAt !== null ? '~~' : (d.nextDueDate ?? '~'));
+  return debts
+    .map((d): DebtStatus => {
+      const { overdueMinor, nextDueDate } = duesOf(ledgers.get(d.id), today);
+      return { ...d, overdueMinor, nextDueDate };
+    })
+    .sort((a, b) => (rank(a) < rank(b) ? -1 : rank(a) > rank(b) ? 1 : 0));
+}
+
 /** El reparto de unas deudas, en una consulta. Con `withInvoices`, solo las que tienen alguna factura emitida; con `open`, las que siguen abiertas. */
 export async function loadLedgers(
   tx: SqlExecutor,

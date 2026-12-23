@@ -264,6 +264,18 @@ const FIGURES: Record<string, (b: Book) => Promise<Paths>> = {
     if (debts.length === 0) return null;
     return { Deudas: sum(debts.map((d) => Math.max(0, d.balanceMinor))), ...(await owedBySide(b, 'owe')), 'el mes de un vistazo': (await b.h.cuadra.forecast.monthly(b.ws)).oweMinor };
   },
+  'Vencido de lo que te deben y de lo que debes': async (b) => {
+    const debts = await b.h.cuadra.debts.list(b.ws);
+    const { items, totals, unnamed } = await b.h.cuadra.contacts.list(b.ws, { includeInactive: true });
+    if (totals.owedOverdueMinor + totals.oweOverdueMinor === 0) return null;
+    const pair = (owed: Minor, owe: Minor) => ({ owed, owe });
+    const late = (side: 'owed' | 'owe') => sum(debts.filter((d) => d.side === side).map((d) => d.overdueMinor));
+    return {
+      Personas: pair(totals.owedOverdueMinor, totals.oweOverdueMinor),
+      'cada persona': pair(sum(items.map((c) => c.owedOverdueMinor)) + unnamed.owedOverdueMinor, sum(items.map((c) => c.oweOverdueMinor)) + unnamed.oweOverdueMinor),
+      'cada deuda': pair(late('owed'), late('owe')),
+    };
+  },
   'Falta por cobrar de las facturas': async (b) => {
     const { items, totals } = await b.h.cuadra.invoices.list(b.ws, { kinds: ['invoice'] });
     if (totals.pendingMinor === 0) return null;

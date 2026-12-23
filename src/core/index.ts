@@ -497,6 +497,7 @@ export type {
   DebtPaymentInput,
   DebtPlainInput,
   DebtsService,
+  DebtStatus,
   DebtTotals,
 } from './services/debts';
 export { MAX_CREDIT_DAYS } from './services/contacts';

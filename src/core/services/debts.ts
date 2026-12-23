@@ -31,7 +31,7 @@ import { assertOpenDates, closedThrough } from '../integrity/period';
 import { cleanName } from './accounts';
 import type { AuditRecordInput } from './audit';
 import { sameContactSql } from './contact-store';
-import { AMOUNT, COUNTS, insertDebtEntries, loadDebts, reopenDebt, requireDebt, warnOverpaid, WITHHELD, type NewDebtEntry } from './debt-store';
+import { AMOUNT, COUNTS, insertDebtEntries, loadDebtStatus, reopenDebt, requireDebt, warnOverpaid, WITHHELD, type DebtStatus, type NewDebtEntry } from './debt-store';
 import { localDay } from './schedule-store';
 import { insertMovements } from './transactions';
 import {
@@ -47,7 +47,7 @@ import { requireWorkspace } from './workspaces';
 
 /** Los libros suman con esta misma definición (core/books/facts.ts). */
 export { AMOUNT as DEBT_LINE_AMOUNT, COUNTS as DEBT_LINE_COUNTS } from './debt-store';
-export { insertDebtEntries, loadDebts, loadLedgers, requireDebt, warnOverpaid, type DebtLedger, type NewDebtEntry } from './debt-store';
+export { insertDebtEntries, loadDebts, loadLedgers, requireDebt, warnOverpaid, type DebtLedger, type DebtStatus, type NewDebtEntry } from './debt-store';
 
 /** El movimiento que hay detrás de una línea. */
 export interface DebtEntryMovement {
@@ -73,7 +73,7 @@ export interface DebtLine extends DebtEntry {
   taxes: TaxAmount[];
   movement: DebtEntryMovement | null;
 }
-export interface DebtDetail extends DebtSummary {
+export interface DebtDetail extends DebtStatus {
   /** De la más vieja a la más nueva. Incluye las anuladas. */
   entries: DebtLine[];
 }
@@ -136,8 +136,8 @@ export interface DebtTotals {
 }
 
 export interface DebtsService {
-  /** Abiertas primero (por vencimiento) y luego las cerradas si se piden. */
-  list(workspaceId: Id, opts?: { side?: DebtSide; includeSettled?: boolean }): Promise<DebtSummary[]>;
+  /** Abiertas primero (por lo que vence antes, contando sus facturas) y luego las cerradas si se piden. */
+  list(workspaceId: Id, opts?: { side?: DebtSide; includeSettled?: boolean }): Promise<DebtStatus[]>;
   get(id: Id): Promise<DebtDetail>;
   create(input: {
     workspaceId: Id;
@@ -554,12 +554,16 @@ export function createDebtsService(deps: CoreDeps): DebtsService {
     async list(workspaceId, opts = {}) {
       return readTx(deps, async (tx) => {
         await requireWorkspace(tx, workspaceId);
-        return loadDebts(tx, { workspaceId, includeSettled: opts.includeSettled ?? false, ...(opts.side === undefined ? {} : { side: opts.side }) });
+        return loadDebtStatus(tx, { workspaceId, includeSettled: opts.includeSettled ?? false, ...(opts.side === undefined ? {} : { side: opts.side }) }, deps.clock.today());
       });
     },
 
     async get(id) {
-      return readTx(deps, async (tx) => ({ ...(await requireDebt(tx, id)), entries: await loadEntries(tx, id) }));
+      return readTx(deps, async (tx) => {
+        const [debt] = await loadDebtStatus(tx, { ids: [id] }, deps.clock.today());
+        if (debt === undefined) throw new DomainError('not_found', { entity: 'debt', id });
+        return { ...debt, entries: await loadEntries(tx, id) };
+      });
     },
 
     async create(input) {

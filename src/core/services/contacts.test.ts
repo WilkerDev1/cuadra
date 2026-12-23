@@ -249,7 +249,7 @@ Gracias`);
       const step = int(0, 9);
       if (step <= 3 || debt === undefined) await fiar(who, int(1, 5_000), date, side);
       else if (step <= 5) await t.cuadra.debts.addPayment(debt.id, { accountId: caja, amountMinor: int(1, 6_000), date });
-      else if (step === 6) await invoice(who, int(1, 9_000), { issueDate: date });
+      else if (step === 6) await invoice(who, int(1, 9_000), { issueDate: date, dueDate: `2026-06-${String(int(Number(date.slice(8)), 30)).padStart(2, '0')}` });
       else if (step === 7) await t.cuadra.debts.settle(debt.id, debt.balanceMinor > 0 ? 'forgiven' : 'paid');
       else {
         const { entries } = await t.cuadra.debts.get(debt.id);
@@ -260,9 +260,20 @@ Gracias`);
     const { items, totals } = await C().list(ws);
     const all = await t.cuadra.debts.totals(ws);
     expect(totals).toMatchObject(all);
+    const debts = await t.cuadra.debts.list(ws);
     for (const c of items) {
       const own = await t.cuadra.debts.totals(ws, { contactId: c.id });
       expect(c).toMatchObject(own);
+      // Lo vencido y lo próximo que vence, igual en la persona que en cada una de sus deudas y en sus fichas.
+      const hers = debts.filter((d) => d.contactId === c.id);
+      const late = (side: string) => hers.filter((d) => d.side === side).reduce((sum, d) => sum + d.overdueMinor, 0);
+      expect([late('owed'), late('owe')]).toEqual([c.owedOverdueMinor, c.oweOverdueMinor]);
+      expect(hers.map((d) => d.nextDueDate).filter((x) => x !== null).sort()[0] ?? null).toBe(c.nextDueDate);
+      const card = (await C().get(c.id)).debts.filter((d) => d.settledAt === null);
+      for (const d of hers) {
+        expect(card.find((x) => x.id === d.id)).toEqual(d);
+        expect(await t.cuadra.debts.get(d.id)).toMatchObject(d);
+      }
       for (const side of ['owed', 'owe'] as const) {
         const net = side === 'owed' ? own.owedMinor - own.owedCreditMinor : own.oweMinor - own.oweCreditMinor;
         for (const from of [undefined, null, '2026-06-08']) {

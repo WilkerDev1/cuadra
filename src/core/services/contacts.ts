@@ -13,11 +13,11 @@ import { Money } from '../money';
 import type { SqlExecutor } from '../ports';
 import { insertSql, recordValues, toCurrency, type ContactRecord } from '../sql/rows';
 import { normalizeSearch } from '../text';
-import type { Contact, ContactKind, Currency, DebtSide, DebtSummary, Id, IsoDate, Minor, Mutation, Schedule, TransactionRow, TxFilter } from '../types';
+import type { Contact, ContactKind, Currency, DebtSide, Id, IsoDate, Minor, Mutation, Schedule, TransactionRow, TxFilter } from '../types';
 import { mutate, readTx, type CoreDeps, type UowCtx } from '../uow';
 import type { AuditRecordInput } from './audit';
 import { CONTACT_COLUMNS, CONTACT_TABLES, loadContact, sameContactSql, toContact, type ContactRow } from './contact-store';
-import { loadDebts, loadLedgers, type DebtLedger } from './debt-store';
+import { duesOf, loadDebtStatus, loadLedgers, type DebtLedger, type DebtStatus } from './debt-store';
 import { insertFieldTx, insertOptionsTx, labelKey } from './fields';
 import { listInvoices, loadIssuer, type InvoicePage, type Issuer } from './invoices';
 import { splitOptionLinks } from './option-links';
@@ -94,7 +94,7 @@ export interface ContactList {
 }
 export interface ContactDetail extends ContactSummary {
   /** Abiertas primero. */
-  debts: DebtSummary[];
+  debts: DebtStatus[];
   invoices: InvoicePage;
   /** Fijos en marcha con él o que pagan sus deudas. */
   schedules: Schedule[];
@@ -141,15 +141,11 @@ const noBalance = (): ContactBalance => ({ owedMinor: 0, oweMinor: 0, owedCredit
 
 function addLedger(sum: ContactBalance, l: DebtLedger, today: IsoDate): void {
   const [due, credit, overdue] = l.side === 'owed' ? (['owedMinor', 'owedCreditMinor', 'owedOverdueMinor'] as const) : (['oweMinor', 'oweCreditMinor', 'oweOverdueMinor'] as const);
+  const own = duesOf(l, today);
   sum[credit] = Money.add(sum[credit], l.settlement.creditMinor);
-  for (const c of l.charges) {
-    const left = l.settlement.pending.get(c.id) ?? 0;
-    if (left === 0) continue;
-    sum[due] = Money.add(sum[due], left);
-    if (c.dueDate === null) continue;
-    if (c.dueDate < today) sum[overdue] = Money.add(sum[overdue], left);
-    if (sum.nextDueDate === null || c.dueDate < sum.nextDueDate) sum.nextDueDate = c.dueDate;
-  }
+  sum[due] = Money.add(sum[due], own.pendingMinor);
+  sum[overdue] = Money.add(sum[overdue], own.overdueMinor);
+  if (own.nextDueDate !== null && (sum.nextDueDate === null || own.nextDueDate < sum.nextDueDate)) sum.nextDueDate = own.nextDueDate;
 }
 
 type SummaryRow = ContactRow & { last_date: IsoDate | null; movements: number; year_in: number; year_out: number };
@@ -383,7 +379,7 @@ export function createContactsService(deps: CoreDeps, queries: Pick<QueriesServi
         const { workspaceId } = contact;
         const same = await tx.all<{ id: Id; field_id: Id }>(`SELECT id, field_id FROM field_options WHERE id IN ${sameContactSql('contact')}`, { contact: contact.id });
         const debtIds = await tx.all<{ id: Id }>(`SELECT id FROM debts WHERE contact_option_id IN ${sameContactSql('contact')}`, { contact: contact.id });
-        const debts = debtIds.length === 0 ? [] : await loadDebts(tx, { ids: debtIds.map((d) => d.id) });
+        const debts = debtIds.length === 0 ? [] : await loadDebtStatus(tx, { ids: debtIds.map((d) => d.id) }, today());
         const summary = (await loadSummaries(tx, workspaceId, today())).items.find((c) => c.id === contact.id)!;
         const ids = new Set(same.map((o) => o.id));
         const schedules = (await loadSchedules(tx, workspaceId, { includeEnded: false })).filter(
