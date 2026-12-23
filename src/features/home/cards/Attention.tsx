@@ -4,6 +4,7 @@ import { useRef } from 'react';
 import { Link } from 'react-router';
 import { useWorkspaceId } from '../../../app/data/hooks';
 import { useAttentionLines, usePostable, type Pending } from '../../../app/data/useAttentionLines';
+import { useKeepFocus } from '../../../app/state/useKeepFocus';
 import { useT } from '../../../i18n';
 import { DoneMark, List } from '../../../ui';
 import { PendingRow } from '../components/PendingRow';
@@ -23,11 +24,12 @@ function Now({ ws, data: { lines: now, later, waiting } }: { ws: string; data: P
   const t = useT();
   const dates = usePostable();
   const { lines, done } = useSettling(now, later);
+  const box = useKeepFocus<HTMLElement>();
   const had = useRef(false);
   if (lines.length > 0) had.current = true;
   if (!had.current) return null;
   return (
-    <section className="pend" aria-labelledby="pend-h">
+    <section ref={box} className="pend" aria-labelledby="pend-h">
       <div className="pend__head">
         {/* El nombre va entero en un solo texto: partido entre piezas, el lector mete un espacio antes de la coma. */}
         <h2 id="pend-h" className="t-title-lg">

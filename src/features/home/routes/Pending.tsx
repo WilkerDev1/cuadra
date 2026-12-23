@@ -13,6 +13,7 @@ import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { hrefOf } from '../../../app/registry/links';
 import { useGo } from '../../../app/registry/navigation';
 import { useToday } from '../../../app/state/day';
+import { useKeepFocus } from '../../../app/state/useKeepFocus';
 import { useListKeys } from '../../../app/state/useListKeys';
 import { attentionTotals } from '../../../core';
 import { useT } from '../../../i18n';
@@ -61,6 +62,7 @@ function Board({ data }: { data: Pending }) {
   const side = totalled && asked !== undefined && lines.some((l) => l.side === asked) ? asked : null;
   const { first, groups, chores } = side === null ? whole : arrange(lines, side);
   const keys = useListKeys({ rows: [...groups.flatMap((g) => g.rows), ...chores].map((l) => l.id) });
+  const box = useKeepFocus(keys.ref);
   const row = (line: AttentionLine, dated = true) => <PendingRow key={line.id} line={line} dates={dates(line)} dated={dated} done={done.has(line.id)} menu />;
 
   const totals = attentionTotals(data.lines.flatMap((l) => l.items));
@@ -76,7 +78,7 @@ function Board({ data }: { data: Pending }) {
     </List>
   );
   return (
-    <div ref={keys.ref} className={cx('pend-two', side !== null && 'pend-two--side')}>
+    <div ref={box} className={cx('pend-two', side !== null && 'pend-two--side')}>
       <div className="pend-main">
         {!totalled ? null : (
           <InOut

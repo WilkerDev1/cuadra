@@ -27,6 +27,8 @@ test('de Inicio a Pendientes: posponer quita la fila y baja el número; deshacer
   await page.getByRole('menuitem', { name: 'Mañana' }).click();
   await expect(debt).toHaveCount(0);
   await expect(page.getByText(/^Pospuesto hasta mañana: Julio/).last()).toBeVisible();
+  // La fila se fue: el foco sigue en la lista, no arriba del todo.
+  await expect(list.locator(':focus')).toHaveCount(1);
   await undo(page).click();
   await expect(debt).toBeVisible();
 
@@ -39,6 +41,7 @@ test('de Inicio a Pendientes: posponer quita la fila y baja el número; deshacer
   await expect(days.getByRole('listitem').or(days.getByRole('button'))).not.toHaveCount(0);
   await days.locator('.ui-row__main').nth(3).press('Enter');
   await expect(debt).toHaveCount(0);
+  await expect(list.locator(':focus')).toHaveCount(1);
   // Lo pospuesto se puede traer de vuelta sin esperar a su día.
   await list.getByText('Pospuestos').click();
   await expect(list.getByRole('button', { name: /^Traer ya: Julio/ })).toBeVisible();

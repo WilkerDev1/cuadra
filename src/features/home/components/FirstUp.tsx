@@ -14,7 +14,7 @@ export function FirstUp({ line, dates, done = false }: PendingProps) {
   const t = useT();
   const doneWord = useDoneWord();
   return (
-    <Card variant="forest" as="section" className="pend-first" aria-labelledby="pend-first">
+    <Card variant="forest" as="section" className="pend-first" aria-labelledby="pend-first" data-row={line.id}>
       <h2 id="pend-first" className="visually-hidden">{t('attention.first')}</h2>
       <div className="pend-first__what" key={line.id}>
         {done ? <DoneMark size="3.5rem" play /> : <PendingMark line={line} large />}

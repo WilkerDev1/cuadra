@@ -171,7 +171,9 @@ function Days({ entries, more, loadMore, row }: { entries: readonly AuditEntry[]
   const keys = useListKeys({ rows: rows.map((it) => rowId(it)), scrollTo });
   const { v, virtual, margin, active } = useVirtualDays(items, { ref: keys.ref, ...px, onEnd: loadMore });
   const toggle = useCallback((key: string) => setOpen((now) => new Set(now.has(key) ? [...now].filter((k) => k !== key) : [...now, key])), []);
-  const ctx: RowContext = { ...row, undoing: undo.isPending ? undo.variables.id : null, onUndo: (e) => undo.mutate(e) };
+  // El botón se apaga mientras deshace y luego se va: el foco vuelve a la entrada que se deshizo.
+  const onUndo = (e: AuditEntry) => undo.mutate(e, { onSuccess: () => { if (document.activeElement === document.body) keys.ref.current?.querySelector<HTMLElement>(`[data-row="${CSS.escape(e.id)}"] a[href]`)?.focus({ preventScroll: true }); } });
+  const ctx: RowContext = { ...row, undoing: undo.isPending ? undo.variables.id : null, onUndo };
 
   return (
     <>
