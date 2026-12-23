@@ -2,7 +2,7 @@
 // Nada de lo que se lee aquí está guardado salvo el catálogo, sus enlaces y los asientos. Las reglas están en
 // core/books/rules.ts y el SQL en core/books/facts.ts; este archivo valida, escribe y arma los documentos.
 import { canonicalOf } from '../canonical';
-import { addDays, addMonths, isIsoDate, monthKey, monthRange, previousRange } from '../dates';
+import { addDays, addMonths, isIsoDate, monthKey, monthRange, sameDaysBefore } from '../dates';
 import { CLASS_DIGIT, DEFAULT_PREFIX, isEngineKey, isLedgerCode, isResultClass, nextCode } from '../books/catalog';
 import { isArchivable, type BookAccount, type Chart, type LinkedRef } from '../books/chart';
 import { checkBooks } from '../books/check';
@@ -22,6 +22,7 @@ import { DomainError } from '../errors';
 import { issueVerificationCode, trialFigures } from '../integrity/codes';
 import { assertOpenDates, closedThrough } from '../integrity/period';
 import { MAX_MINOR, Money } from '../money';
+import { cashEnd } from '../recipes';
 import type { SqlExecutor } from '../ports';
 import { insertSql, recordValues, type JournalEntryRecord } from '../sql/rows';
 import type { Id, IsoDate, LedgerClass, Minor, Mutation } from '../types';
@@ -38,10 +39,21 @@ const MAX_PAGE = 1_000;
 const MAX_LINES = 200;
 const LEDGER_CLASSES: readonly LedgerClass[] = ['asset', 'liability', 'equity', 'income', 'cost', 'expense'];
 
-/** Sin `from`, desde que empieza el año fiscal de `to`; con null, desde siempre. Sin `to`, hoy. */
+/**
+ * Sin `from`, desde que empieza el año fiscal de `to`; con null, desde siempre. Sin `to`, hoy. Un periodo que incluye hoy
+ * se cuenta hasta hoy, como en toda la app: el documento dice en `to` hasta dónde llegó. Uno que aún no empieza, entero.
+ */
 export interface BookRange {
   from?: IsoDate | null;
   to?: IsoDate;
+}
+/** `exact`: `to` al pie de la letra. Es para comprobar un código, que ya guarda hasta dónde contaba y no depende del día. */
+export type ExactRange = BookRange & { exact?: boolean };
+/** `asked`: el fin que se pidió. Dice de qué periodo son esos días, y con cuál se comparan. */
+interface Counted {
+  from: IsoDate | null;
+  to: IsoDate;
+  asked: IsoDate;
 }
 export type JournalSource = 'movements' | 'debts' | 'adjustments';
 
@@ -74,9 +86,9 @@ export interface BooksService {
   journal(workspaceId: Id, opts?: BookRange & { limit?: number; cursor?: string; sources?: JournalSource[] }): Promise<JournalBook>;
   /** Mayor de una cuenta, o de varias juntas. `cashOnly` y `loans` son los que trae el flujo de efectivo en `open`. */
   ledger(workspaceId: Id, opts: BookRange & { accountIds: Id[]; limit?: number; cursor?: string; cashOnly?: boolean; loans?: boolean }): Promise<LedgerBook>;
-  trialBalance(workspaceId: Id, opts?: BookRange): Promise<TrialBalance>;
+  trialBalance(workspaceId: Id, opts?: ExactRange): Promise<TrialBalance>;
   incomeStatement(workspaceId: Id, opts?: BookRange & { compare?: CompareWith }): Promise<IncomeStatement>;
-  /** `compareTo`: otra fecha, o el mismo día del año pasado. */
+  /** Una fecha que aún no llega se queda en hoy. `compareTo`: otra fecha, o el mismo día del año pasado. */
   balanceSheet(workspaceId: Id, opts?: { asOf?: IsoDate; compareTo?: IsoDate | 'last_year' }): Promise<BalanceSheet>;
   cashFlow(workspaceId: Id, opts?: { from?: IsoDate; to?: IsoDate; compare?: CompareWith }): Promise<CashFlow>;
   /** El año fiscal de una fecha (hoy) y el anterior. El mes en que empieza es el ajuste `books.fiscalYearStart`. */
@@ -179,18 +191,21 @@ export async function insertEntry(ctx: UowCtx, workspaceId: Id, id: Id, date: Is
 export function createBooksService(deps: CoreDeps, reports: Pick<ReportsService, 'build' | 'preset'>): BooksService {
   const read = <T>(workspaceId: Id, fn: (tx: SqlExecutor, books: Books) => Promise<T>): Promise<T> => readTx(deps, async (tx) => fn(tx, await loadBooks(tx, workspaceId)));
 
-  function rangeOf(books: Books, opts: BookRange): { from: IsoDate | null; to: IsoDate } {
-    const to = opts.to === undefined ? deps.clock.today() : checkDate(opts.to, 'to');
-    const from = opts.from === undefined ? fiscalYearOf(to, books.fiscalYearStart).from : opts.from === null ? null : checkDate(opts.from, 'from');
-    if (from !== null && from > to) throw new DomainError('invalid_date', { from, to, reason: 'range' });
-    return { from, to };
+  function rangeOf(books: Books, opts: ExactRange): Counted {
+    const asked = opts.to === undefined ? deps.clock.today() : checkDate(opts.to, 'to');
+    const from = opts.from === undefined ? fiscalYearOf(asked, books.fiscalYearStart).from : opts.from === null ? null : checkDate(opts.from, 'from');
+    if (from !== null && from > asked) throw new DomainError('invalid_date', { from, to: asked, reason: 'range' });
+    return { from, to: opts.exact === true ? asked : cashEnd({ from, to: asked }, deps.clock.today())!, asked };
   }
+  /** Una fecha suelta: lo de después de hoy todavía no es. */
+  const upToToday = (date: IsoDate): IsoDate => cashEnd({ from: null, to: date }, deps.clock.today())!;
   const headerOf = (books: Books) => ({ workspaceId: books.workspace.id, workspaceName: books.workspace.name, currency: books.workspace.currency });
   /** «El anterior» cuenta los meses como el espacio: con el mes desde el 25, antes del 25 nov al 24 dic va del 25 oct al 24 nov. */
-  const compareRange = async (tx: SqlExecutor, books: Books, kind: CompareWith | undefined, from: IsoDate | null, to: IsoDate): Promise<ComparePeriod | null> => {
+  const compareRange = async (tx: SqlExecutor, books: Books, kind: CompareWith | undefined, { from, to, asked }: Counted): Promise<ComparePeriod | null> => {
     if (kind === undefined || from === null) return null;
-    const range = kind === 'last_year' ? lastYearRange(from, to) : previousRange(from, to, (await spaceClock(tx, deps.clock, books.workspace.id)).rules);
-    return range === null ? null : { with: kind, ...range };
+    // A medias, contra los mismos días de antes; entero, contra otro entero.
+    const range = kind === 'last_year' ? lastYearRange(from, to) : sameDaysBefore({ from, to: asked }, to, (await spaceClock(tx, deps.clock, books.workspace.id)).rules);
+    return { with: kind, ...range };
   };
   const sumOnce = async (tx: SqlExecutor, books: Books, from: IsoDate | null, to: IsoDate): Promise<Sums> =>
     (await sumBook(tx, books.scope, books.chart, books.settlements, { ...(from === null ? {} : { from }), to })).buckets[0]!;
@@ -203,9 +218,9 @@ export function createBooksService(deps: CoreDeps, reports: Pick<ReportsService,
     return trialBalance(books.chart, headerOf(books), range, before, during);
   }
 
-  async function income(tx: SqlExecutor, books: Books, range: { from: IsoDate | null; to: IsoDate }, compare: CompareWith | undefined): Promise<IncomeStatement> {
+  async function income(tx: SqlExecutor, books: Books, range: Counted, compare: CompareWith | undefined): Promise<IncomeStatement> {
     const now = await sumOnce(tx, books, range.from, range.to);
-    const other = await compareRange(tx, books, compare, range.from, range.to);
+    const other = await compareRange(tx, books, compare, range);
     return incomeStatement(books.chart, headerOf(books), range, now, other === null ? null : { ...other, sums: await sumOnce(tx, books, other.from, other.to) });
   }
 
@@ -226,7 +241,7 @@ export function createBooksService(deps: CoreDeps, reports: Pick<ReportsService,
     return balanceSheet(books.chart, headerOf(books), point(0), compareTo === null ? null : point(1), (d) => addDays(d, -1));
   }
 
-  async function cash(tx: SqlExecutor, books: Books, range: { from: IsoDate; to: IsoDate }, compare: CompareWith | undefined): Promise<CashFlow> {
+  async function cash(tx: SqlExecutor, books: Books, range: Counted & { from: IsoDate }, compare: CompareWith | undefined): Promise<CashFlow> {
     const period = async (from: IsoDate, to: IsoDate): Promise<CashPeriod> => {
       const slots = slotsFor(books.chart, { from, to });
       const cells = await readFlowCells(tx, books.scope, { from, to, cuts: slots.cuts });
@@ -235,7 +250,7 @@ export function createBooksService(deps: CoreDeps, reports: Pick<ReportsService,
       return { openingMinor: [...opening].reduce((s, [id, minor]) => (cashIds.has(id) ? s + minor : s), 0), cells, slots };
     };
     const now = await period(range.from, range.to);
-    const other = await compareRange(tx, books, compare, range.from, range.to);
+    const other = await compareRange(tx, books, compare, range);
     return cashFlow(books.chart, headerOf(books), range, now, other === null ? null : { ...other, period: await period(other.from, other.to) });
   }
 
@@ -506,14 +521,14 @@ export function createBooksService(deps: CoreDeps, reports: Pick<ReportsService,
     incomeStatement: (workspaceId, opts = {}) => read(workspaceId, (tx, books) => income(tx, books, rangeOf(books, opts), opts.compare)),
     balanceSheet: (workspaceId, opts = {}) =>
       read(workspaceId, (tx, books) => {
-        const asOf = opts.asOf === undefined ? deps.clock.today() : checkDate(opts.asOf, 'asOf');
+        const asOf = opts.asOf === undefined ? deps.clock.today() : upToToday(checkDate(opts.asOf, 'asOf'));
         const compareTo = opts.compareTo === undefined ? null : opts.compareTo === 'last_year' ? lastYearRange(asOf, asOf).to : checkDate(opts.compareTo, 'compareTo');
         return balance(tx, books, asOf, compareTo);
       }),
     cashFlow: (workspaceId, opts = {}) =>
       read(workspaceId, (tx, books) => {
-        const { from, to } = rangeOf(books, opts);
-        return cash(tx, books, { from: from ?? FIRST_DAY, to }, opts.compare);
+        const range = rangeOf(books, opts);
+        return cash(tx, books, { ...range, from: range.from ?? FIRST_DAY }, opts.compare);
       }),
     fiscalYear: (workspaceId, date) =>
       read(workspaceId, async (_tx, { fiscalYearStart: startMonth }) => {
@@ -562,9 +577,9 @@ export function createBooksService(deps: CoreDeps, reports: Pick<ReportsService,
         }
         return {
           trialBalance: balanceTrial,
-          incomeStatement: await income(tx, books, { from, to }, opts.compare),
+          incomeStatement: await income(tx, books, { ...range, from }, opts.compare),
           balanceSheet: await balance(tx, books, to, opts.compare === undefined ? null : lastYearRange(to, to).to),
-          cashFlow: await cash(tx, books, { from, to }, opts.compare),
+          cashFlow: await cash(tx, books, { ...range, from }, opts.compare),
           journal: { ...headerOf(books), basis: 'accrual', from, to, entries, nextCursor: null },
           ledgers: [...ledgers.values()].map((l) => l.book),
         };
@@ -573,11 +588,11 @@ export function createBooksService(deps: CoreDeps, reports: Pick<ReportsService,
     async issueCode(workspaceId, { trialBalance: { from: start, to, rows } }, title) {
       const from = start ?? FIRST_DAY;
       const recipe = reports.preset('summary', { from, to });
-      const { totals, statement } = await reports.build(workspaceId, recipe);
+      const { totals, statement } = await reports.build(workspaceId, recipe, { exact: true });
       return issueVerificationCode(deps, { workspaceId, kind: 'report', title, content: { recipe, totals, statement, books: { from, to, accounts: trialFigures(rows) } } });
     },
 
-    check: (workspaceId, opts = {}) => read(workspaceId, (tx, books) => checkBooks(tx, books, opts.asOf === undefined ? deps.clock.today() : checkDate(opts.asOf, 'asOf'))),
+    check: (workspaceId, opts = {}) => read(workspaceId, (tx, books) => checkBooks(tx, books, opts.asOf === undefined ? deps.clock.today() : upToToday(checkDate(opts.asOf, 'asOf')))),
 
     // ── Asientos de ajuste ──
     adjust: (input) =>

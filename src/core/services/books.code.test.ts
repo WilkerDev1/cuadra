@@ -43,6 +43,41 @@ describe('código de los libros', () => {
     expect(await k.cuadra.integrity.verifyCode(code)).toMatchObject({ status: 'changed', booksChanged: 2 });
   });
 
+  it('guarda hasta dónde contaba: ni lo fechado después ni que pasen los días cambian un paquete impreso', async () => {
+    await income(k, 700, 'ventas', { date: '2026-06-20' });
+    const june = { from: '2026-06-01', to: '2026-06-30' };
+    const pack = await k.cuadra.books.pack(k.ws, june);
+    expect([pack.trialBalance.to, pack.incomeStatement.net.minor]).toEqual(['2026-06-15', 0]);
+    const { code } = await k.cuadra.books.issueCode(k.ws, pack, 'Junio');
+    for (const day of ['2026-06-20', '2026-07-01', '2026-06-14']) {
+      k.clock.setToday(day);
+      expect(await k.cuadra.integrity.verifyCode(code), day).toMatchObject({ status: 'match', booksChanged: 0 });
+    }
+  });
+
+  it('uno de un mes que aún no empieza se comprueba igual cuando ese mes va por la mitad', async () => {
+    await income(k, 700, 'ventas', { date: '2026-07-05' });
+    await income(k, 300, 'ventas', { date: '2026-07-25' });
+    const pack = await k.cuadra.books.pack(k.ws, { from: '2026-07-01', to: '2026-07-31' });
+    expect(pack.incomeStatement.net.minor).toBe(1_000);
+    const { code } = await k.cuadra.books.issueCode(k.ws, pack, 'Julio');
+    k.clock.setToday('2026-07-10');
+    expect(await k.cuadra.integrity.verifyCode(code)).toMatchObject({ status: 'match', booksChanged: 0 });
+  });
+
+  it('un informe de «Este mes» tampoco cambia al llegar lo que ya estaba fechado', async () => {
+    await income(k, 250, 'ventas', { date: '2026-06-10' });
+    await income(k, 700, 'ventas', { date: '2026-06-20' });
+    const doc = await k.cuadra.reports.build(k.ws, k.cuadra.reports.preset('summary', { preset: 'this_month' }));
+    expect(doc.meta.period).toEqual({ from: '2026-06-01', to: '2026-06-15', label: '1 jun 2026 – 15 jun 2026' });
+    expect([doc.totals.inMinor, doc.statement.inMinor, doc.scheduled]).toEqual([250, 250, { inMinor: 700, outMinor: 0, netMinor: 700 }]);
+    const { code } = await k.cuadra.reports.issueCode(k.ws, doc, 'Junio');
+    k.clock.setToday('2026-06-30');
+    expect(await k.cuadra.integrity.verifyCode(code)).toMatchObject({ status: 'match' });
+    await income(k, 5, 'ventas', { date: '2026-06-12' });
+    expect(await k.cuadra.integrity.verifyCode(code)).toMatchObject({ status: 'changed' });
+  });
+
   it('un informe corriente no habla de libros', async () => {
     const { code } = await k.cuadra.reports.issueCode(k.ws, await k.cuadra.reports.build(k.ws, k.cuadra.reports.preset('summary', { preset: 'all' })), 'Todo');
     expect(await k.cuadra.integrity.verifyCode(code)).toMatchObject({ status: 'match', booksChanged: null });

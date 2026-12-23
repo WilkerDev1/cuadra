@@ -19,6 +19,7 @@ import { COLUMNS, toAuditEntry, type AuditChangeRecord, type AuditLogRecord } fr
 import type {
   Account,
   AuditEntry,
+  CashTotals,
   Currency,
   DateRange,
   Field,
@@ -42,10 +43,12 @@ import {
   minorOf,
   orderFor,
   queryGroups,
+  queryMoney,
   queryTotals,
   selectRows,
   signedSql,
   singleAccountOf,
+  untilToday,
   withoutPeriod,
   withStatus,
   type WsContext,
@@ -62,6 +65,7 @@ export interface ReportDocument {
     ownerName: string;
     logoDataUrl: string | null;
     currency: Currency;
+    /** Lo que se contó: si el periodo incluye hoy, hasta hoy. El que se pidió está en `recipe`. */
     period: { from: IsoDate | null; to: IsoDate | null; label: string };
     generatedAt: Timestamp;
     form: 'summary' | 'detailed' | 'custom';
@@ -73,6 +77,8 @@ export interface ReportDocument {
   statement: StatementLine;
   /** Totales del periodo con el filtro de la receta (los que cubre el código de verificación). */
   totals: Totals;
+  /** Lo que entra y sale con fecha posterior a hoy dentro del periodo pedido. No está en ninguna otra cifra; null si no hay. */
+  scheduled: CashTotals['scheduled'];
   byAccount: Array<{ account: Account } & StatementLine>;
   byField: Array<{ field: Field; groups: SummaryGroup[] }>;
   transfers: Array<{ date: IsoDate; fromAccountId: Id; toAccountId: Id; amountMinor: Minor; description: string }>;
@@ -89,7 +95,8 @@ export interface ReportDocument {
 }
 
 export interface ReportsService {
-  build(workspaceId: Id, recipe: ReportRecipe): Promise<ReportDocument>;
+  /** `exact`: el periodo al pie de la letra, sin cortar en hoy. Es para comprobar un código, que ya guarda hasta dónde contaba. */
+  build(workspaceId: Id, recipe: ReportRecipe, opts?: { exact?: boolean }): Promise<ReportDocument>;
   /** Recetas listas: resumido y detallado (10.1). */
   preset(form: 'summary' | 'detailed', period: DateRange): ReportRecipe;
   /**
@@ -261,14 +268,19 @@ export function createReportsService(deps: CoreDeps): ReportsService {
     return rows.map((r) => toAuditEntry(r, JSON.parse(r.changes_json) as AuditChangeRecord[]));
   }
 
-  async function build(workspaceId: Id, input: ReportRecipe): Promise<ReportDocument> {
+  async function build(workspaceId: Id, input: ReportRecipe, opts: { exact?: boolean } = {}): Promise<ReportDocument> {
     const shaped = checkReportRecipe(input);
     return readTx(deps, async (tx) => {
       const ctx: WsContext = await loadContext(tx, workspaceId);
       const clock = withRules(deps.clock, ctx.rules);
       const { recipe, warnings } = validateRecipe(shaped, ctx.fields);
-      const filter = checkFilter(recipe.filter);
+      // Como en toda la app, lo fechado después de hoy aún no ha entrado ni salido: no suma, y se dice aparte.
+      const asked = checkFilter(recipe.filter);
+      const current = resolvePeriod(untilToday(asked, clock).period, clock);
+      const cut = opts.exact !== true && current.to !== resolvePeriod(asked.period, clock).to;
+      const filter = cut ? untilToday(asked, clock) : asked;
       const range = resolvePeriod(filter.period, clock);
+      const scheduled = cut ? (await queryMoney(tx, workspaceId, withStatus(asked, 'active'), clock)).cash.scheduled : null;
       const sections = new Set(recipe.sections);
       const accountFilter = (filter.accountIds ?? []).filter((id) => ctx.accounts.some((a) => a.id === id));
 
@@ -338,6 +350,7 @@ export function createReportsService(deps: CoreDeps): ReportsService {
         },
         statement,
         totals: await queryTotals(tx, workspaceId, withStatus(filter, 'active'), clock),
+        scheduled,
         byAccount,
         byField,
         transfers,
@@ -370,7 +383,7 @@ export function createReportsService(deps: CoreDeps): ReportsService {
 
   async function issueCode(workspaceId: Id, doc: ReportDocument, title: string): Promise<{ code: string; display: string }> {
     const { from, to } = doc.meta.period;
-    // El periodo impreso, con sus fechas: «este mes» daría otra cosa el mes que viene.
+    // El periodo impreso, con sus fechas y hasta donde contó: «este mes» daría otra cosa mañana.
     const period: DateRange = from === null && to === null ? { preset: 'all' } : { ...(from === null ? {} : { from }), ...(to === null ? {} : { to }) };
     const recipe: ReportRecipe = { ...doc.recipe, filter: { ...doc.recipe.filter, period } };
     return issueVerificationCode(deps, { workspaceId, kind: 'report', title, content: { recipe, totals: doc.totals, statement: doc.statement } });
