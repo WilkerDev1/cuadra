@@ -69,7 +69,7 @@ it('lo que no lleva impuestos sigue sin llevarlos: transferencias, abonos y mont
   const transfer = await rent({ kind: 'transfer', toAccountId: bank });
   expect((await post(transfer, '2026-04-01')).taxes).toEqual([]);
   expect(await codeOf(t.cuadra.schedules.post(transfer, '2026-05-01', { taxes: taxes('itbis_18') }))).toBe('tax_not_applicable');
-  const debt = (await t.cuadra.debts.create({ workspaceId: ws, side: 'owe', name: 'Préstamo', initial: { kind: 'plain', amountMinor: 500_000, date: '2026-04-01' } })).value;
+  const debt = (await t.cuadra.debts.create({ workspaceId: ws, side: 'owe', name: 'Préstamo', initial: { amountMinor: 500_000, date: '2026-04-01' } })).value;
   expect((await post(await rent({ debtId: debt.id }), '2026-04-01')).taxes).toEqual([]);
   expect((await post(await rent(), '2026-04-01', { amountMinor: 0 })).taxes).toEqual([]);
 });

@@ -10,7 +10,8 @@
 import { diffDays } from './dates';
 import { DomainError } from './errors';
 import { MAX_MINOR, Money } from './money';
-import type { Id, InvoiceKind, InvoiceLine, IsoDate, Minor } from './types';
+import { computeTaxes, isVatWithholding, taxRejected, type TaxRules } from './tax-math';
+import type { Id, InvoiceKind, InvoiceLine, IsoDate, Minor, TaxAmount } from './types';
 
 export const MAX_QUANTITY_MILLI = 1_000_000_000_000;
 const RATE = 10_000;
@@ -95,6 +96,49 @@ export function invoiceTotals(lines: readonly InvoiceLine[]): InvoiceTotals {
     totalMinor = Money.add(totalMinor, l.totalMinor);
   }
   return { subtotalMinor: Money.add(Money.sub(totalMinor, taxMinor), discountMinor), discountMinor, taxMinor, totalMinor };
+}
+
+// ── Cobrar cuando el cliente retiene ─────────────────────────────────────────────────
+
+export interface Collection {
+  /** Lo que baja la deuda: lo que entra más lo que se retuvo. */
+  grossMinor: Minor;
+  withheldMinor: Minor;
+  /** Lo que entra de verdad. */
+  totalMinor: Minor;
+  /** Los impuestos del cobro. Si se retiene ITBIS van también las líneas de ITBIS, que solo sirven de base. */
+  taxes: TaxAmount[];
+}
+
+/**
+ * Cobrar `grossMinor` de una factura reteniendo `withhold`: la base y el ITBIS son la parte que le toca a este cobro de
+ * los de la factura, no lo que saldría de partir el monto por la tasa (una factura puede tener líneas exentas).
+ */
+export function collectionOf(lines: readonly InvoiceLine[], grossMinor: Minor, withhold: readonly Id[], rules: TaxRules): Collection {
+  if (withhold.length === 0) return { grossMinor, withheldMinor: 0, totalMinor: grossMinor, taxes: [] };
+  const { totalMinor, taxMinor } = invoiceTotals(lines);
+  const part = (minor: Minor): Minor => (totalMinor === 0 ? 0 : Money.mulDiv(minor, Math.min(grossMinor, totalMinor), totalMinor));
+  const vats = new Map<Id, { base: Minor; amount: Minor }>();
+  for (const l of lines) {
+    if (l.taxId === null) continue;
+    const v = vats.get(l.taxId) ?? { base: 0, amount: 0 };
+    vats.set(l.taxId, { base: Money.add(v.base, l.totalMinor - l.taxMinor), amount: Money.add(v.amount, l.taxMinor) });
+  }
+  const onVat = withhold.some((id) => rules.has(id) && isVatWithholding(rules.get(id)!));
+  if (onVat && taxMinor === 0) throw taxRejected('needs_vat');
+  // Sin líneas de ITBIS en el cobro, la base de la retención de ISR se dice aparte.
+  const base = Math.min(part(totalMinor - taxMinor), grossMinor);
+  let left = grossMinor;
+  const lent = !onVat
+    ? []
+    : [...vats].map(([taxId, v]) => {
+        const amountMinor = Math.min(part(v.amount), left);
+        const baseMinor = Math.min(part(v.base), left - amountMinor);
+        left -= baseMinor + amountMinor;
+        return { taxId, baseMinor, amountMinor };
+      });
+  const b = computeTaxes('gross', grossMinor, [...lent, ...withhold.map((taxId) => (onVat ? { taxId } : { taxId, baseMinor: base }))], rules);
+  return { grossMinor, withheldMinor: b.withheldMinor, totalMinor: b.totalMinor, taxes: b.lines };
 }
 
 // ── Qué pagó cada abono ──────────────────────────────────────────────────────────────
