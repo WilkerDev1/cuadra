@@ -11,7 +11,7 @@ import { useMoneyFormat } from '../../../app/data/hooks';
 import { useT } from '../../../i18n';
 import { AmountText, cx, useAmountString } from '../../../ui';
 import { getLocale } from '../../../i18n/format';
-import { bucketDays, dayTicks, isWeekend, monthStarts, type Bucket, type BucketRange, type PeriodChart } from '../logic/buckets';
+import { bucketDays, isWeekend, monthStarts, type Bucket, type BucketRange, type PeriodChart } from '../logic/buckets';
 import { flowGeometry, slotIndex, stepIndex } from '../logic/chart';
 import { ChartTip, TipRow } from './ChartTip';
 import { AxisLabels, axisLabel, bucketTitle, useSettled, useWidth } from './shared';
@@ -99,7 +99,7 @@ export function FlowChart({ chart, periodLabel, currency, hrefFor, onOpen }: Flo
   // Separadores discretos: inicio de cada mes en las semanas, cambio de año en los meses.
   const seps =
     grain === 'week' ? monthStarts(buckets).filter((i) => i > 0) : grain === 'month' ? buckets.flatMap((b, i) => (i > 0 && b.key.endsWith('-01') ? [i] : [])) : [];
-  const labeled = grain === 'day' ? dayTicks(buckets, chart.today) : grain === 'week' ? monthStarts(buckets) : buckets.map((_, i) => i);
+  const labeled = chart.ticks;
   const futureX = firstFuture < 0 ? null : firstFuture * geo.slot;
   const stagger = `${Math.min(28, Math.round(360 / Math.max(1, n)))}ms`;
   const metaOf = (b: Bucket) => {

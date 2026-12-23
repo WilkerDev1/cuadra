@@ -23,6 +23,7 @@ import { Related } from '../../../app/registry/related';
 import { useT } from '../../../i18n';
 import { formatDate } from '../../../i18n/format';
 import { AmountText, Banner, Detail, DetailData, DetailHistory, KindBadge, Skeleton, Stamp, type DetailRow } from '../../../ui';
+import { Asked, Similar } from '../components/Follow';
 import { localDay, longDate } from '../components/format';
 import { accountName } from '../components/rowParts';
 import { useNoticeText, useVoid } from '../components/useVoid';
@@ -123,6 +124,8 @@ function Movement({ tx }: { tx: Transaction }) {
         })}
         <Data tx={tx} incomplete={ready ? (fields) => lacksCategory(tx, fields, related) : () => null} />
         <Related wsId={ws} items={items} currency={currency} />
+        <Similar tx={tx} />
+        <Asked tx={tx} />
         <DetailHistory>
           <History id={tx.id} />
         </DetailHistory>

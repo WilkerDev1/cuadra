@@ -11,7 +11,7 @@
 import { addDays, fromIsoDate } from '../dates';
 import { DomainError } from '../errors';
 import { issueVerificationCode } from '../integrity/codes';
-import type { SqlExecutor, SqlValue } from '../ports';
+import type { Clock, SqlExecutor, SqlValue } from '../ports';
 import { describeFilter, isFiltered, parseViewRecipe, resolvePeriod, validateRecipe } from '../recipes';
 import { compileFilter } from '../sql/filter';
 import { COLUMNS, toAuditEntry, type AuditChangeRecord, type AuditLogRecord } from '../sql/rows';
@@ -49,6 +49,7 @@ import {
   withStatus,
   type WsContext,
 } from './queries';
+import { withRules } from './space-clock';
 
 export type { StatementLine } from '../types';
 
@@ -156,6 +157,7 @@ export function createReportsService(deps: CoreDeps): ReportsService {
     filter: TxFilter,
     period: { from: IsoDate | null; to: IsoDate | null },
   ): Promise<Map<Id, StatementLine>> {
+    // El periodo ya viene resuelto: aquí el reloj no decide nada.
     const compiled = compileFilter(withStatus(withoutPeriod(filter), 'active'), { workspaceId, clock });
     const params: Record<string, SqlValue> = { ...compiled.params };
     let before = '0';
@@ -199,7 +201,7 @@ export function createReportsService(deps: CoreDeps): ReportsService {
     return out;
   }
 
-  async function transfersOf(exec: SqlExecutor, workspaceId: Id, filter: TxFilter): Promise<ReportDocument['transfers']> {
+  async function transfersOf(exec: SqlExecutor, workspaceId: Id, filter: TxFilter, clock: Clock): Promise<ReportDocument['transfers']> {
     const compiled = compileFilter(withStatus(filter, 'active'), { workspaceId, clock });
     const rows = await exec.all(
       `SELECT o.date AS date, o.account_id AS f, i.account_id AS tt, o.amount_minor AS amt, o.description AS d
@@ -262,6 +264,7 @@ export function createReportsService(deps: CoreDeps): ReportsService {
     const shaped = checkReportRecipe(input);
     return readTx(deps, async (tx) => {
       const ctx: WsContext = await loadContext(tx, workspaceId);
+      const clock = withRules(deps.clock, ctx.rules);
       const { recipe, warnings } = validateRecipe(shaped, ctx.fields);
       const filter = checkFilter(recipe.filter);
       const range = resolvePeriod(filter.period, clock);
@@ -288,7 +291,7 @@ export function createReportsService(deps: CoreDeps): ReportsService {
       const byField: ReportDocument['byField'] = [];
       if (sections.has('by_field')) {
         const ids = recipe.groupByFieldIds.length > 0 ? recipe.groupByFieldIds : defaultGroupFields(ctx.fields);
-        const dimCtx = { accounts: ctx.accounts, fields: ctx.fields, range, locale: deps.locale };
+        const dimCtx = { accounts: ctx.accounts, fields: ctx.fields, range, locale: deps.locale, rules: ctx.rules };
         for (const fieldId of ids) {
           const field = ctx.fields.find((f) => f.id === fieldId);
           if (field === undefined) continue;
@@ -297,7 +300,7 @@ export function createReportsService(deps: CoreDeps): ReportsService {
         }
       }
 
-      const transfers = sections.has('transfers') ? await transfersOf(tx, workspaceId, filter) : [];
+      const transfers = sections.has('transfers') ? await transfersOf(tx, workspaceId, filter, clock) : [];
 
       // Movimientos (detallado) y anulados aparte: en orden cronológico; saldo corrido si es una cuenta.
       const single = singleAccountOf(filter);

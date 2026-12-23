@@ -1,4 +1,4 @@
-// Cambiar en bloque la fecha o la cuenta, y anular: lo mismo que `transactions.update`, `moveToAccount` y `void` para
+// Cambiar en bloque la fecha o la cuenta, y anular (los impuestos, en bulk-taxes.ts): lo mismo que `transactions.update`, `moveToAccount` y `void` para
 // uno, con las mismas reglas (movement-guard.ts), en UNA acción de historial y con una sola vuelta atrás.
 //
 // - Un movimiento es una unidad entera: los dos lados de una transferencia, todas las partes de una compra dividida.
@@ -11,14 +11,15 @@ import { groupFieldValues, selectColumns, type FieldValueRecord } from '../sql/r
 import type { Id, IsoDate, Mutation, Warning } from '../types';
 import { mutate, readTx, type CoreDeps, type UowCtx } from '../uow';
 import type { AuditRecordInput } from './audit';
-import { loadByIds, selectUnits, STEPS_PER_TRIP, tally, type BulkChangeResult, type BulkSelection, type BulkSkipReason, type Row, type Unit } from './bulk-units';
+import { revertTaxes, taxInBulk } from './bulk-taxes';
+import { loadByIds, recordBulk, selectUnits, STEPS_PER_TRIP, tally, type BulkChangeResult, type BulkSelection, type BulkSkipReason, type Row, type Unit } from './bulk-units';
 import { applyEffects, applyRules, inheritLinks, linksOf, NO_LINKS, rulesFor, type LinkEffect, type MovementLinks, type MovementState } from './movement-guard';
 import { insertMovements, type TxDraft } from './transactions';
 import { assertAccount, assertDate, assertMaxLength, computeWarnings, loadWorkspaceContext, MAX_NOTES_LENGTH, type Contribution, type Leg, type WorkspaceContext } from './validation';
 
-export type BulkMove = { op: 'date'; date: IsoDate } | { op: 'account'; accountId: Id } | { op: 'void'; reason?: string };
+export type BulkMove = { op: 'date'; date: IsoDate } | { op: 'account'; accountId: Id } | { op: 'void'; reason?: string } | { op: 'taxes'; taxIds: readonly Id[] };
 
-const MESSAGES = { date: 'audit.bulk.date', account: 'audit.bulk.account', void: 'audit.bulk.void', revert: 'audit.bulk.revert' } as const;
+const MESSAGES = { date: 'audit.bulk.date', account: 'audit.bulk.account', void: 'audit.bulk.void', taxes: 'audit.bulk.taxes', revert: 'audit.bulk.revert' } as const;
 type Op = BulkMove['op'];
 
 /** Cómo queda una fila. Lo que no se nombra sigue igual. */
@@ -205,25 +206,12 @@ async function writeAccounts(ctx: UowCtx, ws: WorkspaceContext, plan: AccountPla
 
 // ── Las dos puertas ──────────────────────────────────────────────────────────────────
 
-async function record(ctx: UowCtx, workspaceId: Id, input: Pick<AuditRecordInput, 'action' | 'message' | 'changes'> & { result: BulkChangeResult; params: Record<string, unknown> }): Promise<void> {
-  await ctx.audit.record(ctx.tx, {
-    workspaceId,
-    action: input.action,
-    entityType: 'transaction',
-    entityId: null,
-    accountId: null,
-    batchId: null,
-    message: input.message,
-    params: { count: input.result.changed, sumMinor: input.result.totalMinor, ...input.params },
-    changes: input.changes,
-  });
-}
-
 export async function moveInBulk(
   deps: CoreDeps,
   input: { workspaceId: Id; select: BulkSelection; change: BulkMove; dryRun?: boolean },
 ): Promise<Mutation<BulkChangeResult>> {
-  const { workspaceId, change } = input;
+  const { workspaceId, change, select, dryRun } = input;
+  if (change.op === 'taxes') return taxInBulk(deps, { workspaceId, select, taxIds: change.taxIds, ...(dryRun === undefined ? {} : { dryRun }) });
   if (change.op === 'date') assertDate(change.date);
   const reason = change.op === 'void' ? (change.reason ?? '').trim() || null : null;
   if (reason !== null) assertMaxLength(reason, MAX_NOTES_LENGTH, 'notes');
@@ -231,7 +219,7 @@ export async function moveInBulk(
   const read = async (tx: SqlExecutor) => {
     const ws = await loadWorkspaceContext(tx, workspaceId);
     if (change.op === 'account') assertAccount(ws, change.accountId, { isNew: true });
-    return { ws, units: await selectUnits(tx, deps, workspaceId, input.select, { whole: true }) };
+    return { ws, units: await selectUnits(tx, deps, workspaceId, select, { whole: true }) };
   };
   const planOf = async (tx: SqlExecutor, ws: WorkspaceContext, units: Unit[]): Promise<StatePlan | AccountPlan> => {
     if (change.op === 'account') return planAccounts(tx, ws, units, () => change.accountId);
@@ -240,7 +228,7 @@ export async function moveInBulk(
     const skip = (u: Unit): BulkSkipReason | null => (u.rows[0]!.status === 'voided' ? 'voided' : change.op === 'void' && u.rows.some((r) => r.invoiced) ? 'invoiced' : null);
     return planState(tx, ws, units, () => target, { skip });
   };
-  if (input.dryRun === true) {
+  if (dryRun === true) {
     const result = await readTx(deps, async (tx) => {
       const { ws, units } = await read(tx);
       return (await planOf(tx, ws, units)).result;
@@ -258,14 +246,14 @@ export async function moveInBulk(
       changes = [...moved, ...(await applyEffects(ctx, plan.effects))];
     } else changes = await writeAccounts(ctx, ws, plan);
     const params = change.op === 'date' ? { date: change.date } : change.op === 'account' ? { to: ws.accounts.get(change.accountId)!.name, toAccountId: change.accountId } : { reason };
-    await record(ctx, workspaceId, { action: change.op === 'void' ? 'void' : 'edit', message: MESSAGES[change.op], result: plan.result, params: { op: change.op, ...params }, changes });
+    await recordBulk(ctx, workspaceId, { action: change.op === 'void' ? 'void' : 'edit', message: MESSAGES[change.op], result: plan.result, params: { op: change.op, ...params }, changes });
     return plan.result;
   });
 }
 
 const opOf = (params: string | null): Op | null => {
   const op = (JSON.parse(params ?? '{}') as { op?: unknown }).op;
-  return op === 'date' || op === 'account' || op === 'void' ? op : null;
+  return op === 'date' || op === 'account' || op === 'void' || op === 'taxes' ? op : null;
 };
 
 /** ¿Es de aquí, o su vuelta atrás? Los de `reclassify` no llevan `op`. */
@@ -274,6 +262,7 @@ export const isBulkMove = (a: { message: string; params: string | null }): boole
 
 export async function revertMove(deps: CoreDeps, workspaceId: Id, actionId: Id, action: { params: string | null }): Promise<Mutation<BulkChangeResult>> {
   const op = opOf(action.params)!;
+  if (op === 'taxes') return revertTaxes(deps, workspaceId, actionId);
   return mutate(deps, workspaceId, 'bulk.revert', async (ctx) => {
     const ws = await loadWorkspaceContext(ctx.tx, workspaceId);
     const lines = await ctx.tx.all<{ entity_id: Id; path: string; old_value: string | null; later: 0 | 1 }>(
@@ -320,7 +309,7 @@ export async function revertMove(deps: CoreDeps, workspaceId: Id, actionId: Id, 
     }
     if (result.changed === 0) return result;
     const restores = op === 'void' && lines.some((l) => l.path === 'status' && l.old_value === '"active"');
-    await record(ctx, workspaceId, { action: restores ? 'restore' : op === 'void' ? 'void' : 'edit', message: MESSAGES.revert, result, params: { op, reverts: actionId }, changes });
+    await recordBulk(ctx, workspaceId, { action: restores ? 'restore' : op === 'void' ? 'void' : 'edit', message: MESSAGES.revert, result, params: { op, reverts: actionId }, changes });
     return result;
   });
 }

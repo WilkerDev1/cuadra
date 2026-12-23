@@ -109,6 +109,21 @@ export async function shareFile(blob: Blob, name: string, title = name): Promise
   }
 }
 
+/** Comparte un texto por el menú del sistema o, donde no lo hay, lo copia. */
+export async function shareText(text: string): Promise<'shared' | 'copied' | 'cancelled'> {
+  if (typeof navigator.share !== 'function') {
+    await navigator.clipboard.writeText(text);
+    return 'copied';
+  }
+  try {
+    await navigator.share({ text });
+    return 'shared';
+  } catch (e) {
+    if (e instanceof DOMException && e.name === 'AbortError') return 'cancelled';
+    throw e;
+  }
+}
+
 /** Nombre de archivo sin caracteres problemáticos: «Informe-Colmado-La-Esquina-noviembre-2026». */
 export function fileStem(...parts: readonly string[]): string {
   const clean = parts

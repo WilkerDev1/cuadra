@@ -23,6 +23,7 @@ export const feature: FeatureModule = {
       behind: 'movimientos',
       lazy: () => import('./routes/SplitMovement'),
     },
+    { path: 'cambiar', scope: 'workspace', presentation: 'sheet', behind: 'movimientos', titleKey: 'ledger.bulk.title', lazy: () => import('./routes/BulkChange') },
     { path: 'lotes', scope: 'workspace', titleKey: 'ledger.batches.title', lazy: () => import('./routes/Batches') },
     { path: 'lotes/:batchId', scope: 'workspace', titleKey: 'ledger.batch.title', lazy: () => import('./routes/BatchDetail') },
   ],

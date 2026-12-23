@@ -24,6 +24,7 @@ import type { Contact, Currency, DebtSide, FieldValues, Id, Invoice, InvoiceKind
 import { mutate, readTx, type CoreDeps, type UowCtx } from '../uow';
 import type { AuditRecordInput } from './audit';
 import { loadContact, sameContactSql } from './contact-store';
+import { profileOn } from './fiscal-profile';
 import { insertDebtEntries, loadLedgers, reopenDebt, requireDebt } from './debt-store';
 import { addEntry, assertDebtCapacity, assertOption, currentOption, debtTotals, insertDebt, openDebtOf, warnCreditLimit } from './debts';
 import { loadInvoices, NOT_BLANK, requireInvoice, standingOf, type Standing, type StoredInvoice } from './invoice-store';
@@ -266,21 +267,17 @@ export interface InvoicesService {
 
 const refOf = (i: Invoice): InvoiceRef => ({ id: i.id, kind: i.kind, number: i.number, status: i.status, issueDate: i.issueDate, totalMinor: i.totalMinor });
 
-export async function loadIssuer(tx: Pick<SqlExecutor, 'get'>, workspaceId: Id, date: IsoDate): Promise<Issuer> {
+export async function loadIssuer(tx: Pick<SqlExecutor, 'all' | 'get'>, workspaceId: Id, date: IsoDate): Promise<Issuer> {
   const typed = await readWsSetting(tx, workspaceId, 'invoices.issuer');
-  const r = (await tx.get<{ name: string; owner_name: string; logo: string | null; legal_name: string | null; tax_id: string | null; billing: string | null }>(
-    `SELECT w.name, w.owner_name, w.logo_data_url AS logo, p.legal_name, p.tax_id, p.billing FROM workspaces w
-     LEFT JOIN fiscal_profiles p ON p.workspace_id = w.id AND p.from_date = (SELECT MAX(x.from_date) FROM fiscal_profiles x WHERE x.workspace_id = w.id AND x.from_date <= ?)
-     WHERE w.id = ?`,
-    [date, workspaceId],
-  ))!;
+  const r = (await tx.get<{ name: string; owner_name: string; logo: string | null }>('SELECT name, owner_name, logo_data_url AS logo FROM workspaces WHERE id = ?', [workspaceId]))!;
+  const profile = await profileOn(tx, workspaceId, date);
   return {
     ...typed,
     name: r.owner_name.trim() || r.name,
-    legalName: r.legal_name?.trim() || typed.legalName,
-    taxId: r.tax_id ?? typed.taxId,
+    legalName: profile?.legalName.trim() || typed.legalName,
+    taxId: profile?.taxId?.value ?? typed.taxId,
     logoDataUrl: r.logo,
-    electronic: r.billing === 'electronic',
+    electronic: profile?.billing === 'electronic',
   };
 }
 

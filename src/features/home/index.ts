@@ -24,7 +24,7 @@ export const feature: FeatureModule = {
     { id: 'month', titleKey: 'home.kpi.month', order: 20, size: 'full', defaultVisible: true, lazy: () => import('./cards/Month') },
     { id: 'flow', titleKey: 'home.card.flow', order: 30, size: 'full', defaultVisible: true, wide: true, lazy: () => import('./cards/Flow') },
     { id: 'breakdown', titleKey: 'home.card.breakdown', order: 40, size: 'full', defaultVisible: true, wide: true, lazy: () => import('./cards/Split') },
-    { id: 'attention', titleKey: 'home.attention.title', order: 50, size: 'half', defaultVisible: true, lazy: () => import('./cards/Attention') },
+    { id: 'attention', titleKey: 'attention.title', order: 50, size: 'half', defaultVisible: true, lazy: () => import('./cards/Attention') },
     { id: 'accounts', titleKey: 'home.accounts.title', order: 60, size: 'half', defaultVisible: true, lazy: () => import('./cards/Accounts') },
     { id: 'movements', titleKey: 'home.recent.title', order: 70, size: 'half', defaultVisible: true, lazy: () => import('./cards/Movements') },
   ],

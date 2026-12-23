@@ -3,6 +3,7 @@
 // sus palabras no se enseña nunca cruda: `changes.test.ts` lee el núcleo y falla si falta alguna.
 import { isIsoDate, toIsoDate } from '../../core';
 import type { AuditAction, AuditEntry, Field, Id, IsoDate, Minor } from '../../core';
+import { formatMonthName, formatWeekdayName } from '../../i18n/format';
 
 export interface ChangeLine {
   /** Qué cambió: «Monto», «Categoría». */
@@ -154,7 +155,12 @@ export const PREFIXES: Record<string, (rest: string, c: Change, ctx: ChangeConte
     const [round = '', n = ''] = rest.split(':');
     return { label: ctx.t('auditlog.path.paid', { round, n }), say: yesNo };
   },
-  module: (key, _c, ctx) => ({ label: ctx.t(`common.module.${key}`), say: yesNo }),
+  module: (key, _c, ctx) => ({ label: ctx.t(`common.module.${key}`), say: (v, x) => (empty(v) ? null : x.t(v === true ? 'auditlog.value.on' : 'auditlog.value.off')) }),
+  /** Cómo cuenta el tiempo este espacio: el día del mes, el de la semana y el mes del año fiscal, por su nombre. */
+  setting: (key, _c, ctx) => ({
+    label: ctx.t(`auditlog.setting.${key}`),
+    say: (v, x) => (typeof v !== 'number' ? plain(v, x) : key === 'period.weekStart' ? formatWeekdayName(v) : key === 'books.fiscalYearStart' ? formatMonthName(v) : String(v)),
+  }),
 };
 
 export function fieldValueText(v: unknown, field: Field | undefined, ctx: ChangeContext): string | null {

@@ -36,7 +36,7 @@ export function useListKeys<E extends HTMLElement = HTMLDivElement>(options: Lis
   const last = useRef<string | null>(null);
 
   const marks = options.selection !== undefined;
-  const actionKeys = (['c', 'p', 'd', 'a'] as const).filter((k) => options.actions?.[k] !== undefined).join('');
+  const actionKeys = (['c', 'p', 'd', 'a', 'q'] as const).filter((k) => options.actions?.[k] !== undefined).join('');
 
   useEffect(() => {
     const rowEl = (id: string) => ref.current?.querySelector<HTMLElement>(`[data-row="${CSS.escape(id)}"]`) ?? null;

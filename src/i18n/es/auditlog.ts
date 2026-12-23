@@ -163,6 +163,9 @@ export default {
   'auditlog.path.contact.notes': 'Notas',
   'auditlog.path.contact.credit_days': 'Días de crédito',
   'auditlog.path.contact.credit_limit_minor': 'Límite de crédito',
+  'auditlog.setting.period.monthStart': 'Día en que empieza el mes',
+  'auditlog.setting.period.weekStart': 'La semana empieza el',
+  'auditlog.setting.books.fiscalYearStart': 'El año fiscal empieza en',
   'auditlog.value.in': 'Entra',
   'auditlog.value.out': 'Sale',
   'auditlog.value.both': 'Entradas y salidas',
@@ -185,6 +188,8 @@ export default {
   'auditlog.value.contact.supplier': 'Proveedor',
   'auditlog.value.contact.both': 'Cliente y proveedor',
   'auditlog.value.contact.other': 'Otro',
+  'auditlog.value.on': 'Puesto',
+  'auditlog.value.off': 'Quitado',
   'auditlog.value.yes': 'Sí',
   'auditlog.value.no': 'No',
 

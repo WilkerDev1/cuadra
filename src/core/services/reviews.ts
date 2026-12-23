@@ -36,8 +36,10 @@ export interface BookCopy {
   verified: boolean;
   /** Devoluciones que salieron de este libro. */
   returns: Array<{ id: Id; at: Timestamp; count: number }>;
+  /** Se tocó algo después de recibirlo o de la última devolución. */
+  unsent: boolean;
 }
-interface CopyMark extends Omit<BookCopy, 'workspaceId' | 'returns'> {
+interface CopyMark extends Omit<BookCopy, 'workspaceId' | 'returns' | 'unsent'> {
   base: ChainPoint;
   /** `pos`: hasta qué eslabón de la copia llegaba. 0 en las de un libro anterior: sus posiciones ya no son estas. */
   returns: Array<{ id: Id; at: Timestamp; count: number; pos: number }>;
@@ -130,9 +132,13 @@ export interface ReviewsService {
 const MAX_REVIEW_CHARS = 60_000_000;
 
 const markOf = (value: string | undefined): CopyMark | null => (value === undefined ? null : (JSON.parse(value) as CopyMark));
-const publicCopy = (workspaceId: Id, m: CopyMark): BookCopy => ({
-  workspaceId, receivedAt: m.receivedAt, bookAt: m.bookAt, verified: m.verified, returns: m.returns.map(({ id, at, count }) => ({ id, at, count })),
-});
+async function publicCopy(tx: Pick<SqlExecutor, 'get'>, workspaceId: Id, m: CopyMark): Promise<BookCopy> {
+  const seen = Math.max(m.base.pos, m.returns.at(-1)?.pos ?? 0);
+  const later = await tx.get('SELECT 1 FROM audit_chain WHERE scope = ? AND pos > ? LIMIT 1', [workspaceId, seen]);
+  return {
+    workspaceId, receivedAt: m.receivedAt, bookAt: m.bookAt, verified: m.verified, returns: m.returns.map(({ id, at, count }) => ({ id, at, count })), unsent: later !== undefined,
+  };
+}
 
 async function readMark(tx: Pick<SqlExecutor, 'get'>, workspaceId: Id): Promise<CopyMark | null> {
   return markOf((await tx.get<{ value: string }>('SELECT value FROM settings WHERE scope_id = ? AND key = ?', [workspaceId, COPY_KEY]))?.value);
@@ -325,12 +331,14 @@ export function createReviewsService(deps: CoreDeps, backup: BackupService, opti
 
     async copyOf(workspaceId) {
       const mark = await readMark(deps.driver, workspaceId);
-      return mark === null ? null : publicCopy(workspaceId, mark);
+      return mark === null ? null : publicCopy(deps.driver, workspaceId, mark);
     },
     async copies() {
       const rows = await deps.driver.all<{ scope_id: Id; value: string }>(
         `SELECT s.scope_id, s.value FROM settings s JOIN workspaces w ON w.id = s.scope_id WHERE s.key = ? ORDER BY w.sort_order, w.id`, [COPY_KEY]);
-      return rows.map((r) => publicCopy(r.scope_id, markOf(r.value)!));
+      const out: BookCopy[] = [];
+      for (const r of rows) out.push(await publicCopy(deps.driver, r.scope_id, markOf(r.value)!));
+      return out;
     },
 
     async draft(workspaceId) {
@@ -338,7 +346,7 @@ export function createReviewsService(deps: CoreDeps, backup: BackupService, opti
         const mark = await requireMark(tx, workspaceId);
         const ws = await loadWorkspaceContext(tx, workspaceId);
         const found = await collectChanges(tx, ws, mark.base);
-        return { copy: publicCopy(workspaceId, mark), proposals: found.proposals, questions: found.questions, left: found.left, closeThrough: await closedInCopy(tx, workspaceId, mark.base) };
+        return { copy: await publicCopy(tx, workspaceId, mark), proposals: found.proposals, questions: found.questions, left: found.left, closeThrough: await closedInCopy(tx, workspaceId, mark.base) };
       });
     },
 

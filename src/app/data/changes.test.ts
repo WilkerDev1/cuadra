@@ -62,7 +62,7 @@ describe('el historial en palabras', () => {
     expect(say('attachment:a', null, { name: 'recibo.pdf', removed: false })).toBe('Archivo: vacío → recibo.pdf');
     expect(say('attachment:a', { name: 'recibo.pdf', removed: false }, { name: 'recibo.pdf', removed: true })).toBe('Archivo: recibo.pdf → Quitado');
     expect(say('paid:2:5', false, true)).toBe('Ronda 2, número 5: No → Sí');
-    expect(say('module:taxes', false, true)).toBe('Impuestos: No → Sí');
+    expect(say('module:taxes', false, true)).toBe('Impuestos: Quitado → Puesto');
   });
 
   it('un id nunca sale: sale su nombre o nada', () => {

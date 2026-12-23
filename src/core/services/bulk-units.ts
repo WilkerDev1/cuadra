@@ -5,7 +5,9 @@ import { Money } from '../money';
 import type { SqlExecutor, SqlValue } from '../ports';
 import { compileFilter } from '../sql/filter';
 import type { Direction, Id, IsoDate, Minor, TxFilter, TxKind } from '../types';
-import type { CoreDeps } from '../uow';
+import type { CoreDeps, UowCtx } from '../uow';
+import type { AuditRecordInput } from './audit';
+import { spaceClock } from './space-clock';
 
 /**
  * Por qué un movimiento se queda como está:
@@ -138,7 +140,7 @@ export async function loadByIds(tx: SqlExecutor, workspaceId: Id, asked: readonl
 
 export async function selectUnits(tx: SqlExecutor, deps: Pick<CoreDeps, 'clock'>, workspaceId: Id, selection: BulkSelection, opts: { whole?: boolean } = {}): Promise<Unit[]> {
   if ('ids' in selection) return loadByIds(tx, workspaceId, selection.ids, opts);
-  const { where, params } = compileFilter(selection.filter, { workspaceId, clock: deps.clock });
+  const { where, params } = compileFilter(selection.filter, { workspaceId, clock: await spaceClock(tx, deps.clock, workspaceId) });
   const units = await loadUnits(tx, where, params, opts);
   if (selection.except === undefined || selection.except.length === 0) return units;
   const except = new Set(selection.except);
@@ -167,4 +169,19 @@ export function tally(matched: number): { count(u: Unit, outcome: 'changed' | 'u
     },
     result: () => ({ ...r, skipped: SKIP_ORDER.flatMap((reason) => skipped.get(reason) ?? []) }),
   };
+}
+
+/** Un bloque es una sola acción del historial, sin una ficha a la que apuntar. */
+export async function recordBulk(ctx: UowCtx, workspaceId: Id, input: Pick<AuditRecordInput, 'action' | 'message' | 'changes'> & { result: BulkChangeResult; params: Record<string, unknown> }): Promise<void> {
+  await ctx.audit.record(ctx.tx, {
+    workspaceId,
+    action: input.action,
+    entityType: 'transaction',
+    entityId: null,
+    accountId: null,
+    batchId: null,
+    message: input.message,
+    params: { count: input.result.changed, sumMinor: input.result.totalMinor, ...input.params },
+    changes: input.changes,
+  });
 }

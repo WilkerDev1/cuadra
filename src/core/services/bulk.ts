@@ -1,5 +1,5 @@
 // Cambiar en bloque: el mismo valor de campo (categoría, contacto…) a muchos movimientos en UNA acción de
-// historial, con vista previa y vuelta atrás. La fecha, la cuenta y anular van en bulk-moves.ts, por la misma puerta.
+// historial, con vista previa y vuelta atrás. La fecha, la cuenta, los impuestos y anular van en bulk-moves.ts, por la misma puerta.
 //
 // - Se cuentan movimientos, no filas: una transferencia es uno y sus dos lados cambian juntos; las partes pedidas de una
 //   compra dividida cuentan como una.
@@ -48,7 +48,7 @@ export interface SimilarMovements {
 export interface BulkService {
   reclassify(input: ReclassifyInput): Promise<Mutation<BulkChangeResult>>;
   /**
-   * La misma fecha, la misma cuenta o anulados: todo en una acción. Una compra dividida y una transferencia van enteras;
+   * La misma fecha, la misma cuenta, los mismos impuestos o anulados: todo en una acción. Una compra dividida y una transferencia van enteras;
    * cambiar de cuenta anota cada uno otra vez allí, como `transactions.moveToAccount`.
    */
   move(input: BulkMoveInput): Promise<Mutation<BulkChangeResult>>;

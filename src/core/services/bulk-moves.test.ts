@@ -180,6 +180,51 @@ describe('cuenta', () => {
   });
 });
 
+describe('impuestos', () => {
+  let tax: Record<string, Id>;
+  beforeEach(async () => {
+    tax = Object.fromEntries((await c.taxes.enable(ws)).value.flatMap((x) => (x.key === null ? [] : [[x.key, x.id]])));
+  });
+  const vat = () => Object.entries(tax).find(([key]) => /^itbis/.test(key))![1];
+  const taxesOf = async (id: Id) => (await get(id)).taxes.map((x) => [x.taxId, x.amountMinor]);
+
+  it('pone los mismos con su tasa, respeta los escritos a mano y lo devuelve de una vez', async () => {
+    const [a, b] = [await tx(11_800), await tx(23_600)];
+    const byHand = (await c.transactions.create({ accountId: bank, kind: 'expense', date: '2026-06-10', description: 'Recibo', amountMinor: 11_800, taxes: [{ taxId: vat(), amountMinor: 900 }] })).value.id;
+    const { out } = (await c.transactions.createTransfer({ fromAccountId: bank, toAccountId: cash, amountMinor: 50, date: '2026-06-10', description: 'A caja' })).value;
+    const m = await move([a, b, byHand, out.id], { op: 'taxes', taxIds: [vat()] });
+    expect(m.value).toMatchObject({ matched: 4, changed: 2, unchanged: 1, outMinor: 35_400 });
+    expect(skips(m.value)).toEqual({ not_applicable: [out.id] });
+    expect([await taxesOf(a), await taxesOf(b), await taxesOf(byHand)]).toEqual([[[vat(), 1_800]], [[vat(), 3_600]], [[vat(), 900]]]);
+    expect((await c.audit.list(ws, { limit: 1 })).items[0]).toMatchObject({ message: 'audit.bulk.taxes', params: { op: 'taxes', count: 2 } });
+    await c.transactions.update(b, { amountMinor: 11_800 });
+    const back = await c.bulk.revert(m.auditActionId!);
+    expect(back.value).toMatchObject({ changed: 1 });
+    expect(skips(back.value)).toEqual({ changed_later: [b] });
+    expect(await taxesOf(a)).toEqual([]);
+    await ok();
+  });
+
+  it('sin ninguno, los quita, y al deshacer vuelven con sus montos', async () => {
+    const id = (await c.transactions.create({ accountId: bank, kind: 'expense', date: '2026-06-10', description: 'Recibo', amountMinor: 11_800, taxes: [{ taxId: vat(), amountMinor: 900 }] })).value.id;
+    const dry = await move([id], { op: 'taxes', taxIds: [] }, true);
+    expect([dry.value.changed, dry.auditActionId, (await taxesOf(id)).length]).toEqual([1, null, 1]);
+    const m = await move([id], { op: 'taxes', taxIds: [] });
+    expect(await taxesOf(id)).toEqual([]);
+    await c.bulk.revert(m.auditActionId!);
+    expect(await taxesOf(id)).toEqual([[vat(), 900]]);
+    await ok();
+  });
+
+  it('lo anulado y lo cerrado se quedan; un impuesto de otro espacio no existe', async () => {
+    const [may, gone, free] = [await tx(100, { date: '2026-05-10' }), await tx(200), await tx(11_800)];
+    await c.transactions.void(gone);
+    await c.closings.close(ws, { throughDate: '2026-05-31' });
+    expect(skips((await move([may, gone, free], { op: 'taxes', taxIds: [vat()] })).value)).toEqual({ voided: [gone], period_closed: [may] });
+    expect(await codeOf(move([free], { op: 'taxes', taxIds: ['otro'] }))).toBe('not_found');
+  });
+});
+
 describe('categoría y compras divididas', () => {
   it('no pone la misma categoría a todas las partes; a una sola, sí', async () => {
     const parts = await bought();

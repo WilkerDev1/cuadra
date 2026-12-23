@@ -7,6 +7,7 @@ import { DomainError } from '../errors';
 import { Money } from '../money';
 import type { StatementLayout } from '../statements/types';
 import { parseProfile, PAY_CADENCES, type PayCadence, type Profile } from '../profile';
+import { CALENDAR, LAST_MONTH_START } from '../dates';
 import type { Id, InvoiceKind, Minor, Timestamp } from '../types';
 import { mutate, type CoreDeps, type UowCtx } from '../uow';
 
@@ -49,12 +50,18 @@ export interface WorkspaceSettingsMap {
   'modules.offered': Record<string, Timestamp>;
   /** Suscripciones propuestas a las que se dijo que no (ScheduleSuggestion.key). */
   'subscriptions.dismissed': string[];
+  /** Cómo salió la última verificación del libro. La escribe la pantalla que verifica, al terminar. */
+  'integrity.last': { checkedAt: Timestamp; problemCount: number } | null;
   /** Hasta cuánto es un gasto hormiga. null: el que sale de lo que gasta cada quien. */
   'smallSpend.capMinor': Minor | null;
   /** Lo que se contestó al empezar (core/profile). null: el espacio nació sin preguntas. */
   profile: Profile | null;
   /** De qué cobro a qué cobro se mira el dinero. */
   'period.unit': PayCadence;
+  /** Día en que empieza el mes, 1 a 28 (core/dates PeriodRules). */
+  'period.monthStart': number;
+  /** 1: la semana empieza el lunes; 7: el domingo. */
+  'period.weekStart': 1 | 7;
   /** Tareas del principio que ya no hay que enseñar (ProfileService.tasks). */
   'setup.done': string[];
   /** Esperar el doble sueldo en diciembre si hay un sueldo fijo. */
@@ -169,13 +176,26 @@ export const WORKSPACE_SETTINGS_SPEC: { [K in keyof WorkspaceSettingsMap]: Spec<
   'subscriptions.dismissed': { fallback: [], valid: isStringArray },
   profile: { fallback: null, valid: (v): v is Profile | null => v === null || parseProfile(v) !== null },
   'period.unit': { fallback: 'month', valid: (v): v is PayCadence => (PAY_CADENCES as readonly unknown[]).includes(v) },
+  'period.monthStart': { fallback: CALENDAR.monthStart, valid: (v): v is number => Number.isInteger(v) && (v as number) >= 1 && (v as number) <= LAST_MONTH_START },
+  'period.weekStart': { fallback: CALENDAR.weekStart, valid: (v): v is 1 | 7 => v === 1 || v === 7 },
   'setup.done': { fallback: [], valid: isStringArray },
   'salary.bonus': { fallback: true, valid: isBool },
+  'integrity.last': {
+    fallback: null,
+    valid: (v): v is WorkspaceSettingsMap['integrity.last'] => {
+      if (v === null) return true;
+      const x = v as { checkedAt?: unknown; problemCount?: unknown };
+      return typeof v === 'object' && isDate(x.checkedAt) && Number.isSafeInteger(x.problemCount) && (x.problemCount as number) >= 0;
+    },
+  },
   'smallSpend.capMinor': { fallback: null, valid: (v): v is Minor | null => v === null || (Money.isValidAmount(v) && v > 0) },
   'books.fiscalYearStart': { fallback: 1, valid: isFiscalMonth },
   'invoices.issuer': { fallback: { legalName: '', taxId: '', address: '', phone: '', email: '', footer: '' }, valid: isIssuer },
   'invoices.start': { fallback: {}, valid: isStartNumbers },
 };
+
+/** Cambian cómo se lee el libro sin tocar ni un movimiento: queda en el historial quién manda desde cuándo. */
+const READS_THE_BOOK: ReadonlySet<string> = new Set<keyof WorkspaceSettingsMap>(['period.monthStart', 'period.weekStart', 'books.fiscalYearStart']);
 
 function specOf(table: Record<string, Spec<unknown>>, key: string): Spec<unknown> {
   const spec = Object.hasOwn(table, key) ? table[key] : undefined;
@@ -203,18 +223,20 @@ export async function readWsSetting<K extends keyof WorkspaceSettingsMap>(tx: Pi
   return (row === undefined ? fallbackOf(spec) : valueOf(spec, row.value)) as WorkspaceSettingsMap[K];
 }
 
-/** Escribe un ajuste ya dentro de una transacción (crear un espacio con su marco). */
-async function writeTx(ctx: UowCtx, scope: string, key: string, value: unknown, table: Record<string, Spec<unknown>>): Promise<void> {
+/** Escribe un ajuste ya dentro de una transacción (crear un espacio con su marco). Devuelve si cambió algo. */
+async function writeTx(ctx: UowCtx, scope: string, key: string, value: unknown, table: Record<string, Spec<unknown>>): Promise<{ old: unknown } | null> {
   if (!specOf(table, key).valid(value)) throw new DomainError('invalid_setting', { key, reason: 'invalid_value' });
   const json = JSON.stringify(value);
   const current = await ctx.tx.get<{ value: string }>('SELECT value FROM settings WHERE scope_id = ? AND key = ?', [scope, key]);
-  if (current?.value === json) return;
+  const old = current === undefined ? fallbackOf(specOf(table, key)) : valueOf(specOf(table, key), current.value);
+  if (current?.value === json) return null;
   await ctx.tx.run(
     `INSERT INTO settings (scope_id, key, value, updated_at) VALUES (?, ?, ?, ?)
      ON CONFLICT (scope_id, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
     [scope, key, json, ctx.clock.now().toISOString()],
   );
   ctx.touch('settings');
+  return JSON.stringify(old) === json ? null : { old };
 }
 
 export async function writeSpaceSetupTx(ctx: UowCtx, workspaceId: Id, setup: SpaceSetup): Promise<void> {
@@ -250,11 +272,20 @@ export function createSettingsService(deps: CoreDeps): SettingsService {
     if (entries.length === 0) return;
     const workspaceId = scope === '' ? null : scope;
     await mutate(deps, workspaceId, `settings.${entries.map(([key]) => key).join('+')}`, async (ctx) => {
-      if (workspaceId !== null) {
-        const ws = await ctx.tx.get('SELECT id FROM workspaces WHERE id = ?', [workspaceId]);
-        if (ws === undefined) throw new DomainError('not_found', { entity: 'workspace', id: workspaceId });
+      const ws = workspaceId === null ? undefined : await ctx.tx.get<{ name: string }>('SELECT name FROM workspaces WHERE id = ?', [workspaceId]);
+      if (workspaceId !== null && ws === undefined) throw new DomainError('not_found', { entity: 'workspace', id: workspaceId });
+      const changes: Array<{ entityId: Id; path: string; old: unknown; new: unknown }> = [];
+      for (const [key, value] of entries) {
+        const changed = await writeTx(ctx, scope, key, value, table);
+        if (changed !== null && workspaceId !== null && READS_THE_BOOK.has(key)) changes.push({ entityId: workspaceId, path: `setting:${key}`, old: changed.old, new: value });
       }
-      for (const [key, value] of entries) await writeTx(ctx, scope, key, value, table);
+      if (changes.length === 0) return;
+      // Los montos no cambian, pero lo que suma cada período sí: hay que volver a leerlos.
+      ctx.touch('transactions');
+      await ctx.audit.record(ctx.tx, {
+        workspaceId, action: 'config', entityType: 'workspace', entityId: workspaceId, accountId: null, batchId: null,
+        message: 'audit.workspace.periods', params: { name: ws!.name }, changes,
+      });
     });
   }
 
