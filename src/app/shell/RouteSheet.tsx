@@ -1,7 +1,7 @@
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useBlocker, useLocation, useNavigate, type BlockerFunction } from 'react-router';
 import { useT } from '../../i18n';
-import { Dialog } from '../../ui';
+import { Dialog, Sheet } from '../../ui';
 import { InspectorContext, InspectorPanel } from '../registry/inspector';
 import { SheetContext, type SheetApi } from '../registry/sheet';
 import type { Trail } from '../registry/trail';
@@ -61,6 +61,7 @@ export function RouteSheet({ trail, handle, main, children }: { trail: Trail; ha
       if (live.current === pathname) setMeta((m) => ({ ...(m.path === pathname ? m : { path: pathname, dirty: false, title: null }), ...part }));
     };
     return {
+      depth: trail.below,
       mode,
       close,
       back,
@@ -71,7 +72,7 @@ export function RouteSheet({ trail, handle, main, children }: { trail: Trail; ha
       },
       setTitle: (value) => patch({ title: value }),
     };
-  }, [mode, close, back, pathname]);
+  }, [mode, close, back, pathname, trail.below]);
 
   // Salir con cambios sin guardar por otro camino (barra lateral, cambio de espacio, Atrás del navegador) pregunta como
   // lo hace la ×. Cambiar solo la búsqueda (?tipo=…) no sale de la hoja.
@@ -149,13 +150,23 @@ export function RouteSheet({ trail, handle, main, children }: { trail: Trail; ha
   );
 
   if (gone) return null;
+  const body = (
+    <div key={pathname} ref={content} className="sheet-step" data-way={way}>
+      {children}
+    </div>
+  );
+  const frame = { title: shownTitle, onClose: close, ...(trail.below > 0 ? { onBack: back } : {}), step: key, dirty };
   return (
     <SheetContext.Provider value={api}>
-      <InspectorPanel title={shownTitle} onClose={close} {...(trail.below > 0 ? { onBack: back } : {})} step={key} dirty={dirty} height={handle?.sheetHeight ?? 'tall'}>
-        <div key={pathname} ref={content} className="sheet-step" data-way={way}>
-          {children}
-        </div>
-      </InspectorPanel>
+      {handle?.presentation === 'task' ? (
+        <Sheet open variant="full" {...frame}>
+          {body}
+        </Sheet>
+      ) : (
+        <InspectorPanel {...frame} height={handle?.sheetHeight ?? 'tall'}>
+          {body}
+        </InspectorPanel>
+      )}
       <Dialog
         open={blocker.state === 'blocked'}
         variant="destructive"

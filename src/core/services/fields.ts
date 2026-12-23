@@ -16,6 +16,7 @@ import {
 import { editDistance, normalizeSearch } from '../text';
 import type { AppliesTo, Field, FieldOption, FieldRole, FieldType, Id, Mutation } from '../types';
 import { mutate, readTx, type CoreDeps, type UowCtx } from '../uow';
+import { warnContactBalance } from './contacts';
 import { assertRoleFree, countOptionUses, countRoleUses, mergeOptionLinks, optionLinksWarning } from './option-links';
 import { requireWorkspace } from './workspaces';
 import { assertMaxLength, MAX_LABEL_LENGTH } from './validation';
@@ -383,6 +384,7 @@ export function createFieldsService(deps: CoreDeps): FieldsService {
       if (current.merged_into_id !== null) throw new DomainError('option_inactive', { optionId, reason: 'merged', mergedIntoId: current.merged_into_id });
       if (active) await assertOptionLabelFree(ctx.tx, current.field_id, current.label, optionId);
       else {
+        await warnContactBalance(ctx, workspaceId, optionId);
         const linked = await optionLinksWarning(ctx.tx, optionId);
         if (linked !== null) ctx.warn(linked);
       }

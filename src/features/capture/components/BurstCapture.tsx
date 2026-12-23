@@ -3,6 +3,7 @@
 // al visor para corregirla. «Cerrar lote (n)» guarda todo como UN lote; si no cuadra con el control, pide confirmar.
 import { Target } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
+import { AccountPicker } from '../../../app/data/pickers';
 import { useAccounts, useFormSchema, useWorkspaceId } from '../../../app/data/hooks';
 import type { FieldValues, Id, Minor } from '../../../core';
 import { t as tGlobal, useT } from '../../../i18n';
@@ -12,7 +13,6 @@ import { useCurrency, useOptionCounts, useSignedAmount, useToday } from '../hook
 import { exprFromMinor, parseAmountText } from '../logic/amount';
 import { controlGate, removeLine, remaining, sumLines, toCaptureRows, upsertLine, type BurstLine } from '../logic/burst';
 import { categoryField, resolveDescription, topOptions, type EntryKind } from '../logic/entry';
-import { AccountPicker } from './AccountPicker';
 import { AmountEntry } from './AmountEntry';
 import { DescriptionInput } from './DescriptionInput';
 import { MiniTape } from './Tape';
@@ -227,7 +227,7 @@ export function BurstCapture({ initialAccountId, initialKind }: { initialAccount
             <AccountPicker
               accounts={accounts}
               value={accountId}
-              variant="list"
+              layout="inline"
               label={t('account.label')}
               onChange={(id) => {
                 setAccountId(id);

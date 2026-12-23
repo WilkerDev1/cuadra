@@ -141,7 +141,7 @@ export function findRegistryProblems(features: readonly FeatureModule[]): string
   if (features.filter((f) => f.lockScreen !== undefined && !f.id.startsWith('_')).length > 1) problems.push('más de una lockScreen');
   for (const f of features) {
     for (const r of f.routes ?? []) {
-      if (r.presentation === 'sheet' && r.scope === 'root') problems.push(`ruta sheet en scope root: ${f.id}/${r.path}`);
+      if ((r.presentation === 'sheet' || r.presentation === 'task') && r.scope === 'root') problems.push(`ruta sheet en scope root: ${f.id}/${r.path}`);
     }
   }
   return problems;

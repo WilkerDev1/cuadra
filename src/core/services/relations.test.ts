@@ -2,9 +2,9 @@
 // pantalla y el guardado dijeran cosas distintas, esta prueba falla.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createTestCuadra, TEST_TODAY, type TestCuadra } from '../../test/harness';
+import { seedInvoice } from '../../test/invoices';
 import { addDays } from '../dates';
 import { isDomainError } from '../errors';
-import { insertSql, recordValues } from '../sql/rows';
 import type { EntityRef, Field, Id, Minor, Mutation, Transaction } from '../types';
 import { codeOf, seedAccount, seedField, seedWorkspace } from './movements.testkit';
 import type { LockedOp, Related } from './relations';
@@ -44,14 +44,7 @@ async function statement(ids: Id[], status: 'open' | 'done'): Promise<Id> {
   }
   return id;
 }
-const invoice = async (data: Record<string, unknown> = {}) => {
-  const id = h.ids.next();
-  await h.driver.run(insertSql('invoices'), recordValues('invoices', {
-    id, workspace_id: ws, kind: 'invoice', number: 7, status: 'issued', contact_option_id: null, issue_date: '2026-06-01', due_date: null, fiscal_number: null, category_option_id: null, notes: '',
-    subtotal_minor: 50_000, discount_minor: 0, tax_minor: 0, total_minor: 50_000, quote_id: null, debt_entry_id: null, issued_at: T, voided_at: null, void_reason: null, created_at: T, updated_at: T, related_invoice_id: null, ...data,
-  } as Parameters<typeof recordValues<'invoices'>>[1]));
-  return id;
-};
+const invoice = (data: Parameters<typeof seedInvoice>[2] = {}) => seedInvoice(h, ws, { number: 7, ...data });
 const field = async (role: 'category' | 'contact'): Promise<Field> => (await h.cuadra.fields.list(ws)).find((f) => f.role === role)!;
 
 /** Lo que dice la libreta al intentarlo. null: se pudo, y se deja como estaba. */

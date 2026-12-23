@@ -148,6 +148,37 @@ export default {
   'audit.debt.paid': 'Se saldó la deuda «{name}»',
   'audit.debt.forgiven': 'Se perdonó la deuda «{name}»',
   'audit.debt.reopen': 'Se reabrió la deuda «{name}»',
+  'audit.debt.apply_payment': 'Se cambió a qué facturas fue un abono de «{name}»',
+
+  // ── Facturas, cotizaciones y notas de crédito ──
+  'audit.invoice.create': 'Se empezó una factura para «{name}»',
+  'audit.invoice.edit': 'Se cambió el borrador de factura de «{name}»',
+  'audit.invoice.discard': 'Se descartó el borrador de factura de «{name}»',
+  'audit.invoice.issue': 'Se emitió la factura n.º {number} a «{name}»',
+  'audit.invoice.collect': 'Se cobró la factura n.º {number} de «{name}»',
+  'audit.invoice.void': 'Se anuló la factura n.º {number} de «{name}»: {reason}',
+  'audit.quote.create': 'Se empezó una cotización para «{name}»',
+  'audit.quote.edit': 'Se cambió el borrador de cotización de «{name}»',
+  'audit.quote.discard': 'Se descartó el borrador de cotización de «{name}»',
+  'audit.quote.issue': 'Se emitió la cotización n.º {number} a «{name}»',
+  'audit.quote.void': 'Se anuló la cotización n.º {number} de «{name}»: {reason}',
+  'audit.contact.create': 'Se añadió a «{name}»',
+  'audit.contact.edit': 'Se cambiaron los datos de «{name}»',
+  'audit.credit.create': 'Se empezó una nota de crédito para «{name}»',
+  'audit.credit.edit': 'Se cambió el borrador de nota de crédito de «{name}»',
+  'audit.credit.discard': 'Se descartó el borrador de nota de crédito de «{name}»',
+  'audit.credit.issue': 'Se emitió la nota de crédito n.º {number} a «{name}»',
+  'audit.credit.void': 'Se anuló la nota de crédito n.º {number} de «{name}»: {reason}',
+
+  // ── Impuestos ──
+  'audit.tax.set_default': 'Se eligieron los impuestos de «{label}»',
+  'audit.tax.clear_default': '«{label}» ya no propone impuestos',
+  'audit.tax.enable': 'Se activaron los impuestos',
+  'audit.tax.create': 'Se creó el impuesto «{name}»',
+  'audit.tax.edit': 'Se cambió el impuesto «{name}»',
+  'audit.tax.rate': 'Desde el {from}, «{oldName}» pasa a ser «{name}»',
+  'audit.tax.deactivate': 'Se desactivó el impuesto «{name}»',
+  'audit.tax.reactivate': 'Se reactivó el impuesto «{name}»',
 
   // ── Verificación ──
   'audit.integrity.start': '{movements, plural, =0 {Se activó la verificación} one {Se activó la verificación con # movimiento} other {Se activó la verificación con # movimientos}}',
@@ -169,6 +200,14 @@ export default {
   'audit.signal.review': 'Se marcó una señal como revisada',
   'audit.signal.review_note': 'Se marcó una señal como revisada: {note}',
   'audit.signal.unreview': 'Una señal volvió a quedar sin revisar',
+
+  // ── Comprobantes ──
+  'audit.voucher.add': 'Se puso el comprobante {number}',
+  'audit.voucher.none': 'Se dijo que no tiene comprobante',
+  'audit.voucher.edit': 'Se cambió el comprobante {number}',
+  'audit.voucher.link': 'El comprobante {number} respalda algo más',
+  'audit.voucher.unlink': 'El comprobante {number} dejó de respaldar algo',
+  'audit.voucher.void': 'Se anuló el comprobante {number}: {reason}',
 
   // ── Libros ──
   'audit.books.create': 'Se creó la cuenta {code} {name} del catálogo',

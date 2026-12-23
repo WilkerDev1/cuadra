@@ -65,7 +65,7 @@ export function trailOf(routes: RouteObject[], location: { pathname: string; sta
 export function spotOf(routes: RouteObject[], location: { pathname: string; search: string; key: string; state: unknown }): Spot {
   const leaf = matchRoutes(routes, location.pathname)?.at(-1);
   const wsId = leaf?.params['wsId'] ?? null;
-  const sheet = wsId !== null && handleOf(leaf?.route)?.presentation === 'sheet';
+  const sheet = wsId !== null && ['sheet', 'task'].includes(handleOf(leaf?.route)?.presentation ?? 'page');
   return { path: location.pathname + location.search, wsId, sheet, key: location.key, trail: sheet ? trailOf(routes, location) : null };
 }
 

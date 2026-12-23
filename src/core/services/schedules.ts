@@ -15,7 +15,8 @@ import type { SqlExecutor } from '../ports';
 import { LINK_DAYS, matchSchedules, scheduleMismatch, type MatchableMovement, type ScheduleMatch } from '../schedule-match';
 import { invalidRuleField, monthlyEquivalent, occurrenceOn, occurrencesBetween, rebaseRule, ruleDays, type RuleOccurrence } from '../schedule-rule';
 import { assertOpenDates, closedThrough } from '../integrity/period';
-import { fieldValueToRecord, insertSql, recordValues } from '../sql/rows';
+import { fieldValueToRecord, insertSql, parseTaxes, recordValues, taxesJsonSql } from '../sql/rows';
+import { taxInForce, taxRejected, type TaxInput } from '../tax-math';
 import type {
   AgendaItem,
   DebtSummary,
@@ -34,7 +35,7 @@ import type {
 } from '../types';
 import { mutate, readTx, type CoreDeps, type UowCtx } from '../uow';
 import type { AuditRecordInput } from './audit';
-import { debtMovementKind, insertDebtEntries, loadDebts, principalToStore, requireDebt, warnOverpaid, type NewDebtEntry } from './debts';
+import { debtMovementKind, insertDebtEntries, loadDebts, loadLedgers, principalToStore, requireDebt, warnOverpaid, type DebtLedger, type NewDebtEntry } from './debts';
 import {
   loadOccurrences,
   loadSchedules,
@@ -53,6 +54,7 @@ import {
 import { bonusItem, cardItems } from './agenda-extras';
 import { receiptHeadSql, receiptMinorSql } from './receipts';
 import { suggestSchedules, type ScheduleSuggestion } from './schedule-suggest';
+import { defaultTaxes, type TaxHint } from './taxes';
 import { insertMovements, livePartsOf, loadOne, workspaceOfTransaction, type Loaded, type TransferDraft, type TxDraft } from './transactions';
 import {
   assertDate,
@@ -154,6 +156,8 @@ export interface PostOverrides {
   values?: Record<Id, FieldValue | null>; // se suman a los del fijo; null = vaciar
   /** En fijos que pagan una deuda: cuánto va a la deuda. El resto son intereses. */
   principalMinor?: Minor;
+  /** Los impuestos de esta vez. Sin darlos, los de la última; `[]`, ninguno. */
+  taxes?: readonly TaxInput[];
 }
 export interface OccurrenceRef {
   scheduleId: Id;
@@ -224,18 +228,23 @@ export interface UpcomingState {
   schedules: Schedule[];
   rows: ReadonlyMap<Id, OccurrenceRows>;
   debts: ReadonlyMap<Id, DebtSummary>;
+  /** Por dentro, las que llevan facturas: cada una vence cuando dice ella, no su libreta. */
+  ledgers: ReadonlyMap<Id, DebtLedger>;
   closed: IsoDate | null;
 }
 
 export async function loadUpcoming(tx: SqlExecutor, workspaceId: Id, today: IsoDate, opts: { includeEnded?: boolean } = {}): Promise<UpcomingState> {
   const ws = await loadWorkspaceContext(tx, workspaceId);
   const debts = await loadDebts(tx, { workspaceId, includeSettled: true });
+  // Solo factura quien tiene clientes que deben: los demás no pagan otro viaje.
+  const invoiced = debts.some((d) => d.side === 'owed' && d.contactId !== null && d.settledAt === null && d.balanceMinor > 0);
   return {
     today,
     ws,
     schedules: await loadSchedules(tx, workspaceId, { includeEnded: opts.includeEnded ?? false }),
     rows: await loadOccurrences(tx, { workspaceId }),
     debts: new Map(debts.map((d) => [d.id, d])),
+    ledgers: invoiced ? await loadLedgers(tx, { workspaceId }, { withInvoices: true, open: true }) : new Map(),
     closed: await closedThrough(tx, workspaceId),
   };
 }
@@ -312,33 +321,55 @@ export function scheduleItems(st: UpcomingState, to: IsoDate): ScheduleAgendaIte
   });
 }
 
-/** Deudas abiertas con vencimiento hasta `to`: solo lo que sus propios fijos no llegan a cubrir para esa fecha. */
+/** Lo que vence de una deuda: cada factura en su fecha y lo demás en la de la deuda. Sin fecha no vence. */
+function dueParts(st: UpcomingState, d: DebtSummary): Array<{ date: IsoDate; amountMinor: Minor; invoice?: { id: Id; number: number } }> {
+  const ledger = st.ledgers.get(d.id);
+  if (ledger === undefined) return d.dueDate === null ? [] : [{ date: d.dueDate, amountMinor: d.balanceMinor }];
+  const parts: ReturnType<typeof dueParts> = [];
+  let rest: Minor = 0;
+  for (const c of ledger.charges) {
+    const amountMinor = ledger.settlement.pending.get(c.id) ?? 0;
+    if (amountMinor === 0) continue;
+    if (c.invoiceId === null) rest = Money.add(rest, amountMinor);
+    else if (c.dueDate !== null) parts.push({ date: c.dueDate, amountMinor, invoice: { id: c.invoiceId, number: c.invoiceNumber ?? 0 } });
+  }
+  if (rest > 0 && d.dueDate !== null) parts.push({ date: d.dueDate, amountMinor: rest });
+  return parts.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+}
+
+/** Deudas y facturas abiertas que vencen hasta `to`: solo lo que los fijos de esa deuda no llegan a cubrir para esa fecha. */
 export function debtItems(st: UpcomingState, scheduled: readonly ScheduleAgendaItem[], to: IsoDate): ScheduleAgendaItem[] {
   const out: ScheduleAgendaItem[] = [];
   for (const d of st.debts.values()) {
-    if (d.settledAt !== null || d.dueDate === null || d.dueDate > to || d.balanceMinor <= 0) continue;
-    const limit = d.dueDate > st.today ? d.dueDate : st.today;
-    let amountMinor = d.balanceMinor;
-    for (const it of scheduled) if (it.debtId === d.id && it.date <= limit) amountMinor -= it.amountMinor;
-    if (amountMinor <= 0) continue;
-    out.push({
-      key: `d:${d.id}`,
-      source: 'debt',
-      date: d.dueDate,
-      dueDate: d.dueDate,
-      description: d.name,
-      kind: debtMovementKind(d.side, 'payment'),
-      amountMinor,
-      amountIsEstimate: false,
-      accountId: null,
-      toAccountId: null,
-      scheduleId: null,
-      debtId: d.id,
-      transactionId: null,
-      mode: null,
-      state: stateOf(d.dueDate, st.today),
-      reason: 'confirm',
-    });
+    if (d.settledAt !== null || d.balanceMinor <= 0) continue;
+    const planned = scheduled.filter((it) => it.debtId === d.id);
+    let used: Minor = 0;
+    for (const part of dueParts(st, d)) {
+      if (part.date > to) break;
+      const limit = part.date > st.today ? part.date : st.today;
+      const covered = Math.min(part.amountMinor, Math.max(0, planned.reduce((sum, it) => (it.date <= limit ? sum + it.amountMinor : sum), 0) - used));
+      used += covered;
+      if (covered === part.amountMinor) continue;
+      out.push({
+        key: part.invoice === undefined ? `d:${d.id}` : `i:${part.invoice.id}`,
+        source: part.invoice === undefined ? 'debt' : 'invoice',
+        date: part.date,
+        dueDate: part.date,
+        description: d.name,
+        kind: debtMovementKind(d.side, 'payment'),
+        amountMinor: part.amountMinor - covered,
+        amountIsEstimate: false,
+        accountId: null,
+        toAccountId: null,
+        scheduleId: null,
+        debtId: d.id,
+        ...(part.invoice === undefined ? {} : { invoice: part.invoice }),
+        transactionId: null,
+        mode: null,
+        state: stateOf(part.date, st.today),
+        reason: 'confirm',
+      });
+    }
   }
   return out;
 }
@@ -570,10 +601,11 @@ export async function planPost(tx: SqlExecutor, st: UpcomingState, ref: Occurren
     values: presentValues(values),
   };
   const accountId = ref.accountId ?? s.accountId;
+  if (s.kind === 'transfer' && ref.taxes !== undefined && ref.taxes.length > 0) throw taxRejected('movement', pick(ref));
   const draft: TxDraft | TransferDraft =
     s.kind === 'transfer'
       ? { fromAccountId: accountId, toAccountId: ref.toAccountId ?? (s.toAccountId as Id), ...common }
-      : { accountId, kind: s.kind, ...common };
+      : { accountId, kind: s.kind, ...common, ...(ref.taxes === undefined ? {} : { taxes: ref.taxes }) };
   const legs = draftLegs(draft);
   await resolveForeignAccounts(tx, st.ws, legs.map((l) => l.accountId));
   if (legs.length === 2 && legs[0]!.accountId === legs[1]!.accountId) throw new DomainError('transfer_same_account', { accountId });
@@ -596,9 +628,44 @@ async function afterPayment(ctx: UowCtx, st: UpcomingState, debtId: Id): Promise
   if (before !== undefined) ctx.fact(debtCleared(after, before, after));
 }
 
+/**
+ * Los impuestos que no se dijeron: los que llevó este fijo la última vez que se registró (también si fue ninguno) y,
+ * la primera vez, los que le tocarían a un movimiento igual. Siempre con la tasa de su fecha y calculados sobre lo que
+ * se paga ahora. Lo que abona una deuda no lleva: los llevó la compra. Sin impuestos en el espacio no hay viaje.
+ */
+async function withTaxes(tx: SqlExecutor, ws: WorkspaceContext, plans: readonly PostPlan[]): Promise<Array<TxDraft | TransferDraft>> {
+  const drafts = plans.map((p) => p.draft);
+  const asking = plans.flatMap((p, i) => ('accountId' in p.draft && p.draft.taxes === undefined && p.schedule.debtId === null && p.draft.amountMinor > 0 ? [{ i, draft: p.draft, s: p.schedule }] : []));
+  if (ws.taxes.size === 0 || asking.length === 0) return drafts;
+  const rows = await tx.all<{ schedule_id: Id; taxes: string }>(
+    `SELECT s.value AS schedule_id, ${taxesJsonSql('t.id')} AS taxes FROM json_each(?) s JOIN transactions t ON t.id = (
+       SELECT x.id FROM schedule_occurrences o JOIN transactions x ON x.id = o.transaction_id
+       WHERE o.schedule_id = s.value AND x.status = 'active' AND x.kind IN ('income', 'expense') ORDER BY o.due_date DESC LIMIT 1)`,
+    [JSON.stringify([...new Set(asking.map((a) => a.s.id))])],
+  );
+  const last = new Map(rows.map((r) => [r.schedule_id, parseTaxes(r.taxes).map((x) => x.taxId)]));
+  const optionOf = (draft: TxDraft, role: 'category' | 'contact'): Id | null => {
+    const v = Object.entries(draft.values ?? {}).find(([fieldId, x]) => x?.type === 'list' && ws.fields.get(fieldId)?.role === role)?.[1];
+    return v?.type === 'list' ? v.optionId : null;
+  };
+  const first = asking.filter((a) => !last.has(a.s.id));
+  const hints = first.map(({ draft }): TaxHint => ({
+    direction: draft.kind === 'income' ? 'in' : 'out', date: draft.date, categoryOptionId: optionOf(draft, 'category'), contactId: optionOf(draft, 'contact'),
+  }));
+  const usual = await defaultTaxes(tx, ws.taxes, ws.workspace.id, hints);
+  for (const { i, draft, s } of asking) {
+    const direction = draft.kind === 'income' ? 'in' : 'out';
+    const ids = (last.get(s.id) ?? []).flatMap((id) => taxInForce(ws.taxes, id, draft.date) ?? []);
+    const mine = ids.filter((id) => ['both', direction].includes(ws.taxes.get(id)!.appliesTo)).map((taxId) => ({ taxId }));
+    const taxes = last.has(s.id) ? mine : usual[first.findIndex((f) => f.i === i)]!;
+    if (taxes.length > 0) drafts[i] = { ...draft, taxes };
+  }
+  return drafts;
+}
+
 /** Anota lo planeado: movimientos, estado de cada fecha y abonos a deudas. Sin historial: lo escribe quien llama. */
 export async function writePosts(ctx: UowCtx, st: UpcomingState, plans: readonly PostPlan[]): Promise<{ posted: PostedOccurrence[]; changes: AuditRecordInput['changes'] }> {
-  const inserted = await insertMovements(ctx, st.ws, plans.map((p) => p.draft));
+  const inserted = await insertMovements(ctx, st.ws, await withTaxes(ctx.tx, st.ws, plans));
   const posted = plans.map((p, i) => ({ scheduleId: p.schedule.id, dueDate: p.dueDate, transaction: inserted.items[i]![0]! }));
   await writeOccurrences(ctx, posted.map((p) => ({ scheduleId: p.scheduleId, dueDate: p.dueDate, status: 'posted', transactionId: p.transaction.id })));
   const entries = plans.flatMap((p, i): NewDebtEntry[] => {
