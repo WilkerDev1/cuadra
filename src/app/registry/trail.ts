@@ -10,7 +10,7 @@ export interface Trail {
   linked: boolean;
   /** Dirección de la página de detrás, con su filtro. */
   bg: string;
-  /** `location.key` de esa página, para volver al mismo desplazamiento y a la misma fila. */
+  /** La entrada de esa página (`entryKey`), para volver al mismo desplazamiento y a la misma fila. */
   key: string | null;
 }
 
@@ -23,6 +23,12 @@ export interface Spot {
   key: string;
   trail: Trail | null;
 }
+
+/**
+ * El nombre de una entrada del historial. Lo que no abre el router (una dirección escrita a mano) llega siempre con la
+ * clave `default`: cada dirección, la suya.
+ */
+export const entryKey = ({ key, pathname }: { key: string; pathname: string }): string => (key === 'default' ? `default:${pathname}` : key);
 
 const handleOf = (route: RouteObject | undefined) => route?.handle as RouteHandle | undefined;
 
@@ -66,7 +72,7 @@ export function spotOf(routes: RouteObject[], location: { pathname: string; sear
   const leaf = matchRoutes(routes, location.pathname)?.at(-1);
   const wsId = leaf?.params['wsId'] ?? null;
   const sheet = wsId !== null && ['sheet', 'task'].includes(handleOf(leaf?.route)?.presentation ?? 'page');
-  return { path: location.pathname + location.search, wsId, sheet, key: location.key, trail: sheet ? trailOf(routes, location) : null };
+  return { path: location.pathname + location.search, wsId, sheet, key: entryKey(location), trail: sheet ? trailOf(routes, location) : null };
 }
 
 /** El rastro que lleva la entrada a la que se va. `null`: el destino es una página. */

@@ -17,8 +17,11 @@ export function fiscalYearOf(date: IsoDate, startMonth: number): FiscalYear {
   return { from, to: addDays(addMonths(from, 12), -1), label: startMonth === 1 ? String(year) : `${year}-${year + 1}` };
 }
 
-/** El mismo tramo un año antes. Un fin de mes sigue siendo fin de mes (29 de febrero incluido). */
-export function lastYearRange(from: IsoDate, to: IsoDate): { from: IsoDate; to: IsoDate } {
+/**
+ * El mismo tramo un año antes. Un fin de mes sigue siendo fin de mes (29 de febrero incluido), salvo que `to` sea solo
+ * hasta donde se ha llegado (`cut`): entonces se comparan los mismos días, y el 28 de febrero va contra el 28.
+ */
+export function lastYearRange(from: IsoDate, to: IsoDate, cut = false): { from: IsoDate; to: IsoDate } {
   const shifted = addMonths(to, -12);
-  return { from: addMonths(from, -12), to: monthRange(monthKey(to)).to === to ? monthRange(monthKey(shifted)).to : shifted };
+  return { from: addMonths(from, -12), to: !cut && monthRange(monthKey(to)).to === to ? monthRange(monthKey(shifted)).to : shifted };
 }

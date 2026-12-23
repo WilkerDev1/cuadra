@@ -36,6 +36,9 @@ function statement(name: string, header: BookHeader, o: BookSheetOptions, now: s
       for (const l of section.lines) rows.push([l.account?.code ?? null, l.account?.name ?? label(o.t, `books.balance.${l.key}`), ...figure(l)]);
     },
     total: (key, f) => rows.push([null, label(o.t, key), ...figure(f)]),
+    scheduled: (key, f, laterMinor) => {
+      if (laterMinor !== 0) rows.push([null, label(o.t, key), f.minor + laterMinor, ...empty.slice(1)]);
+    },
   };
   fill(add);
   return {
@@ -52,6 +55,8 @@ interface Rows {
   title(key: string): void;
   lines(section: FigureSection<string>): void;
   total(key: string, f: Figure): void;
+  /** La cifra que cierra contando lo ya fechado, si hay algo posterior. */
+  scheduled(key: string, f: Figure, laterMinor: number): void;
 }
 
 export function incomeStatementToSheet(s: IncomeStatement, o: BookSheetOptions = {}): Sheet {
@@ -69,6 +74,7 @@ export function incomeStatementToSheet(s: IncomeStatement, o: BookSheetOptions =
       add.total(`export.books.${total}`, section.total);
     }
     add.total('books.income.net', s.net);
+    add.scheduled('books.income.net.scheduled', s.net, s.scheduledMinor);
   });
 }
 
@@ -102,6 +108,7 @@ export function cashFlowToSheet(s: CashFlow, o: BookSheetOptions = {}): Sheet {
     if (s.openingBalances.minor !== 0 || (s.openingBalances.compareMinor ?? 0) !== 0) add.total('books.cash.openingBalances', s.openingBalances);
     add.total('books.cash.net', s.net);
     add.total('books.cash.closing', s.closing);
+    add.scheduled('books.cash.net.scheduled', s.net, s.scheduledMinor);
   });
 }
 

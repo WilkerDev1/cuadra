@@ -39,7 +39,8 @@ function toneOf(measure: Measure, v: number): Tone {
 export function ValueText({ value, measure, currency, size = 'm' }: { value: number; measure: Measure; currency: Currency; size?: 'm' | 'row' | 'table' }) {
   const t = useT();
   if (measure === 'count') return <span className="num ins-count">{t('insights.count.value', { n: value })}</span>;
-  return <AmountText minor={value} size={size} currency={currency} neutral={measure !== 'net' || value >= 0} />;
+  // En una tabla los negativos van entre paréntesis, como en la columna del neto.
+  return <AmountText minor={value} size={size} currency={currency} notation={size === 'table' ? 'parens' : 'sign'} neutral={measure !== 'net' || value >= 0} />;
 }
 
 export function SummaryChart(props: SummaryChartProps) {
@@ -99,7 +100,9 @@ function ColumnPlot({ points, chart, measure, unit, compare, currency, title, hr
   const step2 = labelStep(n, 6);
   const xLabel = (p: Point, i: number) => (unit === null ? p.label : shortPeriodLabel(p.key, unit, i === 0));
   const y = (v: number, dom: Domain) => at(dom, v, true);
-  const path = (vals: readonly number[], dom: Domain) => vals.map((v, i) => `${i === 0 ? 'M' : 'L'}${i + 0.5} ${y(v, dom).toFixed(2)}`).join('');
+  /** Lo que no tiene valor se salta sin correr a los demás de su sitio. */
+  const path = (vals: readonly (number | null)[], dom: Domain) =>
+    vals.flatMap((v, i) => (v === null ? [] : [`${i + 0.5} ${y(v, dom).toFixed(2)}`])).map((at, i) => `${i === 0 ? 'M' : 'L'}${at}`).join('');
 
   const move = (to: number) => {
     const i = Math.max(0, Math.min(n - 1, to));
@@ -152,7 +155,7 @@ function ColumnPlot({ points, chart, measure, unit, compare, currency, title, hr
           <svg className="ins-plot__svg" viewBox={`0 0 ${Math.max(1, n)} 100`} preserveAspectRatio="none" aria-hidden="true">
             <line x1={0} x2={n} y1={y(0, d)} y2={y(0, d)} className="ins-plot__zero" />
             <line x1={0} x2={n} y1={0} y2={0} className="ins-plot__grid" />
-            {line && compare ? <path d={path(points.map((p) => p.prev ?? 0), d)} className="ins-plot__prevline" /> : null}
+            {line && compare ? <path d={path(points.map((p) => p.prev), d)} className="ins-plot__prevline" /> : null}
             {line ? <path d={path(points.map((p) => p.value), d)} className="ins-plot__line" /> : null}
             {ladder && dc !== null ? (
               <path

@@ -8,6 +8,7 @@
   /* El título de al lado es menor: ocupa la misma línea que el del mes para que las dos listas empiecen juntas. */
   .cls-now ~ .cls-past .cls-h2 { line-height: calc(var(--s-8) + var(--s-1)); }
 }
+.cls-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); min-inline-size: 0; }
 .cls-month { margin: 0; font: var(--type-headline-md); letter-spacing: var(--track-headline); }
 .cls-month::first-letter, .cls-name::first-letter { text-transform: uppercase; }
 .cls-name { display: inline-block; white-space: normal; }

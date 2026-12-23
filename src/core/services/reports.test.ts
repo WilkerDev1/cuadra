@@ -91,6 +91,8 @@ describe('reports: estado y secciones', () => {
     const rnd = prng(20261127);
     const int = (n: number) => Math.floor(rnd() * n);
     const day = (): IsoDate => addDays('2025-01-01', int(560));
+    /** El día del reloj de las pruebas: parte de lo anotado queda después. */
+    const TODAY = '2026-06-15';
 
     // Oráculo independiente: lo que se escribe, en JS.
     type Rec = { account: Id; kind: TxKind; direction: Direction; amount: number; date: IsoDate; active: boolean; option: Id | null };
@@ -157,7 +159,8 @@ describe('reports: estado y secciones', () => {
         expect(doc.byAccount.reduce((s, l) => s + l[k], 0), `${label} ${k}`).toBe(doc.statement[k]);
       }
 
-      // Frente al oráculo.
+      // Frente al oráculo. Un periodo que incluye hoy llega hasta hoy; lo posterior va aparte.
+      const end = (from === null || from <= TODAY) && (to === null || to > TODAY) ? TODAY : to;
       const match = (x: Rec) =>
         x.active &&
         (!filter.accountIds?.length || filter.accountIds.includes(x.account)) &&
@@ -165,7 +168,9 @@ describe('reports: estado y secciones', () => {
         (option === null || x.option === option) &&
         (to === null || x.date <= to);
       const inPeriod = (x: Rec) => from === null || x.date >= from;
-      const sel = recs.filter(match);
+      const whole = recs.filter(match);
+      const sel = whole.filter((x) => end === null || x.date <= end);
+      const later = whole.filter((x) => end !== null && x.date > end);
       const sum = (xs: Rec[], f: (x: Rec) => number) => xs.reduce((s, x) => s + f(x), 0);
       const expected: StatementLine = {
         periodOpeningMinor: sum(sel.filter((x) => !inPeriod(x)), signed),
@@ -177,10 +182,15 @@ describe('reports: estado y secciones', () => {
         closingMinor: sum(sel, signed),
       };
       expect(doc.statement, label).toEqual(expected);
+      const flows = (kind: TxKind) => sum(later.filter((x) => x.kind === kind), (x) => x.amount);
+      const [laterIn, laterOut, balanceMinor] = [flows('income'), flows('expense'), sum(later, signed)];
+      expect(doc.scheduled, label).toEqual(
+        laterIn === 0 && laterOut === 0 && balanceMinor === 0 ? null : { inMinor: laterIn, outMinor: laterOut, netMinor: laterIn - laterOut, balanceMinor },
+      );
 
       // Sin filtros más que el periodo, el cierre es el saldo real a esa fecha (I-1, I-2).
       if (!filter.accountIds && !filter.kinds && option === null) {
-        const bal = await h.cuadra.queries.balances(ws, to ? { asOf: to } : {});
+        const bal = await h.cuadra.queries.balances(ws, end ? { asOf: end } : {});
         expect(doc.statement.closingMinor, label).toBe(bal.totalMinor);
         // I-4: en el espacio, transferencias entrantes = salientes.
         expect(doc.statement.transfersInMinor).toBe(doc.statement.transfersOutMinor);

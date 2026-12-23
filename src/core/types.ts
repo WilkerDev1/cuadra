@@ -404,7 +404,10 @@ export interface SummaryGroup {
 export interface SummaryResult {
   groups: SummaryGroup[]; // periodos sin datos se rellenan con 0 dentro del rango
   totals: Totals; // suma de grupos == totales (prueba)
+  /** El periodo que se pidió. Las cifras llegan hasta hoy si lo incluye. */
   period: { from: IsoDate | null; to: IsoDate | null; label: string };
+  /** Lo fechado después de hoy dentro del periodo: no está en los grupos ni en los totales. Null si no hay. */
+  scheduled: CashTotals['scheduled'];
   filtered: boolean;
   filterDescription: string[];
   warnings: Warning[];
@@ -672,7 +675,7 @@ export interface Signal {
   reviewed: { at: Timestamp; note: string } | null;
 }
 
-// ── Lo que pide atención: un registro para Inicio, las insignias, los avisos y el cierre (services/attention.ts) ──
+// ── Lo pendiente: un registro para Inicio, las insignias, los avisos y el cierre (services/attention.ts) ──
 
 /** Destino de la navegación donde se atiende. */
 export type DestinationKey = 'movements' | 'upcoming' | 'people' | 'accounts' | 'analysis' | 'control' | 'settings';
@@ -697,16 +700,18 @@ export type AttentionKind =
   | 'signal'
   | 'book_missing' // en el mes que se cierra no hay ni un movimiento
   | 'question_open' // sin contestar
-  | 'filing_due'; // lo que se declara y no se ha marcado como presentado
+  | 'filing_due' // lo que se declara y no se ha marcado como presentado
+  | 'forecast_short' // con lo anotado y lo que viene, el dinero no llega a ese día
+  | 'period_open'; // un mes terminado y sin cerrar
 
 export interface AttentionItem {
-  /** Estable, `${kind}:${id}`: sirve a las listas, a los avisos y a «ya te lo dije». */
+  /** Estable, `${kind}:${id}`: sirve a las listas, a los avisos y a posponer. La de un fijo lleva su fecha: la de enero no hereda lo que se pospuso en diciembre. */
   key: string;
   kind: AttentionKind;
   destination: DestinationKey;
   /** now: cuenta en la insignia. soon: solo en la lista. closing: solo al cerrar un periodo. */
   urgency: 'now' | 'soon' | 'closing';
-  /** 1, o cuántos agrupa: las fechas de un fijo, los movimientos sin categoría. */
+  /** 1, o cuántos agrupa: los movimientos sin categoría, las preguntas. */
   count: number;
   amountMinor: Minor | null;
   date: IsoDate | null;
@@ -714,6 +719,8 @@ export interface AttentionItem {
   ref: EntityRef | null;
   /** Datos con los que la interfaz escribe la línea (nunca texto ya compuesto). */
   facts: Record<string, string | number>;
+  /** Pospuesto: vuelve ese día. Solo sale si se pide (`attention.list` con `snoozed`). */
+  snoozedUntil?: IsoDate;
 }
 
 export interface VerificationResult {

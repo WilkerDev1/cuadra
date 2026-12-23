@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
 import { ArrowLeft, Ellipsis, Info, X, type LucideIcon } from 'lucide-react';
 import { useT } from '../../i18n';
-import { closeTopLayer, cx, htmlAttrs, lightDismissFallback } from '../lib';
+import { closeTopLayer, cx, enterFocus, htmlAttrs, lightDismissFallback } from '../lib';
 import { morphTo } from '../motion';
 import { Button } from './Button';
 
@@ -100,8 +100,7 @@ export function Sheet({ open, onClose, onBack, step, title, variant = 'auto', he
   useEffect(() => {
     if (open) {
       setPending(null);
-      // El título, para que se oiga dónde se está; si hay algo que rellenar ya (`autoFocus`), eso.
-      requestAnimationFrame(() => (ref.current?.querySelector<HTMLElement>('[data-autofocus]') ?? titleRef.current)?.focus());
+      requestAnimationFrame(() => enterFocus(ref.current?.querySelector('.ui-sheet__body'), titleRef.current));
     }
   }, [open]);
   useEffect(() => setPending(null), [step]);

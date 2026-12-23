@@ -33,7 +33,7 @@ Cuadra es una demo funcional de una libreta financiera (libro de caja, no partid
 - **Acceso local.** Contraseña, pantalla de bloqueo, clave de recuperación, espera creciente tras intentos fallidos y bloqueo automático por inactividad configurable.
 - **Historial.** Cada edición, anulación (con motivo) y restauración queda registrada, por movimiento y en general. Los movimientos no se borran, se anulan. Borrar un espacio entero sí elimina sus datos y su historial.
 - **Informes.** Resumido y detallado, con vistas guardables, impresión a PDF, CSV y Excel.
-- **Panel y resumen.** Panel de escritorio con gráficas que se adaptan al periodo (el mes día a día, el trimestre por semanas, el año y los 12 meses por mes; saldo con comparación del periodo anterior y lo programado a futuro) e interactivas (clic en una barra abre los movimientos que la forman), resumen por periodo y por cualquier campo, y avisos de lo que pide atención.
+- **Panel y resumen.** Panel de escritorio con gráficas que se adaptan al periodo (el mes día a día, el trimestre por semanas, el año y los 12 meses por mes; saldo con comparación del periodo anterior y lo programado a futuro) e interactivas (clic en una barra abre los movimientos que la forman), resumen por periodo y por cualquier campo, y una lista de pendientes con lo que toca pagar, cobrar o revisar.
 
 ## Cómo correrlo
 
