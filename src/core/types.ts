@@ -199,6 +199,8 @@ export interface TxFilter {
   status?: 'active' | 'voided' | 'all'; // por defecto 'active'
   batchId?: Id;
   fields?: FieldCondition[];
+  /** true: está en una conciliación terminada. false: no lo está (tampoco cuenta la que siga abierta). */
+  reconciled?: boolean;
 }
 
 export type GroupBy =

@@ -3,6 +3,7 @@
 // defecto y validación de tipo, para que un valor raro no llegue nunca a la interfaz.
 import { DomainError } from '../errors';
 import type { Id, Timestamp } from '../types';
+import type { StatementLayout } from '../statements/types';
 import { mutate, type CoreDeps } from '../uow';
 
 export interface SettingsMap {
@@ -22,6 +23,15 @@ export interface WorkspaceSettingsMap {
   'capture.lastAccountId': Id | null;
   'home.cards': string[]; // ids de HomeCardDef visibles y su orden
   'ledger.columns': Id[];
+  /** Por cuenta: cómo se leyó su último estado de cuenta (3.12). Lo escribe `reconciliation.start`. */
+  'reconciliation.accounts': Record<Id, StatementMemory>;
+}
+export interface StatementMemory {
+  /** Número de cuenta que traía el archivo. */
+  number: string | null;
+  /** Cabeceras de la tabla a la que vale `layout`. */
+  signature: string | null;
+  layout: StatementLayout | null;
 }
 
 export interface SettingsService {
@@ -64,6 +74,11 @@ export const WORKSPACE_SETTINGS_SPEC: { [K in keyof WorkspaceSettingsMap]: Spec<
   'capture.lastAccountId': { fallback: null, valid: isNullableString },
   'home.cards': { fallback: [], valid: isStringArray },
   'ledger.columns': { fallback: [], valid: isStringArray },
+  'reconciliation.accounts': {
+    fallback: {},
+    valid: (v): v is Record<Id, StatementMemory> =>
+      typeof v === 'object' && v !== null && !Array.isArray(v) && Object.values(v).every((m) => typeof m === 'object' && m !== null && 'layout' in m && 'signature' in m),
+  },
 };
 
 function specOf(table: Record<string, Spec<unknown>>, key: string): Spec<unknown> {

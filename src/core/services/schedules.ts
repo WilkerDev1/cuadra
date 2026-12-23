@@ -507,7 +507,7 @@ const occurrenceLine = (ref: OccurrenceRef, old: string | null, next: string) =>
 
 // ── Registrar ────────────────────────────────────────────────────────────────────────
 
-interface PostPlan {
+export interface PostPlan {
   schedule: Schedule;
   dueDate: IsoDate;
   draft: TxDraft | TransferDraft;
@@ -530,7 +530,7 @@ function requireOccurrence(st: UpcomingState, ref: OccurrenceRef): { schedule: S
 const pick = (ref: OccurrenceRef): { scheduleId: Id; dueDate: IsoDate } => ({ scheduleId: ref.scheduleId, dueDate: ref.dueDate });
 
 /** Comprueba una fecha y arma su movimiento, sin escribir. Todo lo previsible sale aquí como DomainError. */
-async function planPost(tx: SqlExecutor, st: UpcomingState, ref: OccurrenceRef & PostOverrides): Promise<PostPlan> {
+export async function planPost(tx: SqlExecutor, st: UpcomingState, ref: OccurrenceRef & PostOverrides): Promise<PostPlan> {
   const { schedule: s, occurrence, row } = requireOccurrence(st, ref);
   const values = { ...s.values } as Record<Id, FieldValue | null>;
   for (const [fieldId, v] of Object.entries(normalizeValues(ref.values))) values[fieldId] = v;
@@ -561,7 +561,7 @@ async function planPost(tx: SqlExecutor, st: UpcomingState, ref: OccurrenceRef &
 }
 
 /** Anota lo planeado: movimientos, estado de cada fecha y abonos a deudas. Sin historial: lo escribe quien llama. */
-async function writePosts(ctx: UowCtx, st: UpcomingState, plans: readonly PostPlan[]): Promise<{ posted: PostedOccurrence[]; changes: AuditRecordInput['changes'] }> {
+export async function writePosts(ctx: UowCtx, st: UpcomingState, plans: readonly PostPlan[]): Promise<{ posted: PostedOccurrence[]; changes: AuditRecordInput['changes'] }> {
   const inserted = await insertMovements(ctx, st.ws, plans.map((p) => p.draft));
   const posted = plans.map((p, i) => ({ scheduleId: p.schedule.id, dueDate: p.dueDate, transaction: inserted.items[i]![0]! }));
   await writeOccurrences(ctx, posted.map((p) => ({ scheduleId: p.scheduleId, dueDate: p.dueDate, status: 'posted', transactionId: p.transaction.id })));
