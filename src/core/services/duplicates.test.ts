@@ -132,6 +132,14 @@ describe('los cinco sitios dicen lo mismo', () => {
     expect((await h.cuadra.signals.list(ws)).map((s) => [s.rule, s.facts['batchCount'], s.facts['batchMinor']])).toEqual([['duplicate', 3, 3_003]]);
     expect(await home()).toMatchObject([{ count: 3 }]);
   });
+
+  it('una fila que se parece a dos del otro lote cuenta una vez', async () => {
+    const load = (rows: Array<{ amount: number; description: string; date: string }>) => h.cuadra.batches.capture({ workspaceId: ws, accountId: caja, kind: 'expense', date: DATE, rows });
+    await load([{ amount: 1_000, description: 'Pan', date: '2026-05-09' }, { amount: 1_000, description: 'Pan', date: '2026-05-11' }, { amount: 500, description: 'Leche', date: '2026-05-10' }]);
+    h.clock.advance(60_000);
+    await load([{ amount: 1_000, description: 'Pan', date: '2026-05-10' }, { amount: 500, description: 'Leche', date: '2026-05-10' }]);
+    expect((await h.cuadra.signals.list(ws)).map((s) => [s.rule, s.facts['batchCount'], s.facts['batchMinor']])).toEqual([['duplicate', 2, 1_500]]);
+  });
 });
 
 describe('revisar la señal quita el aviso en todas partes', () => {

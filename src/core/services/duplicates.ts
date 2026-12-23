@@ -142,11 +142,16 @@ export async function findDuplicates(tx: SqlExecutor, workspaceId: Id, opts: { s
     .filter((p) => p.days === 0 || !(habits.has(habitKey(p.later)) || habits.has(habitKey(p.earlier))))
     .sort((a, b) => (a.later.date < b.later.date ? -1 : a.later.date > b.later.date ? 1 : a.later.id < b.later.id ? -1 : 1));
   const batches = new Map<string, FoundDuplicate>();
+  /** Una fila que cae entre dos iguales del otro lote sale en dos parejas y es una sola repetida. */
+  const told = new Set<string>();
   const out: FoundDuplicate[] = [];
   for (const p of kept) {
     const group = p.later.batchId === null || p.earlier.batchId === null ? null : `${p.earlier.batchId}:${p.later.batchId}`;
     const seen = group === null ? undefined : batches.get(group);
+    const again = told.has(`${group}:${p.later.id}`);
+    told.add(`${group}:${p.later.id}`);
     if (seen !== undefined) {
+      if (again) continue;
       seen.count += 1;
       seen.totalMinor += p.later.amountMinor;
       continue;
