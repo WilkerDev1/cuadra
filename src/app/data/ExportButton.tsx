@@ -77,7 +77,7 @@ export function ExportButton({ source, variant = 'secondary', size = 'md', disab
     try {
       const file = await fileOf(source, format === 'share' ? (share ?? 'csv') : format);
       if (format === 'share') await send(file);
-      else if ((await saveFileOrWarn(file.blob, file.name)) === 'saved') pushToast({ message: 'common.export.saved', params: { name: file.name } });
+      else if ((await saveFileOrWarn(file.blob, file.name)) !== 'cancelled') pushToast({ message: 'common.export.saved', params: { name: file.name } });
     } catch (error) {
       pushToast({ message: 'common.error.toast', params: { message: errorMessage(error, tAll) }, tone: 'warn' });
     } finally {

@@ -23,7 +23,6 @@ export default {
   'backup.age.days': '{n, plural, one {Hace # día} other {Hace # días}}',
   'backup.age.weeks': '{n, plural, one {Hace # semana} other {Hace # semanas}}',
   'backup.age.months': '{n, plural, one {Hace # mes} other {Hace # meses}}',
-  'backup.last.overdue': 'Pasó más tiempo del que pediste: {n, plural, one {# día} other {# días}}.',
   'backup.last.overdueLabel': 'Respaldo atrasado',
 
   // Descargar
@@ -50,10 +49,9 @@ export default {
   // Restaurar
   'backup.restore.title': 'Restaurar',
   'backup.restore.words': 'recuperar, abrir respaldo, cargar copia, traer mis datos, volver atrás',
-  'backup.restore.tip': 'Antes guardamos una copia de lo que hay ahora.',
+  'backup.restore.tip': 'Primero verás qué trae el archivo. Antes de reemplazar nada, Cuadra guarda una copia de lo que hay ahora.',
   'backup.restore.pick': 'Elegir archivo',
   'backup.restore.pickAnother': 'Elegir otro archivo',
-  'backup.restore.empty': 'Primero verás qué trae el archivo.',
   'backup.restore.discarded': 'Cuadra se bloqueó y cerró el respaldo que tenías abierto. No se cambió nada.',
   'backup.restore.noFile': 'El navegador no entregó el archivo. Elígelo otra vez.',
   'backup.restore.reading': 'Leyendo el archivo…',

@@ -132,7 +132,7 @@ function SendForm({ draft }: { draft: ReviewDraft }) {
       } catch {
         // Sin almacenamiento solo hay que volver a escribirlo.
       }
-      if ((await saveFileOrWarn(blobOf(made), made.suggestedName)) === 'saved') setReady(made);
+      if ((await saveFileOrWarn(blobOf(made), made.suggestedName)) !== 'cancelled') setReady(made);
     } catch (error) {
       toast({ message: 'common.error.toast', params: { message: errorMessage(error, t) }, tone: 'warn' });
     } finally {
