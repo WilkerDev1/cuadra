@@ -1,7 +1,7 @@
 // La ficha de un apartado: cuánto hay, meter y sacar, y cada línea que lo formó. Sus datos se cambian en el sitio.
 import { useState, type FormEvent } from 'react';
 import { useParams, useSearchParams } from 'react-router';
-import { ArrowDownToLine, ArrowUpFromLine, CircleCheck, PiggyBank, RotateCcw } from 'lucide-react';
+import { ArrowDownToLine, ArrowUpFromLine, CircleCheck, RotateCcw } from 'lucide-react';
 import { AccountPicker } from '../../../app/data/pickers';
 import { useCuadra } from '../../../app/data/CuadraProvider';
 import { EditableField } from '../../../app/data/EditableField';
@@ -18,6 +18,7 @@ import { useT } from '../../../i18n';
 import { formatDate } from '../../../i18n/format';
 import { AmountText, Banner, Button, Detail, DetailData, DetailSection, Field, Input, List, ListItem, Meter, Skeleton, type DetailRow } from '../../../ui';
 import { useGoalWords } from '../components/goals';
+import { GoalMark } from '../components/looks';
 import { useAmountField, useWords } from '../components/words';
 import { progressOf, putHint } from '../logic/goal';
 import '../upcoming.css';
@@ -89,7 +90,7 @@ function Goal({ g }: { g: GoalDetail }) {
 
   return (
     <Detail
-      badge={<PiggyBank aria-hidden="true" />}
+      badge={<GoalMark goal={g} />}
       kind={t('upcoming.goal.inside')}
       title={g.name}
       amount={<AmountText minor={g.savedMinor} currency={currency} size="l" neutral />}

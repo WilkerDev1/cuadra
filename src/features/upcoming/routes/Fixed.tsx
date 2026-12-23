@@ -10,7 +10,7 @@ import { onceOn, type ScheduleView } from '../../../core';
 import { useT } from '../../../i18n';
 import { AmountText, Banner, Button, HeroAmount, List, ListGroup, ListItem, PageHeader, Skeleton, Table, type TableColumn } from '../../../ui';
 import { blockText } from '../components/AgendaRow';
-import { Ideas, StartFixed } from '../components/Ideas';
+import { Ideas, MoreFixed, StartFixed } from '../components/Ideas';
 import { useRowParts } from '../components/rowParts';
 import { FixedAmount, useWords } from '../components/words';
 import { groupFixed, isMonthly, type FixedGroup } from '../logic/fixed';
@@ -65,6 +65,7 @@ export function Component() {
           ))}
         </List>
       )}
+      <MoreFixed names={list.data.map((s) => s.description)} />
     </div>
   );
 }

@@ -1,6 +1,6 @@
 // Lo que se repite en lo anotado y aún no es un fijo, con su «Sí». Y, sin nada de eso, lo que casi todo el mundo paga.
 import { useState } from 'react';
-import { X } from 'lucide-react';
+import { Plus, X } from 'lucide-react';
 import { useWorkspaceId } from '../../../app/data/hooks';
 import { queryDefs } from '../../../app/data/queryDefs';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
@@ -8,13 +8,14 @@ import { useReversible } from '../../../app/data/useReversible';
 import { useCuadra } from '../../../app/data/CuadraProvider';
 import { hrefOf } from '../../../app/registry/links';
 import { useGo } from '../../../app/registry/navigation';
-import type { ScheduleRule } from '../../../core';
+import { normalizeSearch, type ScheduleRule } from '../../../core';
 import { useT } from '../../../i18n';
 import { Button, IconButton, List, ListItem, Skeleton } from '../../../ui';
 import { COMMON, newFixedPath } from '../logic/form';
 import { useAcceptIdea } from './answers';
 import { useRowParts } from './rowParts';
-import { Starts } from './Starts';
+import { FIXED_LOOK } from './looks';
+import { FEW, MORE, Starts, type StartItem } from './Starts';
 import { FixedAmount, useWords } from './words';
 
 /** Dos a la vez: al contestar una, entra la siguiente. */
@@ -92,13 +93,32 @@ export function Ideas({ max = MAX }: { max?: number }) {
   );
 }
 
+/** Lo de casi todas las casas, con su nombre puesto. `taken`: los nombres que ya están. */
+function useCommon(taken: readonly string[] = []): StartItem[] {
+  const t = useT();
+  const ws = useWorkspaceId();
+  const has = new Set(taken.map(normalizeSearch));
+  return COMMON.map((c) => ({ ...FIXED_LOOK[c.key], id: c.key, label: t(`upcoming.start.${c.key}`), kind: c.kind }))
+    .filter((c) => !has.has(normalizeSearch(c.label)))
+    .map(({ kind, ...c }) => ({ ...c, to: newFixedPath(ws, { kind, name: c.label }) }));
+}
+
 /** Sin ningún fijo: lo que ya se repite en el libro o, si no se ve nada, lo de casi todas las casas. */
 export function StartFixed() {
   const t = useT();
   const ws = useWorkspaceId();
   const ideas = useIdeas();
+  const common = useCommon();
   if (ideas.isPending) return <Skeleton rows={4} />;
   if ((ideas.data ?? []).length > 0) return <Ideas max={6} />;
-  const name = (key: string) => t(`upcoming.start.${key}`);
-  return <Starts ask={t('upcoming.start')} items={COMMON.map((c) => ({ key: c.key, name: name(c.key), to: newFixedPath(ws, { kind: c.kind, name: name(c.key) }) }))} />;
+  return <Starts ask={t('upcoming.start')} items={[...common, { id: 'other', label: t('upcoming.goal.common.other'), icon: Plus, tint: 8, to: newFixedPath(ws) }]} />;
+}
+
+/** Con pocos, y nada visto en lo anotado, lo que suele faltar. */
+export function MoreFixed({ names }: { names: readonly string[] }) {
+  const t = useT();
+  const ideas = useIdeas().data;
+  const common = useCommon(names);
+  if (names.length > FEW || ideas === undefined || ideas.length > 0) return null;
+  return <Starts more ask={t('upcoming.start.more')} items={common.slice(0, MORE)} />;
 }

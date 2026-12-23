@@ -1,20 +1,24 @@
-import { X } from 'lucide-react';
+import { Plus, X } from 'lucide-react';
 import { useMoneyFormat, useCurrency, useWorkspaceId } from '../../../app/data/hooks';
 import { queryDefs } from '../../../app/data/queryDefs';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { useGo } from '../../../app/registry/navigation';
 import { hrefFor, hrefOf } from '../../../app/registry/links';
-import { COMMON_SERVICES, type ScheduleRule, type SubscriptionView } from '../../../core';
+import { COMMON_SERVICES, matchService, type ScheduleRule, type SubscriptionView } from '../../../core';
 import { useT } from '../../../i18n';
-import { AmountText, Banner, Button, HeroAmount, IconButton, List, ListItem, PageHeader, Skeleton } from '../../../ui';
+import { AmountText, Banner, Button, HeroAmount, IconButton, List, ListItem, PageHeader, Skeleton, spaceInitial } from '../../../ui';
 import { Mark, NoteText } from '../components/Note';
 import { undoAction, withAction } from '../components/answers';
 import { useRowParts } from '../components/rowParts';
-import { Starts } from '../components/Starts';
+import { FEW, MORE, Starts, type StartItem } from '../components/Starts';
 import { FixedAmount, useWords } from '../components/words';
 import { newFixedPath } from '../logic/form';
+import { tintOf } from '../logic/subscription';
 import '../upcoming.css';
+
+/** De entrada, los más corrientes: con «Otra cosa», ocho. */
+const SERVICES = 7;
 
 /** Por venir → Suscripciones: cuánto suman, cada una con lo suyo, y las que se vieron en lo anotado. */
 export function Component() {
@@ -44,6 +48,12 @@ export function Component() {
   if (q.data === undefined) return <div className="up">{header}<Skeleton rows={6} /></div>;
   const { active, cancelled, monthlyMinor, yearlyMinor, savedYearlyMinor } = q.data;
   const all = [...active, ...cancelled];
+
+  /** Los servicios corrientes que aún no están, con su inicial. */
+  const services = (taken: readonly SubscriptionView[]): StartItem[] => {
+    const has = new Set(taken.map((s) => matchService(s.description)?.key));
+    return COMMON_SERVICES.filter((s) => !has.has(s.key)).map((s) => ({ id: s.key, label: s.name, children: spaceInitial(s.name), tint: tintOf(s.name), to: newFixedPath(ws, { subscription: true, name: s.name }) }));
+  };
 
   const row = (s: SubscriptionView) => (
     <ListItem
@@ -92,11 +102,9 @@ export function Component() {
         </section>
       )}
       {active.length > 0 ? <List label={t('subscriptions.title')}>{active.map(row)}</List> : ideas.length > 0 || seen.isPending ? null : (
-        <Starts
-          ask={t('subscriptions.empty')}
-          items={COMMON_SERVICES.slice(0, 6).map((s) => ({ key: s.key, name: s.name, lead: <Mark name={s.name} />, to: newFixedPath(ws, { subscription: true, name: s.name }) }))}
-        />
+        <Starts ask={t('subscriptions.empty')} items={[...services([]).slice(0, SERVICES), { id: 'other', label: t('upcoming.goal.common.other'), icon: Plus, tint: 8, to: newFixedPath(ws, { subscription: true }) }]} />
       )}
+      {active.length === 0 || active.length > FEW || ideas.length > 0 || seen.isPending ? null : <Starts more ask={t('subscriptions.more')} items={services(all).slice(0, MORE)} />}
       {cancelled.length === 0 ? null : (
         <section className="up-part" aria-labelledby="subs-over">
           <h2 id="subs-over" className="t-title-lg">

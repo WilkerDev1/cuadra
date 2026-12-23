@@ -3,7 +3,6 @@
 .up-part { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-3); }
 .up-part__head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--s-1) var(--s-4); }
 .up-part__head--do { align-items: center; }
-.up-starts { max-inline-size: 36rem; }
 .up-part[data-rest] :is(td, td a) { color: var(--c-on-surface-variant); }
 .up-block { display: grid; gap: var(--s-3); }
 .up-warn { color: var(--c-warn); font-weight: var(--w-medium); }
@@ -93,6 +92,36 @@ td .up-cap { display: flex; justify-content: flex-end; min-inline-size: max-cont
 .up-month { display: flex; align-items: center; margin-inline: calc(var(--s-3) * -1); font: var(--type-title-md); }
 .up-month > span { flex: 0 1 6.5rem; text-align: center; }
 .up-month > span::first-letter { text-transform: uppercase; }
+
+/* ---------- Apartados: cada uno, una pieza de su color ---------- */
+.up-goals { display: grid; gap: var(--s-2); grid-template-columns: repeat(auto-fit, minmax(min(20rem, 100%), 1fr)); margin: 0; padding: 0; list-style: none; }
+.up-goal {
+  position: relative; display: flex; flex-direction: column; gap: var(--s-3); min-inline-size: 0; padding: var(--s-4);
+  border-radius: var(--shape-xl); background: var(--tint-soft); color: var(--c-on-surface);
+}
+.up-goal__head { display: flex; align-items: center; gap: var(--s-3); }
+.up-goal__what { display: grid; grid-template-columns: minmax(0, 1fr); flex: 1; min-inline-size: 0; }
+.up-goal__name { font: var(--type-title-md); color: inherit; text-decoration: none; overflow-wrap: anywhere; }
+/* Toda la pieza abre su ficha; «Apartar» queda por encima */
+.up-goal__name::after { content: ''; position: absolute; inset: 0; border-radius: inherit; }
+.up-goal:has(.up-goal__name:hover) .up-goal__name { text-decoration: underline; text-underline-offset: 0.2em; }
+.up-goal:has(.up-goal__name:focus-visible) { outline: 3px solid var(--c-focus); outline-offset: 2px; }
+.up-goal__name:focus-visible { outline: none; }
+.up-goal__sum { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--s-2); }
+.up-goal__sum > :last-child:not(:first-child), .up-goal__foot p { font: var(--type-body-sm); }
+.up-goal .ui-meter { --mt: var(--tint); background: color-mix(in srgb, var(--tint) 26%, transparent); }
+.up-goal__foot { margin-block-start: auto; min-block-size: 2.5rem; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-2); }
+.up-goal__foot p { display: flex; flex-wrap: wrap; flex: 1 1 10rem; gap: 0 var(--s-3); margin: 0; }
+.up-goal__foot .ui-btn { position: relative; background-color: color-mix(in srgb, var(--card) 72%, transparent); color: var(--c-on-surface); }
+.up-goal[data-state="completed"] .ui-tint::before { clip-path: var(--morph-clover); }
+@container page (width < 20rem) {
+  .up-goal__head { flex-direction: column; align-items: stretch; }
+  .up-goal__sum .ui-amount { white-space: normal; overflow-wrap: anywhere; }
+}
+@container page (width >= 64rem) { .up-goals { gap: var(--s-3); } .up-goal { padding: var(--s-5); } }
+/* El distintivo cambia con el nombre que se va escribiendo */
+.up-who { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: var(--s-3); }
+.up-who .ui-tint { margin-block-start: 1.5rem; }
 
 /* ---------- Formularios ---------- */
 .up-form, .up-rule { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-5); }

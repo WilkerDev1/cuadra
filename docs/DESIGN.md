@@ -115,6 +115,8 @@ Todo sale de `src/ui`. Si existe aquí, no lo escribas en tu feature. Las propie
 | Acción solo con icono | `IconButton` | Únicamente iconos conocidos; `label` obligatorio |
 | Más de dos acciones | `Menu` | |
 | Contestar una pregunta que ocupa la pantalla | `ChoiceTiles` | No dentro de un formulario |
+| Primera vez de una pantalla, o casi vacía | `StartTiles` | Piezas de color que abren el formulario con el nombre puesto. Sin nada, `fill`; con pocos, una fila con lo que falta |
+| De qué es algo: un propósito, un servicio | `TintMark` | Icono o letra sobre una de las ocho tintas. El nombre, siempre al lado |
 | Elegir 1 de 2 a 5, a la vista | `ButtonGroup` | No para navegar entre pantallas |
 | Elegir 1 de muchas | `Select` si son pocas y fijas; `Combobox` si crecen | Con `onCreate` crea al vuelo, sin diálogo y con las parecidas arriba |
 | Elegir cuenta | `AccountPicker` (`app/data/pickers`) | `Combobox` con saldo, por uso, y crear |
