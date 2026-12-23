@@ -59,7 +59,7 @@ test('marcar lo que se ve, cambiarlo de una vez y deshacerlo', async ({ page, co
   await page.keyboard.press('j');
   await page.keyboard.press('Control+a');
   await expect(page.getByRole('status').filter({ hasText: /marcados/ })).toBeVisible();
-  await page.getByRole('button', { name: 'Categoría', exact: true }).click();
+  await page.getByRole('toolbar', { name: 'Acciones sobre lo marcado' }).getByRole('button', { name: 'Categoría', exact: true }).click();
   // Hoja en el teléfono, panel al lado en escritorio.
   const sheet = page.getByRole('dialog', { name: 'Cambiar categoría' }).or(page.getByRole('region', { name: 'Cambiar categoría' }));
   await choose(page, /Pasar a/, 'Otros ingresos');
@@ -103,6 +103,8 @@ test('el libro va al contador, vuelve con cambios y una pregunta, y el cliente l
     await desk.keyboard.press('c');
     await choose(desk, /Pasar a/, 'Transporte y combustible');
     await desk.keyboard.press('Control+Enter');
+    // «Hay cambios sin devolver» ya lo decía la pregunta: el que avisa de que el cambio entró es este.
+    await expect(desk.getByText('1 movimiento cambiado a Transporte y combustible')).toBeVisible();
     await expect(desk.getByText('Hay cambios sin devolver')).toBeVisible();
 
     await go(desk, `/e/${colmado}/devolver`);

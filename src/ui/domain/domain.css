@@ -102,7 +102,7 @@
 .ui-hero__meta { font: var(--type-body-md); color: var(--c-on-surface-variant); margin-block-start: var(--s-1); }
 .ui-hero--forest :is(.ui-hero__label, .ui-hero__meta, .ui-infotip__btn) { color: var(--c-on-forest-variant); }
 .ui-hero__aside { min-inline-size: 0; }
-@container page (width >= 1024px) { .ui-hero { padding: var(--s-8); } }
+@container page (width >= 64rem) { .ui-hero { padding: var(--s-8); } }
 
 /* Entró y salió: dos mitades conectadas */
 .ui-inout { display: grid; grid-template-columns: 1fr 1fr; gap: var(--seg-gap); }
@@ -241,7 +241,7 @@ button.ui-inout__half:active, .ui-inout__half[aria-pressed="true"] { border-radi
 @keyframes ui-shake { 0%, 100% { translate: 0; } 16%, 50%, 83% { translate: -4px; } 33%, 66% { translate: 4px; } }
 @media (prefers-reduced-motion: reduce) { @keyframes ui-shake {} }
 .ui-keypad__msg { justify-self: end; font: var(--type-body-sm-em); color: var(--c-warn); min-block-size: 1.125rem; }
-.ui-keypad__input { position: absolute; inline-size: 1px; block-size: 1px; opacity: 0; pointer-events: none; caret-color: transparent; }
+.ui-keypad__input { position: absolute; inline-size: 1px; block-size: 1px; padding: 0; border: 0; opacity: 0; pointer-events: none; caret-color: transparent; }
 .ui-keypad__input.is-visible {
   position: static; inline-size: 100%; block-size: auto; opacity: 1; pointer-events: auto;
   min-block-size: var(--ctl-h-lg); padding: 0 var(--s-3);
@@ -257,17 +257,19 @@ button.ui-inout__half:active, .ui-inout__half[aria-pressed="true"] { border-radi
   display: grid; place-items: center;
   min-block-size: var(--key-h);
   border-radius: calc(var(--key-h) / 2);
-  background-color: color-mix(in oklab, var(--card) 78%, var(--kind-tone, var(--c-primary)) 6%); color: var(--c-on-surface);
+  background-color: var(--card); color: var(--c-on-surface);
   font: 500 1.625rem/1 var(--font); font-variant-numeric: var(--num);
   touch-action: manipulation; user-select: none; -webkit-user-select: none;
   transition: border-radius var(--motion-spatial-fast), --state var(--motion-effects-fast);
 }
 .ui-key svg { inline-size: 1.5rem; block-size: 1.5rem; }
 .ui-key:active { border-radius: var(--shape-lg); }
-.ui-key--op, .ui-key--del { background-color: color-mix(in oklab, var(--kind-tone, var(--c-primary)) 16%, var(--card)); color: var(--c-on-surface); }
-.ui-keypad__actions { display: grid; grid-template-columns: 1fr 3fr; gap: var(--s-1); }
-.ui-keypad__actions.is-single { grid-template-columns: 1fr; }
+.ui-key--op, .ui-key--del { background-color: var(--c-secondary-container); color: var(--c-on-secondary-container); }
+.ui-keypad__actions { display: grid; grid-template-columns: minmax(min-content, 1fr) minmax(0, 3fr); gap: var(--s-1); }
+.ui-keypad__actions.is-single { grid-template-columns: minmax(0, 1fr); }
 .ui-keypad__actions .ui-btn { inline-size: 100%; }
+/* Letra al 200 %: el aire de los lados es para las palabras. */
+@container (width < 15rem) { .ui-keypad__actions .ui-btn { padding-inline: var(--s-2); } }
 
 /* ---------- Filtros y periodo ---------- */
 .ui-filters {

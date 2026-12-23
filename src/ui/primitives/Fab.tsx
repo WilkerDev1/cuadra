@@ -34,7 +34,7 @@ export interface FabHandle {
   openMenu: () => void;
 }
 
-/** Acción flotante: solo «Anotar». Una por pantalla y siempre lima. */
+/** Acción flotante. Lima, solo «Anotar»; la de crear algo en una pantalla la pone `PageHeader create`. */
 export const Fab = forwardRef<FabHandle, FabProps>(function Fab({ label, icon: Icon, extended = true, onPress, items, menuLabel, menuAt = 'above', flat, shortcut, className }, ref) {
   const id = useId();
   const anchor = `--fab${id.replace(/[^a-zA-Z0-9]/g, '')}`;

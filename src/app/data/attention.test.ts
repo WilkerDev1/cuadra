@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { AttentionItem, AttentionKind } from '../../core';
+import { matchPath } from 'react-router';
 import { hasKey } from '../../i18n';
+import { features } from '../registry/collect';
 import { attentionBadges, attentionLines, type Landing } from './attention';
 import { movementsHref } from './txFilterUrl';
 
@@ -11,7 +13,44 @@ const item = (kind: AttentionKind, patch: Partial<AttentionItem> = {}): Attentio
 const everywhere: Landing = (d) => `/e/w/${d}`;
 const lines = (items: AttentionItem[], landing = everywhere) => attentionLines('w', items, landing);
 
+const paths = features.flatMap((f) => f.routes ?? []).filter((r) => r.scope === 'workspace').map((r) => `/e/:wsId/${r.path}`);
+const registered = (href: string) => paths.some((path) => matchPath(path, href.split('?')[0]!) !== null);
+
 describe('cada asunto, en una línea que se lee y se abre', () => {
+  it('con una sola cosa abre esa cosa, o donde se resuelve: lo decide lo que es, no a qué apunta', () => {
+    const account = { type: 'account', id: 'a' } as const;
+    const cases = [
+      [item('cash_uncounted', { ref: account, facts: { name: 'Caja' } }), '/e/w/cuentas/a/contar'],
+      [item('account_unreconciled', { ref: account, facts: { name: 'Banco' } }), '/e/w/cuentas/a'],
+      [item('card_due', { destination: 'upcoming', ref: account, facts: { name: 'Visa' } }), '/e/w/cuentas/a'],
+      [item('goal_over_balance', { destination: 'upcoming', ref: account, facts: { name: 'Caja' } }), '/e/w/por-venir/apartados'],
+      [item('invoice_overdue', { destination: 'people', ref: { type: 'invoice', id: 'i' }, facts: { name: 'Ana', number: 12 } }), '/e/w/facturas/i'],
+      [item('debt_due', { destination: 'people', ref: { type: 'debt', id: 'd' }, facts: { side: 'owed', name: 'Juan' } }), '/e/w/deudas/d'],
+      [item('batch_unbalanced', { destination: 'movements', ref: { type: 'batch', id: 'b' }, facts: { label: 'Ventas' } }), '/e/w/lotes/b'],
+    ] as const;
+    for (const [it, href] of cases) {
+      expect(lines([it])[0]!.href, it.kind).toBe(href);
+      expect(registered(href), href).toBe(true);
+    }
+  });
+
+  it('con varias facturas, deudas o cuentas con apartados de más, la lista ya filtrada', () => {
+    const three = (kind: AttentionKind, patch: Partial<AttentionItem>) => lines([1, 2, 3].map(() => item(kind, patch)))[0]!;
+    const found = [
+      three('invoice_overdue', { destination: 'people' }),
+      three('debt_due', { destination: 'people', facts: { side: 'owed', name: 'x' } }),
+      three('goal_over_balance', { destination: 'upcoming' }),
+      three('card_due', { destination: 'upcoming' }),
+    ];
+    expect(found.map((l) => [l.text, l.href])).toEqual([
+      ['3 facturas vencidas', '/e/w/facturas?ver=pendientes'],
+      ['3 deudas por cobrar', '/e/w/deudas?lado=owed'],
+      ['3 cuentas con más apartado que saldo', '/e/w/por-venir/apartados'],
+      ['3 tarjetas por pagar', '/e/w/upcoming'],
+    ]);
+    for (const l of found.slice(0, 3)) expect(registered(l.href), l.href).toBe(true);
+  });
+
   it('una cuenta en negativo va a sus movimientos, con su cifra', () => {
     const it = item('account_negative', { amountMinor: -500, ref: { type: 'account', id: 'a' }, facts: { name: 'Caja' } });
     expect(lines([it])).toEqual([{ id: it.key, kind: 'account_negative', text: 'Caja en negativo', href: movementsHref('w', { accountIds: ['a'] }), minor: -500, flow: null }]);
@@ -45,10 +84,10 @@ describe('cada asunto, en una línea que se lee y se abre', () => {
   });
 
   it('lo que debo y lo que me deben no se mezclan', () => {
-    const debt = (side: 'owe' | 'owed', name: string) => item('debt_due', { destination: side === 'owe' ? 'upcoming' : 'people', amountMinor: 5, facts: { side, name } });
+    const debt = (side: 'owe' | 'owed', name: string) => item('debt_due', { destination: side === 'owe' ? 'upcoming' : 'people', amountMinor: 5, ref: { type: 'debt', id: name }, facts: { side, name } });
     expect(lines([debt('owe', 'Suplidor'), debt('owed', 'Juana'), debt('owe', 'Banco'), debt('owe', 'Tío')])).toMatchObject([
-      { text: '3 deudas por pagar', href: '/e/w/upcoming' },
-      { text: 'Por cobrar: Juana', href: '/e/w/people', minor: 5, flow: 'income' },
+      { text: '3 deudas por pagar', href: '/e/w/deudas?lado=owe' },
+      { text: 'Por cobrar: Juana', href: '/e/w/deudas/Juana', minor: 5, flow: 'income' },
     ]);
   });
 
@@ -73,12 +112,15 @@ describe('cada asunto, en una línea que se lee y se abre', () => {
   });
 
   it('todos los tipos tienen texto', () => {
-    const kinds: AttentionKind[] = [
-      'schedule_due', 'schedule_held', 'invoice_overdue', 'account_negative', 'integrity_failed', 'goal_over_balance', 'statement_open', 'batch_unbalanced',
-      'duplicate', 'backup_overdue', 'account_unreconciled', 'cash_uncounted', 'receipt_missing', 'movement_unclassified', 'signal',
-      'book_missing', 'question_open', 'filing_due',
-    ];
-    for (const kind of kinds) expect(hasKey(`attention.${kind}`), kind).toBe(true);
+    // Un objeto y no una lista: si falta un tipo, no compila.
+    const kinds: Record<AttentionKind, readonly string[]> = {
+      schedule_due: ['', '.dates', '.many'], schedule_held: ['', '.many'], debt_due: ['.owe', '.owe.many', '.owed', '.owed.many'], card_due: ['', '.many'],
+      invoice_overdue: ['', '.many'], account_negative: ['', '.many'], integrity_failed: [''], goal_over_balance: ['', '.many'], statement_open: ['', '.many'],
+      batch_unbalanced: ['', '.many'], duplicate: ['', '.batch', '.many'], backup_overdue: ['', '.never'], account_unreconciled: ['', '.many'],
+      cash_uncounted: ['', '.many'], receipt_missing: [''], movement_unclassified: [''], signal: [''], book_missing: [''], question_open: [''],
+      filing_due: ['', '.month', '.many'],
+    };
+    for (const [kind, forms] of Object.entries(kinds)) for (const form of forms) expect(hasKey(`attention.${kind}${form}`), `${kind}${form}`).toBe(true);
   });
 });
 

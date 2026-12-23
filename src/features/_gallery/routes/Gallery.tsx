@@ -8,7 +8,7 @@ import {
   ACCOUNT_ICON, AccountChip, AmountKeypad, AmountText, Banner, Bars, Button, ButtonGroup, Card, Checkbox, Chip, ChoiceTiles, Combobox, DateField,
   Detail, DetailData, DetailHistory, Dialog, Disclosure, DoneMark, DoubleRule, EditableValue, EmptyState, Fab, Field, FieldInput, FilterChips, HeroAmount,
   IconButton, InfoTip, InOut, Input,
-  KIND_TONE, KindBadge, Ladder, Line, List, ListGroup, ListItem, LoadingIndicator, Menu, Meter, MovementRow, PageHeader,
+  KIND_TONE, KindBadge, Ladder, Line, List, ListGroup, ListItem, LoadingIndicator, Menu, Meter, MovementRow, PageCreateButton, PageHeader,
   PeriodPicker, Progress, Projection, Radio, Select, SelectionBar, Sheet, Skeleton, SpaceMark, Sparkline, SplitButton, Stamp, StampSlot, Switch, Table, Textarea,
   ToastProvider, Toolbar, Total, useToast, Wordmark, type ButtonSize, type ButtonVariant,
 } from '../../../ui';
@@ -139,6 +139,11 @@ function Buttons() {
           ]}
         />
         <Fab label="Anotar" icon={Plus} extended={false} onPress={noop} />
+      </Row>
+      <Row label="Crear algo en una pantalla: flota en la esquina">
+        <PageCreateButton at="float" create={{ label: 'Nuevo fijo', onSelect: noop }} />
+        <PageCreateButton at="float" create={{ label: 'Nueva factura', onSelect: noop, moreLabel: 'Otras formas de facturar', more: [{ id: 'q', label: 'Nueva cotización', icon: Plus, onSelect: noop }] }} />
+        <PageCreateButton at="bar" create={{ label: 'Nuevo fijo', onSelect: noop }} />
       </Row>
       <Row label="Barra de herramientas">
         <Toolbar label="Acciones de lo marcado" lead="3 marcados">

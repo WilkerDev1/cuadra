@@ -1,12 +1,9 @@
 import type { CSSProperties } from 'react';
 import type { IsoDate, SanView } from '../../../core';
 import { useT } from '../../../i18n';
-import { formatDate } from '../../../i18n/format';
+import { formatShortDate } from '../../../i18n/format';
 import { cx } from '../../../ui';
 import { lineOf, roundOf } from '../logic';
-
-/** «10 abr», sin año si es este. */
-export const shortDate = (iso: IsoDate, today: IsoDate): string => (iso.slice(0, 4) === today.slice(0, 4) ? formatDate(iso).replace(/ \d{4}$/, '') : formatDate(iso));
 
 /** «Ronda 4 de 10 · cobras el 12 abr». `short`, sin la ronda: en la lista ya la dice el número. */
 export function useSanLine(): (san: SanView, today: IsoDate, short?: boolean) => string {
@@ -16,7 +13,7 @@ export function useSanLine(): (san: SanView, today: IsoDate, short?: boolean) =>
     const round = t('sans.roundOf', { n: roundOf(san), total: san.terms.numbers });
     if (l === null) return round;
     if (l.kind === 'done') return t('sans.meta.done');
-    const text = l.kind === 'late' ? t('sans.meta.late', { n: l.rounds }) : l.kind === 'missing' ? t('sans.meta.missing', { n: l.count }) : t(`sans.meta.${l.kind}`, { date: shortDate(l.date, today) });
+    const text = l.kind === 'late' ? t('sans.meta.late', { n: l.rounds }) : l.kind === 'missing' ? t('sans.meta.missing', { n: l.count }) : t(`sans.meta.${l.kind}`, { date: formatShortDate(l.date, today) });
     return short ? text.charAt(0).toLocaleUpperCase() + text.slice(1) : `${round} · ${text}`;
   };
 }

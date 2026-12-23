@@ -119,6 +119,7 @@ export const ERROR_CODES = [
   'split_mismatch', // las partes no suman el total: details.differenceMinor; o se tocó una suelta: details.reason, details.transactionIds
   // El dinero de cada día (esquema 6).
   'san_invalid', // el san no cuadra: details.field ('numbers', 'quotaMinor', 'mine', 'priorRounds', 'startDate')
+  'account_held', // la cuenta guarda el dinero de un san: se cambia y se cierra desde el san
   'san_closed',
   'san_open_position', // cerrar un san con dinero pendiente: details.positionMinor
   'card_terms_invalid', // corte y límite, solo en una tarjeta y entre 1 y 31

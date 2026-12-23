@@ -153,3 +153,21 @@ export function useLongPress(onLongPress: (() => void) | undefined) {
     },
   };
 }
+
+/** `true` mientras se baja por la página; al subir o arriba del todo, `false`. */
+export function useScrollingDown(enabled: boolean): boolean {
+  const [down, setDown] = useState(false);
+  useEffect(() => {
+    if (!enabled) return;
+    let last = window.scrollY;
+    const onScroll = () => {
+      const y = window.scrollY;
+      if (Math.abs(y - last) < 12) return;
+      setDown(y > last && y > 80);
+      last = y;
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, [enabled]);
+  return down;
+}

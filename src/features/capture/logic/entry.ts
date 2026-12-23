@@ -30,6 +30,8 @@ export interface EntryState {
   description: string;
   notes: string;
   values: FieldValues;
+  /** Los impuestos que lleva. Sin él, nadie los ha tocado: se propone lo habitual. */
+  taxes?: readonly Id[];
 }
 
 // ── Parámetros de la ruta ─────────────────────────────────────────────────────────────
@@ -104,20 +106,23 @@ export function keepSchemaValues(values: FieldValues, fields: readonly Field[]):
   return out;
 }
 
-/** Concepto efectivo: el escrito o, si está vacío, el nombre de la categoría elegida (anotar en tres toques). */
-export function resolveDescription(description: string, values: FieldValues, fields: readonly Field[]): string {
+/**
+ * Concepto efectivo: el escrito; si no, el nombre de la categoría elegida; si no, `word` («Salida»). Así se anota con solo
+ * el monto y lo demás se completa después.
+ */
+export function resolveDescription(description: string, values: FieldValues, fields: readonly Field[], word = ''): string {
   const typed = description.trim();
   if (typed !== '') return typed;
   const cat = categoryField(fields);
   const v = cat === undefined ? undefined : values[cat.id];
-  if (cat === undefined || v?.type !== 'list') return '';
-  return cat.options.find((o) => o.id === v.optionId)?.label ?? '';
+  if (cat === undefined || v?.type !== 'list') return word;
+  return cat.options.find((o) => o.id === v.optionId)?.label ?? word;
 }
 
 // ── Validación y borradores ───────────────────────────────────────────────────────────
 
 /** `field:<id>`: un campo que el espacio exige y está vacío. */
-export type EntryError = 'amount' | 'account' | 'description' | `field:${string}`;
+export type EntryError = 'amount' | 'account' | `field:${string}`;
 
 /** Los campos exigidos que están vacíos, en el orden del formulario. Un sí/no nunca lo está. */
 export function missingFields<F extends Field>(values: FieldValues, fields: readonly F[], required: readonly Id[]): F[] {
@@ -128,13 +133,12 @@ export function validateEntry(state: EntryState, minor: Minor | null, fields: re
   const errors: EntryError[] = [];
   if (minor === null || minor <= 0) errors.push('amount');
   if (state.accountId === null) errors.push('account');
-  if (resolveDescription(state.description, state.values, fields) === '') errors.push('description');
   for (const f of missingFields(state.values, fields, required)) errors.push(`field:${f.id}`);
   return errors;
 }
 
-/** Borrador para `transactions.create` / `check`. `null` si falta cuenta o monto. */
-export function buildTxDraft(state: EntryState, minor: Minor | null, fields: readonly Field[]): TxDraft | null {
+/** Borrador para `transactions.create` / `check`. `null` si falta cuenta o monto. `word`: el concepto cuando no hay otro. */
+export function buildTxDraft(state: EntryState, minor: Minor | null, fields: readonly Field[], word = ''): TxDraft | null {
   if (state.accountId === null || minor === null || minor <= 0) return null;
   const notes = state.notes.trim();
   const values = keepSchemaValues(state.values, fields);
@@ -143,9 +147,10 @@ export function buildTxDraft(state: EntryState, minor: Minor | null, fields: rea
     kind: state.kind,
     amountMinor: minor,
     date: state.date,
-    description: resolveDescription(state.description, state.values, fields),
+    description: resolveDescription(state.description, state.values, fields, word),
     ...(notes === '' ? {} : { notes }),
     ...(Object.keys(values).length === 0 ? {} : { values }),
+    ...(state.taxes === undefined || state.taxes.length === 0 ? {} : { taxes: state.taxes.map((taxId) => ({ taxId })) }),
   };
 }
 
@@ -186,6 +191,7 @@ export function buildPatch(
   minor: Minor,
   fields: readonly Field[],
   fromFields?: readonly Field[],
+  word = '',
 ): TxPatch {
   const patch: TxPatch = {};
   if ((original.kind === 'income' || original.kind === 'expense') && state.kind !== original.kind) patch.kind = state.kind;
@@ -194,7 +200,7 @@ export function buildPatch(
   for (const s of stale) delete current[s.field.id];
   if (minor !== original.amountMinor) patch.amountMinor = minor;
   if (state.date !== original.date) patch.date = state.date;
-  const description = resolveDescription(state.description, current, fields);
+  const description = resolveDescription(state.description, current, fields, word);
   if (description !== original.description) patch.description = description;
   if (state.notes.trim() !== original.notes) patch.notes = state.notes.trim();
   const shown = new Set([...fields.map((f) => f.id), ...stale.map((s) => s.field.id)]);
@@ -207,8 +213,14 @@ export function buildPatch(
     values[id] = after ?? null;
   }
   if (Object.keys(values).length > 0) patch.values = values;
+  // Los que ya llevaba se quedan con su cuenta mientras el monto sea el mismo: puede venir escrita del recibo.
+  if (state.taxes !== undefined && !sameIds(state.taxes, original.taxes.map((x) => x.taxId))) {
+    patch.taxes = state.taxes.map((taxId) => (patch.amountMinor === undefined ? original.taxes.find((x) => x.taxId === taxId) : undefined) ?? { taxId });
+  }
   return patch;
 }
+
+const sameIds = (a: readonly Id[], b: readonly Id[]): boolean => a.length === b.length && a.every((id) => b.includes(id));
 
 export function isEmptyPatch(patch: TxPatch): boolean {
   return Object.keys(patch).length === 0;
@@ -219,13 +231,14 @@ export function isDirty(initial: EntryState, current: EntryState): boolean {
   if (initial.expr !== current.expr || initial.description.trim() !== current.description.trim()) return true;
   if (initial.notes.trim() !== current.notes.trim() || initial.kind !== current.kind) return true;
   if (initial.accountId !== current.accountId || initial.date !== current.date) return true;
+  if (!sameIds(initial.taxes ?? [], current.taxes ?? [])) return true;
   const ids = new Set([...Object.keys(initial.values), ...Object.keys(current.values)]);
   for (const id of ids) if (!fieldValueEquals(initial.values[id], current.values[id])) return true;
   return false;
 }
 
-/** Tras «Guardar y otro»: se vacían monto, concepto y notas; cuenta, fecha, tipo y categoría se quedan (Ráfaga). */
-export function nextEntry(state: EntryState): EntryState {
+/** Tras «Guardar y otro»: se vacían monto, concepto, notas e impuestos; cuenta, fecha, tipo y categoría se quedan (Ráfaga). */
+export function nextEntry({ taxes: _, ...state }: EntryState): EntryState {
   return { ...state, expr: '', description: '', notes: '' };
 }
 
@@ -234,23 +247,19 @@ export function nextEntry(state: EntryState): EntryState {
 export interface Suggestion {
   description: string;
   uses: number;
-  lastValues: FieldValues;
 }
 
-/** Elegir una sugerencia: pone el concepto y completa SOLO los campos vacíos con los últimos valores usados. */
-export function applySuggestion(state: EntryState, s: Suggestion, fields: readonly Field[]): EntryState {
-  const values: FieldValues = { ...state.values };
-  for (const [id, v] of Object.entries(keepSchemaValues(s.lastValues, fields))) {
-    if (values[id] === undefined) values[id] = v;
-  }
-  return { ...state, description: s.description, values };
+/** Lo que se repite con el mismo monto («Café · 75»): se anota con un toque, antes de escribir nada. */
+export function frequent<S extends { usualMinor: Minor | null }>(list: readonly S[], state: Pick<EntryState, 'expr' | 'description'>, limit = 3): Array<S & { usualMinor: Minor }> {
+  if (state.expr !== '' || state.description.trim() !== '') return [];
+  return list.filter((s): s is S & { usualMinor: Minor } => s.usualMinor !== null).slice(0, limit);
 }
 
 /** Sugerencias que vale la pena mostrar: distintas de lo ya escrito, sin repetir y como mucho `limit`. */
-export function visibleSuggestions(list: readonly Suggestion[], typed: string, limit = 3): Suggestion[] {
+export function visibleSuggestions<S extends Suggestion>(list: readonly S[], typed: string, limit = 3): S[] {
   const t = normalizeSearch(typed);
   const seen = new Set<string>();
-  const out: Suggestion[] = [];
+  const out: S[] = [];
   for (const s of list) {
     const k = normalizeSearch(s.description);
     if (k === t || seen.has(k)) continue;
@@ -293,5 +302,6 @@ export function stateFromTransaction(tx: Transaction, expr: string): EntryState 
     description: tx.description,
     notes: tx.notes,
     values: { ...tx.values },
+    taxes: tx.taxes.map((x) => x.taxId),
   };
 }

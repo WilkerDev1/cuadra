@@ -3,7 +3,7 @@ import { useParams } from 'react-router';
 import { BellRing, CalendarClock, Eye, EyeOff, FileText, HandCoins, Handshake, Share2, ShoppingBasket, UserRound, Wallet } from 'lucide-react';
 import { useCuadra } from '../../../app/data/CuadraProvider';
 import { EditableField } from '../../../app/data/EditableField';
-import { EntityHistory } from '../../../app/data/EntityHistory';
+import { EntityHistory } from '../../../app/record/ChangeHistory';
 import { useCurrency, useMoneyFormat, useMoneyParse, useWorkspaceId, useWorkspaceSetting } from '../../../app/data/hooks';
 import { moneyText } from '../../../app/data/MoneyInput';
 import { queryDefs } from '../../../app/data/queryDefs';
@@ -124,7 +124,7 @@ function Person({ c }: { c: ContactDetail }) {
           <List label={t('contacts.schedules')}>
             {c.schedules.map((s) => {
               const next = nextOccurrence(s.rule, today)?.date;
-              return <ListItem key={s.id} title={s.description} {...(next === undefined ? {} : { meta: t('contacts.next', { date: formatShortDate(next, today) }) })} trailing={<AmountText minor={s.amountMinor} currency={currency} neutral />} />;
+              return <ListItem key={s.id} title={s.description} {...(next === undefined ? {} : { meta: t('contacts.next', { date: formatShortDate(next, today) }) })} trailing={<AmountText minor={s.amountMinor} currency={currency} neutral />} chevron {...open(`fijos/${s.id}`)} />;
             })}
           </List>
         </DetailSection>

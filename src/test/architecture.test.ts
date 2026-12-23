@@ -43,7 +43,8 @@ export function classify(relPath: string): Node {
   if (top === 'features') return { layer: 'feature', path, feature: second };
   if (top === 'app') {
     // `app/settings` es el marco de Ajustes que comparten las features: mismas reglas que el registro.
-    if (second === 'registry' || second === 'settings') return { layer: 'registry', path };
+    // `app/record`, lo que comparten la ficha de una cosa y el formulario que la anota.
+    if (second === 'registry' || second === 'settings' || second === 'record') return { layer: 'registry', path };
     if (second === 'data') return { layer: 'app-data', path };
     // `app/paper` dibuja, imprime y guarda en PDF cualquier documento: lo comparten las features.
     if (second === 'state' || second === 'moments' || second === 'paper') return { layer: 'app-state', path };
@@ -222,6 +223,16 @@ describe('archivos', () => {
   it('guardar y compartir archivos vive en un solo sitio', () => {
     const owners = walk(SRC).filter((f) => classify(relative(SRC, f)).layer !== 'test' && /navigator\.share|showSaveFilePicker|createObjectURL\(blob\)/.test(stripComments(readFileSync(f, 'utf8'))));
     expect(owners.map((f) => relative(SRC, f))).toEqual([join('app', 'data', 'download.ts')]);
+  });
+
+  // El que se toca es el botón. Si el campo de archivo también tiene nombre, el lector de pantalla anuncia dos iguales.
+  it('el campo de archivo no se anuncia: ya lo hace su botón', () => {
+    const loud = walk(SRC).flatMap((f) =>
+      (readFileSync(f, 'utf8').match(/<input\b(?:=>|[^>])*?type="file"(?:=>|[^>])*>/g) ?? [])
+        .filter((tag) => !/\shidden\s|aria-hidden="true"/.test(tag))
+        .map(() => relative(SRC, f)),
+    );
+    expect(loud).toEqual([]);
   });
 });
 

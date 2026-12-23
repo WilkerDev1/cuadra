@@ -1,5 +1,5 @@
 // Textos de fecha del libro: «Hoy», «Ayer», «Martes 24 nov», con año si no es el actual.
-import { formatDate, formatDayMonth, formatLongDay, getLocale } from '../../../i18n/format';
+import { formatDate, formatLongDay, getLocale } from '../../../i18n/format';
 
 const capital = (s: string) => s.charAt(0).toLocaleUpperCase(getLocale()) + s.slice(1);
 
@@ -14,11 +14,6 @@ export function dayHeader(iso: string, today: string, t: (k: string) => string):
 /** «Martes 24 nov 2026». */
 export function longDate(iso: string): string {
   return capital(formatLongDay(iso, { year: true }));
-}
-
-/** «24 nov», con año («24 nov 2025») si no es el de `today`: para metas de fila que deben caber en móvil. */
-export function shortDate(iso: string, today: string): string {
-  return iso.slice(0, 4) === today.slice(0, 4) ? formatDayMonth(iso) : formatDate(iso);
 }
 
 /** «26 nov 2026, 14:32» en la hora local del equipo. */

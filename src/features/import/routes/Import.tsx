@@ -3,12 +3,11 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { useCuadra } from '../../../app/data/CuadraProvider';
 import { errorMessage } from '../../../app/data/errorMessage';
-import { useAccounts, useFields, useWorkspace, useWorkspaceId } from '../../../app/data/hooks';
+import { useAccounts, useFields, useMoneyFormat, useWorkspace, useWorkspaceId } from '../../../app/data/hooks';
 import { importDone, playMoment } from '../../../app/moments';
 import { useUiStore } from '../../../app/state/uiStore';
 import { Money, type ColumnMapping, type ImportPreviewResult, type ImportResult } from '../../../core';
 import { useT } from '../../../i18n';
-import { getLocale } from '../../../i18n/format';
 import { AmountText, Banner, Button, cx, EmptyState, Skeleton } from '../../../ui';
 import { Outcome } from '../components/Outcome';
 import { StepColumns } from '../components/StepColumns';
@@ -28,6 +27,7 @@ export function Component() {
   const t = useT();
   const cuadra = useCuadra();
   const wsId = useWorkspaceId();
+  const money = useMoneyFormat();
   const toast = useUiStore((s) => s.pushToast);
   const workspace = useWorkspace();
   const accounts = useAccounts();
@@ -270,8 +270,8 @@ export function Component() {
             <div className="imp-stack">
               <p className="imp-confirm__lede">
                 {t('import.confirm.summary', {
-                  in: Money.format(inTotal, { locale: getLocale(), currency }),
-                  out: Money.format(outTotal, { locale: getLocale(), currency }),
+                  in: money(inTotal),
+                  out: money(outTotal),
                   account: accountName,
                 })}
               </p>

@@ -1,7 +1,7 @@
 import { Plus } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import { useT } from '../../i18n';
-import { Fab, type FabHandle } from '../../ui';
+import { Fab, useScrollingDown, type FabHandle } from '../../ui';
 import { useOptionalWorkspaceId } from '../data/hooks';
 import { queryDefs } from '../data/queryDefs';
 import { useCuadraQuery } from '../data/useCuadraQuery';
@@ -10,24 +10,6 @@ import { resolveTo } from '../registry/links';
 import { useGo } from '../registry/navigation';
 import { useUiStore } from '../state/uiStore';
 import { pickDefaultAction } from './anotar';
-
-/** `true` mientras se baja por la página; al subir o arriba del todo, `false`. */
-function useScrollingDown(enabled: boolean): boolean {
-  const [down, setDown] = useState(false);
-  useEffect(() => {
-    if (!enabled) return;
-    let last = window.scrollY;
-    const onScroll = () => {
-      const y = window.scrollY;
-      if (Math.abs(y - last) < 12) return;
-      setDown(y > last && y > 80);
-      last = y;
-    };
-    window.addEventListener('scroll', onScroll, { passive: true });
-    return () => window.removeEventListener('scroll', onScroll);
-  }, [enabled]);
-  return down;
-}
 
 /**
  * «Anotar»: tocar abre Nuevo con el último tipo usado o el que elija el espacio; mantener pulsado, clic derecho, flecha arriba o la tecla `n`
