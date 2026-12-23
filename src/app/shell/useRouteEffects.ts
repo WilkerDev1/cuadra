@@ -25,13 +25,11 @@ function focusTitle(main: HTMLElement): void {
 /**
  * Tras cada cambio de página (no de hoja): a una nueva se entra por arriba y con el foco en su título (DESIGN §8); a
  * una ya vista se vuelve al mismo desplazamiento y a la misma fila. Cambiar solo el filtro no mueve nada. Abrir la app no roba el foco.
- * `page` es la página aunque tenga una hoja encima (`covered`), que es entonces la que pone el título del documento.
+ * `page` es la página aunque tenga una hoja encima (`covered`), que es entonces la que pone el título del documento; su `key` es la de `entryKey`.
  */
 export function useRouteEffects(main: RefObject<HTMLElement | null>, opts: { page: Location; covered: boolean; titleKey?: string | undefined }): void {
   const { page, covered, titleKey } = opts;
-  const { pathname } = page;
-  // Lo que no abre el router (una dirección escrita a mano) llega siempre con la clave `default`: cada página, la suya.
-  const key = page.key === 'default' ? `default:${pathname}` : page.key;
+  const { pathname, key } = page;
   const returning = useRef<ReturnType<typeof returnTo> | null>(null);
   const current = useRef(key);
   const under = useRef(covered);

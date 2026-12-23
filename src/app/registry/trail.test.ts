@@ -1,6 +1,6 @@
 import type { RouteObject } from 'react-router';
 import { describe, expect, it } from 'vitest';
-import { naturalBehind, nextTrail, spotOf, storedTrail, trailOf, type Spot, type Trail } from './trail';
+import { entryKey, naturalBehind, nextTrail, spotOf, storedTrail, trailOf, type Spot, type Trail } from './trail';
 
 const page = { handle: { presentation: 'page' } };
 const sheet = { handle: { presentation: 'sheet' } };
@@ -53,6 +53,14 @@ describe('lo que queda detrás de una ficha', () => {
   it('de una página a una ficha: detrás va esa página, con su filtro', () => {
     const h = walk().go('/e/a/movimientos?q=luz').go('/e/a/movimientos/1');
     expect(h.spot().trail).toEqual({ below: 0, linked: true, bg: '/e/a/movimientos?q=luz', key: 'k0' });
+  });
+
+  it('una página escrita a mano en la barra se recuerda con el mismo nombre que lleva el rastro de su ficha', () => {
+    const typed = { pathname: '/e/a/movimientos', search: '?q=luz', key: 'default', state: null };
+    const behind = nextTrail(routes, spotOf(routes, typed), '/e/a/movimientos/1', false);
+    expect(behind?.key).toBe(entryKey(typed));
+    expect(entryKey(typed)).not.toBe(entryKey({ ...typed, pathname: '/e/a/cuentas' }));
+    expect(entryKey({ ...typed, key: 'k0' })).toBe('k0');
   });
 
   it('Movimientos → ficha → cuenta → Atrás: detrás de la ficha está Movimientos, no la cuenta', () => {
