@@ -455,7 +455,7 @@ export type {
   UnbudgetedRow,
 } from './services/budgets';
 export type { BulkChangeResult, BulkSelection, BulkService, BulkSkip, BulkSkipReason, ReclassifyInput, SimilarMovements } from './services/bulk';
-export type { CashClue, CashComparison, CashCountInput, CashDay, CashDeposit, CashExpectation, CashExplanation, CashMovement, CashService } from './services/cash';
+export type { CashClue, CashComparison, CashCounted, CashFlow, CashCountInput, CashDay, CashDeposit, CashExpectation, CashExplanation, CashMovement, CashService } from './services/cash';
 export type { ClosingAttention, ClosingPreview, ClosingsService, ClosingSuggestion } from './services/closings';
 export type {
   DebtChargeInput,

@@ -45,6 +45,9 @@ export interface CashCountInput {
   otherSales?: { accountId: Id; amountMinor: Minor };
 }
 
+/** Ventas ya anotadas, fiado cobrado, otras entradas, salidas y lo llevado a otra cuenta. */
+export type CashFlow = 'sold' | 'collected' | 'other' | 'out' | 'moved';
+
 /**
  * La venta del día por diferencia, con todo lo que entra en la cuenta. Los montos van sin signo y suman:
  * inició + ventas ya anotadas + fiado cobrado + otras entradas − salidas − llevado a otra cuenta = lo que dice el libro.
@@ -64,6 +67,8 @@ export interface CashDay {
   otherInMinor: Minor;
   outMinor: Minor;
   movedMinor: Minor;
+  /** Los movimientos que suman cada parte. null: no hay o son demasiados para llevarlos en un enlace. */
+  ids: Record<CashFlow, Id[] | null>;
   /** Aquí no se anota cada venta: así se cerró la última vez, o en un mes no hay ninguna anotada. */
   usual: boolean;
 }
@@ -115,6 +120,9 @@ export interface CashDeposit {
   keptMinor: Minor | null;
 }
 
+/** El conteo guardado y los movimientos que creó: anularlos es deshacer su ajuste. */
+export type CashCounted = Mutation<CashCount> & { movementIds: Id[] };
+
 export interface CashService {
   expected(accountId: Id): Promise<CashExpectation>;
   /** Lo contado frente al libro, sin guardar nada. */
@@ -125,7 +133,7 @@ export interface CashService {
   /** Tras contar, a dónde llevar lo que sobra del fondo. null: no hay banco, no se ha contado o ya se llevó. */
   deposit(accountId: Id): Promise<CashDeposit | null>;
   /** La diferencia se calcula con el saldo del momento de guardar, no con el que se vio al abrir la pantalla. */
-  count(input: CashCountInput): Promise<Mutation<CashCount>>;
+  count(input: CashCountInput): Promise<CashCounted>;
   /** El más reciente primero. */
   list(workspaceId: Id, opts?: { accountId?: Id; limit?: number }): Promise<CashCount[]>;
   last(accountId: Id): Promise<CashCount | null>;
@@ -181,6 +189,8 @@ function salesOptionOf(ws: WorkspaceContext): { fieldId: Id; optionId: Id } | nu
 
 const CLUE_ORDER = ['repeated', 'opposite', 'same'] as const;
 const MAX_RECENT = 50;
+/** Cuántos movimientos caben en el enlace de una cifra. */
+const MAX_LINKED = 100;
 /** Sin conteo anterior, hasta dónde se busca. */
 const FIRST_COUNT_DAYS = 30;
 
@@ -219,15 +229,17 @@ export function createCashService(deps: CoreDeps): CashService {
   async function dayOf(tx: SqlExecutor, accountId: Id, sales: Id, expected: Minor, sale: Minor): Promise<CashDay> {
     const today = deps.clock.today();
     const before = await last(tx, accountId);
-    const flows = await tx.all<{ what: 'sold' | 'collected' | 'other' | 'out' | 'moved'; n: number; total: number }>(
+    const flows = await tx.all<{ what: CashFlow; n: number; total: number; ids: string }>(
       `SELECT CASE WHEN t.kind = 'transfer' AND t.direction = 'out' THEN 'moved' WHEN t.direction = 'out' THEN 'out'
            WHEN EXISTS (SELECT 1 FROM debt_entries e JOIN debts d ON d.id = e.debt_id WHERE e.transaction_id = t.id AND e.voided_at IS NULL AND d.side = 'owed') THEN 'collected'
            WHEN t.kind = 'income' AND EXISTS (SELECT 1 FROM transaction_field_values v WHERE v.transaction_id = t.id AND v.value_option_id = ?) THEN 'sold'
-           ELSE 'other' END AS what, COUNT(*) AS n, SUM(t.amount_minor) AS total
+           ELSE 'other' END AS what, COUNT(*) AS n, SUM(t.amount_minor) AS total, CASE WHEN COUNT(*) <= ${MAX_LINKED} THEN GROUP_CONCAT(t.id) ELSE '' END AS ids
        FROM transactions t WHERE t.account_id = ? AND t.status = 'active' AND t.kind <> 'opening' AND t.date <= ? AND ${before === null ? 't.date >= ?' : 't.recorded_at > ?'} GROUP BY 1`,
       [sales, accountId, today, before === null ? today : before.createdAt],
     );
-    const of = (what: (typeof flows)[number]['what']) => Number(flows.find((f) => f.what === what)?.total ?? 0);
+    const of = (what: CashFlow) => Number(flows.find((f) => f.what === what)?.total ?? 0);
+    const idsOf = (what: CashFlow) => flows.find((f) => f.what === what)?.ids.split(',').filter(Boolean) ?? [];
+    const linked = (what: CashFlow) => (idsOf(what).length === 0 ? null : idsOf(what));
     const [soldMinor, collectedMinor, otherInMinor, outMinor, movedMinor] = [of('sold'), of('collected'), of('other'), of('out'), of('moved')];
     const recorded = await tx.get(
       `SELECT 1 AS x FROM transactions t JOIN transaction_field_values v ON v.transaction_id = t.id AND v.value_option_id = ?
@@ -247,6 +259,7 @@ export function createCashService(deps: CoreDeps): CashService {
       otherInMinor,
       outMinor,
       movedMinor,
+      ids: { sold: linked('sold'), collected: linked('collected'), other: linked('other'), out: linked('out'), moved: linked('moved') },
       usual: before?.mode === 'day_sales' || recorded === undefined,
     };
   }
@@ -332,7 +345,8 @@ export function createCashService(deps: CoreDeps): CashService {
       const note = (input.note ?? '').trim();
       assertMaxLength(note, MAX_NOTES_LENGTH, 'notes');
       const workspaceId = (await accountOf(deps.driver, input.accountId)).workspace_id;
-      return mutate(deps, workspaceId, 'cash.count', async (ctx) => {
+      let movementIds: Id[] = [];
+      const done = await mutate(deps, workspaceId, 'cash.count', async (ctx) => {
         const account = await accountOf(ctx.tx, input.accountId);
         const ws = await requireWorkspace(ctx.tx, workspaceId);
         if (ws.archived_at !== null) throw new DomainError('workspace_archived', { workspaceId });
@@ -379,6 +393,7 @@ export function createCashService(deps: CoreDeps): CashService {
           created_at: ctx.clock.now().toISOString(),
         };
         await ctx.tx.run(insertSql('cash_counts'), recordValues('cash_counts', record));
+        movementIds = written?.items.flatMap((item) => item.slice(0, 1).map((m) => m.id)) ?? [];
         const result = toCashCount(record);
         await ctx.audit.record(ctx.tx, {
           workspaceId,
@@ -399,6 +414,7 @@ export function createCashService(deps: CoreDeps): CashService {
         ctx.touch('cash_counts');
         return result;
       });
+      return { ...done, movementIds };
     },
 
     list: (workspaceId, opts = {}) =>

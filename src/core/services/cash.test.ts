@@ -202,14 +202,17 @@ describe('cerrar el día', () => {
     t.cuadra.transactions.create({ accountId: caja.id, kind, amountMinor, date: day, description: 'x', ...extra });
 
   it('la venta es lo que sobra, con lo que salió, lo fiado que se cobró y lo ya anotado a la vista', async () => {
-    await move('expense', 150_000);
+    const pan = (await move('expense', 150_000)).value;
     const ana = (await t.cuadra.debts.create({ workspaceId: ws.id, side: 'owed', name: 'Ana', initial: { amountMinor: 90_000, date: day } })).value.id;
     await t.cuadra.debts.addPayment(ana, { accountId: caja.id, amountMinor: 50_000, date: day });
+    const abono = (await t.cuadra.queries.listTransactions(ws.id, { filter: { debtId: ana } })).items[0]!.id;
     expect(await t.cuadra.cash.compare(caja.id, 900_000)).toEqual({
       accountId: caja.id, expectedMinor: 100_000, countedMinor: 900_000, differenceMinor: 800_000,
       day: {
         from: day, through: day, saleMinor: 800_000, totalSaleMinor: 800_000, startedMinor: 200_000, soldMinor: 0, soldCount: 0,
         collectedMinor: 50_000, otherInMinor: 0, outMinor: 150_000, movedMinor: 0, usual: true,
+        // Con qué se abre cada cifra: los movimientos que la suman.
+        ids: { sold: null, collected: [abono], other: null, out: [pan.id], moved: null },
       },
     });
     // Vendió además una libra anotada, llevó dinero al banco y le devolvieron un cambio.
@@ -231,6 +234,7 @@ describe('cerrar el día', () => {
     expect(sale).toMatchObject({ kind: 'income', amountMinor: 800_000, description: 'Venta del día', date: day });
     expect(Object.values(sale.values)).toEqual([{ type: 'list', optionId: ventas }]);
     const [other] = (await t.cuadra.queries.listTransactions(ws.id, { filter: { accountIds: [banco.id] } })).items;
+    expect(m.movementIds).toEqual([sale.id, other!.id]);
     expect(other).toMatchObject({ kind: 'income', amountMinor: 120_000, description: 'Venta del día' });
     expect((await t.cuadra.signals.list(ws.id)).filter((s) => s.rule === 'count_difference' && s.cashCountId === m.value.id)).toEqual([]);
     const [entry] = (await t.cuadra.audit.list(ws.id, { actions: ['count'] })).items;
