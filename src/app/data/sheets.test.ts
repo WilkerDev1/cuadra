@@ -105,7 +105,8 @@ describe('Excel', () => {
     expect(back['Cuentas']?.at(-1)).toEqual(['Total', 0, 1000, 1234.56, 200.07, 0, 0, 2034.49]);
     const movements = back['Movimientos'] ?? [];
     expect(movements[1]?.[0]).toBeInstanceOf(Date);
-    expect(movements.at(-1)?.filter((v) => typeof v === 'number')).toEqual([2234.56, 200.07]);
+    // Lo que entró y salió, sin el saldo inicial: va en el renglón de debajo.
+    expect(movements.slice(-2).map((r) => r.filter((v) => typeof v === 'number'))).toEqual([[1234.56, 200.07], [1000, 0]]);
     expect(sheetsToExcel(sheets).every((s) => s.stickyRowsCount === 1)).toBe(true);
   });
 });

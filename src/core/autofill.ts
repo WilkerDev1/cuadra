@@ -4,13 +4,14 @@
 // Manda, en este orden:
 //   1. lo dicho: lo que la persona escribió o eligió, o lo que trae el archivo;
 //   2. lo esperado: el fijo o la deuda con que encaja (matchExpected);
-//   3. la costumbre exacta: lo último que se hizo con ese mismo concepto, o con esa misma línea del banco;
+//   3. la costumbre exacta: lo último que se hizo con ese mismo concepto, o con esa misma línea del banco, cifra por cifra;
 //   4. lo que el texto nombra: una persona, un método o una categoría del libro;
 //   5. la costumbre del contacto: la categoría que casi siempre lleva;
-//   6. un concepto parecido: solo el tipo y la categoría, con poca seguridad;
+//   6. un concepto parecido, o el mismo con otras cifras: solo el tipo y la categoría, con poca seguridad;
 //   7. los impuestos de siempre para esa categoría y esa persona (core/tax-defaults.ts).
 // Un nombre completo de persona o de método pesa más que la costumbre: está escrito.
-// Nunca rellena monto ni fecha, ni una persona porque el concepto se parezca. La costumbre no se guarda en ninguna parte:
+// Nunca rellena monto ni fecha, ni una persona, un método o una cuenta porque el concepto se parezca: «Cheque 1203» y
+// «Cheque 1204» no dicen que se le pague al mismo. La costumbre no se guarda en ninguna parte:
 // es lo último que se hizo, y corregir o fusionar una categoría la corrige sola.
 import { conceptWords } from './quicktext/concept';
 import { best, dropCovered, isGeneric, LEVEL_CONFIDENCE, namesOf, type NameHit } from './quicktext/match';
@@ -120,6 +121,9 @@ const indexes = new WeakMap<readonly Habit[], HabitIndex>();
 /** Las palabras que comparan dos conceptos. El número de la factura o del terminal no cuenta. */
 const plainWords = (text: string): string[] => conceptWords(text).filter((w) => !/\d/.test(w));
 
+/** El mismo concepto, cifras incluidas: ni mayúsculas, ni tildes, ni signos. Sin letras ni cifras, tal cual. */
+const textKey = (text: string): string => normalizeSearch(text).replace(/[^\p{L}\p{N}]+/gu, ' ').trim() || normalizeSearch(text);
+
 /** «COMPRA EL SOL 4532» y «Compra El Sol 8871» son el mismo concepto: ni tildes, ni signos, ni las palabras con cifras. */
 export const conceptKey = (text: string): string =>
   normalizeSearch(text).split(/[^a-z0-9]+/).filter((w) => w !== '' && !/\d/.test(w)).join(' ');
@@ -135,7 +139,7 @@ function indexOf(habits: readonly Habit[]): HabitIndex {
       else list.push(value);
     };
     for (const habit of [...habits].sort((a, b) => (b.last ?? '').localeCompare(a.last ?? '') || b.uses - a.uses)) {
-      add(byText, normalizeSearch(habit.description), habit);
+      add(byText, textKey(habit.description), habit);
       add(byKey, conceptKey(habit.description), habit);
       const words = [...new Set(plainWords(habit.description))];
       for (const w of words) add(byWord, w, { habit, words });
@@ -151,8 +155,8 @@ function indexOf(habits: readonly Habit[]): HabitIndex {
 
 interface Past {
   habit: Habit;
-  /** `alike`: uno que lo contiene, o que está entero dentro del texto. */
-  how: 'exact' | 'alike';
+  /** `number`: el mismo, con otras cifras. `alike`: uno que lo contiene, o que está entero dentro del texto. */
+  how: 'exact' | 'number' | 'alike';
 }
 
 /** Lo que se hizo antes con ese concepto, o con uno parecido. Si se usó de las dos formas, no enseña nada. */
@@ -161,13 +165,12 @@ function pastOf(draft: PartialDraft, kind: 'income' | 'expense' | null, habits: 
   const { byText, byKey, byWord, byFirst } = indexOf(habits);
   const ofKind = (h: Habit) => kind === null || h.kind === kind;
   const pick = (list: readonly Habit[], how: Past['how']): Past | null => (list.some((h) => h.kind !== list[0]!.kind) ? null : { habit: list[0]!, how });
-  const same = (byText.get(normalizeSearch(draft.description)) ?? []).filter(ofKind);
+  const same = (byText.get(textKey(draft.description)) ?? []).filter(ofKind);
   if (same.length > 0) return pick(same, 'exact');
   const own = [...new Set(plainWords(draft.description))];
   if (own.length === 0) return null;
   const key = (byKey.get(conceptKey(draft.description)) ?? []).filter(ofKind);
-  // «Cheque 1203» y «Cheque 1204» comparten una palabra, no a quién se le pagó.
-  if (key.length > 0) return pick(key, own.length > 1 ? 'exact' : 'alike');
+  if (key.length > 0) return pick(key, 'number');
   const rarest = own.map((w) => byWord.get(w) ?? []).reduce((a, b) => (b.length < a.length ? b : a));
   const larger = rarest.filter((k) => ofKind(k.habit) && own.every((x) => k.words.includes(x)));
   if (larger.length > 0) return pick(larger.map((k) => k.habit), 'alike');
@@ -245,7 +248,7 @@ export function autofill(draft: PartialDraft, ctx: FillContext): FillResult {
     const exact = past.how === 'exact';
     out.kind ??= { value: past.habit.kind, source: 'habit', confidence: exact ? 'medium' : 'low', why: exact ? 'last_time' : 'alike' };
     const { named, description } = past.habit;
-    if (exact) out.last = past.habit.last ?? null;
+    if (past.how !== 'alike') out.last = past.habit.last ?? null;
     out.concept = named ?? (/\d/.test(description) ? null : description);
   }
   const lists = () => fieldsFor(ctx.fields, out.kind?.value).filter((f) => f.type === 'list');
@@ -317,7 +320,7 @@ type Expected = AgendaItem & { values?: FieldValues };
  * Con qué de lo pendiente encaja un movimiento: primero fijos y después deudas, lo más probable delante. Hace falta el
  * monto. Solo propone: enlazar es de la persona. Una factura por cobrar llega por su deuda.
  */
-export function matchExpected(draft: PartialDraft, agenda: readonly Expected[], debts: readonly DebtSummary[]): ExpectedMatch[] {
+export function matchExpected(draft: PartialDraft, agenda: readonly Expected[], debts: ReadonlyArray<DebtSummary & { contactName?: string | null | undefined }>): ExpectedMatch[] {
   const { kind, amountMinor, date, accountId, toAccountId = null, description } = draft;
   if (amountMinor === null || amountMinor <= 0) return [];
   const out: ExpectedMatch[] = [];
@@ -333,24 +336,55 @@ export function matchExpected(draft: PartialDraft, agenda: readonly Expected[], 
   }
   if (kind === 'transfer') return out;
 
-  // Una deuda se propone por su persona: elegida en un campo, o nombrada en el concepto. Un monto igual no basta.
+  const scheduled = out.length > 0;
   const chosen = new Set(Object.values(draft.values).flatMap((v) => (v.type === 'list' ? [v.optionId] : [])));
-  const own = wordsOf(description ?? '');
   const viaSchedule = new Set(agenda.filter((it) => out.some((m) => m.as === 'schedule' && m.scheduleId === it.scheduleId)).map((it) => it.debtId));
-  const found = debts.flatMap((d) => {
-    const pays: ScheduleKind = d.side === 'owe' ? 'expense' : 'income';
-    if (d.settledAt !== null || d.balanceMinor < amountMinor || (kind !== null && kind !== pays) || viaSchedule.has(d.id)) return [];
-    const name = wordsOf(d.name);
-    const person = d.contactId !== null && chosen.has(d.contactId);
-    const named = name.length > 0 && sharedWords(name, own).length >= Math.min(2, name.length);
-    return person || named ? [{ d, pays, person, sameAmount: d.balanceMinor === amountMinor }] : [];
-  });
-  const rank = (a: (typeof found)[number], b: (typeof found)[number]) => Number(b.person) - Number(a.person) || Number(b.sameAmount) - Number(a.sameAmount);
-  found.sort((a, b) => rank(a, b) || (a.d.id < b.d.id ? -1 : 1));
-  const [first, second] = found;
-  found.forEach(({ d, pays, sameAmount }, i) => {
-    const clear = i === 0 && out.length === 0 && (second === undefined || rank(first!, second) !== 0);
-    out.push({ as: 'debt', kind: pays, sameName: true, sameAmount, days: 0, clear, debtId: d.id, name: d.name, balanceMinor: d.balanceMinor, contactId: d.contactId, dueDate: d.dueDate });
-  });
+  const open = debts.filter((d) => d.settledAt === null && !viaSchedule.has(d.id)).map((d) => ({
+    d, names: [d.name, d.contactName ?? ''], sign: d.side === 'owe' ? (-1 as const) : (1 as const), balanceMinor: d.balanceMinor, contactId: d.contactId,
+  }));
+  const sign = kind === null ? null : kind === 'income' ? 1 : -1;
+  for (const { debt: { d }, sameAmount, clear } of debtsPaidBy({ sign, amountMinor, description: description ?? '', chosen }, open)) {
+    out.push({
+      as: 'debt', kind: d.side === 'owe' ? 'expense' : 'income', sameName: true, sameAmount, days: 0, clear: clear && !scheduled,
+      debtId: d.id, name: d.name, balanceMinor: d.balanceMinor, contactId: d.contactId, dueDate: d.dueDate,
+    });
+  }
   return out;
+}
+
+// ── Qué deuda paga una línea ─────────────────────────────────────────────────────────
+
+export interface PayableDebt {
+  /** El de la deuda y el de su persona. */
+  names: readonly string[];
+  /** 1: me abonan; −1: abono yo. */
+  sign: 1 | -1;
+  balanceMinor: Minor;
+  contactId?: Id | null;
+}
+
+/**
+ * Las deudas que puede pagar una línea, la más probable delante: la misma regla al importar y al conciliar. Hace falta la
+ * persona (elegida, o nombrada en el texto ella o la deuda) y que el monto quepa en lo que falta: un monto igual no basta
+ * para tocar la cuenta de otro. Manda la elegida, luego la que más palabras comparte y luego el monto justo.
+ * `clear`: la primera, si ninguna otra encaja igual de bien.
+ */
+export function debtsPaidBy<T extends PayableDebt>(
+  line: { sign: 1 | -1 | null; amountMinor: Minor; description: string; chosen?: ReadonlySet<Id> }, debts: readonly T[],
+): Array<{ debt: T; sameAmount: boolean; clear: boolean }> {
+  const own = wordsOf(line.description);
+  const hitsOf = (name: string): number => {
+    const words = wordsOf(name);
+    const shared = sharedWords(words, own).length;
+    return shared >= Math.min(2, words.length) ? shared : 0;
+  };
+  const found = debts.flatMap((debt) => {
+    if ((line.sign !== null && debt.sign !== line.sign) || debt.balanceMinor < line.amountMinor) return [];
+    const person = debt.contactId != null && line.chosen?.has(debt.contactId) === true;
+    const hits = Math.max(0, ...debt.names.map(hitsOf));
+    return person || hits > 0 ? [{ debt, person, hits, sameAmount: debt.balanceMinor === line.amountMinor }] : [];
+  });
+  const rank = (a: (typeof found)[number], b: (typeof found)[number]) => Number(b.person) - Number(a.person) || b.hits - a.hits || Number(b.sameAmount) - Number(a.sameAmount);
+  found.sort(rank);
+  return found.map(({ debt, sameAmount }, i) => ({ debt, sameAmount, clear: i === 0 && (found.length === 1 || rank(found[0]!, found[1]!) !== 0) }));
 }

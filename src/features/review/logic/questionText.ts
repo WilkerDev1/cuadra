@@ -1,9 +1,11 @@
 // Las preguntas como texto para mandar por mensaje a quien no tiene Cuadra. La respuesta se pega luego en la pregunta.
-import type { Question } from '../../../core';
+import { Money, type Currency, type Question } from '../../../core';
+import { getLocale } from '../../../i18n/format';
 
 export interface QuestionTextCtx {
   date: (iso: string) => string;
-  money: (minor: number) => string;
+  /** Las cifras van a la vista aunque la pantalla las esconda: es lo que se entrega. */
+  currency: Currency;
   /** «y 5 más» */
   more: (n: number) => string;
   untitled: string;
@@ -14,7 +16,7 @@ const SHOWN = 5;
 
 /** `1. 12 dic 2026, RD$4,500.00, «Transferencia J. P.»: ¿De qué fue esto?` */
 export function questionsText(title: string, questions: readonly Question[], ctx: QuestionTextCtx): string {
-  const movement = (m: Question['movements'][number]) => `${ctx.date(m.date)}, ${ctx.money(m.amountMinor)}, «${m.description.trim() || ctx.untitled}»`;
+  const movement = (m: Question['movements'][number]) => `${ctx.date(m.date)}, ${Money.format(m.amountMinor, { locale: getLocale(), currency: ctx.currency })}, «${m.description.trim() || ctx.untitled}»`;
   const lines = questions.map((q, i) => {
     const [first, ...rest] = q.movements;
     if (first === undefined) return `${i + 1}. ${q.text}`;

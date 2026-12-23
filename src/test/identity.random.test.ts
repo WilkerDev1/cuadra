@@ -256,12 +256,16 @@ describe('identidad de saldos con operaciones aleatorias deterministas', () => {
       for (const p of periods) {
         const doc = await c.reports.build(ws, c.reports.preset('summary', p.range));
         const label = JSON.stringify(p.range);
+        // Los saldos se cortan hoy si el periodo sigue más allá; lo de después va aparte.
+        const cut = (p.from === null || p.from <= today) && (p.to === null || p.to > today) ? today : p.to;
         expect(identity(doc.statement), label).toBe(doc.statement.closingMinor);
-        expect(doc.statement, label).toEqual(modelStatement(model, null, p.from, p.to));
+        expect(doc.statement, label).toEqual(modelStatement(model, null, p.from, cut));
+        expect(doc.whole, label).toEqual(modelStatement(model, null, p.from, p.to));
         for (const line of doc.byAccount) {
           expect(identity(line), label).toBe(line.closingMinor);
-          const { account, ...rest } = line;
-          expect(rest, `${label} ${account.name}`).toEqual(modelStatement(model, account.id, p.from, p.to));
+          const { account, scheduledMinor, ...rest } = line;
+          expect(rest, `${label} ${account.name}`).toEqual(modelStatement(model, account.id, p.from, cut));
+          expect(rest.closingMinor + scheduledMinor, `${label} ${account.name}`).toBe(modelStatement(model, account.id, p.from, p.to).closingMinor);
         }
         const sum = (k: keyof StatementLine) => doc.byAccount.reduce((s, l) => s + l[k], 0);
         for (const k of Object.keys(doc.statement) as Array<keyof StatementLine>) expect(sum(k), `${label} Σ${k}`).toBe(doc.statement[k]);

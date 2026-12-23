@@ -157,7 +157,9 @@ describe('reports: estado y secciones', () => {
         expect(doc.byAccount.reduce((s, l) => s + l[k], 0), `${label} ${k}`).toBe(doc.statement[k]);
       }
 
-      // Frente al oráculo.
+      // Frente al oráculo. El estado se corta hoy si el periodo sigue más allá; `whole` es el periodo entero.
+      const today = '2026-06-15';
+      const cut = (from === null || from <= today) && (to === null || to > today) ? today : to;
       const match = (x: Rec) =>
         x.active &&
         (!filter.accountIds?.length || filter.accountIds.includes(x.account)) &&
@@ -167,20 +169,21 @@ describe('reports: estado y secciones', () => {
       const inPeriod = (x: Rec) => from === null || x.date >= from;
       const sel = recs.filter(match);
       const sum = (xs: Rec[], f: (x: Rec) => number) => xs.reduce((s, x) => s + f(x), 0);
-      const expected: StatementLine = {
-        periodOpeningMinor: sum(sel.filter((x) => !inPeriod(x)), signed),
-        openingsInPeriodMinor: sum(sel.filter((x) => inPeriod(x) && x.kind === 'opening'), signed),
-        inMinor: sum(sel.filter((x) => inPeriod(x) && x.kind === 'income'), (x) => x.amount),
-        outMinor: sum(sel.filter((x) => inPeriod(x) && x.kind === 'expense'), (x) => x.amount),
-        transfersInMinor: sum(sel.filter((x) => inPeriod(x) && x.kind === 'transfer' && x.direction === 'in'), (x) => x.amount),
-        transfersOutMinor: sum(sel.filter((x) => inPeriod(x) && x.kind === 'transfer' && x.direction === 'out'), (x) => x.amount),
-        closingMinor: sum(sel, signed),
-      };
-      expect(doc.statement, label).toEqual(expected);
+      const expected = (xs: Rec[]): StatementLine => ({
+        periodOpeningMinor: sum(xs.filter((x) => !inPeriod(x)), signed),
+        openingsInPeriodMinor: sum(xs.filter((x) => inPeriod(x) && x.kind === 'opening'), signed),
+        inMinor: sum(xs.filter((x) => inPeriod(x) && x.kind === 'income'), (x) => x.amount),
+        outMinor: sum(xs.filter((x) => inPeriod(x) && x.kind === 'expense'), (x) => x.amount),
+        transfersInMinor: sum(xs.filter((x) => inPeriod(x) && x.kind === 'transfer' && x.direction === 'in'), (x) => x.amount),
+        transfersOutMinor: sum(xs.filter((x) => inPeriod(x) && x.kind === 'transfer' && x.direction === 'out'), (x) => x.amount),
+        closingMinor: sum(xs, signed),
+      });
+      expect(doc.statement, label).toEqual(expected(sel.filter((x) => cut === null || x.date <= cut)));
+      expect(doc.whole, label).toEqual(expected(sel));
 
       // Sin filtros más que el periodo, el cierre es el saldo real a esa fecha (I-1, I-2).
       if (!filter.accountIds && !filter.kinds && option === null) {
-        const bal = await h.cuadra.queries.balances(ws, to ? { asOf: to } : {});
+        const bal = await h.cuadra.queries.balances(ws, cut ? { asOf: cut } : {});
         expect(doc.statement.closingMinor, label).toBe(bal.totalMinor);
         // I-4: en el espacio, transferencias entrantes = salientes.
         expect(doc.statement.transfersInMinor).toBe(doc.statement.transfersOutMinor);
@@ -281,6 +284,43 @@ describe('reports: estado y secciones', () => {
 });
 
 describe('reports: exportación tabular', () => {
+  it('los saldos se cortan hoy, como en la app: lo fechado después va aparte', async () => {
+    const { reports, fx, ws, caja, banco, cat } = await seed();
+    const recipe = reports.preset('detailed', { preset: 'all' });
+    const before = await reports.build(ws, recipe);
+    await fx.expense(caja, 700, '2026-07-20', 'Luz', { values: { [cat.id]: { option: cat.opt['Oficina']! } } });
+    await fx.transfer(banco, caja, 500, '2026-06-30', 'Reposición');
+    const doc = await reports.build(ws, recipe);
+
+    expect(doc.statement).toEqual(before.statement);
+    expect(doc.byField).toEqual(before.byField);
+    expect(doc.transfers).toEqual(before.transfers);
+    const later = Object.fromEntries(doc.byAccount.map((l) => [l.account.id, l.scheduledMinor]));
+    expect([later[caja], later[banco]]).toEqual([-200, -500]);
+    // El periodo entero sigue a mano: es lo que guarda el código de verificación.
+    expect(doc.whole.closingMinor).toBe(before.statement.closingMinor - 700);
+    expect(doc.movements).toHaveLength(before.movements!.length + 3);
+
+    const sheets = Object.fromEntries(reportToSheets(doc).map((x) => [x.name, x]));
+    const closing = before.statement.closingMinor;
+    expect(sheets['Resumen']!.rows.slice(-2)).toEqual([['Saldo final', closing], ['Programado', -700]]);
+    expect(sheets['Cuentas']!.columns.map((c) => c.header).slice(-2)).toEqual(['Saldo final', 'Programado']);
+    expect(sheets['Cuentas']!.rows.at(-1)!.slice(-2)).toEqual([closing, -700]);
+    const movements = sheets['Movimientos']!;
+    const status = movements.columns.findIndex((c) => c.key === 'status');
+    expect(movements.rows.filter((r) => r[status] === 'Programado')).toHaveLength(3);
+    expect(movements.footer!.at(-1)).toContain('Total programado');
+  });
+
+  it('dos hojas no se llaman igual, tampoco con un campo llamado «Movimientos» delante de Movimientos', async () => {
+    const { reports, ws, cat } = await seed();
+    const doc = await reports.build(ws, reports.preset('summary', { preset: 'all' }));
+    const renamed = { ...doc, byField: doc.byField.map((b) => ({ ...b, field: { ...b.field, label: 'Movimientos' } })) };
+    const first = { name: 'Movimientos', columns: [], rows: [] };
+    expect(renamed.byField.map((b) => b.field.id)).toEqual([cat.id]);
+    expect(reportToSheets(renamed, undefined, first).map((x) => x.name)).toEqual(['Movimientos', 'Resumen', 'Cuentas', 'Movimientos (2)', 'Transferencias']);
+  });
+
   it('reportToSheets produce columnas de dinero en unidad menor y tipos correctos', async () => {
     const { reports, ws, cat } = await seed();
     const doc = await reports.build(ws, {

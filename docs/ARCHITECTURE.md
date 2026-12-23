@@ -1217,10 +1217,11 @@ export interface StatementLine {
 export interface ReportDocument {
   meta: { workspaceName: string; ownerName: string; logoDataUrl: string | null; currency: Currency;
           period: { from: IsoDate | null; to: IsoDate | null; label: string };
-          generatedAt: Timestamp; form: 'summary' | 'detailed' | 'custom';
+          generatedAt: Timestamp; today: IsoDate; form: 'summary' | 'detailed' | 'custom';
           filtered: boolean; filterDescription: string[]; warnings: Warning[]; includeVoided: boolean };
-  statement: StatementLine;
-  byAccount: Array<{ account: Account } & StatementLine>;
+  statement: StatementLine;               // cortado hoy (I-1), igual que byAccount, byField y transfers
+  whole: StatementLine;                   // el periodo entero: es lo que guarda el código de verificación
+  byAccount: Array<{ account: Account; scheduledMinor: Minor } & StatementLine>;
   byField: Array<{ field: Field; groups: SummaryGroup[] }>;
   transfers: Array<{ date: IsoDate; fromAccountId: Id; toAccountId: Id; amountMinor: Minor; description: string }>;
   movements: TransactionRow[] | null;     // detallado
@@ -1236,8 +1237,10 @@ export interface ReportsService {
 // src/core/export/tabular.ts — sin DOM; la feature reports lo pasa a papaparse / write-excel-file
 export interface Sheet { name: string; columns: Array<{ header: string; type: 'text' | 'date' | 'money' | 'integer'; width?: number }>;
   rows: Array<Array<string | number | null>> /* dinero en unidad menor; el escritor aplica formato */ }
-export function reportToSheets(doc: ReportDocument, t: (key: string, p?: object) => string): Sheet[];
-export function transactionsToSheet(rows: TransactionRow[], fields: Field[], ctx: { accounts: Account[]; currency: Currency }, t: Translate): Sheet;
+// `first`: una hoja que va delante en el mismo libro; ninguna otra repite su nombre.
+export function reportToSheets(doc: ReportDocument, t?: (key: string, p?: object) => string, first?: Sheet): Sheet[];
+// `today`: lo fechado después sale como «Programado» y con su renglón al pie.
+export function transactionsToSheet(rows: TransactionRow[], fields: Field[], ctx: { accounts: Account[]; currency: Currency; today?: IsoDate }, t?: Translate): Sheet;
 
 // ── Vistas guardadas ───────────────────────────────────────────────────
 export interface SavedView<K extends ViewRecipe['kind'] = ViewRecipe['kind']> {
@@ -1535,7 +1538,7 @@ export type BackupTable = 'workspaces' | 'accounts' | 'batches' | 'fields' | 'fi
 
 **Guarda de vínculos (0.2).** Todo cambio de un movimiento (`transactions.update`, `void`, `restore`, `batches.void`, `batches.restore`) pasa por `services/movement-guard.ts`: `linksOf` lee en un viaje a qué está enlazado (deuda, fecha de un fijo, conciliación, facturas, impuestos, compra dividida, arqueo), `rulesFor` lanza lo que lo impide y `applyEffects` escribe lo que cambia con él en la misma acción de historial. Lo terminado manda: un periodo cerrado, una conciliación terminada o una deuda perdonada no se tocan. Anular el pago de una deuda ya pagada la reabre con sus fijos (`debt_reopened`). Una deuda no se cierra como pagada si le falta (`debt_has_balance`). Una compra dividida cambia entera (fecha, concepto, tipo, anular, restaurar); un lote que solo trae una de sus partes no la anula suelta (`split_mismatch`). `transactions.moveToAccount` anula y anota en la otra cuenta con los vínculos heredados (`inheritLinks`), y `transactions.setVoidReason` escribe el motivo después. Quien añada otra cosa que se enlace a un movimiento la añade a `linksOf` y decide ahí qué pasa al anular, restaurar, editar y mover.
 
-**Quién rellena solo (0.2).** `core/autofill.ts`, una regla para el formulario, el texto, importar y conciliar. Precedencia: lo dicho, lo esperado (un fijo o una deuda), la costumbre exacta del concepto, la del contacto, un concepto parecido (solo tipo y categoría, `low`) y los impuestos de la categoría. Nunca monto ni fecha, ni una persona por parecido. `transactions.fillContext(ws)` lee una vez lo que hace falta (500 conceptos, campos, cuentas, impuestos por categoría) y `autofill(borrador, contexto)` es puro: se puede llamar en cada tecla. `matchExpected(borrador, agenda, deudas)` dice con qué de lo pendiente encaja y `clear` si se puede ofrecer sin preguntar cuál. La costumbre no se guarda: es lo último que se hizo, así que corregir o fusionar una categoría la corrige sola. `parseQuickText` usa la misma función; `partialOf` pasa un borrador suyo a la forma común.
+**Quién rellena solo (0.2).** `core/autofill.ts`, una regla para el formulario, el texto, importar y conciliar. Precedencia: lo dicho, lo esperado (un fijo o una deuda), la costumbre exacta del concepto (el mismo, cifra por cifra; mayúsculas, tildes y signos no cuentan), la del contacto, un concepto parecido o el mismo con otras cifras (solo tipo y categoría, `low`) y los impuestos de la categoría. Nunca monto ni fecha, ni una persona, un método o una cuenta por parecido. `transactions.fillContext(ws)` lee una vez lo que hace falta (500 conceptos, campos, cuentas, impuestos por categoría) y `autofill(borrador, contexto)` es puro: se puede llamar en cada tecla. `matchExpected(borrador, agenda, deudas)` dice con qué de lo pendiente encaja y `clear` si se puede ofrecer sin preguntar cuál. Qué deuda paga una línea lo decide `debtsPaidBy`, la misma al importar y al conciliar: hace falta el nombre de la deuda o de su persona, y que el monto quepa en lo que falta. La costumbre no se guarda: es lo último que se hizo, así que corregir o fusionar una categoría la corrige sola. `parseQuickText` usa la misma función; `partialOf` pasa un borrador suyo a la forma común.
 
 **Relacionado y bloqueos (0.2).** `relations.of(ref)` devuelve lo que tiene alrededor una cosa (`related`, con su `ref` para abrirla) y, de un movimiento, lo que no se le puede hacer (`locks`: operación, código de error y quién lo impide). Los bloqueos no son otra lista de reglas: se prueba cada cambio contra `rulesFor`, la misma guarda que lo impediría al guardar. El nombre del vínculo es el mismo por los dos lados: el abono `pays` la deuda, y la deuda enseña ese abono con `pays`. A dónde lleva cada `EntityRef` lo sabe solo `hrefFor` (`app/registry/links.ts`); `links.test.ts` lista las que aún no tienen pantalla.
 
@@ -1582,7 +1585,7 @@ export type BackupTable = 'workspaces' | 'accounts' | 'batches' | 'fields' | 'fi
 
 **Saldo inicial anulado y vuelto a traer.** Una cuenta solo tiene uno y `batch_id` no cambia, así que `commit` revive el anulado, lo apunta en `meta.adopted` del lote nuevo y en `meta.released` del que lo tenía. Las filas de un lote son siempre `batchRowsSql` (`core/sql/filter.ts`), nunca `batch_id` a secas.
 
-**Hojas con fórmulas (0.2).** `Sheet.rows` lleva siempre el valor; `formulas` dice qué celdas son fórmula en Excel y `footer` es una fila de totales que el CSV no escribe. `sheetsToXlsxBlob` guarda la fórmula con su resultado al lado, porque la vista previa de un teléfono no calcula. `ExportSource.sheets(formato)`: para CSV se da una sola tabla cuando la pantalla es una lista.
+**Hojas con fórmulas (0.2).** `Sheet.rows` lleva siempre el valor; `formulas` dice qué celdas son fórmula en Excel y `footer` son filas de totales que el CSV no escribe. En Movimientos, «Total» es solo entradas y salidas; transferencias, saldos iniciales y lo programado van en renglones propios. `sheetsToXlsxBlob` guarda la fórmula con su resultado al lado, porque la vista previa de un teléfono no calcula. `ExportSource.sheets(formato)`: para CSV se da una sola tabla cuando la pantalla es una lista.
 
 **CSV y Excel.** `sheetToRows` protege también las cabeceras con `csvSafeText`, igual que el CSV modelo. `parseCsvText` aplica `csvUnsafeText`, la inversa exacta, a todas las celdas, así que exportar e importar devuelve el texto tal cual. `tableFromRows` y los exportadores de informes ya no usan `Math.max(...)` ni `push(...)` con miles de argumentos: con 130 000 filas leen en unos 170 ms.
 

@@ -79,11 +79,11 @@ export function createIntegrityService(deps: CoreDeps, reports: Pick<ReportsServ
       printed: content.totals,
       current: doc.totals,
       printedBalanceMinor: content.statement.closingMinor,
-      currentBalanceMinor: doc.statement.closingMinor,
+      currentBalanceMinor: doc.whole.closingMinor,
       same:
         (booksChanged ?? 0) === 0 &&
         sameTotals(content.totals, doc.totals) &&
-        (Object.keys(content.statement) as Array<keyof StatementLine>).every((k) => content.statement[k] === doc.statement[k]),
+        (Object.keys(content.statement) as Array<keyof StatementLine>).every((k) => content.statement[k] === doc.whole[k]),
     };
   }
 

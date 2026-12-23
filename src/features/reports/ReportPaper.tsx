@@ -159,18 +159,19 @@ const Amount = ({ minor, currency, kind, rule, voided }: { minor: number; curren
 
 // ── Estado por cuenta ───────────────────────────────────────────────────────────────────
 
-type StatementRow = { id: string; name: string; line: StatementLine; total: boolean };
+type StatementRow = { id: string; name: string; line: StatementLine & { scheduledMinor: number }; total: boolean };
 
 function StatementTable({ doc, currency, t }: { doc: ReportDocument; currency: Currency; t: T }) {
   const rows: StatementRow[] = doc.byAccount
     .filter((a) => !isZeroLine(a) || a.account.archivedAt === null)
     .map((a) => ({ id: a.account.id, name: a.account.name, line: a, total: false }));
-  const s = doc.statement;
+  const s = { ...doc.statement, scheduledMinor: doc.whole.closingMinor - doc.statement.closingMinor };
+  const withScheduled = s.scheduledMinor !== 0 || doc.byAccount.some((a) => a.scheduledMinor !== 0);
   const withTransfers = doc.byAccount.some((a) => a.transfersInMinor !== 0 || a.transfersOutMinor !== 0);
   // «Saldo inicial» junta lo anterior al periodo y los saldos iniciales fechados dentro (línea propia en el núcleo).
   const opening = (l: StatementLine) => l.periodOpeningMinor + l.openingsInPeriodMinor;
   const net = (l: StatementLine) => l.transfersInMinor - l.transfersOutMinor;
-  const col = (key: string, header: string, pick: (l: StatementLine) => number, kind?: 'income' | 'expense'): TableColumn<StatementRow> => ({
+  const col = (key: string, header: string, pick: (l: StatementRow['line']) => number, kind?: 'income' | 'expense'): TableColumn<StatementRow> => ({
     key,
     header,
     align: 'end',
@@ -185,6 +186,7 @@ function StatementTable({ doc, currency, t }: { doc: ReportDocument; currency: C
     col('out', t('doc.col.out'), (l) => l.outMinor, 'expense'),
     ...(withTransfers ? [col('xfer', t('doc.col.transfers'), net)] : []),
     col('closing', t('doc.col.closing'), (l) => l.closingMinor),
+    ...(withScheduled ? [col('scheduled', t('doc.col.scheduled'), (l) => l.scheduledMinor)] : []),
   ];
   return (
     <Section title={t('doc.statement')}>
@@ -275,7 +277,7 @@ function TransfersTable({ doc, name, t }: { doc: ReportDocument; name: (id: stri
 
 // ── Movimientos ─────────────────────────────────────────────────────────────────────────
 
-function conceptOf(r: TransactionRow, accounts: Account[], t: T) {
+function conceptOf(r: TransactionRow, accounts: Account[], today: string, t: T) {
   const other = r.counterpart === null ? '' : (accounts.find((a) => a.id === r.counterpart?.accountId)?.name ?? '');
   const tag =
     r.kind === 'transfer'
@@ -287,6 +289,7 @@ function conceptOf(r: TransactionRow, accounts: Account[], t: T) {
     <>
       {r.description}
       {tag === null ? null : <span className="rep-tag">{tag}</span>}
+      {r.date > today ? <span className="rep-tag">{t('doc.col.scheduled')}</span> : null}
     </>
   );
 }
@@ -307,7 +310,7 @@ function MovementsTable({ rows: raw, doc, accounts, t }: { rows: TransactionRow[
     { key: 'date', header: t('doc.col.date'), numeric: true, width: byMonth ? '4rem' : '6.5rem', render: (r) => (byMonth ? formatDayMonth(r.date) : formatDate(r.date)) },
     { key: 'seq', header: t('doc.col.seq'), numeric: true, hideStacked: true, width: '3.25rem', render: (r) => String(r.seq).padStart(4, '0') },
     ...(multi ? [{ key: 'account', header: t('doc.col.account'), hideStacked: false, width: '6rem', render: (r: TransactionRow) => name(r.accountId) }] : []),
-    { key: 'desc', header: t('doc.col.concept'), grow: true, render: (r) => conceptOf(r, accounts, t) },
+    { key: 'desc', header: t('doc.col.concept'), grow: true, render: (r) => conceptOf(r, accounts, doc.meta.today, t) },
     {
       key: 'in',
       header: t('doc.col.in'),

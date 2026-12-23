@@ -48,8 +48,9 @@ describe('revisar lo leído', () => {
     expect(review.rows.map((r) => valueOf(r, cat.id)?.from ?? null)).toEqual(['said', 'said', null, null]);
     await h.cuadra.importCsv.commit(ws, cash, { ...p, rows: [...review.rows] }, { include: [...review.include], fileName: 'a.csv' });
 
+    // Con otras cifras la categoría se propone, pero no entra sola (regla 13).
     const again = await previewOf('Fecha,Concepto,Monto\n09/06/2026,BOMBA SHELL 1200,-650\n');
-    expect(valueOf(again.rows[0]!, cat.id)).toMatchObject({ from: 'filled', value: { optionId: cat.options['Gasolina'] } });
+    expect(valueOf(again.rows[0]!, cat.id)).toMatchObject({ from: 'alike', value: { optionId: cat.options['Gasolina'] } });
   });
 
   it('una ya corregida de otro modo no se vuelve a tocar', async () => {

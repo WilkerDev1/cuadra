@@ -16,6 +16,7 @@ import type {
   Field,
   FieldValue,
   Id,
+  IsoDate,
   SummaryGroup,
   SummaryResult,
   TransactionRow,
@@ -46,12 +47,12 @@ export interface Sheet {
   currency?: Currency;
   /** Celdas que en Excel son una fórmula. Su valor ya calculado sigue en `rows` (o en `footer`): es el que lee el CSV. */
   formulas?: SheetFormula[];
-  /** Fila de totales solo para Excel. En un CSV sería un movimiento más para quien lo lea. */
-  footer?: Cell[];
+  /** Filas de totales solo para Excel. En un CSV serían movimientos para quien lo lea. */
+  footer?: Cell[][];
 }
 
 export interface SheetFormula {
-  /** Índice en `rows`; el que sigue al último es el de `footer`. */
+  /** Índice en `rows`; los que siguen al último son los de `footer`. */
   row: number;
   column: number;
   /** Sin el «=», con los nombres en inglés que guarda el archivo. */
@@ -107,16 +108,21 @@ export const LABELS_ES: Readonly<Record<string, string>> = {
   'export.col.transfersIn': 'Transferencias entrantes',
   'export.col.transfersOut': 'Transferencias salientes',
   'export.col.closing': 'Saldo final',
+  'export.col.scheduled': 'Programado',
   'export.kind.income': 'Entrada',
   'export.kind.expense': 'Salida',
   'export.kind.transfer': 'Transferencia',
   'export.kind.opening': 'Saldo inicial',
   'export.status.active': 'Activo',
   'export.status.voided': 'Anulado',
+  'export.status.scheduled': 'Programado',
   'export.part': '{part} de {parts}',
   'export.bool.true': 'Sí',
   'export.bool.false': 'No',
   'export.total': 'Total',
+  'export.total.transfers': 'Total transferencias',
+  'export.total.opening': 'Total saldos iniciales',
+  'export.total.scheduled': 'Total programado',
   'export.meta.workspace': 'Espacio: {name}',
   'export.meta.owner': 'Titular: {name}',
   'export.meta.period': 'Periodo: {label}',
@@ -281,6 +287,9 @@ function fieldCell(field: Field, value: FieldValue | undefined, t: Translate | u
   }
 }
 
+/** Lo fechado después de hoy todavía no se ha movido: la app no lo cuenta en los saldos. */
+const isScheduled = (r: TransactionRow, today: IsoDate | undefined): boolean => r.status === 'active' && today !== undefined && r.date > today;
+
 /**
  * Listado de movimientos como hoja. `columns` (opcional) elige y ordena: claves fijas
  * (date, seq, account, kind, description, in, out, running, counterpart, notes, part, status, voidReason) e ids de
@@ -290,7 +299,7 @@ function fieldCell(field: Field, value: FieldValue | undefined, t: Translate | u
 export function transactionsToSheet(
   rows: TransactionRow[],
   fields: Field[],
-  ctx: { accounts: Account[]; currency: Currency; columns?: string[]; name?: string },
+  ctx: { accounts: Account[]; currency: Currency; columns?: string[]; name?: string; today?: IsoDate },
   t?: Translate,
 ): Sheet {
   const accountName = new Map(ctx.accounts.map((a) => [a.id, a.name]));
@@ -341,7 +350,7 @@ export function transactionsToSheet(
         case 'part':
           return r.split === null ? null : label(t, 'export.part', { part: r.split.part, parts: r.split.parts });
         case 'status':
-          return label(t, `export.status.${r.status}`);
+          return label(t, `export.status.${isScheduled(r, ctx.today) ? 'scheduled' : r.status}`);
         case 'voidReason':
           return r.voidReason;
         default: {
@@ -352,35 +361,51 @@ export function transactionsToSheet(
     }),
   );
   const sheet: Sheet = { name: ctx.name ?? label(t, 'export.sheet.movements'), columns, rows: out, currency: ctx.currency };
-  return { ...sheet, ...movementsTotal(sheet, rows, t) };
+  return { ...sheet, ...movementsTotal(sheet, rows, t, ctx.today) };
 }
 
 /**
- * Los totales de Entrada y Salida al pie, solo para Excel. `SUBTOTAL` sigue al filtro que ponga quien lo abre; si hay
- * anulados a la vista se suma por estado, que un anulado no es dinero.
+ * Los totales al pie, solo para Excel. «Total» es lo que entró y salió de verdad, como en la app; las transferencias y los
+ * saldos iniciales van en renglones propios (entre los tres sale el saldo) y lo programado, en el suyo. Con un solo renglón
+ * `SUBTOTAL` sigue al filtro que ponga quien lo abre; si hay que separar, se suma por tipo y estado. Sin la columna que
+ * separa no hay pie: mejor sin total que con uno que miente.
  */
-function movementsTotal(sheet: Sheet, rows: readonly TransactionRow[], t: Translate | undefined): Pick<Sheet, 'formulas' | 'footer'> {
+function movementsTotal(sheet: Sheet, rows: readonly TransactionRow[], t: Translate | undefined, today: IsoDate | undefined): Pick<Sheet, 'formulas' | 'footer'> {
   const index = (key: string) => sheet.columns.findIndex((c) => c.key === key);
-  const status = index('status');
-  const voided = rows.some((r) => r.status === 'voided');
-  if (rows.every((r) => r.status === 'voided') || (voided && status < 0)) return {};
-  const footer: Cell[] = sheet.columns.map(() => null);
+  const kindAt = index('kind');
+  const statusAt = index('status');
+  const done = rows.filter((r) => r.status === 'active' && !isScheduled(r, today));
+  const scheduled = rows.filter((r) => isScheduled(r, today));
+  // Qué hay que mirar para que cada renglón sume solo lo suyo.
+  const byKind = done.some((r) => r.kind === 'transfer' || r.kind === 'opening');
+  const byStatus = scheduled.length > 0 || rows.some((r) => r.status === 'voided');
+  if ((byKind && kindAt < 0) || (byStatus && statusAt < 0)) return {};
+  const groups: Array<{ title: string; rows: readonly TransactionRow[]; kinds: Record<'in' | 'out', TxKind> | null }> = [
+    { title: 'export.total', rows: done.filter((r) => r.kind === 'income' || r.kind === 'expense'), kinds: { in: 'income', out: 'expense' } },
+    { title: 'export.total.transfers', rows: done.filter((r) => r.kind === 'transfer'), kinds: { in: 'transfer', out: 'transfer' } },
+    { title: 'export.total.opening', rows: done.filter((r) => r.kind === 'opening'), kinds: { in: 'opening', out: 'opening' } },
+    { title: 'export.total.scheduled', rows: scheduled, kinds: null },
+  ];
+  const footer: Cell[][] = [];
   const formulas: SheetFormula[] = [];
-  for (const direction of ['in', 'out'] as const) {
-    const column = index(direction);
-    if (column < 0) continue;
-    const range = columnRef(column, rows.length);
-    footer[column] = rows.reduce((sum, r) => (r.status === 'active' && r.direction === direction ? Money.add(sum, r.amountMinor) : sum), 0);
-    formulas.push({
-      row: rows.length,
-      column,
-      formula: voided ? `SUMIFS(${range},${columnRef(status, rows.length)},"${label(t, 'export.status.active')}")` : `SUBTOTAL(109,${range})`,
-    });
+  for (const group of groups.filter((g) => g.rows.length > 0)) {
+    const line: Cell[] = sheet.columns.map(() => null);
+    for (const direction of ['in', 'out'] as const) {
+      const column = index(direction);
+      if (column < 0) continue;
+      const range = columnRef(column, rows.length);
+      const where = [
+        ...(byKind && group.kinds !== null ? [`${columnRef(kindAt, rows.length)},"${label(t, `export.kind.${group.kinds[direction]}`)}"`] : []),
+        ...(byStatus ? [`${columnRef(statusAt, rows.length)},"${label(t, `export.status.${group.kinds === null ? 'scheduled' : 'active'}`)}"`] : []),
+      ];
+      line[column] = group.rows.reduce((sum, r) => (r.direction === direction ? Money.add(sum, r.amountMinor) : sum), 0);
+      formulas.push({ row: rows.length + footer.length, column, formula: where.length === 0 ? `SUBTOTAL(109,${range})` : `SUMIFS(${range},${where.join(',')})` });
+    }
+    const title = sheet.columns.findIndex((c, i) => c.type === 'text' && line[i] === null);
+    if (title >= 0) line[title] = label(t, group.title);
+    footer.push(line);
   }
-  if (formulas.length === 0) return {};
-  const title = sheet.columns.findIndex((c, i) => c.type === 'text' && footer[i] === null);
-  if (title >= 0) footer[title] = label(t, 'export.total');
-  return { formulas, footer };
+  return formulas.length === 0 ? {} : { formulas, footer };
 }
 
 // ── Resúmenes ─────────────────────────────────────────────────────────────────────────
@@ -493,13 +518,19 @@ export function localStamp(ts: string): string {
   return `${toIsoDate(d)} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 }
 
-/** Informe completo como libro de hojas: resumen + estado, por cuenta, por campo, transferencias, movimientos… */
-export function reportToSheets(doc: ReportDocument, t?: Translate): Sheet[] {
+/**
+ * Informe completo como libro de hojas: resumen + estado, por cuenta, por campo, transferencias, movimientos…
+ * `first`: una hoja que va delante en el mismo libro; las demás no repiten su nombre.
+ */
+export function reportToSheets(doc: ReportDocument, t?: Translate, first?: Sheet): Sheet[] {
   const taken = new Set<string>();
   const currency = doc.meta.currency;
   const accountName = new Map(doc.accounts.map((a) => [a.id, a.name]));
-  const sheets: Sheet[] = [];
+  const sheets: Sheet[] = first === undefined ? [] : [{ ...first, name: sheetName(first.name, taken) }];
   const s = doc.statement;
+  // Lo ya fechado después de hoy: no está en los saldos y lleva su renglón.
+  const scheduled = Money.sub(doc.whole.closingMinor, s.closingMinor);
+  const later = scheduled !== 0 || doc.byAccount.some((line) => line.scheduledMinor !== 0);
 
   const metaRows: Cell[][] = [
     [label(t, 'export.meta.workspace', { name: doc.meta.workspaceName }), null],
@@ -519,17 +550,17 @@ export function reportToSheets(doc: ReportDocument, t?: Translate): Sheet[] {
     [label(t, 'export.col.transfersOut'), s.transfersOutMinor],
     [label(t, 'export.col.closing'), s.closingMinor],
   ];
-  const first = metaRows.length;
-  const at = (i: number) => cellRef(first + i, 1);
+  const top = metaRows.length;
+  const at = (i: number) => cellRef(top + i, 1);
   sheets.push({
     name: sheetName(label(t, 'export.sheet.summary'), taken),
     columns: [
       { key: 'concept', header: label(t, 'export.col.concept'), type: 'text' },
       { key: 'amount', header: label(t, 'export.col.amount'), type: 'money' },
     ],
-    rows: [...metaRows, ...statementRows],
+    rows: [...metaRows, ...statementRows, ...(scheduled === 0 ? [] : [[label(t, 'export.col.scheduled'), scheduled]])],
     currency,
-    formulas: [{ row: first + 6, column: 1, formula: `${at(0)}+${at(1)}+${at(2)}-${at(3)}+${at(4)}-${at(5)}` }],
+    formulas: [{ row: top + 6, column: 1, formula: `${at(0)}+${at(1)}+${at(2)}-${at(3)}+${at(4)}-${at(5)}` }],
   });
 
   const moneyCols = (keys: string[]): SheetColumn[] =>
@@ -545,23 +576,25 @@ export function reportToSheets(doc: ReportDocument, t?: Translate): Sheet[] {
   ];
   if (doc.byAccount.length > 0) {
     const total = doc.byAccount.length;
+    const cells = (l: ReportDocument['statement'], next: number): Cell[] => [...lineCells(l), ...(later ? [next] : [])];
+    const totals = cells(s, scheduled);
     // Lo que no es de ninguna cuenta a la vista (la de un san) también entra en el total: ahí no vale sumar la columna.
-    const complete = lineCells(s).every((v, i) => v === doc.byAccount.reduce((sum, line) => Money.add(sum, lineCells(line)[i] as number), 0));
+    const complete = totals.every((v, i) => v === doc.byAccount.reduce((sum, line) => Money.add(sum, cells(line, line.scheduledMinor)[i] as number), 0));
     const closing = (row: number) => `${cellRef(row, 1)}+${cellRef(row, 2)}+${cellRef(row, 3)}-${cellRef(row, 4)}+${cellRef(row, 5)}-${cellRef(row, 6)}`;
     sheets.push({
       name: sheetName(label(t, 'export.sheet.byAccount'), taken),
       columns: [
         { key: 'account', header: label(t, 'export.col.account'), type: 'text' },
-        ...moneyCols(['periodOpening', 'openingsInPeriod', 'in', 'out', 'transfersIn', 'transfersOut', 'closing']),
+        ...moneyCols(['periodOpening', 'openingsInPeriod', 'in', 'out', 'transfersIn', 'transfersOut', 'closing', ...(later ? ['scheduled'] : [])]),
       ],
       rows: [
-        ...doc.byAccount.map((line) => [line.account.name, ...lineCells(line)]),
-        [label(t, 'export.total'), ...lineCells(s)],
+        ...doc.byAccount.map((line) => [line.account.name, ...cells(line, line.scheduledMinor)]),
+        [label(t, 'export.total'), ...totals],
       ],
       currency,
       formulas: [
         ...doc.byAccount.map((_, row) => ({ row, column: 7, formula: closing(row) })),
-        ...(complete ? [1, 2, 3, 4, 5, 6].map((column) => ({ row: total, column, formula: `SUM(${columnRef(column, total)})` })) : []),
+        ...(complete ? [1, 2, 3, 4, 5, 6, ...(later ? [8] : [])].map((column) => ({ row: total, column, formula: `SUM(${columnRef(column, total)})` })) : []),
         { row: total, column: 7, formula: closing(total) },
       ],
     });
@@ -592,7 +625,7 @@ export function reportToSheets(doc: ReportDocument, t?: Translate): Sheet[] {
     const sheet = transactionsToSheet(
       doc.movements,
       doc.fields,
-      { accounts: doc.accounts, currency, ...(columns ? { columns } : {}) },
+      { accounts: doc.accounts, currency, today: doc.meta.today, ...(columns ? { columns } : {}) },
       t,
     );
     sheets.push({ ...sheet, name: sheetName(sheet.name, taken) });

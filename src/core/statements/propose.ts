@@ -2,7 +2,7 @@
 // En orden: un fijo pendiente, el abono de una deuda, lo que se hizo la última vez con esa descripción y, si no hay
 // nada de eso, un movimiento con el texto del banco. Solo propone; crea quien acepta.
 import { diffDays } from '../dates';
-import { conceptKey, type FillWhy } from '../autofill';
+import { conceptKey, debtsPaidBy, type FillWhy } from '../autofill';
 import type { FieldValues, Id, IsoDate, Minor } from '../types';
 import { sharedWords, wordsOf, type MatchLine } from './match';
 
@@ -102,23 +102,15 @@ export function proposeForLines(
     out.set(line.id, { as: 'schedule', scheduleId: p.scheduleId, dueDate: p.dueDate, description: p.description, expectedMinor: Math.abs(p.amountMinor), sameAmount: p.amountMinor === line.amountMinor });
   }
 
-  // Deudas: hace falta su nombre en la línea. Un monto que coincide no basta para tocar la cuenta de otra persona.
-  const left = new Map(candidates.debts.map((d) => [d.debtId, d.balanceMinor]));
-  const debts = candidates.debts.map((d) => ({ d, names: d.names.map(wordsOf).filter((n) => n.length > 0) }));
+  // Deudas: cada abono baja lo que queda por pagar.
+  const open = candidates.debts.map((d) => ({ ...d, total: d.balanceMinor }));
   for (const line of lines) {
     if (out.has(line.id)) continue;
     const size = Math.abs(line.amountMinor);
-    const own = words.get(line.id)!;
-    const fits = debts
-      .filter(({ d }) => d.sign === Math.sign(line.amountMinor) && size <= left.get(d.debtId)!)
-      .map(({ d, names }) => ({ d, hits: Math.max(0, ...names.map((n) => (sharedWords(n, own).length >= Math.min(2, n.length) ? sharedWords(n, own).length : 0))) }))
-      .filter((x) => x.hits > 0)
-      .sort((a, b) => b.hits - a.hits || Number(b.d.balanceMinor === size) - Number(a.d.balanceMinor === size));
-    const best = fits[0];
-    // Dos deudas que encajan igual: no está claro, no se propone.
-    if (best === undefined || (fits[1]?.hits === best.hits && (fits[1].d.balanceMinor === size) === (best.d.balanceMinor === size))) continue;
-    left.set(best.d.debtId, left.get(best.d.debtId)! - size);
-    out.set(line.id, { as: 'debt', debtId: best.d.debtId, name: best.d.names[0]!, balanceMinor: best.d.balanceMinor });
+    const best = debtsPaidBy({ sign: line.amountMinor > 0 ? 1 : -1, amountMinor: size, description: line.description }, open)[0];
+    if (best === undefined || !best.clear) continue;
+    best.debt.balanceMinor -= size;
+    out.set(line.id, { as: 'debt', debtId: best.debt.debtId, name: best.debt.names[0]!, balanceMinor: best.debt.total });
   }
 
   // Lo que se hizo la última vez con esa descripción: una transferencia, o lo que diga el motor de propuestas.
