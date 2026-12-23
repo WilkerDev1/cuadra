@@ -18,7 +18,7 @@ import { mutate, readTx, type CoreDeps, type UowCtx } from '../uow';
 import type { AuditRecordInput } from './audit';
 import { CONTACT_COLUMNS, CONTACT_TABLES, loadContact, sameContactSql, toContact, type ContactRow } from './contact-store';
 import { duesOf, loadDebtStatus, loadLedgers, type DebtLedger, type DebtStatus } from './debt-store';
-import { openDebtIdOf } from './debts';
+import { booksOf } from './debts';
 import { insertFieldTx, insertOptionsTx, labelKey } from './fields';
 import { listInvoices, loadIssuer, type InvoicePage, type Issuer } from './invoices';
 import { splitOptionLinks } from './option-links';
@@ -381,12 +381,11 @@ export function createContactsService(deps: CoreDeps, queries: Pick<QueriesServi
         const contact = await requireContact(tx, id);
         const { workspaceId } = contact;
         const same = await tx.all<{ id: Id; field_id: Id }>(`SELECT id, field_id FROM field_options WHERE id IN ${sameContactSql('contact')}`, { contact: contact.id });
-        const debtIds = await tx.all<{ id: Id }>(`SELECT id FROM debts WHERE contact_option_id IN ${sameContactSql('contact')}`, { contact: contact.id });
+        const { ids: debtIds, chargeTo } = await booksOf(tx, contact.id);
         // Las libretas abiertas sirven para sus deudas y para su resumen: se leen una vez.
         const ledgers = await loadLedgers(tx, { workspaceId }, { open: true });
-        const debts = debtIds.length === 0 ? [] : await loadDebtStatus(tx, { ids: debtIds.map((d) => d.id) }, today(), ledgers);
+        const debts = debtIds.length === 0 ? [] : await loadDebtStatus(tx, { ids: debtIds }, today(), ledgers);
         const summary = (await loadSummaries(tx, workspaceId, today(), ledgers)).items.find((c) => c.id === contact.id)!;
-        const chargeTo = { owed: await openDebtIdOf(tx, workspaceId, 'owed', contact.id), owe: await openDebtIdOf(tx, workspaceId, 'owe', contact.id) };
         const ids = new Set(same.map((o) => o.id));
         const schedules = (await loadSchedules(tx, workspaceId, { includeEnded: false })).filter(
           (s) => (s.debtId !== null && debts.some((d) => d.id === s.debtId)) || Object.values(s.values).some((v) => v.type === 'list' && ids.has(v.optionId)),

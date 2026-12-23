@@ -271,18 +271,24 @@ export async function debtTotals(tx: SqlExecutor, workspaceId: Id, opts: { conta
  * La libreta abierta de un contacto. Es una por lado; si alguien tiene varias, la que ya lleve facturas, luego la que
  * no se paga con un fijo (un préstamo por cuotas es otra cosa) y luego la más vieja.
  */
-export async function openDebtIdOf(tx: SqlExecutor, workspaceId: Id, side: DebtSide, contactId: Id): Promise<Id | null> {
+const BOOK_FIRST = `EXISTS (SELECT 1 FROM debt_entries e JOIN invoices i ON i.debt_entry_id = e.id WHERE e.debt_id = d.id AND i.status = 'issued') DESC,
+       EXISTS (SELECT 1 FROM schedules s WHERE s.debt_id = d.id AND s.ended_at IS NULL), d.created_at, d.id`;
+export async function openDebtOf(tx: SqlExecutor, workspaceId: Id, side: DebtSide, contactId: Id): Promise<DebtSummary | null> {
   const r = await tx.get<{ id: Id }>(
     `SELECT d.id FROM debts d WHERE d.workspace_id = :ws AND d.side = :side AND d.settled_at IS NULL AND d.contact_option_id IN ${SAME_CONTACT}
-     ORDER BY EXISTS (SELECT 1 FROM debt_entries e JOIN invoices i ON i.debt_entry_id = e.id WHERE e.debt_id = d.id AND i.status = 'issued') DESC,
-       EXISTS (SELECT 1 FROM schedules s WHERE s.debt_id = d.id AND s.ended_at IS NULL), d.created_at, d.id LIMIT 1`,
+     ORDER BY ${BOOK_FIRST} LIMIT 1`,
     { ws: workspaceId, side, contact: contactId },
   );
-  return r?.id ?? null;
+  return r ? requireDebt(tx, r.id) : null;
 }
-export async function openDebtOf(tx: SqlExecutor, workspaceId: Id, side: DebtSide, contactId: Id): Promise<DebtSummary | null> {
-  const id = await openDebtIdOf(tx, workspaceId, side, contactId);
-  return id === null ? null : requireDebt(tx, id);
+/** Todas las suyas en una lectura y, de cada lado, la que daría `openDebtOf`. */
+export async function booksOf(tx: SqlExecutor, contactId: Id): Promise<{ ids: Id[]; chargeTo: Record<DebtSide, Id | null> }> {
+  const rows = await tx.all<{ id: Id; side: DebtSide; open: number }>(
+    `SELECT d.id, d.side, d.settled_at IS NULL AS open FROM debts d WHERE d.contact_option_id IN ${SAME_CONTACT} ORDER BY ${BOOK_FIRST}`,
+    { contact: contactId },
+  );
+  const first = (side: DebtSide) => rows.find((r) => r.side === side && Number(r.open) === 1)?.id ?? null;
+  return { ids: rows.map((r) => r.id), chargeTo: { owed: first('owed'), owe: first('owe') } };
 }
 
 /** Avisa si ese contacto ya debe más de lo que se le deja deber. No lo impide: lo decide quien vende. */
