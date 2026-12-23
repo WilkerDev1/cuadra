@@ -29,39 +29,59 @@ const TYPES: Record<string, string> = {
   '.xml': 'application/xml', '.txt': 'text/plain', '.avif': 'image/avif', '.webp': 'image/webp',
 };
 
-/** Con intérprete de por medio: `pnpm` puede ser un guion de shell. */
+/** Con intérprete de por medio: `pnpm` puede ser un guion de shell. Si falla, dice qué paso era y qué contestó. */
 const run = promisify(exec);
-async function sh(command: string, cwd = resolve('.'), env: Record<string, string> = {}): Promise<void> {
-  await run(command, { cwd, env: { ...process.env, ...env }, maxBuffer: 64 * 1024 * 1024 });
+async function sh(step: string, command: string, cwd = resolve('.'), env: Record<string, string> = {}): Promise<void> {
+  try {
+    await run(command, { cwd, env: { ...process.env, ...env }, maxBuffer: 64 * 1024 * 1024 });
+  } catch (err) {
+    const { stdout = '', stderr = '', code, signal } = err as { stdout?: string; stderr?: string; code?: unknown; signal?: unknown };
+    const output = `${stdout}\n${stderr}`.trim().split('\n').slice(-30).join('\n');
+    throw new Error(`Preparar la mudanza: falló «${step}» (${String(signal ?? code)})\n$ ${command}\n${output}`);
+  }
 }
 
+/** Espera a todos aunque uno falle (que no quede ninguno compilando por detrás) y cuenta todos los fallos. */
+async function together(...tasks: Promise<void>[]): Promise<void> {
+  const failed = (await Promise.allSettled(tasks)).filter((r) => r.status === 'rejected').map((r) => (r.reason as Error).message);
+  if (failed.length > 0) throw new Error(failed.join('\n\n'));
+}
+
+const oldIsBuilt = (): boolean => existsSync(join(OLD, 'index.html'));
+
 async function buildOld(): Promise<void> {
-  if (existsSync(join(OLD, 'index.html'))) return;
+  if (oldIsBuilt()) return;
   const dir = join(WORK, 'vieja');
   rmSync(dir, { recursive: true, force: true });
   mkdirSync(dir, { recursive: true });
   // Un clon superficial (el de CI) no trae la historia: se pide solo ese commit.
-  await sh(`git cat-file -e ${OLD_COMMIT} || git fetch --quiet --depth=1 origin ${OLD_COMMIT}`);
-  await sh(`git archive --format=tar --output="${dir}.tar" ${OLD_COMMIT} && tar -xf "${dir}.tar" -C "${dir}"`);
+  await sh(`traer la versión vieja (commit ${OLD_COMMIT.slice(0, 7)}; si no está en el clon hace falta red)`, `git cat-file -e ${OLD_COMMIT} || git fetch --quiet --depth=1 origin ${OLD_COMMIT}`);
+  await sh('sacar la versión vieja', `git archive --format=tar --output="${dir}.tar" ${OLD_COMMIT} && tar -xf "${dir}.tar" -C "${dir}"`);
   // Sus propias dependencias, con su propio lockfile: las de hoy pueden haber cambiado.
-  await sh('pnpm install --frozen-lockfile --prefer-offline --ignore-scripts && pnpm exec vite build', dir);
+  await sh('instalar la versión vieja', 'pnpm install --frozen-lockfile --prefer-offline --ignore-scripts', dir);
+  await sh('compilar la versión vieja', 'pnpm exec vite build', dir);
 }
 
 async function buildNew(): Promise<void> {
   // En carpetas propias: `dist/` puede estar sirviendo a las demás pruebas.
   const app = join(WORK, 'app');
   const site = join(WORK, 'sitio');
-  await Promise.all([
-    sh(`pnpm exec vite build --outDir "${app}" --emptyOutDir`),
-    sh(`pnpm --filter cuadra-site build --outDir "${site}"`, undefined, { CUADRA_SITE_URL: ROOT }),
-  ]);
-  await sh(`node scripts/pages/assemble.ts --app "${app}" --site "${site}" --out "${NEW}" && node scripts/pages/check.ts --out "${NEW}"`);
+  await together(
+    sh('compilar la app', `pnpm exec vite build --outDir "${app}" --emptyOutDir`),
+    sh('compilar el sitio', `pnpm --filter cuadra-site build --outDir "${site}"`, undefined, { CUADRA_SITE_URL: ROOT }),
+  );
+  await sh('armar el sitio con la app', `node scripts/pages/assemble.ts --app "${app}" --site "${site}" --out "${NEW}"`);
+  await sh('revisar lo que se publica', `node scripts/pages/check.ts --out "${NEW}"`);
 }
 
 test.beforeAll(async ({}, info) => {
   test.skip(info.project.name !== 'movil', 'una vez basta: no depende del tamaño de pantalla');
+  // Una copia sin repositorio (un .zip, una carpeta sincronizada) no puede sacar la versión vieja: se salta y se dice.
+  const noRepo = !oldIsBuilt() && !existsSync('.git');
+  if (noRepo) console.warn('mudanza.spec.ts se salta: esta copia no tiene repositorio git y hace falta para compilar la versión vieja.');
+  test.skip(noRepo, 'sin repositorio git no se puede compilar la versión vieja');
   test.setTimeout(300_000);
-  await Promise.all([buildOld(), buildNew()]);
+  await together(buildOld(), buildNew());
   server = createServer((req, res) => {
     const url = new URL(req.url ?? '/', ORIGIN);
     const reply = (status: number, file: string): void => {
@@ -239,7 +259,7 @@ test('la guía se abre aunque responda el service worker viejo', async ({ page, 
 test('visita nueva: la portada se queda en la portada, sin service worker, y los enlaces viejos van a la app', async ({ page }) => {
   published = NEW;
   await page.goto(ROOT);
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Tu libro de caja, al día y sin enredos.');
+  await expect(page.getByRole('heading', { level: 1, name: 'Que todo cuadre.' })).toBeVisible();
   expect(page.url()).toBe(ROOT);
   expect(await workers(page)).toEqual([]);
   expect(await page.evaluate(() => localStorage.length + document.cookie.length)).toBe(0);
