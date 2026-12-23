@@ -10,7 +10,6 @@ import { DomainError, isDomainError, type ErrorCode } from '../errors';
 import { Money } from '../money';
 import type { SqlExecutor } from '../ports';
 import { invalidRuleField, monthlyEquivalent, occurrenceOn, occurrencesBetween, rebaseRule, ruleDays, type RuleOccurrence } from '../schedule-rule';
-import { closedThrough } from '../integrity/period';
 import { fieldValueToRecord, insertSql, recordValues } from '../sql/rows';
 import type {
   AgendaItem,
@@ -218,7 +217,7 @@ export async function loadUpcoming(tx: SqlExecutor, workspaceId: Id, today: IsoD
     schedules: await loadSchedules(tx, workspaceId, { includeEnded: opts.includeEnded ?? false }),
     rows: await loadOccurrences(tx, { workspaceId }),
     debts: new Map(debts.map((d) => [d.id, d])),
-    closed: await closedThrough(tx, workspaceId),
+    closed: ws.closedThrough,
   };
 }
 

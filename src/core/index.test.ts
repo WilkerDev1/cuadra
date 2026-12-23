@@ -53,6 +53,7 @@ describe('createCuadra y createTestCuadra', () => {
       schedules: ['list', 'get', 'create', 'update', 'pause', 'resume', 'end', 'agenda', 'post', 'postMany', 'skip', 'skipMany', 'unskip', 'runDue', 'suggest'],
       debts: ['list', 'get', 'create', 'update', 'addCharge', 'addPayment', 'voidEntry', 'settle', 'reopen'],
       forecast: ['get', 'monthly'],
+      attention: ['list', 'closing'],
       books: [
         'catalog', 'createAccount', 'updateAccount', 'archiveAccount', 'unarchiveAccount', 'suggestCode', 'links', 'link', 'journal', 'ledger', 'trialBalance',
         'incomeStatement', 'balanceSheet', 'cashFlow', 'fiscalYear', 'pack', 'check', 'adjust', 'voidAdjustment', 'adjustments', 'adjustment', 'draftFrom',

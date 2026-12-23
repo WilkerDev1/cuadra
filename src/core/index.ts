@@ -26,6 +26,7 @@ import { createQueriesService, type QueriesService } from './services/queries';
 import { createReportsService, type ReportsService } from './services/reports';
 import { createSchedulesService, type SchedulesService } from './services/schedules';
 import { createSettingsService, type SettingsService } from './services/settings';
+import { createAttentionService, type AttentionService } from './services/attention';
 import { createSignalsService, type SignalsService } from './services/signals';
 import { createSplitsService, type SplitsService } from './services/splits';
 import { createSubscriptionsService, type SubscriptionsService } from './services/subscriptions';
@@ -97,6 +98,8 @@ export interface Cuadra {
   /** Arqueo de caja. */
   readonly cash: CashService;
   readonly signals: SignalsService;
+  /** Lo que pide atención, una sola lista para Inicio, insignias, avisos y cierre. */
+  readonly attention: AttentionService;
   /** Contabilidad derivada: catálogo, diario, mayor, balanza y estados. */
   readonly books: BooksService;
   /** Cuánto hay guardado de cada módulo del espacio. */
@@ -121,6 +124,7 @@ export function createCuadra(deps: CuadraDeps): Cuadra {
   const iterations = deps.pbkdf2Iterations;
   const reports = createReportsService(core);
   const signals = createSignalsService(core);
+  const attention = createAttentionService(core, signals);
   return {
     workspaces: createWorkspacesService(core),
     accounts: createAccountsService(core),
@@ -154,6 +158,7 @@ export function createCuadra(deps: CuadraDeps): Cuadra {
     closings: createClosingsService(core, signals),
     cash: createCashService(core),
     signals,
+    attention,
     books: createBooksService(core),
     usage: createUsageService(core),
     subscribe: (listener) => events.subscribe(listener),
@@ -374,6 +379,8 @@ export type {
   ScheduleStatus,
   ScheduleView,
 } from './services/schedules';
+export { DUPLICATE_WINDOW_DAYS } from './services/attention';
+export type { AttentionService } from './services/attention';
 export type { SignalsService } from './services/signals';
 export type { SettingsMap, SettingsService, SpaceSetup, WorkspaceSettingsMap } from './services/settings';
 export type { SplitReceipt, SplitsService } from './services/splits';

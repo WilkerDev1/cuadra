@@ -91,6 +91,32 @@ describe('planes de consulta y viajes al motor', () => {
     expect(n).toBeLessThanOrEqual(8);
   });
 
+  it('lo que pide atención: un puñado de viajes aunque haya de todo, y sin recorrer el libro', async () => {
+    const own = await createTestCuadra();
+    const fx = ledgerFixture(own.driver, own.ids);
+    const id = await fx.workspace();
+    const box = await fx.account(id, 'Caja');
+    const field = await fx.field(id, { key: 'categoria', label: 'Categoría', type: 'list', role: 'category', options: ['Compras'] });
+    const app = createCuadra({ driver: spy(own.driver) as SqlDriver, clock: own.clock, ids: own.ids, locale: 'es-DO' });
+    // Dos parejas parecidas en días distintos obligan a mirar la costumbre y lo revisado.
+    for (const [amountMinor, date] of [[45_000, '2026-06-10'], [45_000, '2026-06-11'], [70_000, '2026-06-12'], [70_000, '2026-06-13']] as const) {
+      await app.transactions.create({ accountId: box, kind: 'expense', amountMinor, date, description: 'Ferretería' });
+    }
+    const option = field.opt['Compras']!;
+    await app.schedules.create({
+      workspaceId: id, kind: 'expense', accountId: box, amountMinor: 100, amountIsEstimate: true, description: 'Luz',
+      rule: { freq: 'month', startDate: '2026-05-05' }, values: { [field.id]: { type: 'list', optionId: option } },
+    });
+    await app.debts.create({ workspaceId: id, side: 'owe', name: 'Suplidor', dueDate: '2026-06-01', initial: { amountMinor: 500, date: '2026-05-01' } });
+    const driver = h.driver;
+    h.driver = own.driver;
+    const { trips: n, plans } = await watch(() => app.attention.list(id)).finally(() => { h.driver = driver; });
+    expect((await app.attention.list(id)).map((i) => i.kind)).toEqual(['schedule_due', 'debt_due', 'account_negative', 'duplicate', 'duplicate', 'backup_overdue']);
+    expect(n).toBeLessThanOrEqual(11);
+    for (const p of plans) expect(p.plan, p.sql).not.toMatch(FULL_SCAN);
+    await own.driver.close();
+  });
+
   it('el listado: totales desde el índice y saldo corrido sin abrir cada fila de la cuenta', async () => {
     const all = await watch(() => cuadra.queries.listTransactions(ws, { filter: {} }));
     expect(planOf(all.plans, 'ws_exists')).toMatch(/USING COVERING INDEX tx_ws_book/);

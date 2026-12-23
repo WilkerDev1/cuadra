@@ -37,6 +37,8 @@ export interface WorkspaceSettingsMap {
   'modules.offered': Record<string, Timestamp>;
   /** Suscripciones propuestas a las que se dijo que no (ScheduleSuggestion.key). */
   'subscriptions.dismissed': string[];
+  /** Cómo salió la última verificación del libro. La escribe la pantalla que verifica, al terminar. */
+  'integrity.last': { checkedAt: Timestamp; problemCount: number } | null;
   /** Hasta cuánto es un gasto hormiga. null: el que sale de lo que gasta cada quien. */
   'smallSpend.capMinor': Minor | null;
 }
@@ -105,6 +107,14 @@ export const WORKSPACE_SETTINGS_SPEC: { [K in keyof WorkspaceSettingsMap]: Spec<
   modules: { fallback: {}, valid: isByModule(isBool) },
   'modules.offered': { fallback: {}, valid: isByModule(isDate) },
   'subscriptions.dismissed': { fallback: [], valid: isStringArray },
+  'integrity.last': {
+    fallback: null,
+    valid: (v): v is WorkspaceSettingsMap['integrity.last'] => {
+      if (v === null) return true;
+      const x = v as { checkedAt?: unknown; problemCount?: unknown };
+      return typeof v === 'object' && isDate(x.checkedAt) && Number.isSafeInteger(x.problemCount) && (x.problemCount as number) >= 0;
+    },
+  },
   'smallSpend.capMinor': { fallback: null, valid: (v): v is Minor | null => v === null || (Money.isValidAmount(v) && v > 0) },
   'books.fiscalYearStart': { fallback: 1, valid: isFiscalMonth },
 };

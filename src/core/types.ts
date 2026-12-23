@@ -631,6 +631,55 @@ export interface Signal {
   reviewed: { at: Timestamp; note: string } | null;
 }
 
+// ── Lo que pide atención: un registro para Inicio, las insignias, los avisos y el cierre (services/attention.ts) ──
+
+/** Señala cualquier cosa del libro. La interfaz decide a qué pantalla lleva. */
+export type EntityRef =
+  | {
+      type: 'movement' | 'batch' | 'account' | 'contact' | 'category' | 'debt' | 'invoice' | 'statement' | 'goal' | 'closing' | 'count' | 'journal' | 'ledger_account' | 'view';
+      id: Id;
+    }
+  | { type: 'schedule'; id: Id; dueDate?: IsoDate }
+  | { type: 'signal'; id: string };
+
+/** Destino de la navegación donde se atiende. */
+export type DestinationKey = 'movements' | 'upcoming' | 'people' | 'accounts' | 'analysis' | 'control' | 'settings';
+
+export type AttentionKind =
+  | 'schedule_due' // un fijo que espera a que la persona lo registre u omita
+  | 'schedule_held' // un fijo que algo impide registrar: facts.reason
+  | 'debt_due'
+  | 'invoice_overdue'
+  | 'account_negative'
+  | 'integrity_failed'
+  | 'goal_over_balance' // lo apartado pasa del saldo de su cuenta
+  | 'batch_unbalanced'
+  | 'duplicate'
+  | 'statement_open'
+  | 'backup_overdue'
+  | 'account_unreconciled'
+  | 'cash_uncounted'
+  | 'receipt_missing'
+  | 'movement_unclassified'
+  | 'signal';
+
+export interface AttentionItem {
+  /** Estable, `${kind}:${id}`: sirve a las listas, a los avisos y a «ya te lo dije». */
+  key: string;
+  kind: AttentionKind;
+  destination: DestinationKey;
+  /** now: cuenta en la insignia. soon: solo en la lista. closing: solo al cerrar un periodo. */
+  urgency: 'now' | 'soon' | 'closing';
+  /** 1, o cuántos agrupa: las fechas de un fijo, los movimientos sin categoría. */
+  count: number;
+  amountMinor: Minor | null;
+  date: IsoDate | null;
+  /** A dónde lleva. null: a la pantalla del destino, filtrada. */
+  ref: EntityRef | null;
+  /** Datos con los que la interfaz escribe la línea (nunca texto ya compuesto). */
+  facts: Record<string, string | number>;
+}
+
 export interface VerificationResult {
   /** unknown: ese código no salió de este libro. changed: el libro ya no da lo que se imprimió. */
   status: 'match' | 'changed' | 'unknown';
