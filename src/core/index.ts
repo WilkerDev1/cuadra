@@ -226,20 +226,29 @@ export { MAX_MINOR, Money, type MoneyFormatOptions, type MoneyParseError, type M
 export {
   addDays,
   addMonths,
+  CALENDAR,
   dayLabel,
   diffDays,
   enumeratePeriodKeys,
   FixedClock,
   fromIsoDate,
+  halfRange,
   isIsoDate,
+  LAST_MONTH_START,
   monthKey,
   monthLabel,
   monthRange,
   periodKey,
+  periodKeyEnd,
+  periodKeyStart,
   periodLabel,
   presetRange,
+  previousRange,
+  shiftMonth,
   systemClock,
   toIsoDate,
+  weekRange,
+  type PeriodRules,
   type PeriodUnit,
 } from './dates';
 export { isUuidV7, SeqIdGen, uuidv7 } from './ids';
@@ -333,7 +342,8 @@ export {
 } from './export/tabular';
 export { formatCode, normalizeCode } from './integrity/codes';
 export { denominationsOf, type Denomination } from './denominations';
-export { groupFilter, previousRange } from './services/queries';
+export { groupFilter } from './services/queries';
+export type { SpaceClock } from './services/space-clock';
 export { serializeTemplate, templateFileName } from '../templates/schema';
 export {
   DEMO_MONTHS,

@@ -1,5 +1,6 @@
 // Puerto de datos del núcleo (ARCHITECTURE.md 3.1). Vive aquí por inversión de dependencias:
 // los servicios dependen del puerto y los adaptadores de src/data lo implementan.
+import type { PeriodRules } from './dates';
 import type { IsoDate } from './types';
 
 export type SqlValue = string | number | null | Uint8Array;
@@ -84,6 +85,8 @@ export interface SqlDriver extends SqlExecutor {
 export interface Clock {
   now(): Date; // marcas del sistema
   today(): IsoDate; // fecha local del usuario (no UTC)
+  /** Cómo cuenta los meses y las semanas el espacio para el que se pregunta (`spaceClock`). Sin decirlo, el calendario. */
+  readonly rules?: PeriodRules;
 }
 
 export interface IdGen {

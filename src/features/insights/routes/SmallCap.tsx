@@ -1,18 +1,15 @@
 import { useState, type FormEvent } from 'react';
-import { useCurrency, useMoneyFormat, useMoneyParse, useWorkspaceId } from '../../../app/data/hooks';
+import { useCurrency, useMoneyFormat, useMoneyParse, useSpaceClock, useWorkspaceId } from '../../../app/data/hooks';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { useSheet } from '../../../app/registry/sheet';
-import { useToday } from '../../../app/state/day';
-import { monthRange } from '../../../core';
 import { useT } from '../../../i18n';
 import { Button, Field, Input, Skeleton } from '../../../ui';
-import { smallQuery } from '../components/SmallSpend';
+import { smallQuery, thisMonth } from '../components/SmallSpend';
 import '../insights.css';
 
 export function Component() {
-  const today = useToday();
-  const q = useCuadraQuery(smallQuery(useWorkspaceId(), monthRange(today.slice(0, 7))));
+  const q = useCuadraQuery(smallQuery(useWorkspaceId(), thisMonth(useSpaceClock())));
   return q.data === undefined ? <Skeleton rows={3} /> : <CapForm now={q.data.capMinor} auto={q.data.autoCapMinor} own={q.data.capIsOwn} />;
 }
 

@@ -1,7 +1,7 @@
 // Operaciones que se miden, iguales en el SQLite de Node y en el worker WASM del navegador.
 // El tiempo es el que espera la pantalla: servicio del núcleo + viajes al motor + mapeo de filas.
 import type { Cuadra, SqlDriver, SqlExecutor } from '../../src/core';
-import { addDays } from '../../src/core/dates';
+import { addDays, CALENDAR, systemClock } from '../../src/core/dates';
 import { mobileOptions } from '../../src/features/home/logic/period';
 import type { BenchBook } from './dataset';
 
@@ -98,7 +98,7 @@ export async function runOps(cuadra: Cuadra, trips: () => number, book: BenchBoo
   await measure('Búsqueda de texto', 5, () => q.listTransactions(ws, { filter: { text: 'cafe 77' } }));
   await measure('Lista de espacios con saldo', 5, () => cuadra.workspaces.list());
   await measure('Cuentas con saldo', 5, () => cuadra.accounts.list(ws, { includeArchived: true }));
-  await measure('Panel de inicio (móvil)', 5, () => q.dashboard(ws, mobileOptions()));
+  await measure('Panel de inicio (móvil)', 5, () => q.dashboard(ws, mobileOptions('month', systemClock.today(), CALENDAR)));
   await measure('Panel de inicio (año)', 3, () => q.dashboard(ws, { period: { preset: 'this_year' } }));
   await measure('Resumen del año por categoría', 5, () =>
     q.summarize(ws, { filter: { period: { preset: 'last_12_months' } }, groupBy: { by: 'field', fieldId: book.category } }),

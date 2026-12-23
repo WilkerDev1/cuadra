@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { areaGeometry, centeredX, nearestOf, changeRatio, dayNet, flowGeometry, groupByDay, monthTicks, nearestIndex, niceDomain, niceStep, seriesKeyMonth, seriesPointEnd, slotIndex, stepIndex, tail, tipSide } from './chart';
 import { normalizeFilter, readLedgerSearch } from '../../../app/data/txFilterUrl';
 import { movementsHref } from './links';
-import { desktopOptions, formatPeriodParam, monthInRange, parsePeriodParam, periodFilter, periodRange, presetFor, shortPeriodLabel } from './period';
+import { desktopOptions, formatPeriodParam, monthInRange, parsePeriodParam, periodFilter, periodKinds, periodRange, presetFor, shortPeriodLabel } from './period';
 
 const TODAY = '2026-11-27';
 
@@ -31,6 +31,26 @@ describe('periodo', () => {
     expect(periodRange({ kind: 'year', offset: -1 }, TODAY)).toEqual({ from: '2025-01-01', to: '2025-12-31' });
     expect(periodRange({ kind: '12m', offset: 0 }, TODAY)).toEqual({ from: '2025-12-01', to: '2026-11-30' });
     expect(periodRange({ kind: '12m', offset: -1 }, TODAY)).toEqual({ from: '2024-12-01', to: '2025-11-30' });
+  });
+  it('la semana y la quincena del espacio, y los meses que empiezan otro día', () => {
+    // El 2026-11-27 es viernes.
+    expect(periodRange({ kind: 'week', offset: -1 }, TODAY)).toEqual({ from: '2026-11-16', to: '2026-11-22' });
+    expect(periodRange({ kind: 'half_month', offset: 0 }, TODAY)).toEqual({ from: '2026-11-16', to: '2026-11-30' });
+    expect(periodRange({ kind: 'half_month', offset: -3 }, TODAY)).toEqual({ from: '2026-10-01', to: '2026-10-15' });
+    const r = { monthStart: 25, weekStart: 7 } as const;
+    expect(periodRange({ kind: 'week', offset: 0 }, TODAY, r)).toEqual({ from: '2026-11-22', to: '2026-11-28' });
+    expect(periodRange({ kind: 'month', offset: 0 }, TODAY, r)).toEqual({ from: '2026-11-25', to: '2026-12-24' });
+    expect(periodRange({ kind: 'quarter', offset: -1 }, TODAY, r)).toEqual({ from: '2026-06-25', to: '2026-09-24' });
+    expect(periodRange({ kind: 'year', offset: 0 }, TODAY, r)).toEqual({ from: '2025-12-25', to: '2026-12-24' });
+    expect(periodRange({ kind: '12m', offset: 0 }, TODAY, r)).toEqual({ from: '2025-12-25', to: '2026-12-24' });
+  });
+  it('abre por el periodo del espacio y solo ofrece los cortos si es uno', () => {
+    expect(parsePeriodParam(null, 'half_month')).toEqual({ kind: 'half_month', offset: 0 });
+    expect(parsePeriodParam('half_month:-1', 'month')).toEqual({ kind: 'month', offset: -1 });
+    expect(periodKinds('week')).toEqual(['week', 'month', 'quarter', 'year', '12m']);
+    expect(periodKinds('month')).toEqual(['month', 'quarter', 'year', '12m']);
+    expect(periodFilter({ kind: 'week', offset: 0 }, TODAY)).toEqual({ preset: 'this_week' });
+    expect(periodFilter({ kind: 'half_month', offset: 0 }, TODAY)).toEqual({ from: '2026-11-16', to: '2026-11-30' });
   });
   it('nunca mira al futuro', () => {
     expect(periodRange({ kind: 'month', offset: 3 }, TODAY)).toEqual({ from: '2026-11-01', to: '2026-11-30' });

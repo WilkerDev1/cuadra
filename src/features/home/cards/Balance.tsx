@@ -3,14 +3,13 @@
 import { Link } from 'react-router';
 import type { HomeCardProps } from '../../../app/registry/types';
 import { useHomeCards } from '../../../app/registry/hooks';
-import type { DashboardData } from '../../../core';
+import type { DashboardData, DateRange } from '../../../core';
 import { useT } from '../../../i18n';
 import { formatDate } from '../../../i18n/format';
 import { AmountText, InfoTip, MoneyNotes, Sparkline } from '../../../ui';
 import { BalanceChart } from '../components/BalanceChart';
 import { PaydaySlab, usePayday } from '../components/Payday';
 import { useCompare, useWidth } from '../components/shared';
-import { periodFilter } from '../logic/period';
 import { useHomeLinks } from '../useHomeModel';
 import { useCardData, usePanel } from './data';
 import '../home.css';
@@ -18,7 +17,7 @@ import '../home.css';
 export function Component({ layout }: HomeCardProps) {
   const home = useCardData(layout);
   if (home === null) return null;
-  return layout === 'narrow' ? <Narrow d={home.d} /> : <Slab d={home.d} period={periodFilter(home.sel, home.today)} />;
+  return layout === 'narrow' ? <Narrow d={home.d} /> : <Slab d={home.d} period={home.period} />;
 }
 
 function Narrow({ d }: { d: DashboardData }) {
@@ -43,7 +42,7 @@ function Narrow({ d }: { d: DashboardData }) {
   );
 }
 
-function Slab({ d, period }: { d: DashboardData; period: ReturnType<typeof periodFilter> }) {
+function Slab({ d, period }: { d: DashboardData; period: DateRange }) {
   const t = useT();
   const compare = useCompare();
   const links = useHomeLinks();

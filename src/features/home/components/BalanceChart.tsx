@@ -8,7 +8,7 @@ import { useMoneyFormat } from '../../../app/data/hooks';
 import { useT } from '../../../i18n';
 import { getLocale } from '../../../i18n/format';
 import { AmountText, cx, useAmountString, useAmountsHidden } from '../../../ui';
-import { dayTicks, monthStarts, type PeriodChart } from '../logic/buckets';
+import type { PeriodChart } from '../logic/buckets';
 import { areaGeometry, centeredX, nearestOf, niceDomain, stepIndex } from '../logic/chart';
 import { ChartTip, TipRow } from './ChartTip';
 import { AxisLabels, axisLabel, bucketTitle, shortDay, useSettled, useWidth } from './shared';
@@ -87,7 +87,7 @@ export function BalanceChart({ chart, periodLabel, prevLabel, currency, height =
   };
 
   // Rótulos del eje al centro de su cubo: días (el 1, los lunes y hoy), inicio de cada mes en las semanas, o meses.
-  const ticks = grain === 'day' ? dayTicks(buckets, chart.today) : grain === 'week' ? monthStarts(buckets) : buckets.map((_, i) => i);
+  const ticks = chart.ticks;
   const sparse = grain === 'month' && width / Math.max(1, n) < 34;
   const todayX = chart.today === null ? null : xOf(lastIndex);
   const announce =

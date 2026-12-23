@@ -4,7 +4,7 @@ import { useSearchParams } from 'react-router';
 import { keepPreviousData, useInfiniteQuery } from '@tanstack/react-query';
 import { useCuadra } from '../../../app/data/CuadraProvider';
 import { ExportButton, type ExportSource } from '../../../app/data/ExportButton';
-import { useAccounts, useFields, useMoneyFormat, useWorkspace, useWorkspaceId } from '../../../app/data/hooks';
+import { useAccounts, useFields, useMoneyFormat, useSpaceProfile, useWorkspace, useWorkspaceId } from '../../../app/data/hooks';
 import { exportTranslate } from '../../../app/data/sheets';
 import { useToday } from '../../../app/state/day';
 import type { AuditEntry } from '../../../core';
@@ -45,8 +45,9 @@ export function Component() {
   const formatMoney = useMoneyFormat();
 
   const today = useToday();
+  const { rules } = useSpaceProfile();
   const filters = useMemo(() => filtersFromParams(params), [params]);
-  const query = useMemo(() => toQuery(filters, today), [filters, today]);
+  const query = useMemo(() => toQuery(filters, today, rules), [filters, today, rules]);
   const setFilters = (next: AuditFilters) => setParams(filtersToParams(next), { replace: true });
 
   const pages = useInfiniteQuery({

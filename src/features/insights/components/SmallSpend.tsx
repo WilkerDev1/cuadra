@@ -1,18 +1,19 @@
 // Gastos hormiga: las compras pequeñas que se repiten, por lo que son. Un dato: sin color de alarma, sin consejo.
-import { useCurrency, useMoneyFormat, useWorkspaceId } from '../../../app/data/hooks';
+import { useCurrency, useMoneyFormat, useSpaceClock, useWorkspaceId } from '../../../app/data/hooks';
 import { queryDefs } from '../../../app/data/queryDefs';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { useModule } from '../../../app/registry/hooks';
 import { hrefOf } from '../../../app/registry/links';
 import { useGo } from '../../../app/registry/navigation';
-import { useToday } from '../../../app/state/day';
-import { monthRange, type Id, type IsoDate, type SmallSpendView } from '../../../core';
+import { monthKey, monthRange, type Id, type IsoDate, type SmallSpendView, type SpaceClock } from '../../../core';
 import { useT } from '../../../i18n';
 import { AmountText, Button, List, ListItem } from '../../../ui';
 import '../insights.css';
 
 type Range = { from: IsoDate; to: IsoDate };
 export const groupName = (t: ReturnType<typeof useT>, g: { key: string; label: string | null }): string => g.label ?? t(`insights.small.group.${g.key}`);
+/** El mes en curso, como lo cuenta el espacio. */
+export const thisMonth = ({ today, rules }: SpaceClock): Range => monthRange(monthKey(today(), rules), rules);
 export const smallQuery = (ws: Id, range: Range, limit?: number) => queryDefs.smallSpend(ws, range, limit);
 
 export function SmallSpendSection({ range }: { range: Range }) {
@@ -21,8 +22,7 @@ export function SmallSpendSection({ range }: { range: Range }) {
 }
 
 export function SmallSpendCard() {
-  const today = useToday();
-  return <Groups range={monthRange(today.slice(0, 7))} limit={3} />;
+  return <Groups range={thisMonth(useSpaceClock())} limit={3} />;
 }
 
 function Groups({ range, limit, showEmpty = false }: { range: Range; limit?: number; showEmpty?: boolean }) {
