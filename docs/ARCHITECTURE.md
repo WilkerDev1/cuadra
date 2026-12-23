@@ -2266,7 +2266,7 @@ Llega por mensajería, así que `parse.ts` lo trata como entrada hostil: tipos, 
 
 **Dos cifras de ITBIS, y las dos son ciertas.** La de `taxes.position` y los libros va por la fecha de cada cosa. La del IT-1 va por el mes en que se informa su comprobante y solo con lo que admite la DGII. `month().vat` trae las dos y `bridge`, los pasos de una a otra con lo que forma cada uno: `byDateMinor + Σ bridge = bySheetMinor`, siempre. Un mes sin nada raro solo tiene `rounding`, los centavos de calcular sobre el total. `other` no debería salir nunca: es la alarma de `fiscal.month.test.ts`.
 
-**Perfil.** Tiene vigencia: cambiar de régimen en julio no reescribe junio, y lo cerrado lo protege la base. «No sé» (`'unknown'`) se guarda: se supone lo que más obligaciones enseña y todo lo que dependa de ello sale con `confirmed: false`.
+**Perfil.** Tiene vigencia: cambiar de régimen en julio no reescribe junio, y lo cerrado lo protege la base. «No sé» (`'unknown'`) se guarda: se supone lo que más obligaciones enseña y todo lo que dependa de ello sale con `confirmed: false`. Al guardarlo por primera vez desde Impuestos se crean las tasas que falten (`taxes.enable`): sin ellas no hay ITBIS que marcar al anotar.
 
 **Saldo a favor.** Sale del último IT-1 marcado como presentado, del que se puso en el perfil o, si no hay ninguno, del principio del libro, y desde ahí mes a mes con la misma hoja. `carried.confirmed` es falso si hubo que calcularlo. A más de 24 meses del último dato no se adivina: `from: 'unknown'`, con cero, y hay que preguntarlo.
 

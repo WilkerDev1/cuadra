@@ -21,7 +21,7 @@ async function month(page: Page, ws: string): Promise<void> {
   await expect(main(page).getByText('ITBIS a pagar', { exact: true })).toBeVisible();
 }
 
-test('datos fiscales: con una pieza y dos respuestas ya se sabe qué toca', async ({ page, colmado }) => {
+test('datos fiscales: con una pieza y dos respuestas ya se sabe qué toca', async ({ page, colmado, mobile }) => {
   // Sin el módulo no hay nada de esto.
   await expect(page.getByRole('link', { name: 'Impuestos', exact: true })).toHaveCount(0);
   await go(page, `/e/${colmado}/ajustes/modulos`);
@@ -37,6 +37,10 @@ test('datos fiscales: con una pieza y dos respuestas ya se sabe qué toca', asyn
   await sheet(page).getByRole('button', { name: 'Ver lo que me toca' }).click();
   await expect(main(page).getByRole('heading', { name: 'Lo que te toca' })).toBeVisible();
   await expect(main(page).getByRole('link', { name: /Compras · 606/ })).toBeVisible();
+  // Y al anotar ya se puede marcar el ITBIS: sin eso el mes saldría siempre en cero.
+  await page.keyboard.press('s');
+  if (mobile) await page.getByRole('button', { name: 'Más campos' }).click();
+  await expect(page.getByRole('button', { name: 'ITBIS 18 %' })).toBeVisible();
 });
 
 test('por arreglar: uno tras otro sin volver a la lista, y se deshace', async ({ page, colmado: _ }) => {

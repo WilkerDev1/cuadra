@@ -39,7 +39,11 @@ export function Component() {
   const base = startOf(who);
   // En el RST sin saber cuál, se enseña el de ingresos, que es el de quien da servicios.
   const input: FiscalProfileInput = { ...base, ...answers, ...(who === 'rst' && answers.regime === 'unknown' ? { regime: 'rst_income' as const } : {}) };
-  const save = useCuadraMutation((c, i: FiscalProfileInput) => c.fiscal.saveProfile(ws, i), { errorToast: false });
+  // Sin las tasas no hay ITBIS que marcar al anotar, y el mes saldría en cero. Solo crea las que falten.
+  const save = useCuadraMutation(async (c, i: FiscalProfileInput) => {
+    await c.taxes.enable(ws);
+    return c.fiscal.saveProfile(ws, i);
+  }, { errorToast: false });
   const submit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     focusBad(e.currentTarget);

@@ -72,7 +72,7 @@ describe('funciones', () => {
     sans: ['totals', 'update'],
     schedules: ['linkCandidates', 'skipMany'],
     signals: ['list', 'review', 'unreview'],
-    taxes: ['changeRate', 'create', 'deactivate', 'defaults', 'documents', 'enable', 'position', 'reactivate', 'setDefaults', 'suggest', 'update'],
+    taxes: ['changeRate', 'create', 'deactivate', 'defaults', 'documents', 'position', 'reactivate', 'setDefaults', 'suggest', 'update'],
     templates: ['applyWithKeys', 'get'],
     transactions: ['habits'],
     views: ['get'],
