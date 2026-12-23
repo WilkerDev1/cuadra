@@ -6,12 +6,12 @@ import { DomainError } from '../errors';
 import { Money } from '../money';
 import type { SqlExecutor } from '../ports';
 import { insertSql, recordValues, selectColumns, type VoucherRecord } from '../sql/rows';
-import type { FieldValues, Id, Mutation, Voucher } from '../types';
+import type { Direction, FieldValues, Id, Mutation, Voucher, VoucherExtra } from '../types';
 import { mutate, readTx, type CoreDeps, type UowCtx } from '../uow';
 import type { AuditRecordInput } from './audit';
 import type { TransactionsService } from './transactions';
 import { assertMaxLength, MAX_NOTES_LENGTH } from './validation';
-import { assertIssuedFree, insertVouchers, requireVoucherNumber, type VoucherDetails, type VoucherTarget } from './voucher-store';
+import { assertIssuedFree, extraJson, insertVouchers, requireVoucherNumber, sideOf, type VoucherDetails, type VoucherTarget } from './voucher-store';
 import { requireWorkspace } from './workspaces';
 
 export interface VouchersService {
@@ -42,7 +42,7 @@ const COLUMN_OF = {
   otherTaxesMinor: 'other_taxes_minor',
   tipMinor: 'tip_minor',
   vatToCostMinor: 'vat_to_cost_minor',
-} as const satisfies Record<keyof VoucherDetails, keyof VoucherRecord>;
+} as const satisfies Record<Exclude<keyof VoucherDetails, 'extra'>, keyof VoucherRecord>;
 const MONEY = ['goodsMinor', 'servicesMinor', 'selectiveMinor', 'otherTaxesMinor', 'tipMinor', 'vatToCostMinor'] as const;
 
 type Row = VoucherRecord & { links: string };
@@ -72,6 +72,7 @@ async function loadVouchers(tx: SqlExecutor, where: string, params: readonly (st
     otherTaxesMinor: Number(r.other_taxes_minor),
     tipMinor: Number(r.tip_minor),
     vatToCostMinor: Number(r.vat_to_cost_minor),
+    extra: JSON.parse(r.details) as VoucherExtra,
     source: r.source,
     links: JSON.parse(r.links) as Voucher['links'],
     voidedAt: r.voided_at,
@@ -92,7 +93,7 @@ const targetOf = (t: VoucherTarget): { column: 'transaction_id' | 'debt_entry_id
 
 interface TargetRow {
   workspaceId: Id;
-  side: Voucher['side'];
+  direction: Direction;
   date: string;
 }
 
@@ -111,7 +112,26 @@ async function requireTarget(tx: SqlExecutor, target: VoucherTarget): Promise<Ta
             "SELECT workspace_id AS ws, 0 AS out, issue_date AS date, status = 'issued' AND kind <> 'quote' AS ok FROM invoices WHERE id = ?", [id]);
   if (!row) throw new DomainError('not_found', { entity: column.slice(0, -3), id });
   if (Number(row.ok) !== 1) throw new DomainError('already_voided', { id });
-  return { workspaceId: row.ws, side: Number(row.out) === 1 ? 'received' : 'issued', date: row.date };
+  return { workspaceId: row.ws, direction: Number(row.out) === 1 ? 'out' : 'in', date: row.date };
+}
+
+const CODES = { paymentMethod: 7, isrType: 9 } as const;
+const ONE_OF: Partial<Record<keyof VoucherExtra, readonly unknown[]>> = {
+  withholdingBox: [39, 40, 42, 43, 44, 47],
+  vatUse: ['exports', 'goods', 'services'],
+  costReason: ['exempt', 'building', 'other'],
+};
+function assertExtra(extra: NonNullable<VoucherDetails['extra']>): void {
+  const bad = (field: string, value: unknown) => new DomainError('invalid_amount', { field, amount: value });
+  for (const [k, max] of Object.entries(CODES)) {
+    const v = extra[k as keyof typeof CODES];
+    if (v !== undefined && (!Number.isInteger(v) || v < 1 || v > max)) throw bad(k, v);
+  }
+  for (const [k, list] of Object.entries(ONE_OF)) {
+    const v = extra[k as keyof VoucherExtra];
+    if (v !== undefined && !list.includes(v)) throw bad(k, v);
+  }
+  if (extra.proportionalMinor !== undefined && !Money.isValidAmount(extra.proportionalMinor)) throw bad('proportionalMinor', extra.proportionalMinor);
 }
 
 function cleanDetails(d: VoucherDetails): VoucherDetails {
@@ -123,6 +143,7 @@ function cleanDetails(d: VoucherDetails): VoucherDetails {
     const v = d[k];
     if (v != null && (!Number.isInteger(v) || v < 1 || v > 99)) throw new DomainError('invalid_amount', { field: k, amount: v });
   }
+  if (d.extra !== undefined) assertExtra(d.extra);
   if (d.modifies != null) out.modifies = d.modifies.trim() === '' ? null : requireVoucherNumber(d.modifies);
   return out;
 }
@@ -186,12 +207,13 @@ export function createVouchersService(deps: CoreDeps, transactions: Pick<Transac
       }
       return mutate(deps, workspaceId, 'vouchers.attach', async (ctx) => {
         const t = await requireTarget(ctx.tx, target);
-        if (number === null && t.side === 'issued') throw new DomainError('fiscal_number_invalid', { reason: 'empty' });
+        const side = sideOf(t.direction, number);
+        if (number === null && side === 'issued') throw new DomainError('fiscal_number_invalid', { reason: 'empty' });
         const [current] = await ofTarget(ctx.tx, target);
         if (current) throw new DomainError('fiscal_number_used', { voucherId: current.id });
-        if (number !== null && t.side === 'issued') await assertIssuedFree(ctx.tx, workspaceId, number);
+        if (number !== null && side === 'issued') await assertIssuedFree(ctx.tx, workspaceId, number);
         await assertContact(ctx.tx, workspaceId, details.contactId);
-        const [id] = await insertVouchers(ctx, workspaceId, [{ ...details, docDate: details.docDate ?? t.date, side: t.side, number, target }]);
+        const [id] = await insertVouchers(ctx, workspaceId, [{ ...details, docDate: details.docDate ?? t.date, side, number, target }]);
         const v = await requireVoucher(ctx.tx, id!);
         await record(ctx, v, {
           action: 'create',
@@ -207,7 +229,7 @@ export function createVouchersService(deps: CoreDeps, transactions: Pick<Transac
       change(id, 'vouchers.link', async (ctx, v, now) => {
         const t = await requireTarget(ctx.tx, target);
         if (t.workspaceId !== v.workspaceId) throw new DomainError('workspace_mismatch', { id });
-        if (t.side !== v.side) throw new DomainError('debt_side_mismatch', { id });
+        if (sideOf(t.direction, v.number) !== v.side) throw new DomainError('debt_side_mismatch', { id });
         const { column, id: targetId } = targetOf(target);
         const current = await ofTarget(ctx.tx, target);
         if (current.some((x) => x.id === id)) return;
@@ -239,9 +261,13 @@ export function createVouchersService(deps: CoreDeps, transactions: Pick<Transac
         const next = { ...details };
         // El mes sigue a la fecha mientras nadie lo haya puesto aparte.
         if (next.docDate !== undefined && next.reportMonth === undefined && v.reportMonth === v.docDate.slice(0, 7)) next.reportMonth = next.docDate.slice(0, 7);
-        const changes = (Object.keys(COLUMN_OF) as Array<keyof VoucherDetails>)
+        const changes: Array<{ key: string; column: string; old: string | number | null; new: string | number | null }> = (Object.keys(COLUMN_OF) as Array<keyof typeof COLUMN_OF>)
           .filter((k) => next[k] !== undefined && next[k] !== v[k])
           .map((k) => ({ key: k, column: COLUMN_OF[k], old: v[k], new: next[k]! as string | number | null }));
+        if (next.extra !== undefined) {
+          const [old, now] = [extraJson(v.extra), extraJson({ ...v.extra, ...next.extra })];
+          if (old !== now) changes.push({ key: 'extra', column: 'details', old, new: now });
+        }
         if (changes.length === 0) return;
         if (v.source === 'invoice' && changes.some((c) => c.key === 'docDate')) throw new DomainError('invoice_issued', { id });
         await ctx.tx.run(`UPDATE vouchers SET ${changes.map((c) => `${c.column} = ?`).join(', ')}, updated_at = ? WHERE id = ?`, [...changes.map((c) => c.new), now, id]);

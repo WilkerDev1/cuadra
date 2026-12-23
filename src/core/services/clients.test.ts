@@ -65,7 +65,7 @@ describe('en qué va su mes', () => {
     await h.cuadra.questions.answer(q.id, { text: 'Una venta' });
     expect((await now()).step).toBe('ready');
     const { items } = (await h.cuadra.monthClose.review(c.ws, '2026-06-30')).steps.find((s) => s.key === 'taxes')!;
-    for (const i of items) if (i.target.to === 'taxes') await file(c.ws, i.target.obligation, i.target.period);
+    for (const i of items) await file(c.ws, String(i.facts['obligation']), String(i.facts['period']));
     const filed = await now();
     expect(filed.step).toBe('filed');
     // Lo próximo ya es del mes siguiente.
@@ -92,7 +92,7 @@ it('lo que vence antes va arriba; lo presentado, al final', async () => {
   const done = await client('Al día');
   for (const c of [ready, rst, done]) await sale(c, 100);
   for (const i of (await h.cuadra.monthClose.review(done.ws, '2026-06-30')).steps.find((s) => s.key === 'taxes')!.items) {
-    if (i.target.to === 'taxes') await file(done.ws, i.target.obligation, i.target.period);
+    await file(done.ws, String(i.facts['obligation']), String(i.facts['period']));
   }
   const rows = await portfolio();
   expect(rows.map((r) => r.name)).toEqual(['Sin papeles', 'Listo', 'Simplificado', 'Al día']);

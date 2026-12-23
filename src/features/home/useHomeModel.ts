@@ -1,12 +1,11 @@
 // Derivados del panel que comparten escritorio y móvil: enlaces, lo que pide atención y la categoría para las filas.
 import { useMemo } from 'react';
-import { useFields, useSpaceProfile, useWorkspaceId } from '../../app/data/hooks';
-import { groupFilter, monthRange, type DashboardData, type DateRange, type Field, type GroupBy, type Id, type TxFilter } from '../../core';
-import { useT } from '../../i18n';
+import { attentionLines, type AttentionLine } from '../../app/data/attention';
+import { useAttention, useFields, useSpaceProfile, useWorkspaceId } from '../../app/data/hooks';
+import { useDestinations } from '../../app/registry/hooks';
+import { resolveTo } from '../../app/registry/links';
+import { groupFilter, monthRange, type DateRange, type Field, type GroupBy, type Id, type TxFilter } from '../../core';
 import { movementsHref } from './logic/links';
-import type { AttentionItem } from './components/Side';
-
-const DUP_FILTER: TxFilter = { period: { preset: 'last_30_days' }, kinds: ['income', 'expense'] };
 
 export interface HomeLinks {
   movements: (filter?: TxFilter) => string;
@@ -48,58 +47,19 @@ export function useCategoryField(): Field | null {
   }, [fields.data]);
 }
 
-/** Lista de «Pide atención»: cuentas en negativo, lotes descuadrados, respaldo vencido y posibles duplicados. */
-export function useAttention(data: DashboardData | undefined, links: HomeLinks): AttentionItem[] {
-  const t = useT();
+/**
+ * Lo que pide atención, listo para pintar. `undefined`: aún se está leyendo; Inicio espera por ella la primera vez, para no
+ * empujar lo de abajo al llegar. Si falla, Inicio sale sin ella.
+ */
+export function useAttentionLines(): AttentionLine[] | undefined {
   const ws = useWorkspaceId();
+  const destinations = useDestinations();
+  const { data, isError } = useAttention();
   return useMemo(() => {
-    if (data === undefined || data.isEmpty) return [];
-    const items: AttentionItem[] = [];
-    const neg = data.attention.negativeAccounts;
-    if (neg.length > 2) {
-      items.push({ id: 'neg', text: t('home.attention.negativeMany', { n: neg.length }), href: links.movements() });
-    } else {
-      for (const a of neg) {
-        items.push({ id: `neg-${a.id}`, text: t('home.attention.negative', { name: a.name }), href: links.account(a.id), detail: { minor: a.balanceMinor } });
-      }
-    }
-    const unb = data.attention.unbalancedBatches;
-    const one = unb.length === 1 ? unb[0] : undefined;
-    if (one !== undefined) {
-      items.push({
-        id: `batch-${one.batch.id}`,
-        text: t('home.attention.unbalanced', { label: one.batch.label }),
-        href: `/e/${ws}/lotes/${one.batch.id}`,
-        detail: { minor: Math.abs(one.differenceMinor), kind: one.differenceMinor >= 0 ? 'income' : 'expense' },
-      });
-    } else if (unb.length > 1) {
-      items.push({ id: 'batches', text: t('home.attention.unbalancedMany', { n: unb.length }), href: `/e/${ws}/lotes?ver=descuadrados` });
-    }
-    const dup = data.attention.possibleDuplicates;
-    const first = dup.items[0];
-    if (first !== undefined && dup.count === 1) {
-      items.push({
-        id: `dup-${first.transactionId}`,
-        text: t('home.attention.duplicate', { desc: first.description }),
-        href: links.movements({
-          accountIds: [first.accountId],
-          kinds: [first.kind],
-          amount: { min: first.amountMinor, max: first.amountMinor },
-          period: { from: first.from, to: first.to },
-        }),
-        detail: { minor: first.amountMinor, kind: first.kind === 'income' ? 'income' : 'expense' },
-      });
-    } else if (dup.count > 1) {
-      items.push({ id: 'dups', text: t('home.attention.duplicates', { n: dup.count }), href: links.movements(DUP_FILTER) });
-    }
-    const bk = data.attention.backup;
-    if (bk.overdue) {
-      items.push({
-        id: 'backup',
-        text: bk.daysSince === null ? t('home.attention.backupNever') : t('home.attention.backup', { n: bk.daysSince }),
-        href: '/respaldo',
-      });
-    }
-    return items;
-  }, [data, links, t, ws]);
+    if (data === undefined) return isError ? [] : undefined;
+    return attentionLines(ws, data, (id) => {
+      const d = destinations.find((x) => x.id === id);
+      return d === undefined ? undefined : resolveTo('workspace', d.landing.to, ws);
+    });
+  }, [data, isError, destinations, ws]);
 }

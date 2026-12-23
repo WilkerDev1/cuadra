@@ -4,8 +4,8 @@
 import { useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { Layers } from 'lucide-react';
-import type { Batch } from '../../../core';
-import { useDashboard, useTotals, useWorkspaceId } from '../../../app/data/hooks';
+import type { AttentionItem, Batch, Id } from '../../../core';
+import { useAttention, useTotals, useWorkspaceId } from '../../../app/data/hooks';
 import { useGo } from '../../../app/registry/navigation';
 import { useT } from '../../../i18n';
 import { AmountText, Banner, Button, EmptyState, LedgerList, ListRow, Segmented, Skeleton } from '../../../ui';
@@ -16,6 +16,7 @@ import '../ledger.css';
 
 const PAGE = 40;
 type View = 'all' | 'unbalanced';
+const unbalancedBatches = (items: AttentionItem[]): Set<Id> => new Set(items.flatMap((it) => (it.kind === 'batch_unbalanced' && it.ref !== null ? [it.ref.id] : [])));
 
 export function Component() {
   const t = useT();
@@ -23,10 +24,8 @@ export function Component() {
   const view: View = search.get('ver') === 'descuadrados' ? 'unbalanced' : 'all';
   const [shown, setShown] = useState(PAGE);
   const batches = useBatches();
-  // Mismo conjunto que «N lotes descuadrados» de Inicio (incluye los guardados aceptando el descuadre).
-  const dashboard = useDashboard();
-  const unbalanced = dashboard.data?.attention.unbalancedBatches ?? [];
-  const unbalancedIds = new Set(unbalanced.map((u) => u.batch.id));
+  // Los mismos que avisa Inicio.
+  const { data: unbalanced } = useAttention(unbalancedBatches);
 
   const setView = (v: View) => {
     const next = new URLSearchParams(search);
@@ -41,7 +40,7 @@ export function Component() {
   else if (batches.isError)
     body = <Banner tone="warn" title={t('ledger.error.load')} action={<Button onClick={() => void batches.refetch()}>{t('ledger.retry')}</Button>} />;
   else {
-    const list = view === 'unbalanced' ? batches.data.filter((b) => unbalancedIds.has(b.id)) : batches.data;
+    const list = view === 'unbalanced' ? batches.data.filter((b) => unbalanced?.has(b.id) === true) : batches.data;
     if (list.length === 0)
       body = <EmptyState message={t(view === 'unbalanced' ? 'ledger.batches.noneUnbalanced' : 'ledger.batches.empty')} />;
     else
@@ -73,7 +72,7 @@ export function Component() {
           onChange={setView}
           options={[
             { value: 'all', label: t('ledger.batches.all') },
-            { value: 'unbalanced', label: dashboard.data === undefined ? t('ledger.batches.unbalanced') : t('ledger.batches.unbalancedN', { n: unbalanced.length }) },
+            { value: 'unbalanced', label: unbalanced === undefined ? t('ledger.batches.unbalanced') : t('ledger.batches.unbalancedN', { n: unbalanced.size }) },
           ]}
         />
       </header>

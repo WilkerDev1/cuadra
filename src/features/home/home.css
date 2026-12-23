@@ -536,6 +536,7 @@
   background: var(--forest);
   color: var(--on-forest);
 }
+.home-mslab[aria-busy='true'] { min-block-size: 9rem; }
 .home-mslab__spark { display: flex; inline-size: 100%; margin-block-start: var(--s-2); }
 .home-mslab__spark .ui-spark { overflow: visible; }
 .home-mslab__spark .ui-spark__path { stroke-width: 2; }

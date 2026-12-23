@@ -68,6 +68,12 @@ describe('lo que se enseña', () => {
     expect(r.groups).toEqual([]);
     expect(r.totalMinor).toBe(0);
   });
+  it('en un año entero, lo de una vez al mes es un fijo y no sale', () => {
+    const year = { from: '2025-07-01', to: '2026-06-30' };
+    const monthly = Array.from({ length: 12 }, (_, i) => tx(addDays('2026-06-11', -30 * i), 20_000, 'Plataforma de series'));
+    const s = smallSpend({ transactions: [...HOUSE, tx('2025-07-01', 2_500_000, 'Alquiler'), ...monthly, ...every('2026-06-14', 7, 30, 10_000, 'Café')], range: year, today: TODAY, capMinor: 45_000 });
+    expect(s.groups.map((g) => g.key)).toEqual(['coffee']);
+  });
   it('el tope se puede poner a mano, y se dice', () => {
     const r = smallSpend({ transactions: [...HOUSE, ...coffees], range: JUNE, today: TODAY, capMinor: 10_000 });
     expect(r).toMatchObject({ capMinor: 10_000, capIsOwn: true, autoCapMinor: 45_000, groups: [] });

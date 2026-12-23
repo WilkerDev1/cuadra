@@ -103,6 +103,7 @@ export async function sumBook(tx: SqlExecutor, scope: Scope, chart: Chart, settl
   for (const c of cells.debts) post(slots.at[c.slot]!, postDebt(c));
   for (const c of cells.debtTaxes) post(slots.at[c.slot]!, postDebtTaxes(c, [c.tax]));
   for (const c of cells.journal) post(slots.at[c.slot]!, postJournal([c]));
+  for (const v of scope.vatShifts) if (v.date >= from && v.date <= req.to) post({ bucket: slots.bucketOf(v.date), date: v.date }, v.postings);
   for (const f of settlements) if (f.date >= from && f.date <= req.to) post({ bucket: slots.bucketOf(f.date), date: f.date }, postSettlement(f));
   return { buckets, cells, slots };
 }

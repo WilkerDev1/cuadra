@@ -201,7 +201,10 @@ test('lo recién anotado entra en su lista una vez, y el resaltador no se vuelve
   await quickExpense(page, colmado, mobile, '123', 'Sin retrazar');
   await expect(page.getByRole('main').getByText('Sin retrazar').first()).toBeVisible();
   await page.waitForTimeout(800);
-  expect((await heard(page)).started).not.toContain('ui-hl');
+  const { started } = await heard(page);
+  // En el móvil el teclado resalta la cifra que se escribe: esa raya es de la hoja. La de Inicio no se mueve.
+  if (mobile) expect(started).toContain('ui-hl en hoja');
+  expect(started).not.toContain('ui-hl');
 });
 
 test('con movimiento reducido nada cambia de sitio, tamaño ni forma', async ({ page, colmado, mobile }) => {
