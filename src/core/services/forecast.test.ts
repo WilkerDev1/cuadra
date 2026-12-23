@@ -177,7 +177,7 @@ describe('estructura: fijos y campos', () => {
     const f = await seedField(h, ws, { key: 'categoria', type: 'list', options: ['Luz', 'Electricidad', 'Otra'] });
     const [luz, elec] = [f.options['Luz']!, f.options['Electricidad']!];
     const id = await fixed({ values: { [f.id]: { type: 'list', optionId: luz } } });
-    expect(await h.cuadra.fields.usage(f.id)).toEqual({ total: 0, active: 0, voided: 0, schedules: 1 });
+    expect(await h.cuadra.fields.usage(f.id)).toEqual({ total: 0, active: 0, voided: 0, elsewhere: true });
     expect(await codeOf(h.cuadra.fields.delete(f.id))).toBe('field_in_use');
     expect(await codeOf(h.cuadra.fields.deleteOption(luz))).toBe('option_in_use');
     await h.cuadra.fields.deleteOption(f.options['Otra']!);

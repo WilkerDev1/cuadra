@@ -92,6 +92,7 @@ export default {
   'audit.workspace.create': 'Se creó el espacio «{name}»',
   'audit.workspace.edit': 'Se cambió la configuración del espacio «{name}»',
   'audit.workspace.periods': 'Se cambió cuándo empiezan los periodos de «{name}»',
+  'audit.workspace.signals': 'Se cambió desde qué monto avisan las señales de «{name}»',
   'audit.workspace.rename': 'El espacio ahora se llama «{name}»',
   'audit.workspace.archive': 'Se archivó el espacio «{name}»',
   'audit.workspace.unarchive': 'Se recuperó el espacio «{name}»',
@@ -126,6 +127,7 @@ export default {
   'audit.view.edit': 'Se cambió la vista «{name}»',
   'audit.view.duplicate': 'Se duplicó una vista como «{name}»',
   'audit.view.remove': 'Se quitó la vista «{name}»',
+  'audit.view.restore': 'Volvió la vista «{name}»',
 
   // ── Fijos ──
   'audit.schedule.create': 'Se creó el fijo «{description}»',

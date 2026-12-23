@@ -267,7 +267,7 @@ function cardAttention(bills: readonly CardBills[], day: IsoDate): AttentionItem
 const signalAttention = (s: Signal): AttentionItem =>
   item('signal', s.key, {
     date: s.date,
-    amountMinor: typeof s.facts['amountMinor'] === 'number' ? s.facts['amountMinor'] : null,
+    amountMinor: typeof s.facts['amountMinor'] === 'number' ? Number(s.facts['batchMinor'] ?? s.facts['amountMinor']) : null,
     ref: { type: 'signal', id: s.key },
     facts: { ...s.facts, rule: s.rule, weight: s.weight },
   });
@@ -444,10 +444,10 @@ export function createAttentionService(deps: CoreDeps, signals: Pick<SignalsServ
         out.push(...questionLine(rest.questions));
         out.push(...rest.statements.map((s) => statementLine(st.ws.accounts.get(s.accountId)?.name ?? '', s)));
         for (const b of rest.batches) out.push(item('batch_unbalanced', b.id, { amountMinor: b.difference, ref: { type: 'batch', id: b.id }, facts: { label: b.label } }));
-        for (const { key, later, earlier, count } of duplicates) {
+        for (const { key, later, earlier, count, totalMinor } of duplicates) {
           const line = item('duplicate', '', {
             count,
-            amountMinor: later.amountMinor,
+            amountMinor: totalMinor,
             date: later.date,
             ref: { type: 'movement', id: later.id },
             facts: {

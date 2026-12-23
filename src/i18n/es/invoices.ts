@@ -151,6 +151,7 @@ export default {
   // ── Los datos que lleva el papel (Ajustes) ──
   'invoices.settings.title': 'Datos del negocio',
   'invoices.settings.words': 'factura cotización logo logotipo rnc dirección teléfono número inicial pie estado de cuenta',
+  'invoices.settings.noTaxId': 'Sin RNC',
   'invoices.settings.logo': 'Logotipo',
   'invoices.settings.logo.put': 'Poner logotipo',
   'invoices.settings.logo.change': 'Cambiar',

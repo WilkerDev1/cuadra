@@ -9,7 +9,7 @@ import { useGo } from '../../../app/registry/navigation';
 import { AutoText, PurgeDialog, SettingGroup, SettingsPage } from '../../../app/settings';
 import { getLocale } from '../../../i18n/format';
 import { useT } from '../../../i18n';
-import { Banner, Button, ButtonGroup, Field, InfoTip, Input, ListItem, Select } from '../../../ui';
+import { Banner, Button, ButtonGroup, Field, FieldGroup, InfoTip, Input, ListItem, Select } from '../../../ui';
 import { Group } from '../components/Group';
 import { Load } from '../components/Load';
 import { TintPicker } from '../components/TintPicker';
@@ -80,7 +80,7 @@ function Panel({ workspace }: { workspace: Workspace }) {
           {t('space.isArchived')}
         </Banner>
       ) : null}
-      <div className="set-form">
+      <FieldGroup>
         <AutoText
           label={t('space.name')}
           value={workspace.name}
@@ -98,8 +98,8 @@ function Panel({ workspace }: { workspace: Workspace }) {
         <Group label={t('space.color')}>
           <TintPicker label={t('space.color')} value={tintNumber(workspace.color) === null ? null : workspace.color} onChange={(color) => void save({ color })} allowNone />
         </Group>
-        <CurrencyFields workspace={workspace} onSave={(currency) => save({ currency }, { key: 'settings.space.savedCurrency', params: { sample: formatSample(currency) } })} />
-      </div>
+      </FieldGroup>
+      <CurrencyFields workspace={workspace} onSave={(currency) => save({ currency }, { key: 'settings.space.savedCurrency', params: { sample: formatSample(currency) } })} />
 
       <SettingGroup title={t('danger')}>
         {archived ? null : <ListItem icon={Archive} title={t('space.archive')} meta={t('space.archiveHint')} onOpen={() => void archive()} />}
@@ -148,31 +148,33 @@ function CurrencyFields({ workspace, onSave }: { workspace: Workspace; onSave: (
 
   return (
     <>
-      <Field label={t('space.currency')}>
-        <Select
-          value={editing === null ? current.code : 'other'}
-          options={[...CURRENCY_PRESETS.map((p) => ({ value: p.code, label: `${p.symbol} · ${t(`currency.${p.code}`)}` })), { value: 'other', label: t('space.codeOther') }]}
-          onChange={choose}
-        />
-      </Field>
+      <FieldGroup>
+        <Field label={t('space.currency')}>
+          <Select
+            value={editing === null ? current.code : 'other'}
+            options={[...CURRENCY_PRESETS.map((p) => ({ value: p.code, label: `${p.symbol} · ${t(`currency.${p.code}`)}` })), { value: 'other', label: t('space.codeOther') }]}
+            onChange={choose}
+          />
+        </Field>
+      </FieldGroup>
       {editing === null ? null : (
         <form className="set-currency" onSubmit={(e) => void submit(e)} noValidate>
-          <div className="set-pair">
-            <Field label={t('space.code')} error={issue === 'code' ? t('space.codeInvalid') : undefined}>
+          <FieldGroup>
+            <Field half label={t('space.code')} error={issue === 'code' ? t('space.codeInvalid') : undefined}>
               <Input value={editing.code} onChange={(e) => setDraft({ ...editing, code: e.currentTarget.value })} maxLength={3} autoCapitalize="characters" autoComplete="off" spellCheck={false} />
             </Field>
-            <Field label={t('space.symbol')} error={issue === 'symbol' ? t('space.symbolInvalid') : undefined}>
+            <Field half label={t('space.symbol')} error={issue === 'symbol' ? t('space.symbolInvalid') : undefined}>
               <Input value={editing.symbol} onChange={(e) => setDraft({ ...editing, symbol: e.currentTarget.value })} maxLength={6} autoComplete="off" />
             </Field>
-          </div>
-          <Group label={t('space.digits')} aside={locked ? <InfoTip label={t('space.digits')}>{t('space.digitsLocked')}</InfoTip> : undefined}>
-            <ButtonGroup
-              label={t('space.digits')}
-              value={String(editing.minorDigits)}
-              onChange={(v) => setDraft({ ...editing, minorDigits: Number(v) as 0 | 2 | 3 })}
-              options={MINOR_DIGITS.map((n) => ({ value: String(n), label: String(n), disabled: locked && n !== editing.minorDigits }))}
-            />
-          </Group>
+            <Group label={t('space.digits')} aside={locked ? <InfoTip label={t('space.digits')}>{t('space.digitsLocked')}</InfoTip> : undefined}>
+              <ButtonGroup
+                label={t('space.digits')}
+                value={String(editing.minorDigits)}
+                onChange={(v) => setDraft({ ...editing, minorDigits: Number(v) as 0 | 2 | 3 })}
+                options={MINOR_DIGITS.map((n) => ({ value: String(n), label: String(n), disabled: locked && n !== editing.minorDigits }))}
+              />
+            </Group>
+          </FieldGroup>
           {draft !== null && !(built?.ok === true && sameCurrency(built.value, current)) ? (
             <div className="set-savebar">
               <Button type="submit" variant="primary">

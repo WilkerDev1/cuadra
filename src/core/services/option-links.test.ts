@@ -260,6 +260,10 @@ describe('usos de una opción (H20)', () => {
       expect(await codeOf(k.cuadra.fields.deleteOption(id))).toBe('option_in_use');
     }
     expect(await codeOf(k.cuadra.fields.delete(people.id))).toBe('field_in_use');
+    // Y se sabe antes de intentarlo: no son movimientos, pero algo las usa.
+    expect(await k.cuadra.fields.optionUses(people.id)).toEqual({ [ana]: { movements: 0, elsewhere: true }, [anita]: { movements: 0, elsewhere: true } });
+    expect((await k.cuadra.fields.optionUses(k.categoryField))[cat]).toEqual({ movements: 0, elsewhere: true });
+    expect(await k.cuadra.fields.usage(people.id)).toEqual({ total: 0, active: 0, voided: 0, elsewhere: true });
     const free = (await k.cuadra.fields.addOption(people.id, { label: 'Nadie' })).value.id;
     await k.cuadra.fields.deleteOption(free);
   });

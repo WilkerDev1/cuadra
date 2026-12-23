@@ -102,6 +102,15 @@ describe('cambiarlo', () => {
     expect((await c.integrity.verify(ws)).ok).toBe(true);
   });
 
+  it('cambiar desde qué monto avisa una señal queda en el historial, con lo de antes', async () => {
+    await c.settings.setWs(ws, 'signals.minMinor', 50_000);
+    await c.settings.setWs(ws, 'signals.minMinor', 50_000);
+    const log = (await c.audit.list(ws, {})).items.filter((e) => e.message === 'audit.workspace.signals');
+    expect(log).toHaveLength(1);
+    expect(log[0]).toMatchObject({ params: { name: 'Casa' }, changes: [{ path: 'setting:signals.minMinor', old: 0, new: 50_000 }] });
+    expect((await c.integrity.verify(ws)).ok).toBe(true);
+  });
+
   it('un día que no todos los meses tienen no vale', async () => {
     for (const bad of [0, 29, 1.5]) expect(await codeOf(c.settings.setWs(ws, 'period.monthStart', bad))).toBe('invalid_setting');
     expect(await codeOf(c.settings.setWs(ws, 'period.weekStart', 3 as 1))).toBe('invalid_setting');

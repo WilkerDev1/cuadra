@@ -1,0 +1,232 @@
+// Ajustes por dentro: lo que se cambia se guarda al momento, se ve y se puede deshacer.
+import type { Page } from '@playwright/test';
+import { expect, go, test } from './fixtures';
+import { fillDate, keypad } from './helpers';
+
+const main = (page: Page) => page.getByRole('main');
+const undo = (page: Page) => page.getByRole('button', { name: 'Deshacer' }).last().click();
+
+test('un campo: añadir, renombrar, ordenar, apartar y eliminar opciones', async ({ page, colmado }) => {
+  await go(page, `/e/${colmado}/ajustes/campos`);
+  await main(page).getByRole('link', { name: /Método de pago/ }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Método de pago' })).toBeVisible();
+  const options = main(page).getByRole('list', { name: 'Opciones' });
+  const row = (name: string) => options.getByRole('button', { name: new RegExp(`^${name}`) });
+  const names = async () => (await options.locator('.ajrow__title').allTextContents()).slice(0, 2);
+
+  // La misma casilla busca y añade: lo que ya existe no se repite.
+  const box = main(page).getByRole('textbox', { name: 'Buscar o añadir' });
+  await box.fill('EFECTIVO');
+  await expect(options.locator('.ajfold')).toHaveCount(1);
+  await expect(main(page).getByRole('button', { name: 'Añadir' })).toBeDisabled();
+  await box.fill('Vale de regalo');
+  await main(page).getByRole('button', { name: 'Añadir' }).click();
+  await expect(row('Vale de regalo')).toBeVisible();
+  await expect(options.locator('.ajfold')).toHaveCount(8);
+
+  // Renombrar se guarda con Intro, y un nombre repetido se dice sin guardarlo.
+  await row('Vale de regalo').click();
+  const name = options.getByRole('textbox', { name: 'Nombre' });
+  await name.fill('cheque');
+  await name.press('Enter');
+  await expect(options.getByText('Ya hay una opción con ese nombre')).toBeVisible();
+  await name.fill('Vale');
+  await name.press('Enter');
+  await expect(row('Vale')).toBeVisible();
+
+  // Deshacer el nombre no se lleva lo que se cambió después.
+  const outOnly = options.getByRole('radiogroup', { name: 'Aparece en' }).getByRole('radio', { name: 'Salidas' });
+  await outOnly.click();
+  await expect(row('Vale')).toContainText('Solo salidas');
+  await undo(page);
+  await expect(row('Vale de regalo')).toContainText('Solo salidas');
+  await name.fill('Vale');
+  await name.press('Enter');
+  await expect(row('Vale de regalo')).toHaveCount(0);
+
+  // Nunca se usó: se elimina sin preguntar y vuelve con Deshacer.
+  await options.getByRole('button', { name: 'Eliminar' }).click();
+  await expect(options.locator('.ajfold')).toHaveCount(7);
+  await undo(page);
+  await expect(row('Vale')).toBeVisible();
+
+  // Ordenar con el teclado, desde el asa.
+  expect(await names()).toEqual(['Efectivo', 'Transferencia']);
+  await options.getByRole('button', { name: 'Mover Efectivo' }).press('ArrowDown');
+  await expect.poll(names).toEqual(['Transferencia', 'Efectivo']);
+
+  // La usada no se elimina: se deja de ofrecer.
+  await row('Cheque').click();
+  await expect(options.getByRole('button', { name: 'Eliminar' })).toHaveCount(0);
+  await options.getByRole('button', { name: 'Dejar de ofrecer' }).click();
+  await expect(main(page).getByRole('list', { name: 'Ya no se ofrecen' }).getByText('Cheque')).toBeVisible();
+
+  // Todo sigue ahí al volver a abrir.
+  await page.reload();
+  await expect.poll(names).toEqual(['Transferencia', 'Efectivo']);
+  await expect(row('Vale')).toBeVisible();
+});
+
+test('las vistas guardadas se renombran, se eliminan y vuelven', async ({ page, colmado }) => {
+  await go(page, `/e/${colmado}/ajustes/vistas`);
+  const list = main(page).getByRole('region', { name: 'Movimientos' });
+  const fold = (name: string) => list.getByRole('button', { name: new RegExp(`^${name}`) });
+  await fold('Anulados').click();
+  const name = list.getByRole('textbox', { name: 'Nombre' });
+  await name.fill('Los anulados');
+  await name.press('Enter');
+  await expect(fold('Los anulados')).toBeVisible();
+  await list.getByRole('button', { name: 'Eliminar' }).click();
+  await expect(fold('Los anulados')).toHaveCount(0);
+  // Vuelve como estaba: en su sitio y abierta.
+  await undo(page);
+  await expect(fold('Los anulados')).toHaveAttribute('aria-expanded', 'true');
+  await list.getByRole('button', { name: 'Abrir' }).click();
+  await expect(page).toHaveURL(new RegExp(`/e/${colmado}/movimientos\\?`));
+  await expect(page.getByRole('heading', { level: 1, name: 'Movimientos' })).toBeAttached();
+});
+
+test('prestar para anotar: solo se anota, sigue prestado al recargar y vuelve con el PIN', async ({ page, colmado, mobile }) => {
+  await go(page, '/seguridad');
+  await main(page).getByRole('button', { name: 'Prestar para anotar' }).click();
+  await main(page).getByRole('textbox', { name: 'PIN' }).fill('4821');
+  await main(page).getByRole('button', { name: 'Prestar', exact: true }).click();
+
+  const home = page.getByRole('heading', { level: 1, name: /Colmado La Esquina/ });
+  await expect(home).toBeVisible();
+  await expect(page.getByRole('navigation')).toHaveCount(0);
+  // Ninguna otra dirección abre, y al recargar sigue igual.
+  for (const path of [`/e/${colmado}/movimientos`, `/e/${colmado}/cuentas`, `/e/${colmado}/transferencia`, '/respaldo', '/seguridad', '/']) {
+    await go(page, path);
+    await expect(page, path).toHaveURL(new RegExp(`#/e/${colmado}$`));
+  }
+  await page.reload();
+  await expect(home).toBeVisible();
+
+  await page.getByRole('button', { name: 'Entrada', exact: true }).click();
+  const form = page.getByRole('dialog', { name: 'Nuevo movimiento' });
+  await expect(form.getByRole('radio', { name: 'Transferencia' })).toHaveCount(0);
+  // Nada de la costumbre de quien lo presta: ni conceptos de antes, ni lo que se rellena solo, ni a quién.
+  const nothingFromBefore = async () => {
+    await expect(form.getByRole('group', { name: 'Conceptos recientes' })).toHaveCount(0);
+    await expect(form.getByText('Como otras veces', { exact: false })).toHaveCount(0);
+    await expect(form.getByText('Cliente o proveedor')).toHaveCount(0);
+  };
+  if (mobile) {
+    await form.getByRole('button', { name: /^Más campos/ }).click();
+    await nothingFromBefore();
+    await form.getByRole('button', { name: 'Listo' }).click();
+  }
+  await nothingFromBefore();
+  if (mobile) await keypad(page, '350');
+  else await form.getByRole('textbox', { name: 'Monto' }).fill('350');
+  await form.getByRole('textbox', { name: 'Concepto' }).fill('Venta prestada');
+  await form.getByRole('button', { name: mobile ? 'Anotar entrada' : 'Guardar', exact: true }).click();
+  await expect(form).toBeHidden();
+  await expect(main(page).getByText('Venta prestada')).toBeVisible();
+  await expect(main(page).getByText('350.00')).toBeVisible();
+
+  // Una salida enorme se anota sin que ningún aviso cuente cuánto queda, ni los saldos se vean al elegir cuenta.
+  const huge = async () => {
+    await page.getByRole('button', { name: 'Salida', exact: true }).click();
+    await expect(form.getByRole('button', { name: /Escribir o pegar|^Leer$/ })).toHaveCount(0);
+    if (mobile) await keypad(page, '9999999');
+    else await form.getByRole('textbox', { name: 'Monto' }).fill('9999999');
+    await form.getByRole('textbox', { name: 'Concepto' }).fill('Compra grande');
+  };
+  const submit = () => form.getByRole('button', { name: mobile ? 'Anotar salida' : 'Guardar', exact: true }).click();
+  await huge();
+  await submit();
+  await expect(form).toBeHidden();
+  await huge();
+  // El aviso de repetido dice que la comprobación corrió; el de saldo en negativo no puede estar a su lado.
+  await expect(form.getByText('¿Está repetido?', { exact: false })).toBeVisible();
+  await expect(form.getByText('quedará en', { exact: false })).toHaveCount(0);
+  if (mobile) await form.getByRole('button', { name: /^Cuenta: .*Cambiar$/ }).click();
+  else await form.getByRole('combobox', { name: 'Cuenta' }).click();
+  await expect(page.getByRole('option').filter({ hasText: 'Banco' })).toContainText('••••');
+  await expect(page.getByRole('option', { name: /Crear/ })).toHaveCount(0);
+  await go(page, `/e/${colmado}`);
+  await expect(form).toBeHidden();
+
+  // El impuesto por transferencia se marca para lo que se anota, sin cambiar lo que tiene puesto quien presta.
+  // A quien presta, en ancho, Nuevo se le abre como pantalla y no como hoja.
+  const sheet = form.or(page.getByRole('region', { name: 'Nuevo movimiento' }));
+  const tax = sheet.getByRole('switch', { name: /por transferencia/ });
+  const byTransfer = async () => {
+    await go(page, `/e/${colmado}/nuevo?tipo=salida`);
+    if (mobile) await keypad(page, '1000');
+    else await sheet.getByRole('textbox', { name: 'Monto' }).fill('1000');
+    if (mobile) await sheet.getByRole('button', { name: /^Cuenta: .*Cambiar$/ }).click();
+    else await sheet.getByRole('combobox', { name: 'Cuenta' }).click();
+    await page.getByRole('option').filter({ hasText: 'Banco' }).click();
+    if (mobile) await sheet.getByRole('button', { name: /^Más campos/ }).click();
+    await sheet.getByRole('combobox', { name: 'Método de pago' }).click();
+    await page.getByRole('option', { name: 'Transferencia' }).click();
+    if (mobile) await sheet.getByRole('button', { name: 'Listo' }).click();
+  };
+  await byTransfer();
+  await expect(tax).not.toBeChecked();
+  await tax.click();
+  await expect(tax).toBeChecked();
+  await go(page, `/e/${colmado}`);
+  await expect(form).toBeHidden();
+
+  await page.getByRole('button', { name: 'Devolver' }).click();
+  const back = page.getByRole('dialog', { name: 'Devolver' });
+  await back.getByLabel('PIN').fill('0000');
+  await back.getByRole('button', { name: 'Devolver' }).click();
+  await expect(back.getByText('Ese no es el PIN.')).toBeVisible();
+  await back.getByLabel('PIN').fill('4821');
+  await back.getByRole('button', { name: 'Devolver' }).click();
+  await expect(page.getByText('Se anotaron 2 movimientos mientras estuvo prestado.')).toBeVisible();
+  await expect(page.getByRole('navigation').first()).toBeVisible();
+  await byTransfer();
+  await expect(tax).not.toBeChecked();
+});
+
+test('prestado, un día ya cerrado no se elige y no se crean categorías', async ({ page, colmado, mobile }) => {
+  await go(page, `/e/${colmado}/cierres`);
+  await main(page).getByRole('button', { name: /^Cerrar (con \d+ pendientes?|\w+)$/ }).click();
+  await page.getByRole('dialog', { name: /^¿Cerrar / }).getByRole('button', { name: 'Cerrar el mes' }).click();
+  await expect(main(page).getByText(/^Cerrado: /)).toBeVisible();
+  await go(page, '/seguridad');
+  await main(page).getByRole('button', { name: 'Prestar para anotar' }).click();
+  await main(page).getByRole('textbox', { name: 'PIN' }).fill('4821');
+  await main(page).getByRole('button', { name: 'Prestar', exact: true }).click();
+  await page.getByRole('button', { name: 'Salida', exact: true }).click();
+  const form = page.getByRole('dialog', { name: 'Nuevo movimiento' });
+
+  if (mobile) await form.getByRole('button', { name: 'Otra', exact: true }).click();
+  const category = form.getByRole('combobox', { name: 'Categoría' });
+  await category.fill('Categoría inventada');
+  await expect(page.getByRole('option', { name: /Crear/ })).toHaveCount(0);
+
+  if (mobile) await form.getByRole('button', { name: /^Fecha: / }).click();
+  await fillDate(form.getByRole('textbox', { name: 'Fecha', exact: true }), '1/1/2020');
+  await expect(form.getByText('Ese día ya está cerrado', { exact: false })).toBeVisible();
+});
+
+test('reglas y protección: dice lo obligatorio y el cierre, y guarda desde qué monto avisa una señal', async ({ page, colmado }) => {
+  await go(page, `/e/${colmado}/ajustes/reglas`);
+  await expect(page.getByRole('heading', { level: 1, name: 'Reglas y protección' })).toBeVisible();
+  await expect(main(page).getByText('Monto, Concepto')).toBeVisible();
+  await expect(main(page).getByText('Nada cerrado todavía')).toBeVisible();
+
+  const box = main(page).getByRole('textbox', { name: 'Desde qué monto avisa una señal' });
+  await box.fill('mucho');
+  await box.press('Enter');
+  await expect(main(page).getByText('Escribe un monto, como 500')).toBeVisible();
+  await box.fill('1500');
+  await box.press('Enter');
+  await expect(page.getByText('Las señales avisan desde RD$1,500.00')).toBeVisible();
+  await page.reload();
+  await expect(box).toHaveValue(/1,?500/);
+
+  // Deja rastro, y los cierres se abren desde su fila.
+  await go(page, `/e/${colmado}/historial`);
+  await expect(main(page).getByText(/Se cambió desde qué monto avisan las señales/)).toBeVisible();
+  await go(page, `/e/${colmado}/ajustes/reglas`);
+  await main(page).getByRole('link', { name: /Nada cerrado todavía/ }).click();
+  await expect(page).toHaveURL(new RegExp(`#/e/${colmado}/cierres`));
+});

@@ -217,6 +217,7 @@ export default {
   'auditlog.setting.period.monthStart': 'Día en que empieza el mes',
   'auditlog.setting.period.weekStart': 'La semana empieza el',
   'auditlog.setting.books.fiscalYearStart': 'El año fiscal empieza en',
+  'auditlog.setting.signals.minMinor': 'Señales desde',
   'auditlog.value.in': 'Entra',
   'auditlog.value.out': 'Sale',
   'auditlog.value.both': 'Entradas y salidas',

@@ -17,7 +17,7 @@ import { editDistance, normalizeSearch } from '../text';
 import type { AppliesTo, Field, FieldOption, FieldRole, FieldType, Id, Mutation } from '../types';
 import { mutate, readTx, type CoreDeps, type UowCtx } from '../uow';
 import { warnContactBalance } from './contacts';
-import { assertRoleFree, countOptionUses, countRoleUses, mergeOptionLinks, optionLinksWarning } from './option-links';
+import { assertRoleFree, countOptionUses, countRoleUses, mergeOptionLinks, optionLinksWarning, optionsUsedElsewhere } from './option-links';
 import { requireWorkspace } from './workspaces';
 import { assertMaxLength, MAX_LABEL_LENGTH } from './validation';
 
@@ -25,6 +25,16 @@ export interface FormSchema {
   // F-25: lo que el formulario pinta, ya ordenado
   fields: Array<Field & { options: FieldOption[] /* solo activas y aplicables al tipo */ }>;
 }
+
+/** Quién usa una opción: cuántos movimientos, y si además la usa otra cosa. */
+export interface OptionUse {
+  movements: number;
+  elsewhere: boolean;
+}
+
+/** Lo que usa un campo sin ser un movimiento: los fijos que lo rellenan y lo que cuelga de sus opciones. */
+const usedElsewhere = async (tx: Pick<SqlExecutor, 'get'>, fieldId: Id): Promise<number> =>
+  Number((await tx.get<{ n: number }>('SELECT COUNT(*) AS n FROM schedule_field_values WHERE field_id = ?', [fieldId]))?.n ?? 0) + (await countRoleUses(tx, fieldId));
 
 export interface FieldsService {
   list(workspaceId: Id, opts?: { includeInactive?: boolean }): Promise<Field[]>;
@@ -46,9 +56,9 @@ export interface FieldsService {
   reorder(workspaceId: Id, ids: Id[]): Promise<void>;
   deactivate(id: Id): Promise<Mutation<Field>>;
   reactivate(id: Id): Promise<Mutation<Field>>;
-  /** Movimientos que lo usan. `schedules` solo aparece si además lo usan fijos (también impiden borrarlo). */
-  usage(id: Id): Promise<{ total: number; active: number; voided: number; schedules?: number }>;
-  /** Solo si no lo usa ningún movimiento (ni anulado) ni fijo → si no, 'field_in_use'. */
+  /** Movimientos que lo usan. `elsewhere` solo sale si además lo usa otra cosa: un fijo, una ficha, una deuda, un tope… */
+  usage(id: Id): Promise<{ total: number; active: number; voided: number; elsewhere?: true }>;
+  /** Solo si `usage` da 0 movimientos (ni anulados) y nada más → si no, 'field_in_use'. */
   delete(id: Id): Promise<void>;
 
   addOption(fieldId: Id, input: { label: string; color?: string; appliesTo?: AppliesTo }): Promise<Mutation<FieldOption>>;
@@ -62,6 +72,12 @@ export interface FieldsService {
   deleteOption(optionId: Id): Promise<void>; // solo nunca usada
   /** Opciones parecidas al escribir (F-35 resuelto como "punto medio"): sin tildes, distancia ≤ 2. */
   similarOptions(fieldId: Id, label: string): Promise<FieldOption[]>;
+  /**
+   * Quién usa cada opción. `movements`: de cualquier fecha y anulados incluidos, que son los que mueve una fusión; lo
+   * fusionado cuenta por su destino. `elsewhere`: la usa algo más (un fijo, una deuda, un tope…). Se puede eliminar la
+   * que no sale: nadie la usa.
+   */
+  optionUses(fieldId: Id): Promise<Record<Id, OptionUse>>;
   /**
    * F-36: junta el origen en el destino y lo desactiva, en una acción. Pasa lo abierto (movimientos, fijos, deudas,
    * borradores, ficha); lo cerrado y lo emitido se queda como estaba y cuenta por el destino (canonical.ts). Dos
@@ -550,13 +566,12 @@ export function createFieldsService(deps: CoreDeps): FieldsService {
            WHERE v.field_id = ?`,
           [id],
         );
-        const s = await tx.get<{ n: number }>('SELECT COUNT(*) AS n FROM schedule_field_values WHERE field_id = ?', [id]);
-        const schedules = Number(s?.n ?? 0);
+        const elsewhere = await usedElsewhere(tx, id);
         return {
           total: Number(r?.total ?? 0),
           active: Number(r?.active ?? 0),
           voided: Number(r?.voided ?? 0),
-          ...(schedules > 0 ? { schedules } : {}),
+          ...(elsewhere > 0 ? { elsewhere: true as const } : {}),
         };
       });
     },
@@ -565,12 +580,8 @@ export function createFieldsService(deps: CoreDeps): FieldsService {
       const workspaceId = await workspaceOfField(id);
       await mutate(deps, workspaceId, 'field.delete', async (ctx) => {
         const field = await loadField(ctx.tx, id);
-        const used = await ctx.tx.get<{ n: number }>(
-          `SELECT (SELECT COUNT(*) FROM transaction_field_values WHERE field_id = :id)
-                + (SELECT COUNT(*) FROM schedule_field_values WHERE field_id = :id) AS n`,
-          { id },
-        );
-        const uses = Number(used?.n ?? 0) + (await countRoleUses(ctx.tx, id));
+        const used = await ctx.tx.get<{ n: number }>('SELECT COUNT(*) AS n FROM transaction_field_values WHERE field_id = ?', [id]);
+        const uses = Number(used?.n ?? 0) + (await usedElsewhere(ctx.tx, id));
         if (uses > 0) throw new DomainError('field_in_use', { fieldId: id, count: uses });
         await ctx.tx.run('UPDATE field_options SET merged_into_id = NULL WHERE field_id = ?', [id]);
         await ctx.tx.run('DELETE FROM field_options WHERE field_id = ?', [id]);
@@ -697,6 +708,21 @@ export function createFieldsService(deps: CoreDeps): FieldsService {
           changes: [{ path: '*', old: { fieldId: current.field_id, label: current.label } }],
         });
         ctx.touch('field_options');
+      });
+    },
+
+    async optionUses(fieldId) {
+      return readTx(deps, async (tx) => {
+        await requireField(tx, fieldId);
+        const rows = await tx.all<{ id: string; n: number }>(
+          `SELECT COALESCE(o.merged_into_id, o.id) AS id, COUNT(*) AS n
+           FROM transaction_field_values v JOIN field_options o ON o.id = v.value_option_id
+           WHERE v.field_id = ? GROUP BY 1`,
+          [fieldId],
+        );
+        const uses: Record<Id, OptionUse> = Object.fromEntries((await optionsUsedElsewhere(tx, fieldId)).map((id) => [id, { movements: 0, elsewhere: true }]));
+        for (const r of rows) uses[r.id] = { movements: Number(r.n), elsewhere: uses[r.id]?.elsewhere ?? false };
+        return uses;
       });
     },
 
