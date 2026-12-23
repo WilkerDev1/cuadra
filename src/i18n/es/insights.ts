@@ -110,7 +110,6 @@ export default {
   'insights.empty.first': 'Cuando anotes movimientos, aquí verás en qué se va el dinero.',
   'insights.empty.filtered': 'Nada con estos filtros.',
   'insights.empty.period': 'Nada en este periodo.',
-  'insights.loading': 'Abriendo el libro…',
   'insights.error': 'No pudimos calcular el resumen. Tus datos siguen en el dispositivo.',
   'insights.retry': 'Reintentar',
 

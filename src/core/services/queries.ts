@@ -23,6 +23,7 @@ import {
   periodKeySql,
   periodKeyStart,
   previousRange,
+  sameDaysBefore,
   shiftMonth,
   systemClock,
   type PeriodRules,
@@ -160,8 +161,11 @@ export interface DashboardData {
   };
   /** Si el periodo incluye hoy, sus totales, el reparto y el top llegan hasta hoy. */
   period: DashboardRange;
-  /** Periodo anterior equivalente (mes → mes anterior, trimestre → trimestre anterior, n días → n días antes). */
-  previousPeriod: DashboardRange | null;
+  /**
+   * Periodo anterior equivalente (mes → mes anterior, trimestre → trimestre anterior, n días → n días antes). Sus totales,
+   * y los del reparto, llegan hasta `through`: con el periodo en curso, los mismos días que lleva este; si no, su último día.
+   */
+  previousPeriod: (DashboardRange & { through: IsoDate }) | null;
   /** Flujo mensual (entradas, salidas, neto) de los últimos `months` meses; huecos en cero. El mes en curso, hasta hoy. */
   flow: Array<{ key: string; label: string; inMinor: Minor; outMinor: Minor; netMinor: Minor; count: number }>;
   /** Saldo al cierre de cada paso. `byAccount` incluye todas las cuentas; `totalMinor` acaba en `balance.totalMinor`. */
@@ -1385,8 +1389,9 @@ export function createQueriesService(deps: CoreDeps): QueriesService {
         (from === null || d >= from) && (to === null || d <= to);
       // Lo fechado después de hoy aún no se ha movido: no entra en los totales, el reparto ni el top del periodo.
       const cashTo = cashEnd(period, today);
+      const prevThrough = prev === null ? null : sameDaysBefore({ from: period.from!, to: period.to! }, cashTo ?? today, rules).to;
       const bucketOf = (d: IsoDate): 0 | 1 | 2 =>
-        within(d, period.from, cashTo) ? 1 : prev !== null && within(d, prev.from, prev.to) ? 2 : 0;
+        within(d, period.from, cashTo) ? 1 : prev !== null && within(d, prev.from, prevThrough) ? 2 : 0;
 
       const warnings: Warning[] = [];
 
@@ -1504,7 +1509,7 @@ export function createQueriesService(deps: CoreDeps): QueriesService {
         };
         const inCur = between(period.from, cashTo, 'c');
         // El periodo anterior solo hace falta si el reparto es de campo.
-        const inPrev = prev && breakdownBy.by === 'field' ? between(prev.from, prev.to, 'p') : '0';
+        const inPrev = prev && breakdownBy.by === 'field' ? between(prev.from, prevThrough, 'p') : '0';
         for (const j of joined) Object.assign(p, j.dim.params);
         const rows = await tx.all(
           `SELECT CASE WHEN ${inCur} THEN 1 ELSE 2 END AS b,
@@ -1633,7 +1638,7 @@ export function createQueriesService(deps: CoreDeps): QueriesService {
         },
         period: { ...period, totals: curTotals },
         previousPeriod: prev
-          ? { from: prev.from, to: prev.to, label: resolvePeriod(prev, clock).label, totals: prevTotals }
+          ? { from: prev.from, to: prev.to, label: resolvePeriod(prev, clock).label, totals: prevTotals, through: prevThrough! }
           : null,
         flow: flowKeys.map((key) => {
           const t = flowByMonth.get(key) ?? emptyTotals();

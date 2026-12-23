@@ -20,7 +20,7 @@ function Split({ d, period, measure, setParam }: NonNullable<ReturnType<typeof u
   const t = useT();
   const fields = useFields();
   const links = useHomeLinks();
-  const { prevName } = usePanel(d);
+  const { against } = usePanel(d);
   const by = d.breakdown.groupBy;
   const accountName = new Map(d.accounts.map((a) => [a.id, a.name]));
   const dimensions: SelectOption[] = [
@@ -31,7 +31,7 @@ function Split({ d, period, measure, setParam }: NonNullable<ReturnType<typeof u
     <Breakdown
       breakdown={d.breakdown}
       currency={d.currency}
-      prevLabel={prevName}
+      against={against}
       dimension={dimensionValue(by)}
       dimensions={dimensions}
       onDimension={(v) => setParam('d', v)}

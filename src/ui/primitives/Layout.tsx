@@ -93,7 +93,7 @@ export function EmptyState({ variant = 'first-use', message, action, rows = 4 }:
 export interface SkeletonProps {
   /** Milisegundos antes de enseñar el indicador: lo que tarda menos no parpadea. */
   delay?: number;
-  /** Texto a mostrar; por defecto «Abriendo el libro…». */
+  /** Lo que dice el lector de pantalla; por defecto «Cargando». En pantalla, el indicador solo. */
   label?: string;
   /** Filas que reservan el sitio del contenido. */
   rows?: number;
@@ -108,17 +108,15 @@ export function Skeleton({ delay = 300, label, rows = 3 }: SkeletonProps) {
     const id = setTimeout(() => setShow(true), delay);
     return () => clearTimeout(id);
   }, [delay]);
-  const text = label ?? t('ui.openingBook');
   return (
     <div className="ui-skeleton" aria-busy="true">
       {Array.from({ length: rows }, (_, i) => (
         <div key={i} className="ui-skeleton__row" />
       ))}
       {show ? (
-        <p className="ui-skeleton__label">
-          <LoadingIndicator label={text} size="1.75rem" />
-          <span aria-hidden="true">{text}</span>
-        </p>
+        <div className="ui-skeleton__spin">
+          <LoadingIndicator label={label ?? t('ui.loading')} contained />
+        </div>
       ) : null}
     </div>
   );

@@ -6,8 +6,7 @@ import { t as tGlobal, useT } from '../../../i18n';
 import { Button, EmptyState, Skeleton } from '../../../ui';
 
 export function Loading() {
-  const t = useT('capture');
-  return <Skeleton label={t('state.loading')} rows={4} />;
+  return <Skeleton rows={4} />;
 }
 
 export function LoadError({ error, onRetry }: { error: unknown; onRetry: () => void }) {
