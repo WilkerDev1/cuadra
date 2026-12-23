@@ -1782,7 +1782,7 @@ export interface BooksService {
 - Sin `from`, desde que empieza el año fiscal de `to`; con `null`, desde siempre. Sin `to`, hoy. El año fiscal empieza el mes que diga el ajuste del espacio `books.fiscalYearStart` (1 a 12, enero si no se toca).
 - Cada documento dice su `basis`: `accrual` (cuando nace la obligación) o `cash` (cuando se mueve el dinero). Solo el flujo de efectivo es `cash`.
 - Los montos vienen con el signo con el que se leen: un ingreso y un gasto son positivos, y un saldo corrido sigue la naturaleza de su cuenta. Nadie tiene que restar.
-- Toda cifra lleva `open`: qué abrir para ver lo que la forma (el mayor con ese filtro, movimientos, deudas, facturas o enlaces). Toda línea del diario y del mayor lleva `source`: el movimiento, la deuda, la factura o el asiento.
+- Toda cifra lleva `open`: qué abrir para ver lo que la forma (el mayor con ese filtro, movimientos, deudas, facturas o enlaces). Toda línea del diario y del mayor lleva `source`: el movimiento, la deuda, la factura o el asiento. `LedgerBook.netMinor` es lo que se movió en el rango: en ventas, costos y gastos es la cifra del estado que lo abre, y es la que encabeza el mayor; en las demás cuentas manda `closingMinor`.
 - El resultado del ejercicio y el acumulado de años anteriores se calculan al vuelo. No hay asiento de cierre que olvidar.
 - Comparar con «el anterior» cuenta los meses como el espacio (`period.monthStart`). `changeShare` es `null` si antes era cero o si la cifra cambió de signo: de ganar a perder no hay porcentaje que diga algo.
 - El flujo de efectivo ordena cada sección como se cuenta: ventas, costos y gastos, y después lo que movió cuentas por cobrar, tarjetas e impuestos.

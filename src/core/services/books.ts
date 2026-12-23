@@ -493,10 +493,11 @@ export function createBooksService(deps: CoreDeps, reports: Pick<ReportsService,
           accountIds: target, from: from ?? FIRST_DAY, to, after: at === null ? null : (at.slice(0, 3) as unknown as Place), limit: pageSize(opts.limit, PAGE), cash: cashIds, loans,
         });
         const { lines, running } = toLedgerLines(page.lines, sign, at === null ? opening : (at[3] as number));
-        const closing = opening + sign * netOf(moved);
+        const net = sign * netOf(moved);
+        const closing = opening + net;
         return {
           ...headerOf(books), basis: cashIds === null ? 'accrual' : 'cash', from, to, accounts: accounts.map((a) => ({ ...refOf(a), class: a.class })), debitNature,
-          openingMinor: opening === 0 ? 0 : opening, ...moved, closingMinor: closing === 0 ? 0 : closing, lines,
+          openingMinor: opening === 0 ? 0 : opening, ...moved, netMinor: net === 0 ? 0 : net, closingMinor: closing === 0 ? 0 : closing, lines,
           nextCursor: page.after === null ? null : encodeCursor(signature, [...page.after, running, opening, moved.debitMinor, moved.creditMinor]),
         };
       }),
@@ -544,7 +545,7 @@ export function createBooksService(deps: CoreDeps, reports: Pick<ReportsService,
             sign,
             book: {
               ...headerOf(books), basis: 'accrual', from, to, accounts: [{ ...refOf(account), class: account.class }], debitNature: sign === 1, openingMinor: opening === 0 ? 0 : opening,
-              debitMinor: row.debitMinor, creditMinor: row.creditMinor, closingMinor: closing === 0 ? 0 : closing, lines: [], nextCursor: null,
+              debitMinor: row.debitMinor, creditMinor: row.creditMinor, netMinor: closing - opening, closingMinor: closing === 0 ? 0 : closing, lines: [], nextCursor: null,
             },
           });
         }

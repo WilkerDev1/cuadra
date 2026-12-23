@@ -66,6 +66,10 @@ describe('estados', () => {
       const net = book.creditMinor - book.debitMinor;
       expect(Math.abs(net)).toBe(Math.abs(f.minor));
     }
+    // Y el mayor dice arriba esa misma cifra, no el saldo que arrastra la cuenta desde siempre.
+    for (const f of [s.net, s.income.lines[0]!, s.cost.lines[0]!, s.expense.total]) expect((await openLedger(f.open)).netMinor).toBe(f.minor);
+    const sales = await openLedger(s.income.lines[0]!.open);
+    expect([sales.openingMinor, sales.netMinor, sales.closingMinor]).toEqual([4_000, 6_900, 10_900]);
   });
 
   it('balance general: años anteriores y ejercicio al vuelo, y cuadra en cualquier fecha', async () => {

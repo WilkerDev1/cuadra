@@ -122,6 +122,8 @@ export interface LedgerBook extends BookHeader {
   openingMinor: Minor;
   debitMinor: Minor;
   creditMinor: Minor;
+  /** Lo que se movió, con el signo de su naturaleza: en una cuenta de resultado, la cifra del estado que la abre. */
+  netMinor: Minor;
   closingMinor: Minor;
   lines: LedgerLine[];
   nextCursor: string | null;
