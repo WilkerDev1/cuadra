@@ -16,7 +16,9 @@
 .install:has([value="iphone"]:checked) .way--iphone { visibility: visible; }
 
 .install-more { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem 1.5rem; margin: 0; }
-.install-more a:not(.button) { display: inline-flex; align-items: center; min-block-size: 3rem; font-size: 1.0625rem; }
+.install-more a:not(.button) { display: inline-flex; align-items: center; min-block-size: 3rem; font-size: 1.0625rem; background: linear-gradient(var(--c-highlight) 0 0) 0 50% / 0 1.7em no-repeat; transition: background-size var(--motion-effects-slow), color var(--motion-effects); }
+/* Se pasa el resaltador por encima, como en la libreta. */
+.install-more a:not(.button):hover { background-size: 100% 1.7em; color: var(--c-on-highlight); }
 
 @media (max-width: 40rem) {
   .install > .wrap { gap: 1.25rem; }
