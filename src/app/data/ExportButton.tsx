@@ -111,7 +111,7 @@ export function ExportButton({ source, variant = 'secondary', size = 'md', disab
 }
 
 /** Imprime su contenido solo, o la pantalla tal cual si no trae. El PDF toma su nombre del título del documento. */
-function Print({ name, onDone, children }: { name: string; onDone: () => void; children: ReactNode }) {
+export function Print({ name, onDone, children }: { name: string; onDone: () => void; children: ReactNode }) {
   const alone = children !== null;
   useEffect(() => {
     const { title, documentElement: root } = document;

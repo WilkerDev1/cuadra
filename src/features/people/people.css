@@ -1,0 +1,39 @@
+/* Personas, Deudas y Facturas. Las piezas son las comunes; aquí solo cómo se colocan. */
+.ppl { display: grid; gap: var(--section-gap); min-inline-size: 0; }
+.ppl > * { min-inline-size: 0; }
+.ppl-late { color: var(--c-error); }
+.ppl-link { color: inherit; text-decoration: none; display: block; }
+.ppl-link:hover { text-decoration: underline; }
+.ppl-loose { margin-block-start: var(--s-3); }
+.ppl-search { max-inline-size: 28rem; }
+
+/* Dos que parecen la misma: lo que son a un lado y qué hacer al otro. */
+.ppl-alike { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-3) var(--s-5); padding-block: var(--s-3); border-block: 1px solid var(--c-outline-variant); }
+.ppl-alike > p { display: grid; gap: var(--s-1); min-inline-size: 0; overflow-wrap: anywhere; }
+.ppl-alike .t-body-sm { color: var(--c-on-surface-variant); }
+.ppl-alike__do { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+
+/* Fiar y cobrar. */
+.ppl-pick, .ppl-form, .ppl-share { display: grid; gap: var(--s-5); min-inline-size: 0; }
+.ppl-money { display: grid; gap: var(--s-5); min-inline-size: 0; }
+.ppl-money--keypad { gap: var(--s-3); align-content: space-between; block-size: 100%; }
+.ppl-chips { display: flex; gap: var(--s-2); overflow-x: auto; scrollbar-width: none; margin-inline: calc(var(--gutter) * -1); padding-inline: var(--gutter); padding-block: var(--s-1); }
+.ppl-chips > * { flex: none; }
+.ppl-chip { display: inline-flex; align-items: center; gap: var(--s-1); max-inline-size: 11rem; }
+.ppl-chip svg { inline-size: 1rem; block-size: 1rem; flex: none; }
+.ppl-panel { display: grid; gap: var(--s-4); padding-block: var(--s-3); }
+.ppl-error { color: var(--c-error); font: var(--type-body-md); text-align: center; }
+
+/* La cuenta: lo que baja lleva su signo, sin color de alarma. */
+.ppl-line { display: inline-flex; align-items: baseline; gap: 0.15em; }
+.ppl-line[data-down], .ppl-line[data-down] .ui-amount { color: var(--c-in); }
+.ppl-badge { inline-size: 1.5rem; block-size: 1.5rem; }
+.ppl-limit[data-over] { color: var(--c-error); }
+.ppl-state { color: var(--c-on-surface-variant); }
+.ppl-state[data-state="overdue"] { color: var(--c-error); }
+.ppl-state[data-state="paid"] { color: var(--c-in); }
+
+/* Compartir: el mensaje como se manda, y sus dos botones. */
+.ppl-share__text { font: var(--type-body-md); field-sizing: content; min-block-size: 12rem; }
+.ppl-share__do { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+.ppl-share__do > :first-child { flex: 1 1 12rem; }

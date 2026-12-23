@@ -54,4 +54,8 @@ export default {
   'invoices.paper.subtotal': 'Subtotal',
   'invoices.paper.taxAt': '{name}',
   'invoices.paper.page': '{n} de {total}',
+  // ── Pantallas (features/people) ──
+  'invoices.title': 'Facturas',
+  'invoices.noCustomer': 'Sin cliente',
+  'invoices.nothingPending': 'La factura n.º {number} ya está cobrada',
 } as const;
