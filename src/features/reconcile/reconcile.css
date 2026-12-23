@@ -4,6 +4,8 @@
 .rec-part { display: grid; gap: var(--s-3); min-inline-size: 0; scroll-margin-block-start: calc(var(--sticky-top, 0px) + var(--s-16)); }
 .rec-part__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-2) var(--s-4); min-block-size: var(--touch); }
 .rec-count { color: var(--c-on-surface-variant); font-weight: var(--w-regular, 400); }
+/* El banco escribe largo y en mayúsculas: en el teléfono hace falta leerlo para saber qué es */
+.rec .ui-row__title { -webkit-line-clamp: 4; }
 .rec-warn { color: var(--c-warn); }
 .rec-link { color: var(--c-primary); font: var(--type-label-lg); }
 
@@ -15,7 +17,7 @@
 .rec-fact { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--s-1); min-block-size: 2rem; }
 .rec-fact dt { font: var(--type-body-md); color: var(--c-on-forest-variant); }
 .rec-fact dd { margin: 0; margin-inline-start: auto; }
-.rec-fact__fix { display: grid; place-items: center; inline-size: var(--touch); block-size: var(--touch); margin-block: calc(var(--s-2) * -1); border-radius: 50%; color: var(--c-on-forest-variant); }
+.rec-fact__fix { display: grid; place-items: center; inline-size: var(--touch); block-size: var(--touch); margin: calc(var(--s-2) * -1) calc(var(--s-3) * -1); border-radius: 50%; color: var(--c-on-forest-variant); }
 .rec-fact__fix svg { inline-size: 1.125rem; block-size: 1.125rem; }
 @media (hover: hover) { .rec-fact__fix:hover { background: var(--c-forest-high); } }
 .rec-ready { display: flex; align-items: center; justify-content: space-between; gap: var(--s-4); }
@@ -31,7 +33,7 @@
   .rec-fact { display: grid; grid-template-columns: auto auto; }
   .rec-fact dt { grid-area: 1 / 1; font: var(--type-body-sm); }
   .rec-fact dd { grid-area: 2 / 1; margin-inline-start: 0; }
-  .rec-fact__fix { grid-area: 1 / 2 / 3; }
+  .rec-fact__fix { grid-area: 1 / 2 / 3; margin-inline: 0; }
   .rec-ready { flex-direction: row-reverse; }
 }
 @container page (width >= 48rem) {
@@ -61,6 +63,7 @@
 .rec-cat .ui-edit__value { inline-size: 100%; min-block-size: 2.5rem; padding-inline: var(--s-4) var(--s-3); border-radius: 1.25rem; --state: var(--state-hover); }
 .rec-cat .ui-edit__text { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rec-cat .ui-edit__pencil { display: none; }
+@media (pointer: coarse) { .rec-cat .ui-edit__value { min-block-size: var(--touch); border-radius: 1.5rem; } }
 .rec-cat__open { display: block; min-inline-size: 0; }
 .rec-line[data-selected] .ui-row__control > .ui-btn { background: var(--card); }
 @container (width < 44rem) {

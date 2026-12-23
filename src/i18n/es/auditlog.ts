@@ -123,6 +123,7 @@ export default {
   'auditlog.link.schedule': 'Ver fijo',
   'auditlog.link.goal': 'Ver apartado',
   'auditlog.link.journal': 'Ver asiento',
+  'auditlog.link.statement': 'Ver conciliación',
   'auditlog.reason': 'Motivo',
   'auditlog.moreChanges': '{n, plural, one {y # cambio más} other {y # cambios más}}',
   'auditlog.empty.value': 'vacío',

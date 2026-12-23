@@ -71,6 +71,7 @@ export function PairRow({ desk, line, editable, place }: RowProps) {
       meta={[formatShortDate(line.date, desk.today), ...names].join(' · ')}
       trailing={<AmountText minor={line.amountMinor} currency={currency} kind={line.amountMinor < 0 ? 'expense' : 'income'} />}
       {...(to === null ? {} : { href: hrefOf(to), onOpen: () => go(to) })}
+      wrap
       {...(place === undefined ? {} : { place })}
       {...(editable ? { actions: [{ id: 'release', label: t('reconciliation.do.release'), icon: Unlink, onSelect: () => void desk.release(line) }] } : {})}
     />
@@ -87,6 +88,7 @@ export function OutRow({ desk, line, editable, place }: RowProps) {
       lead={<KindBadge kind={line.amountMinor < 0 ? 'expense' : 'income'} iconOnly size="mark" />}
       meta={[formatShortDate(line.date, desk.today), line.ignoredReason].filter(Boolean).join(' · ')}
       trailing={<AmountText minor={line.amountMinor} currency={currency} kind={line.amountMinor < 0 ? 'expense' : 'income'} />}
+      wrap
       {...(place === undefined ? {} : { place })}
       {...(editable ? { actions: [{ id: 'back', label: t('reconciliation.do.bringBack'), icon: Undo2, onSelect: () => void desk.bringBack(line) }] } : {})}
     />

@@ -83,7 +83,7 @@ describe('cada cosa del historial tiene su texto', () => {
     resume: true, end: true, settle: true, close: true, reopen: true, count: true, review: true, issue: true, reconcile: true, journal: true, budget: true,
     reserve: true, attach: true, detach: true, file: true, review_apply: true, seal: true, discard: true,
   };
-  const links: Record<LinkKind, true> = { transaction: true, transfer: true, batch: true, account: true, count: true, schedule: true, goal: true, debt: true, invoice: true, contact: true, journal: true };
+  const links: Record<LinkKind, true> = { transaction: true, transfer: true, batch: true, account: true, count: true, schedule: true, goal: true, debt: true, invoice: true, contact: true, journal: true, statement: true };
 
   it('cada acción tiene rótulo y un solo grupo en el filtro', () => {
     const grouped: AuditAction[] = Object.values(ACTION_GROUPS).flat();
@@ -147,6 +147,7 @@ describe('texto de cada entrada', () => {
 
   it('una deuda, una factura y una persona llevan a su ficha', () => {
     expect(entryTarget(entry({ entityType: 'debt', entityId: 'd1' }), 'ws')).toEqual({ to: '/e/ws/deudas/d1', kind: 'debt' });
+    expect(entryTarget(entry({ entityType: 'statement', entityId: 's1' }), 'ws')).toEqual({ to: '/e/ws/conciliaciones/s1', kind: 'statement' });
     expect(entryTarget(entry({ entityType: 'invoice', entityId: 'i1' }), 'ws')).toEqual({ to: '/e/ws/facturas/i1', kind: 'invoice' });
     expect(entryTarget(entry({ entityType: 'option', entityId: 'o1', message: 'audit.contact.edit' }), 'ws')).toEqual({ to: '/e/ws/personas/o1', kind: 'contact' });
     expect(entryTarget(entry({ entityType: 'option', entityId: 'o1', message: 'audit.option.rename' }), 'ws')).toBeNull();

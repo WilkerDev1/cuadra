@@ -161,7 +161,7 @@ export function dayHeading(day: IsoDate, today: IsoDate): string {
   return new Intl.DateTimeFormat('es-DO', { weekday: 'long', timeZone: 'UTC' }).format(new Date(Date.UTC(y, m - 1, d, 12)));
 }
 
-export type LinkKind = 'transaction' | 'transfer' | 'batch' | 'account' | 'count' | 'schedule' | 'goal' | 'debt' | 'invoice' | 'contact' | 'journal';
+export type LinkKind = 'transaction' | 'transfer' | 'batch' | 'account' | 'count' | 'schedule' | 'goal' | 'debt' | 'invoice' | 'contact' | 'journal' | 'statement';
 
 /** A qué pantalla lleva la entrada; `null` si no hay a dónde. */
 export function entryTarget(e: AuditEntry, wsId: Id): { to: string; kind: LinkKind } | null {
@@ -190,6 +190,7 @@ export function entryTarget(e: AuditEntry, wsId: Id): { to: string; kind: LinkKi
       return e.entityId === null ? null : { to: hrefFor({ type: 'count', id: e.entityId }, wsId), kind: 'count' };
     case 'debt':
     case 'invoice':
+    case 'statement':
       return e.entityId === null ? null : { to: hrefFor({ type: e.entityType, id: e.entityId }, wsId), kind: e.entityType };
     // Una persona es una opción de su lista: la distingue lo que dice la entrada.
     case 'option':
