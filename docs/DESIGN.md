@@ -100,17 +100,17 @@ Todo sale de `src/ui`. Si existe aquí, no lo escribas en tu feature. Las propie
 | Título de la pantalla | `PageHeader` | Siempre, también con pestañas (§5). Dos acciones como mucho; el resto a un `Menu` |
 | La cifra protagonista | `HeroAmount` | Una por pantalla. Lleva el resaltador |
 | Cualquier otra cifra | `AmountText` | Nunca formatees dinero a mano. `row` en filas, `table` en tablas, `m` en fichas |
-| Entró y salió | `InOut` | |
+| Entró y salió, te deben y debes | `InOut` | Con `inLabel` y `outLabel` para lo segundo; `pressed` si filtra la lista de abajo |
 | Un total | `Total` | `double` cierra; `single` subtotal |
 | Movimientos | `MovementRow` dentro de `ListGroup` por día | |
-| Cualquier otra lista | `List` + `ListItem` | Ajustes, cuentas, lotes, resultados. `chevron` si lleva a otra pantalla |
+| Cualquier otra lista | `List` + `ListItem` | Ajustes, cuentas, lotes, resultados. `chevron` si lleva a otra pantalla; `wrap` si el nombre comparte la fila con un botón y no puede cortarse |
 | Muchas columnas (≥ 1024 px) | `Table` | En estrecho, `List`. `rowProps` para arrastrar una fila o marcarla |
 | Acción principal de una hoja, un diálogo o una pantalla sin marco | `Button variant="primary"` (lima) | Una. En formularios, `size="lg"` y a todo el ancho en móvil |
 | Acción principal de una página | `Button variant="filled"` (bosque) | Una como mucho |
 | Acción normal / de poco peso | `secondary` / `ghost` | |
 | Anular, borrar | `danger`, tras un `Dialog variant="destructive"` | |
 | Acción con variantes | `SplitButton` | |
-| Exportar, imprimir, compartir | `ExportButton` (`app/data/ExportButton`) | Siempre este. Recuerda el último formato. Un archivo suelto, `saveFileOrWarn` de `app/data/download` |
+| Exportar, imprimir, compartir | `ExportButton` (`app/data/ExportButton`) | Siempre este. Recuerda el último formato. Con `bare`, un solo icono con todos los formatos, para la línea del título en estrecho. Un archivo suelto, `saveFileOrWarn` de `app/data/download` |
 | Acción solo con icono | `IconButton` | Únicamente iconos conocidos; `label` obligatorio |
 | Más de dos acciones | `Menu` | |
 | Contestar una pregunta que ocupa la pantalla | `ChoiceTiles` | No dentro de un formulario |
@@ -144,7 +144,10 @@ Todo sale de `src/ui`. Si existe aquí, no lo escribas en tu feature. Las propie
 | Se está comprobando y luego coincide | `StampSlot` | El sello ocupa el sitio del indicador |
 | Algo terminó y no había qué comparar | `DoneMark` | El texto de al lado dice qué |
 | Tipo de movimiento, cuenta | `KindBadge`, `AccountChip` | |
+| Cuánto va de un tope o de una meta | `Meter` | `pending` es lo que ya tiene dueño. La cifra siempre al lado, escrita |
+| Lo que casi nunca hace falta | `Disclosure` | «Más» en un formulario, «Historial» en una ficha |
 | Gráficas | `Bars`, `Line`, `Ladder`, `Sparkline` | |
+| Saldo de aquí a unas semanas | `Projection` | Marca el día más bajo con su cifra; con flechas o el dedo, el día elegido |
 
 `Fab` es solo de «Anotar» y lo pone el marco.
 
@@ -193,10 +196,10 @@ Ocho destinos fijos, en este orden: **Inicio · Movimientos · Por venir · Cuen
 |---|---|---|
 | Inicio (`home`) | Inicio | |
 | Movimientos (`movements`) | Movimientos, Captura, Lotes | |
-| Por venir (`upcoming`) | Agenda, Fijos, Proyección | Presupuesto, Apartados |
+| Por venir (`upcoming`) | Agenda, Fijos, Proyección | Presupuesto, Apartados, Suscripciones |
 | Cuentas (`accounts`) | Cuentas | |
-| Personas (`people`) | Personas, Deudas | Facturas |
-| Análisis (`analysis`) | Resumen, Informes | Libros, Impuestos |
+| Personas (`people`) | Personas, Deudas | Facturas (módulo `invoices`) |
+| Análisis (`analysis`) | Resumen, Informes, Libros | Impuestos |
 | Control (`control`) | Señales, Cierres, Verificación, Historial | |
 | Ajustes (`settings`) | Ajustes | |
 
@@ -206,17 +209,17 @@ Ocho destinos fijos, en este orden: **Inicio · Movimientos · Por venir · Cuen
 - Un destino con varias pantallas las enseña como **pestañas que hacen de título**. Las pinta el marco; el `h1` de `PageHeader` queda para lectores de pantalla y sus acciones suben a la altura de las pestañas en ancho.
 - Buscar (`Ctrl K`, `/` o la lupa) llega a todo.
 
-**Una feature no crea destinos: registra pantallas dentro de uno**, en su `index.ts`. Un destino sin pantallas no aparece, y en la barra del móvil su sitio lo toma el siguiente. «Por venir» y «Personas» están vacíos a la espera de las suyas; «Control» solo tiene Historial.
+**Una feature no crea destinos: registra pantallas dentro de uno**, en su `index.ts`. Un destino sin pantallas no aparece, y en la barra del móvil su sitio lo toma el siguiente.
 
 ```ts
 nav: [
-  { id: 'agenda', destination: 'upcoming', to: 'por-venir', labelKey: 'upcoming.nav', icon: CalendarClock, order: 10, goKey: 'v' },
+  { id: 'agenda', destination: 'upcoming', to: 'por-venir', labelKey: 'upcoming.agenda', icon: CalendarClock, order: 10, goKey: 'v' },
   { id: 'debts', destination: 'people', to: 'deudas', labelKey: 'debts.nav', icon: HandCoins, order: 20 },
 ],
 ```
 
 - `order` menor: la pantalla a la que lleva el destino. De 10 en 10. En Control, Historial va en 90: la portada debe quedar por debajo.
-- `tabKey`: nombre corto para la pestaña (una palabra). `goKey`: letra tras `g`, sin repetir. En uso: `i m c r n h`.
+- `tabKey`: nombre corto para la pestaña (una palabra). `goKey`: letra tras `g`, sin repetir.
 - `fab: false` en la ruta si la pantalla ya tiene su botón principal. En Ajustes y «Más» el botón no sale.
 - Lo que se configura va en `settingsSections`, no en `nav`.
 - Ids, atajos y órdenes repetidos rompen `realRegistry.test.ts`.

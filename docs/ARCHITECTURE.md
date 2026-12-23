@@ -139,7 +139,9 @@ cuadra/
     │   │   ├── 004_contabilidad.sql   # contactos, impuestos, facturas, conciliación, asientos… (PLAN-0.2 §9)
     │   │   ├── 005_tejido.sql         # enlaces contables con fecha, comprobantes, perfil fiscal, presentado, preguntas
     │   │   ├── 006_vida_diaria.sql    # suscripciones, corte de tarjeta, sanes y sus rondas; accounts.held_for
-    │   │   └── 007_adjuntos.sql       # índice de los archivos de un movimiento, quitados incluidos
+    │   │   ├── 007_adjuntos.sql       # índice de los archivos de un movimiento, quitados incluidos
+    │   │   ├── 008_fiscal.sql         # detalle del perfil fiscal y de los comprobantes, cifras de lo presentado
+    │   │   └── 009_fijos.sql          # deshacer un «Pagado» vuelve a pedir la fecha; se restaura lo que fue suscripción (dos disparadores)
     │   ├── copies.ts            # las copias automáticas en IndexedDB (`cuadra-copias`), aparte del libro
     │   ├── mutex.ts             # serializa llamadas y transacciones sobre una conexión
     │   ├── serialDriver.ts      # SqlDriver común: mutex + BEGIN IMMEDIATE/COMMIT/ROLLBACK + errores
@@ -214,6 +216,7 @@ cuadra/
     │   ├── accounts/            # P-04 cuentas: lista, orden, archivo, la página de cada una y contar la caja
     │   ├── ledger/              # P-05 libro/movimientos, P-09 detalle + historial, filtros guardados
     │   ├── capture/             # P-06 formulario + teclado, P-07 tabla, P-08 transferencia
+    │   ├── upcoming/            # Por venir: agenda, fijos y suscripciones (un formulario y una ficha), proyección, presupuesto, apartados, repartir
     │   ├── insights/            # P-10 resumen configurable con gráficas
     │   ├── reports/             # P-11 informes + exportación
     │   ├── audit/               # P-12 historial general
@@ -251,9 +254,9 @@ El encargo pedía el puerto en `src/data`. Lo pongo en el núcleo (inversión de
 | `templates/**` | `core/types` (solo `import type`) | todo lo demás |
 | `i18n/**` | `core/money`, `core/dates`, `core/types` | `app/**`, `features/**` |
 | `ui/**` | `core/types`, `core/money`, `core/dates` (puros), `i18n/**`, `lucide-react`, `motion` | `core/services/**`, `core/index` (fachada), `app/**`, `features/**`, `data/**` |
-| `app/registry`, `app/data`, `app/state`, `app/moments` | `core/index`, `ui/**`, `i18n/**`, `@tanstack/react-query`, `zustand` | `features/**`, `app/shell/**` |
+| `app/registry`, `app/data`, `app/state`, `app/moments`, `app/paper` | `core/index`, `ui/**`, `i18n/**`, `@tanstack/react-query`, `zustand` | `features/**`, `app/shell/**` |
 | `app/shell`, `app/router`, `app/App`, `app/boot` | todo lo de arriba + `data/index` | `features/<x>/**` salvo `features/*/index.ts` vía `collect.ts` |
-| `features/<x>/**` | `core/index` y módulos puros de `core`, `ui/**`, `i18n/**`, `app/registry`, `app/data`, `app/state`, `app/moments` | **otras features**, `app/shell/**`, `data/**`, `core/services/**` directo |
+| `features/<x>/**` | `core/index` y módulos puros de `core`, `ui/**`, `i18n/**`, `app/registry`, `app/data`, `app/state`, `app/moments`, `app/paper` | **otras features**, `app/shell/**`, `data/**`, `core/services/**` directo |
 
 Reglas adicionales:
 
@@ -838,7 +841,7 @@ export type Warning =
   | { code: 'option_inactive'; fieldId: Id; optionId: Id };
 
 /** Resultado de toda mutación: lo creado/cambiado + avisos que no bloquearon. */
-export interface Mutation<T> { value: T; warnings: Warning[]; auditActionId: Id | null }
+export interface Mutation<T> { value: T; warnings: Warning[]; auditActionId: Id | null; facts?: readonly DomainFact[] }   // facts: los mismos del evento, para quien guardó
 ```
 
 ```ts
@@ -1539,13 +1542,15 @@ export type BackupTable = 'workspaces' | 'accounts' | 'batches' | 'fields' | 'fi
 **Importar es atómico (0.2).** `importCsv.commit` crea las opciones nuevas y los movimientos en la misma transacción y la misma acción (`reason: 'import.commit'`); si algo falla no queda nada. `preview` añade a cada fila `filled` (lo que se propone) y `match` (el fijo o la deuda que cumple, solo si está claro y cada fecha una vez), con las mismas lecturas sean cuantas sean las filas. Nada entra sin aceptarlo: `commit({ fill: [filas] })` pone los valores propuestos, y `match` se acepta después con `schedules.link` o `debts.addPayment` y el movimiento de `value.rows`.
 
 **Opciones canónicas (0.2).** Fusionar pasa al destino lo que sigue vivo (movimientos de periodos abiertos, fijos, deudas, borradores de factura, comprobantes de meses abiertos, la ficha del contacto) y no toca lo cerrado, lo emitido ni los cargos: conservan la opción de antes y cuentan por el destino. Quien agrupe por opción pasa la clave por `canonicalOf` (`core/canonical.ts`); quien filtre con `any_of` no hace nada, porque `sql/filter.ts` ya trae las absorbidas; quien busque por su cuenta usa `withMerged`. Los topes de presupuesto se suman al leer. Cuenta contable e impuestos: gana el destino (`merge_links_differ`), y si no tiene, hereda. Dos documentos distintos no se juntan (`contact_exists`, `reason: 'tax_id'`). Una fusionada no se reactiva. `services/option-links.ts` guarda la lista de tablas que apuntan a una opción (`OPTION_USES`): borrar, desactivar y cambiar de papel la usan, y una prueba la compara con las claves ajenas del esquema. Solo un campo activo puede tener cada papel de `category`, `contact`, `payment_method` y `reference` (`role_in_use`).
-- `schedule_occurrences` solo tiene filas de lo ya resuelto (`posted`, `skipped`) o retenido (`pending`: nunca se registra solo). Lo demás se calcula de la regla. Una fecha registrada no se vuelve a pedir sola aunque se anule su movimiento; a mano se puede registrar de nuevo (`post`) o enlazar con otro (`link`).
+- `schedule_occurrences` solo tiene filas de lo ya resuelto (`posted`, `skipped`) o retenido (`pending`: nunca se registra solo). Lo demás se calcula de la regla. Una fecha registrada no se vuelve a pedir sola aunque se anule su movimiento; a mano se puede registrar de nuevo (`post`) o enlazar con otro (`link`). Deshacer (`undo(auditActionId)`, para «Pagado», «Registrar los 6», enlazar y omitir) es otra cosa: no se pagó, así que anula lo registrado y la vuelve a pedir. La 009 es lo único que lo permite en la base, y solo con el movimiento anulado o enlazado a mano. Un fijo en pausa no cubre la deuda que paga (`debtItems`): mientras dure la pausa, la deuda se pide entera.
 - `runDue` registra lo automático vencido, cada fecha en su propia unidad de trabajo; con más de 31, o con un impedimento, no registra y devuelve el motivo. La UI lo llama al abrir, al cambiar el día y al crear un fijo automático.
 - Registrar una fecha es UNA acción (`post`) que incluye el movimiento y, si el fijo paga una deuda, su abono. Para eso `transactions.ts` expone `insertMovements(ctx, ws, drafts)`: el alta sin transacción ni historial propios.
-- Quien ya anotó el pago lo enlaza: `schedules.link(fijo, fecha, movimiento)` da la fecha por registrada sin anotar nada, y abona la deuda del fijo si el movimiento no la abonaba ya. Las condiciones (misma cuenta y tipo, 5 días, mismo monto o a menos de un 35 % si es estimado) están en `core/schedule-match.ts`, que también propone: `matchSchedules` con lo que aún no se guardó, `schedules.linkCandidates` con lo guardado. `clear` dice si una sola fecha encaja mejor que las demás. Nada se enlaza solo. Un movimiento cumple una sola fecha, y un enlace no se deshace: se anula el movimiento.
+- Quien ya anotó el pago lo enlaza: `schedules.link(fijo, fecha, movimiento)` da la fecha por registrada sin anotar nada, y abona la deuda del fijo si el movimiento no la abonaba ya. Las condiciones (misma cuenta y tipo, 5 días, mismo monto o a menos de un 35 % si es estimado) están en `core/schedule-match.ts`, que también propone: `matchSchedules` con lo que aún no se guardó, `schedules.linkCandidates` con lo guardado. `clear` dice si una sola fecha encaja mejor que las demás. Nada se enlaza solo. Un movimiento cumple una sola fecha. `schedules.noted` hace la pregunta al revés: qué fechas pendientes ya están anotadas.
 - Un espacio importado llega con sus fijos automáticos en pausa (aviso `schedules_paused`): una copia que anota sola se aparta del libro original. Restaurar un respaldo entero no los toca.
 - El saldo de una deuda depende de sus movimientos: quien lo muestre debe refrescar también con los cambios de `transactions`.
-- `schedules.suggest` propone fijos con una regla explicable (cabecera de `schedule-suggest.ts`). Descartar una sugerencia es cosa de la UI, con su `key`.
+- `schedules.suggest` propone fijos con una regla explicable (cabecera de `schedule-suggest.ts`). `dismiss` recuerda la `key` de lo que se descartó.
+- `forecast.get({ trying })` proyecta un fijo cambiado (regla o monto) sin guardarlo, con la misma `patchRule` que usa `update`: lo que se prueba es lo que sale.
+- `services/allocation.ts` (`cuadra.allocation`) reparte lo que llegó: aparta y pasa a ahorros en una sola acción, y `undo` la devuelve entera. La cifra de partida es la de `payday`. La última vez queda en el ajuste `allocation.last`.
 
 **Revisión adversarial (cierre de la Oleada 2).** Pruebas en `src/test/adversarial.test.ts` y `src/test/identity.random.test.ts` (modelo independiente con BigInt sobre operaciones aleatorias deterministas). Cambios de contrato que salieron de ahí:
 - *Techo de volumen por espacio:* la suma de `amount_minor` de todos los movimientos del espacio (activos y anulados; una transferencia cuenta sus dos lados) no pasa de `MAX_MINOR` (unos 90 billones de pesos). Lo comprueban `assertWorkspaceCapacity` (validation.ts) al crear y al editar al alza, y `insertOpeningTx`; si no cabe → `invalid_amount` con `details.reason = 'workspace_total_too_large'`. Así ningún saldo, total ni grupo sale de los enteros seguros (antes, dos montos cercanos a 2^53 rompían `Money.add` con un `RangeError` y dejaban el panel sin leer).
@@ -1666,7 +1671,7 @@ export interface AttentionService {
 
 **Verificar.** `problems` trae como mucho 100, repartidos entre los tipos, y `problemCount` el total. Se puede seguir anotando mientras corre: al final, una transacción corta lee lo que haya cambiado.
 
-**Códigos.** `match`: el libro da las mismas cifras y su historial de entonces sigue ahí. `changed`: algo cambió. Con `historyIntact` en `false`, el historial de entonces se reescribió. En `true` sigue ahí: el cambio está en el historial o, si se hizo por fuera, lo señala `verify`. `unknown`: no salió de este libro. Pedir dos veces el código del mismo informe, sin nada anotado en medio, da el mismo. Emitir uno deja una acción.
+**Códigos.** `match`: el libro da las mismas cifras y su historial de entonces sigue ahí. `changed`: algo cambió. Con `historyIntact` en `false`, el historial de entonces se reescribió. En `true` sigue ahí: el cambio está en el historial o, si se hizo por fuera, lo señala `verify`. `unknown`: no salió de este libro. Pedir dos veces el código del mismo informe, sin nada anotado en medio, da el mismo. Emitir uno deja una acción. El de los libros (`books.issueCode`) guarda además la balanza de su periodo: `booksChanged` dice cuántas cuentas ya no dan lo mismo (también por un asiento o un enlace, que no mueven ningún movimiento); `null`, el código no es de libros.
 
 **Cierres.** Hasta la fecha cerrada no se crea, edita, anula ni restaura nada. El servicio responde `period_closed` con `details.throughDate`, y un trigger lo impide por debajo. Al importar sale como error de cada fila. Guardar sin cambios un movimiento de un periodo cerrado no es un error. El cierre empieza el día siguiente al anterior, guarda saldos, totales y último número de cada cuenta, y emite su código. Solo se reabre el último, y con motivo; si hay contraseña, la interfaz la pide antes con `auth.confirmPassword`, porque el núcleo no sabe quién está delante. `attention` es lo que devuelve `attention.closing`: avisa y no impide cerrar.
 
@@ -1804,8 +1809,10 @@ export interface BooksService {
 - Sin `from`, desde que empieza el año fiscal de `to`; con `null`, desde siempre. Sin `to`, hoy. El año fiscal sale del perfil fiscal (`fiscalYearEnd`). Sin perfil, o si a eso se contestó «no sé», empieza el mes que diga el ajuste del espacio `books.fiscalYearStart` (1 a 12, enero si no se toca).
 - Cada documento dice su `basis`: `accrual` (cuando nace la obligación) o `cash` (cuando se mueve el dinero). Solo el flujo de efectivo es `cash`.
 - Los montos vienen con el signo con el que se leen: un ingreso y un gasto son positivos, y un saldo corrido sigue la naturaleza de su cuenta. Nadie tiene que restar.
-- Toda cifra lleva `open`: qué abrir para ver lo que la forma (el mayor con ese filtro, movimientos, deudas, facturas o enlaces). Toda línea del diario y del mayor lleva `source`: el movimiento, la deuda, la factura o el asiento.
+- Toda cifra lleva `open`: qué abrir para ver lo que la forma (el mayor con ese filtro, movimientos, deudas, facturas o enlaces). Toda línea del diario y del mayor lleva `source`: el movimiento, la deuda, la factura o el asiento. `LedgerBook.netMinor` es lo que se movió en el rango: en ventas, costos y gastos es la cifra del estado que lo abre, y es la que encabeza el mayor; en las demás cuentas manda `closingMinor`.
 - El resultado del ejercicio y el acumulado de años anteriores se calculan al vuelo. No hay asiento de cierre que olvidar.
+- Comparar con «el anterior» cuenta los meses como el espacio (`period.monthStart`). `changeShare` es `null` si antes era cero o si la cifra cambió de signo: de ganar a perder no hay porcentaje que diga algo.
+- El flujo de efectivo ordena cada sección como se cuenta: ventas, costos y gastos, y después lo que movió cuentas por cobrar, tarjetas e impuestos.
 
 **Asientos de ajuste.** Dos o más líneas cuadradas, con número seguido por espacio. Nunca contra una cuenta de dinero (`ledger_account_locked`) ni en un periodo cerrado (`period_closed`). Se anulan con motivo; no se editan ni se borran. Lo que se repite cada mes, como una depreciación, no tiene tabla: `draftFrom(id, 'repeat')` da el mismo asiento un mes después y `'reverse'`, su contrario el día 1 del mes siguiente. Se revisa y se guarda con `adjust`. El historial guarda una copia entera de cada asiento, y con ella `verify` detecta `journal_changed` (3.10).
 
@@ -1822,6 +1829,10 @@ export interface BooksService {
 | `control_adjusted` | review | Un asiento toca por cobrar o por pagar, y ya no suman lo mismo que las deudas |
 
 **Exportar.** `booksToSheets(await cuadra.books.pack(ws, opts), { t, date })` da las hojas para el XLSX que ya hace `features/reports/exporters.ts`: portada, resultados, balance general, flujo, balanza, diario y mayor, con sus totales. Hay además una función por documento en `src/core/export/books.ts`.
+
+**La pantalla.** `src/features/books`: una página, `libros?libro=<resultados|balance|flujo|balanza|mayor|diario|asientos|cuentas|enlaces|revisar|entregar>&periodo=&comparar=<antes|ano|no>`, y las fichas `mayor/:accountId`, `asientos/:entryId`, `asientos/nuevo?de=&como=<repetir|revertir>` y `libros/cuentas/:accountId`. `open.ts` convierte cada `BookOpen` en un enlace; `model.ts` arma los estados una sola vez para la tabla, la lista del teléfono y el papel. En ancho es una tabla con índice a la izquierda; por debajo de 40 rem, una lista. `Paper.tsx` imprime un documento por hoja con su código.
+
+**El periodo de Análisis.** `app/data/period.ts` (`useAnalysisPeriod`) lo lee de `?periodo=`, con el mes del espacio. Las pestañas de Análisis se lo pasan de una a otra porque el destino declara `carries: ['periodo']`. Impuestos solo tiene que usar el mismo gancho.
 
 **Qué se prueba.** `src/test/books.random.test.ts` hace historias al azar con semilla (movimientos, deudas, facturas, impuestos, divididos, fusiones, arqueos, enlaces, asientos y cierres) y comprueba siempre:
 
@@ -2189,7 +2200,10 @@ export interface InvoicesService {
 - **Corregir a qué factura fue un cobro:** el `entryId` está en `InvoiceDetail.payments`. `explicit: false` quiere decir que nadie lo eligió y cubrió lo más viejo.
 - **Descartar** es para borradores y no pide motivo; **anular**, para lo emitido.
 - **El papel:** si `InvoiceDocument.fiscal` es `null`, no puede llamarse comprobante fiscal. El emisor sale del perfil fiscal y de `invoices.issuer` (`settings.setWs`); el logotipo, del espacio.
-- **Hechos tras guardar** (`ChangeEvent.facts`): `invoice_paid`, una por factura que ese cobro dejó sin pendiente, también al emitir de contado; `debt_cleared`, si la persona ya no debe nada. Pueden venir los dos. Solo sale al anotar o enlazar un cobro: restaurarlo o corregir su monto no lo repite.
+- **Hechos tras guardar** (`ChangeEvent.facts`): `invoice_paid`, una por factura que ese cobro dejó sin pendiente, también al emitir de contado; `debt_cleared`, si la persona ya no debe nada. Pueden venir los dos. Solo sale al anotar o enlazar un cobro: restaurarlo o corregir su monto no lo repite. Quien guardó los tiene en `Mutation.facts`, y `useCuadraMutation` dice con ellos una sola cosa en lugar del aviso normal, con el mismo «Deshacer».
+- **«Este año» de una persona** (`contacts.get`) cuenta hasta hoy: lo fechado después no suma, como en Inicio y Análisis.
+- **Juntar dos personas se deshace** con `contacts.unmerge(id)`: devuelve a cada una lo suyo leyendo el historial de la fusión.
+- **Pantallas:** `personas`, `personas/:id`, `personas/:id/estado`, `personas/fiar`, `personas/cobrar` (`?persona`, `?deuda`, `?factura`, `?lado=owe`), `deudas`, `deudas/:id`, `deudas/:id/plazos`, `facturas`, `facturas/nueva` (`?tipo=cotizacion`, `?persona`), `facturas/:id`, `facturas/:id/editar`, `facturas/:id/anular` y `ajustes/documentos`. La vista, la impresión y el PDF salen de la misma maquetación (`features/people/paper`, `app/paper`).
 - **Errores que llevan a otro sitio:** `invoice_has_payments` (lo que hay que anular antes), `contact_exists` (`contactId`), `fiscal_number_used` (`transactionId` o `invoiceId`), `debt_settled` (`debtId`). `invoice_empty` dice en `reason` qué falta: `contact`, `lines`, `total` o `content`.
 - **De qué tablas depende cada lectura**, para `queryDefs.ts`: lo cobrado depende de `transactions`, `debts`, `debt_entries` e `invoice_payments`, no solo de `invoices`. Anular un movimiento cambia el estado de una factura. El nombre de una persona está en `field_options`.
 
@@ -2660,6 +2674,9 @@ Atajos del shell: `Ctrl+K` paleta, `n` anotar, `e`/`s`/`t` entrada/salida/transf
 /e/:wsId/resumen?vista=:viewId&…     → insights      P-10 Resumen configurable (todo el estado en la URL)
 /e/:wsId/informes                    → reports       P-11 Lista de informes
 /e/:wsId/informes/:id                → reports       Informe generado (`resumido`, `detallado` o id de vista)
+/e/:wsId/libros?libro=&periodo=&comparar= → books    Los libros, sus asientos, el catálogo y la entrega (3.11)
+/e/:wsId/mayor/:accountId            → books         El mayor de una cuenta
+/e/:wsId/asientos/:entryId           → books         Un asiento de ajuste (hoja)
 /e/:wsId/historial                   → audit         P-12 Historial general  ?accion=&…
 /e/:wsId/importar                    → import        P-18 Asistente CSV/XLSX en 4 pasos
 /e/:wsId/ajustes                     → settings      P-13 índice de configuración del espacio
@@ -2678,7 +2695,7 @@ Navegación (derivada del registro, sin listas fijas en el shell):
 - **Desde 600 px:** riel con espacio, Anotar, los destinos y Buscar; desde 1024 px se abre y se cierra (`uiStore.railOpen`). Las páginas de la raíz que son de Ajustes (respaldo, plantillas, seguridad) conservan la navegación del último espacio (`RootShell`).
 - **Pestañas:** un destino con dos pantallas o más las enseña como título (`SectionTabs`); en un detalle no salen (`shell/navigation.ts`).
 - **Paleta (Ctrl+K):** las `quickActions`, todas las entradas de navegación más las secciones de ajustes que no tengan ya entrada propia, hasta 5 espacios sin buscar, y las acciones de la app.
-- **Atajos `g` + letra:** `i` Inicio, `m` Movimientos, `c` Cuentas, `r` Resumen, `n` Informes, `h` Historial. Anotar: `e`/`s`/`t` y `r` (Ráfaga, sin `g` delante). `realRegistry.test.ts` comprueba que `findRegistryProblems` no avisa con el registro real.
+- **Atajos `g` + letra:** `i` Inicio, `m` Movimientos, `c` Cuentas, `r` Resumen, `n` Informes, `l` Libros, `h` Historial. Anotar: `e`/`s`/`t` y `r` (Ráfaga, sin `g` delante). `realRegistry.test.ts` comprueba que `findRegistryProblems` no avisa con el registro real.
 
 **Volver.** Cada entrada del historial guarda qué pantalla queda debajo de la hoja y cuántos pasos se han dado dentro. ‹ y el Atrás del sistema vuelven un paso; × los deshace todos. Al volver, la lista recupera su dirección con el filtro, su desplazamiento y el foco en la fila de la que se salió. Sin historial (enlace directo), detrás va `behind` o la portada del destino.
 

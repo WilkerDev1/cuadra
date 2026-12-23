@@ -169,12 +169,19 @@
 }
 
 /* ───────────────────────── Pestañas de sección: son el título ───────────────────────── */
-.sections { min-inline-size: 0; margin-inline: calc(var(--gutter) * -1); }
-.sections ul { display: flex; gap: clamp(var(--s-4), 4cqi, var(--s-8)); overflow-x: auto; scrollbar-width: none; padding-inline: var(--gutter); }
+.sections { --tab-size: clamp(1.25rem, 6.2cqi, 1.75rem); display: grid; gap: var(--s-3); min-inline-size: 0; margin-inline: calc(var(--gutter) * -1); }
+.sections[data-many] { --tab-size: clamp(1.25rem, 5cqi, 1.375rem); }
+.sections ul { display: flex; gap: clamp(var(--s-4), 4cqi, var(--s-8)); overflow-x: auto; scrollbar-width: none; min-inline-size: 0; padding-inline: var(--gutter); scroll-padding-inline: 3rem; }
 .sections ul::-webkit-scrollbar { display: none; }
+.sections ul:is([data-before], [data-after]) { --from: 0rem; --to: 0rem; mask-image: linear-gradient(to right, transparent, #000 var(--from), #000 calc(100% - var(--to)), transparent); }
+.sections ul[data-before] { --from: 2.5rem; }
+.sections ul[data-after] { --to: 2.5rem; }
+.sections[data-many] ul { gap: clamp(var(--s-4), 2.4cqi, var(--s-6)); }
+.sections__actions { padding-inline: var(--gutter); }
+.sections__actions:empty { display: none; }
 .sections a {
   position: relative; display: flex; align-items: center; min-block-size: 3rem;
-  font: var(--type-headline-md); font-size: clamp(1.25rem, 6.2cqi, 1.75rem); letter-spacing: var(--track-headline);
+  font: var(--type-headline-md); font-size: var(--tab-size); letter-spacing: var(--track-headline);
   white-space: nowrap; color: var(--c-on-surface-variant); text-decoration: none;
 }
 .sections a[aria-current] { font-weight: var(--w-bold); color: var(--c-on-surface); }
@@ -191,8 +198,7 @@
   position: absolute; inline-size: 1px; block-size: 1px; margin: 0; padding: 0;
   overflow: hidden; clip-path: inset(50%); white-space: nowrap;
 }
-.shell-main[data-sections] .ui-pagehead:not(:has(.ui-pagehead__actions)) { display: contents; }
-.shell-main[data-sections] .ui-pagehead { min-block-size: 0; }
+.shell-main[data-sections] .ui-pagehead { display: contents; }
 
 /* ───────────────────────── «Más» ───────────────────────── */
 .more { display: grid; gap: var(--s-6); inline-size: 100%; max-inline-size: var(--form-max); margin-inline: auto; }
@@ -258,8 +264,10 @@
   [data-rail="open"] .navitem:focus-visible .navitem__pill { outline: none; }
   [data-rail="open"] .rail .navitem kbd { display: inline; margin-inline-start: auto; font: var(--type-label-md); }
 
-  .shell-main[data-sections] .ui-pagehead:has(.ui-pagehead__actions) { block-size: 3rem; margin-block-start: calc(-3rem - var(--s-4)); justify-content: flex-end; pointer-events: none; }
-  .shell-main[data-sections] .ui-pagehead__actions { pointer-events: auto; }
+  /* Los botones de la pantalla, en la fila de las pestañas: son ellas las que se desplazan si no caben */
+  .sections { grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: var(--s-6); margin-inline-end: 0; }
+  .sections ul { padding-inline-end: 0; }
+  .sections__actions { padding-inline: 0; }
 }
 /* Pantallas bajas: sin aire entre bloques; si aun así no cabe, se desplazan solo los destinos */
 @media (height < 50rem) {
@@ -393,7 +401,7 @@ dialog[open] .ui-toasts { inset-block: calc(4rem + env(safe-area-inset-top)) aut
 }
 .task__gap { flex: 1 1 0; }
 @container task (width >= 60rem) {
-  .task__main--aside { grid-template: auto 1fr / minmax(0, 1fr) 20rem; column-gap: var(--s-8); }
+  .task__main--aside { grid-template: auto 1fr / minmax(0, 1fr) var(--task-aside, 20rem); column-gap: var(--s-8); }
   .task__main--aside .task__aside { grid-area: 1 / 2 / 3 / 3; }
 }
 /* En el teléfono no caben los nombres: la barra, y «Paso 2 de 4» sobre el título. */

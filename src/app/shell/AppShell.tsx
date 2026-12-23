@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, matchRoutes, parsePath, useLocation, useMatches, useNavigationType, useOutlet, useParams, type Location, type RouteObject } from 'react-router';
 import { useT } from '../../i18n';
+import { PageActionsSlot } from '../../ui';
 import { useRememberProfile, useWorkspace } from '../data/hooks';
 import { useDestinations, useSettingsSections } from '../registry/hooks';
 import { InspectorContext } from '../registry/inspector';
@@ -49,6 +50,7 @@ export function AppShell({ routes }: { routes: RouteObject[] }) {
 
   // Panel fijo: el aside existe siempre en ancho amplio; la columna solo se abre mientras alguien lo ocupa.
   const [target, setTarget] = useState<HTMLElement | null>(null);
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
   const [claims, setClaims] = useState(0);
   const claim = useCallback(() => {
     setClaims((n) => n + 1);
@@ -91,9 +93,11 @@ export function AppShell({ routes }: { routes: RouteObject[] }) {
         <main id="main" ref={main} className="shell-main" data-sections={place?.section != null && tabs.length > 0 ? '' : undefined}>
           <ShellBanners />
           {destination !== undefined && place?.section != null && tabs.length > 0 ? (
-            <SectionTabs destination={destination} sections={tabs} current={place.section} wsId={wsId} />
+            <SectionTabs destination={destination} sections={tabs} current={place.section} wsId={wsId} actions={setSlot} />
           ) : null}
-          {missing ? <WorkspaceMissing /> : <PageAt matches={pageMatches} location={page} navigationType={navigationType} />}
+          <PageActionsSlot value={slot}>
+            {missing ? <WorkspaceMissing /> : <PageAt matches={pageMatches} location={page} navigationType={navigationType} />}
+          </PageActionsSlot>
         </main>
         <aside
           ref={setTarget}

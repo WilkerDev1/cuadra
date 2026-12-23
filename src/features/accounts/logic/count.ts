@@ -1,5 +1,5 @@
 // Contar una caja, sin pantalla: lo que se va escribiendo, la cuenta de la venta del día y lo que se lleva al banco.
-import { Money, piecesTotal, type CashDay, type CashFlow, type Currency, type Denomination, type Id, type IsoDate, type Minor, type MoneyParseError, type Result } from '../../../core';
+import { Money, piecesTotal, type CashDay, type CashDayPart, type Currency, type Denomination, type Id, type IsoDate, type Minor, type MoneyParseError, type Result } from '../../../core';
 
 type Parse = (s: string) => Result<Minor, MoneyParseError>;
 
@@ -52,7 +52,7 @@ export interface DayLine {
 
 /** De dónde sale la venta del día: lo contado, más lo que ya había salido, menos lo que no es venta. */
 export function dayLines(day: CashDay, countedMinor: Minor): DayLine[] {
-  const flow = (code: 'out' | 'moved' | 'collected' | 'other', amountMinor: Minor): DayLine => ({ code, amountMinor, ids: day.ids[code satisfies CashFlow] });
+  const flow = (code: 'out' | 'moved' | 'collected' | 'other', amountMinor: Minor): DayLine => ({ code, amountMinor, ids: day.ids[code satisfies CashDayPart] });
   const lines: DayLine[] = [
     { code: 'counted', amountMinor: countedMinor, ids: null },
     flow('out', day.outMinor),

@@ -6,6 +6,7 @@ import { loadBooks } from '../books/context';
 import type { SqlExecutor } from '../ports';
 import { insertSql, recordValues, selectColumns, type ContactRecord, type LedgerLinkRecord } from '../sql/rows';
 import type { Direction, FieldRole, Id, IsoDate, Warning } from '../types';
+import type { TableName } from '../events';
 import type { UowCtx } from '../uow';
 import type { AuditRecordInput } from './audit';
 
@@ -125,6 +126,7 @@ export async function mergeOptionLinks(ctx: UowCtx, input: { workspaceId: Id; so
 }
 
 const FILLED = ['legal_name', 'phone', 'email', 'address', 'notes', 'credit_days', 'credit_limit_minor'] as const;
+const CARD_COLUMNS: ReadonlySet<string> = new Set(['kind', 'tax_id_kind', 'tax_id', ...FILLED]);
 const BLANK = { kind: 'other', legal_name: '', tax_id_kind: null, tax_id: null, phone: '', email: '', address: '', notes: '', credit_days: null, credit_limit_minor: null };
 
 /** Una sola ficha: manda la del destino y lo que le falta sale de la otra. Dos documentos distintos son dos personas. */
@@ -151,7 +153,7 @@ async function mergeContact(ctx: UowCtx, workspaceId: Id, from: ContactRecord | 
   // El documento es de una sola ficha: si no, al buscarlo saldrían dos personas.
   if (from.tax_id !== null) {
     await ctx.tx.run('UPDATE contacts SET tax_id = NULL, tax_id_kind = NULL, updated_at = ? WHERE option_id = ?', [now, from.option_id]);
-    changes.push({ entityId: from.option_id, path: 'contact:tax_id', old: from.tax_id, new: null });
+    changes.push({ entityId: from.option_id, path: 'contact:tax_id', old: from.tax_id, new: null }, { entityId: from.option_id, path: 'contact:tax_id_kind', old: from.tax_id_kind, new: null });
   }
   if (to === undefined || changed.length > 0 || from.tax_id !== null) ctx.touch('contacts');
 }
@@ -222,4 +224,56 @@ async function inheritAccounting(ctx: UowCtx, workspaceId: Id, source: Id, targe
     }
   }
   return differ;
+}
+
+const TABLES_WITH: Readonly<Record<string, readonly string[]>> = {
+  contact_option_id: ['debts', 'invoices', 'vouchers'],
+  holder_option_id: ['sans'],
+  category_option_id: ['invoices'],
+};
+
+/**
+ * Devuelve a cada una lo suyo, leyendo del historial lo que pasó la fusión. Lo que se cambió después, y lo que quedó en un
+ * periodo cerrado, se respeta: solo vuelve lo que sigue como la fusión lo dejó.
+ */
+export async function splitOptionLinks(ctx: UowCtx, input: { source: Id; target: Id; closed: IsoDate | null; merged: ReadonlyArray<{ entityId: Id | null; path: string; old?: unknown; new?: unknown }> }): Promise<Changes> {
+  const { source, target, closed } = input;
+  const now = ctx.clock.now().toISOString();
+  const changes: Changes = [];
+  for (const c of input.merged) {
+    const id = c.entityId;
+    if (id === null) continue;
+    const back = (table: TableName) => {
+      changes.push({ entityId: id, path: c.path, old: c.new, new: c.old });
+      ctx.touch(table);
+    };
+    if (c.path.startsWith('field:')) {
+      const params = { source, target, id, field: c.path.slice('field:'.length) };
+      const tx = await ctx.tx.run(
+        `UPDATE transaction_field_values SET value_option_id = :source WHERE transaction_id = :id AND field_id = :field AND value_option_id = :target
+           AND EXISTS (SELECT 1 FROM transactions t WHERE t.id = :id AND t.date > :closed)`,
+        { ...params, closed: closed ?? '' },
+      );
+      if (tx.changes > 0) back('transaction_field_values');
+      else if ((await ctx.tx.run('UPDATE schedule_field_values SET value_option_id = :source WHERE schedule_id = :id AND field_id = :field AND value_option_id = :target', params)).changes > 0) back('schedule_field_values');
+    } else if (c.path in TABLES_WITH) {
+      for (const table of TABLES_WITH[c.path]!) {
+        const open = table === 'invoices' ? " AND status = 'draft'" : '';
+        if ((await ctx.tx.run(`UPDATE ${table} SET ${c.path} = ?, updated_at = ? WHERE id = ? AND ${c.path} = ?${open}`, [source, now, id, target])).changes > 0) back(table as TableName);
+      }
+    } else if (c.path === 'merged_into_id' && id !== source) {
+      if ((await ctx.tx.run('UPDATE field_options SET merged_into_id = ?, updated_at = ? WHERE id = ? AND merged_into_id = ?', [source, now, id, target])).changes > 0) back('field_options');
+    }
+  }
+  // La ficha: primero suelta la que lo heredó y luego lo recupera la otra, que un documento es de una sola.
+  for (const card of [target, source]) {
+    const rows = input.merged.filter((c) => c.entityId === card && c.path.startsWith('contact:')).map((c) => ({ ...c, column: c.path.slice('contact:'.length) }));
+    const current = await ctx.tx.get<Record<string, string | number | null>>(`SELECT ${selectColumns('contacts')} FROM contacts WHERE option_id = ?`, [card]);
+    const mine = rows.filter((c) => CARD_COLUMNS.has(c.column) && current !== undefined && current[c.column] === (c.new ?? null));
+    if (mine.length === 0) continue;
+    await ctx.tx.run(`UPDATE contacts SET ${mine.map((c) => `${c.column} = ?`).join(', ')}, updated_at = ? WHERE option_id = ?`, [...mine.map((c) => (c.old ?? null) as string | number | null), now, card]);
+    changes.push(...mine.map((c) => ({ entityId: card, path: c.path, old: c.new, new: c.old })));
+    ctx.touch('contacts');
+  }
+  return changes;
 }

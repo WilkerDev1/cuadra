@@ -6,7 +6,7 @@
 //   celebrate  algo de verdad acabó (un mes, una deuda); la segunda del mismo tipo en un día baja a confirm
 //
 // El sello no es un adorno del nivel: sale solo cuando dos cuentas hechas por separado dan lo mismo.
-import type { ChangeEvent, Id, ImportResult, Minor } from '../../core';
+import type { ChangeEvent, DomainFact, Id, ImportResult, Minor } from '../../core';
 
 export type MomentLevel = 'response' | 'confirm' | 'celebrate';
 
@@ -20,6 +20,9 @@ const LEVEL = {
   cash_matched: 'confirm',
   statement_balanced: 'confirm',
   statement_done: 'celebrate',
+  debt_cleared: 'confirm',
+  invoice_paid: 'confirm',
+  debt_settled: 'celebrate',
 } as const satisfies Record<string, MomentLevel>;
 
 export type MomentKind = keyof typeof LEVEL;
@@ -75,6 +78,9 @@ export const cashMatched = (accountId: Id): Moment => moment('cash_matched', { s
 /** Se terminó una conciliación. El sello ya estaba puesto desde que la diferencia llegó a cero. */
 export const statementDone = (statementId: Id, params: { name: string; date: string }): Moment => moment('statement_done', { subjectId: statementId, stamp: true, params });
 
+/** Se dio por pagada una deuda: se acabó. La que se perdona no se celebra. */
+export const debtSettled = (debtId: Id): Moment => moment('debt_settled', { subjectId: debtId });
+
 // ── Lo que dice el libro ──────────────────────────────────────────────────────────────
 
 export interface MomentContext {
@@ -93,25 +99,25 @@ export function isUnattended(reason: string): boolean {
 }
 
 /**
- * El momento que trae un cambio del libro, o `null`.
- *
- * Lo saca de `facts`: umbrales que el núcleo sabe que se cruzaron. El motivo (`reason`) no sirve en su lugar:
+ * El momento que trae un cambio del libro, o `null`. Sale de los hechos del evento (`core/facts.ts`), no del motivo:
  * `debts.settle` no dice si se pagó o se perdonó, y `backup.markVerified` suena también al restaurar.
  *
- * Faltan la deuda, la factura y la meta: sus pantallas siguen diciéndolo con su aviso, y un hecho tiene una sola
- * respuesta. AQUÍ SE ENCHUFAN, uno a uno y a la vez que se quita ese aviso:
- *   1. añadir el tipo a `LEVEL` y su texto a `moments.ts`;
- *   2. escribir su constructor, con sello solo si se compararon dos cifras (la conciliación y el lote sí; una deuda o
- *      una factura en cero, no);
- *   3. devolverlo desde `factOf`.
- * `MomentProvider` ya escucha los cambios y reproduce lo que salga de esta función.
+ * Un hecho nuevo: su tipo en `LEVEL`, su texto en `moments.ts` y su línea en `FACTS`. La pantalla que lo provoca no lo
+ * repite: si tiene «Deshacer», pasa el mismo momento a `playMoment` con su aviso y sale ese (`stage.ts`).
  */
 export function momentOf(e: ChangeEvent, ctx: MomentContext): Moment | null {
-  const fact = isUnattended(e.reason) ? null : factOf(e);
+  const fact = isUnattended(e.reason) ? null : factOf(e.facts);
   return fact === null ? null : grade(fact, ctx);
 }
 
-function factOf(e: ChangeEvent): Moment | null {
-  for (const f of e.facts) if (f.fact === 'statement_balanced') return moment('statement_balanced', { subjectId: f.statementId, stamp: true });
+/** Cobrar la última factura de alguien también deja su cuenta en cero: se dice lo de la factura, que es lo que se hizo. */
+export function factOf(facts: readonly DomainFact[]): Moment | null {
+  const paid = facts.find((f) => f.fact === 'invoice_paid');
+  if (paid !== undefined) return moment('invoice_paid', { subjectId: paid.invoiceId, params: { number: paid.number } });
+  const cleared = facts.find((f) => f.fact === 'debt_cleared');
+  if (cleared !== undefined) return moment('debt_cleared', { subjectId: cleared.debtId, params: { name: cleared.name }, announce: cleared.side === 'owed' ? 'moments.debt_cleared' : 'moments.debt_cleared_owe' });
+  const balanced = facts.find((f) => f.fact === 'statement_balanced');
+  // Aquí sí se compararon dos cifras, la del banco y la del libro: lleva sello.
+  if (balanced !== undefined) return moment('statement_balanced', { subjectId: balanced.statementId, stamp: true });
   return null;
 }

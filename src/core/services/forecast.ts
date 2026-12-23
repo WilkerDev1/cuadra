@@ -10,11 +10,13 @@
 // - Una deuda con vencimiento aún no tiene cuenta: cuenta en el total, no al mirar unas cuentas concretas.
 import { addDays } from '../dates';
 import { DomainError } from '../errors';
+import { Money } from '../money';
 import { addCapped as add, projectDays, type DayMove } from '../projection';
-import type { Forecast, Id, IsoDate, Minor } from '../types';
+import type { Forecast, Id, IsoDate, Minor, ScheduleRule } from '../types';
 import { readTx, type CoreDeps } from '../uow';
 import { effectOn, spaceMoney, totalAvailable } from './balances';
-import { agendaItems, loadUpcoming, toView, type ScheduleAgendaItem } from './schedules';
+import { rowsOf } from './schedule-store';
+import { agendaItems, loadUpcoming, patchRule, toView, type ScheduleAgendaItem, type UpcomingState } from './schedules';
 
 export interface ForecastView extends Forecast {
   /** Lo que se sumó, con lo atrasado delante. Mirando unas cuentas, solo lo que las toca. */
@@ -37,20 +39,44 @@ export interface MonthlyOverview {
   items: Array<{ scheduleId: Id; kind: 'income' | 'expense'; description: string; monthlyMinor: Minor; amountIsEstimate: boolean }>;
 }
 
+/** Un cambio de un fijo que se quiere ver antes de guardarlo. */
+export interface TryingChange {
+  scheduleId: Id;
+  rule?: Partial<ScheduleRule>;
+  amountMinor?: Minor;
+}
+
+/** El estado como si `change` ya estuviera guardado, con las mismas reglas que `schedules.update`. */
+function withChange(st: UpcomingState, change: TryingChange): UpcomingState {
+  const prev = st.schedules.find((s) => s.id === change.scheduleId);
+  if (prev === undefined) throw new DomainError('not_found', { entity: 'schedule', id: change.scheduleId });
+  if (change.amountMinor !== undefined && (!Money.isValidAmount(change.amountMinor) || change.amountMinor === 0)) throw new DomainError('invalid_amount', { amount: change.amountMinor });
+  const own = rowsOf(st.rows, prev.id);
+  const { rule, covered } = change.rule === undefined ? { rule: prev.rule, covered: [] } : patchRule(prev.rule, change.rule, own, st.today);
+  const next = { ...prev, rule, amountMinor: change.amountMinor ?? prev.amountMinor };
+  return {
+    ...st,
+    schedules: st.schedules.map((s) => (s === prev ? next : s)),
+    rows: new Map(st.rows).set(prev.id, new Map([...own, ...covered.map((due) => [due, { status: 'skipped' as const, transactionId: null }] as const)])),
+  };
+}
+
 export interface ForecastService {
-  get(workspaceId: Id, opts: { days: 30 | 60 | 90; accountIds?: readonly Id[] }): Promise<ForecastView>;
+  /** `trying`: la misma proyección como quedaría con ese fijo cambiado. No guarda nada. */
+  get(workspaceId: Id, opts: { days: 30 | 60 | 90; accountIds?: readonly Id[]; trying?: TryingChange }): Promise<ForecastView>;
   /** Fijos en marcha (ni en pausa ni terminados), sin transferencias. */
   monthly(workspaceId: Id): Promise<MonthlyOverview>;
 }
 
 export function createForecastService(deps: CoreDeps): ForecastService {
   return {
-    async get(workspaceId, { days, accountIds }) {
+    async get(workspaceId, { days, accountIds, trying }) {
       if (!Number.isInteger(days) || days < 1 || days > 366) throw new RangeError(`días de proyección inválidos: ${String(days)}`);
       const from = deps.clock.today();
       const to = addDays(from, days);
       return readTx(deps, async (tx) => {
-        const st = await loadUpcoming(tx, workspaceId, from);
+        const saved = await loadUpcoming(tx, workspaceId, from);
+        const st = trying === undefined ? saved : withChange(saved, trying);
         const only = accountIds === undefined ? null : [...new Set(accountIds)];
         for (const id of only ?? []) if (!st.ws.accounts.has(id)) throw new DomainError('not_found', { entity: 'account', id });
         const money = await spaceMoney(tx, workspaceId, from);

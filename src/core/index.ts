@@ -5,6 +5,7 @@ import { createEventBus, type ChangeEvent } from './events';
 import { defaultIdGen } from './ids';
 import type { Clock, IdGen, SqlDriver, SqlDriverInfo } from './ports';
 import { createAccountsService, type AccountsService } from './services/accounts';
+import { createAllocationService, type AllocationService } from './services/allocation';
 import { createAttachmentsService, type AttachmentsService } from './services/attachments';
 import { createAuditService, createAuditWriter, type AuditService } from './services/audit';
 import { createAuthService, type AuthService } from './services/auth';
@@ -113,6 +114,8 @@ export interface Cuadra {
   readonly cards: CardsService;
   /** Lo que queda para gastar hasta el próximo ingreso fijo. */
   readonly payday: PaydayService;
+  /** Repartir lo que llegó: apartar y pasar a ahorros en una acción. */
+  readonly allocation: AllocationService;
   /** Gastos hormiga. */
   readonly smallSpend: SmallSpendService;
   /** Partir una cuenta con alguien. */
@@ -177,6 +180,7 @@ export function createCuadra(deps: CuadraDeps): Cuadra {
   };
   const iterations = deps.pbkdf2Iterations;
   const reports = createReportsService(core);
+  const books = createBooksService(core, reports);
   const backup = createBackupService(core, {
     ...(deps.appVersion === undefined ? {} : { appVersion: deps.appVersion }),
     ...(deps.copies === undefined ? {} : { copies: deps.copies }),
@@ -215,6 +219,7 @@ export function createCuadra(deps: CuadraDeps): Cuadra {
     sans: createSansService(core),
     cards: createCardsService(core),
     payday: createPaydayService(core),
+    allocation: createAllocationService(core),
     smallSpend: createSmallSpendService(core),
     share: createShareService(core),
     transferTax: createTransferTaxService(core),
@@ -229,7 +234,7 @@ export function createCuadra(deps: CuadraDeps): Cuadra {
     goals: createGoalsService(core),
     attachments: createAttachmentsService(core),
     relations: createRelationsService(core),
-    integrity: createIntegrityService(core, reports),
+    integrity: createIntegrityService(core, reports, books),
     closings,
     monthClose: createMonthCloseService(closings),
     clients: createClientsService(core),
@@ -237,7 +242,7 @@ export function createCuadra(deps: CuadraDeps): Cuadra {
     reconciliation: createReconciliationService(core),
     signals,
     attention,
-    books: createBooksService(core),
+    books,
     usage: createUsageService(core),
     subscribe: (listener) => events.subscribe(listener),
     info: Object.freeze({ driver: deps.driver.info, schemaVersion: deps.schemaVersion ?? 0 }),
@@ -402,6 +407,7 @@ export {
   type InvoiceState,
   type InvoiceTotals,
 } from './invoice-math';
+export { paperOf, type PaperInput } from './invoice-paper';
 export {
   matchesContact,
   statementText,
@@ -478,7 +484,7 @@ export type {
   UnbudgetedRow,
 } from './services/budgets';
 export type { BulkChangeResult, BulkSelection, BulkService, BulkSkip, BulkSkipReason, ReclassifyInput, SimilarMovements } from './services/bulk';
-export type { CashClue, CashComparison, CashCounted, CashFlow, CashCountInput, CashDay, CashDeposit, CashExpectation, CashExplanation, CashMovement, CashService } from './services/cash';
+export type { CashClue, CashComparison, CashCounted, CashCountInput, CashDay, CashDayPart, CashDeposit, CashExpectation, CashExplanation, CashMovement, CashService } from './services/cash';
 export type { ClosingPreview, ClosingsService, ClosingSuggestion } from './services/closings';
 export type {
   DebtChargeInput,
@@ -493,6 +499,8 @@ export type {
   DebtsService,
   DebtTotals,
 } from './services/debts';
+export { MAX_CREDIT_DAYS } from './services/contacts';
+export { debtMovementKind } from './services/debts';
 export type {
   ContactBalance,
   ContactDetail,
@@ -737,4 +745,9 @@ export { transferTax } from './fiscal/do/rates';
 export { cardCycle, installments, type CardBill, type CardTerms } from './card-cycle';
 export type { CardView } from './services/cards';
 export type { PaydayView } from './services/payday';
+export { afterSharing } from './payday';
+export type { AllocationInput, AllocationView, Arrival } from './services/allocation';
+export type { TryingChange } from './services/forecast';
+export type { NotedDate } from './services/schedules';
+export type { GoalsOverview } from './services/goals';
 export { evenShares, sharesOf } from './share-bill';

@@ -112,6 +112,7 @@ export default {
   'audit.option.deactivate': 'Se desactivó la opción «{label}»',
   'audit.option.reactivate': 'Se reactivó la opción «{label}»',
   'audit.option.delete': 'Se borró la opción sin usar «{label}»',
+  'audit.contact.unmerge': '«{name}» volvió a ir aparte de «{target}»',
   'audit.option.merge': '{movedCount, plural, =0 {«{sourceLabel}» se fusionó con «{targetLabel}»} one {«{sourceLabel}» se fusionó con «{targetLabel}» (# movimiento)} other {«{sourceLabel}» se fusionó con «{targetLabel}» (# movimientos)}}',
 
   // ── Vistas guardadas ──
@@ -133,6 +134,8 @@ export default {
   'audit.schedule.skip': 'Se omitió «{description}» del {dueDate}',
   'audit.schedule.skip_many': '{count, plural, one {Se omitió # fecha de los fijos} other {Se omitieron # fechas de los fijos}}',
   'audit.schedule.unskip': 'Se recuperó «{description}» del {dueDate}',
+  'audit.schedule.undo': '{count, plural, one {Se deshizo «{description}» del {dueDate}: vuelve a estar pendiente} other {Se deshicieron # fechas de los fijos: vuelven a estar pendientes}}',
+  'audit.schedule.reopen': '{skipped, plural, =0 {Se volvió a poner el fijo «{description}»} one {Se volvió a poner el fijo «{description}» (se omitió # fecha)} other {Se volvió a poner el fijo «{description}» (se omitieron # fechas)}}',
 
   // ── Deudas ──
   'audit.debt.create': 'Se anotó la deuda «{name}»',
@@ -240,6 +243,8 @@ export default {
   'audit.goal.put': 'Se metió dinero en el apartado «{name}»',
   'audit.goal.take': 'Se sacó dinero del apartado «{name}»',
   'audit.goal.put_many': '{count, plural, one {Se metió dinero en # apartado} other {Se metió dinero en # apartados}}',
+  'audit.allocation.apply': 'Se repartió lo que había para gastar',
+  'audit.allocation.undo': 'Se deshizo un reparto',
   'audit.goal.close': 'Se cerró el apartado «{name}»',
   'audit.goal.reopen': 'Se reabrió el apartado «{name}»',
 

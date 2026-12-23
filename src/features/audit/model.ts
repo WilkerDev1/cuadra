@@ -1,16 +1,17 @@
 // Historial general: lógica pura (filtros ⇄ URL, agrupar por día, texto legible de cada cambio, enlaces).
 import { isIsoDate, presetRange, toIsoDate } from '../../core';
-import type { AuditAction, AuditEntry, DateRange, Field, Id, IsoDate, Minor, PeriodPreset, PeriodRules, TxKind } from '../../core';
+import type { AuditAction, AuditEntry, DateRange, Field, Id, IsoDate, Minor, PeriodPreset, PeriodRules, ScheduleRule, TxKind } from '../../core';
 import { PERIOD_PRESETS } from '../../core';
+import { ruleWords } from '../../app/data/ruleWords';
 import { hrefFor } from '../../app/registry/links';
-import { dayDiff, formatMonthName, formatWeekdayName } from '../../i18n/format';
+import { dayDiff, formatDate, formatMonthName, formatWeekdayName } from '../../i18n/format';
 
 // ── Filtros ─────────────────────────────────────────────────────────────────────────────
 
 /** Grupos de acciones que ofrece el filtro (varias acciones del núcleo se juntan en un solo concepto). */
 export const ACTION_GROUPS = {
-  record: ['create', 'batch_create', 'import'],
-  edit: ['edit', 'merge', 'budget', 'reserve', 'attach', 'detach'],
+  record: ['create', 'batch_create', 'import', 'issue', 'post'],
+  edit: ['edit', 'merge', 'budget', 'reserve', 'attach', 'detach', 'settle', 'skip', 'pause', 'resume', 'end'],
   void: ['void', 'batch_void'],
   restore: ['restore', 'batch_restore'],
   check: ['count', 'reconcile'],
@@ -21,7 +22,7 @@ export type ActionGroup = keyof typeof ACTION_GROUPS;
 export const ACTION_GROUP_KEYS = Object.keys(ACTION_GROUPS) as ActionGroup[];
 
 /** Tipos de elemento que escribe el núcleo en el historial. */
-export const ENTITY_TYPES = ['transaction', 'transfer', 'batch', 'account', 'cash_count', 'statement', 'field', 'option', 'view', 'workspace', 'settings'] as const;
+export const ENTITY_TYPES = ['transaction', 'transfer', 'batch', 'account', 'cash_count', 'statement', 'schedule', 'budget', 'goal', 'debt', 'invoice', 'field', 'option', 'view', 'workspace', 'settings'] as const;
 export type EntityKey = (typeof ENTITY_TYPES)[number];
 
 export interface AuditFilters {
@@ -133,11 +134,11 @@ export function mergePages(pages: ReadonlyArray<{ items: AuditEntry[] }>): Audit
 
 // ── Qué dice cada entrada ───────────────────────────────────────────────────────────────
 
-/** Solo parámetros que el texto puede interpolar (el resto, objetos o booleanos, no). */
+/** Solo parámetros que el texto puede interpolar (el resto, objetos o booleanos, no). Una fecha va escrita como se lee. */
 export function textParams(params: AuditEntry['params']): Record<string, string | number> {
   const out: Record<string, string | number> = {};
   for (const [k, v] of Object.entries(params ?? {})) {
-    if (typeof v === 'string' || typeof v === 'number') out[k] = v;
+    if (typeof v === 'string' || typeof v === 'number') out[k] = typeof v === 'string' && isIsoDate(v) ? formatDate(v) : v;
   }
   return out;
 }
@@ -160,6 +161,8 @@ export function entryAmount(e: AuditEntry): { minor: Minor; kind: TxKind | undef
 /** Clave del rótulo de la acción: «Anotado» es solo de movimientos; crear una vista, un campo o una cuenta es «Creación». */
 export function actionLabelKey(e: Pick<AuditEntry, 'action' | 'entityType'>): string {
   const recorded = e.entityType === 'transaction' || e.entityType === 'transfer' || e.entityType === 'split' || e.entityType === 'batch' || e.entityType === null;
+  // «Reabrir» es de un mes o de una deuda: no es lo mismo.
+  if (e.action === 'reopen' && e.entityType === 'debt') return 'action.reopen_debt';
   return e.action === 'create' && !recorded ? 'action.created' : `action.${e.action}`;
 }
 
@@ -172,9 +175,9 @@ export function dayHeading(day: IsoDate, today: IsoDate): string {
   return new Intl.DateTimeFormat('es-DO', { weekday: 'long', timeZone: 'UTC' }).format(new Date(Date.UTC(y, m - 1, d, 12)));
 }
 
-export type LinkKind = 'transaction' | 'transfer' | 'batch' | 'account' | 'count';
+export type LinkKind = 'transaction' | 'transfer' | 'batch' | 'account' | 'count' | 'schedule' | 'goal' | 'debt' | 'invoice' | 'contact';
 
-/** A qué pantalla lleva la entrada (movimiento, lote o cuenta); `null` si no hay a dónde. */
+/** A qué pantalla lleva la entrada; `null` si no hay a dónde. */
 export function entryTarget(e: AuditEntry, wsId: Id): { to: string; kind: LinkKind } | null {
   switch (e.entityType) {
     case 'transaction':
@@ -191,8 +194,18 @@ export function entryTarget(e: AuditEntry, wsId: Id): { to: string; kind: LinkKi
     }
     case 'account':
       return e.entityId === null ? null : { to: hrefFor({ type: 'account', id: e.entityId }, wsId), kind: 'account' };
+    case 'schedule':
+      return e.entityId === null ? null : { to: hrefFor({ type: 'schedule', id: e.entityId }, wsId), kind: 'schedule' };
+    case 'goal':
+      return e.entityId === null ? null : { to: hrefFor({ type: 'goal', id: e.entityId }, wsId), kind: 'goal' };
     case 'cash_count':
       return e.entityId === null ? null : { to: hrefFor({ type: 'count', id: e.entityId }, wsId), kind: 'count' };
+    case 'debt':
+    case 'invoice':
+      return e.entityId === null ? null : { to: hrefFor({ type: e.entityType, id: e.entityId }, wsId), kind: e.entityType };
+    // Una persona es una opción de su lista: la distingue lo que dice la entrada.
+    case 'option':
+      return e.entityId === null || !e.message.startsWith('audit.contact.') ? null : { to: hrefFor({ type: 'contact', id: e.entityId }, wsId), kind: 'contact' };
     default:
       return null;
   }
@@ -240,13 +253,21 @@ function plain(v: unknown): string | null {
   return JSON.stringify(v);
 }
 
+/** Lo que el mensaje ya dice, y los identificadores, que no le dicen nada a nadie. */
+const HIDDEN: ReadonlySet<string> = new Set([
+  '*', 'closed_at', 'account_id', 'to_account_id', 'debt_id', 'settled_as', 'color', 'active', 'merged_into_id', 'paused_at', 'ended_at', 'cancelled_on', 'subscription', 'schedule',
+]);
+/** La ficha de una persona, con los mismos nombres que en su pantalla. Lo que no está (qué tipo de documento es) no se enseña. */
+const SHEET_LABELS: Record<string, string | undefined> = {
+  legal_name: 'contacts.legalName', tax_id: 'contacts.taxId', phone: 'contacts.phone', email: 'contacts.email', address: 'contacts.address', notes: 'contacts.notes', credit_days: 'contacts.creditDays', credit_limit_minor: 'contacts.limit',
+};
+
 /**
  * Un cambio como línea legible: «Monto  RD$1,500.00 → RD$1,850.00». Devuelve `null` para lo que no se muestra
  * (la instantánea `*` de un alta, ya resumida en el mensaje).
  */
 export function describeChange(c: AuditEntry['changes'][number], ctx: ChangeContext): ChangeLine | null {
-  // Lo que el mensaje ya dice, y los identificadores, que no le dicen nada a nadie.
-  if (c.path === '*' || c.path === 'closed_at' || c.path === 'account_id') return null;
+  if (HIDDEN.has(c.path) || /^(entry|voucher|occurrence):/.test(c.path)) return null;
   const known = (label: string, map: (v: unknown) => string | null): ChangeLine => ({ label, old: map(c.old), new: map(c.new), path: c.path });
   switch (c.path) {
     case 'amount_minor':
@@ -254,6 +275,8 @@ export function describeChange(c: AuditEntry['changes'][number], ctx: ChangeCont
       return known(ctx.t(`auditlog.path.${c.path}`), (v) => (typeof v === 'number' && Number.isSafeInteger(v) ? ctx.formatMoney(v) : plain(v)));
     case 'date':
     case 'target_date':
+    case 'due_date':
+    case 'trial_ends_on':
       return known(ctx.t(`auditlog.path.${c.path}`), (v) => (typeof v === 'string' && isIsoDate(v) ? ctx.formatDate(v) : plain(v)));
     case 'kind':
       return known(ctx.t('auditlog.path.kind'), (v) => (typeof v === 'string' ? ctx.t(`ui.kind.${v}`) : plain(v)));
@@ -261,6 +284,18 @@ export function describeChange(c: AuditEntry['changes'][number], ctx: ChangeCont
       return known(ctx.t('auditlog.path.direction'), (v) => (v === 'in' || v === 'out' ? ctx.t(`auditlog.value.${v}`) : plain(v)));
     case 'status':
       return known(ctx.t('auditlog.path.status'), (v) => (v === 'active' || v === 'voided' ? ctx.t(`auditlog.value.${v}`) : plain(v)));
+    case 'label':
+      return known(ctx.t('auditlog.path.name'), plain);
+    case 'contact_option_id': {
+      const people = ctx.fields.flatMap((f) => (f.role === 'contact' ? f.options : []));
+      return known(ctx.t('contacts.who'), (v) => people.find((o) => o.id === v)?.label ?? null);
+    }
+    case 'mode':
+      return known(ctx.t('upcoming.fact.mode'), (v) => (v === 'auto' || v === 'confirm' ? ctx.t(`upcoming.mode.${v}`) : plain(v)));
+    case 'amount_is_estimate':
+      return known(ctx.t('upcoming.form.estimate'), (v) => ctx.t(v === true ? 'auditlog.value.yes' : 'auditlog.value.no'));
+    case 'rule':
+      return known(ctx.t('auditlog.path.rule'), (v) => (isObj(v) ? ruleWords(v as unknown as ScheduleRule, ctx.t) : plain(v)));
     case 'name':
     case 'description':
     case 'notes':
@@ -268,6 +303,11 @@ export function describeChange(c: AuditEntry['changes'][number], ctx: ChangeCont
       return known(ctx.t(`auditlog.path.${c.path}`), plain);
     default:
       break;
+  }
+  if (c.path.startsWith('contact:')) {
+    const key = SHEET_LABELS[c.path.slice('contact:'.length)];
+    if (key === undefined) return null;
+    return known(ctx.t(key), (v) => (typeof v !== 'number' ? plain(v) : c.path === 'contact:credit_limit_minor' ? ctx.formatMoney(v) : ctx.t('contacts.days', { n: v })));
   }
   if (c.path.startsWith('budget:')) {
     return known(ctx.t('auditlog.path.budget'), (v) => (typeof v === 'number' ? ctx.formatMoney(v) : plain(v)));
