@@ -595,12 +595,16 @@
 .lg-t .lg-t__row[data-marked] td { background: var(--c-secondary-container); }
 
 /* ---------- Cambiar en bloque, parecidos y preguntas ---------- */
-.lg-bulk { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-4); }
+.lg-bulk { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-5); }
 .lg-bulk p { margin: 0; }
 .lg-bulk__count { font: var(--type-title-md); overflow-wrap: anywhere; }
-.lg-bulk__preview { display: grid; gap: var(--s-1); font: var(--type-body-md); color: var(--c-on-surface-variant); }
-.lg-asked { display: grid; justify-items: start; gap: var(--s-2); }
-.lg-asked .lg-dl { inline-size: 100%; }
+.lg-bulk__preview, .lg-bulk__preview section, .lg-bulk__value { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: var(--s-3); }
+.lg-bulk__preview > *, .lg-bulk__preview section > *, .lg-bulk__value > .ui-field { inline-size: 100%; }
+.lg-bulk__preview h2 { margin: 0; font: var(--type-title-sm); color: var(--c-on-surface-variant); }
+.lg-bulk__set { display: flex; flex-wrap: wrap; gap: var(--s-2); margin: 0; padding: 0; border: 0; min-inline-size: 0; }
+.lg-bulk__set legend { padding: 0; margin-block-end: var(--s-2); font: var(--type-label-lg); }
+.lg-bulk__set .ui-field__error { flex-basis: 100%; }
+.lg-asked { display: grid; gap: var(--s-2); margin: 0; }
 /* Tarjeta de crédito: el corte por pagar */
 .card-bill { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-3) var(--s-6); padding: var(--s-4) var(--s-5); border-radius: var(--shape-lg); background: var(--card); }
 .card-bill__main { display: grid; justify-items: start; gap: var(--s-1); }

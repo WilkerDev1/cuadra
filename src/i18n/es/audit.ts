@@ -62,8 +62,6 @@ export default {
   'audit.batch.import': '{count, plural, one {Se importó # movimiento} other {Se importaron # movimientos}}',
   'audit.batch.void': '{count, plural, one {Se anuló el lote «{label}» (# movimiento)} other {Se anuló el lote «{label}» (# movimientos)}}',
   'audit.batch.restore': '{count, plural, one {Se restauró el lote «{label}» (# movimiento)} other {Se restauró el lote «{label}» (# movimientos)}}',
-  'audit.fiscal.profile': 'Se cambió el perfil fiscal',
-  'audit.fiscal.profile_from': 'Se cambió el perfil fiscal desde el {from}',
   'audit.bulk.reclassify': '{count, plural, one {Se cambió # movimiento} other {Se cambiaron # movimientos}} a «{what}»',
   'audit.bulk.date': '{count, plural, one {Se cambió la fecha de # movimiento} other {Se cambió la fecha de # movimientos}} al {date}',
   'audit.bulk.account': '{count, plural, one {# movimiento pasó} other {# movimientos pasaron}} a «{to}»',

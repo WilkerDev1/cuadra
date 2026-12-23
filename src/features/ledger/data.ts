@@ -1,12 +1,15 @@
 // Datos y estado compartidos por las pantallas del libro.
 import { useCallback, useMemo } from 'react';
 import { useSearchParams } from 'react-router';
-import type { Account, Batch, Currency, DateRange, Field, Id, TransactionRow, TxFilter } from '../../core';
+import { transactionsToSheet, type Account, type Batch, type BulkMove, type BulkSelection, type Cuadra, type Currency, type DateRange, type Field, type FieldValue, type Id, type TransactionRow, type TxFilter } from '../../core';
 import { useCuadra } from '../../app/data/CuadraProvider';
+import type { ExportSource } from '../../app/data/ExportButton';
 import { useAccounts, useFields, useWorkspace, useWorkspaceId } from '../../app/data/hooks';
 import { TX_TABLES } from '../../app/data/queryDefs';
 import { useCuadraQuery } from '../../app/data/useCuadraQuery';
-import { getLocale } from '../../i18n/format';
+import { useReversible } from '../../app/data/useReversible';
+import { useToday } from '../../app/state/day';
+import { useT } from '../../i18n';
 import { DEFAULT_CURRENCY } from '../../ui';
 import { readLedgerSearch, writeLedgerSearch } from '../../app/data/txFilterUrl';
 
@@ -44,7 +47,7 @@ export function useUrlFilter(opts: { defaultPeriod: DateRange; fixedAccountId?: 
 }
 
 /** Todas las filas del filtro (para exportar): páginas de 500 hasta el final. */
-export function useFetchAll() {
+function useFetchAll() {
   const cuadra = useCuadra();
   const ws = useWorkspaceId();
   return useCallback(
@@ -62,6 +65,45 @@ export function useFetchAll() {
   );
 }
 
+/** Lo que se hace a lo marcado: poner campos, o cambiar fecha, cuenta, impuestos o estado. */
+export type BulkCall = { set: Readonly<Record<Id, FieldValue | null>> } | { move: BulkMove };
+
+/** `reconciled`: también lo ya conciliado. Solo cuenta al poner campos: el monto, la fecha y la cuenta de eso no cambian. */
+export const sendBulk = (c: Cuadra, workspaceId: Id, select: BulkSelection, call: BulkCall, opts: { reconciled?: boolean; dryRun?: boolean } = {}) => {
+  const dryRun = opts.dryRun === true;
+  return 'set' in call
+    ? c.bulk.reclassify({ workspaceId, select, set: call.set, dryRun, ...(opts.reconciled === true ? { include: ['reconciled'] } : {}) })
+    : c.bulk.move({ workspaceId, select, change: call.move, dryRun });
+};
+
+/** Cambiar en bloque al momento, con su aviso y «Deshacer». */
+export function useBulkApply() {
+  const cuadra = useCuadra();
+  const ws = useWorkspaceId();
+  const run = useReversible();
+  return (select: BulkSelection, call: BulkCall, toast: { key: string; params: Record<string, string | number> }, opts: { reconciled?: boolean } = {}) =>
+    run(async () => {
+      const action = (await sendBulk(cuadra, ws, select, call, opts)).auditActionId;
+      return async () => (action === null ? undefined : cuadra.bulk.revert(action));
+    }, toast);
+}
+
+/** Lo que se exporta de un filtro, menos lo quitado a mano. */
+export function useExportSource() {
+  const t = useT();
+  const fetchAll = useFetchAll();
+  const currency = useCurrency();
+  const today = useToday();
+  const { accounts, fields } = useLookups();
+  return (name: string, select: { filter: TxFilter; except?: readonly Id[] }): ExportSource => {
+    const out = new Set(select.except);
+    return {
+      name: `${t('ledger.title')} ${name} ${today}`,
+      sheets: async () => [transactionsToSheet((await fetchAll(select.filter)).filter((r) => !out.has(r.id)), fields, { accounts, currency })],
+    };
+  };
+}
+
 export function useBatches() {
   const ws = useWorkspaceId();
   return useCuadraQuery<Batch[]>({ key: ['ledger.batches', ws], tables: ['batches', 'transactions'], fn: (c) => c.batches.list(ws, { limit: 1000 }) });
@@ -75,8 +117,4 @@ export function useBatch(id: Id | undefined) {
     fn: (c) => c.batches.get(id ?? ''),
     enabled: id !== undefined,
   });
-}
-
-export function useLocale(): string {
-  return getLocale();
 }

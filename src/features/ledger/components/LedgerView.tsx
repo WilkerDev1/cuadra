@@ -22,7 +22,7 @@ import { useCurrency, useLookups } from '../data';
 import { dayHeader } from './format';
 import { fieldText, RowAmount, useRowActions, useRowText, type RowCtx } from './rowParts';
 import { useVoid } from './useVoid';
-import { MarkedBar, useBulkActions, type BulkActions } from './Marked';
+import { useMarked } from './Marked';
 import { TotalsBar } from './TotalsBar';
 
 const PAGE = 200;
@@ -61,7 +61,7 @@ export function LedgerView({ filter, filtered, onClearFilters, onAllDates, total
   const ids = useMemo(() => shown.map((r) => r.id), [shown]);
   const total = firstPage?.totals.count ?? ids.length;
   const selection = useSelection(ids, { total: Math.max(total, ids.length), resetKey: JSON.stringify(filter) });
-  const bulk = useBulkActions(filter, selection);
+  const marked = useMarked({ filter, items, selection, netMinor: firstPage?.totals.netMinor ?? 0, onVoid: (x) => void askVoid(x) });
   useStaleMarks(selection, ids, total);
 
   const more = useCallback(() => {
@@ -87,9 +87,9 @@ export function LedgerView({ filter, filtered, onClearFilters, onAllDates, total
         {...(onAllDates === undefined ? {} : { onAllDates })}
       />
     ) : wide ? (
-      <LedgerTable items={items} ctx={ctx} fields={fields} entering={entering} selection={selection} ids={ids} bulk={bulk} onOpen={open} onEnd={more} />
+      <LedgerTable items={items} ctx={ctx} fields={fields} entering={entering} selection={selection} ids={ids} bulk={marked.keys} onOpen={open} onEnd={more} />
     ) : (
-      <LedgerRows items={items} ctx={ctx} entering={entering} selection={selection} ids={ids} bulk={bulk} onOpen={open} onEnd={more} onVoid={(r) => void askVoid({ id: r.id, label: r.description })} />
+      <LedgerRows items={items} ctx={ctx} entering={entering} selection={selection} ids={ids} bulk={marked.keys} onOpen={open} onEnd={more} onVoid={(r) => void askVoid({ id: r.id, label: r.description })} />
     );
 
   return (
@@ -98,7 +98,7 @@ export function LedgerView({ filter, filtered, onClearFilters, onAllDates, total
       {list}
       {query.isFetchingNextPage ? <p className="lg-more">{t('ledger.loadingMore')}</p> : null}
       {voidDialog}
-      <MarkedBar selection={selection} rows={shown} totals={firstPage?.totals ?? null} currency={currency} bulk={bulk} />
+      {marked.bar}
     </div>
   );
 }
@@ -116,11 +116,11 @@ function useStaleMarks(selection: Selection, ids: readonly Id[], total: number) 
 }
 
 /** Teclas y marcas de la lista, igual en filas que en tabla. */
-function useLedgerKeys(items: readonly LedgerItem[], ids: readonly Id[], selection: Selection, bulk: BulkActions, scrollTo: (index: number) => void) {
+function useLedgerKeys(items: readonly LedgerItem[], ids: readonly Id[], selection: Selection, bulk: ReturnType<typeof useMarked>['keys'], scrollTo: (index: number) => void) {
   return useListKeys({
     rows: ids,
     selection,
-    actions: bulk.keys,
+    actions: bulk,
     scrollTo: (i) => scrollTo(items.findIndex((it) => it.type === 'row' && it.row.id === ids[i])),
   });
 }
@@ -281,7 +281,7 @@ function LedgerRows({
   entering: Id | null;
   selection: Selection;
   ids: readonly Id[];
-  bulk: BulkActions;
+  bulk: ReturnType<typeof useMarked>['keys'];
   onOpen: (row: TransactionRow) => void;
   onEnd: () => void;
   onVoid: (row: TransactionRow) => void;
@@ -370,7 +370,7 @@ function LedgerTable({
   entering: Id | null;
   selection: Selection;
   ids: readonly Id[];
-  bulk: BulkActions;
+  bulk: ReturnType<typeof useMarked>['keys'];
   onOpen: (row: TransactionRow) => void;
   onEnd: () => void;
 }) {

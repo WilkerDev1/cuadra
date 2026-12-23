@@ -48,10 +48,9 @@ export interface ExportButtonProps {
   className?: string;
 }
 
-/** Exportar, igual en toda la app: lo último usado a la vista (PDF, Excel, CSV o Compartir) y lo demás en la flecha. */
-export function ExportButton({ source, variant = 'secondary', size = 'md', disabled = false, className }: ExportButtonProps) {
-  const t = useT('common');
-  const tAll = useT();
+/** Exportar algo desde donde no cabe `ExportButton`: el ⋯ de lo marcado. `print` se pinta siempre. */
+export function useExport(source: ExportSource): { main: ExportFormat; rest: ExportFormat[]; busy: boolean; run: (format: ExportFormat) => Promise<void>; print: ReactNode } {
+  const t = useT();
   const last = useUiStore((s) => s.exportAs);
   const setLast = useUiStore((s) => s.setExportAs);
   const pushToast = useUiStore((s) => s.pushToast);
@@ -79,11 +78,24 @@ export function ExportButton({ source, variant = 'secondary', size = 'md', disab
       if (format === 'share') await send(file);
       else if ((await saveFileOrWarn(file.blob, file.name)) === 'saved') pushToast({ message: 'common.export.saved', params: { name: file.name } });
     } catch (error) {
-      pushToast({ message: 'common.error.toast', params: { message: errorMessage(error, tAll) }, tone: 'warn' });
+      pushToast({ message: 'common.error.toast', params: { message: errorMessage(error, t) }, tone: 'warn' });
     } finally {
       setBusy(false);
     }
   };
+  const print =
+    printing > 0 ? (
+      <Print key={printing} name={fileStem(source.name)} onDone={() => setPrinting(0)}>
+        {source.printable === 'page' ? null : source.printable}
+      </Print>
+    ) : null;
+  return { main, rest, busy, run, print };
+}
+
+/** Exportar, igual en toda la app: lo último usado a la vista (PDF, Excel, CSV o Compartir) y lo demás en la flecha. */
+export function ExportButton({ source, variant = 'secondary', size = 'md', disabled = false, className }: ExportButtonProps) {
+  const t = useT('common');
+  const { main, rest, busy, run, print } = useExport(source);
 
   return (
     <>
@@ -101,11 +113,7 @@ export function ExportButton({ source, variant = 'secondary', size = 'md', disab
       >
         {t(`export.${main}`)}
       </SplitButton>
-      {printing > 0 ? (
-        <Print key={printing} name={fileStem(source.name)} onDone={() => setPrinting(0)}>
-          {source.printable === 'page' ? null : source.printable}
-        </Print>
-      ) : null}
+      {print}
     </>
   );
 }

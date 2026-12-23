@@ -1,23 +1,20 @@
 // Al pie de un movimiento: poner su categoría a los que se le parecen, y lo que se ha preguntado sobre él.
 import { MessageCircleQuestion } from 'lucide-react';
 import type { Transaction } from '../../../core';
-import { useCuadra } from '../../../app/data/CuadraProvider';
 import { useWorkspaceId } from '../../../app/data/hooks';
 import { queryDefs, TX_TABLES } from '../../../app/data/queryDefs';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
-import { useReversible } from '../../../app/data/useReversible';
 import { useModule } from '../../../app/registry/hooks';
 import { useGo } from '../../../app/registry/navigation';
 import { useT } from '../../../i18n';
 import { Button, DetailSection } from '../../../ui';
-import { useLookups } from '../data';
+import { useBulkApply, useLookups } from '../data';
 
 export function Similar({ tx }: { tx: Transaction }) {
   const t = useT();
   const { fields } = useLookups();
   const ws = useWorkspaceId();
-  const cuadra = useCuadra();
-  const reversible = useReversible();
+  const change = useBulkApply();
   const field = fields.find((f) => f.active && f.role === 'category');
   const value = field === undefined ? undefined : tx.values[field.id];
   const others = useCuadraQuery({
@@ -29,15 +26,7 @@ export function Similar({ tx }: { tx: Transaction }) {
   if (field === undefined || value?.type !== 'list' || others === undefined || others === null) return null;
   const option = field.options.find((o) => o.id === value.optionId)?.label ?? '';
   const n = others.ids.length;
-  const apply = () =>
-    reversible(
-      async () => {
-        const done = await cuadra.bulk.reclassify({ workspaceId: ws, select: { ids: others.ids }, set: { [field.id]: value } });
-        const action = done.auditActionId;
-        return async () => (action === null ? undefined : cuadra.bulk.revert(action));
-      },
-      { key: 'ledger.bulk.done', params: { n, value: option } },
-    );
+  const apply = () => change({ ids: others.ids }, { set: { [field.id]: value } }, { key: 'ledger.bulk.done', params: { n, value: option, rest: '' } });
   return (
     <Button className="lg-similar" fullWidth onClick={() => void apply()}>
       {t('ledger.similar', { n, name: others.label, value: option })}

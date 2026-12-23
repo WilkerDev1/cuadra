@@ -1,8 +1,8 @@
 // Barra de filtros: periodo, búsqueda, chips de criterios, hoja de filtros, vistas guardadas y exportar.
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Search, SlidersHorizontal } from 'lucide-react';
-import { transactionsToSheet, type DateRange, type SavedView, type TxFilter } from '../../../core';
-import { ExportButton, type ExportSource } from '../../../app/data/ExportButton';
+import type { DateRange, SavedView, TxFilter } from '../../../core';
+import { ExportButton } from '../../../app/data/ExportButton';
 import { useMoneyFormat, useViews, useWorkspaceId } from '../../../app/data/hooks';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
 import { errorMessage } from '../../../app/data/errorMessage';
@@ -12,7 +12,7 @@ import { formatDate } from '../../../i18n/format';
 import { Button, Chip, Dialog, Field, FilterChips, Input, Menu, PeriodPicker } from '../../../ui';
 import { filterChips } from '../logic/filterChips';
 import { normalizeFilter, sameFilter } from '../../../app/data/txFilterUrl';
-import { useCurrency, useFetchAll, useLookups } from '../data';
+import { useCurrency, useExportSource, useLookups } from '../data';
 import { FilterSheet } from './FilterSheet';
 
 const PRESETS = ['today', 'this_week', 'this_month', 'last_month', 'last_30_days', 'this_quarter', 'this_year', 'last_year', 'all'] as const;
@@ -116,16 +116,8 @@ function SearchBox({ value, onChange }: { value: string; onChange: (text: string
 // ── Exportar ─────────────────────────────────────────────────────────────────────────
 
 function ExportFiltered({ filter, name }: { filter: TxFilter; name: string }) {
-  const t = useT();
-  const fetchAll = useFetchAll();
-  const currency = useCurrency();
-  const { accounts, fields } = useLookups();
-  const today = useToday();
-  const source: ExportSource = {
-    name: `${t('ledger.title')} ${name} ${today}`,
-    sheets: async () => [transactionsToSheet(await fetchAll(filter), fields, { accounts, currency })],
-  };
-  return <ExportButton source={source} className="lg-export" />;
+  const source = useExportSource();
+  return <ExportButton source={source(name, { filter })} className="lg-export" />;
 }
 
 // ── Vistas guardadas (filtros) ──────────────────────────────────────────────────────────
