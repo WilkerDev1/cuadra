@@ -36,9 +36,11 @@ export interface VoucherDetails {
   vatToCostMinor?: Minor;
   /** Solo cambia lo que se dé; `undefined` en una clave la quita. */
   extra?: { [K in keyof VoucherExtra]?: VoucherExtra[K] | undefined };
+  /** De dónde salió: lo escribió alguien, el QR o el XML. */
+  source?: 'typed' | 'qr' | 'xml';
 }
 
-export interface NewVoucher extends VoucherDetails {
+export interface NewVoucher extends Omit<VoucherDetails, 'source'> {
   side: 'received' | 'issued';
   /** Ya normalizado. null: la persona dijo que no tiene. */
   number: string | null;
@@ -68,7 +70,7 @@ const linkRecord = (ctx: Uow, voucherId: Id, target: VoucherTarget, at: string):
   created_at: at,
 });
 
-export function voucherRecord(ctx: Uow, workspaceId: Id, v: NewVoucher, at: string): VoucherRecord {
+export function voucherRecord(ctx: Uow, workspaceId: Id, v: Omit<NewVoucher, 'target'>, at: string): VoucherRecord {
   return {
     id: ctx.ids.next(),
     workspace_id: workspaceId,

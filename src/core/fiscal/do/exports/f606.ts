@@ -87,8 +87,8 @@ const withheld = (r: PurchaseRow): boolean => r.vatWithheldMinor > 0 || r.isrWit
  * Las líneas del 606 de un mes. Una compra a crédito sale en su mes sin fecha de pago ni retención, como compra a
  * crédito. Si al pagarla se retuvo, el comprobante vuelve a salir en el mes del pago con su fecha original.
  */
-export function purchasesFor(period: string, rows: readonly PurchaseRow[]): PurchaseRow[] {
-  const out: PurchaseRow[] = [];
+export function purchasesFor<T extends PurchaseRow>(period: string, rows: readonly T[]): T[] {
+  const out: T[] = [];
   for (const row of rows) {
     const paidLater = row.paidOn !== null && monthOf(row.paidOn) > period;
     if (row.reportMonth === period) {

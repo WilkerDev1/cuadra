@@ -57,6 +57,8 @@ export interface FiscalRows {
   foreign: ForeignPaymentRow[];
   voided: VoidedRow[];
   isr: WithheldEntry[];
+  /** ITBIS que me retuvieron en ventas sin comprobante propio (liquidaciones de tarjetas, por ejemplo). */
+  withheld: Array<NonNullable<It1Input['withheld']>[number]>;
   otherPositive: Array<NonNullable<It1Input['otherPositive']>[number]>;
   otherNegative: Array<NonNullable<It1Input['otherNegative']>[number]>;
   outside: Outside[];
@@ -201,7 +203,7 @@ export async function loadFiscalRows(tx: SqlExecutor, workspaceId: Id, month: st
   ]);
 
   const out: FiscalRows = {
-    month, taxes, documents, groups, purchases: [], sales: [], foreign: [], voided: await voidedIn(tx, workspaceId, month), isr: [], otherPositive: [], otherNegative: [], outside: [],
+    month, taxes, documents, groups, purchases: [], sales: [], foreign: [], voided: await voidedIn(tx, workspaceId, month), isr: [], withheld: [], otherPositive: [], otherNegative: [], outside: [],
     refs: new Map(all.map((g) => [g.id, g.ref])),
   };
 
@@ -301,6 +303,7 @@ export async function loadFiscalRows(tx: SqlExecutor, workspaceId: Id, month: st
         put('exempt', left);
       }
       if (type === undefined || g.read!.type.issuer !== 'seller') {
+        if (common.vatWithheldMinor > 0 && heldOn?.startsWith(month) === true) out.withheld.push({ id: g.id, by: 'company', amountMinor: first.sign * common.vatWithheldMinor });
         if (!reported || vatLines.length === 0 || (note && isLateNote(first.originalDate, common.date))) return;
         for (const [treatment, amountMinor] of Object.entries(treatments) as Array<[SaleTreatment, Minor]>) (note ? out.otherNegative : out.otherPositive).push({ id: g.id, amountMinor, treatment });
         return;
