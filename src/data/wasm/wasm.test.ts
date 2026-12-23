@@ -423,7 +423,7 @@ describe('openDatabase', () => {
   it('una BD de una versión más nueva no se toca: db_from_newer_version', async () => {
     const store = createMemoryByteStore();
     const db = await openDatabase({}, deps(store));
-    await db.exec('PRAGMA user_version = 9');
+    await db.exec(`PRAGMA user_version = ${LATEST_SCHEMA_VERSION + 1}`);
     await db.close();
     await expect(openDatabase({}, deps(store))).rejects.toMatchObject({ code: 'db_from_newer_version' });
   });

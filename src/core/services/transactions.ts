@@ -260,7 +260,7 @@ export async function workspaceOfTransaction(ex: Pick<SqlExecutor, 'get'>, id: I
 }
 
 /** El movimiento y todo lo que cambia con él: el otro lado, o las demás partes de su recibo. */
-const legsOf = (l: Loaded): Transaction[] =>
+export const legsOf = (l: Loaded): Transaction[] =>
   l.other ? [l.tx, l.other.tx] : [l.tx, ...(l.receipt?.members ?? []).filter((m) => m.id !== l.tx.id)];
 
 /** Las partes vivas de un recibo. Las que se juntaron quedaron con monto 0 (receipts.ts). */

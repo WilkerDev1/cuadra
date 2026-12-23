@@ -111,6 +111,14 @@ describe('deudas y facturas', () => {
     ]);
   });
 
+  it('con el fijo que la paga en pausa, la deuda vencida se dice', async () => {
+    const id = await debt('owe', 'Coop', 5_000, '2026-06-10');
+    const pays = await fixed({ debtId: id, amountMinor: 5_000, description: 'Cuota', rule: { freq: 'month', startDate: '2026-06-05' } });
+    expect((await list()).map((i) => i.kind)).toEqual(['schedule_due']);
+    await h.cuadra.schedules.pause(pays);
+    expect((await list()).map((i) => [i.kind, i.ref, i.amountMinor])).toEqual([['debt_due', { type: 'debt', id }, 5_000]]);
+  });
+
   it('una factura vencida se dice una vez: su parte no se repite en la deuda', async () => {
     const { id, debtId } = await invoice(await contact('Juana'), 20_000, '2026-06-01');
     expect(await list()).toMatchObject([{ key: `invoice_overdue:${id}`, destination: 'people', amountMinor: 20_000, facts: { name: 'Juana', number: 1 } }]);
