@@ -174,6 +174,12 @@ describe('reconocer lo que llega', () => {
     expect(await readFile(ctx, file('banco.ofx', content()))).toMatchObject({ ok: false, reason: { code: 'statement_file_invalid', details: { reason } } });
   });
 
+  it('la página web que un banco manda como «.xls» no se lee como lista', async () => {
+    const page = '<html><body><table><tr><td>Fecha</td><td>Monto</td></tr><tr><td>01/06/2026</td><td>-1,500.00</td></tr></table></body></html>';
+    expect(await readFile(ctx, file('estado.xls', page))).toEqual({ ok: false, reason: 'xls' });
+    expect(await readFile(ctx, file('libro.xml', '<?xml version="1.0"?>\n<Workbook/>'))).toEqual({ ok: false, reason: 'unsupported' });
+  });
+
   /** Lo que se vería al abrirlo en esa cuenta: fila, motivo y si entra. */
   const open = async (content: string, accountId = ctx.accountId) => {
     const result = await readFile({ ...ctx, accountId }, file('banco.ofx', content));

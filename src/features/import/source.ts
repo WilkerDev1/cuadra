@@ -219,6 +219,8 @@ export async function readFile(ctx: ReadContext, file: File): Promise<ReadResult
     const bytes = new Uint8Array(await file.arrayBuffer());
     const { text } = ctx.cuadra.importCsv.decode(bytes);
     if (BANK.test(text.slice(0, 2_000))) return await readBank(ctx, file, bytes);
+    // Hay bancos que mandan como «.xls» una página web: leída como lista saldrían movimientos inventados.
+    if (/^\s*<(?:!doctype|html|\?xml|table|meta|workbook|head|body|div)/i.test(text)) return { ok: false, reason: ext === 'xls' ? 'xls' : 'unsupported' };
     // Lo que no es texto (un PDF, una foto) trae bytes de control.
     // eslint-disable-next-line no-control-regex
     if (/[\u0000-\u0008\u000e-\u001a]/.test(text.slice(0, 2_000)) || text.startsWith('%PDF')) return { ok: false, reason: 'unsupported' };
