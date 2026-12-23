@@ -1,4 +1,5 @@
 import { Plus, X } from 'lucide-react';
+import { FixedAmount } from '../../../app/data/FixedAmount';
 import { undoAction, withAction } from '../../../app/data/answers';
 import { useMoneyFormat, useCurrency, useWorkspaceId } from '../../../app/data/hooks';
 import { queryDefs } from '../../../app/data/queryDefs';
@@ -12,7 +13,7 @@ import { AmountText, Banner, Button, HeroAmount, IconButton, List, ListItem, Pag
 import { Mark, NoteText } from '../components/Note';
 import { useRowParts } from '../components/rowParts';
 import { FEW, MORE, Starts, type StartItem } from '../components/Starts';
-import { FixedAmount, useWords } from '../components/words';
+import { useWords } from '../components/words';
 import { newFixedPath } from '../logic/form';
 import { tintOf } from '../logic/subscription';
 import '../upcoming.css';

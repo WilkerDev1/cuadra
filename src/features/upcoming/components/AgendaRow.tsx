@@ -1,6 +1,7 @@
 // Una fecha de la agenda: qué es, cuándo y cuánto, con su respuesta en la propia fila.
 import { useState } from 'react';
 import { Check, X } from 'lucide-react';
+import { FixedAmount } from '../../../app/data/FixedAmount';
 import { doneKey, useLinkNoted, usePost } from '../../../app/data/answers';
 import { blockText } from '../../../app/data/blockText';
 import { useAccounts, useCurrency, useWorkspaceId } from '../../../app/data/hooks';
@@ -15,7 +16,7 @@ import { minorToDecimalString } from '../../../i18n/format';
 import { Button, IconButton, ListItem } from '../../../ui';
 import { answerOf, blockOf, refOf } from '../logic/agenda';
 import { useRowParts } from './rowParts';
-import { FixedAmount, useWords } from './words';
+import { useWords } from './words';
 
 /** A dónde lleva: la ficha del fijo en esa fecha, la deuda, la factura, la tarjeta o el movimiento ya anotado. */
 export function itemPath(item: ScheduleAgendaItem, ws: Id): string | null {

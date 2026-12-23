@@ -1,14 +1,11 @@
 // Cómo se dicen las cosas en Por venir: una regla, una fecha, un monto que puede cambiar.
 import { useMemo } from 'react';
-import { FixedAmount } from '../../../app/data/FixedAmount';
 import { useCurrency, useMoneyFormat, useMoneyParse } from '../../../app/data/hooks';
 import { useToday } from '../../../app/state/day';
 import { onceOn, type IsoDate, type Minor, type ScheduleRule } from '../../../core';
 import { useT } from '../../../i18n';
 import { formatLongDay, formatShortDate, isNearDate, minorToDecimalString } from '../../../i18n/format';
 import { ruleWords } from '../../../app/data/ruleWords';
-
-export { FixedAmount };
 
 export function useWords() {
   const t = useT();

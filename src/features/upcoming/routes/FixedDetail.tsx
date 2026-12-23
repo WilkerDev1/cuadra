@@ -1,6 +1,7 @@
 // La ficha de un fijo, y la de una suscripción: es el mismo. Lo que toca ahora, sus datos y lo que ya se registró.
 import { useParams, useSearchParams } from 'react-router';
 import { Ban, Pause, Pencil, Play, Repeat2, RotateCcw, Undo2, Unlink } from 'lucide-react';
+import { FixedAmount } from '../../../app/data/FixedAmount';
 import { useAccounts, useCurrency, useFields, useMoneyFormat, useWorkspaceId } from '../../../app/data/hooks';
 import { useCuadra } from '../../../app/data/CuadraProvider';
 import { EditableField } from '../../../app/data/EditableField';
@@ -22,7 +23,7 @@ import { AmountText, Banner, Button, Detail, DetailData, DetailSection, IconButt
 import { blockText } from '../../../app/data/blockText';
 import { DueBlock } from '../components/DueBlock';
 import { Mark, NoteText } from '../components/Note';
-import { FixedAmount, useWords } from '../components/words';
+import { useWords } from '../components/words';
 import { refKey } from '../logic/agenda';
 import { endWords } from '../../../app/data/ruleWords';
 import '../upcoming.css';

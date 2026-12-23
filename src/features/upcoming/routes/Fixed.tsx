@@ -1,4 +1,5 @@
 // Por venir → Fijos: lo que se repite, cuánto suma al mes y la próxima fecha de cada uno.
+import { FixedAmount } from '../../../app/data/FixedAmount';
 import { useAccounts, useCurrency, useWorkspaceId } from '../../../app/data/hooks';
 import { queryDefs } from '../../../app/data/queryDefs';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
@@ -12,7 +13,7 @@ import { AmountText, Banner, Button, HeroAmount, List, ListGroup, ListItem, Page
 import { blockText } from '../../../app/data/blockText';
 import { Ideas, MoreFixed, StartFixed } from '../components/Ideas';
 import { useRowParts } from '../components/rowParts';
-import { FixedAmount, useWords } from '../components/words';
+import { useWords } from '../components/words';
 import { groupFixed, isMonthly, type FixedGroup } from '../logic/fixed';
 import { newFixedPath } from '../logic/form';
 import '../upcoming.css';
