@@ -147,6 +147,7 @@ export default {
   'import.issue.title_row': 'Es un título',
   'import.issue.voided_row': 'Está anulada',
   'import.issue.other_side': 'Es el otro lado de una transferencia',
+  'import.issue.opening_exists': 'Ya tienes el saldo inicial',
   'import.issue.date_from_above': 'Con la fecha de la fila de arriba',
   'import.issue.date_assumed': 'Sin fecha, se pone hoy',
   'import.issue.unclear_kind': 'No dice si entró o salió',

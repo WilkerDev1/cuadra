@@ -279,8 +279,10 @@ export function createImportCsvService(deps: CoreDeps): ImportCsvService {
       const { accountId, description } = r.draft;
       r.status = 'opening_suspect';
       r.issues = r.issues.filter((i) => i !== 'before_opening');
-      if (taken.has(accountId)) r.skipByDefault = true;
-      else {
+      if (taken.has(accountId)) {
+        r.skipByDefault = true;
+        r.issues.push('opening_exists');
+      } else {
         taken.add(accountId);
         r.opening = openingOf(r.draft, description);
       }

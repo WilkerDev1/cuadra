@@ -54,6 +54,8 @@ export type ImportIssue =
   | 'invalid_value'
   | 'duplicate_in_file'
   | 'opening_suspect'
+  /** Un saldo inicial de una cuenta que ya tiene el suyo: no entra. */
+  | 'opening_exists'
   /** El monto está en otra moneda. */
   | 'foreign_currency'
   /** Filas que no son un movimiento. */

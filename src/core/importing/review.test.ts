@@ -120,8 +120,11 @@ describe('revisar lo leído', () => {
     const first = await previewOf(file);
     await h.cuadra.importCsv.commit(ws, cash, first, { include: [0, 1], fileName: 'a.csv' });
     const p = await previewOf(file.replace('500', '600'));
+    // Se queda fuera con su motivo; las demás siguen igual.
+    expect(p.rows.map((r) => [r.issues, r.skipByDefault])).toEqual([[['opening_exists'], true], [[], false]]);
     const review = run(startReview(p), { do: 'include', rows: [0, 1], on: true });
     expect([...review.include]).toEqual([1]);
+    expect(doubtsOf(review)).toEqual([]);
     const done = await h.cuadra.importCsv.commit(ws, cash, p, { include: [0, 1], fileName: 'b.csv' });
     expect(done.value.imported).toBe(1);
   });
