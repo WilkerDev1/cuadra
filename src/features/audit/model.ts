@@ -251,5 +251,13 @@ export function undoOf(e: AuditEntry): 'bulk' | 'schedules' | 'allocation' | nul
   return e.message === 'audit.allocation.apply' ? 'allocation' : null;
 }
 
+/** Lo que se dice al deshacer. Si algo se quedó como está, cuánto y por qué, con las palabras del cambio en bloque. */
+export function undoReport(done: number, kept: ReadonlyArray<{ reason: string; count: number }>, t: (key: string, params?: Record<string, string | number>) => string): { key: string; params?: Record<string, string | number> } {
+  const n = kept.reduce((sum, k) => sum + k.count, 0);
+  if (n === 0) return { key: done > 0 ? 'auditlog.undo.done' : 'auditlog.undo.nothing' };
+  const why = kept.map((k) => t(`ledger.bulk.skip.${k.reason}`)).join(', ');
+  return done === 0 ? { key: 'auditlog.undo.kept', params: { n, why } } : { key: 'auditlog.undo.some', params: { n: done, rest: t('ledger.bulk.left', { n }), why } };
+}
+
 // Qué cambió, en palabras: es la misma traducción que usa el pie de cada ficha.
 export { actionLabelKey, changeLines, describeChange, entryName, entryParts, textParams, type ChangeContext, type ChangeLine } from '../../app/data/changes';

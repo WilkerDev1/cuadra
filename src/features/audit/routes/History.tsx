@@ -23,8 +23,8 @@ import { Banner, Button, Chip, cx, EmptyState, FilterChips, PageHeader, PeriodPi
 import { HistoryFilters } from '../components/HistoryFilters';
 import { BundleRow, StoryRow, type RowContext } from '../components/StoryRow';
 import { historySheet } from '../exportAudit';
-import { AUDIT_PERIODS, dayHeading, filtersFromParams, filtersToParams, isFiltered, localDay, mergePages, NO_FILTERS, quickFilters, quickOf, sinceClosed, toQuery, undoOf, type AuditFilters, type Quick } from '../model';
-import { flatten, tell, undoneBy, type StoryItem } from '../story';
+import { AUDIT_PERIODS, dayHeading, filtersFromParams, filtersToParams, isFiltered, localDay, mergePages, NO_FILTERS, quickFilters, quickOf, sinceClosed, toQuery, undoOf, undoReport, type AuditFilters, type Quick } from '../model';
+import { flatten, tell, type StoryItem } from '../story';
 import '../audit.css';
 
 const PAGE = 100;
@@ -157,7 +157,6 @@ function Days({ entries, more, loadMore, row }: { entries: readonly AuditEntry[]
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
   const stories = useMemo(() => tell(entries), [entries]);
   const items = useMemo(() => flatten(stories, open), [stories, open]);
-  const undone = useMemo(() => undoneBy(entries), [entries]);
   const undo = useUndo();
 
   const rows = useMemo(() => items.filter((it) => it.type !== 'day'), [items]);
@@ -166,7 +165,7 @@ function Days({ entries, more, loadMore, row }: { entries: readonly AuditEntry[]
   const keys = useListKeys({ rows: rows.map((it) => rowId(it)), scrollTo });
   const { v, virtual, margin, active } = useVirtualDays(items, { ref: keys.ref, ...px, onEnd: loadMore });
   const toggle = useCallback((key: string) => setOpen((now) => new Set(now.has(key) ? [...now].filter((k) => k !== key) : [...now, key])), []);
-  const ctx: RowContext = { ...row, undone, undoing: undo.isPending ? undo.variables.id : null, onUndo: (e) => undo.mutate(e) };
+  const ctx: RowContext = { ...row, undoing: undo.isPending ? undo.variables.id : null, onUndo: (e) => undo.mutate(e) };
 
   return (
     <>
@@ -203,12 +202,22 @@ const rowId = (it: StoryItem): string => (it.type === 'day' ? it.key : it.story.
 
 /** Deshacer lo que se hizo a varias cosas de una vez. Lo que se tocó después se respeta: eso lo decide el núcleo. */
 function useUndo() {
+  const t = useT();
   return useCuadraMutation(
     async (c, e: AuditEntry) => {
       const how = undoOf(e);
-      const done = how === 'bulk' ? await c.bulk.revert(e.id) : how === 'schedules' ? await c.schedules.undo(e.id) : await c.allocation.undo(e.id);
-      return { ...done, value: done.auditActionId !== null };
+      if (how === 'bulk') {
+        const done = await c.bulk.revert(e.id);
+        return { ...done, value: { done: done.value.changed, kept: done.value.skipped.map((s) => ({ reason: s.reason, count: s.count })) } };
+      }
+      if (how === 'schedules') {
+        const done = await c.schedules.undo(e.id);
+        const kept = done.value.failed.length;
+        return { ...done, value: { done: done.value.done.length, kept: kept === 0 ? [] : [{ reason: 'changed_later', count: kept }] } };
+      }
+      const done = await c.allocation.undo(e.id);
+      return { ...done, value: { done: done.auditActionId === null ? 0 : 1, kept: [] } };
     },
-    { successToast: (did) => (did ? 'auditlog.undo.done' : 'auditlog.undo.nothing') },
+    { successToast: (o) => undoReport(o.done, o.kept, t) },
   );
 }

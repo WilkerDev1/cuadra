@@ -19,8 +19,6 @@ export interface RowContext {
   ws: string;
   ctx: ChangeContext;
   accountName: (id: string | null) => string | null;
-  /** Lo que otra entrada ya deshizo. */
-  undone: ReadonlySet<string>;
   undoing: string | null;
   onUndo: (entry: AuditEntry) => void;
 }
@@ -36,13 +34,15 @@ export function StoryRow({ story, place, part = false, row }: { story: Story; pl
   const lines = head.message.startsWith('audit.bulk.') ? [] : changeLines(head, row.ctx).filter((l) => l.old !== null || l.new === null || !says(title, l.new));
   const target = entryTarget(head, row.ws);
   const account = row.accountName(head.accountId);
-  const undone = row.undone.has(head.id);
+  // Lo conciliado o cerrado de un cambio en bloque puede dejar de estarlo: ese sí se puede volver a intentar.
+  const undo = undoOf(head);
+  const canUndo = !part && undo !== null && (head.reverted === undefined || (head.reverted === 'part' && undo === 'bulk'));
   const meta = [
     did,
     story.times > 1 && /\.(edit|change)$/.test(head.message) ? t('times', { n: story.times }) : null,
     // La cuenta sobra si la frase ya la nombra.
     account === null || `${title} ${did ?? ''}`.includes(account) ? null : account,
-    undone ? t('undone') : null,
+    head.reverted === undefined ? null : t(head.reverted === 'all' ? 'undone' : 'undone.part'),
   ].filter((x) => x !== null);
   return (
     <ListItem
@@ -56,7 +56,7 @@ export function StoryRow({ story, place, part = false, row }: { story: Story; pl
       {...(lines.some((l) => l.path === 'amount_minor') ? {} : { trailing: <Amount entry={head} /> })}
       {...(part ? {} : { trailingMeta: <time dateTime={head.at}>{clockTime(head.at)}</time> })}
       {...(target === null ? {} : { href: hrefOf(target), onOpen: () => go(target) })}
-      {...(part || undone || undoOf(head) === null
+      {...(!canUndo
         ? {}
         : {
             stacked: true,

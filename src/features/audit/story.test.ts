@@ -4,7 +4,7 @@ import { t as translate } from '../../i18n';
 import { dictionary } from '../../i18n/es';
 import { createTestCuadra } from '../../test/harness';
 import { entryParts } from './model';
-import { flatten, mergeChanges, says, tell, undoneBy } from './story';
+import { flatten, mergeChanges, says, tell } from './story';
 
 let n = 0;
 /** `at`: segundos antes de las 12. */
@@ -87,10 +87,6 @@ describe('lo hecho de una vez es una entrada que se despliega', () => {
     expect(at).toEqual([...at].sort().reverse());
     await h.driver.close();
   }, 60_000);
-});
-
-it('lo que otra entrada deshizo se sabe', () => {
-  expect([...undoneBy([entry(0, { params: { reverts: 'x' } }), entry(1)])]).toEqual(['x']);
 });
 
 describe('la frase, en dos: de qué va y qué se le hizo', () => {

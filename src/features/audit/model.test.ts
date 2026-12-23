@@ -30,8 +30,7 @@ import {
   textParams,
   toQuery,
   undoOf,
-  type ChangeContext,
-} from './model';
+  type ChangeContext, undoReport } from './model';
 
 const entry = (over: Partial<AuditEntry>): AuditEntry => ({
   id: 'e1',
@@ -346,4 +345,15 @@ describe('rótulos del historial', () => {
     expect(sinceClosed([after, closing, before], 'sinceClosing', closing.at)).toEqual([after, closing]);
     expect(sinceClosed([after, closing, before], null, closing.at)).toHaveLength(3);
   });
+});
+
+it('al deshacer se dice cuánto volvió y, si algo se quedó, cuánto y por qué', () => {
+  const say = (done: number, kept: Array<{ reason: string; count: number }>) => {
+    const r = undoReport(done, kept, (k, p) => translate(k, p));
+    return translate(r.key, r.params);
+  };
+  expect(say(2, [])).toBe('Deshecho');
+  expect(say(0, [])).toBe('Ya no queda nada que deshacer.');
+  expect(say(1, [{ reason: 'changed_later', count: 2 }])).toBe('Se deshizo 1. 2 se quedan como están · Cambiados después');
+  expect(say(0, [{ reason: 'period_closed', count: 1 }])).toBe('1 se queda como está · En un periodo cerrado');
 });

@@ -109,9 +109,6 @@ export function flatten(stories: readonly Story[], open: ReadonlySet<string>): S
   return out;
 }
 
-/** Lo que otra entrada deshizo: su «Deshacer» ya no hace falta. */
-export const undoneBy = (entries: readonly AuditEntry[]): ReadonlySet<string> => new Set(entries.flatMap((e) => (typeof e.params?.['reverts'] === 'string' ? [e.params['reverts']] : [])));
-
 /** Si la frase ya dice ese valor, tal cual y no como trozo de otro («20» no está en «2026»). */
 export const says = (sentence: string, value: string): boolean =>
   ` ${sentence} `.split(value).some((before, i, all) => i < all.length - 1 && !/[\p{L}\p{N}]$/u.test(before) && !/^[\p{L}\p{N}]/u.test(all[i + 1]!));
