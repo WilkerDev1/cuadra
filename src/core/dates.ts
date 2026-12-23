@@ -230,6 +230,9 @@ export function presetRange(preset: PeriodPreset, today: IsoDate, rules: PeriodR
   }
 }
 
+/** Meses de calendario entre los dos meses de las fechas, sin mirar el día. */
+const diffMonths = (a: IsoDate, b: IsoDate): number => (Number(b.slice(0, 4)) - Number(a.slice(0, 4))) * 12 + Number(b.slice(5, 7)) - Number(a.slice(5, 7));
+
 /**
  * Periodo anterior equivalente: si el rango son meses completos, los mismos meses justo antes (mes → mes anterior,
  * trimestre → trimestre anterior, año → año anterior); si es una quincena, la de antes; si no, el mismo número de días
@@ -249,11 +252,15 @@ export function previousRange(from: IsoDate | null, to: IsoDate | null, rules: P
 
 /**
  * Los mismos días del periodo anterior: del 1 al 15 de mayo si hoy es 15 de junio. Un periodo entero se compara con otro
- * entero, aunque uno tenga más días. Un mes a medias contra uno completo siempre parece que gastó menos.
+ * entero, aunque uno tenga más días. Un mes a medias contra uno completo siempre parece que gastó menos. Con años enteros
+ * manda la fecha y no la cuenta de días, que tras un año bisiesto se corre uno.
  */
 export function sameDaysBefore(range: { from: IsoDate; to: IsoDate }, end: IsoDate, rules: PeriodRules = CALENDAR): { from: IsoDate; to: IsoDate } {
   const before = previousRange(range.from, range.to, rules)!;
-  const to = end >= range.to || end < range.from ? before.to : addDays(before.from, diffDays(range.from, end));
+  if (end >= range.to || end < range.from) return before;
+  const months = diffMonths(before.from, range.from);
+  const years = months > 0 && months % 12 === 0 && addMonths(before.from, months) === range.from && before.to === addDays(range.from, -1);
+  const to = years ? addMonths(end, -months) : addDays(before.from, diffDays(range.from, end));
   return { from: before.from, to: to < before.to ? to : before.to };
 }
 
