@@ -323,6 +323,11 @@ describe('bancos y pasarelas de fuera', () => {
       expect(lines(await read(imp().parse(`${head}06/13/2026,ATM,-40\n06/14/2026,DEP,100\n`)))).toEqual(['2026-06-13 -40 ATM', '2026-06-14 +100 DEP']);
     }
   });
+
+  it('con varias columnas de números sin nombre conocido, un número de fila no se toma por el monto: se pregunta', () => {
+    expect(imp().suggestMapping(imp().parse('ID,Fecha,Concepto,Source amount\n1,01/06/2026,a,100\n2,02/06/2026,b,70\n'), []).amount).toBeUndefined();
+    expect(imp().suggestMapping(imp().parse('Fecha,Concepto,Enviado\n01/06/2026,a,100\n'), []).amount).toMatchObject({ column: 2 });
+  });
 });
 
 describe('un archivo del banco solo con entradas', () => {

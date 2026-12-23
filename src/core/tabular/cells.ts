@@ -476,6 +476,7 @@ export function detectColumns(raw: RawTable, fields: readonly Field[] = []): Col
     Object.assign(gross, { kind: 'unknown', confidence: 'none' });
   }
   const has = (k: ColumnKind) => guesses.some((g) => g.kind === k);
+  const numeric: ColumnGuess[] = [];
   for (const g of guesses) {
     if (g.kind !== 'unknown') continue;
     const cells = columnCells(raw, g.column);
@@ -483,11 +484,16 @@ export function detectColumns(raw: RawTable, fields: readonly Field[] = []): Col
     const locale = detectNumberLocale(cells);
     if (!has('date') && ratio(cells, isDateCell) >= 0.8) {
       Object.assign(g, { kind: 'date', confidence: 'content' });
-    } else if (!has('amount') && !has('amount_in') && !has('amount_out') && ratio(cells, (c) => isAmountCell(c, locale)) >= 0.8) {
-      Object.assign(g, { kind: 'amount', confidence: 'content' });
+    } else if (roleOf(normHeader(g.header)) === undefined && ratio(cells, (c) => isAmountCell(c, locale)) >= 0.8) {
+      numeric.push(g);
     } else if (!has('description') && roleOf(normHeader(g.header)) === undefined && ratio(cells, (c) => typeof c === 'string' && /\p{L}/u.test(c)) >= 0.8) {
       Object.assign(g, { kind: 'description', confidence: 'content' });
     }
+  }
+  // Con cabecera y varias columnas de números sin nombre conocido («ID», «Enviado»), cuál es el monto se pregunta.
+  const [amount] = numeric;
+  if (amount !== undefined && (numeric.length === 1 || raw.headerRowIndex === null) && !has('amount') && !has('amount_in') && !has('amount_out')) {
+    Object.assign(amount, { kind: 'amount', confidence: 'content' });
   }
   return guesses;
 }
