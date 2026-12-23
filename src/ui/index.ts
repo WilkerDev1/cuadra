@@ -51,6 +51,8 @@ export type { TextListProps } from './primitives/TextList';
 export type { EditableRowsProps } from './primitives/EditableRows';
 export type { SortItem } from './primitives/Sortable';
 export { ChoiceTiles } from './primitives/ChoiceTiles';
+export { StartTiles, TintMark, tintVars } from './primitives/StartTiles';
+export type { StartTile, StartTilesProps, Tint, TintMarkProps } from './primitives/StartTiles';
 export type { ChoiceTilesProps, TileOption } from './primitives/ChoiceTiles';
 
 // Encima de la pantalla

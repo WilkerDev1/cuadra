@@ -115,6 +115,8 @@ Todo sale de `src/ui`. Si existe aquí, no lo escribas en tu feature. Las propie
 | Acción solo con icono | `IconButton` | Únicamente iconos conocidos; `label` obligatorio |
 | Más de dos acciones | `Menu` | |
 | Contestar una pregunta que ocupa la pantalla | `ChoiceTiles` | No dentro de un formulario |
+| Primera vez de una pantalla, o casi vacía | `StartTiles` | Piezas de color que abren el formulario con el nombre puesto. Sin nada, `fill`; con pocos, una fila con lo que falta |
+| De qué es algo: un propósito, un servicio | `TintMark` | Icono o letra sobre una de las ocho tintas. El nombre, siempre al lado |
 | Rellenar o elegir un dato | La pieza de su dato | Ver «Qué pieza para cada dato», aquí abajo |
 | Filtros activos | `FilterChips`, `PeriodPicker` | |
 | Etiqueta pequeña | `Chip variant="info"` | |
@@ -141,7 +143,7 @@ Todo sale de `src/ui`. Si existe aquí, no lo escribas en tu feature. Las propie
 | Cuánto va de un tope o de una meta | `Meter` | `pending` es lo que ya tiene dueño. La cifra siempre al lado, escrita |
 | Lo que casi nunca hace falta | `Disclosure` | «Más» en un formulario, «Historial» en una ficha |
 | Gráficas | `Bars`, `Line`, `Ladder`, `Sparkline` | |
-| Saldo de aquí a unas semanas | `Projection` | Marca el día más bajo con su cifra; con flechas o el dedo, el día elegido |
+| Saldo de aquí a unas semanas | `Projection` | Marca el día más bajo; su cifra la dice la pantalla. Con flechas o el dedo, el día elegido lleva la suya |
 
 `Fab` no se usa en una pantalla: la lima es solo de «Anotar» y la pone el marco; la de crear, del color de la app, sale de `PageHeader create`. Nunca están las dos en la misma esquina: en ancho «Anotar» vive en el riel.
 
@@ -301,6 +303,7 @@ nav: [
 ```
 
 - `order` menor: la pantalla a la que lleva el destino. De 10 en 10. En Control, Historial va en 90: la portada debe quedar por debajo.
+- `within`: id de la pantalla que la contiene. Sale en Buscar y en «Más», sin pestaña propia: deja marcada la de la otra. Suscripciones vive así dentro de Fijos.
 - `tabKey`: nombre corto para la pestaña (una palabra). `goKey`: letra tras `g`, sin repetir.
 - `fab: false` en la ruta si la pantalla ya tiene su botón principal. En Ajustes y «Más» el botón no sale.
 - Lo que se configura va en `settingsSections`, no en `nav`.

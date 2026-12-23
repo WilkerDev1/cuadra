@@ -44,6 +44,8 @@ test('lo habitual se propone, se dice y se quita; y la compra se reparte sin sal
   await form.getByRole('button', { name: mobile ? 'Anotar salida' : 'Guardar', exact: true }).click();
   await expect(form).toBeHidden();
   await go(page, `/e/${colmado}/movimientos`);
+  // Playwright desplaza la página para llegar a los campos de abajo, y la lista solo pinta lo que se ve.
+  await page.evaluate(() => window.scrollTo(0, 0));
   const row = page.getByRole('main').getByRole(mobile ? 'listitem' : 'row').filter({ hasText: 'Compra de pan para reventa' }).first();
   await expect(row).toContainText('1,000.00');
 });

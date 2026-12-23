@@ -24,7 +24,7 @@ export const feature: FeatureModule = {
     { id: 'projection', destination: 'upcoming', to: 'por-venir/proyeccion', labelKey: 'upcoming.projection', icon: TrendingUp, order: 30 },
     { id: 'budget', destination: 'upcoming', to: 'por-venir/presupuesto', labelKey: 'upcoming.budget', icon: ChartPie, order: 40, flag: 'budget' },
     { id: 'goals', destination: 'upcoming', to: 'por-venir/apartados', labelKey: 'upcoming.goals', icon: PiggyBank, order: 50, flag: 'goals' },
-    { id: 'subscriptions', destination: 'upcoming', to: 'por-venir/suscripciones', labelKey: 'subscriptions.title', icon: Repeat2, order: 60, flag: 'subscriptions' },
+    { id: 'subscriptions', destination: 'upcoming', to: 'por-venir/suscripciones', labelKey: 'subscriptions.title', icon: Repeat2, order: 60, flag: 'subscriptions', within: 'fixed' },
   ],
   homeCards: [
     { id: 'upcoming', titleKey: 'upcoming.card', order: 30, size: 'full', defaultVisible: true, lazy: () => import('./cards/Upcoming') },

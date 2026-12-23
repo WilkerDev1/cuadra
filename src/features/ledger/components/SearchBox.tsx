@@ -59,6 +59,8 @@ export function SearchBox({ value, onChange, open, onOpen }: SearchBoxProps) {
         }}
         onKeyDown={(e) => {
           if (e.key !== 'Enter' && e.key !== 'Escape') return;
+          // El navegador vacía un campo de búsqueda con Esc: aquí Esc cierra, y lo buscado se queda.
+          e.preventDefault();
           flush(e.currentTarget.value);
           onOpen(false, true);
         }}

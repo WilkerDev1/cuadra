@@ -1,5 +1,6 @@
 // Lo que una suscripción dice en su fila: una sola cosa, la que más importa ahora.
 import type { SubscriptionView } from '../../../core';
+import type { Tint } from '../../../ui';
 
 export type Note =
   | { kind: 'after'; date: string }
@@ -31,8 +32,9 @@ export const isNews = (n: Note): boolean => n !== null && (n.kind === 'after' ||
 const months = (from: string, to: string): number => (Number(to.slice(0, 4)) - Number(from.slice(0, 4))) * 12 + Number(to.slice(5, 7)) - Number(from.slice(5, 7));
 
 /** Color de su inicial: siempre el mismo para el mismo nombre. No es su marca. */
-export function tintFor(name: string): string {
+export function tintOf(name: string): Tint {
   let h = 0;
   for (const ch of name.toLocaleLowerCase('es')) h = (h * 31 + ch.codePointAt(0)!) % 997;
-  return `tint-${(h % 8) + 1}`;
+  return ((h % 8) + 1) as Tint;
 }
+export const tintFor = (name: string): string => `tint-${tintOf(name)}`;

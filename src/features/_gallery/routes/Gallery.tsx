@@ -10,8 +10,8 @@ import {
   Detail, DetailData, DetailHistory, Dialog, Disclosure, DoneMark, DoubleRule, EditableRows, EditableValue, EmptyState, Fab, Field, FieldGroup, FieldInput, FilterChips, HeroAmount,
   IconButton, InfoTip, InOut, Input,
   KIND_TONE, KindBadge, Ladder, Line, List, ListGroup, ListItem, LoadingIndicator, Menu, Meter, MovementRow, PageCreateButton, PageHeader,
-  PeriodPicker, PersonMark, Progress, Projection, Radio, Select, SelectionBar, Sheet, Skeleton, SpaceMark, Sparkline, SplitButton, Stamp, StampSlot, Switch, Table, Textarea, TextList,
-  ToastProvider, Toolbar, Total, useToast, Wordmark, type ButtonSize, type ButtonVariant, type ComboOption,
+  PeriodPicker, PersonMark, Progress, Projection, Radio, Select, SelectionBar, Sheet, Skeleton, SpaceMark, Sparkline, SplitButton, Stamp, StampSlot,
+  StartTiles, Switch, Table, Textarea, TextList, ToastProvider, Toolbar, Total, Wordmark, useToast, type ButtonSize, type ButtonVariant, type ComboOption,
 } from '../../../ui';
 import { Related } from '../../../app/registry/related';
 import { TaskFrame, useTask } from '../../../app/registry/task';
@@ -171,6 +171,10 @@ function Choices() {
         Respuestas a pantalla completa
       </h3>
       <ChoiceTiles multiple labelledBy={`${name}-tiles`} columns={3} value={tiles} onChange={setTiles} options={[{ value: 'casa', label: 'Alquiler', icon: House }, { value: 'agua', label: 'Agua', icon: Droplets }, { value: 'tel', label: 'Teléfono', icon: Smartphone }]} />
+      <h3 id={`${name}-starts`} className="t-title-sm">
+        Por dónde empezar
+      </h3>
+      <StartTiles labelledBy={`${name}-starts`} items={[{ id: 'casa', label: 'Alquiler', icon: House, tint: 7, href: '#/galeria', onOpen: noop }, { id: 'agua', label: 'Agua', icon: Droplets, tint: 3, href: '#/galeria', onOpen: noop }, { id: 'tel', label: 'Teléfono', icon: Smartphone, tint: 2, href: '#/galeria', onOpen: noop }, { id: 'letra', label: 'Con una letra', children: 'C', tint: 5, href: '#/galeria', onOpen: noop }]} />
       <Row label="Grupo conectado: una entre pocas">
         <ButtonGroup label="Periodo" value={period} onChange={setPeriod} options={[{ value: 'mes', label: 'Mes' }, { value: 'tri', label: 'Trimestre' }, { value: 'ano', label: 'Año' }]} />
       </Row>
