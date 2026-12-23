@@ -4,8 +4,9 @@ import { loadDebts } from '../services/debts';
 import { minorOf } from '../services/queries';
 import type { Id, IsoDate, Minor } from '../types';
 import { isEngineKey, TWO_SIDED_KEYS } from './catalog';
-import { canonicalCategory } from './chart';
+import { canonicalCategory, isHeld } from './chart';
 import type { Books } from './context';
+import { readTaxedLoose, readWithheld } from './facts';
 import { isDebitNature } from './statements';
 import { mergeSums, netOf, sumBook } from './sums';
 import type { BookOpen, BooksCheck, CheckCode, CheckIssue, CheckItem } from './types';
@@ -27,15 +28,16 @@ export async function checkBooks(tx: SqlExecutor, books: Books, asOf: IsoDate): 
   const until = { period: { to: asOf } };
 
   // ── Movimientos y cargos sin clasificar ──
-  const loose = cells.movements.filter((c) => (c.kind === 'income' || c.kind === 'expense') && c.categoryId === null && c.debt === null && !c.counted);
-  const bySide = (list: typeof loose): CheckItem[] =>
+  const loose = cells.contra.filter((c) => (c.kind === 'income' || c.kind === 'expense') && c.categoryId === null && c.debt === null && !c.counted);
+  type Loose = ReadonlyArray<Pick<(typeof loose)[number], 'direction' | 'count' | 'amountMinor'>>;
+  const bySide = (list: Loose): CheckItem[] =>
     (['in', 'out'] as const).flatMap((d) => {
       const side = list.filter((c) => c.direction === d);
       const account = chart.system(d === 'in' ? 'unclassified_in' : 'unclassified_out');
       if (side.length === 0) return [];
       return [{ id: account.id, label: account.name, count: side.reduce((s, c) => s + c.count, 0), minor: side.reduce((s, c) => s + c.amountMinor, 0), open: ledger(account.id) }];
     });
-  const addLoose = (code: CheckCode, list: typeof loose) => {
+  const addLoose = (code: CheckCode, list: Loose) => {
     const items = bySide(list);
     add(code, 'fix', items, ledger(...items.map((i) => i.id)), { count: items.reduce((s, i) => s + i.count, 0), minor: items.reduce((s, i) => s + i.minor, 0) });
   };
@@ -61,7 +63,7 @@ export async function checkBooks(tx: SqlExecutor, books: Books, asOf: IsoDate): 
     const seen = unlinked.get(own) ?? { count: 0, minor: 0 };
     unlinked.set(own, { count: seen.count + count, minor: seen.minor + minor });
   };
-  for (const c of cells.movements) if (c.kind === 'income' || c.kind === 'expense') if (!c.counted && !(c.debt !== null && c.principalMinor === c.amountMinor)) note(c.categoryId, c.direction, c.count, c.amountMinor);
+  for (const c of cells.contra) if (c.kind === 'income' || c.kind === 'expense') if (!c.counted && !(c.debt !== null && c.principalMinor === c.amountMinor)) note(c.categoryId, c.direction, c.count, c.amountMinor);
   for (const c of cells.debts) note(c.categoryId, c.side === 'owed' ? 'in' : 'out', c.count, c.amountMinor);
   const categoryItems = [...unlinked].map(([id, u]): CheckItem => {
     const c = chart.categories.get(id);
@@ -74,10 +76,13 @@ export async function checkBooks(tx: SqlExecutor, books: Books, asOf: IsoDate): 
   categoryItems.sort((a, b) => b.minor - a.minor);
   add('category_unlinked', 'fix', categoryItems, { type: 'links', source: 'option', ids: categoryItems.map((i) => i.id) });
 
-  addLoose('tax_without_category', loose.filter((c) => c.vatMinor !== 0 || c.withheldMinor !== 0));
+  if (loose.some((c) => c.vatMinor !== 0 || c.withheldMinor !== 0)) addLoose('tax_without_category', await readTaxedLoose(tx, scope, asOf));
 
   // ── Deudas y facturas ──
-  const half = settlements.filter((s) => s.as === 'paid' && s.balanceMinor > 0 && s.date <= asOf);
+  const short = settlements.filter((s) => s.as === 'paid' && s.balanceMinor > 0 && s.date <= asOf);
+  // Si lo que falta es lo que se retuvo al pagar, está en su impuesto: no se perdió nada (misma regla que debts.settle).
+  const withheld = short.length === 0 ? new Map<Id, Minor>() : await readWithheld(tx, short.map((s) => s.debtId));
+  const half = short.filter((s) => s.balanceMinor > (withheld.get(s.debtId) ?? 0));
   add('debt_settled_with_balance', 'fix', half.map((s) => ({ id: s.debtId, label: s.name, count: 1, minor: s.balanceMinor, open: { type: 'debts', ids: [s.debtId] } })), { type: 'debts', ids: half.map((s) => s.debtId) });
   const over = scope.hasDebts ? (await loadDebts(tx, { workspaceId: scope.workspaceId, includeSettled: false })).filter((d) => d.balanceMinor < 0) : [];
   add('debt_overpaid', 'review', over.map((d) => ({ id: d.id, label: d.name, count: 1, minor: -d.balanceMinor, open: { type: 'debts', ids: [d.id] } })), { type: 'debts', ids: over.map((d) => d.id) });
@@ -99,7 +104,7 @@ export async function checkBooks(tx: SqlExecutor, books: Books, asOf: IsoDate): 
 
   // ── Saldos que no cuadran con lo que es la cuenta ──
   const balances = new Map<Id, Minor>();
-  for (const c of cells.movements) balances.set(c.accountId, (balances.get(c.accountId) ?? 0) + (c.direction === 'in' ? c.amountMinor : -c.amountMinor));
+  for (const c of cells.money) balances.set(c.accountId, (balances.get(c.accountId) ?? 0) + (c.direction === 'in' ? c.amountMinor : -c.amountMinor));
   const cards = [...chart.money.values()].filter((m) => m.type === 'card' && (balances.get(m.id) ?? 0) > 0);
   add('card_in_favor', 'review', cards.map((m) => ({ id: m.id, label: m.name, count: 1, minor: balances.get(m.id)!, open: { type: 'movements', filter: { ...until, accountIds: [m.id] } } })), { type: 'money_accounts', ids: cards.map((m) => m.id) });
 
@@ -109,7 +114,7 @@ export async function checkBooks(tx: SqlExecutor, books: Books, asOf: IsoDate): 
     const net = netOf(sums.get(a.id));
     if (net === 0 || net > 0 === isDebitNature(a) || TWO_SIDED_KEYS.has(a.systemKey ?? '')) return false;
     if (a.systemKey === 'receivable' || a.systemKey === 'payable') return false; // ya lo dicen debt_overpaid y control_adjusted
-    if (cards.some((m) => a.moneyAccountIds.includes(m.id))) return false;
+    if (cards.some((m) => a.moneyAccountIds.includes(m.id)) || isHeld(chart, a)) return false; // en un san, deber es lo normal después de cobrar
     // Si solo tiene asientos, alguien lo quiso así.
     return net !== (byJournal.get(a.id) ?? 0) || isEngineKey(a.systemKey);
   });

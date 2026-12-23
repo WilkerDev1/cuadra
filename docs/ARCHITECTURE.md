@@ -84,6 +84,7 @@ cuadra/
     │   ├── denominations.ts     # billetes y monedas por moneda, para el arqueo
     │   ├── signals.ts           # umbrales de las señales y su cálculo puro
     │   ├── integrity/           # cadena del historial, verificación, códigos y periodos cerrados (3.10)
+    │   ├── books/               # los libros: catálogo, reglas de la partida doble, sumas y estados (3.11)
     │   ├── sql/                 # SQL compartido (fragmentos y compilador de filtros)
     │   │   ├── filter.ts        # compileFilter(TxFilter) → { where, params }
     │   │   └── rows.ts          # mapeo fila SQL ↔ tipo de dominio
@@ -105,11 +106,13 @@ cuadra/
     │   │   ├── closings.ts      # cierre y reapertura de periodos
     │   │   ├── cash.ts          # arqueo de caja
     │   │   ├── signals.ts       # señales y su revisión
+    │   │   ├── books.ts         # diario, mayor, balanza, estados y asientos de ajuste
     │   │   └── importCsv.ts     # mapeo, vista previa, confirmación
     │   ├── tabular/             # celdas, fechas, montos y columnas de CSV y Excel (importar y conciliar)
     │   ├── statements/          # leer estados de cuenta, emparejar y proponer (3.12). Puro
     │   ├── export/              # tablas neutras para CSV/XLSX a partir de ReportDocument
-    │   │   └── tabular.ts
+    │   │   ├── tabular.ts
+    │   │   └── books.ts         # los libros como hojas
     │   └── demo/                # generador determinista de datos de ejemplo
     │       ├── prng.ts
     │       ├── colmado.ts
@@ -1550,6 +1553,7 @@ Los libros de antes de la 0.2 estrenan la cadena con `integrity.ensureSealed()`,
 | `chain_broken`, `chain_gap`, `action_unchained` | Se cambió, se quitó o se añadió una acción del historial |
 | `closing_drift` | Un periodo cerrado ya no suma lo que sumaba |
 | `count_changed` | Un arqueo ya no dice lo que se anotó, o falta |
+| `journal_changed` | Un asiento de ajuste se cambió, se borró o se metió (3.11) |
 | `code_orphan` | Un código emitido se cambió, se borró o apunta a un punto de la cadena que ya no es ese |
 
 **Qué no detecta.** No hay clave secreta: el libro está en el equipo de quien lo usa, y quien sepa programar puede calcular los mismos hashes.
@@ -1618,6 +1622,118 @@ export interface SignalsService {
 **Respaldo.** Restaurar todo trae la cadena tal cual. Importar un espacio le da ids nuevos, así que empieza otra cadena; en la acción `workspace_import` quedan el último hash del original y si cuadraba (`sourceChainHash`, `sourceChainPos`, `sourceChainOk`). Sus cierres llegan sin código (`PeriodClosing.code` es `null`), porque el del papel es del libro original. Al borrar un espacio, el historial de instalación guarda el hash con el que acababa (`chainPos`, `chainHash`).
 
 **Coste.** Medido en Chromium con OPFS, en una máquina ocupada con otras tareas, con 100 000 movimientos y otras tantas acciones: verificar, 4,4 s, sin bloquear la interfaz más de 0,15 s seguidos; estrenar la cadena, 10,3 s, una sola vez; señales, 1,0 s; vista previa de un cierre, 1,1 s. Los lotes recorren las tablas por id; una prueba comprueba que ninguna consulta ordena el libro entero.
+
+### 3.11 Libros (0.2)
+
+Diseño de [PLAN-0.2.md](PLAN-0.2.md) §9.1. Las reglas están en `src/core/books/rules.ts`, el SQL en `src/core/books/facts.ts` y el servicio en `src/core/services/books.ts` (`cuadra.books`). No tiene migración propia: usa `ledger_accounts`, `ledger_links`, `journal_entries` y `journal_lines` de la 004 y la fecha de los enlaces de la 005.
+
+**Nada se guarda dos veces.** La partida doble se calcula cada vez que se pide, a partir de movimientos, deudas, facturas y asientos. Solo se guarda lo que no se puede deducir: el catálogo, a dónde va cada cosa y los asientos de ajuste. Libros no escribe en otros módulos.
+
+**Reglas.** Cada hecho da sus apuntes en `rules.ts`, sin base de datos. Son lineales en los montos: la misma función sirve para un movimiento (diario y mayor) y para la suma de miles iguales (balanza y estados), así que no hay dos versiones que puedan decir cosas distintas.
+
+| Lo que se anotó | Debe | Haber |
+|---|---|---|
+| Entrada | Cuenta de dinero, y retenciones a favor | Su categoría, por el monto más lo retenido menos el ITBIS; ITBIS por pagar |
+| Salida | Su categoría, igual; ITBIS adelantado | Cuenta de dinero, y retenciones por pagar |
+| Transferencia | Cuenta de destino | Cuenta de origen |
+| Saldo inicial (al revés si es negativo) | Cuenta de dinero | Capital inicial |
+| Fiado o compra a crédito, sin mover dinero | Por cobrar; o su categoría | Su categoría; o por pagar |
+| Préstamo dado o recibido (cargo con movimiento) | Por cobrar; o la cuenta de dinero | La cuenta de dinero; o por pagar |
+| Abono de una deuda | La cuenta de dinero; o por pagar | Por cobrar; o la cuenta de dinero |
+| Lo que pasa de la deuda en un abono | Su categoría o, si no tiene, intereses ganados o pagados | |
+| Factura emitida | Por cobrar, por el total | La categoría de la factura, neta de descuento; ITBIS por pagar |
+| Deuda perdonada, el día en que se cerró | Cuentas incobrables; o por pagar | Por cobrar; u otros ingresos |
+| Deuda dada por pagada con saldo | Sin clasificar | Por cobrar; al revés si debía yo |
+| Ajuste de un arqueo, aunque lleve categoría | Faltantes y sobrantes, contra la caja | |
+| Asiento de ajuste | Lo que diga | Lo que diga |
+
+- La factura entra por el cargo que dejó en la deuda. Ese cargo toma de ella la categoría y los impuestos, y por eso no se cuenta dos veces. Una factura emitida sin cargo no aparece: lo avisa `check`.
+- Qué línea de una deuda cuenta, y por cuánto, lo decide `debt-store.ts`. Aquí se usa su mismo SQL.
+- Lo que no tiene categoría va a «Entradas sin clasificar» o «Salidas sin clasificar». Nunca se descarta nada para que cuadre.
+- Una tarjeta es un pasivo. Las demás cuentas de dinero son activo.
+- La cuenta que guarda un san (`heldFor`) va junto a por cobrar y no es efectivo: lo que se pone y la mano salen en el flujo como financiación, nunca como gasto o ingreso.
+- Una opción fusionada cuenta por su destino; una desactivada sigue contando.
+- Anular, restaurar o reabrir quita o devuelve el hecho, y con él sus apuntes.
+
+**Catálogo.** Hay cuatro de serie: negocio, profesional, organización y personal. Los elige la plantilla del espacio. Las cuentas que usa el motor (`ENGINE_KEYS` en `catalog.ts`) llevan `system_key`, no se archivan y se les puede cambiar nombre y código. El código dice dónde se presenta cada una: `1.1` y `2.1` son lo corriente, `1.2` y `2.2` lo no corriente, `4.2` otros ingresos.
+
+Mientras nadie cambia nada no se guarda ninguna fila: el catálogo se calcula con ids que salen siempre iguales. El primer cambio lo guarda entero, con esos mismos ids.
+
+**Enlaces.** `links()` dice a dónde va cada cuenta de dinero, categoría (por sentido) e impuesto, y si alguien lo eligió (`explicit`), es la propuesta (`proposed`) o no se supo (`none`). La propuesta sale de la clave de la categoría o de las palabras de su nombre. Con meses cerrados, un cambio vale desde el día siguiente al cierre, para no reescribir lo entregado. La excepción es lo que estaba sin clasificar: al elegirle cuenta por primera vez, vale también para atrás.
+
+```ts
+export interface BooksService {
+  catalog(workspaceId: Id): Promise<Catalog>;                    // `postable`: admite asientos; `locked`: no se archiva
+  createAccount(input: { workspaceId: Id; class: LedgerClass; name: string; code?: string }): Promise<Mutation<CatalogAccount>>;
+  updateAccount(workspaceId: Id, id: Id, patch: { code?: string; name?: string }): Promise<Mutation<CatalogAccount>>;
+  archiveAccount(workspaceId: Id, id: Id): Promise<Mutation<CatalogAccount>>;      // y unarchiveAccount
+  suggestCode(workspaceId: Id, near: { class: LedgerClass } | { accountId: Id }): Promise<string>;
+  links(workspaceId: Id): Promise<LinkView[]>;
+  link(input: { workspaceId: Id; source: LinkSource; sourceId: Id; ledgerAccountId: Id | null }): Promise<Mutation<LinkView>>;
+
+  journal(workspaceId: Id, opts?: BookRange & { limit?; cursor?; sources? }): Promise<JournalBook>;
+  ledger(workspaceId: Id, opts: BookRange & { accountIds: Id[]; limit?; cursor? }): Promise<LedgerBook>;   // con saldo corrido
+  trialBalance(workspaceId: Id, opts?: BookRange): Promise<TrialBalance>;
+  incomeStatement(workspaceId: Id, opts?: BookRange & { compare?: 'previous' | 'last_year' }): Promise<IncomeStatement>;
+  balanceSheet(workspaceId: Id, opts?: { asOf?: IsoDate; compareTo?: IsoDate | 'last_year' }): Promise<BalanceSheet>;
+  cashFlow(workspaceId: Id, opts?: { from?; to?; compare? }): Promise<CashFlow>;
+  fiscalYear(workspaceId: Id, date?: IsoDate): Promise<{ startMonth: number; current: FiscalYear; previous: FiscalYear }>;
+  pack(workspaceId: Id, opts?: { from?; to?; compare? }): Promise<BooksPack>;      // todo lo anterior, del mismo instante
+  check(workspaceId: Id, opts?: { asOf?: IsoDate }): Promise<BooksCheck>;
+
+  adjust(input: AdjustmentInput): Promise<Mutation<Adjustment>>;
+  voidAdjustment(id: Id, reason: string): Promise<Mutation<Adjustment>>;
+  adjustments(workspaceId: Id, opts?: { from?; to?; includeVoided?; limit? }): Promise<Adjustment[]>;     // y adjustment(id)
+  draftFrom(id: Id, as: 'repeat' | 'reverse'): Promise<AdjustmentInput>;                                   // no guarda nada
+}
+```
+
+**Para pintarlos.** Los tipos están en `src/core/books/types.ts` y los textos, en `src/i18n/es/books.ts`.
+
+- Sin `from`, desde que empieza el año fiscal de `to`; con `null`, desde siempre. Sin `to`, hoy. El año fiscal empieza el mes que diga el ajuste del espacio `books.fiscalYearStart` (1 a 12, enero si no se toca).
+- Cada documento dice su `basis`: `accrual` (cuando nace la obligación) o `cash` (cuando se mueve el dinero). Solo el flujo de efectivo es `cash`.
+- Los montos vienen con el signo con el que se leen: un ingreso y un gasto son positivos, y un saldo corrido sigue la naturaleza de su cuenta. Nadie tiene que restar.
+- Toda cifra lleva `open`: qué abrir para ver lo que la forma (el mayor con ese filtro, movimientos, deudas, facturas o enlaces). Toda línea del diario y del mayor lleva `source`: el movimiento, la deuda, la factura o el asiento.
+- El resultado del ejercicio y el acumulado de años anteriores se calculan al vuelo. No hay asiento de cierre que olvidar.
+
+**Asientos de ajuste.** Dos o más líneas cuadradas, con número seguido por espacio. Nunca contra una cuenta de dinero (`ledger_account_locked`) ni en un periodo cerrado (`period_closed`). Se anulan con motivo; no se editan ni se borran. Lo que se repite cada mes, como una depreciación, no tiene tabla: `draftFrom(id, 'repeat')` da el mismo asiento un mes después y `'reverse'`, su contrario el día 1 del mes siguiente. Se revisa y se guarda con `adjust`. El historial guarda una copia entera de cada asiento, y con ella `verify` detecta `journal_changed` (3.10).
+
+**Comprobador.** `check()` devuelve lo que conviene mirar antes de usar los libros, con cuántos, cuánto y qué abrir. `fix`: los estados salen mal mientras siga ahí. `review`: puede ser correcto. `ready` es que no quede ningún `fix`.
+
+| Aviso | Nivel | Qué pasa |
+|---|---|---|
+| `unclassified_movements`, `unclassified_charges`, `category_unlinked` | fix | Movimientos o fiados sin categoría, o categorías que no van a ninguna cuenta |
+| `tax_without_category` | fix | El impuesto está en su sitio, pero la venta o la compra no |
+| `debt_settled_with_balance` | fix | Se dio por pagada con dinero pendiente. No cuenta lo que se retuvo al pagar |
+| `invoice_without_charge` | fix | Factura emitida que no está en las deudas |
+| `class_mismatch` | fix | Una tarjeta en el activo, u otra cuenta de dinero en el pasivo |
+| `debt_overpaid`, `card_in_favor`, `contrary_balance` | review | Saldos al revés de lo normal |
+| `control_adjusted` | review | Un asiento toca por cobrar o por pagar, y ya no suman lo mismo que las deudas |
+
+**Exportar.** `booksToSheets(await cuadra.books.pack(ws, opts), { t, date })` da las hojas para el XLSX que ya hace `features/reports/exporters.ts`: portada, resultados, balance general, flujo, balanza, diario y mayor, con sus totales. Hay además una función por documento en `src/core/export/books.ts`.
+
+**Qué se prueba.** `src/test/books.random.test.ts` hace historias al azar con semilla (movimientos, deudas, facturas, impuestos, divididos, fusiones, arqueos, enlaces, asientos y cierres) y comprueba siempre:
+
+1. El debe es igual al haber en cada asiento y en total, y los asientos uno a uno suman lo mismo que el SQL agregado.
+2. El saldo de cada cuenta de dinero es el de `queries.balances`.
+3. Por cobrar y por pagar son la suma de `debts`, más los asientos que alguien les puso.
+4. Activo = pasivo + patrimonio en cualquier fecha.
+5. Lo cerrado sigue diciendo lo que decía, se haga lo que se haga después, salvo los dos casos que se cuentan en los límites.
+6. Derivar dos veces da lo mismo, también tras restaurar un respaldo.
+
+**Coste.** Los estados se suman en SQL y a JavaScript solo llegan los grupos, no los movimientos. Los tiempos están en [RENDIMIENTO.md](RENDIMIENTO.md); `queryPlans.test.ts` comprueba que cada pasada empieza por su índice. El paquete para exportar sí trae el diario entero, porque lo escribe.
+
+**Límites.**
+
+- Dos operaciones de otros servicios pueden mover un mes cerrado en los libros, aunque no muevan dinero. `fields.mergeOptions` se niega si hay movimientos cerrados con esa categoría, pero no mira los fiados ni las facturas. `debts.reopen`, y anular el pago que la saldó, se niegan si la deuda se perdonó en un mes cerrado, pero no si se dio por pagada con un resto.
+- Mientras el catálogo no se ha guardado, la propuesta depende del nombre de la categoría: renombrarla puede cambiar su cuenta, también en meses cerrados. El primer cambio en los libros lo fija.
+- Una vez guardada, la cuenta del catálogo no sigue el nombre de la cuenta de dinero.
+- En la balanza y el mayor, las cuentas de resultado arrastran lo de años anteriores si se piden desde siempre. El estado de resultados y el balance sí separan por ejercicio.
+- El ITBIS que se lleva al costo (`vouchers.vat_to_cost_minor`) todavía no se mira: sale como ITBIS adelantado.
+- Un san en el que ya se cobró la mano se debe. Sale en el activo con signo negativo, no en el pasivo.
+- Al cobrar con retención, lo retenido queda en por cobrar, con su contrapartida en sin clasificar, hasta que se da la deuda por pagada. Es lo que dice `debts`.
+- `fiscal_profiles.fiscal_year_end` no se usa: manda `books.fiscalYearStart`.
+- Los libros ordenan lo anotado. No declaran impuestos ni sustituyen a quien los firma.
 
 ---
 

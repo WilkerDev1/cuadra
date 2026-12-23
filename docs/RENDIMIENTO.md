@@ -45,6 +45,27 @@ Página siguiente, movimientos por día y filtro por categoría no cambian. Guar
 
 El informe detallado de 12 meses de una cuenta con 10 000 movimientos no terminaba (se cortó tras más de 30 s) y ahora tarda unos 0,2 s: cruzaba cada fila con toda la cuenta.
 
+### Libros (Node, ms de reloj)
+
+100 000 movimientos en tres años, con categorías, ITBIS en el 40 %, 200 deudas y 40 asientos. Una corrida de `src/core/services/books.perf.test.ts` por versión, no a la vez y con la máquina ocupada. «Antes» es la primera versión, que unía todas las tablas en una sola consulta.
+
+| Operación | Antes | Después |
+| --- | ---: | ---: |
+| Balanza del año | 1581 | 457 |
+| Balanza de todo | 1962 | 435 |
+| Resultados del mes | 59 | 17 |
+| Resultados del año | 249 | 172 |
+| Balance general | 1116 | 467 |
+| Balance general, con el año pasado | 2010 | 450 |
+| Flujo de efectivo del año | 265 | 209 |
+| Mayor de Caja, todo | 1279 | 190 |
+| Mayor de Ventas, el año | 901 | 195 |
+| Diario, primera página | 22 | 12 |
+| Comprobador | 985 | 492 |
+| Paquete para exportar el año | 3915 | 2994 |
+
+El tope de la prueba es de 2 s por pantalla. No se ha medido en el navegador, donde las demás lecturas de esta página salen más lentas que en Node.
+
 ### Navegador (WASM y OPFS, ms de reloj)
 
 Una corrida de cada versión, seguidas. La segunda es anterior al último cambio de índices y al del saldo corrido.
@@ -86,7 +107,7 @@ La bajada de descarga y peticiones es firme; **la mejora en segundos no está de
 
 ## Qué lo vigila
 
-`src/core/services/queryPlans.test.ts` comprueba índices y viajes al motor, sin cronómetro. `queries.perf.test.ts` tiene un tope holgado de 1 s con 20 000 movimientos.
+`src/core/services/queryPlans.test.ts` comprueba índices y viajes al motor, sin cronómetro. `queries.perf.test.ts` tiene un tope holgado de 1 s con 20 000 movimientos, y `books.perf.test.ts`, de 2 s con 100 000.
 
 ## Límites conocidos
 

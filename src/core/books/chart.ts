@@ -9,6 +9,7 @@ import {
   chartKindOf,
   compareCodes,
   defaultChart,
+  HELD_PREFIX,
   isEngineKey,
   MONEY_PREFIX,
   nextCode,
@@ -31,6 +32,8 @@ export interface ChartMoney {
   id: Id;
   name: string;
   type: AccountType;
+  /** Guarda el dinero de un san: ni es efectivo ni es una cuenta de la persona. */
+  heldFor?: 'san';
 }
 export interface ChartCategory {
   id: Id;
@@ -148,7 +151,7 @@ export function buildChart(input: ChartInput): Chart {
       const card = m.type === 'card';
       const own =
         accounts.get(stableId(input.workspaceId, `account:${m.id}`)) ??
-        add(`account:${m.id}`, null, nextCode(card ? CARD_PREFIX : MONEY_PREFIX, used), m.name, card ? 'liability' : 'asset');
+        add(`account:${m.id}`, null, nextCode(m.heldFor !== undefined ? HELD_PREFIX : card ? CARD_PREFIX : MONEY_PREFIX, used), m.name, card ? 'liability' : 'asset');
       ownMoney.set(m.id, own);
       linked.push(own);
     }
@@ -230,6 +233,9 @@ export function buildChart(input: ChartInput): Chart {
     defaultOf,
   };
 }
+
+/** ¿Guarda el dinero de un san? */
+export const isHeld = (chart: Pick<Chart, 'money'>, account: Pick<BookAccount, 'moneyAccountIds'>): boolean => account.moneyAccountIds.some((id) => chart.money.get(id)?.heldFor !== undefined);
 
 /** ¿Se puede archivar? Las del motor y las que reciben algo, no. Lo que recibió en meses ya cerrados no lo impide. */
 export function isArchivable(chart: Chart, account: BookAccount): boolean {
