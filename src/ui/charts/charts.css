@@ -53,7 +53,7 @@
 .ui-line__axis { display: flex; justify-content: space-between; font: var(--type-body-sm); color: var(--c-on-surface-variant); margin-block-start: var(--s-1); }
 
 /* Línea mínima junto a una cifra */
-.ui-spark { overflow: visible; }
+.ui-spark { overflow: visible; flex-shrink: 1; min-inline-size: 0; max-inline-size: 100%; }
 .ui-spark__path { fill: none; stroke: var(--c-primary); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .ui-spark__dot { fill: var(--c-primary); }
 .ui-spark--forest .ui-spark__path { stroke: var(--c-on-forest-variant); }

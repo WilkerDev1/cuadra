@@ -114,7 +114,7 @@
 .navbar .navitem { block-size: 100%; }
 /* «Movimientos» cabe entero en los cinco sitios a 320 px */
 @container page (width < 480px) { .navbar .navitem .navitem__label { font-stretch: var(--wd-table); } }
-@container page (width < 375px) { .navbar .navitem .navitem__label { font-stretch: var(--wd-tight); } }
+@container page (width < 375px) { .navbar .navitem .navitem__label { font-size: 0.75rem; font-stretch: var(--wd-tight); } }
 
 /* ───────────────────────── Anotar ───────────────────────── */
 .anotar--float { position: fixed; z-index: var(--z-fab); inset: auto var(--gutter) calc(var(--nav-h) + var(--s-4) + env(safe-area-inset-bottom)) auto; view-transition-name: cuadra-fab; }

@@ -51,7 +51,7 @@ test('las pantallas de un destino son pestañas y el detalle no las lleva', asyn
   await expect(page).toHaveURL(/\/captura$/);
   await page.goBack();
   await expect(page).toHaveURL(/\/lotes$/);
-  await page.getByRole('main').locator('a[href*="/lotes/"]').first().click();
+  await page.getByRole('main').getByRole('listitem').locator('.ui-row__main').first().click();
   await expect(page).toHaveURL(/\/lotes\/[\w-]+$/);
   await expect(tabs).toBeHidden();
   await expect(h1(page, /./)).toBeVisible();
