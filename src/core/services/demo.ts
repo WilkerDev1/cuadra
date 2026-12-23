@@ -38,8 +38,10 @@ import type { CoreDeps } from '../uow';
 import { createAccountsService } from './accounts';
 import { createAuditWriter } from './audit';
 import { createBatchesService } from './batches';
+import { createDebtsService } from './debts';
 import { createFieldsService } from './fields';
 import { createImportCsvService, type Cell, type ColumnMapping } from './importCsv';
+import { createSchedulesService } from './schedules';
 import { createSettingsService } from './settings';
 import { createTemplatesService } from './templates';
 import { createTransactionsService, type CreateManyDraft } from './transactions';
@@ -65,7 +67,7 @@ export type DemoPhase = 'structure' | 'movements' | 'history' | 'done';
 export interface DemoProgress {
   profile: DemoProfileId;
   phase: DemoPhase;
-  /** Unidades hechas y totales de ESTE perfil (movimientos + pasos de historia + vistas). */
+  /** Unidades hechas y totales de ESTE perfil (movimientos + pasos de historia + vistas + fijos y deudas). */
   done: number;
   total: number;
   /** 0–1 de toda la carga (en seedAll, los cuatro perfiles; en seed, el perfil). Nunca baja. */
@@ -255,7 +257,7 @@ export function createDemoService(deps: CoreDeps): DemoService {
       ...(opts.months === undefined ? {} : { months: opts.months }),
     });
 
-  const planUnits = (p: DemoPlan): number => countPlanTransactions(p) + p.steps.length + p.views.length;
+  const planUnits = (p: DemoPlan): number => countPlanTransactions(p) + p.steps.length + p.views.length + p.debts.length + p.schedules.length;
 
   async function seedPlan(
     p: DemoPlan,
@@ -273,6 +275,8 @@ export function createDemoService(deps: CoreDeps): DemoService {
     const importCsv = createImportCsvService(scripted);
     const views = createViewsService(scripted);
     const settings = createSettingsService(scripted);
+    const debts = createDebtsService(scripted);
+    const schedules = createSchedulesService(scripted);
     const total = planUnits(p);
     let done = 0;
 
@@ -475,6 +479,41 @@ export function createDemoService(deps: CoreDeps): DemoService {
         await views.save({ workspaceId, name: v.name, recipe: resolveTemplateRecipe(v.recipe, keys), ...(v.pinned === undefined ? {} : { pinned: v.pinned }) });
         done += 1;
       }
+
+      // ── Por venir: deudas (con sus pagos ya anotados) y fijos ──
+      const debtIds: Record<string, Id> = {};
+      for (const d of p.debts) {
+        const [first, ...more] = d.charges;
+        const debt = await debts.create({
+          workspaceId,
+          side: d.side,
+          name: d.name,
+          ...(d.notes === undefined ? {} : { notes: d.notes }),
+          ...(d.dueDate === undefined ? {} : { dueDate: d.dueDate }),
+          ...(first === undefined ? {} : { initial: first }),
+        });
+        debtIds[d.key] = debt.value.id;
+        for (const c of more) await debts.addCharge(debt.value.id, c);
+        for (const pay of d.payments) await debts.addPayment(debt.value.id, { transactionId: ref(pay.ref), principalMinor: pay.principalMinor });
+        done += 1;
+      }
+      for (const s of p.schedules) {
+        await schedules.create({
+          workspaceId,
+          kind: s.kind,
+          accountId: lookup(keys.accounts, s.account, 'account'),
+          ...(s.toAccount === undefined ? {} : { toAccountId: lookup(keys.accounts, s.toAccount, 'account') }),
+          amountMinor: s.amountMinor,
+          amountIsEstimate: s.estimate === true,
+          description: s.description,
+          values: toValues(keys, s.values),
+          ...(s.debt === undefined ? {} : { debtId: lookup(debtIds, s.debt, 'debt') }),
+          mode: s.mode,
+          rule: s.rule,
+        });
+        done += 1;
+      }
+      report('history', done, total);
       if ((await settings.get('backup.lastVerifiedAt')) === null) {
         const at = new Date(clock.now().getTime() - p.backupVerifiedDaysAgo * 86_400_000).toISOString();
         await settings.set('backup.lastVerifiedAt', at);

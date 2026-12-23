@@ -7,6 +7,7 @@ import { planDespacho } from './despacho';
 import { planIglesia } from './iglesia';
 import { planPersonal } from './personal';
 import { DEMO_MONTHS, DEMO_SEED, type DemoPlan, type DemoProfileId, type PlanOptions } from './plan';
+import { withUpcoming } from './upcoming';
 
 export * from './plan';
 export { createRng, mulberry32, percentOf, roundToUnit, type Rng } from './prng';
@@ -47,6 +48,8 @@ export const DEMO_PROFILES: readonly DemoProfile[] = Object.freeze([
 
 export const isDemoProfileId = (x: unknown): x is DemoProfileId => DEMO_PROFILES.some((p) => p.id === x);
 
+const PLANNERS: Record<DemoProfileId, (opts: PlanOptions) => DemoPlan> = { colmado: planColmado, despacho: planDespacho, personal: planPersonal, iglesia: planIglesia };
+
 /** Plan completo de un perfil: misma semilla y misma ancla → mismo plan. */
 export function planDemo(profile: DemoProfileId, opts: Partial<PlanOptions> & { anchor: string }): DemoPlan {
   if (!isDemoProfileId(profile)) throw new DomainError('not_found', { entity: 'demo_profile', profile });
@@ -54,14 +57,5 @@ export function planDemo(profile: DemoProfileId, opts: Partial<PlanOptions> & { 
   const months = opts.months ?? DEMO_MONTHS;
   if (!Number.isInteger(months) || months < 2 || months > 36) throw new RangeError(`meses de demo inválidos: ${months}`);
   const full: PlanOptions = { seed: opts.seed ?? DEMO_SEED, anchor: opts.anchor, months };
-  switch (profile) {
-    case 'colmado':
-      return planColmado(full);
-    case 'despacho':
-      return planDespacho(full);
-    case 'personal':
-      return planPersonal(full);
-    case 'iglesia':
-      return planIglesia(full);
-  }
+  return withUpcoming(PLANNERS[profile](full));
 }
