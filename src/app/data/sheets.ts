@@ -1,16 +1,15 @@
-// Exportación de informes: CSV (papaparse) y Excel (write-excel-file) a partir de las hojas neutras del núcleo
-// (`reportToSheets`). El dinero nunca se divide en flotante: el CSV usa `sheetToRows` (decimal canónico en texto) y
+// Las hojas neutras del núcleo (`Sheet`: movimientos, resumen, informes, historial) como CSV (papaparse) y Excel
+// (write-excel-file). Es el único escritor de tablas de la app; lo usa `ExportButton`. El dinero nunca se divide en flotante: el CSV usa `sheetToRows` (decimal canónico en texto) y
 // el Excel convierte el texto decimal canónico a número (una cadena como "1234.50" es exacta para el doble más
 // cercano; dividir 123450 / 100 no lo sería siempre).
 import Papa from 'papaparse';
 import { Money, csvSafeText, sheetToRows } from '../../core';
 import type { Sheet, SheetCell, SheetColumn, Translate } from '../../core';
-import { saveFile, type SaveOutcome } from '../../app/data/download';
 
 // ── CSV ─────────────────────────────────────────────────────────────────────────────────
 
 /**
- * Una sola cadena CSV con todas las hojas del informe, una tras otra: el nombre de la hoja, su tabla y una línea en
+ * Una sola cadena CSV con todas las hojas, una tras otra: el nombre de la hoja, su tabla y una línea en
  * blanco. Con un BOM para que Excel lea bien las tildes. Todo pasa por `sheetToRows` (texto seguro y dinero decimal).
  */
 export function sheetsToCsv(sheets: readonly Sheet[]): string {
@@ -96,51 +95,10 @@ export async function sheetsToXlsxBlob(sheets: readonly Sheet[], writer?: ExcelW
   return write(sheetsToExcel(sheets)).toBlob();
 }
 
-// ── Descarga y compartir ────────────────────────────────────────────────────────────────
-
 export const MIME = {
   csv: 'text/csv;charset=utf-8',
   xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
 } as const;
-
-/** Nombre de archivo sin caracteres problemáticos: «Informe-Colmado-La-Esquina-noviembre-2026». */
-export function fileStem(...parts: readonly string[]): string {
-  const clean = parts
-    .map((p) =>
-      p
-        .normalize('NFD')
-        .replace(/\p{M}/gu, '')
-        .replace(/[^\p{L}\p{N}]+/gu, '-')
-        .replace(/^-+|-+$/g, ''),
-    )
-    .filter((p) => p !== '');
-  return clean.join('-').slice(0, 80) || 'informe';
-}
-
-export function downloadBlob(blob: Blob, filename: string): Promise<SaveOutcome> {
-  return saveFile(blob, filename);
-}
-
-/** ¿Se pueden compartir archivos desde este navegador? (Web Share nivel 2) */
-export function canShareFiles(): boolean {
-  try {
-    if (typeof navigator === 'undefined' || typeof navigator.canShare !== 'function') return false;
-    return navigator.canShare({ files: [new File([''], 'a.csv', { type: 'text/csv' })] });
-  } catch {
-    return false;
-  }
-}
-
-export async function shareFile(blob: Blob, filename: string): Promise<boolean> {
-  const file = new File([blob], filename, { type: blob.type });
-  try {
-    await navigator.share({ files: [file], title: filename });
-    return true;
-  } catch (e) {
-    if (e instanceof DOMException && e.name === 'AbortError') return false;
-    throw e;
-  }
-}
 
 /**
  * `t` de la app para el exportador: las claves `export.*` no están en el diccionario (el núcleo trae su español

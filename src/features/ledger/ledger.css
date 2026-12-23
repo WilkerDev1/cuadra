@@ -694,7 +694,7 @@
     clip-path: inset(50%);
     white-space: nowrap;
   }
-  .lg-export {
+  .lg-export .ui-btn {
     inline-size: var(--target);
     padding-inline: 0;
     justify-content: center;

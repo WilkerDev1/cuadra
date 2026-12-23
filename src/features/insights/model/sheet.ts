@@ -1,7 +1,5 @@
-// Exportar la tabla del Resumen a CSV. Pasa SIEMPRE por sheetToRows (dinero como decimal canónico y celdas de
-// texto protegidas contra inyección de fórmulas).
-import Papa from 'papaparse';
-import { sheetToRows, summaryToSheet } from '../../../core';
+// La tabla del Resumen como hoja neutra, para `ExportButton`.
+import { summaryToSheet } from '../../../core';
 import type { Currency, Sheet, SummaryResult, Translate } from '../../../core';
 import type { Point } from './series';
 
@@ -48,20 +46,4 @@ export function summarySheet(input: SummarySheetInput, t?: Translate): Sheet {
     columns: [...sheet.columns, { key: 'previous', header: cmp.header, type: cmp.money ? 'money' : 'integer' }],
     rows,
   };
-}
-
-export function sheetToCsv(sheet: Sheet): string {
-  return Papa.unparse(sheetToRows(sheet), { newline: '\r\n' });
-}
-
-/** «resumen-gastos-por-categoria-2026-11-27.csv». */
-export function csvFileName(name: string, today: string): string {
-  const slug = name
-    .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 60);
-  return `${slug === '' ? 'resumen' : slug.startsWith('resumen') ? slug : `resumen-${slug}`}-${today}.csv`;
 }

@@ -31,7 +31,7 @@ async function importFile(page: Page, ws: string, file: string, tag: string) {
   await expect(main.getByRole('table', { name: 'Vista previa de las filas del archivo' })).toContainText(`${tag}: pago de gas`);
   await main.getByRole('button', { name: 'Siguiente' }).click();
   await main.getByRole('button', { name: 'Importar 3 movimientos' }).click();
-  await expect(main.getByText('3 movimientos importados')).toBeVisible({ timeout: 30_000 });
+  await expect(main.getByRole('heading', { name: '3 movimientos anotados' })).toBeVisible({ timeout: 30_000 });
   // El enlace del final abre el lote con todo lo importado, sea del mes que sea.
   await main.getByRole('link', { name: 'Ver el lote' }).click();
   await expect(main.getByText(`${tag}: venta al por mayor`).first()).toBeVisible();

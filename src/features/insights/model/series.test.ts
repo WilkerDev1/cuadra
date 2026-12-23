@@ -18,7 +18,9 @@ import {
   tableWindow,
 } from './series';
 import { normalizeFilter, readLedgerSearch } from '../../../app/data/txFilterUrl';
-import { csvFileName, sheetToCsv, summarySheet } from './csv';
+import { fileStem } from '../../../app/data/download';
+import { sheetsToCsv } from '../../../app/data/sheets';
+import { summarySheet } from './sheet';
 
 const g = (key: string | null, label: string, inMinor: number, outMinor: number, count: number, split?: SummaryGroup[]): SummaryGroup => ({
   key,
@@ -143,7 +145,7 @@ describe('CSV', () => {
   const currency: Currency = { code: 'DOP', minorDigits: 2, symbol: 'RD$' };
 
   it('pasa por sheetToRows: decimales canónicos, fórmulas neutralizadas y total', () => {
-    const csv = sheetToCsv(summarySheet({ result, currency, groupHeader: 'Cuenta', splitHeader: 'Mes', name: 'Resumen' }));
+    const csv = sheetsToCsv([summarySheet({ result, currency, groupHeader: 'Cuenta', splitHeader: 'Mes', name: 'Resumen' })]).slice(1);
     const lines = csv.split('\r\n');
     expect(lines[0]).toBe('Cuenta,Mes,Entrada,Salida,Neto,Movimientos');
     expect(lines[1]).toBe("'=Caja,,123.45,0.00,123.45,1");
@@ -153,7 +155,7 @@ describe('CSV', () => {
   it('con comparación añade la columna del anterior en grupos y total', () => {
     const points = buildPoints(result.groups, 'out', [g('a', 'A', 0, 100, 1), g('b', 'B', 0, 300, 1)], false);
     const sheet = summarySheet({ result, currency, groupHeader: 'Cuenta', splitHeader: 'Mes', name: 'R', compare: { header: 'Anterior', points, total: 700, money: true } });
-    const rows = sheetToCsv(sheet).split('\r\n');
+    const rows = sheetsToCsv([sheet]).slice(1).split('\r\n');
     expect(rows[0]?.endsWith(',Anterior')).toBe(true);
     expect(rows[1]?.endsWith(',1.00')).toBe(true);
     expect(rows[2]?.endsWith(',')).toBe(true);
@@ -162,8 +164,7 @@ describe('CSV', () => {
   });
 
   it('nombre de archivo', () => {
-    expect(csvFileName('Gastos por categoría', '2026-11-27')).toBe('resumen-gastos-por-categoria-2026-11-27.csv');
-    expect(csvFileName('Resumen', '2026-11-27')).toBe('resumen-2026-11-27.csv');
+    expect(fileStem('Gastos por categoría 2026-11-27')).toBe('Gastos-por-categoria-2026-11-27');
   });
 });
 

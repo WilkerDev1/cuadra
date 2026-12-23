@@ -1,7 +1,14 @@
 // Informe resumido → CSV y Excel: el contenido descargado coincide con lo que se ve en pantalla.
 import { readFile } from 'node:fs/promises';
+import type { Page } from '@playwright/test';
 import readXlsxFile from 'read-excel-file/node';
 import { expect, go, minorOf, test } from './fixtures';
+
+/** Exporta por el menú de «Otras formas de exportar». */
+async function exportAs(page: Page, format: string) {
+  await page.getByRole('button', { name: 'Otras formas de exportar' }).click();
+  await page.getByRole('menuitem', { name: format }).click();
+}
 
 test('informe: descarga CSV y XLSX con el contenido correcto', async ({ page, colmado }) => {
   await go(page, `/e/${colmado}/informes/resumido`);
@@ -13,7 +20,7 @@ test('informe: descarga CSV y XLSX con el contenido correcto', async ({ page, co
   const finalDecimal = (finalMinor / 100).toFixed(2);
 
   // CSV: BOM, cabeceras y el saldo final de Caja en decimal canónico.
-  const [csvDownload] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'CSV', exact: true }).click()]);
+  const [csvDownload] = await Promise.all([page.waitForEvent('download'), exportAs(page, 'CSV')]);
   expect(csvDownload.suggestedFilename()).toMatch(/\.csv$/);
   const csv = await readFile((await csvDownload.path()) ?? '', 'utf8');
   expect(csv.charCodeAt(0)).toBe(0xfeff);
@@ -23,7 +30,7 @@ test('informe: descarga CSV y XLSX con el contenido correcto', async ({ page, co
   expect(cajaLine).toContain(finalDecimal);
 
   // Excel: la misma fila, con el saldo como número.
-  const [xlsxDownload] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Excel', exact: true }).click()]);
+  const [xlsxDownload] = await Promise.all([page.waitForEvent('download'), exportAs(page, 'Excel')]);
   expect(xlsxDownload.suggestedFilename()).toMatch(/\.xlsx$/);
   const sheets = await readXlsxFile(await readFile((await xlsxDownload.path()) ?? ''));
   const rows = sheets.flatMap((s) => s.data);

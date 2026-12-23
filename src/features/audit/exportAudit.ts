@@ -1,6 +1,5 @@
-// CSV del historial: la hoja del núcleo (`auditToSheet`) más una columna de monto en decimal exacto.
-import Papa from 'papaparse';
-import { auditToSheet, sheetToRows } from '../../core';
+// Exportar el historial: la hoja del núcleo (`auditToSheet`) más una columna de monto en decimal exacto.
+import { auditToSheet } from '../../core';
 import type { Account, AuditEntry, Currency, Sheet, SheetCell, Translate } from '../../core';
 import { changeLines, entryAmount, textParams, type ChangeContext } from './model';
 
@@ -27,16 +26,4 @@ export function historySheet(
     rows,
     currency: ctx.currency,
   };
-}
-
-export function historyCsv(sheet: Sheet): string {
-  return `\uFEFF${Papa.unparse(sheetToRows(sheet), { newline: '\r\n' })}`;
-}
-
-/**
- * `t` de la app para el exportador del núcleo: las claves `export.*` no están en el diccionario (el núcleo trae su
- * español por defecto), así que se devuelven tal cual y caen en ese texto sin avisos de clave inexistente.
- */
-export function exportTranslate(t: Translate): Translate {
-  return (key, params) => (key.startsWith('export.') ? key : t(key, params));
 }

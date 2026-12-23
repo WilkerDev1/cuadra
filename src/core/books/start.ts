@@ -38,12 +38,19 @@ export async function changeLink(ctx: UowCtx, chart: Chart, source: LinkSource, 
   await ctx.tx.run('DELETE FROM ledger_links WHERE workspace_id = ? AND source = ? AND source_id = ? AND from_date >= ?', [...key, from]);
   const closed = await ctx.tx.get<{ id: string }>(
     'SELECT ledger_account_id AS id FROM ledger_links WHERE workspace_id = ? AND source = ? AND source_id = ? ORDER BY from_date DESC LIMIT 1', [...key]);
-  if (closed === undefined) {
+  // Lo cerrado iba a una propuesta que no se había guardado: se fija antes de cambiar nada.
+  const unsaved = closed === undefined && openFrom !== null ? chart.linkOf(ref, openFrom) : null;
+  let previous = closed?.id;
+  if (unsaved !== null && unsaved.how !== 'none') {
+    previous = unsaved.account.id;
+    await firstLinks(ctx, chart.workspaceId, [[source, ref.id, previous]]);
+  }
+  if (previous === undefined) {
     if (target !== null) await firstLinks(ctx, chart.workspaceId, [[source, ref.id, target]]);
   } else {
     // Quitarlo con meses cerrados detrás es enlazarlo a su propuesta desde ahora: la fila de antes se queda.
     const next = target ?? chart.defaultOf(ref)?.account.id;
-    if (next !== undefined && next !== closed.id) {
+    if (next !== undefined && next !== previous) {
       await ctx.tx.run('INSERT INTO ledger_links (workspace_id, source, source_id, from_date, ledger_account_id) VALUES (?, ?, ?, ?, ?)', [...key, from, next]);
     }
   }

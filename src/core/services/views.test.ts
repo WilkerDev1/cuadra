@@ -43,7 +43,7 @@ describe('views: vistas guardadas', () => {
     const saved = await views.save({ workspaceId: ws, name: '  Gastos   grandes ', recipe: FILTER, pinned: true });
     expect(saved.value).toMatchObject({ workspaceId: ws, kind: 'filter', name: 'Gastos grandes', pinned: true, sortOrder: 0, source: 'user', warnings: [] });
     expect(saved.auditActionId).not.toBeNull();
-    expect(events).toEqual([{ workspaceId: ws, tables: expect.arrayContaining(['saved_views', 'audit_log']), reason: 'views.save' }]);
+    expect(events).toEqual([{ workspaceId: ws, tables: expect.arrayContaining(['saved_views', 'audit_log']), reason: 'views.save', action: expect.objectContaining({ action: 'create', entityType: 'view' }), facts: [] }]);
     expect(await views.get(saved.value.id)).toEqual(saved.value);
 
     const second = await views.save({

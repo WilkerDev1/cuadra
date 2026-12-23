@@ -22,6 +22,7 @@ export const ERROR_CODES = [
   'option_inactive',
   'field_in_use',
   'option_in_use',
+  'role_in_use', // ya hay otro campo activo con ese papel: details.fieldId, details.label
   'field_type_immutable',
   'field_value_type_mismatch',
   'duplicate_label',
@@ -74,6 +75,7 @@ export const ERROR_CODES = [
   'schedule_ended',
   'occurrence_resolved', // esa fecha del fijo ya se registró
   'occurrence_not_due', // esa fecha no pertenece al fijo
+  'link_mismatch', // el movimiento no encaja con esa fecha del fijo: details.reason ('kind' | 'account' | 'date' | 'amount')
   'debt_settled',
   'debt_not_settled',
   'debt_side_mismatch', // el movimiento no va en el sentido de la deuda (abonar lo que debo es una salida)
@@ -113,6 +115,17 @@ export const ERROR_CODES = [
   'card_terms_invalid', // corte y límite, solo en una tarjeta y entre 1 y 31
   'share_invalid', // las partes de la cuenta pasan de lo que costó, o no hay con quién partirla
   'write_without_history', // se tocó un movimiento sin dejar acción en el historial (red de seguridad)
+  // El contador y su cliente.
+  'review_invalid', // el archivo no es una devolución que se pueda leer: details.reason
+  'review_other_book', // su base no está en la cadena de ningún libro de este equipo
+  'review_not_yours', // se abrió la devolución en la copia de donde salió: es para el cliente
+  'review_applied', // ya se aplicó: details.at
+  'review_empty', // no hay nada que devolver
+  'book_is_yours', // ese libro ya está aquí y no es una copia para revisar
+  'book_older', // la copia que hay es más nueva: details.bookAt
+  'book_other_history', // mismo espacio, pero su historial no continúa el de la copia
+  'book_without_chain', // el respaldo es anterior a la verificación: hay que guardarlo con la versión actual
+  'question_closed',
   'text_too_long', // descripción, notas o etiqueta pasan del máximo: details.reason ('description' | 'notes' | 'label') y details.max
 ] as const;
 

@@ -229,6 +229,45 @@ describe('manipulación por fuera de la app', () => {
     }
   });
 
+  it('statement_changed: una conciliación terminada que se retocó, se vació, se reabrió o se borró por fuera', async () => {
+    const R = t.cuadra.reconciliation;
+    await sale(25_000);
+    await sale(5_000);
+    const text = 'Fecha,Descripción,Monto\n2026-06-10,VENTA,250.00\n2026-06-10,DEPOSITO,50.00';
+    const v = (await R.start({ accountId: caja.id, source: { kind: 'text', text }, closingMinor: 1 })).value;
+    const { id } = v.statement;
+    await R.markBefore(id, v.statement.throughDate);
+    const s = (await R.get(id)).lines.filter((l) => l.state === 'pending').map((l) => l.id);
+    if (s.length > 0) await R.ignore(id, s, 'Ya está anotado');
+    await R.update(id, { closingMinor: (await R.get(id)).reconciledMinor });
+    expect(await problems()).toEqual([]); // abierta
+    await R.finish(id);
+    expect(await problems()).toEqual([]);
+    const { text: good } = await t.cuadra.backup.export({ scope: 'all' });
+    const changed = [{ code: 'statement_changed', statementId: id }];
+    for (const sql of [
+      'UPDATE statements SET closing_minor = closing_minor + 1',
+      "UPDATE statements SET status = 'open', done_at = NULL",
+      "UPDATE statements SET status = 'discarded', done_at = NULL",
+      'UPDATE statement_lines SET amount_minor = amount_minor + 1 WHERE ord = 1',
+      "UPDATE statement_lines SET description = 'OTRA COSA' WHERE ord = 2",
+      'DELETE FROM statement_items WHERE transaction_id = (SELECT MIN(transaction_id) FROM statement_items)',
+    ]) {
+      await tamper(t.driver, sql);
+      expect(await problems(), sql).toEqual(changed);
+      await t.cuadra.backup.restoreAll(good, { confirm: true });
+      expect(await problems(), 'restaurar').toEqual([]);
+    }
+    // Reabrirla desde la app sí deja constancia; el espacio importado llega entero.
+    await R.reopen(id);
+    expect(await problems()).toEqual([]);
+    await R.finish(id);
+    const copy = (await t.cuadra.backup.importWorkspace((await t.cuadra.backup.export({ scope: 'all' })).text, ws.id)).value.id;
+    expect((await t.cuadra.integrity.verify(copy)).problems).toEqual([]);
+    await tamper(t.driver, 'DELETE FROM statement_items', 'DELETE FROM statement_lines', 'DELETE FROM statements');
+    expect(await problems()).toEqual(changed);
+  });
+
   it('code_orphan: código retocado, borrado o sobre una cadena reescrita', async () => {
     const issue = async (title: string) =>
       (await t.cuadra.reports.issueCode(ws.id, await t.cuadra.reports.build(ws.id, t.cuadra.reports.preset('summary', { preset: 'all' })), title)).code;

@@ -11,6 +11,7 @@
 //   const changes = await applyEffects(ctx, effects);           // líneas para la acción de quien llama
 import { attachmentCopy } from '../attachments';
 import { DomainError } from '../errors';
+import { debtCleared } from '../facts';
 import { assertOpenDates } from '../integrity/period';
 import { Money } from '../money';
 import { runSeries, type SqlExecutor, type SqlStep, type SqlValue } from '../ports';
@@ -61,7 +62,7 @@ export type LinkEffect =
   /** Se anuló parte de lo que la saldó: vuelve a estar abierta, con sus fijos. */
   | { reopenDebt: Id }
   /** Su saldo cambió: se dice, y si estaba pagada y vuelve a faltar, se reabre. */
-  | { debtChanged: Id }
+  | { debtChanged: Id; paidMinor: Minor; chargedMinor: Minor }
   | { taxes: { transactionId: Id; before: LinkedTax[]; after: TaxAmount[] } };
 
 export const NO_LINKS: MovementLinks = { debt: null, schedule: null, statement: null, invoices: [], split: null, cashCountId: null, taxes: [] };
@@ -212,7 +213,7 @@ export function applyRules(links: MovementLinks, before: MovementState, after: M
     if (was !== is) {
       // Lo que se perdonó es lo que faltaba ese día: si cambia lo pagado, lo perdonado sería otra cifra.
       if (debt.settledAs === 'forgiven') throw new DomainError('debt_settled', { id, debtId: debt.debtId, reason: 'forgiven' });
-      effects.push(voided && debt.settledAs === 'paid' ? { reopenDebt: debt.debtId } : { debtChanged: debt.debtId });
+      effects.push(voided && debt.settledAs === 'paid' ? { reopenDebt: debt.debtId } : { debtChanged: debt.debtId, paidMinor: debt.kind === 'payment' ? is - was : 0, chargedMinor: debt.kind === 'charge' ? is - was : 0 });
       if (is < was) for (const i of links.invoices) effects.push({ warn: { code: 'invoice_unpaid', invoiceId: i.id, number: i.number } });
     }
   }
@@ -254,12 +255,17 @@ export async function applyEffects(ctx: UowCtx, effects: readonly LinkEffect[]):
   const taxRows: SqlValue[][] = [];
   const debts = new Set<Id>();
   const reopen = new Set<Id>();
+  const moved = new Map<Id, { paidMinor: Minor; chargedMinor: Minor }>();
   for (const e of effects) {
     if ('warn' in e) ctx.warn(e.warn);
     else if ('reopenDebt' in e) {
       debts.add(e.reopenDebt);
       reopen.add(e.reopenDebt);
-    } else if ('debtChanged' in e) debts.add(e.debtChanged);
+    } else if ('debtChanged' in e) {
+      debts.add(e.debtChanged);
+      const sum = moved.get(e.debtChanged) ?? { paidMinor: 0, chargedMinor: 0 };
+      moved.set(e.debtChanged, { paidMinor: sum.paidMinor + e.paidMinor, chargedMinor: sum.chargedMinor + e.chargedMinor });
+    }
     else {
       const { transactionId, before, after } = e.taxes;
       after.forEach((x, i) => {
@@ -281,7 +287,12 @@ export async function applyEffects(ctx: UowCtx, effects: readonly LinkEffect[]):
   }
   if (debts.size > 0) {
     for (const debt of await loadDebts(ctx.tx, { ids: [...debts] })) {
-      const { id: debtId, name, balanceMinor } = debt;
+      const { id: debtId, name, balanceMinor, paidMinor } = debt;
+      const delta = moved.get(debtId);
+      // Cómo estaba antes, sin volver a leerla: lo de ahora menos lo que acaba de cambiar.
+      if (delta !== undefined) {
+        ctx.fact(debtCleared(debt, { balanceMinor: balanceMinor - delta.chargedMinor + delta.paidMinor, paidMinor: paidMinor - delta.paidMinor }, debt));
+      }
       if (debt.settledAs === 'paid' && (reopen.has(debtId) || balanceMinor > 0)) {
         changes.push(...(await reopenDebt(ctx, debt)).changes);
         ctx.warn({ code: 'debt_reopened', debtId, name, balanceMinor });

@@ -112,11 +112,10 @@ export default {
   'auditlog.value.yes': 'Sí',
   'auditlog.value.no': 'No',
 
+  // Verificación del libro
+  'auditlog.problem.statement_changed': 'Una conciliación terminada ya no dice lo que decía cuando se terminó.',
+
   // Exportación
-  'auditlog.csv': 'CSV',
   'auditlog.exporting': 'Preparando…',
-  'auditlog.exported': 'Se descargó {name}',
-  'auditlog.exportFailed': 'No se pudo preparar el archivo. Prueba de nuevo.',
   'auditlog.export.amount': 'Monto',
-  'auditlog.export.base': 'Historial',
 } as const;

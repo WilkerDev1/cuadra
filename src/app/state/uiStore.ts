@@ -2,6 +2,7 @@ import { flushSync } from 'react-dom';
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type { Id } from '../../core';
+import type { ExportFormat } from '../data/ExportButton';
 import type { SpaceProfile } from '../data/spaceProfile';
 import { applyLessMotion } from './lessMotion';
 import { applyAccentTint, applyPrefs, DEFAULT_PREFS, readPrefs, type DevicePrefs } from './prefs';
@@ -19,6 +20,8 @@ export interface Toast {
   /** `warn`: aviso que no exige acción (errores traducidos de una mutación). */
   tone?: 'info' | 'warn';
   undo?: () => void;
+  /** Otra acción que no es deshacer. `label` es una clave i18n. */
+  action?: { label: string; run: () => void };
 }
 
 /** Superficies que se abren desde atajos o botones de distintas partes del shell. */
@@ -41,6 +44,9 @@ export interface UiState {
   /** Perfil de cada espacio la última vez que se abrió: el marco se pinta sin esperar a la base. */
   profiles: Record<Id, SpaceProfile>;
   rememberProfile(id: Id, profile: SpaceProfile): void;
+  /** Con qué se exportó la última vez: es lo que `ExportButton` deja a la vista. */
+  exportAs: ExportFormat;
+  setExportAs(format: ExportFormat): void;
   setTheme(theme: ThemeChoice): void;
   /** Lo demás de Apariencia, Formatos y Seguridad que es de este aparato. */
   prefs: DevicePrefs;
@@ -84,6 +90,8 @@ export const useUiStore = create<UiState>()(
       setRailOpen: (railOpen) => set({ railOpen }),
       profiles: {},
       rememberProfile: (id, profile) => set((s) => (JSON.stringify(s.profiles[id]) === JSON.stringify(profile) ? s : { profiles: { ...s.profiles, [id]: profile } })),
+      exportAs: 'xlsx',
+      setExportAs: (exportAs) => set({ exportAs }),
       setTheme: (theme) => set({ theme }),
       prefs: DEFAULT_PREFS,
       setPref: (key, value) => set((s) => ({ prefs: { ...s.prefs, [key]: value }, ...(key === 'hideAmounts' ? { peeking: false } : {}) })),
@@ -106,7 +114,7 @@ export const useUiStore = create<UiState>()(
     {
       name: 'cuadra.ui',
       version: 1,
-      partialize: (s) => ({ theme: s.theme, lastWorkspaceId: s.lastWorkspaceId, singleKeyShortcuts: s.singleKeyShortcuts, railOpen: s.railOpen, profiles: s.profiles, prefs: s.prefs, accentTint: s.accentTint }),
+      partialize: (s) => ({ theme: s.theme, lastWorkspaceId: s.lastWorkspaceId, singleKeyShortcuts: s.singleKeyShortcuts, railOpen: s.railOpen, profiles: s.profiles, exportAs: s.exportAs, prefs: s.prefs, accentTint: s.accentTint }),
       merge: (saved, current) => {
         const from = (saved ?? {}) as Partial<UiState>;
         return { ...current, ...from, prefs: readPrefs(from.prefs) };

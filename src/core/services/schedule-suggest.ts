@@ -8,6 +8,7 @@
 //   5. no lo cubre ya un fijo, ni siquiera uno terminado (si se terminó, no hay que insistir).
 // Pocas y buenas: como mucho 5, las de más peso al mes primero.
 import { addDays, diffDays } from '../dates';
+import { similarDescriptions } from '../duplicates';
 import type { SqlExecutor } from '../ports';
 import { monthlyEquivalent, nextOccurrence } from '../schedule-rule';
 import { matchService, type Service } from '../service-catalog';
@@ -17,7 +18,7 @@ import type { FieldValue, FieldValues, Id, IsoDate, Minor, ScheduleRule } from '
 import { receiptHeadSql, receiptMinorSql } from './receipts';
 import { loadSchedules, marks } from './schedule-store';
 import type { CreateScheduleInput } from './schedules';
-import { fieldValueEquals, similarDescriptions, type WorkspaceContext } from './validation';
+import { fieldValueEquals, type WorkspaceContext } from './validation';
 
 export type SuggestedPattern = 'weekly' | 'biweekly' | 'semimonthly' | 'monthly' | 'yearly';
 export interface ScheduleSuggestion {

@@ -3,6 +3,7 @@ export default {
   'ui.amountHidden': 'Monto escondido',
   'ui.brand': 'Cuadra',
   'ui.close': 'Cerrar',
+  'ui.back': 'Atrás',
   'ui.cancel': 'Cancelar',
   'ui.undo': 'Deshacer',
   'ui.loading': 'Cargando',
@@ -113,6 +114,9 @@ export default {
   'ui.chart.value': 'Valor',
   'ui.chart.ladderLabel': 'Flujo diario: entradas hacia arriba, salidas hacia abajo y saldo en escalera. Usa las flechas para recorrer los días.',
   'ui.chart.selected': '{day} · {in} · {out} · saldo {balance}',
+
+  'ui.money.scheduled': 'Con lo ya fechado',
+  'ui.money.archived': 'En cuentas archivadas',
 
   'ui.gallery.title': 'Sistema de diseño',
   'ui.gallery.back': 'Volver',

@@ -106,9 +106,6 @@ export default {
   'insights.warn.fieldMissing': 'Esta vista agrupaba por un campo que ya no existe. Se muestra por mes.',
   'insights.warn.saveFix': 'Guardar así',
 
-  'insights.export.csv': 'CSV',
-  'insights.export.label': 'Exportar la tabla a CSV',
-  'insights.export.done': 'CSV descargado',
 
   'insights.empty.first': 'Cuando anotes movimientos, aquí verás en qué se va el dinero.',
   'insights.empty.filtered': 'Nada con estos filtros.',

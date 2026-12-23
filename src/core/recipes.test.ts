@@ -8,7 +8,7 @@ import {
   validateRecipe,
   type TemplateKeyMap,
 } from './recipes';
-import type { Account, Field, ViewRecipe } from './types';
+import type { Account, Field, TxFilter, ViewRecipe } from './types';
 
 const ID = {
   cat: '01900000-0000-7000-8000-000000000001',
@@ -296,6 +296,48 @@ describe('describeFilter e isFiltered', () => {
       'Conciliado: No',
       'Referencia: sin valor',
     ]);
+  });
+
+  it('describe los criterios que llevan de una cifra a sus movimientos, con su nombre si se sabe', () => {
+    const filter: TxFilter = {
+      ids: ['a', 'b'], taxIds: ['itbis', 'isr'], groupId: 'g', statementId: 's', debtId: 'juana', invoiceId: 'i', scheduleId: 'f', ledgerAccountId: 'l',
+      reconciled: false, hasAttachment: true, incomplete: true,
+    };
+    expect(describeFilter(filter, { fields: [], accounts: [], names: new Map([['itbis', 'ITBIS 18 %'], ['isr', 'ISR 10 %'], ['juana', 'Juana']]) })).toEqual([
+      'Movimientos: 2 elegidos',
+      'Impuesto: ITBIS 18 %, ISR 10 %',
+      'Compra dividida: una sola',
+      'Conciliación: una sola',
+      'Deuda: Juana',
+      'Factura: una sola',
+      'Fijo: uno solo',
+      'Cuenta de los libros: una sola',
+      'Conciliado con el banco: No',
+      'Con foto o recibo: Sí',
+      'Por completar: Sí',
+    ]);
+    expect(describeFilter({ ids: ['a'], taxIds: ['x', 'y'] }, { fields: [], accounts: [] })).toEqual(['Movimientos: 1 elegido', 'Impuesto: 2 elegidos']);
+    expect(describeFilter({ ids: [], taxIds: [] }, { fields: [], accounts: [] })).toEqual(['Movimientos: ninguno']);
+  });
+
+  it('rechaza un criterio con la forma equivocada', () => {
+    const path = (filter: object) => {
+      const r = parseViewRecipe({ v: 1, kind: 'filter', filter });
+      return r.ok ? null : r.error;
+    };
+    for (const key of ['ids', 'taxIds']) expect(path({ [key]: 'a' })).toBe(`$.filter.${key}`);
+    for (const key of ['groupId', 'statementId', 'debtId', 'invoiceId', 'scheduleId', 'ledgerAccountId']) expect(path({ [key]: 1 })).toBe(`$.filter.${key}`);
+    for (const key of ['reconciled', 'hasAttachment', 'incomplete']) expect(path({ [key]: 'sí' })).toBe(`$.filter.${key}`);
+    expect(path({ ids: [], taxIds: ['x'], debtId: 'd', reconciled: false })).toBeNull();
+  });
+
+  it('isFiltered cuenta también los nuevos, aunque digan que no o que ninguno', () => {
+    const filters: TxFilter[] = [
+      { ids: [] }, { taxIds: ['x'] }, { groupId: 'g' }, { statementId: 's' }, { debtId: 'd' }, { invoiceId: 'i' }, { scheduleId: 'f' }, { ledgerAccountId: 'l' },
+      { reconciled: false }, { hasAttachment: false }, { incomplete: false },
+    ];
+    for (const f of filters) expect(isFiltered(f), JSON.stringify(f)).toBe(true);
+    expect(isFiltered({ taxIds: [] })).toBe(false);
   });
 
   it('isFiltered ignora periodo y estado por defecto', () => {

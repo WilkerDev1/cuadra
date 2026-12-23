@@ -6,7 +6,7 @@ import { useHomeCards } from '../../../app/registry/hooks';
 import type { DashboardData } from '../../../core';
 import { useT } from '../../../i18n';
 import { formatDate } from '../../../i18n/format';
-import { AmountText, InfoTip, Sparkline } from '../../../ui';
+import { AmountText, InfoTip, MoneyNotes, Sparkline } from '../../../ui';
 import { BalanceChart } from '../components/BalanceChart';
 import { useCompare, useWidth } from '../components/shared';
 import { periodFilter } from '../logic/period';
@@ -29,6 +29,7 @@ function Narrow({ d }: { d: DashboardData }) {
     <section className="home-mslab" aria-label={t('home.balance.label')}>
       <p className="home-slab__label">{t('home.balance.label')}</p>
       <AmountText minor={d.balance.totalMinor} size="hero" highlight animate onForest currency={d.currency} />
+      <MoneyNotes todayMinor={d.balance.totalMinor} scheduledMinor={d.balance.scheduledMinor} archivedMinor={d.balance.archivedMinor} currency={d.currency} onForest />
       {trend.length > 1 ? (
         <div ref={ref} className="home-mslab__spark">
           <Sparkline values={trend} label={t('home.balance.trend', { period: d.period.label.replace(/ \d{4}$/, '') })} width={width} height={48} onForest />
@@ -52,6 +53,7 @@ function Slab({ d, period }: { d: DashboardData; period: ReturnType<typeof perio
       <div className="home-slab__hero">
         <p className="home-slab__label">{t('home.balance.label')}</p>
         <AmountText minor={d.balance.totalMinor} size="hero" highlight animate onForest currency={d.currency} />
+        <MoneyNotes todayMinor={d.balance.totalMinor} scheduledMinor={d.balance.scheduledMinor} archivedMinor={d.balance.archivedMinor} currency={d.currency} onForest />
         <p className="home-slab__change">
           <AmountText minor={Math.abs(d.balance.periodChangeMinor)} kind={d.balance.periodChangeMinor < 0 ? 'expense' : 'income'} size="m" onForest currency={d.currency} />
           <span>{t('home.balance.change', { period: label })}</span>

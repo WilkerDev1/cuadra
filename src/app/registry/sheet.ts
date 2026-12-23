@@ -2,14 +2,19 @@ import { createContext, useContext } from 'react';
 
 /**
  * Lo que el shell ofrece a una pantalla con `presentation: 'sheet'` (hoja o inspector). Fuera de una hoja, los
- * valores son neutros: `close` no hace nada y `mode` es `null`.
+ * valores son neutros: `close` y `back` no hacen nada y `mode` es `null`.
  */
 export interface SheetApi {
   /** `sheet`: hoja modal; `inspector`: panel fijo (≥ 1280 px); `null`: la pantalla no está en una hoja. */
   mode: 'sheet' | 'inspector' | null;
-  /** Cierra la hoja y vuelve a la pantalla de detrás (o al inicio del espacio si se llegó por enlace directo). */
+  /** Cierra la ficha entera, con las que tenga debajo, y vuelve a la página de detrás. Es lo que hacen × y Esc. */
   close(): void;
-  /** Con `true`, cerrar pide confirmación («¿Descartar los cambios?»). Llámalo con cada cambio de borrador. */
+  /**
+   * Un paso atrás: a la ficha desde la que se abrió esta o, si no hay, a la página. Es lo que hacen ‹ y el botón Atrás, y
+   * lo que corresponde al terminar («Guardar»): quien vino a editar un movimiento vuelve a su ficha.
+   */
+  back(): void;
+  /** Con `true`, salir pide confirmación («¿Descartar los cambios?»). Llámalo con cada cambio de borrador. */
   setDirty(dirty: boolean): void;
   /** Título ya traducido que sustituye al `titleKey` de la ruta (p. ej. «Editar movimiento»); `null` vuelve al de la ruta. */
   setTitle(title: string | null): void;
@@ -18,6 +23,7 @@ export interface SheetApi {
 export const SheetContext = createContext<SheetApi>({
   mode: null,
   close: () => undefined,
+  back: () => undefined,
   setDirty: () => undefined,
   setTitle: () => undefined,
 });

@@ -1,0 +1,167 @@
+# Reglas fiscales dominicanas
+
+Cuadra prepara cifras, fechas y archivos. No declara, no envía nada y no sustituye al contador. Esta página dice qué calcula, de dónde sale cada regla, qué está sin confirmar y cómo se cambia una tasa.
+
+Fuentes consultadas el 23 de diciembre de 2026. Los RNC, cédulas y comprobantes de las pruebas y de esta página son inventados.
+
+## Dónde está
+
+Todo en `src/core/fiscal/`. Son funciones puras: no leen la base, no usan la red y no miran el reloj. La fecha siempre se pasa.
+
+| Archivo | Qué hace |
+| --- | --- |
+| `tax-id.ts`, `voucher.ts` | Forma de RNC, cédula, NCF y e-NCF |
+| `do/rates.ts` | Tasas y topes con sus fechas: `rateOn`, `limitOn`. También `transferTax`, `legalTip` y `lateCharges` |
+| `do/withholding.ts` | `withholdingFor`: cuánto se retiene, sobre qué base y por qué norma, o por qué no toca |
+| `do/holidays.ts` | Feriados y días laborables |
+| `do/obligations.ts` | `obligationsFor(perfil, mes)`: qué vence y cuándo. `exemptionsFor`: qué no hay que presentar y por qué |
+| `do/exports/` | Archivos 606, 607, 608 y 609, con sus comprobaciones, y el resumen de facturas de consumo |
+| `do/sheets/` | Hojas para copiar en el IR-17 y en el IT-1 con su Anexo A |
+| `do/ecf/` | `parseEcfUrl`, `parseEcfXml` y `ecfDraft`: de un e-CF recibido a un borrador |
+| `do/voucher-issues.ts` | Comprobantes con problemas de un mes |
+
+Las funciones devuelven códigos y datos, no frases. El texto lo escribe la interfaz.
+
+## Cómo se usa
+
+- **Tasas:** `rateOn('isr_fees', fecha)`, con la fecha del movimiento y no la de hoy. `null` significa que Cuadra no sabe la tasa de ese día. No se cambia por la actual.
+- **Dato sin confirmar:** toda regla lleva `source` y `confirmed`. Con `confirmed: false` la interfaz avisa. En una obligación, enseña el mes y no el día.
+- **Archivos:** `purchasesFor` y `salesFor` eligen las filas del mes. `export606` y las demás devuelven `text`, `fileName` y `problems`. Si un problema impide enviar (`blocks`), `text` es `null`. Los que solo avisan (`warns`) no lo detienen.
+- **Escribir el archivo:** `text` es ASCII con CRLF y sin línea final. Hay que guardarlo tal cual, sin BOM ni salto añadido.
+- **e-CF:** `parseEcfUrl` devuelve `null` si el texto no es un enlace de la DGII. El enlace no trae el ITBIS: sale propuesto y marcado en `estimated`. La firma del XML no se comprueba, y la interfaz debe decirlo.
+- **Hojas:** cada casilla trae `ids`, lo que la forma, o `of`, las casillas de las que sale.
+
+## Dinero y redondeo
+
+- Centavos enteros. Tasas en puntos básicos: 18 % es 1800.
+- Los impuestos se redondean al centavo más cercano, con la mitad hacia arriba.
+- **El ISR retenido redondea la mitad hacia abajo.** La herramienta de la DGII rechaza lo que pase de su tope por un centavo. Así nunca lo pasa y sigue siendo el centavo más cercano. Hay una prueba que lo compara con el redondeo de .NET.
+
+## Qué cambió en 2026
+
+| Regla | Antes | Desde | Ahora |
+| --- | --- | --- | --- |
+| ISR a personas físicas: alquileres, honorarios y otras rentas | 10 % | 1 jul 2026 | 15 % |
+| ISR a servicios técnicos y trabajos no personales | 2 % | 1 jul 2026 | 3 % |
+| Regalías, licencias, publicidad y datos pagados al exterior | 27 % | 1 jul 2026 | 15 % |
+| Cheques y transferencias a terceros | 0.15 % | 3 jul 2026 | 0.20 % |
+| Recargo por mora | 10 % el primer mes y 4 % los demás | 1 jul 2026 | 3 % al mes, hasta el 100 % del impuesto |
+| ITBIS entre sociedades, si quien cobra es emisor electrónico y factura con e-CF | se retiene | 16 sep 2026 | no se retiene |
+
+Salen de la [Ley 30-26][ley], el [Aviso 10-26][aviso] y, la última, la [Norma 02-26][ng0226]. Las demás tasas, con su norma, están en `RATES`.
+
+## De dónde sale cada parte
+
+| Parte | Fuente |
+| --- | --- |
+| Quién retiene | [Folleto de retenciones de la DGII][retenciones], de diciembre de 2026, y las normas que cita |
+| Vencimientos | [Calendario del contribuyente de 2026][calendario], [fechas de pago][fechas] y [calendario de la TSS de 2027][tss] |
+| Feriados | Ley 139-97. La lista de 2027 es la del [Ministerio de Trabajo][feriados] |
+| Anticipos | Código Tributario, art. 314, y [Guía 12][guia12] |
+| Régimen simplificado | [Guía del RST][rst] |
+| 606, 607 y 608 | [Norma 07-18][ng0718], [Norma 10-18][ng1018], sus instructivos, las [plantillas][formatos] y la [herramienta de prevalidación][prevalidador] 4.0.0.9 |
+| 609 | Norma 07-18 y su instructivo |
+| IT-1 | [Instructivo de llenado][it1] |
+| IR-17 | [Formulario][ir17] de junio de 2025 y de julio de 2026 |
+| e-CF | [Informe técnico, formato y XSD][ecf] |
+
+Las reglas de la herramienta de prevalidación salen de leerla, no de ejecutarla: es un programa de Windows. **Antes de fiarse de un archivo, hay que pasar uno real por ella.** Aún no se ha hecho.
+
+## Sin confirmar
+
+Nada de esto se aplica como regla cerrada.
+
+**Tasas y montos**
+- Interés por mora desde enero de 2027. Se repite el 1.10 % de 2026.
+- Topes del RST de 2027 y el reglamento de la Ley 30-26, que puede cambiar cuotas y topes.
+- Recargo de lo que venció en junio de 2026: la DGII escribe «a partir de julio» y «anteriores a junio».
+- Base de la propina legal. La ley dice 10 %, pero no sobre qué monto. Tampoco corresponde cobrarla en pedidos para llevar, y eso lo decide quien llama a la función.
+- Retención de intereses a sociedades y de juegos telefónicos: la tasa viene del folleto y no se leyó la norma.
+- Retención del 3 % en construcción.
+- ISR retenido a quien está en el RST. El folleto sigue diciendo 10 %; se propone la tasa de la ley, con aviso.
+- Tasa transitoria del 30 % en pagos al exterior de contribuyentes muy grandes. No se aplica.
+
+**Fechas**
+- Días calculados que aún no están en un calendario publicado: salen con `basis: 'calculated'`.
+- Día de las cuotas de anticipos desde 2027. La ley dice el mes.
+- Segunda cuota del impuesto a los activos: el calendario no la nombra.
+- INFOTEP cuando el día 10 no es laborable. Se recuerda sin correrlo.
+- Formulario y tasa del negocio de único dueño.
+
+**Archivos**
+- Que un emisor totalmente electrónico no envíe 607 ni 608. Lo dice un comunicado, sin norma citada.
+- Si el 606 en cero sigue haciendo falta en ese caso, y si lleva los E41 y E43 propios.
+- Máximo de filas que acepta la Oficina Virtual. Los de la plantilla solo avisan.
+- Notas de crédito en el resumen de consumo: van aparte.
+- Si los RD$250,000 del consumo en papel se miden con impuestos. El 607 los mide sin ellos, como la herramienta. Los casos en medio salen en `unclearIds`.
+
+**Formularios y e-CF**
+- Que el IT-1 siga igual en 2027.
+- Decimales del coeficiente de proporcionalidad. Se usan dos.
+- Que el ITBIS retenido en un comprobante de compras se pueda adelantar.
+- Que las secuencias E32 y E34 no venzan.
+- Casillas del IR-17 sin tasa en Cuadra: 3, 4, 7, 9, 14, 15, 18, 20 y 24. Se copia lo que se retuvo, sin comprobar la tasa.
+
+## Donde las fuentes no coinciden
+
+- **Tarjetas:** lo que retiene la adquirente es el 2 % de lo cobrado (Norma 06-23), no el 30 % del ITBIS.
+- **RST en el IT-1:** el folleto manda a las casillas 47 y 48; el instructivo del formulario, a las 44 y 45. Se usa el instructivo.
+- **Fecha del 608:** la norma pide el día de la anulación y el instructivo, el de la factura. Se exige que caiga en el mes que se reporta.
+
+## Qué no cubre
+
+- El 623, el cálculo del IR-3 y la nómina.
+- Convenios para evitar la doble tributación.
+- ITBIS de agencias por comisión y de construcción con materiales.
+- Comprobar en la DGII si un RNC o un comprobante existen o siguen activos.
+- Emitir e-CF.
+
+## Cómo se cambia una tasa
+
+Ejemplo: una ley sube los honorarios al 17 % desde el 1 de marzo de 2028.
+
+1. Busca la ley y el aviso de la DGII que dice desde cuándo se aplica. La prensa no basta.
+2. En `RATES`, de `do/rates.ts`, añade un tramo al final de la fila. No borres ni cambies los anteriores: rehacer un mes viejo tiene que dar lo mismo que dio.
+
+   ```ts
+   isr_fees: dated(
+     [1000, FLOOR, ART_309],
+     [1500, LAW_30_26, `${ART_17}: párr. b`],
+     [1700, '2028-03-01', 'Ley 00-28, art. 0, y Aviso 00-28 de la DGII'],
+   ),
+   ```
+
+   El tramo anterior se cierra solo la víspera.
+3. Si no lo has podido confirmar, añade `false` al final del tramo.
+4. En `rates.test.ts` añade el último día de la tasa vieja y el primero de la nueva.
+5. Corre `pnpm exec vitest run src/core/fiscal`. La retención, el tope del 606 y las hojas leen la misma tabla.
+6. Mira si la ley cambió también la base, a quién se retiene o el formulario. Eso no está en la tabla: está en `withholding.ts` y en `sheets/`.
+7. Actualiza esta página.
+
+`tax-set.ts` crea los impuestos de un libro nuevo a partir de esta tabla. Un libro que ya existe necesita que se le añada la fila de la tasa nueva.
+
+### Lo que toca cada año
+
+- **Diciembre:** copiar los feriados oficiales en `OFFICIAL_HOLIDAYS`. Una prueba los compara con la regla de la Ley 139-97. Sin lista, se calculan y salen sin confirmar.
+- **Enero:** ampliar `CALENDARS`, en `obligations.ts`, cuando la DGII y la TSS publiquen los suyos, y comparar las fechas. Revisar el interés por mora y los topes del RST.
+- **Una prórroga:** una línea en `OVERRIDES`, con su aviso.
+- **Un formulario nuevo:** otra versión en `sheets/`, elegida por el mes. La anterior se queda.
+- **Una versión nueva de la herramienta de prevalidación:** pasar por ella los ejemplos de `exports/*.test.ts`.
+
+[ley]: https://dgii.gov.do/legislacion/leyesTributarias/Documents/Codigo%20Tributario%20y%20Leyes%20que%20lo%20modifican%20y%20complementan/30-26.pdf
+[aviso]: https://dgii.gov.do/publicacionesOficiales/avisosInformativos/Documents/2026/10-26.pdf
+[ng0226]: https://dgii.gov.do/legislacion/normasGenerales/Documents/NG%20sobre%20Impuesto%20sobre%20Transferencias%20de%20Bienes%20Industrializados%20y%20Servicios%20(ITBIS)/Norma02-26.pdf
+[retenciones]: https://dgii.gov.do/publicacionesOficiales/bibliotecaVirtual/contribuyentes/retencionesRetribucionesComplementarias/Documents/Retenciones-ISR-ITBIS.pdf
+[calendario]: https://dgii.gov.do/publicacionesOficiales/Calendario%20del%20contribuyente/Calendario%20del%20contribuyente%202026.pdf
+[fechas]: https://dgii.gov.do/cicloContribuyente/obligacionesTributarias/declaracionPagoImpuestos/Paginas/PagodeImpuesto.aspx
+[tss]: https://tss.gob.do/consultas/calendario-de-pagos/
+[feriados]: https://mt.gob.do/ministerio-de-trabajo-informa-dias-feriados-correspondientes-al-ano-2027/
+[guia12]: https://dgii.gov.do/publicacionesOficiales/bibliotecaVirtual/contribuyentes/isr/ISR%20Persona%20Fsica/7-Guia%2012-Liquidaci%C3%B3n%20y%20Pagos%20de%20Anticipos%20ISR.pdf
+[rst]: https://dgii.gov.do/publicacionesOficiales/bibliotecaVirtual/contribuyentes/rst/Documents/Guia%20de%20Regimen%20Simplificado%20de%20Tributacion%20(RST).pdf
+[ng0718]: https://dgii.gov.do/legislacion/normasGenerales/Documents/NG%20sobre%20Comprobantes%20Fiscales/Norma07-18.pdf
+[ng1018]: https://dgii.gov.do/legislacion/normasGenerales/Documents/NG%20sobre%20Comprobantes%20Fiscales/Norma10-18.pdf
+[formatos]: https://dgii.gov.do/herramientas/formularios/formatoEnvioDatos/Paginas/default.aspx
+[prevalidador]: https://dgii.gov.do/herramientas/formularios/pre-validacion/Paginas/default.aspx
+[it1]: https://dgii.gov.do/publicacionesOficiales/bibliotecaVirtual/contribuyentes/itbis/Documents/Instructivo%20LLENADO%20IT-1%202020.pdf
+[ir17]: https://dgii.gov.do/herramientas/formularios/formularioDeclaraciones/Paginas/impuestosRetencionesyRetribuciones.aspx
+[ecf]: https://dgii.gov.do/cicloContribuyente/facturacion/comprobantesFiscalesElectronicosE-CF/Paginas/documentacionSobreE-CF.aspx

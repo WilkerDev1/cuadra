@@ -20,6 +20,7 @@ import {
   InfoTip,
   ListRow,
   Menu,
+  MoneyNotes,
   Skeleton,
   Sparkline,
   Table,
@@ -27,7 +28,7 @@ import {
   type MenuItem,
   type TableColumn,
 } from '../../../ui';
-import { dropSlot, fullOrder, groupByType, moveBy, moveTo, slotToIndex, splitArchived, totalOf } from '../logic/accounts';
+import { dropSlot, fullOrder, groupByType, moveBy, moveTo, notesOf, slotToIndex, splitArchived, totalOf } from '../logic/accounts';
 import { AccountDialog, type AccountDialogProps } from './AccountForms';
 import '../accounts.css';
 
@@ -105,9 +106,9 @@ export function Component() {
     body = (
       <>
         {wide ? (
-          <AccountsTable accounts={ordered} currency={currency} trends={trends} actionsFor={actionsFor} onMove={applyOrder} onKeyMove={move} />
+          <AccountsTable accounts={ordered} archived={archived} currency={currency} trends={trends} actionsFor={actionsFor} onMove={applyOrder} onKeyMove={move} />
         ) : (
-          <AccountsList accounts={ordered} currency={currency} trends={trends} actionsFor={actionsFor} onNew={() => setDialog({ kind: 'create' })} />
+          <AccountsList accounts={ordered} archived={archived} currency={currency} trends={trends} actionsFor={actionsFor} onNew={() => setDialog({ kind: 'create' })} />
         )}
         {archived.length > 0 ? (
           <details className="acc-archived">
@@ -190,12 +191,13 @@ function NegativeTip() {
 
 interface ViewProps {
   accounts: AccountWithBalance[];
+  archived: AccountWithBalance[];
   currency: Currency;
   trends: Trends;
   actionsFor: (a: AccountWithBalance, index: number) => MenuItem[];
 }
 
-function AccountsList({ accounts, currency, trends, actionsFor, onNew }: ViewProps & { onNew: () => void }) {
+function AccountsList({ accounts, archived, currency, trends, actionsFor, onNew }: ViewProps & { onNew: () => void }) {
   const t = useT();
   const go = useGo();
   const ws = useWorkspaceId();
@@ -219,7 +221,9 @@ function AccountsList({ accounts, currency, trends, actionsFor, onNew }: ViewPro
                     name={a.name}
                     icon={ACCOUNT_ICON[a.type]}
                     meta={
-                      a.isNegative ? (
+                      a.scheduledMinor !== 0 ? (
+                        <MoneyNotes todayMinor={a.balanceMinor} scheduledMinor={a.scheduledMinor} currency={currency} />
+                      ) : a.isNegative ? (
                         <span className="acc-neg">{t('accounts.negative.label')}</span>
                       ) : a.lastMovementDate === null ? (
                         t('accounts.meta.noMovements')
@@ -248,6 +252,7 @@ function AccountsList({ accounts, currency, trends, actionsFor, onNew }: ViewPro
       ))}
       <div className="acc-foot">
         <Total label={t('accounts.total')} minor={totalOf(accounts)} currency={currency} />
+        <MoneyNotes className="acc-notes" todayMinor={totalOf(accounts)} {...notesOf(accounts, archived)} currency={currency} />
         <button type="button" className="acc-new-row" onClick={onNew}>
           <Plus aria-hidden="true" />
           <span>{t('accounts.new')}</span>
@@ -269,6 +274,7 @@ interface DragState {
 
 function AccountsTable({
   accounts,
+  archived,
   currency,
   trends,
   actionsFor,
@@ -401,9 +407,19 @@ function AccountsTable({
       header: t('accounts.col.balance'),
       align: 'end',
       numeric: true,
-      width: '11rem',
-      render: (a) => <AmountText minor={a.balanceMinor} currency={currency} size="table" notation="parens" />,
-      footer: <AmountText minor={totalOf(accounts)} currency={currency} size="table" notation="parens" rule="double" />,
+      width: '15rem',
+      render: (a) => (
+        <span className="acc-balance">
+          <AmountText minor={a.balanceMinor} currency={currency} size="table" notation="parens" />
+          <MoneyNotes todayMinor={a.balanceMinor} scheduledMinor={a.scheduledMinor} currency={currency} />
+        </span>
+      ),
+      footer: (
+        <span className="acc-balance">
+          <AmountText minor={totalOf(accounts)} currency={currency} size="table" notation="parens" rule="double" />
+          <MoneyNotes todayMinor={totalOf(accounts)} {...notesOf(accounts, archived)} currency={currency} />
+        </span>
+      ),
     },
     {
       key: 'trend',

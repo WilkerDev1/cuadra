@@ -5,6 +5,7 @@ import { TEMPLATE_DESTINATIONS, type TemplateDestination } from '../../templates
 import { isFiscalMonth } from '../books/fiscal';
 import { DomainError } from '../errors';
 import { Money } from '../money';
+import type { StatementLayout } from '../statements/types';
 import type { Id, Minor, Timestamp } from '../types';
 import { mutate, type CoreDeps, type UowCtx } from '../uow';
 
@@ -31,6 +32,8 @@ export interface WorkspaceSettingsMap {
   'capture.required': Id[];
   'home.cards': string[]; // ids de HomeCardDef visibles y su orden; vacío: las de la plantilla
   'ledger.columns': Id[];
+  /** Por cuenta: cómo se leyó su último estado de cuenta (3.12). Lo escribe `reconciliation.start`. */
+  'reconciliation.accounts': Record<Id, StatementMemory>;
   /** Mes en que empieza el año fiscal, 1 a 12. */
   'books.fiscalYearStart': number;
   /** Destinos de la barra inferior del móvil; vacío: los de la plantilla. */
@@ -52,6 +55,14 @@ export interface SpaceSetup {
   modules?: Record<string, boolean>;
   navBar?: TemplateDestination[];
   homeCards?: string[];
+}
+
+export interface StatementMemory {
+  /** Número de cuenta que traía el archivo. */
+  number: string | null;
+  /** Cabeceras de la tabla a la que vale `layout`. */
+  signature: string | null;
+  layout: StatementLayout | null;
 }
 
 export interface SettingsService {
@@ -109,6 +120,11 @@ export const WORKSPACE_SETTINGS_SPEC: { [K in keyof WorkspaceSettingsMap]: Spec<
   'capture.required': { fallback: [], valid: isStringArray },
   'home.cards': { fallback: [], valid: isStringArray },
   'ledger.columns': { fallback: [], valid: isStringArray },
+  'reconciliation.accounts': {
+    fallback: {},
+    valid: (v): v is Record<Id, StatementMemory> =>
+      typeof v === 'object' && v !== null && !Array.isArray(v) && Object.values(v).every((m) => typeof m === 'object' && m !== null && 'layout' in m && 'signature' in m),
+  },
   'nav.bar': { fallback: [], valid: isDestinations },
   'nav.order': { fallback: [], valid: isDestinations },
   modules: { fallback: {}, valid: isByModule(isBool) },

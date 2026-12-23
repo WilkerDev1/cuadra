@@ -37,7 +37,7 @@ export default {
   'home.kpi.net': 'Neto',
   'home.kpi.open': 'Ver lo que {what} en {period}',
   'home.kpi.month': 'Este mes',
-  'home.kpi.info': 'Las transferencias entre cuentas y los saldos iniciales no cuentan como entrada ni salida.',
+  'home.kpi.info': 'Cuenta hasta hoy. Las transferencias entre cuentas y los saldos iniciales no son entrada ni salida.',
 
   'home.compare.more': '{pct} más que {period}',
   'home.compare.less': '{pct} menos que {period}',

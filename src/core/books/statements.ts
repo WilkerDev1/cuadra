@@ -1,8 +1,8 @@
 // De los saldos a los documentos: balanza, resultados, balance general y flujo de efectivo. Puro.
 import type { Id, IsoDate, Minor } from '../types';
 import { balanceGroupOf, CONTRA_KEYS, isDebitClass, isOtherIncomeCode, isResultClass, type BalanceGroup } from './catalog';
-import type { BookAccount, Chart } from './chart';
-import type { MovementCell, TaxCell } from './facts';
+import { isHeld, type BookAccount, type Chart } from './chart';
+import type { FlowCells } from './facts';
 import { postMovement, postTaxes, type Posting, type Ref } from './rules';
 import { accountOf, netOf, type Slots, type Sums } from './sums';
 import type {
@@ -172,8 +172,9 @@ export function balanceSheet(chart: Chart, header: Header, now: BalancePoint, co
 
 // ── Flujo de efectivo, método directo ────────────────────────────────────────────────
 
-/** Cuentas de dinero que son efectivo: todas menos las que en los libros son deuda (tarjetas). */
-export const cashAccountIds = (chart: Chart, date: IsoDate): Id[] => [...chart.money.keys()].filter((id) => chart.resolve({ to: 'money', id }, date).class === 'asset');
+/** Cuentas de dinero que son efectivo: todas menos las que en los libros son deuda (tarjetas) y las que guardan un san. */
+export const cashAccountIds = (chart: Chart, date: IsoDate): Id[] =>
+  [...chart.money.values()].filter((m) => m.heldFor === undefined && chart.resolve({ to: 'money', id: m.id }, date).class === 'asset').map((m) => m.id);
 
 interface FlowLine {
   section: CashFlowSection;
@@ -184,8 +185,15 @@ interface FlowLine {
 }
 
 export const isControl = (ref: Ref): boolean => ref.to === 'system' && (ref.key === 'receivable' || ref.key === 'payable');
+/**
+ * En por cobrar y por pagar, si el dinero era de un préstamo o no; en las demás, null. Manda la cuenta donde cae, no de
+ * dónde viene: también se puede enlazar una categoría a ellas.
+ */
+export const loanOf = (account: BookAccount, ref: Ref, loan: boolean): boolean | null =>
+  account.systemKey === 'receivable' || account.systemKey === 'payable' ? loan && ref.to !== 'tax' : null;
 
-function flowSection(a: BookAccount, loan: boolean | null): CashFlowSection {
+function flowSection(chart: Chart, a: BookAccount, loan: boolean | null): CashFlowSection {
+  if (isHeld(chart, a)) return 'financing'; // un san es prestarse entre varios
   if (loan === true) return a.systemKey === 'receivable' ? 'investing' : 'financing';
   if (a.class === 'equity' || (a.class === 'liability' && balanceGroupOf(a.code) === 'non_current')) return 'financing';
   if (a.class === 'asset' && balanceGroupOf(a.code) === 'non_current') return 'investing';
@@ -195,19 +203,19 @@ function flowSection(a: BookAccount, loan: boolean | null): CashFlowSection {
 export interface CashPeriod {
   /** Saldo de las cuentas de dinero que son activo, al empezar. */
   openingMinor: Minor;
-  movements: readonly MovementCell[];
-  taxes: readonly TaxCell[];
+  cells: FlowCells;
   slots: Slots;
 }
 
 /** Contrapartidas de lo que pasó por el efectivo. Cambiadas de signo, son el flujo. */
 export function* cashPostings(
-  chart: Chart, p: Pick<CashPeriod, 'movements' | 'taxes' | 'slots'>, cash: ReadonlySet<Id>, documentDate: IsoDate,
+  chart: Chart, p: Pick<CashPeriod, 'cells' | 'slots'>, cash: ReadonlySet<Id>, documentDate: IsoDate,
 ): Generator<{ account: BookAccount; minor: Minor; loan: boolean | null }> {
-  const place = (posting: Posting, slot: number, loan: boolean) => ({
-    account: accountOf(chart, posting, p.slots.at[slot]!.date, documentDate), minor: posting.minor, loan: isControl(posting.ref) ? loan : null,
-  });
-  for (const c of p.movements) {
+  const place = (posting: Posting, slot: number, loan: boolean) => {
+    const account = accountOf(chart, posting, p.slots.at[slot]!.date, documentDate);
+    return { account, minor: posting.minor, loan: loanOf(account, posting.ref, loan) };
+  };
+  for (const c of p.cells.movements) {
     if (!cash.has(c.accountId) || c.kind === 'opening') continue;
     if (c.kind === 'transfer') {
       // Entre cuentas de efectivo no hay flujo. Lo que va a una tarjeta sí: es pagarla.
@@ -216,7 +224,7 @@ export function* cashPostings(
       }
     } else for (const posting of postMovement(c)) if (posting.ref.to !== 'money') yield place(posting, c.slot, c.loan);
   }
-  for (const c of p.taxes) if (cash.has(c.accountId)) for (const posting of postTaxes(c, [c.tax])) yield place(posting, c.slot, false);
+  for (const c of p.cells.taxes) if (cash.has(c.accountId)) for (const posting of postTaxes(c, [c.tax])) yield place(posting, c.slot, false);
 }
 
 export function cashFlow(chart: Chart, header: Header, range: { from: IsoDate; to: IsoDate }, now: CashPeriod, compare: (ComparePeriod & { period: CashPeriod }) | null): CashFlow {
@@ -226,10 +234,10 @@ export function cashFlow(chart: Chart, header: Header, range: { from: IsoDate; t
   [now, ...(compare === null ? [] : [compare.period])].forEach((p, i) => {
     const documentDate = i === 0 ? range.to : compare!.to;
     const cash = new Set(cashAccountIds(chart, documentDate));
-    for (const c of p.movements) if (c.kind === 'opening' && cash.has(c.accountId)) openings[i] = openings[i]! + (c.direction === 'in' ? c.amountMinor : -c.amountMinor);
+    for (const c of p.cells.movements) if (c.kind === 'opening' && cash.has(c.accountId)) openings[i] = openings[i]! + (c.direction === 'in' ? c.amountMinor : -c.amountMinor);
     for (const { account, minor, loan } of cashPostings(chart, p, cash, documentDate)) {
       const key = `${account.id}:${loan ?? ''}`;
-      const line = lines.get(key) ?? { section: flowSection(account, loan), account, loan, minor: [0, 0] };
+      const line = lines.get(key) ?? { section: flowSection(chart, account, loan), account, loan, minor: [0, 0] };
       line.minor[i] = line.minor[i]! - minor;
       lines.set(key, line);
     }

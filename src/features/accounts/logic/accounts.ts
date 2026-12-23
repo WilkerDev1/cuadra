@@ -26,6 +26,11 @@ export function totalOf(accounts: readonly AccountWithBalance[]): Minor {
   return Money.sum(accounts.map((a) => a.balanceMinor));
 }
 
+/** Letra pequeña del total: lo ya fechado en las activas y lo que quedó en las archivadas. */
+export function notesOf(active: readonly AccountWithBalance[], archived: readonly AccountWithBalance[]): { scheduledMinor: Minor; archivedMinor: Minor } {
+  return { scheduledMinor: Money.sum(active.map((a) => a.scheduledMinor)), archivedMinor: totalOf(archived) };
+}
+
 /** Mueve `id` una posición (`delta` −1 arriba, +1 abajo). Sin cambio en los bordes. */
 export function moveBy(ids: readonly string[], id: string, delta: number): string[] {
   const from = ids.indexOf(id);

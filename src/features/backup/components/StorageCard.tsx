@@ -3,12 +3,12 @@ import { useCallback, useEffect, useId, useState } from 'react';
 import { useCuadra } from '../../../app/data/CuadraProvider';
 import { useBootInfo } from '../../../app/data/hooks';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
+import { saveTextFile } from '../../../app/data/download';
 import { errorMessage } from '../../../app/data/errorMessage';
 import { useUiStore } from '../../../app/state/uiStore';
 import { useT } from '../../../i18n';
 import { formatDate, getLocale } from '../../../i18n/format';
 import { Banner, Button, Card } from '../../../ui';
-import { saveTextFile } from '../files';
 import { formatBytes, localIsoDate } from '../logic';
 
 interface StorageApi {
@@ -137,7 +137,7 @@ export function AutoCopyCard() {
   const download = async () => {
     try {
       const latest = (await cuadra.backup.lastAutoCopy()) ?? data;
-      await saveTextFile({ name: latest.name, text: latest.json, description: t('backup.auto.label') });
+      await saveTextFile(latest.json, latest.name, 'application/json', { ask: t('backup.auto.label') });
     } catch (error) {
       toast({ message: 'common.error.toast', params: { message: errorMessage(error, t) }, tone: 'warn' });
     }
