@@ -33,6 +33,7 @@ Fecha de esta tabla: 23 de diciembre de 2026, versión 0.1.0. «Sin probar» qui
 | Teclado: el botón de guardar queda por encima | No aplica | Sí |
 | Girar la pantalla sin perder lo que se ve | No aplica | Sí |
 | Compartir un texto desde otra app hacia Cuadra | No aplica | Sí, con la app abierta y cerrada |
+| Compartir un archivo (Excel, CSV, del banco, respaldo) hacia Cuadra | No aplica | Sin probar. El código pasa el compilador; falta instalarlo |
 | Imprimir un informe | Sin probar | Se ve la vista previa; sin imprimir en papel |
 | Icono adaptable | No aplica | Sí. El monocromo, sin mirar |
 
