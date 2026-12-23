@@ -1,7 +1,7 @@
 // Nuevo movimiento y editar (RECORRIDOS R1 y R5). Basta el monto: lo demás es opcional y lo habitual se rellena solo, a la
 // vista y con cómo quitarlo (`logic/propose`). Móvil: teclado propio; tocar la cuenta, la fecha, «Otra» o «Más campos» pone
 // su panel en el sitio de las teclas. Escritorio: una columna de campos, con Ctrl+Enter / Ctrl+Mayús+Enter.
-import { CalendarDays, ChevronDown, Search, SlidersHorizontal, Split } from 'lucide-react';
+import { CalendarDays, Search, SlidersHorizontal, Split } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AccountPicker, OptionPicker } from '../../../app/data/pickers';
 import { errorMessage } from '../../../app/data/errorMessage';
@@ -278,8 +278,9 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
     requestAnimationFrame(() => focusPart(root.current, part));
   };
   const often = keypad ? frequent(usual, state) : [];
+  // En el móvil es un atajo para empezar: con el monto puesto, su sitio es de las teclas.
   const quickView =
-    quick === undefined ? null : (
+    quick === undefined || (keypad && state.expr !== '' && !quickOpen && reading === null) ? null : (
       <QuickText
         key={quickRev}
         form="entry"
@@ -614,7 +615,7 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
             </button>
           </p>
         )}
-        <div className="cap-chips cap-chips--scroll" role="group" aria-label={t('context.label')}>
+        <div className="cap-chips cap-chips--scroll cap-context" role="group" aria-label={t('context.label')}>
           <AccountChip
             name={account?.name ?? t('account.choose')}
             accountType={account?.type ?? 'cash'}
@@ -623,10 +624,7 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
             onClick={() => toggle('account')}
           />
           <Chip icon={CalendarDays} aria-expanded={panel === 'date'} aria-label={t('date.change', { date: formatDate(state.date) })} onClick={() => toggle('date')} className={cx(state.date > today && 'cap-chip--warn')}>
-            <span className="cap-chip__inline">
-              {dateLabel}
-              <ChevronDown aria-hidden="true" />
-            </span>
+            {dateLabel}
           </Chip>
           {editing ? null : <PhotoChip count={files.length} onFiles={addFiles} />}
           <Chip icon={SlidersHorizontal} aria-expanded={panel === 'fields'} onClick={() => toggle('fields')}>
