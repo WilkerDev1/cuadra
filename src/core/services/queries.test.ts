@@ -689,9 +689,9 @@ describe('queries: inicio y panel', () => {
     const may = await q.dashboard(ws, { period: { preset: 'last_month' }, breakdown: { by: 'field', fieldId: cat.id } });
     expect(may.previousPeriod).toMatchObject({ from: '2026-04-01', to: '2026-04-30', through: '2026-04-30', totals: { inMinor: 0, outMinor: 120000 } });
     expect(may.breakdown.groups.map((g) => [g.label, g.current.inMinor, g.previous?.outMinor])).toEqual([
+      ['Servicios', 0, 120000],
       ['Ventas', 80000, 0],
       ['Sin valor', 10000, 0],
-      ['Servicios', 0, 120000],
     ]);
     const cur = d.breakdown.groups.reduce((s, g) => s + g.current.inMinor, 0);
     expect(cur).toBe(d.period.totals.inMinor);
