@@ -6,7 +6,7 @@
 //   da lo mismo que `debts.totals`.
 // - Juntar dos fichas y desactivar una es cosa del campo (fields.ts): `mergeOptions(otra, esta)`, `deactivateOption`.
 import { DomainError } from '../errors';
-import { buildStatement, matchesContact, possibleDuplicates, type DuplicateReason, type Statement, type StatementLedger } from '../contacts';
+import { buildStatement, matchesContact, possibleDuplicates, type DuplicateReason, type ContactStatementData, type StatementLedger } from '../contacts';
 import { checkTaxId, guessTaxId, normalizeTaxId, type TaxIdValue } from '../fiscal/tax-id';
 import { Money } from '../money';
 import type { SqlExecutor } from '../ports';
@@ -100,7 +100,7 @@ export interface ContactDetail extends ContactSummary {
   movements: { filter: TxFilter; latest: TransactionRow[] };
 }
 /** El estado de cuenta, sin forma: lo pintan la vista y el papel. Como texto, `statementText`. */
-export interface ContactStatement extends Statement {
+export interface ContactStatement extends ContactStatementData {
   contact: Contact;
   issuer: Issuer;
   currency: Currency;

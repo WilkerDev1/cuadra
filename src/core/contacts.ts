@@ -90,10 +90,10 @@ export interface StatementLedger {
 }
 
 /** Qué es una línea: la etiqueta la pone la interfaz. */
-export type StatementWhat = 'invoice' | 'charge' | 'payment' | 'credit_note' | 'forgiven' | 'settled';
-export interface StatementLine {
+export type ContactStatementWhat = 'invoice' | 'charge' | 'payment' | 'credit_note' | 'forgiven' | 'settled';
+export interface ContactStatementLine {
   date: IsoDate;
-  what: StatementWhat;
+  what: ContactStatementWhat;
   /** El de la factura o la nota de crédito. */
   number: number | null;
   note: string;
@@ -106,7 +106,7 @@ export interface StatementLine {
   invoiceId: Id | null;
   transactionId: Id | null;
 }
-export interface StatementPending {
+export interface ContactStatementPending {
   what: 'invoice' | 'charge';
   number: number | null;
   note: string;
@@ -116,33 +116,33 @@ export interface StatementPending {
   pendingMinor: Minor;
   daysLate: number;
 }
-export interface Statement {
+export interface ContactStatementData {
   side: DebtSide;
   /** null: desde el principio, o desde la última vez que la cuenta estuvo en cero. */
   from: IsoDate | null;
   to: IsoDate;
   openingMinor: Minor;
-  lines: StatementLine[];
+  lines: ContactStatementLine[];
   chargesMinor: Minor;
   paymentsMinor: Minor;
   /** Saldo anterior + cargos − abonos. */
   closingMinor: Minor;
   /** Lo que falta a esa fecha, de lo que vence antes a lo que vence después. */
-  pending: StatementPending[];
+  pending: ContactStatementPending[];
   aging: Record<AgingBucket, Minor>;
 }
 
-type Event = Omit<StatementLine, 'balanceMinor'> & { at: string; id: string };
+type Event = Omit<ContactStatementLine, 'balanceMinor'> & { at: string; id: string };
 
 /**
  * La cuenta con una persona a `to`. Sin `from`, empieza donde la cuenta estuvo en cero por última vez: es lo que hace
  * falta para entender lo que se debe hoy. Con `from: null`, desde el principio; con una fecha, lo anterior se resume en
  * el saldo inicial.
  */
-export function buildStatement(ledgers: readonly StatementLedger[], opts: { side: DebtSide; to: IsoDate; from?: IsoDate | null | undefined }): Statement {
+export function buildStatement(ledgers: readonly StatementLedger[], opts: { side: DebtSide; to: IsoDate; from?: IsoDate | null | undefined }): ContactStatementData {
   const { side, to } = opts;
   const events: Event[] = [];
-  const pending: StatementPending[] = [];
+  const pending: ContactStatementPending[] = [];
   const aging = { current: 0, d30: 0, d60: 0, d90: 0, older: 0 };
   for (const l of ledgers) {
     const until = <T extends { date: IsoDate }>(rows: readonly T[]): T[] => rows.filter((r) => r.date <= to);
@@ -173,7 +173,7 @@ export function buildStatement(ledgers: readonly StatementLedger[], opts: { side
   pending.sort((a, b) => cmp(a.dueDate ?? '9999', b.dueDate ?? '9999') || cmp(a.date, b.date) || (a.number ?? 0) - (b.number ?? 0));
 
   let balance = 0;
-  const all = events.map(({ at: _at, id: _id, ...e }): StatementLine => {
+  const all = events.map(({ at: _at, id: _id, ...e }): ContactStatementLine => {
     balance = Money.sub(Money.add(balance, e.chargeMinor), e.paymentMinor);
     return { ...e, balanceMinor: balance };
   });
@@ -203,9 +203,9 @@ export interface StatementTextFormat {
 }
 
 /** El estado de cuenta como texto, para mandarlo por mensaje. Lo que se debe va primero. */
-export function statementText(s: Statement, who: { contact: string; issuer: string; footer?: string }, f: StatementTextFormat): string {
+export function statementText(s: ContactStatementData, who: { contact: string; issuer: string; footer?: string }, f: StatementTextFormat): string {
   const { t, money, date } = f;
-  const what = (l: { what: StatementWhat; number: number | null; note: string }): string => {
+  const what = (l: { what: ContactStatementWhat; number: number | null; note: string }): string => {
     const label = t(`contacts.statement.${l.what}`, { number: l.number ?? '' }).trim();
     return l.note === '' ? label : `${label}: ${l.note}`;
   };

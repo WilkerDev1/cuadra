@@ -261,6 +261,49 @@ export {
 } from './export/tabular';
 export { formatCode, normalizeCode } from './integrity/codes';
 export { denominationsOf, type Denomination } from './denominations';
+export {
+  computeTaxes,
+  followsRates,
+  inForce,
+  isVatWithholding,
+  readBreakdown,
+  rescaleTaxes,
+  sameTaxes,
+  shareTaxes,
+  taxInForce,
+  type TaxAnchor,
+  type TaxBreakdown,
+  type TaxInput,
+  type TaxRejection,
+  type TaxRule,
+  type TaxRules,
+} from './tax-math';
+export { looksLikeVoucher, parseVoucher, VOUCHER_TYPES, voucherKey, type Voucher as ParsedVoucher, type VoucherError, type VoucherProblem, type VoucherSupport, type VoucherType } from './fiscal/voucher';
+export { checkTaxId, formatTaxId, guessTaxId, normalizeTaxId, type TaxIdProblem, type TaxIdValue } from './fiscal/tax-id';
+export {
+  AGING_BUCKETS,
+  agingBucket,
+  collectionOf,
+  computeLine,
+  invoiceState,
+  invoiceTotals,
+  MAX_QUANTITY_MILLI,
+  type AgingBucket,
+  type Collection,
+  type InvoiceLineInput,
+  type InvoiceState,
+  type InvoiceTotals,
+} from './invoice-math';
+export {
+  matchesContact,
+  statementText,
+  type DuplicateReason,
+  type ContactStatementData,
+  type ContactStatementLine,
+  type ContactStatementPending,
+  type ContactStatementWhat,
+  type StatementTextFormat,
+} from './contacts';
 export { groupFilter, previousRange } from './services/queries';
 export { serializeTemplate, templateFileName } from '../templates/schema';
 export {
@@ -335,7 +378,54 @@ export type {
   DebtPaymentInput,
   DebtPlainInput,
   DebtsService,
+  DebtTotals,
 } from './services/debts';
+export type {
+  ContactBalance,
+  ContactDetail,
+  ContactFilter,
+  ContactList,
+  ContactOptions,
+  ContactPatch,
+  ContactsService,
+  ContactStatement,
+  ContactSummary,
+  DuplicatePair,
+} from './services/contacts';
+export type {
+  Aging,
+  AgingAmounts,
+  AgingRow,
+  CreateInvoiceInput,
+  InvoiceContent,
+  InvoiceDefaults,
+  InvoiceDetail,
+  InvoiceDocument,
+  InvoiceFilter,
+  InvoicePage,
+  InvoicePayment,
+  InvoicePaymentInput,
+  InvoiceRef,
+  InvoicesService,
+  InvoiceSummary,
+  Issuer,
+  LineSuggestion,
+  Standing,
+} from './services/invoices';
+export type {
+  OptionTaxes,
+  TaxDocument,
+  TaxDoubt,
+  TaxDoubtCode,
+  TaxesService,
+  TaxFigure,
+  TaxHint,
+  TaxPosition,
+  TaxPositionLine,
+  TaxRange,
+  TaxVoucher,
+} from './services/taxes';
+export type { VouchersService } from './services/vouchers';
 export type { DemoPhase, DemoProfile, DemoProfileId, DemoProgress, DemoSeedOptions, DemoSeedResult, DemoService } from './services/demo';
 export type { ForecastService, ForecastView, MonthlyOverview } from './services/forecast';
 export type { GoalDetail, GoalMoveInput, GoalPlan, GoalProposal, GoalsService, GoalState, GoalView } from './services/goals';
@@ -390,7 +480,7 @@ export type {
   ScheduleView,
 } from './services/schedules';
 export type { SignalsService } from './services/signals';
-export type { SettingsMap, SettingsService, SpaceSetup, WorkspaceSettingsMap } from './services/settings';
+export type { InvoiceIssuerSettings, SettingsMap, SettingsService, SpaceSetup, WorkspaceSettingsMap } from './services/settings';
 export type { SplitReceipt, SplitsService } from './services/splits';
 export type {
   AppliedTemplate,
@@ -410,6 +500,7 @@ export type {
 export type {
   CreateManyDraft,
   CreateManyInput,
+  DescriptionSuggestion,
   SplitDraft,
   SplitPartInput,
   TransactionsService,
