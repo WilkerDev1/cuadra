@@ -284,6 +284,7 @@ export async function readTable(raw: RawTable, mapping: ColumnMapping, ctx: Read
     return TRANSFER_TYPE_VALUES.has(value) && textAt(row, mapping.counterpart?.column) !== '' ? 'transfer' : null;
   };
   const basisOf = (row: readonly Cell[], column: number): Basis => {
+    if (amount.mode === 'one_side') return { by: 'said', side: amount.side };
     const sided = columns[column];
     if (sided !== undefined) return { by: 'column', column: sided };
     if (amount.mode === 'with_type') return { by: 'type', type: typeOf(row), signed };

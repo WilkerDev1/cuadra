@@ -12,10 +12,13 @@ export interface ColumnMapping {
   date: { column: number; format: DateFormat };
   amount:
     /**
-     * Una columna con signo: negativo = salida. `positive`: si el archivo no escribe signos, qué son sus montos: todos
-     * entradas, todos salidas o, con `each`, lo que diga cada fila (su categoría, la costumbre o sus palabras).
+     * Una columna con signo: negativo = salida. `positive`: si el archivo no escribe signos, qué son sus montos. 'in' u
+     * 'out' es lo que dice el nombre de la columna (Ingreso, Gasto): lo de signo contrario a la mayoría es una
+     * devolución. Con `each`, lo que diga cada fila (su categoría, la costumbre o sus palabras).
      */
     | { mode: 'signed'; column: number; positive?: Direction | 'each' }
+    /** «Todos entran» o «Todos salen», dicho por la persona: todas las filas de ese lado, traigan el signo que traigan. */
+    | { mode: 'one_side'; column: number; side: Direction }
     | { mode: 'split'; inColumn: number; outColumn: number } // columnas Debe/Haber, Entrada/Salida
     | { mode: 'with_type'; column: number; typeColumn: number; inValues: string[] };
   /** Cómo vienen los números: 'es-DO' (1,234.56), 'es-ES' (1.234,56) o 'auto'. */

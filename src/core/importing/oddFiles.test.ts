@@ -138,6 +138,16 @@ describe('archivos raros', () => {
     expect(pasted.rows.map(side)).toEqual(['+50', '+70?']);
   });
 
+  it('«Todos salen» o «Todos entran», dicho por la persona, es literal; lo que dice el nombre de la columna, no', async () => {
+    const raw = imp().parse('Fecha,Concepto,Gasto\n01/06/2026,Saldo inicial,900\n01/06/2026,Luz,-500\n02/06/2026,Agua,-200\n03/06/2026,Reverso,50\n04/06/2026,Ajuste,20 CR\n');
+    const sides = async (amount?: ColumnMapping['amount']) => (await read(raw, amount === undefined ? {} : { amount })).rows.map(side).join(' ');
+    // Por la columna «Gasto»: la mayoría escribe con menos, así que lo positivo es una devolución.
+    expect(await sides()).toBe('S-900 -500 -200 +50 +20');
+    // Una marca escrita en la fila vale siempre.
+    expect(await sides({ mode: 'one_side', column: 2, side: 'out' })).toBe('S-900 -500 -200 -50 +20');
+    expect(await sides({ mode: 'one_side', column: 2, side: 'in' })).toBe('S+900 +500 +200 +50 +20');
+  });
+
   it('las columnas dicen «Entró» y «Salió», como habla la gente', async () => {
     const p = await read(csv(latin1('Fecha;Detalle;Entr\xf3;Sali\xf3\n2/6/2026;Venta de cemento;12.500,00;\n;Flete;;1.800,00\n')));
     expect(lines(p)).toEqual(['2026-06-02 +12500 Venta de cemento', '2026-06-02 -1800 Flete']);

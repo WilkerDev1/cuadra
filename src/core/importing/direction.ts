@@ -17,6 +17,8 @@ export interface SidedColumn {
 /** De dónde sale el lado, según las columnas del archivo. */
 export type Basis =
   | { by: 'column'; column: SidedColumn }
+  /** La persona dijo de qué lado son todas. */
+  | { by: 'said'; side: Direction }
   /** Un monto con signo: negativo sale. */
   | { by: 'sign' }
   /** Lo dice la columna Tipo; null: no se reconoce. `signed`: los montos traen signo. */
@@ -48,8 +50,11 @@ export function directionOf({ value, mark }: Written, basis: Basis, opening: boo
   if (mark !== null) return sure(mark);
   const negative = value < 0;
   // Un saldo inicial es a favor salvo que se diga lo contrario.
-  if (opening) return sure(negative || (basis.by === 'column' && basis.column.side === 'out') || (basis.by === 'type' && basis.type === 'out') ? 'out' : 'in');
+  const out = (basis.by === 'column' && basis.column.side === 'out') || (basis.by === 'said' && basis.side === 'out') || (basis.by === 'type' && basis.type === 'out');
+  if (opening) return sure(negative || out ? 'out' : 'in');
   switch (basis.by) {
+    case 'said':
+      return sure(basis.side);
     case 'column': {
       const { side, sign } = basis.column;
       if (sign === 0) return { side, sure: false };
