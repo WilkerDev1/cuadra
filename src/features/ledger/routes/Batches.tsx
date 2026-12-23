@@ -9,7 +9,8 @@ import { useAttention, useTotals, useWorkspaceId } from '../../../app/data/hooks
 import { useGo } from '../../../app/registry/navigation';
 import { useT } from '../../../i18n';
 import { AmountText, Banner, Button, EmptyState, LedgerList, ListRow, Segmented, Skeleton } from '../../../ui';
-import { localDay, shortDate } from '../components/format';
+import { formatShortDate } from '../../../i18n/format';
+import { localDay } from '../components/format';
 import { useBatches, useCurrency } from '../data';
 import { batchRowSummary } from '../logic/batch';
 import '../ledger.css';
@@ -94,7 +95,7 @@ function BatchRow({ batch }: { batch: Batch }) {
   // Corta para que quepa a 390px: la fuente solo si no es una captura (lo habitual), fecha sin año si es de este año.
   const meta = [
     batch.source === 'capture' ? null : t(`ledger.batch.source.${batch.source}`),
-    shortDate(localDay(batch.createdAt), localDay(new Date().toISOString())),
+    formatShortDate(localDay(batch.createdAt), localDay(new Date().toISOString())),
     voided
       ? t('ledger.batches.countVoided', { n: batch.voidedCount })
       : batch.voidedCount > 0

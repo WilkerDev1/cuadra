@@ -202,6 +202,7 @@ export default {
   'errors.split_mismatch.link': 'Es una compra dividida. Quita la división antes de enlazarla con un fijo.',
   'errors.split_mismatch.schedule': 'Es la fecha registrada de un fijo y no se puede dividir.',
   'errors.san_invalid': 'Revisa el san: la cuota, los números o las fechas no cuadran.',
+  'errors.account_held': 'Esta cuenta guarda el dinero de un san. Se cambia y se cierra desde el san.',
   'errors.san_closed': 'Este san ya está cerrado.',
   'errors.san_open_position': 'Todavía hay dinero pendiente en este san.',
   'errors.card_terms_invalid': 'El corte y el límite son días del 1 al 31, y solo en una tarjeta.',

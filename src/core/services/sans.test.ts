@@ -97,6 +97,48 @@ describe('poner y cobrar', () => {
     expect((await get(s.id)).state).toMatchObject({ putMinor: 2_000_000, toPutMinor: 0 });
     expect(await codeOf(h.cuadra.sans.put(s.id))).toBe('san_invalid');
   });
+  it('deshacer una cuota la vuelve a pedir en su fecha, en el san y en la agenda', async () => {
+    const s = await create();
+    day('2026-03-15');
+    const dates = async () => (await h.cuadra.schedules.agenda(ws, { from: '2026-03-10', to: '2026-04-20' })).map((i) => i.dueDate);
+    const before = await dates();
+    const put = (await h.cuadra.sans.put(s.id)).value;
+    expect((await get(s.id)).contribution!.next!.dueDate).toBe('2026-03-31');
+    const back = (await h.cuadra.sans.undoMove(s.id, put.moves[0]!.transactionId)).value;
+    expect(back.state).toMatchObject({ putMinor: 0, toPutMinor: 2_000_000 });
+    expect(back.contribution!.next!.dueDate).toBe('2026-03-15');
+    expect(await dates()).toEqual(before);
+    expect(await balance(cash)).toBe(10_000_000);
+    const [last] = (await h.cuadra.audit.list(ws, {})).items;
+    expect(last).toMatchObject({ action: 'void', message: 'audit.san.put_undo' });
+    // Repetirlo no hace nada; volver a poner usa la misma fecha.
+    await h.cuadra.sans.undoMove(s.id, put.moves[0]!.transactionId);
+    expect((await h.cuadra.sans.put(s.id)).value.contribution!.next!.dueDate).toBe('2026-03-31');
+  });
+  it('deshacer el cobro de la mano la deja pendiente otra vez, sin tocar las cuotas', async () => {
+    const s = await create();
+    day('2026-04-30');
+    await h.cuadra.sans.put(s.id);
+    const got = (await h.cuadra.sans.receive(s.id, { accountId: bank })).value;
+    const hand = got.moves.find((m) => m.kind === 'hand')!;
+    const back = (await h.cuadra.sans.undoMove(s.id, hand.transactionId)).value;
+    expect(back.state).toMatchObject({ putMinor: 200_000, receivedMinor: 0, nextMine: { number: 4 } });
+    expect(await balance(bank)).toBe(0);
+    expect((await h.cuadra.schedules.agenda(ws, { from: '2026-04-30', to: '2026-04-30' })).map((i) => i.description)).toContain('San de Ana, número 4');
+  });
+  it('solo deshace lo de ese san', async () => {
+    const s = await create();
+    const other = (await h.cuadra.transactions.create({ kind: 'expense', accountId: cash, amountMinor: 500, date: '2026-03-10', description: 'Pan' })).value;
+    expect(await codeOf(h.cuadra.sans.undoMove(s.id, other.id))).toBe('not_found');
+  });
+  it('su cuenta no se archiva, ni se renombra, ni cambia de tipo por fuera; el san sigue moviéndose', async () => {
+    const s = await create();
+    expect(await codeOf(h.cuadra.accounts.archive(s.accountId!))).toBe('account_held');
+    expect(await codeOf(h.cuadra.accounts.update(s.accountId!, { type: 'card' }))).toBe('account_held');
+    expect(await codeOf(h.cuadra.accounts.update(s.accountId!, { name: 'Otra' }))).toBe('account_held');
+    day('2026-03-15');
+    expect((await h.cuadra.sans.put(s.id)).value.state).toMatchObject({ putMinor: 200_000 });
+  });
   it('la proyección baja con cada cuota y sube con la mano; lo que queda hasta cobrar también la cuenta', async () => {
     await create();
     const f = await h.cuadra.forecast.get(ws, { days: 60 });
@@ -148,6 +190,18 @@ describe('organizarlo', () => {
     await h.cuadra.sans.setMember(s.id, { number: 2, name: '' });
     expect((await get(s.id)).turns[1]!.name).toBeNull();
     expect((await totalsOf(h.driver, ws)).count).toBe(1); // solo el saldo inicial de antes
+  });
+});
+
+describe('organizarlo con número propio', () => {
+  it('poner mi cuota me tacha en el tablero, y mi número no se marca a mano', async () => {
+    const s = await create({ organizer: true });
+    const mine = s.terms.mine[0]!;
+    expect(s.board!.rounds[0]!.missing).toContain(mine);
+    const { value } = await h.cuadra.sans.put(s.id);
+    expect(value.board!.rounds[0]!.missing).not.toContain(mine);
+    expect(value.board!.rounds[1]!.missing).toContain(mine);
+    await expect(h.cuadra.sans.setPaid(s.id, { round: 2, number: mine, paid: true })).rejects.toMatchObject({ code: 'san_invalid' });
   });
 });
 
