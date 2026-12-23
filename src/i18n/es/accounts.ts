@@ -116,7 +116,7 @@ export default {
   'accounts.opening.lockedOpen': 'Ver cuál',
 
   'accounts.error.empty': 'Escribe un monto.',
-  'accounts.error.not_a_number': 'Escribe solo números, por ejemplo 1,500.00.',
+  'accounts.error.not_a_number': 'Escribe solo números, por ejemplo {example}.',
   'accounts.error.too_many_decimals': 'Sobran decimales para esta moneda.',
   'accounts.error.negative_not_allowed': 'Escribe el monto en positivo y elige «Debo».',
   'accounts.error.too_large': 'El monto es demasiado grande.',
