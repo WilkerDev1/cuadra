@@ -7,10 +7,10 @@ import { useToday } from '../../../app/state/day';
 import { booksToSheets, type BooksPack, type Sheet } from '../../../core';
 import { useT } from '../../../i18n';
 import { formatDate } from '../../../i18n/format';
-import { EmptyState, Skeleton } from '../../../ui';
+import { Skeleton } from '../../../ui';
 import { booksDefs, rangeText, useBook, type Range } from '../data';
 import { Fixes } from './Fixes';
-import { Failed, Frame } from './Frame';
+import { Failed, Frame, Nothing } from './Frame';
 import { BookPapers } from './Paper';
 
 /** El paquete para el contador: todos los libros del periodo, en Excel o en papel, con un código que los respalda. */
@@ -25,7 +25,7 @@ export function Deliver({ range }: { range: Range }) {
   const trial = useBook(booksDefs.trial(ws, range)).data;
   if (check.isError) return <Frame book="deliver"><Failed retry={() => void check.refetch()} /></Frame>;
   if (check.data === undefined || trial === undefined) return <Frame book="deliver"><Skeleton rows={4} /></Frame>;
-  if (trial.rows.length === 0) return <Frame book="deliver"><EmptyState message={t('books.empty')} /></Frame>;
+  if (trial.rows.length === 0) return <Nothing book="deliver" />;
 
   const period = rangeText(range.from, range.to);
   const name = `${space} ${period} ${t('books.deliver.file')}`;

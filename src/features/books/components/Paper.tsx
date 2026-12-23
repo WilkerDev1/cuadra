@@ -3,7 +3,6 @@ import type { BooksPack, JournalBook, LedgerBook } from '../../../core';
 import { asOfText, rangeText } from '../data';
 import { useT } from '../../../i18n';
 import { formatDate } from '../../../i18n/format';
-import { cx } from '../../../ui';
 import { balanceBlocks, cashBlocks, codeName, hasBefore, incomeBlocks, type StatementBlock } from '../model';
 import { JournalTable } from './Journal';
 import { LedgerTable } from './Ledger';
@@ -19,10 +18,10 @@ export interface PaperStamp {
 }
 
 /** Un documento en su hoja. El navegador pone los números de página; esto, todo lo demás. */
-function Page({ title, period, basis, wide = false, stamp, currency, children }: { title: string; period: string; basis?: string; wide?: boolean; stamp: PaperStamp; currency: string; children: ReactNode }) {
+function Page({ title, period, basis, stamp, currency, children }: { title: string; period: string; basis?: string; stamp: PaperStamp; currency: string; children: ReactNode }) {
   const t = useT();
   return (
-    <article className={cx('lb-paper', wide && 'lb-paper--wide')}>
+    <article className="lb-paper">
       <header>
         <p className="lb-paper__space">{stamp.space}</p>
         <h1>{title}</h1>
@@ -57,7 +56,7 @@ export function BookPapers({ stamp, incomeStatement, balanceSheet, cashFlow, tri
       {balanceSheet === undefined ? null : statement('balance', balanceBlocks(balanceSheet), asOfText(balanceSheet.to), balanceSheet.compareTo === null ? null : asOfText(balanceSheet.compareTo), balanceSheet.currency.code, 'accrual')}
       {cashFlow === undefined ? null : statement('cash', cashBlocks(cashFlow), rangeText(cashFlow.from, cashFlow.to), cashFlow.compare === null ? null : rangeText(cashFlow.compare.from, cashFlow.compare.to), cashFlow.currency.code, 'cash')}
       {trialBalance === undefined ? null : (
-        <Page wide title={t('books.trial.full')} period={rangeText(trialBalance.from, trialBalance.to)} stamp={stamp} currency={trialBalance.currency.code}>
+        <Page title={t('books.trial.full')} period={rangeText(trialBalance.from, trialBalance.to)} stamp={stamp} currency={trialBalance.currency.code}>
           <TrialTable paper book={trialBalance} />
         </Page>
       )}

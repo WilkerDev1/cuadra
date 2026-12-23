@@ -10,6 +10,7 @@ import { openHref } from '../open';
 import { Cell, RowName } from './Figure';
 
 const PAIRS = [['openingDebitMinor', 'openingCreditMinor'], ['debitMinor', 'creditMinor'], ['closingDebitMinor', 'closingCreditMinor']] as const;
+const LONG = 1_000_000_000;
 const HEADS = ['opening', 'moved', 'closing'] as const;
 
 /** Balanza de comprobación: lo que traía, lo que se movió y lo que queda, con subtotal por clase. */
@@ -19,14 +20,17 @@ export function TrialTable({ book, paper = false }: { book: TrialBalance; paper?
   const toggle = (c: LedgerClass) => setClosed((now) => new Set(now.has(c) ? [...now].filter((x) => x !== c) : [...now, c]));
   const cells = (r: TrialSums, blank = true) =>
     PAIRS.flatMap((pair, i) => pair.map((k, side) => <Cell key={k} minor={r[k]} currency={book.currency} blank={blank} className={cx(i === 0 && 'lb-start', side === 0 && 'lb-pair')} />));
+  // Seis columnas de cifras: a partir de mil millones solo caben con la letra de las notas.
+  const long = Math.max(...Object.values(book.totals)) >= LONG * 10 ** book.currency.minorDigits;
   return (
-    <table className="lb-table lb-table--trial">
+    <table className={cx('lb-table lb-table--trial', long && 'lb-table--long')}>
       <caption className="visually-hidden">{t('books.trial.full')}</caption>
       <colgroup><col /><col /></colgroup>
       <colgroup span={2} className="lb-start" /><colgroup span={2} /><colgroup span={2} />
       <thead>
         <tr className="lb-heads">
-          <td colSpan={2} />
+          <td className="lb-code" />
+          <td />
           {HEADS.map((h) => <th key={h} scope="colgroup" colSpan={2} className={cx('lb-pair', h === 'opening' && 'lb-start')}>{t(`books.trial.${h}`)}</th>)}
         </tr>
         <tr>

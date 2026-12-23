@@ -86,7 +86,7 @@ export function StatementTable({ caption, blocks, currency, now, before, paper =
     );
   };
   return (
-    <table className={cx('lb-table', before !== null && 'lb-table--compare')}>
+    <table className={cx('lb-table lb-table--statement', before !== null && 'lb-table--compare')}>
       <caption className="visually-hidden">{caption}</caption>
       <thead>
         <tr>

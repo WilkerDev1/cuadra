@@ -8,12 +8,12 @@ import { useBreakpoint } from '../../../app/state/breakpoint';
 import { addDays, balanceSheetToSheet, cashFlowToSheet, incomeStatementToSheet, journalToSheet, trialBalanceToSheet, type Currency, type Figure, type Sheet } from '../../../core';
 import { useT } from '../../../i18n';
 import { formatDate } from '../../../i18n/format';
-import { EmptyState, HeroAmount, Skeleton } from '../../../ui';
+import { HeroAmount, Skeleton } from '../../../ui';
 import { Adjustments } from '../components/Adjustments';
 import { Chart } from '../components/Chart';
 import { Deliver } from '../components/Deliver';
 import { Fixes } from '../components/Fixes';
-import { Failed, Frame, More, useBookSource } from '../components/Frame';
+import { Failed, Frame, More, Nothing, useBookSource } from '../components/Frame';
 import { JournalList, JournalTable } from '../components/Journal';
 import { LedgerPane } from '../components/LedgerPane';
 import { Links } from '../components/Links';
@@ -148,7 +148,7 @@ function Statement({ book, range, chosen, query, top = null, doc }: StatementOf 
   if (query.isError) return <Frame book={book}><Failed retry={() => void query.refetch()} /></Frame>;
   if (doc === null) return <Frame book={book}><Skeleton rows={8} /></Frame>;
   const { blocks, currency, now, net } = doc;
-  if (!hasFigures(blocks)) return <Frame book={book}><EmptyState message={t('books.empty')} /></Frame>;
+  if (!hasFigures(blocks)) return <Nothing book={book} />;
   const before = doc.before !== null && showsBefore(blocks, chosen) ? doc.before : null;
   // El resultado va arriba, grande: repetirlo al pie de la tabla sería la misma cifra dos veces. En el papel sí la cierra.
   const shown = net === null ? blocks : blocks.filter((b) => b.key !== 'net');
@@ -192,7 +192,7 @@ function Trial({ range }: { range: Range }) {
   if (query.isError) return <Frame book="trial"><Failed retry={() => void query.refetch()} /></Frame>;
   const book = query.data;
   if (book === undefined) return <Frame book="trial"><Skeleton rows={8} /></Frame>;
-  if (book.rows.length === 0) return <Frame book="trial"><EmptyState message={t('books.empty')} /></Frame>;
+  if (book.rows.length === 0) return <Nothing book="trial" />;
   return (
     <Frame book="trial" source={source(async () => [trialBalanceToSheet(book, { t: exportTranslate(t) })], async () => ({ trialBalance: book }), book)}>
       <Verdict ok={book.balanced}>{t('books.verdict.trial')}</Verdict>
@@ -213,7 +213,7 @@ function Journal({ range }: { range: Range }) {
   const first = pages[0];
   if (first === undefined) return <Frame book="journal"><Skeleton rows={8} /></Frame>;
   const entries = pages.flatMap((p) => p.entries);
-  if (entries.length === 0) return <Frame book="journal"><EmptyState message={t('books.empty')} /></Frame>;
+  if (entries.length === 0) return <Nothing book="journal" />;
   const whole = () => wholeJournal(cuadra, ws, range);
   return (
     <Frame book="journal" source={source(async () => [journalToSheet(await whole(), { t: exportTranslate(t), date: formatDate })], async () => ({ journal: await whole() }))}>
@@ -225,7 +225,6 @@ function Journal({ range }: { range: Range }) {
 
 /** En estrecho se elige la cuenta de la lista; en ancho se ve ya la primera y se cambia arriba. */
 function Ledger({ range }: { range: Range }) {
-  const t = useT();
   const ws = useWorkspaceId();
   const compact = useBreakpoint() === 'compact';
   const query = useBook(booksDefs.trial(ws, range));
@@ -233,7 +232,7 @@ function Ledger({ range }: { range: Range }) {
   const book = query.data;
   if (book === undefined) return <Frame book="ledger"><Skeleton rows={8} /></Frame>;
   const account = book.rows[0]?.accountId;
-  if (account === undefined) return <Frame book="ledger"><EmptyState message={t('books.empty')} /></Frame>;
+  if (account === undefined) return <Nothing book="ledger" />;
   if (compact) return <Frame book="ledger"><AccountList book={book} /></Frame>;
   return <LedgerPane view={{ ...range, accountIds: [account], cashOnly: false, loans: false }} />;
 }

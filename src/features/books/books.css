@@ -2,11 +2,11 @@
 
 /* ---------- Marco: índice y documento ---------- */
 .lb-frame { container: frame / inline-size; }
-.lb { display: grid; gap: var(--section-gap); }
-.lb-doc { container: lb / inline-size; display: grid; gap: var(--s-5); min-inline-size: 0; align-content: start; }
+.lb { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--section-gap); }
+.lb-doc { container: lb / inline-size; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-5); min-inline-size: 0; align-content: start; }
 .lb-index { display: none; }
 .lb-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-2); min-block-size: var(--touch); }
-.lb-when { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); }
+.lb-when { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); margin-inline-start: auto; }
 @container lb (width < 40rem) { .lb-when { inline-size: 100%; } .lb-when > .ui-btn { margin-inline-start: auto; } }
 .lb-heading { display: flex; align-items: center; gap: var(--s-1); min-inline-size: 0; }
 .lb-heading__name { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
@@ -30,8 +30,7 @@
 }
 
 /* Lo que falta y el resultado: uno debajo de otro y, con sitio, lado a lado. */
-.lb-top { display: grid; gap: var(--s-4); }
-.lb-top > * { min-inline-size: 0; }
+.lb-top { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-4); }
 @container lb (width >= 54rem) { .lb-top:has(> .lb-fixes) { grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); } }
 
 /* ---------- ¿Cuadra? ---------- */
@@ -71,9 +70,17 @@
 .lb-l1.lb-line th { padding-inline-start: var(--s-5); }
 .lb-l2.lb-line th { padding-inline-start: var(--s-10); }
 .lb-fold { display: inline-flex; align-items: center; gap: var(--s-1); min-block-size: 2rem; margin-inline-start: calc(-1 * var(--s-6)); padding: 0 var(--s-2) 0 0; border: 0; border-radius: var(--shape-sm); background: transparent; color: inherit; font: inherit; text-align: start; cursor: pointer; }
-.lb-fold svg { inline-size: var(--icon-row); block-size: var(--icon-row); color: var(--c-on-surface-variant); transition: rotate var(--motion-effects-fast); }
+.lb-fold svg { inline-size: var(--icon-row); block-size: var(--icon-row); color: var(--c-on-surface-variant); transition: rotate var(--motion-spatial-fast); }
 .lb-fold[aria-expanded="false"] svg { rotate: -90deg; }
 .lb-title .lb-num { font-weight: var(--w-bold); }
+/* Sin la columna del código, la flecha de plegar necesita su propio sitio. */
+@container lb (width < 46rem) {
+  .lb-table--statement { --fold: var(--s-5); }
+  .lb-table--statement th[scope="row"], .lb-table--statement thead .lb-main { padding-inline-start: calc(var(--s-3) + var(--fold)); }
+  .lb-table--statement .lb-l1.lb-title th, .lb-table--statement .lb-l1.lb-close th { padding-inline-start: calc(var(--s-8) + var(--fold)); }
+  .lb-table--statement .lb-l1.lb-line th { padding-inline-start: calc(var(--s-6) + var(--fold)); }
+  .lb-table--statement .lb-l2.lb-line th { padding-inline-start: calc(var(--s-12) + var(--fold)); }
+}
 
 /* Las rayas de siempre: una sobre lo que suma, dos bajo lo último. */
 .lb-close > *, .lb-figure > * { font: var(--type-body-md-em); }
@@ -86,6 +93,8 @@
 
 .lb-table--trial { font-stretch: var(--wd-table); }
 .lb-table--trial :is(td, th):not(:first-child) { padding-inline-start: var(--s-1); }
+.lb-table--long, .lb-table--long :is(.lb-title, .lb-figure) > * { font-size: var(--t-long, var(--t-micro)); }
+.lb-table--long .lb-main { min-inline-size: 7rem; }
 .lb-heads > * { text-align: center; block-size: 2rem; }
 .lb-table--trial thead tr:nth-child(2) > * { inset-block-start: calc(var(--sticky-top, 0px) + 2rem); }
 .lb-pair { border-inline-start: var(--bw) solid var(--c-outline-variant); }
@@ -100,7 +109,8 @@
 .lb-date { inline-size: 1%; white-space: nowrap; color: var(--c-on-surface-variant); }
 .lb-n { inline-size: 1%; color: var(--c-on-surface-variant); }
 .lb-source { margin-inline-start: var(--s-3); color: var(--c-on-surface-variant); font: var(--type-body-sm); }
-.lb-against { color: var(--c-on-surface-variant); }
+.lb-against { inline-size: 22%; color: var(--c-on-surface-variant); }
+.lb-table--ledger .lb-main { inline-size: 44%; }
 .lb-opening { color: var(--c-on-surface-variant); }
 
 /* La hoja estrecha: cuando la tabla no cabe entera, primero se va lo que menos dice. */
@@ -108,7 +118,8 @@
   .lb-table--compare .lb-diff { display: none; }
 }
 @container lb (width < 52rem) {
-  .lb-table--trial .lb-code { display: none; }
+  .lb-table--trial .lb-code, .lb-table--long .lb-start { display: none; }
+  .lb-table--trial th[scope="row"], .lb-table--trial thead .lb-main { padding-inline-start: calc(var(--s-3) + var(--s-5)); }
 }
 @container lb (width < 46rem) {
   .lb-table:not(.lb-table--journal) .lb-code, .lb-start { display: none; }
@@ -123,16 +134,16 @@
 .lb-codemark { min-inline-size: 3.5rem; color: var(--c-on-surface-variant); font: var(--type-body-md); }
 
 /* ---------- Sin clasificar ---------- */
-.lb-fixes { display: grid; justify-items: start; gap: var(--s-1); padding: var(--s-3) var(--s-2); border-radius: var(--shape-lg-inc); background: var(--card); }
+.lb-fixes { container: fixes / inline-size; display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: var(--s-1); padding: var(--s-3) var(--s-2); border-radius: var(--shape-lg-inc); background: var(--card); }
 .lb-fixes > h3 { display: flex; align-items: center; gap: var(--s-2); padding-inline: var(--s-3); }
 .lb-fixes ul { list-style: none; margin: 0; padding: 0; inline-size: 100%; }
-.lb-fix__row { display: flex; align-items: center; gap: var(--s-3); min-block-size: var(--touch); margin: 0; padding: var(--s-1) var(--s-3); border-radius: var(--shape-md); color: inherit; font: var(--type-body-lg); text-decoration: none; }
-.lb-fix__row > span:first-child { flex: 1 1 auto; min-inline-size: 0; }
+.lb-fix__row { display: flex; flex-wrap: wrap; align-items: center; justify-content: end; gap: 0 var(--s-3); min-block-size: var(--touch); margin: 0; padding: var(--s-1) var(--s-3); border-radius: var(--shape-md); color: inherit; font: var(--type-body-lg); text-decoration: none; }
+.lb-fix__row > span:first-child { flex: 1 1 7rem; min-inline-size: 0; }
 .lb-fix__row small { display: block; color: var(--c-on-surface-variant); font: var(--type-body-sm); }
 .lb-fix__row > svg { flex: none; inline-size: var(--icon-row); block-size: var(--icon-row); color: var(--c-on-surface-variant); }
 .lb-fix--pick { display: grid; gap: var(--s-1) var(--s-4); padding: var(--s-2) var(--s-3); }
 .lb-fix--pick > p { margin: 0; font: var(--type-body-lg); }
-@container lb (width >= 44rem) {
+@container fixes (width >= 44rem) {
   .lb-fix--pick { grid-template-columns: minmax(0, 1fr) minmax(16rem, 22rem); align-items: center; }
   .lb-fix__pick { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--s-3); }
 }
@@ -158,8 +169,7 @@
 .lb-form { display: grid; gap: var(--s-5); }
 .lb-form > .ui-btn--ghost { justify-self: start; }
 .lb-actions { display: flex; flex-wrap: wrap; gap: var(--s-2); }
-.lb-entryhead { display: grid; justify-items: start; gap: var(--s-1); }
-.lb-entryhead > p { color: var(--c-on-surface-variant); font: var(--type-body-md); margin: 0; }
+.lb-table--entry .lb-main { min-inline-size: 0; }
 .lb-table--entry th .lb-source { margin-inline-start: 0; display: block; }
 .lb-into { display: grid; gap: var(--s-1); justify-items: start; }
 .lb-into > p { margin: 0; color: var(--c-on-surface-variant); }
@@ -181,10 +191,12 @@
 .lb-pack > .lb-pack__code { color: inherit; }
 
 /* ---------- Papel ---------- */
-@page lb-wide { size: landscape; }
-.lb-paper { break-after: page; font-size: 9pt; }
+@page lb {
+  margin: 14mm 13mm 16mm;
+  @bottom-right { content: 'Página ' counter(page) ' de ' counter(pages); font-size: 8pt; }
+}
+.lb-paper { page: lb; break-after: page; font-size: 9pt; }
 .lb-paper:last-child { break-after: auto; }
-.lb-paper--wide { page: lb-wide; }
 .lb-paper > header { text-align: center; margin-block-end: 6mm; }
 .lb-paper > header p { margin: 0; }
 .lb-paper h1 { font-size: 15pt; font-weight: var(--w-bold); }
@@ -192,8 +204,18 @@
 .lb-paper > footer { margin-block-start: 6mm; font-size: 8pt; }
 .lb-paper .lb-table { font-size: 8.5pt; }
 .lb-paper .lb-table :is(th, td) { block-size: auto; padding-block: 0.6mm; background: none; color: CanvasText; position: static; font-size: inherit; line-height: 1.35; }
-.lb-paper .lb-table--trial { font-size: 8pt; }
+/* La balanza cabe de pie: seis columnas de hasta nueve cifras, y unas cincuenta cuentas por hoja. */
+.lb-paper .lb-table--trial { font-size: 7.5pt; table-layout: fixed; }
+.lb-paper .lb-table--long { --t-long: 6.5pt; font-size: 6.5pt; }
+.lb-paper .lb-table--trial col:nth-child(1):not(:last-child) { inline-size: 13mm; }
+.lb-paper .lb-table--trial col:nth-child(2) { inline-size: 48mm; }
+.lb-paper .lb-table--trial .lb-main { min-inline-size: 0; }
+.lb-paper .lb-table--trial :is(td, th) { padding-inline: 1mm; }
 .lb-paper thead { display: table-header-group; }
+/* Las sumas van una vez, al final: repetidas en cada hoja parecerían de esa hoja. */
+.lb-paper tfoot { display: table-row-group; }
 .lb-paper tr { break-inside: avoid; }
 .lb-paper .lb-l0.lb-title > * { padding-block-start: 2mm; }
 .lb-paper .lb-entry { break-inside: avoid; }
+.lb-paper .lb-table--journal .lb-entry > tr:first-child > * { padding-block-start: 1.2mm; }
+.lb-paper .lb-table--journal .lb-entry > tr:last-child > * { padding-block-end: 1.2mm; }

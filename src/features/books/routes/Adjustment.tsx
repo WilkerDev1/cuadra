@@ -8,7 +8,7 @@ import { resolveTo } from '../../../app/registry/links';
 import { useGo } from '../../../app/registry/navigation';
 import { useT } from '../../../i18n';
 import { formatDate } from '../../../i18n/format';
-import { AmountText, Button, Dialog, EmptyState, Field, Input, Skeleton, Stamp } from '../../../ui';
+import { AmountText, Detail, Dialog, EmptyState, Field, Input, Skeleton, Stamp } from '../../../ui';
 import { useVoidAdjustment } from '../actions';
 import { Cell } from '../components/Figure';
 import { booksDefs, useBook } from '../data';
@@ -33,19 +33,23 @@ export function Component() {
   const locked = closed !== null && a.date <= closed.throughDate;
   const copy = (as: 'repetir' | 'revertir') => go(`${resolveTo('workspace', 'asientos/nuevo', ws)}?de=${a.id}&como=${as}`);
   return (
-    <article className="lb-form">
-      <header className="lb-entryhead">
-        <p>{t('books.adjust.meta', { number: a.number, date: formatDate(a.date) })}</p>
-        <h3 className="t-headline-sm">{a.memo}</h3>
-        <AmountText minor={a.totalMinor} currency={currency} size="l" neutral voided={voided} />
-        {voided ? <Stamp variant="anulado" /> : null}
-        {voided && a.voidReason !== null ? <p>{a.voidReason}</p> : null}
-      </header>
-      <div className="lb-actions">
-        <Button icon={Copy} onClick={() => copy('repetir')}>{t('books.adjust.repeat')}</Button>
-        {voided ? null : <Button icon={Undo2} onClick={() => copy('revertir')}>{t('books.adjust.reverse')}</Button>}
-        {voided || locked ? null : <Button variant="danger" icon={Ban} onClick={() => setAsking(true)}>{t('books.adjust.void')}</Button>}
-      </div>
+    <Detail
+      kind={t('books.adjust.number', { number: a.number })}
+      amount={<AmountText minor={a.totalMinor} currency={currency} size="l" neutral voided={voided} />}
+      {...(voided ? { stamp: <Stamp variant="anulado" /> } : {})}
+      title={a.memo}
+      meta={
+        <>
+          <p>{formatDate(a.date)}</p>
+          {voided && a.voidReason !== null ? <p>{a.voidReason}</p> : null}
+        </>
+      }
+      actions={[
+        { id: 'repeat', label: t('books.adjust.repeat'), icon: Copy, onSelect: () => copy('repetir') },
+        ...(voided ? [] : [{ id: 'reverse', label: t('books.adjust.reverse'), icon: Undo2, onSelect: () => copy('revertir') }]),
+      ]}
+      more={voided || locked ? [] : [{ id: 'void', label: t('books.adjust.void'), icon: Ban, tone: 'danger', onSelect: () => setAsking(true) }]}
+    >
       {locked && !voided ? <p className="lb-note">{t('books.adjust.locked', { date: formatDate(closed.throughDate) })}</p> : null}
       <div className="lb-sheet">
         <table className="lb-table lb-table--entry">
@@ -86,6 +90,6 @@ export function Component() {
           <Input value={reason} maxLength={200} autoComplete="off" onChange={(e) => setReason(e.target.value)} />
         </Field>
       </Dialog>
-    </article>
+    </Detail>
   );
 }

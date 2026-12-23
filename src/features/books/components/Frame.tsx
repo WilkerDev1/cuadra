@@ -9,7 +9,7 @@ import { atLeast, useBreakpoint } from '../../../app/state/breakpoint';
 import { useToday } from '../../../app/state/day';
 import type { Sheet, TrialBalance } from '../../../core';
 import { useT } from '../../../i18n';
-import { Banner, Button, PageHeader, PeriodPicker, Select } from '../../../ui';
+import { Banner, Button, EmptyState, PageHeader, PeriodPicker, Select } from '../../../ui';
 import { booksDefs, rangeText, useBook, type Range } from '../data';
 import { fixesOf, reviewsOf } from '../model';
 import { COMPARES, parseCompare, type BookId } from '../open';
@@ -50,7 +50,9 @@ export function Frame({ book, source = null, action, children }: FrameProps) {
       { replace: true },
     );
   // En ancho, arriba, junto a las pestañas. En estrecho, en la línea del título: una fila de botones menos antes del libro.
-  const wide = atLeast(useBreakpoint(), 'expanded');
+  const size = useBreakpoint();
+  const wide = atLeast(size, 'expanded');
+  const compact = size === 'compact';
   const actions = action ?? (source === null ? null : <ExportButton source={source} bare={!wide} />);
   return (
     <>
@@ -62,7 +64,7 @@ export function Frame({ book, source = null, action, children }: FrameProps) {
           <div className="lb-doc">
             <header className="lb-bar">
               <BookTitle book={book} review={review} {...(EXPLAINED.includes(book) ? { tip: t(`books.tip.${book}`) } : {})} />
-              {wide || action !== undefined ? null : actions}
+              {compact && action === undefined ? actions : null}
               {TIMELESS.includes(book) ? null : (
                 <div className="lb-when">
                   <PeriodPicker value={period} onChange={setPeriod} today={today} presets={ANALYSIS_PRESETS} />
@@ -78,6 +80,7 @@ export function Frame({ book, source = null, action, children }: FrameProps) {
                   {wide ? null : action}
                 </div>
               )}
+              {!compact && !wide && action === undefined ? actions : null}
               {TIMELESS.includes(book) && !wide ? action : null}
             </header>
             {children}
@@ -85,6 +88,21 @@ export function Frame({ book, source = null, action, children }: FrameProps) {
         </div>
       </div>
     </>
+  );
+}
+
+/** Un libro sin nada en el periodo: el camino corto es mirar todas las fechas. */
+export function Nothing({ book }: { book: BookId }) {
+  const t = useT();
+  const { from, setPeriod } = useAnalysisPeriod();
+  return (
+    <Frame book={book}>
+      {from === null ? (
+        <EmptyState message={t('books.empty.ever')} />
+      ) : (
+        <EmptyState variant="no-results" message={t('books.empty')} action={<Button onClick={() => setPeriod({ preset: 'all' })}>{t('books.empty.all')}</Button>} />
+      )}
+    </Frame>
   );
 }
 
