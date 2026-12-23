@@ -207,7 +207,10 @@ export function changeLines(e: AuditEntry, ctx: ChangeContext): ChangeLine[] {
   for (const c of e.changes) {
     if (e.action === 'void' && c.path !== 'void_reason') continue;
     const line = describeChange(c, ctx);
-    if (line === null || line.old === line.new) continue;
+    if (line === null) continue;
+    // Con los montos ocultos, el de antes y el de ahora se leen igual: que cambió se dice de todos modos.
+    const masked = line.old !== null && c.old !== c.new && /_minor$|^budget:/.test(c.path);
+    if (line.old === line.new && !masked) continue;
     lines.set(JSON.stringify([line.label, line.old, line.new]), line);
   }
   // Las notas, al final: son lo más largo y lo que menos se compara.

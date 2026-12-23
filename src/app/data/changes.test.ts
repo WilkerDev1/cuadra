@@ -73,6 +73,11 @@ describe('el historial en palabras', () => {
     expect(say('cosa:nueva', 'a', 'b')).toBeNull();
   });
 
+  it('con los montos ocultos se sigue diciendo que el monto cambió, sin enseñarlo', () => {
+    const e = { action: 'edit', changes: [{ entityId: 'x', path: 'amount_minor', old: 100, new: 200 }] } as unknown as AuditEntry;
+    expect(changeLines(e, { ...ctx, formatMoney: () => 'RD$••••' })).toMatchObject([{ label: 'Monto', old: 'RD$••••', new: 'RD$••••' }]);
+  });
+
   it('un cambio en bloque no repite la misma línea cien veces', () => {
     const changes = ['a', 'b', 'c'].map((id) => ({ entityId: id, path: 'date', old: '2026-06-01', new: '2026-06-05' }));
     const entry = { action: 'edit', changes } as unknown as AuditEntry;
