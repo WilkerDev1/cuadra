@@ -689,6 +689,24 @@ describe('importCsv: confirmación (usa createMany de 2A)', () => {
     expect(await h!.driver.all('SELECT * FROM transactions WHERE batch_id IS NULL ORDER BY id')).toEqual(prior);
   });
 
+  it('con `taxes`, cada fila lleva los impuestos de su categoría dentro del monto del archivo; sin él, ninguno', async () => {
+    const { imp } = await setup();
+    const { taxes, queries } = h!.cuadra;
+    await taxes.enable(S.ws);
+    const vat = (await taxes.list(S.ws)).find((x) => x.key === 'itbis_18')!;
+    await taxes.setDefaults({ optionId: S.oVentas, direction: 'in', taxIds: [vat.id] });
+    const mapping = base({ fields: { [S.fCat]: { column: 3 } } });
+    const load = async (day: string, opts: { taxes?: boolean }) => {
+      const raw = table(['Fecha', 'Concepto', 'Monto', 'Categoría'], [[day, 'Venta', '118.00', 'Ventas'], [day, 'Compra', '-50.00', 'Ventas'], [day, 'Otra', '20.00', 'Nueva']]);
+      const p = await imp.preview(S.ws, S.cash, raw, mapping);
+      const { batchId } = (await imp.commit(S.ws, S.cash, p, { include: [0, 1, 2], fileName: 'x.csv', mapping, ...opts })).value;
+      const { items } = await queries.listTransactions(S.ws, { filter: { batchId }, sort: { by: 'seq', dir: 'asc' } });
+      return items.map((i) => [i.amountMinor, i.taxes]);
+    };
+    expect(await load('01/06/2026', { taxes: true })).toEqual([[11_800, [{ taxId: vat.id, baseMinor: 10_000, amountMinor: 1_800 }]], [5_000, []], [2_000, []]]);
+    expect(await load('02/06/2026', {})).toEqual([[11_800, []], [5_000, []], [2_000, []]]);
+  });
+
   describe('compara lo que suma el archivo con lo que quedó en el libro', () => {
     const rows = [
       ['01/06/2026', 'Venta', '1,000.00'],

@@ -1,5 +1,7 @@
 import { useId, type ReactNode } from 'react';
+import { useT } from '../../i18n';
 import { cx } from '../lib';
+import { RowMark, type RowMarkState } from './RowMark';
 
 export interface TableColumn<R> {
   key: string;
@@ -33,6 +35,8 @@ export interface TableProps<R> {
   selectedKey?: string | null;
   /** Activa la fila con clic, Enter o Espacio (la fila es enfocable). */
   onRowClick?: (row: R) => void;
+  /** Casillas en la primera columna. `mark` es `useSelection().mark`; `nameOf`, el nombre de la fila para el lector. */
+  selection?: { mark: (key: string) => RowMarkState; toggleAll: () => void; nameOf: (row: R) => string };
   /** Filas anuladas: tachadas y sin sumar. */
   isVoided?: (row: R) => boolean;
   /** Pie con doble raya (totales del grupo). */
@@ -46,16 +50,35 @@ export interface TableProps<R> {
 }
 
 /** Tabla densa con cabecera sticky; bajo 640px de contenedor se apila con etiquetas de `data-label`. */
-export function Table<R>({ variant = 'ledger', caption, hideCaption = true, columns, rows, rowKey, selectedKey, onRowClick, isVoided, footer, dense, empty, scroll = true, className }: TableProps<R>) {
+export function Table<R>({ variant = 'ledger', caption, hideCaption = true, columns, rows, rowKey, selectedKey, selection, onRowClick, isVoided, footer, dense, empty, scroll = true, className }: TableProps<R>) {
+  const t = useT();
   const captionId = useId();
+  const marked = selection === undefined ? 0 : rows.filter((r) => selection.mark(rowKey(r)).checked).length;
+  const picking = selection !== undefined && rows[0] !== undefined && selection.mark(rowKey(rows[0])).picking;
   return (
     <div className={cx('ui-table-wrap', scroll === false && 'ui-table-wrap--static', className)} {...(scroll ? { role: 'region', 'aria-labelledby': captionId, tabIndex: 0 } : {})}>
-      <table className={cx('ui-table', `ui-table--${variant}`, dense === true && 'ui-table--dense')}>
+      <table data-picking={picking || undefined} className={cx('ui-table', `ui-table--${variant}`, dense === true && 'ui-table--dense')}>
         <caption id={captionId} className={hideCaption ? 'visually-hidden' : 'ui-table__caption'}>
           {caption}
         </caption>
         <thead>
           <tr>
+            {selection === undefined ? null : (
+              <th scope="col" className="ui-table__mark">
+                <label className="ui-mark">
+                  <input
+                    type="checkbox"
+                    className="ui-check"
+                    ref={(el) => {
+                      if (el !== null) el.indeterminate = marked > 0 && marked < rows.length;
+                    }}
+                    checked={rows.length > 0 && marked === rows.length}
+                    aria-label={t('ui.mark.all')}
+                    onChange={selection.toggleAll}
+                  />
+                </label>
+              </th>
+            )}
             {columns.map((c) => (
               <th key={c.key} scope="col" className={cx(c.align === 'end' && 'is-end', c.grow === true && 'is-grow')} style={c.width === undefined ? undefined : { inlineSize: c.width }}>
                 {c.header}
@@ -66,7 +89,7 @@ export function Table<R>({ variant = 'ledger', caption, hideCaption = true, colu
         <tbody>
           {rows.length === 0 && empty !== undefined ? (
             <tr className="ui-table__empty">
-              <td colSpan={columns.length}>{empty}</td>
+              <td colSpan={columns.length + (selection === undefined ? 0 : 1)}>{empty}</td>
             </tr>
           ) : null}
           {rows.map((row, i) => {
@@ -74,6 +97,8 @@ export function Table<R>({ variant = 'ledger', caption, hideCaption = true, colu
             return (
               <tr
                 key={key}
+                data-row={key}
+                data-marked={selection?.mark(key).checked === true || undefined}
                 aria-selected={selectedKey === undefined ? undefined : selectedKey === key}
                 data-voided={isVoided?.(row) === true || undefined}
                 className={cx(onRowClick !== undefined && 'is-clickable')}
@@ -91,6 +116,11 @@ export function Table<R>({ variant = 'ledger', caption, hideCaption = true, colu
                       }
                 }
               >
+                {selection === undefined ? null : (
+                  <td className="ui-table__mark">
+                    <RowMark {...selection.mark(key)} name={selection.nameOf(row)} />
+                  </td>
+                )}
                 {columns.map((c) => (
                   <td
                     key={c.key}
@@ -107,6 +137,7 @@ export function Table<R>({ variant = 'ledger', caption, hideCaption = true, colu
         {footer === true ? (
           <tfoot>
             <tr>
+              {selection === undefined ? null : <td className="ui-table__mark is-hide-stacked" />}
               {columns.map((c) => (
                 <td key={c.key} data-label={c.header} className={cx(c.align === 'end' && 'is-end', c.numeric === true && 'num', c.footer === undefined && 'is-hide-stacked')}>
                   {c.footer}

@@ -4,19 +4,14 @@ import {
   useContext,
   useId,
   useMemo,
-  useRef,
-  useState,
-  type CSSProperties,
   type InputHTMLAttributes,
-  type KeyboardEvent,
   type ReactNode,
   type SelectHTMLAttributes,
   type TextareaHTMLAttributes,
 } from 'react';
 import { CircleAlert, ChevronsUpDown } from 'lucide-react';
 import { useT } from '../../i18n';
-import { normalizeForSearch } from './text';
-import { cx, htmlAttrs, supports } from '../lib';
+import { cx } from '../lib';
 
 // ── Field ───────────────────────────────────────────────────────────────────────────────
 
@@ -79,7 +74,8 @@ export function Field({ label, help, error, aside, id, children, className }: Fi
   );
 }
 
-function useControlProps(id: string | undefined, describedBy: string | undefined, invalid: boolean | undefined) {
+/** Lo que un control toma del `Field` que lo envuelve. */
+export function useControlProps(id: string | undefined, describedBy: string | undefined, invalid: boolean | undefined) {
   const ctx = useFieldControl();
   return {
     id: id ?? ctx?.id,
@@ -186,156 +182,6 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(function Select
     </span>
   );
 });
-
-// ── Combobox (escritorio) ───────────────────────────────────────────────────────────────
-
-export interface ComboboxProps {
-  options: readonly SelectOption[];
-  value: string | null;
-  onChange: (value: string) => void;
-  /** «Crear "X"» al final cuando el texto no coincide con ninguna opción. */
-  onCreate?: (label: string) => void;
-  placeholder?: string;
-  id?: string;
-  invalid?: boolean;
-  'aria-describedby'?: string;
-}
-
-/** Combobox con autocompletado en popover anclado (anchor positioning con respaldo bajo el campo). */
-export function Combobox({ options, value, onChange, onCreate, placeholder, id, invalid, 'aria-describedby': describedBy }: ComboboxProps) {
-  const t = useT();
-  const control = useControlProps(id, describedBy, invalid);
-  const listId = useId();
-  const anchor = `--cb${useId().replace(/[^a-zA-Z0-9]/g, '')}`;
-  const inputRef = useRef<HTMLInputElement>(null);
-  const listRef = useRef<HTMLUListElement>(null);
-  const selected = options.find((o) => o.value === value);
-  const selectedLabel = selected?.label ?? '';
-  const [text, setText] = useState(selectedLabel);
-  // Si `value` (o su etiqueta) cambia desde fuera, el texto se pone al día; lo que se está escribiendo no se toca.
-  const [synced, setSynced] = useState({ value, label: selectedLabel });
-  if (synced.value !== value || synced.label !== selectedLabel) {
-    setSynced({ value, label: selectedLabel });
-    setText(selectedLabel);
-  }
-  const [open, setOpen] = useState(false);
-  const [active, setActive] = useState(0);
-  const query = normalizeForSearch(text);
-  const filtered = options.filter(
-    (o) => o.inactive !== true && (query === '' || selected?.label === text || normalizeForSearch(o.label).includes(query)),
-  );
-  const exact = options.some((o) => normalizeForSearch(o.label) === query);
-  const canCreate = onCreate !== undefined && query !== '' && !exact;
-  const total = filtered.length + (canCreate ? 1 : 0);
-
-  const show = () => {
-    setOpen(true);
-    const el = listRef.current;
-    if (el !== null && !el.matches(':popover-open')) el.showPopover();
-  };
-  const hide = () => {
-    setOpen(false);
-    const el = listRef.current;
-    if (el !== null && el.matches(':popover-open')) el.hidePopover();
-  };
-  const choose = (index: number) => {
-    const opt = filtered[index];
-    if (opt !== undefined) {
-      onChange(opt.value);
-      setText(opt.label);
-    } else if (canCreate) onCreate?.(text.trim());
-    hide();
-  };
-  const onKey = (e: KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'ArrowDown') {
-      e.preventDefault();
-      if (!open) show();
-      setActive((a) => Math.min(total - 1, a + 1));
-    } else if (e.key === 'ArrowUp') {
-      e.preventDefault();
-      setActive((a) => Math.max(0, a - 1));
-    } else if (e.key === 'Enter' && open) {
-      e.preventDefault();
-      choose(active);
-    } else if (e.key === 'Escape' && open) {
-      e.preventDefault();
-      hide();
-    }
-  };
-  const optionId = (i: number) => `${listId}-${i}`;
-  return (
-    <span className="ui-combobox" style={{ anchorName: anchor } as CSSProperties}>
-      <span className="ui-input">
-        <input
-          ref={inputRef}
-          className="ui-input__control"
-          role="combobox"
-          aria-expanded={open}
-          aria-controls={listId}
-          aria-autocomplete="list"
-          aria-activedescendant={open && total > 0 ? optionId(active) : undefined}
-          autoComplete="off"
-          value={text}
-          placeholder={placeholder}
-          onChange={(e) => {
-            setText(e.currentTarget.value);
-            setActive(0);
-            show();
-          }}
-          onFocus={show}
-          onBlur={() => {
-            setTimeout(hide, 120);
-            if (selected !== undefined && text !== selected.label && !canCreate) setText(selected.label);
-          }}
-          onKeyDown={onKey}
-          {...control}
-        />
-        <ChevronsUpDown aria-hidden="true" className="ui-select__chevron" />
-      </span>
-      <ul
-        ref={listRef}
-        id={listId}
-        role="listbox"
-        className="ui-combobox__list"
-        style={{ positionAnchor: anchor } as CSSProperties}
-        data-anchored={supports.anchor() || undefined}
-        {...htmlAttrs({ popover: 'manual' })}
-      >
-        {filtered.map((o, i) => (
-          <li
-            key={o.value}
-            id={optionId(i)}
-            role="option"
-            aria-selected={o.value === value}
-            data-active={i === active || undefined}
-            onPointerDown={(e) => {
-              e.preventDefault();
-              choose(i);
-            }}
-          >
-            {o.label}
-          </li>
-        ))}
-        {canCreate ? (
-          <li
-            id={optionId(filtered.length)}
-            role="option"
-            aria-selected={false}
-            className="ui-combobox__create"
-            data-active={active === filtered.length || undefined}
-            onPointerDown={(e) => {
-              e.preventDefault();
-              choose(filtered.length);
-            }}
-          >
-            {t('ui.select.createNamed', { name: text.trim() })}
-          </li>
-        ) : null}
-        {total === 0 ? <li className="ui-combobox__empty">{t('ui.select.empty')}</li> : null}
-      </ul>
-    </span>
-  );
-}
 
 // ── DateField ───────────────────────────────────────────────────────────────────────────
 

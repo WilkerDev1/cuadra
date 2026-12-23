@@ -22,6 +22,7 @@ const base: Transaction = {
   date: '2026-06-01', description: 'Venta', notes: '', status: 'active', voidReason: null, voidedAt: null,
   batchId: null, transferGroupId: null, counterpart: null, statement: null, recordedAt: 'x', updatedAt: 'x',
   values: { f1: { type: 'text', value: 'a' } },
+  taxes: [],
 };
 
 describe('diffTransaction', () => {

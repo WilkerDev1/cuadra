@@ -47,6 +47,18 @@ async function countRows(b: Book, filter: TxFilter): Promise<number> {
   return n;
 }
 
+/** «Te deben» o «Debes» por los demás sitios que lo dicen. */
+async function owedBySide(b: Book, side: 'owed' | 'owe'): Promise<Record<string, Minor>> {
+  const key = `${side}Minor` as const;
+  const people = await b.h.cuadra.contacts.list(b.ws, { includeInactive: true });
+  return {
+    'total de Deudas': (await b.h.cuadra.debts.totals(b.ws))[key],
+    Personas: people.totals[key],
+    'cada persona': sum(people.items.map((c) => c[key])) + people.unnamed[key],
+    'por antigüedad': (await b.h.cuadra.invoices.aging(b.ws, { side })).totals.totalMinor,
+  };
+}
+
 /** Saldo de cada cuenta de los libros a una fecha, con el debe en positivo. */
 async function bookBalances(b: Book, to: IsoDate): Promise<Map<Id, Minor>> {
   const { rows } = await b.h.cuadra.books.trialBalance(b.ws, { from: null, to });
@@ -230,12 +242,33 @@ const FIGURES: Record<string, (b: Book) => Promise<Paths>> = {
   'Te deben': async (b) => {
     const debts = await b.h.cuadra.debts.list(b.ws, { side: 'owed' });
     if (debts.length === 0) return null;
-    return { Deudas: sum(debts.map((d) => Math.max(0, d.balanceMinor))), 'el mes de un vistazo': (await b.h.cuadra.forecast.monthly(b.ws)).owedMinor };
+    return { Deudas: sum(debts.map((d) => Math.max(0, d.balanceMinor))), ...(await owedBySide(b, 'owed')), 'el mes de un vistazo': (await b.h.cuadra.forecast.monthly(b.ws)).owedMinor };
   },
   Debes: async (b) => {
     const debts = await b.h.cuadra.debts.list(b.ws, { side: 'owe' });
     if (debts.length === 0) return null;
-    return { Deudas: sum(debts.map((d) => Math.max(0, d.balanceMinor))), 'el mes de un vistazo': (await b.h.cuadra.forecast.monthly(b.ws)).oweMinor };
+    return { Deudas: sum(debts.map((d) => Math.max(0, d.balanceMinor))), ...(await owedBySide(b, 'owe')), 'el mes de un vistazo': (await b.h.cuadra.forecast.monthly(b.ws)).oweMinor };
+  },
+  'Falta por cobrar de las facturas': async (b) => {
+    const { items, totals } = await b.h.cuadra.invoices.list(b.ws, { kinds: ['invoice'] });
+    if (totals.pendingMinor === 0) return null;
+    const details = await Promise.all(items.filter((i) => i.status === 'issued').map((i) => b.h.cuadra.invoices.get(i.id)));
+    return {
+      Facturas: totals.pendingMinor,
+      'cada factura': sum(details.map((d) => d.pendingMinor)),
+      'total menos sus cobros': sum(details.map((d) => d.totalMinor - sum(d.payments.map((p) => p.amountMinor)))),
+    };
+  },
+  'Facturas vencidas': async (b) => {
+    const { items } = await b.h.cuadra.invoices.list(b.ws, { states: ['overdue'] });
+    if (items.length === 0) return null;
+    const asked = (await b.h.cuadra.attention.list(b.ws)).filter((i) => i.kind === 'invoice_overdue');
+    const agenda = (await b.h.cuadra.schedules.agenda(b.ws, { from: TODAY, to: TODAY })).filter((i) => i.source === 'invoice' && i.date < TODAY);
+    return {
+      Facturas: byId(items.map((i) => [i.id, i.pendingMinor])),
+      'Pide atención': byId(asked.map((i) => [i.ref!.id, i.amountMinor!])),
+      agenda: byId(agenda.map((i) => [i.invoice!.id, i.amountMinor])),
+    };
   },
   'Lo que queda de una deuda': async (b) => {
     const debts = await b.h.cuadra.debts.list(b.ws, { includeSettled: true });
@@ -310,6 +343,19 @@ const FIGURES: Record<string, (b: Book) => Promise<Paths>> = {
     const side = (s: 'owe' | 'owed') => sum(debts.filter((d) => d.side === s).map((d) => d.balanceMinor));
     return { Deudas: [side('owed'), side('owe')], 'balanza de comprobación': [await systemBalance(b, 'receivable'), 0 - (await systemBalance(b, 'payable'))] };
   },
+  'ITBIS cobrado, adelantado y retenido del mes': async (b) => {
+    const { chargedMinor, advancedMinor, withheldMinor, isrWithheldMinor, lines } = await b.h.cuadra.taxes.position(b.ws, MONTH);
+    if (chargedMinor === 0 && advancedMinor === 0) return null;
+    const of = (...figures: string[]) => sum(lines.filter((l) => figures.includes(l.figure)).map((l) => l.amountMinor));
+    const accounts = new Map((await b.h.cuadra.books.catalog(b.ws)).accounts.map((a) => [a.systemKey, a.id]));
+    const { rows } = await b.h.cuadra.books.trialBalance(b.ws, monthRange(MONTH));
+    const moved = (key: string) => sum(rows.filter((r) => r.accountId === accounts.get(key)).map((r) => r.debitMinor - r.creditMinor));
+    return {
+      Impuestos: [chargedMinor, advancedMinor, withheldMinor + isrWithheldMinor],
+      'sus líneas': [of('charged'), of('advanced'), of('withheld', 'isr_withheld')],
+      'balanza de comprobación': [0 - moved('vat_payable'), moved('vat_advance'), moved('withholding_advance')],
+    };
+  },
   'Movimientos sin categoría': async (b) => {
     const filter: TxFilter = { incomplete: true, period: { to: TODAY } };
     const totals = await b.h.cuadra.queries.totals(b.ws, filter);
@@ -355,6 +401,20 @@ async function addEverything(b: Book): Promise<void> {
   const lent = (await cuadra.debts.create({ workspaceId, side: 'owed', name: 'Préstamo a un vecino', dueDate: addDays(TODAY, 12), initial: { accountId: bank, amountMinor: 4_000_00 } })).value.id;
   await cuadra.debts.addPayment(lent, { accountId: bank, amountMinor: 1_100_00, principalMinor: 1_000_00 });
   await cuadra.debts.create({ workspaceId, side: 'owe', name: 'Compra fiada', dueDate: addDays(TODAY, -4), initial: { amountMinor: 640_00 } });
+
+  await cuadra.taxes.enable(workspaceId);
+  const vat = (await cuadra.taxes.list(workspaceId)).find((t) => t.kind === 'vat' && t.rateBp === 1800)!.id;
+  const client = (await cuadra.contacts.create({ workspaceId, name: 'Cliente de prueba' })).value.id;
+  const bill = async (unitPriceMinor: Minor, dueDate: IsoDate) => {
+    const draft = await cuadra.invoices.create({ workspaceId, contactId: client, issueDate: addDays(TODAY, -20), dueDate, lines: [{ description: 'Servicio', unitPriceMinor, taxId: vat }] });
+    return (await cuadra.invoices.issue(draft.value.id)).value;
+  };
+  const late = await bill(2_000_00, addDays(TODAY, -6));
+  await bill(900_00, addDays(TODAY, 15));
+  // Un abono a la libreta sin decir a qué factura va, y algo fiado sin factura.
+  await cuadra.debts.addPayment(late.debtId!, { accountId: bank, amountMinor: 500_00 });
+  await cuadra.debts.addCharge(late.debtId!, { amountMinor: 120_00, date: TODAY });
+  await cuadra.transactions.create({ accountId: bank, kind: 'expense', amountMinor: 1_180_00, date: TODAY, description: 'Compra con ITBIS', taxes: [{ taxId: vat }] });
 
   await cuadra.schedules.create({ workspaceId, kind: 'expense', accountId: bank, amountMinor: 450_00, description: 'Limpieza', rule: { freq: 'week', startDate: addDays(TODAY, -15) } });
   await cuadra.schedules.create({ workspaceId, kind: 'income', accountId: bank, amountMinor: 8_000_00, description: 'Cobro fijo', rule: { freq: 'month', startDate: addDays(TODAY, 9) } });
