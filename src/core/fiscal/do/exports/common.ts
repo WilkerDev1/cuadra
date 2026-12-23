@@ -116,6 +116,8 @@ export interface FilingFile {
   fileName: string;
   /** null si algo impide enviarlo. */
   text: string | null;
+  /** Las mismas líneas aunque algo impida enviarlas: de aquí sale la huella de lo presentado. */
+  content: string;
   count: number;
   problems: FilingProblem[];
 }
@@ -262,12 +264,14 @@ export function buildFiling<T extends { id: string }>(
   }
   const { problems } = checker;
   const blocked = problems.some((p) => p.severity === 'blocks');
-  const lines = blocked ? [] : [[form, taxId, period.replace('-', ''), String(rows.length)], ...rows.map(columns)];
+  const lines = [[form, taxId, period.replace('-', ''), String(rows.length)], ...rows.map(columns)];
+  const content = lines.map((line) => line.join('|')).join('\r\n');
   return {
     form,
     period,
     fileName: filingFileName(form, taxId, period),
-    text: blocked ? null : lines.map((line) => line.join('|')).join('\r\n'),
+    text: blocked ? null : content,
+    content,
     count: rows.length,
     problems,
   };
