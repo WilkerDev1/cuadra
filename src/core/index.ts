@@ -14,6 +14,7 @@ import { createBatchesService, type BatchesService } from './services/batches';
 import { createBulkService, type BulkService } from './services/bulk';
 import { createBudgetsService, type BudgetsService } from './services/budgets';
 import { createCashService, type CashService } from './services/cash';
+import { createClientsService, type ClientsService } from './services/clients';
 import { createClosingsService, type ClosingsService } from './services/closings';
 import { createDebtsService, type DebtsService } from './services/debts';
 import { createDemoService, type DemoService } from './services/demo';
@@ -23,6 +24,7 @@ import { createGoalsService, type GoalsService } from './services/goals';
 import { createImportCsvService, type ImportCsvService } from './services/importCsv';
 import { createIntegrityService, type IntegrityService } from './services/integrity';
 import { createQueriesService, type QueriesService } from './services/queries';
+import { createMonthCloseService, type MonthCloseService } from './services/month-close';
 import { createQuestionsService, type QuestionsService } from './services/questions';
 import { createReportsService, type ReportsService } from './services/reports';
 import { createReviewsService, type ReviewsService } from './services/reviews';
@@ -100,6 +102,10 @@ export interface Cuadra {
   /** Verificación del libro: cadena del historial, sellos de los movimientos y códigos impresos. */
   readonly integrity: IntegrityService;
   readonly closings: ClosingsService;
+  /** Qué falta para cerrar un mes, paso a paso. */
+  readonly monthClose: MonthCloseService;
+  /** Los libros de clientes, por urgencia. */
+  readonly clients: ClientsService;
   /** Arqueo de caja. */
   readonly cash: CashService;
   readonly signals: SignalsService;
@@ -133,6 +139,7 @@ export function createCuadra(deps: CuadraDeps): Cuadra {
     ...(iterations === undefined ? {} : { encryption: { iterations } }),
   });
   const signals = createSignalsService(core);
+  const closings = createClosingsService(core, signals);
   return {
     workspaces: createWorkspacesService(core),
     accounts: createAccountsService(core),
@@ -160,7 +167,9 @@ export function createCuadra(deps: CuadraDeps): Cuadra {
     goals: createGoalsService(core),
     attachments: createAttachmentsService(core),
     integrity: createIntegrityService(core, reports),
-    closings: createClosingsService(core, signals),
+    closings,
+    monthClose: createMonthCloseService(core, closings),
+    clients: createClientsService(core),
     cash: createCashService(core),
     signals,
     books: createBooksService(core),
@@ -361,6 +370,9 @@ export type {
   HomeData,
   QueriesService,
 } from './services/queries';
+export { isDone as isMonthDone, type ClientRow, type ClientsService, type MonthStep } from './services/clients';
+export type { AttentionItem, AttentionKind, AttentionSource, CloseStep, CloseStepKey, MonthClose, MonthCloseService } from './services/month-close';
+export type { Obligation, ObligationKey } from './fiscal/do/obligations';
 export { MAX_QUESTION_MOVEMENTS, questionState, type Question, type QuestionAnswer, type QuestionsService, type QuestionState } from './services/questions';
 export { MAX_ANSWER_LENGTH, MAX_QUESTION_LENGTH } from './review/parse';
 export type { MovementRef } from './review/types';

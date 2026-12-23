@@ -1621,6 +1621,34 @@ export interface SignalsService {
 
 ---
 
+### 3.12 El contador y su cliente (0.2)
+
+El libro bueno es siempre el del cliente. El contador trabaja sobre una copia y devuelve propuestas; dos libros nunca se funden.
+
+| Servicio | Qué hace |
+|---|---|
+| `bulk` | `reclassify` cambia un campo en muchos movimientos, por ids o por filtro, en una sola acción de historial. `dryRun` dice cuántos, cuánto suman y cuáles no se pueden y por qué. `revert` devuelve solo lo que nadie tocó después. `similar` encuentra los parecidos al que se acaba de corregir |
+| `reviews` (contador) | `openBook` abre un respaldo de espacio **con sus ids**, su cadena, sus sellos y sus códigos, y lo marca como copia (`review.copy`, un ajuste del espacio que no viaja en los respaldos). Un libro más nuevo sustituye a la copia, con copia automática antes, y vuelve a poner encima lo que no se había devuelto. `draft` enseña lo cambiado y `export` arma el archivo |
+| `reviews` (cliente) | `read` compara el archivo con el libro de hoy sin escribir nada; `apply` aplica lo decidido en una acción `review_apply` |
+| `questions` | Preguntas sobre movimientos. Contestar eligiendo categoría clasifica y contesta en una acción. No entran en la huella ni impiden cerrar |
+| `monthClose` | Los pasos para cerrar un mes, con cuántos faltan, cuánto suman y a qué lista llevan. Avisa; cerrar es `closings.close` |
+| `clients` | La cartera: los libros de clientes por urgencia. Usa la misma lectura que la lista de cierre (`core/clients/pending.ts`), así que los números no pueden discrepar |
+
+**El archivo de revisión** (`core/review/`, formato `cuadra-review` 1) lleva el espacio, el último eslabón que recibió el contador y una lista de propuestas: clasificar, cambiar concepto o notas, anular, añadir un movimiento y asiento de ajuste. Cada una señala su movimiento por id y dice qué sello tenía. Monto, fecha y cuenta no se proponen: para eso están la pregunta, o anular y volver a anotar.
+
+| Al leerlo | Estado |
+|---|---|
+| El último sello del movimiento es el que vio el contador | `ready` |
+| El libro ya dice lo mismo | `already` |
+| El cliente tocó el movimiento después | `conflict`: se enseñan los dos valores y solo entra si se elige (`take`) |
+| Mes cerrado, conciliado, cuenta archivada… | `blocked`, con el código de error |
+| El eslabón de partida no está en la cadena | `review_other_book`; no se aplica nada |
+| El mismo archivo otra vez | `review_applied`, con la fecha (índice único `audit_review_once`) |
+
+Llega por mensajería, así que `parse.ts` lo trata como entrada hostil: tipos, tamaños, ids, repetidos y caracteres que engañan, y el objeto se arma de nuevo solo con lo conocido. Que un valor sea válido en este libro lo deciden las mismas comprobaciones que al anotar a mano, y anular pasa por la guarda de vínculos. Un asiento de ajuste toma el número que sigue en el libro del cliente; `integrity/verify.ts` lo compara con la línea `journal` de la acción que lo trajo.
+
+`AttentionSource` (`services/month-close.ts`) es la forma que esta lista espera de `attention.closing()`. Mientras ese servicio no exista hay una fuente propia, provisional, en el mismo archivo.
+
 ## 4. Invariantes y pruebas (tests-first)
 
 Ningún servicio se da por terminado sin sus pruebas en verde. Todas usan `createTestCuadra()` (node:sqlite en memoria, reloj fijo `2026-06-15`). Los nombres son los textos exactos del `it(...)`.
