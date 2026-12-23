@@ -53,7 +53,9 @@ export function AppShell({ routes }: { routes: RouteObject[] }) {
   // Los botones de la página: en la barra de arriba en el teléfono, en la fila de las pestañas en lo demás.
   const [slot, setSlot] = useState<HTMLElement | null>(null);
   const bar = breakpoint === 'compact';
-  const actionsSlot = useMemo(() => (slot === null ? null : { at: slot, bar }), [slot, bar]);
+  // Lo que se crea en la página flota en la esquina; en el teléfono esa esquina es de «Anotar».
+  const [corner, setCorner] = useState<HTMLElement | null>(null);
+  const actionsSlot = useMemo(() => ({ at: slot, bar, create: corner }), [slot, bar, corner]);
   const [claims, setClaims] = useState(0);
   const claim = useCallback(() => {
     setClaims((n) => n + 1);
@@ -98,6 +100,7 @@ export function AppShell({ routes }: { routes: RouteObject[] }) {
           {destination !== undefined && place?.section != null && tabs.length > 0 ? (
             <SectionTabs destination={destination} sections={tabs} current={tabFor(tabs, place.section)} wsId={wsId} {...(bar ? {} : { actions: setSlot })} />
           ) : null}
+          {bar ? null : <div ref={setCorner} className="shell-create" />}
           <PageActionsSlot value={actionsSlot}>
             {missing ? <WorkspaceMissing /> : <PageAt matches={pageMatches} location={page} navigationType={navigationType} />}
           </PageActionsSlot>

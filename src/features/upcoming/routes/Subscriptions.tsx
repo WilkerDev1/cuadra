@@ -1,4 +1,4 @@
-import { Plus, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import { useMoneyFormat, useCurrency, useWorkspaceId } from '../../../app/data/hooks';
 import { queryDefs } from '../../../app/data/queryDefs';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
@@ -37,11 +37,7 @@ export function Component() {
   const header = (
     <PageHeader
       title={t('subscriptions.title')}
-      actions={
-        <Button variant="secondary" icon={Plus} onClick={() => go(newFixedPath(ws, { subscription: true }))}>
-          {t('subscriptions.add')}
-        </Button>
-      }
+      create={{ label: t('subscriptions.add'), onSelect: () => go(newFixedPath(ws, { subscription: true })) }}
     />
   );
   if (q.isError) return <div className="up">{header}<Banner tone="error" action={<Button onClick={() => void q.refetch()}>{t('subscriptions.retry')}</Button>}>{t('subscriptions.error')}</Banner></div>;

@@ -1,7 +1,7 @@
 // Cadenas de Suscripciones.
 export default {
   'subscriptions.title': 'Suscripciones',
-  'subscriptions.add': 'Nueva',
+  'subscriptions.add': 'Nueva suscripción',
   'subscriptions.month': 'Suscripciones al mes',
   'subscriptions.year': '{amount} al año',
   'subscriptions.empty': '¿Cuáles pagas?',

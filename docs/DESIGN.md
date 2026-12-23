@@ -98,6 +98,7 @@ Todo sale de `src/ui`. Si existe aquí, no lo escribas en tu feature. Las propie
 | Necesitas | Usa | Regla |
 |---|---|---|
 | Título de la pantalla | `PageHeader` | Siempre, también con pestañas (§5). Dos acciones como mucho; el resto a un `Menu` |
+| Crear algo desde la pantalla | `PageHeader create` | Una cosa por pantalla: «Nuevo fijo». En ancho flota en la esquina; en el teléfono, su icono en la barra. Sus hermanas, en `more` |
 | La cifra protagonista | `HeroAmount` | Una por pantalla. Lleva el resaltador |
 | Cualquier otra cifra | `AmountText` | Nunca formatees dinero a mano. `row` en filas, `table` en tablas, `m` en fichas |
 | Entró y salió, te deben y debes | `InOut` | Con `inLabel` y `outLabel` para lo segundo; `pressed` si filtra la lista de abajo |
@@ -149,7 +150,7 @@ Todo sale de `src/ui`. Si existe aquí, no lo escribas en tu feature. Las propie
 | Gráficas | `Bars`, `Line`, `Ladder`, `Sparkline` | |
 | Saldo de aquí a unas semanas | `Projection` | Marca el día más bajo; su cifra la dice la pantalla. Con flechas o el dedo, el día elegido lleva la suya |
 
-`Fab` es solo de «Anotar» y lo pone el marco.
+`Fab` no se usa en una pantalla: la lima es solo de «Anotar» y la pone el marco; la de crear, del color de la app, sale de `PageHeader create`. Nunca están las dos en la misma esquina: en ancho «Anotar» vive en el riel.
 
 Obsoletos, con el mismo comportamiento hasta que se migren: `Segmented` → `ButtonGroup`; `ListRow` → `ListItem`; `LedgerList` → `List`; `LedgerDay` → `ListGroup`; `.meta`, `.small`, `.ink-2` → `.t-meta`, `.t-body-sm`.
 
@@ -161,13 +162,16 @@ El marco pone margen, ancho y aire arriba y abajo: la página empieza en `PageHe
 
 **Antes del primer dato, una fila de controles como mucho.** Quien abre una pantalla viene a ver algo, no sus botones. Cada control tiene su sitio según para qué sirve:
 
-| Para qué | Dónde en el teléfono | Cómo |
-|---|---|---|
-| Hace algo con la pantalla entera: crear, exportar, ordenar | En la barra de arriba, solo con su icono. Dos como mucho | `PageHeader actions` |
-| Lo mismo, pero se usa poco: guardar vista, configurar, duplicar | Dentro de ⋯ | `Menu` en `actions` |
-| Cambia lo que se ve: mes, filtros, alcance | En la página, una sola fila que se desliza y no se parte | `PageHeader tools` o la fila de filtros |
-| Cambia solo una pieza: tipo de gráfico, orden de una lista | En esa pieza, no en la cabecera | |
-| Es la tarea principal de la pantalla y se hace a diario: fiar, cobrar | Con su nombre, al lado de lo que cambia | `Button` |
+| Para qué | En el teléfono | En ancho | Cómo |
+|---|---|---|---|
+| Crea algo: un fijo, una cuenta, una factura | Su icono, en la barra de arriba | Flota en la esquina de abajo a la derecha | `PageHeader create` |
+| Hace algo con la pantalla entera: exportar, ordenar | En la barra de arriba, solo con su icono. Dos como mucho | A la derecha del título o de las pestañas | `PageHeader actions` |
+| Lo mismo, pero se usa poco: guardar vista, configurar, duplicar | Dentro de ⋯ | Dentro de ⋯ | `Menu` en `actions` |
+| Cambia lo que se ve: mes, filtros, alcance | En la página, una sola fila que se desliza y no se parte | Igual | `PageHeader tools` o la fila de filtros |
+| Cambia solo una pieza: tipo de gráfico, orden de una lista | En esa pieza, no en la cabecera | Igual | |
+| Es la tarea principal de la pantalla y se hace a diario: cobrar | Con su nombre, al lado de lo que cambia | Igual | `Button` |
+
+Los nombres de las pestañas tienen todo el ancho: un botón al lado las tapa en cuanto se abre el panel.
 
 Un botón que solo sirve cuando algo cambió («Guardar») sale cuando cambia. `node scripts/tour.mjs` avisa de la pantalla que se pasa: más de una fila, más del 15 % del alto o un grupo partido en dos.
 

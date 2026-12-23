@@ -1,5 +1,4 @@
 // Por venir → Fijos: lo que se repite, cuánto suma al mes y la próxima fecha de cada uno.
-import { Plus } from 'lucide-react';
 import { useAccounts, useCurrency, useWorkspaceId } from '../../../app/data/hooks';
 import { queryDefs } from '../../../app/data/queryDefs';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
@@ -30,11 +29,7 @@ export function Component() {
   const header = (
     <PageHeader
       title={t('upcoming.fixed')}
-      actions={
-        <Button variant="secondary" icon={Plus} onClick={() => go(newFixedPath(ws))}>
-          {t('upcoming.new')}
-        </Button>
-      }
+      create={{ label: t('upcoming.new'), onSelect: () => go(newFixedPath(ws)) }}
     />
   );
   const failed = list.isError ? list : monthly.isError ? monthly : null;

@@ -1,5 +1,5 @@
 // Por venir → Apartados: lo que está guardado para algo, y cuánto le falta a cada cosa.
-import { ChevronRight, Plus } from 'lucide-react';
+import { ChevronRight } from 'lucide-react';
 import { Link } from 'react-router';
 import { useCurrency, useWorkspaceId } from '../../../app/data/hooks';
 import { queryDefs } from '../../../app/data/queryDefs';
@@ -28,11 +28,7 @@ export function Component() {
   const header = (
     <PageHeader
       title={t('upcoming.goals')}
-      actions={
-        <Button variant="secondary" icon={Plus} onClick={() => go(fresh)}>
-          {t('upcoming.goal.new')}
-        </Button>
-      }
+      create={{ label: t('upcoming.goal.new'), onSelect: () => go(fresh) }}
     />
   );
   if (q.isError) return <div className="up">{header}<Banner tone="error" action={<Button onClick={() => void q.refetch()}>{t('upcoming.retry')}</Button>}>{t('upcoming.error')}</Banner></div>;
