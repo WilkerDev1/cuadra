@@ -13,7 +13,7 @@ import type { DebtSide, DebtStatus } from '../../../core';
 import { useT } from '../../../i18n';
 import { formatShortDate } from '../../../i18n/format';
 import { AmountText, Banner, Button, cx, EmptyState, InOut, ListGroup, ListItem, PageHeader, Skeleton, Table, type TableColumn } from '../../../ui';
-import { debtStanding, dueCell, dueText, groupDebts, isRealDebt, overdueMeta } from '../logic/people';
+import { creditText, debtStanding, dueCell, dueText, groupDebts, isRealDebt, overdueMeta } from '../logic/people';
 import { linkIn, sideWord, TABLE_REM, usePlace } from '../use';
 import '../people.css';
 
@@ -40,7 +40,8 @@ export function Component() {
   const filter = (next: DebtSide) => setParams(side === next ? {} : { lado: next }, { replace: true });
 
   const nothing = q.data !== undefined && side === null && !q.data.some(isRealDebt);
-  const header = <PageHeader title={t('debts.title')} actions={nothing ? undefined : <Button icon={Plus} onClick={() => go('deudas/nueva')}>{t('debts.new')}</Button>} />;
+  // Vacío, lo que se crea va en el sitio y no dos veces.
+  const header = <PageHeader title={t('debts.title')} {...(nothing ? {} : { create: { label: t('debts.new.title'), onSelect: () => go('deudas/nueva') } })} />;
   if (q.isError || sums.isError || people.isError) return <>{header}<Banner tone="error" action={<Button onClick={() => void Promise.all([q.refetch(), sums.refetch(), people.refetch()])}>{t('contacts.retry')}</Button>}>{t('debts.error')}</Banner></>;
   if (q.data === undefined || sums.data === undefined || people.data === undefined) return <>{header}<Skeleton rows={6} /></>;
   if (nothing) {
@@ -63,7 +64,7 @@ export function Component() {
   const when = (d: DebtStatus): string => {
     const standing = debtStanding(d);
     if (standing === 'closed') return t(`debts.as.${d.settledAs ?? 'paid'}`);
-    if (standing === 'clear') return t('debts.zero');
+    if (standing === 'clear') return d.balanceMinor < 0 ? creditText(d.side, money(-d.balanceMinor), t) : t('debts.zero');
     return dueText(d.nextDueDate, today, t) ?? (d.lastEntryDate === null ? '' : t('contacts.last', { date: formatShortDate(d.lastEntryDate, today) }));
   };
   const columns: TableColumn<DebtStatus>[] = [

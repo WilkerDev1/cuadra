@@ -2,8 +2,8 @@
 export default {
   'debts.title': 'Deudas',
   'debts.one': 'Deuda',
-  'debts.new': 'Nueva',
   'debts.first': 'Anotar la primera deuda',
+  'debts.line.closed': 'mes cerrado',
   'debts.new.title': 'Nueva deuda',
   'debts.create': 'Guardar',
   'debts.error': 'No se pudieron leer las deudas.',

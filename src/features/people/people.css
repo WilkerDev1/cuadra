@@ -23,6 +23,7 @@
 .ppl-chip svg { inline-size: 1rem; block-size: 1rem; flex: none; }
 .ppl-panel { display: grid; gap: var(--s-4); padding-block: var(--s-3); }
 .ppl-error { color: var(--c-error); font: var(--type-body-md); text-align: center; }
+.ppl-hint { color: var(--c-warn); font: var(--type-body-md); text-align: center; }
 
 /* La cuenta: lo que baja lleva su signo, sin color de alarma. */
 .ppl-line { display: inline-flex; align-items: baseline; gap: 0.15em; }
@@ -47,6 +48,8 @@
 /* La lista de facturas: qué ver, de quién y buscar, en una línea que baja si no cabe. */
 .ppl-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-3); }
 .ppl-bar .ppl-search { flex: 1 1 16rem; }
+/* Junto a «Fiar», en el teléfono cabe en la misma fila. */
+.ppl-bar--find .ppl-search { flex: 1 1 10rem; min-inline-size: 0; max-inline-size: 24rem; }
 
 /* Una factura. El papel manda en ancho; en estrecho o con un panel al lado, primero lo que falta y qué hacer. */
 .ppl-doc { container: ppldoc / inline-size; display: grid; gap: var(--section-gap); inline-size: 100%; max-inline-size: var(--content-max); margin-inline: auto; }
@@ -57,7 +60,7 @@
 .ppl-doc__sum > p { color: var(--c-on-surface-variant); font: var(--type-body-md); }
 .ppl-doc__sum > p:empty { display: none; }
 .ppl-doc__do { display: flex; flex-wrap: wrap; gap: var(--s-2); }
-.ppl-doc__do > .ui-btn--filled { flex: 1 1 100%; }
+.ppl-doc__do > .ui-btn--filled { flex: 1 1 auto; }
 .ppl-doc__paper { min-inline-size: 0; max-inline-size: 48rem; }
 @container ppldoc (width >= 48rem) {
   .ppl-doc__grid { grid-template-columns: minmax(0, 1fr) minmax(18rem, 24rem); column-gap: var(--s-10); }

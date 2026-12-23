@@ -30,11 +30,13 @@ export interface MoneyFormProps {
   children: ReactNode;
   /** Algo que decir junto al monto: el fallo al guardar. */
   error?: string | null;
+  /** Lo que conviene saber de la cifra puesta, antes de guardarla. */
+  hint?: (minor: Minor | null) => string | null;
   onDirty: () => void;
   onSubmit: (minor: Minor) => void;
 }
 
-export function MoneyForm({ propose = null, submitLabel, busy, extras, children, error = null, onDirty, onSubmit }: MoneyFormProps) {
+export function MoneyForm({ propose = null, submitLabel, busy, extras, children, error = null, hint, onDirty, onSubmit }: MoneyFormProps) {
   const t = useT();
   const keypad = useKeypadMode();
   const { minorDigits } = useCurrency();
@@ -64,6 +66,7 @@ export function MoneyForm({ propose = null, submitLabel, busy, extras, children,
     field.current?.select();
   }, [keypad]);
 
+  const said = hint?.(minor) ?? null;
   const submit = (value: Minor | null) => {
     if (value === null || value <= 0) {
       setBad(true);
@@ -98,6 +101,7 @@ export function MoneyForm({ propose = null, submitLabel, busy, extras, children,
           onSubmit={submit}
         >
           {bad || error !== null ? <p className="ppl-error" role="alert">{error ?? t('contacts.amount.missing')}</p> : null}
+          {said === null ? null : <p className="ppl-hint" role="status">{said}</p>}
           <div className="ppl-chips" role="group" aria-label={t('contacts.more')}>
             {extras.map((x) => (
               <Chip key={x.id} icon={x.icon} aria-expanded={panel === x.id} aria-label={`${x.label}: ${x.value}`} onClick={() => setPanel(panel === x.id ? null : x.id)}>
@@ -129,7 +133,7 @@ export function MoneyForm({ propose = null, submitLabel, busy, extras, children,
       }}
     >
       {children}
-      <Field label={t('contacts.amount')} {...(bad || error !== null ? { error: error ?? t('contacts.amount.missing') } : {})}>
+      <Field label={t('contacts.amount')} {...(said === null ? {} : { help: said })} {...(bad || error !== null ? { error: error ?? t('contacts.amount.missing') } : {})}>
         <MoneyInput
           ref={field}
           value={minor}

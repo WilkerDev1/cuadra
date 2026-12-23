@@ -14,8 +14,8 @@ import { useRoom } from '../../../app/state/useRoom';
 import type { ContactSummary, DebtSide } from '../../../core';
 import { useT } from '../../../i18n';
 import { formatShortDate } from '../../../i18n/format';
-import { AmountText, Banner, Button, cx, EmptyState, IconButton, InOut, Input, List, ListGroup, ListItem, PageHeader, Skeleton, Table, type TableColumn } from '../../../ui';
-import { dueCell, dueText, groupPeople, overdueMeta, positionOf, remindedText, standingOf } from '../logic/people';
+import { AmountText, Banner, Button, cx, EmptyState, InOut, Input, List, ListGroup, ListItem, PageHeader, Skeleton, Table, type TableColumn } from '../../../ui';
+import { creditTexts, dueCell, dueText, groupPeople, overdueMeta, positionOf, remindedText, standingOf } from '../logic/people';
 import { linkIn, sideWord, TABLE_REM, usePlace } from '../use';
 import '../people.css';
 
@@ -54,17 +54,7 @@ export function Component() {
 
   const nobody = everyone.data !== undefined && everyone.data.items.length === 0;
   const nothing = nobody && q.data !== undefined && positionOf(q.data.unnamed, side) === null;
-  const header = (
-    <PageHeader
-      title={t('contacts.title')}
-      actions={
-        <>
-          <IconButton icon={UserPlus} label={t('contacts.new')} onClick={() => go('personas/nueva')} />
-          {nothing ? null : <Button icon={HandCoins} onClick={() => go('personas/fiar')}>{t('contacts.charge')}</Button>}
-        </>
-      }
-    />
-  );
+  const header = <PageHeader title={t('contacts.title')} create={{ label: t('contacts.new'), icon: UserPlus, onSelect: () => go('personas/nueva') }} />;
   if (q.isError) return <>{header}<Banner tone="error" action={<Button onClick={() => void q.refetch()}>{t('contacts.retry')}</Button>}>{t('contacts.error')}</Banner></>;
   if (q.data === undefined) return <>{header}<Skeleton rows={6} /></>;
 
@@ -81,7 +71,7 @@ export function Component() {
 
   const facts = (c: ContactSummary): string => {
     const standing = standingOf(c);
-    if (standing === 'clear') return c.lastDate === null ? '' : t('contacts.last', { date: formatShortDate(c.lastDate, today) });
+    if (standing === 'clear') return [...creditTexts(c, money, t), c.lastDate === null ? null : t('contacts.last', { date: formatShortDate(c.lastDate, today) })].filter((x) => x !== null).join(' · ');
     const other = side === null && c.owedMinor > 0 && c.oweMinor > 0 ? t('contacts.also', { amount: money(c.oweMinor) }) : null;
     return [dueText(c.nextDueDate, today, t), c.owedMinor > 0 ? remindedText(reminded?.[c.id], today, t) : null, other].filter((x) => x !== null).join(' · ');
   };
@@ -107,7 +97,7 @@ export function Component() {
     { key: 'name', header: t('contacts.col.name'), grow: true, render: (c) => <a className="ppl-link truncate" {...linkIn(open(`personas/${c.id}`))}>{c.name}</a> },
     ...(side === 'owe' ? [] : [{ key: 'owed', header: t('contacts.side.owed'), align: 'end' as const, numeric: true, render: (c: ContactSummary) => cell(c.owedMinor), footer: total(totals.owedMinor) }]),
     ...(side === 'owed' ? [] : [{ key: 'owe', header: t('contacts.side.owe'), align: 'end' as const, numeric: true, render: (c: ContactSummary) => cell(c.oweMinor), footer: total(totals.oweMinor) }]),
-    { key: 'due', header: t('contacts.col.due'), width: '11rem', render: (c) => <span className={cx(standingOf(c) === 'overdue' && 'ppl-late')}>{standingOf(c) === 'clear' ? '' : dueCell(c.nextDueDate, today, t)}</span> },
+    { key: 'due', header: t('contacts.col.due'), width: '11rem', render: (c) => <span className={cx(standingOf(c) === 'overdue' && 'ppl-late')}>{standingOf(c) === 'clear' ? creditTexts(c, money, t).join(' · ') : dueCell(c.nextDueDate, today, t)}</span> },
     { key: 'last', header: t('contacts.col.last'), width: '7rem', render: (c) => (c.lastDate === null ? '' : formatShortDate(c.lastDate, today)) },
     { key: 'act', header: t('contacts.col.act'), align: 'end', width: '6.5rem', render: (c) => <span onClick={(e) => e.stopPropagation()}>{act(c)}</span> },
   ];
@@ -134,9 +124,13 @@ export function Component() {
         {...overdueMeta(totals, money, t)}
       />
       {side === null && query === '' ? <Alike /> : null}
-      {(everyone.data?.items.length ?? 0) < SEARCH_FROM ? null : (
-        <Input type="search" className="ppl-search" aria-label={t('contacts.search')} placeholder={t('contacts.search')} value={text} suffix={<Search aria-hidden="true" />} onChange={(e) => setText(e.currentTarget.value)} />
-      )}
+      {/* Fiar es lo de todos los días: con su nombre, junto a buscar. */}
+      <div className="ppl-bar ppl-bar--find">
+        <Button icon={HandCoins} onClick={() => go('personas/fiar')}>{t('contacts.charge')}</Button>
+        {(everyone.data?.items.length ?? 0) < SEARCH_FROM ? null : (
+          <Input type="search" className="ppl-search" aria-label={t('contacts.search')} placeholder={t('contacts.search')} value={text} suffix={<Search aria-hidden="true" />} onChange={(e) => setText(e.currentTarget.value)} />
+        )}
+      </div>
       <div ref={keys.ref}>
         {items.length === 0 && looseRow === null ? (
           <EmptyState variant="no-results" rows={2} message={query === '' ? t(side === 'owe' ? 'contacts.none.owe' : 'contacts.none.owed') : t('contacts.none.search', { text: query })} />

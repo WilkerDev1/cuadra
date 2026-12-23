@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import type { ContactSummary, DebtStatus, Tax } from '../../../core';
+import type { ContactSummary, DebtStatus, InvoiceDetail, Tax } from '../../../core';
 import { t } from '../../../i18n';
-import { compute, draftProblems, isBlank, newLine, parsePercent, previewLines, stillWrong, toContent, toInput, type Draft, type DraftLine } from './invoiceDraft';
-import { dueCell, dueText, firstDate, groupDebts, groupPeople, installmentsOf, lastDate, limitState, positionOf, remindedText, standingOf, statementLabel, whatsAppNumber, whatsAppUrl } from './people';
+import { compute, draftProblems, isBlank, newLine, parsePercent, previewLines, recoverDraft, stillWrong, toContent, toInput, type Draft, type DraftLine } from './invoiceDraft';
+import { creditTexts, dueCell, dueText, firstDate, groupDebts, groupPeople, installmentsOf, lastDate, limitState, positionOf, remindedText, standingOf, statementLabel, whatsAppNumber, whatsAppUrl } from './people';
 import { formatQuantity, parseQuantity } from './quantity';
 
 const person = (name: string, b: Partial<ContactSummary>): ContactSummary =>
@@ -12,6 +12,12 @@ describe('personas', () => {
   const late = person('Ana', { owedMinor: 500, owedOverdueMinor: 200 });
   const both = person('Beto', { owedMinor: 300, oweMinor: 900 });
   const clear = person('Caro', {});
+
+  it('dice lo pagado de más, y de quién es', () => {
+    const money = (n: number) => `RD$${n}`;
+    expect(creditTexts(person('Caro', { owedCreditMinor: 130, oweCreditMinor: 40 }), money, t)).toEqual(['RD$130 a su favor', 'RD$40 a tu favor']);
+    expect(creditTexts(clear, money, t)).toEqual([]);
+  });
 
   it('parte la lista en vencido, pendiente y al día, en el orden que trae', () => {
     expect(groupPeople([late, both, clear]).map((g) => [g.id, g.items.map((c) => c.name)])).toEqual([['overdue', ['Ana']], ['pending', ['Beto']], ['clear', ['Caro']]]);
@@ -113,6 +119,20 @@ describe('el borrador de una factura', () => {
 
   it('«10 %» es porcentaje y «150» no', () => {
     expect(['10%', '10 %', '7,5 %', '100%', '101%', '150', 'x%'].map(parsePercent)).toEqual([1000, 1000, 750, 10_000, null, null, null]);
+  });
+});
+
+describe('deshacer un borrador tirado', () => {
+  const stored = { contactId: 'ana', issueDate: '2026-06-15', dueDate: null, categoryOptionId: null, fiscalNumber: null, notes: 'guardado', lines: [] } as unknown as InvoiceDetail;
+  const typed: Draft = { contactId: 'ana', issueDate: '2026-06-15', dueDate: null, categoryOptionId: null, fiscalNumber: '', notes: 'a medias', taxIncluded: false, lines: [] };
+  it('vuelve con lo que se veía', async () => {
+    expect(await recoverDraft(async (c) => c.notes, typed, stored)).toBe('a medias');
+  });
+  it('si eso no se puede guardar, con lo último guardado', async () => {
+    expect(await recoverDraft(async (c) => (c.notes === 'a medias' ? Promise.reject(new Error('description_required')) : c.notes), typed, stored)).toBe('guardado');
+  });
+  it('si tampoco, el fallo llega a la pantalla', async () => {
+    await expect(recoverDraft(() => Promise.reject(new Error('quote_billed')), typed, stored)).rejects.toThrow('quote_billed');
   });
 });
 

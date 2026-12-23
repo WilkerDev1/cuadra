@@ -19,7 +19,7 @@ import { AmountText, Banner, Button, Detail, DetailData, DetailSection, List, Li
 import { AccountLines } from '../components/AccountLines';
 import { InvoiceList } from '../components/InvoiceList';
 import { MoveList } from '../components/MoveList';
-import { dueText, limitState, positionOf, remindedText } from '../logic/people';
+import { creditTexts, dueText, limitState, positionOf, remindedText } from '../logic/people';
 import { sideWord, usePlace, useRemind, useRetire } from '../use';
 import '../people.css';
 
@@ -51,7 +51,6 @@ function Person({ c }: { c: ContactDetail }) {
   const statement = useCuadraQuery({ ...queryDefs.contactStatement(ws, c.id), enabled: c.debts.length > 0 }).data;
   const limit = limitState(c);
   const both = c.owedMinor > 0 && c.oweMinor > 0;
-  const credit = c.owedCreditMinor > 0;
 
   const collect: DetailAction = { id: 'collect', label: t(position?.side === 'owe' ? 'contacts.pay' : 'contacts.collect'), icon: Wallet, onSelect: () => go(`personas/cobrar?persona=${c.id}&lado=${position?.side ?? 'owed'}`) };
   const charge: DetailAction = { id: 'charge', label: t('contacts.charge'), icon: HandCoins, onSelect: () => go(`personas/fiar?persona=${c.id}`) };
@@ -70,7 +69,7 @@ function Person({ c }: { c: ContactDetail }) {
     position === null ? null : dueText(c.nextDueDate, today, t),
     c.owedMinor > 0 ? remindedText(reminded?.[c.id], today, t) : null,
     both ? t('contacts.also', { amount: money(c.oweMinor) }) : null,
-    credit ? t('contacts.credit', { amount: money(c.owedCreditMinor) }) : null,
+    ...creditTexts(c, money, t),
     c.active ? null : t('contacts.retired'),
   ].filter((x) => x !== null);
 

@@ -132,6 +132,11 @@ function Pay({ side, subject, name, meta, pendingMinor, first = [] }: { side: De
   return (
     <MoneyForm
       propose={pendingMinor}
+      hint={(m) => {
+        // Pagar de más se puede: se dice antes a dónde va la diferencia.
+        const toward = m !== null && toDebt !== null && toDebt < m ? toDebt : m;
+        return toward === null || toward <= pendingMinor ? null : t(`contacts.over.${subject.type === 'invoice' ? 'invoice' : side}`);
+      }}
       submitLabel={t(side === 'owed' ? 'contacts.collect' : 'contacts.pay')}
       busy={save.isPending}
       extras={extras}

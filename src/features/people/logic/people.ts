@@ -25,6 +25,15 @@ export function standingOf(c: ContactBalance): Standing {
   return c.owedMinor > 0 || c.oweMinor > 0 ? 'pending' : 'clear';
 }
 
+/** Lo pagado de más, dicho: a favor de quien lo pagó. `amount` llega ya escrito. */
+export const creditText = (side: DebtSide, amount: string, t: TFunction): string => t(side === 'owed' ? 'contacts.credit' : 'contacts.credit.mine', { amount });
+
+/** Lo que una persona tiene a su favor y lo que tienes tú con ella. */
+export const creditTexts = (c: ContactBalance, money: (minor: Minor) => string, t: TFunction): string[] => [
+  ...(c.owedCreditMinor > 0 ? [creditText('owed', money(c.owedCreditMinor), t)] : []),
+  ...(c.oweCreditMinor > 0 ? [creditText('owe', money(c.oweCreditMinor), t)] : []),
+];
+
 /** Bajo «Te deben» y «Debes»: cuánto de eso ya venció. */
 export function overdueMeta(b: ContactBalance, money: (minor: Minor) => string, t: TFunction): { inMeta?: string; outMeta?: string } {
   return {
