@@ -96,6 +96,9 @@
   .days li:first-child span { margin-inline-start: 0; inline-size: max-content; }
   .days li:last-child span { margin-inline: -1rem 0; text-align: end; }
 }
+@media (max-width: 22rem) {
+  .slip { padding-inline: 0.15rem; }
+}
 @media (scripting: none) {
   .slip { cursor: default; }
 }

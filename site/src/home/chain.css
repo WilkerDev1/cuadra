@@ -57,6 +57,11 @@
   .links { --stamp: 5.75rem; }
   .link-sum { font-size: 1.75rem; }
 }
+@media (max-width: 22rem) {
+  .links { --stamp: 3.75rem; }
+  .link-in > label { font-size: 1rem; }
+  .link-sum { font-size: 1.0625rem; }
+}
 @media (scripting: none) {
   .link-sum input { border-block-end-color: #0000; }
 }

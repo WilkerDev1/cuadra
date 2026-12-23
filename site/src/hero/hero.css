@@ -31,7 +31,7 @@
 }
 
 /* ---------- Titular ---------- */
-.hero-say { --w: min(46rem, 44vw, 66svh); position: relative; inline-size: var(--w); }
+.hero-say { --w: min(46rem, 44vw, 66svh); position: relative; }
 .hero h1 { font-weight: var(--w-bold); font-size: inherit; letter-spacing: -0.035em; line-height: 0.86; user-select: none; }
 .hero-line { position: relative; display: block; inline-size: max-content; font-size: calc(var(--w) * 0.2297); white-space: pre; }
 .hero-line + .hero-line { font-size: calc(var(--w) * 0.2866); margin-block-start: 0.02em; }
