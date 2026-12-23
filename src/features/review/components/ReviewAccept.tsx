@@ -17,8 +17,8 @@ export function ReviewAccept({ preview, onDone, onCancel }: { preview: ReviewPre
   const { file, proposals, questions } = preview;
   const ws = file.workspaceId;
   const book = useBook(ws);
-  const values = useValueCtx(book);
   const currency = useWorkspace(ws).data?.currency ?? DEFAULT_CURRENCY;
+  const values = useValueCtx(book, currency);
   const [rejected, setRejected] = useState<ReadonlySet<number>>(new Set());
   const [taken, setTaken] = useState<ReadonlySet<number>>(new Set());
   const ready = useMemo(() => proposals.filter((p) => p.state === 'ready'), [proposals]);
@@ -109,9 +109,7 @@ export function ReviewAccept({ preview, onDone, onCancel }: { preview: ReviewPre
                   ctx={ctx}
                   named
                   after={
-                    <span className="rev-line__why">
-                      {errorMessage(new DomainError(p.reason ?? 'not_found', p.reason === 'split_mismatch' ? { reason: 'whole_purchase' } : undefined), t)}
-                    </span>
+                    <span className="rev-line__why">{errorMessage(new DomainError(p.reason ?? 'not_found', p.details ?? undefined), t)}</span>
                   }
                 />
               </div>

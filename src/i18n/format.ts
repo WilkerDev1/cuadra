@@ -104,6 +104,9 @@ export function formatDayMonth(iso: IsoDate, locale: string = activeLocale): str
   return cleanMonth(dateFormatter(locale, 'dayMonth', { day: 'numeric', month: 'short' }).format(utcNoon(iso))).replace(/ de /g, ' ');
 }
 
+/** `26 nov`, y con el año si no es este: `26 nov 2025`. */
+export const formatShortDate = (iso: IsoDate, today: IsoDate): string => (iso.slice(0, 4) === today.slice(0, 4) ? formatDayMonth(iso) : formatDate(iso));
+
 /** `martes 26 nov`, y con `year`, `martes 26 nov 2026`. */
 export function formatLongDay(iso: IsoDate, options: { year?: boolean } = {}, locale: string = activeLocale): string {
   const weekday = dateFormatter(locale, 'weekday', { weekday: 'long' }).format(utcNoon(iso));

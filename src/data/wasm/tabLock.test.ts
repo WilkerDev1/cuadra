@@ -51,6 +51,7 @@ describe('tabLock', () => {
         log.push('first:closing');
         await flush();
         log.push('first:closed');
+        return true;
       },
     });
     const second = acquireTabLock({
@@ -66,5 +67,24 @@ describe('tabLock', () => {
     expect(log).toEqual(['second:blocked', 'first:closing', 'first:closed', 'second:acquired']);
     expect(first.held).toBe(false);
     expect(handle.held).toBe(true);
+  });
+
+  it('si la dueña no pudo guardar, no cede, y la otra vuelve a preguntar sabiéndolo', async () => {
+    const name = uniqueName();
+    let saves = false;
+    const first = await acquireTabLock({ name, onReleaseRequested: () => saves });
+    handles.push(first);
+    const asked: boolean[] = [];
+    const second = acquireTabLock({
+      name,
+      onBlocked: (takeOver, denied) => {
+        asked.push(denied);
+        if (denied) saves = true;
+        takeOver();
+      },
+    });
+    handles.push(await second);
+    expect(asked).toEqual([false, true]);
+    expect(first.held).toBe(false);
   });
 });

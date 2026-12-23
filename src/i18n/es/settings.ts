@@ -79,8 +79,6 @@ export default {
   'settings.periods.calendar': 'Los cierres y los impuestos siguen el mes del calendario.',
   'settings.periods.saved': 'El mes empieza el {day}',
   'settings.periods.fiscalSaved': 'El año fiscal empieza en {month}',
-  'settings.sec.accounts': 'Orden de las cuentas',
-  'settings.sec.accounts.words': 'ordenar cuentas, archivar cuenta, cuentas archivadas, bancos',
   'settings.sec.fields': 'Campos y categorías',
   'settings.sec.fields.words': 'categorías, listas, opciones, etiquetas, fusionar, unir categorías, fondos, métodos de pago, campo propio',
   'settings.sec.views': 'Vistas guardadas',
@@ -208,21 +206,6 @@ export default {
   'settings.space.unarchived': '«{name}» vuelve a estar activo.',
   'settings.space.purge': 'Eliminar para siempre',
   'settings.space.purgeHint': 'Borra sus cuentas, movimientos e historial',
-
-  // Cuentas
-  'settings.accounts.open': 'Abrir Cuentas',
-  'settings.accounts.empty': 'Aquí se ordenan y archivan tus cuentas.',
-  'settings.accounts.emptyAction': 'Crear una cuenta',
-  'settings.accounts.archived': 'Archivadas ({n})',
-  'settings.accounts.archivedTip': 'Una cuenta archivada conserva sus movimientos y deja de ofrecerse al anotar.',
-  'settings.accounts.archive': 'Cuenta «{name}» archivada. Sus movimientos se conservan.',
-  'settings.accounts.unarchive': 'Cuenta «{name}» activa otra vez.',
-  'settings.accounts.type.cash': 'Caja',
-  'settings.accounts.type.bank': 'Banco',
-  'settings.accounts.type.card': 'Tarjeta',
-  'settings.accounts.type.savings': 'Ahorro',
-  'settings.accounts.type.wallet': 'Billetera',
-  'settings.accounts.type.other': 'Otra',
 
   // Campos
   'settings.fields.count': '{n, plural, one {# campo} other {# campos}}',

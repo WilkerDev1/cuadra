@@ -267,7 +267,6 @@
 
 /* Flujo mensual */
 .home-flow { margin: 0; display: grid; gap: var(--s-3); min-inline-size: 0; }
-/* Título y totales siempre en dos renglones: la cabecera mide lo mismo con un título corto («2026») o largo. */
 .home-flow__head {
   display: grid;
   justify-items: start;
@@ -445,7 +444,7 @@
 @media (hover: hover) {
   .home-att__item:hover .home-att__text { text-decoration: underline; text-underline-offset: 3px; }
 }
-.home-att__text { flex: 1 1 8rem; min-inline-size: 0; overflow-wrap: break-word; text-wrap: pretty; }
+.home-att__text { flex: 1 1 6rem; min-inline-size: 0; overflow-wrap: break-word; text-wrap: pretty; }
 .home-att__item .ui-amount--row { font-size: var(--t-small); flex-shrink: 0; margin-inline-start: auto; }
 .home-att__go { flex-shrink: 0; inline-size: 1rem; block-size: 1rem; margin-inline-start: calc(-1 * var(--s-1)); color: var(--ink-3); }
 .home-att__text + .home-att__go { margin-inline-start: auto; }

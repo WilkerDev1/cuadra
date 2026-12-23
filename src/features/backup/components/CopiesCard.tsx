@@ -83,7 +83,7 @@ export function CopiesCard() {
               <span className="bk-space__meta num">
                 {[
                   t(`backup.copies.reason.${copy.reason}`),
-                  copy.workspaces === null || copy.transactions === null ? null : t('backup.copies.counts', { ws: copy.workspaces, tx: copy.transactions }),
+                  copy.workspaces === null || copy.transactions === null ? null : t('backup.copies.counts', { ws: copy.workspaces, tx: copy.transactions }).replace(/(\d) /g, '$1\u00a0'),
                   formatBytes(copy.bytes, getLocale()).replace(' ', '\u00a0'),
                 ]
                   .filter((part) => part !== null)

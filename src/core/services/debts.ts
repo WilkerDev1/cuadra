@@ -666,8 +666,8 @@ export function createDebtsService(deps: CoreDeps): DebtsService {
         const entry = (await ctx.tx.get<DebtEntryRecord>(`SELECT ${selectColumns('debt_entries')} FROM debt_entries WHERE id = ?`, [entryId]))!;
         if (entry.voided_at !== null) throw new DomainError('already_voided', { id: entryId });
         // El cargo de una factura (o el abono de una nota de crédito) se deshace anulándola, con su motivo.
-        const invoice = await ctx.tx.get<{ id: string }>("SELECT id FROM invoices WHERE debt_entry_id = ? AND status = 'issued'", [entryId]);
-        if (invoice) throw new DomainError('invoice_issued', { invoiceId: invoice.id });
+        const invoice = await ctx.tx.get<{ id: string; number: number }>("SELECT id, number FROM invoices WHERE debt_entry_id = ? AND status = 'issued'", [entryId]);
+        if (invoice) throw new DomainError('invoice_issued', { reason: 'debt_line', invoiceId: invoice.id, number: invoice.number });
         // La fecha que vale es la del movimiento: la de la línea se queda vieja cuando se corrige.
         const line = (await loadEntries(ctx.tx, debt.id)).find((e) => e.id === entryId)!;
         assertOpenDates(await closedThrough(ctx.tx, workspaceId), [line.date]);

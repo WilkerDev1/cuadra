@@ -145,6 +145,8 @@ export interface DemoDebt {
   key: string;
   side: 'owe' | 'owed';
   name: string;
+  /** De quién es. Si no está entre los contactos del espacio, se crea. */
+  person?: string;
   notes?: string;
   dueDate?: IsoDate;
   /** Sin movimiento (fiado, a crédito, saldo que ya se traía). El primero abre la deuda. */

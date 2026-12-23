@@ -8,7 +8,7 @@ import { useAmountString } from '../domain/hidden';
 import { ladderSeries, linePath, niceCeil, sparkPoints, stepPath, type DayFlow } from './chartMath';
 
 /** Ancho real del contenedor para dibujar en píxeles (trazos nítidos, sin deformar). */
-function useWidth<T extends HTMLElement>(fallback: number): [RefObject<T | null>, number] {
+export function useWidth<T extends HTMLElement>(fallback: number): [RefObject<T | null>, number] {
   const ref = useRef<T>(null);
   const [w, setW] = useState(fallback);
   useEffect(() => {
@@ -40,7 +40,7 @@ interface TableFallbackProps {
 }
 
 /** «Ver como tabla»: alternativa obligatoria de toda gráfica. */
-function TableFallback({ caption, head, rows }: TableFallbackProps) {
+export function TableFallback({ caption, head, rows }: TableFallbackProps) {
   const t = useT();
   return (
     <details className="ui-chart__table">

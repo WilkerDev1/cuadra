@@ -39,7 +39,7 @@ export function ProposalGroupView({ group, ctx, picker }: { group: ProposalGroup
   const left = group.items.length - visible.length;
   const indexes = group.items.map((p) => p.index);
   const on = picker === undefined ? 0 : indexes.filter(picker.isOn).length;
-  const count = t('review.count', { n: group.items.length });
+  const count = t(group.kind === 'contact' || group.kind === 'option' ? 'review.countOptions' : 'review.count', { n: group.items.length });
   return (
     <fieldset className="rev-group">
       <legend className="visually-hidden">{`${title}, ${count}`}</legend>
@@ -90,6 +90,19 @@ export function ProposalBody({ proposal: p, ctx, named, after }: { proposal: Pro
             <span>{t(l.debitMinor > 0 ? 'review.debit' : 'review.credit')}</span>
             <AmountText minor={l.debitMinor > 0 ? l.debitMinor : l.creditMinor} currency={ctx.currency} symbol={false} neutral />
           </span>
+        ))}
+        {after}
+      </span>
+    );
+  }
+  if (p.option !== null) {
+    const o = p.option;
+    return (
+      <span className="rev-line">
+        <span className="rev-line__name">{o.label}</span>
+        <span className="rev-line__meta">{t(o.isNew ? 'review.option.new' : o.contact ? 'review.option.contact' : 'review.option.of', { field: ctx.book.fields.find((f) => f.id === o.fieldId)?.label ?? '' })}</span>
+        {p.lines.map((l) => (
+          <Change key={l.path} line={l} ctx={ctx.values} named isNew={o.isNew} />
         ))}
         {after}
       </span>

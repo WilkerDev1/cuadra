@@ -59,3 +59,31 @@
 .ui-spark__dot { fill: var(--c-primary); }
 .ui-spark--forest .ui-spark__path { stroke: var(--c-on-forest-variant); }
 .ui-spark--forest .ui-spark__dot { fill: var(--c-on-forest); }
+
+/* Saldo de aquí a unas semanas */
+.ui-proj__plot { position: relative; inline-size: 100%; touch-action: pan-y; cursor: crosshair; border-radius: var(--shape-sm); }
+.ui-proj__plot:focus-visible { outline-offset: 4px; }
+.ui-proj__plot svg { display: block; overflow: visible; }
+.ui-proj__guide { stroke: var(--c-outline-variant); stroke-width: 1; }
+.ui-proj__zero { stroke: var(--c-outline); stroke-width: 1; }
+.ui-proj__area { fill: var(--c-primary); opacity: 0.1; }
+.ui-proj__under { fill: var(--c-out-container); opacity: 0.55; }
+.ui-proj__line { fill: none; stroke: var(--c-primary); stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
+.ui-proj__before { fill: none; stroke: var(--c-outline); stroke-width: 1.5; stroke-dasharray: 4 4; }
+.ui-proj__floor { stroke: var(--c-tertiary); stroke-width: 1.5; stroke-dasharray: 2 4; }
+.ui-proj__cursor { stroke: var(--c-outline); stroke-width: 1; }
+.ui-proj__dot { fill: var(--c-primary); stroke: var(--card); stroke-width: 3; }
+.ui-proj__dot.is-under { fill: var(--c-out); }
+.ui-proj__low { fill: var(--card); stroke: var(--c-primary); stroke-width: 2; }
+/* La cifra va junto a su punto y no se sale: el desplazamiento se limita con lo que mide ella misma. */
+.ui-proj__tag {
+  position: absolute; inset-block-start: calc(var(--y) - 0.75rem); inset-inline-start: var(--x);
+  translate: clamp(calc(-1 * var(--x)), -50%, calc(var(--w) - var(--x) - 100%)) -100%;
+  display: grid; justify-items: center; padding: var(--s-1) var(--s-2);
+  border-radius: var(--shape-sm); background: var(--c-inverse-surface); color: var(--c-inverse-on-surface);
+  font: var(--type-label-md); white-space: nowrap; pointer-events: none;
+}
+.ui-proj__tag[data-below] { inset-block-start: calc(var(--y) + 0.75rem); translate: clamp(calc(-1 * var(--x)), -50%, calc(var(--w) - var(--x) - 100%)) 0; }
+.ui-proj__tag .ui-amount { color: inherit; }
+.ui-proj__name { position: absolute; inset-block-start: var(--y); inset-inline-end: 0; translate: 0 -100%; font: var(--type-label-sm); color: var(--c-tertiary); background: var(--card); padding-inline: var(--s-1); border-radius: var(--shape-xs); }
+.ui-proj__axis { display: flex; justify-content: space-between; font: var(--type-body-sm); color: var(--c-on-surface-variant); }

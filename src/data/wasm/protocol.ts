@@ -2,11 +2,14 @@
 // repite el id con ok/result o con un error serializado que el cliente reconstruye con su clase.
 import type { Row, SqlDriverInfo, SqlParams, SqlStep } from '../../core/ports';
 
+/** Carpeta de opfs-sahpool. */
+export const SAHPOOL_DIRECTORY = '.cuadra-sahpool';
+
 /** 'image': una imagen de SQLite suelta, en memoria y sin guardar nada (abrir una copia vieja). */
 export type StorageMode = 'opfs' | 'memory-idb' | 'image';
 
 export type WorkerRequestBody =
-  | { op: 'open'; mode: StorageMode; filename: string; image?: Uint8Array }
+  | { op: 'open'; mode: StorageMode; filename: string; image?: Uint8Array; expectBook?: boolean }
   | { op: 'all'; sql: string; params?: SqlParams }
   | { op: 'get'; sql: string; params?: SqlParams }
   | { op: 'run'; sql: string; params?: SqlParams }
@@ -27,6 +30,8 @@ export interface OpenResult {
   info: SqlDriverInfo;
   /** memory-idb: true si se hidrató desde una copia previa en IndexedDB. */
   restored: boolean;
+  /** Había otro libro distinto: se guardó aparte, o sigue donde estaba si no hubo sitio. */
+  otherBook: boolean;
 }
 
 export interface WorkerResultMap {

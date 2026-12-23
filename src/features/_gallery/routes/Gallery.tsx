@@ -6,17 +6,17 @@ import type { DateRange, FieldValue, TxKind } from '../../../core/types';
 import { useT } from '../../../i18n';
 import {
   ACCOUNT_ICON, AccountChip, AmountKeypad, AmountText, Banner, Bars, Button, ButtonGroup, Card, Checkbox, Chip, ChoiceTiles, Combobox, DateField,
-  Detail, DetailData, DetailHistory, Dialog, DoneMark, DoubleRule, EditableValue, EmptyState, Fab, Field, FieldInput, FilterChips, HeroAmount,
+  Detail, DetailData, DetailHistory, Dialog, Disclosure, DoneMark, DoubleRule, EditableValue, EmptyState, Fab, Field, FieldInput, FilterChips, HeroAmount,
   IconButton, InfoTip, InOut, Input,
-  KIND_TONE, KindBadge, Ladder, Line, List, ListGroup, ListItem, LoadingIndicator, Menu, MovementRow, PageHeader,
-  PeriodPicker, Progress, Radio, Select, SelectionBar, Sheet, Skeleton, SpaceMark, Sparkline, SplitButton, Stamp, StampSlot, Switch, Table, Textarea,
+  KIND_TONE, KindBadge, Ladder, Line, List, ListGroup, ListItem, LoadingIndicator, Menu, Meter, MovementRow, PageHeader,
+  PeriodPicker, Progress, Projection, Radio, Select, SelectionBar, Sheet, Skeleton, SpaceMark, Sparkline, SplitButton, Stamp, StampSlot, Switch, Table, Textarea,
   ToastProvider, Toolbar, Total, useToast, Wordmark, type ButtonSize, type ButtonVariant,
 } from '../../../ui';
 import { Related } from '../../../app/registry/related';
 import { TaskFrame, useTask } from '../../../app/registry/task';
 import { useListKeys } from '../../../app/state/useListKeys';
 import { useSelection } from '../../../app/state/useSelection';
-import { BARS, FIELDS, FLOWS, LINE, ROWS, SPARK, TODAY } from './sample';
+import { AHEAD, BARS, FIELDS, FLOWS, LINE, ROWS, SPARK, TODAY } from './sample';
 import '../gallery.css';
 
 const noop = () => {};
@@ -342,6 +342,9 @@ function Sheets() {
             { kind: 'contact', id: 'p', label: 'Ferretería Central' },
           ]}
         />
+        <Disclosure label="Más" aside="2 puestos">
+          <p>Lo que casi nunca hace falta.</p>
+        </Disclosure>
         <DetailHistory count={3}>
           <p>Anotado el 24 nov 2026, 9:12</p>
         </DetailHistory>
@@ -390,6 +393,7 @@ function Lists() {
           <ListItem icon={Tag} title="Campos y listas" meta="8 activos" chevron onOpen={noop} />
           <ListItem icon={History} title="Respaldo" trailing="Hace 3 días" chevron onOpen={noop} />
           <ListItem icon={Lock} title="Bloqueo" control={<Switch label={<span className="visually-hidden">Bloqueo</span>} defaultChecked />} />
+          <ListItem wrap title="Distribuidora de Alimentos y Provisiones del Este (ejemplo)" meta="Vence el 30 de diciembre · le debes RD$1,200.00" trailing={<AmountText minor={435000} neutral />} trailingMeta="Te debe" control={<Button size="sm">Cobrar</Button>} />
           <ListItem icon={Layers} title="Lotes antiguos" muted control={<Menu label="Más acciones de Lotes antiguos" items={MENU} />} />
         </List>
       </Row>
@@ -405,6 +409,7 @@ function Amounts() {
         <Sparkline values={SPARK} width={280} height={56} label="Saldo de los últimos días" onForest />
       </HeroAmount>
       <InOut inMinor={100247000} outMinor={83961000} inMeta="1.7 % más que noviembre" outMeta="27 % menos que noviembre" onOpenIn={noop} onOpenOut={noop} />
+      <InOut inLabel="Te deben" outLabel="Debes" inMinor={1829000} outMinor={640000} inMeta="RD$4,350.00 vencido" pressed="in" onOpenIn={noop} onOpenOut={noop} />
       <Row>
         <Button size="sm" onClick={() => setN((v) => (v === 34653000 ? 1289047525 : v === 1289047525 ? 90000 : 34653000))}>
           Cambiar la cifra
@@ -542,6 +547,9 @@ function States() {
       </Row>
       <Progress label="Importando" value={0.42} detail="143 de 340" />
       <Progress label="Listo" value={1} />
+      <Meter label="Comida" value={0.45} pending={0.2} />
+      <Meter label="Luz" value={0.7} pending={0.4} tone="warn" />
+      <Meter label="Salidas" value={1.2} tone="over" />
     </>
   );
 }
@@ -609,6 +617,9 @@ const SECTIONS: ReadonlyArray<readonly [title: string, render: () => ReactNode]>
       </Card>
       <Card>
         <Line title="Saldo por mes" points={LINE} step />
+      </Card>
+      <Card>
+        <Projection title="Saldo hasta el 24 dic" points={AHEAD} before={AHEAD.map((p) => ({ ...p, balanceMinor: p.balanceMinor + 400_000 }))} lowest={AHEAD.reduce((a, b) => (b.balanceMinor < a.balanceMinor ? b : a))} floorMinor={300_000} />
       </Card>
     </>
   )],

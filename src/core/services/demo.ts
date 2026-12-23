@@ -482,12 +482,18 @@ export function createDemoService(deps: CoreDeps): DemoService {
 
       // ── Por venir: deudas (con sus pagos ya anotados) y fijos ──
       const debtIds: Record<string, Id> = {};
+      const people = (await fields.list(workspaceId)).find((f) => f.role === 'contact');
+      const personOf = async (name: string | undefined): Promise<Id | null> => {
+        if (name === undefined || people === undefined) return null;
+        return people.options.find((o) => o.label === name)?.id ?? (await fields.addOption(people.id, { label: name })).value.id;
+      };
       for (const d of p.debts) {
         const [first, ...more] = d.charges;
         const debt = await debts.create({
           workspaceId,
           side: d.side,
           name: d.name,
+          contactId: await personOf(d.person),
           ...(d.notes === undefined ? {} : { notes: d.notes }),
           ...(d.dueDate === undefined ? {} : { dueDate: d.dueDate }),
           ...(first === undefined ? {} : { initial: first }),

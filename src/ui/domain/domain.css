@@ -116,7 +116,8 @@
 .ui-inout__half--in { --half: var(--c-on-in-container); background-color: var(--c-in-container); border-radius: var(--shape-xl) var(--shape-sm) var(--shape-sm) var(--shape-xl); }
 .ui-inout__half--out { --half: var(--c-on-out-container); background-color: var(--c-out-container); border-radius: var(--shape-sm) var(--shape-xl) var(--shape-xl) var(--shape-sm); }
 .ui-inout__half, .ui-inout__half .ui-amount { color: var(--half); }
-button.ui-inout__half:active { border-radius: var(--shape-lg); }
+button.ui-inout__half:active, .ui-inout__half[aria-pressed="true"] { border-radius: var(--shape-lg); }
+.ui-inout__half[aria-pressed="true"] { box-shadow: inset 0 0 0 var(--bw-2) var(--half); }
 .ui-inout__label { display: inline-flex; align-items: center; gap: var(--s-1); font: var(--type-title-sm); }
 .ui-inout__label svg { inline-size: 1.125rem; block-size: 1.125rem; stroke-width: 2.25; }
 .ui-inout__meta { font: var(--type-body-sm); }

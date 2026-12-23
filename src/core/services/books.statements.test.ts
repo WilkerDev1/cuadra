@@ -36,6 +36,15 @@ async function twoYears(): Promise<void> {
 }
 
 describe('estados', () => {
+  it('«el anterior» cuenta los meses como el espacio', async () => {
+    k = await booksKit();
+    await k.cuadra.settings.setWs(k.ws, 'period.monthStart', 25);
+    await income(k, 800, 'ventas', { date: '2026-04-24' });
+    await income(k, 900, 'ventas', { date: '2026-05-25' });
+    const s = await k.cuadra.books.incomeStatement(k.ws, { from: '2026-04-25', to: '2026-05-24', compare: 'previous' });
+    expect(s.compare).toEqual({ with: 'previous', from: '2026-03-25', to: '2026-04-24' });
+    expect([s.net.minor, s.net.compareMinor]).toEqual([0, 800]);
+  });
   it('resultados con ventas, costo, bruto, gastos y neto, comparado', async () => {
     await twoYears();
     const { books } = k.cuadra;
@@ -45,6 +54,9 @@ describe('estados', () => {
     expect(s.gross).toMatchObject({ minor: 4_900, compareMinor: 2_500, changeMinor: 2_400, changeShare: 0.96 });
     expect(s.net).toMatchObject({ minor: 4_250, compareMinor: 2_500 });
     expect(s.expense.lines[0]).toMatchObject({ minor: 600, compareMinor: 0, changeShare: null });
+    // De ganar a perder no hay porcentaje que valga: −1,098 % no dice nada.
+    const loss = await books.incomeStatement(k.ws, { from: '2026-02-01', to: '2026-02-28', compare: 'previous' });
+    expect(loss.net).toMatchObject({ minor: -2_000, compareMinor: 6_000, changeMinor: -8_000, changeShare: null });
     const quarter = await books.incomeStatement(k.ws, { from: '2026-04-01', to: '2026-06-30', compare: 'previous' });
     expect(quarter.compare).toEqual({ with: 'previous', from: '2026-01-01', to: '2026-03-31' });
     expect([quarter.net.minor, quarter.net.compareMinor]).toEqual([850, 3_400]);
@@ -54,6 +66,10 @@ describe('estados', () => {
       const net = book.creditMinor - book.debitMinor;
       expect(Math.abs(net)).toBe(Math.abs(f.minor));
     }
+    // Y el mayor dice arriba esa misma cifra, no el saldo que arrastra la cuenta desde siempre.
+    for (const f of [s.net, s.income.lines[0]!, s.cost.lines[0]!, s.expense.total]) expect((await openLedger(f.open)).netMinor).toBe(f.minor);
+    const sales = await openLedger(s.income.lines[0]!.open);
+    expect([sales.openingMinor, sales.netMinor, sales.closingMinor]).toEqual([4_000, 6_900, 10_900]);
   });
 
   it('balance general: años anteriores y ejercicio al vuelo, y cuadra en cualquier fecha', async () => {
@@ -94,7 +110,8 @@ describe('estados', () => {
     const f = await books.cashFlow(k.ws, { compare: 'last_year' });
     expect(f.basis).toBe('cash');
     expect(brief(f.operating)).toEqual([
-      ['Cuentas por cobrar', 400], ['Tarjeta de crédito', -250], ['ITBIS por pagar', 18], ['Ventas', 6_000], ['Servicios', 100], ['Compra de mercancía', -2_000], ['Intereses pagados', -50],
+      // Primero lo que se vendió y se gastó; después lo que se cobró de antes, la tarjeta y los impuestos.
+      ['Ventas', 6_000], ['Servicios', 100], ['Compra de mercancía', -2_000], ['Intereses pagados', -50], ['Cuentas por cobrar', 400], ['Tarjeta de crédito', -250], ['ITBIS por pagar', 18],
     ]);
     expect(brief(f.investing)).toEqual([['Cuentas por cobrar', -100]]);
     expect(brief(f.financing)).toEqual([['Cuentas por pagar', 2_500], ['Aportes del dueño', 700]]);
@@ -177,6 +194,12 @@ describe('diario y mayor', () => {
     const row = t.rows.find((r) => r.name === 'Caja')!;
     expect(row).toMatchObject({ openingDebitMinor: 3_000, debitMinor: 6_400, creditMinor: 2_000, closingDebitMinor: 7_400, closingCreditMinor: 0 });
     expect(t.totals.openingDebitMinor).toBe(t.totals.openingCreditMinor);
+    // Los subtotales por clase van en el orden de los códigos y suman el total.
+    expect(t.classes.map((c) => c.class)).toEqual(['asset', 'liability', 'equity', 'income', 'cost', 'expense']);
+    for (const key of Object.keys(t.totals) as Array<keyof typeof t.totals>) {
+      expect(t.classes.reduce((s, c) => s + c[key], 0), key).toBe(t.totals[key]);
+      expect(t.classes[0]![key]).toBe(t.rows.filter((r) => r.class === 'asset').reduce((s, r) => s + r[key], 0));
+    }
     expect(t.totals.closingDebitMinor).toBe(t.totals.closingCreditMinor);
     const { lines, ...rest } = await openLedger(row.open);
     expect(rest).toMatchObject({ openingMinor: 3_000, closingMinor: 7_400 });

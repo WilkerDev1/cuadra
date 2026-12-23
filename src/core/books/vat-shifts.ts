@@ -64,19 +64,20 @@ export async function readVatShifts(tx: SqlExecutor, s: { workspaceId: Id; categ
   if (!s.hasTaxes) return [];
   const option = s.categoryFieldIds.map((_, n) => `(SELECT c.value_option_id FROM transaction_field_values c WHERE c.transaction_id = t.id AND c.field_id = :cat${n})`);
   const category = option.length === 0 ? 'NULL' : option.length === 1 ? option[0]! : `COALESCE(${option.join(', ')})`;
+  // CROSS JOIN: se empieza por estos pocos comprobantes, nunca por los enlaces ni los movimientos del libro.
   const rows = await tx.all<Row>(
-    `WITH v AS MATERIALIZED (
+    `WITH paper AS MATERIALIZED (
        SELECT * FROM vouchers INDEXED BY vouchers_to_cost WHERE workspace_id = :ws AND vat_to_cost_minor > 0 AND voided_at IS NULL AND side = 'received'
        UNION SELECT * FROM vouchers INDEXED BY vouchers_notes WHERE workspace_id = :ws AND substr(number, 2, 2) IN ('04', '34') AND voided_at IS NULL)
-     SELECT v.id AS voucher, v.number, v.vat_to_cost_minor AS cost, v.doc_date,
-       (SELECT o.doc_date FROM vouchers o WHERE o.workspace_id = :ws AND o.number = v.modifies AND o.side = v.side AND o.voided_at IS NULL ORDER BY o.doc_date LIMIT 1) AS original,
+     SELECT paper.id AS voucher, paper.number, paper.vat_to_cost_minor AS cost, paper.doc_date,
+       (SELECT o.doc_date FROM vouchers o WHERE o.workspace_id = :ws AND o.number = paper.modifies AND o.side = paper.side AND o.voided_at IS NULL ORDER BY o.doc_date LIMIT 1) AS original,
        'movement' AS source, t.id, t.date, t.account_id, t.direction, ${category} AS category, ${taxesJsonSql('t.id')} AS taxes
-     FROM v JOIN voucher_links l ON l.voucher_id = v.id JOIN transactions t ON t.id = l.transaction_id
+     FROM paper CROSS JOIN voucher_links l ON l.voucher_id = paper.id CROSS JOIN transactions t ON t.id = l.transaction_id
      WHERE t.status = 'active' AND t.kind IN ('income', 'expense') AND NOT ${vatAlreadyCountedSql('t')}
      UNION ALL
-     SELECT v.id, v.number, v.vat_to_cost_minor, v.doc_date, NULL, 'debt', e.id, e.date, NULL, CASE d.side WHEN 'owe' THEN 'out' ELSE 'in' END, e.category_option_id,
+     SELECT paper.id, paper.number, paper.vat_to_cost_minor, paper.doc_date, NULL, 'debt', e.id, e.date, NULL, CASE d.side WHEN 'owe' THEN 'out' ELSE 'in' END, e.category_option_id,
        (SELECT json_group_array(json_array(y.tax_id, y.base_minor, y.amount_minor)) FROM debt_entry_taxes y WHERE y.debt_entry_id = e.id)
-     FROM v JOIN voucher_links l ON l.voucher_id = v.id JOIN debt_entries e ON e.id = l.debt_entry_id JOIN debts d ON d.id = e.debt_id
+     FROM paper CROSS JOIN voucher_links l ON l.voucher_id = paper.id CROSS JOIN debt_entries e ON e.id = l.debt_entry_id CROSS JOIN debts d ON d.id = e.debt_id
      WHERE e.voided_at IS NULL AND e.kind = 'charge' AND e.transaction_id IS NULL
      ORDER BY 1, 8, 7`,
     { ws: s.workspaceId, ...Object.fromEntries(s.categoryFieldIds.map((id, n) => [`cat${n}`, id])) },
