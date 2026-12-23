@@ -29,6 +29,8 @@ export interface MovementRowProps {
   /** A la derecha, fuera de lo que abre la fila: desplegar una compra dividida. */
   control?: ReactNode;
   actions?: readonly RowAction[];
+  /** El concepto cabe en dos renglones: con casilla y botón al lado queda poco sitio. */
+  wrap?: boolean;
   place?: 'first' | 'middle' | 'last' | 'only';
   className?: string;
 }

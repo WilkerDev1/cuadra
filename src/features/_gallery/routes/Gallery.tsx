@@ -9,7 +9,7 @@ import {
   ACCOUNT_ICON, AccountChip, AmountKeypad, AmountText, Banner, Bars, Button, ButtonGroup, Card, Checkbox, Chip, ChoiceTiles, Combobox, DateField, DateRulesProvider, DEFAULT_CURRENCY,
   Detail, DetailData, DetailHistory, Dialog, Disclosure, DoneMark, DoubleRule, EditableRows, EditableValue, EmptyState, Fab, Field, FieldGroup, FieldInput, FilterChips, HeroAmount,
   IconButton, InfoTip, InOut, Input,
-  KIND_TONE, KindBadge, Ladder, Line, List, ListGroup, ListItem, LoadingIndicator, Menu, Meter, MovementRow, PageCreateButton, PageHeader,
+  KIND_TONE, KindBadge, Ladder, Line, List, ListGroup, ListItem, LoadingIndicator, LongList, Menu, Meter, MovementRow, PageCreateButton, PageHeader,
   PeriodPicker, PersonMark, Progress, Projection, Radio, Select, SelectionBar, Sheet, Skeleton, SpaceMark, Sparkline, SplitButton, Stamp, StampSlot,
   StartTiles, Switch, Table, Textarea, TextList, ToastProvider, Toolbar, Total, Wordmark, useToast, type ButtonSize, type ButtonVariant, type ComboOption,
 } from '../../../ui';
@@ -21,6 +21,7 @@ import { AHEAD, BARS, FIELDS, FLOWS, LINE, ROWS, SPARK, TODAY } from './sample';
 import '../gallery.css';
 
 const noop = () => {};
+const THOUSANDS = Array.from({ length: 2000 }, (_, i) => i);
 const DOP = DEFAULT_CURRENCY;
 const MENU = [
   { id: 'v', label: 'Ver', icon: Eye, onSelect: noop },
@@ -515,6 +516,13 @@ function Lists() {
           <ListItem wrap title="Distribuidora de Alimentos y Provisiones del Este (ejemplo)" meta="Vence el 30 de diciembre · le debes RD$1,200.00" trailing={<AmountText currency={DOP} minor={435000} neutral />} trailingMeta="Te debe" control={<Button size="sm">Cobrar</Button>} />
           <ListItem icon={Layers} title="Lotes antiguos" muted control={<Menu label="Más acciones de Lotes antiguos" items={MENU} />} />
         </List>
+      </Row>
+      <Row label="Lista muy larga: solo se pinta lo que se ve" column>
+        <Disclosure label="2,000 líneas del banco">
+          <LongList label="Líneas del banco" items={THOUSANDS} keyOf={(i) => String(i)}>
+            {(i, place) => <ListItem title={`Pago con tarjeta ${i + 1}`} meta={`${(i % 28) + 1} nov`} trailing={<AmountText currency={DOP} minor={(i + 1) * 1_500} kind="income" />} onOpen={noop} {...(place === undefined ? {} : { place })} />}
+          </LongList>
+        </Disclosure>
       </Row>
     </>
   );
