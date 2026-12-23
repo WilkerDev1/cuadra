@@ -254,7 +254,18 @@ export type AuditAction =
   | 'template_apply'
   | 'demo_seed'
   | 'backup_restore'
-  | 'workspace_import';
+  | 'workspace_import'
+  | 'post' // se registró una fecha de un fijo
+  | 'skip' // se omitió una fecha de un fijo
+  | 'pause'
+  | 'resume'
+  | 'end'
+  | 'settle' // deuda saldada o perdonada
+  | 'close' // cierre de periodo
+  | 'reopen'
+  | 'count' // arqueo
+  | 'review' // señal revisada
+  | 'seal'; // la cadena del historial empezó a cubrir datos anteriores a ella
 
 export interface AuditEntry {
   id: Id;
@@ -315,4 +326,230 @@ export interface StatementLine {
   transfersInMinor: Minor;
   transfersOutMinor: Minor;
   closingMinor: Minor; // = suma de todo lo anterior con signo (identidad 10.3)
+}
+
+// ── Por venir (0.2): fijos, deudas y proyección ──────────────────────────────────────
+
+export type ScheduleKind = 'income' | 'expense' | 'transfer';
+export type ScheduleFreq = 'day' | 'week' | 'month' | 'year';
+/** Si la fecha cae en sábado o domingo: se queda, pasa al viernes anterior o al lunes siguiente. */
+export type WeekendRule = 'keep' | 'before' | 'after';
+/** auto: se registra solo al llegar la fecha. confirm: queda «Por registrar». */
+export type ScheduleMode = 'auto' | 'confirm';
+
+export interface ScheduleRule {
+  freq: ScheduleFreq;
+  /** Cada cuántos días, semanas, meses o años (1..366). */
+  every: number;
+  /** week: días ISO 1..7. month: 1..31, y 31 es siempre el último día. day y year: null (manda startDate). */
+  days: number[] | null;
+  weekend: WeekendRule;
+  startDate: IsoDate;
+  endDate: IsoDate | null;
+  maxTimes: number | null;
+}
+
+export interface Schedule {
+  id: Id;
+  workspaceId: Id;
+  kind: ScheduleKind;
+  accountId: Id; // en transferencias, la de origen
+  toAccountId: Id | null;
+  amountMinor: Minor;
+  /** El monto cambia cada vez (luz, agua): siempre se confirma. */
+  amountIsEstimate: boolean;
+  description: string;
+  notes: string;
+  values: FieldValues;
+  debtId: Id | null;
+  rule: ScheduleRule;
+  mode: ScheduleMode;
+  pausedAt: Timestamp | null;
+  endedAt: Timestamp | null;
+  createdAt: Timestamp;
+  updatedAt: Timestamp;
+}
+
+export type OccurrenceStatus = 'posted' | 'skipped' | 'pending';
+
+/** Una fecha concreta de un fijo. */
+export interface Occurrence {
+  scheduleId: Id;
+  /** Fecha de la regla; identifica la ocurrencia. */
+  dueDate: IsoDate;
+  /** Fecha con la que se registra: dueDate tras el ajuste de fin de semana. */
+  date: IsoDate;
+  status: OccurrenceStatus;
+  transactionId: Id | null;
+}
+
+/** Una línea de la agenda: algo que entra o sale en una fecha por venir (o atrasada). */
+export interface AgendaItem {
+  key: string; // estable para listas
+  source: 'schedule' | 'debt' | 'transaction'; // transaction: movimiento ya anotado con fecha futura
+  date: IsoDate;
+  dueDate: IsoDate;
+  description: string;
+  kind: ScheduleKind;
+  amountMinor: Minor;
+  amountIsEstimate: boolean;
+  accountId: Id | null; // null: deuda con vencimiento sin cuenta decidida
+  toAccountId: Id | null;
+  scheduleId: Id | null;
+  debtId: Id | null;
+  transactionId: Id | null;
+  mode: ScheduleMode | null;
+  /** overdue: su fecha ya pasó y sigue sin registrar. */
+  state: 'overdue' | 'today' | 'upcoming';
+}
+
+export type DebtSide = 'owe' | 'owed'; // debo | me deben
+export interface Debt {
+  id: Id;
+  workspaceId: Id;
+  side: DebtSide;
+  name: string;
+  notes: string;
+  dueDate: IsoDate | null;
+  settledAt: Timestamp | null;
+  settledAs: 'paid' | 'forgiven' | null;
+  createdAt: Timestamp;
+  updatedAt: Timestamp;
+}
+export interface DebtSummary extends Debt {
+  chargedMinor: Minor;
+  paidMinor: Minor;
+  /** chargedMinor − paidMinor. Negativo: se abonó de más. */
+  balanceMinor: Minor;
+  lastEntryDate: IsoDate | null;
+  /** Fijos activos que la van pagando. */
+  scheduleIds: Id[];
+}
+export interface DebtEntry {
+  id: Id;
+  debtId: Id;
+  kind: 'charge' | 'payment';
+  /** Lo que mueve la deuda: el monto propio o, si no lo hay, el del movimiento enlazado. */
+  amountMinor: Minor;
+  date: IsoDate;
+  note: string;
+  transactionId: Id | null;
+  /** Anulada a mano, o su movimiento está anulado: no cuenta. */
+  voided: boolean;
+  createdAt: Timestamp;
+}
+
+export interface ForecastPoint {
+  date: IsoDate;
+  balanceMinor: Minor;
+  inMinor: Minor;
+  outMinor: Minor;
+}
+export interface Forecast {
+  from: IsoDate;
+  to: IsoDate;
+  startMinor: Minor;
+  endMinor: Minor;
+  /** Un punto por día, sin huecos. */
+  points: ForecastPoint[];
+  lowest: { date: IsoDate; balanceMinor: Minor };
+  /** Primer día en que el saldo baja de cero, si lo hay. */
+  firstNegative: IsoDate | null;
+  items: AgendaItem[];
+  /** Entra o sale algún monto estimado: la cifra es aproximada. */
+  approximate: boolean;
+}
+
+// ── Control (0.2): cadena, cierres, arqueo y señales ─────────────────────────────────
+
+export type IntegrityProblem =
+  | { code: 'chain_broken'; pos: number; actionId: Id } // hash que no sale del contenido
+  | { code: 'chain_gap'; pos: number } // falta una posición
+  | { code: 'action_unchained'; actionId: Id }
+  | { code: 'movement_changed'; transactionId: Id; accountId: Id; seq: number } // no coincide con su último sello
+  | { code: 'movement_unsealed'; transactionId: Id; accountId: Id; seq: number }
+  | { code: 'seq_gap'; accountId: Id; seq: number } // falta un número de la cuenta
+  | { code: 'closing_drift'; closingId: Id; throughDate: IsoDate } // lo cerrado ya no suma lo que sumaba
+  | { code: 'code_orphan'; verificationCode: string }; // un código emitido apunta a un punto de la cadena que ya no es ese
+
+export interface IntegrityReport {
+  ok: boolean;
+  checkedAt: Timestamp;
+  actions: number;
+  movements: number;
+  /** Desde cuándo cubre la cadena (los datos previos se sellaron ese día). */
+  since: Timestamp | null;
+  head: { pos: number; hash: string } | null;
+  /** Huella corta del libro, igual en dos dispositivos con los mismos datos. Ej. «7K2M-9QXC». */
+  fingerprint: string;
+  problems: IntegrityProblem[]; // como mucho 100
+  problemCount: number;
+}
+
+export interface AccountSnapshot {
+  accountId: Id;
+  name: string;
+  balanceMinor: Minor;
+  /** Último número de la cuenta al cerrar. */
+  lastSeq: number;
+}
+export interface PeriodClosing {
+  id: Id;
+  workspaceId: Id;
+  throughDate: IsoDate;
+  note: string;
+  accounts: AccountSnapshot[];
+  totals: Totals;
+  code: string; // código de verificación del cierre
+  closedAt: Timestamp;
+  reopenedAt: Timestamp | null;
+  reopenReason: string | null;
+}
+
+export interface CashCount {
+  id: Id;
+  workspaceId: Id;
+  accountId: Id;
+  date: IsoDate;
+  expectedMinor: Minor;
+  countedMinor: Minor;
+  /** counted − expected. Positivo: sobra; negativo: falta. */
+  differenceMinor: Minor;
+  breakdown: Array<{ valueMinor: Minor; quantity: number }> | null;
+  note: string;
+  adjustmentTransactionId: Id | null;
+  createdAt: Timestamp;
+}
+
+export type SignalRule =
+  | 'backdated' // anotado mucho después de su fecha
+  | 'lowered' // un monto se rebajó después de registrarlo
+  | 'late_void' // se anuló días después
+  | 'changed_after_count' // se tocó algo anterior a un arqueo ya hecho
+  | 'unusual_amount' // muy fuera de lo habitual en su categoría
+  | 'duplicate'
+  | 'count_difference'; // un arqueo que no cuadró
+export interface Signal {
+  key: string;
+  rule: SignalRule;
+  /** high: conviene mirarlo hoy. */
+  weight: 'high' | 'normal';
+  date: IsoDate;
+  transactionId: Id | null;
+  cashCountId: Id | null;
+  accountId: Id | null;
+  /** Datos con los que la interfaz escribe el porqué (nunca texto ya compuesto). */
+  facts: Record<string, string | number>;
+  reviewed: { at: Timestamp; note: string } | null;
+}
+
+export interface VerificationResult {
+  /** unknown: ese código no salió de este libro. */
+  status: 'match' | 'changed' | 'unknown';
+  kind: 'report' | 'closing' | null;
+  title: string | null;
+  createdAt: Timestamp | null;
+  /** Totales que se imprimieron y los que da hoy la misma receta. */
+  printed: Totals | null;
+  current: Totals | null;
 }

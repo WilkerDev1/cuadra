@@ -32,9 +32,23 @@ export type BackupTable =
   | 'saved_views'
   | 'audit_log'
   | 'audit_log_changes'
-  | 'settings';
+  | 'settings'
+  | 'debts'
+  | 'debt_entries'
+  | 'schedules'
+  | 'schedule_field_values'
+  | 'schedule_occurrences'
+  | 'audit_chain'
+  | 'audit_seals'
+  | 'period_closings'
+  | 'cash_counts'
+  | 'signal_reviews'
+  | 'verification_codes';
 
-/** Tablas respaldadas en orden de claves foráneas (se insertan así y se borran al revés). */
+/**
+ * Tablas respaldadas en orden de claves foráneas (se insertan así y se borran al revés). Las nuevas van AL
+ * FINAL: el checksum de un respaldo antiguo se calcula con las primeras n, en este mismo orden.
+ */
 export const BACKUP_TABLES: readonly BackupTable[] = [
   'workspaces',
   'accounts',
@@ -47,7 +61,39 @@ export const BACKUP_TABLES: readonly BackupTable[] = [
   'audit_log',
   'audit_log_changes',
   'settings',
+  // esquema 2
+  'debts',
+  'debt_entries',
+  'schedules',
+  'schedule_field_values',
+  'schedule_occurrences',
+  'audit_chain',
+  'audit_seals',
+  'period_closings',
+  'cash_counts',
+  'signal_reviews',
+  'verification_codes',
 ];
+
+/** Esquema en que apareció cada tabla que no estaba en el 1. */
+const TABLE_SINCE: Partial<Record<BackupTable, number>> = {
+  debts: 2,
+  debt_entries: 2,
+  schedules: 2,
+  schedule_field_values: 2,
+  schedule_occurrences: 2,
+  audit_chain: 2,
+  audit_seals: 2,
+  period_closings: 2,
+  cash_counts: 2,
+  signal_reviews: 2,
+  verification_codes: 2,
+};
+
+/** Tablas que tiene un respaldo de esa versión de esquema. */
+export function backupTablesOf(schemaVersion: number): readonly BackupTable[] {
+  return BACKUP_TABLES.filter((t) => (TABLE_SINCE[t] ?? 1) <= schemaVersion);
+}
 
 export interface BackupFile {
   format: 'cuadra-backup';
@@ -158,8 +204,9 @@ export const isLocalOnlySetting = (key: string): boolean =>
 function canonicalTables(tables: BackupFile['tables']): BackupFile['tables'] {
   const out = {} as BackupFile['tables'];
   for (const table of BACKUP_TABLES) {
-    const t = tables[table];
-    out[table] = { columns: t.columns, rows: t.rows };
+    // Un respaldo de un esquema anterior no trae las tablas nuevas: no entran en su checksum.
+    const t = tables[table] as BackupFile['tables'][BackupTable] | undefined;
+    if (t !== undefined) out[table] = { columns: t.columns, rows: t.rows };
   }
   return out;
 }
@@ -205,10 +252,14 @@ function validateShape(raw: unknown, info: PartialInfo): BackupFile {
   if (!Array.isArray(workspaceIds) || !workspaceIds.every((w) => typeof w === 'string')) throw invalid('workspace_ids');
   if (typeof checksum !== 'string' || !/^[0-9a-f]{64}$/.test(checksum)) throw invalid('checksum_shape');
   if (!isRecord(counts) || !isRecord(tables)) throw invalid('tables');
+  const expected = backupTablesOf(schemaVersion);
   for (const key of Object.keys(tables)) {
-    if (!(BACKUP_TABLES as readonly string[]).includes(key)) throw invalid('unknown_table', { table: key });
+    // Una versión más nueva puede traer tablas que esta no conoce: load() lo rechaza después con su motivo.
+    if (!(expected as readonly string[]).includes(key) && !(BACKUP_TABLES as readonly string[]).includes(key)) {
+      throw invalid('unknown_table', { table: key });
+    }
   }
-  for (const table of BACKUP_TABLES) {
+  for (const table of expected) {
     const t = tables[table];
     if (!isRecord(t) || !Array.isArray(t['columns']) || !Array.isArray(t['rows'])) throw invalid('table_shape', { table });
     const columns = t['columns'] as unknown[];
@@ -243,6 +294,17 @@ const ORDER_BY: Record<BackupTable, string> = {
   audit_log: 'id',
   audit_log_changes: 'action_id, ord',
   settings: 'scope_id, key',
+  debts: 'id',
+  debt_entries: 'id',
+  schedules: 'id',
+  schedule_field_values: 'schedule_id, field_id',
+  schedule_occurrences: 'schedule_id, due_date',
+  audit_chain: 'scope, pos',
+  audit_seals: 'action_id, transaction_id',
+  period_closings: 'id',
+  cash_counts: 'id',
+  signal_reviews: 'id',
+  verification_codes: 'id',
 };
 
 function scopeFilter(table: BackupTable, scope: BackupScope): { where: string; params: SqlValue[] } {
@@ -261,6 +323,15 @@ function scopeFilter(table: BackupTable, scope: BackupScope): { where: string; p
       return { where: 'WHERE action_id IN (SELECT id FROM audit_log WHERE workspace_id = ?)', params: [ws] };
     case 'settings':
       return { where: `WHERE scope_id = ? AND ${LOCAL_ONLY_SQL}`, params: [ws] };
+    case 'debt_entries':
+      return { where: 'WHERE debt_id IN (SELECT id FROM debts WHERE workspace_id = ?)', params: [ws] };
+    case 'schedule_field_values':
+    case 'schedule_occurrences':
+      return { where: 'WHERE schedule_id IN (SELECT id FROM schedules WHERE workspace_id = ?)', params: [ws] };
+    case 'audit_chain':
+      return { where: 'WHERE scope = ?', params: [ws] };
+    case 'audit_seals':
+      return { where: 'WHERE action_id IN (SELECT id FROM audit_log WHERE workspace_id = ?)', params: [ws] };
     default:
       return { where: 'WHERE workspace_id = ?', params: [ws] };
   }
@@ -429,6 +500,17 @@ const ID_COLUMNS: Record<BackupTable, readonly string[]> = {
   audit_log: ['id', 'workspace_id', 'entity_id', 'account_id', 'batch_id'],
   audit_log_changes: ['action_id', 'entity_id', 'path'],
   settings: ['scope_id'],
+  debts: ['id', 'workspace_id'],
+  debt_entries: ['id', 'debt_id', 'transaction_id'],
+  schedules: ['id', 'workspace_id', 'account_id', 'to_account_id', 'debt_id'],
+  schedule_field_values: ['schedule_id', 'field_id', 'value_option_id'],
+  schedule_occurrences: ['schedule_id', 'transaction_id'],
+  audit_chain: [],
+  audit_seals: [],
+  period_closings: ['id', 'workspace_id'],
+  cash_counts: ['id', 'workspace_id', 'account_id', 'adjustment_transaction_id'],
+  signal_reviews: ['id', 'workspace_id', 'signal_key'],
+  verification_codes: [],
 };
 const JSON_COLUMNS: Record<BackupTable, readonly string[]> = {
   workspaces: [],
@@ -442,17 +524,25 @@ const JSON_COLUMNS: Record<BackupTable, readonly string[]> = {
   audit_log: ['params', 'meta'],
   audit_log_changes: ['old_value', 'new_value'],
   settings: ['value'],
+  debts: [],
+  debt_entries: [],
+  schedules: [],
+  schedule_field_values: [],
+  schedule_occurrences: [],
+  audit_chain: [],
+  audit_seals: [],
+  period_closings: ['snapshot'],
+  cash_counts: [],
+  signal_reviews: [],
+  verification_codes: [],
 };
 
 function createRemapper(map: ReadonlyMap<string, string>) {
   const str = (s: string): string => {
     const direct = map.get(s);
     if (direct !== undefined) return direct;
-    if (s.startsWith('field:')) {
-      const id = map.get(s.slice(6));
-      if (id !== undefined) return `field:${id}`;
-    }
-    return s;
+    // Claves compuestas: 'field:<id>' (historial), '<regla>:<id>:…' (señales).
+    return s.includes(':') ? s.split(':').map((part) => map.get(part) ?? part).join(':') : s;
   };
   const deep = (v: unknown): unknown => {
     if (typeof v === 'string') return str(v);
@@ -501,6 +591,17 @@ function rowsOfWorkspace(file: BackupFile, ws: Id): Record<BackupTable, { column
   const optField = col(t.field_options, 'field_id');
   const tfvTx = col(t.transaction_field_values, 'transaction_id');
   const chAction = col(t.audit_log_changes, 'action_id');
+  const debts = byWs('debts');
+  const schedules = byWs('schedules');
+  const debtIds = idsOf(debts);
+  const scheduleIds = idsOf(schedules);
+  const byParent = (table: BackupTable, column: string, ids: ReadonlySet<SqlValue>) => {
+    const at = col(t[table], column);
+    return pick(table, (r) => ids.has(cell(r, at)));
+  };
+  // Con ids nuevos cambia el contenido que se selló: ni la cadena ni los sellos ni los códigos del original
+  // valen aquí. El libro importado estrena cadena con la acción que lo importa.
+  const none = (table: BackupTable) => pick(table, () => false);
   const setScope = col(t.settings, 'scope_id');
   const setKey = col(t.settings, 'key');
   return {
@@ -515,6 +616,17 @@ function rowsOfWorkspace(file: BackupFile, ws: Id): Record<BackupTable, { column
     audit_log: audit,
     audit_log_changes: pick('audit_log_changes', (r) => actionIds.has(cell(r, chAction))),
     settings: pick('settings', (r) => cell(r, setScope) === ws && !isLocalOnlySetting(String(cell(r, setKey)))),
+    debts,
+    debt_entries: byParent('debt_entries', 'debt_id', debtIds),
+    schedules,
+    schedule_field_values: byParent('schedule_field_values', 'schedule_id', scheduleIds),
+    schedule_occurrences: byParent('schedule_occurrences', 'schedule_id', scheduleIds),
+    audit_chain: none('audit_chain'),
+    audit_seals: none('audit_seals'),
+    period_closings: byWs('period_closings'),
+    cash_counts: byWs('cash_counts'),
+    signal_reviews: byWs('signal_reviews'),
+    verification_codes: none('verification_codes'),
   };
 }
 
@@ -708,6 +820,7 @@ export function createBackupService(deps: CoreDeps, options: BackupServiceOption
             [AUTO_COPY_KEY, JSON.stringify({ name: copy.name, createdAt: copy.createdAt, backup: JSON.parse(copy.json) }), now],
           );
         }
+        await ctx.tx.run('DELETE FROM sys_unsealed');
         for (const table of [...BACKUP_TABLES].reverse()) {
           await ctx.tx.run(table === 'settings' ? `DELETE FROM settings WHERE ${LOCAL_ONLY_SQL}` : `DELETE FROM ${table}`);
         }

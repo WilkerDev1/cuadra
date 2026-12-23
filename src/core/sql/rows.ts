@@ -1,5 +1,5 @@
 // Mapeo fila SQL ↔ tipo de dominio (ARCHITECTURE.md 2.2, 3.2). Las formas `*Record` reflejan las columnas
-// de 001_init.sql tal cual (snake_case, 0/1, JSON en texto); los servicios leen con ellas y convierten aquí.
+// de las migraciones tal cual (snake_case, 0/1, JSON en texto); los servicios leen con ellas y convierten aquí.
 // Son `type` (no `interface`) para que cumplan `Row` y se puedan usar en `tx.all<WorkspaceRecord>(…)`.
 import { DomainError } from '../errors';
 import type { SqlValue } from '../ports';
@@ -197,6 +197,108 @@ export type AuditChangeRecord = {
   new_value: string | null;
 };
 
+export type ScheduleRecord = {
+  id: string;
+  workspace_id: string;
+  kind: string;
+  account_id: string;
+  to_account_id: string | null;
+  amount_minor: number;
+  amount_is_estimate: number;
+  description: string;
+  notes: string;
+  debt_id: string | null;
+  freq: string;
+  every: number;
+  days: string | null;
+  weekend: string;
+  start_date: string;
+  end_date: string | null;
+  max_times: number | null;
+  mode: string;
+  paused_at: string | null;
+  ended_at: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type ScheduleFieldValueRecord = Omit<FieldValueRecord, 'transaction_id'> & { schedule_id: string };
+
+export type ScheduleOccurrenceRecord = {
+  schedule_id: string;
+  due_date: string;
+  status: string;
+  transaction_id: string | null;
+  resolved_at: string;
+};
+
+export type DebtRecord = {
+  id: string;
+  workspace_id: string;
+  side: string;
+  name: string;
+  notes: string;
+  due_date: string | null;
+  settled_at: string | null;
+  settled_as: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type DebtEntryRecord = {
+  id: string;
+  debt_id: string;
+  kind: string;
+  amount_minor: number | null;
+  date: string;
+  note: string;
+  transaction_id: string | null;
+  voided_at: string | null;
+  created_at: string;
+};
+
+export type AuditChainRecord = { action_id: string; scope: string; pos: number; prev_hash: string; hash: string };
+export type AuditSealRecord = { transaction_id: string; action_id: string; hash: string };
+
+export type PeriodClosingRecord = {
+  id: string;
+  workspace_id: string;
+  through_date: string;
+  note: string;
+  snapshot: string;
+  closed_at: string;
+  reopened_at: string | null;
+  reopen_reason: string | null;
+};
+
+export type CashCountRecord = {
+  id: string;
+  workspace_id: string;
+  account_id: string;
+  date: string;
+  expected_minor: number;
+  counted_minor: number;
+  breakdown: string | null;
+  note: string;
+  adjustment_transaction_id: string | null;
+  created_at: string;
+};
+
+export type SignalReviewRecord = { id: string; workspace_id: string; signal_key: string; note: string; reviewed_at: string };
+
+export type VerificationCodeRecord = {
+  id: string;
+  workspace_id: string;
+  code: string;
+  kind: string;
+  subject_id: string | null;
+  title: string;
+  content: string;
+  chain_pos: number;
+  chain_hash: string;
+  created_at: string;
+};
+
 export type SettingRecord = { scope_id: string; key: string; value: string; updated_at: string };
 
 /** Columnas en orden de DDL, para SELECT e INSERT. */
@@ -239,6 +341,34 @@ export const COLUMNS = {
   ],
   audit_log_changes: ['action_id', 'ord', 'entity_id', 'path', 'old_value', 'new_value'],
   settings: ['scope_id', 'key', 'value', 'updated_at'],
+  schedules: [
+    'id', 'workspace_id', 'kind', 'account_id', 'to_account_id', 'amount_minor', 'amount_is_estimate', 'description',
+    'notes', 'debt_id', 'freq', 'every', 'days', 'weekend', 'start_date', 'end_date', 'max_times', 'mode',
+    'paused_at', 'ended_at', 'created_at', 'updated_at',
+  ],
+  schedule_field_values: [
+    'schedule_id', 'field_id', 'value_text', 'value_number', 'value_date', 'value_option_id', 'value_bool',
+  ],
+  schedule_occurrences: ['schedule_id', 'due_date', 'status', 'transaction_id', 'resolved_at'],
+  debts: [
+    'id', 'workspace_id', 'side', 'name', 'notes', 'due_date', 'settled_at', 'settled_as', 'created_at', 'updated_at',
+  ],
+  debt_entries: [
+    'id', 'debt_id', 'kind', 'amount_minor', 'date', 'note', 'transaction_id', 'voided_at', 'created_at',
+  ],
+  audit_chain: ['action_id', 'scope', 'pos', 'prev_hash', 'hash'],
+  audit_seals: ['transaction_id', 'action_id', 'hash'],
+  period_closings: [
+    'id', 'workspace_id', 'through_date', 'note', 'snapshot', 'closed_at', 'reopened_at', 'reopen_reason',
+  ],
+  cash_counts: [
+    'id', 'workspace_id', 'account_id', 'date', 'expected_minor', 'counted_minor', 'breakdown', 'note',
+    'adjustment_transaction_id', 'created_at',
+  ],
+  signal_reviews: ['id', 'workspace_id', 'signal_key', 'note', 'reviewed_at'],
+  verification_codes: [
+    'id', 'workspace_id', 'code', 'kind', 'subject_id', 'title', 'content', 'chain_pos', 'chain_hash', 'created_at',
+  ],
 } as const;
 
 /** "t.id, t.workspace_id, …" para SELECT con alias. */

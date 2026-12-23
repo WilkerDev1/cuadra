@@ -3,6 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { DomainError } from '../core/errors';
 import type { SqlDriver, SqlExecutor } from '../core/ports';
+import { COLUMNS } from '../core/sql/rows';
 import { compareVersions, SqlError } from './errors';
 import { migrate } from './migrate';
 import { openNodeDriver } from './node/nodeDriver';
@@ -97,7 +98,7 @@ async function setup(): Promise<void> {
 const enterMaintenance = (ex: SqlExecutor) =>
   ex.run("INSERT INTO settings (scope_id, key, value, updated_at) VALUES ('', 'sys.maintenance', 'true', ?)", [T]);
 
-describe('001_init.sql sobre SQLite real', () => {
+describe('esquema sobre SQLite real', () => {
   it('node:sqlite trae SQLite >= 3.45 (Node 26 → 3.54.1)', async () => {
     const { v } = (await db.get<{ v: string }>('SELECT sqlite_version() AS v'))!;
     expect(db.info.sqliteVersion).toBe(v);
@@ -110,22 +111,42 @@ describe('001_init.sql sobre SQLite real', () => {
     );
     expect(tables.map((t) => t.name).sort()).toEqual([
       'accounts',
+      'audit_chain',
       'audit_log',
       'audit_log_changes',
+      'audit_seals',
       'batches',
+      'cash_counts',
+      'debt_entries',
+      'debts',
       'field_options',
       'fields',
+      'period_closings',
       'saved_views',
+      'schedule_field_values',
+      'schedule_occurrences',
+      'schedules',
       'schema_migrations',
       'settings',
+      'signal_reviews',
+      'sys_unsealed',
       'transaction_field_values',
       'transactions',
+      'verification_codes',
       'workspaces',
     ]);
     expect(tables.every((t) => Number(t.strict) === 1)).toBe(true);
     expect(await db.get('PRAGMA integrity_check')).toEqual({ integrity_check: 'ok' });
     const triggers = await db.all("SELECT name FROM sqlite_master WHERE type = 'trigger'");
-    expect(triggers.length).toBe(16);
+    expect(triggers.length).toBe(51);
+  });
+
+  it('COLUMNS (core/sql/rows.ts) tiene exactamente las columnas de cada tabla, en su orden', async () => {
+    const real: Record<string, string[]> = {};
+    for (const table of Object.keys(COLUMNS)) {
+      real[table] = (await db.all<{ name: string }>(`SELECT name FROM pragma_table_info('${table}') ORDER BY cid`)).map((c) => c.name);
+    }
+    expect(real).toEqual(COLUMNS);
   });
 
   describe('nada se borra', () => {

@@ -1,6 +1,7 @@
-// SHA-256 en JS puro para el checksum de las migraciones.
+// SHA-256 en JS puro para el checksum de las migraciones y la cadena del historial.
 // No usa crypto.subtle porque solo existe en contextos seguros: abrir la app por http://<ip-lan>
-// (probar en el teléfono) no debe impedir migrar. Las migraciones son de pocos KB: el coste es nulo.
+// (probar en el teléfono) no debe impedir migrar ni guardar. Además es síncrono: sellar cientos de
+// movimientos dentro de una transacción no cuesta una vuelta al bucle de eventos por cada uno.
 
 const K = new Uint32Array([
   0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
@@ -25,7 +26,7 @@ export function sha256Hex(input: string | Uint8Array): string {
   bytes.set(data);
   bytes[data.length] = 0x80;
   const view = new DataView(bytes.buffer);
-  // Longitud en bits como entero de 64 bits big-endian (las migraciones nunca pasan de 2^32 bits).
+  // Longitud en bits como entero de 64 bits big-endian.
   view.setUint32(paddedLength - 8, Math.floor(bitLength / 0x100000000));
   view.setUint32(paddedLength - 4, bitLength >>> 0);
 

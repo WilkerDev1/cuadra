@@ -66,6 +66,9 @@ export default {
   'audit.view.duplicate': 'Se duplicó una vista como «{name}»',
   'audit.view.remove': 'Se quitó la vista «{name}»',
 
+  // ── Verificación ──
+  'audit.integrity.start': '{movements, plural, =0 {Se activó la verificación} one {Se activó la verificación con # movimiento} other {Se activó la verificación con # movimientos}}',
+
   // ── Ajustes ──
   'audit.settings': 'Se cambiaron los ajustes',
 } as const;

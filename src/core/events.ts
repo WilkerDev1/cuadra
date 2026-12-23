@@ -12,7 +12,16 @@ export type TableName =
   | 'field_options'
   | 'saved_views'
   | 'audit_log'
-  | 'settings';
+  | 'settings'
+  | 'schedules'
+  | 'schedule_field_values'
+  | 'schedule_occurrences'
+  | 'debts'
+  | 'debt_entries'
+  | 'period_closings'
+  | 'cash_counts'
+  | 'signal_reviews'
+  | 'verification_codes';
 
 export const TABLE_NAMES = [
   'workspaces',
@@ -25,6 +34,15 @@ export const TABLE_NAMES = [
   'saved_views',
   'audit_log',
   'settings',
+  'schedules',
+  'schedule_field_values',
+  'schedule_occurrences',
+  'debts',
+  'debt_entries',
+  'period_closings',
+  'cash_counts',
+  'signal_reviews',
+  'verification_codes',
 ] as const satisfies readonly TableName[];
 
 export interface ChangeEvent {

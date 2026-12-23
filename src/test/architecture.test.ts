@@ -70,9 +70,9 @@ export function checkInternal(from: Node, to: Node): Verdict {
       return deny('core solo importa core y templates/schema');
     case 'data':
       if (to.layer === 'data') return null;
-      if (to.path === 'core/ports' || to.path === 'core/errors') return null;
+      if (['core/ports', 'core/errors', 'core/sha256'].includes(to.path)) return null;
       if (to.layer === 'data-node') return deny('data/node es solo para pruebas');
-      return deny('data solo importa core/ports y core/errors');
+      return deny('data solo importa core/ports, core/errors y core/sha256');
     case 'data-node':
       if (to.layer === 'data-node' || to.layer === 'data') return null;
       if (to.path === 'core/ports' || to.path === 'core/errors') return null;

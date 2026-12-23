@@ -12,6 +12,7 @@ import { createBatchesService, type BatchesService } from './services/batches';
 import { createDemoService, type DemoService } from './services/demo';
 import { createFieldsService, type FieldsService } from './services/fields';
 import { createImportCsvService, type ImportCsvService } from './services/importCsv';
+import { createIntegrityService, type IntegrityService } from './services/integrity';
 import { createQueriesService, type QueriesService } from './services/queries';
 import { createReportsService, type ReportsService } from './services/reports';
 import { createSettingsService, type SettingsService } from './services/settings';
@@ -59,6 +60,8 @@ export interface Cuadra {
   readonly backup: BackupService;
   readonly importCsv: ImportCsvService;
   readonly demo: DemoService;
+  /** Cadena del historial y sellos de los movimientos. */
+  readonly integrity: IntegrityService;
   /** Se emite tras cada COMMIT con las tablas tocadas. La UI invalida consultas con esto. */
   subscribe(listener: (e: ChangeEvent) => void): () => void;
   readonly info: { driver: SqlDriverInfo; schemaVersion: number };
@@ -98,6 +101,7 @@ export function createCuadra(deps: CuadraDeps): Cuadra {
     }),
     importCsv: createImportCsvService(core),
     demo: createDemoService(core),
+    integrity: createIntegrityService(core),
     subscribe: (listener) => events.subscribe(listener),
     info: Object.freeze({ driver: deps.driver.info, schemaVersion: deps.schemaVersion ?? 0 }),
   };

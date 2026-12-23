@@ -3,7 +3,11 @@
 //
 // Patrón obligatorio dentro de fn: (1) leer estado previo, (2) validar duro → DomainError, (3) escribir,
 // (4) ctx.audit.record con el diff, (5) ctx.touch(...). Si no se toca ninguna tabla no hay evento.
+// Antes del COMMIT, la acción entra en la cadena del historial y sella los movimientos que tocó
+// (integrity/seal.ts). Tocar movimientos sin dejar acción es un fallo de programación: se deshace todo.
 import type { ChangeEvent, EventBus, TableName } from './events';
+import { DomainError } from './errors';
+import { sealAction } from './integrity/seal';
 import type { Clock, IdGen, SqlDriver, SqlExecutor } from './ports';
 import type { AuditWriter } from './services/audit';
 import type { Id, Mutation, Warning } from './types';
@@ -74,11 +78,18 @@ export async function mutate<T>(
         }
       },
     };
+    let result: T;
     try {
-      return await fn(ctx);
+      result = await fn(ctx);
     } finally {
       open = false;
     }
+    // El historial se encadena aquí, con todo ya escrito: ningún servicio puede olvidarse de hacerlo.
+    if (auditActionId !== null) await sealAction(tx, auditActionId);
+    else if (touched.has('transactions') || touched.has('transaction_field_values')) {
+      throw new DomainError('write_without_history', { reason });
+    }
+    return result;
   });
 
   if (touched.size > 0) {

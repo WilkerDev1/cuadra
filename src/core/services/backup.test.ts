@@ -1,6 +1,7 @@
 // Respaldo JSON versionado (ARCHITECTURE.md 3.7, pruebas 90–94). Los datos se siembran con SQL directo:
 // el respaldo es un volcado de tablas y no depende de los servicios de movimientos ni de estructura.
 import { afterEach, describe, expect, it } from 'vitest';
+import { LATEST_SCHEMA_VERSION } from '../../data/migrations';
 import { createTestCuadra, type TestCuadra } from '../../test/harness';
 import { encryptText } from '../crypto';
 import { isDomainError } from '../errors';
@@ -187,6 +188,17 @@ const PK: Record<string, string> = {
   audit_log: 'id',
   audit_log_changes: 'action_id, ord',
   settings: 'scope_id, key',
+  debts: 'id',
+  debt_entries: 'id',
+  schedules: 'id',
+  schedule_field_values: 'schedule_id, field_id',
+  schedule_occurrences: 'schedule_id, due_date',
+  audit_chain: 'scope, pos',
+  audit_seals: 'action_id, transaction_id',
+  period_closings: 'id',
+  cash_counts: 'id',
+  signal_reviews: 'id',
+  verification_codes: 'id',
 };
 
 /** Todas las filas respaldables (sin claves sys.* ni la acción backup_restore que añade la restauración). */
@@ -198,6 +210,9 @@ async function dump(tx: SqlExecutor, opts: { skipRestoreAction?: boolean } = {})
     if (table === 'audit_log' && opts.skipRestoreAction) where = "WHERE action <> 'backup_restore'";
     if (table === 'audit_log_changes' && opts.skipRestoreAction) {
       where = "WHERE action_id NOT IN (SELECT id FROM audit_log WHERE action = 'backup_restore')";
+    }
+    if (table === 'audit_chain' && opts.skipRestoreAction) {
+      where = "WHERE scope <> ''"; // restaurar deja su acción en la cadena de la instalación
     }
     out[table] = await tx.all(`SELECT * FROM ${table} ${where} ORDER BY ${PK[table]}`);
   }
@@ -517,7 +532,7 @@ describe('backup', () => {
     const wrong = await backup.inspect(out.text, { password: 'otra' });
     expect(wrong).toMatchObject({ ok: false, encrypted: true, error: 'wrong_password' });
     const open = await backup.inspect(out.text, { password: 'clave segura' });
-    expect(open).toMatchObject({ ok: true, encrypted: true, scope: 'all', formatVersion: 1, schemaVersion: 1, needsUpgrade: false });
+    expect(open).toMatchObject({ ok: true, encrypted: true, scope: 'all', formatVersion: 1, schemaVersion: LATEST_SCHEMA_VERSION, needsUpgrade: false });
     expect(open.workspaces).toEqual([
       { id: s.wsA, name: 'Colmado La Esquina', transactions: 7, accounts: 2 },
       { id: s.wsB, name: 'Finanzas personales', transactions: 1, accounts: 1 },
