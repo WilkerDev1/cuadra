@@ -11,7 +11,7 @@ import { atLeast, useBreakpoint } from '../../../app/state/breakpoint';
 import { errorMessage } from '../../../app/data/errorMessage';
 import { useT } from '../../../i18n';
 import { formatDate, getLocale } from '../../../i18n/format';
-import { AmountText, Banner, Button, EmptyState, ListRow, Skeleton, amountParts, cx } from '../../../ui';
+import { AmountText, Banner, Button, EmptyState, ListRow, Skeleton, cx, useAmountString } from '../../../ui';
 import { activeDayIndex, collapseTransfers, groupByDay, padSeq, type DayItem, type LedgerItem } from '../logic/days';
 import { isDateLimited } from '../logic/filterChips';
 import { useCurrency, useLookups } from '../data';
@@ -241,8 +241,9 @@ function LedgerRows({
   const { v, virtual, active } = useLedgerVirtualizer(items, { margin, estimate: rowPx, sticky: true, onEnd });
   const text = useRowText();
   const actions = useRowActions(onVoid);
+  const amountString = useAmountString();
   // Saldo corrido bajo el monto: texto en --ink-3 (DESIGN §10.5), con el signo menos tipográfico.
-  const money = (m: number) => amountParts(m, { locale: getLocale(), currency: ctx.currency }).text;
+  const money = (m: number) => amountString(m, { locale: getLocale(), currency: ctx.currency });
 
   return (
     <div ref={ref} role="list" aria-label={t('ledger.list.label')} className="lg-vlist" style={{ blockSize: v.getTotalSize() }}>

@@ -2,7 +2,7 @@ import { ChevronDown, CircleAlert, FileUp, Sparkles } from 'lucide-react';
 import { useRef, useState, type CSSProperties } from 'react';
 import { useCuadra } from '../../../app/data/CuadraProvider';
 import { useT } from '../../../i18n';
-import { Banner, Button, Card, Chip, Field, Input, Select } from '../../../ui';
+import { Banner, Button, Card, Chip, Field, Input, prefersReducedMotion, Select } from '../../../ui';
 import { workspaceTint } from '../tint';
 import { useDraft } from '../draft';
 import { selectedEntry, type TemplateEntry } from '../entries';
@@ -19,8 +19,7 @@ import { TemplatePreviewView } from './TemplatePreviewView';
 /** Tras abrir un lomo, lo deja a la vista cuando termina de desplegarse (la barra de abajo no lo tapa). */
 function keepInView(el: Element | null): void {
   if (el === null) return;
-  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  window.setTimeout(() => el.scrollIntoView({ block: 'nearest', behavior: reduce ? 'auto' : 'smooth' }), 340);
+  window.setTimeout(() => el.scrollIntoView({ block: 'nearest', behavior: prefersReducedMotion() ? 'auto' : 'smooth' }), 340);
 }
 
 const OPTIONS = CURRENCIES.map((c: CurrencyOption) => ({ value: c.code, label: currencyLabel(c) }));

@@ -4,7 +4,7 @@ import { useParams } from 'react-router';
 import { Money } from '../../core';
 import { useT } from '../../i18n';
 import { getLocale } from '../../i18n/format';
-import { cx, SpaceMark } from '../../ui';
+import { cx, maskedAmount, SpaceMark, useAmountsHidden } from '../../ui';
 import { htmlAttrs, lightDismissFallback } from '../../ui/lib';
 import { useAuth } from '../data/auth';
 import { useWorkspaces } from '../data/hooks';
@@ -40,6 +40,7 @@ function PaletteDialog({ open }: { open: boolean }) {
   const listId = useId();
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
+  const hidden = useAmountsHidden();
 
   const items = useMemo(
     () =>
@@ -51,13 +52,13 @@ function PaletteDialog({ open }: { open: boolean }) {
             nav,
             sections: [...wsSections, ...rootSections],
             workspaces: workspaces.data ?? [],
-            formatMoney: (minor, currency) => Money.format(minor, { locale: getLocale(), currency }),
+            formatMoney: (minor, currency) => (hidden ? maskedAmount(currency) : Money.format(minor, { locale: getLocale(), currency })),
             authEnabled: auth.enabled,
             theme,
             modules,
           })
         : [],
-    [open, t, wsId, quickActions, nav, wsSections, rootSections, workspaces.data, auth.enabled, theme, modules],
+    [open, t, wsId, quickActions, nav, wsSections, rootSections, workspaces.data, auth.enabled, theme, modules, hidden],
   );
   const results = useMemo(() => filterPalette(items, query), [items, query]);
 

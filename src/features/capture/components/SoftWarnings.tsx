@@ -1,15 +1,14 @@
 // Avisos suaves en vivo (duplicado, saldo negativo, fecha lejana…): una línea discreta por aviso, nunca bloquean.
 import { CircleAlert } from 'lucide-react';
-import { useAccounts } from '../../../app/data/hooks';
+import { useAccounts, useMoneyFormat } from '../../../app/data/hooks';
 import type { Warning } from '../../../core';
 import { useT } from '../../../i18n';
 import { formatDate } from '../../../i18n/format';
-import { useSignedAmount } from '../hooks';
 
 export function SoftWarnings({ warnings }: { warnings: readonly Warning[] }) {
   const t = useT('capture');
   const accounts = useAccounts({ includeArchived: true }).data ?? [];
-  const money = useSignedAmount();
+  const money = useMoneyFormat();
   const text = (w: Warning): string | null => {
     switch (w.code) {
       case 'zero_amount':

@@ -1,8 +1,12 @@
+import { flushSync } from 'react-dom';
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type { Id } from '../../core';
 import type { SpaceProfile } from '../data/spaceProfile';
+import { applyLessMotion } from './lessMotion';
+import { applyPrefs, DEFAULT_PREFS, readPrefs, type DevicePrefs } from './prefs';
 import { applyTheme } from './theme';
+import { setAmountsHidden } from '../../ui/domain/hidden';
 
 export type ThemeChoice = 'system' | 'light' | 'dark';
 
@@ -38,6 +42,12 @@ export interface UiState {
   profiles: Record<Id, SpaceProfile>;
   rememberProfile(id: Id, profile: SpaceProfile): void;
   setTheme(theme: ThemeChoice): void;
+  /** Lo demás de Apariencia, Formatos y Seguridad que es de este aparato. */
+  prefs: DevicePrefs;
+  setPref<K extends keyof DevicePrefs>(key: K, value: DevicePrefs[K]): void;
+  /** Con los montos escondidos, la persona pidió verlos. Dura lo que la app esté delante. */
+  peeking: boolean;
+  setPeeking(on: boolean): void;
   setLastWorkspaceId(id: Id | null): void;
   pushToast(toast: Omit<Toast, 'id'>): number;
   dismissToast(id: number): void;
@@ -72,6 +82,10 @@ export const useUiStore = create<UiState>()(
       profiles: {},
       rememberProfile: (id, profile) => set((s) => (JSON.stringify(s.profiles[id]) === JSON.stringify(profile) ? s : { profiles: { ...s.profiles, [id]: profile } })),
       setTheme: (theme) => set({ theme }),
+      prefs: DEFAULT_PREFS,
+      setPref: (key, value) => set((s) => ({ prefs: { ...s.prefs, [key]: value }, ...(key === 'hideAmounts' ? { peeking: false } : {}) })),
+      peeking: false,
+      setPeeking: (peeking) => set({ peeking }),
       setLastWorkspaceId: (lastWorkspaceId) => set({ lastWorkspaceId }),
       pushToast: (toast) => {
         toastSeq += 1;
@@ -87,7 +101,11 @@ export const useUiStore = create<UiState>()(
     {
       name: 'cuadra.ui',
       version: 1,
-      partialize: (s) => ({ theme: s.theme, lastWorkspaceId: s.lastWorkspaceId, singleKeyShortcuts: s.singleKeyShortcuts, railOpen: s.railOpen, profiles: s.profiles }),
+      partialize: (s) => ({ theme: s.theme, lastWorkspaceId: s.lastWorkspaceId, singleKeyShortcuts: s.singleKeyShortcuts, railOpen: s.railOpen, profiles: s.profiles, prefs: s.prefs }),
+      merge: (saved, current) => {
+        const from = (saved ?? {}) as Partial<UiState>;
+        return { ...current, ...from, prefs: readPrefs(from.prefs) };
+      },
       storage: {
         getItem: (name) => {
           try {
@@ -116,10 +134,28 @@ export const useUiStore = create<UiState>()(
   ),
 );
 
-// El tema se aplica nada más cargar el módulo (antes de que la base abra) y con cada cambio: sin parpadeo de claro a oscuro.
+// El tema y las preferencias se aplican nada más cargar el módulo (antes de que la base abra) y con cada cambio: sin
+// parpadeo de claro a oscuro ni letra que crece delante de ti.
 if (typeof document !== 'undefined') {
-  applyTheme(useUiStore.getState().theme);
+  const { theme, prefs } = useUiStore.getState();
+  applyTheme(theme);
+  applyPrefs(prefs);
+  if (prefs.lessMotion) applyLessMotion(true);
+  setAmountsHidden(prefs.hideAmounts);
   useUiStore.subscribe((state, prev) => {
     if (state.theme !== prev.theme) applyTheme(state.theme);
+    if (state.prefs !== prev.prefs) applyPrefs(state.prefs);
+    setAmountsHidden(state.prefs.hideAmounts && !state.peeking);
+    if (state.prefs.lessMotion !== prev.prefs.lessMotion) applyLessMotion(state.prefs.lessMotion);
+  });
+  // Al irse de la app vuelven a taparse: quien la abra después no se encuentra las cifras a la vista.
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden && useUiStore.getState().peeking) useUiStore.getState().setPeeking(false);
+  });
+  // Un informe impreso sin cifras no sirve: el papel sale entero.
+  window.addEventListener('beforeprint', () => flushSync(() => setAmountsHidden(false)));
+  window.addEventListener('afterprint', () => {
+    const { prefs: now, peeking } = useUiStore.getState();
+    setAmountsHidden(now.hideAmounts && !peeking);
   });
 }
