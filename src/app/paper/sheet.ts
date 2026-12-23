@@ -1,8 +1,9 @@
 // Lo común de los papeles que se entregan: quién lo da, qué es, de quién es y una tabla que sigue en otra hoja si no cabe.
-import { textWidth, wrapText } from '../../../app/paper/metrics';
-import { imageSize, PAGE, rule, text, type Mark } from '../../../app/paper/paper';
-import { formatTaxId, guessTaxId, type IsoDate, type Issuer, type Minor } from '../../../core';
-import type { TFunction } from '../../../i18n';
+import { formatTaxId, guessTaxId, Money, type Currency, type IsoDate, type Issuer, type Minor } from '../../core';
+import type { TFunction } from '../../i18n';
+import { formatDate, getLocale } from '../../i18n/format';
+import { textWidth, wrapText } from './metrics';
+import { imageSize, PAGE, rule, text, type Mark } from './paper';
 
 export interface PaperWords {
   t: TFunction;
@@ -11,6 +12,12 @@ export interface PaperWords {
   /** Sin él, para las columnas. */
   plain: (minor: Minor) => string;
   date: (iso: IsoDate) => string;
+}
+
+/** Las palabras del papel. En lo que se entrega los montos van siempre a la vista, también con «Esconder montos». */
+export function paperWords(t: PaperWords['t'], currency: Currency): PaperWords {
+  const plain = (minor: Minor) => Money.format(minor, { locale: getLocale(), currency, display: 'none' });
+  return { t, plain, money: (minor) => Money.format(minor, { locale: getLocale(), currency }), date: (iso) => formatDate(iso) };
 }
 
 export const MARGIN = 48;
