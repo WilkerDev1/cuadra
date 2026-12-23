@@ -48,6 +48,12 @@ export const GOAL_TABLES: TableName[] = ['goals', 'goal_moves'];
 export const UPCOMING_TABLES: TableName[] = [
   'transactions', 'transaction_groups', 'accounts', 'schedules', 'schedule_field_values', 'schedule_occurrences', 'debts', 'debt_entries', 'card_terms', 'goals', 'goal_moves', 'settings',
 ];
+/** Un conteo y con qué se compara. */
+const CASH_TABLES: TableName[] = ['cash_counts', 'transactions', 'accounts'];
+/** Una conciliación: lo del banco, lo del libro y lo que el libro propone para lo que falta. */
+const STATEMENT_TABLES: TableName[] = [
+  'statements', 'statement_lines', 'statement_items', 'transactions', 'transaction_field_values', 'transaction_groups', 'accounts', 'schedules', 'schedule_occurrences', 'debts', 'debt_entries', 'field_options',
+];
 const SAN_TABLES: TableName[] = ['sans', 'san_members', 'san_payments', 'schedules', 'schedule_occurrences', 'transactions', 'accounts'];
 
 export interface TxPage {
@@ -72,6 +78,17 @@ export const queryDefs = {
     def(['accounts.list', ws, opts?.includeArchived ?? false, opts?.asOf ?? null], ['accounts', 'transactions', ...GOAL_TABLES], (c) =>
       c.accounts.list(ws, opts),
     ),
+  /** Las cuentas con lo que hay que saber de cada una: qué queda disponible, si alcanza y cuándo se contó o se concilió. */
+  accountsOverview: (ws: Id) => def(['accounts.overview', ws], [...UPCOMING_TABLES, 'cash_counts', 'statements'], (c) => c.accounts.overview(ws)),
+  archiveCheck: (ws: Id, accountId: Id) => def(['accounts.archiveCheck', ws, accountId], [...UPCOMING_TABLES, 'statements'], (c) => c.accounts.archiveCheck(accountId)),
+  cashExpected: (ws: Id, accountId: Id) => def(['cash.expected', ws, accountId], CASH_TABLES, (c) => c.cash.expected(accountId)),
+  cashExplain: (ws: Id, accountId: Id, differenceMinor: number) => def(['cash.explain', ws, accountId, differenceMinor], CASH_TABLES, (c) => c.cash.explain(accountId, differenceMinor)),
+  cashDeposit: (ws: Id, accountId: Id) => def(['cash.deposit', ws, accountId], CASH_TABLES, (c) => c.cash.deposit(accountId)),
+  cashCount: (ws: Id, id: Id) => def(['cash.get', ws, id], CASH_TABLES, (c) => c.cash.get(id)),
+  cashCounts: (ws: Id, accountId: Id) => def(['cash.list', ws, accountId], CASH_TABLES, (c) => c.cash.list(ws, { accountId })),
+  statement: (ws: Id, id: Id) => def(['reconciliation.get', ws, id], STATEMENT_TABLES, (c) => c.reconciliation.get(id)),
+  openStatement: (ws: Id, accountId: Id) => def(['reconciliation.current', ws, accountId], STATEMENT_TABLES, (c) => c.reconciliation.current(accountId)),
+  statements: (ws: Id, accountId: Id) => def(['reconciliation.history', ws, accountId], ['statements', 'statement_lines', 'statement_items', 'accounts'], (c) => c.reconciliation.history(accountId)),
   balances: (ws: Id, opts?: { asOf?: IsoDate }) =>
     def(['queries.balances', ws, opts?.asOf ?? null], ['accounts', 'transactions'], (c) => c.queries.balances(ws, opts)),
   balanceSeries: (ws: Id, input: { accountIds?: Id[]; period: DateRange; unit: 'day' | 'month' }) =>
