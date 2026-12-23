@@ -633,6 +633,7 @@ export type { DifferenceHint, DifferencePart, DifferencePartCode, LineState, Sta
 export { MAX_STATEMENT_BYTES, MAX_STATEMENT_LINES, type StatementFileReason } from './statements/limits';
 export type { MatchReason, NearMatch } from './statements/match';
 export { pairGap, type PairGap, type PairProblem } from './statements/pair';
+export { reopenBlock, type ReopenBlock } from './statements/reopen';
 export type { StatementSource } from './statements/read';
 export type { ParsedLine, ParsedStatement, SignSource, SkippedRow, StatementFormat, StatementLayout, StatementNote, StatementTable } from './statements/types';
 export { isDone as isMonthDone, type ClientRow, type ClientsService, type MonthStep } from './services/clients';
