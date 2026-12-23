@@ -96,12 +96,14 @@ export function Sheet({ open, onClose, title, variant = 'auto', height = 'tall',
       aria-labelledby={titleId}
       className={cx('ui-sheet', `ui-sheet--${variant}`, `ui-sheet--h-${height}`, className)}
       style={tint === undefined ? undefined : ({ '--sheet-tint': tint } as CSSProperties)}
+      // React propaga `cancel` y `close` por su árbol: los de un diálogo abierto dentro de la hoja no son de la hoja.
       onCancel={(e) => {
+        if (e.target !== e.currentTarget) return;
         e.preventDefault();
         request();
       }}
-      onClose={() => {
-        if (open) onClose();
+      onClose={(e) => {
+        if (open && e.target === e.currentTarget) onClose();
       }}
       {...htmlAttrs({ closedby: 'any' })}
     >
@@ -168,8 +170,8 @@ export function Dialog({ open, onClose, variant = 'confirm', title, description,
       aria-labelledby={titleId}
       aria-describedby={description === undefined ? undefined : `${titleId}-d`}
       className={cx('ui-dialog', `ui-dialog--${variant}`)}
-      onClose={() => {
-        if (open) onClose();
+      onClose={(e) => {
+        if (open && e.target === e.currentTarget) onClose();
       }}
       {...htmlAttrs({ closedby: 'any' })}
     >
