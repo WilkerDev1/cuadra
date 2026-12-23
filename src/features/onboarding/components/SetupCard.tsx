@@ -1,5 +1,5 @@
 import { CreditCard, HandCoins, KeyRound, Repeat2, type LucideIcon } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useWorkspace } from '../../../app/data/hooks';
 import { queryDefs } from '../../../app/data/queryDefs';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
@@ -13,9 +13,9 @@ import { getLocale } from '../../../i18n/format';
 import { ACCOUNT_ICON, AmountKeypad, Button, List, ListItem, Select, Sheet } from '../../../ui';
 import { FIXED_ICON } from '../icons';
 import { SCREEN_OF } from '../setup';
+import { askNext, taskAfter, useSetupStep, type AmountTask } from '../setupStep';
 import '../onboarding.css';
 
-type AmountTask = Extract<SetupTask, { kind: 'opening' | 'fixed' }>;
 const asksAmount = (t: SetupTask): t is AmountTask => t.kind === 'opening' || t.kind === 'fixed';
 const ICON: Record<Exclude<SetupTask['kind'], 'opening' | 'fixed'>, LucideIcon> = { card: CreditCard, subscriptions: Repeat2, san: HandCoins, lock: KeyRound };
 
@@ -26,7 +26,15 @@ export function SetupCard({ workspaceId }: { workspaceId: Id }) {
   const cuadra = useCuadra();
   const toast = useUiStore((s) => s.pushToast);
   const tasks = useCuadraQuery(queryDefs.setupTasks(workspaceId)).data ?? [];
-  const [open, setOpen] = useState<AmountTask | null>(null);
+  const open = useSetupStep((s) => (s.workspaceId === workspaceId ? s.task : null));
+  const setOpen = (task: AmountTask | null) => askNext(workspaceId, task);
+  // Irse a otra pantalla deja la pregunta; rehacerse Inicio, no: la dirección es la misma.
+  useEffect(
+    () => () => {
+      if (new URL(window.location.hash.slice(1), 'https://cuadra.invalid').pathname !== `/e/${workspaceId}`) askNext(workspaceId, null);
+    },
+    [workspaceId],
+  );
   if (tasks.length === 0) return null;
 
   const nameOf = (task: SetupTask) => (task.kind === 'opening' ? task.name : task.kind === 'fixed' ? t(`onboarding.fixed.${task.fixed.key}`) : t(`onboarding.setup.${task.kind}`));
@@ -34,11 +42,10 @@ export function SetupCard({ workspaceId }: { workspaceId: Id }) {
     void cuadra.profile.dismiss(workspaceId, task.key);
     toast({ message: 'onboarding.setup.dismissed', params: { name: nameOf(task) }, undo: () => void cuadra.profile.dismiss(workspaceId, task.key, false) });
   };
-  const amounts = tasks.filter(asksAmount);
   // Al guardar una, la hoja pasa a la siguiente sin cerrarse: poner tres montos son tres montos, no nueve toques.
   // Se guarda la tarea abierta y no su clave: al anotar el monto la lista se relee sin ella, a veces antes de que el
   // guardado conteste, y la hoja se cerraba a mitad del paso.
-  const after = (task: AmountTask) => setOpen(amounts[amounts.findIndex((a) => a.key === task.key) + 1] ?? null);
+  const after = (task: AmountTask) => taskAfter(tasks, task);
 
   return (
     <section className="setup" aria-labelledby="setup-h">
@@ -62,12 +69,12 @@ export function SetupCard({ workspaceId }: { workspaceId: Id }) {
           />
         ))}
       </List>
-      <AmountSheet workspaceId={workspaceId} task={open} name={open === null ? '' : nameOf(open)} onClose={() => setOpen(null)} onDone={after} onLater={(task) => { later(task); after(task); }} />
+      <AmountSheet workspaceId={workspaceId} task={open} name={open === null ? '' : nameOf(open)} onClose={() => setOpen(null)} after={after} onLater={(task) => { later(task); setOpen(after(task)); }} />
     </section>
   );
 }
 
-function AmountSheet({ workspaceId, task, name, onClose, onDone, onLater }: { workspaceId: Id; task: AmountTask | null; name: string; onClose: () => void; onDone: (t: AmountTask) => void; onLater: (t: AmountTask) => void }) {
+function AmountSheet({ workspaceId, task, name, onClose, after, onLater }: { workspaceId: Id; task: AmountTask | null; name: string; onClose: () => void; after: (t: AmountTask) => AmountTask | null; onLater: (t: AmountTask) => void }) {
   const t = useT();
   const currency = useWorkspace(workspaceId).data?.currency;
   const systemKeyboard = useCuadraQuery(queryDefs.setting('capture.systemKeyboard')).data ?? false;
@@ -77,13 +84,18 @@ function AmountSheet({ workspaceId, task, name, onClose, onDone, onLater }: { wo
   const last = useRef(task);
   if (task !== null) last.current = task;
   const shown = task ?? last.current;
-  const save = useCuadraMutation(async (c, input: { task: AmountTask; amountMinor: number }) => {
+  const save = useCuadraMutation(async (c, input: { task: AmountTask; amountMinor: number; next: AmountTask | null }) => {
+    // Se pasa a la siguiente aquí y no al contestar la pantalla: con el primer monto, la que lo pidió ya no está.
     if (input.task.kind === 'opening') {
       // En una tarjeta, lo que hay es lo que se debe.
       const direction = input.task.type === 'card' ? ('out' as const) : ('in' as const);
-      return { ...(await c.transactions.setOpening(input.task.accountId, { amountMinor: input.amountMinor, direction, date: systemClock.today() })), value: null };
+      const done = await c.transactions.setOpening(input.task.accountId, { amountMinor: input.amountMinor, direction, date: systemClock.today() });
+      askNext(workspaceId, input.next);
+      return { ...done, value: null };
     }
-    return { ...(await c.profile.addFixed(workspaceId, input.task.key, { amountMinor: input.amountMinor, accountId: input.task.accountId!, description: name, ...(day === null ? {} : { day: Number(day) }) })), value: null };
+    const done = await c.profile.addFixed(workspaceId, input.task.key, { amountMinor: input.amountMinor, accountId: input.task.accountId!, description: name, ...(day === null ? {} : { day: Number(day) }) });
+    askNext(workspaceId, input.next);
+    return { ...done, value: null };
   });
   const clear = () => {
     setExpr('');
@@ -128,7 +140,7 @@ function AmountSheet({ workspaceId, task, name, onClose, onDone, onLater }: { wo
           systemKeyboard={systemKeyboard}
           busy={save.isPending}
           onSubmit={(amountMinor) => {
-            save.mutate({ task: shown, amountMinor }, { onSuccess: () => { clear(); onDone(shown); } });
+            save.mutate({ task: shown, amountMinor, next: after(shown) }, { onSuccess: clear });
           }}
         >
           {oneDay === null ? null : (
