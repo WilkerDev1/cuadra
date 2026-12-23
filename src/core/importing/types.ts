@@ -62,6 +62,8 @@ export type ImportIssue =
   | 'total_row'
   | 'title_row'
   | 'voided_row'
+  /** Lo que el banco o la pasarela aún no confirma. */
+  | 'pending'
   /** El otro lado de una transferencia que ya entra con su fila. */
   | 'other_side'
   /** Lo que se supuso y conviene mirar: la fecha de la fila de arriba, la de hoy, o si entró o salió. */

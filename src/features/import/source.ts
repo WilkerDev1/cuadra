@@ -117,10 +117,9 @@ const SKIPPED: Record<SkippedRow['reason'], ImportIssue> = {
   no_amount: 'amount_empty',
   invalid_amount: 'not_a_number',
   both_amounts: 'both_amounts',
-  // No es un aviso del motor: solo lo dicen los extractos, y tiene su frase en la pantalla.
-  pending: 'pending' as ImportIssue,
+  pending: 'pending',
 };
-/** Igual que `pending`: lo dice solo la pantalla. */
+/** No es un aviso del motor: solo lo dice la pantalla. */
 const RECONCILED = 'reconciled' as ImportIssue;
 
 /** OFX, QIF, CAMT o MT940: las líneas las lee quien concilia. Si trae varias cuentas, cada línea dice de cuál es. */

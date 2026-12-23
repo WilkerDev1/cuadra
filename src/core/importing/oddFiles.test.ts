@@ -312,6 +312,11 @@ describe('bancos y pasarelas de fuera', () => {
     expect(await sides('Date,Name,Gross,Fee,Net\n13/06/2026,Cliente,"1,000.00",-54.00,946.00\n14/06/2026,Host,-200.00,0.00,-200.00\n')).toEqual(['+946', '-200']);
     expect(await sides('Fecha,Concepto,Monto bruto,Comisión,Monto neto\n13/06/2026,Cliente,1000,-54,946\n14/06/2026,Host,-200,0,-200\n')).toEqual(['+946', '-200']);
   });
+
+  it('lo cancelado o rechazado no movió dinero, y lo pendiente todavía no', async () => {
+    const states = ['Cancelled', 'Canceled', 'Declined', 'Denied', 'Failed', 'Rechazado', 'Pending', 'Pendiente', 'Completed'];
+    expect(await sides(['Fecha,Concepto,Monto,Estado', ...states.map((s) => `01/06/2026,${s},-5,${s}`)].join('\n'))).toEqual([...Array<string>(6).fill('voided_row'), 'pending', 'pending', '-5']);
+  });
 });
 
 describe('un archivo del banco solo con entradas', () => {

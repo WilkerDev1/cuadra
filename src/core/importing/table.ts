@@ -69,6 +69,9 @@ const CARRIED_RE = /^(?:saldo|balance) (?:anterior|previo|arrastrado|traspasado|
 const SUM_RE = /^(?:gran total|monto total|suma(?:toria)?)(?![a-z])/;
 /** Con fecha, un total solo lo es si su cifra cuadra: «Total» también es una gasolinera. */
 const DATED_TOTAL_RE = /^(?:(?:sub ?|gran |monto )?total(?:es)?|suma(?:toria)?(?: total)?)(?: (?:general|del? .+))?:?$/;
+/** Lo que la columna «Estado» dice que no movió dinero, y lo que todavía no. */
+const VOIDED_RE = /^(?:anulad|cancel|void|denied|declined|rejected|failed|rechazad|fallid|denegad)/;
+const PENDING_RE = /^(?:pending|pendiente)/;
 const AVAILABLE_RE = /^(?:(?:saldo|balance) )?disponible(?: al .+)?:?$|^available balance/;
 /** Saldo final, al cierre o disponible: nunca es un movimiento. */
 export const isBalanceLabel = (text: string): boolean => isClosingLabel(text) || AVAILABLE_RE.test(normalizeSearch(text));
@@ -155,7 +158,7 @@ function optionFinder(field: Field, aliases: Readonly<Record<string, Id>>) {
   };
 }
 
-type Kind = 'total' | 'dated_total' | 'title' | 'voided' | 'opening' | 'movement';
+type Kind = 'total' | 'dated_total' | 'title' | 'voided' | 'pending' | 'opening' | 'movement';
 /** Lo que separa el pie de nuestro Excel: lo que entra y sale, lo que cambia de cuenta, los saldos iniciales y lo programado. */
 type Bucket = 'flow' | 'transfer' | 'opening' | 'scheduled';
 const OWN_TOTALS: Readonly<Record<string, Bucket>> = { 'total transferencias': 'transfer', 'total saldos iniciales': 'opening', 'total programado': 'scheduled' };
@@ -265,7 +268,9 @@ export async function readTable(raw: RawTable, mapping: ColumnMapping, ctx: Read
       if (((isSummaryLabel(label) || SUM_RE.test(label)) && !OPENING_RE.test(label)) || CARRIED_RE.test(label)) return is('total');
       if ((written.length === 1 && money === 'amount_empty') || row.map((c) => normHeader(cellToText(c))).filter((x) => x !== '').join('|') === headerText) return is('title');
     }
-    if (mapping.status !== undefined && /^(?:anulad|cancelad|void)/.test(normalizeSearch(textAt(row, mapping.status.column)))) return is('voided');
+    const status = normalizeSearch(textAt(row, mapping.status?.column));
+    if (VOIDED_RE.test(status)) return is('voided');
+    if (PENDING_RE.test(status)) return is('pending');
     if (date !== null && DATED_TOTAL_RE.test(label)) return is('dated_total');
     return is(OPENING_RE.test(normalizeSearch(description)) || normalizeSearch(textAt(row, typeColumn)) === 'saldo inicial' ? 'opening' : 'movement');
   };
@@ -350,6 +355,7 @@ export async function readTable(raw: RawTable, mapping: ColumnMapping, ctx: Read
     }
     if (s.kind === 'title') return ignored(base, 'title_row');
     if (s.kind === 'voided') return ignored(base, 'voided_row');
+    if (s.kind === 'pending') return ignored(base, 'pending');
 
     const issues = new Set<ImportIssue>();
     let { date } = s;
