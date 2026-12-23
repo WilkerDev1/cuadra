@@ -337,6 +337,76 @@ describe('impuestos que pone el contador', () => {
   });
 });
 
+describe('compras divididas en la copia', () => {
+  const total = async (who: ReturnType<typeof client>) => (await who.accounts.list(b.ws)).reduce((sum, a) => sum + a.balanceMinor, 0);
+  const halves = (aMinor: number, bMinor: number) => ({ parts: [{ amountMinor: aMinor, values: b.cat('Luz') }, { amountMinor: bMinor, values: b.cat('Agua') }] });
+
+  it('dividir una del cliente no viaja a medias: se dice y su dinero no se mueve', async () => {
+    const before = await total(client());
+    await office().transactions.split(b.tx.raro, halves(300_000, 150_000));
+    await classify(b.tx.luz, 'Luz');
+    const { left } = await office().reviews.draft(b.ws);
+    expect(left).toMatchObject([{ what: 'split', count: 1 }]);
+    const seen = await b.giveBack();
+    expect(seen.proposals).toMatchObject([{ op: 'classify', movement: { id: b.tx.luz } }]);
+    await client().reviews.apply(seen.file);
+    expect(await total(client())).toBe(before);
+    expect(await total(client())).toBe(await total(office()));
+    await both();
+  });
+
+  it('cambiar o juntar una que el cliente ya tenía dividida, tampoco', async () => {
+    const [head, other] = (await client().transactions.split(b.tx.raro, halves(300_000, 150_000))).value.parts;
+    await b.send();
+    const before = await total(client());
+    await office().transactions.split(head!.id, { parts: [{ id: head!.id, amountMinor: 200_000 }, { id: other!.id, amountMinor: 150_000 }, { amountMinor: 100_000 }] });
+    expect((await office().reviews.draft(b.ws))).toMatchObject({ proposals: [], left: [{ what: 'split', count: 1 }] });
+    await office().transactions.unsplit(head!.id);
+    expect((await office().reviews.draft(b.ws))).toMatchObject({ proposals: [], left: [{ what: 'split', count: 1 }] });
+    await classify(b.tx.luz, 'Luz');
+    await client().reviews.apply((await b.giveBack()).file);
+    expect(await total(client())).toBe(before);
+    await both();
+  });
+
+  it('dividida y vuelta a juntar no cambió: lo demás de ese movimiento sí viaja', async () => {
+    await office().transactions.split(b.tx.raro, halves(300_000, 150_000));
+    await office().transactions.unsplit(b.tx.raro);
+    await classify(b.tx.raro, 'Agua');
+    const { proposals, left } = await office().reviews.draft(b.ws);
+    expect(proposals).toMatchObject([{ op: 'classify', movement: { id: b.tx.raro } }]);
+    expect(left).toEqual([]);
+  });
+
+  it('en una dividida que nadie repartió de nuevo se puede corregir una parte', async () => {
+    const [, other] = (await client().transactions.split(b.tx.raro, halves(300_000, 150_000))).value.parts;
+    await b.send();
+    await classify(other!.id, 'Varios');
+    expect(await office().reviews.draft(b.ws)).toMatchObject({ proposals: [{ op: 'classify', movement: { id: other!.id } }], left: [] });
+  });
+
+  it('una compra nueva que nació dividida llega entera, y repartirla después de aceptada ya no', async () => {
+    const made = (await office().transactions.createSplit({ accountId: b.cash, kind: 'expense', amountMinor: 140_000, date: '2026-06-08', description: 'Ferretería', ...halves(100_000, 40_000) })).value;
+    await office().transactions.split(made.parts[0]!.id, { parts: made.parts.map((p, i) => ({ id: p.id, amountMinor: i === 0 ? 90_000 : 50_000 })) });
+    const seen = await b.giveBack();
+    expect(seen.proposals.map((p) => [p.op, p.movement?.amountMinor]).sort()).toEqual([['add', 50_000], ['add', 90_000]]);
+    expect((await office().reviews.draft(b.ws)).left).toEqual([]);
+    const before = await total(client());
+    await client().reviews.apply(seen.file);
+    expect(await total(client())).toBe(before - 140_000);
+    expect(await total(client())).toBe(await total(office()));
+    await both();
+
+    // El contador reparte de nuevo sobre lo que el cliente ya aceptó, y abre un libro más nuevo: no se cuela nada.
+    await office().transactions.split(made.parts[0]!.id, { parts: made.parts.map((p) => ({ id: p.id, amountMinor: 70_000 })) });
+    const check = await office().reviews.checkBook(await b.book());
+    expect(check).toMatchObject({ status: 'newer', pending: 0, lost: [{ what: 'split', count: 1 }] });
+    await b.send();
+    expect(await total(office())).toBe(await total(client()));
+    await both();
+  });
+});
+
 describe('comprobante, contactos y nombres que completa el contador', () => {
   it('corregir el NCF corrige también el comprobante', async () => {
     const field = (await client().fields.create({ workspaceId: b.ws, label: 'Comprobante', type: 'text', role: 'reference' })).value.id;

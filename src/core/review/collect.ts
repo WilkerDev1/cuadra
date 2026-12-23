@@ -24,7 +24,7 @@ export interface Collected {
 }
 
 /** Acciones que son del equipo del contador o que ya viajan de otra forma: no se echan de menos en la devolución. */
-const NOT_BOOK = new Set(['transaction', 'transfer', 'batch', 'option', 'question', 'closing', 'view', 'code', 'report', 'review', 'workspace', 'settings', 'signal', 'journal_entry']);
+const NOT_BOOK = new Set(['transaction', 'transfer', 'batch', 'option', 'question', 'closing', 'view', 'code', 'report', 'review', 'workspace', 'settings', 'signal', 'journal_entry', 'split']);
 
 /** Valor de una línea del historial: un objeto, o solo el id de la opción si fue una fusión. */
 const historyValue = (json: string | null): FieldValue | null => {
@@ -121,6 +121,8 @@ export async function collectChanges(tx: SqlExecutor, ws: WorkspaceContext, base
     ).map((r) => r.id),
   );
 
+  const divided = await dividedGroups();
+
   const ops: ReviewOp[] = [];
   const proposals: Proposal[] = [];
   const propose = (op: ReviewOp, t: TransactionRecord, lines: ProposalLine[], toAccountId: Id | null = null) => {
@@ -139,6 +141,7 @@ export async function collectChanges(tx: SqlExecutor, ws: WorkspaceContext, base
   };
   const usedOptions = new Set<Id>();
   const usedTaxes = new Set<Id>();
+  const told = new Set<Id>();
   const taxLine = (taxId: Id, old: TaxAmount | null | undefined, now: TaxAmount | null | undefined): ProposalLine => {
     usedTaxes.add(taxId);
     return { path: `tax:${taxId}`, name: ws.taxes.get(taxId)?.name ?? '', old: taxValue(old), new: taxValue(now) };
@@ -148,6 +151,12 @@ export async function collectChanges(tx: SqlExecutor, ws: WorkspaceContext, base
   for (const t of rows) {
     // De una transferencia habla su lado de salida.
     if (t.transfer_group_id !== null && t.direction === 'in') continue;
+    const group = divided.get(t.id);
+    if (group !== undefined) {
+      if (!told.has(group)) leave('split', t.id);
+      told.add(group);
+      continue;
+    }
     const current = values.get(t.id) ?? {};
     const ownTaxes = taxes.get(t.id) ?? [];
     const seal = seals.get(t.id)!;
@@ -274,6 +283,43 @@ export async function collectChanges(tx: SqlExecutor, ws: WorkspaceContext, base
     at,
   );
   return { ops, proposals, options, taxes: taxList, questions, left: [...left.values()] };
+
+  /**
+   * Partes de una compra del cliente que se repartió de nuevo en la copia, con su grupo. Los montos no viajan: mandar
+   * sola la parte nueva sumaría dinero, y anular sola la que se juntó lo quitaría. La compra que ya nació dividida en
+   * la copia va entera, como altas; la que se dividió y se volvió a juntar no cambió.
+   */
+  async function dividedGroups(): Promise<Map<Id, Id>> {
+    const splits = await tx.all<{ id: Id; pos: number }>(
+      `SELECT a.entity_id AS id, MAX(c.pos) AS pos FROM audit_chain c JOIN audit_log a ON a.id = c.action_id
+       WHERE c.scope = :ws AND c.pos > :base AND a.entity_type = 'split' GROUP BY a.entity_id`,
+      { ws: scope, base: base.pos },
+    );
+    const out = new Map<Id, Id>();
+    if (splits.length === 0) return out;
+    const parts = new Map<Id, Array<{ id: Id; born: number; status: string; amount: number }>>();
+    for (const p of await tx.all<{ group_id: Id; id: Id; born: number | null; status: string; amount: number }>(
+      `SELECT g.group_id, t.id, t.status, t.amount_minor AS amount,
+         (SELECT MIN(c.pos) FROM audit_seals s JOIN audit_chain c ON c.action_id = s.action_id WHERE s.transaction_id = t.id) AS born
+       FROM json_each(?) j CROSS JOIN transaction_groups g ON g.group_id = j.value JOIN transactions t ON t.id = g.transaction_id`,
+      [JSON.stringify(splits.map((s) => s.id))],
+    )) {
+      parts.set(p.group_id, [...(parts.get(p.group_id) ?? []), { id: p.id, born: Number(p.born ?? 0), status: p.status, amount: Number(p.amount) }]);
+    }
+    for (const s of splits) {
+      const own = parts.get(s.id) ?? [];
+      // Lo que el cliente ya tenía cuando se repartió: lo de su libro y lo que aceptó antes.
+      const known = (p: { born: number }) => p.born <= base.pos || (p.born <= since && Number(s.pos) > since);
+      if (!own.some(known)) continue;
+      const same = own.every((p) => {
+        if (!known(p)) return p.status !== 'active';
+        const old = before.get(p.id);
+        return (!old?.has('amount_minor') || Number(JSON.parse(old.get('amount_minor')!)) === p.amount) && (!old?.has('status') || historyText(old.get('status')!) === p.status);
+      });
+      if (!same) for (const p of own) out.set(p.id, s.id);
+    }
+    return out;
+  }
 
   /** Nombres y fichas: van aparte de los movimientos, porque cambian en todos los que los usan. */
   async function collectOptions(): Promise<void> {

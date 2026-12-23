@@ -160,7 +160,7 @@ export interface Proposal {
 
 /** Lo que el contador cambió en su copia y no viaja en la devolución. */
 export interface NotReturned {
-  /** amount, date, kind, taxes, restore, opening, new_account: de un movimiento. attachment: una foto. option: una opción nueva sin usar, desactivada o fundida. journal_void: un asiento suyo. Lo demás es el tipo de cosa que tocó ('account', 'debt'…). */
+  /** amount, date, kind, taxes, restore, opening, new_account: de un movimiento. attachment: una foto. option: una opción nueva sin usar, desactivada o fundida. journal_void: un asiento suyo. split: una compra del cliente que se repartió de nuevo. Lo demás es el tipo de cosa que tocó ('account', 'debt'…). */
   what: string;
   count: number;
   transactionIds: Id[];
