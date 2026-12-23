@@ -23,6 +23,7 @@ import { createGoalsService, type GoalsService } from './services/goals';
 import { createImportCsvService, type ImportCsvService } from './services/importCsv';
 import { createIntegrityService, type IntegrityService } from './services/integrity';
 import { createQueriesService, type QueriesService } from './services/queries';
+import { createRelationsService, type RelationsService } from './services/relations';
 import { createReportsService, type ReportsService } from './services/reports';
 import { createSchedulesService, type SchedulesService } from './services/schedules';
 import { createSettingsService, type SettingsService } from './services/settings';
@@ -91,6 +92,8 @@ export interface Cuadra {
   readonly goals: GoalsService;
   /** Fotos y PDF de los movimientos. */
   readonly attachments: AttachmentsService;
+  /** Lo que tiene alrededor cada cosa, y qué no se le puede hacer a un movimiento. */
+  readonly relations: RelationsService;
   /** Verificación del libro: cadena del historial, sellos de los movimientos y códigos impresos. */
   readonly integrity: IntegrityService;
   readonly closings: ClosingsService;
@@ -150,6 +153,7 @@ export function createCuadra(deps: CuadraDeps): Cuadra {
     budgets: createBudgetsService(core),
     goals: createGoalsService(core),
     attachments: createAttachmentsService(core),
+    relations: createRelationsService(core),
     integrity: createIntegrityService(core, reports),
     closings: createClosingsService(core, signals),
     cash: createCashService(core),
@@ -374,6 +378,7 @@ export type {
   HomeData,
   QueriesService,
 } from './services/queries';
+export type { Lock, LockedOp, Related, RelationRole, Relations, RelationsService } from './services/relations';
 export type { ReportDocument, ReportRecipe, ReportsService } from './services/reports';
 export type { ScheduleSuggestion, SuggestedPattern } from './services/schedule-suggest';
 export { MAX_AUTO_POSTS } from './services/schedules';

@@ -294,6 +294,18 @@ export type AuditAction =
   | 'review_apply' // devolución del contador aplicada (entity_id = id del archivo; la base no deja repetirla)
   | 'seal'; // la cadena del historial empezó a cubrir datos anteriores a ella
 
+/** Una cosa de la libreta que se puede abrir. A dónde lleva lo sabe `hrefFor` (app/registry/links.ts). */
+export type EntityRef =
+  | {
+      type: 'movement' | 'batch' | 'account' | 'contact' | 'debt' | 'invoice' | 'statement' | 'goal' | 'closing' | 'count' | 'journal' | 'ledger_account' | 'view';
+      id: Id;
+    }
+  /** Una categoría se abre como filtro de Movimientos, y el filtro necesita su campo. */
+  | { type: 'category'; id: Id; fieldId: Id }
+  | { type: 'schedule'; id: Id; dueDate?: IsoDate }
+  /** El id de una señal es su clave. */
+  | { type: 'signal'; id: string };
+
 export interface AuditEntry {
   id: Id;
   workspaceId: Id | null;
