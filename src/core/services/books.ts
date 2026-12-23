@@ -19,6 +19,7 @@ import type {
   IncomeStatement, JournalBook, LedgerBook, LedgerLine, LinkSource, LinkView, TrialBalance,
 } from '../books/types';
 import { DomainError } from '../errors';
+import { issueVerificationCode, trialFigures } from '../integrity/codes';
 import { assertOpenDates, closedThrough } from '../integrity/period';
 import { MAX_MINOR, Money } from '../money';
 import type { SqlExecutor } from '../ports';
@@ -28,6 +29,7 @@ import { mutate, readTx, type CoreDeps, type UowCtx } from '../uow';
 import { cleanName } from './accounts';
 import { balancesBefore } from './balances';
 import { previousRange } from './queries';
+import type { ReportsService } from './reports';
 import { assertDate, assertMaxLength, MAX_LABEL_LENGTH, MAX_NOTES_LENGTH } from './validation';
 
 /** Lo que se pide si no se dice cuánto, y lo más que se da de una vez. */
@@ -81,6 +83,8 @@ export interface BooksService {
   fiscalYear(workspaceId: Id, date?: IsoDate): Promise<{ startMonth: number; current: FiscalYear; previous: FiscalYear }>;
   /** Todo lo anterior de una vez, leído del mismo instante. Para exportar (core/export/books.ts). */
   pack(workspaceId: Id, opts?: { from?: IsoDate; to?: IsoDate; compare?: CompareWith }): Promise<BooksPack>;
+  /** Código de verificación para imprimir o entregar un paquete. El mismo paquete sin cambios da el mismo código. */
+  issueCode(workspaceId: Id, pack: BooksPack, title: string): Promise<{ code: string; display: string }>;
   check(workspaceId: Id, opts?: { asOf?: IsoDate }): Promise<BooksCheck>;
 
   // ── Asientos de ajuste ──
@@ -172,7 +176,7 @@ export async function insertEntry(ctx: UowCtx, workspaceId: Id, id: Id, date: Is
   return { ...record, lines: rows.map((r) => [r.ord, r.ledger_account_id, r.debit_minor, r.credit_minor, r.note]) };
 }
 
-export function createBooksService(deps: CoreDeps): BooksService {
+export function createBooksService(deps: CoreDeps, reports: Pick<ReportsService, 'build' | 'preset'>): BooksService {
   const read = <T>(workspaceId: Id, fn: (tx: SqlExecutor, books: Books) => Promise<T>): Promise<T> => readTx(deps, async (tx) => fn(tx, await loadBooks(tx, workspaceId)));
 
   function rangeOf(books: Books, opts: BookRange): { from: IsoDate | null; to: IsoDate } {
@@ -563,6 +567,14 @@ export function createBooksService(deps: CoreDeps): BooksService {
           ledgers: [...ledgers.values()].map((l) => l.book),
         };
       }),
+
+    async issueCode(workspaceId, pack, title) {
+      const { from: start, to, rows } = pack.trialBalance;
+      const from = start ?? FIRST_DAY;
+      const recipe = reports.preset('summary', { from, to });
+      const { totals, statement } = await reports.build(workspaceId, recipe);
+      return issueVerificationCode(deps, { workspaceId, kind: 'report', title, content: { recipe, totals, statement, books: { from, to, accounts: trialFigures(rows) } } });
+    },
 
     check: (workspaceId, opts = {}) => read(workspaceId, (tx, books) => checkBooks(tx, books, opts.asOf === undefined ? deps.clock.today() : checkDate(opts.asOf, 'asOf'))),
 

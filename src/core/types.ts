@@ -665,6 +665,8 @@ export interface VerificationResult {
   /** Lo mismo con el saldo final. Puede ser lo único que cambió: un movimiento anterior al periodo. */
   printedBalanceMinor: Minor | null;
   currentBalanceMinor: Minor | null;
+  /** Cuentas de los libros que hoy dan otras cifras. null: el papel no traía los libros. */
+  booksChanged: number | null;
 }
 
 // ── Uso profesional (esquema 4). docs/PLAN-0.2.md §9 ─────────────────────────────────
