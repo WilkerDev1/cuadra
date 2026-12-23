@@ -599,6 +599,7 @@ export type {
   Proposal,
   ProposalLine,
   ProposalState,
+  ProposalValue,
   ReviewDecisions,
   ReviewDraft,
   ReviewExport,

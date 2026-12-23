@@ -124,6 +124,7 @@ export default {
   'errors.tax_not_applicable': 'Ese impuesto no corresponde a este movimiento.',
   'errors.tax_not_applicable.direction': 'Ese impuesto no va en ese sentido. Quítalo o elige el que corresponda.',
   'errors.tax_not_applicable.inactive': 'Esa tasa ya no valía en esa fecha.',
+  'errors.tax_not_applicable.unknown': 'Tu libro no tiene ese impuesto. Actívalo y abre el archivo otra vez.',
   'errors.tax_not_applicable.repeated': 'Ese impuesto ya está puesto.',
   'errors.tax_not_applicable.over_amount': 'Los impuestos no caben en el monto. Corrígelos primero.',
   'errors.tax_not_applicable.needs_vat': 'Para retener ITBIS hace falta poner primero el ITBIS.',

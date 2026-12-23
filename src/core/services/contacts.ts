@@ -231,7 +231,7 @@ function parseTaxId(input: string | TaxIdValue | null, accept: boolean): TaxIdVa
 }
 
 /** La ficha como se guarda: solo lo que trae el parche. */
-function columnsOf(patch: ContactPatch, opts: ContactOptions): Partial<ContactRecord> {
+export function columnsOf(patch: ContactPatch, opts: ContactOptions): Partial<ContactRecord> {
   const out: Partial<ContactRecord> = {};
   if (patch.kind !== undefined) {
     if (!KINDS.includes(patch.kind)) throw new RangeError(`tipo de contacto inválido: ${String(patch.kind)}`);
@@ -298,6 +298,33 @@ async function saveSheet(ctx: UowCtx, workspaceId: Id, id: Id, before: Contact |
   );
   ctx.touch('contacts');
   return changed.map((c) => ({ entityId: id, path: `contact:${c}`, old: old[c], new: next[c] }));
+}
+
+/** Le cambia el nombre, y a las libretas que se llamaban como él. */
+async function rename(ctx: UowCtx, contact: Contact, name: string): Promise<AuditRecordInput['changes']> {
+  if (name === '') throw new DomainError('name_required', { field: 'name' });
+  assertMaxLength(name, MAX_LABEL_LENGTH, 'label');
+  const { field_id } = (await ctx.tx.get<{ field_id: Id }>('SELECT field_id FROM field_options WHERE id = ?', [contact.id]))!;
+  if (contact.active) await assertNameFree(ctx.tx, field_id, name, contact.id);
+  const now = ctx.clock.now().toISOString();
+  await ctx.tx.run('UPDATE field_options SET label = ?, updated_at = ? WHERE id = ?', [name, now, contact.id]);
+  ctx.touch('field_options');
+  const debts = await ctx.tx.all<{ id: Id }>(`SELECT id FROM debts WHERE contact_option_id IN ${sameContactSql('contact')} AND name = :name`, { contact: contact.id, name: contact.name });
+  if (debts.length > 0) {
+    await ctx.tx.runMany('UPDATE debts SET name = ?, updated_at = ? WHERE id = ?', debts.map((d) => [name, now, d.id]));
+    ctx.touch('debts');
+  }
+  return [{ entityId: contact.id, path: 'label', old: contact.name, new: name }, ...debts.map((d) => ({ entityId: d.id, path: 'name', old: contact.name, new: name }))];
+}
+
+/** Cambia lo que traiga el parche y devuelve sus líneas de historial, dentro de la transacción de quien llama. */
+export async function patchContact(ctx: UowCtx, current: Contact, patch: ContactPatch, opts: ContactOptions = {}): Promise<AuditRecordInput['changes']> {
+  const { name, ...sheet } = patch;
+  // El mismo documento que ya tenía no se vuelve a discutir.
+  const same = sheet.taxId != null && normalizeSearch(typeof sheet.taxId === 'string' ? sheet.taxId : sheet.taxId.value) === normalizeSearch(current.taxId?.value ?? '');
+  const changes = await saveSheet(ctx, current.workspaceId, current.id, current, columnsOf(sheet, { acceptTaxId: opts.acceptTaxId === true || same }));
+  const label = name === undefined ? current.name : name.trim();
+  return label === current.name ? changes : [...(await rename(ctx, current, label)), ...changes];
 }
 
 // ── Servicio ─────────────────────────────────────────────────────────────────────────
@@ -414,37 +441,15 @@ export function createContactsService(deps: CoreDeps, queries: Pick<QueriesServi
     },
 
     async update(id, patch, opts = {}) {
-      const { name, ...sheet } = patch;
       const { workspaceId } = await readTx(deps, (tx) => requireContact(tx, id));
       return mutate(deps, workspaceId, 'contacts.update', async (ctx) => {
         const current = await requireContact(ctx.tx, id);
-        // El mismo documento que ya tenía no se vuelve a discutir.
-        const same = sheet.taxId != null && normalizeSearch(typeof sheet.taxId === 'string' ? sheet.taxId : sheet.taxId.value) === normalizeSearch(current.taxId?.value ?? '');
-        const changes = await saveSheet(ctx, workspaceId, current.id, current, columnsOf(sheet, { acceptTaxId: opts.acceptTaxId === true || same }));
-        const label = name === undefined ? current.name : name.trim();
-        if (label !== current.name) changes.unshift(...(await rename(ctx, current, label)));
+        const changes = await patchContact(ctx, current, patch, opts);
         if (changes.length === 0) return current;
         const next = await requireContact(ctx.tx, current.id);
-        await record(ctx, next, 'edit', 'audit.contact.edit', changes, label === current.name ? {} : { oldName: current.name });
+        await record(ctx, next, 'edit', 'audit.contact.edit', changes, next.name === current.name ? {} : { oldName: current.name });
         return next;
       });
     },
   };
-
-  /** Le cambia el nombre, y a las libretas que se llamaban como él. */
-  async function rename(ctx: UowCtx, contact: Contact, name: string): Promise<AuditRecordInput['changes']> {
-    if (name === '') throw new DomainError('name_required', { field: 'name' });
-    assertMaxLength(name, MAX_LABEL_LENGTH, 'label');
-    const { field_id } = (await ctx.tx.get<{ field_id: Id }>('SELECT field_id FROM field_options WHERE id = ?', [contact.id]))!;
-    if (contact.active) await assertNameFree(ctx.tx, field_id, name, contact.id);
-    const now = ctx.clock.now().toISOString();
-    await ctx.tx.run('UPDATE field_options SET label = ?, updated_at = ? WHERE id = ?', [name, now, contact.id]);
-    ctx.touch('field_options');
-    const debts = await ctx.tx.all<{ id: Id }>(`SELECT id FROM debts WHERE contact_option_id IN ${sameContactSql('contact')} AND name = :name`, { contact: contact.id, name: contact.name });
-    if (debts.length > 0) {
-      await ctx.tx.runMany('UPDATE debts SET name = ?, updated_at = ? WHERE id = ?', debts.map((d) => [name, now, d.id]));
-      ctx.touch('debts');
-    }
-    return [{ entityId: contact.id, path: 'label', old: contact.name, new: name }, ...debts.map((d) => ({ entityId: d.id, path: 'name', old: contact.name, new: name }))];
-  }
 }
