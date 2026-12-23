@@ -216,6 +216,9 @@
   .rail .ws-trigger { padding: var(--s-1); }
   .rail .ws-trigger > :not(.ui-space), .rail .navitem kbd { display: none; }
   .rail__nav { flex: 1 1 auto; min-block-size: 0; inline-size: 100%; overflow-y: auto; scrollbar-width: none; padding-block: var(--s-1); }
+  .rail__nav ul { display: flex; flex-direction: column; min-block-size: 100%; }
+  /* Ajustes va al pie, junto a buscar y bloquear */
+  .rail__nav li[data-destination="settings"] { margin-block-start: auto; }
   .rail__foot { inline-size: 100%; }
 }
 @container page (width >= 1024px) {
@@ -250,7 +253,11 @@
   .shell-main[data-sections] .ui-pagehead__actions { pointer-events: auto; }
 }
 /* Pantallas bajas: sin aire entre bloques; si aun así no cabe, se desplazan solo los destinos */
-@media (height < 46rem) { .rail { gap: var(--s-1); padding-block: var(--s-1); } }
+@media (height < 50rem) {
+  .rail { gap: var(--s-1); padding-block: var(--s-1); }
+  .shell[data-rail="closed"] > .rail .navitem { min-block-size: 3rem; gap: 0; }
+  .shell[data-rail="closed"] > .rail .navitem__pill { block-size: 1.75rem; }
+}
 
 /* ───────────────────────── Inspector (≥ 1280 px) ───────────────────────── */
 @container page (width >= 1280px) {

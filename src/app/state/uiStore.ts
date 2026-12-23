@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type { Id } from '../../core';
+import type { SpaceProfile } from '../data/spaceProfile';
 import { applyTheme } from './theme';
 
 export type ThemeChoice = 'system' | 'light' | 'dark';
@@ -33,6 +34,9 @@ export interface UiState {
   /** Riel abierto (con nombres al lado) o plegado. `null`: según el ancho, abierto desde 1280 px. */
   railOpen: boolean | null;
   setRailOpen(open: boolean): void;
+  /** Perfil de cada espacio la última vez que se abrió: el marco se pinta sin esperar a la base. */
+  profiles: Record<Id, SpaceProfile>;
+  rememberProfile(id: Id, profile: SpaceProfile): void;
   setTheme(theme: ThemeChoice): void;
   setLastWorkspaceId(id: Id | null): void;
   pushToast(toast: Omit<Toast, 'id'>): number;
@@ -65,6 +69,8 @@ export const useUiStore = create<UiState>()(
       setSingleKeyShortcuts: (singleKeyShortcuts) => set({ singleKeyShortcuts }),
       railOpen: null,
       setRailOpen: (railOpen) => set({ railOpen }),
+      profiles: {},
+      rememberProfile: (id, profile) => set((s) => (JSON.stringify(s.profiles[id]) === JSON.stringify(profile) ? s : { profiles: { ...s.profiles, [id]: profile } })),
       setTheme: (theme) => set({ theme }),
       setLastWorkspaceId: (lastWorkspaceId) => set({ lastWorkspaceId }),
       pushToast: (toast) => {
@@ -81,7 +87,7 @@ export const useUiStore = create<UiState>()(
     {
       name: 'cuadra.ui',
       version: 1,
-      partialize: (s) => ({ theme: s.theme, lastWorkspaceId: s.lastWorkspaceId, singleKeyShortcuts: s.singleKeyShortcuts, railOpen: s.railOpen }),
+      partialize: (s) => ({ theme: s.theme, lastWorkspaceId: s.lastWorkspaceId, singleKeyShortcuts: s.singleKeyShortcuts, railOpen: s.railOpen, profiles: s.profiles }),
       storage: {
         getItem: (name) => {
           try {

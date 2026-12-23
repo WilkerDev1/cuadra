@@ -9,6 +9,7 @@ import { insertSql, recordValues, selectColumns, toAccount, type AccountRecord }
 import { buildSearchText } from '../text';
 import type { Account, AccountType, AccountWithBalance, Direction, Id, IsoDate, Minor, Mutation } from '../types';
 import { mutate, readTx, type CoreDeps, type UowCtx } from '../uow';
+import { availableOf, reservedSql } from './available';
 import { assertWorkspaceCapacity, isStorableDate } from './validation';
 import { requireWorkspace } from './workspaces';
 
@@ -173,13 +174,14 @@ export async function accountsWithBalance(
     params['id'] = where.accountId;
   }
   if (!where.includeArchived) conds.push('a.archived_at IS NULL');
-  const rows = await tx.all<AccountRecord & { balance_minor: number; last_date: string | null; opening_id: string | null }>(
+  const rows = await tx.all<AccountRecord & { balance_minor: number; reserved_minor: number; last_date: string | null; opening_id: string | null }>(
     `SELECT ${selectColumns('accounts', 'a')},
        COALESCE((SELECT SUM(CASE t.direction WHEN 'in' THEN t.amount_minor ELSE -t.amount_minor END)
                  FROM transactions t
                  WHERE t.account_id = a.id AND t.status = 'active' AND (:asOf IS NULL OR t.date <= :asOf)), 0) AS balance_minor,
        (SELECT MAX(t.date) FROM transactions t
         WHERE t.account_id = a.id AND t.status = 'active' AND (:asOf IS NULL OR t.date <= :asOf)) AS last_date,
+       ${reservedSql('a.id', ':asOf')} AS reserved_minor,
        (SELECT t.id FROM transactions t WHERE t.account_id = a.id AND t.kind = 'opening') AS opening_id
      FROM accounts a
      ${conds.length > 0 ? `WHERE ${conds.join(' AND ')}` : ''}
@@ -188,14 +190,23 @@ export async function accountsWithBalance(
   );
   return rows.map((r) => {
     const balance = Number(r.balance_minor);
+    const reserved = Number(r.reserved_minor);
     return {
       ...toAccount(r),
       balanceMinor: balance,
       lastMovementDate: r.last_date,
       isNegative: balance < 0,
       openingTransactionId: r.opening_id,
+      reservedMinor: reserved,
+      availableMinor: availableOf(r.type, balance, reserved),
     };
   });
+}
+
+/** Con apartados abiertos la cuenta no se archiva ni pasa a tarjeta: ese dinero dejaría de verse en el disponible. */
+async function assertNoGoals(tx: SqlExecutor, accountId: Id, reason: 'archive' | 'card'): Promise<void> {
+  const goals = await tx.all<{ id: string; name: string }>('SELECT id, name FROM goals WHERE account_id = ? AND closed_at IS NULL ORDER BY sort_order, id', [accountId]);
+  if (goals.length > 0) throw new DomainError('goal_exceeds_balance', { reason, accountId, goals });
 }
 
 type AccountPatch = Partial<Pick<Account, 'name' | 'type' | 'color' | 'icon'>>;
@@ -229,7 +240,8 @@ export function createAccountsService(deps: CoreDeps): AccountsService {
     return mutate(deps, before.workspace_id, archived ? 'account.archive' : 'account.unarchive', async (ctx) => {
       const current = await requireAccount(ctx.tx, id);
       if ((current.archived_at !== null) === archived) return toAccount(current);
-      if (!archived) await assertNameFree(ctx.tx, current.workspace_id, current.name, id);
+      if (archived) await assertNoGoals(ctx.tx, id, 'archive');
+      else await assertNameFree(ctx.tx, current.workspace_id, current.name, id);
       const now = ctx.clock.now().toISOString();
       const archivedAt = archived ? now : null;
       await ctx.tx.run('UPDATE accounts SET archived_at = ?, updated_at = ? WHERE id = ?', [archivedAt, now, id]);
@@ -328,6 +340,7 @@ export function createAccountsService(deps: CoreDeps): AccountsService {
           if (next[key] !== current[key]) changes.push({ path: key, old: current[key], new: next[key] });
         }
         if (changes.length === 0) return toAccount(current);
+        if (next.type === 'card' && current.type !== 'card') await assertNoGoals(ctx.tx, id, 'card');
         if (next.name.toLocaleLowerCase('es') !== current.name.toLocaleLowerCase('es') && current.archived_at === null) {
           await assertNameFree(ctx.tx, current.workspace_id, next.name, id);
         }

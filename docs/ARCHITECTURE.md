@@ -106,6 +106,8 @@ cuadra/
     │   │   ├── cash.ts          # arqueo de caja
     │   │   ├── signals.ts       # señales y su revisión
     │   │   └── importCsv.ts     # mapeo, vista previa, confirmación
+    │   ├── tabular/             # celdas, fechas, montos y columnas de CSV y Excel (importar y conciliar)
+    │   ├── statements/          # leer estados de cuenta, emparejar y proponer (3.12). Puro
     │   ├── export/              # tablas neutras para CSV/XLSX a partir de ReportDocument
     │   │   └── tabular.ts
     │   └── demo/                # generador determinista de datos de ejemplo
@@ -121,7 +123,8 @@ cuadra/
     │   │   ├── 001_init.sql
     │   │   ├── 002_porvenir_y_control.sql
     │   │   ├── 003_perf_indexes.sql   # solo índices (docs/RENDIMIENTO.md)
-    │   │   └── 004_contabilidad.sql   # contactos, impuestos, facturas, conciliación, asientos… (PLAN-0.2 §9)
+    │   │   ├── 004_contabilidad.sql   # contactos, impuestos, facturas, conciliación, asientos… (PLAN-0.2 §9)
+    │   │   └── 005_tejido.sql         # enlaces contables con fecha, comprobantes, perfil fiscal, presentado, preguntas
     │   ├── mutex.ts             # serializa llamadas y transacciones sobre una conexión
     │   ├── serialDriver.ts      # SqlDriver común: mutex + BEGIN IMMEDIATE/COMMIT/ROLLBACK + errores
     │   ├── errors.ts            # SqlError, DataError (fallos del adaptador), RAISE → DomainError
@@ -155,7 +158,7 @@ cuadra/
     │   ├── registry/            # PÚBLICO para features
     │   │   ├── types.ts         # FeatureModule, FeatureRoute, NavEntry, QuickAction, HomeCardDef...
     │   │   ├── collect.ts       # import.meta.glob('../../features/*/index.ts', { eager: true })
-    │   │   ├── destinations.ts  # los siete destinos fijos (DESIGN.md §5)
+    │   │   ├── destinations.ts  # los ocho destinos fijos (DESIGN.md §5)
     │   │   ├── navigation.ts    # useGo(): navegar con transición de vista
     │   │   ├── links.ts         # resolveTo(), hrefOf()
     │   │   └── hooks.ts         # useDestinations(), useNav(), useQuickActions(), useHomeCards(), useSettingsSections()
@@ -226,7 +229,7 @@ El encargo pedía el puerto en `src/data`. Lo pongo en el núcleo (inversión de
 
 | Capa | Puede importar | No puede importar |
 |---|---|---|
-| `core/**` | `core/**`, `date-fns`, `papaparse` (solo en `importCsv.ts`), tipos de `templates/schema.ts` | React, DOM (`window`, `document`), `node:*`, `data/**`, `app/**`, `ui/**`, `features/**` |
+| `core/**` | `core/**`, `date-fns`, `papaparse` (solo en `tabular/csv.ts`), tipos de `templates/schema.ts` | React, DOM (`window`, `document`), `node:*`, `data/**`, `app/**`, `ui/**`, `features/**` |
 | `data/**` | `core/ports`, `core/errors`, `@sqlite.org/sqlite-wasm`, `@tauri-apps/api` | `core/services/**`, `app/**`, `ui/**`, `features/**`. `data/node/**` no lo importa nada fuera de pruebas |
 | `templates/**` | `core/types` (solo `import type`) | todo lo demás |
 | `i18n/**` | `core/money`, `core/dates`, `core/types` | `app/**`, `features/**` |
@@ -1869,7 +1872,7 @@ export interface FeatureRoute {
 }
 export interface NavEntry {
   id: string; to: string; labelKey: string; icon: LucideIcon; order: number;
-  destination: DestinationId;                      // uno de los siete destinos; la entrada es una pantalla dentro de él
+  destination: DestinationId;                      // uno de los ocho destinos; la entrada es una pantalla dentro de él
   tabKey?: string;                                 // nombre corto de la pestaña
   goKey?: string;                                  // atajo `g` + letra
 }
@@ -1981,8 +1984,8 @@ Un `:wsId` que no existe muestra «Este espacio no existe» (lo resuelve `AppShe
 
 Navegación (derivada del registro, sin listas fijas en el shell):
 
-- **Destinos:** siete y fijos (`registry/destinations.ts`): Inicio, Movimientos, Por venir, Análisis, Cuentas, Control y Ajustes. Las features registran pantallas dentro de ellos con `NavEntry.destination`; un destino sin pantallas no aparece. Reglas y ejemplo en DESIGN.md §5.
-- **Móvil:** barra inferior de hasta cinco sitios (`splitBottomBar`): caben todos o van los cuatro primeros y «Más» (`/e/:wsId/mas`), que lista los demás con sus pantallas y las secciones de Ajustes. «Anotar» flota aparte, menos en Ajustes, en «Más» y en las rutas con `fab: false`.
+- **Destinos:** ocho y fijos (`registry/destinations.ts`): Inicio, Movimientos, Por venir, Cuentas, Personas, Análisis, Control y Ajustes. Las features registran pantallas dentro de ellos con `NavEntry.destination`; un destino sin pantallas no aparece. Reglas y ejemplo en DESIGN.md §5.
+- **Móvil:** barra inferior de hasta cinco sitios (`useBottomBar`): caben todos o van cuatro y «Más» (`/e/:wsId/mas`). Los cuatro los dice la plantilla del espacio (`navBar` del archivo; por defecto `DEFAULT_NAV_BAR`), y el hueco de un destino sin pantallas lo toma el siguiente. «Más» lista los demás con sus pantallas y las secciones de Ajustes. «Anotar» flota aparte, menos en Ajustes, en «Más» y en las rutas con `fab: false`.
 - **Desde 600 px:** riel con espacio, Anotar, los destinos y Buscar; desde 1024 px se abre y se cierra (`uiStore.railOpen`). Las páginas de la raíz que son de Ajustes (respaldo, plantillas, seguridad) conservan la navegación del último espacio (`RootShell`).
 - **Pestañas:** un destino con dos pantallas o más las enseña como título (`SectionTabs`); en un detalle no salen (`shell/navigation.ts`).
 - **Paleta (Ctrl+K):** las `quickActions`, todas las entradas de navegación más las secciones de ajustes que no tengan ya entrada propia, hasta 5 espacios sin buscar, y las acciones de la app.
