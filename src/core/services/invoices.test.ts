@@ -125,6 +125,8 @@ describe('emitir', () => {
     expect(await codeOf(I().discard(a.id))).toBe('invoice_issued');
     expect(await codeOf(I().issue(a.id))).toBe('invoice_issued');
     expect(await codeOf(t.cuadra.debts.voidEntry(a.debtEntryId!))).toBe('invoice_issued');
+    expect((await t.cuadra.debts.get(a.debtId!)).entries.map((e) => e.invoice)).toEqual([{ id: a.id, kind: 'invoice', number: 1 }, { id: b.id, kind: 'invoice', number: 2 }]);
+    expect(await codeOf(t.cuadra.debts.update(a.debtId!, { contactId: who.options['Luis']! }))).toBe('debt_contact');
     expect((await t.cuadra.integrity.verify(ws)).ok).toBe(true);
   });
 

@@ -45,8 +45,9 @@ import type { Currency, Direction, Field, FieldValue, FieldValues, Id, IsoDate, 
 import { mutate, readTx, type CoreDeps } from '../uow';
 import type { OpeningInput } from './accounts';
 import { receiptHeadSql, receiptMinorSql } from './receipts';
+import { defaultTaxes } from './taxes';
 import { createTransactionsService, type CreateManyDraft, type TxDraft } from './transactions';
-import { charLength, MAX_DESCRIPTION_LENGTH, MAX_LABEL_LENGTH, MAX_NOTES_LENGTH } from './validation';
+import { charLength, loadWorkspaceContext, MAX_DESCRIPTION_LENGTH, MAX_LABEL_LENGTH, MAX_NOTES_LENGTH } from './validation';
 
 export * from '../tabular/cells';
 export { parseCsvText } from '../tabular/csv';
@@ -161,12 +162,15 @@ export interface ImportCsvService {
     mapping: ColumnMapping,
     opts?: { fileTotalMinor?: Minor; fileTotalInMinor?: Minor; fileTotalOutMinor?: Minor },
   ): Promise<ImportPreviewResult>;
-  /** Nada se guarda antes de esto. Crea opciones nuevas + un lote 'import'. Nunca toca movimientos existentes. */
+  /**
+   * Nada se guarda antes de esto. Crea opciones nuevas + un lote 'import'. Nunca toca movimientos existentes. `taxes`:
+   * a cada fila, los impuestos que le tocan por su categoría y su contacto, dentro del monto del archivo.
+   */
   commit(
     workspaceId: Id,
     accountId: Id,
     preview: ImportPreview,
-    opts: { include: number[] /* índices de filas */; fileName: string; mapping: ColumnMapping },
+    opts: { include: number[] /* índices de filas */; fileName: string; mapping: ColumnMapping; taxes?: boolean },
   ): Promise<Mutation<ImportResult>>;
   /** CSV modelo con las columnas de los campos del espacio (Frappe Books). */
   templateCsv(workspaceId: Id): Promise<string>;
@@ -692,7 +696,7 @@ export function createImportCsvService(deps: CoreDeps): ImportCsvService {
     workspaceId: Id,
     accountId: Id,
     previewData: ImportPreview,
-    opts: { include: number[]; fileName: string; mapping: ColumnMapping },
+    opts: { include: number[]; fileName: string; mapping: ColumnMapping; taxes?: boolean },
   ): Promise<Mutation<ImportResult>> {
     const ctx = await readTx(deps, (tx) => loadCtx(tx, workspaceId, accountId));
     const include = new Set(opts.include);
@@ -762,6 +766,21 @@ export function createImportCsvService(deps: CoreDeps): ImportCsvService {
         const id = optionIds.get(`${p.fieldId}|${normalizeSearch(p.label)}`);
         if (id !== undefined) draft.values[p.fieldId] = { type: 'list', optionId: id };
       }
+    }
+
+    if (opts.taxes === true) {
+      const optionOf = (values: TxDraft['values'], role: 'category' | 'contact'): Id | null => {
+        const field = ctx.fields.find((f) => f.role === role && values?.[f.id]?.type === 'list');
+        const value = field && values?.[field.id];
+        return value?.type === 'list' ? value.optionId : null;
+      };
+      const asking = chosen.flatMap(({ draft }) => (draft.kind === 'opening' || draft.kind === 'transfer' || draft.amountMinor === 0 ? [] : [draft]));
+      const usual = await readTx(deps, async (tx) =>
+        defaultTaxes(tx, (await loadWorkspaceContext(tx, workspaceId)).taxes, workspaceId, asking.map((d) => ({
+          direction: d.kind === 'income' ? 'in' : 'out', date: d.date, categoryOptionId: optionOf(d.values, 'category'), contactId: optionOf(d.values, 'contact'),
+        }))),
+      );
+      for (const [i, draft] of asking.entries()) if (usual[i]!.length > 0) draft.taxes = usual[i]!;
     }
 
     const accountsUsed = new Set(chosen.map((c) => c.accountId));

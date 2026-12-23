@@ -17,6 +17,7 @@ import type {
   DebtSummary,
   FieldValues,
   Id,
+  InvoiceKind,
   IsoDate,
   Minor,
   Mutation,
@@ -65,6 +66,8 @@ export interface DebtLine extends DebtEntry {
   withheldMinor: Minor;
   /** Parte del movimiento (con lo retenido) que no va a la deuda: intereses, mora. */
   interestMinor: Minor;
+  /** La factura de este cargo, o la nota de crédito de este abono. Se anula desde ella. */
+  invoice: { id: Id; kind: InvoiceKind; number: number | null } | null;
   /** Impuestos de un cargo sin movimiento. Con movimiento, son los suyos. */
   taxes: TaxAmount[];
   movement: DebtEntryMovement | null;
@@ -188,6 +191,9 @@ type EntryRow = DebtEntryRecord & {
   t_date: string | null;
   t_description: string | null;
   t_status: string | null;
+  invoice_id: Id | null;
+  invoice_kind: string | null;
+  invoice_number: number | null;
 };
 
 async function loadEntries(tx: SqlExecutor, debtId: Id): Promise<DebtLine[]> {
@@ -195,8 +201,8 @@ async function loadEntries(tx: SqlExecutor, debtId: Id): Promise<DebtLine[]> {
     `SELECT ${selectColumns('debt_entries', 'e')}, ${COUNTS} AS counts, ${AMOUNT} AS amount, ${WITHHELD} AS withheld,
        (SELECT json_group_array(json_array(x.tax_id, x.base_minor, x.amount_minor)) FROM debt_entry_taxes x WHERE x.debt_entry_id = e.id) AS taxes,
        t.account_id AS t_account, t.seq AS t_seq, t.kind AS t_kind, t.amount_minor AS t_amount, t.date AS t_date,
-       t.description AS t_description, t.status AS t_status
-     FROM debt_entries e JOIN debts d ON d.id = e.debt_id LEFT JOIN transactions t ON t.id = e.transaction_id
+       t.description AS t_description, t.status AS t_status, i.id AS invoice_id, i.kind AS invoice_kind, i.number AS invoice_number
+     FROM debt_entries e JOIN debts d ON d.id = e.debt_id LEFT JOIN transactions t ON t.id = e.transaction_id LEFT JOIN invoices i ON i.debt_entry_id = e.id
      WHERE e.debt_id = ? ORDER BY COALESCE(t.date, e.date), e.created_at, e.id`,
     [debtId],
   );
@@ -232,6 +238,7 @@ async function loadEntries(tx: SqlExecutor, debtId: Id): Promise<DebtLine[]> {
       balanceAfterMinor: balance,
       withheldMinor: Number(r.withheld),
       interestMinor: movement === null ? 0 : movement.amountMinor + Number(r.withheld) - amountMinor,
+      invoice: r.invoice_id === null ? null : { id: r.invoice_id, kind: r.invoice_kind as InvoiceKind, number: r.invoice_number === null ? null : Number(r.invoice_number) },
       taxes: parseTaxes(r.taxes),
       movement,
     };
@@ -624,7 +631,12 @@ export function createDebtsService(deps: CoreDeps): DebtsService {
         const dueDate = patch.dueDate === undefined ? debt.dueDate : patch.dueDate;
         if (dueDate !== null) assertDate(dueDate, { field: 'dueDate' });
         const contactId = patch.contactId === undefined ? debt.contactId : patch.contactId;
-        if (contactId !== debt.contactId) assertOption(await loadWorkspaceContext(ctx.tx, workspaceId), 'contact', contactId);
+        if (contactId !== debt.contactId) {
+          assertOption(await loadWorkspaceContext(ctx.tx, workspaceId), 'contact', contactId);
+          // Una factura emitida es de quien la recibió: su cuenta no puede ser de otro.
+          const invoice = await ctx.tx.get<{ id: Id }>("SELECT i.id FROM invoices i JOIN debt_entries e ON e.id = i.debt_entry_id WHERE e.debt_id = ? AND i.status = 'issued' LIMIT 1", [id]);
+          if (invoice) throw new DomainError('invoice_issued', { reason: 'debt_contact', invoiceId: invoice.id });
+        }
         const changes = [
           { path: 'name', old: debt.name, new: name },
           { path: 'notes', old: debt.notes, new: notes },
