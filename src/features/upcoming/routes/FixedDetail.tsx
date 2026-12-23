@@ -24,7 +24,7 @@ import { DueBlock } from '../components/DueBlock';
 import { Mark, NoteText } from '../components/Note';
 import { FixedAmount, useWords } from '../components/words';
 import { refKey } from '../logic/agenda';
-import { endWords } from '../logic/rule';
+import { endWords } from '../../../app/data/ruleWords';
 import '../upcoming.css';
 
 /** Lo que falta por contestar se busca hasta aquí; una fecha pedida más lejos alarga la mirada. */

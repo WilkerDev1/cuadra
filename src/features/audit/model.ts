@@ -1,16 +1,17 @@
 // Historial general: lógica pura (filtros ⇄ URL, agrupar por día, texto legible de cada cambio, enlaces).
 import { isIsoDate, presetRange, toIsoDate } from '../../core';
-import type { AuditAction, AuditEntry, DateRange, Field, Id, IsoDate, Minor, PeriodPreset, PeriodRules, TxKind } from '../../core';
+import type { AuditAction, AuditEntry, DateRange, Field, Id, IsoDate, Minor, PeriodPreset, PeriodRules, ScheduleRule, TxKind } from '../../core';
 import { PERIOD_PRESETS } from '../../core';
+import { ruleWords } from '../../app/data/ruleWords';
 import { hrefFor } from '../../app/registry/links';
-import { dayDiff, formatMonthName, formatWeekdayName } from '../../i18n/format';
+import { dayDiff, formatDate, formatMonthName, formatWeekdayName } from '../../i18n/format';
 
 // ── Filtros ─────────────────────────────────────────────────────────────────────────────
 
 /** Grupos de acciones que ofrece el filtro (varias acciones del núcleo se juntan en un solo concepto). */
 export const ACTION_GROUPS = {
-  record: ['create', 'batch_create', 'import'],
-  edit: ['edit', 'merge', 'budget', 'reserve', 'attach', 'detach'],
+  record: ['create', 'batch_create', 'import', 'post'],
+  edit: ['edit', 'merge', 'budget', 'reserve', 'attach', 'detach', 'skip', 'pause', 'resume', 'end'],
   void: ['void', 'batch_void'],
   restore: ['restore', 'batch_restore'],
   structure: ['config', 'archive', 'unarchive', 'template_apply'],
@@ -20,7 +21,7 @@ export type ActionGroup = keyof typeof ACTION_GROUPS;
 export const ACTION_GROUP_KEYS = Object.keys(ACTION_GROUPS) as ActionGroup[];
 
 /** Tipos de elemento que escribe el núcleo en el historial. */
-export const ENTITY_TYPES = ['transaction', 'transfer', 'batch', 'account', 'field', 'option', 'view', 'workspace', 'settings'] as const;
+export const ENTITY_TYPES = ['transaction', 'transfer', 'batch', 'account', 'schedule', 'budget', 'goal', 'field', 'option', 'view', 'workspace', 'settings'] as const;
 export type EntityKey = (typeof ENTITY_TYPES)[number];
 
 export interface AuditFilters {
@@ -132,11 +133,11 @@ export function mergePages(pages: ReadonlyArray<{ items: AuditEntry[] }>): Audit
 
 // ── Qué dice cada entrada ───────────────────────────────────────────────────────────────
 
-/** Solo parámetros que el texto puede interpolar (el resto, objetos o booleanos, no). */
+/** Solo parámetros que el texto puede interpolar (el resto, objetos o booleanos, no). Una fecha va escrita como se lee. */
 export function textParams(params: AuditEntry['params']): Record<string, string | number> {
   const out: Record<string, string | number> = {};
   for (const [k, v] of Object.entries(params ?? {})) {
-    if (typeof v === 'string' || typeof v === 'number') out[k] = v;
+    if (typeof v === 'string' || typeof v === 'number') out[k] = typeof v === 'string' && isIsoDate(v) ? formatDate(v) : v;
   }
   return out;
 }
@@ -171,9 +172,9 @@ export function dayHeading(day: IsoDate, today: IsoDate): string {
   return new Intl.DateTimeFormat('es-DO', { weekday: 'long', timeZone: 'UTC' }).format(new Date(Date.UTC(y, m - 1, d, 12)));
 }
 
-export type LinkKind = 'transaction' | 'transfer' | 'batch' | 'account';
+export type LinkKind = 'transaction' | 'transfer' | 'batch' | 'account' | 'schedule' | 'goal';
 
-/** A qué pantalla lleva la entrada (movimiento, lote o cuenta); `null` si no hay a dónde. */
+/** A qué pantalla lleva la entrada; `null` si no hay a dónde. */
 export function entryTarget(e: AuditEntry, wsId: Id): { to: string; kind: LinkKind } | null {
   switch (e.entityType) {
     case 'transaction':
@@ -190,6 +191,10 @@ export function entryTarget(e: AuditEntry, wsId: Id): { to: string; kind: LinkKi
     }
     case 'account':
       return e.entityId === null ? null : { to: hrefFor({ type: 'account', id: e.entityId }, wsId), kind: 'account' };
+    case 'schedule':
+      return e.entityId === null ? null : { to: hrefFor({ type: 'schedule', id: e.entityId }, wsId), kind: 'schedule' };
+    case 'goal':
+      return e.entityId === null ? null : { to: hrefFor({ type: 'goal', id: e.entityId }, wsId), kind: 'goal' };
     default:
       return null;
   }
@@ -237,13 +242,15 @@ function plain(v: unknown): string | null {
   return JSON.stringify(v);
 }
 
+const UNSAID: ReadonlySet<string> = new Set(['*', 'closed_at', 'account_id', 'to_account_id', 'debt_id', 'color', 'paused_at', 'ended_at', 'cancelled_on', 'subscription', 'schedule']);
+
 /**
  * Un cambio como línea legible: «Monto  RD$1,500.00 → RD$1,850.00». Devuelve `null` para lo que no se muestra
  * (la instantánea `*` de un alta, ya resumida en el mensaje).
  */
 export function describeChange(c: AuditEntry['changes'][number], ctx: ChangeContext): ChangeLine | null {
   // Lo que el mensaje ya dice, y los identificadores, que no le dicen nada a nadie.
-  if (c.path === '*' || c.path === 'closed_at' || c.path === 'account_id') return null;
+  if (UNSAID.has(c.path) || c.path.startsWith('occurrence:')) return null;
   const known = (label: string, map: (v: unknown) => string | null): ChangeLine => ({ label, old: map(c.old), new: map(c.new), path: c.path });
   switch (c.path) {
     case 'amount_minor':
@@ -251,6 +258,7 @@ export function describeChange(c: AuditEntry['changes'][number], ctx: ChangeCont
       return known(ctx.t(`auditlog.path.${c.path}`), (v) => (typeof v === 'number' && Number.isSafeInteger(v) ? ctx.formatMoney(v) : plain(v)));
     case 'date':
     case 'target_date':
+    case 'trial_ends_on':
       return known(ctx.t(`auditlog.path.${c.path}`), (v) => (typeof v === 'string' && isIsoDate(v) ? ctx.formatDate(v) : plain(v)));
     case 'kind':
       return known(ctx.t('auditlog.path.kind'), (v) => (typeof v === 'string' ? ctx.t(`ui.kind.${v}`) : plain(v)));
@@ -258,6 +266,12 @@ export function describeChange(c: AuditEntry['changes'][number], ctx: ChangeCont
       return known(ctx.t('auditlog.path.direction'), (v) => (v === 'in' || v === 'out' ? ctx.t(`auditlog.value.${v}`) : plain(v)));
     case 'status':
       return known(ctx.t('auditlog.path.status'), (v) => (v === 'active' || v === 'voided' ? ctx.t(`auditlog.value.${v}`) : plain(v)));
+    case 'mode':
+      return known(ctx.t('upcoming.fact.mode'), (v) => (v === 'auto' || v === 'confirm' ? ctx.t(`upcoming.mode.${v}`) : plain(v)));
+    case 'amount_is_estimate':
+      return known(ctx.t('upcoming.form.estimate'), (v) => ctx.t(v === true ? 'auditlog.value.yes' : 'auditlog.value.no'));
+    case 'rule':
+      return known(ctx.t('auditlog.path.rule'), (v) => (isObj(v) ? ruleWords(v as unknown as ScheduleRule, ctx.t) : plain(v)));
     case 'name':
     case 'description':
     case 'notes':

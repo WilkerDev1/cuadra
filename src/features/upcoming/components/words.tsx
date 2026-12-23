@@ -6,7 +6,7 @@ import type { IsoDate, Minor, ScheduleKind, ScheduleRule } from '../../../core';
 import { useT } from '../../../i18n';
 import { formatLongDay, formatShortDate, minorToDecimalString } from '../../../i18n/format';
 import { AmountText, type AmountSize } from '../../../ui';
-import { ruleWords } from '../logic/rule';
+import { ruleWords } from '../../../app/data/ruleWords';
 
 export function useWords() {
   const t = useT();
