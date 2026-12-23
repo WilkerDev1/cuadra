@@ -115,8 +115,8 @@ function Form({ account, opening, lock }: { account?: AccountWithBalance; openin
           <Banner tone="error">{error.message}</Banner>
         </div>
       ) : null}
-      <Field label={t('accounts.field.name')} error={error?.field === 'name' ? error.message : undefined}>
-        <Input id="acc-name" value={name} maxLength={60} placeholder={t('accounts.field.namePlaceholder')} autoComplete="off" enterKeyHint="next" onChange={(e) => touched(setName)(e.currentTarget.value)} />
+      <Field id="acc-name" label={t('accounts.field.name')} error={error?.field === 'name' ? error.message : undefined}>
+        <Input value={name} maxLength={60} placeholder={t('accounts.field.namePlaceholder')} autoComplete="off" enterKeyHint="next" onChange={(e) => touched(setName)(e.currentTarget.value)} />
       </Field>
       <Field label={t('accounts.field.type')}>
         <Select value={type} onChange={(v) => touched(setType)(v as AccountType)} options={TYPE_ORDER.map((value) => ({ value, label: t(`accounts.type.${value}`) }))} />
@@ -127,8 +127,8 @@ function Form({ account, opening, lock }: { account?: AccountWithBalance; openin
         </Banner>
       ) : (
         <>
-          <Field label={t(account !== undefined ? 'accounts.opening.amount' : direction === 'out' ? 'accounts.opening.owed' : 'accounts.opening.now')} aside={account === undefined ? t('accounts.opening.optional') : undefined} error={error?.field === 'amount' ? error.message : undefined}>
-            <Input id="acc-amount" value={amount} inputMode="decimal" prefix={currency.symbol ?? currency.code} autoComplete="off" enterKeyHint="done" onChange={(e) => touched(setAmount)(e.currentTarget.value)} />
+          <Field id="acc-amount" label={t(account !== undefined ? 'accounts.opening.amount' : direction === 'out' ? 'accounts.opening.owed' : 'accounts.opening.now')} aside={account === undefined ? t('accounts.opening.optional') : undefined} error={error?.field === 'amount' ? error.message : undefined}>
+            <Input value={amount} inputMode="decimal" prefix={currency.symbol ?? currency.code} autoComplete="off" enterKeyHint="done" onChange={(e) => touched(setAmount)(e.currentTarget.value)} />
           </Field>
           {amount.trim() === '' ? null : (
             <>

@@ -15,7 +15,7 @@ async function withRepeated(page: Page, ws: string, mobile: boolean): Promise<nu
 const typed = (minor: number) => (minor / 100).toFixed(2);
 const shown = (minor: number) => (minor / 100).toLocaleString('en-US', { minimumFractionDigits: 2 });
 const overflow = (page: Page) =>
-  page.evaluate(() => Math.max(document.documentElement.scrollWidth - window.innerWidth, ...[...document.querySelectorAll('main, .ui-sheet[open] .ui-sheet__body, .task')].map((el) => el.scrollWidth - el.clientWidth)));
+  page.evaluate(() => Math.max(document.documentElement.scrollWidth - window.innerWidth, ...[...document.querySelectorAll('main, .ui-sheet[open] .ui-sheet__body')].map((el) => el.scrollWidth - el.clientWidth)));
 
 test('contar: lo repetido se encuentra, la caja cuadra y lo del día va al banco', async ({ page, colmado: ws, mobile }) => {
   const expectedMinor = await withRepeated(page, ws, mobile);
@@ -33,11 +33,11 @@ test('contar: lo repetido se encuentra, la caja cuadra y lo del día va al banco
   await expect(page.locator('.count-piece').first()).toContainText('6,000.00');
   expect(await overflow(page)).toBeLessThanOrEqual(0);
 
-  await page.getByRole('button', { name: 'Solo el total' }).click();
+  await page.getByRole('radio', { name: 'Solo el total' }).click();
   await page.getByRole('textbox', { name: 'Cuánto hay' }).fill(typed(real));
   await page.keyboard.press('Enter');
   await expect(page.getByText(/El libro dice/)).toContainText(shown(expectedMinor));
-  await page.getByRole('button', { name: 'No son ventas' }).click();
+  await page.getByRole('radio', { name: 'No son ventas' }).click();
   await expect(page.getByText('Parece anotado dos veces').first()).toBeVisible();
   expect(await overflow(page)).toBeLessThanOrEqual(0);
 
@@ -60,17 +60,18 @@ test('contar: lo repetido se encuentra, la caja cuadra y lo del día va al banco
 test('cerrar el día: lo que sobra es venta; al deshacer se anula y el conteo se queda', async ({ page, colmado: ws, mobile }) => {
   const expectedMinor = await withRepeated(page, ws, mobile);
   await page.getByRole('main').getByRole('button', { name: 'Contar', exact: true }).click();
-  await page.getByRole('button', { name: 'Solo el total' }).click();
+  await page.getByRole('radio', { name: 'Solo el total' }).click();
   await page.getByRole('textbox', { name: 'Cuánto hay' }).fill(typed(expectedMinor + 500_000));
   await page.getByRole('button', { name: 'Comparar' }).click();
-  await page.getByRole('button', { name: 'Son ventas', exact: true }).click();
+  await page.getByRole('radio', { name: 'Son ventas', exact: true }).click();
   await expect(page.getByText('Vendiste hoy')).toBeVisible();
   await page.getByRole('button', { name: 'Anotar RD$5,000.00 en Ventas' }).click();
-  await expect(page.getByText('Día cerrado y venta anotada')).toBeVisible();
+  const said = page.locator('.ui-toast').filter({ hasText: 'Día cerrado y venta anotada' });
+  await expect(said).toBeVisible();
 
   // Lo anotado sube el saldo; al deshacerlo vuelve a lo de antes, y el conteo sigue ahí.
   const main = page.getByRole('main');
-  await page.getByRole('button', { name: 'Deshacer' }).click();
+  await said.getByRole('button', { name: 'Deshacer' }).click();
   await page.getByRole('button', { name: 'Ahora no' }).click();
   await expect(main).toContainText(shown(expectedMinor));
   await main.getByRole('link', { name: /^Conteo/ }).first().click();

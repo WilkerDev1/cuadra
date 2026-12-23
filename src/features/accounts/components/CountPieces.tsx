@@ -23,9 +23,8 @@ export function CountPieces({ draft, patch, denominations, error, onDone }: Coun
   const host = useRef<HTMLDivElement>(null);
   if (draft.by === 'total' || denominations === null)
     return (
-      <Field label={t('cash.total')} error={error ?? undefined}>
+      <Field id="count-total" label={t('cash.total')} error={error ?? undefined}>
         <Input
-          id="count-total"
           className="count-total"
           value={draft.total}
           inputMode="decimal"

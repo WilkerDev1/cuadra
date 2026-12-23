@@ -235,9 +235,8 @@ function Take({ account, deposit }: { account: AccountWithBalance; deposit: Cash
       }
       aside={<HeroAmount label={t('cash.take.title')} minor={takeMinor} currency={currency} />}
     >
-      <Field label={t('cash.take.keep')} error={!asked || error === null ? undefined : error === 'nothing' ? t('cash.take.nothing') : t(`accounts.error.${error}`)}>
+      <Field id="count-keep" label={t('cash.take.keep')} error={!asked || error === null ? undefined : error === 'nothing' ? t('cash.take.nothing') : t(`accounts.error.${error}`)}>
         <Input
-          id="count-keep"
           value={keep}
           inputMode="decimal"
           enterKeyHint="done"

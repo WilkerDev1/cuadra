@@ -111,8 +111,8 @@ function Sale({ day, comparison, draft, patch, others, otherAccountId, otherErro
       </section>
       {others.length === 0 ? null : (
         <div className="count-other">
-          <Field label={t('cash.other')} aside={t('cash.optional')} error={otherError ?? undefined}>
-            <Input id="count-other" value={draft.other} inputMode="decimal" autoComplete="off" prefix={currency.symbol ?? currency.code} onChange={(e) => patch({ other: e.currentTarget.value })} />
+          <Field id="count-other" label={t('cash.other')} aside={t('cash.optional')} error={otherError ?? undefined}>
+            <Input value={draft.other} inputMode="decimal" autoComplete="off" prefix={currency.symbol ?? currency.code} onChange={(e) => patch({ other: e.currentTarget.value })} />
           </Field>
           {draft.other.trim() === '' ? null : (
             <Field label={t('cash.other.account')}>
