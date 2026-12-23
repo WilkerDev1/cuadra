@@ -6,7 +6,7 @@ import { List, ListItem, PageHeader } from '../../ui';
 import { attentionBadges } from '../data/attention';
 import { useAuth } from '../data/auth';
 import { useAttention } from '../data/hooks';
-import { useBottomBar, useSettingsSections } from '../registry/hooks';
+import { useBottomBar } from '../registry/hooks';
 import { hrefOf, resolveTo } from '../registry/links';
 import { useGo } from '../registry/navigation';
 import { useUiStore } from '../state/uiStore';
@@ -23,8 +23,7 @@ export function MorePage() {
   const ids = useId();
   const { data: badges } = useAttention(attentionBadges);
   const waiting = (id: string) => <NavBadge n={(badges as Record<string, number> | undefined)?.[id] ?? 0} />;
-  const settings = [...useSettingsSections('workspace'), ...useSettingsSections('root')].sort((a, b) => a.order - b.order);
-  const groups = buildMoreGroups(useBottomBar(wsId).overflow, settings);
+  const groups = buildMoreGroups(useBottomBar(wsId).overflow);
   return (
     <div className="more">
       <PageHeader title={t('common.more.title')} />

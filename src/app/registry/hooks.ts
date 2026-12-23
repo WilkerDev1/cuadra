@@ -1,13 +1,14 @@
 import { useCallback, useMemo } from 'react';
+import type { Cuadra, Mutation, Profile, ProfileChange, SpacePlan } from '../../core';
 import { t } from '../../i18n';
 import { useCuadra } from '../data/CuadraProvider';
-import { useOptionalWorkspaceId, useSpaceProfile } from '../data/hooks';
+import { useOptionalWorkspaceId, useSpaceProfile, useWorkspaceId } from '../data/hooks';
 import type { SpaceChoices } from '../data/spaceProfile';
 import { useReversible, type Undo } from '../data/useReversible';
 import { features } from './collect';
-import { cardsOf, moduleDef, usedModules, withModules, type ModuleDef, type ModuleId } from './modules';
-import { applyPreset, matchPreset, type PresetEffect, type PresetId } from './presets';
+import { arrivingCards, cardsOf, moduleDef, plannedCards, usedModules, withModules, type ModuleDef, type ModuleId } from './modules';
 import {
+  cardFits,
   orderDestinations,
   pickHomeCards,
   selectDestinations,
@@ -19,7 +20,7 @@ import {
   splitBottomBar,
   type Destination,
 } from './select';
-import type { FeatureModule, HomeCardDef, LockScreenDef, NavEntry, QuickAction, Scope, SettingsSectionDef } from './types';
+import type { FeatureModule, HomeCardDef, LockScreenDef, NavEntry, QuickAction, Scope, SettingDef, SettingsSectionDef } from './types';
 
 // El registro es estático (se resuelve en tiempo de compilación con import.meta.glob); lo único que cambia de un espacio a
 // otro es qué módulos lleva. Una lista por combinación, siempre la misma entre renders.
@@ -50,24 +51,40 @@ export function useBottomBar(wsId?: string): { tabs: Destination[]; overflow: De
 }
 
 /** Todas las secciones de todos los destinos (búsqueda y atajos). */
-export function useNav(): NavEntry[] {
-  return useRegistry('nav', selectNav);
+export function useNav(wsId?: string): NavEntry[] {
+  return useRegistry('nav', selectNav, wsId);
 }
 
-export function useQuickActions(): QuickAction[] {
-  return useRegistry('quick', selectQuickActions);
+export function useQuickActions(wsId?: string): QuickAction[] {
+  return useRegistry('quick', selectQuickActions, wsId);
+}
+
+/** Todas las tarjetas que este espacio puede llevar, puestas o no. */
+export function useAllHomeCards(wsId?: string): HomeCardDef[] {
+  const { templateId } = useSpaceProfile(wsId);
+  return useRegistry(`home|${templateId ?? ''}`, (visible) => selectHomeCards(visible).filter((c) => cardFits(c, templateId)), wsId);
 }
 
 /** Las tarjetas de Inicio que toca enseñar, en su orden. */
-export function useHomeCards(): HomeCardDef[] {
-  const all = useRegistry('home', selectHomeCards);
-  const { homeCards } = useSpaceProfile();
+export function useHomeCards(wsId?: string): HomeCardDef[] {
+  const all = useAllHomeCards(wsId);
+  const { homeCards } = useSpaceProfile(wsId);
   return useMemo(() => pickHomeCards(all, homeCards), [all, homeCards]);
 }
 
-export function useSettingsSections(scope: Scope = 'workspace'): SettingsSectionDef[] {
-  return useRegistry(`settings|${scope}`, (visible) => selectSettingsSections(visible, scope));
+export function useSettingsSections(scope: Scope = 'workspace', wsId?: string): SettingsSectionDef[] {
+  return useRegistry(`settings|${scope}`, (visible) => selectSettingsSections(visible, scope), wsId);
 }
+
+/** Un ajuste suelto por su id. El registro es estático: el mismo objeto siempre. */
+export function settingDef(id: string): SettingDef {
+  const def = memo('setting-defs', () => new Map(features.flatMap((f) => f.settings ?? []).map((d) => [d.id, d]))).get(id);
+  if (def === undefined) throw new Error(`No hay ningún ajuste «${id}» en el registro`);
+  return def;
+}
+
+/** El registro entero: el índice de Ajustes también encuentra lo que pide un módulo apagado. */
+export const allFeatures = (): readonly FeatureModule[] => features;
 
 // ── Módulos ─────────────────────────────────────────────────────────────────────────────
 
@@ -86,11 +103,15 @@ export function useModules(wsId?: string): (ModuleDef & { id: ModuleId; on: bool
 
 const knownCards = () => memo('cards', () => cardsOf(features));
 
-/** Lo que se guarda para poner o quitar un módulo. Con tarjetas elegidas a mano, la suya se suma al final. */
+/** Con tarjetas elegidas a mano, las de los módulos que llegan se suman al final. */
+function cardsPatch(arriving: readonly string[], own: SpaceChoices): Partial<SpaceChoices> {
+  const added = arrivingCards(knownCards(), own['home.cards'], arriving);
+  return added.length === 0 ? {} : { 'home.cards': [...own['home.cards'], ...added] };
+}
+
+/** Lo que se guarda para poner o quitar un módulo. */
 function modulePatch(id: ModuleId, on: boolean, own: SpaceChoices): Partial<SpaceChoices> {
-  const chosen = own['home.cards'];
-  const added = !on || chosen.length === 0 ? [] : knownCards().filter((c) => c.module === id && c.defaultVisible && !chosen.includes(c.id));
-  return { modules: { ...own.modules, [id]: on }, ...(added.length === 0 ? {} : { 'home.cards': [...chosen, ...added.map((c) => c.id)] }) };
+  return { modules: { ...own.modules, [id]: on }, ...(on ? cardsPatch([id], own) : {}) };
 }
 
 /** Guarda un cambio del marco y devuelve cómo deshacerlo. Fuera de un espacio no hay marco que cambiar. */
@@ -111,6 +132,24 @@ export function useSpaceWriter(id?: string): (make: (own: SpaceChoices) => Parti
   );
 }
 
+/**
+ * Contestar otra vez para qué es el espacio: lo que cambia lo decide el núcleo; aquí se le dice qué lleva puesto y, si
+ * Inicio está elegido a mano, llegan las tarjetas de lo que se enciende.
+ */
+export function useChangeProfile(): (cuadra: Cuadra, next: Profile) => Promise<Mutation<ProfileChange>> {
+  const wsId = useWorkspaceId();
+  const { modules } = useSpaceProfile();
+  return useCallback(
+    async (cuadra, next) => {
+      const done = await cuadra.profile.change(wsId, next, { modules });
+      const patch = cardsPatch(done.value.turnOn, await cuadra.settings.allWs(wsId));
+      if (patch['home.cards'] !== undefined) await cuadra.settings.patchWs(wsId, patch);
+      return done;
+    },
+    [wsId, modules],
+  );
+}
+
 /** Pone o quita un módulo del espacio, lo dice y deja deshacerlo. Sin diálogo: apagar no borra nada. */
 export function useSetModule(wsId?: string): (id: ModuleId, on: boolean) => Promise<boolean> {
   const write = useSpaceWriter(wsId);
@@ -122,42 +161,10 @@ export function useSetModule(wsId?: string): (id: ModuleId, on: boolean) => Prom
   );
 }
 
-/** El perfil de partida que describe este espacio (`null`: a tu medida), lo que haría cada uno, y elegirlo. */
-export function usePresets(wsId?: string): { current: PresetId | null; effect(id: PresetId): PresetEffect; choose(id: PresetId): Promise<boolean> } {
-  const { modules, homeCards } = useSpaceProfile(wsId);
-  const write = useSpaceWriter(wsId);
-  const reversible = useReversible();
-  return useMemo(() => {
-    const state = { modules, chosen: homeCards };
-    return {
-      current: matchPreset(state, knownCards()),
-      effect: (id) => applyPreset(id, state, knownCards()),
-      choose: (id) =>
-        reversible(
-          () =>
-            write((own) => {
-              const e = applyPreset(id, state, knownCards(), own.modules);
-              return { modules: e.modules, 'nav.bar': e.navBar, 'home.cards': e.homeCards };
-            }),
-          { key: 'common.preset.chosen', params: { name: t(`common.preset.${id}`) } },
-        ),
-    };
-  }, [modules, homeCards, write, reversible]);
-}
-
 /** La pantalla de bloqueo registrada por la feature de autenticación, o `null` si nadie la registró. */
 export function useLockScreenDef(): LockScreenDef | null {
   return memo('lock', () => selectLockScreen(features));
 }
 
-/**
- * Las tarjetas de Inicio de un espacio que nace de las preguntas: las que pide su plan, en su orden, y detrás las de
- * siempre. Vacío si coincide con lo que saldría sin decir nada.
- */
-export function homeCardsForPlan(wanted: readonly string[], modules: readonly string[]): string[] {
-  const known = knownCards().filter((c) => c.module === null || modules.includes(c.module));
-  const usual = known.filter((c) => c.defaultVisible).map((c) => c.id);
-  const asked = wanted.filter((id) => known.some((c) => c.id === id));
-  const all = [...new Set([...asked, ...usual])];
-  return all.join() === usual.join() ? [] : all;
-}
+/** Las tarjetas de Inicio de un espacio que nace de las preguntas (`plannedCards`). */
+export const homeCardsForPlan = (plan: Pick<SpacePlan, 'home' | 'modules' | 'templateId'>): string[] => plannedCards(knownCards(), plan.home, plan.modules, plan.templateId);

@@ -6,6 +6,8 @@ import { moduleDef, resolveModules, type ModuleId } from '../registry/modules';
 import type { DestinationId } from '../registry/types';
 
 export interface SpaceProfile {
+  /** Plantilla con la que nació; `null` si ninguna. */
+  templateId: string | null;
   /** Destinos que van en la barra inferior del móvil, además de «Más». */
   navBar: readonly DestinationId[];
   /** Módulos puestos. */
@@ -16,7 +18,7 @@ export interface SpaceProfile {
   navOrder: readonly DestinationId[];
 }
 
-export const DEFAULT_PROFILE: SpaceProfile = { navBar: DEFAULT_NAV_BAR, modules: [], homeCards: null, navOrder: [] };
+export const DEFAULT_PROFILE: SpaceProfile = { templateId: null, navBar: DEFAULT_NAV_BAR, modules: [], homeCards: null, navOrder: [] };
 
 export type SpaceChoices = Pick<WorkspaceSettingsMap, 'modules' | 'nav.bar' | 'nav.order' | 'home.cards'>;
 const NOTHING: SpaceChoices = { modules: {}, 'nav.bar': [], 'nav.order': [], 'home.cards': [] };
@@ -36,6 +38,7 @@ export function profileOf(workspace: Pick<Workspace, 'templateId'>, templates: r
   const filled = <T>(list: readonly T[] | undefined) => (list === undefined || list.length === 0 ? null : list);
   const modules = resolveModules(workspace.templateId, template?.modules, own.modules);
   return {
+    templateId: workspace.templateId,
     navBar: filled(own['nav.bar']) ?? bornNavBar(template?.navBar, modules),
     modules,
     homeCards: filled(own['home.cards']) ?? filled(template?.homeCards),

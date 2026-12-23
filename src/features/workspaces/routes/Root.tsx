@@ -1,4 +1,4 @@
-import { Archive, ArchiveRestore, BookOpen, Pencil, Plus, Trash2 } from 'lucide-react';
+import { Archive, ArchiveRestore, BookOpen, Settings, Plus, Trash2 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Navigate, useLocation } from 'react-router';
 import { useWorkspaces } from '../../../app/data/hooks';
@@ -6,15 +6,14 @@ import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { useToday } from '../../../app/state/day';
 import { useGo } from '../../../app/registry/navigation';
+import { PurgeDialog, settingsHome } from '../../../app/settings';
 import { useUiStore } from '../../../app/state/uiStore';
 import { TX_TABLES } from '../../../app/data/queryDefs';
 import type { TableName, WorkspaceSummary } from '../../../core';
 import { useT } from '../../../i18n';
 import { Banner, BootScreen, Button, EmptyState, Input, Segmented, Skeleton, Wordmark, type MenuItem } from '../../../ui';
 import { ActiveRow, ArchivedRow } from '../components/WorkspaceRow';
-import { EditDialog } from '../components/EditDialog';
 import { Portfolio } from '../components/Portfolio';
-import { PurgeDialog } from '../components/PurgeDialog';
 import { filterAndSort, resolveRoot, showsTools, splitWorkspaces, type WorkspaceSort } from '../logic';
 import { workMonth } from '../portfolio';
 import '../workspaces.css';
@@ -76,7 +75,6 @@ function Picker({ list }: { list: readonly WorkspaceSummary[] }) {
   const go = useGo();
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState<WorkspaceSort>('recent');
-  const [editing, setEditing] = useState<{ ws: WorkspaceSummary; open: boolean } | null>(null);
   const [purging, setPurging] = useState<{ ws: WorkspaceSummary; open: boolean } | null>(null);
 
   const month = workMonth(useToday());
@@ -98,7 +96,7 @@ function Picker({ list }: { list: readonly WorkspaceSummary[] }) {
   });
 
   const menuFor = (ws: WorkspaceSummary, isArchived: boolean): MenuItem[] => [
-    { id: 'edit', label: t('workspaces.edit'), icon: Pencil, onSelect: () => setEditing({ ws, open: true }) },
+    { id: 'edit', label: t('workspaces.edit'), icon: Settings, onSelect: () => go(`${settingsHome(ws.id)}/espacio`) },
     isArchived
       ? { id: 'unarchive', label: t('workspaces.unarchive'), icon: ArchiveRestore, onSelect: () => unarchive.mutate(ws) }
       : { id: 'archive', label: t('workspaces.archive'), icon: Archive, onSelect: () => archive.mutate(ws) },
@@ -209,7 +207,6 @@ function Picker({ list }: { list: readonly WorkspaceSummary[] }) {
         </div>
       )}
 
-      <EditDialog ws={editing?.ws ?? null} open={editing?.open === true} onClose={() => setEditing((e) => (e === null ? e : { ...e, open: false }))} />
       <PurgeDialog ws={purging?.ws ?? null} open={purging?.open === true} onClose={() => setPurging((p) => (p === null ? p : { ...p, open: false }))} />
     </div>
   );

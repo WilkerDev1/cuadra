@@ -1,51 +1,40 @@
-import { Download } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { useCuadra } from '../../../app/data/CuadraProvider';
-import { saveTextFile } from '../../../app/data/download';
-import { errorMessage } from '../../../app/data/errorMessage';
-import { useUiStore } from '../../../app/state/uiStore';
-import type { WorkspaceSummary } from '../../../core';
-import { useT } from '../../../i18n';
-import { Button, Dialog, Field, Input } from '../../../ui';
-import { purgeNameMatches } from '../logic';
+import type { Id } from '../../core';
+import { useT } from '../../i18n';
+import { Checkbox, Dialog, Field, Input } from '../../ui';
+import { useCuadra } from '../data/CuadraProvider';
+import { saveTextFile } from '../data/download';
+import { errorMessage } from '../data/errorMessage';
+import { useUiStore } from '../state/uiStore';
 
-/** Eliminación definitiva: hay que escribir el nombre exacto (`workspaces.purge`). Ofrece bajar un respaldo antes. */
-export function PurgeDialog({ ws, open, onClose }: { ws: WorkspaceSummary | null; open: boolean; onClose: () => void }) {
+/** El nombre escrito coincide con el del espacio (ignora espacios sobrantes en los extremos de lo escrito). */
+export const purgeNameMatches = (name: string, typed: string): boolean => typed.trim() === name;
+
+/**
+ * Eliminar un espacio para siempre: hay que escribir su nombre, y antes se guarda un respaldo solo de él. Si esa copia no
+ * llega a guardarse, no se borra nada.
+ */
+export function PurgeDialog({ ws, open, onClose, onDone }: { ws: { id: Id; name: string } | null; open: boolean; onClose: () => void; onDone?: () => void }) {
   const t = useT();
   const cuadra = useCuadra();
   const [typed, setTyped] = useState('');
+  const [copy, setCopy] = useState(true);
   const [attempted, setAttempted] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [backup, setBackup] = useState<'idle' | 'busy' | 'done'>('idle');
 
   const wsId = ws?.id;
   useEffect(() => {
-    if (open) {
-      setTyped('');
-      setAttempted(false);
-      setBusy(false);
-      setError(null);
-      setBackup('idle');
-    }
+    if (!open) return;
+    setTyped('');
+    setCopy(true);
+    setAttempted(false);
+    setBusy(false);
+    setError(null);
   }, [open, wsId]);
 
   if (ws === null) return null;
   const mismatch = attempted && !purgeNameMatches(ws.name, typed);
-
-  const downloadBackup = async () => {
-    setBackup('busy');
-    setError(null);
-    try {
-      const out = await cuadra.backup.export({ scope: 'workspace', workspaceId: ws.id });
-      // Solo se da por descargado si se guardó: lo siguiente que hace la persona es borrar para siempre.
-      const outcome = await saveTextFile(out.text, out.suggestedName, 'application/json');
-      setBackup(outcome === 'saved' ? 'done' : 'idle');
-    } catch (e) {
-      setBackup('idle');
-      setError(errorMessage(e, t));
-    }
-  };
 
   const confirm = async () => {
     setAttempted(true);
@@ -53,11 +42,19 @@ export function PurgeDialog({ ws, open, onClose }: { ws: WorkspaceSummary | null
     setBusy(true);
     setError(null);
     try {
+      if (copy) {
+        const out = await cuadra.backup.export({ scope: 'workspace', workspaceId: ws.id });
+        if ((await saveTextFile(out.text, out.suggestedName)) !== 'saved') {
+          setError(t('workspaces.purge.noCopy'));
+          return;
+        }
+      }
       await cuadra.workspaces.purge(ws.id, ws.name);
       const ui = useUiStore.getState();
       if (ui.lastWorkspaceId === ws.id) ui.setLastWorkspaceId(null);
       ui.pushToast({ message: 'workspaces.toast.purged', params: { name: ws.name } });
       onClose();
+      onDone?.();
     } catch (e) {
       setError(errorMessage(e, t));
     } finally {
@@ -78,20 +75,12 @@ export function PurgeDialog({ ws, open, onClose }: { ws: WorkspaceSummary | null
       confirmLoading={busy}
     >
       <form
-        className="wsp-purge"
+        className="ajform"
         onSubmit={(e) => {
           e.preventDefault();
           void confirm();
         }}
       >
-        <Button
-          variant="secondary"
-          icon={Download}
-          loading={backup === 'busy'}
-          onClick={() => void downloadBackup()}
-        >
-          {backup === 'done' ? t('workspaces.purge.backupDone') : t('workspaces.purge.backup')}
-        </Button>
         <Field label={t('workspaces.purge.field')} help={ws.name} error={mismatch ? t('workspaces.purge.mismatch') : (error ?? undefined)}>
           <Input
             value={typed}
@@ -104,6 +93,7 @@ export function PurgeDialog({ ws, open, onClose }: { ws: WorkspaceSummary | null
             spellCheck={false}
           />
         </Field>
+        <Checkbox label={t('workspaces.purge.backup')} checked={copy} onChange={setCopy} />
         <button type="submit" hidden />
       </form>
     </Dialog>

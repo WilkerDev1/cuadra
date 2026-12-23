@@ -5,7 +5,7 @@ import { Link } from 'react-router';
 import type { Currency, DashboardData } from '../../../core';
 import { useT } from '../../../i18n';
 import { getLocale } from '../../../i18n/format';
-import { AmountText, Button, Segmented, Select, amountParts, cx, type SelectOption } from '../../../ui';
+import { AmountText, Button, Segmented, Select, useAmountString, cx, type SelectOption } from '../../../ui';
 import { useCompare } from './shared';
 
 const VISIBLE = 7;
@@ -26,6 +26,7 @@ export interface BreakdownProps {
 export function Breakdown({ breakdown, currency, prevLabel, dimension, dimensions, onDimension, onMeasure, hrefFor, labelFor }: BreakdownProps) {
   const t = useT();
   const compare = useCompare();
+  const amountString = useAmountString();
   const selectId = useId();
   const [all, setAll] = useState(false);
   const measure = breakdown.measure === 'in' ? 'in' : 'out';
@@ -69,7 +70,7 @@ export function Breakdown({ breakdown, currency, prevLabel, dimension, dimension
             const prev = g.previous === null ? null : valueOf(g.previous);
             const label = labelFor?.(g) ?? g.label;
             const cmp = prev === null || prevLabel === null ? '' : compare(cur, prev, prevLabel);
-            const amount = amountParts(cur, { locale: getLocale(), currency }).text;
+            const amount = amountString(cur, { locale: getLocale(), currency });
             return (
               <li key={g.key ?? '∅'} style={{ '--i': i } as CSSProperties}>
                 <Link

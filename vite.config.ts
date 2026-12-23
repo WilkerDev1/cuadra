@@ -121,7 +121,7 @@ export default defineConfig({
         ],
         // Compartir texto con Cuadra desde otra app (Android). Por GET: lo recoge src/app/state/sharedText.ts, que lo
         // quita de la dirección. El service worker responde sin red, así que el texto no llega al servidor.
-        share_target: { action: './', method: 'GET', params: { title: 'titulo', text: 'texto' } },
+        share_target: { action: './', method: 'GET', enctype: 'application/x-www-form-urlencoded', params: { title: 'titulo', text: 'texto' } },
         shortcuts: [
           {
             name: 'Anotar entrada',

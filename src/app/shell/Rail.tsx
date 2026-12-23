@@ -9,6 +9,7 @@ import type { DestinationId } from '../registry/types';
 import { useUiStore } from '../state/uiStore';
 import { Anotar } from './Anotar';
 import { NavItem } from './NavItem';
+import { PeekButton } from './PeekButton';
 import { WorkspaceSwitcher } from './WorkspaceSwitcher';
 
 /**
@@ -18,7 +19,7 @@ import { WorkspaceSwitcher } from './WorkspaceSwitcher';
 export function Rail({ wsId, active, open }: { wsId: string; active: DestinationId | null; open: boolean }) {
   const t = useT();
   const auth = useAuth();
-  const destinations = useDestinations();
+  const destinations = useDestinations(wsId);
   const openOverlay = useUiStore((s) => s.openOverlay);
   const setRailOpen = useUiStore((s) => s.setRailOpen);
   const { data: badges } = useAttention(attentionBadges);
@@ -49,6 +50,7 @@ export function Rail({ wsId, active, open }: { wsId: string; active: Destination
         </ul>
       </nav>
       <div className="rail__foot">
+        <PeekButton variant="rail" />
         <button type="button" className="navitem" aria-keyshortcuts="Control+K" onClick={() => openOverlay('palette')}>
           <span className="navitem__pill">
             <Search aria-hidden />
