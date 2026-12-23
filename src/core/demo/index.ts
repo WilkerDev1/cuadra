@@ -2,12 +2,12 @@
 // que services/demo.ts traduce a ids y escribe.
 import { isIsoDate } from '../dates';
 import { DomainError } from '../errors';
+import { withUpcoming } from './upcoming';
 import { planColmado } from './colmado';
 import { planDespacho } from './despacho';
 import { planIglesia } from './iglesia';
 import { planPersonal } from './personal';
 import { DEMO_MONTHS, DEMO_SEED, type DemoPlan, type DemoProfileId, type PlanOptions } from './plan';
-import { withUpcoming } from './upcoming';
 
 export * from './plan';
 export { createRng, mulberry32, percentOf, roundToUnit, type Rng } from './prng';
@@ -48,8 +48,6 @@ export const DEMO_PROFILES: readonly DemoProfile[] = Object.freeze([
 
 export const isDemoProfileId = (x: unknown): x is DemoProfileId => DEMO_PROFILES.some((p) => p.id === x);
 
-const PLANNERS: Record<DemoProfileId, (opts: PlanOptions) => DemoPlan> = { colmado: planColmado, despacho: planDespacho, personal: planPersonal, iglesia: planIglesia };
-
 /** Plan completo de un perfil: misma semilla y misma ancla → mismo plan. */
 export function planDemo(profile: DemoProfileId, opts: Partial<PlanOptions> & { anchor: string }): DemoPlan {
   if (!isDemoProfileId(profile)) throw new DomainError('not_found', { entity: 'demo_profile', profile });
@@ -59,3 +57,5 @@ export function planDemo(profile: DemoProfileId, opts: Partial<PlanOptions> & { 
   const full: PlanOptions = { seed: opts.seed ?? DEMO_SEED, anchor: opts.anchor, months };
   return withUpcoming(PLANNERS[profile](full));
 }
+
+const PLANNERS: Record<DemoProfileId, (opts: PlanOptions) => DemoPlan> = { colmado: planColmado, despacho: planDespacho, personal: planPersonal, iglesia: planIglesia };

@@ -740,7 +740,7 @@ describe('demo.seedAll', () => {
   it('por venir: fijos y deudas en cada espacio, nada que se registre solo al abrir, y algo que confirmar', async () => {
     const today = ANCHOR;
     for (const profile of PROFILES) {
-      const plan = h.cuadra.demo.plan(profile);
+      const plan = await h.cuadra.demo.plan(profile);
       const schedules = await h.cuadra.schedules.list(ws[profile]);
       const debts = await h.cuadra.debts.list(ws[profile]);
       expect(schedules.map((s) => s.description).sort(), profile).toEqual(plan.schedules.map((s) => s.description).sort());
