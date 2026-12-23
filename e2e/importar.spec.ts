@@ -151,3 +151,52 @@ test('un archivo compartido desde otra app llega sin red y sin dejar copia', asy
     await context.setOffline(false);
   }
 });
+
+test('se guarda en la cuenta que se ve, aunque las columnas queden a medias', async ({ page, colmado }) => {
+  const file = test.info().outputPath('dos.csv');
+  await writeFile(file, `Fecha,Concepto,Monto\n${lastMonth(2)},Hielo de prueba,-120\n`, 'utf8');
+  const task = await openImport(page, colmado);
+  await choose(page, task, file);
+  await expect(task.getByRole('button', { name: 'Traer 1 movimiento' })).toBeVisible();
+  await task.getByRole('button', { name: 'Columnas' }).click();
+  const columns = page.getByRole('dialog', { name: 'Columnas' });
+  await columns.getByRole('combobox', { name: 'Fecha', exact: true }).selectOption({ label: 'No traer' });
+  await columns.getByRole('button', { name: 'Cerrar' }).click();
+  const account = task.getByRole('combobox', { name: 'Cuenta' });
+  await account.fill('Banco');
+  await task.getByRole('option', { name: /^Banco/ }).click();
+  await expect(account).toHaveValue('Banco');
+  await task.getByRole('button', { name: 'Traer 1 movimiento' }).click();
+  await expect(task.getByRole('heading', { name: /^Entr/ })).toBeVisible({ timeout: 30_000 });
+  await go(page, `/e/${colmado}/movimientos`);
+  await expect(page.locator('.ui-row', { hasText: 'Hielo de prueba' }).first()).toContainText('Banco');
+});
+
+test('volver al primer paso no pierde la revisión, y un solo «Atrás» basta tras cambiar de hoja', async ({ page, colmado }) => {
+  const file = test.info().outputPath('hojas.xlsx');
+  const data = (concept: string) => [['Fecha', 'Concepto', 'Monto'], [lastMonth(2), concept, -50]].map((r) => r.map((value) => ({ value })));
+  await writeXlsxFile([{ sheet: 'Junio', data: data('Pan de junio') }, { sheet: 'Julio', data: data('Pan de julio') }] as never).toFile(file);
+  const task = await openImport(page, colmado);
+  await choose(page, task, file);
+  await task.getByLabel('Hoja').selectOption({ label: 'Julio' });
+  await expect(task.getByText('Pan de julio')).toBeVisible();
+  await task.getByRole('button', { name: 'Anterior' }).click();
+  await expect(task.getByRole('button', { name: 'Elegir archivo' })).toBeVisible();
+  await task.getByRole('button', { name: 'Seguir revisando' }).click();
+  await expect(task.getByText('Pan de julio')).toBeVisible();
+});
+
+test('lo escrito o compartido no se pierde sin preguntar ni al recargar', async ({ page, colmado }) => {
+  const task = await openImport(page, colmado);
+  await task.getByLabel('O pega una lista').fill('hielo 300');
+  await task.getByRole('button', { name: 'Cerrar' }).click();
+  const ask = page.getByRole('alertdialog', { name: '¿Descartar los cambios?' });
+  await ask.getByRole('button', { name: 'Seguir editando' }).click();
+  await expect(task.getByLabel('O pega una lista')).toHaveValue('hielo 300');
+
+  await page.goto(`/?texto=${encodeURIComponent('hielo 300\npan 200\nagua 50')}`);
+  const shared = page.getByRole('dialog', { name: 'Traer datos' });
+  await expect(shared.getByRole('button', { name: 'Traer 3 movimientos' })).toBeVisible();
+  await page.reload();
+  await expect(shared.getByRole('button', { name: 'Traer 3 movimientos' })).toBeVisible();
+});

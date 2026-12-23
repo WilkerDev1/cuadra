@@ -76,7 +76,10 @@ function Bring({ accounts, fields, currency }: { accounts: readonly AccountWithB
   /** Se dijeron a mano las columnas o una cuenta: también es algo que perder. */
   const edited = useRef(false);
   const received = useRef(false);
-  const fromShare = useRef(false);
+  /** El texto compartido que tomó esta pantalla. */
+  const taken = useRef<string | null>(null);
+  /** Cuál es la última apertura: una que se quedó atrás no toca la pantalla. */
+  const latest = useRef(0);
   const review = useReview(ws, fields, warn);
   const { reading, busy } = review;
   const source = open?.source ?? null;
@@ -98,9 +101,10 @@ function Bring({ accounts, fields, currency }: { accounts: readonly AccountWithB
     return () => window.removeEventListener('beforeunload', ask);
   }, [dirty]);
 
+  // Solo el que se tomó aquí: uno que llegó después espera su turno.
   const forgetShared = () => {
-    if (fromShare.current) clearSharedText();
-    fromShare.current = false;
+    if (taken.current !== null && peekSharedText() === taken.current) clearSharedText();
+    taken.current = null;
   };
 
   const reset = () => {
@@ -116,6 +120,7 @@ function Bring({ accounts, fields, currency }: { accounts: readonly AccountWithB
   };
 
   const start = async (next: Source) => {
+    const turn = ++latest.current;
     const before = { open, reading, edited: edited.current };
     const suggested = next.kind === 'table' ? next.suggested : {};
     const columns: Open = { source: next, targets: next.kind === 'table' ? targetsFromMapping(next.raw.headers.length, suggested) : [], options: optionsOf(suggested) };
@@ -128,6 +133,7 @@ function Bring({ accounts, fields, currency }: { accounts: readonly AccountWithB
     // Sin saber qué es cada columna, se pregunta antes de leer.
     if (next.kind === 'table' && mapping === null) review.clear();
     else if ((await review.read(next, mapping, account)) !== 'done') {
+      if (turn !== latest.current) return;
       setOpen(before.open);
       edited.current = before.edited;
       if (before.open === null) task.go('archivo');
@@ -165,7 +171,7 @@ function Bring({ accounts, fields, currency }: { accounts: readonly AccountWithB
     if (file !== null) void openFile(file);
     else if (shared !== null) {
       // Se olvida al traerlo o al salir, no antes: una recarga no lo pierde.
-      fromShare.current = true;
+      taken.current = shared;
       setText(shared);
       take(readText(ctx, shared, t('import.text.name')));
     }
