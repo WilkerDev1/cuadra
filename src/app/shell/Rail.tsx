@@ -22,7 +22,7 @@ export function Rail({ wsId, active, open }: { wsId: string; active: Destination
   const destinations = useDestinations(wsId);
   const openOverlay = useUiStore((s) => s.openOverlay);
   const setRailOpen = useUiStore((s) => s.setRailOpen);
-  const { data: badges } = useAttention(attentionBadges);
+  const { data: badges } = useAttention(attentionBadges, wsId);
   const at = destinations.findIndex((d) => d.id === active);
   const toggle = () => {
     setNavDirection('none');

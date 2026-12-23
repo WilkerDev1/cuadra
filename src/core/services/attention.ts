@@ -144,6 +144,9 @@ async function loadRest(tx: SqlExecutor, workspaceId: Id): Promise<Rest> {
   };
 }
 
+/** ¿Toca otro respaldo? Al cumplirse el plazo que eligió la persona, o si no hay ninguno. */
+export const isBackupOverdue = (daysSince: number | null, reminderDays: number): boolean => daysSince === null || daysSince >= reminderDays;
+
 /** Cuándo se comprobó el último respaldo y si ya toca otro. En un libro vacío no hay nada que respaldar. */
 export function backupState(settings: Record<string, unknown>, isEmpty: boolean, clock: Clock) {
   const raw = settings['backup.lastVerifiedAt'];
@@ -151,7 +154,7 @@ export function backupState(settings: Record<string, unknown>, isEmpty: boolean,
   const days = settings['backup.reminderDays'];
   const reminderDays = typeof days === 'number' && Number.isFinite(days) && days > 0 ? days : 30;
   const daysSince = lastVerifiedAt === null ? null : Math.max(0, diffDays(toIsoDate(new Date(lastVerifiedAt)), clock.today()));
-  const overdue = !isEmpty && (daysSince === null || daysSince > reminderDays);
+  const overdue = !isEmpty && isBackupOverdue(daysSince, reminderDays);
   return { lastVerifiedAt, reminderDays, daysSince, overdue };
 }
 
@@ -257,7 +260,14 @@ export function createAttentionService(deps: CoreDeps, signals: Pick<SignalsServ
             amountMinor: later.amountMinor,
             date: later.date,
             ref: { type: 'movement', id: later.id },
-            facts: { description: later.description, laterId: later.id, earlierId: earlier.id, kind: later.kind },
+            facts: {
+              description: later.description,
+              laterId: later.id,
+              earlierId: earlier.id,
+              kind: later.kind,
+              // Con más de una pareja, las dos son de lotes distintos: lo repetido es el lote entero.
+              ...(count > 1 ? { batchId: later.batchId! } : {}),
+            },
           });
           // La clave de la señal, que ya empieza por «duplicate:»: con ella se dice «está bien» (signals.review).
           out.push({ ...line, key });

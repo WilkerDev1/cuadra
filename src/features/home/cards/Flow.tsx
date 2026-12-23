@@ -1,3 +1,4 @@
+import { useHomeCards } from '../../../app/registry/hooks';
 import { useGo } from '../../../app/registry/navigation';
 import type { HomeCardProps } from '../../../app/registry/types';
 import { FlowChart } from '../components/FlowChart';
@@ -16,6 +17,8 @@ function Flow({ d }: { d: DashboardData }) {
   const go = useGo();
   const links = useHomeLinks();
   const { chart, label } = usePanel(d);
+  // Con «Este mes» en Inicio, la pizarra ya las dice.
+  const said = useHomeCards().some((c) => c.id === 'month');
   const href = (b: { from: string; to: string }) => links.movements(bucketFilter(b));
-  return <FlowChart chart={chart} periodLabel={label} currency={d.currency} hrefFor={href} onOpen={(b) => go(href(b))} />;
+  return <FlowChart chart={chart} totals={said ? null : d.period.totals} periodLabel={label} currency={d.currency} hrefFor={href} onOpen={(b) => go(href(b))} />;
 }
