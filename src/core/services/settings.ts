@@ -2,6 +2,7 @@
 // `sys.*` son internas (modo mantenimiento) y este servicio no las expone. Cada clave tiene valor por
 // defecto y validación de tipo, para que un valor raro no llegue nunca a la interfaz.
 import { TEMPLATE_DESTINATIONS, type TemplateDestination } from '../../templates/schema';
+import { isFiscalMonth } from '../books/fiscal';
 import { DomainError } from '../errors';
 import type { Id, Timestamp } from '../types';
 import { mutate, type CoreDeps, type UowCtx } from '../uow';
@@ -23,6 +24,8 @@ export interface WorkspaceSettingsMap {
   'capture.lastAccountId': Id | null;
   'home.cards': string[]; // ids de HomeCardDef visibles y su orden; vacío: las de la plantilla
   'ledger.columns': Id[];
+  /** Mes en que empieza el año fiscal, 1 a 12. */
+  'books.fiscalYearStart': number;
   /** Destinos de la barra inferior del móvil; vacío: los de la plantilla. */
   'nav.bar': TemplateDestination[];
   /** Módulos puestos o quitados a mano. Sin valor, el de la plantilla. Cuáles existen lo dice `app/registry/modules`. */
@@ -90,6 +93,7 @@ export const WORKSPACE_SETTINGS_SPEC: { [K in keyof WorkspaceSettingsMap]: Spec<
   },
   modules: { fallback: {}, valid: isByModule(isBool) },
   'modules.offered': { fallback: {}, valid: isByModule(isDate) },
+  'books.fiscalYearStart': { fallback: 1, valid: isFiscalMonth },
 };
 
 function specOf(table: Record<string, Spec<unknown>>, key: string): Spec<unknown> {

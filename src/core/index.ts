@@ -8,6 +8,7 @@ import { createAccountsService, type AccountsService } from './services/accounts
 import { createAuditService, createAuditWriter, type AuditService } from './services/audit';
 import { createAuthService, type AuthService } from './services/auth';
 import { createBackupService, type AutoCopySink, type BackupService } from './services/backup';
+import { createBooksService, type BooksService } from './services/books';
 import { createBatchesService, type BatchesService } from './services/batches';
 import { createBudgetsService, type BudgetsService } from './services/budgets';
 import { createCashService, type CashService } from './services/cash';
@@ -86,6 +87,8 @@ export interface Cuadra {
   /** Arqueo de caja. */
   readonly cash: CashService;
   readonly signals: SignalsService;
+  /** Contabilidad derivada: catálogo, diario, mayor, balanza y estados. */
+  readonly books: BooksService;
   /** Se emite tras cada COMMIT con las tablas tocadas. La UI invalida consultas con esto. */
   subscribe(listener: (e: ChangeEvent) => void): () => void;
   readonly info: { driver: SqlDriverInfo; schemaVersion: number };
@@ -136,6 +139,7 @@ export function createCuadra(deps: CuadraDeps): Cuadra {
     closings: createClosingsService(core, signals),
     cash: createCashService(core),
     signals,
+    books: createBooksService(core),
     subscribe: (listener) => events.subscribe(listener),
     info: Object.freeze({ driver: deps.driver.info, schemaVersion: deps.schemaVersion ?? 0 }),
   };
@@ -261,6 +265,8 @@ export type {
   BackupTable,
 } from './services/backup';
 export type { BatchesService, CaptureInput, CaptureResult, CaptureRow, CaptureRowError } from './services/batches';
+export type { BookRange, BooksPack, BooksService, JournalSource } from './services/books';
+export type * from './books/types';
 export type {
   BudgetItemInput,
   BudgetMonth,
