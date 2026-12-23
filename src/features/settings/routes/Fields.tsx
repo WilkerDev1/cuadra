@@ -17,18 +17,25 @@ export function Component() {
   const t = useT('settings');
   const query = useFields({ includeInactive: true });
   const [creating, setCreating] = useState(false);
-  const create = (
-    <Button variant="filled" icon={Plus} onClick={() => setCreating(true)}>
-      {t('fields.new')}
-    </Button>
-  );
+  const create = { label: t('fields.new'), onSelect: () => setCreating(true) };
   const none = query.data?.length === 0;
   return (
-    <SettingsPage section="fields" {...(none ? {} : { actions: create })}>
+    <SettingsPage section="fields" {...(none ? {} : { create })}>
       <Load query={query}>
         {(fields) => (
           <>
-            {none ? <EmptyState message={t('fields.empty')} action={create} /> : <FieldList fields={fields} />}
+            {none ? (
+              <EmptyState
+                message={t('fields.empty')}
+                action={
+                  <Button variant="filled" icon={Plus} onClick={create.onSelect}>
+                    {create.label}
+                  </Button>
+                }
+              />
+            ) : (
+              <FieldList fields={fields} />
+            )}
             <NewFieldDialog open={creating} onClose={() => setCreating(false)} fields={fields} />
           </>
         )}
