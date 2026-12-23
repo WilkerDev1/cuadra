@@ -125,6 +125,13 @@ export const queryDefs = {
     ws: Id,
     input: { from?: IsoDate; to?: IsoDate; accountId?: Id; actions?: AuditAction[]; entityType?: string; limit?: number; cursor?: string },
   ) => def(['audit.list', ws, input], ['audit_log'], (c) => c.audit.list(ws, input)),
+  /** null si el libro es de este equipo; si no, la marca de copia para revisar. */
+  bookCopy: (ws: Id) => def(['reviews.copyOf', ws], ['settings', 'workspaces', 'audit_log'], (c) => c.reviews.copyOf(ws)),
+  /** Lo que se devolvería al dueño del libro. */
+  reviewDraft: (ws: Id) =>
+    def(['reviews.draft', ws], [...TX_TABLES, 'questions', 'question_items', 'journal_entries', 'period_closings', 'audit_log', 'settings'], (c) => c.reviews.draft(ws)),
+  questionCounts: (ws: Id) => def(['questions.counts', ws], ['questions', 'question_items'], (c) => c.questions.counts(ws)),
+  closingSuggestion: (ws: Id) => def(['closings.suggest', ws], ['period_closings', 'transactions'], (c) => c.closings.suggest(ws)),
   setting: <K extends Parameters<Cuadra['settings']['get']>[0]>(key: K) =>
     def(['settings.get', undefined, key], ['settings'], (c) => c.settings.get(key)),
   workspaceSetting: <K extends Parameters<Cuadra['settings']['getWs']>[1]>(ws: Id, key: K) =>

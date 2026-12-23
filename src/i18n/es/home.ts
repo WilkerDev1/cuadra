@@ -81,6 +81,8 @@ export default {
   'home.accounts.none': 'Sin cuentas abiertas.',
 
   'home.attention.title': 'Pide atención',
+  'home.attention.questions': '{n, plural, one {# pregunta por contestar} other {# preguntas por contestar}}',
+  'home.attention.closing': 'Cerrar {month}',
   'home.attention.negative': '{name} en negativo',
   'home.attention.unbalanced': 'Lote descuadrado: {label}',
   'home.attention.backup': '{n, plural, one {Último respaldo hace # día} other {Último respaldo hace # días}}',

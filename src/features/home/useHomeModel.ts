@@ -2,7 +2,10 @@
 import { useMemo } from 'react';
 import { useFields, useTransactions, useWorkspaceId } from '../../app/data/hooks';
 import { groupFilter, monthRange, type DashboardData, type DateRange, type Field, type GroupBy, type Id, type TxFilter } from '../../core';
+import { queryDefs } from '../../app/data/queryDefs';
+import { useCuadraQuery } from '../../app/data/useCuadraQuery';
 import { useT } from '../../i18n';
+import { formatPeriod } from '../../i18n/format';
 import { findPossibleDuplicates } from './logic/duplicates';
 import { movementsHref } from './logic/links';
 import type { AttentionItem } from './components/Side';
@@ -53,9 +56,16 @@ export function useAttention(data: DashboardData | undefined, links: HomeLinks):
   const t = useT();
   const ws = useWorkspaceId();
   const recent = useTransactions(DUP_FILTER, { limit: 500 });
+  const questions = useCuadraQuery(queryDefs.questionCounts(ws)).data;
+  const closing = useCuadraQuery(queryDefs.closingSuggestion(ws)).data;
   return useMemo(() => {
     if (data === undefined || data.isEmpty) return [];
     const items: AttentionItem[] = [];
+    if (questions !== undefined && questions.open > 0) items.push({ id: 'questions', text: t('home.attention.questions', { n: questions.open }), href: `/e/${ws}/preguntas` });
+    // Solo a quien ya cierra: a los demás no se les pide.
+    if (closing !== undefined && closing.throughDate !== null && closing.minDate !== null) {
+      items.push({ id: 'closing', text: t('home.attention.closing', { month: formatPeriod(closing.throughDate, 'month') }), href: `/e/${ws}/cierres` });
+    }
     const neg = data.attention.negativeAccounts;
     if (neg.length > 2) {
       items.push({ id: 'neg', text: t('home.attention.negativeMany', { n: neg.length }), href: links.movements() });
@@ -102,5 +112,5 @@ export function useAttention(data: DashboardData | undefined, links: HomeLinks):
       });
     }
     return items;
-  }, [data, recent.data, links, t, ws]);
+  }, [data, recent.data, questions, closing, links, t, ws]);
 }

@@ -322,3 +322,16 @@
 @container page (width < 600px) { .ui-toasts__list > :not(:last-child) { display: none; } }
 /* Dentro de una hoja van arriba, bajo la barra del título: abajo tapaban el botón principal y el teclado. */
 dialog[open] .ui-toasts { inset-block: calc(4rem + env(safe-area-inset-top)) auto; }
+
+/* ---------- Copia del libro de un cliente ---------- */
+.copy-strip {
+  display: flex; align-items: center; gap: var(--s-3);
+  margin-block-end: var(--s-4); padding: var(--s-1) var(--s-1) var(--s-1) var(--s-4);
+  min-block-size: var(--touch); border-radius: var(--shape-full);
+  background: var(--c-tertiary-container); color: var(--c-on-tertiary-container);
+}
+.copy-strip__icon { flex: none; inline-size: var(--icon-row); block-size: var(--icon-row); }
+.copy-strip__text { flex: 1; min-inline-size: 0; display: flex; flex-wrap: wrap; column-gap: var(--s-2); margin: 0; font: var(--type-body-md); }
+.copy-strip__text strong { font: var(--type-label-lg-em); }
+.copy-strip__go { flex: none; }
+@media print { .copy-strip { display: none; } }
