@@ -4,17 +4,18 @@ import { useMoneyFormat, useWorkspaceId } from '../../../app/data/hooks';
 import { exportTranslate } from '../../../app/data/sheets';
 import { useGo } from '../../../app/registry/navigation';
 import { useBreakpoint } from '../../../app/state/breakpoint';
-import { ledgersToSheet } from '../../../core';
+import { ledgersToSheet, type LedgerClass } from '../../../core';
 import { useT } from '../../../i18n';
 import { formatDate } from '../../../i18n/format';
 import { AmountText, Chip, EmptyState, Field, Skeleton } from '../../../ui';
-import { asOfText, booksDefs, useBook, useLedger, wholeLedger } from '../data';
+import { asOfText, booksDefs, rangeText, useBook, useLedger, wholeLedger } from '../data';
 import { ledgerHref, type LedgerView } from '../open';
 import { AccountPicker } from './AccountPicker';
 import { Failed, Frame, More, useBookSource } from './Frame';
 import { LedgerList, LedgerTable } from './Ledger';
 
 const NAMED = 3;
+const PERIOD_CLASSES: readonly LedgerClass[] = ['income', 'cost', 'expense'];
 
 /** El mayor de una cuenta o de varias juntas, según de qué cifra se venga. */
 export function LedgerPane({ view }: { view: LedgerView }) {
@@ -45,6 +46,8 @@ export function LedgerPane({ view }: { view: LedgerView }) {
   const whole = () => wholeLedger(cuadra, ws, view);
   const only = view.cashOnly ? (view.loans ? 'loans' : 'cash') : view.loans ? 'debts' : null;
   const file = source(async () => [ledgersToSheet([await whole()], book, { t: exportTranslate(t), date: formatDate })], async () => ({ ledgers: [await whole()] }));
+  // Ventas o gastos se preguntan por periodo, y es la cifra del estado desde la que se llega. Lo demás, por su saldo.
+  const byPeriod = only === null && book.accounts.every((a) => PERIOD_CLASSES.includes(a.class));
   return (
     <Frame book="ledger" source={lines.length === 0 ? null : file}>
       <div className="lb-account">
@@ -61,15 +64,15 @@ export function LedgerPane({ view }: { view: LedgerView }) {
           </Chip>
         )}
         <p className="lb-now">
-          <small>{only === null ? asOfText(book.to) : t('books.ledger.total')}</small>
-          <AmountText minor={book.closingMinor} currency={book.currency} size="l" neutral />
-          {compact && book.openingMinor !== 0 ? <small>{t('books.ledger.brought', { amount: money(book.openingMinor) })}</small> : null}
+          <small>{byPeriod ? rangeText(book.from, book.to) : only === null ? asOfText(book.to) : t('books.ledger.total')}</small>
+          <AmountText minor={byPeriod ? book.netMinor : book.closingMinor} currency={book.currency} size="l" neutral />
+          {compact && !byPeriod && book.openingMinor !== 0 ? <small>{t('books.ledger.brought', { amount: money(book.openingMinor) })}</small> : null}
         </p>
       </div>
       {lines.length === 0 ? (
         <EmptyState message={t('books.ledger.empty')} rows={2} />
       ) : compact ? (
-        <LedgerList book={book} lines={lines} />
+        <LedgerList book={book} lines={lines} running={!byPeriod} />
       ) : (
         <div className="lb-sheet">
           <LedgerTable book={book} lines={lines} />

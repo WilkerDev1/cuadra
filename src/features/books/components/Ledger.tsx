@@ -74,7 +74,7 @@ export function LedgerTable({ book, lines, paper = false }: { book: Head; lines:
 }
 
 /** El mayor en el teléfono: por día, lo que sube y lo que baja la cuenta, con el saldo debajo. */
-export function LedgerList({ book, lines }: { book: Head; lines: readonly LedgerLine[] }) {
+export function LedgerList({ book, lines, running = true }: { book: Head; lines: readonly LedgerLine[]; /** En ventas y gastos, lo acumulado desde siempre no dice nada. */ running?: boolean }) {
   const t = useT();
   const ws = useWorkspaceId();
   const go = useGo();
@@ -94,7 +94,7 @@ export function LedgerList({ book, lines }: { book: Head; lines: readonly Ledger
                 title={l.memo}
                 meta={book.accounts.length > 1 ? l.account.name : against(l)}
                 trailing={<AmountText minor={up ? l.debitMinor || l.creditMinor : -(l.debitMinor || l.creditMinor)} currency={book.currency} symbol={false} neutral />}
-                trailingMeta={<AmountText minor={l.balanceMinor} currency={book.currency} size="table" symbol={false} neutral />}
+                {...(running ? { trailingMeta: <AmountText minor={l.balanceMinor} currency={book.currency} size="table" symbol={false} neutral /> } : {})}
                 href={hrefOf(href)}
                 onOpen={() => go(href)}
               />
