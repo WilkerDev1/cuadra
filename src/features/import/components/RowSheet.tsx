@@ -3,7 +3,8 @@ import { OptionPicker } from '../../../app/data/pickers';
 import { useToday } from '../../../app/state/day';
 import { canBring, equalRows, valueOf, type Decision, type Field as SpaceField, type ImportPreviewRow, type RawTable, type Review, type RowChange } from '../../../core';
 import { useT } from '../../../i18n';
-import { AmountText, Button, ButtonGroup, Checkbox, DateField, Field, Sheet } from '../../../ui';
+import { AmountText, Button, ButtonGroup, Checkbox, DateField, Field, maskedAmount, Sheet, useAmountsHidden } from '../../../ui';
+import { shownCell } from '../logic';
 import { issueKey } from './Rows';
 
 export interface RowSheetProps {
@@ -29,6 +30,8 @@ export function RowSheet({ row, review, fields, headers, onDecide, onClose }: Ro
 /** Lo que traía el archivo y por qué no entra. */
 function Unread({ row, headers }: { row: ImportPreviewRow; headers: RawTable['headers'] }) {
   const t = useT();
+  const currency = useCurrency();
+  const mask = useAmountsHidden() ? maskedAmount(currency) : null;
   return (
     <div className="imp-sheet">
       <p>{row.issues.map((i) => t(issueKey(i))).join('. ')}</p>
@@ -36,7 +39,7 @@ function Unread({ row, headers }: { row: ImportPreviewRow; headers: RawTable['he
         {row.raw.map((text, i) => (text.trim() === '' ? null : (
           <div key={i}>
             <dt>{headers[i] === undefined || headers[i] === '' ? t('import.columns.unnamed', { n: i + 1 }) : headers[i]}</dt>
-            <dd>{text}</dd>
+            <dd>{shownCell(text, mask)}</dd>
           </div>
         )))}
       </dl>

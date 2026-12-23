@@ -1,7 +1,8 @@
+import { useCurrency } from '../../../app/data/hooks';
 import type { DateFormat, Field as SpaceField, RawTable } from '../../../core';
 import { useT } from '../../../i18n';
-import { Chip, Field, Select } from '../../../ui';
-import { assignTarget, BASE_TARGETS, sampleOf, type MapOptions, type Missing, type Target } from '../logic';
+import { Chip, Field, maskedAmount, Select, useAmountsHidden } from '../../../ui';
+import { assignTarget, BASE_TARGETS, shownCell, sampleOf, type MapOptions, type Missing, type Target } from '../logic';
 
 const DATE_FORMATS: DateFormat[] = ['auto', 'dd/MM/yyyy', 'MM/dd/yyyy', 'yyyy-MM-dd', 'dd-MM-yyyy', 'd/M/yy', 'excel_serial'];
 
@@ -17,6 +18,8 @@ export interface ColumnsProps {
 /** Qué es cada columna. Casi nunca hace falta: sale solo cuando no se entiende el archivo, o a petición. */
 export function Columns({ raw, fields, targets, options, missing, onChange }: ColumnsProps) {
   const t = useT();
+  const currency = useCurrency();
+  const mask = useAmountsHidden() ? maskedAmount(currency) : null;
   const choices = [...BASE_TARGETS.map((value) => ({ value, label: t(`import.target.${value}`) })), ...fields.filter((f) => f.active).map((f) => ({ value: `field:${f.id}`, label: f.label }))];
   const type = targets.indexOf('type');
   const set = (patch: Partial<MapOptions>) => onChange([...targets], { ...options, ...patch });
@@ -31,7 +34,7 @@ export function Columns({ raw, fields, targets, options, missing, onChange }: Co
       )}
       <div className="imp-columns__list">
         {raw.headers.map((header, column) => (
-          <Field key={column} label={header === '' ? t('import.columns.unnamed', { n: column + 1 }) : header} help={sampleOf(raw, column, 3).join(' · ')}>
+          <Field key={column} label={header === '' ? t('import.columns.unnamed', { n: column + 1 }) : header} help={sampleOf(raw, column, 3).map((x) => shownCell(x, mask)).join(' · ')}>
             <Select options={choices} value={targets[column] ?? 'ignore'} onChange={(v) => onChange(assignTarget(targets, column, v as Target), options)} />
           </Field>
         ))}

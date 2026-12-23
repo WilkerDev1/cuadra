@@ -5,6 +5,7 @@ import { useToday } from '../../../app/state/day';
 import { isOpenAccount, Money } from '../../../core';
 import { useMoneyParse } from '../../../app/data/hooks';
 import { useT } from '../../../i18n';
+import { amountExample } from '../../../i18n/format';
 import { Button, Chip, cssColor, DateField, Field as FormField, Input, Segmented, Sheet } from '../../../ui';
 import { setFieldCondition, toggle } from '../logic/filterChips';
 
@@ -60,7 +61,7 @@ function FilterSheetBody({ filter, accounts, fields, fixedAccount, minorDigits, 
       if (text.trim() === '') continue;
       const r = parse(text);
       if (!r.ok) {
-        setAmountError(t(`ledger.filter.amountError.${r.error}`));
+        setAmountError(t(`ledger.filter.amountError.${r.error}`, { example: amountExample(minorDigits) }));
         return;
       }
       amount[key] = r.value;

@@ -136,3 +136,7 @@ export function byDay(rows: readonly ImportPreviewRow[], include: ReadonlySet<nu
   });
 }
 
+
+const NUMBER_CELL = /^\s*[-+(]?\s*(?:RD|US)?\$?\s*[-+(]?\d[\d.,\s]*\)?-?\s*$/;
+/** Una celda del archivo tal cual, salvo que se hayan escondido los montos: entonces `mask` tapa los suyos. */
+export const shownCell = (text: string, mask: string | null): string => (mask !== null && NUMBER_CELL.test(text) ? mask : text);

@@ -78,7 +78,7 @@ function Form({ d }: { d: DebtDetail }) {
           </>
         ) : null}
       </output>
-      <Field label={t('debts.plan.count')} {...(wrong && !ok ? { error: t('debts.plan.count.bad', { max: MAX_INSTALLMENTS }) } : {})}>
+      <Field id="plan-count" label={t('debts.plan.count')} {...(wrong && !ok ? { error: t('debts.plan.count.bad', { max: MAX_INSTALLMENTS }) } : {})}>
         <Input value={count} inputMode="numeric" autoComplete="off" maxLength={3} onChange={(e) => dirty(setCount)(e.currentTarget.value)} />
       </Field>
       <Field label={t('debts.plan.every')}>

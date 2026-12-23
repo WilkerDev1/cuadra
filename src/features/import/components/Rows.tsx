@@ -4,8 +4,8 @@ import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { canBring, valueOf, type AccountWithBalance, type Currency, type Field, type ImportPreviewRow, type IsoDate } from '../../../core';
 import { useT } from '../../../i18n';
 import { formatDate, formatLongDay } from '../../../i18n/format';
-import { AmountText, ListItem, MovementRow } from '../../../ui';
-import { byDay } from '../logic';
+import { AmountText, ListItem, maskedAmount, MovementRow, useAmountsHidden } from '../../../ui';
+import { byDay, shownCell } from '../logic';
 
 export interface RowsProps {
   rows: readonly ImportPreviewRow[];
@@ -22,6 +22,7 @@ export interface RowsProps {
 /** Las filas como quedarán en el libro. Solo se pintan las que se ven: veinte mil no pesan más que veinte. */
 export function Rows({ rows, include, fields, accounts, currency, accountId, onOpen, onInclude }: RowsProps) {
   const t = useT();
+  const mask = useAmountsHidden() ? maskedAmount(currency) : null;
   const items = useMemo(() => byDay(rows, include), [rows, include]);
   const list = useRef<HTMLDivElement>(null);
   const [margin, setMargin] = useState(0);
@@ -86,7 +87,7 @@ export function Rows({ rows, include, fields, accounts, currency, accountId, onO
         return (
           <div key={vi.key} {...at} data-out={(!inside && row.status !== 'error') || undefined}>
             {row.draft === null ? (
-              <ListItem title={row.raw.filter((x) => x.trim() !== '').join(' · ')} meta={metaOf(row).join(' · ')} onOpen={() => onOpen(row)} place={place} />
+              <ListItem title={row.raw.filter((x) => x.trim() !== '').map((x) => shownCell(x, mask)).join(' · ')} meta={metaOf(row).join(' · ')} onOpen={() => onOpen(row)} place={place} />
             ) : (
               <MovementRow
                 title={row.draft.description}

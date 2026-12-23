@@ -1,5 +1,11 @@
 // Cartera: qué se lee de cada cliente. Sin React: se prueba en portfolio.test.ts.
-import type { ClientRow, IsoDate } from '../../core';
+import { TX_TABLES } from '../../app/data/queryDefs';
+import type { ClientRow, IsoDate, TableName } from '../../core';
+
+/** De qué tablas sale lo que le falta a cada cliente: un cambio en cualquiera vuelve a leer la cartera. */
+export const CLIENT_TABLES: TableName[] = [
+  ...TX_TABLES, 'workspaces', 'questions', 'period_closings', 'statements', 'cash_counts', 'fiscal_profiles', 'filings', 'vouchers', 'voucher_links', 'settings',
+];
 
 /** El mes en que se trabaja: el que ya terminó. */
 export function workMonth(today: IsoDate): string {

@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ColumnMapping, ImportPreviewRow } from '../../core';
 import { createTestCuadra, type TestCuadra } from '../../test/harness';
-import { assignTarget, byDay, mappingFromTargets, optionsOf, targetsFromMapping, type Target } from './logic';
+import { assignTarget, byDay, shownCell, mappingFromTargets, optionsOf, targetsFromMapping, type Target } from './logic';
 import { readFile, readText, type ReadContext } from './source';
 
 describe('qué es cada columna', () => {
@@ -100,4 +100,9 @@ describe('reconocer lo que llega', () => {
     expect(await readFile(ctx, file('informe.pdf', '%PDF-1.7 …'))).toEqual({ ok: false, reason: 'unsupported' });
     expect(await readFile(ctx, file('viejo.xls', new Uint8Array([0xd0, 0xcf, 0x11, 0xe0])))).toEqual({ ok: false, reason: 'xls' });
   });
+});
+
+it('con los montos escondidos, los del archivo también', () => {
+  expect(['1,800.00', '-50', 'RD$ 300', '(1.200,50)', '02/05/2026', 'Flete 20'].map((c) => shownCell(c, '•••'))).toEqual(['•••', '•••', '•••', '•••', '02/05/2026', 'Flete 20']);
+  expect(shownCell('50', null)).toBe('50');
 });
