@@ -70,7 +70,7 @@ export function LineEditor({ lines, onChange, taxes, offered, taxIncluded, usual
                   value={l.priceMinor}
                   onChange={(priceMinor) => patch(l.key, { priceMinor })}
                   onKeyDown={(e) => {
-                    if (e.key !== 'Enter' || e.nativeEvent.isComposing || !last || isBlank(l)) return;
+                    if (e.key !== 'Enter' || e.nativeEvent.isComposing || e.keyCode === 229 || !last || isBlank(l)) return; // ime-safe-enter-submit
                     e.preventDefault();
                     add();
                   }}
