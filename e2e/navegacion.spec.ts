@@ -43,13 +43,14 @@ test('cada destino está a un toque y dice dónde estás', async ({ page, colmad
   await expect(page).toHaveURL(new RegExp(`/e/${colmado}$`));
 });
 
-test('las pantallas de un destino son pestañas y el detalle no las lleva', async ({ page, colmado }) => {
+test('las pantallas de un destino son pestañas y el detalle no las lleva', async ({ page, colmado, mobile }) => {
   await go(page, `/e/${colmado}/resumen`);
   const tabs = page.getByRole('navigation', { name: 'Pantallas de Análisis' });
   await expect(tabs.getByRole('link', { name: 'Resumen' })).toHaveAttribute('aria-current', 'page');
   await tabs.getByRole('link', { name: 'Informes' }).click();
   await expect(tabs.getByRole('link', { name: 'Informes' })).toHaveAttribute('aria-current', 'page');
-  await expect(primary(page).getByRole('link', { name: 'Análisis' })).toHaveAttribute('aria-current', 'page');
+  // En la barra del teléfono de un colmado, Análisis va dentro de «Más».
+  await expect(primary(page).getByRole('link', { name: mobile ? 'Más' : 'Análisis' })).toHaveAttribute('aria-current', mobile ? 'true' : 'page');
   await page.goBack();
   await expect(page).toHaveURL(/\/resumen/);
   await go(page, `/e/${colmado}/informes/resumido`);
