@@ -97,7 +97,7 @@ const prepare = (date: IsoDate, amount: Minor, text: string, reference: string):
   // El campo de referencia vale aunque sea corto («321»).
   const own = normalizeSearch(reference).replace(/[^a-z0-9]/g, '').replace(/^0+/, '');
   if (own.length >= 3) numbers.add(own);
-  return { day: Date.parse(`${date}T00:00:00Z`) / 86_400_000, amount, words: [...new Set(parts.filter((p) => p.length >= 3 && !/^\d+$/.test(p) && !NOISE.has(p)))].slice(0, 24), numbers };
+  return { day: Date.parse(`${date}T00:00:00Z`) / 86_400_000, amount, words: [...new Set(parts.filter(isWord))].slice(0, 24), numbers };
 };
 
 /** Puntos por fecha: el banco tarda; que se adelante es raro. null = demasiado lejos para mirarlo. */
@@ -108,8 +108,12 @@ function datePoints(delay: number): number | null {
   return [25, 22, 20, 18, 14, 11, 8, 8, 4, 4, 4, 4, 4, 4, 4, 4][delay]!;
 }
 
+/** Las palabras que distinguen un texto: sin cifras, sin lo que dice todo extracto. */
+export const wordsOf = (text: string): string[] => [...new Set(normalizeSearch(text).split(/[^a-z0-9]+/).filter(isWord))].slice(0, 24);
+const isWord = (p: string): boolean => p.length >= 3 && !/^\d+$/.test(p) && !NOISE.has(p);
+
 /** Palabras en común; el banco corta los nombres, así que «SUPERMERC» vale por «supermercado». */
-function sharedWords(a: readonly string[], b: readonly string[]): string[] {
+export function sharedWords(a: readonly string[], b: readonly string[]): string[] {
   return a.filter((x) => b.some((y) => x === y || (Math.min(x.length, y.length) >= 5 && (x.startsWith(y) || y.startsWith(x)))));
 }
 const sharedNumber = (a: Prepared, b: Prepared): string | null => {
