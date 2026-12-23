@@ -18,7 +18,8 @@ export function FileStep({ workspaceId, text, onText, onFile, reading, failure }
   const [over, setOver] = useState(false);
   const take = (files: FileList | null | undefined) => {
     const file = files?.[0];
-    if (file !== undefined) onFile(file);
+    // Soltar o pegar otro mientras se abre uno: se ignora, como el botón.
+    if (file !== undefined && !reading) onFile(file);
   };
   const drop = (e: DragEvent) => {
     if (e.dataTransfer.files.length === 0) return;

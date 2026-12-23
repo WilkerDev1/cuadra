@@ -14,7 +14,7 @@ async function receiveShared(request) {
   const back = (result) => Response.redirect(`${self.registration.scope}?compartido=${result}`, 303);
   try {
     const form = await request.formData();
-    const files = form.getAll('archivos').filter((f) => typeof f !== 'string' && f.name !== '');
+    const files = form.getAll('archivos').filter((f) => typeof f !== 'string' && (f.size > 0 || f.name !== ''));
     const text = ['texto', 'titulo'].map((name) => form.get(name)).find((v) => typeof v === 'string' && v.trim() !== '');
     // Uno con algo antes que uno vacío. Vacío y solo también se entrega: Traer dice que no trae nada.
     const file = files.find((f) => f.size > 0) ?? (text === undefined ? files[0] : undefined);

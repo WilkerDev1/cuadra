@@ -144,6 +144,8 @@ function Bring({ accounts, fields, currency }: { accounts: readonly AccountWithB
     pushToast({
       message: 'import.replaced',
       undo: () => {
+        // Lo que se estuviera leyendo ya no toca la pantalla.
+        latest.current += 1;
         setOpen(before.open);
         review.restore(left);
         edited.current = before.edited;
@@ -264,12 +266,21 @@ function Bring({ accounts, fields, currency }: { accounts: readonly AccountWithB
   if (brought !== null) return <Outcome brought={brought} onAgain={reset} />;
 
   const labels = { archivo: t('import.step.file'), revisar: t('import.step.review') };
+  // En cualquier paso: con una lectura a medias no se empieza otra.
+  if (busy !== null)
+    return (
+      <TaskFrame task={task} labels={labels} secondary={<Button size="lg" onClick={review.cancel}>{t('import.cancel')}</Button>}>
+        <Busy busy={busy} />
+      </TaskFrame>
+    );
   if (task.step === 'archivo') {
     const readIt = () => take(readText(ctx, text, t('import.text.name')));
     // La lista que ya está abierta no se vuelve a leer: se sigue donde se estaba.
     const fresh = text.trim() !== '' && !(source?.kind === 'text' && source.text === text);
-    const foot =
-      open !== null
+    // Mientras se abre un archivo no se sigue ni se lee otra cosa: lo que llegue lo sustituiría.
+    const foot = opening
+      ? {}
+      : open !== null
         ? { primary: { label: t('import.resume'), onSelect: () => task.go('revisar') }, ...(fresh ? { secondary: <Button size="lg" onClick={readIt}>{t('import.text.read')}</Button> } : {}) }
         : fresh
           ? { primary: { label: t('import.text.read'), onSelect: readIt } }
@@ -320,12 +331,6 @@ function Bring({ accounts, fields, currency }: { accounts: readonly AccountWithB
   );
   const columns = open?.source.kind === 'table' ? <Columns raw={open.source.raw} fields={fields} targets={open.targets} options={open.options} missing={mapped.ok ? [] : mapped.missing} onChange={setColumns} /> : null;
 
-  if (busy !== null)
-    return (
-      <TaskFrame task={task} labels={labels} secondary={<Button size="lg" onClick={review.cancel}>{t('import.cancel')}</Button>}>
-        <Busy busy={busy} />
-      </TaskFrame>
-    );
   // No se entendió qué es cada columna: se pregunta aquí mismo.
   if (reading === null)
     return (

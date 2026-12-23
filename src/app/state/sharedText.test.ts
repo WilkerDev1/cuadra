@@ -87,9 +87,9 @@ function worker(broken = false, maxFile?: number) {
   const code = readFileSync('public/compartir-sw.js', 'utf8');
   // El tope real son 200 MB: para probarlo se baja.
   new Function('self', 'caches', maxFile === undefined ? code : code.replace('200 * 1024 * 1024', String(maxFile)))(self, caches);
-  const send = async (url: string, init: RequestInit) => {
+  const send = async (url: string, init: RequestInit, request: unknown = new Request(url, init)) => {
     let answer: Promise<Response> | undefined;
-    listener({ request: new Request(url, init), respondWith: (r: Promise<Response>) => void (answer = r) });
+    listener({ request, respondWith: (r: Promise<Response>) => void (answer = r) });
     return answer === undefined ? null : (await answer).headers.get('location');
   };
   const share = (parts: Record<string, string | File | File[]>) => {
@@ -163,6 +163,16 @@ describe('lo compartido por POST', () => {
     const f = fakeWindow((await sw.share(parts))!);
     receiveSharedText(f.win, sw.caches);
     expect(await collectShared(f.win, sw.caches)).toMatchObject(expected);
+  });
+  it('un archivo sin nombre pero con algo dentro se entrega', async () => {
+    const sw = worker();
+    // El formulario sin serializar: Node, al leer el cuerpo, convierte en texto un archivo sin nombre.
+    const form = new FormData();
+    form.append('archivos', new File(['a'], ''));
+    const url = 'https://x.test/app/compartir';
+    const f = fakeWindow((await sw.send(url, {}, { method: 'POST', url, formData: async () => form }))!);
+    receiveSharedText(f.win, sw.caches);
+    expect(await collectShared(f.win, sw.caches)).toMatchObject({ file: { file: { size: 1 } } });
   });
   it('un archivo por encima del tope dice que es enorme', async () => {
     const sw = worker(false, 3);
