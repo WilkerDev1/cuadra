@@ -9,29 +9,38 @@
   gap: var(--s-4);
   min-inline-size: 0;
 }
-.rep-wrap--list { gap: var(--s-6); max-inline-size: 44rem; margin-inline: 0; }
-.rep-title { margin: 0; }
-.rep-subtitle { margin: 0 0 var(--s-2); font-size: var(--t-h3); font-weight: var(--w-strong); font-stretch: var(--wd-normal); }
+.rep-wrap--list { gap: var(--s-6); }
 .rep-link { color: var(--accent-ink); }
 
-/* ── Lista ─────────────────────────────────────────────────────────────────────────── */
-.rep-list { list-style: none; margin: 0; padding: 0; border-block-start: var(--bw) solid var(--rule-strong); }
-.rep-list > li { border-block-end: var(--bw) solid var(--rule); }
-.rep-row-wrap { display: flex; align-items: center; }
-.rep-row-wrap .rep-row { flex: 1; min-inline-size: 0; }
-.rep-row {
-  display: flex; align-items: center; gap: var(--s-3);
-  min-block-size: var(--fila);
-  padding-block: var(--s-2);
-  padding-inline: var(--s-1);
-  color: var(--ink); text-decoration: none;
+/* ── Los informes, por su hoja ─────────────────────────────────────────────────────── */
+.rep-saved { display: grid; gap: var(--s-3); min-inline-size: 0; }
+.rep-shelf { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 10rem), 1fr)); gap: var(--s-3); }
+@container rep (width >= 40rem) { .rep-shelf { grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); gap: var(--s-4); } }
+.rep-tile {
+  position: relative; display: grid; grid-template-rows: auto 1fr; min-inline-size: 0; border-radius: var(--seg-outer); overflow: clip;
+  background-color: var(--field-bg); transition: border-radius var(--motion-spatial-fast);
 }
-.rep-row__icon { inline-size: 1.25rem; block-size: 1.25rem; color: var(--ink-2); }
-.rep-row__text { display: grid; min-inline-size: 0; flex: 1; }
-.rep-row__title { font-weight: var(--w-strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rep-row__meta { font-size: var(--t-meta); color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rep-row__chev { inline-size: 1.25rem; block-size: 1.25rem; color: var(--ink-3); }
-@media (hover: hover) { .rep-row:hover { background: var(--surface-2); } }
+.rep-tile__foot { display: grid; align-content: start; padding: var(--s-3) var(--s-4) var(--s-4); }
+.rep-tile__text { display: contents; font: var(--type-body-sm); color: var(--c-on-surface-variant); }
+/* La ⋯ comparte renglón con lo pequeño: el nombre tiene todo el ancho. */
+.rep-tile__foot:has(> .ui-menu) { grid-template-columns: minmax(0, 1fr) auto; padding-inline-end: var(--s-1); padding-block-end: var(--s-1); }
+.rep-tile__foot > .ui-menu { position: relative; z-index: 1; grid-area: 2 / 2; align-self: end; }
+.rep-tile__foot:has(> .ui-menu) .rep-tile__name { grid-column: 1 / -1; padding-inline-end: var(--s-2); }
+.rep-tile__foot:has(> .ui-menu) .rep-tile__text > span { padding-block-end: var(--s-3); }
+.rep-tile__name { font: var(--type-title-md); color: var(--c-on-surface); text-decoration: none; overflow-wrap: anywhere; }
+.rep-tile__name::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
+.rep-tile:has(.rep-tile__name:focus-visible) { outline: 3px solid var(--c-focus); outline-offset: 2px; }
+.rep-tile__name:focus-visible { outline: none; }
+/* La mesa donde está la hoja. La hoja sigue por debajo del borde; al pasar por encima, se asoma. */
+.rep-thumb { position: relative; block-size: calc(var(--thumb-w, 10rem) * 1.05); overflow: clip; background-color: var(--c-surface-container-highest); }
+.rep-thumb__sheet { position: absolute; inset: var(--s-4) var(--s-4) auto; transition: translate var(--motion-spatial); }
+.rep-thumb[data-pages] .rep-thumb__sheet { inset-inline: var(--s-3) var(--s-8); }
+.rep-thumb[data-pages] .rep-thumb__sheet + .rep-thumb__sheet { inset: calc(var(--thumb-w, 10rem) * 0.42) var(--s-3) auto var(--s-8); }
+.rep-thumb .rep-paper { inline-size: 46rem; max-inline-size: none; min-block-size: 59rem; margin: 0; padding: var(--s-10); zoom: var(--thumb-zoom, 0.2); }
+.rep-thumb[data-pages] .rep-paper { zoom: calc(var(--thumb-zoom, 0.2) * 0.9); }
+.rep-thumb__sheet[data-part="movements"] .rep-head { display: none; }
+.rep-thumb__sheet[data-part="movements"] .rep-section { margin-block-start: 0; }
+@media (hover: hover) { .rep-tile:hover .rep-thumb__sheet { translate: 0 calc(var(--s-2) * -1); } }
 
 /* ── Pantalla del informe ──────────────────────────────────────────────────────────── */
 .rep { display: grid; gap: var(--s-4); min-inline-size: 0; }
