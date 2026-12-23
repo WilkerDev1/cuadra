@@ -106,6 +106,8 @@ cuadra/
     │   │   ├── cash.ts          # arqueo de caja
     │   │   ├── signals.ts       # señales y su revisión
     │   │   └── importCsv.ts     # mapeo, vista previa, confirmación
+    │   ├── tabular/             # celdas, fechas, montos y columnas de CSV y Excel (importar y conciliar)
+    │   ├── statements/          # leer estados de cuenta, emparejar y proponer (3.12). Puro
     │   ├── export/              # tablas neutras para CSV/XLSX a partir de ReportDocument
     │   │   └── tabular.ts
     │   └── demo/                # generador determinista de datos de ejemplo
@@ -224,7 +226,7 @@ El encargo pedía el puerto en `src/data`. Lo pongo en el núcleo (inversión de
 
 | Capa | Puede importar | No puede importar |
 |---|---|---|
-| `core/**` | `core/**`, `date-fns`, `papaparse` (solo en `importCsv.ts`), tipos de `templates/schema.ts` | React, DOM (`window`, `document`), `node:*`, `data/**`, `app/**`, `ui/**`, `features/**` |
+| `core/**` | `core/**`, `date-fns`, `papaparse` (solo en `tabular/csv.ts`), tipos de `templates/schema.ts` | React, DOM (`window`, `document`), `node:*`, `data/**`, `app/**`, `ui/**`, `features/**` |
 | `data/**` | `core/ports`, `core/errors`, `@sqlite.org/sqlite-wasm`, `@tauri-apps/api` | `core/services/**`, `app/**`, `ui/**`, `features/**`. `data/node/**` no lo importa nada fuera de pruebas |
 | `templates/**` | `core/types` (solo `import type`) | todo lo demás |
 | `i18n/**` | `core/money`, `core/dates`, `core/types` | `app/**`, `features/**` |
