@@ -101,3 +101,87 @@ describe('contar', () => {
     await expect(c.count({ accountId: caja.id, countedMinor: 5 })).rejects.toMatchObject({ code: 'account_archived' });
   });
 });
+
+describe('buscar la diferencia', () => {
+  const add = (kind: 'income' | 'expense', amountMinor: number, description = 'x', date = '2026-06-15') =>
+    t.cuadra.transactions.create({ accountId: caja.id, kind, amountMinor, date, description }).then((m) => m.value.id);
+  const explain = (d: number) => t.cuadra.cash.explain(caja.id, d);
+  const later = (iso: string) => t.clock.set(iso);
+
+  it('solo mira lo anotado desde el último conteo', async () => {
+    await add('income', 8_500, 'Antes');
+    await t.cuadra.cash.count({ accountId: caja.id, countedMinor: 358_500 });
+    later('2026-06-16T12:00:00Z');
+    const after = await add('income', 8_500, 'Venta suelta', '2026-06-14'); // fecha vieja, anotado hoy
+    const e = await explain(-8_500);
+    expect(e).toMatchObject({ since: '2026-06-15', carriedMinor: null, recentCount: 1 });
+    expect(e.clues).toEqual([{ why: 'same', movement: { id: after, seq: 3, date: '2026-06-14', kind: 'income', description: 'Venta suelta', amountMinor: 8_500 } }]);
+    expect(e.recent.map((m) => m.id)).toEqual([after]);
+  });
+
+  it('falta: una entrada que sobra, una repetida o una anotada al revés', async () => {
+    const sale = await add('income', 8_500, 'Venta');
+    const twin = await add('income', 8_500, ' venta ');
+    const alone = await add('income', 8_500, 'Otra cosa');
+    const reversed = await add('income', 4_250, 'Hielo'); // era una salida: quitarla y volver a ponerla mueve el doble
+    await add('expense', 8_500, 'Pago'); // esta explicaría que sobrara
+    const e = await explain(-8_500);
+    expect(e.clues.map((c) => [c.why, c.movement.id])).toEqual([['repeated', twin], ['opposite', reversed], ['same', alone]]);
+    expect(e.recent.at(-1)!.id).toBe(sale);
+    expect((await explain(8_500)).clues.map((c) => c.movement.description)).toEqual(['Pago']);
+    expect((await explain(-4_251)).clues).toEqual([]);
+    expect((await explain(0)).clues).toEqual([]);
+  });
+
+  it('una diferencia que se dejó en el conteo anterior sigue ahí', async () => {
+    await t.cuadra.cash.count({ accountId: caja.id, countedMinor: 349_000 });
+    expect(await explain(-1_000)).toMatchObject({ since: '2026-06-15', carriedMinor: -1_000, clues: [], recentCount: 0 });
+    later('2026-06-15T13:00:00Z');
+    await t.cuadra.cash.count({ accountId: caja.id, countedMinor: 349_000, adjustment: {} });
+    expect((await explain(-1_000)).carriedMinor).toBeNull();
+  });
+
+  it('sin conteo anterior mira el último mes; nunca el saldo inicial, lo anulado ni lo futuro', async () => {
+    await add('income', 700, 'Vieja', '2026-05-01');
+    const recent = await add('income', 700, 'Nueva', '2026-05-20');
+    await add('income', 700, 'Futura', '2026-06-20');
+    await t.cuadra.transactions.void(await add('income', 700, 'Anulada'));
+    const e = await explain(-700);
+    expect([e.since, e.recentCount, e.clues.map((c) => c.movement.id)]).toEqual([null, 1, [recent]]);
+    expect((await explain(-350_000)).clues).toEqual([]);
+    await expect(t.cuadra.cash.explain('nada', 1)).rejects.toMatchObject({ code: 'not_found' });
+  });
+});
+
+describe('un conteo suelto y lo que se lleva al banco', () => {
+  it('se abre por su id', async () => {
+    const m = await t.cuadra.cash.count({ accountId: caja.id, countedMinor: 350_000 });
+    expect(await t.cuadra.cash.get(m.value.id)).toEqual(m.value);
+    await expect(t.cuadra.cash.get('nada')).rejects.toMatchObject({ code: 'not_found' });
+  });
+
+  it('propone lo contado menos el fondo que quedó la última vez, y calla si ya se llevó', async () => {
+    const deposit = () => t.cuadra.cash.deposit(caja.id);
+    expect(await deposit()).toBeNull(); // no hay a dónde
+    const banco = (await t.cuadra.accounts.create({ workspaceId: ws.id, name: 'Banco', type: 'bank' })).value;
+    expect(await deposit()).toBeNull(); // no se ha contado
+    await t.cuadra.cash.count({ accountId: caja.id, countedMinor: 350_000 });
+    expect(await deposit()).toEqual({ toAccountId: banco.id, amountMinor: null }); // primera vez: no se sabe el fondo
+    t.clock.set('2026-06-15T12:10:00Z');
+    const move = (amountMinor: number) => t.cuadra.transactions.createTransfer({ fromAccountId: caja.id, toAccountId: banco.id, amountMinor, date: '2026-06-15', description: 'Al banco' });
+    await move(300_000); // queda un fondo de 500.00
+    expect(await deposit()).toBeNull();
+    t.clock.set('2026-06-16T12:00:00Z');
+    await t.cuadra.transactions.create({ accountId: caja.id, kind: 'income', amountMinor: 700_000, date: '2026-06-16', description: 'Ventas' });
+    await t.cuadra.cash.count({ accountId: caja.id, countedMinor: 750_000 });
+    expect(await deposit()).toEqual({ toAccountId: banco.id, amountMinor: 700_000 });
+    t.clock.set('2026-06-17T12:00:00Z');
+    await t.cuadra.transactions.create({ accountId: caja.id, kind: 'expense', amountMinor: 710_000, date: '2026-06-17', description: 'Compra' });
+    await t.cuadra.cash.count({ accountId: caja.id, countedMinor: 40_000 });
+    expect(await deposit()).toBeNull(); // no llega al fondo
+    await t.cuadra.accounts.archive(banco.id);
+    t.clock.set('2026-06-18T12:00:00Z');
+    await t.cuadra.cash.count({ accountId: caja.id, countedMinor: 90_000 });
+    expect(await deposit()).toBeNull();
+  });
+});
