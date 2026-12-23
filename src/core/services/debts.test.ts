@@ -1,0 +1,194 @@
+// Deudas: el saldo se suma siempre de sus líneas y sigue a los movimientos enlazados.
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { createTestCuadra, TEST_TODAY, type TestCuadra } from '../../test/harness';
+import type { Id } from '../types';
+import { balanceOf, codeOf, countRows, seedAccount, seedWorkspace } from './movements.testkit';
+
+let h: TestCuadra;
+let ws: Id;
+let cash: Id;
+let bank: Id;
+const debts = () => h.cuadra.debts;
+
+beforeEach(async () => {
+  h = await createTestCuadra();
+  ws = await seedWorkspace(h);
+  cash = await seedAccount(h, ws, { name: 'Caja' });
+  bank = await seedAccount(h, ws, { name: 'Banco', type: 'bank' });
+  await h.cuadra.transactions.setOpening(cash, { amountMinor: 1_000_000, direction: 'in', date: '2026-01-01' });
+});
+afterEach(() => h.driver.close());
+
+const close = (through: string) =>
+  h.driver.run("INSERT INTO period_closings (id, workspace_id, through_date, snapshot, closed_at) VALUES (?, ?, ?, '{}', ?)", [h.ids.next(), ws, through, '2026-06-01T00:00:00.000Z']);
+
+describe('crear', () => {
+  it('fiado: cargo sin movimiento; el dinero no se mueve', async () => {
+    const d = await debts().create({ workspaceId: ws, side: 'owed', name: ' Doña Altagracia ', dueDate: '2026-07-01', initial: { amountMinor: 85_000, note: 'Compra del mes' } });
+    expect(d.value).toMatchObject({ name: 'Doña Altagracia', chargedMinor: 85_000, paidMinor: 0, balanceMinor: 85_000, lastEntryDate: TEST_TODAY, scheduleIds: [], settledAt: null });
+    expect(await balanceOf(h.driver, cash)).toBe(1_000_000);
+    const [e] = await h.cuadra.audit.forEntity('debt', d.value.id);
+    expect(e).toMatchObject({ action: 'create', message: 'audit.debt.create', params: { name: 'Doña Altagracia', side: 'owed', amountMinor: 85_000 } });
+  });
+
+  it('préstamo recibido: entra el dinero y nace la deuda, en un solo paso del historial', async () => {
+    const before = await countRows(h.driver, 'audit_log');
+    const d = await debts().create({ workspaceId: ws, side: 'owe', name: 'Cooperativa', initial: { accountId: bank, amountMinor: 5_000_000, date: '2026-06-01' } });
+    expect(d.value.balanceMinor).toBe(5_000_000);
+    expect(await balanceOf(h.driver, bank)).toBe(5_000_000);
+    expect(await countRows(h.driver, 'audit_log')).toBe(before + 1);
+    const detail = await debts().get(d.value.id);
+    expect(detail.entries).toMatchObject([{ kind: 'charge', amountMinor: 5_000_000, balanceAfterMinor: 5_000_000, interestMinor: 0, movement: { kind: 'income', description: 'Cooperativa', accountId: bank, seq: 1 } }]);
+    // El historial del movimiento cuenta de dónde salió.
+    expect((await h.cuadra.transactions.history(detail.entries[0]!.transactionId!)).map((a) => a.message)).toEqual(['audit.debt.create']);
+  });
+
+  it('presté dinero: sale de la cuenta', async () => {
+    await debts().create({ workspaceId: ws, side: 'owed', name: 'Primo José', initial: { accountId: cash, amountMinor: 200_000 } });
+    expect(await balanceOf(h.driver, cash)).toBe(800_000);
+  });
+
+  it('rechaza lo que no vale sin dejar nada a medias', async () => {
+    const create = (over: object) => codeOf(debts().create({ workspaceId: ws, side: 'owe', name: 'X', ...over }));
+    expect(await create({ name: '  ' })).toBe('name_required');
+    expect(await create({ name: 'x'.repeat(81) })).toBe('text_too_long');
+    expect(await create({ dueDate: '2026-02-30' })).toBe('invalid_date');
+    expect(await create({ side: 'otro' })).toBe('debt_side_mismatch');
+    expect(await create({ initial: { amountMinor: 0 } })).toBe('invalid_amount');
+    expect(await create({ initial: { amountMinor: 1.5 } })).toBe('invalid_amount');
+    expect(await create({ initial: { amountMinor: 10, accountId: 'no-existe' } })).toBe('not_found');
+    expect(await create({ initial: { amountMinor: 10, accountId: cash, principalMinor: 11 } })).toBe('invalid_amount');
+    expect(await countRows(h.driver, 'debts')).toBe(0);
+    expect(await countRows(h.driver, 'transactions')).toBe(1);
+  });
+});
+
+describe('abonos', () => {
+  let debt: Id;
+  beforeEach(async () => {
+    debt = (await debts().create({ workspaceId: ws, side: 'owe', name: 'Cooperativa', initial: { amountMinor: 300_000, date: '2026-05-01' } })).value.id;
+  });
+
+  it('crea la salida y baja la deuda; solo la parte de capital si hay intereses', async () => {
+    const a = await debts().addPayment(debt, { accountId: cash, amountMinor: 100_000, date: '2026-06-01' });
+    expect(a.value).toMatchObject({ debt: { balanceMinor: 200_000, paidMinor: 100_000 }, entry: { amountMinor: 100_000, voided: false }, transaction: { kind: 'expense', amountMinor: 100_000 } });
+    const b = await debts().addPayment(debt, { accountId: cash, amountMinor: 100_000, principalMinor: 80_000, date: '2026-06-10' });
+    expect(b.value.debt.balanceMinor).toBe(120_000);
+    expect(b.warnings.map((w) => w.code)).not.toContain('debt_overpaid');
+    expect(await balanceOf(h.driver, cash)).toBe(800_000);
+    const { entries } = await debts().get(debt);
+    expect(entries.map((e) => [e.amountMinor, e.interestMinor, e.balanceAfterMinor])).toEqual([[300_000, 0, 300_000], [100_000, 0, 200_000], [80_000, 20_000, 120_000]]);
+  });
+
+  it('enlaza un movimiento ya anotado; una sola vez, activo y en el sentido correcto', async () => {
+    const tx = h.cuadra.transactions;
+    const out = (await tx.create({ accountId: cash, kind: 'expense', amountMinor: 50_000, date: '2026-06-02', description: 'Pago cooperativa' })).value.id;
+    const inn = (await tx.create({ accountId: cash, kind: 'income', amountMinor: 50_000, date: '2026-06-02', description: 'Venta' })).value.id;
+    const move = (await tx.createTransfer({ fromAccountId: cash, toAccountId: bank, amountMinor: 1_000, date: '2026-06-02', description: 'Depósito' })).value.out.id;
+    const m = await debts().addPayment(debt, { transactionId: out, principalMinor: 45_000 });
+    expect(m.value).toMatchObject({ debt: { balanceMinor: 255_000 }, transaction: { id: out } });
+    expect(await codeOf(debts().addPayment(debt, { transactionId: out }))).toBe('debt_transaction_linked');
+    expect(await codeOf(debts().addPayment(debt, { transactionId: inn }))).toBe('debt_side_mismatch');
+    expect(await codeOf(debts().addPayment(debt, { transactionId: move }))).toBe('debt_side_mismatch');
+    await tx.void(inn);
+    expect(await codeOf(debts().addPayment(debt, { transactionId: inn }))).toBe('already_voided');
+    const other = await seedWorkspace(h);
+    const foreign = (await tx.create({ accountId: await seedAccount(h, other), kind: 'expense', amountMinor: 5, date: '2026-06-02', description: 'X' })).value.id;
+    expect(await codeOf(debts().addPayment(debt, { transactionId: foreign }))).toBe('workspace_mismatch');
+    // Quitada la línea, el movimiento queda libre para enlazarlo otra vez.
+    await debts().voidEntry(m.value.entry.id);
+    expect((await debts().addPayment(debt, { transactionId: out })).value.debt.balanceMinor).toBe(250_000);
+    expect(await balanceOf(h.driver, cash)).toBe(949_000);
+  });
+
+  it('un abono sin cuenta ni movimiento no existe', async () => {
+    expect(await codeOf(debts().addPayment(debt, { amountMinor: 10 } as never))).toBe('not_found');
+  });
+
+  it('el saldo sigue al movimiento: anular, restaurar, rebajar y cambiar de sentido', async () => {
+    const tx = h.cuadra.transactions;
+    const p = await debts().addPayment(debt, { accountId: cash, amountMinor: 100_000, principalMinor: 80_000 });
+    const id = p.value.transaction!.id;
+    const balance = async () => (await debts().get(debt)).balanceMinor;
+    await tx.void(id, 'Error');
+    expect(await balance()).toBe(300_000);
+    expect((await debts().get(debt)).entries.at(-1)).toMatchObject({ voided: true, balanceAfterMinor: 300_000 });
+    await tx.restore(id);
+    expect(await balance()).toBe(220_000);
+    await tx.update(id, { amountMinor: 50_000 });
+    expect(await balance()).toBe(250_000);
+    await tx.update(id, { amountMinor: 100_000, date: '2026-06-03' });
+    expect((await debts().get(debt)).lastEntryDate).toBe('2026-06-03');
+    await tx.update(id, { kind: 'income' });
+    expect(await balance()).toBe(300_000);
+    await tx.update(id, { kind: 'expense' });
+    expect(await balance()).toBe(220_000);
+  });
+
+  it('pagar de más avisa y no bloquea', async () => {
+    const m = await debts().addPayment(debt, { accountId: cash, amountMinor: 310_000 });
+    expect(m.value.debt.balanceMinor).toBe(-10_000);
+    expect(m.warnings).toContainEqual({ code: 'debt_overpaid', debtId: debt, balanceMinor: -10_000 });
+  });
+
+  it('anular una línea no toca el movimiento; dos veces es un error', async () => {
+    const p = await debts().addPayment(debt, { accountId: cash, amountMinor: 100_000 });
+    const m = await debts().voidEntry(p.value.entry.id);
+    expect(m.value.balanceMinor).toBe(300_000);
+    expect(await balanceOf(h.driver, cash)).toBe(900_000);
+    expect(await codeOf(debts().voidEntry(p.value.entry.id))).toBe('already_voided');
+    expect(await codeOf(debts().voidEntry('nada'))).toBe('not_found');
+  });
+
+  it('periodo cerrado: ni cargos, ni abonos, ni enlaces, ni anulaciones', async () => {
+    const old = (await h.cuadra.transactions.create({ accountId: cash, kind: 'expense', amountMinor: 700, date: '2026-05-10', description: 'Pago' })).value.id;
+    const line = (await debts().get(debt)).entries[0]!;
+    await close('2026-05-31');
+    expect(await codeOf(debts().addCharge(debt, { amountMinor: 5, date: '2026-05-31' }))).toBe('period_closed');
+    expect(await codeOf(debts().addPayment(debt, { accountId: cash, amountMinor: 5, date: '2026-05-31' }))).toBe('period_closed');
+    expect(await codeOf(debts().addPayment(debt, { transactionId: old }))).toBe('period_closed');
+    expect(await codeOf(debts().voidEntry(line.id))).toBe('period_closed');
+    expect((await debts().addCharge(debt, { amountMinor: 5, date: '2026-06-01' })).value.debt.balanceMinor).toBe(300_005);
+  });
+
+  it('si falla a mitad se deshace todo: ni movimiento, ni número gastado, ni línea', async () => {
+    await h.driver.exec("CREATE TEMP TRIGGER corte BEFORE INSERT ON debt_entries BEGIN SELECT RAISE(ABORT, 'corte'); END");
+    await expect(debts().addPayment(debt, { accountId: cash, amountMinor: 100 })).rejects.toThrow();
+    await h.driver.exec('DROP TRIGGER corte');
+    expect(await balanceOf(h.driver, cash)).toBe(1_000_000);
+    const ok = await debts().addPayment(debt, { accountId: cash, amountMinor: 100 });
+    expect(ok.value.transaction!.seq).toBe(2);
+  });
+});
+
+describe('cerrar y reabrir', () => {
+  it('saldar o perdonar cierra; hasta reabrir no admite líneas', async () => {
+    const id = (await debts().create({ workspaceId: ws, side: 'owed', name: 'Cliente', initial: { amountMinor: 1_000 } })).value.id;
+    expect(await codeOf(debts().reopen(id))).toBe('debt_not_settled');
+    const s = await debts().settle(id, 'forgiven');
+    expect(s.value).toMatchObject({ debt: { settledAs: 'forgiven', balanceMinor: 1_000 }, endedScheduleIds: [] });
+    expect(await codeOf(debts().settle(id, 'paid'))).toBe('debt_settled');
+    expect(await codeOf(debts().addCharge(id, { amountMinor: 5 }))).toBe('debt_settled');
+    expect(await codeOf(debts().voidEntry((await debts().get(id)).entries[0]!.id))).toBe('debt_settled');
+    expect(await debts().list(ws)).toEqual([]);
+    expect(await debts().list(ws, { includeSettled: true })).toHaveLength(1);
+    expect((await debts().reopen(id)).value.debt).toMatchObject({ settledAt: null, settledAs: null });
+    expect((await h.cuadra.audit.forEntity('debt', id)).map((e) => e.message)).toEqual(['audit.debt.reopen', 'audit.debt.forgiven', 'audit.debt.create']);
+  });
+
+  it('lista por vencimiento y por lado; editar deja el cambio en el historial', async () => {
+    const mk = (side: 'owe' | 'owed', name: string, dueDate: string | null) => debts().create({ workspaceId: ws, side, name, dueDate });
+    await mk('owe', 'Sin fecha', null);
+    await mk('owe', 'Julio', '2026-07-01');
+    const june = (await mk('owed', 'Junio', '2026-06-20')).value.id;
+    expect((await debts().list(ws)).map((d) => d.name)).toEqual(['Junio', 'Julio', 'Sin fecha']);
+    expect((await debts().list(ws, { side: 'owe' })).map((d) => d.name)).toEqual(['Julio', 'Sin fecha']);
+    const u = await debts().update(june, { name: 'Junio 2', dueDate: null });
+    expect(u.value).toMatchObject({ name: 'Junio 2', dueDate: null });
+    expect((await h.cuadra.audit.forEntity('debt', june))[0]!.changes).toEqual([
+      { entityId: june, path: 'name', old: 'Junio', new: 'Junio 2' },
+      { entityId: june, path: 'due_date', old: '2026-06-20', new: null },
+    ]);
+    expect((await debts().update(june, { name: 'Junio 2' })).auditActionId).toBeNull();
+  });
+});

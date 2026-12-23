@@ -5,6 +5,7 @@
 // - dueDate, la de la regla. Identifica la ocurrencia y no cambia aunque caiga en domingo.
 // - date, aquella con la que se registra: dueDate tras el ajuste de fin de semana. Puede caer en otro mes, y por
 //   eso los rangos se piden por `date` y se buscan con margen: ninguna se pierde ni sale dos veces.
+import { MAX_MINOR } from './money';
 import type { IsoDate, Minor, ScheduleRule, WeekendRule } from './types';
 
 export interface RuleOccurrence {
@@ -233,7 +234,8 @@ export function monthlyEquivalent(rule: ScheduleRule, amountMinor: Minor): Minor
   const { num, den } = timesPerYear(rule);
   const top = BigInt(amountMinor) * BigInt(num);
   const bottom = BigInt(den) * 12n;
-  return Number((2n * top + bottom) / (2n * bottom));
+  const monthly = (2n * top + bottom) / (2n * bottom);
+  return monthly > BigInt(MAX_MINOR) ? MAX_MINOR : Number(monthly);
 }
 
 // ── Cambiar la regla sin tocar lo resuelto ───────────────────────────────────────────

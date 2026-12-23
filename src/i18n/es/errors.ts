@@ -96,4 +96,7 @@ export default {
   'errors.warning.field_missing': 'Usa un campo que ya no existe.',
   'errors.warning.option_inactive': 'Usa una opción desactivada.',
   'errors.warning.option_missing': 'Usa una opción que ya no existe.',
+  'errors.warning.debt_overpaid': 'Se abonó más de lo que quedaba por pagar.',
+  'errors.warning.account_has_schedules':
+    '{count, plural, one {# fijo usa esta cuenta. Elige otra cuenta para que se siga registrando.} other {# fijos usan esta cuenta. Elige otra cuenta para que se sigan registrando.}}',
 } as const;
