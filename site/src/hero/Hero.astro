@@ -1,22 +1,23 @@
 ---
 import './hero.css';
-import { APP, path } from '../lib/site';
+import { APP } from '../lib/site';
 import { CLOSING, DAY, OPENING } from './day';
 import { money } from './motion';
 ---
 
-<section class="hero is-square" data-hero aria-labelledby="titular">
+<section class="hero is-square" data-hero data-enter aria-labelledby="titular">
   <canvas class="hero-grid" aria-hidden="true"></canvas>
-  <div class="hero-in">
+  <div class="wrap hero-in">
     <div class="hero-say" data-say>
-      <h1 id="titular" aria-label="Que todo cuadre.">
+      <h1 id="titular" aria-label="Que todo cuadre. La libreta de tu dinero.">
         <span class="hero-line" data-line aria-hidden="true">Que todo</span>
         <span class="hero-line" data-line aria-hidden="true">cuadre.</span>
+        <span class="hero-what">La libreta de tu dinero.</span>
       </h1>
-      <p>La libreta de tu dinero. Gratis, sin registro y funciona sin internet.</p>
+      <p>Gratis, sin registro y funciona sin internet.</p>
       <div class="hero-actions" data-actions>
-        <a class="hero-button hero-button--go" href={APP}>Abrir Cuadra</a>
-        <a class="hero-button" href={path('descargar/')}>Instalar</a>
+        <a class="button" href={APP}>Abrir Cuadra</a>
+        <a class="button button--quiet" href="#instalar">Instalar la app</a>
       </div>
     </div>
     <div class="sheet" data-sheet data-theme="light">
@@ -36,7 +37,8 @@ import { money } from './motion';
         <div><span>En la gaveta</span><b class="fig" data-drawer>{money(CLOSING)}</b></div>
       </div>
       <form class="sheet-ask" data-ask>
-        <input name="texto" autocomplete="off" maxlength="90" enterkeyhint="done" aria-label="Escribe un movimiento" placeholder="pagué 300 de gas" />
+        <label for="anota">Anota un movimiento</label>
+        <input id="anota" name="texto" type="text" autocomplete="off" maxlength="90" enterkeyhint="done" placeholder="pagué 300 de gas" />
         <button type="submit" aria-label="Anotar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M5.5 11.5 12 5l6.5 6.5" /></svg></button>
       </form>
       <div class="sheet-seal" aria-hidden="true">

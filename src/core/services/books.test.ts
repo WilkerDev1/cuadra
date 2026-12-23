@@ -1,7 +1,7 @@
 // Los libros sobre una base de verdad: cada caso del encargo, visto en la balanza y en el diario.
 import { afterEach, describe, expect, it } from 'vitest';
 import { codeOf } from './movements.testkit';
-import { addTax, booksKit, expense, income, invoice, netByKey, showEntry, taxed, type BooksKit } from '../../test/booksKit';
+import { addTax, booksKit, expense, income, invoice, netByKey, settledBefore, showEntry, taxed, type BooksKit } from '../../test/booksKit';
 
 let k: BooksKit;
 afterEach(() => k?.driver.close());
@@ -61,7 +61,7 @@ describe('derivación', () => {
     expect((await k.cuadra.books.incomeStatement(k.ws)).net.minor).toBe(0);
   });
 
-  it('perdonar una deuda, reabrirla y saldarla con dinero pendiente', async () => {
+  it('perdonar una deuda, reabrirla, y la que una versión anterior saldó con dinero pendiente', async () => {
     k = await booksKit();
     const { debts } = k.cuadra;
     const owed = (await debts.create({ workspaceId: k.ws, side: 'owed', name: 'Ana', initial: { amountMinor: 100, categoryOptionId: k.cat['ventas']!, date: '2026-06-02' } })).value.id;
@@ -75,7 +75,7 @@ describe('derivación', () => {
     await debts.reopen(owed);
     await debts.reopen(owe);
     expect(await netByKey(k)).toEqual({ receivable: 100, sales: -100, cost_of_sales: 60, payable: -60 });
-    await debts.settle(owed, 'paid');
+    await settledBefore(k, owed);
     expect(await netByKey(k)).toEqual({ unclassified_in: 100, sales: -100, cost_of_sales: 60, payable: -60 });
   });
 

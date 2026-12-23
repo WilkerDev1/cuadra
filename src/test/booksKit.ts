@@ -85,6 +85,10 @@ export async function invoice(
   return { invoiceId, debtId: debt.id, entryId, total };
 }
 
+/** Deuda que una versión anterior dejó cerrar como pagada con dinero pendiente. Hoy `debts.settle` lo impide. */
+export const settledBefore = (k: BooksKit, debtId: Id): Promise<unknown> =>
+  maintain(k, (tx) => tx.run("UPDATE debts SET settled_at = ?, settled_as = 'paid' WHERE id = ?", [k.clock.now().toISOString(), debtId]).then(() => undefined));
+
 /** Saldos por clave de la cuenta (o su nombre si es de dinero): + debe, − haber. */
 export async function netByKey(k: BooksKit, to?: IsoDate): Promise<Record<string, Minor>> {
   const trial = await k.cuadra.books.trialBalance(k.ws, { from: null, ...(to === undefined ? {} : { to }) });

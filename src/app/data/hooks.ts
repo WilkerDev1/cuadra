@@ -8,7 +8,7 @@ import {
   type InfiniteData,
   type UseQueryResult,
 } from '@tanstack/react-query';
-import { useCallback, useEffect } from 'react';
+import { useCallback, useEffect, useMemo } from 'react';
 import { useParams } from 'react-router';
 import {
   Money,
@@ -72,7 +72,7 @@ export function useWorkspace(id?: Id): Q<Workspace> {
 }
 
 /**
- * El perfil del espacio (barra del móvil). Mientras se lee vale el de la última vez que se abrió (`rememberProfile`): el
+ * El perfil del espacio (módulos, barra del móvil, tarjetas de Inicio). Mientras se lee vale el de la última vez que se abrió (`rememberProfile`): el
  * marco se pinta al momento y no cambia de sitio las cosas. La primera vez, el de siempre.
  */
 export function useSpaceProfile(id?: Id): SpaceProfile {
@@ -80,7 +80,8 @@ export function useSpaceProfile(id?: Id): SpaceProfile {
   const wsId = id ?? routeId;
   const known = useUiStore((s) => (wsId === undefined ? undefined : s.profiles[wsId]));
   const { data } = useCuadraQuery({ ...queryDefs.spaceProfile(wsId ?? ''), enabled: wsId !== undefined });
-  return data ?? known ?? DEFAULT_PROFILE;
+  // Lo guardado puede ser de una versión con menos cosas.
+  return useMemo(() => data ?? (known === undefined ? DEFAULT_PROFILE : { ...DEFAULT_PROFILE, ...known }), [data, known]);
 }
 
 /** Guarda el perfil leído para la próxima vez. Lo llama el marco, una vez por espacio. */

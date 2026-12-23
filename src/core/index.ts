@@ -10,6 +10,7 @@ import { createAuthService, type AuthService } from './services/auth';
 import { createBackupService, type AutoCopySink, type BackupService } from './services/backup';
 import { createBooksService, type BooksService } from './services/books';
 import { createBatchesService, type BatchesService } from './services/batches';
+import { createBulkService, type BulkService } from './services/bulk';
 import { createBudgetsService, type BudgetsService } from './services/budgets';
 import { createCashService, type CashService } from './services/cash';
 import { createClosingsService, type ClosingsService } from './services/closings';
@@ -25,6 +26,7 @@ import { createReportsService, type ReportsService } from './services/reports';
 import { createSchedulesService, type SchedulesService } from './services/schedules';
 import { createSettingsService, type SettingsService } from './services/settings';
 import { createSignalsService, type SignalsService } from './services/signals';
+import { createSplitsService, type SplitsService } from './services/splits';
 import { createTemplatesService, type TemplatesService } from './services/templates';
 import { createTransactionsService, type TransactionsService } from './services/transactions';
 import { createViewsService, type ViewsService } from './services/views';
@@ -55,8 +57,11 @@ export interface CuadraDeps {
 export interface Cuadra {
   readonly workspaces: WorkspacesService;
   readonly accounts: AccountsService;
-  readonly transactions: TransactionsService;
+  /** Movimientos; y las compras divididas: createSplit, split, unsplit, splitOf. */
+  readonly transactions: TransactionsService & SplitsService;
   readonly batches: BatchesService;
+  /** El mismo cambio a muchos movimientos, en una acción y con vuelta atrás. */
+  readonly bulk: BulkService;
   readonly fields: FieldsService;
   readonly queries: QueriesService;
   readonly reports: ReportsService;
@@ -110,8 +115,9 @@ export function createCuadra(deps: CuadraDeps): Cuadra {
   return {
     workspaces: createWorkspacesService(core),
     accounts: createAccountsService(core),
-    transactions: createTransactionsService(core),
+    transactions: { ...createTransactionsService(core), ...createSplitsService(core) },
     batches: createBatchesService(core),
+    bulk: createBulkService(core),
     fields: createFieldsService(core),
     queries: createQueriesService(core),
     reports,
@@ -183,6 +189,7 @@ export {
   type RuleOccurrence,
 } from './schedule-rule';
 export * from './quicktext';
+export { shareOut, splitBalance, type SplitBalance } from './split';
 export { TABLE_NAMES, type ChangeEvent, type TableName } from './events';
 export {
   describeFilter,
@@ -286,6 +293,7 @@ export type {
   BudgetState,
   UnbudgetedRow,
 } from './services/budgets';
+export type { BulkChangeResult, BulkSelection, BulkService, BulkSkip, BulkSkipReason, ReclassifyInput, SimilarMovements } from './services/bulk';
 export type { CashCountInput, CashExpectation, CashService } from './services/cash';
 export type { ClosingAttention, ClosingPreview, ClosingsService, ClosingSuggestion } from './services/closings';
 export type {
@@ -313,10 +321,12 @@ export type {
   ImportCsvService,
   ImportIssue,
   ImportOpening,
+  ImportCheck,
   ImportPreview,
   ImportPreviewResult,
   ImportPreviewRow,
   ImportRowStatus,
+  ImportResult,
   ImportTotals,
   RawTable,
   ResolvedDateFormat,
@@ -352,7 +362,8 @@ export type {
   ScheduleView,
 } from './services/schedules';
 export type { SignalsService } from './services/signals';
-export type { SettingsMap, SettingsService, WorkspaceSettingsMap } from './services/settings';
+export type { SettingsMap, SettingsService, SpaceSetup, WorkspaceSettingsMap } from './services/settings';
+export type { SplitReceipt, SplitsService } from './services/splits';
 export type {
   AppliedTemplate,
   ApplyTemplateInput,
@@ -371,6 +382,8 @@ export type {
 export type {
   CreateManyDraft,
   CreateManyInput,
+  SplitDraft,
+  SplitPartInput,
   TransactionsService,
   TransferDraft,
   TxDraft,

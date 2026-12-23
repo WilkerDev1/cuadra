@@ -3,6 +3,7 @@ import { matchRoutes } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
 import type { Cuadra } from '../core';
 import type { BootInfo } from './boot';
+import { DayWatcher } from './day/DayWatcher';
 import { CuadraProvider } from './data/CuadraProvider';
 import { createQueryClient } from './data/queryClient';
 import { buildRoutes, createRouter } from './router';
@@ -27,6 +28,7 @@ export function App({ cuadra, info }: { cuadra: Cuadra; info: BootInfo }) {
   return (
     <BootInfoContext.Provider value={info}>
       <CuadraProvider cuadra={cuadra} queryClient={queryClient}>
+        <DayWatcher />
         <LockGate>
           <RouterProvider router={router} />
         </LockGate>

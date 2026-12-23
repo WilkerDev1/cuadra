@@ -5,6 +5,7 @@ import {
   evaluateExpression,
   formatExpression,
   localeSeparators,
+  rollBetween,
   sanitizePastedAmount,
 } from './amountLogic';
 import { numberToSpanishWords, spokenMoney } from './spoken';
@@ -181,5 +182,40 @@ describe('spokenMoney', () => {
   it('otras monedas', () => {
     expect(spokenMoney(500, { code: 'USD', minorDigits: 2 })).toBe('cinco dólares');
     expect(spokenMoney(7, { code: 'JPY', minorDigits: 0 })).toBe('siete JPY');
+  });
+});
+
+describe('rollBetween', () => {
+  it('rueda solo lo que cambia, con las unidades frente a las unidades', () => {
+    expect([...rollBetween('125000', '124500')]).toEqual([
+      [3, 0],
+      [4, 5],
+    ]);
+  });
+
+  it('una cifra más larga entra desde cero', () => {
+    expect([...rollBetween('99', '100')]).toEqual([
+      [1, 9],
+      [2, 9],
+      [3, 0],
+    ]);
+  });
+
+  it('los separadores no ruedan', () => {
+    expect([...rollBetween('99900', '1,00000')].map(([place]) => place)).toEqual([3, 4, 5, 7]);
+  });
+
+  it('si llega otro cambio, lo que ya rodaba sigue aunque vuelva a su valor', () => {
+    const first = rollBetween('100', '200');
+    expect([...first]).toEqual([[3, 1]]);
+    expect([...rollBetween('200', '100', first)]).toEqual([[3, 1]]);
+    expect([...rollBetween('200', '250', first)]).toEqual([
+      [2, 0],
+      [3, 1],
+    ]);
+  });
+
+  it('sin cambios no rueda nada', () => {
+    expect(rollBetween('100', '100').size).toBe(0);
   });
 });

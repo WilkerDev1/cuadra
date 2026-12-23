@@ -30,6 +30,49 @@ export class Spring {
   }
 }
 
+export const isCalm = (): boolean => matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/** Bucle que solo corre mientras algo se mueve y se ve. `step` dice si queda movimiento; se arranca con lo que devuelve. */
+export function ticker(root: Element, step: (dt: number) => boolean): () => void {
+  let raf = 0;
+  let last = 0;
+  let visible = true;
+  let owed = false;
+  const frame = (now: number): void => {
+    raf = 0;
+    if (!visible) {
+      owed = true;
+      return;
+    }
+    const dt = Math.min(0.034, (now - last) / 1000 || 0.016);
+    last = now;
+    if (step(dt)) wake();
+  };
+  const wake = (): void => {
+    if (raf) return;
+    if (performance.now() - last > 80) last = performance.now();
+    raf = requestAnimationFrame(frame);
+  };
+  new IntersectionObserver(([entry]) => {
+    visible = entry?.isIntersecting ?? true;
+    if (visible && owed) {
+      owed = false;
+      wake();
+    }
+  }).observe(root);
+  return wake;
+}
+
+/** Llama una vez cuando `root` ya se ve de verdad: la fracción `part` está dentro de la pantalla. */
+export function onceSeen(root: Element, part: number, run: () => void): void {
+  const observer = new IntersectionObserver(([entry]) => {
+    if (!entry?.isIntersecting) return;
+    observer.disconnect();
+    run();
+  }, { threshold: part });
+  observer.observe(root);
+}
+
 export function money(cents: number, signed = false): string {
   const all = Math.abs(cents);
   const whole = String(Math.trunc(all / 100)).replace(/\B(?=(\d{3})+$)/g, ',');

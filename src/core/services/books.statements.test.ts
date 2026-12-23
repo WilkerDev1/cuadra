@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { BookOpen, LedgerBook, Figure } from '../books/types';
 import type { Id } from '../types';
-import { addTax, booksKit, expense, income, invoice, taxed, type BooksKit } from '../../test/booksKit';
+import { addTax, booksKit, expense, income, invoice, settledBefore, taxed, type BooksKit } from '../../test/booksKit';
 import { codeOf } from './movements.testkit';
 
 let k: BooksKit;
@@ -220,7 +220,7 @@ describe('antes de usar los libros', () => {
     await expense(k, 40, 'rara');
     await income(k, 25, 'otros_ingresos', { account: 'tarjeta' });
     const pagada = (await debts.create({ workspaceId: k.ws, side: 'owed', name: 'Ana', initial: { amountMinor: 70 } })).value.id;
-    await debts.settle(pagada, 'paid');
+    await settledBefore(k, pagada);
     const demas = (await debts.create({ workspaceId: k.ws, side: 'owed', name: 'Luis', initial: { amountMinor: 10, categoryOptionId: k.cat['ventas']! } })).value.id;
     await debts.addPayment(demas, { accountId: k.acc['caja']!, amountMinor: 12 });
     const f = await invoice(k, { number: 5, lines: [{ net: 300 }] });

@@ -6,7 +6,7 @@ import type { BooksPack, JournalSource } from '../core/services/books';
 import type { BookEntry, LedgerLine } from '../core/books/types';
 import { addDays, diffDays } from '../core/dates';
 import { DomainError, isDomainError } from '../core/errors';
-import { addTax, booksKit, invoice, maintain, taxed, type BooksKit } from './booksKit';
+import { addTax, booksKit, invoice, maintain, settledBefore, taxed, type BooksKit } from './booksKit';
 import { insertSql, recordValues } from '../core/sql/rows';
 import type { Id, IsoDate, Minor } from '../core/types';
 import { prng } from './prng';
@@ -15,7 +15,7 @@ const FOREVER = '2099-12-31';
 /** Lo que se puede contestar que no a una operación al azar; cualquier otro error es un fallo. */
 const EXPECTED = [
   'period_closed', 'closing_date_invalid', 'closing_not_latest', 'already_voided', 'not_voided', 'merge_same_option', 'option_inactive', 'not_found', 'debt_settled',
-  'debt_not_settled', 'ledger_account_in_use',
+  'debt_not_settled', 'debt_has_balance', 'ledger_account_in_use', 'split_mismatch', 'invoice_issued', 'tax_not_applicable',
 ] as const;
 
 interface World {
@@ -23,13 +23,22 @@ interface World {
   rng: ReturnType<typeof prng>;
   done: Map<string, number>;
   refused: Map<string, number>;
+  /** La balanza de cada cierre, como quedó al cerrar. */
+  sealed: Map<Id, Array<[Id, Minor, Minor]>>;
+}
+
+async function closedBook(k: BooksKit): Promise<{ id: Id; rows: Array<[Id, Minor, Minor]> } | null> {
+  const closing = await k.cuadra.closings.current(k.ws);
+  if (closing === null) return null;
+  const { rows } = await k.cuadra.books.trialBalance(k.ws, { from: null, to: closing.throughDate });
+  return { id: closing.id, rows: rows.map((r) => [r.accountId, r.closingDebitMinor, r.closingCreditMinor]) };
 }
 
 async function history(seed: number, steps: number, every: number, check: (w: World) => Promise<void>): Promise<World> {
   const rng = prng(seed);
   const k = await booksKit({ seed, today: '2026-02-20', template: rng.pick(['negocio', 'despacho', 'personal']) });
   const c = k.cuadra;
-  const w: World = { k, rng, done: new Map(), refused: new Map() };
+  const w: World = { k, rng, done: new Map(), refused: new Map(), sealed: new Map() };
   const accounts = Object.values(k.acc);
   const cash = accounts[0]!;
   const options = Object.values(k.cat);
@@ -49,6 +58,11 @@ async function history(seed: number, steps: number, every: number, check: (w: Wo
   const date = (): IsoDate => {
     const day = addDays(k.clock.today(), -rng.int(0, 150));
     return closedTo !== null && day <= closedTo && rng.chance(0.85) ? addDays(k.clock.today(), -rng.int(0, Math.max(0, diffDays(closedTo, k.clock.today()) - 1))) : day;
+  };
+  /** Lo que se escribe con SQL no pasa por el servicio, así que respeta el cierre aquí. */
+  const openDate = (): IsoDate => {
+    const day = date();
+    return closedTo !== null && day <= closedTo ? k.clock.today() : day;
   };
   const category = () => (rng.chance(0.85) ? rng.pick(options) : null);
   const values = (option: Id | null) => (option === null ? {} : { values: { [k.categoryField]: { type: 'list' as const, optionId: option } } });
@@ -73,16 +87,16 @@ async function history(seed: number, steps: number, every: number, check: (w: Wo
     [7, 'editar', () => c.transactions.update(rng.pick(txs), rng.chance(0.5) ? { amountMinor: rng.int(45_000, 90_000) } : { date: date() })],
     [6, 'anular', () => c.transactions.void(rng.pick(txs), 'azar')],
     [4, 'restaurar', () => c.transactions.restore(rng.pick(txs))],
-    [3, 'dividir', async () => {
-      const at = date();
-      const accountId = rng.pick(accounts);
-      const group = k.ids.next();
-      for (let i = 0; i < 3; i++) {
-        const id = (await c.transactions.create({ accountId, kind: 'expense', amountMinor: amount(), date: at, description: 'Compra', ...values(category()) })).value.id;
-        txs.push(id);
-        await k.driver.run('INSERT INTO transaction_groups (transaction_id, group_id, created_at) VALUES (?, ?, ?)', [id, group, k.clock.now().toISOString()]);
-      }
+    [4, 'dividir', async () => {
+      const parts = [amount(), amount(), amount()].map((amountMinor) => ({ amountMinor, ...values(category()) }));
+      const amountMinor = parts.reduce((sum, p) => sum + p.amountMinor, 0);
+      if (rng.chance(0.5)) {
+        const receipt = (await c.transactions.createSplit({ accountId: rng.pick(accounts), kind: rng.chance(0.7) ? 'expense' : 'income', amountMinor, date: date(), description: 'Compra', parts })).value;
+        txs.push(...receipt.parts.map((p) => p.id));
+        if (rng.chance(0.4)) await taxed(k, receipt.parts[0]!.id, [vat, 1, rng.int(1, receipt.parts[0]!.amountMinor)]);
+      } else txs.push(...(await c.transactions.split(rng.pick(txs), { parts, amountMinor })).value.parts.map((p) => p.id));
     }],
+    [2, 'juntar', () => c.transactions.unsplit(rng.pick(txs))],
     [1, 'fusionar', () => c.fields.mergeOptions(rng.pick(options), rng.pick(options))],
     [4, 'arqueo', async () => {
       const { expectedMinor } = await c.cash.expected(cash);
@@ -118,10 +132,14 @@ async function history(seed: number, steps: number, every: number, check: (w: Wo
     [5, 'cargo', async () => entries.push((await c.debts.addCharge(rng.pick(debts), { amountMinor: amount(), date: date(), ...(rng.chance(0.4) ? { accountId: rng.pick(accounts), ...values(category()) } : {}) })).value.entry.id)],
     [2, 'quitar línea', () => c.debts.voidEntry(rng.pick(entries))],
     [6, 'cerrar deuda', () => c.debts.settle(rng.pick(debts), rng.chance(0.5) ? 'paid' : 'forgiven')],
+    [2, 'pagada con saldo', async () => {
+      const debt = await c.debts.get(rng.pick(debts));
+      if (debt.settledAt === null) await settledBefore(k, debt.id);
+    }],
     [3, 'reabrir deuda', () => c.debts.reopen(rng.pick(debts))],
     [5, 'factura', async () => {
       const net = rng.int(500, 60_000);
-      const f = await invoice(k, { number: (number += 1), date: date(), category: rng.chance(0.8) ? 'ventas' in k.cat ? 'ventas' : Object.keys(k.cat)[0]! : null, discount: rng.int(0, 400), lines: [{ net, tax: [vat, Math.floor(net * 0.18)] }, { net: 100 }] });
+      const f = await invoice(k, { number: (number += 1), date: openDate(), category: rng.chance(0.8) ? 'ventas' in k.cat ? 'ventas' : Object.keys(k.cat)[0]! : null, discount: rng.int(0, 400), lines: [{ net, tax: [vat, Math.floor(net * 0.18)] }, { net: 100 }] });
       debts.push(f.debtId);
       entries.push(f.entryId);
       invoices.push(f.invoiceId);
@@ -135,7 +153,7 @@ async function history(seed: number, steps: number, every: number, check: (w: Wo
       if ((await c.debts.get(debtId)).settledAt !== null) return;
       await maintain(k, async (tx) => {
         await tx.run(insertSql('debt_entries'), recordValues('debt_entries', {
-          id, debt_id: debtId, kind: 'payment', date: date(), amount_minor: amountMinor, transaction_id: null, note: 'Nota de crédito', voided_at: null, created_at: at, category_option_id: category(),
+          id, debt_id: debtId, kind: 'payment', date: openDate(), amount_minor: amountMinor, transaction_id: null, note: 'Nota de crédito', voided_at: null, created_at: at, category_option_id: category(),
         }));
         await tx.run('INSERT INTO debt_entry_taxes (debt_entry_id, tax_id, base_minor, amount_minor) VALUES (?, ?, 1, ?)', [id, vat, Math.floor((amountMinor * 18) / 118)]);
       });
@@ -143,8 +161,8 @@ async function history(seed: number, steps: number, every: number, check: (w: Wo
     }],
     [2, 'anular factura', () => maintain(k, async (tx) => {
       const id = rng.pick(invoices);
-      const row = await tx.get<{ entry: Id; status: string }>('SELECT debt_entry_id AS entry, status FROM invoices WHERE id = ?', [id]);
-      if (row?.status !== 'issued') return;
+      const row = await tx.get<{ entry: Id; status: string; date: IsoDate }>('SELECT debt_entry_id AS entry, status, issue_date AS date FROM invoices WHERE id = ?', [id]);
+      if (row?.status !== 'issued' || (closedTo !== null && row.date <= closedTo)) return;
       await tx.run("UPDATE invoices SET status = 'voided', voided_at = '2026-01-01T00:00:00.000Z', void_reason = 'azar' WHERE id = ?", [id]);
       await tx.run("UPDATE debt_entries SET voided_at = '2026-01-01T00:00:00.000Z' WHERE id = ?", [row.entry]);
     })],
@@ -157,16 +175,18 @@ async function history(seed: number, steps: number, every: number, check: (w: Wo
     [6, 'enlazar', async () => {
       const links = await c.books.links(k.ws);
       const l = rng.pick(links.filter((x) => x.source !== 'account'));
-      const closed = await c.closings.current(k.ws);
-      const before = closed === null ? null : await c.books.trialBalance(k.ws, { from: null, to: closed.throughDate });
       const target = rng.chance(0.25) ? null : rng.pick((await books()).filter((a) => a.postable)).id;
       await c.books.link({ workspaceId: k.ws, source: l.source, sourceId: l.sourceId, ledgerAccountId: target });
-      // Lo cerrado no se mueve, salvo lo que nunca tuvo cuenta.
-      if (before !== null && l.how !== 'none') expect((await c.books.trialBalance(k.ws, { from: null, to: closed!.throughDate })).rows).toEqual(before.rows);
+      // Lo que nunca tuvo cuenta la estrena también en lo cerrado. Es el único cambio que se admite allí.
+      if (l.how === 'none') w.sealed.clear();
     }],
     [2, 'cuenta nueva', async () => c.books.createAccount({ workspaceId: k.ws, class: rng.pick(['expense', 'income', 'asset', 'liability', 'cost', 'equity']), name: `Cuenta ${rng.int(1, 999)}` })],
     [2, 'archivar cuenta', async () => c.books.archiveAccount(k.ws, rng.pick(await books()).id)],
-    [3, 'cerrar', async () => (closedTo = (await c.closings.close(k.ws, { throughDate: addDays(k.clock.today(), -rng.int(5, 90)) })).value.throughDate)],
+    [3, 'cerrar', async () => {
+      closedTo = (await c.closings.close(k.ws, { throughDate: addDays(k.clock.today(), -rng.int(5, 90)) })).value.throughDate;
+      const { id, rows } = (await closedBook(k))!;
+      w.sealed.set(id, rows);
+    }],
     [3, 'reabrir', async () => {
       const last = await c.closings.current(k.ws);
       if (last === null) throw new DomainError('not_found');
@@ -188,6 +208,10 @@ async function history(seed: number, steps: number, every: number, check: (w: Wo
       if (code === undefined) throw e;
       w.refused.set(code, (w.refused.get(code) ?? 0) + 1);
     }
+    // Lo cerrado sigue diciendo lo que decía, se haga lo que se haga después.
+    const now = await closedBook(k);
+    const then = now === null ? undefined : w.sealed.get(now.id);
+    if (now !== null && then !== undefined) expect(now.rows, `lo cerrado, después de «${name}»`).toEqual(then);
     if (i % every === every - 1) await check(w);
   }
   return w;

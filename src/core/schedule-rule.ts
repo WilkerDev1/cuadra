@@ -226,16 +226,38 @@ function timesPerYear(rule: ScheduleRule): { num: number; den: number } {
   }
 }
 
+/** Suma de monto × fracción, redondeada una sola vez a la unidad menor (la mitad exacta sube). */
+function roundedSum(parts: ReadonlyArray<{ amountMinor: Minor; num: number; den: number }>): Minor {
+  let top = 0n;
+  let bottom = 1n;
+  for (const p of parts) {
+    top = top * BigInt(p.den) + BigInt(p.amountMinor) * BigInt(p.num) * bottom;
+    bottom *= BigInt(p.den);
+  }
+  const total = (2n * top + bottom) / (2n * bottom);
+  return total > BigInt(MAX_MINOR) ? MAX_MINOR : Number(total);
+}
+
 /**
  * Lo que un fijo supone al mes: monto × veces al año ÷ 12, con año de 365 días. Un solo redondeo, al final, a la
  * unidad menor más cercana (la mitad exacta sube). Semanal de RD$100 → 100 × 365 ÷ 7 ÷ 12 = RD$434.52.
  */
 export function monthlyEquivalent(rule: ScheduleRule, amountMinor: Minor): Minor {
-  const { num, den } = timesPerYear(rule);
-  const top = BigInt(amountMinor) * BigInt(num);
-  const bottom = BigInt(den) * 12n;
-  const monthly = (2n * top + bottom) / (2n * bottom);
-  return monthly > BigInt(MAX_MINOR) ? MAX_MINOR : Number(monthly);
+  return equivalents([{ rule, amountMinor }]).monthlyMinor;
+}
+
+/** Lo mismo al año. Mensual de RD$695 → RD$8,340 justos, no doce veces un mes redondeado. */
+export function yearlyEquivalent(rule: ScheduleRule, amountMinor: Minor): Minor {
+  return equivalents([{ rule, amountMinor }]).yearlyMinor;
+}
+
+/**
+ * Varios juntos, al mes y al año. Se suman las fracciones y se redondea una vez: doce anuales de RD$100 son
+ * RD$100 al mes, no doce veces RD$8.33.
+ */
+export function equivalents(items: ReadonlyArray<{ rule: ScheduleRule; amountMinor: Minor }>): { monthlyMinor: Minor; yearlyMinor: Minor } {
+  const parts = items.map(({ rule, amountMinor }) => ({ amountMinor, ...timesPerYear(rule) }));
+  return { monthlyMinor: roundedSum(parts.map((p) => ({ ...p, den: p.den * 12 }))), yearlyMinor: roundedSum(parts) };
 }
 
 // ── Cambiar la regla sin tocar lo resuelto ───────────────────────────────────────────

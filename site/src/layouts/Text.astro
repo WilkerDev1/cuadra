@@ -1,6 +1,7 @@
 ---
-// Página de texto: un título y su contenido, a ancho de lectura.
+// Página de texto: el título sobre bosque y su contenido en la hoja, a ancho de lectura.
 import Base from './Base.astro';
+import Mast from './Mast.astro';
 import { formatDate, isoDate } from '../lib/site';
 
 interface Props {
@@ -13,9 +14,10 @@ const { title, description, at, updated } = Astro.props;
 ---
 
 <Base {title} {description} {at}>
-  <article class="text">
-    <h1>{title}</h1>
-    {updated && <p class="meta">Actualizado el <time datetime={isoDate(updated)}>{formatDate(updated)}</time></p>}
-    <slot />
-  </article>
+  <Mast {title}>
+    {updated && <p>Actualizado el <time datetime={isoDate(updated)}>{formatDate(updated)}</time></p>}
+  </Mast>
+  <div class="wrap reading">
+    <article class="text"><slot /></article>
+  </div>
 </Base>
