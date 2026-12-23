@@ -78,8 +78,13 @@ export function useRouteEffects(main: RefObject<HTMLElement | null>, opts: { pag
     } else {
       windowScroller.to(0);
       remember(key, { top: 0 });
-      // La pantalla puede venir cargando: el título se enfoca en el fotograma siguiente.
-      const frame = requestAnimationFrame(() => focusTitle(el));
+      // La pantalla puede venir cargando: el título se enfoca en el fotograma siguiente. Quien ya se movió dentro de
+      // ella (una tecla rápida en la lista) se queda donde está.
+      const from = document.activeElement;
+      const frame = requestAnimationFrame(() => {
+        const now = document.activeElement;
+        if (now === from || now === el || !el.contains(now)) focusTitle(el);
+      });
       return () => cancelAnimationFrame(frame);
     }
     return () => returning.current?.cancel();

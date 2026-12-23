@@ -17,3 +17,8 @@ export function isTypingTarget(target: TypingTargetLike | null | undefined): boo
   const role = target.getAttribute?.('role');
   return role === 'textbox' || role === 'combobox' || role === 'searchbox';
 }
+
+/** El foco está donde lo dejó la app al entrar (el título, o la página si no tiene), no donde lo puso la persona. */
+export function onPageTitle(): boolean {
+  return document.activeElement?.matches('h1[tabindex="-1"], main[tabindex="-1"]') === true;
+}

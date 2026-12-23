@@ -1,7 +1,7 @@
 // Libros: la cifra abre su mayor y el mayor su movimiento; un asiento que no cuadra no se guarda; la categoría cambia de cuenta.
 import type { Page } from '@playwright/test';
 import { expect, go, minorOf, test } from './fixtures';
-import { sheet } from './helpers';
+import { chooseItem, sheet } from './helpers';
 
 const books = (page: Page) => page.getByRole('main');
 
@@ -62,7 +62,7 @@ test('asiento: dice cuánto falta, no se guarda descuadrado, se completa, se rev
   await expect(entry.getByRole('heading', { name: /Reverso del asiento/ })).toBeVisible();
 
   await entry.getByRole('button', { name: 'Más acciones' }).click();
-  await page.getByRole('menuitem', { name: 'Anular' }).click();
+  await chooseItem(page, 'Anular');
   const ask = page.getByRole('dialog', { name: /Anular el asiento/ });
   await ask.getByRole('textbox', { name: 'Motivo' }).fill('Prueba');
   await ask.getByRole('button', { name: 'Anular' }).click();
