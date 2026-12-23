@@ -90,11 +90,20 @@
 .up-cap .ui-edit__value[data-empty] { color: var(--c-primary); font: var(--type-label-lg); }
 .up-cap .ui-edit__value[data-empty] .ui-edit__pencil { opacity: 1; color: inherit; }
 .up-cap .ui-edit__text { overflow-wrap: normal; }
+/* A la derecha, a ras de las cifras de las demás filas */
+.up-row .ui-row__control:has(> .up-cap) { padding-inline-end: var(--s-4); }
+/* Letra al 200 %: un tope de nueve cifras parte antes que salirse */
+@container (width < 15rem) {
+  .up-cap { white-space: normal; }
+  .up-cap .ui-edit:not(.ui-edit--open) { min-inline-size: 0; }
+  .up-cap :is(.ui-amount, .ui-amount__figure) { display: inline; white-space: normal; overflow-wrap: anywhere; }
+}
 td .up-cap { display: flex; justify-content: flex-end; min-inline-size: max-content; }
 .up-cap .ui-edit--open { inline-size: 9rem; }
 /* Las flechas quedan a ras del margen, y el nombre cede sitio con la letra al 200 %. */
 .up-month { display: flex; align-items: center; margin-inline: calc(var(--s-3) * -1); font: var(--type-title-md); }
-.up-month > span { flex: 0 1 6.5rem; text-align: center; }
+/* «Septiembre» entre las dos flechas, también a 360 px con la letra al 200 % */
+.up-month > span { flex: 0 1 6.5rem; min-inline-size: 0; font-size: min(1em, 7.5cqi); text-align: center; }
 .up-month > span::first-letter { text-transform: uppercase; }
 
 /* ---------- Apartados: cada uno, una pieza de su color ---------- */
@@ -104,7 +113,8 @@ td .up-cap { display: flex; justify-content: flex-end; min-inline-size: max-cont
   border-radius: var(--shape-xl); background: var(--tint-soft); color: var(--c-on-surface);
 }
 .up-goal__head { display: flex; align-items: center; gap: var(--s-3); }
-.up-goal__what { display: grid; grid-template-columns: minmax(0, 1fr); flex: 1; min-inline-size: 0; }
+/* La cifra se mide con este ancho: se encoge antes que partirse */
+.up-goal__what { container-type: inline-size; display: grid; grid-template-columns: minmax(0, 1fr); flex: 1; min-inline-size: 0; }
 .up-goal__name { font: var(--type-title-md); color: inherit; text-decoration: none; overflow-wrap: anywhere; }
 /* Toda la pieza abre su ficha; «Apartar» queda por encima */
 .up-goal__name::after { content: ''; position: absolute; inset: 0; border-radius: inherit; }
@@ -120,7 +130,7 @@ td .up-cap { display: flex; justify-content: flex-end; min-inline-size: max-cont
 .up-goal[data-state="completed"] .ui-tint::before { clip-path: var(--morph-clover); }
 @container page (width < 20rem) {
   .up-goal__head { flex-direction: column; align-items: stretch; }
-  .up-goal__sum .ui-amount { white-space: normal; overflow-wrap: anywhere; }
+  .up-goal__sum { overflow-wrap: anywhere; }
 }
 @container page (width >= 64rem) { .up-goals { gap: var(--s-3); } .up-goal { padding: var(--s-5); } }
 /* El distintivo cambia con el nombre que se va escribiendo */
