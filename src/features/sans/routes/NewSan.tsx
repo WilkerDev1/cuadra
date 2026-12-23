@@ -75,16 +75,16 @@ export function Component() {
   return (
     <form className="sans-form" onSubmit={save}>
       <Field label={t('sans.form.name')} {...err('name', 'sans.form.nameEmpty')}>
-        <Input id="san-name" value={name} maxLength={60} placeholder={t('sans.form.namePlaceholder')} autoComplete="off" onChange={(e) => dirty(setName)(e.target.value)} />
+        <Input value={name} maxLength={60} placeholder={t('sans.form.namePlaceholder')} autoComplete="off" onChange={(e) => dirty(setName)(e.target.value)} />
       </Field>
       <Field label={t('sans.form.quota')} {...err('quota', 'sans.form.quotaBad')}>
-        <Input id="san-quota" inputMode="decimal" prefix={currency.symbol ?? currency.code} value={quota} autoComplete="off" onChange={(e) => dirty(setQuota)(e.target.value)} />
+        <Input inputMode="decimal" prefix={currency.symbol ?? currency.code} value={quota} autoComplete="off" onChange={(e) => dirty(setQuota)(e.target.value)} />
       </Field>
       <Field label={t('sans.form.every')}>
         <ButtonGroup fullWidth label={t('sans.form.every')} value={every} onChange={dirty(setEvery)} options={(['day', 'week', 'fortnight', 'month'] as const).map((value) => ({ value, label: t(`sans.form.${value}`) }))} />
       </Field>
       <Field label={t('sans.form.count')} {...err('count', 'sans.form.countBad')}>
-        <Input id="san-count" inputMode="numeric" value={count} onChange={(e) => { dirty(setCount)(e.target.value); const next = Number(e.target.value); setMine((m) => m.filter((x) => x <= next)); }} />
+        <Input inputMode="numeric" value={count} onChange={(e) => { dirty(setCount)(e.target.value); const next = Number(e.target.value); setMine((m) => m.filter((x) => x <= next)); }} />
       </Field>
       {okCount ? (
         <Field label={t('sans.form.mine')} {...err('mine', 'sans.form.mineBad')}>

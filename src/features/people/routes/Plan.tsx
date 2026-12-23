@@ -79,7 +79,7 @@ function Form({ d }: { d: DebtDetail }) {
         ) : null}
       </output>
       <Field label={t('debts.plan.count')} {...(wrong && !ok ? { error: t('debts.plan.count.bad', { max: MAX_INSTALLMENTS }) } : {})}>
-        <Input id="plan-count" value={count} inputMode="numeric" autoComplete="off" maxLength={3} onChange={(e) => dirty(setCount)(e.currentTarget.value)} />
+        <Input value={count} inputMode="numeric" autoComplete="off" maxLength={3} onChange={(e) => dirty(setCount)(e.currentTarget.value)} />
       </Field>
       <Field label={t('debts.plan.every')}>
         <ButtonGroup label={t('debts.plan.every')} options={(['week', 'fortnight', 'month'] as const).map((v) => ({ value: v, label: t(`debts.plan.${v}`) }))} value={every} onChange={dirty(setEvery)} fullWidth />
