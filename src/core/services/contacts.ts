@@ -378,7 +378,7 @@ export function createContactsService(deps: CoreDeps, queries: Pick<QueriesServi
         return {
           ...buildStatement(own.map((l) => ({ ...l, settled: settledOf(l) })), { side, to: opts.to ?? last, from: opts.from }),
           contact,
-          issuer: await loadIssuer(tx, contact.workspaceId, today()),
+          issuer: await loadIssuer(tx, workspace, today()),
           currency: toCurrency(workspace),
         };
       });

@@ -64,6 +64,7 @@ describe('funciones', () => {
     contacts: ['create', 'duplicates', 'get', 'list', 'statement', 'update'],
     debts: ['addCharge', 'addPayment', 'chargeContact', 'create', 'get', 'list', 'reopen', 'totals', 'update', 'voidEntry'],
     demo: ['plan'],
+    fiscal: ['addSequence', 'categories', 'closeSequence', 'consumers', 'export', 'file', 'filings', 'ir17', 'month', 'pack', 'preview', 'profile', 'profileHistory', 'readEcf', 'saveEcf', 'saveProfile', 'sequences', 'setCategory', 'unfile', 'voidUnused'],
     forecast: ['get', 'monthly'],
     goals: ['close', 'create', 'get', 'propose', 'put', 'putMany', 'reopen', 'reorder', 'take', 'update'],
     importCsv: ['detectColumns'],

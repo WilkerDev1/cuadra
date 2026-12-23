@@ -1789,7 +1789,7 @@ export interface BooksService {
 
 **Para pintarlos.** Los tipos están en `src/core/books/types.ts` y los textos, en `src/i18n/es/books.ts`.
 
-- Sin `from`, desde que empieza el año fiscal de `to`; con `null`, desde siempre. Sin `to`, hoy. El año fiscal empieza el mes que diga el ajuste del espacio `books.fiscalYearStart` (1 a 12, enero si no se toca).
+- Sin `from`, desde que empieza el año fiscal de `to`; con `null`, desde siempre. Sin `to`, hoy. El año fiscal sale del perfil fiscal (`fiscalYearEnd`). Sin perfil, o si a eso se contestó «no sé», empieza el mes que diga el ajuste del espacio `books.fiscalYearStart` (1 a 12, enero si no se toca).
 - Cada documento dice su `basis`: `accrual` (cuando nace la obligación) o `cash` (cuando se mueve el dinero). Solo el flujo de efectivo es `cash`.
 - Los montos vienen con el signo con el que se leen: un ingreso y un gasto son positivos, y un saldo corrido sigue la naturaleza de su cuenta. Nadie tiene que restar.
 - Toda cifra lleva `open`: qué abrir para ver lo que la forma (el mayor con ese filtro, movimientos, deudas, facturas o enlaces). Toda línea del diario y del mayor lleva `source`: el movimiento, la deuda, la factura o el asiento.
@@ -1828,10 +1828,8 @@ export interface BooksService {
 - Mientras el catálogo no se ha guardado, la propuesta depende del nombre de la categoría: renombrarla puede cambiar su cuenta, también en meses cerrados. El primer cambio en los libros lo fija.
 - Una vez guardada, la cuenta del catálogo no sigue el nombre de la cuenta de dinero.
 - En la balanza y el mayor, las cuentas de resultado arrastran lo de años anteriores si se piden desde siempre. El estado de resultados y el balance sí separan por ejercicio.
-- El ITBIS que se lleva al costo (`vouchers.vat_to_cost_minor`) todavía no se mira: sale como ITBIS adelantado.
 - Un san en el que ya se cobró la mano se debe. Sale en el activo con signo negativo, no en el pasivo.
 - Al cobrar con retención, lo retenido queda en por cobrar, con su contrapartida en sin clasificar, hasta que se da la deuda por pagada. Es lo que dice `debts`.
-- `fiscal_profiles.fiscal_year_end` no se usa: manda `books.fiscalYearStart`.
 - Los libros ordenan lo anotado. No declaran impuestos ni sustituyen a quien los firma.
 ### 3.12 Conciliación (0.2)
 
@@ -2069,7 +2067,7 @@ Diseño de [PLAN-0.2.md](PLAN-0.2.md) §9. El esquema está en `004_contabilidad
 | «Te deben» y «Debes» | `debts.totals`. La lista de contactos y la antigüedad dan la misma (prueba de propiedad) |
 | Lo cobrado y lo que falta de una factura | `settleLedger` (`invoice-math.ts`): el reparto de los abonos activos de su deuda. No se guarda |
 | En qué está una factura | `invoiceState` |
-| ITBIS del mes | `taxes.position` |
+| ITBIS del mes, por fecha | `taxes.position`. El del IT-1 va por mes de informe y sale de `fiscal.month` (3.16), que explica la diferencia |
 | Qué impuestos se proponen | `usualTaxes` (`tax-defaults.ts`) |
 
 #### Contactos
@@ -2123,7 +2121,7 @@ La costumbre se aprende de los 20 000 movimientos más recientes. Es una propues
 
 La persona ve un solo campo, «Comprobante» (papel `reference`). Lo que escribe, si tiene forma de NCF, se normaliza (`b01-7` → `B0100000007`) y queda también en `vouchers` en la misma transacción. La tabla añade lo que el campo no sabe: fecha del papel, mes en que se informa, qué corrige. Un comprobante puede respaldar varias cosas (`vouchers.link`): mitad efectivo y mitad tarjeta, o las partes de un recibo dividido.
 
-`number: null` significa «no tiene», y es una respuesta: deja de pedirse al cerrar el mes. `core/fiscal/voucher.ts` sabe el tipo de cada número y si da crédito; lo que las guías no afirman queda en `depends`. **Cuadra no emite comprobantes fiscales ni los consulta.**
+`number: null` significa «no tiene», y es una respuesta: deja de pedirse al cerrar el mes. `core/fiscal/voucher.ts` sabe el tipo de cada número y si da crédito; lo que las guías no afirman queda en `depends`. `source` dice de dónde salió: escrito, de un QR, de un XML o de una factura. **Cuadra no emite comprobantes fiscales ni los consulta.**
 
 #### Facturas
 
@@ -2138,7 +2136,7 @@ export interface InvoicesService {
   create(input: CreateInvoiceInput): Promise<Mutation<InvoiceDetail>>;
   update(id: Id, patch: InvoiceContent): Promise<Mutation<InvoiceDetail>>;       // solo en borrador; las líneas, completas
   discard(id: Id): Promise<Mutation<void>>;
-  issue(id: Id, opts?: { patch?: InvoiceContent; paid?: InvoicePaymentInput }): Promise<Mutation<InvoiceDetail>>;
+  issue(id: Id, opts?: { patch?: InvoiceContent; paid?: InvoicePaymentInput; voucher?: string | null }): Promise<Mutation<InvoiceDetail>>;
   collect(id: Id, input: InvoicePaymentInput): Promise<Mutation<InvoiceDetail>>;
   applyPayment(entryId: Id, invoices: ReadonlyArray<{ invoiceId: Id; amountMinor: Minor }>): Promise<Mutation<void>>;
   void(id: Id, input: { reason: string; code?: number | null }): Promise<Mutation<InvoiceDetail>>;
@@ -2157,6 +2155,7 @@ export interface InvoicesService {
 - la fija. No se edita: se anula, o se corrige con `correct`;
 - suma un cargo a la deuda abierta de ese contacto. Hay **una por contacto**, con todas sus facturas y fiados dentro. Si ya hay varias, se elige la que lleve facturas, después la que no tenga un fijo y después la más vieja; si no hay ninguna, se abre;
 - con `paid`, la cobra en el mismo paso;
+- toma su comprobante del rango autorizado, si hay alguno (3.16). `voucher` elige el tipo (`'B14'`) y `null` la emite sin él;
 - con comprobante pegado, lo guarda en `vouchers`. Un B01 o E31 a alguien sin RNC avisa (`contact_needs_tax_id`).
 
 **Cobrar** es abonar esa deuda, desde la factura (`collect`) o desde la persona (`debts.addPayment`), y da lo mismo. Un abono va primero a las facturas que se digan, hasta donde alcance. Lo que sobre cubre lo más viejo, sea factura o fiado, y el resto queda a favor. `invoice_payments` guarda ese reparto al cobrar, para que un fiado anotado después con fecha anterior no cambie qué factura quedó cobrada; `applyPayment` lo corrige. Anular el movimiento del cobro devuelve la factura sola a «por cobrar» y avisa (`invoice_unpaid`).
@@ -2227,6 +2226,44 @@ El libro bueno es siempre el del cliente. El contador trabaja sobre una copia y 
 | El mismo archivo otra vez | `review_applied`, con la fecha (índice único `audit_review_once`) |
 
 Llega por mensajería, así que `parse.ts` lo trata como entrada hostil: tipos, tamaños, ids, repetidos y caracteres que engañan, y el objeto se arma de nuevo solo con lo conocido. Que un valor sea válido en este libro lo deciden las mismas comprobaciones que al anotar a mano, y anular pasa por la guarda de vínculos. Un asiento de ajuste toma el número que sigue en el libro del cliente; `integrity/verify.ts` lo compara con la línea `journal` de la acción que lo trajo.
+
+### 3.16 Impuestos: el mes fiscal (0.2)
+
+`cuadra.fiscal` une las reglas puras de `core/fiscal/do` ([FISCAL.md](FISCAL.md)) con el libro. No calcula ningún impuesto: lee, junta y explica. Cuadra no presenta nada: prepara los archivos y las hojas, y la persona los sube a la Oficina Virtual.
+
+| Archivo de `services/` | Qué hace |
+|---|---|
+| `fiscal.ts` | El servicio: perfil, mes, archivos, presentado, e-CF y numeración |
+| `fiscal-profile.ts` | Única lectura y escritura de `fiscal_profiles` |
+| `fiscal-rows.ts` | Del libro a una fila por comprobante, por mes de informe |
+| `fiscal-month.ts` | Plazos, ITBIS, saldo arrastrado, retenciones, problemas y huella. `fiscalMonth(tx, …)` sirve dentro de otra transacción |
+| `fiscal-ecf.ts` | Del enlace o el XML a un gasto con su comprobante |
+| `fiscal-sequences.ts` | Rangos autorizados y el número que toca |
+
+**Dos cifras de ITBIS, y las dos son ciertas.** La de `taxes.position` y los libros va por la fecha de cada cosa. La del IT-1 va por el mes en que se informa su comprobante y solo con lo que admite la DGII. `month().vat` trae las dos y `bridge`, los pasos de una a otra con lo que forma cada uno: `byDateMinor + Σ bridge = bySheetMinor`, siempre. Un mes sin nada raro solo tiene `rounding`, los centavos de calcular sobre el total. `other` no debería salir nunca: es la alarma de `fiscal.month.test.ts`.
+
+**Perfil.** Tiene vigencia: cambiar de régimen en julio no reescribe junio, y lo cerrado lo protege la base. «No sé» (`'unknown'`) se guarda: se supone lo que más obligaciones enseña y todo lo que dependa de ello sale con `confirmed: false`.
+
+**Saldo a favor.** Sale del último IT-1 marcado como presentado, del que se puso en el perfil o, si no hay ninguno, del principio del libro, y desde ahí mes a mes con la misma hoja. `carried.confirmed` es falso si hubo que calcularlo. A más de 24 meses del último dato no se adivina: `from: 'unknown'`, con cero, y hay que preguntarlo.
+
+**Presentar** (`file`) guarda las cifras y la huella de lo que se presentó. Si el libro cambia después, la obligación pasa a `changed`. Volver a presentar es otra fila, y manda la última. La huella del IT-1 no incluye el saldo anterior: corregir enero obliga a rehacer enero, no todo el año. No lleva ids, así que un libro importado sigue presentado.
+
+**Problemas.** Cada uno trae `fix`, la acción que lo arregla, y `ref`, lo que hay que abrir. «Falta comprobante» usa el mismo filtro que el cierre y que la lista de Movimientos.
+
+**e-CF.** `readEcf` no guarda nada. La firma no se comprueba nunca (`signature: 'not_checked'`). Del enlace solo salen el total y un ITBIS calculado, que queda en `extra.estimated` hasta que se confirme o llegue el XML: entonces `saveEcf` completa el mismo comprobante. Anotar y poner el papel son dos acciones del historial.
+
+**Numeración.** Un rango por tipo (`addSequence`). La factura toma B01 si el cliente tiene RNC y B02 si no; la nota de crédito, B04, solo si la factura llevaba comprobante de papel. Escribir un número a mano también mueve el rango. Sin rangos se factura como siempre. Si los hay y ninguno sirve, `fiscal_sequence_unavailable`. Los números perdidos se anulan con `voidUnused` y van al 608.
+
+**Límites.**
+
+- Las categorías nacen sin tipo de gasto. Hasta que se elijan con `setCategory`, el 606 no sale y dice por qué.
+- Con todo el ITBIS retenido a alguien con RNC no se sabe la casilla (vigilancia, RST u ONG): se pregunta en `extra.withholdingBox`.
+- La nota de crédito de un proveedor anotada como abono sin dinero no lleva ITBIS. Hay que anotarla como movimiento.
+- El ITBIS de una factura de consumo sigue adelantado hasta que se lleva al costo: es el problema `no_credit`.
+
+**Coste.** El mes cuesta los mismos viajes tenga las compras que tenga (tope 16 en `queryPlans.test.ts`). En un libro de 100 000 movimientos, el tope es de 300 ms de procesador en calma (`fiscal.perf.test.ts`). Cada mes sin presentar que haya que arrastrar se lee entero.
+
+---
 
 ## 4. Invariantes y pruebas (tests-first)
 
