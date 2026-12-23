@@ -4,13 +4,14 @@
 // Manda, en este orden:
 //   1. lo dicho: lo que la persona escribió o eligió, o lo que trae el archivo;
 //   2. lo esperado: el fijo o la deuda con que encaja (matchExpected);
-//   3. la costumbre exacta: lo último que se hizo con ese mismo concepto, o con esa misma línea del banco;
+//   3. la costumbre exacta: lo último que se hizo con ese mismo concepto, o con esa misma línea del banco, cifra por cifra;
 //   4. lo que el texto nombra: una persona, un método o una categoría del libro;
 //   5. la costumbre del contacto: la categoría que casi siempre lleva;
-//   6. un concepto parecido: solo el tipo y la categoría, con poca seguridad;
+//   6. un concepto parecido, o el mismo con otras cifras: solo el tipo y la categoría, con poca seguridad;
 //   7. los impuestos de siempre para esa categoría y esa persona (core/tax-defaults.ts).
 // Un nombre completo de persona o de método pesa más que la costumbre: está escrito.
-// Nunca rellena monto ni fecha, ni una persona porque el concepto se parezca. La costumbre no se guarda en ninguna parte:
+// Nunca rellena monto ni fecha, ni una persona, un método o una cuenta porque el concepto se parezca: «Cheque 1203» y
+// «Cheque 1204» no dicen que se le pague al mismo. La costumbre no se guarda en ninguna parte:
 // es lo último que se hizo, y corregir o fusionar una categoría la corrige sola.
 import { conceptWords } from './quicktext/concept';
 import { best, dropCovered, isGeneric, LEVEL_CONFIDENCE, namesOf, type NameHit } from './quicktext/match';
@@ -151,8 +152,8 @@ function indexOf(habits: readonly Habit[]): HabitIndex {
 
 interface Past {
   habit: Habit;
-  /** `alike`: uno que lo contiene, o que está entero dentro del texto. */
-  how: 'exact' | 'alike';
+  /** `number`: el mismo, con otras cifras. `alike`: uno que lo contiene, o que está entero dentro del texto. */
+  how: 'exact' | 'number' | 'alike';
 }
 
 /** Lo que se hizo antes con ese concepto, o con uno parecido. Si se usó de las dos formas, no enseña nada. */
@@ -166,8 +167,7 @@ function pastOf(draft: PartialDraft, kind: 'income' | 'expense' | null, habits: 
   const own = [...new Set(plainWords(draft.description))];
   if (own.length === 0) return null;
   const key = (byKey.get(conceptKey(draft.description)) ?? []).filter(ofKind);
-  // «Cheque 1203» y «Cheque 1204» comparten una palabra, no a quién se le pagó.
-  if (key.length > 0) return pick(key, own.length > 1 ? 'exact' : 'alike');
+  if (key.length > 0) return pick(key, 'number');
   const rarest = own.map((w) => byWord.get(w) ?? []).reduce((a, b) => (b.length < a.length ? b : a));
   const larger = rarest.filter((k) => ofKind(k.habit) && own.every((x) => k.words.includes(x)));
   if (larger.length > 0) return pick(larger.map((k) => k.habit), 'alike');
@@ -245,7 +245,7 @@ export function autofill(draft: PartialDraft, ctx: FillContext): FillResult {
     const exact = past.how === 'exact';
     out.kind ??= { value: past.habit.kind, source: 'habit', confidence: exact ? 'medium' : 'low', why: exact ? 'last_time' : 'alike' };
     const { named, description } = past.habit;
-    if (exact) out.last = past.habit.last ?? null;
+    if (past.how !== 'alike') out.last = past.habit.last ?? null;
     out.concept = named ?? (/\d/.test(description) ? null : description);
   }
   const lists = () => fieldsFor(ctx.fields, out.kind?.value).filter((f) => f.type === 'list');

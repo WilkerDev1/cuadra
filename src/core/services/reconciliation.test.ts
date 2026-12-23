@@ -380,7 +380,8 @@ describe('anotar lo que falta', () => {
     const done = await R().record(may.statement.id, [{ lineId: may.lines[0]!.id, description: 'Comisión del banco', values: pick('Comisiones') }]);
     await R().finish(may.statement.id);
     const june = await start({ source: csv(982_500, [['2026-06-30', -18_000, 'COMISION MANEJO CTA 0630']]) });
-    expect(june.lines[0]!.proposal).toEqual({ as: 'movement', description: 'Comisión del banco', values: pick('Comisiones'), taxIds: [], from: 'habit', why: 'last_time' });
+    // Con otras cifras solo se aprende el concepto y la categoría, y esa además la nombra la línea del banco.
+    expect(june.lines[0]!.proposal).toEqual({ as: 'movement', description: 'Comisión del banco', values: pick('Comisiones'), taxIds: [], from: 'habit', why: 'name' });
     // Si la categoría se fusionó, propone la que quedó.
     await h.cuadra.fields.mergeOptions(category.options['Comisiones']!, category.options['Luz']!);
     expect((await R().get(june.statement.id)).lines[0]!.proposal).toMatchObject({ values: pick('Luz') });

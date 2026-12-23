@@ -60,16 +60,23 @@ describe('autofill: quién manda', () => {
     expect(autofill(draft({ accountId: null, description: 'Hielo para la nevera' }), { ...CTX, habits: old }).accountId).toBeNull();
   });
 
-  it('el número del terminal o de la factura no estorba para reconocer un concepto', () => {
+  it('el número del terminal o de la factura no estorba para reconocer un concepto, con poca seguridad', () => {
     const habits: Habit[] = [{ description: 'COMPRA SUPERMERCADO EL SOL 4532', uses: 2, kind: 'expense', accountId: 'caja', lastValues: { [CAT]: list('Compra de mercancía') } }];
-    expect(category(draft({ description: 'COMPRA SUPERMERCADO EL SOL 8871' }), { habits })).toEqual(['Compra de mercancía', 'habit', 'medium']);
+    expect(category(draft({ description: 'COMPRA SUPERMERCADO EL SOL 8871' }), { habits })).toEqual(['Compra de mercancía', 'habit', 'low']);
     expect(category(draft({ description: '8871' }), { habits })).toBeNull();
   });
 
-  it('con una sola palabra y otro número no se copia a quién se le pagó', () => {
-    const habits: Habit[] = [{ description: 'Cheque 1203', uses: 1, kind: 'expense', accountId: 'banco', lastValues: { [CAT]: list('Nómina'), [WHO]: list('Ana Pérez') } }];
-    const filled = autofill(draft({ description: 'Cheque 1204' }), { ...CTX, habits });
-    expect([filled.values[CAT]?.confidence, filled.values[WHO]]).toEqual(['low', undefined]);
+  it.each([
+    ['Recibo 1203', 'Recibo 1204'],
+    ['CHEQUE PAGADO NO. 1203', 'CHEQUE PAGADO NO. 1204'],
+    ['Mensualidad 15', 'Mensualidad 30'],
+  ])('de «%s» a «%s» solo se aprende la categoría: ni persona, ni método, ni cuenta', (before, now) => {
+    const habits: Habit[] = [{ description: before, uses: 1, kind: 'expense', accountId: 'banco', lastValues: { [CAT]: list('Suministros y empaques'), [WHO]: list('Ana Pérez'), 'Método de pago': list('Efectivo') } }];
+    const filled = autofill(draft({ kind: null, accountId: null, description: now }), { ...CTX, habits });
+    // Lo que el texto nombra (el método «Cheque») sí se pone: está escrito.
+    const learned = Object.entries(filled.values).filter(([, v]) => v.source === 'habit');
+    expect(learned).toEqual([[CAT, { value: list('Suministros y empaques'), source: 'habit', confidence: 'low', why: 'alike' }]]);
+    expect([filled.kind?.confidence, filled.accountId, filled.values[WHO]]).toEqual(['low', null, undefined]);
   });
 
   it('a igual concepto manda lo último, aunque otro se usara más', () => {
@@ -94,7 +101,7 @@ describe('autofill: quién manda', () => {
   it('una línea del banco ya anotada enseña cómo se llama en el libro', () => {
     const habits: Habit[] = [{ description: 'POS 4532 SM EL SOL', named: 'Compra del mes', uses: 0, kind: 'expense', accountId: 'banco', lastValues: { [CAT]: list('Compra de mercancía') } }];
     const filled = autofill(draft({ description: 'POS 8871 SM EL SOL' }), { ...CTX, habits });
-    expect([filled.concept, filled.values[CAT]?.why]).toEqual(['Compra del mes', 'last_time']);
+    expect([filled.concept, filled.values[CAT]?.why]).toEqual(['Compra del mes', 'alike']);
   });
 
   it('una opción fusionada vale por la que quedó; una desactivada, por nada', () => {
