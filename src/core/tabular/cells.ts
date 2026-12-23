@@ -14,16 +14,18 @@ import type { Currency, Field, Id, IsoDate, Minor } from '../types';
 /** Una celda tal como la dan papaparse (string) o read-excel-file (string | number | boolean | Date | null). */
 export type Cell = string | number | boolean | Date | null | undefined;
 
+export type TextEncoding = 'utf-8' | 'latin1' | 'utf-16';
+
 export interface RawTable {
   headers: string[];
   rows: Cell[][];
   /** Solo CSV: delimitador detectado o pedido. */
   delimiter?: string;
   /** Solo CSV leído desde bytes (decodeCsvBytes). */
-  encoding?: 'utf-8' | 'latin1';
+  encoding?: TextEncoding;
   source?: 'csv' | 'xlsx';
-  /** Fila del archivo donde estaban las cabeceras (0 = primera), tras saltar el preámbulo. */
-  headerRowIndex?: number;
+  /** Fila del archivo donde estaban las cabeceras (0 = primera), tras saltar el preámbulo. null: no traía. */
+  headerRowIndex?: number | null;
 }
 
 export type DateFormat = 'auto' | 'dd/MM/yyyy' | 'MM/dd/yyyy' | 'yyyy-MM-dd' | 'dd-MM-yyyy' | 'd/M/yy' | 'excel_serial';
@@ -38,6 +40,8 @@ export type ColumnKind =
   | 'description'
   | 'notes'
   | 'account'
+  | 'counterpart'
+  | 'status'
   | 'field'
   | 'balance'
   | 'unknown';
@@ -55,9 +59,18 @@ export interface ColumnGuess {
 
 export const isBlank = (c: Cell): boolean => c === null || c === undefined || (typeof c === 'string' && c.trim() === '');
 
-/** Fila de cabeceras: la primera con suficientes celdas de texto (salta títulos y datos del banco). */
-export function findHeaderRow(rows: readonly (readonly Cell[])[]): number {
+/** Una fecha escrita como fecha: «15/06/2026» sí; «2026» o un número suelto, no. */
+const isWrittenDate = (c: Cell): boolean => c instanceof Date || (typeof c === 'string' && !/^\s*\d+\s*$/.test(c) && parseDateCell(c, 'auto') !== null);
+
+/**
+ * Fila de cabeceras: la que más palabras conocidas tiene y, si ninguna, la primera con suficientes celdas de texto. Salta
+ * títulos y datos del banco. null: el archivo empieza directamente con datos.
+ */
+export function findHeaderRow(rows: readonly (readonly Cell[])[]): number | null {
   const scan = rows.slice(0, 30);
+  const known = scan.map((r) => (r.some(isWrittenDate) ? 0 : new Set(r.filter((c) => typeof c === 'string').map((c) => headerKind(normHeader(c as string))).filter((k) => k !== 'unknown')).size));
+  const most = Math.max(0, ...known);
+  if (most >= 2) return known.indexOf(most);
   const filled = scan.map((r) => r.filter((c) => !isBlank(c)).length);
   const max = Math.max(0, ...filled);
   if (max === 0) return 0;
@@ -65,7 +78,8 @@ export function findHeaderRow(rows: readonly (readonly Cell[])[]): number {
   for (let i = 0; i < scan.length; i++) {
     const row = scan[i] as readonly Cell[];
     if ((filled[i] ?? 0) < need) continue;
-    const texts = row.filter((c) => typeof c === 'string' && c.trim() !== '' && !looksNumeric(c) && parseDateCell(c, 'auto') === null);
+    if (row.some(isWrittenDate)) return null;
+    const texts = row.filter((c) => typeof c === 'string' && c.trim() !== '' && !looksNumeric(c));
     if (texts.length >= Math.ceil((filled[i] ?? 0) / 2)) return i;
   }
   return 0;
@@ -78,11 +92,11 @@ function looksNumeric(s: string): boolean {
 /** Construye la tabla a partir de filas: cabeceras, filas de datos del mismo ancho y sin filas vacías. */
 export function tableFromRows(
   rows: readonly (readonly Cell[])[],
-  opts: { headerRow?: number; source?: 'csv' | 'xlsx' } = {},
+  opts: { headerRow?: number | null; source?: 'csv' | 'xlsx' } = {},
 ): RawTable {
-  const headerRowIndex = opts.headerRow ?? findHeaderRow(rows);
-  const headerCells = rows[headerRowIndex] ?? [];
-  const body = rows.slice(headerRowIndex + 1);
+  const headerRowIndex = opts.headerRow === undefined ? findHeaderRow(rows) : opts.headerRow;
+  const headerCells = headerRowIndex === null ? [] : (rows[headerRowIndex] ?? []);
+  const body = headerRowIndex === null ? rows : rows.slice(headerRowIndex + 1);
   // Bucle y no Math.max(...body): esparcir 120 000+ filas en argumentos desborda la pila.
   let width = headerCells.length;
   for (const r of body) if (r.length > width) width = r.length;
@@ -94,10 +108,17 @@ export function tableFromRows(
     .map((r) => Array.from({ length: width }, (_, i) => (i < r.length ? r[i] : pad)));
   return { headers, rows: data, source, headerRowIndex };
 }
-/** Bytes de un .csv → texto. UTF-8 (con o sin BOM) si es válido; si no, windows-1252 (latin1 de Excel). */
-export function decodeCsvBytes(bytes: Uint8Array): { text: string; encoding: 'utf-8' | 'latin1' } {
+
+/**
+ * Bytes de un .csv → texto: UTF-8 (con o sin BOM) si es válido, UTF-16 si trae su marca (el «Texto Unicode» de Excel) y,
+ * si no, windows-1252 (latin1 de Excel).
+ */
+export function decodeCsvBytes(bytes: Uint8Array): { text: string; encoding: TextEncoding } {
+  const [a, b] = bytes;
+  if (a === 0xff && b === 0xfe) return { text: new TextDecoder('utf-16le').decode(bytes), encoding: 'utf-16' };
+  if (a === 0xfe && b === 0xff) return { text: new TextDecoder('utf-16be').decode(bytes), encoding: 'utf-16' };
   try {
-    return { text: new TextDecoder('utf-8', { fatal: true }).decode(bytes).replace(/^﻿/, ''), encoding: 'utf-8' };
+    return { text: new TextDecoder('utf-8', { fatal: true }).decode(bytes).replace(/^\uFEFF/, ''), encoding: 'utf-8' };
   } catch {
     return { text: new TextDecoder('windows-1252').decode(bytes), encoding: 'latin1' };
   }
@@ -311,15 +332,25 @@ export const normHeader = (h: string): string => normalizeSearch(h).replace(/[^a
 
 export const DATE_WORDS = ['fecha', 'date', 'dia', 'f operacion', 'f valor'];
 export const AMOUNT_WORDS = ['monto', 'importe', 'valor', 'amount', 'total'];
-export const IN_WORDS = ['credito', 'creditos', 'abono', 'abonos', 'deposito', 'depositos', 'entrada', 'entradas', 'ingreso', 'ingresos', 'cobro', 'cobros', 'debe'];
-export const OUT_WORDS = ['debito', 'debitos', 'cargo', 'cargos', 'retiro', 'retiros', 'salida', 'salidas', 'egreso', 'egresos', 'gasto', 'gastos', 'pago', 'pagos', 'haber'];
+export const IN_WORDS = ['credito', 'creditos', 'abono', 'abonos', 'deposito', 'depositos', 'entrada', 'entradas', 'ingreso', 'ingresos', 'cobro', 'cobros', 'venta', 'ventas', 'debe'];
+export const OUT_WORDS = ['debito', 'debitos', 'cargo', 'cargos', 'retiro', 'retiros', 'salida', 'salidas', 'egreso', 'egresos', 'gasto', 'gastos', 'pago', 'pagos', 'compra', 'compras', 'haber'];
 export const TYPE_WORDS = ['tipo', 'naturaleza', 'movimiento', 'd c', 'dc', 'db cr', 'type'];
 export const DESC_WORDS = ['descripcion', 'concepto', 'detalle', 'glosa', 'description', 'motivo', 'transaccion', 'beneficiario', 'nombre'];
 export const NOTES_WORDS = ['notas', 'nota', 'observaciones', 'observacion', 'comentario', 'comentarios', 'memo', 'notes'];
 const ACCOUNT_WORDS = ['cuenta', 'account'];
-const CATEGORY_WORDS = ['categoria', 'categorias', 'rubro', 'clasificacion', 'partida', 'category'];
+const COUNTERPART_WORDS = ['contrapartida', 'cuenta destino', 'cuenta de destino', 'otra cuenta'];
+const STATUS_WORDS = ['estado', 'estatus', 'status'];
+/** Cómo suele llamarse la columna de un campo según su papel, además de su propio nombre. */
+const ROLE_WORDS: ReadonlyArray<readonly [Exclude<Field['role'], null>, readonly string[]]> = [
+  ['category', ['categoria', 'categorias', 'rubro', 'clasificacion', 'partida', 'category']],
+  ['contact', ['cliente', 'proveedor', 'suplidor', 'contacto', 'persona', 'a quien', 'de quien']],
+  ['payment_method', ['metodo de pago', 'forma de pago', 'metodo', 'medio de pago', 'pago con']],
+  ['reference', ['referencia', 'comprobante', 'ncf', 'factura', 'no factura', 'recibo']],
+];
 export const BALANCE_WORDS = ['saldo', 'balance'];
-export const IN_TYPE_VALUES = new Set(['entrada', 'entradas', 'ingreso', 'ingresos', 'credito', 'c', 'cr', 'abono', 'deposito', 'in', 'income', '+']);
+export const IN_TYPE_VALUES = new Set(['entrada', 'entradas', 'ingreso', 'ingresos', 'credito', 'c', 'cr', 'abono', 'deposito', 'venta', 'ventas', 'cobro', 'cobros', 'in', 'income', '+']);
+export const OUT_TYPE_VALUES = new Set(['salida', 'salidas', 'gasto', 'gastos', 'egreso', 'egresos', 'debito', 'd', 'db', 'dr', 'cargo', 'retiro', 'compra', 'compras', 'pago', 'pagos', 'out', 'expense', '-']);
+export const TRANSFER_TYPE_VALUES = new Set(['transferencia', 'transferencias', 'traspaso', 'traspasos', 'transfer']);
 
 export const headerIs = (h: string, words: readonly string[]) => words.some((w) => h === w || h.startsWith(`${w} `));
 
@@ -329,35 +360,40 @@ export function columnCells(raw: RawTable, column: number): Cell[] {
   return raw.rows.map((r) => r[column]).filter((c) => !isBlank(c));
 }
 
-/** Columnas probables por cabecera y, si no, por contenido. */
+/** Los de dos palabras van antes: «Cuenta destino» no es la cuenta y «Forma de pago» no es un pago. */
+const HEADERS: ReadonlyArray<readonly [ColumnKind, readonly string[]]> = [
+  ['counterpart', COUNTERPART_WORDS],
+  ['balance', BALANCE_WORDS],
+  ['date', DATE_WORDS],
+  ['amount_in', IN_WORDS],
+  ['amount_out', OUT_WORDS],
+  ['amount', AMOUNT_WORDS],
+  ['type', TYPE_WORDS],
+  ['description', DESC_WORDS],
+  ['notes', NOTES_WORDS],
+  ['status', STATUS_WORDS],
+  ['account', ACCOUNT_WORDS],
+];
+const roleOf = (h: string) => ROLE_WORDS.find(([, words]) => headerIs(h, words))?.[0];
+const headerKind = (h: string): ColumnKind => (h === '' ? 'unknown' : roleOf(h) !== undefined ? 'field' : (HEADERS.find(([, words]) => headerIs(h, words))?.[0] ?? 'unknown'));
+
+/** Columnas probables por cabecera, si lo que contienen no la desmiente, y las demás por su contenido. */
 export function detectColumns(raw: RawTable, fields: readonly Field[] = []): ColumnGuess[] {
+  const ratio = (cells: readonly Cell[], pred: (c: Cell) => boolean) => cells.filter(pred).length / cells.length;
+  const isDateCell = (c: Cell) => parseDateCell(c, 'auto') !== null && !(typeof c === 'number' && c < 20000);
   const guesses: ColumnGuess[] = raw.headers.map((header, column) => {
     const h = normHeader(header);
-    const field = fields.find((f) => h !== '' && (normHeader(f.label) === h || normHeader(f.key) === h));
+    const field = fields.find((f) => h !== '' && f.active && (normHeader(f.label) === h || normHeader(f.key) === h));
     if (field) return { column, header, kind: 'field', fieldId: field.id, confidence: 'header' };
-    const kind: ColumnKind = headerIs(h, BALANCE_WORDS)
-      ? 'balance'
-      : headerIs(h, DATE_WORDS)
-        ? 'date'
-        : headerIs(h, IN_WORDS)
-          ? 'amount_in'
-          : headerIs(h, OUT_WORDS)
-            ? 'amount_out'
-            : headerIs(h, AMOUNT_WORDS)
-              ? 'amount'
-              : headerIs(h, TYPE_WORDS)
-                ? 'type'
-                : headerIs(h, DESC_WORDS)
-                  ? 'description'
-                  : headerIs(h, NOTES_WORDS)
-                    ? 'notes'
-                    : headerIs(h, ACCOUNT_WORDS)
-                      ? 'account'
-                      : 'unknown';
-    if (kind === 'unknown' && headerIs(h, CATEGORY_WORDS)) {
-      const category = fields.find((f) => f.role === 'category' && f.type === 'list');
-      if (category) return { column, header, kind: 'field', fieldId: category.id, confidence: 'header' };
+    const role = roleOf(h);
+    if (role !== undefined) {
+      const byRole = fields.find((f) => f.active && f.role === role && f.type === (role === 'reference' ? 'text' : 'list'));
+      return byRole === undefined ? { column, header, kind: 'unknown', confidence: 'none' } : { column, header, kind: 'field', fieldId: byRole.id, confidence: 'header' };
     }
+    let kind = headerKind(h);
+    // «Gasto» puede ser el monto o el nombre del gasto: lo dice lo que hay debajo.
+    const cells = kind === 'amount' || kind === 'amount_in' || kind === 'amount_out' || kind === 'date' ? columnCells(raw, column).slice(0, 500) : [];
+    if (cells.length > 0 && ratio(cells, kind === 'date' ? isDateCell : (c) => parseAmountCell(c, detectNumberLocale([c]), PROBE_CURRENCY).ok) < 0.5) kind = 'unknown';
     return { column, header, kind, confidence: kind === 'unknown' ? 'none' : 'header' };
   });
   const has = (k: ColumnKind) => guesses.some((g) => g.kind === k);
@@ -365,13 +401,12 @@ export function detectColumns(raw: RawTable, fields: readonly Field[] = []): Col
     if (g.kind !== 'unknown') continue;
     const cells = columnCells(raw, g.column);
     if (cells.length === 0) continue;
-    const ratio = (pred: (c: Cell) => boolean) => cells.filter(pred).length / cells.length;
     const locale = detectNumberLocale(cells);
-    if (!has('date') && ratio((c) => parseDateCell(c, 'auto') !== null && !(typeof c === 'number' && c < 20000)) >= 0.8) {
+    if (!has('date') && ratio(cells, isDateCell) >= 0.8) {
       Object.assign(g, { kind: 'date', confidence: 'content' });
-    } else if (!has('amount') && !has('amount_in') && ratio((c) => parseAmountCell(c, locale, PROBE_CURRENCY).ok) >= 0.8) {
+    } else if (!has('amount') && !has('amount_in') && !has('amount_out') && ratio(cells, (c) => parseAmountCell(c, locale, PROBE_CURRENCY).ok) >= 0.8) {
       Object.assign(g, { kind: 'amount', confidence: 'content' });
-    } else if (!has('description') && ratio((c) => typeof c === 'string' && /\p{L}/u.test(c)) >= 0.8) {
+    } else if (!has('description') && roleOf(normHeader(g.header)) === undefined && ratio(cells, (c) => typeof c === 'string' && /\p{L}/u.test(c)) >= 0.8) {
       Object.assign(g, { kind: 'description', confidence: 'content' });
     }
   }

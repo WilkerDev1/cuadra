@@ -345,18 +345,14 @@ describe('importCsv: mapeo', () => {
     expect(guess[0]!.confidence).toBe('content');
   });
 
-  it('templateCsv trae las columnas del espacio y suggestMapping lo reconoce entero', async () => {
+  it('el archivo modelo trae las columnas del espacio y suggestMapping lo reconoce entero', async () => {
     const { imp } = await setup();
-    const csv = await imp.templateCsv(S.ws);
-    expect(csv.startsWith('﻿')).toBe(true);
-    const raw = parseCsvText(csv);
+    const raw = table(await imp.template(S.ws), []);
     expect(raw.headers).toEqual(['Fecha', 'Descripción', 'Entrada', 'Salida', 'Cuenta', 'Notas', 'Categoría', 'Pagado', 'Referencia', 'Unidades']);
     const m = imp.suggestMapping(raw, FIELDS);
     expect(m.amount).toEqual({ mode: 'split', inColumn: 2, outColumn: 3 });
     expect(m.account).toEqual({ column: 4 });
     expect(m.fields).toMatchObject({ [S.fCat]: { column: 6 }, [S.fPaid]: { column: 7 }, [S.fRef]: { column: 8 } });
-    const sheet = await imp.templateTable(S.ws);
-    expect(sheet.headers).toEqual(raw.headers);
   });
 });
 
@@ -393,17 +389,17 @@ describe('importCsv: ida y vuelta con la exportación CSV', () => {
     expect(p.newOptions.map((o) => o.label)).toEqual(['-Otros']);
   });
 
-  it('templateCsv protege los nombres de campo contra fórmulas y suggestMapping los sigue reconociendo', async () => {
+  it('un nombre de campo que parece una fórmula sale protegido y se sigue reconociendo', async () => {
     const { imp } = await setup();
-    await h!.driver.run('UPDATE fields SET label = ? WHERE id = ?', ['=HYPERLINK("https://example.invalid","Ver")', S.fRef]);
-    const csv = await imp.templateCsv(S.ws);
-    const header = csv.replace(/^\uFEFF/, '').split('\r\n')[0]!;
-    expect(header).toContain('"\'=HYPERLINK(""https://example.invalid"",""Ver"")"');
-    for (const cell of Papa.parse<string[]>(header).data[0]!) expect(cell).not.toMatch(/^[=+\-@\t\r]/);
+    const label = '=HYPERLINK("https://example.invalid","Ver")';
+    await h!.driver.run('UPDATE fields SET label = ? WHERE id = ?', [label, S.fRef]);
+    const headers = await imp.template(S.ws);
+    const csv = Papa.unparse(sheetToRows({ name: 'x', columns: headers.map((header) => ({ key: header, header, type: 'text' })), rows: [] }));
+    for (const cell of Papa.parse<string[]>(csv).data[0]!) expect(cell).not.toMatch(/^[=+\-@\t\r]/);
     const raw = parseCsvText(csv);
-    expect(raw.headers).toContain('=HYPERLINK("https://example.invalid","Ver")');
-    const fields = FIELDS.map((f) => (f.id === S.fRef ? { ...f, label: '=HYPERLINK("https://example.invalid","Ver")' } : f));
-    expect(imp.suggestMapping(raw, fields).fields).toMatchObject({ [S.fRef]: { column: raw.headers.indexOf('=HYPERLINK("https://example.invalid","Ver")') } });
+    expect(raw.headers).toContain(label);
+    const fields = FIELDS.map((f) => (f.id === S.fRef ? { ...f, label } : f));
+    expect(imp.suggestMapping(raw, fields).fields).toMatchObject({ [S.fRef]: { column: raw.headers.indexOf(label) } });
   });
 });
 
@@ -479,7 +475,7 @@ describe('importCsv: vista previa', () => {
       ['error', ['account_archived']],
       ['ok', []],
       ['warning', ['zero_amount']],
-      ['error', ['unparseable_date', 'description_required']],
+      ['ignored', ['total_row']],
     ]);
     expect(p.rows[7]!.draft?.accountId).toBe(S.bank);
     expect(p.rows.filter((r) => r.skipByDefault).length).toBe(8);
@@ -598,22 +594,16 @@ describe('importCsv: vista previa', () => {
     expect(p.rows[0]!.raw).toEqual(['2026-05-01', 'Venta', '1234.5']);
   });
 
-  it('total del archivo distinto del total a importar se informa en fileTotalDifferenceMinor', async () => {
+  it('las sumas del archivo cuentan también lo repetido', async () => {
     const { imp } = await setup();
     const raw = table(['Fecha', 'Concepto', 'Monto'], [
       ['01/06/2026', 'Venta', '1,000.00'],
       ['02/06/2026', 'Compra', '-300.00'],
       ['03/05/2026', 'Factura de luz', '-4,550.00'], // duplicado: se salta
     ]);
-    const exact = await imp.preview(S.ws, S.cash, raw, base({}), { fileTotalMinor: 70000 });
-    expect(exact.fileTotalDifferenceMinor).toBe(0);
-    const p = await imp.preview(S.ws, S.cash, raw, base({}), { fileTotalMinor: 70000 - 455000 });
-    expect(p.fileTotalDifferenceMinor).toBe(-455000);
+    const p = await imp.preview(S.ws, S.cash, raw, base({}));
     expect(p.fileTotals).toMatchObject({ inMinor: 100000, outMinor: 485000, count: 3 });
-    const none = await imp.preview(S.ws, S.cash, raw, base({}));
-    expect(none.fileTotalDifferenceMinor).toBeNull();
-    const split = await imp.preview(S.ws, S.cash, raw, base({}), { fileTotalInMinor: 100000, fileTotalOutMinor: 485000 });
-    expect(split.fileTotalDifference).toEqual({ netMinor: null, inMinor: 0, outMinor: 455000 });
+    expect(p.totals).toMatchObject({ inMinor: 100000, outMinor: 30000, count: 2 });
   });
 
   it('preview valida espacio y cuenta', async () => {
@@ -719,7 +709,7 @@ describe('importCsv: confirmación (usa createMany de 2A)', () => {
       const { imp } = await setup();
       const p = await imp.preview(S.ws, S.cash, table(['Fecha', 'Concepto', 'Monto'], rows), base({}));
       const m = await imp.commit(S.ws, S.cash, p, { include: [0, 1, 3], fileName: 'junio.csv', mapping: base({}) });
-      const totals = { inMinor: 125050, outMinor: 30000, openingMinor: 0, count: 3 };
+      const totals = { inMinor: 125050, outMinor: 30000, openingMinor: 0, transferMinor: 0, count: 3 };
       expect(m.value.check).toEqual({ file: totals, book: totals, matches: true });
     });
 

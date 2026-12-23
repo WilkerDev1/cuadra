@@ -9,9 +9,11 @@ import { MAX_MINOR, Money, type MoneyParseError } from '../money';
 import type { SqlExecutor } from '../ports';
 import { selectColumns, toBatch, type BatchRecord } from '../sql/rows';
 import type { Batch, FieldValues, Id, IsoDate, Minor, Mutation, Warning } from '../types';
-import { mutate, readTx, type CoreDeps } from '../uow';
+import { mutate, readTx, type CoreDeps, type UowCtx } from '../uow';
+import type { AuditRecordInput } from './audit';
 import { applyEffects, linksOf, rulesFor, type LinkEffect } from './movement-guard';
 import { receiptHeadSql } from './receipts';
+import { onlyUsedByBatch } from './option-links';
 import { insertBatch, type TxDraft } from './transactions';
 import {
   assertAccount,
@@ -228,6 +230,29 @@ const restoredLeg = (r: BatchTxRow): Leg => ({
   values: {},
 });
 
+/**
+ * Las opciones que nacieron con una importación se van y vuelven con ella: deshacerla lo deshace todo. Las que ya usa otra
+ * cosa se quedan.
+ */
+async function toggleOptions(ctx: UowCtx, batch: Batch, active: boolean): Promise<AuditRecordInput['changes']> {
+  if (batch.source !== 'import') return [];
+  const row = await ctx.tx.get<{ ids: string | null }>("SELECT json_extract(meta, '$.createdOptionIds') AS ids FROM batches WHERE id = ?", [batch.id]);
+  const created = row?.ids == null ? [] : (JSON.parse(row.ids) as Id[]);
+  if (created.length === 0) return [];
+  const ids = active
+    ? (await ctx.tx.all<{ id: string }>(
+        `SELECT DISTINCT o.id FROM json_each(?) j JOIN field_options o ON o.id = j.value JOIN transaction_field_values v ON v.value_option_id = o.id JOIN transactions t ON t.id = v.transaction_id
+         WHERE o.deactivated_at IS NOT NULL AND o.merged_into_id IS NULL AND t.batch_id = ? AND t.status = 'active'`,
+        [JSON.stringify(created), batch.id],
+      )).map((r) => r.id)
+    : await onlyUsedByBatch(ctx.tx, created, batch.id);
+  if (ids.length === 0) return [];
+  const now = ctx.clock.now().toISOString();
+  await ctx.tx.run('UPDATE field_options SET deactivated_at = ?, updated_at = ? WHERE id IN (SELECT value FROM json_each(?))', [active ? null : now, now, JSON.stringify(ids)]);
+  ctx.touch('field_options');
+  return ids.map((entityId) => ({ entityId, path: 'active', old: !active, new: active }));
+}
+
 const logicalCount = (rows: readonly BatchTxRow[]) => new Set(rows.map((r) => r.group_id ?? r.id)).size;
 
 // ── Servicio ─────────────────────────────────────────────────────────────────────────
@@ -350,7 +375,7 @@ export function createBatchesService(deps: CoreDeps): BatchesService {
           [why, now, now, id],
         );
         const voidedCount = logicalCount(rows);
-        const linked = await applyEffects(ctx, effects);
+        const linked = [...(await applyEffects(ctx, effects)), ...(await toggleOptions(ctx, batch, false))];
         await ctx.audit.record(ctx.tx, {
           workspaceId,
           action: 'batch_void',
@@ -390,7 +415,7 @@ export function createBatchesService(deps: CoreDeps): BatchesService {
           [now, id],
         );
         const restoredCount = logicalCount(rows);
-        const linked = await applyEffects(ctx, effects);
+        const linked = [...(await applyEffects(ctx, effects)), ...(await toggleOptions(ctx, batch, true))];
         await ctx.audit.record(ctx.tx, {
           workspaceId,
           action: 'batch_restore',

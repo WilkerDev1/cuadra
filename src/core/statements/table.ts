@@ -91,7 +91,7 @@ function headerRowOf(rows: Rows): number | null {
     return above.length >= 2 && above.length * 2 >= rows[data]!.filter((c) => !isBlank(c)).length && !above.some((c) => isDate(c) || isMoney(c)) ? data - 1 : null;
   }
   const guess = findHeaderRow(rows);
-  return rows[guess]?.some(isDate) ? null : guess;
+  return guess === null || rows[guess]?.some(isDate) ? null : guess;
 }
 
 /** Día/mes o mes/día con todas las fechas de la columna: cuando ninguna pasa de 12, deciden el orden y el futuro. */

@@ -108,8 +108,11 @@ interface Known {
 interface HabitIndex {
   byText: Map<string, Habit[]>;
   byKey: Map<string, Habit[]>;
-  /** Cada palabra, con los conceptos que la llevan. */
+  /** Cada palabra, con los conceptos que la llevan, y con los que empiezan por ella. */
   byWord: Map<string, Known[]>;
+  byFirst: Map<string, Known[]>;
+  /** Lo que se hizo con cada opción. */
+  byOption: Map<Id, Habit[]>;
 }
 /** Importar pregunta por miles de filas con las mismas costumbres: se preparan una vez. */
 const indexes = new WeakMap<readonly Habit[], HabitIndex>();
@@ -124,8 +127,8 @@ export const conceptKey = (text: string): string =>
 function indexOf(habits: readonly Habit[]): HabitIndex {
   let index = indexes.get(habits);
   if (index === undefined) {
-    const made: HabitIndex = { byText: new Map(), byKey: new Map(), byWord: new Map() };
-    const { byText, byKey, byWord } = (index = made);
+    const made: HabitIndex = { byText: new Map(), byKey: new Map(), byWord: new Map(), byFirst: new Map(), byOption: new Map() };
+    const { byText, byKey, byWord, byFirst, byOption } = (index = made);
     const add = <T>(map: Map<string, T[]>, key: string, value: T) => {
       const list = map.get(key);
       if (list === undefined) map.set(key, [value]);
@@ -136,9 +139,11 @@ function indexOf(habits: readonly Habit[]): HabitIndex {
       add(byKey, conceptKey(habit.description), habit);
       const words = [...new Set(plainWords(habit.description))];
       for (const w of words) add(byWord, w, { habit, words });
+      if (words.length > 0) add(byFirst, words[0]!, { habit, words });
+      for (const v of Object.values(habit.lastValues)) if (v.type === 'list') add(byOption, v.optionId, habit);
     }
     // Entre parecidos manda el más usado, no el último.
-    for (const list of byWord.values()) list.sort((a, b) => b.habit.uses - a.habit.uses);
+    for (const index of [byWord, byFirst]) for (const list of index.values()) list.sort((a, b) => b.habit.uses - a.habit.uses);
     indexes.set(habits, index);
   }
   return index;
@@ -153,7 +158,7 @@ interface Past {
 /** Lo que se hizo antes con ese concepto, o con uno parecido. Si se usó de las dos formas, no enseña nada. */
 function pastOf(draft: PartialDraft, kind: 'income' | 'expense' | null, habits: readonly Habit[]): Past | null {
   if (draft.description === null) return null;
-  const { byText, byKey, byWord } = indexOf(habits);
+  const { byText, byKey, byWord, byFirst } = indexOf(habits);
   const ofKind = (h: Habit) => kind === null || h.kind === kind;
   const pick = (list: readonly Habit[], how: Past['how']): Past | null => (list.some((h) => h.kind !== list[0]!.kind) ? null : { habit: list[0]!, how });
   const same = (byText.get(normalizeSearch(draft.description)) ?? []).filter(ofKind);
@@ -163,28 +168,38 @@ function pastOf(draft: PartialDraft, kind: 'income' | 'expense' | null, habits: 
   const key = (byKey.get(conceptKey(draft.description)) ?? []).filter(ofKind);
   // «Cheque 1203» y «Cheque 1204» comparten una palabra, no a quién se le pagó.
   if (key.length > 0) return pick(key, own.length > 1 ? 'exact' : 'alike');
-  const larger = own.some((w) => !byWord.has(w)) ? [] : byWord.get(own[0]!)!.filter((k) => ofKind(k.habit) && own.every((x) => k.words.includes(x)));
+  const rarest = own.map((w) => byWord.get(w) ?? []).reduce((a, b) => (b.length < a.length ? b : a));
+  const larger = rarest.filter((k) => ofKind(k.habit) && own.every((x) => k.words.includes(x)));
   if (larger.length > 0) return pick(larger.map((k) => k.habit), 'alike');
   // Un concepto del libro entero dentro del texto: gana el que más dice.
-  const inside = own.flatMap((w) => (byWord.get(w) ?? []).filter((k) => k.words[0] === w && ofKind(k.habit) && k.words.every((x) => own.includes(x)) && !k.words.every(isGeneric)));
+  const inside = own.flatMap((w) => (byFirst.get(w) ?? []).filter((k) => ofKind(k.habit) && k.words.every((x) => own.includes(x)) && !k.words.every(isGeneric)));
   const most = Math.max(0, ...inside.map((k) => k.words.length));
   return most === 0 ? null : pick(inside.filter((k) => k.words.length === most).map((k) => k.habit), 'alike');
+}
+
+/** Las opciones de cada campo y tipo, siempre la misma lista: quien busca nombres la prepara una sola vez. */
+const optionLists = new WeakMap<Field, Map<ScheduleKind | null, FieldOption[]>>();
+function optionsOf(f: Field, kind: ScheduleKind | null): FieldOption[] {
+  let lists = optionLists.get(f);
+  if (lists === undefined) optionLists.set(f, (lists = new Map()));
+  let list = lists.get(kind);
+  if (list === undefined) lists.set(kind, (list = usableOptions(f, kind)));
+  return list;
 }
 
 /** Lo que el texto nombra de un campo. */
 function namedIn(f: Field, kind: ScheduleKind | null, text: string): { value: FieldValue; level: NameHit['level'] } | null {
   const folded = fold(text.normalize('NFC'));
-  const hit = best(dropCovered(namesOf(f, usableOptions(f, kind), folded, { start: 0, end: folded.length })));
+  const hit = best(dropCovered(namesOf(f, optionsOf(f, kind), folded, { start: 0, end: folded.length })));
   return hit === null ? null : { value: { type: 'list', optionId: hit.id }, level: hit.level };
 }
 
 /** La categoría que lleva más de la mitad de lo hecho con ese contacto. */
-function usualCategory(contact: { fieldId: Id; optionId: Id }, category: Field, kind: 'income' | 'expense', habits: readonly Habit[]): FieldValue | null {
+function usualCategory(contactId: Id, category: Field, kind: 'income' | 'expense', habits: readonly Habit[]): FieldValue | null {
   const uses = new Map<Id, number>();
   let total = 0;
-  for (const h of habits) {
-    const who = h.lastValues[contact.fieldId];
-    if (h.kind !== kind || who?.type !== 'list' || who.optionId !== contact.optionId) continue;
+  for (const h of indexOf(habits).byOption.get(contactId) ?? []) {
+    if (h.kind !== kind) continue;
     total += h.uses;
     const value = h.lastValues[category.id];
     const now = value === undefined ? null : usable(category, value, kind);
@@ -264,7 +279,7 @@ export function autofill(draft: PartialDraft, ctx: FillContext): FillResult {
   const who = contact === undefined ? undefined : out.values[contact.id]?.value;
   if (category !== undefined && known !== null) {
     if (contact !== undefined && who?.type === 'list') {
-      put(category, usualCategory({ fieldId: contact.id, optionId: who.optionId }, category, known, ctx.habits) ?? undefined, { source: 'habit', confidence: 'medium', why: 'person' });
+      put(category, usualCategory(who.optionId, category, known, ctx.habits) ?? undefined, { source: 'habit', confidence: 'medium', why: 'person' });
     }
     if (past !== null) put(category, past.habit.lastValues[category.id], { source: 'habit', confidence: 'low', why: 'alike' });
   }

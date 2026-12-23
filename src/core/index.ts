@@ -543,19 +543,24 @@ export type {
   ColumnKind,
   ColumnMapping,
   DateFormat,
+  CommitOptions,
+  EarlierImport,
   ImportCsvService,
   ImportIssue,
   ImportOpening,
   ImportCheck,
   ImportPreview,
-  ImportPreviewResult,
   ImportPreviewRow,
   ImportRowStatus,
   ImportResult,
   ImportTotals,
   RawTable,
   ResolvedDateFormat,
+  StatedTotal,
 } from './services/importCsv';
+export { rowTotals } from './services/importCsv';
+export { conceptOf, isComplete } from './importing/table';
+export { wasCancelled, type PaceOptions, type Progress } from './pace';
 export type { IntegrityService, VerifyOptions } from './services/integrity';
 export type {
   DashboardBreakdownGroup,

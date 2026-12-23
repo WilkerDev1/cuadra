@@ -402,9 +402,9 @@ export function createDemoService(deps: CoreDeps): DemoService {
           };
           const inMinor = Money.sum(it.rows.filter((r) => r.kind === 'income').map((r) => r.amountMinor));
           const outMinor = Money.sum(it.rows.filter((r) => r.kind === 'expense').map((r) => r.amountMinor));
-          const preview = await importCsv.preview(workspaceId, accountId, raw, mapping, { fileTotalInMinor: inMinor, fileTotalOutMinor: outMinor });
+          const preview = await importCsv.preview(workspaceId, accountId, raw, mapping);
           const include = preview.rows.filter((r) => r.draft !== null && r.status !== 'error' && r.status !== 'opening_suspect').map((r) => r.index);
-          if (include.length !== it.rows.length || preview.fileTotalDifference.inMinor !== 0 || preview.fileTotalDifference.outMinor !== 0) {
+          if (include.length !== it.rows.length || preview.fileTotals.inMinor !== inMinor || preview.fileTotals.outMinor !== outMinor) {
             const issues = preview.rows.filter((r) => r.status === 'error').slice(0, 3).map((r) => r.issues.join('+'));
             throw new Error(`demo: «${it.fileName}» se leyó con ${include.length} de ${it.rows.length} filas (${issues.join(', ')})`);
           }

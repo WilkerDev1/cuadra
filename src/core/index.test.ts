@@ -48,7 +48,7 @@ describe('createCuadra y createTestCuadra', () => {
       usage: ['byModule'],
       templates: ['list', 'get', 'preview', 'apply', 'applyWithKeys', 'validate', 'parse', 'exportFromWorkspace', 'serialize'],
       backup: ['export', 'markVerified', 'inspect', 'read', 'restoreAll', 'importWorkspace', 'copyBefore', 'copies', 'copyFile', 'restoreCopy', 'deleteCopy'],
-      importCsv: ['parse', 'decode', 'fromRows', 'detectColumns', 'suggestMapping', 'preview', 'commit', 'templateCsv', 'templateTable'],
+      importCsv: ['parse', 'decode', 'fromRows', 'pastedTable', 'suggestMapping', 'looksLikeStatement', 'preview', 'previewText', 'commit', 'template'],
       demo: ['profiles', 'plan', 'seed'],
       schedules: ['list', 'get', 'create', 'update', 'pause', 'resume', 'end', 'agenda', 'post', 'link', 'linkCandidates', 'postMany', 'skip', 'skipMany', 'unskip', 'runDue', 'suggest'],
       debts: ['list', 'get', 'create', 'update', 'addCharge', 'addPayment', 'voidEntry', 'settle', 'reopen'],
