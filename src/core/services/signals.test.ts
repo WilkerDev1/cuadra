@@ -170,8 +170,8 @@ describe('revisión y filtro', () => {
   it('la revisión viaja al importar el espacio', async () => {
     await add(100, '2026-03-01');
     await t.cuadra.signals.review((await list())[0]!.key, 'visto');
-    const { text } = await t.cuadra.backup.export({ scope: 'workspace', workspaceId: ws.id });
-    const copy = (await t.cuadra.backup.importWorkspace(text, ws.id)).value;
+    const { blob } = await t.cuadra.backup.export({ scope: 'workspace', workspaceId: ws.id });
+    const copy = (await t.cuadra.backup.importWorkspace(blob, ws.id)).value;
     const [signal] = await t.cuadra.signals.list(copy.id, { includeReviewed: true });
     expect(signal).toMatchObject({ rule: 'backdated', reviewed: { note: 'visto' } });
   });

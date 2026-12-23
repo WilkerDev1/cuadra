@@ -7,7 +7,6 @@ export default {
   'ui.cancel': 'Cancelar',
   'ui.undo': 'Deshacer',
   'ui.loading': 'Cargando',
-  'ui.openingBook': 'Abriendo el libro…',
   'ui.moreActions': 'Más acciones de {name}',
   'ui.actions': 'Acciones',
   'ui.info': 'Más información',

@@ -1,6 +1,7 @@
 import { Suspense, useMemo, type ComponentType } from 'react';
 import { UNSAFE_LocationContext as LocationContext, UNSAFE_RouteContext as RouteContext, type Location, type NavigationType, type RouteMatch } from 'react-router';
 import type { RouteHandle } from '../registry/types';
+import { PageBoundary } from './PageFailed';
 
 /**
  * La página en su propia dirección, tenga o no una hoja encima. Con la hoja abierta, la dirección del navegador es la de
@@ -16,9 +17,11 @@ export function PageAt({ matches, location, navigationType }: { matches: RouteMa
   return (
     <LocationContext.Provider value={place}>
       <RouteContext.Provider value={route}>
-        <Suspense fallback={null}>
-          <Screen />
-        </Suspense>
+        <PageBoundary at={location.key}>
+          <Suspense fallback={null}>
+            <Screen />
+          </Suspense>
+        </PageBoundary>
       </RouteContext.Provider>
     </LocationContext.Provider>
   );

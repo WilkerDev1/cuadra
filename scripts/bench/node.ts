@@ -25,7 +25,7 @@ export async function runNode(path: string, book: BenchBook, opts: OpsOptions): 
   const counted = countTrips(await openNodeDriver({ path }));
   try {
     const { to } = await migrate(counted.driver);
-    const cuadra = createCuadra({ driver: counted.driver, schemaVersion: to, backupAutoCopy: async () => undefined });
+    const cuadra = createCuadra({ driver: counted.driver, schemaVersion: to });
     const cpu = (): number => {
       const { user, system } = process.cpuUsage();
       return (user + system) / 1000;

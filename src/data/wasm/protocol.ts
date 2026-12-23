@@ -2,10 +2,11 @@
 // repite el id con ok/result o con un error serializado que el cliente reconstruye con su clase.
 import type { Row, SqlDriverInfo, SqlParams, SqlStep } from '../../core/ports';
 
-export type StorageMode = 'opfs' | 'memory-idb';
+/** 'image': una imagen de SQLite suelta, en memoria y sin guardar nada (abrir una copia vieja). */
+export type StorageMode = 'opfs' | 'memory-idb' | 'image';
 
 export type WorkerRequestBody =
-  | { op: 'open'; mode: StorageMode; filename: string }
+  | { op: 'open'; mode: StorageMode; filename: string; image?: Uint8Array }
   | { op: 'all'; sql: string; params?: SqlParams }
   | { op: 'get'; sql: string; params?: SqlParams }
   | { op: 'run'; sql: string; params?: SqlParams }

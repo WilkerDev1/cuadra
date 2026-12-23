@@ -163,7 +163,7 @@ export const queryDefs = {
   questionCounts: (ws: Id) => def(['questions.counts', ws], ['questions', 'question_items'], (c) => c.questions.counts(ws)),
   closingSuggestion: (ws: Id) => def(['closings.suggest', ws], ['period_closings', 'transactions'], (c) => c.closings.suggest(ws)),
   /** Lo guardado de cada módulo («3 facturas»). */
-  moduleUsage: (ws: Id) => def(['usage.byModule', ws], ['invoices', 'vouchers', 'journal_entries', 'budget_lines', 'goals'], (c) => c.usage.byModule(ws)),
+  moduleUsage: (ws: Id) => def(['usage.byModule', ws], ['invoices', 'vouchers', 'journal_entries', 'budget_lines', 'goals', 'subscriptions', 'schedules', 'sans'], (c) => c.usage.byModule(ws)),
   /** Lo contestado en las preguntas del principio; `profile` null si el espacio nació de otra manera. */
   profile: (ws: Id) => def(['profile.get', ws], ['settings'], async (c) => ({ profile: await c.profile.get(ws) })),
   /** Qué cambiaría al contestar esto. `modules`: los puestos, también los que vienen de la plantilla. */
@@ -174,7 +174,7 @@ export const queryDefs = {
     def(['profile.tasks', ws], ['settings', 'accounts', 'transactions', 'field_options', 'schedules', 'schedule_field_values', 'subscriptions', 'card_terms', 'sans'], (c) => c.profile.tasks(ws)),
   payday: (ws: Id) => def(['payday.get', ws], UPCOMING_TABLES, (c) => c.payday.get(ws)),
   subscriptions: (ws: Id) => def(['subscriptions.overview', ws], ['subscriptions', 'schedules', 'schedule_occurrences', 'transactions', 'transaction_groups'], (c) => c.subscriptions.overview(ws)),
-  subscriptionIdeas: (ws: Id) => def(['subscriptions.suggest', ws], ['subscriptions', 'schedules', 'transactions', 'settings'], (c) => c.subscriptions.suggest(ws)),
+  subscriptionIdeas: (ws: Id) => def(['subscriptions.suggest', ws], ['subscriptions', 'schedules', 'transactions', 'accounts', 'settings'], (c) => c.subscriptions.suggest(ws)),
   smallSpend: (ws: Id, range: { from: IsoDate; to: IsoDate }, limit?: number) =>
     def(['smallSpend.get', ws, range, limit ?? null], [...TX_TABLES, 'settings', 'schedule_occurrences'], (c) => c.smallSpend.get(ws, range, limit === undefined ? {} : { limit })),
   sans: (ws: Id, opts?: { includeClosed?: boolean }) => def(['sans.list', ws, opts?.includeClosed ?? false], SAN_TABLES, (c) => c.sans.list(ws, opts)),

@@ -137,14 +137,14 @@ describe('cadena del historial', () => {
 
   it('restaurar un respaldo conserva la cadena; importar un espacio estrena una propia', async () => {
     await sale();
-    const { text } = await t.cuadra.backup.export({ scope: 'all' });
+    const { blob } = await t.cuadra.backup.export({ scope: 'all' });
     const head = await t.driver.get('SELECT hash FROM audit_chain WHERE scope = ? ORDER BY pos DESC LIMIT 1', [ws.id]);
     await sale(1);
-    await t.cuadra.backup.restoreAll(text, { confirm: true });
+    await t.cuadra.backup.restoreAll(blob, { confirm: true });
     expect(await t.driver.get('SELECT hash FROM audit_chain WHERE scope = ? ORDER BY pos DESC LIMIT 1', [ws.id])).toEqual(head);
     expect(await check(ws.id)).toEqual([]);
     expect(await check('')).toEqual([]);
-    const copy = (await t.cuadra.backup.importWorkspace(text, ws.id)).value;
+    const copy = (await t.cuadra.backup.importWorkspace(blob, ws.id)).value;
     expect(await check(copy.id)).toEqual([]);
     expect(await check(ws.id)).toEqual([]);
   });

@@ -1,15 +1,11 @@
-import { Download, ShieldCheck } from 'lucide-react';
+import { ShieldCheck } from 'lucide-react';
 import { useCallback, useEffect, useId, useState } from 'react';
-import { useCuadra } from '../../../app/data/CuadraProvider';
 import { useBootInfo } from '../../../app/data/hooks';
-import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
-import { saveTextFile } from '../../../app/data/download';
-import { errorMessage } from '../../../app/data/errorMessage';
 import { useUiStore } from '../../../app/state/uiStore';
 import { useT } from '../../../i18n';
-import { formatDate, getLocale } from '../../../i18n/format';
+import { getLocale } from '../../../i18n/format';
 import { Banner, Button, Card } from '../../../ui';
-import { formatBytes, localIsoDate } from '../logic';
+import { formatBytes } from '../logic';
 
 interface StorageApi {
   persisted?: () => Promise<boolean>;
@@ -115,45 +111,6 @@ export function StorageCard() {
           </>
         )}
       </dl>
-    </Card>
-  );
-}
-
-/** Última copia automática guardada dentro de la base (la externa vive en el dispositivo y no se lista aquí). */
-export function AutoCopyCard() {
-  const t = useT();
-  const cuadra = useCuadra();
-  const toast = useUiStore((s) => s.pushToast);
-  const copy = useCuadraQuery({
-    key: ['backup.lastAutoCopy', undefined],
-    tables: ['settings'],
-    fn: (c) => c.backup.lastAutoCopy(),
-  });
-  const ids = useId();
-  if (copy.data === null || copy.data === undefined) return null;
-  const data = copy.data;
-  const date = localIsoDate(data.createdAt);
-
-  const download = async () => {
-    try {
-      const latest = (await cuadra.backup.lastAutoCopy()) ?? data;
-      await saveTextFile(latest.json, latest.name, 'application/json', { ask: t('backup.auto.label') });
-    } catch (error) {
-      toast({ message: 'common.error.toast', params: { message: errorMessage(error, t) }, tone: 'warn' });
-    }
-  };
-
-  return (
-    <Card as="section" aria-labelledby={`${ids}-h`} className="bk-card">
-      <h2 id={`${ids}-h`} className="bk-h2">
-        {t('backup.auto.label')}
-      </h2>
-      <p className="bk-note">{t('backup.auto.when', { name: data.name, date: date === null ? '—' : formatDate(date, getLocale()) })}</p>
-      <div>
-        <Button variant="secondary" icon={Download} onClick={() => void download()}>
-          {t('backup.auto.download')}
-        </Button>
-      </div>
     </Card>
   );
 }

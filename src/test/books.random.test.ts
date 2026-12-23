@@ -366,8 +366,8 @@ describe('propiedad de los libros', () => {
         const read = (): Promise<BooksPack> => k.cuadra.books.pack(k.ws, { compare: 'previous' });
         const before = await read();
         expect(await read()).toEqual(before);
-        const { text } = await k.cuadra.backup.export({ scope: 'all' });
-        await k.cuadra.backup.restoreAll(text, { confirm: true });
+        const { blob } = await k.cuadra.backup.export({ scope: 'all' });
+        await k.cuadra.backup.restoreAll(blob, { confirm: true });
         expect(await read()).toEqual(before);
       } finally {
         await k.driver.close();

@@ -62,7 +62,7 @@ export function TemplateExport({ workspaceId, title }: { workspaceId?: string; t
     setBusy(true);
     try {
       const file = cuadra.templates.serialize(validation.value);
-      const res = await saveTextFile(file.json, file.fileName, 'application/json', { ask: t('backup.tpl.title') });
+      const res = await saveTextFile(file.json, file.fileName, 'application/json', { ask: t('backup.tpl.nav') });
       if (res === 'saved') toast({ message: 'backup.tpl.downloaded' });
     } catch (error) {
       toast({ message: 'common.error.toast', params: { message: errorMessage(error, t) }, tone: 'warn' });

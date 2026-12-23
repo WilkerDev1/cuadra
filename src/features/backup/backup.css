@@ -228,6 +228,8 @@
 }
 .bk-space__act {
   grid-area: act;
+  display: flex;
+  align-items: center;
 }
 
 /* ───────────── Hechos (dl) y medidor ───────────── */

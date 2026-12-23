@@ -109,19 +109,28 @@ export async function openTauriDriver(deps: TauriDriverDeps = {}): Promise<SqlDr
   return createSerialDriver(backend);
 }
 
+/** Lo que va en cada mensaje al guardar. En Android llega a Rust como lista JSON y pesa unas cuatro veces más. */
+const SAVE_CHUNK = 1024 * 1024;
+
 /**
- * «Guardar como» nativo (comando save_file de Rust). Devuelve lo elegido o null si se canceló. Los bytes van como
- * cuerpo de la petición, sin pasar por JSON: un respaldo grande no se multiplica por cuatro en memoria.
+ * «Guardar como» nativo. Devuelve lo elegido o null si se canceló. El archivo va por partes, leyendo cada una del Blob
+ * cuando le toca: un respaldo con fotos no pasa entero por memoria. Si algo falla no queda un archivo a medias.
  */
-export async function saveFileDialog(
-  suggestedName: string,
-  data: string | Uint8Array,
-  deps: TauriDriverDeps = {},
-): Promise<string | null> {
+export async function saveFileDialog(suggestedName: string, data: Blob, deps: TauriDriverDeps = {}): Promise<string | null> {
   const invoke = deps.invoke ?? (await defaultInvoke());
-  const bytes = typeof data === 'string' ? new TextEncoder().encode(data) : data;
   try {
-    return await invoke<string | null>('save_file', bytes, { headers: { 'x-name': encodeURIComponent(suggestedName) } });
+    const picked = await invoke<string | null>('save_begin', { name: suggestedName });
+    if (picked === null) return null;
+    try {
+      for (let at = 0; at < data.size; at += SAVE_CHUNK) {
+        await invoke<void>('save_chunk', new Uint8Array(await data.slice(at, at + SAVE_CHUNK).arrayBuffer()));
+      }
+      await invoke<void>('save_end');
+    } catch (err) {
+      await invoke<void>('save_cancel').catch(() => undefined);
+      throw err;
+    }
+    return picked;
   } catch (err) {
     throw toSqlError(err);
   }

@@ -377,7 +377,7 @@ export function Component() {
       />
     );
   } else if (result === undefined) {
-    body = <Skeleton label={t('insights.loading')} rows={6} />;
+    body = <Skeleton rows={6} />;
   } else if (empty) {
     body = hasFilters(state.filters) ? (
       <EmptyState

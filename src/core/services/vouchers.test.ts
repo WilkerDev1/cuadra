@@ -124,6 +124,17 @@ describe('lo que no se escribe en el campo', () => {
     expect((await t.cuadra.transactions.get(buy.id)).values[ncf.id]).toEqual({ type: 'text', value: 'B0100000003' });
   });
 
+  it('un papel de un mes cerrado se informa en el del movimiento, y si algo no vale no queda nada a medias', async () => {
+    const buy = (await t.cuadra.transactions.create(draft({ date: '2026-06-02' }))).value;
+    await t.cuadra.closings.close(ws, { throughDate: '2026-05-31' });
+    const bare = async () => ({ values: (await t.cuadra.transactions.get(buy.id)).values[ncf.id], vouchers: await ofMovement(buy.id) });
+    expect(await codeOf(t.cuadra.vouchers.attach({ transactionId: buy.id }, { number: 'B0100000003', contactId: 'nadie' }))).toBe('not_found');
+    expect(await codeOf(t.cuadra.vouchers.attach({ transactionId: buy.id }, { number: 'B0100000003', reportMonth: '2026-05' }))).toBe('period_closed');
+    expect(await bare()).toEqual({ values: undefined, vouchers: [] });
+    const v = (await t.cuadra.vouchers.attach({ transactionId: buy.id }, { number: 'B0100000003', docDate: '2026-05-28' })).value;
+    expect(v).toMatchObject({ docDate: '2026-05-28', reportMonth: '2026-06' });
+  });
+
   it('se informa en el mes que diga la persona', async () => {
     const buy = (await t.cuadra.transactions.create(draft({ date: '2026-05-30', taxes: itbis(), values: written('B0100000001') }))).value;
     const [v] = await ofMovement(buy.id);

@@ -108,6 +108,8 @@ export interface RouteHandle extends Pick<FeatureRoute, 'titleKey' | 'sheetHeigh
   presentation: 'page' | 'sheet' | 'task';
   /** La pantalla de una página, para pintarla también detrás de una hoja. */
   screen?: () => ComponentType;
+  /** No hay pantalla en esa dirección: en la raíz lleva el marco del último espacio. */
+  lost?: true;
 }
 
 /** Los ocho destinos de Cuadra, siempre en este orden (`destinations.ts` pone el nombre y el icono). */

@@ -235,6 +235,7 @@ describe('wasmDriver ↔ workerHost (sqlite-wasm real)', () => {
       },
       delete: (k) => inner.delete(k),
       keys: () => inner.keys(),
+      size: (k) => inner.size(k),
     };
     const driver = await memoryDriver(store);
     await migrate(driver);
@@ -432,11 +433,11 @@ describe('copias automáticas', () => {
   it(`saveSnapshot conserva las ${MAX_AUTO_SNAPSHOTS} más recientes`, async () => {
     const store = createMemoryByteStore();
     for (let i = 0; i < MAX_AUTO_SNAPSHOTS + 2; i++) {
-      await saveSnapshot(store, `v${i}`, new Uint8Array([i]), new Date(Date.UTC(2026, 5, 15, 12, 0, i)));
+      await saveSnapshot(store, `before-migrate-v${i}`, new Uint8Array([i]), new Date(Date.UTC(2026, 5, 15, 12, 0, i)));
     }
     const keys = (await store.keys()).filter((k) => k.startsWith(SNAPSHOT_PREFIX)).sort();
     expect(keys).toHaveLength(MAX_AUTO_SNAPSHOTS);
-    expect(keys[0]).toContain(':v2');
+    expect(keys[0]).toContain('-v2');
     expect(await store.get(keys.at(-1)!)).toEqual(new Uint8Array([MAX_AUTO_SNAPSHOTS + 1]));
   });
 });

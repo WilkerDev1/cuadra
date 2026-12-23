@@ -325,9 +325,11 @@ export default {
   'settings.merge.title': 'Fusionar «{name}»',
   'settings.merge.target': 'Fusionar con',
   'settings.merge.preview': '{n, plural, =0 {No hay movimientos con «{from}»: solo se desactivará.} one {Se moverá # movimiento de «{from}» a «{to}». Quedará en el historial.} other {Se moverán # movimientos de «{from}» a «{to}». Quedará en el historial.}}',
+  'settings.merge.kept': '{n, plural, one {# es de un periodo cerrado: conserva su nombre y se suma con «{to}».} other {# son de periodos cerrados: conservan su nombre y se suman con «{to}».}}',
   'settings.merge.counting': 'Contando movimientos…',
   'settings.merge.confirm': 'Fusionar',
   'settings.merge.done': '{n, plural, =0 {«{from}» fusionada en «{to}». No tenía movimientos.} one {Pasó # movimiento de «{from}» a «{to}». «{from}» queda inactiva.} other {Pasaron # movimientos de «{from}» a «{to}». «{from}» queda inactiva.}}',
+  'settings.merge.doneKept': '{n, plural, =0 {«{from}» fusionada en «{to}».} one {Pasó # movimiento de «{from}» a «{to}».} other {Pasaron # movimientos de «{from}» a «{to}».}} {kept, plural, one {# de un periodo cerrado conserva su nombre.} other {# de periodos cerrados conservan su nombre.}}',
 
   // Vistas
   'settings.views.kind.filter': 'Movimientos',
