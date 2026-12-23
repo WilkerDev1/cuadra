@@ -125,12 +125,10 @@ export const SCHEMA_UPGRADERS: readonly BackupUpgrader[] = [
       return file;
     },
   },
-  {
-    // 007 solo cambia un disparador: las tablas son las mismas.
-    from: 6,
-    to: 7,
-    upgrade: (file) => file,
-  },
+  // 007 solo cambia un índice.
+  { from: 6, to: 7, upgrade: (file) => file },
+  // 008 solo cambia un disparador.
+  { from: 7, to: 8, upgrade: (file) => file },
 ];
 
 /** Upgraders del sobre. La versión 1 es la primera publicada. */

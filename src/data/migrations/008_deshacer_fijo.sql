@@ -1,4 +1,4 @@
--- src/data/migrations/007_deshacer_fijo.sql
+-- src/data/migrations/008_deshacer_fijo.sql
 -- Una fecha de un fijo registrada por error vuelve a pedirse al deshacerla (schedules.undo).
 --
 -- La 005 no lo dejaba nunca: deshacer un «Pagado» perdía la fecha sin que nadie la hubiera pagado. Ahora puede volver a

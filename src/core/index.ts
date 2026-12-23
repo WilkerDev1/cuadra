@@ -294,7 +294,6 @@ export {
   type Filled,
   type FillResult,
   type Habit,
-  type OptionTax,
   type PartialDraft,
 } from './autofill';
 export * from './quicktext';

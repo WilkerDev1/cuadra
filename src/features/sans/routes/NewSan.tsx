@@ -98,7 +98,7 @@ export function Component() {
         </Field>
       ) : null}
       <Field label={t('sans.form.start')}>
-        <DateField quick={false} value={startDate} today={today} onChange={(d) => d !== '' && dirty(setStart)(d)} />
+        <DateField quick={false} future="ok" value={startDate} today={today} onChange={(d) => d !== '' && dirty(setStart)(d)} />
       </Field>
       {passed === 0 || mine.length === 0 ? null : <Switch label={t('sans.form.priorPaid')} description={t('sans.form.prior', { n: passed })} checked={allPut} onChange={dirty(setAllPut)} />}
       {mine.length === 0 ? null : (

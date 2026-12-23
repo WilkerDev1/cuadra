@@ -8,6 +8,7 @@
 // - Que un movimiento conciliado no cambie lo guardan movement-guard.ts y el trigger `reconciled_movement` (005).
 import { addDays } from '../dates';
 import { DomainError, isDomainError, isErrorCode, type ErrorCode } from '../errors';
+import { statementBalanced } from '../facts';
 import { EMPTY_STATEMENT_DIGEST, statementDigests } from '../integrity/statement';
 import type { SqlExecutor, SqlValue } from '../ports';
 import { fromJson, insertSql, recordValues, selectColumns, toCurrency, type AccountRecord, type StatementLineRowRecord, type StatementRecord, type WorkspaceRecord } from '../sql/rows';
@@ -779,7 +780,12 @@ export function createReconciliationService(deps: CoreDeps): ReconciliationServi
       return fn(ctx, core);
     });
   }
-  const summary = async (ctx: UowCtx, id: Id): Promise<StatementSummary> => summaryOf(await loadCore(ctx.tx, id));
+  /** Cómo queda tras el cambio; si con él pasa a cuadrar, lo dice el evento. */
+  async function answer(ctx: UowCtx, before: Core): Promise<StatementSummary> {
+    const after = summaryOf(await loadCore(ctx.tx, before.row.id));
+    ctx.fact(statementBalanced({ id: before.row.id, accountId: before.account.id }, summaryOf(before).ready, after.ready));
+    return after;
+  }
 
   async function markItems(ctx: UowCtx, core: Core, ids: readonly Id[]): Promise<void> {
     if (ids.length === 0) return;
@@ -921,13 +927,13 @@ export function createReconciliationService(deps: CoreDeps): ReconciliationServi
         await release(ctx, taken);
         const changes = await link(ctx, core, links);
         if (changes.length > 0) await ctx.audit.record(ctx.tx, auditOf(core, { action: 'edit', message: 'audit.statement.group', params: { count: changes.length + 1 }, changes }));
-        return summary(ctx, id);
+        return answer(ctx, core);
       }),
 
     unmatch: (id, lineIds) =>
       change(id, 'reconciliation.unmatch', async (ctx, core) => {
         await release(ctx, linesOf(core, lineIds).filter((l) => l.state !== 'ignored'));
-        return summary(ctx, id);
+        return answer(ctx, core);
       }),
 
     mark: (id, transactionIds) =>
@@ -935,7 +941,7 @@ export function createReconciliationService(deps: CoreDeps): ReconciliationServi
         const found = await requireMarkable(ctx.tx, core, transactionIds);
         const here = new Set([...core.marked, ...core.lines.flatMap((l) => l.movements)].map((m) => m.id));
         await markItems(ctx, core, [...found.keys()].filter((t) => !here.has(t)));
-        return summary(ctx, id);
+        return answer(ctx, core);
       }),
 
     unmark: (id, transactionIds) =>
@@ -946,7 +952,7 @@ export function createReconciliationService(deps: CoreDeps): ReconciliationServi
         if (paired.length > 0) await release(ctx, paired);
         await ctx.tx.runMany('DELETE FROM statement_items WHERE statement_id = ? AND transaction_id = ?', [...wanted].map((t) => [id, t]));
         ctx.touch('statement_items');
-        return summary(ctx, id);
+        return answer(ctx, core);
       }),
 
     markBefore: (id, throughDate) =>
@@ -956,7 +962,7 @@ export function createReconciliationService(deps: CoreDeps): ReconciliationServi
         if (limit > core.row.through_date) throw new DomainError('invalid_date', { field: 'throughDate', max: core.row.through_date });
         await ctx.tx.run(`INSERT INTO statement_items (transaction_id, statement_id, line_id, created_at) SELECT t.id, ?, NULL, ? FROM transactions t WHERE ${FREE} AND t.date <= ?`, [id, nowOf(ctx), core.account.id, limit]);
         ctx.touch('statement_items');
-        return summary(ctx, id);
+        return answer(ctx, core);
       }),
 
     ignore: (id, lineIds, reason) =>
@@ -969,16 +975,20 @@ export function createReconciliationService(deps: CoreDeps): ReconciliationServi
         await release(ctx, lines.filter((l) => l.state !== 'ignored'));
         const changes = await setIgnored(ctx, lines, why);
         await ctx.audit.record(ctx.tx, auditOf(core, { action: 'edit', message: 'audit.statement.ignore', params: { count: lines.length, reason: why }, changes }));
-        return summary(ctx, id);
+        return answer(ctx, core);
       }),
 
     unignore: (id, lineIds) =>
       change(id, 'reconciliation.unignore', async (ctx, core) => {
         await release(ctx, linesOf(core, lineIds).filter((l) => l.state === 'ignored'));
-        return summary(ctx, id);
+        return answer(ctx, core);
       }),
 
-    record: (id, items) => change(id, 'reconciliation.record', (ctx, core) => recordItems(ctx, core, items)),
+    record: (id, items) =>
+      change(id, 'reconciliation.record', async (ctx, core) => {
+        const result = await recordItems(ctx, core, items);
+        return { ...result, summary: await answer(ctx, core) };
+      }),
 
     update: (id, patch) =>
       change(id, 'reconciliation.update', async (ctx, core) => {
@@ -993,7 +1003,7 @@ export function createReconciliationService(deps: CoreDeps): ReconciliationServi
         if (patch.throughDate !== undefined) await assertThrough(ctx.tx, core.account.id, next.through, core.lines.at(-1)?.date ?? core.row.from_date, ctx.clock.today());
         await ctx.tx.run('UPDATE statements SET opening_minor = ?, closing_minor = ?, through_date = ?, updated_at = ? WHERE id = ?', [next.opening, next.closing, next.through, nowOf(ctx), id]);
         ctx.touch('statements');
-        return summary(ctx, id);
+        return answer(ctx, core);
       }),
 
     finish: (id) =>
@@ -1104,7 +1114,7 @@ async function assertThrough(tx: SqlExecutor, accountId: Id, through: IsoDate | 
 }
 
 /** Acepta lo propuesto o anota lo que falta. Comprueba todo antes de escribir, y deja UNA acción. */
-async function recordItems(ctx: UowCtx, core: Core, items: readonly StatementRecordItem[]): Promise<StatementRecordResult> {
+async function recordItems(ctx: UowCtx, core: Core, items: readonly StatementRecordItem[]): Promise<Omit<StatementRecordResult, 'summary'>> {
   const { tx } = ctx;
   const done: StatementRecordResult['done'] = [];
   const failed: StatementRecordResult['failed'] = [];
@@ -1238,5 +1248,5 @@ async function recordItems(ctx: UowCtx, core: Core, items: readonly StatementRec
   }
   const order = new Map(items.map((i, n) => [i.lineId, n]));
   done.sort((a, b) => order.get(a.lineId)! - order.get(b.lineId)!);
-  return { done, failed, summary: summaryOf(await loadCore(tx, core.row.id)) };
+  return { done, failed };
 }
