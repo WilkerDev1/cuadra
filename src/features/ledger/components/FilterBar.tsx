@@ -1,8 +1,9 @@
 // Barra de filtros: periodo, búsqueda, chips de criterios, hoja de filtros, vistas guardadas y exportar.
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Search, SlidersHorizontal } from 'lucide-react';
-import { transactionsToSheet, type DateRange, type SavedView, type TxFilter } from '../../../core';
+import { reportToSheets, transactionsToSheet, type DateRange, type SavedView, type TxFilter } from '../../../core';
 import { ExportButton, type ExportSource } from '../../../app/data/ExportButton';
+import { useCuadra } from '../../../app/data/CuadraProvider';
 import { useMoneyFormat, useViews, useWorkspaceId } from '../../../app/data/hooks';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
 import { errorMessage } from '../../../app/data/errorMessage';
@@ -121,9 +122,18 @@ function ExportFiltered({ filter, name }: { filter: TxFilter; name: string }) {
   const currency = useCurrency();
   const { accounts, fields } = useLookups();
   const today = useToday();
+  const cuadra = useCuadra();
+  const ws = useWorkspaceId();
   const source: ExportSource = {
     name: `${t('ledger.title')} ${name} ${today}`,
-    sheets: async () => [transactionsToSheet(await fetchAll(filter), fields, { accounts, currency })],
+    sheets: async (format) => {
+      const movements = transactionsToSheet(await fetchAll(filter), fields, { accounts, currency });
+      if (format === 'csv') return [movements];
+      // El libro del contador: los movimientos y, del mismo filtro, el resumen y las cuentas del informe.
+      const { reports } = cuadra;
+      const doc = await reports.build(ws, { ...reports.preset('summary', filter.period ?? { preset: 'all' }), filter });
+      return [movements, ...reportToSheets(doc)];
+    },
   };
   return <ExportButton source={source} className="lg-export" />;
 }

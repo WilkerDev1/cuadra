@@ -44,7 +44,28 @@ export interface Sheet {
   rows: Cell[][];
   /** Moneda de las columnas 'money' (decimales y símbolo). */
   currency?: Currency;
+  /** Celdas que en Excel son una fórmula. Su valor ya calculado sigue en `rows` (o en `footer`): es el que lee el CSV. */
+  formulas?: SheetFormula[];
+  /** Fila de totales solo para Excel. En un CSV sería un movimiento más para quien lo lea. */
+  footer?: Cell[];
 }
+
+export interface SheetFormula {
+  /** Índice en `rows`; el que sigue al último es el de `footer`. */
+  row: number;
+  column: number;
+  /** Sin el «=», con los nombres en inglés que guarda el archivo. */
+  formula: string;
+}
+
+/** Celda de Excel de una de `rows`: la cabecera ocupa la fila 1. */
+function cellRef(row: number, column: number): string {
+  let letters = '';
+  for (let n = column + 1; n > 0; n = Math.floor((n - 1) / 26)) letters = String.fromCharCode(65 + ((n - 1) % 26)) + letters;
+  return `${letters}${row + 2}`;
+}
+/** Columna entera de datos: las primeras `count` filas. */
+const columnRef = (column: number, count: number) => `${cellRef(0, column)}:${cellRef(count - 1, column)}`;
 
 export const LABELS_ES: Readonly<Record<string, string>> = {
   ...FISCAL_LABELS,
@@ -52,7 +73,7 @@ export const LABELS_ES: Readonly<Record<string, string>> = {
   'export.sheet.voided': 'Anulados',
   'export.sheet.summary': 'Resumen',
   'export.sheet.statement': 'Estado',
-  'export.sheet.byAccount': 'Por cuenta',
+  'export.sheet.byAccount': 'Cuentas',
   'export.sheet.transfers': 'Transferencias',
   'export.sheet.audit': 'Historial',
   'export.col.date': 'Fecha',
@@ -330,7 +351,36 @@ export function transactionsToSheet(
       }
     }),
   );
-  return { name: ctx.name ?? label(t, 'export.sheet.movements'), columns, rows: out, currency: ctx.currency };
+  const sheet: Sheet = { name: ctx.name ?? label(t, 'export.sheet.movements'), columns, rows: out, currency: ctx.currency };
+  return { ...sheet, ...movementsTotal(sheet, rows, t) };
+}
+
+/**
+ * Los totales de Entrada y Salida al pie, solo para Excel. `SUBTOTAL` sigue al filtro que ponga quien lo abre; si hay
+ * anulados a la vista se suma por estado, que un anulado no es dinero.
+ */
+function movementsTotal(sheet: Sheet, rows: readonly TransactionRow[], t: Translate | undefined): Pick<Sheet, 'formulas' | 'footer'> {
+  const index = (key: string) => sheet.columns.findIndex((c) => c.key === key);
+  const status = index('status');
+  const voided = rows.some((r) => r.status === 'voided');
+  if (rows.every((r) => r.status === 'voided') || (voided && status < 0)) return {};
+  const footer: Cell[] = sheet.columns.map(() => null);
+  const formulas: SheetFormula[] = [];
+  for (const direction of ['in', 'out'] as const) {
+    const column = index(direction);
+    if (column < 0) continue;
+    const range = columnRef(column, rows.length);
+    footer[column] = rows.reduce((sum, r) => (r.status === 'active' && r.direction === direction ? Money.add(sum, r.amountMinor) : sum), 0);
+    formulas.push({
+      row: rows.length,
+      column,
+      formula: voided ? `SUMIFS(${range},${columnRef(status, rows.length)},"${label(t, 'export.status.active')}")` : `SUBTOTAL(109,${range})`,
+    });
+  }
+  if (formulas.length === 0) return {};
+  const title = sheet.columns.findIndex((c, i) => c.type === 'text' && footer[i] === null);
+  if (title >= 0) footer[title] = label(t, 'export.total');
+  return { formulas, footer };
 }
 
 // ── Resúmenes ─────────────────────────────────────────────────────────────────────────
@@ -373,7 +423,14 @@ function groupsSheet(
     sum((g) => g.netMinor),
     groups.reduce((s, g) => s + g.count, 0),
   ]);
-  return { name, columns, rows, currency };
+  // Con detalle, solo suman las filas de grupo: las que no tienen nada en la columna del detalle.
+  const last = rows.length - 1;
+  const formulas = columns.flatMap(({ type }, column): SheetFormula[] => {
+    if (type === 'text' || last === 0) return [];
+    const range = columnRef(column, last);
+    return [{ row: last, column, formula: hasSplit ? `SUMIFS(${range},${columnRef(1, last)},"=")` : `SUM(${range})` }];
+  });
+  return { name, columns, rows, currency, formulas };
 }
 
 /** Resumen agrupado como hoja: una fila por grupo (y por subgrupo si hay split) más el total. */
@@ -462,6 +519,8 @@ export function reportToSheets(doc: ReportDocument, t?: Translate): Sheet[] {
     [label(t, 'export.col.transfersOut'), s.transfersOutMinor],
     [label(t, 'export.col.closing'), s.closingMinor],
   ];
+  const first = metaRows.length;
+  const at = (i: number) => cellRef(first + i, 1);
   sheets.push({
     name: sheetName(label(t, 'export.sheet.summary'), taken),
     columns: [
@@ -470,6 +529,7 @@ export function reportToSheets(doc: ReportDocument, t?: Translate): Sheet[] {
     ],
     rows: [...metaRows, ...statementRows],
     currency,
+    formulas: [{ row: first + 6, column: 1, formula: `${at(0)}+${at(1)}+${at(2)}-${at(3)}+${at(4)}-${at(5)}` }],
   });
 
   const moneyCols = (keys: string[]): SheetColumn[] =>
@@ -484,6 +544,10 @@ export function reportToSheets(doc: ReportDocument, t?: Translate): Sheet[] {
     l.closingMinor,
   ];
   if (doc.byAccount.length > 0) {
+    const total = doc.byAccount.length;
+    // Lo que no es de ninguna cuenta a la vista (la de un san) también entra en el total: ahí no vale sumar la columna.
+    const complete = lineCells(s).every((v, i) => v === doc.byAccount.reduce((sum, line) => Money.add(sum, lineCells(line)[i] as number), 0));
+    const closing = (row: number) => `${cellRef(row, 1)}+${cellRef(row, 2)}+${cellRef(row, 3)}-${cellRef(row, 4)}+${cellRef(row, 5)}-${cellRef(row, 6)}`;
     sheets.push({
       name: sheetName(label(t, 'export.sheet.byAccount'), taken),
       columns: [
@@ -495,6 +559,11 @@ export function reportToSheets(doc: ReportDocument, t?: Translate): Sheet[] {
         [label(t, 'export.total'), ...lineCells(s)],
       ],
       currency,
+      formulas: [
+        ...doc.byAccount.map((_, row) => ({ row, column: 7, formula: closing(row) })),
+        ...(complete ? [1, 2, 3, 4, 5, 6].map((column) => ({ row: total, column, formula: `SUM(${columnRef(column, total)})` })) : []),
+        { row: total, column: 7, formula: closing(total) },
+      ],
     });
   }
 
@@ -564,20 +633,25 @@ export function sheetToRows(sheet: Sheet): Cell[][] {
   ];
 }
 
+/** Lo que hace que una hoja de cálculo ejecute un texto: también tras un salto de línea y en ancho completo (＝ ＋ － ＠). */
+const FORMULA_START = String.raw`[=+\-@\t\r\n\uFF1D\uFF0B\uFF0D\uFF20]`;
+const UNSAFE = new RegExp(`^${FORMULA_START}`);
+const NEUTRALIZED = new RegExp(`^'${FORMULA_START}`);
+
 /**
  * Inyección de fórmulas en CSV (OWASP "CSV Injection"): Excel, LibreOffice y Sheets ejecutan una celda de texto
- * que empieza por = + - @ (o tabulador / retorno de carro seguido de eso). Las descripciones y notas las escribe
+ * que empieza por = + - @ (o un salto o tabulador seguido de eso). Las descripciones y notas las escribe
  * el usuario o vienen de un archivo importado, así que se antepone un apóstrofo. El dinero no pasa por aquí: sale
  * como decimal canónico ("-50.00") de las columnas 'money', que sí debe leerse como número.
  */
 export function csvSafeText(text: string): string {
-  return /^[=+\-@\t\r]/.test(text) ? `'${text}` : text;
+  return UNSAFE.test(text) ? `'${text}` : text;
 }
 
 /**
  * Inversa exacta de `csvSafeText`, para importar un CSV: quita UN apóstrofo inicial solo si lo que sigue empieza
- * por = + - @ tabulador o retorno de carro. Así exportar e importar devuelve «-Devolución», no «'-Devolución».
+ * como una fórmula. Así exportar e importar devuelve «-Devolución», no «'-Devolución».
  */
 export function csvUnsafeText(text: string): string {
-  return /^'[=+\-@\t\r]/.test(text) ? text.slice(1) : text;
+  return NEUTRALIZED.test(text) ? text.slice(1) : text;
 }

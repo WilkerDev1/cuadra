@@ -79,9 +79,10 @@ describe('export/tabular', () => {
     expect(rows[0]).toEqual(['Fecha', ...evil.map((h) => `'${h}`)]);
   });
   it('csvUnsafeText es la inversa exacta de csvSafeText', () => {
-    for (const text of ['-Devolución', '+1 809 555 0100', '=1+1', '@usuario', '\tx', '\rx', 'normal', "'normal", "'", '', "''=x"]) {
+    for (const text of ['-Devolución', '+1 809 555 0100', '=1+1', '@usuario', '\tx', '\rx', '\n=x', '＝1+1', '＋1', '－x', '＠x', 'normal', "'normal", "'", '', "''=x"]) {
       expect(csvUnsafeText(csvSafeText(text)), JSON.stringify(text)).toBe(text);
     }
+    for (const text of ['\n=1+1', '＝1+1', '＋1', '－1', '＠SUM(1)']) expect(csvSafeText(text)).toBe(`'${text}`);
     // Un apóstrofo que no protege nada se respeta.
     expect(csvUnsafeText("'hola")).toBe("'hola");
     expect(csvUnsafeText("'-50")).toBe('-50');
@@ -133,6 +134,24 @@ describe('export/tabular', () => {
     expect(plain.columns.map((c) => c.key)).not.toContain('voidReason');
   });
 
+  it('el total de los movimientos va al pie, solo para Excel, y no cuenta los anulados', () => {
+    const active = [row({ amountMinor: 1000 }), row({ amountMinor: 300, direction: 'out', kind: 'expense' })];
+    const plain = transactionsToSheet(active, [], { accounts: ACCOUNTS, currency: DOP, columns: ['date', 'description', 'in', 'out'] });
+    expect(plain.footer).toEqual([null, 'Total', 1000, 300]);
+    expect(plain.formulas).toEqual([
+      { row: 2, column: 2, formula: 'SUBTOTAL(109,C2:C3)' },
+      { row: 2, column: 3, formula: 'SUBTOTAL(109,D2:D3)' },
+    ]);
+    expect(sheetToRows(plain)).toHaveLength(3);
+    const voided = row({ amountMinor: 500, status: 'voided', voidReason: 'Error' });
+    const mixed = transactionsToSheet([...active, voided], [], { accounts: ACCOUNTS, currency: DOP, columns: ['description', 'in', 'status'] });
+    expect(mixed.footer).toEqual(['Total', 1000, null]);
+    expect(mixed.formulas).toEqual([{ row: 3, column: 1, formula: 'SUMIFS(B2:B4,C2:C4,"Activo")' }]);
+    // Sin la columna del estado no hay forma de separarlos: mejor sin total que con uno que miente.
+    expect(transactionsToSheet([...active, voided], [], { accounts: ACCOUNTS, currency: DOP, columns: ['in'] }).footer).toBeUndefined();
+    expect(transactionsToSheet([voided], [], { accounts: ACCOUNTS, currency: DOP }).footer).toBeUndefined();
+  });
+
   it('summaryToSheet aplana el split y cierra con el total', () => {
     const g = (key: string | null, label: string, i: number, o: number, c: number, split?: SummaryResult['groups']) => ({
       key,
@@ -164,6 +183,8 @@ describe('export/tabular', () => {
       ['Sin valor', null, 0, 50, -50, 1],
       ['Total', null, 300, 50, 250, 3],
     ]);
+    // El total de Excel suma los grupos y no su detalle.
+    expect(sheet.formulas?.map((f) => f.formula)).toEqual(['C', 'D', 'E', 'F'].map((c) => `SUMIFS(${c}2:${c}5,B2:B5,"=")`));
     // Moneda sin decimales: el CSV no inventa ".00".
     expect(sheetToRows(sheet).at(-1)).toEqual(['Total', null, '300', '50', '250', 3]);
   });

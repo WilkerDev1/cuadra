@@ -290,7 +290,7 @@ describe('reports: exportación tabular', () => {
     });
     const sheets = reportToSheets(doc);
     const byName = Object.fromEntries(sheets.map((s) => [s.name, s])) as Record<string, Sheet>;
-    expect(sheets.map((s) => s.name)).toEqual(['Resumen', 'Por cuenta', 'Categoría', 'Transferencias', 'Movimientos', 'Anulados', 'Historial']);
+    expect(sheets.map((s) => s.name)).toEqual(['Resumen', 'Cuentas', 'Categoría', 'Transferencias', 'Movimientos', 'Anulados', 'Historial']);
 
     // Cada fila tiene tantas celdas como columnas; cada celda cumple el tipo de su columna.
     for (const sheet of sheets) {
@@ -311,7 +311,7 @@ describe('reports: exportación tabular', () => {
     expect(summary.rows.at(-1)).toEqual(['Saldo final', 502000]);
     expect(summary.rows).toContainEqual(['Saldos iniciales en el periodo', -25000]);
 
-    const accounts = byName['Por cuenta']!;
+    const accounts = byName['Cuentas']!;
     expect(accounts.columns.map((c) => c.type)).toEqual(['text', 'money', 'money', 'money', 'money', 'money', 'money', 'money']);
     expect(accounts.rows.at(-1)).toEqual(['Total', 350000, -25000, 200000, 23000, 40000, 40000, 502000]);
 

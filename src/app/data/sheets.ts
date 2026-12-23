@@ -27,7 +27,7 @@ export function sheetsToCsv(sheets: readonly Sheet[]): string {
 /** Celda de Excel: lo mínimo de `write-excel-file` que usamos. */
 export interface ExcelCell {
   value: string | number | Date;
-  type?: StringConstructor | NumberConstructor | DateConstructor;
+  type?: StringConstructor | NumberConstructor | DateConstructor | 'Formula';
   format?: string;
   fontWeight?: 'bold';
   align?: 'left' | 'center' | 'right';
@@ -36,6 +36,8 @@ export interface ExcelSheet {
   data: Array<Array<ExcelCell | null>>;
   sheet: string;
   columns: Array<{ width?: number }>;
+  /** La cabecera se queda fija al bajar. */
+  stickyRowsCount: number;
 }
 
 const WIDTH: Record<SheetColumn['type'], number> = { text: 28, date: 12, money: 16, integer: 8, number: 12 };
@@ -72,27 +74,56 @@ export function toExcelCell(cell: SheetCell, column: SheetColumn, minorDigits: n
   }
 }
 
-/** Hojas neutras → hojas de `write-excel-file` (encabezado en negrita y anchos por tipo). */
+/** Hojas neutras → hojas de `write-excel-file`: encabezado fijo en negrita, anchos por tipo y fórmulas en los totales. */
 export function sheetsToExcel(sheets: readonly Sheet[]): ExcelSheet[] {
   return sheets.map((sheet) => {
     const digits = sheet.currency?.minorDigits ?? 2;
-    const header: Array<ExcelCell | null> = sheet.columns.map((c) => ({ value: c.header, type: String, fontWeight: 'bold' }));
-    const data = sheet.rows.map((row) => row.map((cell, i) => toExcelCell(cell, sheet.columns[i] as SheetColumn, digits)));
+    const header: Array<ExcelCell | null> = sheet.columns.map((c) => ({ value: c.header, type: String, fontWeight: 'bold', align: c.type === 'money' ? 'right' : 'left' }));
+    const cells = (row: readonly SheetCell[]) => row.map((cell, i) => toExcelCell(cell, sheet.columns[i] as SheetColumn, digits));
+    const data = sheet.rows.map(cells);
+    if (sheet.footer !== undefined) data.push(cells(sheet.footer).map((cell) => (cell === null ? null : { ...cell, fontWeight: 'bold' })));
+    for (const { row, column, formula } of sheet.formulas ?? []) {
+      const line = data[row];
+      const cell = line?.[column];
+      if (line !== undefined && cell) line[column] = { ...cell, value: formula, type: 'Formula' };
+    }
     return {
       sheet: sheet.name,
       data: [header, ...data],
       columns: sheet.columns.map((c) => ({ width: c.width ?? WIDTH[c.type] })),
+      stickyRowsCount: 1,
     };
   });
 }
 
-type ExcelWriter = (sheets: ExcelSheet[]) => { toBlob: () => Promise<Blob> };
+/**
+ * El escritor deja las fórmulas sin su resultado, y una vista previa (la del teléfono, la del correo) no calcula: saldrían
+ * en blanco. Aquí se escribe al lado el número que ya sabemos; Excel lo recalcula al abrir.
+ */
+function withResults(sheets: readonly Sheet[]) {
+  const transform = (xml: string, _options: unknown, { sheetIndex }: { sheetIndex: number }): string => {
+    const sheet = sheets[sheetIndex];
+    const formulas = [...(sheet?.formulas ?? [])].sort((a, b) => a.row - b.row || a.column - b.column);
+    if (sheet === undefined || formulas.length === 0) return xml;
+    let i = 0;
+    return xml.replaceAll('</f>', () => {
+      const { row, column } = formulas[i++] as { row: number; column: number };
+      const value = (sheet.rows[row] ?? sheet.footer)?.[column];
+      const type = sheet.columns[column]?.type;
+      if (typeof value !== 'number') return '</f>';
+      return `</f><v>${type === 'money' ? Money.toDecimalString(value, sheet.currency?.minorDigits ?? 2) : value}</v>`;
+    });
+  };
+  return { files: { transform: { 'xl/worksheets/sheet{id}.xml': { transform } } } };
+}
+
+type ExcelWriter = (sheets: ExcelSheet[], options: { features: Array<ReturnType<typeof withResults>> }) => { toBlob: () => Promise<Blob> };
 
 /** Libro de Excel. `writer` es inyectable para las pruebas; en la app se carga `write-excel-file` al vuelo. */
 export async function sheetsToXlsxBlob(sheets: readonly Sheet[], writer?: ExcelWriter): Promise<Blob> {
   const write: ExcelWriter =
     writer ?? ((await import('write-excel-file/browser')).default as unknown as ExcelWriter);
-  return write(sheetsToExcel(sheets)).toBlob();
+  return write(sheetsToExcel(sheets), { features: [withResults(sheets)] }).toBlob();
 }
 
 export const MIME = {

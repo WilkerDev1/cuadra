@@ -13,7 +13,8 @@ import { MIME, sheetsToCsv, sheetsToXlsxBlob } from './sheets';
 export interface ExportSource {
   /** De qué es: «Movimientos Colmado La Esquina noviembre 2026». De aquí sale el nombre del archivo. */
   name: string;
-  sheets(): Promise<readonly Sheet[]>;
+  /** Para Excel, todas las que ayuden; para CSV, la tabla que se ve: un CSV con varias tablas no lo lee ningún programa. */
+  sheets(format: 'xlsx' | 'csv'): Promise<readonly Sheet[]>;
   /** Lo que se imprime o se guarda en PDF. `'page'`: la pantalla ya tiene sus estilos de impresión. Sin él no hay PDF. */
   printable?: ReactNode | 'page';
 }
@@ -34,7 +35,7 @@ export function exportChoices(input: { printable: boolean; share: boolean; last:
 }
 
 async function fileOf(source: ExportSource, kind: 'xlsx' | 'csv'): Promise<{ blob: Blob; name: string }> {
-  const sheets = await source.sheets();
+  const sheets = await source.sheets(kind);
   const blob = kind === 'xlsx' ? await sheetsToXlsxBlob(sheets) : new Blob([sheetsToCsv(sheets)], { type: MIME.csv });
   return { blob, name: `${fileStem(source.name)}.${kind}` };
 }
