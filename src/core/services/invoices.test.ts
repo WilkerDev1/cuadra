@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createTestCuadra, type TestCuadra } from '../../test/harness';
 import { isDomainError } from '../errors';
-import type { InvoiceLineInput } from '../invoice-math';
+import { computeLine, type InvoiceLineInput } from '../invoice-math';
+import { paperOf } from '../invoice-paper';
 import { insertSql, recordValues } from '../sql/rows';
 import type { Id, Tax } from '../types';
 import type { InvoiceContent, InvoiceDetail, InvoicePaymentInput } from './invoices';
@@ -124,7 +125,7 @@ describe('emitir', () => {
     expect(await codeOf(I().update(a.id, { notes: 'x' }))).toBe('invoice_issued');
     expect(await codeOf(I().discard(a.id))).toBe('invoice_issued');
     expect(await codeOf(I().issue(a.id))).toBe('invoice_issued');
-    expect(await codeOf(t.cuadra.debts.voidEntry(a.debtEntryId!))).toBe('invoice_issued');
+    expect(await failure(t.cuadra.debts.voidEntry(a.debtEntryId!))).toMatchObject({ code: 'invoice_issued', reason: 'debt_line', invoiceId: a.id, number: 1 });
     expect((await t.cuadra.debts.get(a.debtId!)).entries.map((e) => e.invoice)).toEqual([{ id: a.id, kind: 'invoice', number: 1 }, { id: b.id, kind: 'invoice', number: 2 }]);
     expect(await codeOf(t.cuadra.debts.update(a.debtId!, { contactId: who.options['Luis']! }))).toBe('debt_contact');
     expect((await t.cuadra.integrity.verify(ws)).ok).toBe(true);
@@ -414,6 +415,20 @@ describe('listas, antigüedad y papel', () => {
     await I().collect(a.id, { accountId: caja, amountMinor: 1_800 });
     await I().collect(b.id, { accountId: caja });
     expect(await agenda()).toEqual([['2026-06-20', 'invoice', 10_000, 1], ['2026-06-30', 'debt', 300, null]]);
+  });
+
+  it('el papel que se ve al escribir es el que queda guardado', async () => {
+    await t.cuadra.settings.setWs(ws, 'invoices.issuer', { legalName: 'Mi Negocio SRL', taxId: '131000001', address: '', phone: '', email: '', footer: 'Gracias' });
+    const lines = [vat(10_000, { quantityMilli: 1500, discountBp: 1000 }), vat(1_180, { priceIncludesTax: true }), item(1_000, { taxId: tax['itbis_exento']!.id }), item(200)];
+    const saved = await I().document((await draft({ lines, notes: 'Entrega el lunes' })).id);
+    const { issuer, issueDate, dueDate } = await I().defaults(ws, { contactId: ana() });
+    const taxes = new Map((await t.cuadra.taxes.list(ws, { includeInactive: true })).map((x) => [x.id, x]));
+    const contact = (await t.cuadra.contacts.get(ana()))!;
+    const seen = paperOf({
+      id: saved.id, kind: 'invoice', number: null, state: 'draft', issueDate, dueDate, issuer, contact, currency: saved.currency, taxes, fiscalNumber: null, notes: 'Entrega el lunes',
+      lines: lines.map((l) => computeLine(l, l.taxId == null ? null : taxes.get(l.taxId)!.rateBp)),
+    });
+    expect(seen).toEqual(saved);
   });
 
   it('el papel trae todo hecho: emisor, cliente, ITBIS por tasa y lo que falta', async () => {

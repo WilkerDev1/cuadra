@@ -12,14 +12,15 @@ import { addDays, diffDays } from '../dates';
 import { DomainError } from '../errors';
 import { parseVoucher } from '../fiscal/voucher';
 import { invoiceCopy } from '../invoice-copy';
-import { AGING_BUCKETS, agingBucket, collectionOf, computeLine, invoiceTotals, type AgingBucket, type InvoiceLineInput, type InvoiceState, type InvoiceTotals } from '../invoice-math';
+import { paperOf, type InvoiceDocument, type Issuer } from '../invoice-paper';
+import { AGING_BUCKETS, agingBucket, collectionOf, computeLine, invoiceTotals, type AgingBucket, type InvoiceLineInput, type InvoiceState } from '../invoice-math';
 import { MAX_MINOR, Money } from '../money';
 import { assertOpenDates } from '../integrity/period';
 import type { SqlExecutor } from '../ports';
 import { insertSql, recordValues, selectColumns, toCurrency, type InvoiceLineRecord, type InvoiceRecord } from '../sql/rows';
 import { computeTaxes, taxInForce, taxRejected, type TaxInput } from '../tax-math';
 import { normalizeSearch } from '../text';
-import type { Contact, Currency, DebtSide, FieldValues, Id, Invoice, InvoiceKind, InvoiceLine, IsoDate, Minor, Mutation, TaxIdKind, Timestamp } from '../types';
+import type { Contact, DebtSide, FieldValues, Id, Invoice, InvoiceKind, InvoiceLine, IsoDate, Minor, Mutation } from '../types';
 import { mutate, readTx, type CoreDeps, type UowCtx } from '../uow';
 import type { AuditRecordInput } from './audit';
 import { loadContact, sameContactSql } from './contact-store';
@@ -33,6 +34,7 @@ import { assertIssuedFree, insertVouchers, releaseVouchers, requireVoucherNumber
 import { requireWorkspace } from './workspaces';
 
 export { invoicePaid, type Standing } from './invoice-store';
+export type { InvoiceDocument, Issuer } from '../invoice-paper';
 
 export const MAX_INVOICE_LINES = 500;
 
@@ -157,48 +159,6 @@ export interface Aging {
   totals: AgingAmounts & { totalMinor: Minor };
 }
 
-/** Quién factura, en un solo sitio. */
-export interface Issuer {
-  name: string;
-  legalName: string;
-  taxId: string;
-  address: string;
-  phone: string;
-  email: string;
-  footer: string;
-  logoDataUrl: string | null;
-  /** Emite e-CF en otro sistema: el comprobante es ese, y este papel lo acompaña. */
-  electronic: boolean;
-}
-
-/** El papel, sin forma: lo pintan la vista, el PDF y la impresión con los mismos datos. */
-export interface InvoiceDocument {
-  id: Id;
-  kind: InvoiceKind;
-  number: number | null;
-  state: InvoiceState;
-  issueDate: IsoDate;
-  dueDate: IsoDate | null;
-  issuer: Issuer;
-  customer: { name: string; legalName: string; taxId: { kind: TaxIdKind; value: string } | null; address: string; phone: string; email: string } | null;
-  currency: Currency;
-  lines: Array<InvoiceLine & { taxName: string | null; rateBp: number | null }>;
-  totals: InvoiceTotals;
-  /** El ITBIS por tasa: sobre cuánto y cuánto. */
-  taxes: Array<{ taxId: Id; name: string; rateBp: number; baseMinor: Minor; amountMinor: Minor }>;
-  paidMinor: Minor;
-  pendingMinor: Minor;
-  payments: Array<{ date: IsoDate; amountMinor: Minor; creditNote: number | null }>;
-  /**
-   * El comprobante fiscal que lleva. null: el papel NO es un comprobante fiscal y no puede decir que lo es. `code` es su
-   * tipo ('01', '32'…); `modifies`, el que corrige una nota de crédito.
-   */
-  fiscal: { number: string; code: string; electronic: boolean; modifies: string | null } | null;
-  related: { kind: InvoiceKind; number: number | null } | null;
-  notes: string;
-  voided: { at: Timestamp; reason: string } | null;
-}
-
 /** Con qué empieza un documento nuevo: nada de esto hay que buscarlo ni calcularlo. */
 export interface InvoiceDefaults {
   /** El número que tendrá al emitirlo, si nadie emite otro antes. */
@@ -211,6 +171,8 @@ export interface InvoiceDefaults {
   /** Lo que ya debe ese contacto y hasta cuánto se le deja deber. */
   owedMinor: Minor;
   creditLimitMinor: Minor | null;
+  /** Quién factura ese día: con esto y `paperOf` se ve el papel mientras se escribe. */
+  issuer: Issuer;
 }
 export interface LineSuggestion {
   description: string;
@@ -749,32 +711,12 @@ export function createInvoicesService(deps: CoreDeps): InvoicesService {
         const i = await detailOf(tx, id, today());
         const ws = await loadWorkspaceContext(tx, i.workspaceId);
         const issuer = await loadIssuer(tx, i.workspaceId, i.issueDate);
-        const taxes = new Map<Id, InvoiceDocument['taxes'][number]>();
-        for (const l of i.lines) {
-          const tax = l.taxId === null ? undefined : ws.taxes.get(l.taxId);
-          if (tax === undefined) continue;
-          const sum = taxes.get(tax.id) ?? { taxId: tax.id, name: tax.name, rateBp: tax.rateBp, baseMinor: 0, amountMinor: 0 };
-          taxes.set(tax.id, { ...sum, baseMinor: Money.add(sum.baseMinor, l.totalMinor - l.taxMinor), amountMinor: Money.add(sum.amountMinor, l.taxMinor) });
-        }
-        const parsed = i.fiscalNumber === null ? null : parseVoucher(i.fiscalNumber);
         const original = i.relatedInvoiceId === null ? null : await requireInvoice(tx, i.relatedInvoiceId);
-        return {
-          id, kind: i.kind, number: i.number, state: i.state, issueDate: i.issueDate, dueDate: i.dueDate, issuer,
-          customer: i.contact === null ? null : { name: i.contact.name, legalName: i.contact.legalName, taxId: i.contact.taxId, address: i.contact.address, phone: i.contact.phone, email: i.contact.email },
-          currency: toCurrency(ws.workspace),
-          lines: i.lines.map((l) => {
-            const tax = l.taxId === null ? undefined : ws.taxes.get(l.taxId);
-            return { ...l, taxName: tax?.name ?? null, rateBp: tax?.rateBp ?? null };
-          }),
-          totals: { subtotalMinor: i.subtotalMinor, discountMinor: i.discountMinor, taxMinor: i.taxMinor, totalMinor: i.totalMinor },
-          taxes: [...taxes.values()].sort((a, b) => ws.taxes.get(a.taxId)!.sortOrder - ws.taxes.get(b.taxId)!.sortOrder),
-          paidMinor: i.paidMinor, pendingMinor: i.pendingMinor,
+        return paperOf({
+          ...i, issuer, currency: toCurrency(ws.workspace), taxes: ws.taxes, original,
           payments: i.payments.map((p) => ({ date: p.date, amountMinor: p.amountMinor, creditNote: p.creditNote?.number ?? null })),
-          fiscal: parsed === null || !parsed.ok ? null : { number: parsed.value.value, code: parsed.value.type.code, electronic: parsed.value.type.series === 'E', modifies: original?.fiscalNumber ?? null },
-          related: original === null ? null : { kind: original.kind, number: original.number },
-          notes: i.notes,
           voided: i.voidedAt === null ? null : { at: i.voidedAt, reason: i.voidReason ?? '' },
-        } satisfies InvoiceDocument;
+        });
       });
     },
 
@@ -810,6 +752,7 @@ export function createInvoicesService(deps: CoreDeps): InvoicesService {
           taxId,
           owedMinor: contactId === null ? 0 : (await debtTotals(tx, workspaceId, { contactId })).owedMinor,
           creditLimitMinor: contact?.creditLimitMinor ?? null,
+          issuer: await loadIssuer(tx, workspaceId, issueDate),
         };
       });
     },

@@ -57,6 +57,8 @@ export interface WorkspaceSettingsMap {
   'invoices.issuer': InvoiceIssuerSettings;
   /** Por qué número empieza cada documento cuando todavía no hay ninguno: quien viene de un talonario sigue su cuenta. */
   'invoices.start': Partial<Record<InvoiceKind, number>>;
+  /** Cuándo se le escribió a cada quien para recordarle lo que debe, por contacto. */
+  'contacts.reminded': Record<Id, Timestamp>;
 }
 
 export interface InvoiceIssuerSettings {
@@ -124,6 +126,8 @@ const isIssuer = (v: unknown): v is InvoiceIssuerSettings =>
 const isStartNumbers = (v: unknown): v is Partial<Record<InvoiceKind, number>> =>
   typeof v === 'object' && v !== null && !Array.isArray(v) &&
   Object.entries(v).every(([k, n]) => ['quote', 'invoice', 'credit_note'].includes(k) && Number.isInteger(n) && (n as number) >= 1 && (n as number) <= 1_000_000_000);
+const isByContact = (v: unknown): v is Record<Id, Timestamp> =>
+  typeof v === 'object' && v !== null && !Array.isArray(v) && Object.keys(v).length <= 5_000 && Object.entries(v).every(([k, x]) => k !== '' && isDate(x));
 
 export const SETTINGS_SPEC: { [K in keyof SettingsMap]: Spec<SettingsMap[K]> } = {
   locale: { fallback: 'es-DO', valid: (v): v is string => typeof v === 'string' && /^[a-z]{2,3}(-[A-Z]{2})?$/.test(v) },
@@ -166,6 +170,7 @@ export const WORKSPACE_SETTINGS_SPEC: { [K in keyof WorkspaceSettingsMap]: Spec<
   'books.fiscalYearStart': { fallback: 1, valid: isFiscalMonth },
   'invoices.issuer': { fallback: { legalName: '', taxId: '', address: '', phone: '', email: '', footer: '' }, valid: isIssuer },
   'invoices.start': { fallback: {}, valid: isStartNumbers },
+  'contacts.reminded': { fallback: {}, valid: isByContact },
 };
 
 function specOf(table: Record<string, Spec<unknown>>, key: string): Spec<unknown> {

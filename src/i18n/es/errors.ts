@@ -116,6 +116,7 @@ export default {
   'errors.tax_not_applicable.on_payment': 'La retención se anota al pagar, no al comprar a crédito.',
   'errors.tax_not_applicable.movement': 'Este movimiento no lleva impuestos.',
   'errors.invoice_issued': 'Ya está emitida. Para corregirla, anúlala y haz otra.',
+  'errors.invoice_issued.debt_line': 'Este renglón es del documento n.º {number}. Se deshace anulando ese documento.',
   'errors.invoice_issued.debt_contact': 'Esta cuenta tiene facturas a nombre de ese contacto.',
   'errors.invoice_issued.credit_note_contact': 'La nota de crédito va al cliente de su factura.',
   'errors.invoice_not_issued': 'Primero hay que emitirla.',

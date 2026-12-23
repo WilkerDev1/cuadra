@@ -383,6 +383,7 @@ export {
   type InvoiceState,
   type InvoiceTotals,
 } from './invoice-math';
+export { paperOf, type PaperInput } from './invoice-paper';
 export {
   matchesContact,
   statementText,
