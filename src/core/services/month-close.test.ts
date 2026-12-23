@@ -1,7 +1,7 @@
 // La lista para cerrar el mes: cada paso dice cuántos faltan y cuánto suman, y la lista a la que lleva suma lo mismo.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { AttentionItem } from './month-close';
-import { addTax, booksKit, expense, income, taxed, type BooksKit } from './books.testkit';
+import { addTax, booksKit, expense, income, taxed, type BooksKit } from '../../test/booksKit';
 
 let k: BooksKit;
 beforeEach(async () => {

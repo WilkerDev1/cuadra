@@ -83,7 +83,10 @@ cuadra/
     │   ├── recipes.ts           # TxFilter, GroupBy, ViewRecipe (v1) + validación/resolución
     │   ├── denominations.ts     # billetes y monedas por moneda, para el arqueo
     │   ├── signals.ts           # umbrales de las señales y su cálculo puro
+    │   ├── split.ts             # repartir un total sin perder un centavo
+    │   ├── attachments.ts       # topes, tipo por contenido y nombre de fotos y PDF
     │   ├── integrity/           # cadena del historial, verificación, códigos y periodos cerrados (3.10)
+    │   ├── books/               # los libros: catálogo, reglas de la partida doble, sumas y estados (3.11)
     │   ├── sql/                 # SQL compartido (fragmentos y compilador de filtros)
     │   │   ├── filter.ts        # compileFilter(TxFilter) → { where, params }
     │   │   └── rows.ts          # mapeo fila SQL ↔ tipo de dominio
@@ -105,11 +108,19 @@ cuadra/
     │   │   ├── closings.ts      # cierre y reapertura de periodos
     │   │   ├── cash.ts          # arqueo de caja
     │   │   ├── signals.ts       # señales y su revisión
+    │   │   ├── books.ts         # diario, mayor, balanza, estados y asientos de ajuste
+    │   │   ├── available.ts     # disponible = saldo − apartado, en un solo sitio (3.13)
+    │   │   ├── goals.ts         # apartados
+    │   │   ├── budgets.ts       # topes y metas por categoría
+    │   │   ├── receipts.ts      # SQL: qué es un recibo y qué movimientos van juntos
+    │   │   ├── splits.ts        # dividir una compra y volver a juntarla
+    │   │   ├── attachments.ts   # fotos y PDF
     │   │   └── importCsv.ts     # mapeo, vista previa, confirmación
     │   ├── tabular/             # celdas, fechas, montos y columnas de CSV y Excel (importar y conciliar)
     │   ├── statements/          # leer estados de cuenta, emparejar y proponer (3.12). Puro
     │   ├── export/              # tablas neutras para CSV/XLSX a partir de ReportDocument
-    │   │   └── tabular.ts
+    │   │   ├── tabular.ts
+    │   │   └── books.ts         # los libros como hojas
     │   └── demo/                # generador determinista de datos de ejemplo
     │       ├── prng.ts
     │       ├── colmado.ts
@@ -124,7 +135,8 @@ cuadra/
     │   │   ├── 002_porvenir_y_control.sql
     │   │   ├── 003_perf_indexes.sql   # solo índices (docs/RENDIMIENTO.md)
     │   │   ├── 004_contabilidad.sql   # contactos, impuestos, facturas, conciliación, asientos… (PLAN-0.2 §9)
-    │   │   └── 005_tejido.sql         # enlaces contables con fecha, comprobantes, perfil fiscal, presentado, preguntas
+    │   │   ├── 005_tejido.sql         # enlaces contables con fecha, comprobantes, perfil fiscal, presentado, preguntas
+    │   │   └── 006_vida_diaria.sql    # suscripciones, corte de tarjeta, sanes y sus rondas; accounts.held_for
     │   ├── mutex.ts             # serializa llamadas y transacciones sobre una conexión
     │   ├── serialDriver.ts      # SqlDriver común: mutex + BEGIN IMMEDIATE/COMMIT/ROLLBACK + errores
     │   ├── errors.ts            # SqlError, DataError (fallos del adaptador), RAISE → DomainError
@@ -168,6 +180,7 @@ cuadra/
     │   │   ├── useCuadraQuery.ts
     │   │   ├── useCuadraMutation.ts
     │   │   └── hooks.ts         # useWorkspace, useAccounts, useFields, useBalances, useSetting...
+    │   ├── moments/             # PÚBLICO: qué se celebra, se confirma o solo se responde (§5.1)
     │   ├── day/                 # DayWatcher: el día nuevo y los fijos vencidos de cada espacio (§5.1)
     │   └── state/
     │       ├── day.ts           # useToday(): el día de hoy, que cambia solo; PÚBLICO
@@ -234,9 +247,9 @@ El encargo pedía el puerto en `src/data`. Lo pongo en el núcleo (inversión de
 | `templates/**` | `core/types` (solo `import type`) | todo lo demás |
 | `i18n/**` | `core/money`, `core/dates`, `core/types` | `app/**`, `features/**` |
 | `ui/**` | `core/types`, `core/money`, `core/dates` (puros), `i18n/**`, `lucide-react`, `motion` | `core/services/**`, `core/index` (fachada), `app/**`, `features/**`, `data/**` |
-| `app/registry`, `app/data`, `app/state` | `core/index`, `ui/**`, `i18n/**`, `@tanstack/react-query`, `zustand` | `features/**`, `app/shell/**` |
+| `app/registry`, `app/data`, `app/state`, `app/moments` | `core/index`, `ui/**`, `i18n/**`, `@tanstack/react-query`, `zustand` | `features/**`, `app/shell/**` |
 | `app/shell`, `app/router`, `app/App`, `app/boot` | todo lo de arriba + `data/index` | `features/<x>/**` salvo `features/*/index.ts` vía `collect.ts` |
-| `features/<x>/**` | `core/index` y módulos puros de `core`, `ui/**`, `i18n/**`, `app/registry`, `app/data`, `app/state` | **otras features**, `app/shell/**`, `data/**`, `core/services/**` directo |
+| `features/<x>/**` | `core/index` y módulos puros de `core`, `ui/**`, `i18n/**`, `app/registry`, `app/data`, `app/state`, `app/moments` | **otras features**, `app/shell/**`, `data/**`, `core/services/**` directo |
 
 Reglas adicionales:
 
@@ -257,7 +270,7 @@ Reglas adicionales:
 - **Nada se borra desde el programa:** triggers que abortan `DELETE` en `workspaces`, `accounts`, `transactions`, `batches`, `audit_log`, `audit_log_changes`, y `UPDATE` en el historial. El único escape es el **modo mantenimiento** (fila `sys.maintenance` en `settings`), que solo activan la restauración completa de un respaldo y el borrado definitivo de un espacio, dentro de su propia transacción. Es honestidad contra errores, no contra fraude (F-59).
 - **`seq` por cuenta sin huecos ni reutilización:** `accounts.next_seq` se reserva con `UPDATE … RETURNING` en la misma transacción que el `INSERT`; un trigger rechaza cualquier `seq` que no sea el recién reservado y otro impide que `next_seq` baje. Como nunca se borra un movimiento y **la cuenta de un movimiento no se puede cambiar** (ver ADR-5), no hay huecos.
 - **Valores de campos personalizables: EAV tipado** (`transaction_field_values` con una columna por tipo), no una columna JSON. Justificación:
-  1. **Integridad:** `value_option_id` tiene FK a `field_options`. Renombrar una opción no toca movimientos; fusionar es un `UPDATE` de una columna indexada.
+  1. **Integridad:** `value_option_id` tiene FK a `field_options`. Renombrar una opción no toca movimientos; fusionar es un `UPDATE` de una columna indexada (lo cerrado no se toca: 3.8, «Opciones canónicas»).
   2. **"¿Se usó alguna vez?"** (F-30) lo responde el propio motor: la FK impide borrar un campo u opción con valores, incluidos los de anulados.
   3. **Selección única** (F-33) la garantiza la clave primaria `(transaction_id, field_id)`.
   4. **Agrupar y filtrar** por cualquier campo es un `LEFT JOIN` con índice `(field_id, value_option_id)`; con JSON sería `json_extract` sin índice útil por campo dinámico.
@@ -745,7 +758,7 @@ export type Direction = 'in' | 'out';
 export type TxStatus = 'active' | 'voided';
 export type AccountType = 'cash' | 'bank' | 'card' | 'savings' | 'wallet' | 'other';
 export type FieldType = 'text' | 'number' | 'date' | 'list' | 'bool';
-export type FieldRole = 'category' | 'contact' | 'fund' | 'cost_center' | 'payment_method' | 'reference' | 'reconciled';
+export type FieldRole = 'category' | 'contact' | 'fund' | 'cost_center' | 'payment_method' | 'reference' | 'reconciled'; // 'reconciled': solo libros de antes (3.12)
 export type AppliesTo = 'both' | 'in' | 'out';
 
 export interface Currency { code: string; minorDigits: 0 | 2 | 3; symbol?: string }
@@ -757,7 +770,7 @@ export interface Workspace {
   createdAt: Timestamp; updatedAt: Timestamp;
 }
 export interface WorkspaceSummary extends Workspace {
-  balanceMinor: Minor; accountCount: number; lastMovementDate: IsoDate | null;
+  balanceMinor: Minor; /* cuentas activas, hoy */ accountCount: number; lastMovementDate: IsoDate | null;
 }
 
 export interface Account {
@@ -766,7 +779,8 @@ export interface Account {
   archivedAt: Timestamp | null; createdAt: Timestamp; updatedAt: Timestamp;
 }
 export interface AccountWithBalance extends Account {
-  balanceMinor: Minor; lastMovementDate: IsoDate | null; isNegative: boolean;
+  balanceMinor: Minor; scheduledMinor: Minor; reservedMinor: Minor; availableMinor: Minor | null; // services/balances.ts
+  lastMovementDate: IsoDate | null; isNegative: boolean; // nunca en tarjetas
   openingTransactionId: Id | null;
 }
 
@@ -930,7 +944,20 @@ export interface TxFilter {
   text?: string;                         // descripción + notas, normalizado
   status?: 'active' | 'voided' | 'all';  // por defecto 'active'
   batchId?: Id;
+  // De una cifra a sus movimientos. Cada uno trae solo los suyos.
+  ids?: Id[];                            // estos y no otros; vacía = ninguno (es la única lista en que vacío no es «todo»)
+  taxIds?: Id[];                         // con alguno de estos impuestos
+  groupId?: Id;                          // las partes de una compra dividida
+  statementId?: Id;                      // lo marcado en una conciliación, terminada o no
+  debtId?: Id;                           // préstamos y abonos de una deuda
+  invoiceId?: Id;                        // los cobros de una factura
+  scheduleId?: Id;                       // lo que registró un fijo; en una transferencia, el lado que sale
+  ledgerAccountId?: Id;                  // los que tocan una cuenta de los libros (sql/ledger-account-filter.ts)
+  reconciled?: boolean;                  // en una conciliación terminada; el campo «Conciliado» a mano va en `fields`
+  hasAttachment?: boolean;
+  incomplete?: boolean;                  // entrada o salida sin categoría; ni deudas ni ajustes de arqueo (= «sin clasificar» de los libros)
   fields?: FieldCondition[];
+  reconciled?: boolean;                  // en una conciliación terminada, o no (3.12)
 }
 
 export type GroupBy =
@@ -963,7 +990,8 @@ export function resolvePeriod(range: DateRange | undefined, clock: Clock): { fro
 export function validateRecipe<R extends ViewRecipe>(recipe: R, fields: Field[]): { recipe: R; warnings: Warning[] };
 /** Plantillas referencian claves ('categoria', 'categoria.ventas'); en la BD se guardan ids. */
 export function resolveTemplateRecipe(recipe: unknown, keyMap: TemplateKeyMap): ViewRecipe;
-export function describeFilter(filter: TxFilter, ctx: { fields: Field[]; accounts: Account[] }): string[]; // "Cuenta: Caja", ...
+// "Cuenta: Caja", … `names`: nombre de una deuda, un impuesto, un fijo…, si quien llama lo sabe; si no, "Deuda: una sola".
+export function describeFilter(filter: TxFilter, ctx: { fields: Field[]; accounts: Account[]; names?: ReadonlyMap<Id, string> }): string[];
 
 // src/core/sql/filter.ts
 export function compileFilter(filter: TxFilter, ctx: { workspaceId: Id; clock: Clock; alias?: string }):
@@ -1104,8 +1132,8 @@ export interface FieldsService {
   deleteOption(optionId: Id): Promise<void>;          // solo nunca usada
   /** Opciones parecidas al escribir (F-35 resuelto como "punto medio"): sin tildes, distancia ≤ 2. */
   similarOptions(fieldId: Id, label: string): Promise<FieldOption[]>;
-  /** F-36: mueve valores al destino, desactiva el origen con merged_into_id, una acción de historial. */
-  mergeOptions(sourceId: Id, targetId: Id): Promise<Mutation<{ movedCount: number }>>;
+  /** F-36: pasa lo abierto al destino, desactiva el origen con merged_into_id, una acción de historial. */
+  mergeOptions(sourceId: Id, targetId: Id): Promise<Mutation<{ movedCount: number; keptCount: number }>>;
 }
 ```
 
@@ -1136,12 +1164,12 @@ export interface SummaryResult {
 
 export interface QueriesService {
   listTransactions(workspaceId: Id, input: { filter: TxFilter; sort?: TxSort; limit?: number; cursor?: string }):
-    Promise<Page<TransactionRow> & { totals: Totals }>;          // totales del conjunto filtrado completo
+    Promise<Page<TransactionRow> & { totals: Totals; cash: CashTotals }>; // del conjunto filtrado completo; `cash`, hasta hoy
   /** Agrupado por día con subtotal diario, para la lista móvil. */
   listByDay(workspaceId: Id, input: { filter: TxFilter; limit?: number; cursor?: string }):
     Promise<Page<{ date: IsoDate; inMinor: Minor; outMinor: Minor; items: TransactionRow[] }>>;
-  totals(workspaceId: Id, filter: TxFilter): Promise<Totals>;
-  balances(workspaceId: Id, opts?: { asOf?: IsoDate }): Promise<{ byAccount: Record<Id, Minor>; totalMinor: Minor }>;
+  totals(workspaceId: Id, filter: TxFilter, opts?: { untilToday?: boolean }): Promise<Totals>;
+  balances(workspaceId: Id, opts?: { asOf?: IsoDate }): Promise<{ byAccount: Record<Id, Minor>; totalMinor: Minor; archivedMinor: Minor }>;
   /** Serie de saldo diario/mensual (gráfica de línea). */
   balanceSeries(workspaceId: Id, input: { accountIds?: Id[]; period: DateRange; unit: 'day' | 'month' }):
     Promise<Array<{ key: string; balanceMinor: Minor }>>;
@@ -1153,7 +1181,7 @@ export interface QueriesService {
     negativeAccounts: AccountWithBalance[]; isEmpty: boolean;
     backup: { lastVerifiedAt: Timestamp | null; reminderDays: number; overdue: boolean };
   }>;
-  /** Panel de escritorio completo en una llamada (4 sentencias en una transacción de lectura). */
+  /** Panel de escritorio completo en una llamada (una transacción de lectura; tope de viajes en queryPlans.test.ts). */
   dashboard(workspaceId: Id, opts?: DashboardOptions): Promise<DashboardData>;
 }
 // DashboardOptions: { period?, months? (1–60, 12), seriesUnit? ('day'|'week'|'month'), breakdown?: GroupBy,
@@ -1162,8 +1190,8 @@ export interface QueriesService {
 //   comparación, top de categorías y contactos, attention { negativeAccounts, unbalancedBatches,
 //   possibleDuplicates, backup }, recent, y para las gráficas del periodo (§5.5):
 //   - daily: un punto por día del periodo { date, inMinor, outMinor, netMinor, balanceMinor, count }, hasta
-//     hoy o, si hay movimientos con fecha posterior, hasta el último (sin pasar del fin del periodo): sus sumas
-//     son las de period.totals. Como mucho 1 100 días (los últimos).
+//     hoy o, si hay movimientos con fecha posterior, hasta el último (sin pasar del fin del periodo). Las sumas
+//     de los días hasta hoy son las de period.totals: lo fechado después aún no ha entrado ni salido. Como mucho 1 100 días (los últimos).
 //   - dailyOpeningMinor: saldo total al cierre del día anterior al primer punto.
 //   - previousDaily: { openingMinor, balances: [{ date, balanceMinor }] } del periodo anterior equivalente, o null.
 //   Tipos exactos en src/core/services/queries.ts; la fachada exporta además groupFilter() (clic en
@@ -1361,7 +1389,8 @@ export interface ImportCsvService {
   /** Nada se guarda antes de esto. Crea opciones nuevas + un lote 'import'. Nunca toca movimientos existentes. */
   commit(workspaceId: Id, accountId: Id, preview: ImportPreview,
          opts: { include: number[] /* índices de filas */; fileName: string; mapping: ColumnMapping }):
-    Promise<Mutation<{ batchId: Id; imported: number; skipped: number; createdOptions: number }>>;
+    Promise<Mutation<{ batchId: Id; imported: number; skipped: number; createdOptions: number;
+      check: { file: ImportTotals; book: ImportTotals; matches: boolean } | null }>>; // el lote releído contra el archivo entero
   /** CSV modelo con las columnas de los campos del espacio (Frappe Books). */
   templateCsv(workspaceId: Id): Promise<string>;
   /** Lo mismo como tabla, para escribir un .xlsx con write-excel-file. */
@@ -1415,13 +1444,18 @@ export interface DemoService {
 // src/core/events.ts
 export type TableName = 'workspaces' | 'accounts' | 'transactions' | 'transaction_field_values'
   | 'batches' | 'fields' | 'field_options' | 'saved_views' | 'audit_log' | 'settings';
-export interface ChangeEvent { workspaceId: Id | null; tables: TableName[]; reason: string }
+export interface ChangeEvent {
+  workspaceId: Id | null; tables: TableName[]; reason: string;
+  action: { id; action; entityType; entityId; params } | null;  // lo que se escribió en el historial
+  facts: readonly DomainFact[];                                 // umbrales cruzados (facts.ts); casi siempre vacío
+}
 
 // src/core/uow.ts
 export interface UowCtx {
   tx: SqlExecutor; clock: Clock; ids: IdGen; audit: AuditWriter;
   touch(...tables: TableName[]): void;
   warn(w: Warning): void;
+  fact(f: DomainFact | null): void;
 }
 /** Abre transacción, ejecuta fn, hace COMMIT y emite UN ChangeEvent. Todo servicio que escribe pasa por aquí. */
 export function mutate<T>(deps: CoreDeps, workspaceId: Id | null, reason: string,
@@ -1429,6 +1463,8 @@ export function mutate<T>(deps: CoreDeps, workspaceId: Id | null, reason: string
 ```
 
 Patrón obligatorio dentro de cada mutación: (1) leer estado previo, (2) validar duro → `DomainError`, (3) escribir, (4) `audit.record` con el diff, (5) `touch(...)`. Si el diff está vacío no hay acción ni evento.
+
+**Hechos (0.2).** Lo que la acción no cuenta por sí sola va en `event.facts`: `debt_cleared`, `invoice_paid`, `statement_balanced`, `goal_reached`, `batch_balanced`. `core/facts.ts` tiene una función pura por hecho: recibe la cifra de antes y la de después, que el servicio ya leyó, y devuelve null si no se cruzó nada; el servicio hace `ctx.fact(goalReached(goal, antes, después))`. Reglas: solo al cruzar, no por estar ya cruzado; ninguna lectura de más; salen tras el COMMIT, y si se deshace no salen. Cerrar un mes, saldar una deuda o terminar una conciliación ya lo dice `event.action`. Quien avise o celebre mira `reason`: `schedules.runDue`, `import.*`, `demo.*` y `backup.*` no se cuentan uno por uno.
 
 ### 3.7 Formato del respaldo (JSON versionado)
 
@@ -1480,9 +1516,19 @@ export type BackupTable = 'workspaces' | 'accounts' | 'batches' | 'fields' | 'fi
 **Por venir (0.2).** `schedule-rule.ts` calcula las fechas de un fijo (puro, sin reloj). `services/schedules.ts` (`cuadra.schedules`) las registra, `services/debts.ts` (`cuadra.debts`) lleva las deudas y `services/forecast.ts` (`cuadra.forecast`) proyecta el saldo; ninguno guarda totales.
 
 **Guarda de vínculos (0.2).** Todo cambio de un movimiento (`transactions.update`, `void`, `restore`, `batches.void`, `batches.restore`) pasa por `services/movement-guard.ts`: `linksOf` lee en un viaje a qué está enlazado (deuda, fecha de un fijo, conciliación, facturas, impuestos, compra dividida, arqueo), `rulesFor` lanza lo que lo impide y `applyEffects` escribe lo que cambia con él en la misma acción de historial. Lo terminado manda: un periodo cerrado, una conciliación terminada o una deuda perdonada no se tocan. Anular el pago de una deuda ya pagada la reabre con sus fijos (`debt_reopened`). Una deuda no se cierra como pagada si le falta (`debt_has_balance`). Una compra dividida cambia entera (fecha, concepto, tipo, anular, restaurar); un lote que solo trae una de sus partes no la anula suelta (`split_mismatch`). `transactions.moveToAccount` anula y anota en la otra cuenta con los vínculos heredados (`inheritLinks`), y `transactions.setVoidReason` escribe el motivo después. Quien añada otra cosa que se enlace a un movimiento la añade a `linksOf` y decide ahí qué pasa al anular, restaurar, editar y mover.
-- `schedule_occurrences` solo tiene filas de lo ya resuelto (`posted`, `skipped`) o retenido (`pending`: nunca se registra solo). Lo demás se calcula de la regla. Una fecha registrada no se vuelve a pedir aunque se anule su movimiento.
+
+**Quién rellena solo (0.2).** `core/autofill.ts`, una regla para el formulario, el texto, importar y conciliar. Precedencia: lo dicho, lo esperado (un fijo o una deuda), la costumbre exacta del concepto, la del contacto, un concepto parecido (solo tipo y categoría, `low`) y los impuestos de la categoría. Nunca monto ni fecha, ni una persona por parecido. `transactions.fillContext(ws)` lee una vez lo que hace falta (500 conceptos, campos, cuentas, impuestos por categoría) y `autofill(borrador, contexto)` es puro: se puede llamar en cada tecla. `matchExpected(borrador, agenda, deudas)` dice con qué de lo pendiente encaja y `clear` si se puede ofrecer sin preguntar cuál. La costumbre no se guarda: es lo último que se hizo, así que corregir o fusionar una categoría la corrige sola. `parseQuickText` usa la misma función; `partialOf` pasa un borrador suyo a la forma común.
+
+**Relacionado y bloqueos (0.2).** `relations.of(ref)` devuelve lo que tiene alrededor una cosa (`related`, con su `ref` para abrirla) y, de un movimiento, lo que no se le puede hacer (`locks`: operación, código de error y quién lo impide). Los bloqueos no son otra lista de reglas: se prueba cada cambio contra `rulesFor`, la misma guarda que lo impediría al guardar. El nombre del vínculo es el mismo por los dos lados: el abono `pays` la deuda, y la deuda enseña ese abono con `pays`. A dónde lleva cada `EntityRef` lo sabe solo `hrefFor` (`app/registry/links.ts`); `links.test.ts` lista las que aún no tienen pantalla.
+
+**Importar es atómico (0.2).** `importCsv.commit` crea las opciones nuevas y los movimientos en la misma transacción y la misma acción (`reason: 'import.commit'`); si algo falla no queda nada. `preview` añade a cada fila `filled` (lo que se propone) y `match` (el fijo o la deuda que cumple, solo si está claro y cada fecha una vez), con las mismas lecturas sean cuantas sean las filas. Nada entra sin aceptarlo: `commit({ fill: [filas] })` pone los valores propuestos, y `match` se acepta después con `schedules.link` o `debts.addPayment` y el movimiento de `value.rows`.
+
+**Opciones canónicas (0.2).** Fusionar pasa al destino lo que sigue vivo (movimientos de periodos abiertos, fijos, deudas, borradores de factura, comprobantes de meses abiertos, la ficha del contacto) y no toca lo cerrado, lo emitido ni los cargos: conservan la opción de antes y cuentan por el destino. Quien agrupe por opción pasa la clave por `canonicalOf` (`core/canonical.ts`); quien filtre con `any_of` no hace nada, porque `sql/filter.ts` ya trae las absorbidas; quien busque por su cuenta usa `withMerged`. Los topes de presupuesto se suman al leer. Cuenta contable e impuestos: gana el destino (`merge_links_differ`), y si no tiene, hereda. Dos documentos distintos no se juntan (`contact_exists`, `reason: 'tax_id'`). Una fusionada no se reactiva. `services/option-links.ts` guarda la lista de tablas que apuntan a una opción (`OPTION_USES`): borrar, desactivar y cambiar de papel la usan, y una prueba la compara con las claves ajenas del esquema. Solo un campo activo puede tener cada papel de `category`, `contact`, `payment_method` y `reference` (`role_in_use`).
+- `schedule_occurrences` solo tiene filas de lo ya resuelto (`posted`, `skipped`) o retenido (`pending`: nunca se registra solo). Lo demás se calcula de la regla. Una fecha registrada no se vuelve a pedir sola aunque se anule su movimiento; a mano se puede registrar de nuevo (`post`) o enlazar con otro (`link`).
 - `runDue` registra lo automático vencido, cada fecha en su propia unidad de trabajo; con más de 31, o con un impedimento, no registra y devuelve el motivo. La UI lo llama al abrir, al cambiar el día y al crear un fijo automático.
 - Registrar una fecha es UNA acción (`post`) que incluye el movimiento y, si el fijo paga una deuda, su abono. Para eso `transactions.ts` expone `insertMovements(ctx, ws, drafts)`: el alta sin transacción ni historial propios.
+- Quien ya anotó el pago lo enlaza: `schedules.link(fijo, fecha, movimiento)` da la fecha por registrada sin anotar nada, y abona la deuda del fijo si el movimiento no la abonaba ya. Las condiciones (misma cuenta y tipo, 5 días, mismo monto o a menos de un 35 % si es estimado) están en `core/schedule-match.ts`, que también propone: `matchSchedules` con lo que aún no se guardó, `schedules.linkCandidates` con lo guardado. `clear` dice si una sola fecha encaja mejor que las demás. Nada se enlaza solo. Un movimiento cumple una sola fecha, y un enlace no se deshace: se anula el movimiento.
+- Un espacio importado llega con sus fijos automáticos en pausa (aviso `schedules_paused`): una copia que anota sola se aparta del libro original. Restaurar un respaldo entero no los toca.
 - El saldo de una deuda depende de sus movimientos: quien lo muestre debe refrescar también con los cambios de `transactions`.
 - `schedules.suggest` propone fijos con una regla explicable (cabecera de `schedule-suggest.ts`). Descartar una sugerencia es cosa de la UI, con su `key`.
 
@@ -1503,7 +1549,7 @@ export type BackupTable = 'workspaces' | 'accounts' | 'batches' | 'fields' | 'fi
 
 **Lecturas.**
 - `listTransactions`: las páginas con cursor reutilizan los totales de la primera si el filtro resuelto es el mismo y `total_changes()` no cambió (una sola conexión, ADR-9). El tipo de retorno no cambia.
-- `dashboard`: los posibles duplicados se buscan primero en la ventana de 90 días y solo se cruzan las filas cuyo monto se repite en la misma cuenta, sentido y tipo. Con 20 000 movimientos el panel del año baja de unos 146 a unos 118 ms en Node (prueba `queries.perf.test.ts`, umbral 150 ms).
+- `dashboard`: los posibles duplicados se buscan solo en los últimos 30 días y con la regla de las señales (3.10, «Duplicados»). Con 100 000 movimientos, 17 ms de los 144 del panel del mes en Node; el cruce anterior, de 90 días, costaba 29.
 - Worker `memory-idb`: un `run` solo cuenta como escritura si `sqlite3_stmt_readonly` dice que puede escribir, y un `exec` de solo BEGIN/COMMIT/END/ROLLBACK no cuenta. Las lecturas ya no vuelcan la base a IndexedDB.
 
 **Vistas.** Una vista nunca ensancha su filtro: ver la regla en 3.4. Aviso nuevo `{ code: 'option_missing'; fieldId; optionId }`, con su texto en `errors.warning.option_missing`.
@@ -1550,6 +1596,9 @@ Los libros de antes de la 0.2 estrenan la cadena con `integrity.ensureSealed()`,
 | `chain_broken`, `chain_gap`, `action_unchained` | Se cambió, se quitó o se añadió una acción del historial |
 | `closing_drift` | Un periodo cerrado ya no suma lo que sumaba |
 | `count_changed` | Un arqueo ya no dice lo que se anotó, o falta |
+| `journal_changed` | Un asiento de ajuste se cambió, se borró o se metió (3.11) |
+| `attachment_changed`, `attachment_missing` | Se cambió, se ocultó, se metió o se borró una foto o un PDF (3.13) |
+| `statement_changed` | Una conciliación terminada ya no dice lo que decía, o falta |
 | `code_orphan` | Un código emitido se cambió, se borró o apunta a un punto de la cadena que ya no es ese |
 
 **Qué no detecta.** No hay clave secreta: el libro está en el equipo de quien lo usa, y quien sepa programar puede calcular los mismos hashes.
@@ -1612,12 +1661,341 @@ export interface SignalsService {
 | `late_void` | Se anuló 7 días o más después de anotarlo | `days`, `reason` |
 | `changed_after_count` | Se tocó algo que ya entraba en un arqueo, o se añadió con fecha de más de 3 días antes | `change`, `countDate` |
 | `unusual_amount` | Está muy por encima de lo habitual en su categoría (mediana y MAD sobre el logaritmo, con 12 movimientos o más) | `category`, `usualMinor`, `times`, `samples` |
-| `duplicate` | Mismo monto, cuenta y descripción a 3 días o menos, si no es rutina | `otherId`, `otherSeq`, `otherDate`, `days` |
+| `duplicate` | Misma cuenta, sentido y monto, con descripción parecida y a 3 días o menos | `otherId`, `otherSeq`, `otherDate`, `days` |
 | `count_difference` | Un arqueo no cuadró por un 0,5 % o más de lo esperado | `account`, `expectedMinor`, `countedMinor`, `differenceMinor`, `adjusted` |
+
+**Duplicados.** Hay una sola regla (`core/duplicates.ts`; las consultas, en `services/duplicates.ts`) para los cinco sitios que avisan: anotar, la tabla de captura, importar, las señales e Inicio. No se avisa dentro de una misma tanda, ni con números de factura distintos, ni con números distintos en la descripción, ni de lo que se anota casi cada día. Una transferencia cuenta una vez y una compra dividida, entera. Revisar la señal quita el aviso en los demás sitios, también al corregir cualquiera de los dos; si después cambian el monto o la fecha, vuelve a salir. Importar distingue además lo idéntico, que se salta por defecto, y lo repetido dentro del archivo. `services/duplicates.test.ts` pasa cada caso por los cinco sitios.
 
 **Respaldo.** Restaurar todo trae la cadena tal cual. Importar un espacio le da ids nuevos, así que empieza otra cadena; en la acción `workspace_import` quedan el último hash del original y si cuadraba (`sourceChainHash`, `sourceChainPos`, `sourceChainOk`). Sus cierres llegan sin código (`PeriodClosing.code` es `null`), porque el del papel es del libro original. Al borrar un espacio, el historial de instalación guarda el hash con el que acababa (`chainPos`, `chainHash`).
 
 **Coste.** Medido en Chromium con OPFS, en una máquina ocupada con otras tareas, con 100 000 movimientos y otras tantas acciones: verificar, 4,4 s, sin bloquear la interfaz más de 0,15 s seguidos; estrenar la cadena, 10,3 s, una sola vez; señales, 1,0 s; vista previa de un cierre, 1,1 s. Los lotes recorren las tablas por id; una prueba comprueba que ninguna consulta ordena el libro entero.
+
+### 3.11 Libros (0.2)
+
+Diseño de [PLAN-0.2.md](PLAN-0.2.md) §9.1. Las reglas están en `src/core/books/rules.ts`, el SQL en `src/core/books/facts.ts` y el servicio en `src/core/services/books.ts` (`cuadra.books`). No tiene migración propia: usa `ledger_accounts`, `ledger_links`, `journal_entries` y `journal_lines` de la 004 y la fecha de los enlaces de la 005.
+
+**Nada se guarda dos veces.** La partida doble se calcula cada vez que se pide, a partir de movimientos, deudas, facturas y asientos. Solo se guarda lo que no se puede deducir: el catálogo, a dónde va cada cosa y los asientos de ajuste. Libros no escribe en otros módulos.
+
+**Reglas.** Cada hecho da sus apuntes en `rules.ts`, sin base de datos. Son lineales en los montos: la misma función sirve para un movimiento (diario y mayor) y para la suma de miles iguales (balanza y estados), así que no hay dos versiones que puedan decir cosas distintas.
+
+| Lo que se anotó | Debe | Haber |
+|---|---|---|
+| Entrada | Cuenta de dinero, y retenciones a favor | Su categoría, por el monto más lo retenido menos el ITBIS; ITBIS por pagar |
+| Salida | Su categoría, igual; ITBIS adelantado | Cuenta de dinero, y retenciones por pagar |
+| Transferencia | Cuenta de destino | Cuenta de origen |
+| Saldo inicial (al revés si es negativo) | Cuenta de dinero | Capital inicial |
+| Fiado o compra a crédito, sin mover dinero | Por cobrar; o su categoría | Su categoría; o por pagar |
+| Préstamo dado o recibido (cargo con movimiento) | Por cobrar; o la cuenta de dinero | La cuenta de dinero; o por pagar |
+| Abono de una deuda | La cuenta de dinero; o por pagar | Por cobrar; o la cuenta de dinero |
+| Lo que pasa de la deuda en un abono | Su categoría o, si no tiene, intereses ganados o pagados | |
+| Factura emitida | Por cobrar, por el total | La categoría de la factura, neta de descuento; ITBIS por pagar |
+| Deuda perdonada, el día en que se cerró | Cuentas incobrables; o por pagar | Por cobrar; u otros ingresos |
+| Deuda dada por pagada con saldo | Sin clasificar | Por cobrar; al revés si debía yo |
+| Ajuste de un arqueo, aunque lleve categoría | Faltantes y sobrantes, contra la caja | |
+| Asiento de ajuste | Lo que diga | Lo que diga |
+
+- La factura entra por el cargo que dejó en la deuda. Ese cargo toma de ella la categoría y los impuestos, y por eso no se cuenta dos veces. Una factura emitida sin cargo no aparece: lo avisa `check`.
+- Qué línea de una deuda cuenta, y por cuánto, lo decide `debt-store.ts`. Aquí se usa su mismo SQL.
+- Lo que no tiene categoría va a «Entradas sin clasificar» o «Salidas sin clasificar». Nunca se descarta nada para que cuadre.
+- Una tarjeta es un pasivo. Las demás cuentas de dinero son activo.
+- La cuenta que guarda un san (`heldFor`) va junto a por cobrar y no es efectivo: lo que se pone y la mano salen en el flujo como financiación, nunca como gasto o ingreso.
+- Una opción fusionada cuenta por su destino; una desactivada sigue contando.
+- Anular, restaurar o reabrir quita o devuelve el hecho, y con él sus apuntes.
+
+**Catálogo.** Hay cuatro de serie: negocio, profesional, organización y personal. Los elige la plantilla del espacio. Las cuentas que usa el motor (`ENGINE_KEYS` en `catalog.ts`) llevan `system_key`, no se archivan y se les puede cambiar nombre y código. El código dice dónde se presenta cada una: `1.1` y `2.1` son lo corriente, `1.2` y `2.2` lo no corriente, `4.2` otros ingresos.
+
+Mientras nadie cambia nada no se guarda ninguna fila: el catálogo se calcula con ids que salen siempre iguales. El primer cambio lo guarda entero, con esos mismos ids.
+
+**Enlaces.** `links()` dice a dónde va cada cuenta de dinero, categoría (por sentido) e impuesto, y si alguien lo eligió (`explicit`), es la propuesta (`proposed`) o no se supo (`none`). La propuesta sale de la clave de la categoría o de las palabras de su nombre. Con meses cerrados, un cambio vale desde el día siguiente al cierre, para no reescribir lo entregado. La excepción es lo que estaba sin clasificar: al elegirle cuenta por primera vez, vale también para atrás.
+
+```ts
+export interface BooksService {
+  catalog(workspaceId: Id): Promise<Catalog>;                    // `postable`: admite asientos; `locked`: no se archiva
+  createAccount(input: { workspaceId: Id; class: LedgerClass; name: string; code?: string }): Promise<Mutation<CatalogAccount>>;
+  updateAccount(workspaceId: Id, id: Id, patch: { code?: string; name?: string }): Promise<Mutation<CatalogAccount>>;
+  archiveAccount(workspaceId: Id, id: Id): Promise<Mutation<CatalogAccount>>;      // y unarchiveAccount
+  suggestCode(workspaceId: Id, near: { class: LedgerClass } | { accountId: Id }): Promise<string>;
+  links(workspaceId: Id): Promise<LinkView[]>;
+  link(input: { workspaceId: Id; source: LinkSource; sourceId: Id; ledgerAccountId: Id | null }): Promise<Mutation<LinkView>>;
+
+  journal(workspaceId: Id, opts?: BookRange & { limit?; cursor?; sources? }): Promise<JournalBook>;
+  ledger(workspaceId: Id, opts: BookRange & { accountIds: Id[]; limit?; cursor? }): Promise<LedgerBook>;   // con saldo corrido
+  trialBalance(workspaceId: Id, opts?: BookRange): Promise<TrialBalance>;
+  incomeStatement(workspaceId: Id, opts?: BookRange & { compare?: 'previous' | 'last_year' }): Promise<IncomeStatement>;
+  balanceSheet(workspaceId: Id, opts?: { asOf?: IsoDate; compareTo?: IsoDate | 'last_year' }): Promise<BalanceSheet>;
+  cashFlow(workspaceId: Id, opts?: { from?; to?; compare? }): Promise<CashFlow>;
+  fiscalYear(workspaceId: Id, date?: IsoDate): Promise<{ startMonth: number; current: FiscalYear; previous: FiscalYear }>;
+  pack(workspaceId: Id, opts?: { from?; to?; compare? }): Promise<BooksPack>;      // todo lo anterior, del mismo instante
+  check(workspaceId: Id, opts?: { asOf?: IsoDate }): Promise<BooksCheck>;
+
+  adjust(input: AdjustmentInput): Promise<Mutation<Adjustment>>;
+  voidAdjustment(id: Id, reason: string): Promise<Mutation<Adjustment>>;
+  adjustments(workspaceId: Id, opts?: { from?; to?; includeVoided?; limit? }): Promise<Adjustment[]>;     // y adjustment(id)
+  draftFrom(id: Id, as: 'repeat' | 'reverse'): Promise<AdjustmentInput>;                                   // no guarda nada
+}
+```
+
+**Para pintarlos.** Los tipos están en `src/core/books/types.ts` y los textos, en `src/i18n/es/books.ts`.
+
+- Sin `from`, desde que empieza el año fiscal de `to`; con `null`, desde siempre. Sin `to`, hoy. El año fiscal empieza el mes que diga el ajuste del espacio `books.fiscalYearStart` (1 a 12, enero si no se toca).
+- Cada documento dice su `basis`: `accrual` (cuando nace la obligación) o `cash` (cuando se mueve el dinero). Solo el flujo de efectivo es `cash`.
+- Los montos vienen con el signo con el que se leen: un ingreso y un gasto son positivos, y un saldo corrido sigue la naturaleza de su cuenta. Nadie tiene que restar.
+- Toda cifra lleva `open`: qué abrir para ver lo que la forma (el mayor con ese filtro, movimientos, deudas, facturas o enlaces). Toda línea del diario y del mayor lleva `source`: el movimiento, la deuda, la factura o el asiento.
+- El resultado del ejercicio y el acumulado de años anteriores se calculan al vuelo. No hay asiento de cierre que olvidar.
+
+**Asientos de ajuste.** Dos o más líneas cuadradas, con número seguido por espacio. Nunca contra una cuenta de dinero (`ledger_account_locked`) ni en un periodo cerrado (`period_closed`). Se anulan con motivo; no se editan ni se borran. Lo que se repite cada mes, como una depreciación, no tiene tabla: `draftFrom(id, 'repeat')` da el mismo asiento un mes después y `'reverse'`, su contrario el día 1 del mes siguiente. Se revisa y se guarda con `adjust`. El historial guarda una copia entera de cada asiento, y con ella `verify` detecta `journal_changed` (3.10).
+
+**Comprobador.** `check()` devuelve lo que conviene mirar antes de usar los libros, con cuántos, cuánto y qué abrir. `fix`: los estados salen mal mientras siga ahí. `review`: puede ser correcto. `ready` es que no quede ningún `fix`.
+
+| Aviso | Nivel | Qué pasa |
+|---|---|---|
+| `unclassified_movements`, `unclassified_charges`, `category_unlinked` | fix | Movimientos o fiados sin categoría, o categorías que no van a ninguna cuenta |
+| `tax_without_category` | fix | El impuesto está en su sitio, pero la venta o la compra no |
+| `debt_settled_with_balance` | fix | Se dio por pagada con dinero pendiente. No cuenta lo que se retuvo al pagar |
+| `invoice_without_charge` | fix | Factura emitida que no está en las deudas |
+| `class_mismatch` | fix | Una tarjeta en el activo, u otra cuenta de dinero en el pasivo |
+| `debt_overpaid`, `card_in_favor`, `contrary_balance` | review | Saldos al revés de lo normal |
+| `control_adjusted` | review | Un asiento toca por cobrar o por pagar, y ya no suman lo mismo que las deudas |
+
+**Exportar.** `booksToSheets(await cuadra.books.pack(ws, opts), { t, date })` da las hojas para el XLSX que ya hace `features/reports/exporters.ts`: portada, resultados, balance general, flujo, balanza, diario y mayor, con sus totales. Hay además una función por documento en `src/core/export/books.ts`.
+
+**Qué se prueba.** `src/test/books.random.test.ts` hace historias al azar con semilla (movimientos, deudas, facturas, impuestos, divididos, fusiones, arqueos, enlaces, asientos y cierres) y comprueba siempre:
+
+1. El debe es igual al haber en cada asiento y en total, y los asientos uno a uno suman lo mismo que el SQL agregado.
+2. El saldo de cada cuenta de dinero es el de `queries.balances`.
+3. Por cobrar y por pagar son la suma de `debts`, más los asientos que alguien les puso.
+4. Activo = pasivo + patrimonio en cualquier fecha.
+5. Lo cerrado sigue diciendo lo que decía, se haga lo que se haga después, salvo los dos casos que se cuentan en los límites.
+6. Derivar dos veces da lo mismo, también tras restaurar un respaldo.
+
+**Coste.** Los estados se suman en SQL y a JavaScript solo llegan los grupos, no los movimientos. Los tiempos están en [RENDIMIENTO.md](RENDIMIENTO.md); `queryPlans.test.ts` comprueba que cada pasada empieza por su índice. El paquete para exportar sí trae el diario entero, porque lo escribe.
+
+**Límites.**
+
+- Dos operaciones de otros servicios pueden mover un mes cerrado en los libros, aunque no muevan dinero. `fields.mergeOptions` se niega si hay movimientos cerrados con esa categoría, pero no mira los fiados ni las facturas. `debts.reopen`, y anular el pago que la saldó, se niegan si la deuda se perdonó en un mes cerrado, pero no si se dio por pagada con un resto.
+- Mientras el catálogo no se ha guardado, la propuesta depende del nombre de la categoría: renombrarla puede cambiar su cuenta, también en meses cerrados. El primer cambio en los libros lo fija.
+- Una vez guardada, la cuenta del catálogo no sigue el nombre de la cuenta de dinero.
+- En la balanza y el mayor, las cuentas de resultado arrastran lo de años anteriores si se piden desde siempre. El estado de resultados y el balance sí separan por ejercicio.
+- El ITBIS que se lleva al costo (`vouchers.vat_to_cost_minor`) todavía no se mira: sale como ITBIS adelantado.
+- Un san en el que ya se cobró la mano se debe. Sale en el activo con signo negativo, no en el pasivo.
+- Al cobrar con retención, lo retenido queda en por cobrar, con su contrapartida en sin clasificar, hasta que se da la deuda por pagada. Es lo que dice `debts`.
+- `fiscal_profiles.fiscal_year_end` no se usa: manda `books.fiscalYearStart`.
+- Los libros ordenan lo anotado. No declaran impuestos ni sustituyen a quien los firma.
+### 3.12 Conciliación (0.2)
+
+Diseño de [PLAN-0.2.md](PLAN-0.2.md) §9. El esquema está en `004_contabilidad.sql` (`statements`, `statement_lines`, `statement_items`) y la red de lo conciliado, en `005_tejido.sql`. La lectura y el emparejado son puros y están en `src/core/statements/`; el servicio es `cuadra.reconciliation` (`services/reconciliation.ts`). Conciliar no cambia el libro: ni saldos, ni arqueos, ni asientos. Solo dice qué movimientos ya pasó el banco.
+
+**La cuenta que manda.** Diferencia = saldo final del banco − lo conciliado. Lo conciliado es la suma de los movimientos activos marcados en las conciliaciones terminadas de esa cuenta más los de la abierta. `balance.ts` la reparte en `parts`, que suman siempre la diferencia exacta, y da `hints`: el movimiento que por sí solo la explica (falta marcarlo, sobra su marca o está al revés). La interfaz no calcula nada: pinta `differenceMinor`, `parts`, `hints` y `ready`.
+
+| Parte | Qué es |
+|---|---|
+| `lines_pending` | Líneas del banco sin resolver |
+| `lines_ignored` | Líneas que se dejaron fuera, con su motivo |
+| `amounts_differ` | Parejas a las que les cambió el monto después de unirlas |
+| `opening_gap` | El banco empieza con un saldo y lo conciliado hasta ahí da otro |
+| `file_gap` | El archivo no suma lo que dice: su saldo inicial más sus líneas no da el final |
+| `unmarked` | A mano: lo que falta por marcar |
+
+**Leer el archivo.** `readStatement(source, { currency, today, … })` recibe bytes, texto o filas de una hoja y deduce el formato por el contenido, no por el nombre: CSV, Excel, OFX 1.x y 2.x, QIF, CAMT.053, MT940 o texto pegado. Lo común con el importador de CSV (celdas, fechas, montos y columnas) está en `src/core/tabular/`. Separador, decimales, orden de la fecha, columnas y signo se deducen y salen en `table.layout`; se corrigen pasando otro `layout`. Un archivo puede traer varias cuentas (`accounts`, `index`).
+
+- El signo sale del monto, de las columnas de débito y crédito, de una columna de tipo, de cómo se mueve el saldo o, si no hay nada más, de las palabras. En ese último caso avisa `signs_guessed`.
+- Una línea con el mismo identificador del banco se quita (`repeated_dropped`). Dos iguales sin nada que las distinga se dejan (`repeated_kept`): pueden ser dos compras.
+- Una fila que no se entiende no para la lectura: sale en `skipped`, con su texto y su motivo.
+- Topes: 12 MB, 20 000 líneas y 40 000 filas. Todo lo que no se puede leer es `statement_file_invalid` con `details.reason` (lista en `limits.ts`), y cada motivo tiene su texto. XML y SGML se leen con un lector propio, sin entidades externas.
+- No se leen PDF, imágenes ni Excel antiguo (`.xls`): el error dice qué hacer.
+
+Los archivos de `__fixtures__/` son inventados. Siguen la forma de los formatos, no la de un banco concreto: con un archivo real puede hacer falta corregir las columnas.
+
+**Emparejar** (`match.ts`). `matchStatement(líneas, movimientos)` es puro, determinista y no depende del orden de entrada. Cada pareja trae sus `reasons`.
+
+| Señal | Puntos |
+|---|---|
+| Mismo monto (obligatorio) | 55, o 65 si no es redondo |
+| Fecha: el banco tarda | hasta 25 |
+| Misma referencia | 25 |
+| Texto o persona | hasta 20 |
+
+- `sure`: 75 o más, uno a uno, el banco no tarda más de 10 días y no queda libre otro parecido a menos de 12 puntos. Se marca sola al abrir (`auto`) y se puede quitar.
+- `likely`: 58 o más, o una suma (varios movimientos en un depósito, varias líneas de un pago). Se propone y no se marca. Las sumas tienen topes de candidatos y de pasos para no explotar en combinaciones.
+- Lo que se parece y no suma igual sale en `near` (al revés, cifras cambiadas, otro monto) para mirarlo antes de anotar otro.
+
+Una compra dividida se compara como un solo monto. Con 2 000 líneas y 5 000 movimientos tarda menos de un segundo (`match.perf.test.ts`, `reconciliation.perf.test.ts`).
+
+**Primero buscar, después crear.** Para una línea sin pareja, `proposal` sigue siempre este orden: un movimiento sin conciliar o la pata de una transferencia; una fecha pendiente de un fijo; el abono de una deuda, solo si aparece su nombre; lo que se hizo la última vez con esa descripción (categoría, contacto o transferencia); y, si no hay nada, un movimiento con el texto del banco. Nada de esto se crea solo. `record` acepta lo propuesto o lo que se le diga, en bloque: crea por la puerta de cada uno (`schedules`, `debts`, movimientos) y lo marca, todo en una acción de historial. Lo que no se puede vuelve en `failed` con su código y lo demás entra. Anotar con fecha de un periodo cerrado da `period_closed`; se puede pasar otra `date`.
+
+```ts
+export interface ReconciliationService {
+  preview(input: StatementInput): Promise<StatementPreview>;        // no guarda nada
+  start(input: StatementInput): Promise<Mutation<StatementView>>;   // archivo, texto, hoja, o a mano: saldo final y fecha
+  get(id: Id): Promise<StatementView>;
+  current(accountId: Id): Promise<StatementView | null>;            // la abierta de esa cuenta
+  match(id: Id, pairs: ReadonlyArray<{ lineIds: Id[]; transactionIds: Id[] }>): Promise<Mutation<StatementSummary>>;
+  unmatch(id: Id, lineIds: readonly Id[]): Promise<Mutation<StatementSummary>>;
+  mark(id: Id, transactionIds: readonly Id[]): Promise<Mutation<StatementSummary>>;    // sin línea del banco
+  unmark(id: Id, transactionIds: readonly Id[]): Promise<Mutation<StatementSummary>>;
+  markBefore(id: Id, throughDate?: IsoDate): Promise<Mutation<StatementSummary>>;      // todo lo viejo, de una vez
+  ignore(id: Id, lineIds: readonly Id[], reason: string): Promise<Mutation<StatementSummary>>;
+  unignore(id: Id, lineIds: readonly Id[]): Promise<Mutation<StatementSummary>>;
+  record(id: Id, items: readonly StatementRecordItem[]): Promise<Mutation<StatementRecordResult>>;
+  update(id: Id, patch: { openingMinor?: Minor | null; closingMinor?: Minor; throughDate?: IsoDate }): Promise<Mutation<StatementSummary>>;
+  finish(id: Id): Promise<Mutation<{ statement: BankStatement; retiredFieldId: Id | null }>>;
+  reopen(id: Id): Promise<Mutation<StatementView>>;
+  discard(id: Id): Promise<Mutation<BankStatement>>;
+  history(accountId: Id): Promise<StatementHistoryItem[]>;
+  status(workspaceId: Id): Promise<AccountReconciliation[]>;        // «conciliada hasta» de cada cuenta
+}
+```
+
+**Abrir.** Hay una abierta por cuenta como mucho. `start` marca lo seguro y recuerda cómo se leyó el archivo y el número de cuenta (ajuste `reconciliation.accounts`); si el número cambia, `preview` avisa con `otherAccount`. Un archivo que se solapa con lo terminado salta las líneas repetidas y corre el saldo inicial; si están todas, es `already_imported`. Una tarjeta que enseña lo que debes en positivo se lee al derecho (`flipped`). Otra moneda se rechaza, salvo `ignoreCurrency`.
+
+**La primera vez.** El libro ya tiene movimientos de antes del archivo. Se dan por conciliados al abrir si su suma da el saldo inicial del banco: todos, los que tenían la casilla antigua, o los primeros por fecha. Si el libro nació a mitad del estado de cuenta, lo anterior se deja fuera con el motivo «Ya está en el saldo inicial». Si nada cuadra no se marca nada, se explica con `opening_gap` y queda `markBefore`.
+
+**Emparejar a mano.** Una línea con varios movimientos o un movimiento con varias líneas, y los dos lados suman lo mismo; si no, `statement_unbalanced` con `details.reason` (`pair`, `many_to_many`, `repeated`, `line_resolved`, `wrong_side`). La base solo guarda una línea por movimiento, así que en un grupo la pareja va en la primera línea y las demás llevan `ignored_at`; en la vista salen como emparejadas, con `groupLineIds`. Marcar, desmarcar y corregir el saldo del banco no deja historial: la conciliación está a medias y no toca el libro. Abrir, agrupar líneas, ignorar, anotar, terminar, reabrir y descartar sí.
+
+**Terminar.** Solo con diferencia cero y sin líneas pendientes (`statement_unbalanced`, con `differenceMinor`). Reabrir, solo la última de la cuenta y si no hay otra abierta. Descartar suelta las marcas y deja en el libro lo que se anotó. Se puede conciliar un periodo cerrado, porque conciliar no lo cambia.
+
+**Lo conciliado queda fijo** hasta reabrir. Se rechaza, no se avisa: cambiar el monto dejaría el saldo del banco sin explicar. Lo comprueban la guarda de vínculos (3.8) antes de escribir y un trigger por debajo; el error es `movement_reconciled` con `details.statementId`.
+
+| Qué se hace | En una terminada | En una abierta |
+|---|---|---|
+| Monto, fecha, entrada o salida, anular, restaurar, pasar a otra cuenta | Rechazado | Se puede. Con otro monto sale `amounts_differ`; anulado, su marca deja de contar y se quita al terminar |
+| Descripción, notas, categoría y demás campos | Se puede | Se puede |
+| Fusionar opciones de un campo | Se puede | Se puede |
+| Transferencia con un lado conciliado | Rechazado para los dos lados | Se puede |
+| Anular un lote con algo conciliado | Rechazado entero | Se puede |
+| Cambiar un campo en bloque (`bulk`) | Lo salta y lo dice, salvo que se pida incluirlo | Se puede |
+
+Restaurar un respaldo e importar un espacio conservan parejas, grupos y motivos, y lo terminado sigue fijo.
+
+**En el libro.** `Transaction.statement` es `{ id, done, throughDate }` o `null`, y viene en la misma consulta de la lista y del detalle, sin otro viaje. `TxFilter.reconciled` filtra: `false` es «sin conciliar» y solo cuenta lo de una conciliación terminada. `queryPlans.test.ts` vigila los viajes y los planes.
+
+**Verificación.** Terminar guarda en el historial una copia de la fila y un resumen de sus líneas y parejas (`integrity/statement.ts`). `verify` compara las dos cosas y señala `statement_changed` si algo cambió por fuera. Las abiertas no se miran. El resumen no lleva ids, así que vale también en un espacio importado. Quien siembre una terminada en una prueba usa `seedStatement` (`services/statements.testkit.ts`), que deja esa copia.
+
+**La casilla «Conciliado» de antes.** El papel de campo `reconciled` sigue siendo válido, porque hay libros y respaldos que lo usan, pero las plantillas ya no lo crean. En un libro que lo tiene:
+
+1. Convive hasta la primera conciliación terminada, y sus marcas ayudan a encontrar el punto de partida.
+2. Al terminar la primera, el campo se desactiva y las vistas que filtraban por él pasan a `TxFilter.reconciled`. Sus valores se quedan y salen en el detalle. Va en la misma acción de historial, y `finish` devuelve `retiredFieldId` para poder contarlo.
+3. Si se vuelve a activar, se respeta: no se retira otra vez. Es un campo sí/no corriente y ya no significa nada para la conciliación.
+
+### 3.13 Presupuesto, apartados, fotos y compras divididas (0.2)
+
+Diseño de [PLAN-0.2.md](PLAN-0.2.md) §9. El esquema está en `004_contabilidad.sql`; el código, en los servicios `budgets`, `goals`, `attachments` y `splits`, más `available.ts` y `receipts.ts`, que definen una sola vez lo que usan los demás. Quien pinta no calcula nada: cada respuesta trae ya lo que falta, lo que queda y el estado.
+
+| Pieza | Fachada | Acción del historial | Tablas |
+|---|---|---|---|
+| Presupuesto | `cuadra.budgets` | `budget` | `budget_lines` |
+| Apartados | `cuadra.goals` | `reserve` al meter y sacar; `create`, `edit`, `end`, `resume` | `goals`, `goal_moves` |
+| Fotos y PDF | `cuadra.attachments` | `attach`, `detach` | `attachments`, `attachment_blobs` |
+| Dividir | `cuadra.transactions.split…` | `create`, `edit`, `void`, `restore`, sobre la compra entera | `transaction_groups` |
+
+```ts
+export interface BudgetsService {
+  month(workspaceId: Id, month?: string): Promise<BudgetMonth>;                       // el mes entero, ya calculado
+  set(workspaceId: Id, input: { optionId: Id; amountMinor: Minor; direction?: Direction; fromMonth?: string }): Promise<Mutation<void>>;
+  setMany(workspaceId: Id, input: { fromMonth?: string; items: BudgetItemInput[] }): Promise<Mutation<void>>;
+  propose(workspaceId: Id, opts: { from: 'last_month' | 'last_month_used' | 'median'; month?: string }): Promise<BudgetProposal>;
+}
+export interface GoalsService {
+  list(workspaceId: Id, opts?: { includeClosed?: boolean; accountId?: Id }): Promise<GoalView[]>;
+  get(id: Id): Promise<GoalDetail>;                              // con sus líneas
+  create(input): Promise<Mutation<GoalView>>;
+  update(id: Id, patch): Promise<Mutation<GoalView>>;            // cambiar la cuenta lleva consigo lo apartado
+  put(id: Id, input: { amountMinor: Minor; date?: IsoDate; note?: string }): Promise<Mutation<GoalView>>;
+  take(id: Id, input): Promise<Mutation<GoalView>>;
+  putMany(workspaceId: Id, items: Array<{ goalId: Id; amountMinor: Minor }>): Promise<Mutation<GoalView[]>>;
+  propose(workspaceId: Id, input: { accountId: Id; amountMinor: Minor }): Promise<GoalProposal[]>;
+  close(id: Id): Promise<Mutation<GoalView>>;
+  reopen(id: Id): Promise<Mutation<GoalView>>;
+}
+export interface AttachmentsService {
+  add(transactionId: Id, files: Array<{ name: string; bytes: Uint8Array; width?: number; height?: number }>): Promise<Mutation<Attachment[]>>;
+  list(transactionId: Id, opts?: { includeRemoved?: boolean }): Promise<Attachment[]>;  // sin contenido
+  read(id: Id): Promise<{ attachment: Attachment; bytes: Uint8Array }>;                 // de uno en uno
+  remove(id: Id): Promise<Mutation<Attachment>>;                 // se oculta
+  restore(id: Id): Promise<Mutation<Attachment>>;
+  counts(transactionIds: Id[]): Promise<Map<Id, number>>;        // para el clip de un listado
+  usage(workspaceId?: Id): Promise<AttachmentUsage>;
+}
+export interface SplitsService {                                 // dentro de cuadra.transactions
+  createSplit(draft: TxDraft & { parts: SplitPartInput[] }): Promise<Mutation<SplitReceipt>>;
+  split(id: Id, input: { parts: SplitPartInput[]; amountMinor?: Minor }): Promise<Mutation<SplitReceipt>>;
+  unsplit(id: Id): Promise<Mutation<Transaction>>;
+  splitOf(id: Id): Promise<SplitReceipt | null>;
+}
+// Puro, para el formulario: shareOut(total, pesos) reparte sin perder un centavo; splitBalance(total, montos) dice lo que falta.
+```
+
+**Presupuesto.** Base de efectivo: un fiado cuenta el día que se paga. La cuenta es `queda = tope − usado − comprometido`. Comprometido es lo que ya tiene dueño en lo que resta del mes: los fijos sin registrar (`agendaItems()`, la misma lista de la agenda) y lo anotado con fecha por venir.
+
+- Un tope se guarda con el mes desde el que rige y vale hasta el siguiente cambio. Ponerlo a 0 lo quita desde ese mes, sin tocar los anteriores.
+- Una devolución (una entrada en una categoría de gasto) resta de lo usado. Transferencias, saldos iniciales y anulados no cuentan.
+- Lo que se movió sin tope sale en `unbudgeted`, de mayor a menor. Sin categoría, las entradas no compensan salidas.
+- Una categoría desactivada conserva su tope hasta que se quite. La fusionada suma el suyo al del destino, mes a mes. Se resuelve al leer: fusionar no mueve líneas de `budget_lines`.
+- `propose` no guarda nada; su resultado va directo a `setMany`. La mediana mira los últimos 6 meses completos.
+- Un tope no entra en la proyección: lo que viene ya está en los fijos.
+
+| `state` | Regla |
+|---|---|
+| `over` | Lo usado pasa del tope |
+| `committed_over` | Con lo comprometido, pasa |
+| `at_risk` | A este ritmo, pasa |
+| `on_track` | Nada de lo anterior |
+| `reached`, `behind` | En una meta de ingreso: se llegó, o a este ritmo no se llega |
+
+El ritmo es una regla de tres: lo gastado suelto hasta hoy, repetido los días que faltan, más lo ya gastado y lo comprometido. Lo que registró un fijo no se repite, porque el alquiler se paga una vez. Antes del día 7 o con menos de 3 compras sueltas no se dice nada (`projectedMinor` es `null`).
+
+**Apartados y disponible.** Un apartado no es un movimiento: no toca el saldo, ni el arqueo, ni la conciliación, ni los informes. `disponible = saldo − apartados abiertos` está definido en `availableOf` (`services/available.ts`) y lo usan las cuentas, el inicio, el panel, la proyección y los avisos al anotar. Para una sentencia mayor está `reservedSql`, y para todas las cuentas a la vez, `reservedByAccount`. En una tarjeta es `null`: su saldo es deuda.
+
+- No se aparta más de lo disponible hoy, ni se saca más de lo que había en esa fecha (`goal_exceeds_balance`). Tampoco con fecha futura.
+- Si el saldo baja después de lo apartado, se avisa (`reserved_over_balance`) y no se impide: el gasto ya pasó. La proyección dice qué día se cruzaría (`firstBelowReserved`).
+- La cuota al mes parte de cómo empezó el mes. Meter dinero no la mueve: baja lo que falta de este mes (`dueThisMonthMinor`).
+- Cerrar devuelve el dinero al disponible y recuerda lo que se juntó; reabrir lo vuelve a apartar.
+- Una cuenta con apartados abiertos no se archiva ni pasa a ser tarjeta. El error trae la lista en `goals`.
+- En un periodo cerrado no se mete ni se saca.
+- **Apartar solo una parte de cada ingreso** no está. Guardar la regla necesita una columna o una tabla. `goals.propose` calcula cuánto tocaría tras una entrada, y `putMany` lo guarda con un toque.
+
+**Dividir.** Una compra que va a varias categorías son varios movimientos de la misma cuenta, fecha, tipo y concepto con el mismo grupo. La suma es siempre la del recibo (prueba de propiedad con secuencias al azar de dividir, repartir, juntar, editar, anular y restaurar).
+
+- El original se conserva con su número y baja de monto. Los demás nacen con los suyos. Todo es una acción.
+- Al juntar, la parte que sobra queda anulada con monto 0. Así la suma de **todas** las filas del grupo da el recibo, y una parte juntada se distingue de una compra anulada. Dividir otra vez la reutiliza.
+- Fecha, concepto, tipo, anular y restaurar son de la compra entera, se pida desde la parte que se pida. Categoría y notas son de cada una. El monto se cambia con `split`. Para pasarla a otra cuenta hay que juntarla antes (`moveToAccount` responde `split_mismatch`, `part_account`).
+- Para deshacer un cambio de reparto se pide `splitOf` antes y se vuelve a pasar a `split`.
+- No se divide el abono o cargo de una deuda, el cumplimiento de un fijo ni una transferencia (`split_mismatch` con `reason`), ni lo que está en una conciliación terminada (`movement_reconciled`). Las guardas están en `assertCanSplit`.
+- Los impuestos se reparten en proporción al monto. Si base e impuesto suman el monto, también lo hacen en cada parte. Al cambiar el reparto, la parte que no cambia de monto conserva los suyos.
+
+Quien lea movimientos para **contar compras** (duplicados, señales, sugerencias de fijos, importar, lotes) usa `receiptHeadSql` y `receiptMinorSql` (`services/receipts.ts`): el recibo entero cuenta una vez, por su total. Quien **suma dinero** no hace nada especial. `TransactionRow.split` trae `{ groupId, part, parts, totalMinor }` en la misma consulta del listado. El CSV añade la columna «Parte» solo si hay alguna.
+
+**Fotos y PDF.** El contenido va aparte de la ficha y se guarda una vez por huella SHA-256, aunque la misma foto esté en varios movimientos. El tipo se saca del contenido, no del nombre.
+
+| Tope | Valor | Error |
+|---|---|---|
+| Por archivo | 8 MB (también en el esquema) | `attachment_too_large`, `file` |
+| Por movimiento o compra dividida | 20 archivos y 32 MB, sin contar lo quitado | `count`, `movement` |
+| Dispositivo lleno | Lo que diga SQLite al escribir | `storage` |
+| Formato | WebP, JPEG, PNG y PDF | `attachment_type`; con `heic`, `empty` o `damaged` si se sabe por qué |
+
+- Quitar oculta, no borra, y sigue ocupando: `usage` lo da aparte (`removedBytes`). Volver a añadir la misma foto la recupera.
+- En una compra dividida la foto es del recibo: queda en la primera parte y se ve desde todas. En una transferencia, desde los dos lados. Al pasar un movimiento a otra cuenta, el nuevo se lleva sus fotos sin guardar el contenido otra vez.
+- En un periodo cerrado se puede añadir el recibo que faltaba, porque no cambia ninguna cifra. Quitarlo, no. A un movimiento anulado no se le añade.
+- `verify` lee cada archivo, de uno en uno, y lo compara con su huella, y cada ficha con la copia que lleva el historial. Un archivo cambiado, ocultado o metido por fuera sale como `attachment_changed`; uno borrado, como `attachment_missing`.
+
+`prepareAttachment(file)` (`src/app/data/photo.ts`) deja listo en el dispositivo lo que se elige o se fotografía. Una foto se vuelve a dibujar siempre: sale derecha, sin metadatos ni ubicación, con 2000 px de lado mayor, en WebP o, donde no se pueda escribir, en JPEG. Un recibo largo conserva 1000 px de ancho, porque a 2000 de alto no se leería. HEIC entra si el navegador lo lee. Un PDF va tal cual, **con sus metadatos**.
+
+Un BLOB cruza los tres adaptadores como `Uint8Array`. En Tauri viaja en base64 dentro de `{ "$blob": … }`: como lista de números, `serde_json` gastaba 32 bytes por cada byte.
+
+**Respaldo con muchas fotos.** Van en base64 dentro del JSON. Medido en Node con fotos de 300 KB que no se pueden comprimir más:
+
+| Fotos | Archivo | Exportar | Restaurar |
+|---|---|---|---|
+| 100 (29 MB) | 39 MB | 2,3 s, pico de 0,6 GB | 5,0 s, pico de 1,1 GB |
+| 250 (73 MB) | 98 MB | 6,1 s, pico de 1,1 GB | 9,3 s, pico de 1,7 GB |
+| 500 (146 MB) | 197 MB | 10,6 s, pico de 1,9 GB | Sin medir; por la pendiente, unos 2,8 GB |
+
+La memoria crece con el tamaño de las fotos porque el archivo entero existe varias veces a la vez: tablas, texto, suma y la relectura que lo comprueba. En un teléfono esto se queda sin memoria mucho antes que en un equipo de escritorio, y en Chromium un texto no puede pasar de 512 MB (unas 1 300 fotos). **Propuesta, sin hacer:** un respaldo que sea un ZIP sin comprimir, con `libro.json` (el formato actual sin la columna `bytes`) y cada foto en `fotos/<sha256>`. El nombre ya es su comprobación, y se escribe y se lee de una en una. Pide subir `formatVersion`, que `backup.inspect` y `restoreAll` reciban un archivo y no un texto, y cifrar por entradas. Hasta entonces, la pantalla de respaldo puede avisar con `attachments.usage()` a partir de unos 50 MB.
+
+Donde no hay OPFS, la base entera se vuelca a IndexedDB tras cada cambio: con muchas fotos, anotar se hace lento.
+
+**Coste.** Con 50 000 movimientos y ninguna compra dividida, en Node, listar, resumir, anotar e importar tardan lo mismo que antes de poder dividir, dentro del ruido de la medida. Anotar sigue en 21 viajes y el listado en 3. Verificar un libro con 500 fotos (146 MB) lleva 1,5 s.
 
 ---
 
@@ -1657,8 +2035,8 @@ Ningún servicio se da por terminado sin sus pruebas en verde. Todas usan `creat
 
 | # | Invariante |
 |---|---|
-| I-1 | Saldo de una cuenta = Σ con signo de sus movimientos **activos** de todo tipo |
-| I-2 | Saldo del espacio = Σ saldos de sus cuentas (incluidas archivadas) |
+| I-1 | Saldo de una cuenta = Σ con signo de sus movimientos **activos** de todo tipo con fecha **hasta hoy**. Lo fechado después va aparte (`scheduledMinor`, «Con lo ya fechado») |
+| I-2 | Total del espacio = Σ saldos de sus cuentas **activas**. Lo que quede en archivadas va aparte (`archivedMinor`, «En cuentas archivadas») |
 | I-3 | Entradas/salidas solo cuentan `income`/`expense`; transferencias y saldo inicial van en líneas propias |
 | I-4 | En el espacio, Σ transferencias entrantes = Σ salientes (activas) |
 | I-5 | Saldo inicial del periodo + saldos iniciales en el periodo + entradas − salidas + transf. entrantes − transf. salientes = saldo final (por cuenta y total) |
@@ -1672,6 +2050,9 @@ Ningún servicio se da por terminado sin sus pruebas en verde. Todas usan `creat
 | I-13 | La suma de los grupos de cualquier resumen = los totales del mismo filtro |
 | I-14 | Nada se escribe en importación ni en captura con total descuadrado sin confirmación explícita |
 | I-15 | Exportar → restaurar produce las mismas filas en todas las tablas respaldadas |
+| I-16 | La suma de todas las filas de una compra dividida, anuladas o no, es la de su recibo |
+| I-17 | Disponible de una cuenta = saldo − apartados abiertos; lo dicen igual cuentas, inicio y proyección |
+| I-18 | Un movimiento está en una conciliación como mucho. Diferencia = saldo del banco − conciliado; terminada ⇒ cero |
 
 ### 4.2 Lista de pruebas
 
@@ -1702,9 +2083,11 @@ Ningún servicio se da por terminado sin sus pruebas en verde. Todas usan `creat
 20. `checksum distinto de una migración aplicada → migration_checksum`
 21. `foreign_keys está activo al abrir (PRAGMA foreign_keys = 1)`
 
+**`src/core/services/balances.test.ts`**: el dinero, definido una vez en `services/balances.ts` (`accountMoney`, `spaceMoney`). Con un movimiento futuro, una cuenta archivada con dinero y una tarjeta con deuda, Cuentas, Inicio, Espacios, arqueo, proyección y avisos dicen lo mismo. Lo disponible es el saldo menos los apartados abiertos; en una tarjeta no existe, así que en el total ni suma ni resta. Ninguna pantalla suma ni ninguna consulta reescribe esas definiciones.
+
 **`src/core/services/accounts.test.ts`**
 22. `saldo = inicial + entradas − salidas ± transferencias, sin anulados`
-23. `saldo del espacio = suma de saldos de cuentas, incluidas archivadas`
+23. `saldo del espacio = suma de los saldos de las cuentas activas; lo archivado va aparte`
 24. `una salida que deja la cuenta en negativo se guarda con aviso negative_balance`
 25. `cuenta archivada conserva movimientos y rechaza nuevos (account_archived)`
 26. `balances asOf excluye movimientos posteriores a la fecha`
@@ -1814,7 +2197,7 @@ Ningún servicio se da por terminado sin sus pruebas en verde. Todas usan `creat
 104. `misma semilla y misma fecha ancla → mismo plan (hash idéntico)`
 105. `colmado cubre 14 meses, tiene transferencias, lotes y anulados, y cumple I-1..I-9`
 
-Además (Oleada 2): las demás pruebas de `demo.test.ts` (cuentas negativa y archivada, campos fusionados/renombrados/desactivados, historial fechado, vistas y panel, despacho y personal con los cinco tipos de campo e importación), `core/services/structure-errors.test.ts` (códigos nuevos), `i18n/audit.test.ts` (textos del historial), `data/restoreCopies.test.ts` (copia previa a restaurar), `app/data/auth.test.ts` (auto-bloqueo) y la de `backup.test.ts` que comprueba que `auth.*` no sale en el respaldo.
+Además (Oleada 2): las demás pruebas de `demo.test.ts` (cuentas negativa y archivada, campos fusionados/renombrados/desactivados, historial fechado, vistas y panel, despacho y personal con los cinco tipos de campo e importación), `core/services/structure-errors.test.ts` (códigos nuevos), `i18n/audit.test.ts` (textos del historial), `data/restoreCopies.test.ts` (copia previa a restaurar), `app/data/auth.test.ts` (auto-bloqueo) y la de `backup.test.ts` que comprueba que `auth.*` no sale en el respaldo. Conciliación (3.12): `core/statements/*.test.ts` (cada formato con su muestra, archivos hostiles, emparejado al azar) y `core/services/reconciliation.test.ts` (de abrir a terminar, lo que queda fijo y deshacer al azar).
 
 **`src/test/architecture.test.ts`**
 106. `core no importa react, DOM, node:* ni otras capas`
@@ -1843,6 +2226,7 @@ export function useCuadraQuery<T>(opts: {
 export function useCuadraMutation<I, O>(fn: (c: Cuadra, input: I) => Promise<Mutation<O>>, opts?: {
   successToast?: string | ((o: O) => string);   // clave i18n
   undo?: (c: Cuadra, o: O) => Promise<unknown>; // toast "Deshacer" (p. ej. anular lo recién creado)
+  moment?: (o: O, input: I) => Moment | null;   // §5.1 «Una voz por hecho»: si una pantalla lo enseña, no sale el aviso
 }): UseMutationResult<Mutation<O>, DomainError, I>;
 
 // src/app/data/CuadraProvider.tsx — puente núcleo → caché
@@ -1889,6 +2273,8 @@ export function useAuth(): { ready; enabled; locked; mustLock; status: AuthStatu
 ```
 
 Optimismo: no hace falta. Una escritura local tarda < 10 ms; la UI espera la promesa y anima el resultado.
+
+**Una voz por hecho.** `src/app/moments` decide qué merece respuesta. `momentOf.ts` es puro: cada tipo tiene un nivel (`response`, `confirm`, `celebrate`), un texto en `i18n/es/moments.ts` y un sello que se calcula de las dos cifras, nunca se supone. La pantalla que termina algo llama a `playMoment(m)`; el componente que lo enseña pregunta con `useMoment(kind, subjectId)` y recibe `play` una sola vez, y `still` al volver. Quien lo enseña habla por él: se anuncia una vez y no sale aviso. Si en 400 ms nadie lo enseña, sale un aviso con el mismo texto. Una `response` (guardar) habla siempre por su aviso, con «Deshacer», y la fila entra con `useMomentIn`. `momentOf(evento)` devuelve hoy `null`: `reason` dice con qué orden se escribió, no qué quedó. Cuando `ChangeEvent` traiga `action` y `facts`, se leen ahí y `MomentProvider` ya los reproduce.
 
 **El día cambia solo.** `src/app/day/DayWatcher.tsx`, uno en `App`, mira el calendario al abrir, al volver a la ventana (`visibilitychange`, `focus`), cada minuto mientras se ve y a medianoche aunque no se vea. Con un día nuevo, del reloj o de la zona, cambia `useToday()` e invalida toda la caché. Con el libro abierto, y una vez por día y espacio, llama a `schedules.runDue()` en cada espacio activo: al abrir, al desbloquear, al aparecer un espacio y al restaurar un respaldo. Si uno falla, los demás siguen y se reintenta al volver a la ventana. Lo que cambia así no rueda ni avisa: `holdStill()` deja quietas las cifras.
 
@@ -2133,7 +2519,8 @@ Si algo falla tras crear el espacio, se borra entero (`workspaces.purge`). Adem�
 | Nómina | Quincenal días 15 y 30: 2 empleados (RD$ 9,500 y 8,000 cada quincena), Caja; doble sueldo en diciembre |
 | Transferencias | Depósito Caja → Banco lunes y jueves (≈ 70 % del efectivo acumulado, redondeado a RD$ 1,000); pago de tarjeta Banco → Tarjeta día 25 |
 | Gastos con tarjeta | 4–8 al mes (combustible, suministros) |
-| Campos | Categoría (según plantilla), Método de pago, Contacto, Número de factura (60 % de compras, `B01########`), Conciliado (sí en el 85 % de lo de Banco con más de 10 días) |
+| Campos | Categoría (según plantilla), Método de pago, Contacto, Número de factura (60 % de compras, `B01########`) |
+| Conciliación | Banco y Tarjeta, terminada a mano hasta fin del mes pasado: «sin conciliar» enseña lo de este mes |
 | Anulados | 6 movimientos con motivo ("Registrado dos veces", "Monto equivocado", "Era de la otra cuenta") y 1 lote de captura anulado entero ("Día duplicado") |
 | Ediciones | 10 movimientos con una edición posterior para que el historial tenga contenido |
 
@@ -2147,7 +2534,7 @@ Un cliente de servicios de un contador independiente; el espacio lleva `ownerNam
 | Ingresos | 6–12 facturas cobradas al mes de 9 clientes ficticios (campo Contacto), RD$ 18,000–160,000, cobros con 0–45 días de retraso respecto a la fecha de la factura (campo fecha "Fecha de factura"), campo NCF (texto) |
 | Gastos | Nómina mensual (5 personas), alquiler de oficina, software (suscripciones), retenciones e impuestos mensuales, publicidad, mantenimiento; Centro de costo (Diseño, Producción, Administración) |
 | Caja chica | Reposición mensual Banco → Caja chica (RD$ 10,000) y 10–20 gastos menores |
-| Conciliado | Sí en lo de más de 15 días; no en el mes actual (para que el filtro guardado "No conciliados" muestre algo) |
+| Conciliación | Banco operativo y Tarjeta empresarial, terminada a mano hasta fin del mes pasado (para que la vista guardada «sin conciliar» muestre algo) |
 | Importación | Un lote `import` de un mes histórico (simula un CSV traído desde Excel) |
 | Anulados | 4 con motivo |
 
@@ -2165,7 +2552,7 @@ Una iglesia mediana (≈ 230 personas el domingo), ficticia y sin denominación:
 | Temporadas | Diciembre fuerte (+30 %, Nochebuena, vigilia, canastas, juguetes, cantata, regalía), enero flojo (−22 %), julio y agosto algo menos; Semana Santa (retiro con inscripciones, Viernes Santo, Domingo de Resurrección con más asistencia), campamento de jóvenes en julio, aniversario en septiembre, Día del Pastor en octubre, Día de las Madres y de los Padres, útiles escolares en agosto, ventas de comida pro-templo |
 | Movimientos entre cuentas | Lunes: lo pro-templo de Caja a la cuenta del fondo y el resto del conteo al banco; jueves: el conteo del miércoles; reposición de la caja chica los días 2 y 16; el día 26, el excedente del banco sobre RD$ 270,000 al fondo |
 | Obra del templo | Materiales cada mes desde el fondo y tres etapas grandes (meses 5, 9 y 13) que dejan el fondo cerca de RD$ 80,000: así el saldo total baja y se recupera |
-| Campos | Los de la plantilla (Categoría, Fondo, Persona o entidad, Método de pago, Recibo n.º, Fecha de la actividad, Asistentes, Conciliado) más **Ministerio** (lista, papel centro de costo) y **Culto o actividad** (lista). Los cinco tipos llevan valores |
+| Campos | Los de la plantilla (Categoría, Fondo, Persona o entidad, Método de pago, Recibo n.º, Fecha de la actividad, Asistentes) más **Ministerio** (lista, papel centro de costo) y **Culto o actividad** (lista). Texto, número, fecha y lista llevan valores |
 | Importación | El estado de la cuenta bancaria del cuarto mes, importado desde una hoja `.xlsx` |
 | Historia | Un diezmo duplicado que se anula, 4 gastos variables anulados con un motivo que cuadra con su cuenta (la transferencia «que parecía no haber salido» se restaura), 8 ediciones (recibo que llega después, pasajes reasignados a acción social, monto corregido con la factura, mes de la factura de luz) y 3 compras a proveedores con tres ediciones cada una; nunca se anulan ni rebajan salarios, alquiler ni aportes (prueba). Fusión «Ministerio juvenil» → «Jóvenes», renombre de un proveedor |
 | Vistas extra | «Diezmos y ofrendas por mes» (fijada), «Gastos por ministerio», «Ayudas sociales del año», «Ofrendas pro-templo y donaciones», «Informe mensual a la directiva» |

@@ -41,7 +41,7 @@ export function OpeningForm({ original }: { original: Transaction }) {
       const unchanged = amountMinor === original.amountMinor && direction === original.direction && date === original.date;
       if (!unchanged) await save.mutateAsync({ amountMinor, direction, date });
       setDirty(false);
-      sheet.close();
+      sheet.back();
     } catch (e) {
       saving.current = false;
       setSaveError(errorMessage(e, tGlobal));

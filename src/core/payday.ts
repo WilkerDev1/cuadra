@@ -18,7 +18,7 @@ export interface PaydayAccount {
   apart?: boolean;
 }
 export type PaydayItem = Pick<AgendaItem, 'key' | 'date' | 'kind' | 'amountMinor' | 'amountIsEstimate' | 'description' | 'accountId' | 'toAccountId' | 'scheduleId'> & {
-  source: AgendaItem['source'] | 'card';
+  source: AgendaItem['source'];
   reason: string | null;
 };
 

@@ -5,12 +5,14 @@ import { Link } from 'react-router';
 import { useDashboard, useWorkspace } from '../../../app/data/hooks';
 import { useT } from '../../../i18n';
 import { formatDate } from '../../../i18n/format';
-import { AmountText, InfoTip, Sparkline } from '../../../ui';
+import { AmountText, InfoTip, MoneyNotes, Sparkline } from '../../../ui';
 import { groupByDay, tail } from '../logic/chart';
 import { mobileOptions } from '../logic/period';
 import { useAttention, useCategoryField, useHomeLinks } from '../useHomeModel';
 import { AccountsStrip } from './AccountsStrip';
 import { HomeEmpty, HomeError, HomeLoading } from './States';
+import { HomeCards } from './HomeCards';
+import { PaydaySlab, usePayday } from './Payday';
 import { Attention, Recent } from './Side';
 import { useCompare, useWidth } from './shared';
 
@@ -24,10 +26,11 @@ export function Mobile() {
   const attention = useAttention(q.data, links);
   const category = useCategoryField();
   const compare = useCompare();
+  const payday = usePayday();
 
   const heading = <h1 className="visually-hidden">{t('home.heading', { name: ws.data?.name ?? '' })}</h1>;
   if (q.isError && q.data === undefined) return <HomeError heading={heading} onRetry={() => void q.refetch()} />;
-  if (q.data === undefined) return <HomeLoading heading={heading} />;
+  if (q.data === undefined || payday === undefined) return <HomeLoading heading={heading} />;
   const d = q.data;
   if (d.isEmpty) return <HomeEmpty heading={heading} recordHref={links.record} />;
 
@@ -45,14 +48,17 @@ export function Mobile() {
   return (
     <div className="home home--mob">
       {heading}
-      <section className="home-mslab" aria-label={t('home.balance.label')}>
+      {payday !== null ? <PaydaySlab payday={payday} balanceMinor={d.balance.totalMinor} currency={d.currency} /> : <section className="home-mslab" aria-label={t('home.balance.label')}>
         <p className="home-slab__label">{t('home.balance.label')}</p>
         <AmountText minor={d.balance.totalMinor} size="hero" highlight animate onForest currency={d.currency} />
+        <MoneyNotes todayMinor={d.balance.totalMinor} scheduledMinor={d.balance.scheduledMinor} archivedMinor={d.balance.archivedMinor} currency={d.currency} onForest />
         {trend.length > 1 ? <HeroSpark values={trend} label={t('home.balance.trend', { period: monthName })} /> : null}
         <p className="home-mslab__meta">
           {t('home.balance.accounts', { n: d.accounts.length, date: formatDate(d.today).replace(/ \d{4}$/, '') })}
         </p>
-      </section>
+      </section>}
+
+      <HomeCards skip="payday" />
 
       <section className="home-month" aria-labelledby="home-month-h">
         <div className="home-sec-head">

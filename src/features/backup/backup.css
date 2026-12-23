@@ -190,6 +190,23 @@
   block-size: 1rem;
   margin-block-start: 0.15em;
 }
+/* Lo que se comprobó: el sello y, al lado, qué archivo es */
+.bk-proof {
+  display: flex;
+  gap: var(--s-4);
+  align-items: flex-start;
+  min-block-size: 3rem;
+}
+.bk-proof__text {
+  display: grid;
+  gap: var(--s-1);
+  min-inline-size: 0;
+  animation: ui-fade-in var(--motion-effects) both;
+}
+.bk-proof__title {
+  margin: 0;
+  font: var(--type-title-md);
+}
 .bk-result {
   margin: 0;
   color: var(--ink-2);

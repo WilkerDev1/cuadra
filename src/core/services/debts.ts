@@ -6,6 +6,7 @@
 //   - no cuenta si se anuló, si su movimiento está anulado o si le cambiaron el sentido.
 // Así, anular un pago devuelve la deuda sola y restaurarlo la vuelve a bajar.
 import { DomainError } from '../errors';
+import { debtCleared } from '../facts';
 import { MAX_MINOR, Money } from '../money';
 import type { SqlExecutor } from '../ports';
 import { insertSql, recordValues, selectColumns, type DebtEntryRecord } from '../sql/rows';
@@ -262,7 +263,7 @@ function assertOption(ws: WorkspaceContext, role: 'contact' | 'category', option
 }
 
 /** El movimiento de una deuda lleva su contacto, para que informes y filtros por persona lo encuentren. */
-function withContact(ws: WorkspaceContext, contactId: Id | null, values: FieldValues | undefined): FieldValues | undefined {
+export function withContact(ws: WorkspaceContext, contactId: Id | null, values: FieldValues | undefined): FieldValues | undefined {
   const option = contactId === null ? undefined : ws.options.get(contactId);
   const field = option && ws.fields.get(option.field_id);
   if (!field || field.deactivated_at !== null || option.deactivated_at !== null || values?.[field.id] !== undefined) return values;
@@ -309,7 +310,7 @@ const movementOf = (t: Transaction): DebtEntryMovement => ({
   status: t.status,
 });
 
-interface AddedEntry {
+export interface AddedEntry {
   entryId: Id;
   movement: DebtEntryMovement | null;
   changes: AuditRecordInput['changes'];
@@ -317,7 +318,8 @@ interface AddedEntry {
   date: IsoDate;
 }
 
-async function addEntry(ctx: UowCtx, ws: WorkspaceContext, debt: DebtSummary, kind: DebtEntry['kind'], input: DebtChargeInput): Promise<AddedEntry> {
+/** Añade una línea a la deuda, con su movimiento si hace falta. Sin historial: lo escribe quien llama. */
+export async function addEntry(ctx: UowCtx, ws: WorkspaceContext, debt: DebtSummary, kind: DebtEntry['kind'], input: DebtChargeInput): Promise<AddedEntry> {
   const note = cleanNote(input.note);
   let movement: DebtEntryMovement | null = null;
   let amountMinor: Minor | null;
@@ -363,6 +365,33 @@ async function addEntry(ctx: UowCtx, ws: WorkspaceContext, debt: DebtSummary, ki
     changes: [...added.changes, ...changes],
     amountMinor: amountMinor ?? movement!.amountMinor,
     date,
+  };
+}
+
+/** Valida y escribe una deuda sin líneas, dentro de la transacción de quien llama. Sin historial: devuelve sus líneas. */
+export async function insertDebt(
+  ctx: UowCtx,
+  ws: WorkspaceContext,
+  input: { side: DebtSide; contactId?: Id | null; name?: string; notes?: string; dueDate?: IsoDate | null },
+): Promise<{ debt: DebtSummary; changes: AuditRecordInput['changes'] }> {
+  const contactId = input.contactId ?? null;
+  const notes = input.notes ?? '';
+  const dueDate = input.dueDate ?? null;
+  assertOption(ws, 'contact', contactId);
+  const name = cleanDebtName(input.name ?? (contactId === null ? undefined : ws.options.get(contactId)?.label));
+  const now = ctx.clock.now().toISOString();
+  const id = ctx.ids.next();
+  await ctx.tx.run(
+    insertSql('debts'),
+    recordValues('debts', {
+      id, workspace_id: ws.workspace.id, side: input.side, name, notes, due_date: dueDate, settled_at: null, settled_as: null, created_at: now, updated_at: now,
+      contact_option_id: contactId,
+    }),
+  );
+  ctx.touch('debts');
+  return {
+    debt: await requireDebt(ctx.tx, id),
+    changes: [{ entityId: id, path: '*', new: { side: input.side, name, notes, dueDate, ...(contactId === null ? {} : { contactId }) } }],
   };
 }
 
@@ -413,6 +442,7 @@ export function createDebtsService(deps: CoreDeps): DebtsService {
       });
       const after = await requireDebt(ctx.tx, id);
       if (kind === 'payment') warnOverpaid(ctx, after);
+      ctx.fact(debtCleared(after, debt, after));
       const entry = (await loadEntries(ctx.tx, id)).find((e) => e.id === added.entryId)!;
       return { debt: after, entry, transaction: added.movement };
     });
@@ -439,35 +469,15 @@ export function createDebtsService(deps: CoreDeps): DebtsService {
       return mutate(deps, input.workspaceId, 'debts.create', async (ctx) => {
         const ws = await loadWorkspaceContext(ctx.tx, input.workspaceId);
         if (ws.workspace.archived_at !== null) throw new DomainError('workspace_archived', { workspaceId: input.workspaceId });
-        assertOption(ws, 'contact', contactId);
-        const name = cleanDebtName(input.name ?? (contactId === null ? undefined : ws.options.get(contactId)?.label));
-        const now = ctx.clock.now().toISOString();
-        const id = ctx.ids.next();
-        await ctx.tx.run(
-          insertSql('debts'),
-          recordValues('debts', {
-            id,
-            workspace_id: input.workspaceId,
-            side: input.side,
-            name,
-            notes,
-            due_date: dueDate,
-            settled_at: null,
-            settled_as: null,
-            created_at: now,
-            updated_at: now,
-            contact_option_id: contactId,
-          }),
-        );
-        ctx.touch('debts');
-        const debt = await requireDebt(ctx.tx, id);
+        const { debt, changes } = await insertDebt(ctx, ws, { side: input.side, contactId, notes, dueDate, ...(input.name === undefined ? {} : { name: input.name }) });
+        const { id, name } = debt;
         const added = input.initial === undefined ? null : await addEntry(ctx, ws, debt, 'charge', input.initial);
         await record(ctx, debt, {
           action: 'create',
           message: 'audit.debt.create',
           accountId: added?.movement?.accountId ?? null,
           params: { name, side: input.side, ...(added ? { amountMinor: added.amountMinor } : {}) },
-          changes: [{ entityId: id, path: '*', new: { side: input.side, name, notes, dueDate, ...(contactId === null ? {} : { contactId }) } }, ...(added?.changes ?? [])],
+          changes: [...changes, ...(added?.changes ?? [])],
         });
         return requireDebt(ctx.tx, id);
       });

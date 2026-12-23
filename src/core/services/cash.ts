@@ -7,6 +7,7 @@ import type { SqlExecutor } from '../ports';
 import { insertSql, recordValues, selectColumns, toCurrency, type AccountRecord, type CashCountRecord } from '../sql/rows';
 import type { CashCount, FieldValues, Id, IsoDate, Minor, Mutation } from '../types';
 import { mutate, readTx, type CoreDeps } from '../uow';
+import { accountMoney } from './balances';
 import { insertMovements } from './transactions';
 import { assertMaxLength, loadWorkspaceContext, MAX_NOTES_LENGTH } from './validation';
 import { requireWorkspace } from './workspaces';
@@ -89,14 +90,8 @@ export function createCashService(deps: CoreDeps): CashService {
     if (account === undefined) throw new DomainError('not_found', { entity: 'account', id: accountId });
     return account;
   }
-  async function balance(tx: SqlExecutor, accountId: Id): Promise<Minor> {
-    const row = await tx.get<{ b: number }>(
-      `SELECT COALESCE(SUM(CASE direction WHEN 'in' THEN amount_minor ELSE -amount_minor END), 0) AS b
-       FROM transactions WHERE account_id = ? AND status = 'active' AND date <= ?`,
-      [accountId, deps.clock.today()],
-    );
-    return Number(row?.b ?? 0);
-  }
+  const balance = async (tx: SqlExecutor, accountId: Id): Promise<Minor> =>
+    (await accountMoney(tx, [accountId], deps.clock.today())).get(accountId)?.balanceMinor ?? 0;
   async function find(tx: SqlExecutor, where: string, params: Array<string | number>, limit: number): Promise<CashCount[]> {
     const rows = await tx.all<CashCountRecord>(
       `SELECT ${selectColumns('cash_counts')} FROM cash_counts WHERE ${where} ORDER BY created_at DESC, id DESC LIMIT ?`, [...params, limit]);

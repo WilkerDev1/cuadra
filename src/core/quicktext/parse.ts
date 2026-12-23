@@ -1,17 +1,17 @@
 // Texto en español → borradores de movimiento (PLAN-0.2 §4). Determinista, sin red y sin dependencias: reglas y las
 // costumbres del propio libro. Ante la duda deja el dato vacío; nunca inventa un monto y nunca guarda nada.
-import { normalizeSearch } from '../text';
-import type { AppliesTo, Field, FieldOption, FieldValue, Id } from '../types';
+import { autofill, fieldsFor, usableOptions, type Filled, type PartialDraft } from '../autofill';
+import type { Field, FieldValue, Id } from '../types';
 import { chooseAmount, scanAmounts, type AmountHit } from './amounts';
 import { calmCaps, findParty, lastDigits } from './bank';
-import { buildConcept, conceptWords, sentence } from './concept';
+import { buildConcept, sentence } from './concept';
 import { scanDates, scanMasks, type DateHit } from './dates';
 import { pickVerb, scanVerbs, type VerbHit } from './kind';
 import { MAX_TEXT } from './limits';
 import { isTotalLine, splitEntries, type Entry } from './lines';
 import { best, dropCovered, findAccounts, findCategoryWords, findNames, LEVEL_CONFIDENCE, type AccountHit, type NameHit } from './match';
 import { extendBack, fold, overlaps, touchesAny } from './text';
-import type { Confidence, QuickDraft, QuickKind, QuickMissing, QuickSuggestion, QuickTextContext, QuickTextResult, Span, Understood } from './types';
+import type { Confidence, QuickDraft, QuickKind, QuickMissing, QuickTextContext, QuickTextResult, Span, Understood } from './types';
 
 type Accounts = QuickTextContext['accounts'];
 interface Hints {
@@ -246,11 +246,6 @@ function resolveMove(verb: VerbHit | null, found: readonly AccountHit[], account
 
 // ── Campos ────────────────────────────────────────────────────────────────────────────
 
-const usableOptions = (f: Field, kind: QuickKind | undefined): FieldOption[] =>
-  f.options.filter((o) => o.active && o.mergedIntoId === null && fits(o.appliesTo, kind));
-const fits = (a: AppliesTo, kind: QuickKind | undefined): boolean => a === 'both' || kind === undefined || kind === 'transfer' || (a === 'in') === (kind === 'income');
-const fieldsFor = (fields: readonly Field[], kind: QuickKind | undefined): Field[] => fields.filter((f) => f.active && fits(f.appliesTo, kind));
-
 /** «Categoría: Agua», «Cliente: Ana»: el nombre del campo y dos puntos. */
 function readLabelledFields(text: string, folded: string, e: Span, fields: readonly Field[], d: QuickDraft, consumed: Span[]): void {
   for (const f of fieldsFor(fields, d.kind?.value)) {
@@ -321,39 +316,29 @@ function describeFromContact(d: QuickDraft, fields: readonly Field[]): void {
 
 // ── Costumbres del libro ──────────────────────────────────────────────────────────────
 
+/** El borrador tal como lo entienden `autofill` y `matchExpected`. */
+export function partialOf(d: QuickDraft): PartialDraft {
+  const values = Object.entries(d.values);
+  return {
+    kind: d.kind?.value ?? null,
+    accountId: d.accountId?.value ?? null,
+    toAccountId: d.toAccountId?.value ?? null,
+    amountMinor: d.amountMinor?.value ?? null,
+    date: d.date?.value ?? null,
+    description: d.description?.value ?? null,
+    values: Object.fromEntries(values.map(([id, v]) => [id, v.value])),
+    guessed: new Set(values.filter(([, v]) => v.confidence !== 'high').map(([id]) => id)),
+  };
+}
+
 function applyHistory(d: QuickDraft, ctx: QuickTextContext): void {
-  if (d.description === null) return;
-  const kind = d.kind?.value;
-  const pool = ctx.suggestions.filter((s) => kind === undefined || s.kind === kind);
-  const key = normalizeSearch(d.description.value);
-  const same = pool.filter((s) => normalizeSearch(s.description) === key).sort((a, b) => b.uses - a.uses);
-  let past: QuickSuggestion | undefined = same[0];
-  const exact = past !== undefined;
-  // El mismo concepto usado como entrada y como salida no decide el tipo.
-  if (exact && kind === undefined && same.some((s) => s.kind !== past!.kind)) return;
-  if (past === undefined) {
-    const words = conceptWords(d.description.value);
-    if (words.length === 0) return;
-    const alike = pool.filter((s) => {
-      const theirs = conceptWords(s.description);
-      return theirs.length > 0 && words.every((w) => theirs.includes(w));
-    });
-    // Parecidos que no coinciden en el tipo no enseñan nada.
-    if (new Set(alike.map((s) => s.kind)).size > 1) return;
-    past = alike.sort((a, b) => b.uses - a.uses)[0];
-  }
-  if (past === undefined) return;
-  const from = <T>(value: T): Understood<T> => ({ value, source: 'history', spans: d.description!.spans, confidence: exact ? 'medium' : 'low' });
-  if (d.kind === null) d.kind = from<QuickKind>(past.kind);
-  if (exact && d.accountId === null && ctx.accounts.some((a) => a.id === past!.accountId && a.archivedAt === null)) d.accountId = from(past.accountId);
-  for (const f of fieldsFor(ctx.fields, d.kind.value)) {
-    const v = past.lastValues[f.id];
-    if (f.type !== 'list' || v?.type !== 'list' || (!exact && f.role !== 'category')) continue;
-    if (!usableOptions(f, d.kind.value).some((o) => o.id === v.optionId)) continue;
-    const now = d.values[f.id];
-    // Lo escrito con el nombre entero manda; una deducción cede ante lo que ya se hizo con ese mismo concepto.
-    if (now === undefined || (exact && f.role === 'category' && now.confidence !== 'high')) d.values[f.id] = from<FieldValue>(v);
-  }
+  const { description } = d;
+  if (description === null) return;
+  const filled = autofill(partialOf(d), { habits: ctx.suggestions, fields: ctx.fields, accounts: ctx.accounts });
+  const from = <T>({ value, confidence }: Filled<T>): Understood<T> => ({ value, source: 'history', spans: description.spans, confidence });
+  if (d.kind === null && filled.kind !== null) d.kind = from(filled.kind);
+  if (d.accountId === null && filled.accountId !== null) d.accountId = from(filled.accountId);
+  for (const [id, v] of Object.entries(filled.values)) if (v.source !== 'said') d.values[id] = from(v);
 }
 
 // ── Renglones en columnas: «15/11/2026 | salida | 1500 | Luz | Banco» ─────────────────

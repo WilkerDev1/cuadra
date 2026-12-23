@@ -27,6 +27,27 @@ export default {
   'audit.subscription.cancel': 'Se marcó como cancelada «{description}» desde el {on}',
   'audit.subscription.resume': 'Volvió la suscripción «{description}»',
 
+  'audit.profile.change': 'Se cambió para qué se usa «{name}»',
+
+  // ── San ──
+  'audit.san.create': 'Se anotó el san «{name}», de {numbers} números',
+  'audit.san.edit': 'Se cambió el san «{name}»',
+  'audit.san.member': 'En el san «{name}», el número {number} es de {member}',
+  'audit.san.paid': 'En el san «{name}», el número {number} puso la ronda {round}',
+  'audit.san.unpaid': 'En el san «{name}», se quitó la marca del número {number} en la ronda {round}',
+  'audit.san.put': 'Se puso una cuota en el san «{name}»',
+  'audit.san.receive': 'Se cobró la mano del san «{name}»',
+  'audit.san.close': 'Se cerró el san «{name}»',
+  'audit.san.write_off': 'Se cerró el san «{name}» y se dio por perdido lo pendiente',
+  'audit.san.reopen': 'Se volvió a abrir el san «{name}»',
+
+  // ── Tarjetas y cuentas partidas ──
+  'audit.card.terms': 'Se puso el corte de «{name}»: corta el {closingDay} y se paga antes del {dueDay}',
+  'audit.card.clear': 'Se quitó el corte de «{name}»',
+  'audit.transferTax': 'Se anotó «{description}» con el impuesto de la transferencia',
+  'audit.share.mine': 'Se partió «{description}» con {names}',
+  'audit.share.theirs': 'Se anotó mi parte de «{description}», que pagó {names}',
+
   // ── Compras divididas ──
   'audit.split.create': 'Se anotó el n.º {seq}, dividido en {parts} partes: {description}',
   'audit.split.split': 'Se dividió el n.º {seq} en {parts} partes: {description}',
@@ -49,6 +70,7 @@ export default {
   // ── Respaldo ──
   'audit.backup.restore': 'Se restauró un respaldo del {backupCreatedAt}',
   'audit.workspace.import': 'Se importó el espacio «{sourceName}» desde un respaldo como «{name}»',
+  'audit.workspace.import_paused': 'Se importó el espacio «{sourceName}» desde un respaldo como «{name}», con sus fijos automáticos en pausa',
 
   // ── Contador ──
   'audit.question.ask': 'Se preguntó: {text}',
@@ -104,6 +126,7 @@ export default {
   'audit.schedule.resume': '{skipped, plural, =0 {Se reanudó el fijo «{description}»} one {Se reanudó el fijo «{description}» (se omitió # fecha de la pausa)} other {Se reanudó el fijo «{description}» (se omitieron # fechas de la pausa)}}',
   'audit.schedule.end': 'Se terminó el fijo «{description}»',
   'audit.schedule.post': 'Se registró el n.º {seq} de un fijo: {description}',
+  'audit.schedule.link': 'El n.º {seq} se enlazó con el fijo «{description}»',
   'audit.schedule.auto': 'Se registró solo el n.º {seq}: {description}',
   'audit.schedule.post_many': '{count, plural, one {Se registró # fecha de los fijos} other {Se registraron # fechas de los fijos}}',
   'audit.schedule.skip': 'Se omitió «{description}» del {dueDate}',
@@ -133,6 +156,13 @@ export default {
   'audit.cash.match': 'Se contó «{name}» y cuadró',
   'audit.cash.count': 'Se contó «{name}» y no cuadró',
   'audit.cash.adjusted': 'Se contó «{name}» y se anotó el ajuste n.º {seq}',
+  'audit.statement.start': 'Se empezó a conciliar «{name}» hasta el {through}',
+  'audit.statement.record': '{count, plural, one {Se anotó # movimiento desde el estado de cuenta de «{name}»} other {Se anotaron # movimientos desde el estado de cuenta de «{name}»}}',
+  'audit.statement.group': 'Se emparejaron {count} líneas del banco con un movimiento en «{name}»',
+  'audit.statement.ignore': '{count, plural, one {Se dejó fuera # línea del banco} other {Se dejaron fuera # líneas del banco}} en «{name}»: {reason}',
+  'audit.statement.done': 'Se concilió «{name}» hasta el {through}',
+  'audit.statement.reopen': 'Se reabrió la conciliación de «{name}» hasta el {through}',
+  'audit.statement.discard': 'Se descartó la conciliación de «{name}» hasta el {through}',
   'audit.signal.review': 'Se marcó una señal como revisada',
   'audit.signal.review_note': 'Se marcó una señal como revisada: {note}',
   'audit.signal.unreview': 'Una señal volvió a quedar sin revisar',

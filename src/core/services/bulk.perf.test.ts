@@ -4,6 +4,7 @@ import { afterAll, beforeAll, expect, it } from 'vitest';
 import { createTestCuadra, type TestCuadra } from '../../test/harness';
 import type { Id } from '../types';
 import { countRows } from './movements.testkit';
+import { cpuNow } from '../../test/cpu';
 
 const N = 10_000;
 const BUDGET_MS = 15_000;
@@ -38,9 +39,9 @@ it(`${N} movimientos en una sola acción`, async () => {
   const c = h.cuadra;
   const times: Record<string, number> = {};
   const time = async <T>(name: string, fn: () => Promise<T>): Promise<T> => {
-    const t0 = performance.now();
+    const t0 = cpuNow();
     const out = await fn();
-    times[name] = Math.round(performance.now() - t0);
+    times[name] = Math.round(cpuNow() - t0);
     return out;
   };
   const input = { workspaceId: ws, select: { filter: {} }, set: { [category]: { type: 'list' as const, optionId: options[0]! } } };

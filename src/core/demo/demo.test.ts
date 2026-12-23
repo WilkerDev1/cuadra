@@ -9,6 +9,7 @@ import type { DemoProgress, DemoSeedResult } from '../services/demo';
 import type { DateRange, Id, Mutation, StatementLine } from '../types';
 import { countPlanTransactions, DEMO_PROFILES, DEMO_SEED, hashPlan, planDemo, recordedOn, type DemoPlan } from './index';
 import { percentOf, roundToUnit } from './prng';
+import { cpuNow } from '../../test/cpu';
 
 const ANCHOR = '2026-11-27';
 const PROFILES = ['colmado', 'despacho', 'personal', 'iglesia'] as const;
@@ -152,7 +153,7 @@ describe('plan de datos de ejemplo (puro)', () => {
     }
     // Dimensiones de una iglesia: ministerio, culto o actividad, fondo y forma de pago.
     const used = new Set(p.items.flatMap((i) => (i.t === 'tx' || i.t === 'transfer' ? Object.keys(i.values ?? {}) : i.rows.flatMap((r) => Object.keys(r.values)))));
-    for (const k of ['categoria', 'fondo', 'ministerio', 'culto', 'metodo_pago', 'recibo', 'fecha_actividad', 'asistentes', 'conciliado', 'contacto']) expect(used.has(k), k).toBe(true);
+    for (const k of ['categoria', 'fondo', 'ministerio', 'culto', 'metodo_pago', 'recibo', 'fecha_actividad', 'asistentes', 'contacto']) expect(used.has(k), k).toBe(true);
     expect(p.extraAccounts.map((a) => a.key)).toContain('fondo_construccion');
   });
 
@@ -392,9 +393,9 @@ describe('demo.seedAll', () => {
   beforeAll(async () => {
     h = await createTestCuadra({ today: ANCHOR });
     h.cuadra.subscribe((e) => events.push(e));
-    const t0 = performance.now();
+    const t0 = cpuNow();
     results = await h.cuadra.demo.seedAll({ onProgress: (p) => progress.push(p) });
-    elapsedMs = performance.now() - t0;
+    elapsedMs = cpuNow() - t0;
     PROFILES.forEach((p, i) => (ws[p] = results[i]!.value.workspace.id));
   }, 120_000);
   afterAll(async () => {
@@ -498,17 +499,18 @@ describe('demo.seedAll', () => {
     }
   });
 
-  it('cuentas: la tarjeta del colmado en negativo con su aviso y una cuenta archivada', async () => {
+  it('cuentas: la tarjeta del colmado con deuda, que no es un aviso, y una cuenta archivada', async () => {
     const accounts = await h.cuadra.accounts.list(ws.colmado, { includeArchived: true });
     const card = accounts.find((a) => a.name === 'Tarjeta de crédito');
-    expect(card?.isNegative).toBe(true);
-    expect(results[0]!.warnings).toContainEqual({ code: 'negative_balance', accountId: card!.id, balanceAfterMinor: card!.balanceMinor });
+    expect(card?.balanceMinor).toBeLessThan(0);
+    expect(card?.isNegative).toBe(false);
+    expect(results[0]!.warnings.filter((w) => w.code === 'negative_balance')).toEqual([]);
     const archived = accounts.filter((a) => a.archivedAt !== null);
     expect(archived.map((a) => a.name)).toEqual(['Cuenta de ahorro anterior']);
     expect(archived[0]?.balanceMinor).toBe(0);
     for (const a of accounts.filter((x) => x.type !== 'card')) expect(a.balanceMinor, a.name).toBeGreaterThanOrEqual(0);
     const dash = await h.cuadra.queries.dashboard(ws.colmado);
-    expect(dash.attention.negativeAccounts.map((a) => a.id)).toContain(card!.id);
+    expect(dash.attention.negativeAccounts).toEqual([]);
   });
 
   it('entradas, salidas, transferencias y saldos iniciales en cada espacio', async () => {
@@ -553,40 +555,40 @@ describe('demo.seedAll', () => {
       expect(action.items).toHaveLength(1);
       expect(action.items[0]?.batchId).toBe(imports[0]!.id);
     }
-    // Lo importado lleva valores de los cinco tipos de campo (la hoja traía una columna por campo).
+    // Lo importado lleva valores de los cuatro tipos de campo del despacho (la hoja traía una columna por campo).
     const types = await h.driver.all<{ type: string }>(
       `SELECT DISTINCT f.type FROM transaction_field_values v JOIN transactions t ON t.id = v.transaction_id JOIN batches b ON b.id = t.batch_id
        JOIN fields f ON f.id = v.field_id WHERE b.workspace_id = ? AND b.source = 'import' ORDER BY f.type`,
       [ws.despacho],
     );
-    expect(types.map((t) => t.type)).toEqual(['bool', 'date', 'list', 'number', 'text']);
+    expect(types.map((t) => t.type)).toEqual(['date', 'list', 'number', 'text']);
   });
 
-  it('campos de los cinco tipos con valores; ITBIS como dimensión del despacho; conciliado sí y no', async () => {
-    for (const profile of ['colmado', 'despacho', 'iglesia'] as const) {
+  it('campos de los cinco tipos con valores; ITBIS como dimensión del despacho; el banco conciliado hasta el mes pasado', async () => {
+    for (const profile of ['colmado', 'despacho', 'iglesia', 'personal'] as const) {
       const types = await h.driver.all<{ type: string }>(
         `SELECT DISTINCT f.type FROM transaction_field_values v JOIN fields f ON f.id = v.field_id WHERE f.workspace_id = ? ORDER BY f.type`,
         [ws[profile]],
       );
-      expect(types.map((t) => t.type), profile).toEqual(['bool', 'date', 'list', 'number', 'text']);
+      expect(types.map((t) => t.type), profile).toEqual(profile === 'personal' ? ['bool', 'date', 'list'] : ['date', 'list', 'number', 'text']);
     }
     const itbis = (await h.cuadra.fields.list(ws.despacho)).find((f) => f.label === 'ITBIS')!;
     expect(itbis.type).toBe('list');
     const byItbis = await h.cuadra.queries.summarize(ws.despacho, { filter: { kinds: ['income'] }, groupBy: { by: 'field', fieldId: itbis.id } });
     expect(byItbis.groups.filter((g) => g.inMinor > 0).length).toBeGreaterThanOrEqual(2);
-    const conciliado = await h.driver.all<{ b: number; n: number }>(
-      `SELECT v.value_bool AS b, COUNT(*) AS n FROM transaction_field_values v JOIN fields f ON f.id = v.field_id
-       WHERE f.workspace_id = ? AND f.key = 'conciliado' GROUP BY v.value_bool ORDER BY b`,
-      [ws.despacho],
-    );
-    expect(conciliado.map((c) => Number(c.b))).toEqual([0, 1]);
-    // Nada del mes en curso está conciliado (el filtro "No conciliados" muestra algo).
-    const thisMonth = await h.driver.get<{ n: number }>(
-      `SELECT COUNT(*) AS n FROM transactions t JOIN transaction_field_values v ON v.transaction_id = t.id JOIN fields f ON f.id = v.field_id
-       WHERE t.workspace_id = ? AND f.key = 'conciliado' AND v.value_bool = 1 AND t.date >= ?`,
-      [ws.despacho, `${ANCHOR.slice(0, 7)}-01`],
-    );
-    expect(Number(thisMonth?.n)).toBe(0);
+    // Cada cuenta que se concilia va al día hasta el mes pasado, y «sin conciliar» solo enseña el mes en curso.
+    const firstDay = `${ANCHOR.slice(0, 7)}-01`;
+    for (const profile of PROFILES) {
+      const plan = await h.cuadra.demo.plan(profile);
+      const done = (await h.cuadra.reconciliation.status(ws[profile])).filter((a) => a.statementId !== null);
+      expect(done.map((a) => [a.throughDate, a.openStatementId]), profile).toEqual(plan.reconciled.map(() => [addDays(firstDay, -1), null]));
+      for (const a of done) {
+        const left = await h.cuadra.queries.listTransactions(ws[profile], { filter: { accountIds: [a.accountId], reconciled: false }, limit: 500 });
+        expect(left.items.length, profile).toBeGreaterThan(0);
+        expect(left.items.every((t) => t.date >= firstDay), profile).toBe(true);
+      }
+      expect((await h.cuadra.integrity.verify(ws[profile])).problems, profile).toEqual([]);
+    }
   });
 
   it('iglesia: conteos con total de control (tres descuadrados y uno anulado entero), saldo por fondo y gastos por ministerio', async () => {
@@ -873,9 +875,9 @@ describe('demo.seed (un perfil) y rendimiento', () => {
           return f(...args);
         };
       }
-      const t0 = performance.now();
+      const t0 = cpuNow();
       const r = await h.cuadra.demo.seed('colmado');
-      const ms = performance.now() - t0;
+      const ms = cpuNow() - t0;
       const perTx = calls / r.value.transactions;
       console.info(`[demo] colmado: ${r.value.transactions} movimientos, ${calls} idas al driver (${perTx.toFixed(2)} por movimiento), ${Math.round(ms)} ms`);
       expect(perTx).toBeLessThan(5);

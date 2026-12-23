@@ -3,11 +3,12 @@
 // formulario vertical (Tipo, Monto, Concepto, Cuenta, Fecha, campos, Notas) con Ctrl+Enter / Ctrl+Shift+Enter.
 import { CalendarDays, ChevronDown, Lock, SlidersHorizontal } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router';
 import { errorMessage } from '../../../app/data/errorMessage';
 import { useAccounts, useFormSchema, useWorkspaceId, useWorkspaceSetting } from '../../../app/data/hooks';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
+import { recordSaved } from '../../../app/moments';
 import { useSheet } from '../../../app/registry/sheet';
+import { useGo } from '../../../app/registry/navigation';
 import { addDays, type FieldValue, type Id, type Minor, type Transaction, type TxDraft, type TxPatch } from '../../../core';
 import { t as tGlobal, useT } from '../../../i18n';
 import { formatDate } from '../../../i18n/format';
@@ -38,6 +39,7 @@ import { focusPart } from './focusPart';
 import { QuickText } from './QuickText';
 import { MiniTape, type TapeLine } from './Tape';
 import { SoftWarnings } from './SoftWarnings';
+import { useTransferTax } from './useTransferTax';
 
 type Panel = 'account' | 'date' | 'fields' | null;
 type SegValue = 'income' | 'expense' | 'transfer';
@@ -63,7 +65,7 @@ export interface EntryQuick {
 export function EntryForm({ initial, original, quick }: EntryFormProps) {
   const t = useT('capture');
   const ws = useWorkspaceId();
-  const navigate = useNavigate();
+  const go = useGo();
   const sheet = useSheet();
   const keypad = useKeypadMode();
   const today = useToday();
@@ -125,13 +127,15 @@ export function EntryForm({ initial, original, quick }: EntryFormProps) {
   const create = useCuadraMutation((c, d: TxDraft) => c.transactions.create(d), {
     successToast: (tx) => ({ key: 'capture.toast.saved', params: { amount: money(tx.amountMinor, tx.kind), account: accountName(tx.accountId) } }),
     undo: (c, tx) => c.transactions.void(tx.id, tGlobal('capture.undoReason')),
+    moment: (tx) => recordSaved(tx.id),
     errorToast: false,
   });
   const update = useCuadraMutation((c, input: { id: Id; patch: TxPatch }) => c.transactions.update(input.id, input.patch), {
     successToast: 'capture.toast.updated',
     errorToast: false,
   });
-  const busy = create.isPending || update.isPending;
+  const tax = useTransferTax({ enabled: !editing, state, minor, fields, account: accounts.find((a) => a.id === state.accountId) });
+  const busy = create.isPending || update.isPending || tax.busy;
 
   const patch = (next: Partial<EntryState>) => {
     setState((s) => ({ ...s, ...next }));
@@ -151,7 +155,7 @@ export function EntryForm({ initial, original, quick }: EntryFormProps) {
       if (state.expr !== '') q.set('monto', state.expr);
       if (state.accountId !== null) q.set('cuenta', state.accountId);
       setDirty(false);
-      void navigate(`/e/${ws}/transferencia?${q.toString()}`, { replace: true });
+      go(`/e/${ws}/transferencia?${q.toString()}`, { replace: true });
       return;
     }
     if (kind === state.kind) return;
@@ -257,7 +261,7 @@ export function EntryForm({ initial, original, quick }: EntryFormProps) {
         const p = buildPatch(original, state, amount, fields, fromFields);
         if (!isEmptyPatch(p)) await update.mutateAsync({ id: original.id, patch: p });
         setDirty(false);
-        sheet.close();
+        sheet.back();
         return;
       }
       const d = buildTxDraft(state, amount, fields);
@@ -265,7 +269,7 @@ export function EntryForm({ initial, original, quick }: EntryFormProps) {
         saving.current = false;
         return;
       }
-      const r = await create.mutateAsync(d);
+      const r = { value: tax.on ? (await tax.pay(d)).value.payment : (await create.mutateAsync(d)).value };
       void saveLastKind(state.kind).catch(() => undefined);
       void saveLastAccount(d.accountId).catch(() => undefined);
       if (another) {
@@ -284,7 +288,7 @@ export function EntryForm({ initial, original, quick }: EntryFormProps) {
         saving.current = false;
       } else {
         setDirty(false);
-        sheet.close();
+        sheet.back();
       }
     } catch (e) {
       // Al cerrar la hoja sigue en true: un toque tardío no debe anotar otra vez.
@@ -347,6 +351,7 @@ export function EntryForm({ initial, original, quick }: EntryFormProps) {
     );
   const warningsView = (
     <>
+      {tax.view}
       {staleView}
       <SoftWarnings warnings={warnings} />
     </>

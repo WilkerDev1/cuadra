@@ -84,10 +84,10 @@ export const test = base.extend<Fixtures>({
 
 export { expect };
 
-/** Bienvenida → «Ver con datos de ejemplo» → Inicio del colmado. Devuelve su id. */
+/** Bienvenida → «Ver un ejemplo» → Inicio del colmado. Devuelve su id. */
 export async function loadDemo(page: Page): Promise<string> {
   await page.goto('/');
-  await page.getByRole('button', { name: 'Ver con datos de ejemplo' }).click();
+  await page.getByRole('button', { name: 'Ver un ejemplo' }).click();
   await page.waitForURL(/#\/e\/[^/]+$/, { timeout: 90_000 });
   await expect(page.getByRole('heading', { level: 1, name: /Colmado La Esquina/ })).toBeVisible();
   return wsFromUrl(page);

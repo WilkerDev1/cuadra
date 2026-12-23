@@ -9,8 +9,10 @@ interface Props {
   description: string;
   at: string;
   updated?: Date;
+  /** El contenido trae su propia composición y usa todo el ancho. */
+  wide?: boolean;
 }
-const { title, description, at, updated } = Astro.props;
+const { title, description, at, updated, wide = false } = Astro.props;
 ---
 
 <Base {title} {description} {at}>
@@ -18,6 +20,6 @@ const { title, description, at, updated } = Astro.props;
     {updated && <p>Actualizado el <time datetime={isoDate(updated)}>{formatDate(updated)}</time></p>}
   </Mast>
   <div class="wrap reading">
-    <article class="text"><slot /></article>
+    <article class:list={['text', { 'text--wide': wide }]}><slot /></article>
   </div>
 </Base>

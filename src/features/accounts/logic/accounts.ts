@@ -11,7 +11,8 @@ export interface AccountGroup {
 }
 
 export function splitArchived(accounts: readonly AccountWithBalance[]): { active: AccountWithBalance[]; archived: AccountWithBalance[] } {
-  const sorted = [...accounts].sort((a, b) => a.sortOrder - b.sortOrder);
+  // La cuenta de un san es suya: se ve en Personas, no aquí.
+  const sorted = accounts.filter((a) => a.heldFor === undefined).sort((a, b) => a.sortOrder - b.sortOrder);
   return { active: sorted.filter((a) => a.archivedAt === null), archived: sorted.filter((a) => a.archivedAt !== null) };
 }
 
@@ -24,6 +25,11 @@ export function groupByType(accounts: readonly AccountWithBalance[]): AccountGro
 
 export function totalOf(accounts: readonly AccountWithBalance[]): Minor {
   return Money.sum(accounts.map((a) => a.balanceMinor));
+}
+
+/** Letra pequeña del total: lo ya fechado en las activas y lo que quedó en las archivadas. */
+export function notesOf(active: readonly AccountWithBalance[], archived: readonly AccountWithBalance[]): { scheduledMinor: Minor; archivedMinor: Minor } {
+  return { scheduledMinor: Money.sum(active.map((a) => a.scheduledMinor)), archivedMinor: totalOf(archived) };
 }
 
 /** Mueve `id` una posición (`delta` −1 arriba, +1 abajo). Sin cambio en los bordes. */

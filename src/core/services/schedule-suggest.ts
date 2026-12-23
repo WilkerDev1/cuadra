@@ -8,6 +8,7 @@
 //   5. no lo cubre ya un fijo, ni siquiera uno terminado (si se terminó, no hay que insistir).
 // Pocas y buenas: como mucho 5, las de más peso al mes primero.
 import { addDays, diffDays } from '../dates';
+import { similarDescriptions } from '../duplicates';
 import type { SqlExecutor } from '../ports';
 import { monthlyEquivalent, nextOccurrence } from '../schedule-rule';
 import { matchService, type Service } from '../service-catalog';
@@ -17,7 +18,7 @@ import type { FieldValue, FieldValues, Id, IsoDate, Minor, ScheduleRule } from '
 import { receiptHeadSql, receiptMinorSql } from './receipts';
 import { loadSchedules, marks } from './schedule-store';
 import type { CreateScheduleInput } from './schedules';
-import { fieldValueEquals, similarDescriptions, type WorkspaceContext } from './validation';
+import { fieldValueEquals, type WorkspaceContext } from './validation';
 
 export type SuggestedPattern = 'weekly' | 'biweekly' | 'semimonthly' | 'monthly' | 'yearly';
 export interface ScheduleSuggestion {
@@ -43,6 +44,8 @@ const WINDOW_DAYS = 400;
 const YEARLY_WINDOW_DAYS = 800;
 /** Más veces que estas en dos años no es algo anual. */
 const YEARLY_MAX_TIMES = 4;
+/** Con más movimientos que estos en un año, lo anual no se busca: costaría más que todo lo demás. */
+const YEARLY_MAX_SEEN = 10_000;
 const MIN_TIMES = 3;
 const MIN_KNOWN_TIMES = 2;
 const MAX_SUGGESTIONS = 5;
@@ -114,6 +117,9 @@ export function detectPattern(dates: readonly IsoDate[], minTimes = MIN_TIMES): 
   return null;
 }
 
+const isYearly = (seen: ReadonlyArray<{ date: IsoDate }>): boolean =>
+  seen.length <= YEARLY_MAX_TIMES && detectPattern(seen.map((x) => x.date))?.pattern === 'yearly';
+
 interface Seen {
   id: Id;
   date: IsoDate;
@@ -157,18 +163,27 @@ export interface ChargeGroup {
   service: Service | null;
 }
 
-/** Lo anotado que no viene de un fijo, junto por lo que es. Una descripción con más de `maxTimes` no se trae. */
+/** El nombre sin el número del final («Venta 128» → «Venta»), en SQL: basta para saber cuáles son de todos los días. */
+const ROOT = (t: string): string => `rtrim(rtrim(${t}description, '0123456789'), ' #')`;
+
+/**
+ * Lo anotado que no viene de un fijo, junto por lo que es. Lo que en esas fechas aparece más de `maxTimes` veces en la
+ * misma cuenta no se trae: es la venta del día, y en un libro grande casi todo es eso. Se decide contando nombres, antes
+ * de leer ningún movimiento ni de mirar recibos y fijos, que cuesta una búsqueda por fila.
+ */
 export async function groupsSince(tx: SqlExecutor, workspaceId: Id, from: IsoDate, today: IsoDate, maxTimes: number = MAX_TIMES): Promise<Map<string, ChargeGroup>> {
-  // Lo muy frecuente se descarta en SQL: un libro de 100.000 movimientos no viaja entero a JS.
+  const live = (t: string) => `${t}workspace_id = :ws AND ${t}date BETWEEN :from AND :to AND ${t}status = 'active' AND ${t}kind IN ('income', 'expense')`;
   const rows = await tx.all<{ account_id: string; kind: string; description: string; seen: string }>(
-    `SELECT t.account_id, t.kind, MAX(t.description) AS description,
+    `WITH rare AS MATERIALIZED (
+       SELECT account_id, kind, ${ROOT('')} AS root FROM transactions WHERE ${live('')} GROUP BY 1, 2, 3 HAVING COUNT(*) <= :max)
+     SELECT t.account_id, t.kind, t.description,
        json_group_array(json_array(t.id, t.date, CASE WHEN g.group_id IS NULL THEN t.amount_minor ELSE ${receiptMinorSql('t')} END, t.description)) AS seen
-     FROM transactions t LEFT JOIN transaction_groups g ON g.transaction_id = t.id
-     WHERE t.workspace_id = ? AND t.date BETWEEN ? AND ? AND t.status = 'active' AND t.kind IN ('income', 'expense')
-       AND (g.group_id IS NULL OR ${receiptHeadSql('t')})
+     FROM transactions t CROSS JOIN rare r ON r.account_id = t.account_id AND r.kind = t.kind AND r.root = ${ROOT('t.')}
+       LEFT JOIN transaction_groups g ON g.transaction_id = t.id
+     WHERE ${live('t.')} AND (g.group_id IS NULL OR ${receiptHeadSql('t')})
        AND NOT EXISTS (SELECT 1 FROM schedule_occurrences o WHERE o.transaction_id = t.id)
-     GROUP BY t.account_id, t.kind, t.description HAVING COUNT(*) <= ${maxTimes}`,
-    [workspaceId, from, today],
+     GROUP BY t.account_id, t.kind, t.description`,
+    { ws: workspaceId, from, to: today, max: maxTimes },
   );
   const merged = new Map<string, ChargeGroup>();
   for (const g of rows) {
@@ -203,9 +218,10 @@ export async function suggestSchedules(
   const workspaceId = ws.workspace.id;
   if (ws.workspace.archived_at !== null) return [];
   const merged = await groupsSince(tx, workspaceId, addDays(today, -WINDOW_DAYS), today, MAX_TIMES);
-  // Lo de una vez al año: pocas veces en dos años, y que no se haya explicado ya con otro ritmo.
-  for (const [key, group] of await groupsSince(tx, workspaceId, addDays(today, -YEARLY_WINDOW_DAYS), today, YEARLY_MAX_TIMES)) {
-    if (group.seen.length <= YEARLY_MAX_TIMES && detectPattern(group.seen.map((x) => x.date))?.pattern === 'yearly') merged.set(key, group);
+  // Lo de una vez al año: pocas veces en dos años. Es otro recorrido, así que solo en libros de tamaño normal.
+  const size = await tx.get<{ n: number }>('SELECT COUNT(*) AS n FROM transactions WHERE workspace_id = ? AND date >= ?', [workspaceId, addDays(today, -WINDOW_DAYS)]);
+  if (Number(size?.n ?? 0) <= YEARLY_MAX_SEEN) {
+    for (const [key, group] of await groupsSince(tx, workspaceId, addDays(today, -YEARLY_WINDOW_DAYS), today, YEARLY_MAX_TIMES)) if (isYearly(group.seen)) merged.set(key, group);
   }
 
   const schedules = await loadSchedules(tx, workspaceId, { includeEnded: true });
@@ -214,8 +230,7 @@ export async function suggestSchedules(
   for (const [key, { kind, seen, service }] of merged) {
     if (opts.except?.includes(key)) continue;
     const accountId = (seen.at(-1) as Seen).accountId;
-    const yearly = detectPattern(seen.map((x) => x.date))?.pattern === 'yearly';
-    const minTimes = service === null && !yearly ? MIN_TIMES : MIN_KNOWN_TIMES;
+    const minTimes = service === null && !isYearly(seen) ? MIN_TIMES : MIN_KNOWN_TIMES;
     if (seen.length < MIN_KNOWN_TIMES || seen.length > MAX_TIMES || ws.accounts.get(accountId)?.archived_at !== null) continue;
     const best = bestRun(seen, minTimes);
     if (!best) continue;

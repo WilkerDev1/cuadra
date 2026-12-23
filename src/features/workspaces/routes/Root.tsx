@@ -1,15 +1,16 @@
-import { Archive, ArchiveRestore, FolderInput, Pencil, Plus, Trash2 } from 'lucide-react';
+import { Archive, ArchiveRestore, BookOpen, Pencil, Plus, Trash2 } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import { Navigate, useNavigate } from 'react-router';
+import { Navigate, useLocation } from 'react-router';
 import { useWorkspaces } from '../../../app/data/hooks';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { useToday } from '../../../app/state/day';
+import { useGo } from '../../../app/registry/navigation';
 import { useUiStore } from '../../../app/state/uiStore';
 import { TX_TABLES } from '../../../app/data/queryDefs';
 import type { TableName, WorkspaceSummary } from '../../../core';
 import { useT } from '../../../i18n';
-import { Banner, Button, EmptyState, Input, Segmented, Skeleton, Wordmark, type MenuItem } from '../../../ui';
+import { Banner, BootScreen, Button, EmptyState, Input, Segmented, Skeleton, Wordmark, type MenuItem } from '../../../ui';
 import { ActiveRow, ArchivedRow } from '../components/WorkspaceRow';
 import { EditDialog } from '../components/EditDialog';
 import { Portfolio } from '../components/Portfolio';
@@ -34,10 +35,12 @@ export function Component() {
   const list = useWorkspaces({ includeArchived: true });
   const lastId = useUiStore((s) => s.lastWorkspaceId);
   const [initialEntry] = useState(isAppEntry);
+  // «Llevo cuentas de clientes» viene aquí sin ningún espacio todavía: es donde se abre un libro o se crea un cliente.
+  const clients = (useLocation().state as { clients?: boolean } | null)?.clients === true;
   const target = useMemo(
-    () => (list.data === undefined ? null : resolveRoot(list.data, lastId, initialEntry)),
+    () => (list.data === undefined ? null : clients ? ({ kind: 'select' } as const) : resolveRoot(list.data, lastId, initialEntry)),
     // `lastId` cambia al visitar un espacio; solo cuenta al abrir la app, y esa decisión se toma una vez por carga.
-    [list.data, initialEntry],
+    [list.data, initialEntry, clients],
   );
 
   if (list.isError) {
@@ -63,13 +66,14 @@ export function Component() {
       </div>
     );
   }
-  if (target.kind === 'redirect') return <Navigate to={target.to} replace />;
+  // La pantalla de destino aún se está descargando: mientras, la de arranque, no un vacío.
+  if (target.kind === 'redirect') return <><BootScreen /><Navigate to={target.to} replace /></>;
   return <Picker list={list.data} />;
 }
 
 function Picker({ list }: { list: readonly WorkspaceSummary[] }) {
   const t = useT();
-  const navigate = useNavigate();
+  const go = useGo();
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState<WorkspaceSort>('recent');
   const [editing, setEditing] = useState<{ ws: WorkspaceSummary; open: boolean } | null>(null);
@@ -105,7 +109,7 @@ function Picker({ list }: { list: readonly WorkspaceSummary[] }) {
     const ws = all.find((w) => w.id === id);
     return ws === undefined ? [] : menuFor(ws, false);
   };
-  const create = () => void navigate('/bienvenida', { viewTransition: true });
+  const create = () => go('/bienvenida');
 
   return (
     <div className={hasPortfolio ? 'wsp wsp--clients' : 'wsp'}>
@@ -115,9 +119,11 @@ function Picker({ list }: { list: readonly WorkspaceSummary[] }) {
       <header className="wsp-head">
         <h1 className="wsp-head__title">{t('workspaces.title')}</h1>
         <div className="wsp-head__acts">
-          <Button variant="secondary" icon={FolderInput} onClick={() => void navigate('/abrir', { viewTransition: true })}>
-            {t('review.open.title')}
-          </Button>
+          {all.length === 0 ? null : (
+            <Button variant="secondary" icon={BookOpen} onClick={() => go('/abrir')}>
+              {t('review.open.title')}
+            </Button>
+          )}
           <Button variant="primary" icon={Plus} onClick={create} className="wsp-new wsp-new--head">
             {t('workspaces.new')}
           </Button>
@@ -158,9 +164,14 @@ function Picker({ list }: { list: readonly WorkspaceSummary[] }) {
         <EmptyState
           message={t('workspaces.empty')}
           action={
-            <Button variant="secondary" icon={Plus} onClick={create}>
-              {t('workspaces.new')}
-            </Button>
+            <div className="wsp-first">
+              <Button variant="filled" icon={Plus} onClick={() => go('/bienvenida?paso=cliente')}>
+                {t('workspaces.newClient')}
+              </Button>
+              <Button variant="secondary" icon={BookOpen} onClick={() => go('/abrir')}>
+                {t('workspaces.openBook')}
+              </Button>
+            </div>
           }
         />
       ) : shown.length === 0 ? (

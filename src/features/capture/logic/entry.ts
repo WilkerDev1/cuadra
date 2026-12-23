@@ -12,7 +12,7 @@ import type {
   TxDraft,
   TxPatch,
 } from '../../../core';
-import { normalizeSearch } from '../../../core';
+import { isOpenAccount, normalizeSearch } from '../../../core';
 
 export type EntryKind = 'income' | 'expense';
 
@@ -69,7 +69,7 @@ export function kindParam(kind: EntryKind | 'transfer'): string {
 
 /** Primera cuenta activa entre las preferidas (por orden), o la primera activa. */
 export function pickAccount(accounts: readonly AccountWithBalance[], preferred: ReadonlyArray<Id | null | undefined>): Id | null {
-  const active = accounts.filter((a) => a.archivedAt === null);
+  const active = accounts.filter((a) => isOpenAccount(a));
   for (const id of preferred) {
     if (id === null || id === undefined) continue;
     if (active.some((a) => a.id === id)) return id;

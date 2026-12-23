@@ -2,18 +2,20 @@
 // columnas desiguales (flujo y reparto | atención, cuentas y recientes).
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useMemo } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { useDashboard, useFields, useWorkspace } from '../../../app/data/hooks';
+import { useGo } from '../../../app/registry/navigation';
 import { useToday } from '../../../app/state/day';
 import { periodLabel, type DashboardData, type GroupBy } from '../../../core';
 import { useT } from '../../../i18n';
-import { AmountText, IconButton, InfoTip, Segmented, cx, type SelectOption } from '../../../ui';
+import { AmountText, IconButton, InfoTip, MoneyNotes, Segmented, cx, type SelectOption } from '../../../ui';
 import { bucketFilter, periodChart } from '../logic/buckets';
 import { desktopOptions, formatPeriodParam, parsePeriodParam, periodFilter, periodRange, PERIOD_KINDS, shortPeriodLabel, type PeriodKind, type PeriodSel } from '../logic/period';
 import { useAttention, useCategoryField, useHomeLinks } from '../useHomeModel';
 import { BalanceChart } from './BalanceChart';
 import { Breakdown } from './Breakdown';
 import { FlowChart } from './FlowChart';
+import { HomeCards } from './HomeCards';
 import { HomeEmpty, HomeError, HomeLoading } from './States';
 import { AccountsList, Attention, Recent } from './Side';
 import { chartPeriodLabel, useCompare } from './shared';
@@ -28,7 +30,7 @@ const dimensionValue = (g: GroupBy): string => (g.by === 'field' ? `field:${g.fi
 
 export function Desktop() {
   const t = useT();
-  const navigate = useNavigate();
+  const go = useGo();
   const [params, setParams] = useSearchParams();
   const today = useToday();
   const sel = parsePeriodParam(params.get('p'));
@@ -92,6 +94,7 @@ export function Desktop() {
         <div className="home-slab__hero">
           <p className="home-slab__label">{t('home.balance.label')}</p>
           <AmountText minor={d.balance.totalMinor} size="hero" highlight animate onForest currency={d.currency} />
+          <MoneyNotes todayMinor={d.balance.totalMinor} scheduledMinor={d.balance.scheduledMinor} archivedMinor={d.balance.archivedMinor} currency={d.currency} onForest />
           <p className="home-slab__change">
             <AmountText
               minor={Math.abs(d.balance.periodChangeMinor)}
@@ -118,7 +121,7 @@ export function Desktop() {
 
       <div className="home-grid">
         <div className="home-main">
-          <FlowChart chart={chart} periodLabel={chartLabel} currency={d.currency} hrefFor={openBucket} onOpen={(b) => void navigate(openBucket(b))} />
+          <FlowChart chart={chart} periodLabel={chartLabel} currency={d.currency} hrefFor={openBucket} onOpen={(b) => go(openBucket(b))} />
           <Breakdown
             breakdown={d.breakdown}
             currency={d.currency}
@@ -132,6 +135,7 @@ export function Desktop() {
           />
         </div>
         <aside className="home-side" aria-label={t('home.accounts.title')}>
+          <HomeCards />
           <Attention items={attention} currency={d.currency} />
           <AccountsList accounts={d.accounts} series={d.series.byAccount} currency={d.currency} hrefFor={links.account} totalMinor={d.balance.totalMinor} />
           <Recent

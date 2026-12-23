@@ -9,14 +9,14 @@ const entries = (await getCollection('novedades')).sort((a, b) =>
 const versions = await Promise.all(entries.map(async ({ data, ...entry }) => ({ data, Content: (await render({ data, ...entry })).Content })));
 ---
 
-<Text title="Novedades" description="Qué cambia en cada versión de Cuadra." at="novedades/">
+<Text wide title="Novedades" description="Qué cambia en cada versión de Cuadra." at="novedades/">
   {versions.map(({ data, Content }) => (
-    <section aria-labelledby={`v${data.version}`}>
-      <h2 id={`v${data.version}`}>Versión {data.version}</h2>
+    <section class="version" aria-labelledby={`v${data.version}`}>
+      <h2 id={`v${data.version}`}><span class="hidden">Versión </span>{data.version}</h2>
       <p class="meta">
         {data.fecha ? <time datetime={isoDate(data.fecha)}>{formatDate(data.fecha)}</time> : 'En preparación'}
       </p>
-      <Content />
+      <div><Content /></div>
     </section>
   ))}
 </Text>

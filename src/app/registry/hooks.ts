@@ -19,7 +19,7 @@ import {
   splitBottomBar,
   type Destination,
 } from './select';
-import type { FeatureModule, FeatureRoute, HomeCardDef, LockScreenDef, NavEntry, QuickAction, Scope, SettingsSectionDef } from './types';
+import type { FeatureModule, HomeCardDef, LockScreenDef, NavEntry, QuickAction, Scope, SettingsSectionDef } from './types';
 
 // El registro es estático (se resuelve en tiempo de compilación con import.meta.glob); lo único que cambia de un espacio a
 // otro es qué módulos lleva. Una lista por combinación, siempre la misma entre renders.
@@ -150,7 +150,14 @@ export function useLockScreenDef(): LockScreenDef | null {
   return memo('lock', () => selectLockScreen(features));
 }
 
-/** La ruta índice del espacio (`home`), o `null`. El shell la pinta detrás de una hoja abierta por enlace directo. */
-export function useWorkspaceIndexRoute(): FeatureRoute | null {
-  return memo('ws-index', () => features.flatMap((f) => f.routes ?? []).find((r) => r.scope === 'workspace' && r.path === '') ?? null);
+/**
+ * Las tarjetas de Inicio de un espacio que nace de las preguntas: las que pide su plan, en su orden, y detrás las de
+ * siempre. Vacío si coincide con lo que saldría sin decir nada.
+ */
+export function homeCardsForPlan(wanted: readonly string[], modules: readonly string[]): string[] {
+  const known = knownCards().filter((c) => c.module === null || modules.includes(c.module));
+  const usual = known.filter((c) => c.defaultVisible).map((c) => c.id);
+  const asked = wanted.filter((id) => known.some((c) => c.id === id));
+  const all = [...new Set([...asked, ...usual])];
+  return all.join() === usual.join() ? [] : all;
 }

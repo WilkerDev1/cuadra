@@ -1,10 +1,10 @@
 // Piezas comunes de una fila de libro: meta, monto, acciones y el diálogo de anular.
 import { useState, type FormEvent } from 'react';
-import { useNavigate } from 'react-router';
 import { Ban, Copy, Pencil, RotateCcw } from 'lucide-react';
 import type { Account, Currency, Field, Id, TransactionRow } from '../../../core';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
 import { useWorkspaceId } from '../../../app/data/hooks';
+import { useGo } from '../../../app/registry/navigation';
 import { useT } from '../../../i18n';
 import { AmountText, Dialog, Field as FormField, Input, type RowAction } from '../../../ui';
 import { padSeq } from '../logic/days';
@@ -76,7 +76,7 @@ export function fieldText(row: TransactionRow, field: Field, t: (k: string) => s
 export function useRowActions(onVoid: (row: TransactionRow) => void) {
   const t = useT();
   const ws = useWorkspaceId();
-  const navigate = useNavigate();
+  const go = useGo();
   const restore = useCuadraMutation((c, id: Id) => c.transactions.restore(id), { successToast: 'ledger.toast.restored' });
   return (row: TransactionRow): RowAction[] => {
     const list: RowAction[] = [];
@@ -85,8 +85,8 @@ export function useRowActions(onVoid: (row: TransactionRow) => void) {
       return list;
     }
     if (row.kind !== 'opening') {
-      list.push({ id: 'edit', label: t('ledger.action.editOne'), icon: Pencil, onSelect: () => void navigate(`/e/${ws}/nuevo?editar=${row.id}`) });
-      list.push({ id: 'dup', label: t('ledger.action.duplicate'), icon: Copy, onSelect: () => void navigate(`/e/${ws}/nuevo?desde=${row.id}`) });
+      list.push({ id: 'edit', label: t('ledger.action.editOne'), icon: Pencil, onSelect: () => go(`/e/${ws}/nuevo?editar=${row.id}`) });
+      list.push({ id: 'dup', label: t('ledger.action.duplicate'), icon: Copy, onSelect: () => go(`/e/${ws}/nuevo?desde=${row.id}`) });
     }
     list.push({ id: 'void', label: t('ledger.action.voidOne'), icon: Ban, tone: 'danger', onSelect: () => onVoid(row) });
     return list;
