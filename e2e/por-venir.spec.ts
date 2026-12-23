@@ -111,7 +111,7 @@ test('repartir: la cuenta cuadra con lo que se escribe', async ({ page, colmado:
   await go(page, `/e/${ws}/por-venir/repartir`);
   const left = page.locator('.up-share__left .ui-amount').first();
   await expect(left).toBeVisible();
-  const field = page.getByRole('group', { name: 'Ahorros' }).getByRole('textbox').first();
+  const field = page.getByRole('group', { name: 'Cuentas de ahorro' }).getByRole('textbox').first();
   await field.fill('0');
   const before = minorOf(await left.innerText());
   await field.fill('1500');
