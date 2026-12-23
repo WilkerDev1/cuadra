@@ -45,7 +45,7 @@ export function useListKeys<E extends HTMLElement = HTMLDivElement>(options: Lis
       return row != null && ref.current?.contains(row) === true ? (row.dataset['row'] ?? null) : null;
     };
     let frame = 0;
-    const focusRow = (id: string, index: number) => {
+    const focusRow = (id: string, index: number, by: number) => {
       cancelAnimationFrame(frame);
       last.current = id;
       const attempt = (tries: number) => {
@@ -56,6 +56,9 @@ export function useListKeys<E extends HTMLElement = HTMLDivElement>(options: Lis
           el?.scrollIntoView({ block: 'nearest' });
           return;
         }
+        // La fila está y no hay qué enfocar en ella (no lleva a ninguna parte): se sigue a la de al lado.
+        const next = now.current.rows[index + by];
+        if (el !== null && next !== undefined) return focusRow(next, index + by, by);
         if (tries === 0) return;
         now.current.scrollTo?.(index);
         frame = requestAnimationFrame(() => attempt(tries - 1));
@@ -100,7 +103,7 @@ export function useListKeys<E extends HTMLElement = HTMLDivElement>(options: Lis
           if (!selection.active && here !== undefined) selection.toggle(here);
           selection.extend(next);
         }
-        focusRow(next, index);
+        focusRow(next, index, command.by < 0 ? -1 : 1);
         if (from !== index && !command.extend) onMove?.(next);
         return;
       }
