@@ -3,18 +3,20 @@
 // - Los impuestos se activan por espacio: sin filas en `taxes` nada de esto se ve ni cuesta un viaje.
 // - Una tasa no se edita: cambiarla crea otra fila y le pone fin a la anterior. Lo ya anotado no se mueve, y un
 //   movimiento de antes se puede anotar con la tasa de su día.
-// - `position` es la ÚNICA cifra de ITBIS del mes. La factura cuenta en su fecha de emisión; la compra o venta a
-//   crédito, el día en que se hizo; lo demás, en la fecha del movimiento. Abonar algo que ya contó su ITBIS no lo cuenta
+// - `position` es la ÚNICA cifra de ITBIS del mes, y es la del IT-1. Cada cosa cuenta en el mes en que se informa su
+//   comprobante (sin él, en el de su fecha): la factura, al emitirla; la compra o venta a crédito, al hacerla. Lo retenido
+//   cuenta el día en que se pagó. El ITBIS llevado al costo no se adelanta, y una nota de crédito resta. Abonar algo que ya contó su ITBIS no lo cuenta
 //   otra vez (aunque el movimiento lo traiga para calcular una retención), pero sí lo que se retuvo.
 import { addDays, isIsoDate, monthRange } from '../dates';
 import { DomainError } from '../errors';
-import { parseVoucher, looksLikeVoucher, type VoucherType } from '../fiscal/voucher';
+import { isLateNote, shareCost } from '../fiscal/do/vat-credit';
+import { isCreditNote, parseVoucher, looksLikeVoucher, type VoucherType } from '../fiscal/voucher';
 import { DOMINICAN_TAX_SET } from '../fiscal/tax-set';
 import { Money } from '../money';
 import type { SqlExecutor } from '../ports';
 import { insertSql, parseTaxes, recordValues, selectColumns, taxesJsonSql, toTax, vatAlreadyCountedSql, type TaxRecord } from '../sql/rows';
 import { inForce, isVatWithholding, readBreakdown, taxInForce, taxRejected, VAT_WITHHOLDING_PREFIX, type TaxBreakdown, type TaxInput } from '../tax-math';
-import type { AppliesTo, Direction, Id, IsoDate, Minor, Mutation, Tax, TaxIdKind, TaxKind } from '../types';
+import type { AppliesTo, Direction, Id, IsoDate, Minor, Mutation, Tax, TaxIdKind, TaxKind, Timestamp, VoucherExtra } from '../types';
 import { mutate, readTx, type CoreDeps, type UowCtx } from '../uow';
 import type { AuditRecordInput } from './audit';
 import { assertMaxLength, MAX_LABEL_LENGTH } from './validation';
@@ -46,6 +48,9 @@ export interface TaxVoucher {
   otherTaxesMinor: Minor;
   tipMinor: Minor;
   vatToCostMinor: Minor;
+  extra: VoucherExtra;
+  source: string;
+  updatedAt: Timestamp | null;
   /** Cuántas cosas respalda: con más de una, el documento es la suma de ellas. */
   links: number;
 }
@@ -61,8 +66,9 @@ export interface TaxDocument {
   /** La deuda del cargo, para abrirla. */
   debtId: Id | null;
   date: IsoDate;
+  /** 'in': es una venta. En una nota de crédito anotada como movimiento va al revés que el dinero. */
   direction: Direction;
-  /** −1 en una nota de crédito: resta de lo que suma una venta. `breakdown` va siempre en positivo. */
+  /** −1 en una nota de crédito: resta de lo que suma una venta o una compra. `breakdown` va siempre en positivo. */
   sign: 1 | -1;
   description: string;
   categoryOptionId: Id | null;
@@ -70,6 +76,12 @@ export interface TaxDocument {
   voucher: TaxVoucher | null;
   /** El movimiento abona una venta o compra a crédito cuyo ITBIS ya se contó el día en que se hizo. */
   alreadyTaxed: boolean;
+  /** Del movimiento: la deuda que abona. No es otra venta ni otra compra. */
+  paysDebtId: Id | null;
+  /** De una nota de crédito: la fecha de lo que corrige, si está en el libro. */
+  originalDate: IsoDate | null;
+  /** De la factura o la nota: su línea en la deuda. */
+  debtEntryId: Id | null;
   breakdown: TaxBreakdown;
 }
 
@@ -124,11 +136,14 @@ export interface TaxPosition {
   /** De dónde sale cada cifra: la suma de sus líneas es la cifra. */
   lines: TaxPositionLine[];
   doubts: TaxDoubt[];
+  /** ITBIS que se pagó o se devolvió y no cuenta: lo llevado al costo y las notas de más de 30 días. */
+  excluded: Array<{ reason: 'to_cost' | 'late_note'; amountMinor: Minor; document: TaxDocument }>;
   /** Cuánto del ITBIS adelantado tiene alguna duda (cada compra, una vez). Sigue sumado en `advancedMinor`. */
   doubtfulMinor: Minor;
 }
 
-export type TaxRange = { from: IsoDate; to: IsoDate } | { reportMonth: string };
+/** `month`: lo que se informa ese mes y, además, lo que tiene su fecha en él. `ids`: esas cosas, sean de cuando sean. */
+export type TaxRange = { from: IsoDate; to: IsoDate } | { reportMonth: string } | { month: string } | { ids: readonly Id[] };
 export interface OptionTaxes {
   optionId: Id;
   direction: Direction;
@@ -233,9 +248,12 @@ type DocumentRow = {
   purchase_type: number | null;
   income_type: number | null;
   already_taxed: number;
+  pays: Id | null;
+  original: IsoDate | null;
+  entry: Id | null;
   taxes: string;
 };
-type VoucherJson = Omit<TaxVoucher, 'links'> & { contact: Id | null; links: number };
+type VoucherJson = Omit<TaxVoucher, 'links' | 'extra'> & { contact: Id | null; links: number; extra: string; original: IsoDate | null };
 
 // La opción de un campo con papel en un movimiento, y la ficha del contacto siguiendo la fusión (un salto).
 const roleOption = (role: 'category' | 'contact'): string =>
@@ -251,40 +269,45 @@ const REFERENCE = `(SELECT v.value_text FROM transaction_field_values v JOIN fie
 const voucherJson = (column: 'transaction_id' | 'debt_entry_id' | 'invoice_id', id: string): string =>
   `(SELECT json_object('id', v.id, 'number', v.number, 'docDate', v.doc_date, 'reportMonth', v.report_month, 'contact', v.contact_option_id,
       'modifies', v.modifies, 'purchaseType', v.purchase_type, 'incomeType', v.income_type, 'goodsMinor', v.goods_minor, 'servicesMinor', v.services_minor,
-      'selectiveMinor', v.selective_minor, 'otherTaxesMinor', v.other_taxes_minor, 'tipMinor', v.tip_minor, 'vatToCostMinor', v.vat_to_cost_minor,
+      'selectiveMinor', v.selective_minor, 'otherTaxesMinor', v.other_taxes_minor, 'tipMinor', v.tip_minor, 'vatToCostMinor', v.vat_to_cost_minor, 'extra', v.details, 'source', v.source, 'updatedAt', v.updated_at,
+      'original', CASE WHEN v.modifies IS NOT NULL THEN (SELECT o.doc_date FROM vouchers o WHERE o.workspace_id = v.workspace_id AND o.number = v.modifies AND o.side = v.side AND o.voided_at IS NULL ORDER BY o.doc_date LIMIT 1) END,
       'links', (SELECT COUNT(*) FROM voucher_links x WHERE x.voucher_id = v.id))
     FROM voucher_links l JOIN vouchers v ON v.id = l.voucher_id WHERE l.${column} = ${id} AND v.voided_at IS NULL ORDER BY v.created_at, v.id LIMIT 1)`;
 
 export async function loadTaxDocuments(tx: SqlExecutor, taxes: ReadonlyMap<Id, Tax>, workspaceId: Id, range: TaxRange): Promise<TaxDocument[]> {
-  const month = 'reportMonth' in range ? range.reportMonth : null;
+  const month = 'reportMonth' in range ? range.reportMonth : 'month' in range ? range.month : null;
   if (month !== null && !isIsoDate(`${month}-01`)) throw new DomainError('invalid_date', { month });
-  const { from, to } = 'reportMonth' in range ? monthRange(range.reportMonth) : range;
+  const ids = 'ids' in range ? JSON.stringify(range.ids) : null;
+  const { from, to } = month !== null ? monthRange(month) : 'from' in range ? range : { from: '', to: '' };
   // Por mes de informe entran además los de otra fecha que se informan en él; los de aquí que se informan en otro salen al final.
   const within = (date: string, id: string, column: 'transaction_id' | 'debt_entry_id' | 'invoice_id'): string =>
-    month === null
+    ids !== null
+      ? `${id} IN (SELECT value FROM json_each(:ids))`
+      : month === null
       ? `${date} BETWEEN :from AND :to`
       : `(${date} BETWEEN :from AND :to OR ${id} IN (SELECT l.${column} FROM vouchers v JOIN voucher_links l ON l.voucher_id = v.id
            WHERE v.workspace_id = :ws AND v.report_month = :month AND v.voided_at IS NULL AND l.${column} IS NOT NULL))`;
   const rows = await tx.all<DocumentRow>(
     `SELECT d.source, d.id, d.number, d.account_id, d.debt_id, d.date, d.direction, d.description, d.total, d.category, d.voucher, d.reference,
-       d.already_taxed, d.taxes, ${contactJson("COALESCE(json_extract(d.voucher, '$.contact'), d.contact_id)")} AS contact, of.purchase_type, of.income_type
+       d.already_taxed, d.pays, d.original, d.entry, d.taxes, ${contactJson("COALESCE(json_extract(d.voucher, '$.contact'), d.contact_id)")} AS contact, of.purchase_type, of.income_type
      FROM (
        SELECT 'transaction' AS source, t.id, t.seq AS number, t.account_id, NULL AS debt_id, t.date, t.direction, t.description, t.amount_minor AS total,
          ${roleOption('category')} AS category, ${roleOption('contact')} AS contact_id, ${voucherJson('transaction_id', 't.id')} AS voucher, ${REFERENCE} AS reference,
          ${vatAlreadyCountedSql('t')} AS already_taxed,
+         (SELECT e.debt_id FROM debt_entries e WHERE e.transaction_id = t.id AND e.voided_at IS NULL AND e.kind = 'payment') AS pays, NULL AS original, NULL AS entry,
          ${taxesJsonSql('t.id')} AS taxes
        FROM transactions t
        WHERE t.workspace_id = :ws AND t.status = 'active' AND t.kind IN ('income', 'expense') AND ${within('t.date', 't.id', 'transaction_id')}
        UNION ALL
        SELECT i.kind, i.id, i.number, NULL, NULL, i.issue_date, 'in', COALESCE((SELECT l.description FROM invoice_lines l WHERE l.invoice_id = i.id ORDER BY l.ord LIMIT 1), ''),
-         i.total_minor, i.category_option_id, i.contact_option_id, ${voucherJson('invoice_id', 'i.id')}, i.fiscal_number, 0,
+         i.total_minor, i.category_option_id, i.contact_option_id, ${voucherJson('invoice_id', 'i.id')}, i.fiscal_number, 0, NULL, (SELECT o.issue_date FROM invoices o WHERE o.id = i.related_invoice_id), i.debt_entry_id,
          (SELECT json_group_array(json_array(y.tax_id, y.base, y.tax)) FROM (
             SELECT l.tax_id, SUM(l.total_minor - l.tax_minor) AS base, SUM(l.tax_minor) AS tax
             FROM invoice_lines l WHERE l.invoice_id = i.id AND l.tax_id IS NOT NULL GROUP BY l.tax_id) y)
        FROM invoices i WHERE i.workspace_id = :ws AND i.kind IN ('invoice', 'credit_note') AND i.status = 'issued' AND ${within('i.issue_date', 'i.id', 'invoice_id')}
        UNION ALL
        SELECT 'debt_entry', e.id, 0, NULL, e.debt_id, e.date, CASE b.side WHEN 'owe' THEN 'out' ELSE 'in' END, COALESCE(NULLIF(e.note, ''), b.name),
-         e.amount_minor, e.category_option_id, b.contact_option_id, ${voucherJson('debt_entry_id', 'e.id')}, NULL, 0,
+         e.amount_minor, e.category_option_id, b.contact_option_id, ${voucherJson('debt_entry_id', 'e.id')}, NULL, 0, NULL, NULL, e.id,
          (SELECT json_group_array(json_array(y.tax_id, y.base_minor, y.amount_minor)) FROM debt_entry_taxes y WHERE y.debt_entry_id = e.id)
        FROM debts b JOIN debt_entries e ON e.debt_id = b.id
        WHERE b.workspace_id = :ws AND e.kind = 'charge' AND e.transaction_id IS NULL AND e.voided_at IS NULL
@@ -292,10 +315,13 @@ export async function loadTaxDocuments(tx: SqlExecutor, taxes: ReadonlyMap<Id, T
      ) d LEFT JOIN option_fiscal of ON of.option_id = d.category
      WHERE d.source IN ('invoice', 'credit_note') OR d.voucher IS NOT NULL OR d.reference IS NOT NULL OR d.taxes <> '[]'
      ORDER BY d.date, d.source, d.number, d.id`,
-    { ws: workspaceId, from, to, ...(month === null ? {} : { month }) },
+    { ws: workspaceId, ...(ids === null ? { from, to } : { ids }), ...(month === null ? {} : { month }) },
   );
   const documents = rows.map((r): TaxDocument => {
     const c = r.contact === null ? null : (JSON.parse(r.contact) as { id: Id; name: string; legalName: string; kind: TaxIdKind | null; value: string | null });
+    const voucher = voucherOf(r);
+    // El número dice que es una nota; en una factura ya lo dice su clase.
+    const turned = r.source !== 'invoice' && r.source !== 'credit_note' && isCreditNote(voucher?.number ?? null);
     return {
       source: r.source,
       id: r.id,
@@ -303,28 +329,34 @@ export async function loadTaxDocuments(tx: SqlExecutor, taxes: ReadonlyMap<Id, T
       accountId: r.account_id,
       debtId: r.debt_id,
       date: r.date,
-      direction: r.direction,
-      sign: r.source === 'credit_note' ? -1 : 1,
+      direction: turned ? (r.direction === 'in' ? 'out' : 'in') : r.direction,
+      sign: r.source === 'credit_note' || turned ? -1 : 1,
       description: r.description,
       categoryOptionId: r.category,
       contact: c === null ? null : { id: c.id, name: c.name, legalName: c.legalName, taxId: c.kind === null || c.value === null ? null : { kind: c.kind, value: c.value } },
-      voucher: voucherOf(r),
+      voucher,
       alreadyTaxed: Number(r.already_taxed) === 1,
+      paysDebtId: r.pays,
+      originalDate: r.original ?? (r.voucher === null ? null : (JSON.parse(r.voucher) as VoucherJson).original),
+      debtEntryId: r.entry,
       breakdown: readBreakdown(Number(r.total), parseTaxes(r.taxes), taxes),
     };
   });
-  return month === null ? documents : documents.filter((d) => (d.voucher?.reportMonth ?? d.date.slice(0, 7)) === month);
+  return 'reportMonth' in range ? documents.filter((d) => reportMonthOf(d) === month) : documents;
 }
+
+/** El mes en que se informa: el de su comprobante o, sin él, el de su fecha. */
+export const reportMonthOf = (d: Pick<TaxDocument, 'voucher' | 'date'>): string => d.voucher?.reportMonth ?? d.date.slice(0, 7);
 
 function voucherOf(r: DocumentRow): TaxVoucher | null {
   if (r.voucher !== null) {
-    const { contact: _contact, ...v } = JSON.parse(r.voucher) as VoucherJson;
-    return { ...v, purchaseType: v.purchaseType ?? r.purchase_type, incomeType: v.incomeType ?? r.income_type };
+    const { contact: _contact, original: _original, extra, ...v } = JSON.parse(r.voucher) as VoucherJson;
+    return { ...v, extra: JSON.parse(extra) as VoucherExtra, purchaseType: v.purchaseType ?? r.purchase_type, incomeType: v.incomeType ?? r.income_type };
   }
   if (r.reference === null) return null;
   return {
     id: null, number: r.reference, docDate: r.date, reportMonth: r.date.slice(0, 7), modifies: null, purchaseType: r.purchase_type, incomeType: r.income_type,
-    goodsMinor: 0, servicesMinor: 0, selectiveMinor: 0, otherTaxesMinor: 0, tipMinor: 0, vatToCostMinor: 0, links: 1,
+    goodsMinor: 0, servicesMinor: 0, selectiveMinor: 0, otherTaxesMinor: 0, tipMinor: 0, vatToCostMinor: 0, extra: {}, source: 'typed', updatedAt: null, links: 1,
   };
 }
 
@@ -341,7 +373,7 @@ export type VoucherUse = {
   debtId: Id | null;
 };
 
-async function loadUses(tx: SqlExecutor, workspaceId: Id, numbers: readonly string[]): Promise<VoucherUse[]> {
+export async function loadUses(tx: SqlExecutor, workspaceId: Id, numbers: readonly string[]): Promise<VoucherUse[]> {
   if (numbers.length === 0) return [];
   const linked = (column: string): string =>
     `SELECT l.transaction_id, l.debt_entry_id, x.number, x.id AS voucher_id, x.contact_option_id FROM vouchers x JOIN voucher_links l ON l.voucher_id = x.id
@@ -400,14 +432,42 @@ export function doubtsOf(d: Pick<TaxDocument, 'voucher' | 'contact'>): TaxDoubtC
   return out;
 }
 
-/** Las cifras del mes a partir de los documentos. Pura: la misma cuenta para la pantalla, el cierre y los envíos. */
-export function positionOf(documents: readonly TaxDocument[], taxes: ReadonlyMap<Id, Tax>, uses: readonly VoucherUse[]): Omit<TaxPosition, 'month' | 'from' | 'to'> {
+/** El ITBIS de cada documento que va al costo, por línea de impuesto. Lo dice el comprobante, que puede respaldar varias cosas. */
+function costLines(documents: readonly TaxDocument[], taxes: ReadonlyMap<Id, Tax>): Map<string, Minor> {
+  const groups = new Map<Id, { cost: Minor; keys: string[]; amounts: Minor[] }>();
+  for (const d of documents) {
+    if (d.direction !== 'out' || d.alreadyTaxed || d.voucher?.id == null || d.voucher.vatToCostMinor === 0) continue;
+    const g = groups.get(d.voucher.id) ?? { cost: d.voucher.vatToCostMinor, keys: [], amounts: [] };
+    for (const x of d.breakdown.lines) {
+      if (taxes.get(x.taxId)?.kind !== 'vat') continue;
+      g.keys.push(`${d.id}:${x.taxId}`);
+      g.amounts.push(x.amountMinor);
+    }
+    groups.set(d.voucher.id, g);
+  }
+  return new Map([...groups.values()].flatMap((g) => shareCost(g.cost, g.amounts).map((c, i) => [g.keys[i]!, c] as const)));
+}
+
+/**
+ * Las cifras del mes a partir de los documentos. Pura: la misma cuenta para la pantalla, el cierre y los envíos. Con
+ * `month`, el ITBIS es de lo que se informa en él y lo retenido, de lo que se pagó en él.
+ */
+export function positionOf(all: readonly TaxDocument[], taxes: ReadonlyMap<Id, Tax>, uses: readonly VoucherUse[], month?: string): Omit<TaxPosition, 'month' | 'from' | 'to'> {
+  const documents = month === undefined ? all : all.filter((d) => reportMonthOf(d) === month);
+  const costs = costLines(documents, taxes);
   const lines: TaxPositionLine[] = [];
-  for (const document of documents) {
+  const excluded: TaxPosition['excluded'] = [];
+  for (const document of all) {
+    const reported = month === undefined || reportMonthOf(document) === month;
+    const paid = month === undefined || document.date.startsWith(month);
+    const late = document.sign === -1 && document.direction === 'in' && isLateNote(document.originalDate, document.voucher?.docDate ?? document.date);
     for (const x of document.breakdown.lines) {
       const tax = taxes.get(x.taxId);
       const figure = tax === undefined ? null : figureOf(document, tax);
-      if (figure !== null) lines.push({ figure, taxId: x.taxId, baseMinor: signed(document, x.baseMinor), amountMinor: signed(document, x.amountMinor), document });
+      if (figure === null || !(tax!.kind === 'vat' ? reported : paid)) continue;
+      const out = figure === 'charged' ? (late ? x.amountMinor : 0) : figure === 'advanced' ? (costs.get(`${document.id}:${x.taxId}`) ?? 0) : 0;
+      if (out !== 0) excluded.push({ reason: late ? 'late_note' : 'to_cost', amountMinor: signed(document, out), document });
+      lines.push({ figure, taxId: x.taxId, baseMinor: signed(document, x.baseMinor), amountMinor: signed(document, x.amountMinor - out), document });
     }
   }
   const sum = (figure: TaxFigure): Minor => lines.reduce((s, l) => (l.figure === figure ? Money.add(s, l.amountMinor) : s), 0);
@@ -445,6 +505,7 @@ export function positionOf(documents: readonly TaxDocument[], taxes: ReadonlyMap
     isrWithheldMinor: sum('isr_withheld'),
     toRemit: { vatMinor: sum('vat_to_remit'), isrMinor: sum('isr_to_remit') },
     lines,
+    excluded,
     doubts,
     doubtfulMinor,
   };
@@ -455,9 +516,9 @@ export async function taxPosition(tx: SqlExecutor, workspaceId: Id, month: strin
   if (!isIsoDate(`${month}-01`)) throw new DomainError('invalid_date', { month });
   const range = monthRange(month);
   const taxes = new Map((await loadTaxes(tx, workspaceId)).map((x) => [x.id, x]));
-  const documents = taxes.size === 0 ? [] : await loadTaxDocuments(tx, taxes, workspaceId, range);
+  const documents = taxes.size === 0 ? [] : await loadTaxDocuments(tx, taxes, workspaceId, { month });
   const numbers = documents.flatMap((d) => (d.direction === 'out' && d.voucher?.number != null && looksLikeVoucher(d.voucher.number) ? [d.voucher.number] : []));
-  return { month, ...range, ...positionOf(documents, taxes, await loadUses(tx, workspaceId, numbers)) };
+  return { month, ...range, ...positionOf(documents, taxes, await loadUses(tx, workspaceId, numbers), month) };
 }
 
 // ── Escritura ────────────────────────────────────────────────────────────────────────
