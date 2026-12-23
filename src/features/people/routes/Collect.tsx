@@ -64,17 +64,23 @@ export function Component() {
     );
   }
   if (theirs.length === 0) return <EmptyState rows={2} message={t(mine === 'owed' ? 'contacts.owes.nothing' : 'contacts.owe.nothing')} />;
-  return <Debts side={mine} debts={theirs} />;
+  return <Debts side={mine} debts={theirs} named={target.contact === null} />;
 }
 
-/** Con varias deudas se dice a cuál va; con una, no hay nada que elegir. */
-function Debts({ side, debts }: { side: DebtSide; debts: readonly DebtSummary[] }) {
+/** Con varias deudas se dice a cuál va; con una, no hay nada que elegir. `named`: se llegó desde una deuda, que se dice. */
+function Debts({ side, debts, named }: { side: DebtSide; debts: readonly DebtSummary[]; named: boolean }) {
   const t = useT();
+  const ws = useWorkspaceId();
   const today = useToday();
   const [picked, setPicked] = useState(debts[0]!.id);
   const debt = debts.find((d) => d.id === picked) ?? debts[0]!;
   const which: Extra[] = debts.length === 1 ? [] : [{ id: 'debt', label: t('debts.which'), value: debt.name, icon: Handshake, field: <Select value={debt.id} onChange={setPicked} options={debts.map((d) => ({ value: d.id, label: [d.name, dueText(d.dueDate, today, t)].filter((x) => x !== null).join(' · ') }))} /> }];
-  return <Pay key={debts.length} side={side} subject={{ type: 'debt', debt }} name={debt.name} meta={dueText(debt.dueDate, today, t)} pendingMinor={debt.balanceMinor} first={which} />;
+  // Se le cobra a la persona, no a su libreta.
+  const who = useCuadraQuery({ ...queryDefs.contact(ws, debt.contactId ?? ''), enabled: debt.contactId !== null });
+  if (debt.contactId !== null && who.data === undefined && !who.isError) return <Skeleton rows={4} />;
+  const name = who.data?.name ?? debt.name;
+  const meta = [named && name !== debt.name ? debt.name : null, dueText(debt.dueDate, today, t)].filter((x) => x !== null).join(' · ');
+  return <Pay key={debts.length} side={side} subject={{ type: 'debt', debt }} name={name} meta={meta === '' ? null : meta} pendingMinor={debt.balanceMinor} first={which} />;
 }
 
 type Subject = { type: 'debt'; debt: DebtSummary } | { type: 'invoice'; id: Id; number: number | null };
