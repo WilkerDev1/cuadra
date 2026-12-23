@@ -2,7 +2,7 @@
 export { SettingsHome, SettingsPage } from './SettingsPage';
 export type { SettingsPageProps } from './SettingsPage';
 export { ChoiceRow, ControlRow, SettingGroup, SettingRow, SwitchRow } from './rows';
-export { sectionPath, settingsHome, useInstallSetting, useSettingsSpace, useSpaceSetting } from './space';
+export { sectionPath, settingsHome, useInstallSetting, useSettingsSpace, useSpaceSetting, useSpaceSettingParts } from './space';
 export { ShortcutList } from './ShortcutList';
 export { AutoText } from './AutoText';
 export type { AutoTextProps } from './AutoText';

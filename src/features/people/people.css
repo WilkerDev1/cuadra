@@ -111,9 +111,6 @@
 .ppl-discard { justify-self: start; color: var(--c-error); }
 
 /* Ajustes: los datos a un lado y el papel que sale al otro. */
-.ppl-docs { container: ppldocs / inline-size; display: grid; gap: var(--s-8); min-inline-size: 0; }
-.ppl-docs__form { display: grid; align-content: start; gap: var(--s-5); min-inline-size: 0; }
-.ppl-logo { block-size: 2.5rem; max-inline-size: 6rem; object-fit: contain; border-radius: var(--shape-xs); background: #fff; }
-.ppl-start { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); gap: var(--s-3); margin: 0; padding: 0; border: 0; min-inline-size: 0; }
-.ppl-start legend { padding: 0; margin-block-end: var(--s-2); font: var(--type-title-sm); }
-@container ajpage (width >= 44rem) { .ppl-docs { grid-template-columns: minmax(0, 1fr) minmax(0, 22rem); } }
+.ppl-docs { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: var(--s-6); min-inline-size: 0; }
+.ppl-logo.ui-field { flex-direction: row; align-items: center; gap: var(--s-1); min-block-size: calc(var(--ctl-h) + var(--s-4)); padding-block: var(--s-2); padding-inline-end: var(--s-2); }
+.ppl-logo__name { margin-inline-end: auto; font: var(--type-title-md); }
