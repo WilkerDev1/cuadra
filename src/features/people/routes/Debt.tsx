@@ -88,7 +88,7 @@ function Card({ d }: { d: DebtDetail }) {
             <EditableField
               label={t('contacts.dueDate')} value={d.dueDate ?? ''} {...(d.dueDate === null ? {} : { display: formatDate(d.dueDate) })} placeholder={t('contacts.dueDate.none')}
               say={(v) => formatDate(v)}
-              editor={({ save }) => <DateField value={d.dueDate ?? ''} today={today} future="ok" quick={false} onChange={save} />}
+              editor={({ save }) => <DateField value={d.dueDate ?? ''} today={today} future="ok" quick={false} clearable onChange={save} />}
               onSave={(v) => cuadra.debts.update(d.id, { dueDate: v === '' ? null : v })}
             />
           ),

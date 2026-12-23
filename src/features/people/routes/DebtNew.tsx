@@ -8,7 +8,7 @@ import { useSheet } from '../../../app/registry/sheet';
 import { useToday } from '../../../app/state/day';
 import { isOpenAccount, type DebtSide, type Id, type Minor } from '../../../core';
 import { useT } from '../../../i18n';
-import { Button, ButtonGroup, DateField, Field, Input, Select, SheetSave } from '../../../ui';
+import { Button, ButtonGroup, DateField, Field, FieldGroup, Input, Select, SheetSave } from '../../../ui';
 import { PersonPick } from '../components/PersonPick';
 import { usePlace } from '../use';
 import '../people.css';
@@ -65,24 +65,26 @@ export function Component() {
   return (
     <form className="ppl-form" noValidate onSubmit={submit}>
       <ButtonGroup label={t('debts.side')} options={[{ value: 'owe', label: t('debts.side.owe') }, { value: 'owed', label: t('debts.side.owed') }]} value={side} onChange={touched(setSide)} fullWidth />
-      <Field id="debt-who" label={t('contacts.who')} {...(wrong.includes('who') ? { error: t('debts.who.missing') } : {})}>
-        <PersonPick side={side} value={who} onChange={(id) => { touched(setWho)(id); setWrong(wrong.filter((w) => w !== 'who')); }} onClear={() => setWho(null)} />
-      </Field>
-      <Field label={t('debts.what')}>
-        <Input value={what} maxLength={120} autoComplete="off" placeholder={t('debts.what.placeholder')} onChange={(e) => touched(setWhat)(e.currentTarget.value)} />
-      </Field>
-      <Field label={t('contacts.amount')} {...(wrong.includes('amount') ? { error: t('contacts.amount.missing') } : {})}>
-        <MoneyInput ref={amountField} value={amount} onChange={(m) => { touched(setAmount)(m); setWrong(wrong.filter((w) => w !== 'amount')); }} />
-      </Field>
-      <Field label={t(side === 'owe' ? 'debts.moved.in' : 'debts.moved.out')}>
-        <Select value={accountId} onChange={touched(setAccount)} options={[{ value: '', label: t('debts.moved.none') }, ...accounts.map((a) => ({ value: a.id, label: a.name }))]} />
-      </Field>
-      <Field label={t('contacts.date')}>
-        <DateField value={date} today={today} onChange={(d) => d !== '' && touched(setDate)(d)} />
-      </Field>
-      <Field label={t('contacts.dueDate')}>
-        <DateField value={due} today={today} min={date} future="ok" quick={false} onChange={touched(setDue)} />
-      </Field>
+      <FieldGroup>
+        <Field id="debt-who" label={t('contacts.who')} {...(wrong.includes('who') ? { error: t('debts.who.missing') } : {})}>
+          <PersonPick side={side} value={who} onChange={(id) => { touched(setWho)(id); setWrong(wrong.filter((w) => w !== 'who')); }} onClear={() => setWho(null)} />
+        </Field>
+        <Field label={t('debts.what')}>
+          <Input value={what} maxLength={120} autoComplete="off" placeholder={t('debts.what.placeholder')} onChange={(e) => touched(setWhat)(e.currentTarget.value)} />
+        </Field>
+        <Field lead label={t('contacts.amount')} {...(wrong.includes('amount') ? { error: t('contacts.amount.missing') } : {})}>
+          <MoneyInput ref={amountField} value={amount} onChange={(m) => { touched(setAmount)(m); setWrong(wrong.filter((w) => w !== 'amount')); }} />
+        </Field>
+        <Field label={t(side === 'owe' ? 'debts.moved.in' : 'debts.moved.out')}>
+          <Select value={accountId} onChange={touched(setAccount)} options={[{ value: '', label: t('debts.moved.none') }, ...accounts.map((a) => ({ value: a.id, label: a.name }))]} />
+        </Field>
+        <Field label={t('contacts.date')} half>
+          <DateField value={date} today={today} posting onChange={(d) => d !== '' && touched(setDate)(d)} />
+        </Field>
+        <Field label={t('contacts.dueDate')} half>
+          <DateField value={due} today={today} min={date} future="ok" clearable onChange={touched(setDue)} />
+        </Field>
+      </FieldGroup>
       <SheetSave>
         <Button type="submit" variant="primary" size="lg" fullWidth loading={create.isPending}>{t('debts.create')}</Button>
       </SheetSave>

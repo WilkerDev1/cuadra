@@ -7,7 +7,7 @@ import { hrefFor, hrefOf } from '../../../app/registry/links';
 import { useSheet } from '../../../app/registry/sheet';
 import { DomainError, type Id } from '../../../core';
 import { useT } from '../../../i18n';
-import { Button, Field, Input, SheetSave } from '../../../ui';
+import { Button, Field, FieldGroup, Input, SheetSave } from '../../../ui';
 import { usePlace } from '../use';
 import '../people.css';
 
@@ -62,15 +62,17 @@ export function Component() {
       : { error: wrong.other === null ? wrong.text : <>{wrong.text} <a href={hrefOf(hrefFor({ type: 'contact', id: wrong.other }, ws))}>{t('contacts.seeThem')}</a></> };
   return (
     <form className="ppl-form" noValidate onSubmit={submit}>
-      <Field label={t('contacts.name')} {...said('name')}>
-        <Input ref={nameField} value={name} maxLength={80} autoFocus autoComplete="off" onChange={edit(setName)} />
-      </Field>
-      <Field label={t('contacts.phone')}>
-        <Input type="tel" value={phone} maxLength={40} autoComplete="off" onChange={edit(setPhone)} />
-      </Field>
-      <Field label={t('contacts.taxId')} {...said('taxId')}>
-        <Input ref={taxField} value={taxId} maxLength={40} inputMode="numeric" autoComplete="off" onChange={edit(setTaxId)} />
-      </Field>
+      <FieldGroup>
+        <Field lead label={t('contacts.name')} {...said('name')}>
+          <Input ref={nameField} value={name} maxLength={80} autoFocus autoComplete="off" onChange={edit(setName)} />
+        </Field>
+        <Field label={t('contacts.phone')} half="wide">
+          <Input type="tel" value={phone} maxLength={40} autoComplete="off" onChange={edit(setPhone)} />
+        </Field>
+        <Field label={t('contacts.taxId')} half="wide" {...said('taxId')}>
+          <Input ref={taxField} value={taxId} maxLength={40} inputMode="numeric" autoComplete="off" onChange={edit(setTaxId)} />
+        </Field>
+      </FieldGroup>
       <SheetSave>
         <Button type="submit" variant="primary" size="lg" fullWidth loading={create.isPending}>{t('contacts.create')}</Button>
       </SheetSave>

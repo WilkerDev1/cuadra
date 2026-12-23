@@ -9,7 +9,7 @@ import { useSheet } from '../../../app/registry/sheet';
 import type { InvoiceDetail } from '../../../core';
 import { useT } from '../../../i18n';
 import { formatDate } from '../../../i18n/format';
-import { Banner, Button, Field, Input, List, ListItem, Select, SheetSave, Skeleton } from '../../../ui';
+import { Banner, Button, Field, FieldGroup, Input, List, ListItem, Select, SheetSave, Skeleton } from '../../../ui';
 import { invoiceTitle } from '../paper/invoicePaper';
 import { usePlace } from '../use';
 import '../people.css';
@@ -81,14 +81,16 @@ function Form({ i }: { i: InvoiceDetail }) {
   };
   return (
     <form className="ppl-form" noValidate onSubmit={(e: FormEvent) => { e.preventDefault(); run('void'); }}>
-      <Field label={t('invoices.voidReason')} id="void-reason" {...(wrong ? { error: t('invoices.void.missing') } : {})}>
-        <Input value={reason} maxLength={200} autoFocus autoComplete="off" onChange={(e) => { setReason(e.currentTarget.value); setWrong(false); sheet.setDirty(true); }} />
-      </Field>
-      {i.fiscalNumber === null ? null : (
-        <Field label={t('invoices.void.code')}>
-          <Select value={code} onChange={setCode} options={CODES.map((n) => ({ value: String(n), label: t(`invoices.void.code.${n}`) }))} />
+      <FieldGroup>
+        <Field label={t('invoices.voidReason')} id="void-reason" {...(wrong ? { error: t('invoices.void.missing') } : {})}>
+          <Input value={reason} maxLength={200} autoFocus autoComplete="off" onChange={(e) => { setReason(e.currentTarget.value); setWrong(false); sheet.setDirty(true); }} />
         </Field>
-      )}
+        {i.fiscalNumber === null ? null : (
+          <Field label={t('invoices.void.code')}>
+            <Select value={code} onChange={setCode} options={CODES.map((n) => ({ value: String(n), label: t(`invoices.void.code.${n}`) }))} />
+          </Field>
+        )}
+      </FieldGroup>
       <SheetSave>
         <div className="ppl-stack">
           <Button type="submit" variant="danger" size="lg" fullWidth loading={annul.isPending}>{t('invoices.void')}</Button>
