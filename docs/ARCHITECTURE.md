@@ -1683,7 +1683,7 @@ export interface AttentionService {
 - `count` devuelve `movementIds`. Deshacer es anularlos; el conteo se queda, porque se contó.
 - `deposit(id)` propone llevar al banco lo contado menos el fondo que quedó la última vez.
 
-**Señales.** Son consultas sobre lo ya anotado, no se guardan. Los umbrales, cada uno con su porqué, están en `src/core/signals.ts`. Se guarda solo la revisión, por `key`, que lleva los valores que dispararon la señal: si cambian, es otra señal. El texto lo compone la interfaz con `facts`, donde siempre está `on` (el día en que pasó) y, si una señal representa a un lote entero, `batchCount`. En las de un movimiento están además `seq`, `description`, `kind`, `direction` y `amountMinor`.
+**Señales.** Son consultas sobre lo ya anotado, no se guardan. Los umbrales, cada uno con su porqué, están en `src/core/signals.ts`. Se guarda solo la revisión, por `key`, que lleva los valores que dispararon la señal: si cambian, es otra señal. El texto lo compone la interfaz con `facts`, donde siempre está `on` (el día en que pasó) y, si una señal representa a un lote entero, `batchCount`. En las de un movimiento están además `seq`, `description`, `kind`, `direction` y `amountMinor`. Desde qué monto avisan (`signals.minMinor`) se cambia en «Reglas y protección» y cada cambio queda en el historial.
 
 | Regla | Salta cuando | `facts` propios |
 |---|---|---|
@@ -2680,7 +2680,7 @@ Atajos del shell: `Ctrl+K` paleta, `n` anotar, `e`/`s`/`t` entrada/salida/transf
 /e/:wsId/historial                   → audit         P-12 Historial general  ?accion=&…
 /e/:wsId/importar                    → import        P-18 Asistente CSV/XLSX en 4 pasos
 /e/:wsId/ajustes                     → settings      P-13 índice de configuración del espacio
-/e/:wsId/ajustes/espacio|cuentas|campos|campos/:fieldId|vistas → settings
+/e/:wsId/ajustes/espacio|cuentas|campos|campos/:fieldId|vistas|reglas → settings
 /e/:wsId/ajustes/plantilla           → backup        guardar este espacio como plantilla
 ```
 
