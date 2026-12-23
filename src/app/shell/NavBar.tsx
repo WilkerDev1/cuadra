@@ -14,7 +14,7 @@ export function NavBar({ wsId, active }: { wsId: string; active: DestinationId |
   const t = useT();
   const { tabs, overflow } = useBottomBar(wsId);
   const inMore = active === 'more' || overflow.some((d) => d.id === active);
-  const { data: badges } = useAttention(attentionBadges);
+  const { data: badges } = useAttention(attentionBadges, wsId);
   const at = tabs.findIndex((d) => d.id === active);
   return (
     <nav className="navbar" aria-label={t('common.nav.primary')}>
