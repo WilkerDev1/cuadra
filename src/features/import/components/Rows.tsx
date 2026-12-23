@@ -1,9 +1,10 @@
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { EyeOff, Undo2 } from 'lucide-react';
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useToday } from '../../../app/state/day';
 import { canBring, valueOf, type AccountWithBalance, type Currency, type Field, type ImportPreviewRow, type IsoDate } from '../../../core';
 import { useT } from '../../../i18n';
-import { formatDate, formatLongDay } from '../../../i18n/format';
+import { formatLongDay, formatShortDate } from '../../../i18n/format';
 import { AmountText, ListItem, maskedAmount, MovementRow, useAmountsHidden } from '../../../ui';
 import { byDay, shownCell } from '../logic';
 
@@ -22,6 +23,7 @@ export interface RowsProps {
 /** Las filas como quedarán en el libro. Solo se pintan las que se ven: veinte mil no pesan más que veinte. */
 export function Rows({ rows, include, fields, accounts, currency, accountId, onOpen, onInclude }: RowsProps) {
   const t = useT();
+  const today = useToday();
   const mask = useAmountsHidden() ? maskedAmount(currency) : null;
   const items = useMemo(() => byDay(rows, include), [rows, include]);
   const list = useRef<HTMLDivElement>(null);
@@ -53,7 +55,7 @@ export function Rows({ rows, include, fields, accounts, currency, accountId, onO
     if (r.draft === null || !canBring(r)) return r.issues.map((i) => t(issueKey(i)));
     const out = include.has(r.index) ? [] : [t('import.row.out')];
     if (r.transfer !== null) return [...out, `${nameOf(r.transfer.fromAccountId) ?? ''} → ${nameOf(r.transfer.toAccountId) ?? ''}`];
-    if (r.status === 'duplicate' && r.duplicateOf !== null) return [...out, t('import.row.known', { seq: r.duplicateOf.seq, date: formatDate(r.duplicateOf.date) })];
+    if (r.status === 'duplicate' && r.duplicateOf !== null) return [...out, t('import.row.known', { seq: r.duplicateOf.seq, date: formatShortDate(r.duplicateOf.date, today) })];
     const said = listFields.flatMap((f) => {
       const v2 = valueOf(r, f.id);
       if (v2 === null) return [];

@@ -13,11 +13,12 @@ import { useGo } from '../../../app/registry/navigation';
 import { useSheet } from '../../../app/registry/sheet';
 import { TaskFrame, useTask } from '../../../app/registry/task';
 import { useBreakpoint } from '../../../app/state/breakpoint';
+import { useToday } from '../../../app/state/day';
 import { leaveFile, takeFile } from '../../../app/state/openedFile';
 import { clearSharedText, peekSharedText } from '../../../app/state/sharedText';
-import { doubtsOf, isDomainError, rowTotals, type AccountWithBalance, type ColumnMapping, type Currency, type Decision, type DomainError, type Field as SpaceField, type Id } from '../../../core';
+import { doubtsOf, isDomainError, rowTotals, toIsoDate, type AccountWithBalance, type ColumnMapping, type Currency, type Decision, type DomainError, type Field as SpaceField, type Id } from '../../../core';
 import { useT } from '../../../i18n';
-import { formatDate, getLocale } from '../../../i18n/format';
+import { formatShortDate, getLocale } from '../../../i18n/format';
 import { Banner, Button, Chip, EmptyState, Field, FieldGroup, IconButton, InOut, Progress, Select, Sheet, Skeleton } from '../../../ui';
 import { Columns } from '../components/Columns';
 import { Doubts } from '../components/Doubts';
@@ -56,6 +57,7 @@ function Bring({ accounts, fields, currency }: { accounts: readonly AccountWithB
   const cuadra = useCuadra();
   const go = useGo();
   const sheet = useSheet();
+  const today = useToday();
   const compact = useBreakpoint() === 'compact';
   const pushToast = usePushToast();
   const warn = (error: unknown) => pushToast({ message: 'common.error.toast', params: { message: errorMessage(error, t) }, tone: 'warn' });
@@ -366,7 +368,7 @@ function Bring({ accounts, fields, currency }: { accounts: readonly AccountWithB
     <TaskFrame task={task} labels={labels} aside={aside} {...(count === 0 ? {} : { primary: { label: t('import.bring', { n: count }), onSelect: () => void commit() } })}>
       {earlier !== null ? (
         <Banner action={<Button onClick={() => { sheet.setDirty(false); go(entityPath(ws, 'batch', earlier.batchId) ?? `/e/${ws}/movimientos`); }}>{t('import.earlier.open')}</Button>}>
-          {t(count === 0 ? 'import.earlier.all' : 'import.earlier.some', { date: formatDate(earlier.at.slice(0, 10), getLocale()), n: count })}
+          {t(count === 0 ? 'import.earlier.all' : 'import.earlier.some', { date: formatShortDate(toIsoDate(new Date(earlier.at)), today), n: count })}
         </Banner>
       ) : canReconcile ? (
         <Banner action={<Button onClick={() => void reconcile()}>{t('import.statement.go')}</Button>}>{t('import.statement')}</Banner>
