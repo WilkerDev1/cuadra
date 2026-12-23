@@ -1,11 +1,11 @@
-// Diálogo «Nuevo campo»: nombre, uno de los cinco tipos, dónde aparece y, si es lista, sus primeras opciones.
+// «Nuevo campo»: nombre, tipo y, si es lista, sus primeras opciones. Lo demás se afina en su pantalla, que se abre al crearlo.
 import { useState, type KeyboardEvent } from 'react';
-import type { AppliesTo, Field, FieldType } from '../../../core';
+import type { Field, FieldType } from '../../../core';
 import { useWorkspaceId } from '../../../app/data/hooks';
 import { useGo } from '../../../app/registry/navigation';
 import { useT } from '../../../i18n';
-import { Banner, Chip, Dialog, Field as FormField, FIELD_TYPE_ICON, Input, Segmented, Textarea } from '../../../ui';
-import { APPLIES_OPTIONS, FIELD_TYPES, findDuplicateLabel, parseOptionLines } from '../lib/fieldRules';
+import { Banner, Chip, Dialog, Field as FormField, FIELD_TYPE_ICON, Input, Textarea } from '../../../ui';
+import { FIELD_TYPES, findDuplicateLabel, parseOptionLines } from '../lib/fieldRules';
 import { useRun } from '../lib/useRun';
 import { Group } from './Group';
 
@@ -16,7 +16,6 @@ export function NewFieldDialog({ open, onClose, fields }: { open: boolean; onClo
   const { run, error, clearError, busy } = useRun();
   const [label, setLabel] = useState('');
   const [type, setType] = useState<FieldType>('list');
-  const [appliesTo, setAppliesTo] = useState<AppliesTo>('both');
   const [optionsText, setOptionsText] = useState('');
   const [submitted, setSubmitted] = useState(false);
 
@@ -27,7 +26,6 @@ export function NewFieldDialog({ open, onClose, fields }: { open: boolean; onClo
   const reset = () => {
     setLabel('');
     setType('list');
-    setAppliesTo('both');
     setOptionsText('');
     setSubmitted(false);
     clearError();
@@ -47,7 +45,6 @@ export function NewFieldDialog({ open, onClose, fields }: { open: boolean; onClo
           workspaceId: wsId,
           label: label.trim(),
           type,
-          appliesTo,
           ...(options.length > 0 ? { options } : {}),
         }),
       (m) => ({ key: 'settings.new.created', params: { label: m.value.label } }),
@@ -77,25 +74,11 @@ export function NewFieldDialog({ open, onClose, fields }: { open: boolean; onClo
         <Group label={t('new.type')}>
           <div className="set-types">
             {FIELD_TYPES.map((ft) => (
-              <Chip
-                key={ft}
-                selected={type === ft}
-                icon={FIELD_TYPE_ICON[ft]}
-                onClick={() => setType(ft)}
-              >
+              <Chip key={ft} selected={type === ft} icon={FIELD_TYPE_ICON[ft]} onClick={() => setType(ft)}>
                 {t(`type.${ft}`)}
               </Chip>
             ))}
           </div>
-        </Group>
-        <Group label={t('new.applies')}>
-          <Segmented
-            label={t('new.applies')}
-            value={appliesTo}
-            onChange={setAppliesTo}
-            options={APPLIES_OPTIONS.map((a) => ({ value: a, label: t(`appliesShort.${a}`) }))}
-            fullWidth
-          />
         </Group>
         {type === 'list' ? (
           <FormField label={t('new.options')} help={t('new.optionsHelp')}>

@@ -1,71 +1,116 @@
-// Editor de opciones de una lista: añadir (con aviso de parecidas), renombrar en línea, tinta, orden,
-// desactivar, fusionar y eliminar solo lo que nunca se usó (DESIGN §10.13).
-import { useEffect, useState, type CSSProperties, type FormEvent, type KeyboardEvent } from 'react';
-import { Combine, Power, Trash2 } from 'lucide-react';
-import type { Field, FieldOption } from '../../../core';
+// Las opciones de una lista: una sola casilla las busca y las añade; al tocar una se abre lo suyo, y del asa se ordenan.
+import { Combine, Eye, EyeOff, Plus, Trash2 } from 'lucide-react';
+import { useState, type CSSProperties, type FormEvent } from 'react';
+import type { Cuadra, Field, FieldOption } from '../../../core';
+import { useCuadra } from '../../../app/data/CuadraProvider';
 import { useWorkspaceId } from '../../../app/data/hooks';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
+import { useReversible, type Undo } from '../../../app/data/useReversible';
+import { AutoText, FoldRow, SortGrip, useSortable } from '../../../app/settings';
 import { useT } from '../../../i18n';
-import { Banner, Button, Field as FormField, Input, LedgerList, Menu, type MenuItem } from '../../../ui';
-import { canDeleteOption, canReactivateOption, splitActive } from '../lib/fieldRules';
-import { fullOrder, moveId, positionOf } from '../lib/reorder';
+import { Button, ButtonGroup, Input, List } from '../../../ui';
+import { APPLIES_OPTIONS, canDeleteOption, canReactivateOption, findOptions, splitActive } from '../lib/fieldRules';
 import { tintCss } from '../lib/tint';
-import { useRun } from '../lib/useRun';
-import { MergeDialog, useOptionUses } from './MergeDialog';
-import { ReorderButtons, useAnnouncer } from './Reorder';
+import { Group } from './Group';
+import { MergeDialog } from './MergeDialog';
 import { TintPicker } from './TintPicker';
+
+type Toast = { key: string; params: Record<string, string> };
+type Act = (act: (c: Cuadra) => Promise<Undo>, toast?: Toast) => Promise<boolean>;
 
 export function OptionsEditor({ field }: { field: Field }) {
   const t = useT('settings');
-  const { run, error } = useRun();
-  const [live, announce] = useAnnouncer();
+  const cuadra = useCuadra();
+  const reversible = useReversible();
+  const [text, setText] = useState('');
+  const [open, setOpen] = useState<string | null>(null);
   const [merging, setMerging] = useState<FieldOption | null>(null);
-  const { active, inactive } = splitActive(field.options);
-  const activeIds = active.map((o) => o.id);
-  const byId = new Map(field.options.map((o) => [o.id, o]));
+  const act: Act = (run, toast) => reversible(() => run(cuadra), toast);
 
-  const move = async (option: FieldOption, delta: -1 | 1) => {
-    const next = moveId(activeIds, option.id, delta);
-    if (next === null) return;
-    const where = positionOf(next, option.id);
-    const r = await run((c) => c.fields.reorderOptions(field.id, fullOrder(next, inactive.map((o) => o.id))));
-    if (r.ok && where !== null) announce(t('moved', { name: option.label, position: where.position, total: where.total }));
+  const found = findOptions(field.options, text);
+  const { active, inactive } = splitActive(found.options);
+  const rest = field.options.filter((o) => !o.active).map((o) => o.id);
+  const uses = useOptionUses(field);
+  const sort = useSortable({
+    items: active.map((option) => ({ id: option.id, name: option.label, option })),
+    onOrder: (next) =>
+      act(async (c) => {
+        await c.fields.reorderOptions(field.id, [...next, ...rest]);
+        return () => c.fields.reorderOptions(field.id, field.options.map((o) => o.id));
+      }),
+  });
+  /** Buscando se ve solo una parte: ordenar eso no diría dónde cae entre las demás. */
+  const movable = found.all && active.length > 1;
+  const prompt = t(field.options.length > 6 ? 'options.find' : 'options.add');
+
+  const add = async (e: FormEvent) => {
+    e.preventDefault();
+    const label = text.trim();
+    if (label === '' || found.exact) return;
+    const ok = await act(
+      async (c) => {
+        const { value } = await c.fields.addOption(field.id, { label });
+        return () => c.fields.deleteOption(value.id);
+      },
+      { key: 'settings.options.added', params: { label } },
+    );
+    if (ok) setText('');
   };
 
-  const rows = (options: FieldOption[], movable: boolean) =>
-    options.map((option, i) => (
-      <OptionRow
+  const row = (option: FieldOption, grip?: ReturnType<typeof sort.grip>) => {
+    const target = option.mergedIntoId === null ? undefined : field.options.find((o) => o.id === option.mergedIntoId)?.label;
+    const n = uses?.get(option.id) ?? 0;
+    const hint = [uses === undefined ? '' : t('options.uses', { n }), option.appliesTo === 'both' ? '' : t(`applies.${option.appliesTo}`)].filter((x) => x !== '').join(' · ');
+    if (target !== undefined) {
+      return (
+        <div key={option.id} role="listitem" className="ajrow set-merged">
+          <Dot color={option.color} />
+          <span className="ajrow__text">
+            <span className="ajrow__title">{option.label}</span>
+            <span className="ajrow__hint">{t('options.mergedInto', { target })}</span>
+          </span>
+        </div>
+      );
+    }
+    return (
+      <FoldRow
         key={option.id}
-        field={field}
-        option={option}
-        mergedInto={option.mergedIntoId === null ? undefined : byId.get(option.mergedIntoId)?.label}
-        canUp={movable && i > 0}
-        canDown={movable && i < options.length - 1}
-        movable={movable}
-        canMerge={option.active && active.length > 1}
-        onMove={(d) => void move(option, d)}
-        onMerge={() => setMerging(option)}
-        run={run}
-      />
-    ));
+        lead={<Dot color={option.color} />}
+        title={option.label}
+        hint={hint}
+        muted={!option.active}
+        open={open === option.id}
+        onOpen={(on) => setOpen(on ? option.id : null)}
+        {...(grip === undefined ? {} : { sort: sort.itemProps(option.id), control: <SortGrip bind={grip} /> })}
+      >
+        <OptionDetail field={field} option={option} uses={uses === undefined ? undefined : n} act={act} {...(option.active && field.options.filter((o) => o.active).length > 1 ? { onMerge: () => setMerging(option) } : {})} />
+      </FoldRow>
+    );
+  };
 
   return (
-    <section className="set-sec" aria-labelledby="set-opts-h">
-      <h2 id="set-opts-h" className="set-h2">
-        {t('options.title')}
-      </h2>
-      {error === null ? null : <Banner tone="warn">{error}</Banner>}
-      {live}
-      <AddOption field={field} run={run} />
-      {active.length === 0 ? (
-        <p className="set-empty-line">{t('options.empty')}</p>
-      ) : (
-        <LedgerList label={t('options.title')}>{rows(active, true)}</LedgerList>
-      )}
+    <section className="ajgroup" aria-labelledby="set-opts-h">
+      <div className="ajgroup__head">
+        <h2 id="set-opts-h" className="ajgroup__title">
+          {t('options.title')}
+        </h2>
+      </div>
+      <form className="set-add" onSubmit={(e) => void add(e)}>
+        <Input aria-label={prompt} placeholder={prompt} value={text} onChange={(e) => setText(e.currentTarget.value)} autoComplete="off" enterKeyHint="done" />
+        <Button type="submit" variant="secondary" icon={Plus} disabled={text.trim() === '' || found.exact}>
+          {t('options.addAction')}
+        </Button>
+      </form>
+      {active.length === 0 ? null : <List label={t('options.title')}>{sort.items.map(({ option }) => row(option, movable ? sort.grip(option.id) : undefined))}</List>}
+      {sort.status}
       {inactive.length === 0 ? null : (
         <>
-          <h3 className="set-h3">{t('options.inactive', { n: inactive.length })}</h3>
-          <LedgerList label={t('options.inactive', { n: inactive.length })}>{rows(inactive, false)}</LedgerList>
+          <div className="ajgroup__head">
+            <h3 id="set-opts-off" className="ajgroup__title">
+              {t('options.inactive')}
+            </h3>
+          </div>
+          <List label={t('options.inactive')}>{inactive.map((option) => row(option))}</List>
         </>
       )}
       <MergeDialog field={field} source={merging} onClose={() => setMerging(null)} />
@@ -73,160 +118,87 @@ export function OptionsEditor({ field }: { field: Field }) {
   );
 }
 
-type Run = ReturnType<typeof useRun>['run'];
+const Dot = ({ color }: { color: string | null }) => {
+  const tint = tintCss(color);
+  return <span className="set-dot" data-none={tint === null || undefined} aria-hidden="true" style={tint === null ? undefined : ({ '--set-tint': tint } as CSSProperties)} />;
+};
 
-function AddOption({ field, run }: { field: Field; run: Run }) {
-  const t = useT('settings');
+/** Cuántos movimientos, anulados incluidos, lleva cada opción. Lo fusionado cuenta por su destino. */
+function useOptionUses(field: Field): ReadonlyMap<string, number> | undefined {
   const ws = useWorkspaceId();
-  const [label, setLabel] = useState('');
-  const [touched, setTouched] = useState(false);
-  const trimmed = label.trim();
-  const similar = useCuadraQuery({
-    key: ['fields.similarTyping', ws, field.id, trimmed],
-    tables: ['field_options'],
-    enabled: trimmed.length >= 2,
-    fn: (c) => c.fields.similarOptions(field.id, trimmed),
-  });
-  const names = trimmed.length >= 2 ? (similar.data ?? []).slice(0, 3).map((o) => `«${o.label}»`) : [];
-
-  const add = async (e: FormEvent) => {
-    e.preventDefault();
-    setTouched(true);
-    if (trimmed === '') return;
-    const r = await run(
-      (c) => c.fields.addOption(field.id, { label: trimmed }),
-      (m) => ({ key: 'settings.options.added', params: { label: m.value.label } }),
-    );
-    if (r.ok) {
-      setLabel('');
-      setTouched(false);
-    }
-  };
-
-  return (
-    <form className="set-add" onSubmit={(e) => void add(e)}>
-      <FormField
-        label={t('options.add')}
-        error={touched && trimmed === '' ? t('new.nameRequired') : undefined}
-        help={names.length > 0 ? t('options.similar', { names: names.join(', ') }) : undefined}
-      >
-        <Input value={label} onChange={(e) => setLabel(e.currentTarget.value)} autoComplete="off" />
-      </FormField>
-      <Button type="submit" variant="secondary">
-        {t('options.addAction')}
-      </Button>
-    </form>
-  );
+  return useCuadraQuery({
+    key: ['fields.optionUses', ws, field.id],
+    tables: ['transactions', 'transaction_field_values', 'field_options'],
+    fn: (c) => c.queries.summarize(ws, { filter: { status: 'all' }, groupBy: { by: 'field', fieldId: field.id } }),
+    select: usesOf,
+  }).data;
 }
+const usesOf = (r: Awaited<ReturnType<Cuadra['queries']['summarize']>>) => new Map(r.groups.flatMap((g) => (g.key === null ? [] : [[g.key, g.count] as const])));
 
-interface OptionRowProps {
-  field: Field;
-  option: FieldOption;
-  mergedInto: string | undefined;
-  canUp: boolean;
-  canDown: boolean;
-  movable: boolean;
-  canMerge: boolean;
-  onMove: (delta: -1 | 1) => void;
-  onMerge: () => void;
-  run: Run;
-}
-
-function OptionRow({ field, option, mergedInto, canUp, canDown, movable, canMerge, onMove, onMerge, run }: OptionRowProps) {
+function OptionDetail({ field, option, uses, act, onMerge }: { field: Field; option: FieldOption; uses: number | undefined; act: Act; onMerge?: () => void }) {
   const t = useT('settings');
-  const [name, setName] = useState(option.label);
-  const [tray, setTray] = useState(false);
-  const uses = useOptionUses(field, option.id);
-  useEffect(() => setName(option.label), [option.label]);
-
-  const commitName = async () => {
-    const next = name.trim();
-    if (next === option.label) return;
-    if (next === '') {
-      setName(option.label);
-      return;
-    }
-    const r = await run(
-      (c) => c.fields.updateOption(option.id, { label: next }),
-      (m) => ({ key: 'settings.options.renamed', params: { label: m.value.label } }),
+  const { id, label, color, appliesTo } = option;
+  const save = (patch: Partial<Pick<FieldOption, 'label' | 'color' | 'appliesTo'>>, toast?: Toast) =>
+    act(async (c) => {
+      const before = { label, color, appliesTo };
+      await c.fields.updateOption(id, patch);
+      return () => c.fields.updateOption(id, before);
+    }, toast);
+  const offer = (on: boolean) =>
+    act(
+      async (c) => {
+        await (on ? c.fields.reactivateOption(id) : c.fields.deactivateOption(id));
+        return () => (on ? c.fields.deactivateOption(id) : c.fields.reactivateOption(id));
+      },
+      { key: on ? 'settings.options.reactivated' : 'settings.options.deactivated', params: { label } },
     );
-    if (!r.ok) setName(option.label);
-  };
-  const onKey = (e: KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'Enter') {
-      e.preventDefault();
-      e.currentTarget.blur();
-    } else if (e.key === 'Escape') {
-      setName(option.label);
-      e.currentTarget.blur();
-    }
-  };
-
-  const setTint = (color: string | null) =>
-    run(
-      (c) => c.fields.updateOption(option.id, { color }),
-      (m) => ({ key: 'settings.options.tintSaved', params: { label: m.value.label } }),
-    );
-
-  const toggle = () =>
-    run(
-      (c) => (option.active ? c.fields.deactivateOption(option.id) : c.fields.reactivateOption(option.id)),
-      (m) => ({ key: option.active ? 'settings.options.deactivated' : 'settings.options.reactivated', params: { label: m.value.label } }),
-    );
+  /** Nunca se usó: volver a crearla igual, en su sitio, es deshacer. */
   const remove = () =>
-    run(
-      (c) => c.fields.deleteOption(option.id),
-      () => ({ key: 'settings.options.deleted', params: { label: option.label } }),
+    act(
+      async (c) => {
+        const order = field.options.map((o) => o.id);
+        await c.fields.deleteOption(id);
+        return async () => {
+          const { value } = await c.fields.addOption(field.id, { label, appliesTo, ...(color === null ? {} : { color }) });
+          await c.fields.reorderOptions(field.id, order.map((x) => (x === id ? value.id : x)));
+          if (!option.active) await c.fields.deactivateOption(value.id);
+        };
+      },
+      { key: 'settings.options.deleted', params: { label } },
     );
-
-  const items: MenuItem[] = [];
-  if (option.active || canReactivateOption(option)) {
-    items.push({ id: 'toggle', label: option.active ? t('options.deactivate') : t('options.reactivate'), icon: Power, onSelect: () => void toggle() });
-  }
-  if (option.active && canMerge) items.push({ id: 'merge', label: t('options.merge'), icon: Combine, onSelect: onMerge });
-  if (canDeleteOption(option, uses.data)) {
-    items.push({ id: 'delete', label: t('options.delete'), icon: Trash2, tone: 'danger', onSelect: () => void remove() });
-  }
-
-  const dot = tintCss(option.color);
   return (
-    <div role="listitem" className="set-opt" data-muted={option.active ? undefined : ''}>
-      <button
-        type="button"
-        className="set-dot"
-        style={dot === null ? undefined : ({ '--set-tint': dot } as CSSProperties)}
-        aria-label={t('options.tint', { name: option.label })}
-        aria-expanded={tray}
-        onClick={() => setTray((v) => !v)}
+    <>
+      <AutoText
+        label={t('field.name')}
+        value={label}
+        check={(v) => (v === '' ? t('new.nameRequired') : findOptions(field.options.filter((o) => o.id !== id && o.active), v).exact ? t('options.duplicate') : null)}
+        onSave={(next) => save({ label: next }, { key: 'settings.options.renamed', params: { label: next } })}
       />
-      <input
-        className="set-inline"
-        value={name}
-        aria-label={t('options.name', { name: option.label })}
-        onChange={(e) => setName(e.currentTarget.value)}
-        onBlur={() => void commitName()}
-        onKeyDown={onKey}
-        autoComplete="off"
-      />
-      <span className="set-opt__uses num" data-merged={mergedInto !== undefined || undefined}>
-        {mergedInto !== undefined
-          ? t('options.mergedInto', { target: mergedInto })
-          : uses.data === undefined
-            ? ''
-            : t('options.uses', { n: uses.data })}
-      </span>
-      {movable ? <ReorderButtons name={option.label} canUp={canUp} canDown={canDown} onMove={onMove} /> : <span className="set-reorder" />}
-      {items.length === 0 ? null : <Menu label={t('options.more', { name: option.label })} items={items} />}
-      {tray ? (
-        <div className="set-opt__tray">
-          <TintPicker
-            label={t('options.tint', { name: option.label })}
-            value={option.color}
-            onChange={(c) => void setTint(c)}
-            allowNone
-          />
-        </div>
-      ) : null}
-    </div>
+      <Group label={t('space.color')}>
+        <TintPicker label={t('options.tint', { name: label })} value={color} onChange={(next) => void save({ color: next })} allowNone />
+      </Group>
+      {field.appliesTo !== 'both' ? null : (
+        <Group label={t('field.applies')}>
+          <ButtonGroup label={t('field.applies')} value={appliesTo} onChange={(next) => void save({ appliesTo: next })} options={APPLIES_OPTIONS.map((a) => ({ value: a, label: t(`appliesShort.${a}`) }))} fullWidth />
+        </Group>
+      )}
+      <div className="set-actions">
+        {onMerge === undefined ? null : (
+          <Button variant="secondary" icon={Combine} onClick={onMerge}>
+            {t('options.merge')}
+          </Button>
+        )}
+        {option.active || canReactivateOption(option) ? (
+          <Button variant="secondary" icon={option.active ? EyeOff : Eye} onClick={() => void offer(!option.active)}>
+            {t(option.active ? 'options.deactivate' : 'options.reactivate')}
+          </Button>
+        ) : null}
+        {canDeleteOption(option, uses) ? (
+          <Button variant="danger" icon={Trash2} onClick={() => void remove()}>
+            {t('options.delete')}
+          </Button>
+        ) : null}
+      </div>
+    </>
   );
 }

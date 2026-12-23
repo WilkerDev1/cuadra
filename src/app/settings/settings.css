@@ -138,3 +138,30 @@
 [data-sort-axis="x"] [data-drop="before"]::after { inset-inline: -2px auto; }
 [data-sort-axis="x"] [data-drop="after"]::after { inset-inline: auto -2px; }
 @media (forced-colors: active) { [data-drop]::after { background: Highlight; } }
+
+/* ───────── Fila que se abre en el sitio ───────── */
+/* Una fila con dos zonas: el nombre abre lo que hay dentro; a la derecha, lo que se toca sin abrirla. */
+.ajfold { display: grid; grid-template-columns: minmax(0, 1fr); }
+.ajfold__head { display: flex; align-items: center; border-radius: inherit; overflow: clip; }
+.ajfold__head > .ui-switch { gap: 0; padding-inline-end: var(--s-4); }
+.ajfold__main {
+  flex: 1; min-inline-size: 0; display: flex; align-items: center; gap: var(--s-3); min-block-size: var(--row-h);
+  padding: var(--s-2) var(--s-3) var(--s-2) var(--s-4); border: 0; border-radius: inherit; text-align: start; font: inherit; color: inherit; cursor: pointer;
+  background: color-mix(in srgb, currentColor var(--state, 0%), transparent); transition: --state var(--motion-effects-fast);
+}
+@media (hover: hover) { .ajfold__main:hover { --state: var(--state-hover); } }
+.ajfold__main:active { --state: var(--state-press); }
+/* Junto a otro control, el fondo acaba recto. */
+.ajfold__main:not(:only-child) { border-start-end-radius: 0; border-end-end-radius: 0; }
+.ajfold:not([data-open]) .ajrow__hint { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: clip; }
+.ajfold__icon { flex-shrink: 0; inline-size: var(--icon-nav); block-size: var(--icon-nav); color: var(--c-on-surface-variant); }
+.ajfold[data-on] .ajfold__icon { color: var(--c-primary); }
+.ajfold .ajfold__warn { color: var(--c-error); }
+.ajfold[data-muted] .ajrow__title { color: var(--c-on-surface-variant); }
+.ajfold__go { flex-shrink: 0; inline-size: var(--icon-row); block-size: var(--icon-row); color: var(--c-on-surface-variant); transition: rotate var(--motion-spatial-fast); }
+.ajfold[data-open] .ajfold__go { rotate: 180deg; }
+.ajfold__body { display: grid; grid-template-rows: 0fr; transition: grid-template-rows var(--motion-spatial-fast); }
+.ajfold[data-open] .ajfold__body { grid-template-rows: 1fr; }
+.ajfold__in { overflow: clip; min-block-size: 0; }
+.ajfold__detail { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-4); padding: var(--s-1) var(--s-4) var(--s-5); }
+.ajfold__fact { margin: 0; font: var(--type-body-md); color: var(--c-on-surface-variant); }

@@ -1,215 +1,123 @@
-// ajustes/campos/:fieldId: editar un campo (nombre, dónde aparece, uso), sus opciones y borrarlo si nunca se usó.
-import { useState, type FormEvent } from 'react';
-import { Link, useParams } from 'react-router';
-import type { AppliesTo, Field, FieldRole } from '../../../core';
+// ajustes/campos/:fieldId: un campo. Primero sus opciones, que es a lo que se viene; después, cómo se llama y dónde sale.
+import { SquarePen, Trash2 } from 'lucide-react';
+import { useState } from 'react';
+import { useParams } from 'react-router';
+import type { Field, FieldRole } from '../../../core';
+import { useCuadra } from '../../../app/data/CuadraProvider';
 import { useFields, useWorkspaceId } from '../../../app/data/hooks';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
+import { useReversible } from '../../../app/data/useReversible';
+import { hrefOf } from '../../../app/registry/links';
 import { useGo } from '../../../app/registry/navigation';
-import { SettingsPage } from '../../../app/settings';
+import { AutoText, ChoiceRow, ControlRow, SettingGroup, SettingsPage, SwitchRow, useSpaceSetting } from '../../../app/settings';
 import { useT } from '../../../i18n';
-import { Banner, Button, Dialog, EmptyState, Field as FormField, FIELD_TYPE_ICON, InfoTip, Input, Segmented, Select, Switch } from '../../../ui';
-import { FormPreview } from '../components/FormPreview';
-import { Group } from '../components/Group';
+import { Dialog, EmptyState, ListItem, Select } from '../../../ui';
 import { Load } from '../components/Load';
 import { OptionsEditor } from '../components/OptionsEditor';
-import { APPLIES_OPTIONS, canDeleteField, FIELD_ROLES, findDuplicateLabel } from '../lib/fieldRules';
-import { useRun } from '../lib/useRun';
+import { APPLIES_OPTIONS, canDeleteField, findDuplicateLabel, rolesFor } from '../lib/fieldRules';
 import '../settings.css';
 
 export function Component() {
   const t = useT('settings');
-  const wsId = useWorkspaceId();
   const { fieldId = '' } = useParams();
   const query = useFields({ includeInactive: true });
-  const back = { to: `/e/${wsId}/ajustes/campos`, label: t('field.back') };
+  const back = { to: `/e/${useWorkspaceId()}/ajustes/campos`, label: t('sec.fields') };
+  const field = query.data?.find((f) => f.id === fieldId);
+  if (field !== undefined && query.data !== undefined) return <FieldEditor key={field.id} field={field} fields={query.data} back={back} />;
   return (
-    <Load query={query}>
-      {(fields) => {
-        const field = fields.find((f) => f.id === fieldId);
-        if (field === undefined) {
-          return (
-            <SettingsPage section="fields" back={back}>
-              <EmptyState
-                message={t('field.notFound')}
-                action={
-                  <Link className="set-link" to={back.to}>
-                    {t('field.back')}
-                  </Link>
-                }
-              />
-            </SettingsPage>
-          );
-        }
-        return (
-          <SettingsPage section="fields" title={field.label} back={back} wide>
-            <div className="set-split">
-              <FieldEditor field={field} fields={fields} />
-              <FormPreview field={field} />
-            </div>
-          </SettingsPage>
-        );
-      }}
-    </Load>
+    <SettingsPage section="fields" back={back}>
+      <Load query={query}>{() => <EmptyState message={t('field.notFound')} />}</Load>
+    </SettingsPage>
   );
 }
 
-function useFieldUsage(fieldId: string) {
-  const ws = useWorkspaceId();
-  return useCuadraQuery({
-    key: ['fields.usage', ws, fieldId],
-    tables: ['fields', 'transactions', 'transaction_field_values'],
-    fn: (c) => c.fields.usage(fieldId),
-  });
-}
+type Patch = Partial<Pick<Field, 'label' | 'appliesTo' | 'showInList' | 'role'>>;
 
-function FieldEditor({ field, fields }: { field: Field; fields: Field[] }) {
+function FieldEditor({ field, fields, back }: { field: Field; fields: Field[]; back: { to: string; label: string } }) {
   const t = useT('settings');
-  const wsId = useWorkspaceId();
   const go = useGo();
-  const { run, error, busy } = useRun();
-  const usage = useFieldUsage(field.id);
-  const [label, setLabel] = useState(field.label);
-  const [submitted, setSubmitted] = useState(false);
-  const [confirmDelete, setConfirmDelete] = useState(false);
-  const TypeIcon = FIELD_TYPE_ICON[field.type];
+  const cuadra = useCuadra();
+  const reversible = useReversible();
+  const [deleting, setDeleting] = useState(false);
+  const [required] = useSpaceSetting(field.workspaceId, 'capture.required');
+  const usage = useCuadraQuery({
+    key: ['fields.usage', field.workspaceId, field.id],
+    tables: ['fields', 'transactions', 'transaction_field_values', 'schedules'],
+    fn: (c) => c.fields.usage(field.id),
+  }).data;
+  const roles = rolesFor(field, fields);
+  const capture = `/e/${field.workspaceId}/ajustes/anotar`;
 
-  const trimmed = label.trim();
-  const renamed = trimmed !== field.label;
-  const duplicate = field.active && findDuplicateLabel(trimmed, fields, field.id);
-  const labelError = submitted && trimmed === '' ? t('new.nameRequired') : duplicate ? t('new.duplicate') : undefined;
-
-  const saveName = async (e: FormEvent) => {
-    e.preventDefault();
-    setSubmitted(true);
-    if (trimmed === '' || duplicate || !renamed) return;
-    const r = await run(
-      (c) => c.fields.update(field.id, { label: trimmed }),
-      (m) => ({ key: 'settings.field.renamed', params: { label: m.value.label } }),
-    );
-    if (r.ok) setSubmitted(false);
-  };
-
-  const setApplies = (appliesTo: AppliesTo) =>
-    run(
-      (c) => c.fields.update(field.id, { appliesTo }),
-      () => ({ key: 'settings.field.appliesSaved', params: { label: field.label, where: t(`appliesIn.${appliesTo}`) } }),
-    );
-  const setShowInList = (showInList: boolean) =>
-    run(
-      (c) => c.fields.update(field.id, { showInList }),
-      () => ({ key: showInList ? 'settings.field.showInListOn' : 'settings.field.showInListOff', params: { label: field.label } }),
-    );
-  const setRole = (value: string) =>
-    run(
-      (c) => c.fields.update(field.id, { role: value === '' ? null : (value as FieldRole) }),
-      () => ({ key: 'settings.field.roleSaved', params: { label: field.label } }),
-    );
-  const setActive = (on: boolean) =>
-    run(
-      (c) => (on ? c.fields.reactivate(field.id) : c.fields.deactivate(field.id)),
-      () => ({ key: on ? 'settings.fields.on' : 'settings.fields.off', params: { label: field.label } }),
-    );
+  const save = (patch: Patch, toast?: Parameters<typeof reversible>[1]) =>
+    reversible(async () => {
+      const before = Object.fromEntries(Object.keys(patch).map((k) => [k, field[k as keyof Patch]])) as Patch;
+      await cuadra.fields.update(field.id, patch);
+      return () => cuadra.fields.update(field.id, before);
+    }, toast);
   const remove = async () => {
-    setConfirmDelete(false);
-    const r = await run(
-      (c) => c.fields.delete(field.id),
-      () => ({ key: 'settings.field.deleted', params: { label: field.label } }),
-    );
-    if (r.ok) go(`/e/${wsId}/ajustes/campos`, { replace: true });
+    setDeleting(false);
+    // Se preguntó antes: borrar lo que nunca se usó no ofrece deshacer.
+    const ok = await reversible(async () => {
+      await cuadra.fields.delete(field.id);
+      return () => Promise.resolve();
+    });
+    if (ok) go(back.to, { replace: true });
   };
-
-  const deletable = canDeleteField(usage.data);
-  const uses = usage.data;
 
   return (
-    <div className="set-stack">
-      {error === null ? null : <Banner tone="warn">{error}</Banner>}
-
-      <form className="set-form" onSubmit={(e) => void saveName(e)} noValidate>
-        <FormField label={t('field.name')} error={labelError}>
-          <Input value={label} onChange={(e) => setLabel(e.currentTarget.value)} autoComplete="off" required />
-        </FormField>
-        {renamed ? (
-          <div className="set-savebar">
-            <Button type="submit" variant="secondary" loading={busy}>
-              {t('field.saveName')}
-            </Button>
-            <Button
-              variant="ghost"
-              onClick={() => {
-                setLabel(field.label);
-                setSubmitted(false);
-              }}
-            >
-              {t('cancel')}
-            </Button>
-          </div>
-        ) : null}
-      </form>
-
-      <dl className="set-facts">
-        <div className="set-fact">
-          <dt>
-            {t('field.type')} <InfoTip>{t('field.typeTip')}</InfoTip>
-          </dt>
-          <dd>
-            <TypeIcon aria-hidden="true" /> {t(`type.${field.type}`)}
-          </dd>
-        </div>
-        {uses === undefined ? null : (
-          <div className="set-fact">
-            <dt>{t('field.usage', { n: uses.total })}</dt>
-            <dd className="num">{uses.voided > 0 ? t('field.usageVoided', { n: uses.voided }) : ''}</dd>
-          </div>
-        )}
-      </dl>
-
-      <Group label={t('field.applies')} aside={<InfoTip label={t('field.applies')}>{t('field.appliesTip')}</InfoTip>}>
-        <Segmented
-          label={t('field.applies')}
-          value={field.appliesTo}
-          onChange={(v) => void setApplies(v)}
-          options={APPLIES_OPTIONS.map((a) => ({ value: a, label: t(`appliesShort.${a}`) }))}
-          fullWidth
-        />
-      </Group>
-
-      <Switch label={t('field.showInList')} checked={field.showInList} onChange={(on) => void setShowInList(on)} />
-
-      <FormField label={t('field.role')} aside={<InfoTip label={t('field.role')}>{t('field.roleTip')}</InfoTip>}>
-        <Select
-          value={field.role ?? ''}
-          onChange={(v) => void setRole(v)}
-          options={[{ value: '', label: t('role.none') }, ...FIELD_ROLES.map((r) => ({ value: r, label: t(`role.${r}`) }))]}
-        />
-      </FormField>
-
-      <div className="set-line">
-        <Switch label={t('activeLabel')} checked={field.active} onChange={(on) => void setActive(on)} />
-        <InfoTip label={t('activeLabel')}>{t('field.activeTip')}</InfoTip>
-      </div>
-
+    <SettingsPage section="fields" title={field.label} back={back} meta={[t(`type.${field.type}`), ...(usage === undefined ? [] : [t('field.usage', { n: usage.total })])].join(' · ')}>
       {field.type === 'list' ? <OptionsEditor field={field} /> : null}
 
-      <div className="set-danger">
-        <Button
-          variant="danger"
-          disabled={!deletable}
-          {...(deletable || uses === undefined ? {} : { disabledReason: t('field.deleteLocked') })}
-          onClick={() => setConfirmDelete(true)}
-        >
-          {t('field.delete')}
-        </Button>
-      </div>
+      <SettingGroup title={t('field.rules')}>
+        <div role="listitem" className="ajrow set-textrow">
+          <AutoText
+            label={t('field.name')}
+            value={field.label}
+            check={(v) => (v === '' ? t('new.nameRequired') : field.active && findDuplicateLabel(v, fields, field.id) ? t('new.duplicate') : null)}
+            onSave={(label) => save({ label }, { key: 'settings.field.renamed', params: { label } })}
+          />
+        </div>
+        <ListItem
+          icon={SquarePen}
+          title={t('sec.capture')}
+          trailing={t(!field.active ? 'field.capture.off' : required?.includes(field.id) === true ? 'field.capture.required' : 'field.capture.on')}
+          chevron
+          href={hrefOf(capture)}
+          onOpen={() => go(capture)}
+        />
+        <ChoiceRow
+          title={t('field.applies')}
+          options={APPLIES_OPTIONS.map((a) => ({ value: a, label: t(`appliesShort.${a}`) }))}
+          value={field.appliesTo}
+          onChange={(appliesTo) => void save({ appliesTo })}
+        />
+        <SwitchRow title={t('field.showInList')} checked={field.showInList} onChange={(showInList) => void save({ showInList })} />
+        {roles.length === 0 ? null : (
+          <ControlRow title={t('field.role')}>
+            <Select
+              aria-label={t('field.role')}
+              options={[{ value: '', label: t('role.none') }, ...roles.map((r) => ({ value: r, label: t(`role.${r}`) }))]}
+              value={field.role ?? ''}
+              onChange={(role) => void save({ role: role === '' ? null : (role as FieldRole) })}
+            />
+          </ControlRow>
+        )}
+      </SettingGroup>
+
+      {canDeleteField(usage) ? (
+        <SettingGroup>
+          <ListItem className="set-destroy" icon={Trash2} title={t('field.delete')} onOpen={() => setDeleting(true)} />
+        </SettingGroup>
+      ) : null}
       <Dialog
-        open={confirmDelete}
-        onClose={() => setConfirmDelete(false)}
+        open={deleting}
+        onClose={() => setDeleting(false)}
         variant="destructive"
         title={t('field.deleteTitle', { label: field.label })}
         description={t('field.deleteBody')}
         confirmLabel={t('field.delete')}
         onConfirm={() => void remove()}
       />
-    </div>
+    </SettingsPage>
   );
 }

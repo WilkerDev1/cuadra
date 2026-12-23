@@ -4,8 +4,20 @@ import type { AppliesTo, Field, FieldOption, FieldRole, FieldType } from '../../
 
 export const FIELD_TYPES: readonly FieldType[] = ['text', 'number', 'date', 'list', 'bool'];
 export const APPLIES_OPTIONS: readonly AppliesTo[] = ['both', 'in', 'out'];
-/** `reconciled` queda fuera: lo maneja la conciliación, no el usuario. */
-export const FIELD_ROLES: readonly FieldRole[] = ['category', 'contact', 'fund', 'cost_center', 'payment_method', 'reference'];
+/** De qué puede hacer cada tipo. `reconciled` queda fuera: lo maneja la conciliación, no el usuario. */
+const ROLES: Partial<Record<FieldType, readonly FieldRole[]>> = {
+  list: ['category', 'contact', 'fund', 'cost_center', 'payment_method'],
+  text: ['reference'],
+  number: ['reference'],
+};
+
+/** De qué puede hacer este campo: lo que va con su tipo y no hace ya otro campo activo. Vacío si no hay nada que elegir. */
+export function rolesFor(field: Pick<Field, 'id' | 'type' | 'role'>, fields: readonly Pick<Field, 'id' | 'role' | 'active'>[]): FieldRole[] {
+  if (field.role === 'reconciled') return [];
+  const taken = new Set(fields.filter((f) => f.active && f.id !== field.id).map((f) => f.role));
+  const free = (ROLES[field.type] ?? []).filter((r) => r === field.role || !taken.has(r));
+  return field.role === null || free.includes(field.role) ? free : [field.role, ...free];
+}
 
 export interface Split<T> {
   active: T[];
@@ -21,11 +33,12 @@ export interface FieldUsage {
   total: number;
   active: number;
   voided: number;
+  schedules?: number;
 }
 
-/** Solo se borra lo que nunca se usó (ni siquiera en un anulado). */
+/** Solo se borra lo que nunca se usó: ni en un anulado ni en un fijo. */
 export function canDeleteField(usage: FieldUsage | undefined): boolean {
-  return usage !== undefined && usage.total === 0;
+  return usage !== undefined && usage.total === 0 && (usage.schedules ?? 0) === 0;
 }
 
 /** Una opción se borra solo si nunca se usó y no es resto de una fusión. */
@@ -48,6 +61,13 @@ export function findDuplicateLabel(label: string, others: readonly Pick<Field, '
   return others.some((o) => o.active && o.id !== exceptId && labelKey(o.label) === wanted);
 }
 
+/** Las opciones que se ven con lo escrito, si ya hay una que se llama así, y si están todas a la vista. */
+export function findOptions(options: readonly FieldOption[], text: string): { options: FieldOption[]; exact: boolean; all: boolean } {
+  const wanted = labelKey(text);
+  if (wanted === '') return { options: [...options], exact: false, all: true };
+  return { options: options.filter((o) => labelKey(o.label).includes(wanted)), exact: options.some((o) => labelKey(o.label) === wanted), all: false };
+}
+
 /** Texto libre (una opción por línea o separadas por coma) → opciones sin vacíos ni repetidas. */
 export function parseOptionLines(text: string): string[] {
   const seen = new Set<string>();
@@ -60,9 +80,4 @@ export function parseOptionLines(text: string): string[] {
     out.push(label);
   }
   return out;
-}
-
-/** El campo se muestra en el formulario de transferencia solo si aplica a ambos sentidos. */
-export function appearsInTransfers(appliesTo: AppliesTo): boolean {
-  return appliesTo === 'both';
 }

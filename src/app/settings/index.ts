@@ -6,6 +6,8 @@ export { sectionPath, settingsHome, useInstallSetting, useSettingsSpace, useSpac
 export { ShortcutList } from './ShortcutList';
 export { AutoText } from './AutoText';
 export type { AutoTextProps } from './AutoText';
+export { FoldRow } from './FoldRow';
+export type { FoldRowProps } from './FoldRow';
 export { PurgeDialog } from './PurgeDialog';
 export { CardMini } from './HomePreview';
 export { SortGrip, useSortable } from './sortable';

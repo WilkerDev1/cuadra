@@ -2,6 +2,7 @@
 export default {
   'accounts.nav': 'Cuentas',
   'accounts.title': 'Cuentas',
+  'accounts.words': 'ordenar cuentas, archivar cuenta, cuentas archivadas, bancos',
   'accounts.new': 'Nueva cuenta',
   'accounts.empty': 'Crea la cuenta donde está tu dinero: la caja, el banco.',
   'accounts.retry': 'Reintentar',

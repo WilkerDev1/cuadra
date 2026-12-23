@@ -8,4 +8,6 @@ export const feature: FeatureModule = {
   nav: [
     { id: 'accounts', destination: 'accounts', to: 'cuentas', labelKey: 'accounts.nav', icon: Landmark, order: 10, goKey: 'c' },
   ],
+  // Ordenar y archivar se hace en la propia lista: quien lo busca en Ajustes llega aquí.
+  settingsSections: [{ id: 'accounts', scope: 'workspace', labelKey: 'accounts.nav', wordsKey: 'accounts.words', icon: Landmark, to: 'cuentas', order: 110, unlisted: true }],
 };
