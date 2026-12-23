@@ -33,7 +33,7 @@ export { Field, Input, Textarea, Select, Combobox, DateField, useFieldControl } 
 export type { FieldProps, InputProps, TextareaProps, SelectProps, SelectOption, ComboboxProps, DateFieldProps } from './primitives/Form';
 
 // Encima de la pantalla
-export { Sheet, Dialog, InfoTip, Menu } from './primitives/Overlay';
+export { Sheet, SheetSave, Dialog, InfoTip, Menu } from './primitives/Overlay';
 export type { SheetProps, DialogProps, InfoTipProps, MenuProps, MenuItem } from './primitives/Overlay';
 export { announce, ToastRegion, ToastProvider, useToast } from './primitives/Toast';
 export type { ToastItem, ToastRegionProps } from './primitives/Toast';

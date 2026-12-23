@@ -6,7 +6,7 @@ export default {
   'subscriptions.add': 'Nueva',
   'subscriptions.month': 'Al mes',
   'subscriptions.year': '{amount} al año',
-  'subscriptions.empty': 'Ninguna suscripción anotada.',
+  'subscriptions.empty': '¿Cuáles pagas?',
   'subscriptions.error': 'No se pudieron leer las suscripciones.',
   'subscriptions.retry': 'Reintentar',
 

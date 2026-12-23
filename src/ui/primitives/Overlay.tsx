@@ -180,6 +180,11 @@ export function Sheet({ open, onClose, onBack, step, title, variant = 'auto', he
 
 // ── Dialog ──────────────────────────────────────────────────────────────────────────────
 
+/** El botón de guardar de un formulario largo: siempre a la vista al pie de la hoja, sobre su mismo fondo. */
+export function SheetSave({ children }: { children: ReactNode }) {
+  return <div className="ui-sheet__save">{children}</div>;
+}
+
 export interface DialogProps {
   open: boolean;
   onClose: () => void;

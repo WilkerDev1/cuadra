@@ -86,15 +86,17 @@ export function isUnattended(reason: string): boolean {
 /**
  * El momento que trae un cambio del libro, o `null`.
  *
- * Hoy siempre es `null`, y es a propósito: `ChangeEvent` dice con qué orden se escribió (`reason`) y qué tablas tocó, no
- * qué quedó. `batches.capture` no dice si el lote cuadra, `debts.settle` no dice si se pagó o se perdonó, y
- * `backup.markVerified` suena también al restaurar. Un motivo no es un hecho, y aquí no se adivina.
+ * Todavía es siempre `null`: el evento ya trae `facts` (la deuda llegó a cero, la factura se cobró, la conciliación
+ * quedó sin diferencia), pero las pantallas que los provocan siguen diciéndolo con su aviso, y un hecho tiene una sola
+ * respuesta. El motivo (`reason`) no sirve en su lugar: `debts.settle` no dice si se pagó o se perdonó, y
+ * `backup.markVerified` suena también al restaurar.
  *
- * AQUÍ SE ENCHUFAN LOS HECHOS. Cuando el evento traiga `action` y `facts`:
+ * AQUÍ SE ENCHUFAN LOS HECHOS, uno a uno y a la vez que se quita el aviso de su pantalla:
  *   1. añadir el tipo a `LEVEL` y su texto a `moments.ts`;
- *   2. escribir su constructor arriba, con el sello calculado de las dos cifras y nunca supuesto;
- *   3. devolverlo desde aquí con `grade(…, ctx)`.
- * `MomentProvider` ya escucha los cambios y reproduce lo que salga de esta función: no hay que tocar nada más.
+ *   2. escribir su constructor arriba, con sello solo si se compararon dos cifras (la conciliación y el lote sí; una
+ *      deuda o una factura en cero, no);
+ *   3. devolverlo desde `factOf`.
+ * `MomentProvider` ya escucha los cambios y reproduce lo que salga de esta función.
  */
 export function momentOf(e: ChangeEvent, ctx: MomentContext): Moment | null {
   const fact = isUnattended(e.reason) ? null : factOf(e);

@@ -71,7 +71,7 @@ import type {
 } from '../types';
 import type { CoreDeps } from '../uow';
 import { readTx } from '../uow';
-import { isOverdrawn, signedSql, spaceMoney, type AccountMoney } from './balances';
+import { inTotalSql, isOverdrawn, signedSql, spaceMoney, type AccountMoney } from './balances';
 import { splitOfRowSql } from './receipts';
 
 /** Máximo de puntos de la serie diaria del panel. */
@@ -204,7 +204,7 @@ export interface QueriesService {
   totals(workspaceId: Id, filter: TxFilter, opts?: { untilToday?: boolean }): Promise<Totals>;
   /** Saldos hoy o al cierre de `asOf`. `byAccount` trae también las archivadas; `totalMinor` es de las activas. */
   balances(workspaceId: Id, opts?: { asOf?: IsoDate }): Promise<{ byAccount: Record<Id, Minor>; totalMinor: Minor; archivedMinor: Minor }>;
-  /** Serie de saldo diario/mensual (gráfica de línea). */
+  /** Serie de saldo diario/mensual (gráfica de línea). Sin cuentas, la del total del espacio (services/balances.ts). */
   balanceSeries(
     workspaceId: Id,
     input: { accountIds?: Id[]; period: DateRange; unit: 'day' | 'month' },
@@ -1295,6 +1295,8 @@ export function createQueriesService(deps: CoreDeps): QueriesService {
           })
           .join(', ')})`,
       );
+    } else {
+      conds.push(`t.account_id IN (SELECT a.id FROM accounts a WHERE a.workspace_id = :ws AND ${inTotalSql('a')})`);
     }
     if (range.to !== null) {
       params['to'] = range.to;

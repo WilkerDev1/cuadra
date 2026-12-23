@@ -61,7 +61,7 @@ describe('niveles', () => {
 });
 
 describe('momentOf', () => {
-  it('un motivo no es un hecho: hoy ningún cambio trae momento por sí solo', () => {
+  it('un motivo no es un hecho: ninguno trae momento por sí solo', () => {
     const reasons = emittedReasons();
     expect(reasons).toEqual(expect.arrayContaining(['batches.capture', 'debts.settle', 'closings.close', 'backup.markVerified', 'schedules.runDue']));
     for (const reason of reasons) expect(momentOf({ workspaceId: 'w', tables: ['transactions'], reason, action: null, facts: [] }, NONE), reason).toBeNull();

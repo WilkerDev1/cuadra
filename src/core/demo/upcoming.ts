@@ -10,7 +10,7 @@ import type { IsoDate, Minor } from '../types';
 import { rd } from './builder';
 import type { DemoDebt, DemoPlan, DemoProfileId, DemoSchedule, DemoValues } from './plan';
 
-type Upcoming = Pick<DemoPlan, 'debts' | 'schedules'>;
+type Upcoming = Pick<DemoPlan, 'debts' | 'schedules'> & Partial<Pick<DemoPlan, 'sans' | 'cards'>>;
 type Rule = DemoSchedule['rule'];
 
 /** Últimos pagos que se enlazan a un préstamo: los de antes ya venían restados del saldo. */
@@ -134,7 +134,24 @@ const UPCOMING: Record<DemoProfileId, (p: DemoPlan) => Upcoming> = {
         fijo('expense', 'cuenta', rd(9_200), 'Cuota del préstamo del carro', monthly(a, [5]), { ...banco, categoria: 'deudas' }, { debt: 'carro' }),
         fijo('transfer', 'cuenta', rd(3_000), 'Ahorro de la quincena', monthly(a, [16, 30]), {}, { toAccount: 'ahorros' }),
         fijo('expense', 'cuenta', rd(1_800), 'Mantenimiento del edificio', late(a), { ...banco, categoria: 'vivienda' }, { estimate: true }),
+        fijo('expense', 'tarjeta', rd(650), 'Plataforma de series', monthly(a, [11]), { categoria: 'suscripciones', metodo_pago: 'tarjeta_credito' }, { subscription: {} }),
+        fijo('expense', 'tarjeta', rd(285), 'Música sin anuncios', { freq: 'month', startDate: addDays(a, 9) }, { categoria: 'suscripciones', metodo_pago: 'tarjeta_credito' }, { subscription: { trialEndsOn: addDays(a, 9) } }),
       ],
+      sans: [
+        {
+          account: 'cuenta',
+          name: 'San de la oficina',
+          organizer: true,
+          quotaMinor: rd(1_000),
+          numbers: 10,
+          mine: [7],
+          freq: 'week',
+          startDate: addDays(a, -25),
+          priorRounds: 4,
+          members: ['Yohanna', 'Wilfredo', 'Doña Mercedes', 'Rafelina', 'Junior', 'Carolina', '', 'Freddy', 'Altagracia', 'El de contabilidad'],
+        },
+      ],
+      cards: [{ account: 'tarjeta', closingDay: 31, dueDay: 20 }],
     };
   },
 
