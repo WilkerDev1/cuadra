@@ -685,7 +685,7 @@
 /* ───────────────────────── Hasta que cobres ───────────────────────── */
 .home-mslab__more {
   justify-self: start; display: inline-flex; align-items: center; gap: var(--s-1);
-  min-block-size: var(--tap); margin-block: 0 calc(-1 * var(--s-3));
+  min-block-size: var(--touch); margin-block: 0 calc(-1 * var(--s-3));
   font: var(--type-label-lg); color: var(--c-on-forest); text-decoration: none;
 }
 .home-mslab__more svg { inline-size: var(--icon-tip); block-size: var(--icon-tip); }
