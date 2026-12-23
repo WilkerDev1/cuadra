@@ -5,7 +5,7 @@
 // 07-09, 01-11, 05-19 y 02-26, Decreto 265-19, y el folleto de retenciones de la DGII de diciembre de 2026.
 import type { RateKey } from './rates';
 import { rateOn } from './rates';
-import { applyRate } from './rounding';
+import { applyRate, applyRateHalfDown } from './rounding';
 import type { BasisPoints, IsoDate, Minor, Party } from './types';
 
 export type PaymentConcept =
@@ -99,7 +99,7 @@ function charge(form: 'ir17' | 'it1', key: RateKey, base: Minor, date: IsoDate, 
     applies: true,
     baseMinor: base,
     rateBp: rate.value,
-    amountMinor: applyRate(base, rate.value),
+    amountMinor: form === 'ir17' ? applyRateHalfDown(base, rate.value) : applyRate(base, rate.value),
     source: more.source ?? rate.source,
     confirmed: rate.confirmed && more.confirmed !== false,
     reason: null,
