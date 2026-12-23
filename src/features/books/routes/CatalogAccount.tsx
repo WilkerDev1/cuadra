@@ -64,11 +64,11 @@ function Form({ account }: { account: CatalogAccount | null }) {
           <Select value={cls} onChange={(c) => { setClass(c as LedgerClass); sheet.setDirty(true); }} options={CLASSES.map((c) => ({ value: c, label: t(`books.class.${c}`) }))} />
         </Field>
       )}
-      <Field label={t('books.chart.name')} {...wrong('name')}>
-        <Input id="lb-name" value={name} maxLength={80} autoComplete="off" onChange={(e) => { setName(e.target.value); sheet.setDirty(true); }} />
+      <Field id="lb-name" label={t('books.chart.name')} {...wrong('name')}>
+        <Input value={name} maxLength={80} autoComplete="off" onChange={(e) => { setName(e.target.value); sheet.setDirty(true); }} />
       </Field>
-      <Field label={t('books.col.code')} {...wrong('code')}>
-        <Input id="lb-code" className="num" value={code} maxLength={20} inputMode="decimal" autoComplete="off" onChange={(e) => { setCode(e.target.value); setOwn(true); sheet.setDirty(true); }} />
+      <Field id="lb-code" label={t('books.col.code')} {...wrong('code')}>
+        <Input className="num" value={code} maxLength={20} inputMode="decimal" autoComplete="off" onChange={(e) => { setCode(e.target.value); setOwn(true); sheet.setDirty(true); }} />
       </Field>
       {account === null ? null : (
         <>

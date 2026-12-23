@@ -109,7 +109,8 @@
 .lb-date { inline-size: 1%; white-space: nowrap; color: var(--c-on-surface-variant); }
 .lb-n { inline-size: 1%; color: var(--c-on-surface-variant); }
 .lb-source { margin-inline-start: var(--s-3); color: var(--c-on-surface-variant); font: var(--type-body-sm); }
-.lb-against { inline-size: 22%; color: var(--c-on-surface-variant); }
+.lb-against { color: var(--c-on-surface-variant); }
+.lb-table--ledger .lb-against { inline-size: 22%; }
 .lb-table--ledger .lb-main { inline-size: 44%; }
 .lb-opening { color: var(--c-on-surface-variant); }
 
@@ -119,10 +120,13 @@
 }
 @container lb (width < 52rem) {
   .lb-table--trial .lb-code, .lb-table--long .lb-start { display: none; }
+  .lb-table--trial, .lb-table--trial :is(.lb-title, .lb-figure) > * { font-size: var(--t-micro); }
+  .lb-table--trial .lb-main { min-inline-size: 7rem; }
   .lb-table--trial th[scope="row"], .lb-table--trial thead .lb-main { padding-inline-start: calc(var(--s-3) + var(--s-5)); }
 }
 @container lb (width < 46rem) {
   .lb-table:not(.lb-table--journal) .lb-code, .lb-start { display: none; }
+  .lb-table--trial:not(.lb-table--long), .lb-table--trial:not(.lb-table--long) :is(.lb-title, .lb-figure) > * { font-size: inherit; }
   .lb-table--ledger .lb-against { display: none; }
 }
 

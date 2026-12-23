@@ -91,25 +91,25 @@ function Form({ start }: { start: Draft }) {
 
   return (
     <form className="lb-form" onSubmit={submit}>
-      <Field label={t('books.adjust.memo')} {...err('memo', 'books.adjust.memoEmpty')}>
-        <Input id="adj-memo" value={draft.memo} maxLength={200} autoComplete="off" placeholder={t('books.adjust.memoPlaceholder')} onChange={(e) => change({ memo: e.target.value })} />
+      <Field id="adj-memo" label={t('books.adjust.memo')} {...err('memo', 'books.adjust.memoEmpty')}>
+        <Input value={draft.memo} maxLength={200} autoComplete="off" placeholder={t('books.adjust.memoPlaceholder')} onChange={(e) => change({ memo: e.target.value })} />
       </Field>
-      <Field label={t('books.adjust.date')} {...(closed === null ? {} : { help: t('books.adjust.closed', { date: formatDate(closed.throughDate) }) })} {...err('date', 'books.adjust.dateEmpty')}>
-        <DateField id="adj-date" quick={false} value={draft.date} today={today} min={closed === null ? undefined : addDays(closed.throughDate, 1)} onChange={(date) => change({ date })} />
+      <Field id="adj-date" label={t('books.adjust.date')} {...(closed === null ? {} : { help: t('books.adjust.closed', { date: formatDate(closed.throughDate) }) })} {...err('date', 'books.adjust.dateEmpty')}>
+        <DateField quick={false} value={draft.date} today={today} min={closed === null ? undefined : addDays(closed.throughDate, 1)} onChange={(date) => change({ date })} />
       </Field>
       <ol className="lb-lines">
         {draft.lines.map((l, i) => (
           <li key={l.key}>
             <fieldset>
               <legend className="visually-hidden">{t('books.adjust.line', { n: i + 1 })}</legend>
-              <Field className="lb-lines__account" label={t('books.col.account')} {...err('account', 'books.adjust.accountEmpty', l.key)}>
-                <AccountPicker id={`adj-account-${l.key}`} accounts={accounts} value={l.accountId} placeholder={t('books.fix.placeholder')} onChange={(accountId) => setLine(l.key, { accountId })} />
+              <Field id={`adj-account-${l.key}`} className="lb-lines__account" label={t('books.col.account')} {...err('account', 'books.adjust.accountEmpty', l.key)}>
+                <AccountPicker accounts={accounts} value={l.accountId} placeholder={t('books.fix.placeholder')} onChange={(accountId) => setLine(l.key, { accountId })} />
               </Field>
               {draft.lines.length > 2 ? (
                 <IconButton className="lb-lines__drop" icon={X} label={t('books.adjust.drop', { n: i + 1 })} onClick={() => change({ lines: draft.lines.filter((x) => x.key !== l.key) })} />
               ) : null}
-              <Field label={t('books.col.debit')} {...err('amount', 'books.adjust.amountBad', l.key)}>
-                <Input id={`adj-amount-${l.key}`} className="num" inputMode="decimal" autoComplete="off" value={l.debit} onChange={(e) => setLine(l.key, { debit: e.target.value, ...(e.target.value === '' ? {} : { credit: '' }) })} />
+              <Field id={`adj-amount-${l.key}`} label={t('books.col.debit')} {...err('amount', 'books.adjust.amountBad', l.key)}>
+                <Input className="num" inputMode="decimal" autoComplete="off" value={l.debit} onChange={(e) => setLine(l.key, { debit: e.target.value, ...(e.target.value === '' ? {} : { credit: '' }) })} />
               </Field>
               <Field label={t('books.col.credit')}>
                 <Input className="num" inputMode="decimal" autoComplete="off" value={l.credit} onChange={(e) => setLine(l.key, { credit: e.target.value, ...(e.target.value === '' ? {} : { debit: '' }) })} />

@@ -4,14 +4,12 @@ import { Combobox } from '../../../ui';
 import { codeName } from '../model';
 
 /** Elegir una cuenta del catálogo escribiendo su código o su nombre. */
-export function AccountPicker({ id, accounts, value, onChange, onCreate, placeholder, invalid }: {
-  id?: string;
+export function AccountPicker({ accounts, value, onChange, onCreate, placeholder }: {
   accounts: readonly CatalogAccount[];
   value: Id | null;
   onChange: (id: Id) => void;
   onCreate?: (name: string) => void;
   placeholder?: string;
-  invalid?: boolean;
 }) {
   const options = useMemo(() => accounts.map((a) => ({ value: a.id, label: codeName(a) })), [accounts]);
   return (
@@ -19,10 +17,8 @@ export function AccountPicker({ id, accounts, value, onChange, onCreate, placeho
       options={options}
       value={value}
       onChange={onChange}
-      {...(id === undefined ? {} : { id })}
       {...(onCreate === undefined ? {} : { onCreate })}
       {...(placeholder === undefined ? {} : { placeholder })}
-      {...(invalid === undefined ? {} : { invalid })}
     />
   );
 }
