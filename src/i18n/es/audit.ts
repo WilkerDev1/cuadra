@@ -119,6 +119,7 @@ export default {
   'audit.view.edit': 'Se cambió la vista «{name}»',
   'audit.view.duplicate': 'Se duplicó una vista como «{name}»',
   'audit.view.remove': 'Se quitó la vista «{name}»',
+  'audit.view.restore': 'Volvió la vista «{name}»',
 
   // ── Fijos ──
   'audit.schedule.create': 'Se creó el fijo «{description}»',
