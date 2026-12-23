@@ -76,7 +76,12 @@ export type BackupTable =
   | 'filings'
   | 'questions'
   | 'question_items'
-  | 'ledger_notes';
+  | 'ledger_notes'
+  | 'subscriptions'
+  | 'card_terms'
+  | 'sans'
+  | 'san_members'
+  | 'san_payments';
 
 /**
  * Tablas respaldadas en orden de claves foráneas (se insertan así y se borran al revés). Las nuevas van AL
@@ -138,6 +143,12 @@ export const BACKUP_TABLES: readonly BackupTable[] = [
   'questions',
   'question_items',
   'ledger_notes',
+  // esquema 6
+  'subscriptions',
+  'card_terms',
+  'sans',
+  'san_members',
+  'san_payments',
 ];
 
 /** Esquema en que apareció cada tabla que no estaba en el 1. */
@@ -183,6 +194,11 @@ const TABLE_SINCE: Partial<Record<BackupTable, number>> = {
   questions: 5,
   question_items: 5,
   ledger_notes: 5,
+  subscriptions: 6,
+  card_terms: 6,
+  sans: 6,
+  san_members: 6,
+  san_payments: 6,
 };
 
 /** Tablas que tiene un respaldo de esa versión de esquema. */
@@ -230,7 +246,8 @@ export interface AutoCopy {
 /** Dónde guarda la cáscara la copia automática (IDB en web, app data en Tauri). Si lanza, no se restaura. */
 export type AutoCopySink = (copy: AutoCopy) => Promise<void>;
 
-export type BackupScope = { scope: 'all' } | { scope: 'workspace'; workspaceId: Id };
+/** `photos: false`: sin las fotos, para que quepa en un mensaje. La huella del libro las cuenta: sin ellas es otra. */
+export type BackupScope = { scope: 'all' } | { scope: 'workspace'; workspaceId: Id; photos?: boolean };
 
 export interface BackupExport {
   file: BackupFile;
@@ -252,6 +269,10 @@ export interface BackupService {
   markVerified(at?: Timestamp): Promise<void>;
   /** Sin escribir nada. Un respaldo cifrado sin contraseña da ok:false, encrypted:true, password_required. */
   inspect(text: string, opts?: { password?: string }): Promise<BackupInspection>;
+  /** El archivo leído, comprobado y subido a la versión actual. Lanza lo mismo que `inspect` dice en `error`. */
+  read(text: string, opts?: { password?: string }): Promise<BackupFile>;
+  /** Copia de todo lo que hay ahora, antes de cambiar algo por el contenido de un archivo. `keep` va dentro de esa transacción. */
+  copyBefore(): Promise<{ name: string; storedIn: 'external' | 'database'; keep(tx: SqlExecutor): Promise<void> }>;
   /** F-87: reemplaza TODO. Antes guarda copia automática (destino externo o, si no hay, dentro de la BD). */
   restoreAll(
     text: string,
@@ -430,6 +451,11 @@ const ORDER_BY: Record<BackupTable, string> = {
   questions: 'id',
   question_items: 'question_id, transaction_id',
   ledger_notes: 'ledger_account_id, period',
+  subscriptions: 'schedule_id',
+  card_terms: 'account_id',
+  sans: 'id',
+  san_members: 'san_id, number',
+  san_payments: 'san_id, round, number',
 };
 
 function scopeFilter(table: BackupTable, scope: BackupScope): { where: string; params: SqlValue[] } {
@@ -479,6 +505,13 @@ function scopeFilter(table: BackupTable, scope: BackupScope): { where: string; p
       return { where: 'WHERE voucher_id IN (SELECT id FROM vouchers WHERE workspace_id = ?)', params: [ws] };
     case 'question_items':
       return { where: 'WHERE question_id IN (SELECT id FROM questions WHERE workspace_id = ?)', params: [ws] };
+    case 'subscriptions':
+      return { where: 'WHERE schedule_id IN (SELECT id FROM schedules WHERE workspace_id = ?)', params: [ws] };
+    case 'card_terms':
+      return { where: 'WHERE account_id IN (SELECT id FROM accounts WHERE workspace_id = ?)', params: [ws] };
+    case 'san_members':
+    case 'san_payments':
+      return { where: 'WHERE san_id IN (SELECT id FROM sans WHERE workspace_id = ?)', params: [ws] };
     case 'ledger_notes':
       return { where: 'WHERE ledger_account_id IN (SELECT id FROM ledger_accounts WHERE workspace_id = ?)', params: [ws] };
     case 'audit_seals':
@@ -493,18 +526,43 @@ async function readTables(tx: SqlExecutor, scope: BackupScope): Promise<BackupFi
   for (const table of BACKUP_TABLES) {
     const columns = [...COLUMNS[table]];
     const { where, params } = scopeFilter(table, scope);
+    if (scope.scope === 'workspace' && scope.photos === false && (table === 'attachments' || table === 'attachment_blobs')) {
+      tables[table] = { columns, rows: [] };
+      continue;
+    }
+    if (table === 'attachment_blobs') {
+      tables[table] = { columns, rows: await readBlobs(tx, where, params) };
+      continue;
+    }
     const rows = await tx.all(`SELECT ${columns.join(', ')} FROM ${table} ${where} ORDER BY ${ORDER_BY[table]}`, params);
     tables[table] = {
       columns,
-      rows: rows.map((r) =>
-        columns.map((c) => {
-          const v = r[c] ?? null;
-          return v instanceof Uint8Array ? bytesToBase64(v) : v;
-        }),
-      ),
+      rows: rows.map((r) => columns.map((c) => r[c] ?? null)),
     };
   }
   return tables;
+}
+
+/** Los adjuntos, de uno en uno: pedirlos juntos cruzaría todas las fotos del libro de golpe entre el worker y la página. */
+async function readBlobs(tx: SqlExecutor, where: string, params: SqlValue[]): Promise<SqlValue[][]> {
+  const keys = await tx.all<{ sha256: string }>(`SELECT sha256 FROM attachment_blobs ${where} ORDER BY sha256`, params);
+  const rows: SqlValue[][] = [];
+  for (const { sha256 } of keys) {
+    const blob = await tx.get<{ bytes: Uint8Array }>('SELECT bytes FROM attachment_blobs WHERE sha256 = ?', [sha256]);
+    rows.push([sha256, bytesToBase64(blob!.bytes)]);
+  }
+  return rows;
+}
+
+/** Lo que ocupa un texto en UTF-8, sin hacer otra copia: con fotos son cientos de megas. */
+function utf8Length(text: string): number {
+  let total = text.length;
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    // Las dos mitades de un par sustituto suman cuatro bytes: dos cada una.
+    if (c > 0x7f) total += c > 0x7ff && (c < 0xd800 || c > 0xdfff) ? 2 : 1;
+  }
+  return total;
 }
 
 function col(t: { columns: string[] }, name: string): number {
@@ -528,7 +586,7 @@ function stamp(at: Date): string {
 
 // ── Modo mantenimiento ───────────────────────────────────────────────────────────────
 
-async function enterMaintenance(tx: SqlExecutor, now: string): Promise<void> {
+export async function enterMaintenance(tx: SqlExecutor, now: string): Promise<void> {
   await tx.run(
     `INSERT INTO settings (scope_id, key, value, updated_at) VALUES ('', ?, 'true', ?)
      ON CONFLICT (scope_id, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
@@ -608,7 +666,7 @@ async function assertLedgerIntegrity(tx: SqlExecutor, workspaceIds: readonly Id[
   }
 }
 
-async function leaveMaintenance(tx: SqlExecutor, workspaceIds: readonly Id[] | null): Promise<void> {
+export async function leaveMaintenance(tx: SqlExecutor, workspaceIds: readonly Id[] | null): Promise<void> {
   const fk = await tx.all('PRAGMA foreign_key_check');
   if (fk.length > 0) throw invalid('foreign_keys', { violations: fk.slice(0, 5) });
   await assertLedgerIntegrity(tx, workspaceIds);
@@ -621,7 +679,7 @@ async function leaveMaintenance(tx: SqlExecutor, workspaceIds: readonly Id[] | n
  */
 const ROWS_PER_INSERT = 200;
 
-async function insertRows(tx: SqlExecutor, table: BackupTable, t: { columns: string[]; rows: SqlValue[][] }): Promise<void> {
+export async function insertRows(tx: SqlExecutor, table: BackupTable, t: { columns: string[]; rows: SqlValue[][] }): Promise<void> {
   if (t.rows.length === 0) return;
   const known = COLUMNS[table] as readonly string[];
   for (const c of t.columns) if (!known.includes(c)) throw invalid('unknown_column', { table, column: c });
@@ -728,6 +786,11 @@ const ID_COLUMNS: Record<BackupTable, readonly string[]> = {
   questions: ['id', 'workspace_id'],
   question_items: ['question_id', 'transaction_id'],
   ledger_notes: ['ledger_account_id'],
+  subscriptions: ['schedule_id'],
+  card_terms: ['account_id'],
+  sans: ['id', 'workspace_id', 'account_id', 'holder_option_id'],
+  san_members: ['san_id'],
+  san_payments: ['san_id'],
 };
 const JSON_COLUMNS: Record<BackupTable, readonly string[]> = {
   workspaces: [],
@@ -782,6 +845,11 @@ const JSON_COLUMNS: Record<BackupTable, readonly string[]> = {
   questions: [],
   question_items: [],
   ledger_notes: [],
+  subscriptions: [],
+  card_terms: [],
+  sans: [],
+  san_members: [],
+  san_payments: [],
 };
 
 function createRemapper(map: ReadonlyMap<string, string>) {
@@ -812,8 +880,22 @@ function createRemapper(map: ReadonlyMap<string, string>) {
   return { str, json };
 }
 
-/** Filas del espacio `ws` dentro de un respaldo (sea de todo o de un espacio). */
-function rowsOfWorkspace(file: BackupFile, ws: Id): Record<BackupTable, { columns: string[]; rows: SqlValue[][] }> {
+/** Deja en pausa los fijos automáticos en marcha de unas filas aún sin insertar. Devuelve cuáles. */
+function pauseAutomatic(t: { columns: string[]; rows: SqlValue[][] }, now: Timestamp): string[] {
+  const [id, mode, paused, ended, updated] = ['id', 'mode', 'paused_at', 'ended_at', 'updated_at'].map((c) => col(t, c)) as [number, number, number, number, number];
+  const running = t.rows.filter((r) => cell(r, mode) === 'auto' && cell(r, paused) === null && cell(r, ended) === null);
+  for (const r of running) r[paused] = r[updated] = now;
+  return running.map((r) => String(cell(r, id)));
+}
+
+/** Ajuste de un espacio que es una copia del libro de un cliente (services/reviews.ts). Es de este equipo: importar no lo trae. */
+export const COPY_KEY = 'review.copy';
+
+/**
+ * Filas del espacio `ws` dentro de un respaldo (sea de todo o de un espacio). Con `chain`, también su cadena, sus
+ * sellos y sus códigos: solo valen si entran con los mismos ids.
+ */
+export function rowsOfWorkspace(file: BackupFile, ws: Id, opts: { chain?: boolean } = {}): Record<BackupTable, { columns: string[]; rows: SqlValue[][] }> {
   const t = file.tables;
   const pick = (table: BackupTable, keep: (row: SqlValue[]) => boolean) => ({
     columns: [...t[table].columns],
@@ -860,11 +942,14 @@ function rowsOfWorkspace(file: BackupFile, ws: Id): Record<BackupTable, { column
   const ledgerAccounts = byWs('ledger_accounts');
   const vouchers = byWs('vouchers');
   const questions = byWs('questions');
+  const chainScope = col(t.audit_chain, 'scope');
+  const accounts = byWs('accounts');
+  const sans = byWs('sans');
   const setScope = col(t.settings, 'scope_id');
   const setKey = col(t.settings, 'key');
   return {
     workspaces,
-    accounts: byWs('accounts'),
+    accounts,
     batches: byWs('batches'),
     fields,
     field_options: options,
@@ -873,18 +958,18 @@ function rowsOfWorkspace(file: BackupFile, ws: Id): Record<BackupTable, { column
     saved_views: byWs('saved_views'),
     audit_log: audit,
     audit_log_changes: pick('audit_log_changes', (r) => actionIds.has(cell(r, chAction))),
-    settings: pick('settings', (r) => cell(r, setScope) === ws && !isLocalOnlySetting(String(cell(r, setKey)))),
+    settings: pick('settings', (r) => cell(r, setScope) === ws && !isLocalOnlySetting(String(cell(r, setKey))) && cell(r, setKey) !== COPY_KEY),
     debts,
     debt_entries: debtEntries,
     schedules,
     schedule_field_values: byParent('schedule_field_values', 'schedule_id', scheduleIds),
     schedule_occurrences: byParent('schedule_occurrences', 'schedule_id', scheduleIds),
-    audit_chain: none('audit_chain'),
-    audit_seals: none('audit_seals'),
+    audit_chain: opts.chain ? pick('audit_chain', (r) => cell(r, chainScope) === ws) : none('audit_chain'),
+    audit_seals: opts.chain ? byParent('audit_seals', 'action_id', actionIds) : none('audit_seals'),
     period_closings: byWs('period_closings'),
     cash_counts: byWs('cash_counts'),
     signal_reviews: byWs('signal_reviews'),
-    verification_codes: none('verification_codes'),
+    verification_codes: opts.chain ? byWs('verification_codes') : none('verification_codes'),
     contacts: byWs('contacts'),
     taxes: byWs('taxes'),
     transaction_taxes: byParent('transaction_taxes', 'transaction_id', txIds),
@@ -915,6 +1000,11 @@ function rowsOfWorkspace(file: BackupFile, ws: Id): Record<BackupTable, { column
     questions,
     question_items: byParent('question_items', 'question_id', idsOf(questions)),
     ledger_notes: byParent('ledger_notes', 'ledger_account_id', idsOf(ledgerAccounts)),
+    subscriptions: byParent('subscriptions', 'schedule_id', scheduleIds),
+    card_terms: byParent('card_terms', 'account_id', idsOf(accounts)),
+    sans,
+    san_members: byParent('san_members', 'san_id', idsOf(sans)),
+    san_payments: byParent('san_payments', 'san_id', idsOf(sans)),
   };
 }
 
@@ -994,7 +1084,7 @@ export function createBackupService(deps: CoreDeps, options: BackupServiceOption
   }
 
   async function exportBackup(opts: BackupScope & { password?: string }): Promise<BackupExport> {
-    const scope: BackupScope = opts.scope === 'all' ? { scope: 'all' } : { scope: 'workspace', workspaceId: opts.workspaceId };
+    const scope: BackupScope = opts.scope === 'all' ? { scope: 'all' } : { scope: 'workspace', workspaceId: opts.workspaceId, photos: opts.photos !== false };
     const file = await buildFile(scope);
     const json = JSON.stringify(file);
     const password = opts.password !== undefined && opts.password !== '' ? opts.password : undefined;
@@ -1016,15 +1106,39 @@ export function createBackupService(deps: CoreDeps, options: BackupServiceOption
       file,
       json,
       text,
-      bytes: new TextEncoder().encode(text).length,
+      bytes: utf8Length(text),
       encrypted: password !== undefined,
       verified: true,
       suggestedName: `${base}-${deps.clock.today()}.cuadra.json`,
     };
   }
 
+  async function copyBefore(): Promise<{ name: string; storedIn: 'external' | 'database'; keep(tx: SqlExecutor): Promise<void> }> {
+    const at = deps.clock.now();
+    const createdAt = at.toISOString();
+    const name = `cuadra-antes-de-restaurar-${stamp(at)}.cuadra.json`;
+    const { json } = await exportBackup({ scope: 'all' });
+    if (options.autoCopy) {
+      await options.autoCopy({ name, createdAt, bytes: await deps.driver.exportBytes(), json });
+      return { name, storedIn: 'external', keep: async () => undefined };
+    }
+    const keep = async (tx: SqlExecutor) => {
+      await tx.run(
+        `INSERT INTO settings (scope_id, key, value, updated_at) VALUES ('', ?, ?, ?)
+         ON CONFLICT (scope_id, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+        [AUTO_COPY_KEY, JSON.stringify({ name, createdAt, backup: JSON.parse(json) }), createdAt],
+      );
+    };
+    return { name, storedIn: 'database', keep };
+  }
+
   return {
     export: exportBackup,
+    copyBefore,
+
+    async read(text, opts = {}) {
+      return (await load(text, opts.password, freshInfo())).file;
+    },
 
     async markVerified(at) {
       const value = at ?? deps.clock.now().toISOString();
@@ -1197,9 +1311,12 @@ export function createBackupService(deps: CoreDeps, options: BackupServiceOption
         const updatedAt = col(ws, 'updated_at');
         if (updatedAt >= 0) row[updatedAt] = now;
 
+        // Es una copia: si sus fijos automáticos siguieran en marcha, anotaría sola y se apartaría del libro original.
+        const paused = pauseAutomatic(rows.schedules, now);
         await enterMaintenance(ctx.tx, now);
         for (const table of BACKUP_TABLES) await insertRows(ctx.tx, table, rows[table]);
         await leaveMaintenance(ctx.tx, [newId]);
+        if (paused.length > 0) ctx.warn({ code: 'schedules_paused', count: paused.length });
         await ctx.audit.record(ctx.tx, {
           workspaceId: newId,
           action: 'workspace_import',
@@ -1207,7 +1324,7 @@ export function createBackupService(deps: CoreDeps, options: BackupServiceOption
           entityId: newId,
           accountId: null,
           batchId: null,
-          message: 'audit.workspace.import',
+          message: paused.length === 0 ? 'audit.workspace.import' : 'audit.workspace.import_paused',
           params: {
             name,
             sourceName,
@@ -1218,7 +1335,7 @@ export function createBackupService(deps: CoreDeps, options: BackupServiceOption
             sourceChainHash: chain?.hash ?? null,
             sourceChainOk: chain?.ok ?? null, // null: el respaldo no traía cadena
           },
-          changes: [],
+          changes: paused.map((id) => ({ entityId: id, path: 'paused_at', old: null, new: now })),
         });
         ctx.touch(...TABLE_NAMES);
         const created = await ctx.tx.get<WorkspaceRecord>('SELECT * FROM workspaces WHERE id = ?', [newId]);

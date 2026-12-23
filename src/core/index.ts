@@ -5,13 +5,17 @@ import { createEventBus, type ChangeEvent } from './events';
 import { defaultIdGen } from './ids';
 import type { Clock, IdGen, SqlDriver, SqlDriverInfo } from './ports';
 import { createAccountsService, type AccountsService } from './services/accounts';
+import { createAttachmentsService, type AttachmentsService } from './services/attachments';
 import { createAuditService, createAuditWriter, type AuditService } from './services/audit';
 import { createAuthService, type AuthService } from './services/auth';
 import { createBackupService, type AutoCopySink, type BackupService } from './services/backup';
 import { createBooksService, type BooksService } from './services/books';
 import { createBatchesService, type BatchesService } from './services/batches';
+import { createBulkService, type BulkService } from './services/bulk';
 import { createBudgetsService, type BudgetsService } from './services/budgets';
 import { createCashService, type CashService } from './services/cash';
+import { createClientsService, type ClientsService } from './services/clients';
+import { createCardsService, type CardsService } from './services/cards';
 import { createClosingsService, type ClosingsService } from './services/closings';
 import { createDebtsService, type DebtsService } from './services/debts';
 import { createDemoService, type DemoService } from './services/demo';
@@ -21,14 +25,27 @@ import { createGoalsService, type GoalsService } from './services/goals';
 import { createImportCsvService, type ImportCsvService } from './services/importCsv';
 import { createIntegrityService, type IntegrityService } from './services/integrity';
 import { createQueriesService, type QueriesService } from './services/queries';
+import { createReconciliationService, type ReconciliationService } from './services/reconciliation';
+import { createMonthCloseService, type MonthCloseService } from './services/month-close';
+import { createQuestionsService, type QuestionsService } from './services/questions';
+import { createRelationsService, type RelationsService } from './services/relations';
 import { createReportsService, type ReportsService } from './services/reports';
+import { createReviewsService, type ReviewsService } from './services/reviews';
+import { createProfileService, type ProfileService } from './services/profile';
+import { createSansService, type SansService } from './services/sans';
 import { createSchedulesService, type SchedulesService } from './services/schedules';
 import { createSettingsService, type SettingsService } from './services/settings';
+import { createPaydayService, type PaydayService } from './services/payday';
+import { createShareService, type ShareService } from './services/share';
+import { createTransferTaxService, type TransferTaxService } from './services/transfer-tax';
+import { createSmallSpendService, type SmallSpendService } from './services/small-spend';
 import { createSignalsService, type SignalsService } from './services/signals';
 import { createSplitsService, type SplitsService } from './services/splits';
+import { createSubscriptionsService, type SubscriptionsService } from './services/subscriptions';
 import { createTemplatesService, type TemplatesService } from './services/templates';
 import { createTransactionsService, type TransactionsService } from './services/transactions';
 import { createViewsService, type ViewsService } from './services/views';
+import { createUsageService, type UsageService } from './services/usage';
 import { createWorkspacesService, type WorkspacesService } from './services/workspaces';
 import type { CoreDeps } from './uow';
 
@@ -59,6 +76,8 @@ export interface Cuadra {
   /** Movimientos; y las compras divididas: createSplit, split, unsplit, splitOf. */
   readonly transactions: TransactionsService & SplitsService;
   readonly batches: BatchesService;
+  /** El mismo cambio a muchos movimientos, en una acción y con vuelta atrás. */
+  readonly bulk: BulkService;
   readonly fields: FieldsService;
   readonly queries: QueriesService;
   readonly reports: ReportsService;
@@ -69,10 +88,30 @@ export interface Cuadra {
   readonly settings: SettingsService;
   readonly templates: TemplatesService;
   readonly backup: BackupService;
+  /** Lo que el contador pregunta sobre un movimiento y lo que le contestan. */
+  readonly questions: QuestionsService;
+  /** Abrir el libro de un cliente como copia, devolverle propuestas y, en su lado, aceptarlas. */
+  readonly reviews: ReviewsService;
   readonly importCsv: ImportCsvService;
   readonly demo: DemoService;
   /** Lo que se repite: fijos, agenda y registro de lo que vence. */
   readonly schedules: SchedulesService;
+  /** Fijos de salida que se pagan por estar suscrito. */
+  readonly subscriptions: SubscriptionsService;
+  /** Las preguntas del principio y lo que queda por poner. */
+  readonly profile: ProfileService;
+  /** San: turnos, cuotas y manos. */
+  readonly sans: SansService;
+  /** Corte y límite de las tarjetas. */
+  readonly cards: CardsService;
+  /** Lo que queda para gastar hasta el próximo ingreso fijo. */
+  readonly payday: PaydayService;
+  /** Gastos hormiga. */
+  readonly smallSpend: SmallSpendService;
+  /** Partir una cuenta con alguien. */
+  readonly share: ShareService;
+  /** El 0.20 % de una transferencia a otra persona. */
+  readonly transferTax: TransferTaxService;
   /** Lo que debo y lo que me deben. */
   readonly debts: DebtsService;
   /** Hacia dónde va el saldo, y cuánto está comprometido al mes. */
@@ -81,14 +120,26 @@ export interface Cuadra {
   readonly budgets: BudgetsService;
   /** Apartados: dinero separado dentro de una cuenta sin moverlo. */
   readonly goals: GoalsService;
+  /** Fotos y PDF de los movimientos. */
+  readonly attachments: AttachmentsService;
+  /** Lo que tiene alrededor cada cosa, y qué no se le puede hacer a un movimiento. */
+  readonly relations: RelationsService;
   /** Verificación del libro: cadena del historial, sellos de los movimientos y códigos impresos. */
   readonly integrity: IntegrityService;
   readonly closings: ClosingsService;
+  /** Qué falta para cerrar un mes, paso a paso. */
+  readonly monthClose: MonthCloseService;
+  /** Los libros de clientes, por urgencia. */
+  readonly clients: ClientsService;
   /** Arqueo de caja. */
   readonly cash: CashService;
+  /** Conciliación bancaria: leer el estado de cuenta, emparejarlo y anotar lo que falta. */
+  readonly reconciliation: ReconciliationService;
   readonly signals: SignalsService;
   /** Contabilidad derivada: catálogo, diario, mayor, balanza y estados. */
   readonly books: BooksService;
+  /** Cuánto hay guardado de cada módulo del espacio. */
+  readonly usage: UsageService;
   /** Se emite tras cada COMMIT con las tablas tocadas. La UI invalida consultas con esto. */
   subscribe(listener: (e: ChangeEvent) => void): () => void;
   readonly info: { driver: SqlDriverInfo; schemaVersion: number };
@@ -108,12 +159,21 @@ export function createCuadra(deps: CuadraDeps): Cuadra {
   };
   const iterations = deps.pbkdf2Iterations;
   const reports = createReportsService(core);
+  const backup = createBackupService(core, {
+    ...(deps.appVersion === undefined ? {} : { appVersion: deps.appVersion }),
+    ...(deps.backupAutoCopy === undefined ? {} : { autoCopy: deps.backupAutoCopy }),
+    ...(deps.schemaVersion === undefined || deps.schemaVersion === 0 ? {} : { schemaVersion: deps.schemaVersion }),
+    ...(iterations === undefined ? {} : { encryption: { iterations } }),
+  });
+  const templates = createTemplatesService(core);
   const signals = createSignalsService(core);
+  const closings = createClosingsService(core, signals);
   return {
     workspaces: createWorkspacesService(core),
     accounts: createAccountsService(core),
     transactions: { ...createTransactionsService(core), ...createSplitsService(core) },
     batches: createBatchesService(core),
+    bulk: createBulkService(core),
     fields: createFieldsService(core),
     queries: createQueriesService(core),
     reports,
@@ -121,25 +181,36 @@ export function createCuadra(deps: CuadraDeps): Cuadra {
     audit: createAuditService(core),
     auth: createAuthService(core, iterations === undefined ? {} : { hashIterations: iterations, encryptionIterations: iterations }),
     settings: createSettingsService(core),
-    templates: createTemplatesService(core),
-    backup: createBackupService(core, {
-      ...(deps.appVersion === undefined ? {} : { appVersion: deps.appVersion }),
-      ...(deps.backupAutoCopy === undefined ? {} : { autoCopy: deps.backupAutoCopy }),
-      ...(deps.schemaVersion === undefined || deps.schemaVersion === 0 ? {} : { schemaVersion: deps.schemaVersion }),
-      ...(iterations === undefined ? {} : { encryption: { iterations } }),
-    }),
+    templates,
+    backup,
+    questions: createQuestionsService(core),
+    reviews: createReviewsService(core, backup, iterations === undefined ? {} : { encryption: { iterations } }),
     importCsv: createImportCsvService(core),
     demo: createDemoService(core),
     schedules: createSchedulesService(core),
+    subscriptions: createSubscriptionsService(core),
+    profile: createProfileService(core, templates),
+    sans: createSansService(core),
+    cards: createCardsService(core),
+    payday: createPaydayService(core),
+    smallSpend: createSmallSpendService(core),
+    share: createShareService(core),
+    transferTax: createTransferTaxService(core),
     debts: createDebtsService(core),
     forecast: createForecastService(core),
     budgets: createBudgetsService(core),
     goals: createGoalsService(core),
+    attachments: createAttachmentsService(core),
+    relations: createRelationsService(core),
     integrity: createIntegrityService(core, reports),
-    closings: createClosingsService(core, signals),
+    closings,
+    monthClose: createMonthCloseService(core, closings),
+    clients: createClientsService(core),
     cash: createCashService(core),
+    reconciliation: createReconciliationService(core),
     signals,
     books: createBooksService(core),
+    usage: createUsageService(core),
     subscribe: (listener) => events.subscribe(listener),
     info: Object.freeze({ driver: deps.driver.info, schemaVersion: deps.schemaVersion ?? 0 }),
   };
@@ -184,11 +255,43 @@ export {
   type RuleDescription,
   type RuleOccurrence,
 } from './schedule-rule';
+export {
+  LINK_DAYS,
+  LINK_SPREAD_PERCENT,
+  matchSchedules,
+  scheduleMismatch,
+  type MatchableMovement,
+  type PendingDate,
+  type ScheduleMatch,
+  type ScheduleMismatch,
+} from './schedule-match';
+export {
+  autofill,
+  matchExpected,
+  type ExpectedMatch,
+  type FillContext,
+  type Filled,
+  type FillResult,
+  type Habit,
+  type OptionTax,
+  type PartialDraft,
+} from './autofill';
 export * from './quicktext';
+export {
+  attachmentName,
+  MAX_ATTACHMENT_BYTES,
+  MAX_MOVEMENT_ATTACHMENTS,
+  MAX_MOVEMENT_BYTES,
+  sniffMime,
+  type AttachmentMime,
+} from './attachments';
 export { shareOut, splitBalance, type SplitBalance } from './split';
-export { TABLE_NAMES, type ChangeEvent, type TableName } from './events';
+export { TABLE_NAMES, type ChangeEvent, type EventAction, type TableName } from './events';
+export type { DomainFact } from './facts';
 export {
   describeFilter,
+  FILTER_FLAGS,
+  FILTER_LINKS,
   isFiltered,
   parseViewRecipe,
   PERIOD_PRESETS,
@@ -205,6 +308,16 @@ export {
   normalizeRecoveryKey,
   type EncryptedEnvelope,
 } from './crypto';
+export {
+  balanceSheetToSheet,
+  booksToSheets,
+  cashFlowToSheet,
+  incomeStatementToSheet,
+  journalToSheet,
+  ledgersToSheet,
+  trialBalanceToSheet,
+  type BookSheetOptions,
+} from './export/books';
 export {
   auditToSheet,
   csvSafeText,
@@ -251,6 +364,7 @@ export {
 } from './services/auth';
 
 export type { AccountsService, OpeningInput } from './services/accounts';
+export type { Attachment, AttachmentsService, AttachmentUsage, NewAttachment } from './services/attachments';
 export type { AuditService } from './services/audit';
 export type { AuthErrorCode, AuthService, AuthStatus } from './services/auth';
 export type {
@@ -279,6 +393,7 @@ export type {
   BudgetState,
   UnbudgetedRow,
 } from './services/budgets';
+export type { BulkChangeResult, BulkSelection, BulkService, BulkSkip, BulkSkipReason, ReclassifyInput, SimilarMovements } from './services/bulk';
 export type { CashCountInput, CashExpectation, CashService } from './services/cash';
 export type { ClosingAttention, ClosingPreview, ClosingsService, ClosingSuggestion } from './services/closings';
 export type {
@@ -306,10 +421,12 @@ export type {
   ImportCsvService,
   ImportIssue,
   ImportOpening,
+  ImportCheck,
   ImportPreview,
   ImportPreviewResult,
   ImportPreviewRow,
   ImportRowStatus,
+  ImportResult,
   ImportTotals,
   RawTable,
   ResolvedDateFormat,
@@ -324,13 +441,61 @@ export type {
   HomeData,
   QueriesService,
 } from './services/queries';
+export type {
+  AccountReconciliation,
+  ReconciliationService,
+  StatementHistoryItem,
+  StatementInput,
+  StatementLineView,
+  StatementMovement,
+  StatementPreview,
+  StatementProposal,
+  StatementRecordItem,
+  StatementRecordResult,
+  StatementSummary,
+  StatementView,
+} from './services/reconciliation';
+export type { DifferenceHint, DifferencePart, DifferencePartCode, LineState, StatementBalance } from './statements/balance';
+export { MAX_STATEMENT_BYTES, MAX_STATEMENT_LINES, type StatementFileReason } from './statements/limits';
+export type { MatchReason, NearMatch } from './statements/match';
+export type { StatementSource } from './statements/read';
+export type { ParsedLine, ParsedStatement, SignSource, SkippedRow, StatementFormat, StatementLayout, StatementNote, StatementTable } from './statements/types';
+export { isDone as isMonthDone, type ClientRow, type ClientsService, type MonthStep } from './services/clients';
+export type { AttentionItem, AttentionKind, AttentionSource, CloseStep, CloseStepKey, MonthClose, MonthCloseService } from './services/month-close';
+export type { Obligation, ObligationKey } from './fiscal/do/obligations';
+export { MAX_QUESTION_MOVEMENTS, questionState, type Question, type QuestionAnswer, type QuestionsService, type QuestionState } from './services/questions';
+export { MAX_ANSWER_LENGTH, MAX_QUESTION_LENGTH } from './review/parse';
+export type { MovementRef } from './review/types';
+export type { Lock, LockedOp, Related, RelationRole, Relations, RelationsService } from './services/relations';
 export type { ReportDocument, ReportRecipe, ReportsService } from './services/reports';
+export type {
+  BookCheck,
+  BookCopy,
+  ChainPoint,
+  FileKind,
+  NotReturned,
+  OpenedBook,
+  Proposal,
+  ProposalLine,
+  ProposalState,
+  ReviewDecisions,
+  ReviewDraft,
+  ReviewExport,
+  ReviewFile,
+  ReviewOp,
+  ReviewOption,
+  ReviewOutcome,
+  ReviewPreview,
+  ReviewQuestion,
+  ReviewsService,
+} from './services/reviews';
 export type { ScheduleSuggestion, SuggestedPattern } from './services/schedule-suggest';
 export { MAX_AUTO_POSTS } from './services/schedules';
 export type {
   AgendaReason,
   BulkResult,
   CreateScheduleInput,
+  LinkableItem,
   OccurrenceRef,
   PostedOccurrence,
   PostOverrides,
@@ -373,4 +538,46 @@ export type {
   TxPatch,
 } from './services/transactions';
 export type { SavedView, ViewsService } from './services/views';
+export type { StoredModule, UsageService } from './services/usage';
 export type { WorkspacesService } from './services/workspaces';
+
+// ── El dinero de cada día ────────────────────────────────────────────────────────────
+export {
+  BUSINESS_SELLS,
+  BUSINESS_TASKS,
+  businessProfile,
+  INCOME_SOURCES,
+  PAY_CADENCES,
+  personalProfile,
+  planFromProfile,
+  profilesOf,
+  SPENDING_AREAS,
+  type BusinessAnswers,
+  type BusinessSells,
+  type BusinessTask,
+  type FixedSuggestion,
+  type IncomeSource,
+  type PayCadence,
+  type PersonalAnswers,
+  type PlanModule,
+  type Profile,
+  type ProfileChange,
+  type Purpose,
+  type SpacePlan,
+  type SpendingArea,
+  type StartAnswers,
+} from './profile';
+export type { ProfileService, SetupTask } from './services/profile';
+export { COMMON_SERVICES, matchService, type Service, type ServiceKind } from './service-catalog';
+export type { SubscriptionsOverview, SubscriptionStatus, SubscriptionView } from './services/subscriptions';
+export { isKnownGroup, type KnownGroup, type SmallGroup } from './small-spend';
+export type { SmallMovement, SmallSpendView } from './services/small-spend';
+export { isOpenAccount } from './accounts';
+export { invalidSanField, MAX_SAN_NUMBERS, sanBoard, sanPot, sanShare, sanState, sanTurns, type SanBoard, type SanRound, type SanState, type SanTerms, type SanTurn } from './san';
+export type { CreateSanInput, SanView } from './services/sans';
+export type { ShareInput } from './services/share';
+export { transferTax } from './fiscal/do/rates';
+export { cardCycle, installments, type CardBill, type CardTerms } from './card-cycle';
+export type { CardView } from './services/cards';
+export type { PaydayView } from './services/payday';
+export { evenShares, sharesOf } from './share-bill';

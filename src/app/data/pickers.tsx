@@ -2,6 +2,7 @@
 // `Combobox`; aquí se les da lo que saben los datos: lo más usado, el saldo y cómo se crea lo que falta.
 import { useMemo } from 'react';
 import type { AccountWithBalance, Field, FieldOption, GroupBy, Id, TxFilter } from '../../core';
+import { isOpenAccount } from '../../core';
 import { useT } from '../../i18n';
 import { ACCOUNT_ICON, AmountText, Combobox, type ComboboxProps, type ComboOption } from '../../ui';
 import { accountTypeFromName } from './accountType';
@@ -54,7 +55,7 @@ export function AccountPicker({ accounts, value, onChange, onClear, create = tru
     value: a.id,
     label: a.name,
     icon: ACCOUNT_ICON[a.type],
-    inactive: a.archivedAt !== null,
+    inactive: !isOpenAccount(a),
     uses: uses.get(a.id) ?? 0,
     detail: <AmountText minor={a.balanceMinor} size="row" {...(currency === undefined ? {} : { currency })} />,
   }));

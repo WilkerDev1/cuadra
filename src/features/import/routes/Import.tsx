@@ -4,11 +4,13 @@ import { Link } from 'react-router';
 import { useCuadra } from '../../../app/data/CuadraProvider';
 import { errorMessage } from '../../../app/data/errorMessage';
 import { useAccounts, useFields, useWorkspace, useWorkspaceId } from '../../../app/data/hooks';
+import { importDone, playMoment } from '../../../app/moments';
 import { useUiStore } from '../../../app/state/uiStore';
-import { Money, type ColumnMapping, type ImportPreviewResult } from '../../../core';
+import { Money, type ColumnMapping, type ImportPreviewResult, type ImportResult } from '../../../core';
 import { useT } from '../../../i18n';
 import { getLocale } from '../../../i18n/format';
-import { AmountText, Banner, Button, cx, EmptyState, Skeleton, Stamp } from '../../../ui';
+import { AmountText, Banner, Button, cx, EmptyState, Skeleton } from '../../../ui';
+import { Outcome } from '../components/Outcome';
 import { StepColumns } from '../components/StepColumns';
 import { StepFile } from '../components/StepFile';
 import { StepPreview } from '../components/StepPreview';
@@ -19,13 +21,7 @@ import '../import.css';
 const STEPS = ['file', 'columns', 'preview', 'confirm'] as const;
 const DEFAULT_OPTIONS: MapOptions = { dateFormat: 'auto', amountLocale: 'auto', inValues: [], fixedDescription: '', createMissingOptions: true };
 
-interface Done {
-  batchId: string;
-  imported: number;
-  skipped: number;
-  createdOptions: number;
-  fileName: string;
-}
+type Done = ImportResult & { fileName: string };
 
 /** P-18 · Asistente de importación de CSV y Excel en cuatro pasos (DESIGN §10.14). */
 export function Component() {
@@ -52,6 +48,7 @@ export function Component() {
   const committing = useRef(false);
   const [done, setDone] = useState<Done | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
+  const outcome = useRef<HTMLHeadingElement>(null);
   const first = useRef(true);
 
   const accountList = accounts.data ?? [];
@@ -66,7 +63,7 @@ export function Component() {
       first.current = false;
       return;
     }
-    heading.current?.focus();
+    (outcome.current ?? heading.current)?.focus();
   }, [step, done]);
 
   const result = useMemo(() => mappingFromTargets(targets, options), [targets, options]);
@@ -113,7 +110,7 @@ export function Component() {
     try {
       const out = await cuadra.importCsv.commit(wsId, accountId, preview, { include: [...include].sort((a, b) => a - b), fileName: loaded.fileName, mapping: usedMapping });
       setDone({ ...out.value, fileName: loaded.fileName });
-      toast({ message: 'import.done.toast' });
+      playMoment(importDone(out.value));
     } catch (error) {
       fail(error);
     } finally {
@@ -239,28 +236,7 @@ export function Component() {
       </header>
 
       {done !== null ? (
-        <section className="imp-done" aria-labelledby="imp-done-h" role="status">
-          <Stamp animate size="4rem" />
-          <div className="imp-done__text">
-            <h2 id="imp-done-h" className="imp-h2">
-              {t('import.done.title')}
-            </h2>
-            <p>{t('import.done.body', { name: done.fileName })}</p>
-            <p className="imp-note num">
-              {t('import.done.counts', { n: done.imported })}
-              {done.skipped > 0 ? ` · ${t('import.done.skipped', { n: done.skipped })}` : ''}
-              {done.createdOptions > 0 ? ` · ${t('import.done.options', { n: done.createdOptions })}` : ''}
-            </p>
-            <div className="imp-actions">
-              <Link className="imp-primarylink" to={`/e/${wsId}/lotes/${done.batchId}`}>
-                {t('import.done.open')}
-              </Link>
-              <Button variant="ghost" onClick={reset}>
-                {t('import.done.another')}
-              </Button>
-            </div>
-          </div>
-        </section>
+        <Outcome workspaceId={wsId} result={done} fileName={done.fileName} currency={currency} heading={outcome} onAnother={reset} />
       ) : (
         <section className="imp-step" aria-labelledby="imp-step-h">
           <h2 id="imp-step-h" className="imp-h2">

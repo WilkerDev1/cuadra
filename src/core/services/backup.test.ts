@@ -245,6 +245,15 @@ async function seedBooks(tx: SqlExecutor, s: Seed): Promise<{ photo: Uint8Array;
   await add('filings', { id: 'envio', ...w, obligation: '606', period: '2026-05', status: 'filed', filed_at: '2026-06-10', content_hash: 'abc', created_at: T0 });
   await add('questions', { id: 'duda', ...w, text: '¿De qué fue esto?', asked_at: T0 });
   await add('question_items', { question_id: 'duda', transaction_id: power });
+  // Esquema 6: el dinero de cada día.
+  await add('accounts', { id: 'visa', ...w, name: 'Visa', type: 'card', ...at });
+  await add('card_terms', { account_id: 'visa', closing_day: 20, due_day: 14, ...at });
+  await add('schedules', { id: 'netflix', ...w, kind: 'expense', account_id: 'visa', amount_minor: 69500, description: 'Netflix', freq: 'month', days: '[10]', start_date: '2026-05-10', ...at });
+  await add('subscriptions', { schedule_id: 'netflix', trial_ends_on: '2026-05-09', ...at });
+  await add('accounts', { id: 'dinero_san', ...w, name: 'San del trabajo', type: 'other', held_for: 'san', ...at });
+  await add('sans', { id: 'san', ...w, account_id: 'dinero_san', name: 'San del trabajo', holder_option_id: 'ana', organizer: 1, quota_minor: 200000, numbers: 10, mine: '[4]', freq: 'month', days: '[15,31]', start_date: '2026-05-15', ...at });
+  await add('san_members', { san_id: 'san', number: 1, name: 'Luis', updated_at: T0 });
+  await add('san_payments', { san_id: 'san', round: 1, number: 1, paid_on: '2026-05-15', updated_at: T0 });
   return { photo, sha256 };
 }
 
@@ -301,6 +310,11 @@ const PK: Record<string, string> = {
   questions: 'id',
   question_items: 'question_id, transaction_id',
   ledger_notes: 'ledger_account_id, period',
+  subscriptions: 'schedule_id',
+  card_terms: 'account_id',
+  sans: 'id',
+  san_members: 'san_id, number',
+  san_payments: 'san_id, round, number',
 };
 
 /** Todas las filas respaldables (sin claves sys.* ni la acción backup_restore que añade la restauración). */
@@ -753,6 +767,7 @@ const BOOK_TABLES = [
   'statement_items', 'ledger_accounts', 'ledger_links', 'journal_entries', 'journal_lines', 'budget_lines', 'goals', 'goal_moves',
   'attachments', 'transaction_groups', 'option_taxes', 'option_fiscal', 'debt_entry_taxes', 'fiscal_profiles', 'vouchers',
   'voucher_links', 'fiscal_sequences', 'filings', 'questions', 'question_items', 'ledger_notes',
+  'subscriptions', 'card_terms', 'sans', 'san_members', 'san_payments',
 ] as const;
 
 describe('backup de la contabilidad', () => {
@@ -1057,7 +1072,14 @@ describe('backup con los servicios reales', () => {
     expect(await h.driver.transaction((tx) => dump(tx, { skipRestoreAction: true }))).toEqual(before);
     expect(await seen(h, ws)).toEqual(was);
 
-    const copy = (await backup.importWorkspace(out.text, ws)).value.id;
+    const imported = await backup.importWorkspace(out.text, ws);
+    const copy = imported.value.id;
+    // Los automáticos llegan en pausa (la copia no anota sola); lo demás, igual. Reanudado el mismo día, idéntico.
+    expect(imported.warnings).toEqual([{ code: 'schedules_paused', count: 1 }]);
+    const saving = (await c.schedules.list(copy)).find((x) => x.description === 'Ahorro')!;
+    expect(saving).toMatchObject({ mode: 'auto', status: 'paused', next: null });
+    expect((await c.audit.forEntity('workspace', copy)).find((e) => e.action === 'workspace_import')).toMatchObject({ message: 'audit.workspace.import_paused', changes: [{ entityId: saving.id, path: 'paused_at' }] });
+    await c.schedules.resume(saving.id);
     expect(await seen(h, copy)).toEqual(was);
     const ids = async (sql: string, id: string) => (await h!.driver.all<{ id: string }>(sql, [id])).map((r) => r.id);
     for (const sql of [
@@ -1088,6 +1110,21 @@ describe('backup con los servicios reales', () => {
     expect((await c.debts.get(debt)).balanceMinor).toBe(820_000);
     // El historial importado nombra al fijo nuevo.
     expect((await c.audit.forEntity('schedule', quota2.id)).map((e) => e.action)).toEqual(expect.arrayContaining(['create', 'post', 'skip']));
+  });
+
+  it('un espacio importado no anota solo, por más días que pasen; al reanudarlo, tampoco lo que cayó en medio', async () => {
+    h = await createTestCuadra();
+    const c = h.cuadra;
+    const { ws } = await upcoming(h);
+    const backup = createBackupService(coreDeps(h));
+    const copy = (await backup.importWorkspace((await backup.export({ scope: 'workspace', workspaceId: ws })).text, ws)).value.id;
+    h.clock.setToday('2026-06-25');
+    expect((await c.schedules.runDue(ws)).posted.map((p) => p.dueDate)).toEqual(['2026-06-18', '2026-06-22', '2026-06-25']);
+    expect((await c.schedules.runDue(copy)).posted).toEqual([]);
+    const saving = (await c.schedules.list(copy)).find((x) => x.description === 'Ahorro')!;
+    await c.schedules.resume(saving.id);
+    expect((await c.schedules.runDue(copy)).posted.map((p) => p.dueDate)).toEqual(['2026-06-25']);
+    expect((await c.integrity.verify(copy)).problems).toEqual([]);
   });
 
   it('un respaldo del esquema 1 (sin las tablas nuevas) se abre, se restaura y se importa sin fijos ni deudas', async () => {

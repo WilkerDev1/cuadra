@@ -2,6 +2,7 @@
 //
 // Mientras nadie cambia nada, no hay filas: el catálogo de serie se calcula y sus ids salen siempre iguales, así que
 // lo que se abre hoy se puede volver a abrir mañana. El primer cambio lo guarda entero, con esos mismos ids.
+import { canonicalOf } from '../canonical';
 import { sha256Hex } from '../sha256';
 import type { AccountType, AppliesTo, Direction, Id, IsoDate, LedgerAccount, LedgerClass } from '../types';
 import {
@@ -9,6 +10,7 @@ import {
   chartKindOf,
   compareCodes,
   defaultChart,
+  HELD_PREFIX,
   isEngineKey,
   MONEY_PREFIX,
   nextCode,
@@ -31,6 +33,8 @@ export interface ChartMoney {
   id: Id;
   name: string;
   type: AccountType;
+  /** Guarda el dinero de un san: ni es efectivo ni es una cuenta de la persona. */
+  heldFor?: 'san';
 }
 export interface ChartCategory {
   id: Id;
@@ -98,12 +102,6 @@ export function stableId(workspaceId: Id, key: string): Id {
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-8${h.slice(13, 16)}-${variant}${h.slice(17, 20)}-${h.slice(20, 32)}`;
 }
 
-/**
- * Por quién cuenta una opción: si se fusionó, por su destino. Un salto basta (merged_into_id no hace cadenas).
- * Aislado aquí: cuando exista `core/canonical.ts`, se llama a su `canonicalOf`.
- */
-export const canonicalCategory = (categories: ReadonlyMap<Id, Pick<ChartCategory, 'mergedIntoId'>>, id: Id): Id => categories.get(id)?.mergedIntoId ?? id;
-
 export function buildChart(input: ChartInput): Chart {
   const kind = chartKindOf(input.templateId);
   const accounts = new Map<Id, BookAccount>(input.stored.map((a) => [a.id, { ...a, stored: true, moneyAccountIds: [] }]));
@@ -148,7 +146,7 @@ export function buildChart(input: ChartInput): Chart {
       const card = m.type === 'card';
       const own =
         accounts.get(stableId(input.workspaceId, `account:${m.id}`)) ??
-        add(`account:${m.id}`, null, nextCode(card ? CARD_PREFIX : MONEY_PREFIX, used), m.name, card ? 'liability' : 'asset');
+        add(`account:${m.id}`, null, nextCode(m.heldFor !== undefined ? HELD_PREFIX : card ? CARD_PREFIX : MONEY_PREFIX, used), m.name, card ? 'liability' : 'asset');
       ownMoney.set(m.id, own);
       linked.push(own);
     }
@@ -174,7 +172,7 @@ export function buildChart(input: ChartInput): Chart {
 
   // Una devolución va a la misma cuenta que la compra: si la categoría es de un solo sentido, manda ese.
   const categoryOf = (ref: Extract<Ref, { to: 'option' }>) => {
-    const id = canonicalCategory(categories, ref.id);
+    const id = canonicalOf(categories, ref.id);
     const c = categories.get(id);
     return { id, c, natural: (c === undefined ? null : naturalDirection(c)) ?? ref.direction };
   };
@@ -230,6 +228,9 @@ export function buildChart(input: ChartInput): Chart {
     defaultOf,
   };
 }
+
+/** ¿Guarda el dinero de un san? */
+export const isHeld = (chart: Pick<Chart, 'money'>, account: Pick<BookAccount, 'moneyAccountIds'>): boolean => account.moneyAccountIds.some((id) => chart.money.get(id)?.heldFor !== undefined);
 
 /** ¿Se puede archivar? Las del motor y las que reciben algo, no. Lo que recibió en meses ya cerrados no lo impide. */
 export function isArchivable(chart: Chart, account: BookAccount): boolean {

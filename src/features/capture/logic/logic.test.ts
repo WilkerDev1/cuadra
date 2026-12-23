@@ -91,6 +91,7 @@ const account = (id: string, name: string, balanceMinor: number, archived = fals
   createdAt: '',
   updatedAt: '',
   balanceMinor,
+  scheduledMinor: 0,
   lastMovementDate: null,
   isNegative: balanceMinor < 0,
   openingTransactionId: null,

@@ -44,15 +44,15 @@ export function classify(relPath: string): Node {
   if (top === 'app') {
     if (second === 'registry') return { layer: 'registry', path };
     if (second === 'data') return { layer: 'app-data', path };
-    if (second === 'state') return { layer: 'app-state', path };
+    if (second === 'state' || second === 'moments') return { layer: 'app-state', path };
     return { layer: 'app-shell', path };
   }
   if (path === 'main') return { layer: 'app-shell', path };
   return { layer: 'other', path };
 }
 
-/** Módulos puros de core que la UI puede importar (todo menos servicios, SQL y unidad de trabajo). */
-const isPureCore = (path: string) => path.startsWith('core/') && !/^core\/(services|sql|uow|ports)(\/|$)/.test(path);
+/** Módulos puros de core que la UI puede importar (todo menos servicios, libros, SQL y unidad de trabajo). */
+const isPureCore = (path: string) => path.startsWith('core/') && !/^core\/(services|books|sql|uow|ports)(\/|$)/.test(path);
 const isCoreFacade = (path: string) => path === 'core/index';
 
 type Verdict = string | null;
@@ -267,6 +267,12 @@ describe('reglas de dependencia (ARCHITECTURE.md 1.3)', () => {
       expect(checkInternal(n('features/ledger/hooks.ts'), n('core/services/queries.ts'))).not.toBeNull();
       expect(checkInternal(n('features/ledger/hooks.ts'), n('core/index.ts'))).toBeNull();
       expect(checkInternal(n('features/ledger/hooks.ts'), n('app/data/hooks.ts'))).toBeNull();
+      expect(checkInternal(n('features/ledger/hooks.ts'), n('app/moments/index.ts'))).toBeNull();
+    });
+    it('los momentos no conocen a quien los enseña', () => {
+      expect(checkInternal(n('app/moments/MomentProvider.tsx'), n('features/import/index.ts'))).not.toBeNull();
+      expect(checkInternal(n('app/moments/MomentProvider.tsx'), n('app/shell/ToastHost.tsx'))).not.toBeNull();
+      expect(checkInternal(n('app/data/useCuadraMutation.ts'), n('app/moments/index.ts'))).toBeNull();
     });
     it('el shell solo toca features/*/index', () => {
       expect(checkInternal(n('app/router.tsx'), n('features/home/index.ts'))).toBeNull();

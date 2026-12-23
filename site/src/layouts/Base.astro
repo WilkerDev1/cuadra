@@ -1,6 +1,7 @@
 ---
 import '../styles/site.css';
 import { HANDOFF_HASH, HANDOFF_SCRIPT } from '../lib/handoff';
+import { outline } from '../lib/letters';
 import { absolute, APP, ISSUES, NAME, path, REPO } from '../lib/site';
 
 interface Props {
@@ -8,7 +9,7 @@ interface Props {
   description: string;
   /** Ruta de la página dentro del sitio, sin barra inicial: `docs/instalar/`. */
   at: string;
-  /** La portada: ocupa todo el ancho, lleva la cabecera encima del hero y sus scripts. */
+  /** La portada: la única con scripts, y con el pie a pantalla completa. */
   home?: boolean;
   index?: boolean;
   type?: 'website' | 'article';
@@ -34,27 +35,32 @@ const nav = [
   { to: 'descargar/', label: 'Instalar' },
   { to: 'novedades/', label: 'Novedades' },
 ];
-const more = [
-  { href: path('docs/problemas/'), label: 'Problemas y preguntas' },
-  { href: ISSUES, label: 'Avisar de un fallo' },
-  { href: REPO, label: 'Código' },
+const foot = [
+  [...nav.map(({ to, label }) => ({ to, href: path(to), label })), { to: 'docs/problemas/', href: path('docs/problemas/'), label: 'Problemas y preguntas' }],
+  [
+    { to: 'privacidad/', href: path('privacidad/'), label: 'Privacidad' },
+    { to: 'terminos/', href: path('terminos/'), label: 'Términos' },
+    { to: 'licencias/', href: path('licencias/'), label: 'Licencias' },
+  ],
+  [{ href: REPO, label: 'Código en GitHub' }, { href: ISSUES, label: 'Avisar de un fallo' }],
 ];
-const legal = [
-  { to: 'privacidad/', label: 'Privacidad' },
-  { to: 'terminos/', label: 'Términos' },
-  { to: 'licencias/', label: 'Licencias' },
-];
+// El nombre al pie, medido por la tinta: así toca los dos bordes. El punto es el cuadro de la marca.
+const word = outline('cuadra', 700, 100, -0.045);
+const dot = { side: word.em * 0.2, x: word.ink.right + word.em * 0.07 };
+const wordBox = [word.ink.left, -word.ink.top, dot.x + dot.side - word.ink.left, word.ink.top - word.ink.bottom].map(Math.round).join(' ');
 const current = (to: string) => (at === to ? 'page' : at.startsWith(to) ? 'true' : undefined);
 ---
 
 <!doctype html>
-<html lang="es">
+<html lang="es" data-type="software">
   <head>
     <meta charset="utf-8" />
     <meta http-equiv="Content-Security-Policy" content={csp} />
     {home && <script is:inline set:html={HANDOFF_SCRIPT} />}
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="color-scheme" content="light dark" />
+    <meta name="page-type" content="software" />
+    <meta name="site-kind" content="software" />
     <meta name="referrer" content="strict-origin-when-cross-origin" />
     <title>{fullTitle}</title>
     <meta name="description" content={description} />
@@ -69,7 +75,7 @@ const current = (to: string) => (at === to ? 'page' : at.startsWith(to) ? 'true'
     <meta property="og:image:type" content="image/png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="Que todo cuadre. Cuadra." />
+    <meta property="og:image:alt" content="Que todo cuadre. Cuadra, la libreta de tu dinero." />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="theme-color" media="(prefers-color-scheme: light)" content="#00391e" />
     <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0f1d15" />
@@ -78,38 +84,47 @@ const current = (to: string) => (at === to ? 'page' : at.startsWith(to) ? 'true'
     <link rel="apple-touch-icon" href={path('apple-touch-icon-180x180.png')} />
   </head>
   <body class:list={{ home }}>
-    <a class="skip" href="#contenido">Saltar al contenido</a>
-    <header class="site-header">
-      <a class="brand" href={path()} aria-current={at === '' ? 'page' : undefined}>
-        <svg viewBox="0 0 40 40" width="28" height="28" aria-hidden="true"><rect x="5" y="5" width="30" height="30" /></svg>
-        {NAME}
-      </a>
-      <nav aria-label="Principal">
-        <ul>
-          {nav.map(({ to, label }) => (
-            <li><a href={path(to)} aria-current={current(to)}>{label}</a></li>
-          ))}
-          <li><a href={REPO}>GitHub</a></li>
-        </ul>
-      </nav>
-      <a class="button" href={APP}>Abrir Cuadra</a>
+    <header class="nav site-header">
+      <a class="skip-link" href="#contenido">Saltar al contenido</a>
+      <div class="wrap">
+        <a class="brand" href={path()} aria-current={at === '' ? 'page' : undefined}>
+          <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><rect x="2" y="2" width="20" height="20" /></svg>
+          {NAME}
+        </a>
+        <nav aria-label="Principal">
+          <ul>
+            {nav.map(({ to, label }) => (
+              <li><a href={path(to)} aria-current={current(to)}>{label}</a></li>
+            ))}
+            <li><a href={REPO}>GitHub</a></li>
+          </ul>
+        </nav>
+        {!home && <a class="button" href={APP}>Abrir Cuadra</a>}
+      </div>
     </header>
-    <main id="contenido" tabindex="-1">
+    <main id="contenido">
       <slot />
     </main>
-    <footer class="site-footer">
-      <nav aria-label="Pie">
-        <ul>
-          {nav.map(({ to, label }) => (
-            <li><a href={path(to)} aria-current={current(to)}>{label}</a></li>
+    <footer class:list={['site-footer', 'closing', { 'site-footer--home': home }]}>
+      <div class="wrap">
+        <slot name="closing" />
+        <div class="foot-links">
+          {foot.map((links, i) => (
+            <nav aria-label={['Uso', 'Legal', 'Proyecto'][i]}>
+              <ul>
+                {links.map(({ href, label, ...link }) => (
+                  <li><a href={href} aria-current={'to' in link && link.to ? current(link.to) : undefined}>{label}</a></li>
+                ))}
+              </ul>
+              {i === 2 && <p>Código abierto con licencia MIT.{home && ' Las cifras de esta página son de ejemplo.'}</p>}
+            </nav>
           ))}
-          {more.map(({ href, label }) => <li><a href={href}>{label}</a></li>)}
-          {legal.map(({ to, label }) => (
-            <li><a href={path(to)} aria-current={current(to)}>{label}</a></li>
-          ))}
-        </ul>
-      </nav>
-      <p>Software libre con licencia MIT.</p>
+        </div>
+        <svg class="foot-word" viewBox={wordBox} aria-hidden="true" data-word>
+          {word.glyphs.map(({ x, d }) => <path transform={`matrix(1 0 0 -1 ${x} 0)`} d={d} />)}
+          <rect x={dot.x} y={-dot.side} width={dot.side} height={dot.side} />
+        </svg>
+      </div>
     </footer>
   </body>
 </html>

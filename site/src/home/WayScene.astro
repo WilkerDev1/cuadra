@@ -1,0 +1,25 @@
+---
+import './way.css';
+import { appAddress, type Way } from './ways';
+
+interface Props {
+  way: Way;
+}
+const { way: { menu, pick, icon, steps, note } } = Astro.props;
+---
+
+<div class="scene" data-ui="navegador">
+  <div class="bar" aria-hidden="true">
+    <span class="bar-url"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" /></svg><span>{appAddress}</span></span>
+    <span class="bar-key"><svg viewBox="0 0 24 24"><path class:list={{ dots: icon.includes('v.01') }} d={icon} /></svg></span>
+  </div>
+  <ol class="steps">
+    {steps.map((step) => <li>{step}</li>)}
+    <li>Elige <strong>{pick}</strong>.{note && <span> {note}</span>}</li>
+  </ol>
+  <div class="pop" aria-hidden="true">
+    {menu
+      ? <>{menu.map((item) => <span>{item}</span>)}<b>{pick}</b></>
+      : <><span class="pop-app"><svg viewBox="0 0 24 24"><rect x="2" y="2" width="20" height="20" /></svg>Cuadra</span><b>{pick}</b></>}
+  </div>
+</div>

@@ -9,7 +9,7 @@ import { prng } from './prng';
 import { tamper } from './tamper';
 
 /** Lo que la app puede contestar que no a una operación al azar; cualquier otro error es un fallo. */
-const EXPECTED = ['period_closed', 'closing_date_invalid', 'closing_not_latest', 'closing_already_reopened', 'already_voided', 'not_voided', 'merge_same_option', 'option_inactive', 'not_found'] as const;
+const EXPECTED = ['period_closed', 'closing_date_invalid', 'closing_not_latest', 'closing_already_reopened', 'already_voided', 'not_voided', 'merge_same_option', 'option_inactive', 'not_found', 'debt_settled', 'debt_not_settled', 'debt_has_balance', 'debt_side_mismatch', 'debt_transaction_linked', 'account_change_forbidden', 'transfer_same_account', 'movement_reconciled', 'invalid_date'] as const;
 
 async function history(seed: number, steps: number, check: (h: TestCuadra, ws: Id, step: number) => Promise<void>) {
   const h = await createTestCuadra({ seed, today: '2026-01-10' });
@@ -25,6 +25,8 @@ async function history(seed: number, steps: number, check: (h: TestCuadra, ws: I
   const txs: Id[] = [];
   const batches: Id[] = [];
   const closings: Id[] = [];
+  const statements: Id[] = [];
+  const debts: Id[] = [];
   const refused = new Map<string, number>();
   const done = new Map<string, number>();
   const date = (): IsoDate => addDays(h.clock.today(), -rng.int(0, 70));
@@ -34,12 +36,27 @@ async function history(seed: number, steps: number, check: (h: TestCuadra, ws: I
     ...(rng.chance(0.5) ? { [weight.id]: { type: 'number' as const, value: rng.next() * 1_000 } } : {}),
   });
 
+  /** A mano: se marca todo hasta una fecha y se termina con lo que suma. */
+  const reconcile = async (accountId: Id, throughDate: IsoDate, finish: boolean) => {
+    const open = await c.reconciliation.current(accountId);
+    const { id } = (open ?? (await c.reconciliation.start({ accountId, closingMinor: 0, throughDate })).value).statement;
+    const { reconciledMinor } = (await c.reconciliation.markBefore(id)).value;
+    await c.reconciliation.update(id, { closingMinor: reconciledMinor });
+    if (finish) statements.push((await c.reconciliation.finish(id)).value.statement.id);
+  };
+
   const operations: Array<[number, string, () => Promise<unknown>]> = [
     [30, 'crear', async () => txs.push((await c.transactions.create({ accountId: rng.pick(accounts), kind: rng.chance(0.6) ? 'income' : 'expense', amountMinor: amount(), date: date(), description: `M${rng.int(1, 9)}`, values: rng.chance(0.7) ? values() : {} })).value.id)],
     [8, 'transferir', async () => txs.push((await c.transactions.createTransfer({ fromAccountId: accounts[0]!, toAccountId: rng.pick(accounts.slice(1)), amountMinor: amount(), date: date(), description: 'Traspaso' })).value.in.id)],
     [14, 'editar', () => c.transactions.update(rng.pick(txs), rng.chance(0.6) ? { amountMinor: amount() } : rng.chance(0.5) ? { date: date() } : { notes: `nota ${rng.int(1, 99)}` })],
     [9, 'anular', () => c.transactions.void(rng.pick(txs), 'azar')],
     [5, 'restaurar', () => c.transactions.restore(rng.pick(txs))],
+    [4, 'pasar de cuenta', async () => txs.push((await c.transactions.moveToAccount(rng.pick(txs), rng.pick(accounts))).value.id)],
+    [2, 'motivo', () => c.transactions.setVoidReason(rng.pick(txs), `motivo ${rng.int(1, 9)}`)],
+    [3, 'deuda', async () => debts.push((await c.debts.create({ workspaceId: ws, side: rng.chance(0.5) ? 'owe' : 'owed', name: `D${rng.int(1, 9)}`, initial: { amountMinor: amount(), date: date() } })).value.id)],
+    [8, 'abonar', async () => debts.length > 0 && (rng.chance(0.5) ? c.debts.addPayment(rng.pick(debts), { transactionId: rng.pick(txs) }) : c.debts.addPayment(rng.pick(debts), { accountId: rng.pick(accounts), amountMinor: amount(), date: date() }))],
+    [4, 'cerrar deuda', async () => debts.length > 0 && c.debts.settle(rng.pick(debts), rng.chance(0.6) ? 'paid' : 'forgiven')],
+    [2, 'reabrir deuda', async () => debts.length > 0 && c.debts.reopen(rng.pick(debts))],
     [7, 'lote', async () => {
       const r = await c.batches.capture({ workspaceId: ws, accountId: rng.pick(accounts), kind: 'expense', date: date(), controlTotalMinor: null, rows: Array.from({ length: rng.int(1, 5) }, () => ({ amount: amount(), description: 'fila', values: values() })) });
       if (r.status === 'saved') batches.push(r.batchId);
@@ -61,6 +78,16 @@ async function history(seed: number, steps: number, check: (h: TestCuadra, ws: I
       const last = await c.closings.current(ws);
       if (last === null) throw new DomainError('not_found');
       await c.closings.reopen(rng.chance(0.3) ? rng.pick(closings) : last.id, 'azar');
+    }],
+    [4, 'conciliar', () => reconcile(rng.pick(accounts), addDays(h.clock.today(), -rng.int(5, 40)), rng.chance(0.8))],
+    [2, 'reabrir conciliación', async () => {
+      const id = statements.pop();
+      if (id === undefined) return;
+      try {
+        await c.reconciliation.reopen(id);
+      } catch (e) {
+        if (!isDomainError(e, 'statement_open') && !isDomainError(e, 'statement_done')) throw e;
+      }
     }],
     [3, 'señal', async () => {
       const list = await c.signals.list(ws);
@@ -90,6 +117,7 @@ async function history(seed: number, steps: number, check: (h: TestCuadra, ws: I
     }
     if (i % 60 === 59) await check(h, ws, i);
   }
+  await reconcile(accounts[0]!, h.clock.today(), true); // que quede al menos una terminada
   return { h, ws, rng, done, refused };
 }
 
@@ -104,8 +132,9 @@ describe('propiedad del libro', () => {
       const { h, ws, rng, done, refused } = await history(seed, 300, intact);
       try {
         await intact(h, ws, -1);
-        for (const name of ['editar', 'anular', 'lote', 'arqueo', 'cerrar', 'reabrir', 'código']) expect(done.get(name) ?? 0, name).toBeGreaterThan(0);
+        for (const name of ['editar', 'anular', 'lote', 'arqueo', 'cerrar', 'reabrir', 'conciliar', 'código']) expect(done.get(name) ?? 0, name).toBeGreaterThan(0);
         expect(refused.get('period_closed') ?? 0).toBeGreaterThan(0);
+        expect(refused.get('movement_reconciled') ?? 0).toBeGreaterThan(0);
         const { fingerprint } = await h.cuadra.integrity.verify(ws);
 
         // Respaldo y vuelta: mismo libro, misma huella.
@@ -126,12 +155,13 @@ describe('propiedad del libro', () => {
           ['audit_chain', 'prev_hash', "'x'"],
           ['audit_seals', 'hash', "substr(hash, 2) || CASE substr(hash, 1, 1) WHEN '0' THEN '1' ELSE '0' END"],
           ['cash_counts', 'counted_minor', 'counted_minor + 1'],
+          ['statements', 'closing_minor', 'closing_minor + 1'],
           ['period_closings', 'through_date', "date(through_date, '+1 day')"],
           ['verification_codes', 'title', "title || '.'"],
         ];
         for (const [table, column, expression] of cells) {
-          const scope = ['audit_log', 'transactions', 'cash_counts', 'period_closings', 'verification_codes'].includes(table) ? `workspace_id = '${ws}'` : '1 = 1';
-          const where = column === 'value_number' ? 'value_number IS NOT NULL' : column === 'params' ? `${scope} AND params <> '{}'` : table === 'audit_chain' ? `scope = '${ws}'` : scope;
+          const scope = ['audit_log', 'transactions', 'cash_counts', 'statements', 'period_closings', 'verification_codes'].includes(table) ? `workspace_id = '${ws}'` : '1 = 1';
+          const where = table === 'statements' ? `${scope} AND status = 'done'` : column === 'value_number' ? 'value_number IS NOT NULL' : column === 'params' ? `${scope} AND params <> '{}'` : table === 'audit_chain' ? `scope = '${ws}'` : scope;
           const n = Number((await h.driver.get<{ n: number }>(`SELECT COUNT(*) AS n FROM ${table} WHERE ${where}`))!.n);
           expect(n, table).toBeGreaterThan(0);
           const key = table === 'transaction_field_values' ? 'transaction_id, field_id' : table === 'audit_log_changes' ? 'action_id, ord' : table === 'audit_seals' ? 'transaction_id, action_id' : table === 'audit_chain' ? 'action_id' : 'id';

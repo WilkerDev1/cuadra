@@ -9,6 +9,7 @@ import { insertSql, recordValues } from '../sql/rows';
 import { buildSearchText } from '../text';
 import type { Id } from '../types';
 import { ledgerFixture, prng } from './ledger.fixture';
+import { cpuNow } from '../../test/cpu';
 
 const N = 20_000;
 // Diez veces lo que tarda una máquina de escritorio libre: caza una consulta que pase a crecer sin medida, no un mal
@@ -101,9 +102,9 @@ async function time<T>(fn: () => Promise<T>): Promise<{ ms: number; value: T }> 
   const runs: number[] = [];
   let value!: T;
   for (let i = 0; i < 5; i++) {
-    const t0 = performance.now();
+    const t0 = cpuNow();
     value = await fn();
-    runs.push(performance.now() - t0);
+    runs.push(cpuNow() - t0);
   }
   runs.sort((a, b) => a - b);
   return { ms: runs[2]!, value };

@@ -171,5 +171,6 @@ textarea.ui-edit__input { resize: vertical; field-sizing: content; min-block-siz
 .ui-detail__history[open] summary svg { rotate: 180deg; }
 .ui-detail__count { font: var(--type-body-md); color: var(--c-on-surface-variant); }
 .ui-detail__historybody { padding: var(--s-1) var(--s-4) var(--s-4); }
-.ui-detail__history::details-content { block-size: 0; overflow: clip; transition: block-size var(--motion-effects), content-visibility var(--motion-effects) allow-discrete; }
+.ui-detail__history::details-content { block-size: 0; overflow: clip; }
+@media (prefers-reduced-motion: no-preference) { .ui-detail__history::details-content { transition: block-size var(--motion-effects), content-visibility var(--motion-effects) allow-discrete; } }
 .ui-detail__history[open]::details-content { block-size: auto; }

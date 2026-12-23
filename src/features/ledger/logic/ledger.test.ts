@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { AuditEntry, Batch, Field, Totals, TransactionRow } from '../../../core';
+import type { AuditEntry, Batch, Field, Totals, TransactionRow, TxFilter } from '../../../core';
 import { batchBalance, batchRowSummary } from './batch';
 import { belongsTo } from './workspace';
 import { activeDayIndex, collapseTransfers, groupByDay, padSeq } from './days';
@@ -32,6 +32,7 @@ function row(p: Partial<TransactionRow> & { id: string; date: string }): Transac
     batchId: null,
     transferGroupId: null,
     counterpart: null,
+    statement: null,
     recordedAt: '2026-01-01T00:00:00Z',
     updatedAt: '2026-01-01T00:00:00Z',
     values: {},
@@ -223,6 +224,22 @@ describe('filterChips', () => {
     expect(chips[3]?.without.fields).toBeUndefined();
     expect(chips[0]?.without.accountIds).toBeUndefined();
     expect(chips[2]?.value).toBe('ledger.filter.between{"min":"$100","max":"$900"}');
+  });
+
+  it('cada criterio que trae un enlace sale con su × y se quita solo', () => {
+    const filter: TxFilter = {
+      ids: ['t1', 't2'], taxIds: ['x'], groupId: 'g', statementId: 's', debtId: 'd', invoiceId: 'i', scheduleId: 'f', ledgerAccountId: 'l',
+      reconciled: false, hasAttachment: true, incomplete: true,
+    };
+    const chips = filterChips(filter, { accounts: [], fields: [], money, date: (d) => d, t, names: new Map([['d', 'Juana']]) });
+    expect(chips.map((c) => c.id)).toEqual(Object.keys(filter));
+    for (const c of chips) {
+      const { [c.id as keyof TxFilter]: _gone, ...rest } = filter;
+      expect(c.without, c.id).toEqual(rest);
+    }
+    const value = (id: string) => chips.find((c) => c.id === id)?.value;
+    expect([value('ids'), value('debtId'), value('reconciled'), value('hasAttachment')]).toEqual(['ledger.filter.chosen{"n":2}', 'Juana', 'ledger.value.no', 'ledger.value.yes']);
+    expect(filterChips({ ids: [], taxIds: [] }, { accounts: [], fields: [], money, date: (d) => d, t }).map((c) => c.id)).toEqual(['ids']);
   });
 
   it('la cuenta fija de la pantalla no sale', () => {

@@ -37,10 +37,18 @@ export const TX_TABLES: TableName[] = [
   'field_options',
   'batches',
   'transaction_groups',
+  'statements',
+  'statement_items',
 ];
 
 /** Lo que cambia lo apartado y, con ello, el disponible de las cuentas. */
 export const GOAL_TABLES: TableName[] = ['goals', 'goal_moves'];
+
+/** Lo que mueve la agenda y lo que sale de ella. */
+export const UPCOMING_TABLES: TableName[] = [
+  'transactions', 'transaction_groups', 'accounts', 'schedules', 'schedule_field_values', 'schedule_occurrences', 'debts', 'debt_entries', 'card_terms', 'goals', 'goal_moves', 'settings',
+];
+const SAN_TABLES: TableName[] = ['sans', 'san_members', 'san_payments', 'schedules', 'schedule_occurrences', 'transactions', 'accounts'];
 
 export interface TxPage {
   limit?: number;
@@ -55,14 +63,10 @@ export const queryDefs = {
       return c.workspaces.list(opts);
     }),
   workspace: (id: Id) => def(['workspaces.get', id], ['workspaces'], (c) => c.workspaces.get(id)),
-  /** Lo que el espacio y su plantilla deciden sobre el marco: módulos, barra del móvil y tarjetas de Inicio. */
+  /** Lo que el espacio y su plantilla deciden sobre el marco: módulos, orden, barra del móvil y tarjetas de Inicio. */
   spaceProfile: (ws: Id) =>
     def(['space.profile', ws], ['workspaces', 'settings'], async (c) =>
-      profileOf(await c.workspaces.get(ws), c.templates.list(), {
-        modules: await c.settings.getWs(ws, 'modules'),
-        'nav.bar': await c.settings.getWs(ws, 'nav.bar'),
-        'home.cards': await c.settings.getWs(ws, 'home.cards'),
-      }),
+      profileOf(await c.workspaces.get(ws), c.templates.list(), await c.settings.allWs(ws)),
     ),
   accounts: (ws: Id, opts?: { includeArchived?: boolean; asOf?: IsoDate }) =>
     def(['accounts.list', ws, opts?.includeArchived ?? false, opts?.asOf ?? null], ['accounts', 'transactions', ...GOAL_TABLES], (c) =>
@@ -119,12 +123,29 @@ export const queryDefs = {
   goals: (ws: Id, opts?: { includeClosed?: boolean; accountId?: Id }) =>
     def(['goals.list', ws, opts ?? null], GOAL_TABLES, (c) => c.goals.list(ws, opts)),
   goal: (ws: Id, id: Id) => def(['goals.get', ws, id], GOAL_TABLES, (c) => c.goals.get(id)),
+  /** Fotos y PDF de un movimiento, sin su contenido (ese se pide de uno en uno con attachments.read). */
+  attachments: (ws: Id, transactionId: Id) =>
+    def(['attachments.list', ws, transactionId], ['attachments', 'transaction_groups'], (c) => c.attachments.list(transactionId)),
+  attachmentUsage: () => def(['attachments.usage', undefined], ['attachments'], (c) => c.attachments.usage()),
   views: <K extends ViewRecipe['kind']>(ws: Id, kind: K) =>
     def(['views.list', ws, kind], ['saved_views'], (c) => c.views.list(ws, kind)),
   audit: (
     ws: Id,
     input: { from?: IsoDate; to?: IsoDate; accountId?: Id; actions?: AuditAction[]; entityType?: string; limit?: number; cursor?: string },
   ) => def(['audit.list', ws, input], ['audit_log'], (c) => c.audit.list(ws, input)),
+  /** Lo que queda por poner tras las preguntas del principio. */
+  /** Lo contestado en las preguntas del principio; `profile` null si el espacio nació de otra manera. */
+  profile: (ws: Id) => def(['profile.get', ws], ['settings'], async (c) => ({ profile: await c.profile.get(ws) })),
+  setupTasks: (ws: Id) =>
+    def(['profile.tasks', ws], ['settings', 'accounts', 'transactions', 'field_options', 'schedules', 'schedule_field_values', 'subscriptions', 'card_terms', 'sans'], (c) => c.profile.tasks(ws)),
+  payday: (ws: Id) => def(['payday.get', ws], UPCOMING_TABLES, (c) => c.payday.get(ws)),
+  subscriptions: (ws: Id) => def(['subscriptions.overview', ws], ['subscriptions', 'schedules', 'schedule_occurrences', 'transactions', 'transaction_groups'], (c) => c.subscriptions.overview(ws)),
+  subscriptionIdeas: (ws: Id) => def(['subscriptions.suggest', ws], ['subscriptions', 'schedules', 'transactions', 'settings'], (c) => c.subscriptions.suggest(ws)),
+  smallSpend: (ws: Id, range: { from: IsoDate; to: IsoDate }, limit?: number) =>
+    def(['smallSpend.get', ws, range, limit ?? null], [...TX_TABLES, 'settings', 'schedule_occurrences'], (c) => c.smallSpend.get(ws, range, limit === undefined ? {} : { limit })),
+  sans: (ws: Id, opts?: { includeClosed?: boolean }) => def(['sans.list', ws, opts?.includeClosed ?? false], SAN_TABLES, (c) => c.sans.list(ws, opts)),
+  san: (ws: Id, id: Id) => def(['sans.get', ws, id], SAN_TABLES, (c) => c.sans.get(id)),
+  card: (ws: Id, accountId: Id) => def(['cards.get', ws, accountId], ['card_terms', 'accounts', 'transactions'], (c) => c.cards.get(accountId)),
   setting: <K extends Parameters<Cuadra['settings']['get']>[0]>(key: K) =>
     def(['settings.get', undefined, key], ['settings'], (c) => c.settings.get(key)),
   workspaceSetting: <K extends Parameters<Cuadra['settings']['getWs']>[1]>(ws: Id, key: K) =>

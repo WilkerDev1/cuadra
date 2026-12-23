@@ -96,6 +96,7 @@
   animation: nav-pill var(--motion-spatial-fast) both;
 }
 @keyframes nav-pill { from { transform: scaleX(.4); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { @keyframes nav-pill { from { opacity: 0; } } }
 @media (hover: hover) { .navitem:hover { --state: var(--state-hover); } }
 .navitem:active { --state: var(--state-press); }
 .navitem:focus-visible { outline: none; }
@@ -174,6 +175,7 @@
   background: var(--c-primary); transform-origin: left; animation: section-bar var(--motion-spatial) both;
 }
 @keyframes section-bar { from { transform: scaleX(.2); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { @keyframes section-bar { from { opacity: 0; } } }
 @media (hover: hover) { .sections a:hover { color: var(--c-on-surface); } }
 .sections a:focus-visible { outline-offset: -3px; border-radius: var(--shape-sm); }
 /* El h1 sigue ahí para lectores de pantalla y para recibir el foco */
@@ -282,8 +284,8 @@
 .sheet-step:not([data-way="none"]) { animation: ui-fade-in var(--motion-effects) both; }
 @media (prefers-reduced-motion: no-preference) {
   .sheet-step:not([data-way="none"]) { animation: ui-fade-in var(--motion-effects) both, sheet-step var(--motion-spatial) both; }
+  @keyframes sheet-step { from { translate: calc(var(--step) * var(--s-10)) 0; } }
 }
-@keyframes sheet-step { from { translate: calc(var(--step) * var(--s-10)) 0; } }
 
 /* ───────────────────────── Búsqueda ───────────────────────── */
 .palette {

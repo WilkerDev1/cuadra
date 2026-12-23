@@ -229,4 +229,5 @@ fecha | tipo | monto | concepto | cuenta | categoría
 
 Ejemplo:
 15/11/2026 | salida | 1500.00 | Factura de luz | Banco | Electricidad`,
+  'capture.transferTax.line': '{rate} % por transferencia',
 } as const;

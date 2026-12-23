@@ -63,6 +63,10 @@ export default {
   'auditlog.action.count': 'Arqueo',
   'auditlog.action.review': 'Señal revisada',
   'auditlog.action.seal': 'Verificación activada',
+  'auditlog.action.budget': 'Presupuesto',
+  'auditlog.action.reserve': 'Apartado',
+  'auditlog.action.attach': 'Archivo adjunto',
+  'auditlog.action.detach': 'Archivo quitado',
 
   // Elementos (filtro)
   'auditlog.entity.transaction': 'Movimientos',
@@ -92,6 +96,10 @@ export default {
   'auditlog.path.direction': 'Sentido',
   'auditlog.path.amount_minor': 'Monto',
   'auditlog.path.date': 'Fecha',
+  'auditlog.path.name': 'Nombre',
+  'auditlog.path.target_minor': 'Objetivo',
+  'auditlog.path.target_date': 'Para cuándo',
+  'auditlog.path.budget': 'Al mes',
   'auditlog.path.description': 'Concepto',
   'auditlog.path.notes': 'Notas',
   'auditlog.path.status': 'Estado',
@@ -103,6 +111,9 @@ export default {
   'auditlog.value.voided': 'Anulado',
   'auditlog.value.yes': 'Sí',
   'auditlog.value.no': 'No',
+
+  // Verificación del libro
+  'auditlog.problem.statement_changed': 'Una conciliación terminada ya no dice lo que decía cuando se terminó.',
 
   // Exportación
   'auditlog.exporting': 'Preparando…',

@@ -41,6 +41,7 @@ import {
 import { SummaryChart } from '../components/SummaryChart';
 import { SummaryTable } from '../components/SummaryTable';
 import { FiltersSheet } from '../components/FiltersSheet';
+import { SmallSpendSection } from '../components/SmallSpend';
 import { ViewList } from '../components/ViewList';
 import { summarySheet } from '../model/sheet';
 import { boolValue, removeField, selectedOptions } from '../model/filters';
@@ -402,7 +403,7 @@ export function Component() {
               {state.measure === 'count' ? (
                 <p className="ins-hero__count num">{t('insights.count.value', { n: totalValue })}</p>
               ) : (
-                <AmountText minor={totalValue} size="l" currency={currency} highlight neutral={state.measure !== 'net' || totalValue >= 0} />
+                <AmountText minor={totalValue} size="l" currency={currency} highlight highlightKey={`${state.measure} ${result.period.label}`} neutral={state.measure !== 'net' || totalValue >= 0} />
               )}
               {prevTotal === null || prevRange === null ? null : (
                 <p className="ins-hero__cmp">
@@ -557,6 +558,7 @@ export function Component() {
             ) : null}
           </section>
           {body}
+          {view === null && !hasFilters(state.filters) && resolved.from !== null && resolved.to !== null ? <SmallSpendSection range={{ from: resolved.from, to: resolved.to }} /> : null}
         </div>
         <aside className="ins-aside" aria-labelledby="ins-views-title">
           <h2 id="ins-views-title" className="ins-aside__title">

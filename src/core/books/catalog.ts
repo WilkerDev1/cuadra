@@ -53,6 +53,8 @@ export const isResultClass = (c: LedgerClass): boolean => c === 'income' || c ==
 /** Dónde van las cuentas de dinero que se crean solas. */
 export const MONEY_PREFIX = '1.1.1';
 export const CARD_PREFIX = '2.1.2';
+/** La que guarda un san, junto a por cobrar: no es dinero que se tenga, es dinero que le deben (o que debe, si ya cobró). */
+export const HELD_PREFIX = '1.1.2';
 
 type Row = readonly [key: string, code: string, name: string];
 const rows = (...list: Row[]): Row[] => list;
@@ -133,12 +135,14 @@ const CHARTS: Record<ChartKind, Row[]> = {
     ['salary', '4.1.01', 'Salario'],
     ['side_income', '4.1.02', 'Trabajos extra'],
     ['remittances', '4.1.03', 'Remesas'],
+    ['pension', '4.1.04', 'Pensión'],
+    ['own_business', '4.1.05', 'Negocio propio'],
     ['gifts_in', '4.2.03', 'Regalos recibidos'],
     ['groceries', '6.1.01', 'Supermercado y colmado'],
     ['restaurants', '6.1.02', 'Restaurantes y salidas'],
     ['rent', '6.2.01', 'Vivienda'],
-    ['utilities', '6.2.02', 'Luz, agua, gas e internet'],
-    ['communications', '6.2.03', 'Teléfono'],
+    ['utilities', '6.2.02', 'Luz, agua y gas'],
+    ['communications', '6.2.03', 'Internet y teléfono'],
     ['household', '6.2.04', 'Hogar'],
     ['transport', '6.3.01', 'Transporte y combustible'],
     ['health', '6.3.02', 'Salud y farmacia'],
@@ -147,6 +151,7 @@ const CHARTS: Record<ChartKind, Row[]> = {
     ['clothing', '6.3.05', 'Ropa y calzado'],
     ['software', '6.3.06', 'Suscripciones'],
     ['gifts_out', '6.3.07', 'Regalos y donaciones'],
+    ['family', '6.3.08', 'Ayuda a la familia'],
     ['taxes_expense', '6.4.01', 'Impuestos y tasas'],
   ),
 };

@@ -6,9 +6,9 @@ import type { DateRange, FieldValue, TxKind } from '../../../core/types';
 import { useT } from '../../../i18n';
 import {
   ACCOUNT_ICON, AccountChip, AmountKeypad, AmountText, Banner, Bars, Button, ButtonGroup, Card, Checkbox, Chip, Combobox, DateField,
-  Detail, DetailData, DetailHistory, Dialog, DoubleRule, EditableValue, EmptyState, Fab, Field, FieldInput, FilterChips, HeroAmount, IconButton, InOut, InfoTip, Input,
+  Detail, DetailData, DetailHistory, Dialog, DoneMark, DoubleRule, EditableValue, EmptyState, Fab, Field, FieldInput, FilterChips, HeroAmount, IconButton, InOut, InfoTip, Input,
   KIND_TONE, KindBadge, Ladder, Line, List, ListGroup, ListItem, LoadingIndicator, Menu, MovementRow, PageHeader,
-  PeriodPicker, Progress, Radio, Select, SelectionBar, Sheet, Skeleton, SpaceMark, Sparkline, SplitButton, Stamp, Switch, Table, Textarea,
+  PeriodPicker, Progress, Radio, Select, SelectionBar, Sheet, Skeleton, SpaceMark, Sparkline, SplitButton, Stamp, StampSlot, Switch, Table, Textarea,
   ToastProvider, Toolbar, Total, useToast, Wordmark, type ButtonSize, type ButtonVariant,
 } from '../../../ui';
 import { Related } from '../../../app/registry/related';
@@ -423,7 +423,9 @@ function Marks() {
   return (
     <>
       <Row>
-        <Stamp key={k} animate size="4rem" />
+        <Stamp key={k} play size="4rem" />
+        <StampSlot key={`slot-${k}`} state="play" size="4rem" />
+        <DoneMark key={`done-${k}`} play size="4rem" />
         <Stamp variant="anulado" />
         <span style={{ font: 'var(--type-headline-lg)' }}>
           <Wordmark key={k} stamp />

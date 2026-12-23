@@ -1,8 +1,9 @@
-import { useEffect, type ButtonHTMLAttributes, type CSSProperties, type ReactNode } from 'react';
+import type { ButtonHTMLAttributes, CSSProperties, ReactNode } from 'react';
 import {
   ArrowDownLeft,
   ArrowLeftRight,
   ArrowUpRight,
+  Check,
   ChevronDown,
   CircleDashed,
   CreditCard,
@@ -15,7 +16,8 @@ import {
 } from 'lucide-react';
 import type { AccountType, Currency, Minor, TxKind } from '../../core/types';
 import { useT } from '../../i18n';
-import { cx, vibrate } from '../lib';
+import { haptic } from '../haptics';
+import { cx } from '../lib';
 import { AmountText } from './AmountText';
 
 // ── Sello de cuadre y de anulado ───────────────────────────────────────────
@@ -23,8 +25,13 @@ import { AmountText } from './AmountText';
 export interface StampProps {
   /** `cuadra` cuadrado de cuatro trazos con relleno lima; `anulado` recuadro girado. */
   variant?: 'cuadra' | 'anulado';
-  /** Dibuja el sello (lado a lado y luego el relleno) y vibra. Sin animación con movimiento reducido. */
-  animate?: boolean;
+  /**
+   * Se dibuja lado a lado, cae y vibra al caer. Solo cuando la coincidencia acaba de comprobarse delante de la persona:
+   * lo dice `useMoment`. Al volver a la pantalla el sello ya está puesto. Con movimiento reducido aparece puesto y vibra.
+   */
+  play?: boolean;
+  /** Cuánto espera antes de empezar, en ms: primero se ven las dos cuentas y después el sello. */
+  delay?: number;
   /** Lado del sello `cuadra` (CSS), por defecto 3rem. */
   size?: string;
   /** Texto accesible; por defecto «Cuadra» / «Anulado». */
@@ -32,12 +39,12 @@ export interface StampProps {
   className?: string;
 }
 
-/** La firma de la marca: se dibuja cuando algo cuadra. También es el logotipo. */
-export function Stamp({ variant = 'cuadra', animate = false, size = '3rem', label, className }: StampProps) {
+/**
+ * La firma de la marca. Significa una sola cosa: dos cuentas hechas por separado se compararon y dan lo mismo. No es
+ * «listo», «guardado» ni «bienvenido» (DESIGN.md §9).
+ */
+export function Stamp({ variant = 'cuadra', play = false, delay = 0, size = '3rem', label, className }: StampProps) {
   const t = useT();
-  useEffect(() => {
-    if (animate && variant === 'cuadra') vibrate([6, 40, 10]);
-  }, [animate, variant]);
   if (variant === 'anulado') {
     return (
       <span className={cx('ui-stamp-void', className)} role="img" aria-label={label ?? t('ui.stamp.voided')}>
@@ -47,8 +54,12 @@ export function Stamp({ variant = 'cuadra', animate = false, size = '3rem', labe
   }
   return (
     <svg
-      className={cx('ui-stamp', animate && 'ui-stamp--animate', className)}
-      style={{ inlineSize: size, blockSize: size } as CSSProperties}
+      className={cx('ui-stamp', play && 'ui-stamp--play', className)}
+      // La caída empieza cuando se cierra el cuarto lado: ahí se nota en la mano.
+      onAnimationStart={(e) => {
+        if (e.animationName === 'ui-stamp-land') haptic('stamp');
+      }}
+      style={{ inlineSize: size, blockSize: size, '--wait': `${delay}ms` } as CSSProperties}
       viewBox="0 0 40 40"
       role="img"
       aria-label={label ?? t('ui.stamp.squared')}
@@ -59,6 +70,35 @@ export function Stamp({ variant = 'cuadra', animate = false, size = '3rem', labe
       <path className="ui-stamp__side" style={{ '--i': 2 } as CSSProperties} d="M36 36 H4" pathLength={1} />
       <path className="ui-stamp__side" style={{ '--i': 3 } as CSSProperties} d="M4 36 V4" pathLength={1} />
     </svg>
+  );
+}
+
+export interface StampSlotProps {
+  /** `working` se está comprobando; `play` acaba de coincidir; `still` ya estaba comprobado. */
+  state: 'working' | 'play' | 'still';
+  size?: string;
+  label?: string;
+}
+
+/**
+ * El sitio del sello mientras se comprueba algo que tarda: el indicador trabaja, se queda en su cuadro y el sello lo ocupa.
+ * Quien lo usa dice con texto qué se está comprobando.
+ */
+export function StampSlot({ state, size = '3rem', label }: StampSlotProps) {
+  return (
+    <span className="ui-stampslot" style={{ '--size': size } as CSSProperties}>
+      {state === 'still' ? null : <span className={cx('ui-loading__shape', state === 'play' && 'ui-stampslot__settle')} aria-hidden="true" />}
+      {state === 'working' ? null : <Stamp play={state === 'play'} delay={330} size={size} {...(label === undefined ? {} : { label })} />}
+    </span>
+  );
+}
+
+/** «Listo»: algo terminó y no hubo dos cuentas que comparar. El texto de al lado dice qué. */
+export function DoneMark({ size = '3rem', play = false, className }: { size?: string; /** Entra: acaba de terminar delante de la persona. */ play?: boolean; className?: string }) {
+  return (
+    <span className={cx('ui-donemark', play && 'ui-donemark--play', className)} style={{ inlineSize: size, blockSize: size }} aria-hidden="true">
+      <Check />
+    </span>
   );
 }
 

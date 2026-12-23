@@ -6,6 +6,7 @@ import { AccountPicker } from '../../../app/data/pickers';
 import { errorMessage } from '../../../app/data/errorMessage';
 import { useAccounts, useWorkspaceId } from '../../../app/data/hooks';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
+import { recordSaved } from '../../../app/moments';
 import { useSheet } from '../../../app/registry/sheet';
 import { useGo } from '../../../app/registry/navigation';
 import { addDays, type Id, type IsoDate, type Minor, type Transaction, type TransferDraft, type TxPatch } from '../../../core';
@@ -125,6 +126,7 @@ export function TransferForm({ initial, original, reading: delivered = null }: T
       params: { amount: money(r.out.amountMinor), from: from?.name ?? '', to: to?.name ?? '' },
     }),
     undo: (c, r) => c.transactions.void(r.out.id, tGlobal('capture.undoReason')),
+    moment: (r) => recordSaved(r.out.id),
     errorToast: false,
   });
   const update = useCuadraMutation((c, input: { id: Id; patch: TxPatch }) => c.transactions.update(input.id, input.patch), {

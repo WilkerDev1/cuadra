@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { ArrowLeftRight } from 'lucide-react';
 import type { Currency, Minor, TxKind } from '../../core/types';
 import { useT } from '../../i18n';
 import { getLocale } from '../../i18n/format';
 import { cx, prefersReducedMotion } from '../lib';
-import { amountParts, type AmountNotation } from './amountLogic';
+import { isStill } from '../motion';
+import { amountParts, rollBetween, type AmountNotation, type Roll } from './amountLogic';
 import { spokenMoney } from './spoken';
 
 export const DEFAULT_CURRENCY: Currency = { code: 'DOP', minorDigits: 2, symbol: 'RD$' };
@@ -24,9 +25,11 @@ export interface AmountTextProps {
   kind?: TxKind;
   /** Tachado; sigue visible y no suma. */
   voided?: boolean;
-  /** Trazo de resaltador bajo la cifra. Solo una instancia por pantalla. */
+  /** Trazo de resaltador bajo la cifra. Solo una instancia por pantalla. Se traza al llegar; si la cifra cambia, se queda quieto. */
   highlight?: boolean;
-  /** Al cambiar, las cifras que cambian ruedan hasta la nueva. */
+  /** De qué habla la cifra (el periodo). Al cambiar, el resaltador se vuelve a trazar. */
+  highlightKey?: string;
+  /** Al cambiar, las cifras que cambian ruedan hasta la nueva. Con movimiento reducido, la nueva se funde. */
   animate?: boolean;
   /** Sobre la pieza bosque. */
   onForest?: boolean;
@@ -43,34 +46,47 @@ export interface AmountTextProps {
 
 let highlightCount = 0;
 
-const DIGIT = /\d/;
+/** Lo que tarda en rodar la última cifra después de la primera, con margen. */
+const ROLL_TAIL_MS = 250;
 
-/** Mientras dura el giro, el texto anterior; después, null. */
-function usePrevious(text: string, enabled: boolean): string | null {
-  const [from, setFrom] = useState<string | null>(null);
+/** Mientras dura el cambio: qué cifras ruedan, o `fade` si la persona pidió menos movimiento. Después, null. */
+function useChange(text: string, enabled: boolean): Roll | 'fade' | null {
+  const [change, setChange] = useState<Roll | 'fade' | null>(null);
   const last = useRef(text);
-  useEffect(() => {
+  // Antes de pintar: el número nuevo no llega a verse quieto un instante para después volver atrás y rodar.
+  useLayoutEffect(() => {
     const before = last.current;
     last.current = text;
-    if (!enabled || before === text || prefersReducedMotion()) return;
-    setFrom(before);
-    const ms = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--dur-count')) || 700;
-    const id = window.setTimeout(() => setFrom(null), ms + 250);
-    return () => window.clearTimeout(id);
+    if (before === text) return;
+    if (!enabled || isStill()) setChange(null);
+    else if (prefersReducedMotion()) setChange('fade');
+    else setChange((now) => rollBetween(before, text, now instanceof Map ? now : null));
   }, [text, enabled]);
-  return from;
+  useEffect(() => {
+    if (change === null) return;
+    const token = change === 'fade' ? '--dur-fade' : '--dur-count';
+    const ms = parseFloat(getComputedStyle(document.documentElement).getPropertyValue(token)) || 700;
+    const id = window.setTimeout(() => setChange(null), ms + ROLL_TAIL_MS);
+    return () => window.clearTimeout(id);
+  }, [change]);
+  return change;
 }
 
 /** Cada cifra que cambia es una columna del 0 al 9 que rueda hasta su sitio; las demás no se tocan. */
-function rolling(text: string, from: string): ReactNode {
+function rolling(text: string, roll: Roll, after = 0): ReactNode {
   return [...text].map((ch, i) => {
-    // Se comparan por la derecha: las unidades con las unidades.
-    const place = text.length - i;
-    const old = from[from.length - place];
-    if (!DIGIT.test(ch) || old === ch) return ch;
-    const start = old !== undefined && DIGIT.test(old) ? Number(old) : 0;
+    const place = after + text.length - i;
+    const from = roll.get(place);
+    if (from === undefined) return ch;
+    if (!/\d/.test(ch)) {
+      return (
+        <span key={place} className="ui-roll-sep" style={{ '--i': i } as CSSProperties}>
+          {ch}
+        </span>
+      );
+    }
     return (
-      <span key={`${place}`} className="ui-roll" style={{ '--from': start, '--to': Number(ch), '--i': i } as CSSProperties}>
+      <span key={place} className="ui-roll" style={{ '--from': from, '--to': Number(ch), '--i': i } as CSSProperties}>
         {ch}
       </span>
     );
@@ -87,6 +103,7 @@ export function AmountText({
   kind,
   voided = false,
   highlight = false,
+  highlightKey,
   animate = false,
   onForest = false,
   neutral = false,
@@ -99,9 +116,10 @@ export function AmountText({
   const loc = locale ?? getLocale();
   const mode: AmountNotation = notation === 'columns' ? 'plain' : notation;
   const parts = amountParts(minor, { locale: loc, currency, kind, notation: mode, symbol });
-  const before = usePrevious(parts.integer + parts.fraction, animate);
-  const integer = before === null ? parts.integer : rolling(parts.integer, before.slice(0, before.length - parts.fraction.length));
-  const fraction = before === null ? parts.fraction : rolling(parts.fraction, before.slice(before.length - parts.fraction.length));
+  const change = useChange(parts.integer + parts.fraction, animate);
+  const roll = change === 'fade' ? null : change;
+  const integer = roll === null ? parts.integer : rolling(parts.integer, roll, parts.fraction.length);
+  const fraction = roll === null ? parts.fraction : rolling(parts.fraction, roll);
 
   useEffect(() => {
     if (!highlight) return;
@@ -154,7 +172,7 @@ export function AmountText({
       aria-label={aria}
       data-amount=""
     >
-      <span className="ui-amount__figure" aria-hidden="true" key={highlight ? minor : undefined}>
+      <span className="ui-amount__figure" aria-hidden="true" key={highlightKey} data-fresh={change === 'fade' || undefined}>
         {kind === 'transfer' && notation === 'sign' ? <ArrowLeftRight className="ui-amount__glyph" /> : null}
         {parts.parens ? <span className="ui-amount__paren">(</span> : null}
         {parts.sign === '' ? null : <span className="ui-amount__sign">{parts.sign}</span>}

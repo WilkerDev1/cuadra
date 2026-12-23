@@ -1,20 +1,20 @@
 // Proyección (docs/PLAN-0.2.md §2): el saldo de hoy más lo que se sabe que viene. Nada de tendencias: solo suma
 // movimientos ya anotados con fecha futura, fijos sin resolver y deudas con vencimiento, y cada línea se puede ver.
 //
-// - Hoy = saldo de todo lo activo con fecha hasta hoy. Lo anotado con fecha futura entra en su día, no antes.
+// - Hoy = el total del espacio o el saldo de las cuentas que se miran (balances.ts). Lo anotado con fecha futura
+//   entra en su día, no antes.
 // - Lo atrasado cuenta hoy: sigue haciendo falta ese dinero. Lo atrasado de un fijo en pausa, no.
-// - Una transferencia no mueve el total. Mirando solo unas cuentas, sí mueve la de cada lado.
+// - Una transferencia no mueve el total. Mirando solo unas cuentas, sí mueve la de cada lado. Poner en un san sí lo
+//   baja, y cobrar la mano lo sube: ese dinero no está entre las cuentas (held_for).
 // - Lo apartado no se resta del saldo: es un piso. Se dice qué día la línea baja de él.
 // - Una deuda con vencimiento aún no tiene cuenta: cuenta en el total, no al mirar unas cuentas concretas.
 import { addDays } from '../dates';
 import { DomainError } from '../errors';
-import type { SqlExecutor } from '../ports';
 import { addCapped as add, projectDays, type DayMove } from '../projection';
 import type { Forecast, Id, IsoDate, Minor } from '../types';
 import { readTx, type CoreDeps } from '../uow';
-import { availableOf, reservedByAccount, totalAvailable } from './available';
+import { effectOn, spaceMoney, totalAvailable } from './balances';
 import { agendaItems, loadUpcoming, toView, type ScheduleAgendaItem } from './schedules';
-import { marks } from './schedule-store';
 
 export interface ForecastView extends Forecast {
   /** Lo que se sumó, con lo atrasado delante. Mirando unas cuentas, solo lo que las toca. */
@@ -43,29 +43,6 @@ export interface ForecastService {
   monthly(workspaceId: Id): Promise<MonthlyOverview>;
 }
 
-/** Saldo de cada cuenta con fecha hasta hoy (las que no tienen movimientos no salen). */
-async function balancesAsOf(tx: SqlExecutor, workspaceId: Id, today: IsoDate, accountIds: readonly Id[] | null): Promise<Map<Id, Minor>> {
-  const rows = await tx.all<{ account_id: string; b: number }>(
-    `SELECT account_id, SUM(CASE direction WHEN 'in' THEN amount_minor ELSE -amount_minor END) AS b FROM transactions
-     WHERE workspace_id = ? AND status = 'active' AND date <= ?
-     ${accountIds === null ? '' : `AND account_id IN (${marks(accountIds.length)})`} GROUP BY account_id`,
-    [workspaceId, today, ...(accountIds ?? [])],
-  );
-  return new Map(rows.map((r) => [r.account_id, Number(r.b)]));
-}
-
-/** Lo que una línea mete y saca de las cuentas que se miran (null: todas). null si no las toca. */
-function effectOf(it: ScheduleAgendaItem, accounts: ReadonlySet<Id> | null): DayMove | null {
-  const from = accounts === null || (it.accountId !== null && accounts.has(it.accountId));
-  if (it.kind === 'transfer') {
-    const to = accounts === null || (it.toAccountId !== null && accounts.has(it.toAccountId));
-    if (!from && !to) return null;
-    return from && to ? { in: 0, out: 0 } : from ? { in: 0, out: it.amountMinor } : { in: it.amountMinor, out: 0 };
-  }
-  if (!from) return null;
-  return it.kind === 'income' ? { in: it.amountMinor, out: 0 } : { in: 0, out: it.amountMinor };
-}
-
 export function createForecastService(deps: CoreDeps): ForecastService {
   return {
     async get(workspaceId, { days, accountIds }) {
@@ -76,22 +53,19 @@ export function createForecastService(deps: CoreDeps): ForecastService {
         const st = await loadUpcoming(tx, workspaceId, from);
         const only = accountIds === undefined ? null : [...new Set(accountIds)];
         for (const id of only ?? []) if (!st.ws.accounts.has(id)) throw new DomainError('not_found', { entity: 'account', id });
-        const accounts = only === null ? null : new Set(only);
-        const balances = await balancesAsOf(tx, workspaceId, from, only);
-        const reserved = await reservedByAccount(tx, workspaceId);
-        const money = [...st.ws.accounts.values()].filter((a) => accounts === null || accounts.has(a.id)).map((a) => {
-          const reservedMinor = reserved.get(a.id) ?? 0;
-          return { balanceMinor: balances.get(a.id) ?? 0, reservedMinor, availableMinor: availableOf(a.type, balances.get(a.id) ?? 0, reservedMinor) };
-        });
-        const startMinor = money.reduce((sum, m) => add(sum, m.balanceMinor), 0);
-        const reservedMinor = money.reduce((sum, m) => add(sum, m.reservedMinor), 0);
+        const money = await spaceMoney(tx, workspaceId, from);
+        // Las que se piden o, sin pedir ninguna, las que suman en el total.
+        const accounts = new Set(only ?? money.accounts.filter((m) => m.inTotal).map((m) => m.accountId));
+        const seen = money.accounts.filter((m) => accounts.has(m.accountId));
+        const startMinor = seen.reduce((sum, m) => add(sum, m.balanceMinor), 0);
+        const reservedMinor = seen.reduce((sum, m) => add(sum, m.reservedMinor), 0);
 
         const items: ScheduleAgendaItem[] = [];
         const byDay = new Map<IsoDate, DayMove>();
         let approximate = false;
         for (const it of await agendaItems(tx, st, { from, to })) {
           if (it.reason === 'paused') continue;
-          const effect = effectOf(it, accounts);
+          const effect = effectOn(it, accounts, only === null, money.held);
           if (effect === null) continue;
           items.push(it);
           if (it.amountIsEstimate && effect.in !== effect.out) approximate = true;
@@ -109,7 +83,7 @@ export function createForecastService(deps: CoreDeps): ForecastService {
           points,
           lowest,
           firstNegative,
-          availableMinor: totalAvailable(money),
+          availableMinor: totalAvailable(seen),
           reservedMinor,
           firstBelowReserved: reservedMinor === 0 ? null : (points.find((p) => p.balanceMinor < reservedMinor)?.date ?? null),
           reservedShortfallMinor: Math.min(reservedMinor, Math.max(0, reservedMinor - lowest.balanceMinor)),

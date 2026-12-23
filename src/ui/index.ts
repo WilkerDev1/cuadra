@@ -3,7 +3,9 @@
 import './styles.css';
 
 // Utilidades
-export { cx, cssColor, tintOf, supports, vibrate, closeTopLayer, prefersReducedMotion, useLongPress } from './lib';
+export { cx, cssColor, tintOf, supports, closeTopLayer, prefersReducedMotion, useLongPress } from './lib';
+export { haptic, setHapticEngine } from './haptics';
+export type { HapticKind } from './haptics';
 export { holdStill, isSkippedTransition, morphFrom, morphTo, setNavDirection, startMorph, withTransition } from './motion';
 
 // Botones y acciones
@@ -34,11 +36,13 @@ export type { EditableValueProps } from './primitives/EditableValue';
 export { normalizeForSearch } from './primitives/text';
 export type { ComboboxProps, ComboOption } from './primitives/Combobox';
 export type { FieldProps, InputProps, TextareaProps, SelectProps, SelectOption, DateFieldProps } from './primitives/Form';
+export { ChoiceTiles } from './primitives/ChoiceTiles';
+export type { ChoiceTilesProps, TileOption } from './primitives/ChoiceTiles';
 
 // Encima de la pantalla
 export { Sheet, Dialog, InfoTip, Menu } from './primitives/Overlay';
 export type { SheetProps, DialogProps, InfoTipProps, MenuProps, MenuItem } from './primitives/Overlay';
-export { ToastRegion, ToastProvider, useToast } from './primitives/Toast';
+export { announce, ToastRegion, ToastProvider, useToast } from './primitives/Toast';
 export type { ToastItem, ToastRegionProps } from './primitives/Toast';
 export { LoadingIndicator, Progress } from './primitives/Progress';
 export type { LoadingIndicatorProps, ProgressProps } from './primitives/Progress';
@@ -54,14 +58,17 @@ export { SelectionBar } from './domain/SelectionBar';
 export type { SelectionAction, SelectionBarProps } from './domain/SelectionBar';
 export { Detail, DetailData, DetailHistory, DetailSection } from './domain/Detail';
 export type { DetailAction, DetailProps, DetailRow } from './domain/Detail';
+export { MoneyNotes } from './domain/MoneyNotes';
+export type { MoneyNotesProps } from './domain/MoneyNotes';
+export { BootScreen } from './domain/BootScreen';
 export { Wordmark } from './domain/Wordmark';
 export { SpaceMark } from './domain/SpaceMark';
 export type { SpaceMarkProps } from './domain/SpaceMark';
 export { spaceInitial, spaceTint } from './domain/spaceTint';
 export { AmountKeypad } from './domain/AmountKeypad';
 export type { AmountKeypadProps, AmountKeypadHandle } from './domain/AmountKeypad';
-export { Stamp, DoubleRule, Total, KindBadge, AccountChip, KIND_ICON, KIND_TONE, ACCOUNT_ICON } from './domain/Marks';
-export type { StampProps, DoubleRuleProps, TotalProps, KindBadgeProps, AccountChipProps } from './domain/Marks';
+export { Stamp, StampSlot, DoneMark, DoubleRule, Total, KindBadge, AccountChip, KIND_ICON, KIND_TONE, ACCOUNT_ICON } from './domain/Marks';
+export type { StampProps, StampSlotProps, DoubleRuleProps, TotalProps, KindBadgeProps, AccountChipProps } from './domain/Marks';
 export { FieldInput, FilterChips, PeriodPicker, FIELD_TYPE_ICON } from './domain/Filters';
 export type { FieldInputProps, FilterChipsProps, ActiveFilter, PeriodPickerProps } from './domain/Filters';
 export {

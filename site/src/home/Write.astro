@@ -1,0 +1,49 @@
+---
+import './write.css';
+import { money } from '../hero/motion';
+import { dayName, read, signed } from './read';
+import { FIRST, SAMPLES } from './samples';
+
+// La hoja sale del compilador ya leída: es el mismo analizador, y con cualquier fecha dice «Ayer».
+const today = '2026-12-23';
+const { segments, lines } = read(FIRST, today);
+---
+
+<section class="screen on-paper write" data-write aria-labelledby="escribe">
+  <div class="wrap">
+    <h2 id="escribe">Escribe en la libreta como hablas.</h2>
+    <div class="write-ask">
+      <label for="dicho">Escribe o pega lo que pasó</label>
+      <div class="write-text" data-ui="texto" data-text data-size="l">
+        <div class="write-marks" data-marks aria-hidden="true">{segments.map(({ text, role }) => (role ? <mark data-r={role}>{text}</mark> : text))}</div>
+        <textarea id="dicho" data-input rows="1" maxlength="1500" autocomplete="off" autocapitalize="off" spellcheck="false" readonly>{FIRST}</textarea>
+      </div>
+    </div>
+    <div class="write-book" data-ui="anotado">
+      <ol data-lines aria-label="Así queda anotado">
+        {lines.map((line) => (
+          <li>
+            <span class="l-date"><mark data-r="date">{dayName(line.date, today)}</mark></span>
+            <span class="l-what"><mark data-r="what">{line.what}</mark></span>
+            <span class="l-cat">{line.category}</span>
+            <span class="l-where"><mark data-r="where">{line.where}</mark></span>
+            <b class="l-sum"><mark data-r="amount">{money(signed(line), true)}</mark></b>
+          </li>
+        ))}
+      </ol>
+      <p class="write-total" data-total hidden><span>Total</span><b></b></p>
+    </div>
+    <div class="scraps" role="group" aria-labelledby="pega">
+      <p id="pega">O pega uno de estos:</p>
+      {SAMPLES.map(({ id, label, text }) => (
+        <button type="button" class={`scrap scrap--${id}`} data-theme="light" data-sample={id} aria-label={label}>
+          <span>
+            {id === 'aviso' && <i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9.5 12 4l9 5.5V11H3zM5 12.5h2.5V18H5zm5.75 0h2.5V18h-2.5zm5.75 0H19V18h-2.5zM3 19h18v2H3z" /></svg>Banco de ejemplo</i>}
+            {text}
+          </span>
+        </button>
+      ))}
+    </div>
+    <p class="hidden" data-heard role="status"></p>
+  </div>
+</section>

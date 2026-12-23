@@ -138,7 +138,7 @@
   background: var(--surface); color: var(--ink);
   border: var(--bw) solid var(--rule); border-radius: var(--r-2);
   box-shadow: var(--sh-1); text-align: start;
-  transition: transform var(--d-press) var(--ease-out);
+  transition: transform var(--motion-spatial-fast);
 }
 .cap-xfer__acct:active:not(:disabled) { transform: scale(var(--press-scale)); }
 .cap-xfer__acct:disabled { cursor: default; box-shadow: none; }

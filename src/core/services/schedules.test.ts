@@ -84,7 +84,7 @@ describe('crear', () => {
     expect(await c({ rule: monthly('2026-06-01', { days: [40] }) })).toBe('schedule_invalid');
     expect(await c({ rule: monthly('2026-06-01', { endDate: '2026-05-01' }) })).toBe('schedule_invalid');
     expect(await c({ rule: { freq: 'day', startDate: '1026-06-01' } })).toBe('schedule_invalid');
-    await h.cuadra.debts.settle(debt, 'paid');
+    await h.cuadra.debts.settle(debt, 'forgiven');
     expect(await c({ debtId: debt })).toBe('debt_settled');
     expect(await countRows(h.driver, 'schedules')).toBe(0);
   });
@@ -147,7 +147,19 @@ describe('registrar una fecha', () => {
     await h.cuadra.transactions.void(m.value.transaction.id, 'Duplicado');
     expect(await agenda('2026-06-01', '2026-06-30')).toEqual([]);
     expect((await S().get(id)).occurrences[0]).toMatchObject({ status: 'posted', voided: true });
+    expect((await S().runDue(ws)).toConfirm).toEqual([]);
+    expect(await codeOf(S().skip(id, '2026-06-01'))).toBe('occurrence_resolved');
+  });
+
+  it('…pero se puede registrar de nuevo a mano, y entonces sí queda resuelta', async () => {
+    const id = await make();
+    const first = (await S().post(id, '2026-06-01')).value.transaction;
+    await h.cuadra.transactions.void(first.id, 'Monto mal');
+    const again = await S().post(id, '2026-06-01', { amountMinor: 1_900_000 });
+    expect(again.value.transaction.id).not.toBe(first.id);
+    expect((await S().get(id)).occurrences).toMatchObject([{ dueDate: '2026-06-01', voided: false, amountMinor: 1_900_000 }]);
     expect(await codeOf(S().post(id, '2026-06-01'))).toBe('occurrence_resolved');
+    expect((await h.cuadra.integrity.verify(ws)).problems).toEqual([]);
   });
 
   it('si algo falla a mitad, no queda ni movimiento, ni número gastado, ni fecha resuelta', async () => {
@@ -505,12 +517,12 @@ describe('fijos que pagan una deuda', () => {
     expect(await dues()).toEqual([['schedule', '2026-07-10', 100_000], ['schedule', '2026-08-10', 100_000], ['debt', '2026-08-31', 50_000], ['schedule', '2026-09-10', 100_000]]);
   });
 
-  it('saldar la deuda termina su fijo; reabrirla lo revive sin reclamar lo que cayó en medio', async () => {
+  it('cerrar la deuda termina su fijo; reabrirla lo revive sin reclamar lo que cayó en medio', async () => {
     const id = await make({ debtId: debt, amountMinor: 100_000, rule: monthly('2026-07-01') });
     const over = await make({ debtId: debt, amountMinor: 1, rule: monthly('2026-07-01'), description: 'Viejo' });
     await S().end(over);
     h.clock.setToday('2026-06-20');
-    expect((await h.cuadra.debts.settle(debt, 'paid')).value.endedScheduleIds).toEqual([id]);
+    expect((await h.cuadra.debts.settle(debt, 'forgiven')).value.endedScheduleIds).toEqual([id]);
     expect((await S().get(id)).status).toBe('ended');
     h.clock.setToday('2026-08-15');
     expect((await h.cuadra.debts.reopen(debt)).value.resumedScheduleIds).toEqual([id]);
@@ -538,5 +550,127 @@ describe('fijos que pagan una deuda', () => {
     expect(await check()).toBe(250_000 - 60_003);
     await h.cuadra.transactions.restore(extra.value.transaction!.id);
     expect(await check()).toBe(250_000 - 69_003);
+  });
+});
+
+describe('enlazar con un movimiento ya anotado', () => {
+  const spend = async (over: Partial<{ accountId: Id; kind: 'income' | 'expense'; amountMinor: number; date: IsoDate; description: string }> = {}) =>
+    (await h.cuadra.transactions.create({ accountId: cash, kind: 'expense', amountMinor: 1_800_000, date: '2026-06-03', description: 'Alquiler', ...over })).value;
+
+  it('la fecha queda registrada con él: ni se duplica ni se vuelve a pedir', async () => {
+    const id = await make({ mode: 'auto' });
+    const t = await spend();
+    const before = await countRows(h.driver, 'audit_log');
+    const m = await S().link(id, '2026-06-01', t.id);
+    expect(m.value).toMatchObject({ scheduleId: id, dueDate: '2026-06-01', transaction: { id: t.id, amountMinor: 1_800_000 } });
+    expect(await countRows(h.driver, 'audit_log')).toBe(before + 1);
+    expect((await S().runDue(ws)).posted).toEqual([]);
+    expect(await countRows(h.driver, 'transactions')).toBe(2);
+    expect(await balanceOf(h.driver, cash)).toBe(8_200_000);
+    expect((await S().get(id)).occurrences).toMatchObject([{ dueDate: '2026-06-01', status: 'posted', transactionId: t.id, date: '2026-06-03' }]);
+    expect((await h.cuadra.transactions.history(t.id))[0]).toMatchObject({ message: 'audit.schedule.link', params: { seq: 2, dueDate: '2026-06-01' } });
+    expect((await h.cuadra.integrity.verify(ws)).problems).toEqual([]);
+    // Otra vez lo mismo no hace nada.
+    expect((await S().link(id, '2026-06-01', t.id)).auditActionId).toBeNull();
+  });
+
+  it('no enlaza lo que no encaja, y dice por qué', async () => {
+    const id = await make();
+    const reason = async (t: { id: Id }, due = '2026-06-01') => {
+      try {
+        await S().link(id, due, t.id);
+        return null;
+      } catch (e) {
+        const { code, details } = e as { code: string; details?: { reason?: string } };
+        return [code, details?.reason];
+      }
+    };
+    expect(await reason(await spend({ kind: 'income' }))).toEqual(['link_mismatch', 'kind']);
+    expect(await reason(await spend({ accountId: bank }))).toEqual(['link_mismatch', 'account']);
+    expect(await reason(await spend({ date: '2026-06-07' }))).toEqual(['link_mismatch', 'date']);
+    expect(await reason(await spend({ amountMinor: 1_800_001 }))).toEqual(['link_mismatch', 'amount']);
+    expect(await reason({ id: 'nada' })).toEqual(['not_found', undefined]);
+    const t = await spend();
+    expect(await reason(t, '2026-06-02')).toEqual(['occurrence_not_due', undefined]);
+    await h.cuadra.transactions.void(t.id);
+    expect(await reason(t)).toEqual(['already_voided', undefined]);
+    const split = await h.cuadra.transactions.createSplit({ accountId: cash, kind: 'expense', date: '2026-06-01', description: 'Compra', amountMinor: 1_800_000, parts: [{ amountMinor: 800_000 }, { amountMinor: 1_000_000 }] });
+    expect(await reason(split.value.parts[0]!)).toEqual(['split_mismatch', 'link']);
+    const other = await seedWorkspace(h);
+    const foreign = await spend({ accountId: await seedAccount(h, other) });
+    expect(await reason(foreign)).toEqual(['workspace_mismatch', undefined]);
+    expect(await countRows(h.driver, 'schedule_occurrences')).toBe(0);
+  });
+
+  it('un movimiento cumple una sola fecha, y una fecha se cumple una sola vez', async () => {
+    const id = await make();
+    const twin = await make({ description: 'Alquiler del almacén' });
+    const t = await spend();
+    await S().link(id, '2026-06-01', t.id);
+    expect(await codeOf(S().link(twin, '2026-06-01', t.id))).toBe('occurrence_resolved');
+    expect(await codeOf(S().link(id, '2026-06-01', (await spend()).id))).toBe('occurrence_resolved');
+    // Si el suyo se anuló, puede pasar al que se anotó en su lugar.
+    await h.cuadra.transactions.void(t.id);
+    const next = await spend({ date: '2026-06-02' });
+    await S().link(id, '2026-06-01', next.id);
+    expect((await S().get(id)).occurrences).toMatchObject([{ transactionId: next.id, voided: false }]);
+  });
+
+  it('estimado: vale un monto parecido; omitida o retenida, también', async () => {
+    const id = await make({ description: 'Luz', amountMinor: 300_000, amountIsEstimate: true, rule: monthly('2026-05-01') });
+    await S().skip(id, '2026-05-01');
+    await S().link(id, '2026-05-01', (await spend({ amountMinor: 350_000, date: '2026-05-04' })).id);
+    await S().link(id, '2026-06-01', (await spend({ amountMinor: 250_000 })).id);
+    expect((await S().get(id)).occurrences.map((o) => [o.dueDate, o.status, o.amountMinor])).toEqual([['2026-06-01', 'posted', 250_000], ['2026-05-01', 'posted', 350_000]]);
+  });
+
+  it('transferencia: se enlaza por cualquiera de sus lados y la fecha apunta al de salida', async () => {
+    const id = await make({ kind: 'transfer', toAccountId: bank, amountMinor: 50_000, description: 'Ahorro' });
+    const { out, in: into } = (await h.cuadra.transactions.createTransfer({ fromAccountId: cash, toAccountId: bank, amountMinor: 50_000, date: '2026-06-01', description: 'Ahorro' })).value;
+    expect((await S().link(id, '2026-06-01', into.id)).value.transaction.id).toBe(out.id);
+  });
+
+  it('si el fijo paga una deuda, el movimiento la abona una vez', async () => {
+    const debt = (await h.cuadra.debts.create({ workspaceId: ws, side: 'owe', name: 'Coop', initial: { amountMinor: 250_000, date: '2026-04-01' } })).value.id;
+    const other = (await h.cuadra.debts.create({ workspaceId: ws, side: 'owe', name: 'Banco', initial: { amountMinor: 250_000, date: '2026-04-01' } })).value.id;
+    const balance = async (id: Id) => (await h.cuadra.debts.get(id)).balanceMinor;
+    const id = await make({ debtId: debt, amountMinor: 100_000, rule: monthly('2026-04-10') });
+    const pay = (date: IsoDate) => spend({ amountMinor: 100_000, date });
+    await S().link(id, '2026-04-10', (await pay('2026-04-12')).id, { principalMinor: 90_000 });
+    expect(await balance(debt)).toBe(160_000);
+    // Ya estaba apuntado como abono: no se abona otra vez.
+    const may = await pay('2026-05-10');
+    await h.cuadra.debts.addPayment(debt, { transactionId: may.id });
+    await S().link(id, '2026-05-10', may.id);
+    expect(await balance(debt)).toBe(60_000);
+    const wrong = await pay('2026-06-10');
+    await h.cuadra.debts.addPayment(other, { transactionId: wrong.id });
+    expect(await codeOf(S().link(id, '2026-06-10', wrong.id))).toBe('debt_transaction_linked');
+    const over = await S().link(id, '2026-06-10', (await pay('2026-06-10')).id);
+    expect(over.warnings).toContainEqual({ code: 'debt_overpaid', debtId: debt, balanceMinor: -40_000 });
+    expect((await h.cuadra.integrity.verify(ws)).problems).toEqual([]);
+  });
+
+  it('en un periodo cerrado se puede apuntar la fecha, pero no abonar', async () => {
+    const debt = (await h.cuadra.debts.create({ workspaceId: ws, side: 'owe', name: 'Coop', initial: { amountMinor: 250_000, date: '2026-04-01' } })).value.id;
+    const id = await make({ rule: monthly('2026-05-01') });
+    const pays = await make({ debtId: debt, rule: monthly('2026-05-01') });
+    const [a, b] = [await spend({ date: '2026-05-01' }), await spend({ date: '2026-05-01' })];
+    await h.cuadra.closings.close(ws, { throughDate: '2026-05-31' });
+    await S().link(id, '2026-05-01', a.id);
+    expect(await codeOf(S().link(pays, '2026-05-01', b.id))).toBe('period_closed');
+    expect((await h.cuadra.integrity.verify(ws)).problems).toEqual([]);
+  });
+
+  it('linkCandidates: las fechas pendientes que ese movimiento podría cumplir', async () => {
+    const id = await make();
+    await make({ description: 'Otra cosa', amountMinor: 5 });
+    const t = await spend();
+    expect((await S().linkCandidates(t.id)).map((c) => [c.item.scheduleId, c.item.dueDate, c.clear])).toEqual([[id, '2026-06-01', true]]);
+    // Adelantado: la fecha aún no llega, pero está a menos de 5 días de lo anotado.
+    expect((await S().linkCandidates((await spend({ date: '2026-06-28' })).id)).map((c) => c.item.dueDate)).toEqual(['2026-07-01']);
+    await S().link(id, '2026-06-01', t.id);
+    expect(await S().linkCandidates(t.id)).toEqual([]);
+    expect(await countRows(h.driver, 'transactions')).toBe(3);
   });
 });

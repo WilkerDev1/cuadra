@@ -1,11 +1,14 @@
-import { useMutation } from '@tanstack/react-query';
-import { useMemo } from 'react';
-import type { DomainError } from '../../core';
+import { useCallback, useMemo } from 'react';
+import { t } from '../../i18n';
 import { useCuadra } from '../data/CuadraProvider';
-import { useSpaceProfile, useWorkspaceId } from '../data/hooks';
+import { useOptionalWorkspaceId, useSpaceProfile } from '../data/hooks';
+import type { SpaceChoices } from '../data/spaceProfile';
+import { useReversible, type Undo } from '../data/useReversible';
 import { features } from './collect';
-import { usedModules, withModules, type ModuleDef, type ModuleId } from './modules';
+import { cardsOf, moduleDef, usedModules, withModules, type ModuleDef, type ModuleId } from './modules';
+import { applyPreset, matchPreset, type PresetEffect, type PresetId } from './presets';
 import {
+  orderDestinations,
   pickHomeCards,
   selectDestinations,
   selectHomeCards,
@@ -32,9 +35,11 @@ function useRegistry<T>(key: string, make: (visible: FeatureModule[]) => T, wsId
 
 // Todos toman el espacio de la ruta o el que se les diga.
 
-/** Los destinos con sus secciones (riel, barra inferior, pestañas y «Más»). */
+/** Los destinos con sus secciones, en el orden del espacio (riel, barra inferior, pestañas y «Más»). */
 export function useDestinations(wsId?: string): Destination[] {
-  return useRegistry('destinations', selectDestinations, wsId);
+  const { navOrder } = useSpaceProfile(wsId);
+  const order = navOrder.join();
+  return useRegistry(`destinations|${order}`, (visible) => orderDestinations(selectDestinations(visible), navOrder), wsId);
 }
 
 /** Los destinos de la barra inferior y los que quedan en «Más», según el espacio o su plantilla. */
@@ -71,35 +76,88 @@ export function useModule(id: ModuleId): boolean {
   return useSpaceProfile().modules.includes(id);
 }
 
+const offered = (): (ModuleDef & { id: ModuleId })[] => memo('modules', () => usedModules(features).map((m) => moduleDef(m.id as ModuleId)));
+
 /** Los módulos que ya hacen algo, con su estado en este espacio («Qué lleva», buscador). */
-export function useModules(): (ModuleDef & { id: ModuleId; on: boolean })[] {
-  const { modules } = useSpaceProfile();
-  return useMemo(() => memo('modules', () => usedModules(features)).map((m) => ({ ...m, id: m.id as ModuleId, on: modules.includes(m.id as ModuleId) })), [modules]);
+export function useModules(wsId?: string): (ModuleDef & { id: ModuleId; on: boolean })[] {
+  const { modules } = useSpaceProfile(wsId);
+  return useMemo(() => offered().map((m) => ({ ...m, on: modules.includes(m.id) })), [modules]);
 }
 
-/** Pone o quita un módulo del espacio de la ruta. Si el espacio tiene sus tarjetas elegidas, las del módulo se suman. */
-export function useSetModule() {
-  const wsId = useWorkspaceId();
-  return useMutation<void, DomainError, { id: ModuleId; on: boolean }>({
-    mutationFn: useSetModuleFn(wsId),
-  });
+const knownCards = () => memo('cards', () => cardsOf(features));
+
+/** Lo que se guarda para poner o quitar un módulo. Con tarjetas elegidas a mano, la suya se suma al final. */
+function modulePatch(id: ModuleId, on: boolean, own: SpaceChoices): Partial<SpaceChoices> {
+  const chosen = own['home.cards'];
+  const added = !on || chosen.length === 0 ? [] : knownCards().filter((c) => c.module === id && c.defaultVisible && !chosen.includes(c.id));
+  return { modules: { ...own.modules, [id]: on }, ...(added.length === 0 ? {} : { 'home.cards': [...chosen, ...added.map((c) => c.id)] }) };
 }
 
-function useSetModuleFn(wsId: string) {
+/** Guarda un cambio del marco y devuelve cómo deshacerlo. Fuera de un espacio no hay marco que cambiar. */
+export function useSpaceWriter(id?: string): (make: (own: SpaceChoices) => Partial<SpaceChoices>) => Promise<Undo> {
   const cuadra = useCuadra();
-  return async ({ id, on }: { id: ModuleId; on: boolean }) => {
-    await cuadra.settings.setWs(wsId, 'modules', { ...(await cuadra.settings.getWs(wsId, 'modules')), [id]: on });
-    const chosen = await cuadra.settings.getWs(wsId, 'home.cards');
-    if (!on || chosen.length === 0) return;
-    const cards = selectHomeCards(features).filter((c) => c.defaultVisible && !chosen.includes(c.id) && belongsTo(c.id, id));
-    if (cards.length > 0) await cuadra.settings.setWs(wsId, 'home.cards', [...chosen, ...cards.map((c) => c.id)]);
-  };
+  const routeId = useOptionalWorkspaceId();
+  const wsId = id ?? routeId;
+  return useCallback(
+    async (make) => {
+      if (wsId === undefined) throw new Error('useSpaceWriter se usó sin espacio');
+      const own = await cuadra.settings.allWs(wsId);
+      const patch = make(own);
+      await cuadra.settings.patchWs(wsId, patch);
+      const before = Object.fromEntries(Object.keys(patch).map((k) => [k, own[k as keyof SpaceChoices]])) as Partial<SpaceChoices>;
+      return () => cuadra.settings.patchWs(wsId, before);
+    },
+    [cuadra, wsId],
+  );
 }
 
-const belongsTo = (cardId: string, module: ModuleId): boolean =>
-  features.some((f) => f.homeCards?.some((c) => c.id === cardId && (c.flag ?? f.flag) === module) === true);
+/** Pone o quita un módulo del espacio, lo dice y deja deshacerlo. Sin diálogo: apagar no borra nada. */
+export function useSetModule(wsId?: string): (id: ModuleId, on: boolean) => Promise<boolean> {
+  const write = useSpaceWriter(wsId);
+  const reversible = useReversible();
+  return useCallback(
+    (id, on) =>
+      reversible(() => write((own) => modulePatch(id, on, own)), { key: on ? 'common.module.activated' : 'common.module.removed', params: { name: t(moduleDef(id).labelKey) } }),
+    [write, reversible],
+  );
+}
+
+/** El perfil de partida que describe este espacio (`null`: a tu medida), lo que haría cada uno, y elegirlo. */
+export function usePresets(wsId?: string): { current: PresetId | null; effect(id: PresetId): PresetEffect; choose(id: PresetId): Promise<boolean> } {
+  const { modules, homeCards } = useSpaceProfile(wsId);
+  const write = useSpaceWriter(wsId);
+  const reversible = useReversible();
+  return useMemo(() => {
+    const state = { modules, chosen: homeCards };
+    return {
+      current: matchPreset(state, knownCards()),
+      effect: (id) => applyPreset(id, state, knownCards()),
+      choose: (id) =>
+        reversible(
+          () =>
+            write((own) => {
+              const e = applyPreset(id, state, knownCards(), own.modules);
+              return { modules: e.modules, 'nav.bar': e.navBar, 'home.cards': e.homeCards };
+            }),
+          { key: 'common.preset.chosen', params: { name: t(`common.preset.${id}`) } },
+        ),
+    };
+  }, [modules, homeCards, write, reversible]);
+}
 
 /** La pantalla de bloqueo registrada por la feature de autenticación, o `null` si nadie la registró. */
 export function useLockScreenDef(): LockScreenDef | null {
   return memo('lock', () => selectLockScreen(features));
+}
+
+/**
+ * Las tarjetas de Inicio de un espacio que nace de las preguntas: las que pide su plan, en su orden, y detrás las de
+ * siempre. Vacío si coincide con lo que saldría sin decir nada.
+ */
+export function homeCardsForPlan(wanted: readonly string[], modules: readonly string[]): string[] {
+  const known = knownCards().filter((c) => c.module === null || modules.includes(c.module));
+  const usual = known.filter((c) => c.defaultVisible).map((c) => c.id);
+  const asked = wanted.filter((id) => known.some((c) => c.id === id));
+  const all = [...new Set([...asked, ...usual])];
+  return all.join() === usual.join() ? [] : all;
 }

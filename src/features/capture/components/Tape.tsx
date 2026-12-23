@@ -1,6 +1,7 @@
 // La cinta de sumadora (DESIGN §10.8) y la minicinta de la Ráfaga (§10.9): líneas `+ 1,500.00` / `− 350.00`
 // en ancho 75, suma, control y diferencia; cuando la diferencia llega a 0 imprime «Cuadra.» con el sello.
-import type { ReactNode } from 'react';
+import { useId, useLayoutEffect, useRef, type ReactNode } from 'react';
+import { batchBalanced, playMoment, useMoment } from '../../../app/moments';
 import type { Minor, TxKind } from '../../../core';
 import { useT } from '../../../i18n';
 import { AmountText, DoubleRule, Stamp, cx } from '../../../ui';
@@ -20,11 +21,25 @@ export interface TapeTotalsProps {
   count: number;
 }
 
-/** Pie de la cinta: Suma, Control y «Faltan/Sobran …» o «Cuadra.» con doble raya y sello. */
+/**
+ * Pie de la cinta: Suma, Control y «Faltan/Sobran …» o «Cuadra.» con doble raya y sello. El sello se dibuja cuando la
+ * suma llega al total delante de la persona; si la cinta ya cuadraba al abrirse, está puesto.
+ */
 export function TapeTotals({ sumMinor, controlMinor, count }: TapeTotalsProps) {
   const t = useT('capture');
   const currency = useCurrency();
-  const diff = controlMinor === null ? null : controlMinor - sumMinor;
+  // Sin líneas no hay suma que comparar: un total de control de cero no «cuadra».
+  const diff = controlMinor === null || count === 0 ? null : controlMinor - sumMinor;
+  const squared = diff === 0;
+  const id = useId();
+  const before = useRef(squared);
+  useLayoutEffect(() => {
+    const moment = squared && !before.current ? batchBalanced(id, sumMinor, controlMinor) : null;
+    before.current = squared;
+    if (moment !== null) playMoment(moment);
+  }, [squared, id, sumMinor, controlMinor]);
+  // Lo dice esta misma región viva, con la suma y el control: no se anuncia aparte.
+  const play = useMoment('batch_balanced', id, { spoken: true }) === 'play';
   return (
     <div className="cap-tape__foot" role="status" aria-live="polite">
       <p className="cap-tape__total">
@@ -37,12 +52,12 @@ export function TapeTotals({ sumMinor, controlMinor, count }: TapeTotalsProps) {
           <AmountText minor={controlMinor} size="m" currency={currency} neutral />
         </p>
       )}
-      {diff === null ? null : diff === 0 ? (
+      {diff === null ? null : squared ? (
         <div className="cap-tape__square">
-          <DoubleRule animate animateKey={sumMinor} />
+          <DoubleRule animate={play} animateKey={sumMinor} />
           <p className="cap-tape__cuadra">
             <span>{t('tape.square')}</span>
-            <Stamp animate size="2.25rem" label={t('tape.squareLabel')} />
+            <Stamp play={play} size="2.25rem" label={t('tape.squareLabel')} />
           </p>
         </div>
       ) : (

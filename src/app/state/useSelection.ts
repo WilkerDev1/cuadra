@@ -6,7 +6,7 @@
 //   <div {...selection.listProps}>{rows.map((r) => <MovementRow data-row … mark={selection.mark(r.id)} />)}</div>
 //   {selection.active ? <SelectionBar count={selection.count} onClose={selection.clear} … /> : null}
 import { useCallback, useEffect, useMemo, useRef, useState, type HTMLAttributes, type MouseEvent, type PointerEvent } from 'react';
-import { vibrate, type RowMarkState } from '../../ui';
+import { haptic, type RowMarkState } from '../../ui';
 import { allRowsMarked, countMarks, extendMarks, isMarked, markFilter, markRows, NO_MARKS, targetOf, toggleMark, type Marks, type MarkTarget } from './marks';
 
 export type { MarkTarget } from './marks';
@@ -101,7 +101,7 @@ export function useSelection(rows: readonly string[], { total = rows.length, res
         if (!touch || id === null || ownControl(e.target)) return;
         press.current.timer = window.setTimeout(() => {
           press.current.fired = true;
-          vibrate(12);
+          haptic('hold');
           toggle(id);
         }, HOLD_MS);
       },

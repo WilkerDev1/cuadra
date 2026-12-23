@@ -4,6 +4,7 @@ import type { LucideIcon } from 'lucide-react';
 import type { Currency, Id, Minor, WorkspaceSummary } from '../../core';
 import { normalizeSearch } from '../../core/text';
 import type { NavEntry, QuickAction, Scope, SettingsSectionDef } from '../registry/types';
+import type { ModuleDef, ModuleId } from '../registry/modules';
 import type { ThemeChoice } from '../state/uiStore';
 import { resolveTo } from '../registry/links';
 
@@ -13,6 +14,7 @@ export type PaletteSection = 'actions' | 'go' | 'workspaces' | 'app';
 export type PaletteRun =
   | { type: 'navigate'; to: string }
   | { type: 'theme'; value: ThemeChoice }
+  | { type: 'module'; id: ModuleId; on: boolean }
   | { type: 'lock' }
   | { type: 'help' };
 
@@ -46,6 +48,8 @@ export interface PaletteSources {
   formatMoney: (minor: Minor, currency: Currency) => string;
   authEnabled: boolean;
   theme: ThemeChoice;
+  /** Los que ya hacen algo, con su estado: se activan y se quitan desde aquí. */
+  modules?: readonly (ModuleDef & { id: ModuleId; on: boolean })[];
 }
 
 export function buildPaletteItems(src: PaletteSources): PaletteItem[] {
@@ -99,6 +103,20 @@ export function buildPaletteItems(src: PaletteSources): PaletteItem[] {
       keywords: [ws.ownerName, t('common.palette.space')],
       run: { type: 'navigate', to: `/e/${ws.id}` },
     });
+  }
+
+  if (wsId !== undefined) {
+    for (const m of src.modules ?? []) {
+      const name = t(m.labelKey);
+      items.push({
+        id: `module:${m.id}`,
+        section: 'app',
+        label: t(m.on ? 'common.module.turnOff' : 'common.module.turnOn', { name }),
+        keywords: [t(`${m.labelKey}.adds`), t(`${m.labelKey}.words`), t('common.module.any')],
+        icon: m.icon,
+        run: { type: 'module', id: m.id, on: !m.on },
+      });
+    }
   }
 
   items.push(

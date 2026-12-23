@@ -1,0 +1,49 @@
+/* Un ticket que sale de la ranura con lo que esta página pidió de verdad. */
+.local > .wrap { display: grid; grid-template: "title printer" auto "tests printer" 1fr / var(--seven); gap: clamp(1.5rem, 4svh, 2.5rem) 1.5rem; }
+.local h2 { grid-area: title; }
+.tests { grid-area: tests; align-self: end; margin: 0; padding: 0; list-style: none; }
+.tests li { display: flex; align-items: center; justify-content: space-between; gap: 1rem 2rem; min-block-size: clamp(6rem, 15svh, 8rem); margin: 0; padding-block: 1rem; border-block-start: 3px solid #1a5a38; }
+.tests li:last-child { border-block-end: 3px solid #1a5a38; }
+.tests p { max-inline-size: 19em; margin: 0; font-size: clamp(1.0625rem, 1.6vw, 1.5rem); line-height: 1.35; text-wrap: balance; }
+.local .button { flex: none; }
+.net { flex: none; display: inline-flex; align-items: center; gap: 0.6rem; font-size: 1.0625rem; font-weight: var(--w-strong); }
+.net:not(:empty)::before { content: ''; inline-size: 0.9rem; block-size: 0.9rem; background: var(--c-highlight); transition: background-color var(--motion-effects); }
+.net.is-off::before { background: none; box-shadow: inset 0 0 0 3px var(--c-highlight); }
+
+.printer { grid-area: printer; display: grid; grid-template-rows: auto 1fr; }
+.slot { position: relative; z-index: 1; block-size: 1.25rem; border-radius: 0.625rem; background: #001f0f; box-shadow: inset 0 -3px 0 #1a5a38; }
+.feed { overflow: hidden; margin: -0.625rem 1.25rem 0; }
+.ticket { padding: clamp(1.75rem, 5svh, 3rem) 1.75rem 2.25rem; background: #fafff7; color: #1c211d; font-size: clamp(1.0625rem, 1.45vw, 1.375rem); font-stretch: 88%; mask: linear-gradient(#000 0 0) 0 0 / 100% calc(100% - 11px) no-repeat, conic-gradient(from 135deg at 50% 0, #0000 90deg, #000 0 0) 0 100% / 18px 11px repeat-x; }
+.ticket h3 { margin: 0; font-size: 1em; font-weight: var(--w-bold); text-align: center; }
+.ticket dl { margin: 1rem 0 0; padding-block-start: 0.75rem; border-block-start: 3px dashed #89938a; }
+.ticket dl:empty { display: none; }
+.ticket dl > div { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; padding-block: clamp(0.2rem, 0.75svh, 0.4rem); }
+.ticket dl > [hidden] { display: none; }
+.ticket dd { margin: 0; font-variant-numeric: var(--num); }
+.ticket-sum > div { font-weight: var(--w-bold); }
+.ticket-out dd { font-size: clamp(2.25rem, 4vw, 3.5rem); line-height: 1; }
+.ticket ul { margin: 0; padding: 0; list-style: none; }
+.ticket li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 1rem; margin: 0.75rem 0 0; padding-block-start: 0.75rem; border-block-start: 3px dashed #89938a; }
+.ticket li b { color: #b22922; font-weight: var(--w-bold); }
+@media (max-width: 56rem) {
+  .local > .wrap { grid-template: "title" auto "printer" 1fr "tests" auto / minmax(0, 1fr); gap: 1.25rem; }
+  .tests li { min-block-size: 0; flex-wrap: wrap; gap: 0.75rem 2rem; padding-block: 0.75rem; }
+  .feed { margin-inline: 0.75rem; }
+  .ticket { padding: 1.35rem 1.25rem 1.5rem; }
+  .ticket dl { margin-block-start: 0.65rem; padding-block-start: 0.5rem; }
+}
+/* Tableta de pie: el recibo crece para llenar la pantalla. */
+@media (min-width: 40.01rem) and (max-width: 56rem) {
+  .ticket { padding: 3rem 2.5rem; font-size: 1.625rem; }
+  .ticket dl { margin-block-start: 1.5rem; padding-block-start: 1.25rem; }
+  .ticket dl > div { padding-block: 0.65rem; }
+  .ticket-out dd { font-size: 5rem; }
+  .tests p { font-size: 1.375rem; }
+  .tests li { padding-block: 1.25rem; }
+}
+@media (scripting: enabled) {
+  .ticket-still { display: none; }
+}
+@media (scripting: none) {
+  .local .button { display: none; }
+}

@@ -8,13 +8,14 @@ import { useGo } from '../../../app/registry/navigation';
 import { useToday } from '../../../app/state/day';
 import { periodLabel, type DashboardData, type GroupBy } from '../../../core';
 import { useT } from '../../../i18n';
-import { AmountText, IconButton, InfoTip, Segmented, cx, type SelectOption } from '../../../ui';
+import { AmountText, IconButton, InfoTip, MoneyNotes, Segmented, cx, type SelectOption } from '../../../ui';
 import { bucketFilter, periodChart } from '../logic/buckets';
 import { desktopOptions, formatPeriodParam, parsePeriodParam, periodFilter, periodRange, PERIOD_KINDS, shortPeriodLabel, type PeriodKind, type PeriodSel } from '../logic/period';
 import { useAttention, useCategoryField, useHomeLinks } from '../useHomeModel';
 import { BalanceChart } from './BalanceChart';
 import { Breakdown } from './Breakdown';
 import { FlowChart } from './FlowChart';
+import { HomeCards } from './HomeCards';
 import { HomeEmpty, HomeError, HomeLoading } from './States';
 import { AccountsList, Attention, Recent } from './Side';
 import { chartPeriodLabel, useCompare } from './shared';
@@ -93,6 +94,7 @@ export function Desktop() {
         <div className="home-slab__hero">
           <p className="home-slab__label">{t('home.balance.label')}</p>
           <AmountText minor={d.balance.totalMinor} size="hero" highlight animate onForest currency={d.currency} />
+          <MoneyNotes todayMinor={d.balance.totalMinor} scheduledMinor={d.balance.scheduledMinor} archivedMinor={d.balance.archivedMinor} currency={d.currency} onForest />
           <p className="home-slab__change">
             <AmountText
               minor={Math.abs(d.balance.periodChangeMinor)}
@@ -133,6 +135,7 @@ export function Desktop() {
           />
         </div>
         <aside className="home-side" aria-label={t('home.accounts.title')}>
+          <HomeCards />
           <Attention items={attention} currency={d.currency} />
           <AccountsList accounts={d.accounts} series={d.series.byAccount} currency={d.currency} hrefFor={links.account} totalMinor={d.balance.totalMinor} />
           <Recent

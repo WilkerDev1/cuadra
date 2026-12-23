@@ -61,17 +61,23 @@
   animation: ui-hl var(--motion-spatial-slow) 80ms both;
 }
 @keyframes ui-hl { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 -1% 0 0); } }
+@media (prefers-reduced-motion: reduce) { @keyframes ui-hl { from { opacity: 0; } } }
 
-/* Cifra que rueda: la real sostiene el sitio, la tira se dibuja encima */
+/* Cifra que rueda: la real sostiene el sitio, la tira se dibuja encima. Es una transición y no una animación: si llega
+   otro cambio a mitad de camino, sigue desde donde se ve. */
 .ui-roll { position: relative; display: inline-block; -webkit-text-fill-color: transparent; clip-path: inset(0 -0.05em); }
 .ui-roll::before {
   content: "0\A 1\A 2\A 3\A 4\A 5\A 6\A 7\A 8\A 9";
   position: absolute; inset-inline: 0; inset-block-start: 0;
   white-space: pre; -webkit-text-fill-color: currentcolor;
   translate: 0 calc(var(--to) * -1lh);
-  animation: ui-roll var(--dur-count) var(--ease-spatial) calc(var(--i) * 25ms) backwards;
+  transition: translate var(--dur-count) var(--ease-spatial) calc(var(--i) * 25ms);
+  @starting-style { translate: 0 calc(var(--from) * -1lh); }
 }
-@keyframes ui-roll { from { translate: 0 calc(var(--from) * -1lh); } }
+/* El separador que trae una cifra más larga llega con ella, no antes */
+.ui-roll-sep { transition: opacity var(--dur-fade) linear calc(var(--i) * 25ms); @starting-style { opacity: 0; } }
+/* Con movimiento reducido no rueda: la cifra nueva se funde y el resaltador ni se entera */
+.ui-amount__figure[data-fresh] > * { animation: ui-fade-in var(--dur-fade) both; }
 
 .ui-amount--rule-single::after, .ui-amount--rule-double::after {
   content: ""; display: block; inline-size: 100%; margin-block-start: 0.12em;
@@ -120,28 +126,56 @@ button.ui-inout__half:active { border-radius: var(--shape-lg); }
 .ui-rule--double { block-size: 4px; border-block-end: var(--bw) solid var(--c-on-surface-variant); }
 .ui-rule--animate { animation: ui-rule-draw var(--dur-stamp) var(--ease-effects) both; }
 @keyframes ui-rule-draw { from { transform: scaleX(0); } }
+@media (prefers-reduced-motion: reduce) { @keyframes ui-rule-draw { from { opacity: 0; } } }
 .ui-total { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 0 var(--s-3); padding-block: var(--s-2); }
 .ui-total > .ui-amount { margin-inline-start: auto; }
 .ui-total__label { font: var(--type-title-md); padding-block-start: 0.1em; }
 .ui-total--single .ui-total__label { font: var(--type-body-lg); color: var(--c-on-surface-variant); }
+
+/* ---------- Letra pequeña de un saldo ---------- */
+.ui-money-notes { display: grid; gap: var(--s-1); color: var(--c-on-surface-variant); font: var(--type-body-sm); }
+.ui-money-notes__line { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--s-2); }
+.ui-money-notes .ui-amount { font: inherit; font-variant-numeric: tabular-nums; color: inherit; }
+.ui-money-notes--forest { color: var(--c-on-forest-variant); }
 
 /* ---------- Sello ---------- */
 .ui-stamp { overflow: visible; }
 .ui-stamp__fill { fill: var(--c-highlight); }
 .ui-stamp__side { fill: none; stroke: var(--c-on-surface); stroke-width: var(--stamp-stroke); stroke-linecap: square; }
 .ui-hero--forest .ui-stamp__side, .ui-card--forest .ui-stamp__side { stroke: var(--c-on-forest); }
-.ui-stamp--animate { animation: ui-stamp-land var(--motion-spatial-fast) var(--dur-stamp) both; }
+.ui-stamp--play { animation: ui-stamp-land var(--motion-spatial-fast) calc(var(--wait, 0ms) + var(--dur-stamp)) both; }
 @keyframes ui-stamp-land { from { scale: 1.12; } }
-.ui-stamp--animate .ui-stamp__side {
+.ui-stamp--play .ui-stamp__side {
   stroke-dasharray: 1; stroke-dashoffset: 1;
   animation: ui-stamp-side calc(var(--dur-stamp) * 0.2115) linear forwards;
-  animation-delay: calc(var(--i) * var(--dur-stamp) * 0.2115);
+  animation-delay: calc(var(--wait, 0ms) + var(--i) * var(--dur-stamp) * 0.2115);
 }
-.ui-stamp--animate .ui-stamp__fill { opacity: 0; animation: ui-stamp-fill calc(var(--dur-stamp) * 0.154) linear forwards; animation-delay: calc(var(--dur-stamp) * 0.846); }
+.ui-stamp--play .ui-stamp__fill { opacity: 0; animation: ui-stamp-fill calc(var(--dur-stamp) * 0.154) linear forwards; animation-delay: calc(var(--wait, 0ms) + var(--dur-stamp) * 0.846); }
 @keyframes ui-stamp-side { to { stroke-dashoffset: 0; } }
 @keyframes ui-stamp-fill { to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) {
-  .ui-stamp--animate, .ui-stamp--animate :is(.ui-stamp__side, .ui-stamp__fill) { animation: none; stroke-dashoffset: 0; opacity: 1; }
+  .ui-stamp--play { animation-delay: 0ms; }
+  /* Aparece puesto. La caída no mueve nada, pero empieza: de ella cuelga la vibración */
+  @keyframes ui-stamp-land { from { opacity: 1; } }
+  @keyframes ui-stamp-side {}
+  .ui-stamp--play :is(.ui-stamp__side, .ui-stamp__fill) { animation: none; stroke-dashoffset: 0; opacity: 1; }
+}
+
+.ui-donemark { display: inline-grid; place-items: center; flex: none; background: var(--c-secondary-container); color: var(--c-on-secondary-container); clip-path: var(--morph-cookie); }
+.ui-donemark svg { inline-size: 42%; block-size: 42%; stroke-width: 2.5; }
+.ui-donemark--play { animation: ui-fade-in var(--motion-effects) both, ui-donemark-in var(--motion-spatial) both; }
+@keyframes ui-donemark-in { from { scale: .72; rotate: -24deg; } }
+@media (prefers-reduced-motion: reduce) { @keyframes ui-donemark-in {} }
+
+/* El indicador y el sello comparten sitio y tamaño: el cuadro del uno es el cuadro del otro */
+.ui-stampslot { display: inline-grid; flex: none; inline-size: var(--size); block-size: var(--size); }
+.ui-stampslot > * { grid-area: 1 / 1; }
+.ui-stampslot .ui-loading__shape { inline-size: 100%; block-size: 100%; }
+.ui-stampslot .ui-stampslot__settle { background: var(--c-highlight); animation: ui-settle var(--motion-spatial) both; }
+@keyframes ui-settle { from { background: var(--c-primary); clip-path: var(--morph-cookie); rotate: -45deg; } }
+@media (prefers-reduced-motion: reduce) {
+  @keyframes ui-settle {}
+  .ui-stampslot .ui-stampslot__settle { display: none; }
 }
 
 .ui-stamp-void {
@@ -204,7 +238,7 @@ button.ui-inout__half:active { border-radius: var(--shape-lg); }
 .ui-keypad__value { min-inline-size: 0; flex: 1 1 auto; display: flex; justify-content: flex-end; container-type: inline-size; }
 .ui-keypad__value.is-shaking { animation: ui-shake 240ms ease-in-out; }
 @keyframes ui-shake { 0%, 100% { translate: 0; } 16%, 50%, 83% { translate: -4px; } 33%, 66% { translate: 4px; } }
-@media (prefers-reduced-motion: reduce) { .ui-keypad__value.is-shaking { animation: none; } }
+@media (prefers-reduced-motion: reduce) { @keyframes ui-shake {} }
 .ui-keypad__msg { justify-self: end; font: var(--type-body-sm-em); color: var(--c-warn); min-block-size: 1.125rem; }
 .ui-keypad__input { position: absolute; inline-size: 1px; block-size: 1px; opacity: 0; pointer-events: none; caret-color: transparent; }
 .ui-keypad__input.is-visible {
@@ -263,6 +297,7 @@ button.ui-inout__half:active { border-radius: var(--shape-lg); }
 }
 .ui-wordmark[data-stamp] .ui-wordmark__seal { animation: ui-fade-in var(--motion-effects-fast) 240ms both, ui-seal-in var(--motion-spatial-fast) 240ms both; }
 @keyframes ui-seal-in { from { scale: 2.4; rotate: -12deg; } }
+@media (prefers-reduced-motion: reduce) { @keyframes ui-seal-in {} }
 
 /* ---------- Distintivo de espacio ---------- */
 .ui-space {

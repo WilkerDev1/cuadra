@@ -1,7 +1,8 @@
 // Señales (docs/PLAN-0.2.md §3): reglas explicables sobre lo ya anotado. Una señal no acusa: dice qué pasó y con
 // qué datos, y la persona decide. Más vale callar una duda que llenar la lista de ruido, así que cada umbral deja
 // fuera lo cotidiano. Aquí están los umbrales y el cálculo puro; las consultas, en services/signals.ts.
-import type { Id, IsoDate, Minor, Signal, SignalRule } from './types';
+// La regla de los duplicados la comparten más pantallas y está en duplicates.ts.
+import type { Id, Minor, Signal, SignalRule } from './types';
 
 // ── Umbrales ─────────────────────────────────────────────────────────────────────────
 
@@ -42,15 +43,6 @@ export const UNUSUAL_HIGH_TIMES = 10;
  */
 export const UNUSUAL_FAMILIAR_OTHERS = 2;
 export const UNUSUAL_FAMILIAR_SHARE = 0.5;
-
-/** Mismo monto, cuenta y descripción con esta separación en días. El mismo margen que el aviso al anotar. */
-export const DUPLICATE_DAYS = 3;
-/** Si la pareja se repite tantas veces no es un descuido: es una compra de casi cada día. */
-export const DUPLICATE_ROUTINE_PAIRS = 3;
-/** Con fechas distintas, dos ventas del turno con el mismo total son casualidad si se anota algo así más a menudo que esto… */
-export const DUPLICATE_ROUTINE_EVERY_DAYS = 12;
-/** …y ya se ha visto las veces que hacen falta para decirlo. El mismo día se señala siempre. */
-export const DUPLICATE_ROUTINE_MIN_TIMES = 5;
 
 /** Diferencia de arqueo que se deja pasar, como parte de lo esperado: monedas y vueltas. */
 export const COUNT_TOLERANCE_SHARE = 0.005;
@@ -102,53 +94,6 @@ export function unusualAmounts(amounts: readonly Minor[]): { median: number; sam
   const familiar = (a: Minor) => known >= a * UNUSUAL_FAMILIAR_SHARE;
   const above = new Set(amounts.filter((a) => a > range.limit));
   return { median: range.median, samples: range.samples, unusual: new Set([...above].filter((a) => !familiar(a))) };
-}
-
-/** ¿Algo que se anota cada pocos días? `count` veces entre la primera y la última fecha. */
-export const isRoutine = (count: number, spanDays: number): boolean =>
-  count >= DUPLICATE_ROUTINE_MIN_TIMES && spanDays / (count - 1) < DUPLICATE_ROUTINE_EVERY_DAYS;
-
-export interface DuplicateRow {
-  id: Id;
-  date: IsoDate;
-  recordedAt: string;
-  batchId: Id | null;
-  /** Lo que tiene que coincidir: cuenta, sentido, monto y descripción normalizada. */
-  group: string;
-  /** Número de factura o de referencia, si el libro lo lleva. */
-  reference: string | null;
-}
-
-/**
- * Parejas de posibles duplicados (`later` es la que se anotó después). No cuentan las del mismo lote (quien llena
- * una tabla ve las dos filas), las que llevan referencias distintas ni las compras de rutina.
- */
-export function duplicatePairs<T extends DuplicateRow>(rows: readonly T[], daysBetween: (a: IsoDate, b: IsoDate) => number): Array<{ earlier: T; later: T; days: number }> {
-  const groups = new Map<string, T[]>();
-  for (const row of rows) {
-    const list = groups.get(row.group);
-    if (list) list.push(row);
-    else groups.set(row.group, [row]);
-  }
-  const out: Array<{ earlier: T; later: T; days: number }> = [];
-  for (const list of groups.values()) {
-    if (list.length < 2) continue;
-    list.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.recordedAt < b.recordedAt ? -1 : a.recordedAt > b.recordedAt ? 1 : a.id < b.id ? -1 : 1));
-    const pairs: typeof out = [];
-    let near = 0;
-    for (let i = 1; i < list.length; i++) {
-      const [a, b] = [list[i - 1]!, list[i]!];
-      const days = daysBetween(a.date, b.date);
-      if (days > DUPLICATE_DAYS) continue;
-      near += 1;
-      if (a.batchId !== null && a.batchId === b.batchId) continue;
-      if (a.reference !== null && b.reference !== null && a.reference !== b.reference) continue;
-      const inOrder = a.recordedAt <= b.recordedAt;
-      pairs.push({ earlier: inOrder ? a : b, later: inOrder ? b : a, days });
-    }
-    if (near < DUPLICATE_ROUTINE_PAIRS) out.push(...pairs);
-  }
-  return out;
 }
 
 /**
