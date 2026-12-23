@@ -121,7 +121,7 @@ Todo sale de `src/ui`. Si existe aquí, no lo escribas en tu feature. Las propie
 | Etiqueta pequeña | `Chip variant="info"` | |
 | Campo con su etiqueta | `Field` + `Input`, `Textarea`, `DateField`, `FieldInput` | |
 | Monto en móvil | `AmountKeypad` | |
-| Formulario o detalle | Ruta con `presentation: 'sheet'` | El marco pone hoja en móvil y panel en ancho |
+| Formulario o detalle | Ruta con `presentation: 'sheet'` | El marco pone hoja en móvil y panel en ancho. Si es largo, el botón va en `SheetSave` |
 | Pregunta o confirmación | `Dialog` | El título nombra la consecuencia |
 | Resultado de una acción | `useToast` | Con «Deshacer» si se puede |
 | Algo que la persona debe resolver | `Banner` | Uno por pantalla |
