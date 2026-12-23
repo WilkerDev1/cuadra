@@ -34,6 +34,11 @@ export function useRouteEffects(main: RefObject<HTMLElement | null>, opts: { pag
   const key = page.key === 'default' ? `default:${pathname}` : page.key;
   const returning = useRef<ReturnType<typeof returnTo> | null>(null);
   const current = useRef(key);
+  const under = useRef(covered);
+  under.current = covered;
+  /** Lo que tenía el foco antes de pintar la página nueva: un campo suyo con `autoFocus` ya lo tiene al montarse. */
+  const before = useRef<Element | null>(null);
+  if (key !== current.current) before.current = document.activeElement;
 
   useEffect(() => {
     if (!covered) setDocumentTitle(titleKey === undefined ? null : t(titleKey));
@@ -78,12 +83,12 @@ export function useRouteEffects(main: RefObject<HTMLElement | null>, opts: { pag
     } else {
       windowScroller.to(0);
       remember(key, { top: 0 });
-      // La pantalla puede venir cargando: el título se enfoca en el fotograma siguiente. Quien ya se movió dentro de
-      // ella (una tecla rápida en la lista) se queda donde está.
-      const from = document.activeElement;
+      // La pantalla puede venir cargando: el título se enfoca en el fotograma siguiente. Se queda como está si la página
+      // ya puso el foco en un campo o alguien se movió a una fila, y si encima hay una hoja, que enfoca lo suyo.
+      const from = before.current;
       const frame = requestAnimationFrame(() => {
         const now = document.activeElement;
-        if (now === from || now === el || !el.contains(now)) focusTitle(el);
+        if (!under.current && (now === from || now === el || !el.contains(now))) focusTitle(el);
       });
       return () => cancelAnimationFrame(frame);
     }
