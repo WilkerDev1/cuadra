@@ -2,6 +2,7 @@
 import { readFileSync } from 'node:fs';
 import type { Page } from '@playwright/test';
 import { expect, go, test, wsFromUrl } from './fixtures';
+import { sheet as entrySheet } from './helpers';
 
 const main = (page: Page) => page.getByRole('main');
 /** La misma tarea es hoja en el teléfono y panel de detalle en escritorio. */
@@ -211,4 +212,48 @@ test('una compra pagada en dos movimientos: se dice que es la misma factura, se 
   await sheet(page).getByRole('button', { name: /^Guardar/ }).click();
   await expect(repeated).toHaveCount(0);
   await expect((await rentals()).filter({ hasText: second! })).toHaveCount(1);
+});
+
+test('el 609 sin pagos al exterior se da por hecho con decirlo, y se deshace', async ({ page, colmado: _ }) => {
+  const ws = await studio(page);
+  await go(page, `/e/${ws}/ajustes/impuestos`);
+  await main(page).getByRole('radiogroup', { name: '¿Pagas servicios a alguien de fuera del país?' }).getByRole('radio', { name: 'Sí', exact: true }).click();
+  await expect(page.getByText(/^Datos fiscales guardados/).first()).toBeVisible();
+  await month(page, ws);
+  await go(page, `/e/${ws}/impuestos/609`);
+  await expect(main(page).getByText('Este mes no hace falta presentarlo')).toBeVisible();
+  await main(page).getByRole('button', { name: 'No me toca este mes' }).click();
+  await expect(main(page).getByText('No tocaba este mes')).toBeVisible();
+  await undo(page).click();
+  await expect(main(page).getByRole('button', { name: 'No me toca este mes' })).toBeVisible();
+});
+
+test('607 con solo facturas de consumo: no va en cero, se escriben los totales y se marca', async ({ page, colmado, mobile }) => {
+  await go(page, `/e/${colmado}/ajustes/modulos`);
+  await page.getByRole('switch', { name: /Impuestos/ }).click();
+  await go(page, `/e/${colmado}/impuestos`);
+  await main(page).getByRole('link', { name: 'Una empresa' }).click();
+  await sheet(page).getByRole('textbox', { name: /RNC de la empresa/ }).fill('130555011');
+  await sheet(page).getByRole('button', { name: 'Ver lo que me toca' }).click();
+  await expect(main(page).getByRole('heading', { name: 'Lo que te toca' })).toBeVisible();
+  await go(page, `/e/${colmado}/impuestos/607`);
+  await expect(main(page).getByText('Declara en cero en tu Oficina Virtual')).toBeVisible();
+
+  // Se declara desde este mes: la venta de hoy ya entra.
+  await go(page, `/e/${colmado}/nuevo?tipo=entrada&monto=1180`);
+  const form = entrySheet(page, mobile, 'Nuevo movimiento');
+  await form.getByRole('textbox', { name: 'Concepto' }).fill('Venta del día');
+  if (mobile) await form.getByRole('button', { name: 'Más campos' }).click();
+  await form.getByRole('button', { name: 'ITBIS 18 %' }).click();
+  await form.getByRole('textbox', { name: /^Comprobante/ }).fill('B0200000001');
+  await form.getByRole('button', { name: mobile ? 'Anotar entrada' : 'Guardar', exact: true }).click();
+  await expect(form).toBeHidden();
+
+  await go(page, `/e/${colmado}/impuestos/607`);
+  await expect(main(page).getByText('Escribe las facturas de consumo en tu Oficina Virtual')).toBeVisible();
+  await expect(main(page).getByText('Declara en cero en tu Oficina Virtual')).toHaveCount(0);
+  await expect(main(page).getByRole('button', { name: 'Bajar el archivo' })).toHaveCount(0);
+  await main(page).getByRole('button', { name: 'Marcar presentado', exact: true }).click();
+  await sheet(page).getByRole('button', { name: 'Marcar presentado', exact: true }).click();
+  await expect(main(page).getByText(/^Presentado el /)).toBeVisible();
 });

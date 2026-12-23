@@ -132,11 +132,17 @@ export async function readPending(tx: SqlExecutor, clock: Clock, periods: readon
 
 export { readProfiles } from '../services/fiscal-profile';
 
-/** Lo que ya se marcó como presentado: `${obligación}|${periodo}` de cada espacio. */
+/**
+ * Lo que ya se marcó como presentado, o como que no tocaba: `${obligación}|${periodo}` de cada espacio. Un 609 que no tocaba
+ * vuelve a tocar si después llega a ese mes un comprobante de pago al exterior.
+ */
 export async function readFiled(tx: SqlExecutor, workspaceIds: readonly Id[]): Promise<Map<Id, Set<string>>> {
   const out = new Map<Id, Set<string>>(workspaceIds.map((id) => [id, new Set()]));
   for (const r of await tx.all<{ ws: Id; obligation: string; period: string }>(
-    'SELECT f.workspace_id AS ws, f.obligation, f.period FROM json_each(?) j CROSS JOIN filings f ON f.workspace_id = j.value WHERE f.voided_at IS NULL', [JSON.stringify(workspaceIds)],
+    `SELECT f.workspace_id AS ws, f.obligation, f.period FROM json_each(?) j CROSS JOIN filings f ON f.workspace_id = j.value
+     WHERE f.voided_at IS NULL AND NOT (f.status = 'not_applicable' AND f.obligation = '609' AND EXISTS (
+       SELECT 1 FROM vouchers v WHERE v.workspace_id = f.workspace_id AND v.side = 'received' AND v.report_month = f.period AND v.voided_at IS NULL
+         AND substr(v.number, 2, 2) IN ('17', '47') AND v.updated_at > f.created_at))`, [JSON.stringify(workspaceIds)],
   )) out.get(r.ws)!.add(`${r.obligation}|${r.period}`);
   return out;
 }

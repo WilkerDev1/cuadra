@@ -275,7 +275,8 @@ export function createFiscalService(deps: CoreDeps, transactions: Pick<Transacti
       return write(workspaceId, 'fiscal.file', async (ctx) => {
         let figures: Record<string, Minor> | null = null;
         let hash: string | null = null;
-        if (isDeliverable(obligation) && status !== 'not_applicable') {
+        // También de lo que no tocaba: si luego aparece algo en ese mes, se sabe que ya toca.
+        if (isDeliverable(obligation)) {
           const b = await loadMonthBook(ctx.tx, workspaceId, period, today());
           hash = contentHash(obligation, b);
           figures = figuresOf(obligation, b, obligation === 'it1' ? (await carriedInto(ctx.tx, workspaceId, period, b.profile, today())).amountMinor : 0);
