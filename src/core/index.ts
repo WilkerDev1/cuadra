@@ -30,6 +30,7 @@ import { createMonthCloseService, type MonthCloseService } from './services/mont
 import { createQuestionsService, type QuestionsService } from './services/questions';
 import { createReportsService, type ReportsService } from './services/reports';
 import { createReviewsService, type ReviewsService } from './services/reviews';
+import { createProfileService, type ProfileService } from './services/profile';
 import { createSansService, type SansService } from './services/sans';
 import { createSchedulesService, type SchedulesService } from './services/schedules';
 import { createSettingsService, type SettingsService } from './services/settings';
@@ -95,6 +96,8 @@ export interface Cuadra {
   readonly schedules: SchedulesService;
   /** Fijos de salida que se pagan por estar suscrito. */
   readonly subscriptions: SubscriptionsService;
+  /** Las preguntas del principio y lo que queda por poner. */
+  readonly profile: ProfileService;
   /** San: turnos, cuotas y manos. */
   readonly sans: SansService;
   /** Corte y límite de las tarjetas. */
@@ -156,6 +159,7 @@ export function createCuadra(deps: CuadraDeps): Cuadra {
     ...(deps.schemaVersion === undefined || deps.schemaVersion === 0 ? {} : { schemaVersion: deps.schemaVersion }),
     ...(iterations === undefined ? {} : { encryption: { iterations } }),
   });
+  const templates = createTemplatesService(core);
   const signals = createSignalsService(core);
   const closings = createClosingsService(core, signals);
   return {
@@ -171,7 +175,7 @@ export function createCuadra(deps: CuadraDeps): Cuadra {
     audit: createAuditService(core),
     auth: createAuthService(core, iterations === undefined ? {} : { hashIterations: iterations, encryptionIterations: iterations }),
     settings: createSettingsService(core),
-    templates: createTemplatesService(core),
+    templates,
     backup,
     questions: createQuestionsService(core),
     reviews: createReviewsService(core, backup, iterations === undefined ? {} : { encryption: { iterations } }),
@@ -179,6 +183,7 @@ export function createCuadra(deps: CuadraDeps): Cuadra {
     demo: createDemoService(core),
     schedules: createSchedulesService(core),
     subscriptions: createSubscriptionsService(core),
+    profile: createProfileService(core, templates),
     sans: createSansService(core),
     cards: createCardsService(core),
     payday: createPaydayService(core),
