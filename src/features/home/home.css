@@ -649,7 +649,7 @@
 @keyframes home-fade { from { opacity: 0; } }
 
 /* Tableta (riel, sin encabezado móvil): la tarjeta de saldo deja de ir a sangre. */
-@container page (width >= 600px) {
+@container page (width >= 37.5rem) {
   .home-mslab { margin: 0; border-radius: var(--r-2); padding-inline: var(--s-6); }
 }
 

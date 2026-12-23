@@ -16,6 +16,11 @@ describe('breakpointFor (DESIGN §2.5)', () => {
   ] as const)('%ipx → %s', (width, expected) => {
     expect(breakpointFor(width)).toBe(expected);
   });
+  it('con la letra al doble, los cortes también: no cabe el inspector en 1440 px', () => {
+    expect(breakpointFor(1440, 32)).toBe('medium');
+    expect(breakpointFor(2560, 32)).toBe('wide');
+    expect(breakpointFor(1440, 21)).toBe('expanded');
+  });
   it('atLeast compara por orden de ancho', () => {
     expect(atLeast('wide', 'expanded')).toBe(true);
     expect(atLeast('medium', 'expanded')).toBe(false);
