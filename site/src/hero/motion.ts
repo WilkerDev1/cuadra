@@ -79,13 +79,14 @@ export function money(cents: number, signed = false): string {
   return `${cents < 0 ? '−' : signed ? '+' : ''}${whole}.${String(all % 100).padStart(2, '0')}`;
 }
 
-const STRIP = Array.from({ length: 10 }, (_, n) => `<i>${n}</i>`).join('');
-
 /** Cifra con rodillos. Se alinea desde la derecha: solo gira lo que cambia, y la primera vez aparece ya puesta. */
 export function reel(node: HTMLElement): (cents: number) => void {
   const cells: HTMLElement[] = [];
   node.textContent = '';
+  // Los rodillos son un dibujo: la cifra se lee aquí.
+  node.setAttribute('role', 'img');
   return (cents) => {
+    node.setAttribute('aria-label', money(cents));
     const first = cells.length === 0;
     const chars = [...money(cents)].reverse();
     while (cells.length > chars.length) cells.pop()?.remove();
@@ -96,7 +97,7 @@ export function reel(node: HTMLElement): (cents: number) => void {
         const next = document.createElement('span');
         if (digit) {
           next.className = 'd';
-          next.innerHTML = `<span>${STRIP}</span>`;
+          next.append(document.createElement('span'));
         }
         if (cell) cell.replaceWith(next);
         else node.prepend(next);

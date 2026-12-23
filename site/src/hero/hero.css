@@ -9,7 +9,9 @@
 }
 
 .hero {
-  --cell: clamp(2.125rem, calc((100svh - var(--pad-t) - var(--pad-b)) / 14.5), 3rem);
+  /* La libreta mide diez cuadros: los que caben en su columna, sin pasarse del alto de la pantalla. */
+  --column: calc((min(100cqi, 100rem) - 2 * var(--edge) + 1.5rem) * 5 / 12 - 1.5rem);
+  --cell: clamp(2.125rem, min((100svh - var(--pad-t) - var(--pad-b)) / 13.5, var(--column) / 10), 4rem);
   position: relative;
   isolation: isolate;
   overflow: clip;
@@ -17,17 +19,19 @@
   background: var(--c-forest);
   color: var(--c-on-forest);
 }
-.hero-grid { position: absolute; inset: 0; inline-size: 100%; block-size: 100%; z-index: -1; mask: linear-gradient(#0000 4.25rem, #000 6rem); }
+.hero-grid { position: absolute; inset: 0; inline-size: 100%; block-size: 100%; z-index: 0; mask: linear-gradient(#0000 4.25rem, #000 6rem); }
 .hero-in {
+  position: relative;
+  z-index: 1;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: var(--seven);
   align-items: start;
-  gap: clamp(2rem, 4vw, 5rem);
+  gap: 1.5rem;
   padding-block: var(--pad-t) var(--pad-b);
 }
 
 /* ---------- Titular ---------- */
-.hero-say { --w: min(46rem, 44vw, 66svh); position: relative; inline-size: var(--w); }
+.hero-say { --w: min(46rem, 44vw, 66svh); position: relative; }
 .hero h1 { font-weight: var(--w-bold); font-size: inherit; letter-spacing: -0.035em; line-height: 0.86; user-select: none; }
 .hero-line { position: relative; display: block; inline-size: max-content; font-size: calc(var(--w) * 0.2297); white-space: pre; }
 .hero-line + .hero-line { font-size: calc(var(--w) * 0.2866); margin-block-start: 0.02em; }
@@ -50,8 +54,6 @@
 .hero-what { display: block; margin-block-start: clamp(1.5rem, 4svh, 2.25rem); font-size: clamp(1.625rem, 2.6vw, 2.5rem); line-height: 1.1; letter-spacing: -0.02em; }
 .hero-say p { margin: 0.65rem 0 0; font-size: clamp(1.0625rem, 1.4vw, 1.25rem); line-height: 1.4; }
 .hero-actions { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-block-start: clamp(1.1rem, 3svh, 1.75rem); }
-.hero .button { min-block-size: 3.5rem; padding-inline: 1.75rem; border-radius: 1.75rem; }
-.hero .button:active { border-radius: 0.95rem; }
 .hero :focus-visible { outline: 3px solid var(--c-highlight); outline-offset: 3px; }
 
 /* ---------- Libreta ---------- */
@@ -59,6 +61,7 @@
   --line: color-mix(in srgb, var(--c-outline-variant) 72%, transparent);
   --pad: 1.375rem;
   position: relative;
+  justify-self: end;
   inline-size: calc(var(--cell) * 10);
   border-radius: var(--shape-xl);
   background: linear-gradient(var(--line) 1px, transparent 1px) 0 -1px / var(--cell) var(--cell), linear-gradient(90deg, var(--line) 1px, transparent 1px) -1px 0 / var(--cell) var(--cell), var(--c-surface-container-lowest);
@@ -66,7 +69,7 @@
   box-shadow: 0 2px 6px rgb(0 20 10 / 0.3), 0 28px 60px -12px rgb(0 20 10 / 0.55);
 }
 .sheet :focus-visible { outline-color: var(--c-primary); outline-offset: 2px; }
-.sheet-head { display: flex; align-items: center; justify-content: space-between; block-size: calc(var(--cell) * 2); padding-inline: var(--pad) 1.25rem; font-size: 1.375rem; letter-spacing: -0.01em; }
+.sheet-head { display: flex; align-items: center; justify-content: space-between; block-size: var(--cell); padding-inline: var(--pad) 1.25rem; font-size: 1.375rem; letter-spacing: -0.01em; }
 .sheet-mess {
   min-block-size: 2.5rem;
   padding: 0 1.05rem;
@@ -77,13 +80,13 @@
   font: var(--w-medium) 0.9375rem/1 var(--font);
   letter-spacing: 0;
   cursor: pointer;
-  opacity: 0;
-  visibility: hidden;
-  transition: opacity var(--motion-effects), visibility var(--motion-effects), border-radius var(--motion-spatial-fast);
+  display: none;
+  transition: border-radius var(--motion-spatial-fast);
 }
 .sheet-mess:hover { background: var(--c-surface-container-highest); }
 .sheet-mess:active { border-radius: 0.7rem; }
-.can-mess .sheet-mess { opacity: 1; visibility: visible; }
+.can-mess .sheet-mess { display: block; animation: hero-in 300ms both; }
+@keyframes hero-in { from { opacity: 0; } }
 
 .sheet-rows { block-size: calc(var(--cell) * 8); overflow: hidden; }
 .sheet-rows ol { margin: 0; padding: 0; list-style: none; transition: transform 500ms var(--ease-spatial-slow); }
@@ -114,7 +117,7 @@
 .fig { position: relative; display: inline-flex; font-size: clamp(1.3rem, calc(var(--cell) * 0.62), 2rem); font-weight: var(--w-bold); line-height: 1.25; letter-spacing: -0.02em; font-variant-numeric: var(--num); }
 .fig .d { display: inline-block; block-size: 1.25em; overflow: hidden; }
 .fig .d span { display: block; transform: translateY(calc(var(--n) * -1.25em)); transition: transform 750ms var(--ease-spatial-slow); }
-.fig .d i { display: block; block-size: 1.25em; font-style: normal; }
+.fig .d span::before { content: '0\A 1\A 2\A 3\A 4\A 5\A 6\A 7\A 8\A 9'; white-space: pre; }
 /* Doble raya de cierre, la misma de la app. */
 .fig::after { content: ''; position: absolute; inset-inline: 0; inset-block-end: -0.24em; block-size: 0.2em; border-block: 2px solid currentColor; transform: scaleX(0); transform-origin: 100% 50%; transition: transform 100ms; }
 .is-square .fig::after { transform: none; transition: transform 500ms var(--ease-spatial-slow) 100ms; }
@@ -136,7 +139,7 @@
 .sheet-seal {
   position: absolute;
   z-index: 6;
-  inset: calc(var(--cell) * 8) auto auto calc(var(--cell) * 4);
+  inset: calc(var(--cell) * 7) auto auto calc(var(--cell) * 4);
   display: grid;
   place-items: center;
   inline-size: calc(var(--cell) * 2);
@@ -217,11 +220,11 @@
 /* ---------- Teléfono: la libreta debajo, con la cuenta arriba y los papelitos en medio ---------- */
 @media (max-width: 56rem) {
   .hero { --cell: clamp(1.75rem, calc((100vw - 2 * var(--edge)) / 10), 3.5rem); }
-  .hero-in { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(11rem, 1fr) auto; gap: 0; min-block-size: 100svh; }
+  .hero-in { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(12.5rem, 1fr) auto; gap: 0; min-block-size: 100svh; }
   .hero-say { --w: min(calc(100vw - 2 * var(--edge)), 30rem); }
   .hero-what { margin-block-start: 1.35rem; }
+  .hero-say p { font-size: min(1.0625rem, 4.4vw); }
   .hero-actions { margin-block-start: 1rem; gap: 0.5rem; }
-  .hero .button { min-block-size: 3rem; padding-inline: 1.35rem; }
   .sheet { grid-row: 3; justify-self: center; display: flex; flex-direction: column; }
   .sheet-head { display: contents; }
   .sheet-head b { display: none; }
@@ -244,14 +247,26 @@
   .paper--factura > span { inline-size: 8rem; padding: 0.65rem 0.75rem; }
   .paper--factura b { margin-block-start: 0.35rem; }
   .paper--cuaderno > span { inline-size: 9.4rem; block-size: 4.9rem; padding: 0.95rem 0 0 2.4rem; font-size: 1.125rem; line-height: 1.6rem; }
-  .paper--nota > span { inline-size: 5.6rem; block-size: 5.6rem; padding: 0.95rem 0.6rem; font-size: 1.2rem; }
+  .paper--nota > span { inline-size: 5.1rem; block-size: 5.1rem; padding: 0.8rem 0.5rem; font-size: 1.125rem; }
   .paper--moneda > span { inline-size: 3.5rem; block-size: 3.5rem; font-size: 1.2rem; }
-  .paper--chat > span { padding: 0.65rem 0.9rem 0.7rem; font-size: 0.9375rem; }
+  .paper--chat > span { padding: 0.65rem 0.75rem 0.7rem; font-size: 0.9375rem; }
   .paper--own > span { font-size: 1.25rem; }
 }
 /* Ahí no cabe el campo sin sacar la libreta de la pantalla, y escribir es lo primero que viene debajo. */
+@media (max-width: 24rem) {
+  .paper--ticket > span { inline-size: 7rem; }
+  .paper--luz > span, .paper--factura > span { inline-size: 7.4rem; }
+  .paper--nota > span { inline-size: 4.8rem; block-size: 4.8rem; font-size: 1.0625rem; }
+  .paper--cuaderno > span { inline-size: 8.5rem; font-size: 1rem; }
+  .paper--luz b { padding-block: 0.3rem 0.4rem; }
+  .paper--factura > span { padding-block: 0.5rem; }
+  .paper--moneda > span { inline-size: 3.1rem; block-size: 3.1rem; }
+}
 @media (max-width: 40rem) {
   .sheet-ask { display: none; }
+}
+@media (max-width: 40rem) and (max-height: 48rem) {
+  .sheet-rows { block-size: calc(var(--cell) * 2); }
 }
 
 /* ---------- Sin motor ---------- */

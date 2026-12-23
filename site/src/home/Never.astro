@@ -1,0 +1,25 @@
+---
+import './never.css';
+
+// Lo tachado es lo que no hace; a su lado, cómo se resuelve.
+const items = [
+  { no: 'Conectarse con tu banco', how: 'Importas el estado de cuenta que tú descargas.' },
+  { no: 'Pedirte claves', how: 'No hay usuario que crear ni contraseña del banco que dar.' },
+  { no: 'Sincronizarse sola', how: 'Pasas el libro a otro equipo con un respaldo.' },
+  { no: 'Declarar tus impuestos', how: 'Te saca los informes. Declaras tú, o tu contador.' },
+];
+---
+
+<section class="screen never" data-never aria-labelledby="nunca" data-statement>
+  <div class="wrap">
+    <h2 id="nunca">Lo que Cuadra no hace</h2>
+    <dl>
+      {items.map(({ no, how }) => (
+        <div>
+          <dt><span>{no}<svg viewBox="0 0 100 10" preserveAspectRatio="none" aria-hidden="true"><path d="M0 6.2C18 3.4 33 7.3 52 5.2S84 3.3 100 5.6" /></svg></span></dt>
+          <dd>{how}</dd>
+        </div>
+      ))}
+    </dl>
+  </div>
+</section>
