@@ -17,6 +17,9 @@ const LEVEL = {
   import_done: 'confirm',
   backup_verified: 'confirm',
   setup_done: 'confirm',
+  cash_matched: 'confirm',
+  statement_balanced: 'confirm',
+  statement_done: 'celebrate',
   debt_cleared: 'confirm',
   invoice_paid: 'confirm',
   debt_settled: 'celebrate',
@@ -70,6 +73,12 @@ export const backupVerified = ({ verified, first }: { verified: boolean; first: 
 /** El espacio quedó creado y se puede anotar. */
 export const setupDone = (workspaceId: Id): Moment => moment('setup_done', { subjectId: workspaceId });
 
+/** Lo contado y lo que dice el libro son lo mismo. */
+export const cashMatched = (accountId: Id): Moment => moment('cash_matched', { subjectId: accountId, stamp: true });
+
+/** Se terminó una conciliación. El sello ya estaba puesto desde que la diferencia llegó a cero. */
+export const statementDone = (statementId: Id, params: { name: string; date: string }): Moment => moment('statement_done', { subjectId: statementId, stamp: true, params });
+
 /** Se dio por pagada una deuda: se acabó. La que se perdona no se celebra. */
 export const debtSettled = (debtId: Id): Moment => moment('debt_settled', { subjectId: debtId });
 
@@ -111,6 +120,9 @@ export function factOf(facts: readonly DomainFact[]): Moment | null {
   if (paid !== undefined) return moment('invoice_paid', { subjectId: paid.invoiceId, params: { number: paid.number } });
   const cleared = facts.find((f) => f.fact === 'debt_cleared');
   if (cleared !== undefined) return moment('debt_cleared', { subjectId: cleared.debtId, params: { name: cleared.name }, announce: cleared.side === 'owed' ? 'moments.debt_cleared' : 'moments.debt_cleared_owe' });
+  const balanced = facts.find((f) => f.fact === 'statement_balanced');
+  // Aquí sí se compararon dos cifras, la del banco y la del libro: lleva sello.
+  if (balanced !== undefined) return moment('statement_balanced', { subjectId: balanced.statementId, stamp: true });
   const goal = facts.find((f) => f.fact === 'goal_reached');
   if (goal !== undefined) return moment('goal_reached', { subjectId: goal.goalId, params: { name: goal.name } });
   return null;

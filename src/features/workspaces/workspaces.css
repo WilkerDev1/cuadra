@@ -236,11 +236,13 @@ a.wsp-lomo:active {
 /* ---------- Cartera ---------- */
 .wsp--clients { max-inline-size: 72rem; }
 .wsp-head__acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--s-3); }
+.wsp-head__acts .ui-btn { white-space: nowrap; }
 .wsp-clients { display: grid; gap: var(--s-3); }
 .wsp-clients__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-3); }
 .wsp-clients__title { margin: 0; font: var(--type-title-md); }
 .wsp-client { display: inline-flex; align-items: center; gap: var(--s-3); min-block-size: var(--touch); color: inherit; font: var(--type-body-lg-em); text-decoration: none; }
 .wsp-client__lines { display: grid; white-space: normal; }
+.wsp-client__name { white-space: normal; overflow-wrap: anywhere; }
 .wsp-late { color: var(--c-warn); }
 /* Toda la fila es el enlace; el menú queda encima. */
 .wsp-clients__table tbody tr { position: relative; }

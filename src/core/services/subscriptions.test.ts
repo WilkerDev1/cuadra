@@ -77,6 +77,18 @@ describe('detectarlas', () => {
     expect(await subs().suggest(ws)).toEqual([]);
     expect(await codeOf(subs().accept(ws, 'nada'))).toBe('not_found');
   });
+  it('rechazada sigue rechazada en el espacio que sale de un respaldo', async () => {
+    for (const date of ['2026-04-05', '2026-05-05', '2026-06-05']) {
+      await h.cuadra.transactions.create({ accountId: bank, kind: 'expense', amountMinor: 50_000, date, description: 'Revista: del barrio', values: { [category.id]: { type: 'list', optionId: category.options['Suscripciones']! } } });
+    }
+    const [s] = await subs().suggest(ws);
+    expect(s!.key).toContain(`${bank}|`); // no la conoce el catálogo: su clave lleva la cuenta
+    const { blob: before } = await h.cuadra.backup.export({ scope: 'workspace', workspaceId: ws });
+    expect(await subs().suggest((await h.cuadra.backup.importWorkspace(before, ws)).value.id)).toHaveLength(1);
+    await subs().dismiss(ws, s!.key);
+    const { blob } = await h.cuadra.backup.export({ scope: 'workspace', workspaceId: ws });
+    expect(await subs().suggest((await h.cuadra.backup.importWorkspace(blob, ws)).value.id)).toEqual([]);
+  });
 });
 
 describe('lo que suman', () => {

@@ -2,11 +2,13 @@
 // este servicio la pone en marcha en libros que ya tenían datos, la comprueba y emite y busca códigos.
 import { DomainError } from '../errors';
 import {
+  changedAccounts,
   codeOf,
   codeStands,
   issueVerificationCode,
   normalizeCode,
   sameTotals,
+  trialFigures,
   type ClosingCodeContent,
   type ReportCodeContent,
 } from '../integrity/codes';
@@ -16,6 +18,7 @@ import { verifyLedger, type VerifyOptions } from '../integrity/verify';
 import { selectColumns, type VerificationCodeRecord } from '../sql/rows';
 import type { Id, IntegrityReport, StatementLine, VerificationResult } from '../types';
 import { readTx, type CoreDeps } from '../uow';
+import type { BooksService } from './books';
 import type { ReportsService } from './reports';
 
 export type { VerifyOptions } from '../integrity/verify';
@@ -32,8 +35,8 @@ export interface IntegrityService {
    */
   verify(workspaceId: Id | null, opts?: VerifyOptions): Promise<IntegrityReport>;
   /**
-   * Código de algo que se va a imprimir. Para un informe es más cómodo `reports.issueCode(ws, doc, título)`; el de
-   * un cierre lo emite `closings.close`.
+   * Código de algo que se va a imprimir. Para un informe es más cómodo `reports.issueCode(ws, doc, título)`; para los
+   * libros, `books.issueCode(ws, paquete, título)`; el de un cierre lo emite `closings.close`.
    */
   issueCode(input: { workspaceId: Id; title: string } & (
     | { kind: 'report'; content: ReportCodeContent }
@@ -45,12 +48,12 @@ export interface IntegrityService {
 
 const UNKNOWN: VerificationResult = {
   status: 'unknown', workspaceId: null, kind: null, title: null, createdAt: null, historyIntact: null,
-  printed: null, current: null, printedBalanceMinor: null, currentBalanceMinor: null,
+  printed: null, current: null, printedBalanceMinor: null, currentBalanceMinor: null, booksChanged: null,
 };
 
-export function createIntegrityService(deps: CoreDeps, reports: Pick<ReportsService, 'build'>): IntegrityService {
+export function createIntegrityService(deps: CoreDeps, reports: Pick<ReportsService, 'build'>, books: Pick<BooksService, 'trialBalance'>): IntegrityService {
   /** Lo que se imprimió frente a lo que da hoy la misma receta. */
-  async function recompute(row: VerificationCodeRecord): Promise<Pick<VerificationResult, 'printed' | 'current' | 'printedBalanceMinor' | 'currentBalanceMinor'> & { same: boolean }> {
+  async function recompute(row: VerificationCodeRecord): Promise<Pick<VerificationResult, 'printed' | 'current' | 'printedBalanceMinor' | 'currentBalanceMinor' | 'booksChanged'> & { same: boolean }> {
     if (row.kind === 'closing') {
       const content = JSON.parse(row.content) as ClosingCodeContent;
       const now = await readTx(deps, (tx) => periodFigures(tx, row.workspace_id, content.fromDate, content.throughDate));
@@ -60,18 +63,25 @@ export function createIntegrityService(deps: CoreDeps, reports: Pick<ReportsServ
         current: now.totals,
         printedBalanceMinor: balance(content.accounts),
         currentBalanceMinor: balance(now.accounts),
+        booksChanged: null,
         same: sameFigures(content, now),
       };
     }
     const content = JSON.parse(row.content) as ReportCodeContent;
     // Bastan los totales y el estado de cuenta: las demás secciones salen de los mismos movimientos.
     const doc = await reports.build(row.workspace_id, { ...content.recipe, form: 'summary', sections: [], includeVoided: false });
+    const booksChanged =
+      content.books === undefined
+        ? null
+        : changedAccounts(content.books.accounts, trialFigures((await books.trialBalance(row.workspace_id, { from: content.books.from, to: content.books.to })).rows));
     return {
+      booksChanged,
       printed: content.totals,
       current: doc.totals,
       printedBalanceMinor: content.statement.closingMinor,
       currentBalanceMinor: doc.statement.closingMinor,
       same:
+        (booksChanged ?? 0) === 0 &&
         sameTotals(content.totals, doc.totals) &&
         (Object.keys(content.statement) as Array<keyof StatementLine>).every((k) => content.statement[k] === doc.statement[k]),
     };

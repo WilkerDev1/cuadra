@@ -905,8 +905,8 @@ function createRemapper(map: ReadonlyMap<string, string>) {
   const str = (s: string): string => {
     const direct = map.get(s);
     if (direct !== undefined) return direct;
-    // Claves compuestas: 'field:<id>' (historial), '<regla>:<id>:…' (señales).
-    return s.includes(':') ? s.split(':').map((part) => map.get(part) ?? part).join(':') : s;
+    // Claves compuestas: 'field:<id>' (historial), '<regla>:<id>:…' (señales), '<cuenta>|<tipo>|…' (suscripciones descartadas).
+    return /[:|]/.test(s) ? s.split(/([:|])/).map((part) => map.get(part) ?? part).join('') : s;
   };
   const deep = (v: unknown): unknown => {
     if (typeof v === 'string') return str(v);

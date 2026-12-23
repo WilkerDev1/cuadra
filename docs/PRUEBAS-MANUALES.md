@@ -120,9 +120,11 @@ Usa el que tengas: VoiceOver (iPhone o Mac), TalkBack (Android) o NVDA (Windows,
 | RES-01 | Activa una contraseña, guarda la clave de recuperación, bloquea y falla 5 veces seguidas. | Tras 5 fallos obliga a esperar. Entra al esperar y poner la buena. |
 | RES-02 | *Olvidé la contraseña* → clave de recuperación escrita a mano, en minúsculas y sin guiones. | Deja poner una contraseña nueva. |
 | RES-03 | Descarga un respaldo cifrado, pásalo a **otro equipo** y restáuralo. | Pide la contraseña; saldos y número de movimientos iguales. |
-| RES-04 | Intenta restaurar una foto, un CSV renombrado a `.cuadra.json` y un respaldo al que le borraste un trozo. | Lo rechaza con un mensaje claro y no toca los datos. |
+| RES-04 | Intenta restaurar una foto, un CSV renombrado a `.cuadra.zip` y un respaldo al que le borraste un trozo. | Lo rechaza con un mensaje claro y no toca los datos. |
 | RES-05 | Importa un `.xls` antiguo, un archivo vacío y uno de más de 25 MB. | Dice por qué no; la app sigue funcionando. |
 | RES-06 | Importa dos veces el mismo archivo y anula el segundo lote. | Los saldos vuelven a como estaban tras el primero. |
+| RES-07 | Anota un gasto, restaura un respaldo anterior y, en «Copias de este equipo», pulsa «Volver» en la primera. | El gasto vuelve a estar, y lo que había justo antes queda como otra copia. |
+| RES-08 | Descarga un respaldo sin contraseña con alguna foto y ábrelo con el programa de ZIP del equipo. | Salen `libro.json` y la carpeta `fotos`, con las fotos legibles. |
 
 ## Lo nuevo de la 0.2
 

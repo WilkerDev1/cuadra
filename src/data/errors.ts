@@ -19,6 +19,10 @@ export const TRIGGER_ERROR_CODES = [
   'invoice_issued',
   'statement_done',
   'movement_reconciled',
+  'split_mismatch',
+  'tax_not_applicable',
+  'schedule_invalid',
+  'san_invalid',
 ] as const satisfies readonly ErrorCode[];
 
 const TRIGGER_CODE_PATTERN = new RegExp(`(?:^|[\\s:])(${TRIGGER_ERROR_CODES.join('|')})\\s*$`);
@@ -39,6 +43,7 @@ export type DataErrorCode =
   | 'database_released' // la base se cedió a otra pestaña ("Usar aquí")
   | 'transaction_finished' // se usó el `tx` de una transacción ya terminada
   | 'worker_failed' // el worker no arrancó o murió
+  | 'not_saved' // hay cambios que no caben o no se dejan guardar: siguen solo en memoria
   | 'storage_unavailable' // ni OPFS ni :memory: pudieron abrirse
   | 'tauri_driver_pending'; // escritorio detectado pero src/data/tauri aún no existe
 

@@ -108,8 +108,27 @@ describe('texto de cada entrada', () => {
     expect(entryTarget(xfer, 'ws')).toEqual({ to: '/e/ws/movimientos/tx9', kind: 'transfer' });
     expect(entryTarget(entry({ entityType: 'batch', entityId: 'b1', batchId: 'b1' }), 'ws')).toEqual({ to: '/e/ws/lotes/b1', kind: 'batch' });
     expect(entryTarget(entry({ entityType: 'account', entityId: 'a1' }), 'ws')?.to).toBe('/e/ws/cuentas/a1');
+    expect(entryTarget(entry({ action: 'count', entityType: 'cash_count', entityId: 'c1' }), 'ws')).toEqual({ to: '/e/ws/arqueos/c1', kind: 'count' });
     expect(entryTarget(entry({ entityType: 'view', entityId: 'v1' }), 'ws')).toBeNull();
     expect(entryTarget(entry({ entityType: 'transaction', entityId: null }), 'ws')).toBeNull();
+  });
+
+  it('una deuda, una factura y una persona llevan a su ficha', () => {
+    expect(entryTarget(entry({ entityType: 'debt', entityId: 'd1' }), 'ws')).toEqual({ to: '/e/ws/deudas/d1', kind: 'debt' });
+    expect(entryTarget(entry({ entityType: 'invoice', entityId: 'i1' }), 'ws')).toEqual({ to: '/e/ws/facturas/i1', kind: 'invoice' });
+    expect(entryTarget(entry({ entityType: 'option', entityId: 'o1', message: 'audit.contact.edit' }), 'ws')).toEqual({ to: '/e/ws/personas/o1', kind: 'contact' });
+    expect(entryTarget(entry({ entityType: 'option', entityId: 'o1', message: 'audit.option.rename' }), 'ws')).toBeNull();
+    expect(actionLabelKey({ action: 'reopen', entityType: 'debt' })).toBe('action.reopen_debt');
+    expect(actionLabelKey({ action: 'reopen', entityType: 'closing' })).toBe('action.reopen');
+  });
+
+  it('lo que cambió de una persona o una deuda se lee, sin nombres de columna ni identificadores', () => {
+    const line = (path: string, old: unknown, next: unknown) => describeChange({ entityId: 'x', path, old, new: next }, ctx);
+    expect(line('contact:phone', '', '809-555-0101')).toMatchObject({ label: 'Teléfono', old: null, new: '809-555-0101' });
+    expect(line('contact:credit_days', null, 30)).toMatchObject({ label: 'Días para pagar', new: '30 días' });
+    expect(line('contact:credit_limit_minor', null, 500_000)?.new).toContain('5');
+    expect(line('due_date', null, '2026-12-30')?.label).toBe('Vence');
+    for (const path of ['contact:tax_id_kind', 'settled_as', 'ended_at', 'merged_into_id', 'entry:01J', 'voucher:01J']) expect(line(path, null, 'x')).toBeNull();
   });
 
   it('los períodos y las piezas se leen con sus nombres', () => {

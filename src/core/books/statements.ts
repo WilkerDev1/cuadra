@@ -19,6 +19,7 @@ import type {
   FigureSection,
   TrialBalance,
   TrialRow,
+  TrialSums,
 } from './types';
 
 export const refOf = (a: BookAccount): AccountRef => ({ accountId: a.id, code: a.code, name: a.name });
@@ -30,7 +31,7 @@ export function figure(minor: Minor, compareMinor: Minor | null, open: BookOpen)
     minor: minor === 0 ? 0 : minor, // sin -0
     compareMinor,
     changeMinor: compareMinor === null ? null : minor - compareMinor,
-    changeShare: compareMinor === null || compareMinor === 0 ? null : (minor - compareMinor) / Math.abs(compareMinor),
+    changeShare: compareMinor === null || compareMinor === 0 || Math.sign(minor) === -Math.sign(compareMinor) ? null : (minor - compareMinor) / Math.abs(compareMinor),
     open,
   };
 }
@@ -60,13 +61,17 @@ export function trialBalance(chart: Chart, header: Header, range: { from: IsoDat
       open: { type: 'ledger', accountIds: [a.id], from: range.from, to: range.to },
     });
   }
-  const total = (k: 'openingDebitMinor' | 'openingCreditMinor' | 'debitMinor' | 'creditMinor' | 'closingDebitMinor' | 'closingCreditMinor') => sumOf(rows.map((r) => r[k]));
-  const totals = {
-    openingDebitMinor: total('openingDebitMinor'), openingCreditMinor: total('openingCreditMinor'), debitMinor: total('debitMinor'),
-    creditMinor: total('creditMinor'), closingDebitMinor: total('closingDebitMinor'), closingCreditMinor: total('closingCreditMinor'),
+  const add = (list: readonly TrialRow[]): TrialSums => {
+    const total = (k: keyof TrialSums) => sumOf(list.map((r) => r[k]));
+    return {
+      openingDebitMinor: total('openingDebitMinor'), openingCreditMinor: total('openingCreditMinor'), debitMinor: total('debitMinor'),
+      creditMinor: total('creditMinor'), closingDebitMinor: total('closingDebitMinor'), closingCreditMinor: total('closingCreditMinor'),
+    };
   };
+  const totals = add(rows);
+  const classes = [...new Set(rows.map((r) => r.class))].map((cls) => ({ class: cls, ...add(rows.filter((r) => r.class === cls)) }));
   return {
-    ...header, basis: 'accrual', from: range.from, to: range.to, rows, totals,
+    ...header, basis: 'accrual', from: range.from, to: range.to, rows, classes, totals,
     balanced: totals.openingDebitMinor === totals.openingCreditMinor && totals.debitMinor === totals.creditMinor && totals.closingDebitMinor === totals.closingCreditMinor,
   };
 }
@@ -244,7 +249,8 @@ export function cashFlow(chart: Chart, header: Header, range: { from: IsoDate; t
     }
   });
 
-  const order = new Map(chart.accounts.map((a, n) => [a.id, n]));
+  // Como se cuenta: primero lo vendido y lo gastado; después lo que movió cuentas por cobrar, tarjetas e impuestos.
+  const order = new Map([...chart.accounts.filter((a) => isResultClass(a.class)), ...chart.accounts.filter((a) => !isResultClass(a.class))].map((a, n) => [a.id, n]));
   const cash = cashAccountIds(chart, range.to);
   const make = <K extends CashFlowSection>(key: K): FigureSection<K> => {
     // En cada sección, por cobrar y por pagar son o todo fiado (operación) o todo préstamo.

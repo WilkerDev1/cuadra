@@ -1,0 +1,12 @@
+.paper { display: grid; gap: var(--s-3); min-inline-size: 0; }
+/* Papel: blanco en los dos temas, con la letra que lleva el PDF. */
+.paper__page {
+  display: block; inline-size: 100%; block-size: auto; aspect-ratio: 612 / 792; background: #fff; border-radius: var(--shape-xs);
+  box-shadow: 0 0 0 1px var(--c-outline-variant); font-family: Helvetica, Arial, "Liberation Sans", Arimo, sans-serif;
+}
+@page paper { size: letter; margin: 0; }
+@media print {
+  :root[data-printing] .ui-print > .paper { page: paper; display: block; }
+  :root[data-printing] .ui-print > .paper .paper__page { box-shadow: none; border-radius: 0; inline-size: 100%; break-after: page; }
+  :root[data-printing] .ui-print > .paper .paper__page:last-child { break-after: auto; }
+}

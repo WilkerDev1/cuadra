@@ -1,4 +1,4 @@
-// Cuándo suena cada asunto (docs/ARCHITECTURE.md 3.16). Puro: sin textos ni plataforma. No hay una segunda lista: se
+// Cuándo suena cada asunto (docs/ARCHITECTURE.md 3.17). Puro: sin textos ni plataforma. No hay una segunda lista: se
 // pregunta al registro qué pediría cada día y aquí solo se dice en cuáles de esos días se avisa. Una vez, y como mucho
 // otra. Lo que no está en `RINGS` se ve en Pendientes y no suena.
 import { addDays } from '../dates';

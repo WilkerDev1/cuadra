@@ -6,13 +6,13 @@ import { isIsoDate } from '../dates';
 import { isUuidV7 } from '../ids';
 import { Money } from '../money';
 import { CLASS_DIGIT, isLedgerCode } from '../books/catalog';
-import type { FieldValue, Id, LedgerClass } from '../types';
+import type { ContactKind, FieldValue, Id, LedgerClass, TaxAmount, TaxIdKind } from '../types';
 import type { TransferDraft, TxDraft } from '../services/transactions';
 import { charLength, isStorableDate, MAX_DESCRIPTION_LENGTH, MAX_LABEL_LENGTH, MAX_NOTES_LENGTH } from '../services/validation';
-import type { ReviewEntryLine, ReviewFile, ReviewOp, ReviewOption, ReviewQuestion } from './types';
+import { SHEET_KEYS, type OptionSheet, type ReviewEntryLine, type ReviewFile, type ReviewOp, type ReviewOption, type ReviewQuestion, type ReviewTax } from './types';
 
 export const REVIEW_FORMAT = 'cuadra-review';
-export const REVIEW_VERSION = 1;
+export const REVIEW_VERSION = 2;
 /** Más que esto no es la revisión de un mes. */
 export const MAX_OPS = 50_000;
 export const MAX_QUESTIONS = 1_000;
@@ -22,6 +22,10 @@ const MAX_ITEMS = 1_000;
 const MAX_OPTIONS = 5_000;
 const MAX_FIELDS_PER_OP = 100;
 const MAX_ENTRY_LINES = 200;
+const MAX_TAXES = 200;
+const MAX_TAXES_PER_OP = 20;
+const CONTACT_KINDS: readonly unknown[] = ['customer', 'supplier', 'both', 'other'] satisfies ContactKind[];
+const TAX_ID_KINDS: readonly unknown[] = ['rnc', 'cedula', 'passport', 'other'] satisfies TaxIdKind[];
 
 const invalid = (reason: string, extra: Record<string, unknown> = {}) => new DomainError('review_invalid', { reason, ...extra });
 
@@ -82,6 +86,17 @@ function byId(x: unknown, reason: string): Array<[Id, unknown]> {
   return entries.map(([k, v]) => [id(k, reason), v]);
 }
 
+function taxesOf(x: unknown, reason: string): TaxAmount[] {
+  const taxes = list(x, MAX_TAXES_PER_OP, reason).map((t): TaxAmount => {
+    check(isObj(t), reason);
+    const { baseMinor, amountMinor } = t;
+    check(Money.isValidAmount(baseMinor) && Money.isValidAmount(amountMinor), reason);
+    return { taxId: id(t['taxId'], reason), baseMinor, amountMinor };
+  });
+  unique(taxes.map((t) => t.taxId), reason);
+  return taxes;
+}
+
 function draftOf(x: unknown): TxDraft | TransferDraft {
   check(isObj(x), 'draft');
   const amountMinor = x['amountMinor'];
@@ -101,7 +116,8 @@ function draftOf(x: unknown): TxDraft | TransferDraft {
   }
   const kind = x['kind'];
   check(kind === 'income' || kind === 'expense', 'draft');
-  return { accountId: id(x['accountId'], 'draft'), kind, ...common };
+  const taxes = x['taxes'] === undefined ? [] : taxesOf(x['taxes'], 'draft');
+  return { accountId: id(x['accountId'], 'draft'), kind, ...common, ...(taxes.length === 0 ? {} : { taxes }) };
 }
 
 /** Los ids del catálogo que propone Cuadra salen de una clave y no son uuidv7 (books/chart.stableId). */
@@ -119,8 +135,45 @@ function entryLineOf(x: unknown): ReviewEntryLine {
   return { ledgerAccountId, code, name, class: cls as LedgerClass, debitMinor: debitMinor as number, creditMinor: creditMinor as number, note: text(x['note'] ?? '', MAX_NOTES_LENGTH, 'entry').trim() };
 }
 
+/** Un nombre, una ficha o los datos sueltos que traiga. Si el RNC es de verdad lo mira quien la guarda. */
+function sheetOf(x: unknown): Partial<OptionSheet> {
+  check(isObj(x), 'sheet');
+  const out: Partial<OptionSheet> = {};
+  for (const key of SHEET_KEYS) {
+    const v = x[key];
+    if (v === undefined) continue;
+    if (key === 'label') {
+      out.label = text(v, MAX_LABEL_LENGTH, 'sheet').trim();
+      check(out.label !== '', 'sheet');
+    } else if (key === 'kind') {
+      check(CONTACT_KINDS.includes(v), 'sheet');
+      out.kind = v as ContactKind;
+    } else if (key === 'taxId') {
+      if (v === null) out.taxId = null;
+      else {
+        check(isObj(v) && TAX_ID_KINDS.includes(v['kind']), 'sheet');
+        out.taxId = { kind: v['kind'] as TaxIdKind, value: text(v['value'], MAX_LABEL_LENGTH, 'sheet').trim() };
+        check(out.taxId.value !== '', 'sheet');
+      }
+    } else if (key === 'creditDays') {
+      check(v === null || (Number.isSafeInteger(v) && (v as number) >= 0), 'sheet');
+      out.creditDays = v as number | null;
+    } else if (key === 'creditLimitMinor') {
+      check(v === null || Money.isValidAmount(v), 'sheet');
+      out.creditLimitMinor = v;
+    } else out[key] = text(v, key === 'phone' ? MAX_LABEL_LENGTH : key === 'notes' ? MAX_NOTES_LENGTH : MAX_DESCRIPTION_LENGTH, 'sheet').trim();
+  }
+  return out;
+}
+
 function opOf(x: unknown): ReviewOp {
   check(isObj(x), 'op');
+  if (x['op'] === 'option') {
+    const [set, was] = [sheetOf(x['set']), sheetOf(x['was'])];
+    const keys = Object.keys(set);
+    check(keys.length > 0 && JSON.stringify(keys) === JSON.stringify(Object.keys(was)), 'sheet');
+    return { op: 'option', optionId: id(x['optionId'], 'op'), set, was };
+  }
   if (x['op'] === 'journal') {
     const memo = text(x['memo'], MAX_NOTES_LENGTH, 'entry').trim();
     const date = x['date'];
@@ -150,6 +203,8 @@ function opOf(x: unknown): ReviewOp {
       check(description !== '' && (description !== undefined || notes !== undefined), 'op');
       return { op: 'note', transactionId, seal, ...(description === undefined ? {} : { description }), ...(notes === undefined ? {} : { notes }) };
     }
+    case 'taxes':
+      return { op: 'taxes', transactionId, seal, taxes: taxesOf(x['taxes'], 'op') };
     case 'void':
       return { op: 'void', transactionId, seal, reason: x['reason'] === null ? null : text(x['reason'], MAX_NOTES_LENGTH, 'op') };
     default:
@@ -165,6 +220,15 @@ function optionOf(x: unknown): ReviewOption {
   check(label !== '' && (color === null || (typeof color === 'string' && /^[#a-z0-9-]{1,32}$/i.test(color))), 'option');
   check(appliesTo === 'both' || appliesTo === 'in' || appliesTo === 'out', 'option');
   return { id: id(x['id'], 'option'), fieldId: id(x['fieldId'], 'option'), label, color, appliesTo };
+}
+
+function taxOf(x: unknown): ReviewTax {
+  check(isObj(x), 'tax');
+  const { key, kind, rateBp } = x;
+  const name = text(x['name'], MAX_LABEL_LENGTH, 'tax').trim();
+  check(name !== '' && (key === null || (typeof key === 'string' && /^[a-z0-9_]{1,64}$/.test(key))), 'tax');
+  check((kind === 'vat' || kind === 'withholding') && typeof rateBp === 'number' && Number.isSafeInteger(rateBp) && rateBp >= 0, 'tax');
+  return { id: id(x['id'], 'tax'), key, name, kind, rateBp };
 }
 
 function questionOf(x: unknown): ReviewQuestion {
@@ -201,15 +265,17 @@ export function parseReview(raw: unknown): ReviewFile {
   check(closeThrough === null || isStorableDate(closeThrough), 'close_through');
   const ops = list(raw['ops'], MAX_OPS, 'ops').map(opOf);
   const options = list(raw['options'], MAX_OPTIONS, 'options').map(optionOf);
+  const taxes = raw['taxes'] === undefined ? [] : list(raw['taxes'], MAX_TAXES, 'taxes').map(taxOf);
   const questions = list(raw['questions'], MAX_QUESTIONS, 'questions').map(questionOf);
   // Dos propuestas para lo mismo no tienen orden: el archivo no lo hizo Cuadra.
-  unique(ops.map((o) => (o.op === 'add' || o.op === 'journal' ? `${o.op}:${o.id}` : `${o.op}:${o.transactionId}`)), 'repeated');
+  unique(ops.map((o) => (o.op === 'add' || o.op === 'journal' ? `${o.op}:${o.id}` : `${o.op}:${o.op === 'option' ? o.optionId : o.transactionId}`)), 'repeated');
   unique(ops.flatMap((o) => (o.op === 'add' ? [o.id, ...(o.otherId === undefined ? [] : [o.otherId])] : [])), 'repeated');
   unique(options.map((o) => o.id), 'repeated');
+  unique(taxes.map((x) => x.id), 'repeated');
   unique(questions.map((q) => q.id), 'repeated');
   return {
     format: REVIEW_FORMAT,
-    formatVersion: REVIEW_VERSION,
+    formatVersion: version as ReviewFile['formatVersion'],
     id: id(raw['id'], 'id'),
     workspaceId: id(raw['workspaceId'], 'workspace'),
     base: { pos: base['pos'], hash: base['hash'] },
@@ -218,6 +284,7 @@ export function parseReview(raw: unknown): ReviewFile {
     from: text(raw['from'], MAX_LABEL_LENGTH, 'from').trim(),
     ops,
     options,
+    ...(taxes.length === 0 ? {} : { taxes }),
     questions,
     closeThrough,
   };

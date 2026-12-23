@@ -34,6 +34,8 @@ export interface ListItemProps {
   voided?: boolean;
   /** Inactivo o archivado. */
   muted?: boolean;
+  /** El título y la segunda línea caben en dos renglones: nombres de persona, conceptos con un botón al lado. */
+  wrap?: boolean;
   /** Se puede marcar: `selection.mark(id)` de `useSelection`, con `rowId`. */
   mark?: RowMarkState;
   /** `id` de la fila para la selección y el teclado de la lista (`data-row`). */
@@ -54,7 +56,7 @@ export interface ListItemProps {
 }
 
 /** Fila de lista: datos a la izquierda, cifra a la derecha. Vive dentro de `List`. */
-export function ListItem({ title, meta, trailing, trailingMeta, icon: Icon, lead, control, chevron, voided, muted, mark, rowId, selected, onOpen, href, actions, name, place, className }: ListItemProps) {
+export function ListItem({ title, meta, trailing, trailingMeta, icon: Icon, lead, control, chevron, voided, muted, wrap, mark, rowId, selected, onOpen, href, actions, name, place, className }: ListItemProps) {
   const t = useT();
   const scroller = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLDivElement>(null);
@@ -97,11 +99,11 @@ export function ListItem({ title, meta, trailing, trailingMeta, icon: Icon, lead
       {lead === undefined ? null : <span className="ui-row__lead">{lead}</span>}
       {Icon === undefined ? null : <Icon aria-hidden="true" className="ui-row__icon" />}
       <span className="ui-row__text">
-        <span className="ui-row__title truncate">
+        <span className={cx('ui-row__title', wrap === true ? 'ui-row__two' : 'truncate')}>
           {voided === true ? <span className={cx('ui-strike', justVoided && 'ui-strike--draw')}>{title}</span> : title}
           {voided === true ? <span className="ui-row__void">{t('ui.kind.voided')}</span> : null}
         </span>
-        {meta === undefined ? null : <span className="ui-row__meta truncate">{meta}</span>}
+        {meta === undefined ? null : <span className={cx('ui-row__meta', wrap === true ? 'ui-row__two' : 'truncate')}>{meta}</span>}
       </span>
       {trailing === undefined && trailingMeta === undefined ? null : (
         <span className="ui-row__trail">

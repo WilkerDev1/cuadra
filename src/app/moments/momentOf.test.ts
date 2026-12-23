@@ -3,7 +3,7 @@ import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { ImportCheck } from '../../core';
 import { hasKey, t } from '../../i18n';
-import { backupVerified, batchBalanced, debtSettled, factOf, grade, importDone, isUnattended, MOMENT_KINDS, momentOf, recordSaved, setupDone, type Moment } from './momentOf';
+import { backupVerified, batchBalanced, cashMatched, debtSettled, factOf, grade, importDone, isUnattended, MOMENT_KINDS, momentOf, recordSaved, setupDone, statementDone, type Moment } from './momentOf';
 
 const NONE = { celebratedToday: new Set<never>() };
 const zero = { count: 1, openingMinor: 0, inMinor: 0, outMinor: 0 };
@@ -67,6 +67,18 @@ describe('momentOf', () => {
     for (const reason of reasons) expect(momentOf({ workspaceId: 'w', tables: ['transactions'], reason, action: null, facts: [] }, NONE), reason).toBeNull();
   });
 
+  it('la conciliación que llega a cero lleva sello; terminarla se celebra, una vez al día', () => {
+    const balanced = { workspaceId: 'w', tables: ['statements' as const], reason: 'reconciliation.record', action: null, facts: [{ fact: 'statement_balanced' as const, statementId: 's', accountId: 'a' }] };
+    expect(momentOf(balanced, NONE)).toMatchObject({ kind: 'statement_balanced', level: 'confirm', stamp: true, subjectId: 's' });
+    const done = statementDone('s', { name: 'Banco', date: '30 nov' });
+    expect(done).toMatchObject({ level: 'celebrate', stamp: true, params: { name: 'Banco', date: '30 nov' } });
+    expect(grade(done, { celebratedToday: new Set(['statement_done']) }).level).toBe('confirm');
+  });
+
+  it('una caja contada que coincide lleva sello, porque son dos cuentas', () => {
+    expect(cashMatched('a')).toMatchObject({ kind: 'cash_matched', level: 'confirm', stamp: true, subjectId: 'a' });
+  });
+
   it('los hechos del libro sí: la deuda en cero y la factura cobrada, sin sello', () => {
     const cleared = { fact: 'debt_cleared', debtId: 'd', name: 'Ana', side: 'owed' } as const;
     expect(factOf([cleared])).toMatchObject({ kind: 'debt_cleared', level: 'confirm', stamp: false, subjectId: 'd', params: { name: 'Ana' } });
@@ -99,7 +111,7 @@ describe('textos', () => {
     const keys = [...MOMENT_KINDS.map((k) => `moments.${k}`), 'moments.import_matched', 'moments.backup_first', 'moments.debt_cleared_owe'];
     for (const key of keys) {
       expect(hasKey(key), key).toBe(true);
-      expect(t(key, { n: 2, name: 'Ana', number: 7 }), key).not.toMatch(/[¡!—⟦{]/);
+      expect(t(key, { n: 2, name: 'Ana', number: 7, date: '30 nov' }), key).not.toMatch(/[¡!—⟦{]/);
     }
   });
   it('la importación cuenta bien uno y varios', () => {

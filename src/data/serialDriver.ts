@@ -23,7 +23,7 @@ export interface SqlBackend {
 export interface SerialDriver extends SqlDriver {
   /**
    * Espera a que termine lo que esté en curso, ejecuta `finalize` y deja el driver inutilizable:
-   * las llamadas posteriores fallan con DataError(code). close() es retire('database_closed').
+   * las llamadas posteriores fallan con DataError(code). Si al ceder queda algo sin guardar, sigue abierto. close() es retire('database_closed').
    */
   retire(code: DataErrorCode, finalize: () => Promise<void>): Promise<void>;
   /** true mientras el driver acepte llamadas. */
@@ -120,7 +120,12 @@ export function createSerialDriver(backend: SqlBackend, hooks: SerialDriverHooks
       return mutex.run(async () => {
         if (retired) return;
         retired = code;
-        await finalize();
+        try {
+          await finalize();
+        } catch (err) {
+          if (err instanceof DataError && err.code === 'not_saved' && code === 'database_released') retired = null;
+          throw err;
+        }
       });
     },
 

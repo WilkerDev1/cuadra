@@ -4,7 +4,7 @@
 import sqlite3InitModule, { type Sqlite3Static } from '@sqlite.org/sqlite-wasm';
 import { afterEach, describe, expect, it } from 'vitest';
 import { DomainError } from '../../core/errors';
-import { openDatabase, type OpenedDatabase } from '../index';
+import { openDatabase, openImage, type OpenedDatabase } from '../index';
 import { SqlError } from '../errors';
 import { migrate, readSchemaVersion } from '../migrate';
 import { LATEST_SCHEMA_VERSION } from '../migrations';
@@ -52,6 +52,7 @@ function withOpfs(files: Map<string, Uint8Array>, fail: () => boolean = () => fa
         files.set(name, bytes.slice());
         return bytes.byteLength;
       },
+      unlink: (name: string) => files.delete(name),
       OpfsSAHPoolDb: PoolDb,
     };
     return Object.assign(Object.create(real) as Sqlite3Static, {
@@ -426,6 +427,176 @@ describe('openDatabase', () => {
     await db.exec(`PRAGMA user_version = ${LATEST_SCHEMA_VERSION + 1}`);
     await db.close();
     await expect(openDatabase({}, deps(store))).rejects.toMatchObject({ code: 'db_from_newer_version' });
+  });
+});
+
+describe('dos libros, o ninguno donde había uno', () => {
+  const flag = (on = false) => {
+    let seen = on;
+    return { get: () => seen, set: () => void (seen = true) };
+  };
+  const make = (store: ByteStore | null, files: Map<string, Uint8Array> | null, over: Parameters<typeof openDatabase>[1] = {}) => ({
+    isTauri: () => false,
+    spawnWorker: () => fakeWorker(store, 5, files === null ? loadSqlite : withOpfs(files)),
+    openByteStore: async () => store ?? Promise.reject(new Error('sin IndexedDB')),
+    locks: null,
+    storage: null,
+    lifecycle: null,
+    opfsMarker: flag(),
+    bookMarker: flag(),
+    opfsHasFiles: async () => false,
+    retryDelaysMs: [1],
+    ...over,
+  });
+  const space = (db: OpenedDatabase, id: string) =>
+    db.run("INSERT INTO workspaces (id, name, created_at, updated_at) VALUES (?, ?, 't', 't')", [id, id]);
+  const act = (db: OpenedDatabase, id: string) =>
+    db.run("INSERT INTO audit_log (id, at, action, entity_type, message) VALUES (?, 't', 'config', 'installation', 'audit.x')", [id]);
+  const spaces = async (db: OpenedDatabase) => (await db.all('SELECT id FROM workspaces ORDER BY id')).map((r) => r['id']);
+  const labels = async (store: ByteStore) => (await store.keys()).map((k) => k.replace(/^snapshot:.*Z:/, '')).sort();
+
+  /** Un libro en IndexedDB y otro en OPFS, cada uno con lo suyo. */
+  async function both(inOpfs: (db: OpenedDatabase) => Promise<unknown>, inIdb: (db: OpenedDatabase) => Promise<unknown>) {
+    const files = new Map<string, Uint8Array>();
+    const a = await openDatabase({}, make(createMemoryByteStore(), files));
+    await inOpfs(a);
+    await a.close();
+    const store = createMemoryByteStore();
+    const b = await openDatabase({}, make(store, null));
+    await inIdb(b);
+    await b.close();
+    const db = await openDatabase({}, make(store, files));
+    open.push(db);
+    return { db, store };
+  }
+
+  it('OPFS se abrió vacío y el libro estaba en IndexedDB: gana el que tiene algo', async () => {
+    const { db, store } = await both(async () => undefined, async (d) => { await space(d, 'bueno'); await act(d, '1'); });
+    expect(db.info.kind).toBe('wasm-opfs');
+    expect(await spaces(db)).toEqual(['bueno']);
+    expect(db.storage.otherBook).toBe(false);
+    expect(await store.keys()).not.toContain('db:main');
+  });
+
+  it('en IndexedDB quedó una versión vieja del mismo libro: sigue el de OPFS, sin avisar', async () => {
+    const { db, store } = await both(
+      async (d) => { await space(d, 'a'); await act(d, '1'); await act(d, '2'); },
+      async (d) => { await space(d, 'a'); await act(d, '1'); },
+    );
+    expect((await db.all('SELECT id FROM audit_log')).length).toBe(2);
+    expect(db.storage.otherBook).toBe(false);
+    expect(await labels(store)).toEqual(['antes-de-pasar-a-opfs']);
+  });
+
+  it('IndexedDB siguió donde OPFS se quedó: se abre el que siguió y el otro queda como copia', async () => {
+    const { db, store } = await both(
+      async (d) => { await space(d, 'a'); await act(d, '1'); },
+      async (d) => { await space(d, 'a'); await act(d, '1'); await act(d, '2'); },
+    );
+    expect((await db.all('SELECT id FROM audit_log')).length).toBe(2);
+    expect(await labels(store)).toEqual(['antes-de-pasar-a-opfs']);
+  });
+
+  it('dos libros distintos: se abre el de más historia, el otro se guarda entero y se avisa', async () => {
+    const { db, store } = await both(
+      async (d) => { await space(d, 'corto'); await act(d, '1'); },
+      async (d) => { await space(d, 'largo'); await act(d, '5'); await act(d, '6'); },
+    );
+    expect(await spaces(db)).toEqual(['largo']);
+    expect(db.storage.otherBook).toBe(true);
+    expect(await labels(store)).toEqual(['otro-libro']);
+    const kept = (await store.keys())[0]!;
+    const { driver } = await openImage((await store.get(kept))!, () => fakeWorker(null));
+    open.push(driver);
+    expect(await driver.all('SELECT id FROM workspaces')).toEqual([{ id: 'corto' }]);
+  });
+
+  it('sin sitio para guardar el que se aparta, no se toca ninguno de los dos', async () => {
+    const files = new Map<string, Uint8Array>();
+    const a = await openDatabase({}, make(createMemoryByteStore(), files));
+    await space(a, 'corto');
+    await a.close();
+    const inner = createMemoryByteStore();
+    const b = await openDatabase({}, make(inner, null));
+    await space(b, 'largo');
+    await act(b, '1');
+    await b.close();
+    const full: ByteStore = { ...inner, put: async () => Promise.reject(new Error('lleno')) };
+    const db = await openDatabase({}, make(full, files));
+    open.push(db);
+    expect(await spaces(db)).toEqual(['corto']);
+    expect(db.storage.otherBook).toBe(true);
+    expect(await inner.get('db:main')).toBeDefined();
+  });
+
+  it('IndexedDB tiene el libro pero no se deja leer: error, nunca un libro en blanco', async () => {
+    const inner = createMemoryByteStore();
+    const first = await openDatabase({}, make(inner, null));
+    await space(first, 'a');
+    await first.close();
+    const broken: ByteStore = { ...inner, get: async () => Promise.reject(new Error('UnknownError')) };
+    for (const files of [null, new Map<string, Uint8Array>()]) {
+      await expect(openDatabase({}, make(broken, files))).rejects.toMatchObject({ code: 'storage_unavailable' });
+    }
+    // Ni siquiera se deja abrir, y consta que había un libro.
+    for (const files of [null, new Map<string, Uint8Array>()]) {
+      await expect(openDatabase({}, make(null, files, { bookMarker: flag(true) }))).rejects.toMatchObject({ code: 'storage_unavailable' });
+    }
+  });
+
+  it('OPFS tiene archivos con datos aunque falte la marca: si no abre, error', async () => {
+    const options = make(createMemoryByteStore(), null, { opfsHasFiles: async () => true });
+    await expect(openDatabase({}, options)).rejects.toMatchObject({ code: 'storage_unavailable' });
+  });
+
+  it('consta que había un libro y ya no está: abre uno nuevo, pero lo dice', async () => {
+    const bookMarker = flag();
+    const store = createMemoryByteStore();
+    const first = await openDatabase({}, make(store, null, { bookMarker }));
+    expect(first.storage.lost).toBe(false);
+    expect(bookMarker.get()).toBe(false); // vacío no es un libro
+    await space(first, 'a');
+    await first.close();
+    await (await openDatabase({}, make(store, null, { bookMarker }))).close();
+    expect(bookMarker.get()).toBe(true);
+    const gone = await openDatabase({}, make(createMemoryByteStore(), new Map(), { bookMarker }));
+    open.push(gone);
+    expect(gone.storage.lost).toBe(true);
+  });
+
+  it('al esconder la pestaña guarda lo pendiente sin esperar', async () => {
+    const store = createMemoryByteStore();
+    const listeners = new Map<string, () => void>();
+    const lifecycle = { addEventListener: (t: string, f: () => void) => void listeners.set(t, f), removeEventListener: () => undefined } as never;
+    const db = await openDatabase({}, make(store, null, { lifecycle, spawnWorker: () => fakeWorker(store, 60_000) }));
+    open.push(db);
+    await space(db, 'a');
+    expect(await store.get('db:main')).toBeUndefined();
+    listeners.get('pagehide')!();
+    await waitFor(async () => (await store.get('db:main')) !== undefined);
+  });
+
+  it('un volcado que falla se reintenta solo, y mientras tanto no se cede el libro a otra pestaña', async () => {
+    const inner = createMemoryByteStore();
+    let fail = false;
+    const store: ByteStore = { ...inner, put: (k, v) => (fail ? Promise.reject(new Error('lleno')) : inner.put(k, v)) };
+    const errors: string[] = [];
+    const db = await openDatabase({ onPersistError: (m) => errors.push(m) }, make(store, null));
+    open.push(db);
+    fail = true;
+    await space(db, 'a');
+    await expect(db.flush()).rejects.toMatchObject({ code: 'not_saved' });
+    await expect((db as unknown as WasmDriver).release()).rejects.toMatchObject({ code: 'not_saved' });
+    expect(await spaces(db)).toEqual(['a']); // sigue abierta y con lo suyo
+    expect(errors).toContain('lleno');
+    fail = false;
+    const saved = async () => {
+      const { driver } = await openImage((await inner.get('db:main'))!, () => fakeWorker(null));
+      const n = (await driver.all('SELECT id FROM workspaces')).length;
+      await driver.close();
+      return n === 1;
+    };
+    await waitFor(saved, 4000);
   });
 });
 

@@ -175,6 +175,11 @@ textarea.ui-edit__input { resize: vertical; field-sizing: content; min-block-siz
 @media (prefers-reduced-motion: no-preference) { .ui-detail__history::details-content { transition: block-size var(--motion-effects), content-visibility var(--motion-effects) allow-discrete; } }
 .ui-detail__history[open]::details-content { block-size: auto; }
 
+/* ---------- Los cambios de una cosa ---------- */
+.ui-changes { display: grid; gap: var(--s-3); margin: 0; padding: 0; list-style: none; font: var(--type-body-sm); }
+.ui-changes > li { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr); gap: var(--s-3); overflow-wrap: anywhere; }
+.ui-changes time { color: var(--c-on-surface-variant); }
+
 /* ---------- Medida: cuánto de un tope o de una meta ---------- */
 .ui-meter { position: relative; display: block; block-size: 0.5rem; border-radius: var(--shape-full); overflow: hidden; background: var(--c-surface-container-highest); --mt: var(--c-primary); }
 .ui-meter--warn { --mt: var(--c-warn); }

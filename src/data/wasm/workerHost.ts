@@ -11,12 +11,13 @@ import { DomainError } from '../../core/errors';
 import type { Row, SqlParams, SqlValue } from '../../core/ports';
 import { assertSqliteVersion, DataError, SqlError } from '../errors';
 import { saveSnapshot, type ByteStore } from './idbStore';
-import type {
-  OpenResult,
-  SerializedError,
-  WorkerMessage,
-  WorkerRequest,
-  WorkerRequestBody,
+import {
+  SAHPOOL_DIRECTORY,
+  type OpenResult,
+  type SerializedError,
+  type WorkerMessage,
+  type WorkerRequest,
+  type WorkerRequestBody,
 } from './protocol';
 
 export interface WorkerHostOptions {
@@ -32,7 +33,6 @@ export interface WorkerHostOptions {
 }
 
 export const SAHPOOL_NAME = 'cuadra-sahpool';
-export const SAHPOOL_DIRECTORY = '.cuadra-sahpool';
 
 type Mode = 'opfs' | 'memory-idb' | 'memory';
 
@@ -86,6 +86,8 @@ export function createWorkerHost(options: WorkerHostOptions): WorkerHost {
   let persistedCounter = 0;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let persisting: Promise<void> | null = null;
+  /** Volcados seguidos que fallaron: cada vez se espera más antes del siguiente. */
+  let failures = 0;
 
   const requireDb = (): Database => {
     if (!db) throw new DataError('database_closed');
@@ -104,10 +106,13 @@ export function createWorkerHost(options: WorkerHostOptions): WorkerHost {
       .put(memoryKey, bytes)
       .then(() => {
         persistedCounter = target;
+        failures = 0;
         options.post({ event: 'persisted', bytes: bytes.byteLength });
       })
       .catch((err: unknown) => {
+        failures++;
         options.post({ event: 'persist_error', message: err instanceof Error ? err.message : String(err) });
+        schedulePersist();
       })
       .finally(() => {
         persisting = null;
@@ -121,7 +126,22 @@ export function createWorkerHost(options: WorkerHostOptions): WorkerHost {
     timer = setTimeout(() => {
       timer = null;
       void persistNow();
-    }, persistDelayMs);
+    }, Math.max(persistDelayMs, Math.min(30_000, failures === 0 ? 0 : 500 * 2 ** failures)));
+  }
+
+  function cancelTimer(): void {
+    if (timer) clearTimeout(timer);
+    timer = null;
+  }
+
+  /** Guarda lo pendiente. `not_saved` si no pudo: sigue en memoria y se reintenta. */
+  async function flush(): Promise<void> {
+    cancelTimer();
+    await persistNow();
+    if (mode === 'memory-idb' && writeCounter !== persistedCounter && autocommit()) {
+      schedulePersist();
+      throw new DataError('not_saved');
+    }
   }
 
   function bindParams(stmt: PreparedStatement, params: SqlParams | undefined): void {
@@ -168,26 +188,146 @@ export function createWorkerHost(options: WorkerHostOptions): WorkerHost {
     return sqlite3!.capi.sqlite3_changes(requireDb().pointer!);
   }
 
-  /**
-   * OPFS vacío pero con un libro en IndexedDB: el navegador no tenía OPFS (o falló) y ahora sí. Se copia a OPFS antes
-   * de abrir; sin esto la app arrancaría con un libro en blanco y los datos seguirían, invisibles, en IndexedDB.
-   */
-  async function adoptMemoryBook(target: SAHPoolUtil, filename: string): Promise<{ store: ByteStore; bytes: Uint8Array } | null> {
-    const from = await options.openByteStore().catch(() => null);
-    const bytes = from === null ? undefined : await from.get(memoryKey);
-    if (from === null || bytes === undefined || bytes.byteLength === 0) return null;
-    await target.importDb(filename, bytes);
-    return { store: from, bytes };
+  function openImageDb(bytes: Uint8Array | undefined): Database {
+    const image = new sqlite3!.oo1.DB(':memory:', 'c');
+    if (bytes === undefined || bytes.byteLength === 0) return image;
+    try {
+      const p = sqlite3!.wasm.allocFromTypedArray(bytes);
+      const flags = sqlite3!.capi.SQLITE_DESERIALIZE_FREEONCLOSE | sqlite3!.capi.SQLITE_DESERIALIZE_RESIZEABLE;
+      image.checkRc(sqlite3!.capi.sqlite3_deserialize(image.pointer!, 'main', p, bytes.byteLength, bytes.byteLength, flags));
+      return image;
+    } catch (err) {
+      image.close();
+      throw err;
+    }
   }
 
-  /** El libro ya vive en OPFS: el de IndexedDB pasa a copia automática para que nunca se abra como un segundo libro. */
-  async function retireMemoryBook(book: { store: ByteStore; bytes: Uint8Array }): Promise<void> {
+  interface StoredBook {
+    store: ByteStore;
+    bytes: Uint8Array;
+  }
+
+  /**
+   * El libro que haya en IndexedDB, o null. Si no se deja leer, error: seguir sin mirarlo enseñaría un libro en blanco
+   * con el de verdad al lado. Si ni se puede preguntar, solo es un error cuando consta que había un libro.
+   */
+  async function storedBook(expected: boolean): Promise<StoredBook | null> {
+    let from: ByteStore | null;
     try {
-      await saveSnapshot(book.store, 'antes-de-pasar-a-opfs', book.bytes);
-      await book.store.delete(memoryKey);
-    } catch {
-      // Se queda donde estaba: OPFS ya tiene el libro y es el que se abre.
+      from = await options.openByteStore();
+    } catch (err) {
+      if (expected) throw new DataError('storage_unavailable', err instanceof Error ? err.message : String(err));
+      return null;
     }
+    if (from === null) {
+      if (expected) throw new DataError('storage_unavailable', 'IndexedDB no responde');
+      return null;
+    }
+    let bytes: Uint8Array | undefined;
+    try {
+      bytes = await from.get(memoryKey);
+    } catch (err) {
+      throw new DataError('storage_unavailable', err instanceof Error ? err.message : String(err), { stored: true });
+    }
+    return bytes === undefined || bytes.byteLength === 0 ? null : { store: from, bytes };
+  }
+
+  /** Lo que un libro dice de sí mismo sin saber su versión: estas dos tablas están desde la primera. */
+  function historyOf(book: Database): { empty: boolean; actions: number; last: string | null; has: (id: string | null) => boolean } {
+    try {
+      const actions = Number(book.selectValue('SELECT COUNT(*) FROM audit_log'));
+      const last = book.selectValue('SELECT MAX(id) FROM audit_log') as string | null;
+      const empty = actions === 0 && Number(book.selectValue('SELECT COUNT(*) FROM workspaces')) === 0;
+      return { empty, actions, last, has: (id) => id !== null && book.selectValue('SELECT 1 FROM audit_log WHERE id = ?', [id]) !== undefined };
+    } catch {
+      return { empty: book.selectValue('SELECT COUNT(*) FROM sqlite_schema') === 0, actions: 0, last: null, has: () => false };
+    }
+  }
+
+  const SAME_BOOK = 'antes-de-pasar-a-opfs';
+  const OTHER_BOOK = 'otro-libro';
+
+  /** Quita de IndexedDB un libro que no es el que se abre. Antes queda guardado: nunca se abre como un segundo libro. */
+  async function setAside(book: StoredBook, label: string): Promise<boolean> {
+    try {
+      await saveSnapshot(book.store, label, book.bytes);
+      await book.store.delete(memoryKey);
+      return true;
+    } catch {
+      return false; // se queda donde estaba
+    }
+  }
+
+  async function importBook(target: SAHPoolUtil, filename: string, bytes: Uint8Array): Promise<void> {
+    await target.importDb(filename, bytes);
+    db = new target.OpfsSAHPoolDb(filename);
+    try {
+      db.selectValue('PRAGMA schema_version');
+    } catch (err) {
+      // La copia no se lee: fuera de OPFS, para no tomarla por el libro la próxima vez. El original no se tocó.
+      db.close();
+      db = null;
+      target.unlink(filename);
+      throw err;
+    }
+  }
+
+  /**
+   * Abre el libro de OPFS mirando antes si en IndexedDB hay otro (el navegador no daba OPFS y ahora sí, o al revés). Si
+   * solo hay ese, se pasa. Si están los dos: el vacío no cuenta, el que contiene al otro gana y, si son distintos, el de
+   * más historia. El que no se abre queda siempre guardado.
+   */
+  async function openOpfs(target: SAHPoolUtil, filename: string, expected: boolean): Promise<{ restored: boolean; otherBook: boolean }> {
+    const exists = target.getFileNames().includes(filename);
+    const stored = await storedBook(expected && !exists);
+    if (!exists && stored !== null) {
+      await importBook(target, filename, stored.bytes);
+      await setAside(stored, SAME_BOOK);
+      return { restored: true, otherBook: false };
+    }
+    const current = new target.OpfsSAHPoolDb(filename);
+    db = current;
+    if (stored === null) return { restored: false, otherBook: false };
+
+    const here = historyOf(current);
+    let there: ReturnType<typeof historyOf>;
+    let verdict: 'here' | 'there';
+    let same: boolean;
+    let other: Database | null = null;
+    try {
+      other = openImageDb(stored.bytes);
+      there = historyOf(other);
+      const older = there.empty || here.has(there.last);
+      const newer = !older && (here.empty || there.has(here.last));
+      same = older || newer;
+      verdict = older ? 'here' : newer || there.actions > here.actions ? 'there' : 'here';
+    } catch {
+      await setAside(stored, OTHER_BOOK); // no se lee: se guarda tal cual, por si alguien puede
+      return { restored: false, otherBook: true };
+    } finally {
+      other?.close();
+    }
+    if (verdict === 'here') {
+      if (there.empty) {
+        await stored.store.delete(memoryKey).catch(() => undefined);
+        return { restored: false, otherBook: false };
+      }
+      await setAside(stored, same ? SAME_BOOK : OTHER_BOOK);
+      return { restored: false, otherBook: !same };
+    }
+    if (!here.empty) {
+      try {
+        await saveSnapshot(stored.store, same ? SAME_BOOK : OTHER_BOOK, sqlite3!.capi.sqlite3_js_db_export(current.pointer!));
+      } catch {
+        return { restored: false, otherBook: true }; // sin dónde guardar el que se quita, no se cambia
+      }
+    }
+    current.close();
+    db = null;
+    target.unlink(filename); // si se corta aquí, el próximo arranque lo pasa desde IndexedDB
+    await importBook(target, filename, stored.bytes);
+    await stored.store.delete(memoryKey).catch(() => undefined);
+    return { restored: true, otherBook: !same };
   }
 
   async function open(body: Extract<WorkerRequestBody, { op: 'open' }>): Promise<OpenResult> {
@@ -197,6 +337,7 @@ export function createWorkerHost(options: WorkerHostOptions): WorkerHost {
     assertSqliteVersion(version, options.minSqliteVersion);
 
     let restored = false;
+    let otherBook = false;
     if (body.mode === 'opfs') {
       pool ??= await sqlite3.installOpfsSAHPoolVfs({
         name: SAHPOOL_NAME,
@@ -205,43 +346,17 @@ export function createWorkerHost(options: WorkerHostOptions): WorkerHost {
         preserveOnInitFailure: true,
       });
       if (pool.isPaused()) await pool.unpauseVfs();
-      const adopted = pool.getFileNames().includes(body.filename) ? null : await adoptMemoryBook(pool, body.filename);
-      db = new pool.OpfsSAHPoolDb(body.filename);
+      ({ restored, otherBook } = await openOpfs(pool, body.filename, body.expectBook === true));
       mode = 'opfs';
-      if (adopted !== null) {
-        try {
-          db.selectValue('PRAGMA schema_version');
-        } catch (err) {
-          // La copia no se lee: fuera de OPFS, para no tomarla por el libro la próxima vez. El original no se tocó.
-          db.close();
-          db = null;
-          pool.unlink(body.filename);
-          throw err;
-        }
-        restored = true;
-        await retireMemoryBook(adopted);
-      }
     } else {
-      store = body.mode === 'image' ? null : await options.openByteStore().catch(() => null);
-      db = new sqlite3.oo1.DB(':memory:', 'c');
+      const stored = body.mode === 'image' ? null : await storedBook(body.expectBook === true);
+      store = body.mode === 'image' ? null : (stored?.store ?? (await options.openByteStore().catch(() => null)));
+      db = openImageDb(body.mode === 'image' ? body.image : stored?.bytes);
       mode = store ? 'memory-idb' : 'memory';
-      const bytes = store ? await store.get(memoryKey) : body.image;
-      if (bytes && bytes.byteLength > 0) {
-        const p = sqlite3.wasm.allocFromTypedArray(bytes);
-        const rc = sqlite3.capi.sqlite3_deserialize(
-          db.pointer!,
-          'main',
-          p,
-          bytes.byteLength,
-          bytes.byteLength,
-          sqlite3.capi.SQLITE_DESERIALIZE_FREEONCLOSE | sqlite3.capi.SQLITE_DESERIALIZE_RESIZEABLE,
-        );
-        db.checkRc(rc);
-        restored = true;
-      }
+      restored = stored !== null;
     }
 
-    const current = db;
+    const current = requireDb();
     current.exec('PRAGMA foreign_keys = ON');
     current.exec(mode === 'opfs' ? 'PRAGMA journal_mode = TRUNCATE' : 'PRAGMA journal_mode = MEMORY');
     current.exec('PRAGMA busy_timeout = 3000');
@@ -257,14 +372,12 @@ export function createWorkerHost(options: WorkerHostOptions): WorkerHost {
         sqliteVersion: version,
       },
       restored,
+      otherBook,
     };
   }
 
   async function shutdown(): Promise<void> {
-    if (timer) {
-      clearTimeout(timer);
-      timer = null;
-    }
+    cancelTimer();
     if (db) {
       await persistNow();
       db.close();
@@ -354,13 +467,12 @@ export function createWorkerHost(options: WorkerHostOptions): WorkerHost {
         return { result: bytes, transfer: [bytes.buffer] };
       }
       case 'flush':
-        if (timer) {
-          clearTimeout(timer);
-          timer = null;
-        }
-        await persistNow();
+        await flush();
         return { result: undefined };
       case 'pause':
+        if (db) await flush();
+        // Sin dónde guardar, cederlo es perderlo.
+        if (db && mode === 'memory' && !historyOf(db).empty) throw new DataError('not_saved');
         await shutdown();
         if (pool && !pool.isPaused()) pool.pauseVfs();
         return { result: undefined };

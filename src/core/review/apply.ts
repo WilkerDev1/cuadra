@@ -3,9 +3,10 @@
 import { loadBooks } from '../books/context';
 import type { Chart } from '../books/chart';
 import { accountRecord, storeCatalog } from '../books/start';
-import { DomainError, type ErrorCode } from '../errors';
+import { DomainError } from '../errors';
+import { normalizeTaxId } from '../fiscal/tax-id';
 import { runSeries, type SqlExecutor } from '../ports';
-import { groupFieldValues, insertSql, recordValues, selectColumns, type FieldOptionRecord, type FieldValueRecord, type TransactionRecord } from '../sql/rows';
+import { groupFieldValues, insertSql, recordValues, selectColumns, type FieldOptionRecord, type FieldValueRecord, type TransactionRecord, type TransactionTaxRecord } from '../sql/rows';
 import { buildSearchText, normalizeSearch } from '../text';
 import type { AuditRecordInput } from '../services/audit';
 import { checkEntry, insertEntry } from '../services/books';
@@ -14,13 +15,21 @@ import { insertOptionsTx } from '../services/fields';
 import { applyEffects, linksOf, rulesFor, type MovementChange, type MovementLinks } from '../services/movement-guard';
 import { insertMovements } from '../services/transactions';
 import { assertLeg, assertValues, draftLegs, fieldValueEquals, normalizeValues, type WorkspaceContext } from '../services/validation';
-import type { Direction, FieldValue, FieldValues, Id, LedgerAccount } from '../types';
+import { columnsOf, patchContact } from '../services/contacts';
+import { canonicalVouchers, syncVoucherWrites } from '../services/voucher-store';
+import { readBreakdown, resolveTaxes, sameTaxes, taxRejected } from '../tax-math';
+import type { Contact, Direction, FieldValue, FieldValues, Id, LedgerAccount, TaxAmount } from '../types';
 import type { UowCtx } from '../uow';
-import { movementRef, type MovementRef, type Proposal, type ProposalLine, type ReviewEntryLine, type ReviewOp, type ReviewOption, type ReviewQuestion } from './types';
+import { loadSheets, sheetOf, taxValue } from './collect';
+import {
+  BLANK_SHEET, movementRef, sheetPath, sheetValue,
+  type MovementRef, type OptionSheet, type Proposal, type ProposalLine, type ReviewEntryLine, type ReviewFile, type ReviewOp, type ReviewOption, type ReviewQuestion, type ReviewTax,
+} from './types';
 
 interface Leg {
   row: TransactionRecord;
   values: FieldValues;
+  taxes: TaxAmount[];
 }
 /** Una propuesta con lo que hace falta para aplicarla. */
 export interface Judged extends Proposal {
@@ -28,6 +37,10 @@ export interface Judged extends Proposal {
   legs: Leg[];
   /** Valores ya traducidos a las opciones de este libro. */
   values: Record<Id, FieldValue | null>;
+  /** Impuestos ya traducidos a los de este libro. */
+  taxes: TaxAmount[];
+  /** En 'option', lo que falta por cambiar y en cuál. */
+  sheet: { optionId: Id; contact: boolean; patch: Partial<OptionSheet> } | null;
 }
 export interface Judgement {
   items: Judged[];
@@ -39,15 +52,44 @@ export interface Judgement {
   links: ReadonlyMap<Id, MovementLinks>;
 }
 
-const codeOf = (fn: () => void): ErrorCode | null => {
+/** Lo que impediría hacerlo, sin hacerlo. */
+const whyNot = (fn: () => void): DomainError | null => {
   try {
     fn();
     return null;
   } catch (e) {
-    if (e instanceof DomainError) return e.code;
+    if (e instanceof DomainError) return e;
     throw e;
   }
 };
+const FINE = { state: 'ready' as const, reason: null, details: null };
+const verdict = (why: DomainError | null): Pick<Proposal, 'state' | 'reason' | 'details'> => (why === null ? FINE : { state: 'blocked', reason: why.code, details: why.details ?? null });
+
+/** Los nombres y documentos que ya tiene alguien, contando los que se van repartiendo en este archivo. */
+async function takenNames(tx: SqlExecutor, ws: WorkspaceContext, ops: ReadonlyArray<Extract<ReviewOp, { op: 'option' }>>) {
+  const key = (fieldId: Id, label: string) => `${fieldId}|${normalizeSearch(label)}`;
+  const names = new Map([...ws.options.values()].filter((o) => o.deactivated_at === null).map((o) => [key(o.field_id, o.label), o.id]));
+  const asked = ops.flatMap((o) => (o.set.taxId == null ? [] : [normalizeTaxId(o.set.taxId.kind, o.set.taxId.value)]));
+  const rows =
+    asked.length === 0
+      ? []
+      : await tx.all<{ id: Id; tax_id: string }>(
+          `SELECT o.id, c.tax_id FROM contacts c JOIN field_options o ON o.id = c.option_id
+           WHERE c.workspace_id = ? AND o.merged_into_id IS NULL AND c.tax_id IN (SELECT value FROM json_each(?))`,
+          [ws.workspace.id, JSON.stringify(asked)],
+        );
+  const taxIds = new Map(rows.map((r) => [r.tax_id, r.id]));
+  const claim = (taken: Map<string, Id>, what: string, id: Id, error: () => DomainError) => {
+    const other = taken.get(what);
+    if (other !== undefined && other !== id) throw error();
+    taken.set(what, id);
+  };
+  return {
+    name: (id: Id, fieldId: Id, label: string, contact: boolean) =>
+      claim(names, key(fieldId, label), id, () => (contact ? new DomainError('contact_exists', { reason: 'name', name: label }) : new DomainError('duplicate_label', { entity: 'option', label }))),
+    taxId: (id: Id, value: string) => claim(taxIds, value, id, () => new DomainError('contact_exists', { reason: 'same_tax_id' })),
+  };
+}
 
 /** Opción del archivo → la de este libro: la misma, aquella con la que se fusionó, o la que se llama igual. */
 function matchOptions(ws: WorkspaceContext, options: readonly ReviewOption[]): { map: Map<Id, Id>; missing: Map<Id, ReviewOption> } {
@@ -67,6 +109,26 @@ function matchOptions(ws: WorkspaceContext, options: readonly ReviewOption[]): {
   }
   return { map, missing };
 }
+
+/** Impuesto del archivo → el de este libro: el mismo, o el de la misma clave (sin clave, el mismo nombre) y tasa. */
+function matchTaxes(ws: WorkspaceContext, taxes: readonly ReviewTax[]): (id: Id) => Id | undefined {
+  const own = [...ws.taxes.values()];
+  const map = new Map(
+    taxes.map((x) => [
+      x.id,
+      own.find((o) => o.kind === x.kind && o.rateBp === x.rateBp && (x.key === null ? o.key === null && normalizeSearch(o.name) === normalizeSearch(x.name) : o.key === x.key))?.id,
+    ]),
+  );
+  return (id) => (ws.taxes.has(id) ? id : map.get(id));
+}
+
+/** Cambiar los impuestos cambia lo que salda en una deuda: pasa por la misma guarda que a mano. */
+const retaxing = (ws: WorkspaceContext, { row, taxes }: Leg, next: readonly TaxAmount[]): MovementChange => {
+  const amountMinor = Number(row.amount_minor);
+  const state = { id: row.id, direction: row.direction as Direction, amountMinor, date: row.date, status: row.status as 'active' };
+  const held = (lines: readonly TaxAmount[]) => readBreakdown(amountMinor, lines, ws.taxes).withheldMinor;
+  return { before: { ...state, withheldMinor: held(taxes) }, after: { ...state, withheldMinor: held(next) } };
+};
 
 const voiding = (legs: readonly Leg[]): MovementChange[] =>
   legs.filter((l) => l.row.status === 'active').map(({ row }) => {
@@ -106,9 +168,15 @@ async function loadMovements(tx: SqlExecutor, workspaceId: Id, ids: readonly Id[
       [JSON.stringify([...new Set(rows.map((r) => r.id))])],
     ),
   );
+  const taxes = new Map<Id, TaxAmount[]>();
+  for (const x of await tx.all<TransactionTaxRecord>(
+    `SELECT ${selectColumns('transaction_taxes', 'x')} FROM json_each(?) j CROSS JOIN transaction_taxes x ON x.transaction_id = j.value ORDER BY x.transaction_id, x.tax_id`, [json],
+  )) {
+    taxes.set(x.transaction_id, [...(taxes.get(x.transaction_id) ?? []), { taxId: x.tax_id, baseMinor: Number(x.base_minor), amountMinor: Number(x.amount_minor) }]);
+  }
   const legs = new Map<Id, Leg[]>();
   for (const { asked, ...row } of rows) {
-    const leg: Leg = { row, values: values.get(row.id) ?? {} };
+    const leg: Leg = { row, values: values.get(row.id) ?? {}, taxes: taxes.get(row.id) ?? [] };
     const list = legs.get(asked) ?? [];
     legs.set(asked, list);
     // Primero el que se nombra.
@@ -129,10 +197,10 @@ async function loadMovements(tx: SqlExecutor, workspaceId: Id, ids: readonly Id[
   return { legs, seals };
 }
 
-export async function judge(tx: SqlExecutor, ws: WorkspaceContext, ops: readonly ReviewOp[], fileOptions: readonly ReviewOption[]): Promise<Judgement> {
+export async function judge(tx: SqlExecutor, ws: WorkspaceContext, { ops, options: fileOptions, taxes: fileTaxes = [] }: Pick<ReviewFile, 'ops' | 'options' | 'taxes'>): Promise<Judgement> {
   const workspaceId = ws.workspace.id;
   const { map, missing } = matchOptions(ws, fileOptions);
-  const targets = [...new Set(ops.flatMap((o) => (o.op === 'add' || o.op === 'journal' ? [] : [o.transactionId])))];
+  const targets = [...new Set(ops.flatMap((o) => (o.op === 'add' || o.op === 'journal' || o.op === 'option' ? [] : [o.transactionId])))];
   const { legs, seals } = await loadMovements(tx, workspaceId, targets);
   const addIds = ops.flatMap((o) => (o.op === 'add' ? [o.id, ...(o.otherId === undefined ? [] : [o.otherId])] : []));
   const taken = new Map(
@@ -141,11 +209,12 @@ export async function judge(tx: SqlExecutor, ws: WorkspaceContext, ops: readonly
 
   // Anular pasa por la misma guarda que a mano: deudas, conciliaciones y compras divididas, que se anulan enteras.
   const voids = ops.flatMap((o) => (o.op === 'void' ? voiding(legs.get(o.transactionId) ?? []) : []));
-  const links = await linksOf(tx, voids.map((v) => v.before.id));
-  const voidReason = (own: readonly Leg[]): ErrorCode | null => {
+  const retaxed = ops.flatMap((o) => (o.op === 'taxes' ? [o.transactionId] : []));
+  const links = await linksOf(tx, [...new Set([...voids.map((v) => v.before.id), ...retaxed])]);
+  const voidReason = (own: readonly Leg[]): DomainError | null => {
     const parts = new Set(own.flatMap((l) => links.get(l.row.id)?.split?.partIds ?? []));
     const ids = new Set(own.map((l) => l.row.id));
-    return codeOf(() => rulesFor(links, voids.filter((v) => ids.has(v.before.id) || parts.has(v.before.id)), ws.closedThrough));
+    return whyNot(() => rulesFor(links, voids.filter((v) => ids.has(v.before.id) || parts.has(v.before.id)), ws.closedThrough));
   };
   const entryIds = ops.flatMap((o) => (o.op === 'journal' ? [o.id] : []));
   const chart = entryIds.length === 0 ? null : (await loadBooks(tx, workspaceId)).chart;
@@ -157,7 +226,7 @@ export async function judge(tx: SqlExecutor, ws: WorkspaceContext, ops: readonly
 
   const translate = (values: Readonly<Record<Id, FieldValue | null>>): Record<Id, FieldValue | null> =>
     Object.fromEntries(
-      Object.entries(normalizeValues(values)).map(([k, v]) => [k, v?.type === 'list' ? { type: 'list', optionId: map.get(v.optionId) ?? v.optionId } : v]),
+      Object.entries(canonicalVouchers(ws, normalizeValues(values))).map(([k, v]) => [k, v?.type === 'list' ? { type: 'list', optionId: map.get(v.optionId) ?? v.optionId } : v]),
     );
   /** Las opciones por crear valen como si ya estuvieran. */
   const known: WorkspaceContext = {
@@ -175,72 +244,139 @@ export async function judge(tx: SqlExecutor, ws: WorkspaceContext, ops: readonly
     return { path, old, new: next, ...(label === undefined ? {} : { label }) };
   };
 
+  const taxOf = matchTaxes(ws, fileTaxes);
+  const taxName = new Map(fileTaxes.map((x) => [x.id, x.name]));
+  /** Con los ids de este libro, y sin ellos los que no tiene. */
+  const translateTaxes = (taxes: readonly TaxAmount[]): TaxAmount[] => taxes.map((x) => ({ ...x, taxId: taxOf(x.taxId) ?? x.taxId }));
+  const settleTaxes = (movement: { amountMinor: number; direction: Direction; date: string }, taxes: readonly TaxAmount[], keep: readonly TaxAmount[] = []): TaxAmount[] => {
+    if (taxes.some((x) => !ws.taxes.has(x.taxId))) throw new DomainError('tax_not_applicable', { reason: 'unknown' });
+    return resolveTaxes({ ...movement, taxes, keep: new Set(keep.map((x) => x.taxId)) }, ws.taxes);
+  };
+  const taxLines = (old: readonly TaxAmount[], next: readonly TaxAmount[]): ProposalLine[] =>
+    [...new Set([...old, ...next].map((x) => x.taxId))].flatMap((id) => {
+      const [a, b] = [old, next].map((list) => taxValue(list.find((x) => x.taxId === id)));
+      return JSON.stringify(a) === JSON.stringify(b) ? [] : [{ path: `tax:${id}`, name: ws.taxes.get(id)?.name ?? taxName.get(id) ?? '', old: a!, new: b! }];
+    });
+
+  // Nombres y fichas.
+  const optionOf = (id: Id): Id | undefined => map.get(id) ?? (ws.options.has(id) ? (ws.options.get(id)!.merged_into_id ?? id) : undefined);
+  const optionOps = ops.flatMap((o) => (o.op === 'option' ? [o] : []));
+  const sheets = await loadSheets(tx, optionOps.flatMap((o) => optionOf(o.optionId) ?? []));
+  const claimed = await takenNames(tx, ws, optionOps);
+
   const items = ops.map((op, index): Judged => {
-    const base = { index, op: op.op, source: op, reason: null, toAccountId: null, legs: [] as Leg[], values: {} as Record<Id, FieldValue | null>, lines: [] as ProposalLine[], movement: null, entry: null };
+    const base = { index, op: op.op, source: op, ...FINE, toAccountId: null, legs: [] as Leg[], values: {} as Record<Id, FieldValue | null>, taxes: [] as TaxAmount[], sheet: null, lines: [] as ProposalLine[], movement: null, option: null, entry: null };
+    if (op.op === 'option') return { ...base, ...judgeOption(op) };
     if (op.op === 'journal') {
       const { id, date, memo } = op;
       const match = matchLedger(chart!, op.lines);
       const entry = { id, date, memo, lines: match.lines, totalMinor: match.lines.reduce((n, l) => n + l.debitMinor, 0) };
       const own = entries.get(id);
       if (own !== undefined) return { ...base, entry, state: own === workspaceId ? 'already' : 'blocked', reason: own === workspaceId ? null : 'workspace_mismatch' };
-      const reason = codeOf(() => checkEntry(match.chart, ws.closedThrough, entry));
-      return { ...base, entry, state: reason === null ? 'ready' : 'blocked', reason };
+      return { ...base, entry, ...verdict(whyNot(() => checkEntry(match.chart, ws.closedThrough, entry))) };
     }
     if (op.op === 'add') {
       const values = translate(op.draft.values ?? {});
+      const taxes = translateTaxes('taxes' in op.draft ? ((op.draft.taxes ?? []) as TaxAmount[]) : []);
       const [first, second] = draftLegs({ ...op.draft, values: op.draft.values ?? {} });
       const movement: MovementRef = {
         id: op.id, seq: 0, accountId: first!.accountId, kind: first!.kind, direction: first!.direction, amountMinor: first!.amountMinor, date: first!.date, description: first!.description,
       };
       const item = {
-        ...base, values, movement, toAccountId: second?.accountId ?? null,
-        lines: Object.entries(values).map(([k, v]) => line(`field:${k}`, null, v)),
+        ...base, values, taxes, movement, toAccountId: second?.accountId ?? null,
+        lines: [...Object.entries(values).map(([k, v]) => line(`field:${k}`, null, v)), ...taxLines([], taxes)],
       };
       const used = taken.get(op.id) ?? (op.otherId === undefined ? undefined : taken.get(op.otherId));
       if (used !== undefined) return used === workspaceId ? { ...item, state: 'already' } : { ...item, state: 'blocked', reason: 'workspace_mismatch' };
-      const reason =
-        second !== undefined && second.accountId === first!.accountId
-          ? 'transfer_same_account'
-          : codeOf(() => {
-              for (const leg of second === undefined ? [first!] : [first!, second]) assertLeg(known, leg, { isNew: true, rawValues: values });
-            });
-      return { ...item, state: reason === null ? 'ready' : 'blocked', reason };
+      return {
+        ...item,
+        ...verdict(
+          whyNot(() => {
+            if (second !== undefined && second.accountId === first!.accountId) throw new DomainError('transfer_same_account');
+            for (const leg of second === undefined ? [first!] : [first!, second]) assertLeg(known, leg, { isNew: true, rawValues: values });
+            settleTaxes(first!, taxes);
+          }),
+        ),
+      };
     }
 
     const found = legs.get(op.transactionId);
     // De una transferencia habla su lado de salida; una propuesta sobre el otro no la hizo Cuadra.
     if (found === undefined || (found[0]!.row.kind === 'transfer' && found[0]!.row.direction === 'in')) return { ...base, state: 'blocked', reason: 'not_found' };
-    const { row, values: current } = found[0]!;
+    const { row, values: current, taxes: currentTaxes } = found[0]!;
     const item = { ...base, legs: found, movement: movementRef(row) };
     let values = item.values;
+    let taxes = item.taxes;
     let already = false;
-    let reason: ErrorCode | null = null;
+    let why: DomainError | null = null;
     if (op.op === 'classify') {
       values = translate(op.values);
       item.lines = Object.entries(values).map(([k, v]) => line(`field:${k}`, current[k] ?? null, v));
       already = found.every((l) => Object.entries(values).every(([k, v]) => fieldValueEquals(l.values[k], v)));
-      reason = codeOf(() => assertValues(known, values, current));
+      why = whyNot(() => assertValues(known, values, current));
     } else if (op.op === 'note') {
       if (op.description !== undefined) item.lines.push(line('description', row.description, op.description));
       if (op.notes !== undefined) item.lines.push(line('notes', row.notes, op.notes));
       already = item.lines.every((l) => l.old === l.new);
+    } else if (op.op === 'taxes') {
+      taxes = translateTaxes(op.taxes);
+      item.lines = taxLines(currentTaxes, taxes);
+      already = sameTaxes(currentTaxes, taxes);
+      const movement = { amountMinor: Number(row.amount_minor), direction: row.direction as Direction, date: row.date };
+      why = whyNot(() => {
+        if (row.kind !== 'income' && row.kind !== 'expense') throw taxRejected('movement');
+        taxes = settleTaxes(movement, taxes, currentTaxes);
+        rulesFor(links, [retaxing(ws, found[0]!, taxes)], ws.closedThrough);
+      });
     } else {
       item.lines = [line('status', row.status, 'voided'), ...(op.reason === null ? [] : [line('void_reason', row.void_reason, op.reason)])];
       already = row.status === 'voided';
-      if (!already) reason = voidReason(found);
+      if (!already) why = voidReason(found);
     }
-    if (already) return { ...item, values, state: 'already' };
-    if (ws.closedThrough !== null && found.some((l) => l.row.date <= ws.closedThrough!)) reason = 'period_closed';
-    else if (row.status === 'voided') reason = 'already_voided';
-    if (reason !== null) return { ...item, values, state: 'blocked', reason };
+    if (already) return { ...item, values, taxes, state: 'already' };
+    if (ws.closedThrough !== null && found.some((l) => l.row.date <= ws.closedThrough!)) why = new DomainError('period_closed');
+    else if (row.status === 'voided') why = new DomainError('already_voided');
+    if (why !== null) return { ...item, values, taxes, ...verdict(why) };
     const own = seals.get(op.transactionId);
-    return { ...item, values, state: own === undefined || own === op.seal ? 'ready' : 'conflict' };
+    return { ...item, values, taxes, state: own === undefined || own === op.seal ? 'ready' : 'conflict' };
   });
   return { items, options: map, missing, links };
+
+  function judgeOption(op: Extract<ReviewOp, { op: 'option' }>): Partial<Judged> & Pick<Judged, 'state'> {
+    const fresh = missing.get(op.optionId);
+    const targetId = optionOf(op.optionId);
+    const own = targetId === undefined ? undefined : ws.options.get(targetId);
+    const fieldId = own?.field_id ?? fresh?.fieldId;
+    const isContact = fieldId !== undefined && ws.fields.get(fieldId)?.role === 'contact';
+    const keys = Object.keys(op.set) as Array<keyof OptionSheet>;
+    // La ficha es solo de los contactos.
+    if (fieldId === undefined || (!isContact && keys.some((k) => k !== 'label'))) return verdict(new DomainError('not_found'));
+    const label = own?.label ?? fresh!.label;
+    const contact = targetId === undefined ? undefined : sheets.get(targetId);
+    const now: OptionSheet = contact === undefined ? { label, ...BLANK_SHEET } : sheetOf(contact);
+    const differs = (a: Partial<OptionSheet>, b: Partial<OptionSheet>, k: keyof OptionSheet) => JSON.stringify(a[k]) !== JSON.stringify(b[k]);
+    const changed = keys.filter((k) => differs(now, op.set, k));
+    const patch: Partial<OptionSheet> = Object.fromEntries(changed.map((k) => [k, op.set[k]]));
+    const item = {
+      option: { id: op.optionId, fieldId, label, contact: isContact, isNew: own === undefined },
+      sheet: { optionId: targetId ?? op.optionId, contact: isContact, patch },
+      lines: keys.map((k) => ({ path: sheetPath(k), old: sheetValue(k, now[k]), new: sheetValue(k, op.set[k]) })),
+    };
+    if (changed.length === 0 && own !== undefined) return { ...item, state: 'already' };
+    const why = whyNot(() => {
+      const { label: name, ...card } = patch;
+      const columns = isContact ? columnsOf(card, { acceptTaxId: true }) : {};
+      if (name !== undefined && own?.deactivated_at === null) claimed.name(item.sheet.optionId, fieldId, name, isContact);
+      if (columns.tax_id != null) claimed.taxId(item.sheet.optionId, columns.tax_id);
+    });
+    if (why !== null) return { ...item, ...verdict(why) };
+    // No hay sello: choca lo que ya no dice lo que decía cuando el contador lo cambió.
+    return { ...item, state: own !== undefined && changed.some((k) => differs(now, op.was, k)) ? 'conflict' : 'ready' };
+  }
 }
 
 /** Solo lo que se enseña. */
-export function proposalOf({ source: _source, legs: _legs, values: _values, ...p }: Judged): Proposal {
+export function proposalOf({ source: _source, legs: _legs, values: _values, taxes: _taxes, sheet: _sheet, ...p }: Judged): Proposal {
   return p;
 }
 
@@ -251,7 +387,7 @@ export async function applyJudged(ctx: UowCtx, ws: WorkspaceContext, judgement: 
 
   // Opciones nuevas, solo las que hacen falta, con el id que les puso el contador.
   const needed = new Map<Id, ReviewOption[]>();
-  for (const id of new Set(chosen.flatMap((c) => Object.values(c.values).flatMap((v) => (v?.type === 'list' ? [v.optionId] : []))))) {
+  for (const id of new Set(chosen.flatMap((c) => [...Object.values(c.values).flatMap((v) => (v?.type === 'list' ? [v.optionId] : [])), ...(c.sheet === null ? [] : [c.sheet.optionId])]))) {
     const o = judgement.missing.get(id);
     if (o !== undefined) needed.set(o.fieldId, [...(needed.get(o.fieldId) ?? []), o]);
   }
@@ -277,9 +413,10 @@ export async function applyJudged(ctx: UowCtx, ws: WorkspaceContext, judgement: 
   const settle = (v: FieldValue | null): FieldValue | null => (v?.type === 'list' && renamed.has(v.optionId) ? { type: 'list', optionId: renamed.get(v.optionId)! } : v);
 
   const voids = chosen.flatMap((c) => (c.source.op === 'void' ? voiding(c.legs) : []));
-  const effects = rulesFor(judgement.links, voids, ws.closedThrough);
+  const retaxed = chosen.flatMap((c) => (c.source.op === 'taxes' ? [retaxing(ws, c.legs[0]!, c.taxes)] : []));
+  const effects = rulesFor(judgement.links, [...voids, ...retaxed], ws.closedThrough);
   const writes: FieldWrite[] = [];
-  const steps: Array<{ sql: string; params: Array<string | null> }> = [];
+  const steps: Array<{ sql: string; params: Array<string | number | null> }> = [];
   for (const c of chosen) {
     if (c.source.op === 'classify') {
       for (const { row, values } of c.legs) {
@@ -299,6 +436,20 @@ export async function applyJudged(ctx: UowCtx, ws: WorkspaceContext, judgement: 
         if (description !== row.description) changes.push({ entityId: row.id, path: 'description', old: row.description, new: description });
         if (notes !== row.notes) changes.push({ entityId: row.id, path: 'notes', old: row.notes, new: notes });
       }
+    } else if (c.source.op === 'taxes') {
+      const { row, taxes: old } = c.legs[0]!;
+      const value = (x: TaxAmount | undefined) => (x === undefined ? null : { baseMinor: x.baseMinor, amountMinor: x.amountMinor });
+      for (const taxId of [...new Set([...old, ...c.taxes].map((x) => x.taxId))].sort()) {
+        const [was, next] = [old, c.taxes].map((list) => value(list.find((x) => x.taxId === taxId)));
+        if (was?.baseMinor === next?.baseMinor && was?.amountMinor === next?.amountMinor) continue;
+        steps.push({ sql: 'DELETE FROM transaction_taxes WHERE transaction_id = ? AND tax_id = ?', params: [row.id, taxId] });
+        if (next != null) {
+          steps.push({ sql: insertSql('transaction_taxes'), params: recordValues('transaction_taxes', { transaction_id: row.id, tax_id: taxId, base_minor: next.baseMinor, amount_minor: next.amountMinor }) as Array<string | number> });
+        }
+        changes.push({ entityId: row.id, path: `tax:${taxId}`, old: was ?? null, new: next ?? null });
+      }
+      steps.push({ sql: 'UPDATE transactions SET updated_at = ? WHERE id = ?', params: [now, row.id] });
+      ctx.touch('transaction_taxes');
     } else if (c.source.op === 'void') {
       for (const { row } of c.legs) {
         steps.push({
@@ -310,18 +461,36 @@ export async function applyJudged(ctx: UowCtx, ws: WorkspaceContext, judgement: 
       }
     }
   }
-  if (writes.length > 0) await writeValues(ctx, writes);
+  if (writes.length > 0) {
+    await writeValues(ctx, writes);
+    await syncVoucherWrites(ctx, ws, writes);
+  }
   for (let i = 0; i < steps.length; i += 500) await runSeries(ctx.tx, steps.slice(i, i + 500));
   if (steps.length > 0) ctx.touch('transactions');
   changes.push(...(await applyEffects(ctx, effects)));
 
-  const adds = chosen.flatMap((c) => (c.source.op === 'add' ? [{ op: c.source, values: c.values }] : []));
+  for (const c of chosen) {
+    if (c.sheet === null || Object.keys(c.sheet.patch).length === 0) continue;
+    const id = renamed.get(c.sheet.optionId) ?? c.sheet.optionId;
+    const { label, ...card } = c.sheet.patch;
+    if (c.sheet.contact) {
+      const contact: Contact = (await loadSheets(ctx.tx, [id])).get(id)!;
+      changes.push(...(await patchContact(ctx, contact, { ...card, ...(label === undefined ? {} : { name: label }) }, { acceptTaxId: true })));
+    } else if (label !== undefined) {
+      await ctx.tx.run('UPDATE field_options SET label = ?, updated_at = ? WHERE id = ?', [label, now, id]);
+      ctx.touch('field_options');
+      changes.push({ entityId: id, path: 'label', old: ws.options.get(id)!.label, new: label });
+    }
+  }
+
+  const adds = chosen.flatMap((c) => (c.source.op === 'add' ? [{ op: c.source, values: c.values, taxes: c.taxes }] : []));
   if (adds.length > 0) {
     // Con el id que ya tienen en la copia del contador: así la siguiente devolución los reconoce. En una transferencia,
     // insertMovements pide primero el grupo y después los dos lados.
     const queue = adds.flatMap(({ op }) => (op.otherId === undefined ? [op.id] : [ctx.ids.next(), op.id, op.otherId]));
-    const drafts = adds.map(({ op, values }) => ({
+    const drafts = adds.map(({ op, values, taxes }) => ({
       ...op.draft,
+      ...(taxes.length === 0 ? {} : { taxes }),
       values: Object.fromEntries(Object.entries(values).flatMap(([k, v]) => (v === null ? [] : [[k, settle(v)!]]))),
     }));
     const inserted = await insertMovements({ ...ctx, ids: { next: () => queue.shift() ?? ctx.ids.next() } }, ws, drafts);
