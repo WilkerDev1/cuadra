@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { ContactSummary, DebtSummary, Tax } from '../../../core';
 import { t } from '../../../i18n';
 import { compute, draftProblems, isBlank, newLine, parsePercent, previewLines, stillWrong, toContent, toInput, type Draft, type DraftLine } from './invoiceDraft';
-import { dueText, firstDate, groupDebts, groupPeople, installmentsOf, lastDate, limitState, positionOf, remindedText, standingOf, statementLabel, whatsAppNumber, whatsAppUrl } from './people';
+import { balanceAfter, dueText, firstDate, groupDebts, groupPeople, installmentsOf, lastDate, lastText, limitState, positionOf, remindedText, standingOf, statementLabel, whatsAppNumber, whatsAppUrl } from './people';
 import { formatQuantity, parseQuantity } from './quantity';
 
 const person = (name: string, b: Partial<ContactSummary>): ContactSummary =>
@@ -140,5 +140,22 @@ describe('deudas', () => {
     expect(firstDate('month', '2026-06-15')).toBe('2026-07-15');
     expect(lastDate('fortnight', '2026-06-30', 3)).toBe('2026-07-31');
     expect(lastDate('month', '2026-07-15', 1)).toBe('2026-07-15');
+  });
+});
+
+describe('mientras se teclea el monto', () => {
+  it('dice en cuánto quedará: más al fiar, menos al cobrar, y nunca por debajo de cero', () => {
+    expect(balanceAfter(2_870_00, 130_00, 'charge')).toBe(3_000_00);
+    expect(balanceAfter(2_870_00, 870_00, 'collect')).toBe(2_000_00);
+    expect(balanceAfter(2_870_00, 5_000_00, 'collect')).toBe(0);
+  });
+});
+
+describe('la última vez', () => {
+  it('se dice en días el último mes y, antes, con su fecha', () => {
+    expect(lastText('2026-12-23', '2026-12-23')).toBe('Hoy');
+    expect(lastText('2026-12-20', '2026-12-23')).toBe('Hace 3 días');
+    expect(lastText('2026-10-12', '2026-12-23')).toBe('12 oct');
+    expect(lastText(null, '2026-12-23')).toBeNull();
   });
 });

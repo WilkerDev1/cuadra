@@ -198,8 +198,8 @@
 @media (prefers-reduced-motion: reduce) { @keyframes section-bar { from { opacity: 0; } } }
 @media (hover: hover) { .sections a:hover { color: var(--c-on-surface); } }
 .sections a:focus-visible { outline-offset: -3px; border-radius: var(--shape-sm); }
-/* El h1 sigue ahí para lectores de pantalla y para recibir el foco. El de un diálogo abierto en la página sí se ve. */
-.shell-main[data-sections] h1:not(dialog h1) {
+/* El h1 sigue ahí para lectores de pantalla y para recibir el foco. El de un diálogo abierto en la página sí se ve, y el de una estampa. */
+.shell-main[data-sections] h1:not(dialog h1, [inert] h1) {
   position: absolute; inline-size: 1px; block-size: 1px; margin: 0; padding: 0;
   overflow: hidden; clip-path: inset(50%); white-space: nowrap;
 }

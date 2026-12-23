@@ -304,7 +304,7 @@ test('la app instalada conserva su identidad: el manifest nuevo actualiza al vie
   };
   const cdp = await context.newCDPSession(page);
   await page.goto(`${ROOT}#/bienvenida`);
-  await expect(page.getByRole('heading', { level: 1, name: '¿Para qué la quieres?' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Empezar' })).toBeVisible();
   const before = await manifest(cdp);
   expect(before).toMatchObject({ start: ROOT, scope: ROOT });
   await page.evaluate(async () => {

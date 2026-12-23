@@ -3,18 +3,19 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { Bookmark, ChevronDown, Copy, Pencil, Save, Settings2, SlidersHorizontal, Trash2 } from 'lucide-react';
-import { previousRange, resolvePeriod } from '../../../core';
+import { cashEnd, resolvePeriod, sameDaysBefore } from '../../../core';
 import type { Field, GroupBy, SavedView, SummaryResult } from '../../../core';
 import { useCuadra } from '../../../app/data/CuadraProvider';
 import { errorMessage } from '../../../app/data/errorMessage';
+import { periodText } from '../../../app/data/period';
 import { useAccounts, useFieldDimensions, useMoneyFormat, useSpaceClock, useSummary, useViews, useWorkspace, useWorkspaceId } from '../../../app/data/hooks';
 import { queryDefs } from '../../../app/data/queryDefs';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
-import { useBreakpoint } from '../../../app/state/breakpoint';
+import { atLeast, useBreakpoint } from '../../../app/state/breakpoint';
 import { useToday } from '../../../app/state/day';
 import { useUiStore } from '../../../app/state/uiStore';
 import { useT } from '../../../i18n';
-import { formatDate, getLocale } from '../../../i18n/format';
+import { formatDate, formatShortDate, getLocale, typographicMinus } from '../../../i18n/format';
 import {
   AmountText,
   Banner,
@@ -29,6 +30,8 @@ import {
   InfoTip,
   Input,
   Menu,
+  MoneyNotes,
+  PageHeader,
   PeriodPicker,
   Segmented,
   Select,
@@ -92,7 +95,9 @@ export function Component() {
   const money = useMoneyFormat();
   const today = useToday();
   // En compacto (DESIGN 10.11) arriba solo van el periodo, Filtros y [Editar resumen]; la tabla se pliega.
-  const compact = useBreakpoint() === 'compact';
+  const size = useBreakpoint();
+  const compact = size === 'compact';
+  const wide = atLeast(size, 'expanded');
   const [editOpen, setEditOpen] = useState(false);
   const [tableOpen, setTableOpen] = useState(false);
 
@@ -104,6 +109,8 @@ export function Component() {
   const base = useMemo(() => normalizeState(view === null ? DEFAULT_STATE : fromRecipe(view.recipe), dims.data).state, [view, dims.data]);
   const { state, missingFields } = normalizeState(mergeState(base, patch), dims.data);
   const dirty = view !== null && !sameState(state, base);
+  // Sin vista abierta, «Guardar» solo sale cuando algo se cambió; en el ⋯ está siempre.
+  const unsaved = view === null && !sameState(state, base);
   const fieldMissing = missingFields.length > 0 || (view?.warnings ?? []).some((w) => w.code === 'field_missing');
 
   // Funcional: dos cambios seguidos (Agrupar por y luego Medida antes de que la URL vuelva a pintar) se suman en vez
@@ -133,17 +140,32 @@ export function Component() {
   const summary = useSummary(input);
   const resolved = resolvePeriod(state.period, clock);
   const canCompare = resolved.from !== null && resolved.to !== null;
-  const prevRange = state.compare && canCompare ? previousRange(resolved.from, resolved.to, clock.rules) : null;
+  // Lo de hoy va a medias: se compara con los mismos días del periodo anterior, no con uno entero.
+  const prevRange =
+    state.compare && resolved.from !== null && resolved.to !== null
+      ? sameDaysBefore({ from: resolved.from, to: resolved.to }, cashEnd(resolved, today)!, clock.rules)
+      : null;
   const prevInput = { filter: { ...filter, period: prevRange ?? { preset: 'all' as const } }, groupBy: state.groupBy };
   const prev = useCuadraQuery({ ...queryDefs.summary(ws, prevInput), enabled: prevRange !== null, keepPrevious: true });
 
-  const time = isTime(state.groupBy);
+  // Mientras llega la respuesta nueva sigue en pantalla la anterior: sus grupos se leen con lo que se pidió entonces.
+  // Leídos con la agrupación nueva, una categoría pasaba por trimestre y la pantalla se caía.
+  const answered = useRef(input);
+  if (!summary.isPlaceholderData) answered.current = input;
+  const { filter: shownFilter, groupBy: shownBy, split: shownSplit = null } = answered.current;
+  const time = isTime(shownBy);
   const result: SummaryResult | undefined = summary.data;
   const prevGroups = state.compare && prevRange !== null ? (prev.data?.groups ?? null) : null;
   const points: Point[] = useMemo(
     () => (result === undefined ? [] : buildPoints(result.groups, state.measure, prevGroups, time)),
     [result, state.measure, prevGroups, time],
   );
+  // Un periodo con hoy dentro está contado hasta hoy, y se nombra así («1–23 dic»).
+  const shown = result?.period;
+  const counted = shown === undefined || shown.from === null || shown.to === null ? null : cashEnd(shown, today);
+  const cutTo = counted !== null && counted !== shown?.to ? counted : null;
+  const periodName = cutTo === null ? (shown?.label ?? '') : periodText(shown!.from, cutTo, today);
+  const laterMinor = result?.scheduled == null || state.measure === 'count' ? 0 : measureOf({ ...result.scheduled, count: 0 }, state.measure);
   const warnings = [...(result?.warnings ?? [])];
   const anyFieldMissing = fieldMissing || warnings.some((w) => w.code === 'field_missing');
 
@@ -167,11 +189,11 @@ export function Component() {
 
   // ── Enlaces a Movimientos ──────────────────────────────────────────────────────────
   const ctx = { fields, clock };
-  const pointHref = (p: Point) => movementsHref(ws, groupTxFilter(filter, state.groupBy, p.key, ctx));
+  const pointHref = (p: Point) => movementsHref(ws, groupTxFilter(shownFilter, shownBy, p.key, ctx));
   const rowHref = (r: TableRow) =>
-    r.depth === 0 || r.parent === null || state.split === null
-      ? movementsHref(ws, groupTxFilter(filter, state.groupBy, r.group.key, ctx))
-      : movementsHref(ws, groupTxFilter(filter, state.groupBy, r.parent.key, ctx, { split: state.split, key: r.group.key }));
+    r.depth === 0 || r.parent === null || shownSplit === null
+      ? movementsHref(ws, groupTxFilter(shownFilter, shownBy, r.group.key, ctx))
+      : movementsHref(ws, groupTxFilter(shownFilter, shownBy, r.parent.key, ctx, { split: shownSplit, key: r.group.key }));
 
   // ── Opciones de los controles ──────────────────────────────────────────────────────
   const groupOptions: SelectOption[] = [
@@ -184,7 +206,7 @@ export function Component() {
     { value: '', label: t('insights.split.none') },
     ...groupOptions.filter((o) => {
       const g = parseGroupParam(o.value);
-      return g !== null && !sameGroup(g, state.groupBy) && !(isTime(g) && time);
+      return g !== null && !sameGroup(g, state.groupBy) && !(isTime(g) && isTime(state.groupBy));
     }),
   ];
 
@@ -302,16 +324,18 @@ export function Component() {
   const empty = result !== undefined && flows.count === 0;
 
   // ── Exportar ────────────────────────────────────────────────────────────────────────────
+  // El archivo se nombra con el periodo que cuenta, el mismo de la pantalla.
+  const fileName = shown === undefined ? title : `${title} ${shown.from === null || counted === null ? shown.label : periodText(shown.from, counted)}`;
   const source: ExportSource = {
-    name: `${title} ${today}`,
+    name: fileName,
     sheets: async () => {
       if (result === undefined) return [];
       return [
         summarySheet({
           result,
           currency,
-          groupHeader: groupLabel(state.groupBy),
-          ...(state.split === null ? {} : { splitHeader: groupLabel(state.split) }),
+          groupHeader: groupLabel(shownBy),
+          ...(shownSplit === null ? {} : { splitHeader: groupLabel(shownSplit) }),
           name: title,
           ...(prevTotal === null ? {} : { compare: { header: `${t('insights.table.previous')} (${measureLabel(state.measure)})`, points, total: prevTotal, money: state.measure !== 'count' } }),
         }),
@@ -319,30 +343,51 @@ export function Component() {
     },
   };
 
+  const saveNew = () => setNameDialog({ mode: 'save', name: '', error: null });
+  // En el teléfono la barra lleva dos iconos, exportar y ⋯: «Vistas» y guardar van dentro.
   const menuItems: MenuItem[] = [
+    ...(compact ? [{ id: 'views', label: t('insights.views.title'), icon: Bookmark, onSelect: () => setViewsOpen(true) }] : []),
     ...(view === null
-      ? []
+      ? [{ id: 'save', label: t('insights.views.saveTitle'), icon: Save, onSelect: saveNew }]
       : [
-          { id: 'saveAs', label: t('insights.views.saveAs'), icon: Bookmark, onSelect: () => setNameDialog({ mode: 'save', name: '', error: null }) },
+          { id: 'saveAs', label: t('insights.views.saveAs'), icon: Save, onSelect: saveNew },
           { id: 'rename', label: t('insights.views.rename'), icon: Pencil, onSelect: () => setNameDialog({ mode: 'rename', name: view.name, error: null }) },
           { id: 'duplicate', label: t('insights.views.duplicate'), icon: Copy, onSelect: () => void duplicate() },
           { id: 'remove', label: t('insights.views.remove'), icon: Trash2, tone: 'danger' as const, onSelect: () => setRemoveOpen(true) },
         ]),
   ];
+  const exportAndMore = (
+    <>
+      <ExportButton source={source} bare={!wide} disabled={result === undefined || empty} />
+      <Menu label={t('insights.views.actions')} items={menuItems} />
+    </>
+  );
+
+  const measurePick = (fullWidth = false) => (
+    <Segmented
+      label={t('insights.measure.label')}
+      options={MEASURES.map((m) => ({ value: m, label: measureLabel(m) }))}
+      value={state.measure}
+      onChange={(m) => update({ measure: m })}
+      fullWidth={fullWidth}
+    />
+  );
 
   // ── Cuerpo ─────────────────────────────────────────────────────────────────────────
 
   const compareLine = () => {
-    if (prevTotal === null) return null;
+    if (prevTotal === null || prevRange === null) return null;
     const c = change(totalValue, prevTotal);
-    if (c.diff === 0) return t('insights.compare.same');
+    // Cortado el periodo, se dice hasta qué día llega el anterior.
+    const until = cutTo === null ? null : formatShortDate(prevRange.to, today);
+    if (c.diff === 0) return until === null ? t('insights.compare.same') : t('insights.compare.until.same', { date: until });
     const diff =
       state.measure === 'count'
-        ? new Intl.NumberFormat(getLocale(), { signDisplay: 'always' }).format(c.diff)
+        ? typographicMinus(new Intl.NumberFormat(getLocale(), { signDisplay: 'always' }).format(c.diff))
         : money(c.diff, { sign: 'always' });
     const pct =
-      c.ratio === null ? '' : ` (${new Intl.NumberFormat(getLocale(), { style: 'percent', maximumFractionDigits: 0, signDisplay: 'exceptZero' }).format(c.ratio)})`;
-    return `${t('insights.compare.more', { diff })}${pct}`;
+      c.ratio === null ? '' : ` (${typographicMinus(new Intl.NumberFormat(getLocale(), { style: 'percent', maximumFractionDigits: 0, signDisplay: 'exceptZero' }).format(c.ratio))})`;
+    return `${until === null ? t('insights.compare.more', { diff }) : t('insights.compare.until.more', { diff, date: until })}${pct}`;
   };
 
   const chartOptions = CHARTS.map((c: ChartKind) => ({ value: c, label: t(`insights.chart.${c}`), disabled: !chartAllowed(c, state.groupBy) }));
@@ -356,7 +401,7 @@ export function Component() {
       compare={prevGroups !== null}
       prevTotal={prevTotal}
       currency={currency}
-      groupHeader={state.split === null ? groupLabel(state.groupBy) : `${groupLabel(state.groupBy)} · ${groupLabel(state.split)}`}
+      groupHeader={shownSplit === null ? groupLabel(shownBy) : `${groupLabel(shownBy)} · ${groupLabel(shownSplit)}`}
       time={time}
       hrefFor={rowHref}
       diffText={(v) => money(v, { sign: 'always' })}
@@ -379,18 +424,23 @@ export function Component() {
   } else if (result === undefined) {
     body = <Skeleton rows={6} />;
   } else if (empty) {
-    body = hasFilters(state.filters) ? (
-      <EmptyState
-        variant="no-results"
-        message={t('insights.empty.filtered')}
-        action={
-          <Button variant="secondary" onClick={() => setFilters({})}>
-            {t('insights.filters.clear')}
-          </Button>
-        }
-      />
-    ) : (
-      <EmptyState message={t('preset' in state.period && state.period.preset === 'all' ? 'insights.empty.first' : 'insights.empty.period')} />
+    body = (
+      <>
+        {hasFilters(state.filters) ? (
+          <EmptyState
+            variant="no-results"
+            message={t('insights.empty.filtered')}
+            action={
+              <Button variant="secondary" onClick={() => setFilters({})}>
+                {t('insights.filters.clear')}
+              </Button>
+            }
+          />
+        ) : (
+          <EmptyState message={t('preset' in state.period && state.period.preset === 'all' ? 'insights.empty.first' : 'insights.empty.period')} />
+        )}
+        <MoneyNotes todayMinor={0} scheduledMinor={laterMinor} currency={currency} className="ins-later" />
+      </>
     );
   } else {
     body = (
@@ -399,12 +449,12 @@ export function Component() {
           <div className="ins-card__top">
             <div className="ins-hero">
               <p id="ins-hero-label" className="ins-hero__label">
-                {t('insights.hero.label', { measure: measureLabel(state.measure), period: result.period.label })}
+                {t('insights.hero.label', { measure: measureLabel(state.measure), period: periodName })}
               </p>
               {state.measure === 'count' ? (
                 <p className="ins-hero__count num">{t('insights.count.value', { n: totalValue })}</p>
               ) : (
-                <AmountText minor={totalValue} size="l" currency={currency} highlight highlightKey={`${state.measure} ${result.period.label}`} neutral={state.measure !== 'net' || totalValue >= 0} />
+                <AmountText minor={totalValue} size="l" currency={currency} highlight highlightKey={`${state.measure} ${periodName}`} neutral={state.measure !== 'net' || totalValue >= 0} />
               )}
               {prevTotal === null || prevRange === null ? null : (
                 <p className="ins-hero__cmp">
@@ -412,20 +462,25 @@ export function Component() {
                   <InfoTip>{t('insights.compare.range', { from: formatDate(prevRange.from), to: formatDate(prevRange.to) })}</InfoTip>
                 </p>
               )}
+              <MoneyNotes todayMinor={totalValue} scheduledMinor={laterMinor} currency={currency} />
             </div>
-            <div className="ins-chartpick">
-              <Segmented label={t('insights.chart.label')} options={chartOptions} value={state.chart} onChange={(c) => update({ chart: c })} />
-              {time ? null : <InfoTip>{t('insights.chart.onlyTime')}</InfoTip>}
+            {/* Cómo mirarlo: qué se cuenta y con qué gráfica. */}
+            <div className="ins-look">
+              {compact ? null : measurePick()}
+              <div className="ins-chartpick">
+                <Segmented label={t('insights.chart.label')} options={chartOptions} value={state.chart} onChange={(c) => update({ chart: c })} />
+                {isTime(state.groupBy) ? null : <InfoTip>{t('insights.chart.onlyTime')}</InfoTip>}
+              </div>
             </div>
           </div>
           <SummaryChart
             points={points}
             chart={state.chart}
             measure={state.measure}
-            unit={isTime(state.groupBy) ? state.groupBy.unit : null}
+            unit={isTime(shownBy) ? shownBy.unit : null}
             compare={prevGroups !== null}
             currency={currency}
-            title={t('insights.chart.title', { measure: measureLabel(state.measure), group: groupLabel(state.groupBy).toLocaleLowerCase('es') })}
+            title={t('insights.chart.title', { measure: measureLabel(state.measure), group: groupLabel(shownBy).toLocaleLowerCase('es') })}
             hrefFor={pointHref}
             textOf={textOf}
             axisText={(v) => money(v, { compact: true })}
@@ -447,7 +502,7 @@ export function Component() {
       </>
     );
   }
-  // ── Controles de forma (agrupar, luego, medida, comparar): en línea en ancho, en la hoja «Editar resumen» en compacto.
+  // ── Controles de forma (agrupar, luego, comparar): en la fila de arriba; en compacto, en la hoja «Editar resumen».
   const compareChip = (
     <Chip
       selected={state.compare}
@@ -463,8 +518,8 @@ export function Component() {
       {t('insights.compare.disabled')}
     </span>
   );
-  const shapeControls = (
-    <div className="ins-controls__grid">
+  const groupFields = (
+    <>
       <FormField label={t('insights.group.label')}>
         <Select
           options={groupOptions}
@@ -478,45 +533,35 @@ export function Component() {
       <FormField label={t('insights.split.label')}>
         <Select options={splitOptions} value={state.split === null ? '' : groupParam(state.split)} onChange={(v) => update({ split: parseGroupParam(v) })} />
       </FormField>
-      <div className="ins-ctl">
-        <span className="ins-ctl__label" aria-hidden="true">
-          {t('insights.measure.label')}
-        </span>
-        <Segmented
-          label={t('insights.measure.label')}
-          options={MEASURES.map((m) => ({ value: m, label: measureLabel(m) }))}
-          value={state.measure}
-          onChange={(m) => update({ measure: m })}
-          fullWidth
-        />
-      </div>
-    </div>
+    </>
   );
 
   return (
     <div className="ins">
-      <header className="ins-head">
-        <div className="ins-head__title">
-          <h1 className="ins-title">{title}</h1>
-          {dirty ? <span className="ins-dirty">{t('insights.views.modified')}</span> : null}
-        </div>
-        <div className="ins-head__actions">
-          <Button variant="secondary" icon={Bookmark} className="ins-views-btn" onClick={() => setViewsOpen(true)}>
-            {t('insights.views.title')}
-          </Button>
-          <ExportButton source={source} disabled={result === undefined || empty} />
-          <Menu label={t('insights.views.actions')} items={menuItems} {...(view === null ? { className: 'ins-menu--compact' } : {})} />
-          {view === null ? (
-            <Button variant="secondary" icon={Save} onClick={() => setNameDialog({ mode: 'save', name: '', error: null })}>
-              {t('insights.views.save')}
-            </Button>
-          ) : dirty ? (
-            <Button variant="primary" icon={Save} loading={busy} onClick={() => void saveChanges()}>
-              {t('insights.views.saveChanges')}
-            </Button>
-          ) : null}
-        </div>
-      </header>
+      <PageHeader
+        title={title}
+        actions={
+          compact ? (
+            exportAndMore
+          ) : (
+            <div className="ins-actions">
+              <Button variant="secondary" icon={Bookmark} className="ins-views-btn" onClick={() => setViewsOpen(true)}>
+                {t('insights.views.title')}
+              </Button>
+              {exportAndMore}
+              {unsaved ? (
+                <Button variant="secondary" icon={Save} onClick={saveNew}>
+                  {t('insights.views.save')}
+                </Button>
+              ) : dirty ? (
+                <Button variant="primary" icon={Save} loading={busy} onClick={() => void saveChanges()}>
+                  {t('insights.views.saveChanges')}
+                </Button>
+              ) : null}
+            </div>
+          )
+        }
+      />
 
       {viewMissing ? <Banner tone="info">{t('insights.views.notFound')}</Banner> : null}
       {anyFieldMissing ? (
@@ -537,7 +582,12 @@ export function Component() {
       <div className="ins-body">
         <div className="ins-main">
           <section className="ins-controls" aria-label={t('insights.title')}>
-            <div className="ins-controls__row">
+            <div className="ins-controls__row ins-controls__row--one">
+              {compact && dirty ? (
+                <Chip icon={Save} onClick={() => void saveChanges()} disabled={busy}>
+                  {t('insights.views.saveChanges')}
+                </Chip>
+              ) : null}
               <PeriodPicker value={state.period} onChange={(period) => update({ period })} today={today} presets={SUMMARY_PRESETS} />
               {compact ? null : compareChip}
               <Chip icon={SlidersHorizontal} aria-haspopup="dialog" onClick={() => setFiltersOpen(true)}>
@@ -547,11 +597,15 @@ export function Component() {
                 <Chip icon={Settings2} aria-haspopup="dialog" onClick={() => setEditOpen(true)}>
                   {t('insights.edit.label')}
                 </Chip>
-              ) : (
-                compareWhy
+              ) : null}
+              {compact ? null : (
+                <>
+                  {groupFields}
+                  {compareWhy}
+                </>
               )}
+              {!compact && dirty ? <span className="ins-dirty">{t('insights.views.modified')}</span> : null}
             </div>
-            {compact ? null : shapeControls}
             {active.length > 0 ? (
               <div className="ins-controls__filters">
                 <FilterChips filters={active} onClear={() => setFilters({})} />
@@ -587,7 +641,15 @@ export function Component() {
           }
         >
           <div className="ins-edit">
-            {shapeControls}
+            <div className="ins-controls__grid">
+              {groupFields}
+              <div className="ins-ctl">
+                <span className="ins-ctl__label" aria-hidden="true">
+                  {t('insights.measure.label')}
+                </span>
+                {measurePick(true)}
+              </div>
+            </div>
             <div className="ins-controls__row">
               {compareChip}
               {compareWhy}

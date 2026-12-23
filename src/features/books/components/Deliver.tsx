@@ -4,7 +4,7 @@ import { ExportButton } from '../../../app/data/ExportButton';
 import { useWorkspace, useWorkspaceId } from '../../../app/data/hooks';
 import { exportTranslate } from '../../../app/data/sheets';
 import { useToday } from '../../../app/state/day';
-import { booksToSheets, type BooksPack, type Sheet } from '../../../core';
+import { booksToSheets, cashEnd, type BooksPack, type Sheet } from '../../../core';
 import { useT } from '../../../i18n';
 import { formatDate } from '../../../i18n/format';
 import { Skeleton } from '../../../ui';
@@ -27,10 +27,11 @@ export function Deliver({ range }: { range: Range }) {
   if (check.data === undefined || trial === undefined) return <Frame book="deliver"><Skeleton rows={4} /></Frame>;
   if (trial.rows.length === 0) return <Nothing book="deliver" />;
 
-  const period = rangeText(range.from, range.to);
+  // El paquete cuenta hasta hoy: se nombra por lo que trae.
+  const period = rangeText(range.from, cashEnd(range, today)!);
   const name = `${space} ${period} ${t('books.deliver.file')}`;
   const make = async (): Promise<{ pack: BooksPack; display: string }> => {
-    const pack = await cuadra.books.pack(ws, { ...(range.from === null ? {} : { from: range.from, compare: 'last_year' as const }), to: range.to });
+    const pack = await booksDefs.pack(ws, range)(cuadra);
     const { display } = await cuadra.books.issueCode(ws, pack, name);
     setCode({ display, of: period });
     return { pack, display };

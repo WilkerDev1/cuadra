@@ -3,9 +3,10 @@ import { Link, matchRoutes, parsePath, useLocation, useMatches, useNavigationTyp
 import { useT } from '../../i18n';
 import { PageActionsSlot } from '../../ui';
 import { useRememberProfile, useWorkspace } from '../data/hooks';
+import { SpaceDateRules } from '../data/SpaceDateRules';
 import { useDestinations, useSettingsSections } from '../registry/hooks';
 import { InspectorContext } from '../registry/inspector';
-import { trailOf } from '../registry/trail';
+import { entryKey, trailOf } from '../registry/trail';
 import type { RouteHandle } from '../registry/types';
 import { useBreakpoint, type Breakpoint } from '../state/breakpoint';
 import { useUiStore } from '../state/uiStore';
@@ -91,37 +92,39 @@ export function AppShell({ routes }: { routes: RouteObject[] }) {
   useRouteEffects(main, { page, covered: isSheet, titleKey: missing ? 'common.wsMissing.title' : pageHandle?.titleKey });
 
   return (
-    <InspectorContext.Provider value={inspector}>
-      <div className="shell" data-inspector={claims > 0 ? '' : undefined} data-rail={railOpen ? 'open' : 'closed'} data-fab={showFab ? '' : undefined}>
-        <SkipLink target={main} />
-        <TopBar {...(bar ? { actions: setSlot } : {})} />
-        <Rail wsId={wsId} active={place?.destination ?? null} open={railOpen} />
-        <main id="main" ref={main} className="shell-main" data-sections={place?.section != null && tabs.length > 0 ? '' : undefined}>
-          <ShellBanners />
-          {destination !== undefined && place?.section != null && tabs.length > 0 ? (
-            <SectionTabs destination={destination} sections={tabs} current={tabFor(tabs, place.section)} wsId={wsId} {...(bar ? {} : { actions: setSlot })} />
-          ) : null}
-          {bar ? null : <div ref={setCorner} className="shell-create" />}
-          <PageActionsSlot value={actionsSlot}>
-            {missing ? <WorkspaceMissing /> : <PageAt matches={pageMatches} location={page} navigationType={navigationType} />}
-          </PageActionsSlot>
-        </main>
-        <aside
-          ref={setTarget}
-          className="inspector"
-          aria-label={t('common.inspector.label')}
-          hidden={claims === 0}
-        />
-        {showFab ? <Anotar variant="float" /> : null}
-        <NavBar wsId={wsId} active={inMore ? 'more' : (place?.destination ?? null)} />
-        {trail === null ? null : (
-          <RouteSheet trail={trail} handle={handle} main={main}>
-            {outlet}
-          </RouteSheet>
-        )}
-        <ShellChrome />
-      </div>
-    </InspectorContext.Provider>
+    <SpaceDateRules ws={missing ? '' : wsId}>
+      <InspectorContext.Provider value={inspector}>
+        <div className="shell" data-inspector={claims > 0 ? '' : undefined} data-rail={railOpen ? 'open' : 'closed'} data-fab={showFab ? '' : undefined}>
+          <SkipLink target={main} />
+          <TopBar {...(bar ? { actions: setSlot } : {})} />
+          <Rail wsId={wsId} active={place?.destination ?? null} open={railOpen} />
+          <main id="main" ref={main} className="shell-main" data-sections={place?.section != null && tabs.length > 0 ? '' : undefined}>
+            <ShellBanners />
+            {destination !== undefined && place?.section != null && tabs.length > 0 ? (
+              <SectionTabs destination={destination} sections={tabs} current={tabFor(tabs, place.section)} wsId={wsId} {...(bar ? {} : { actions: setSlot })} />
+            ) : null}
+            {bar ? null : <div ref={setCorner} className="shell-create" />}
+            <PageActionsSlot value={actionsSlot}>
+              {missing ? <WorkspaceMissing /> : <PageAt matches={pageMatches} location={page} navigationType={navigationType} />}
+            </PageActionsSlot>
+          </main>
+          <aside
+            ref={setTarget}
+            className="inspector"
+            aria-label={t('common.inspector.label')}
+            hidden={claims === 0}
+          />
+          {showFab ? <Anotar variant="float" /> : null}
+          <NavBar wsId={wsId} active={inMore ? 'more' : (place?.destination ?? null)} />
+          {trail === null ? null : (
+            <RouteSheet trail={trail} handle={handle} main={main}>
+              {outlet}
+            </RouteSheet>
+          )}
+          <ShellChrome />
+        </div>
+      </InspectorContext.Provider>
+    </SpaceDateRules>
   );
 }
 
@@ -131,7 +134,7 @@ export function AppShell({ routes }: { routes: RouteObject[] }) {
  */
 function usePageLocation(location: Location, trail: ReturnType<typeof trailOf> | null): Location {
   const { pathname, search, hash } = trail === null ? location : { pathname: '/', search: '', hash: '', ...parsePath(trail.bg) };
-  const key = trail === null ? location.key : (trail.key ?? `detras:${trail.bg}`);
+  const key = trail === null ? entryKey(location) : (trail.key ?? `detras:${trail.bg}`);
   const state: unknown = trail === null ? location.state : null;
   const last = useRef<unknown>(state);
   if (trail === null) last.current = state;

@@ -34,16 +34,15 @@ export interface Point {
 
 export function buildPoints(groups: readonly SummaryGroup[], measure: Measure, prev: readonly SummaryGroup[] | null, time: boolean): Point[] {
   const byKey = new Map((prev ?? []).map((g) => [g.key, g]));
-  // En el tiempo, el periodo anterior se alinea desde el final: el último mes con el último mes.
-  const offset = prev === null ? 0 : prev.length - groups.length;
   return groups.map((g, i) => {
-    const p = prev === null ? undefined : time ? prev[i + offset] : byKey.get(g.key);
+    // En el tiempo, el primero con el primero: el día 1 con el día 1. Lo que aún no ha llegado no tiene con qué.
+    const p = prev === null ? undefined : time ? prev[i] : byKey.get(g.key);
     return {
       key: g.key,
       id: g.key ?? '∅',
       label: g.label,
       value: measureOf(g, measure),
-      prev: prev === null ? null : p === undefined ? 0 : measureOf(p, measure),
+      prev: prev === null || (time && p === undefined) ? null : p === undefined ? 0 : measureOf(p, measure),
       group: g,
     };
   });

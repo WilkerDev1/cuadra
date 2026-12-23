@@ -12,32 +12,16 @@
   min-inline-size: 0;
 }
 
-/* ---------- Encabezado ---------- */
-.ins-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--s-3) var(--s-4);
-}
-.ins-head__title { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s-1) var(--s-3); min-inline-size: 0; }
-.ins-title {
-  margin: 0;
-  font-size: var(--t-h1);
-  font-weight: var(--w-title);
-  font-stretch: var(--wd-wide);
-  letter-spacing: -0.015em;
-  line-height: var(--lh-snug);
-  text-wrap: balance;
-}
+/* ---------- Encabezado (los botones van en la fila de las pestañas) ---------- */
+.ins-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--s-2); min-inline-size: 0; }
 .ins-dirty, .ins-meta { font-size: var(--t-meta); color: var(--ink-3); }
-.ins-head__actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); }
 
 /* ---------- Cuerpo y vistas ---------- */
 .ins-body { display: grid; gap: var(--s-6); min-inline-size: 0; }
 .ins-main { display: grid; gap: var(--s-4); min-inline-size: 0; align-content: start; }
 .ins-aside { display: none; }
-@container ins (width >= 70rem) {
+/* Se mide la página: el botón «Vistas» vive en la fila de las pestañas, fuera de este contenedor. */
+@container page (width >= 84rem) {
   .ins-body { grid-template-columns: minmax(0, 1fr) 15rem; }
   .ins-aside { display: grid; align-content: start; gap: var(--s-2); position: sticky; inset-block-start: var(--s-4); }
   .ins-views-btn { display: none; }
@@ -68,12 +52,22 @@
 .ins-controls { display: grid; gap: var(--s-3); min-inline-size: 0; }
 .ins-controls__row, .ins-controls__filters { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-3); min-inline-size: 0; }
 .ins-controls__filters .ui-filters { flex: 1 1 0; min-inline-size: 0; }
+/* Una sola fila: si no cabe, se desliza. El relleno deja sitio al foco y al área de toque de las pastillas. */
+.ins-controls__row--one {
+  flex-wrap: nowrap; align-items: flex-end; overflow-x: auto; scrollbar-width: none;
+  margin: calc(var(--s-1) * -1); padding: var(--s-1);
+}
+.ins-controls__row--one > * { flex: none; }
+.ins-controls__row--one > .ui-field { flex: 1 1 8rem; min-inline-size: 8rem; max-inline-size: 13rem; }
+/* Las pastillas, centradas con el control de los campos, no con su borde de abajo. */
+.ins-controls__row--one > :not(.ui-field) { margin-block-end: calc((var(--ctl-h) - var(--ctl-h-sm)) / 2); }
+/* En el teléfono se desliza hasta el borde de la pantalla, sin campos que centrar. */
+@container ins (width < 36rem) {
+  .ins-controls__row--one { margin-inline: calc(var(--gutter) * -1); padding-inline: var(--gutter); }
+  .ins-controls__row--one > :not(.ui-field) { margin-block-end: 0; }
+}
 .ins-controls__grid { display: grid; gap: var(--s-3); grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: end; }
 .ins-controls__grid .ins-ctl { grid-column: 1 / -1; }
-@container ins (width >= 48rem) {
-  .ins-controls__grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.6fr); }
-  .ins-controls__grid .ins-ctl { grid-column: auto; }
-}
 .ins-ctl { display: grid; gap: var(--s-1); min-inline-size: 0; }
 .ins-ctl__label { font-size: var(--t-small); font-weight: var(--w-medium); }
 
@@ -85,9 +79,12 @@
 .ins-hero__label { margin: 0; font-size: var(--t-small); color: var(--ink-2); }
 .ins-hero__count { margin: 0; font-size: var(--t-amount-l); font-weight: var(--w-figure); line-height: var(--lh-tight); }
 .ins-hero__cmp { margin: 0; display: inline-flex; align-items: center; gap: var(--s-1); font-size: var(--t-small); color: var(--ink-2); font-variant-numeric: var(--num); }
+.ins-look { display: grid; justify-items: end; gap: var(--s-2); max-inline-size: 100%; min-inline-size: 0; }
+.ins-look > .ui-group { max-inline-size: 100%; }
 .ins-chartpick { display: flex; align-items: center; gap: var(--s-1); max-inline-size: 100%; }
 .ins-chartpick .ui-group { max-inline-size: 100%; }
-@container (width < 30rem) { .ins-chartpick { inline-size: 100%; } .ins-chartpick .ui-group { flex: 1; } }
+@container (width < 30rem) { .ins-look, .ins-chartpick { inline-size: 100%; } .ins-chartpick .ui-group { flex: 1; } }
+.ins-later { justify-self: center; }
 
 .ins-chart { margin: 0; display: grid; gap: var(--s-2); min-inline-size: 0; }
 .ins-chart__note { margin: 0; font-size: var(--t-meta); color: var(--ink-3); }
@@ -246,9 +243,6 @@
 .ins-chips { display: flex; flex-wrap: wrap; gap: var(--s-2); }
 .ins-sheet-actions { display: flex; justify-content: space-between; gap: var(--s-2); inline-size: 100%; }
 .ins-sheet-actions--end { justify-content: flex-end; }
-
-/* En compacto el CSV vive en el menú ⋯; en ancho, botón propio */
-@container ins (width >= 40rem) { .ins-menu--compact { display: none; } }
 
 /* Gastos hormiga */
 .hormiga { display: grid; gap: var(--s-3); }

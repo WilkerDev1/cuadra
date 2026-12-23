@@ -3,6 +3,7 @@ import type { BooksPack, JournalBook, LedgerBook } from '../../../core';
 import { asOfText, rangeText } from '../data';
 import { useT } from '../../../i18n';
 import { formatDate } from '../../../i18n/format';
+import { MoneyNotes } from '../../../ui';
 import { balanceBlocks, cashBlocks, codeName, hasBefore, incomeBlocks, type StatementBlock } from '../model';
 import { JournalTable } from './Journal';
 import { LedgerTable } from './Ledger';
@@ -44,17 +45,20 @@ export interface BookPapersProps extends Partial<Omit<BooksPack, 'ledgers' | 'jo
 /** Los documentos que se le den, uno por hoja y en el orden en que se leen. */
 export function BookPapers({ stamp, incomeStatement, balanceSheet, cashFlow, trialBalance, journal, adjustments, ledgers = [] }: BookPapersProps) {
   const t = useT();
-  const statement = (key: 'income' | 'balance' | 'cash', blocks: StatementBlock[], now: string, before: string | null, currency: string, basis: string) => (
+  const statement = (key: 'income' | 'balance' | 'cash', blocks: StatementBlock[], now: string, before: string | null, currency: string, basis: string, later?: { todayMinor: number; scheduledMinor: number; scheduledLabel: string }) => (
     <Page key={key} title={t(`books.name.${key}`)} period={now} basis={t(`books.paper.${basis}`)} stamp={stamp} currency={currency}>
       <StatementTable paper caption={t(`books.name.${key}`)} blocks={blocks} currency={{ code: currency, minorDigits: digits }} now={now} before={before !== null && hasBefore(blocks) ? before : null} />
+      {later === undefined ? null : <MoneyNotes {...later} currency={{ code: currency, minorDigits: digits }} notation="parens" />}
     </Page>
   );
+  // La tabla del flujo acaba en el dinero que queda: lo ya fechado se refiere al resultado, y se dice (como en la hoja).
+  const laterOf = (key: 'income' | 'cash', doc: { net: { minor: number }; scheduledMinor: number }) => ({ todayMinor: doc.net.minor, scheduledMinor: doc.scheduledMinor, scheduledLabel: t(`books.${key}.net.scheduled`) });
   const digits = (incomeStatement ?? balanceSheet ?? cashFlow ?? trialBalance ?? journal ?? ledgers[0])?.currency.minorDigits ?? 2;
   return (
     <>
-      {incomeStatement === undefined ? null : statement('income', incomeBlocks(incomeStatement), rangeText(incomeStatement.from, incomeStatement.to), incomeStatement.compare === null ? null : rangeText(incomeStatement.compare.from, incomeStatement.compare.to), incomeStatement.currency.code, 'accrual')}
+      {incomeStatement === undefined ? null : statement('income', incomeBlocks(incomeStatement), rangeText(incomeStatement.from, incomeStatement.to), incomeStatement.compare === null ? null : rangeText(incomeStatement.compare.from, incomeStatement.compare.to), incomeStatement.currency.code, 'accrual', laterOf('income', incomeStatement))}
       {balanceSheet === undefined ? null : statement('balance', balanceBlocks(balanceSheet), asOfText(balanceSheet.to), balanceSheet.compareTo === null ? null : asOfText(balanceSheet.compareTo), balanceSheet.currency.code, 'accrual')}
-      {cashFlow === undefined ? null : statement('cash', cashBlocks(cashFlow), rangeText(cashFlow.from, cashFlow.to), cashFlow.compare === null ? null : rangeText(cashFlow.compare.from, cashFlow.compare.to), cashFlow.currency.code, 'cash')}
+      {cashFlow === undefined ? null : statement('cash', cashBlocks(cashFlow), rangeText(cashFlow.from, cashFlow.to), cashFlow.compare === null ? null : rangeText(cashFlow.compare.from, cashFlow.compare.to), cashFlow.currency.code, 'cash', laterOf('cash', cashFlow))}
       {trialBalance === undefined ? null : (
         <Page title={t('books.trial.full')} period={rangeText(trialBalance.from, trialBalance.to)} stamp={stamp} currency={trialBalance.currency.code}>
           <TrialTable paper book={trialBalance} />

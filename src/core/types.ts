@@ -404,7 +404,10 @@ export interface SummaryGroup {
 export interface SummaryResult {
   groups: SummaryGroup[]; // periodos sin datos se rellenan con 0 dentro del rango
   totals: Totals; // suma de grupos == totales (prueba)
+  /** El periodo que se pidió. Las cifras llegan hasta hoy si lo incluye. */
   period: { from: IsoDate | null; to: IsoDate | null; label: string };
+  /** Lo fechado después de hoy dentro del periodo: no está en los grupos ni en los totales. Null si no hay. */
+  scheduled: CashTotals['scheduled'];
   filtered: boolean;
   filterDescription: string[];
   warnings: Warning[];

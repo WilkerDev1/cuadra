@@ -19,6 +19,7 @@ import { COLUMNS, toAuditEntry, type AuditChangeRecord, type AuditLogRecord } fr
 import type {
   Account,
   AuditEntry,
+  CashTotals,
   Currency,
   DateRange,
   Field,
@@ -42,10 +43,12 @@ import {
   minorOf,
   orderFor,
   queryGroups,
+  queryMoney,
   queryTotals,
   selectRows,
   signedSql,
   singleAccountOf,
+  untilToday,
   withoutPeriod,
   withStatus,
   type WsContext,
@@ -62,6 +65,7 @@ export interface ReportDocument {
     ownerName: string;
     logoDataUrl: string | null;
     currency: Currency;
+    /** Lo que se contó: si el periodo incluye hoy, hasta hoy. El que se pidió está en `recipe`. */
     period: { from: IsoDate | null; to: IsoDate | null; label: string };
     generatedAt: Timestamp;
     form: 'summary' | 'detailed' | 'custom';
@@ -73,6 +77,11 @@ export interface ReportDocument {
   statement: StatementLine;
   /** Totales del periodo con el filtro de la receta (los que cubre el código de verificación). */
   totals: Totals;
+  /**
+   * Lo fechado después de hoy dentro del periodo pedido: lo que entra, lo que sale y cuánto cambiaría el saldo final
+   * (`balanceMinor`, que también cuenta transferencias y saldos iniciales). No está en ninguna otra cifra; null si no hay.
+   */
+  scheduled: (NonNullable<CashTotals['scheduled']> & { balanceMinor: Minor }) | null;
   byAccount: Array<{ account: Account } & StatementLine>;
   byField: Array<{ field: Field; groups: SummaryGroup[] }>;
   transfers: Array<{ date: IsoDate; fromAccountId: Id; toAccountId: Id; amountMinor: Minor; description: string }>;
@@ -89,7 +98,8 @@ export interface ReportDocument {
 }
 
 export interface ReportsService {
-  build(workspaceId: Id, recipe: ReportRecipe): Promise<ReportDocument>;
+  /** `exact`: el periodo al pie de la letra, sin cortar en hoy. Es para comprobar un código, que ya guarda hasta dónde contaba. */
+  build(workspaceId: Id, recipe: ReportRecipe, opts?: { exact?: boolean }): Promise<ReportDocument>;
   /** Recetas listas: resumido y detallado (10.1). */
   preset(form: 'summary' | 'detailed', period: DateRange): ReportRecipe;
   /**
@@ -202,6 +212,27 @@ export function createReportsService(deps: CoreDeps): ReportsService {
     return out;
   }
 
+  /**
+   * El estado de cada cuenta y el total. La de un san no es de la persona: de ella solo cuenta lo que se perdió al
+   * cerrarlo, salvo que se pida por su nombre.
+   */
+  async function statementOf(
+    exec: SqlExecutor,
+    ctx: WsContext,
+    filter: TxFilter,
+    period: { from: IsoDate | null; to: IsoDate | null },
+  ): Promise<{ lines: Map<Id, StatementLine>; statement: StatementLine }> {
+    const lines = await statementByAccount(exec, ctx.workspace.id, filter, period);
+    if ((filter.accountIds?.length ?? 0) === 0) {
+      for (const { id, heldFor } of ctx.accounts) if (heldFor !== undefined) lines.set(id, { ...emptyStatement(), ...heldFlow(lines.get(id) ?? emptyStatement()) });
+    }
+    // El total suma TODAS las líneas, también las de cuentas que no se muestran (no puede haberlas con valores: una
+    // cuenta sin mostrar tiene la línea en cero).
+    let statement = emptyStatement();
+    for (const line of lines.values()) statement = addStatement(statement, line);
+    return { lines, statement };
+  }
+
   async function transfersOf(exec: SqlExecutor, workspaceId: Id, filter: TxFilter, clock: Clock): Promise<ReportDocument['transfers']> {
     const compiled = compileFilter(withStatus(filter, 'active'), { workspaceId, clock });
     const rows = await exec.all(
@@ -261,34 +292,40 @@ export function createReportsService(deps: CoreDeps): ReportsService {
     return rows.map((r) => toAuditEntry(r, JSON.parse(r.changes_json) as AuditChangeRecord[]));
   }
 
-  async function build(workspaceId: Id, input: ReportRecipe): Promise<ReportDocument> {
+  async function build(workspaceId: Id, input: ReportRecipe, opts: { exact?: boolean } = {}): Promise<ReportDocument> {
     const shaped = checkReportRecipe(input);
     return readTx(deps, async (tx) => {
       const ctx: WsContext = await loadContext(tx, workspaceId);
       const clock = withRules(deps.clock, ctx.rules);
       const { recipe, warnings } = validateRecipe(shaped, ctx.fields);
-      const filter = checkFilter(recipe.filter);
+      // Como en toda la app, lo fechado después de hoy aún no ha entrado ni salido: no suma, y se dice aparte.
+      const asked = checkFilter(recipe.filter);
+      const current = resolvePeriod(untilToday(asked, clock).period, clock);
+      const cut = opts.exact !== true && current.to !== resolvePeriod(asked.period, clock).to;
+      const filter = cut ? untilToday(asked, clock) : asked;
       const range = resolvePeriod(filter.period, clock);
       const sections = new Set(recipe.sections);
       const accountFilter = (filter.accountIds ?? []).filter((id) => ctx.accounts.some((a) => a.id === id));
 
       // Estado por cuenta y total.
-      const lines = await statementByAccount(tx, workspaceId, filter, range);
+      const { lines, statement } = await statementOf(tx, ctx, filter, range);
+      // Lo que entra, sale y cambia el saldo final con fecha posterior a hoy, dentro de lo que se pidió.
+      let scheduled: ReportDocument['scheduled'] = null;
+      if (cut) {
+        const flows = (await queryMoney(tx, workspaceId, withStatus(asked, 'active'), clock)).cash.scheduled;
+        const whole = await statementOf(tx, ctx, asked, resolvePeriod(asked.period, clock));
+        const balanceMinor = minorOf(whole.statement.closingMinor - statement.closingMinor);
+        if (flows !== null || balanceMinor !== 0) scheduled = { inMinor: 0, outMinor: 0, netMinor: 0, ...flows, balanceMinor };
+      }
       const nonZero = (l: StatementLine | undefined) =>
         l !== undefined && Object.values(l).some((v) => v !== 0);
       // Con filtro de cuentas, solo esas (aunque ninguna sea de este espacio); si no, las no archivadas y las
       // archivadas que tengan algo en el informe.
       const byAccountFilter = (filter.accountIds?.length ?? 0) > 0;
-      // La de un san no es de la persona: de ella solo cuenta lo que se perdió al cerrarlo.
-      if (!byAccountFilter) for (const { id, heldFor } of ctx.accounts) if (heldFor !== undefined) lines.set(id, { ...emptyStatement(), ...heldFlow(lines.get(id) ?? emptyStatement()) });
       const shown = ctx.accounts.filter((a) =>
         byAccountFilter ? accountFilter.includes(a.id) : (a.archivedAt === null && a.heldFor === undefined) || nonZero(lines.get(a.id)),
       );
       const byAccount = shown.map((account) => ({ account, ...(lines.get(account.id) ?? emptyStatement()) }));
-      // El total suma TODAS las líneas, también las de cuentas que no se muestran (no puede haberlas con
-      // valores: una cuenta sin mostrar tiene la línea en cero).
-      let statement = emptyStatement();
-      for (const line of lines.values()) statement = addStatement(statement, line);
 
       // Reparto por campos (solo entradas/salidas activas del periodo).
       const byField: ReportDocument['byField'] = [];
@@ -327,7 +364,8 @@ export function createReportsService(deps: CoreDeps): ReportsService {
           generatedAt: clock.now().toISOString(),
           form: recipe.form,
           filtered: isFiltered(filter),
-          filterDescription: describeFilter(filter, {
+          // El filtro se cuenta como se pidió («Este año»); hasta dónde llegó lo dice `period`.
+          filterDescription: describeFilter(asked, {
             fields: ctx.fields,
             accounts: ctx.accounts,
             currency: ws.currency,
@@ -338,6 +376,7 @@ export function createReportsService(deps: CoreDeps): ReportsService {
         },
         statement,
         totals: await queryTotals(tx, workspaceId, withStatus(filter, 'active'), clock),
+        scheduled,
         byAccount,
         byField,
         transfers,
@@ -370,7 +409,7 @@ export function createReportsService(deps: CoreDeps): ReportsService {
 
   async function issueCode(workspaceId: Id, doc: ReportDocument, title: string): Promise<{ code: string; display: string }> {
     const { from, to } = doc.meta.period;
-    // El periodo impreso, con sus fechas: «este mes» daría otra cosa el mes que viene.
+    // El periodo impreso, con sus fechas y hasta donde contó: «este mes» daría otra cosa mañana.
     const period: DateRange = from === null && to === null ? { preset: 'all' } : { ...(from === null ? {} : { from }), ...(to === null ? {} : { to }) };
     const recipe: ReportRecipe = { ...doc.recipe, filter: { ...doc.recipe.filter, period } };
     return issueVerificationCode(deps, { workspaceId, kind: 'report', title, content: { recipe, totals: doc.totals, statement: doc.statement } });

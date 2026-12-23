@@ -578,7 +578,7 @@ function checkSort(sort: TxSort | undefined): TxSort {
  * Totales del filtro y, de ellos, lo que ya se movió (una sentencia: el corte de hoy sale en la misma pasada).
  * Comprueba además que el espacio exista.
  */
-async function queryMoney(
+export async function queryMoney(
   exec: SqlExecutor,
   workspaceId: Id,
   filter: TxFilter,
@@ -618,7 +618,7 @@ export const queryTotals = async (exec: SqlExecutor, workspaceId: Id, filter: Tx
   (await queryMoney(exec, workspaceId, filter, clock)).totals;
 
 /** El mismo filtro sin lo fechado después de hoy, si su periodo incluye hoy. */
-function untilToday(filter: TxFilter, clock: Clock): TxFilter {
+export function untilToday(filter: TxFilter, clock: Clock): TxFilter {
   const { from, to } = resolvePeriod(filter.period, clock);
   const end = cashEnd({ from, to }, clock.today());
   return { ...filter, period: { ...(from === null ? {} : { from }), ...(end === null ? {} : { to: end }) } };
@@ -926,10 +926,12 @@ export async function summarizeWith(
   const second = validated.recipe.split ? buildDimension(validated.recipe.split, dimCtx, 'g2') : undefined;
   const groups = await queryGroups(exec, { workspaceId, filter: counted, clock, first, second });
   const totals = await queryTotals(exec, workspaceId, withStatus(counted, 'active'), clock);
+  const { scheduled } = (await queryMoney(exec, workspaceId, withStatus(filter, 'active'), clock)).cash;
   return {
     groups,
     totals,
     period,
+    scheduled,
     filtered: isFiltered(filter),
     filterDescription: describeFilter(filter, {
       fields: ctx.fields,

@@ -74,8 +74,8 @@ export interface SheetProps {
   title: ReactNode;
   /** `bottom` hoja inferior (compacta), `side` hoja lateral derecha, `full` pantalla completa, `auto` bottom < 600px y side encima. */
   variant?: 'bottom' | 'side' | 'full' | 'auto';
-  /** Altura de la hoja inferior: 50 / 85 / 100dvh. */
-  height?: 'half' | 'tall' | 'full';
+  /** Altura de la hoja inferior: 50 / 85 / 100dvh, o lo que mida lo que lleva dentro. */
+  height?: 'half' | 'tall' | 'full' | 'auto';
   /** Hay cambios sin guardar: Esc/Atrás/fuera piden confirmación antes de cerrar. */
   dirty?: boolean;
   /** Acción a la derecha de la barra superior, antes de la ×. */
@@ -105,7 +105,13 @@ export function Sheet({ open, onClose, onBack, step, title, variant = 'auto', he
   useEffect(() => {
     if (open) {
       setPending(null);
-      requestAnimationFrame(() => titleRef.current?.focus());
+      // El título, para que se oiga dónde se está; si hay algo que rellenar ya (`autoFocus`), eso. Lo que ya tomó el foco
+      // dentro (un campo que llegó entre tanto) se lo queda.
+      requestAnimationFrame(() => {
+        const el = ref.current;
+        if (el === null || el.querySelector('.ui-sheet__body')?.contains(document.activeElement) === true) return;
+        (el.querySelector<HTMLElement>('[data-autofocus]') ?? titleRef.current)?.focus();
+      });
     }
   }, [open]);
   useEffect(() => setPending(null), [step]);

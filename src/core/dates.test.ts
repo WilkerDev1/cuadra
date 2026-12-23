@@ -216,4 +216,11 @@ describe('desde cuándo se cuenta un mes', () => {
     // Un periodo que aún no empieza no tiene días que comparar: entero.
     expect(sameDaysBefore(dec, '2026-11-20')).toEqual({ from: '2026-11-01', to: '2026-11-30' });
   });
+  it('un año a medias llega a la misma fecha, también detrás de un año bisiesto', () => {
+    expect(sameDaysBefore({ from: '2025-01-01', to: '2025-12-31' }, '2025-12-23')).toEqual({ from: '2024-01-01', to: '2024-12-23' });
+    expect(sameDaysBefore({ from: '2028-01-01', to: '2028-12-31' }, '2028-03-10')).toEqual({ from: '2027-01-01', to: '2027-03-10' });
+    expect(sameDaysBefore({ from: '2028-01-01', to: '2028-12-31' }, '2028-02-29')).toEqual({ from: '2027-01-01', to: '2027-02-28' });
+    // Un año fiscal que empieza en julio, igual.
+    expect(sameDaysBefore({ from: '2024-07-01', to: '2025-06-30' }, '2025-03-10')).toEqual({ from: '2023-07-01', to: '2024-03-10' });
+  });
 });

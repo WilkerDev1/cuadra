@@ -25,13 +25,18 @@ function focusTitle(main: HTMLElement): void {
 /**
  * Tras cada cambio de página (no de hoja): a una nueva se entra por arriba y con el foco en su título (DESIGN §8); a
  * una ya vista se vuelve al mismo desplazamiento y a la misma fila. Cambiar solo el filtro no mueve nada. Abrir la app no roba el foco.
- * `page` es la página aunque tenga una hoja encima (`covered`), que es entonces la que pone el título del documento.
+ * `page` es la página aunque tenga una hoja encima (`covered`), que es entonces la que pone el título del documento; su `key` es la de `entryKey`.
  */
 export function useRouteEffects(main: RefObject<HTMLElement | null>, opts: { page: Location; covered: boolean; titleKey?: string | undefined }): void {
   const { page, covered, titleKey } = opts;
-  const { key, pathname } = page;
+  const { pathname, key } = page;
   const returning = useRef<ReturnType<typeof returnTo> | null>(null);
   const current = useRef(key);
+  const under = useRef(covered);
+  under.current = covered;
+  /** Lo que tenía el foco antes de pintar la página nueva: un campo suyo con `autoFocus` ya lo tiene al montarse. */
+  const before = useRef<Element | null>(null);
+  if (key !== current.current) before.current = document.activeElement;
 
   useEffect(() => {
     if (!covered) setDocumentTitle(titleKey === undefined ? null : t(titleKey));
@@ -76,8 +81,13 @@ export function useRouteEffects(main: RefObject<HTMLElement | null>, opts: { pag
     } else {
       windowScroller.to(0);
       remember(key, { top: 0 });
-      // La pantalla puede venir cargando: el título se enfoca en el fotograma siguiente.
-      const frame = requestAnimationFrame(() => focusTitle(el));
+      // La pantalla puede venir cargando: el título se enfoca en el fotograma siguiente. Se queda como está si la página
+      // ya puso el foco en un campo o alguien se movió a una fila, y si encima hay una hoja, que enfoca lo suyo.
+      const from = before.current;
+      const frame = requestAnimationFrame(() => {
+        const now = document.activeElement;
+        if (!under.current && (now === from || now === el || !el.contains(now))) focusTitle(el);
+      });
       return () => cancelAnimationFrame(frame);
     }
     return () => returning.current?.cancel();

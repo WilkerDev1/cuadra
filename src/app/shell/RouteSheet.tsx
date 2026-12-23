@@ -4,7 +4,7 @@ import { useT } from '../../i18n';
 import { Dialog, Sheet } from '../../ui';
 import { InspectorContext, InspectorPanel } from '../registry/inspector';
 import { SheetContext, type SheetApi } from '../registry/sheet';
-import type { Trail } from '../registry/trail';
+import { entryKey, type Trail } from '../registry/trail';
 import type { RouteHandle } from '../registry/types';
 import { elementScroller, find, locate, placeOf, remember, returnTo } from './placeMemory';
 import { useDocumentTitle } from './useRouteEffects';
@@ -23,7 +23,10 @@ interface Meta {
 export function RouteSheet({ trail, handle, main, children }: { trail: Trail; handle: RouteHandle | undefined; main: { current: HTMLElement | null }; children: ReactNode }) {
   const t = useT();
   const navigate = useNavigate();
-  const { pathname, key } = useLocation();
+  const location = useLocation();
+  const { pathname, key } = location;
+  /** Cómo se recuerda esta ficha: su sitio y su foco. `key` es la del router, que es la que compara el bloqueador. */
+  const entry = entryKey(location);
   const { mode } = useContext(InspectorContext);
 
   // Lo que dice cada ficha de sí misma. Una que ya se fue no puede tocar lo de la siguiente.
@@ -87,10 +90,10 @@ export function RouteSheet({ trail, handle, main, children }: { trail: Trail; ha
   useDocumentTitle(shownTitle);
 
   // Avanzar o volver entre fichas; sustituir una por otra (J y K en la lista) no se mueve hacia ningún lado.
-  const steps = useRef({ key, below: trail.below, way: 'none' as 'forward' | 'back' | 'none' });
-  if (steps.current.key !== key) {
+  const steps = useRef({ entry, below: trail.below, way: 'none' as 'forward' | 'back' | 'none' });
+  if (steps.current.entry !== entry) {
     const delta = trail.below - steps.current.below;
-    steps.current = { key, below: trail.below, way: delta > 0 ? 'forward' : delta < 0 ? 'back' : 'none' };
+    steps.current = { entry, below: trail.below, way: delta > 0 ? 'forward' : delta < 0 ? 'back' : 'none' };
   }
   const { way } = steps.current;
 
@@ -103,7 +106,7 @@ export function RouteSheet({ trail, handle, main, children }: { trail: Trail; ha
     const scroller = elementScroller(body);
     const before = known.current;
     known.current = pathname;
-    const place = placeOf(key);
+    const place = placeOf(entry);
     let returning: ReturnType<typeof returnTo> | null = null;
     const focusTitle = () => body.parentElement?.querySelector<HTMLElement>('h1[tabindex], h2[tabindex]')?.focus({ preventScroll: true });
     if (way === 'back' && place !== undefined) {
@@ -114,11 +117,11 @@ export function RouteSheet({ trail, handle, main, children }: { trail: Trail; ha
       if (way !== 'none') focusTitle();
     }
     const onScroll = () => {
-      if (returning?.done() !== false) remember(key, { top: scroller.top() });
+      if (returning?.done() !== false) remember(entry, { top: scroller.top() });
     };
     const onTouch = (e: Event) => {
       const focus = e.target instanceof Element ? locate(el, e.target) : null;
-      if (focus !== null) remember(key, { focus });
+      if (focus !== null) remember(entry, { focus });
     };
     body.addEventListener('scroll', onScroll, { passive: true });
     el.addEventListener('focusin', onTouch);
@@ -130,7 +133,7 @@ export function RouteSheet({ trail, handle, main, children }: { trail: Trail; ha
       el.removeEventListener('click', onTouch, true);
     };
     // `mode`: al pasar de hoja a panel el contenido cambia de sitio en el documento.
-  }, [key, pathname, way, mode]);
+  }, [entry, pathname, way, mode]);
 
   // Al cerrar, el foco vuelve a lo que abrió la hoja; si la lista se repintó entre tanto, a la misma fila.
   const opener = useRef<Element | null>(document.activeElement);
@@ -138,6 +141,8 @@ export function RouteSheet({ trail, handle, main, children }: { trail: Trail; ha
   pageKey.current = trail.key;
   useEffect(
     () => () => {
+      // Quien ya se fue a otra fila mientras se cerraba se queda en ella: la siguiente tecla es para esa.
+      if (document.activeElement !== null && document.activeElement !== document.body) return;
       const el = opener.current;
       if (el instanceof HTMLElement && el !== document.body && el.isConnected && el.checkVisibility()) {
         el.focus({ preventScroll: true });
@@ -155,7 +160,7 @@ export function RouteSheet({ trail, handle, main, children }: { trail: Trail; ha
       {children}
     </div>
   );
-  const frame = { title: shownTitle, onClose: close, ...(trail.below > 0 ? { onBack: back } : {}), step: key, dirty };
+  const frame = { title: shownTitle, onClose: close, ...(trail.below > 0 ? { onBack: back } : {}), step: entry, dirty };
   return (
     <SheetContext.Provider value={api}>
       {handle?.presentation === 'task' ? (

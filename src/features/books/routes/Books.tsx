@@ -5,10 +5,11 @@ import { useMoneyFormat, useWorkspaceId } from '../../../app/data/hooks';
 import { useAnalysisPeriod } from '../../../app/data/period';
 import { exportTranslate } from '../../../app/data/sheets';
 import { useBreakpoint } from '../../../app/state/breakpoint';
+import { useToday } from '../../../app/state/day';
 import { addDays, balanceSheetToSheet, cashFlowToSheet, incomeStatementToSheet, journalToSheet, trialBalanceToSheet, type Currency, type Figure, type Sheet } from '../../../core';
 import { useT } from '../../../i18n';
-import { formatDate } from '../../../i18n/format';
-import { HeroAmount, Skeleton } from '../../../ui';
+import { formatDate, formatShortDate } from '../../../i18n/format';
+import { HeroAmount, MoneyNotes, Skeleton } from '../../../ui';
 import { Adjustments } from '../components/Adjustments';
 import { Chart } from '../components/Chart';
 import { Deliver } from '../components/Deliver';
@@ -28,8 +29,8 @@ import { parseBook, parseCompare, type Compare } from '../open';
 
 export function Component() {
   const [search] = useSearchParams();
-  const { from, to } = useAnalysisPeriod();
-  const range: Range = { from, to };
+  const { period, from, to } = useAnalysisPeriod();
+  const range: Range = { from, to, open: 'preset' in period && period.preset === 'all' };
   const book = parseBook(search.get('libro')) ?? 'income';
   const chosen = parseCompare(search.get('comparar'));
   switch (book) {
@@ -82,7 +83,7 @@ function Income({ range, chosen }: StatementOf) {
       doc={d === undefined || kind === undefined ? null : {
         blocks: incomeBlocks(d), currency: d.currency, now: rangeText(d.from, d.to), before: d.compare === null ? null : rangeText(d.compare.from, d.compare.to),
         net: d.net, label: `books.hero.${kind === 'business' || kind === 'professional' ? 'firm' : 'people'}.${d.net.minor < 0 ? 'down' : 'up'}`,
-        sheet: incomeStatementToSheet(d, { t: exportTranslate(t) }), paper: { incomeStatement: d },
+        counted: d, later: d.scheduledMinor, sheet: incomeStatementToSheet(d, { t: exportTranslate(t) }), paper: { incomeStatement: d },
       }}
     />
   );
@@ -101,7 +102,7 @@ function Balance({ range, chosen }: StatementOf) {
       query={query}
       doc={d === undefined ? null : {
         blocks: balanceBlocks(d, range.from), currency: d.currency, now: asOfText(d.to), before: d.compareTo === null ? null : asOfText(d.compareTo),
-        net: null, label: '', balanced: d.balanced, sheet: balanceSheetToSheet(d, { t: exportTranslate(t) }), paper: { balanceSheet: d },
+        net: null, label: '', counted: null, later: 0, balanced: d.balanced, sheet: balanceSheetToSheet(d, { t: exportTranslate(t) }), paper: { balanceSheet: d },
       }}
     />
   );
@@ -120,7 +121,7 @@ function Cash({ range, chosen }: StatementOf) {
       query={query}
       doc={d === undefined ? null : {
         blocks: cashBlocks(d), currency: d.currency, now: rangeText(d.from, d.to), before: d.compare === null ? null : rangeText(d.compare.from, d.compare.to),
-        net: d.net, label: `books.hero.cash.${d.net.minor < 0 ? 'down' : 'up'}`, sheet: cashFlowToSheet(d, { t: exportTranslate(t) }), paper: { cashFlow: d },
+        net: d.net, label: `books.hero.cash.${d.net.minor < 0 ? 'down' : 'up'}`, counted: d, later: d.scheduledMinor, sheet: cashFlowToSheet(d, { t: exportTranslate(t) }), paper: { cashFlow: d },
       }}
     />
   );
@@ -135,6 +136,10 @@ interface Doc {
   net: Figure | null;
   /** Clave de cómo se llama esa cifra. */
   label: string;
+  /** Las fechas que entraron en la cifra: si el periodo incluye hoy, llegan hasta hoy. */
+  counted: { from: string | null; to: string; compare: { to: string } | null } | null;
+  /** Cuánto cambiaría la cifra con lo fechado después, dentro del periodo pedido. */
+  later: number;
   balanced?: boolean;
   sheet: Sheet;
   paper: Omit<BookPapersProps, 'stamp'>;
@@ -148,7 +153,7 @@ function Statement({ book, range, chosen, query, top = null, doc }: StatementOf 
   if (query.isError) return <Frame book={book}><Failed retry={() => void query.refetch()} /></Frame>;
   if (doc === null) return <Frame book={book}><Skeleton rows={8} /></Frame>;
   const { blocks, currency, now, net } = doc;
-  if (!hasFigures(blocks)) return <Nothing book={book} />;
+  if (!hasFigures(blocks) && doc.later === 0) return <Nothing book={book} />;
   const before = doc.before !== null && showsBefore(blocks, chosen) ? doc.before : null;
   // El resultado va arriba, grande: repetirlo al pie de la tabla sería la misma cifra dos veces. En el papel sí la cierra.
   const shown = net === null ? blocks : blocks.filter((b) => b.key !== 'net');
@@ -159,7 +164,7 @@ function Statement({ book, range, chosen, query, top = null, doc }: StatementOf 
       ) : (
         <div className="lb-top">
           {top}
-          <Result label={t(doc.label)} figure={net} before={before} currency={currency} />
+          <Result label={t(doc.label)} figure={net} before={before} counted={doc.counted!} asked={range.to} later={doc.later} currency={currency} />
         </div>
       )}
       {compact ? (
@@ -173,14 +178,36 @@ function Statement({ book, range, chosen, query, top = null, doc }: StatementOf 
   );
 }
 
-/** Cuánto y, si se compara, cuánto más o menos que antes. */
-function Result({ label, figure, before, currency }: { label: string; figure: Figure; before: string | null; currency: Currency }) {
+/** Cuánto y, si se compara, cuánto más o menos que antes. Cortado en hoy, dice hasta qué día. */
+function Result({ label, figure, before, counted, asked, later, currency }: { label: string; figure: Figure; before: string | null; counted: NonNullable<Doc['counted']>; asked: string; later: number; currency: Currency }) {
   const t = useT();
   const money = useMoneyFormat();
+  const today = useToday();
   const { changeMinor } = figure;
+  const cut = counted.to < asked;
+  const sense = changeMinor === null || changeMinor === 0 ? 'same' : changeMinor > 0 ? 'more' : 'less';
+  const amount = money(Math.abs(changeMinor ?? 0));
   const change =
-    before === null || changeMinor === null ? undefined : changeMinor === 0 ? t('books.hero.same', { before }) : t(changeMinor > 0 ? 'books.hero.more' : 'books.hero.less', { amount: money(Math.abs(changeMinor)), before });
-  return <HeroAmount label={label} minor={figure.minor} currency={currency} {...(change === undefined ? {} : { meta: change })} />;
+    before === null || changeMinor === null
+      ? null
+      : cut && counted.compare !== null
+        ? t(`books.hero.until.${sense}`, { amount, date: formatShortDate(counted.compare.to, today) })
+        : t(`books.hero.${sense}`, { amount, before });
+  return (
+    <HeroAmount
+      label={cut ? t('books.hero.period', { label, period: rangeText(counted.from, counted.to, today) }) : label}
+      minor={figure.minor}
+      currency={currency}
+      meta={
+        change === null && later === 0 ? undefined : (
+          <>
+            {change}
+            <MoneyNotes todayMinor={figure.minor} scheduledMinor={later} currency={currency} onForest />
+          </>
+        )
+      }
+    />
+  );
 }
 
 function Trial({ range }: { range: Range }) {
