@@ -10,21 +10,25 @@ import { legsOf, loadOne, writeEdits } from './transactions';
 
 export interface PastAction {
   workspaceId: Id;
+  /** De qué fue la acción. */
+  entityId: Id | null;
   message: string;
   params: Record<string, unknown>;
-  lines: Array<{ entityId: Id | null; path: string; new: unknown }>;
+  lines: Array<{ entityId: Id | null; path: string; old: unknown; new: unknown }>;
 }
 
 /** Una acción del historial con sus líneas. Si no es de las que se piden, `not_found`. */
 export async function pastAction(tx: Pick<SqlExecutor, 'get' | 'all'>, actionId: Id, messages: readonly string[]): Promise<PastAction> {
-  const row = await tx.get<{ workspace_id: Id | null; message: string; params: string | null }>('SELECT workspace_id, message, params FROM audit_log WHERE id = ?', [actionId]);
+  const row = await tx.get<{ workspace_id: Id | null; entity_id: Id | null; message: string; params: string | null }>('SELECT workspace_id, entity_id, message, params FROM audit_log WHERE id = ?', [actionId]);
   if (row === undefined || row.workspace_id === null || !messages.includes(row.message)) throw new DomainError('not_found', { entity: 'action', id: actionId });
-  const lines = await tx.all<{ entity_id: Id | null; path: string; new_value: string | null }>('SELECT entity_id, path, new_value FROM audit_log_changes WHERE action_id = ? ORDER BY ord', [actionId]);
+  const lines = await tx.all<{ entity_id: Id | null; path: string; old_value: string | null; new_value: string | null }>('SELECT entity_id, path, old_value, new_value FROM audit_log_changes WHERE action_id = ? ORDER BY ord', [actionId]);
+  const read = (json: string | null): unknown => (json === null ? null : JSON.parse(json));
   return {
     workspaceId: row.workspace_id,
+    entityId: row.entity_id,
     message: row.message,
     params: JSON.parse(row.params ?? '{}') as Record<string, unknown>,
-    lines: lines.map((l) => ({ entityId: l.entity_id, path: l.path, new: l.new_value === null ? null : (JSON.parse(l.new_value) as unknown) })),
+    lines: lines.map((l) => ({ entityId: l.entity_id, path: l.path, old: read(l.old_value), new: read(l.new_value) })),
   };
 }
 

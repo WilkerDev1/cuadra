@@ -170,14 +170,9 @@
 @container lb (width >= 44rem) { .lb-now { margin-inline-start: auto; justify-items: end; } }
 
 /* ---------- Enlaces ---------- */
-.lb-links { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s-4); }
-@container lb (width >= 40rem) {
-  .lb-links { gap: 0; padding: var(--s-2) var(--s-4); border-radius: var(--shape-lg-inc); background: var(--card); }
-  .lb-links > li { padding-block: var(--s-1); }
-  .lb-links .ui-field__label { font: var(--type-body-lg); color: inherit; }
-  .lb-links .ui-field { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); align-items: center; column-gap: var(--s-4); }
-  .lb-links .ui-field > :not(:first-child) { grid-column: 2; }
-}
+.lb-links { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--seg-gap); border-radius: var(--seg-outer); overflow: clip; }
+.lb-links .ui-field { border-radius: var(--seg-inner); }
+@container lb (width >= 40rem) { .lb-links { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
 /* ---------- Fichas y formulario ---------- */
 .lb-form { display: grid; gap: var(--s-5); }

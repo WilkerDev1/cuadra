@@ -6,6 +6,7 @@ import { errorMessage } from '../../../app/data/errorMessage';
 import { entityPath } from '../../../app/registry/entities';
 import { hrefFor, hrefOf } from '../../../app/registry/links';
 import { useGo } from '../../../app/registry/navigation';
+import { atLeast, useBreakpoint } from '../../../app/state/breakpoint';
 import { useToday } from '../../../app/state/day';
 import { DomainError, type ErrorCode, type Id, type NotedDate, type ScheduleAgendaItem } from '../../../core';
 import { useT, type TFunction } from '../../../i18n';
@@ -13,6 +14,7 @@ import { minorToDecimalString } from '../../../i18n/format';
 import { Button, IconButton, ListItem } from '../../../ui';
 import { answerOf, blockOf, refOf } from '../logic/agenda';
 import { doneKey, useLinkNoted, usePost } from './answers';
+import { useRowParts } from './rowParts';
 import { FixedAmount, useWords } from './words';
 
 /** A dónde lleva: la ficha del fijo en esa fecha, la deuda, la factura, la tarjeta o el movimiento ya anotado. */
@@ -43,9 +45,11 @@ export interface AgendaRowProps {
   dated?: boolean;
   /** Inicio: solo lo justo. */
   brief?: boolean;
+  /** Con su respuesta en la fila. Lo de dentro de semanas la tiene en su ficha: ahí un botón por fila estorba. */
+  answers?: boolean;
 }
 
-export function AgendaRow({ item, noted, selected = false, dated = true, brief = false }: AgendaRowProps) {
+export function AgendaRow({ item, noted, selected = false, dated = true, brief = false, answers = true }: AgendaRowProps) {
   const t = useT();
   const go = useGo();
   const ws = useWorkspaceId();
@@ -55,6 +59,7 @@ export function AgendaRow({ item, noted, selected = false, dated = true, brief =
   const today = useToday();
   const post = usePost();
   const link = useLinkNoted();
+  const parts = useRowParts();
   const [other, setOther] = useState(false);
   const path = itemPath(item, ws);
   const block = blockOf(item);
@@ -62,7 +67,9 @@ export function AgendaRow({ item, noted, selected = false, dated = true, brief =
   const same = other ? undefined : noted;
   const account = accounts?.find((a) => a.id === item.accountId)?.name;
   const extra = EXTRA[item.source];
-  const facts = [dated ? (brief ? words.short(item.date) : words.long(item.date)) : undefined, extra === undefined ? (brief ? undefined : account) : t(extra)].filter((x) => x !== undefined);
+  const wide = atLeast(useBreakpoint(), 'medium');
+  // En estrecho, la fecha corta y sin la cuenta.
+  const facts = [dated ? (brief || !wide ? words.short(item.date) : words.long(item.date)) : undefined, extra === undefined ? (brief || !wide ? undefined : account) : t(extra)].filter((x) => x !== undefined);
   const meta =
     block !== null ? <span className="up-warn">{blockText(t, block)}</span>
     : same !== undefined ? t('upcoming.noted', { amount: words.money(same.transaction.amountMinor), date: words.short(same.transaction.date) })
@@ -70,7 +77,8 @@ export function AgendaRow({ item, noted, selected = false, dated = true, brief =
   const done = t(doneKey(item.kind));
 
   const control =
-    same !== undefined ? (
+    !answers ? undefined
+    : same !== undefined ? (
       <span className="up-answer">
         <Button size="sm" variant="secondary" loading={link.isPending} onClick={() => link.mutate({ ...refOf(item), transactionId: same.transaction.id })} aria-label={t('upcoming.noted.yes', { name: item.description })}>
           {t('upcoming.ideas.yes')}
@@ -94,12 +102,9 @@ export function AgendaRow({ item, noted, selected = false, dated = true, brief =
   return (
     <ListItem
       rowId={item.key}
-      className="up-row"
+      {...parts({ amount: (size) => <FixedAmount minor={item.amountMinor} kind={item.kind} estimate={item.amountIsEstimate} size={size} />, when: meta, control })}
       title={item.description}
-      meta={meta}
-      trailing={<FixedAmount minor={item.amountMinor} kind={item.kind} estimate={item.amountIsEstimate} />}
       selected={selected}
-      {...(control === undefined ? {} : { control })}
       {...(path === null ? {} : { href: hrefOf(path), onOpen: () => go(path) })}
     />
   );

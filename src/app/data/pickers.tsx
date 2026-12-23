@@ -1,10 +1,10 @@
 // Elegir o crear cuenta, persona, categoría o cualquier lista sin salir de donde se está. Todos son el mismo
 // `Combobox`; aquí se les da lo que saben los datos: lo más usado, el saldo y cómo se crea lo que falta.
-import { useMemo } from 'react';
+import { useMemo, type CSSProperties } from 'react';
 import type { AccountWithBalance, Field, FieldOption, GroupBy, Id, TxFilter } from '../../core';
 import { isOpenAccount } from '../../core';
 import { useT } from '../../i18n';
-import { ACCOUNT_ICON, AmountText, Combobox, type ComboboxProps, type ComboOption } from '../../ui';
+import { ACCOUNT_ICON, AmountText, Combobox, cssColor, type ComboboxProps, type ComboOption } from '../../ui';
 import { accountTypeFromName } from './accountType';
 import { useWorkspace, useWorkspaceId } from './hooks';
 import { queryDefs } from './queryDefs';
@@ -87,9 +87,10 @@ export function OptionPicker({ field, value, onChange, onClear, create = true, k
   const t = useT('common');
   const uses = useUses({ by: 'field', fieldId: field.id }, kinds);
   const add = useCreateOption(field.id);
+  const tinted = field.options.some((o) => o.color !== null);
   const options: ComboOption[] = field.options
     .filter((o) => o.mergedIntoId === null || o.id === value)
-    .map((o) => ({ value: o.id, label: o.active ? o.label : t('picker.inactive', { name: o.label }), inactive: !o.active, uses: uses.get(o.id) ?? 0 }));
+    .map((o) => ({ value: o.id, label: o.active ? o.label : t('picker.inactive', { name: o.label }), inactive: !o.active, uses: uses.get(o.id) ?? 0, ...(tinted ? { mark: <span className="ui-opt__dot" style={o.color === null ? undefined : ({ '--dot': cssColor(o.color) } as CSSProperties)} /> } : {}) }));
   return (
     <Combobox
       {...rest}

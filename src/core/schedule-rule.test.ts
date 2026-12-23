@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   dateWithWeekendRule,
   describeRule,
+  onceOn,
   invalidRuleField,
   lastDueDate,
   monthlyEquivalent,
@@ -165,6 +166,24 @@ describe('describeRule', () => {
     expect(describeRule(rule({ freq: 'week', every: 2, days: [5] }))).toMatchObject({ pattern: 'biweekly', weekdays: [5], monthDays: [] });
     expect(describeRule(rule({ days: [5], every: 3, endDate: '2026-12-31' }))).toMatchObject({ pattern: 'quarterly', ends: { by: 'date', date: '2026-12-31' } });
     expect(describeRule(rule({ freq: 'day', every: 5 })).pattern).toBe('custom');
+  });
+});
+
+describe('lo de una sola vez', () => {
+  it('dice su fecha, y no pesa al mes ni al año', () => {
+    const once = rule({ freq: 'day', startDate: '2027-01-09', endDate: '2027-01-09' });
+    const first = rule({ days: [5], startDate: '2026-01-10', maxTimes: 1 });
+    expect([onceOn(once), onceOn(first), onceOn(rule({ days: [5] })), onceOn(rule({ days: [5], maxTimes: 2 }))]).toEqual(['2027-01-09', '2026-02-05', null, null]);
+    expect(monthlyEquivalent(once, 1_000_000)).toBe(0);
+    expect(monthlyEquivalent(first, 1_000_000)).toBe(0);
+  });
+
+  it('si cae en fin de semana, dice el día en que se registra', () => {
+    const on = (weekend: ScheduleRule['weekend']) => rule({ freq: 'day', startDate: '2027-01-09', endDate: '2027-01-09', weekend }); // sábado
+    expect([onceOn(on('keep')), onceOn(on('before')), onceOn(on('after'))]).toEqual(['2027-01-09', '2027-01-08', '2027-01-11']);
+    expect(onceOn(on('after'))).toBe(nextOccurrence(on('after'), '2027-01-01')?.date);
+    // La última de varias, igual: el 10 de enero es domingo.
+    expect(describeRule(rule({ days: [10], startDate: '2026-11-10', maxTimes: 3, weekend: 'after' })).ends).toEqual({ by: 'times', times: 3, lastDate: '2027-01-11' });
   });
 });
 

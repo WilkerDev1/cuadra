@@ -71,5 +71,5 @@ test('dos toques seguidos en Guardar anotan un solo movimiento', async ({ page, 
   await searchList(page, mobile, 'Doble toque E2E');
   const totals = page.getByRole('region', { name: 'Totales del filtro' });
   await expect(totals).toContainText(/Salió\s*−RD\$300\.00/);
-  await expect(totals).toContainText(/\D1 movimiento$/);
+  await expect(totals).toContainText(/\D1 movimiento(?!s)/);
 });

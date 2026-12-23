@@ -109,8 +109,11 @@ export function formatDayMonth(iso: IsoDate, locale: string = activeLocale): str
   return cleanMonth(dateFormatter(locale, 'dayMonth', { day: 'numeric', month: 'short' }).format(utcNoon(iso))).replace(/ de /g, ' ');
 }
 
-/** `26 nov`, y con el año si no es este: `26 nov 2025`. */
-export const formatShortDate = (iso: IsoDate, today: IsoDate): string => (iso.slice(0, 4) === today.slice(0, 4) ? formatDayMonth(iso) : formatDate(iso));
+/** ¿Se entiende sin el año? El de hoy, o a menos de medio año: en diciembre, «5 ene» solo puede ser el que viene. */
+export const isNearDate = (iso: IsoDate, today: IsoDate): boolean => iso.slice(0, 4) === today.slice(0, 4) || Math.abs(dayDiff(iso, today)) < 183;
+
+/** `26 nov`, y con el año si hace falta: `26 nov 2024`. */
+export const formatShortDate = (iso: IsoDate, today: IsoDate): string => (isNearDate(iso, today) ? formatDayMonth(iso) : formatDate(iso));
 
 /** `martes 26 nov`, y con `year`, `martes 26 nov 2026`. */
 export function formatLongDay(iso: IsoDate, options: { year?: boolean } = {}, locale: string = activeLocale): string {

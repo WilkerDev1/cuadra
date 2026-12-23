@@ -2,13 +2,12 @@
 export { SettingsHome, SettingsPage } from './SettingsPage';
 export type { SettingsPageProps } from './SettingsPage';
 export { ChoiceRow, ControlRow, SettingGroup, SettingRow, SwitchRow } from './rows';
-export { sectionPath, settingsHome, useInstallSetting, useSettingsSpace, useSpaceSetting } from './space';
+export { sectionPath, settingsHome, useInstallSetting, useSettingsSpace, useSpaceSetting, useSpaceSettingParts } from './space';
 export { ShortcutList } from './ShortcutList';
 export { AutoText } from './AutoText';
 export type { AutoTextProps } from './AutoText';
 export { PurgeDialog } from './PurgeDialog';
 export { CardMini } from './HomePreview';
-export { SortGrip, useSortable } from './sortable';
-export type { SortItem } from './sortable';
-export { mergeOrder } from './order';
+export { mergeOrder, SortGrip, useSortable } from '../../ui';
+export type { SortItem } from '../../ui';
 export { BarItem, BarMini, TabsMini } from './NavMini';

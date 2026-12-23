@@ -58,9 +58,15 @@ export function useCuadraMutation<I, O>(
     mutationFn: (input) => fn(cuadra, input),
     onSuccess: (result, input) => {
       const told = opts?.moment?.(result.value, input) ?? null;
-      const fact = told === null ? factOf(result.facts ?? []) : null;
-      const moment = told ?? fact;
+      const fact = told === null || told.level === 'response' ? factOf(result.facts ?? []) : null;
       const say = successVoice(result, input, fact);
+      if (told !== null && fact !== null && say !== undefined) {
+        // Pagar la última cuota: la fila entra y la deuda queda en cero. El hecho lleva el «Deshacer»; al entrar la fila, se dice.
+        playMoment(fact, say);
+        playMoment(told);
+        return;
+      }
+      const moment = told ?? fact;
       if (moment === null || moment.level === 'response') say?.();
       if (moment !== null) playMoment(moment, say);
     },
