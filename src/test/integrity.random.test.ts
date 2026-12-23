@@ -138,8 +138,8 @@ describe('propiedad del libro', () => {
         const { fingerprint } = await h.cuadra.integrity.verify(ws);
 
         // Respaldo y vuelta: mismo libro, misma huella.
-        const { text } = await h.cuadra.backup.export({ scope: 'all' });
-        await h.cuadra.backup.restoreAll(text, { confirm: true });
+        const { blob } = await h.cuadra.backup.export({ scope: 'all' });
+        await h.cuadra.backup.restoreAll(blob, { confirm: true });
         expect(await h.cuadra.integrity.verify(ws)).toMatchObject({ ok: true, fingerprint });
 
         // Una celda al azar de lo que está protegido, cada vez sobre el libro bueno.
@@ -167,7 +167,7 @@ describe('propiedad del libro', () => {
           const key = table === 'transaction_field_values' ? 'transaction_id, field_id' : table === 'audit_log_changes' ? 'action_id, ord' : table === 'audit_seals' ? 'transaction_id, action_id' : table === 'audit_chain' ? 'action_id' : 'id';
           await tamper(h.driver, `UPDATE ${table} SET ${column} = ${expression} WHERE (${key}) = (SELECT ${key} FROM ${table} WHERE ${where} ORDER BY ${key} LIMIT 1 OFFSET ${rng.int(0, n - 1)})`);
           expect((await h.cuadra.integrity.verify(ws)).ok, `${table}.${column}`).toBe(false);
-          await h.cuadra.backup.restoreAll(text, { confirm: true });
+          await h.cuadra.backup.restoreAll(blob, { confirm: true });
         }
         await intact(h, ws, -2);
       } finally {

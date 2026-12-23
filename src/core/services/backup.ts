@@ -1,16 +1,21 @@
-// Respaldo JSON versionado (ARCHITECTURE.md 3.5, 3.7, ADR-8).
+// Respaldo versionado (ARCHITECTURE.md 3.5, 3.7, ADR-8).
 //
-// - El archivo es un volcado fiel de tablas (incluye seq, next_seq e historial), con checksum sha-256 de las
-//   tablas en orden fijo y conteos por tabla. Al exportar se vuelve a leer lo escrito y se compara antes de
-//   devolverlo (F-81/83/84).
-// - Cifrado opcional (PLAN.md, "Inicio de sesión"): con contraseña, el texto del archivo es un sobre
-//   AES-GCM de src/core/crypto.ts que envuelve el JSON del respaldo.
-// - Restaurar todo (F-87): copia automática previa → modo mantenimiento → DELETE en orden inverso de FK →
+// - El archivo es un ZIP sin comprimir: `libro.json`, un volcado fiel de las tablas (incluye seq, next_seq e historial)
+//   con su checksum y sus conteos, y `fotos/<sha-256>.<ext>`, cada adjunto por su huella. Se escribe y se lee por
+//   partes: lo único que está entero en memoria son las tablas, nunca las fotos.
+// - Al exportar se vuelve a leer lo escrito, fotos incluidas, y se compara antes de devolverlo (F-81/83/84).
+// - Cifrado opcional: con contraseña, el ZIP entero va dentro de src/core/archive/sealed.ts (AES-GCM por bloques).
+// - Los respaldos de formato 1 (un JSON con las fotos en base64, suelto o en un sobre cifrado) se siguen abriendo.
+// - Restaurar todo (F-87): copia previa, guardada y releída → modo mantenimiento → DELETE en orden inverso de FK →
 //   INSERT en orden de FK → PRAGMA foreign_key_check vacío o ROLLBACK → acción backup_restore.
 // - Importar un espacio (F-88): entra como espacio NUEVO con todos sus ids reasignados (también los que
 //   viven dentro de JSON: recetas, parámetros del historial, ajustes) y conservando seq.
 // - Versiones: un respaldo de un esquema anterior se lleva al actual en memoria (backup-upgrades/).
-import { base64ToBytes, bytesToBase64, decryptText, encryptText, isEncryptedEnvelope, type CryptoOptions } from '../crypto';
+import { blobSink, blobSource, type ByteSource } from '../archive/bytes';
+import { createSealer, openSealed, readSealedHeader } from '../archive/sealed';
+import { createZipWriter, openZip, type ZipReader } from '../archive/zip';
+import { MAX_ATTACHMENT_BYTES, sniffMime } from '../attachments';
+import { base64ToBytes, decryptText, isCryptoAvailable, isEncryptedEnvelope, keyOf, type BackupKey, type CryptoOptions } from '../crypto';
 import { DomainError, isDomainError, type ErrorCode } from '../errors';
 import { MAX_MINOR } from '../money';
 import { TABLE_NAMES } from '../events';
@@ -22,7 +27,8 @@ import { sha256Hex } from '../sha256';
 import { normalizeSearch } from '../text';
 import type { Id, Mutation, Timestamp, Workspace } from '../types';
 import { mutate, readTx, type CoreDeps } from '../uow';
-import { CURRENT_FORMAT_VERSION, SCHEMA_UPGRADERS, upgradeBackup, upgradeFormat, type BackupUpgrader } from './backup-upgrades';
+import { createMemoryCopyStore, rotateCopies, type CopyReason, type CopyStore, type SafetyCopy } from './copies';
+import { CURRENT_FORMAT_VERSION, declaredFormat, SCHEMA_UPGRADERS, upgradeBackup, upgradeFormat, type BackupUpgrader } from './backup-upgrades';
 
 export type BackupTable =
   | 'workspaces'
@@ -208,13 +214,14 @@ export function backupTablesOf(schemaVersion: number): readonly BackupTable[] {
 
 export interface BackupFile {
   format: 'cuadra-backup';
-  formatVersion: 1; // forma del sobre
+  /** 2: un ZIP, con las fotos en su propio archivo. 1: un JSON con las fotos en base64 dentro de `attachment_blobs`. */
+  formatVersion: 1 | 2;
   schemaVersion: number; // migración de la BD que lo produjo (001 → 1)
   appVersion: string; // package.json version
   createdAt: Timestamp;
   scope: 'all' | 'workspace';
   workspaceIds: Id[];
-  /** sha-256 hex de JSON.stringify(tables) con claves en orden fijo (crypto.subtle). */
+  /** sha-256 hex de JSON.stringify(tables) con claves en orden fijo. Las fotos entran por su huella. */
   checksum: string;
   counts: Record<BackupTable, number>;
   tables: Record<BackupTable, { columns: string[]; rows: SqlValue[][] }>;
@@ -236,61 +243,68 @@ export interface BackupInspection {
   needsUpgrade: boolean;
 }
 
-/** Copia automática previa a una restauración: archivo SQLite completo + respaldo JSON del mismo estado. */
-export interface AutoCopy {
-  name: string; // cuadra-antes-de-restaurar-2026-06-15T12-00-00.cuadra.json
-  createdAt: Timestamp;
-  bytes: Uint8Array;
-  json: string;
+/** Lo que se abre: el archivo elegido o, en un respaldo de formato 1, también su texto. */
+export type BackupInput = Blob | string;
+
+/** Un respaldo leído y comprobado. Las fotos se piden de una en una; cada una llega ya contrastada con su huella. */
+export interface OpenBackup {
+  file: BackupFile;
+  photo: PhotoReader;
 }
-/** Dónde guarda la cáscara la copia automática (IDB en web, app data en Tauri). Si lanza, no se restaura. */
-export type AutoCopySink = (copy: AutoCopy) => Promise<void>;
+export type PhotoReader = (sha256: string) => Promise<Uint8Array>;
 
 /** `photos: false`: sin las fotos, para que quepa en un mensaje. La huella del libro las cuenta: sin ellas es otra. */
 export type BackupScope = { scope: 'all' } | { scope: 'workspace'; workspaceId: Id; photos?: boolean };
 
 export interface BackupExport {
-  file: BackupFile;
-  /** JSON del respaldo en claro. */
-  json: string;
-  /** Contenido del archivo a guardar: `json`, o el sobre cifrado si hubo contraseña. */
-  text: string;
-  /** Bytes UTF-8 de `text`. */
+  /** El archivo a guardar. */
+  blob: Blob;
   bytes: number;
   encrypted: boolean;
   verified: true;
-  suggestedName: string; // cuadra-2026-11-26.cuadra.json
+  createdAt: Timestamp;
+  counts: Record<BackupTable, number>;
+  suggestedName: string; // cuadra-2026-11-26.cuadra.zip, o .cuadra si va cifrado
 }
 
 export interface BackupService {
-  /** F-81/83/84: arma el archivo, lo vuelve a leer y compara checksum y conteos antes de devolverlo. */
-  export(opts: BackupScope & { password?: string }): Promise<BackupExport>;
+  /** F-81/83/84: escribe el archivo, lo vuelve a leer entero y compara antes de devolverlo. */
+  export(opts: BackupScope & { password?: BackupKey }): Promise<BackupExport>;
   /** La UI llama esto cuando el archivo ya se guardó/descargó. */
   markVerified(at?: Timestamp): Promise<void>;
   /** Sin escribir nada. Un respaldo cifrado sin contraseña da ok:false, encrypted:true, password_required. */
-  inspect(text: string, opts?: { password?: string }): Promise<BackupInspection>;
+  inspect(input: BackupInput, opts?: { password?: BackupKey }): Promise<BackupInspection>;
   /** El archivo leído, comprobado y subido a la versión actual. Lanza lo mismo que `inspect` dice en `error`. */
-  read(text: string, opts?: { password?: string }): Promise<BackupFile>;
-  /** Copia de todo lo que hay ahora, antes de cambiar algo por el contenido de un archivo. `keep` va dentro de esa transacción. */
-  copyBefore(): Promise<{ name: string; storedIn: 'external' | 'database'; keep(tx: SqlExecutor): Promise<void> }>;
-  /** F-87: reemplaza TODO. Antes guarda copia automática (destino externo o, si no hay, dentro de la BD). */
-  restoreAll(
-    text: string,
-    opts: { confirm: true; password?: string },
-  ): Promise<{ workspaces: number; transactions: number; autoCopy: { name: string; storedIn: 'external' | 'database' } }>;
+  read(input: BackupInput, opts?: { password?: BackupKey }): Promise<OpenBackup>;
+  /** F-87: reemplaza TODO. Antes guarda una copia de lo que hay y comprueba que se puede leer. */
+  restoreAll(input: BackupInput, opts: { confirm: true; password?: BackupKey }): Promise<Restored>;
   /** F-88: un espacio del respaldo entra como espacio NUEVO, con ids nuevos. */
-  importWorkspace(
-    text: string,
-    sourceWorkspaceId: Id,
-    opts?: { rename?: string; password?: string },
-  ): Promise<Mutation<Workspace>>;
-  /** La última copia automática guardada dentro de la BD (cuando no hay destino externo). */
-  lastAutoCopy(): Promise<{ name: string; createdAt: Timestamp; json: string } | null>;
+  importWorkspace(input: BackupInput, sourceWorkspaceId: Id, opts?: { rename?: string; password?: BackupKey }): Promise<Mutation<Workspace>>;
+
+  /**
+   * Guarda una copia de todo lo que hay ahora, antes de cambiarlo por el contenido de un archivo, y la relee. Si no se
+   * puede, `copy_failed`: no se debe seguir. `settle()` se llama cuando el cambio ya está hecho y retira las más viejas.
+   */
+  copyBefore(reason: CopyReason): Promise<{ copy: SafetyCopy; settle(): Promise<void> }>;
+  /** Las copias guardadas, de la más reciente a la más antigua. */
+  copies(): Promise<SafetyCopy[]>;
+  /** El archivo de una copia, para guardarlo fuera. */
+  copyFile(id: Id): Promise<Blob>;
+  /** Vuelve a una copia: reemplaza TODO, guardando antes lo que hay. */
+  restoreCopy(id: Id, opts: { confirm: true }): Promise<Restored>;
+  deleteCopy(id: Id): Promise<void>;
+}
+
+export interface Restored {
+  workspaces: number;
+  transactions: number;
+  /** Lo que había antes de restaurar. */
+  copy: SafetyCopy;
 }
 
 export interface BackupServiceOptions {
-  /** Destino de la copia automática previa a restaurar. Sin él, la copia se guarda en `sys.backup.autoCopy`. */
-  autoCopy?: AutoCopySink;
+  /** Dónde se guardan las copias previas. Por defecto, en memoria. */
+  copies?: CopyStore;
   /** Versión de la app que se escribe en el respaldo. */
   appVersion?: string;
   /** Versión de esquema actual; por defecto PRAGMA user_version. */
@@ -303,7 +317,8 @@ export interface BackupServiceOptions {
 
 /** Versión de package.json. El núcleo no puede importar package.json: el integrador la inyecta. */
 export const APP_VERSION = '0.1.0';
-const AUTO_COPY_KEY = 'sys.backup.autoCopy';
+/** Donde guardaba la copia previa la 0.1: dentro del propio libro. Se saca de ahí en cuanto se ve. */
+const OLD_COPY_KEY = 'sys.backup.autoCopy';
 const MAINTENANCE_KEY = 'sys.maintenance';
 /**
  * Ajustes que pertenecen al equipo y nunca viajan en un respaldo: `sys.*` (estado interno) y `auth.*`
@@ -327,12 +342,17 @@ function canonicalTables(tables: BackupFile['tables']): BackupFile['tables'] {
   return out;
 }
 
-/** sha-256 hex de las tablas con claves en orden fijo (BACKUP_TABLES; columns antes que rows). */
-export async function computeChecksum(tables: BackupFile['tables']): Promise<string> {
-  const data = new TextEncoder().encode(JSON.stringify(canonicalTables(tables)));
-  const digest = await crypto.subtle.digest('SHA-256', data);
+/** WebCrypto si lo hay (no lo hay en http://<ip-lan>, y allí también hay que poder respaldar). */
+async function digestHex(bytes: Uint8Array): Promise<string> {
+  if (!isCryptoAvailable()) return sha256Hex(bytes);
+  const digest = await crypto.subtle.digest('SHA-256', bytes as Uint8Array<ArrayBuffer>);
   return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
 }
+
+const tablesBytes = (tables: BackupFile['tables']): Uint8Array => new TextEncoder().encode(JSON.stringify(canonicalTables(tables)));
+
+/** sha-256 hex de las tablas con claves en orden fijo (BACKUP_TABLES; columns antes que rows). */
+export const computeChecksum = (tables: BackupFile['tables']): Promise<string> => digestHex(tablesBytes(tables));
 
 // ── Validación del archivo ───────────────────────────────────────────────────────────
 
@@ -340,6 +360,76 @@ const invalid = (reason: string, extra: Record<string, unknown> = {}) => new Dom
 
 function isRecord(x: unknown): x is Record<string, unknown> {
   return typeof x === 'object' && x !== null && !Array.isArray(x);
+}
+
+// ── El archivo por dentro ─────────────────────────────────────────────────────────────
+
+const BOOK = 'libro.json';
+const ZIP_MARK = [0x50, 0x4b, 3, 4];
+const ARCHIVE_NAME = /^(?:libro\.json|fotos\/[0-9a-f]{64}\.[a-z0-9]{1,5})$/;
+const MAX_ENTRIES = 250_000;
+/** Las tablas sí se leen enteras: más que esto no cabe en un texto de JavaScript. */
+const MAX_BOOK_BYTES = 400 * 1024 * 1024;
+const EXTENSIONS = { 'image/webp': 'webp', 'image/jpeg': 'jpg', 'image/png': 'png', 'application/pdf': 'pdf', 'image/heic': 'heic' } as const;
+
+/** Para que quien abra el ZIP pueda ver la foto. Cuadra no se fía de ella al leer. */
+function photoExtension(bytes: Uint8Array): string {
+  const mime = sniffMime(bytes);
+  return mime === null ? 'bin' : EXTENSIONS[mime];
+}
+
+const isZip = (head: Uint8Array): boolean => head.length >= ZIP_MARK.length && ZIP_MARK.every((b, i) => head[i] === b);
+
+/** Qué es un archivo por su principio, sin leerlo entero ni abrirlo. */
+export async function envelopeOf(input: BackupInput): Promise<'zip' | 'sealed' | 'text'> {
+  if (typeof input === 'string') return 'text';
+  if (isZip(new Uint8Array(await input.slice(0, ZIP_MARK.length).arrayBuffer()))) return 'zip';
+  return (await readSealedHeader(blobSource(input))) === null ? 'text' : 'sealed';
+}
+
+function parseBook(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw invalid('json');
+  }
+}
+
+function utf8(bytes: Uint8Array): string {
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    throw invalid('json');
+  }
+}
+
+/** De dónde sale cada foto. Las que trae el archivo y las que dice el libro tienen que ser las mismas, ni una más. */
+function photoSource(file: BackupFile, formatVersion: number, zip: ZipReader | null): (sha256: string) => Promise<Uint8Array | null> {
+  const t = file.tables.attachment_blobs as BackupFile['tables'][BackupTable] | undefined;
+  const wanted = (t?.rows ?? []).map((r) => cell(r, col(t!, 'sha256')));
+  if (new Set(wanted).size !== wanted.length) throw invalid('attachment', { problem: 'duplicate' });
+  if (formatVersion === 1) {
+    const inline = new Map((t?.rows ?? []).map((r) => [cell(r, col(t!, 'sha256')), cell(r, col(t!, 'bytes'))]));
+    return async (sha256) => {
+      try {
+        return base64ToBytes(String(inline.get(sha256)));
+      } catch {
+        return null;
+      }
+    };
+  }
+  const names = new Map<string, string>();
+  for (const { name, size } of zip?.entries.values() ?? []) {
+    if (name === BOOK) continue;
+    const sha256 = name.slice(6, 70);
+    if (names.has(sha256) || size > MAX_ATTACHMENT_BYTES) throw invalid('attachment', { sha256 });
+    names.set(sha256, name);
+  }
+  if (names.size !== wanted.length || !wanted.every((sha) => typeof sha === 'string' && names.has(sha))) throw invalid('attachment', { problem: 'missing' });
+  return async (sha256) => {
+    const name = names.get(sha256);
+    return name === undefined || zip === null ? null : zip.read(name);
+  };
 }
 
 /** Información que se va sabiendo del archivo mientras se lee (para inspect cuando algo falla). */
@@ -354,8 +444,8 @@ interface PartialInfo {
 
 function validateShape(raw: unknown, info: PartialInfo): BackupFile {
   if (!isRecord(raw) || raw['format'] !== 'cuadra-backup') throw invalid('format');
-  const env = upgradeFormat(raw);
-  info.formatVersion = env['formatVersion'] as number;
+  const env = raw;
+  info.formatVersion = declaredFormat(env);
   const { schemaVersion, appVersion, createdAt, scope, workspaceIds, checksum, counts, tables } = env;
   if (typeof schemaVersion !== 'number' || !Number.isInteger(schemaVersion) || schemaVersion < 1) throw invalid('schema_version');
   info.schemaVersion = schemaVersion;
@@ -524,14 +614,10 @@ function scopeFilter(table: BackupTable, scope: BackupScope): { where: string; p
 async function readTables(tx: SqlExecutor, scope: BackupScope): Promise<BackupFile['tables']> {
   const tables = {} as BackupFile['tables'];
   for (const table of BACKUP_TABLES) {
-    const columns = [...COLUMNS[table]];
+    const columns = table === 'attachment_blobs' ? ['sha256'] : [...COLUMNS[table]]; // las fotos van en su propio archivo
     const { where, params } = scopeFilter(table, scope);
     if (scope.scope === 'workspace' && scope.photos === false && (table === 'attachments' || table === 'attachment_blobs')) {
       tables[table] = { columns, rows: [] };
-      continue;
-    }
-    if (table === 'attachment_blobs') {
-      tables[table] = { columns, rows: await readBlobs(tx, where, params) };
       continue;
     }
     const rows = await tx.all(`SELECT ${columns.join(', ')} FROM ${table} ${where} ORDER BY ${ORDER_BY[table]}`, params);
@@ -541,28 +627,6 @@ async function readTables(tx: SqlExecutor, scope: BackupScope): Promise<BackupFi
     };
   }
   return tables;
-}
-
-/** Los adjuntos, de uno en uno: pedirlos juntos cruzaría todas las fotos del libro de golpe entre el worker y la página. */
-async function readBlobs(tx: SqlExecutor, where: string, params: SqlValue[]): Promise<SqlValue[][]> {
-  const keys = await tx.all<{ sha256: string }>(`SELECT sha256 FROM attachment_blobs ${where} ORDER BY sha256`, params);
-  const rows: SqlValue[][] = [];
-  for (const { sha256 } of keys) {
-    const blob = await tx.get<{ bytes: Uint8Array }>('SELECT bytes FROM attachment_blobs WHERE sha256 = ?', [sha256]);
-    rows.push([sha256, bytesToBase64(blob!.bytes)]);
-  }
-  return rows;
-}
-
-/** Lo que ocupa un texto en UTF-8, sin hacer otra copia: con fotos son cientos de megas. */
-function utf8Length(text: string): number {
-  let total = text.length;
-  for (let i = 0; i < text.length; i++) {
-    const c = text.charCodeAt(i);
-    // Las dos mitades de un par sustituto suman cuatro bytes: dos cada una.
-    if (c > 0x7f) total += c > 0x7ff && (c < 0xd800 || c > 0xdfff) ? 2 : 1;
-  }
-  return total;
 }
 
 function col(t: { columns: string[] }, name: string): number {
@@ -578,10 +642,6 @@ function slug(text: string): string {
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
     .slice(0, 40);
-}
-
-function stamp(at: Date): string {
-  return at.toISOString().slice(0, 19).replace(/:/g, '-');
 }
 
 // ── Modo mantenimiento ───────────────────────────────────────────────────────────────
@@ -679,13 +739,13 @@ export async function leaveMaintenance(tx: SqlExecutor, workspaceIds: readonly I
  */
 const ROWS_PER_INSERT = 200;
 
-export async function insertRows(tx: SqlExecutor, table: BackupTable, t: { columns: string[]; rows: SqlValue[][] }): Promise<void> {
+export async function insertRows(tx: SqlExecutor, table: BackupTable, t: { columns: string[]; rows: SqlValue[][] }, photo: PhotoReader): Promise<void> {
   if (t.rows.length === 0) return;
   const known = COLUMNS[table] as readonly string[];
   for (const c of t.columns) if (!known.includes(c)) throw invalid('unknown_column', { table, column: c });
   const row = `(${t.columns.map(() => '?').join(', ')})`;
   if (table === 'attachment_blobs') {
-    await insertBlobs(tx, t);
+    await insertPhotos(tx, t, photo);
     return;
   }
   const insert = (count: number) => `INSERT INTO ${table} (${t.columns.join(', ')}) VALUES ${Array(count).fill(row).join(', ')}`;
@@ -703,25 +763,13 @@ export async function insertRows(tx: SqlExecutor, table: BackupTable, t: { colum
   }
 }
 
-function decodeBytes(text: string): Uint8Array | null {
-  try {
-    return base64ToBytes(text);
-  } catch {
-    return null;
-  }
-}
-
-/** Los adjuntos viajan en base64. Su clave es su sha-256: si no coincide, el archivo está dañado o manipulado. */
-async function insertBlobs(tx: SqlExecutor, t: { columns: string[]; rows: SqlValue[][] }): Promise<void> {
+/** De una en una: juntas no caben en la memoria de un teléfono. La misma foto puede estar ya en otro espacio. */
+async function insertPhotos(tx: SqlExecutor, t: { columns: string[]; rows: SqlValue[][] }, photo: PhotoReader): Promise<void> {
   const shaAt = col(t, 'sha256');
-  const bytesAt = col(t, 'bytes');
   for (const r of t.rows) {
-    const sha = cell(r, shaAt);
-    const text = cell(r, bytesAt);
-    const bytes = typeof text === 'string' ? decodeBytes(text) : null;
-    if (typeof sha !== 'string' || bytes === null || sha256Hex(bytes) !== sha) throw invalid('attachment', { sha256: sha });
-    // La misma foto puede estar ya en otro espacio.
-    await tx.run('INSERT INTO attachment_blobs (sha256, bytes) SELECT ?, ? WHERE NOT EXISTS (SELECT 1 FROM attachment_blobs WHERE sha256 = ?)', [sha, bytes, sha]);
+    const sha = String(cell(r, shaAt));
+    if ((await tx.get('SELECT 1 AS ok FROM attachment_blobs WHERE sha256 = ?', [sha])) !== undefined) continue;
+    await tx.run('INSERT INTO attachment_blobs (sha256, bytes) VALUES (?, ?)', [sha, await photo(sha)]);
   }
 }
 
@@ -1013,6 +1061,7 @@ export function rowsOfWorkspace(file: BackupFile, ws: Id, opts: { chain?: boolea
 export function createBackupService(deps: CoreDeps, options: BackupServiceOptions = {}): BackupService {
   const appVersion = options.appVersion ?? APP_VERSION;
   const upgraders = options.upgraders ?? SCHEMA_UPGRADERS;
+  const store = options.copies ?? createMemoryCopyStore();
 
   async function currentSchema(): Promise<number> {
     if (options.schemaVersion !== undefined) return options.schemaVersion;
@@ -1020,33 +1069,66 @@ export function createBackupService(deps: CoreDeps, options: BackupServiceOption
     return Number(row?.user_version ?? 0);
   }
 
-  /** Lee el texto de un archivo: descifra si hace falta, valida forma, checksum y versión; sube de versión. */
-  async function load(text: string, password: string | undefined, info: PartialInfo): Promise<{ file: BackupFile; needsUpgrade: boolean }> {
-    let raw: unknown;
-    try {
-      raw = JSON.parse(text);
-    } catch {
-      throw invalid('json');
-    }
-    if (isRecord(raw) && raw['format'] === 'cuadra-encrypted') {
-      info.encrypted = true;
-      if (!isEncryptedEnvelope(raw)) throw invalid('envelope_shape');
-      if (password === undefined || password === '') throw new DomainError('password_required');
-      const plain = await decryptText(password, raw);
-      try {
-        raw = JSON.parse(plain);
-      } catch {
-        throw invalid('json');
+  /** Del archivo elegido al JSON del libro y, en el formato 2, al ZIP de donde salen sus fotos. */
+  async function unpack(input: BackupInput, key: BackupKey | undefined, info: PartialInfo): Promise<{ raw: unknown; zip: ZipReader | null }> {
+    let text = input;
+    if (typeof text !== 'string') {
+      let source: ByteSource = blobSource(text);
+      const sealed = await readSealedHeader(source);
+      if (sealed !== null) {
+        info.encrypted = true;
+        if (key === undefined) throw new DomainError('password_required');
+        source = await openSealed(source, sealed, key);
       }
+      if (isZip(await source.read(0, Math.min(ZIP_MARK.length, source.size)))) {
+        const zip = await openZip(source, { accept: (name) => ARCHIVE_NAME.test(name), maxEntries: MAX_ENTRIES });
+        if ((zip.entries.get(BOOK)?.size ?? 0) > MAX_BOOK_BYTES) throw invalid('size');
+        return { raw: parseBook(utf8(await zip.read(BOOK))), zip };
+      }
+      if (sealed !== null) throw invalid('format');
+      if (text.size > MAX_BOOK_BYTES) throw invalid('size');
+      text = await text.text();
     }
-    const file = validateShape(raw, info);
-    if ((await computeChecksum(file.tables)) !== file.checksum) throw new DomainError('backup_checksum');
+    const raw = parseBook(text);
+    if (!isRecord(raw) || raw['format'] !== 'cuadra-encrypted') return { raw, zip: null };
+    info.encrypted = true;
+    if (!isEncryptedEnvelope(raw)) throw invalid('envelope_shape');
+    if (key === undefined) throw new DomainError('password_required');
+    return { raw: parseBook(await decryptText(key, raw)), zip: null };
+  }
+
+  /**
+   * Abre un respaldo: descifra si hace falta, valida forma, checksum, fotos que trae y versión, y lo sube a la actual.
+   * El contenido de cada foto se contrasta al pedirla (`checkPhotos` las pide todas).
+   */
+  async function load(input: BackupInput, key: BackupKey | undefined, info: PartialInfo): Promise<OpenBackup & { needsUpgrade: boolean }> {
+    const { raw, zip } = await unpack(input, key === '' ? undefined : key, info);
+    const declared = validateShape(raw, info);
+    if (zip !== null && info.formatVersion < 2) throw invalid('format_version');
+    if ((await computeChecksum(declared.tables)) !== declared.checksum) throw new DomainError('backup_checksum');
+    const bytesOf = photoSource(declared, info.formatVersion, zip);
     const current = await currentSchema();
-    if (file.schemaVersion > current) {
-      throw new DomainError('backup_from_newer_version', { schemaVersion: file.schemaVersion, current });
+    if (declared.schemaVersion > current) {
+      throw new DomainError('backup_from_newer_version', { schemaVersion: declared.schemaVersion, current });
     }
-    const needsUpgrade = file.schemaVersion < current || info.formatVersion < CURRENT_FORMAT_VERSION;
-    return { file: upgradeBackup(file, current, upgraders), needsUpgrade };
+    const needsUpgrade = declared.schemaVersion < current || info.formatVersion < CURRENT_FORMAT_VERSION;
+    const file = upgradeBackup(upgradeFormat(declared as unknown as Record<string, unknown>) as unknown as BackupFile, current, upgraders);
+    return {
+      file,
+      needsUpgrade,
+      async photo(sha256) {
+        const bytes = await bytesOf(sha256);
+        // Su nombre es su sha-256: si no coincide, el archivo está dañado o manipulado.
+        if (bytes === null || (await digestHex(bytes)) !== sha256) throw invalid('attachment', { sha256 });
+        return bytes;
+      },
+    };
+  }
+
+  /** Lee todas las fotos, de una en una, y comprueba que son las que el libro dice. */
+  async function checkPhotos({ file, photo }: OpenBackup): Promise<void> {
+    const t = file.tables.attachment_blobs;
+    for (const r of t.rows) await photo(String(cell(r, col(t, 'sha256'))));
   }
 
   const freshInfo = (): PartialInfo => ({
@@ -1058,7 +1140,17 @@ export function createBackupService(deps: CoreDeps, options: BackupServiceOption
     scope: 'all',
   });
 
-  async function buildFile(scope: BackupScope): Promise<BackupFile> {
+  interface Written {
+    blob: Blob;
+    checksum: string;
+    createdAt: Timestamp;
+    counts: Record<BackupTable, number>;
+    /** Nombre del espacio, si el respaldo es de uno. */
+    name: string;
+  }
+
+  /** Escribe el archivo. Las tablas salen de una sola transacción; las fotos después, una a una: su contenido no cambia nunca. */
+  async function write(scope: BackupScope, key: BackupKey | undefined): Promise<Written> {
     const tables = await readTx(deps, async (tx) => {
       if (scope.scope === 'workspace') {
         const ws = await tx.get('SELECT id FROM workspaces WHERE id = ?', [scope.workspaceId]);
@@ -1066,78 +1158,138 @@ export function createBackupService(deps: CoreDeps, options: BackupServiceOption
       }
       return readTables(tx, scope);
     });
-    const counts = {} as Record<BackupTable, number>;
-    for (const table of BACKUP_TABLES) counts[table] = tables[table].rows.length;
-    const idAt = col(tables.workspaces, 'id');
-    return {
-      format: 'cuadra-backup',
-      formatVersion: CURRENT_FORMAT_VERSION,
-      schemaVersion: await currentSchema(),
-      appVersion,
-      createdAt: deps.clock.now().toISOString(),
-      scope: scope.scope,
-      workspaceIds: tables.workspaces.rows.map((r) => String(cell(r, idAt))),
-      checksum: await computeChecksum(tables),
-      counts,
-      tables,
-    };
-  }
-
-  async function exportBackup(opts: BackupScope & { password?: string }): Promise<BackupExport> {
-    const scope: BackupScope = opts.scope === 'all' ? { scope: 'all' } : { scope: 'workspace', workspaceId: opts.workspaceId, photos: opts.photos !== false };
-    const file = await buildFile(scope);
-    const json = JSON.stringify(file);
-    const password = opts.password !== undefined && opts.password !== '' ? opts.password : undefined;
-    const text = password === undefined ? json : JSON.stringify(await encryptText(password, json, options.encryption ?? {}));
-
-    // Verificación de lectura: lo que se va a guardar se vuelve a abrir y debe dar lo mismo.
-    const back = await load(text, password, freshInfo());
-    const sameCounts = BACKUP_TABLES.every((t) => back.file.counts[t] === file.counts[t]);
-    if (back.file.checksum !== file.checksum || !sameCounts) throw invalid('verify');
-
-    // Un respaldo cifrado no deja el nombre del cliente a la vista en el nombre del archivo.
-    let base = 'cuadra';
-    if (scope.scope === 'workspace' && password === undefined) {
-      const nameAt = col(file.tables.workspaces, 'name');
-      const name = slug(String(cell(file.tables.workspaces.rows[0] ?? [], nameAt) ?? ''));
-      if (name !== '') base = `cuadra-${name}`;
-    }
-    return {
-      file,
-      json,
-      text,
-      bytes: utf8Length(text),
-      encrypted: password !== undefined,
-      verified: true,
-      suggestedName: `${base}-${deps.clock.today()}.cuadra.json`,
-    };
-  }
-
-  async function copyBefore(): Promise<{ name: string; storedIn: 'external' | 'database'; keep(tx: SqlExecutor): Promise<void> }> {
     const at = deps.clock.now();
     const createdAt = at.toISOString();
-    const name = `cuadra-antes-de-restaurar-${stamp(at)}.cuadra.json`;
-    const { json } = await exportBackup({ scope: 'all' });
-    if (options.autoCopy) {
-      await options.autoCopy({ name, createdAt, bytes: await deps.driver.exportBytes(), json });
-      return { name, storedIn: 'external', keep: async () => undefined };
-    }
-    const keep = async (tx: SqlExecutor) => {
-      await tx.run(
-        `INSERT INTO settings (scope_id, key, value, updated_at) VALUES ('', ?, ?, ?)
-         ON CONFLICT (scope_id, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
-        [AUTO_COPY_KEY, JSON.stringify({ name, createdAt, backup: JSON.parse(json) }), createdAt],
-      );
+    const counts = {} as Record<BackupTable, number>;
+    for (const table of BACKUP_TABLES) counts[table] = tables[table].rows.length;
+    const ids = tables.workspaces.rows.map((r) => String(cell(r, col(tables.workspaces, 'id'))));
+    const name = scope.scope === 'workspace' ? String(cell(tables.workspaces.rows[0] ?? [], col(tables.workspaces, 'name')) ?? '') : '';
+    const photos = tables.attachment_blobs.rows.map((r) => String(r[0]));
+    const body = tablesBytes(tables);
+    const checksum = await digestHex(body);
+    const head: Omit<BackupFile, 'tables'> = {
+      format: 'cuadra-backup', formatVersion: CURRENT_FORMAT_VERSION, schemaVersion: await currentSchema(), appVersion, createdAt,
+      scope: scope.scope, workspaceIds: ids, checksum, counts,
     };
-    return { name, storedIn: 'database', keep };
+
+    const out = blobSink();
+    const sealer = key === undefined ? null : await createSealer(key, out.write, options.encryption);
+    const zip = createZipWriter(sealer === null ? out.write : sealer.write, at);
+    const encoder = new TextEncoder();
+    // Las tablas se escriben con los mismos bytes con los que se calculó su checksum.
+    await zip.add(BOOK, [encoder.encode(`${JSON.stringify(head).slice(0, -1)},"tables":`), body, encoder.encode('}')]);
+    for (const sha256 of photos) {
+      const row = await deps.driver.get<{ bytes: Uint8Array }>('SELECT bytes FROM attachment_blobs WHERE sha256 = ?', [sha256]);
+      if (row === undefined) throw invalid('verify', { sha256 }); // borraron su espacio mientras se escribía
+      await zip.add(`fotos/${sha256}.${photoExtension(row.bytes)}`, [row.bytes]);
+    }
+    await zip.finish();
+    await sealer?.finish();
+    return { blob: out.blob(key === undefined ? 'application/zip' : 'application/octet-stream'), checksum, createdAt, counts, name };
+  }
+
+  /** Lectura de comprobación: lo guardado se vuelve a abrir entero y debe dar lo mismo que se escribió. */
+  async function verify(blob: Blob, key: BackupKey | undefined, written: Written): Promise<void> {
+    const back = await load(blob, key, freshInfo());
+    await checkPhotos(back);
+    if (back.file.checksum !== written.checksum || BACKUP_TABLES.some((t) => back.file.counts[t] !== written.counts[t])) throw invalid('verify');
+  }
+
+  async function exportBackup(opts: BackupScope & { password?: BackupKey }): Promise<BackupExport> {
+    const scope: BackupScope = opts.scope === 'all' ? { scope: 'all' } : { scope: 'workspace', workspaceId: opts.workspaceId, photos: opts.photos !== false };
+    // La misma clave para escribir y para comprobar: derivarla es lento a propósito.
+    const key = opts.password === undefined || opts.password === '' ? undefined : keyOf(opts.password);
+    const written = await write(scope, key);
+    await verify(written.blob, key, written);
+    // Un respaldo cifrado no deja el nombre del cliente a la vista en el nombre del archivo.
+    const name = key === undefined ? slug(written.name) : '';
+    return {
+      blob: written.blob,
+      bytes: written.blob.size,
+      encrypted: key !== undefined,
+      verified: true,
+      createdAt: written.createdAt,
+      counts: written.counts,
+      suggestedName: `cuadra${name === '' ? '' : `-${name}`}-${deps.clock.today()}.${key === undefined ? 'cuadra.zip' : 'cuadra'}`,
+    };
+  }
+
+  /**
+   * La 0.1 guardaba la copia previa dentro del propio libro, en `settings`: pesa, frena cada escritura y se pierde con
+   * él. Pasa a las demás la primera vez que se ve. Sin un sitio que dure se queda donde está.
+   */
+  async function adoptOldCopy(): Promise<void> {
+    if (options.copies === undefined) return;
+    const row = await deps.driver.get<{ value: string }>("SELECT value FROM settings WHERE scope_id = '' AND key = ?", [OLD_COPY_KEY]);
+    if (row === undefined) return;
+    const old = JSON.parse(row.value) as { createdAt: Timestamp; backup: BackupFile };
+    const file = new Blob([JSON.stringify(old.backup)], { type: 'application/json' });
+    await store.save({ id: deps.ids.next(), createdAt: old.createdAt, reason: 'restore', bytes: file.size, workspaces: old.backup.counts.workspaces, transactions: old.backup.counts.transactions }, file);
+    await deps.driver.run("DELETE FROM settings WHERE scope_id = '' AND key = ?", [OLD_COPY_KEY]);
+  }
+
+  async function copyBefore(reason: CopyReason): Promise<{ copy: SafetyCopy; settle(): Promise<void> }> {
+    try {
+      await adoptOldCopy();
+      const written = await write({ scope: 'all' }, undefined);
+      const copy: SafetyCopy = {
+        id: deps.ids.next(), createdAt: written.createdAt, reason, bytes: written.blob.size,
+        workspaces: written.counts.workspaces, transactions: written.counts.transactions,
+      };
+      await store.save(copy, written.blob);
+      try {
+        // Se relee la guardada, no la que está en memoria: es la que habrá que abrir si algo sale mal.
+        await verify(await store.open(copy.id), undefined, written);
+      } catch (error) {
+        await store.remove(copy.id).catch(() => undefined);
+        throw error;
+      }
+      return { copy, settle: () => rotateCopies(store).catch(() => undefined) };
+    } catch (error) {
+      throw new DomainError('copy_failed', { cause: isDomainError(error) ? error.code : error instanceof Error ? error.message : String(error) });
+    }
+  }
+
+  async function replaceAll({ file, photo, needsUpgrade }: OpenBackup & { needsUpgrade: boolean }): Promise<Restored> {
+    if (file.scope !== 'all') throw invalid('scope_workspace');
+    const { copy, settle } = await copyBefore('restore'); // ANTES de tocar nada
+    const counts = { workspaces: file.counts.workspaces, transactions: file.counts.transactions };
+    await mutate(deps, null, 'backup.restore', async (ctx) => {
+      await enterMaintenance(ctx.tx, ctx.clock.now().toISOString());
+      await ctx.tx.run('DELETE FROM sys_unsealed');
+      for (const table of [...BACKUP_TABLES].reverse()) {
+        await ctx.tx.run(table === 'settings' ? `DELETE FROM settings WHERE ${LOCAL_ONLY_SQL}` : `DELETE FROM ${table}`);
+      }
+      for (const table of BACKUP_TABLES) {
+        await insertRows(ctx.tx, table, table === 'settings' ? withoutSys(file.tables.settings) : file.tables[table], photo);
+      }
+      await leaveMaintenance(ctx.tx, null);
+      await ctx.audit.record(ctx.tx, {
+        workspaceId: null,
+        action: 'backup_restore',
+        entityType: 'installation',
+        entityId: null,
+        accountId: null,
+        batchId: null,
+        message: 'audit.backup.restore',
+        params: { ...counts, backupCreatedAt: file.createdAt, appVersion: file.appVersion, copyId: copy.id },
+        changes: [],
+      });
+      ctx.touch(...TABLE_NAMES);
+    });
+    await settle();
+    // Un respaldo de antes de la cadena la estrena ya, no con lo primero que se anote.
+    if (needsUpgrade) await ensureSealed(deps);
+    return { ...counts, copy };
   }
 
   return {
     export: exportBackup,
     copyBefore,
 
-    async read(text, opts = {}) {
-      return (await load(text, opts.password, freshInfo())).file;
+    async read(input, opts = {}) {
+      const { file, photo } = await load(input, opts.password, freshInfo());
+      return { file, photo };
     },
 
     async markVerified(at) {
@@ -1152,10 +1304,12 @@ export function createBackupService(deps: CoreDeps, options: BackupServiceOption
       });
     },
 
-    async inspect(text, opts = {}) {
+    async inspect(input, opts = {}) {
       const info = freshInfo();
       try {
-        const { file, needsUpgrade } = await load(text, opts.password, info);
+        const open = await load(input, opts.password === undefined || opts.password === '' ? undefined : keyOf(opts.password), info);
+        await checkPhotos(open);
+        const { file, needsUpgrade } = open;
         const t = file.tables;
         const txWs = col(t.transactions, 'workspace_id');
         const accWs = col(t.accounts, 'workspace_id');
@@ -1196,63 +1350,24 @@ export function createBackupService(deps: CoreDeps, options: BackupServiceOption
       }
     },
 
-    async restoreAll(text, opts) {
+    async restoreAll(input, opts) {
       if (opts?.confirm !== true) throw new DomainError('confirmation_mismatch');
-      const { file, needsUpgrade } = await load(text, opts.password, freshInfo());
-      if (file.scope !== 'all') throw invalid('scope_workspace');
-
-      // Copia automática del estado actual ANTES de tocar nada.
-      const at = deps.clock.now();
-      const copy: AutoCopy = {
-        name: `cuadra-antes-de-restaurar-${stamp(at)}.cuadra.json`,
-        createdAt: at.toISOString(),
-        bytes: await deps.driver.exportBytes(),
-        json: (await exportBackup({ scope: 'all' })).json,
-      };
-      if (options.autoCopy) await options.autoCopy(copy);
-
-      const counts = { workspaces: file.counts.workspaces, transactions: file.counts.transactions };
-      await mutate(deps, null, 'backup.restore', async (ctx) => {
-        const now = ctx.clock.now().toISOString();
-        // La copia guardada en `settings` pesa varios MB y los triggers miran esa tabla en cada fila (SQLite lee el
-        // registro entero para comparar la clave): la anterior sale antes de empezar y la nueva entra al final.
-        if (!options.autoCopy) await ctx.tx.run("DELETE FROM settings WHERE scope_id = '' AND key = ?", [AUTO_COPY_KEY]);
-        await enterMaintenance(ctx.tx, now);
-        await ctx.tx.run('DELETE FROM sys_unsealed');
-        for (const table of [...BACKUP_TABLES].reverse()) {
-          await ctx.tx.run(table === 'settings' ? `DELETE FROM settings WHERE ${LOCAL_ONLY_SQL}` : `DELETE FROM ${table}`);
-        }
-        for (const table of BACKUP_TABLES) {
-          await insertRows(ctx.tx, table, table === 'settings' ? withoutSys(file.tables.settings) : file.tables[table]);
-        }
-        await leaveMaintenance(ctx.tx, null);
-        if (!options.autoCopy) {
-          await ctx.tx.run("INSERT INTO settings (scope_id, key, value, updated_at) VALUES ('', ?, ?, ?)", [
-            AUTO_COPY_KEY,
-            JSON.stringify({ name: copy.name, createdAt: copy.createdAt, backup: JSON.parse(copy.json) }),
-            now,
-          ]);
-        }
-        await ctx.audit.record(ctx.tx, {
-          workspaceId: null,
-          action: 'backup_restore',
-          entityType: 'installation',
-          entityId: null,
-          accountId: null,
-          batchId: null,
-          message: 'audit.backup.restore',
-          params: { ...counts, backupCreatedAt: file.createdAt, appVersion: file.appVersion, autoCopy: copy.name },
-          changes: [],
-        });
-        ctx.touch(...TABLE_NAMES);
-      });
-      // Un respaldo de antes de la cadena la estrena ya, no con lo primero que se anote.
-      if (needsUpgrade) await ensureSealed(deps);
-      return { ...counts, autoCopy: { name: copy.name, storedIn: options.autoCopy ? 'external' : 'database' } };
+      return replaceAll(await load(input, opts.password, freshInfo()));
     },
 
-    async importWorkspace(text, sourceWorkspaceId, opts = {}) {
-      const { file } = await load(text, opts.password, freshInfo());
+    async copies() {
+      await adoptOldCopy().catch(() => undefined); // si no cabe, sigue donde estaba
+      return store.list();
+    },
+    copyFile: (id) => store.open(id),
+    async restoreCopy(id, opts) {
+      if (opts?.confirm !== true) throw new DomainError('confirmation_mismatch');
+      return replaceAll(await load(await store.open(id), undefined, freshInfo()));
+    },
+    deleteCopy: (id) => store.remove(id),
+
+    async importWorkspace(input, sourceWorkspaceId, opts = {}) {
+      const { file, photo } = await load(input, opts.password, freshInfo());
       const rows = rowsOfWorkspace(file, sourceWorkspaceId);
       const source = rows.workspaces.rows[0];
       if (source === undefined) throw new DomainError('not_found', { entity: 'workspace', id: sourceWorkspaceId });
@@ -1314,7 +1429,7 @@ export function createBackupService(deps: CoreDeps, options: BackupServiceOption
         // Es una copia: si sus fijos automáticos siguieran en marcha, anotaría sola y se apartaría del libro original.
         const paused = pauseAutomatic(rows.schedules, now);
         await enterMaintenance(ctx.tx, now);
-        for (const table of BACKUP_TABLES) await insertRows(ctx.tx, table, rows[table]);
+        for (const table of BACKUP_TABLES) await insertRows(ctx.tx, table, rows[table], photo);
         await leaveMaintenance(ctx.tx, [newId]);
         if (paused.length > 0) ctx.warn({ code: 'schedules_paused', count: paused.length });
         await ctx.audit.record(ctx.tx, {
@@ -1342,15 +1457,6 @@ export function createBackupService(deps: CoreDeps, options: BackupServiceOption
         return toWorkspace(created as WorkspaceRecord);
       });
       return m;
-    },
-
-    async lastAutoCopy() {
-      const row = await deps.driver.get<{ value: string }>("SELECT value FROM settings WHERE scope_id = '' AND key = ?", [
-        AUTO_COPY_KEY,
-      ]);
-      if (row === undefined) return null;
-      const v = JSON.parse(row.value) as { name: string; createdAt: Timestamp; backup: unknown };
-      return { name: v.name, createdAt: v.createdAt, json: JSON.stringify(v.backup) };
     },
   };
 }

@@ -125,12 +125,13 @@ export interface WasmDriver extends SerialDriver {
 /** Abre la base en el worker y devuelve el driver. Si el modo falla, el error sale tal cual. */
 export async function openWasmDriver(
   client: WorkerClient,
-  options: { mode: StorageMode; filename?: string },
+  options: { mode: StorageMode; filename?: string; image?: Uint8Array },
 ): Promise<WasmDriver> {
   const opened: OpenResult = await client.request({
     op: 'open',
     mode: options.mode,
     filename: options.filename ?? '/cuadra.sqlite3',
+    ...(options.image === undefined ? {} : { image: options.image }),
   });
 
   const backend: SqlBackend = {
