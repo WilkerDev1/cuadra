@@ -123,6 +123,7 @@ textarea.ui-edit__input { resize: vertical; field-sizing: content; min-block-siz
 /* Un grupo unido: las acciones son de lo mismo. Las esquinas de fuera, redondas; las de dentro, casi rectas. */
 .ui-detail__actions { display: flex; flex-wrap: wrap; gap: var(--seg-gap); }
 .ui-detail__actions .ui-btn { --btn-h: var(--ctl-h-lg); flex: 1 1 0; min-inline-size: max-content; border-radius: var(--shape-sm); padding-inline: var(--s-3); }
+@container detail (width < 20rem) { .ui-detail__actions .ui-btn:not(.ui-btn--square) .ui-btn__icon { display: none; } }
 .ui-detail__actions .ui-btn:active { border-radius: var(--shape-lg); }
 .ui-detail__actions .ui-menu { display: flex; flex: none; }
 .ui-detail__actions .ui-btn.ui-btn--square { flex: none; min-inline-size: 0; padding: 0; }

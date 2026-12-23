@@ -1,4 +1,5 @@
-import { createElement, useEffect, useState, type CSSProperties, type HTMLAttributes, type ReactNode } from 'react';
+import { createContext, createElement, useContext, useEffect, useState, type CSSProperties, type HTMLAttributes, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { CircleAlert, Info, type LucideIcon } from 'lucide-react';
 import { useT } from '../../i18n';
 import { cx } from '../lib';
@@ -136,9 +137,14 @@ export interface PageHeaderProps {
   className?: string;
 }
 
+/** Donde las pestañas hacen de título, los botones de la pantalla van en su misma fila: el marco dice cuál. */
+export const PageActionsSlot = createContext<HTMLElement | null>(null);
+
 /** Cabecera de toda pantalla. Pone el único `h1`. */
 export function PageHeader({ title, meta, actions, lead, level = 1, className }: PageHeaderProps) {
   const Heading = level === 1 ? 'h1' : 'h2';
+  const slot = useContext(PageActionsSlot);
+  const buttons = actions === undefined ? null : <div className="ui-pagehead__actions">{actions}</div>;
   return (
     <header className={cx('ui-pagehead', className)}>
       {lead}
@@ -146,7 +152,7 @@ export function PageHeader({ title, meta, actions, lead, level = 1, className }:
         {title}
         {meta === undefined ? null : <span className="ui-pagehead__meta">{meta}</span>}
       </Heading>
-      {actions === undefined ? null : <div className="ui-pagehead__actions">{actions}</div>}
+      {level === 1 && slot !== null ? createPortal(buttons, slot) : buttons}
     </header>
   );
 }

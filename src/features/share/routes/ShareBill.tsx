@@ -91,11 +91,11 @@ export function Component() {
   const canAdd = payer === 'me' ? adding || people.length === 0 : people.length === 0;
   return (
     <form className="share" onSubmit={submit}>
-      <Field label={t('share.amount')} {...(tried && totalMinor === 0 ? { error: t('share.amountBad') } : {})}>
-        <Input id="share-amount" inputMode="decimal" prefix={symbol} value={amount} autoComplete="off" onChange={(e) => dirty(setAmount)(e.target.value)} />
+      <Field id="share-amount" label={t('share.amount')} {...(tried && totalMinor === 0 ? { error: t('share.amountBad') } : {})}>
+        <Input inputMode="decimal" prefix={symbol} value={amount} autoComplete="off" onChange={(e) => dirty(setAmount)(e.target.value)} />
       </Field>
-      <Field label={t('share.what')} {...(tried && what.trim() === '' ? { error: t('share.whatBad') } : {})}>
-        <Input id="share-what" value={what} maxLength={120} autoComplete="off" onChange={(e) => dirty(setWhat)(e.target.value)} />
+      <Field id="share-what" label={t('share.what')} {...(tried && what.trim() === '' ? { error: t('share.whatBad') } : {})}>
+        <Input value={what} maxLength={120} autoComplete="off" onChange={(e) => dirty(setWhat)(e.target.value)} />
       </Field>
       <Field label={t('share.who')}>
         <ButtonGroup fullWidth label={t('share.who')} value={payer} onChange={dirty(setPayer)} options={[{ value: 'me', label: t('share.who.me') }, { value: 'other', label: t('share.who.other') }]} />
