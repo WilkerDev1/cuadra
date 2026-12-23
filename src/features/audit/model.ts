@@ -14,7 +14,7 @@ import { dayDiff, formatLongDay } from '../../i18n/format';
 export const ACTION_GROUPS = {
   record: ['create', 'batch_create', 'import', 'issue', 'post', 'journal', 'file'],
   edit: ['edit', 'merge', 'budget', 'reserve', 'attach', 'detach', 'settle', 'skip', 'pause', 'resume', 'end', 'review_apply'],
-  void: ['void', 'batch_void'],
+  void: ['void', 'batch_void', 'discard'],
   restore: ['restore', 'batch_restore', 'reopen'],
   check: ['count', 'reconcile', 'close', 'review'],
   structure: ['config', 'archive', 'unarchive', 'template_apply'],

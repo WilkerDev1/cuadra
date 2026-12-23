@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import type { ContactSummary, DebtSummary, Tax } from '../../../core';
+import { afterCharge, type ContactSummary, type DebtStatus, type InvoiceDetail, type Tax } from '../../../core';
 import { t } from '../../../i18n';
-import { compute, draftProblems, isBlank, newLine, parsePercent, previewLines, stillWrong, toContent, toInput, type Draft, type DraftLine } from './invoiceDraft';
-import { balanceAfter, dueText, firstDate, groupDebts, groupPeople, installmentsOf, lastDate, lastText, limitState, positionOf, remindedText, standingOf, statementLabel, whatsAppNumber, whatsAppUrl } from './people';
+import { compute, draftProblems, isBlank, newLine, parsePercent, previewLines, recoverDraft, stillWrong, toContent, toInput, type Draft, type DraftLine } from './invoiceDraft';
+import { afterText, balanceAfter, creditTexts, dueCell, dueText, firstDate, groupDebts, groupPeople, installmentsOf, lastDate, lastText, limitState, netPending, positionOf, remindedText, standingOf, statementLabel, whatsAppNumber, whatsAppUrl } from './people';
 import { formatQuantity, parseQuantity } from './quantity';
 
 const person = (name: string, b: Partial<ContactSummary>): ContactSummary =>
@@ -12,6 +12,12 @@ describe('personas', () => {
   const late = person('Ana', { owedMinor: 500, owedOverdueMinor: 200 });
   const both = person('Beto', { owedMinor: 300, oweMinor: 900 });
   const clear = person('Caro', {});
+
+  it('dice lo pagado de más, y de quién es', () => {
+    const money = (n: number) => `RD$${n}`;
+    expect(creditTexts(person('Caro', { owedCreditMinor: 130, oweCreditMinor: 40 }), money, t)).toEqual(['RD$130 a su favor', 'RD$40 a tu favor']);
+    expect(creditTexts(clear, money, t)).toEqual([]);
+  });
 
   it('parte la lista en vencido, pendiente y al día, en el orden que trae', () => {
     expect(groupPeople([late, both, clear]).map((g) => [g.id, g.items.map((c) => c.name)])).toEqual([['overdue', ['Ana']], ['pending', ['Beto']], ['clear', ['Caro']]]);
@@ -116,17 +122,35 @@ describe('el borrador de una factura', () => {
   });
 });
 
+describe('deshacer un borrador tirado', () => {
+  const stored = { contactId: 'ana', issueDate: '2026-06-15', dueDate: null, categoryOptionId: null, fiscalNumber: null, notes: 'guardado', lines: [] } as unknown as InvoiceDetail;
+  const typed: Draft = { contactId: 'ana', issueDate: '2026-06-15', dueDate: null, categoryOptionId: null, fiscalNumber: '', notes: 'a medias', taxIncluded: false, lines: [] };
+  it('vuelve con lo que se veía', async () => {
+    expect(await recoverDraft(async (c) => c.notes, typed, stored)).toBe('a medias');
+  });
+  it('si eso no se puede guardar, con lo último guardado', async () => {
+    expect(await recoverDraft(async (c) => (c.notes === 'a medias' ? Promise.reject(new Error('description_required')) : c.notes), typed, stored)).toBe('guardado');
+  });
+  it('si tampoco, el fallo llega a la pantalla', async () => {
+    await expect(recoverDraft(() => Promise.reject(new Error('quote_billed')), typed, stored)).rejects.toThrow('quote_billed');
+  });
+});
+
 describe('deudas', () => {
-  const debt = (over: Partial<DebtSummary>): DebtSummary => ({ id: 'd', side: 'owed', settledAt: null, settledAs: null, dueDate: null, chargedMinor: 100, paidMinor: 0, balanceMinor: 100, ...over }) as DebtSummary;
+  const debt = (over: Partial<DebtStatus>): DebtStatus => ({ id: 'd', side: 'owed', settledAt: null, settledAs: null, nextDueDate: null, overdueMinor: 0, chargedMinor: 100, paidMinor: 0, balanceMinor: 100, ...over }) as DebtStatus;
   it('primero lo vencido; lo abierto y deshecho no sale', () => {
     const items = [
       debt({ id: 'cerrada', settledAt: '2026-06-01T00:00:00Z' }),
       debt({ id: 'cero', balanceMinor: 0, paidMinor: 100 }),
-      debt({ id: 'hoy', dueDate: '2026-06-15' }),
-      debt({ id: 'ayer', dueDate: '2026-06-14' }),
+      debt({ id: 'hoy', nextDueDate: '2026-06-15' }),
+      debt({ id: 'ayer', nextDueDate: '2026-06-14', overdueMinor: 40 }),
       debt({ id: 'deshecha', chargedMinor: 0, balanceMinor: 0 }),
     ];
-    expect(groupDebts(items, '2026-06-15').map((g) => [g.id, g.items.map((d) => d.id)])).toEqual([['overdue', ['ayer']], ['pending', ['hoy']], ['clear', ['cero']], ['closed', ['cerrada']]]);
+    expect(groupDebts(items).map((g) => [g.id, g.items.map((d) => d.id)])).toEqual([['overdue', ['ayer']], ['pending', ['hoy']], ['clear', ['cero']], ['closed', ['cerrada']]]);
+  });
+  it('bajo «Vence» va la fecha sola, y lo atrasado con sus días', () => {
+    const cell = (due: string | null) => dueCell(due, '2026-06-15', t);
+    expect([cell(null), cell('2026-06-12'), cell('2026-06-15'), cell('2026-06-20')]).toEqual(['', 'Venció hace 3 días', 'Hoy', '20 jun']);
   });
   it('los plazos suman justo lo que falta: la diferencia va en el último', () => {
     expect(installmentsOf(10_000, 3)).toEqual({ eachMinor: 3_334, lastMinor: 3_332 });
@@ -144,10 +168,18 @@ describe('deudas', () => {
 });
 
 describe('mientras se teclea el monto', () => {
-  it('dice en cuánto quedará: más al fiar, menos al cobrar, y nunca por debajo de cero', () => {
-    expect(balanceAfter(2_870_00, 130_00, 'charge')).toBe(3_000_00);
-    expect(balanceAfter(2_870_00, 870_00, 'collect')).toBe(2_000_00);
-    expect(balanceAfter(2_870_00, 5_000_00, 'collect')).toBe(0);
+  it('al cobrar dice en cuánto quedará, y nunca por debajo de cero', () => {
+    expect(balanceAfter(2_870_00, 870_00)).toBe(2_000_00);
+    expect(balanceAfter(2_870_00, 5_000_00)).toBe(0);
+  });
+  it('a quien pagó de más, lo que se le fía le gasta primero lo que tiene a su favor', () => {
+    const now = { pendingMinor: 0, creditMinor: 130 };
+    const after = (book: number, minor: number) => afterText('owed', afterCharge(now, book, minor), (m) => `RD$${m}`, t);
+    expect([after(-130, 100), after(-130, 130), after(-130, 200)]).toEqual(['quedará en RD$30 a su favor', 'quedará en RD$0', 'quedará en RD$70']);
+    // Va a otra libreta: lo que tiene a su favor sigue ahí, y se dice.
+    expect(after(0, 50)).toBe('quedará en RD$50, aparte de RD$130 a su favor');
+    // Si algo falta, manda lo que falta: es lo que dice la lista.
+    expect([netPending(500_00, 130_00), netPending(0, 0)]).toEqual([500_00, 0]);
   });
 });
 

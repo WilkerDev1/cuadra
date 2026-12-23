@@ -11,7 +11,6 @@
 //   const changes = await applyEffects(ctx, effects);           // líneas para la acción de quien llama
 import { attachmentCopy } from '../attachments';
 import { DomainError } from '../errors';
-import { debtCleared } from '../facts';
 import { assertOpenDates } from '../integrity/period';
 import { Money } from '../money';
 import { runSeries, type SqlExecutor, type SqlStep } from '../ports';
@@ -19,7 +18,7 @@ import { insertSql, recordValues, selectColumns, type AttachmentRecord } from '.
 import type { DebtEntry, DebtSide, Id, IsoDate, Minor, TaxAmount, TaxKind, Transaction, Warning } from '../types';
 import type { UowCtx } from '../uow';
 import type { AuditRecordInput } from './audit';
-import { loadDebts, reopenDebt } from './debt-store';
+import { loadDebts, noteDebtCleared, reopenDebt } from './debt-store';
 import { localDay } from './schedule-store';
 
 /** Lo que la guarda necesita de un movimiento: vale una `Transaction` entera o la fila corta de un lote. */
@@ -238,7 +237,7 @@ export async function applyEffects(ctx: UowCtx, effects: readonly LinkEffect[]):
       const delta = moved.get(debtId);
       // Cómo estaba antes, sin volver a leerla: lo de ahora menos lo que acaba de cambiar.
       if (delta !== undefined) {
-        ctx.fact(debtCleared(debt, { balanceMinor: balanceMinor - delta.chargedMinor + delta.paidMinor, paidMinor: paidMinor - delta.paidMinor }, debt));
+        await noteDebtCleared(ctx, debt, { balanceMinor: balanceMinor - delta.chargedMinor + delta.paidMinor, paidMinor: paidMinor - delta.paidMinor });
       }
       if (debt.settledAs === 'paid' && (reopen.has(debtId) || balanceMinor > 0)) {
         changes.push(...(await reopenDebt(ctx, debt)).changes);

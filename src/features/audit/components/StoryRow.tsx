@@ -93,11 +93,14 @@ export function BundleRow({ story, place, open, onToggle, row }: { story: Story;
   );
 }
 
+/** Lo que ya no cuenta sale tachado, también un borrador que se tiró. */
+const GONE: ReadonlySet<AuditEntry['action']> = new Set(['void', 'batch_void', 'discard']);
+
 function Amount({ entry }: { entry: AuditEntry }) {
   const currency = useCurrency();
   const amount = entryAmount(entry);
   if (amount === null) return null;
   // Con su color y su signo solo si es dinero que se movió: el monto de un fijo o de una deuda es un dato.
   const moved = ['transaction', 'transfer', 'split', 'batch'].includes(entry.entityType) && amount.kind !== undefined;
-  return <AmountText minor={amount.minor} currency={currency} size="row" {...(moved ? { kind: amount.kind! } : { neutral: true })} voided={entry.action === 'void' || entry.action === 'batch_void'} />;
+  return <AmountText minor={amount.minor} currency={currency} size="row" {...(moved ? { kind: amount.kind! } : { neutral: true })} voided={GONE.has(entry.action)} />;
 }

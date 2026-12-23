@@ -86,7 +86,7 @@ describe('cada cosa del historial tiene su texto', () => {
     create: true, edit: true, void: true, restore: true, batch_create: true, batch_void: true, batch_restore: true, import: true, merge: true, config: true,
     archive: true, unarchive: true, template_apply: true, demo_seed: true, backup_restore: true, workspace_import: true, post: true, skip: true, pause: true,
     resume: true, end: true, settle: true, close: true, reopen: true, count: true, review: true, issue: true, reconcile: true, journal: true, budget: true,
-    reserve: true, attach: true, detach: true, file: true, review_apply: true, seal: true,
+    reserve: true, attach: true, detach: true, file: true, review_apply: true, seal: true, discard: true,
   };
 
   it('cada acción tiene rótulo y un solo grupo en el filtro', () => {

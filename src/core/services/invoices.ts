@@ -10,7 +10,6 @@
 // - Cuadra no emite comprobantes fiscales: el NCF o e-NCF se pega, y sin él el papel no dice que lo sea.
 import { addDays, diffDays } from '../dates';
 import { DomainError } from '../errors';
-import { debtCleared } from '../facts';
 import { parseVoucher } from '../fiscal/voucher';
 import { invoiceCopy } from '../invoice-copy';
 import { paperOf, type InvoiceDocument, type Issuer } from '../invoice-paper';
@@ -27,9 +26,9 @@ import type { AuditRecordInput } from './audit';
 import { loadContact, sameContactSql } from './contact-store';
 import { profileOn } from './fiscal-profile';
 import { loadSequences, nextVoucher, usualPrefix } from './fiscal-sequences';
-import { insertDebtEntries, loadLedgers, reopenDebt, requireDebt } from './debt-store';
+import { insertDebtEntries, loadLedgers, noteDebtCleared, reopenDebt, requireDebt } from './debt-store';
 import { addEntry, assertDebtCapacity, assertOption, currentOption, debtTotals, insertDebt, openDebtOf, warnCreditLimit } from './debts';
-import { loadInvoices, NOT_BLANK, requireInvoice, standingOf, type Standing, type StoredInvoice } from './invoice-store';
+import { loadInvoices, NOT_BLANK, requireDiscarded, requireInvoice, standingOf, type Standing, type StoredInvoice } from './invoice-store';
 import { readWsSetting } from './settings';
 import { defaultTaxes } from './taxes';
 import { assertDate, assertMaxLength, loadWorkspaceContext, MAX_DESCRIPTION_LENGTH, MAX_NOTES_LENGTH, type WorkspaceContext } from './validation';
@@ -207,6 +206,8 @@ export interface InvoicesService {
   update(id: Id, patch: InvoiceContent): Promise<Mutation<InvoiceDetail>>;
   /** Tira un borrador. */
   discard(id: Id): Promise<Mutation<void>>;
+  /** Recupera uno tirado con lo que tenía escrito. Sigue siendo el mismo: conserva su cotización o la factura que corrige. */
+  restoreDraft(id: Id, content: InvoiceContent): Promise<Mutation<InvoiceDetail>>;
   /**
    * Le da número y la fija. `patch`: los últimos cambios. `paid`: de contado, con su cobro en el mismo paso. Sin comprobante
    * escrito toma el siguiente de su rango; `voucher` elige el tipo ('B14') y con null sale sin él.
@@ -384,9 +385,9 @@ export async function agingOf(tx: SqlExecutor, workspaceId: Id, side: DebtSide, 
 // ── Escritura ────────────────────────────────────────────────────────────────────────
 
 const MESSAGES = {
-  invoice: { create: 'audit.invoice.create', edit: 'audit.invoice.edit', discard: 'audit.invoice.discard', issue: 'audit.invoice.issue', void: 'audit.invoice.void' },
-  quote: { create: 'audit.quote.create', edit: 'audit.quote.edit', discard: 'audit.quote.discard', issue: 'audit.quote.issue', void: 'audit.quote.void' },
-  credit_note: { create: 'audit.credit.create', edit: 'audit.credit.edit', discard: 'audit.credit.discard', issue: 'audit.credit.issue', void: 'audit.credit.void' },
+  invoice: { create: 'audit.invoice.create', edit: 'audit.invoice.edit', discard: 'audit.invoice.discard', undiscard: 'audit.invoice.undiscard', issue: 'audit.invoice.issue', void: 'audit.invoice.void' },
+  quote: { create: 'audit.quote.create', edit: 'audit.quote.edit', discard: 'audit.quote.discard', undiscard: 'audit.quote.undiscard', issue: 'audit.quote.issue', void: 'audit.quote.void' },
+  credit_note: { create: 'audit.credit.create', edit: 'audit.credit.edit', discard: 'audit.credit.discard', undiscard: 'audit.credit.undiscard', issue: 'audit.credit.issue', void: 'audit.credit.void' },
 } as const;
 
 const empty = (reason: 'content' | 'contact' | 'lines' | 'total') => new DomainError('invoice_empty', { reason });
@@ -545,6 +546,13 @@ async function updateRow(ctx: UowCtx, id: Id, columns: Partial<InvoiceRecord>): 
 const assertOpenSpace = (ws: WorkspaceContext): void => {
   if (ws.workspace.archived_at !== null) throw new DomainError('workspace_archived', { workspaceId: ws.workspace.id });
 };
+/** La factura en pie que ya salió de una cotización: borrador o emitida. Anulada o tirada, no cuenta. */
+const billOf = (tx: SqlExecutor, quoteId: Id, except: Id | null = null) =>
+  tx.get<{ id: Id; status: string }>(
+    `SELECT i.id, i.status FROM invoices i WHERE i.quote_id = ? AND i.id IS NOT ? AND i.status <> 'voided' AND ${NOT_BLANK} ORDER BY i.status = 'issued' DESC LIMIT 1`,
+    [quoteId, except],
+  );
+const quoteBilled = (quoteId: Id) => new DomainError('invoice_issued', { reason: 'quote_billed', id: quoteId });
 const settledError = (debt: { id: Id; settledAs: 'paid' | 'forgiven' | null }) =>
   new DomainError('debt_settled', { debtId: debt.id, ...(debt.settledAs === 'forgiven' ? { reason: 'forgiven' } : {}) });
 
@@ -849,7 +857,26 @@ export function createInvoicesService(deps: CoreDeps): InvoicesService {
         await writeLines(ctx, id, []);
         const none: Draft = { ...prev, contactId: null, dueDate: null, categoryOptionId: null, fiscalNumber: null, notes: '', lines: [] };
         await updateRow(ctx, id, draftColumns(none));
-        await record(ctx, ws, prev, { action: 'void', message: MESSAGES[prev.kind].discard, changes: diffOf(id, prev, none) });
+        // Nunca 'void': eso es anular un emitido, y la verificación lo lee así aunque el borrador vuelva y se emita.
+        await record(ctx, ws, prev, { action: 'discard', message: MESSAGES[prev.kind].discard, changes: diffOf(id, prev, none) });
+      });
+    },
+    async restoreDraft(id, content) {
+      const workspaceId = await workspaceOf(id);
+      return mutate(deps, workspaceId, 'invoices.restoreDraft', async (ctx) => {
+        const blank = await requireDiscarded(ctx.tx, id);
+        const ws = await loadWorkspaceContext(ctx.tx, workspaceId);
+        assertOpenSpace(ws);
+        const sale = blank.relatedInvoiceId === null ? null : await requireInvoice(ctx.tx, blank.relatedInvoiceId);
+        // El cliente de una nota es el de su factura: no lo elige nadie.
+        const next = await edited(ctx, ws, { ...blank, contactId: sale?.contactId ?? null }, sale === null ? content : { ...content, contactId: sale.contactId }, sale);
+        if (next.contactId === null && next.lines.length === 0) throw empty('content');
+        // Mientras estaba tirado, la cotización pudo facturarse otra vez.
+        if (blank.quoteId !== null && (await billOf(ctx.tx, blank.quoteId, id)) !== undefined) throw quoteBilled(blank.quoteId);
+        await updateRow(ctx, id, draftColumns(next));
+        await writeLines(ctx, id, next.lines);
+        await record(ctx, ws, { ...blank, ...next, totalMinor: invoiceTotals(next.lines).totalMinor }, { action: 'restore', message: MESSAGES[blank.kind].undiscard, changes: diffOf(id, blank, next) });
+        return detailOf(ctx.tx, id, today());
       });
     },
 
@@ -874,6 +901,7 @@ export function createInvoicesService(deps: CoreDeps): InvoicesService {
           if (totalMinor > max) throw new DomainError('invalid_amount', { amount: totalMinor, max, reason: 'credit_exceeds_invoice' });
         } else assertOption(ws, 'contact', d.contactId);
         if (d.kind !== 'quote') assertOpenDates(ws.closedThrough, [d.issueDate]);
+        if (prev.quoteId !== null && (await billOf(ctx.tx, prev.quoteId, id))?.status === 'issued') throw quoteBilled(prev.quoteId);
         if (d.fiscalNumber === null) d.fiscalNumber = await takeVoucher(ctx.tx, workspaceId, d, related, voucher);
         if (d.fiscalNumber !== null) await assertIssuedFree(ctx.tx, workspaceId, d.fiscalNumber);
 
@@ -912,7 +940,7 @@ export function createInvoicesService(deps: CoreDeps): InvoicesService {
         const payment = await takePayment(ctx, ws, i, input, today());
         const after = await requireDebt(ctx.tx, i.debtId!);
         if (after.balanceMinor < 0) ctx.warn({ code: 'debt_overpaid', debtId: after.id, balanceMinor: after.balanceMinor });
-        ctx.fact(debtCleared(after, { balanceMinor: after.balanceMinor + payment.amountMinor, paidMinor: after.paidMinor - payment.amountMinor }, after));
+        await noteDebtCleared(ctx, after, { balanceMinor: after.balanceMinor + payment.amountMinor, paidMinor: after.paidMinor - payment.amountMinor });
         await record(ctx, ws, i, {
           action: 'create', message: 'audit.invoice.collect', accountId: payment.movement?.accountId ?? null, params: { amountMinor: payment.amountMinor, date: payment.date }, changes: payment.changes,
         });
@@ -984,6 +1012,10 @@ export function createInvoicesService(deps: CoreDeps): InvoicesService {
         if (quote.kind !== 'quote') throw new DomainError('not_found', { entity: 'quote', id: quoteId });
         const ws = await loadWorkspaceContext(ctx.tx, workspaceId);
         assertOpenSpace(ws);
+        // Una vez: si ya hay un borrador, es ese; emitida, no hay otra.
+        const bill = await billOf(ctx.tx, quoteId);
+        if (bill?.status === 'issued') throw quoteBilled(quoteId);
+        if (bill !== undefined) return detailOf(ctx.tx, bill.id, today());
         return detailOf(ctx.tx, await open(ctx, ws, await copyOf(ctx, ws, quote, 'invoice'), { quoteId }), today());
       });
     },

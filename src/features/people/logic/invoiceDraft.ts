@@ -85,6 +85,13 @@ export const toContent = (d: Draft): InvoiceContent => ({
   lines: d.lines.filter((l) => !isBlank(l)).map((l) => toInput(l, d.taxIncluded)),
 });
 
+/**
+ * «Deshacer» de un borrador tirado: vuelve con lo que se veía. Si eso no se puede guardar (un precio sin concepto, un
+ * comprobante a medias), vuelve con lo último guardado: perderlo entero no es una opción.
+ */
+export const recoverDraft = <T>(restore: (content: InvoiceContent) => Promise<T>, typed: Draft, saved: InvoiceDetail): Promise<T> =>
+  restore(toContent(typed)).catch(() => restore(toContent(draftOf(saved))));
+
 export function draftOf(i: InvoiceDetail): Draft {
   return {
     contactId: i.contactId,

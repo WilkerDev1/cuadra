@@ -210,7 +210,7 @@ export function changeLines(e: AuditEntry, ctx: ChangeContext): ChangeLine[] {
   if (SUMMARY_ONLY.includes(e.action) || e.action === 'create' || e.action === 'restore') return [];
   const lines = new Map<string, ChangeLine>();
   for (const c of e.changes) {
-    if (e.action === 'void' && c.path !== 'void_reason') continue;
+    if ((e.action === 'void' || e.action === 'discard') && c.path !== 'void_reason') continue;
     const line = describeChange(c, ctx);
     if (line === null) continue;
     // Con los montos ocultos, el de antes y el de ahora se leen igual: que cambió se dice de todos modos.

@@ -3,7 +3,7 @@ import type { Currency, IsoDate, Minor } from '../../core/types';
 import { useT } from '../../i18n';
 import { formatDayMonth, getLocale } from '../../i18n/format';
 import { cx } from '../lib';
-import { AmountText, DEFAULT_CURRENCY } from '../domain/AmountText';
+import { AmountText } from '../domain/AmountText';
 import { useAmountString } from '../domain/hidden';
 import { ladderSeries, linePath, niceCeil, sparkPoints, stepPath, type DayFlow } from './chartMath';
 
@@ -86,7 +86,7 @@ export interface BarsProps {
   /** Título accesible: «Salidas por categoría». */
   title: string;
   data: readonly BarDatum[];
-  currency?: Currency;
+  currency: Currency;
   /** Ordenar de mayor a menor (por defecto sí). */
   sort?: boolean;
   /** Mostrar el % del total a la derecha. */
@@ -94,7 +94,7 @@ export interface BarsProps {
 }
 
 /** Barras horizontales por categoría o dimensión: etiqueta a la izquierda, monto y % a la derecha. */
-export function Bars({ title, data, currency = DEFAULT_CURRENCY, sort = true, showShare = true }: BarsProps) {
+export function Bars({ title, data, currency, sort = true, showShare = true }: BarsProps) {
   const t = useT();
   const pid = `p${useId().replace(/[^a-zA-Z0-9]/g, '')}`;
   const rows = sort ? [...data].sort((a, b) => b.minor - a.minor) : data;
@@ -151,7 +151,7 @@ export interface LadderProps {
   days: readonly DayFlow[];
   /** Saldo antes del primer día. */
   openingMinor: Minor;
-  currency?: Currency;
+  currency: Currency;
   /** Alto en px del área de dibujo (160 en Inicio). */
   height?: number;
   /** Etiqueta corta del día («Mar 24»); por defecto la fecha corta. */
@@ -159,7 +159,7 @@ export interface LadderProps {
 }
 
 /** Barras diarias espejadas (entradas arriba, salidas abajo con trama) y saldo escalonado; táctil y con teclado. */
-export function Ladder({ title, days, openingMinor, currency = DEFAULT_CURRENCY, height = 160, formatDay }: LadderProps) {
+export function Ladder({ title, days, openingMinor, currency, height = 160, formatDay }: LadderProps) {
   const t = useT();
   const pid = `p${useId().replace(/[^a-zA-Z0-9]/g, '')}`;
   const [wrapRef, width] = useWidth<HTMLDivElement>(600);
@@ -299,14 +299,14 @@ export interface LinePoint {
 export interface LineProps {
   title: string;
   points: readonly LinePoint[];
-  currency?: Currency;
+  currency: Currency;
   height?: number;
   /** Escalonada (saldos) o recta (tendencias). */
   step?: boolean;
 }
 
 /** Serie temporal con tres guías como máximo y el último valor rotulado. */
-export function Line({ title, points, currency = DEFAULT_CURRENCY, height = 140, step = false }: LineProps) {
+export function Line({ title, points, currency, height = 140, step = false }: LineProps) {
   const t = useT();
   const [wrapRef, width] = useWidth<HTMLDivElement>(480);
   const padY = 10;

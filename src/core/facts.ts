@@ -5,7 +5,8 @@
 import type { DebtSide, Id, Minor } from './types';
 
 export type DomainFact =
-  | { fact: 'debt_cleared'; debtId: Id; name: string; side: DebtSide } // se terminó de pagar; sigue abierta hasta que se cierre
+  /** Se terminó de pagar; sigue abierta hasta que se cierre. `rest`: a esa persona aún le falta otra del mismo lado, así que `name` es la deuda. */
+  | { fact: 'debt_cleared'; debtId: Id; name: string; side: DebtSide; rest?: true }
   | { fact: 'invoice_paid'; invoiceId: Id; number: number }
   | { fact: 'statement_balanced'; statementId: Id; accountId: Id } // lista para terminar
   | { fact: 'goal_reached'; goalId: Id; name: string }

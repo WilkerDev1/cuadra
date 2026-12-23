@@ -19,7 +19,7 @@ export interface SelectionBarProps {
   count: number;
   /** Entradas menos salidas de lo marcado. `null` mientras se calcula; sin ella, la lista no es de dinero. */
   netMinor?: Minor | null;
-  currency?: Currency;
+  currency: Currency;
   /** Las dos o tres más usadas, a la vista. */
   actions: readonly SelectionAction[];
   /** El resto, tras ⋯. */
@@ -53,7 +53,7 @@ export function SelectionBar({ count, netMinor, currency, actions, more = [], of
               <span className="ui-selbar__count">{t('ui.mark.count', { n: count })}</span>
               {netMinor === undefined ? null : (
                 <span className="ui-selbar__sum">
-                  {netMinor === null ? '…' : <AmountText minor={Math.abs(netMinor)} kind={netMinor < 0 ? 'expense' : 'income'} {...(currency === undefined ? {} : { currency })} />}
+                  {netMinor === null ? '…' : <AmountText minor={Math.abs(netMinor)} kind={netMinor < 0 ? 'expense' : 'income'} currency={currency} />}
                 </span>
               )}
             </span>
