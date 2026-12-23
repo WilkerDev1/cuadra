@@ -98,7 +98,8 @@ test('el libro va al contador, vuelve con cambios y una pregunta, y el cliente l
     await desk.keyboard.press('q');
     await desk.getByRole('button', { name: '¿Tienes el comprobante?' }).click();
     await desk.getByRole('button', { name: 'Dejar pregunta' }).click();
-    await expect(desk.getByRole('dialog')).toBeHidden();
+    // En ancho la pregunta es un panel, no un diálogo: se espera a que se vaya antes de tocar otra fila.
+    await expect(desk.getByRole('button', { name: 'Dejar pregunta' })).toBeHidden();
     // Una compra: lo que haya en la tercera fila depende del día, y puede llevar ya la categoría nueva.
     await rows.filter({ hasText: /^Compra de mercancía/ }).first().focus();
     await desk.keyboard.press('c');
