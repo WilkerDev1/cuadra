@@ -604,7 +604,7 @@ describe('queries: vistas guardadas', () => {
 });
 
 describe('queries: inicio y panel', () => {
-  it('home junta saldo, mes, mes anterior, 12 meses, cuentas en negativo y respaldo', async () => {
+  it('home junta saldo, mes, mes anterior y 12 meses; las cuentas en negativo y el respaldo los dice el registro de atención', async () => {
     const { q, ws, fx, banco } = await seedBase();
     const tarjeta = await fx.account(ws, 'Tarjeta', { type: 'card' });
     await fx.opening(tarjeta, 75000, '2026-05-01', 'out');
@@ -620,15 +620,15 @@ describe('queries: inicio y panel', () => {
     ]);
     expect(d.monthly.at(-3)).toEqual({ key: '2026-04', inMinor: 0, outMinor: 120000 });
     // Una tarjeta con deuda es lo normal; una billetera por debajo de cero, no.
-    expect(d.negativeAccounts.map((a) => [a.name, a.balanceMinor, a.isNegative])).toEqual([['Billetera', -1000, true]]);
-    expect(d.negativeAccounts[0]?.openingTransactionId).not.toBeNull();
-    expect(d.backup).toEqual({ lastVerifiedAt: null, reminderDays: 30, overdue: true });
+    const asks = async (kind: string, id = ws) => (await h!.cuadra.attention.list(id)).filter((i) => i.kind === kind);
+    expect((await asks('account_negative')).map((i) => [i.facts['name'], i.amountMinor])).toEqual([['Billetera', -1000]]);
+    expect((await asks('backup_overdue'))[0]?.facts).toEqual({ reminderDays: 30 });
 
     await fx.setting('backup.lastVerifiedAt', '2026-06-01T10:00:00.000Z');
     await fx.setting('backup.reminderDays', 30);
-    expect((await q.home(ws)).backup).toEqual({ lastVerifiedAt: '2026-06-01T10:00:00.000Z', reminderDays: 30, overdue: false });
+    expect(await asks('backup_overdue')).toEqual([]);
     await fx.setting('backup.lastVerifiedAt', '2026-04-01T10:00:00.000Z');
-    expect((await q.home(ws)).backup.overdue).toBe(true);
+    expect(await asks('backup_overdue')).toHaveLength(1);
     const may = await q.home(ws, { month: '2026-05' });
     expect(may.month.inMinor).toBe(90000);
     expect(may.previousMonth.outMinor).toBe(120000);
@@ -636,11 +636,11 @@ describe('queries: inicio y panel', () => {
 
     const empty = await fx.workspace({ name: 'Vacío' });
     const e = await q.home(empty);
-    expect(e).toMatchObject({ isEmpty: true, totalBalanceMinor: 0, negativeAccounts: [] });
-    expect(e.backup.overdue).toBe(false);
+    expect(e).toMatchObject({ isEmpty: true, totalBalanceMinor: 0 });
+    expect(await asks('backup_overdue', empty)).toEqual([]);
   });
 
-  it('dashboard devuelve flujo, series, reparto con periodo anterior, top, atención y recientes', async () => {
+  it('dashboard devuelve flujo, series, reparto con periodo anterior, top y recientes', async () => {
     const { q, ws, fx, caja, banco, cat, contacto } = await seedBase();
     const tarjeta = await fx.account(ws, 'Tarjeta', { type: 'card' });
     await fx.expense(tarjeta, 9000, '2026-06-03', 'Gasolina', { values: { [cat.id]: { option: cat.opt['Servicios']! } } });
@@ -694,15 +694,11 @@ describe('queries: inicio y panel', () => {
     const cats = d.top.find((t) => t.role === 'category');
     expect(cats?.byOut.map((x) => [x.label, x.minor, x.count])).toEqual([['Servicios', 29000, 2]]);
 
-    expect(d.attention.negativeAccounts).toEqual([]); // la tarjeta debe 9000, y es lo normal
-    expect(d.attention.unbalancedBatches.map((b) => [b.batch.id, b.sumMinor, b.differenceMinor])).toEqual([[lote, 4500, -500]]);
-    expect(d.attention.unbalancedBatches[0]?.batch.activeCount).toBe(2);
-    expect(d.attention.backup).toEqual({
-      lastVerifiedAt: '2026-05-01T10:00:00.000Z',
-      daysSince: 45,
-      reminderDays: 30,
-      overdue: true,
-    });
+    // La tarjeta debe 9000, y es lo normal: no pide atención.
+    expect((await h!.cuadra.attention.list(ws)).map((i) => [i.kind, i.ref, i.amountMinor, i.facts['daysSince']])).toEqual([
+      ['batch_unbalanced', { type: 'batch', id: lote }, -500, undefined],
+      ['backup_overdue', null, null, 45],
+    ]);
     expect(d.recent.map((r) => r.description)).toEqual([
       'Comisión',
       'Venta cuadrada',
@@ -734,8 +730,8 @@ describe('queries: inicio y panel', () => {
     expect(all.breakdown.groups.every((g) => g.previous === null)).toBe(true);
   });
 
-  it('dashboard: serie diaria del periodo (entradas, salidas y saldo al cierre) y posibles duplicados', async () => {
-    const { q, ws, fx, caja, banco } = await seedBase();
+  it('dashboard: serie diaria del periodo (entradas, salidas y saldo al cierre)', async () => {
+    const { q, ws } = await seedBase();
     const d = await q.dashboard(ws, { period: { preset: 'this_month' } });
     // Junio de 2026 hasta hoy (15): un punto por día; sin movimientos con fecha futura, la serie no pasa de hoy.
     expect(d.daily.map((x) => x.date)).toEqual(Array.from({ length: 15 }, (_, i) => `2026-06-${String(i + 1).padStart(2, '0')}`));
@@ -767,16 +763,19 @@ describe('queries: inicio y panel', () => {
     // Sin periodo anterior (todo el historial) no hay comparación.
     expect((await q.dashboard(ws, { period: { preset: 'all' } })).previousDaily).toBeNull();
 
-    expect(d.attention.possibleDuplicates).toEqual({ count: 0, days: 30, items: [] });
+  });
+
+  it('posibles duplicados: misma cuenta y cifra, parecida la descripción y sin contar lo anulado', async () => {
+    const { ws, fx, caja, banco } = await seedBase();
+    const repeated = async () => (await h!.cuadra.attention.list(ws)).filter((i) => i.kind === 'duplicate');
+    expect(await repeated()).toEqual([]);
     const a = await fx.expense(banco, 4321, '2026-06-10', 'Compra de mercancía');
     const b = await fx.expense(banco, 4321, '2026-06-12', 'Compra de mercancia');
     await fx.expense(banco, 4321, '2026-06-01', 'Otra cosa distinta'); // misma cifra, otra descripción
     await fx.expense(caja, 4321, '2026-06-11', 'Compra de mercancía'); // otra cuenta
     await fx.income(banco, 777, '2026-06-13', 'Venta');
     await fx.income(banco, 777, '2026-06-13', 'Venta', { voided: 'Repetido' }); // la copia ya anulada no cuenta
-    const dup = (await q.dashboard(ws)).attention.possibleDuplicates;
-    expect(dup.count).toBe(1);
-    expect(dup.items).toMatchObject([{ transactionId: b, duplicateOfId: a }]);
+    expect(await repeated()).toMatchObject([{ facts: { laterId: b, earlierId: a } }]);
   });
 
   it('dashboard: lo fechado después de hoy se dibuja en la serie diaria y no cuenta en el saldo ni en lo que entró y salió', async () => {
@@ -848,10 +847,9 @@ describe('queries: inicio y panel', () => {
     expect(d.breakdown.groupBy).toEqual({ by: 'account' });
     expect(d.top).toEqual([]);
     expect(d.series.keys).toHaveLength(d.series.totalMinor.length);
-    expect(d.attention.backup.overdue).toBe(false);
     expect(d.daily).toEqual([]);
     expect(d.dailyOpeningMinor).toBe(0);
     expect(d.previousDaily).toBeNull();
-    expect(d.attention.possibleDuplicates.count).toBe(0);
+    expect(await h!.cuadra.attention.list(ws)).toEqual([]);
   });
 });

@@ -33,9 +33,21 @@ describe('la primera vez', () => {
   it('se sabe que es una copia; un espacio propio no lo es', async () => {
     await b.send();
     const own = (await b.office.cuadra.workspaces.create({ name: 'Mi despacho' })).value.id;
-    expect(await reviews().copyOf(b.ws)).toEqual({ workspaceId: b.ws, receivedAt: '2026-06-15T12:00:00.000Z', bookAt: '2026-06-15T12:00:00.000Z', verified: true, returns: [] });
+    expect(await reviews().copyOf(b.ws)).toEqual({ workspaceId: b.ws, receivedAt: '2026-06-15T12:00:00.000Z', bookAt: '2026-06-15T12:00:00.000Z', verified: true, returns: [], unsent: false });
     expect(await reviews().copyOf(own)).toBeNull();
     expect((await reviews().copies()).map((c) => c.workspaceId)).toEqual([b.ws]);
+  });
+
+  it('sabe si hay algo sin devolver: tras un cambio sí, tras devolverlo no', async () => {
+    await b.send();
+    const unsent = async () => (await reviews().copyOf(b.ws))!.unsent;
+    expect(await unsent()).toBe(false);
+    await b.office.cuadra.transactions.update(b.tx.luz, { description: 'Edesur, mayo' });
+    expect(await unsent()).toBe(true);
+    await reviews().export(b.ws, { from: 'Oficina Ejemplo', period: '2026-05' });
+    expect(await unsent()).toBe(false);
+    await b.office.cuadra.questions.ask({ workspaceId: b.ws, transactionIds: [b.tx.luz], text: '¿De qué fue esto?' });
+    expect(await unsent()).toBe(true);
   });
 
   it('convive con otros libros del contador y no los toca', async () => {

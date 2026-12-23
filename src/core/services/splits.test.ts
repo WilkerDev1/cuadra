@@ -355,6 +355,7 @@ describe('nadie se confunde', () => {
   });
 
   it('un duplicado se busca por el total de la compra, no por sus partes', async () => {
+    const repeated = async () => (await c.attention.list(ws)).filter((i) => i.kind === 'duplicate');
     const t = await buy();
     const { parts: p } = (await c.transactions.split(t.id, { parts: parts([5_000, food], [5_000, cleaning]) })).value;
     const draft = { accountId: cash, kind: 'expense' as const, date: '2026-06-11', description: 'Supermercado' };
@@ -362,10 +363,10 @@ describe('nadie se confunde', () => {
     expect(await c.transactions.check(ws, { ...draft, amountMinor: 5_000 })).toEqual([]);
     // Al editar una parte no se compara con sus hermanas.
     expect(await c.transactions.check(ws, { ...draft, amountMinor: 5_000 }, { editingId: p[1]!.id })).toEqual([]);
-    expect((await c.queries.dashboard(ws)).attention.possibleDuplicates.count).toBe(0);
+    expect(await repeated()).toEqual([]);
     expect(await c.signals.list(ws)).toEqual([]);
     const twin = await buy(10_000, { date: '2026-06-11' });
-    expect((await c.queries.dashboard(ws)).attention.possibleDuplicates.items).toMatchObject([{ transactionId: twin.id, duplicateOfId: t.id, amountMinor: 10_000 }]);
+    expect(await repeated()).toMatchObject([{ amountMinor: 10_000, facts: { laterId: twin.id, earlierId: t.id } }]);
     expect((await c.signals.list(ws)).map((s) => [s.rule, s.facts['amountMinor']])).toEqual([['duplicate', 10_000]]);
   });
 
