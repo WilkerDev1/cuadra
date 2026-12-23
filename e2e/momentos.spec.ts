@@ -91,6 +91,7 @@ test('importar entero lleva sello, una vibración y ningún aviso; con una fila 
   expect(h.toasts).toEqual([]);
   expect(h.said.filter((s) => s.includes('anotados'))).toEqual([]); // lo lee el foco
 
+  await main.getByRole('button', { name: 'Importar otro archivo' }).click();
   await importCsv(page, colmado, 3, 1);
   await expect(main.getByRole('heading', { name: '2 movimientos anotados' })).toBeFocused();
   await expect(main.getByText('1 fila quedó fuera')).toBeVisible();
@@ -232,8 +233,8 @@ test('a medianoche «Hoy» pasa a «Ayer» sin tocar nada', async ({ page, mobil
   await go(page, `/e/${ws}/movimientos`);
   const main = page.getByRole('main');
   await expect(main.getByText('Antes de medianoche').first()).toBeVisible();
-  await expect(main.getByText(/^Hoy/).first()).toBeVisible();
+  await expect(main.getByRole('heading', { name: 'Hoy' })).toBeVisible();
   await page.clock.runFor('10:00');
-  await expect(main.getByText(/^Hoy/)).toHaveCount(0);
-  await expect(main.getByText(/^Ayer/).first()).toBeVisible();
+  await expect(main.getByRole('heading', { name: 'Hoy' })).toHaveCount(0);
+  await expect(main.getByRole('heading', { name: 'Ayer' })).toBeVisible();
 });
