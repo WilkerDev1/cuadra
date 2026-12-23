@@ -2,6 +2,7 @@
 import { isIsoDate, presetRange, toIsoDate } from '../../core';
 import type { AuditAction, AuditEntry, DateRange, Field, Id, IsoDate, Minor, PeriodPreset, TxKind } from '../../core';
 import { PERIOD_PRESETS } from '../../core';
+import { hrefFor } from '../../app/registry/links';
 import { dayDiff } from '../../i18n/format';
 
 // ── Filtros ─────────────────────────────────────────────────────────────────────────────
@@ -174,22 +175,21 @@ export type LinkKind = 'transaction' | 'transfer' | 'batch' | 'account';
 
 /** A qué pantalla lleva la entrada (movimiento, lote o cuenta); `null` si no hay a dónde. */
 export function entryTarget(e: AuditEntry, wsId: Id): { to: string; kind: LinkKind } | null {
-  const base = `/e/${wsId}`;
   switch (e.entityType) {
     case 'transaction':
-      return e.entityId === null ? null : { to: `${base}/movimientos/${e.entityId}`, kind: 'transaction' };
+      return e.entityId === null ? null : { to: hrefFor({ type: 'movement', id: e.entityId }, wsId), kind: 'transaction' };
     // Un grupo no tiene pantalla propia: se abre por uno de sus movimientos.
     case 'split':
     case 'transfer': {
       const side = e.changes.find((c) => c.entityId !== null)?.entityId ?? null;
-      return side === null ? null : { to: `${base}/movimientos/${side}`, kind: e.entityType === 'split' ? 'transaction' : 'transfer' };
+      return side === null ? null : { to: hrefFor({ type: 'movement', id: side }, wsId), kind: e.entityType === 'split' ? 'transaction' : 'transfer' };
     }
     case 'batch': {
       const id = e.batchId ?? e.entityId;
-      return id === null ? null : { to: `${base}/lotes/${id}`, kind: 'batch' };
+      return id === null ? null : { to: hrefFor({ type: 'batch', id }, wsId), kind: 'batch' };
     }
     case 'account':
-      return e.entityId === null ? null : { to: `${base}/cuentas/${e.entityId}`, kind: 'account' };
+      return e.entityId === null ? null : { to: hrefFor({ type: 'account', id: e.entityId }, wsId), kind: 'account' };
     default:
       return null;
   }

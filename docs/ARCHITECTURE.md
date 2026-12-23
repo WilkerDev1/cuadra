@@ -268,7 +268,7 @@ Reglas adicionales:
 - **Nada se borra desde el programa:** triggers que abortan `DELETE` en `workspaces`, `accounts`, `transactions`, `batches`, `audit_log`, `audit_log_changes`, y `UPDATE` en el historial. El único escape es el **modo mantenimiento** (fila `sys.maintenance` en `settings`), que solo activan la restauración completa de un respaldo y el borrado definitivo de un espacio, dentro de su propia transacción. Es honestidad contra errores, no contra fraude (F-59).
 - **`seq` por cuenta sin huecos ni reutilización:** `accounts.next_seq` se reserva con `UPDATE … RETURNING` en la misma transacción que el `INSERT`; un trigger rechaza cualquier `seq` que no sea el recién reservado y otro impide que `next_seq` baje. Como nunca se borra un movimiento y **la cuenta de un movimiento no se puede cambiar** (ver ADR-5), no hay huecos.
 - **Valores de campos personalizables: EAV tipado** (`transaction_field_values` con una columna por tipo), no una columna JSON. Justificación:
-  1. **Integridad:** `value_option_id` tiene FK a `field_options`. Renombrar una opción no toca movimientos; fusionar es un `UPDATE` de una columna indexada.
+  1. **Integridad:** `value_option_id` tiene FK a `field_options`. Renombrar una opción no toca movimientos; fusionar es un `UPDATE` de una columna indexada (lo cerrado no se toca: 3.8, «Opciones canónicas»).
   2. **"¿Se usó alguna vez?"** (F-30) lo responde el propio motor: la FK impide borrar un campo u opción con valores, incluidos los de anulados.
   3. **Selección única** (F-33) la garantiza la clave primaria `(transaction_id, field_id)`.
   4. **Agrupar y filtrar** por cualquier campo es un `LEFT JOIN` con índice `(field_id, value_option_id)`; con JSON sería `json_extract` sin índice útil por campo dinámico.
@@ -1130,8 +1130,8 @@ export interface FieldsService {
   deleteOption(optionId: Id): Promise<void>;          // solo nunca usada
   /** Opciones parecidas al escribir (F-35 resuelto como "punto medio"): sin tildes, distancia ≤ 2. */
   similarOptions(fieldId: Id, label: string): Promise<FieldOption[]>;
-  /** F-36: mueve valores al destino, desactiva el origen con merged_into_id, una acción de historial. */
-  mergeOptions(sourceId: Id, targetId: Id): Promise<Mutation<{ movedCount: number }>>;
+  /** F-36: pasa lo abierto al destino, desactiva el origen con merged_into_id, una acción de historial. */
+  mergeOptions(sourceId: Id, targetId: Id): Promise<Mutation<{ movedCount: number; keptCount: number }>>;
 }
 ```
 
@@ -1441,13 +1441,18 @@ export interface DemoService {
 // src/core/events.ts
 export type TableName = 'workspaces' | 'accounts' | 'transactions' | 'transaction_field_values'
   | 'batches' | 'fields' | 'field_options' | 'saved_views' | 'audit_log' | 'settings';
-export interface ChangeEvent { workspaceId: Id | null; tables: TableName[]; reason: string }
+export interface ChangeEvent {
+  workspaceId: Id | null; tables: TableName[]; reason: string;
+  action: { id; action; entityType; entityId; params } | null;  // lo que se escribió en el historial
+  facts: readonly DomainFact[];                                 // umbrales cruzados (facts.ts); casi siempre vacío
+}
 
 // src/core/uow.ts
 export interface UowCtx {
   tx: SqlExecutor; clock: Clock; ids: IdGen; audit: AuditWriter;
   touch(...tables: TableName[]): void;
   warn(w: Warning): void;
+  fact(f: DomainFact | null): void;
 }
 /** Abre transacción, ejecuta fn, hace COMMIT y emite UN ChangeEvent. Todo servicio que escribe pasa por aquí. */
 export function mutate<T>(deps: CoreDeps, workspaceId: Id | null, reason: string,
@@ -1455,6 +1460,8 @@ export function mutate<T>(deps: CoreDeps, workspaceId: Id | null, reason: string
 ```
 
 Patrón obligatorio dentro de cada mutación: (1) leer estado previo, (2) validar duro → `DomainError`, (3) escribir, (4) `audit.record` con el diff, (5) `touch(...)`. Si el diff está vacío no hay acción ni evento.
+
+**Hechos (0.2).** Lo que la acción no cuenta por sí sola va en `event.facts`: `debt_cleared`, `invoice_paid`, `statement_balanced`, `goal_reached`, `batch_balanced`. `core/facts.ts` tiene una función pura por hecho: recibe la cifra de antes y la de después, que el servicio ya leyó, y devuelve null si no se cruzó nada; el servicio hace `ctx.fact(goalReached(goal, antes, después))`. Reglas: solo al cruzar, no por estar ya cruzado; ninguna lectura de más; salen tras el COMMIT, y si se deshace no salen. Cerrar un mes, saldar una deuda o terminar una conciliación ya lo dice `event.action`. Quien avise o celebre mira `reason`: `schedules.runDue`, `import.*`, `demo.*` y `backup.*` no se cuentan uno por uno.
 
 ### 3.7 Formato del respaldo (JSON versionado)
 
@@ -1506,9 +1513,19 @@ export type BackupTable = 'workspaces' | 'accounts' | 'batches' | 'fields' | 'fi
 **Por venir (0.2).** `schedule-rule.ts` calcula las fechas de un fijo (puro, sin reloj). `services/schedules.ts` (`cuadra.schedules`) las registra, `services/debts.ts` (`cuadra.debts`) lleva las deudas y `services/forecast.ts` (`cuadra.forecast`) proyecta el saldo; ninguno guarda totales.
 
 **Guarda de vínculos (0.2).** Todo cambio de un movimiento (`transactions.update`, `void`, `restore`, `batches.void`, `batches.restore`) pasa por `services/movement-guard.ts`: `linksOf` lee en un viaje a qué está enlazado (deuda, fecha de un fijo, conciliación, facturas, impuestos, compra dividida, arqueo), `rulesFor` lanza lo que lo impide y `applyEffects` escribe lo que cambia con él en la misma acción de historial. Lo terminado manda: un periodo cerrado, una conciliación terminada o una deuda perdonada no se tocan. Anular el pago de una deuda ya pagada la reabre con sus fijos (`debt_reopened`). Una deuda no se cierra como pagada si le falta (`debt_has_balance`). Una compra dividida cambia entera (fecha, concepto, tipo, anular, restaurar); un lote que solo trae una de sus partes no la anula suelta (`split_mismatch`). `transactions.moveToAccount` anula y anota en la otra cuenta con los vínculos heredados (`inheritLinks`), y `transactions.setVoidReason` escribe el motivo después. Quien añada otra cosa que se enlace a un movimiento la añade a `linksOf` y decide ahí qué pasa al anular, restaurar, editar y mover.
-- `schedule_occurrences` solo tiene filas de lo ya resuelto (`posted`, `skipped`) o retenido (`pending`: nunca se registra solo). Lo demás se calcula de la regla. Una fecha registrada no se vuelve a pedir aunque se anule su movimiento.
+
+**Quién rellena solo (0.2).** `core/autofill.ts`, una regla para el formulario, el texto, importar y conciliar. Precedencia: lo dicho, lo esperado (un fijo o una deuda), la costumbre exacta del concepto, la del contacto, un concepto parecido (solo tipo y categoría, `low`) y los impuestos de la categoría. Nunca monto ni fecha, ni una persona por parecido. `transactions.fillContext(ws)` lee una vez lo que hace falta (500 conceptos, campos, cuentas, impuestos por categoría) y `autofill(borrador, contexto)` es puro: se puede llamar en cada tecla. `matchExpected(borrador, agenda, deudas)` dice con qué de lo pendiente encaja y `clear` si se puede ofrecer sin preguntar cuál. La costumbre no se guarda: es lo último que se hizo, así que corregir o fusionar una categoría la corrige sola. `parseQuickText` usa la misma función; `partialOf` pasa un borrador suyo a la forma común.
+
+**Relacionado y bloqueos (0.2).** `relations.of(ref)` devuelve lo que tiene alrededor una cosa (`related`, con su `ref` para abrirla) y, de un movimiento, lo que no se le puede hacer (`locks`: operación, código de error y quién lo impide). Los bloqueos no son otra lista de reglas: se prueba cada cambio contra `rulesFor`, la misma guarda que lo impediría al guardar. El nombre del vínculo es el mismo por los dos lados: el abono `pays` la deuda, y la deuda enseña ese abono con `pays`. A dónde lleva cada `EntityRef` lo sabe solo `hrefFor` (`app/registry/links.ts`); `links.test.ts` lista las que aún no tienen pantalla.
+
+**Importar es atómico (0.2).** `importCsv.commit` crea las opciones nuevas y los movimientos en la misma transacción y la misma acción (`reason: 'import.commit'`); si algo falla no queda nada. `preview` añade a cada fila `filled` (lo que se propone) y `match` (el fijo o la deuda que cumple, solo si está claro y cada fecha una vez), con las mismas lecturas sean cuantas sean las filas. Nada entra sin aceptarlo: `commit({ fill: [filas] })` pone los valores propuestos, y `match` se acepta después con `schedules.link` o `debts.addPayment` y el movimiento de `value.rows`.
+
+**Opciones canónicas (0.2).** Fusionar pasa al destino lo que sigue vivo (movimientos de periodos abiertos, fijos, deudas, borradores de factura, comprobantes de meses abiertos, la ficha del contacto) y no toca lo cerrado, lo emitido ni los cargos: conservan la opción de antes y cuentan por el destino. Quien agrupe por opción pasa la clave por `canonicalOf` (`core/canonical.ts`); quien filtre con `any_of` no hace nada, porque `sql/filter.ts` ya trae las absorbidas; quien busque por su cuenta usa `withMerged`. Los topes de presupuesto se suman al leer. Cuenta contable e impuestos: gana el destino (`merge_links_differ`), y si no tiene, hereda. Dos documentos distintos no se juntan (`contact_exists`, `reason: 'tax_id'`). Una fusionada no se reactiva. `services/option-links.ts` guarda la lista de tablas que apuntan a una opción (`OPTION_USES`): borrar, desactivar y cambiar de papel la usan, y una prueba la compara con las claves ajenas del esquema. Solo un campo activo puede tener cada papel de `category`, `contact`, `payment_method` y `reference` (`role_in_use`).
+- `schedule_occurrences` solo tiene filas de lo ya resuelto (`posted`, `skipped`) o retenido (`pending`: nunca se registra solo). Lo demás se calcula de la regla. Una fecha registrada no se vuelve a pedir sola aunque se anule su movimiento; a mano se puede registrar de nuevo (`post`) o enlazar con otro (`link`).
 - `runDue` registra lo automático vencido, cada fecha en su propia unidad de trabajo; con más de 31, o con un impedimento, no registra y devuelve el motivo. La UI lo llama al abrir, al cambiar el día y al crear un fijo automático.
 - Registrar una fecha es UNA acción (`post`) que incluye el movimiento y, si el fijo paga una deuda, su abono. Para eso `transactions.ts` expone `insertMovements(ctx, ws, drafts)`: el alta sin transacción ni historial propios.
+- Quien ya anotó el pago lo enlaza: `schedules.link(fijo, fecha, movimiento)` da la fecha por registrada sin anotar nada, y abona la deuda del fijo si el movimiento no la abonaba ya. Las condiciones (misma cuenta y tipo, 5 días, mismo monto o a menos de un 35 % si es estimado) están en `core/schedule-match.ts`, que también propone: `matchSchedules` con lo que aún no se guardó, `schedules.linkCandidates` con lo guardado. `clear` dice si una sola fecha encaja mejor que las demás. Nada se enlaza solo. Un movimiento cumple una sola fecha, y un enlace no se deshace: se anula el movimiento.
+- Un espacio importado llega con sus fijos automáticos en pausa (aviso `schedules_paused`): una copia que anota sola se aparta del libro original. Restaurar un respaldo entero no los toca.
 - El saldo de una deuda depende de sus movimientos: quien lo muestre debe refrescar también con los cambios de `transactions`.
 - `schedules.suggest` propone fijos con una regla explicable (cabecera de `schedule-suggest.ts`). Descartar una sugerencia es cosa de la UI, con su `key`.
 

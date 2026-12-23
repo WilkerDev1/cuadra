@@ -6,6 +6,7 @@
 //   - no cuenta si se anuló, si su movimiento está anulado o si le cambiaron el sentido.
 // Así, anular un pago devuelve la deuda sola y restaurarlo la vuelve a bajar.
 import { DomainError } from '../errors';
+import { debtCleared } from '../facts';
 import { MAX_MINOR, Money } from '../money';
 import type { SqlExecutor } from '../ports';
 import { insertSql, recordValues, selectColumns, type DebtEntryRecord } from '../sql/rows';
@@ -414,6 +415,7 @@ export function createDebtsService(deps: CoreDeps): DebtsService {
       });
       const after = await requireDebt(ctx.tx, id);
       if (kind === 'payment') warnOverpaid(ctx, after);
+      ctx.fact(debtCleared(after, debt, after));
       const entry = (await loadEntries(ctx.tx, id)).find((e) => e.id === added.entryId)!;
       return { debt: after, entry, transaction: added.movement };
     });

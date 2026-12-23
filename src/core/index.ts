@@ -27,6 +27,7 @@ import { createQueriesService, type QueriesService } from './services/queries';
 import { createReconciliationService, type ReconciliationService } from './services/reconciliation';
 import { createMonthCloseService, type MonthCloseService } from './services/month-close';
 import { createQuestionsService, type QuestionsService } from './services/questions';
+import { createRelationsService, type RelationsService } from './services/relations';
 import { createReportsService, type ReportsService } from './services/reports';
 import { createReviewsService, type ReviewsService } from './services/reviews';
 import { createSchedulesService, type SchedulesService } from './services/schedules';
@@ -100,6 +101,8 @@ export interface Cuadra {
   readonly goals: GoalsService;
   /** Fotos y PDF de los movimientos. */
   readonly attachments: AttachmentsService;
+  /** Lo que tiene alrededor cada cosa, y qué no se le puede hacer a un movimiento. */
+  readonly relations: RelationsService;
   /** Verificación del libro: cadena del historial, sellos de los movimientos y códigos impresos. */
   readonly integrity: IntegrityService;
   readonly closings: ClosingsService;
@@ -169,6 +172,7 @@ export function createCuadra(deps: CuadraDeps): Cuadra {
     budgets: createBudgetsService(core),
     goals: createGoalsService(core),
     attachments: createAttachmentsService(core),
+    relations: createRelationsService(core),
     integrity: createIntegrityService(core, reports),
     closings,
     monthClose: createMonthCloseService(core, closings),
@@ -222,6 +226,27 @@ export {
   type RuleDescription,
   type RuleOccurrence,
 } from './schedule-rule';
+export {
+  LINK_DAYS,
+  LINK_SPREAD_PERCENT,
+  matchSchedules,
+  scheduleMismatch,
+  type MatchableMovement,
+  type PendingDate,
+  type ScheduleMatch,
+  type ScheduleMismatch,
+} from './schedule-match';
+export {
+  autofill,
+  matchExpected,
+  type ExpectedMatch,
+  type FillContext,
+  type Filled,
+  type FillResult,
+  type Habit,
+  type OptionTax,
+  type PartialDraft,
+} from './autofill';
 export * from './quicktext';
 export {
   attachmentName,
@@ -232,7 +257,8 @@ export {
   type AttachmentMime,
 } from './attachments';
 export { shareOut, splitBalance, type SplitBalance } from './split';
-export { TABLE_NAMES, type ChangeEvent, type TableName } from './events';
+export { TABLE_NAMES, type ChangeEvent, type EventAction, type TableName } from './events';
+export type { DomainFact } from './facts';
 export {
   describeFilter,
   FILTER_FLAGS,
@@ -411,6 +437,7 @@ export type { Obligation, ObligationKey } from './fiscal/do/obligations';
 export { MAX_QUESTION_MOVEMENTS, questionState, type Question, type QuestionAnswer, type QuestionsService, type QuestionState } from './services/questions';
 export { MAX_ANSWER_LENGTH, MAX_QUESTION_LENGTH } from './review/parse';
 export type { MovementRef } from './review/types';
+export type { Lock, LockedOp, Related, RelationRole, Relations, RelationsService } from './services/relations';
 export type { ReportDocument, ReportRecipe, ReportsService } from './services/reports';
 export type {
   BookCheck,
@@ -439,6 +466,7 @@ export type {
   AgendaReason,
   BulkResult,
   CreateScheduleInput,
+  LinkableItem,
   OccurrenceRef,
   PostedOccurrence,
   PostOverrides,

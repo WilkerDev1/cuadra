@@ -139,7 +139,7 @@ describe('invalidación por eventos del núcleo', () => {
     const other = await observe(client, queryDefs.transactions('w2', {}), cuadra);
     expect(mine.state.isInvalidated).toBe(false);
 
-    const event: ChangeEvent = { workspaceId: 'w1', tables: ['transactions'], reason: 'tx_create' };
+    const event: ChangeEvent = { workspaceId: 'w1', tables: ['transactions'], reason: 'tx_create', action: null, facts: [] };
     bus.emit(event);
     expect(mine.state.isInvalidated).toBe(true);
     expect(other.state.isInvalidated).toBe(false);

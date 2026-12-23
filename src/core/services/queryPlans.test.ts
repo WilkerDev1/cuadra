@@ -231,4 +231,14 @@ describe('planes de consulta y viajes al motor', () => {
     for (const p of [...amount.plans, ...voided.plans]) expect(p.plan, p.sql).not.toMatch(FULL_SCAN);
     expect(planOf(voided.plans, 'schedule_occurrences')).not.toMatch(/SCAN (e|o|si|s|g|d)\b/);
   });
+
+  it('lo relacionado con un movimiento son dos lecturas, por índice', async () => {
+    const { id } = (await cuadra.transactions.create({ accountId: cash, kind: 'expense', amountMinor: 70, date: '2026-06-11', description: 'Leche' })).value;
+    const { trips: n, plans } = await watch(() => cuadra.relations.of({ type: 'movement', id }));
+    expect(n).toBeLessThanOrEqual(4); // BEGIN, lo relacionado, los vínculos de la guarda y COMMIT
+    for (const p of plans) {
+      expect(p.plan, p.sql).not.toMatch(FULL_SCAN);
+      expect(p.plan, p.sql).not.toMatch(/SCAN (transactions|t|s|o|i|p|d|b|c)( |$)(?!.*USING)/);
+    }
+  });
 });

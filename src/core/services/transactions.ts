@@ -8,7 +8,9 @@
 // - I-10 un guardado = una transacción SQL + como mucho una acción de historial (mutate).
 // Todo error previsible sale como DomainError ANTES de escribir: nunca dejamos que un UNIQUE o un CHECK
 // del esquema llegue como SqlError.
+import type { FillContext, Habit } from '../autofill';
 import { DomainError } from '../errors';
+import { batchBalanced } from '../facts';
 import { assertOpenDates, closedThrough } from '../integrity/period';
 import { Money } from '../money';
 import { runSeries, type SqlExecutor, type SqlStep } from '../ports';
@@ -40,6 +42,7 @@ import type {
   Warning,
 } from '../types';
 import { mutate, readTx, type CoreDeps, type UowCtx } from '../uow';
+import { lastValuesOf, loadFillContext, loadHabits } from './habits';
 import { kinSql, receiptHeadSql } from './receipts';
 import { OPENING_DESCRIPTION, type OpeningInput } from './accounts';
 import { diffTransaction, transactionHistory, type AuditRecordInput } from './audit';
@@ -163,6 +166,10 @@ export interface TransactionsService {
     prefix: string,
     opts?: { kind?: TxKind; limit?: number },
   ): Promise<Array<{ description: string; uses: number; lastValues: FieldValues; /** Tipo y cuenta del último uso. */ kind: 'income' | 'expense'; accountId: Id }>>;
+  /** Los 500 conceptos más usados, con lo último que se hizo con cada uno. */
+  habits(workspaceId: Id): Promise<Habit[]>;
+  /** Todo lo que pide `autofill` para rellenar un movimiento de este espacio. Se lee una vez y vale para cada tecla. */
+  fillContext(workspaceId: Id): Promise<FillContext>;
   /** Interno-público: inserción masiva en UNA transacción SQL y UNA acción de historial.
    *  Lo usan batches, importCsv y demo. */
   createMany(input: CreateManyInput): Promise<Mutation<{ batchId: Id; ids: Id[] }>>;
@@ -507,7 +514,7 @@ export interface InsertBatchResult {
  * negativo por cuenta; los avisos por fila los calcula quien llama (computeWarnings).
  */
 export async function insertBatch(
-  ctx: Pick<UowCtx, 'tx' | 'clock' | 'ids' | 'touch' | 'warn'>,
+  ctx: Pick<UowCtx, 'tx' | 'clock' | 'ids' | 'touch' | 'warn' | 'fact'>,
   input: Omit<CreateManyInput, 'audit'>,
 ): Promise<InsertBatchResult> {
   if (input.drafts.length === 0) throw new DomainError('batch_empty');
@@ -559,6 +566,7 @@ export async function insertBatch(
     }),
   };
   ctx.touch('batches');
+  ctx.fact(batchBalanced(batchId, sumMinor, control));
 
   const rows = items.flatMap((it) => it.rows);
   // El lote y sus filas en un solo viaje (el lote primero: las filas lo referencian).
@@ -583,6 +591,23 @@ export async function insertBatch(
     transactions: toTransactions(records, rows),
     sumMinor,
   };
+}
+
+/** La acción de historial de un lote guardado con insertBatch. */
+export async function recordBatch(ctx: UowCtx, input: Pick<CreateManyInput, 'workspaceId' | 'batch' | 'drafts' | 'audit'>, result: InsertBatchResult, changes: AuditRecordInput['changes'] = []): Promise<void> {
+  const { params } = input.audit;
+  const extra = params !== null && typeof params === 'object' && !Array.isArray(params) ? (params as Record<string, unknown>) : params === undefined ? {} : { value: params };
+  await ctx.audit.record(ctx.tx, {
+    workspaceId: input.workspaceId,
+    action: input.audit.action,
+    entityType: 'batch',
+    entityId: result.batchId,
+    accountId: input.batch.accountId,
+    batchId: result.batchId,
+    message: input.audit.message,
+    params: { count: input.drafts.length, sumMinor: result.sumMinor, source: input.batch.source, ...extra },
+    changes,
+  });
 }
 
 // ── Actualizaciones ──────────────────────────────────────────────────────────────────
@@ -955,9 +980,11 @@ export function createTransactionsService(deps: CoreDeps): TransactionsService {
         const l = await loadOne(tx, id);
         if (l.tx.kind === 'opening') throw new DomainError('opening_exists', { accountId: l.tx.accountId, transactionId: id });
         const ws = await loadWorkspaceContext(tx, l.tx.workspaceId);
+        // Lo que quedó con una opción fusionada (en un mes cerrado) sale con la que la absorbió.
+        const current = (v: FieldValue): FieldValue => (v.type === 'list' ? { ...v, optionId: ws.options.get(v.optionId)?.merged_into_id ?? v.optionId } : v);
         const usable = (all: FieldValues): FieldValues =>
           Object.fromEntries(
-            Object.entries(all).filter(
+            Object.entries(all).map(([fieldId, v]): [Id, FieldValue] => [fieldId, current(v)]).filter(
               ([fieldId, v]) => ws.fields.get(fieldId)?.deactivated_at === null && (v.type !== 'list' || ws.options.get(v.optionId)?.deactivated_at === null),
             ),
           );
@@ -1007,44 +1034,18 @@ export function createTransactionsService(deps: CoreDeps): TransactionsService {
         );
         if (rows.length === 0) return [];
         const ids = rows.map((r) => r.id);
-        const values = groupFieldValues(
-          await tx.all<FieldValueRecord>(
-            `SELECT ${selectColumns('transaction_field_values', 'v')} FROM transaction_field_values v
-             JOIN fields f ON f.id = v.field_id AND f.deactivated_at IS NULL
-             LEFT JOIN field_options o ON o.id = v.value_option_id
-             WHERE v.transaction_id IN (${ids.map(() => '?').join(', ')})
-               AND (v.value_option_id IS NULL OR o.deactivated_at IS NULL)`,
-            ids,
-          ),
-        );
+        const values = await lastValuesOf(tx, ids);
         return rows.map((r) => ({ description: r.description, uses: Number(r.uses), lastValues: values.get(r.id) ?? {}, kind: r.kind, accountId: r.account_id }));
       });
     },
 
+    habits: (workspaceId) => readTx(deps, (tx) => loadHabits(tx, workspaceId)),
+    fillContext: (workspaceId) => readTx(deps, (tx) => loadFillContext(tx, workspaceId)),
+
     async createMany(input) {
       return mutate(deps, input.workspaceId, 'transactions.createMany', async (ctx) => {
         const result = await insertBatch(ctx, input);
-        const params = input.audit.params;
-        await ctx.audit.record(ctx.tx, {
-          workspaceId: input.workspaceId,
-          action: input.audit.action,
-          entityType: 'batch',
-          entityId: result.batchId,
-          accountId: input.batch.accountId,
-          batchId: result.batchId,
-          message: input.audit.message,
-          params: {
-            count: input.drafts.length,
-            sumMinor: result.sumMinor,
-            source: input.batch.source,
-            ...(params !== null && typeof params === 'object' && !Array.isArray(params)
-              ? (params as Record<string, unknown>)
-              : params === undefined
-                ? {}
-                : { value: params }),
-          },
-          changes: [],
-        });
+        await recordBatch(ctx, input, result);
         return { batchId: result.batchId, ids: result.ids };
       });
     },

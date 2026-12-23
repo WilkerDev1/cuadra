@@ -156,7 +156,6 @@ describe('con el periodo cerrado', () => {
       'editar el saldo inicial': () => c.transactions.setOpening(caja.id, { amountMinor: 2_000, direction: 'in', date: '2026-01-01' }),
       'poner un saldo inicial': () => c.transactions.setOpening(banco.id, { amountMinor: 2_000, direction: 'in', date: '2026-05-31' }),
       'cuenta con saldo inicial': () => c.accounts.create({ workspaceId: ws.id, name: 'Nueva', opening: { amountMinor: 1, direction: 'in', date: '2026-05-31' } }),
-      'fusionar opciones': () => c.fields.mergeOptions(cat.options[0]!.id, cat.options[1]!.id),
       'lote de borradores': () => c.transactions.createMany({
         workspaceId: ws.id, batch: { source: 'capture', accountId: caja.id, label: 'x' }, audit: { action: 'batch_create', message: 'audit.batch.capture' },
         drafts: [{ accountId: caja.id, kind: 'income', amountMinor: 1, date: '2026-06-01', description: 'a' }, { accountId: caja.id, kind: 'income', amountMinor: 1, date: '2026-05-01', description: 'b' }],

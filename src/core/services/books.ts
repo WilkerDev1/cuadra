@@ -1,9 +1,10 @@
 // Los libros (docs/ARCHITECTURE.md 3.11): partida doble DERIVADA de movimientos, deudas, facturas y asientos de ajuste.
 // Nada de lo que se lee aquí está guardado salvo el catálogo, sus enlaces y los asientos. Las reglas están en
 // core/books/rules.ts y el SQL en core/books/facts.ts; este archivo valida, escribe y arma los documentos.
+import { canonicalOf } from '../canonical';
 import { addDays, addMonths, isIsoDate, monthKey, monthRange } from '../dates';
 import { CLASS_DIGIT, DEFAULT_PREFIX, isEngineKey, isLedgerCode, isResultClass, nextCode } from '../books/catalog';
-import { canonicalCategory, isArchivable, type BookAccount, type Chart, type LinkedRef } from '../books/chart';
+import { isArchivable, type BookAccount, type Chart, type LinkedRef } from '../books/chart';
 import { checkBooks } from '../books/check';
 import { loadBooks, type Books } from '../books/context';
 import { FIRST_DAY, readFlowCells, readJournal, type HeadType, type JournalRow, type Place } from '../books/facts';
@@ -396,7 +397,7 @@ export function createBooksService(deps: CoreDeps): BooksService {
       change(workspaceId, 'books.link', async (ctx, { chart }, store) => {
         const kind = LINK_KINDS[asked];
         if (kind === undefined) throw new DomainError('not_found', { entity: 'link_source', id: asked });
-        const sourceId = kind === 'option' ? canonicalCategory(chart.categories, given) : given;
+        const sourceId = kind === 'option' ? canonicalOf(chart.categories, given) : given;
         const known = kind === 'money' ? chart.money : kind === 'tax' ? chart.taxes : chart.categories;
         if (!known.has(sourceId)) throw new DomainError('not_found', { entity: kind === 'money' ? 'account' : kind === 'tax' ? 'tax' : 'category', id: sourceId });
         // Una categoría de un solo sentido tiene un solo enlace: sus devoluciones van a la misma cuenta.

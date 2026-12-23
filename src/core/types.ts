@@ -165,11 +165,14 @@ export type Warning =
   | { code: 'field_missing'; fieldKeyOrId: string }
   | { code: 'option_inactive'; fieldId: Id; optionId: Id }
   | { code: 'option_missing'; fieldId: Id; optionId: Id }
+  | { code: 'option_has_links'; optionId: Id; schedules: number } // se desactivó y la siguen usando fijos, presupuesto, impuestos o libros
+  | { code: 'merge_links_differ'; optionId: Id; name: string } // las dos tenían cuenta contable o impuestos distintos: quedaron los del destino
   | { code: 'debt_overpaid'; debtId: Id; balanceMinor: Minor } // se abonó más de lo que quedaba (saldo negativo)
   | { code: 'debt_balance'; debtId: Id; name: string; balanceMinor: Minor } // cambió lo que falta de una deuda abierta
   | { code: 'debt_reopened'; debtId: Id; name: string; balanceMinor: Minor } // se anuló un pago de una deuda ya pagada: vuelve a estar abierta
   | { code: 'invoice_unpaid'; invoiceId: Id; number: number | null } // se anuló o rebajó un cobro: vuelve a faltarle dinero
   | { code: 'schedule_date_kept'; scheduleId: Id; dueDate: IsoDate } // se anuló lo que registró un fijo: esa fecha no se vuelve a pedir sola
+  | { code: 'schedules_paused'; count: number } // se importó un espacio con fijos automáticos: no anotan nada hasta reanudarlos
   | { code: 'account_has_schedules'; accountId: Id; count: number } // se archivó una cuenta que usan fijos en marcha
   | { code: 'reserved_over_balance'; accountId: Id; availableMinor: Minor }; // el saldo quedó por debajo de lo apartado
 
@@ -320,6 +323,18 @@ export type AuditAction =
   | 'file' // obligación presentada (entity_type 'filing', copia de la fila en '*')
   | 'review_apply' // devolución del contador aplicada (entity_id = id del archivo; la base no deja repetirla)
   | 'seal'; // la cadena del historial empezó a cubrir datos anteriores a ella
+
+/** Una cosa de la libreta que se puede abrir. A dónde lleva lo sabe `hrefFor` (app/registry/links.ts). */
+export type EntityRef =
+  | {
+      type: 'movement' | 'batch' | 'account' | 'contact' | 'debt' | 'invoice' | 'statement' | 'goal' | 'closing' | 'count' | 'journal' | 'ledger_account' | 'view';
+      id: Id;
+    }
+  /** Una categoría se abre como filtro de Movimientos, y el filtro necesita su campo. */
+  | { type: 'category'; id: Id; fieldId: Id }
+  | { type: 'schedule'; id: Id; dueDate?: IsoDate }
+  /** El id de una señal es su clave. */
+  | { type: 'signal'; id: string };
 
 export interface AuditEntry {
   id: Id;

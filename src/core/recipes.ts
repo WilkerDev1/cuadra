@@ -297,7 +297,7 @@ function validateFilter(filter: TxFilter, byId: Map<Id, Field>, sink: WarningSin
     if (!field.active) sink.add({ code: 'field_inactive', fieldId: field.id });
     if (cond.op === 'any_of') {
       const options = new Map(field.options.map((o) => [o.id, o]));
-      // Una opción fusionada ya no tiene valores (se movieron al destino): la receta sigue al destino final.
+      // Una opción fusionada cuenta por su destino, y el filtro ya trae con él lo que quedó en ella: la receta lo sigue.
       const target = (id: Id): Id => {
         let current = id;
         for (let hops = 0; hops < options.size; hops++) {

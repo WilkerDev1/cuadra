@@ -51,7 +51,8 @@ function fieldCondition(cond: FieldCondition, t: string, p: Params): string | nu
     `EXISTS (SELECT 1 FROM transaction_field_values v WHERE v.transaction_id = ${t}.id AND v.field_id = ${field}${extra})`;
   switch (cond.op) {
     case 'any_of':
-      return value(` AND v.value_option_id IN (${p.list(cond.optionIds)})`);
+      // Con las que absorbió: fusionar no toca lo cerrado, que sigue con la opción de antes (canonical.ts).
+      return value(` AND v.value_option_id IN (SELECT o.id FROM field_options o WHERE COALESCE(o.merged_into_id, o.id) IN (${p.list(cond.optionIds)}))`);
     case 'empty':
       return `NOT ${value('')}`;
     case 'not_empty':
