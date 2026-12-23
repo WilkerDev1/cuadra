@@ -47,21 +47,35 @@ describe('medidas y puntos', () => {
 
   it('el anterior se alinea en el tiempo por posición desde el principio y en dimensiones por clave', () => {
     const prev = [g('2025-01', 'e', 0, 1, 1), g('2025-02', 'f', 0, 50, 1), g('2026-01', 'e', 0, 70, 1)];
-    expect(buildPoints(groups, 'out', prev, true).map((p) => p.prev)).toEqual([1, 50]);
-    expect(buildPoints(groups, 'out', prev, false).map((p) => p.prev)).toEqual([70, 0]);
-    expect(buildPoints(groups, 'out', null, true).map((p) => p.prev)).toEqual([null, null]);
+    expect(buildPoints(groups, 'out', prev, 'month').map((p) => p.prev)).toEqual([1, 50]);
+    expect(buildPoints(groups, 'out', prev, null).map((p) => p.prev)).toEqual([70, 0]);
+    expect(buildPoints(groups, 'out', null, 'month').map((p) => p.prev)).toEqual([null, null]);
   });
 
   it('con el periodo a medias, lo que aún no ha llegado no se compara con nada', () => {
     // Los mismos días: el anterior llega hasta donde llega hoy.
-    expect(buildPoints(groups, 'out', [g('2025-01', 'e', 0, 20, 1)], true).map((p) => p.prev)).toEqual([20, null]);
+    expect(buildPoints(groups, 'out', [g('2025-01', 'e', 0, 20, 1)], 'month').map((p) => p.prev)).toEqual([20, null]);
+  });
+
+  it('entre años, cada día va con su fecha aunque uno tenga 29 de febrero', () => {
+    const days = (...list: [string, number][]) => list.map(([key, out]) => g(key, key, 0, out, 1));
+    const by = (now: SummaryGroup[], before: SummaryGroup[], unit: 'day' | 'week' = 'day') => buildPoints(now, 'out', before, unit).map((p) => p.prev);
+    const leap = days(['2024-02-27', 27], ['2024-02-28', 28], ['2024-02-29', 29], ['2024-03-01', 1]);
+    const plain = days(['2025-02-27', 270], ['2025-02-28', 280], ['2025-03-01', 10], ['2025-03-02', 20]);
+    expect(by(plain, leap)).toEqual([27, 28, 1, null]);
+    // El total sigue siendo el del periodo entero, con su día 29.
+    expect(previousTotal(leap, 'out')).toBe(85);
+    expect(by(leap, plain)).toEqual([270, 280, null, 10]);
+    // De un mes a otro, por su sitio: el 1 con el 1. Y las semanas, también.
+    expect(by(days(['2026-03-01', 1], ['2026-03-02', 2]), days(['2026-02-01', 7], ['2026-02-02', 8]))).toEqual([7, 8]);
+    expect(by(days(['2024-01-01', 1], ['2024-01-08', 2]), days(['2018-01-01', 7], ['2018-01-09', 8]), 'week')).toEqual([7, 8]);
   });
 
   it('el total anterior cuenta también los grupos que ya no aparecen', () => {
     // El mes pasado hubo reparaciones y este no: su gasto sigue siendo gasto del mes pasado.
     const now = [g('luz', 'Luz', 0, 100, 1)];
     const before = [g('luz', 'Luz', 0, 80, 1), g('rep', 'Reparaciones', 0, 1000, 1)];
-    expect(buildPoints(now, 'out', before, false).map((p) => p.prev)).toEqual([80]);
+    expect(buildPoints(now, 'out', before, null).map((p) => p.prev)).toEqual([80]);
     expect(previousTotal(before, 'out')).toBe(1080);
     expect(previousTotal(null, 'out')).toBeNull();
   });
@@ -108,7 +122,7 @@ describe('escalas', () => {
 
 describe('tabla y enlaces', () => {
   it('subgrupos debajo de su grupo, sin los vacíos', () => {
-    const p = buildPoints([g('a', 'A', 10, 0, 1, [g('x', 'X', 10, 0, 1), g('y', 'Y', 0, 0, 0)])], 'in', null, false);
+    const p = buildPoints([g('a', 'A', 10, 0, 1, [g('x', 'X', 10, 0, 1), g('y', 'Y', 0, 0, 0)])], 'in', null, null);
     expect(tableRows(p).map((r) => [r.id, r.depth])).toEqual([
       ['a', 0],
       ['a/x', 1],
@@ -159,7 +173,7 @@ describe('CSV', () => {
   });
 
   it('con comparación añade la columna del anterior en grupos y total', () => {
-    const points = buildPoints(result.groups, 'out', [g('a', 'A', 0, 100, 1), g('b', 'B', 0, 300, 1)], false);
+    const points = buildPoints(result.groups, 'out', [g('a', 'A', 0, 100, 1), g('b', 'B', 0, 300, 1)], null);
     const sheet = summarySheet({ result, currency, groupHeader: 'Cuenta', splitHeader: 'Mes', name: 'R', compare: { header: 'Anterior', points, total: 700, money: true } });
     const rows = sheetsToCsv([sheet]).slice(1).split('\r\n');
     expect(rows[0]?.endsWith(',Anterior')).toBe(true);
@@ -180,7 +194,7 @@ describe('ventana de la tabla (grupos enteros, sin pintar miles de filas)', () =
     [g('d1', 'd1', 1, 0, 1, [sub('x'), sub('y')]), g('d2', 'd2', 1, 0, 1, [sub('x')]), g('d3', 'd3', 1, 0, 1, [sub('x'), sub('y')]), g('d4', 'd4', 1, 0, 1)],
     'in',
     null,
-    true,
+    'day',
   );
   const rows = tableRows(pts);
   const ids = (w: { rows: readonly { id: string }[] }) => w.rows.map((r) => r.id);
