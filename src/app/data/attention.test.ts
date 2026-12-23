@@ -154,11 +154,11 @@ describe('cada asunto, en una línea que se lee y se abre', () => {
 
   it('lo que se declara: las del mismo día van juntas y sin fecha confirmada no se da ninguna', () => {
     expect(lines([filing('606'), filing('607'), filing('it1', { date: '2027-01-20' })], everywhere, '2027-01-15')).toMatchObject([
-      { title: 'IT-1 de noviembre de 2026', group: 'soon', detail: 'Vence el 20 ene', href: registered('/e/w/impuestos') ? '/e/w/impuestos' : '/e/w/analysis' },
+      { title: 'ITBIS\u00a0· IT-1 de noviembre de 2026', group: 'soon', detail: 'Vence el 20 ene', href: '/e/w/impuestos?periodo=2026-12-01..2026-12-31' },
       { title: '606 y 607 de noviembre de 2026', group: 'whenever' },
     ]);
-    expect(lines([filing('606')])).toMatchObject([{ title: '606 de noviembre', detail: 'Vence el 28 dic', group: 'soon' }]);
-    expect(lines([filing('ir2', { facts: { obligation: 'ir2', period: '2025', confirmed: 0 } })])).toMatchObject([{ title: 'IR-2 de 2025', detail: 'Confirma el plazo en la DGII' }]);
+    expect(lines([filing('606')])).toMatchObject([{ title: 'Compras\u00a0· 606 de noviembre', detail: 'Vence el 28 dic', group: 'soon', href: '/e/w/impuestos?periodo=2026-11-01..2026-11-30' }]);
+    expect(lines([filing('ir2', { facts: { obligation: 'ir2', period: '2025', confirmed: 0 } })])).toMatchObject([{ title: 'Declaración anual\u00a0· IR-2 de 2025', detail: 'Confirma el plazo en la DGII' }]);
   });
 
   it('el respaldo, el mes, el dinero que no alcanza y la conciliación a medias', () => {
@@ -196,7 +196,7 @@ describe('cada asunto, en una línea que se lee y se abre', () => {
       ['late', 'Luz'],
       ['today', 'Agua'],
       ['soon', 'Pagar a Tío'],
-      ['soon', '606 de noviembre'],
+      ['soon', 'Compras\u00a0· 606 de noviembre'],
       ['whenever', 'b'],
     ]);
   });
