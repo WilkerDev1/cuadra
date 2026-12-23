@@ -55,14 +55,10 @@ export const queryDefs = {
       return c.workspaces.list(opts);
     }),
   workspace: (id: Id) => def(['workspaces.get', id], ['workspaces'], (c) => c.workspaces.get(id)),
-  /** Lo que el espacio y su plantilla deciden sobre el marco: módulos, barra del móvil y tarjetas de Inicio. */
+  /** Lo que el espacio y su plantilla deciden sobre el marco: módulos, orden, barra del móvil y tarjetas de Inicio. */
   spaceProfile: (ws: Id) =>
     def(['space.profile', ws], ['workspaces', 'settings'], async (c) =>
-      profileOf(await c.workspaces.get(ws), c.templates.list(), {
-        modules: await c.settings.getWs(ws, 'modules'),
-        'nav.bar': await c.settings.getWs(ws, 'nav.bar'),
-        'home.cards': await c.settings.getWs(ws, 'home.cards'),
-      }),
+      profileOf(await c.workspaces.get(ws), c.templates.list(), await c.settings.allWs(ws)),
     ),
   accounts: (ws: Id, opts?: { includeArchived?: boolean; asOf?: IsoDate }) =>
     def(['accounts.list', ws, opts?.includeArchived ?? false, opts?.asOf ?? null], ['accounts', 'transactions', ...GOAL_TABLES], (c) =>

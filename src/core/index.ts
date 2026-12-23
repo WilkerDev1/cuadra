@@ -29,6 +29,7 @@ import { createSplitsService, type SplitsService } from './services/splits';
 import { createTemplatesService, type TemplatesService } from './services/templates';
 import { createTransactionsService, type TransactionsService } from './services/transactions';
 import { createViewsService, type ViewsService } from './services/views';
+import { createUsageService, type UsageService } from './services/usage';
 import { createWorkspacesService, type WorkspacesService } from './services/workspaces';
 import type { CoreDeps } from './uow';
 
@@ -89,6 +90,8 @@ export interface Cuadra {
   readonly signals: SignalsService;
   /** Contabilidad derivada: catálogo, diario, mayor, balanza y estados. */
   readonly books: BooksService;
+  /** Cuánto hay guardado de cada módulo del espacio. */
+  readonly usage: UsageService;
   /** Se emite tras cada COMMIT con las tablas tocadas. La UI invalida consultas con esto. */
   subscribe(listener: (e: ChangeEvent) => void): () => void;
   readonly info: { driver: SqlDriverInfo; schemaVersion: number };
@@ -140,6 +143,7 @@ export function createCuadra(deps: CuadraDeps): Cuadra {
     cash: createCashService(core),
     signals,
     books: createBooksService(core),
+    usage: createUsageService(core),
     subscribe: (listener) => events.subscribe(listener),
     info: Object.freeze({ driver: deps.driver.info, schemaVersion: deps.schemaVersion ?? 0 }),
   };
@@ -373,4 +377,5 @@ export type {
   TxPatch,
 } from './services/transactions';
 export type { SavedView, ViewsService } from './services/views';
+export type { StoredModule, UsageService } from './services/usage';
 export type { WorkspacesService } from './services/workspaces';

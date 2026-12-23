@@ -28,6 +28,8 @@ export interface WorkspaceSettingsMap {
   'books.fiscalYearStart': number;
   /** Destinos de la barra inferior del móvil; vacío: los de la plantilla. */
   'nav.bar': TemplateDestination[];
+  /** Orden de los destinos en el riel, la barra y «Más»; vacío: el de siempre. */
+  'nav.order': TemplateDestination[];
   /** Módulos puestos o quitados a mano. Sin valor, el de la plantilla. Cuáles existen lo dice `app/registry/modules`. */
   modules: Record<string, boolean>;
   /** Cuándo se ofreció cada módulo: se ofrece una sola vez. */
@@ -46,6 +48,11 @@ export interface SettingsService {
   set<K extends keyof SettingsMap>(key: K, value: SettingsMap[K]): Promise<void>;
   getWs<K extends keyof WorkspaceSettingsMap>(workspaceId: Id, key: K): Promise<WorkspaceSettingsMap[K]>;
   setWs<K extends keyof WorkspaceSettingsMap>(workspaceId: Id, key: K, value: WorkspaceSettingsMap[K]): Promise<void>;
+  /** Todos a la vez, con su valor por defecto donde no hay nada guardado: es lo que lee la pantalla de Ajustes. */
+  all(): Promise<SettingsMap>;
+  allWs(workspaceId: Id): Promise<WorkspaceSettingsMap>;
+  /** Varios de un espacio en la misma transacción: o entran todos o ninguno (elegir un perfil, deshacerlo). */
+  patchWs(workspaceId: Id, patch: Partial<WorkspaceSettingsMap>): Promise<void>;
 }
 
 interface Spec<T> {
@@ -58,6 +65,7 @@ const isTimestamp = (v: unknown): v is Timestamp | null =>
   v === null || (typeof v === 'string' && !Number.isNaN(Date.parse(v)));
 const isStringArray = (v: unknown): v is string[] =>
   Array.isArray(v) && v.length <= 200 && v.every((s) => typeof s === 'string' && s !== '');
+const isDestinations = (v: unknown): v is TemplateDestination[] => isStringArray(v) && v.every((d) => (TEMPLATE_DESTINATIONS as readonly string[]).includes(d));
 
 /** Por módulo. Se aceptan los que esta versión no conoce: pueden venir de una más nueva. */
 const isByModule = <T>(ok: (v: unknown) => v is T) => (v: unknown): v is Record<string, T> =>
@@ -87,10 +95,8 @@ export const WORKSPACE_SETTINGS_SPEC: { [K in keyof WorkspaceSettingsMap]: Spec<
   'capture.lastAccountId': { fallback: null, valid: isNullableString },
   'home.cards': { fallback: [], valid: isStringArray },
   'ledger.columns': { fallback: [], valid: isStringArray },
-  'nav.bar': {
-    fallback: [],
-    valid: (v): v is TemplateDestination[] => isStringArray(v) && v.every((d) => (TEMPLATE_DESTINATIONS as readonly string[]).includes(d)),
-  },
+  'nav.bar': { fallback: [], valid: isDestinations },
+  'nav.order': { fallback: [], valid: isDestinations },
   modules: { fallback: {}, valid: isByModule(isBool) },
   'modules.offered': { fallback: {}, valid: isByModule(isDate) },
   'books.fiscalYearStart': { fallback: 1, valid: isFiscalMonth },
@@ -104,6 +110,16 @@ function specOf(table: Record<string, Spec<unknown>>, key: string): Spec<unknown
 
 /** Valor por defecto, copiado para que nadie mute el compartido. */
 const fallbackOf = (spec: Spec<unknown>): unknown => structuredClone(spec.fallback);
+
+/** Lo guardado, si todavía cumple. Un valor de una versión vieja o editado a mano vuelve al de por defecto. */
+function valueOf(spec: Spec<unknown>, json: string): unknown {
+  try {
+    const value: unknown = JSON.parse(json);
+    return spec.valid(value) ? value : fallbackOf(spec);
+  } catch {
+    return fallbackOf(spec);
+  }
+}
 
 /** Escribe un ajuste ya dentro de una transacción (crear un espacio con su marco). */
 async function writeTx(ctx: UowCtx, scope: string, key: string, value: unknown, table: Record<string, Spec<unknown>>): Promise<void> {
@@ -133,33 +149,38 @@ export function createSettingsService(deps: CoreDeps): SettingsService {
       key,
     ]);
     if (row === undefined) return fallbackOf(spec);
-    let value: unknown;
-    try {
-      value = JSON.parse(row.value);
-    } catch {
-      return fallbackOf(spec);
-    }
-    // Un valor guardado que ya no cumple (versión vieja, edición a mano) vuelve al de por defecto.
-    return spec.valid(value) ? value : fallbackOf(spec);
+    return valueOf(spec, row.value);
   }
 
-  async function write(scope: string, key: string, value: unknown, table: Record<string, Spec<unknown>>): Promise<void> {
-    const spec = specOf(table, key);
-    if (!spec.valid(value)) throw new DomainError('invalid_setting', { key, reason: 'invalid_value' });
+  async function readAll(scope: string, table: Record<string, Spec<unknown>>): Promise<Record<string, unknown>> {
+    const rows = await deps.driver.all<{ key: string; value: string }>('SELECT key, value FROM settings WHERE scope_id = ?', [scope]);
+    const saved = new Map(rows.map((r) => [r.key, r.value]));
+    return Object.fromEntries(Object.entries(table).map(([key, spec]) => [key, saved.has(key) ? valueOf(spec, saved.get(key)!) : fallbackOf(spec)]));
+  }
+
+  async function write(scope: string, patch: Record<string, unknown>, table: Record<string, Spec<unknown>>): Promise<void> {
+    const entries = Object.entries(patch).filter(([, value]) => value !== undefined);
+    for (const [key, value] of entries) {
+      if (!specOf(table, key).valid(value)) throw new DomainError('invalid_setting', { key, reason: 'invalid_value' });
+    }
+    if (entries.length === 0) return;
     const workspaceId = scope === '' ? null : scope;
-    await mutate(deps, workspaceId, `settings.${key}`, async (ctx) => {
+    await mutate(deps, workspaceId, `settings.${entries.map(([key]) => key).join('+')}`, async (ctx) => {
       if (workspaceId !== null) {
         const ws = await ctx.tx.get('SELECT id FROM workspaces WHERE id = ?', [workspaceId]);
         if (ws === undefined) throw new DomainError('not_found', { entity: 'workspace', id: workspaceId });
       }
-      await writeTx(ctx, scope, key, value, table);
+      for (const [key, value] of entries) await writeTx(ctx, scope, key, value, table);
     });
   }
 
   return {
     get: async (key) => (await read('', key, SETTINGS_SPEC)) as never,
-    set: (key, value) => write('', key, value, SETTINGS_SPEC),
+    set: (key, value) => write('', { [key]: value }, SETTINGS_SPEC),
     getWs: async (workspaceId, key) => (await read(workspaceId, key, WORKSPACE_SETTINGS_SPEC)) as never,
-    setWs: (workspaceId, key, value) => write(workspaceId, key, value, WORKSPACE_SETTINGS_SPEC),
+    setWs: (workspaceId, key, value) => write(workspaceId, { [key]: value }, WORKSPACE_SETTINGS_SPEC),
+    all: async () => (await readAll('', SETTINGS_SPEC)) as unknown as SettingsMap,
+    allWs: async (workspaceId) => (await readAll(workspaceId, WORKSPACE_SETTINGS_SPEC)) as unknown as WorkspaceSettingsMap,
+    patchWs: (workspaceId, patch) => write(workspaceId, patch, WORKSPACE_SETTINGS_SPEC),
   };
 }
