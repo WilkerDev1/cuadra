@@ -108,6 +108,17 @@ export function workspaceSnapshot(r: WorkspaceRecord): Record<string, unknown> {
 
 // Orden de borrado: de las hojas a la raíz (inverso de las claves foráneas).
 const PURGE_STATEMENTS: readonly string[] = [
+  'DELETE FROM verification_codes WHERE workspace_id = :ws',
+  'DELETE FROM signal_reviews WHERE workspace_id = :ws',
+  'DELETE FROM cash_counts WHERE workspace_id = :ws',
+  'DELETE FROM period_closings WHERE workspace_id = :ws',
+  'DELETE FROM audit_seals WHERE action_id IN (SELECT id FROM audit_log WHERE workspace_id = :ws)',
+  'DELETE FROM audit_chain WHERE scope = :ws',
+  'DELETE FROM schedule_occurrences WHERE schedule_id IN (SELECT id FROM schedules WHERE workspace_id = :ws)',
+  'DELETE FROM schedule_field_values WHERE schedule_id IN (SELECT id FROM schedules WHERE workspace_id = :ws)',
+  'DELETE FROM schedules WHERE workspace_id = :ws',
+  'DELETE FROM debt_entries WHERE debt_id IN (SELECT id FROM debts WHERE workspace_id = :ws)',
+  'DELETE FROM debts WHERE workspace_id = :ws',
   'DELETE FROM audit_log_changes WHERE action_id IN (SELECT id FROM audit_log WHERE workspace_id = :ws)',
   'DELETE FROM audit_log WHERE workspace_id = :ws',
   'DELETE FROM transaction_field_values WHERE transaction_id IN (SELECT id FROM transactions WHERE workspace_id = :ws)',
@@ -333,6 +344,15 @@ export function createWorkspacesService(deps: CoreDeps): WorkspacesService {
           'field_options',
           'saved_views',
           'settings',
+          'schedules',
+          'schedule_field_values',
+          'schedule_occurrences',
+          'debts',
+          'debt_entries',
+          'period_closings',
+          'cash_counts',
+          'signal_reviews',
+          'verification_codes',
         );
       });
     },

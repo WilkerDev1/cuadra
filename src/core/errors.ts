@@ -64,6 +64,21 @@ export const ERROR_CODES = [
   'profile_name_required',
   'invalid_auto_lock',
   'crypto_unavailable', // sin crypto.subtle (contexto no seguro: http://ip-de-la-red)
+  // 0.2: periodos cerrados, fijos y deudas.
+  'period_closed', // la fecha cae en un periodo cerrado: details.throughDate
+  'closing_not_latest', // solo se reabre el último cierre: details.throughDate
+  'closing_already_reopened',
+  'closing_date_invalid', // cierre con fecha futura o no posterior al último: details.minDate, details.maxDate
+  'reason_required', // reabrir un periodo exige un motivo
+  'schedule_invalid', // regla de fijo incoherente: details.field
+  'schedule_ended',
+  'occurrence_resolved', // esa fecha del fijo ya se registró
+  'occurrence_not_due', // esa fecha no pertenece al fijo
+  'debt_settled',
+  'debt_not_settled',
+  'debt_side_mismatch', // el movimiento no va en el sentido de la deuda (abonar lo que debo es una salida)
+  'debt_transaction_linked', // el movimiento ya está en otra deuda
+  'write_without_history', // se tocó un movimiento sin dejar acción en el historial (red de seguridad)
   'text_too_long', // descripción, notas o etiqueta pasan del máximo: details.reason ('description' | 'notes' | 'label') y details.max
 ] as const;
 

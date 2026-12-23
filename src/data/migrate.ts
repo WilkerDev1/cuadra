@@ -11,8 +11,8 @@
 // BEGIN/COMMIT: el SQL de una migración tiene varias sentencias y SqlExecutor no tiene exec().
 import { DomainError } from '../core/errors';
 import type { SqlDriver } from '../core/ports';
+import { sha256Hex } from '../core/sha256';
 import { MIGRATIONS, type Migration } from './migrations';
-import { sha256Hex } from './sha256';
 
 export interface MigrateOptions {
   migrations?: readonly Migration[];

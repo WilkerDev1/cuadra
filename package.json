@@ -4,10 +4,15 @@
   "private": true,
   "license": "MIT",
   "packageManager": "pnpm@12.21.0",
+  "engines": {
+    "node": ">=26"
+  },
   "type": "module",
   "description": "Cuadra: libreta financiera para negocios pequeños y contadores independientes",
   "scripts": {
-    "dev": "vite",
+    "dev": "vite --strictPort",
+    "revisar": "node scripts/revisar.mjs",
+    "antes-de-subir": "pnpm lint && pnpm test && pnpm build",
     "build": "tsc -b && vite build",
     "build:site": "pnpm --filter cuadra-site build",
     "build:pages": "pnpm build && pnpm build:site && node scripts/pages/assemble.ts && node scripts/pages/check.ts",

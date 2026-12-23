@@ -52,6 +52,17 @@ export default {
   'auditlog.action.demo_seed': 'Datos de ejemplo',
   'auditlog.action.backup_restore': 'Respaldo restaurado',
   'auditlog.action.workspace_import': 'Espacio importado',
+  'auditlog.action.post': 'Fijo registrado',
+  'auditlog.action.skip': 'Fecha omitida',
+  'auditlog.action.pause': 'Pausado',
+  'auditlog.action.resume': 'Reanudado',
+  'auditlog.action.end': 'Terminado',
+  'auditlog.action.settle': 'Deuda cerrada',
+  'auditlog.action.close': 'Periodo cerrado',
+  'auditlog.action.reopen': 'Periodo reabierto',
+  'auditlog.action.count': 'Arqueo',
+  'auditlog.action.review': 'Señal revisada',
+  'auditlog.action.seal': 'Verificación activada',
 
   // Elementos (filtro)
   'auditlog.entity.transaction': 'Movimientos',

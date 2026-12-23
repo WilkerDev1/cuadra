@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import { LATEST_SCHEMA_VERSION } from '../data/migrations';
 import { createTestCuadra, TEST_TODAY, type TestCuadra } from '../test/harness';
 import { createCuadra, type Cuadra } from './index';
 
@@ -13,7 +14,7 @@ describe('createCuadra y createTestCuadra', () => {
     h = await createTestCuadra();
     expect(h.clock.today()).toBe(TEST_TODAY);
     expect(h.cuadra.info.driver.kind).toBe('node');
-    expect(h.cuadra.info.schemaVersion).toBe(1);
+    expect(h.cuadra.info.schemaVersion).toBe(LATEST_SCHEMA_VERSION);
     const tables = await h.driver.all<{ name: string }>(
       "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'transactions'",
     );

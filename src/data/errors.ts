@@ -4,7 +4,7 @@
 // - DataError: fallos del propio adaptador (worker caído, base cerrada, cedida a otra pestaña...).
 import { DomainError, type ErrorCode } from '../core/errors';
 
-/** Códigos que los triggers de 001_init.sql lanzan y que el núcleo conoce como ErrorCode. */
+/** Códigos que lanzan los triggers de las migraciones y que el núcleo conoce como ErrorCode. */
 export const TRIGGER_ERROR_CODES = [
   'workspace_mismatch',
   'seq_not_reserved',
@@ -15,6 +15,7 @@ export const TRIGGER_ERROR_CODES = [
   'audit_append_only',
   'seq_decrease',
   'options_require_list_field',
+  'period_closed',
 ] as const satisfies readonly ErrorCode[];
 
 const TRIGGER_CODE_PATTERN = new RegExp(`(?:^|[\\s:])(${TRIGGER_ERROR_CODES.join('|')})\\s*$`);

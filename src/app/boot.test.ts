@@ -1,3 +1,4 @@
+import { LATEST_SCHEMA_VERSION } from '../data/migrations';
 import { describe, expect, it } from 'vitest';
 import { DataError, type OpenDatabaseOptions, type OpenedDatabase } from '../data';
 import { migrate } from '../data/migrate';
@@ -33,8 +34,8 @@ describe('boot', () => {
     expect(c.states.map((s) => s.status)).toEqual(['loading', 'ready']);
     const ready = c.last();
     if (ready?.status !== 'ready') throw new Error('no arrancó');
-    expect(ready.cuadra.info.schemaVersion).toBe(1);
-    expect(ready.info.schema.to).toBe(1);
+    expect(ready.cuadra.info.schemaVersion).toBe(LATEST_SCHEMA_VERSION);
+    expect(ready.info.schema.to).toBe(LATEST_SCHEMA_VERSION);
     expect(ready.info.storage.persistent).toBe(false);
     expect(ready.info.sqliteVersion).toMatch(/^3\./);
   });

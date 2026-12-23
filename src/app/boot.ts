@@ -85,6 +85,9 @@ export async function boot(hooks: BootHooks): Promise<void> {
       cuadra,
       info: { storage: db.storage, schema: db.schema, sqliteVersion: db.info.sqliteVersion },
     });
+    // Libros de antes de la cadena del historial: se sellan una vez, con la app ya en pantalla. Si falla (otra
+    // pestaña se llevó la base a mitad), lo reintenta el siguiente arranque o la siguiente acción del espacio.
+    cuadra.integrity.ensureSealed().catch(() => {});
   } catch (error) {
     // Si otra pestaña pidió el libro mientras abríamos, no es un fallo: es la pantalla de «cedido».
     if (released) return; // onReleaseRequested ya pintó la pantalla

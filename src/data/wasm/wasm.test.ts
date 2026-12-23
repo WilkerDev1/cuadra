@@ -4,7 +4,7 @@
 import sqlite3InitModule, { type Sqlite3Static } from '@sqlite.org/sqlite-wasm';
 import { afterEach, describe, expect, it } from 'vitest';
 import { DomainError } from '../../core/errors';
-import { openDatabase, type OpenedDatabase } from '../index';
+import { LATEST_SCHEMA_VERSION, openDatabase, type OpenedDatabase } from '../index';
 import { SqlError } from '../errors';
 import { migrate, readSchemaVersion } from '../migrate';
 import { createMemoryByteStore, MAX_AUTO_SNAPSHOTS, saveSnapshot, SNAPSHOT_PREFIX, type ByteStore } from './idbStore';
@@ -83,7 +83,7 @@ describe('wasmDriver ↔ workerHost (sqlite-wasm real)', () => {
 
   it('migra 001 y los triggers cruzan el worker como DomainError', async () => {
     const driver = await memoryDriver();
-    expect(await migrate(driver)).toMatchObject({ from: 0, to: 1 });
+    expect(await migrate(driver)).toMatchObject({ from: 0, to: LATEST_SCHEMA_VERSION });
     const T = '2026-06-15T12:00:00.000Z';
     await driver.transaction(async (tx) => {
       await tx.run('INSERT INTO workspaces (id, name, created_at, updated_at) VALUES (?, ?, ?, ?)', ['ws', 'W', T, T]);
@@ -160,7 +160,7 @@ describe('wasmDriver ↔ workerHost (sqlite-wasm real)', () => {
 
     const second = await memoryDriver(store);
     expect(second.restored).toBe(true);
-    expect(await readSchemaVersion(second)).toBe(1);
+    expect(await readSchemaVersion(second)).toBe(LATEST_SCHEMA_VERSION);
     expect(await second.get("SELECT value FROM settings WHERE key = 'k'")).toEqual({ value: '"v"' });
     expect(await second.get('PRAGMA foreign_keys')).toEqual({ foreign_keys: 1 });
   });
@@ -249,14 +249,14 @@ describe('openDatabase', () => {
       tabLock: false,
     });
     expect(db.storage.fallbackReason).toEqual(expect.any(String));
-    expect(db.schema).toMatchObject({ from: 0, to: 1, applied: [1] });
-    expect(await readSchemaVersion(db)).toBe(1);
+    expect(db.schema).toMatchObject({ from: 0, to: LATEST_SCHEMA_VERSION });
+    expect(await readSchemaVersion(db)).toBe(LATEST_SCHEMA_VERSION);
     await db.close();
 
     const again = await openDatabase({}, deps(store));
     open.push(again);
     expect(again.storage.restored).toBe(true);
-    expect(again.schema).toEqual({ from: 1, to: 1, applied: [] });
+    expect(again.schema).toEqual({ from: LATEST_SCHEMA_VERSION, to: LATEST_SCHEMA_VERSION, applied: [] });
   });
 
   it('"Usar aquí" entre dos pestañas: la primera vuelca, cede y queda en database_released', async () => {

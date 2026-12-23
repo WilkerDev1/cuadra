@@ -1,12 +1,12 @@
 // Upgraders de respaldos (ARCHITECTURE.md 3.7). Un respaldo hecho con una versión de esquema anterior se
 // lleva a la actual EN MEMORIA, antes de insertar nada, aplicando en cadena un upgrader por cada migración
-// que cambie la forma de las tablas respaldadas (n → n+1). La migración 001 es la primera: aún no hay
-// ninguno. Al añadir la migración 002 que, por ejemplo, agregue una columna, se añade aquí su upgrader
-// (archivo `<n>.ts` con un `BackupUpgrader`) y se registra en SCHEMA_UPGRADERS.
+// (n → n+1). La cadena no admite huecos: una migración que no cambia la forma de las tablas respaldadas
+// (índices, triggers) registra uno que devuelve el archivo tal cual.
 //
 // Además, el sobre (formatVersion) se normaliza con FORMAT_UPGRADERS; hoy solo existe la versión 1.
 import { DomainError } from '../../errors';
 import type { SqlValue } from '../../ports';
+import { COLUMNS } from '../../sql/rows';
 import type { BackupFile, BackupTable } from '../backup';
 
 /** Lleva un respaldo de `from` a `to` (= from + 1). Puede mutar la copia que recibe y devolverla. */
@@ -23,11 +23,35 @@ export interface FormatUpgrader {
   upgrade(raw: Record<string, unknown>): Record<string, unknown>;
 }
 
+const SCHEMA_2_TABLES = [
+  'debts',
+  'debt_entries',
+  'schedules',
+  'schedule_field_values',
+  'schedule_occurrences',
+  'audit_chain',
+  'audit_seals',
+  'period_closings',
+  'cash_counts',
+  'signal_reviews',
+  'verification_codes',
+] as const satisfies readonly BackupTable[];
+
 /** Versión actual del sobre del respaldo. */
 export const CURRENT_FORMAT_VERSION = 1;
 
-/** Un upgrader por migración que cambie la forma de las tablas respaldadas. 001 no necesita ninguno. */
-export const SCHEMA_UPGRADERS: readonly BackupUpgrader[] = [];
+/** Un upgrader por migración a partir de la 002. */
+export const SCHEMA_UPGRADERS: readonly BackupUpgrader[] = [
+  {
+    // 002 solo añade tablas. Sin cadena: el libro la estrena con la siguiente acción (core/integrity).
+    from: 1,
+    to: 2,
+    upgrade(file) {
+      for (const table of SCHEMA_2_TABLES) file.tables[table] = { columns: [...COLUMNS[table]], rows: [] };
+      return file;
+    },
+  },
+];
 
 /** Upgraders del sobre. La versión 1 es la primera publicada. */
 export const FORMAT_UPGRADERS: readonly FormatUpgrader[] = [];
@@ -57,7 +81,7 @@ export function upgradeBackup(
     }
     current = step.upgrade(current);
     current.schemaVersion = step.to;
-    for (const table of Object.keys(current.counts) as BackupTable[]) {
+    for (const table of Object.keys(current.tables) as BackupTable[]) {
       current.counts[table] = current.tables[table]?.rows.length ?? 0;
     }
   }

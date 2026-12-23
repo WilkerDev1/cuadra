@@ -2,6 +2,8 @@
 
 Cuadra: libreta financiera (libro de caja, no partida doble) para negocios pequeños y medianos y contadores independientes. Web/PWA primero, cáscara Tauri 2 para escritorio. Interfaz y documentación en español; código e identificadores en inglés.
 
+Cómo debe comportarse cualquier IA en este repositorio: @AGENTS.md
+
 Lee antes de tocar nada: [docs/PLAN.md](docs/PLAN.md), [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) y [docs/DESIGN.md](docs/DESIGN.md). Si un documento y el código discrepan, gana el código y se corrige el documento.
 
 ## Comandos
