@@ -221,7 +221,7 @@ cuadra/
     │   ├── reports/             # P-11 informes + exportación
     │   ├── audit/               # P-12 historial general
     │   ├── settings/            # P-13 configuración del espacio: campos, opciones, cuentas, vistas
-    │   ├── import/              # P-18 importación CSV
+    │   ├── import/              # P-18 traer datos: Excel, CSV, banco o lista
     │   ├── backup/              # P-14 respaldo y restauración + P-15 ajustes de instalación
     │   └── _gallery/            # galería del sistema de diseño (#/_ui), solo en dev
     └── test/
@@ -1576,6 +1576,10 @@ export type BackupTable = 'workspaces' | 'accounts' | 'batches' | 'fields' | 'fi
 
 **Lotes.** `Batch.restorableCount` cuenta las filas anuladas con el lote (`voided_with_batch = 1`). «Restaurar lote» se ofrece mientras sea mayor que 0, aunque haya filas activas. `batches.restore` devuelve `restoredCount` en movimientos lógicos (una transferencia cuenta 1), así que con transferencias los dos números pueden no coincidir.
 
+**Traer datos (0.2).** `features/import` es una sola pantalla. `source.ts` reconoce el archivo por su contenido y da una tabla o un texto; `importCsv.preview` propone; `core/importing/review.ts` guarda las decisiones de la persona como una lista y las repite sobre cada lectura, así que cambiar de hoja, de columna o de cuenta no pierde lo contestado. `DOUBTS` es el orden en que se pregunta, y una respuesta vale para las filas iguales (`equalRows`). Se importa con un solo `commit`, así que «Deshacer» es `batches.void`, que también devuelve las deudas a su saldo. Si se marcó un fijo como pagado, antes va `schedules.undo`: anular el movimiento no vuelve a pedir la fecha.
+
+**Hojas con fórmulas (0.2).** `Sheet.rows` lleva siempre el valor; `formulas` dice qué celdas son fórmula en Excel y `footer` es una fila de totales que el CSV no escribe. `sheetsToXlsxBlob` guarda la fórmula con su resultado al lado, porque la vista previa de un teléfono no calcula. `ExportSource.sheets(formato)`: para CSV se da una sola tabla cuando la pantalla es una lista.
+
 **CSV y Excel.** `sheetToRows` protege también las cabeceras con `csvSafeText`, igual que el CSV modelo. `parseCsvText` aplica `csvUnsafeText`, la inversa exacta, a todas las celdas, así que exportar e importar devuelve el texto tal cual. `tableFromRows` y los exportadores de informes ya no usan `Math.max(...)` ni `push(...)` con miles de argumentos: con 130 000 filas leen en unos 170 ms.
 
 **Respaldo.** `backup.lastVerifiedAt` es un ajuste local (`LOCAL_ONLY_SQL`): restaurar no lo pisa con la marca del archivo. Un respaldo cifrado se llama `cuadra-AAAA-MM-DD.cuadra`, sin el nombre del espacio. La interfaz cifra con la contraseña de la sesión (`auth.fileKey`) y ya no ofrece una contraseña aparte para el respaldo. Los archivos antiguos hechos con otra contraseña se siguen abriendo pidiéndola. `saveFile` responde `saved` (escrito), `sent` (descarga normal: el navegador no dice si llegó) o `cancelled`, y lanza si no se pudo escribir. `saveBackup` (`app/data/backupFile.ts`) solo marca «Último respaldo» si no falló; para eliminar un espacio, `sent` no basta: el diálogo enseña el nombre del archivo y pide un segundo toque.
@@ -2733,7 +2737,7 @@ El panel (`features/home`, `?p=month|quarter|year|12m[:offset]`) dibuja sus dos 
 - **Entre pantallas** lo leído viaja en memoria (`logic/inbox.ts`), nunca en la URL.
 - **«Con tu IA»** copia unas instrucciones fijas con la fecha de hoy. No llevan cuentas, categorías ni nada del libro. El formato de renglón es `fecha | tipo | monto | concepto | cuenta | categoría`; `?` es «no se sabe» y una transferencia lleva `origen > destino`.
 
-**Compartir desde Android.** El manifest declara `share_target` por GET (`?titulo=&texto=`). `receiveSharedText` corre antes de pintar nada: saca el texto de la dirección con `replaceState`, lo guarda en memoria y en `sessionStorage`, y abre `#/compartir`, que espera al desbloqueo y pasa a «Nuevo». El texto se borra de `sessionStorage` en cuanto se ha leído.
+**Compartir desde Android.** El manifest declara `share_target` por POST a `./compartir`, con archivos y texto. Lo atiende `public/compartir-sw.js`, que el service worker generado carga con `importScripts`: guarda lo que llega en la caché `cuadra-compartido` y redirige a `?compartido=1`. `receiveSharedText` corre antes de pintar nada, limpia la dirección y abre `#/compartir`, que espera al desbloqueo, recoge lo guardado y lo borra. Un archivo o una lista van a Traer datos; una frase, a «Nuevo». Si nadie lo recoge, se borra en el siguiente arranque. Se sigue leyendo `?titulo=&texto=`, que es lo que mandan las instalaciones de antes hasta que el navegador renueva el manifest. Límite: si alguien borra los datos del sitio y comparte antes de volver a abrir Cuadra, no hay service worker y el navegador manda el POST al alojamiento, que responde con un error y no guarda nada.
 
 Qué se garantiza y qué no:
 
@@ -2951,7 +2955,7 @@ Comandos (reciben el MISMO SQL que el núcleo envía al worker):
 
 Los errores de SQLite llegan con su código (`SqlError`) y los `RAISE` de los triggers con el código de dominio como mensaje (`DomainError`).
 
-**Lado TypeScript.** `src/data/tauri/tauriDriver.ts` exporta `openTauriDriver()` y `saveFileDialog()`. Usa `createSerialDriver`, el mismo mutex y las mismas transacciones explícitas que el worker. `openDatabase()` lo elige con `'__TAURI_INTERNALS__' in window`; con Tauri detectado nunca cae a WASM. Las descargas pasan todas por `app/data/download.ts`: en el navegador es un enlace `download`, y en Tauri el arranque registra con `setNativeSaver` el guardado por trozos (`save_*`), que nunca lleva el archivo entero en memoria. `src/data/tauri/nativeShell.ts` cubre lo demás (Atrás, barras del sistema, texto compartido, impresión) y `src/app/native.ts` decide qué hacer con ello: Atrás cierra lo que esté encima, luego retrocede y al final sale; el texto compartido espera en `sessionStorage` y abre `#/compartir`, la misma entrada que el `share_target` de la web.
+**Lado TypeScript.** `src/data/tauri/tauriDriver.ts` exporta `openTauriDriver()` y `saveFileDialog()`. Usa `createSerialDriver`, el mismo mutex y las mismas transacciones explícitas que el worker. `openDatabase()` lo elige con `'__TAURI_INTERNALS__' in window`; con Tauri detectado nunca cae a WASM. Las descargas pasan todas por `app/data/download.ts`: en el navegador es un enlace `download`, y en Tauri el arranque registra con `setNativeSaver` el guardado por trozos (`save_*`), que nunca lleva el archivo entero en memoria. `src/data/tauri/nativeShell.ts` cubre lo demás (Atrás, barras del sistema, texto compartido, impresión) y `src/app/native.ts` decide qué hacer con ello: Atrás cierra lo que esté encima, luego retrocede y al final sale; lo compartido abre `#/compartir`, la misma entrada que el `share_target` de la web. Un archivo se copia a la caché de la app y pasa por el puente en trozos de 512 KB.
 
 **Compilar.** Siempre con `pnpm tauri build` o `pnpm tauri android build`. Un `cargo build --release` a secas no lleva la función `custom-protocol` y carga `devUrl` en lugar de la app incrustada.
 

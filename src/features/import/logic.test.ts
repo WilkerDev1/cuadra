@@ -48,7 +48,7 @@ const row = (index: number, date: string | null, kind: 'income' | 'expense' = 'e
 it('por días, lo último primero; suma solo lo que entra', () => {
   const items = byDay([row(0, '2026-06-01'), row(1, '2026-06-03', 'income'), row(2, null), row(3, '2026-06-01')], new Set([0, 1]));
   expect(items.map((i) => (i.type === 'day' ? `${i.date} +${i.in} -${i.out}` : `${i.row.index} ${i.place}`))).toEqual([
-    'null +0 -0', '2 only', '2026-06-03 +100 -0', '1 only', '2026-06-01 +0 -100', '0 first', '3 last',
+    'null +0 -0', '2 only', '2026-06-03 +0 -0', '1 only', '2026-06-01 +0 -100', '0 first', '3 last',
   ]);
 });
 

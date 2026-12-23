@@ -841,8 +841,19 @@ describe('importCsv: confirmación (usa createMany de 2A)', () => {
     expect(p.rows[0]!.filled!.values[S.fCat]).toMatchObject({ source: 'expected', value: { optionId: S.oElectricidad } });
     const m = await imp.commit(S.ws, S.cash, p, { include: [0, 1, 2, 3], fill: [0], fileName: 'junio.csv', mapping: base({}) });
     const idOf = (i: number) => m.value.rows.find((r) => r.index === i)!.transactionId;
-    await c.schedules.link(fijo, '2026-06-05', idOf(0));
+    const link = await c.schedules.link(fijo, '2026-06-05', idOf(0));
     await c.debts.addPayment(debt, { transactionId: idOf(2) });
+    expect((await c.debts.get(debt)).balanceMinor).toBe(30_000);
+    expect((await c.schedules.get(fijo)).occurrences).toMatchObject([{ status: 'posted', transactionId: idOf(0) }]);
+    // Deshacer lo traído lo deshace todo: la deuda vuelve a su saldo y el fijo, a estar pendiente. Y rehacerlo, igual.
+    const pending = async () => (await c.schedules.agenda(S.ws, { from: '2026-06-01', to: '2026-06-30' })).filter((i) => i.source === 'schedule').length;
+    expect(await pending()).toBe(0);
+    await c.schedules.undo(link.auditActionId!);
+    await c.batches.void(m.value.batchId);
+    expect((await c.debts.get(debt)).balanceMinor).toBe(80_000);
+    expect(await pending()).toBe(1);
+    await c.batches.restore(m.value.batchId);
+    await c.schedules.link(fijo, '2026-06-05', idOf(0));
     expect((await c.debts.get(debt)).balanceMinor).toBe(30_000);
     expect((await c.schedules.get(fijo)).occurrences).toMatchObject([{ status: 'posted', transactionId: idOf(0) }]);
   });

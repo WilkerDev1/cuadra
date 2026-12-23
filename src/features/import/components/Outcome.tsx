@@ -1,5 +1,5 @@
 import { Undo2 } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useCuadra } from '../../../app/data/CuadraProvider';
 import { errorMessage } from '../../../app/data/errorMessage';
 import { useCurrency, usePushToast, useWorkspaceId } from '../../../app/data/hooks';
@@ -30,6 +30,8 @@ export function Outcome({ brought, onAgain }: { brought: Brought; onAgain: () =>
   const pushToast = usePushToast();
   const [busy, setBusy] = useState<'undo' | 'link' | null>(null);
   const [linked, setLinked] = useState(false);
+  /** Las acciones que marcaron un fijo como pagado: al deshacer hay que volver a pedirlo, y anular no basta. */
+  const marks = useRef<Id[]>([]);
   const { result, expected } = brought;
   const play = useMoment('import_done', result.batchId, { spoken: true }) === 'play';
   const matches = result.check?.matches === true;
@@ -38,20 +40,33 @@ export function Outcome({ brought, onAgain }: { brought: Brought; onAgain: () =>
   const undo = async () => {
     setBusy('undo');
     const done = await reversible(async () => {
+      const marked = marks.current;
+      for (const id of marked) await cuadra.schedules.undo(id);
       await cuadra.batches.void(result.batchId);
-      return () => cuadra.batches.restore(result.batchId);
+      return async () => {
+        await cuadra.batches.restore(result.batchId);
+        if (marked.length > 0) await mark('schedule');
+      };
     }, { key: 'import.undone', params: { n: result.imported } });
     setBusy(null);
     if (done) onAgain();
   };
-  // No hace falta otro «Deshacer»: al deshacer lo traído, el fijo vuelve a estar pendiente y la deuda, como estaba.
+  // Anular el lote ya devuelve la deuda a su saldo, y restaurarlo la vuelve a abonar.
+  const mark = async (as: ExpectedMatch['as'] | 'all') => {
+    marks.current = [];
+    for (const { transactionId, match } of expected) {
+      if (match.as === 'schedule') {
+        const { auditActionId } = await cuadra.schedules.link(match.scheduleId, match.dueDate, transactionId);
+        if (auditActionId !== null) marks.current.push(auditActionId);
+      }
+      if (match.as === 'debt' && as === 'all') await cuadra.debts.addPayment(match.debtId, { transactionId });
+    }
+  };
+  // No hace falta otro «Deshacer»: el de lo traído deja el fijo pendiente y la deuda como estaba.
   const link = async () => {
     setBusy('link');
     try {
-      for (const { transactionId, match } of expected) {
-        if (match.as === 'schedule') await cuadra.schedules.link(match.scheduleId, match.dueDate, transactionId);
-        else await cuadra.debts.addPayment(match.debtId, { transactionId });
-      }
+      await mark('all');
       setLinked(true);
       pushToast({ message: 'import.expected.done', params: { n: expected.length } });
     } catch (error) {

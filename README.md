@@ -27,7 +27,7 @@ Cuadra es una demo funcional de una libreta financiera (libro de caja, no partid
 - **Anotar.** Entrada, salida y transferencia, con teclado numérico propio en móvil (admite sumas, restas y multiplicaciones) y sugerencias de concepto.
 - **Captura en lote.** Tabla de captura con total de control, pegado desde Excel y lotes que se pueden anular o restaurar.
 - **Plantillas.** Negocio pequeño, despacho contable, organización, finanzas personales y en blanco. Un espacio se guarda como plantilla y se exporta o importa como archivo.
-- **Importar CSV y Excel.** Archivos `.csv`, `.txt`, `.tsv` y `.xlsx`, con asignación de columnas y vista previa. Hay plantilla modelo descargable.
+- **Traer lo que ya tienes.** Un Excel, un CSV, un archivo del banco o una lista pegada, en una sola pantalla que enseña cómo quedará, pregunta solo lo dudoso y se deshace de un toque. Hay plantilla modelo descargable.
 - **Exportar CSV y XLSX.** Desde Movimientos y desde los informes.
 - **Respaldo y restauración.** Respaldo completo a un ZIP con el libro y las fotos aparte, que se abre con cualquier programa. Si el acceso tiene contraseña, sale cifrado con ella (`.cuadra`); si no, en claro. Antes de restaurar, Cuadra guarda una copia de lo que había y se puede volver a ella.
 - **Acceso local.** Contraseña, pantalla de bloqueo, clave de recuperación, espera creciente tras intentos fallidos y bloqueo automático por inactividad configurable.
@@ -85,7 +85,7 @@ Se partió de unos documentos de origen (inventario, especificación v2 y su an�
 - Un "libro" es una **cuenta** (dónde está el dinero). Fondo, centro de costo, categoría y contacto son campos de lista. Era el hueco más serio del modelo original.
 - "Proyecto" pasó a llamarse **espacio**: un contador tiene uno por cliente.
 - Lo específico de cada tipo de negocio vive en plantillas de datos, no en código.
-- La importación desde Excel es CSV/XLSX con asignación de columnas y vista previa, sin IA.
+- Traer datos lee CSV, XLSX, archivos del banco y texto con reglas fijas, sin IA.
 - El acceso local protege lo que sale del equipo: la contraseña cifra los respaldos (AES-256-GCM con clave derivada por PBKDF2-SHA256).
 - Stack: TypeScript, React y SQLite WASM para web/PWA, con Tauri 2 para escritorio, en lugar de Rust más escritorio solamente.
 

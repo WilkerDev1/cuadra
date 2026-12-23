@@ -76,7 +76,6 @@ export default {
   'import.taxes': '{n, plural, one {# con sus impuestos de siempre} other {# con sus impuestos de siempre}}',
   'import.out': '{n, plural, one {# se queda fuera} other {# se quedan fuera}}',
   'import.out.known': '{n, plural, one {# ya está en el libro} other {# ya están en el libro}}',
-  'import.out.unread': '{n, plural, one {# sin leer} other {# sin leer}}',
   'import.out.opening': '{n, plural, one {# saldo inicial que ya tienes} other {# saldos iniciales que ya tienes}}',
   'import.out.chosen': '{n, plural, one {# que quitaste} other {# que quitaste}}',
   'import.out.total_row': '{n, plural, one {# total} other {# totales}}',

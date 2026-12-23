@@ -332,8 +332,8 @@ export const normHeader = (h: string): string => normalizeSearch(h).replace(/[^a
 
 export const DATE_WORDS = ['fecha', 'date', 'dia', 'f operacion', 'f valor'];
 export const AMOUNT_WORDS = ['monto', 'importe', 'valor', 'amount', 'total'];
-export const IN_WORDS = ['credito', 'creditos', 'abono', 'abonos', 'deposito', 'depositos', 'entrada', 'entradas', 'ingreso', 'ingresos', 'cobro', 'cobros', 'venta', 'ventas', 'debe'];
-export const OUT_WORDS = ['debito', 'debitos', 'cargo', 'cargos', 'retiro', 'retiros', 'salida', 'salidas', 'egreso', 'egresos', 'gasto', 'gastos', 'pago', 'pagos', 'compra', 'compras', 'haber'];
+export const IN_WORDS = ['credito', 'creditos', 'abono', 'abonos', 'deposito', 'depositos', 'entrada', 'entradas', 'ingreso', 'ingresos', 'cobro', 'cobros', 'venta', 'ventas', 'entro', 'entra', 'recibido', 'debe'];
+export const OUT_WORDS = ['debito', 'debitos', 'cargo', 'cargos', 'retiro', 'retiros', 'salida', 'salidas', 'egreso', 'egresos', 'gasto', 'gastos', 'pago', 'pagos', 'compra', 'compras', 'salio', 'sale', 'gastado', 'haber'];
 export const TYPE_WORDS = ['tipo', 'naturaleza', 'movimiento', 'd c', 'dc', 'db cr', 'type'];
 export const DESC_WORDS = ['descripcion', 'concepto', 'detalle', 'glosa', 'description', 'motivo', 'transaccion', 'beneficiario', 'nombre'];
 export const NOTES_WORDS = ['notas', 'nota', 'observaciones', 'observacion', 'comentario', 'comentarios', 'memo', 'notes'];
@@ -348,8 +348,8 @@ const ROLE_WORDS: ReadonlyArray<readonly [Exclude<Field['role'], null>, readonly
   ['reference', ['referencia', 'comprobante', 'ncf', 'factura', 'no factura', 'recibo']],
 ];
 export const BALANCE_WORDS = ['saldo', 'balance'];
-export const IN_TYPE_VALUES = new Set(['entrada', 'entradas', 'ingreso', 'ingresos', 'credito', 'c', 'cr', 'abono', 'deposito', 'venta', 'ventas', 'cobro', 'cobros', 'in', 'income', '+']);
-export const OUT_TYPE_VALUES = new Set(['salida', 'salidas', 'gasto', 'gastos', 'egreso', 'egresos', 'debito', 'd', 'db', 'dr', 'cargo', 'retiro', 'compra', 'compras', 'pago', 'pagos', 'out', 'expense', '-']);
+export const IN_TYPE_VALUES = new Set(['entrada', 'entradas', 'ingreso', 'ingresos', 'credito', 'c', 'cr', 'abono', 'deposito', 'venta', 'ventas', 'cobro', 'cobros', 'entro', 'entra', 'in', 'income', '+']);
+export const OUT_TYPE_VALUES = new Set(['salida', 'salidas', 'gasto', 'gastos', 'egreso', 'egresos', 'debito', 'd', 'db', 'dr', 'cargo', 'retiro', 'compra', 'compras', 'pago', 'pagos', 'salio', 'sale', 'out', 'expense', '-']);
 export const TRANSFER_TYPE_VALUES = new Set(['transferencia', 'transferencias', 'traspaso', 'traspasos', 'transfer']);
 
 export const headerIs = (h: string, words: readonly string[]) => words.some((w) => h === w || h.startsWith(`${w} `));

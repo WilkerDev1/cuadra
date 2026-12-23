@@ -8,17 +8,23 @@
 }
 .imp-drop.is-over { border-color: var(--c-primary); background: var(--c-primary-container); }
 .imp-drop__kinds { font: var(--type-body-md); color: var(--c-on-surface-variant); }
+.imp-file > :last-child > .ui-btn--ghost { margin-inline-start: calc(-1 * var(--s-3)); }
 .imp-actions { display: flex; flex-wrap: wrap; gap: var(--s-2); }
 
 .imp-aside { display: grid; gap: var(--s-3); }
+/* En el teléfono va encima de lo dudoso: que ocupe poco. */
+@media (width < 840px) {
+  .imp-aside { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: end; }
+  .imp-aside > :first-child:not(.ui-field), .imp-aside > .ui-btn:nth-child(4) { grid-column: 1 / -1; }
+}
 .imp-switch { padding-inline: var(--s-4); }
 /* En el teléfono la respuesta va debajo de la duda: al lado no cabe lo que se pregunta. */
 .imp-doubts .ui-row__control { padding-inline-end: var(--s-3); gap: var(--s-2); }
 @container (width < 34rem) {
   .imp-doubts .ui-row:has(.ui-row__control) { flex-wrap: wrap; padding-block-end: var(--s-3); }
   .imp-doubts .ui-row:has(.ui-row__control) .ui-row__main { flex-basis: 100%; }
-  .imp-doubts .ui-row__control { padding-inline: calc(var(--s-4) + var(--icon-nav) + var(--s-3)) var(--s-4); flex: 1 1 auto; }
-  .imp-doubts .ui-row__control > .ui-combobox { flex: 1 1 auto; }
+  .imp-doubts .ui-row__control { padding-inline: calc(var(--s-4) + var(--icon-nav) + var(--s-3)) var(--s-4); flex: 1 1 100%; min-inline-size: 0; }
+  .imp-doubts .ui-row__control > .ui-combobox { flex: 1 1 100%; min-inline-size: 0; }
 }
 .imp-doubts .ui-row__title { white-space: normal; }
 

@@ -105,9 +105,9 @@ export function sampleOf(raw: RawTable, column: number, count: number): string[]
 /** Qué filas se enseñan: todas, las de una duda, las que se quedan fuera o las de una opción nueva. */
 export type Showing = 'all' | 'out' | Doubt | { rows: readonly number[]; label: string };
 
-/** Fuera y por qué. Una fila en blanco no cuenta. */
+/** Fuera y por qué. Una fila en blanco no cuenta, y lo que no se pudo leer se dice aparte. */
 export function outOf({ rows, include }: Review): ImportPreviewRow[] {
-  return rows.filter((r) => r.status !== 'empty' && !include.has(r.index));
+  return rows.filter((r) => r.status !== 'empty' && r.status !== 'error' && !include.has(r.index));
 }
 
 export type RowItem =
@@ -127,7 +127,8 @@ export function byDay(rows: readonly ImportPreviewRow[], include: ReadonlySet<nu
   return order.flatMap((date): RowItem[] => {
     const list = days.get(date)!;
     const sum = { in: 0, out: 0 };
-    for (const r of list) if (include.has(r.index) && r.draft !== null && r.transfer === null && r.opening === null) sum[r.draft.kind === 'income' ? 'in' : 'out'] += r.draft.amountMinor;
+    // Con una sola fila, el total del día sería la misma cifra dos veces.
+    if (list.length > 1) for (const r of list) if (include.has(r.index) && r.draft !== null && r.transfer === null && r.opening === null) sum[r.draft.kind === 'income' ? 'in' : 'out'] += r.draft.amountMinor;
     return [
       { type: 'day', key: `d${date}`, date: date === '' ? null : date, ...sum },
       ...list.map((row, i): RowItem => ({ type: 'row', key: `r${row.index}`, row, place: list.length === 1 ? 'only' : i === 0 ? 'first' : i === list.length - 1 ? 'last' : 'middle' })),

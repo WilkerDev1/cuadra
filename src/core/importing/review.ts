@@ -137,7 +137,8 @@ export function decide(review: Review, d: Decision, fields: readonly Field[]): R
 export function doubtsOf({ rows, include }: Review): Array<{ doubt: Doubt; rows: number[] }> {
   const groups = new Map(DOUBTS.map((d) => [d, [] as number[]]));
   for (const r of rows) {
-    if (r.status === 'error') groups.get('unread')!.push(r.index);
+    // Sin saber de qué cuenta es, lo que se pregunta es la cuenta, una vez para todas las filas.
+    if (r.status === 'error' && r.issues.some((i) => i !== 'unknown_account')) groups.get('unread')!.push(r.index);
     if (!include.has(r.index)) continue;
     for (const [doubt, issues] of Object.entries(DOUBT_ISSUES) as Array<[Doubt, readonly ImportIssue[]]>) if (issues.some((i) => r.issues.includes(i))) groups.get(doubt)!.push(r.index);
     if (alikeFields(r).length > 0) groups.get('alike')!.push(r.index);

@@ -125,6 +125,11 @@ describe('archivos raros', () => {
     expect((await read(raw, mapping('out'))).rows[0]).toMatchObject({ draft: { kind: 'expense' }, issues: [] });
   });
 
+  it('las columnas dicen «Entró» y «Salió», como habla la gente', async () => {
+    const p = await read(csv(latin1('Fecha;Detalle;Entr\xf3;Sali\xf3\n2/6/2026;Venta de cemento;12.500,00;\n;Flete;;1.800,00\n')));
+    expect(lines(p)).toEqual(['2026-06-02 +12500 Venta de cemento', '2026-06-02 -1800 Flete']);
+  });
+
   it('una columna «Gasto» sola son gastos, y «Gasto» con nombres es el concepto', async () => {
     expect(lines(await read(csv(latin1('Fecha,Concepto,Gasto\n01/06/2026,Hielo,20\n'))))).toEqual(['2026-06-01 -20 Hielo']);
     expect(lines(await read(csv(latin1('Fecha,Gasto,Monto\n01/06/2026,Compra de hielo,-20\n'))))).toEqual(['2026-06-01 -20 Compra de hielo']);

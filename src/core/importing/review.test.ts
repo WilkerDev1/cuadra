@@ -33,6 +33,12 @@ const run = (review: Review, ...ds: Decision[]) => ds.reduce((r, d) => decide(r,
 const doubts = (r: Review) => Object.fromEntries(doubtsOf(r).map((d) => [d.doubt, d.rows]));
 
 describe('revisar lo leído', () => {
+  it('de una cuenta que aquí no está se pregunta la cuenta, no fila por fila', async () => {
+    const p = await previewOf('Fecha,Concepto,Monto,Cuenta\n01/06/2026,Pan,-50,Popular\nayer no,Pan,-50,Popular\n02/06/2026,Pan,-60,Caja\n');
+    expect(p.unknownAccounts).toEqual([expect.objectContaining({ name: 'Popular', rowCount: 2 })]);
+    expect(doubts(startReview(p))).toHaveProperty('unread', [1]);
+  });
+
   it('corregir una fila corrige las iguales, y se guarda y se aprende', async () => {
     const p = await previewOf('Fecha,Concepto,Monto\n01/06/2026,Bomba Shell 0231,-500\n02/06/2026,Bomba Shell 0977,-700\n03/06/2026,Bomba Shell 0977,300\n04/06/2026,Colmado,-90\n');
     const change = { fieldId: cat.id, value: list(cat.options['Gasolina']!) };

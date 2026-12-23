@@ -97,7 +97,7 @@ export function Doubts({ preview, review, taxes, onTaxes, onShow, onDecide, onAc
 function whyOut(rows: ReturnType<typeof outOf>, t: ReturnType<typeof useT>): string {
   const count = new Map<string, number>();
   for (const r of rows) {
-    const why = r.status === 'duplicate' ? 'known' : r.status === 'error' ? 'unread' : r.status === 'opening_suspect' ? 'opening' : r.status === 'ignored' ? (r.issues[0] ?? 'total_row') : 'chosen';
+    const why = r.status === 'duplicate' ? 'known' : r.status === 'opening_suspect' ? 'opening' : r.status === 'ignored' ? (r.issues[0] ?? 'total_row') : 'chosen';
     count.set(why, (count.get(why) ?? 0) + 1);
   }
   return [...count].map(([why, n]) => t(`import.out.${why}`, { n })).join(' · ');

@@ -84,9 +84,9 @@ export function Rows({ rows, include, fields, accounts, currency, accountId, onO
           ? [inside ? { id: 'out', label: t('import.answer.leave'), icon: EyeOff, onSelect: () => onInclude(row, false) } : { id: 'in', label: t('import.answer.bring'), icon: Undo2, onSelect: () => onInclude(row, true) }]
           : [];
         return (
-          <div key={vi.key} {...at} data-out={!inside || undefined}>
+          <div key={vi.key} {...at} data-out={(!inside && row.status !== 'error') || undefined}>
             {row.draft === null ? (
-              <ListItem title={row.raw.filter((x) => x.trim() !== '').join(' · ')} meta={metaOf(row).join(' · ')} onOpen={() => onOpen(row)} place={place} muted />
+              <ListItem title={row.raw.filter((x) => x.trim() !== '').join(' · ')} meta={metaOf(row).join(' · ')} onOpen={() => onOpen(row)} place={place} />
             ) : (
               <MovementRow
                 title={row.draft.description}

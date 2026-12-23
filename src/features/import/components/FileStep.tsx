@@ -39,7 +39,7 @@ export function FileStep({ workspaceId, text, onText, onFile, reading, failure }
   return (
     <div className="imp-file" onPaste={paste} onDragOver={(e) => e.dataTransfer.types.includes('Files') && e.preventDefault()} onDrop={drop}>
       <div className={cx('imp-drop', over && 'is-over')} onDragEnter={() => setOver(true)} onDragLeave={(e) => e.currentTarget.contains(e.relatedTarget as Node | null) || setOver(false)}>
-        <input ref={picker} type="file" className="visually-hidden" tabIndex={-1} aria-label={t('import.file.pick')} accept={IMPORT_ACCEPT} onChange={(e) => { take(e.currentTarget.files); e.currentTarget.value = ''; }} />
+        <input ref={picker} type="file" hidden accept={IMPORT_ACCEPT} onChange={(e) => { take(e.currentTarget.files); e.currentTarget.value = ''; }} />
         <Button size="lg" icon={FolderOpen} loading={reading} onClick={() => picker.current?.click()}>
           {t('import.file.pick')}
         </Button>
