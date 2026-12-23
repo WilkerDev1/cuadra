@@ -280,7 +280,8 @@ export function assertLeg(
   assertAccount(ctx, leg.accountId, { isNew: opts.isNew });
   assertAmount(leg.amountMinor);
   assertDate(leg.date);
-  assertOpenDates(ctx.closedThrough, [leg.date]);
+  // Al editar manda transactions.change, que mira la fecha de antes y la de después (y deja guardar sin cambios).
+  if (opts.isNew) assertOpenDates(ctx.closedThrough, [leg.date]);
   assertDescription(leg.description);
   assertMaxLength(leg.description, MAX_DESCRIPTION_LENGTH, 'description');
   assertMaxLength(leg.notes, MAX_NOTES_LENGTH, 'notes');

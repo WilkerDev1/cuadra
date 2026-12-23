@@ -798,7 +798,7 @@ export function createBackupService(deps: CoreDeps, options: BackupServiceOption
 
     async restoreAll(text, opts) {
       if (opts?.confirm !== true) throw new DomainError('confirmation_mismatch');
-      const { file } = await load(text, opts.password, freshInfo());
+      const { file, needsUpgrade } = await load(text, opts.password, freshInfo());
       if (file.scope !== 'all') throw invalid('scope_workspace');
 
       // Copia automática del estado actual ANTES de tocar nada.
@@ -843,8 +843,8 @@ export function createBackupService(deps: CoreDeps, options: BackupServiceOption
         });
         ctx.touch(...TABLE_NAMES);
       });
-      // Un respaldo anterior a la cadena la estrena ya, no con lo primero que se anote.
-      await ensureSealed(deps);
+      // Un respaldo de antes de la cadena la estrena ya, no con lo primero que se anote.
+      if (needsUpgrade) await ensureSealed(deps);
       return { ...counts, autoCopy: { name: copy.name, storedIn: options.autoCopy ? 'external' : 'database' } };
     },
 
