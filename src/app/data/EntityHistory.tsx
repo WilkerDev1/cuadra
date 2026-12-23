@@ -1,4 +1,4 @@
-import type { AuditEntry, Id } from '../../core';
+import { toIsoDate, type AuditEntry, type Id } from '../../core';
 import { formatDate } from '../../i18n/format';
 import { hasKey, useT } from '../../i18n';
 import { DetailHistory, Skeleton } from '../../ui';
@@ -27,7 +27,7 @@ function Entries({ entityType, id }: { entityType: string; id: Id }) {
     <ol className="ui-changes">
       {q.data.map((e) => (
         <li key={e.id}>
-          <time dateTime={e.at}>{formatDate(e.at.slice(0, 10))}</time>
+          <time dateTime={e.at}>{formatDate(toIsoDate(new Date(e.at)))}</time>
           <span>{hasKey(e.message) ? t(e.message, words(e)) : t(`auditlog.action.${e.action}`)}</span>
         </li>
       ))}

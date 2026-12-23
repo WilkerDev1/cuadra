@@ -112,6 +112,24 @@ describe('texto de cada entrada', () => {
     expect(entryTarget(entry({ entityType: 'transaction', entityId: null }), 'ws')).toBeNull();
   });
 
+  it('una deuda, una factura y una persona llevan a su ficha', () => {
+    expect(entryTarget(entry({ entityType: 'debt', entityId: 'd1' }), 'ws')).toEqual({ to: '/e/ws/deudas/d1', kind: 'debt' });
+    expect(entryTarget(entry({ entityType: 'invoice', entityId: 'i1' }), 'ws')).toEqual({ to: '/e/ws/facturas/i1', kind: 'invoice' });
+    expect(entryTarget(entry({ entityType: 'option', entityId: 'o1', message: 'audit.contact.edit' }), 'ws')).toEqual({ to: '/e/ws/personas/o1', kind: 'contact' });
+    expect(entryTarget(entry({ entityType: 'option', entityId: 'o1', message: 'audit.option.rename' }), 'ws')).toBeNull();
+    expect(actionLabelKey({ action: 'reopen', entityType: 'debt' })).toBe('action.reopen_debt');
+    expect(actionLabelKey({ action: 'reopen', entityType: 'closing' })).toBe('action.reopen');
+  });
+
+  it('lo que cambió de una persona o una deuda se lee, sin nombres de columna ni identificadores', () => {
+    const line = (path: string, old: unknown, next: unknown) => describeChange({ entityId: 'x', path, old, new: next }, ctx);
+    expect(line('contact:phone', '', '809-555-0101')).toMatchObject({ label: 'Teléfono', old: null, new: '809-555-0101' });
+    expect(line('contact:credit_days', null, 30)).toMatchObject({ label: 'Días para pagar', new: '30 días' });
+    expect(line('contact:credit_limit_minor', null, 500_000)?.new).toContain('5');
+    expect(line('due_date', null, '2026-12-30')?.label).toBe('Vence');
+    for (const path of ['contact:tax_id_kind', 'settled_as', 'ended_at', 'merged_into_id', 'entry:01J', 'voucher:01J']) expect(line(path, null, 'x')).toBeNull();
+  });
+
   it('los períodos y las piezas se leen con sus nombres', () => {
     const line = (path: string, old: unknown, next: unknown) => describeChange({ entityId: 'ws', path, old, new: next }, ctx);
     expect(line('setting:period.monthStart', 1, 25)).toMatchObject({ label: 'Día en que empieza el mes', old: '1', new: '25' });
