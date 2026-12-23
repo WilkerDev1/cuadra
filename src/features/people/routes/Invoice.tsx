@@ -60,7 +60,8 @@ function Document({ i, doc }: { i: InvoiceDetail; doc: InvoiceDocument }) {
     ...(i.related === null ? [] : [{ id: 'related', label: t('invoices.paper.corrects'), value: invoiceTitle(i.related, t), href: hrefOf(hrefFor({ type: 'invoice', id: i.related.id }, ws)) }]),
     ...(i.voidedAt === null ? [] : [{ id: 'void', label: t('invoices.voidReason'), value: i.voidReason ?? '' }]),
   ];
-  const bills = i.kind === 'quote' && live && i.invoices.length === 0;
+  // Con la factura anulada, la cotización se puede facturar otra vez.
+  const bills = i.kind === 'quote' && live && i.invoices.every((x) => x.status === 'voided');
   /** Con otra cosa que hacer antes, el papel es lo segundo. */
   const principal = owed || bills;
   const born = [...i.invoices, ...i.creditNotes];

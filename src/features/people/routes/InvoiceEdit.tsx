@@ -17,7 +17,7 @@ import { useT } from '../../../i18n';
 import { AmountText, Banner, Button, Checkbox, DateField, Disclosure, Field, Input, Skeleton, Switch, Textarea } from '../../../ui';
 import { LineEditor, lineFieldId } from '../components/LineEditor';
 import { PersonPick } from '../components/PersonPick';
-import { draftOf, draftProblems, newLine, previewLines, stillWrong, toContent, type Draft, type DraftProblem, type LineProblem } from '../logic/invoiceDraft';
+import { draftOf, draftProblems, newLine, previewLines, recoverDraft, stillWrong, toContent, type Draft, type DraftProblem, type LineProblem } from '../logic/invoiceDraft';
 import { invoicePaper } from '../paper/invoicePaper';
 import { useListField, usePaperWords, usePlace } from '../use';
 import '../people.css';
@@ -128,11 +128,17 @@ function Editor({ kind, initial, saved, taxes, start }: { kind: InvoiceKind; ini
     },
     { successToast: (i) => ({ key: 'invoices.toast.issued', params: { title: t('invoices.numbered', { kind: t(`invoices.kind.${i.kind}`), number: i.number ?? '' }) } }) },
   );
-  const discard = useCuadraMutation((c) => c.invoices.discard(id.current!).then((r) => ({ ...r, value: null })), {
-    successToast: 'invoices.toast.discarded',
-    // El mismo, no otro igual: así sigue siendo la factura de su cotización.
-    undo: (c) => c.invoices.restoreDraft(id.current!, toContent(draft)),
-  });
+  const discard = useCuadraMutation(
+    async (c) => {
+      const stored = await c.invoices.get(id.current!);
+      return { ...(await c.invoices.discard(stored.id)), value: stored };
+    },
+    {
+      successToast: 'invoices.toast.discarded',
+      // El mismo, no otro igual: así sigue siendo la factura de su cotización.
+      undo: (c, stored) => recoverDraft((content) => c.invoices.restoreDraft(stored.id, content), draft, stored),
+    },
+  );
 
   const focusFirst = (p: DraftProblem) => {
     setLooking(false);
