@@ -277,7 +277,7 @@ function TransfersTable({ doc, name, t }: { doc: ReportDocument; name: (id: stri
 
 // ── Movimientos ─────────────────────────────────────────────────────────────────────────
 
-function conceptOf(r: TransactionRow, accounts: Account[], t: T) {
+function conceptOf(r: TransactionRow, accounts: Account[], today: string, t: T) {
   const other = r.counterpart === null ? '' : (accounts.find((a) => a.id === r.counterpart?.accountId)?.name ?? '');
   const tag =
     r.kind === 'transfer'
@@ -289,6 +289,7 @@ function conceptOf(r: TransactionRow, accounts: Account[], t: T) {
     <>
       {r.description}
       {tag === null ? null : <span className="rep-tag">{tag}</span>}
+      {r.date > today ? <span className="rep-tag">{t('doc.col.scheduled')}</span> : null}
     </>
   );
 }
@@ -309,7 +310,7 @@ function MovementsTable({ rows: raw, doc, accounts, t }: { rows: TransactionRow[
     { key: 'date', header: t('doc.col.date'), numeric: true, width: byMonth ? '4rem' : '6.5rem', render: (r) => (byMonth ? formatDayMonth(r.date) : formatDate(r.date)) },
     { key: 'seq', header: t('doc.col.seq'), numeric: true, hideStacked: true, width: '3.25rem', render: (r) => String(r.seq).padStart(4, '0') },
     ...(multi ? [{ key: 'account', header: t('doc.col.account'), hideStacked: false, width: '6rem', render: (r: TransactionRow) => name(r.accountId) }] : []),
-    { key: 'desc', header: t('doc.col.concept'), grow: true, render: (r) => conceptOf(r, accounts, t) },
+    { key: 'desc', header: t('doc.col.concept'), grow: true, render: (r) => conceptOf(r, accounts, doc.meta.today, t) },
     {
       key: 'in',
       header: t('doc.col.in'),

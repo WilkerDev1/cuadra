@@ -191,18 +191,19 @@ describe('withRunningBalances', () => {
 });
 
 describe('la hoja del informe', () => {
-  it('el estado corta hoy y lo programado va en su columna', async () => {
+  it('el estado corta hoy, y lo programado va en su columna y lleva su marca en los movimientos', async () => {
     const h = await createTestCuadra();
     const c = h.cuadra;
     const { value: ws } = await c.workspaces.create({ name: 'Casa' });
     const accountId = (await c.accounts.create({ workspaceId: ws.id, name: 'Caja', type: 'cash' })).value.id;
     await c.transactions.create({ accountId, kind: 'income', amountMinor: 100_000, date: '2026-06-01', description: 'Venta' });
     await c.transactions.create({ accountId, kind: 'expense', amountMinor: 700, date: '2026-07-20', description: 'Luz' });
-    const doc = await c.reports.build(ws.id, c.reports.preset('summary', { preset: 'all' }));
+    const doc = await c.reports.build(ws.id, c.reports.preset('detailed', { preset: 'all' }));
     const html = renderToString(createElement(ReportPaper, { doc, title: 'Informe' })).replace(/<[^>]*>/g, ' ').replace(/ +(?=[.,\d])|(?<=[.,]) +/g, '');
     await h.driver.close();
-    expect(html).toContain('Programado');
+    expect(html.match(/Programado/g)).toHaveLength(2);
     expect(html).toContain('1,000.00');
-    expect(html).not.toContain('993.00');
+    // En el estado, el saldo de hoy; el 993 solo sale como saldo corrido de la fila programada.
+    expect(html.split('Venta')[0]).not.toContain('993.00');
   });
 });
