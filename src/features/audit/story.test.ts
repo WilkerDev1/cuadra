@@ -4,7 +4,8 @@ import { t as translate } from '../../i18n';
 import { dictionary } from '../../i18n/es';
 import { createTestCuadra } from '../../test/harness';
 import { entryParts, newsLines, says } from './model';
-import { flatten, mergeChanges, tell } from './story';
+import { mergeChanges } from '../../app/data/fold';
+import { flatten, tell } from './story';
 
 let n = 0;
 /** `at`: segundos antes de las 12. */
@@ -17,7 +18,7 @@ const schedule = (at: number, id: string) => entry(at, { action: 'create', entit
 
 describe('lo mismo editado varias veces seguidas es una edición', () => {
   it('con el antes de la primera y el después de la última', () => {
-    const [story, ...rest] = tell([entry(0, { changes: amount(300, 400) }), entry(30, { changes: amount(200, 300) }), entry(80, { changes: amount(100, 200) })]);
+    const [story, ...rest] = tell([entry(0, { changes: amount(300, 400) }), entry(25, { changes: amount(200, 300) }), entry(55, { changes: amount(100, 200) })]);
     expect(rest).toEqual([]);
     expect(story).toMatchObject({ times: 3, parts: [] });
     expect(story!.head.changes).toEqual(amount(100, 400));
@@ -31,6 +32,24 @@ describe('lo mismo editado varias veces seguidas es una edición', () => {
   it('aunque entre medias se tocara otra; pasado un minuto, son dos', () => {
     expect(tell([entry(0), entry(10, { entityId: 'otro' }), entry(20)]).map((s) => s.times)).toEqual([2, 1]);
     expect(tell([entry(0), entry(61)])).toHaveLength(2);
+  });
+
+  it('el rato se cuenta desde la última: veinte seguidas no acaban en una entrada sin cambios', () => {
+    const run = Array.from({ length: 20 }, (_, i) => entry(i * 55, { changes: i % 2 === 0 ? amount(200, 100) : amount(100, 200) }));
+    const stories = tell(run);
+    expect(stories.length).toBeGreaterThan(1);
+    expect(stories.every((s) => s.head.changes.length > 0)).toBe(true);
+    expect(stories.reduce((n, s) => n + s.times, 0)).toBe(20);
+  });
+
+  it('no se junta por encima de anular y restaurar la misma cosa', () => {
+    const story = tell([
+      entry(0, { changes: amount(900, 500) }),
+      entry(5, { action: 'restore', message: 'audit.tx.restore' }),
+      entry(10, { action: 'void', message: 'audit.tx.void' }),
+      entry(15, { changes: amount(100, 900) }),
+    ]);
+    expect(story.map((s) => [s.head.action, s.times])).toEqual([['edit', 1], ['restore', 1], ['void', 1], ['edit', 1]]);
   });
 
   it('anular y restaurar no se juntan: son dos hechos', () => {
