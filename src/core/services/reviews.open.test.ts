@@ -2,6 +2,7 @@
 // copia, y uno más nuevo la pone al día sin duplicarla ni perder lo que aún no se devolvió.
 import { rewriteBackup } from '../../test/backups';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { createZipWriter } from '../archive/zip';
 import { codeOf, countRows } from './movements.testkit';
 import { twoBooks, type TwoBooks } from './reviews.testkit';
 
@@ -70,6 +71,19 @@ describe('la primera vez', () => {
     await reviews().openBook(all, { password: 'clave del libro', workspaceId: b.ws });
     expect(await countRows(b.office.driver, 'workspaces')).toBe(1);
     expect((await b.verify(b.office)).ok).toBe(true);
+  });
+
+  it('un ZIP cualquiera no es un respaldo; el de Cuadra lo es aunque alguien lo haya vuelto a comprimir', async () => {
+    const zip = async (name: string) => {
+      const parts: Uint8Array[] = [];
+      const writer = createZipWriter(async (bytes) => void parts.push(bytes), new Date('2026-06-15T12:00:00Z'));
+      await writer.add(name, [new TextEncoder().encode('{}')]);
+      await writer.finish();
+      return new Blob(parts as BlobPart[]);
+    };
+    expect(await reviews().kindOf(await b.book())).toBe('backup');
+    expect(await reviews().kindOf(await zip('libro.json'))).toBe('backup');
+    expect(await reviews().kindOf(await zip('fotos de la boda.txt'))).toBe('unknown');
   });
 
   it('un libro tocado por fuera se abre, y se dice', async () => {

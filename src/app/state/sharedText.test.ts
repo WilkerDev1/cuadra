@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it } from 'vitest';
 import { MAX_TEXT } from '../../core/quicktext/limits';
-import { clearSharedText, collectShared, deliverSharedFile, deliverSharedText, looksLikeList, MAX_SHARED_TEXT, peekSharedText, receiveSharedText, SHARED_CACHE, trimSharedText } from './sharedText';
+import { clearSharedText, collectShared, deliverSharedFile, deliverSharedText, looksLikeList, MAX_SHARED_TEXT, peekSharedText, receiveSharedText, SHARED_CACHE, shareThrough, trimSharedText } from './sharedText';
 
 function fakeWindow(href: string, broken = false) {
   const data = new Map<string, string>();
@@ -61,6 +61,21 @@ describe('texto compartido', () => {
     deliverSharedText(' luz & agua, 50% ', f.win);
     expect(peekSharedText(f.win)).toBe('luz & agua, 50%');
     expect(f.data.get('cuadra.shared')).toBe('luz & agua, 50%');
+    expect(f.win.location.hash).toBe('/compartir');
+  });
+  it('con la app en marcha va por su router, que pregunta antes de dejar algo a medias', async () => {
+    const f = fakeWindow('https://x.test/');
+    const went: string[] = [];
+    const stop = shareThrough((path) => went.push(path));
+    deliverSharedText('luz 300', f.win);
+    // Dos seguidos sin haber llegado a abrir el primero: se abre el último y se dice que había otro.
+    deliverSharedFile({ file: new File(['a'], 'uno.csv'), more: 0 }, f.win);
+    deliverSharedFile({ file: new File(['b'], 'dos.csv'), more: 0 }, f.win);
+    expect(went).toEqual(['/compartir', '/compartir', '/compartir']);
+    expect(f.win.location.hash).toBeUndefined();
+    expect(await collectShared(f.win)).toMatchObject({ file: { file: { name: 'dos.csv' }, more: 1 } });
+    stop();
+    deliverSharedText('luz 300', f.win);
     expect(f.win.location.hash).toBe('/compartir');
   });
 });

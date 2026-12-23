@@ -22,13 +22,13 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
             <!-- «Compartir» desde otra app: el texto se propone como movimiento, nunca se guarda solo. -->
-            <intent-filter android:label="@string/share_label">
+            <intent-filter>
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="text/plain" />
             </intent-filter>
             <!-- Una hoja, un archivo del banco o un libro de Cuadra: se abre en Traer datos. Cada app dice el tipo a su manera. -->
-            <intent-filter android:label="@string/share_label">
+            <intent-filter>
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="text/csv" />

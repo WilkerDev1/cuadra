@@ -106,7 +106,9 @@ function marksOf(currency: Currency): CurrencyMarks {
 const CARD_BEFORE = /(?:\*+|x{2,}|•+|·{2,}|\.{3,}|…|#{2,})[ -]?$|(?:terminad[ao]s?|terminacion|finalizad[ao]|que termina)(?: en| con)?[ :*]*$/;
 const CARD_NOUN = /(?:^|[^a-z])(?:tarjeta|cuenta|cta|producto)\.?(?: de)?(?: credito| debito| ahorros?| corriente)?[ .:]*(?:no\.?|num\.?|numero|nro\.?|n[°º]|#)?[ :*]*$/;
 const REFERENCE =
-  /(?:^|[^a-z])(?:ref|referencia|comprobante|ncf|recibo|factura|fact|autorizacion|aut|auth|aprobacion|ticket|orden|pedido|cheque|ck|transaccion|confirmacion|codigo|pin|clave|cedula|rnc|nit|ruc|poliza|contrato|documento|doc|serie|placa|expediente|tel|telefono|cel|celular|whatsapp|ext)\.?[ :]*(?:no\.?|num\.?|numero|nro\.?|n[°º]|#)?[ :]*(?:es )?[a-z]{0,4}-?$|(?:^|[^a-z])(?:no\.|no:|num\.?|numero|nro\.?|n[°º]) ?:? ?$|#$/;
+  /(?:^|[^a-z])(?:ref|referencia|comprobante|ncf|recibo|factura|fact|autorizacion|aut|auth|aprobacion|ticket|orden|pedido|cheque|ck|transaccion|confirmacion|codigo|pin|clave|cedula|rnc|nit|ruc|poliza|contrato|documento|doc|serie|placa|expediente|ext)\.?[ :]*(?:no\.?|num\.?|numero|nro\.?|n[°º]|#)?[ :]*(?:es )?[a-z]{0,4}-?$|(?:^|[^a-z])(?:no\.|no:|num\.?|numero|nro\.?|n[°º]) ?:? ?$|#$/;
+/** «teléfono 400» es el recibo; con siete cifras o más, el número. */
+const PHONE = /(?:^|[^a-z])(?:tel|telefono|cel|celular|whatsapp)\.?[ :]*(?:no\.?|num\.?|numero|nro\.?|n[°º]|#)?[ :]*(?:es )?$/;
 const PLACE = /(?:^|[^a-z])(?:calle|local|km|casa|apto|apartamento|piso|mesa|habitacion|ruta|cuota|cuotas|semana|quincena|capitulo|version|lote|solar|parte|nivel|etapa) $/;
 const BALANCE_BEFORE =
   /(?:balance|bal\.|disponible|disp\.?|limite|sobregiro|(?:nuevo|tu|su|mi) saldo|saldo(?= *(?:disponible|actual|final|nuevo|restante|en |de (?:tu|su|la) cuenta|:|es |a la fecha|rd\$|\$))|restante|te quedan?|quedan|queda|restan)(?:(?! con | en )[^\d\n;])*$/;
@@ -219,7 +221,7 @@ export function scanAmounts(folded: string, within: Span, currency: Currency, ma
     if (foreign) flag = 'foreign';
     else if (bare && r.digits <= 4 && CARD_BEFORE.test(before)) flag = 'card';
     else if (bare && r.digits >= 4 && CARD_NOUN.test(before)) flag = 'card';
-    else if (bare && (REFERENCE.test(before) || r.digits >= 8 || (firstDigit === '0' && r.digits > 1))) flag = 'reference';
+    else if (bare && (REFERENCE.test(before) || (r.digits >= 7 && PHONE.test(before)) || r.digits >= 8 || (firstDigit === '0' && r.digits > 1))) flag = 'reference';
     else if (BALANCE_BEFORE.test(before) || BALANCE_AFTER.test(after)) flag = 'balance';
     else if (VAGUE.test(after)) flag = 'vague';
     else if (bare && MEASURE.test(after)) continue;

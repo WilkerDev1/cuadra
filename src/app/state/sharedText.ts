@@ -70,16 +70,33 @@ export function receiveSharedText(win: Win = window, stored: CacheStorage | unde
   win.history.replaceState(null, '', url.href);
 }
 
+/**
+ * Con la app en marcha se llega por su router (App.tsx), que pregunta antes de dejar algo a medias. Cambiar la dirección
+ * a mano se lo salta y lo pierde: solo vale al arrancar, cuando aún no hay router.
+ */
+let travel: ((path: string) => void) | null = null;
+export function shareThrough(go: (path: string) => void): () => void {
+  travel = go;
+  return () => {
+    if (travel === go) travel = null;
+  };
+}
+function arrive(win: Pick<Win, 'location'>): void {
+  if (travel === null) win.location.hash = SHARE_PATH;
+  else travel(SHARE_PATH);
+}
+
 /** La app de Android lo recibe sin pasar por la dirección (app/native.ts). */
 export function deliverSharedText(text: string, win: Pick<Win, 'location' | 'sessionStorage'> = window): void {
-  if (keep(text, win) || failed !== null) win.location.hash = SHARE_PATH;
+  if (keep(text, win) || failed !== null) arrive(win);
 }
 
 /** `null`: Android no pudo leer el archivo. `'big'`: no lo copió por su tamaño. */
 export function deliverSharedFile(file: SharedFile | 'big' | null, win: Pick<Win, 'location'> = window): void {
-  waitingFile = typeof file === 'string' ? null : file;
+  // Uno que aún esperaba (la contraseña, por ejemplo) cede el sitio, y se dice.
+  waitingFile = typeof file === 'string' || file === null ? null : { ...file, more: file.more + (waitingFile === null ? 0 : waitingFile.more + 1) };
   failed = file === null ? 'read' : file === 'big' ? 'big' : null;
-  win.location.hash = SHARE_PATH;
+  arrive(win);
 }
 
 /** Lo que espera, una sola vez: el archivo, o el texto (que se queda en `peekSharedText` hasta que alguien lo lea). */

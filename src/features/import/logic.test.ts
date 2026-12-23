@@ -459,6 +459,7 @@ describe('reconocer lo que llega', () => {
     const saved = new File([blob], 'cuadra.zip');
     expect(await readFile(ctx, saved)).toEqual({ ok: false, book: saved, review: false });
     expect(await readFile(ctx, file('recibo.jpg', 'x', 'image/jpeg'))).toEqual({ ok: false, reason: 'image' });
+    expect(await readFile(ctx, file('fotos.zip', new Uint8Array([0x50, 0x4b, 3, 4, ...new Array<number>(40).fill(0)])))).toEqual({ ok: false, reason: 'unsupported' });
     expect(await readFile(ctx, file('informe.pdf', '%PDF-1.7 …'))).toEqual({ ok: false, reason: 'unsupported' });
     expect(await readFile(ctx, file('viejo.xls', new Uint8Array([0xd0, 0xcf, 0x11, 0xe0])))).toEqual({ ok: false, reason: 'xls' });
   });
