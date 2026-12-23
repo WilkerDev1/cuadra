@@ -3,7 +3,8 @@ import writeXlsx from 'write-excel-file/node';
 import { mkdtemp, readFile as readDisk, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { ColumnMapping, ImportPreviewRow } from '../../core';
+import { sheetsToXlsxBlob } from '../../app/data/sheets';
+import { reportToSheets, transactionsToSheet, type ColumnMapping, type ImportPreviewRow } from '../../core';
 import { createTestCuadra, type TestCuadra } from '../../test/harness';
 import { assignTarget, byDay, shownCell, mappingFromTargets, optionsOf, targetsFromMapping, type Target } from './logic';
 import { readFile, readText, type ReadContext } from './source';
@@ -90,6 +91,25 @@ describe('reconocer lo que llega', () => {
     expect(await readFile(ctx, file('banco.csv', csv))).toMatchObject({ ok: true, source: { statement: true } });
     const ofx = 'OFXHEADER:100\nDATA:OFXSGML\n\n<OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS><CURDEF>DOP<BANKACCTFROM><ACCTID>1</BANKACCTFROM><BANKTRANLIST><STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20260601<TRNAMT>-100.00<FITID>1<NAME>POS SUPER</STMTTRN></BANKTRANLIST><LEDGERBAL><BALAMT>900.00<DTASOF>20260602</LEDGERBAL></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>';
     expect(await readFile(ctx, file('banco.ofx', ofx))).toMatchObject({ ok: true, source: { statement: true, raw: { rows: [['2026-06-01', 'POS SUPER', '-100.00', expect.anything()]] } } });
+  });
+
+  it('el Excel que sale de Movimientos se reconoce, aunque llegue sin extensión, y no repite nada', async () => {
+    const { cuadra, accountId } = ctx;
+    await cuadra.transactions.create({ accountId, kind: 'income', amountMinor: 125_050, date: '2026-06-01', description: 'Venta de hielo' });
+    await cuadra.transactions.create({ accountId, kind: 'expense', amountMinor: 40_000, date: '2026-06-02', description: '=Compra' });
+    const ws = (await cuadra.accounts.get(accountId)).workspaceId;
+    const { reports } = cuadra;
+    const accounts = await cuadra.accounts.list(ws);
+    const movements = transactionsToSheet((await cuadra.queries.listTransactions(ws, { filter: {} })).items, [...ctx.fields], { accounts, currency: ctx.currency });
+    const book = await sheetsToXlsxBlob([movements, ...reportToSheets(await reports.build(ws, reports.preset('summary', { preset: 'all' })))], (await import('write-excel-file/universal')).default as never);
+    const result = await readFile(ctx, new File([book], 'compartido'));
+    if (!result.ok || result.source.kind !== 'table') throw new Error('no se reconoció');
+    expect(result.source).toMatchObject({ sheet: 'Movimientos', statement: false });
+    expect(result.source.sheets.map((s) => s.sheet).slice(0, 3)).toEqual(['Movimientos', 'Resumen', 'Cuentas']);
+    const { raw } = result.source;
+    const p = await cuadra.importCsv.preview(ws, accountId, raw, cuadra.importCsv.suggestMapping(raw, [...ctx.fields]) as ColumnMapping);
+    expect(p.rows.filter((r) => !r.skipByDefault && r.status !== 'ignored')).toEqual([]);
+    expect(p.rows.map((r) => r.status)).toEqual(['duplicate', 'duplicate', 'ignored']);
   });
 
   it('un respaldo va a su sitio; una foto y un PDF se dicen', async () => {
