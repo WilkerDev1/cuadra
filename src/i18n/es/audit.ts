@@ -126,6 +126,8 @@ export default {
   'audit.quote.discard': 'Se descartó el borrador de cotización de «{name}»',
   'audit.quote.issue': 'Se emitió la cotización n.º {number} a «{name}»',
   'audit.quote.void': 'Se anuló la cotización n.º {number} de «{name}»: {reason}',
+  'audit.contact.create': 'Se añadió a «{name}»',
+  'audit.contact.edit': 'Se cambiaron los datos de «{name}»',
   'audit.credit.create': 'Se empezó una nota de crédito para «{name}»',
   'audit.credit.edit': 'Se cambió el borrador de nota de crédito de «{name}»',
   'audit.credit.discard': 'Se descartó el borrador de nota de crédito de «{name}»',

@@ -146,7 +146,7 @@ describe('planes de consulta y viajes al motor', () => {
     expect(planOf(voided.plans, 'schedule_occurrences')).not.toMatch(/SCAN (e|o|si|s|g|d)\b/);
   });
 
-  it('las facturas: el listado cuesta dos lecturas, haya las que haya, y emitir no recorre el libro', async () => {
+  it('facturas y contactos: el listado cuesta dos lecturas, haya los que haya, y nada recorre el libro', async () => {
     const field = (await cuadra.fields.create({ workspaceId: ws, label: 'Contacto', type: 'list', role: 'contact', options: [{ label: 'Ana' }, { label: 'Luis' }] })).value;
     const issue = async (n: number) => {
       const lines = [{ description: 'Trabajo', unitPriceMinor: 1_000 + n }];
@@ -160,11 +160,17 @@ describe('planes de consulta y viajes al motor', () => {
     const issued = await watch(() => cuadra.invoices.issue(id));
     const collected = await watch(() => cuadra.invoices.collect(id, { accountId: cash }));
     const detail = await watch(() => cuadra.invoices.get(id));
+    const people = await watch(() => cuadra.contacts.list(ws));
+    const person = await watch(() => cuadra.contacts.get(field.options[0]!.id));
+    const statement = await watch(() => cuadra.contacts.statement(field.options[0]!.id));
     expect(list.trips).toBeLessThanOrEqual(4); // BEGIN, documentos, sus deudas, COMMIT
     expect(aging.trips).toBeLessThanOrEqual(3);
     expect(detail.trips).toBeLessThanOrEqual(7);
+    expect(people.trips).toBeLessThanOrEqual(4);
+    expect(person.trips).toBeLessThanOrEqual(14);
+    expect(statement.trips).toBeLessThanOrEqual(8);
     expect(issued.trips).toBeLessThanOrEqual(28);
     expect(collected.trips).toBeLessThanOrEqual(34);
-    for (const p of [...list.plans, ...aging.plans, ...detail.plans, ...issued.plans, ...collected.plans]) expect(p.plan, p.sql).not.toMatch(FULL_SCAN);
+    for (const p of [...list.plans, ...aging.plans, ...detail.plans, ...issued.plans, ...collected.plans, ...people.plans, ...person.plans, ...statement.plans]) expect(p.plan, p.sql).not.toMatch(FULL_SCAN);
   });
 });

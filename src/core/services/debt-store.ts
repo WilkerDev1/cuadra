@@ -96,8 +96,9 @@ export interface DebtLedger {
   /** El que manda si se fundió en otro. */
   contactId: Id | null;
   settledAs: Debt['settledAs'];
+  settledAt: Debt['settledAt'];
   charges: Array<LedgerCharge & { dueDate: IsoDate | null; note: string; invoiceNumber: number | null }>;
-  payments: Array<LedgerPayment & { transactionId: Id | null; note: string }>;
+  payments: Array<LedgerPayment & { transactionId: Id | null; note: string; creditNote: { id: Id; number: number | null } | null }>;
   settlement: Settlement;
 }
 
@@ -108,14 +109,14 @@ export async function loadLedgers(
   opts: { withInvoices?: boolean; open?: boolean; side?: DebtSide } = {},
 ): Promise<Map<Id, DebtLedger>> {
   const rows = await tx.all<{
-    debt_id: Id; side: string; name: string; contact: Id | null; settled_as: string | null; debt_due: IsoDate | null; id: Id; kind: string; amount: number; date: IsoDate;
+    debt_id: Id; side: string; name: string; contact: Id | null; settled_as: string | null; settled_at: string | null; debt_due: IsoDate | null; id: Id; kind: string; amount: number; date: IsoDate;
     created_at: string; note: string; transaction_id: Id | null; invoice_id: Id | null; invoice_number: number | null; due_date: IsoDate | null; links: string;
   }>(
-    `SELECT d.id AS debt_id, d.side, d.name, COALESCE((SELECT o.merged_into_id FROM field_options o WHERE o.id = d.contact_option_id), d.contact_option_id) AS contact, d.settled_as, d.due_date AS debt_due, e.id, e.kind, ${AMOUNT} AS amount,
+    `SELECT d.id AS debt_id, d.side, d.name, COALESCE((SELECT o.merged_into_id FROM field_options o WHERE o.id = d.contact_option_id), d.contact_option_id) AS contact, d.settled_as, d.settled_at, d.due_date AS debt_due, e.id, e.kind, ${AMOUNT} AS amount,
        COALESCE(t.date, e.date) AS date, e.created_at, e.note, e.transaction_id, i.id AS invoice_id, i.number AS invoice_number, i.due_date,
        (SELECT json_group_array(json_object('invoiceId', p.invoice_id, 'amountMinor', p.amount_minor)) FROM invoice_payments p WHERE p.debt_entry_id = e.id) AS links
      FROM debts d JOIN debt_entries e ON e.debt_id = d.id LEFT JOIN transactions t ON t.id = e.transaction_id
-     LEFT JOIN invoices i ON i.debt_entry_id = e.id AND i.kind = 'invoice'
+     LEFT JOIN invoices i ON i.debt_entry_id = e.id
      WHERE ${'workspaceId' in where ? 'd.workspace_id = :ws' : 'd.id IN (SELECT value FROM json_each(:ids))'} AND ${COUNTS}
        ${opts.open === true ? 'AND d.settled_at IS NULL' : ''} ${opts.side === undefined ? '' : 'AND d.side = :side'}
        ${opts.withInvoices === true ? "AND d.id IN (SELECT x.debt_id FROM invoices n JOIN debt_entries x ON x.id = n.debt_entry_id WHERE n.workspace_id = d.workspace_id AND n.status = 'issued')" : ''}
@@ -126,12 +127,12 @@ export async function loadLedgers(
   for (const r of rows) {
     let l = out.get(r.debt_id);
     if (l === undefined) {
-      l = { debtId: r.debt_id, side: r.side as DebtSide, name: r.name, contactId: r.contact, settledAs: r.settled_as as Debt['settledAs'], charges: [], payments: [], settlement: { applications: [], pending: new Map(), creditMinor: 0 } };
+      l = { debtId: r.debt_id, side: r.side as DebtSide, name: r.name, contactId: r.contact, settledAs: r.settled_as as Debt['settledAs'], settledAt: r.settled_at, charges: [], payments: [], settlement: { applications: [], pending: new Map(), creditMinor: 0 } };
       out.set(r.debt_id, l);
     }
     const common = { id: r.id, date: r.date, createdAt: r.created_at, amountMinor: Number(r.amount) };
     if (r.kind === 'charge') l.charges.push({ ...common, invoiceId: r.invoice_id, invoiceNumber: r.invoice_number === null ? null : Number(r.invoice_number), dueDate: r.invoice_id === null ? r.debt_due : r.due_date, note: r.note });
-    else l.payments.push({ ...common, links: JSON.parse(r.links) as LedgerPayment['links'], transactionId: r.transaction_id, note: r.note });
+    else l.payments.push({ ...common, links: JSON.parse(r.links) as LedgerPayment['links'], transactionId: r.transaction_id, note: r.note, creditNote: r.invoice_id === null ? null : { id: r.invoice_id, number: r.invoice_number === null ? null : Number(r.invoice_number) } });
   }
   for (const l of out.values()) l.settlement = settleLedger(l.charges, l.payments);
   return out;

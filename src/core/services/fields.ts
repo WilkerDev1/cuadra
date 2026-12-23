@@ -16,6 +16,7 @@ import {
 import { editDistance, normalizeSearch } from '../text';
 import type { AppliesTo, Field, FieldOption, FieldRole, FieldType, Id, IsoDate, Mutation } from '../types';
 import { mutate, readTx, type CoreDeps, type UowCtx } from '../uow';
+import { warnContactBalance } from './contacts';
 import { requireWorkspace } from './workspaces';
 import { assertMaxLength, MAX_LABEL_LENGTH } from './validation';
 
@@ -371,6 +372,7 @@ export function createFieldsService(deps: CoreDeps): FieldsService {
       const current = await requireOption(ctx.tx, optionId);
       if ((current.deactivated_at === null) === active) return toFieldOption(current);
       if (active) await assertOptionLabelFree(ctx.tx, current.field_id, current.label, optionId);
+      else await warnContactBalance(ctx, workspaceId, optionId);
       const now = ctx.clock.now().toISOString();
       const next: FieldOptionRecord = {
         ...current,

@@ -27,6 +27,7 @@ import { createReportsService, type ReportsService } from './services/reports';
 import { createSchedulesService, type SchedulesService } from './services/schedules';
 import { createSettingsService, type SettingsService } from './services/settings';
 import { createSignalsService, type SignalsService } from './services/signals';
+import { createContactsService, type ContactsService } from './services/contacts';
 import { createInvoicesService, type InvoicesService } from './services/invoices';
 import { createTaxesService, type TaxesService } from './services/taxes';
 import { createSplitsService, type SplitsService } from './services/splits';
@@ -89,6 +90,7 @@ export interface Cuadra {
   /** ITBIS y retenciones: tasas, lo que se propone y la posición del mes. */
   readonly taxes: TaxesService;
   /** Facturas, cotizaciones y notas de crédito: emitir, cobrar, anular y lo que falta por cobrar. */
+  readonly contacts: ContactsService;
   readonly invoices: InvoicesService;
   /** Qué documento respalda qué: NCF recibidos y propios. */
   readonly vouchers: VouchersService;
@@ -130,6 +132,7 @@ export function createCuadra(deps: CuadraDeps): Cuadra {
   const iterations = deps.pbkdf2Iterations;
   const reports = createReportsService(core);
   const signals = createSignalsService(core);
+  const queries = createQueriesService(core);
   const transactions = { ...createTransactionsService(core), ...createSplitsService(core) };
   return {
     workspaces: createWorkspacesService(core),
@@ -138,7 +141,7 @@ export function createCuadra(deps: CuadraDeps): Cuadra {
     batches: createBatchesService(core),
     bulk: createBulkService(core),
     fields: createFieldsService(core),
-    queries: createQueriesService(core),
+    queries,
     reports,
     views: createViewsService(core),
     audit: createAuditService(core),
@@ -157,6 +160,7 @@ export function createCuadra(deps: CuadraDeps): Cuadra {
     subscriptions: createSubscriptionsService(core),
     debts: createDebtsService(core),
     taxes: createTaxesService(core),
+    contacts: createContactsService(core, queries),
     invoices: createInvoicesService(core),
     vouchers: createVouchersService(core, transactions),
     forecast: createForecastService(core),
