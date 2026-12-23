@@ -42,21 +42,27 @@ export function incomeBlocks(s: IncomeStatement): StatementBlock[] {
   ];
 }
 
-export function balanceBlocks(s: BalanceSheet): StatementBlock[] {
+/**
+ * `from`: el periodo que se está mirando. El saldo de una cuenta se abre con lo que traía y lo de ese periodo, que da la
+ * misma cifra que abrirla desde siempre y no cambia de periodo a quien mira.
+ */
+export function balanceBlocks(s: BalanceSheet, from: IsoDate | null = null): StatementBlock[] {
+  const here = <F extends Figure>(f: F): F => (f.open.type === 'ledger' && from !== null ? { ...f, open: { ...f.open, from } } : f);
+  const kept = <S extends { lines: FigureLine[]; total: Figure }>(x: S): S => ({ ...x, lines: x.lines.map(here), total: here(x.total) });
   const side = (key: 'assets' | 'liabilities', title: string): StatementGroup => {
-    const sections = [s[key].current, s[key].nonCurrent].filter((x) => x.lines.length > 0);
+    const sections = [s[key].current, s[key].nonCurrent].filter((x) => x.lines.length > 0).map(kept);
     return {
-      type: 'group', key, title, close: `books.balance.${key}`, total: s[key].total,
+      type: 'group', key, title, close: `books.balance.${key}`, total: here(s[key].total),
       // Con una sola clase de plazo, partirla solo añade un renglón con la misma cifra.
       lines: sections.length === 1 ? sections[0]!.lines : [],
-      groups: sections.length < 2 ? [] : sections.map((x) => group(`${key}.${x.key}`, `books.balance.${x.key}`, `books.total.${x.key}`, x)),
+      groups: sections.length < 2 ? [] : sections.map((x) => group(`${key}.${x.key}`, `books.part.${key}.${x.key}`, `books.total.${key}.${x.key}`, x)),
     };
   };
   return [
     { ...side('assets', 'books.class.asset') },
     side('liabilities', 'books.class.liability'),
-    group('equity', 'books.class.equity', 'books.balance.equity', s.equity),
-    single('both', 'books.balance.liabilitiesAndEquity', s.liabilitiesAndEquity, 'double'),
+    group('equity', 'books.class.equity', 'books.balance.equity', kept(s.equity)),
+    single('both', 'books.balance.liabilitiesAndEquity', here(s.liabilitiesAndEquity), 'double'),
   ];
 }
 

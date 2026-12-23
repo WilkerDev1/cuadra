@@ -77,6 +77,7 @@ export default {
   'common.export.xlsxLabel': 'Exportar a Excel',
   'common.export.csvLabel': 'Exportar a CSV',
   'common.export.shareLabel': 'Compartir el archivo',
+  'common.export.menu': 'Exportar',
   'common.export.more': 'Otras formas de exportar',
   'common.export.saved': 'Guardado: {name}',
   'common.export.ready': '{name} está listo',
