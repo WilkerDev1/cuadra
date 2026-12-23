@@ -1,0 +1,159 @@
+// Crear o editar una cuenta: nombre, tipo y el saldo con el que empezó.
+import { useState, type FormEvent } from 'react';
+import { useParams } from 'react-router';
+import { accountTypeFromName } from '../../../app/data/accountType';
+import { errorMessage } from '../../../app/data/errorMessage';
+import { useAccounts, useCurrency, useMoneyParse, useTransaction, useWorkspaceId } from '../../../app/data/hooks';
+import { queryDefs } from '../../../app/data/queryDefs';
+import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
+import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
+import { entityPath } from '../../../app/registry/entities';
+import { useGo } from '../../../app/registry/navigation';
+import { useSheet } from '../../../app/registry/sheet';
+import { useToday } from '../../../app/state/day';
+import { Money, type AccountType, type AccountWithBalance, type Direction, type IsoDate, type Lock, type Transaction } from '../../../core';
+import { useT } from '../../../i18n';
+import { getLocale } from '../../../i18n/format';
+import { Banner, Button, ButtonGroup, DateField, Field, Input, Select, SheetSave, Skeleton } from '../../../ui';
+import { parseOpening, TYPE_ORDER } from '../logic/accounts';
+import '../accounts.css';
+
+export function Component() {
+  const t = useT();
+  const ws = useWorkspaceId();
+  const { accountId } = useParams();
+  const accounts = useAccounts({ includeArchived: true });
+  const account = accounts.data?.find((a) => a.id === accountId);
+  const openingId = account?.openingTransactionId ?? null;
+  const opening = useTransaction(openingId).data;
+  const locks = useCuadraQuery({ ...queryDefs.relations(ws, { type: 'movement', id: openingId ?? '' }), enabled: openingId !== null }).data?.locks;
+  if (accountId === undefined) return <Form />;
+  if (accounts.isPending || (openingId !== null && (opening === undefined || locks === undefined))) return <Skeleton rows={4} />;
+  if (account === undefined) return <Banner tone="info">{t('accounts.page.missing')}</Banner>;
+  return <Form key={account.id} account={account} opening={opening?.status === 'active' ? opening : undefined} lock={locks?.find((l) => l.op === 'amount' || l.op === 'date')} />;
+}
+
+interface Draft {
+  name: string;
+  type: AccountType;
+  opening: { amountMinor: number; direction: Direction; date: IsoDate } | null;
+}
+
+function Form({ account, opening, lock }: { account?: AccountWithBalance; opening?: Transaction | undefined; lock?: Lock | undefined }) {
+  const t = useT();
+  const go = useGo();
+  const ws = useWorkspaceId();
+  const sheet = useSheet();
+  const today = useToday();
+  const parse = useMoneyParse();
+  const currency = useCurrency();
+  // Con los separadores del formato elegido: es el mismo con el que se vuelve a leer al guardar.
+  const was = opening === undefined ? '' : Money.format(opening.amountMinor, { locale: getLocale(), currency, display: 'none' });
+  const [name, setName] = useState(account?.name ?? '');
+  const [picked, setType] = useState<AccountType | null>(account?.type ?? null);
+  const type = picked ?? accountTypeFromName(name);
+  const [amount, setAmount] = useState(was);
+  const [side, setDirection] = useState<Direction | null>(opening?.direction ?? null);
+  const direction = side ?? (type === 'card' ? 'out' : 'in');
+  const [date, setDate] = useState(opening?.date ?? today);
+  const [error, setError] = useState<{ field: 'name' | 'amount' | 'form'; message: string } | null>(null);
+
+  const create = useCuadraMutation(
+    (c, d: Draft) => c.accounts.create({ workspaceId: ws, name: d.name, type: d.type, ...(d.opening === null ? {} : { opening: d.opening }) }),
+    { successToast: (a) => ({ key: 'accounts.toast.created', params: { name: a.name } }), errorToast: false },
+  );
+  const update = useCuadraMutation(
+    async (c, d: Draft) => {
+      const saved = await c.accounts.update(account!.id, { name: d.name, type: d.type });
+      if (d.opening !== null) await c.transactions.setOpening(account!.id, d.opening);
+      return saved;
+    },
+    {
+      successToast: 'accounts.toast.saved',
+      undo: async (c) => {
+        await c.accounts.update(account!.id, { name: account!.name, type: account!.type });
+        if (opening !== undefined) await c.transactions.setOpening(account!.id, { amountMinor: opening.amountMinor, direction: opening.direction, date: opening.date });
+      },
+      errorToast: false,
+    },
+  );
+
+  const blocker = lock?.ref?.type === 'statement' ? entityPath(ws, 'reconciliation', lock.ref.id) : lock?.ref?.type === 'closing' ? entityPath(ws, 'closing', lock.ref.id) : null;
+  const touched = <T,>(set: (v: T) => void) => (v: T) => {
+    set(v);
+    sheet.setDirty(true);
+  };
+  const fail = (field: 'name' | 'amount' | 'form', message: string) => {
+    setError({ field, message });
+    document.getElementById(`acc-${field}`)?.focus();
+  };
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    if (name.trim() === '') return fail('name', t('errors.name_required'));
+    let next: Draft['opening'] = null;
+    if (lock === undefined && (amount.trim() !== '' || opening !== undefined)) {
+      // Vaciarlo es decir que empezó en cero.
+      const r = parseOpening({ amount: amount.trim() === '' ? '0' : amount, direction, date }, parse);
+      if (!r.ok) return fail('amount', t(`accounts.error.${r.error}`));
+      const same = opening === undefined ? r.value.amountMinor === 0 : r.value.amountMinor === opening.amountMinor && direction === opening.direction && date === opening.date;
+      if (!same) next = r.value;
+    }
+    const draft = { name: name.trim(), type, opening: next };
+    const onError = (err: unknown) => fail('form', errorMessage(err, t));
+    if (account === undefined) {
+      create.mutate(draft, { onError, onSuccess: (r) => { sheet.setDirty(false); go(`/e/${ws}/cuentas/${r.value.id}`, { replace: true }); } });
+    } else {
+      update.mutate(draft, { onError, onSuccess: () => { sheet.setDirty(false); sheet.back(); } });
+    }
+  };
+
+  return (
+    <form className="acc-form" onSubmit={submit} noValidate>
+      {error?.field === 'form' ? (
+        <div id="acc-form" tabIndex={-1}>
+          <Banner tone="error">{error.message}</Banner>
+        </div>
+      ) : null}
+      <Field id="acc-name" label={t('accounts.field.name')} error={error?.field === 'name' ? error.message : undefined}>
+        <Input value={name} maxLength={60} placeholder={t('accounts.field.namePlaceholder')} autoComplete="off" enterKeyHint="next" onChange={(e) => touched(setName)(e.currentTarget.value)} />
+      </Field>
+      <Field label={t('accounts.field.type')}>
+        <Select value={type} onChange={(v) => touched(setType)(v as AccountType)} options={TYPE_ORDER.map((value) => ({ value, label: t(`accounts.type.${value}`) }))} />
+      </Field>
+      {lock !== undefined ? (
+        <Banner tone="info" {...(blocker === null ? {} : { action: <Button onClick={() => go(blocker)}>{t('accounts.opening.lockedOpen')}</Button> })}>
+          {t(lock.code === 'period_closed' ? 'accounts.opening.lockedClosing' : 'accounts.opening.lockedStatement')}
+        </Banner>
+      ) : (
+        <>
+          <Field id="acc-amount" label={t(account !== undefined ? 'accounts.opening.amount' : direction === 'out' ? 'accounts.opening.owed' : 'accounts.opening.now')} aside={account === undefined ? t('accounts.opening.optional') : undefined} error={error?.field === 'amount' ? error.message : undefined}>
+            <Input value={amount} inputMode="decimal" prefix={currency.symbol ?? currency.code} autoComplete="off" enterKeyHint="done" onChange={(e) => touched(setAmount)(e.currentTarget.value)} />
+          </Field>
+          {amount.trim() === '' ? null : (
+            <>
+              <ButtonGroup<Direction>
+                fullWidth
+                label={t('accounts.opening.direction')}
+                value={direction}
+                onChange={touched(setDirection)}
+                options={[
+                  { value: 'in', label: t('accounts.opening.positive') },
+                  { value: 'out', label: t('accounts.opening.negative') },
+                ]}
+              />
+              <Field label={t('accounts.opening.date')}>
+                <DateField value={date} today={today} onChange={touched(setDate)} />
+              </Field>
+            </>
+          )}
+        </>
+      )}
+      <SheetSave>
+        <Button type="submit" variant="primary" size="lg" fullWidth loading={create.isPending || update.isPending}>
+          {t(account === undefined ? 'accounts.form.create' : 'accounts.form.save')}
+        </Button>
+      </SheetSave>
+    </form>
+  );
+}

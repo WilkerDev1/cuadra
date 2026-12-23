@@ -8,4 +8,7 @@ export default {
   backup_verified: 'Respaldo comprobado',
   backup_first: 'Respaldo comprobado. Guárdalo fuera de este equipo.',
   setup_done: 'Todo listo para anotar',
+  cash_matched: 'La caja cuadra',
+  statement_balanced: 'Diferencia cero',
+  statement_done: '{name} conciliada hasta el {date}',
 } as const;

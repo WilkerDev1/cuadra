@@ -13,6 +13,7 @@ export const ACTION_GROUPS = {
   edit: ['edit', 'merge', 'budget', 'reserve', 'attach', 'detach'],
   void: ['void', 'batch_void'],
   restore: ['restore', 'batch_restore'],
+  check: ['count', 'reconcile'],
   structure: ['config', 'archive', 'unarchive', 'template_apply'],
   system: ['demo_seed', 'backup_restore', 'workspace_import'],
 } as const satisfies Record<string, readonly AuditAction[]>;
@@ -20,7 +21,7 @@ export type ActionGroup = keyof typeof ACTION_GROUPS;
 export const ACTION_GROUP_KEYS = Object.keys(ACTION_GROUPS) as ActionGroup[];
 
 /** Tipos de elemento que escribe el núcleo en el historial. */
-export const ENTITY_TYPES = ['transaction', 'transfer', 'batch', 'account', 'field', 'option', 'view', 'workspace', 'settings'] as const;
+export const ENTITY_TYPES = ['transaction', 'transfer', 'batch', 'account', 'cash_count', 'statement', 'field', 'option', 'view', 'workspace', 'settings'] as const;
 export type EntityKey = (typeof ENTITY_TYPES)[number];
 
 export interface AuditFilters {
@@ -171,7 +172,7 @@ export function dayHeading(day: IsoDate, today: IsoDate): string {
   return new Intl.DateTimeFormat('es-DO', { weekday: 'long', timeZone: 'UTC' }).format(new Date(Date.UTC(y, m - 1, d, 12)));
 }
 
-export type LinkKind = 'transaction' | 'transfer' | 'batch' | 'account';
+export type LinkKind = 'transaction' | 'transfer' | 'batch' | 'account' | 'count';
 
 /** A qué pantalla lleva la entrada (movimiento, lote o cuenta); `null` si no hay a dónde. */
 export function entryTarget(e: AuditEntry, wsId: Id): { to: string; kind: LinkKind } | null {
@@ -190,6 +191,8 @@ export function entryTarget(e: AuditEntry, wsId: Id): { to: string; kind: LinkKi
     }
     case 'account':
       return e.entityId === null ? null : { to: hrefFor({ type: 'account', id: e.entityId }, wsId), kind: 'account' };
+    case 'cash_count':
+      return e.entityId === null ? null : { to: hrefFor({ type: 'count', id: e.entityId }, wsId), kind: 'count' };
     default:
       return null;
   }

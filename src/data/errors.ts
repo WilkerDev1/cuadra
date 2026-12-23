@@ -19,6 +19,10 @@ export const TRIGGER_ERROR_CODES = [
   'invoice_issued',
   'statement_done',
   'movement_reconciled',
+  'split_mismatch',
+  'tax_not_applicable',
+  'schedule_invalid',
+  'san_invalid',
 ] as const satisfies readonly ErrorCode[];
 
 const TRIGGER_CODE_PATTERN = new RegExp(`(?:^|[\\s:])(${TRIGGER_ERROR_CODES.join('|')})\\s*$`);

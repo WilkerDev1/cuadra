@@ -36,6 +36,13 @@ describe('derivación', () => {
     ]);
   });
 
+  it('la venta del día deducida al contar es una venta; el ajuste de un conteo, un sobrante', async () => {
+    k = await booksKit();
+    await k.cuadra.cash.count({ accountId: k.acc['caja']!, countedMinor: 9_000, mode: 'day_sales' });
+    await k.cuadra.cash.count({ accountId: k.acc['caja']!, countedMinor: 9_050, adjustment: {} });
+    expect(await netByKey(k)).toEqual({ Caja: 9_050, sales: -9_000, cash_over_short: -50 });
+  });
+
   it('fiado, compra a crédito, abono con interés y abono de más', async () => {
     k = await booksKit();
     const { debts } = k.cuadra;

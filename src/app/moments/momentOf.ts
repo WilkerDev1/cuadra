@@ -17,6 +17,9 @@ const LEVEL = {
   import_done: 'confirm',
   backup_verified: 'confirm',
   setup_done: 'confirm',
+  cash_matched: 'confirm',
+  statement_balanced: 'confirm',
+  statement_done: 'celebrate',
 } as const satisfies Record<string, MomentLevel>;
 
 export type MomentKind = keyof typeof LEVEL;
@@ -66,6 +69,12 @@ export const backupVerified = ({ verified, first }: { verified: boolean; first: 
 /** El espacio quedó creado y se puede anotar. */
 export const setupDone = (workspaceId: Id): Moment => moment('setup_done', { subjectId: workspaceId });
 
+/** Lo contado y lo que dice el libro son lo mismo. */
+export const cashMatched = (accountId: Id): Moment => moment('cash_matched', { subjectId: accountId, stamp: true });
+
+/** Se terminó una conciliación. El sello ya estaba puesto desde que la diferencia llegó a cero. */
+export const statementDone = (statementId: Id, params: { name: string; date: string }): Moment => moment('statement_done', { subjectId: statementId, stamp: true, params });
+
 // ── Lo que dice el libro ──────────────────────────────────────────────────────────────
 
 export interface MomentContext {
@@ -86,15 +95,14 @@ export function isUnattended(reason: string): boolean {
 /**
  * El momento que trae un cambio del libro, o `null`.
  *
- * Todavía es siempre `null`: el evento ya trae `facts` (la deuda llegó a cero, la factura se cobró, la conciliación
- * quedó sin diferencia), pero las pantallas que los provocan siguen diciéndolo con su aviso, y un hecho tiene una sola
- * respuesta. El motivo (`reason`) no sirve en su lugar: `debts.settle` no dice si se pagó o se perdonó, y
- * `backup.markVerified` suena también al restaurar.
+ * Lo saca de `facts`: umbrales que el núcleo sabe que se cruzaron. El motivo (`reason`) no sirve en su lugar:
+ * `debts.settle` no dice si se pagó o se perdonó, y `backup.markVerified` suena también al restaurar.
  *
- * AQUÍ SE ENCHUFAN LOS HECHOS, uno a uno y a la vez que se quita el aviso de su pantalla:
+ * Faltan la deuda, la factura y la meta: sus pantallas siguen diciéndolo con su aviso, y un hecho tiene una sola
+ * respuesta. AQUÍ SE ENCHUFAN, uno a uno y a la vez que se quita ese aviso:
  *   1. añadir el tipo a `LEVEL` y su texto a `moments.ts`;
- *   2. escribir su constructor arriba, con sello solo si se compararon dos cifras (la conciliación y el lote sí; una
- *      deuda o una factura en cero, no);
+ *   2. escribir su constructor, con sello solo si se compararon dos cifras (la conciliación y el lote sí; una deuda o
+ *      una factura en cero, no);
  *   3. devolverlo desde `factOf`.
  * `MomentProvider` ya escucha los cambios y reproduce lo que salga de esta función.
  */
@@ -103,6 +111,7 @@ export function momentOf(e: ChangeEvent, ctx: MomentContext): Moment | null {
   return fact === null ? null : grade(fact, ctx);
 }
 
-function factOf(_e: ChangeEvent): Moment | null {
+function factOf(e: ChangeEvent): Moment | null {
+  for (const f of e.facts) if (f.fact === 'statement_balanced') return moment('statement_balanced', { subjectId: f.statementId, stamp: true });
   return null;
 }

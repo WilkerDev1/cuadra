@@ -198,6 +198,7 @@ export default {
   'audit.cash.match': 'Se contó «{name}» y cuadró',
   'audit.cash.count': 'Se contó «{name}» y no cuadró',
   'audit.cash.adjusted': 'Se contó «{name}» y se anotó el ajuste n.º {seq}',
+  'audit.cash.sold': 'Se contó «{name}» y se anotó la venta del día, n.º {seq}',
   'audit.statement.start': 'Se empezó a conciliar «{name}» hasta el {through}',
   'audit.statement.record': '{count, plural, one {Se anotó # movimiento desde el estado de cuenta de «{name}»} other {Se anotaron # movimientos desde el estado de cuenta de «{name}»}}',
   'audit.statement.group': 'Se emparejaron {count} líneas del banco con un movimiento en «{name}»',
