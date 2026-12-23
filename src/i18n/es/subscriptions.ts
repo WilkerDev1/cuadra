@@ -2,14 +2,14 @@
 export default {
   'subscriptions.title': 'Suscripciones',
   'subscriptions.add': 'Nueva',
-  'subscriptions.month': 'Al mes',
+  'subscriptions.month': 'Suscripciones al mes',
   'subscriptions.year': '{amount} al año',
   'subscriptions.empty': '¿Cuáles pagas?',
   'subscriptions.error': 'No se pudieron leer las suscripciones.',
   'subscriptions.retry': 'Reintentar',
 
   'subscriptions.found': '¿Las sigues pagando?',
-  'subscriptions.found.meta': '{amount}, {every}',
+  'subscriptions.found.meta': '{amount} · {every}',
   'subscriptions.found.yes': 'Sí',
   'subscriptions.found.no': 'No es una suscripción: {name}',
   'subscriptions.toast.added': '{name} ya está en tus suscripciones',

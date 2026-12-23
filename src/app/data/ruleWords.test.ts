@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ScheduleRule } from '../../core';
 import { t } from '../../i18n';
-import { ruleWords } from './ruleWords';
+import { endWords, ruleWords } from './ruleWords';
 
 const rule = (over: Partial<ScheduleRule>): ScheduleRule => ({ freq: 'month', every: 1, days: [5], weekend: 'keep', startDate: '2026-01-05', endDate: null, maxTimes: null, ...over });
 
@@ -17,7 +17,15 @@ describe('con palabras', () => {
     [{ freq: 'day', every: 1, days: null }, 'Todos los días'],
     [{ freq: 'day', every: 10, days: null }, 'Cada 10 días'],
     [{ freq: 'year', days: null, startDate: '2026-02-14' }, 'Cada 14 de febrero'],
+    [{ freq: 'day', days: null, startDate: '2027-01-09', endDate: '2027-01-09' }, 'Una sola vez'],
+    [{ maxTimes: 1 }, 'Una sola vez'],
   ] as const)('%o', (over, words) => {
     expect(ruleWords(rule(over as Partial<ScheduleRule>), t)).toBe(words);
+  });
+
+  it('cuándo acaba, menos lo que es de una sola vez, que ya lo dice', () => {
+    expect(endWords(rule({ endDate: '2026-06-05' }), t)).toBe('hasta el 5 jun 2026');
+    expect(endWords(rule({}), t)).toBeNull();
+    expect(endWords(rule({ maxTimes: 1 }), t)).toBeNull();
   });
 });

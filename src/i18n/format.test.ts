@@ -4,7 +4,7 @@ import {
   formatDayHeader,
   formatMoney,
   formatPeriod,
-  formatRelativeDay,
+  formatRelativeDay, formatShortDate,
   minorToDecimalString,
 } from './format';
 
@@ -38,6 +38,12 @@ describe('formatMoney', () => {
 describe('fechas', () => {
   it('formatDate', () => {
     expect(formatDate('2026-11-26')).toBe('26 nov 2026');
+  });
+  it('formatShortDate calla el año mientras no haga falta', () => {
+    expect(formatShortDate('2026-01-05', '2026-12-23')).toBe('5 ene');
+    expect(formatShortDate('2027-01-05', '2026-12-23')).toBe('5 ene');
+    expect(formatShortDate('2027-12-05', '2026-12-23')).toBe('5 dic 2027');
+    expect(formatShortDate('2025-12-05', '2026-12-23')).toBe('5 dic 2025');
   });
   it('formatDayHeader', () => {
     expect(formatDayHeader('2026-11-26', '2026-11-26')).toBe('Hoy');
