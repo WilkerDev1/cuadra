@@ -88,6 +88,8 @@ export default {
   'errors.statement_file_invalid': 'No se reconoce ese extracto. Prueba con el CSV, el Excel o el OFX del banco.',
   'errors.movement_reconciled': 'Ese movimiento ya está conciliado.',
   'errors.ledger_code_used': 'Ese código ya lo usa otra cuenta.',
+  'errors.ledger_code_invalid': 'El código son números separados por puntos y empieza por el de su clase.',
+  'errors.ledger_class_mismatch': 'Una tarjeta va a una cuenta de pasivo. El resto del dinero, a una de activo.',
   'errors.ledger_account_in_use': 'Esa cuenta del catálogo tiene movimientos.',
   'errors.ledger_account_locked': 'El dinero se mueve con movimientos, no con asientos.',
   'errors.journal_unbalanced': 'El debe y el haber no suman lo mismo.',

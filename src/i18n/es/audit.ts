@@ -106,6 +106,15 @@ export default {
   'audit.signal.review_note': 'Se marcó una señal como revisada: {note}',
   'audit.signal.unreview': 'Una señal volvió a quedar sin revisar',
 
+  // ── Libros ──
+  'audit.books.create': 'Se creó la cuenta {code} {name} del catálogo',
+  'audit.books.edit': 'Se cambió la cuenta {code} {name} del catálogo',
+  'audit.books.archive': 'Se archivó la cuenta {code} {name} del catálogo',
+  'audit.books.unarchive': 'Se recuperó la cuenta {code} {name} del catálogo',
+  'audit.books.link': '«{label}» ahora va a la cuenta {code} {name}',
+  'audit.books.entry': 'Se anotó el asiento n.º {number}: {memo}',
+  'audit.books.void': 'Se anuló el asiento n.º {number}: {reason}',
+
   // ── Ajustes ──
   'audit.settings': 'Se cambiaron los ajustes',
 } as const;

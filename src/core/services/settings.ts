@@ -1,6 +1,7 @@
 // Ajustes de instalación y por espacio (ARCHITECTURE.md 3.5). Viven en `settings` como JSON; las claves
 // `sys.*` son internas (modo mantenimiento) y este servicio no las expone. Cada clave tiene valor por
 // defecto y validación de tipo, para que un valor raro no llegue nunca a la interfaz.
+import { isFiscalMonth } from '../books/fiscal';
 import { DomainError } from '../errors';
 import type { Id, Timestamp } from '../types';
 import { mutate, type CoreDeps } from '../uow';
@@ -22,6 +23,8 @@ export interface WorkspaceSettingsMap {
   'capture.lastAccountId': Id | null;
   'home.cards': string[]; // ids de HomeCardDef visibles y su orden
   'ledger.columns': Id[];
+  /** Mes en que empieza el año fiscal, 1 a 12. */
+  'books.fiscalYearStart': number;
 }
 
 export interface SettingsService {
@@ -64,6 +67,7 @@ export const WORKSPACE_SETTINGS_SPEC: { [K in keyof WorkspaceSettingsMap]: Spec<
   'capture.lastAccountId': { fallback: null, valid: isNullableString },
   'home.cards': { fallback: [], valid: isStringArray },
   'ledger.columns': { fallback: [], valid: isStringArray },
+  'books.fiscalYearStart': { fallback: 1, valid: isFiscalMonth },
 };
 
 function specOf(table: Record<string, Spec<unknown>>, key: string): Spec<unknown> {
