@@ -100,7 +100,8 @@ export function useControlProps(id: string | undefined, describedBy: string | un
   // Sin esto, un control con id propio dentro de un `Field` se queda sin nombre: la etiqueta apunta a un id que no existe.
   useLayoutEffect(() => (stray ? claim?.(id) : undefined), [stray, id, claim]);
   return {
-    id: id ?? ctx?.id,
+    // Manda el del `Field`: con otro, su etiqueta no nombraría a nadie.
+    id: ctx?.id ?? id,
     'aria-describedby': [ctx?.describedBy, describedBy].filter(Boolean).join(' ') || undefined,
     'aria-invalid': invalid === true || ctx?.invalid === true ? true : undefined,
   };
