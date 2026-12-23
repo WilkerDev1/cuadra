@@ -166,6 +166,7 @@ function Data({ tx, incomplete }: { tx: Transaction; incomplete: (fields: readon
   const money = useMoneyFormat();
   const taxesOn = useModule('taxes');
   const { accounts, fields } = useLookups();
+  const voucher = useCuadraQuery({ ...queryDefs.voucherOf(ws, tx.id), enabled: taxesOn && tx.kind !== 'transfer' }).data?.voucher;
   const rows: DetailRow[] = [];
   if (tx.status === 'voided') {
     const reason = t('ledger.void.reason');
@@ -197,6 +198,8 @@ function Data({ tx, incomplete }: { tx: Transaction; incomplete: (fields: readon
   if (taxesOn)
     for (const x of tx.taxes)
       rows.push({ id: `tax:${x.taxId}`, label: ctx.nameOf?.('tax', x.taxId) ?? t('auditlog.path.tax'), value: money(x.amountMinor), href: hrefOf(movementsHref(ws, { period: monthOf(tx.date), taxIds: [x.taxId] })) });
+  // Lo que dice su comprobante (ITBIS impreso, propina, pago al exterior) se corrige en Impuestos.
+  if (taxesOn && voucher?.number != null) rows.push({ id: 'voucher', label: t('taxes.voucher.data'), value: t('taxes.voucher.open'), href: hrefOf(`/e/${ws}/impuestos/comprobante/${tx.id}`) });
   if (tx.notes !== '') rows.push({ id: 'notes', label: t('ledger.field.notes'), value: tx.notes });
   return <DetailData rows={rows} />;
 }

@@ -7,23 +7,25 @@ import { addDays, monthRange } from '../../dates';
 import { holidaysOf, isBusinessDay, lastBusinessDay, nthBusinessDay, onOrNextBusinessDay, shiftMonth } from './holidays';
 import type { FiscalProfile, IsoDate, ProfileQuestion } from './types';
 
-export type ObligationKey =
-  | 'tss' // seguridad social
-  | 'infotep'
-  | 'ir3' // retenciones de salarios
-  | 'ir13' // su resumen anual
-  | 'ir17' // otras retenciones
-  | '606'
-  | '607'
-  | '608'
-  | '609'
-  | 'it1' // ITBIS
-  | 'advance' // anticipo del ISR
-  | 'ir1'
-  | 'ir2'
-  | 'assets' // impuesto a los activos
-  | 'rst'
-  | 'rst_quota';
+export const OBLIGATION_KEYS = [
+  'tss', // seguridad social
+  'infotep',
+  'ir3', // retenciones de salarios
+  'ir13', // su resumen anual
+  'ir17', // otras retenciones
+  '606',
+  '607',
+  '608',
+  '609',
+  'it1', // ITBIS
+  'advance', // anticipo del ISR
+  'ir1',
+  'ir2',
+  'assets', // impuesto a los activos
+  'rst',
+  'rst_quota',
+] as const;
+export type ObligationKey = (typeof OBLIGATION_KEYS)[number];
 
 /** Lo que conviene explicar junto a la fecha. El texto lo pone la interfaz. */
 export type ObligationNote =

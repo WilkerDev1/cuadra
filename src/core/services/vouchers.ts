@@ -2,6 +2,7 @@
 // (voucher-store.ts). Este servicio es para lo demás: decir que una compra no tiene comprobante, ponerlo a un cargo a
 // crédito, corregir su fecha o el mes en que se informa, y que un mismo papel respalde varias cosas.
 import { isIsoDate, monthRange } from '../dates';
+import { SERVICE_DETAILS } from '../fiscal/do/exports/f609';
 import { assertOpenDates, closedThrough } from '../integrity/period';
 import { DomainError } from '../errors';
 import { Money } from '../money';
@@ -134,6 +135,12 @@ function assertExtra(extra: NonNullable<VoucherDetails['extra']>): void {
     if (v !== undefined && !list.includes(v)) throw bad(k, v);
   }
   if (extra.proportionalMinor !== undefined && !Money.isValidAmount(extra.proportionalMinor)) throw bad('proportionalMinor', extra.proportionalMinor);
+  const f = extra.foreign;
+  if (f === undefined) return;
+  if (typeof f.country !== 'string' || !/^(\d{3})?$/.test(f.country)) throw bad('foreign.country', f.country);
+  if (f.serviceDetail !== null && !SERVICE_DETAILS.has(f.serviceDetail)) throw bad('foreign.serviceDetail', f.serviceDetail);
+  if (f.person !== undefined && f.person !== 'natural' && f.person !== 'company') throw bad('foreign.person', f.person);
+  if (f.concept !== undefined && !['royalties', 'digital', 'other'].includes(f.concept)) throw bad('foreign.concept', f.concept);
 }
 
 function cleanDetails(d: VoucherDetails): VoucherDetails {

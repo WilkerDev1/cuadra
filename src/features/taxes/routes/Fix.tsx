@@ -2,21 +2,25 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router';
 import { useCurrency, useWorkspaceId } from '../../../app/data/hooks';
+import { MoneyInput } from '../../../app/data/MoneyInput';
 import { monthReady, playMoment, useMoment } from '../../../app/moments';
-import { hrefFor, hrefOf } from '../../../app/registry/links';
+import { hrefFor, hrefOf, resolveTo } from '../../../app/registry/links';
 import { useGo } from '../../../app/registry/navigation';
 import { useSheet } from '../../../app/registry/sheet';
-import { guessTaxId, parseVoucher, shiftMonth, suggestPurchaseType, type FiscalIssue, type FiscalMonth, type Id } from '../../../core';
+import { guessTaxId, parseVoucher, shiftMonth, suggestPurchaseType, type ContactDetail, type FiscalIssue, type FiscalMonth, type Id, type Minor, type VoucherExtra } from '../../../core';
 import { useT } from '../../../i18n';
 import { AmountText, Button, DoneMark, Field, FieldGroup, Input, List, ListItem, Meter, Select, SheetSave, Skeleton } from '../../../ui';
 import { useFixes } from '../actions';
-import { Failed } from '../components/bits';
+import { Failed, useFocusWhenLost } from '../components/bits';
+import { BoxField, ForeignFields, useForeign } from '../components/VoucherData';
 import { useVoucherEntry, VoucherField } from '../components/VoucherField';
 import { obligationHref, taxDefs, taxHref, useFiscalMonth, useTax } from '../data';
-import { correctable, currentFix, fixesOf, fixKey, isForm, subjectOf, toFile, type Fix } from '../model';
+import { correctable, currentFix, fixesOf, fixKey, isForm, paperOf, subjectOf, toFile, type Fix } from '../model';
 import { VOID_CODES, useTypeOptions, useTaxWords } from '../words';
 import '../taxes.css';
 
+/** Lo que frena un archivo y se corrige en los datos del comprobante. */
+const PRINTED = /^(vat_|tip_)/;
 /** Lo dejado para luego, por espacio y mes: abrir un movimiento y volver no lo olvida. */
 const LATER = new Map<string, ReadonlySet<string>>();
 
@@ -41,30 +45,36 @@ export function Component() {
   useEffect(() => {
     if (month !== undefined) setTitle(t('taxes.fix.titleOf', { month: words.month(month) }));
   }, [month, setTitle, t, words]);
-  // Cuántos había al abrir: para ver que esto se acaba. Si aparece otro, el total crece.
-  const most = useRef(0);
+  // La cuenta es por movimiento, no por aviso: poner un comprobante puede destapar el dato que le falta, y eso es el mismo
+  // que se estaba mirando. Así se sigue con él y la barra no vuelve atrás.
+  const seen = useRef(new Set<string>());
+  const here = useRef<string | null>(null);
   if (q.isError) return <Failed retry={() => void q.refetch()} />;
   if (q.data === undefined || month === undefined) return <Skeleton rows={4} />;
   const list = fixesOf(q.data);
-  most.current = Math.max(most.current, list.length);
-  const fix = currentFix(list, later, asked);
-  if (fix === null) return <Finished m={q.data} left={list.length} worked={most.current > list.length} again={() => { LATER.delete(place); setLater(new Set()); }} />;
+  for (const f of list) seen.current.add(paperOf(f));
+  const fix = currentFix(list, later, asked, here.current);
+  here.current = fix === null ? null : paperOf(fix);
+  const open = new Set(list.map(paperOf));
+  if (fix === null) return <Finished m={q.data} left={list.length} worked={seen.current.size > open.size} again={() => { LATER.delete(place); setLater(new Set()); }} />;
   const skip = () => {
     const next = new Set([...later, fixKey(fix)]);
     LATER.set(place, next);
+    here.current = null;
     setLater(next);
   };
-  const waiting = list.filter((f) => later.has(fixKey(f))).length;
-  const at = most.current - list.length + waiting + 1;
+  const waiting = list.filter((f) => later.has(fixKey(f)));
+  const total = seen.current.size;
+  const at = Math.min(total, total - open.size + new Set(waiting.map(paperOf)).size + 1);
   return (
     <div className="tx-fix">
-      {most.current < 2 ? null : (
+      {total < 2 ? null : (
         <div className="tx-fix__at">
-          <span className="num">{t('taxes.fix.at', { n: at, of: most.current })}</span>
-          <Meter value={(at - 1) / most.current} />
+          <span className="num">{t('taxes.fix.at', { n: at, of: total })}</span>
+          <Meter value={(at - 1) / total} />
         </div>
       )}
-      <Step key={fixKey(fix)} fix={fix} m={q.data} skip={skip} last={list.length - waiting === 1} />
+      <Step key={fixKey(fix)} fix={fix} m={q.data} skip={skip} last={list.length - waiting.length === 1} />
     </div>
   );
 }
@@ -78,6 +88,7 @@ function Finished({ m, left, worked, again }: { m: FiscalMonth; left: number; wo
   const name = words.month(m.month);
   const ready = left === 0;
   const play = useMoment('month_ready', null) === 'play';
+  const heading = useFocusWhenLost<HTMLHeadingElement>(null, true);
   useEffect(() => {
     if (ready && worked) playMoment(monthReady(name));
   }, [ready, worked, name]);
@@ -85,7 +96,7 @@ function Finished({ m, left, worked, again }: { m: FiscalMonth; left: number; wo
   return (
     <div className="tx-finished">
       <DoneMark size="5rem" play={play} />
-      <h3 className="t-headline">{ready ? t('taxes.fix.ready', { month: name }) : t('taxes.fix.left', { n: left })}</h3>
+      <h3 ref={heading} className="t-headline">{ready ? t('taxes.fix.ready', { month: name }) : t('taxes.fix.left', { n: left })}</h3>
       <SheetSave>
         <div className="tx-do">
           {next === undefined || !ready ? null : <Button variant="primary" size="lg" fullWidth onClick={() => go(obligationHref(ws, next, m.month), { replace: true })}>{t('taxes.fix.see', { name: words.name(next) })}</Button>}
@@ -104,10 +115,14 @@ interface StepProps<F extends Fix = Fix> {
   /** No queda otro detrás. */
   last: boolean;
 }
+/** Lo que cambia un papel o los impuestos de un movimiento: en un periodo cerrado ya no se puede. */
+const LOCKS: ReadonlySet<string> = new Set(['add_voucher', 'edit_number', 'set_modifies', 'vat_to_cost', 'confirm_estimate', 'set_withholding_box', 'voucher_data', 'edit_tax']);
+
 function Step(props: StepProps) {
-  const { fix } = props;
+  const { fix, m } = props;
   if (!('data' in fix)) return <TaxIdStep {...props} contactId={null} />;
   const step = { ...props, fix };
+  if (m.closedThrough !== null && fix.date <= m.closedThrough && LOCKS.has(fix.fix.do)) return <ClosedStep {...step} />;
   switch (fix.fix.do) {
     case 'add_voucher':
     case 'edit_number':
@@ -124,6 +139,12 @@ function Step(props: StepProps) {
       return <ConfirmStep {...step} voucherId={fix.fix.voucherId} />;
     case 'void_unused':
       return <GapStep {...step} from={fix.fix.from} to={fix.fix.to} />;
+    case 'set_withholding_box':
+      return <BoxStep {...step} voucherId={fix.fix.voucherId} />;
+    case 'voucher_data':
+      return <ForeignStep {...step} voucherId={fix.fix.voucherId} />;
+    case 'card_withheld':
+      return <CardStep {...step} suggestedMinor={fix.fix.suggestedMinor} />;
     default:
       return <OpenStep {...step} />;
   }
@@ -136,9 +157,11 @@ function Frame({ fix, title, children, save, saveLabel, busy, other, skip, last 
     e.preventDefault();
     save();
   };
+  // El paso anterior se fue con el foco dentro: que caiga en este.
+  const heading = useFocusWhenLost<HTMLHeadingElement>(null, true);
   return (
     <form className="tx-step" onSubmit={submit} noValidate>
-      <h3>{title}</h3>
+      <h3 ref={heading}>{title}</h3>
       {'data' in fix ? <Paper i={fix} /> : null}
       {children}
       <SheetSave>
@@ -159,7 +182,7 @@ function Paper({ i }: { i: FiscalIssue }) {
   const currency = useCurrency();
   const words = useTaxWords();
   const t = useT();
-  if (i.code === 'own_gap') return null;
+  if (i.code === 'own_gap' || i.code === 'card_withheld' || i.code === 'it1_check') return null;
   const count = Number(i.data['count'] ?? 1);
   const subject = subjectOf(i);
   const who = i.code === 'untyped' && count > 1 ? t('taxes.fix.purchases', { n: count }) : subject.who;
@@ -380,26 +403,132 @@ function GapStep({ fix, skip, last, from, to }: StepProps<FiscalIssue> & { from:
   );
 }
 
-/** Lo que solo se arregla en su ficha. */
+/** Lo que solo se arregla en su ficha, en los datos del comprobante o en la hoja. */
 function OpenStep({ fix, skip, last, m }: StepProps<FiscalIssue>) {
   const t = useT();
   const go = useGo();
   const ws = useWorkspaceId();
   const words = useTaxWords();
   const { ref } = fix;
-  const { base, amount, expected, total, notes } = fix.data;
+  const { base, amount, expected, total, notes, file } = fix.data;
   const said =
     fix.code === 'vat_unusual' ? t('taxes.fix.unusual', { base: words.money(Number(base)), amount: words.money(Number(amount)), expected: words.money(Number(expected)) })
     : fix.code === 'notes_exceed' ? t('taxes.fix.exceed', { total: words.money(Number(total)), notes: words.money(Number(notes)) })
+    : fix.code === 'withheld_ecf' ? t('taxes.fix.ecfWhy')
     : null;
+  // El ITBIS y la propina de un movimiento se corrigen en los datos de su comprobante, sin rehacerlo.
+  const printed = ref?.type === 'movement' && (fix.code === 'vat_unusual' || (typeof file === 'string' && PRINTED.test(file)));
+  const [label, run] =
+    fix.fix.do === 'review_sheet' ? [t('taxes.fix.sheet'), () => go(taxHref(ws, 'it1', m.month))]
+    : ref === null ? [t('taxes.fix.openOther'), () => go(taxHref(ws, '', m.month))]
+    : printed ? [t('taxes.voucher.fix'), () => go(taxHref(ws, `comprobante/${ref.id}`, m.month))]
+    : [t(ref.type === 'movement' ? 'taxes.fix.open' : 'taxes.fix.openOther'), () => go(hrefFor(ref, ws))];
   return (
-    <Frame fix={fix} title={words.issue(fix)} save={() => (ref === null ? go(taxHref(ws, '', m.month)) : go(hrefFor(ref, ws)))} saveLabel={t(ref?.type === 'movement' ? 'taxes.fix.open' : 'taxes.fix.openOther')} busy={false} skip={skip} last={last}>
+    <Frame fix={fix} title={words.issue(fix)} save={run} saveLabel={label} busy={false} skip={skip} last={last}>
       {said === null ? null : <p>{said}</p>}
       {fix.others.length === 0 ? null : (
         <List label={t('taxes.fix.others')}>
           {fix.others.map((o, i) => <ListItem key={o.id} title={t('taxes.fix.other', { n: i + 2 })} chevron href={hrefOf(hrefFor(o, ws))} onOpen={() => go(hrefFor(o, ws))} />)}
         </List>
       )}
+    </Frame>
+  );
+}
+
+/** El mes está cerrado: se ve qué falta y por qué no se puede poner aquí. */
+function ClosedStep({ fix, skip, last }: StepProps<FiscalIssue>) {
+  const t = useT();
+  const go = useGo();
+  const ws = useWorkspaceId();
+  const words = useTaxWords();
+  const number = fix.data['number'];
+  return (
+    <Frame fix={fix} title={words.issue(fix)} save={() => go(resolveTo('workspace', 'cierres', ws))} saveLabel={t('taxes.voucher.closings')} busy={false} skip={skip} last={last} {...useOpen(fix)}>
+      <FieldGroup>
+        <Field label={t('taxes.col.number')} lock={t('taxes.voucher.closed')}>
+          <Input value={typeof number === 'string' ? number : ''} readOnly className="num" />
+        </Field>
+      </FieldGroup>
+    </Frame>
+  );
+}
+
+/** Se le retuvo todo el ITBIS y la casilla depende de qué fue. Se contesta una vez por persona. */
+function BoxStep({ fix, skip, last, voucherId }: StepProps<FiscalIssue> & { voucherId: Id }) {
+  const t = useT();
+  const fixes = useFixes();
+  const words = useTaxWords();
+  const [box, setBox] = useState('');
+  const [wrong, setWrong] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const save = async () => {
+    if (box === '') return setWrong(true);
+    setBusy(true);
+    await fixes.box(voucherId, Number(box));
+    setBusy(false);
+  };
+  const kind = fix.data['kind'];
+  return (
+    <Frame fix={fix} title={words.issue(fix)} save={() => void save()} busy={busy} skip={skip} last={last} {...useOpen(fix)}>
+      <p>{t('taxes.vatOf', { amount: words.money(Number(fix.data['withheld'] ?? 0)) })}</p>
+      <FieldGroup>
+        <BoxField kind={typeof kind === 'string' ? kind : null} value={box} onChange={(v) => { setBox(v); setWrong(false); }} error={wrong} />
+      </FieldGroup>
+    </Frame>
+  );
+}
+
+function ForeignStep(props: StepProps<FiscalIssue> & { voucherId: Id }) {
+  const ws = useWorkspaceId();
+  const { fix, voucherId } = props;
+  const q = useTax(taxDefs.voucher(ws, voucherId, fix.contact?.id ?? null));
+  if (q.isError) return <Failed retry={() => void q.refetch()} />;
+  if (q.data === undefined || q.data.voucher.id !== voucherId) return <Skeleton rows={4} />;
+  return <ForeignForm {...props} foreign={q.data.voucher.extra.foreign} contact={q.data.contact} />;
+}
+
+function ForeignForm({ fix, skip, last, voucherId, foreign, contact }: StepProps<FiscalIssue> & { voucherId: Id; foreign: VoucherExtra['foreign']; contact: ContactDetail | null }) {
+  const fixes = useFixes();
+  const words = useTaxWords();
+  const entry = useForeign(foreign, contact);
+  const [tried, setTried] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const save = async () => {
+    setTried(true);
+    if (entry.input === null) return;
+    setBusy(true);
+    await fixes.foreign(voucherId, entry.input);
+    setBusy(false);
+  };
+  return (
+    <Frame fix={fix} title={words.issue(fix)} save={() => void save()} busy={busy} skip={skip} last={last} {...useOpen(fix)}>
+      <ForeignFields entry={entry} contact={contact} withheld={false} tried={tried} />
+    </Frame>
+  );
+}
+
+/** Lo que la tarjeta se quedó no está en el libro: se lee en su estado de cuenta. */
+function CardStep({ fix, m, skip, last, suggestedMinor }: StepProps<FiscalIssue> & { suggestedMinor: Minor }) {
+  const t = useT();
+  const fixes = useFixes();
+  const words = useTaxWords();
+  const [amount, setAmount] = useState<{ minor: Minor | null; ok: boolean }>({ minor: suggestedMinor, ok: true });
+  const [wrong, setWrong] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const save = async () => {
+    if (!amount.ok || amount.minor === null || amount.minor < 0) return setWrong(true);
+    setBusy(true);
+    await fixes.card(m.month, amount.minor);
+    setBusy(false);
+  };
+  return (
+    <Frame fix={fix} title={words.issue(fix)} save={() => void save()} busy={busy} skip={skip} last={last}>
+      <p>{t('taxes.card.why', { collected: words.money(fix.totalMinor) })}</p>
+      <FieldGroup>
+        <Field label={t('taxes.card.amount')} {...(wrong ? { error: t('taxes.card.bad') } : {})}>
+          <MoneyInput value={amount.minor} onChange={(minor, ok) => { setAmount({ minor, ok }); setWrong(false); }} />
+        </Field>
+      </FieldGroup>
     </Frame>
   );
 }

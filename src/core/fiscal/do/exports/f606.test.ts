@@ -114,6 +114,15 @@ describe('606: qué líneas van en el mes', () => {
   });
 });
 
+describe('606: pago al exterior', () => {
+  it('lo retenido no va en las columnas 17 y 18, ni con el 27 %: se informa en el 609 y en el IR-17', () => {
+    const file = run([{ ...goods, voucher: 'E470000000001', supplier: TAXPAYER, vatMinor: 0, isrType: 3, servicesMinor: 1_000_000, goodsMinor: 0, isrWithheldMinor: 270_000 }]);
+    expect(file.problems).toEqual([]);
+    expect(file.content.split('\r\n')[1]!.split('|').slice(16, 18)).toEqual(['', '']);
+    expect(file.totals.isrWithheldMinor).toBe(0);
+  });
+});
+
 describe('606: comprobaciones', () => {
   type Case = [name: string, row: Partial<PurchaseRow>, code: FilingProblemCode, severity: Severity, column: number | null];
   const check = (base: PurchaseRow, cases: Case[]) =>
@@ -141,7 +150,6 @@ describe('606: comprobaciones', () => {
       ['gastos menores con ITBIS', { voucher: 'B1300000001', supplier: TAXPAYER }, 'vat_not_allowed', 'blocks', 11],
       ['pago al exterior antes de que existiera', { voucher: 'B1700000001', supplier: TAXPAYER, vatMinor: 0, date: '2019-03-31', paidOn: null }, 'voucher_too_old', 'blocks', 6],
       ['pago al exterior con selectivo', { voucher: 'B1700000001', supplier: TAXPAYER, vatMinor: 0, selectiveMinor: 100 }, 'amount_not_allowed', 'blocks', 20],
-      ['pago al exterior con ISR: va en el IR-17 y el 609', { voucher: 'E470000000001', supplier: TAXPAYER, vatMinor: 0, isrType: 3, servicesMinor: 1000, isrWithheldMinor: 100 }, 'amount_not_allowed', 'warns', 18],
       ['nota de crédito sin el que corrige', { voucher: 'B0400000001' }, 'modifies_missing', 'blocks', 5],
       ['nota en papel sobre un e-NCF', { voucher: 'B0400000001', modifies: 'E310000000001' }, 'modifies_type', 'blocks', 5],
       ['nota sobre un comprobante ilegible', { voucher: 'B0400000001', modifies: 'B01' }, 'modifies_format', 'blocks', 5],

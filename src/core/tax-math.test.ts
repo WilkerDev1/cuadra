@@ -4,7 +4,7 @@ import { isDomainError } from './errors';
 import { MAX_MINOR, Money } from './money';
 import { prng } from './services/ledger.fixture';
 import { DOMINICAN_TAX_SET } from './fiscal/tax-set';
-import { computeTaxes, followsRates, inForce, readBreakdown, rescaleTaxes, resolveTaxes, shareTaxes, type TaxInput, type TaxRule } from './tax-math';
+import { computeTaxes, followsRates, inForce, readBreakdown, rescaleTaxes, resolveTaxes, shareTaxes, type TaxInput, type TaxRule, printedTaxes } from './tax-math';
 
 const rule = (id: string, kind: TaxRule['kind'], rateBp: number, sortOrder: number, key: string | null = id): TaxRule => ({ id, key, kind, rateBp, appliesTo: 'both', sortOrder, active: true, from: null, to: null });
 const RULES = new Map<string, TaxRule>(
@@ -108,11 +108,26 @@ describe('lo que no cabe', () => {
   });
 });
 
+describe('el ITBIS como lo trae la factura', () => {
+  const rules = new Map([['v', { kind: 'vat' as const, key: 'itbis_18', rateBp: 1800 }], ['w', { kind: 'withholding' as const, key: 'ret_itbis_100', rateBp: 10_000 }], ['i', { kind: 'withholding' as const, key: 'ret_isr_10', rateBp: 1000 }]]);
+  it('se guarda el escrito, con la base que le toca, y con 0 la línea se quita', () => {
+    expect(printedTaxes(128_000, [{ taxId: 'v', baseMinor: 108_475, amountMinor: 19_525 }], new Map([['v', 18_000]]), rules)).toEqual([{ taxId: 'v', baseMinor: 100_000, amountMinor: 18_000 }]);
+    expect(printedTaxes(128_000, [{ taxId: 'v', baseMinor: 108_475, amountMinor: 19_525 }], new Map([['v', 0]]), rules)).toEqual([]);
+  });
+  it('lo pagado no cambia: lo retenido se calcula sobre el ITBIS escrito y sobre lo que queda sin él', () => {
+    // 1,000 + 180 de ITBIS, con todo el ITBIS y el 10 % de ISR retenidos: se pagan 900.
+    const lines = [{ taxId: 'v', baseMinor: 1, amountMinor: 1 }, { taxId: 'w', baseMinor: 1, amountMinor: 1 }, { taxId: 'i', baseMinor: 1, amountMinor: 1 }];
+    expect(printedTaxes(90_000, lines, new Map([['v', 18_000]]), rules)).toEqual([
+      { taxId: 'v', baseMinor: 100_000, amountMinor: 18_000 }, { taxId: 'w', baseMinor: 18_000, amountMinor: 18_000 }, { taxId: 'i', baseMinor: 100_000, amountMinor: 10_000 },
+    ]);
+  });
+});
+
 describe('juego dominicano', () => {
   it('en cada fecha vale una sola tasa de cada retención que cambió, y ocupan el mismo sitio', () => {
     for (const [date, keys] of [
-      ['2026-06-30', ['ret_isr_10', 'ret_isr_2']],
-      ['2026-07-01', ['ret_isr_15', 'ret_isr_3']],
+      ['2026-06-30', ['ret_isr_10', 'ret_isr_2', 'ret_isr_27', 'ret_isr_5']],
+      ['2026-07-01', ['ret_isr_15', 'ret_isr_3', 'ret_isr_27', 'ret_isr_5']],
     ] as const) {
       expect(DOMINICAN_TAX_SET.filter((t) => t.key.startsWith('ret_isr') && inForce({ ...t, active: true }, date)).map((t) => t.key)).toEqual(keys);
     }

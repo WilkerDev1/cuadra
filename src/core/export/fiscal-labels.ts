@@ -79,6 +79,10 @@ export const FISCAL_LABELS: Readonly<Record<string, string>> = {
   'fiscal.issue.unconfirmed': 'El ITBIS se calculó y falta confirmarlo',
   'fiscal.issue.untyped': 'Falta el tipo de gasto',
   'fiscal.issue.file_blocked': 'Un dato no deja salir el archivo',
+  'fiscal.issue.withholding_box': 'Falta decir qué servicio fue, para la casilla del IT-1',
+  'fiscal.issue.withheld_ecf': 'Con factura electrónica ya no toca retener el ITBIS',
+  'fiscal.issue.card_withheld': 'Falta lo que te retuvo la tarjeta',
+  'fiscal.issue.it1_check': 'Una casilla del IT-1 no cuadra',
   // Nombres cortos y nuestros. En el formulario manda el número.
   'export.it1.A1': 'Con valor fiscal', 'export.it1.A2': 'De consumo', 'export.it1.A3': 'Notas de débito', 'export.it1.A4': 'Notas de crédito', 'export.it1.A5': 'Registro único de ingresos',
   'export.it1.A6': 'Regímenes especiales', 'export.it1.A7': 'Gubernamentales', 'export.it1.A8': 'Exportaciones', 'export.it1.A9': 'Otras operaciones que suman', 'export.it1.A10': 'Otras operaciones que restan', 'export.it1.A11': 'Total de operaciones',

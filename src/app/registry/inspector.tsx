@@ -105,7 +105,13 @@ function InspectorFrame({ title, onClose, onBack, dirty, headerAction, footer, c
   // fotograma siguiente, cuando el título ya se puede enfocar.
   useEffect(() => {
     const previous = document.activeElement;
-    const frame = requestAnimationFrame(() => titleRef.current?.focus({ preventScroll: true }));
+    // Como en las hojas: si hay algo que rellenar ya (`autoFocus`), eso, y lo que ya tomó el foco dentro se lo queda.
+    // Llevárselo al título dejaría lo que se teclea suelto, y la «e» de un comprobante es un atajo.
+    const frame = requestAnimationFrame(() => {
+      const el = panel.current;
+      if (el?.querySelector('.inspector__body')?.contains(document.activeElement) === true) return;
+      (el?.querySelector<HTMLElement>('[data-autofocus]') ?? titleRef.current)?.focus({ preventScroll: true });
+    });
     return () => {
       cancelAnimationFrame(frame);
       const free = document.activeElement === null || document.activeElement === document.body;

@@ -72,8 +72,18 @@ export interface Withholding {
   netMinor: Minor;
 }
 
+/** Qué se le pagó al de fuera, para el IR-17: las regalías y las licencias, publicidad y datos van en casillas propias. */
+export type AbroadConcept = 'royalties' | 'digital' | 'other';
+/** Sin contestarlo: en el 609 los detalles 81 a 84 son regalías e intangibles; lo demás no se adivina. */
+export const abroadConcept = (foreign: { concept?: AbroadConcept | undefined; serviceDetail: number | null } | undefined): AbroadConcept =>
+  foreign?.concept ?? (foreign?.serviceDetail != null && Math.trunc(foreign.serviceDetail / 10) === 8 ? 'royalties' : 'other');
+/** Casilla del IR-17 de un pago al exterior. Regalías y licencias tienen casilla propia desde que tienen tasa propia. */
+export const abroadBox = (concept: AbroadConcept, date: IsoDate): number => (date < '2026-07-01' || concept === 'other' ? 10 : concept === 'royalties' ? 22 : 23);
+
 const NOTICE_AGENT = 'Código Tributario, art. 309; folleto de retenciones de la DGII, diciembre de 2026';
 const NG_02_26 = '2026-09-16';
+/** La Norma 02-26: a quien factura con e-CF no se le retiene lo de la 02-05 y sus modificaciones desde esa fecha. */
+export const electronicExempts = (voucher: string, date: IsoDate): boolean => /^E(31|33|34)/.test(voucher) && date >= NG_02_26;
 
 const isRst = (p: Party): boolean => p.regime === 'rst_income' || p.regime === 'rst_purchases';
 /** Retiene ISR quien es sociedad, negocio de único dueño o entidad del Estado. */
@@ -112,11 +122,9 @@ function charge(form: 'ir17' | 'it1', key: RateKey, base: Minor, date: IsoDate, 
 function isrFor({ payer, payee, concept, date, baseMinor, electronicVoucher }: Payment): WithholdingLine {
   if (!isIsrAgent(payer)) return none('ir17', 'payer_not_agent', NOTICE_AGENT);
   const isr = (key: RateKey, box: number, code606?: string, confirmed = true) => charge('ir17', key, baseMinor, date, { box, confirmed, ...(code606 === undefined ? {} : { code606 }) });
-  // Regalías y licencias tienen casilla propia desde que tienen tasa propia.
-  const abroadBox = (box: number) => (date >= '2026-07-01' ? box : 10);
   if (payee.abroad === true) {
-    if (concept === 'royalties') return isr('isr_abroad_royalties', abroadBox(22));
-    if (concept === 'software_license' || concept === 'online_ads' || concept === 'data_storage') return isr('isr_abroad_digital', abroadBox(23));
+    if (concept === 'royalties') return isr('isr_abroad_royalties', abroadBox('royalties', date));
+    if (concept === 'software_license' || concept === 'online_ads' || concept === 'data_storage') return isr('isr_abroad_digital', abroadBox('digital', date));
     if (concept === 'dividends') return isr('isr_dividends', 5);
     if (concept === 'interest') return isr('isr_abroad_interest', payee.person === 'company' ? 6 : 8);
     return concept === 'goods' ? none('ir17', 'goods', 'Código Tributario, art. 305') : isr('isr_abroad', 10);

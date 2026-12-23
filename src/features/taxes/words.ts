@@ -14,7 +14,13 @@ export const monthText = (month: string): string => formatPeriod(firstOf(month),
 export const shortMonth = (month: string, today: IsoDate): string => (month.slice(0, 4) === today.slice(0, 4) ? formatMonthName(Number(month.slice(5))) : monthText(month));
 
 /** Lo que frena un archivo se dice con su motivo: «un dato» no ayuda a nadie. */
-export const issueKey = (f: Fix): string => (f.code === 'own_tax_id' ? 'taxes.fix.own' : f.code === 'file_blocked' ? `fiscal.file.${String(f.data['file'])}` : `fiscal.issue.${f.code}`);
+export const issueKey = (f: Fix): string => {
+  if (f.code === 'own_tax_id') return 'taxes.fix.own';
+  // Del pago al exterior se piden el país, el servicio y el documento juntos: se nombra eso y no el primero que falte.
+  if (f.fix.do === 'voucher_data') return 'taxes.fix.foreign';
+  if (f.code === 'it1_check') return `fiscal.check.${String(f.data['check'])}`;
+  return f.code === 'file_blocked' ? `fiscal.file.${String(f.data['file'])}` : `fiscal.issue.${f.code}`;
+};
 
 export function useTaxWords() {
   const t = useT();

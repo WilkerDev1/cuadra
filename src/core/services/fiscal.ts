@@ -11,13 +11,16 @@ import type { VoidedRow } from '../fiscal/do/exports/f608';
 import type { ForeignPaymentRow } from '../fiscal/do/exports/f609';
 import { purchasesFor } from '../fiscal/do/exports/f606';
 import type { SqlExecutor } from '../ports';
+import { Money } from '../money';
+import { receiptMissingSql } from '../sql/filter';
 import { COLUMNS, insertSql, recordValues, selectColumns, toCurrency, type FilingRecord } from '../sql/rows';
 import type { AppliesTo, Currency, EntityRef, Id, IsoDate, Minor, Mutation, Voucher } from '../types';
 import { mutate, readTx, type CoreDeps } from '../uow';
 import { readEcf, saveEcf, type EcfReading, type SaveEcfInput } from './fiscal-ecf';
 import { carriedInto, contentHash, documentsOf, figuresOf, fileOfMonth, fiscalMonth, ir17Of, isDeliverable, loadFilings, loadMonthBook, monthToFile, nextDue, toFiling, type Filing, type FiscalDocument, type FiscalMonth, type FormTotals } from './fiscal-month';
 import { profileHistory, profileOn, saveProfile, wouldFile, type FiscalOutlook, type FiscalProfileInput, type StoredFiscalProfile } from './fiscal-profile';
-import { addSequence, advanceSequences, closeSequence, loadSequences, voidUnused, type FiscalSequence, type NewSequence } from './fiscal-sequences';
+import { addSequence, advanceSequences, closeSequence, loadSequences, voidUnused, type FiscalSequence, type NewSequence, type VoidedUnused } from './fiscal-sequences';
+import { readWsSetting, writeWsSetting } from './settings';
 import type { TransactionsService } from './transactions';
 import { assertMaxLength, MAX_LABEL_LENGTH, MAX_NOTES_LENGTH } from './validation';
 import { voucherRecord } from './voucher-store';
@@ -93,6 +96,8 @@ export interface FiscalService {
 
   /** A qué tipo de gasto o de ingreso va cada categoría. */
   categories(workspaceId: Id): Promise<CategoryType[]>;
+  /** Cuántos movimientos pasarían a pedir comprobante al poner tipo de gasto a esas categorías. */
+  newReceipts(workspaceId: Id, optionIds: readonly Id[]): Promise<number>;
   setCategory(optionId: Id, types: { purchaseType?: number | null; incomeType?: number | null }): Promise<Mutation<CategoryType>>;
 
   /** El mes que se está presentando: el pasado mientras le quede algo; si no, el que corre. */
@@ -111,6 +116,9 @@ export interface FiscalService {
   consumers(workspaceId: Id, month: string): Promise<ConsumerSummary>;
   pack(workspaceId: Id, month: string): Promise<FiscalPack>;
 
+  /** El ITBIS que la tarjeta retuvo ese mes, como lo dice la Oficina Virtual. null: sin contestar. Devuelve lo que había. */
+  setCardWithheld(workspaceId: Id, month: string, amountMinor: Minor | null): Promise<Mutation<Minor | null>>;
+
   /** De la más nueva a la más vieja. */
   filings(workspaceId: Id, opts?: { period?: string; obligation?: ObligationKey; includeVoided?: boolean }): Promise<Filing[]>;
   /** Marca algo como presentado. Volver a presentar es llamarlo otra vez: manda la última. */
@@ -126,8 +134,8 @@ export interface FiscalService {
   addSequence(workspaceId: Id, input: NewSequence): Promise<Mutation<FiscalSequence>>;
   /** Dejar de usar un rango antes de que se acabe. */
   closeSequence(workspaceId: Id, prefix: string, from: number): Promise<Mutation<FiscalSequence>>;
-  /** Números propios que se perdieron: van al 608 del mes de `date`. Devuelve cuántos eran. */
-  voidUnused(workspaceId: Id, input: { from: string; to: string; date: IsoDate; code: number }): Promise<Mutation<number>>;
+  /** Números propios que se perdieron: van al 608 del mes de `date`. Dice cuántos anuló y cuáles ya estaban usados. */
+  voidUnused(workspaceId: Id, input: { from: string; to: string; date: IsoDate; code: number }): Promise<Mutation<VoidedUnused>>;
 }
 
 /** Cómo se llama cada cosa en la DGII y la TSS. Es lo que queda escrito en el historial. */
@@ -165,6 +173,14 @@ export function createFiscalService(deps: CoreDeps, transactions: Pick<Transacti
 
     categories: (workspaceId) =>
       read(workspaceId, async (tx) => (await categoryOf(tx, 'f.workspace_id', workspaceId)).map((r) => ({ optionId: r.id, label: r.label, appliesTo: r.applies_to, active: Number(r.active) === 1, purchaseType: r.purchase_type, incomeType: r.income_type }))),
+
+    newReceipts: (workspaceId, optionIds) =>
+      read(workspaceId, async (tx) => {
+        const count = async (where: string, params: Record<string, string>) =>
+          Number((await tx.get<{ n: number }>(`SELECT COUNT(*) AS n FROM transactions t WHERE t.workspace_id = :ws AND t.status = 'active' AND ${where}`, { ws: workspaceId, ...params }))!.n);
+        const after = await count(receiptMissingSql('t', 'SELECT value FROM json_each(:ids)'), { ids: JSON.stringify(optionIds) });
+        return after - (await count(receiptMissingSql('t'), {}));
+      }),
 
     async setCategory(optionId, types) {
       const [option] = await categoryOf(deps.driver, 'o.id', optionId);
@@ -223,6 +239,26 @@ export function createFiscalService(deps: CoreDeps, transactions: Pick<Transacti
           voided: b.rows.voided, foreign: b.rows.foreign, consumers: consumerSummary(month, b.rows.sales), ir17: ir17Of(b),
         };
       }),
+
+    setCardWithheld: (workspaceId, month, amountMinor) => {
+      if (!isIsoDate(`${month}-01`)) throw new DomainError('invalid_date', { month });
+      if (amountMinor !== null && !Money.isValidAmount(amountMinor)) throw new DomainError('invalid_amount', { field: 'cardWithheld', amount: amountMinor });
+      return write(workspaceId, 'fiscal.setCardWithheld', async (ctx) => {
+        const all = await readWsSetting(ctx.tx, workspaceId, 'taxes.cardWithheld');
+        const before = all[month] ?? null;
+        const next = { ...all };
+        if (amountMinor === null) delete next[month];
+        else next[month] = amountMinor;
+        await writeWsSetting(ctx, workspaceId, 'taxes.cardWithheld', next);
+        if (before !== amountMinor) {
+          await ctx.audit.record(ctx.tx, {
+            workspaceId, action: 'config', entityType: 'workspace', entityId: workspaceId, accountId: null, batchId: null, message: 'audit.fiscal.card', params: { month },
+            changes: [{ entityId: workspaceId, path: `taxes.cardWithheld:${month}`, old: before, new: amountMinor }],
+          });
+        }
+        return before;
+      });
+    },
 
     filings: (workspaceId, opts = {}) => read(workspaceId, (tx) => loadFilings(tx, workspaceId, opts)),
 

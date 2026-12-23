@@ -69,6 +69,22 @@ export default {
   'fiscal.issue.unconfirmed': 'El ITBIS se calculó y falta confirmarlo',
   'fiscal.issue.untyped': 'Falta el tipo de gasto',
   'fiscal.issue.file_blocked': 'Un dato no deja salir el archivo',
+  'fiscal.issue.withholding_box': 'Falta decir qué servicio fue, para la casilla del IT-1',
+  'fiscal.issue.withheld_ecf': 'Con factura electrónica ya no toca retener el ITBIS',
+  'fiscal.issue.card_withheld': 'Falta lo que te retuvo la tarjeta',
+  'fiscal.issue.it1_check': 'Una casilla del IT-1 no cuadra',
+
+  // ── Lo que la hoja del IT-1 no ve claro ──
+  'fiscal.check.treatment_mismatch': 'El reparto de una venta entre gravado y exento no suma su monto',
+  'fiscal.check.charged_differs': 'El ITBIS cobrado no es la tasa sobre lo vendido',
+  'fiscal.check.withheld_differs': 'La casilla 60 no cuadra con el ITBIS que retuviste',
+  'fiscal.check.withheld_rounded': 'Se sumaron {amount} a la casilla {box} para que cuadre con lo retenido',
+  'fiscal.check.withholding_box_missing': 'Falta decir qué servicio fue en una retención',
+  'fiscal.check.withheld_by_missing': 'No se sabe quién te retuvo en una venta',
+  'fiscal.check.note_date_missing': 'Una nota de crédito no dice de cuándo es la factura que corrige',
+  'fiscal.check.late_note': 'Una nota de crédito pasa de 30 días: su ITBIS no se resta',
+  'fiscal.check.proportion_exclusions': 'Vendiste un activo: la ley lo deja fuera del reparto y el formulario no',
+  'fiscal.check.proportion_undefined': 'Hay ITBIS por repartir y ninguna venta en el mes',
 
   // ── Lo que frena o avisa en un archivo ──
   'fiscal.file.taxpayer_missing': 'Faltan tu RNC o tu cédula en los datos fiscales',

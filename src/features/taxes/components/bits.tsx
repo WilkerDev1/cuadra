@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 import { ArrowLeft, Check, Copy } from 'lucide-react';
 import { useWorkspaceId } from '../../../app/data/hooks';
 import { useGo } from '../../../app/registry/navigation';
@@ -54,4 +54,38 @@ export function CopyButton({ text, name }: { text: string; name: string }) {
 /** Tras pulsar guardar, el foco va al primer campo que quedó señalado (DESIGN §4 «Formulario»). */
 export function focusBad(form: HTMLFormElement): void {
   requestAnimationFrame(() => form.querySelector<HTMLElement>('[aria-invalid="true"], .ui-field--invalid :is(input, button)')?.focus());
+}
+
+/** Lo que se puede enfocar dentro, o el primer título: así se oye dónde quedó uno. */
+function landing(el: HTMLElement): HTMLElement | null {
+  if (el.matches('h1, h2, h3, button, input, select')) return el;
+  return el.querySelector<HTMLElement>('h1, h2, h3') ?? el.querySelector<HTMLElement>('input, select, button, a[href]');
+}
+
+/**
+ * Lo que se pulsó ya no está (se arregló lo último, se marcó presentado, el aviso se fue): el foco va a lo que salió en su
+ * sitio y no se queda en el aire. `when`: cuando cambia, se mira. `onMount`: también la primera vez, para lo que aparece.
+ */
+export function useFocusWhenLost<E extends HTMLElement>(when: unknown = null, onMount = false): RefObject<E | null> {
+  const ref = useRef<E>(null);
+  const first = useRef(true);
+  const last = useRef(when);
+  useEffect(() => {
+    const changed = !Object.is(last.current, when) || (first.current && onMount);
+    first.current = false;
+    last.current = when;
+    if (!changed) return;
+    // La hoja que se cierra suelta el foco un poco después de pintarse esto.
+    const timers = [30, 200, 500].map((ms) =>
+      window.setTimeout(() => {
+        const at = document.activeElement;
+        const el = ref.current === null || (at !== null && at !== document.body) ? null : landing(ref.current);
+        if (el === null) return;
+        if (el.matches('h1, h2, h3')) el.tabIndex = -1;
+        el.focus({ preventScroll: true });
+      }, ms),
+    );
+    return () => timers.forEach(clearTimeout);
+  }, [when, onMount]);
+  return ref;
 }

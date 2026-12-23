@@ -7,7 +7,7 @@ type Rule = readonly [type: number, words: RegExp];
 /** El orden manda: «seguro del vehículo» es un seguro, y «alquiler de equipos», un alquiler. */
 const PURCHASE: readonly Rule[] = [
   [11, /\bseguros?\b(?! social)|\bpolizas?\b/],
-  [1, /\b(nominas?|sueldos?|salarios?|tss|seguridad social|infotep|regalia|vacaciones|bonificacion(es)?|dietas?|uniformes?|capacitacion|empleados?|personal)\b/],
+  [1, /\b(uniformes?|capacitacion|empleados?)\b/],
   [3, /\b(alquiler(es)?|renta|arrendamientos?)\b/],
   [7, /\b(interes(es)?|comision(es)? (bancarias?|del banco)|cargos? bancarios?|banco|bancarios?|prestamos?|financier[oa]s?|tarjeta)\b/],
   [5, /\b(representacion|atencion(es)?|comidas?|restaurantes?|clientes|publicidad|mercadeo|promocion(es)?|relaciones publicas|viaticos?|viajes?|hotel(es)?)\b/],
@@ -25,9 +25,15 @@ const INCOME: readonly Rule[] = [
   [1, /\b(ventas?|servicios?|honorarios|proyectos?|contratos?|consultas?|clases|fiado|cobros?|mostrador)\b/],
 ];
 
+/**
+ * La nómina y lo que sale de ella van en la TSS y el IR-3, no en el 606: no llevan comprobante. Proponerles un tipo haría
+ * que cada sueldo pagado saliera como un comprobante que falta.
+ */
+const PAYROLL = /\b(nominas?|sueldos?|salarios?|tss|seguridad social|infotep|regalia|vacaciones|bonificacion(es)?|dietas?|personal)\b/;
+
 const match = (rules: readonly Rule[], label: string): number | null => {
   const text = normalizeSearch(label);
   return rules.find(([, words]) => words.test(text))?.[0] ?? null;
 };
-export const suggestPurchaseType = (label: string): number | null => match(PURCHASE, label);
+export const suggestPurchaseType = (label: string): number | null => (PAYROLL.test(normalizeSearch(label)) && !/\bseguros? (?!social)/.test(normalizeSearch(label)) ? null : match(PURCHASE, label));
 export const suggestIncomeType = (label: string): number | null => match(INCOME, label);

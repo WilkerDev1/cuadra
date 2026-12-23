@@ -7,7 +7,7 @@ import { DomainError } from '../errors';
 import { parseVoucher, VOUCHER_TYPES, type Voucher } from '../fiscal/voucher';
 import type { SqlExecutor } from '../ports';
 import { insertSql, recordValues, selectColumns, type FiscalSequenceRecord } from '../sql/rows';
-import type { Id, InvoiceKind, IsoDate } from '../types';
+import type { EntityRef, Id, InvoiceKind, IsoDate } from '../types';
 import type { UowCtx } from '../uow';
 
 export interface FiscalSequence {
@@ -126,11 +126,18 @@ export async function closeSequence(ctx: UowCtx, workspaceId: Id, prefix: string
   return toSequence({ ...r, closed_at: now }, ctx.clock.today());
 }
 
+export interface VoidedUnused {
+  /** Cuántos se anularon. */
+  count: number;
+  /** Los del rango que no: ya respaldan algo, o ya estaban anulados. */
+  used: Array<{ number: string; voided: boolean; ref: EntityRef | null }>;
+}
+
 /**
  * Números propios que no se usaron: se guardan como comprobantes anulados, que es lo que pide el 608. Los que ya existan no
  * se tocan.
  */
-export async function voidUnused(ctx: UowCtx, workspaceId: Id, input: { from: string; to: string; date: IsoDate; code: number }, insert: (records: Array<{ number: string; side: 'received' | 'issued' }>) => Promise<void>): Promise<number> {
+export async function voidUnused(ctx: UowCtx, workspaceId: Id, input: { from: string; to: string; date: IsoDate; code: number }, insert: (records: Array<{ number: string; side: 'received' | 'issued' }>) => Promise<void>): Promise<VoidedUnused> {
   const [a, b] = [parseVoucher(input.from), parseVoucher(input.to)];
   if (!a.ok || !b.ok || a.value.type.code !== b.value.type.code || a.value.type.series !== 'B') throw bad('prefix');
   const count = b.value.sequence - a.value.sequence + 1;
@@ -139,8 +146,15 @@ export async function voidUnused(ctx: UowCtx, workspaceId: Id, input: { from: st
   if (!Number.isInteger(input.code) || input.code < 1 || input.code > 10) throw new DomainError('invalid_amount', { field: 'code', amount: input.code });
   const prefix = a.value.value.slice(0, 3);
   const side = a.value.type.issuer === 'seller' ? 'issued' : 'received';
-  const known = new Set((await ctx.tx.all<{ number: string }>('SELECT number FROM vouchers WHERE workspace_id = ? AND side = ? AND number BETWEEN ? AND ?', [workspaceId, side, a.value.value, b.value.value])).map((r) => r.number));
+  const used = (await ctx.tx.all<{ number: string; voided: number; tx: Id | null; invoice: Id | null }>(
+    `SELECT v.number, v.voided_at IS NOT NULL AS voided,
+       (SELECT l.transaction_id FROM voucher_links l WHERE l.voucher_id = v.id AND l.transaction_id IS NOT NULL LIMIT 1) AS tx,
+       (SELECT l.invoice_id FROM voucher_links l WHERE l.voucher_id = v.id AND l.invoice_id IS NOT NULL LIMIT 1) AS invoice
+     FROM vouchers v WHERE v.workspace_id = ? AND v.side = ? AND v.number BETWEEN ? AND ? ORDER BY v.number, v.voided_at IS NOT NULL`,
+    [workspaceId, side, a.value.value, b.value.value],
+  )).map((r) => ({ number: r.number, voided: Number(r.voided) === 1, ref: r.invoice !== null ? { type: 'invoice' as const, id: r.invoice } : r.tx !== null ? { type: 'movement' as const, id: r.tx } : null }));
+  const known = new Set(used.map((u) => u.number));
   const numbers = Array.from({ length: count }, (_, i) => voucherNumber(prefix, a.value.sequence + i)).filter((n) => !known.has(n));
   if (numbers.length > 0) await insert(numbers.map((number) => ({ number, side })));
-  return numbers.length;
+  return { count: numbers.length, used: used.filter((u, i) => used.findIndex((x) => x.number === u.number) === i) };
 }

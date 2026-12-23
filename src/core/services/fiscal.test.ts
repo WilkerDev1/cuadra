@@ -93,7 +93,7 @@ describe('números propios', () => {
     expect((await fiscal().sequences(k.ws))[0]?.next).toBe(6);
     const gap = (await fiscal().month(k.ws, '2026-06')).issues.find((i) => i.code === 'own_gap');
     expect(gap?.fix).toEqual({ do: 'void_unused', from: 'B0100000002', to: 'B0100000004' });
-    expect((await fiscal().voidUnused(k.ws, { from: 'B0100000002', to: 'B0100000004', date: '2026-06-20', code: 5 })).value).toBe(3);
+    expect((await fiscal().voidUnused(k.ws, { from: 'B0100000002', to: 'B0100000004', date: '2026-06-20', code: 5 })).value).toMatchObject({ count: 3, used: [] });
     expect((await fiscal().month(k.ws, '2026-06')).issues.filter((i) => i.code === 'own_gap')).toEqual([]);
     expect((await fiscal().preview(k.ws, '608', '2026-06')).count).toBe(3);
     // Repetirlo no hace nada.

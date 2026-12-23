@@ -19,6 +19,10 @@ import { it1Sheet, type It1Sheet } from '../fiscal/do/sheets/it1';
 import type { FiscalProfile } from '../fiscal/do/types';
 import { voucherIssues, type SequenceRange, type VoucherEntry, type VoucherIssueCode } from '../fiscal/do/voucher-issues';
 import { isCreditNote, looksLikeVoucher, parseVoucher } from '../fiscal/voucher';
+import { rateOn } from '../fiscal/do/rates';
+import { applyRate } from '../fiscal/do/rounding';
+import { electronicExempts } from '../fiscal/do/withholding';
+import { closedThrough } from '../integrity/period';
 import type { Clock, SqlExecutor } from '../ports';
 import { sha256Hex } from '../sha256';
 import { compileFilter } from '../sql/filter';
@@ -146,6 +150,10 @@ export type FiscalIssueCode =
   | VoucherIssueCode
   | 'unconfirmed' // el ITBIS se calculó y nadie lo ha mirado
   | 'untyped' // la categoría no dice su tipo de gasto, y sin él no sale el 606
+  | 'withholding_box' // se retuvo todo el ITBIS y no se sabe en qué casilla del IT-1 va
+  | 'withheld_ecf' // se retuvo ITBIS a una factura electrónica a la que ya no toca (Norma 02-26)
+  | 'card_withheld' // se cobró con tarjeta y no se ha dicho cuánto ITBIS retuvo
+  | 'it1_check' // una casilla del IT-1 no cuadra: cuál, en `data.check` (`It1Check`)
   | 'file_blocked'; // un dato del papel no deja salir el archivo: cuál, en `data.file` (`FilingProblemCode`)
 /** Qué lo arregla. Cada uno es una acción que ya existe. */
 export type IssueFix =
@@ -159,6 +167,10 @@ export type IssueFix =
   | { do: 'set_type'; optionId: Id } // fiscal.setCategory: una vez por categoría
   | { do: 'set_modifies'; voucherId: Id } // vouchers.update(voucherId, { modifies }): qué comprobante corrige la nota
   | { do: 'refile'; obligation: ObligationKey } // fiscal.file otra vez
+  | { do: 'set_withholding_box'; voucherId: Id } // vouchers.update(voucherId, { extra: { withholdingBox } })
+  | { do: 'voucher_data'; voucherId: Id } // los datos del comprobante: país, servicio y número fiscal del de fuera
+  | { do: 'card_withheld'; suggestedMinor: Minor } // fiscal.setCardWithheld
+  | { do: 'review_sheet' } // la hoja del IT-1
   | { do: 'open' };
 export interface FiscalIssue {
   code: FiscalIssueCode;
@@ -189,6 +201,8 @@ export interface FiscalDocument {
   side: 'purchase' | 'sale';
   number: string | null;
   date: IsoDate;
+  /** El mes en cuyos formatos se informó. Si es anterior al que se mira, aquí vuelve solo por lo que se retuvo. */
+  reportMonth: string;
   description: string;
   contact: { id: Id; name: string } | null;
   /** Sin impuestos. Lo de una nota de crédito, en positivo, como lo escribe cada formato. */
@@ -203,12 +217,16 @@ export interface FiscalMonth {
   month: string;
   from: IsoDate;
   to: IsoDate;
+  /** Hasta qué día está cerrado el libro: lo de entonces ya no se cambia. null: nada cerrado. */
+  closedThrough: IsoDate | null;
   /** El que valía el último día. null: todavía no se han puesto los datos fiscales. */
   profile: StoredFiscalProfile | null;
   obligations: MonthObligation[];
   /** Lo que otros presentan y este no, y por qué. */
   exemptions: Exemption[];
   vat: MonthVat;
+  /** Lo que se anotó que retuvo la tarjeta ese mes. null: no se ha dicho. */
+  cardWithheldMinor: Minor | null;
   withheld: { made: WithheldSide; suffered: WithheldSide };
   issues: FiscalIssue[];
 }
@@ -321,7 +339,7 @@ export function documentsOf({ rows }: MonthBook): FiscalDocument[] {
     const totalMinor = docs.reduce((n, d) => n + d.breakdown.grossMinor, 0);
     const known = told.get(id);
     return {
-      id, ids: [...new Set([id, ...docs.map((d) => d.id)])], ref, side: first.direction === 'out' ? 'purchase' : 'sale', number, date: first.voucher?.docDate ?? first.date, description: first.description,
+      id, ids: [...new Set([id, ...docs.map((d) => d.id)])], ref, side: first.direction === 'out' ? 'purchase' : 'sale', number, date: first.voucher?.docDate ?? first.date, reportMonth: reportMonthOf(first), description: first.description,
       contact: first.contact === null ? null : { id: first.contact.id, name: first.contact.name },
       baseMinor: known?.baseMinor ?? totalMinor - vatMinor, vatMinor, totalMinor,
       vatWithheldMinor: known?.vatWithheldMinor ?? add((l) => l.tax !== undefined && isVatWithholding(l.tax)),
@@ -495,7 +513,7 @@ async function relatedDocuments(tx: SqlExecutor, workspaceId: Id, rows: FiscalRo
 
 /** Lo que se hace mirando los comprobantes uno a uno. */
 const PAPERS: ReadonlySet<ObligationKey> = new Set(['606', '607', '608', '609', 'it1']);
-async function issuesOf(tx: SqlExecutor, clock: Clock, workspaceId: Id, b: MonthBook, changed: readonly Filing[], obligations: readonly MonthObligation[]): Promise<FiscalIssue[]> {
+async function issuesOf(tx: SqlExecutor, clock: Clock, workspaceId: Id, b: MonthBook, sheet: It1Sheet, changed: readonly Filing[], obligations: readonly MonthObligation[]): Promise<FiscalIssue[]> {
   const { rows, month } = b;
   const isVat = (id: Id) => rows.taxes.get(id)?.kind === 'vat';
   const known = new Map<Id, Known>();
@@ -539,7 +557,10 @@ async function issuesOf(tx: SqlExecutor, clock: Clock, workspaceId: Id, b: Month
   }
   if (obligations.some((o) => o.key === '606')) out.push(...untypedOf(b, known));
   // Lo presentado ya salió: lo que hoy lo frenaría no es un pendiente.
-  out.push(...blockedOf(b, known, out, FILES.filter((form) => obligations.some((o) => o.key === form && o.state !== 'filed'))));
+  const pending = (key: ObligationKey) => obligations.some((o) => o.key === key && o.state !== 'filed');
+  out.push(...blockedOf(b, known, out, FILES.filter(pending)));
+  if (pending('it1') || pending('606')) out.push(...withholdingOf(b));
+  if (pending('it1')) out.push(...cardOf(b), ...sheetIssuesOf(b, sheet));
   return out;
 }
 
@@ -557,8 +578,11 @@ function blockedOf(b: MonthBook, known: ReadonlyMap<Id, Known>, found: readonly 
       told.add(ref.id);
       const k = known.get(p.id!);
       const contactId = k?.contact?.id;
+      // Del pago al exterior, el país, el servicio y el número fiscal se piden juntos.
+      const abroad = form === '609' && k?.voucherId != null && k.contact !== null && (p.code === 'country_invalid' || p.code === 'service_detail_missing' || (p.code === 'text_missing' && p.column === 3));
       const fix: IssueFix =
-        (p.code === 'modifies_missing' || p.code === 'modifies_format' || p.code === 'modifies_type') && k?.voucherId != null ? { do: 'set_modifies', voucherId: k.voucherId }
+        abroad ? { do: 'voucher_data', voucherId: k.voucherId! }
+        : (p.code === 'modifies_missing' || p.code === 'modifies_format' || p.code === 'modifies_type') && k?.voucherId != null ? { do: 'set_modifies', voucherId: k.voucherId }
         : (p.code === 'party_missing' || p.code === 'party_format') && contactId !== undefined ? { do: 'add_tax_id', contactId }
         : { do: 'open' };
       return [{
@@ -567,6 +591,49 @@ function blockedOf(b: MonthBook, known: ReadonlyMap<Id, Known>, found: readonly 
       }];
     }),
   );
+}
+
+/** De lo retenido a otros: lo que no se sabe dónde va, y lo que la Norma 02-26 ya no deja retener. */
+function withholdingOf(b: MonthBook): FiscalIssue[] {
+  const isVat = (id: Id) => b.rows.taxes.get(id)?.kind === 'vat';
+  const company = b.profile?.person === 'company';
+  return b.rows.purchases.flatMap((p): FiscalIssue[] => {
+    if (p.vatWithheldMinor === 0 || p.paidOn?.startsWith(b.month) !== true) return [];
+    const g = b.rows.all.find((x) => x.id === p.id)!;
+    const k = knownOf(g, isVat);
+    const issue = (code: FiscalIssueCode, fix: IssueFix): FiscalIssue => ({
+      code, fix, ref: k.ref, target: k.target, voucherId: k.voucherId, others: [], date: k.entry.date, contact: k.contact, description: k.description, totalMinor: k.entry.totalMinor,
+      data: { number: p.voucher, withheld: p.vatWithheldMinor, kind: p.supplier?.kind ?? null },
+    });
+    if (p.withholdingBox === null) return k.voucherId === null ? [] : [issue('withholding_box', { do: 'set_withholding_box', voucherId: k.voucherId })];
+    // Entre sociedades: el 30 % de la 02-05 y el 100 % de vigilancia (07-09, que la modifica).
+    const covered = p.withholdingBox === 43 || p.withholdingBox === 42;
+    return company && covered && p.supplier?.kind === 'rnc' && electronicExempts(p.voucher, p.paidOn) ? [issue('withheld_ecf', { do: 'edit_tax' })] : [];
+  });
+}
+
+/** Se cobró con tarjeta y no se ha anotado lo que retuvo: sin preguntarlo, se paga de más. */
+function cardOf(b: MonthBook): FiscalIssue[] {
+  if (b.rows.cardWithheldMinor !== null) return [];
+  const card = it1Of(b, 0).annex.find((x) => x.box === 'A14')?.amountMinor ?? 0;
+  const rate = rateOn('vat_withheld_cards', `${b.month}-01`);
+  if (card <= 0 || rate === null) return [];
+  return [{
+    code: 'card_withheld', fix: { do: 'card_withheld', suggestedMinor: applyRate(card, rate.value) }, ref: null, target: null, voucherId: null, others: [], date: monthRange(b.month).to,
+    contact: null, description: '', totalMinor: card, data: {},
+  }];
+}
+
+/** Lo que la hoja del IT-1 no deja enviar tal como está, o conviene mirar antes. La casilla de una retención ya se pide aparte. */
+function sheetIssuesOf(b: MonthBook, sheet: It1Sheet): FiscalIssue[] {
+  const unplaced = sheet.checks.some((c) => c.code === 'withholding_box_missing');
+  return sheet.checks.flatMap((c): FiscalIssue[] => {
+    if (c.code !== 'charged_differs' && c.code !== 'proportion_undefined' && (c.code !== 'withheld_differs' || unplaced)) return [];
+    return [{
+      code: 'it1_check', fix: { do: 'review_sheet' }, ref: null, target: null, voucherId: null, others: [], date: monthRange(b.month).to, contact: null, description: '', totalMinor: 0,
+      data: { check: c.code },
+    }];
+  });
 }
 
 /** Compras que irían al 606 sin tipo de gasto. Se pregunta por la categoría, una vez, y no por cada compra. */
@@ -643,7 +710,8 @@ export async function fiscalMonth(tx: SqlExecutor, workspaceId: Id, month: strin
   const today = clock.today();
   const b = await loadMonthBook(tx, workspaceId, month, today);
   const { profile } = b;
-  const due = profile === null ? [] : obligationsOfMonth(profile, month);
+  // Con pagos al exterior en el libro toca el 609, se haya contestado o no en los datos fiscales.
+  const due = profile === null ? [] : obligationsOfMonth(b.rows.foreign.length === 0 ? profile : { ...profile, paysAbroad: true }, month);
   const filings = await loadFilings(tx, workspaceId);
   const latest = (key: string, period: string) => filings.find((f) => f.obligation === key && f.period === period) ?? null;
   const differs = (f: Filing | null): boolean => f !== null && f.contentHash !== null && f.period === month && isDeliverable(f.obligation) && contentHash(f.obligation, b) !== f.contentHash;
@@ -664,13 +732,14 @@ export async function fiscalMonth(tx: SqlExecutor, workspaceId: Id, month: strin
   const sheet = it1Of(b, carried.amountMinor);
   const { reported, ...bridge } = bridgeOf(b, sheet);
   return {
-    month, ...monthRange(month), profile, obligations, exemptions: profile === null ? [] : exemptionsFor(profile, shiftMonth(month, 1)),
+    month, ...monthRange(month), closedThrough: await closedThrough(tx, workspaceId), profile, obligations, exemptions: profile === null ? [] : exemptionsFor(profile, shiftMonth(month, 1)),
     vat: {
       applies: profile !== null && profile.regime === 'ordinary' && profile.vatPayer !== false,
       chargedMinor: boxOf(sheet, '21'), advancedMinor: boxOf(sheet, '25'), withheldMinor: boxOf(sheet, '30'), carried,
       toPayMinor: sheet.toPayMinor, newCreditMinor: sheet.newCreditMinor, withholdingToPayMinor: sheet.withholdingToPayMinor, totalMinor: sheet.totalMinor, sheet, ...bridge,
     },
+    cardWithheldMinor: b.rows.cardWithheldMinor,
     withheld: { made: withheldSide(reported.lines, 'vat_to_remit', 'isr_to_remit'), suffered: withheldSide(reported.lines, 'withheld', 'isr_withheld') },
-    issues: await issuesOf(tx, clock, workspaceId, b, changed, obligations),
+    issues: await issuesOf(tx, clock, workspaceId, b, sheet, changed, obligations),
   };
 }

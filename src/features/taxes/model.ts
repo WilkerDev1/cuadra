@@ -103,6 +103,7 @@ export function subjectOf(f: Fix): { name: string | null; who: string | null; to
   const { from, to, number } = f.data;
   // Un hueco en tu numeración no tiene movimiento: son los números.
   if (f.code === 'own_gap') return { name: from === to ? String(from) : `${from} – ${to}`, who: null, totalMinor: null };
+  if (f.code === 'card_withheld' || f.code === 'it1_check') return { name: null, who: null, totalMinor: null };
   const contact = f.contact?.name ?? null;
   const name = f.description !== '' ? f.description : (contact ?? (typeof number === 'string' && number !== '' ? number : null));
   return { name, who: contact !== null && name !== null && !name.includes(contact) ? contact : null, totalMinor: f.totalMinor === 0 ? null : f.totalMinor };
@@ -114,12 +115,17 @@ export function firstFixes(list: readonly Fix[], most = 3): { shown: Fix[]; more
 }
 export function fixKey(f: Fix): string {
   if (!('data' in f)) return f.code;
-  return `${f.code}:${f.fix.do === 'set_type' ? f.fix.optionId : (f.voucherId ?? f.ref?.id ?? '')}:${String(f.data['from'] ?? '')}`;
+  return `${f.code}:${f.fix.do === 'set_type' ? f.fix.optionId : (f.voucherId ?? f.ref?.id ?? '')}:${String(f.data['from'] ?? f.data['check'] ?? '')}`;
 }
-/** El que toca: el que se pidió, si sigue ahí; si no, el primero que no se haya dejado para luego. */
-export function currentFix(list: readonly Fix[], skipped: ReadonlySet<string>, asked: string | null): Fix | null {
+/** De qué movimiento es: con eso se cuenta el avance y se encadena lo que queda del mismo. */
+export const paperOf = (f: Fix): string => ('data' in f && f.fix.do !== 'set_type' ? (f.ref?.id ?? f.voucherId ?? fixKey(f)) : fixKey(f));
+/**
+ * El que toca: el que se pidió, si sigue ahí; si no, lo que le quede al movimiento en el que se estaba (`here`) y si no,
+ * el primero que no se haya dejado para luego.
+ */
+export function currentFix(list: readonly Fix[], skipped: ReadonlySet<string>, asked: string | null, here: string | null = null): Fix | null {
   const open = list.filter((f) => !skipped.has(fixKey(f)));
-  return open.find((f) => fixKey(f) === asked) ?? open[0] ?? null;
+  return open.find((f) => fixKey(f) === asked) ?? open.find((f) => paperOf(f) === here) ?? open[0] ?? null;
 }
 
 /** Los comprobantes que esa nota puede estar corrigiendo: los de la misma persona, del mismo lado y no posteriores. */
@@ -188,7 +194,8 @@ export function it1Parts(sheet: Pick<It1Sheet, 'annex' | 'boxes' | 'paid'>, all:
     { id: 'others', rows: between(sheet.boxes, 39, 67) },
     { id: 'total', rows: between(sheet.boxes, 68, 68) },
   ];
-  return parts.map((p) => ({ ...p, rows: all ? p.rows : p.rows.filter((b) => b.amountMinor !== 0 || b.box === '68') })).filter((p) => p.rows.length > 0);
+  // La hoja las calcula en el orden en que las necesita; el formulario las lleva por su número.
+  return parts.map((p) => ({ ...p, rows: (all ? p.rows : p.rows.filter((b) => b.amountMinor !== 0 || b.box === '68')).toSorted((a, b) => num(a.box) - num(b.box)) })).filter((p) => p.rows.length > 0);
 }
 
 /** Lo que se pega en la casilla de la Oficina Virtual: sin moneda y sin miles. */

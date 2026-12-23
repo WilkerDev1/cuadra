@@ -1,13 +1,16 @@
 // /e/:ws/ajustes/impuestos/comprobantes/anular (hoja): números tuyos que se perdieron o se dañaron. Van al 608.
 import { useState, type FormEvent } from 'react';
 import { errorMessage } from '../../../app/data/errorMessage';
+import { hrefFor, hrefOf } from '../../../app/registry/links';
+import { useGo } from '../../../app/registry/navigation';
+import { useUiStore } from '../../../app/state/uiStore';
 import { useWorkspaceId } from '../../../app/data/hooks';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
 import { useSheet } from '../../../app/registry/sheet';
 import { useToday } from '../../../app/state/day';
-import { parseVoucher } from '../../../core';
+import { parseVoucher, type VoidedUnused } from '../../../core';
 import { useT } from '../../../i18n';
-import { Banner, Button, DateField, Field, FieldGroup, Input, Select, SheetSave } from '../../../ui';
+import { Banner, Button, DateField, Field, FieldGroup, Input, List, ListItem, Select, SheetSave } from '../../../ui';
 import { focusBad } from '../components/bits';
 import { VOID_CODES } from '../words';
 import '../taxes.css';
@@ -22,10 +25,15 @@ export function Component() {
   const [code, setCode] = useState('4');
   const [date, setDate] = useState<string>(today);
   const [tried, setTried] = useState(false);
-  const run = useCuadraMutation((c, i: { from: string; to: string; date: string; code: number }) => c.fiscal.voidUnused(ws, i), { successToast: (n) => ({ key: 'taxes.toast.unused', params: { n } }), errorToast: false });
+  const go = useGo();
+  const pushToast = useUiStore((s) => s.pushToast);
+  const run = useCuadraMutation((c, i: { from: string; to: string; date: string; code: number }) => c.fiscal.voidUnused(ws, i), { errorToast: false });
+  /** Los que no se anularon porque ya estaban en algo: se dice cuáles, y la hoja se queda. */
+  const [used, setUsed] = useState<VoidedUnused['used']>([]);
   const [a, b] = [parseVoucher(from), to.trim() === '' ? null : parseVoucher(to)];
   const edit = (set: (v: string) => void) => (v: string) => {
     set(v);
+    setUsed([]);
     sheet.setDirty(true);
   };
   const submit = (e: FormEvent<HTMLFormElement>) => {
@@ -34,9 +42,11 @@ export function Component() {
     setTried(true);
     if (!a.ok || (b !== null && !b.ok) || date === '') return;
     run.mutate({ from: a.value.value, to: b === null ? a.value.value : b.value.value, date, code: Number(code) }, {
-      onSuccess: () => {
+      onSuccess: ({ value }) => {
+        if (value.count > 0) pushToast({ message: 'taxes.toast.unused', params: { n: value.count } });
         sheet.setDirty(false);
-        sheet.back();
+        if (value.used.length === 0) sheet.back();
+        else setUsed(value.used);
       },
     });
   };
@@ -50,6 +60,17 @@ export function Component() {
       </FieldGroup>
       <p className="tx-note">{t('taxes.unused.note')}</p>
       {run.error === null ? null : <Banner tone="error">{errorMessage(run.error, t)}</Banner>}
+      {used.length === 0 ? null : (
+        <div className="tx-used" role="alert">
+          <List label={t('taxes.unused.used')}>
+            {used.map((u) => {
+              const to = u.ref === null ? null : hrefFor(u.ref, ws);
+              const title = t(u.voided ? 'taxes.unused.used.voided' : u.ref?.type === 'invoice' ? 'taxes.unused.used.invoice' : u.ref === null ? 'taxes.unused.used.other' : 'taxes.unused.used.movement', { number: u.number });
+              return <ListItem key={u.number} title={title} wrap {...(to === null ? {} : { href: hrefOf(to), onOpen: () => go(to), chevron: true })} />;
+            })}
+          </List>
+        </div>
+      )}
       <SheetSave><Button type="submit" variant="primary" size="lg" fullWidth loading={run.isPending}>{t('taxes.unused.title')}</Button></SheetSave>
     </form>
   );

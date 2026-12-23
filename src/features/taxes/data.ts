@@ -6,7 +6,7 @@ import { periodDates, useAnalysisPeriod } from '../../app/data/period';
 import { TX_TABLES } from '../../app/data/queryDefs';
 import { formatPeriodParam, PARAM, parsePeriodParam } from '../../app/data/txFilterUrl';
 import { useCuadraQuery, type QueryDef } from '../../app/data/useCuadraQuery';
-import { monthRange, type Cuadra, type FilingForm, type FiscalProfileInput, type Id, type Obligation, type ObligationKey, type TableName } from '../../core';
+import { monthRange, type ContactDetail, type Cuadra, type FilingForm, type FiscalProfileInput, type Id, type IsoDate, type Obligation, type ObligationKey, type TableName, type Tax, type Transaction, type Voucher } from '../../core';
 import { isForm, monthIn } from './model';
 
 const PROFILE: TableName[] = ['fiscal_profiles', 'settings', 'workspaces'];
@@ -16,6 +16,14 @@ const BOOK: TableName[] = [
   ]),
 ];
 const def = <T>(ws: Id, name: string, args: unknown, tables: TableName[], fn: (c: Cuadra) => Promise<T>): QueryDef<T> => ({ key: [`taxes.${name}`, ws, args], tables, fn });
+
+export interface PaperData {
+  tx: Transaction;
+  voucher: Voucher | null;
+  taxes: Tax[];
+  contact: ContactDetail | null;
+  closedThrough: IsoDate | null;
+}
 
 export const taxDefs = {
   profile: (ws: Id) => def(ws, 'profile', null, PROFILE, (c) => c.fiscal.profile(ws)),
@@ -29,6 +37,19 @@ export const taxDefs = {
   ir17: (ws: Id, month: string) => def(ws, 'ir17', month, BOOK, (c) => c.fiscal.ir17(ws, month)),
   consumers: (ws: Id, month: string) => def(ws, 'consumers', month, BOOK, (c) => c.fiscal.consumers(ws, month)),
   categories: (ws: Id) => def(ws, 'categories', null, ['option_fiscal', 'fields', 'field_options'], (c) => c.fiscal.categories(ws)),
+  /** El movimiento, su comprobante y de quién es: lo que se enseña en los datos del comprobante. */
+  paper: (ws: Id, txId: Id) =>
+    def(ws, 'paper', txId, BOOK, async (c): Promise<PaperData> => {
+      const [tx, vouchers, taxes, fields, closing] = await Promise.all([c.transactions.get(txId), c.vouchers.list(ws, { target: { transactionId: txId } }), c.taxes.list(ws, { includeInactive: true }), c.fields.list(ws), c.closings.current(ws)]);
+      const voucher = vouchers[0] ?? null;
+      // La persona es la del comprobante y, si no la dice, la del movimiento.
+      const field = fields.find((f) => f.role === 'contact')?.id;
+      const value = field === undefined ? undefined : tx.values[field];
+      const contactId = voucher?.contactId ?? (value?.type === 'list' ? value.optionId : null);
+      return { tx, voucher, taxes, contact: contactId === null ? null : await c.contacts.get(contactId), closedThrough: closing?.throughDate ?? null };
+    }),
+  voucher: (ws: Id, id: Id, contactId: Id | null) =>
+    def(ws, 'voucher', { id, contactId }, ['vouchers', 'contacts', 'voucher_links'], async (c) => ({ voucher: await c.vouchers.get(id), contact: contactId === null ? null : await c.contacts.get(contactId) })),
   sequences: (ws: Id) => def(ws, 'sequences', null, ['fiscal_sequences', 'vouchers'], (c) => c.fiscal.sequences(ws)),
 };
 
@@ -58,8 +79,10 @@ export function useFiscalMonth(): { month: string | undefined; last: string; set
   const start = useTax(taxDefs.start(ws)).data;
   const month = useMemo(() => {
     const asked = parsePeriodParam(raw);
-    // Los meses de la DGII son los del calendario, empiece cuando empiece el mes del espacio.
-    return asked === null ? start : monthIn(periodDates(asked, today), start, today);
+    // Los meses de la DGII son los del calendario, empiece cuando empiece el mes del espacio. Uno que no ha llegado no se
+    // presenta: en su lugar, este.
+    const found = asked === null ? start : monthIn(periodDates(asked, today), start, today);
+    return found !== undefined && found > today.slice(0, 7) ? today.slice(0, 7) : found;
   }, [raw, today, start]);
   const setMonth = useCallback((next: string) => setPeriod(monthRange(next)), [setPeriod]);
   return { month, last: today.slice(0, 7), setMonth };

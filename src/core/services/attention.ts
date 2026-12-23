@@ -16,6 +16,7 @@ import { readTx, type CoreDeps } from '../uow';
 import { isOverdrawn, spaceMoney } from './balances';
 import { findDuplicates } from './duplicates';
 import { agendaItems, debtItems, loadUpcoming, scheduleItems, type AgendaReason, type ScheduleAgendaItem, type UpcomingState } from './schedules';
+import { readWsSetting } from './settings';
 import type { SignalsService } from './signals';
 
 /** Días hacia atrás en que un posible duplicado todavía se avisa. Los más viejos quedan entre las señales. */
@@ -116,12 +117,14 @@ interface Rest {
   /** Sin contestar. En la copia de un cliente contesta él, no quien la revisa: ahí es 0. */
   questions: number;
   declares: boolean;
+  /** false: quitó el módulo Impuestos. Lo que vence no se anuncia: la pantalla a la que llevaría ya no está. */
+  taxes: boolean;
   /** Alguna tarjeta tiene corte: sin él no hay nada que pagar y no se arma la agenda. */
   cards: boolean;
 }
 
 async function loadRest(tx: SqlExecutor, workspaceId: Id): Promise<Rest> {
-  const row = await tx.get<Record<'used' | 'questions' | 'declares' | 'cards' | 'integrity' | 'backup' | 'batches' | 'statements', string | null>>(
+  const row = await tx.get<Record<'used' | 'questions' | 'declares' | 'untaxed' | 'cards' | 'integrity' | 'backup' | 'batches' | 'statements', string | null>>(
     `SELECT
        EXISTS (SELECT 1 FROM transactions t WHERE t.workspace_id = :ws) AS used,
        (SELECT value FROM settings WHERE scope_id = :ws AND key = 'integrity.last') AS integrity,
@@ -134,6 +137,7 @@ async function loadRest(tx: SqlExecutor, workspaceId: Id): Promise<Rest> {
        (SELECT COUNT(*) FROM questions q WHERE q.workspace_id = :ws AND q.closed_at IS NULL AND q.answer IS NULL
           AND NOT EXISTS (SELECT 1 FROM settings c WHERE c.scope_id = :ws AND c.key = 'review.copy')) AS questions,
        EXISTS (SELECT 1 FROM fiscal_profiles p WHERE p.workspace_id = :ws) AS declares,
+       EXISTS (SELECT 1 FROM settings m WHERE m.scope_id = :ws AND m.key = 'modules' AND json_extract(m.value, '$.taxes') = 0) AS untaxed,
        EXISTS (SELECT 1 FROM accounts a JOIN card_terms c ON c.account_id = a.id
           WHERE a.workspace_id = :ws AND a.archived_at IS NULL AND c.closing_day IS NOT NULL) AS cards`,
     { ws: workspaceId },
@@ -147,6 +151,7 @@ async function loadRest(tx: SqlExecutor, workspaceId: Id): Promise<Rest> {
     statements: parse(row?.statements, []),
     questions: Number(row?.questions ?? 0),
     declares: Number(row?.declares) === 1,
+    taxes: Number(row?.untaxed) !== 1,
     cards: Number(row?.cards) === 1,
   };
 }
@@ -270,7 +275,7 @@ export function createAttentionService(deps: CoreDeps, signals: Pick<SignalsServ
         }
         out.push(...questionLine(rest.questions));
         if (rest.cards) out.push(...(await cardAttention(tx, st)));
-        if (rest.declares) out.push(...(await filingAttention(tx, workspaceId, today)));
+        if (rest.declares && rest.taxes) out.push(...(await filingAttention(tx, workspaceId, today)));
         out.push(...rest.statements.map((s) => statementLine(st.ws.accounts.get(s.accountId)?.name ?? '', s)));
         for (const b of rest.batches) out.push(item('batch_unbalanced', b.id, { amountMinor: b.difference, ref: { type: 'batch', id: b.id }, facts: { label: b.label } }));
         for (const { key, later, earlier, count } of duplicates) {
@@ -314,7 +319,8 @@ export function createAttentionService(deps: CoreDeps, signals: Pick<SignalsServ
         );
         const profile = (await readProfiles(tx, [workspaceId], to)).get(workspaceId);
         const filed = (await readFiled(tx, [workspaceId])).get(workspaceId)!;
-        const obligations = profile === undefined ? [] : obligationsOfMonth(profile, month);
+        const off = (await readWsSetting(tx, workspaceId, 'modules'))['taxes'] === false;
+        const obligations = profile === undefined || off ? [] : obligationsOfMonth(profile, month);
         const period = { to, ...(from === null ? {} : { from }) };
         const { unclassified, receipts } = pending;
         const items = [

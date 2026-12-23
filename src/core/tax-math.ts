@@ -399,3 +399,31 @@ export function resolveTaxes(
   }
   return stored(computeTaxes('total', input.amountMinor, input.taxes, rules).lines);
 }
+
+/**
+ * Las líneas de un movimiento con el ITBIS tal como lo trae la factura, que no siempre es la tasa sobre el total (propina,
+ * partes exentas). `vat` da el monto de cada tasa puesta; `amountMinor` es lo que de verdad se pagó, y no cambia: lo
+ * retenido se calcula sobre ese ITBIS y la retención de ISR, sobre lo que queda sin él.
+ */
+export function printedTaxes(amountMinor: Minor, lines: readonly TaxAmount[], vat: ReadonlyMap<Id, Minor>, rules: Pick<ReadonlyMap<Id, Pick<Tax, 'kind' | 'key' | 'rateBp'>>, 'get'>): TaxInput[] {
+  const rate = (id: Id) => rules.get(id)?.rateBp ?? 0;
+  const isVat = (id: Id) => rules.get(id)?.kind === 'vat';
+  const vats = [...new Set([...lines.filter((l) => isVat(l.taxId)).map((l) => l.taxId), ...vat.keys()])].flatMap((taxId): TaxAmount[] => {
+    const old = lines.find((l) => l.taxId === taxId);
+    const amount = vat.get(taxId) ?? old?.amountMinor ?? 0;
+    if (rate(taxId) === 0) return old === undefined ? [] : [old];
+    return amount === 0 ? [] : [{ taxId, baseMinor: Math.round((amount * 10_000) / rate(taxId)), amountMinor: amount }];
+  });
+  const total = vats.reduce((s, l) => s + l.amountMinor, 0);
+  const held = lines.filter((l) => !isVat(l.taxId));
+  const isVatHeld = (id: Id) => {
+    const rule = rules.get(id);
+    return rule !== undefined && isVatWithholding(rule);
+  };
+  const vatHeld = held.filter((l) => isVatHeld(l.taxId)).map((l): TaxAmount => ({ taxId: l.taxId, baseMinor: total, amountMinor: applyRate(total, rate(l.taxId)) }));
+  const isr = held.filter((l) => !isVatHeld(l.taxId));
+  const isrBp = isr.reduce((s, l) => s + rate(l.taxId), 0);
+  // pagado = neto + ITBIS − ITBIS retenido − tasa × neto
+  const net = Math.round(((amountMinor - total + vatHeld.reduce((s, l) => s + l.amountMinor, 0)) * 10_000) / (10_000 - isrBp));
+  return [...vats, ...vatHeld, ...isr.map((l): TaxAmount => ({ taxId: l.taxId, baseMinor: net, amountMinor: applyRateHalfDown(net, rate(l.taxId)) }))];
+}

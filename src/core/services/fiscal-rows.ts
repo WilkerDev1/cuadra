@@ -10,6 +10,7 @@ import type { ForeignPaymentRow } from '../fiscal/do/exports/f609';
 import { ir17Box, type WithheldEntry } from '../fiscal/do/sheets/ir17';
 import type { It1Input, It1Purchase, It1Sale, SaleTreatment } from '../fiscal/do/sheets/it1';
 import { mulDiv } from '../fiscal/do/rounding';
+import { abroadBox, abroadConcept } from '../fiscal/do/withholding';
 import type { FiscalProfile } from '../fiscal/do/types';
 import { isLateNote } from '../fiscal/do/vat-credit';
 import { parseVoucher, type Voucher as ReadVoucher } from '../fiscal/voucher';
@@ -19,6 +20,7 @@ import { isVatWithholding } from '../tax-math';
 import type { AccountType, EntityRef, Id, IsoDate, Minor, Tax } from '../types';
 import { loadLedgers, type DebtLedger } from './debt-store';
 import { localDay } from './schedule-store';
+import { readWsSetting } from './settings';
 import { loadTaxDocuments, loadTaxes, reportMonthOf, type TaxDocument, type TaxVoucher } from './taxes';
 
 /** Por qué algo que cuenta en Impuestos no puede ir en el IT-1. */
@@ -59,6 +61,8 @@ export interface FiscalRows {
   foreign: ForeignPaymentRow[];
   voided: VoidedRow[];
   isr: WithheldEntry[];
+  /** Lo que se anotó que retuvo la tarjeta este mes (casilla 27 del Anexo A). null: no se ha contestado. */
+  cardWithheldMinor: Minor | null;
   /** ITBIS que me retuvieron en ventas sin comprobante propio (liquidaciones de tarjetas, por ejemplo). */
   withheld: Array<NonNullable<It1Input['withheld']>[number]>;
   otherPositive: Array<NonNullable<It1Input['otherPositive']>[number]>;
@@ -140,11 +144,28 @@ const REDUCED_BP = 1600;
 /** Tipo de retención del 606 según la tasa que se usó. La del 10 o el 15 % sirve para alquileres y para honorarios: lo dice el gasto. */
 const isrTypeOf = (key: string | null, expenseType: number | null): number => (/^ret_isr_[23]$/.test(key ?? '') ? 4 : /^ret_isr_1[05]$/.test(key ?? '') ? (expenseType === 3 ? 1 : 2) : 3);
 
-/** Casilla del IT-1 donde va lo retenido. Con todo el ITBIS y un RNC puede ser vigilancia, RST o una ONG: null, y se pregunta. */
-function vatBoxOf(type: string, full: boolean, kind: string | undefined): number | null {
+/**
+ * Casilla del IT-1 donde va lo retenido. Con todo el ITBIS, a la misma persona se le pone lo que ya se dijo de ella
+ * (`known`); sin eso, a una cédula la de personas físicas, y con un RNC puede ser vigilancia, RST o una ONG: null, y se pregunta.
+ */
+function vatBoxOf(type: string, full: boolean, kind: string | undefined, known: number | undefined): number | null {
   if (type === '11' || type === '41') return 47;
   if (!full) return 43;
-  return kind === 'cedula' ? 39 : null;
+  return known ?? (kind === 'cedula' ? 39 : null);
+}
+
+/** La casilla que se dijo de cada contacto en su comprobante más reciente: se pregunta una vez y no en cada compra. */
+async function boxesByContact(tx: SqlExecutor, workspaceId: Id): Promise<Map<Id, number>> {
+  const rows = await tx.all<{ contact: Id; box: number }>(
+    `SELECT COALESCE(o.merged_into_id, o.id) AS contact, json_extract(v.details, '$.withholdingBox') AS box
+     FROM vouchers v JOIN field_options o ON o.id = COALESCE(v.contact_option_id,
+       (SELECT x.value_option_id FROM voucher_links l JOIN transaction_field_values x ON x.transaction_id = l.transaction_id JOIN fields f ON f.id = x.field_id AND f.role = 'contact' WHERE l.voucher_id = v.id LIMIT 1),
+       (SELECT d.contact_option_id FROM voucher_links l JOIN debt_entries e ON e.id = l.debt_entry_id JOIN debts d ON d.id = e.debt_id WHERE l.voucher_id = v.id LIMIT 1))
+     WHERE v.workspace_id = ? AND v.side = 'received' AND v.voided_at IS NULL AND json_extract(v.details, '$.withholdingBox') IS NOT NULL
+     ORDER BY v.doc_date, v.updated_at, v.id`,
+    [workspaceId],
+  );
+  return new Map(rows.map((r) => [r.contact, Number(r.box)]));
 }
 
 const sum = (list: readonly Minor[]): Minor => list.reduce((a, b) => a + b, 0);
@@ -204,8 +225,12 @@ export async function loadFiscalRows(tx: SqlExecutor, workspaceId: Id, month: st
     ...[...applied.values()].flatMap((list) => list.flatMap((p) => p.transactionId ?? [])),
   ]);
 
+  const card = (await readWsSetting(tx, workspaceId, 'taxes.cardWithheld'))[month] ?? null;
+  // Solo si algo del mes lleva ITBIS retenido: en los demás libros no hay nada que preguntar.
+  const boxes = [...documents, ...earlier].some((d) => d.breakdown.lines.some((l) => vatWithheld(l.taxId))) ? await boxesByContact(tx, workspaceId) : new Map<Id, number>();
   const out: FiscalRows = {
-    month, taxes, documents, groups, all, purchases: [], sales: [], foreign: [], voided: await voidedIn(tx, workspaceId, month), isr: [], withheld: [], otherPositive: [], otherNegative: [], outside: [],
+    month, taxes, documents, groups, all, purchases: [], sales: [], foreign: [], voided: await voidedIn(tx, workspaceId, month), isr: [],
+    cardWithheldMinor: card, withheld: card === null || card === 0 ? [] : [{ id: `card:${month}`, by: 'cards', amountMinor: card }], otherPositive: [], otherNegative: [], outside: [],
     refs: new Map(all.map((g) => [g.id, g.ref])),
   };
 
@@ -214,11 +239,14 @@ export async function loadFiscalRows(tx: SqlExecutor, workspaceId: Id, month: st
     if (d.direction !== 'out' || d.date < from || d.date > to) continue;
     const source = docById.get(targets.get(d.id) ?? '') ?? d;
     const type = source.voucher?.extra.isrType;
-    const abroad = /^(?:B17|E47)/.test(source.voucher?.number ?? '');
+    const foreign = /^(?:B17|E47)/.test(source.voucher?.number ?? '');
     for (const l of d.breakdown.lines) {
       if (!isr(l.taxId) || l.amountMinor === 0) continue;
-      const code = type ?? isrTypeOf(taxes.get(l.taxId)?.key ?? null, source.voucher?.purchaseType ?? null);
-      out.isr.push({ id: d.id, box: abroad ? 10 : (ir17Box(String(code).padStart(2, '0')) ?? 16), date: d.date, baseMinor: l.baseMinor, withheldMinor: d.sign * l.amountMinor });
+      const key = taxes.get(l.taxId)?.key ?? null;
+      const code = type ?? isrTypeOf(key, source.voucher?.purchaseType ?? null);
+      // El 27 % solo existe para las remesas al exterior, lleve o no comprobante.
+      const box = foreign || key === 'ret_isr_27' ? abroadBox(abroadConcept(source.voucher?.extra.foreign), d.date) : (ir17Box(String(code).padStart(2, '0')) ?? 16);
+      out.isr.push({ id: d.id, box, date: d.date, baseMinor: l.baseMinor, withheldMinor: d.sign * l.amountMinor });
       out.refs.set(d.id, refOf(d));
     }
   }
@@ -271,13 +299,13 @@ export async function loadFiscalRows(tx: SqlExecutor, workspaceId: Id, month: st
         isrType: common.isrWithheldMinor === 0 ? null : (v.extra.isrType ?? isrTypeOf(isrKey, v.purchaseType)),
         paymentMethod: v.extra.paymentMethod ?? (note ? 6 : method),
         use: v.extra.vatUse ?? (profile?.sells === 'services' ? 'services' : 'goods'), costReason: v.extra.costReason ?? 'other',
-        withholdingBox: common.vatWithheldMinor === 0 ? null : (v.extra.withholdingBox ?? vatBoxOf(type.code, full, supplier?.kind)),
+        withholdingBox: common.vatWithheldMinor === 0 ? null : (v.extra.withholdingBox ?? vatBoxOf(type.code, full, supplier?.kind, first.contact === null ? undefined : boxes.get(first.contact.id))),
         reduced: vatLines.some((l) => taxes.get(l.taxId)?.rateBp === REDUCED_BP),
       });
       if (abroad && paidOn !== null && paidOn >= from) {
         const base = sum(cash.flatMap((d) => d.breakdown.lines.filter((l) => isr(l.taxId)).map((l) => l.baseMinor)));
         out.foreign.push({
-          id: g.id, name: first.contact?.legalName || first.contact?.name || '', person: first.contact?.taxId?.kind === 'passport' ? 'natural' : 'company', taxId: first.contact?.taxId?.value ?? '',
+          id: g.id, name: first.contact?.legalName || first.contact?.name || '', person: v.extra.foreign?.person ?? 'company', taxId: first.contact?.taxId?.value ?? '',
           country: v.extra.foreign?.country ?? '', serviceDetail: v.extra.foreign?.serviceDetail ?? null, related: v.extra.foreign?.related ?? false, document: common.voucher, date: common.date,
           amountMinor: netMinor, withheldOn: common.isrWithheldMinor > 0 ? heldOn : null, presumedMinor: common.isrWithheldMinor > 0 ? base || netMinor : 0, isrWithheldMinor: common.isrWithheldMinor,
         });

@@ -28,7 +28,8 @@ export function Component() {
   const period = search.get('de') ?? month;
   const q = useTax(taxDefs.month(ws, month ?? ''), month !== undefined);
   const filings = useTax(taxDefs.filings(ws, obligation, period ?? ''), period !== undefined);
-  const [again, setAgain] = useState(false);
+  // «Marcar otra vez» va directo al formulario.
+  const [again, setAgain] = useState(search.get('otra') === '1');
   const when = period === undefined ? '' : period.length === 4 ? period : words.month(period);
   useEffect(() => {
     if (when !== '') setTitle(t('taxes.file.title', { name: words.name({ key: obligation }), month: when }));

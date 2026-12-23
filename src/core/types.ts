@@ -803,7 +803,7 @@ export interface VoucherExtra {
   /** Parte del ITBIS sujeta a proporcionalidad. */
   proportionalMinor?: Minor;
   /** Pago al exterior (609). */
-  foreign?: { country: string; serviceDetail: number | null; related: boolean };
+  foreign?: { country: string; serviceDetail: number | null; related: boolean; /** Para el IR-17. Sin ello, sale del detalle del servicio. */ concept?: 'royalties' | 'digital' | 'other'; /** Para el 609. Sin ello, una empresa. */ person?: 'natural' | 'company' };
   /** Lo que no venía en el comprobante y se calculó. Mientras esté, es un borrador por confirmar. */
   estimated?: Array<'vat' | 'split'>;
 }
