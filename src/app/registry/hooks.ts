@@ -95,7 +95,7 @@ export function useModule(id: ModuleId): boolean {
 
 const offered = (): (ModuleDef & { id: ModuleId })[] => memo('modules', () => usedModules(features).map((m) => moduleDef(m.id as ModuleId)));
 
-/** Los módulos que ya hacen algo, con su estado en este espacio («Qué lleva», buscador). */
+/** Los módulos que ya hacen algo, con su estado en este espacio («Módulos», buscador). */
 export function useModules(wsId?: string): (ModuleDef & { id: ModuleId; on: boolean })[] {
   const { modules } = useSpaceProfile(wsId);
   return useMemo(() => offered().map((m) => ({ ...m, on: modules.includes(m.id) })), [modules]);

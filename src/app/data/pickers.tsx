@@ -6,7 +6,7 @@ import { isOpenAccount } from '../../core';
 import { useT } from '../../i18n';
 import { ACCOUNT_ICON, AmountText, Combobox, cssColor, type ComboboxProps, type ComboOption } from '../../ui';
 import { accountTypeFromName } from './accountType';
-import { useWorkspace, useWorkspaceId } from './hooks';
+import { useAuth, useWorkspace, useWorkspaceId } from './hooks';
 import { queryDefs } from './queryDefs';
 import { useCuadraMutation } from './useCuadraMutation';
 import { useCuadraQuery } from './useCuadraQuery';
@@ -51,6 +51,8 @@ export function AccountPicker({ accounts, value, onChange, onClear, create = tru
   const currency = useWorkspace().data?.currency;
   const uses = useUses({ by: 'account' });
   const add = useCreateAccount();
+  // Prestado no se crea nada: lo nuevo no es cosa de quien tiene el aparato.
+  const lent = useAuth().lent !== null;
   const options: ComboOption[] = accounts.map((a) => ({
     value: a.id,
     label: a.name,
@@ -66,7 +68,7 @@ export function AccountPicker({ accounts, value, onChange, onClear, create = tru
       value={value}
       onChange={onChange}
       {...(onClear === undefined ? {} : { onClear })}
-      {...(create ? { onCreate: async (name: string) => onChange(await add(name)) } : {})}
+      {...(create && !lent ? { onCreate: async (name: string) => onChange(await add(name)) } : {})}
     />
   );
 }
@@ -87,6 +89,7 @@ export function OptionPicker({ field, value, onChange, onClear, create = true, k
   const t = useT('common');
   const uses = useUses({ by: 'field', fieldId: field.id }, kinds);
   const add = useCreateOption(field.id);
+  const lent = useAuth().lent !== null;
   const tinted = field.options.some((o) => o.color !== null);
   const options: ComboOption[] = field.options
     .filter((o) => o.mergedIntoId === null || o.id === value)
@@ -98,7 +101,7 @@ export function OptionPicker({ field, value, onChange, onClear, create = true, k
       value={value}
       onChange={onChange}
       {...(onClear === undefined ? {} : { onClear })}
-      {...(create ? { onCreate: async (name: string) => onChange(await add(name)) } : {})}
+      {...(create && !lent ? { onCreate: async (name: string) => onChange(await add(name)) } : {})}
     />
   );
 }

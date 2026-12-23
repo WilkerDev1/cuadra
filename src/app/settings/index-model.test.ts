@@ -28,6 +28,12 @@ describe('el buscador de Ajustes', () => {
     ['cambiar nombre', 'setting:space.name'],
     ['fusionar categorías', 'section:workspace:fields'],
     ['excel', 'section:workspace:import'],
+    ['módulos', 'section:workspace:modules'],
+    ['qué lleva', 'section:workspace:modules'],
+    ['que lleva', 'section:workspace:modules'],
+    ['reglas', 'section:workspace:rules'],
+    ['cerrar mes', 'setting:rules.closing'],
+    ['señales', 'setting:rules.signals'],
   ])('«%s» lleva a su sitio', (query, key) => {
     expect(first(query)?.key).toBe(key);
   });

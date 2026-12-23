@@ -8,22 +8,6 @@ import { Banner, Dialog, Field as FormField, Select } from '../../../ui';
 import { defaultMergeTarget, mergeCandidates, mergePreview } from '../lib/merge';
 import { useRun } from '../lib/useRun';
 
-/** Cuántos movimientos (también anulados) tienen esta opción. */
-export function useOptionUses(field: Pick<Field, 'id'>, optionId: string) {
-  const ws = useWorkspaceId();
-  return useCuadraQuery({
-    key: ['fields.optionUses', ws, optionId],
-    tables: ['transactions', 'transaction_field_values', 'field_options'],
-    fn: async (c) => {
-      const totals = await c.queries.totals(ws, {
-        status: 'all',
-        fields: [{ fieldId: field.id, op: 'any_of', optionIds: [optionId] }],
-      });
-      return totals.count;
-    },
-  });
-}
-
 export function MergeDialog({ field, source, onClose }: { field: Field; source: FieldOption | null; onClose: () => void }) {
   return source === null ? null : <MergeBody key={source.id} field={field} source={source} onClose={onClose} />;
 }

@@ -13,8 +13,10 @@ export interface UseAuth {
   ready: boolean;
   enabled: boolean;
   locked: boolean;
-  /** `enabled && locked`: el shell debe tapar la app con la pantalla de bloqueo. */
+  /** El shell debe tapar la app con la pantalla de bloqueo: hay contraseña, la sesión está cerrada y no está prestada. */
   mustLock: boolean;
+  /** Prestado: solo se puede anotar en ese espacio (`shell/LentShell.tsx`). */
+  lent: AuthStatus['lent'];
   /** Último estado completo (null antes de la primera lectura). */
   status: AuthStatus | null;
   /** Lanza el DomainError del servicio si la contraseña no vale (wrong_password, too_many_attempts…). */
@@ -107,7 +109,8 @@ export function useAuth(): UseAuth {
     ready: status !== null,
     enabled: status?.enabled ?? false,
     locked: status?.locked ?? false,
-    mustLock: status !== null && status.enabled && status.locked,
+    mustLock: status !== null && status.enabled && status.locked && status.lent === null,
+    lent: status?.lent ?? null,
     status,
     unlock,
     lock,

@@ -73,3 +73,18 @@ test('dos toques seguidos en Guardar anotan un solo movimiento', async ({ page, 
   await expect(totals).toContainText(/Salió\s*−RD\$300\.00/);
   await expect(totals).toContainText(/\D1 movimiento(?!s)/);
 });
+
+test('en el teléfono, Esc en el buscador de categoría no cierra la hoja', async ({ page, colmado, mobile }) => {
+  test.skip(!mobile, 'en escritorio Nuevo es una pantalla, no una hoja');
+  await go(page, `/e/${colmado}/nuevo?tipo=salida`);
+  const form = page.getByRole('dialog', { name: 'Nuevo movimiento' });
+  await keypad(page, '350');
+  await form.getByRole('button', { name: 'Otra', exact: true }).click();
+  const search = form.getByRole('combobox', { name: 'Categoría' });
+  await search.fill('nómi');
+  await search.press('Escape');
+  await expect(search).toHaveValue('');
+  await expect(form).toBeVisible();
+  await expect(form.getByRole('alertdialog')).toHaveCount(0);
+  await expect(form.getByRole('status').first()).toContainText('350.00');
+});

@@ -290,6 +290,7 @@ export {
 } from './dates';
 export { isUuidV7, SeqIdGen, uuidv7 } from './ids';
 export { normalizeSearch } from './text';
+export { requiredFields } from './required';
 export {
   dateWithWeekendRule,
   describeRule,
@@ -453,6 +454,7 @@ export {
   AUTH_MAX_PASSWORD_LENGTH,
   AUTH_MAX_PROFILE_NAME_LENGTH,
   AUTH_MIN_PASSWORD_LENGTH,
+  AUTH_PIN_PATTERN,
 } from './services/auth';
 
 export type { AccountArchiveCheck, AccountsService, OpeningInput } from './services/accounts';
@@ -572,7 +574,8 @@ export { fiscalPackToSheets } from './export/fiscal';
 export type { DemoPhase, DemoProfile, DemoProfileId, DemoProgress, DemoSeedOptions, DemoSeedResult, DemoService } from './services/demo';
 export type { ForecastService, ForecastView, MonthlyOverview } from './services/forecast';
 export type { GoalDetail, GoalMoveInput, GoalPlan, GoalProposal, GoalsService, GoalState, GoalView } from './services/goals';
-export type { FieldsService, FormSchema } from './services/fields';
+export type { FieldsService, FormSchema, OptionUse } from './services/fields';
+export { OPTION_USE_TABLES } from './services/option-links';
 export type {
   Cell,
   ColumnGuess,

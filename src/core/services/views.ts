@@ -42,6 +42,8 @@ export interface ViewsService {
   update(id: Id, patch: { name?: string; recipe?: ViewRecipe; pinned?: boolean }): Promise<Mutation<SavedView>>;
   duplicate(id: Id, name?: string): Promise<Mutation<SavedView>>;
   remove(id: Id): Promise<void>; // deleted_at; auditado
+  /** Devuelve una vista quitada, en el sitio que tenía. `duplicate_label` si otra tomó su nombre. */
+  restore(id: Id): Promise<Mutation<SavedView>>;
   reorder(workspaceId: Id, kind: ViewRecipe['kind'], ids: Id[]): Promise<void>;
 }
 
@@ -314,6 +316,37 @@ export function createViewsService(deps: CoreDeps): ViewsService {
           changes: [{ entityId: id, path: 'deleted_at', old: null, new: now }],
         });
         ctx.touch('saved_views');
+      });
+    },
+
+    async restore(id) {
+      const read = async (exec: SqlExecutor) => {
+        const r = await exec.get<SavedViewRecord>(`SELECT ${selectColumns('saved_views')} FROM saved_views WHERE id = ?`, [id]);
+        if (r === undefined) throw new DomainError('not_found', { entity: 'view', id });
+        return r;
+      };
+      const before = await read(driver);
+      return mutate(deps, before.workspace_id, 'views.restore', async (ctx) => {
+        const prev = await read(ctx.tx);
+        const fields = await loadFields(ctx.tx, prev.workspace_id);
+        if (prev.deleted_at === null) return present(prev, fields);
+        await assertWritableWorkspace(ctx.tx, prev.workspace_id);
+        await assertUniqueName(ctx.tx, prev.workspace_id, prev.kind as ViewRecipe['kind'], prev.name, id);
+        const next: SavedViewRecord = { ...prev, deleted_at: null, updated_at: ctx.clock.now().toISOString() };
+        await ctx.tx.run('UPDATE saved_views SET deleted_at = NULL, updated_at = ? WHERE id = ?', [next.updated_at, id]);
+        await ctx.audit.record(ctx.tx, {
+          workspaceId: prev.workspace_id,
+          action: 'unarchive',
+          entityType: 'view',
+          entityId: id,
+          accountId: null,
+          batchId: null,
+          message: 'audit.view.restore',
+          params: { name: prev.name, kind: prev.kind },
+          changes: [{ entityId: id, path: 'deleted_at', old: prev.deleted_at, new: null }],
+        });
+        ctx.touch('saved_views');
+        return present(next, fields);
       });
     },
 
