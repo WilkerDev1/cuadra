@@ -442,7 +442,7 @@
   .bk-details::details-content {
     block-size: 0;
     overflow: clip;
-    transition: block-size var(--d-micro) var(--ease-out), content-visibility var(--d-micro) allow-discrete;
+    transition: block-size var(--motion-spatial), content-visibility var(--dur-spatial) allow-discrete;
   }
   .bk-details[open]::details-content {
     block-size: auto;

@@ -22,6 +22,7 @@
 .ui-bars__bar { transform-origin: left; animation: ui-bar-grow var(--motion-spatial-slow) both; }
 .ui-bars__bar--in { fill: var(--c-in); }
 @keyframes ui-bar-grow { from { transform: scaleX(0); } }
+@media (prefers-reduced-motion: reduce) { @keyframes ui-bar-grow { from { opacity: 0; } } }
 .ui-bars__value { display: inline-flex; align-items: baseline; gap: var(--s-2); justify-content: flex-end; }
 .ui-bars__share { font: var(--type-body-sm); color: var(--c-on-surface-variant); min-inline-size: 2.5em; text-align: end; }
 @container (width < 26rem) {
