@@ -5,11 +5,12 @@ import { hasKey, t as translate } from '../../i18n';
 import { dictionary } from '../../i18n/es';
 import { createTestCuadra, type TestCuadra } from '../../test/harness';
 import { exportTranslate, sheetsToCsv } from '../../app/data/sheets';
+import { readLedgerSearch } from '../../app/data/txFilterUrl';
 import { historySheet } from './exportAudit';
 import {
   ACTION_GROUPS,
-  ENTITY_TYPES,
   NO_FILTERS,
+  THINGS,
   actionLabelKey,
   dayHeading,
   changeLines,
@@ -18,13 +19,17 @@ import {
   entryTarget,
   filtersFromParams,
   filtersToParams,
-  groupByDay,
   isFiltered,
+  localDay,
   mergePages,
+  offeredThings,
+  quickFilters,
+  quickOf,
+  sinceClosed,
   textParams,
   toQuery,
+  undoOf,
   type ChangeContext,
-  type LinkKind,
 } from './model';
 
 const entry = (over: Partial<AuditEntry>): AuditEntry => ({
@@ -58,7 +63,7 @@ describe('filtros ⇄ URL', () => {
   });
 
   it('ida y vuelta con todo', () => {
-    const f = { period: { from: '2026-01-01', to: '2026-02-01' }, accountId: 'a1', group: 'void' as const, entity: 'batch' as const };
+    const f = { period: { from: '2026-01-01', to: '2026-02-01' }, accountId: 'a1', group: 'void' as const, thing: 'movements' as const };
     expect(filtersFromParams(filtersToParams(f))).toEqual(f);
     expect(isFiltered(f)).toBe(true);
   });
@@ -69,8 +74,8 @@ describe('filtros ⇄ URL', () => {
   });
 
   it('el grupo de acciones se traduce a las del núcleo y el periodo se resuelve contra hoy', () => {
-    const q = toQuery({ ...NO_FILTERS, period: { preset: 'this_month' }, group: 'record', entity: 'transaction', accountId: 'a1' }, '2026-11-27');
-    expect(q).toEqual({ from: '2026-11-01', to: '2026-11-30', accountId: 'a1', actions: [...ACTION_GROUPS.record], entityType: 'transaction' });
+    const q = toQuery({ ...NO_FILTERS, period: { preset: 'this_month' }, group: 'record', thing: 'accounts', accountId: 'a1' }, '2026-11-27');
+    expect(q).toEqual({ from: '2026-11-01', to: '2026-11-30', accountId: 'a1', actions: [...ACTION_GROUPS.record], entityTypes: ['account', 'cash_count', 'statement'] });
     expect(toQuery(NO_FILTERS, '2026-11-27')).toEqual({});
   });
 });
@@ -83,7 +88,6 @@ describe('cada cosa del historial tiene su texto', () => {
     resume: true, end: true, settle: true, close: true, reopen: true, count: true, review: true, issue: true, reconcile: true, journal: true, budget: true,
     reserve: true, attach: true, detach: true, file: true, review_apply: true, seal: true,
   };
-  const links: Record<LinkKind, true> = { transaction: true, transfer: true, batch: true, account: true, count: true, schedule: true, goal: true, debt: true, invoice: true, contact: true, journal: true };
 
   it('cada acción tiene rótulo y un solo grupo en el filtro', () => {
     const grouped: AuditAction[] = Object.values(ACTION_GROUPS).flat();
@@ -93,26 +97,28 @@ describe('cada cosa del historial tiene su texto', () => {
     }
   });
 
-  it('los elementos del filtro son los que tienen nombre, y cada enlace dice a qué lleva', () => {
+  it('cada tipo de cosa está en un solo grupo del filtro, y cada grupo tiene nombre', () => {
     const named = Object.keys(dictionary).filter((k) => k.startsWith('auditlog.entity.')).map((k) => k.slice('auditlog.entity.'.length));
-    expect([...ENTITY_TYPES].sort()).toEqual(named.sort());
-    for (const kind of Object.keys(links)) expect(hasKey(`auditlog.link.${kind}`), kind).toBe(true);
+    const grouped: string[] = Object.values(THINGS).flatMap((g) => [...g.types]);
+    // Una persona se guarda como opción de su lista: tiene nombre al exportar, pero no tipo propio.
+    expect(grouped.sort()).toEqual(named.filter((k) => k !== 'contact').sort());
+    for (const thing of Object.keys(THINGS)) expect(hasKey(`auditlog.thing.${thing}`), thing).toBe(true);
+    for (const group of Object.keys(ACTION_GROUPS)) expect(hasKey(`auditlog.group.${group}`), group).toBe(true);
+  });
+
+  it('lo de un módulo apagado no se ofrece, salvo que ya esté puesto', () => {
+    expect(offeredThings([], null)).not.toContain('invoices');
+    expect(offeredThings(['invoices'], null)).toContain('invoices');
+    expect(offeredThings([], 'invoices')).toContain('invoices');
+    expect(offeredThings([], null)).toContain('debts');
   });
 
   it('un asiento de ajuste se abre', () => {
-    expect(entryTarget(entry({ entityType: 'journal_entry', entityId: 'j1' }), 'w')).toEqual({ to: '/e/w/asientos/j1', kind: 'journal' });
+    expect(entryTarget(entry({ entityType: 'journal_entry', entityId: 'j1' }), 'w')).toBe('/e/w/asientos/j1');
   });
 });
 
-describe('agrupar por día', () => {
-  it('agrupa consecutivos por día local y conserva el orden', () => {
-    const mk = (id: string, at: string) => entry({ id, at });
-    const groups = groupByDay([mk('a', '2026-11-26T16:00:00-04:00'), mk('b', '2026-11-26T09:00:00-04:00'), mk('c', '2026-11-25T23:30:00-04:00')]);
-    expect(groups).toHaveLength(2);
-    expect(groups[0]?.entries.map((e) => e.id)).toEqual(['a', 'b']);
-    expect(groups[1]?.entries.map((e) => e.id)).toEqual(['c']);
-  });
-
+describe('páginas', () => {
   it('une páginas sin repetir', () => {
     const a = entry({ id: 'a' });
     const b = entry({ id: 'b' });
@@ -134,22 +140,33 @@ describe('texto de cada entrada', () => {
     expect(textParams({ a: 'x', b: 2, c: true, d: { z: 1 }, e: null })).toEqual({ a: 'x', b: 2 });
   });
 
-  it('enlaces: movimiento, transferencia (por una de sus filas), lote y cuenta', () => {
-    expect(entryTarget(entry({}), 'ws')?.to).toBe('/e/ws/movimientos/tx1');
-    const xfer = entry({ entityType: 'transfer', entityId: 'grp', changes: [{ entityId: 'tx9', path: 'amount_minor', old: 1, new: 2 }] });
-    expect(entryTarget(xfer, 'ws')).toEqual({ to: '/e/ws/movimientos/tx9', kind: 'transfer' });
-    expect(entryTarget(entry({ entityType: 'batch', entityId: 'b1', batchId: 'b1' }), 'ws')).toEqual({ to: '/e/ws/lotes/b1', kind: 'batch' });
-    expect(entryTarget(entry({ entityType: 'account', entityId: 'a1' }), 'ws')?.to).toBe('/e/ws/cuentas/a1');
-    expect(entryTarget(entry({ action: 'count', entityType: 'cash_count', entityId: 'c1' }), 'ws')).toEqual({ to: '/e/ws/arqueos/c1', kind: 'count' });
-    expect(entryTarget(entry({ entityType: 'view', entityId: 'v1' }), 'ws')).toBeNull();
-    expect(entryTarget(entry({ entityType: 'transaction', entityId: null }), 'ws')).toBeNull();
+  it('cada entrada lleva a lo suyo', () => {
+    const to = (over: Partial<AuditEntry>) => entryTarget(entry(over), 'ws');
+    expect(to({})).toBe('/e/ws/movimientos/tx1');
+    expect(to({ entityType: 'transfer', entityId: 'grp', changes: [{ entityId: 'tx9', path: 'amount_minor', old: 1, new: 2 }] })).toBe('/e/ws/movimientos/tx9');
+    expect(to({ entityType: 'batch', entityId: 'b1', batchId: 'b1' })).toBe('/e/ws/lotes/b1');
+    expect(to({ entityType: 'account', entityId: 'a1' })).toBe('/e/ws/cuentas/a1');
+    expect(to({ action: 'count', entityType: 'cash_count', entityId: 'c1' })).toBe('/e/ws/arqueos/c1');
+    expect(to({ entityType: 'debt', entityId: 'd1' })).toBe('/e/ws/deudas/d1');
+    expect(to({ entityType: 'invoice', entityId: 'i1' })).toBe('/e/ws/facturas/i1');
+    expect(to({ entityType: 'option', entityId: 'o1', message: 'audit.contact.edit' })).toBe('/e/ws/personas/o1');
+    // Lo que no tiene ficha, o ya no la tiene, no es un enlace.
+    expect(to({ entityType: 'option', entityId: 'o1', message: 'audit.option.rename' })).toBeNull();
+    expect(to({ entityType: 'invoice', entityId: 'i1', message: 'audit.invoice.discard' })).toBeNull();
+    expect(to({ entityType: 'view', entityId: 'v1' })).toBeNull();
+    expect(to({ entityId: null })).toBeNull();
   });
 
-  it('una deuda, una factura y una persona llevan a su ficha', () => {
-    expect(entryTarget(entry({ entityType: 'debt', entityId: 'd1' }), 'ws')).toEqual({ to: '/e/ws/deudas/d1', kind: 'debt' });
-    expect(entryTarget(entry({ entityType: 'invoice', entityId: 'i1' }), 'ws')).toEqual({ to: '/e/ws/facturas/i1', kind: 'invoice' });
-    expect(entryTarget(entry({ entityType: 'option', entityId: 'o1', message: 'audit.contact.edit' }), 'ws')).toEqual({ to: '/e/ws/personas/o1', kind: 'contact' });
-    expect(entryTarget(entry({ entityType: 'option', entityId: 'o1', message: 'audit.option.rename' }), 'ws')).toBeNull();
+  it('un cambio a varios a la vez lleva a la lista de esos mismos, y se deshace desde aquí', () => {
+    const bulk = entry({ entityId: null, message: 'audit.bulk.date', params: { count: 2 }, changes: [{ entityId: 'a', path: 'date', old: '2026-01-01', new: '2026-01-02' }, { entityId: 'b', path: 'date', old: '2026-01-01', new: '2026-01-02' }] });
+    const { filter } = readLedgerSearch(new URLSearchParams(entryTarget(bulk, 'ws')!.split('?')[1]), { period: { preset: 'this_month' } });
+    expect(filter).toMatchObject({ ids: ['a', 'b'], status: 'all' });
+    expect(undoOf(bulk)).toBe('bulk');
+    expect(undoOf(entry({ message: 'audit.bulk.revert' }))).toBeNull();
+    expect(undoOf(entry({}))).toBeNull();
+  });
+
+  it('rótulos de lo que no se dice igual en todas partes', () => {
     expect(actionLabelKey({ action: 'reopen', entityType: 'debt' })).toBe('action.reopen_debt');
     expect(actionLabelKey({ action: 'reopen', entityType: 'closing' })).toBe('action.reopen');
     expect(actionLabelKey({ action: 'post', entityType: 'san' })).toBe('action.post_san');
@@ -241,6 +258,9 @@ describe('de punta a punta contra el núcleo', () => {
     // La acción se dice como en pantalla: crear una cuenta no es «Anotado».
     expect(csv).toContain('Creación');
     expect(csv).not.toContain('accountId');
+    // El tipo de cosa, en español.
+    expect(csv).toMatch(/,Editado,Movimiento,/);
+    expect(csv).not.toMatch(/,(transaction|account|workspace),/);
     expect(csv).toContain('Motivo de anulación: vacío → Registrado dos veces');
     expect(csv).not.toMatch(/,-?\d+\.\d{3,}/);
     const edit = page.items.find((e) => e.action === 'edit')!;
@@ -280,7 +300,7 @@ describe('lo de Por venir', () => {
       const all = [translate(e.message, textParams(e.params)), ...lines.flatMap((l) => [l.label, l.old ?? '', l.new ?? ''])].join(' | ');
       expect(all, e.message).not.toMatch(/⟦|audit\.|auditlog\.|\b[a-z]+_[a-z_]+\b|[0-9a-f]{8}-|\d{4}-\d{2}-\d{2}|\{|undefined/);
       expect(translate(`auditlog.${actionLabelKey(e)}`), e.action).not.toMatch(/⟦|auditlog/);
-      if (e.entityType !== 'budget' && e.entityId !== null) expect(entryTarget(e, ws.id)?.to).toMatch(/\/(fijos|apartados)\//);
+      if (e.entityType !== 'budget' && e.entityId !== null) expect(entryTarget(e, ws.id)).toMatch(/\/(fijos|apartados)\//);
     }
     const edit = about.find((e) => e.message === 'audit.schedule.edit')!;
     expect(changeLines(edit, ctx)).toEqual(expect.arrayContaining([expect.objectContaining({ label: 'Cuándo', old: 'Cada día 5', new: 'Cada día 15' })]));
@@ -295,9 +315,26 @@ describe('rótulos del historial', () => {
     expect(actionLabelKey({ action: 'edit', entityType: 'view' })).toBe('action.edit');
   });
 
-  it('cabecera de día: Hoy, Ayer o el día de la semana sin repetir el número', () => {
-    expect(dayHeading('2026-11-27', '2026-11-27')).toBe('Hoy');
-    expect(dayHeading('2026-11-26', '2026-11-27')).toBe('Ayer');
-    expect(dayHeading('2026-11-25', '2026-11-27')).toBe('miércoles');
+  it('cabecera de día: Hoy, Ayer o el día entero', () => {
+    const say = (day: string) => dayHeading(day, '2026-11-27', (k) => translate(k));
+    expect(say('2026-11-27')).toBe('Hoy');
+    expect(say('2026-11-26')).toBe('Ayer');
+    expect(say('2026-11-25')).toMatch(/^Miércoles 25 nov/);
+    expect(say('2025-11-25')).toContain('2025');
+  });
+
+  it('los atajos son filtros corrientes, y se reconocen cuando están puestos', () => {
+    expect(quickOf(quickFilters('voided', ''), null)).toBe('voided');
+    expect(quickOf(quickFilters('sinceClosing', '2026-11-02'), '2026-11-02')).toBe('sinceClosing');
+    expect(quickOf(quickFilters('sinceClosing', '2026-10-02'), '2026-11-02')).toBeNull();
+    expect(quickOf(NO_FILTERS, '2026-11-02')).toBeNull();
+    expect(quickOf({ ...quickFilters('voided', ''), accountId: 'a1' }, null)).toBeNull();
+    expect(localDay('2026-11-26T16:00:00-04:00')).toBe('2026-11-26');
+  });
+
+  it('desde el cierre no incluye lo de esa mañana, y sin el atajo no se quita nada', () => {
+    const [before, closing, after] = ['10', '11', '12'].map((h) => entry({ id: h, at: `2026-11-26T${h}:00:00.000Z` })) as [AuditEntry, AuditEntry, AuditEntry];
+    expect(sinceClosed([after, closing, before], 'sinceClosing', closing.at)).toEqual([after, closing]);
+    expect(sinceClosed([after, closing, before], null, closing.at)).toHaveLength(3);
   });
 });
