@@ -183,7 +183,6 @@ export default {
   'settings.save': 'Guardar',
   'settings.cancel': 'Cancelar',
   'settings.active': 'Activo: {name}',
-  'settings.activeLabel': 'Activo',
 
   // Espacio
   'settings.space.name': 'Nombre',

@@ -116,6 +116,8 @@
 .set-form__control { grid-column: 1 / -1; grid-row: 2; min-inline-size: 0; padding-inline-end: var(--s-2); }
 .set-form__control[data-inline] { grid-column: 2; grid-row: 1; padding-inline-end: 0; }
 .set-form__control input { background: transparent; }
+/* Sin `Field`, una lista sale como píldora: aquí lleva su renglón, como lo que se escribe. */
+.set-form .set-form__control .ui-select > .ui-select__control { padding-inline: var(--s-3); border-block-end: 1px solid var(--c-outline); border-radius: 0; background: none; }
 :is(.set-form, .ui-list) + .ajgroup__head { margin-block-start: var(--s-4); }
 .set-form__field .ui-chip--choice[aria-pressed="false"] { background-color: var(--c-surface-container-high); color: var(--c-on-surface-variant); }
 .set-form__remove { grid-column: 3; }
