@@ -177,7 +177,7 @@ Los nombres de las pestañas tienen todo el ancho: un botón al lado las tapa en
 
 Un botón que solo sirve cuando algo cambió («Guardar») sale cuando cambia. `node scripts/tour.mjs` avisa de la pantalla que se pasa: más de una fila, más del 15 % del alto o un grupo partido en dos.
 
-**Lista.** `PageHeader` → filtros en una fila que se desliza → totales si los hay → `ListGroup` por día o `List`. Tocar abre el detalle; deslizar o ⋯ da las acciones. Más de cien filas, virtualiza y pasa `place`.
+**Lista.** `PageHeader` → filtros en una fila que se desliza → totales si los hay → `ListGroup` por día o `List`. En esa fila van el mes, los filtros, buscar en la lista y las vistas guardadas; a lo ancho sube junto al título, y en el teléfono, buscar es un icono que ocupa la fila mientras se escribe. Tocar abre el detalle; deslizar o ⋯ da las acciones. Más de cien filas, virtualiza y pasa `place`.
 
 **Detalle.** Ruta `sheet` y `Detail`, igual para un movimiento, una persona, una factura o una deuda: qué es, cifra (`AmountText size="l"`), nombre, fecha, dos o tres acciones y ⋯, datos, relacionado, historial. Los campos vacíos no se enseñan. Un dato que lleva a algún sitio es un enlace en toda la fila (`href`). `Related` recibe los datos hechos y sabe a dónde va cada cosa (`app/registry/entities`); lo que todavía no tiene pantalla se enseña sin enlace.
 
@@ -195,6 +195,10 @@ const keys = useListKeys({ rows: ids, selection, actions: { c: category, a: void
 **Tarea.** Traer, conciliar, contar, cerrar: ruta `task`, a pantalla completa. El paso va en la dirección (`?paso=columnas`): recargar no lo pierde y Atrás vuelve al anterior. Un paso al que todavía no se puede llegar (`reachable`) devuelve al último posible. El botón dice lo que pasa: «Traer 48 movimientos», no «Siguiente». Lo que hay que tener a la vista (el total, la foto) va en `aside`.
 
 **Formulario.** Ruta `sheet`, una columna. Primero lo que casi siempre cambia; lo opcional, tras «Más datos». Etiqueta encima, error debajo del campo. Un botón principal al pie, siempre a la vista. No lo deshabilites: al pulsarlo, señala lo que falta y lleva el foco allí. `useSheet().setDirty(true)` al editar.
+
+**Anotar.** Se abre en el tipo que más se usa y basta el monto. Lo que se propone por costumbre se dice («Como otras veces: …») y se quita de un toque; nada se guarda sin que la persona pulse. Sin concepto se llama como su tipo, y sin categoría queda en «Por completar». En el teléfono, el monto, las teclas y el botón de guardar no salen de la vista. Un lote a medias se guarda solo en el equipo y se retoma donde se dejó.
+
+**Cambiar varios.** Lo marcado se cambia en una sola hoja (`/cambiar`): antes de aceptar dice cuántos cambian y cuáles no, y por qué. Al terminar, un aviso con «Deshacer».
 
 **Panel** (Inicio, Análisis). Una pieza protagonista y luego dos a cuatro grupos, de más a menos importante. En ancho, dos columnas como mucho. Cada bloque lleva a algún sitio. No repitas una cifra que ya está en pantalla.
 
@@ -339,5 +343,5 @@ Español claro, de tú, para quien no sabe contabilidad.
 | `auth`, `capture`, `import`, `onboarding`, `workspaces` | Casillas y opciones hechas a mano → `Checkbox`, `Radio` |
 | `workspaces`, `onboarding` | Lomos y tinta propios → `SpaceMark`, `spaceTint` |
 | `settings` | «Plantilla del espacio» y «Plantillas» son una sola cosa |
-| `ledger`, `insights`, `reports`, `audit`, `settings`, `backup`, `import` | Cabeceras propias → `PageHeader`; listas propias → `List` |
+| `insights`, `reports`, `audit`, `settings`, `backup`, `import` | Cabeceras propias → `PageHeader`; listas propias → `List` |
 | Todas | Tokens obsoletos (§2.6). Las menciones a «DESIGN §10.x» en comentarios son del documento anterior: bórralas |

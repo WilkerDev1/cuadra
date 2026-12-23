@@ -18,11 +18,11 @@ async function filterTotals(page: Page) {
 test('filtro y vista guardada', async ({ page, colmado }) => {
   await go(page, `/e/${colmado}/movimientos`);
   const all = await filterTotals(page);
-  await page.getByRole('button', { name: 'Filtros' }).click();
+  await page.getByRole('button', { name: 'Filtros', exact: true }).click();
   const sheet = page.getByRole('dialog', { name: 'Filtros' });
   await sheet.getByRole('group', { name: 'Tipo' }).getByRole('button', { name: 'Salida', exact: true }).click();
   await sheet.getByRole('group', { name: 'Categoría' }).getByRole('button', { name: 'Electricidad', exact: true }).click();
-  await sheet.getByRole('button', { name: 'Aplicar' }).click();
+  await sheet.getByRole('button', { name: /^Ver [\d,]+ movimientos?$/ }).click();
   await expect(sheet).toBeHidden();
   await expect(page).toHaveURL(/[?&]f=/);
   const filtered = await filterTotals(page);
@@ -37,7 +37,8 @@ test('filtro y vista guardada', async ({ page, colmado }) => {
   await expect(save).toBeHidden();
 
   const views = page.getByRole('group', { name: 'Vistas guardadas' });
-  await views.getByRole('button', { name: 'Todo', exact: true }).click();
+  // Tocar la que se está viendo la quita.
+  await views.getByRole('button', { name: 'Luz E2E', exact: true }).click();
   await expect.poll(async () => (await filterTotals(page)).outMinor).toBe(all.outMinor);
   await views.getByRole('button', { name: 'Luz E2E', exact: true }).click();
   await expect.poll(async () => (await filterTotals(page)).outMinor).toBe(filtered.outMinor);

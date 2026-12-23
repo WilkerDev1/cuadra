@@ -29,7 +29,7 @@ export const Chip = forwardRef<HTMLButtonElement, ChipProps>(function Chip(
     <>
       {tint === undefined ? null : <span className="ui-chip__dot" style={{ background: tint }} aria-hidden="true" />}
       {Icon === undefined ? null : <Icon aria-hidden="true" className="ui-chip__icon" />}
-      <span className="ui-chip__label">{children}</span>
+      {children === undefined || children === '' ? null : <span className="ui-chip__label">{children}</span>}
       {value === undefined ? null : <span className="ui-chip__value">{value}</span>}
     </>
   );
@@ -43,7 +43,7 @@ export const Chip = forwardRef<HTMLButtonElement, ChipProps>(function Chip(
           {content}
         </button>
         {onRemove === undefined ? null : (
-          <button type="button" className="ui-chip__remove" aria-label={t('ui.remove', { name: typeof children === 'string' ? children : '' })} onClick={onRemove}>
+          <button type="button" className="ui-chip__remove" aria-label={t('ui.remove', { name: [children, value].filter((x) => typeof x === 'string' && x !== '').join(' ') })} onClick={onRemove}>
             <X aria-hidden="true" />
           </button>
         )}

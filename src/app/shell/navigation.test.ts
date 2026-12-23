@@ -71,4 +71,11 @@ describe('tabsOf', () => {
     expect(tabFor(tabs, subs)).toBe(fixed);
     expect(tabFor(tabs, fixed)).toBe(fixed);
   });
+  it('lo que se abre desde otro sitio no es pestaña, pero sigue en su destino', () => {
+    const [first, second] = dest('movements', 'movimientos', 'lotes').sections as [NavEntry, NavEntry];
+    const third: NavEntry = { ...second, id: 'x', to: 'x' };
+    const tabs = (...sections: NavEntry[]) => tabsOf({ ...dest('movements', 'movimientos'), sections }).map((s) => s.id);
+    expect(tabs(first, { ...second, tab: false })).toEqual([]);
+    expect(tabs(first, { ...second, tab: false }, third)).toEqual(['movimientos', 'x']);
+  });
 });

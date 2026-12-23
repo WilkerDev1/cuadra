@@ -1,33 +1,37 @@
 // /e/:wsId/captura?cuenta=&tipo= — Captura en tabla (escritorio primero, DESIGN §10.8) y, en móvil, la Ráfaga
-// (§10.9). Debajo, los lotes recientes con [Anular lote].
+// (§10.9). Lo que quede a medias se retoma al volver. Los lotes guardados viven en su página.
 import { isOpenAccount } from '../../../core';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
+import { Layers } from 'lucide-react';
 import { useAccounts, useFormSchema, useWorkspaceId } from '../../../app/data/hooks';
 import { queryDefs } from '../../../app/data/queryDefs';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
+import { useGo } from '../../../app/registry/navigation';
 import { useBreakpoint } from '../../../app/state/breakpoint';
-import type { CaptureInput, Id, IsoDate } from '../../../core';
+import type { CaptureDrafts, CaptureInput, Id, IsoDate } from '../../../core';
 import { hasKey, t as tGlobal, useT } from '../../../i18n';
 import { getLocale } from '../../../i18n/format';
-import { Button, Dialog, Field, Input, Segmented, Select, formatExpression } from '../../../ui';
+import { Button, Dialog, Field, Input, PageHeader, Segmented, Select, formatExpression } from '../../../ui';
 import { BurstCapture } from '../components/BurstCapture';
 import { CaptureGrid } from '../components/CaptureGrid';
 import { DateGroup } from '../components/DateGroup';
-import { RecentBatches } from '../components/RecentBatches';
 import { LoadError, Loading, NoAccounts } from '../components/States';
 import { Tape } from '../components/Tape';
 import { TextReview } from '../components/TextReview';
+import { useDrafts } from '../components/useDraft';
 import { defaultBatchLabel, isNotSaved, useSaveBatch } from '../components/useSaveBatch';
 import { useCurrency, useDebounced, useRequiredFields, useSignedAmount, useToday } from '../hooks';
 import { parseAmountText } from '../logic/amount';
 import { isoToDmy } from '../logic/dates';
 import { controlGate } from '../logic/burst';
 import { parseEntryParams, pickAccount, type EntryKind } from '../logic/entry';
-import { buildColumns, emptyRow, evaluateGrid, keepUnsaved, type GridRow } from '../logic/grid';
+import { buildColumns, emptyRow, ensureTrailingRow, evaluateGrid, isRowBlank, keepUnsaved, type GridRow } from '../logic/grid';
 import { clearInbox, peekInbox, useInbox } from '../logic/inbox';
 import type { Reading } from '../logic/quick';
 import '../capture.css';
+
+type Draft = CaptureDrafts['grid'];
 
 export function Component() {
   const t = useT('capture');
@@ -39,6 +43,11 @@ export function Component() {
   const ws = useWorkspaceId();
   const [fromText] = useState(() => peekInbox(ws, 'review') !== null);
   const incoming = useInbox(ws, 'review');
+  const go = useGo();
+  const drafts = useDrafts(ws);
+  const keep = drafts?.keep;
+  const keepKeypad = useCallback((d: CaptureDrafts['keypad']) => keep?.('keypad', d), [keep]);
+  const keepGrid = useCallback((d: Draft) => keep?.('grid', d), [keep]);
   const [reading, setReading] = useState<Reading | null>(incoming);
   useEffect(() => {
     if (incoming === null) return;
@@ -46,15 +55,20 @@ export function Component() {
     clearInbox(incoming);
   }, [incoming]);
   const defaults = useCuadraQuery(queryDefs.captureDefaults(ws));
-  if (accounts.isPending || defaults.isPending) return <Loading />;
+  if (accounts.isPending || defaults.isPending || drafts === null) return <Loading />;
   if (accounts.isError) return <LoadError error={accounts.error} onRetry={() => void accounts.refetch()} />;
   const accountId = pickAccount(accounts.data, [params.accountId, defaults.data?.accountIds[0]]);
   const kind: EntryKind = params.kind === 'income' ? 'income' : 'expense';
   return (
     <div className="cap-page">
-      <header className="cap-page__head">
-        <h1>{reading !== null ? t('review.title') : compact ? t('burst.title') : t('table.title')}</h1>
-      </header>
+      <PageHeader
+        title={t(reading !== null ? 'review.title' : 'table.title')}
+        actions={
+          <Button variant="ghost" icon={Layers} onClick={() => go(`/e/${ws}/lotes`)}>
+            {t('batches.open')}
+          </Button>
+        }
+      />
       {accountId === null ? (
         <NoAccounts />
       ) : (
@@ -62,17 +76,20 @@ export function Component() {
           {reading === null ? null : <TextReview reading={reading} initialAccountId={accountId} onDone={() => setReading(null)} />}
           {reading !== null && fromText ? null : (
             <div className={reading === null ? 'cap-part' : 'cap-part cap-part--away'}>
-              {compact ? <BurstCapture initialAccountId={accountId} initialKind={kind} /> : <GridCapture initialAccountId={accountId} initialKind={kind} />}
+              {compact ? (
+                <BurstCapture initialAccountId={accountId} initialKind={kind} onDraft={keepKeypad} {...(drafts.found.keypad === undefined ? {} : { draft: drafts.found.keypad })} />
+              ) : (
+                <GridCapture initialAccountId={accountId} initialKind={kind} onDraft={keepGrid} {...(drafts.found.grid === undefined ? {} : { draft: drafts.found.grid })} />
+              )}
             </div>
           )}
         </>
       )}
-      {reading === null ? <RecentBatches /> : null}
     </div>
   );
 }
 
-function GridCapture({ initialAccountId, initialKind }: { initialAccountId: Id; initialKind: EntryKind }) {
+function GridCapture({ initialAccountId, initialKind, draft, onDraft }: { initialAccountId: Id; initialKind: EntryKind; draft?: Draft; onDraft: (draft: Draft) => void }) {
   const t = useT('capture');
   const ws = useWorkspaceId();
   const today = useToday();
@@ -83,12 +100,18 @@ function GridCapture({ initialAccountId, initialKind }: { initialAccountId: Id; 
   const seq = useRef(0);
   const makeId = () => `row-${(seq.current += 1)}`;
 
-  const [label, setLabel] = useState(() => defaultBatchLabel());
-  const [accountId, setAccountId] = useState<Id>(initialAccountId);
-  const [kind, setKind] = useState<EntryKind>(initialKind);
-  const [date, setDate] = useState<IsoDate>(today);
-  const [controlText, setControlText] = useState('');
-  const [rows, setRows] = useState<GridRow[]>(() => [emptyRow(makeId())]);
+  const [label, setLabel] = useState(() => draft?.label ?? defaultBatchLabel());
+  // La cuenta del borrador, si todavía se puede anotar en ella.
+  const [accountId, setAccountId] = useState<Id>(() => (accounts.some((a) => a.id === draft?.accountId && isOpenAccount(a)) ? draft!.accountId : initialAccountId));
+  const [kind, setKind] = useState<EntryKind>(draft?.kind ?? initialKind);
+  const [date, setDate] = useState<IsoDate>(draft?.date ?? today);
+  const [controlText, setControlText] = useState(draft?.control ?? '');
+  const [rows, setRows] = useState<GridRow[]>(() => ensureTrailingRow((draft?.rows ?? []).map((cells) => ({ id: makeId(), cells })), makeId));
+  const [resumed, setResumed] = useState(draft !== undefined);
+  useEffect(() => {
+    const written = rows.filter((r) => !isRowBlank(r));
+    onDraft(written.length === 0 ? undefined : { accountId, kind, control: controlText, label, date, rows: written.map((r) => ({ ...r.cells })) });
+  }, [rows, accountId, kind, controlText, label, date, onDraft]);
   const [showAll, setShowAll] = useState(false);
   const [focusError, setFocusError] = useState(0);
   const [confirm, setConfirm] = useState<null | 'save' | 'discard'>(null);
@@ -170,6 +193,7 @@ function GridCapture({ initialAccountId, initialKind }: { initialAccountId: Id; 
     try {
       const r = await save.mutateAsync({ ...input, acceptControlMismatch: true });
       setRows(keepUnsaved(rows, r.value.savedRowIndexes, makeId));
+      setResumed(false);
       setShowAll(false);
       setControlText('');
       setLabel(defaultBatchLabel());
@@ -187,10 +211,15 @@ function GridCapture({ initialAccountId, initialKind }: { initialAccountId: Id; 
   ]
     .filter(Boolean)
     .join(' ');
-  const filled = rows.filter((r) => Object.values(r.cells).some((v) => v.trim() !== '')).length;
+  const filled = rows.filter((r) => !isRowBlank(r)).length;
 
   return (
     <>
+      {resumed && filled > 0 ? (
+        <p className="cap-meta" role="status">
+          {t('draft.resumed', { n: filled })}
+        </p>
+      ) : null}
       <div className="cap-bar" role="group" aria-label={t('batch.settings')}>
         <Field label={t('batch.label')} className="cap-bar__label">
           <Input value={label} onChange={(e) => setLabel(e.currentTarget.value)} />
