@@ -287,10 +287,11 @@ function issueOf(st: UpcomingState, s: Schedule): ErrorCode | null {
 }
 
 function reasonOf(st: UpcomingState, s: Schedule, o: RuleOccurrence, row: OccurrenceRow | undefined): AgendaReason | null {
+  // Antes que nada: en pausa no se paga ni resta, aunque además su mes esté cerrado o su cuenta archivada.
+  if (s.pausedAt !== null) return 'paused';
   const issue = issueOf(st, s);
   if (issue !== null) return issue;
   if (st.closed !== null && o.date <= st.closed) return 'period_closed';
-  if (s.pausedAt !== null) return 'paused';
   if (s.amountIsEstimate) return 'estimate';
   if (s.mode === 'confirm') return 'confirm';
   const debt = s.debtId === null ? undefined : st.debts.get(s.debtId);

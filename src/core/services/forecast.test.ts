@@ -59,6 +59,21 @@ describe('proyección', () => {
     expect(f.points[0]!.balanceMinor).toBe(99_000);
   });
 
+  it('un atraso en pausa sigue sin contar al cerrar su mes: ni en la proyección, ni en lo que queda, ni en el presupuesto del día', async () => {
+    const paused = await fixed({ amountMinor: 7_000, rule: { freq: 'month', startDate: '2026-05-01' } });
+    await fixed({ kind: 'income', amountMinor: 50_000, description: 'Sueldo', rule: { freq: 'month', startDate: '2026-06-30' } });
+    await h.cuadra.schedules.pause(paused);
+    const seen = async () => ({
+      balance: (await F().get(ws, { days: 30 })).points[0]!.balanceMinor,
+      left: (await h.cuadra.payday.get(ws)).leftMinor,
+      reasons: (await h.cuadra.schedules.agenda(ws, { from: '2026-06-15', to: '2026-06-20' })).map((i) => i.reason),
+    });
+    const before = await seen();
+    expect(before).toEqual({ balance: 100_000, left: 100_000, reasons: ['paused', 'paused'] });
+    await h.cuadra.closings.close(ws, { throughDate: '2026-05-31' });
+    expect(await seen()).toEqual(before);
+  });
+
   it('dice cuándo se pone en rojo y cuál es el peor día', async () => {
     await fixed({ amountMinor: 120_000, rule: { freq: 'month', startDate: '2026-06-28' } });
     await fixed({ kind: 'income', amountMinor: 200_000, amountIsEstimate: true, rule: { freq: 'month', startDate: '2026-06-30' } });
