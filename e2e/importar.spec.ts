@@ -1,67 +1,153 @@
-// Importar movimientos desde CSV y desde Excel: archivo → columnas → vista previa → importar como lote.
-import type { Page } from '@playwright/test';
+// Traer datos: un Excel de los que llegan de verdad, una lista copiada de una conversación, el mismo archivo otra vez y
+// deshacerlo todo de un toque.
+import type { Locator, Page } from '@playwright/test';
 import { writeFile } from 'node:fs/promises';
 import writeXlsxFile from 'write-excel-file/node';
 import { expect, go, test } from './fixtures';
 
-/** Día `n` del mes pasado: lo normal al importar un extracto es que no sea del mes en curso. */
+/** Día `n` del mes pasado, dd/mm/aaaa. Hoy es el del navegador de las pruebas (zona fija en fixtures.ts). */
 function lastMonth(n: number): string {
-  // La fecha de hoy es la del navegador de las pruebas (zona fija en fixtures.ts), no la de la máquina.
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Santo_Domingo' }).format(new Date());
   const [year = 0, month = 0] = today.split('-').map(Number);
-  return new Date(Date.UTC(year, month - 2, n)).toISOString().slice(0, 10);
+  const [y, m, d] = new Date(Date.UTC(year, month - 2, n)).toISOString().slice(0, 10).split('-');
+  return `${d}/${m}/${y}`;
 }
 
-const ROWS: Array<[string, string, number]> = [
-  [lastMonth(2), 'Importado E2E: venta de cajas', 1250.5],
-  [lastMonth(3), 'Importado E2E: pago de gas', -480],
-  [lastMonth(4), 'Importado E2E: venta al por mayor', 3200],
-];
-
-async function importFile(page: Page, ws: string, file: string, tag: string) {
+async function openImport(page: Page, ws: string): Promise<Locator> {
   await go(page, `/e/${ws}/importar`);
-  const main = page.getByRole('main');
-  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), main.getByRole('button', { name: 'Elegir archivo' }).click()]);
-  await chooser.setFiles(file);
-  await expect(main.getByText(/3 filas/).first()).toBeVisible();
-  await main.getByRole('button', { name: 'Siguiente' }).click();
-  await expect(main.getByRole('heading', { name: 'Qué es cada columna' })).toBeVisible();
-  await main.getByRole('button', { name: 'Siguiente' }).click();
-  await expect(main.getByRole('heading', { name: 'Revisa antes de importar' })).toBeVisible();
-  await expect(main.getByRole('table', { name: 'Vista previa de las filas del archivo' })).toContainText(`${tag}: pago de gas`);
-  await main.getByRole('button', { name: 'Siguiente' }).click();
-  await main.getByRole('button', { name: 'Importar 3 movimientos' }).click();
-  await expect(main.getByRole('heading', { name: '3 movimientos anotados' })).toBeVisible({ timeout: 30_000 });
-  // El enlace del final abre el lote con todo lo importado, sea del mes que sea.
-  await main.getByRole('link', { name: 'Ver el lote' }).click();
-  await expect(main.getByText(`${tag}: venta al por mayor`).first()).toBeVisible();
-  // En Movimientos el mes en curso no los tiene: la pantalla lo dice y ofrece ver todas las fechas.
-  await go(page, `/e/${ws}/movimientos`);
-  await page.getByRole('searchbox').first().fill(tag);
-  await expect(main.getByText(/Hay 3 movimientos en otras/)).toBeVisible();
-  await main.getByRole('button', { name: 'Ver todas las fechas' }).click();
-  // Quedan en el libro, con su signo.
-  const totals = page.getByRole('region', { name: 'Totales del filtro' });
-  await expect(totals).toContainText('3 movimientos');
-  await expect(totals).toContainText('4,450.50');
-  await expect(totals).toContainText('480.00');
+  const task = page.getByRole('dialog', { name: 'Traer datos' });
+  await expect(task.getByRole('button', { name: 'Elegir archivo' })).toBeVisible();
+  return task;
 }
 
-test('importar CSV', async ({ page, colmado }) => {
-  const file = test.info().outputPath('movimientos.csv');
-  const tag = 'CSV E2E';
-  const csv = ['Fecha,Concepto,Monto', ...ROWS.map(([d, c, m]) => `${d},"${c.replace('Importado E2E', tag)}",${m.toFixed(2)}`)].join('\r\n');
-  await writeFile(file, csv, 'utf8');
-  await importFile(page, colmado, file, tag);
+async function choose(page: Page, task: Locator, file: string) {
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), task.getByRole('button', { name: 'Elegir archivo' }).click()]);
+  await chooser.setFiles(file);
+}
+
+/** Portada, título, cabecera en la fila 5, entrada y salida separadas, una fecha escrita una sola vez y el total debajo. */
+async function messyExcel(path: string) {
+  const cell = (value: string | number | null) => (value === null ? null : { value });
+  const rows: Array<Array<string | number | null>> = [
+    ['Ferretería Los Primos'], ['Cuaderno de caja'], [], [],
+    ['Fecha', 'Detalle', 'Entró', 'Salió'],
+    [lastMonth(2), 'Venta de cemento gris', 12500, null],
+    [null, 'Flete del cemento gris', null, 1800],
+    [lastMonth(3), 'Venta de varillas', 8400.5, null],
+    [lastMonth(4), 'Almuerzo de los muchachos', null, 950],
+    ['Total', null, 20900.5, 2750],
+  ];
+  await writeXlsxFile([
+    { sheet: 'Portada', data: [[cell('Ferretería Los Primos')], [cell('2026')]] },
+    { sheet: 'Caja', data: rows.map((r) => r.map(cell)) },
+  ] as never).toFile(path);
+}
+
+test('un Excel desordenado entra entero, no se repite y se deshace', async ({ page, colmado }) => {
+  const file = test.info().outputPath('caja.xlsx');
+  await messyExcel(file);
+  let task = await openImport(page, colmado);
+  await choose(page, task, file);
+
+  // La hoja buena sola, y las columnas también.
+  await expect(task.getByRole('button', { name: 'Traer 4 movimientos' })).toBeVisible();
+  await expect(task.getByLabel('Hoja')).toHaveValue('Caja');
+  const doubts = task.getByRole('list', { name: 'Por revisar' });
+  await expect(doubts.getByText('1 sin su fecha escrita')).toBeVisible();
+  await expect(doubts.getByText('1 se queda fuera')).toBeVisible();
+  await doubts.getByRole('button', { name: 'Está bien' }).click();
+  await expect(doubts.getByText('1 sin su fecha escrita')).toBeHidden();
+
+  await task.getByRole('button', { name: 'Traer 4 movimientos' }).click();
+  await expect(task.getByRole('heading', { name: 'Entraron 4 movimientos' })).toBeFocused({ timeout: 30_000 });
+  await expect(task.locator('.ui-stamp')).toHaveCount(1);
+  await expect(task).toContainText('20,900.50');
+  await task.getByRole('button', { name: 'Ver lo que entró' }).click();
+  await expect(page.getByText('Venta de varillas').first()).toBeVisible();
+
+  // El mismo archivo: lo dice y no trae nada.
+  task = await openImport(page, colmado);
+  await choose(page, task, file);
+  await expect(task.getByText(/Este archivo ya se trajo el .* No hay nada nuevo/)).toBeVisible();
+  await expect(task.getByRole('button', { name: /^Traer \d/ })).toHaveCount(0);
+  await task.getByRole('button', { name: 'Ver lo que entró' }).click();
+  await expect(page).toHaveURL(/lotes/);
 });
 
-test('importar Excel (.xlsx)', async ({ page, colmado }) => {
-  const file = test.info().outputPath('movimientos.xlsx');
-  const tag = 'XLSX E2E';
-  const data = [
-    [{ value: 'Fecha' }, { value: 'Concepto' }, { value: 'Monto' }],
-    ...ROWS.map(([d, c, m]) => [{ value: new Date(`${d}T12:00:00Z`), type: Date, format: 'yyyy-mm-dd' }, { value: c.replace('Importado E2E', tag) }, { value: m, type: Number }]),
-  ];
-  await writeXlsxFile(data as never, {}).toFile(file);
-  await importFile(page, colmado, file, tag);
+test('una lista copiada de una conversación: lo dudoso se contesta en un toque y se deshace entera', async ({ page, colmado }) => {
+  const task = await openImport(page, colmado);
+  await task.getByLabel('O pega una lista').fill(['[3:15 p. m., 2/6/2026] Yuniel: gasolina 1,500', 'Pedro 700', 'pagué el agua 350', 'cobré a Doña Mercedes 2,000'].join('\n'));
+  await task.getByRole('button', { name: 'Leer la lista' }).click();
+  await expect(task.getByRole('button', { name: 'Traer 4 movimientos' })).toBeVisible();
+  const doubts = task.getByRole('list', { name: 'Por revisar' });
+  await expect(doubts.getByText('1 no dice si entró o salió')).toBeVisible();
+  await doubts.getByRole('button', { name: 'Entró', exact: true }).click();
+  await expect(doubts.getByText('1 no dice si entró o salió')).toBeHidden();
+
+  // Abrir una fila y cambiarla.
+  await task.getByRole('list', { name: 'Lo que va a entrar' }).getByRole('button', { name: /Pedro/ }).first().click();
+  const sheet = page.getByRole('dialog', { name: /Pedro/ });
+  await sheet.getByRole('radio', { name: 'Salió' }).click();
+  await sheet.getByRole('button', { name: 'Cerrar' }).click();
+
+  await task.getByRole('button', { name: 'Traer 4 movimientos' }).click();
+  await expect(task.getByRole('heading', { name: 'Entraron 4 movimientos' })).toBeVisible({ timeout: 30_000 });
+  await task.getByRole('button', { name: 'Deshacer', exact: true }).click();
+  await expect(page.getByText('Se quitaron 4 movimientos')).toBeVisible();
+  await expect(task.getByRole('button', { name: 'Elegir archivo' })).toBeVisible();
+});
+
+test('las columnas que no se entienden se preguntan, y un respaldo va a su sitio', async ({ page, colmado }) => {
+  const file = test.info().outputPath('raro.csv');
+  await writeFile(file, `aaa,bbb,ccc\n${lastMonth(2)},Pan de agua,-120\n${lastMonth(3)},Pan sobado,-90\n`, 'utf8');
+  const task = await openImport(page, colmado);
+  await choose(page, task, file);
+  await expect(task.getByRole('button', { name: /^(Traer 2 movimientos|Leer con estas columnas)$/ })).toBeVisible();
+
+  const book = test.info().outputPath('respaldo.json');
+  await writeFile(book, JSON.stringify({ format: 'cuadra-backup', version: 1 }), 'utf8');
+  await go(page, `/e/${colmado}/importar`);
+  await page.reload();
+  await choose(page, page.getByRole('dialog', { name: 'Traer datos' }), book);
+  await expect(page.getByText('Es un respaldo de Cuadra')).toBeVisible();
+  await page.getByRole('button', { name: 'Restaurar', exact: true }).click();
+  await expect(page).toHaveURL(/respaldo/);
+  await expect(page.getByText('respaldo.json').first()).toBeVisible();
+});
+
+test('un archivo compartido desde otra app llega sin red y sin dejar copia', async ({ page, context, colmado, mobile }) => {
+  test.skip(!mobile);
+  await page.evaluate(async () => void (await navigator.serviceWorker.ready));
+  await page.reload();
+  await expect.poll(() => page.evaluate(() => navigator.serviceWorker.controller !== null), { timeout: 20_000 }).toBe(true);
+  await context.setOffline(true);
+  try {
+    const share = (parts: Record<string, string>, file: string | null) =>
+      page.evaluate(
+        async ([fields, csv]) => {
+          const body = new FormData();
+          for (const [name, value] of Object.entries(fields)) body.append(name, value);
+          if (csv !== null) body.append('archivos', new File([csv], 'ventas.csv', { type: 'text/csv' }));
+          return (await fetch('./compartir', { method: 'POST', body, redirect: 'manual' })).type;
+        },
+        [parts, file] as const,
+      );
+    expect(await share({}, `fecha;concepto;monto\n${lastMonth(2)};Venta de hielo;1.250,50\n${lastMonth(3)};Compra de fundas;-300,00\n`)).toBe('opaqueredirect');
+    await page.goto('/?compartido=1');
+    const task = page.getByRole('dialog', { name: 'Traer datos' });
+    await expect(task.getByRole('button', { name: 'Traer 2 movimientos' })).toBeVisible();
+    await expect(task).toContainText('1,250.50');
+    expect(page.url()).toContain(`/e/${colmado}/importar`);
+    expect(await page.evaluate(() => caches.has('cuadra-compartido'))).toBe(false);
+
+    // Una frase abre el formulario; una lista, Traer.
+    await share({ texto: 'pagué 350 de hielo' }, null);
+    await page.goto('/?compartido=1');
+    await expect(page.getByRole('button', { name: /^350: Monto/ })).toBeVisible();
+    await share({ texto: 'hielo 300\npan 200\nagua 50' }, null);
+    await page.goto('/?compartido=1');
+    await expect(page.getByRole('dialog', { name: 'Traer datos' }).getByRole('button', { name: 'Traer 3 movimientos' })).toBeVisible();
+  } finally {
+    await context.setOffline(false);
+  }
 });
