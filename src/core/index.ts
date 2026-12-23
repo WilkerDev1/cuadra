@@ -349,7 +349,7 @@ export {
   type Translate,
 } from './export/tabular';
 export { formatCode, normalizeCode } from './integrity/codes';
-export { denominationsOf, type Denomination } from './denominations';
+export { denominationsOf, piecesTotal, type Denomination } from './denominations';
 export {
   computeTaxes,
   followsRates,

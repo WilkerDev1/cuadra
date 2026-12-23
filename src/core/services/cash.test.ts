@@ -160,13 +160,13 @@ describe('un conteo suelto y lo que se lleva al banco', () => {
     await expect(t.cuadra.cash.get('nada')).rejects.toMatchObject({ code: 'not_found' });
   });
 
-  it('propone lo contado menos el fondo que quedó la última vez, y calla si ya se llevó', async () => {
+  it('recuerda el fondo que quedó la última vez, y calla si ya se llevó', async () => {
     const deposit = () => t.cuadra.cash.deposit(caja.id);
     expect(await deposit()).toBeNull(); // no hay a dónde
     const banco = (await t.cuadra.accounts.create({ workspaceId: ws.id, name: 'Banco', type: 'bank' })).value;
     expect(await deposit()).toBeNull(); // no se ha contado
     await t.cuadra.cash.count({ accountId: caja.id, countedMinor: 350_000 });
-    expect(await deposit()).toEqual({ toAccountId: banco.id, amountMinor: null }); // primera vez: no se sabe el fondo
+    expect(await deposit()).toEqual({ toAccountId: banco.id, countedMinor: 350_000, keptMinor: null }); // primera vez: no se sabe el fondo
     t.clock.set('2026-06-15T12:10:00Z');
     const move = (amountMinor: number) => t.cuadra.transactions.createTransfer({ fromAccountId: caja.id, toAccountId: banco.id, amountMinor, date: '2026-06-15', description: 'Al banco' });
     await move(300_000); // queda un fondo de 500.00
@@ -174,7 +174,7 @@ describe('un conteo suelto y lo que se lleva al banco', () => {
     t.clock.set('2026-06-16T12:00:00Z');
     await t.cuadra.transactions.create({ accountId: caja.id, kind: 'income', amountMinor: 700_000, date: '2026-06-16', description: 'Ventas' });
     await t.cuadra.cash.count({ accountId: caja.id, countedMinor: 750_000 });
-    expect(await deposit()).toEqual({ toAccountId: banco.id, amountMinor: 700_000 });
+    expect(await deposit()).toEqual({ toAccountId: banco.id, countedMinor: 750_000, keptMinor: 50_000 });
     t.clock.set('2026-06-17T12:00:00Z');
     await t.cuadra.transactions.create({ accountId: caja.id, kind: 'expense', amountMinor: 710_000, date: '2026-06-17', description: 'Compra' });
     await t.cuadra.cash.count({ accountId: caja.id, countedMinor: 40_000 });

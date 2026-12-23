@@ -110,6 +110,11 @@ export function formatLongDay(iso: IsoDate, options: { year?: boolean } = {}, lo
   return `${weekday} ${options.year === true ? formatDate(iso, locale) : formatDayMonth(iso, locale)}`;
 }
 
+/** `26 nov`, y con el año si no es el de `today`. */
+export function formatShortDate(iso: IsoDate, today: IsoDate, locale: string = activeLocale): string {
+  return iso.slice(0, 4) === today.slice(0, 4) ? formatDayMonth(iso, locale) : formatDate(iso, locale);
+}
+
 export function dayDiff(a: IsoDate, b: IsoDate): number {
   return Math.round((utcNoon(a).getTime() - utcNoon(b).getTime()) / 86_400_000);
 }

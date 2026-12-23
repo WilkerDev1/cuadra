@@ -1,6 +1,6 @@
 // Ajustes: el mapa entero menos lo que ponen `backup` (respaldo, plantillas), `import` y `auth`. Liviano: descriptores,
 // los valores de la lista y los controles sueltos, que también usa el buscador.
-import { Blocks, Bookmark, House, Info, Keyboard, Monitor, Moon, Palette, PanelBottom, Settings, SquarePen, IdCard, Sun, Tags, Type, Wallet } from 'lucide-react';
+import { Blocks, Bookmark, House, Info, Keyboard, Monitor, Moon, Palette, PanelBottom, Settings, SquarePen, IdCard, Sun, Tags, Type } from 'lucide-react';
 import type { FeatureModule } from '../../app/registry/types';
 import { canVibrate } from '../../ui';
 import { deviceChoice, deviceSwitch, hasKeyboard, hasModules, hasTouch, useAmountStyle, useCaptureKind, useSingleKeys, useSystemKeypad, useThemeChoice } from './lib/controls';
@@ -16,7 +16,6 @@ export const feature: FeatureModule = {
     { path: 'ajustes/inicio', scope: 'workspace', titleKey: 'settings.sec.home', lazy: () => import('./routes/HomeCards') },
     { path: 'ajustes/barra', scope: 'workspace', titleKey: 'settings.sec.bar', lazy: () => import('./routes/Bar') },
     { path: 'ajustes/anotar', scope: 'workspace', titleKey: 'settings.sec.capture', lazy: () => import('./routes/Capture') },
-    { path: 'ajustes/cuentas', scope: 'workspace', titleKey: 'settings.sec.accounts', lazy: () => import('./routes/Accounts') },
     { path: 'ajustes/campos', scope: 'workspace', titleKey: 'settings.sec.fields', lazy: () => import('./routes/Fields') },
     { path: 'ajustes/campos/:fieldId', scope: 'workspace', titleKey: 'settings.sec.fields', lazy: () => import('./routes/FieldDetail') },
     { path: 'ajustes/vistas', scope: 'workspace', titleKey: 'settings.sec.views', lazy: () => import('./routes/Views') },
@@ -33,8 +32,7 @@ export const feature: FeatureModule = {
     { id: 'bar', scope: 'workspace', labelKey: 'settings.sec.bar', wordsKey: 'settings.sec.bar.words', icon: PanelBottom, to: 'ajustes/barra', order: 40 },
     { id: 'capture', scope: 'workspace', labelKey: 'settings.sec.capture', wordsKey: 'settings.sec.capture.words', icon: SquarePen, to: 'ajustes/anotar', order: 50 },
     { id: 'fields', scope: 'workspace', labelKey: 'settings.sec.fields', wordsKey: 'settings.sec.fields.words', icon: Tags, to: 'ajustes/campos', order: 60, useValue: useFieldsValue },
-    // El orden de las cuentas vive en Cuentas y las vistas, donde se usan: aquí se llega buscándolas.
-    { id: 'accounts', scope: 'workspace', labelKey: 'settings.sec.accounts', wordsKey: 'settings.sec.accounts.words', icon: Wallet, to: 'ajustes/cuentas', order: 110, unlisted: true },
+    // Las vistas viven donde se usan: aquí se llega buscándolas.
     { id: 'views', scope: 'workspace', labelKey: 'settings.sec.views', wordsKey: 'settings.sec.views.words', icon: Bookmark, to: 'ajustes/vistas', order: 120, unlisted: true },
 
     { id: 'appearance', scope: 'root', labelKey: 'settings.sec.appearance', wordsKey: 'settings.sec.appearance.words', icon: Palette, to: 'ajustes/apariencia', order: 10, useValue: useThemeValue },

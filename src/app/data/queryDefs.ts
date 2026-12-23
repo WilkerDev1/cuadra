@@ -9,6 +9,7 @@ import type {
   Id,
   Profile,
   IsoDate,
+  EntityRef,
   TableName,
   TxFilter,
   TxSort,
@@ -55,6 +56,10 @@ const CASH_TABLES: TableName[] = ['cash_counts', 'transactions', 'accounts'];
 const STATEMENT_TABLES: TableName[] = [
   'statements', 'statement_lines', 'statement_items', 'transactions', 'transaction_field_values', 'transaction_groups', 'accounts', 'schedules', 'schedule_occurrences', 'debts', 'debt_entries', 'field_options',
 ];
+/** Todo lo que puede colgar de un movimiento, o prohibirle algo. */
+const RELATED_TABLES: TableName[] = [
+  'transactions', 'transaction_groups', 'accounts', 'batches', 'schedules', 'schedule_occurrences', 'debts', 'debt_entries', 'invoices', 'invoice_payments', 'statements', 'statement_items', 'cash_counts', 'period_closings', 'goals', 'field_options',
+];
 const SAN_TABLES: TableName[] = ['sans', 'san_members', 'san_payments', 'schedules', 'schedule_occurrences', 'transactions', 'accounts'];
 
 export interface TxPage {
@@ -90,6 +95,8 @@ export const queryDefs = {
   statement: (ws: Id, id: Id) => def(['reconciliation.get', ws, id], STATEMENT_TABLES, (c) => c.reconciliation.get(id)),
   openStatement: (ws: Id, accountId: Id) => def(['reconciliation.current', ws, accountId], STATEMENT_TABLES, (c) => c.reconciliation.current(accountId)),
   statements: (ws: Id, accountId: Id) => def(['reconciliation.history', ws, accountId], ['statements', 'statement_lines', 'statement_items', 'accounts'], (c) => c.reconciliation.history(accountId)),
+  /** Qué tiene alrededor una cosa y, de un movimiento, qué no se le puede hacer. */
+  relations: (ws: Id, ref: EntityRef) => def(['relations.of', ws, ref], RELATED_TABLES, (c) => c.relations.of(ref)),
   balances: (ws: Id, opts?: { asOf?: IsoDate }) =>
     def(['queries.balances', ws, opts?.asOf ?? null], ['accounts', 'transactions'], (c) => c.queries.balances(ws, opts)),
   balanceSeries: (ws: Id, input: { accountIds?: Id[]; period: DateRange; unit: 'day' | 'month' }) =>

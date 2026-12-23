@@ -1,7 +1,7 @@
 // Arqueo de caja (docs/PLAN-0.2.md §3): lo que se contó frente a lo que dice el libro. La diferencia queda anotada
 // siempre; el ajuste es opcional y es un movimiento de verdad, en la misma unidad de trabajo.
 import { addDays, toIsoDate } from '../dates';
-import { denominationsOf, type Denomination } from '../denominations';
+import { denominationsOf, piecesTotal, type Denomination } from '../denominations';
 import { DomainError } from '../errors';
 import { Money } from '../money';
 import type { SqlExecutor } from '../ports';
@@ -109,8 +109,10 @@ export interface CashExplanation {
 /** Lo que se suele llevar al banco después de contar. */
 export interface CashDeposit {
   toAccountId: Id;
-  /** Lo contado menos el fondo que quedó la última vez. null: aún no se sabe cuánto se deja. */
-  amountMinor: Minor | null;
+  /** Lo que se acaba de contar. */
+  countedMinor: Minor;
+  /** El fondo que quedó la última vez que se llevó dinero. null: aún no se sabe cuánto se deja. */
+  keptMinor: Minor | null;
 }
 
 export interface CashService {
@@ -160,7 +162,7 @@ function readCount(input: CashCountInput): { counted: Minor; pieces: Array<[Mino
       if (quantity > 0) byValue.set(valueMinor, (byValue.get(valueMinor) ?? 0) + quantity);
     }
     pieces = [...byValue].sort((a, b) => b[0] - a[0]);
-    const total = pieces.reduce((sum, [value, quantity]) => sum + value * quantity, 0);
+    const total = piecesTotal(pieces.map(([valueMinor, quantity]) => ({ valueMinor, quantity })));
     if (counted !== undefined && counted !== total) {
       throw new DomainError('invalid_amount', { field: 'countedMinor', reason: 'breakdown_mismatch', countedMinor: counted, breakdownMinor: total });
     }
@@ -317,12 +319,12 @@ export function createCashService(deps: CoreDeps): CashService {
         );
         if (trip !== undefined) {
           if (trip.at > now.createdAt) return null;
-          const amountMinor = now.countedMinor - Math.max(0, Number(trip.counted) - Number(trip.amount));
-          return amountMinor > 0 ? { toAccountId: trip.to_id, amountMinor } : null;
+          const keptMinor = Math.max(0, Number(trip.counted) - Number(trip.amount));
+          return now.countedMinor > keptMinor ? { toAccountId: trip.to_id, countedMinor: now.countedMinor, keptMinor } : null;
         }
         const bank = await tx.get<{ id: string }>(
           "SELECT id FROM accounts WHERE workspace_id = ? AND type IN ('bank', 'savings') AND archived_at IS NULL AND held_for IS NULL ORDER BY type, sort_order, id LIMIT 1", [workspaceId]);
-        return bank === undefined || now.countedMinor === 0 ? null : { toAccountId: bank.id, amountMinor: null };
+        return bank === undefined || now.countedMinor === 0 ? null : { toAccountId: bank.id, countedMinor: now.countedMinor, keptMinor: null };
       }),
 
     async count(input) {

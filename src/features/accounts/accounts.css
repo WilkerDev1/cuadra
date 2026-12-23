@@ -1,248 +1,61 @@
-/* Cuentas (DESIGN §10.4). Solo tokens; contenedor propio para las consultas de ancho. */
-.acc {
-  container-type: inline-size;
-  container-name: acc;
-  inline-size: 100%;
-  max-inline-size: var(--content-max);
-  margin-inline: auto;
-  display: grid;
-  gap: var(--s-6);
-  align-content: start;
-}
-.acc-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--s-4);
-  flex-wrap: wrap;
-}
+/* Cuentas: la lista, la página de una cuenta y su corte (DESIGN §10.4). */
+.acc { display: grid; gap: var(--section-gap); align-content: start; min-inline-size: 0; }
+.acc > .ui-hero { margin-block-end: var(--s-1); }
 
-/* ── Móvil: grupos ─────────────────────────────────────────────── */
-.acc-list {
-  display: grid;
-  gap: var(--s-6);
-}
-.acc-group {
-  display: grid;
-  gap: var(--s-2);
-}
-.acc-group__head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--s-3);
-}
-.acc-group__head h2 {
-  font-size: var(--t-h3);
-}
-/* Subtotales y total general en la MISMA columna que los saldos de las filas: las filas reservan a la derecha el
-   botón ⋯ (objetivo de 48 px) y sus márgenes; las cabeceras y el total dejan el mismo hueco. */
-.acc-group__head,
-.acc-foot > .ui-total {
-  padding-inline-end: calc(var(--s-1) + var(--target) + var(--s-1));
-}
-.acc-group__head {
-  padding-inline-start: var(--gutter);
-}
-.acc-foot > .ui-total {
-  padding-inline-start: var(--gutter);
-}
-.acc-neg {
-  color: var(--warn-ink);
-  font-weight: var(--w-medium);
-}
-.acc-foot {
-  display: grid;
-  gap: var(--s-2);
-}
-.acc-notes {
-  padding-inline: var(--gutter) calc(var(--s-1) + var(--target) + var(--s-1));
-  justify-items: end;
-}
-/* Saldo en la tabla: la cifra de hoy y, debajo, la letra pequeña alineada con ella */
-.acc-balance {
-  display: inline-grid;
-  justify-items: end;
-  gap: var(--s-1);
-  padding-block: var(--s-2);
-}
-.acc-balance .ui-money-notes {
-  justify-items: end;
-}
-.acc-balance .ui-money-notes__line {
-  justify-content: flex-end;
-}
-.acc-trail {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--s-3);
-}
-.acc-spark {
-  display: none;
-}
-@container acc (width >= 400px) {
-  .acc-spark {
-    display: inline-flex;
-  }
-}
-.acc-new-row {
-  display: flex;
-  align-items: center;
-  gap: var(--s-3);
-  min-block-size: var(--fila);
-  padding-inline: var(--gutter);
-  border: 0;
-  border-block-end: var(--bw) solid var(--rule);
-  background: transparent;
-  color: var(--accent-ink);
-  font: inherit;
-  font-weight: var(--w-medium);
-  cursor: pointer;
-  text-align: start;
-}
-.acc-new-row svg {
-  inline-size: var(--icon-row);
-  block-size: var(--icon-row);
-}
-@media (hover: hover) {
-  .acc-new-row:hover {
-    background: var(--surface-2);
-  }
-}
+/* La lista */
+.acc-warn { color: var(--c-warn); }
+.acc-name { display: inline-flex; align-items: center; gap: var(--s-3); max-inline-size: 100%; min-inline-size: 0; vertical-align: middle; }
+.acc-name > svg { flex: none; inline-size: var(--icon-row); block-size: var(--icon-row); color: var(--c-on-surface-variant); }
+.acc-name > a { color: inherit; text-decoration: none; }
+.acc-table .acc-name > a { font: var(--type-title-sm); }
+@media (hover: hover) { .acc-name > a:hover { text-decoration: underline; text-underline-offset: 0.2em; } }
+.acc-state, .acc-about { color: var(--c-on-surface-variant); }
+.acc-name > .acc-about { flex: 1 9 auto; }
 
-/* ── Archivadas ────────────────────────────────────────────────── */
-.acc-archived > summary {
-  display: flex;
-  align-items: center;
-  min-block-size: var(--target);
-  color: var(--ink-2);
-  font-weight: var(--w-medium);
-  cursor: pointer;
+/* Archivadas: plegadas */
+.acc-fold > summary {
+  display: inline-flex; align-items: center; gap: var(--s-1); min-block-size: var(--touch); padding-inline-end: var(--s-3);
+  color: var(--c-on-surface-variant); font: var(--type-title-sm); cursor: pointer; list-style: none;
 }
-.acc-archived > summary {
-  gap: var(--s-2);
-  list-style: none;
-}
-.acc-archived > summary::-webkit-details-marker {
-  display: none;
-}
-.acc-archived__chev {
-  inline-size: var(--icon-row);
-  block-size: var(--icon-row);
-  color: var(--ink-3);
-  transition: rotate var(--motion-spatial-fast);
-}
-.acc-archived[open] .acc-archived__chev {
-  rotate: 90deg;
-}
+.acc-fold > summary::-webkit-details-marker { display: none; }
+.acc-fold > summary svg { inline-size: var(--icon-row); block-size: var(--icon-row); transition: rotate var(--motion-spatial-fast); }
+.acc-fold[open] > summary svg { rotate: 90deg; }
 @supports (interpolate-size: allow-keywords) {
-  .acc-archived::details-content {
-    block-size: 0;
-    overflow: clip;
-    transition: block-size var(--motion-spatial), content-visibility var(--dur-spatial) allow-discrete;
-  }
-  .acc-archived[open]::details-content {
-    block-size: auto;
-  }
+  .acc-fold { interpolate-size: allow-keywords; }
+  .acc-fold::details-content { block-size: 0; overflow: clip; transition: block-size var(--motion-spatial), content-visibility var(--dur-spatial) allow-discrete; }
+  .acc-fold[open]::details-content { block-size: auto; }
 }
 
-/* ── Escritorio: tabla con orden manual ────────────────────────── */
-.acc-table {
-  position: relative;
-  display: grid;
-  gap: var(--s-2);
+.acc-consequences { display: grid; gap: var(--s-2); margin: 0; padding-inline-start: var(--s-5); font: var(--type-body-md); }
+
+/* La página de una cuenta */
+.acc-hero { display: grid; justify-items: start; gap: var(--s-2); }
+.acc-hero .ui-spark { max-inline-size: 100%; }
+.acc-actions { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+.acc-part { display: grid; gap: var(--s-3); align-content: start; min-inline-size: 0; }
+.acc-part__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 var(--s-4); }
+.acc-link { display: inline-flex; align-items: center; min-block-size: var(--touch); color: var(--c-primary); font: var(--type-label-lg); text-decoration: none; }
+@media (hover: hover) { .acc-link:hover { text-decoration: underline; text-underline-offset: 0.2em; } }
+.acc-cols { display: grid; gap: var(--section-gap); min-inline-size: 0; }
+.acc-side { display: grid; gap: var(--section-gap); align-content: start; min-inline-size: 0; }
+.acc-more { justify-self: center; }
+@container page (width >= 1024px) {
+  /* La línea del saldo, al lado de la cifra: el libro queda más arriba */
+  .acc-page > .ui-hero { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+  .acc-hero { justify-items: end; text-align: end; }
+  .acc-cols:has(> .acc-side) { grid-template-columns: minmax(0, 1fr) minmax(18rem, 22rem); align-items: start; }
+  .acc-cols > .acc-side { grid-area: 1 / 2; }
+  .acc-cols > .acc-book { grid-area: 1 / 1; }
 }
-.acc-name {
-  vertical-align: middle;
-  display: inline-flex;
-  align-items: center;
-  gap: var(--s-2);
-  min-inline-size: 0;
-  max-inline-size: 100%;
-}
-.acc-name > svg {
-  inline-size: var(--icon-row);
-  block-size: var(--icon-row);
-  color: var(--ink-2);
-  flex-shrink: 0;
-}
-.acc-name__link {
-  color: var(--ink);
-  font-weight: var(--w-medium);
-  text-decoration: none;
-}
-.acc-name__link:focus-visible {
-  border-radius: var(--r-1);
-}
-@media (hover: hover) {
-  .acc-name__link:hover {
-    text-decoration: underline;
-    text-underline-offset: 0.2em;
-  }
-}
-.acc-handle {
-  display: grid;
-  place-items: center;
-  inline-size: var(--target);
-  block-size: var(--target);
-  margin-block: calc((var(--fila) - var(--target)) / 2);
-  border: 0;
-  border-radius: var(--r-1);
-  background: transparent;
-  color: var(--ink-3);
-  cursor: grab;
-  touch-action: none;
-  user-select: none;
-}
-.acc-handle svg {
-  inline-size: var(--icon-row);
-  block-size: var(--icon-row);
-}
-.acc-handle:is(:hover, :focus-visible) {
-  background: var(--surface-2);
-  color: var(--ink);
-}
-.acc-handle[aria-pressed='true'] {
-  background: var(--sunken);
-  color: var(--ink);
-}
-:root.acc-dragging,
-:root.acc-dragging * {
-  cursor: grabbing !important;
-}
-.acc-drop {
-  position: absolute;
-  inset-inline: 0;
-  block-size: var(--bw-2);
-  margin-block-start: -1px;
-  background: var(--ink);
-  pointer-events: none;
-}
-.acc-hint,
-.acc-foot-label {
-  color: var(--ink-3);
-  font-size: var(--t-meta);
-}
-.acc-foot-label {
-  color: var(--ink-2);
-  font-weight: var(--w-strong);
-  font-size: var(--t-small);
-}
-.acc-form {
-  display: grid;
-  gap: var(--s-4);
-}
-.acc-form__group {
-  display: grid;
-  gap: var(--s-3);
-  border: 0;
-  padding: 0;
-  margin: 0;
-}
-.acc-form__group > legend {
-  padding: 0;
-  margin-block-end: var(--s-2);
-  color: var(--ink-2);
-  font-size: var(--t-small);
-  font-weight: var(--w-medium);
-}
+
+.acc-form { display: grid; gap: var(--s-5); }
+
+/* Tarjeta de crédito: el corte por pagar */
+.card-bill { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-3) var(--s-6); padding: var(--s-4) var(--s-5); border-radius: var(--shape-lg); background: var(--card); }
+.card-bill__main { display: grid; justify-items: start; gap: var(--s-1); }
+.card-bill__when { font: var(--type-title-sm); }
+.card-bill__when.is-late { color: var(--c-warn); }
+.card-bill__meta { font: var(--type-body-sm); color: var(--c-on-surface-variant); }
+.card-bill__actions { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+.card-bill__set { justify-self: start; align-self: start; }
+.card-terms { display: grid; gap: var(--s-5); }
