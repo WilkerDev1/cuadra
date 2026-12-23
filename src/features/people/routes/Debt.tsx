@@ -61,7 +61,7 @@ function Card({ d }: { d: DebtDetail }) {
     undo: (c) => c.debts.settle(d.id, d.settledAs ?? 'paid'),
   });
 
-  const add: DetailAction = { id: 'add', label: t('debts.add'), icon: CirclePlus, onSelect: () => go(`personas/fiar?deuda=${d.id}`) };
+  const add: DetailAction = { id: 'add', label: t('debts.add.do'), icon: CirclePlus, onSelect: () => go(`personas/fiar?deuda=${d.id}`) };
   const actions: DetailAction[] = closed
     ? [{ id: 'reopen', label: t('debts.reopen'), icon: RotateCcw, loading: reopen.isPending, onSelect: () => reopen.mutate(undefined) }]
     : left > 0
