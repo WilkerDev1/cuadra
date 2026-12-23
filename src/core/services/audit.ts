@@ -27,6 +27,8 @@ export interface AuditService {
       accountId?: Id;
       actions?: AuditAction[];
       entityType?: string;
+      /** Alguno de estos tipos de cosa. */
+      entityTypes?: readonly string[];
       limit?: number;
       cursor?: string;
     },
@@ -226,6 +228,13 @@ export function createAuditService(deps: CoreDeps): AuditService {
       if (input.entityType !== undefined) {
         where.push('a.entity_type = :et');
         params['et'] = input.entityType;
+      }
+      if (input.entityTypes && input.entityTypes.length > 0) {
+        const keys = input.entityTypes.map((type, i) => {
+          params[`et${i}`] = type;
+          return `:et${i}`;
+        });
+        where.push(`a.entity_type IN (${keys.join(', ')})`);
       }
       if (input.accountId !== undefined) {
         // La cuenta de la acción, la de cualquier movimiento que la acción tocó (otro lado de una
