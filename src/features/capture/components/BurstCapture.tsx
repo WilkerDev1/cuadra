@@ -2,10 +2,12 @@
 // la minicinta muestra las últimas tres con la suma (y lo que falta si hay control) y tocar una línea la devuelve
 // al visor para corregirla. «Cerrar lote (n)» guarda todo como UN lote; si no cuadra con el control, pide confirmar.
 import { Target } from 'lucide-react';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { AccountPicker } from '../../../app/data/pickers';
 import { useAccounts, useFormSchema, useWorkspaceId } from '../../../app/data/hooks';
-import type { FieldValues, Id, Minor } from '../../../core';
+import { useUiStore } from '../../../app/state/uiStore';
+import { isOpenAccount } from '../../../core';
+import type { CaptureDrafts, FieldValues, Id, Minor } from '../../../core';
 import { t as tGlobal, useT } from '../../../i18n';
 import { getLocale } from '../../../i18n/format';
 import { AccountChip, Button, Chip, Dialog, Field, Input, Segmented } from '../../../ui';
@@ -18,7 +20,9 @@ import { DescriptionInput } from './DescriptionInput';
 import { MiniTape } from './Tape';
 import { defaultBatchLabel, isNotSaved, useSaveBatch } from './useSaveBatch';
 
-export function BurstCapture({ initialAccountId, initialKind }: { initialAccountId: Id; initialKind: EntryKind }) {
+type Draft = CaptureDrafts['keypad'];
+
+export function BurstCapture({ initialAccountId, initialKind, draft, onDraft }: { initialAccountId: Id; initialKind: EntryKind; draft?: Draft; onDraft: (draft: Draft) => void }) {
   const t = useT('capture');
   const ws = useWorkspaceId();
   const today = useToday();
@@ -26,12 +30,16 @@ export function BurstCapture({ initialAccountId, initialKind }: { initialAccount
   const money = useSignedAmount();
   const locale = getLocale();
   const accounts = useAccounts().data ?? [];
-  const seq = useRef(0);
+  const pushToast = useUiStore((s) => s.pushToast);
+  const seq = useRef(draft?.lines.length ?? 0);
 
-  const [accountId, setAccountId] = useState<Id>(initialAccountId);
-  const [kind, setKind] = useState<EntryKind>(initialKind);
-  const [controlText, setControlText] = useState('');
-  const [lines, setLines] = useState<BurstLine[]>([]);
+  // La cuenta del borrador, si todavía se puede anotar en ella.
+  const [accountId, setAccountId] = useState<Id>(() => (accounts.some((a) => a.id === draft?.accountId && isOpenAccount(a)) ? draft!.accountId : initialAccountId));
+  const [kind, setKind] = useState<EntryKind>(draft?.kind ?? initialKind);
+  const [controlText, setControlText] = useState(draft?.control ?? '');
+  const [lines, setLines] = useState<BurstLine[]>(() => (draft?.lines ?? []).map((l, i) => ({ id: `b${i + 1}`, ...l })));
+  /** Se retomó y todavía no se ha tocado: se dice de dónde salen esas líneas. */
+  const [resumed, setResumed] = useState(draft !== undefined);
   const [editing, setEditing] = useState<number | null>(null);
   const [expr, setExpr] = useState('');
   const [description, setDescription] = useState('');
@@ -39,7 +47,6 @@ export function BurstCapture({ initialAccountId, initialKind }: { initialAccount
   const [descFocused, setDescFocused] = useState(false);
   const [panel, setPanel] = useState<'account' | 'control' | null>(null);
   const pickAccount = panel === 'account';
-  const [descError, setDescError] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [focusSignal, setFocusSignal] = useState(0);
@@ -59,13 +66,23 @@ export function BurstCapture({ initialAccountId, initialKind }: { initialAccount
   const diff = remaining(controlMinor, sum);
   const account = accounts.find((a) => a.id === accountId);
   const save = useSaveBatch();
+  useEffect(() => {
+    onDraft(lines.length === 0 ? undefined : { accountId, kind, control: controlText, lines: lines.map(({ minor, description: text, values: v }) => ({ minor, description: text, values: v })) });
+  }, [accountId, kind, controlText, lines, onDraft]);
+
+  /** Vaciar lo retomado para empezar otro. Vuelve con «Deshacer». */
+  const startOver = () => {
+    const before = lines;
+    const control = controlText;
+    setLines([]);
+    setEditing(null);
+    setControlText('');
+    setResumed(false);
+    pushToast({ message: 'capture.draft.dropped', params: { n: before.length }, undo: () => { setLines(before); setControlText(control); } });
+  };
 
   const add = (minor: Minor) => {
-    const desc = resolveDescription(description, values, fields);
-    if (desc === '') {
-      setDescError(true);
-      return;
-    }
+    const desc = resolveDescription(description, values, fields, tGlobal(`ui.kind.${kind}`));
     // En la ráfaga el único campo que se elige es la categoría: es el único que se puede exigir.
     const missing = category === undefined ? [] : missingFields(values, [category], required);
     if (missing.length > 0) {
@@ -78,8 +95,8 @@ export function BurstCapture({ initialAccountId, initialKind }: { initialAccount
     setEditing(null);
     setExpr('');
     setDescription('');
-    setDescError(false);
     setSaveError(null);
+    setResumed(false);
     setFocusSignal((n) => n + 1);
   };
 
@@ -128,6 +145,7 @@ export function BurstCapture({ initialAccountId, initialKind }: { initialAccount
         acceptControlMismatch: true,
       });
       setLines([]);
+      setResumed(false);
       setEditing(null);
       setControlText('');
       setExpr('');
@@ -157,11 +175,19 @@ export function BurstCapture({ initialAccountId, initialKind }: { initialAccount
           ]}
         />
         {lines.length === 0 ? null : (
-          <Button variant="ghost" className="cap-burst__close" onClick={tryClose} loading={save.isPending}>
+          <Button variant={diff === 0 ? 'filled' : 'secondary'} className="cap-burst__close" onClick={tryClose} loading={save.isPending}>
             {t('burst.close', { n: lines.length })}
           </Button>
         )}
       </div>
+      {!resumed || lines.length === 0 ? null : (
+        <p className="cap-usual" role="status">
+          <span>{t('draft.resumed', { n: lines.length })}</span>
+          <button type="button" onClick={startOver}>
+            {t('draft.startOver')}
+          </button>
+        </p>
+      )}
       {lines.length === 0 ? null : (
         <MiniTape lines={tapeLines} controlMinor={controlMinor} onSelect={edit} selected={editing} />
       )}
@@ -184,7 +210,6 @@ export function BurstCapture({ initialAccountId, initialKind }: { initialAccount
           value={description}
           onChange={(v) => {
             setDescription(v);
-            if (v.trim() !== '') setDescError(false);
           }}
           onPick={(s) => {
             setDescription(s.description);
@@ -192,7 +217,7 @@ export function BurstCapture({ initialAccountId, initialKind }: { initialAccount
             setFocusSignal((n) => n + 1);
           }}
           kind={kind}
-          error={descError ? t('description.required') : null}
+          placeholder={t('burst.description')}
           onDone={() => setFocusSignal((n) => n + 1)}
           suggestWhenIdle={false}
           onFocusChange={setDescFocused}

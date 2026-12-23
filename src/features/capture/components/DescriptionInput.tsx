@@ -2,7 +2,8 @@
 import { forwardRef, useState } from 'react';
 import { useT } from '../../../i18n';
 import { Chip, Field, Input } from '../../../ui';
-import { useSuggestions, type DescriptionSuggestion } from '../hooks';
+import type { DescriptionSuggestion } from '../../../core';
+import { useSuggestions } from '../hooks';
 import { visibleSuggestions } from '../logic/entry';
 
 export interface DescriptionInputProps {
@@ -29,8 +30,10 @@ export const DescriptionInput = forwardRef<HTMLInputElement, DescriptionInputPro
 ) {
   const t = useT('capture');
   const [focused, setFocused] = useState(false);
+  /** Ya dicho (se eligió una o se dio a Enter): las sugerencias dejan su sitio a las teclas hasta que se vuelva a escribir. */
+  const [settled, setSettled] = useState(false);
   const all = useSuggestions(value, kind);
-  const chips = suggestWhenIdle || focused || value.trim() !== '' ? visibleSuggestions(all, value, 3) : [];
+  const chips = suggestWhenIdle || (!settled && (focused || value.trim() !== '')) ? visibleSuggestions(all, value, 3) : [];
   // El foco cuenta para todo el bloque (campo + chips): con Tab se llega a las sugerencias sin que desaparezcan al
   // salir del campo (focusin/focusout sobre el contenedor, mirando a dónde va el foco).
   return (
@@ -54,11 +57,15 @@ export const DescriptionInput = forwardRef<HTMLInputElement, DescriptionInputPro
           placeholder={placeholder ?? t('description.placeholder')}
           autoComplete="off"
           enterKeyHint="done"
-          onChange={(e) => onChange(e.currentTarget.value)}
+          onChange={(e) => {
+            setSettled(false);
+            onChange(e.currentTarget.value);
+          }}
           onKeyDown={(e) => {
             if (e.key !== 'Enter' || e.ctrlKey || e.metaKey || onDone === undefined) return;
             e.preventDefault();
             if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+            setSettled(true);
             onDone();
           }}
         />
@@ -69,7 +76,10 @@ export const DescriptionInput = forwardRef<HTMLInputElement, DescriptionInputPro
             <Chip
               key={s.description}
               onPointerDown={(e) => e.preventDefault()}
-              onClick={() => onPick(s)}
+              onClick={() => {
+                setSettled(true);
+                onPick(s);
+              }}
               className="cap-chip--suggest"
             >
               {s.description}

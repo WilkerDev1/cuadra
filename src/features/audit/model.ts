@@ -1,10 +1,9 @@
 // Historial general: lógica pura (filtros ⇄ URL, agrupar por día, texto legible de cada cambio, enlaces).
 import { isIsoDate, presetRange, toIsoDate } from '../../core';
-import type { AuditAction, AuditEntry, DateRange, Field, Id, IsoDate, Minor, PeriodPreset, PeriodRules, ScheduleRule, TxKind } from '../../core';
+import type { AuditAction, AuditEntry, DateRange, Id, IsoDate, Minor, PeriodPreset, PeriodRules, TxKind } from '../../core';
 import { PERIOD_PRESETS } from '../../core';
-import { ruleWords } from '../../app/data/ruleWords';
 import { hrefFor } from '../../app/registry/links';
-import { dayDiff, formatDate, formatMonthName, formatWeekdayName } from '../../i18n/format';
+import { dayDiff } from '../../i18n/format';
 
 // ── Filtros ─────────────────────────────────────────────────────────────────────────────
 
@@ -138,15 +137,6 @@ export function mergePages(pages: ReadonlyArray<{ items: AuditEntry[] }>): Audit
 
 // ── Qué dice cada entrada ───────────────────────────────────────────────────────────────
 
-/** Solo parámetros que el texto puede interpolar (el resto, objetos o booleanos, no). Una fecha va escrita como se lee. */
-export function textParams(params: AuditEntry['params']): Record<string, string | number> {
-  const out: Record<string, string | number> = {};
-  for (const [k, v] of Object.entries(params ?? {})) {
-    if (typeof v === 'string' || typeof v === 'number') out[k] = typeof v === 'string' && isIsoDate(v) ? formatDate(v) : v;
-  }
-  return out;
-}
-
 /**
  * Monto que acompaña a la entrada: el del movimiento o el total de un lote de un solo sentido. Un lote sin sentido
  * (datos de ejemplo, importaciones mixtas) suma entradas y salidas: ese total no significa nada y no se muestra.
@@ -160,16 +150,6 @@ export function entryAmount(e: AuditEntry): { minor: Minor; kind: TxKind | undef
   const minor = single ?? total;
   if (minor === null || !Number.isSafeInteger(minor)) return null;
   return { minor, kind };
-}
-
-/** Clave del rótulo de la acción: «Anotado» es solo de movimientos; crear una vista, un campo o una cuenta es «Creación». */
-export function actionLabelKey(e: Pick<AuditEntry, 'action' | 'entityType'>): string {
-  const recorded = e.entityType === 'transaction' || e.entityType === 'transfer' || e.entityType === 'split' || e.entityType === 'batch' || e.entityType === null;
-  // «Reabrir» es de un mes o de una deuda: no es lo mismo.
-  if (e.action === 'reopen' && e.entityType === 'debt') return 'action.reopen_debt';
-  // Poner o cobrar un san no es registrar un fijo: puede no haber ninguno.
-  if (e.action === 'post' && e.entityType === 'san') return 'action.post_san';
-  return e.action === 'create' && !recorded ? 'action.created' : `action.${e.action}`;
 }
 
 /** Cabecera de un día: «Hoy», «Ayer» o el día de la semana; la fecha completa va aparte, una sola vez. */
@@ -219,146 +199,5 @@ export function entryTarget(e: AuditEntry, wsId: Id): { to: string; kind: LinkKi
   }
 }
 
-export interface ChangeLine {
-  /** Qué cambió: «Monto», «Categoría». */
-  label: string;
-  old: string | null;
-  new: string | null;
-  /** Texto largo de una sola pieza (notas, concepto): se muestra en línea aparte. */
-  path: string;
-}
-
-export interface ChangeContext {
-  t: (key: string, params?: Record<string, string | number>) => string;
-  formatMoney: (minor: Minor) => string;
-  formatDate: (iso: IsoDate) => string;
-  fields: readonly Field[];
-}
-
-const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
-
-function fieldValueText(v: unknown, field: Field | undefined, ctx: ChangeContext): string | null {
-  if (v === null || v === undefined) return null;
-  if (!isObj(v)) return String(v);
-  switch (v['type']) {
-    case 'list': {
-      const id = v['optionId'];
-      return field?.options.find((o) => o.id === id)?.label ?? null;
-    }
-    case 'bool':
-      return ctx.t(v['value'] === true ? 'auditlog.value.yes' : 'auditlog.value.no');
-    case 'date':
-      return typeof v['value'] === 'string' && isIsoDate(v['value']) ? ctx.formatDate(v['value']) : String(v['value']);
-    default:
-      return v['value'] === undefined || v['value'] === null ? null : String(v['value']);
-  }
-}
-
-function plain(v: unknown): string | null {
-  if (v === null || v === undefined || v === '') return null;
-  if (typeof v === 'string') return v;
-  if (typeof v === 'number' || typeof v === 'boolean') return String(v);
-  return JSON.stringify(v);
-}
-
-/** Lo que el mensaje ya dice, y los identificadores, que no le dicen nada a nadie. */
-const HIDDEN: ReadonlySet<string> = new Set([
-  '*', 'closed_at', 'account_id', 'to_account_id', 'debt_id', 'settled_as', 'color', 'active', 'merged_into_id', 'paused_at', 'ended_at', 'cancelled_on', 'subscription', 'schedule',
-]);
-/** La ficha de una persona, con los mismos nombres que en su pantalla. Lo que no está (qué tipo de documento es) no se enseña. */
-const SHEET_LABELS: Record<string, string | undefined> = {
-  legal_name: 'contacts.legalName', tax_id: 'contacts.taxId', phone: 'contacts.phone', email: 'contacts.email', address: 'contacts.address', notes: 'contacts.notes', credit_days: 'contacts.creditDays', credit_limit_minor: 'contacts.limit',
-};
-
-/**
- * Un cambio como línea legible: «Monto  RD$1,500.00 → RD$1,850.00». Devuelve `null` para lo que no se muestra
- * (la instantánea `*` de un alta, ya resumida en el mensaje).
- */
-export function describeChange(c: AuditEntry['changes'][number], ctx: ChangeContext): ChangeLine | null {
-  if (HIDDEN.has(c.path) || /^(entry|voucher|occurrence):/.test(c.path)) return null;
-  const known = (label: string, map: (v: unknown) => string | null): ChangeLine => ({ label, old: map(c.old), new: map(c.new), path: c.path });
-  switch (c.path) {
-    case 'amount_minor':
-    case 'target_minor':
-      return known(ctx.t(`auditlog.path.${c.path}`), (v) => (typeof v === 'number' && Number.isSafeInteger(v) ? ctx.formatMoney(v) : plain(v)));
-    case 'date':
-    case 'target_date':
-    case 'due_date':
-    case 'trial_ends_on':
-      return known(ctx.t(`auditlog.path.${c.path}`), (v) => (typeof v === 'string' && isIsoDate(v) ? ctx.formatDate(v) : plain(v)));
-    case 'kind':
-      return known(ctx.t('auditlog.path.kind'), (v) => (typeof v === 'string' ? ctx.t(`ui.kind.${v}`) : plain(v)));
-    case 'direction':
-      return known(ctx.t('auditlog.path.direction'), (v) => (v === 'in' || v === 'out' ? ctx.t(`auditlog.value.${v}`) : plain(v)));
-    case 'status':
-      return known(ctx.t('auditlog.path.status'), (v) => (v === 'active' || v === 'voided' ? ctx.t(`auditlog.value.${v}`) : plain(v)));
-    case 'label':
-      return known(ctx.t('auditlog.path.name'), plain);
-    case 'contact_option_id': {
-      const people = ctx.fields.flatMap((f) => (f.role === 'contact' ? f.options : []));
-      return known(ctx.t('contacts.who'), (v) => people.find((o) => o.id === v)?.label ?? null);
-    }
-    case 'mode':
-      return known(ctx.t('upcoming.fact.mode'), (v) => (v === 'auto' || v === 'confirm' ? ctx.t(`upcoming.mode.${v}`) : plain(v)));
-    case 'amount_is_estimate':
-      return known(ctx.t('upcoming.form.estimate'), (v) => ctx.t(v === true ? 'auditlog.value.yes' : 'auditlog.value.no'));
-    case 'rule':
-      return known(ctx.t('auditlog.path.rule'), (v) => (isObj(v) ? ruleWords(v as unknown as ScheduleRule, ctx.t) : plain(v)));
-    case 'name':
-    case 'description':
-    case 'notes':
-    case 'void_reason':
-      return known(ctx.t(`auditlog.path.${c.path}`), plain);
-    default:
-      break;
-  }
-  if (c.path.startsWith('contact:')) {
-    const key = SHEET_LABELS[c.path.slice('contact:'.length)];
-    if (key === undefined) return null;
-    return known(ctx.t(key), (v) => (typeof v !== 'number' ? plain(v) : c.path === 'contact:credit_limit_minor' ? ctx.formatMoney(v) : ctx.t('contacts.days', { n: v })));
-  }
-  if (c.path.startsWith('budget:')) {
-    return known(ctx.t('auditlog.path.budget'), (v) => (typeof v === 'number' ? ctx.formatMoney(v) : plain(v)));
-  }
-  if (c.path.startsWith('field:')) {
-    const field = ctx.fields.find((f) => f.id === c.path.slice('field:'.length));
-    return known(field?.label ?? ctx.t('auditlog.path.field'), (v) => fieldValueText(v, field, ctx));
-  }
-  if (c.path.startsWith('setting:')) {
-    const key = c.path.slice('setting:'.length);
-    return known(ctx.t(`auditlog.setting.${key}`), (v) =>
-      typeof v !== 'number' ? plain(v)
-      : key === 'period.weekStart' ? formatWeekdayName(v)
-      : key === 'books.fiscalYearStart' ? formatMonthName(v)
-      : String(v));
-  }
-  if (c.path === 'profile' || c.path === 'deactivated_at') return null;
-  if (c.path.startsWith('module:')) {
-    return known(ctx.t(`common.module.${c.path.slice('module:'.length)}`), (v) => ctx.t(v === true ? 'auditlog.value.on' : 'auditlog.value.off'));
-  }
-  // Estructuras (recetas de vistas, plantillas): no se enseñan como texto; el mensaje ya dice qué se guardó.
-  if (typeof c.old === 'object' && c.old !== null) return null;
-  if (typeof c.new === 'object' && c.new !== null) return null;
-  return known(c.path, plain);
-}
-
-/** Acciones cuyo detalle por fila no se enseña (están resumidas en el mensaje y pueden ser cientos). */
-const SUMMARY_ONLY: readonly AuditAction[] = ['batch_create', 'batch_void', 'batch_restore', 'import', 'demo_seed', 'template_apply', 'backup_restore', 'workspace_import'];
-
-/**
- * Líneas de detalle de una entrada: en ediciones, cada valor que cambió; en anulaciones, solo el motivo
- * (el estado ya lo dice el mensaje). Las acciones de lote no listan filas.
- */
-export function changeLines(e: AuditEntry, ctx: ChangeContext): ChangeLine[] {
-  if (SUMMARY_ONLY.includes(e.action)) return [];
-  const lines: ChangeLine[] = [];
-  for (const c of e.changes) {
-    if (e.action === 'void' || e.action === 'restore') {
-      if (c.path !== 'void_reason') continue;
-      if (e.action === 'restore') continue;
-    } else if (e.action === 'create') continue;
-    const line = describeChange(c, ctx);
-    if (line !== null && (line.old !== null || line.new !== null)) lines.push(line);
-  }
-  return lines;
-}
+// Qué cambió, en palabras: es la misma traducción que usa el pie de cada ficha.
+export { actionLabelKey, changeLines, describeChange, textParams, type ChangeContext, type ChangeLine } from '../../app/data/changes';

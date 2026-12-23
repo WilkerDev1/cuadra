@@ -227,10 +227,11 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
           onFocus={(e) => {
             setWriting(true);
             // Ya, y no en el siguiente pintado. Cambiar el texto suelta la selección: si estaba todo marcado sigue así, o lo
-            // que se teclee se añadiría a lo que había y 500 sobre 1,200 serían 1200500.
+            // que se teclee se añadiría a lo que había y 500 sobre 1,200 serían 1200500. Cuando el foco no llega del ratón ni
+            // de Tab, el cursor está al principio: también se marca todo. Un clic lo recoloca después donde se tocó.
             const el = e.currentTarget;
             if (typeof value === 'string' && el.value !== value) {
-              const all = el.selectionStart === 0 && el.selectionEnd === el.value.length;
+              const all = el.selectionStart === 0 && (el.selectionEnd === 0 || el.selectionEnd === el.value.length);
               el.value = value;
               if (all) el.select();
             }

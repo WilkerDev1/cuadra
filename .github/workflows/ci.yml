@@ -1,11 +1,9 @@
-# Comprobaciones de cada PR y de cada push a una rama que no sea main (main la cubre pages.yml).
+# Comprobaciones de cada PR. Una rama sin PR se comprueba a mano; main la cubre pages.yml.
 # Las acciones van fijadas por commit, con la versión al lado.
 name: CI
 
 on:
   pull_request:
-  push:
-    branches-ignore: [main]
   workflow_dispatch:
 
 permissions:

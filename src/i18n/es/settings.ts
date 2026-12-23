@@ -44,7 +44,7 @@ export default {
   'settings.sec.capture.words': 'nuevo movimiento, formulario, registrar, captura, anotar gasto',
   'settings.capture.opens': 'Al abrir Nuevo',
   'settings.capture.kind': 'Tipo',
-  'settings.capture.kind.last': 'El último',
+  'settings.capture.kind.last': 'El que más uso',
   'settings.capture.kind.words': 'tipo de partida, abrir en salida, abrir en entrada, gasto por defecto, predeterminado',
   'settings.capture.account': 'Cuenta',
   'settings.capture.account.last': 'La última usada',

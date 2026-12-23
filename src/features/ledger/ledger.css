@@ -6,121 +6,52 @@
   max-inline-size: var(--content-max);
   margin-inline: auto;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--s-5);
   align-content: start;
   /* Alto del encabezado pegado del shell (0 desde 600 px). */
   --lg-top: var(--topbar-h, 0px);
 }
 
-/* ── Encabezado ────────────────────────────────────────────────── */
-.lg-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--s-3) var(--s-4);
+/* ── Qué se está viendo ────────────────────────────────────────── */
+.lg-bar { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-3); min-inline-size: 0; }
+.lg-bar__row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); }
+.lg-search { position: relative; display: block; flex: 1 1 9rem; min-inline-size: 9rem; max-inline-size: 16rem; }
+.lg-views { display: flex; flex: 3 1 0; align-items: center; gap: var(--s-2); min-inline-size: 0; }
+.lg-views > :not(.lg-views__scroll) { flex-shrink: 0; }
+.lg-views__scroll { display: flex; gap: var(--s-2); min-inline-size: 0; }
+.lg-views__scroll > * { flex-shrink: 0; }
+/* Lo que se elige es una sola fila: a lo ancho va entre el título y las acciones, y se deslizan las vistas; en el móvil se desliza entera, y buscar es un icono
+   que la ocupa mientras se escribe. */
+.lg-head > .ui-pagehead__actions { display: contents; }
+.lg-bar__row--what { order: 1; flex: 1 1 100%; flex-wrap: nowrap; min-inline-size: 0; }
+@container lg (width >= 60rem) {
+  .lg-head { flex-wrap: nowrap; }
+  .lg-head > .ui-pagehead__title { flex: none; margin-inline-end: var(--s-3); }
+  .lg-head .lg-bar__row--what { order: 0; flex: 1 1 0; }
 }
-.lg-head--account {
-  display: grid;
-  justify-content: stretch;
-  gap: var(--s-2);
+@container page (width >= 37.5rem) { .lg-seek { display: none; } }
+@container page (width < 37.5rem) {
+  .lg-bar__row { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .lg-bar__row > * { flex: none; }
+  .lg-bar__row > .ui-filters { overflow: visible; }
+  .lg-bar__row--what { min-block-size: var(--touch); }
+  .lg-bar__row--what > .lg-search, .lg-bar__row--what[data-seeking] > :not(.lg-search) { display: none; }
+  .lg-bar__row--what[data-seeking] > .lg-search { display: block; flex: 1 1 auto; }
 }
-.lg-head__title {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--s-2) var(--s-3);
-}
-@container lg (width >= 720px) {
-  .lg-head--account {
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: end;
-  }
-  .lg-head--account > :is(.lg-head__link, .lg-muted) {
-    grid-column: 1 / -1;
-  }
-}
-.lg-head__link {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--s-2);
-  min-block-size: var(--target);
-  color: var(--accent-ink);
-  font-weight: var(--w-medium);
-  text-decoration: none;
-  justify-self: start;
-}
-.lg-head__link svg {
-  inline-size: var(--icon-row);
-  block-size: var(--icon-row);
-}
-@media (hover: hover) {
-  .lg-head__link:hover {
-    text-decoration: underline;
-    text-underline-offset: 0.2em;
-  }
-}
-.lg-muted {
-  color: var(--ink-2);
-  font-size: var(--t-small);
-}
-
-/* ── Barra de filtros ──────────────────────────────────────────── */
-.lg-bar {
-  display: grid;
-  gap: var(--s-3);
-  min-inline-size: 0;
-}
-.lg-bar__row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--s-2) var(--s-3);
-}
-.lg-search {
-  position: relative;
-  flex: 1 1 12rem;
-  min-inline-size: 0;
-  max-inline-size: 24rem;
-}
-.lg-export {
-  margin-inline-start: auto;
-}
-.lg-views {
-  display: flex;
-  align-items: center;
-  gap: var(--s-2);
-  min-inline-size: 0;
-}
-.lg-views__scroll {
-  display: flex;
-  gap: var(--s-2);
-  overflow-x: auto;
-  scroll-snap-type: x proximity;
-  scrollbar-width: none;
-  padding-block: var(--s-1);
-  min-inline-size: 0;
-}
-.lg-views > .ui-btn {
-  flex-shrink: 0;
-  white-space: nowrap;
-}
-.lg-views__scroll > * {
-  scroll-snap-align: start;
-  flex-shrink: 0;
-}
-/* Vistas guardadas con scroll: se desvanecen por el lado donde queda más (modern-web-guidance
-   ui-atoms/scrollability-affordance-hints); sin animaciones ligadas al scroll queda el corte, que también avisa. */
+@container page (width >= 37.5rem) { .lg-views__scroll { overflow-x: auto; scrollbar-width: none; } }
+/* Con más vistas de las que caben, se desvanecen por el lado donde quedan. Sin animaciones ligadas al desplazamiento, el
+   corte también avisa. */
 @property --lg-fade-start { syntax: "<length>"; inherits: false; initial-value: 0px; }
 @property --lg-fade-end { syntax: "<length>"; inherits: false; initial-value: 0px; }
 @supports (animation-timeline: scroll()) {
-  .lg-views__scroll {
+  .lg-scroll {
     --lg-fade: 2.5rem;
     scroll-padding-inline: var(--lg-fade);
     mask:
-      linear-gradient(var(--ink), var(--ink)) no-clip subtract,
-      linear-gradient(to right, var(--ink), transparent) 0 0 / var(--lg-fade-start) 100% no-repeat no-clip,
-      linear-gradient(to right, transparent, var(--ink)) 100% 0 / var(--lg-fade-end) 100% no-repeat no-clip;
+      linear-gradient(black, black) no-clip subtract,
+      linear-gradient(to right, black, transparent) 0 0 / var(--lg-fade-start) 100% no-repeat no-clip,
+      linear-gradient(to right, transparent, black) 100% 0 / var(--lg-fade-end) 100% no-repeat no-clip;
     animation: lg-fade-in linear both, lg-fade-out linear both;
     animation-timeline: scroll(self inline);
     animation-range: 0 var(--lg-fade), calc(100% - var(--lg-fade)) 100%;
@@ -130,498 +61,101 @@
 @keyframes lg-fade-out { from { --lg-fade-end: var(--lg-fade); } }
 
 /* ── Hoja de filtros ───────────────────────────────────────────── */
-.lg-fs {
-  display: grid;
-  gap: var(--s-5);
-}
-.lg-fs__group {
-  display: grid;
-  gap: var(--s-2);
-  border: 0;
-  margin: 0;
-  padding: 0;
-  min-inline-size: 0;
-}
-.lg-fs__group > legend {
-  padding: 0;
-  margin-block-end: var(--s-2);
-  font-size: var(--t-small);
-  font-weight: var(--w-medium);
-  color: var(--ink-2);
-}
-.lg-fs__chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--s-2);
-}
-.lg-fs__pair {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--s-3);
-}
-.lg-fs__actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: var(--s-3);
-}
+.lg-fs { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-6); }
+.lg-fs__group { display: grid; margin: 0; padding: 0; border: 0; min-inline-size: 0; scroll-margin-block-start: var(--s-4); }
+.lg-fs__group > legend { padding: 0; margin-block-end: var(--s-2); font: var(--type-title-sm); }
+.lg-fs__chips { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+.lg-fs__pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-3); }
+.lg-fs__actions { display: flex; gap: var(--s-2); }
+.lg-fs__actions > :last-child { flex: 1 1 auto; }
 
-/* ── Totales del filtro ────────────────────────────────────────── */
-.lg-totals {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: end;
-  justify-content: space-between;
-  gap: var(--s-2) var(--s-6);
-  padding-block: var(--s-3);
-  border-block: var(--bw) solid var(--rule);
+/* ── El total y lo que se hace con la lista ────────────────────── */
+.lg-view { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-4); }
+.lg-over { display: grid; grid-template-columns: minmax(0, 1fr); align-items: end; gap: var(--s-2) var(--s-4); }
+.lg-totals { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-3); min-inline-size: 0; }
+.lg-totals__line { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-1) var(--s-4); font: var(--type-body-md); color: var(--c-on-surface-variant); }
+.lg-totals__line p { margin: 0; }
+.lg-totals__net { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0 var(--s-2); min-inline-size: 0; }
+.lg-totals__net .ui-amount { font: var(--type-title-sm); color: var(--c-on-surface); }
+.lg-tools { display: flex; justify-content: flex-end; gap: var(--s-1); margin-inline-end: calc(-1 * var(--s-2)); }
+.lg-columns { display: grid; gap: var(--s-1); min-inline-size: 16rem; padding: var(--s-2) var(--s-4); }
+@container lg (width >= 37.5rem) { .lg-over { grid-template-columns: minmax(0, 1fr) auto; } }
+@container lg (width >= 56.25rem) {
+  .lg-totals { grid-template-columns: auto minmax(24rem, 34rem); justify-content: start; align-items: center; gap: var(--s-8); }
+  .lg-totals__line { flex-direction: column; align-items: flex-start; }
 }
-.lg-totals__list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--s-3) var(--s-8);
-  margin: 0;
-}
-.lg-totals__item {
-  display: grid;
-  gap: var(--s-1);
-}
-.lg-totals__item dt {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--s-1);
-  color: var(--ink-2);
-  font-size: var(--t-small);
-}
-.lg-totals__item dd {
-  margin: 0;
-}
-.lg-totals__count {
-  color: var(--ink-3);
-  font-size: var(--t-meta);
-}
+.lg-more { margin: 0; font: var(--type-body-sm); color: var(--c-on-surface-variant); text-align: center; }
+.lg-first { display: flex; flex-wrap: wrap; align-items: end; gap: var(--s-3); inline-size: min(100%, 28rem); }
+.lg-first > .ui-field { flex: 1 1 12rem; }
 
-/* ── Lista virtual (móvil) ─────────────────────────────────────── */
-.lg-view {
-  display: grid;
-  gap: var(--s-3);
-  min-inline-size: 0;
-}
-.lg-vlist {
-  position: relative;
-  inline-size: 100%;
-  background: var(--surface);
-}
-.lg-abs {
-  position: absolute;
-  inset-block-start: 0;
-  inset-inline: 0;
-}
-.lg-item {
-  z-index: var(--z-base);
-}
+/* ── Filas por día ─────────────────────────────────────────────── */
+.lg-vlist { position: relative; }
+.lg-abs { position: absolute; inset-block-start: 0; inset-inline: 0; }
 .lg-day {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--s-3);
-  block-size: var(--fila);
-  padding-inline: var(--s-3);
-  background: var(--bg);
-  border-block-end: var(--bw) solid var(--rule-strong);
-  font-size: var(--t-small);
-  z-index: 2;
+  display: flex; align-items: center; justify-content: space-between; gap: var(--s-3);
+  min-block-size: var(--ctl-h); padding-inline: var(--s-4);
+  background: var(--page);
+  font: var(--type-title-sm);
 }
-.lg-day--stuck {
-  position: sticky;
-  inset-block-start: var(--lg-top);
-  z-index: 1;
-}
-.lg-day__date {
-  font-weight: var(--w-strong);
-  color: var(--ink);
-}
-.lg-daytotal {
-  display: inline-flex;
-  align-items: baseline;
-  gap: var(--s-2);
-}
-.lg-daytotal__label {
-  color: var(--ink-3);
-  font-size: var(--t-meta);
-}
-.lg-more {
-  color: var(--ink-3);
-  font-size: var(--t-meta);
-  text-align: center;
-}
+.lg-day h2 { margin: 0; font: inherit; }
+.lg-day .ui-amount { font: var(--type-label-lg); color: var(--c-on-surface-variant); }
+.lg-day--stuck { position: sticky; inset-block-start: var(--sticky-top); z-index: 2; }
+.lg-part-row .ui-row__main { padding-inline-start: var(--s-12); }
+.lg-part-row :is(.ui-row__title, .ui-row__trail) { font: var(--type-body-md); }
+.lg-part-row[data-place] .ui-row { min-block-size: calc(var(--touch) - var(--seg-gap)); }
+.lg-parts svg { transition: rotate var(--motion-spatial-fast); }
+.lg-parts[aria-expanded="true"] svg { rotate: 180deg; }
 
-/* ── Tabla densa (escritorio) ──────────────────────────────────── */
-.lg-table {
-  min-inline-size: 0;
-  container-type: inline-size;
-  container-name: lgt;
+/* ── Tabla ─────────────────────────────────────────────────────── */
+.lg-table { min-inline-size: 0; }
+.lg-t { table-layout: fixed; border-collapse: separate; border-spacing: 0; }
+.lg-t__markcol { inline-size: 2.75rem; }
+@media (hover: none) { .lg-t:not([data-picking]) .lg-t__markcol { display: none; } }
+.lg-t thead th { inset-block-start: var(--sticky-top); z-index: 3; block-size: var(--ctl-h); padding-block: 0; }
+.lg-t thead tr > :first-child { border-start-start-radius: var(--shape-lg-inc); }
+.lg-t thead tr > :last-child { border-start-end-radius: var(--shape-lg-inc); }
+.lg-t__by { max-inline-size: 100%; min-block-size: var(--ctl-h-sm); margin-inline: calc(-1 * var(--s-2)); padding-inline: var(--s-2); border-radius: var(--shape-sm); font: inherit; color: inherit; }
+@media (hover: hover) { .lg-t__by:hover { background: color-mix(in srgb, currentColor var(--state-hover), transparent); } }
+/* La cabecera del día se queda bajo la de la tabla; la del día siguiente la empuja al llegar. */
+.lg-t .lg-t__day th {
+  inset-block-start: calc(var(--sticky-top) + var(--ctl-h)); z-index: 2;
+  block-size: var(--ctl-h); padding-block: 0;
+  background: var(--c-surface-container-high); color: var(--c-on-surface);
+  font: var(--type-title-sm); border: 0;
 }
-@container lgt (width < 980px) {
-  .lg-t .lg-t__extra {
-    display: none;
-  }
-}
-@container lgt (width < 820px) {
-  .lg-t .lg-t__date {
-    display: none;
-  }
-}
-.lg-t {
-  inline-size: 100%;
-  border-collapse: separate;
-  border-spacing: 0;
-  table-layout: auto;
-  font-size: var(--t-small);
-  font-stretch: var(--wd-table);
-  background: var(--surface);
-}
-.lg-t thead th {
-  position: sticky;
-  inset-block-start: var(--lg-top);
-  z-index: var(--z-sticky);
-  background: var(--bg);
-  border-block-end: var(--bw) solid var(--rule-strong);
-  padding: var(--s-2) var(--s-3);
-  font-size: var(--t-micro);
-  font-weight: var(--w-strong);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--ink-2);
-  text-align: start;
-  white-space: nowrap;
-}
-.lg-t thead th.lg-t__field {
-  white-space: normal;
-  min-inline-size: 6rem;
-}
-.lg-t td {
-  block-size: var(--fila);
-  padding: 0 var(--s-3);
-  border-block-end: var(--bw) solid var(--rule);
-  white-space: nowrap;
-  max-inline-size: 14rem;
-}
-.lg-t .is-end {
-  text-align: end;
-}
-.lg-t__date,
-.lg-t__seq {
-  inline-size: 1%;
-  color: var(--ink-2);
-}
-.lg-t__seq {
-  font-stretch: var(--wd-tight);
-}
-.lg-t__concept {
-  inline-size: 100%;
-  max-inline-size: 0;
-  overflow: hidden;
-}
-.lg-t td.lg-t__concept {
-  max-inline-size: 0;
-  min-inline-size: 12rem;
-}
-.lg-t__concept > * {
-  vertical-align: middle;
-}
-.lg-t__link {
-  display: inline-block;
-  max-inline-size: 100%;
-  color: var(--ink);
-  font-weight: var(--w-medium);
-  text-decoration: none;
-}
-.lg-t__link:focus-visible {
-  border-radius: var(--r-1);
-}
-.lg-t__sub {
-  display: block;
-  color: var(--ink-3);
-  font-size: var(--t-meta);
-  line-height: 1.1;
-}
-.lg-t__money {
-  inline-size: 1%;
-}
-.lg-t__row {
-  cursor: pointer;
-}
-@media (hover: hover) {
-  .lg-t__row:hover td {
-    background: var(--surface-2);
-  }
-}
-.lg-t__row:focus-within td {
-  background: var(--surface-2);
-}
-.lg-t__row:focus-within td:first-child {
-  box-shadow: inset var(--bw-2) 0 0 var(--ink);
-}
-.lg-t__row[data-voided] td {
-  color: var(--ink-3);
-}
-.lg-t__row[data-voided] .lg-t__link {
-  color: var(--ink-3);
-  text-decoration: line-through 2px;
-}
-.lg-t__day th {
-  block-size: var(--fila);
-  padding: 0 var(--s-3);
-  background: var(--bg);
-  border-block-end: var(--bw) solid var(--rule-strong);
-  text-align: start;
-  font-weight: var(--w-strong);
-}
-.lg-t__dayin {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--s-3);
-}
-.lg-t__pad td {
-  padding: 0;
-  border: 0;
-}
-@container lgt (width < 1280px) {
-  /* Escritorio con tres campos de lista (organización, despacho): sin esto la última columna queda cortada a 1440. */
-  .lg-t td:not(.is-end, .lg-t__concept) {
-    max-inline-size: 8rem;
-  }
-  .lg-t thead th.lg-t__money {
-    white-space: normal;
-    min-inline-size: 5rem;
-  }
-}
-@container lgt (width < 820px) {
-  /* Clase expandida con la barra lateral (≈ 712px a 1024px): la tabla tiene que caber sin desplazar la página. */
-  .lg-t td {
-    max-inline-size: 9rem;
-  }
-  .lg-t td.lg-t__concept {
-    min-inline-size: 8rem;
-  }
-  .lg-t thead th.lg-t__money {
-    white-space: normal;
-    min-inline-size: 5rem;
-  }
-}
-.lg-void {
-  margin-inline-start: var(--s-2);
-  font-size: var(--t-micro);
-  font-weight: var(--w-strong);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--void);
-}
-
-/* ── Detalle ───────────────────────────────────────────────────── */
-.lg-detail {
-  container-type: inline-size;
-  container-name: lgd;
-  display: grid;
-  gap: var(--s-5);
-}
-.lg-detail__head {
-  position: relative;
-  display: grid;
-  gap: var(--s-1);
-}
-.lg-detail__kind {
-  color: var(--ink-2);
-  font-size: var(--t-small);
-}
-.lg-detail__amount {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: var(--s-4);
-}
-.lg-detail__stamp {
-  rotate: -4deg;
-}
-.lg-detail__date {
-  color: var(--ink);
-}
-.lg-detail__recorded,
-.lg-detail__voided {
-  color: var(--ink-3);
-  font-size: var(--t-meta);
-}
-.lg-detail__voided {
-  color: var(--void);
-}
-.lg-detail__actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--s-2);
-}
-/* Hoja e inspector (estrechos): las tres acciones en una fila de columnas iguales, icono sobre la etiqueta,
-   en vez de que «Anular» caiga sola a una segunda línea. */
-@container lgd (width < 32rem) {
-  .lg-detail__actions {
-    display: grid;
-    grid-auto-flow: column;
-    grid-auto-columns: minmax(0, 1fr);
-  }
-  .lg-detail__actions .ui-btn:not(:only-child) {
-    flex-direction: column;
-    gap: var(--s-1);
-    min-block-size: var(--s-16);
-    padding-inline: var(--s-2);
-    font-size: var(--t-small);
-  }
-}
-.lg-dl {
-  display: grid;
-  margin: 0;
-}
-.lg-dl > div {
-  display: grid;
-  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
-  gap: var(--s-3);
-  align-items: baseline;
-  padding-block: var(--s-2);
-  border-block-end: var(--bw) solid var(--rule);
-}
-.lg-dl dt {
-  color: var(--ink-2);
-  font-size: var(--t-small);
-}
-.lg-dl dd {
-  margin: 0;
-  min-inline-size: 0;
-  overflow-wrap: anywhere;
-}
-.lg-dl dd a {
-  color: var(--accent-ink);
-}
-.lg-dl__notes {
-  white-space: pre-wrap;
-}
-.lg-history {
-  display: grid;
-  gap: var(--s-3);
-}
-.lg-history h2 {
-  font-size: var(--t-h3);
-}
-.lg-timeline {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  gap: var(--s-4);
-  border-inline-start: var(--bw) solid var(--rule-strong);
-}
-.lg-timeline__item {
-  position: relative;
-  display: grid;
-  gap: var(--s-1);
-  padding-inline-start: var(--s-4);
-}
-.lg-timeline__item::before {
-  content: '';
-  position: absolute;
-  inset-inline-start: calc(-1 * var(--s-1) - 0.5px);
-  inset-block-start: 0.45em;
-  inline-size: var(--s-2);
-  block-size: var(--s-2);
-  background: var(--ink);
-}
-.lg-timeline__when {
-  font-size: var(--t-small);
-  font-weight: var(--w-medium);
-}
-.lg-changes {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  gap: var(--s-1);
-  font-size: var(--t-small);
-}
-.lg-changes li {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--s-1) var(--s-3);
-}
-.lg-changes__label {
-  color: var(--ink-2);
-  min-inline-size: 6rem;
-}
-.lg-changes__values {
-  font-variant-numeric: var(--num);
-}
-.lg-changes del {
-  color: var(--ink-3);
-  text-decoration: line-through;
-}
-.lg-changes ins {
-  color: var(--ink);
-  text-decoration: none;
-}
-.lg-changes__empty {
-  color: var(--ink-3);
-  font-style: italic;
-}
+.lg-t__day th > span { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); }
+.lg-t__day .ui-amount { font: var(--type-label-lg); color: var(--c-on-surface-variant); }
+.lg-t__what { display: flex; align-items: center; gap: var(--s-2); min-inline-size: 0; }
+.lg-t__link { flex: 0 1 auto; min-inline-size: 0; color: inherit; font-weight: var(--w-medium); text-decoration: none; }
+.lg-t__sub { flex: 0 9 auto; min-inline-size: 0; color: var(--c-on-surface-variant); }
+.lg-t [data-voided] .lg-t__link { text-decoration: line-through 1.5px; }
+.lg-t .ui-row__void { flex-shrink: 0; margin: 0; }
+.lg-t .ui-row__control { padding: 0; margin-block: calc(-1 * var(--s-2)); }
+.lg-t__part .lg-t__link { padding-inline-start: var(--s-6); font-weight: var(--w-regular); }
+.lg-t .lg-t__pad td { block-size: auto; padding: 0; border: 0; }
 
 /* ── Lote ──────────────────────────────────────────────────────── */
-.lg-batch {
-  display: grid;
-  gap: var(--s-3);
-  padding-block: var(--s-3);
-  border-block: var(--bw) solid var(--rule);
-}
-.lg-batch__diff {
-  display: flex;
-  align-items: center;
-}
-.lg-batch__ok {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--s-2);
-  font-weight: var(--w-strong);
-}
-.lg-batch__warn {
-  display: inline-flex;
-  align-items: baseline;
-  gap: var(--s-2);
-  color: var(--warn-ink);
-  font-weight: var(--w-strong);
-}
-.lg-batch__warn .ui-amount {
-  color: var(--warn-ink);
-}
-.lg-batch__actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--s-2);
-}
+.lg-batch { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: var(--s-4); padding: var(--s-5); border-radius: var(--shape-xl); background: var(--card); }
+.lg-batch p { margin: 0; }
+/* Si cuadra o cuánto falta es a lo que se viene: va primero y en grande. */
+.lg-batch__verdict { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-1) var(--s-3); font: var(--type-headline-sm-em); color: var(--c-warn); }
+.lg-batch__verdict .ui-amount { font: inherit; color: inherit; font-variant-numeric: var(--num); }
+.lg-batch__verdict--ok { color: var(--c-primary); }
+.lg-batch__sums { display: flex; flex-wrap: wrap; gap: var(--s-3) var(--s-8); margin: 0; }
+.lg-batch__sums dt, .lg-batch__note { font: var(--type-body-md); color: var(--c-on-surface-variant); }
+.lg-batch__sums dd { margin: 0; }
+.lg-batch__actions { display: flex; flex-wrap: wrap; gap: var(--s-2); }
 
 /* ── Página Lotes ──────────────────────────────────────────────── */
-.lg-batches__ok {
-  color: var(--ink-2);
-  font-weight: var(--w-medium);
-}
-.lg-batches__warn {
-  color: var(--warn-ink);
-  font-weight: var(--w-medium);
-}
-.lg-batches__warn .ui-amount {
-  color: var(--warn-ink);
-}
+.lg-batches__ok { color: var(--c-on-surface-variant); font-weight: var(--w-medium); }
+.lg-batches__warn, .lg-batches__warn .ui-amount { color: var(--c-warn); font-weight: var(--w-medium); }
 .lg-batches__more {
   display: flex;
   justify-content: center;
   padding-block: var(--s-4);
 }
 /* Con ratón la fila mide 40px: título y meta, y monto y cuadre, van en una sola línea (DESIGN §Ledger list). */
-@container lg (width >= 600px) {
+@container lg (width >= 37.5rem) {
   .lg-batches .ui-row__text,
   .lg-batches .ui-row__trail {
     flex-direction: row;
@@ -641,80 +175,27 @@
   }
 }
 
-/* ── Compacta: búsqueda a lo ancho, chips y exportar en una fila, totales en una franja, lista a sangre ── */
-@container lg (width < 600px) {
-  .lg {
-    gap: var(--s-4);
-  }
-  .lg-bar {
-    gap: var(--s-2);
-  }
-  .lg-bar__row {
-    gap: var(--s-2);
-  }
-  .lg-search {
-    order: -1;
-    flex-basis: 100%;
-    max-inline-size: none;
-  }
-  .lg-export .ui-btn__label {
-    position: absolute;
-    inline-size: 1px;
-    block-size: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
-  .lg-export .ui-btn:has(.ui-btn__icon):not(.ui-btn--key) {
-    inline-size: var(--target);
-    padding-inline: 0;
-    justify-content: center;
-  }
-  /* Entradas · Salidas · Neto en una sola franja de tres columnas; con montos muy largos, salta de línea. */
-  .lg-totals {
-    gap: var(--s-1);
-    padding-block: var(--s-2);
-  }
-  .lg-totals__list {
-    inline-size: 100%;
-    justify-content: space-between;
-    gap: var(--s-2) var(--s-3);
-  }
-  .lg-totals__item {
-    gap: 0;
-  }
-  .lg-totals__item dt {
-    font-size: var(--t-meta);
-  }
-  .lg-totals__item .ui-amount--m {
-    font-size: var(--t-small);
-    font-stretch: var(--wd-table);
-  }
-  /* Lista a sangre: las filas llegan al borde de la pantalla y el concepto gana ancho */
-  .lg-view > .lg-vlist,
-  .lg-view > .ui-empty {
-    inline-size: auto;
-    margin-inline: calc(var(--gutter) * -1);
-  }
-}
-
-/* Cabecera de día alineada con las filas: fecha con el concepto y neto con la columna de montos */
-.lg-day {
-  padding-inline: var(--gutter) calc(var(--s-1) + var(--target) + var(--s-1));
-}
-
-/* ---------- Marcar filas en la tabla (en las filas lo pone `ListItem`) ---------- */
-.lg-t .lg-t__mark { inline-size: 1%; padding-inline: var(--s-2) 0; }
-.lg-t td.lg-t__mark .ui-check { opacity: 0; }
-.lg-t[data-picking] td.lg-t__mark .ui-check, .lg-t__row:is(:focus-within, [data-marked]) td.lg-t__mark .ui-check { opacity: 1; }
-@media (hover: hover) { .lg-t__row:hover td.lg-t__mark .ui-check { opacity: 1; } }
-@media (hover: none) { .lg-t:not([data-picking]) td.lg-t__mark .ui-check { display: none; } }
-.lg-t .lg-t__row[data-marked] td { background: var(--c-secondary-container); }
-
 /* ---------- Cambiar en bloque, parecidos y preguntas ---------- */
-.lg-bulk { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-4); }
+.lg-bulk { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-5); }
 .lg-bulk p { margin: 0; }
 .lg-bulk__count { font: var(--type-title-md); overflow-wrap: anywhere; }
-.lg-bulk__preview { display: grid; gap: var(--s-1); font: var(--type-body-md); color: var(--c-on-surface-variant); }
-.lg-asked { display: grid; justify-items: start; gap: var(--s-2); }
-.lg-asked .lg-dl { inline-size: 100%; }
+.lg-bulk__preview, .lg-bulk__preview section, .lg-bulk__value { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: var(--s-3); }
+.lg-bulk__preview > *, .lg-bulk__preview section > *, .lg-bulk__value > .ui-field { inline-size: 100%; }
+.lg-bulk__preview h2 { margin: 0; font: var(--type-title-sm); color: var(--c-on-surface-variant); }
+.lg-bulk__set { display: flex; flex-wrap: wrap; gap: var(--s-2); margin: 0; padding: 0; border: 0; min-inline-size: 0; }
+.lg-bulk__set legend { padding: 0; margin-block-end: var(--s-2); font: var(--type-label-lg); }
+.lg-bulk__set .ui-field__error { flex-basis: 100%; }
+.lg-asked { display: grid; gap: var(--s-2); margin: 0; }
+
+/* ── La ficha de un movimiento ── */
+.lg-lock { display: grid; grid-template-columns: var(--icon-row) minmax(0, 1fr); gap: var(--s-3); padding: var(--s-3) var(--s-4); border-radius: var(--shape-lg); background: var(--c-surface-container-high); font: var(--type-body-md); }
+.lg-lock svg { inline-size: var(--icon-row); block-size: var(--icon-row); color: var(--c-on-surface-variant); }
+.lg-lock a, .lg-part { color: var(--c-primary); font-weight: var(--w-medium); }
+.lg-part { display: inline-flex; align-items: center; min-block-size: var(--touch); }
+.lg-missing { color: var(--c-warn); }
+
+/* ── Dividir ── */
+.lg-split { display: grid; gap: var(--s-4); }
+.lg-split__total { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--s-1) var(--s-4); padding-inline: var(--s-4); font: var(--type-title-md); overflow-wrap: anywhere; }
+.lg-split__join { justify-self: start; }
+.lg-split__problem { padding-block-end: var(--s-2); color: var(--c-out); font: var(--type-body-md); }

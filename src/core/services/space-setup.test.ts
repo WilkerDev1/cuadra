@@ -85,7 +85,7 @@ describe('varios ajustes a la vez', () => {
   it('se leen todos con su valor por defecto y se cambian en una sola transacción', async () => {
     const c = await open();
     const ws = (await c.workspaces.create({ name: 'Taller' })).value;
-    expect(await c.settings.allWs(ws.id)).toMatchObject({ modules: {}, 'nav.bar': [], 'nav.order': [], 'home.cards': [], 'capture.lastKind': 'expense' });
+    expect(await c.settings.allWs(ws.id)).toMatchObject({ modules: {}, 'nav.bar': [], 'nav.order': [], 'home.cards': [], 'capture.kind': 'last' });
     expect(await c.settings.all()).toMatchObject({ theme: 'system', 'backup.reminderDays': 30 });
     const seen: string[][] = [];
     c.subscribe((e) => seen.push([...e.tables]));

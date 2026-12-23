@@ -147,6 +147,16 @@ describe('sugerencias, check y eventos', () => {
     expect(await t.cuadra.transactions.suggestDescriptions(ws, '', { limit: 1 })).toHaveLength(1);
   });
 
+  it('suggestDescriptions dice el monto de siempre cuando se repite tres veces o más', async () => {
+    const mk = (description: string, amountMinor: number, date: string) =>
+      t.cuadra.transactions.create({ accountId: cash, kind: 'expense', amountMinor, date, description });
+    for (const [i, amount] of [7_500, 8_000, 7_500, 7_500, 9_900].entries()) await mk('Café', amount, `2026-06-0${i + 1}`);
+    await mk('Gasolina', 50_000, '2026-06-01');
+    await mk('Gasolina', 50_000, '2026-06-02');
+    const said = await t.cuadra.transactions.suggestDescriptions(ws, '');
+    expect(said.map((x) => [x.description, x.uses, x.usualMinor])).toEqual([['Café', 5, 7_500], ['Gasolina', 2, null]]);
+  });
+
   it('check() tolera borradores a medio escribir y cuentas ajenas sin lanzar', async () => {
     const otherWs = await seedWorkspace(t, { name: 'Otro' });
     const foreign = await seedAccount(t, otherWs);

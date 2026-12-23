@@ -63,7 +63,8 @@ export function AppShell({ routes }: { routes: RouteObject[] }) {
     return () => setClaims((n) => n - 1);
   }, []);
   const mode = breakpoint === 'wide' ? 'inspector' : 'sheet';
-  const inspector = useMemo(() => ({ mode, target, claim }) as const, [mode, target, claim]);
+  const open = isSheet ? location.pathname : null;
+  const inspector = useMemo(() => ({ mode, target, claim, open }) as const, [mode, target, claim, open]);
 
   // La página: la de la dirección o, con una hoja encima, la que esa entrada del historial dejó detrás.
   const trail = useMemo(() => (isSheet ? trailOf(routes, location) : null), [isSheet, routes, location]);

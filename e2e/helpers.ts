@@ -74,6 +74,14 @@ export async function quickExpense(page: Page, ws: string, mobile: boolean, amou
   await expect(form).toBeHidden();
 }
 
+/** Busca en la lista de Movimientos: en el teléfono el campo se abre desde su icono. */
+export async function searchList(page: Page, mobile: boolean, text: string): Promise<void> {
+  const main = page.getByRole('main');
+  if (mobile) await main.getByRole('button', { name: 'Buscar en la lista' }).click();
+  await main.getByRole('searchbox').fill(text);
+  await main.getByRole('searchbox').press('Enter');
+}
+
 /** Espera a que el saldo de una cuenta en Inicio llegue a `expected` (las consultas se refrescan tras guardar). */
 export async function expectBalance(page: Page, ws: string, name: string, expected: number): Promise<void> {
   await go(page, `/e/${ws}`);
