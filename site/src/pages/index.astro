@@ -1,9 +1,8 @@
 ---
-import { Picture } from 'astro:assets';
-import inicio from '../../../docs/screens/demo-inicio-movil.png';
-import Base from '../layouts/Base.astro';
+import '../home/home.css';
 import Hero from '../hero/Hero.astro';
-import { path, REPO } from '../lib/site';
+import Write from '../home/Write.astro';
+import Base from '../layouts/Base.astro';
 ---
 
 <Base
@@ -13,55 +12,11 @@ import { path, REPO } from '../lib/site';
   home
 >
   <Hero />
-  <div class="home-rest">
-  <section aria-labelledby="hace">
-    <h2 id="hace">Qué puedes hacer</h2>
-    <ul class="home-list">
-      <li><h3>Anotar rápido</h3><p>Entradas, salidas y transferencias, con un teclado que también suma y multiplica.</p></li>
-      <li><h3>Saber cuánto hay</h3><p>Caja, banco, tarjeta o ahorros: cada cuenta con su saldo.</p></li>
-      <li><h3>Traer tu Excel</h3><p>Importa archivos XLSX y CSV y revisa cada fila antes de guardar.</p></li>
-      <li><h3>Entregar informes</h3><p>Por periodo, cuenta o categoría, para imprimir o abrir en Excel.</p></li>
-      <li><h3>Llevar varios negocios</h3><p>Un espacio para cada negocio o cliente, sin mezclar nada.</p></li>
-      <li><h3>Ver qué cambió</h3><p>Los movimientos no se borran, se anulan. Cada cambio queda en el historial.</p></li>
-    </ul>
-    <figure class="home-shot">
-      <Picture
-        src={inicio}
-        formats={['avif', 'webp']}
-        widths={[390, 780]}
-        width={390}
-        sizes="390px"
-        alt="Inicio en el teléfono: saldo total, cuentas y últimos movimientos de un colmado de ejemplo."
-      />
-      <figcaption class="meta">Datos de ejemplo.</figcaption>
-    </figure>
-  </section>
-
-  <section class="home-text" aria-labelledby="datos">
-    <h2 id="datos">Tus datos se quedan contigo</h2>
-    <p>
-      Cuadra guarda todo en tu dispositivo. No hay cuentas de usuario ni un servidor nuestro que reciba lo que anotas.
-      Por eso, si borras los datos del navegador o pierdes el equipo, solo un respaldo te los devuelve.
-    </p>
-    <p class="actions">
-      <a href={path('docs/respaldo/')}>Guardar un respaldo</a>
-      <a href={path('privacidad/')}>Leer la política de privacidad</a>
-    </p>
-  </section>
-
-  <section class="home-text" aria-labelledby="no-hace">
-    <h2 id="no-hace">Lo que Cuadra no hace</h2>
-    <ul>
-      <li>No se conecta con bancos ni pide sus claves.</li>
-      <li>No sincroniza entre dispositivos.</li>
-      <li>No lleva contabilidad de partida doble ni prepara impuestos.</li>
-    </ul>
-  </section>
-
-  <section class="home-text" aria-labelledby="codigo">
-    <h2 id="codigo">Código abierto</h2>
-    <p>Es software libre con licencia MIT. Puedes leer el código, proponer cambios o avisar de un fallo.</p>
-    <p class="actions"><a href={REPO}>Ver Cuadra en GitHub</a></p>
-  </section>
-  </div>
+  <Write />
 </Base>
+
+<script>
+  import { near } from '../home/near';
+
+  near('[data-write]', () => import('../home/write'));
+</script>
