@@ -49,22 +49,24 @@ export function Component() {
   return (
     <div className="cls">
       <PageHeader title={t('closing.title')} />
-      {closed !== null ? (
-        <JustClosed closing={closed} />
-      ) : through !== null && review.data !== undefined ? (
-        <Now
-          review={review.data}
-          bounds={{ min: suggestion.data.minDate, max: suggestion.data.maxDate }}
-          onDate={setChosen}
-          onClosed={(c) => {
-            setChosen(null);
-            setClosed(c);
-          }}
-        />
-      ) : active.length === 0 ? (
-        <EmptyState message={t('closing.empty')} />
-      ) : null}
-      {past.data.length === 0 ? null : <Past closings={past.data} latest={active[0]?.id ?? null} onReopened={() => setClosed(null)} />}
+      <div className="cls-body">
+        {closed !== null ? (
+          <JustClosed closing={closed} />
+        ) : through !== null && review.data !== undefined ? (
+          <Now
+            review={review.data}
+            bounds={{ min: suggestion.data.minDate, max: suggestion.data.maxDate }}
+            onDate={setChosen}
+            onClosed={(c) => {
+              setChosen(null);
+              setClosed(c);
+            }}
+          />
+        ) : active.length === 0 ? (
+          <EmptyState message={t('closing.empty')} />
+        ) : null}
+        {past.data.length === 0 ? null : <Past closings={past.data} latest={active[0]?.id ?? null} onReopened={() => setClosed(null)} />}
+      </div>
     </div>
   );
 }
@@ -128,10 +130,11 @@ function Now({ review, bounds, onDate, onClosed }: { review: MonthClose; bounds:
               lead={
                 <span className={s.done ? 'cls-mark cls-mark--done' : 'cls-mark cls-mark--todo'}>
                   {s.done ? <CircleCheck aria-hidden="true" /> : <CircleDashed aria-hidden="true" />}
+                  {s.done ? <span className="visually-hidden">{t('closing.ok')}</span> : null}
                 </span>
               }
               title={t(`closing.step.${s.key}`)}
-              meta={s.done ? t('closing.ok') : textOf(s)}
+              {...(s.done ? {} : { meta: textOf(s) })}
               muted={s.done}
               {...(s.done || s.amountMinor === null ? {} : { trailing: <AmountText minor={s.amountMinor} currency={currency} neutral /> })}
               {...(to === null ? {} : { chevron: true, href: hrefOf(to), onOpen: () => go(to) })}

@@ -1,6 +1,13 @@
 /* Cierres. Solo tokens; clases con prefijo `cls-`. */
-.cls { display: grid; align-content: start; gap: var(--section-gap); inline-size: 100%; max-inline-size: 46rem; min-inline-size: 0; }
-.cls-now, .cls-past { display: grid; gap: var(--s-4); }
+.cls { container: cls / inline-size; inline-size: 100%; min-inline-size: 0; }
+.cls-body { display: grid; align-items: start; gap: var(--section-gap); max-inline-size: 46rem; }
+.cls-now, .cls-past { display: grid; align-content: start; gap: var(--s-4); min-inline-size: 0; }
+/* Lo que falta, y al lado los meses ya cerrados cuando hay sitio para los dos. */
+@container cls (width >= 60rem) {
+  .cls-body:has(> * ~ .cls-past) { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: var(--s-8); max-inline-size: none; }
+  /* El título de al lado es menor: ocupa la misma línea que el del mes para que las dos listas empiecen juntas. */
+  .cls-now ~ .cls-past .cls-h2 { line-height: calc(var(--s-8) + var(--s-1)); }
+}
 .cls-month { margin: 0; font: var(--type-headline-md); letter-spacing: var(--track-headline); }
 .cls-month::first-letter, .cls-name::first-letter { text-transform: uppercase; }
 .cls-name { display: inline-block; white-space: normal; }
