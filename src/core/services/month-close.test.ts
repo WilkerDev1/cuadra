@@ -55,6 +55,9 @@ describe('cada paso lleva a una lista cuyo total coincide', () => {
       await k.driver.run("INSERT INTO vouchers (id, workspace_id, side, number, doc_date, report_month, created_at, updated_at) VALUES (?, ?, 'received', ?, '2026-06-10', '2026-06', ?, ?)", [id, k.ws, number, at, at]);
       await k.driver.run('INSERT INTO voucher_links (id, voucher_id, transaction_id, created_at) VALUES (?, ?, ?, ?)', [k.ids.next(), id, tx, at]);
     }
+    // Pagar lo que se compró a crédito no pide otro: el comprobante es de la compra.
+    const debt = (await k.cuadra.debts.create({ workspaceId: k.ws, side: 'owe', name: 'Almacén', initial: { amountMinor: 11_800, date: '2026-06-01' } })).value;
+    await k.cuadra.debts.addPayment(debt.id, { accountId: k.acc['caja']!, amountMinor: 11_800, date: '2026-06-20', taxes: [{ taxId: vat }] });
     const s = (await step('receipts'))!;
     expect(s).toMatchObject({ done: false, count: 1, amountMinor: -11_800 });
     expect(s.items[0]!.target).toEqual({ to: 'movements_of', ids: [missing] });
