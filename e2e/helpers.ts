@@ -62,6 +62,16 @@ export async function quickExpense(page: Page, ws: string, mobile: boolean, amou
   await expect(form).toBeHidden();
 }
 
+/** Busca en la lista de Movimientos: en el teléfono el campo está dentro de «Filtros». */
+export async function searchList(page: Page, mobile: boolean, text: string): Promise<void> {
+  if (!mobile) return page.getByRole('searchbox').first().fill(text);
+  await page.getByRole('main').getByRole('button', { name: 'Filtros', exact: true }).click();
+  const filters = page.getByRole('dialog', { name: 'Filtros' });
+  await filters.getByRole('searchbox').fill(text);
+  await filters.getByRole('button', { name: /^(Ver \d|Nada con)/ }).click();
+  await expect(filters).toBeHidden();
+}
+
 /** Espera a que el saldo de una cuenta en Inicio llegue a `expected` (las consultas se refrescan tras guardar). */
 export async function expectBalance(page: Page, ws: string, name: string, expected: number): Promise<void> {
   await go(page, `/e/${ws}`);

@@ -284,7 +284,7 @@
 }
 .inspector__panel {
   display: flex; flex-direction: column; block-size: 100%; min-block-size: 0; overflow: hidden;
-  --sheet-bg: var(--c-surface-container); border-radius: var(--shape-xl); background: var(--sheet-bg);
+  --sheet-bg: light-dark(var(--c-surface-container), var(--c-surface-container-low)); border-radius: var(--shape-xl); background: var(--sheet-bg);
   animation: ui-fade-in var(--motion-effects) both;
 }
 .inspector__bar { flex: none; display: flex; align-items: center; gap: var(--s-2); min-block-size: 4rem; padding-inline: var(--s-5) var(--s-2); }

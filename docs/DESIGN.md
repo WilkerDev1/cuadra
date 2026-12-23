@@ -178,6 +178,10 @@ const keys = useListKeys({ rows: ids, selection, actions: { c: category, a: void
 
 **Formulario.** Ruta `sheet`, una columna. Primero lo que casi siempre cambia; lo opcional, tras «Más datos». Etiqueta encima, error debajo del campo. Un botón principal al pie, siempre a la vista. No lo deshabilites: al pulsarlo, señala lo que falta y lleva el foco allí. `useSheet().setDirty(true)` al editar.
 
+**Anotar.** Se abre en el tipo que más se usa y basta el monto. Lo que se propone por costumbre se dice («Como otras veces: …») y se quita de un toque; nada se guarda sin que la persona pulse. Sin concepto se llama como su tipo, y sin categoría queda en «Por completar». En el teléfono, el monto, las teclas y el botón de guardar no salen de la vista. Un lote a medias se guarda solo en el equipo y se retoma donde se dejó.
+
+**Cambiar varios.** Lo marcado se cambia en una sola hoja (`/cambiar`): antes de aceptar dice cuántos cambian y cuáles no, y por qué. Al terminar, un aviso con «Deshacer».
+
 **Panel** (Inicio, Análisis). Una pieza protagonista y luego dos a cuatro grupos, de más a menos importante. En ancho, dos columnas como mucho. Cada bloque lleva a algún sitio. No repitas una cifra que ya está en pantalla.
 
 **Ajustes.** `List` de `ListItem` con el valor actual a la derecha. Lo que se decide en un toque se cambia ahí mismo (`Switch`, `ButtonGroup`) y se guarda solo. Ancho `--form-max`.
@@ -320,5 +324,5 @@ Español claro, de tú, para quien no sabe contabilidad.
 | `auth`, `capture`, `import`, `onboarding`, `workspaces` | Casillas y opciones hechas a mano → `Checkbox`, `Radio` |
 | `workspaces`, `onboarding` | Lomos y tinta propios → `SpaceMark`, `spaceTint` |
 | `settings` | «Plantilla del espacio» y «Plantillas» son una sola cosa |
-| `ledger`, `insights`, `reports`, `audit`, `settings`, `backup`, `import` | Cabeceras propias → `PageHeader`; listas propias → `List` |
+| `insights`, `reports`, `audit`, `settings`, `backup`, `import` | Cabeceras propias → `PageHeader`; listas propias → `List` |
 | Todas | Tokens obsoletos (§2.6). Las menciones a «DESIGN §10.x» en comentarios son del documento anterior: bórralas |

@@ -2,6 +2,8 @@
 import { expect, go, test } from './fixtures';
 import { keypad, sheet } from './helpers';
 
+const incomplete = Buffer.from(JSON.stringify({ incomplete: true })).toString('base64url');
+
 test('una salida solo con el monto se guarda y queda por completar', async ({ page, colmado, mobile }) => {
   await go(page, `/e/${colmado}/nuevo?tipo=salida`);
   const form = sheet(page, mobile, 'Nuevo movimiento');
@@ -9,10 +11,10 @@ test('una salida solo con el monto se guarda y queda por completar', async ({ pa
   else await form.getByRole('textbox', { name: 'Monto' }).fill('87');
   await form.getByRole('button', { name: mobile ? 'Anotar salida' : 'Guardar', exact: true }).click();
   await expect(form).toBeHidden();
-  await go(page, `/e/${colmado}/movimientos`);
-  const row = page.getByRole('main').getByRole(mobile ? 'listitem' : 'row').filter({ hasText: '87.00' }).first();
-  await expect(row).toContainText('Salida');
-  await expect(row).toContainText('Por completar');
+  // Se llama como su tipo y queda en «Por completar», donde se le pone la categoría.
+  await go(page, `/e/${colmado}/movimientos?f=${incomplete}`);
+  await page.getByRole('main').getByRole(mobile ? 'listitem' : 'row').filter({ hasText: '87.00' }).getByRole('link', { name: /^Salida/ }).click();
+  await expect(page.getByRole('link', { name: /Por completar/ })).toBeVisible();
 });
 
 test('lo habitual se propone, se dice y se quita; y la compra se reparte sin salir del formulario', async ({ page, colmado, mobile }) => {
@@ -61,7 +63,7 @@ test('un lote a medias se retoma aunque se cierre la app', async ({ page, colmad
   await expect(main.getByRole('button', { name: /^Lote sin guardar/ })).toContainText('1 línea');
   await page.reload();
   await main.getByRole('button', { name: /^Lote sin guardar/ }).click();
-  await expect(main.getByText('Sigues donde lo dejaste: 1 línea sin guardar.')).toBeVisible();
+  await expect(main.getByText('Quedó 1 línea sin guardar.')).toBeVisible();
   if (mobile) {
     await expect(main.getByRole('button', { name: 'Corregir Fundas a medias' })).toBeVisible();
     await main.getByRole('button', { name: /^Cerrar lote/ }).click();

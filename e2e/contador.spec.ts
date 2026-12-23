@@ -59,7 +59,7 @@ test('marcar lo que se ve, cambiarlo de una vez y deshacerlo', async ({ page, co
   await page.keyboard.press('j');
   await page.keyboard.press('Control+a');
   await expect(page.getByRole('status').filter({ hasText: /marcados/ })).toBeVisible();
-  await page.getByRole('button', { name: 'Categoría', exact: true }).click();
+  await page.getByRole('toolbar', { name: 'Acciones sobre lo marcado' }).getByRole('button', { name: 'Categoría', exact: true }).click();
   // Hoja en el teléfono, panel al lado en escritorio.
   const sheet = page.getByRole('dialog', { name: 'Cambiar categoría' }).or(page.getByRole('region', { name: 'Cambiar categoría' }));
   await choose(page, /Pasar a/, 'Otros ingresos');

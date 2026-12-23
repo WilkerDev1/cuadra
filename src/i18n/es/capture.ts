@@ -42,7 +42,6 @@ export default {
   'capture.fill.usual': 'Como otras veces',
   'capture.fill.line': 'Como otras veces: {list}.',
   'capture.fill.remove': 'Quitar',
-  'capture.frequent.label': 'Lo de siempre',
   'capture.frequent.one': '{name} · {amount}',
   'capture.done': 'Listo',
   'capture.save': 'Guardar',
@@ -160,7 +159,7 @@ export default {
   'capture.burst.closeAnyway': 'Cerrar igual',
 
   'capture.batches.open': 'Ver lotes',
-  'capture.draft.resumed': 'Sigues donde lo dejaste: {n, plural, one {# línea} other {# líneas}} sin guardar.',
+  'capture.draft.resumed': '{n, plural, one {Quedó # línea} other {Quedaron # líneas}} sin guardar.',
   'capture.draft.startOver': 'Empezar de cero',
   'capture.draft.dropped': '{n, plural, one {# línea descartada} other {# líneas descartadas}}',
 

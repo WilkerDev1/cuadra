@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Money, type AccountWithBalance, type Field, type FieldOption, type Transaction } from '../../../core';
 import { exprFromMinor, parseAmountText } from './amount';
-import { controlGate, removeLine, remaining, sumLines, tail, toCaptureRows, upsertLine, type BurstLine } from './burst';
+import { controlGate, removeLine, remaining, sumLines, toCaptureRows, upsertLine, type BurstLine } from './burst';
 import { isoToDmy, parseLooseDate } from './dates';
 import {
   buildPatch,
@@ -483,9 +483,7 @@ describe('ráfaga', () => {
     expect(remaining(null, 300)).toBeNull();
     expect(removeLine(lines, 0).map((x) => x.id)).toEqual(['b']);
   });
-  it('minicinta: las últimas, la más reciente arriba', () => {
-    const lines = ['a', 'b', 'c', 'd'].map((id, i) => l(id, i + 1));
-    expect(tail(lines).map((x) => `${x.line.id}${x.index}`)).toEqual(['d3', 'c2', 'b1']);
+  it('de la cinta al lote', () => {
     expect(toCaptureRows([l('a', 5)])).toEqual([{ amount: 5, description: 'a' }]);
   });
   it('total de control: ilegible bloquea, descuadre o filas con error confirman (I-14)', () => {
