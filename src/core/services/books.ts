@@ -117,6 +117,60 @@ function checkDate(value: unknown, field: string): IsoDate {
   return value;
 }
 
+const requireAccount = (chart: Chart, id: Id): BookAccount => {
+  const account = chart.byId.get(id);
+  if (account === undefined) throw new DomainError('not_found', { entity: 'ledger_account', id });
+  return account;
+};
+
+function checkLines(chart: Chart, input: AdjustmentInput['lines']): { lines: JournalRow['lines']; totalMinor: Minor } {
+  if (!Array.isArray(input) || input.length < 2 || input.length > MAX_LINES) throw new DomainError('journal_unbalanced', { reason: 'line_count', min: 2, max: MAX_LINES });
+  let debit = 0;
+  let credit = 0;
+  const lines = input.map((l, i) => {
+    const account = requireAccount(chart, l.ledgerAccountId);
+    if (account.moneyAccountIds.length > 0) throw new DomainError('ledger_account_locked', { ledgerAccountId: account.id, line: i });
+    if (account.archivedAt !== null) throw new DomainError('account_archived', { ledgerAccountId: account.id, line: i });
+    const debitMinor = l.debitMinor ?? 0;
+    const creditMinor = l.creditMinor ?? 0;
+    if (!Money.isValidAmount(debitMinor) || !Money.isValidAmount(creditMinor) || (debitMinor === 0) === (creditMinor === 0)) {
+      throw new DomainError('invalid_amount', { line: i, debitMinor, creditMinor });
+    }
+    debit += debitMinor;
+    credit += creditMinor;
+    if (debit > MAX_MINOR || credit > MAX_MINOR) throw new DomainError('invalid_amount', { line: i, reason: 'total_too_large', max: MAX_MINOR });
+    const note = (l.note ?? '').trim();
+    assertMaxLength(note, MAX_NOTES_LENGTH, 'notes');
+    return { ledgerAccountId: account.id, debitMinor, creditMinor, note };
+  });
+  if (debit !== credit) throw new DomainError('journal_unbalanced', { differenceMinor: debit - credit });
+  return { lines, totalMinor: debit };
+}
+
+/** Lo que tiene que cumplir un asiento de ajuste, sin guardar nada. */
+export function checkEntry(chart: Chart, closed: IsoDate | null, input: Omit<AdjustmentInput, 'workspaceId'>): { memo: string; lines: JournalRow['lines']; totalMinor: Minor } {
+  assertDate(input.date);
+  const memo = typeof input.memo === 'string' ? input.memo.trim() : '';
+  if (memo === '') throw new DomainError('description_required', { field: 'memo' });
+  assertMaxLength(memo, MAX_NOTES_LENGTH, 'notes');
+  const checked = checkLines(chart, input.lines);
+  assertOpenDates(closed, [input.date]);
+  return { memo, ...checked };
+}
+
+/** Escribe un asiento ya comprobado y devuelve la copia que guarda el historial: verificar la compara con las filas. */
+export async function insertEntry(ctx: UowCtx, workspaceId: Id, id: Id, date: IsoDate, { memo, lines, totalMinor }: ReturnType<typeof checkEntry>) {
+  const last = await ctx.tx.get<{ n: number | null }>('SELECT MAX(number) AS n FROM journal_entries WHERE workspace_id = ?', [workspaceId]);
+  const record: JournalEntryRecord = {
+    id, workspace_id: workspaceId, number: Number(last?.n ?? 0) + 1, date, memo, total_minor: totalMinor, voided_at: null, void_reason: null, created_at: ctx.clock.now().toISOString(),
+  };
+  await ctx.tx.run(insertSql('journal_entries'), recordValues('journal_entries', record));
+  const rows = lines.map((l, ord) => ({ entry_id: id, ord, ledger_account_id: l.ledgerAccountId, debit_minor: l.debitMinor, credit_minor: l.creditMinor, note: l.note }));
+  await ctx.tx.runMany(insertSql('journal_lines'), rows.map((r) => recordValues('journal_lines', r)));
+  ctx.touch('journal_entries', 'journal_lines');
+  return { ...record, lines: rows.map((r) => [r.ord, r.ledger_account_id, r.debit_minor, r.credit_minor, r.note]) };
+}
+
 export function createBooksService(deps: CoreDeps): BooksService {
   const read = <T>(workspaceId: Id, fn: (tx: SqlExecutor, books: Books) => Promise<T>): Promise<T> => readTx(deps, async (tx) => fn(tx, await loadBooks(tx, workspaceId)));
 
@@ -181,11 +235,6 @@ export function createBooksService(deps: CoreDeps): BooksService {
 
   // ── Escritura ──
 
-  const requireAccount = (chart: Chart, id: Id): BookAccount => {
-    const account = chart.byId.get(id);
-    if (account === undefined) throw new DomainError('not_found', { entity: 'ledger_account', id });
-    return account;
-  };
   const toCatalogAccount = (chart: Chart, a: BookAccount): CatalogAccount => ({ ...a, locked: !isArchivable(chart, a), postable: a.moneyAccountIds.length === 0 && a.archivedAt === null });
 
   /** Unidad de trabajo sobre el catálogo: lo guarda si aún no lo está, dentro de la misma acción. */
@@ -270,30 +319,6 @@ export function createBooksService(deps: CoreDeps): BooksService {
     if (entry === undefined) throw new DomainError('not_found', { entity: 'journal_entry', id });
     return entry;
   };
-
-  function checkLines(chart: Chart, input: AdjustmentInput['lines']): { lines: JournalRow['lines']; totalMinor: Minor } {
-    if (!Array.isArray(input) || input.length < 2 || input.length > MAX_LINES) throw new DomainError('journal_unbalanced', { reason: 'line_count', min: 2, max: MAX_LINES });
-    let debit = 0;
-    let credit = 0;
-    const lines = input.map((l, i) => {
-      const account = requireAccount(chart, l.ledgerAccountId);
-      if (account.moneyAccountIds.length > 0) throw new DomainError('ledger_account_locked', { ledgerAccountId: account.id, line: i });
-      if (account.archivedAt !== null) throw new DomainError('account_archived', { ledgerAccountId: account.id, line: i });
-      const debitMinor = l.debitMinor ?? 0;
-      const creditMinor = l.creditMinor ?? 0;
-      if (!Money.isValidAmount(debitMinor) || !Money.isValidAmount(creditMinor) || (debitMinor === 0) === (creditMinor === 0)) {
-        throw new DomainError('invalid_amount', { line: i, debitMinor, creditMinor });
-      }
-      debit += debitMinor;
-      credit += creditMinor;
-      if (debit > MAX_MINOR || credit > MAX_MINOR) throw new DomainError('invalid_amount', { line: i, reason: 'total_too_large', max: MAX_MINOR });
-      const note = (l.note ?? '').trim();
-      assertMaxLength(note, MAX_NOTES_LENGTH, 'notes');
-      return { ledgerAccountId: account.id, debitMinor, creditMinor, note };
-    });
-    if (debit !== credit) throw new DomainError('journal_unbalanced', { differenceMinor: debit - credit });
-    return { lines, totalMinor: debit };
-  }
 
   // ── Mayor ──
 
@@ -544,29 +569,14 @@ export function createBooksService(deps: CoreDeps): BooksService {
     adjust: (input) =>
       change(input.workspaceId, 'books.adjust', async (ctx, { chart }, store) => {
         const { workspaceId } = input;
-        assertDate(input.date);
-        const memo = typeof input.memo === 'string' ? input.memo.trim() : '';
-        if (memo === '') throw new DomainError('description_required', { field: 'memo' });
-        assertMaxLength(memo, MAX_NOTES_LENGTH, 'notes');
-        const { lines, totalMinor } = checkLines(chart, input.lines);
-        assertOpenDates(await closedThrough(ctx.tx, workspaceId), [input.date]);
+        const entry = checkEntry(chart, await closedThrough(ctx.tx, workspaceId), input);
         const catalog = await store();
-        const last = await ctx.tx.get<{ n: number | null }>('SELECT MAX(number) AS n FROM journal_entries WHERE workspace_id = ?', [workspaceId]);
-        const record: JournalEntryRecord = {
-          id: ctx.ids.next(), workspace_id: workspaceId, number: Number(last?.n ?? 0) + 1, date: input.date, memo, total_minor: totalMinor,
-          voided_at: null, void_reason: null, created_at: ctx.clock.now().toISOString(),
-        };
-        await ctx.tx.run(insertSql('journal_entries'), recordValues('journal_entries', record));
-        const rows = lines.map((l, ord) => ({ entry_id: record.id, ord, ledger_account_id: l.ledgerAccountId, debit_minor: l.debitMinor, credit_minor: l.creditMinor, note: l.note }));
-        await ctx.tx.runMany(insertSql('journal_lines'), rows.map((r) => recordValues('journal_lines', r)));
-        ctx.touch('journal_entries', 'journal_lines');
+        const copy = await insertEntry(ctx, workspaceId, ctx.ids.next(), input.date, entry);
         await ctx.audit.record(ctx.tx, {
-          workspaceId, action: 'journal', entityType: 'journal_entry', entityId: record.id, accountId: null, batchId: null, message: 'audit.books.entry',
-          params: { number: record.number, memo, date: record.date, totalMinor },
-          // Copia entera: verificar la compara con las filas, para que nadie toque un asiento por fuera.
-          changes: [{ entityId: record.id, path: '*', new: { ...record, lines: rows.map((r) => [r.ord, r.ledger_account_id, r.debit_minor, r.credit_minor, r.note]) } }, ...catalog],
+          workspaceId, action: 'journal', entityType: 'journal_entry', entityId: copy.id, accountId: null, batchId: null, message: 'audit.books.entry',
+          params: { number: copy.number, memo: copy.memo, date: copy.date, totalMinor: copy.total_minor }, changes: [{ entityId: copy.id, path: '*', new: copy }, ...catalog],
         });
-        return toAdjustment(chart, workspaceId, await requireEntry(ctx.tx, record.id));
+        return toAdjustment(chart, workspaceId, await requireEntry(ctx.tx, copy.id));
       }),
 
     async voidAdjustment(id, reason) {

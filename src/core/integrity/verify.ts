@@ -309,8 +309,10 @@ async function checkJournals(tx: SqlExecutor, workspaceId: Id, problems: Problem
     [workspaceId],
   );
   const recorded = await tx.all<{ id: string; path: string; copy: string | null }>(
-    `SELECT a.entity_id AS id, c.path, c.new_value AS copy FROM audit_log a CROSS JOIN audit_log_changes c ON c.action_id = a.id AND c.entity_id = a.entity_id
-     WHERE a.workspace_id = ? AND a.action = 'journal' AND a.entity_type = 'journal_entry' AND c.path IN ('*', 'voided')`,
+    // Los que propuso el contador entran con la acción que aplicó su revisión, que lleva muchas cosas: ahí su ruta es 'journal'.
+    `SELECT c.entity_id AS id, c.path, c.new_value AS copy FROM audit_log a CROSS JOIN audit_log_changes c ON c.action_id = a.id
+     WHERE a.workspace_id = ? AND ((a.action = 'journal' AND a.entity_type = 'journal_entry' AND c.entity_id = a.entity_id AND c.path IN ('*', 'voided'))
+       OR (a.entity_type = 'review' AND c.path = 'journal'))`,
     [workspaceId],
   );
   const copies = new Map<Id, Record<string, unknown>>();
