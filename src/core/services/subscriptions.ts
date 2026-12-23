@@ -331,8 +331,8 @@ export function createSubscriptionsService(deps: CoreDeps): SubscriptionsService
           await record(ctx, s, {
             action: 'resume',
             message: 'audit.subscription.resume',
-            params: { skipped },
-            changes: [{ entityId: scheduleId, path: 'cancelled_on', old: mark.cancelled_on, new: null }, { entityId: scheduleId, path: 'ended_at', old: s.endedAt, new: null }],
+            params: { skipped: skipped.length },
+            changes: [{ entityId: scheduleId, path: 'cancelled_on', old: mark.cancelled_on, new: null }, { entityId: scheduleId, path: 'ended_at', old: s.endedAt, new: null }, ...skipped],
           });
         }
         return viewOf(ctx.tx, workspaceId, scheduleId);

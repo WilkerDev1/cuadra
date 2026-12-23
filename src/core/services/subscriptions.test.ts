@@ -158,6 +158,37 @@ describe('cancelarla', () => {
   });
 });
 
+describe('deshacer', () => {
+  it('la que se acaba de poner no queda como cancelada ni suma al ahorro', async () => {
+    const m = await make('Netflix', 69_500);
+    await h.cuadra.schedules.undo(m.auditActionId!);
+    expect(await subs().overview(ws)).toMatchObject({ active: [], cancelled: [], monthlyMinor: 0, savedYearlyMinor: 0 });
+    expect(await h.cuadra.schedules.list(ws)).toEqual([]);
+    expect((await h.cuadra.audit.list(ws, {})).items[0]).toMatchObject({ action: 'end', message: 'audit.schedule.undo_create', params: { description: 'Netflix' } });
+    // Repetirlo no cambia nada.
+    expect((await h.cuadra.schedules.undo(m.auditActionId!)).auditActionId).toBeNull();
+  });
+  it('tampoco la aceptada de una sugerencia', async () => {
+    await pay('Netflix', ['2026-05-10', '2026-06-10'], 69_500);
+    const m = await subs().accept(ws, (await subs().suggest(ws))[0]!.key);
+    await h.cuadra.schedules.undo(m.auditActionId!);
+    expect(await subs().overview(ws)).toMatchObject({ active: [], cancelled: [], savedYearlyMinor: 0 });
+  });
+  it('volver a ponerla en marcha: otra vez cancelada en su fecha, con lo que se cobró después y sin fechas omitidas', async () => {
+    const id = (await make('Netflix', 69_500, { rule: monthly(10, '2026-06-10') })).value.scheduleId;
+    await subs().cancel(id, { on: '2026-06-12' });
+    h.clock.setToday('2026-09-20');
+    const [late] = await pay('NETFLIX.COM', ['2026-07-10'], 69_500);
+    const before = (await subs().overview(ws)).cancelled;
+    const back = await subs().resume(id);
+    expect((await h.cuadra.schedules.get(id)).occurrences.filter((o) => o.status === 'skipped')).toHaveLength(3);
+    await h.cuadra.schedules.undo(back.auditActionId!);
+    expect(before[0]).toMatchObject({ cancelledOn: '2026-06-12', chargedAfter: [{ transactionId: late }] });
+    expect((await subs().overview(ws)).cancelled).toEqual(before);
+    expect((await h.cuadra.schedules.get(id)).occurrences.filter((o) => o.status === 'skipped')).toEqual([]);
+  });
+});
+
 describe('marcar un fijo que ya existía', () => {
   it('se marca, se desmarca y sigue siendo el mismo fijo', async () => {
     const s = (await h.cuadra.schedules.create({ workspaceId: ws, kind: 'expense', accountId: card, amountMinor: 30_000, description: 'Google One', rule: monthly(3) })).value;
