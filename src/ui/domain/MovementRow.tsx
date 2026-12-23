@@ -13,7 +13,7 @@ export interface MovementRowProps {
   kind: TxKind;
   /** Siempre positivo: el signo lo pone el tipo. */
   minor: Minor;
-  currency?: Currency;
+  currency: Currency;
   /** Bajo el monto: saldo corrido o fecha. */
   trailingMeta?: ReactNode;
   voided?: boolean;
@@ -36,7 +36,7 @@ export function MovementRow({ title, meta, kind, minor, currency, voided = false
       name={title}
       lead={<KindBadge kind={kind} iconOnly size="mark" />}
       {...(line === undefined || line === '' ? {} : { meta: line })}
-      trailing={<AmountText minor={minor} kind={kind} voided={voided} {...(currency === undefined ? {} : { currency })} />}
+      trailing={<AmountText minor={minor} kind={kind} voided={voided} currency={currency} />}
       voided={voided}
       {...rest}
     />

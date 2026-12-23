@@ -26,6 +26,7 @@ export const lineFieldId = (key: string, part: LineProblem): string => `${key}-$
 
 export function LineEditor({ lines, onChange, taxes, offered, taxIncluded, usualTax, suggestions, problems }: LineEditorProps) {
   const t = useT();
+  const currency = useCurrency();
   const [discounts, setDiscounts] = useState(() => lines.some((l) => l.discount.bp !== null || l.discount.minor !== null));
   const patch = (key: string, next: Partial<DraftLine>) =>
     onChange(
@@ -40,6 +41,12 @@ export function LineEditor({ lines, onChange, taxes, offered, taxIncluded, usual
     const line = newLine(usualTax);
     onChange([...lines, line]);
     requestAnimationFrame(() => document.getElementById(lineFieldId(line.key, 'description'))?.focus());
+  };
+  /** Al quitar una, el foco va a la que ocupa su sitio. */
+  const drop = (i: number) => {
+    const rest = lines.filter((_, n) => n !== i);
+    onChange(rest);
+    requestAnimationFrame(() => document.getElementById(lineFieldId(rest[Math.min(i, rest.length - 1)]!.key, 'description'))?.focus());
   };
   const describe = (l: DraftLine, description: string) => {
     const known = l.priceMinor === null ? suggestions.find((s) => normalizeForSearch(s.description) === normalizeForSearch(description)) : undefined;
@@ -88,9 +95,9 @@ export function LineEditor({ lines, onChange, taxes, offered, taxIncluded, usual
               )}
               <p className="ppl-lineform__sum">
                 <span className="visually-hidden">{t('invoices.paper.amount')}</span>
-                {r?.ok === true ? <AmountText minor={r.line.totalMinor} neutral size="table" /> : null}
+                {r?.ok === true ? <AmountText minor={r.line.totalMinor} currency={currency} neutral size="table" /> : null}
               </p>
-              <IconButton className="ppl-lineform__drop" icon={Trash2} label={t('invoices.line.drop', { n: i + 1 })} disabled={lines.length === 1 && isBlank(l)} onClick={() => onChange(lines.length === 1 ? [newLine(usualTax)] : lines.filter((x) => x.key !== l.key))} />
+              {lines.length === 1 ? null : <IconButton className="ppl-lineform__drop" icon={Trash2} label={t('invoices.line.drop', { n: i + 1 })} onClick={() => drop(i)} />}
             </li>
           );
         })}

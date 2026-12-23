@@ -3,7 +3,7 @@ import type { Currency, IsoDate, Minor } from '../../core/types';
 import { useT } from '../../i18n';
 import { formatDayMonth, getLocale } from '../../i18n/format';
 import { cx } from '../lib';
-import { AmountText, DEFAULT_CURRENCY } from '../domain/AmountText';
+import { AmountText } from '../domain/AmountText';
 import { useAmountString } from '../domain/hidden';
 import { TableFallback, useWidth } from './Charts';
 import { balanceScale, stepPath, turningPoints } from './chartMath';
@@ -27,7 +27,7 @@ export interface ProjectionProps {
   /** Día elegido, si lo lleva la pantalla. */
   selected?: IsoDate | null;
   onSelect?: (date: IsoDate | null) => void;
-  currency?: Currency;
+  currency: Currency;
   height?: number;
 }
 
@@ -35,7 +35,7 @@ export interface ProjectionProps {
  * El saldo de aquí a unas semanas, en escalones: cada uno es algo que entra o sale. El punto más bajo lleva su cifra; al
  * recorrerlo (dedo, ratón o flechas) la lleva el día elegido.
  */
-export function Projection({ title, points, lowest, floorMinor = 0, before, selected, onSelect, currency = DEFAULT_CURRENCY, height = 176 }: ProjectionProps) {
+export function Projection({ title, points, lowest, floorMinor = 0, before, selected, onSelect, currency, height = 176 }: ProjectionProps) {
   const t = useT();
   const amount = useAmountString();
   const [wrapRef, width] = useWidth<HTMLDivElement>(600);

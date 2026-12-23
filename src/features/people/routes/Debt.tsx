@@ -16,7 +16,7 @@ import { useToday } from '../../../app/state/day';
 import type { DebtDetail } from '../../../core';
 import { useT } from '../../../i18n';
 import { formatDate } from '../../../i18n/format';
-import { AmountText, Banner, Button, DateField, Detail, DetailData, DetailSection, DoubleRule, Progress, Skeleton, type DetailAction, type DetailRow, type MenuItem } from '../../../ui';
+import { AmountText, Banner, Button, DateField, Detail, DetailData, DetailSection, DoubleRule, Meter, Skeleton, type DetailAction, type DetailRow, type MenuItem } from '../../../ui';
 import { DebtLines } from '../components/AccountLines';
 import { dueText } from '../logic/people';
 import { sideWord, usePlace } from '../use';
@@ -109,7 +109,7 @@ function Card({ d }: { d: DebtDetail }) {
       actions={actions}
       more={more}
       {...(d.paidMinor > 0 && d.chargedMinor > 0
-        ? { media: <Progress label={t(d.side === 'owed' ? 'debts.collected' : 'debts.paid')} value={d.paidMinor / d.chargedMinor} detail={t('contacts.limit.used', { amount: money(d.paidMinor), limit: money(d.chargedMinor) })} /> }
+        ? { media: <Meter label={t(d.side === 'owed' ? 'debts.collected' : 'debts.paid')} value={d.paidMinor / d.chargedMinor} detail={t('contacts.limit.used', { amount: money(d.paidMinor), limit: money(d.chargedMinor) })} /> }
         : {})}
     >
       {d.entries.length === 0 ? null : (

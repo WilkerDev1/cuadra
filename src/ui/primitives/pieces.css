@@ -188,5 +188,8 @@ textarea.ui-edit__input { resize: vertical; field-sizing: content; min-block-siz
 .ui-meter > span { position: absolute; inset: 0; inline-size: calc(var(--v) * 100%); min-inline-size: 0; border-radius: inherit; }
 .ui-meter__done { background: var(--mt); transition: inline-size var(--motion-spatial); }
 .ui-meter > .ui-meter__pending { inline-size: calc(var(--p) * 100%); background: repeating-linear-gradient(135deg, var(--mt) 0 1.5px, color-mix(in srgb, var(--mt) 22%, transparent) 1.5px 5px); transition: inline-size var(--motion-spatial); }
+.ui-metered { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--s-1) var(--s-3); inline-size: 100%; font: var(--type-label-lg); }
+.ui-metered > .ui-meter { flex: 1 0 100%; }
+.ui-metered[data-tone="over"] > :first-child { color: var(--c-error); }
 @media (prefers-reduced-motion: reduce) { .ui-meter > span { transition: none; } }
 @media (forced-colors: active) { .ui-meter { border: 1px solid CanvasText; } .ui-meter__done { background: CanvasText; } }

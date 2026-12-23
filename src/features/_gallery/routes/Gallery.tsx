@@ -5,7 +5,7 @@ import { ArrowLeft, Ban, Check, Copy, Download, Droplets, Eye, History, House, L
 import type { DateRange, FieldValue, TxKind } from '../../../core/types';
 import { useT } from '../../../i18n';
 import {
-  ACCOUNT_ICON, AccountChip, AmountKeypad, AmountText, Banner, Bars, Button, ButtonGroup, Card, Checkbox, Chip, ChoiceTiles, Combobox, DateField,
+  ACCOUNT_ICON, AccountChip, AmountKeypad, AmountText, Banner, Bars, Button, ButtonGroup, Card, Checkbox, Chip, ChoiceTiles, Combobox, DateField, DEFAULT_CURRENCY,
   Detail, DetailData, DetailHistory, Dialog, Disclosure, DoneMark, DoubleRule, EditableValue, EmptyState, Fab, Field, FieldInput, FilterChips, HeroAmount,
   IconButton, InfoTip, InOut, Input,
   KIND_TONE, KindBadge, Ladder, Line, List, ListGroup, ListItem, LoadingIndicator, Menu, Meter, MovementRow, PageHeader,
@@ -20,6 +20,7 @@ import { AHEAD, BARS, FIELDS, FLOWS, LINE, ROWS, SPARK, TODAY } from './sample';
 import '../gallery.css';
 
 const noop = () => {};
+const DOP = DEFAULT_CURRENCY;
 const MENU = [
   { id: 'v', label: 'Ver', icon: Eye, onSelect: noop },
   { id: 'e', label: 'Editar', icon: Pencil, onSelect: noop },
@@ -232,9 +233,9 @@ function Fields() {
 }
 
 const ACCOUNTS = [
-  { value: 'caja', label: 'Caja', icon: ACCOUNT_ICON.cash, uses: 90, detail: <AmountText minor={2_845_000} size="row" /> },
-  { value: 'banco', label: 'Banco Popular', icon: ACCOUNT_ICON.bank, uses: 40, detail: <AmountText minor={18_420_050} size="row" /> },
-  { value: 'tarjeta', label: 'Tarjeta de crédito', icon: ACCOUNT_ICON.card, uses: 12, detail: <AmountText minor={-1_290_000} size="row" /> },
+  { value: 'caja', label: 'Caja', icon: ACCOUNT_ICON.cash, uses: 90, detail: <AmountText currency={DOP} minor={2_845_000} size="row" /> },
+  { value: 'banco', label: 'Banco Popular', icon: ACCOUNT_ICON.bank, uses: 40, detail: <AmountText currency={DOP} minor={18_420_050} size="row" /> },
+  { value: 'tarjeta', label: 'Tarjeta de crédito', icon: ACCOUNT_ICON.card, uses: 12, detail: <AmountText currency={DOP} minor={-1_290_000} size="row" /> },
 ];
 const PEOPLE = ['Distribuidora Norte', 'Ferretería Central', 'Colmado Los Primos', 'Transporte Peña', 'Electricidad del Este'].map((label, i) => ({ value: `p${i}`, label, uses: 9 - i }));
 
@@ -287,12 +288,12 @@ function Marking() {
       <div ref={keys.ref} {...selection.listProps}>
         <List label="Para marcar">
           {rows.map((r) => (
-            <MovementRow key={r.id} rowId={r.id} mark={selection.mark(r.id)} title={r.title} meta={[r.category, r.account]} kind={r.kind} minor={r.minor} voided={r.voided} selected={open === r.id} onOpen={() => setOpen(r.id)} actions={MENU} />
+            <MovementRow currency={DOP} key={r.id} rowId={r.id} mark={selection.mark(r.id)} title={r.title} meta={[r.category, r.account]} kind={r.kind} minor={r.minor} voided={r.voided} selected={open === r.id} onOpen={() => setOpen(r.id)} actions={MENU} />
           ))}
         </List>
       </div>
       <Row label="Barra de lo marcado" column>
-        <SelectionBar
+        <SelectionBar currency={DOP}
           count={selection.active ? selection.count : 5}
           netMinor={selection.active ? net : -342_000}
           offer={selection.offer === null ? null : { count: selection.offer, onAccept: selection.markAll }}
@@ -317,7 +318,7 @@ function Sheets() {
         badge={<KindBadge kind="expense" iconOnly size="mark" />}
         kind="Salida"
         code="n.º 1284"
-        amount={<AmountText minor={342_000} kind="expense" size="l" />}
+        amount={<AmountText currency={DOP} minor={342_000} kind="expense" size="l" />}
         title={<EditableValue label="Concepto" value={values.title} onSave={set('title')} validate={(v) => (v === '' ? 'Escribe un concepto.' : null)} />}
         meta="martes 24 de noviembre de 2026"
         actions={[
@@ -331,11 +332,11 @@ function Sheets() {
             { id: 'a', label: 'Cuenta', value: 'Banco Popular', href: '#/_ui' },
             { id: 'c', label: 'Categoría', value: 'Materiales', href: '#/_ui' },
             { id: 'p', label: 'Persona', value: 'Ferretería Central', href: '#/_ui' },
-            { id: 'v', label: 'Presupuestado', value: <EditableValue label="Presupuestado" type="decimal" value={values.amount} display={<AmountText minor={Math.round(Number(values.amount) * 100)} />} onSave={set('amount')} validate={(v) => (/^\d+(\.\d{1,2})?$/.test(v) ? null : 'Escribe un monto, por ejemplo 1500.')} /> },
+            { id: 'v', label: 'Presupuestado', value: <EditableValue label="Presupuestado" type="decimal" value={values.amount} display={<AmountText currency={DOP} minor={Math.round(Number(values.amount) * 100)} />} onSave={set('amount')} validate={(v) => (/^\d+(\.\d{1,2})?$/.test(v) ? null : 'Escribe un monto, por ejemplo 1500.')} /> },
             { id: 'n', label: 'Nota', value: <EditableValue label="Nota" type="multiline" value={values.note} placeholder="Añadir nota" onSave={set('note')} /> },
           ]}
         />
-        <Related
+        <Related currency={DOP}
           wsId=""
           items={[
             { kind: 'invoice', id: 'f', label: 'Factura n.º 42', amountMinor: 1_850_000, date: '2026-11-30', state: 'Falta por pagar' },
@@ -361,7 +362,7 @@ function Tasks() {
         task={task}
         labels={{ archivo: 'Elige el archivo', columnas: 'Di qué es cada columna', revisar: 'Revisa', listo: 'Listo' }}
         primary={{ label: task.last ? 'Traer 48 movimientos' : 'Continuar', onSelect: task.next }}
-        aside={<Total label="En el archivo" minor={18_420_050} />}
+        aside={<Total currency={DOP} label="En el archivo" minor={18_420_050} />}
       >
         <p>Estado de ejemplo, noviembre 2026. 48 líneas.</p>
       </TaskFrame>
@@ -373,9 +374,9 @@ function Lists() {
   const [voided, setVoided] = useState(true);
   return (
     <>
-      <ListGroup label="Hoy" total={<AmountText minor={320000} />}>
+      <ListGroup label="Hoy" total={<AmountText currency={DOP} minor={320000} />}>
         {ROWS.map((r) => (
-          <MovementRow
+          <MovementRow currency={DOP}
             key={r.id}
             title={r.title}
             meta={[r.category, r.account]}
@@ -393,7 +394,7 @@ function Lists() {
           <ListItem icon={Tag} title="Campos y listas" meta="8 activos" chevron onOpen={noop} />
           <ListItem icon={History} title="Respaldo" trailing="Hace 3 días" chevron onOpen={noop} />
           <ListItem icon={Lock} title="Bloqueo" control={<Switch label={<span className="visually-hidden">Bloqueo</span>} defaultChecked />} />
-          <ListItem wrap title="Distribuidora de Alimentos y Provisiones del Este (ejemplo)" meta="Vence el 30 de diciembre · le debes RD$1,200.00" trailing={<AmountText minor={435000} neutral />} trailingMeta="Te debe" control={<Button size="sm">Cobrar</Button>} />
+          <ListItem wrap title="Distribuidora de Alimentos y Provisiones del Este (ejemplo)" meta="Vence el 30 de diciembre · le debes RD$1,200.00" trailing={<AmountText currency={DOP} minor={435000} neutral />} trailingMeta="Te debe" control={<Button size="sm">Cobrar</Button>} />
           <ListItem icon={Layers} title="Lotes antiguos" muted control={<Menu label="Más acciones de Lotes antiguos" items={MENU} />} />
         </List>
       </Row>
@@ -405,25 +406,25 @@ function Amounts() {
   const [n, setN] = useState(34653000);
   return (
     <>
-      <HeroAmount label="Saldo total" minor={n} meta="en 3 cuentas" action={<InfoTip>Suma de las cuentas activas.</InfoTip>}>
+      <HeroAmount currency={DOP} label="Saldo total" minor={n} meta="en 3 cuentas" action={<InfoTip>Suma de las cuentas activas.</InfoTip>}>
         <Sparkline values={SPARK} width={280} height={56} label="Saldo de los últimos días" onForest />
       </HeroAmount>
-      <InOut inMinor={100247000} outMinor={83961000} inMeta="1.7 % más que noviembre" outMeta="27 % menos que noviembre" onOpenIn={noop} onOpenOut={noop} />
-      <InOut inLabel="Te deben" outLabel="Debes" inMinor={1829000} outMinor={640000} inMeta="RD$4,350.00 vencido" pressed="in" onOpenIn={noop} onOpenOut={noop} />
+      <InOut currency={DOP} inMinor={100247000} outMinor={83961000} inMeta="1.7 % más que noviembre" outMeta="27 % menos que noviembre" onOpenIn={noop} onOpenOut={noop} />
+      <InOut currency={DOP} inLabel="Te deben" outLabel="Debes" inMinor={1829000} outMinor={640000} inMeta="RD$4,350.00 vencido" pressed="in" onOpenIn={noop} onOpenOut={noop} />
       <Row>
         <Button size="sm" onClick={() => setN((v) => (v === 34653000 ? 1289047525 : v === 1289047525 ? 90000 : 34653000))}>
           Cambiar la cifra
         </Button>
-        <AmountText minor={-435000} size="l" />
-        <AmountText minor={185000} kind="expense" />
-        <AmountText minor={520000} kind="income" />
-        <AmountText minor={300000} kind="transfer" />
-        <AmountText minor={935000} kind="expense" voided />
-        <AmountText minor={-435000} notation="parens" size="table" />
+        <AmountText currency={DOP} minor={-435000} size="l" />
+        <AmountText currency={DOP} minor={185000} kind="expense" />
+        <AmountText currency={DOP} minor={520000} kind="income" />
+        <AmountText currency={DOP} minor={300000} kind="transfer" />
+        <AmountText currency={DOP} minor={935000} kind="expense" voided />
+        <AmountText currency={DOP} minor={-435000} notation="parens" size="table" />
       </Row>
       <Card>
-        <Total label="Subtotal" minor={1240000} variant="single" />
-        <Total label="Total general" minor={31240000} />
+        <Total currency={DOP} label="Subtotal" minor={1240000} variant="single" />
+        <Total currency={DOP} label="Total general" minor={31240000} />
       </Card>
     </>
   );
@@ -459,9 +460,9 @@ function Marks() {
         <KindBadge kind="expense" size="lg" />
       </Row>
       <Row>
-        <AccountChip variant="card" name="Caja" accountType="cash" balanceMinor={1240000} extra={<Sparkline values={SPARK} label="Saldo de Caja" />} aria-pressed />
-        <AccountChip variant="card" name="Banco Popular" accountType="bank" balanceMinor={3100000000} />
-        <AccountChip name="Caja" accountType="cash" balanceMinor={1240000} />
+        <AccountChip currency={DOP} variant="card" name="Caja" accountType="cash" balanceMinor={1240000} extra={<Sparkline values={SPARK} label="Saldo de Caja" />} aria-pressed />
+        <AccountChip currency={DOP} variant="card" name="Banco Popular" accountType="bank" balanceMinor={3100000000} />
+        <AccountChip currency={DOP} name="Caja" accountType="cash" balanceMinor={1240000} />
       </Row>
     </>
   );
@@ -518,7 +519,7 @@ function Overlays() {
         }
       >
         <div className="gal-column">
-          <AmountText minor={185000} kind="expense" size="l" />
+          <AmountText currency={DOP} minor={185000} kind="expense" size="l" />
           <List>
             <ListItem title="Materiales" meta="Categoría" />
             <ListItem title="Distribuidora Norte (ejemplo)" meta="Contacto" />
@@ -550,6 +551,7 @@ function States() {
       <Meter label="Comida" value={0.45} pending={0.2} />
       <Meter label="Luz" value={0.7} pending={0.4} tone="warn" />
       <Meter label="Salidas" value={1.2} tone="over" />
+      <Meter label="Límite para fiarle" value={0.72} detail="RD$1,440.00 de RD$2,000.00" />
     </>
   );
 }
@@ -565,7 +567,7 @@ function Keypad() {
         onChange={setKind}
         options={[{ value: 'income', label: 'Entrada', tone: KIND_TONE.income }, { value: 'expense', label: 'Salida', tone: KIND_TONE.expense }]}
       />
-      <AmountKeypad kind={kind} showKindWord={false} onSubmit={noop} onAnother={noop} />
+      <AmountKeypad currency={DOP} kind={kind} showKindWord={false} onSubmit={noop} onAnother={noop} />
     </div>
   );
 }
@@ -584,8 +586,8 @@ function LedgerTable() {
       columns={[
         { key: 'date', header: 'Fecha', render: (r) => `${r.date.slice(8)} nov`, footer: 'Total' },
         { key: 'title', header: 'Concepto', grow: true, render: (r) => r.title },
-        { key: 'in', header: 'Entra', align: 'end', numeric: true, render: (r) => (r.kind === 'income' ? <AmountText minor={r.minor} size="table" notation="columns" kind="income" symbol={false} /> : null), footer: <AmountText minor={5340050} size="table" symbol={false} /> },
-        { key: 'out', header: 'Sale', align: 'end', numeric: true, render: (r) => (r.kind === 'expense' ? <AmountText minor={r.minor} size="table" notation="columns" kind="expense" symbol={false} voided={r.voided === true} /> : null), footer: <AmountText minor={185000} size="table" symbol={false} /> },
+        { key: 'in', header: 'Entra', align: 'end', numeric: true, render: (r) => (r.kind === 'income' ? <AmountText currency={DOP} minor={r.minor} size="table" notation="columns" kind="income" symbol={false} /> : null), footer: <AmountText currency={DOP} minor={5340050} size="table" symbol={false} /> },
+        { key: 'out', header: 'Sale', align: 'end', numeric: true, render: (r) => (r.kind === 'expense' ? <AmountText currency={DOP} minor={r.minor} size="table" notation="columns" kind="expense" symbol={false} voided={r.voided === true} /> : null), footer: <AmountText currency={DOP} minor={185000} size="table" symbol={false} /> },
       ]}
     />
   );
@@ -610,16 +612,16 @@ const SECTIONS: ReadonlyArray<readonly [title: string, render: () => ReactNode]>
   ['Gráficas', () => (
     <>
       <Card>
-        <Ladder title="Flujo de noviembre" days={FLOWS} openingMinor={2500000} />
+        <Ladder currency={DOP} title="Flujo de noviembre" days={FLOWS} openingMinor={2500000} />
       </Card>
       <Card>
-        <Bars title="Salidas por categoría" data={BARS} />
+        <Bars currency={DOP} title="Salidas por categoría" data={BARS} />
       </Card>
       <Card>
-        <Line title="Saldo por mes" points={LINE} step />
+        <Line currency={DOP} title="Saldo por mes" points={LINE} step />
       </Card>
       <Card>
-        <Projection title="Saldo hasta el 24 dic" points={AHEAD} before={AHEAD.map((p) => ({ ...p, balanceMinor: p.balanceMinor + 400_000 }))} lowest={AHEAD.reduce((a, b) => (b.balanceMinor < a.balanceMinor ? b : a))} floorMinor={300_000} />
+        <Projection currency={DOP} title="Saldo hasta el 24 dic" points={AHEAD} before={AHEAD.map((p) => ({ ...p, balanceMinor: p.balanceMinor + 400_000 }))} lowest={AHEAD.reduce((a, b) => (b.balanceMinor < a.balanceMinor ? b : a))} floorMinor={300_000} />
       </Card>
     </>
   )],

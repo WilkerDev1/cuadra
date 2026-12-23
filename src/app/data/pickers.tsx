@@ -6,7 +6,7 @@ import { isOpenAccount } from '../../core';
 import { useT } from '../../i18n';
 import { ACCOUNT_ICON, AmountText, Combobox, type ComboboxProps, type ComboOption } from '../../ui';
 import { accountTypeFromName } from './accountType';
-import { useWorkspace, useWorkspaceId } from './hooks';
+import { useCurrency, useWorkspaceId } from './hooks';
 import { queryDefs } from './queryDefs';
 import { useCuadraMutation } from './useCuadraMutation';
 import { useCuadraQuery } from './useCuadraQuery';
@@ -48,7 +48,7 @@ export interface AccountPickerProps extends Shared {
 
 /** Cuenta, con su saldo. Dentro de un `Field`, o con `label`. */
 export function AccountPicker({ accounts, value, onChange, onClear, create = true, ...rest }: AccountPickerProps) {
-  const currency = useWorkspace().data?.currency;
+  const currency = useCurrency();
   const uses = useUses({ by: 'account' });
   const add = useCreateAccount();
   const options: ComboOption[] = accounts.map((a) => ({
@@ -57,7 +57,7 @@ export function AccountPicker({ accounts, value, onChange, onClear, create = tru
     icon: ACCOUNT_ICON[a.type],
     inactive: !isOpenAccount(a),
     uses: uses.get(a.id) ?? 0,
-    detail: <AmountText minor={a.balanceMinor} size="row" {...(currency === undefined ? {} : { currency })} />,
+    detail: <AmountText minor={a.balanceMinor} size="row" currency={currency} />,
   }));
   return (
     <Combobox

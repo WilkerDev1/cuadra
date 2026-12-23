@@ -202,6 +202,7 @@ export function BurstCapture({ initialAccountId, initialKind }: { initialAccount
           <AccountChip
             name={account?.name ?? t('account.choose')}
             accountType={account?.type ?? 'cash'}
+            currency={currency}
             aria-expanded={pickAccount}
             aria-label={t('account.change', { name: account?.name ?? '' })}
             disabled={lines.length > 0}

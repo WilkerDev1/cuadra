@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { CalendarClock, CalendarDays, StickyNote, Tag } from 'lucide-react';
-import { useMoneyFormat, useWorkspaceId } from '../../../app/data/hooks';
+import { useCurrency, useMoneyFormat, useWorkspaceId } from '../../../app/data/hooks';
 import { OptionPicker } from '../../../app/data/pickers';
 import { queryDefs } from '../../../app/data/queryDefs';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
@@ -25,6 +25,7 @@ export function Component() {
   const ws = useWorkspaceId();
   const today = useToday();
   const money = useMoneyFormat();
+  const currency = useCurrency();
   const sheet = useSheet();
   const { setTitle } = sheet;
   const [params] = useSearchParams();
@@ -99,7 +100,7 @@ export function Component() {
         <WhoLine contact={contact} side={side} {...(fixed === null ? { onChange: () => setWho(null) } : {})} />
       ) : (
         <List>
-          <ListItem wrap title={debt.name} trailing={<AmountText minor={Math.max(debt.balanceMinor, 0)} neutral />} trailingMeta={sideWord(debt.side)} />
+          <ListItem wrap title={debt.name} trailing={<AmountText minor={Math.max(debt.balanceMinor, 0)} currency={currency} neutral />} trailingMeta={sideWord(debt.side)} />
         </List>
       )}
     </MoneyForm>

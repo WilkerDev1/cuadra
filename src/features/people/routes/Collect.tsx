@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { CalendarDays, Handshake, StickyNote, TrendingDown, Wallet } from 'lucide-react';
-import { useAccounts, useMoneyFormat, useWorkspaceId } from '../../../app/data/hooks';
+import { useAccounts, useCurrency, useMoneyFormat, useWorkspaceId } from '../../../app/data/hooks';
 import { MoneyInput } from '../../../app/data/MoneyInput';
 import { AccountPicker } from '../../../app/data/pickers';
 import { queryDefs } from '../../../app/data/queryDefs';
@@ -25,6 +25,7 @@ const byDue = (a: DebtStatus, b: DebtStatus) => (a.nextDueDate ?? '9999').locale
 export function Component() {
   const t = useT();
   const ws = useWorkspaceId();
+  const currency = useCurrency();
   const { setTitle } = useSheet();
   const [params] = useSearchParams();
   const side: DebtSide = params.get('lado') === 'owe' ? 'owe' : 'owed';
@@ -57,7 +58,7 @@ export function Component() {
       <div className="ppl-pick">
         <PersonPick
           layout="inline" onlyPending side={side} value={null}
-          extra={loose.map((d) => ({ value: `d:${d.id}`, label: d.name, uses: 1, detail: <AmountText minor={d.balanceMinor} neutral /> }))}
+          extra={loose.map((d) => ({ value: `d:${d.id}`, label: d.name, uses: 1, detail: <AmountText minor={d.balanceMinor} currency={currency} neutral /> }))}
           onChange={(id) => setTarget(id.startsWith('d:') ? { contact: null, debt: id.slice(2) } : { contact: id, debt: null })}
         />
       </div>
@@ -91,6 +92,7 @@ function Pay({ side, subject, name, meta, pendingMinor, first = [] }: { side: De
   const ws = useWorkspaceId();
   const today = useToday();
   const money = useMoneyFormat();
+  const currency = useCurrency();
   const sheet = useSheet();
   const accounts = (useAccounts().data ?? []).filter((a) => isOpenAccount(a));
   const defaults = useCuadraQuery(queryDefs.captureDefaults(ws)).data;
@@ -144,7 +146,7 @@ function Pay({ side, subject, name, meta, pendingMinor, first = [] }: { side: De
       }
     >
       <List>
-        <ListItem wrap title={name} {...(meta === null ? {} : { meta })} trailing={<AmountText minor={pendingMinor} neutral />} trailingMeta={t(side === 'owed' ? 'contacts.side.owed' : 'contacts.side.owe')} />
+        <ListItem wrap title={name} {...(meta === null ? {} : { meta })} trailing={<AmountText minor={pendingMinor} currency={currency} neutral />} trailingMeta={t(side === 'owed' ? 'contacts.side.owed' : 'contacts.side.owe')} />
       </List>
     </MoneyForm>
   );

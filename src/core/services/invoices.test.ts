@@ -332,6 +332,40 @@ describe('anular y corregir', () => {
   });
 });
 
+describe('recuperar un borrador tirado', () => {
+  it('vuelve el mismo, con su cotización: al emitirlo queda aceptada', async () => {
+    const q = (await I().issue((await draft({}, 'quote')).id)).value;
+    const d = (await I().fromQuote(q.id)).value;
+    await I().discard(d.id);
+    expect(await codeOf(I().fromQuote(q.id).then(async (r) => I().discard(r.value.id)))).toBeNull();
+    const back = (await I().restoreDraft(d.id, { contactId: ana(), issueDate: d.issueDate, dueDate: '2026-07-01', notes: 'Gracias', lines: [vat(9_000)] })).value;
+    expect(back).toMatchObject({ id: d.id, status: 'draft', quoteId: q.id, quote: { id: q.id, number: 1 }, contactId: ana(), dueDate: '2026-07-01', notes: 'Gracias', totalMinor: 10_620 });
+    expect((await I().list(ws, { kinds: ['invoice'] })).count).toBe(1);
+    expect(await audits(d.id)).toEqual(['audit.invoice.create', 'audit.invoice.discard', 'audit.invoice.undiscard']);
+    await I().issue(d.id);
+    expect((await I().get(q.id)).state).toBe('accepted');
+    expect((await t.cuadra.integrity.verify(ws))).toMatchObject({ ok: true, problems: [] });
+  });
+
+  it('una nota de crédito vuelve a su factura y su cliente', async () => {
+    const f = await issued({ lines: [vat(10_000)] });
+    const n = (await I().creditNote(f.id)).value;
+    await I().discard(n.id);
+    const back = (await I().restoreDraft(n.id, { contactId: ana(), lines: [vat(4_000)], notes: 'Devolvió una' })).value;
+    expect(back).toMatchObject({ id: n.id, kind: 'credit_note', relatedInvoiceId: f.id, contactId: ana(), totalMinor: 4_720 });
+    expect((await I().issue(n.id)).value.status).toBe('issued');
+  });
+
+  it('solo lo tirado se recupera, y con algo dentro', async () => {
+    const d = await draft();
+    expect(await codeOf(I().restoreDraft(d.id, { contactId: ana(), lines: [] }))).toBe('not_found');
+    await I().discard(d.id);
+    expect(await codeOf(I().restoreDraft(d.id, { contactId: null, lines: [] }))).toBe('content');
+    expect((await I().list(ws)).count).toBe(0);
+    expect(await codeOf(I().restoreDraft((await issued()).id, { lines: [] }))).toBe('not_found');
+  });
+});
+
 describe('cotización, copia y nota de crédito', () => {
   it('la cotización pasa a factura y queda aceptada cuando se emite', async () => {
     const q = (await I().issue((await draft({ dueDate: '2026-06-20', categoryOptionId: cat.options['Servicios']! }, 'quote')).id)).value;

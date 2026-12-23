@@ -115,12 +115,12 @@ function AmountSheet({ workspaceId, task, name, onClose, onDone, onLater }: { wo
         </Button>
       }
     >
-      {shown === null ? null : (
+      {shown === null || currency === undefined ? null : (
         <AmountKeypad
           key={shown.key}
           variant="opening"
           kind={shown.kind === 'fixed' ? shown.fixed.kind : 'opening'}
-          {...(currency === undefined ? {} : { currency })}
+          currency={currency}
           locale={getLocale()}
           expression={expr}
           onExpressionChange={(e) => setExpr(e)}

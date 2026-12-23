@@ -15,7 +15,7 @@ import { useToday } from '../../../app/state/day';
 import { formatTaxId, guessTaxId, MAX_CREDIT_DAYS, nextOccurrence, type ContactDetail } from '../../../core';
 import { useT } from '../../../i18n';
 import { formatShortDate } from '../../../i18n/format';
-import { AmountText, Banner, Button, Detail, DetailData, DetailSection, List, ListItem, Progress, Skeleton, type DetailAction, type DetailRow, type MenuItem } from '../../../ui';
+import { AmountText, Banner, Button, Detail, DetailData, DetailSection, List, ListItem, Meter, Skeleton, type DetailAction, type DetailRow, type MenuItem } from '../../../ui';
 import { AccountLines } from '../components/AccountLines';
 import { InvoiceList } from '../components/InvoiceList';
 import { MoveList } from '../components/MoveList';
@@ -85,7 +85,7 @@ function Person({ c }: { c: ContactDetail }) {
       more={more}
       {...(limit === null || c.owedMinor === 0
         ? {}
-        : { media: <div className="ppl-limit" data-over={limit.over || undefined}><Progress label={t(limit.over ? 'contacts.limit.over' : 'contacts.limit')} value={c.owedMinor / Math.max(limit.limitMinor, 1)} detail={t('contacts.limit.used', { amount: money(c.owedMinor), limit: money(limit.limitMinor) })} /></div> })}
+        : { media: <Meter tone={limit.over ? 'over' : 'ok'} label={t(limit.over ? 'contacts.limit.over' : 'contacts.limit')} value={c.owedMinor / Math.max(limit.limitMinor, 1)} detail={t('contacts.limit.used', { amount: money(c.owedMinor), limit: money(limit.limitMinor) })} /> })}
     >
       {statement === undefined || statement.lines.length === 0 ? null : (
         <DetailSection title={t('contacts.account')} action={<Button size="sm" variant="ghost" icon={Share2} onClick={() => go(`personas/${c.id}/estado`)}>{t('contacts.share.short')}</Button>}>

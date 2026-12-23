@@ -14,7 +14,7 @@ import { atLeast, useBreakpoint } from '../../../app/state/breakpoint';
 import { useToday } from '../../../app/state/day';
 import { isOpenAccount, inForce, paperOf, type Id, type InvoiceDefaults, type InvoiceDetail, type InvoiceKind, type Tax } from '../../../core';
 import { useT } from '../../../i18n';
-import { AmountText, Banner, Button, Checkbox, DateField, Field, Input, Skeleton, Switch, Textarea } from '../../../ui';
+import { AmountText, Banner, Button, Checkbox, DateField, Disclosure, Field, Input, Skeleton, Switch, Textarea } from '../../../ui';
 import { LineEditor, lineFieldId } from '../components/LineEditor';
 import { PersonPick } from '../components/PersonPick';
 import { draftOf, draftProblems, newLine, previewLines, stillWrong, toContent, type Draft, type DraftProblem, type LineProblem } from '../logic/invoiceDraft';
@@ -75,6 +75,8 @@ function Editor({ kind, initial, saved, taxes, start }: { kind: InvoiceKind; ini
   const [paid, setPaid] = useState(false);
   const [account, setAccount] = useState<Id | null>(null);
   const [fiscalError, setFiscalError] = useState<string | null>(null);
+  /** Abierto si ya hay algo dentro. Un error lo abre y arreglarlo no lo cierra. */
+  const [extra, setExtra] = useState(initial.fiscalNumber !== '' || initial.notes !== '');
   const id = useRef<Id | null>(saved?.id ?? null);
   const defaults = useCuadraQuery({ ...queryDefs.invoiceDefaults(ws, { kind, contactId: d.contactId, date: d.issueDate, categoryOptionId: d.categoryOptionId }), keepPrevious: true }).data ?? start;
   const contact = useCuadraQuery({ ...queryDefs.contact(ws, d.contactId ?? ''), enabled: d.contactId !== null }).data ?? null;
@@ -128,7 +130,8 @@ function Editor({ kind, initial, saved, taxes, start }: { kind: InvoiceKind; ini
   );
   const discard = useCuadraMutation((c) => c.invoices.discard(id.current!).then((r) => ({ ...r, value: null })), {
     successToast: 'invoices.toast.discarded',
-    ...(note ? {} : { undo: (c) => c.invoices.create({ workspaceId: ws, kind: kind === 'quote' ? 'quote' : 'invoice', ...toContent(draft) }) }),
+    // El mismo, no otro igual: así sigue siendo la factura de su cotización.
+    undo: (c) => c.invoices.restoreDraft(id.current!, toContent(draft)),
   });
 
   const focusFirst = (p: DraftProblem) => {
@@ -147,6 +150,7 @@ function Editor({ kind, initial, saved, taxes, start }: { kind: InvoiceKind; ini
       },
       onError: (e) => {
         if (e.code !== 'fiscal_number_invalid' && e.code !== 'fiscal_number_used') return;
+        setExtra(true);
         setFiscalError(t(`invoices.ncf.${e.code === 'fiscal_number_used' ? 'used' : 'bad'}`));
         setLooking(false);
         requestAnimationFrame(() => document.getElementById('inv-ncf')?.focus());
@@ -209,10 +213,10 @@ function Editor({ kind, initial, saved, taxes, start }: { kind: InvoiceKind; ini
           {offered.length === 0 || d.lines.every((l) => l.taxId === null) ? null : <Switch label={t('invoices.taxIncluded')} checked={d.taxIncluded} onChange={(taxIncluded) => change({ taxIncluded })} />}
           {totals === undefined ? null : (
             <dl className="ppl-sums">
-              {totals.discountMinor === 0 && totals.taxMinor === 0 ? null : <div><dt>{t('invoices.paper.subtotal')}</dt><dd><AmountText minor={totals.subtotalMinor} neutral /></dd></div>}
-              {totals.discountMinor === 0 ? null : <div><dt>{t('invoices.paper.discount')}</dt><dd>−<AmountText minor={totals.discountMinor} neutral /></dd></div>}
-              {doc?.taxes.filter((x) => x.rateBp > 0).map((x) => <div key={x.taxId}><dt>{x.name}</dt><dd><AmountText minor={x.amountMinor} neutral /></dd></div>)}
-              <div className="ppl-sums__total"><dt>{t('invoices.paper.total')}</dt><dd><AmountText minor={totals.totalMinor} neutral size="l" /></dd></div>
+              {totals.discountMinor === 0 && totals.taxMinor === 0 ? null : <div><dt>{t('invoices.paper.subtotal')}</dt><dd><AmountText minor={totals.subtotalMinor} currency={currency} neutral /></dd></div>}
+              {totals.discountMinor === 0 ? null : <div><dt>{t('invoices.paper.discount')}</dt><dd>−<AmountText minor={totals.discountMinor} currency={currency} neutral /></dd></div>}
+              {doc?.taxes.filter((x) => x.rateBp > 0).map((x) => <div key={x.taxId}><dt>{x.name}</dt><dd><AmountText minor={x.amountMinor} currency={currency} neutral /></dd></div>)}
+              <div className="ppl-sums__total"><dt>{t('invoices.paper.total')}</dt><dd><AmountText minor={totals.totalMinor} currency={currency} neutral size="l" /></dd></div>
             </dl>
           )}
           {wide ? null : <Button onClick={() => setLooking(true)}>{t('invoices.preview.see')}</Button>}
@@ -222,8 +226,7 @@ function Editor({ kind, initial, saved, taxes, start }: { kind: InvoiceKind; ini
               {paid ? <Field label={t('contacts.account.in')}><AccountPicker accounts={accounts} value={accountId} onChange={setAccount} /></Field> : null}
             </div>
           )}
-          <details className="ppl-more-data" open={initial.fiscalNumber !== '' || initial.notes !== '' || fiscalError !== null || undefined}>
-            <summary>{t('invoices.more')}</summary>
+          <Disclosure label={t('invoices.more')} open={extra}>
             <div className="ppl-form">
               {kind === 'quote' ? null : (
                 <Field label={t('invoices.ncf')} id="inv-ncf" help={t('invoices.ncf.help')} {...(fiscalError === null ? {} : { error: fiscalError })}>
@@ -239,7 +242,7 @@ function Editor({ kind, initial, saved, taxes, start }: { kind: InvoiceKind; ini
                 <Textarea rows={3} value={d.notes} maxLength={2000} onChange={(e) => change({ notes: e.currentTarget.value })} />
               </Field>
             </div>
-          </details>
+          </Disclosure>
           {id.current === null ? null : <Button variant="ghost" className="ppl-discard" loading={discard.isPending} onClick={() => { sheet.setDirty(false); discard.mutate(undefined, { onSuccess: () => sheet.back() }); }}>{t('invoices.discard')}</Button>}
         </div>
       )}

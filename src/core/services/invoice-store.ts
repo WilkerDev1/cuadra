@@ -31,12 +31,14 @@ export const parseLines = (json: string): InvoiceLine[] =>
     description, quantityMilli, unitPriceMinor, discountMinor, taxId, taxMinor, totalMinor,
   }));
 
-export async function loadInvoices(tx: Pick<SqlExecutor, 'all'>, ids: readonly Id[]): Promise<Map<Id, StoredInvoice>> {
+export const loadInvoices = (tx: Pick<SqlExecutor, 'all'>, ids: readonly Id[]): Promise<Map<Id, StoredInvoice>> => load(tx, ids, NOT_BLANK);
+
+async function load(tx: Pick<SqlExecutor, 'all'>, ids: readonly Id[], which: string): Promise<Map<Id, StoredInvoice>> {
   if (ids.length === 0) return new Map();
   const rows = await tx.all<InvoiceRecord & { lines: string; debt_id: Id | null; accepted: number }>(
     `SELECT ${selectColumns('invoices', 'i')}, ${linesJsonSql('i.id')} AS lines, e.debt_id,
        EXISTS (SELECT 1 FROM invoices n WHERE n.quote_id = i.id AND n.status = 'issued') AS accepted
-     FROM invoices i LEFT JOIN debt_entries e ON e.id = i.debt_entry_id WHERE i.id IN (SELECT value FROM json_each(?)) AND ${NOT_BLANK}`,
+     FROM invoices i LEFT JOIN debt_entries e ON e.id = i.debt_entry_id WHERE i.id IN (SELECT value FROM json_each(?)) AND ${which}`,
     [JSON.stringify(ids)],
   );
   return new Map(
@@ -76,6 +78,13 @@ export async function loadInvoices(tx: Pick<SqlExecutor, 'all'>, ids: readonly I
 
 export async function requireInvoice(tx: Pick<SqlExecutor, 'all'>, id: Id): Promise<StoredInvoice> {
   const invoice = (await loadInvoices(tx, [id])).get(id);
+  if (invoice === undefined) throw new DomainError('not_found', { entity: 'invoice', id });
+  return invoice;
+}
+
+/** Un borrador tirado: vacío, pero todavía sabe de qué cotización o de qué factura salió. */
+export async function requireDiscarded(tx: Pick<SqlExecutor, 'all'>, id: Id): Promise<StoredInvoice> {
+  const invoice = (await load(tx, [id], `NOT (${NOT_BLANK})`)).get(id);
   if (invoice === undefined) throw new DomainError('not_found', { entity: 'invoice', id });
   return invoice;
 }

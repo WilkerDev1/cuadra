@@ -28,7 +28,6 @@
 .ppl-line { display: inline-flex; align-items: baseline; gap: 0.15em; }
 .ppl-line[data-down], .ppl-line[data-down] .ui-amount { color: var(--c-in); }
 .ppl-badge { inline-size: 1.5rem; block-size: 1.5rem; }
-.ppl-limit[data-over] { color: var(--c-error); }
 .ppl-state { color: var(--c-on-surface-variant); }
 .ppl-state[data-state="overdue"] { color: var(--c-error); }
 .ppl-state[data-state="paid"] { color: var(--c-in); }
@@ -80,6 +79,10 @@
 .ppl-lineform__sum { align-self: center; min-block-size: 1lh; }
 .ppl-lineform__drop { justify-self: end; }
 .ppl-lineform:not(:has(.ppl-lineform__sum > .ui-amount)) .ppl-lineform__sum { visibility: hidden; }
+/* Con una sola línea su importe es el total, que va justo debajo. */
+@container ppllines (width < 34rem) {
+  .ppl-lineform:only-child > .ppl-lineform__sum { display: none; }
+}
 @container ppllines (width >= 34rem) {
   .ppl-lineform { --cols: minmax(0, 1fr) 4.5rem 7.5rem; grid-template-columns: var(--cols) minmax(5.5rem, max-content) var(--touch); gap: var(--s-2); }
   .ppl-lines[data-discounts] .ppl-lineform { --cols: minmax(0, 1fr) 4.5rem 7rem 5.5rem; }
@@ -107,8 +110,6 @@
 .ppl-sums dd { margin: 0; margin-inline-start: auto; }
 .ppl-sums__total { padding-block-start: var(--s-2); border-block-start: 1px solid var(--c-outline-variant); color: var(--c-on-surface); font: var(--type-title-md); }
 .ppl-paid { display: grid; gap: var(--s-3); }
-.ppl-more-data > summary { min-block-size: var(--touch); align-content: center; color: var(--c-primary); font: var(--type-label-lg); cursor: pointer; }
-.ppl-more-data[open] > .ppl-form { padding-block-start: var(--s-2); }
 .ppl-discard { justify-self: start; color: var(--c-error); }
 
 /* Ajustes: los datos a un lado y el papel que sale al otro. */

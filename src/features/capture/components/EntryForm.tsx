@@ -451,6 +451,7 @@ export function EntryForm({ initial, original, quick }: EntryFormProps) {
             <AccountChip
               name={account?.name ?? t('account.choose')}
               accountType={account?.type ?? 'cash'}
+              currency={currency}
               aria-expanded={panel === 'account'}
               aria-label={t('account.change', { name: account?.name ?? '' })}
               onClick={() => toggle('account')}

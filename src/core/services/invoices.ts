@@ -29,7 +29,7 @@ import { profileOn } from './fiscal-profile';
 import { loadSequences, nextVoucher, usualPrefix } from './fiscal-sequences';
 import { insertDebtEntries, loadLedgers, reopenDebt, requireDebt } from './debt-store';
 import { addEntry, assertDebtCapacity, assertOption, currentOption, debtTotals, insertDebt, openDebtOf, warnCreditLimit } from './debts';
-import { loadInvoices, NOT_BLANK, requireInvoice, standingOf, type Standing, type StoredInvoice } from './invoice-store';
+import { loadInvoices, NOT_BLANK, requireDiscarded, requireInvoice, standingOf, type Standing, type StoredInvoice } from './invoice-store';
 import { readWsSetting } from './settings';
 import { defaultTaxes } from './taxes';
 import { assertDate, assertMaxLength, loadWorkspaceContext, MAX_DESCRIPTION_LENGTH, MAX_NOTES_LENGTH, type WorkspaceContext } from './validation';
@@ -207,6 +207,8 @@ export interface InvoicesService {
   update(id: Id, patch: InvoiceContent): Promise<Mutation<InvoiceDetail>>;
   /** Tira un borrador. */
   discard(id: Id): Promise<Mutation<void>>;
+  /** Recupera uno tirado con lo que tenía escrito. Sigue siendo el mismo: conserva su cotización o la factura que corrige. */
+  restoreDraft(id: Id, content: InvoiceContent): Promise<Mutation<InvoiceDetail>>;
   /**
    * Le da número y la fija. `patch`: los últimos cambios. `paid`: de contado, con su cobro en el mismo paso. Sin comprobante
    * escrito toma el siguiente de su rango; `voucher` elige el tipo ('B14') y con null sale sin él.
@@ -384,9 +386,9 @@ export async function agingOf(tx: SqlExecutor, workspaceId: Id, side: DebtSide, 
 // ── Escritura ────────────────────────────────────────────────────────────────────────
 
 const MESSAGES = {
-  invoice: { create: 'audit.invoice.create', edit: 'audit.invoice.edit', discard: 'audit.invoice.discard', issue: 'audit.invoice.issue', void: 'audit.invoice.void' },
-  quote: { create: 'audit.quote.create', edit: 'audit.quote.edit', discard: 'audit.quote.discard', issue: 'audit.quote.issue', void: 'audit.quote.void' },
-  credit_note: { create: 'audit.credit.create', edit: 'audit.credit.edit', discard: 'audit.credit.discard', issue: 'audit.credit.issue', void: 'audit.credit.void' },
+  invoice: { create: 'audit.invoice.create', edit: 'audit.invoice.edit', discard: 'audit.invoice.discard', undiscard: 'audit.invoice.undiscard', issue: 'audit.invoice.issue', void: 'audit.invoice.void' },
+  quote: { create: 'audit.quote.create', edit: 'audit.quote.edit', discard: 'audit.quote.discard', undiscard: 'audit.quote.undiscard', issue: 'audit.quote.issue', void: 'audit.quote.void' },
+  credit_note: { create: 'audit.credit.create', edit: 'audit.credit.edit', discard: 'audit.credit.discard', undiscard: 'audit.credit.undiscard', issue: 'audit.credit.issue', void: 'audit.credit.void' },
 } as const;
 
 const empty = (reason: 'content' | 'contact' | 'lines' | 'total') => new DomainError('invoice_empty', { reason });
@@ -850,6 +852,22 @@ export function createInvoicesService(deps: CoreDeps): InvoicesService {
         const none: Draft = { ...prev, contactId: null, dueDate: null, categoryOptionId: null, fiscalNumber: null, notes: '', lines: [] };
         await updateRow(ctx, id, draftColumns(none));
         await record(ctx, ws, prev, { action: 'void', message: MESSAGES[prev.kind].discard, changes: diffOf(id, prev, none) });
+      });
+    },
+    async restoreDraft(id, content) {
+      const workspaceId = await workspaceOf(id);
+      return mutate(deps, workspaceId, 'invoices.restoreDraft', async (ctx) => {
+        const blank = await requireDiscarded(ctx.tx, id);
+        const ws = await loadWorkspaceContext(ctx.tx, workspaceId);
+        assertOpenSpace(ws);
+        const sale = blank.relatedInvoiceId === null ? null : await requireInvoice(ctx.tx, blank.relatedInvoiceId);
+        // El cliente de una nota es el de su factura: no lo elige nadie.
+        const next = await edited(ctx, ws, { ...blank, contactId: sale?.contactId ?? null }, sale === null ? content : { ...content, contactId: sale.contactId }, sale);
+        if (next.contactId === null && next.lines.length === 0) throw empty('content');
+        await updateRow(ctx, id, draftColumns(next));
+        await writeLines(ctx, id, next.lines);
+        await record(ctx, ws, { ...blank, ...next, totalMinor: invoiceTotals(next.lines).totalMinor }, { action: 'restore', message: MESSAGES[blank.kind].undiscard, changes: diffOf(id, blank, next) });
+        return detailOf(ctx.tx, id, today());
       });
     },
 
