@@ -5,7 +5,7 @@ import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
 import { useSheet } from '../../../app/registry/sheet';
 import { evenShares, sharesOf, type ShareInput } from '../../../core';
 import { useT } from '../../../i18n';
-import { AmountText, Banner, Button, ButtonGroup, Combobox, Field, IconButton, Input, Select } from '../../../ui';
+import { AmountText, Banner, Button, ButtonGroup, Combobox, Field, IconButton, Input, Select, SheetSave } from '../../../ui';
 import '../share.css';
 
 type Payer = 'me' | 'other';
@@ -139,9 +139,11 @@ export function Component() {
           </Field>
         </>
       )}
-      <Button type="submit" variant="primary" size="lg" fullWidth loading={save.isPending} className="share__save">
-        {t('share.save')}
-      </Button>
+      <SheetSave>
+        <Button type="submit" variant="primary" size="lg" fullWidth loading={save.isPending}>
+          {t('share.save')}
+        </Button>
+      </SheetSave>
     </form>
   );
 }
