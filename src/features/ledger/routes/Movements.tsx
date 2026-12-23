@@ -8,7 +8,7 @@ import { normalizeFilter } from '../../../app/data/txFilterUrl';
 import { useGo } from '../../../app/registry/navigation';
 import { useBreakpoint } from '../../../app/state/breakpoint';
 import { useT } from '../../../i18n';
-import { Banner, Menu, PageHeader } from '../../../ui';
+import { Banner, Menu } from '../../../ui';
 import { FilterBar } from '../components/FilterBar';
 import type { FilterSection } from '../components/FilterSheet';
 import { LedgerView } from '../components/LedgerView';
@@ -44,8 +44,12 @@ export function Component() {
 
   return (
     <div className="lg">
-      <PageHeader
+      <FilterBar
         title={t('ledger.title')}
+        filter={filter}
+        setFilter={setFilter}
+        defaultPeriod={DEFAULT_PERIOD}
+        sheet={sheet}
         actions={
           <>
             <ExportButton source={exportSource(workspace.data?.name ?? '', { filter })} />
@@ -60,7 +64,6 @@ export function Component() {
         }
       />
       {invalid ? <Banner tone="info">{t('ledger.filter.invalidLink')}</Banner> : null}
-      <FilterBar filter={filter} setFilter={setFilter} defaultPeriod={DEFAULT_PERIOD} sheet={sheet} />
       <LedgerView
         filter={filter}
         filtered={filtered}

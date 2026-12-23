@@ -171,7 +171,7 @@ El marco pone margen, ancho y aire arriba y abajo: la página empieza en `PageHe
 
 Un botón que solo sirve cuando algo cambió («Guardar») sale cuando cambia. `node scripts/tour.mjs` avisa de la pantalla que se pasa: más de una fila, más del 15 % del alto o un grupo partido en dos.
 
-**Lista.** `PageHeader` → filtros en una fila que se desliza → totales si los hay → `ListGroup` por día o `List`. En esa fila van el mes, los filtros, buscar en la lista y las vistas guardadas; en el teléfono, buscar es un icono que ocupa la fila mientras se escribe. Tocar abre el detalle; deslizar o ⋯ da las acciones. Más de cien filas, virtualiza y pasa `place`.
+**Lista.** `PageHeader` → filtros en una fila que se desliza → totales si los hay → `ListGroup` por día o `List`. En esa fila van el mes, los filtros, buscar en la lista y las vistas guardadas; a lo ancho sube junto al título, y en el teléfono, buscar es un icono que ocupa la fila mientras se escribe. Tocar abre el detalle; deslizar o ⋯ da las acciones. Más de cien filas, virtualiza y pasa `place`.
 
 **Detalle.** Ruta `sheet` y `Detail`, igual para un movimiento, una persona, una factura o una deuda: qué es, cifra (`AmountText size="l"`), nombre, fecha, dos o tres acciones y ⋯, datos, relacionado, historial. Los campos vacíos no se enseñan. Un dato que lleva a algún sitio es un enlace en toda la fila (`href`). `Related` recibe los datos hechos y sabe a dónde va cada cosa (`app/registry/entities`); lo que todavía no tiene pantalla se enseña sin enlace.
 

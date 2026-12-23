@@ -16,19 +16,26 @@
 /* ── Qué se está viendo ────────────────────────────────────────── */
 .lg-bar { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-3); min-inline-size: 0; }
 .lg-bar__row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); }
-.lg-search { position: relative; display: block; flex: 0 1 16rem; min-inline-size: 9rem; }
+.lg-search { position: relative; display: block; flex: 1 1 9rem; min-inline-size: 9rem; max-inline-size: 16rem; }
 .lg-search__icon {
   position: absolute; z-index: 1; inset-block-start: 50%; inset-inline-start: var(--s-3); translate: 0 -50%;
   inline-size: var(--icon-row); block-size: var(--icon-row);
   color: var(--c-on-surface-variant); pointer-events: none;
 }
 .lg-search .ui-input__control { padding-inline-start: calc(var(--s-3) + var(--icon-row) + var(--s-2)); }
-.lg-views { display: flex; flex: 1 1 0; align-items: center; gap: var(--s-2); min-inline-size: 0; }
+.lg-views { display: flex; flex: 3 1 0; align-items: center; gap: var(--s-2); min-inline-size: 0; }
 .lg-views > :not(.lg-views__scroll) { flex-shrink: 0; }
 .lg-views__scroll { display: flex; gap: var(--s-2); min-inline-size: 0; }
 .lg-views__scroll > * { flex-shrink: 0; }
-/* Lo que se elige es una sola fila. A lo ancho se deslizan las vistas; en el móvil, la fila entera, y buscar es un icono que la ocupa mientras se escribe. */
-.lg-bar__row--what { flex-wrap: nowrap; }
+/* Lo que se elige es una sola fila: a lo ancho va entre el título y las acciones, y se deslizan las vistas; en el móvil se desliza entera, y buscar es un icono
+   que la ocupa mientras se escribe. */
+.lg-head > .ui-pagehead__actions { display: contents; }
+.lg-bar__row--what { order: 1; flex: 1 1 100%; flex-wrap: nowrap; min-inline-size: 0; }
+@container lg (width >= 60rem) {
+  .lg-head { flex-wrap: nowrap; }
+  .lg-head > .ui-pagehead__title { flex: none; margin-inline-end: var(--s-3); }
+  .lg-head .lg-bar__row--what { order: 0; flex: 1 1 0; }
+}
 @container page (width >= 37.5rem) { .lg-seek { display: none; } }
 @container page (width < 37.5rem) {
   .lg-bar__row { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }

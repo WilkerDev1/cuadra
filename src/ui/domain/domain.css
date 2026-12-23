@@ -241,7 +241,7 @@ button.ui-inout__half:active, .ui-inout__half[aria-pressed="true"] { border-radi
 @keyframes ui-shake { 0%, 100% { translate: 0; } 16%, 50%, 83% { translate: -4px; } 33%, 66% { translate: 4px; } }
 @media (prefers-reduced-motion: reduce) { @keyframes ui-shake {} }
 .ui-keypad__msg { justify-self: end; font: var(--type-body-sm-em); color: var(--c-warn); min-block-size: 1.125rem; }
-.ui-keypad__input { position: absolute; inline-size: 1px; block-size: 1px; opacity: 0; pointer-events: none; caret-color: transparent; }
+.ui-keypad__input { position: absolute; inline-size: 1px; block-size: 1px; padding: 0; opacity: 0; pointer-events: none; caret-color: transparent; }
 .ui-keypad__input.is-visible {
   position: static; inline-size: 100%; block-size: auto; opacity: 1; pointer-events: auto;
   min-block-size: var(--ctl-h-lg); padding: 0 var(--s-3);

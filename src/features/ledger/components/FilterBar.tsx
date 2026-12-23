@@ -1,5 +1,6 @@
-// Qué se está viendo: el periodo, lo buscado y los criterios puestos, que se leen como una frase. Y las vistas guardadas.
-import { useMemo, useRef, useState, type FormEvent } from 'react';
+// La cabecera de Movimientos: qué se está viendo (el periodo, lo buscado, las vistas guardadas) y, debajo, los criterios puestos,
+// que se leen como una frase.
+import { useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Search, SlidersHorizontal } from 'lucide-react';
 import type { DateRange, SavedView, TxFilter } from '../../../core';
 import { errorMessage } from '../../../app/data/errorMessage';
@@ -9,7 +10,7 @@ import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
 import { useToday } from '../../../app/state/day';
 import { useT } from '../../../i18n';
 import { formatDate } from '../../../i18n/format';
-import { Button, Chip, Dialog, Field, FilterChips, Input, Menu, PeriodPicker } from '../../../ui';
+import { Button, Chip, Dialog, Field, FilterChips, Input, Menu, PageHeader, PeriodPicker } from '../../../ui';
 import { filterChips } from '../logic/filterChips';
 import { useCurrency, useFilterNames, useLookups } from '../data';
 import { FilterSheet, type FilterSection } from './FilterSheet';
@@ -18,6 +19,9 @@ import { SearchBox } from './SearchBox';
 const PRESETS = ['today', 'this_week', 'this_month', 'last_month', 'last_30_days', 'this_quarter', 'this_year', 'last_year', 'all'] as const;
 
 export interface FilterBarProps {
+  title: string;
+  /** Lo que se hace con la pantalla entera. */
+  actions: ReactNode;
   filter: TxFilter;
   setFilter: (f: TxFilter, how?: { replace?: boolean }) => void;
   defaultPeriod: DateRange;
@@ -25,7 +29,7 @@ export interface FilterBarProps {
   sheet: readonly [FilterSection | null, (section: FilterSection | null) => void];
 }
 
-export function FilterBar({ filter, setFilter, defaultPeriod, sheet: [section, setSection] }: FilterBarProps) {
+export function FilterBar({ title, actions, filter, setFilter, defaultPeriod, sheet: [section, setSection] }: FilterBarProps) {
   const t = useT();
   const currency = useCurrency();
   const today = useToday();
@@ -44,16 +48,23 @@ export function FilterBar({ filter, setFilter, defaultPeriod, sheet: [section, s
 
   return (
     <div className="lg-bar">
-      {/* Una sola fila: el mes, los filtros, buscar y las vistas. En el teléfono se desliza, y buscar la ocupa entera mientras se escribe. */}
-      <div className="lg-bar__row lg-bar__row--what lg-scroll" data-seeking={seeking || undefined}>
-        <PeriodPicker value={filter.period ?? defaultPeriod} onChange={(p) => setFilter({ ...filter, period: p })} today={today} presets={PRESETS} />
-        <Chip icon={SlidersHorizontal} onClick={() => setSection('all')} aria-haspopup="dialog" className="lg-filters">
-          {t('ledger.filter.button')}
-        </Chip>
-        <Chip ref={seek} icon={Search} aria-label={t('ledger.search.open')} onClick={() => setSeeking(true)} className="lg-seek" />
-        <SearchBox value={filter.text ?? ''} onChange={(text) => setFilter({ ...filter, text }, { replace: true })} open={seeking} onOpen={seekTo} />
-        <SavedViews filter={filter} onPick={(f) => setFilter(f ?? { period: defaultPeriod })} />
-      </div>
+      {/* Una sola fila: el mes, los filtros, buscar y las vistas. A lo ancho, junto al título. En el teléfono se desliza, y buscar la ocupa entera mientras se escribe. */}
+      <PageHeader
+        title={title}
+        actions={actions}
+        className="lg-head"
+        tools={
+          <div className="lg-bar__row lg-bar__row--what lg-scroll" data-seeking={seeking || undefined}>
+            <PeriodPicker value={filter.period ?? defaultPeriod} onChange={(p) => setFilter({ ...filter, period: p })} today={today} presets={PRESETS} />
+            <Chip icon={SlidersHorizontal} onClick={() => setSection('all')} aria-haspopup="dialog" className="lg-filters">
+              {t('ledger.filter.button')}
+            </Chip>
+            <Chip ref={seek} icon={Search} aria-label={t('ledger.search.open')} onClick={() => setSeeking(true)} className="lg-seek" />
+            <SearchBox value={filter.text ?? ''} onChange={(text) => setFilter({ ...filter, text }, { replace: true })} open={seeking} onOpen={seekTo} />
+            <SavedViews filter={filter} onPick={(f) => setFilter(f ?? { period: defaultPeriod })} />
+          </div>
+        }
+      />
       {chips.length > 0 ? (
         <div className="lg-bar__row lg-scroll">
           <FilterChips

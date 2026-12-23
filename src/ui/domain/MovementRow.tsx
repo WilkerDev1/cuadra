@@ -42,6 +42,7 @@ export function MovementRow({ title, meta, kind, minor, currency, voided = false
       {...(line === undefined || line === '' ? {} : { meta: line })}
       trailing={<AmountText minor={minor} kind={kind} voided={voided} {...(currency === undefined ? {} : { currency })} />}
       voided={voided}
+      wrap={false}
       {...rest}
     />
   );
