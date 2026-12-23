@@ -60,7 +60,7 @@ describe('funciones', () => {
     cash: ['last'],
     closings: ['preview'],
     demo: ['plan'],
-    fiscal: ['addSequence', 'categories', 'closeSequence', 'consumers', 'export', 'file', 'filings', 'ir17', 'month', 'pack', 'preview', 'profile', 'profileHistory', 'readEcf', 'saveEcf', 'saveProfile', 'sequences', 'setCategory', 'unfile', 'voidUnused'],
+    fiscal: ['profileHistory'],
     goals: ['propose', 'putMany', 'reorder'],
     importCsv: ['detectColumns'],
     integrity: ['issueCode', 'verify', 'verifyCode'],
@@ -76,7 +76,7 @@ describe('funciones', () => {
     templates: ['applyWithKeys', 'get'],
     transactions: ['habits'],
     views: ['get'],
-    vouchers: ['attach', 'get', 'link', 'list', 'unlink', 'update', 'void'],
+    vouchers: ['link', 'list', 'unlink'],
     workspaces: ['create', 'reorder'],
   };
   /** Nunca la tendrán: las usan otras funciones del núcleo o los guiones. */

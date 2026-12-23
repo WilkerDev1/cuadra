@@ -77,10 +77,11 @@
 .tx-ok, .tx-alldone { display: flex; align-items: center; gap: var(--s-3); margin: 0; }
 .tx-ok { font: var(--type-title-md); }
 
+.tx-hero .ui-hero__meta, .tx-next .ui-hero__meta { text-wrap: pretty; }
 .tx-dues { display: grid; gap: var(--s-4); margin: 0; padding: 0; list-style: none; }
 .tx-due { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--s-3); align-items: start; }
 .tx-due__what { display: grid; gap: var(--s-2); min-inline-size: 0; }
-.tx-due__when { font: var(--type-label-lg); color: var(--c-on-surface-variant); padding-block-start: var(--s-1); }
+.tx-due__when { font: var(--type-label-lg); color: var(--c-on-surface-variant); padding-block-start: var(--s-1); text-wrap: pretty; }
 .tx-due[data-late] .tx-due__when { color: var(--c-warn); font-weight: var(--w-strong); }
 /* Hoja de calendario: el mes arriba, como un tejado, y el día en grande. */
 .tx-leaf {
