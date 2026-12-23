@@ -1,0 +1,69 @@
+/* Los sellos van a caballo entre hoja y hoja, como los de un notario: cada mitad es de una. Si una hoja cambia, su mitad
+   sale distinta y ya no casa con la que quedó en la siguiente. */
+.chain { background: var(--c-surface-container-high); }
+.chain > .wrap { display: grid; grid-template-rows: auto auto 1fr auto; }
+.links { --stamp: clamp(5rem, 8.2vw, 8rem); align-self: center; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)) minmax(0, 1.12fr); gap: 2px; inline-size: 100%; margin: clamp(1.25rem, 4svh, 2.5rem) 0; padding: 0; list-style: none; }
+.link { position: relative; margin: 0; }
+.link-in { display: grid; grid-template-rows: auto auto 1fr; block-size: clamp(17rem, 44svh, 24rem); padding: clamp(1rem, 1.7vw, 1.75rem); background: #fff; color: #1c211d; box-shadow: 0 1px 2px rgb(0 20 10 / 0.18), 0 14px 28px -8px rgb(0 20 10 / 0.24); }
+.link :is(label, .link-in > span:first-child) { font-size: clamp(1.0625rem, 1.5vw, 1.375rem); font-weight: var(--w-strong); line-height: 1.25; }
+.link-day { margin-block-start: 0.2rem; color: #49524a; }
+.link-sum { align-self: end; display: flex; align-items: center; min-inline-size: 0; font-size: clamp(1.25rem, 2.05vw, 2rem); font-weight: var(--w-bold); font-variant-numeric: var(--num); letter-spacing: -0.02em; }
+.link-sum.in { color: #006445; }
+.link-sum input { min-inline-size: 0; inline-size: 100%; block-size: 3rem; margin-inline-start: 0.1em; padding: 0 0.15em; border: 0; border-block-end: 2px dashed #707a71; border-radius: 0; background: none; color: inherit; font: inherit; letter-spacing: inherit; font-variant-numeric: inherit; transition: background-color var(--motion-effects); }
+.link-sum input:hover { background: #eef3ec; }
+.link.is-forged input { background: #ffdad5; color: #7c150f; border-block-end-style: solid; }
+.link.is-forged .link-sum { color: #7c150f; }
+
+.seam { position: absolute; z-index: 1; inset: 50% calc(var(--stamp) / -2 - 1px) auto auto; inline-size: var(--stamp); block-size: var(--stamp); margin-block-start: calc(var(--stamp) * -0.62); pointer-events: none; }
+.half { position: absolute; inset: 0; inline-size: 100%; block-size: 100%; transition: transform var(--motion-spatial-slow); }
+.half rect { fill: none; stroke: #00391e; stroke-width: 0.5; }
+.half path { fill: #00391e; }
+.half--own { clip-path: inset(-10% 50% -10% -10%); }
+.half--kept { clip-path: inset(-10% -10% -10% 50%); }
+.is-broken .half--own { transform: translate(-0.35rem, 0.55rem) rotate(-7deg); }
+.is-broken .half--own rect { stroke: #b22922; }
+.is-broken .half--own path { fill: #b22922; }
+.is-broken .half--kept { transform: translate(0.25rem, -0.2rem); }
+
+.link:nth-last-child(2) .half--kept rect { stroke: #f0f5ee; }
+.link:nth-last-child(2) .half--kept path { fill: #f0f5ee; }
+.link--end .link-in { background: var(--c-forest); color: var(--c-on-forest); padding-inline-start: calc(var(--stamp) / 2 + 0.75rem); }
+.code { grid-row: 3; align-self: end; display: grid; gap: 0.75rem; margin: 0; font-size: clamp(1.25rem, 1.95vw, 1.875rem); font-variant-numeric: var(--num); line-height: 1.12; letter-spacing: 0.04em; }
+.code span { display: grid; transition: opacity var(--motion-effects); }
+.code b { font-weight: var(--w-bold); }
+.code .was { opacity: 0.72; text-decoration: line-through; text-decoration-thickness: 2px; }
+.code .now { color: #ffb4aa; }
+
+.ruling { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem 1.5rem; min-block-size: 3rem; }
+.ruling p { margin: 0; font-size: clamp(1.25rem, 2vw, 1.75rem); font-weight: var(--w-strong); line-height: 1.25; }
+.chain.is-forged .ruling p { color: var(--c-out); }
+.chain-undo { min-block-size: 3rem; padding: 0 1.5rem; border: 0; border-radius: 1.5rem; background: var(--c-primary); color: var(--c-on-primary); font: var(--w-strong) 1.0625rem/1 var(--font); cursor: pointer; transition: border-radius var(--motion-spatial-fast), scale var(--motion-spatial-fast), background-color var(--motion-effects-fast); }
+.chain-undo[hidden] { display: none; }
+.chain-undo:hover { background: color-mix(in srgb, var(--c-primary) 86%, var(--c-highlight)); }
+.chain-undo:active { border-radius: 0.85rem; scale: 0.97; }
+
+@media (max-width: 56rem) {
+  /* De arriba abajo: los sellos cosen el borde de una hoja con el de la siguiente. */
+  .links { --stamp: 4.5rem; margin-block: 1.25rem 1rem; grid-template-columns: minmax(0, 1fr); }
+  .link-in { grid-template: "name sum" auto "day sum" auto / minmax(0, 1fr) auto; align-content: center; block-size: 5.75rem; padding-block: 0.5rem; box-shadow: 0 1px 2px rgb(0 20 10 / 0.18), 0 6px 12px -4px rgb(0 20 10 / 0.2); }
+  .link-sum { grid-area: sum; align-self: center; font-size: 1.25rem; margin-inline-end: calc(var(--stamp) + 0.25rem); }
+  .link-sum input { inline-size: 5.4em; }
+  .seam { inset: auto 0.75rem calc(var(--stamp) / -2 - 1px) auto; margin: 0; }
+  .half--own { clip-path: inset(-10% -10% 50% -10%); }
+  .half--kept { clip-path: inset(50% -10% -10% -10%); }
+  .is-broken .half--own { transform: translate(-0.6rem, -0.25rem) rotate(-7deg); }
+  .is-broken .half--kept { transform: translate(0.2rem, 0.2rem); }
+  .link:nth-last-child(2) .half--kept rect { stroke: #f0f5ee; }
+.link:nth-last-child(2) .half--kept path { fill: #f0f5ee; }
+.link--end .link-in { display: flex; flex-direction: column; justify-content: center; gap: 0.4rem; block-size: auto; min-block-size: 7rem; padding-block: 1rem; padding-inline: clamp(1rem, 1.7vw, 1.75rem) calc(var(--stamp) + 1.25rem); }
+  .code { align-self: start; gap: 0.25rem; }
+  .code span { display: flex; gap: 0.5em; }
+}
+@media (scripting: none) {
+  .link-sum input { border-block-end-color: #0000; }
+}
+@media (forced-colors: active) {
+  .link-in { border: 1px solid CanvasText; }
+  .half path { fill: CanvasText; }
+  .half rect { stroke: CanvasText; }
+}
