@@ -1651,6 +1651,7 @@ Diseño de [PLAN-0.2.md](PLAN-0.2.md) §9.1. Las reglas están en `src/core/book
 - Qué línea de una deuda cuenta, y por cuánto, lo decide `debt-store.ts`. Aquí se usa su mismo SQL.
 - Lo que no tiene categoría va a «Entradas sin clasificar» o «Salidas sin clasificar». Nunca se descarta nada para que cuadre.
 - Una tarjeta es un pasivo. Las demás cuentas de dinero son activo.
+- La cuenta que guarda un san (`heldFor`) va junto a por cobrar y no es efectivo: lo que se pone y la mano salen en el flujo como financiación, nunca como gasto o ingreso.
 - Una opción fusionada cuenta por su destino; una desactivada sigue contando.
 - Anular, restaurar o reabrir quita o devuelve el hecho, y con él sus apuntes.
 
@@ -1729,6 +1730,7 @@ export interface BooksService {
 - Una vez guardada, la cuenta del catálogo no sigue el nombre de la cuenta de dinero.
 - En la balanza y el mayor, las cuentas de resultado arrastran lo de años anteriores si se piden desde siempre. El estado de resultados y el balance sí separan por ejercicio.
 - El ITBIS que se lleva al costo (`vouchers.vat_to_cost_minor`) todavía no se mira: sale como ITBIS adelantado.
+- Un san en el que ya se cobró la mano se debe. Sale en el activo con signo negativo, no en el pasivo.
 - Al cobrar con retención, lo retenido queda en por cobrar, con su contrapartida en sin clasificar, hasta que se da la deuda por pagada. Es lo que dice `debts`.
 - `fiscal_profiles.fiscal_year_end` no se usa: manda `books.fiscalYearStart`.
 - Los libros ordenan lo anotado. No declaran impuestos ni sustituyen a quien los firma.

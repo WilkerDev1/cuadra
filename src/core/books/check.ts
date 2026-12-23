@@ -4,7 +4,7 @@ import { loadDebts } from '../services/debts';
 import { minorOf } from '../services/queries';
 import type { Id, IsoDate, Minor } from '../types';
 import { isEngineKey, TWO_SIDED_KEYS } from './catalog';
-import { canonicalCategory } from './chart';
+import { canonicalCategory, isHeld } from './chart';
 import type { Books } from './context';
 import { readTaxedLoose, readWithheld } from './facts';
 import { isDebitNature } from './statements';
@@ -114,7 +114,7 @@ export async function checkBooks(tx: SqlExecutor, books: Books, asOf: IsoDate): 
     const net = netOf(sums.get(a.id));
     if (net === 0 || net > 0 === isDebitNature(a) || TWO_SIDED_KEYS.has(a.systemKey ?? '')) return false;
     if (a.systemKey === 'receivable' || a.systemKey === 'payable') return false; // ya lo dicen debt_overpaid y control_adjusted
-    if (cards.some((m) => a.moneyAccountIds.includes(m.id))) return false;
+    if (cards.some((m) => a.moneyAccountIds.includes(m.id)) || isHeld(chart, a)) return false; // en un san, deber es lo normal después de cobrar
     // Si solo tiene asientos, alguien lo quiso así.
     return net !== (byJournal.get(a.id) ?? 0) || isEngineKey(a.systemKey);
   });

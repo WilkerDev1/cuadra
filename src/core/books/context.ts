@@ -45,7 +45,7 @@ export async function loadBooks(tx: SqlExecutor, workspaceId: Id): Promise<Books
   const chart = buildChart({
     workspaceId,
     templateId: ctx.workspace.templateId,
-    money: ctx.accounts.map((a) => ({ id: a.id, name: a.name, type: a.type })),
+    money: ctx.accounts.map(({ id, name, type, heldFor }) => ({ id, name, type, ...(heldFor === undefined ? {} : { heldFor }) })),
     categories: fields.flatMap((f) => f.options.map((o) => ({ id: o.id, fieldId: f.id, key: o.key, label: o.label, appliesTo: o.appliesTo, active: o.active, mergedIntoId: o.mergedIntoId }))),
     taxes: taxes.map((t) => ({ id: t.id, name: t.name, kind: t.kind as TaxKind })),
     stored: stored.map(toLedgerAccount),

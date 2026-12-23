@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { BookOpen, LedgerBook, Figure } from '../books/types';
 import type { Id } from '../types';
-import { addTax, booksKit, expense, income, invoice, settledBefore, taxed, type BooksKit } from '../../test/booksKit';
+import { addTax, booksKit, expense, income, invoice, sanAccount, settledBefore, taxed, type BooksKit } from '../../test/booksKit';
 import { codeOf } from './movements.testkit';
 
 let k: BooksKit;
@@ -199,6 +199,34 @@ describe('diario y mayor', () => {
     expect(pack.ledgers.map((l) => l.accounts[0]!.code)).toEqual(pack.trialBalance.rows.map((r) => r.code));
     const plain = (l: LedgerBook) => ({ ...l, lines: l.lines.map(({ key: _key, against, ...x }) => ({ ...x, against: against.map((a) => a.name).sort() })) });
     for (const l of pack.ledgers) expect(plain(l)).toEqual(plain(await books.ledger(k.ws, { accountIds: [l.accounts[0]!.accountId] })));
+  });
+});
+
+describe('el dinero de un san', () => {
+  it('es dinero que me deben, no una caja: ni suma en el efectivo ni es un gasto', async () => {
+    k = await booksKit();
+    const { transactions, books, queries } = k.cuadra;
+    await income(k, 5_000, 'ventas', { date: '2026-06-01' });
+    const san = await sanAccount(k, 'San del trabajo');
+    for (const date of ['2026-06-02', '2026-06-09']) await transactions.createTransfer({ fromAccountId: k.acc['caja']!, toAccountId: san, amountMinor: 300, date, description: 'Cuota' });
+
+    const own = (await books.catalog(k.ws)).accounts.find((a) => a.moneyAccountIds.includes(san))!;
+    expect([own.code, own.class, own.name]).toEqual(['1.1.2.03', 'asset', 'San del trabajo']);
+    const flow = await books.cashFlow(k.ws, { from: '2026-06-01' });
+    expect(flow.closing.minor).toBe((await queries.balances(k.ws)).totalMinor);
+    expect(flow.closing.minor).toBe(4_400);
+    expect(flow.financing.lines.map((l) => [l.account!.name, l.minor])).toEqual([['San del trabajo', -600]]);
+    const open = flow.financing.lines[0]!.open;
+    if (open.type !== 'ledger') throw new Error(open.type);
+    const { type: _type, ...opts } = open;
+    expect((await books.ledger(k.ws, opts)).lines.map((l) => l.debitMinor)).toEqual([300, 300]);
+    const sheet = await books.balanceSheet(k.ws);
+    expect([sheet.assets.total.minor, sheet.balanced]).toEqual([5_000, true]);
+    expect((await books.incomeStatement(k.ws)).net.minor).toBe(5_000);
+
+    // Después de cobrar la mano se debe lo que falta por poner: es lo normal, no un saldo al revés.
+    await transactions.createTransfer({ fromAccountId: san, toAccountId: k.acc['caja']!, amountMinor: 1_500, date: '2026-06-12', description: 'Mano' });
+    expect(await books.check(k.ws)).toMatchObject({ ready: true, issues: [] });
   });
 });
 

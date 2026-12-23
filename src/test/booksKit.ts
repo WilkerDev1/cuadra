@@ -3,6 +3,7 @@
 import { createTestCuadra, type TestCuadra } from './harness';
 import type { BookAccount, BookEntry, TrialBalance } from '../core/books/types';
 import type { SqlExecutor } from '../core/ports';
+import { insertAccountTx } from '../core/services/accounts';
 import { insertSql, recordValues } from '../core/sql/rows';
 import type { Id, IsoDate, Minor } from '../core/types';
 
@@ -56,6 +57,15 @@ export const taxed = (k: BooksKit, transactionId: Id, ...taxes: Array<[taxId: Id
   maintain(k, async (tx) => {
     for (const [taxId, base, amount] of taxes) await tx.run('INSERT INTO transaction_taxes (transaction_id, tax_id, base_minor, amount_minor) VALUES (?, ?, ?, ?)', [transactionId, taxId, base, amount]);
   });
+
+/** La cuenta que guarda el dinero de un san. */
+export async function sanAccount(k: BooksKit, name: string): Promise<Id> {
+  let id = '';
+  await maintain(k, async (tx) => {
+    id = (await insertAccountTx({ tx, clock: k.clock, ids: k.ids }, { workspaceId: k.ws, name, type: 'other', color: null, icon: null, heldFor: 'san' })).id;
+  });
+  return id;
+}
 
 /** Factura emitida con su cargo en «Me deben». Devuelve la deuda y la factura. */
 export async function invoice(

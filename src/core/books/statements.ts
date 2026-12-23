@@ -1,7 +1,7 @@
 // De los saldos a los documentos: balanza, resultados, balance general y flujo de efectivo. Puro.
 import type { Id, IsoDate, Minor } from '../types';
 import { balanceGroupOf, CONTRA_KEYS, isDebitClass, isOtherIncomeCode, isResultClass, type BalanceGroup } from './catalog';
-import type { BookAccount, Chart } from './chart';
+import { isHeld, type BookAccount, type Chart } from './chart';
 import type { FlowCells } from './facts';
 import { postMovement, postTaxes, type Posting, type Ref } from './rules';
 import { accountOf, netOf, type Slots, type Sums } from './sums';
@@ -172,8 +172,9 @@ export function balanceSheet(chart: Chart, header: Header, now: BalancePoint, co
 
 // ── Flujo de efectivo, método directo ────────────────────────────────────────────────
 
-/** Cuentas de dinero que son efectivo: todas menos las que en los libros son deuda (tarjetas). */
-export const cashAccountIds = (chart: Chart, date: IsoDate): Id[] => [...chart.money.keys()].filter((id) => chart.resolve({ to: 'money', id }, date).class === 'asset');
+/** Cuentas de dinero que son efectivo: todas menos las que en los libros son deuda (tarjetas) y las que guardan un san. */
+export const cashAccountIds = (chart: Chart, date: IsoDate): Id[] =>
+  [...chart.money.values()].filter((m) => m.heldFor === undefined && chart.resolve({ to: 'money', id: m.id }, date).class === 'asset').map((m) => m.id);
 
 interface FlowLine {
   section: CashFlowSection;
@@ -191,7 +192,8 @@ export const isControl = (ref: Ref): boolean => ref.to === 'system' && (ref.key 
 export const loanOf = (account: BookAccount, ref: Ref, loan: boolean): boolean | null =>
   account.systemKey === 'receivable' || account.systemKey === 'payable' ? loan && ref.to !== 'tax' : null;
 
-function flowSection(a: BookAccount, loan: boolean | null): CashFlowSection {
+function flowSection(chart: Chart, a: BookAccount, loan: boolean | null): CashFlowSection {
+  if (isHeld(chart, a)) return 'financing'; // un san es prestarse entre varios
   if (loan === true) return a.systemKey === 'receivable' ? 'investing' : 'financing';
   if (a.class === 'equity' || (a.class === 'liability' && balanceGroupOf(a.code) === 'non_current')) return 'financing';
   if (a.class === 'asset' && balanceGroupOf(a.code) === 'non_current') return 'investing';
@@ -235,7 +237,7 @@ export function cashFlow(chart: Chart, header: Header, range: { from: IsoDate; t
     for (const c of p.cells.movements) if (c.kind === 'opening' && cash.has(c.accountId)) openings[i] = openings[i]! + (c.direction === 'in' ? c.amountMinor : -c.amountMinor);
     for (const { account, minor, loan } of cashPostings(chart, p, cash, documentDate)) {
       const key = `${account.id}:${loan ?? ''}`;
-      const line = lines.get(key) ?? { section: flowSection(account, loan), account, loan, minor: [0, 0] };
+      const line = lines.get(key) ?? { section: flowSection(chart, account, loan), account, loan, minor: [0, 0] };
       line.minor[i] = line.minor[i]! - minor;
       lines.set(key, line);
     }

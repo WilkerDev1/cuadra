@@ -6,7 +6,7 @@ import type { BooksPack, JournalSource } from '../core/services/books';
 import type { BookEntry, LedgerLine } from '../core/books/types';
 import { addDays, diffDays } from '../core/dates';
 import { DomainError, isDomainError } from '../core/errors';
-import { addTax, booksKit, invoice, maintain, settledBefore, taxed, type BooksKit } from './booksKit';
+import { addTax, booksKit, invoice, maintain, sanAccount, settledBefore, taxed, type BooksKit } from './booksKit';
 import { insertSql, recordValues } from '../core/sql/rows';
 import type { Id, IsoDate, Minor } from '../core/types';
 import { prng } from './prng';
@@ -46,6 +46,7 @@ async function history(seed: number, steps: number, every: number, check: (w: Wo
   const isr = await addTax(k, 'Retención', 'withholding', 1000);
   // Dos categorías que nadie sabe a dónde van.
   for (const [label, appliesTo] of [['Fulano', 'out'], ['Zeta', 'both']] as const) options.push((await c.fields.addOption(k.categoryField, { label, appliesTo })).value.id);
+  const san = await sanAccount(k, 'San de la oficina');
   const txs: Id[] = [];
   const debts: Id[] = [];
   const entries: Id[] = [];
@@ -89,6 +90,10 @@ async function history(seed: number, steps: number, every: number, check: (w: Wo
     [7, 'transferir', async () => {
       const [from, to] = [rng.pick(accounts), rng.pick(accounts)];
       if (from !== to) txs.push((await c.transactions.createTransfer({ fromAccountId: from, toAccountId: to, amountMinor: amount(), date: date(), description: 'Traspaso' })).value.in.id);
+    }],
+    [2, 'san', async () => {
+      const ends = rng.chance(0.7) ? { fromAccountId: rng.pick(accounts), toAccountId: san } : { fromAccountId: san, toAccountId: rng.pick(accounts) };
+      txs.push((await c.transactions.createTransfer({ ...ends, amountMinor: amount(), date: date(), description: 'San' })).value.in.id);
     }],
     [2, 'saldo inicial', () => c.transactions.setOpening(rng.pick(accounts), { amountMinor: amount(), direction: rng.chance(0.7) ? 'in' : 'out', date: '2025-08-01' })],
     [7, 'editar', () => c.transactions.update(rng.pick(txs), rng.chance(0.5) ? { amountMinor: rng.int(45_000, 90_000) } : { date: date() })],
@@ -282,10 +287,11 @@ async function coherent({ k, rng }: World): Promise<void> {
       new Map(accounts.filter((a) => (debit.get(a.id) ?? 0) !== 0 || (credit.get(a.id) ?? 0) !== 0).map((a) => [a.id, [debit.get(a.id) ?? 0, credit.get(a.id) ?? 0]])),
     );
 
-    // El dinero de los libros es el de las cuentas.
+    // El dinero de los libros es el de las cuentas. El de un san no está entre ellas y se compara con su cuenta.
     const { byAccount } = await queries.balances(k.ws, { asOf: to });
+    const held = new Map((await k.cuadra.accounts.list(k.ws, { includeArchived: true, asOf: to })).flatMap((a) => (a.heldFor === undefined ? [] : [[a.id, a.balanceMinor]])));
     for (const a of accounts.filter((x) => x.moneyAccountIds.length > 0)) {
-      expect(net.get(a.id) ?? 0, a.name).toBe(a.moneyAccountIds.reduce((s, id) => s + (byAccount[id] ?? 0), 0));
+      expect(net.get(a.id) ?? 0, a.name).toBe(a.moneyAccountIds.reduce((s, id) => s + (byAccount[id] ?? held.get(id)!), 0));
     }
 
     const sheet = await books.balanceSheet(k.ws, { asOf: to, compareTo: addDays(k.clock.today(), -rng.int(1, 200)) });
@@ -309,7 +315,7 @@ async function coherent({ k, rng }: World): Promise<void> {
   // El flujo empieza y termina en el dinero que hay, y cada línea abre lo que la forma.
   const from = addDays(k.clock.today(), -rng.int(10, 160));
   const flow = await books.cashFlow(k.ws, { from, to: k.clock.today() });
-  const isCash = accounts.filter((a) => a.class === 'asset').flatMap((a) => a.moneyAccountIds);
+  const isCash = accounts.filter((a) => a.class === 'asset').flatMap((a) => a.moneyAccountIds); // el san no sale en balances: suma 0
   const cashAt = async (asOf: IsoDate) => {
     const { byAccount } = await queries.balances(k.ws, { asOf });
     return isCash.reduce((s, id) => s + (byAccount[id] ?? 0), 0);
