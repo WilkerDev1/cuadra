@@ -1,6 +1,7 @@
 // Filtros y vistas guardadas, panel → movimientos y Resumen por categoría: las cifras cuadran entre pantallas.
 import type { Page } from '@playwright/test';
 import { expect, go, minorOf, test } from './fixtures';
+import { choose } from './helpers';
 
 /** Todas las cifras visibles de un texto, en orden. */
 function amounts(text: string): number[] {
@@ -83,7 +84,7 @@ test('resumen por categoría y su detalle', async ({ page, colmado, mobile }) =>
   // Con varias pruebas en paralelo la pantalla puede tardar en atar sus controles: se repite hasta que la URL
   // recoge la agrupación.
   await expect(async () => {
-    await controls.getByRole('combobox', { name: 'Agrupar por' }).selectOption({ label: 'Categoría' });
+    await choose(controls.getByRole('combobox', { name: 'Agrupar por' }), 'Categoría');
     await expect(page).toHaveURL(/[?&]por=(?!mes)/, { timeout: 2_000 });
   }).toPass({ timeout: 20_000 });
   await controls.getByRole('radiogroup', { name: 'Medida' }).getByText('Salidas', { exact: true }).click();

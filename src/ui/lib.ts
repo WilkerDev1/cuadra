@@ -42,6 +42,11 @@ export function prefersReducedMotion(): boolean {
   return hasWindow && (document.documentElement.dataset.motion === 'less' || window.matchMedia('(prefers-reduced-motion: reduce)').matches);
 }
 
+/** Ventana de teléfono: lo que en ancho cuelga de un campo, aquí es una hoja (el mismo corte que `Sheet`). */
+export function isCompact(): boolean {
+  return hasWindow && window.matchMedia('(width < 600px)').matches;
+}
+
 let displayTransition: boolean | undefined;
 /** ¿El navegador anima la salida de `display` (necesario para animar la salida del top layer)? */
 function canTransitionDisplay(): boolean {

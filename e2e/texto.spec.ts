@@ -2,7 +2,7 @@
 // otra app llega aunque haya que desbloquear. Los textos son ejemplos inventados.
 import type { Locator, Page } from '@playwright/test';
 import { expect, go, test, wsFromUrl } from './fixtures';
-import { enablePassword, expectBalance, balanceOf, PASSWORD, sheet } from './helpers';
+import { choose, enablePassword, expectBalance, balanceOf, PASSWORD, sheet } from './helpers';
 
 /** Pegar de verdad: el navegador dispara `paste` y luego `input`. */
 async function paste(page: Page, field: Locator, text: string): Promise<void> {
@@ -71,7 +71,7 @@ test('varias filas se revisan y se guardan juntas', async ({ page, colmado, mobi
     await main.getByRole('button', { name: /Zunchos/ }).first().click();
     const row = page.getByRole('dialog', { name: 'Fila 3' });
     await expect(row.getByText('Falta el tipo.')).toBeVisible();
-    await row.getByRole('combobox', { name: 'Tipo' }).selectOption('Salida');
+    await choose(row.getByRole('combobox', { name: 'Tipo' }), 'Salida');
     await row.getByRole('button', { name: 'Listo' }).click();
     await expect(row).toBeHidden();
   } else {

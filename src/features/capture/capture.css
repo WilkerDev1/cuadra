@@ -227,7 +227,7 @@ button.cap-mini__line[aria-pressed="true"] { background: var(--surface-2); box-s
 @container cap-page (width >= 64rem) {
   .cap-bar { grid-template-columns: minmax(12rem, 1.4fr) minmax(10rem, 1fr) auto minmax(9rem, 0.8fr) minmax(10rem, 1fr); }
 }
-.cap-bar .ui-field__help, .cap-bar .ui-datefield__future { display: none; }
+.cap-bar .ui-field__help, .cap-bar .ui-date > .ui-field__error { display: none; }
 
 .cap-work { display: grid; gap: var(--s-4); min-inline-size: 0; }
 @container cap-page (width >= 60rem) {

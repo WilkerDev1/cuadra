@@ -83,20 +83,6 @@
   min-inline-size: 0;
   max-inline-size: 24rem;
 }
-.lg-search__icon {
-  position: absolute;
-  z-index: 1;
-  inset-inline-start: var(--s-3);
-  inset-block-start: 50%;
-  translate: 0 -50%;
-  inline-size: var(--icon-row);
-  block-size: var(--icon-row);
-  color: var(--ink-3);
-  pointer-events: none;
-}
-.lg-search .ui-input__control {
-  padding-inline-start: calc(var(--s-3) + var(--icon-row) + var(--s-2));
-}
 .lg-export {
   margin-inline-start: auto;
 }

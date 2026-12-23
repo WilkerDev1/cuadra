@@ -1,6 +1,6 @@
 // Barra de filtros: periodo, búsqueda, chips de criterios, hoja de filtros, vistas guardadas y exportar.
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { Search, SlidersHorizontal } from 'lucide-react';
+import { SlidersHorizontal } from 'lucide-react';
 import { transactionsToSheet, type DateRange, type SavedView, type TxFilter } from '../../../core';
 import { ExportButton, type ExportSource } from '../../../app/data/ExportButton';
 import { useMoneyFormat, useViews, useWorkspaceId } from '../../../app/data/hooks';
@@ -104,7 +104,6 @@ function SearchBox({ value, onChange }: { value: string; onChange: (text: string
   }, [text, onChange]);
   return (
     <span className="lg-search">
-      <Search aria-hidden="true" className="lg-search__icon" />
       <label className="visually-hidden" htmlFor="lg-search">
         {t('ledger.search.label')}
       </label>

@@ -2,15 +2,16 @@
 // Los datos son de ejemplo. Si cambias una pieza de src/ui, compruébala aquí.
 import { useId, useState, type ReactNode } from 'react';
 import { ArrowLeft, Ban, Check, Copy, Download, Droplets, Eye, History, House, Layers, Lock, Pencil, Plus, Search, Smartphone, Split, Tag, Trash2, UserRound } from 'lucide-react';
+import { useSearchParams } from 'react-router';
 import type { DateRange, FieldValue, TxKind } from '../../../core/types';
 import { useT } from '../../../i18n';
 import {
-  ACCOUNT_ICON, AccountChip, AmountKeypad, AmountText, Banner, Bars, Button, ButtonGroup, Card, Checkbox, Chip, ChoiceTiles, Combobox, DateField,
-  Detail, DetailData, DetailHistory, Dialog, Disclosure, DoneMark, DoubleRule, EditableValue, EmptyState, Fab, Field, FieldInput, FilterChips, HeroAmount,
+  ACCOUNT_ICON, AccountChip, AmountKeypad, AmountText, Banner, Bars, Button, ButtonGroup, Card, Checkbox, Chip, ChoiceTiles, Combobox, DateField, DateRulesProvider,
+  Detail, DetailData, DetailHistory, Dialog, Disclosure, DoneMark, DoubleRule, EditableValue, EmptyState, Fab, Field, FieldGroup, FieldInput, FilterChips, HeroAmount,
   IconButton, InfoTip, InOut, Input,
   KIND_TONE, KindBadge, Ladder, Line, List, ListGroup, ListItem, LoadingIndicator, Menu, Meter, MovementRow, PageHeader,
-  PeriodPicker, Progress, Projection, Radio, Select, SelectionBar, Sheet, Skeleton, SpaceMark, Sparkline, SplitButton, Stamp, StampSlot, Switch, Table, Textarea,
-  ToastProvider, Toolbar, Total, useToast, Wordmark, type ButtonSize, type ButtonVariant,
+  PeriodPicker, PersonMark, Progress, Projection, Radio, Select, SelectionBar, Sheet, Skeleton, SpaceMark, Sparkline, SplitButton, Stamp, StampSlot, Switch, Table, Textarea, TextList,
+  ToastProvider, Toolbar, Total, useToast, Wordmark, type ButtonSize, type ButtonVariant, type ComboOption,
 } from '../../../ui';
 import { Related } from '../../../app/registry/related';
 import { TaskFrame, useTask } from '../../../app/registry/task';
@@ -204,30 +205,118 @@ function Choices() {
   );
 }
 
+const PAY = [
+  { value: 'cash', label: 'Contado' },
+  { value: 'credit', label: 'Fiado' },
+] as const;
+const MANY = ['Comida', 'Transporte', 'Materiales', 'Nómina', 'Alquiler', 'Luz y agua', 'Teléfono', 'Reparaciones', 'Impuestos', 'Otros'].map((label, i) => ({ value: `c${i}`, label }));
+const FEW = [
+  { value: 'caja', label: 'Caja', icon: ACCOUNT_ICON.cash, hint: 'Efectivo' },
+  { value: 'banco', label: 'Banco Popular', icon: ACCOUNT_ICON.bank, hint: 'Cuenta corriente' },
+  { value: 'tarjeta', label: 'Tarjeta de crédito', icon: ACCOUNT_ICON.card, hint: 'Corta el 20' },
+];
+
+/** Un formulario entero, como se compone: el protagonista, un bloque por asunto y las parejas de dos en dos. */
 function Fields() {
   const [date, setDate] = useState(TODAY);
+  const [due, setDue] = useState('2026-12-11');
+  const [amount, setAmount] = useState('12500');
+  const [account, setAccount] = useState('caja');
+  const [category, setCategory] = useState('');
+  const [phone, setPhone] = useState('809555');
+  const [taxId, setTaxId] = useState('1-01-01063-2');
+  const [pay, setPay] = useState<'cash' | 'credit'>('credit');
+  const [note, setNote] = useState('Entregar en la obra antes del mediodía.\nPreguntar por el encargado.');
+  const [on, setOn] = useState(true);
   const [values, setValues] = useState<Record<string, FieldValue | undefined>>({ 'f-qty': { type: 'number', value: 40 } });
+  const [options, setOptions] = useState<string[]>(['Obra norte', 'Obra sur', 'Taller']);
   return (
-    <div className="gal-fields">
-      <Field label="Concepto" help="Sale en el informe.">
-        <Input placeholder="Compra de cemento" />
-      </Field>
-      <Field label="Monto" error="Escribe un monto mayor que cero.">
-        <Input prefix="RD$" className="num" defaultValue="0.00" />
-      </Field>
-      <Field label="Cuenta">
-        <Select value="caja" onChange={noop} options={[{ value: 'caja', label: 'Caja' }, { value: 'banco', label: 'Banco' }]} />
-      </Field>
-      <Field label="Fecha">
-        <DateField value={date} onChange={setDate} today={TODAY} />
-      </Field>
-      <Field label="Nota">
-        <Textarea />
-      </Field>
-      {FIELDS.map((f) => (
-        <FieldInput key={f.id} field={f} today={TODAY} value={values[f.id]} onChange={(v) => setValues((s) => ({ ...s, [f.id]: v }))} />
-      ))}
-    </div>
+    <DateRulesProvider value={{ weekStart: 1, closedThrough: '2026-10-31' }}>
+      <div className="gal-forms">
+        <div className="gal-column">
+          <FieldGroup>
+            <Field label="Monto" lead>
+              <Input prefix="RD$" className="num" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.currentTarget.value)} />
+            </Field>
+            <Field label="Fecha" half>
+              <DateField value={date} onChange={setDate} today={TODAY} posting />
+            </Field>
+            <Field label="Vence" half>
+              <DateField value={due} onChange={setDue} today={TODAY} min={date} future="ok" quick={false} clearable />
+            </Field>
+            <Field label="Cuenta" half="wide">
+              <Select value={account} onChange={setAccount} options={FEW} />
+            </Field>
+            <Field label="Categoría" half="wide">
+              <Select value={category} placeholder="Sin categoría" onChange={setCategory} options={MANY} onCreate={noop} />
+            </Field>
+            <Field label="Forma de pago">
+              <ButtonGroup label="Forma de pago" options={PAY} value={pay} onChange={setPay} />
+            </Field>
+            <Field label="Nota" aside="opcional">
+              <Textarea value={note} onChange={(e) => setNote(e.currentTarget.value)} />
+            </Field>
+            <Switch label="Repetir cada mes" checked={on} onChange={setOn} />
+          </FieldGroup>
+        </div>
+        <div className="gal-column">
+          <FieldGroup title="Estados">
+            <Field label="Vacío" help="Sale en el informe.">
+              <Input placeholder="Compra de cemento" />
+            </Field>
+            <Field label="Monto" error="Escribe un monto mayor que cero.">
+              <Input prefix="RD$" className="num" defaultValue="0.00" />
+            </Field>
+            <Field label="Fecha" half lock="Mes cerrado hasta el 31 oct">
+              <DateField value="2026-10-15" onChange={noop} today={TODAY} />
+            </Field>
+            <Field label="Cuenta" half>
+              <Select value="caja" disabled onChange={noop} options={FEW} />
+            </Field>
+            <Field label="Teléfono" half="wide">
+              <Input type="tel" value={phone} onChange={(e) => setPhone(e.currentTarget.value)} />
+            </Field>
+            <Field label="RNC o cédula" half="wide">
+              <Input format="taxId" value={taxId} onChange={(e) => setTaxId(e.currentTarget.value)} />
+            </Field>
+          </FieldGroup>
+          <FieldGroup title="Con icono, todos o ninguno">
+            <Field label="Concepto" icon={Tag}>
+              <Input placeholder="Qué fue" />
+            </Field>
+            <Field label="Quién" icon={UserRound}>
+              <Input placeholder="Nombre o negocio" />
+            </Field>
+          </FieldGroup>
+        </div>
+        <div className="gal-column">
+          <p className="t-meta">Una lista de textos</p>
+          <TextList label="Opciones" values={options} onChange={setOptions} placeholder="Escribe otra opción" />
+          <p className="t-meta">Sueltos, sin rótulo encima</p>
+          <Input aria-label="Concepto" placeholder="Compra de cemento" />
+          <Input type="search" aria-label="Buscar" placeholder="Buscar" />
+          <Row>
+            <Select aria-label="Agrupar por" value="caja" onChange={noop} options={FEW} />
+            <Button variant="secondary">Aplicar</Button>
+          </Row>
+        </div>
+        <div className="gal-column">
+          <p className="t-meta">En una fila de filtros</p>
+          <div className="gal-filters">
+            <DateField size="chip" aria-label="Desde" value={date} onChange={setDate} today={TODAY} clearable />
+            <DateField size="chip" aria-label="Hasta" value="" onChange={noop} today={TODAY} />
+            <Select size="chip" aria-label="Cuenta" placeholder="Cuenta" value={account} onChange={setAccount} options={FEW} />
+            <Select size="chip" aria-label="Categoría" placeholder="Categoría" value={category} onChange={setCategory} options={MANY} />
+          </div>
+          <p className="t-meta">Campos propios de un espacio</p>
+          <FieldGroup>
+            {FIELDS.map((f) => (
+              <FieldInput key={f.id} field={f} today={TODAY} value={values[f.id]} onChange={(v) => setValues((s) => ({ ...s, [f.id]: v }))} />
+            ))}
+          </FieldGroup>
+        </div>
+      </div>
+    </DateRulesProvider>
   );
 }
 
@@ -236,7 +325,9 @@ const ACCOUNTS = [
   { value: 'banco', label: 'Banco Popular', icon: ACCOUNT_ICON.bank, uses: 40, detail: <AmountText minor={18_420_050} size="row" /> },
   { value: 'tarjeta', label: 'Tarjeta de crédito', icon: ACCOUNT_ICON.card, uses: 12, detail: <AmountText minor={-1_290_000} size="row" /> },
 ];
-const PEOPLE = ['Distribuidora Norte', 'Ferretería Central', 'Colmado Los Primos', 'Transporte Peña', 'Electricidad del Este'].map((label, i) => ({ value: `p${i}`, label, uses: 9 - i }));
+const PEOPLE: ComboOption[] = ['Distribuidora Norte', 'Ferretería Central', 'Colmado Los Primos', 'Transporte Peña', 'Electricidad del Este'].map((label, i) => ({
+  value: `p${i}`, label, uses: 9 - i, mark: <PersonMark id={`p${i}`} name={label} />, hint: `Última vez, hace ${i + 2} días`, detail: <AmountText minor={(i + 1) * 385_000} size="row" />,
+}));
 
 function Finders() {
   const [account, setAccount] = useState<string | null>('caja');
@@ -260,9 +351,8 @@ function Finders() {
           }}
         />
       </Field>
-      <Card>
-        <Combobox layout="inline" label="Cuenta" options={ACCOUNTS} value={inline} onChange={setInline} onCreate={noop} />
-      </Card>
+      <Combobox layout="inline" featured={4} label="Quién" options={people} value={person} onChange={setPerson} onCreate={noop} />
+      <Combobox layout="inline" label="Cuenta" options={ACCOUNTS} value={inline} onChange={setInline} onCreate={noop} />
     </div>
   );
 }
@@ -633,6 +723,8 @@ type View = 'both' | 'light' | 'dark';
 export function Component() {
   const t = useT('ui.gallery');
   const [view, setView] = useState<View>(() => (window.matchMedia('(width >= 1024px)').matches ? 'both' : window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
+  // `?ver=Campos` enseña solo esa sección: para mirarla, o capturarla, sin las demás.
+  const only = useSearchParams()[0].get('ver');
   const themes = view === 'both' ? (['light', 'dark'] as const) : ([view] as const);
   return (
     <ToastProvider>
@@ -642,7 +734,7 @@ export function Component() {
           lead={<IconButton label={t('back')} icon={ArrowLeft} onClick={() => window.history.back()} />}
           actions={<ButtonGroup label={t('theme')} value={view} onChange={setView} options={[{ value: 'light', label: t('theme.light') }, { value: 'dark', label: t('theme.dark') }, { value: 'both', label: t('theme.both') }]} />}
         />
-        {SECTIONS.map(([title, render]) => (
+        {SECTIONS.filter(([title]) => only === null || only === title).map(([title, render]) => (
           <section key={title} className="gal-section" aria-label={title}>
             <h2>{title}</h2>
             <div className="gal-panes">
