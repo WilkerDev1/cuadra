@@ -11,13 +11,10 @@ import { MAX_TEXT } from './limits';
 import { isTotalLine, splitEntries, type Entry } from './lines';
 import { best, dropCovered, findAccounts, findNames, LEVEL_CONFIDENCE, namesOf, type AccountHit, type NameHit } from './match';
 import { extendBack, fold, overlaps, touchesAny } from './text';
-import type { Confidence, QuickDraft, QuickKind, QuickMissing, QuickTextContext, QuickTextResult, Span, Understood } from './types';
+import type { Confidence, QuickAbove, QuickDraft, QuickKind, QuickMissing, QuickTextContext, QuickTextResult, Span, Understood } from './types';
 
 type Accounts = QuickTextContext['accounts'];
-interface Hints {
-  date: Understood<string> | null;
-  kind: Understood<QuickKind> | null;
-}
+type Hints = Pick<QuickAbove, 'date' | 'kind'>;
 
 const said = <T>(value: T, spans: Span[], confidence: Confidence = 'high'): Understood<T> => ({ value, source: 'text', spans, confidence });
 const bare = ({ start, end }: Span): Span => ({ start, end });
@@ -31,11 +28,15 @@ export function parseQuickText(input: string, ctx: QuickTextContext): QuickTextR
   const split = splitEntries(folded, (s) => chooseAmount(amountsIn(s)).hit !== null);
   const drafts: QuickDraft[] = [];
   const ignored = [...split.ignored];
-  const hints: Hints = { date: null, kind: null };
+  // Los trozos de texto que lo dijeron se quedaron en el anterior: aquí no señalan nada.
+  const kept = <T>(u: Understood<T> | null | undefined): Understood<T> | null => (u == null ? null : { ...u, spans: [] });
+  const hints: Hints = { date: kept(ctx.above?.date), kind: kept(ctx.above?.kind) };
+  const before = ctx.above?.drafts ?? 0;
+  const listed = split.entries.length > 1 || before > 0;
 
   for (const e of split.entries) {
     const line = folded.slice(e.start, e.end);
-    if (split.entries.length > 1 && isTotalLine(line) && drafts.length > 1) {
+    if (listed && isTotalLine(line) && before + drafts.length > 1) {
       ignored.push({ span: bare(e), reason: 'total' });
       continue;
     }
@@ -45,13 +46,13 @@ export function parseQuickText(input: string, ctx: QuickTextContext): QuickTextR
       else drafts.push(finish(readCells(text, folded, e, cells, accounts, ctx), hints));
       continue;
     }
-    if (split.entries.length > 1 && !e.bank && readHeader(text, folded, e, ctx, hints)) {
+    if (listed && !e.bank && readHeader(text, folded, e, ctx, hints)) {
       ignored.push({ span: bare(e), reason: 'noise' });
       continue;
     }
     drafts.push(finish(readEntry(text, folded, e, accounts, ctx), hints));
   }
-  return { text, drafts, ignored: ignored.sort((a, b) => a.span.start - b.span.start), truncated: split.truncated || clean.length > MAX_TEXT };
+  return { text, drafts, ignored: ignored.sort((a, b) => a.span.start - b.span.start), truncated: split.truncated || clean.length > MAX_TEXT, above: { ...hints, drafts: before + drafts.length } };
 }
 
 /** «Ayer:», «Gastos del lunes:»: vale para los renglones que siguen. */

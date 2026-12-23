@@ -1,7 +1,7 @@
 // Un texto pegado: una tabla copiada de una hoja, o renglones escritos a mano o sacados de una conversación.
 
 import type { Pace } from '../pace';
-import { parseQuickText, QUICK_TEXT_MAX_ENTRIES, QUICK_TEXT_MAX_LENGTH, type QuickDraft } from '../quicktext';
+import { parseQuickText, QUICK_TEXT_MAX_ENTRIES, QUICK_TEXT_MAX_LENGTH, type QuickAbove, type QuickDraft } from '../quicktext';
 import { headerKind, isBlank, isWrittenDate, normHeader, type RawTable } from '../tabular/cells';
 import { csvRows, parseCsvText } from '../tabular/csv';
 import { normalizeSearch } from '../text';
@@ -47,8 +47,10 @@ function chunksOf(text: string): string[] {
 export async function readPasted(text: string, accounts: readonly Account[], ctx: ReadingContext, pace: Pace): Promise<ReadRows> {
   const rows: ImportPreviewRow[] = [];
   const chunks = chunksOf(text);
+  let above: QuickAbove | undefined;
   for (const [i, chunk] of chunks.entries()) {
-    const read = parseQuickText(chunk, { today: ctx.today, currency: ctx.currency, accounts, fields: ctx.fields, suggestions: ctx.fill.habits });
+    const read = parseQuickText(chunk, { today: ctx.today, currency: ctx.currency, accounts, fields: ctx.fields, suggestions: ctx.fill.habits, ...(above === undefined ? {} : { above }) });
+    above = read.above;
     const lines = [...read.drafts.map((d) => ({ at: d.span.start, d })), ...read.ignored.filter((x) => x.reason !== 'noise').map((x) => ({ at: x.span.start, d: null, span: x.span }))].sort((a, b) => a.at - b.at);
     for (const line of lines) {
       const span = line.d?.span ?? (line as { span: { start: number; end: number } }).span;

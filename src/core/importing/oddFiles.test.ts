@@ -513,6 +513,18 @@ describe('un texto pegado', () => {
     const p = await paste(Array.from({ length: 1_000 }, (_, i) => `gasté ${i + 100} en cosa ${'abc'[i % 3]}`).join('\n'));
     expect(p.totals.count).toBe(1_000);
   });
+
+  // El lector va por trozos: lo que dijo el encabezado vale hasta el final de la lista.
+  it.each([
+    ['por renglones', 700, ''],
+    ['por tamaño', 250, ' de la compra grande para el negocio de la esquina, segunda entrega del camión'.repeat(2)],
+  ])('el encabezado y el total valen para toda la lista, partida %s', async (_, count, tail) => {
+    const lines = Array.from({ length: count }, (_x, i) => `hielo ${i + 100}${tail}`);
+    const p = await paste(['Gastos del 10/06/2026:', ...lines, 'Total: 999999'].join('\n'));
+    expect(p.totals.count).toBe(count);
+    expect(new Set(p.rows.slice(0, count).map((r) => `${r.draft?.date} ${r.draft?.kind}`))).toEqual(new Set(['2026-06-10 expense']));
+    expect(brief(p.rows.at(-1)!)).toBe('total_row');
+  });
 });
 
 describe('el mismo archivo dos veces', () => {

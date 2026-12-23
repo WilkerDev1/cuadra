@@ -12,6 +12,7 @@ import { useToday } from '../../app/state/day';
 import { useT } from '../../i18n';
 import { DEFAULT_CURRENCY } from '../../ui';
 import { readLedgerSearch, writeLedgerSearch } from '../../app/data/txFilterUrl';
+import { withReport } from './logic/select';
 
 export function useCurrency(): Currency {
   return useWorkspace().data?.currency ?? DEFAULT_CURRENCY;
@@ -92,8 +93,7 @@ export function useExportSource() {
       name: `${t('ledger.title')} ${name} ${today}`,
       sheets: async (format) => {
         const movements = transactionsToSheet((await fetchAll(select.filter)).filter((r) => !out.has(r.id)), fields, { accounts, currency, today });
-        // El informe suma todo el filtro: con algo quitado a mano, o en un CSV, va solo la tabla.
-        if (format === 'csv' || out.size > 0) return [movements];
+        if (!withReport(format, select.filter, select.except)) return [movements];
         // El libro del contador: los movimientos y, del mismo filtro, el resumen y las cuentas del informe.
         const doc = await cuadra.reports.build(ws, { ...cuadra.reports.preset('summary', select.filter.period ?? { preset: 'all' }), filter: select.filter });
         return reportToSheets(doc, undefined, movements);
