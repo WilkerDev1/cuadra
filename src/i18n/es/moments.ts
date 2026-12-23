@@ -7,5 +7,9 @@ export default {
   import_matched: '{n, plural, one {# movimiento anotado} other {# movimientos anotados}}. El archivo y el libro suman lo mismo.',
   backup_verified: 'Respaldo comprobado',
   backup_first: 'Respaldo comprobado. Guárdalo fuera de este equipo.',
+  debt_cleared: '{name} está al día',
+  debt_cleared_owe: 'Ya no le debes a {name}',
+  invoice_paid: 'Factura {number} cobrada',
+  debt_settled: 'Saldada',
   setup_done: 'Todo listo para anotar',
 } as const;

@@ -188,6 +188,17 @@ describe('emitir', () => {
 });
 
 describe('cobrar', () => {
+  it('avisa con un hecho cuando con ese cobro ya no le falta nada, y solo entonces', async () => {
+    const i = await issued({ lines: [item(5_000)] });
+    const facts: unknown[] = [];
+    const stop = t.cuadra.subscribe((e) => facts.push(...e.facts));
+    await I().collect(i.id, { accountId: caja, amountMinor: 2_000 });
+    expect(facts).toEqual([]);
+    await I().collect(i.id, { accountId: caja });
+    expect(facts).toEqual([{ fact: 'invoice_paid', invoiceId: i.id, number: i.number }]);
+    stop();
+  });
+
   it('en partes, desde la factura o desde la deuda: da lo mismo', async () => {
     const a = await issued({ issueDate: '2026-06-01' });
     const b = await issued({ issueDate: '2026-06-05' });

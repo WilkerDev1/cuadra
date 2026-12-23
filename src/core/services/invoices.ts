@@ -10,6 +10,7 @@
 // - Cuadra no emite comprobantes fiscales: el NCF o e-NCF se pega, y sin él el papel no dice que lo sea.
 import { addDays, diffDays } from '../dates';
 import { DomainError } from '../errors';
+import { invoicePaid as invoicePaidFact } from '../facts';
 import { parseVoucher } from '../fiscal/voucher';
 import { invoiceCopy } from '../invoice-copy';
 import { paperOf, type InvoiceDocument, type Issuer } from '../invoice-paper';
@@ -893,13 +894,16 @@ export function createInvoicesService(deps: CoreDeps): InvoicesService {
         const i = await requireIssued(ctx.tx, id);
         const ws = await loadWorkspaceContext(ctx.tx, workspaceId);
         assertOpenSpace(ws);
+        const before = await detailOf(ctx.tx, id, today());
         const payment = await takePayment(ctx, ws, i, input, today());
         const after = await requireDebt(ctx.tx, i.debtId!);
         if (after.balanceMinor < 0) ctx.warn({ code: 'debt_overpaid', debtId: after.id, balanceMinor: after.balanceMinor });
         await record(ctx, ws, i, {
           action: 'create', message: 'audit.invoice.collect', accountId: payment.movement?.accountId ?? null, params: { amountMinor: payment.amountMinor, date: payment.date }, changes: payment.changes,
         });
-        return detailOf(ctx.tx, id, today());
+        const detail = await detailOf(ctx.tx, id, today());
+        ctx.fact(invoicePaidFact(i, before.pendingMinor, detail.pendingMinor));
+        return detail;
       });
     },
 
