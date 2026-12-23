@@ -13,7 +13,7 @@ import { useToday } from '../../../app/state/day';
 import { useListKeys } from '../../../app/state/useListKeys';
 import type { ContactBalance, ContactSummary, DebtSide } from '../../../core';
 import { useT } from '../../../i18n';
-import { formatDateShort } from '../../../i18n/format';
+import { formatShortDate } from '../../../i18n/format';
 import { AmountText, Banner, Button, cx, EmptyState, IconButton, InOut, Input, List, ListGroup, ListItem, PageHeader, Skeleton, Table, type TableColumn } from '../../../ui';
 import { dueText, groupPeople, positionOf, remindedText, standingOf } from '../logic/people';
 import { linkIn, sideWord, usePlace } from '../use';
@@ -82,7 +82,7 @@ export function Component() {
 
   const facts = (c: ContactSummary): string => {
     const standing = standingOf(c);
-    if (standing === 'clear') return c.lastDate === null ? '' : t('contacts.last', { date: formatDateShort(c.lastDate, today) });
+    if (standing === 'clear') return c.lastDate === null ? '' : t('contacts.last', { date: formatShortDate(c.lastDate, today) });
     const other = side === null && c.owedMinor > 0 && c.oweMinor > 0 ? t('contacts.also', { amount: money(c.oweMinor) }) : null;
     return [dueText(c.nextDueDate, today, t), c.owedMinor > 0 ? remindedText(reminded?.[c.id], today, t) : null, other].filter((x) => x !== null).join(' · ');
   };
@@ -110,7 +110,7 @@ export function Component() {
     ...(side === 'owe' ? [] : [{ key: 'owed', header: t('contacts.side.owed'), align: 'end' as const, numeric: true, render: (c: ContactSummary) => cell(c.owedMinor), footer: total(totals.owedMinor) }]),
     ...(side === 'owed' ? [] : [{ key: 'owe', header: t('contacts.side.owe'), align: 'end' as const, numeric: true, render: (c: ContactSummary) => cell(c.oweMinor), footer: total(totals.oweMinor) }]),
     { key: 'due', header: t('contacts.col.due'), width: '11rem', render: (c) => <span className={cx(standingOf(c) === 'overdue' && 'ppl-late')}>{standingOf(c) === 'clear' ? '' : (dueText(c.nextDueDate, today, t) ?? '')}</span> },
-    { key: 'last', header: t('contacts.col.last'), width: '7rem', render: (c) => (c.lastDate === null ? '' : formatDateShort(c.lastDate, today)) },
+    { key: 'last', header: t('contacts.col.last'), width: '7rem', render: (c) => (c.lastDate === null ? '' : formatShortDate(c.lastDate, today)) },
     { key: 'act', header: t('contacts.col.act'), align: 'end', width: '6.5rem', render: (c) => <span onClick={(e) => e.stopPropagation()}>{act(c)}</span> },
   ];
   function cell(minor: number) {

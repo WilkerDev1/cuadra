@@ -1,7 +1,7 @@
 import type { Currency, InvoiceSummary } from '../../../core';
 import { useToday } from '../../../app/state/day';
 import { useT } from '../../../i18n';
-import { formatDateShort } from '../../../i18n/format';
+import { formatShortDate } from '../../../i18n/format';
 import { AmountText, List, ListItem } from '../../../ui';
 import { dueText } from '../logic/people';
 import { invoiceTitle } from '../paper/invoicePaper';
@@ -30,7 +30,7 @@ export function InvoiceList({ items, currency, label, withPerson = true, selecte
             wrap
             title={withPerson ? who : i.description === '' ? number : i.description}
             name={`${number}, ${who}`}
-            meta={[number, late ?? formatDateShort(i.issueDate, today)].join(' · ')}
+            meta={[number, late ?? formatShortDate(i.issueDate, today)].join(' · ')}
             muted={i.state === 'voided'}
             selected={selected === i.id}
             trailing={<AmountText minor={amount} currency={currency} neutral voided={i.state === 'voided'} />}

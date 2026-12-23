@@ -12,7 +12,7 @@ import { useSheet } from '../../../app/registry/sheet';
 import { useToday } from '../../../app/state/day';
 import { addDays, type Id } from '../../../core';
 import { useT } from '../../../i18n';
-import { formatDateShort } from '../../../i18n/format';
+import { formatShortDate } from '../../../i18n/format';
 import { AmountText, DateField, Input, List, ListItem, Skeleton } from '../../../ui';
 import { MoneyForm, type Extra } from '../components/MoneyForm';
 import { PersonPick } from '../components/PersonPick';
@@ -74,8 +74,8 @@ export function Component() {
   }
   const extras: Extra[] = [
     { id: 'note', label: t(side === 'owed' ? 'contacts.note.owed' : 'contacts.note.owe'), value: note.trim() === '' ? t('contacts.note.short') : note, icon: StickyNote, field: <Input value={note} maxLength={200} autoComplete="off" onChange={(e) => { setNote(e.currentTarget.value); sheet.setDirty(true); }} /> },
-    { id: 'date', label: t('contacts.date'), value: date === today ? t('ui.date.today') : formatDateShort(date, today), icon: CalendarDays, field: <DateField value={date} today={today} quick onChange={(d) => d !== '' && setDate(d)} /> },
-    ...(debtId !== null ? [] : [{ id: 'due', label: t('contacts.dueDate'), value: dueDate === null ? t('contacts.dueDate.none') : t('contacts.due.on', { date: formatDateShort(dueDate, today) }), icon: CalendarClock, field: <DateField value={dueDate ?? ''} today={today} min={date} future="ok" quick={false} onChange={(d) => setDue(d === '' ? null : d)} /> }]),
+    { id: 'date', label: t('contacts.date'), value: date === today ? t('ui.date.today') : formatShortDate(date, today), icon: CalendarDays, field: <DateField value={date} today={today} quick onChange={(d) => d !== '' && setDate(d)} /> },
+    ...(debtId !== null ? [] : [{ id: 'due', label: t('contacts.dueDate'), value: dueDate === null ? t('contacts.dueDate.none') : t('contacts.due.on', { date: formatShortDate(dueDate, today) }), icon: CalendarClock, field: <DateField value={dueDate ?? ''} today={today} min={date} future="ok" quick={false} onChange={(d) => setDue(d === '' ? null : d)} /> }]),
     ...(category === undefined
       ? []
       : [{ id: 'category', label: category.label, value: category.options.find((o) => o.id === categoryId)?.label ?? category.label, icon: Tag, field: <OptionPicker field={category} value={categoryId} onChange={setChosen} onClear={() => setChosen(null)} kinds={[side === 'owed' ? 'income' : 'expense']} /> }]),

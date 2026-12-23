@@ -12,7 +12,7 @@ import { useSheet } from '../../../app/registry/sheet';
 import { useToday } from '../../../app/state/day';
 import { isOpenAccount, type DebtSide, type DebtSummary, type Id, type Minor } from '../../../core';
 import { t as tGlobal, useT } from '../../../i18n';
-import { formatDateShort } from '../../../i18n/format';
+import { formatShortDate } from '../../../i18n/format';
 import { AmountText, Banner, DateField, EmptyState, Input, List, ListItem, Select, Skeleton } from '../../../ui';
 import { MoneyForm, type Extra } from '../components/MoneyForm';
 import { PersonPick } from '../components/PersonPick';
@@ -117,7 +117,7 @@ function Pay({ side, subject, name, meta, pendingMinor, first = [] }: { side: De
   const extras: Extra[] = [
     ...first,
     { id: 'account', label: t(side === 'owed' ? 'contacts.account.in' : 'contacts.account.out'), value: accounts.find((a) => a.id === accountId)?.name ?? '', icon: Wallet, field: <AccountPicker accounts={accounts} value={accountId} onChange={setPicked} /> },
-    { id: 'date', label: t('contacts.date'), value: date === today ? t('ui.date.today') : formatDateShort(date, today), icon: CalendarDays, field: <DateField value={date} today={today} quick onChange={(d) => d !== '' && setDate(d)} /> },
+    { id: 'date', label: t('contacts.date'), value: date === today ? t('ui.date.today') : formatShortDate(date, today), icon: CalendarDays, field: <DateField value={date} today={today} quick onChange={(d) => d !== '' && setDate(d)} /> },
     { id: 'note', label: t('contacts.note'), value: note.trim() === '' ? t('contacts.note.short') : note, icon: StickyNote, field: <Input value={note} maxLength={200} autoComplete="off" onChange={(e) => setNote(e.currentTarget.value)} /> },
     ...(loan ? [{ id: 'principal', label: t('debts.principal'), value: toDebt === null ? t('debts.principal.all') : t('debts.principal.some', { amount: money(toDebt) }), icon: TrendingDown, field: <MoneyInput value={toDebt} onChange={(m) => setToDebt(m)} placeholder={t('debts.principal.all')} /> }] : []),
   ];

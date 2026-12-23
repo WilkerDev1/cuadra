@@ -1,4 +1,4 @@
-import { useId, type ReactNode } from 'react';
+import { useId, type HTMLAttributes, type ReactNode, type Ref } from 'react';
 import { useT } from '../../i18n';
 import { cx } from '../lib';
 import { RowMark, type RowMarkState } from './RowMark';
@@ -37,6 +37,8 @@ export interface TableProps<R> {
   onRowClick?: (row: R) => void;
   /** Casillas en la primera columna. `mark` es `useSelection().mark`; `nameOf`, el nombre de la fila para el lector. */
   selection?: { mark: (key: string) => RowMarkState; toggleAll: () => void; nameOf: (row: R) => string };
+  /** Lo que una fila lleva de más en su `<tr>`: `useSortable().itemProps(id)`. */
+  rowProps?: (row: R) => HTMLAttributes<HTMLTableRowElement> & { ref?: Ref<HTMLTableRowElement> };
   /** Filas anuladas: tachadas y sin sumar. */
   isVoided?: (row: R) => boolean;
   /** Pie con doble raya (totales del grupo). */
@@ -50,7 +52,7 @@ export interface TableProps<R> {
 }
 
 /** Tabla densa con cabecera sticky; bajo 640px de contenedor se apila con etiquetas de `data-label`. */
-export function Table<R>({ variant = 'ledger', caption, hideCaption = true, columns, rows, rowKey, selectedKey, selection, onRowClick, isVoided, footer, dense, empty, scroll = true, className }: TableProps<R>) {
+export function Table<R>({ variant = 'ledger', caption, hideCaption = true, columns, rows, rowKey, selectedKey, selection, onRowClick, rowProps, isVoided, footer, dense, empty, scroll = true, className }: TableProps<R>) {
   const t = useT();
   const captionId = useId();
   const marked = selection === undefined ? 0 : rows.filter((r) => selection.mark(rowKey(r)).checked).length;
@@ -115,6 +117,7 @@ export function Table<R>({ variant = 'ledger', caption, hideCaption = true, colu
                         }
                       }
                 }
+                {...rowProps?.(row)}
               >
                 {selection === undefined ? null : (
                   <td className="ui-table__mark">

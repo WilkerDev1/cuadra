@@ -3,7 +3,7 @@ import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
 import { useMoneyFormat } from '../../../app/data/hooks';
 import { useToday } from '../../../app/state/day';
 import { useT } from '../../../i18n';
-import { formatDateShort } from '../../../i18n/format';
+import { formatShortDate } from '../../../i18n/format';
 import { AmountText, List, ListItem, type RowAction } from '../../../ui';
 import { debtLineLabel, statementLabel } from '../logic/people';
 import { usePlace } from '../use';
@@ -62,7 +62,7 @@ export function AccountLines({ lines, currency, label }: { lines: readonly Conta
       lines={lines.map((l, i) => ({
         key: `${l.date}-${i}`,
         title: statementLabel(l, t),
-        meta: formatDateShort(l.date, today),
+        meta: formatShortDate(l.date, today),
         down: l.chargeMinor === 0,
         minor: l.chargeMinor === 0 ? l.paymentMinor : l.chargeMinor,
         leftMinor: l.balanceMinor,
@@ -88,7 +88,7 @@ export function DebtLines({ debtId, lines, currency, label, locked }: { debtId: 
       lines={lines.map((l) => ({
         key: l.id,
         title: debtLineLabel(l, t),
-        meta: [formatDateShort(l.date, today), l.interestMinor > 0 ? t('debts.line.interest', { amount: money(l.interestMinor) }) : null].filter((x) => x !== null).join(' · '),
+        meta: [formatShortDate(l.date, today), l.interestMinor > 0 ? t('debts.line.interest', { amount: money(l.interestMinor) }) : null].filter((x) => x !== null).join(' · '),
         down: l.kind === 'payment',
         minor: l.amountMinor,
         leftMinor: l.balanceAfterMinor,

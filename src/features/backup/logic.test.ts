@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import type { TemplateFile } from '../../core';
 import { createTestCuadra } from '../../test/harness';
 import {
+  formatMoment,
   lastVerifiedAfterRestore,
+  nearlyFull,
   formatBytes,
   includeCount,
   localIsoDate,
@@ -26,6 +28,19 @@ describe('formatBytes', () => {
     expect(formatBytes(1_258_291)).toBe('1.2 MB');
     expect(formatBytes(1_258_291, 'es-ES')).toBe('1,2 MB');
     expect(formatBytes(-1)).toBe('—');
+  });
+});
+
+describe('formatMoment', () => {
+  it('la hora no se parte entre dos líneas', () => {
+    expect(formatMoment(new Date(2026, 11, 23, 8, 11).toISOString())).toMatch(/8:11\u00a0a\.\u00a0m\.$/);
+    expect(formatMoment('x')).toBe('—');
+  });
+});
+
+describe('nearlyFull', () => {
+  it('avisa desde el 80 % y calla si no se sabe', () => {
+    expect([null, 0.5, 0.79, 0.8, 1].map(nearlyFull)).toEqual([false, false, false, true, true]);
   });
 });
 

@@ -7,6 +7,8 @@ export interface DestinationDef {
   id: DestinationId;
   labelKey: string;
   icon: LucideIcon;
+  /** Parámetros de la dirección que sus pestañas se pasan una a otra: el periodo de Análisis. */
+  carries?: readonly string[];
 }
 
 export const DESTINATIONS: readonly DestinationDef[] = [
@@ -15,7 +17,7 @@ export const DESTINATIONS: readonly DestinationDef[] = [
   { id: 'upcoming', labelKey: 'common.dest.upcoming', icon: CalendarClock },
   { id: 'accounts', labelKey: 'common.dest.accounts', icon: Landmark },
   { id: 'people', labelKey: 'common.dest.people', icon: UsersRound },
-  { id: 'analysis', labelKey: 'common.dest.analysis', icon: ChartColumnBig },
+  { id: 'analysis', labelKey: 'common.dest.analysis', icon: ChartColumnBig, carries: ['periodo'] },
   { id: 'control', labelKey: 'common.dest.control', icon: ShieldCheck },
   { id: 'settings', labelKey: 'common.dest.settings', icon: Settings },
 ];

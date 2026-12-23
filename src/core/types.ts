@@ -642,7 +642,10 @@ export interface CashCount {
   differenceMinor: Minor;
   breakdown: Array<{ valueMinor: Minor; quantity: number }> | null;
   note: string;
+  /** El ajuste o, en un cierre del día, la venta. */
   adjustmentTransactionId: Id | null;
+  /** `day_sales`: lo que sobraba se anotó como la venta del día. */
+  mode: 'check' | 'day_sales';
   createdAt: Timestamp;
 }
 
@@ -727,6 +730,8 @@ export interface VerificationResult {
   /** Lo mismo con el saldo final. Puede ser lo único que cambió: un movimiento anterior al periodo. */
   printedBalanceMinor: Minor | null;
   currentBalanceMinor: Minor | null;
+  /** Cuentas de los libros que hoy dan otras cifras. null: el papel no traía los libros. */
+  booksChanged: number | null;
 }
 
 // ── Uso profesional (esquema 4). docs/PLAN-0.2.md §9 ─────────────────────────────────

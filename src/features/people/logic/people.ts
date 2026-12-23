@@ -2,7 +2,7 @@
 // preparan para enviar. El dinero llega sumado del núcleo; aquí no se suma ni se resta.
 import { addDays, lastDueDate, Money, nextOccurrence, type ContactBalance, type ContactStatementLine, type ContactSummary, type DebtLine, type DebtSide, type DebtSummary, type IsoDate, type Minor, type ScheduleRule } from '../../../core';
 import type { TFunction } from '../../../i18n';
-import { dayDiff, formatDateShort } from '../../../i18n/format';
+import { dayDiff, formatShortDate } from '../../../i18n/format';
 
 export type Standing = 'overdue' | 'pending' | 'clear';
 
@@ -39,10 +39,10 @@ export function groupPeople(items: readonly ContactSummary[]): PeopleGroup[] {
 export function dueText(due: IsoDate | null, today: IsoDate, t: TFunction): string | null {
   if (due === null) return null;
   const days = dayDiff(due, today);
-  if (days < 0) return days >= -30 ? t('contacts.due.late', { n: -days }) : t('contacts.due.was', { date: formatDateShort(due, today) });
+  if (days < 0) return days >= -30 ? t('contacts.due.late', { n: -days }) : t('contacts.due.was', { date: formatShortDate(due, today) });
   if (days === 0) return t('contacts.due.today');
   if (days === 1) return t('contacts.due.tomorrow');
-  return t('contacts.due.on', { date: formatDateShort(due, today) });
+  return t('contacts.due.on', { date: formatShortDate(due, today) });
 }
 
 /** Una línea de la cuenta. Lo que escribió la persona («Arroz y aceite») dice más que «Cargo». */

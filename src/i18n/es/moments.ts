@@ -12,4 +12,7 @@ export default {
   invoice_paid: 'Factura n.º {number} cobrada',
   debt_settled: 'Saldada',
   setup_done: 'Todo listo para anotar',
+  cash_matched: 'La caja cuadra',
+  statement_balanced: 'Diferencia cero',
+  statement_done: '{name} conciliada hasta el {date}',
 } as const;

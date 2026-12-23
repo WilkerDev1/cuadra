@@ -11,7 +11,7 @@ import { useToday } from '../../../app/state/day';
 import { useListKeys } from '../../../app/state/useListKeys';
 import type { DebtSide, DebtSummary } from '../../../core';
 import { useT } from '../../../i18n';
-import { formatDateShort } from '../../../i18n/format';
+import { formatShortDate } from '../../../i18n/format';
 import { AmountText, Banner, Button, cx, EmptyState, InOut, ListGroup, ListItem, PageHeader, Skeleton, Table, type TableColumn } from '../../../ui';
 import { debtStanding, dueText, groupDebts, isRealDebt } from '../logic/people';
 import { linkIn, sideWord, usePlace } from '../use';
@@ -52,7 +52,7 @@ export function Component() {
     const standing = debtStanding(d, today);
     if (standing === 'closed') return t(`debts.as.${d.settledAs ?? 'paid'}`);
     if (standing === 'clear') return t('debts.zero');
-    return dueText(d.dueDate, today, t) ?? (d.lastEntryDate === null ? '' : t('contacts.last', { date: formatDateShort(d.lastEntryDate, today) }));
+    return dueText(d.dueDate, today, t) ?? (d.lastEntryDate === null ? '' : t('contacts.last', { date: formatShortDate(d.lastEntryDate, today) }));
   };
   const columns: TableColumn<DebtSummary>[] = [
     { key: 'name', header: t('debts.one'), grow: true, render: (d) => <a className="ppl-link truncate" {...linkIn(open(`deudas/${d.id}`))}>{d.name}</a> },

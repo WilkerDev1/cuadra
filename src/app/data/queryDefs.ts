@@ -9,7 +9,9 @@ import type {
   Id,
   Profile,
   IsoDate,
+  EntityRef,
   TableName,
+  TryingChange,
   TxFilter,
   TxSort,
   ViewRecipe,
@@ -49,6 +51,16 @@ export const GOAL_TABLES: TableName[] = ['goals', 'goal_moves'];
 export const UPCOMING_TABLES: TableName[] = [
   'transactions', 'transaction_groups', 'accounts', 'schedules', 'schedule_field_values', 'schedule_occurrences', 'debts', 'debt_entries', 'card_terms', 'goals', 'goal_moves', 'settings',
 ];
+/** Un conteo y con qué se compara. */
+const CASH_TABLES: TableName[] = ['cash_counts', 'transactions', 'accounts'];
+/** Una conciliación: lo del banco, lo del libro y lo que el libro propone para lo que falta. */
+const STATEMENT_TABLES: TableName[] = [
+  'statements', 'statement_lines', 'statement_items', 'transactions', 'transaction_field_values', 'transaction_groups', 'accounts', 'schedules', 'schedule_occurrences', 'debts', 'debt_entries', 'field_options',
+];
+/** Todo lo que puede colgar de un movimiento, o prohibirle algo. */
+const RELATED_TABLES: TableName[] = [
+  'transactions', 'transaction_groups', 'accounts', 'batches', 'schedules', 'schedule_occurrences', 'debts', 'debt_entries', 'invoices', 'invoice_payments', 'statements', 'statement_items', 'cash_counts', 'period_closings', 'goals', 'field_options',
+];
 /** Lo que mueve una deuda, una factura o la ficha de alguien. */
 export const PEOPLE_TABLES: TableName[] = [
   'contacts', 'fields', 'field_options', 'debts', 'debt_entries', 'debt_entry_taxes', 'transactions', 'transaction_taxes', 'transaction_field_values', 'transaction_groups', 'accounts',
@@ -83,6 +95,21 @@ export const queryDefs = {
     def(['accounts.list', ws, opts?.includeArchived ?? false, opts?.asOf ?? null], ['accounts', 'transactions', ...GOAL_TABLES], (c) =>
       c.accounts.list(ws, opts),
     ),
+  /** Las cuentas con lo que hay que saber de cada una: qué queda disponible, si alcanza y cuándo se contó o se concilió. */
+  accountsOverview: (ws: Id) => def(['accounts.overview', ws], [...UPCOMING_TABLES, 'cash_counts', 'statements'], (c) => c.accounts.overview(ws)),
+  archiveCheck: (ws: Id, accountId: Id) => def(['accounts.archiveCheck', ws, accountId], [...UPCOMING_TABLES, 'statements'], (c) => c.accounts.archiveCheck(accountId)),
+  cashExpected: (ws: Id, accountId: Id) => def(['cash.expected', ws, accountId], CASH_TABLES, (c) => c.cash.expected(accountId)),
+  /** Lo contado frente al libro, sin guardar. */
+  cashCompare: (ws: Id, accountId: Id, countedMinor: number) => def(['cash.compare', ws, accountId, countedMinor], [...CASH_TABLES, 'transaction_field_values', 'debt_entries', 'fields', 'field_options'], (c) => c.cash.compare(accountId, countedMinor)),
+  cashExplain: (ws: Id, accountId: Id, differenceMinor: number) => def(['cash.explain', ws, accountId, differenceMinor], CASH_TABLES, (c) => c.cash.explain(accountId, differenceMinor)),
+  cashDeposit: (ws: Id, accountId: Id) => def(['cash.deposit', ws, accountId], CASH_TABLES, (c) => c.cash.deposit(accountId)),
+  cashCount: (ws: Id, id: Id) => def(['cash.get', ws, id], CASH_TABLES, (c) => c.cash.get(id)),
+  cashCounts: (ws: Id, accountId: Id) => def(['cash.list', ws, accountId], CASH_TABLES, (c) => c.cash.list(ws, { accountId })),
+  statement: (ws: Id, id: Id) => def(['reconciliation.get', ws, id], STATEMENT_TABLES, (c) => c.reconciliation.get(id)),
+  openStatement: (ws: Id, accountId: Id) => def(['reconciliation.current', ws, accountId], STATEMENT_TABLES, (c) => c.reconciliation.current(accountId)),
+  statements: (ws: Id, accountId: Id) => def(['reconciliation.history', ws, accountId], ['statements', 'statement_lines', 'statement_items', 'accounts'], (c) => c.reconciliation.history(accountId)),
+  /** Qué tiene alrededor una cosa y, de un movimiento, qué no se le puede hacer. */
+  relations: (ws: Id, ref: EntityRef) => def(['relations.of', ws, ref], RELATED_TABLES, (c) => c.relations.of(ref)),
   balances: (ws: Id, opts?: { asOf?: IsoDate }) =>
     def(['queries.balances', ws, opts?.asOf ?? null], ['accounts', 'transactions'], (c) => c.queries.balances(ws, opts)),
   balanceSeries: (ws: Id, input: { accountIds?: Id[]; period: DateRange; unit: 'day' | 'month' }) =>
@@ -149,8 +176,11 @@ export const queryDefs = {
     ),
   goals: (ws: Id, opts?: { includeClosed?: boolean; accountId?: Id }) =>
     def(['goals.list', ws, opts ?? null], GOAL_TABLES, (c) => c.goals.list(ws, opts)),
+  budgetProposal: (ws: Id, month: string) =>
+    def(['budgets.propose', ws, month], [...TX_TABLES, 'budget_lines'], (c) => c.budgets.propose(ws, { from: 'median', month, direction: 'out' })),
+  goalsOverview: (ws: Id) => def(['goals.overview', ws], [...GOAL_TABLES, 'accounts', 'transactions'], (c) => c.goals.overview(ws)),
   goal: (ws: Id, id: Id) => def(['goals.get', ws, id], GOAL_TABLES, (c) => c.goals.get(id)),
-  /** Fotos y PDF de un movimiento, sin su contenido (ese se pide de uno en uno con attachments.read). */
+  /** Fotos y PDF de un movimiento, sin su contenido (ese se pide de uno en uno). */
   attachments: (ws: Id, transactionId: Id) =>
     def(['attachments.list', ws, transactionId], ['attachments', 'transaction_groups'], (c) => c.attachments.list(transactionId)),
   attachmentUsage: () => def(['attachments.usage', undefined], ['attachments'], (c) => c.attachments.usage()),
@@ -179,7 +209,22 @@ export const queryDefs = {
   /** Lo que queda por poner tras contestarlas. */
   setupTasks: (ws: Id) =>
     def(['profile.tasks', ws], ['settings', 'accounts', 'transactions', 'field_options', 'schedules', 'schedule_field_values', 'subscriptions', 'card_terms', 'sans'], (c) => c.profile.tasks(ws)),
-  payday: (ws: Id) => def(['payday.get', ws], UPCOMING_TABLES, (c) => c.payday.get(ws)),
+  /** `days`: hasta cuándo mirar si no hay un ingreso fijo por delante. */
+  payday: (ws: Id, days?: number) => def(['payday.get', ws, days ?? null], UPCOMING_TABLES, (c) => c.payday.get(ws, days === undefined ? {} : { days })),
+  schedules: (ws: Id) => def(['schedules.list', ws], UPCOMING_TABLES, (c) => c.schedules.list(ws, { includeEnded: true })),
+  schedule: (ws: Id, id: Id) => def(['schedules.get', ws, id], UPCOMING_TABLES, (c) => c.schedules.get(id)),
+  agenda: (ws: Id, range: { from: IsoDate; to: IsoDate }) => def(['schedules.agenda', ws, range], UPCOMING_TABLES, (c) => c.schedules.agenda(ws, range)),
+  /** Lo que se repite en lo anotado y todavía no es un fijo. */
+  scheduleIdeas: (ws: Id) => def(['schedules.suggest', ws], UPCOMING_TABLES, (c) => c.schedules.suggest(ws)),
+  /** Fechas pendientes que ya parecen anotadas a mano. */
+  noted: (ws: Id) => def(['schedules.noted', ws], UPCOMING_TABLES, (c) => c.schedules.noted(ws)),
+  forecast: (ws: Id, opts: { days: 30 | 60 | 90; trying?: TryingChange }) => def(['forecast.get', ws, opts], UPCOMING_TABLES, (c) => c.forecast.get(ws, opts)),
+  monthlyFixed: (ws: Id) => def(['forecast.monthly', ws], UPCOMING_TABLES, (c) => c.forecast.monthly(ws)),
+  /** Deudas sin saldar de un lado: las que un fijo puede ir pagando. */
+  openDebts: (ws: Id, side: 'owe' | 'owed') => def(['debts.list', ws, side], UPCOMING_TABLES, (c) => c.debts.list(ws, { side })),
+  /** Lo que se puede repartir ahora: un ingreso fijo recién llegado, o el que se diga. */
+  allocation: (ws: Id, transactionId?: Id) =>
+    def(['allocation.propose', ws, transactionId ?? null], UPCOMING_TABLES, (c) => c.allocation.propose(ws, transactionId === undefined ? {} : { transactionId })),
   subscriptions: (ws: Id) => def(['subscriptions.overview', ws], ['subscriptions', 'schedules', 'schedule_occurrences', 'transactions', 'transaction_groups'], (c) => c.subscriptions.overview(ws)),
   subscriptionIdeas: (ws: Id) => def(['subscriptions.suggest', ws], ['subscriptions', 'schedules', 'transactions', 'accounts', 'settings'], (c) => c.subscriptions.suggest(ws)),
   smallSpend: (ws: Id, range: { from: IsoDate; to: IsoDate }, limit?: number) =>

@@ -12,7 +12,7 @@ import { hrefFor, hrefOf } from '../../../app/registry/links';
 import { useToday } from '../../../app/state/day';
 import type { InvoiceDetail, InvoiceDocument } from '../../../core';
 import { useT } from '../../../i18n';
-import { formatDate, formatDateShort } from '../../../i18n/format';
+import { formatDate, formatShortDate } from '../../../i18n/format';
 import { AmountText, Banner, Button, DetailData, DetailSection, IconButton, List, ListItem, Menu, PageHeader, Skeleton, type DetailRow, type MenuItem } from '../../../ui';
 import { PaperActions } from '../components/PaperActions';
 import { StateWord } from '../components/StateWord';
@@ -85,7 +85,7 @@ function Document({ i, doc }: { i: InvoiceDetail; doc: InvoiceDocument }) {
                 <ListItem
                   key={p.entryId}
                   title={p.creditNote === null ? t('invoices.payment') : invoiceTitle(p.creditNote, t)}
-                  meta={formatDateShort(p.date, today)}
+                  meta={formatShortDate(p.date, today)}
                   trailing={<AmountText minor={p.amountMinor} currency={currency} neutral />}
                   {...(p.creditNote !== null ? open(`facturas/${p.creditNote.id}`) : p.transactionId !== null ? open(`movimientos/${p.transactionId}`) : {})}
                 />
@@ -98,7 +98,7 @@ function Document({ i, doc }: { i: InvoiceDetail; doc: InvoiceDocument }) {
           <DetailSection title={t(i.kind === 'quote' ? 'invoices.title' : 'invoices.credits')}>
             <List label={t('invoices.credits')}>
               {born.map((x) => (
-                <ListItem key={x.id} title={invoiceTitle(x, t)} meta={x.status === 'draft' ? t('invoices.state.draft') : formatDateShort(x.issueDate, today)} voided={x.status === 'voided'} trailing={<AmountText minor={x.totalMinor} currency={currency} neutral />} {...open(x.status === 'draft' ? `facturas/${x.id}/editar` : `facturas/${x.id}`)} />
+                <ListItem key={x.id} title={invoiceTitle(x, t)} meta={x.status === 'draft' ? t('invoices.state.draft') : formatShortDate(x.issueDate, today)} voided={x.status === 'voided'} trailing={<AmountText minor={x.totalMinor} currency={currency} neutral />} {...open(x.status === 'draft' ? `facturas/${x.id}/editar` : `facturas/${x.id}`)} />
               ))}
             </List>
           </DetailSection>

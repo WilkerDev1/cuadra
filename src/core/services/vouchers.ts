@@ -43,6 +43,7 @@ const COLUMN_OF = {
   otherTaxesMinor: 'other_taxes_minor',
   tipMinor: 'tip_minor',
   vatToCostMinor: 'vat_to_cost_minor',
+  source: 'source',
 } as const satisfies Record<Exclude<keyof VoucherDetails, 'extra'>, keyof VoucherRecord>;
 const MONEY = ['goodsMinor', 'servicesMinor', 'selectiveMinor', 'otherTaxesMinor', 'tipMinor', 'vatToCostMinor'] as const;
 
@@ -144,6 +145,7 @@ function cleanDetails(d: VoucherDetails): VoucherDetails {
     const v = d[k];
     if (v != null && (!Number.isInteger(v) || v < 1 || v > 99)) throw new DomainError('invalid_amount', { field: k, amount: v });
   }
+  if (d.source !== undefined && !['typed', 'qr', 'xml'].includes(d.source)) throw new DomainError('invalid_amount', { field: 'source', amount: d.source });
   if (d.extra !== undefined) assertExtra(d.extra);
   if (d.modifies != null) out.modifies = d.modifies.trim() === '' ? null : requireVoucherNumber(d.modifies);
   return out;
@@ -280,7 +282,7 @@ export function createVouchersService(deps: CoreDeps, transactions: Pick<Transac
           if (old !== now) changes.push({ key: 'extra', column: 'details', old, new: now });
         }
         if (changes.length === 0) return;
-        if (v.source === 'invoice' && changes.some((c) => c.key === 'docDate')) throw new DomainError('invoice_issued', { id });
+        if (v.source === 'invoice' && changes.some((c) => c.key === 'docDate' || c.key === 'source')) throw new DomainError('invoice_issued', { id });
         await ctx.tx.run(`UPDATE vouchers SET ${changes.map((c) => `${c.column} = ?`).join(', ')}, updated_at = ? WHERE id = ?`, [...changes.map((c) => c.new), now, id]);
         ctx.touch('vouchers');
         await record(ctx, v, { action: 'edit', message: 'audit.voucher.edit', params: labelOf(v), changes: changes.map((c) => ({ entityId: id, path: c.column, old: c.old, new: c.new })) });

@@ -5,7 +5,8 @@
 // - 'pending' es una fecha que debía registrarse sola y espera a la persona (eran demasiadas, algo lo impidió, o
 //   se recuperó tras omitirla). Desde ahí nunca se registra sola.
 // - Registrar es definitivo para la fecha: si después se anula el movimiento, la fecha no vuelve a pedirse sola. A
-//   mano sí se puede registrar de nuevo, o enlazar con el movimiento que se anotó en su lugar.
+//   mano sí se puede registrar de nuevo, o enlazar con el movimiento que se anotó en su lugar. Deshacer (`undo`) es otra
+//   cosa: no se pagó, así que anula lo registrado y vuelve a pedir la fecha.
 // - Quien ya anotó el pago no lo anota otra vez: `link` da la fecha por registrada con ese movimiento.
 import { addDays, diffDays } from '../dates';
 import { DomainError, isDomainError, type ErrorCode } from '../errors';
@@ -68,6 +69,8 @@ import {
   resolveForeignAccounts,
   type WorkspaceContext,
 } from './validation';
+import { readWsSetting, writeWsSetting } from './settings';
+import { pastAction, voidMovements } from './undo';
 import { requireWorkspace } from './workspaces';
 
 /** Con más vencidas que estas a la vez, los automáticos no se registran solos: se pregunta en bloque. */
@@ -189,8 +192,10 @@ export interface SchedulesService {
   pause(id: Id): Promise<Mutation<ScheduleView>>;
   /** Lo que cayó durante la pausa se da por omitido; lo de hoy sigue pendiente. */
   resume(id: Id): Promise<Mutation<ScheduleView>>;
-  /** Para siempre. Lo registrado se queda; lo pendiente deja de pedirse. */
+  /** Lo registrado se queda; lo pendiente deja de pedirse. */
   end(id: Id): Promise<Mutation<ScheduleView>>;
+  /** Vuelve a ponerlo en marcha. Lo que cayó mientras estuvo terminado se da por omitido. */
+  reopen(id: Id): Promise<Mutation<ScheduleView>>;
   /**
    * Lo que entra y sale entre dos fechas: fijos sin resolver, movimientos ya anotados con fecha futura y deudas con
    * vencimiento. Las atrasadas van primero, y salen siempre que la ventana incluya hoy.
@@ -212,13 +217,31 @@ export interface SchedulesService {
   /** Vuelve a pedirla. Espera confirmación aunque el fijo sea automático. */
   unskip(scheduleId: Id, dueDate: IsoDate): Promise<Mutation<Occurrence>>;
   /**
+   * Deshace una acción de registrar, enlazar u omitir (`auditActionId`), de una fecha o de varias, y vuelve a pedirlas.
+   * Lo registrado se anula; lo enlazado sigue anotado y pierde el abono que se le añadió. Lo que ya cambió se salta.
+   */
+  undo(actionId: Id): Promise<Mutation<BulkResult<OccurrenceRef>>>;
+  /**
    * Registra los automáticos vencidos y dice qué falta por decidir. Se llama al abrir y al cambiar de día; repetirla
    * o llamarla desde dos pestañas a la vez no duplica nada.
    */
   runDue(workspaceId: Id): Promise<RunDueResult>;
   /** Movimientos que se repiten y podrían ser fijos. Pocas y seguras; `draft` va directo a create(). */
   suggest(workspaceId: Id): Promise<ScheduleSuggestion[]>;
+  /** No volver a proponerlo. `on: false` lo vuelve a proponer. */
+  dismiss(workspaceId: Id, key: string, on?: boolean): Promise<void>;
+  /** Fechas pendientes que ya están anotadas a mano, casi seguro. Solo propone: `link` las enlaza. */
+  noted(workspaceId: Id): Promise<NotedDate[]>;
 }
+
+/** Una fecha pendiente y el movimiento que parece cumplirla. */
+export interface NotedDate extends OccurrenceRef {
+  transaction: Pick<Transaction, 'id' | 'date' | 'amountMinor' | 'description'>;
+}
+const UNDOABLE = ['post', 'auto', 'post_many', 'link', 'skip', 'skip_many'].map((verb) => `audit.schedule.${verb}`);
+const MAX_DISMISSED = 200;
+/** Más atrás no se busca si algo atrasado ya se anotó. */
+const NOTED_DAYS = 120;
 
 // ── Estado del espacio (lo comparten la agenda, runDue y la proyección) ──────────────
 
@@ -264,10 +287,11 @@ function issueOf(st: UpcomingState, s: Schedule): ErrorCode | null {
 }
 
 function reasonOf(st: UpcomingState, s: Schedule, o: RuleOccurrence, row: OccurrenceRow | undefined): AgendaReason | null {
+  // Antes que nada: en pausa no se paga ni resta, aunque además su mes esté cerrado o su cuenta archivada.
+  if (s.pausedAt !== null) return 'paused';
   const issue = issueOf(st, s);
   if (issue !== null) return issue;
   if (st.closed !== null && o.date <= st.closed) return 'period_closed';
-  if (s.pausedAt !== null) return 'paused';
   if (s.amountIsEstimate) return 'estimate';
   if (s.mode === 'confirm') return 'confirm';
   const debt = s.debtId === null ? undefined : st.debts.get(s.debtId);
@@ -342,7 +366,8 @@ export function debtItems(st: UpcomingState, scheduled: readonly ScheduleAgendaI
   const out: ScheduleAgendaItem[] = [];
   for (const d of st.debts.values()) {
     if (d.settledAt !== null || d.balanceMinor <= 0) continue;
-    const planned = scheduled.filter((it) => it.debtId === d.id);
+    // En pausa no se paga: no cubre nada, y la deuda sigue pidiéndose.
+    const planned = scheduled.filter((it) => it.debtId === d.id && it.reason !== 'paused');
     let used: Minor = 0;
     for (const part of dueParts(st, d)) {
       if (part.date > to) break;
@@ -474,6 +499,15 @@ function normalizeRule(input: ScheduleRuleInput): ScheduleRule {
   assertRule(rule);
   // Los días quedan escritos: cambiar luego startDate no los mueve sin querer.
   return { ...rule, days: rule.freq === 'week' || rule.freq === 'month' ? ruleDays(rule) : null };
+}
+/** La regla que queda al cambiarla, y las fechas que ya cubre lo resuelto con la vieja. La misma para guardar y para probar. */
+export function patchRule(prev: ScheduleRule, patch: Partial<ScheduleRule>, rows: OccurrenceRows, today: IsoDate): { rule: ScheduleRule; covered: IsoDate[] } {
+  const freqChanged = patch.freq !== undefined && patch.freq !== prev.freq;
+  const wanted = normalizeRule({ ...prev, ...(freqChanged ? { days: null } : {}), ...patch });
+  const resolved = new Set([...rows].filter(([, r]) => r.status !== 'pending').map(([due]) => due));
+  const next = rebaseRule(prev, wanted, resolved, today);
+  assertRule(next.rule);
+  return next;
 }
 function assertRule(rule: ScheduleRule): void {
   const field = invalidRuleField(rule);
@@ -799,7 +833,7 @@ export function createSchedulesService(deps: CoreDeps): SchedulesService {
   /** pause, resume y end: una marca, su acción y lo que haga falta de paso. Si ya está así, no hace nada. */
   async function mark(
     id: Id,
-    verb: 'pause' | 'resume' | 'end',
+    verb: 'pause' | 'resume' | 'end' | 'reopen',
     apply: (ctx: UowCtx, s: Schedule, now: string) => Promise<{ column: 'paused_at' | 'ended_at'; value: string | null; params: Record<string, unknown> } | null>,
   ): Promise<Mutation<ScheduleView>> {
     const workspaceId = await workspaceOf(id);
@@ -811,9 +845,9 @@ export function createSchedulesService(deps: CoreDeps): SchedulesService {
         const old = change.column === 'paused_at' ? s.pausedAt : s.endedAt;
         await ctx.tx.run(`UPDATE schedules SET ${change.column} = ?, updated_at = ? WHERE id = ?`, [change.value, now, id]);
         ctx.touch('schedules');
-        const message = { pause: 'audit.schedule.pause', resume: 'audit.schedule.resume', end: 'audit.schedule.end' }[verb];
+        const message = { pause: 'audit.schedule.pause', resume: 'audit.schedule.resume', end: 'audit.schedule.end', reopen: 'audit.schedule.reopen' }[verb];
         await record(ctx, s, {
-          action: verb,
+          action: verb === 'reopen' ? 'resume' : verb,
           message,
           params: { description: s.description, ...change.params },
           changes: [{ entityId: id, path: change.column, old, new: change.value }],
@@ -928,13 +962,7 @@ export function createSchedulesService(deps: CoreDeps): SchedulesService {
         for (const [f, v] of Object.entries(normalizeValues(patch.values))) values[f] = v;
         let covered: IsoDate[] = [];
         let rule = prev.rule;
-        if (patch.rule !== undefined) {
-          const freqChanged = patch.rule.freq !== undefined && patch.rule.freq !== prev.rule.freq;
-          const wanted = normalizeRule({ ...prev.rule, ...(freqChanged ? { days: null } : {}), ...patch.rule });
-          const resolved = new Set([...rows].filter(([, r]) => r.status !== 'pending').map(([due]) => due));
-          ({ rule, covered } = rebaseRule(prev.rule, wanted, resolved, today()));
-          assertRule(rule);
-        }
+        if (patch.rule !== undefined) ({ rule, covered } = patchRule(prev.rule, patch.rule, rows, today()));
         const next: Schedule = {
           ...prev,
           kind,
@@ -950,6 +978,9 @@ export function createSchedulesService(deps: CoreDeps): SchedulesService {
           mode: estimate ? 'confirm' : (patch.mode ?? prev.mode),
         };
         await assertSchedule(ctx.tx, ws, next, prev);
+        if (next.kind !== 'expense' && (await ctx.tx.get('SELECT 1 FROM subscriptions WHERE schedule_id = ? AND unmarked_at IS NULL', [id])) !== undefined) {
+          throw new DomainError('schedule_invalid', { field: 'kind' });
+        }
         const changes = diffSchedule(prev, next);
         if (changes.length === 0) return viewOf(ctx.tx, prev);
         const ruleChanged = changes.some((c) => c.path === 'rule');
@@ -999,6 +1030,13 @@ export function createSchedulesService(deps: CoreDeps): SchedulesService {
         if (s.endedAt !== null) return null;
         const pending = openOccurrences(s, rowsOf(await loadOccurrences(ctx.tx, { scheduleId: id }), id), today()).length;
         return { column: 'ended_at', value: now, params: { pending } };
+      }),
+
+    reopen: (id) =>
+      mark(id, 'reopen', async (ctx, s) => {
+        if (s.endedAt === null) return null;
+        const skipped = await skipIdleDates(ctx, s, localDay(s.endedAt), today());
+        return { column: 'ended_at', value: null, params: { skipped } };
       }),
 
     async agenda(workspaceId, range) {
@@ -1146,6 +1184,53 @@ export function createSchedulesService(deps: CoreDeps): SchedulesService {
       });
     },
 
+    async undo(actionId) {
+      const past = await pastAction(deps.driver, actionId, UNDOABLE);
+      return mutate(deps, past.workspaceId, 'schedules.undo', async (ctx) => {
+        const st = await loadUpcoming(ctx.tx, past.workspaceId, today(), { includeEnded: true });
+        const linked = past.message === 'audit.schedule.link';
+        const open = past.lines.flatMap((l): Array<OccurrenceRef & { row: OccurrenceRow }> => {
+          if (l.entityId === null || !l.path.startsWith('occurrence:')) return [];
+          const dueDate = l.path.slice('occurrence:'.length);
+          const row = rowsOf(st.rows, l.entityId).get(dueDate);
+          // Si desde entonces pasó otra cosa con ella, ya no es esto lo que hay que deshacer.
+          const same = row !== undefined && (l.new === 'skipped' ? row.status === 'skipped' : row.status === 'posted' && (row.transactionId === l.new || !linked));
+          return same ? [{ scheduleId: l.entityId, dueDate, row }] : [];
+        });
+        if (open.length === 0) return { done: [], failed: [] };
+        const changes: AuditRecordInput['changes'] = [];
+        if (linked) {
+          // El movimiento ya estaba: solo se quita el abono que añadió enlazarlo.
+          const entries = past.lines.filter((l) => l.path.startsWith('entry:'));
+          for (const l of entries) {
+            const debt = await requireDebt(ctx.tx, l.entityId as Id);
+            if (debt.settledAt !== null) throw new DomainError('debt_settled', { debtId: debt.id });
+            assertOpenDates(st.closed, [(l.new as { date: IsoDate }).date]);
+            await ctx.tx.run('UPDATE debt_entries SET voided_at = ? WHERE id = ? AND voided_at IS NULL', [ctx.clock.now().toISOString(), l.path.slice('entry:'.length)]);
+            ctx.touch('debt_entries');
+            changes.push({ entityId: debt.id, path: l.path, old: 'active', new: 'voided' });
+          }
+        } else {
+          changes.push(...(await voidMovements(ctx, st.closed, open.flatMap((o) => o.row.transactionId ?? []))));
+        }
+        await writeOccurrences(ctx, open.map((o) => ({ ...pick(o), status: 'pending' })));
+        changes.unshift(...open.map((o) => occurrenceLine(o, o.row.transactionId ?? o.row.status, 'pending')));
+        const one = open.length === 1 ? st.schedules.find((s) => s.id === open[0]!.scheduleId)! : null;
+        await ctx.audit.record(ctx.tx, {
+          workspaceId: past.workspaceId,
+          action: 'restore',
+          entityType: 'schedule',
+          entityId: one?.id ?? null,
+          accountId: one?.accountId ?? null,
+          batchId: null,
+          message: 'audit.schedule.undo',
+          params: { count: open.length, ...(one === null ? {} : { description: one.description, dueDate: open[0]!.dueDate }) },
+          changes,
+        });
+        return { done: open.map(pick), failed: [] };
+      });
+    },
+
     async runDue(workspaceId) {
       const first = await readTx(deps, async (tx) => {
         const ws = await requireWorkspace(tx, workspaceId);
@@ -1182,7 +1267,44 @@ export function createSchedulesService(deps: CoreDeps): SchedulesService {
     },
 
     async suggest(workspaceId) {
-      return readTx(deps, async (tx) => suggestSchedules(tx, await loadWorkspaceContext(tx, workspaceId), today()));
+      return readTx(deps, async (tx) =>
+        suggestSchedules(tx, await loadWorkspaceContext(tx, workspaceId), today(), { except: await readWsSetting(tx, workspaceId, 'schedules.dismissed') }),
+      );
+    },
+
+    async dismiss(workspaceId, key, on = true) {
+      await mutate(deps, workspaceId, 'schedules.dismiss', async (ctx) => {
+        await requireWorkspace(ctx.tx, workspaceId);
+        const others = (await readWsSetting(ctx.tx, workspaceId, 'schedules.dismissed')).filter((k) => k !== key);
+        await writeWsSetting(ctx, workspaceId, 'schedules.dismissed', on ? [...others, key].slice(-MAX_DISMISSED) : others);
+      });
+    },
+
+    async noted(workspaceId) {
+      return readTx(deps, async (tx) => {
+        const st = await loadUpcoming(tx, workspaceId, today());
+        const from = addDays(st.today, -NOTED_DAYS);
+        const pending = scheduleItems(st, addDays(st.today, LINK_DAYS)).filter((it) => it.reason !== 'paused' && it.date >= from) as LinkableItem[];
+        if (pending.length === 0) return [];
+        const rows = await tx.all<{ id: Id; kind: ScheduleKind; account_id: Id; to_account_id: Id | null; amount_minor: number; date: IsoDate; description: string }>(
+          `SELECT t.id, t.kind, t.account_id, t2.account_id AS to_account_id, t.amount_minor, t.date, t.description
+           FROM transactions t LEFT JOIN transactions t2 ON t2.transfer_group_id = t.transfer_group_id AND t2.id <> t.id
+           WHERE t.workspace_id = ? AND t.date BETWEEN ? AND ? AND t.status = 'active' AND t.kind <> 'opening'
+             AND NOT (t.kind = 'transfer' AND t.direction = 'in')
+             AND NOT EXISTS (SELECT 1 FROM schedule_occurrences o WHERE o.transaction_id = t.id)
+             AND NOT EXISTS (SELECT 1 FROM transaction_groups g WHERE g.transaction_id = t.id)
+           ORDER BY t.date, t.id`,
+          [workspaceId, addDays(pending.reduce((min, it) => (it.date < min ? it.date : min), st.today), -LINK_DAYS), st.today],
+        );
+        const out = new Map<string, NotedDate>();
+        for (const r of rows) {
+          const amountMinor = Number(r.amount_minor);
+          const [best] = matchSchedules({ kind: r.kind, accountId: r.account_id, toAccountId: r.to_account_id, amountMinor, date: r.date, description: r.description }, pending);
+          if (best === undefined || !best.clear || out.has(best.item.key)) continue;
+          out.set(best.item.key, { scheduleId: best.item.scheduleId, dueDate: best.item.dueDate, transaction: { id: r.id, date: r.date, amountMinor, description: r.description } });
+        }
+        return pending.flatMap((it) => out.get(it.key) ?? []);
+      });
     },
   };
 }

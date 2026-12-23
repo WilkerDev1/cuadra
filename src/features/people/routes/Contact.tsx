@@ -14,7 +14,7 @@ import { hrefOf } from '../../../app/registry/links';
 import { useToday } from '../../../app/state/day';
 import { formatTaxId, guessTaxId, MAX_CREDIT_DAYS, nextOccurrence, type ContactDetail } from '../../../core';
 import { useT } from '../../../i18n';
-import { formatDateShort } from '../../../i18n/format';
+import { formatShortDate } from '../../../i18n/format';
 import { AmountText, Banner, Button, Detail, DetailData, DetailSection, List, ListItem, Progress, Skeleton, type DetailAction, type DetailRow, type MenuItem } from '../../../ui';
 import { AccountLines } from '../components/AccountLines';
 import { InvoiceList } from '../components/InvoiceList';
@@ -124,7 +124,7 @@ function Person({ c }: { c: ContactDetail }) {
           <List label={t('contacts.schedules')}>
             {c.schedules.map((s) => {
               const next = nextOccurrence(s.rule, today)?.date;
-              return <ListItem key={s.id} title={s.description} {...(next === undefined ? {} : { meta: t('contacts.next', { date: formatDateShort(next, today) }) })} trailing={<AmountText minor={s.amountMinor} currency={currency} neutral />} />;
+              return <ListItem key={s.id} title={s.description} {...(next === undefined ? {} : { meta: t('contacts.next', { date: formatShortDate(next, today) }) })} trailing={<AmountText minor={s.amountMinor} currency={currency} neutral />} />;
             })}
           </List>
         </DetailSection>

@@ -179,3 +179,13 @@ textarea.ui-edit__input { resize: vertical; field-sizing: content; min-block-siz
 .ui-changes { display: grid; gap: var(--s-3); margin: 0; padding: 0; list-style: none; font: var(--type-body-sm); }
 .ui-changes > li { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr); gap: var(--s-3); overflow-wrap: anywhere; }
 .ui-changes time { color: var(--c-on-surface-variant); }
+
+/* ---------- Medida: cuánto de un tope o de una meta ---------- */
+.ui-meter { position: relative; display: block; block-size: 0.5rem; border-radius: var(--shape-full); overflow: hidden; background: var(--c-surface-container-highest); --mt: var(--c-primary); }
+.ui-meter--warn { --mt: var(--c-warn); }
+.ui-meter--over { --mt: var(--c-out); }
+.ui-meter > span { position: absolute; inset: 0; inline-size: calc(var(--v) * 100%); min-inline-size: 0; border-radius: inherit; }
+.ui-meter__done { background: var(--mt); transition: inline-size var(--motion-spatial); }
+.ui-meter > .ui-meter__pending { inline-size: calc(var(--p) * 100%); background: repeating-linear-gradient(135deg, var(--mt) 0 1.5px, color-mix(in srgb, var(--mt) 22%, transparent) 1.5px 5px); transition: inline-size var(--motion-spatial); }
+@media (prefers-reduced-motion: reduce) { .ui-meter > span { transition: none; } }
+@media (forced-colors: active) { .ui-meter { border: 1px solid CanvasText; } .ui-meter__done { background: CanvasText; } }

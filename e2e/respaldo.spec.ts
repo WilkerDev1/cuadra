@@ -27,12 +27,13 @@ async function pickBackup(page: Page, file: string) {
 }
 
 test('respaldo cifrado y restauración', async ({ page, colmado, mobile }) => {
-  test.setTimeout(240_000);
+  test.setTimeout(400_000);
   await enablePassword(page);
   const before = await balanceOf(page, colmado, 'Caja');
 
   const file = await downloadBackup(page);
-  const text = await readFile(file, 'utf8');
+  expect(basename(file)).toMatch(/^cuadra-\d{4}-\d{2}-\d{2}\.cuadra$/);
+  const text = await readFile(file, 'latin1');
   expect(text).toContain('"format":"cuadra-encrypted"');
   expect(text).not.toContain('Colmado');
   expect(basename(file)).not.toMatch(/colmado/i);
@@ -51,6 +52,17 @@ test('respaldo cifrado y restauración', async ({ page, colmado, mobile }) => {
   await expect(page.getByText('Datos restaurados').first()).toBeVisible({ timeout: 150_000 });
   test.info().annotations.push({ type: 'restaurar-ms', description: String(Date.now() - started) });
   await expectBalance(page, colmado, 'Caja', before);
+
+  // Lo que había quedó guardado, y se puede volver a ello.
+  await go(page, '/respaldo');
+  const copies = page.getByRole('region', { name: 'Copias de este equipo' });
+  await expect(copies.getByRole('listitem')).toHaveCount(1);
+  await expect(copies.getByText('Antes de restaurar')).toBeVisible();
+  await copies.getByRole('button', { name: /^Volver a la copia/ }).click();
+  await page.getByRole('dialog', { name: /^¿Volver a la copia/ }).getByRole('button', { name: 'Volver', exact: true }).click();
+  await expect(page.getByText(/^Volviste a la copia/).first()).toBeVisible({ timeout: 150_000 });
+  await expect(copies.getByRole('listitem')).toHaveCount(2);
+  await expectBalance(page, colmado, 'Caja', before - 77_700);
 });
 
 test('si Cuadra se bloquea con un respaldo abierto, lo dice y se puede volver a elegir', async ({ page, colmado }) => {
@@ -71,4 +83,20 @@ test('si Cuadra se bloquea con un respaldo abierto, lo dice y se puede volver a 
   await expect(restore.getByRole('button', { name: 'Restaurar todo' })).toHaveCount(0);
   await pickBackup(page, file);
   await expect(restore.getByText(/cerró el respaldo que tenías abierto/)).toHaveCount(0);
+});
+
+test('eliminar un espacio no borra hasta que la persona dice que tiene la copia', async ({ page, colmado }) => {
+  await enablePassword(page);
+  await go(page, `/e/${colmado}/ajustes/espacio`);
+  const name = await page.getByLabel('Nombre', { exact: true }).inputValue();
+  await page.getByRole('button', { name: /^Eliminar para siempre/ }).click();
+  const dialog = page.getByRole('dialog', { name: `¿Eliminar ${name} para siempre?` });
+  await dialog.getByLabel('Escribe el nombre exacto para confirmar').fill(name);
+  const [download] = await Promise.all([page.waitForEvent('download'), dialog.getByRole('button', { name: 'Eliminar para siempre' }).click()]);
+  // Una descarga normal no dice si llegó: sale cifrada, con su nombre a la vista, y el espacio sigue ahí.
+  expect(download.suggestedFilename()).toMatch(/\.cuadra$/);
+  await expect(dialog.getByText(download.suggestedFilename())).toBeVisible();
+  await expect(page).toHaveURL(/ajustes\/espacio/);
+  await dialog.getByRole('button', { name: 'Ya tengo el archivo, eliminar' }).click();
+  await expect(page.getByText(`Eliminado: ${name}`).first()).toBeVisible({ timeout: 60_000 });
 });

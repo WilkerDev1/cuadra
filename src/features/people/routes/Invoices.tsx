@@ -10,7 +10,7 @@ import { useToday } from '../../../app/state/day';
 import { useListKeys } from '../../../app/state/useListKeys';
 import type { InvoiceFilter, InvoiceSummary } from '../../../core';
 import { useT } from '../../../i18n';
-import { formatDateShort } from '../../../i18n/format';
+import { formatShortDate } from '../../../i18n/format';
 import { AmountText, Banner, Button, ButtonGroup, Chip, cx, EmptyState, HeroAmount, Input, PageHeader, Skeleton, SplitButton, Table, type TableColumn } from '../../../ui';
 import { InvoiceList, invoicePath } from '../components/InvoiceList';
 import { StateWord } from '../components/StateWord';
@@ -78,8 +78,8 @@ export function Component() {
   const columns: TableColumn<InvoiceSummary>[] = [
     { key: 'number', header: t('invoices.paper.number'), width: '11rem', render: (i) => <a className="ppl-link truncate" {...linkIn(open(invoicePath(i)))}>{invoiceTitle(i, t)}</a> },
     { key: 'who', header: t('invoices.customer'), grow: true, render: (i) => <span className="truncate">{i.contact?.name ?? t('invoices.noCustomer')}</span> },
-    { key: 'date', header: t('contacts.date'), width: '7rem', render: (i) => formatDateShort(i.issueDate, today) },
-    { key: 'due', header: t('contacts.col.due'), width: '7rem', render: (i) => (i.dueDate === null ? '' : <span className={cx(i.state === 'overdue' && 'ppl-late')}>{formatDateShort(i.dueDate, today)}</span>) },
+    { key: 'date', header: t('contacts.date'), width: '7rem', render: (i) => formatShortDate(i.issueDate, today) },
+    { key: 'due', header: t('contacts.col.due'), width: '7rem', render: (i) => (i.dueDate === null ? '' : <span className={cx(i.state === 'overdue' && 'ppl-late')}>{formatShortDate(i.dueDate, today)}</span>) },
     { key: 'state', header: t('invoices.col.state'), width: '9rem', render: (i) => <StateWord state={i.state} /> },
     { key: 'total', header: t('invoices.paper.total'), align: 'end', numeric: true, render: (i) => <AmountText minor={i.totalMinor} currency={currency} size="table" neutral voided={i.state === 'voided'} /> },
     ...(view === 'quotes' ? [] : [{ key: 'left', header: t('invoices.paper.pending'), align: 'end' as const, numeric: true, render: (i: InvoiceSummary) => (i.pendingMinor > 0 ? <AmountText minor={i.pendingMinor} currency={currency} size="table" neutral /> : '') }]),

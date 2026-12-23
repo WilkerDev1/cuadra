@@ -122,6 +122,8 @@ export interface LedgerBook extends BookHeader {
   openingMinor: Minor;
   debitMinor: Minor;
   creditMinor: Minor;
+  /** Lo que se movió, con el signo de su naturaleza: en una cuenta de resultado, la cifra del estado que la abre. */
+  netMinor: Minor;
   closingMinor: Minor;
   lines: LedgerLine[];
   nextCursor: string | null;
@@ -140,9 +142,13 @@ export interface TrialRow extends AccountRef {
   closingCreditMinor: Minor;
   open: BookOpen;
 }
+/** Las tres parejas de debe y haber. */
+export type TrialSums = Omit<TrialRow, keyof AccountRef | 'class' | 'open'>;
 export interface TrialBalance extends BookHeader {
   rows: TrialRow[];
-  totals: Omit<TrialRow, keyof AccountRef | 'class' | 'open'>;
+  /** El subtotal de cada clase que tiene cuentas, en su orden. */
+  classes: Array<TrialSums & { class: LedgerClass }>;
+  totals: TrialSums;
   /** Debe = haber en las tres parejas. Siempre, salvo un fallo del programa o un libro alterado por fuera. */
   balanced: boolean;
 }
@@ -154,7 +160,7 @@ export interface Figure {
   minor: Minor;
   compareMinor: Minor | null;
   changeMinor: Minor | null;
-  /** Cambio sobre la cifra anterior (0.25 = 25 % más). null si antes era cero o no se compara. */
+  /** Cambio sobre la cifra anterior (0.25 = 25 % más). null si antes era cero, si cambió de signo o si no se compara. */
   changeShare: number | null;
   open: BookOpen;
 }

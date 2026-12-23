@@ -1,7 +1,7 @@
 import type { Currency, TransactionRow } from '../../../core';
 import { useAccounts } from '../../../app/data/hooks';
 import { useToday } from '../../../app/state/day';
-import { formatDateShort } from '../../../i18n/format';
+import { formatShortDate } from '../../../i18n/format';
 import { useT } from '../../../i18n';
 import { List, MovementRow } from '../../../ui';
 import { usePlace } from '../use';
@@ -23,7 +23,7 @@ export function MoveList({ rows, currency, label }: { rows: readonly Transaction
           minor={m.amountMinor}
           currency={currency}
           voided={m.status === 'voided'}
-          trailingMeta={formatDateShort(m.date, today)}
+          trailingMeta={formatShortDate(m.date, today)}
           onOpen={() => go(`movimientos/${m.id}`)}
         />
       ))}
