@@ -6,7 +6,7 @@ import { useT } from '../../../i18n';
 import { AmountText, InfoTip } from '../../../ui';
 import { useCompare } from '../components/shared';
 import { useHomeLinks } from '../useHomeModel';
-import { useCardData } from './data';
+import { againstOf, useCardData } from './data';
 import '../home.css';
 
 export function Component({ layout }: HomeCardProps) {
@@ -17,8 +17,9 @@ export function Component({ layout }: HomeCardProps) {
   if (home === null || layout === 'wide') return null;
   const { d, period } = home;
   const month = d.period.totals;
-  const prev = d.previousPeriod;
-  const prevName = prev?.label.replace(/ \d{4}$/, '') ?? '';
+  const prev = d.previousPeriod?.totals;
+  const against = againstOf(d);
+  const line = (cur: number, before: number | undefined) => (against === null || before === undefined ? null : <span className="home-month__cmp">{compare(cur, before, against)}</span>);
   return (
     <section className="home-month" aria-labelledby="home-month-h">
       <div className="home-sec-head">
@@ -34,7 +35,7 @@ export function Component({ layout }: HomeCardProps) {
             {t('home.kpi.in')}
           </span>
           <AmountText minor={month.inMinor} kind="income" size="m" currency={d.currency} />
-          {prev === null ? null : <span className="home-month__cmp">{compare(month.inMinor, prev.totals.inMinor, prevName)}</span>}
+          {line(month.inMinor, prev?.inMinor)}
         </Link>
         <Link to={links.movements({ period, kinds: ['expense'] })} className="home-month__cell">
           <span className="home-month__label">
@@ -42,7 +43,7 @@ export function Component({ layout }: HomeCardProps) {
             {t('home.kpi.out')}
           </span>
           <AmountText minor={month.outMinor} kind="expense" size="m" currency={d.currency} />
-          {prev === null ? null : <span className="home-month__cmp">{compare(month.outMinor, prev.totals.outMinor, prevName)}</span>}
+          {line(month.outMinor, prev?.outMinor)}
         </Link>
       </div>
     </section>
