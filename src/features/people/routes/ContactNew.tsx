@@ -54,7 +54,7 @@ export function Component() {
         const reason = error instanceof DomainError ? error.details?.reason : undefined;
         const other = error instanceof DomainError && typeof error.details?.contactId === 'string' ? error.details.contactId : null;
         if (code === 'tax_id_invalid' && reason === 'digit') warned.current = bare;
-        fail({ field: code === 'tax_id_invalid' || reason === 'same_tax_id' ? 'taxId' : 'name', text: warned.current === bare && code === 'tax_id_invalid' && reason === 'digit' ? t('contacts.taxId.digit') : errorMessage(error, t), other });
+        fail({ field: code === 'tax_id_invalid' || reason === 'same_tax_id' ? 'taxId' : 'name', text: warned.current === bare && code === 'tax_id_invalid' && reason === 'digit' ? t('contacts.taxId.digit', { button: t('contacts.create') }) : errorMessage(error, t), other });
       },
     });
   };

@@ -244,3 +244,102 @@ test('reglas y protección: dice lo obligatorio y el cierre, y guarda desde qué
   await main(page).getByRole('link', { name: /Nada cerrado todavía/ }).click();
   await expect(page).toHaveURL(new RegExp(`#/e/${colmado}/cierres`));
 });
+
+test('módulos: un perfil de partida enseña qué cambia, lo aplica de una vez y se deshace', async ({ page, colmado }) => {
+  await go(page, `/e/${colmado}/ajustes/modulos`);
+  const chip = (name: string) => main(page).getByRole('button', { name, exact: true });
+  const apply = main(page).getByRole('button', { name: 'Aplicar' });
+  await expect(chip('Vendo solo')).toBeVisible();
+
+  // Elegir uno no toca nada: dice qué se enciende y qué se apaga.
+  await chip('Cliente de un contador').click();
+  await expect(main(page).getByText('Impuestos, Libros')).toBeVisible();
+  await expect(main(page).getByRole('switch', { name: 'Facturas' })).toBeChecked();
+
+  await apply.click();
+  await expect(page.getByText('Puesto lo de «Cliente de un contador»')).toBeVisible();
+  await expect(main(page).getByRole('switch', { name: 'Facturas' })).not.toBeChecked();
+  await expect(chip('Cliente de un contador')).toHaveAttribute('aria-pressed', 'true');
+  await expect(apply).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Deshacer' }).click();
+  await expect(main(page).getByRole('switch', { name: 'Facturas' })).toBeChecked();
+});
+
+test('inicio, barra y anotar se ordenan sobre su miniatura con el teclado, y «Como venía» lo deshace', async ({ page, colmado }) => {
+  const restore = () => page.getByRole('button', { name: 'Como venía' }); // En el teléfono va arriba, fuera de la página.
+
+  await go(page, `/e/${colmado}/ajustes/barra`);
+  const bar = main(page).getByRole('list', { name: /barra/i }).first();
+  await expect(bar.getByText('Anotar')).toBeVisible();
+  await expect(restore()).toHaveCount(0);
+  const before = await bar.getByRole('listitem').allTextContents();
+  await bar.getByRole('button', { name: 'Mover Movimientos' }).press('ArrowRight');
+  await expect(bar.getByRole('listitem')).not.toHaveText(before);
+  await restore().click();
+  await expect(bar.getByRole('listitem')).toHaveText(before);
+
+  for (const [path, title] of [['inicio', 'Inicio'], ['anotar', 'Al anotar']] as const) {
+    await go(page, `/e/${colmado}/ajustes/${path}`);
+    await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible();
+    const grips = main(page).getByRole('button', { name: /^Mover / });
+    await expect(grips.first()).toBeVisible();
+    const order = () => grips.evaluateAll((all) => all.map((g) => g.getAttribute('aria-label')));
+    const was = await order();
+    await grips.first().press('ArrowDown');
+    await expect.poll(order).not.toEqual(was);
+    await restore().click();
+    await expect.poll(order).toEqual(was);
+  }
+});
+
+test('formatos: lo elegido se ve al momento en los últimos movimientos', async ({ page, colmado }) => {
+  await go(page, `/e/${colmado}/ajustes`);
+  await expect(page.getByRole('heading', { level: 1, name: 'Ajustes' })).toBeVisible();
+  await go(page, '/ajustes/formatos');
+  const sample = main(page).getByRole('list', { name: 'Así se ven' });
+  await expect(sample.getByRole('listitem')).toHaveCount(3);
+  await expect(sample).toContainText(/RD\$[\d,]+\.\d\d/);
+  await main(page).getByRole('button', { name: '1.234,50' }).or(main(page).getByRole('radio', { name: '1.234,50' })).click();
+  await expect(sample).toContainText(/RD\$[\d.]+,\d\d/);
+  await main(page).getByRole('button', { name: '2026-11-24' }).or(main(page).getByRole('radio', { name: '2026-11-24' })).click();
+  await expect(sample).toContainText(/\d{4}-\d\d-\d\d/);
+});
+
+test('perfil fiscal: un RNC cuyo último dígito no cuadra avisa una vez y a la segunda se guarda', async ({ page, colmado }) => {
+  // El estudio es el que ya tiene perfil fiscal.
+  await go(page, `/e/${colmado}`);
+  await go(page, '/');
+  await page.getByRole('main').getByText('Estudio Creativo Brisa, SRL', { exact: true }).first().click();
+  await page.waitForURL(/#\/e\/[^/]+$/);
+  await go(page, `${new URL(page.url()).hash.slice(1)}/ajustes/impuestos`);
+  const rnc = main(page).getByRole('textbox', { name: /RNC|cédula/i }).first();
+  await rnc.fill('101000001');
+  await rnc.press('Enter');
+  await expect(main(page).getByText('Si está bien escrito, confírmalo otra vez.')).toBeVisible();
+  await rnc.press('Enter');
+  await expect(main(page).getByText('Si está bien escrito, confírmalo otra vez.')).toHaveCount(0);
+  await expect(page.getByText('Datos fiscales guardados').last()).toBeVisible();
+  await page.reload();
+  await expect(rnc).toHaveValue('1-01-00000-1');
+});
+
+test('en un teléfono estrecho, ninguna fila de Ajustes se queda en «…»', async ({ page, colmado }) => {
+  await page.setViewportSize({ width: 360, height: 780 });
+  // Lo que no cabe entero: cortado a lo ancho o por renglones.
+  const cut = () =>
+    main(page).evaluate((root) =>
+      Array.from(root.querySelectorAll<HTMLElement>('.ajnav__value, .ui-row__title, .ui-row__meta'))
+        .filter((el) => el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1)
+        .map((el) => el.textContent),
+    );
+  for (const [path, seen] of [
+    ['ajustes', /Campos y categorías/],
+    ['ajustes/reglas', /Se reabre con un motivo/],
+    ['ajustes/plantilla', /Crear un espacio con una plantilla/],
+  ] as const) {
+    await go(page, `/e/${colmado}/${path}`);
+    await expect(main(page).getByRole('link', { name: seen }).first()).toBeVisible();
+    await expect.poll(cut, { message: path }).toEqual([]);
+  }
+});

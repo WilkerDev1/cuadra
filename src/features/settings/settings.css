@@ -70,6 +70,8 @@
 .set-home { display: grid; gap: var(--s-8); justify-content: start; align-items: start; }
 @container ajpage (width >= 42rem) { .set-home { grid-template-columns: max-content minmax(0, 1fr); gap: var(--s-10); } }
 .set-home__phone { padding-block-end: var(--s-6); }
+/* Con sitio, el teléfono se ve casi a su tamaño: pequeño dejaba media pantalla en blanco. */
+@container ajpage (width >= 42rem) { .set-home__phone { --mini-z: .9; } }
 .set-home__row { position: relative; display: grid; grid-template-columns: calc(390px * var(--mini-z)) var(--touch); align-items: center; gap: var(--s-1); }
 .set-home__rest { display: grid; gap: var(--s-3); }
 .set-home__card { position: relative; border-radius: var(--shape-md); transition: border-radius var(--motion-spatial-fast); }
@@ -81,8 +83,9 @@
 }
 @media (hover: hover) { .set-home__tap:hover { --state: var(--state-hover); } }
 .set-home__tap:active { --state: var(--state-press); }
+/* En la esquina, medio fuera: dentro tapaba «Ver todo» y las cifras de la tarjeta. */
 .set-home__badge {
-  position: absolute; inset-block-start: var(--s-2); inset-inline-end: var(--s-2);
+  position: absolute; inset-block-start: calc(-1 * var(--s-2)); inset-inline-end: calc(-1 * var(--s-3));
   display: grid; place-items: center; inline-size: 1.75rem; block-size: 1.75rem; border-radius: 50%;
   background: var(--c-surface-container-highest); color: var(--c-on-surface); box-shadow: 0 0 0 2px var(--page);
 }
@@ -96,6 +99,13 @@
 .set-bar .ajbar > li { display: grid; }
 .set-bar__grip { inline-size: 100%; block-size: auto; min-block-size: 4rem; border-radius: var(--shape-md); }
 .set-bar__grip .navitem { cursor: inherit; }
+/* «Anotar» no se mueve ni sale: está para que la miniatura sea la barra. */
+/* En un teléfono estrecho el nombre no se parte: se aprieta el aire de la fila. */
+.set-bar__more .ajrow { column-gap: var(--s-2); padding-inline-end: var(--s-2); }
+.set-bar__more .ajrow__text { min-inline-size: min-content; overflow-wrap: normal; }
+.set-bar__more .ajrow .ui-btn { flex: none; white-space: nowrap; }
+.set-bar__add { align-content: center; }
+.set-bar__add .navitem__pill { background-color: var(--c-highlight); color: var(--c-on-highlight); }
 .set-bar__grip .navitem__pill { background-color: var(--c-surface-container-highest); }
 
 /* ───────── Al anotar, sobre el formulario ───────── */
@@ -155,3 +165,14 @@
 .set-rules__amount { inline-size: 10rem; max-inline-size: 100%; }
 .set-rules__amount .ui-input__control { text-align: end; font-variant-numeric: var(--num); }
 .set-rules__bad .ajrow__hint { color: var(--c-warn); }
+
+/* Los perfiles de partida: fichas y, al elegir una, lo que cambiaría. */
+.ajpreset { display: grid; grid-template-columns: minmax(0, 1fr); }
+.ajpreset__chips { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+.ajpreset .ui-chip--choice[aria-pressed="false"] { background-color: var(--c-surface-container-high); color: var(--c-on-surface-variant); }
+.ajpreset__preview { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: var(--s-3); padding-block-start: var(--s-4); }
+.ajpreset__diff { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--s-1) var(--s-3); margin: 0; font: var(--type-body-md); }
+.ajpreset__diff > div { display: contents; }
+.ajpreset__diff dt { color: var(--c-on-surface-variant); }
+.ajpreset__diff dd { margin: 0; }
+.ajpreset__custom { font: var(--type-label-md); color: var(--c-on-surface-variant); }

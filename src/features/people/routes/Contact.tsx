@@ -183,7 +183,7 @@ function Facts({ c }: { c: ContactDetail }) {
             // Hay documentos reales con el último dígito mal: se avisa una vez y, si se insiste, se guarda.
             if (guess.problem === null || refused.has(v)) return null;
             refused.add(v);
-            return t('contacts.taxId.digit');
+            return t('contacts.taxId.digitField');
           }}
           onSave={(v) => save({ taxId: v === '' ? null : v }, { acceptTaxId: true })}
         />

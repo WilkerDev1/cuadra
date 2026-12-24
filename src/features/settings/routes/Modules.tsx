@@ -1,4 +1,4 @@
-// ajustes/modulos, «Módulos»: arriba, para qué se usa el espacio (las preguntas del principio) y debajo una fila por módulo. Quitar uno esconde lo suyo y no
+// ajustes/modulos, «Módulos»: arriba, los perfiles de partida y para qué se usa el espacio (las preguntas del principio); debajo, una fila por módulo. Quitar uno esconde lo suyo y no
 // borra nada; por eso no pregunta y se deshace desde el aviso.
 import { useState } from 'react';
 import { useWorkspaceId } from '../../../app/data/hooks';
@@ -9,6 +9,7 @@ import { MODULE_GROUPS, type ModuleId } from '../../../app/registry/modules';
 import { SettingGroup, SettingsPage } from '../../../app/settings';
 import { useT } from '../../../i18n';
 import { ModuleRow } from '../components/ModuleRow';
+import { Presets } from '../components/Presets';
 import { PurposeRow } from '../components/PurposeRow';
 import '../settings.css';
 
@@ -20,6 +21,7 @@ export function Component() {
   const [open, setOpen] = useState<ModuleId | null>(null);
   return (
     <SettingsPage section="modules">
+      <Presets />
       <PurposeRow />
       {MODULE_GROUPS.map((group) => ({ group, items: modules.filter((m) => m.group === group) }))
         .filter((g) => g.items.length > 0)

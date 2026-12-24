@@ -132,11 +132,13 @@ export interface FilterChipsProps {
   onAdd?: () => void;
   /** Quitar todos; aparece con dos o más filtros quitables. */
   onClear?: () => void;
+  /** Lo demás que se hace con lo puesto (guardarlo): va junto a «Quitar filtros», en su mismo renglón. */
+  actions?: ReactNode;
   className?: string;
 }
 
-/** Fila de chips de filtro con scroll horizontal. */
-export function FilterChips({ filters, onAdd, onClear, className }: FilterChipsProps) {
+/** Las fichas de los filtros puestos. Pasan de renglón: ni una ficha ni una acción se quedan fuera de la pantalla. */
+export function FilterChips({ filters, onAdd, onClear, actions, className }: FilterChipsProps) {
   const t = useT();
   const removable = filters.filter((f) => f.onRemove !== undefined).length;
   return (
@@ -157,11 +159,14 @@ export function FilterChips({ filters, onAdd, onClear, className }: FilterChipsP
           {t('ui.filters.add')}
         </button>
       )}
-      {onClear !== undefined && removable >= 2 ? (
-        <button type="button" className="ui-filters__add" onClick={onClear}>
-          {t('ui.filters.clear')}
-        </button>
-      ) : null}
+      <span className="ui-filters__acts">
+        {onClear !== undefined && removable >= 2 ? (
+          <button type="button" className="ui-filters__add" onClick={onClear}>
+            {t('ui.filters.clear')}
+          </button>
+        ) : null}
+        {actions}
+      </span>
     </div>
   );
 }
