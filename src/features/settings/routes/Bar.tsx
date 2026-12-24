@@ -1,5 +1,5 @@
-// ajustes/barra: la barra del teléfono, la de verdad, y lo que queda detrás de «Más». El orden vale también para el riel.
-import { ArrowUp, Ellipsis } from 'lucide-react';
+// ajustes/barra: los cuatro sitios de la barra del teléfono y lo que queda detrás del nombre del espacio. El orden vale también para el riel.
+import { ArrowUp } from 'lucide-react';
 import { useWorkspaceId } from '../../../app/data/hooks';
 import { useReversible } from '../../../app/data/useReversible';
 import { useBottomBar, useSpaceWriter } from '../../../app/registry/hooks';
@@ -18,7 +18,7 @@ const ids = (list: readonly Destination[]) => list.map((d) => d.id);
 export function Component() {
   const t = useT();
   const ws = useWorkspaceId();
-  const { tabs, overflow } = useBottomBar();
+  const { tabs, rest } = useBottomBar();
   const write = useSpaceWriter();
   const reversible = useReversible();
   const [order] = useSpaceSetting(ws, 'nav.order');
@@ -26,14 +26,14 @@ export function Component() {
 
   const named = (list: readonly Destination[]) => list.filter((d) => !FIXED.includes(d.id)).map((d) => ({ id: d.id, name: t(d.labelKey), d }));
   const bar = named(tabs);
-  const more = named(overflow);
+  const more = named(rest);
   const places: Places = { bar: bar.map((x) => x.id), more: more.map((x) => x.id) };
 
   const save = (next: Places) =>
     reversible(() =>
       write((now) => ({
         'nav.bar': mergeOrder(now['nav.bar'], ids(tabs), ['home', ...next.bar]),
-        'nav.order': mergeOrder(now['nav.order'], ids([...tabs, ...overflow]), ['home', ...next.bar, ...next.more]),
+        'nav.order': mergeOrder(now['nav.order'], ids([...tabs, ...rest]), ['home', ...next.bar, ...next.more]),
       })),
     );
   const reset = () => reversible(() => write(() => ({ 'nav.bar': [], 'nav.order': [] })), { key: 'common.sort.resetDone' });
@@ -71,11 +71,6 @@ export function Component() {
           {settings === undefined ? null : (
             <li>
               <BarItem icon={settings.icon} label={t(settings.labelKey)} still />
-            </li>
-          )}
-          {overflow.length === 0 ? null : (
-            <li>
-              <BarItem icon={Ellipsis} label={t('common.nav.more')} still />
             </li>
           )}
         </ul>

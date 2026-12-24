@@ -8,12 +8,13 @@ import { settingsHome } from '../settings/space';
 import { useBreakpoint } from '../state/breakpoint';
 import { useUiStore } from '../state/uiStore';
 import { useRailOpen } from './AppShell';
-import { NavBar } from './NavBar';
+import { PhoneBar } from './PhoneBar';
+import { PhoneTop } from './PhoneTop';
 import { Rail } from './Rail';
 import { ShellBanners } from './ShellBanners';
 import { ShellChrome } from './ShellChrome';
 import { SkipLink } from './SkipLink';
-import { TopBar } from './TopBar';
+import { usePhoneFrame } from './usePhoneFrame';
 import { useRouteEffects } from './useRouteEffects';
 import { useSpaceAccent } from './useSpaceAccent';
 import './shell.css';
@@ -33,18 +34,23 @@ export function RootShell() {
   const handle = matches.at(-1)?.handle as RouteHandle | undefined;
   const last = useUiStore((s) => s.lastWorkspaceId);
   const spaces = useWorkspaces();
-  const open = useRailOpen(useBreakpoint());
+  const breakpoint = useBreakpoint();
+  const open = useRailOpen(breakpoint);
+  const bar = breakpoint === 'compact';
+  const layout = useUiStore((s) => s.prefs.phoneBar);
+  const shell = useRef<HTMLDivElement>(null);
   const inSettings = SETTINGS_PATHS.includes(pathname);
   const space = inSettings || handle?.lost === true ? spaces.data?.find((w) => w.id === last) : undefined;
   const active = inSettings ? 'settings' : null;
   useSpaceAccent(spaces.data?.find((w) => w.id === last));
   useRouteEffects(main, { page, covered: false, titleKey: handle?.titleKey });
+  usePhoneFrame(shell, bar && space !== undefined, pathname);
   return (
-    <div className={space === undefined ? 'shell shell--root' : 'shell'} data-rail={open ? 'open' : 'closed'}>
+    <div ref={shell} className={space === undefined ? 'shell shell--root' : 'shell'} data-rail={open ? 'open' : 'closed'} data-bar={layout} data-rows={1}>
       <SkipLink target={main} />
       {space === undefined ? null : (
         <>
-          <TopBar wsId={space.id} />
+          {bar ? <PhoneTop wsId={space.id} layout={layout} active={active} /> : null}
           <Rail wsId={space.id} active={active} open={open} />
         </>
       )}
@@ -52,7 +58,7 @@ export function RootShell() {
         <ShellBanners />
         <Outlet />
       </main>
-      {space === undefined ? null : <NavBar wsId={space.id} active={active} />}
+      {space === undefined || !bar ? null : <PhoneBar wsId={space.id} layout={layout} active={active} />}
       <ShellChrome />
     </div>
   );

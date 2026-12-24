@@ -7,7 +7,6 @@ import type { FeatureModule, FeatureRoute, RouteHandle } from './registry/types'
 import { AppShell } from './shell/AppShell';
 import { LentShell } from './shell/LentShell';
 import { LoadingScreen } from './shell/LoadingScreen';
-import { MorePage } from './shell/MorePage';
 import { NotFound } from './shell/NotFound';
 import { PageFailed } from './shell/PageFailed';
 import { RootShell } from './shell/RootShell';
@@ -109,14 +108,8 @@ export function buildRoutes(features: readonly FeatureModule[]): RouteObject[] {
   const workspaceRoutes = all.filter((r) => r.scope === 'workspace').map(toRoute);
   const claimsRoot = all.some((r) => r.scope === 'root' && r.path === '');
   const claimsWorkspaceIndex = all.some((r) => r.scope === 'workspace' && r.path === '');
-  // «Más» es del shell (la página móvil con lo que no cabe en la barra inferior): ninguna feature la define.
-  const more: RouteObject = {
-    path: 'mas',
-    element: <MorePage />,
-    handle: { presentation: 'page', titleKey: 'common.more.title', screen: () => MorePage } satisfies RouteHandle,
-  };
   const status: RouteObject = { index: true, element: <WorkspaceStatus />, handle: { presentation: 'page', screen: () => WorkspaceStatus } satisfies RouteHandle };
-  const workspaceChildren: RouteObject[] = claimsWorkspaceIndex ? [more, ...workspaceRoutes, lost] : [status, more, ...workspaceRoutes, lost];
+  const workspaceChildren: RouteObject[] = claimsWorkspaceIndex ? [...workspaceRoutes, lost] : [status, ...workspaceRoutes, lost];
   const workspace: RouteObject = { path: '/e/:wsId', children: workspaceChildren };
   return [
     {

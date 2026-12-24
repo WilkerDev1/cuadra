@@ -7,10 +7,10 @@ import { MemoryRouter } from 'react-router';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createTestCuadra, type TestCuadra } from '../../test/harness';
 import { CuadraProvider } from '../data/CuadraProvider';
-import { NavBar } from './NavBar';
 import { NotFound } from './NotFound';
+import { PhoneBar } from './PhoneBar';
+import { PhoneTop } from './PhoneTop';
 import { Rail } from './Rail';
-import { TopBar } from './TopBar';
 
 let h: TestCuadra;
 beforeAll(async () => {
@@ -24,10 +24,10 @@ const at = (path: string, piece: ReactElement) =>
 describe('el marco fuera de un espacio', () => {
   it('el riel y la barra llevan al espacio que les dicen', () => {
     expect(at('/respaldo', createElement(Rail, { wsId: 'w1', active: 'settings', open: true }))).toContain('/e/w1/movimientos');
-    expect(at('/respaldo', createElement(NavBar, { wsId: 'w1', active: 'settings' }))).toContain('/e/w1/movimientos');
+    for (const layout of ['center', 'pill'] as const) expect(at('/respaldo', createElement(PhoneBar, { wsId: 'w1', layout, active: 'settings' }))).toContain('/e/w1/movimientos');
   });
   it('el encabezado y la página perdida también se pintan', () => {
-    expect(at('/respaldo', createElement(TopBar, { wsId: 'w1' }))).toContain('topbar');
+    expect(at('/respaldo', createElement(PhoneTop, { wsId: 'w1', layout: 'center', active: 'settings' }))).toContain('topbar');
     expect(at('/nada', createElement(NotFound))).toContain('No encontramos esa página');
   });
 });

@@ -3,6 +3,7 @@ import { ArrowLeft, Ellipsis, Info, X, type LucideIcon } from 'lucide-react';
 import { useT } from '../../i18n';
 import { closeTopLayer, cx, enterFocus, htmlAttrs, lightDismissFallback } from '../lib';
 import { morphTo } from '../motion';
+import { useInBarMenu } from './barItems';
 import { Button } from './Button';
 
 // Un `<dialog>` avisa igual (`cancel`) con Esc, al tocar fuera y con el gesto o el botón Atrás del teléfono. Los dos
@@ -311,17 +312,19 @@ export interface MenuProps {
   className?: string;
 }
 
-/** Menú de acciones en popover anclado; flechas para moverse, Esc para cerrar. */
+/** Menú de acciones en popover anclado; flechas para moverse, Esc para cerrar. Un ⋯ en la cabecera del teléfono se junta con los demás. */
 export function Menu({ label, items, icon: Icon = Ellipsis, trigger, className }: MenuProps) {
   const id = useId();
   const anchor = useAnchorName();
   const popRef = useRef<HTMLDivElement>(null);
+  const inBar = useInBarMenu(label, items, 0, trigger === undefined && Icon === Ellipsis);
   const triggerProps: Record<string, string> = { popoverTarget: id, 'aria-haspopup': 'menu' };
   const move = (dir: number) => {
     const buttons = Array.from(popRef.current?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') ?? []);
     const i = buttons.indexOf(document.activeElement as HTMLButtonElement);
     buttons[(i + dir + buttons.length) % buttons.length]?.focus();
   };
+  if (inBar) return null;
   return (
     <span className={cx('ui-menu', className)}>
       {trigger === undefined ? (

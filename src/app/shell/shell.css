@@ -3,20 +3,27 @@
 
 /* ───────────────────────────── Marco ───────────────────────────── */
 .shell {
-  --topbar-h: 4rem;                         /* 0 desde 600 px; lo usan las cabeceras pegadas de las pantallas */
+  --topbar-h: calc(3rem * var(--rows) + env(safe-area-inset-top)); /* 0 desde 600 px; lo usan las cabeceras pegadas de las pantallas */
+  --rows: 1;
   --sticky-top: var(--topbar-h);
-  --fab-space: 0px;
-  --toast-bottom: calc(var(--nav-h) + var(--fab-space));
+  --bar-h: 4rem;                            /* lo que mide la barra; `--nav-h`, lo que ocupa ahora */
+  --nav-h: var(--bar-h);
+  --toast-bottom: var(--nav-h);
   --toolbar-bottom: var(--nav-h);
   min-block-size: 100dvh;
   display: grid; grid-template-columns: minmax(0, 1fr); align-content: start;
 }
-.shell[data-fab] { --fab-space: 4.5rem; }
+.shell[data-rows="2"] { --rows: 2; }
+.shell[data-bar="pill"] { --bar-h: 5rem; }
+/* Al bajar, la cabecera se va; en la barra queda dicho dónde se está. Con el foco del teclado dentro, vuelve */
+.shell[data-down]:not(:has(.topbar :focus-visible)) { --sticky-top: env(safe-area-inset-top); }
+/* Con el teclado en pantalla, abajo no queda nada que flote sobre el campo */
+.shell[data-keyboard] { --nav-h: 0px; }
 .shell--root { --topbar-h: 0px; --toast-bottom: 0px; }
 .shell-main {
   display: grid; align-content: start; gap: var(--s-4);
   min-inline-size: 0;
-  padding: var(--s-2) var(--gutter) calc(var(--nav-h) + var(--fab-space) + var(--s-8) + env(safe-area-inset-bottom));
+  padding: var(--s-2) var(--gutter) calc(var(--bar-h) + var(--s-6) + env(safe-area-inset-bottom));
   view-transition-name: cuadra-page;
 }
 :is(.shell-main, .shell-main :where(h1[tabindex="-1"])):focus { outline: none; }
@@ -25,7 +32,7 @@
 .shell-main--root > .shell-banners { padding: var(--s-4) var(--gutter) 0; }
 
 /* Una fila que se convierte en su detalle: el marco se queda quieto detrás */
-:root[data-morph] :is(.shell-main, .topbar, .navbar, .rail, .anotar--float, .shell-create) { view-transition-name: none; }
+:root[data-morph] :is(.shell-main, .topbar, .navbar, .dock, .rail, .shell-create) { view-transition-name: none; }
 
 .skip-link {
   position: absolute; z-index: var(--z-fab); inset: calc(-1 * var(--s-16)) auto auto var(--s-2);
@@ -38,7 +45,7 @@
 /* Lo enfocado con Tab no queda bajo lo pegado (WCAG 2.4.11). El desplazamiento es de html, fuera del contenedor `page`. */
 :root:has(.shell:not(.shell--root)) { scroll-padding-block: calc(var(--row-h) + var(--s-2)) var(--s-4); }
 @media (width < 600px) {
-  :root:has(.shell:not(.shell--root)) { scroll-padding-block: calc(4rem + var(--row-h) + var(--s-2)) calc(var(--nav-h) + var(--s-16) + env(safe-area-inset-bottom)); }
+  :root:has(.shell:not(.shell--root)) { scroll-padding-block: calc(6rem + var(--row-h) + var(--s-2)) calc(5rem + var(--s-4) + env(safe-area-inset-bottom)); }
 }
 
 /* Pantallas sin marco: arranque, «abierta en otra pestaña», error, no encontrada */
@@ -70,6 +77,7 @@
 .lock-layer::backdrop { background: var(--page); }
 .lock-layer__main { min-block-size: 100%; }
 
+@media not (any-pointer: fine) { .behind__app li:last-child { display: none; } }
 :is(.navbar, .rail, .sections) ul, .palette ul { list-style: none; margin: 0; padding: 0; }
 
 /* ───────────────────────── Destino (riel y barra) ───────────────────────── */
@@ -111,65 +119,142 @@
 .navitem .navitem__badge { position: absolute; inset-block-start: calc(50% - 1.75rem); inset-inline-start: calc(50% + 0.5rem); }
 @media (forced-colors: active) { .navitem__badge { background: CanvasText; color: Canvas; } }
 
-/* ───────────────────────── Barra inferior (compacta) ───────────────────────── */
-.navbar {
-  position: fixed; inset: auto 0 0; z-index: var(--z-nav);
-  block-size: calc(var(--nav-h) + env(safe-area-inset-bottom)); padding-block-end: env(safe-area-inset-bottom);
-  background: var(--c-surface-container);
-  view-transition-name: cuadra-nav;
-}
-.navbar ul { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); block-size: var(--nav-h); }
-.navbar li { min-inline-size: 0; }
-.navbar .navitem { block-size: 100%; }
-/* «Movimientos» cabe entero en los cinco sitios a 320 px */
-@container page (width < 30rem) { .navbar .navitem .navitem__label { font-stretch: var(--wd-table); } }
-@container page (width < 23.4375rem) { .navbar .navitem .navitem__label { font-size: 0.75rem; font-stretch: var(--wd-tight); } }
-/* Con la letra grande ya no caben cinco nombres: se escribe el del sitio donde estás y los demás quedan en su icono */
-@container page (width < 19rem) {
-  .shell { --nav-h: 3.75rem; }
-  .navbar { --icon-nav: min(1.5rem, 9cqi); }
-  .navbar ul { display: flex; }
-  .navbar li { flex: 1 1 0; }
-  .navbar li:has([aria-current]) { flex: none; max-inline-size: 45%; }
-  .navbar .navitem { min-block-size: 0; }
-  .navbar .navitem[aria-current] { padding-inline: var(--s-1); }
-  .navbar .navitem__pill { inline-size: min(3.5rem, 100%); block-size: 1.75rem; }
-  .navbar .navitem:not([aria-current]) .navitem__label { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
-  .navbar .navitem .navitem__badge { inset-block-start: calc(50% - 1.25rem); inset-inline-start: 50%; min-inline-size: 1rem; block-size: 1rem; padding-inline: calc(var(--s-1) / 2); font-size: 0.625rem; }
-  .navbar .navitem[aria-current] .navitem__badge { inset-block-start: 0; }
-}
-
-/* ───────────────────────── Anotar ───────────────────────── */
-.anotar--float { position: fixed; z-index: var(--z-fab); inset: auto var(--gutter) calc(var(--nav-h) + var(--s-4) + env(safe-area-inset-bottom)) auto; view-transition-name: cuadra-fab; }
-/* Mientras la pantalla invita con piezas, «Anotar» se queda en su icono para no taparlas; el nombre sigue para el lector */
-.shell:has(.shell-main .ui-empty--start) .anotar--float .ui-fab--extended { padding-inline: var(--s-4); }
-.shell:has(.shell-main .ui-empty--start) .anotar--float .ui-fab--extended > span { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-
-/* ───────────────────────── Encabezado móvil ───────────────────────── */
+/* ───────────────────────── El teléfono: arriba ─────────────────────────
+   Dos filas de 48 px: el espacio con los iconos, y el título con lo que se crea. Es la misma en las dos disposiciones. */
 .topbar {
   position: sticky; inset-block-start: 0; z-index: var(--z-header);
-  display: flex; align-items: center; justify-content: space-between; gap: var(--s-2);
-  min-block-size: var(--topbar-h); padding-inline: calc(var(--gutter) - var(--s-1)) var(--s-1);
+  display: grid; grid-template-columns: minmax(0, 1fr); grid-auto-rows: 3rem; align-content: end;
+  block-size: var(--topbar-h);
   background: var(--page);
   view-transition-name: cuadra-top;
+  transition: translate var(--motion-spatial);
 }
+.shell[data-down] > .topbar:not(:has(:focus-visible)) { translate: 0 calc(-100% + env(safe-area-inset-top)); }
+.topbar > * { transition: opacity var(--motion-effects-fast); }
+.shell[data-down] > .topbar:not(:has(:focus-visible)) > * { opacity: 0; }
 /* Al desplazarse toma un tono propio, sin línea */
 .topbar::before { content: ""; position: absolute; inset: 0; z-index: -1; background: var(--c-surface-container); opacity: 0; }
 @supports (animation-timeline: scroll()) {
   .topbar::before { animation: topbar-tone linear both; animation-timeline: scroll(root); animation-range: 0 3rem; }
 }
 @keyframes topbar-tone { to { opacity: 1; } }
+.topbar__book { display: flex; align-items: center; min-inline-size: 0; padding-inline: calc(var(--gutter) - var(--s-1)) var(--s-1); }
 /* Los botones de la pantalla: con icono, solo el icono; el nombre queda para el lector de pantalla */
-.topbar__actions { display: flex; align-items: center; margin-inline-start: auto; }
-.topbar__actions:empty { display: none; }
+.topbar__actions { flex: none; display: flex; align-items: center; }
 .topbar__actions .ui-btn:has(.ui-btn__icon) { inline-size: var(--touch); block-size: var(--touch); padding: 0; background: none; color: var(--c-on-surface); }
 .topbar__actions .ui-btn:has(.ui-btn__icon) .ui-btn__label { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-/* En el teléfono con la letra al doble no caben tres botones de ancho entero: se estrechan (siguen pasando de 48 px) */
-@container page (width < 13rem) {
-  .topbar { gap: 0; }
-  .topbar .ui-iconbtn, .topbar__actions .ui-btn:has(.ui-btn__icon) { inline-size: 2.25rem; }
-  .ws-trigger__caret { display: none; }
+.topbar .topbar__book .ui-iconbtn { --ib: var(--touch); color: var(--c-on-surface); }
+
+/* La puerta: el espacio y, en el mismo botón, el menú de todo lo demás */
+.door {
+  display: flex; align-items: center; gap: var(--s-2); min-inline-size: 0; margin-inline-end: auto;
+  block-size: 2.5rem; padding-inline: var(--s-1) var(--s-3); border-radius: var(--shape-md); position: relative;
+  background-color: var(--c-surface-container-highest); text-align: start; touch-action: manipulation;
+  transition: border-radius var(--motion-spatial-fast), --state var(--motion-effects-fast);
 }
+.door::after { content: ""; position: absolute; inset: -0.25rem 0; }
+.door:active { border-radius: var(--shape-sm); }
+.door__mark { position: relative; flex: none; display: grid; }
+.door__mark .navitem__badge { position: absolute; inset: -0.375rem -0.5rem auto auto; }
+/* Antes de cortarse, el nombre se estrecha y baja de renglón */
+.door__name {
+  min-inline-size: 0; font: var(--type-title-md-em); line-height: 1.125rem; text-wrap: balance; overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden;
+}
+.door__menu { flex: none; inline-size: 1.125rem; block-size: 1.125rem; color: var(--c-on-surface-variant); }
+
+.topbar__here { display: flex; align-items: center; min-inline-size: 0; padding-inline-end: var(--s-3); }
+.topbar__here > :first-child { flex: 1 1 0; min-inline-size: 0; }
+.topbar__own { flex: none; }
+.topbar__own > * { animation: ui-fade-in var(--motion-effects) both; }
+.topbar__title { margin: 0; padding-inline-start: var(--gutter); font: var(--type-title-lg-em); letter-spacing: var(--track-headline); }
+.topbar__here .sections { display: block; margin: 0; }
+.topbar__here .sections ul { gap: 0; padding-inline: var(--gutter) 0; scroll-padding-inline: 3rem; }
+.topbar__here .sections ul[data-after] { --to: 1.5rem; }
+.topbar__here .sections a { min-block-size: 3rem; font: var(--type-body-lg-em); letter-spacing: 0; }
+.topbar__here .sections a[aria-current] { font-weight: var(--w-bold); }
+@container page (width < 24.5rem) {
+  .topbar__here .sections a, .door__name { font-stretch: var(--wd-table); }
+  .topbar__here .sections ul { padding-inline-start: var(--s-3); }
+}
+
+/* «Pastilla»: el nombre en grande y, debajo, sus hermanas */
+.shell[data-bar="pill"] .topbar__title { font: var(--type-headline-sm-em); letter-spacing: var(--track-headline); }
+.shell[data-bar="pill"] .topbar__title--door {
+  display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; justify-items: start; column-gap: var(--s-1); block-size: 3rem;
+  padding-inline: var(--gutter) var(--s-2); border-radius: 0 var(--shape-lg) var(--shape-lg) 0; text-align: start; line-height: 1.625rem;
+}
+.topbar__title--door svg { inline-size: 1.375rem; block-size: 1.375rem; stroke-width: 2.5; color: var(--c-on-surface-variant); }
+.topbar__others { grid-column: 1 / -1; max-inline-size: 100%; font: var(--type-label-md); letter-spacing: 0; color: var(--c-on-surface-variant); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Detrás de la puerta */
+.behind, .behind__rest { display: grid; gap: var(--s-6); }
+.behind__rest { gap: var(--s-4); }
+.behind__group { display: grid; gap: var(--s-2); }
+.behind__group h3 { display: flex; align-items: center; gap: var(--s-2); color: var(--c-on-surface-variant); }
+
+/* ───────────────────────── El teléfono: abajo ───────────────────────── */
+.navbar, .dock {
+  position: fixed; inset: auto 0 0; z-index: var(--z-nav);
+  block-size: calc(var(--bar-h) + env(safe-area-inset-bottom)); padding-block-end: env(safe-area-inset-bottom);
+  background: var(--c-surface-container);
+  view-transition-name: cuadra-nav;
+}
+.navbar ul { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); block-size: var(--bar-h); }
+.navbar li { min-inline-size: 0; }
+.navbar .navitem { block-size: 100%; min-block-size: 0; gap: 0.125rem; }
+.navbar .navitem__pill { block-size: 1.875rem; }
+.navbar .navitem .navitem__badge { inset-block-start: 0.125rem; }
+.shell[data-keyboard] > :is(.navbar, .dock) { visibility: hidden; }
+/* «Movimientos» cabe entero a 320 px */
+@container page (width < 30rem) { .navbar .navitem .navitem__label { font-stretch: var(--wd-table); } }
+@container page (width < 23.4375rem) { .navbar .navitem .navitem__label { font-size: 0.75rem; font-stretch: var(--wd-tight); } }
+
+/* «Anotar»: la única lima, siempre con su nombre */
+.anotar--bar, .anotar--bar .ui-fabmenu { display: grid; block-size: 100%; }
+.anotar--bar .ui-fab { min-inline-size: 0; block-size: 100%; min-block-size: 0; padding: 0; touch-action: manipulation; }
+@supports (position-area: block-start) { .anotar--bar .ui-fabmenu__pop { position-area: block-start; align-items: center; } }
+
+/* Al centro: entre los cuatro sitios, con la misma forma que ellos y más grande */
+.navbar__mid .ui-fab { display: grid; align-content: center; justify-items: center; gap: 0.125rem; background: none; color: var(--c-on-surface); box-shadow: none; }
+.navbar__mid .ui-fab svg {
+  box-sizing: content-box; inline-size: 1.625rem; block-size: 1.625rem; padding: 0.1875rem 1.125rem; border-radius: 1rem;
+  background: var(--c-highlight); color: var(--c-on-highlight); stroke-width: 2.5; transition: border-radius var(--motion-spatial-fast), scale var(--motion-spatial-fast);
+}
+.navbar__mid .ui-fab:active svg { border-radius: var(--shape-sm); background: var(--c-highlight-press); }
+.navbar__mid .ui-fabmenu:has(:popover-open) .ui-fab svg { rotate: none; border-radius: var(--shape-sm); }
+.navbar__mid .ui-fab span { font: var(--type-label-md-em); }
+.navbar__mid .ui-fab:focus-visible { outline: none; }
+.navbar__mid .ui-fab:focus-visible svg { outline: 3px solid var(--c-focus); outline-offset: 2px; }
+@container page (width < 30rem) { .navbar__mid .ui-fab span { font-stretch: var(--wd-table); } }
+
+/* Pastilla: los cuatro sitios juntos y «Anotar» al lado. Al bajar quedan el nombre de donde se está y «Anotar» */
+.dock {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--s-2); padding-inline: var(--s-3);
+  background: var(--page); transition: translate var(--motion-spatial);
+}
+.dock .navbar { position: static; inset: auto; block-size: 4rem; padding: 0; border-radius: 2rem; background: var(--c-surface-container-highest); view-transition-name: none; transition: translate var(--motion-spatial), opacity var(--motion-effects); }
+.dock .navbar ul { block-size: 100%; padding-inline: var(--s-1); }
+.dock .navitem__pill { inline-size: 3.25rem; }
+.dock .navitem[aria-current] .navitem__pill::before { background: var(--c-primary); }
+.dock .navitem[aria-current] svg { color: var(--c-on-primary); }
+.dock .anotar { block-size: 4rem; transition: block-size var(--motion-spatial); }
+.dock .anotar .ui-fab { display: grid; align-content: center; justify-items: center; gap: 0; inline-size: 4.5rem; border-radius: var(--shape-lg-inc); box-shadow: none; font: var(--type-label-md-em); }
+.dock .anotar .ui-fab svg { inline-size: 1.625rem; block-size: 1.625rem; stroke-width: 2.5; }
+.dock__here {
+  position: absolute; inset: var(--s-2) auto auto var(--s-3); display: inline-flex; align-items: center; gap: var(--s-2);
+  block-size: 3rem; padding-inline: var(--s-4) var(--s-5); border-radius: 1.5rem; background-color: var(--c-surface-container-highest); color: var(--c-on-surface); font: var(--type-label-lg-em);
+  visibility: hidden; opacity: 0; scale: .8; transform-origin: left; transition: scale var(--motion-spatial), opacity var(--motion-effects-fast), visibility var(--motion-effects-fast) allow-discrete;
+}
+.dock__here svg { inline-size: var(--icon-row); block-size: var(--icon-row); }
+.shell[data-down] > .dock:not(:has(.navbar :focus-visible)) {
+  translate: 0 1rem;
+  .navbar { opacity: 0; translate: 0 1rem; pointer-events: none; }
+  .dock__here { visibility: visible; opacity: 1; scale: 1; }
+  .anotar { align-self: start; margin-block-start: var(--s-2); block-size: 3rem; }
+  .ui-fab { display: inline-flex; align-items: center; gap: var(--s-1); inline-size: auto; padding-inline: var(--s-4) var(--s-5); border-radius: 1.5rem; font: var(--type-label-lg-em); }
+}
+@media (forced-colors: active) { .dock .navbar, .dock__here, .door { border: 1px solid ButtonBorder; } }
 
 /* Disparador del cambio de espacio */
 .ws-trigger {
@@ -228,19 +313,11 @@
 }
 .shell-main[data-sections] .ui-pagehead { display: contents; }
 
-/* ───────────────────────── «Más» ───────────────────────── */
-.more { display: grid; gap: var(--s-6); inline-size: 100%; max-inline-size: var(--form-max); margin-inline: auto; }
-.more > .ui-pagehead { margin-block-end: calc(-1 * var(--s-4)); }
-.more__group { display: grid; gap: var(--s-2); }
-.more__group h2 { display: flex; align-items: center; gap: var(--s-2); padding-inline: var(--s-4); color: var(--c-on-surface-variant); }
-@media not (any-pointer: fine) { .more__keyboard { display: none; } }
-
 /* ───────────────────────── Riel ───────────────────────── */
 .rail, .inspector { display: none; }
 @container page (width >= 37.5rem) {
   .shell, .shell-center { --gutter: var(--s-6); }
-  .shell { --topbar-h: 0px; --fab-space: 0px; --toast-bottom: 0px; --toolbar-bottom: 0px; }
-  .topbar, .navbar, .anotar--float { display: none; }
+  .shell { --topbar-h: 0px; --toast-bottom: 0px; --toolbar-bottom: 0px; }
   .shell:not(.shell--root) { --content-start: var(--rail-w); grid-template-columns: var(--rail-w) minmax(0, 1fr); }
   .shell > .shell-main { grid-row: 1; }
   .shell:not(.shell--root) > .shell-main { grid-column: 2; }
@@ -469,7 +546,5 @@ dialog[open]:has(.ui-sheet__slot:not(:empty)) .ui-toasts { inset-block-start: ca
   .task__foot .task__gap { display: none; }
 }
 
-/* Con filas marcadas, su barra ocupa el sitio de «Anotar». */
-.anotar--float { transition: scale var(--motion-spatial-fast), opacity var(--motion-effects-fast), visibility var(--motion-effects-fast) allow-discrete; }
-.shell:has(.ui-selbar) .anotar--float { scale: 0.6; opacity: 0; visibility: hidden; }
-.shell:has(.ui-selbar) .shell-main { padding-block-end: calc(var(--nav-h) + 8rem + env(safe-area-inset-bottom)); }
+/* Con filas marcadas, su barra va encima de la del marco */
+.shell:has(.ui-selbar) .shell-main { padding-block-end: calc(var(--bar-h) + 7rem + env(safe-area-inset-bottom)); }
