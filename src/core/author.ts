@@ -16,6 +16,7 @@ export function writeMeta(input: { actor: Actor | null; group: Id; undoes?: Id }
   const { actor, group, undoes } = input;
   return JSON.stringify({
     ...(actor === null ? {} : { via: actor.via, cliente: cleanLabel(actor.client), modelo: actor.model === null ? null : cleanLabel(actor.model) }),
+    ...(actor?.connection === undefined ? {} : { conexion: actor.connection }),
     grupo: group,
     ...(undoes === undefined ? {} : { deshace: undoes }),
   });
@@ -34,7 +35,7 @@ export function readMeta(json: string): Pick<AuditEntry, 'author' | 'group' | 'u
   const text = (v: unknown): v is string => typeof v === 'string' && v !== '';
   return {
     ...(isVia(m['via'])
-      ? { author: { via: m['via'], client: text(m['cliente']) ? m['cliente'] : '', model: text(m['modelo']) ? m['modelo'] : null } }
+      ? { author: { via: m['via'], client: text(m['cliente']) ? m['cliente'] : '', model: text(m['modelo']) ? m['modelo'] : null, ...(text(m['conexion']) ? { connection: m['conexion'] } : {}) } }
       : {}),
     ...(text(m['grupo']) ? { group: m['grupo'] } : {}),
     ...(text(m['deshace']) ? { undoes: m['deshace'] } : {}),

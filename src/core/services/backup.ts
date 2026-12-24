@@ -1322,6 +1322,8 @@ export function createBackupService(deps: CoreDeps, options: BackupServiceOption
       await leaveMaintenance(ctx.tx, null);
       // Las conexiones son del aparato y sobreviven: no se quedan con espacios que el respaldo no trae.
       await dropGoneSpaces(ctx.tx, ctx.clock.now().toISOString());
+      // Lo que una IA dejó esperando era del libro de antes.
+      await ctx.tx.run('DELETE FROM agent_proposals');
       // Este libro es otro: los ejemplos que venían en camino ya no van en él.
       await ctx.tx.run("DELETE FROM settings WHERE scope_id = '' AND key = ?", [DEMO_PENDING_KEY]);
       await ctx.audit.record(ctx.tx, {

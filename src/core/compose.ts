@@ -32,7 +32,13 @@ export type Bound<S> = S & { readonly [BOUND]: true };
 export type ComposeOptions =
   | { workspaceId: Id; mode: 'rehearse' }
   /** `expect`: la huella (`print`) del ensayo que la persona vio. `null`: se guarda a la primera, sin haberlo enseñado y sin decir los saldos. */
-  | { workspaceId: Id; mode: 'commit'; expect: string | null };
+  | { workspaceId: Id; mode: 'commit'; expect: string | null; also?: Also };
+
+/**
+ * Lo que se apunta en la misma transacción que lo guardado, y solo si se guarda: entran las dos cosas o ninguna. Devuelve
+ * las tablas que toca. No deja historial propio: lo que hace no es del libro.
+ */
+export type Also = (tx: SqlExecutor, done: { group: Id; entries: readonly AuditEntry[] }) => Promise<readonly TableName[]>;
 
 /** Una cuenta, deuda o apartado que se tocó. `null`: antes no existía. El de una cuenta es el de hoy, como en todas partes. */
 export interface BalanceChange {
@@ -55,6 +61,8 @@ export interface Composition<T> {
   value: T;
   group: Id;
   print: string;
+  /** La huella sin lo que cambia de un ensayo a otro: dos ensayos con el mismo `content` enseñan lo mismo. */
+  content: string;
   /** Lo que quedó en el historial, en orden: es lo que se enseña. */
   entries: AuditEntry[];
   balances: BalanceChange[];
@@ -124,6 +132,8 @@ function plainText(born: ReadonlySet<Id>, stamps: ReadonlySet<string>): (value: 
         return order.get(id)!;
       });
 }
+
+const contentOf = (p: Print): string => hash(JSON.stringify([p.actions, p.movements, p.warnings, p.balances]));
 
 function compare(shown: Print, now: Print): Difference[] {
   const out: Difference[] = [];
@@ -318,6 +328,7 @@ export function createCompose<S>(deps: CoreDeps, services: (core: CoreDeps) => S
     const group = shown?.group ?? deps.ids.next();
     const today = deps.clock.today();
     const events: ChangeEvent[] = [];
+    const more = new Set<TableName>();
 
     /** Hace lo de `fn` dentro de `tx` y cuenta qué dejó. */
     async function play(tx: SqlExecutor) {
@@ -413,12 +424,16 @@ export function createCompose<S>(deps: CoreDeps, services: (core: CoreDeps) => S
           return { ...k, name, beforeMinor: before.get(`${k.type}:${k.id}`)?.minor ?? null, afterMinor: minor };
         });
         const print: Print = { ...run.print, pos, balances: balances.map((b) => [run.key(b), b.name, b.beforeMinor, b.afterMinor]) };
-        return { print, result: { status, value: run.value, group, print: JSON.stringify(print), entries: run.entries, balances, warnings: run.warnings, movements: run.written, born: run.born } };
+        return { print, result: { status, value: run.value, group, print: JSON.stringify(print), content: contentOf(print), entries: run.entries, balances, warnings: run.warnings, movements: run.written, born: run.born } };
       };
       if (opts.mode === 'commit') {
         const done = settle(early, 'committed');
-        if (shown === null) return { ...done.result, balances: [] };
-        if (compare(shown, done.print).length === 0) return done.result;
+        const keep = async (result: ComposeResult<T>): Promise<ComposeResult<T>> => {
+          for (const table of (await opts.also?.(tx, { group, entries: done.result.entries })) ?? []) more.add(table);
+          return result;
+        };
+        if (shown === null) return keep({ ...done.result, balances: [] });
+        if (compare(shown, done.print).length === 0) return keep(done.result);
       }
       await tx.run('ROLLBACK TO cuadra_compose');
       const { print, result } = settle(await readBalances(tx, run.keys, today), 'rehearsed');
@@ -432,7 +447,7 @@ export function createCompose<S>(deps: CoreDeps, services: (core: CoreDeps) => S
       if (error instanceof Undone) return error.result as ComposeResult<T>;
       throw error;
     }
-    const tables = [...new Set(events.flatMap((e) => e.tables))] satisfies TableName[];
+    const tables = [...new Set([...events.flatMap((e) => e.tables), ...more])] satisfies TableName[];
     const actions = events.flatMap((e) => e.action ?? []);
     if (tables.length > 0) {
       deps.events.emit({ workspaceId, tables, reason: 'compose', action: actions.length === 1 ? actions[0]! : null, facts: events.flatMap((e) => e.facts) });

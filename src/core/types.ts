@@ -358,6 +358,8 @@ export interface Actor {
   /** El programa, tal como se presenta: «Claude». */
   client: string;
   model: string | null;
+  /** De qué conexión, si llegó por una: con ella otra conexión no ve lo que hizo esta. */
+  connection?: Id;
 }
 export interface AuditEntry {
   id: Id;
