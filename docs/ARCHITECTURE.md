@@ -1116,11 +1116,19 @@ export type CaptureResult =
   | { status: 'nothing_to_save'; rowErrors: Array<{ index: number; error: ErrorCode | MoneyParseError }> };
 
 export interface BatchesService {
-  /** F-44/45/46: valida por fila; filas vacías se ignoran; total de control sobre filas válidas. */
+  /** F-44/45/46: filas de una sola clase y cuenta. Es un caso de `save` (ver «El papel de un lote»). */
   capture(input: CaptureInput): Promise<CaptureResult>;
-  /** Calcula suma/diferencia sin guardar (para el pie de la tabla en vivo). */
+  /** Es `preview` para las filas de `capture` (el pie de la tabla en vivo). */
   previewCapture(input: CaptureInput): Promise<{ sumMinor: Minor; differenceMinor: Minor | null;
     rowErrors: Array<{ index: number; error: string }>; validCount: number }>;
+  /** Filas de cualquier clase y cuenta; `batchId` completa un lote. Guarda lo que está bien y devuelve lo demás. */
+  save(input: BatchInput): Promise<Mutation<BatchSaveResult>>;
+  /** Lo que pasaría al guardar, sin escribir. */
+  preview(input: BatchInput): Promise<BatchPreview>;
+  /** Repetir: las filas que siguen valiendo, con el monto como propuesta. */
+  repeat(batchId: Id, opts?: { date?: IsoDate }): Promise<BatchRepeat>;
+  /** Los lotes anotados a mano que se repiten por su nombre. */
+  recurring(workspaceId: Id, opts?: { limit?: number }): Promise<RecurringBatch[]>;
   list(workspaceId: Id, opts?: { source?: Batch['source']; limit?: number }): Promise<Batch[]>;
   get(id: Id): Promise<Batch>;
   /** Anula todos los activos del lote (marca voided_with_batch=1). Una sola acción de historial. */
@@ -1602,6 +1610,14 @@ export type BackupTable = 'workspaces' | 'accounts' | 'batches' | 'fields' | 'fi
 **Vistas.** Una vista nunca ensancha su filtro: ver la regla en 3.4. Aviso nuevo `{ code: 'option_missing'; fieldId; optionId }`, con su texto en `errors.warning.option_missing`.
 
 **Lotes.** `Batch.restorableCount` cuenta las filas anuladas con el lote (`voided_with_batch = 1`). «Restaurar lote» se ofrece mientras sea mayor que 0, aunque haya filas activas. `batches.restore` devuelve `restoredCount` en movimientos lógicos (una transferencia cuenta 1), así que con transferencias los dos números pueden no coincidir.
+
+**El papel de un lote.** Una sola cuenta dice lo que suma (`core/paper-sum.ts`, `paperSum`): la usan la vista previa, el guardado, `batches.list/get` (`Batch.paper`), los avisos, la ficha, las pantallas y `createMany`. Nadie más suma un lote. El papel se lee desde sus cuentas: la de arriba o, si no la hay, las de sus entradas y salidas; una entrada suma, una salida resta, una transferencia cuenta con su signo en esas cuentas y entre dos de ellas no cambia nada. Si todo es de un lado, la cifra es esa suma; con mezcla, entradas menos salidas; sin cuenta y solo con transferencias, lo que se pasó. `mode` (`net` | `in` | `out`) elige mirar solo un lado. Una compra dividida suma por sus partes; la propina y el ITBIS van dentro del monto; con retención cuenta lo que se movió; el 0.15 % del banco se anota en el lote y queda fuera; un monto en otra moneda no se entiende y es un error de fila.
+
+Lo que hay que recordar va en `batches.meta.control` (`services/batch-paper.ts`), sin migración: `mode`, `negative` (la columna guarda el total sin signo), `accepted` (las sumas con las que se aceptó que no cuadraba) y `aside`. Un lote anterior, con total y sin `meta.control`, suma sin signo, como se comprobó al guardarlo, y si se aceptó vale la suma que anotó su entrada del historial. Un descuadre aceptado calla en Inicio y Pendientes mientras la suma sea una de las aceptadas; la ficha lo sigue diciendo, y si algo cambia después (una fila anulada o corregida) vuelve a avisar.
+
+**Guardar un lote** (`services/batch-save.ts`) es `batches.save`; `capture` es un caso suyo y comparte `insertBatch` con `createMany`, que sigue siendo todo o nada. Lo que está bien entra en una transacción con una acción; lo demás vuelve con su fila y su motivo, también lo que solo se sabe al escribir. El total de un lote nuevo se compara con todo lo que se quiere guardar; si no cuadra ni así y no se aceptó, no se guarda nada (`control_mismatch`). Con filas fuera, el descuadre no queda aceptado. Completar (`batchId`) añade al mismo lote con su total y su modo (mensaje `audit.batch.append`); si el lote se quedó sin movimientos, nace otro igual. Deshacer lo añadido anula solo eso, y deshacer el guardado original no se lleva lo añadido. Con `draft`, lo guardado sale del borrador en la misma transacción. «Cuadra» (`BatchPreview.squared`) exige total, suma igual y ninguna fila a medias, con error ni propuesta; `hint` dice la única explicación del descuadre (cifras cambiadas de sitio, fila repetida o signo al revés), y calla si hay dos.
+
+**Repetir** (`services/batch-repeat.ts`): los movimientos vivos en el orden en que se escribieron, una transferencia una vez y las partes de una compra sueltas; sin comprobante, notas, fechas, total ni 0.15 %. Lo archivado, desactivado o fuera de fecha no se arrastra y se dice; lo fusionado pasa a la opción de ahora. `recurring` agrupa los lotes a mano por su nombre sin fecha ni número (`batchNameStem`) y ofrece los que hay al menos dos veces.
 
 **Traer datos (0.2).** `features/import` es una sola pantalla. `source.ts` reconoce el archivo por su contenido y da una tabla o un texto; `importCsv.preview` propone; `core/importing/review.ts` guarda las decisiones de la persona como una lista y las repite sobre cada lectura, así que cambiar de hoja, de columna o de cuenta no pierde lo contestado. Un archivo del banco se lee según la cuenta (lo conciliado, el signo de una tarjeta): al cambiarla se vuelve a abrir (`reread`), sus filas siguen en el mismo puesto y lo puesto a mano se conserva, salvo lo que ya no le vale a la fila (una categoría de entradas en una salida, un «está bien» sobre otro lado). `DOUBTS` es el orden en que se pregunta, y una respuesta vale para las filas iguales (`equalRows`). Se importa con un solo `commit`, así que «Deshacer» es `batches.void`, que también devuelve las deudas a su saldo. Si se marcó un fijo como pagado, antes va `schedules.undo`: anular el movimiento no vuelve a pedir la fecha.
 
