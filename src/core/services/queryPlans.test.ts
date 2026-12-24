@@ -323,6 +323,15 @@ describe('planes de consulta y viajes al motor', () => {
     }
   });
 
+  it('filtrar por una opción lee su lista una vez, no movimiento a movimiento', async () => {
+    const category = (await cuadra.fields.list(ws)).find((f) => f.role === 'category')!;
+    const filter = { period: { preset: 'last_12_months' as const }, fields: [{ fieldId: category.id, op: 'any_of' as const, optionIds: [category.options[0]!.id] }] };
+    const { plans } = await watch(() => cuadra.queries.summarize(ws, { filter, groupBy: { by: 'period', unit: 'month' } }));
+    const grouped = planOf(plans, 'AS k1');
+    expect(grouped).toMatch(/SEARCH v USING (COVERING )?INDEX tfv_field_option/);
+    expect(grouped).not.toMatch(/SEARCH v EXISTS|CORRELATED/);
+  });
+
   it('el buscador: lo escrito se cuenta de una pasada; las primeras salen por la fecha y con los mismos viajes haya lo que haya', async () => {
     const few = await watch(() => cuadra.search.find(ws, { text: 'venta', only: 'transaction' }));
     expect(planOf(few.plans, 'NOT INDEXED WHERE')).toMatch(/SCAN t/);

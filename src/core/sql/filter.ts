@@ -64,7 +64,9 @@ function fieldCondition(cond: FieldCondition, t: string, p: Params): string | nu
   switch (cond.op) {
     case 'any_of':
       // Con las que absorbió: fusionar no toca lo cerrado, que sigue con la opción de antes (canonical.ts).
-      return value(` AND v.value_option_id IN (SELECT o.id FROM field_options o WHERE COALESCE(o.merged_into_id, o.id) IN (${p.list(cond.optionIds)}))`);
+      // La lista de movimientos se lee una vez, por el índice de la opción, y no fila a fila: con 50 000 eran 100 ms por
+      // pasada. El «+» deja que el periodo y el orden sigan mandando en la consulta.
+      return `+${t}.id IN (SELECT v.transaction_id FROM transaction_field_values v WHERE v.field_id = ${field} AND v.value_option_id IN (SELECT o.id FROM field_options o WHERE COALESCE(o.merged_into_id, o.id) IN (${p.list(cond.optionIds)})))`;
     case 'empty':
       return `NOT ${value('')}`;
     case 'not_empty':
