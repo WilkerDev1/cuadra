@@ -43,19 +43,20 @@
 
 /* ── Los demás ─────────────────────────────────────────────────────────────────────── */
 .rep-shelf { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-3); }
-.rep-cover { position: relative; display: grid; grid-template: "when body" 1fr / 6.5rem minmax(0, 1fr); min-inline-size: 0; border-radius: var(--shape-lg); background: var(--card); }
+.rep-cover { position: relative; display: grid; grid-template: "when given" auto "when body" 1fr / 6.5rem minmax(0, 1fr); min-inline-size: 0; border-radius: var(--shape-lg); background: var(--card); }
 .rep-cover__when { grid-area: when; margin: 0; display: grid; align-content: center; justify-items: start; padding: var(--s-4); border-start-start-radius: inherit; border-end-start-radius: inherit; background: var(--tint-soft); font: var(--type-title-md); }
 .rep-cover__when > strong { font: var(--type-headline-lg-em); letter-spacing: -0.02em; }
 .rep-cover__when[data-long] > strong { font: var(--type-title-lg-em); }
 .rep-cover__body { grid-area: body; display: grid; gap: var(--s-3); align-content: space-between; min-inline-size: 0; padding: var(--s-4); }
-.rep-cover__name { color: inherit; font: var(--type-title-md-em); text-decoration: none; overflow-wrap: anywhere; }
+.rep-cover__name { display: block; color: inherit; font: var(--type-title-md-em); text-decoration: none; overflow-wrap: anywhere; }
 .rep-cover__only { margin: var(--s-1) 0 0; font: var(--type-body-sm); color: var(--c-on-surface-variant); overflow-wrap: anywhere; }
 .rep-cover__name::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
 .rep-cover:has(.rep-cover__name:focus-visible) { outline: 3px solid var(--c-focus); outline-offset: 2px; }
 .rep-cover__name:focus-visible { outline: none; }
-.rep-cover > .rep-given { grid-area: body; align-self: start; justify-self: end; }
+.rep-cover > .rep-given { grid-area: given; justify-self: start; padding: var(--s-4) var(--s-4) 0; }
+.rep-cover > .rep-given + .rep-cover__body { padding-block-start: var(--s-2); }
 .rep-cover > .ui-menu { position: absolute; inset: var(--s-2) var(--s-2) auto auto; z-index: 1; }
-.rep-cover:has(> .ui-menu) .rep-cover__name { padding-inline-end: var(--s-8); }
+.rep-cover:has(> .ui-menu) .rep-cover__name { padding-inline-end: var(--s-10); }
 /* El que lista movimientos es un fajo: detrás asoman las demás hojas. */
 .rep-cover[data-form="detailed"] { box-shadow: 0 0.375rem 0 -0.0625rem var(--page), 0 0.4375rem 0 -0.0625rem var(--c-outline-variant), 0 0.75rem 0 -0.125rem var(--page), 0 0.8125rem 0 -0.125rem var(--c-outline-variant); margin-block-end: var(--s-3); }
 .rep-lines { margin: 0; padding-block-end: 2.25rem; font: var(--type-title-sm); background: repeating-linear-gradient(to top, var(--c-outline-variant) 0 1px, transparent 1px 0.75rem) bottom / 100% 2.25rem no-repeat; }
@@ -75,7 +76,8 @@
   .rep-cover__when > span { padding-block-end: var(--s-2); }
   .rep-cover__body { padding: var(--s-4) var(--s-5) var(--s-5); gap: var(--s-5); }
   .rep-cover:has(> .ui-menu) .rep-cover__name { padding-inline-end: 0; }
-  .rep-cover > .rep-given { grid-area: when; align-self: start; justify-self: start; padding: var(--s-4) var(--s-5); }
+  .rep-cover > .rep-given { grid-area: when; align-self: start; padding: var(--s-4) var(--s-5); }
+  .rep-cover > .rep-given + .rep-cover__body { padding-block-start: var(--s-4); }
 }
 
 /* ── El informe abierto: una columna corta y la hoja ───────────────────────────────── */
