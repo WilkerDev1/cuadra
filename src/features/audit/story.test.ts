@@ -102,6 +102,8 @@ describe('lo hecho de una vez es una entrada que se despliega', () => {
     ]);
     expect(stories.map((s) => entriesOf(s).map((e) => e.entityId))).toEqual([['tx1'], ['tx1', 'd1', 's1'], ['tx1']]);
     expect(stories[1]!.head.author?.client).toBe('Claude');
+    // Desplegado, cada parte dice qué se le hizo: arriba no cabe una frase para todas.
+    expect(flatten(stories, new Set([stories[1]!.key])).flatMap((i) => (i.type === 'part' ? [i.said] : []))).toEqual([false, false, false]);
   });
 
   it('desplegada, sus partes van debajo y dentro de su día', () => {

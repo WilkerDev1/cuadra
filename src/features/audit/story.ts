@@ -27,12 +27,12 @@ function foldGestures(stories: readonly Story[]): Story[] {
   for (let i = 0; i < stories.length; ) {
     let end = i + 1;
     while (end < stories.length && sameGesture(stories[end - 1]!.head, stories[end]!.head)) end += 1;
-    const alike = new Map<string, Story[]>();
+    const together = new Map<string, Story[]>();
     for (const s of stories.slice(i, end)) {
       const by = s.head.group ?? s.head.message;
-      alike.set(by, [...(alike.get(by) ?? []), s]);
+      together.set(by, [...(together.get(by) ?? []), s]);
     }
-    for (const same of alike.values()) {
+    for (const same of together.values()) {
       const [top] = same;
       out.push(same.length === 1 ? top! : { key: `g:${top!.key}`, head: top!.head, times: same.reduce((n, s) => n + s.times, 0), parts: same });
     }
@@ -49,8 +49,11 @@ export const entriesOf = (s: Story): AuditEntry[] => (s.parts.length === 0 ? [s.
 export type StoryItem =
   | { type: 'day'; key: string; day: IsoDate }
   | { type: 'story'; key: string; story: Story }
-  /** Una de las partes de lo que está desplegado. */
-  | { type: 'part'; key: string; story: Story };
+  /** Una de las partes de lo que está desplegado. `said`: la de arriba ya dice qué se le hizo. */
+  | { type: 'part'; key: string; story: Story; said: boolean };
+
+/** Lo mismo hecho a varias cosas: una frase vale para todas. Un asistente hace cosas distintas de una vez. */
+export const alike = (s: Story): boolean => s.head.undoes === undefined && s.parts.every((p) => p.head.message === s.head.message);
 
 /** Aplanado para la lista: cada día con su cabecera y, de lo desplegado, sus partes debajo. */
 export function flatten(stories: readonly Story[], open: ReadonlySet<string>): StoryItem[] {
@@ -61,7 +64,7 @@ export function flatten(stories: readonly Story[], open: ReadonlySet<string>): S
     if (on !== day) out.push({ type: 'day', key: `d:${on}`, day: on });
     day = on;
     out.push({ type: 'story', key: story.key, story });
-    if (open.has(story.key)) out.push(...story.parts.map((part): StoryItem => ({ type: 'part', key: `p:${part.key}`, story: part })));
+    if (open.has(story.key)) out.push(...story.parts.map((part): StoryItem => ({ type: 'part', key: `p:${part.key}`, story: part, said: alike(story) })));
   }
   return out;
 }

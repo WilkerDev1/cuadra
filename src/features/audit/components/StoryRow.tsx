@@ -10,7 +10,7 @@ import type { AuditEntry } from '../../../core';
 import { hasKey, useT } from '../../../i18n';
 import { AmountText, Button, ListItem } from '../../../ui';
 import { entryAmount, entryName, entryParts, entryTarget, movedMoney, newsLines, undoOf, withWhom, type ChangeContext } from '../model';
-import { entriesOf, type Story } from '../story';
+import { alike, entriesOf, type Story } from '../story';
 import { EntryMark } from './EntryMark';
 
 const MAX_LINES = 3;
@@ -25,7 +25,7 @@ export interface RowContext {
 }
 type Place = 'first' | 'middle' | 'last' | 'only';
 
-export function StoryRow({ story, place, part = false, row }: { story: Story; place: Place; part?: boolean; row: RowContext }) {
+export function StoryRow({ story, place, part = false, said = false, row }: { story: Story; place: Place; part?: boolean; said?: boolean; row: RowContext }) {
   const t = useT('auditlog');
   const go = useGo();
   const { head } = story;
@@ -36,7 +36,7 @@ export function StoryRow({ story, place, part = false, row }: { story: Story; pl
   const account = row.accountName(head.accountId);
   const meta = [
     // Desplegada, la frase es la misma que la de arriba: solo se dice si trae su número.
-    part && did !== null && !/\d/.test(did) ? null : did,
+    said && did !== null && !/\d/.test(did) ? null : did,
     story.times > 1 && /\.(edit|change)$/.test(head.message) ? t('times', { n: story.times }) : null,
     // La cuenta sobra si la frase ya la nombra.
     account === null || `${title} ${did ?? ''}`.includes(account) ? null : account,
@@ -78,9 +78,7 @@ function undoControl(story: Story, row: RowContext, t: ReturnType<typeof useT>) 
 export function BundleRow({ story, place, open, onToggle, row }: { story: Story; place: Place; open: boolean; onToggle: (key: string) => void; row: RowContext }) {
   const t = useT('auditlog');
   const { head, parts } = story;
-  // Un asistente hace cosas distintas de una vez: entonces no hay una frase para todas.
-  const alike = parts.every((p) => p.head.message === head.message);
-  const key = head.undoes !== undefined ? 'many.undone' : alike ? `many.${head.message.slice('audit.'.length)}` : 'many';
+  const key = head.undoes !== undefined ? 'many.undone' : alike(story) ? `many.${head.message.slice('audit.'.length)}` : 'many';
   // Seis abonos a la misma deuda la nombran una vez.
   const names = [...new Set(parts.map((p) => entryName(p.head) ?? entryParts(p.head, row.ctx).title))];
   const [a = '', b = ''] = names;

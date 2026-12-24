@@ -51,7 +51,7 @@ export default {
 
   // Lo hecho de una vez, en una entrada que se despliega
   'auditlog.many': '{n} cambios a la vez',
-  'auditlog.many.undone': 'Se deshicieron {n} cambios',
+  'auditlog.many.undone': 'Se deshicieron varios cambios',
   'auditlog.many.tx.create': 'Se anotaron {n} movimientos',
   'auditlog.many.tx.edit': 'Se editaron {n} movimientos',
   'auditlog.many.tx.void': 'Se anularon {n} movimientos',

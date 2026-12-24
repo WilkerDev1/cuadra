@@ -198,7 +198,7 @@ function Days({ entries, more, loadMore, row }: { entries: readonly AuditEntry[]
               {item.type === 'story' && item.story.parts.length > 0 ? (
                 <BundleRow story={item.story} place={place} open={open.has(item.key)} onToggle={toggle} row={ctx} />
               ) : (
-                <StoryRow story={item.story} place={place} part={item.type === 'part'} row={ctx} />
+                <StoryRow story={item.story} place={place} part={item.type === 'part'} said={item.type === 'part' && item.said} row={ctx} />
               )}
             </div>
           );
