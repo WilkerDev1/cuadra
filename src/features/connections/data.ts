@@ -3,12 +3,20 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import { agentLink } from '../../app/data/agentLink';
 import { useCuadra } from '../../app/data/CuadraProvider';
+import { def } from '../../app/data/queryDefs';
 import { useCuadraQuery } from '../../app/data/useCuadraQuery';
-import type { Connection } from '../../core';
+import type { Connection, Id } from '../../core';
 import { SAMPLE_KEY } from './logic';
 
 const LIST = 'connections.list';
 const OUT = 'connections.outgoing';
+
+export const connectionDefs = {
+  /** Todas, también las quitadas: de la más nueva a la más vieja. */
+  list: () => def([LIST], ['settings'], (c) => c.connections.list({ removed: true })),
+  /** Lo que ha salido por una. */
+  outgoing: (id: Id) => def([OUT, undefined, id], ['settings'], (c) => c.connections.outgoing(id)),
+};
 
 function useFresh(name: string): void {
   const cuadra = useCuadra();
@@ -16,14 +24,13 @@ function useFresh(name: string): void {
   useEffect(() => cuadra.connections.subscribe(() => void cache.invalidateQueries({ queryKey: [name] })), [cuadra, cache, name]);
 }
 
-/** Todas, también las quitadas: de la más nueva a la más vieja. */
 export function useConnections() {
   useFresh(LIST);
-  return useCuadraQuery({ key: [LIST], tables: ['settings'], fn: (c) => c.connections.list({ removed: true }) });
+  return useCuadraQuery(connectionDefs.list());
 }
-export function useOutgoing(id: string) {
+export function useOutgoing(id: Id) {
   useFresh(OUT);
-  return useCuadraQuery({ key: [OUT, undefined, id], tables: ['settings'], fn: (c) => c.connections.outgoing(id) });
+  return useCuadraQuery(connectionDefs.outgoing(id));
 }
 
 export const isLive = (c: Connection): boolean => c.removedAt === null;
