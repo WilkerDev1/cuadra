@@ -25,12 +25,12 @@ import { countPlanTransactions, recordedOn, type DemoItem, type DemoPlan, type D
 import { DEMO_PROFILES, isDemoProfileId, type DemoProfile } from '../demo/profiles';
 import { DomainError } from '../errors';
 import { TABLE_NAMES, type ChangeListener, type EventBus, type TableName } from '../events';
-import { chainHash, chainHead, groupBy, sealOf, type SealedTax, type SealedValue, type SealPair } from '../integrity/seal';
+import { chainHash, chainHead, groupBy, sealOf, type SealedMovement, type SealedTax, type SealedValue, type SealPair } from '../integrity/seal';
 import { Money } from '../money';
 import { runSeries, type Clock, type SqlExecutor, type SqlStep, type SqlValue } from '../ports';
 import { resolveTemplateRecipe } from '../recipes';
-import { COLUMNS, multiInsertColumnsSteps, multiInsertSteps, recordValues, toJson, type AuditChangeRecord, type AuditLogRecord } from '../sql/rows';
-import type { Field, FieldValue, Id, IsoDate, Mutation, Tax, Timestamp, Warning, Workspace } from '../types';
+import { COLUMNS, fieldValueToRecord, multiInsertColumnsSteps, multiInsertSteps, recordValues, toJson, type AuditChangeRecord, type AuditLogRecord } from '../sql/rows';
+import type { Field, FieldValue, Id, IsoDate, Mutation, Tax, Timestamp, Transaction, Warning, Workspace } from '../types';
 import { readTx, type CoreDeps } from '../uow';
 import { createAccountsService } from './accounts';
 import { createAuditWriter, type AuditRecordInput } from './audit';
@@ -49,9 +49,14 @@ import { createCardsService } from './cards';
 import { createSettingsService } from './settings';
 import { createTemplatesService } from './templates';
 import {
+  applyChangeInTx,
   batchAuditEntry,
-  createTransactionsService,
+  buildRestoreChange,
+  buildUpdateChange,
+  buildVoidChange,
+  loadOne,
   prepareBatchInContext,
+  type ChangeBuilder,
   type CreateManyDraft,
   type CreateManyInput,
 } from './transactions';
@@ -329,7 +334,6 @@ export function createDemoService(deps: CoreDeps): DemoService {
     const templates = createTemplatesService(scripted);
     const accounts = createAccountsService(scripted);
     const fields = createFieldsService(scripted);
-    const transactions = createTransactionsService(scripted);
     const batches = createBatchesService(scripted);
     const importCsv = createImportCsvService(scripted);
     const views = createViewsService(scripted);
@@ -750,34 +754,159 @@ export function createDemoService(deps: CoreDeps): DemoService {
         if (id === undefined) throw new DomainError('not_found', { entity: 'demo_ref', ref: r, workspaceId });
         return id;
       };
+      const sealedOfTx = (t: Transaction): SealedMovement => ({
+        id: t.id,
+        workspace_id: t.workspaceId,
+        account_id: t.accountId,
+        seq: t.seq,
+        kind: t.kind,
+        direction: t.direction,
+        amount_minor: t.amountMinor,
+        date: t.date,
+        description: t.description,
+        notes: t.notes,
+        status: t.status,
+        void_reason: t.voidReason,
+        voided_at: t.voidedAt,
+        voided_with_batch: 0,
+        batch_id: t.batchId,
+        transfer_group_id: t.transferGroupId,
+        recorded_at: t.recordedAt,
+      });
+      type QueuedTxStep = {
+        at: IsoDate;
+        minutes: number;
+        id: Id;
+        verb: 'edit' | 'void' | 'restore';
+        build: ChangeBuilder;
+      };
+      let txStepQueue: QueuedTxStep[] = [];
+      const flushTxSteps = async () => {
+        if (txStepQueue.length === 0) return;
+        const batch = txStepQueue;
+        txStepQueue = [];
+        await deps.driver.transaction(async (tx) => {
+          const wsCtx = await loadWorkspaceContext(tx, workspaceId, { withVolume: true });
+          let head = await chainHead(tx, workspaceId);
+          clock.at(batch[0]!.at, batch[0]!.minutes);
+          await enterMaintenance(tx, clock.now().toISOString());
+          const auditLogRows: SqlValue[][] = [];
+          const auditChangeRows: SqlValue[][] = [];
+          const auditSealRows: SqlValue[][] = [];
+          const auditChainRows: SqlValue[][] = [];
+          const uowLike = {
+            tx,
+            clock,
+            ids: deps.ids,
+            audit: scripted.audit,
+            setWorkspaceId: () => undefined,
+            touch: (...t: TableName[]) => bus.emit({ tables: t }),
+            warn: () => undefined,
+            fact: () => undefined,
+          };
+          for (const st of batch) {
+            clock.at(st.at, st.minutes);
+            const loaded = await loadOne(tx, st.id);
+            const applied = await applyChangeInTx(uowLike, loaded, wsCtx, st.id, st.verb, st.build, { skipWarnings: true });
+            if (applied.auditEntry === null) continue;
+            const entry = applied.auditEntry;
+            const actionId = deps.ids.next();
+            const auditRecord: AuditLogRecord = {
+              id: actionId,
+              workspace_id: entry.workspaceId,
+              at: clock.now().toISOString(),
+              action: entry.action,
+              entity_type: entry.entityType,
+              entity_id: entry.entityId,
+              account_id: entry.accountId,
+              batch_id: entry.batchId,
+              message: entry.message,
+              params: entry.params === null ? null : toJson(entry.params),
+              meta: null,
+            };
+            const changeRecords: AuditChangeRecord[] = entry.changes.map((c, ord) => ({
+              action_id: actionId,
+              ord,
+              entity_id: c.entityId ?? null,
+              path: c.path,
+              old_value: toJson(c.old),
+              new_value: toJson(c.new),
+            }));
+            const seals: SealPair[] = applied.touchedAfters.map((t) => {
+              const vals: SealedValue[] = Object.entries(t.values).map(([fid, v]) => fieldValueToRecord(t.id, fid, v));
+              const txs: SealedTax[] = t.taxes.map((x) => [x.taxId, x.baseMinor, x.amountMinor]);
+              const seal = sealOf(sealedOfTx(t), vals, txs);
+              auditSealRows.push([t.id, actionId, seal]);
+              return [t.id, seal];
+            });
+            auditLogRows.push(recordValues('audit_log', auditRecord));
+            for (const cr of changeRecords) auditChangeRows.push(recordValues('audit_log_changes', cr));
+            const pos = (head?.pos ?? 0) + 1;
+            const prevHash = head?.hash ?? '';
+            const hash = chainHash({ scope: workspaceId, pos, prevHash }, auditRecord, changeRecords, seals);
+            auditChainRows.push([actionId, workspaceId, pos, prevHash, hash]);
+            head = { pos, hash };
+          }
+          const finalSteps: SqlStep[] = [
+            ...multiInsertSteps('audit_log', auditLogRows, 200),
+            ...multiInsertSteps('audit_log_changes', auditChangeRows, 200),
+            ...multiInsertSteps('audit_seals', auditSealRows, 200),
+            ...multiInsertSteps('audit_chain', auditChainRows, 200),
+            { sql: "DELETE FROM settings WHERE scope_id = '' AND key = 'sys.maintenance'" },
+          ];
+          await runSeries(tx, finalSteps);
+        });
+        bus.emit({ tables: ['transactions', 'transaction_field_values', 'transaction_taxes', 'audit_log'] });
+        report('history', done, total);
+      };
+
       let n = 0;
       for (const s of p.steps) {
-        clock.at(s.at, 3 * 60 + (n % 120)); // por la tarde
-        switch (s.t) {
-          case 'edit': {
-            const patchValues: Record<Id, FieldValue | null> = {};
-            for (const [k, v] of Object.entries(s.patch.values ?? {})) {
-              if (v === null) patchValues[lookup(keys.fields, k, 'field')] = null;
-              else {
-                const fv = fieldValue(keys, k, v);
-                patchValues[fv.fieldId] = fv.value;
-              }
+        const minutes = 3 * 60 + (n % 120); // por la tarde
+        if (s.t === 'edit') {
+          const patchValues: Record<Id, FieldValue | null> = {};
+          for (const [k, v] of Object.entries(s.patch.values ?? {})) {
+            if (v === null) patchValues[lookup(keys.fields, k, 'field')] = null;
+            else {
+              const fv = fieldValue(keys, k, v);
+              patchValues[fv.fieldId] = fv.value;
             }
-            await transactions.update(ref(s.ref), {
+          }
+          const id = ref(s.ref);
+          txStepQueue.push({
+            at: s.at,
+            minutes,
+            id,
+            verb: 'edit',
+            build: buildUpdateChange(id, {
               ...(s.patch.amountMinor === undefined ? {} : { amountMinor: s.patch.amountMinor }),
               ...(s.patch.description === undefined ? {} : { description: s.patch.description }),
               ...(s.patch.notes === undefined ? {} : { notes: s.patch.notes }),
               ...(s.patch.date === undefined ? {} : { date: s.patch.date }),
               ...(s.patch.values === undefined ? {} : { values: patchValues }),
-            });
-            break;
-          }
-          case 'void':
-            await transactions.void(ref(s.ref), s.reason);
-            break;
-          case 'restore':
-            await transactions.restore(ref(s.ref));
-            break;
+            }),
+          });
+          n += 1;
+          done += 1;
+          continue;
+        }
+        if (s.t === 'void') {
+          const id = ref(s.ref);
+          txStepQueue.push({ at: s.at, minutes, id, verb: 'void', build: buildVoidChange(id, s.reason) });
+          n += 1;
+          done += 1;
+          continue;
+        }
+        if (s.t === 'restore') {
+          const id = ref(s.ref);
+          txStepQueue.push({ at: s.at, minutes, id, verb: 'restore', build: buildRestoreChange(id) });
+          n += 1;
+          done += 1;
+          continue;
+        }
+        await flushTxSteps();
+        clock.at(s.at, minutes);
+        switch (s.t) {
           case 'void_batch':
             await batches.void(ref(s.ref), s.reason);
             break;
@@ -798,6 +927,7 @@ export function createDemoService(deps: CoreDeps): DemoService {
         done += 1;
         report('history', done, total);
       }
+      await flushTxSteps();
 
       // ── Vistas guardadas extra y respaldo vencido ──
       clock.at(p.anchor, -2 * 60);

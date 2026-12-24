@@ -1001,6 +1001,174 @@ function taxesAt(t: Pick<Transaction, 'amountMinor' | 'taxes'>, ws: WorkspaceCon
   });
 }
 
+/** Transformación pura de un cambio (`edit` / `void` / `restore`) sobre un movimiento cargado. */
+export type ChangeBuilder = (
+  l: Loaded,
+  ws: WorkspaceContext,
+  now: string,
+) => { afters: Transaction[]; params?: Record<string, unknown> };
+
+export function buildUpdateChange(id: Id, patch: TxPatch): ChangeBuilder {
+  return (l, ws, now) => {
+    const p = patch as TxPatch & { accountId?: unknown; fromAccountId?: unknown; toAccountId?: unknown };
+    const accounts = new Set(legsOf(l).map((t) => t.accountId));
+    for (const key of ['accountId', 'fromAccountId', 'toAccountId'] as const) {
+      if (p[key] !== undefined && !accounts.has(p[key] as Id)) {
+        throw new DomainError('account_change_forbidden', { id });
+      }
+    }
+    if (l.tx.status === 'voided') throw new DomainError('already_voided', { id });
+    let kind: TxKind = l.tx.kind;
+    if (p.kind !== undefined && p.kind !== l.tx.kind) {
+      const allowed = (k: unknown) => k === 'income' || k === 'expense';
+      if (!allowed(l.tx.kind) || !allowed(p.kind)) {
+        throw new DomainError('kind_change_forbidden', { from: l.tx.kind, to: p.kind });
+      }
+      kind = p.kind;
+    }
+    if (p.amountMinor !== undefined && p.amountMinor !== l.tx.amountMinor && isDivided(l)) {
+      throw new DomainError('split_mismatch', { reason: 'part', id });
+    }
+    const asked = canonicalVouchers(ws, normalizeValues(p.values));
+    // El papel es del recibo entero: en una compra dividida se corrige en todas sus partes.
+    const shared = Object.fromEntries(Object.entries(asked).filter(([fieldId]) => ws.fields.get(fieldId)?.role === 'reference'));
+    // Al quitar los impuestos con el cambio de tipo, se quitan de la compra entera.
+    const stripped = kind !== l.tx.kind && p.taxes?.length === 0;
+    if (p.taxes !== undefined && p.taxes.length > 0 && l.tx.kind !== 'income' && l.tx.kind !== 'expense') throw taxRejected('movement', { id });
+    // El impuesto de una venta no es el de una compra: al cambiar el sentido, la persona dice cuál va.
+    const held = kind === l.tx.kind || stripped ? undefined : legsOf(l).find((b) => b.taxes.length > 0 && (b.id !== id || p.taxes === undefined));
+    if (held) throw taxRejected('direction', { id: held.id, taxIds: held.taxes.map((x) => x.taxId) });
+    const afters = legsOf(l).map((b) => {
+      // De un recibo, las notas y los valores son de cada parte; en una transferencia, de los dos lados.
+      const own = l.receipt === null || b.id === id;
+      const rawValues = own ? asked : shared;
+      const values: FieldValues = { ...b.values };
+      for (const [fieldId, v] of Object.entries(rawValues)) {
+        if (v === null) delete values[fieldId];
+        else values[fieldId] = v;
+      }
+      const direction: Direction = kind === 'income' ? 'in' : kind === 'expense' ? 'out' : b.direction;
+      const after: Transaction = {
+        ...b,
+        kind,
+        direction,
+        amountMinor: own ? (p.amountMinor ?? b.amountMinor) : b.amountMinor,
+        date: p.date ?? b.date,
+        description: p.description !== undefined ? (typeof p.description === 'string' ? p.description.trim() : '') : b.description,
+        notes: own && p.notes !== undefined ? (p.notes ?? '').trim() : b.notes,
+        values,
+        updatedAt: now,
+      };
+      assertLeg(ws, asLeg(after), { isNew: false, previousValues: b.values, rawValues });
+      after.taxes =
+        stripped || (own && p.taxes !== undefined)
+          ? resolveTaxes({ ...after, taxes: p.taxes!, keep: new Set(b.taxes.map((x) => x.taxId)) }, ws.taxes)
+          : rescaleTaxes(b.amountMinor, after.amountMinor, b.taxes, ws.taxes);
+      return after;
+    });
+    return { afters };
+  };
+}
+
+export function buildVoidChange(id: Id, reason?: string): ChangeBuilder {
+  const why = cleanReason(reason);
+  return (l, _ws, now) => {
+    if (l.tx.status === 'voided') throw new DomainError('already_voided', { id });
+    const afters = legsOf(l).map((b) => (b.status === 'voided' ? b : { ...b, status: 'voided' as const, voidReason: why, voidedAt: now, updatedAt: now }));
+    return { afters, params: { reason: why } };
+  };
+}
+
+export function buildRestoreChange(id: Id): ChangeBuilder {
+  return (l, _ws, now) => {
+    if (l.tx.status === 'active') throw new DomainError('not_voided', { id });
+    if (isJoined(l, l.tx)) throw new DomainError('split_mismatch', { reason: 'joined', id });
+    const afters = legsOf(l).map((b) =>
+      b.status === 'active' || isJoined(l, b) ? b : { ...b, status: 'active' as const, voidReason: null, voidedAt: null, updatedAt: now },
+    );
+    return { afters };
+  };
+}
+
+export interface AppliedChange {
+  value: Transaction;
+  auditEntry: AuditRecordInput | null;
+  touchedAfters: Transaction[];
+}
+
+/**
+ * Aplica un cambio (`edit`, `void` o `restore`) dentro de la transacción del llamador con las mismas validaciones,
+ * guardas de enlaces, comprobantes y efectos que el servicio público. Devuelve la entrada de historial y los lados
+ * tocados para que quien llama escriba el historial (o lo encadene en bloque en el sembrado de ejemplo).
+ */
+export async function applyChangeInTx(
+  ctx: UowCtx,
+  loaded: Loaded,
+  ws: WorkspaceContext,
+  id: Id,
+  verb: 'edit' | 'void' | 'restore',
+  build: ChangeBuilder,
+  opts: { skipWarnings?: boolean } = {},
+): Promise<AppliedChange> {
+  const workspaceId = ws.workspace.id;
+  const now = ctx.clock.now().toISOString();
+  const befores = legsOf(loaded);
+  const { afters, params } = build(loaded, ws, now);
+  const moved = befores.flatMap((b, i) => diffTransaction(b, afters[i]!).map((c) => ({ entityId: b.id, ...c })));
+  if (moved.length === 0) return { value: loaded.tx, auditEntry: null, touchedAfters: [] };
+  // Corregir el concepto o la categoría no mueve nada de lo enlazado: ahí no hace falta ni mirarlo.
+  const links = befores.some((b, i) => movesLinks(b, afters[i]!)) ? await linksOf(ctx.tx, befores.map((b) => b.id)) : new Map<Id, MovementLinks>();
+  // Lo retenido también salda la deuda: la guarda necesita cuánto era y cuánto es.
+  const state = (t: Transaction) => ({ ...t, withheldMinor: readBreakdown(t.amountMinor, t.taxes, ws.taxes).withheldMinor });
+  const effects = rulesFor(links, befores.map((before, i) => ({ before: state(before), after: state(afters[i]!) })), ws.closedThrough);
+  const grown =
+    sumAmountsOrThrow(afters.map((a) => a.amountMinor)) - sumAmountsOrThrow(befores.map((b) => b.amountMinor));
+  await assertWorkspaceCapacity(ctx.tx, workspaceId, grown, ws.volume);
+  if (ws.volume !== undefined && grown !== 0) ws.volume += BigInt(grown);
+
+  const divided = isDivided(loaded);
+  if (opts.skipWarnings !== true) {
+    const active = afters.filter((a) => a.status === 'active');
+    const item: WarnItem = {
+      legs: divided ? asOneLeg(active) : active.map(asLeg),
+      previous: befores.flatMap(contributionOf),
+      excludeIds: befores.map((b) => b.id),
+    };
+    const [warnings = []] = await computeWarnings(ctx.tx, [item], {
+      today: ctx.clock.today(),
+      basic: verb === 'edit',
+      duplicates: verb !== 'void', // al restaurar, puede que mientras tanto se anotara otra vez
+    });
+    for (const w of warnings) ctx.warn(w);
+    if (verb === 'edit') for (const w of await voucherWarnings(ctx.tx, workspaceId, afters, befores.map((b) => b.id))) ctx.warn(w);
+  }
+
+  const touched = new Set(moved.map((c) => c.entityId));
+  const touchedAfters: Transaction[] = [];
+  for (const [i, b] of befores.entries()) {
+    if (!touched.has(b.id)) continue;
+    await writeEdits(ctx, b, afters[i]!, now);
+    touchedAfters.push(afters[i]!);
+  }
+  if (verb === 'edit') await syncVouchers(ctx, ws, befores, afters);
+  const changes = [...moved, ...(await applyEffects(ctx, effects))];
+  const target = auditTarget(loaded);
+  // Cambiar la categoría de una parte es cosa de esa parte; lo demás le pasa a la compra entera.
+  const whole = divided && [...touched].some((x) => x !== id);
+  const auditEntry: AuditRecordInput = {
+    workspaceId,
+    action: verb,
+    ...target,
+    batchId: loaded.tx.batchId,
+    message: whole ? `audit.split.${verb}` : messageKey(loaded, verb),
+    params: whole
+      ? auditParams(afters[0]!, { ...params, amountMinor: sumAmountsOrThrow(afters.map((a) => a.amountMinor)), parts: livePartsOf(loaded.receipt!.members).length })
+      : auditParams(afters[0]!, params),
+    changes,
+  };
+  return { value: { ...afters[0]!, counterpart: loaded.tx.counterpart }, auditEntry, touchedAfters };
+}
+
 // ── Servicio ─────────────────────────────────────────────────────────────────────────
 
 export function createTransactionsService(deps: CoreDeps): TransactionsService {
@@ -1035,62 +1203,15 @@ export function createTransactionsService(deps: CoreDeps): TransactionsService {
     id: Id,
     reason: string,
     verb: 'edit' | 'void' | 'restore',
-    build: (l: Loaded, ws: WorkspaceContext, now: string) => { afters: Transaction[]; params?: Record<string, unknown> },
+    build: ChangeBuilder,
     mayGrow = false,
   ): Promise<Mutation<Transaction>> {
     return mutate(deps, null, reason, async (ctx) => {
       const { loaded, ws } = await loadOneWithWorkspace(ctx.tx, id, mayGrow);
-      const workspaceId = ws.workspace.id;
-      ctx.setWorkspaceId(workspaceId);
-      const now = ctx.clock.now().toISOString();
-      const befores = legsOf(loaded);
-      const { afters, params } = build(loaded, ws, now);
-      const moved = befores.flatMap((b, i) => diffTransaction(b, afters[i]!).map((c) => ({ entityId: b.id, ...c })));
-      if (moved.length === 0) return loaded.tx;
-      // Corregir el concepto o la categoría no mueve nada de lo enlazado: ahí no hace falta ni mirarlo.
-      const links = befores.some((b, i) => movesLinks(b, afters[i]!)) ? await linksOf(ctx.tx, befores.map((b) => b.id)) : new Map<Id, MovementLinks>();
-      // Lo retenido también salda la deuda: la guarda necesita cuánto era y cuánto es.
-      const state = (t: Transaction) => ({ ...t, withheldMinor: readBreakdown(t.amountMinor, t.taxes, ws.taxes).withheldMinor });
-      const effects = rulesFor(links, befores.map((before, i) => ({ before: state(before), after: state(afters[i]!) })), ws.closedThrough);
-      const grown =
-        sumAmountsOrThrow(afters.map((a) => a.amountMinor)) - sumAmountsOrThrow(befores.map((b) => b.amountMinor));
-      await assertWorkspaceCapacity(ctx.tx, workspaceId, grown, ws.volume);
-
-      const active = afters.filter((a) => a.status === 'active');
-      const divided = isDivided(loaded);
-      const item: WarnItem = {
-        legs: divided ? asOneLeg(active) : active.map(asLeg),
-        previous: befores.flatMap(contributionOf),
-        excludeIds: befores.map((b) => b.id),
-      };
-      const [warnings = []] = await computeWarnings(ctx.tx, [item], {
-        today: ctx.clock.today(),
-        basic: verb === 'edit',
-        duplicates: verb !== 'void', // al restaurar, puede que mientras tanto se anotara otra vez
-      });
-      for (const w of warnings) ctx.warn(w);
-      if (verb === 'edit') for (const w of await voucherWarnings(ctx.tx, workspaceId, afters, befores.map((b) => b.id))) ctx.warn(w);
-
-      const touched = new Set(moved.map((c) => c.entityId));
-      for (const [i, b] of befores.entries()) if (touched.has(b.id)) await writeEdits(ctx, b, afters[i]!, now);
-      if (verb === 'edit') await syncVouchers(ctx, ws, befores, afters);
-      const changes = [...moved, ...(await applyEffects(ctx, effects))];
-      const target = auditTarget(loaded);
-      // Cambiar la categoría de una parte es cosa de esa parte; lo demás le pasa a la compra entera.
-      const whole = divided && [...touched].some((x) => x !== id);
-      await ctx.audit.record(ctx.tx, {
-        workspaceId,
-        action: verb,
-        ...target,
-        batchId: loaded.tx.batchId,
-        message: whole ? `audit.split.${verb}` : messageKey(loaded, verb),
-        params: whole
-          ? auditParams(afters[0]!, { ...params, amountMinor: sumAmountsOrThrow(afters.map((a) => a.amountMinor)), parts: livePartsOf(loaded.receipt!.members).length })
-          : auditParams(afters[0]!, params),
-        changes,
-      });
-      const counterpart = loaded.tx.counterpart;
-      return { ...afters[0]!, counterpart };
+      ctx.setWorkspaceId(ws.workspace.id);
+      const applied = await applyChangeInTx(ctx, loaded, ws, id, verb, build);
+      if (applied.auditEntry !== null) await ctx.audit.record(ctx.tx, applied.auditEntry);
+      return applied.value;
     });
   }
 
@@ -1145,85 +1266,15 @@ export function createTransactionsService(deps: CoreDeps): TransactionsService {
     },
 
     async update(id, patch) {
-      return change(id, 'transactions.update', 'edit', (l, ws, now) => {
-        const p = patch as TxPatch & { accountId?: unknown; fromAccountId?: unknown; toAccountId?: unknown };
-        const accounts = new Set(legsOf(l).map((t) => t.accountId));
-        for (const key of ['accountId', 'fromAccountId', 'toAccountId'] as const) {
-          if (p[key] !== undefined && !accounts.has(p[key] as Id)) {
-            throw new DomainError('account_change_forbidden', { id });
-          }
-        }
-        if (l.tx.status === 'voided') throw new DomainError('already_voided', { id });
-        let kind: TxKind = l.tx.kind;
-        if (p.kind !== undefined && p.kind !== l.tx.kind) {
-          const allowed = (k: unknown) => k === 'income' || k === 'expense';
-          if (!allowed(l.tx.kind) || !allowed(p.kind)) {
-            throw new DomainError('kind_change_forbidden', { from: l.tx.kind, to: p.kind });
-          }
-          kind = p.kind;
-        }
-        if (p.amountMinor !== undefined && p.amountMinor !== l.tx.amountMinor && isDivided(l)) {
-          throw new DomainError('split_mismatch', { reason: 'part', id });
-        }
-        const asked = canonicalVouchers(ws, normalizeValues(p.values));
-        // El papel es del recibo entero: en una compra dividida se corrige en todas sus partes.
-        const shared = Object.fromEntries(Object.entries(asked).filter(([fieldId]) => ws.fields.get(fieldId)?.role === 'reference'));
-        // Al quitar los impuestos con el cambio de tipo, se quitan de la compra entera.
-        const stripped = kind !== l.tx.kind && p.taxes?.length === 0;
-        if (p.taxes !== undefined && p.taxes.length > 0 && l.tx.kind !== 'income' && l.tx.kind !== 'expense') throw taxRejected('movement', { id });
-        // El impuesto de una venta no es el de una compra: al cambiar el sentido, la persona dice cuál va.
-        const held = kind === l.tx.kind || stripped ? undefined : legsOf(l).find((b) => b.taxes.length > 0 && (b.id !== id || p.taxes === undefined));
-        if (held) throw taxRejected('direction', { id: held.id, taxIds: held.taxes.map((x) => x.taxId) });
-        const afters = legsOf(l).map((b) => {
-          // De un recibo, las notas y los valores son de cada parte; en una transferencia, de los dos lados.
-          const own = l.receipt === null || b.id === id;
-          const rawValues = own ? asked : shared;
-          const values: FieldValues = { ...b.values };
-          for (const [fieldId, v] of Object.entries(rawValues)) {
-            if (v === null) delete values[fieldId];
-            else values[fieldId] = v;
-          }
-          const direction: Direction = kind === 'income' ? 'in' : kind === 'expense' ? 'out' : b.direction;
-          const after: Transaction = {
-            ...b,
-            kind,
-            direction,
-            amountMinor: own ? (p.amountMinor ?? b.amountMinor) : b.amountMinor,
-            date: p.date ?? b.date,
-            description: p.description !== undefined ? (typeof p.description === 'string' ? p.description.trim() : '') : b.description,
-            notes: own && p.notes !== undefined ? (p.notes ?? '').trim() : b.notes,
-            values,
-            updatedAt: now,
-          };
-          assertLeg(ws, asLeg(after), { isNew: false, previousValues: b.values, rawValues });
-          after.taxes =
-            stripped || (own && p.taxes !== undefined)
-              ? resolveTaxes({ ...after, taxes: p.taxes!, keep: new Set(b.taxes.map((x) => x.taxId)) }, ws.taxes)
-              : rescaleTaxes(b.amountMinor, after.amountMinor, b.taxes, ws.taxes);
-          return after;
-        });
-        return { afters };
-      }, patch.amountMinor !== undefined);
+      return change(id, 'transactions.update', 'edit', buildUpdateChange(id, patch), patch.amountMinor !== undefined);
     },
 
     async void(id, reason) {
-      const why = cleanReason(reason);
-      return change(id, 'transactions.void', 'void', (l, _ws, now) => {
-        if (l.tx.status === 'voided') throw new DomainError('already_voided', { id });
-        const afters = legsOf(l).map((b) => (b.status === 'voided' ? b : { ...b, status: 'voided' as const, voidReason: why, voidedAt: now, updatedAt: now }));
-        return { afters, params: { reason: why } };
-      });
+      return change(id, 'transactions.void', 'void', buildVoidChange(id, reason));
     },
 
     async restore(id) {
-      return change(id, 'transactions.restore', 'restore', (l, _ws, now) => {
-        if (l.tx.status === 'active') throw new DomainError('not_voided', { id });
-        if (isJoined(l, l.tx)) throw new DomainError('split_mismatch', { reason: 'joined', id });
-        const afters = legsOf(l).map((b) =>
-          b.status === 'active' || isJoined(l, b) ? b : { ...b, status: 'active' as const, voidReason: null, voidedAt: null, updatedAt: now },
-        );
-        return { afters };
-      });
+      return change(id, 'transactions.restore', 'restore', buildRestoreChange(id));
     },
 
     async setVoidReason(id, reason) {
