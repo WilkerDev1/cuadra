@@ -27,7 +27,7 @@ export function AgendaHead({ days, outMinor, payday, today, first, split, span, 
         ...(d.date < today && open.length > 0 ? [t('upcoming.day.late')] : done ? [t('upcoming.day.done')] : []),
         ...(d.outMinor > 0 ? [t('upcoming.day.out', { amount: words.money(d.outMinor) })] : []),
         ...(d.inMinor > 0 ? [t('upcoming.day.in', { amount: words.money(d.inMinor) })] : []),
-        ...open.map((i) => i.description),
+        ...(done ? d.done : open).map((i) => i.description),
       ];
       return {
         date: d.date,
