@@ -540,7 +540,7 @@ export type {
 } from './services/budgets';
 export type { BulkChangeResult, BulkMove, BulkMoveInput, BulkSelection, BulkService, BulkSkip, BulkSkipReason, ReclassifyInput, SimilarMovements } from './services/bulk';
 export type { CashClue, CashComparison, CashCounted, CashCountInput, CashDay, CashDayPart, CashDeposit, CashExpectation, CashExplanation, CashMovement, CashService } from './services/cash';
-export type { ClosingPreview, ClosingsService, ClosingSuggestion } from './services/closings';
+export type { ClosingMonth, ClosingMonthState, ClosingPreview, ClosingsService, ClosingSuggestion, ClosingYear } from './services/closings';
 export type {
   DebtChargeInput,
   DebtDetail,

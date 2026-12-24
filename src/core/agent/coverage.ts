@@ -425,6 +425,8 @@ export const COVERAGE = {
     current: lee('contexto_del_libro', 'ver_pendientes'),
     suggest: lee('ver_pendientes'),
     list: fuera('Hasta qué día está cerrado sale en el contexto; quién cerró o reabrió, en el historial.'),
+    get: DE_OTRO_MODO('closings.current'),
+    year: pantalla('El año dibujado mes a mes; hasta qué día está cerrado ya sale en el contexto.'),
     preview: DE_OTRO_MODO('monthClose.review'),
     close: DELICADO,
     reopen: DELICADO,
