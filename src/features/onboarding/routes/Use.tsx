@@ -84,7 +84,7 @@ function Answers({ profile, born }: { profile: Profile | null; born: Use }) {
       <SheetSave>
         <Effect next={next} names={names} />
         <Button
-          variant="filled"
+          variant="primary"
           size="lg"
           loading={save.isPending}
           onClick={() =>

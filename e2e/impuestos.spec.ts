@@ -1,8 +1,9 @@
 // Impuestos: poner los datos fiscales, arreglar lo que falta y sacar el 606 para marcarlo.
 import { readFileSync } from 'node:fs';
 import type { Page } from '@playwright/test';
+import { facturePdf, sample } from '../scripts/gen-facturas';
 import { expect, go, minorOf, test, wsFromUrl } from './fixtures';
-import { choose, concept, fillDate, sheet as entrySheet } from './helpers';
+import { choose, concept, sheet as entrySheet } from './helpers';
 
 const main = (page: Page) => page.getByRole('main');
 /** La misma tarea es hoja en el teléfono y panel de detalle en escritorio. */
@@ -36,6 +37,7 @@ async function record(page: Page, ws: string, mobile: boolean, m: { kind: 'entra
     await form.getByRole('group', { name: 'Categoría' }).getByRole('button', { name: 'Todas' }).click();
     await choose(form.getByRole('combobox', { name: 'Categoría' }), m.category);
   }
+  // En el teléfono «Más datos» ocupa el sitio de las categorías: se abre con la categoría ya puesta.
   if (mobile) await form.getByRole('button', { name: 'Más datos' }).click();
   if (m.contact !== undefined) {
     const person = form.getByRole('combobox', { name: 'Cliente o proveedor' });
@@ -125,6 +127,25 @@ test('por arreglar: uno tras otro sin volver a la lista, y se deshace', async ({
   await sheet(page).getByRole('button', { name: 'Cerrar' }).first().click();
   await expect(count).toHaveText(new RegExp(`^${before} `));
   await expect(main(page).getByRole('button', { name: 'Arreglar' })).toBeFocused();
+});
+
+test('por arreglar: el comprobante sale del PDF del proveedor, aunque pida contraseña', async ({ page, colmado: _ }) => {
+  const ws = await studio(page);
+  await month(page, ws);
+  await main(page).getByRole('button', { name: 'Arreglar' }).click();
+  await expect(sheet(page).getByRole('heading', { name: 'Falta el comprobante', exact: true })).toBeVisible();
+  const now = new Date();
+  const today = `${String(now.getDate()).padStart(2, '0')}-${String(now.getMonth() + 1).padStart(2, '0')}-${now.getFullYear()}`;
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), sheet(page).getByRole('button', { name: 'Elegir el XML, el PDF o la foto del QR' }).click()]);
+  await chooser.setFiles({ name: 'factura.pdf', mimeType: 'application/pdf', buffer: Buffer.from(await facturePdf(sample(today, 'E310000000481'), { password: 'clave-de-ejemplo' })) });
+  const password = sheet(page).getByLabel('Contraseña del PDF');
+  await password.fill('clave-de-ejemplo');
+  // Enter abre el PDF y no da el paso por contestado.
+  await password.press('Enter');
+  await expect(sheet(page).getByRole('status').filter({ hasText: 'E310000000481' })).toBeVisible({ timeout: 30_000 });
+  await expect(sheet(page).getByRole('heading', { name: 'Falta el comprobante', exact: true })).toBeVisible();
+  await sheet(page).getByRole('button', { name: 'Guardar y seguir' }).click();
+  await expect(page.getByText('Comprobante puesto')).toBeVisible();
 });
 
 test('606: arreglado, se baja con su nombre, se marca presentado y se deshace', async ({ page, colmado: _ }) => {
@@ -445,6 +466,15 @@ test('pago al exterior: se pregunta el concepto, y el documento que había vuelv
   await expect(sheet(page).or(main(page)).getByText('XK1234567').first()).toBeVisible();
 });
 
+/** En Cierres, elige hasta qué día y pulsa cerrar. La fecha es una ficha: al tocarla se abre el calendario, con su casilla. */
+async function closeUntil(page: Page, day: Date): Promise<void> {
+  await main(page).getByRole('button', { name: /^Cerrar hasta el día/ }).click();
+  const typed = page.getByRole('dialog', { name: 'Cerrar hasta el día' }).getByRole('textbox', { name: 'Escribir la fecha' });
+  await typed.fill(`${day.getDate()}/${day.getMonth() + 1}/${day.getFullYear()}`);
+  await typed.press('Enter');
+  await main(page).getByRole('button', { name: /^Cerrar (?!hasta )/ }).click();
+}
+
 test('deshacer un comprobante electrónico quita también el ITBIS que puso', async ({ page, colmado: _, mobile }) => {
   // Anota a mano y recorre varias pantallas: con la máquina cargada no le cabe el plazo de siempre.
   test.slow();
@@ -480,10 +510,7 @@ test('en un periodo cerrado no se ofrece anular números, y el saldo inicial se 
   await record(page, ws, mobile, { kind: 'entrada', amount: '1000', concept: 'Venta especial primera', ncf: 'B1400000001' });
   await record(page, ws, mobile, { kind: 'entrada', amount: '1000', concept: 'Venta especial tercera', ncf: 'B1400000003' });
   await go(page, `/e/${ws}/cierres`);
-  await main(page).getByRole('button', { name: 'Otra fecha' }).click();
-  const today = new Date();
-  await fillDate(main(page).getByRole('textbox', { name: 'Cerrar hasta el día' }), `${today.getDate()}/${today.getMonth() + 1}/${today.getFullYear()}`);
-  await main(page).getByRole('button', { name: /^Cerrar (con \d+ pendientes?|.+)$/ }).click();
+  await closeUntil(page, new Date());
   await page.getByRole('dialog', { name: /^¿Cerrar / }).getByRole('button', { name: 'Cerrar el mes' }).click();
   await expect(main(page).getByText(/^Cerrado: /)).toBeVisible();
 
@@ -499,6 +526,42 @@ test('en un periodo cerrado no se ofrece anular números, y el saldo inicial se 
   await expect(main(page).getByRole('textbox', { name: 'Saldo a favor del ITBIS al empezar' })).not.toBeEditable();
   await expect(main(page).getByText('Va con el primer mes, que ya cerraste.')).toBeVisible();
   await main(page).getByRole('button', { name: 'Ver los cierres' }).click();
+  await expect(page).toHaveURL(new RegExp(`#/e/${ws}/cierres`));
+});
+
+test('con el mes del comprobante cerrado, su hoja sale bloqueada aunque el movimiento sea de un mes abierto', async ({ page, colmado: _, mobile }) => {
+  // Anota a mano y recorre varias pantallas: con la máquina cargada no le cabe el plazo de siempre.
+  test.slow();
+  const ws = await studio(page);
+  await go(page, `/e/${ws}/ajustes/impuestos/tipos`);
+  await choose(main(page).getByRole('combobox', { name: 'Tipo de Materiales de oficina' }), 'Trabajos');
+  await record(page, ws, mobile, { kind: 'salida', amount: '11800', concept: 'Compra pagada tarde', category: 'Materiales de oficina' });
+  // La factura es del mes pasado y se pagó hoy.
+  const now = new Date();
+  const last = new Date(now.getFullYear(), now.getMonth(), 0);
+  const two = (n: number) => String(n).padStart(2, '0');
+  const ecf = `<?xml version="1.0" encoding="utf-8"?><ECF><Encabezado><Version>1.0</Version><IdDoc><TipoeCF>31</TipoeCF><eNCF>E310000000002</eNCF><TipoIngresos>01</TipoIngresos><TipoPago>1</TipoPago></IdDoc><Emisor><RNCEmisor>101000007</RNCEmisor><RazonSocialEmisor>Almacén Ficticio SRL</RazonSocialEmisor><FechaEmision>15-${two(last.getMonth() + 1)}-${last.getFullYear()}</FechaEmision></Emisor><Comprador><RNCComprador>130555011</RNCComprador></Comprador><Totales><MontoGravadoTotal>10000.00</MontoGravadoTotal><MontoGravadoI1>10000.00</MontoGravadoI1><ITBIS1>18</ITBIS1><TotalITBIS>1800.00</TotalITBIS><TotalITBIS1>1800.00</TotalITBIS1><MontoTotal>11800.00</MontoTotal></Totales></Encabezado><DetallesItems><Item><NumeroLinea>1</NumeroLinea><IndicadorFacturacion>1</IndicadorFacturacion><NombreItem>Artículo de ejemplo</NombreItem><IndicadorBienoServicio>1</IndicadorBienoServicio><CantidadItem>1</CantidadItem><PrecioUnitarioItem>10000.00</PrecioUnitarioItem><MontoItem>10000.00</MontoItem></Item></DetallesItems></ECF>`;
+  await fixStep(page, ws, 'Falta el comprobante', 'Compra pagada tarde');
+  await sheet(page).getByRole('textbox', { name: /Número, enlace del QR o XML/ }).fill(ecf);
+  await sheet(page).getByRole('button', { name: /^Guardar/ }).click();
+  await expect(page.getByText('Comprobante puesto')).toBeVisible();
+
+  await go(page, `/e/${ws}/cierres`);
+  await closeUntil(page, last);
+  await page.getByRole('dialog', { name: /^¿Cerrar / }).getByRole('button', { name: 'Cerrar el mes' }).click();
+  await expect(main(page).getByText(/^Cerrado: /)).toBeVisible();
+
+  await go(page, `/e/${ws}/movimientos`);
+  await main(page).getByText('Compra pagada tarde').first().click();
+  // La ficha dice por qué el monto ya no cambia, antes de intentarlo.
+  await expect(sheet(page).getByText(/Su comprobante se informa en .+, que está cerrado\./)).toBeVisible();
+  await sheet(page).getByRole('link', { name: /ITBIS, propina y más/ }).click();
+  const tip = page.getByRole('textbox', { name: 'Propina legal' });
+  await expect(tip).not.toBeEditable();
+  await expect(page.getByRole('textbox', { name: 'ITBIS de la factura' })).not.toBeEditable();
+  await expect(page.getByText(/^Se informa en .+, que está cerrado\.$/)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Guardar', exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Ver los cierres' }).click();
   await expect(page).toHaveURL(new RegExp(`#/e/${ws}/cierres`));
 });
 

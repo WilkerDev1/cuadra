@@ -7,7 +7,8 @@ import { csvRows, parseCsvText } from '../tabular/csv';
 import { normalizeSearch } from '../text';
 import type { Account, Field, FieldValues } from '../types';
 import { directionOf } from './direction';
-import { finishRow, isBalanceLabel, OPENING_RE, type ReadingContext, type ReadRows } from './table';
+import { isBalanceLabel } from '../statements/words';
+import { finishRow, OPENING_RE, type ReadingContext, type ReadRows } from './table';
 import type { ImportIssue, ImportPreviewRow } from './types';
 
 /** Una tabla pegada (columnas con tabulador, punto y coma o coma), o null si son renglones sueltos. */

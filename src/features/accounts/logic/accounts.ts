@@ -1,5 +1,5 @@
-// Lógica pura de Cuentas: qué se dice de cada una, su orden a mano y el saldo inicial.
-import type { AccountStanding, AccountType, AccountWithBalance, CashCount, Direction, Id, IsoDate, Minor, MoneyParseError, Result, StatementHistoryItem } from '../../../core';
+// Lógica pura de Cuentas: qué se dice de cada una y su orden a mano.
+import type { AccountStanding, AccountType, AccountWithBalance, CashCount, Id, IsoDate, Minor, StatementHistoryItem } from '../../../core';
 
 /** En el orden en que se ofrecen al crear una cuenta. */
 export const TYPE_ORDER: readonly AccountType[] = ['cash', 'bank', 'card', 'savings', 'wallet', 'other'];
@@ -82,23 +82,4 @@ export function byDay<R extends { date: IsoDate }>(rows: readonly R[]): Array<{ 
 /** Orden completo para `accounts.reorder`: las activas en su nuevo orden y detrás las archivadas. */
 export function fullOrder(activeIds: readonly string[], archived: readonly AccountWithBalance[]): string[] {
   return [...activeIds, ...archived.map((a) => a.id)];
-}
-
-export interface OpeningForm {
-  amount: string;
-  direction: Direction;
-  date: IsoDate;
-}
-
-export type OpeningError = MoneyParseError | 'date_required';
-
-/** Valida el formulario de saldo inicial. El monto se escribe siempre positivo; el sentido va aparte. */
-export function parseOpening(
-  form: OpeningForm,
-  parse: (s: string) => Result<Minor, MoneyParseError>,
-): Result<{ amountMinor: Minor; direction: Direction; date: IsoDate }, OpeningError> {
-  const r = parse(form.amount);
-  if (!r.ok) return r;
-  if (form.date === '') return { ok: false, error: 'date_required' };
-  return { ok: true, value: { amountMinor: r.value, direction: form.direction, date: form.date } };
 }

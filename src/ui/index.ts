@@ -3,7 +3,7 @@
 import './styles.css';
 
 // Utilidades
-export { cx, cssColor, tintOf, supports, closeTopLayer, enterFocus, prefersReducedMotion, useLongPress, useScrollingDown } from './lib';
+export { cx, cssColor, tintOf, supports, closeTopLayer, enterFocus, ctrlEnterSaves, enterSaves, focusFirstInvalid, prefersReducedMotion, useLongPress, useScrollingDown } from './lib';
 export { canVibrate, haptic, setHapticEngine } from './haptics';
 export type { HapticKind } from './haptics';
 export { holdStill, isSkippedTransition, morphFrom, morphTo, setNavDirection, startMorph, withTransition } from './motion';
@@ -34,12 +34,12 @@ export { Table, sortRows } from './primitives/Table';
 export type { TableProps, TableColumn, TableSort } from './primitives/Table';
 
 // Elegir y escribir
-export { Chip, ButtonGroup, Segmented, Switch, Checkbox, Radio } from './primitives/Choice';
-export type { ChipProps, ButtonGroupProps, GroupOption, GroupOption as SegmentedOption, SwitchProps, CheckboxProps, RadioProps } from './primitives/Choice';
+export { Chip, ToggleGrid, ButtonGroup, Segmented, Switch, Checkbox, Radio } from './primitives/Choice';
+export type { ChipProps, ToggleGridProps, ButtonGroupProps, GroupOption, GroupOption as SegmentedOption, SwitchProps, CheckboxProps, RadioProps } from './primitives/Choice';
 export { Field, FieldAction, FieldGroup, FieldNote, Input, Textarea, useFieldControl } from './primitives/Form';
 export { Select } from './primitives/Select';
 export { DateField, DateRulesProvider, DayShelf } from './primitives/DateField';
-export { TextList } from './primitives/TextList';
+export { cleanList, TextList } from './primitives/TextList';
 export { EditableRows } from './primitives/EditableRows';
 export { SortGrip, useSortable } from './primitives/Sortable';
 export { mergeOrder } from './primitives/order';
@@ -91,6 +91,8 @@ export { Agenda } from './domain/Agenda';
 export type { AgendaItem } from './domain/Agenda';
 export { DayStrip } from './domain/DayStrip';
 export type { DayStripProps, StripDay } from './domain/DayStrip';
+export { RhythmBars } from './domain/RhythmBars';
+export type { RhythmBarsProps, RhythmColumn, RhythmRange } from './domain/RhythmBars';
 export { SumBand, SumBands } from './domain/SumBand';
 export type { SumBandProps, SumPart, SumPiece, SumTone } from './domain/SumBand';
 export { WideRow } from './domain/WideRow';
@@ -100,6 +102,8 @@ export type { MovementRowProps } from './domain/MovementRow';
 export { SelectionBar } from './domain/SelectionBar';
 export type { SelectionAction, SelectionBarProps } from './domain/SelectionBar';
 export { Detail, DetailData, DetailHistory, DetailSection } from './domain/Detail';
+export { MoneyPath } from './domain/MoneyPath';
+export type { PathEnd } from './domain/MoneyPath';
 export type { DetailAction, DetailProps, DetailRow } from './domain/Detail';
 export { MoneyNotes } from './domain/MoneyNotes';
 export type { MoneyNotesProps } from './domain/MoneyNotes';
@@ -118,7 +122,7 @@ export { personInitials } from './domain/personInitials';
 export { spaceInitial, spaceTint } from './domain/spaceTint';
 export { AmountKeypad } from './domain/AmountKeypad';
 export type { AmountKeypadProps, AmountKeypadHandle } from './domain/AmountKeypad';
-export { Stamp, StampSlot, DoneMark, DoubleRule, Total, KindBadge, AccountChip, KIND_ICON, KIND_TONE, ACCOUNT_ICON } from './domain/Marks';
+export { Stamp, StampSlot, DoneMark, DoubleRule, Total, KindBadge, AccountChip, AccountMark, KIND_ICON, KIND_TONE, ACCOUNT_ICON } from './domain/Marks';
 export type { StampProps, StampSlotProps, DoubleRuleProps, TotalProps, KindBadgeProps, AccountChipProps } from './domain/Marks';
 export { FieldInput, FilterChips, PeriodPicker, FIELD_TYPE_ICON } from './domain/Filters';
 export type { FieldInputProps, FilterChipsProps, ActiveFilter, PeriodPickerProps } from './domain/Filters';

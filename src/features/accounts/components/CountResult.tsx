@@ -14,7 +14,7 @@ import { useToday } from '../../../app/state/day';
 import type { AccountWithBalance, CashClue, CashComparison, CashDay, CashMovement, Id } from '../../../core';
 import { t as tGlobal, useT } from '../../../i18n';
 import { formatShortDate } from '../../../i18n/format';
-import { AmountText, Button, ButtonGroup, Field, HeroAmount, Input, List, ListItem, MovementRow, Skeleton, Stamp, Total } from '../../../ui';
+import { AmountText, Button, ButtonGroup, Field, FieldGroup, HeroAmount, Input, List, ListItem, MovementRow, Skeleton, Stamp, Total } from '../../../ui';
 import { dayLines, type CountDraft } from '../logic/count';
 
 export interface CountResultProps {
@@ -30,8 +30,9 @@ export interface CountResultProps {
   otherError: string | null;
 }
 
-export function CountResult({ comparison: c, asSale, onAsSale, draft, patch, ...other }: CountResultProps) {
+export function CountResult({ comparison: c, asSale, onAsSale, draft, patch, others, otherAccountId, otherError }: CountResultProps) {
   const t = useT();
+  const currency = useCurrency();
   if (c.differenceMinor === 0) return <Matched comparison={c} />;
   return (
     <>
@@ -47,10 +48,24 @@ export function CountResult({ comparison: c, asSale, onAsSale, draft, patch, ...
           ]}
         />
       )}
-      {asSale && c.day !== null ? <Sale day={c.day} comparison={c} draft={draft} patch={patch} {...other} /> : <Search comparison={c} />}
-      <Field label={t('cash.note')} aside={t('cash.optional')}>
-        <Input value={draft.note} maxLength={500} autoComplete="off" onChange={(e) => patch({ note: e.currentTarget.value })} />
-      </Field>
+      {asSale && c.day !== null ? <Sale day={c.day} comparison={c} /> : <Search comparison={c} />}
+      <FieldGroup>
+        {asSale && c.day !== null && others.length > 0 ? (
+          <>
+            <Field id="count-other" label={t('cash.other')} aside={t('cash.optional')} error={otherError ?? undefined}>
+              <Input value={draft.other} inputMode="decimal" autoComplete="off" prefix={currency.symbol ?? currency.code} onChange={(e) => patch({ other: e.currentTarget.value })} />
+            </Field>
+            {draft.other.trim() === '' ? null : (
+              <Field label={t('cash.other.account')}>
+                <AccountPicker accounts={others} value={otherAccountId} onChange={(id) => patch({ otherAccountId: id })} create={false} />
+              </Field>
+            )}
+          </>
+        ) : null}
+        <Field label={t('cash.note')} aside={t('cash.optional')}>
+          <Input value={draft.note} maxLength={500} autoComplete="off" onChange={(e) => patch({ note: e.currentTarget.value })} />
+        </Field>
+      </FieldGroup>
     </>
   );
 }
@@ -86,7 +101,7 @@ export function CountHero({ comparison: c, asSale }: Pick<CountResultProps, 'com
 }
 
 /** La cuenta entera de la venta: cada parte abre los movimientos que la suman. */
-function Sale({ day, comparison, draft, patch, others, otherAccountId, otherError }: { day: CashDay } & Omit<CountResultProps, 'asSale' | 'onAsSale'>) {
+function Sale({ day, comparison }: { day: CashDay; comparison: CashComparison }) {
   const t = useT();
   const go = useGo();
   const ws = useWorkspaceId();
@@ -100,28 +115,14 @@ function Sale({ day, comparison, draft, patch, others, otherAccountId, otherErro
     );
   };
   return (
-    <>
-      <section className="acc-part" aria-labelledby="count-day">
+    <section className="acc-part" aria-labelledby="count-day">
         <h3 id="count-day" className="t-title-md">
           {t('cash.day.title')}
         </h3>
         <List label={t('cash.day.title')}>{dayLines(day, comparison.countedMinor).map((l) => row(l.code, t(`cash.day.${l.code}`), l.amountMinor, l.ids))}</List>
         <Total label={t('cash.day.total')} minor={day.totalSaleMinor} currency={currency} variant={day.soldMinor === 0 ? 'double' : 'single'} />
         {day.soldMinor === 0 ? null : <List label={t('cash.day.recorded', { n: day.soldCount })}>{row('sold', t('cash.day.recorded', { n: day.soldCount }), -day.soldMinor, day.ids.sold)}</List>}
-      </section>
-      {others.length === 0 ? null : (
-        <div className="count-other">
-          <Field id="count-other" label={t('cash.other')} aside={t('cash.optional')} error={otherError ?? undefined}>
-            <Input value={draft.other} inputMode="decimal" autoComplete="off" prefix={currency.symbol ?? currency.code} onChange={(e) => patch({ other: e.currentTarget.value })} />
-          </Field>
-          {draft.other.trim() === '' ? null : (
-            <Field label={t('cash.other.account')}>
-              <AccountPicker accounts={others} value={otherAccountId} onChange={(id) => patch({ otherAccountId: id })} create={false} />
-            </Field>
-          )}
-        </div>
-      )}
-    </>
+    </section>
   );
 }
 

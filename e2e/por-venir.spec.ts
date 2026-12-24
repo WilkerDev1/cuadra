@@ -96,7 +96,7 @@ test('agenda: el 31 de diciembre, con el cobro hoy y lo de mañana ya en enero',
   for (const [name, amount, day] of [['Sueldo', '47500', '31'], ['Alquiler', '18000', '1'], ['Internet', '1995', '5']] as const) {
     await go(page, `/e/${ws}/por-venir/fijos/nuevo?tipo=${name === 'Sueldo' ? 'entrada' : 'salida'}&cual=${name}&dia=${day}`);
     await page.getByRole('textbox', { name: 'Monto', exact: true }).fill(amount);
-    await page.getByRole('button', { name: 'Guardar', exact: true }).click();
+    await page.getByRole('button', { name: 'Crear fijo', exact: true }).click();
     // El formulario se va del todo antes de abrir el siguiente: si no, sería el mismo con lo ya escrito.
     await expect(page.getByRole('textbox', { name: 'Nombre' })).toHaveCount(0);
   }
@@ -127,7 +127,7 @@ test('fijos: crear uno con el teclado, moverlo de día, pausarlo y volver', asyn
   await page.keyboard.press('Enter');
   await page.getByRole('textbox', { name: 'Nombre' }).fill('Gas E2E');
   await page.getByRole('textbox', { name: 'Monto', exact: true }).fill('1200');
-  await expect(page.getByText(/^Cada día \d+\. La próxima, el /).or(page.getByText(/^El último día del mes\. La próxima, el /))).toBeVisible();
+  await expect(page.getByText(/^La próxima, el /)).toBeVisible();
   await page.keyboard.press('Enter');
   const row = main.getByRole('link', { name: /Gas E2E/ });
   await expect(row).toBeVisible();
@@ -135,7 +135,7 @@ test('fijos: crear uno con el teclado, moverlo de día, pausarlo y volver', asyn
   await row.click();
   await page.getByRole('button', { name: 'Editar', exact: true }).click();
   await choose(page.getByRole('combobox', { name: 'Qué día' }), 'Día 12');
-  await page.getByRole('button', { name: 'Guardar', exact: true }).click();
+  await page.getByRole('button', { name: 'Guardar cambios', exact: true }).click();
   await expect(page.getByText(/Cada día 12/).last()).toBeVisible();
   await page.getByRole('button', { name: 'Pausar', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Reanudar', exact: true })).toBeVisible();
@@ -282,7 +282,7 @@ test('apartados: crear uno, meter y sacar', async ({ page, colmado: _ }) => {
   await main.getByRole('link', { name: 'Navidad', exact: true }).click();
   await expect(page.getByRole('textbox', { name: 'Nombre' })).toHaveValue('Navidad');
   await page.getByRole('textbox', { name: /^Meta/ }).fill('50000');
-  await page.getByRole('button', { name: 'Guardar', exact: true }).click();
+  await page.getByRole('button', { name: 'Crear apartado', exact: true }).click();
   await main.getByRole('button', { name: 'Apartar para Navidad' }).click();
   await page.getByRole('textbox', { name: 'Cuánto apartas' }).fill('2000');
   await page.keyboard.press('Enter');
@@ -368,7 +368,7 @@ test('repartir: la cuenta cuadra con lo que se escribe', async ({ page, colmado:
   await go(page, `/e/${ws}/por-venir/repartir`);
   const left = page.locator('.up-share__left .ui-amount').first();
   await expect(left).toBeVisible();
-  const field = page.getByRole('group', { name: 'Cuentas de ahorro' }).getByRole('textbox').first();
+  const field = page.getByRole('textbox', { name: 'Ahorros' });
   await field.fill('0');
   const before = minorOf(await left.innerText());
   await field.fill('1500');

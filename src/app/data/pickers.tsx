@@ -4,7 +4,7 @@ import { useMemo } from 'react';
 import type { AccountWithBalance, Field, FieldOption, GroupBy, Id, TxFilter } from '../../core';
 import { isOpenAccount } from '../../core';
 import { useT } from '../../i18n';
-import { ACCOUNT_ICON, AmountText, Combobox, type ComboboxProps, type ComboOption } from '../../ui';
+import { ACCOUNT_ICON, AmountText, Combobox, type ComboboxProps, type ComboOption, PersonMark } from '../../ui';
 import { accountTypeFromName } from './accountType';
 import { optionMark } from './categories';
 import { useAuth, useCurrency, useWorkspaceId } from './hooks';
@@ -88,14 +88,18 @@ export interface OptionPickerProps extends Shared {
 /** Persona, categoría o cualquier lista. Dentro de un `Field`, o con `label`. */
 export function OptionPicker({ field, value, onChange, onClear, create = true, kinds, ...rest }: OptionPickerProps) {
   const t = useT('common');
+  const say = useT();
+  const person = field.role === 'contact';
   const uses = useUses({ by: 'field', fieldId: field.id }, kinds);
   const add = useCreateOption(field.id);
   const lent = useAuth().lent !== null;
   const options: ComboOption[] = field.options
     .filter((o) => o.mergedIntoId === null || o.id === value)
-    .map((o) => ({ value: o.id, label: o.active ? o.label : t('picker.inactive', { name: o.label }), inactive: !o.active, uses: uses.get(o.id) ?? 0, mark: optionMark(field, o, 'sm') }));
+    .map((o) => ({ value: o.id, label: o.active ? o.label : t('picker.inactive', { name: o.label }), inactive: !o.active, uses: uses.get(o.id) ?? 0, mark: person ? <PersonMark id={o.id} name={o.label} /> : optionMark(field, o, 'sm') }));
   return (
     <Combobox
+      // A una persona se la busca con las mismas palabras en todas partes.
+      {...(person && create && !lent ? { placeholder: say('contacts.who.placeholder') } : {})}
       {...rest}
       options={options}
       value={value}

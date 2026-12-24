@@ -14,6 +14,7 @@ import type { EntityRef, FieldValues, Id, IsoDate, Minor, Mutation, Tax, Voucher
 import { readTx, type CoreDeps } from '../uow';
 import { profileOn } from './fiscal-profile';
 import { loadTaxes } from './taxes';
+import { LIVE_LINK } from './voucher-store';
 import type { TransactionsService } from './transactions';
 import type { VouchersService } from './vouchers';
 import type { VoucherDetails, VoucherTarget } from './voucher-store';
@@ -62,22 +63,28 @@ function parse(text: string): EcfDocument {
   return parsed.value;
 }
 
-type KnownRow = { id: Id; source: string; tax_id: string | null; tx: Id | null; debt: Id | null; invoice: Id | null };
+type KnownRow = { id: Id; source: string; tax_id: string | null; issuer: string | null; tx: Id | null; debt: Id | null; invoice: Id | null };
 
 export async function readEcf(tx: SqlExecutor, workspaceId: Id, text: string, today: IsoDate): Promise<EcfReading> {
   const document = parse(text);
   const profile = await profileOn(tx, workspaceId, document.date ?? today);
+  // Con todo lo que respaldaba anulado, ese número ya no está en el libro: se puede volver a anotar.
   const rows = await tx.all<KnownRow & { side: string }>(
-    `SELECT v.id, v.side, v.source, l.transaction_id AS tx, l.invoice_id AS invoice, (SELECT e.debt_id FROM debt_entries e WHERE e.id = l.debt_entry_id) AS debt,
+    `SELECT v.id, v.side, v.source, json_extract(v.details, '$.issuerTaxId') AS issuer, l.transaction_id AS tx, l.invoice_id AS invoice, (SELECT e.debt_id FROM debt_entries e WHERE e.id = l.debt_entry_id) AS debt,
        (SELECT c.tax_id FROM field_options s JOIN contacts c ON c.option_id = COALESCE(s.merged_into_id, s.id) WHERE s.id = COALESCE(v.contact_option_id,
           (SELECT x.value_option_id FROM transaction_field_values x JOIN fields f ON f.id = x.field_id AND f.role = 'contact' WHERE x.transaction_id = l.transaction_id LIMIT 1),
           (SELECT d.contact_option_id FROM debt_entries e JOIN debts d ON d.id = e.debt_id WHERE e.id = l.debt_entry_id))) AS tax_id
-     FROM vouchers v LEFT JOIN voucher_links l ON l.voucher_id = v.id WHERE v.workspace_id = ? AND v.number = ? AND v.voided_at IS NULL ORDER BY v.created_at, l.id`,
+     FROM vouchers v LEFT JOIN voucher_links l ON l.voucher_id = v.id AND ${LIVE_LINK}
+     WHERE v.workspace_id = ? AND v.number = ? AND v.voided_at IS NULL AND (l.id IS NOT NULL OR NOT EXISTS (SELECT 1 FROM voucher_links o WHERE o.voucher_id = v.id))
+     ORDER BY v.created_at, l.id`,
     [workspaceId, document.voucher],
   );
-  // De quien no tiene RNC anotado no se sabe si es otro: el mismo número se da por repetido.
+  // Quien lo emitió, si entró por aquí, lo dice aunque la ficha lleve otro RNC. De quien no tiene ninguno anotado no se
+  // sabe si es otro: el mismo número se da por repetido.
   const mine = document.issuer.value === profile?.taxId?.value;
-  const match = rows.find((r) => (mine ? r.side === 'issued' || r.tax_id === null || r.tax_id === document.buyer?.value : r.side === 'received' && (r.tax_id === null || r.tax_id === document.issuer.value)));
+  const match = rows.find((r) => (mine
+    ? r.side === 'issued' || r.tax_id === null || r.tax_id === document.buyer?.value
+    : r.side === 'received' && (r.issuer === document.issuer.value || r.tax_id === null || r.tax_id === document.issuer.value)));
   const draft = ecfDraft(document, { own: profile?.taxId ?? null, today, isKnown: () => match !== undefined });
   const kind = (draft.direction === 'purchase') === isCreditNote(draft.voucher) ? 'income' : 'expense';
   const amountMinor = draft.totalMinor - draft.vatWithheldMinor - draft.isrWithheldMinor;
@@ -153,7 +160,7 @@ export async function saveEcf(deps: CoreDeps, services: { transactions: Pick<Tra
     ...(draft.date === null ? {} : { docDate: draft.date }), ...(contactId === null ? {} : { contactId }), ...(draft.modifies === null ? {} : { modifies: draft.modifies }),
     goodsMinor: d.goodsMinor, servicesMinor: d.servicesMinor, selectiveMinor: draft.selectiveMinor, otherTaxesMinor: draft.otherTaxesMinor, tipMinor: draft.tipMinor,
     ...(draft.direction === 'purchase' ? { vatToCostMinor: draft.vatToCostMinor } : draft.incomeType === null ? {} : { incomeType: draft.incomeType }),
-    extra: { estimated: draft.estimated.length === 0 ? undefined : draft.estimated, ...(draft.direction === 'purchase' && draft.paymentMethod !== null ? { paymentMethod: draft.paymentMethod } : {}) },
+    extra: { issuerTaxId: d.issuer.value, estimated: draft.estimated.length === 0 ? undefined : draft.estimated, ...(draft.direction === 'purchase' && draft.paymentMethod !== null ? { paymentMethod: draft.paymentMethod } : {}) },
     source: d.detail === 'link' ? 'qr' : 'xml',
   };
   if (r.known !== null) {

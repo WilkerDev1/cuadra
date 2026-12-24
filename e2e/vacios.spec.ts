@@ -35,7 +35,7 @@ test('un fijo: la pieza abre el formulario empezado, y al guardarlo queda en gra
   const form = sheet(page, mobile, 'Nuevo fijo');
   await expect(form.getByRole('textbox', { name: 'Nombre' })).toHaveValue('Luz');
   await form.getByRole('textbox', { name: 'Monto', exact: true }).fill('2300');
-  await form.getByRole('button', { name: 'Guardar', exact: true }).click();
+  await form.getByRole('button', { name: 'Crear fijo', exact: true }).click();
   await expect(form).toBeHidden();
   const piece = main.getByRole('article').filter({ hasText: 'Luz' });
   await expect(piece).toContainText('2,300.00');

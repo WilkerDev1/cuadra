@@ -2,10 +2,10 @@ import { DomainError } from '../../errors';
 import type { TxSort } from '../../types';
 import type { LockedOp, RelationRole } from '../../services/relations';
 import { clamp, FILTER_PROPERTIES, type FilterInput, movementFilter, NOT_FOUND, rangeOf, sayRange } from '../filter';
-import { fromRef } from '../names';
+import { fromRef, pageOf } from '../names';
 import { count, dayOr, joined, moment, own, quote, quoteOr, rate, rows, wordOf, type OutObject } from '../out';
 import { integer, object, oneOf, text } from '../schema';
-import { badInput, defineTool, ToolFault, type Desk } from '../tool';
+import { badInput, defineTool, type Desk } from '../tool';
 import { entityRef, movementRows } from './movements';
 import { pageThatFits } from './page';
 
@@ -89,15 +89,15 @@ async function detail(desk: Desk, ref: string): Promise<{ value: OutObject; id: 
 const TOOL = 'buscar_movimientos';
 export const buscar = defineTool({
   name: TOOL,
-  title: 'Buscar movimientos',
+  title: 'Movimientos',
   description:
     'La lista de movimientos (cada entrada, salida o transferencia anotada, una por fila) que cumplen lo que pidas, con el total de todos aunque no quepan. Úsala para encontrar un pago o cobro concreto o ver qué hay detrás de una cifra. Sin periodo busca en todo el libro. Con movimiento, da el detalle de uno: partes, impuestos, comprobante, a qué deuda o factura va y qué impide cambiarlo. Para sumas por categoría, persona o mes usa resumir_dinero.',
   input: object({
     ...FILTER_PROPERTIES,
-    movimiento: text('Referencia de un solo movimiento (mov_1) para ver su detalle. Va sin nada más.'),
+    movimiento: text('Referencia de un solo movimiento (mov_…) para ver su detalle. Va sin nada más.'),
     orden: oneOf(ORDER_NAMES, 'Por defecto, fecha_reciente.'),
     limite: integer('Cuántas filas, de 1 a 50. Por defecto, 20.'),
-    continuar: text('La referencia de siguiente_pagina (mas_1) de la respuesta anterior, para ver las filas que siguen. Va sin nada más, salvo limite.'),
+    continuar: text('La referencia de siguiente_pagina (mas_…) de la respuesta anterior, para ver las filas que siguen. Va sin nada más, salvo limite.'),
   }),
   risk: 'read',
   async run(desk, input) {
@@ -112,8 +112,7 @@ export const buscar = defineTool({
     let wanted: FilterInput & { orden?: OrderName | undefined } = asked;
     if (continuar !== undefined) {
       if (Object.keys(asked).length > 0) throw badInput(own('continuar'), own('Para seguir una lista, manda solo continuar: ya recuerda lo que se buscaba.'));
-      const page = desk.refs.resume(ws, TOOL, continuar);
-      if (page === null) throw new ToolFault('no_existe', own('Esa página no es de esta búsqueda. Haz la búsqueda otra vez.'), { field: own('continuar') });
+      const page = pageOf(desk, TOOL, continuar, own('Esa página no es de esta búsqueda. Haz la búsqueda otra vez.'));
       cursor = page.cursor;
       wanted = page.input as typeof wanted;
     }

@@ -2,128 +2,46 @@
    Puntos de corte con container queries sobre `page` (body), DESIGN §8.1. */
 
 /* ───────────────────────────── Pantalla de bloqueo ───────────────────────────── */
+/* La misma hoja que la bienvenida: arriba el bosque con la marca, abajo lo que se pide. En ancho, una al lado de la otra. */
 .auth-lock {
-  --auth-col-date: 3.25rem;
-  --auth-col-num: 3.75rem;
-  --auth-col-bal: 4.25rem;
-  position: relative;
-  isolation: isolate;
+  display: grid;
+  grid-template-rows: clamp(9rem, 26dvh, 17rem) minmax(0, 1fr);
   min-block-size: 100dvh;
-  background: var(--bg);
-  color: var(--ink);
+  background: var(--c-forest);
+  color: var(--c-on-surface);
 }
-
-/* Papel de libro: renglones a la altura de fila y columnas Fecha | Concepto | Entra | Sale | Saldo */
-.auth-lock__paper {
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  overflow: hidden;
-  pointer-events: none;
-  background-image: repeating-linear-gradient(
-    to bottom,
-    transparent 0 calc(var(--fila) - var(--bw)),
-    var(--rule) calc(var(--fila) - var(--bw)) var(--fila)
-  );
-}
-.auth-lock__cols {
+.auth-lock__stage {
   display: grid;
-  grid-template-columns: var(--auth-col-date) minmax(0, 1fr) var(--auth-col-num) var(--auth-col-num) var(--auth-col-bal);
-  block-size: 100%;
-  padding-inline: var(--gutter);
-}
-.auth-lock__cols > span {
-  /* Cada columna es una raya vertical de arriba abajo; su nombre va en el primer renglón */
-  padding: calc((var(--fila) - var(--t-micro) * var(--lh-body)) / 2) var(--s-2) 0;
-  border-inline-start: var(--bw) solid var(--rule);
-  font-size: var(--t-micro);
-  font-weight: var(--w-medium);
-  font-stretch: var(--wd-table);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--ink-3);
-  white-space: nowrap;
-  overflow: hidden;
-}
-.auth-lock__cols > span:first-child {
-  /* Margen del libro: doble raya */
-  border-inline-start: calc(var(--bw) * 3) double var(--rule-strong);
-}
-.auth-lock__cols > span:last-child {
-  border-inline-end: var(--bw) solid var(--rule);
-}
-.auth-lock__col-num {
-  text-align: end;
-}
-/* Cabecera del libro: doble raya bajo el primer renglón */
-.auth-lock__paper::before {
-  content: '';
-  position: absolute;
-  inset-inline: 0;
-  inset-block-start: calc(var(--fila) - var(--bw) * 3);
-  border-block-end: calc(var(--bw) * 3) double var(--rule-strong);
-}
-
-.auth-lock__inner {
-  position: relative;
-  display: grid;
-  align-content: start;
-  gap: var(--s-6);
-  min-block-size: 100dvh;
-  inline-size: min(100%, 30rem);
-  margin-inline: auto;
-  padding: calc(var(--fila) * 2) var(--gutter) calc(var(--s-8) + env(safe-area-inset-bottom));
-  box-sizing: border-box;
-}
-
-.auth-lock__brand {
-  container-type: inline-size;
-  display: grid;
-  justify-items: start;
-  gap: var(--s-2);
+  place-items: center;
+  padding-block-start: env(safe-area-inset-top);
+  color: var(--c-on-forest);
 }
 .auth-lock__mark {
   margin: 0;
-  /* «Cuadra.» mide ~4,4em a wdth 125: 21cqi cabe siempre en una línea, con el sello pegado */
-  font-size: min(7rem, 21cqi);
-  white-space: nowrap;
-  font-stretch: 125%;
-  font-weight: var(--w-display);
-  line-height: var(--lh-tight);
-  letter-spacing: -0.03em;
-  color: var(--ink);
+  font-size: 3.5rem;
 }
-.auth-lock__dot {
-  display: inline-block;
-  inline-size: 0.22em;
-  block-size: 0.22em;
-  margin-inline-start: 0.04em;
-  background: var(--lime);
-  border: calc(var(--bw) * 1.5) solid var(--ink);
-  box-sizing: border-box;
+.auth-lock__panel {
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+  padding: var(--s-6) var(--gutter) calc(var(--s-6) + env(safe-area-inset-bottom));
+  border-radius: var(--shape-xl) var(--shape-xl) 0 0;
+  background: var(--page);
 }
-.auth-lock__rule {
-  inline-size: 100%;
-}
-
-.auth-lock__card {
+.auth-lock__ask {
   display: grid;
   gap: var(--s-4);
-  padding: var(--s-5);
-  background: var(--surface);
-  border: var(--bw) solid var(--rule);
-  border-radius: var(--r-2);
-  box-shadow: var(--sh-2);
-  min-inline-size: 0;
+  inline-size: 100%;
+  max-inline-size: 26rem;
+  margin-inline: auto;
 }
 .auth-lock__status {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   gap: var(--s-2);
   margin: 0;
-  font-size: var(--t-small);
-  font-weight: var(--w-medium);
-  color: var(--ink-2);
+  font: var(--type-label-md);
+  color: var(--c-on-surface-variant);
 }
 .auth-lock__status svg {
   inline-size: var(--icon-tip);
@@ -131,11 +49,8 @@
 }
 .auth-lock__name {
   margin: 0;
-  font-size: var(--t-h1);
-  font-weight: var(--w-title);
-  font-stretch: var(--wd-wide);
-  line-height: var(--lh-snug);
-  letter-spacing: -0.015em;
+  font: var(--type-headline-md-em);
+  letter-spacing: var(--track-headline);
   overflow-wrap: anywhere;
 }
 .auth-lock__link {
@@ -148,40 +63,35 @@
   align-items: baseline;
   gap: var(--s-1) var(--s-3);
   margin: 0;
-  padding-block: var(--s-2);
-  border-block: var(--bw) solid var(--rule);
-  color: var(--warn-ink);
-  font-size: var(--t-small);
-  font-weight: var(--w-medium);
+  padding: var(--s-3) var(--s-4);
+  border-radius: var(--shape-lg);
+  background: var(--c-warn-container);
+  color: var(--c-on-warn-container);
+  font: var(--type-body-sm-em);
 }
 .auth-lock__clock {
-  font-size: var(--t-h3);
-  font-weight: var(--w-strong);
+  font: var(--type-title-lg-em);
 }
 
-@container page (width >= 37.5rem) {
+@container page (width >= 56.25rem) {
   .auth-lock {
-    --auth-col-date: 6rem;
-    --auth-col-num: 7rem;
-    --auth-col-bal: 8rem;
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr) minmax(0, 1fr);
   }
-  .auth-lock__card {
-    padding: var(--s-6);
+  .auth-lock__panel {
+    grid-area: 1 / 1;
+    justify-content: center;
+    padding-inline: var(--s-10);
+    border-radius: 0 var(--shape-xxl) var(--shape-xxl) 0;
   }
-}
-
-/* Escritorio: el sello a la izquierda, a lo grande; la hoja con el formulario a la derecha */
-@container page (width >= 64rem) {
-  .auth-lock__inner {
-    inline-size: min(100%, var(--content-max));
-    grid-template-columns: minmax(0, 1fr) 26rem;
-    align-content: center;
-    align-items: center;
-    gap: var(--s-12);
-    padding-block: var(--s-12);
+  .auth-lock__stage {
+    grid-area: 1 / 2;
+  }
+  .auth-lock__name {
+    font: var(--type-display-sm-em);
+    letter-spacing: var(--track-display);
   }
   .auth-lock__mark {
-    font-size: min(9rem, 21cqi);
+    font-size: 7rem;
   }
 }
 
@@ -190,12 +100,6 @@
   display: grid;
   gap: var(--s-4);
   min-inline-size: 0;
-}
-.auth-form__title {
-  margin: 0;
-  font-size: var(--t-h3);
-  font-weight: var(--w-strong);
-  line-height: var(--lh-snug);
 }
 .auth-form__error {
   margin: 0;
@@ -221,12 +125,6 @@
   gap: var(--s-3);
 }
 
-.auth-pw .ui-input {
-  padding-inline-end: 0;
-}
-.auth-pw__toggle {
-  flex-shrink: 0;
-}
 .auth-key-input .ui-input__control {
   font-variant-numeric: var(--num);
   letter-spacing: 0.06em;
@@ -269,12 +167,8 @@
 .auth-meter[data-level='long'] .auth-meter__seg[data-on] {
   background: var(--ink);
 }
-.auth-meter__note {
-  color: var(--ink-3);
-}
 
 /* ───────────────────────────── Prestado ───────────────────────────── */
-.auth-pin { max-inline-size: 12rem; }
 .auth-pin .ui-input__control { font-variant-numeric: var(--num); letter-spacing: 0.2em; }
 
 .auth-lent {
@@ -330,15 +224,14 @@
 
 /* ───────────────────────────── Clave de recuperación ───────────────────────────── */
 .auth-key {
+  container-type: inline-size;
   display: grid;
   gap: var(--s-4);
   max-inline-size: 40rem;
 }
 .auth-key__title {
   margin: 0;
-  font-size: var(--t-h2);
-  font-weight: var(--w-title);
-  line-height: var(--lh-snug);
+  font: var(--type-headline-sm-em);
 }
 .auth-key__title:focus {
   outline: none;
@@ -348,33 +241,30 @@
 }
 .auth-key__body {
   margin: 0;
-  color: var(--ink-2);
+  color: var(--c-on-surface-variant);
   max-inline-size: 60ch;
 }
 .auth-key__sheet {
   container-type: inline-size;
-  padding: var(--s-5) var(--s-4);
-  background: var(--surface);
-  border: var(--bw) solid var(--rule-strong);
-  border-radius: var(--r-2);
-  box-shadow: var(--sh-1);
+  padding: var(--s-4);
+  background: var(--card);
+  border-radius: var(--shape-xl);
 }
 .auth-key__value {
   margin: 0;
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--s-2);
+  gap: var(--s-1);
 }
 .auth-key__group {
   display: flex;
   justify-content: center;
-  padding-block: var(--s-2);
-  background: var(--sunken);
-  border-radius: var(--r-1);
-  padding-inline: var(--s-1);
+  padding: var(--s-3) var(--s-1);
+  background: var(--c-secondary-container);
+  color: var(--c-on-secondary-container);
+  border-radius: var(--shape-sm);
   font-size: clamp(1.125rem, 0.5rem + 3.2cqi, 1.625rem);
-  font-weight: var(--w-strong);
-  font-stretch: var(--wd-normal);
+  font-weight: var(--w-bold);
   font-variant-numeric: var(--num);
   letter-spacing: 0.06em;
   white-space: nowrap;
@@ -389,54 +279,32 @@
 .auth-key__print-foot {
   display: none;
 }
+/* A la par si caben y, si no, una bajo otra. La del centro tiene el rótulo largo: toma lo suyo
+   y las otras dos se reparten el resto, para que ninguna parta el texto. */
 .auth-key__actions {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
   gap: var(--s-2);
+}
+@container (min-width: 36rem) {
+  .auth-key__actions {
+    grid-template-columns: 1fr auto 1fr;
+  }
 }
 .auth-key__feedback {
   margin: 0;
-  min-block-size: 1lh;
-  font-size: var(--t-small);
-  color: var(--ink-2);
+  font: var(--type-body-sm);
+  color: var(--c-on-surface-variant);
+}
+/* Sigue en el árbol para anunciarse, sin guardar hueco mientras no dice nada. */
+.auth-key__feedback:empty {
+  position: absolute;
 }
 .auth-key__feedback[data-tone='warn'] {
-  color: var(--warn-ink);
+  color: var(--c-warn);
 }
 .auth-key__confirm {
   display: grid;
-  gap: var(--s-4);
-  padding-block-start: var(--s-4);
-  border-block-start: var(--bw) solid var(--rule);
-  justify-items: start;
-}
-
-.auth-check {
-  display: flex;
-  align-items: flex-start;
   gap: var(--s-3);
-  min-block-size: var(--target);
-  padding-block: var(--s-2);
-  cursor: pointer;
-}
-.auth-check input {
-  flex-shrink: 0;
-  inline-size: 1.25rem;
-  block-size: 1.25rem;
-  margin: 0.125rem 0 0;
-  accent-color: var(--ink);
-  cursor: pointer;
-}
-.auth-check > span {
-  display: grid;
-  gap: var(--s-1);
-}
-.auth-check__label {
-  font-weight: var(--w-medium);
-}
-.auth-check__help {
-  font-size: var(--t-meta);
-  color: var(--ink-3);
 }
 
 /* Imprimir: solo la hoja con la clave */
@@ -453,7 +321,6 @@
     inset-block-start: 0;
     inset-inline: 0;
     border: var(--bw) solid CanvasText;
-    box-shadow: none;
   }
   html.auth-printing .auth-key__print-head,
   html.auth-printing .auth-key__print-foot {

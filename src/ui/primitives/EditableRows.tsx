@@ -18,13 +18,15 @@ export interface EditableRowsProps<T extends SortItem> {
   sortable?: boolean;
   /** Con estas filas o menos no se quita ninguna. */
   min?: number;
+  /** La que no se quita nunca (en un reparto, la que se queda con lo que falta). */
+  keep?: (row: T) => boolean;
   className?: string;
 }
 
 /** Lo que se tarda en darse cuenta de que no era esa. */
 const UNDO_MS = 10_000;
 
-export function EditableRows<T extends SortItem>({ label, rows, onChange, children, blank, sortable = true, min = 0, className }: EditableRowsProps<T>) {
+export function EditableRows<T extends SortItem>({ label, rows, onChange, children, blank, sortable = true, min = 0, keep, className }: EditableRowsProps<T>) {
   const t = useT();
   const undo = useRef<HTMLButtonElement>(null);
   const [gone, setGone] = useState<{ row: T; at: number } | null>(null);
@@ -56,7 +58,7 @@ export function EditableRows<T extends SortItem>({ label, rows, onChange, childr
     <div key={row.id} role="listitem" className="ui-rowedit" data-blank={real ? undefined : ''} {...(real ? sort.itemProps(row.id) : {})}>
       {real && movable ? <SortGrip bind={sort.grip(row.id)} className="ui-rowedit__grip" /> : <span className="ui-rowedit__grip" data-off="" />}
       <div className="ui-rowedit__body">{children(row, index)}</div>
-      {real && rows.length > min ? (
+      {real && rows.length > min && keep?.(row) !== true ? (
         <button type="button" className="ui-iconbtn ui-iconbtn--ghost ui-rowedit__x" aria-label={t('ui.remove', { name: row.name })} onClick={() => remove(row)}>
           <X aria-hidden="true" />
         </button>

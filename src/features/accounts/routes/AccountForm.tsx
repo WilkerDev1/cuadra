@@ -3,7 +3,8 @@ import { useState, type FormEvent } from 'react';
 import { useParams, useSearchParams } from 'react-router';
 import { accountTypeFromName } from '../../../app/data/accountType';
 import { errorMessage } from '../../../app/data/errorMessage';
-import { useAccounts, useCurrency, useMoneyParse, useTransaction, useWorkspaceId } from '../../../app/data/hooks';
+import { useAccounts, useCurrency, useTransaction, useWorkspaceId } from '../../../app/data/hooks';
+import { groupedText, MoneyInput } from '../../../app/data/MoneyInput';
 import { queryDefs } from '../../../app/data/queryDefs';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
@@ -11,11 +12,11 @@ import { entityPath } from '../../../app/registry/entities';
 import { useGo } from '../../../app/registry/navigation';
 import { useSheet } from '../../../app/registry/sheet';
 import { useToday } from '../../../app/state/day';
-import { Money, type AccountType, type AccountWithBalance, type Direction, type IsoDate, type Lock, type Transaction } from '../../../core';
+import type { AccountType, AccountWithBalance, Direction, IsoDate, Lock, Minor, Transaction } from '../../../core';
 import { useT } from '../../../i18n';
-import { amountExample, getLocale } from '../../../i18n/format';
-import { Banner, Button, ButtonGroup, DateField, Field, Input, Select, SheetSave, Skeleton } from '../../../ui';
-import { parseOpening, TYPE_ORDER } from '../logic/accounts';
+import { amountExample } from '../../../i18n/format';
+import { ACCOUNT_ICON, Banner, Button, ButtonGroup, ctrlEnterSaves, DateField, Field, FieldAction, FieldGroup, Input, SheetSave, Shelf, Skeleton } from '../../../ui';
+import { TYPE_ORDER } from '../logic/accounts';
 import '../accounts.css';
 
 export function Component() {
@@ -45,16 +46,15 @@ function Form({ account, opening, lock }: { account?: AccountWithBalance; openin
   const ws = useWorkspaceId();
   const sheet = useSheet();
   const today = useToday();
-  const parse = useMoneyParse();
   const currency = useCurrency();
-  // Con los separadores del formato elegido: es el mismo con el que se vuelve a leer al guardar.
-  const was = opening === undefined ? '' : Money.format(opening.amountMinor, { locale: getLocale(), currency, display: 'none' });
   // Desde una pieza de Cuentas llega con la clase (y a veces el nombre) ya puestos.
   const [asked] = useSearchParams();
   const [name, setName] = useState(account?.name ?? asked.get('nombre') ?? '');
   const [picked, setType] = useState<AccountType | null>(account?.type ?? TYPE_ORDER.find((x) => x === asked.get('tipo')) ?? null);
   const type = picked ?? accountTypeFromName(name);
-  const [amount, setAmount] = useState(was);
+  // `ok: false`: hay algo escrito que no es un monto.
+  const [money, setMoney] = useState<{ minor: Minor | null; ok: boolean }>({ minor: opening?.amountMinor ?? null, ok: true });
+  const written = money.minor !== null || !money.ok;
   const [side, setDirection] = useState<Direction | null>(opening?.direction ?? null);
   const direction = side ?? (type === 'card' ? 'out' : 'in');
   const [date, setDate] = useState(opening?.date ?? today);
@@ -94,12 +94,12 @@ function Form({ account, opening, lock }: { account?: AccountWithBalance; openin
     setError(null);
     if (name.trim() === '') return fail('name', t('errors.name_required'));
     let next: Draft['opening'] = null;
-    if (lock === undefined && (amount.trim() !== '' || opening !== undefined)) {
+    if (lock === undefined && (written || opening !== undefined)) {
+      if (!money.ok) return fail('amount', t('accounts.error.not_a_number', { example: amountExample(currency.minorDigits) }));
       // Vaciarlo es decir que empezó en cero.
-      const r = parseOpening({ amount: amount.trim() === '' ? '0' : amount, direction, date }, parse);
-      if (!r.ok) return fail('amount', t(`accounts.error.${r.error}`, { example: amountExample(currency.minorDigits) }));
-      const same = opening === undefined ? r.value.amountMinor === 0 : r.value.amountMinor === opening.amountMinor && direction === opening.direction && date === opening.date;
-      if (!same) next = r.value;
+      const amountMinor = money.minor ?? 0;
+      const same = opening === undefined ? amountMinor === 0 : amountMinor === opening.amountMinor && direction === opening.direction && date === opening.date;
+      if (!same) next = { amountMinor, direction, date };
     }
     const draft = { name: name.trim(), type, opening: next };
     const onError = (err: unknown) => fail('form', errorMessage(err, t));
@@ -111,46 +111,69 @@ function Form({ account, opening, lock }: { account?: AccountWithBalance; openin
   };
 
   return (
-    <form className="acc-form" onSubmit={submit} noValidate>
+    <form className="acc-form" onSubmit={submit} onKeyDown={ctrlEnterSaves} noValidate>
       {error?.field === 'form' ? (
         <div id="acc-form" tabIndex={-1}>
           <Banner tone="error">{error.message}</Banner>
         </div>
       ) : null}
-      <Field id="acc-name" label={t('accounts.field.name')} error={error?.field === 'name' ? error.message : undefined}>
-        <Input value={name} maxLength={60} placeholder={t('accounts.field.namePlaceholder')} autoComplete="off" enterKeyHint="next" onChange={(e) => touched(setName)(e.currentTarget.value)} />
-      </Field>
-      <Field label={t('accounts.field.type')}>
-        <Select value={type} onChange={(v) => touched(setType)(v as AccountType)} options={TYPE_ORDER.map((value) => ({ value, label: t(`accounts.type.${value}`) }))} />
-      </Field>
-      {lock !== undefined ? (
-        <Banner tone="info" {...(blocker === null ? {} : { action: <Button onClick={() => go(blocker)}>{t('accounts.opening.lockedOpen')}</Button> })}>
-          {t(lock.code === 'period_closed' ? 'accounts.opening.lockedClosing' : 'accounts.opening.lockedStatement')}
-        </Banner>
-      ) : (
-        <>
-          <Field id="acc-amount" label={t(account !== undefined ? 'accounts.opening.amount' : direction === 'out' ? 'accounts.opening.owed' : 'accounts.opening.now')} aside={account === undefined ? t('accounts.opening.optional') : undefined} error={error?.field === 'amount' ? error.message : undefined}>
-            <Input value={amount} inputMode="decimal" prefix={currency.symbol ?? currency.code} autoComplete="off" enterKeyHint="done" onChange={(e) => touched(setAmount)(e.currentTarget.value)} />
+      <FieldGroup>
+        <Field id="acc-name" lead label={t('accounts.field.name')} error={error?.field === 'name' ? error.message : undefined}>
+          <Input value={name} maxLength={60} placeholder={t('accounts.field.namePlaceholder')} autoComplete="off" autoFocus={account === undefined} enterKeyHint="next" onChange={(e) => touched(setName)(e.currentTarget.value)} />
+        </Field>
+        {/* Sin `onClear`: una cuenta siempre es de algún tipo, y tocar el marcado no lo cambia. */}
+        <Shelf
+          shape="row"
+          label={t('accounts.field.type')}
+          items={TYPE_ORDER.map((value) => {
+            const Icon = ACCOUNT_ICON[value];
+            return { value, label: t(`accounts.type.${value}`), mark: <Icon aria-hidden="true" /> };
+          })}
+          value={type}
+          onChange={(v) => touched(setType)(v as AccountType)}
+        />
+        {lock !== undefined ? (
+          <Field
+            label={t('accounts.opening.amount')}
+            lock={t(lock.code === 'period_closed' ? 'accounts.opening.lockedClosing' : 'accounts.opening.lockedStatement')}
+            aside={blocker === null ? undefined : <FieldAction onClick={() => go(blocker)}>{t('accounts.opening.lockedOpen')}</FieldAction>}
+          >
+            <Input value={groupedText(opening?.amountMinor ?? null, currency)} inputMode="decimal" prefix={currency.symbol ?? currency.code} />
           </Field>
-          {amount.trim() === '' ? null : (
-            <>
-              <ButtonGroup<Direction>
-                fullWidth
-                label={t('accounts.opening.direction')}
-                value={direction}
-                onChange={touched(setDirection)}
-                options={[
-                  { value: 'in', label: t('accounts.opening.positive') },
-                  { value: 'out', label: t('accounts.opening.negative') },
-                ]}
-              />
-              <Field label={t('accounts.opening.date')}>
-                <DateField value={date} today={today} onChange={touched(setDate)} />
-              </Field>
-            </>
-          )}
-        </>
-      )}
+        ) : (
+          <>
+            <Field
+              id="acc-amount"
+              label={t(account !== undefined ? 'accounts.opening.amount' : direction === 'out' ? 'accounts.opening.owed' : 'accounts.opening.now')}
+              aside={account === undefined ? t('accounts.opening.optional') : undefined}
+              error={error?.field === 'amount' ? error.message : undefined}
+            >
+              {/* Un menos delante, escrito o pegado, es que se debe: el monto va en positivo y el sentido abajo. */}
+              <MoneyInput value={money.minor} onChange={(minor, ok) => touched(setMoney)({ minor, ok })} onInput={(e) => /^\s*[-−(]/.test(e.currentTarget.value) && setDirection('out')} enterKeyHint="done" />
+            </Field>
+            {written ? (
+              <>
+                <Field label={t('accounts.opening.direction')}>
+                  <ButtonGroup<Direction>
+                    fullWidth
+                    label={t('accounts.opening.direction')}
+                    value={direction}
+                    onChange={touched(setDirection)}
+                    options={[
+                      { value: 'in', label: t('accounts.opening.positive') },
+                      { value: 'out', label: t('accounts.opening.negative') },
+                    ]}
+                  />
+                </Field>
+                <Field label={t('accounts.opening.date')}>
+                  {/* Borrada a mano se queda la que había: sin fecha, el nombre se guardaba y el saldo no. */}
+                  <DateField value={date} today={today} onChange={(d) => d !== '' && touched(setDate)(d)} />
+                </Field>
+              </>
+            ) : null}
+          </>
+        )}
+      </FieldGroup>
       <SheetSave>
         <Button type="submit" variant="primary" size="lg" fullWidth loading={create.isPending || update.isPending}>
           {t(account === undefined ? 'accounts.form.create' : 'accounts.form.save')}

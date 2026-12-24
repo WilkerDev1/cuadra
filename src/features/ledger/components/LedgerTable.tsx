@@ -9,12 +9,12 @@ import { useOpenDetail } from '../../../app/registry/inspector';
 import { useToday } from '../../../app/state/day';
 import { useTokenPx, useVirtualDays } from '../../../app/state/useVirtualDays';
 import { useT } from '../../../i18n';
-import { formatDayTitle } from '../../../i18n/format';
+import { formatDayTitle, formatShortDate } from '../../../i18n/format';
 import { AmountText, CategoryMark, RowMark, cx } from '../../../ui';
 import { columnsFor, type Column } from '../logic/columns';
 import { padSeq, type LedgerItem } from '../logic/days';
 import type { FilterSection } from './FilterSheet';
-import { DayTotal, PartsToggle } from './LedgerRows';
+import { DaySums, PartsToggle } from './LedgerDays';
 import type { LedgerListProps } from './LedgerView';
 import { categoryOf, fieldText, RowAmount, useRowText } from './rowParts';
 
@@ -30,7 +30,8 @@ export function LedgerTable({ items, ctx, entering, selection, ids, keys, openPa
   keys.scrollTo.current = (i) => v.scrollToIndex(i);
 
   const filled = useMemo(() => new Set(items.flatMap((it) => (it.type === 'day' ? [] : Object.keys(it.row.values)))), [items]);
-  const columns = useMemo(() => columnsFor({ width, single: ctx.singleAccount, fields: ctx.fields, filled }), [width, ctx.singleAccount, ctx.fields, filled]);
+  const flat = items[0]?.type !== 'day';
+  const columns = useMemo(() => columnsFor({ width, single: ctx.singleAccount, dated: flat, fields: ctx.fields, filled }), [width, ctx.singleAccount, flat, ctx.fields, filled]);
   // Todo menos la casilla: cuando no se enseña, cada fila pierde la misma celda y las columnas no se corren.
   const span = columns.length + 1;
   const marked = ids.filter((id) => selection.has(id)).length;
@@ -65,6 +66,8 @@ export function LedgerTable({ items, ctx, entering, selection, ids, keys, openPa
         return <Category option={categoryIn(row.values, [c.field])} />;
       case 'account':
         return text.accounts(row, ctx);
+      case 'date':
+        return formatShortDate(row.date, today);
       case 'seq':
         return padSeq(row.seq);
       case 'amount':
@@ -170,7 +173,7 @@ export function LedgerTable({ items, ctx, entering, selection, ids, keys, openPa
                   <th scope="rowgroup" colSpan={span}>
                     <span>
                       <span>{formatDayTitle(item.date, today)}</span>
-                      <DayTotal day={item} currency={ctx.currency} />
+                      <DaySums day={item} currency={ctx.currency} />
                     </span>
                   </th>
                 </tr>

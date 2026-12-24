@@ -1,7 +1,6 @@
-import { Eye, EyeOff } from 'lucide-react';
-import { forwardRef, useState, type ReactNode } from 'react';
+import { forwardRef, type ReactNode } from 'react';
 import { useT } from '../../../i18n';
-import { Field, IconButton, Input } from '../../../ui';
+import { Field, Input } from '../../../ui';
 import { measurePassword } from '../logic/password';
 
 export interface PasswordFieldProps {
@@ -20,48 +19,30 @@ export interface PasswordFieldProps {
   disabled?: boolean;
 }
 
-/** Campo de contraseña con «Mostrar/Ocultar» dentro del campo y, si se pide, el medidor de longitud. */
+/** Campo de contraseña para un gestor de contraseñas y, si se pide, el medidor de longitud. El ojo lo trae `Input`. */
 export const PasswordField = forwardRef<HTMLInputElement, PasswordFieldProps>(function PasswordField(
   { id, label, value, onChange, autoComplete, error, help, meter = false, autoFocus, enterKeyHint, disabled },
   ref,
 ) {
-  const t = useT();
-  const [visible, setVisible] = useState(false);
-  const toggleLabel = visible ? t('auth.lock.hidePassword') : t('auth.lock.showPassword');
   return (
     <Field
       id={id}
       label={label}
       error={error}
-      help={meter ? <PasswordMeter password={value} /> : help}
-      className="auth-pw"
+      // Con un error, el medidor diría lo mismo dos veces; vuelve en cuanto se escribe.
+      help={meter ? (error === undefined ? <PasswordMeter password={value} /> : undefined) : help}
     >
       <Input
         ref={ref}
         name={id}
-        type={visible ? 'text' : 'password'}
+        type="password"
         value={value}
         onChange={(e) => onChange(e.currentTarget.value)}
         autoComplete={autoComplete}
-        autoCapitalize="none"
-        autoCorrect="off"
-        spellCheck={false}
         required
         autoFocus={autoFocus}
         enterKeyHint={enterKeyHint}
         disabled={disabled}
-        suffix={
-          <IconButton
-            className="auth-pw__toggle"
-            icon={visible ? EyeOff : Eye}
-            label={toggleLabel}
-            aria-pressed={visible}
-            aria-controls={id}
-            tooltip={false}
-            disabled={disabled}
-            onClick={() => setVisible((v) => !v)}
-          />
-        }
       />
     </Field>
   );
@@ -84,9 +65,7 @@ export function PasswordMeter({ password }: { password: string }) {
           <span key={i} className="auth-meter__seg" data-on={i <= m.filled || undefined} />
         ))}
       </span>
-      <span className="auth-meter__text">
-        {text} <span className="auth-meter__note">{t('auth.meter.note')}</span>
-      </span>
+      <span className="auth-meter__text">{text}</span>
       {/* Solo cambia 4 veces (por tramo): anunciar cada tecla sería ruido. */}
       <span className="visually-hidden" aria-live="polite">
         {m.level === 'empty' ? '' : t(`auth.meter.level.${m.level}`)}

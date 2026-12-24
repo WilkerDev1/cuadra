@@ -77,7 +77,6 @@
 .san-round__head { display: grid; justify-items: start; gap: var(--s-1); }
 .san-round__who { display: grid; gap: var(--s-1); border: 0; padding: 0; margin: 0; }
 .san-round__who legend { padding: 0; margin-block-end: var(--s-2); }
-.san-pick { display: flex; flex-wrap: wrap; gap: var(--s-2); }
 
 /* El cuadro de los números: para tocar el tuyo, o ya con la fecha de cada uno */
 .san-ten { container: ten / inline-size; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; gap: var(--s-3); padding: var(--s-4); border-radius: var(--shape-xl-inc); background: var(--tint-5-container); }

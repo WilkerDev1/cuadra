@@ -138,6 +138,16 @@ export async function collectShared(win: Win = window, stored: CacheStorage | un
   return text === null ? null : { text };
 }
 
+/** ¿Es una foto? Hay apps que la mandan sin decir de qué tipo es. */
+export const isPhoto = (file: { type: string; name?: string }): boolean =>
+  file.type.startsWith('image/') || ((file.type === '' || file.type === 'application/octet-stream') && /\.(jpe?g|png|webp|heic|heif|avif|gif|bmp)$/i.test(file.name ?? ''));
+
+/** Dónde se abre un archivo compartido: una foto es un recibo que anotar; lo demás trae movimientos o un libro. */
+export function sharedPath(lastWorkspace: string | null, file: { type: string; name: string }): string {
+  if (lastWorkspace === null) return /\.(json|cuadra|zip)$/i.test(file.name) ? '/respaldo' : '/';
+  return `/e/${lastWorkspace}/${isPhoto(file) ? 'nuevo' : 'importar'}`;
+}
+
 /** ¿Una lista o una tabla copiada, y no la frase de un movimiento? */
 export function looksLikeList(text: string): boolean {
   const lines = text.split(/\r?\n/).filter((line) => line.trim() !== '');

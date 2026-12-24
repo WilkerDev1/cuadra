@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Id } from '../../core';
 import { useT } from '../../i18n';
-import { Checkbox, Dialog, Field, Input } from '../../ui';
+import { Checkbox, Dialog, Field, FieldGroup, FieldNote, Input } from '../../ui';
 import { saveBackup } from '../data/backupFile';
 import { useCuadra } from '../data/CuadraProvider';
 import { errorMessage } from '../data/errorMessage';
@@ -27,6 +27,7 @@ export function PurgeDialog({ ws, open, onClose, onDone }: { ws: { id: Id; name:
   const [error, setError] = useState<string | null>(null);
   /** Nombre del respaldo que se mandó a descargar y nadie sabe aún si llegó. */
   const [sent, setSent] = useState<string | null>(null);
+  const input = useRef<HTMLInputElement>(null);
 
   const wsId = ws?.id;
   useEffect(() => {
@@ -43,8 +44,10 @@ export function PurgeDialog({ ws, open, onClose, onDone }: { ws: { id: Id; name:
   const mismatch = attempted && !purgeNameMatches(ws.name, typed);
 
   const confirm = async () => {
+    // Enter dos veces no borra ni guarda dos veces.
+    if (busy) return;
     setAttempted(true);
-    if (!purgeNameMatches(ws.name, typed)) return;
+    if (!purgeNameMatches(ws.name, typed)) return input.current?.focus();
     setBusy(true);
     setError(null);
     try {
@@ -91,19 +94,25 @@ export function PurgeDialog({ ws, open, onClose, onDone }: { ws: { id: Id; name:
           void confirm();
         }}
       >
-        <Field label={t('workspaces.purge.field')} help={ws.name} error={mismatch ? t('workspaces.purge.mismatch') : (error ?? undefined)}>
-          <Input
-            value={typed}
-            onChange={(e) => {
-              setTyped(e.target.value);
-              setAttempted(false);
-            }}
-            autoComplete="off"
-            autoCapitalize="off"
-            spellCheck={false}
-          />
-        </Field>
-        {sent === null ? <Checkbox label={t('workspaces.purge.backup')} checked={copy} onChange={setCopy} /> : null}
+        <FieldGroup>
+          <Field label={t('workspaces.purge.field')} help={ws.name} error={mismatch ? t('workspaces.purge.mismatch') : undefined}>
+            <Input
+              ref={input}
+              value={typed}
+              onChange={(e) => {
+                setTyped(e.target.value);
+                setAttempted(false);
+                setError(null);
+              }}
+              autoComplete="off"
+              autoCapitalize="off"
+              spellCheck={false}
+              enterKeyHint="done"
+            />
+          </Field>
+          {sent === null ? <Checkbox label={t('workspaces.purge.backup')} checked={copy} onChange={setCopy} /> : null}
+        </FieldGroup>
+        {error === null ? null : <FieldNote>{error}</FieldNote>}
         <button type="submit" hidden />
       </form>
     </Dialog>

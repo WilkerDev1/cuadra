@@ -27,6 +27,8 @@ export function Component() {
   const [loadError, setLoadError] = useState(false);
   const [reveal, setReveal] = useState<Reveal | null>(null);
   const [open, setOpen] = useState<Fold | null>(asked === 'security.lend' ? 'lend' : asked === 'security.password' ? (auth.enabled ? 'change' : 'setup') : null);
+  const spaces = useWorkspaces().data;
+  const current = useSettingsSpace();
   const { status } = auth;
 
   const load = () => {
@@ -78,7 +80,7 @@ export function Component() {
           {!status.enabled && !isCryptoAvailable() ? (
             <ListItem icon={ShieldCheck} title={t('auth.setup.title')} meta={t('auth.notice.cryptoUnavailable')} muted />
           ) : !status.enabled ? (
-            fold('setup', <ShieldCheck aria-hidden="true" className="ajfold__icon" />, t('auth.setup.title'), undefined, <SetupForm onReveal={setReveal} />)
+            fold('setup', <ShieldCheck aria-hidden="true" className="ajfold__icon" />, t('auth.setup.title'), undefined, <SetupForm space={current ?? spaces?.[0]} onReveal={setReveal} />)
           ) : (
             <>
               <ListItem icon={Lock} title={t('auth.lock.lockNow')} onOpen={auth.lock} />

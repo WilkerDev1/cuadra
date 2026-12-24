@@ -18,7 +18,8 @@ export interface ChainPoint {
 export type ReviewOp =
   | { op: 'classify'; transactionId: Id; seal: string; values: Record<Id, FieldValue | null> }
   | { op: 'note'; transactionId: Id; seal: string; description?: string; notes?: string }
-  | { op: 'void'; transactionId: Id; seal: string; reason: string | null }
+  /** `movedTo`: en la copia se pasó a otra cuenta y este lo sustituye (viaja aparte, como uno nuevo). */
+  | { op: 'void'; transactionId: Id; seal: string; reason: string | null; movedTo?: Id }
   /** Cómo quedan sus impuestos, todos. []: se quitan. */
   | { op: 'taxes'; transactionId: Id; seal: string; taxes: TaxAmount[] }
   /** El nombre de una opción y la ficha de un contacto. No llevan sello: `was` dice qué ponía antes en lo mismo. */

@@ -13,6 +13,7 @@ import { createAttachmentsService, type AttachmentsService } from './services/at
 import { createAuditService, createAuditWriter, type AuditService } from './services/audit';
 import { createAuthService, type AuthService } from './services/auth';
 import { createBackupService, type BackupService } from './services/backup';
+import { createConnectionsService, type ConnectionsService } from './services/connections';
 import type { CopyStore } from './services/copies';
 import { createBooksService, type BooksService } from './services/books';
 import { createBatchesService, type BatchesService } from './services/batches';
@@ -30,6 +31,7 @@ import { createGoalsService, type GoalsService } from './services/goals';
 import { createImportCsvService, type ImportCsvService } from './services/importCsv';
 import { createIntegrityService, type IntegrityService } from './services/integrity';
 import { createQueriesService, type QueriesService } from './services/queries';
+import { createRhythmService, type RhythmService } from './services/rhythm';
 import { createReconciliationService, type ReconciliationService } from './services/reconciliation';
 import { createMonthCloseService, type MonthCloseService } from './services/month-close';
 import { createQuestionsService, type QuestionsService } from './services/questions';
@@ -97,11 +99,14 @@ export interface Cuadra {
   readonly bulk: BulkService;
   readonly fields: FieldsService;
   readonly queries: QueriesService;
+  readonly rhythm: RhythmService;
   readonly reports: ReportsService;
   readonly views: ViewsService;
   readonly audit: AuditService;
   /** Inicio de sesión local: contraseña opcional, clave de recuperación, bloqueo automático. */
   readonly auth: AuthService;
+  /** Qué IA de fuera puede leer, de qué espacios, y qué se llevó. Del aparato: no viaja en un respaldo. */
+  readonly connections: ConnectionsService;
   readonly settings: SettingsService;
   readonly templates: TemplatesService;
   readonly backup: BackupService;
@@ -180,8 +185,8 @@ export interface Cuadra {
   readonly info: { driver: SqlDriverInfo; schemaVersion: number };
 }
 
-/** Lo que recibe la función de `compose`: todo menos lo que no es del libro (sesión, respaldos) y lo que siembra o sustituye uno entero. */
-export type Services = Omit<Cuadra, 'auth' | 'backup' | 'reviews' | 'demo' | 'compose' | 'undo' | 'subscribe' | 'info'>;
+/** Lo que recibe la función de `compose`: todo menos lo que no es del libro (sesión, conexiones, respaldos) y lo que siembra o sustituye uno entero. */
+export type Services = Omit<Cuadra, 'auth' | 'connections' | 'backup' | 'reviews' | 'demo' | 'compose' | 'undo' | 'subscribe' | 'info'>;
 export type ComposedCuadra = Bound<Services>;
 
 /** Los servicios sobre un driver: el de verdad, o el atado a la transacción de `compose`. */
@@ -203,6 +208,7 @@ function createServices(core: CoreDeps): Services {
     bulk: createBulkService(core),
     fields: createFieldsService(core),
     queries,
+    rhythm: createRhythmService(core),
     reports,
     views: createViewsService(core),
     audit: createAuditService(core),
@@ -270,6 +276,7 @@ export function createCuadra(deps: CuadraDeps): Cuadra {
   return {
     ...createServices(core),
     auth: createAuthService(core, iterations === undefined ? {} : { hashIterations: iterations, encryptionIterations: iterations }),
+    connections: createConnectionsService(core),
     backup,
     reviews: createReviewsService(core, backup, iterations === undefined ? {} : { encryption: { iterations } }),
     demo: createDemoService(core),
@@ -283,7 +290,7 @@ export function createCuadra(deps: CuadraDeps): Cuadra {
 // ── Tipos y módulos puros públicos ───────────────────────────────────────────────────
 
 export type * from './types';
-export type { Clock, IdGen, Row, SqlDriver, SqlDriverInfo, SqlExecutor, SqlParams, SqlStep, SqlValue } from './ports';
+export type { AgentLink, AgentProgram, AgentRefusal, AgentTerminal, AgentWritten, Clock, IdGen, Row, SqlDriver, SqlDriverInfo, SqlExecutor, SqlParams, SqlStep, SqlValue } from './ports';
 export { DomainError, ERROR_CODES, isDomainError, isErrorCode, type ErrorCode } from './errors';
 export type { BalanceChange, Compose, ComposeOptions, ComposeResult, Composition, Difference } from './compose';
 export { undoOutlook, type GroupUndo, type NoUndo, type UndoLeaves, type UndoOutlook, type UndoReport, type UndoService } from './undo';
@@ -429,7 +436,7 @@ export {
   type TaxRules,
   printedTaxes,
 } from './tax-math';
-export { looksLikeVoucher, parseVoucher, VOUCHER_TYPES, voucherKey, type Voucher as ParsedVoucher, type VoucherError, type VoucherProblem, type VoucherSupport, type VoucherType } from './fiscal/voucher';
+export { isCreditNote, looksLikeVoucher, parseVoucher, VOUCHER_TYPES, voucherKey, type Voucher as ParsedVoucher, type VoucherError, type VoucherProblem, type VoucherSupport, type VoucherType } from './fiscal/voucher';
 export { checkTaxId, formatTaxId, guessTaxId, normalizeTaxId, type TaxIdProblem, type TaxIdValue } from './fiscal/tax-id';
 export {
   AGING_BUCKETS,
@@ -498,6 +505,7 @@ export type { AccountsOverview, AccountStanding } from './services/account-overv
 export type { Attachment, AttachmentsService, AttachmentUsage, NewAttachment } from './services/attachments';
 export type { AuditService } from './services/audit';
 export type { AuthErrorCode, AuthService, AuthStatus } from './services/auth';
+export { MAX_OUTGOING, type Connection, type ConnectionsService, type Face, type Grant, type Outgoing } from './services/connections';
 export type {
   BackupExport,
   BackupFile,
@@ -607,11 +615,12 @@ export type { ConsumerSummary } from './fiscal/do/exports/f607';
 export type { Ir17Sheet } from './fiscal/do/sheets/ir17';
 export type { It1Check, It1Sheet } from './fiscal/do/sheets/it1';
 export type { SheetBox } from './fiscal/do/sheets/sheet';
-export type { EcfWarning } from './fiscal/do/ecf/draft';
+export { paperFits, type EcfWarning } from './fiscal/do/ecf/draft';
 export type { FiscalYearEnd, ProfileQuestion } from './fiscal/do/types';
 export { fiscalPackToSheets } from './export/fiscal';
 export { boxName } from './export/fiscal-labels';
 export type { VoucherTarget } from './services/voucher-store';
+export { paperDate } from './services/voucher-store';
 export type { DemoBook, DemoBuilder, DemoBuildRequest, DemoPhase, DemoProfile, DemoProfileId, DemoProgress, DemoSeedOptions, DemoSeedResult, DemoService } from './services/demo';
 export type { ForecastItem, ForecastService, ForecastView, MonthlyOverview } from './services/forecast';
 export type { GoalDetail, GoalMonth, GoalMoveInput, GoalPlan, GoalProposal, GoalsService, GoalState, GoalView } from './services/goals';
@@ -653,6 +662,7 @@ export type {
   HomeData,
   QueriesService,
 } from './services/queries';
+export type { LedgerRhythm, RhythmService, RhythmStep, RhythmUnit } from './services/rhythm';
 export type {
   AccountReconciliation,
   ReconciliationService,
@@ -668,13 +678,15 @@ export type {
   StatementView,
 } from './services/reconciliation';
 export type { DifferenceHint, DifferencePart, DifferencePartCode, LineState, StatementBalance } from './statements/balance';
-export { MAX_STATEMENT_BYTES, MAX_STATEMENT_LINES, type StatementFileReason } from './statements/limits';
+export { fileInvalid, MAX_STATEMENT_BYTES, MAX_STATEMENT_LINES, type StatementFileReason } from './statements/limits';
 export type { MatchReason, NearMatch } from './statements/match';
+export { hasText, pdfTables, type PdfTable, type PdfText } from './statements/pdf';
+export { isEcfLink, MAX_INVOICE_PAGES, mightBeEcf, NO_FACTS, readPaperFacts, withPaper, type PaperFacts, type PaperReading, type PaperTax } from './fiscal/do/ecf/paper';
 export { pairGap, type PairGap, type PairProblem } from './statements/pair';
 export { reopenBlock, type ReopenBlock } from './statements/reopen';
 export type { StatementSource } from './statements/read';
 export { reviewedLayout } from './statements/reviewed';
-export type { ParsedLine, ParsedStatement, SignSource, SkippedRow, StatementFormat, StatementLayout, StatementNote, StatementTable } from './statements/types';
+export type { BalanceCheck, ParsedLine, ParsedStatement, SignSource, SkippedRow, StatementFormat, StatementLayout, StatementNote, StatementTable } from './statements/types';
 export { isDone as isMonthDone, type ClientRow, type ClientsService, type MonthStep } from './services/clients';
 export type { CloseStep, CloseStepKey, MonthClose, MonthCloseService } from './services/month-close';
 export type { Obligation, ObligationKey } from './fiscal/do/obligations';

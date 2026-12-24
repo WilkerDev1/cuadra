@@ -19,7 +19,7 @@ import { useRouteEffects } from './useRouteEffects';
 import { useSpaceAccent } from './useSpaceAccent';
 import './shell.css';
 
-/** Las pantallas de Ajustes que no son de un espacio: el índice y las que registran las features. */
+/** Las pantallas de Ajustes que no son de un espacio: el índice y las que registran las features, con lo que cuelga de cada una. */
 const SETTINGS_PATHS = [settingsHome(undefined), ...selectSettingsSections(allFeatures(), 'root').map((s) => `/${s.to}`)];
 
 /**
@@ -39,7 +39,7 @@ export function RootShell() {
   const bar = breakpoint === 'compact';
   const layout = useUiStore((s) => s.prefs.phoneBar);
   const shell = useRef<HTMLDivElement>(null);
-  const inSettings = SETTINGS_PATHS.includes(pathname);
+  const inSettings = SETTINGS_PATHS.some((path) => pathname === path || pathname.startsWith(`${path}/`));
   const space = inSettings || handle?.lost === true ? spaces.data?.find((w) => w.id === last) : undefined;
   const active = inSettings ? 'settings' : null;
   useSpaceAccent(spaces.data?.find((w) => w.id === last));

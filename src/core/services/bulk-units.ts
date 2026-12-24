@@ -21,6 +21,7 @@ import { spaceClock } from './space-clock';
  * - debt_settled: su deuda se dio por perdonada con lo que faltaba ese día.
  * - not_applicable: el cambio no va en ese tipo de movimiento (una categoría de gasto en una entrada).
  * - changed_later: al deshacer, alguien lo cambió después.
+ * - moved: pasó a otra cuenta y el que lo sustituye sigue vivo.
  */
 export type BulkSkipReason =
   | 'voided'
@@ -31,7 +32,8 @@ export type BulkSkipReason =
   | 'split'
   | 'transfer'
   | 'not_applicable'
-  | 'changed_later';
+  | 'changed_later'
+  | 'moved';
 
 export interface BulkSkip {
   reason: BulkSkipReason;
@@ -57,7 +59,7 @@ export interface BulkChangeResult {
 
 export type BulkSelection = { ids: readonly Id[] } | { filter: TxFilter; except?: readonly Id[] };
 
-export const SKIP_ORDER: readonly BulkSkipReason[] = ['voided', 'period_closed', 'invoiced', 'reconciled', 'debt_settled', 'split', 'transfer', 'not_applicable', 'changed_later'];
+export const SKIP_ORDER: readonly BulkSkipReason[] = ['voided', 'period_closed', 'invoiced', 'reconciled', 'debt_settled', 'split', 'transfer', 'not_applicable', 'changed_later', 'moved'];
 /** Sentencias por ida: dentro de una ida el tiempo crece con el cuadrado de lo escrito (ports.ts). */
 export const STEPS_PER_TRIP = 500;
 

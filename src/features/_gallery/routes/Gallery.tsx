@@ -6,18 +6,19 @@ import { useSearchParams } from 'react-router';
 import type { DateRange, FieldValue, TxKind } from '../../../core/types';
 import { useT } from '../../../i18n';
 import {
-  Agenda, ACCOUNT_ICON, AccountChip, AmountKeypad, AmountText, Banner, Bars, Button, ButtonGroup, Card, Checkbox, Chip, ChoiceTiles, Combobox, DateField, DateRulesProvider, DayShelf, DEFAULT_CURRENCY,
+  Agenda, ACCOUNT_ICON, AccountChip, AccountMark, AmountKeypad, AmountText, Banner, Bars, Button, ButtonGroup, Card, Checkbox, Chip, ChoiceTiles, Combobox, DateField, DateRulesProvider, DayShelf, DEFAULT_CURRENCY,
   Detail, DetailData, DetailHistory, Dialog, Disclosure, DoneMark, DoubleRule, EditableRows, EditableValue, EmptyState, Fab, Field, FieldAction, FieldGroup, FieldInput, FilterChips, HeroAmount,
   CategoryMark, categoryLook, DayStrip, IconButton, InfoTip, InOut, Input,
-  KIND_TONE, KindBadge, Ladder, Line, List, ListGroup, ListItem, LinkTile, LinkTiles, LoadingIndicator, LongList, Menu, Meter, MonthBars, MovementRow, PageCreateButton, PageHeader,
-  Hole, PeriodPicker, PersonMark, Piece, Pieces, Progress, Projection, Radio, Select, SelectionBar, Sheet, Shelf, Skeleton, Slider, SpaceMark, Sparkline, SplitButton, Stamp, StampSlot,
-  sortRows, StartLead, SumBand, SumBands, Switch, Table, Textarea, TextList, TintMark, ToastProvider, Toolbar, Total, WideRow, Wordmark, useToast, type ButtonSize, type ButtonVariant, type ComboOption, type StartTile, type StripDay, type SumPart, type TableColumn, type TableSort,
+  KIND_TONE, KindBadge, Ladder, Line, List, ListGroup, ListItem, LinkTile, LinkTiles, LoadingIndicator, LongList, Menu, Meter, MonthBars, MovementRow, PageCreateButton, PageHeader, Hole, PeriodPicker,
+  PersonMark, Piece, Pieces, Progress, Projection, Radio, Select, SelectionBar, Sheet, Shelf, Skeleton, Slider, SpaceMark, Sparkline, SplitButton, Stamp, StampSlot, sortRows, StartLead, SumBand,
+  SumBands, Switch, Table, Textarea, TextList, TintMark, ToastProvider, Toolbar, Total, WideRow, Wordmark, useToast, type ButtonSize, type ButtonVariant, type ComboOption, type StartTile,
+  type StripDay, type SumPart, type TableColumn, type TableSort, ToggleGrid, MoneyPath, RhythmBars, type RhythmRange,
 } from '../../../ui';
 import { Related } from '../../../app/registry/related';
 import { TaskFrame, useTask } from '../../../app/registry/task';
 import { useListKeys } from '../../../app/state/useListKeys';
 import { useSelection } from '../../../app/state/useSelection';
-import { AHEAD, BARS, FIELDS, FLOWS, LINE, ROWS, SPARK, TODAY } from './sample';
+import { AHEAD, BARS, FIELDS, FLOWS, LINE, RHYTHM, ROWS, SPARK, TODAY } from './sample';
 import '../gallery.css';
 
 const noop = () => {};
@@ -234,6 +235,8 @@ const FEW = [
   { value: 'tarjeta', label: 'Tarjeta de crédito', icon: ACCOUNT_ICON.card, hint: 'Corta el 20' },
 ];
 
+const MONTH_DAYS = Array.from({ length: 31 }, (_, i) => (i === 30 ? { value: '31', label: 'Último día', span: 5 } : { value: String(i + 1), label: `Día ${i + 1}`, short: String(i + 1) }));
+
 /** Un formulario entero, como se compone: el protagonista, un bloque por asunto y las parejas de dos en dos. */
 function Fields() {
   const [date, setDate] = useState(TODAY);
@@ -249,6 +252,8 @@ function Fields() {
   const [picking, setPicking] = useState(false);
   const [usual, setUsual] = useState<string | null>('Supermercado');
   const [shelfDay, setShelfDay] = useState(TODAY);
+  const [day, setDay] = useState('15');
+  const [days, setDays] = useState<number[]>([1, 3]);
   const [values, setValues] = useState<Record<string, FieldValue | undefined>>({ 'f-qty': { type: 'number', value: 40 } });
   const [options, setOptions] = useState<string[]>(['Obra norte', 'Obra sur', 'Taller']);
   const [lines, setLines] = useState([{ id: 'l1', name: 'Cemento gris', price: '450' }, { id: 'l2', name: '', price: '' }]);
@@ -325,6 +330,17 @@ function Fields() {
             <Field label="Desde" aside={picking ? 'Lista abierta' : undefined}>
               <Select value={account} onChange={setAccount} options={FEW} panel={{ open: picking, toggle: () => setPicking((v) => !v) }} />
             </Field>
+            <Field label="Contraseña">
+              <Input type="password" defaultValue="una frase de ejemplo" />
+            </Field>
+          </FieldGroup>
+          <FieldGroup title="En rejilla">
+            <Field label="Qué día">
+              <Select columns={7} value={day} onChange={setDay} options={MONTH_DAYS} />
+            </Field>
+            <Field label="Qué días">
+              <ToggleGrid label="Qué días" columns={7} value={days} onChange={setDays} options={['L', 'M', 'X', 'J', 'V', 'S', 'D'].map((label, i) => ({ value: i + 1, label }))} />
+            </Field>
           </FieldGroup>
           <p className="t-meta">El estante: lo de siempre a un toque, por su dibujo</p>
           <Shelf
@@ -358,8 +374,8 @@ function Fields() {
         <div className="gal-column">
           <p className="t-meta">Una lista de textos</p>
           <TextList label="Opciones" values={options} onChange={setOptions} placeholder="Escribe otra opción" />
-          <p className="t-meta">Filas con varios datos: el concepto se escribe y sugiere</p>
-          <EditableRows label="Conceptos" rows={lines.slice(0, -1)} blank={lines.at(-1)!} onChange={(rows) => setLines([...rows, lines.at(-1)!])}>
+          <p className="t-meta">Filas con varios datos: el concepto se escribe y sugiere. La primera no se quita.</p>
+          <EditableRows label="Conceptos" rows={lines.slice(0, -1)} blank={lines.at(-1)!} keep={(row) => row.id === lines[0]!.id} onChange={(rows) => setLines([...rows, lines.at(-1)!])}>
             {(line) => (
               <div className="gal-line">
                 <Field label="Concepto">
@@ -544,6 +560,31 @@ function FaceSheet() {
 }
 const MONTHS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'].map((label, i) => ({ id: label, label, minor: [0, 90, 70, 40, 0, 210, 60, 180, 260, 110, 190, 150][i]! * 1_000 }));
 
+/** De dónde a dónde, con una y con dos puntas, y los datos de dos en dos. */
+function PathSheet() {
+  const cash = { label: 'Desde', name: 'Caja', mark: <AccountMark type="cash" />, href: '#/_ui' };
+  return (
+    <div className="gal-detail gal-column">
+      <Row label="De dónde a dónde: las dos puntas, o la única que se sabe" column>
+        <MoneyPath ends={[cash, { label: 'Hacia', name: 'Distribuidora de Alimentos y Provisiones del Este (ejemplo)', mark: <PersonMark id="d" name="Distribuidora" />, href: '#/_ui' }]} />
+        <MoneyPath ends={[{ label: 'Cuenta', name: 'Banco', mark: <AccountMark type="bank" /> }]} />
+      </Row>
+      <Row label="Datos en casillas: lo largo, la fila entera" column>
+        <DetailData
+          columns
+          rows={[
+            { id: 'ncf', label: 'NCF', value: 'B0100000231' },
+            { id: 'p', label: 'Proyecto', value: 'Local nuevo', href: '#/_ui' },
+            { id: 'f', label: 'Fecha de factura', value: '23 nov 2026' },
+            { id: 'i', label: 'ITBIS', value: 'RD$514.83', href: '#/_ui' },
+            { id: 'n', label: 'Notas', value: 'Llegó con dos fundas rotas; las cambian en la próxima entrega.', wide: true },
+          ]}
+        />
+      </Row>
+    </div>
+  );
+}
+
 const TASK = ['archivo', 'columnas', 'revisar', 'listo'] as const;
 function Tasks() {
   const task = useTask(TASK);
@@ -586,6 +627,12 @@ function Lists() {
           />
         ))}
       </ListGroup>
+      <Row label="La fila que no corta: el concepto entero pasa por debajo de la cifra" column>
+        <List label="Sin cortar">
+          <MovementRow currency={DOP} flow symbol={false} title="Compra de harina, azúcar y levadura para la semana de Navidad en la distribuidora de la avenida (ejemplo)" meta={['Materiales', 'Banco']} kind="expense" minor={98_765_432_100} onOpen={noop} actions={MENU} />
+          <MovementRow currency={DOP} flow symbol={false} title="Ventas de la tarde" meta={['Ventas', 'Caja']} kind="income" minor={520_000} onOpen={noop} actions={MENU} />
+        </List>
+      </Row>
       <Row label="Fila ancha: en el teléfono, dos líneas; con sitio, en columnas" column>
         <List label="Quién debe">
           {WIDE.map((w) => (
@@ -671,6 +718,33 @@ function Try() {
   const [n, setN] = useState(4);
   return <Slider label="Cuánto apartar al mes" max={10} value={n} onChange={setN} notch={3} says={`RD$${n},000.00 al mes`} />;
 }
+/** «1 nov», «19 al 20 nov». */
+const stretchName = ([a, b]: RhythmRange) => (a === b ? `${a + 1} nov` : `${a + 1} al ${b + 1} nov`);
+function Days() {
+  const [range, setRange] = useState<RhythmRange | null>([17, 20]);
+  const [none, setNone] = useState<RhythmRange | null>(null);
+  const [side, setSide] = useState<RhythmRange | null>(null);
+  const [only, setOnly] = useState<'in' | 'out'>('out');
+  return (
+    <>
+      <Row label="Dos cifras del mismo tamaño: el de la más larga" column>
+        <SumBands even>
+          <SumBand label="Entró" way="in" minor={98_765_432_100} currency={DOP} parts={[]} pressed={only === 'in' ? 'all' : null} onPress={() => setOnly('in')} />
+          <SumBand label="Salió" way="out" minor={450_000} currency={DOP} parts={[]} pressed={only === 'out' ? 'all' : null} onPress={() => setOnly('out')} />
+        </SumBands>
+      </Row>
+      <Row label="El dibujo de los días, con un tramo elegido" column>
+        <RhythmBars label="Cada día, con un tramo" columns={RHYTHM} selected={range} onSelect={setRange} name={stretchName} />
+      </Row>
+      <Row label="Sin tramo: se toca un día o se arrastra" column>
+        <RhythmBars label="Cada día, sin tramo" columns={RHYTHM} selected={none} onSelect={setNone} name={stretchName} />
+      </Row>
+      <Row label="De un solo lado, el de la cifra tocada arriba: el otro se apaga" column>
+        <RhythmBars label="Cada día, de un solo lado" columns={RHYTHM} only={only} selected={side} onSelect={setSide} name={stretchName} />
+      </Row>
+    </>
+  );
+}
 
 function Amounts() {
   const [n, setN] = useState(34653000);
@@ -680,6 +754,7 @@ function Amounts() {
         <Sparkline values={SPARK} width={280} height={56} label="Saldo de los últimos días" onForest />
       </HeroAmount>
       <Sums />
+      <Days />
       <SumBands drawing={<Sparkline values={SPARK} width={600} height={56} label="Lo que se espera" />}>
         <SumBand label="Por cobrar" way="in" minor={9_049_800} currency={DOP} parts={[{ id: 'late', label: 'Vencidas', minor: 4_849_800, tone: 'late', pieces: [] }, { id: 'plan', label: 'Cuotas siguientes', minor: 4_200_000, tone: 'plan', pieces: [] }]} />
         <SumBand label="Cobradas en un año" minor={12_686_000} currency={DOP} parts={[]} note="Suelen tardar 24 días" />
@@ -904,7 +979,7 @@ const SECTIONS: ReadonlyArray<readonly [title: string, render: () => ReactNode]>
   ['Elegir', () => <Choices />],
   ['Listas', () => <Lists />],
   ['Marcar', () => <Marking />],
-  ['Ficha', () => <><Sheets /><FaceSheet /></>],
+  ['Ficha', () => <><Sheets /><FaceSheet /><PathSheet /></>],
   ['Tarea con pasos', () => <Tasks />],
   ['Teclado de montos', () => <Keypad />],
   ['Campos', () => <Fields />],

@@ -2,7 +2,8 @@
 // entre pestañas → OPFS → respaldo :memory:+IndexedDB → migrar) y crea la fachada del núcleo.
 import { createCuadra, type Cuadra } from '../core';
 import { setLocale } from '../i18n/format';
-import { createDeviceCopies, DataError, nativeFileSaver, openDatabase, openImage, type OpenDatabaseOptions, type OpenedDatabase, type StorageStatus } from '../data';
+import { createDeviceCopies, DataError, nativeFileSaver, openAgentLink, openDatabase, openImage, type OpenDatabaseOptions, type OpenedDatabase, type StorageStatus } from '../data';
+import { setAgentLink } from './data/agentLink';
 import { setNativeSaver } from './data/download';
 import { createDemoBuilder } from './demo/builder';
 
@@ -78,9 +79,8 @@ export async function boot(hooks: BootHooks): Promise<void> {
       // Versión de package.json (define de vite.config). En Vitest no existe y el núcleo usa la suya.
       ...(typeof import.meta.env.VITE_APP_VERSION === 'string' ? { appVersion: import.meta.env.VITE_APP_VERSION } : {}),
       ...(copies === undefined ? {} : { copies }),
-      // Los libros de ejemplo se arman en un worker aparte. La app nativa no lo admite (su política de contenido no deja
-      // workers ni wasm: tauri.conf.json) y allí se anotan como siempre.
-      ...(db.info.kind === 'tauri' ? {} : { demoBuilder: createDemoBuilder() }),
+      // Los libros de ejemplo se arman en un worker aparte y vuelven como imagen de SQLite, que la web y la app nativa adjuntan.
+      demoBuilder: createDemoBuilder(),
     });
     // En Tauri, las descargas van por el diálogo nativo «Guardar como».
     if (db.info.kind === 'tauri') {
@@ -89,6 +89,7 @@ export async function boot(hooks: BootHooks): Promise<void> {
       } catch {
         // sin diálogo nativo: queda la descarga del webview
       }
+      setAgentLink(await openAgentLink().catch(() => null));
     }
     // El formato regional guardado (Ajustes de instalación) vale desde el primer pintado.
     try {

@@ -12,7 +12,13 @@ import { useToday } from '../../app/state/day';
 import { useT } from '../../i18n';
 import { DEFAULT_CURRENCY } from '../../ui';
 import { readLedgerSearch, writeLedgerSearch } from '../../app/data/txFilterUrl';
+import { parseOrder, type Order } from './logic/order';
+import { formatStretch, parseStretch, type Stretch } from './logic/rhythm';
 import { withReport } from './logic/select';
+
+/** En la dirección, junto al filtro: los días elegidos en el dibujo y el orden de la lista. */
+const DAYS = 'dias';
+const ORDER = 'orden';
 
 export function useCurrency(): Currency {
   return useWorkspace().data?.currency ?? DEFAULT_CURRENCY;
@@ -30,10 +36,29 @@ export function useUrlFilter({ defaultPeriod }: { defaultPeriod: DateRange }) {
   const [search, setSearch] = useSearchParams();
   const state = useMemo(() => readLedgerSearch(search, { period: defaultPeriod }), [search, defaultPeriod]);
   const setFilter = useCallback(
-    (next: TxFilter, how: { replace?: boolean } = {}) => setSearch(writeLedgerSearch(next, { defaultPeriod, keep: search }), { replace: how.replace === true }),
-    [defaultPeriod, search, setSearch],
+    (next: TxFilter, how: { replace?: boolean } = {}) => {
+      const out = writeLedgerSearch(next, { defaultPeriod, keep: search });
+      // Los días elegidos son de un periodo: con otro, se sueltan.
+      if (JSON.stringify(next.period ?? defaultPeriod) !== JSON.stringify(state.filter.period ?? defaultPeriod)) out.delete(DAYS);
+      setSearch(out, { replace: how.replace === true });
+    },
+    [defaultPeriod, search, setSearch, state.filter.period],
   );
-  return { filter: state.filter, setFilter, viewId: state.viewId, invalid: state.invalid };
+  const put = useCallback(
+    (key: string, value: string | null) =>
+      setSearch((now) => {
+        const next = new URLSearchParams(now);
+        if (value === null) next.delete(key);
+        else next.set(key, value);
+        return next;
+      }, { replace: true }),
+    [setSearch],
+  );
+  const [days, order] = [search.get(DAYS), parseOrder(search.get(ORDER))];
+  const stretch = useMemo(() => parseStretch(days), [days]);
+  const setStretch = useCallback((next: Stretch | null) => put(DAYS, next === null ? null : formatStretch(next)), [put]);
+  const setOrder = useCallback((next: Order) => put(ORDER, next === 'recientes' ? null : next), [put]);
+  return { filter: state.filter, setFilter, stretch, setStretch, order, setOrder, viewId: state.viewId, invalid: state.invalid };
 }
 
 /** Todas las filas del filtro (para exportar): páginas de 500 hasta el final. */
@@ -111,7 +136,7 @@ export const ledgerDefs = {
   asked: (ws: Id, txId: Id) => def(['questions.list', ws, txId], ['questions', 'question_items', 'transactions'], (c) => c.questions.list(ws, { state: 'all', transactionId: txId })),
   /** Qué pasaría al cambiar en bloque lo marcado, sin cambiar nada. */
   bulkPreview: (ws: Id, select: BulkSelection, call: BulkCall, reconciled: boolean) =>
-    def(['bulk.preview', ws, select, call, reconciled], tablesOf('filter' in select ? filteredTables(select.filter) : TX_TABLES, LINKED_TABLES, 'debts', 'invoices', 'period_closings'), async (c) => (await sendBulk(c, ws, select, call, { reconciled, dryRun: true })).value),
+    def(['bulk.preview', ws, select, call, reconciled], tablesOf('filter' in select ? filteredTables(select.filter) : TX_TABLES, LINKED_TABLES, 'debts', 'invoices', 'period_closings', 'audit_log'), async (c) => (await sendBulk(c, ws, select, call, { reconciled, dryRun: true })).value),
   filterNames: (ws: Id, { taxIds = [], debtId, invoiceId, scheduleId, batchId }: TxFilter) =>
     def(['ledger.filterNames', ws, taxIds, debtId ?? '', invoiceId ?? '', scheduleId ?? '', batchId ?? ''], tablesOf(PEOPLE_TABLES, 'batches', 'schedule_occurrences'), async (c) => {
       const found = new Map<string, string>();

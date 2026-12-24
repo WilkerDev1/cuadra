@@ -10,14 +10,15 @@ import { useAccounts, useAuth, useFormSchema, useTransaction, useWorkspaceId } f
 import { queryDefs } from '../../../app/data/queryDefs';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { linesOfDraft } from '../../../app/record/split';
-import { clearSharedText, peekSharedText } from '../../../app/state/sharedText';
+import { forgetFile, peekFile } from '../../../app/state/openedFile';
+import { clearSharedText, isPhoto, peekSharedText } from '../../../app/state/sharedText';
 import type { Transaction } from '../../../core';
 import { EntryForm } from '../components/EntryForm';
 import { captureDefs } from '../data';
 import { OpeningForm } from '../components/OpeningForm';
 import { LoadError, Loading, NoAccounts, OtherWorkspace, VoidedNotice } from '../components/States';
 import { TransferForm } from '../components/TransferForm';
-import { useCurrency, useToday } from '../hooks';
+import { useCurrency, useKeypadMode, useToday } from '../hooks';
 import { exprFromMinor } from '../logic/amount';
 import { categoryField, parseEntryParams, pickAccount, stateFromTransaction, type EntryParams } from '../logic/entry';
 import { clearInbox, peekInbox } from '../logic/inbox';
@@ -55,20 +56,35 @@ function NewEntry({ params, monto, textMode, text }: { params: EntryParams; mont
   // Lo que trae otra pantalla o comparte otra app. Lo compartido se olvida cuando ya se leyó, no antes.
   const [delivered] = useState(() => peekInbox(ws, 'entry'));
   const [incoming] = useState(() => (delivered === null ? (peekSharedText() ?? text) : null));
+  // Una foto compartida, o el papel que Traer no pudo leer.
+  const [file] = useState(() => {
+    const left = peekFile();
+    return left !== null && (isPhoto(left) || left.type === 'application/pdf' || /\.pdf$/i.test(left.name)) ? left : null;
+  });
   useEffect(() => clearInbox(delivered), [delivered]);
+  useEffect(() => forgetFile(file), [file]);
   const defaults = useCuadraQuery(queryDefs.captureDefaults(ws));
-  if (accounts.isPending || defaults.isPending) return <Loading />;
+  // En escritorio los campos van a la vista: si llegan después, empujan el botón de anotar y el clic se pierde.
+  const keypad = useKeypadMode();
+  const expense = useFormSchema('expense');
+  const income = useFormSchema('income');
+  if (accounts.isPending || defaults.isPending || (!keypad && (expense.isPending || income.isPending))) return <Loading />;
   if (accounts.isError) return <LoadError error={accounts.error} onRetry={() => void accounts.refetch()} />;
   const accountId = pickAccount(accounts.data, [params.accountId, ...(defaults.data?.accountIds ?? [])]);
   if (accountId === null) return <NoAccounts />;
-  const kind = params.kind === 'income' || params.kind === 'expense' ? params.kind : (defaults.data?.kind ?? 'expense');
+  const usual = defaults.data?.kind ?? 'expense';
+  const asked = params.kind === 'income' || params.kind === 'expense' ? params.kind : null;
+  // Nacida de un papel, lo que se anota es casi siempre una salida: el tipo que más se usa no dice nada de él.
+  const kind = asked ?? (file !== null ? 'expense' : usual);
   const expr = monto !== null && /^[0-9.+\-*]+$/.test(monto) ? monto : '';
   return (
     <EntryForm
       key={textMode ? 'texto' : 'campos'}
       initial={{ kind, accountId, expr, date: today, description: '', notes: '', values: {} }}
       accountSaid={params.accountId === accountId}
-      quick={{ incoming, onIncomingRead: clearSharedText, reading: delivered, open: textMode }}
+      // El botón «Anotar» también pone el tipo en la dirección: si es el de siempre, nadie lo ha elegido.
+      kindSaid={asked !== null && asked !== usual}
+      quick={{ incoming, onIncomingRead: clearSharedText, reading: delivered, file, open: textMode }}
     />
   );
 }

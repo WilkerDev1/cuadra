@@ -16,6 +16,7 @@ Este archivo lista las dependencias directas de Cuadra y los recursos de tercero
 | date-fns | 4.4.0 | MIT | https://github.com/date-fns/date-fns |
 | lucide-react | 1.81.0 | ISC | https://lucide.dev |
 | papaparse | 5.7.1 | MIT | https://www.papaparse.com/ |
+| pdfjs-dist | 6.5.438 | Apache-2.0 | https://mozilla.github.io/pdf.js/ |
 | react | 19.3.1 | MIT | https://react.dev/ |
 | react-dom | 19.3.1 | MIT | https://react.dev/ |
 | react-router | 8.5.3 | MIT | https://github.com/remix-run/react-router |
@@ -23,6 +24,7 @@ Este archivo lista las dependencias directas de Cuadra y los recursos de tercero
 | workbox-window | 7.4.1 | MIT | https://github.com/GoogleChrome/workbox |
 | write-excel-file | 4.1.1 | MIT | https://gitlab.com/catamphetamine/write-excel-file |
 | zustand | 5.1.0 | MIT | https://github.com/pmndrs/zustand |
+| zxing-wasm | 3.1.9 | MIT | https://github.com/Sec-ant/zxing-wasm |
 
 ### devDependencies
 
@@ -71,6 +73,17 @@ Solo compilan el sitio. Lo que se publica es HTML, CSS, imágenes y la fuente Ar
 | serde | 1.0.229 | MIT OR Apache-2.0 | https://serde.rs |
 | serde_json | 1.0.154 | MIT OR Apache-2.0 | https://github.com/serde-rs/json |
 
+### Puente con otras IA (`src-tauri/puente/Cargo.toml`)
+
+El ejecutable `cuadra`, y la parte de la app que le contesta.
+
+| Crate | Versión (Cargo.lock) | Licencia (SPDX) | Proyecto |
+|---|---|---|---|
+| rmcp (features `server`, `transport-io`) | 3.17.0 | Apache-2.0 | https://github.com/modelcontextprotocol/rust-sdk |
+| tokio | 1.54.1 | MIT | https://tokio.rs |
+| toml_edit | 0.25.21 | MIT OR Apache-2.0 | https://github.com/toml-rs/toml |
+| windows-sys (solo Windows) | 0.61.2 | MIT OR Apache-2.0 | https://github.com/microsoft/windows-rs |
+
 ## Bibliotecas de Android (`src-tauri/gen/android/app/build.gradle.kts`)
 
 Las pone la plantilla de Tauri: `androidx.webkit` 1.14.0, `androidx.appcompat` 1.7.1, `androidx.activity` 1.10.1, `androidx.lifecycle` 2.10.0 y `com.google.android.material` 1.12.0, todas Apache-2.0. El envoltorio de Gradle (`gradlew`, `gradle-wrapper.jar`) también es Apache-2.0 y solo se usa para compilar.
@@ -95,11 +108,28 @@ Las pone la plantilla de Tauri: `androidx.webkit` 1.14.0, `androidx.appcompat` 1
 - Licencia: dominio público (https://www.sqlite.org/copyright.html).
 - Se usa por dos vías: la compilación WebAssembly de `@sqlite.org/sqlite-wasm` (la capa de empaquetado npm es Apache-2.0) y el SQLite en C que `rusqlite` compila con la feature `bundled`. Ambos contienen el código de SQLite, de dominio público.
 
+### PDF.js
+
+- Licencia: Apache-2.0, texto en el `LICENSE` de `pdfjs-dist`. Titular: Mozilla Foundation.
+- Se distribuye la compilación «legacy» (`legacy/build/pdf.mjs`, su worker y el de dibujo), sin modificar. No se incluyen los mapas de caracteres, las fuentes ni los perfiles de color del paquete. Tampoco su dependencia opcional `@napi-rs/canvas`, que se deja sin instalar (`pnpm-workspace.yaml`).
+- De sus módulos WebAssembly viajan dos, para ver las hojas escaneadas, sin modificar: `jbig2.wasm` (CCITT y JBIG2; del código de PDFium, licencia BSD de 3 cláusulas, con el envoltorio de Mozilla, Apache-2.0) y `openjpeg.wasm` (JPEG 2000; OpenJPEG, BSD de 2 cláusulas).
+
+### ZXing-C++
+
+- Se distribuye `zxing_reader.wasm`, el lector de códigos que trae `zxing-wasm`, sin modificar. El envoltorio de JavaScript es MIT (Copyright (c) 2023 Ze-Zheng Wu); el motor compilado es ZXing-C++ (https://github.com/zxing-cpp/zxing-cpp), Apache-2.0.
+- Solo se incluye el lector. El generador de códigos del paquete, que lleva Zint, no viaja en la aplicación.
+
 ### Iconos Lucide
 
 - Licencia: ISC (https://lucide.dev/license), a través de `lucide-react`.
 - Parte de los iconos de Lucide derivan de Feather (MIT).
 - El `LICENSE` del paquete lleva el aviso "Copyright (c) 2026 Lucide Icons and Contributors" y, para los iconos derivados de Feather, el aviso MIT de ese proyecto.
+
+### Iconos de otros programas (`src/features/connections/glyphs.ts`)
+
+- Claude, Claude Code, ChatGPT (OpenAI) y Antigravity: trazos de Lobe Icons (`@lobehub/icons-static-svg` 1.107.0), licencia MIT, Copyright (c) 2023 LobeHub (https://github.com/lobehub/lobe-icons).
+- T3 Code: trazo de su repositorio, licencia MIT, Copyright (c) 2026 T3 Tools Inc. (https://github.com/pingdotgg/t3code).
+- La licencia cubre el dibujo, no la marca: cada nombre y cada logotipo es de su dueño. Cuadra los usa solo para que se reconozca el programa que se conecta, a un color, y no tiene relación con ninguno.
 
 ### Skill modern-web-guidance (GoogleChrome)
 

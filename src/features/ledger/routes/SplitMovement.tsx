@@ -12,7 +12,7 @@ import { SplitParts } from '../../../app/record/SplitParts';
 import { linesOf, problemOf, restOf, toParts, type PartLine } from '../../../app/record/split';
 import { useSheet } from '../../../app/registry/sheet';
 import { useT } from '../../../i18n';
-import { AmountText, Banner, Button, SheetSave, Skeleton } from '../../../ui';
+import { AmountText, Banner, Button, ctrlEnterSaves, FieldNote, SheetSave, Skeleton } from '../../../ui';
 import { useCurrency } from '../data';
 import { belongsTo } from '../logic/workspace';
 import '../ledger.css';
@@ -64,11 +64,20 @@ function Editor({ tx, parts, category }: { tx: Transaction; parts: readonly Tran
   const submit = (e: FormEvent) => {
     e.preventDefault();
     setTried(true);
-    if (problem !== null || busy) return;
+    if (problem !== null) {
+      // Al monto que falta o, si sobra o no queda nada para la primera, al último.
+      const form = e.currentTarget as HTMLFormElement;
+      requestAnimationFrame(() => {
+        const amounts = [...form.querySelectorAll<HTMLInputElement>('.rec-split .ui-rowedit:not([data-blank]) input[inputmode="decimal"]')];
+        (amounts.find((a) => a.getAttribute('aria-invalid') === 'true') ?? amounts.at(-1))?.focus();
+      });
+      return;
+    }
+    if (busy) return;
     void finish(() => cuadra.transactions.split(tx.id, { parts: toParts(total, lines, category) }), 'ledger.toast.split', { n: lines.length });
   };
   return (
-    <form className="lg-split" onSubmit={submit}>
+    <form className="lg-split" onSubmit={submit} onKeyDown={ctrlEnterSaves} noValidate>
       <p className="lg-split__total">
         <span>{tx.description === '' ? t(`ledger.kind.${tx.kind}`) : tx.description}</span>
         <AmountText minor={total} currency={currency} size="m" neutral />
@@ -84,20 +93,18 @@ function Editor({ tx, parts, category }: { tx: Transaction; parts: readonly Tran
           sheet.setDirty(true);
         }}
       />
-      {was ? (
-        <Button variant="ghost" className="lg-split__join" onClick={() => void finish(() => cuadra.transactions.unsplit(tx.id), 'ledger.toast.joined')}>
-          {t('ledger.split.join')}
-        </Button>
-      ) : null}
       <SheetSave>
         {problem !== null && (tried || problem === 'over') ? (
-          <p className="lg-split__problem" role="alert">
-            {t(`common.split.${problem}`, { amount: money(-restOf(total, lines)) })}
-          </p>
+          <FieldNote>{t(`common.split.${problem}`, { amount: money(-restOf(total, lines)) })}</FieldNote>
         ) : null}
         <Button type="submit" variant="primary" size="lg" fullWidth loading={busy}>
           {t('ledger.split.save', { n: lines.length })}
         </Button>
+        {was ? (
+          <Button variant="ghost" fullWidth disabled={busy} onClick={() => void finish(() => cuadra.transactions.unsplit(tx.id), 'ledger.toast.joined')}>
+            {t('ledger.split.join')}
+          </Button>
+        ) : null}
       </SheetSave>
     </form>
   );

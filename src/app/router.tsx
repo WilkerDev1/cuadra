@@ -12,7 +12,7 @@ import { PageFailed } from './shell/PageFailed';
 import { RootShell } from './shell/RootShell';
 import { WorkspaceStatus } from './shell/WorkspaceStatus';
 import { leaveFile } from './state/openedFile';
-import { collectShared, looksLikeList, SHARE_PATH, trimSharedText, type ShareFailure } from './state/sharedText';
+import { collectShared, looksLikeList, sharedPath, SHARE_PATH, trimSharedText, type ShareFailure } from './state/sharedText';
 import { useUiStore } from './state/uiStore';
 
 /** Falló el propio marco: no hay navegación que conservar. */
@@ -84,7 +84,7 @@ function SharedRedirect() {
         const { file, more } = shared.file;
         leaveFile(file);
         if (more > 0) pushToast({ message: 'common.shared.first', params: { name: file.name } });
-        return setTo(last !== null ? `${home}/importar` : /\.(json|cuadra|zip)$/i.test(file.name) ? '/respaldo' : '/');
+        return setTo(sharedPath(last, file));
       }
       const list = looksLikeList(shared.text);
       if (!list) trimSharedText();

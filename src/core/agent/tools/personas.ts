@@ -348,7 +348,7 @@ const INPUT = object({
     TOPICS,
     'Por defecto, personas: la lista con lo que debe cada quien o, con persona, su ficha entera. estado_de_cuenta: cargos y abonos de una persona, línea a línea. deudas: préstamos y fiados, también los que no tienen persona. facturas: las que hizo este negocio. atrasos: lo que falta por cobrar o pagar según los días que lleva vencido. sanes: ahorros en grupo.',
   ),
-  persona: text('Nombre o referencia (per_1) de una persona o empresa.'),
+  persona: text('Nombre o referencia (per_…) de una persona o empresa.'),
   buscar: text('Con el tema personas: parte del nombre, del teléfono, del RNC o de la cédula.'),
   lado: oneOf(['me_deben', 'debo'], 'me_deben: solo quien le debe a la persona dueña del libro. debo: solo a quien le debe ella.'),
   cual: text('Con deudas, facturas o sanes: una sola, por su referencia, su nombre o su número, para ver el detalle.'),
@@ -358,7 +358,7 @@ type Input = InputOf<typeof INPUT>;
 
 export const personas = defineTool({
   name: 'consultar_personas',
-  title: 'Consultar personas',
+  title: 'Personas, deudas y facturas',
   description:
     'Clientes, suplidores, amigos y empresas: quién debe dinero, a quién se le debe, desde cuándo, su ficha, sus facturas y su estado de cuenta. Úsala para «cuánto me debe María», «quién no me ha pagado», «a quién le debo», «está cobrada la factura 12». Para cuánto se le ha vendido o pagado en un periodo usa resumir_dinero con personas.',
   input: INPUT,

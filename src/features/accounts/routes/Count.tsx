@@ -1,6 +1,6 @@
 // Contar la caja (R3) y cerrar el día (PROFESIONAL §6.3): la misma pantalla. Lo que dice el libro no se enseña hasta
 // comparar: si se ve, se copia.
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { useParams } from 'react-router';
 import { useCuadra } from '../../../app/data/CuadraProvider';
 import { useAccounts, useCurrency, useMoneyFormat, useMoneyParse, useWorkspaceId } from '../../../app/data/hooks';
@@ -14,7 +14,7 @@ import { useToday } from '../../../app/state/day';
 import type { AccountWithBalance, CashCounted, CashCountInput, CashDeposit, CashExpectation, Cuadra, Id, Mutation } from '../../../core';
 import { t as tGlobal, useT } from '../../../i18n';
 import { amountExample, getLocale } from '../../../i18n/format';
-import { Banner, Button, ButtonGroup, Field, HeroAmount, Input, Skeleton } from '../../../ui';
+import { Banner, Button, ButtonGroup, enterSaves, Field, FieldGroup, HeroAmount, Input, Skeleton } from '../../../ui';
 import { useArchive } from '../components/archive';
 import { CountPieces } from '../components/CountPieces';
 import { CountHero, CountResult } from '../components/CountResult';
@@ -93,6 +93,8 @@ function Count({ account, expectation }: { account: AccountWithBalance; expectat
     },
   });
   const saving = keep.isPending || record.isPending;
+  // Un conteo se guarda una vez: entre guardar y ofrecer llevarlo al banco, otro Enter no anota otro.
+  const sent = useRef(false);
 
   if (deposit !== null) return <Take account={account} deposit={deposit} />;
 
@@ -109,12 +111,13 @@ function Count({ account, expectation }: { account: AccountWithBalance; expectat
     task.next();
   };
   const finish = (how: 'record' | 'keep') => {
-    if (reading.countedMinor === null) return;
+    if (reading.countedMinor === null || sent.current) return;
     setAsked(true);
     if (asSale && other !== null && !other.ok) {
       document.getElementById('count-other')?.focus();
       return;
     }
+    sent.current = true;
     const records = how === 'record' && difference !== 0;
     (records ? record : keep).mutate(
       {
@@ -129,6 +132,9 @@ function Count({ account, expectation }: { account: AccountWithBalance; expectat
             : { adjustment: {} }),
       },
       {
+        onError: () => {
+          sent.current = false;
+        },
         onSuccess: () => {
           clear();
           // Llevarlo al banco se ofrece la primera vez y a quien ya lo hace. A nadie más se le pregunta cada noche.
@@ -142,11 +148,22 @@ function Count({ account, expectation }: { account: AccountWithBalance; expectat
   };
 
   const counting = task.step === 'contar';
+  // Ctrl Enter desde cualquier sitio, o Enter en un renglón, hace lo que dice el botón principal. Mientras la
+  // comparación no ha llegado no hay botón: se espera a verla.
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (!enterSaves(e)) return;
+    if (counting) compare();
+    else if (comparison !== undefined) finish('record');
+  };
   return (
     <TaskFrame
+      onKeyDown={onKeyDown}
       task={task}
       labels={{ contar: t('cash.step.count'), comparar: t('cash.step.compare') }}
-      {...(counting ? { aside: <HeroAmount tone="plain" label={t('cash.counted')} minor={reading.countedMinor ?? 0} currency={currency} /> } : comparison === undefined || difference === 0 ? {} : { aside: <CountHero comparison={comparison} asSale={asSale} /> })}
+      {...(counting
+        ? // Con solo el total, la cifra grande es el propio renglón.
+          draft.by === 'total' || denominations === null ? {} : { aside: <HeroAmount tone="plain" label={t('cash.counted')} minor={reading.countedMinor ?? 0} currency={currency} /> }
+        : comparison === undefined || difference === 0 ? {} : { aside: <CountHero comparison={comparison} asSale={asSale} /> })}
       {...(counting
         ? { primary: { label: t('cash.compare'), onSelect: compare } }
         : comparison === undefined
@@ -218,13 +235,27 @@ function Take({ account, deposit }: { account: AccountWithBalance; deposit: Cash
     successToast: (_, amount) => ({ key: 'cash.toast.taken', params: { amount: money(amount), name } }),
     undo: (c, o) => c.transactions.void(o.out.id),
   });
+  const sent = useRef(false);
   const submit = () => {
+    if (sent.current) return;
     setAsked(true);
-    if (error === null) take.mutate(takeMinor, { onSuccess: () => sheet.close() });
-    else document.getElementById('count-keep')?.focus();
+    if (error !== null) {
+      document.getElementById('count-keep')?.focus();
+      return;
+    }
+    sent.current = true;
+    take.mutate(takeMinor, {
+      onSuccess: () => sheet.close(),
+      onError: () => {
+        sent.current = false;
+      },
+    });
   };
   return (
     <TaskFrame
+      onKeyDown={(e) => {
+        if (enterSaves(e)) submit();
+      }}
       task={task}
       labels={{ llevar: t('cash.step.take') }}
       primary={{ label: t('cash.take.save', { amount: money(takeMinor) }), onSelect: submit, loading: take.isPending }}
@@ -235,25 +266,14 @@ function Take({ account, deposit }: { account: AccountWithBalance; deposit: Cash
       }
       aside={<HeroAmount label={t('cash.take.title')} minor={takeMinor} currency={currency} />}
     >
-      <Field id="count-keep" label={t('cash.take.keep')} error={!asked || error === null ? undefined : error === 'nothing' ? t('cash.take.nothing') : t(`accounts.error.${error}`, { example: amountExample(currency.minorDigits) })}>
-        <Input
-          value={keep}
-          inputMode="decimal"
-          enterKeyHint="done"
-          autoComplete="off"
-          prefix={currency.symbol ?? currency.code}
-          placeholder="0"
-          onChange={(e) => setKeep(e.currentTarget.value)}
-          onKeyDown={(e) => {
-            if (e.key !== 'Enter') return;
-            e.preventDefault();
-            submit();
-          }}
-        />
-      </Field>
-      <Field label={t('cash.take.to')}>
-        <AccountPicker accounts={accounts} value={toId} onChange={setTo} create={false} />
-      </Field>
+      <FieldGroup>
+        <Field id="count-keep" label={t('cash.take.keep')} error={!asked || error === null ? undefined : error === 'nothing' ? t('cash.take.nothing') : t(`accounts.error.${error}`, { example: amountExample(currency.minorDigits) })}>
+          <Input value={keep} inputMode="decimal" enterKeyHint="done" autoComplete="off" prefix={currency.symbol ?? currency.code} placeholder="0" onChange={(e) => setKeep(e.currentTarget.value)} />
+        </Field>
+        <Field label={t('cash.take.to')}>
+          <AccountPicker accounts={accounts} value={toId} onChange={setTo} create={false} />
+        </Field>
+      </FieldGroup>
     </TaskFrame>
   );
 }

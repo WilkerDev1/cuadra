@@ -132,9 +132,9 @@ const KIND_NAMES = Object.keys(KINDS) as unknown as readonly [KindName, ...KindN
 export const FILTER_PROPERTIES = {
   ...PERIOD_PROPERTIES,
   texto: text('Palabras que deben estar en el concepto o la nota, sin importar tildes ni mayúsculas. Para una persona, una cuenta o una categoría usa su campo.'),
-  cuentas: listOf(text('Nombre o referencia (cta_1).'), 'Solo estas cuentas de dinero: una caja, un banco, una tarjeta.'),
-  categorias: listOf(text('Nombre o referencia (cat_1).'), 'Solo estas categorías.'),
-  personas: listOf(text('Nombre o referencia (per_1).'), 'Solo estas personas o empresas.'),
+  cuentas: listOf(text('Nombre o referencia (cta_…).'), 'Solo estas cuentas de dinero: una caja, un banco, una tarjeta.'),
+  categorias: listOf(text('Nombre o referencia (cat_…).'), 'Solo estas categorías.'),
+  personas: listOf(text('Nombre o referencia (per_…).'), 'Solo estas personas o empresas.'),
   tipos: listOf(oneOf(KIND_NAMES, 'entrada: dinero que entró. salida: dinero que salió. transferencia: entre cuentas propias. saldo_inicial: lo que ya había al abrir la cuenta.'), 'Solo estos tipos de movimiento.'),
   monto_min: text('Monto mínimo, como texto: "1000.00".'),
   monto_max: text('Monto máximo, como texto: "5000.00". Para un monto exacto, pon el mismo en los dos.'),
@@ -143,7 +143,7 @@ export const FILTER_PROPERTIES = {
     'Otros campos propios de este libro, como Fondo o Proyecto.',
   ),
   falta: oneOf(['categoria', 'comprobante'], 'Solo lo que está sin categoría, o los gastos que deben llevar comprobante y no lo tienen.'),
-  de: text('Referencia de una deuda (deu_1), una factura (fac_1) o un fijo (fij_1): solo los movimientos que la pagaron, la cobraron o salieron de él.'),
+  de: text('Referencia de una deuda (deu_…), una factura (fac_…) o un fijo (fij_…): solo los movimientos que la pagaron, la cobraron o salieron de él.'),
   estado: oneOf(['vigentes', 'anulados', 'todos'], 'Por defecto, vigentes. Un movimiento anulado no cuenta en ninguna suma.'),
   conciliado: flag('true: solo lo ya comprobado con el estado de cuenta del banco. false: solo lo que no.'),
 } as const;
@@ -256,7 +256,7 @@ export async function movementFilter(desk: Desk, input: FilterInput, otherwise: 
 function linkFilter(desk: Desk, said: string): Pick<TxFilter, 'debtId' | 'invoiceId' | 'scheduleId'> {
   const text = unquote(said);
   const found = desk.refs.find(desk.ws, null, text);
-  if (!found.ok) throw refFault(own('de'), text, null, 'deuda');
+  if (!found.ok) throw refFault(own('de'), text, found, 'deuda');
   if (found.kind === 'deuda') return { debtId: found.id };
   if (found.kind === 'factura') return { invoiceId: found.id };
   if (found.kind === 'fijo') return { scheduleId: found.id };

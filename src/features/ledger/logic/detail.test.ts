@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Field, Lock, Related } from '../../../core';
-import { canSplit, lacksCategory, monthOf, noticesOf, sameValueFilter, verbsOf, voidConsequence } from './detail';
+import { canSplit, emptyFields, lacksCategory, monthOf, noticesOf, sameValueFilter, verbsOf, voidConsequence, yearTo } from './detail';
 
 const expense = { kind: 'expense', status: 'active' } as const;
 const rel = (role: Related['role'], type: Related['ref']['type'], voided = false): Related =>
@@ -66,5 +66,42 @@ describe('a dónde lleva cada valor', () => {
     expect(lacksCategory(tx, fields, [rel('pays', 'debt')])).toBeNull();
     expect(lacksCategory({ ...tx, kind: 'transfer' }, fields, [])).toBeNull();
     expect(lacksCategory(tx, [], [])).toBeNull();
+  });
+});
+
+describe('lo que falta en la ficha', () => {
+  const field = (id: string, over: Partial<Field> = {}) => ({ id, role: null, type: 'list', active: true, appliesTo: 'both', ...over }) as Field;
+  const fields = [
+    field('proyecto'),
+    field('cat', { role: 'category' }),
+    field('persona', { role: 'contact' }),
+    field('viejo', { active: false }),
+    field('cliente', { appliesTo: 'in' }),
+    field('proveedor', { appliesTo: 'out' }),
+    field('ncf', { type: 'text' }),
+    field('kilos', { type: 'number' }),
+    field('vence', { type: 'date' }),
+    field('facturable', { type: 'bool' }),
+  ];
+  const tx = { ...expense, direction: 'out', values: {} } as const;
+  const ids = (t: Parameters<typeof emptyFields>[0]) => emptyFields(t, fields).map((f) => f.id);
+  it('la persona primero y las demás listas de su sentido; ni categoría, ni inactivos, ni fechas o números', () => {
+    expect(ids(tx)).toEqual(['persona', 'proyecto', 'proveedor']);
+    expect(ids({ ...tx, kind: 'income', direction: 'in' })).toEqual(['persona', 'proyecto', 'cliente']);
+  });
+  it('lo que ya se llenó no se ofrece', () => {
+    expect(ids({ ...tx, values: { persona: { type: 'list', optionId: 'o' } } })).toEqual(['proyecto', 'proveedor']);
+  });
+  it('en una transferencia o un saldo inicial no falta nada', () => {
+    expect(ids({ ...tx, kind: 'transfer' })).toEqual([]);
+    expect(ids({ ...tx, kind: 'opening' })).toEqual([]);
+  });
+});
+
+describe('los doce meses', () => {
+  it('terminan en el mes de hoy, entero', () => {
+    expect(yearTo('2026-01-15')).toEqual({ from: '2025-02-01', to: '2026-01-31' });
+    expect(yearTo('2026-12-24')).toEqual({ from: '2026-01-01', to: '2026-12-31' });
+    expect(yearTo('2028-02-10')).toEqual({ from: '2027-03-01', to: '2028-02-29' });
   });
 });

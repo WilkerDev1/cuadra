@@ -293,6 +293,8 @@ export default {
   'settings.options.add': 'Nueva opción',
   'settings.options.addAction': 'Añadir',
   'settings.options.added': 'Opción «{label}» añadida.',
+  'settings.options.addedMany': '{n, plural, one {# opción añadida.} other {# opciones añadidas.}}',
+  'settings.options.exists': 'Ya está en la lista.',
   'settings.options.duplicate': 'Ya hay una opción con ese nombre. Para juntarlas, usa Fusionar.',
   'settings.options.inactive': 'Ya no se ofrecen',
   'settings.options.tint': 'Color de {name}',

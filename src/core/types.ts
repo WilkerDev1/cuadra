@@ -821,6 +821,8 @@ export interface TaxAmount {
 /** Comprobante: qué documento respalda qué. Lo que se puede deducir de lo enlazado (contacto, tipo) va en null. */
 /** Lo que piden los formatos y no se deduce del movimiento. Todo se puede dejar sin poner. */
 export interface VoucherExtra {
+  /** RNC de quien emitió, tal como lo dice el e-CF: reconoce la misma factura aunque la ficha elegida lleve otro. */
+  issuerTaxId?: string;
   /** 1 a 7: forma de pago del 606. Sin ella, sale de la cuenta con la que se pagó. */
   paymentMethod?: number;
   /** 1 a 9: tipo de retención de ISR del 606. */
