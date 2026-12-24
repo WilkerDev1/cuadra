@@ -35,16 +35,6 @@ export interface SummaryState {
 
 export const MEASURES: readonly Measure[] = ['in', 'out', 'net', 'count'];
 export const TIME_UNITS: readonly TimeUnit[] = ['day', 'week', 'month', 'quarter', 'year'];
-export const SUMMARY_PRESETS: readonly PeriodPreset[] = [
-  'this_month',
-  'last_month',
-  'this_quarter',
-  'last_quarter',
-  'this_year',
-  'last_year',
-  'last_12_months',
-  'all',
-];
 
 const BY_MONTH: GroupBy = { by: 'period', unit: 'month' };
 
