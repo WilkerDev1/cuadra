@@ -96,6 +96,13 @@
 .set-bar .ajbar > li { display: grid; }
 .set-bar__grip { inline-size: 100%; block-size: auto; min-block-size: 4rem; border-radius: var(--shape-md); }
 .set-bar__grip .navitem { cursor: inherit; }
+/* «Anotar» no se mueve ni sale: está para que la miniatura sea la barra. */
+/* En un teléfono estrecho el nombre no se parte: se aprieta el aire de la fila. */
+.set-bar__more .ajrow { column-gap: var(--s-2); padding-inline-end: var(--s-2); }
+.set-bar__more .ajrow__text { min-inline-size: min-content; overflow-wrap: normal; }
+.set-bar__more .ajrow .ui-btn { flex: none; white-space: nowrap; }
+.set-bar__add { align-content: center; }
+.set-bar__add .navitem__pill { background-color: var(--c-highlight); color: var(--c-on-highlight); }
 .set-bar__grip .navitem__pill { background-color: var(--c-surface-container-highest); }
 
 /* ───────── Al anotar, sobre el formulario ───────── */

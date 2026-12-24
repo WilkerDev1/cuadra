@@ -265,3 +265,30 @@ test('módulos: un perfil de partida enseña qué cambia, lo aplica de una vez y
   await page.getByRole('button', { name: 'Deshacer' }).click();
   await expect(main(page).getByRole('switch', { name: 'Facturas' })).toBeChecked();
 });
+
+test('inicio, barra y anotar se ordenan sobre su miniatura con el teclado, y «Como venía» lo deshace', async ({ page, colmado }) => {
+  const restore = () => page.getByRole('button', { name: 'Como venía' }); // En el teléfono va arriba, fuera de la página.
+
+  await go(page, `/e/${colmado}/ajustes/barra`);
+  const bar = main(page).getByRole('list', { name: /barra/i }).first();
+  await expect(bar.getByText('Anotar')).toBeVisible();
+  await expect(restore()).toHaveCount(0);
+  const before = await bar.getByRole('listitem').allTextContents();
+  await bar.getByRole('button', { name: 'Mover Movimientos' }).press('ArrowRight');
+  await expect(bar.getByRole('listitem')).not.toHaveText(before);
+  await restore().click();
+  await expect(bar.getByRole('listitem')).toHaveText(before);
+
+  for (const [path, title] of [['inicio', 'Inicio'], ['anotar', 'Al anotar']] as const) {
+    await go(page, `/e/${colmado}/ajustes/${path}`);
+    await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible();
+    const grips = main(page).getByRole('button', { name: /^Mover / });
+    await expect(grips.first()).toBeVisible();
+    const order = () => grips.evaluateAll((all) => all.map((g) => g.getAttribute('aria-label')));
+    const was = await order();
+    await grips.first().press('ArrowDown');
+    await expect.poll(order).not.toEqual(was);
+    await restore().click();
+    await expect.poll(order).toEqual(was);
+  }
+});
