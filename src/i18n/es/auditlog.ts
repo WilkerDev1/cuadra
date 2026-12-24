@@ -23,6 +23,11 @@ export default {
   'auditlog.filter.account': 'Cuenta',
   'auditlog.filter.who': 'Quién lo hizo',
   'auditlog.who.assistant': 'Un asistente',
+  'auditlog.filter.via': 'Por dónde llegó',
+  'auditlog.via.assistant': 'Dentro de Cuadra',
+  'auditlog.via.mcp': 'Programa conectado',
+  'auditlog.via.cli': 'Terminal',
+  'auditlog.via.android': 'Teléfono',
   'auditlog.filter.archived': '{name} (archivada)',
 
   // Qué se hizo (filtro)

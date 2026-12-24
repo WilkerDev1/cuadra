@@ -366,7 +366,8 @@ describe('lo que se le ofrece a un modelo', () => {
       // MCP admite más, pero hay programas que cortan a los 1024.
       expect([tool.name, tool.description.length <= 1_024 && tool.description.length >= 200]).toEqual([tool.name, true]);
       visit(tool.input as unknown as Json, tool.name, false);
-      expect(tool.risk).toBe('read');
+      // Solo cambian algo las que dicen que escriben, y solo esas no traen cómo correr sin ensayo.
+      expect([tool.name, tool.risk === 'write' ? 'plan' in tool : 'run' in tool]).toEqual([tool.name, true]);
     }
   });
 

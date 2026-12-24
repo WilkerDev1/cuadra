@@ -241,7 +241,7 @@ describe('cada asunto, en una línea que se lee y se abre', () => {
       invoice_overdue: ['', '.many'], account_negative: ['', '.detail', '.many'], integrity_failed: ['', '.detail', '.open'], goal_over_balance: ['', '.detail', '.many'], statement_open: ['', '.since', '.many'],
       batch_unbalanced: ['', '.detail', '.many'], duplicate: ['', '.detail', '.batch', '.batch.detail', '.many'], backup_overdue: ['', '.last', '.never'],
       account_unreconciled: ['', '.many'], cash_uncounted: ['', '.many'], receipt_missing: [''], movement_unclassified: [''], signal: ['', '.many'], book_missing: [''],
-      question_open: [''], filing_due: ['', '.confirm'], forecast_short: ['', '.detail'], period_open: ['', '.detail'],
+      question_open: [''], proposal_waiting: ['', '.many'], filing_due: ['', '.confirm'], forecast_short: ['', '.detail'], period_open: ['', '.detail'],
     };
     for (const [kind, forms] of Object.entries(kinds)) for (const form of forms) expect(hasKey(`attention.${kind}${form}`), `${kind}${form}`).toBe(true);
   });

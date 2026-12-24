@@ -1,7 +1,7 @@
 // `coverage.ts` tiene que decir la verdad: todo método decidido, y cada herramienta llamando a lo que ahí pone. Que falte
 // uno lo impide el compilador; que sobre o mienta, esto.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { COVERAGE, READS, readerOf, READ_TOOLS, WRITE_TOOLS, type Coverage, type Decision } from './coverage';
+import { COVERAGE, PREPARES, READS, readerOf, READ_TOOLS, WRITE_TOOLS, type Coverage, type Decision } from './coverage';
 import { CASES, QUESTIONS } from './questions.testkit';
 import { openDemos, ref, type Demos } from './session.testkit';
 import type { ModuleId } from './tool';
@@ -89,7 +89,8 @@ describe('coverage.ts', () => {
   it('lo que tienen en la mano no puede escribir', () => {
     const reader = readerOf(demos.cuadra) as unknown as Record<string, Service>;
     const names = Object.entries(reader).flatMap(([service, methods]) => Object.keys(methods).map((m) => `${service}.${m}`));
-    expect(names.sort()).toEqual([...READS.keys()].sort());
+    expect(names.sort()).toEqual([...READS.keys(), ...PREPARES].sort());
+    expect(PREPARES).toEqual(['transactions.fillContext']);
     expect(names.filter((n) => /\.(create|update|void|restore|set|add|remove|delete|post|close|apply|seed|commit|mark|put|take)/i.test(n))).toEqual([]);
     expect(Object.isFrozen(reader) && Object.values(reader).every(Object.isFrozen)).toBe(true);
   });

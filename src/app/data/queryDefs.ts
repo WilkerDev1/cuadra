@@ -18,6 +18,7 @@ import type {
   TxKind,
   TxSort,
   ViewRecipe,
+  Actor,
   AuditAction,
   DashboardOptions,
 } from '../../core';
@@ -109,7 +110,7 @@ const SAN_TABLES: TableName[] = ['sans', 'san_members', 'san_payments', 'schedul
 /** De todo esto depende lo pendiente: fijos, deudas, facturas, saldos, lotes, cierres y revisiones. */
 const ATTENTION_TABLES: TableName[] = tablesOf(
   TX_TABLES, LINKED_TABLES, GOAL_TABLES, 'schedules', 'schedule_field_values', 'debts', 'card_terms', 'invoices', 'period_closings', 'signal_reviews', 'questions', 'question_items',
-  'fiscal_profiles', 'filings',
+  'fiscal_profiles', 'filings', 'agent_proposals',
   'audit_log', // con qué suma se aceptó un lote descuadrado de antes
 );
 
@@ -283,7 +284,7 @@ export const queryDefs = {
     def(['views.list', ws, kind], tablesOf('saved_views', FIELD_TABLES, 'workspaces'), (c) => c.views.list(ws, kind)),
   audit: (
     ws: Id,
-    input: { from?: IsoDate; to?: IsoDate; accountId?: Id; actions?: AuditAction[]; entityType?: string; assisted?: boolean; group?: Id; limit?: number; cursor?: string },
+    input: { from?: IsoDate; to?: IsoDate; accountId?: Id; actions?: AuditAction[]; entityType?: string; assisted?: boolean; via?: Actor['via']; group?: Id; limit?: number; cursor?: string },
   ) => def(['audit.list', ws, input], ['audit_log'], (c) => c.audit.list(ws, input)),
   /** Qué pasará al deshacer un grupo, con lo que ya va en algo presentado. */
   undoOutlook: (ws: Id, group: Id) => def(['undo.outlook', ws, group], tablesOf('audit_log', FISCAL_TABLES), (c) => c.undo.outlook(ws, group)),

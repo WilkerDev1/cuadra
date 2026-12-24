@@ -159,6 +159,8 @@ export default {
   'audit.debt.link_payment': 'Se enlazó el n.º {seq} como abono de la deuda «{name}»',
   'audit.debt.void_charge': 'Se anuló un cargo de la deuda «{name}»',
   'audit.debt.void_payment': 'Se anuló un abono de la deuda «{name}»',
+  'audit.debt.restore_charge': 'Volvió a contar un cargo de la deuda «{name}»',
+  'audit.debt.restore_payment': 'Volvió a contar un abono de la deuda «{name}»',
   'audit.debt.paid': 'Se saldó la deuda «{name}»',
   'audit.debt.forgiven': 'Se perdonó la deuda «{name}»',
   'audit.debt.reopen': 'Se reabrió la deuda «{name}»',

@@ -227,8 +227,16 @@ describe('la misma pregunta', () => {
     const inside = strictSession(t, () => [casa]);
     // Entre conexiones solo cambia la marca de las referencias.
     const plain = (text: string) => text.replace(/\b([a-z]{3})_[a-z2-9]{4}_(\d+)/g, '$1_$2');
+    // Lo único que dentro se ve y por fuera no: los permisos que se han dado en el historial.
+    const given = /\{[^{}]*Se dio permiso de lectura[^{}]*\},/g;
+    const outside = (text: string) => {
+      const n = (text.match(given) ?? []).length;
+      return text.replace(given, '').replace(/"mostradas":(\d+),"total":(\d+)/, (_, a: string, b: string) => `"mostradas":${Number(a) - n},"total":${Number(b) - n}`);
+    };
+    expect((await inside.call('ver_historial', {})).text.match(given)).toHaveLength(2);
     for (const tool of READ_TOOLS) {
-      const app = plain((await inside.call(tool, {})).text);
+      const all = plain((await inside.call(tool, {})).text);
+      const app = tool === 'ver_historial' ? outside(all) : all;
       const first = (await call(one.key, tool, {}, 'mcp')).text;
       expect(plain(first), tool).toBe(app);
       expect(plain((await call(two.key, tool, {}, 'cli')).text), tool).toBe(app);

@@ -12,7 +12,7 @@ import { monthRange } from '../dates';
 import { assertOpenDates, closedThrough } from '../integrity/period';
 import { runSeries, type SqlExecutor } from '../ports';
 import { insertSql, multiInsertSteps, recordValues, type VoucherLinkRecord, type VoucherRecord } from '../sql/rows';
-import type { Direction, FieldValue, FieldValues, Id, IsoDate, Minor, Transaction, Voucher, VoucherExtra } from '../types';
+import type { Direction, FieldValue, FieldValues, Id, IsoDate, Minor, Timestamp, Transaction, Voucher, VoucherExtra } from '../types';
 import type { UowCtx } from '../uow';
 import type { AuditRecordInput } from './audit';
 import { advanceSequences } from './fiscal-sequences';
@@ -160,6 +160,20 @@ export async function releaseVouchers(ctx: Uow, target: VoucherTarget, void_: { 
   );
   if (changes > 0) ctx.touch('vouchers');
   return settleTargets(ctx, [id]);
+}
+/** La vuelta atrás de `releaseVouchers`: vuelve a valer lo que se anuló con ella (`at`), si nadie usó ya ese número. */
+export async function unreleaseVouchers(ctx: Uow, workspaceId: Id, target: { debtEntryId: Id }, at: Timestamp): Promise<AuditRecordInput['changes']> {
+  const gone = await ctx.tx.all<{ id: Id; side: string; number: string | null }>(
+    `SELECT v.id, v.side, v.number FROM voucher_links l JOIN vouchers v ON v.id = l.voucher_id
+     WHERE l.debt_entry_id = ? AND v.voided_at = ? AND v.void_code IS NULL AND v.void_reason IS NULL ORDER BY v.id`,
+    [target.debtEntryId, at],
+  );
+  for (const v of gone) {
+    if (v.side === 'issued' && v.number !== null) await assertIssuedFree(ctx.tx, workspaceId, v.number, v.id);
+    await ctx.tx.run('UPDATE vouchers SET voided_at = NULL, updated_at = ? WHERE id = ?', [ctx.clock.now().toISOString(), v.id]);
+    ctx.touch('vouchers');
+  }
+  return settleTargets(ctx, [target.debtEntryId]);
 }
 
 // ── Un papel unido cuando algo de él está anulado ────────────────────────────────────

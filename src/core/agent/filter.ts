@@ -118,6 +118,10 @@ export function readMoney(desk: Desk, field: Said, said: string, opts: { negativ
   if (/[\p{L}\p{Sc}]/u.test(plain)) {
     throw badInput(field, phrase`${quote(said, 40)} no es un monto en ${quote(code, 10)}, la moneda de este libro. Escríbelo solo con cifras y punto para los decimales: "1250.00". Cuadra no convierte monedas.`);
   }
+  // El lector de las pantallas quita los ceros de sobra, y «1.000» (mil, donde los miles van con punto) entraría como uno.
+  if (new RegExp(`\\.\\d{${desk.currency.minorDigits + 1},}`).test(plain)) {
+    throw badInput(field, phrase`${quote(said, 40)} tiene más decimales que ${quote(code, 10)}. Los miles van sin punto y el punto es para los decimales: "1000.00".`);
+  }
   const read = Money.parse(plain, { locale: 'es-DO', currency: desk.currency, allowNegative: opts.negative === true });
   if (!read.ok) throw badInput(field, phrase`${quote(said, 40)} no es un monto. Escríbelo como texto, con punto para los decimales: "1250.00".`);
   return read.value;

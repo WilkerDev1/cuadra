@@ -4,18 +4,20 @@ use crate::catalog::{self, Offer};
 use crate::client;
 use crate::place;
 use crate::proto::{
-    refusal, Answer, Ask, Face, Request, DENIED, DONE, FAILED, MAX_REQUEST, MISSING, MISSPELT,
-    VERSION,
+    refusal, Answer, Ask, Face, Mode, Request, CHANGED, DENIED, DONE, FAILED, MAX_REQUEST, MISSING,
+    MISSPELT, PROPOSED, VERSION,
 };
 use serde_json::{json, Value};
 use std::io::{IsTerminal, Read, Write};
 
 const HELP: &str = "\
-Cuadra, desde la terminal. Lee el libro que tienes abierto en la app.
+Cuadra, desde la terminal. Trabaja con el libro que tienes abierto en la app.
 
   cuadra estado                 si está abierta y qué libros ve esta conexión
   cuadra ver                    qué se puede consultar
   cuadra ver <herramienta>      consultar, con --datos '<json>'
+  cuadra ensayar <herramienta>  ver qué quedaría, sin guardar nada
+  cuadra hacer <herramienta>    anotar o cambiar
   cuadra abrir <pantalla>       llevar la app a una pantalla
   cuadra ayuda [<comando>]      esto, o cómo se usa un comando o herramienta
   cuadra mcp                    el servidor MCP, para un programa de IA
@@ -23,7 +25,9 @@ Cuadra, desde la terminal. Lee el libro que tienes abierto en la app.
   --json    la respuesta tal cual, en JSON
 
 Al terminar: 0 hecho · 1 fallo · 2 mal escrito · 3 Cuadra cerrada
-             4 bloqueada o prestada · 5 sin permiso · 7 no existe";
+             4 bloqueada o prestada · 5 sin permiso
+             6 en propuesta, NO anotado · 7 no existe
+             8 cambió desde el ensayo";
 
 /// La ayuda de cada comando. La de una herramienta sale de su esquema (`about`).
 const COMMANDS: &[(&str, &str)] = &[
@@ -41,6 +45,27 @@ cuadra ver <herramienta> [--datos '<json>'] [--json]
 Sin herramienta, la lista de lo que se puede consultar; con ella, la respuesta.
 Los datos van en --datos, como un objeto JSON. Con --datos - se leen de la
 entrada estándar. cuadra ayuda <herramienta> dice cuáles admite.",
+    ),
+    (
+        "ensayar",
+        "cuadra ensayar
+cuadra ensayar <herramienta> --datos '<json>' [--json]
+
+Dice qué quedaría: los cambios, los saldos de antes y después, y si entraría
+solo o quedaría en propuesta. No guarda nada. La respuesta trae un visto: con
+él, cuadra hacer solo guarda si sigue saliendo lo mismo. Sin herramienta, la
+lista de lo que anota o cambia.",
+    ),
+    (
+        "hacer",
+        "cuadra hacer
+cuadra hacer <herramienta> --datos '<json>' [--visto <visto>] [--json]
+
+Anota o cambia. Según el permiso de esta conexión entra solo o queda en
+propuesta, que NO está anotada (termina con 6): la persona la acepta en Cuadra.
+La misma llamada en diez minutos no se repite. Con --visto, si algo cambió desde
+el ensayo no se guarda nada (termina con 8). No hay forma de aceptar ni de
+deshacer desde aquí.",
     ),
     (
         "abrir",
@@ -76,6 +101,14 @@ enum Command {
         tool: String,
         data: String,
     },
+    /// Lo que anota o cambia: la lista.
+    Writes,
+    Write {
+        mode: Mode,
+        tool: String,
+        data: String,
+        seen: Option<String>,
+    },
     Open {
         screen: String,
         space: Option<String>,
@@ -91,8 +124,8 @@ struct Line {
 /// Lo que se escribió, entendido; o el código y por qué no.
 fn parse(args: &[String]) -> Result<Line, (u8, String)> {
     let misspelt = |why: String| (MISSPELT, why);
-    let (mut words, mut json, mut help, mut data, mut space) =
-        (Vec::new(), false, false, None, None);
+    let (mut words, mut json, mut help, mut data, mut space, mut seen) =
+        (Vec::new(), false, false, None, None, None);
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
         let (name, glued) = match arg.split_once('=') {
@@ -108,14 +141,14 @@ fn parse(args: &[String]) -> Result<Line, (u8, String)> {
                     json,
                 })
             }
-            "--datos" | "--espacio" => {
+            "--datos" | "--espacio" | "--visto" => {
                 let value = glued
                     .or_else(|| rest.next().cloned())
                     .ok_or_else(|| misspelt(format!("Falta lo que va detrás de {name}.")))?;
-                *(if name == "--datos" {
-                    &mut data
-                } else {
-                    &mut space
+                *(match name {
+                    "--datos" => &mut data,
+                    "--espacio" => &mut space,
+                    _ => &mut seen,
                 }) = Some(value);
             }
             _ if name.starts_with("--") => {
@@ -130,13 +163,26 @@ fn parse(args: &[String]) -> Result<Line, (u8, String)> {
     let command = match (words.next().as_deref(), words.next(), help) {
         (None, ..) => Command::Help(None),
         (Some("ayuda"), about, _) => Command::Help(about),
-        (Some("ver"), Some(tool), true) => Command::Help(Some(tool)),
-        (Some(about @ ("estado" | "ver" | "abrir")), _, true) => Command::Help(Some(about.into())),
+        (Some("ver" | "ensayar" | "hacer"), Some(tool), true) => Command::Help(Some(tool)),
+        (Some(about @ ("estado" | "ver" | "ensayar" | "hacer" | "abrir")), _, true) => {
+            Command::Help(Some(about.into()))
+        }
         (Some("estado"), None, _) => Command::Status,
         (Some("ver"), None, _) => Command::List,
         (Some("ver"), Some(tool), _) => Command::See {
             tool,
             data: data.take().unwrap_or_else(|| "{}".into()),
+        },
+        (Some("ensayar" | "hacer"), None, _) => Command::Writes,
+        (Some(verb @ ("ensayar" | "hacer")), Some(tool), _) => Command::Write {
+            mode: if verb == "hacer" {
+                Mode::Do
+            } else {
+                Mode::Rehearse
+            },
+            tool,
+            data: data.take().unwrap_or_else(|| "{}".into()),
+            seen: if verb == "hacer" { seen.take() } else { None },
         },
         (Some("abrir"), Some(screen), _) => Command::Open {
             screen,
@@ -154,7 +200,7 @@ fn parse(args: &[String]) -> Result<Line, (u8, String)> {
         }
     };
     if let Some(extra) = words.next() {
-        let hint = if matches!(command, Command::See { .. }) {
+        let hint = if matches!(command, Command::See { .. } | Command::Write { .. }) {
             format!(" {WHERE_DATA}")
         } else {
             String::new()
@@ -163,7 +209,12 @@ fn parse(args: &[String]) -> Result<Line, (u8, String)> {
     }
     if data.is_some() {
         return Err(misspelt(
-            "--datos solo va con cuadra ver <herramienta>.".into(),
+            "--datos solo va con cuadra ver, ensayar o hacer y una herramienta.".into(),
+        ));
+    }
+    if seen.is_some() {
+        return Err(misspelt(
+            "--visto solo va con cuadra hacer <herramienta>.".into(),
         ));
     }
     if space.is_some() {
@@ -298,7 +349,8 @@ fn show(answer: &Answer, json: bool) -> u8 {
     }
     let value: Value =
         serde_json::from_str(&answer.text).unwrap_or_else(|_| Value::String(answer.text.clone()));
-    if answer.code == DONE {
+    // Lo que quedó en propuesta, o cambió, se cuenta entero: trae qué quedaría.
+    if matches!(answer.code, DONE | PROPOSED | CHANGED) {
         return written(print(&shown(
             &words(&value),
             std::io::stdout().is_terminal(),
@@ -349,8 +401,24 @@ pub async fn run(args: &[String]) -> u8 {
                 None => show(&unknown(&topic, &offers), json),
             };
         }
-        Command::List => {
+        list @ (Command::List | Command::Writes) => {
+            let risk = if list == Command::List {
+                "read"
+            } else {
+                "write"
+            };
             let (offers, _) = catalog::offers(request(Ask::Tools)).await;
+            let offers: Vec<Offer> = offers.into_iter().filter(|o| o.risk == risk).collect();
+            if offers.is_empty() {
+                return show(
+                    &refusal(
+                        DENIED,
+                        "sin_permiso",
+                        "Esta conexión solo puede leer. La persona cambia el permiso en Cuadra.",
+                    ),
+                    json,
+                );
+            }
             if json {
                 return print(
                     &json!(offers
@@ -374,7 +442,26 @@ pub async fn run(args: &[String]) -> u8 {
         Command::Status => Ask::Status,
         Command::Open { screen, space } => Ask::Open { screen, space },
         Command::See { tool, data } => match read_data(&data) {
-            Ok(input) => Ask::Call { tool, input },
+            Ok(input) => Ask::Call {
+                tool,
+                input,
+                mode: None,
+                seen: None,
+            },
+            Err(why) => return show(&refusal(MISSPELT, "datos_invalidos", &why), json),
+        },
+        Command::Write {
+            mode,
+            tool,
+            data,
+            seen,
+        } => match read_data(&data) {
+            Ok(input) => Ask::Call {
+                tool,
+                input,
+                mode: Some(mode),
+                seen,
+            },
             Err(why) => return show(&refusal(MISSPELT, "datos_invalidos", &why), json),
         },
     };
@@ -402,24 +489,46 @@ fn about(offer: &Offer, width: usize) -> String {
         offer.title,
         wrap(&offer.description, "", "", width)
     );
-    for (name, about, required) in offer.fields() {
+    write_fields(&mut out, offer.fields(), 1, width);
+    let name = &offer.name;
+    out.push_str(&match offer.risk.as_str() {
+        "write" => format!(
+            "\n\n  cuadra ensayar {name} --datos '{{…}}'\n  cuadra hacer {name} --datos '{{…}}'"
+        ),
+        "screen" => "\n\n  cuadra abrir <pantalla>".into(),
+        _ => format!("\n\n  cuadra ver {name} --datos '{{…}}'"),
+    });
+    out
+}
+
+/// Cada dato con lo que dice; los de una lista de cosas, debajo y con más sangría.
+fn write_fields(out: &mut String, fields: Vec<(&str, &Value, bool)>, depth: usize, width: usize) {
+    let pad = "  ".repeat(depth);
+    let inner = format!("{pad}    ");
+    for (name, about, required) in fields {
         out.push_str(&format!(
-            "\n  {name}{}",
+            "\n{pad}{name}{}",
             if required { " (hace falta)" } else { "" }
         ));
         if let Some(text) = about["description"].as_str() {
-            out.push_str(&format!("\n{}", wrap(text, "      ", "      ", width)));
+            out.push_str(&format!("\n{}", wrap(text, &inner, &inner, width)));
         }
         let choices = about["enum"]
             .as_array()
             .or_else(|| about["items"]["enum"].as_array());
         if let Some(choices) = choices {
             let said = choices.iter().map(plain).collect::<Vec<_>>().join(" · ");
-            out.push_str(&format!("\n{}", wrap(&said, "      ", "      ", width)));
+            out.push_str(&format!("\n{}", wrap(&said, &inner, &inner, width)));
+        }
+        let nested = if about["items"].is_object() {
+            &about["items"]
+        } else {
+            about
+        };
+        if let Some(schema) = nested.as_object() {
+            write_fields(out, catalog::fields_of(schema), depth + 2, width);
         }
     }
-    out.push_str(&format!("\n\n  cuadra ver {} --datos '{{…}}'", offer.name));
-    out
 }
 
 fn plain(value: &Value) -> String {
@@ -629,6 +738,30 @@ mod tests {
                 space: Some("Casa".into())
             }
         );
+        assert_eq!(command("ensayar"), Command::Writes);
+        assert_eq!(command("hacer"), Command::Writes);
+        assert_eq!(
+            command("ensayar algo"),
+            Command::Write {
+                mode: Mode::Rehearse,
+                tool: "algo".into(),
+                data: "{}".into(),
+                seen: None
+            }
+        );
+        assert_eq!(
+            command("hacer algo --visto abc"),
+            Command::Write {
+                mode: Mode::Do,
+                tool: "algo".into(),
+                data: "{}".into(),
+                seen: Some("abc".into())
+            }
+        );
+        assert_eq!(
+            command("hacer algo --ayuda"),
+            Command::Help(Some("algo".into()))
+        );
         assert!(line("estado --json").unwrap().json);
         assert_eq!(command("--version"), Command::Version);
     }
@@ -643,17 +776,15 @@ mod tests {
             "ver uno dos",
             "estado --datos {}",
             "ver algo --espacio Casa",
+            "ver algo --visto x",
+            "ensayar algo --visto x",
+            "hacer algo --si",
+            "hacer algo --espacio Casa",
         ] {
             assert_eq!(line(wrong), Err(MISSPELT), "{wrong}");
         }
-        // Lo de escribir todavía no existe, y lo que daría permisos no existirá.
-        for missing in [
-            "ensayar algo",
-            "hacer algo",
-            "aceptar",
-            "deshacer",
-            "borrar",
-        ] {
+        // Aceptar, deshacer y dar permisos se hacen en Cuadra: aquí no existen.
+        for missing in ["aceptar", "deshacer", "permitir", "borrar"] {
             assert_eq!(line(missing), Err(MISSING), "{missing}");
         }
     }

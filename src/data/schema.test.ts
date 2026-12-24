@@ -111,6 +111,7 @@ describe('esquema sobre SQLite real', () => {
     );
     expect(tables.map((t) => t.name).sort()).toEqual([
       'accounts',
+      'agent_proposals',
       'attachment_blobs',
       'attachments',
       'audit_chain',
