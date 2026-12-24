@@ -166,7 +166,8 @@ function Form({ account, opening, lock }: { account?: AccountWithBalance; openin
                   />
                 </Field>
                 <Field label={t('accounts.opening.date')}>
-                  <DateField value={date} today={today} onChange={touched(setDate)} />
+                  {/* Borrada a mano se queda la que había: sin fecha, el nombre se guardaba y el saldo no. */}
+                  <DateField value={date} today={today} onChange={(d) => d !== '' && touched(setDate)(d)} />
                 </Field>
               </>
             ) : null}
