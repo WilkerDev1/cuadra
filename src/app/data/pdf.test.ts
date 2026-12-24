@@ -26,7 +26,7 @@ describe.each(PAPERS.map((p) => [p.name, p] as const))('%s', (_, paper) => {
       const side = paper.card === true ? -1 : 1;
       expect(statement.lines.map(({ bankId: _b, balanceMinor, ...l }) => ({ ...l, ...(paper.running ? { balanceMinor } : {}) }))).toEqual(expected(paper, n));
       expect({ opening: statement.openingMinor, closing: statement.closingMinor }).toEqual({ opening: side * truth.openingMinor, closing: side * truth.closingMinor });
-      expect(statement.check).toEqual({ differenceMinor: 0, page: null });
+      expect(statement.check).toEqual({ differenceMinor: 0, page: null, broken: 0, at: null, unchecked: 0 });
       expect(statement.skipped).toEqual([]);
     });
   });
@@ -37,7 +37,7 @@ describe('cuando el papel no cuadra', () => {
     const paper = broken(PAPERS[0]!, 60, 100_00);
     const line = paper.truth[0]!.lines[60]!;
     const [found] = await read(makePdf(paper.pages));
-    expect(found!.statement.check).toEqual({ differenceMinor: line.amountMinor < 0 ? 100_00 : -100_00, page: line.page });
+    expect(found!.statement.check).toEqual({ differenceMinor: line.amountMinor < 0 ? 100_00 : -100_00, page: line.page, broken: 1, at: 60, unchecked: 0 });
     expect(line.page).toBeGreaterThan(1);
   });
 

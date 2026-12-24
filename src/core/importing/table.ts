@@ -7,7 +7,7 @@ import { Money } from '../money';
 import type { Pace } from '../pace';
 import { charLength, MAX_DESCRIPTION_LENGTH, MAX_LABEL_LENGTH, MAX_NOTES_LENGTH } from '../services/validation';
 import type { TxDraft } from '../services/transactions';
-import { isClosingLabel, isSummaryLabel, signFromWords } from '../statements/words';
+import { isBalanceLabel, isDatedTotalLabel, isSummaryLabel, signFromWords } from '../statements/words';
 import {
   amountMark,
   cellToText,
@@ -67,14 +67,9 @@ export const OPENING_RE =
 const CARRIED_RE = /^(?:saldo|balance) (?:anterior|previo|arrastrado|traspasado|forward)|^saldo:?$/;
 /** Totales sin la palabra delante, o con otra. */
 const SUM_RE = /^(?:gran total|monto total|suma(?:toria)?)(?![a-z])/;
-/** Con fecha, un total solo lo es si su cifra cuadra: «Total» también es una gasolinera. */
-const DATED_TOTAL_RE = /^(?:(?:sub ?|gran |monto )?total(?:es)?|suma(?:toria)?(?: total)?)(?: (?:general|del? .+))?:?$/;
 /** Lo que la columna «Estado» dice que no movió dinero, y lo que todavía no. */
 const VOIDED_RE = /^(?:anulad|cancel|void|denied|declined|rejected|failed|rechazad|fallid|denegad)/;
 const PENDING_RE = /^(?:pending|pendiente)/;
-const AVAILABLE_RE = /^(?:(?:saldo|balance) )?disponible(?: al .+)?:?$|^available balance/;
-/** Saldo final, al cierre o disponible: nunca es un movimiento. */
-export const isBalanceLabel = (text: string): boolean => isClosingLabel(text) || AVAILABLE_RE.test(normalizeSearch(text));
 
 /** El saldo inicial que dice una fila, tal como está su borrador. */
 export const openingOf = ({ accountId, amountMinor, kind, date }: TxDraft, description: string): ImportOpening => ({
@@ -272,7 +267,7 @@ export async function readTable(raw: RawTable, mapping: ColumnMapping, ctx: Read
     const status = normalizeSearch(textAt(row, mapping.status?.column));
     if (VOIDED_RE.test(status)) return is('voided');
     if (PENDING_RE.test(status)) return is('pending');
-    if (date !== null && DATED_TOTAL_RE.test(label)) return is('dated_total');
+    if (date !== null && isDatedTotalLabel(label)) return is('dated_total');
     if (!OPENING_RE.test(normalizeSearch(description)) && normalizeSearch(textAt(row, typeColumn)) !== 'saldo inicial') return is('movement');
     // Un saldo cuya cifra solo está en la columna del saldo dice lo que había: no es un movimiento ni un saldo en cero.
     const nothing = money === 'amount_empty' || (typeof money === 'object' && money.written.value === 0);

@@ -4,6 +4,7 @@
 //
 // Puro: el PDF lo abre `app/data/pdf.ts`. Las cabeceras se reconocen por sus palabras; un monto va a la columna sobre la
 // que cae su borde derecho, y un texto, a la que empieza donde él.
+import { addDays } from '../dates';
 import { currencyIn, parseDateCell } from '../tabular/cells';
 import { normalizeSearch } from '../text';
 import type { IsoDate } from '../types';
@@ -26,6 +27,8 @@ export interface PdfTable {
   currency: string | null;
   rows: string[][];
   pages: number[];
+  /** El papel es de una tarjeta de crédito: trae pago mínimo, límite de crédito o cosas así. */
+  card?: true;
 }
 
 interface Line {
@@ -53,6 +56,8 @@ interface Section {
 interface Row {
   page: number;
   cells: string[];
+  /** La moneda que la fila escribe delante de sus cifras («US$ 25.00»). */
+  currency?: string | null;
 }
 
 // ── Qué es cada trozo ────────────────────────────────────────────────────────────────
@@ -511,6 +516,9 @@ function rowsOf(section: Section, year: (short: string) => string): { rows: Row[
 
 /** Las cifras sin su moneda. Si solo lo que abona lleva marca («1,500.00 CR»), lo que no la lleva es un cargo. */
 function tidyFigures(rows: Row[], columns: readonly Column[]): void {
+  // La marca de moneda de cada fila, antes de quitarla: la de lo que se movió y, si no la trae, la de su saldo.
+  const marked = [...columns.keys()].filter((i) => isMoneyColumn(columns[i]!)).sort((a, b) => Number(columns[a]!.kind === 'balance') - Number(columns[b]!.kind === 'balance'));
+  for (const r of rows) r.currency = marked.map((i) => currencyIn(r.cells[i]!)).find((c) => c !== null) ?? null;
   columns.forEach((c, i) => {
     if (!isMoneyColumn(c)) return;
     for (const r of rows) r.cells[i] = bare(r.cells[i]!);
@@ -557,23 +565,26 @@ const clean = (label: string): string => label.replace(/[\s:.]+$/, '').replace(n
 
 // ── Año de las fechas cortas ─────────────────────────────────────────────────────────
 
-/** El día en que cierra el papel: el que dice como corte o final del periodo; si no, el último que nombra. */
+/** El día en que cierra el papel: el que dice como corte; si no, donde acaba el periodo; si no, el último que nombra. */
 function endOf(lines: readonly Line[], today: IsoDate): IsoDate {
-  const said: IsoDate[] = [];
-  const others: IsoDate[] = [];
+  // Un papel no cierra mucho después de hoy: la vigencia de una tasa o un vencimiento no dicen nada de sus líneas.
+  const latest = addDays(today, 45);
+  const found: IsoDate[][] = [[], [], []];
   lines.forEach((line, i) => {
     const text = textOf(line);
     const before = i > 0 && lines[i - 1]!.page === line.page ? textOf(lines[i - 1]!) : '';
     for (const m of text.matchAll(ANY_DATE)) {
       const iso = parseDateCell(m[0], 'dd/MM/yyyy') ?? parseDateCell(m[0], 'MM/dd/yyyy');
-      if (iso === null) continue;
+      if (iso === null || iso > latest) continue;
       const lead = normalizeSearch(text.slice(Math.max(0, m.index - 24), m.index));
       const label = lead.trim() === '' ? normalizeSearch(before).slice(0, 24) : lead;
-      (/(?<![a-z])(?:corte|cierre|hasta|al|a|to|closing)[\s:]*$|^(?:fecha de )?corte/.test(label) ? said : others).push(iso);
+      found[CUT.test(label) ? 0 : UNTIL.test(label) ? 1 : 2]!.push(iso);
     }
   });
-  return said.sort().at(-1) ?? others.sort().at(-1) ?? today;
+  return found.map((dates) => dates.sort().at(-1)).find((d) => d !== undefined) ?? today;
 }
+const CUT = /(?<![a-z])(?:corte|cierre|closing)[\s:]*$|^(?:fecha de )?corte/;
+const UNTIL = /(?<![a-z])(?:hasta|al|a|to)[\s:]*$/;
 
 function yearFor(end: IsoDate): (short: string) => string {
   return (short) => {
@@ -602,6 +613,7 @@ export function pdfTables(pages: ReadonlyArray<readonly PdfText[]>, today: IsoDa
   }
   if (sections.length === 0) return [];
   const year = yearFor(endOf(lines, today));
+  const card = isCardPaper(sections.flatMap((s) => s.before));
 
   const tables: Array<{ account: string | null; currency: string | null; before: Row[]; columns: Column[]; rows: Row[] }> = [];
   for (const section of sections) {
@@ -610,13 +622,19 @@ export function pdfTables(pages: ReadonlyArray<readonly PdfText[]>, today: IsoDa
     const inHeader = [...new Set(columns.filter((c, i) => isMoneyColumn(c) && filled[i]).map((c) => currencyIn(c.name)))];
     const currencyColumn = columns.findIndex((c) => c.kind === 'currency');
     const inRows = currencyColumn < 0 ? [] : [...new Set(rows.map((r) => currencyIn(r.cells[currencyColumn]!)).filter((c) => c !== null))];
-    // Una tabla por moneda: dos columnas de montos («RD$» y «US$»), o una columna que la dice fila a fila.
-    const currencies = inHeader.length > 1 ? inHeader.filter((c) => c !== null) : inRows.length > 1 ? inRows : [inHeader[0] ?? inRows[0] ?? section.currency];
+    // Una tabla por moneda: dos columnas de montos («RD$» y «US$»), o lo que dice cada fila en su columna de moneda o delante
+    // de su cifra. Lo que no la dice es de la que nombra el papel; si todas las líneas dicen la misma, de esa.
+    const own = (r: Row): string | null => (currencyColumn >= 0 ? currencyIn(r.cells[currencyColumn]!) : inHeader[0] == null ? (r.currency ?? null) : null);
+    const when = columns.findIndex((c) => c.kind === 'date');
+    const dated = rows.filter((r) => isDate(r.cells[when] ?? ''));
+    const fallback = inHeader[0] ?? (currencyColumn >= 0 ? inRows[0] : undefined) ?? section.currency ?? (dated.some((r) => own(r) === null) ? null : (dated.map(own)[0] ?? null));
+    const saidBy = (r: Row): string | null => own(r) ?? fallback;
+    const currencies = inHeader.length > 1 ? inHeader.filter((c) => c !== null) : rows.length > 0 ? [...new Set(rows.map(saidBy))] : [fallback];
     for (const currency of currencies) {
       const keep = columns.map((c, i) => filled[i] === true && (!isMoneyColumn(c) || currencies.length === 1 || inHeader.length < 2 || (currencyIn(c.name) ?? currency) === currency));
       const mine = rows.filter((r) => {
         if (currencies.length === 1) return true;
-        if (inHeader.length < 2) return (currencyIn(r.cells[currencyColumn]!) ?? currency) === currency;
+        if (inHeader.length < 2) return saidBy(r) === currency;
         return columns.some((c, i) => keep[i] && isMoneyColumn(c) && r.cells[i] !== '');
       });
       const pick = (cells: readonly string[]) => cells.filter((_, i) => keep[i]);
@@ -635,8 +653,15 @@ export function pdfTables(pages: ReadonlyArray<readonly PdfText[]>, today: IsoDa
     .filter((t) => t.rows.length > 0)
     .map((t) => {
       const rows = [...t.before, { page: t.rows[0]!.page, cells: t.columns.map((c) => c.name) }, ...t.rows];
-      return { currency: t.currency, rows: rows.map((r) => r.cells), pages: rows.map((r) => r.page) };
+      return { currency: t.currency, rows: rows.map((r) => r.cells), pages: rows.map((r) => r.page), ...(card ? { card } : {}) };
     });
+}
+
+const CARD_SIGNS = [/pago minimo/, /limite de credito/, /fecha limite de pago/, /credito disponible/, /tarjeta (?:de credito|numero|no\b)/];
+/** Dos señas de tarjeta en lo que precede a las tablas: una sola puede ser publicidad. */
+function isCardPaper(preamble: readonly Line[]): boolean {
+  const text = normalizeSearch(preamble.map(textOf).join(' '));
+  return CARD_SIGNS.filter((sign) => sign.test(text)).length >= 2;
 }
 
 /** Dos tramos de la misma cuenta («Pagos» y «Compras») con columnas distintas: cada columna, a la que es lo mismo. */

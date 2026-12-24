@@ -25,7 +25,7 @@ import { normalizeSearch } from '../text';
 import { isMonthFirst, type DayParts } from './amount';
 import { chainOf, cleanText, isNewestFirst, joinText } from './finish';
 import { fileInvalid, MAX_SKIPPED, MAX_STATEMENT_ROWS } from './limits';
-import { accountNumberIn, isClosingLabel, isOpeningLabel, isSummaryLabel, signFromWords } from './words';
+import { accountNumberIn, isBalanceLabel, isClosingLabel, isDatedTotalLabel, isDayBalanceLabel, isOpeningLabel, isSummaryLabel, signFromWords } from './words';
 import type { ParsedLine, RawStatement, ReadContext, SignSource, SkippedRow, SkipReason, StatementLayout, StatementNote } from './types';
 
 type Rows = readonly (readonly Cell[])[];
@@ -188,6 +188,23 @@ interface TableRead {
   closingMinor: Minor | null;
 }
 
+/** ¿Esas cifras son lo que ya suman las líneas de arriba (todas, o las de su página), o el saldo que dejan? */
+function repeatsAbove(stated: readonly Minor[], lines: readonly ParsedLine[], opening: Minor | null, page: number | undefined): boolean {
+  if (stated.length === 0 || lines.length < 2) return false;
+  const sumsOf = (some: readonly ParsedLine[]): Minor[] => {
+    let into = 0;
+    let out = 0;
+    for (const l of some) {
+      if (l.amountMinor > 0) into += l.amountMinor;
+      else out -= l.amountMinor;
+    }
+    return [into, out, Math.abs(into - out)];
+  };
+  const balance = lines.at(-1)!.balanceMinor ?? (opening === null ? null : opening + lines.reduce((n, l) => n + l.amountMinor, 0));
+  const known = [...sumsOf(lines), ...(page === undefined ? [] : sumsOf(lines.filter((l) => l.page === page))), ...(balance === null ? [] : [Math.abs(balance)])];
+  return stated.every((v) => known.includes(Math.abs(v)));
+}
+
 /** Lee las filas con ese mapeo, con el signo tal como viene. */
 function readRows(rows: Rows, layout: StatementLayout, ctx: ReadContext, pages?: readonly number[]): TableRead {
   const out: TableRead = { lines: [], skipped: [], skippedCount: 0, openingMinor: null, closingMinor: null };
@@ -215,7 +232,9 @@ function readRows(rows: Rows, layout: StatementLayout, ctx: ReadContext, pages?:
       out.skippedCount += 1;
       if (out.skipped.length < MAX_SKIPPED) out.skipped.push({ row: i + 1, text: cleanText(texts.filter((t) => t.trim() !== '').join(' '), 200), reason, ...page });
     };
-    const label = texts.find((t) => /\p{L}{3}/u.test(t))?.trim() ?? '';
+    // El concepto de la fila: su columna o, sin ella, el primer texto. Una fecha con el mes en letras no es un concepto.
+    const says = (s: string) => /\p{L}{3}/u.test(s) && !isDate(s);
+    const label = (layout.description.map((c) => texts[c] ?? '').find(says) ?? texts.find(says))?.trim() ?? '';
     const balance = layout.balance === null ? null : money(row[layout.balance]);
     const balanceMinor = balance?.ok === true ? balance.value : null;
     const day = parseDateCell(row[date.column], date.format, { today: ctx.today });
@@ -242,13 +261,19 @@ function readRows(rows: Rows, layout: StatementLayout, ctx: ReadContext, pages?:
       } else if (r.error !== 'empty') problem = 'invalid_amount';
     }
 
-    // «Saldo anterior» y «Saldo final» no son movimientos: su cifra es el saldo.
-    if (isOpeningLabel(label) || isClosingLabel(label) || (day === null && isSummaryLabel(label))) {
+    // «Saldo anterior» y «Saldo final» no son movimientos, traigan fecha o no: su cifra es el saldo.
+    if (isOpeningLabel(label) || isBalanceLabel(label) || (day === null && isSummaryLabel(label))) {
       const figures = row.map((c, n) => (n === date.column ? null : money(c))).filter((r) => r?.ok === true);
       const figure = balanceMinor ?? (value !== null && value !== 0 ? value : (figures.at(-1)?.value ?? null));
       if (isOpeningLabel(label)) out.openingMinor ??= figure;
       else if (isClosingLabel(label)) out.closingMinor = figure ?? out.closingMinor;
       continue;
+    }
+    // Con fecha, un total o el saldo del día solo lo son si repiten lo de arriba.
+    if (day !== null && (isDatedTotalLabel(label) || isDayBalanceLabel(label))) {
+      const columns = [...(amount.mode === 'split' ? [amount.inColumn, amount.outColumn] : [amount.column]), ...(layout.balance === null ? [] : [layout.balance])];
+      const stated = columns.map((c) => money(row[c])).flatMap((r) => (r.ok && r.value !== 0 ? [r.value] : []));
+      if (repeatsAbove(stated, out.lines, out.openingMinor, at)) continue;
     }
     if (day === null) {
       // Títulos, pies y notas sin fecha ni monto no son un problema; un monto sin fecha sí.

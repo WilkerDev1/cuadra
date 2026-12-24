@@ -356,6 +356,24 @@ function plainLines(): Paper {
   return { name: 'sin-cabecera', running: true, pages: s.pages, truth: [t] };
 }
 
+/** Los saldos y el total van fechados, como un movimiento más, y las fechas con el mes en letras. */
+function datedBalances(): Paper {
+  const t = movements({ seed: 89, count: 24 });
+  const s = new Sheet();
+  const day = (iso: string) => `${word(iso).toLowerCase()} 2026`;
+  s.left('Banco Cibao de Mentira', 40).down(18).left('Cuenta 12-000777-3', 40).down(24);
+  s.left('FECHA', 40).left('CONCEPTO', 130).right('CARGOS', 420).right('ABONOS', 495).right('SALDO', 572).down(16);
+  s.left('01 nov 2026', 40).left('SALDO ANTERIOR', 130).right(money(t.openingMinor), 572).down(15);
+  for (const l of t.lines) {
+    s.left(day(l.date), 40).left(l.description, 130).right(money(l.amountMinor), l.amountMinor < 0 ? 420 : 495).right(money(l.balanceMinor), 572).down(15);
+    l.reference = '';
+  }
+  const sum = (sign: number) => t.lines.filter((l) => l.amountMinor * sign > 0).reduce((n, l) => n + l.amountMinor, 0);
+  s.left('30 nov 2026', 40).left('TOTAL DEL PERIODO', 130).right(money(sum(-1)), 420).right(money(sum(1)), 495).down(15);
+  s.left('30 nov 2026', 40).left('BALANCE AL CORTE', 130).right(money(t.closingMinor), 572);
+  return { name: 'saldos-fechados', running: true, pages: s.pages, truth: [t] };
+}
+
 /** De muchas páginas, para medir. */
 export function longPaper(pages: number): Paper {
   const t = movements({ seed: 83, count: pages * 40 });
@@ -383,7 +401,7 @@ export function broken(paper: Paper, at: number, byMinor: number): Paper {
   return { ...paper, name: `${paper.name}-no-cuadra`, pages };
 }
 
-export const PAPERS: readonly Paper[] = [threeColumns(), oneSigned(), twoLines(), twoCurrencies(), card(), commas(), plainLines()];
+export const PAPERS: readonly Paper[] = [threeColumns(), oneSigned(), twoLines(), twoCurrencies(), card(), commas(), plainLines(), datedBalances()];
 export const FLOWS = { renglones: (p: Paper) => p.pages, columnas: (p: Paper) => byColumns(p.pages) } as const;
 
 if (process.argv[1]?.endsWith('gen-estados.ts') === true) {

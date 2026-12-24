@@ -22,8 +22,18 @@ const OPENING =
 const CLOSING =
   /^(?:(?:saldo|balance)(?: \w+)? (?:final|actual|de cierre|al cierre|al corte|nuevo|contable)|nuevo (?:saldo|balance)|closing balance|ending balance|current balance|ledger balance)/;
 
+const AVAILABLE = /^(?:(?:saldo|balance) )?disponible(?: al .+)?:?$|^available balance/;
+/** Con fecha, un total solo lo es si además su cifra cuadra con lo de arriba: «Total» también es una gasolinera. */
+const DATED_TOTAL =
+  /^(?:(?:sub ?|gran |monto )?total(?:es)?|suma(?:toria)?(?: total)?)(?: (?:general|del? .+|(?:cargos|abonos|creditos|debitos|consumos|compras|pagos|depositos|retiros|a pagar|al corte)(?: del? .+)?))?:?$/;
+const DAY_BALANCE = /^(?:saldo|balance)(?: (?:del dia|diario|promedio))?:?$/;
+
 export const isOpeningLabel = (text: string): boolean => OPENING.test(normalizeSearch(text));
 export const isClosingLabel = (text: string): boolean => CLOSING.test(normalizeSearch(text));
+/** Saldo final, al cierre o disponible: nunca es un movimiento. */
+export const isBalanceLabel = (text: string): boolean => isClosingLabel(text) || AVAILABLE.test(normalizeSearch(text));
+export const isDatedTotalLabel = (text: string): boolean => DATED_TOTAL.test(normalizeSearch(text));
+export const isDayBalanceLabel = (text: string): boolean => DAY_BALANCE.test(normalizeSearch(text));
 /** Totales y saldos: hablan de la cuenta, no son un movimiento. */
 export const isSummaryLabel = (text: string): boolean =>
   /^(?:sub ?)?total(?:es)?(?![a-z])|^(?:saldo|balance)(?![a-z])|^(?:disponible|available balance)(?![a-z])/.test(normalizeSearch(text));

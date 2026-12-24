@@ -103,6 +103,12 @@ export interface BalanceCheck {
   differenceMinor: Minor;
   /** Dónde deja de cuadrar, si se puede saber: el papel trae saldo línea a línea, o tiene una sola página. */
   page: number | null;
+  /** Cuántos saldos del papel no salen de sus líneas. Dos errores que se compensan dejan la diferencia en cero. */
+  broken: number;
+  /** La primera línea (su posición en `lines`) cuyo saldo no sale, si el papel trae saldo línea a línea. */
+  at: number | null;
+  /** Líneas que ningún saldo del papel comprueba. */
+  unchecked: number;
 }
 
 /** Lo que entrega cada lector antes de ordenar, quitar repetidas y calcular saldos (finish.ts). */
