@@ -308,8 +308,12 @@ export function fileOfMonth(form: FilingForm, { month, today, profile, rows }: M
 }
 
 /** Lo que se retuvo al adelantar un pago se declara ese mes, aunque la compra se informe en otro. */
-export const it1Of = ({ month, rows }: MonthBook, previousCreditMinor: Minor): It1Sheet =>
-  it1Sheet({ period: month, sales: rows.sales, purchases: [...purchasesFor(month, rows.purchases), ...rows.purchases.filter((p) => p.reportMonth > month)], withheld: rows.withheld, otherPositive: rows.otherPositive, otherNegative: rows.otherNegative, previousCreditMinor });
+export function it1Of({ month, rows }: MonthBook, previousCreditMinor: Minor): It1Sheet {
+  const sheet = it1Sheet({ period: month, sales: rows.sales, purchases: [...purchasesFor(month, rows.purchases), ...rows.purchases.filter((p) => p.reportMonth > month)], withheld: rows.withheld, otherPositive: rows.otherPositive, otherNegative: rows.otherNegative, previousCreditMinor });
+  // Lo retenido sin comprobante no cabe en la hoja: se dice, para que no parezca que está en la 60.
+  const bare = rows.outside.reduce((n, o) => (o.reason === 'withheld_no_voucher' ? n + o.amountMinor : n), 0);
+  return bare === 0 ? sheet : { ...sheet, checks: [...sheet.checks, { code: 'withheld_no_voucher', amountMinor: bare }] };
+}
 /** null: el formulario de ese mes no se conoce. */
 export const ir17Of = ({ month, rows }: MonthBook): Ir17Sheet | null => ir17Sheet({ period: month, entries: rows.isr });
 
@@ -335,7 +339,8 @@ export function contentHash(key: Deliverable, b: MonthBook): string {
 export function figuresOf(key: Deliverable, b: MonthBook, previousCreditMinor: Minor): Record<string, Minor> | null {
   if (key === 'it1') {
     const s = it1Of(b, previousCreditMinor);
-    return { toPayMinor: s.toPayMinor, newCreditMinor: s.newCreditMinor, withholdingToPayMinor: s.withholdingToPayMinor, totalMinor: s.totalMinor };
+    // El saldo con el que se llegó no es una cifra que se diga: queda para saber luego si cambió.
+    return { toPayMinor: s.toPayMinor, newCreditMinor: s.newCreditMinor, withholdingToPayMinor: s.withholdingToPayMinor, totalMinor: s.totalMinor, previousCreditMinor };
   }
   if (key === 'ir17') {
     const s = ir17Of(b);
@@ -354,7 +359,7 @@ export const differs = (f: Filing, b: MonthBook): boolean => f.contentHash !== n
 export const reopens = (f: Filing, b: MonthBook): boolean => f.status === 'not_applicable' && (f.obligation === '609' ? b.rows.foreign.length > 0 : differs(f, b));
 
 const changesOf = (before: Record<string, Minor> | null, after: Record<string, Minor> | null): FigureChange[] =>
-  before === null || after === null ? [] : Object.keys(after).flatMap((figure) => (before[figure] === undefined || before[figure] === after[figure] ? [] : [{ figure, before: before[figure], after: after[figure]! }]));
+  before === null || after === null ? [] : Object.keys(after).flatMap((figure) => (figure === 'previousCreditMinor' || before[figure] === undefined || before[figure] === after[figure] ? [] : [{ figure, before: before[figure], after: after[figure]! }]));
 
 // ── De qué está hecho ────────────────────────────────────────────────────────────────
 
@@ -797,7 +802,13 @@ export async function fiscalMonth(tx: SqlExecutor, workspaceId: Id, month: strin
     const late = o.confirmed ? o.dueDate < today : o.dueDate.slice(0, 7) < today.slice(0, 7);
     const state = filing === null || reopened.includes(filing) ? (late ? 'overdue' : 'pending') : changed.includes(filing) ? 'changed' : 'filed';
     const figures = isDeliverable(o.key) ? figuresOf(o.key, b, carried.amountMinor) : null;
-    return { ...o, state, filing, deliverable: isDeliverable(o.key), figures, changes: state === 'changed' ? changesOf(filing!.figures, figures) : [] };
+    // El IT-1 presentado puede dar hoy otra cosa por el saldo a favor que arrastra, que no entra en su huella. Que solo
+    // difiera el saldo que se escribió al marcarlo no lo es, salvo que el de antes ya no sea el que era (en lo marcado sin
+    // ese dato, que después se volviera a presentar un mes anterior).
+    const carriedSince = state === 'filed' && o.key === 'it1' && filing!.status !== 'not_applicable' ? changesOf(filing!.figures, figures) : [];
+    const had = filing?.figures?.['previousCreditMinor'];
+    const real = carriedSince.some((c) => c.figure !== 'newCreditMinor') || (had === undefined ? filings.slice(0, filings.indexOf(filing!)).some((f) => f.obligation === 'it1' && f.period < month) : had !== carried.amountMinor);
+    return { ...o, state, filing, deliverable: isDeliverable(o.key), figures, changes: state === 'changed' ? changesOf(filing!.figures, figures) : real ? carriedSince : [] };
   });
 
   const sheet = it1Of(b, carried.amountMinor);

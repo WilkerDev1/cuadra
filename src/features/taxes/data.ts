@@ -1,5 +1,6 @@
 // Lo que Impuestos lee. El mes sale de casi todo lo que se anota: depende de todas esas tablas.
-import { useCallback, useMemo } from 'react';
+import type { UseQueryResult } from '@tanstack/react-query';
+import { useCallback, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { useSpaceClock, useWorkspaceId } from '../../app/data/hooks';
 import { periodDates, useAnalysisPeriod } from '../../app/data/period';
@@ -57,6 +58,17 @@ export const taxDefs = {
 };
 
 export const useTax = <T>(definition: QueryDef<T>, enabled = true) => useCuadraQuery({ ...definition, enabled, keepPrevious: true });
+
+/**
+ * Para lo que arranca con lo leído (un formulario, o decidir adónde ir): lo que quedó en memoria puede ser de antes del
+ * último cambio, así que se espera a lo de ahora. Una vez dado para `of` no se retira, que se llevaría lo escrito.
+ */
+export function useCurrent<T>(q: Pick<UseQueryResult<T, unknown>, 'data' | 'isStale' | 'isFetching' | 'isPlaceholderData'>, of = ''): T | undefined {
+  const [given, setGiven] = useState<string | null>(null);
+  const current = q.data !== undefined && !q.isPlaceholderData && !(q.isStale && q.isFetching);
+  if (current && given !== of) setGiven(of);
+  return current || given === of ? q.data : undefined;
+}
 
 /** `/e/…/impuestos/606?periodo=…`: todo lo de Impuestos lleva su mes en la dirección. */
 export function taxHref(ws: Id, path: string, month: string, more: Record<string, string> = {}): string {
