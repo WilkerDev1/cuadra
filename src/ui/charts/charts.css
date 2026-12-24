@@ -107,6 +107,7 @@
 .is-shown > .ui-columns__plot > span { background-color: color-mix(in srgb, currentColor 40%, transparent); }
 .is-marked > .ui-columns__plot > span { background-color: var(--bar); }
 .ui-columns__label { grid-row: 3; padding-block-start: var(--s-1); text-align: center; white-space: nowrap; }
+.ui-columns__label > span { display: block; min-block-size: 1lh; }
 .is-marked > .ui-columns__label, .is-shown > .ui-columns__label { font-weight: var(--w-strong); }
 
 .ui-trend { --line: var(--c-primary); grid-template-rows: 1.75rem minmax(0, 1fr) auto; }

@@ -26,9 +26,10 @@ describe('las últimas veces', () => {
     expect(ids(timesLike(both, 'Luz, agua e internet', 't3'))).toEqual(['t1', 't3']);
     expect(ids(timesLike(both, 'Luz, agua e internet', null))).toEqual(['t0', 't2']);
   });
-  it('el rótulo es el mes si cada una es de un mes; si no, el día, y lo repetido una vez', () => {
-    expect(columnLabels(['2026-11-08', '2026-12-08'])).toEqual(['nov', 'dic']);
-    expect(columnLabels(['2026-12-22', '2026-12-24', '2026-12-24'])).toEqual(['22 dic', '24 dic', '']);
+  it('el rótulo es el mes si cada una es de un mes; si no, el día sobre su mes, y lo repetido una vez', () => {
+    expect(columnLabels(['2026-11-08', '2026-12-08'])).toEqual([{ label: 'nov' }, { label: 'dic' }]);
+    expect(columnLabels(['2026-11-30', '2026-12-08', '2026-12-24', '2026-12-24']).map((l) => [l.label, l.under])).toEqual([['30', 'nov'], ['8', 'dic'], ['24', ''], ['', '']]);
+    expect(columnLabels(['2025-12-08', '2026-12-08', '2026-12-24']).map((l) => l.under)).toEqual(['dic', 'dic', '']);
   });
 });
 

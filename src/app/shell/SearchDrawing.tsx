@@ -77,7 +77,7 @@ function Times({ hit, times, marked, tone, currency, none }: { hit: FoundHit; ti
     <Slot>
       <Columns
         title={t('common.search.draw.times', { name: hit.title })}
-        data={times.map((x, i) => ({ id: x.id, label: labels[i]!, name: formatShortDate(x.date, today), minor: x.amountMinor }))}
+        data={times.map((x, i) => ({ id: x.id, ...labels[i]!, name: formatShortDate(x.date, today), minor: x.amountMinor }))}
         currency={currency}
         marked={marked ?? times.at(-1)!.id}
         said={marked !== undefined}

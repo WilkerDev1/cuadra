@@ -1,6 +1,6 @@
 // De lo que ya está anotado a lo que se dibuja en la ficha de Buscar. Puro: elige, ordena y rotula; ningún monto se calcula.
 import { diffDays, normalizeSearch, type Direction, type Id, type IsoDate, type Minor, type SummaryGroup } from '../../core';
-import { formatDayMonth, formatMonthName } from '../../i18n/format';
+import { formatMonthName } from '../../i18n/format';
 
 /** Lo que hace falta de un movimiento. */
 export interface Time {
@@ -38,11 +38,11 @@ export function around(rows: readonly Time[], marked: Id | null): Time[] | null 
   return all.slice(Math.max(0, end - MAX), end);
 }
 
-/** «dic» si cada columna es de un mes distinto; si no, «8 dic». Lo que se repite se dice una vez. */
-export function columnLabels(dates: readonly IsoDate[]): string[] {
-  const months = new Set(dates.map((d) => d.slice(0, 7)));
-  const labels = dates.map((d) => (months.size === dates.length ? shortMonth(d) : formatDayMonth(d)));
-  return labels.map((l, i) => (l === labels[i - 1] ? '' : l));
+/** «dic» si cada columna es de un mes distinto; si no, el día y debajo su mes. Lo que se repite se dice una vez. */
+export function columnLabels(dates: readonly IsoDate[]): Array<{ label: string; under?: string }> {
+  const month = (d: IsoDate | undefined) => d?.slice(0, 7);
+  if (new Set(dates.map(month)).size === dates.length) return dates.map((d) => ({ label: shortMonth(d) }));
+  return dates.map((d, i) => ({ label: d === dates[i - 1] ? '' : String(Number(d.slice(8, 10))), under: month(d) === month(dates[i - 1]) ? '' : shortMonth(d) }));
 }
 
 /** «dic». Vale también con «2026-12». */

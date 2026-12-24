@@ -8,8 +8,10 @@ import { trendShape } from './chartMath';
 
 export interface ColumnDatum {
   id: string;
-  /** Bajo la columna: «dic», «8 dic». */
+  /** Bajo la columna: «dic», o el día. */
   label: string;
+  /** Segunda línea: el mes de ese día, solo donde cambia. */
+  under?: string;
   /** Para el lector de pantalla: «8 de diciembre». */
   name: string;
   minor: Minor;
@@ -53,6 +55,7 @@ export function Columns({ title, data, currency, marked, said = false, tone = 'n
             </span>
             <span className="ui-columns__label" aria-hidden="true">
               {d.label}
+              {d.under === undefined ? null : <span>{d.under}</span>}
             </span>
           </li>
         ))}
