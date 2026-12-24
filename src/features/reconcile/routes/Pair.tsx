@@ -145,28 +145,30 @@ function Pair({ view: v, line }: { view: StatementView; line: StatementLineView 
           </List>
         </section>
       )}
-      <SheetSave>
-        <div className="rec-pair__foot">
-          <p className="rec-pair__gap" role="status" data-even={state === 'even' || undefined}>
+      {all.length === 0 ? null : (
+        <SheetSave>
+          <div className="rec-pair__foot">
+            <p className="rec-pair__gap" role="status" data-even={state === 'even' || undefined} data-idle={picked.length === 0 || undefined}>
+              {state === 'even' ? (
+                t('reconciliation.pair.even')
+              ) : state === 'many_to_many' ? (
+                t('reconciliation.pair.many')
+              ) : picked.length === 0 ? (
+                t('reconciliation.pair.pick')
+              ) : (
+                <>
+                  {t(Math.sign(gap.differenceMinor) === Math.sign(line.amountMinor) ? 'reconciliation.pair.left' : 'reconciliation.pair.over')} <AmountText minor={Math.abs(gap.differenceMinor)} currency={currency} size="m" neutral animate />
+                </>
+              )}
+            </p>
             {state === 'even' ? (
-              t('reconciliation.pair.even')
-            ) : state === 'many_to_many' ? (
-              t('reconciliation.pair.many')
-            ) : picked.length === 0 ? (
-              t('reconciliation.pair.pick')
-            ) : (
-              <>
-                {t(Math.sign(gap.differenceMinor) === Math.sign(line.amountMinor) ? 'reconciliation.pair.left' : 'reconciliation.pair.over')} <AmountText minor={Math.abs(gap.differenceMinor)} currency={currency} size="m" neutral animate />
-              </>
-            )}
-          </p>
-          {state === 'even' ? (
-            <Button type="submit" variant="primary" size="lg" loading={busy}>
-              {t('reconciliation.pair.go')}
-            </Button>
-          ) : null}
-        </div>
-      </SheetSave>
+              <Button type="submit" variant="primary" size="lg" loading={busy}>
+                {t('reconciliation.pair.go')}
+              </Button>
+            ) : null}
+          </div>
+        </SheetSave>
+      )}
     </form>
   );
 }
