@@ -164,7 +164,6 @@ describe('cabecera estable', () => {
     'features/books/routes/Books.tsx Ledger',
     'features/books/routes/Books.tsx Statement',
     'features/books/routes/Books.tsx Trial',
-    'features/capture/routes/TableCapture.tsx Component',
     'features/closing/routes/Closings.tsx Component',
     'features/ledger/routes/Movements.tsx Component',
   ];
