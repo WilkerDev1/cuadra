@@ -11,6 +11,7 @@ import { insertSql, recordValues, selectColumns, type VoucherRecord } from '../s
 import type { Direction, EntityRef, FieldValues, Id, Minor, Mutation, Voucher, VoucherExtra } from '../types';
 import { mutate, readTx, type CoreDeps, type UowCtx } from '../uow';
 import type { AuditRecordInput } from './audit';
+import { creditVoucherWarning } from './taxes';
 import type { TransactionsService } from './transactions';
 import { assertMaxLength, MAX_NOTES_LENGTH } from './validation';
 import { amountLines, amountsOf, assertIssuedFree, detach, extraJson, insertVouchers, linkLines, paperDate, requireVoucherNumber, settleTargets, settleVouchers, shiftAmounts, sideOf, type VoucherDetails, type VoucherTarget, wholeVouchers } from './voucher-store';
@@ -312,6 +313,11 @@ export function createVouchersService(deps: CoreDeps, transactions: Pick<Transac
         await assertContact(ctx.tx, workspaceId, details.contactId);
         const [id] = await insertVouchers(ctx, workspaceId, [{ ...details, docDate: details.docDate ?? t.date, side, number, target }]);
         const v = await requireVoucher(ctx.tx, id!);
+        if (number !== null && side === 'received' && 'debtEntryId' in target) {
+          const line = await ctx.tx.get<{ debt: Id }>('SELECT debt_id AS debt FROM debt_entries WHERE id = ?', [target.debtEntryId]);
+          const twice = await creditVoucherWarning(ctx.tx, workspaceId, line!.debt, target.debtEntryId, number);
+          if (twice !== null) ctx.warn(twice);
+        }
         await record(ctx, v, {
           action: 'create',
           message: number === null ? 'audit.voucher.none' : 'audit.voucher.add',

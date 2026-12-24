@@ -194,7 +194,7 @@ export type Warning =
   | { code: 'schedules_paused'; count: number } // se importó un espacio con fijos automáticos: no anotan nada hasta reanudarlos
   | { code: 'account_has_schedules'; accountId: Id; count: number } // se archivó una cuenta que usan fijos en marcha
   | { code: 'voucher_invalid'; reason: string; suggestion: string | null } // parece un NCF y no lo es
-  | { code: 'voucher_repeated'; transactionId: Id; seq: number } // ese comprobante ya está en otro movimiento
+  | { code: 'voucher_repeated'; transactionId: Id | null; seq: number | null } // ese comprobante ya está en otro movimiento; null: en otra compra a crédito
   | { code: 'contact_has_balance'; contactId: Id; owedMinor: Minor; oweMinor: Minor } // se desactivó y hay deuda abierta
   | { code: 'contact_needs_tax_id'; contactId: Id } // un comprobante de crédito fiscal sin el RNC de quien lo recibe
   | { code: 'credit_limit_exceeded'; contactId: Id; limitMinor: Minor; balanceMinor: Minor }
