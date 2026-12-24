@@ -862,7 +862,8 @@ export function createTransactionsService(deps: CoreDeps): TransactionsService {
       const touched = new Set(moved.map((c) => c.entityId));
       for (const [i, b] of befores.entries()) if (touched.has(b.id)) await writeEdits(ctx, b, afters[i]!, now);
       const papers = verb === 'edit' ? await syncVouchers(ctx, ws, befores, afters) : [];
-      const changes = [...moved, ...(await applyEffects(ctx, effects)), ...papers];
+      // Los del papel van antes que los de los efectos: es el orden en que se escribieron.
+      const changes = [...moved, ...papers, ...(await applyEffects(ctx, effects))];
       const target = auditTarget(loaded);
       // Cambiar la categoría de una parte es cosa de esa parte; lo demás le pasa a la compra entera.
       const whole = divided && [...touched].some((x) => x !== id);
