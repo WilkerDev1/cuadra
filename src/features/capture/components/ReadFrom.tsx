@@ -17,14 +17,12 @@ export interface ReadFromProps {
   onRemove: () => void;
   /** Hay que mirarlo antes de anotar. */
   warn?: boolean;
-  /** Se ha querido seguir sin mirarlo. */
-  shake?: boolean;
 }
 
-export function ReadFrom({ face, children, keypad, changeLabel, onChange, removeLabel, onRemove, warn = false, shake = false }: ReadFromProps) {
+export function ReadFrom({ face, children, keypad, changeLabel, onChange, removeLabel, onRemove, warn = false }: ReadFromProps) {
   const t = useT('capture');
   return (
-    <div className="cap-read" data-warn={warn || undefined} data-shake={shake || undefined}>
+    <div className="cap-read" data-warn={warn || undefined}>
       {face}
       <div className="cap-read__body">{children}</div>
       {keypad ? (

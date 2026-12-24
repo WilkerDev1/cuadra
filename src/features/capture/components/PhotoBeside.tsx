@@ -38,9 +38,11 @@ export interface PhotoBesideProps {
   nudge: number;
   /** El día del papel, si cae en un mes cerrado. */
   closed: { date: string; keptToday: boolean; onSee: (() => void) | null } | null;
+  /** En «Más datos» los campos están debajo, cada uno con su marca: los botones que llevan a ellos sobran. */
+  fieldsBelow: boolean;
 }
 
-export function PhotoBeside({ invoice, doc, marks, keypad, nameOf, paper, onUsePaper, onPart, onReplace, onRemove, repeated, nudge, closed }: PhotoBesideProps) {
+export function PhotoBeside({ invoice, doc, marks, keypad, nameOf, paper, onUsePaper, onPart, onReplace, onRemove, repeated, nudge, closed, fieldsBelow }: PhotoBesideProps) {
   const t = useT('capture');
   const tc = useT('common');
   const [open, setOpen] = useState(false);
@@ -56,54 +58,55 @@ export function PhotoBeside({ invoice, doc, marks, keypad, nameOf, paper, onUseP
   const list = (parts: Iterable<PaperPart>) => [...parts].map((p) => inline(nameOf(p))).join(', ');
   const title = photo === null ? file.name : repeated !== null ? t('invoice.known') : reading !== null ? t('invoice.read') : searching ? t('invoice.searching') : t('invoice.photo');
   const detail = reading === null ? '' : [reading.draft.voucher, reading.contact?.name].filter(Boolean).join(' · ');
-  // En el teléfono, la fecha que falta ya se ve en su hueco del papel.
-  const lacks = keypad && marks.other.length === 0 ? marks.missing.filter((part) => part !== 'date') : [];
+  // En el teléfono, el monto, el concepto y la fecha ya se ven en el papel: aquí va solo lo que no está a la vista.
+  const lacks = keypad && !fieldsBelow && marks.other.length === 0 ? marks.missing.filter((part) => part === 'taxes' || part.startsWith('field:')) : [];
   const enlarge = () => setOpen(true);
   const picture = url === null ? <LoadingIndicator label={tc('receipt.preparing')} /> : <img src={url} alt="" decoding="async" draggable={false} />;
 
   return (
     <section className="cap-quick cap-photo" data-wide={(!keypad && photo !== null) || undefined} aria-label={photo === null ? tc('receipt.title') : t('invoice.photo')}>
-      <ReadFrom
-        key={nudge}
-        shake={repeated !== null && nudge > 0}
-        keypad={keypad}
-        warn={repeated !== null}
-        changeLabel={t(photo === null ? 'invoice.changeFile' : 'invoice.change')}
-        onChange={() => picker.current?.click()}
-        removeLabel={photo === null ? tc('receipt.removeOne', { name: file.name }) : t('invoice.remove')}
-        onRemove={onRemove}
-        face={
-          photo === null ? (
-            <FileText aria-hidden="true" />
-          ) : (
-            <button type="button" className="cap-photo__face" aria-label={t('invoice.enlarge')} onClick={enlarge}>
-              {picture}
-            </button>
-          )
-        }
-      >
-        <p className="cap-read__title" id={titleId} role="status">
-          {title}
-        </p>
-        {detail === '' ? null : <p className="cap-read__detail num">{detail}</p>}
-      </ReadFrom>
+      {/* Repetida, el aviso y sus dos salidas son una sola ficha, que se sacude entera. */}
+      <div className="cap-photo__card" key={nudge} data-warn={repeated !== null || undefined} data-shake={(repeated !== null && nudge > 0) || undefined}>
+        <ReadFrom
+          keypad={keypad}
+          warn={repeated !== null}
+          changeLabel={t(photo === null ? 'invoice.changeFile' : 'invoice.change')}
+          onChange={() => picker.current?.click()}
+          removeLabel={photo === null ? tc('receipt.removeOne', { name: file.name }) : t('invoice.remove')}
+          onRemove={onRemove}
+          face={
+            photo === null ? (
+              <FileText aria-hidden="true" />
+            ) : (
+              <button type="button" className="cap-photo__face" aria-label={t('invoice.enlarge')} onClick={enlarge}>
+                {picture}
+              </button>
+            )
+          }
+        >
+          <p className="cap-read__title" id={titleId} role="status">
+            {title}
+          </p>
+          {detail === '' ? null : <p className="cap-read__detail num">{detail}</p>}
+        </ReadFrom>
+        {repeated === null ? null : (
+          <div className="cap-photo__again" data-part="repeated">
+            {repeated.onSee === null ? null : (
+              <Button variant="primary" size="sm" aria-describedby={titleId} onClick={repeated.onSee}>
+                {t('invoice.see')}
+              </Button>
+            )}
+            <Button variant="secondary" size="sm" onClick={repeated.onAgain}>
+              {t('invoice.again')}
+            </Button>
+          </div>
+        )}
+      </div>
 
       {marks === NO_MARKS ? null : (
         <p className="visually-hidden" role="status">
           {marks.read.size === 0 ? '' : t('invoice.summary', { read: list(marks.read) })} {marks.missing.length === 0 ? '' : t('invoice.lacks', { list: list(marks.missing) })}
         </p>
-      )}
-      {repeated === null ? null : (
-        <div className="cap-photo__again" data-part="repeated">
-          {repeated.onSee === null ? null : (
-            <Button variant="primary" size="sm" aria-describedby={titleId} onClick={repeated.onSee}>
-              {t('invoice.see')}
-            </Button>
-          )}
-          <Button variant="secondary" size="sm" onClick={repeated.onAgain}>
-            {t('invoice.again')}
-          </Button>
-        </div>
       )}
       {closed === null ? null : (
         <Note>

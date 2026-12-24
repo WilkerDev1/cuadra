@@ -4,7 +4,7 @@ import type { Page } from '@playwright/test';
 import { broken, longPaper, makePdf, PAPERS, type Paper } from '../scripts/gen-estados';
 import { invoicePhoto, type Invoice } from './factura';
 import { expect, go, test } from './fixtures';
-import { fillDate, sheet } from './helpers';
+import { concept, fillDate, keypad, sheet } from './helpers';
 
 const DAY = 86_400_000;
 const LOCAL = new Intl.DateTimeFormat('es-DO', { timeZone: 'America/Santo_Domingo', day: '2-digit', month: '2-digit', year: 'numeric' });
@@ -31,7 +31,10 @@ async function openNew(page: Page, ws: string) {
 async function addPhoto(page: Page, invoice: Invoice, name = 'factura.png') {
   await page.locator('[data-receipt]').first().setInputFiles({ name, mimeType: 'image/png', buffer: await invoicePhoto(page.context(), invoice) });
 }
-const save = (page: Page, mobile: boolean) => page.getByRole('button', { name: mobile ? 'Anotar salida' : 'Guardar', exact: true });
+const save = (page: Page) => page.getByRole('button', { name: 'Anotar salida', exact: true });
+const conceptOf = (page: Page) => concept(page.locator('body'));
+/** La pieza de «Leído de tu factura» con ese comprobante. */
+const readFrom = (page: Page, voucher: string) => page.getByRole('region', { name: 'Foto del recibo' }).filter({ hasText: 'Leído de tu factura' }).getByText(voucher);
 
 async function openStatement(page: Page, ws: string, name: string, bytes: Uint8Array, mimeType = 'application/pdf') {
   // De la misma pantalla a sí misma no se navega: se sale antes.
@@ -64,19 +67,19 @@ async function slowWorker(page: Page, name: string, ms: number) {
   await page.reload();
 }
 /** Anota una salida de 5,900 a mano y abre su ficha. */
-async function noted(page: Page, ws: string, mobile: boolean, concept: string, reference?: string) {
+async function noted(page: Page, ws: string, mobile: boolean, text: string, reference?: string) {
   await openNew(page, ws);
-  if (mobile) for (const key of ['cinco', 'nueve', 'cero', 'cero']) await page.getByRole('button', { name: key, exact: true }).click();
+  if (mobile) await keypad(page, '5900');
   else await page.getByRole('textbox', { name: 'Monto' }).fill('5900');
-  await page.getByRole('textbox', { name: 'Concepto' }).fill(concept);
+  await conceptOf(page).fill(text);
   if (reference !== undefined) {
-    if (mobile) await page.getByRole('button', { name: /^Más campos/ }).click();
+    if (mobile) await page.getByRole('button', { name: /^Más datos/ }).click();
     await page.getByRole('textbox', { name: /^Comprobante/ }).fill(reference);
   }
-  await save(page, mobile).click();
+  await save(page).click();
   await expect(sheet(page, mobile, 'Nuevo movimiento')).toHaveCount(0);
-  await go(page, `/e/${ws}/movimientos?periodo=all&f=${textFilter(concept)}`);
-  await page.getByRole('main').locator('a[href*="/movimientos/"]', { hasText: concept }).first().click();
+  await go(page, `/e/${ws}/movimientos?periodo=all&f=${textFilter(text)}`);
+  await page.getByRole('main').locator('a[href*="/movimientos/"]', { hasText: text }).first().click();
   return page.getByRole('dialog').or(page.getByRole('complementary', { name: 'Detalle' }));
 }
 /** El último día del mes pasado: el mes que «Cerrar» cierra. */
@@ -96,15 +99,21 @@ test('sin conexión, una factura se anota desde su foto y queda con su comproban
     await page.goto('about:blank');
     await openNew(page, colmado);
     await addPhoto(page, { voucher: 'E310000000451', total: '11,800.00', date: ago(3) });
-    await expect(page.getByText('Factura E310000000451', { exact: true })).toBeVisible();
+    await expect(readFrom(page, 'E310000000451')).toBeVisible();
     if (mobile) {
       await expect(page.locator('.ui-keypad__display')).toContainText('11,800');
       // Lo que vino del QR lo dice junto al monto y en su fecha.
       await expect(page.locator('.ui-keypad__display')).toContainText('Del QR');
       await expect(page.getByRole('button', { name: /^Fecha: .*Del QR$/ })).toBeVisible();
-      // Lo que falta se toca y lleva a su campo.
-      await page.getByRole('group', { name: 'No viene en el QR' }).getByRole('button', { name: 'Concepto', exact: true }).click();
-      await expect(page.getByRole('textbox', { name: 'Concepto' })).toBeFocused();
+      // Lo que falta a la vista lo dice su campo; lo que no está a la vista se toca y lleva a él.
+      await expect(conceptOf(page)).toHaveAccessibleDescription('No viene en el QR');
+      await page.getByRole('group', { name: 'No viene en el QR' }).getByRole('button', { name: 'Cliente o proveedor', exact: true }).click();
+      const supplier = page.getByRole('combobox', { name: 'Cliente o proveedor' });
+      await expect(supplier).toBeFocused();
+      await expect(supplier).toHaveAccessibleDescription(/No viene en el QR/);
+      // Ahí los campos ya están con su marca: los botones de arriba sobran.
+      await expect(page.getByRole('group', { name: 'No viene en el QR' })).toHaveCount(0);
+      await page.getByRole('button', { name: 'Teclas' }).click();
       // La miniatura se amplía.
       await page.getByRole('button', { name: 'Ampliar la foto' }).click();
       await expect(page.getByRole('dialog', { name: 'factura.png' }).getByRole('img', { name: 'factura.png' })).toBeVisible();
@@ -113,12 +122,12 @@ test('sin conexión, una factura se anota desde su foto y queda con su comproban
       await expect(page.getByRole('textbox', { name: 'Monto' })).toHaveValue('11,800');
       await expect(page.getByText('Del QR', { exact: true })).toHaveCount(3);
       // Al lado: la foto y los campos se ven a la vez.
-      const [photo, form] = [await page.locator('.cap-photo__face').boundingBox(), await page.locator('.cap-beside__form').boundingBox()];
+      const [photo, form] = [await page.locator('.cap-photo__large').boundingBox(), await page.locator('.cap-cols__form').boundingBox()];
       expect(photo!.x + photo!.width).toBeLessThanOrEqual(form!.x);
     }
-    await page.getByRole('textbox', { name: 'Concepto' }).fill('Mercancía de prueba con foto');
-    await expect(page.getByRole('group', { name: 'No viene en el QR' }).getByRole('button', { name: 'Concepto', exact: true })).toHaveCount(0);
-    await save(page, mobile).click();
+    await conceptOf(page).fill('Mercancía de prueba con foto');
+    await expect(conceptOf(page)).not.toHaveAccessibleDescription(/No viene en el QR/);
+    await save(page).click();
     await expect(sheet(page, mobile, 'Nuevo movimiento')).toHaveCount(0);
 
     await go(page, `/e/${colmado}/movimientos?periodo=all&f=${textFilter('Mercancía de prueba con foto')}`);
@@ -135,14 +144,16 @@ test('sin conexión, una factura se anota desde su foto y queda con su comproban
 test('lo que el QR no trae se pide, y la misma factura no entra dos veces', async ({ page, colmado, mobile }) => {
   await openNew(page, colmado);
   await addPhoto(page, { voucher: 'E320000000009', total: '1,180.00' });
-  await expect(page.getByText('Factura E320000000009', { exact: true })).toBeVisible();
+  await expect(readFrom(page, 'E320000000009')).toBeVisible();
   // Una de consumo no dice la fecha: no se pone la de hoy como si lo dijera.
   if (mobile) await expect(page.getByText('Falta la fecha')).toBeVisible();
-  await save(page, mobile).click();
+  await save(page).click();
   await expect(page.getByText('Pon la fecha del papel: el QR no la trae.').first()).toBeVisible();
-  await fillDate(page.getByRole('textbox', { name: 'Fecha', exact: true }), 'ayer');
-  await page.getByRole('textbox', { name: 'Concepto' }).fill('Compra de consumo');
-  await save(page, mobile).click();
+  // En el teléfono, guardar deja puestos los días a mano.
+  if (mobile) await page.getByRole('button', { name: /^Ayer, / }).click();
+  else await fillDate(page.getByRole('textbox', { name: 'Fecha', exact: true }), 'ayer');
+  await conceptOf(page).fill('Compra de consumo');
+  await save(page).click();
   await expect(sheet(page, mobile, 'Nuevo movimiento')).toHaveCount(0);
 
   await openNew(page, colmado);
@@ -154,8 +165,9 @@ test('lo que el QR no trae se pide, y la misma factura no entra dos veces', asyn
   // Ni anotando a mano entra sin decirlo.
   if (mobile) await page.getByRole('button', { name: 'cinco', exact: true }).click();
   else await page.getByRole('textbox', { name: 'Monto' }).fill('5');
-  await save(page, mobile).click();
-  await expect(page.getByText('Esta factura ya está anotada.')).toHaveCount(2);
+  await save(page).click();
+  // En el teléfono lo dice su pieza, a la vista; en el panel, además, junto al botón que se acaba de tocar.
+  await expect(page.getByText('Esta factura ya está anotada.')).toHaveCount(mobile ? 1 : 2);
   await expect(page.getByRole('button', { name: 'Verla' })).toBeFocused();
   // Quien la quiere anotar otra vez lo dice, y entonces entra lo del papel menos su número.
   await page.getByRole('button', { name: 'Anotar otra vez' }).click();
@@ -176,17 +188,17 @@ test('de un mes cerrado se dice antes de llenar nada: la fecha no se toca y lo d
   await expect(page.getByText(/un mes cerrado\. Se anota con la fecha de hoy\./)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Ver el cierre' })).toBeVisible();
   if (mobile) await expect(page.getByRole('button', { name: /^Fecha: / })).toContainText('Hoy');
-  await save(page, mobile).click();
+  await save(page).click();
   await expect(sheet(page, mobile, 'Nuevo movimiento')).toHaveCount(0);
 });
 
 test('anotado antes de que se lea el QR, la factura se le pone al acabar', async ({ page, colmado, mobile }) => {
   await slowWorker(page, 'qr.worker', 3_000);
   await openNew(page, colmado);
-  if (mobile) for (const key of ['cinco', 'nueve', 'cero', 'cero']) await page.getByRole('button', { name: key, exact: true }).click();
+  if (mobile) await keypad(page, '5900');
   else await page.getByRole('textbox', { name: 'Monto' }).fill('5900');
   await addPhoto(page, { voucher: 'E310000000666', total: '5,900.00', date: ago(0) });
-  await save(page, mobile).click();
+  await save(page).click();
   await expect(sheet(page, mobile, 'Nuevo movimiento')).toHaveCount(0);
   await expect(page.getByText('Factura E310000000666 puesta de comprobante')).toBeVisible({ timeout: 30_000 });
 });
@@ -208,7 +220,7 @@ test('una foto se pega o se suelta sobre Nuevo, y al quitarla el foco no se pier
       },
       { kind, base64 },
     );
-  const title = page.getByText('Factura E310000000123', { exact: true });
+  const title = readFrom(page, 'E310000000123');
   expect(await give('paste')).toBe(true);
   await expect(title).toBeVisible();
   await page.getByRole('button', { name: 'Quitar la foto' }).click();
@@ -232,14 +244,23 @@ test('con poca altura o poco ancho, la foto no tapa lo que falta ni se recorta',
   await page.setViewportSize(mobile ? { width: 360, height: 720 } : { width: 1024, height: 768 });
   await openNew(page, colmado);
   await addPhoto(page, { voucher: 'E320000000321', total: '1,180.00' });
-  await expect(page.getByText('Factura E320000000321', { exact: true })).toBeVisible();
+  await expect(readFrom(page, 'E320000000321')).toBeVisible();
   if (mobile) {
-    // «Falta la fecha» se ve: no queda debajo de las teclas.
-    const chip = page.getByRole('button', { name: /^Fecha: / });
-    await expect.poll(() => chip.evaluate((el) => {
+    // «Falta la fecha» y las categorías se ven enteras: nada queda debajo de las teclas.
+    const uncovered = (el: Element) => {
       const r = el.getBoundingClientRect();
-      return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
-    })).toBe(true);
+      return el.contains(document.elementFromPoint(r.x + r.width / 2, r.bottom - 3));
+    };
+    const categories = page.getByRole('group', { name: 'Categoría' });
+    await expect.poll(() => page.getByRole('button', { name: /^Fecha: / }).evaluate(uncovered)).toBe(true);
+    await expect.poll(() => categories.getByRole('button', { name: 'Todas' }).evaluate(uncovered)).toBe(true);
+    // Una que no está entre las primeras se ve igual cuando es la elegida.
+    await categories.getByRole('button', { name: 'Todas' }).click();
+    await page.getByRole('option', { name: 'Publicidad' }).or(page.getByRole('button', { name: 'Publicidad' })).first().click();
+    const chosen = categories.getByRole('button', { name: 'Publicidad' });
+    await expect(chosen).toHaveAttribute('aria-pressed', 'true');
+    await expect.poll(() => chosen.evaluate(uncovered)).toBe(true);
+    await expect.poll(() => categories.getByRole('button', { name: 'Todas' }).evaluate(uncovered)).toBe(true);
   } else {
     // Sin sitio para dos columnas es una miniatura, no un trozo de la foto a lo ancho.
     expect((await page.locator('.cap-photo__face').boundingBox())!.height).toBeLessThan(100);
@@ -349,7 +370,7 @@ test('un PDF roto, una foto disfrazada y un papel escaneado dicen lo que pasa', 
   await expect(task.getByText('Se llama PDF, pero por dentro es una foto.')).toBeVisible();
   // Pasa a Nuevo como la foto que es, y su QR se lee.
   await task.getByRole('button', { name: 'Anotar con la foto' }).click();
-  await expect(page.getByText('Factura E310000000888', { exact: true })).toBeVisible();
+  await expect(readFrom(page, 'E310000000888')).toBeVisible();
   await page.getByRole('button', { name: 'Quitar la foto' }).click();
 
   task = await openStatement(page, colmado, 'escaneado.pdf', makePdf([[], []], { scanned: true }));
@@ -424,7 +445,7 @@ test('compartir con Cuadra: una foto abre Nuevo y un PDF abre Traer', async ({ p
   };
   await share('factura.png', 'image/png', await invoicePhoto(page.context(), { voucher: 'E310000000999', total: '4,720.00', date: ago(2) }));
   await expect(sheet(page, mobile, 'Nuevo movimiento')).toBeVisible();
-  await expect(page.getByText('Factura E310000000999', { exact: true })).toBeVisible();
+  await expect(readFrom(page, 'E310000000999')).toBeVisible();
 
   page.on('dialog', (d) => void d.accept());
   await share('estado.pdf', 'application/pdf', makePdf(PAPERS[1]!.pages));

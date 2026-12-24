@@ -585,7 +585,7 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
         taxIds={state.taxes ?? []}
         onChange={setTaxes}
         voucher={voucher}
-        aside={keypad ? undefined : mark('taxes')}
+        aside={mark('taxes')}
         {...(unchanged ? { saved: original.taxes } : {})}
       />
     </div>
@@ -614,8 +614,9 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
   const nameOfPart = (part: PaperPart) => (part === 'taxes' ? t('invoice.vat') : describePart(part).name);
   const onPaper = (part: PaperPart) => (paper === null ? '' : part === 'amount' ? money(paper.amountMinor) : part === 'date' || part === `field:${invoiceDateField(fields)?.id ?? ''}` ? formatDate(paper.draft.date ?? '') : part === `field:${referenceId ?? ''}` ? paper.draft.voucher : (paper.contact?.name ?? ''));
   const knownAt = repeated && !lent ? knownPath(ws, invoice.reading!.known!) : null;
-  const photoView = editing ? null : (
+  const photoView = (fieldsBelow: boolean) => editing ? null : (
     <PhotoBeside
+      fieldsBelow={fieldsBelow}
       invoice={invoice}
       doc={doc}
       marks={marks}
@@ -681,7 +682,7 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
       {...panelProps}
       exclude={category === undefined ? undefined : new Set([category.id])}
       notes={(id) => ({
-        ...(keypad ? {} : { aside: mark(`field:${id}`) }),
+        aside: mark(`field:${id}`),
         ...(id === contactId && taxIdNote !== null ? { help: taxIdNote } : {}),
       })}
     />
@@ -714,7 +715,7 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
       <div className="cap-entry cap-entry--form" ref={root}>
         {kinds}
         <div className="cap-cols" data-photo={(!editing && invoice.photo !== null) || undefined}>
-        {photoView}
+        {photoView(false)}
         <div className="cap-cols__form">
         {quickView}
         {tape.length === 0 ? null : <MiniTape lines={tape} />}
@@ -962,17 +963,17 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
         {panel !== null ? (
           <PanelIn key={panel} title={panelTitle} aside={panel === 'category' ? divide : panel === 'split' ? joinButton : null}>
             {/* La foto sigue a mano mientras se copian sus datos. */}
-            {panel === 'fields' ? photoView : null}
+            {panel === 'fields' ? photoView(true) : null}
             {inPanel}
           </PanelIn>
         ) : (
           <>
-            {photoView}
+            {photoView(false)}
             {quickView}
             {warningsView}
             {start}
             <FieldGroup className="cap-paper">
-              <Field label={t('description.label')} part="description">
+              <Field label={t('description.label')} part="description" aside={mark('description')}>
                 <Input
                   value={state.description}
                   autoComplete="off"
@@ -1003,8 +1004,8 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
                 {editing ? null : (
                   <TakePhoto onFiles={addFiles}>
                     {(open) => (
-                      <Slot small icon={Camera} filled={files.length > 0} name={files.length === 0 ? tGlobal('common.receipt.photo') : tGlobal('common.receipt.photoMore', { n: files.length })} onPress={open}>
-                        {files.length === 0 ? t('photo.short') : t('photo.count', { n: files.length })}
+                      <Slot small icon={Camera} filled={files.length > 0} name={files.length === 0 ? tGlobal('common.receipt.photo') : files.every(isPhoto) ? tGlobal('common.receipt.photoMore', { n: files.length }) : t('file.more', { n: files.length })} onPress={open}>
+                        {files.length === 0 ? t('photo.short') : files.every(isPhoto) ? t('photo.count', { n: files.length }) : t('file.count', { n: files.length })}
                       </Slot>
                     )}
                   </TakePhoto>
@@ -1016,7 +1017,11 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
               {moves === null ? null : <p className="cap-paper__line">{moves}</p>}
               {usualLine}
             </FieldGroup>
-            {onTheShelf === null ? null : <div className="cap-shelf">{onTheShelf}</div>}
+            {onTheShelf === null ? null : (
+              <div className="cap-shelf" data-shelf={shelf}>
+                {onTheShelf}
+              </div>
+            )}
           </>
         )}
       </AmountEntry>

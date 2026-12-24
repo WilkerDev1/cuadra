@@ -35,6 +35,8 @@ export default {
   'capture.moreFields.short': 'Más',
   'capture.photo.short': 'Foto',
   'capture.photo.count': '{n, plural, one {# foto} other {# fotos}}',
+  'capture.file.count': '{n, plural, one {# archivo} other {# archivos}}',
+  'capture.file.more': '{n, plural, one {# archivo. Añadir otro} other {# archivos. Añadir otro}}',
   'capture.shelf.all': 'Todas',
   'capture.shelf.another': 'Otra',
   'capture.shelf.newAccount': 'Otra cuenta',

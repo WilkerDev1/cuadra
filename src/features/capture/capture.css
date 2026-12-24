@@ -44,8 +44,13 @@
 .cap-photo__face img, .cap-photo__large img { inline-size: 100%; block-size: 100%; object-fit: cover; }
 .cap-photo__face:focus-visible, .cap-photo__large:focus-visible { outline: var(--bw-2) solid var(--c-focus); outline-offset: 2px; }
 .cap-photo__large { display: none; }
+.cap-photo__card { display: grid; gap: var(--s-2); min-inline-size: 0; }
 .cap-photo__again { display: flex; flex-wrap: wrap; gap: var(--s-2); }
 .cap-photo__again > * { flex: 1 1 auto; }
+/* Repetida: el aviso y sus dos salidas son una sola ficha. */
+.cap-photo__card[data-warn] { padding-block-end: var(--s-1); border-radius: var(--shape-lg); background: var(--c-warn-container); }
+.cap-photo__card[data-warn] > .cap-photo__again { padding-inline: var(--s-1); }
+.cap-photo__card[data-shake] { animation: ui-shake 240ms ease-in-out; }
 .cap-photo__note { display: flex; gap: 0.375rem; align-items: flex-start; padding-inline: var(--s-1); color: var(--c-warn); font: var(--type-body-sm-em); }
 .cap-photo__note > svg { flex: none; inline-size: var(--icon-tip); block-size: var(--icon-tip); margin-block-start: 0.0625rem; }
 .cap-photo__link { position: relative; padding: 0; font: inherit; color: var(--c-primary); text-decoration: underline; text-underline-offset: 0.2em; }
@@ -63,6 +68,20 @@
 @media (height < 60rem) {
   .cap-entry--keypad:has(.cap-photo) .cap-shelf { --tile: 3.75rem; --tile-mark: 1.875rem; --tile-gap: 0rem; --tile-font: var(--type-label-sm); --tile-lh: 0.8125rem; min-block-size: 7.75rem; }
 }
+/* En un teléfono bajo la pieza se hace sitio: cede el aire, y las categorías una fila; quedan las primeras, la elegida y «Todas». */
+@media (height < 48rem) {
+  .cap-entry--keypad:has(.cap-photo) { gap: var(--s-1); }
+  .cap-entry--keypad:has(.cap-photo) .cap-amount .ui-keypad__display.ui-keypad__display { min-block-size: 3rem; }
+  .cap-entry--keypad:has(.cap-photo) .cap-shelf { --tile: 3.5rem; --tile-mark: 1.75rem; min-block-size: 7rem; }
+  .cap-entry--keypad:has(.cap-photo) .cap-shelf[data-shelf="category"] { min-block-size: 3.5rem; }
+  .cap-entry--keypad:has(.cap-photo) [data-shelf="category"] .ui-shelf__item:nth-child(n+4):not(.ui-shelf__item--more, [aria-pressed="true"]) { display: none; }
+  .cap-entry--keypad:has(.cap-photo) [data-shelf="category"] .ui-shelf__grid:has(> [aria-pressed="true"]:nth-child(n+4):not(.ui-shelf__item--more)) > :nth-child(3) { display: none; }
+}
+/* En uno estrecho, «Leído de tu factura» sigue en un renglón. */
+@media (width < 23rem) {
+  .cap-photo .cap-read { gap: var(--s-1); }
+  .cap-photo .cap-read__title { font-stretch: var(--wd-table); }
+}
 
 /* Con sitio, la foto va al lado y se queda mientras se baja por los campos. */
 .cap-cols, .cap-cols__form { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: var(--s-4); min-inline-size: 0; }
@@ -73,7 +92,6 @@
   .cap-photo[data-wide] .cap-photo__face { display: none; }
   .cap-photo[data-wide] .cap-photo__large { display: grid; justify-items: center; align-items: start; min-block-size: 8rem; max-block-size: calc(100dvh - 18rem); margin-inline-end: var(--s-1); padding: 0; overflow: auto; border-radius: var(--shape-md); background: var(--c-surface-container-high); cursor: zoom-in; }
   .cap-photo[data-wide] .cap-photo__large img { block-size: auto; }
-  .cap-photo[data-wide] > .cap-read { padding-inline-start: var(--s-2); }
 }
 /* La hoja y el panel le hacen sitio. */
 @container page (width >= 80rem) { .shell[data-inspector]:has(> .inspector .cap-cols[data-photo]) { --inspector-w: min(46rem, 52%); } }
@@ -142,6 +160,11 @@
   .cap-slots--wide > .ui-field { grid-column: 1 / -1; order: 1; }
 }
 
+/* Con el hueco estrecho, «Falta la fecha» se lee entero: cede el dibujo, que el color ya avisa. */
+@container fields (inline-size < 22rem) {
+  .cap-slot.is-warn > svg { display: none; }
+}
+
 /* El estante mide lo mismo tenga lo que tenga: las teclas no se mueven al cambiar de cosa. */
 /* Todas las bandejas miden lo mismo: al pasar de una a otra ni el papel ni las teclas se mueven */
 .cap-shelf { display: grid; align-content: stretch; min-block-size: 11rem; }
@@ -188,7 +211,6 @@
 .cap-read__detail { font: var(--type-body-sm); }
 .cap-read[data-warn] { background: var(--c-warn-container); color: var(--c-on-warn-container); }
 .cap-read[data-warn] :is(.cap-read__title, svg) { color: inherit; }
-.cap-read[data-shake] { animation: ui-shake 240ms ease-in-out; }
 /* Anotar siempre a la vista: la fila de acciones se pega al pie de la hoja, sobre su mismo fondo */
 .cap-entry--keypad:not(.cap-burst) .ui-keypad__actions {
   position: sticky; inset-block-end: calc(var(--s-4) * -1); z-index: var(--z-sticky);
@@ -294,6 +316,8 @@
   /* El rótulo del concepto pasa a su mismo renglón. */
   .cap-paper > .ui-fields__box > .ui-field { flex-direction: row; align-items: center; gap: var(--s-3); padding-block: 0.375rem; min-block-size: var(--touch); }
   .cap-paper > .ui-fields__box > .ui-field > :not(.ui-field__head) { flex: 1; }
+  /* En su mismo renglón no cabe la frase: queda el círculo, y la frase para quien lee la pantalla. */
+  .cap-paper .ui-field__head .cap-mark { gap: 0; font-size: 0; }
   .cap-side { min-block-size: 4.75rem; padding-block: var(--s-2); }
 }
 /* Con el teclado del sistema abierto, las teclas de montos no se ven enteras: el sitio es del concepto y sus sugerencias. */
@@ -436,12 +460,13 @@ tr:focus-within .cap-grid__x .ui-iconbtn, .cap-grid__x .ui-iconbtn:focus-visible
 .cap-quick:focus { outline: none; }
 .cap-quick:focus-visible { outline: var(--bw-2) solid var(--c-focus); outline-offset: calc(-1 * var(--bw-2)); border-radius: var(--shape-lg); }
 /* En escritorio, lo leído es una pieza más del formulario. */
-.cap-entry--form .cap-quick:has(> .cap-read) { padding: var(--s-1) var(--s-1) var(--s-2) var(--s-4); border-radius: var(--shape-lg); background: var(--field-bg); }
-.cap-entry--form .cap-quick > .cap-read { padding: 0; gap: 0; border-radius: 0; background: none; }
+.cap-entry--form :is(.cap-quick:has(> .cap-read), .cap-photo) { padding: var(--s-1) var(--s-1) var(--s-2) var(--s-4); border-radius: var(--shape-lg); background: var(--field-bg); }
+.cap-entry--form :is(.cap-quick, .cap-photo__card) > .cap-read { padding: 0; gap: 0; border-radius: 0; background: none; }
 .cap-entry--form .cap-quick > .cap-read:has(.cap-quick__echo) { align-items: flex-start; }
 .cap-entry--form .cap-photo:has(.cap-photo__face) { padding: var(--s-2) var(--s-1) var(--s-2) var(--s-2); }
-.cap-entry--form .cap-photo > .cap-read { gap: var(--s-2); }
-.cap-entry--form .cap-photo > .cap-read[data-warn] { padding: var(--s-1) 0 var(--s-1) var(--s-3); border-radius: var(--shape-md); background: var(--c-warn-container); }
+.cap-entry--form .cap-photo__card > .cap-read { gap: var(--s-2); }
+.cap-entry--form .cap-photo__card[data-warn] { padding: var(--s-2); border-radius: var(--shape-md); }
+.cap-entry--form .cap-photo__card[data-warn] > .cap-photo__again { padding-inline: 0; }
 /* En escritorio el campo empieza en un renglón y crece con lo escrito */
 .cap-entry--form .cap-quick .ui-textarea { min-block-size: var(--touch); }
 /* Un aviso largo no empuja el formulario fuera de la pantalla: el texto se desplaza dentro de su sitio */
