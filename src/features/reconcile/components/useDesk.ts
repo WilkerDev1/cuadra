@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useCuadra } from '../../../app/data/CuadraProvider';
 import { errorMessage } from '../../../app/data/errorMessage';
 import type { Undo } from '../../../app/data/useReversible';
-import { useAccounts, useFields, usePushToast, useWorkspace, useWorkspaceId } from '../../../app/data/hooks';
+import { useAccounts, useFields, usePushToast, useWorkspaceId } from '../../../app/data/hooks';
 import { queryDefs } from '../../../app/data/queryDefs';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { playMoment, statementDone } from '../../../app/moments';
@@ -15,6 +15,7 @@ import { DomainError, type Id, type IsoDate, type StatementLineView, type Statem
 import { t as tGlobal } from '../../../i18n';
 import { formatShortDate } from '../../../i18n/format';
 import { itemsOf, itemOf, offeredOf, withMark, withSolved, type RecordContext } from '../logic/desk';
+import { usePaused } from './Head';
 import { useHistory } from './useHistory';
 
 const NO_TAXES: readonly Tax[] = [];
@@ -29,7 +30,7 @@ export function useDesk(view: StatementView) {
   const key = queryDefs.statement(ws, id).key;
 
   const account = useAccounts({ includeArchived: true }).data?.find((a) => a.id === view.statement.accountId);
-  const spaceArchived = useWorkspace().data?.archivedAt != null;
+  const paused = usePaused(view);
   const fields = useFields().data;
   const category = fields?.find((f) => f.active && f.role === 'category' && f.type === 'list') ?? null;
   const closedThrough = useCuadraQuery(queryDefs.closing(ws)).data?.closing?.throughDate ?? null;
@@ -167,7 +168,7 @@ export function useDesk(view: StatementView) {
     view, ctx, failed, busy, kept, category, taxes,
     card: account?.type === 'card',
     /** Se ve y no se cambia. */
-    paused: spaceArchived ? ('space' as const) : account?.archivedAt != null ? ('account' as const) : null,
+    paused,
     waiting: (lineId: Id): boolean => busy === 'all' || busy?.has(lineId) === true,
     choose: (lineId: Id, optionId: Id | null) => {
       setChosen((m) => new Map(m).set(lineId, optionId));

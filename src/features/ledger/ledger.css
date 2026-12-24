@@ -25,6 +25,8 @@
 .lg-find > * { flex: none; min-block-size: var(--ctl-h); }
 .lg-find .ui-chip { min-block-size: var(--ctl-h); }
 .lg-find > .lg-search { flex: 1 1 6rem; min-inline-size: 0; }
+/* En el teléfono el marco disuelve la cabecera en la rejilla de la página: allí ese orden la mandaría detrás de la lista. */
+.shell-main[data-sections] .lg-find { order: 0; }
 @container page (width < 37.5rem) { .lg-filters { inline-size: var(--touch); padding-inline: 0; justify-content: center; } .lg-filters span { display: none; } }
 @container lg (width >= 60rem) {
   .lg-head { flex-wrap: nowrap; }

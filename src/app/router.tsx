@@ -29,7 +29,7 @@ function toRoute(route: FeatureRoute): RouteObject {
     ready = (await route.lazy()).Component;
     return { Component: ready };
   };
-  const { titleKey, sheetHeight, behind } = route;
+  const { titleKey, sheetHeight, behind, keepsDraft } = route;
   const handle: RouteHandle = {
     presentation: route.presentation ?? 'page',
     // El mismo componente siempre: si cambiara de «por cargar» a «cargado», la página se volvería a montar.
@@ -37,6 +37,7 @@ function toRoute(route: FeatureRoute): RouteObject {
     ...(titleKey === undefined ? {} : { titleKey }),
     ...(sheetHeight === undefined ? {} : { sheetHeight }),
     ...(behind === undefined ? {} : { behind }),
+    ...(keepsDraft === undefined ? {} : { keepsDraft }),
   };
   // El fallo de una pantalla se queda en su sitio: el marco sigue.
   const errorElement = <PageFailed />;

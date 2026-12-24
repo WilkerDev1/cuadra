@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import type { Page } from '@playwright/test';
 import readXlsxFile from 'read-excel-file/node';
 import { expect, go, test } from './fixtures';
-import { chooseItem, concept, keypad, searchList, sheet } from './helpers';
+import { chooseItem, concept, keypad, searchList, sheet, titleMenu } from './helpers';
 
 const incomplete = Buffer.from(JSON.stringify({ incomplete: true })).toString('base64url');
 
@@ -56,31 +56,37 @@ test('lo habitual se propone, se dice y se quita; y la compra se reparte sin sal
 test('un lote a medias se retoma aunque se cierre la app', async ({ page, colmado, mobile }) => {
   await go(page, `/e/${colmado}/captura`);
   const main = page.getByRole('main');
+  const paper = page.getByRole('dialog', { name: 'Anotar varios' });
   if (mobile) {
+    await paper.getByRole('button', { name: 'Usar las teclas de montos' }).click();
+    await page.locator('[data-write]').fill('Fundas a medias');
     await keypad(page, '400');
-    await main.getByRole('combobox', { name: 'Concepto' }).fill('Fundas a medias');
-    await main.getByRole('button', { name: /^Añadir línea/ }).click();
+    await page.getByRole('button', { name: 'Añadir', exact: true }).click();
   } else {
-    await main.getByRole('textbox', { name: 'Concepto, fila 1' }).fill('Fundas a medias');
-    await main.getByRole('textbox', { name: 'Monto, fila 1' }).fill('400');
+    await paper.getByRole('textbox', { name: 'Concepto, fila 1' }).fill('Fundas a medias');
+    await paper.getByRole('textbox', { name: 'Sale, fila 1' }).fill('400');
   }
   await go(page, `/e/${colmado}/lotes`);
-  await expect(main.getByRole('button', { name: /^Lote sin guardar/ })).toContainText('1 línea');
+  await expect(main.getByRole('button', { name: /^Anotar varios, a medias/ })).toContainText('1 fila');
   await page.reload();
-  await main.getByRole('button', { name: /^Lote sin guardar/ }).click();
-  await expect(main.getByText('Quedó 1 línea sin guardar.')).toBeVisible();
+  await main.getByRole('button', { name: /^Anotar varios, a medias/ }).click();
+  await expect(paper.getByRole('status').filter({ hasText: 'Quedó 1 línea sin guardar.' })).toBeAttached();
   if (mobile) {
-    await expect(main.getByRole('button', { name: 'Corregir Fundas a medias' })).toBeVisible();
-    await main.getByRole('button', { name: /^Cerrar lote/ }).click();
-  } else {
-    await expect(main.getByRole('textbox', { name: 'Concepto, fila 1' })).toHaveValue('Fundas a medias');
-    await main.getByRole('button', { name: 'Guardar lote' }).click();
+    const line = paper.getByRole('button', { name: /Fundas a medias/ });
+    await expect(line).toBeVisible();
+    await expect(line).toContainText('400.00');
   }
-  await expect(page.getByText(/^Lote guardado/).first()).toBeVisible();
+  else {
+    await expect(paper.getByRole('textbox', { name: 'Concepto, fila 1' })).toHaveValue('Fundas a medias');
+    // Sin haber salido de la celda, el monto vuelve tal como se escribió.
+    await expect(paper.getByRole('textbox', { name: 'Sale, fila 1' })).toHaveValue('400');
+  }
+  await page.locator('[data-save]').click();
+  await expect(paper.getByRole('region', { name: 'Anotado' })).toContainText('1 anotado');
   // Guardado, ya no hay nada que retomar.
   await go(page, `/e/${colmado}/lotes`);
   await expect(main.getByRole('listitem').first()).toBeVisible();
-  await expect(main.getByText('Lote sin guardar')).toHaveCount(0);
+  await expect(main.getByText('Anotar varios, a medias')).toHaveCount(0);
 });
 
 test('buscar y elegir varios están a un toque, y soltar lo buscado devuelve la lista', async ({ page, colmado, mobile }) => {
@@ -182,8 +188,7 @@ test('tocar «Salió» deja solo las salidas, y tocarlo otra vez lo quita', asyn
 test('una vista guardada se abre desde el título', async ({ page, colmado, mobile }) => {
   await go(page, `/e/${colmado}/movimientos`);
   const main = page.getByRole('main');
-  // En el teléfono el título lo pinta el marco.
-  const title = mobile ? page.getByRole('banner') : main.getByRole('heading', { level: 1 });
+  const title = titleMenu(page, mobile);
   // El ejemplo trae esta: las salidas del mes.
   await title.getByRole('button', { name: 'Movimientos', exact: true }).click();
   await chooseItem(page, 'Gastos de este mes');

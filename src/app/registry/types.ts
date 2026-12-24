@@ -18,8 +18,8 @@
 //     routes: [
 //       { path: 'nuevo', scope: 'workspace', presentation: 'sheet', titleKey: 'capture.new.title',
 //         lazy: () => import('./routes/QuickEntry') },                // el módulo exporta `Component`
-//       { path: 'captura', scope: 'workspace', titleKey: 'capture.table.title',
-//         lazy: () => import('./routes/TableCapture') },
+//       { path: 'captura', scope: 'workspace', titleKey: 'capture.many.title',
+//         lazy: () => import('./routes/Many') },
 //     ],
 //
 //     // Navegación. La app tiene ocho destinos fijos (`destinations.ts`); una feature no crea destinos, registra
@@ -100,10 +100,15 @@ export interface FeatureRoute {
   behind?: string;
   /** También se abre con el aparato prestado. No puede enseñar nada que no haya escrito quien lo tiene. */
   whileLent?: true;
+  /**
+   * Con algo escrito sin guardar, pedirle a la misma hoja otra cosa por la dirección (`?editar=`) pregunta antes. Sin esto
+   * se cambia sin más: cobrarle a otro desde la lista de al lado.
+   */
+  keepsDraft?: true;
 }
 
 /** Lo que cada ruta lleva en `handle` (lo pone `router.tsx` a partir de `FeatureRoute`). */
-export interface RouteHandle extends Pick<FeatureRoute, 'titleKey' | 'sheetHeight' | 'behind'> {
+export interface RouteHandle extends Pick<FeatureRoute, 'titleKey' | 'sheetHeight' | 'behind' | 'keepsDraft'> {
   presentation: 'page' | 'sheet' | 'task';
   /** La pantalla de una página, para pintarla también detrás de una hoja. */
   screen?: () => ComponentType;
@@ -148,7 +153,7 @@ export interface QuickAction {
   /** Relativo al espacio: `nuevo?tipo=entrada`. */
   to: string;
   order: number;
-  /** Una letra, fuera de campos de texto: `e` entrada, `s` salida, `t` transferencia, `r` ráfaga. */
+  /** Una letra, fuera de campos de texto: `e` entrada, `s` salida, `t` transferencia, `r` anotar varios. */
   shortcut?: string;
   /** Solo con este módulo puesto. */
   flag?: ModuleId;

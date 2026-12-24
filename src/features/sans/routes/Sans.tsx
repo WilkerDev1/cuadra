@@ -29,8 +29,8 @@ export function Component() {
   const base = `/e/${ws}/personas/sanes`;
   const opened = useOpenCard('personas/sanes');
   const header = <PageHeader title={t('sans.title')} />;
-  if (q.isError) return <>{header}<Banner tone="error" action={<Button onClick={() => void q.refetch()}>{t('sans.retry')}</Button>}>{t('sans.error')}</Banner></>;
-  if (q.data === undefined) return <>{header}<Skeleton rows={4} /></>;
+  if (q.isError) return <div className="sans">{header}<Banner tone="error" action={<Button onClick={() => void q.refetch()}>{t('sans.retry')}</Button>}>{t('sans.error')}</Banner></div>;
+  if (q.data === undefined) return <div className="sans">{header}<Skeleton rows={4} /></div>;
   const open = q.data.filter((s) => s.closedAt === null);
   const closed = q.data.filter((s) => s.closedAt !== null);
 

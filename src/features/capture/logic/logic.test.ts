@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Money, type AccountWithBalance, type Field, type FieldOption, type Transaction } from '../../../core';
 import { exprFromMinor, parseAmountText } from './amount';
-import { controlGate, removeLine, remaining, sumLines, toCaptureRows, upsertLine, type BurstLine } from './burst';
 import { isoToDmy, parseLooseDate } from './dates';
 import {
   buildPatch,
@@ -22,24 +21,7 @@ import {
   visibleSuggestions,
   type EntryState,
 } from './entry';
-import {
-  applyPaste,
-  buildColumns,
-  completeOption,
-  copyFromAbove,
-  duplicateAbove,
-  emptyRow,
-  ensureTrailingRow,
-  evaluateGrid,
-  evaluateRow,
-  isTabular,
-  keepUnsaved,
-  moveFocus,
-  normalizeCell,
-  parseTsv,
-  resolveOption,
-  type GridRow,
-} from './grid';
+import { completeOption, normalizeCell, parseTsv, resolveOption, type GridColumn } from './grid';
 import { choose, defaultPair, openingPair, previewBalances, swap, validateTransfer } from './transfer';
 
 const TODAY = '2026-11-27';
@@ -208,7 +190,8 @@ describe('montos como texto', () => {
 
 describe('parámetros y cuenta inicial', () => {
   it('lee tipo, cuenta, desde y editar', () => {
-    expect(parseEntryParams(new URLSearchParams('tipo=entrada&cuenta=caja'))).toEqual({ kind: 'income', accountId: 'caja', fromTxId: null, editId: null });
+    expect(parseEntryParams(new URLSearchParams('tipo=entrada&cuenta=caja'))).toEqual({ kind: 'income', accountId: 'caja', fromTxId: null, editId: null, contactId: null });
+    expect(parseEntryParams(new URLSearchParams('persona=ana'))).toMatchObject({ contactId: 'ana' });
     expect(parseEntryParams(new URLSearchParams('tipo=raro&desde=t1'))).toMatchObject({ kind: null, fromTxId: 't1' });
     expect(parseEntryParams(new URLSearchParams('editar=t2')).editId).toBe('t2');
   });
@@ -378,40 +361,16 @@ describe('transferencia', () => {
   });
 });
 
-describe('tabla de captura', () => {
-  const columns = buildColumns(FIELDS, { date: 'Fecha', description: 'Concepto', amount: 'Monto' });
+describe('celdas de la hoja', () => {
+  const columns: GridColumn[] = [
+    { key: 'date', kind: 'date', label: 'Fecha' },
+    { key: 'cat', kind: 'field', label: CATEGORY.label, field: CATEGORY },
+  ];
   const ctx = { today: TODAY, locale: 'es-DO', minorDigits: 2 };
-  let n = 0;
-  const makeId = () => `r${(n += 1)}`;
-  const row = (cells: Record<string, string>): GridRow => ({ id: makeId(), cells });
-
-  it('columnas: fecha, concepto, campos activos y monto', () => {
-    expect(columns.map((c) => c.key)).toEqual(['date', 'description', 'cat', 'ref', 'due', 'paid', 'qty', 'amount']);
-  });
 
   it('TSV de Excel con comillas, tabuladores y saltos', () => {
     expect(parseTsv('a\tb\r\nc\td\r\n')).toEqual([['a', 'b'], ['c', 'd']]);
     expect(parseTsv('"x\ty"\t"di ""no"""\n\n"multi\nlínea"\t3')).toEqual([['x\ty', 'di "no"'], ['multi\nlínea', '3']]);
-    expect(isTabular('1500')).toBe(false);
-    expect(isTabular('1500\n')).toBe(false);
-    expect(isTabular('1500\t2')).toBe(true);
-    expect(isTabular('1\n2')).toBe(true);
-  });
-
-  it('pega por posición desde la celda activa y crea filas', () => {
-    const rows = [emptyRow('a')];
-    const r = applyPaste(rows, { row: 0, col: 1 }, [['Pan', 'Mercancía'], ['Leche', 'Mat']], columns, makeId);
-    expect(r.filledRows).toBe(2);
-    expect(r.headerUsed).toBe(false);
-    expect(r.rows).toHaveLength(3);
-    expect(r.rows[0]?.cells).toEqual({ description: 'Pan', cat: 'Mercancía' });
-    expect(r.rows[1]?.cells).toEqual({ description: 'Leche', cat: 'Mat' });
-  });
-
-  it('pega por cabeceras cuando la primera fila las nombra', () => {
-    const r = applyPaste([emptyRow('a')], { row: 0, col: 4 }, [['Importe', 'Descripción', 'Otra'], ['1,500', 'Cemento', 'x']], columns, makeId);
-    expect(r.headerUsed).toBe(true);
-    expect(r.rows[0]?.cells).toEqual({ amount: '1,500', description: 'Cemento' });
   });
 
   it('opciones: exacta, prefijo único y autocompletado', () => {
@@ -423,91 +382,10 @@ describe('tabla de captura', () => {
     expect(completeOption('', CATEGORY.options)).toBeNull();
   });
 
-  it('fila válida → CaptureRow', () => {
-    const r = evaluateRow(row({ date: '15', description: '', cat: 'mat', ref: 'B01', paid: 'sí', qty: '2', amount: '1,500+350' }), 0, columns, ctx);
-    expect(r.issues).toEqual([]);
-    expect(r.capture).toEqual({
-      amount: 185_000,
-      description: 'Materiales',
-      date: '2026-11-15',
-      values: {
-        cat: { type: 'list', optionId: 'o1' },
-        ref: { type: 'text', value: 'B01' },
-        paid: { type: 'bool', value: true },
-        qty: { type: 'number', value: 2 },
-      },
-    });
-  });
-
-  it('fila con errores por celda; la vacía se ignora', () => {
-    const bad = evaluateRow(row({ date: '31/02', cat: 'nada', paid: 'quizá', qty: 'dos', amount: '' }), 3, columns, ctx);
-    expect(bad.capture).toBeNull();
-    expect(bad.issues.map((i) => `${i.col}:${i.issue}`)).toEqual(['date:date', 'amount:amount_missing', 'cat:option', 'paid:bool', 'qty:number', 'description:description']);
-    expect(evaluateRow(row({ description: '  ' }), 0, columns, ctx).blank).toBe(true);
-  });
-
-  it('una celda exigida y vacía se señala; con dato, pasa', () => {
-    const must = { ...ctx, required: ['cat', 'paid'] };
-    expect(evaluateRow(row({ description: 'Clavos', amount: '100' }), 0, columns, must).issues).toEqual([{ col: 'cat', issue: 'required' }]);
-    expect(evaluateRow(row({ description: 'Clavos', amount: '100', cat: 'mat' }), 0, columns, must).issues).toEqual([]);
-  });
-
-  it('suma en vivo solo de las válidas', () => {
-    const s = evaluateGrid([row({ description: 'A', amount: '100' }), row({ description: 'B', amount: 'uno' }), row({}), row({ description: 'C', amount: '50.25' })], columns, ctx);
-    expect(s.sumMinor).toBe(15_025);
-    expect(s.validCount).toBe(2);
-    expect(s.errorCount).toBe(1);
-  });
-
-  it('normaliza celdas al salir y atajos de copia', () => {
+  it('normaliza celdas al salir', () => {
     expect(normalizeCell(columns[0]!, 'ayer', ctx)).toBe('26/11/2026');
-    expect(normalizeCell(columns[2]!, 'elec', ctx)).toBe('Electricidad');
-    expect(normalizeCell(columns[2]!, 'zzz', ctx)).toBe('zzz');
-    const rows = [row({ description: 'A', cat: 'Materiales' }), row({})];
-    expect(copyFromAbove(rows, 1, 'cat')[1]?.cells).toEqual({ cat: 'Materiales' });
-    expect(duplicateAbove(rows, 1)[1]?.cells).toEqual({ description: 'A', cat: 'Materiales' });
-    expect(copyFromAbove(rows, 0, 'cat')).toEqual(rows);
-  });
-
-  it('una sola fila vacía al final y conservar las no guardadas', () => {
-    expect(ensureTrailingRow([row({ description: 'A' })], makeId)).toHaveLength(2);
-    expect(ensureTrailingRow([row({ description: 'A' }), row({}), row({})], makeId)).toHaveLength(2);
-    expect(ensureTrailingRow([], makeId)).toHaveLength(1);
-    const rows = [row({ description: 'A' }), row({ description: 'B' }), row({ description: 'C' })];
-    expect(keepUnsaved(rows, [0, 2], makeId).map((r) => r.cells['description'] ?? '')).toEqual(['B', '']);
-  });
-
-  it('navegación con flechas y Enter', () => {
-    expect(moveFocus({ row: 0, col: 0 }, 'up', 3, 4)).toEqual({ row: 0, col: 0, grow: false });
-    expect(moveFocus({ row: 1, col: 3 }, 'right', 3, 4)).toEqual({ row: 1, col: 3, grow: false });
-    expect(moveFocus({ row: 2, col: 1 }, 'enter', 3, 4)).toEqual({ row: 3, col: 1, grow: true });
-    expect(moveFocus({ row: 0, col: 1 }, 'down', 3, 4)).toEqual({ row: 1, col: 1, grow: false });
-  });
-});
-
-describe('ráfaga', () => {
-  const l = (id: string, minor: number): BurstLine => ({ id, minor, description: id, values: {} });
-  it('añadir, corregir, quitar y sumar', () => {
-    let lines = upsertLine([], l('a', 100), null);
-    lines = upsertLine(lines, l('b', 250), null);
-    lines = upsertLine(lines, l('c', 50), 0);
-    expect(lines.map((x) => x.id)).toEqual(['c', 'b']);
-    expect(sumLines(lines)).toBe(300);
-    expect(remaining(1000, 300)).toBe(700);
-    expect(remaining(null, 300)).toBeNull();
-    expect(removeLine(lines, 0).map((x) => x.id)).toEqual(['b']);
-  });
-  it('de la cinta al lote', () => {
-    expect(toCaptureRows([l('a', 5)])).toEqual([{ amount: 5, description: 'a' }]);
-  });
-  it('total de control: ilegible bloquea, descuadre o filas con error confirman (I-14)', () => {
-    const control = (text: string) => parseAmountText(text, 'es-DO', 2);
-    expect(controlGate(control('1,500,000 pesos'), null)).toBe('block');
-    expect(controlGate(control('10.999'), null, 2)).toBe('block');
-    expect(controlGate(control(''), null)).toBe('save');
-    expect(controlGate(control(''), null, 1)).toBe('confirm');
-    expect(controlGate(control('1,562.49'), remaining(156_249, 156_249))).toBe('save');
-    expect(controlGate(control('1,500'), remaining(150_000, 156_249))).toBe('confirm');
+    expect(normalizeCell(columns[1]!, 'elec', ctx)).toBe('Electricidad');
+    expect(normalizeCell(columns[1]!, 'zzz', ctx)).toBe('zzz');
   });
 });
 

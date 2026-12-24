@@ -130,3 +130,67 @@ test('anular números perdidos pregunta antes, diciendo cuáles', async ({ page,
   await expect(ask).toBeHidden();
   await expect(form.getByRole('textbox', { name: 'Primer número' })).toHaveValue('B0100000981');
 });
+
+test('factura nueva: la hoja donde se escribe no se recorta', async ({ page, colmado }) => {
+  await go(page, `/e/${colmado}/facturas/nueva`);
+  const notes = page.getByRole('textbox', { name: 'Nota al pie de los conceptos' });
+  await notes.scrollIntoViewIfNeeded();
+  await expect(notes).toBeInViewport();
+});
+
+test('lo escrito en una factura y en los datos del negocio no se corta', async ({ page, colmado: _, mobile }) => {
+  const ws = await space(page, 'Estudio Creativo Brisa, SRL');
+  const whole = (el: Element) => [el, ...el.querySelectorAll('*')].every((n) => n.scrollWidth <= n.clientWidth + 1);
+  await go(page, `/e/${ws}/facturas/nueva`);
+  await page.getByRole('combobox', { name: 'Descripción' }).first().fill('Logo nuevo');
+  await page.getByRole('textbox', { name: 'Precio' }).first().fill('2450');
+  const tax = page.getByRole('group', { name: 'Concepto 1' }).getByRole('combobox', { name: 'Impuesto' });
+  await expect(tax).toContainText('Exento de ITBIS');
+  expect(await tax.evaluate(whole)).toBe(true);
+  // Sí o no, con la casilla del resto de los formularios.
+  await expect(page.getByRole('checkbox', { name: 'Los precios ya llevan el impuesto' })).toBeVisible();
+
+  await go(page, `/e/${ws}/ajustes/documentos`);
+  const address = page.getByRole('textbox', { name: 'Dirección' });
+  await expect(address).toHaveValue(/Santiago de los Caballeros/);
+  expect(await address.evaluate((el) => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight)).toBe(true);
+  if (!mobile) return;
+  // Intro guarda: la dirección es un solo texto, aunque ocupe dos renglones.
+  await address.press('End');
+  await address.press('Enter');
+  await expect(address).not.toHaveValue(/\n/);
+});
+
+test('deuda nueva: quien se elige dice lo que ya te debe, también si se apunta lo que le debes', async ({ page, colmado, mobile }) => {
+  await go(page, `/e/${colmado}/deudas/nueva?lado=owe`);
+  const form = sheet(page, mobile, 'Nueva deuda');
+  const who = form.getByRole('combobox', { name: 'Persona', exact: true });
+  await who.fill('Julio');
+  const julio = page.getByRole('option', { name: /Julio, el del taller/ });
+  await expect(julio).toContainText(/debe\s*RD\$3,400\.00/);
+  await julio.click();
+  await expect(form.getByText('Te debe RD$3,400.00')).toBeVisible();
+});
+
+
+test('deuda nueva: «Me deben» viene marcado, y «Debo» si se llega desde lo que debes', async ({ page, colmado, mobile }) => {
+  await go(page, `/e/${colmado}/deudas/nueva`);
+  await expect(sheet(page, mobile, 'Nueva deuda').getByRole('radio', { name: 'Me deben' })).toBeChecked();
+
+  await go(page, `/e/${colmado}/deudas?lado=owe`);
+  await page.getByRole('button', { name: 'Nueva deuda' }).first().click();
+  await expect(sheet(page, mobile, 'Nueva deuda').getByRole('radio', { name: 'Debo' })).toBeChecked();
+});
+
+test('deuda nueva: el foco va donde se escribe, y con el dedo no salta el teclado para elegir', async ({ page, colmado, mobile }) => {
+  await go(page, `/e/${colmado}/deudas/nueva`);
+  const form = sheet(page, mobile, 'Nueva deuda');
+  const who = form.getByRole('combobox', { name: 'Persona' });
+  await expect(who).toBeVisible();
+  if (mobile) await expect(page.locator(':is(input, textarea):focus')).toHaveCount(0);
+  else await expect(who).toBeFocused();
+
+  // Pedida otra con la hoja abierta, empieza de cero: con el qué ya puesto, lo que falta es la cifra.
+  await go(page, `/e/${colmado}/deudas/nueva?lado=owe&que=Nevera`);
+  await expect(sheet(page, mobile, 'Nueva deuda').getByRole('textbox', { name: 'Monto' })).toBeFocused();
+});

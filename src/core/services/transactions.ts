@@ -9,11 +9,12 @@
 // Todo error previsible sale como DomainError ANTES de escribir: nunca dejamos que un UNIQUE o un CHECK
 // del esquema llegue como SqlError.
 import type { FillContext, Habit } from '../autofill';
-import { DomainError } from '../errors';
+import { DomainError, isDomainError, type ErrorCode } from '../errors';
 import { looksLikeVoucher } from '../fiscal/voucher';
 import { batchBalanced } from '../facts';
 import { assertOpenDates, closedThrough } from '../integrity/period';
 import { Money } from '../money';
+import { paperSum, type PaperItem, type PaperMode } from '../paper-sum';
 import type { Pace } from '../pace';
 import { ROWS_PER_TRIP, runSeries, type SqlExecutor, type SqlStep } from '../ports';
 import {
@@ -56,6 +57,7 @@ import { lastValuesOf, loadFillContext, loadHabits } from './habits';
 import { kinSql, receiptHeadSql } from './receipts';
 import { OPENING_DESCRIPTION, type OpeningInput } from './accounts';
 import { diffTransaction, transactionHistory, type AuditRecordInput } from './audit';
+import type { ControlMeta } from './batch-paper';
 import { accountMoney } from './balances';
 import { applyEffects, applyRules, inheritLinks, linksOf, NO_LINKS, rulesFor, type MovementLinks } from './movement-guard';
 import {
@@ -149,10 +151,17 @@ export interface CreateManyInput {
     source: Batch['source'];
     accountId: Id | null;
     label: string;
+    /** El total del papel. Negativo solo con `mode: 'net'`: una mezcla en la que salió más de lo que entró. */
     controlTotalMinor?: Minor | null;
     controlMismatchAccepted?: boolean;
-    meta?: unknown;
+    /** Qué suma el papel (core/paper-sum.ts). Sin decirlo, lo de siempre. */
+    mode?: PaperMode;
+    /** Guardar aunque no cuadre y sin darlo por aceptado: quedaron filas fuera. */
+    keepMismatch?: boolean;
+    meta?: Record<string, unknown>;
   };
+  /** Borradores, por su posición, que se anotan en el lote y no están en el papel (el 0.15 % del banco). */
+  aside?: readonly number[];
   drafts: CreateManyDraft[];
   voids?: Array<{ index: number; reason: string }>; // demo: anulados creíbles
   audit: { action: 'batch_create' | 'import' | 'demo_seed'; message: string; params?: unknown };
@@ -417,25 +426,41 @@ function normalizeItem(draft: CreateManyDraft | TxDraft | TransferDraft, ids: Uo
   return { type: 'tx', rawValues, taxInputs: draft.taxes ?? [], rows: [{ ...leg, ...base, id: ids.next(), transferGroupId: null }] };
 }
 
+/** Las reglas de un elemento nuevo, sin consultar nada; deja sus comprobantes en limpio y sus impuestos calculados. */
+function assertItem(ctx: WorkspaceContext, it: PendingItem, opts: { inherited?: boolean } = {}): void {
+  if (it.type === 'transfer' && it.rows[0]!.accountId === it.rows[1]!.accountId) {
+    throw new DomainError('transfer_same_account', { accountId: it.rows[0]!.accountId });
+  }
+  for (const row of it.rows) {
+    assertLeg(ctx, row, { isNew: true, rawValues: it.rawValues, ...(opts.inherited === true ? { previousValues: row.values } : {}) });
+    row.values = canonicalVouchers(ctx, row.values);
+    row.taxes = resolveTaxes({ ...row, taxes: it.taxInputs }, ctx.taxes);
+  }
+}
+
+/** ¿Entraría? Las mismas reglas que al escribirlo, sin escribir: el motivo, o `null`. */
+export function draftProblem(ctx: WorkspaceContext, draft: CreateManyDraft): ErrorCode | null {
+  try {
+    assertItem(ctx, normalizeItem(draft, { next: () => '' }));
+    return null;
+  } catch (error) {
+    if (isDomainError(error)) return error.code;
+    throw error;
+  }
+}
+
 /** Valida todos los elementos en memoria sobre `ctx` y calcula sus impuestos; devuelve qué cuentas piden saldo inicial. */
 function validateItemsInContext(ctx: WorkspaceContext, items: readonly PendingItem[], opts: { inherited?: boolean } = {}): Set<Id> {
   const openingAccounts = new Set<Id>();
   items.forEach((it, index) => {
     try {
-      if (it.type === 'transfer' && it.rows[0]!.accountId === it.rows[1]!.accountId) {
-        throw new DomainError('transfer_same_account', { accountId: it.rows[0]!.accountId });
-      }
       if (it.type === 'opening') {
         const row = it.rows[0]!;
         if (row.direction !== 'in' && row.direction !== 'out') throw new DomainError('invalid_amount', { direction: row.direction });
         if (openingAccounts.has(row.accountId)) throw new DomainError('opening_exists', { accountId: row.accountId });
         openingAccounts.add(row.accountId);
       }
-      for (const row of it.rows) {
-        assertLeg(ctx, row, { isNew: true, rawValues: it.rawValues, ...(opts.inherited === true ? { previousValues: row.values } : {}) });
-        row.values = canonicalVouchers(ctx, row.values);
-        row.taxes = resolveTaxes({ ...row, taxes: it.taxInputs }, ctx.taxes);
-      }
+      assertItem(ctx, it, opts);
     } catch (error) {
       if (error instanceof DomainError && items.length > 1) throw new DomainError(error.code, { ...error.details, index });
       throw error;
@@ -667,6 +692,52 @@ export interface InsertBatchResult {
   sumMinor: Minor;
 }
 
+/** Las líneas del papel que van a ser estos borradores: lo anulado al nacer no está. */
+function paperOfItems(items: readonly PendingItem[], aside: ReadonlySet<number>): PaperItem[] {
+  return items.flatMap((it, index): PaperItem[] => {
+    const [row, other] = it.rows;
+    if (row === undefined || row.status !== 'active') return [];
+    const flag = aside.has(index) ? { aside: true } : {};
+    const { amountMinor, accountId, direction } = row;
+    if (it.type === 'transfer') return [{ kind: 'transfer', fromAccountId: accountId, toAccountId: other!.accountId, amountMinor, ...flag }];
+    return [{ kind: row.kind as Exclude<TxKind, 'transfer'>, direction, accountId, amountMinor, ...flag }];
+  });
+}
+
+/** Saldo final negativo por cuenta (una consulta, y solo si alguna cuenta baja: las que suben no avisan). */
+async function warnLowBalances(ctx: Pick<UowCtx, 'tx' | 'clock' | 'warn'>, rows: readonly PendingRow[]): Promise<void> {
+  const deltas = new Map<Id, Minor>();
+  for (const r of rows) {
+    if (r.status !== 'active' || r.date > ctx.clock.today()) continue;
+    deltas.set(r.accountId, Money.add(deltas.get(r.accountId) ?? 0, Money.signed(r.amountMinor, r.direction)));
+  }
+  const accountIds = [...deltas.keys()].filter((id) => (deltas.get(id) ?? 0) < 0);
+  if (accountIds.length === 0) return;
+  for (const m of (await accountMoney(ctx.tx, accountIds, ctx.clock.today())).values()) {
+    for (const w of lowBalance(m, m.balanceMinor)) ctx.warn(w);
+  }
+}
+
+/** Más movimientos en un lote que ya existe: las mismas reglas que al crearlo, y las líneas para su historial. */
+export async function appendToBatch(
+  ctx: Pick<UowCtx, 'tx' | 'clock' | 'ids' | 'touch' | 'warn'>,
+  workspaceId: Id,
+  batchId: Id,
+  drafts: readonly CreateManyDraft[],
+): Promise<Pick<InsertBatchResult, 'ids' | 'transactions'> & { changes: AuditRecordInput['changes'] }> {
+  const ws = await loadWorkspaceContext(ctx.tx, workspaceId);
+  const items = drafts.map((d) => normalizeItem(d, ctx.ids));
+  await assertItems(ctx.tx, ws, items);
+  const rows = items.flatMap((it) => it.rows);
+  const records = await insertRows(ctx, ws, rows, batchId);
+  await warnLowBalances(ctx, rows);
+  return {
+    ids: items.map((it) => it.rows[0]!.id),
+    transactions: toTransactions(records, rows),
+    changes: records.map((r, i) => ({ entityId: r.id, path: '*', new: snapshot(r, rows[i]!) })),
+  };
+}
+
 /** Un lote ya comprobado y calculado, sin escribir. */
 export interface PlannedBatch {
   batchId: Id;
@@ -691,25 +762,11 @@ export async function planBatch(
   if (input.drafts.length === 0) throw new DomainError('batch_empty');
   if (input.batch.accountId !== null) {
     await resolveForeignAccounts(ctx.tx, ws, [input.batch.accountId]);
-    assertAccount(ws, input.batch.accountId, { isNew: true });
+    // Que la cuenta se pueda usar lo exige cada fila que la use; aquí solo, que sea de este espacio.
+    assertAccount(ws, input.batch.accountId, { isNew: false });
   }
   const items = input.drafts.map((d) => normalizeItem(d, ctx.ids));
   await assertItems(ctx.tx, ws, items);
-
-  const sumMinor = sumAmountsOrThrow(items.map((it) => it.rows[0]!.amountMinor));
-  const control = input.batch.controlTotalMinor ?? null;
-  let mismatch = false;
-  if (control !== null) {
-    assertAmount(control, { field: 'controlTotalMinor' });
-    mismatch = control !== sumMinor;
-    if (mismatch && input.batch.controlMismatchAccepted !== true) {
-      throw new DomainError('control_total_mismatch', {
-        sumMinor,
-        controlTotalMinor: control,
-        differenceMinor: Money.sub(sumMinor, control),
-      });
-    }
-  }
   for (const v of input.voids ?? []) {
     const item = items[v.index];
     if (!Number.isInteger(v.index) || item === undefined) throw new DomainError('not_found', { entity: 'draft', index: v.index });
@@ -720,6 +777,31 @@ export async function planBatch(
     }
   }
 
+  const mode = input.batch.mode ?? 'net';
+  const control = input.batch.controlTotalMinor ?? null;
+  if (control !== null) {
+    assertAmount(Math.abs(control), { field: 'controlTotalMinor' });
+    if (control < 0 && mode !== 'net') throw new DomainError('invalid_amount', { field: 'controlTotalMinor' });
+  }
+  const aside = new Set(input.aside ?? []);
+  const sumMinor = paperSum(paperOfItems(items, aside), input.batch.accountId, mode).sumMinor;
+  const mismatch = control !== null && control !== sumMinor;
+  if (mismatch && input.batch.controlMismatchAccepted !== true && input.batch.keepMismatch !== true) {
+    throw new DomainError('control_total_mismatch', {
+      sumMinor,
+      controlTotalMinor: control,
+      differenceMinor: Money.sub(sumMinor, control),
+    });
+  }
+  const asideIds = [...aside].flatMap((i) => items[i]?.rows.map((r) => r.id) ?? []);
+  const remember: ControlMeta = {
+    mode,
+    ...(control !== null && control < 0 ? { negative: true } : {}),
+    ...(mismatch && input.batch.controlMismatchAccepted === true ? { accepted: [sumMinor] } : {}),
+    ...(asideIds.length > 0 ? { aside: asideIds } : {}),
+  };
+  const meta = control === null && mode === 'net' && asideIds.length === 0 ? (input.batch.meta ?? null) : { ...input.batch.meta, control: remember };
+
   const batchId = ctx.ids.next();
   const record: BatchRecord = {
     id: batchId,
@@ -727,9 +809,9 @@ export async function planBatch(
     account_id: input.batch.accountId,
     source: input.batch.source,
     label: input.batch.label ?? '',
-    control_total_minor: control,
+    control_total_minor: control === null ? null : Math.abs(control),
     control_mismatch_accepted: mismatch && input.batch.controlMismatchAccepted === true ? 1 : 0,
-    meta: input.batch.meta === undefined ? null : toJson(input.batch.meta),
+    meta: meta === null ? null : toJson(meta),
     created_at: ctx.clock.now().toISOString(),
   };
   return { batchId, record, control, sumMinor, items, rows: items.flatMap((it) => it.rows) };
@@ -760,18 +842,8 @@ export async function insertBatch(
   const batchStep: SqlStep = { sql: insertSql('batches'), params: recordValues('batches', record) };
   const records = await insertRows(ctx, ws, rows, batchId, [batchStep], 'each', pace);
 
-  // Saldo final negativo por cuenta (una consulta, y solo si alguna cuenta baja: las que suben no avisan).
-  const deltas = new Map<Id, Minor>();
-  for (const r of has.rowWarnings === true ? [] : rows) {
-    if (r.status !== 'active' || r.date > ctx.clock.today()) continue;
-    deltas.set(r.accountId, Money.add(deltas.get(r.accountId) ?? 0, Money.signed(r.amountMinor, r.direction)));
-  }
-  const accountIds = [...deltas.keys()].filter((id) => (deltas.get(id) ?? 0) < 0);
-  if (accountIds.length > 0) {
-    for (const m of (await accountMoney(ctx.tx, accountIds, ctx.clock.today())).values()) {
-      for (const w of lowBalance(m, m.balanceMinor)) ctx.warn(w);
-    }
-  }
+  // Quien avisa fila por fila ya miró los saldos: una ida menos.
+  if (has.rowWarnings !== true) await warnLowBalances(ctx, rows);
 
   return {
     batchId,

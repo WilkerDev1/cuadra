@@ -3,6 +3,7 @@ import { isOpenAccount } from '../../../core';
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { useAccounts, useWorkspaceId } from '../../../app/data/hooks';
+import { useAskedFor } from '../../../app/registry/sheet';
 import { queryDefs } from '../../../app/data/queryDefs';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { useT } from '../../../i18n';
@@ -16,6 +17,10 @@ import { defaultPair, openingPair } from '../logic/transfer';
 import '../capture.css';
 
 export function Component() {
+  return <Transfer key={useAskedFor()} />;
+}
+
+function Transfer() {
   const t = useT('capture');
   const [search] = useSearchParams();
   const ws = useWorkspaceId();

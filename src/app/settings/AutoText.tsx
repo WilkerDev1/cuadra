@@ -15,6 +15,8 @@ export interface AutoTextProps extends Omit<InputProps, 'value' | 'onChange' | '
   half?: FieldProps['half'];
   /** Varias líneas: Intro baja de línea y se guarda al salir. */
   multiline?: boolean;
+  /** Un solo texto que no se corta: sigue en el renglón de abajo. Intro guarda, como en un campo de una línea. */
+  wrap?: boolean;
 }
 
 interface AutoSave extends Pick<AutoTextProps, 'value' | 'onSave'> {
@@ -84,11 +86,30 @@ export function useAutoText({ value, check, onSave, onKeyDown, onBlur, onDraft }
 }
 
 /** Un texto que se guarda solo: al salir del campo o con Intro. Esc deja lo que había. */
-export function AutoText({ label, help, value, check, onSave, onDraft, half, multiline = false, onKeyDown, onBlur, ...rest }: AutoTextProps) {
+export function AutoText({ label, help, value, check, onSave, onDraft, half, multiline = false, wrap = false, onKeyDown, onBlur, ...rest }: AutoTextProps) {
   const { error, input, write, commit, reset } = useAutoText({ value, check, onSave, onKeyDown, onBlur, onDraft });
   return (
     <Field label={label} help={help} error={error ?? undefined} {...(half === undefined ? {} : { half })}>
-      {multiline ? (
+      {wrap ? (
+        <Textarea
+          className="ui-textarea--wrap"
+          value={input.value}
+          maxLength={rest.maxLength}
+          autoComplete={rest.autoComplete ?? 'off'}
+          enterKeyHint="done"
+          onChange={(e) => write(e.currentTarget.value.replace(/\s*\n\s*/g, ' '))}
+          onBlur={() => void commit()}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              void commit();
+            } else if (e.key === 'Escape' && input.value !== value) {
+              e.preventDefault();
+              reset();
+            }
+          }}
+        />
+      ) : multiline ? (
         <Textarea
           value={input.value}
           maxLength={rest.maxLength}

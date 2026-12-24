@@ -233,6 +233,23 @@ function casesFor(): Cases {
       spaceProfile: each((w) => queryDefs.spaceProfile(w.id)),
       accounts: each((w) => [queryDefs.accounts(w.id), queryDefs.accounts(w.id, { includeArchived: true, asOf: RANGE.to })]),
       accountsOverview: each((w) => queryDefs.accountsOverview(w.id)),
+      search: each((w) => [{ text: 'luz' }, { text: 'a 500' }, { text: 'caja 2 marzo' }, { text: 'de', only: 'contact' as const }].map((input) => queryDefs.search(w.id, input))),
+      searchRecent: each((w) =>
+        queryDefs.searchRecent(w.id, [
+          ...w.txs.slice(0, 3).map((id) => ({ kind: 'transaction' as const, id })),
+          ...w.contacts.slice(0, 2).map((id) => ({ kind: 'contact' as const, id })),
+          { kind: 'account', id: w.accounts[0]!.id },
+          ...w.debts.slice(0, 1).map((id) => ({ kind: 'debt' as const, id })),
+          ...w.invoices.slice(0, 1).map((id) => ({ kind: 'invoice' as const, id })),
+          ...w.schedules.slice(0, 1).map((id) => ({ kind: 'schedule' as const, id })),
+          ...w.goals.slice(0, 1).map((id) => ({ kind: 'goal' as const, id })),
+          ...w.sans.slice(0, 1).map((id) => ({ kind: 'san' as const, id })),
+          ...w.views.slice(0, 1).map((id) => ({ kind: 'report' as const, id })),
+        ]),
+      ),
+      searchFrequent: each((w) => queryDefs.searchFrequent(w.id)),
+      searchDue: each((w) => w.schedules.map((id) => queryDefs.searchDue(w.id, id, TODAY))),
+      namesakes: each((w) => [null, TODAY].map((day) => queryDefs.namesakes(w.id, { name: 'luz', kind: 'expense', day }))),
       archiveCheck: forAccount((w, id) => queryDefs.archiveCheck(w.id, id)),
       cashExpected: forAccount((w, id) => queryDefs.cashExpected(w.id, id)),
       cashCompare: each((w) => w.accounts.filter((a) => a.type !== 'card').flatMap((a) => [queryDefs.cashCompare(w.id, a.id, 100), queryDefs.cashCompare(w.id, a.id, 100_000_00)])),
@@ -367,7 +384,16 @@ function casesFor(): Cases {
       optionCounts: each((w) => captureDefs.optionCounts(w.id, field(w, 'category').id, 'expense')),
       duplicate: each((w) => w.txs.filter((_, i) => i < 8).map((id) => def(['capture.duplicate', w.id, id], captureDefs.duplicate(w.id, id).tables, (c) => captureDefs.duplicate(w.id, id).fn(c).catch(() => null)))),
       reviewCheck: each((w) => captureDefs.reviewCheck(w.id, [draft(w), null])),
-      preview: each((w) => captureDefs.preview(w.id, { workspaceId: w.id, accountId: w.accounts[0]!.id, kind: 'expense', date: TODAY, rows: [{ amount: '10', description: 'Gasto de ejemplo' }] })),
+      // Uno nuevo, y completar cada lote que haya (los de un extracto no se completan ni se repiten: dan error).
+      batchPreview: each((w) =>
+        [undefined, ...w.batches].map((batchId) => {
+          const d = captureDefs.batchPreview(w.id, { workspaceId: w.id, accountId: w.accounts[0]!.id, kind: 'expense', date: TODAY, ...(batchId === undefined ? {} : { batchId }), rows: [{ amount: '10', description: 'Gasto de ejemplo' }] });
+          return def(['capture.batchPreview', w.id, batchId ?? null], d.tables, (c) => d.fn(c).catch(() => null));
+        }),
+      ),
+      batch: each((w) => w.batches.map((id) => captureDefs.batch(w.id, id))),
+      batchRepeat: each((w) => w.batches.map((id) => def(['capture.batchRepeat', w.id, id], captureDefs.batchRepeat(w.id, id, TODAY).tables, (c) => captureDefs.batchRepeat(w.id, id, TODAY).fn(c).catch(() => null)))),
+      batchRecurring: each((w) => captureDefs.batchRecurring(w.id)),
     },
     settingsDefs: {
       optionUses: each((w) => w.fields.map((f) => settingsDefs.optionUses(w.id, f.id))),

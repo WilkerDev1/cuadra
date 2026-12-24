@@ -14,6 +14,7 @@ interface Row {
   id: string;
   path: string;
   name: string;
+  formerName?: string | undefined;
   taxId: string;
   phone: string;
   owed: Minor;
@@ -28,7 +29,7 @@ const balance = (b: ContactBalance) => ({ owed: b.owedMinor, owedLate: b.owedOve
 
 /** Todos y, si hay deudas de nadie, su renglón: sin él la tabla no suma lo que dice su pie. */
 export function peopleRows({ items, unnamed }: Pick<ContactList, 'items' | 'unnamed'>, whole: boolean): Row[] {
-  const rows = items.map((c): Row => ({ id: c.id, path: `personas/${c.id}`, name: c.name, taxId: c.taxId === null ? '' : formatTaxId(c.taxId), phone: c.phone, ...balance(c), last: c.lastDate }));
+  const rows = items.map((c): Row => ({ id: c.id, path: `personas/${c.id}`, name: c.name, formerName: c.formerName, taxId: c.taxId === null ? '' : formatTaxId(c.taxId), phone: c.phone, ...balance(c), last: c.lastDate }));
   const loose = whole && unnamed.owedMinor + unnamed.oweMinor > 0;
   return loose ? [...rows, { id: LOOSE, path: `deudas?lado=${unnamed.oweMinor > 0 ? 'owe' : 'owed'}`, name: tGlobal('contacts.unnamed'), taxId: '', phone: '', ...balance(unnamed), last: null }] : rows;
 }
@@ -73,7 +74,11 @@ export function PeopleTable({ list, whole, selected }: { list: ContactList; whol
   });
   const { totals } = list;
   const columns: TableColumn<Row>[] = [
-    { key: 'name', header: t('contacts.col.name'), grow: true, footer: t('contacts.table.total'), sortBy: (r) => r.name, render: (r) => <a className="ppl-link truncate" {...linkIn(open(r.path))}>{r.name}</a> },
+    { key: 'name', header: t('contacts.col.name'), grow: true, footer: t('contacts.table.total'), sortBy: (r) => r.name, render: (r) => (
+      <a className={r.formerName === undefined ? 'ppl-link truncate' : 'ppl-link'} {...linkIn(open(r.path))}>
+        {r.name}{r.formerName === undefined ? null : <span className="ppl-was">{t('contacts.formerly', { name: r.formerName })}</span>}
+      </a>
+    ) },
     { key: 'taxId', header: t('contacts.col.taxId'), numeric: true, align: 'start', sortBy: (r) => r.taxId || null, render: (r) => r.taxId },
     { key: 'phone', header: t('contacts.phone'), sortBy: (r) => r.phone || null, render: (r) => r.phone },
     sum('owed', t('contacts.side.owed'), totals.owedMinor),

@@ -10,7 +10,7 @@ const sheet = (page: Page) => page.getByRole('dialog');
 const COLMADO = 'Colmado La Esquina';
 const STUDIO = 'Estudio Creativo Brisa, SRL';
 
-test('conectar, verlo llegar, cambiar qué lee y quitarlo', async ({ page, mobile }) => {
+test('conectar, verlo llegar, cambiar qué lee y quitarlo', async ({ page }) => {
   const desktop = await asDesktop(page);
   const ws = /\/e\/([\w-]+)/.exec(page.url())![1]!;
   // Nadie ha conectado nada: la puerta ni se abre.
@@ -48,13 +48,15 @@ test('conectar, verlo llegar, cambiar qué lee y quitarlo', async ({ page, mobil
   // Qué salió: una línea por pregunta, con lo que se llevó.
   await main(page).getByRole('link', { name: /^Claude\s*Conectada/ }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Claude' })).toBeVisible();
-  // El marco de Ajustes sigue ahí, con su menú.
-  await expect(page.getByRole('navigation').getByRole('link', { name: mobile ? 'Más' : 'Ajustes' })).toBeVisible();
+  // El marco sigue en Ajustes, también en la barra del teléfono.
+  await expect(page.getByRole('navigation').getByRole('link', { name: 'Ajustes' })).toBeVisible();
   const out = main(page).getByRole('region', { name: 'Qué salió' });
-  await expect(out.getByRole('listitem').filter({ hasText: 'Qué puede leer' })).toContainText('1 dato');
+  // El día también es un elemento de la lista y lleva dentro sus filas: la fila es el último que lo contiene.
+  const row = (text: string) => out.getByRole('listitem').filter({ hasText: text }).last();
+  await expect(row('Qué puede leer')).toContainText('1 dato');
   // De una suma se dice qué miró con palabras de cualquiera y que solo salió el resultado.
   expect((await desktop.ask(key, { do: 'call', tool: 'resumir_dinero', input: {} })).code).toBe(0);
-  await expect(out.getByRole('listitem').filter({ hasText: 'Cuánto entró y salió' })).toContainText('Solo el resultado');
+  await expect(row('Cuánto entró y salió')).toContainText('Solo el resultado');
   await expect(main(page).getByText('1 dato en 2 consultas')).toBeVisible();
 
   // El último espacio no se apaga; otro se añade al momento y se puede deshacer.

@@ -12,7 +12,7 @@ import { takeFile } from '../../../app/state/openedFile';
 import { useT } from '../../../i18n';
 import { formatDate, formatPeriod } from '../../../i18n/format';
 import { Banner, Button, DoneMark, EmptyState, Field, FieldGroup, Input, List, ListItem, PageHeader, Skeleton } from '../../../ui';
-import { ReviewAccept } from '../components/ReviewAccept';
+import { reviewHead, ReviewAccept } from '../components/ReviewAccept';
 import { useLeftText } from '../components/useLeftText';
 import '../review.css';
 
@@ -138,6 +138,7 @@ export function Component() {
   return (
     <div className="rev rev--root" onDragOver={(e) => e.dataTransfer.types.includes('Files') && e.preventDefault()} onDrop={drop}>
       <input ref={picker} type="file" accept={BACKUP_ACCEPT} className="visually-hidden" tabIndex={-1} aria-hidden="true" onChange={(e: ChangeEvent<HTMLInputElement>) => void take(e.target.files?.[0])} />
+      {view.kind === 'applied' ? null : <PageHeader {...(view.kind === 'review' ? reviewHead(view.preview, t) : { title: t('review.open.title') })} />}
       {view.kind === 'review' ? (
         <ReviewAccept
           preview={view.preview}
@@ -152,7 +153,6 @@ export function Component() {
         <Applied {...view} />
       ) : (
         <>
-          <PageHeader title={t('review.open.title')} />
           {view.kind === 'idle' ? (
             <EmptyState
               message={t('review.open.message')}

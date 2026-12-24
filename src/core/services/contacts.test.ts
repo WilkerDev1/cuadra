@@ -211,6 +211,19 @@ describe('lo suyo', () => {
   });
 });
 
+describe('buscar por el nombre de antes', () => {
+  it('quien se juntó con otra ficha aparece por su nombre de antes y lo dice', async () => {
+    const [a, b] = [await add('Julito del taller'), await add('Julio Peralta')];
+    await t.cuadra.fields.mergeOptions(a.id, b.id);
+    expect((await C().list(ws, { text: 'julito' })).items).toMatchObject([{ id: b.id, name: 'Julio Peralta', formerName: 'Julito del taller' }]);
+    // Si ya se la encuentra por lo que es ahora, no hay nada que aclarar.
+    expect((await C().list(ws, { text: 'julio' })).items[0]).not.toHaveProperty('formerName');
+    expect((await C().list(ws)).items[0]).not.toHaveProperty('formerName');
+    await C().unmerge(a.id);
+    expect((await C().list(ws, { text: 'julito' })).items).toMatchObject([{ id: a.id }]);
+  });
+});
+
 describe('deshacer haberlas juntado', () => {
   const field = async () => (await t.cuadra.fields.list(ws))[0]!.id;
   const paid = async (who: Id, date = '2026-06-01') => (await t.cuadra.transactions.create({ accountId: caja, kind: 'income', amountMinor: 10, date, description: 'x', values: { [await field()]: { type: 'list', optionId: who } } })).value.id;

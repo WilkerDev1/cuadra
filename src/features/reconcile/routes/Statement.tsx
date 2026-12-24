@@ -1,15 +1,16 @@
 // Una conciliación: la mesa mientras está abierta y, terminada, lo mismo en lectura.
 import { useEffect, useRef } from 'react';
 import { useParams } from 'react-router';
+import { Pencil, Trash2 } from 'lucide-react';
 import { useWorkspaceId } from '../../../app/data/hooks';
 import { queryDefs } from '../../../app/data/queryDefs';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { useGo } from '../../../app/registry/navigation';
 import { useT } from '../../../i18n';
-import { Banner, Button, EmptyState, Skeleton } from '../../../ui';
-import { Desk } from '../components/Desk';
-import { Done } from '../components/Done';
-import { Head } from '../components/Head';
+import { Banner, Button, EmptyState, Menu, Skeleton } from '../../../ui';
+import { Desk, type DeskHandle } from '../components/Desk';
+import { Done, DoneExport } from '../components/Done';
+import { accountOf, Head, usePaused } from '../components/Head';
 import '../reconcile.css';
 
 export function Component() {
@@ -31,14 +32,37 @@ export function Component() {
     });
     return () => cancelAnimationFrame(frame);
   }, [status]);
-  if (v !== undefined && v.statement.workspaceId === ws && v.statement.status !== 'discarded') return v.statement.status === 'open' ? <Desk key={v.statement.id} view={v} /> : <Done key={v.statement.id} view={v} />;
+  const shown = v !== undefined && v.statement.workspaceId === ws && v.statement.status !== 'discarded' ? v : null;
+  const open = shown?.statement.status === 'open';
+  const paused = usePaused(v);
+  const desk = useRef<DeskHandle>(null);
 
   const account = v?.statement.workspaceId === ws ? `/e/${ws}/cuentas/${v.statement.accountId}` : null;
   const missing = v !== undefined || query.error?.code === 'not_found';
+  const title =
+    shown !== null
+      ? t(open ? 'reconciliation.titleOf' : 'reconciliation.titleDone', { name: shown.accountName })
+      : account === null || v === undefined
+        ? t('reconciliation.title')
+        : t('reconciliation.titleOf', { name: v.accountName });
+  const actions =
+    shown === null ? undefined : !open ? (
+      <DoneExport view={shown} />
+    ) : paused !== null ? undefined : (
+      <Menu
+        label={t('reconciliation.more')}
+        items={[
+          { id: 'fix', label: t('reconciliation.fix'), icon: Pencil, onSelect: () => desk.current?.fix() },
+          { id: 'discard', label: t('reconciliation.discard'), icon: Trash2, tone: 'danger', onSelect: () => desk.current?.discard() },
+        ]}
+      />
+    );
   return (
     <div className="rec">
-      <Head title={account === null || v === undefined ? t('reconciliation.title') : t('reconciliation.titleOf', { name: v.accountName })} to={account ?? `/e/${ws}/cuentas`} />
-      {missing ? (
+      <Head title={title} to={shown !== null ? accountOf(shown) : (account ?? `/e/${ws}/cuentas`)} {...(actions === undefined ? {} : { actions })} />
+      {shown !== null ? (
+        open ? <Desk key={shown.statement.id} ref={desk} view={shown} /> : <Done key={shown.statement.id} view={shown} />
+      ) : missing ? (
         <EmptyState
           message={t(account === null ? 'reconciliation.missing' : 'reconciliation.discarded')}
           {...(account === null ? {} : { action: <Button onClick={() => go(`${account}/conciliar`)}>{t('reconciliation.again')}</Button> })}

@@ -21,8 +21,14 @@ export function Component() {
   const words = useTaxWords();
   const { month, last, setMonth } = useFiscalMonth();
   const q = useTax(taxDefs.month(ws, month ?? last), month !== undefined);
-  if (!isForm(form)) return <EmptyState message={t('taxes.form.unknown')} />;
-  const header = month === undefined ? null : <PageHeader className="tx-formhead" lead={<BackToMonth month={month} />} title={words.name({ key: form })} tools={<MonthStepper label={monthText(month)} onStep={(by) => setMonth(shiftMonth(month, by))} nextDisabled={month >= last} />} />;
+  const header = (
+    <PageHeader
+      className="tx-formhead"
+      title={isForm(form) ? words.name({ key: form }) : t('taxes.title')}
+      {...(month === undefined ? {} : { lead: <BackToMonth month={month} />, tools: <MonthStepper label={monthText(month)} onStep={(by) => setMonth(shiftMonth(month, by))} nextDisabled={month >= last} /> })}
+    />
+  );
+  if (!isForm(form)) return <div className="tx">{header}<EmptyState message={t('taxes.form.unknown')} /></div>;
   if (q.isError) return <div className="tx">{header}<Failed retry={() => void q.refetch()} /></div>;
   if (q.data === undefined) return <div className="tx">{header}<Skeleton rows={6} /></div>;
   const since = q.data.profile?.since;
