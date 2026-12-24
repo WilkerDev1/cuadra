@@ -11,7 +11,7 @@ import importTexts from '../../i18n/es/import';
 import { seedAccount, seedWorkspace } from '../../core/services/movements.testkit';
 import { issueKey } from './components/Rows';
 import { feature } from './index';
-import { assignTarget, byDay, decided, linkExpected, mappingFromTargets, optionsOf, readingOf, shownCell, targetsFromMapping, taxedOf, undone, type Linked, type Reading, type Target } from './logic';
+import { assignTarget, byDay, decided, linkExpected, mappingFromTargets, optionsOf, readingOf, saidFor, shownCell, targetsFromMapping, taxedOf, undone, type Linked, type Reading, type Target } from './logic';
 import { bring, MAX_IMPORT_ROWS, pickSheet, previewOf, readFile, readText, reread, type ReadContext, type Source } from './source';
 
 describe('qué es cada columna', () => {
@@ -172,6 +172,17 @@ describe('reconocer lo que llega', () => {
   };
   const workspaceId = async () => (await ctx.cuadra.accounts.get(ctx.accountId)).workspaceId;
   const inBook = async () => (await ctx.cuadra.queries.listTransactions(await workspaceId(), { filter: {} })).items.map((t) => [t.accountId, t.description]).sort();
+
+  it.each([
+    ['sin fecha en el archivo, vale la escrita', { throughDate: '2026-06-25', throughDeclared: false }, '2026-06-30', [5_000, '2026-06-30']],
+    ['anterior a su última línea, se pregunta', { throughDate: '2026-06-25', throughDeclared: false }, '2026-06-20', [null, null]],
+    ['la misma que dice el archivo', { throughDate: '2026-06-30', throughDeclared: true }, '2026-06-30', [5_000, null]],
+    ['otra que la del archivo, se pregunta', { throughDate: '2026-06-30', throughDeclared: true }, '2026-06-15', [null, null]],
+    ['sin escribir fecha', { throughDate: '2026-06-25', throughDeclared: false }, null, [5_000, null]],
+  ] as const)('el saldo escrito al empezar: %s', (_, read, fecha, [closingMinor, throughDate]) => {
+    expect(saidFor(read, { saldo: '5000', fecha })).toEqual({ closingMinor, throughDate });
+    expect(saidFor(read, null)).toEqual({ closingMinor: null, throughDate: null });
+  });
 
   describe('con las columnas corregidas, se concilia lo que se revisó', () => {
     const table = 'Uno;Dos;Tres;Cuatro\n03/04/2026;Ferretería;100.00;900.00\n05/04/2026;Luz;40.00;860.00\n';

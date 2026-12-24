@@ -490,6 +490,25 @@ describe('anotar lo que falta', () => {
     expect((await R().get(id)).lines.map((l) => [l.state, l.movements.map((m) => m.id)])).toEqual([['pending', []], ['matched', [other]], ['pending', []]]);
   });
 
+  it('deshacer una transferencia que el otro banco ya confirmó la suelta de aquí y no la anula', async () => {
+    const savings = await seedAccount(h, ws, { name: 'Ahorro', type: 'bank' });
+    await opening(1_000_000);
+    await opening(0, '2026-06-01', savings);
+    const from = await start({ source: csv(1_000_000, [['2026-06-10', -40_000, 'TRANSFERENCIA PROPIA'], ['2026-06-11', -2_000, 'COMISION']]) });
+    const [moved, fee] = from.lines.map((l) => l.id) as [Id, Id];
+    const { done } = (await R().record(from.statement.id, [{ lineId: moved, as: 'transfer', otherAccountId: savings }, { lineId: fee }])).value;
+    const into = await start({ accountId: savings, source: csv(0, [['2026-06-10', 40_000, 'DEPOSITO']]) });
+    expect(into.lines[0]!.state).toBe('matched');
+
+    await R().takeBack(from.statement.id, done);
+    expect((await R().get(into.statement.id)).lines[0]!).toMatchObject({ state: 'matched' });
+    expect(await balanceOf(h.driver, savings)).toBe(40_000);
+    const after = await R().get(from.statement.id);
+    const own = done.find((d) => d.lineId === moved)!.transactionIds;
+    expect(after.lines.find((l) => l.id === moved)).toMatchObject({ state: 'pending', proposal: { as: 'match', transactionIds: own } });
+    expect((await T().get(done.find((d) => d.lineId === fee)!.transactionIds[0]!)).status).toBe('voided');
+  });
+
   it('aceptar una pareja que ya no vale lo dice y no anota otra cosa', async () => {
     await opening(1_000_000);
     const fee = await add('2026-06-10', -2_000, 'Cargo');

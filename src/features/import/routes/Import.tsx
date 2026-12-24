@@ -31,7 +31,7 @@ import { FileStep } from '../components/FileStep';
 import { Outcome, type Brought } from '../components/Outcome';
 import { Rows } from '../components/Rows';
 import { RowSheet } from '../components/RowSheet';
-import { mappingFromTargets, optionsOf, outOf, targetsFromMapping, type MapOptions, type Reading, type Showing, type Target } from '../logic';
+import { mappingFromTargets, optionsOf, outOf, saidFor, targetsFromMapping, type MapOptions, type Reading, type Showing, type Target } from '../logic';
 import { bring, pickSheet, readFile, readText, reread, type ReadContext, type ReadFailure, type ReadResult, type Source } from '../source';
 import { useReview } from '../useReview';
 import '../import.css';
@@ -314,13 +314,12 @@ function Bring({ accounts, fields, currency }: { accounts: readonly AccountWithB
       const read = await cuadra.reconciliation.preview(input);
       // Lo escrito al empezar solo vale para esa cuenta y donde el archivo calla.
       const own = params.get('cuenta') === account;
-      const closing = own ? params.get('saldo') : null;
-      const date = (own ? params.get('fecha') : null) as IsoDate | null;
-      const dated: StatementInput = read.throughDate === null && date !== null ? { ...input, throughDate: date } : input;
+      const said = saidFor(read, own ? { saldo: params.get('saldo'), fecha: params.get('fecha') } : null);
+      const dated: StatementInput = said.throughDate === null ? input : { ...input, throughDate: said.throughDate };
       // Sin saldo en el archivo no se da por bueno el que saldría de sumar: se pregunta el que dice el banco.
       if (read.accounts[read.index]?.closingMinor != null) await begin(dated);
-      else if (closing !== null) await begin({ ...dated, closingMinor: Number(closing) });
-      else setAsking({ input, date: read.throughDate ?? date ?? today });
+      else if (said.closingMinor !== null) await begin({ ...dated, closingMinor: said.closingMinor });
+      else setAsking({ input, date: said.throughDate ?? read.throughDate ?? today });
     } catch (error) {
       failedToRead(error);
     } finally {

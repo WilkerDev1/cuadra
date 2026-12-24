@@ -63,6 +63,8 @@ export interface StatementPreview {
   fromDate: IsoDate | null;
   /** null: el archivo no lo dice y hay que pedirlo. Igual con `closingMinor`. */
   throughDate: IsoDate | null;
+  /** `throughDate` la dice el archivo; si no, es la de su última línea y puede quedarse corta. */
+  throughDeclared: boolean;
   openingMinor: Minor | null;
   closingMinor: Minor | null;
   /** Lo que se va a traer, ya sin lo repetido. */
@@ -462,7 +464,7 @@ async function prepare(tx: SqlExecutor, input: StatementInput, today: IsoDate): 
   let parsed: ParsedStatement | null = null;
   let remembered = false;
   const preview: StatementPreview = {
-    accounts: [], index: 0, fromDate: null, throughDate: null, openingMinor: null, closingMinor: null, lines: [], alreadyReconciled: 0, reconciled: [],
+    accounts: [], index: 0, fromDate: null, throughDate: null, throughDeclared: false, openingMinor: null, closingMinor: null, lines: [], alreadyReconciled: 0, reconciled: [],
     skipped: [], notes: [], table: null, remembered: false, flipped: false, otherAccount: false, openStatementId: open?.id ?? null,
   };
   if (input.source !== undefined) {
@@ -514,6 +516,7 @@ async function prepare(tx: SqlExecutor, input: StatementInput, today: IsoDate): 
     preview.lines = fresh;
     preview.fromDate = preview.alreadyReconciled > 0 ? (fresh[0]?.date ?? null) : parsed.fromDate;
     preview.throughDate = parsed.throughDate !== null && parsed.throughDate > addDays(today, 1) ? [today, fresh.at(-1)?.date ?? today].reduce((a, b) => (a > b ? a : b)) : parsed.throughDate;
+    preview.throughDeclared = parsed.throughDeclared;
     // Sin saldos en el archivo, se sigue desde el último que dijo el banco.
     preview.openingMinor = openingMinor ?? (last === undefined ? null : Number(last.closing_minor));
     preview.closingMinor = closingMinor ?? (preview.openingMinor === null ? null : preview.openingMinor + sumOf(fresh));
@@ -622,6 +625,19 @@ async function stillLoose(tx: SqlExecutor, core: Core, ids: readonly Id[]): Prom
   const strange = ids.find((t) => !made.has(t));
   if (strange !== undefined) throw new DomainError('not_found', { entity: 'transaction', id: strange });
   return ids.filter((t) => made.get(t) === false);
+}
+
+/** De esas transferencias, las que el banco de la otra cuenta ya confirmó: existen, así que solo se sueltan de aquí. */
+async function confirmedAcross(tx: SqlExecutor, ids: readonly Id[]): Promise<Id[]> {
+  if (ids.length === 0) return [];
+  const rows = await tx.all<{ id: string }>(
+    `SELECT t.id FROM transactions t
+     JOIN transactions o ON o.transfer_group_id = t.transfer_group_id AND o.id <> t.id
+     JOIN statement_items i ON i.transaction_id = o.id
+     WHERE t.id IN (SELECT value FROM json_each(?))`,
+    [JSON.stringify(ids)],
+  );
+  return rows.map((r) => r.id);
 }
 
 interface Link {
@@ -1076,6 +1092,8 @@ export function createReconciliationService(deps: CoreDeps): ReconciliationServi
           } else if (d.as !== 'match') gone.push(...d.transactionIds);
         }
         made.push(...(await stillLoose(ctx.tx, core, gone)));
+        const kept = await confirmedAcross(ctx.tx, made);
+        for (const t of kept) made.splice(made.indexOf(t), 1);
         const changes: AuditRecordInput['changes'] = [];
         if (made.length > 0) {
           changes.push(...(await voidMovements(ctx, await closedThrough(ctx.tx, core.row.workspace_id), made)));
