@@ -9,3 +9,6 @@ CREATE INDEX tx_concept ON transactions (lower(description), kind, workspace_id,
 -- `kind` al final: «los últimos N de entradas y salidas» se cuentan sin abrir las filas. El orden no cambia.
 DROP INDEX tx_ws_status;
 CREATE INDEX tx_ws_status ON transactions (workspace_id, status, date, recorded_at, id, kind);
+
+-- Los nombres fusionados con cada opción. Sin él, la lista de personas recorría todas las opciones por cada una.
+CREATE INDEX field_options_merged ON field_options (merged_into_id) WHERE merged_into_id IS NOT NULL;
