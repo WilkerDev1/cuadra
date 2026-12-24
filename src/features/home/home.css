@@ -599,6 +599,14 @@ a.pend-first__text:hover .pend-first__title { text-decoration: underline; text-u
 .home-open { align-content: start; gap: var(--s-4) var(--s-10); }
 .home-open__main { container-type: inline-size; display: grid; align-content: start; gap: var(--s-2); min-inline-size: 0; }
 .home-open__main > .ui-amount { justify-self: start; align-items: flex-start; }
+/* La única cuenta escrita: toda su cifra la abre */
+.home-open__main:has(> .home-slab__label > a) { position: relative; border-radius: var(--shape-md); }
+.home-open__only { display: inline-flex; align-items: center; gap: var(--s-1); color: inherit; text-decoration: none; }
+.home-open__only::after { content: ""; position: absolute; z-index: 1; inset: 0; border-radius: inherit; }
+.home-open__only svg { inline-size: var(--icon-tip); block-size: var(--icon-tip); }
+.home-open__main:has(.home-open__only:hover) .home-open__only { text-decoration: underline; text-underline-offset: 0.2em; }
+.home-open__main:has(.home-open__only:focus-visible) { outline: 3px solid var(--c-on-forest); outline-offset: 4px; }
+.home-open__only:focus-visible { outline: none; }
 .home-open__ask { font: var(--type-display-sm-em); letter-spacing: var(--track-display); text-wrap: balance; }
 .home-open__rows { container: slots / inline-size; display: grid; align-content: start; margin: 0; padding: 0; list-style: none; min-inline-size: 0; }
 .home-open__rows > li { border-block-start: 1px solid color-mix(in srgb, var(--c-on-forest) 22%, transparent); }

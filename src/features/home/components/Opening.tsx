@@ -1,6 +1,7 @@
 // El libro empieza. La pizarra del saldo, en blanco o con lo primero escrito: un renglón por cuenta, con lo que hay o con el
 // hueco para ponerlo. Debajo, los pocos movimientos en su hoja.
 import { Link } from 'react-router';
+import { ChevronRight } from 'lucide-react';
 import { useWorkspaceId } from '../../../app/data/hooks';
 import type { HomeLayout } from '../../../app/registry/types';
 import { useGo } from '../../../app/registry/navigation';
@@ -24,6 +25,7 @@ const untouched = (a: AccountWithBalance) => a.lastMovementDate === null;
 export function OpeningSlab({ d, layout }: { d: DashboardData; layout: HomeLayout }) {
   const t = useT();
   const ws = useWorkspaceId();
+  const links = useHomeLinks();
   const can = useCanStart() === true;
   const payday = usePayday();
   const written = d.accounts.filter((a) => !untouched(a));
@@ -40,7 +42,7 @@ export function OpeningSlab({ d, layout }: { d: DashboardData; layout: HomeLayou
           <PaydayFigure payday={until} balanceMinor={d.balance.totalMinor} currency={d.currency} id="home-open-h" />
         ) : (
           <>
-            <h2 id="home-open-h" className="home-slab__label">{only === null ? t('home.balance.label') : only.name}</h2>
+            <h2 id="home-open-h" className="home-slab__label">{only === null ? t('home.balance.label') : <Link to={links.account(only.id)} className="home-open__only">{only.name}<ChevronRight aria-hidden="true" /></Link>}</h2>
             <AmountText minor={d.balance.totalMinor} size="hero" highlight animate onForest currency={d.currency} />
             <MoneyNotes todayMinor={d.balance.totalMinor} scheduledMinor={d.balance.scheduledMinor} archivedMinor={d.balance.archivedMinor} currency={d.currency} onForest />
           </>

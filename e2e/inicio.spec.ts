@@ -52,6 +52,11 @@ test('las preguntas abren un espacio a medida', async ({ page }) => {
   await expect(page.getByRole('button', { name: '¿Cuánto hay en Efectivo?' })).toHaveCount(0);
   const slate = page.getByRole('region', { name: 'Efectivo' });
   await expect(slate).toContainText('2,500.00');
+  // Y la cifra abre lo que la suma, como cualquier otra cuenta de Inicio.
+  await slate.getByRole('link', { name: 'Efectivo' }).click();
+  await expect(page).toHaveURL(/\/movimientos\?cuenta=/);
+  await expect(page.getByRole('main').getByText('2,500.00').first()).toBeVisible();
+  await page.goBack();
   await slate.getByRole('button', { name: '¿Cuánto hay en Cuenta bancaria?' }).click();
   for (const key of ['uno', 'cero', 'cero']) await next.getByRole('button', { name: key, exact: true }).click();
   await next.getByRole('button', { name: 'Guardar' }).click();
