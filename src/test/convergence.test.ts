@@ -24,9 +24,13 @@ describe('tablas', () => {
   });
   /** Lo que lleva la cuenta del propio archivo de la base, no del libro. */
   const PLUMBING = ['schema_migrations', 'sys_unsealed'];
+  /** Del aparato: no viajan en un respaldo ni los trae una restauración. */
+  const LOCAL: Record<string, string> = {
+    agent_proposals: 'lo que una IA dejó esperando se acepta donde se propuso, y sus conexiones tampoco viajan',
+  };
 
-  it('todas van en el respaldo', () => {
-    expect(sorted(tables.filter((t) => !PLUMBING.includes(t)))).toEqual(sorted(BACKUP_TABLES));
+  it('todas van en el respaldo, salvo las del aparato', () => {
+    expect(sorted(tables.filter((t) => !PLUMBING.includes(t) && !(t in LOCAL)))).toEqual(sorted(BACKUP_TABLES));
   });
 
   it('todas avisan al cambiar, salvo las que cambian siempre con otra', () => {
@@ -38,6 +42,7 @@ describe('tablas', () => {
   it('la huella del libro dice por qué deja fuera lo que deja', () => {
     const covered = new Set<string>([...FINGERPRINT_TABLES, ...PLUMBING, 'transactions', 'transaction_field_values', 'transaction_taxes', 'workspaces']);
     const reason: Record<string, string> = {
+      agent_proposals: 'lo que espera en una tarjeta no está anotado',
       attachment_blobs: 'cuenta por la huella de cada foto en attachments',
       audit_chain: 'el historial no es el estado', audit_log: 'el historial no es el estado', audit_log_changes: 'el historial no es el estado', audit_seals: 'el historial no es el estado',
       batches: 'cómo se anotó, no qué se anotó',
@@ -52,6 +57,7 @@ describe('funciones', () => {
   /** Del núcleo y sin pantalla todavía. Al usarla, se quita. */
   const PENDING: Partial<Record<keyof Cuadra, readonly string[]>> = {
     accounts: ['get'],
+    agentProposals: ['accept', 'discard', 'get', 'list', 'review'], // las tarjetas de lo propuesto
     attachments: ['counts'],
     attention: ['closing'],
     backup: ['copyBefore', 'read'],
@@ -59,6 +65,7 @@ describe('funciones', () => {
     cards: ['list'],
     cash: ['last'],
     closings: ['preview'],
+    connections: ['setGrant', 'setLimit', 'startEditing', 'stopEditing'], // permisos y «dejar editar»
     demo: ['plan'],
     fiscal: ['profileHistory'],
     goals: ['propose', 'putMany', 'reorder'],
@@ -80,9 +87,10 @@ describe('funciones', () => {
   };
   /** Nunca la tendrán: las usan otras funciones del núcleo o los guiones. */
   const INTERNAL: Partial<Record<keyof Cuadra, readonly string[]>> = {
+    agentProposals: ['recent', 'recording', 'save', 'setReply', 'spent', 'usualLimit'], // lo que anota un asistente (core/agent/write.ts)
     audit: ['count'], // el asistente (core/agent)
     auth: ['decrypt', 'encrypt'],
-    connections: ['contact', 'record', 'resolve'], // la puerta de las IA de fuera (core/agent/gateway.ts)
+    connections: ['contact', 'levelOf', 'record', 'resolve'], // la puerta de las IA de fuera (core/agent/gateway.ts)
     debts: ['restoreEntry'], // la usa deshacer
     fields: ['retireOption'],
     settings: ['all'],

@@ -8,16 +8,18 @@
 // Orden que no se cambia: contestar por dentro → apuntarlo → mirar el bloqueo → entregar. Si no se puede apuntar, no sale.
 // Sin temporizadores ni pantalla: con la ventana minimizada tiene que contestar igual.
 import type { AuthService } from '../services/auth';
-import type { Connection, ConnectionsService, Face, Grant } from '../services/connections';
+import type { Connection, ConnectionLevel, ConnectionsService, Face } from '../services/connections';
 import type { Id } from '../types';
 import { OPEN, own, phrase, quote, type Said } from './out';
 import type { AgentSession, ToolReply } from './session';
-import type { AgentTool, FaultCode } from './tool';
+import type { AgentTool, FaultCode, OpenScreen } from './tool';
 import { TOOLS } from './tools';
+import type { Door } from './write';
 
 /**
  * Con qué termina el comando de la terminal. El ayudante lo usa tal cual: aquí está la única tabla.
- * 3 (cerrada) lo pone él, que es quien la encuentra cerrada; 6 y 8 son de escribir.
+ * 3 (cerrada) lo pone él, que es quien la encuentra cerrada. 6: quedó en propuesta y NO está anotado. 8: cambió desde el
+ * ensayo y no se guardó nada.
  */
 export const EXIT = { done: 0, failed: 1, misspelt: 2, closed: 3, locked: 4, denied: 5, proposed: 6, missing: 7, changed: 8 } as const;
 export type ExitCode = (typeof EXIT)[keyof typeof EXIT];
@@ -38,16 +40,35 @@ const EXIT_OF: Record<FaultCode | GateCode, ExitCode> = {
   bloqueada: EXIT.locked,
 };
 
-/** Qué riesgo cabe en cada permiso. */
-const GRANT_RISKS: Record<Grant, readonly AgentTool['risk'][]> = { read: ['read', 'screen'] };
-const GRANT_WORDS: Record<Grant, Said> = { read: own('leer') };
+/**
+ * Qué herramientas se le ofrecen: las de escribir, si en algún libro puede otra cosa que leer. En cuál puede lo mira cada
+ * llamada, sobre el libro del que habla.
+ */
+const risksOf = (c: Connection): readonly AgentTool['risk'][] =>
+  c.editing !== undefined || [c.grant, ...Object.values(c.grants ?? {})].some((g) => g !== 'read') ? ['read', 'screen', 'write'] : ['read', 'screen'];
+const GRANT_WORDS: Record<ConnectionLevel, Said> = {
+  read: own('leer'),
+  propose: own('leer y proponer: nada entra sin que la persona lo acepte en Cuadra'),
+  record: own('anotar lo nuevo; corregir y anular quedan en propuesta'),
+  edit: own('editar, por ahora'),
+};
 
+export const CALL_MODES = ['see', 'rehearse', 'do'] as const;
+export type CallMode = (typeof CALL_MODES)[number];
 export interface GateRequest {
   key: string;
   face: Face;
   /** Quién dice ser: «claude-code 2.1». */
   client: string | null;
-  ask: { do: 'status' } | { do: 'tools' } | { do: 'call'; tool: string; input: unknown } | { do: 'open'; screen: string; space?: string };
+  ask:
+    | { do: 'status' }
+    | { do: 'tools' }
+    /**
+     * `mode`: consultar, ensayar o hacer. Sin decirlo, por el protocolo se hace y por la terminal solo se consulta.
+     * `seen`: el `visto` de un ensayo.
+     */
+    | { do: 'call'; tool: string; input: unknown; mode?: CallMode; seen?: string }
+    | { do: 'open'; screen: string; space?: string };
 }
 export interface GateAnswer {
   code: ExitCode;
@@ -57,8 +78,7 @@ export interface GateAnswer {
   tools?: readonly { name: string; title: string; description: string; risk: AgentTool['risk']; inputSchema: object }[];
 }
 
-/** Llevar a la persona a una pantalla. Lo pone la app: el núcleo no conoce sus rutas. */
-export type OpenScreen = (space: Id, screen: string) => Promise<{ ok: true; name: string } | { ok: false; why: 'unknown'; names: readonly string[] } | { ok: false; why: 'busy' }>;
+export type { OpenScreen };
 
 export interface GateHost {
   auth: Pick<AuthService, 'snapshot'>;
@@ -96,6 +116,14 @@ export function createGate(host: GateHost): Gate {
     return s === null || s.locked || s.lent !== null;
   };
 
+  /** Con qué se escribe: quién es y qué puede lo pone la puerta, no lo que mande el modelo. */
+  const doorOf = (c: Connection, face: Face, client: string | null): Door => ({
+    connection: c.id,
+    actor: { via: face, client: client ?? c.name, model: null, connection: c.id },
+    level: async (space) => (await host.connections.levelOf(c.id, space)) ?? 'read',
+    limit: async (space) => c.limits?.[space],
+  });
+
   async function pass(request: GateRequest, again: boolean): Promise<GateAnswer> {
     const connection = await host.connections.resolve(request.key);
     if (connection === null) return NOBODY;
@@ -105,29 +133,34 @@ export function createGate(host: GateHost): Gate {
     }
     const { ask, face, client } = request;
     const session = sessionOf(connection);
-    const risks = GRANT_RISKS[connection.grant];
+    const risks = risksOf(connection);
 
     /** Lo que se lleva algo del libro sale por aquí y por ningún otro sitio. */
     const deliver = async (tool: string, reply: ToolReply, text = reply.text): Promise<GateAnswer> => {
+      const done = reply.outcome === 'proposed' ? EXIT.proposed : reply.outcome === 'changed' ? EXIT.changed : EXIT.done;
+      const code = reply.ok ? done : EXIT_OF[reply.code ?? 'fallo'];
       if (reply.code === 'bloqueada') return LOCKED;
       const { space, rows } = reply.took;
       // Solo se deja sin apuntar el error que no llegó a mirar ningún libro ni dice nada de ninguno.
       if (!reply.ok && space === null && rows === 0 && !text.includes(OPEN)) {
         await host.connections.contact(connection.id, client);
-        return shutNow() ? LOCKED : { code: EXIT_OF[reply.code ?? 'fallo'], text };
+        return shutNow() ? LOCKED : { code, text };
       }
       const out = { tool, space, rows, face, ...(reply.ok ? {} : { failed: true as const }) };
       const kept = await host.connections.record(connection.id, out, { spaces: space === null ? connection.spaces : [space], client });
-      // Le quitaron la conexión o el espacio mientras contestaba: se mira otra vez desde el principio.
-      if (!kept) return again ? FAILED : pass(request, true);
+      // Le quitaron la conexión o el espacio mientras contestaba: se mira otra vez desde el principio. Lo que escribe no se
+      // vuelve a correr.
+      if (!kept) return again || reply.outcome !== undefined ? FAILED : pass(request, true);
       if (shutNow()) return LOCKED;
-      return { code: reply.ok ? EXIT.done : EXIT_OF[reply.code ?? 'fallo'], text };
+      return { code, text };
     };
 
     switch (ask.do) {
       case 'status': {
         const reply = await session.books();
-        const text = reply.ok ? JSON.stringify({ conexion: quote(connection.name), permiso: GRANT_WORDS[connection.grant], ...(JSON.parse(reply.text) as object) }) : reply.text;
+        const permiso = GRANT_WORDS[connection.editing !== undefined ? 'edit' : connection.grant];
+        const otros = connection.grants === undefined ? {} : { en_algun_libro: own('puede otra cosa: la respuesta de cada llamada lo dice') };
+        const text = reply.ok ? JSON.stringify({ conexion: quote(connection.name), permiso, ...otros, ...(JSON.parse(reply.text) as object) }) : reply.text;
         return deliver('estado', reply, text);
       }
       case 'tools': {
@@ -141,7 +174,11 @@ export function createGate(host: GateHost): Gate {
         // Las mismas que su lista: nada de ofrecer lo que sus libros no llevan.
         if (tool === undefined) return say('no_existe', phrase`No hay ninguna herramienta ${quote(ask.tool, 60)}.`, { opciones: (await session.tools()).filter((t) => risks.includes(t.risk)).map((t) => t.name) });
         if (!risks.includes(tool.risk)) return say('sin_permiso', own('Esta conexión no puede hacer eso. La persona cambia el permiso en Cuadra.'));
-        return deliver(tool.name, await session.call(tool.name, ask.input));
+        const mode = ask.mode ?? (face === 'mcp' ? 'do' : 'see');
+        if (mode === 'see' && tool.risk === 'write') return say('datos_invalidos', own('Con ver solo se consulta. Para anotar o cambiar: cuadra ensayar y cuadra hacer.'));
+        if (mode === 'rehearse' && tool.risk !== 'write') return say('datos_invalidos', own('Solo se ensaya lo que anota o cambia algo. Esto se consulta con cuadra ver.'));
+        const options = { door: doorOf(connection, face, client), mode: mode === 'rehearse' ? ('rehearse' as const) : ('do' as const), ...(ask.seen === undefined ? {} : { seen: ask.seen }) };
+        return deliver(tool.name, await session.call(tool.name, ask.input, options));
       }
       case 'open': {
         const book = await session.book(ask.space);

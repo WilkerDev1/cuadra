@@ -45,7 +45,7 @@ interface Read {
 }
 export type Decision =
   | Read
-  | { readonly do: 'escribe'; readonly tool: WriteTool }
+  | { readonly do: 'escribe'; readonly tool: WriteTool; readonly prepares?: true }
   /** Lo hace la persona: la herramienta `abrir_en_pantalla` la lleva hasta allí. */
   | { readonly do: 'pantalla'; readonly why: string }
   | { readonly do: 'fuera'; readonly why: string };
@@ -53,6 +53,8 @@ export type Decision =
 const lee = (...tools: [ReadTool, ...ReadTool[]]): Read => ({ do: 'lee', tools });
 /** También lo que solo se lee para preparar lo que va a escribir esa herramienta. */
 const escribe = (tool: WriteTool) => ({ do: 'escribe', tool }) as const;
+/** No cambia nada: la herramienta lo lee antes de proponer, y por eso lo tiene a mano. */
+const prepara = (tool: WriteTool) => ({ do: 'escribe', tool, prepares: true }) as const;
 const pantalla = (why: string) => ({ do: 'pantalla', why }) as const;
 const fuera = (why: string) => ({ do: 'fuera', why }) as const;
 
@@ -63,6 +65,7 @@ export type Coverage = { readonly [S in keyof Cuadra]: Cuadra[S] extends Plain ?
 const ORDEN = fuera('Colocar cosas en la pantalla no cambia el libro.');
 const SESION = fuera('La contraseña y el bloqueo son de la persona.');
 const CONEXION = fuera('Quién puede leer el libro desde fuera lo decide la persona en Ajustes, nunca una IA.');
+const ACEPTAR = fuera('Lo que espera en una tarjeta lo acepta o lo descarta la persona: quien propone no puede.');
 const RESPALDO = fuera('Un respaldo tiene el libro entero: lo guarda y lo recupera la persona.');
 const BORRAR = fuera('Borrar para siempre no se ofrece: aquí se anula o se desactiva.');
 const EJEMPLO = fuera('Los libros de ejemplo son para conocer Cuadra.');
@@ -113,7 +116,7 @@ export const COVERAGE = {
     duplicate: MIENTRAS_ESCRIBE,
     suggestDescriptions: MIENTRAS_ESCRIBE,
     habits: MIENTRAS_ESCRIBE,
-    fillContext: escribe('anotar_movimientos'),
+    fillContext: prepara('anotar_movimientos'),
     createMany: escribe('anotar_movimientos'),
   },
   batches: {
@@ -509,7 +512,10 @@ export const COVERAGE = {
   },
   connections: {
     list: CONEXION, outgoing: CONEXION, add: CONEXION, setSpaces: CONEXION, remove: CONEXION, resolve: CONEXION, contact: CONEXION, record: CONEXION, subscribe: CONEXION,
-    markWritten: CONEXION, renewKey: CONEXION,
+    markWritten: CONEXION, renewKey: CONEXION, setGrant: CONEXION, setLimit: CONEXION, startEditing: CONEXION, stopEditing: CONEXION, levelOf: CONEXION,
+  },
+  agentProposals: {
+    list: ACEPTAR, get: ACEPTAR, review: ACEPTAR, accept: ACEPTAR, discard: ACEPTAR, save: ACEPTAR, recording: ACEPTAR, setReply: ACEPTAR, recent: ACEPTAR, spent: ACEPTAR, usualLimit: ACEPTAR,
   },
   backup: {
     export: RESPALDO, copyBefore: RESPALDO, read: RESPALDO, markVerified: RESPALDO, inspect: RESPALDO, restoreAll: RESPALDO, copies: RESPALDO, copyFile: RESPALDO,
@@ -537,8 +543,8 @@ export const COVERAGE = {
 } as const satisfies Coverage;
 
 type Covered = typeof COVERAGE;
-type ReadsOf<S extends keyof Covered> = { [M in keyof Covered[S]]: Covered[S][M] extends Read ? M : never }[keyof Covered[S]];
-/** Lo que una herramienta de leer tiene en la mano: solo los métodos con `lee`. */
+type ReadsOf<S extends keyof Covered> = { [M in keyof Covered[S]]: Covered[S][M] extends Read | { readonly prepares: true } ? M : never }[keyof Covered[S]];
+/** Lo que una herramienta tiene en la mano: solo los métodos con `lee` y los de preparar, que tampoco cambian nada. */
 export type ReadCuadra = { readonly [S in keyof Covered as [ReadsOf<S>] extends [never] ? never : S]: S extends keyof Cuadra ? Pick<Cuadra[S], ReadsOf<S> & keyof Cuadra[S]> : never };
 
 const isRead = (d: unknown): d is Read => typeof d === 'object' && d !== null && (d as Partial<Read>).do === 'lee';
@@ -548,11 +554,16 @@ export function readerOf(cuadra: AnyCuadra): ReadCuadra {
   const services = cuadra as unknown as Record<string, Record<string, (...args: unknown[]) => unknown>>;
   const out: Record<string, Record<string, unknown>> = {};
   for (const [service, methods] of Object.entries(COVERAGE as Record<string, Record<string, unknown>>)) {
-    const reads = Object.keys(methods).filter((m) => isRead(methods[m]));
+    const reads = Object.keys(methods).filter((m) => isRead(methods[m]) || (methods[m] as { prepares?: true }).prepares === true);
     if (reads.length > 0) out[service] = Object.freeze(Object.fromEntries(reads.map((m) => [m, (...args: unknown[]) => services[service]![m]!(...args)])));
   }
   return Object.freeze(out) as unknown as ReadCuadra;
 }
+
+/** «servicio.método» de lo que se lee solo para preparar una escritura. */
+export const PREPARES: readonly string[] = Object.entries(COVERAGE as Record<string, Record<string, unknown>>).flatMap(([service, methods]) =>
+  Object.entries(methods).flatMap(([method, d]) => ((d as { prepares?: true }).prepares === true ? [`${service}.${method}`] : [])),
+);
 
 /** «servicio.método» de lo que se lee, con las herramientas que lo llaman. */
 export const READS: ReadonlyMap<string, readonly ReadTool[]> = new Map(
