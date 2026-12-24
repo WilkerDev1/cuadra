@@ -192,7 +192,7 @@ export default {
   'upcoming.form.create': 'Crear fijo',
   'upcoming.form.createSub': 'Crear suscripción',
   'upcoming.form.usual': 'Los de siempre',
-  'upcoming.form.bad.name': 'Ponle un nombre.',
+  'upcoming.form.bad.name': 'Escribe un nombre.',
   'upcoming.form.bad.amount': 'Escribe un monto.',
   'upcoming.form.bad.account': 'Elige una cuenta.',
   'upcoming.form.bad.toAccount': 'Elige otra cuenta.',
@@ -374,7 +374,7 @@ export default {
   'upcoming.goal.canTake': 'Hay {amount}',
   'upcoming.goal.close': 'Cerrar el apartado',
   'upcoming.goal.reopen': 'Volver a abrirlo',
-  'upcoming.goal.bad.name': 'Ponle un nombre.',
+  'upcoming.goal.bad.name': 'Escribe un nombre.',
 
   // Repartir
   'upcoming.arrived': 'Llegó {name}: {amount}',

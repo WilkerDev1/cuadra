@@ -80,7 +80,7 @@ export default {
   'sans.close.cancel': 'Dejarlo abierto',
 
   'sans.form.name': 'Nombre',
-  'sans.form.nameEmpty': 'Ponle un nombre.',
+  'sans.form.nameEmpty': 'Escribe un nombre.',
   'sans.form.namePlaceholder': 'San de la oficina',
   'sans.form.quota': 'Cuota',
   'sans.form.quotaBad': 'Escribe la cuota de cada ronda.',
