@@ -98,7 +98,7 @@ test('un san: tocar el número lo deja puesto', async ({ page, mobile }) => {
   await expect(san).toBeChecked();
   await go(page, `/e/${ws}/personas/sanes`);
   await page.getByRole('main').getByRole('link', { name: 'Número 7', exact: true }).click();
-  await expect(sheet(page, mobile, /san/i)).toBeVisible();
+  await expect(sheet(page, mobile, 'Nuevo san')).toBeVisible();
   await expect(page).toHaveURL(/numero=7/);
 });
 
