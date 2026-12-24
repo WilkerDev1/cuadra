@@ -49,7 +49,7 @@ export default {
   'contacts.title': 'Personas',
   'contacts.one': 'Persona',
   'contacts.new': 'Nueva persona',
-  'contacts.create': 'Guardar',
+  'contacts.create': 'Crear persona',
   'contacts.charge': 'Fiar',
   'contacts.lend': 'Prestar',
   'contacts.all': 'Ver a todos',

@@ -166,7 +166,7 @@ test('un RNC cuyo último dígito no cuadra avisa una vez y a la segunda se guar
   // Con Enter va sin guiones; el campo se los pone al salir de él, y sigue siendo el mismo documento.
   await rnc.press('Enter');
   await expect(form.getByText('Si está bien escrito, guarda otra vez.')).toBeVisible();
-  await form.getByRole('button', { name: 'Guardar' }).click();
+  await form.getByRole('button', { name: 'Crear persona' }).click();
   await expect(page).toHaveURL(/\/personas\/(?!nueva)[^/?]+$/);
 });
 
@@ -393,7 +393,7 @@ test('en «Lo que toca», lo vencido tiene su nombre y «Lo siguiente» no lo tr
   await form.getByRole('textbox', { name: 'Monto' }).fill('500');
   await fillDate(form.getByRole('textbox', { name: 'Fecha', exact: true }), 'ayer');
   await fillDate(form.getByRole('textbox', { name: 'Vence', exact: true }), 'ayer');
-  await form.getByRole('button', { name: 'Guardar', exact: true }).click();
+  await form.getByRole('button', { name: 'Crear deuda' }).click();
   await page.waitForURL(/\/deudas\/(?!nueva)[^/?]+$/);
 
   for (const route of ['personas', 'deudas']) {
