@@ -4,15 +4,11 @@ import {
   buildPoints,
   change,
   cumulative,
-  axisLabel,
-  domainOf,
   groupTxFilter,
-  labelStep,
   measureOf,
   movementsHref,
   previousTotal,
   shortPeriodLabel,
-  span,
   sumGroups,
   tableRows,
   tableWindow,
@@ -88,26 +84,9 @@ describe('medidas y puntos', () => {
   });
 });
 
-describe('escalas', () => {
-  it('el dominio contiene el cero y redondea bonito', () => {
-    expect(domainOf([120, 480])).toEqual({ lo: 0, hi: 500 });
-    expect(domainOf([-30, 70])).toEqual({ lo: -30, hi: 80 });
-    expect(domainOf([0, 145_000_000]).hi).toBe(150_000_000);
-    expect(axisLabel(-200, (v) => `RD$${v}`)).toBe('\u2212RD$200');
-    expect(axisLabel(200, (v) => `RD$${v}`)).toBe('RD$200');
-    expect(domainOf([0, 0])).toEqual({ lo: 0, hi: 1 });
-  });
-
-  it('span vertical y horizontal', () => {
-    const d = { lo: -50, hi: 100 };
-    expect(span(d, 0, 100, true)).toEqual({ start: 0, size: (100 / 150) * 100 });
-    expect(span(d, -50, 0, false)).toEqual({ start: 0, size: (50 / 150) * 100 });
-  });
-
-  it('acumulado y paso de etiquetas', () => {
-    expect(cumulative([5, -2, 3])).toEqual([5, 3, 6]);
-    expect(labelStep(12, 12)).toBe(1);
-    expect(labelStep(365, 12)).toBe(31);
+describe('en el tiempo', () => {
+  it('acumulado', () => {
+    expect(cumulative([10, -30, 5])).toEqual([10, -20, -15]);
   });
 
   it('etiquetas cortas de periodo', () => {

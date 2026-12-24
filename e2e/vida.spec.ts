@@ -89,27 +89,19 @@ test('hasta que cobres: la cuenta se abre y cuadra', async ({ page, colmado: _ }
   await expect(page).toHaveURL(new RegExp(`/e/${ws}$`));
 });
 
-test('Resumen: leer una barra no mueve la gráfica', async ({ page, colmado }) => {
-  await go(page, `/e/${colmado}/resumen`);
-  const bars = page.locator('.ins-cols a');
-  await expect(bars.first()).toBeVisible();
-  const said = page.locator('.ins-readout [aria-live]');
-  const top = async () => (await page.locator('.ins-plot').boundingBox())!.y - (await page.locator('.ins-readout').boundingBox())!.y;
-  // Sin señalar ninguna se lee el último mes.
-  const last = await said.innerText();
-  const still = await top();
-  await bars.first().hover();
-  await expect(said).not.toHaveText(last, { useInnerText: true });
-  const first = await said.innerText();
-  // Si la gráfica bajara, la barra se iría de debajo del puntero y la lectura se encendería y apagaría sola.
-  for (let i = 0; i < 5; i++) {
-    await page.waitForTimeout(80);
-    expect(await said.innerText()).toBe(first);
-    expect(await top()).toBe(still);
-  }
-  await page.mouse.move(0, 0);
-  await expect(said).toHaveText(last, { useInnerText: true });
-  expect(await top()).toBe(still);
+test('Resumen: señalar un renglón no mueve el dibujo, y tocar un mes lo pone delante', async ({ page, colmado }) => {
+  await go(page, `/e/${colmado}/resumen?medida=salidas`);
+  const main = page.getByRole('main');
+  const list = main.getByRole('list', { name: 'En qué' });
+  const row = list.getByRole('button').nth(2);
+  await expect(row).toBeVisible();
+  await page.waitForTimeout(700);
+  const still = (await row.boundingBox())!.y;
+  await row.hover();
+  await page.waitForTimeout(300);
+  expect((await row.boundingBox())!.y).toBe(still);
+  await main.locator('.ui-strata__axis button').first().click();
+  await expect(page).toHaveURL(/periodo=\d{4}-\d\d-01\.\./);
 });
 
 test('gastos hormiga: la sección de Resumen abre el detalle y Atrás vuelve', async ({ page, colmado: _ }) => {
@@ -127,7 +119,7 @@ test('gastos hormiga: la sección de Resumen abre el detalle y Atrás vuelve', a
 test('nada se sale de la pantalla', async ({ page, colmado: _ }) => {
   const ws = await personal(page);
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  for (const path of ['', '/pendientes', '/por-venir/suscripciones', '/por-venir/fijos/nuevo', '/personas/sanes', '/personas/sanes/nuevo', '/resumen/hormiga', '/hasta-cobrar', '/partir', '/ajustes/uso']) {
+  for (const path of ['', '/pendientes', '/por-venir/suscripciones', '/por-venir/fijos/nuevo', '/personas/sanes', '/personas/sanes/nuevo', '/resumen/hormiga', '/hasta-cobrar', '/partir', '/ajustes/uso', '/resumen', '/resumen?periodo=all', '/resumen?vista=tabla']) {
     await go(page, `/e/${ws}${path}`);
     await page.waitForTimeout(700);
     expect.soft(await overflow(page), path).toEqual([]);

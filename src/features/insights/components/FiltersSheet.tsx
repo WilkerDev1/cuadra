@@ -43,7 +43,7 @@ export function FiltersSheet({ open, onClose, filters, onChange, accounts, field
           <div className="ins-chips">
             {(['income', 'expense'] as const).map((k) => (
               <Chip key={k} selected={(filters.kinds ?? []).includes(k)} onClick={() => onChange(toggleKind(filters, k))}>
-                {t(k === 'income' ? 'insights.measure.in' : 'insights.measure.out')}
+                {t(k === 'income' ? 'insights.filters.in' : 'insights.filters.out')}
               </Chip>
             ))}
           </div>

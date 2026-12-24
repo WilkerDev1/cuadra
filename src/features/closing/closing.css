@@ -1,30 +1,64 @@
 /* Cierres. Solo tokens; clases con prefijo `cls-`. */
-.cls { container: cls / inline-size; inline-size: 100%; min-inline-size: 0; }
-.cls-body { display: grid; align-items: start; gap: var(--section-gap); max-inline-size: 46rem; }
-.cls-now, .cls-past { display: grid; align-content: start; gap: var(--s-4); min-inline-size: 0; }
-/* Lo que falta, y al lado los meses ya cerrados cuando hay sitio para los dos. */
-@container cls (width >= 60rem) {
-  .cls-body:has(> * ~ .cls-past) { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: var(--s-8); max-inline-size: none; }
-  /* El título de al lado es menor: ocupa la misma línea que el del mes para que las dos listas empiecen juntas. */
-  .cls-now ~ .cls-past .cls-h2 { line-height: calc(var(--s-8) + var(--s-1)); }
-}
-.cls-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); min-inline-size: 0; }
-.cls-month { margin: 0; font: var(--type-headline-md); letter-spacing: var(--track-headline); }
-.cls-month::first-letter, .cls-name::first-letter, .cls-running .ui-piece__name::first-letter { text-transform: uppercase; }
+.cls { container: cls / inline-size; display: grid; align-content: start; gap: var(--section-gap); inline-size: 100%; min-inline-size: 0; max-inline-size: 72rem; }
 .cls-name { display: inline-block; white-space: normal; }
-.cls-meta { display: grid; white-space: normal; }
-.cls-meta__code { font-variant-numeric: var(--num); }
-.cls-h2 { margin: 0; font: var(--type-title-md); }
-.cls-mark { display: grid; place-items: center; inline-size: var(--icon-nav); block-size: var(--icon-nav); }
-.cls-mark svg { inline-size: var(--icon-nav); block-size: var(--icon-nav); }
-.cls-mark--done { color: var(--c-in); }
-.cls-mark--todo { color: var(--c-warn); }
-.cls-actions { display: flex; flex-wrap: wrap; align-items: end; gap: var(--s-3); }
-.cls-done { display: grid; justify-items: start; gap: var(--s-3); }
-.cls-done__code { font: var(--type-title-lg); font-variant-numeric: var(--num); letter-spacing: 0.04em; }
-.cls-form { display: grid; gap: var(--s-4); }
+.cls-name::first-letter, h2.cls-name::first-letter { text-transform: uppercase; }
+.cls-code { font-variant-numeric: var(--num); letter-spacing: 0.04em; white-space: nowrap; }
 
-/* Lo que falta del mes en curso: la columna del dinero solo si hay dinero */
-.cls-pending .ui-leaf__row:not(:has(.ui-leaf__sum > *)) { grid-template-columns: minmax(0, 1fr); }
-.cls-pending .ui-leaf__sum:empty { display: none; }
-.cls-running .ui-piece__name { display: inline-block; }
+/* El mes: lo que falta y, a su lado, lo que se sella con su botón. En estrecho, en ese orden: se resuelve y se cierra. */
+.cls-month {
+  display: grid; gap: var(--s-5); min-inline-size: 0;
+  grid-template-areas: 'head' 'pend' 'figure' 'actions' 'accounts';
+  grid-template-columns: minmax(0, 1fr);
+}
+.cls-head { grid-area: head; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-1) var(--s-3); min-inline-size: 0; }
+.cls-head h2 { margin: 0; font: var(--type-headline-lg); letter-spacing: var(--track-headline); }
+.cls-from { margin: 0; color: var(--c-on-surface-variant); font: var(--type-body-md); }
+.cls-figure { grid-area: figure; min-inline-size: 0; }
+.cls-pend { grid-area: pend; display: grid; align-content: start; gap: var(--s-3); min-inline-size: 0; }
+.cls-accounts { grid-area: accounts; display: grid; align-content: start; gap: var(--s-2); min-inline-size: 0; }
+.cls-actions { grid-area: actions; display: flex; flex-wrap: wrap; min-inline-size: 0; }
+.cls-actions .ui-btn { flex: 1; }
+@container cls (width >= 52rem) {
+  .cls-month {
+    grid-template-areas: 'head head' 'pend figure' 'pend actions' 'pend accounts';
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: auto auto auto 1fr;
+    column-gap: var(--s-8);
+    align-items: start;
+  }
+  .cls-actions { align-self: start; }
+  /* Sin nada que falte, la columna de la izquierda es la del cierre: la cifra, su botón y, al lado, de dónde sale. */
+  .cls-month[data-ready] { grid-template-areas: 'head head' 'pend pend' 'figure accounts' 'actions accounts'; grid-template-rows: auto auto auto 1fr; }
+}
+
+/* De dónde sale la cifra: tres cuentas en su línea, cada una abre sus movimientos. */
+.cls-flow { display: flex; flex-wrap: wrap; gap: var(--s-2) var(--s-5); margin: 0; min-inline-size: 0; }
+.cls-flow__part { display: grid; gap: var(--s-1); min-inline-size: 0; }
+.cls-flow dt { color: var(--c-on-surface-variant); font: var(--type-label-md); }
+.cls-flow dd { margin: 0; }
+.cls-flow a { display: inline-flex; align-items: center; min-block-size: var(--s-8); margin-inline: calc(-1 * var(--s-2)); padding-inline: var(--s-2); border-radius: var(--shape-sm); color: inherit; text-decoration: none; }
+/* En una tarjeta estrecha, como se suma en la libreta: el nombre a un lado y la cifra al otro. */
+@container hero (width < 30rem) {
+  .cls-flow { flex-direction: column; gap: var(--s-1); }
+  .cls-flow__part { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-2); }
+}
+
+.cls-h, .cls-h4 { margin: 0; font: var(--type-title-md); }
+.cls-pend .ui-row__control { flex: none; }
+.cls-pend .ui-row__control .ui-btn { white-space: nowrap; }
+.cls-pend > .cls-h { font: var(--type-title-lg); }
+.cls-signals { display: grid; gap: var(--s-2); min-inline-size: 0; }
+.cls-signals__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-2); }
+.cls-ready { display: flex; align-items: start; gap: var(--s-2); margin: 0; color: var(--c-on-surface-variant); font: var(--type-body-md); }
+.cls-ready svg { flex: none; inline-size: var(--icon-row); block-size: var(--icon-row); color: var(--c-primary); }
+
+/* Recién cerrado: el sello en grande, como en un papel; en ancho, a un lado de lo que quedó. */
+.cls-sealed { display: grid; justify-items: center; gap: var(--s-5); padding: var(--s-8) var(--s-5); text-align: center; }
+.cls-sealed__what { display: grid; justify-items: center; gap: var(--s-1); inline-size: 100%; min-inline-size: 0; container-type: inline-size; }
+.cls-sealed__title { margin: 0; font: var(--type-headline-sm); }
+.cls-sealed__code { margin: 0; color: var(--c-on-forest-variant); font: var(--type-body-md); font-variant-numeric: var(--num); letter-spacing: 0.04em; }
+.cls-sealed__actions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--s-2); }
+@container cls (width >= 52rem) {
+  .cls-sealed { grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; justify-items: start; gap: var(--s-8); padding: var(--s-8); text-align: start; }
+  .cls-sealed__what { justify-items: start; }
+}

@@ -1,12 +1,15 @@
 // Filtros y vistas guardadas, panel → movimientos y Resumen por categoría: las cifras cuadran entre pantallas.
 import type { Page } from '@playwright/test';
 import { expect, go, minorOf, test } from './fixtures';
-import { choose, chooseItem, titleMenu } from './helpers';
+import { chooseItem, titleMenu } from './helpers';
 
 /** Todas las cifras visibles de un texto, en orden. */
 function amounts(text: string): number[] {
   return [...text.replace(/\s/g, '').matchAll(/[−-]?RD\$[\d,]+\.\d{2}/g)].map((m) => minorOf(m[0]));
 }
+
+/** La primera cifra de un renglón: en las listas del Resumen van sin el símbolo. */
+const figure = (text: string) => minorOf(/[\d,]+\.\d{2}/.exec(text.replace(/\s/g, ''))?.[0] ?? '0.00');
 
 async function filterTotals(page: Page) {
   const region = page.getByRole('main').getByRole('region', { name: 'Lo que entró y salió' });
@@ -82,27 +85,53 @@ test('panel: un mes de la gráfica abre sus movimientos con el mismo total', asy
 });
 });
 
-test('resumen por categoría y su detalle', async ({ page, colmado, mobile }) => {
+test('el Resumen se abre por dentro hasta los movimientos, y se vuelve', async ({ page, colmado }) => {
   await go(page, `/e/${colmado}/resumen`);
   const main = page.getByRole('main');
-  if (mobile) await main.getByRole('button', { name: 'Editar resumen' }).click();
-  const controls = mobile ? page.getByRole('dialog', { name: 'Editar resumen' }) : main;
-  // Con varias pruebas en paralelo la pantalla puede tardar en atar sus controles: se repite hasta que la URL
-  // recoge la agrupación.
-  await expect(async () => {
-    await choose(controls.getByRole('combobox', { name: 'Agrupar por' }), 'Categoría');
-    await expect(page).toHaveURL(/[?&]por=(?!mes)/, { timeout: 2_000 });
-  }).toPass({ timeout: 20_000 });
-  await controls.getByRole('radiogroup', { name: 'Medida' }).getByText('Salidas', { exact: true }).click();
-  if (mobile) await controls.getByRole('button', { name: 'Listo' }).click();
-  await expect(page).toHaveURL(/medida=salidas/);
-  const link = main.getByRole('link', { name: /^Compra de mercancía: / }).first();
-  await expect(link).toBeVisible();
-  const label = (await link.getAttribute('aria-label')) ?? (await link.innerText());
-  const [value = 0] = amounts(label).map(Math.abs);
+  // Un negocio empieza por lo que quedó; tocar la otra cifra la pone delante.
+  await expect(main.getByRole('heading', { name: /^Quedó/ })).toBeVisible();
+  await main.getByRole('group', { name: 'Ver en su lugar' }).getByRole('button', { name: /^Salió/ }).click();
+  await expect(main.getByRole('heading', { name: /^Salió/ })).toBeVisible();
+  const row = main.getByRole('list', { name: 'En qué' }).getByRole('button', { name: /^Compra de mercancía/ });
+  await expect(row).toBeVisible();
+  const value = figure(await row.innerText());
   expect(value).toBeGreaterThan(0);
-  await link.click();
+  await row.click();
+  // Dentro, la cifra es la del renglón, y ahora va por quién.
+  await expect(main.getByRole('heading', { name: 'Compra de mercancía' })).toBeVisible();
+  await expect(main.getByRole('combobox', { name: 'Repartir por' })).toContainText('Cliente o proveedor');
+  await expect(main.locator('.ins-figure__value')).toContainText(new Intl.NumberFormat('es-DO').format(Math.trunc(value / 100)));
+  await main.getByRole('list', { name: 'En qué' }).getByRole('button').first().click();
+  // Al fondo, los movimientos: se abren sin salir de ahí.
+  await expect(main.getByRole('list', { name: 'Movimientos' }).getByRole('listitem').first()).toBeVisible();
+  await main.getByRole('navigation', { name: 'Dónde estás' }).getByRole('button', { name: 'Salió' }).click();
+  await expect(row).toBeVisible();
+  await page.goBack();
+  await expect(main.getByRole('list', { name: 'Movimientos' })).toBeVisible();
+});
+
+test('la tabla del Resumen, a un toque: cada fila abre los movimientos que suman eso', async ({ page, colmado, isMobile }) => {
+  await go(page, `/e/${colmado}/resumen?medida=salidas`);
+  const main = page.getByRole('main');
+  // En el teléfono va en el ⋯.
+  if (isMobile) {
+    await page.getByRole('button', { name: 'Más acciones del resumen' }).click();
+    await chooseItem(page, 'Ver la tabla');
+  } else await page.getByRole('button', { name: 'Ver la tabla' }).click();
+  await expect(page).toHaveURL(/vista=tabla/);
+  const table = main.getByRole('table', { name: 'Tabla del resumen' });
+  const row = table.getByRole('row').filter({ hasText: 'Compra de mercancía' });
+  const value = figure(await row.innerText());
+  await row.getByRole('link').click();
   await expect(page).toHaveURL(/\/movimientos\?/);
-  const totals = await filterTotals(page);
-  expect(totals.outMinor).toBe(value);
+  expect((await filterTotals(page)).outMinor).toBe(value);
+});
+
+test('una vista guardada se abre desde el Resumen y se cierra', async ({ page, colmado }) => {
+  await go(page, `/e/${colmado}/resumen`);
+  const main = page.getByRole('main');
+  await main.getByRole('region', { name: 'Guardadas' }).getByRole('link', { name: /Gastos por categoría/ }).click();
+  await expect(main.getByRole('heading', { name: /^Salió/ })).toBeVisible();
+  await main.getByRole('button', { name: 'Cerrar Gastos por categoría' }).click();
+  await expect(main.getByRole('heading', { name: /^Quedó/ })).toBeVisible();
 });

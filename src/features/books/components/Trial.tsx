@@ -1,13 +1,13 @@
 import { ChevronDown } from 'lucide-react';
-import { useState } from 'react';
+import { useState, type CSSProperties } from 'react';
 import { useWorkspaceId } from '../../../app/data/hooks';
-import { hrefOf } from '../../../app/registry/links';
-import { useGo } from '../../../app/registry/navigation';
 import type { LedgerClass, TrialBalance, TrialRow, TrialSums } from '../../../core';
 import { useT } from '../../../i18n';
-import { AmountText, cx, ListGroup, ListItem } from '../../../ui';
+import { AmountText, cx, TwoSides, type SidePart } from '../../../ui';
+import { TINT } from '../model';
 import { openHref } from '../open';
 import { Cell, RowName } from './Figure';
+import { BookRows } from './Rows';
 
 const PAIRS = [['openingDebitMinor', 'openingCreditMinor'], ['debitMinor', 'creditMinor'], ['closingDebitMinor', 'closingCreditMinor']] as const;
 const LONG = 1_000_000_000;
@@ -42,7 +42,7 @@ export function TrialTable({ book, paper = false }: { book: TrialBalance; paper?
       {book.classes.map((c) => {
         const folded = closed.has(c.class);
         return (
-          <tbody key={c.class}>
+          <tbody key={c.class} {...(paper ? {} : { className: 'lb-tinted', style: { '--part': TINT[c.class] } as CSSProperties })}>
             <tr className="lb-title lb-l0">
               <td className="lb-code" />
               <th scope="row">
@@ -85,28 +85,34 @@ const DEBIT: readonly LedgerClass[] = ['asset', 'cost', 'expense'];
 export function AccountList({ book }: { book: TrialBalance }) {
   const t = useT();
   const ws = useWorkspaceId();
-  const go = useGo();
   return (
-    <div className="lb-list" role="list" aria-label={t('books.name.trial')}>
-      {book.classes.map((c) => (
-        <ListGroup key={c.class} label={t(`books.class.${c.class}`)}>
-          {book.rows.filter((r) => r.class === c.class).map((r) => {
-            const href = openHref(ws, r.open)!;
-            const { minor, side } = closingOf(r);
-            return (
-              <ListItem
-                key={r.accountId}
-                title={r.name}
-                meta={r.code}
-                trailing={<AmountText minor={minor} currency={book.currency} symbol={false} neutral />}
-                {...(minor !== 0 && (side === 'debit') !== DEBIT.includes(r.class) ? { trailingMeta: t(`books.side.${side}`) } : {})}
-                href={hrefOf(href)}
-                onOpen={() => go(href)}
-              />
-            );
-          })}
-        </ListGroup>
-      ))}
-    </div>
+    <BookRows
+      label={t('books.name.trial')}
+      currency={book.currency}
+      sections={book.classes.map((c) => ({
+        key: c.class,
+        title: t(`books.class.${c.class}`),
+        tint: TINT[c.class],
+        rows: book.rows.filter((r) => r.class === c.class).map((r) => {
+          const { minor, side } = closingOf(r);
+          return { key: r.accountId, name: r.name, meta: r.code, minor, href: openHref(ws, r.open), note: minor !== 0 && (side === 'debit') !== DEBIT.includes(r.class) ? t(`books.side.${side}`) : undefined };
+        }),
+      }))}
+    />
+  );
+}
+
+/** Lo que queda en cada lado, por clases: el debe y el haber acaban en el mismo sitio. */
+export function TrialSides({ book }: { book: TrialBalance }) {
+  const t = useT();
+  const side = (key: 'closingDebitMinor' | 'closingCreditMinor'): SidePart[] =>
+    book.classes.filter((c) => c[key] !== 0).map((c) => ({ id: c.class, name: t(`books.class.${c.class}`), value: c[key], tint: TINT[c.class]!, strong: c.class === 'equity', amount: <AmountText minor={c[key]} currency={book.currency} symbol={false} neutral size="table" /> }));
+  const head = (name: string, minor: number) => <><span>{name}</span><AmountText minor={minor} currency={book.currency} size="m" neutral /></>;
+  return (
+    <TwoSides
+      label={t('books.trial.closing')}
+      heads={[head(t('books.col.debit'), book.totals.closingDebitMinor), head(t('books.col.credit'), book.totals.closingCreditMinor)]}
+      sides={[side('closingDebitMinor'), side('closingCreditMinor')]}
+    />
   );
 }

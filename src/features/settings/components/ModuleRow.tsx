@@ -1,6 +1,6 @@
 // Un módulo: se enciende en su fila y, al tocar el nombre, enseña dónde se nota y cuánto hay guardado.
 import type { Id, StoredModule } from '../../../core';
-import { useSetModule, useSettingsSections } from '../../../app/registry/hooks';
+import { useModuleSwitch, useSettingsSections } from '../../../app/registry/hooks';
 import type { ModuleDef, ModuleId } from '../../../app/registry/modules';
 import { DESTINATIONS } from '../../../app/registry/destinations';
 import { hrefOf } from '../../../app/registry/links';
@@ -21,8 +21,8 @@ export interface ModuleRowProps {
 
 export function ModuleRow({ module, stored, wsId, open, onOpen }: ModuleRowProps) {
   const t = useT();
-  const set = useSetModule();
   const { id, on, icon: Icon, labelKey } = module;
+  const [shown, set] = useModuleSwitch(module);
   const name = t(labelKey);
   const n = stored?.[id as StoredModule] ?? 0;
   const kept = n === 0 ? null : t(`settings.mod.stored.${id}`, { n });
@@ -34,7 +34,7 @@ export function ModuleRow({ module, stored, wsId, open, onOpen }: ModuleRowProps
       on={on}
       open={open}
       onOpen={onOpen}
-      control={<Switch layout="inline" label={<span className="visually-hidden">{name}</span>} checked={on} onChange={(next) => void set(id, next)} />}
+      control={<Switch layout="inline" label={<span className="visually-hidden">{name}</span>} checked={shown} onChange={set} />}
     >
       {on && kept !== null ? <p className="ajfold__fact">{kept}</p> : null}
       <ModulePlaces id={id} wsId={wsId} />

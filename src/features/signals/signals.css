@@ -1,0 +1,72 @@
+/* Señales. Solo tokens; clases con prefijo `sig-`. */
+.sig { container: sig / inline-size; display: grid; align-content: start; gap: var(--section-gap); inline-size: 100%; min-inline-size: 0; max-inline-size: 80rem; }
+
+/* Con qué clase quedarse. */
+.sig-head__rules { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+
+.sig-list { display: grid; gap: var(--s-3); min-inline-size: 0; }
+@container sig (width >= 64rem) { .sig-list { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.sig-card { position: relative; display: grid; grid-template-rows: auto 1fr auto; align-items: start; gap: var(--s-4); padding: var(--s-5); border-radius: var(--shape-xl); background: var(--card); min-inline-size: 0; container-type: inline-size; }
+.sig-card[data-selected] { background: var(--c-secondary-container); }
+.sig-card__head { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; column-gap: var(--s-3); }
+.sig-card__what { margin: 0; font: var(--type-title-lg); overflow-wrap: anywhere; text-wrap: balance; }
+.sig-card__rule { grid-column: 1 / -1; margin: 0; color: var(--c-on-surface-variant); font: var(--type-body-md); }
+.sig-card__open { color: inherit; text-decoration: none; }
+.sig-card__open::after { content: ''; position: absolute; inset: 0; border-radius: inherit; }
+.sig-card__open:focus-visible { outline: none; }
+.sig-card__open:focus-visible::after { outline: 3px solid var(--c-primary); outline-offset: -3px; }
+.sig-card:has(.sig-card__open:hover) { background: var(--c-surface-container-high); }
+.sig-card__foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-3); }
+.sig-card__foot p { flex: 1 1 14rem; margin: 0; min-inline-size: 0; font: var(--type-body-lg); }
+.sig-card__foot .ui-btn { margin-inline-start: auto; }
+/* Por encima del enlace que cubre la tarjeta. */
+.sig-card :is(.sig-card__foot .ui-btn, .sig-pair__side) { position: relative; z-index: 1; }
+
+/* Dos barras sobre la misma medida: lo habitual y este; antes y ahora; el libro y lo contado. */
+.sig-bars { display: grid; gap: var(--s-2); margin: 0; min-inline-size: 0; max-inline-size: 44rem; }
+.sig-bars > div { display: grid; grid-template-columns: minmax(5rem, auto) minmax(0, 1fr); align-items: center; gap: var(--s-3); }
+.sig-bars dt { color: var(--c-on-surface-variant); font: var(--type-label-lg); }
+.sig-bars dd { display: flex; align-items: center; gap: var(--s-3); margin: 0; min-inline-size: 0; font: var(--type-title-md); }
+.sig-bars__track { flex: 1; min-inline-size: 0; }
+.sig-bars__track > span { display: block; inline-size: calc(var(--w) * 100%); block-size: var(--s-6); border-radius: var(--shape-sm); background: var(--c-surface-container-highest); transform-origin: left; animation: sig-grow var(--motion-spatial-slow) both; }
+.sig-bars > div[data-main] .sig-bars__track > span { background: var(--c-primary); }
+@keyframes sig-grow { from { transform: scaleX(0); } }
+
+/* Dos iguales: uno bajo el otro donde no caben, y lado a lado como dos recibos donde sí. */
+.sig-pair { container: sig-pair / inline-size; min-inline-size: 0; max-inline-size: 34rem; }
+.sig-pair__row { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-1); }
+.sig-pair__side { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; column-gap: var(--s-3); padding: var(--s-3) var(--s-4); border-radius: var(--shape-md); background: color-mix(in srgb, var(--c-on-surface) 7%, transparent); color: inherit; text-decoration: none; min-inline-size: 0; font: var(--type-title-md); }
+.sig-pair__id { display: grid; }
+.sig-pair__side small { color: var(--c-on-surface-variant); font: var(--type-label-md); }
+.sig-pair__side b { font: var(--type-title-md); }
+.sig-pair__side .ui-amount { margin-inline-start: auto; }
+.sig-pair__eq { display: none; align-self: center; color: var(--c-on-surface-variant); font: var(--type-headline-md); }
+@container sig-pair (width >= 30rem) {
+  .sig-pair__row { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: stretch; gap: var(--s-2); }
+  .sig-pair__side { flex-direction: column; align-items: flex-start; row-gap: var(--s-1); }
+  .sig-pair__side .ui-amount { margin-inline-start: 0; }
+  .sig-pair__eq { display: block; }
+}
+
+/* Dos fechas y lo que pasó entre ellas. */
+.sig-line { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: end; gap: var(--s-2); margin: 0; padding: 0; list-style: none; }
+.sig-line li { display: grid; gap: var(--s-1); }
+.sig-line li:last-child { text-align: end; }
+.sig-line small { color: var(--c-on-surface-variant); font: var(--type-label-md); }
+.sig-line b { font: var(--type-title-md); }
+.sig-line__gap { justify-items: center; align-self: end; position: relative; padding-block-end: var(--s-2); }
+.sig-line__gap::before { content: ""; position: absolute; inset: auto var(--s-1) 0; block-size: 2px; border-radius: var(--shape-full); background: var(--c-on-surface-variant); }
+.sig-line__gap::after { content: ''; position: absolute; inset-inline-end: var(--s-1); inset-block-end: -3px; inline-size: 8px; block-size: 8px; border-radius: var(--shape-full); background: var(--c-on-surface-variant); }
+.sig-line__gap span { color: var(--c-on-surface-variant); font: var(--type-label-md); white-space: nowrap; }
+
+.sig-detail { display: grid; gap: var(--s-4); min-inline-size: 0; }
+.sig-done { display: grid; gap: var(--s-3); min-inline-size: 0; }
+.sig-done > h2 { margin: 0; }
+.sig-done__body { display: grid; gap: var(--s-2); justify-items: start; min-inline-size: 0; }
+.sig-done__body > .ui-list { justify-self: stretch; }
+
+@media (prefers-reduced-motion: reduce) {
+  @keyframes sig-grow { from { opacity: 0; } }
+  .sig-bars__track > span { animation: none; }
+}
+@media (forced-colors: active) { .sig-bars__track > span { background: CanvasText; } .sig-line__gap::before { background: CanvasText; } }

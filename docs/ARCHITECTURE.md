@@ -233,7 +233,7 @@ cuadra/
     │   ├── ledger/              # P-05 lista, ficha, dividir, cambiar varios, filtros guardados y lotes
     │   ├── capture/             # P-06 formulario + teclado, P-07 anotar varios, P-08 transferencia
     │   ├── upcoming/            # Por venir: agenda, fijos y suscripciones (un formulario y una ficha), proyección, presupuesto, apartados, repartir
-    │   ├── insights/            # P-10 resumen configurable con gráficas
+    │   ├── insights/            # P-10 resumen que se abre por dentro, hasta los movimientos
     │   ├── reports/             # P-11 informes + exportación
     │   ├── audit/               # P-12 historial general
     │   ├── settings/            # P-13 configuración del espacio: campos, opciones, cuentas, vistas
@@ -1745,6 +1745,8 @@ export interface AttentionService {
 
 **Verificar.** `problems` trae como mucho 100, repartidos entre los tipos, y `problemCount` el total. Se puede seguir anotando mientras corre: al final, una transacción corta lee lo que haya cambiado.
 
+**Lo entregado.** `integrity.issued(ws)` lista los papeles que salieron con código, el último primero: título, fechas, cuándo y si llevan balanza. Informes y Libros lo leen para decir qué ya se entregó. No vuelve a calcular nada: para eso está `verifyCode`.
+
 **Códigos.** `match`: el libro da las mismas cifras y su historial de entonces sigue ahí. `changed`: algo cambió. Con `historyIntact` en `false`, el historial de entonces se reescribió. En `true` sigue ahí: el cambio está en el historial o, si se hizo por fuera, lo señala `verify`. `unknown`: no salió de este libro. Pedir dos veces el código del mismo informe, sin nada anotado en medio, da el mismo. Emitir uno deja una acción. El de los libros (`books.issueCode`) guarda además la balanza de su periodo: `booksChanged` dice cuántas cuentas ya no dan lo mismo (también por un asiento o un enlace, que no mueven ningún movimiento); `null`, el código no es de libros.
 
 **Cierres.** Hasta la fecha cerrada no se crea, edita, anula ni restaura nada. El servicio responde `period_closed` con `details.throughDate`, y un trigger lo impide por debajo. Al importar sale como error de cada fila. Guardar sin cambios un movimiento de un periodo cerrado no es un error. El cierre empieza el día siguiente al anterior, guarda saldos, totales y último número de cada cuenta, y emite su código. Solo se reabre el último, y con motivo; si hay contraseña, la interfaz la pide antes con `auth.confirmPassword`, porque el núcleo no sabe quién está delante. `attention` es lo que devuelve `attention.closing`: avisa y no impide cerrar.
@@ -2358,7 +2360,7 @@ El libro bueno es siempre el del cliente. El contador trabaja sobre una copia y 
 | `bulk` | `reclassify` cambia un campo en muchos movimientos, por ids o por filtro, en una sola acción de historial. `dryRun` dice cuántos, cuánto suman y cuáles no se pueden y por qué. `revert` devuelve solo lo que nadie tocó después. `similar` encuentra los parecidos al que se acaba de corregir |
 | `reviews` (contador) | `openBook` abre un respaldo de espacio **con sus ids**, su cadena, sus sellos y sus códigos, y lo marca como copia (`review.copy`, un ajuste del espacio que no viaja en los respaldos). Un libro más nuevo sustituye a la copia, con copia automática antes, y vuelve a poner encima lo que no se había devuelto. `draft` enseña lo cambiado y `export` arma el archivo |
 | `reviews` (cliente) | `read` compara el archivo con el libro de hoy sin escribir nada; `apply` aplica lo decidido en una acción `review_apply` |
-| `questions` | Preguntas sobre movimientos. Contestar eligiendo categoría clasifica y contesta en una acción. No entran en la huella ni impiden cerrar |
+| `questions` | Preguntas sobre movimientos. Contestar eligiendo categoría clasifica y contesta en una acción. `retract` es el «Deshacer» de la última respuesta: repone la anterior y devuelve a los movimientos lo que se clasificó, salvo lo que ya se haya cambiado después. No entran en la huella ni impiden cerrar |
 | `monthClose` | Agrupa en pasos lo que dice `attention.closing` (§3.10): cuántos faltan y cuánto suman. Avisa; cerrar es `closings.close` |
 | `clients` | La cartera: los libros de clientes por urgencia. Cuenta con `core/clients/pending.ts`, igual que el registro. Las cajas sin contar se dicen, pero no retrasan el paso: para presentar no hacen falta |
 
@@ -3036,7 +3038,7 @@ Atajos del shell: `Ctrl+K` buscar, `n` anotar, `e`/`s`/`t` entrada/salida/transf
 /e/:wsId/nuevo?tipo=entrada|salida&cuenta=&editar=:txId&desde=:txId&monto=   → capture P-06 (hoja, alto completo en móvil)
 /e/:wsId/transferencia?desde=:txId&monto=  → capture P-08 (hoja)
 /e/:wsId/captura                     → capture       P-07 «Anotar varios»: una hoja, con el papel al lado si lo hay
-/e/:wsId/resumen?vista=:viewId&…     → insights      P-10 Resumen configurable (todo el estado en la URL)
+/e/:wsId/resumen?vista=:viewId&…     → insights      P-10 Resumen (todo el estado en la URL: `medida`, `por`, `dentro` = lo que se abrió, `vista=tabla`)
 /e/:wsId/informes                    → reports       P-11 Lista de informes
 /e/:wsId/informes/:id                → reports       Informe generado (`resumido`, `detallado` o id de vista)
 /e/:wsId/libros?libro=&periodo=&comparar= → books    Los libros, sus asientos, el catálogo y la entrega (3.11)

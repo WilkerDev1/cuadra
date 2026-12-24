@@ -197,6 +197,8 @@ export function attentionHref(ws: Id, it: AttentionItem, landing: string): strin
       return `/e/${ws}/importar`;
     case 'period_open':
       return `/e/${ws}/cierres`;
+    case 'integrity_failed':
+      return `/e/${ws}/verificar`;
     case 'forecast_short':
       return `/e/${ws}/por-venir/proyeccion`;
     case 'goal_over_balance':
@@ -333,6 +335,8 @@ function crowdHref(ws: Id, { kind, facts }: AttentionItem, group: readonly Atten
       return `/e/${ws}/deudas?lado=${facts['side']}`;
     case 'goal_over_balance':
       return `/e/${ws}/por-venir/apartados`;
+    case 'signal':
+      return `/e/${ws}/senales`;
     default:
       return landing;
   }

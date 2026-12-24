@@ -113,6 +113,18 @@ describe('emitir y comprobar', () => {
     expect(await states()).toEqual(['match', 'match']);
   });
 
+  it('lo entregado se lista con sus fechas, lo último primero, y dice si son libros', async () => {
+    const recipe = t.cuadra.reports.preset('summary', { preset: 'last_month' });
+    const one = await t.cuadra.reports.issueCode(ws.id, await t.cuadra.reports.build(ws.id, recipe), 'Resumido');
+    t.clock.set('2026-07-03T12:00:00Z');
+    const two = await t.cuadra.books.issueCode(ws.id, await t.cuadra.books.pack(ws.id, { from: '2026-01-01', to: '2026-01-31' }), 'Paquete');
+    const list = await t.cuadra.integrity.issued(ws.id);
+    expect(list.map((p) => [p.title, p.display, p.books])).toEqual([['Paquete', two.display, true], ['Resumido', one.display, false]]);
+    expect(list[0]).toMatchObject({ from: '2026-01-01', to: '2026-01-31' });
+    expect(await t.cuadra.integrity.issued(ws.id, { limit: 1 })).toHaveLength(1);
+    expect(await t.cuadra.integrity.issued('nada')).toEqual([]);
+  });
+
   it('título vacío o espacio inexistente', async () => {
     await expect(issue('  ')).rejects.toMatchObject({ code: 'name_required' });
     const doc = await t.cuadra.reports.build(ws.id, t.cuadra.reports.preset('summary', { preset: 'all' }));

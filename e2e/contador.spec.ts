@@ -132,11 +132,11 @@ test('el libro va al contador, vuelve con cambios y una pregunta, y el cliente l
   // Y contesta de un toque.
   await page.getByRole('button', { name: 'Contestar 1 pregunta' }).click();
   const card = page.getByRole('article', { name: '¿Tienes el comprobante?' });
-  await card.getByRole('button', { name: 'Escribir' }).click();
   await card.getByRole('textbox', { name: 'Respuesta' }).fill('Está en la caja de facturas');
-  await card.getByRole('button', { name: 'Contestar' }).click();
-  await expect(card).toBeHidden();
-  await expect(page.getByText('Está en la caja de facturas')).toBeVisible();
+  await card.getByRole('button', { name: 'Contestar', exact: true }).click();
+  // La tarjeta se queda con la respuesta puesta, lista para cerrarla.
+  await expect(card.getByText('Está en la caja de facturas')).toBeVisible();
+  await expect(card.getByRole('button', { name: /^Cerrar: / })).toBeVisible();
 });
 
 test('un libro con contraseña también se abre como copia', async ({ page, colmado, playwright, baseURL }) => {
@@ -171,9 +171,10 @@ test('cerrar el mes con pendientes y reabrirlo', async ({ page, colmado }) => {
   await main.getByRole('button', { name: /^Cerrar (con \d+ pendientes?|\w+)$/ }).click();
   await page.getByRole('dialog', { name: /^¿Cerrar / }).getByRole('button', { name: 'Cerrar el mes' }).click();
   await expect(main.getByText(/^Cerrado: /)).toBeVisible();
-  await main.getByRole('button', { name: /^Reabrir / }).click();
+  await main.getByRole('button', { name: 'Ver el cierre' }).click();
+  await page.getByRole('button', { name: 'Reabrir', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: /^Reabrir / });
   await dialog.getByRole('textbox', { name: 'Motivo' }).fill('Llegó una factura');
   await dialog.getByRole('button', { name: 'Reabrir', exact: true }).click();
-  await expect(main.getByText(/Reabierto\. Llegó una factura/)).toBeVisible();
+  await expect(page.getByText(/^Reabierto el .*Llegó una factura/)).toBeVisible();
 });

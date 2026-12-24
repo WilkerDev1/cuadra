@@ -53,6 +53,9 @@
   .ui-starts { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .ui-starts > li:last-child:nth-child(4n + 1) { grid-column: span 4; }
   .ui-starts > li:last-child:nth-child(4n + 2) { grid-column: span 3; }
+  /* Dos solas, a medias: una de tres columnas al lado de otra de una parecía otra cosa */
+  .ui-starts:has(> li:nth-child(2):last-child) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ui-starts > li:nth-child(2):last-child { grid-column: auto; }
   .ui-starts > li:last-child:nth-child(4n + 3) { grid-column: span 2; }
 }
 .ui-start {
@@ -88,6 +91,8 @@
   .ui-empty__body:has(> .ui-empty__lead) { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .ui-empty__body:has(> .ui-empty__lead:first-child + .ui-empty__tiles) { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
   .ui-empty--start:not(.ui-empty--more) .ui-empty__body { min-block-size: min(100dvh - 17rem, 22rem); }
+  /* Sin dibujo, dos piezas no llenan ese alto: quedaban dos carteles vacíos */
+  .ui-empty--start .ui-empty__body:not(:has(> .ui-empty__lead)):has(.ui-starts > li:nth-child(2):last-child) { min-block-size: 8rem; }
   .ui-lead { padding: var(--s-6); }
   .ui-lead .ui-tint { --size: 4.5rem; }
 }

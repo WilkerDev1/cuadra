@@ -1,7 +1,7 @@
 // Dónde está la persona: destino y sección de una ruta. Lógica pura, probada en navigation.test.ts.
 import { resolveTo } from '../registry/links';
 import { pickActiveNav, type Destination } from '../registry/select';
-import type { DestinationId, NavEntry, SettingsSectionDef } from '../registry/types';
+import type { DestinationId, NavEntry, NavNeed, SettingsSectionDef } from '../registry/types';
 
 export interface NavPlace {
   destination: DestinationId;
@@ -35,10 +35,12 @@ export function tabHref(destination: Destination, section: NavEntry, wsId: strin
   return kept.size === 0 ? path : `${path}?${kept.toString()}`;
 }
 
+const NO_GAPS: ReadonlySet<NavNeed> = new Set();
+
 /** Las secciones que se enseñan como pestañas. Ajustes tiene su propia lista y un destino de una sola pestaña no lleva. */
-export function tabsOf(destination: Destination | undefined): NavEntry[] {
+export function tabsOf(destination: Destination | undefined, gaps: ReadonlySet<NavNeed> = NO_GAPS, current: NavEntry | null = null): NavEntry[] {
   if (destination === undefined || destination.id === 'settings') return [];
-  const tabs = destination.sections.filter((s) => s.tab !== false && s.within === undefined);
+  const tabs = destination.sections.filter((s) => s.tab !== false && s.within === undefined && (s === current || s.needs === undefined || !gaps.has(s.needs)));
   return tabs.length < 2 ? [] : tabs;
 }
 

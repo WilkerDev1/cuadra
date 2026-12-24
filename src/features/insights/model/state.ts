@@ -1,61 +1,70 @@
-// Estado del Resumen (DESIGN 10.11): periodo, agrupación, medida, gráfica, comparación y filtros.
-// Vive en la query string (ARCHITECTURE 5.3) y se guarda como receta `summary` (vistas guardadas).
+// Estado del Resumen: de cuándo, qué se cuenta, repartido por qué, por dónde se ha entrado y con qué filtros.
+// Vive en la dirección y se guarda como receta `summary` (vistas guardadas).
 // Todo es puro y sin React: se prueba en state.test.ts.
 import { isIsoDate, PERIOD_PRESETS } from '../../../core';
 import { decodeTxFilter, encodeBase64Url } from '../../../app/data/txFilterUrl';
-import type { DateRange, Field, GroupBy, PeriodPreset, TxFilter, TxKind, ViewRecipe } from '../../../core';
+import type { DateRange, Field, GroupBy, PeriodPreset, TxFilter, ViewRecipe } from '../../../core';
 
 export type Measure = 'in' | 'out' | 'net' | 'count';
-export type ChartKind = 'bars' | 'line' | 'ladder' | 'ranked';
+/** `auto`: el que toca según lo que se pregunta. `road`: cómo se fue sumando, día a día, contra el periodo anterior. */
+export type Drawing = 'auto' | 'road';
 export type TimeUnit = 'day' | 'week' | 'month' | 'quarter' | 'year';
 export type SummaryRecipe = Extract<ViewRecipe, { kind: 'summary' }>;
 
 /** Filtros combinables (el periodo va aparte). */
 export type Filters = Pick<TxFilter, 'accountIds' | 'kinds' | 'fields' | 'text'>;
 
+/** Una parte por la que se entró: «Regalos», del reparto por categoría. */
+export interface Step {
+  groupBy: GroupBy;
+  /** `null`: lo que no la lleva puesta. */
+  key: string | null;
+}
+
 export interface SummaryState {
   period: DateRange;
-  groupBy: GroupBy;
+  /** Repartido por qué. `null`: ya no se reparte más, se ven los movimientos. */
+  groupBy: GroupBy | null;
   split: GroupBy | null;
   measure: Measure;
-  chart: ChartKind;
-  compare: boolean;
+  drawing: Drawing;
+  /** De fuera adentro. */
+  path: Step[];
   filters: Filters;
 }
 
 export const MEASURES: readonly Measure[] = ['in', 'out', 'net', 'count'];
-export const CHARTS: readonly ChartKind[] = ['bars', 'line', 'ladder', 'ranked'];
 export const TIME_UNITS: readonly TimeUnit[] = ['day', 'week', 'month', 'quarter', 'year'];
-export const SUMMARY_PRESETS: readonly PeriodPreset[] = [
-  'this_month',
-  'last_month',
-  'this_quarter',
-  'last_quarter',
-  'this_year',
-  'last_year',
-  'last_12_months',
-  'all',
-];
 
-export const DEFAULT_STATE: SummaryState = {
-  period: { preset: 'last_12_months' },
-  groupBy: { by: 'period', unit: 'month' },
-  split: null,
-  measure: 'net',
-  chart: 'ladder',
-  compare: false,
-  filters: {},
-};
+const BY_MONTH: GroupBy = { by: 'period', unit: 'month' };
 
 export const isTime = (g: GroupBy | null): g is Extract<GroupBy, { by: 'period' }> => g !== null && g.by === 'period';
 
-/** Gráficas que tienen sentido para una agrupación: líneas y Escalera solo sobre el tiempo. */
-export function chartAllowed(chart: ChartKind, groupBy: GroupBy): boolean {
-  return chart === 'bars' || chart === 'ranked' || isTime(groupBy);
+/** Hasta este día del mes, el que se mira es el que acaba de terminar: del nuevo todavía no hay qué decir. */
+const FRESH = 3;
+
+export interface Opening {
+  /** El campo de la categoría, si el espacio tiene uno. */
+  categoryId: string | undefined;
+  /** Un negocio pregunta primero si ganó o perdió; una casa, en qué se le fue. */
+  sells: boolean;
+  today: string;
+  /** El espacio cuenta sus meses desde este día. */
+  monthStart?: number;
 }
 
-export function defaultChart(groupBy: GroupBy): ChartKind {
-  return isTime(groupBy) ? 'bars' : 'ranked';
+/** Con qué se abre: la pregunta de casi todos, contestada. */
+export function openingState({ categoryId, sells, today, monthStart = 1 }: Opening): SummaryState {
+  const day = Number(today.slice(8)) - monthStart + 1;
+  return {
+    period: { preset: day >= 1 && day <= FRESH ? 'last_month' : 'this_month' },
+    groupBy: categoryId === undefined ? BY_MONTH : { by: 'field', fieldId: categoryId },
+    split: null,
+    measure: sells ? 'net' : 'out',
+    drawing: 'auto',
+    path: [],
+    filters: {},
+  };
 }
 
 // ── Claves de agrupación (URL y selects) ─────────────────────────────────────────────
@@ -89,6 +98,24 @@ export function parseGroupParam(s: string | null): GroupBy | null {
 export const sameGroup = (a: GroupBy | null, b: GroupBy | null): boolean =>
   (a === null ? '' : groupParam(a)) === (b === null ? '' : groupParam(b));
 
+/** «Ya no se reparte más». */
+const LEAF = 'nada';
+/** Un paso: «campo:<id>~<clave>», y sin clave lo que no la lleva. */
+const stepParam = (s: Step): string => `${groupParam(s.groupBy)}~${s.key === null ? '' : encodeURIComponent(s.key)}`;
+function parsePath(value: string | null): Step[] {
+  return (value ?? '').split(',').flatMap((part): Step[] => {
+    const cut = part.lastIndexOf('~');
+    const groupBy = parseGroupParam(cut < 0 ? null : part.slice(0, cut));
+    if (groupBy === null || isTime(groupBy)) return [];
+    try {
+      const key = decodeURIComponent(part.slice(cut + 1));
+      return [{ groupBy, key: key === '' ? null : key }];
+    } catch {
+      return [];
+    }
+  });
+}
+
 // ── Normalización ────────────────────────────────────────────────────────────────────
 
 export interface NormalizeResult {
@@ -98,25 +125,25 @@ export interface NormalizeResult {
 }
 
 /**
- * Deja el estado coherente: agrupación por un campo inexistente → por mes (y se avisa), segunda agrupación
- * igual a la primera o de tiempo sobre tiempo → sin segunda, gráfica imposible → la de su agrupación.
+ * Deja el estado coherente: agrupación por un campo inexistente → por mes (y se avisa); segunda agrupación igual a la
+ * primera o de tiempo sobre tiempo → sin segunda; un paso por un campo que ya no está corta el camino ahí.
  * `fields` = campos del espacio (incluye inactivos); `undefined` mientras cargan (no se toca nada).
  */
 export function normalizeState(s: SummaryState, fields: readonly Pick<Field, 'id'>[] | undefined): NormalizeResult {
   const missingFields: string[] = [];
-  const known = (g: GroupBy): boolean => {
-    if (g.by !== 'field' || fields === undefined) return true;
+  const known = (g: GroupBy | null): boolean => {
+    if (g === null || g.by !== 'field' || fields === undefined) return true;
     if (fields.some((f) => f.id === g.fieldId)) return true;
     missingFields.push(g.fieldId);
     return false;
   };
-  let groupBy = s.groupBy;
-  if (!known(groupBy)) groupBy = { by: 'period', unit: 'month' };
+  const cut = s.path.findIndex((p) => !known(p.groupBy));
+  const path = cut < 0 ? s.path : s.path.slice(0, cut);
+  // Sin haber entrado en nada, siempre se reparte.
+  const groupBy = known(s.groupBy) && (s.groupBy !== null || path.length > 0) ? s.groupBy : BY_MONTH;
   let split = s.split;
-  if (split !== null && (!known(split) || sameGroup(split, groupBy) || (isTime(split) && isTime(groupBy)))) split = null;
-  const chart = chartAllowed(s.chart, groupBy) ? s.chart : defaultChart(groupBy);
-  const compare = s.compare && !('preset' in s.period && s.period.preset === 'all');
-  return { state: { ...s, groupBy, split, chart, compare }, missingFields };
+  if (split !== null && (!known(split) || groupBy === null || sameGroup(split, groupBy) || (isTime(split) && isTime(groupBy)))) split = null;
+  return { state: { ...s, groupBy, split, path }, missingFields };
 }
 
 // ── Filtros ↔ base64url ──────────────────────────────────────────────────────────────
@@ -162,44 +189,44 @@ export function parsePeriodParam(s: string | null): DateRange | null {
 // ── Estado ↔ query string ────────────────────────────────────────────────────────────
 
 const MEASURE_PARAM: Record<Measure, string> = { in: 'entradas', out: 'salidas', net: 'neto', count: 'conteo' };
-const CHART_PARAM: Record<ChartKind, string> = { bars: 'barras', line: 'lineas', ladder: 'escalera', ranked: 'orden' };
+const ROAD = 'camino';
 const invert = <K extends string>(r: Record<K, string>) => Object.fromEntries(Object.entries(r).map(([k, v]) => [v, k])) as Record<string, K>;
 const PARAM_MEASURE = invert(MEASURE_PARAM);
-const PARAM_CHART = invert(CHART_PARAM);
 
-export const PARAM_KEYS = ['periodo', 'por', 'luego', 'medida', 'grafica', 'comparar', 'f'] as const;
+/** Con `vista=tabla`, o `como=tabla` si además hay una vista guardada abierta, las columnas en lugar del dibujo. */
+export const TABLE = 'tabla';
 
 /** Lo que trae la URL (solo las claves presentes y válidas). `luego=` vacío = sin segunda agrupación. */
-export function parseParams(sp: URLSearchParams): { viewId: string | null; patch: Partial<SummaryState> } {
+export function parseParams(sp: URLSearchParams): { viewId: string | null; table: boolean; patch: Partial<SummaryState> } {
   const patch: Partial<SummaryState> = {};
   const period = parsePeriodParam(sp.get('periodo'));
   if (period !== null) patch.period = period;
   const groupBy = parseGroupParam(sp.get('por'));
-  if (groupBy !== null) patch.groupBy = groupBy;
+  if (groupBy !== null || sp.get('por') === LEAF) patch.groupBy = groupBy;
   if (sp.has('luego')) patch.split = parseGroupParam(sp.get('luego'));
   const measure = PARAM_MEASURE[sp.get('medida') ?? ''];
   if (measure !== undefined) patch.measure = measure;
-  const chart = PARAM_CHART[sp.get('grafica') ?? ''];
-  if (chart !== undefined) patch.chart = chart;
-  if (sp.has('comparar')) patch.compare = sp.get('comparar') === '1';
+  if (sp.has('grafica')) patch.drawing = sp.get('grafica') === ROAD ? 'road' : 'auto';
+  if (sp.has('dentro')) patch.path = parsePath(sp.get('dentro'));
   if (sp.has('f')) {
     const f = decodeFilter(sp.get('f'));
     if (f !== null) patch.filters = cleanFilters(f);
   }
   const viewId = sp.get('vista');
-  return { viewId: viewId === null || viewId === '' ? null : viewId, patch };
+  return { viewId: viewId === null || viewId === '' || viewId === TABLE ? null : viewId, table: viewId === TABLE || sp.get('como') === TABLE, patch };
 }
 
 /** Estado completo → query string (orden fijo: dos estados iguales dan la misma cadena). */
-export function toParams(s: SummaryState, viewId: string | null): URLSearchParams {
+export function toParams(s: SummaryState, viewId: string | null, table = false): URLSearchParams {
   const sp = new URLSearchParams();
   if (viewId !== null) sp.set('vista', viewId);
+  if (table) sp.set(viewId === null ? 'vista' : 'como', TABLE);
   sp.set('periodo', periodParam(s.period));
-  sp.set('por', groupParam(s.groupBy));
+  if (s.path.length > 0) sp.set('dentro', s.path.map(stepParam).join(','));
+  sp.set('por', s.groupBy === null ? LEAF : groupParam(s.groupBy));
   sp.set('luego', s.split === null ? '' : groupParam(s.split));
   sp.set('medida', MEASURE_PARAM[s.measure]);
-  sp.set('grafica', CHART_PARAM[s.chart]);
-  sp.set('comparar', s.compare ? '1' : '0');
+  if (s.drawing === 'road') sp.set('grafica', ROAD);
   const f = cleanFilters(s.filters);
   if (Object.keys(f).length > 0) sp.set('f', encodeFilter(f));
   return sp;
@@ -217,13 +244,13 @@ export function mergeState(base: SummaryState, patch: Partial<SummaryState>): Su
 
 /**
  * La receta del núcleo solo conoce `measure: in|out|both|net` y `chart: bars|donut|line|table`. Lo que el Resumen
- * añade (conteo, Escalera, barras ordenadas, comparar) viaja en la clave extra `insights`, que el núcleo conserva
- * tal cual; la parte estándar queda con el valor más parecido para que otros lectores la entiendan.
+ * añade (el conteo, el camino) viaja en la clave extra `insights`, que el núcleo conserva tal cual; la parte estándar
+ * queda con el valor más parecido para que otros lectores la entiendan. Una vista guarda lo que se reparte, no por dónde
+ * se había entrado: eso pasa a ser un filtro.
  */
-export interface InsightsExtra {
+interface InsightsExtra {
   measure: Measure;
-  chart: ChartKind;
-  compare: boolean;
+  drawing: Drawing;
 }
 
 function readExtra(recipe: SummaryRecipe): Partial<InsightsExtra> {
@@ -232,28 +259,24 @@ function readExtra(recipe: SummaryRecipe): Partial<InsightsExtra> {
   const o = x as Record<string, unknown>;
   return {
     ...(MEASURES.includes(o['measure'] as Measure) ? { measure: o['measure'] as Measure } : {}),
-    ...(CHARTS.includes(o['chart'] as ChartKind) ? { chart: o['chart'] as ChartKind } : {}),
-    ...(typeof o['compare'] === 'boolean' ? { compare: o['compare'] } : {}),
+    ...(o['drawing'] === 'road' ? { drawing: 'road' as const } : {}),
   };
 }
 
 export function fromRecipe(recipe: SummaryRecipe): SummaryState {
   const extra = readExtra(recipe);
-  const { period, accountIds, kinds, fields, text } = recipe.filter;
-  const time = isTime(recipe.groupBy);
-  const measure: Measure = extra.measure ?? (recipe.measure === 'both' ? 'net' : recipe.measure);
-  let chart: ChartKind;
-  if (extra.chart !== undefined) chart = extra.chart;
-  else if (recipe.measure === 'both' && time) chart = 'ladder';
-  else if (recipe.chart === 'line' && time) chart = 'line';
-  else chart = defaultChart(recipe.groupBy); // bars, donut (nunca se dibuja) y table
+  const { period, accountIds, fields, text } = recipe.filter;
+  const measure = extra.measure ?? (recipe.measure === 'both' ? 'net' : recipe.measure);
+  // «Salidas, y solo las salidas»: la cifra ya lo dice, y sin el filtro las otras dos no mienten.
+  const only = recipe.filter.kinds?.length === 1 ? recipe.filter.kinds[0] : undefined;
+  const kinds = only !== undefined && only === { in: 'income', out: 'expense', net: '', count: '' }[measure] ? undefined : recipe.filter.kinds;
   return {
     period: period ?? { preset: 'all' },
     groupBy: recipe.groupBy,
     split: recipe.split ?? null,
     measure,
-    chart,
-    compare: extra.compare ?? false,
+    drawing: extra.drawing ?? 'auto',
+    path: [],
     filters: cleanFilters({
       ...(accountIds === undefined ? {} : { accountIds }),
       ...(kinds === undefined ? {} : { kinds }),
@@ -263,23 +286,22 @@ export function fromRecipe(recipe: SummaryRecipe): SummaryState {
   };
 }
 
-export function toRecipe(s: SummaryState): SummaryRecipe {
-  const recipe = {
+/** `within`: el filtro de lo que se ve, con el camino ya dentro (`stateFilter`). */
+export function toRecipe(s: SummaryState, within: TxFilter = stateFilter(s)): SummaryRecipe {
+  return {
     v: 1 as const,
     kind: 'summary' as const,
-    filter: { ...cleanFilters(s.filters), period: s.period },
-    groupBy: s.groupBy,
+    filter: { ...within, period: s.period },
+    groupBy: s.groupBy ?? BY_MONTH,
     ...(s.split === null ? {} : { split: s.split }),
     measure: s.measure === 'count' ? ('both' as const) : s.measure,
-    chart: s.chart === 'line' ? ('line' as const) : ('bars' as const),
-    insights: { measure: s.measure, chart: s.chart, compare: s.compare } satisfies InsightsExtra,
-  };
-  return recipe;
+    chart: isTime(s.groupBy) ? ('line' as const) : ('bars' as const),
+    insights: { measure: s.measure, drawing: s.drawing } satisfies InsightsExtra,
+  } as SummaryRecipe;
 }
 
-/** El TxFilter completo del estado (lo que se pide al núcleo). */
+/** El TxFilter del estado, sin el camino (`look.within` se lo añade). */
 export function stateFilter(s: SummaryState): TxFilter {
   return { ...cleanFilters(s.filters), period: s.period };
 }
 
-export const FLOW_KINDS: readonly TxKind[] = ['income', 'expense'];

@@ -6,6 +6,7 @@ export default {
   import_done: '{n, plural, one {# movimiento anotado} other {# movimientos anotados}}',
   import_matched: '{n, plural, one {# movimiento anotado} other {# movimientos anotados}}. El archivo y el libro suman lo mismo.',
   backup_verified: 'Respaldo comprobado',
+  book_verified: 'El libro cuadra',
   backup_first: 'Respaldo comprobado. Guárdalo fuera de este equipo.',
   debt_cleared: '{name} está al día',
   debt_cleared_owe: 'Ya no le debes a {name}',
@@ -19,4 +20,5 @@ export default {
   statement_balanced: 'Diferencia cero',
   statement_done: '{name} conciliada hasta el {date}',
   month_ready: 'Nada por arreglar en {name}',
+  month_closed: 'Cerrado: {name}',
 } as const;

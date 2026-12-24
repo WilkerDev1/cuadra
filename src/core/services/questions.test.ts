@@ -79,6 +79,35 @@ describe('contestar', () => {
   });
 });
 
+describe('retirar la respuesta', () => {
+  it('vuelve a quedar sin contestar y los movimientos con la categoría que tenían', async () => {
+    const one = await ask([b.tx.agua, b.tx.raro]);
+    const before = await Promise.all([b.tx.agua, b.tx.raro].map((id) => b.labelOf(b.client, id)));
+    await q().answer(one.id, { fieldId: b.category, optionId: b.o['Agua']! });
+    const out = await q().retract(one.id);
+    expect(out.value).toMatchObject({ skipped: 0, question: { answer: null, answeredAt: null } });
+    expect(await Promise.all([b.tx.agua, b.tx.raro].map((id) => b.labelOf(b.client, id)))).toEqual(before);
+    expect((await b.verify(b.client)).ok).toBe(true);
+  });
+
+  it('al corregirla vuelve a la de antes, y lo que se cambió después se respeta', async () => {
+    const one = await ask([b.tx.raro]);
+    await q().answer(one.id, { text: 'Un préstamo' });
+    await q().answer(one.id, { fieldId: b.category, optionId: b.o['Agua']! });
+    await b.client.cuadra.transactions.update(b.tx.raro, { values: { [b.category]: { type: 'list', optionId: b.o['Luz']! } } });
+    const out = await q().retract(one.id);
+    expect(out.value).toMatchObject({ skipped: 1, question: { answer: 'Un préstamo' } });
+    expect(await b.labelOf(b.client, b.tx.raro)).toBe('Luz');
+  });
+
+  it('cerrada no se retira', async () => {
+    const one = await ask([b.tx.raro]);
+    await q().answer(one.id, { text: 'Un préstamo' });
+    await q().close([one.id]);
+    expect(await codeOf(q().retract(one.id))).toBe('question_closed');
+  });
+});
+
 it('cerrar varias de una vez es una acción; las que ya lo estaban no cuentan', async () => {
   const ids = [(await ask([b.tx.raro])).id, (await ask([b.tx.agua])).id];
   await q().close([ids[0]!]);

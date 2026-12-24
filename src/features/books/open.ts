@@ -20,6 +20,15 @@ export const BOOKS = {
 export type BookId = keyof typeof BOOKS;
 export const parseBook = (value: string | null): BookId | null => (Object.keys(BOOKS) as BookId[]).find((k) => BOOKS[k] === value) ?? null;
 
+/** Para qué se abre cada uno. El primero de cada grupo es al que se entra. */
+export const GROUPS = {
+  look: ['income', 'balance', 'cash', 'trial', 'ledger', 'journal'],
+  fix: ['review', 'adjustments', 'chart', 'links'],
+  hand: ['deliver'],
+} as const satisfies Record<string, readonly BookId[]>;
+export type GroupId = keyof typeof GROUPS;
+export const groupOf = (book: BookId): GroupId => (Object.keys(GROUPS) as GroupId[]).find((g) => (GROUPS[g] as readonly BookId[]).includes(book)) ?? 'look';
+
 /** Con qué se compara. `null`: nadie ha elegido y manda lo de siempre (el periodo anterior, si hubo algo). */
 export const COMPARES = { none: 'no', previous: 'antes', last_year: 'ano' } as const;
 export type Compare = keyof typeof COMPARES;

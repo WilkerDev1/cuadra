@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { balanceScale, ladderSeries, linePath, niceCeil, sparkPoints, spreadMarks, stepPath, trendShape, turningPoints } from './chartMath';
+import { balanceScale, landing, ladderSeries, linePath, niceCeil, ribbonPath, settleRows, sparkPoints, spreadMarks, stepPath, trendShape, turningPoints } from './chartMath';
 
 describe('niceCeil', () => {
   it('redondea a un tope legible', () => {
@@ -87,5 +87,20 @@ describe('spreadMarks', () => {
   });
   it('no pasa del tope, y salen de izquierda a derecha', () => {
     expect(spreadMarks([at(0, 3), at(100, 1), at(200, 2)], 36, 2)).toEqual([at(0, 3), at(200, 2)]);
+  });
+});
+
+describe('las cintas', () => {
+  it('cada renglón, lo más cerca de lo suyo sin pisar al de al lado ni salirse', () => {
+    expect(settleRows([20, 25, 90], 20, 100)).toEqual([20, 40, 90]);
+    expect(settleRows([80, 95, 99], 20, 100)).toEqual([50, 70, 90]);
+    expect(settleRows([0], 20, 100)).toEqual([10]);
+  });
+  it('la cinta llega con su grueso si cabe, y nunca toca a su vecina', () => {
+    expect(landing([20, 60], [10, 200], 100)).toEqual([10, 36]);
+    expect(landing([50], [0], 100)).toEqual([2]);
+  });
+  it('va de una orilla a la otra con el grueso de cada una', () => {
+    expect(ribbonPath(0, 10, 4, 20, 30, 8)).toBe('M0 8C10 8 10 26 20 26L20 34C10 34 10 12 0 12Z');
   });
 });

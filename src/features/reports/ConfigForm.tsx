@@ -1,45 +1,31 @@
-// Configuración del informe: tipo, periodo, cuentas, agrupación y opciones. Se aplica al instante (vista previa viva).
+// Lo que lleva el informe, en una columna: cada ajuste dice cómo está y se abre en su sitio. Se aplica al instante.
 import type { ReactNode } from 'react';
-import { Save } from 'lucide-react';
-import type { Account, Field } from '../../core';
+import { ChevronDown } from 'lucide-react';
+import type { Account, Field, Id } from '../../core';
 import { useToday } from '../../app/state/day';
 import { useT } from '../../i18n';
-import { Button, Chip, InfoTip, PeriodPicker, Segmented, Switch } from '../../ui';
-import { MAX_GROUPS, REPORT_PERIODS, groupableFields, toggleLimited, type ReportConfig, type ReportForm } from './model';
+import { Checkbox, PeriodPicker, Segmented, Switch } from '../../ui';
+import { MAX_GROUPS, REPORT_PERIODS, groupableFields, joinNames, toggleLimited, type ReportConfig, type ReportForm } from './model';
 
 export interface ConfigFormProps {
   config: ReportConfig;
   onChange: (next: ReportConfig) => void;
   accounts: readonly Account[];
   fields: readonly Field[];
-  /** Guardar la configuración como vista de informe nueva. */
-  onSaveAs: () => void;
-  /** Solo en una vista guardada con cambios. */
-  onUpdate?: (() => void) | undefined;
-  updating?: boolean;
+  /** Por qué se reparte de verdad: sin elegir nada, el informe reparte por la categoría. */
+  groupedBy: readonly Id[];
 }
 
-function Group({ legend, aside, children }: { legend: string; aside?: ReactNode; children: ReactNode }) {
-  return (
-    <fieldset className="rep-group">
-      <legend className="rep-group__legend">
-        {legend}
-        {aside}
-      </legend>
-      {children}
-    </fieldset>
-  );
-}
-
-export function ConfigForm({ config, onChange, accounts, fields, onSaveAs, onUpdate, updating }: ConfigFormProps) {
+export function ConfigForm({ config, onChange, accounts, fields, groupedBy }: ConfigFormProps) {
   const t = useT('reports');
   const today = useToday();
   const dims = groupableFields(fields);
   const set = (patch: Partial<ReportConfig>) => onChange({ ...config, ...patch });
-  const full = config.groupByFieldIds.length >= MAX_GROUPS;
+  const groups = config.groupByFieldIds.length === 0 ? groupedBy : config.groupByFieldIds;
+  const chosen = accounts.filter((a) => config.accountIds.includes(a.id));
 
   return (
-    <div className="rep-form">
+    <div className="rep-set">
       <Segmented<ReportForm>
         label={t('form.label')}
         fullWidth
@@ -50,65 +36,63 @@ export function ConfigForm({ config, onChange, accounts, fields, onSaveAs, onUpd
           { value: 'detailed', label: t('form.detailed') },
         ]}
       />
-
-      <Group legend={t('cfg.period')}>
-        <PeriodPicker value={config.period} onChange={(period) => set({ period })} today={today} presets={REPORT_PERIODS} />
-      </Group>
-
-      <Group legend={t('cfg.accounts')} aside={<InfoTip>{t('cfg.accounts.hint')}</InfoTip>}>
-        <div className="rep-chips">
-          {accounts.map((a) => (
-            <Chip
-              key={a.id}
-              selected={config.accountIds.includes(a.id)}
-              onClick={() => set({ accountIds: toggleLimited(config.accountIds, a.id, accounts.length) })}
-            >
-              {a.name}
-            </Chip>
-          ))}
+      <div className="rep-set__rows">
+        <div className="rep-set__row">
+          <span>{t('cfg.period')}</span>
+          <PeriodPicker value={config.period} onChange={(period) => set({ period })} today={today} presets={REPORT_PERIODS} />
         </div>
-      </Group>
-
-      <Group legend={t('cfg.group')} aside={<InfoTip>{t('cfg.group.hint')}</InfoTip>}>
-        {dims.length === 0 ? (
-          <p className="meta">{t('cfg.group.none')}</p>
-        ) : (
-          <div className="rep-chips">
+        {accounts.length < 2 ? null : (
+          <Pick label={t('cfg.accounts')} value={chosen.length === 0 || chosen.length === accounts.length ? t('cfg.accounts.all') : chosen.length === 1 ? chosen[0]!.name : t('cfg.accounts.some', { n: chosen.length })}>
+            {accounts.map((a) => (
+              <Checkbox
+                key={a.id}
+                label={a.name}
+                checked={chosen.length === 0 || chosen.includes(a)}
+                // Con todas puestas, quitar una deja las demás; volver a tenerlas todas es no elegir ninguna.
+                onChange={() => {
+                  const next = toggleLimited(chosen.length === 0 ? accounts.map((x) => x.id) : config.accountIds, a.id, accounts.length);
+                  set({ accountIds: next.length === accounts.length ? [] : next });
+                }}
+              />
+            ))}
+          </Pick>
+        )}
+        {dims.length === 0 ? null : (
+          <Pick label={t('cfg.group')} value={joinNames(dims.filter((f) => groups.includes(f.id)).map((f) => f.label))}>
             {dims.map((f) => {
-              const on = config.groupByFieldIds.includes(f.id);
+              const on = groups.includes(f.id);
               return (
-                <Chip
+                <Checkbox
                   key={f.id}
-                  selected={on}
-                  disabled={full && !on}
-                  onClick={() => set({ groupByFieldIds: toggleLimited(config.groupByFieldIds, f.id, MAX_GROUPS) })}
-                >
-                  {f.label}
-                </Chip>
+                  label={f.label}
+                  checked={on}
+                  disabled={on ? groups.length === 1 : groups.length >= MAX_GROUPS}
+                  onChange={() => set({ groupByFieldIds: toggleLimited(groups, f.id, MAX_GROUPS) })}
+                />
               );
             })}
-          </div>
+          </Pick>
         )}
-      </Group>
-
-      <div className="rep-switches">
-        <div className="rep-switch">
+        <div className="rep-set__row">
           <Switch label={t('cfg.voided')} checked={config.includeVoided} onChange={(includeVoided) => set({ includeVoided })} />
-          <InfoTip>{t('cfg.voided.hint')}</InfoTip>
         </div>
-        <Switch label={t('cfg.signature')} checked={config.signature} onChange={(signature) => set({ signature })} />
-      </div>
-
-      <div className="rep-form__save">
-        {onUpdate === undefined ? null : (
-          <Button variant="secondary" icon={Save} loading={updating === true} onClick={onUpdate}>
-            {t('cfg.update')}
-          </Button>
-        )}
-        <Button variant={onUpdate === undefined ? 'secondary' : 'ghost'} {...(onUpdate === undefined ? { icon: Save } : {})} onClick={onSaveAs}>
-          {t('cfg.save')}
-        </Button>
+        <div className="rep-set__row">
+          <Switch label={t('cfg.signature')} checked={config.signature} onChange={(signature) => set({ signature })} />
+        </div>
       </div>
     </div>
+  );
+}
+
+function Pick({ label, value, children }: { label: string; value: string; children: ReactNode }) {
+  return (
+    <details name="rep-pick" className="rep-pick">
+      <summary className="rep-set__row ui-state">
+        <span>{label}</span>
+        <strong>{value}</strong>
+        <ChevronDown aria-hidden="true" />
+      </summary>
+      <div role="group" aria-label={label}>{children}</div>
+    </details>
   );
 }

@@ -662,6 +662,19 @@ export interface AccountSnapshot {
   /** Último número de la cuenta al cerrar. */
   lastSeq: number;
 }
+/** El periodo en una cuenta: había + entró − salió + lo demás = queda. Sin lo que guarda un san, como en Inicio. */
+export interface ClosingRun {
+  /** Lo que guardó el cierre anterior. 0 si no hay ninguno. */
+  beforeMinor: Minor;
+  /** Saldos con los que se abrieron cuentas y lo que se movió con un san. Casi siempre 0. */
+  otherMinor: Minor;
+  balanceMinor: Minor;
+  /**
+   * Dos cuentas hechas por separado dan lo mismo: los saldos de hoy, y los del cierre anterior más todo lo anotado desde
+   * entonces. Sin eso el mes no lleva sello.
+   */
+  squares: boolean;
+}
 export interface PeriodClosing {
   id: Id;
   workspaceId: Id;
@@ -673,6 +686,8 @@ export interface PeriodClosing {
   accounts: AccountSnapshot[];
   /** Totales de fromDate a throughDate. */
   totals: Totals;
+  /** De dónde se venía y en cuánto quedó. */
+  run: ClosingRun;
   /** Código de verificación, sin guiones (formatCode). null: el cierre vino con un espacio importado. */
   code: string | null;
   closedAt: Timestamp;

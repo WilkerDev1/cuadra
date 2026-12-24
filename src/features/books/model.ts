@@ -1,6 +1,6 @@
 // Lo que las pantallas de Libros deciden, sin React. No suma dinero: cada cifra llega hecha de `cuadra.books`.
 import type {
-  AdjustmentInput, BalanceSheet, BookAccount, BooksCheck, CashFlow, Catalog, CatalogAccount, CheckIssue, CheckItem, Figure, FigureLine, Id, IncomeStatement, IsoDate, LedgerClass, LinkView, Minor,
+  AdjustmentInput, BalanceSheet, BookAccount, BookOpen, BooksCheck, CashFlow, Catalog, CatalogAccount, CheckIssue, CheckItem, Figure, FigureLine, Id, IncomeStatement, IsoDate, LedgerClass, LinkView, Minor,
 } from '../../core';
 import type { Compare } from './open';
 
@@ -91,6 +91,69 @@ export const lineTitle = (line: FigureLine, t: (key: string) => string): string 
 export function shareText(share: number, locale: string): string {
   const percent = Math.abs(share) * 100;
   return new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: percent < 10 ? 1 : 0, signDisplay: 'exceptZero' }).format(share).replace('-', '−');
+}
+
+/** Clave de cómo se llama el resultado: ganancia o pérdida en un negocio; lo que quedó o faltó, en una casa. */
+export const heroLabel = (kind: Catalog['kind'] | undefined, minor: Minor): string => `books.hero.${kind === 'business' || kind === 'professional' ? 'firm' : 'people'}.${minor < 0 ? 'down' : 'up'}`;
+
+// ── Las dos mitades ──────────────────────────────────────────────────────────────────
+
+/** El color de cada cosa: el mismo en el dibujo, en la hoja y en la balanza. */
+export const TINT: Record<string, string> = {
+  asset: 'var(--tint-2)', liability: 'var(--tint-5)', equity: 'var(--c-highlight)', income: 'var(--c-in)', cost: 'var(--tint-3)', expense: 'var(--tint-4)',
+  assets: 'var(--tint-2)', liabilities: 'var(--tint-5)', other_income: 'var(--tint-1)',
+  // Solo se pinta si faltó: si quedó algo, va en lima.
+  net: 'var(--c-warn)', closing: 'var(--c-warn)',
+  opening: 'var(--tint-2)', operating: 'var(--c-in)', investing: 'var(--tint-3)', financing: 'var(--tint-4)', openingBalances: 'var(--tint-8)',
+};
+
+/** El color de un trozo de las dos mitades. El patrimonio en contra es lo que falta, como en el resultado: el lima es para lo que hay. */
+export const sideTint = (h: { key: string; strong: boolean }): string => (h.key === 'equity' && !h.strong ? 'var(--c-warn)' : (TINT[h.key] ?? ''));
+
+export interface Half {
+  key: string;
+  title: string;
+  /** Lo que mide, siempre positivo. */
+  minor: Minor;
+  /** La cifra con su signo, que es la que se escribe: cambiar de lado no la vuelve a favor. */
+  figure: Minor;
+  open: BookOpen;
+  /** Lo que se vino a mirar, si es a favor. */
+  strong: boolean;
+}
+export type Halves = [Half[], Half[]];
+
+/** De qué lado va cada bloque, y si es lo que se vino a mirar. Lo que no está (sumas de paso) no se dibuja. */
+const SIDE: Record<string, 0 | 1> = { income: 0, other_income: 0, cost: 1, expense: 1, net: 1, assets: 0, liabilities: 1, equity: 1, opening: 0, openingBalances: 0, operating: 0, investing: 0, financing: 0, closing: 1 };
+const ASKED: readonly string[] = ['net', 'equity', 'closing'];
+const totalOf = (b: StatementBlock): Figure => (b.type === 'group' ? b.total : b.figure);
+
+/** Todo estado es una igualdad. Lo que sale en negativo pasa al otro lado, y las dos mitades siguen sumando lo mismo. */
+export function halvesOf(blocks: readonly StatementBlock[]): Halves {
+  const out: Halves = [[], []];
+  // En el flujo, el aumento ya está en lo que queda al final.
+  const flow = blocks.some((b) => b.key === 'closing');
+  for (const b of blocks) {
+    const side = SIDE[b.key];
+    const { minor, open } = totalOf(b);
+    if (side === undefined || minor === 0 || (flow && b.key === 'net')) continue;
+    out[minor > 0 ? side : side === 0 ? 1 : 0].push({ key: b.key, title: b.title, minor: Math.abs(minor), figure: minor, open, strong: ASKED.includes(b.key) && minor > 0 });
+  }
+  return out;
+}
+
+/** Hacia dónde mueve la cifra de arriba lo que crece en cada bloque. */
+const LIFTS: Record<string, 1 | -1> = { income: 1, other_income: 1, cost: -1, expense: -1, assets: 1, liabilities: -1, operating: 1, investing: 1, financing: 1 };
+const linesOf = (g: StatementGroup): FigureLine[] => [...g.lines, ...g.groups.flatMap(linesOf)];
+
+/** La línea que más explica un cambio, si explica al menos la tercera parte. */
+export function moverOf(changeMinor: Minor | null, blocks: readonly StatementBlock[]): FigureLine | null {
+  if (changeMinor === null || changeMinor === 0) return null;
+  const way = Math.sign(changeMinor);
+  const [first] = blocks
+    .flatMap((b) => (b.type === 'group' ? linesOf(b).map((line) => ({ line, by: (line.changeMinor ?? 0) * (LIFTS[b.key] ?? 0) * way })) : []))
+    .sort((x, y) => y.by - x.by);
+  return first === undefined || first.by * 3 < Math.abs(changeMinor) ? null : first.line;
 }
 
 // ── Lo que falta por arreglar ────────────────────────────────────────────────────────

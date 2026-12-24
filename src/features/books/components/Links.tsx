@@ -8,7 +8,6 @@ import { useLink } from '../actions';
 import { booksDefs, useBook } from '../data';
 import { accountsFor, linkSections } from '../model';
 import { AccountPicker } from './AccountPicker';
-import { Frame } from './Frame';
 
 /** A qué cuenta del catálogo va cada categoría, cuenta de dinero e impuesto. Se cambia en el sitio. */
 export function Links() {
@@ -20,10 +19,10 @@ export function Links() {
   const links = useBook(booksDefs.links(ws)).data;
   const closed = useBook(booksDefs.closed(ws)).data;
   const cards = new Set((useAccounts({ includeArchived: true }).data ?? []).filter((a) => a.type === 'card').map((a) => a.id));
-  if (catalog === undefined || links === undefined || closed === undefined) return <Frame book="links"><Skeleton rows={8} /></Frame>;
+  if (catalog === undefined || links === undefined || closed === undefined) return <Skeleton rows={8} />;
   const sections = linkSections(links, only === null ? null : new Set(only.split(',')));
   return (
-    <Frame book="links">
+    <>
       {closed === null ? null : <Banner>{t('books.links.closed', { closed: formatDate(closed.throughDate), from: formatDate(addDays(closed.throughDate, 1)) })}</Banner>}
       {sections.map((s) => (
         <section key={s.key} className="lb-part" aria-labelledby={`lb-links-${s.key}`}>
@@ -38,7 +37,7 @@ export function Links() {
           {t('books.links.all')}
         </Button>
       )}
-    </Frame>
+    </>
   );
 }
 

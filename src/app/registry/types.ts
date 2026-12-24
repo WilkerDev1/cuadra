@@ -142,7 +142,14 @@ export interface NavEntry {
   flag?: ModuleId;
   /** Id de la sección que la contiene: se encuentra en la búsqueda y en la puerta del espacio, pero no lleva pestaña propia. */
   within?: string;
+  /**
+   * Solo se enseña cuando el libro tiene de esto: sin una sola pregunta, su pestaña estaría vacía. La dirección, la búsqueda,
+   * los atajos y los enlaces la abren igual, y estando en ella la pestaña sale.
+   */
+  needs?: NavNeed;
 }
+
+export type NavNeed = 'questions';
 
 /** Lo que ofrece el botón «Anotar» (FAB). */
 export interface QuickAction {
