@@ -40,8 +40,8 @@ interface Base {
 export type SearchHit = Base &
   (
     | { kind: 'transaction'; txKind: TxKind; direction: Direction; account: string; counterAccount: string | null; category: string | null }
-    /** `since`: desde cuándo está lo que falta del lado que se dice (el que debe; si no, al que se le debe). */
-    | { kind: 'contact'; owedMinor: Minor; oweMinor: Minor; since: IsoDate | null; contactKind: ContactKind | null }
+    /** `side`: el lado que se dice, y del que son `amountMinor` y `since`: el que debe; si no, al que se le debe. */
+    | { kind: 'contact'; side: DebtSide | null; owedMinor: Minor; oweMinor: Minor; since: IsoDate | null; contactKind: ContactKind | null }
     | { kind: 'account'; accountType: AccountType }
     | { kind: 'invoice'; docKind: InvoiceKind; number: number | null; contact: string | null; invoiceState: InvoiceState; pendingMinor: Minor }
     | { kind: 'debt'; side: DebtSide; overdueMinor: Minor; settled: boolean }
@@ -214,10 +214,11 @@ export function createSearchService(deps: CoreDeps): SearchService {
           side.minor = Money.add(side.minor, duesOf(l, scope.today).pendingMinor);
           for (const c of l.charges) if ((l.settlement.pending.get(c.id) ?? 0) > 0 && (side.since === null || c.date < side.since)) side.since = c.date;
         }
-        const shown = sum.owed.minor > 0 ? sum.owed : sum.owe.minor > 0 ? sum.owe : null;
+        const side: DebtSide | null = sum.owed.minor > 0 ? 'owed' : sum.owe.minor > 0 ? 'owe' : null;
+        const shown = side === null ? null : sum[side];
         return {
           kind: 'contact', id: r.id, title: r.label, date: null, amountMinor: shown?.minor ?? null, state: this.state,
-          owedMinor: sum.owed.minor, oweMinor: sum.owe.minor, since: shown?.since ?? null, contactKind: r.kind,
+          side, owedMinor: sum.owed.minor, oweMinor: sum.owe.minor, since: shown?.since ?? null, contactKind: r.kind,
         };
       },
     }));

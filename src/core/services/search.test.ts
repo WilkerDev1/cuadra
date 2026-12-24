@@ -162,7 +162,15 @@ describe('las cifras', () => {
   it('lo que una persona debe es lo de Personas', async () => {
     const r = await find('colmado', 'doña carmen');
     const people = await t.cuadra.contacts.list(ws.colmado, { text: 'doña carmen' });
-    expect(r.best).toMatchObject({ kind: 'contact', owedMinor: people.items[0]!.owedMinor });
+    expect(r.best).toMatchObject({ kind: 'contact', side: 'owed', owedMinor: people.items[0]!.owedMinor, amountMinor: people.items[0]!.owedMinor });
+  });
+
+  it('de cada persona se dice un lado, y es el de su cifra', async () => {
+    const people = (await t.cuadra.contacts.list(ws.colmado)).items;
+    const hits = (await t.cuadra.search.lookup(ws.colmado, people.map((p) => ({ kind: 'contact' as const, id: p.id })))).flatMap((h) => (h.kind === 'contact' ? [h] : []));
+    const said = Object.fromEntries(hits.map((h) => [h.id, [h.side, h.amountMinor]]));
+    for (const p of people) expect(said[p.id], p.name).toEqual(p.owedMinor > 0 ? ['owed', p.owedMinor] : p.oweMinor > 0 ? ['owe', p.oweMinor] : [null, null]);
+    expect(new Set(hits.map((h) => h.side)).size).toBeGreaterThan(1);
   });
 
   it('una factura se encuentra por su número y su NCF, con su estado y lo que falta', async () => {

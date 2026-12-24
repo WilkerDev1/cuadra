@@ -1,7 +1,7 @@
 // El contrato del buscador con su pantalla: aquí se pregunta al núcleo y se deja cada resultado listo para pintar (qué
 // dice, a dónde lleva, con qué marca). La pantalla pinta; no consulta.
 import { useEffect, useMemo, useState } from 'react';
-import { withoutPiece, type Currency, type Id, type IsoDate, type Minor, type QueryPiece, type SearchHit, type SearchKind, type SearchResults, type TableName } from '../../core';
+import { withoutPiece, type Currency, type DebtSide, type Id, type IsoDate, type Minor, type QueryPiece, type SearchHit, type SearchKind, type SearchResults, type TableName } from '../../core';
 import { fold } from '../../core/quicktext/text';
 import { t } from '../../i18n';
 import { formatShortDate } from '../../i18n/format';
@@ -30,6 +30,8 @@ export interface FoundHit {
   about: string | null;
   when: IsoDate | null;
   amount: { minor: Minor; currency: Currency; tone: 'in' | 'out' | 'neutral' } | null;
+  /** De qué lado está lo que falta: `owed` se cobra, `owe` se paga. `null`: no falta nada, o no es de nadie. */
+  side: DebtSide | null;
   /** Lo que necesita `thingMark`. Una persona se pinta con su inicial (su `title`). */
   mark: ThingMark;
   state: 'active' | 'voided' | 'archived';
@@ -105,9 +107,8 @@ function aboutOf(h: SearchHit, today: IsoDate): string | null {
       return said(off, h.date === null ? null : day(h.date), h.category === titleOf(h) ? null : h.category, where);
     }
     case 'contact': {
-      const side = h.owedMinor > 0 ? 'owed' : h.oweMinor > 0 ? 'owe' : null;
-      if (side === null) return said(off, t(`search.person.${h.contactKind ?? 'other'}`));
-      return said(off, h.since === null ? t(`search.person.${side}`) : t(`search.person.${side}Since`, { date: day(h.since) }));
+      if (h.side === null) return said(off, t(`search.person.${h.contactKind ?? 'other'}`));
+      return said(off, h.since === null ? t(`search.person.${h.side}`) : t(`search.person.${h.side}Since`, { date: day(h.since) }));
     }
     case 'account':
       return said(off, t(`accounts.type.${h.accountType}`));
@@ -130,6 +131,14 @@ function aboutOf(h: SearchHit, today: IsoDate): string | null {
     case 'reconciliation':
       return h.date === null ? null : t('search.reconciliation', { date: day(h.date) });
   }
+}
+
+function sideOf(h: SearchHit): DebtSide | null {
+  if (h.kind === 'contact') return h.side;
+  if (h.kind === 'debt') return h.settled || h.amountMinor === null || h.amountMinor <= 0 ? null : h.side;
+  // Un presupuesto o un borrador tienen total, pero todavía no los debe nadie.
+  if (h.kind === 'invoice') return h.docKind === 'invoice' && h.state === 'active' && h.pendingMinor > 0 ? 'owed' : null;
+  return null;
 }
 
 function markFor(h: SearchHit): ThingMark {
@@ -166,6 +175,7 @@ export function toHit(h: SearchHit, ctx: FoundContext, pieces: readonly QueryPie
     about: aboutOf(h, ctx.today),
     when: h.date,
     amount: h.amountMinor === null ? null : { minor: h.amountMinor, currency: ctx.currency, tone: kind === 'income' ? 'in' : kind === 'expense' ? 'out' : 'neutral' },
+    side: sideOf(h),
     mark: markFor(h),
     state: h.state,
   };

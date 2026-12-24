@@ -2,7 +2,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createTestCuadra, type TestCuadra } from '../../test/harness';
 import { forgetRecent, openedRef, recentOf, rememberOpened } from './recent';
-import { marksOf, toFound, type FoundContext } from './search';
+import { marksOf, toFound, toHit, type FoundContext } from './search';
 import { amountLabel, dateLabel } from './searchWords';
 
 let t: TestCuadra;
@@ -25,6 +25,24 @@ describe('toFound', () => {
     expect(found.best).toMatchObject({ kind: 'contact', title: 'Wilfredo', to: path(`personas/${found.best!.id}`), marks: [[0, 8]] });
     expect(found.best!.about).toMatch(/^Te debe desde el /);
     expect(found.best!.amount!.minor).toBeGreaterThan(0);
+  });
+
+  it('de qué lado está lo que falta sale del dato: de quien debe, de su deuda y de lo que ya se saldó', async () => {
+    expect((await find('wilfredo')).best!.side).toBe('owed');
+    const all = [...(await t.cuadra.debts.list(ctx.wsId, { side: 'owe' })), ...(await t.cuadra.debts.list(ctx.wsId, { side: 'owed' }))];
+    const hits = (await t.cuadra.search.lookup(ctx.wsId, all.map((d) => ({ kind: 'debt' as const, id: d.id })))).map((h) => toHit(h, ctx, [])!);
+    expect(hits.map((h) => [h.id, h.side])).toEqual(all.map((d) => [d.id, d.balanceMinor > 0 ? d.side : null]));
+    expect((await find('almuerzo diciembre')).groups[0]!.hits[0]!.side).toBeNull();
+    const debt = { kind: 'debt' as const, id: 'd', title: 'Nevera', date: null, state: 'archived' as const, side: 'owe' as const, overdueMinor: 0 };
+    expect(toHit({ ...debt, amountMinor: 0, settled: true }, ctx, [])!.side).toBeNull();
+  });
+
+  it('una factura se cobra mientras falte algo; una cotización, no', () => {
+    const invoice = { kind: 'invoice' as const, id: 'i', title: 'Rosa', date: null, amountMinor: 500_00, state: 'active' as const, docKind: 'invoice' as const, number: 7, contact: 'Rosa', invoiceState: 'open' as const, pendingMinor: 200_00 };
+    expect(toHit(invoice, ctx, [])!.side).toBe('owed');
+    expect(toHit({ ...invoice, pendingMinor: 0, invoiceState: 'paid' }, ctx, [])!.side).toBeNull();
+    expect(toHit({ ...invoice, docKind: 'quote' }, ctx, [])!.side).toBeNull();
+    expect(toHit({ ...invoice, state: 'voided' }, ctx, [])!.side).toBeNull();
   });
 
   it('un movimiento dice su día, su categoría y su cuenta, con signo, y la lista lleva el mismo filtro', async () => {
