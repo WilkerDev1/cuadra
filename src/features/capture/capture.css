@@ -256,7 +256,7 @@
 /* Más bajas todavía: mientras no hay monto, lo de siempre ocupa una de las dos filas del estante, y los márgenes ceden para que ningún rótulo quede a medias. */
 @media (height < 45rem) {
   .cap-beside { padding-block-end: 0; }
-  .cap-entry--keypad:not(.cap-burst) .ui-keypad__actions { margin-block-start: calc(var(--s-1) * -1); padding-block-end: max(var(--s-3), env(safe-area-inset-bottom)); }
+  .cap-entry--keypad:not(.cap-burst) .ui-keypad__actions { margin-block-start: calc(var(--s-1) * -1); padding-block-end: var(--s-3); }
   .cap-entry--keypad:not(.cap-burst) { --cap-foot: var(--cap-key); }
   .cap-entry--keypad .ui-keypad__keys { padding-block-start: var(--s-1); }
   .cap-start .ui-shelf__label { -webkit-line-clamp: 1; line-clamp: 1; }
