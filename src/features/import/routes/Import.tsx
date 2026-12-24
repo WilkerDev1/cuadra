@@ -444,7 +444,7 @@ function Bring({ accounts, fields, currency }: { accounts: readonly AccountWithB
         </div>
       )}
       {rows.length === 0 ? (
-        showing === 'all' ? <EmptyState variant="no-results" message={t(earlier === null ? 'import.nothing' : 'import.nothing.known')} /> : <EmptyState variant="no-results" message={t('import.showing.none')} action={<Button onClick={() => setShowing('all')}>{t('import.showing.all')}</Button>} />
+        showing === 'all' ? <EmptyState message={t(earlier === null ? 'import.nothing' : 'import.nothing.known')} /> : <EmptyState message={t('import.showing.none')} action={<Button onClick={() => setShowing('all')}>{t('import.showing.all')}</Button>} />
       ) : (
         <Rows key={JSON.stringify(showing).slice(0, 80)} rows={rows} include={now.include} fields={fields} accounts={accounts} currency={currency} accountId={account} onOpen={(r) => setOpenRow(r.index)} onInclude={(r, on) => review.decide({ do: 'include', rows: [r.index], on })} />
       )}

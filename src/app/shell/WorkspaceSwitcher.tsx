@@ -67,7 +67,7 @@ export function WorkspaceSwitcher({ presentation, wsId: given }: { presentation:
       {list.isError ? (
         <Banner tone="error" title={t('common.switcher.error')} />
       ) : list.data !== undefined && shown.length === 0 ? (
-        <EmptyState variant="no-results" rows={2} message={t(list.data.length === 0 ? 'common.switcher.empty' : 'common.switcher.noMatch')} />
+        <EmptyState message={t(list.data.length === 0 ? 'common.switcher.empty' : 'common.switcher.noMatch')} />
       ) : (
         <List label={t('common.switcher.title')}>
           {shown.map((ws) => (

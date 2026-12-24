@@ -98,6 +98,11 @@
   --c-on-error: var(--c-on-out);
   --c-error-container: var(--c-out-container);
   --c-on-error-container: var(--c-on-out-container);
+  /* La banda de una cifra repartida (`SumBand`): cuánto urge cada parte */
+  --band-late: light-dark(#ffc46b, #8a5b00);
+  --band-now: var(--c-inverse-primary);
+  --band-next: var(--c-secondary-container);
+  --band-open: var(--c-surface-container-highest);
   --c-focus: light-dark(var(--c-primary), var(--c-highlight));
   --c-scrim: rgb(6 20 12 / 0.45);
   --c-shadow: 9 32 20;

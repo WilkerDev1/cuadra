@@ -44,7 +44,17 @@ export interface Payday<T extends PaydayItem = PaydayItem> {
   approximate: boolean;
 }
 
-export const isSpendable = (a: PaydayAccount): boolean => a.type !== 'card' && a.type !== 'savings' && a.apart !== true;
+export const isSpendable = (a: Pick<PaydayAccount, 'type' | 'apart'>): boolean => a.type !== 'card' && a.type !== 'savings' && a.apart !== true;
+
+/**
+ * Si esa línea de la agenda saca dinero de las cuentas de gastar (`pool`). Pagar la tarjeta, pasar a ahorros o aportar a
+ * un san sale; lo que se carga a la tarjeta no, hasta que se paga; lo que se mueve entre cuentas de gastar, tampoco.
+ */
+export function leavesSpendable(i: Pick<PaydayItem, 'kind' | 'accountId' | 'toAccountId'>, pool: ReadonlySet<Id>): boolean {
+  // Sin cuenta decidida (una deuda, el pago de la tarjeta), saldrá de una de estas.
+  const fromPool = i.kind !== 'income' && (i.accountId === null || pool.has(i.accountId));
+  return fromPool && !(i.kind === 'transfer' && i.toAccountId !== null && pool.has(i.toAccountId));
+}
 
 /** `otherwise`: hasta cuándo mirar lo que sale si no hay ningún ingreso fijo por delante. */
 export function untilPayday<T extends PaydayItem>(input: { today: IsoDate; accounts: readonly PaydayAccount[]; agenda: readonly T[]; otherwise?: IsoDate }): Payday<T> {
@@ -55,11 +65,8 @@ export function untilPayday<T extends PaydayItem>(input: { today: IsoDate; accou
   const incomes = live.filter((i) => i.source === 'schedule' && i.kind === 'income').sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.key < b.key ? -1 : 1));
   const waiting = incomes.filter((i) => i.date <= today);
   const next = incomes.find((i) => i.date > today) ?? null;
-  // Sin cuenta decidida (una deuda, el pago de la tarjeta), saldrá de una de estas.
-  const fromPool = (i: T) => i.kind !== 'income' && (i.accountId === null || pool.has(i.accountId));
-  const staysInPool = (i: T) => i.kind === 'transfer' && i.toAccountId !== null && pool.has(i.toAccountId);
   const until = next?.date ?? input.otherwise ?? null;
-  const outs = until === null ? [] : live.filter((i) => i.date < until && fromPool(i) && !staysInPool(i));
+  const outs = until === null ? [] : live.filter((i) => i.date < until && leavesSpendable(i, pool));
   const outMinor = Money.sum(outs.map((i) => i.amountMinor));
   const days = next === null ? null : diffDays(today, next.date);
   const leftMinor = next === null ? null : availableMinor - outMinor;

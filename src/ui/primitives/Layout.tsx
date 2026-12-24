@@ -72,26 +72,6 @@ export function Banner({ tone = 'info', title, children, action, icon, className
   );
 }
 
-export interface EmptyStateProps {
-  /** `first-use` aún no hay nada; `no-results` el filtro no encuentra nada. */
-  variant?: 'first-use' | 'no-results';
-  /** Una sola frase que dice qué hacer o qué pasa. */
-  message: ReactNode;
-  action?: ReactNode;
-  /** Alto en filas (por defecto 4). */
-  rows?: number;
-}
-
-/** Vacío: una frase grande y, si hay algo que hacer, un botón. Sin ilustración ni segunda explicación. */
-export function EmptyState({ variant = 'first-use', message, action, rows = 4 }: EmptyStateProps) {
-  return (
-    <div className={cx('ui-empty', `ui-empty--${variant}`)} style={{ '--rows': rows } as CSSProperties}>
-      <p className="ui-empty__msg">{message}</p>
-      {action === undefined ? null : <div className="ui-empty__action">{action}</div>}
-    </div>
-  );
-}
-
 export interface SkeletonProps {
   /** Milisegundos antes de enseñar el indicador: lo que tarda menos no parpadea. */
   delay?: number;

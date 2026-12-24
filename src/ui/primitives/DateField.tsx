@@ -2,14 +2,15 @@
 // móvil es una hoja. Lo de casi siempre (hoy, ayer, en quince días, fin de mes) está a un toque.
 import { createContext, useContext, useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Lock } from 'lucide-react';
+import { CalendarDays, CalendarSearch, ChevronDown, ChevronLeft, ChevronRight, Lock } from 'lucide-react';
 import { addDays, shiftMonth, type IsoDate } from '../../core/dates';
 import { useT } from '../../i18n';
-import { dayDiff, formatDate, formatLongDay, formatMonthName, formatRelativeDay, formatShortDate, formatWeekdayName } from '../../i18n/format';
+import { dayDiff, formatDate, formatLongDay, formatMonthName, formatRelativeDay, formatShortDate, formatWeekday, formatWeekdayName } from '../../i18n/format';
 import { htmlAttrs, isCompact } from '../lib';
 import { dateShortcuts, dayProblem, maskDate, monthWeeks, moveDay, readDate, typedDate, wholeDate, type DateLimits } from './dateText';
 import { FieldNote, OutsideField, useAnchor, useControlProps, useFieldControl } from './Form';
 import { Sheet } from './Overlay';
+import { Shelf } from './Shelf';
 
 export interface DateRules {
   /** 1: lunes; 7: domingo. */
@@ -225,6 +226,65 @@ export function DateField({
         </OutsideField>
       ) : null}
     </span>
+  );
+}
+
+// ── Los últimos días ────────────────────────────────────────────────────────────────────
+
+export interface DayShelfProps extends Pick<DateFieldProps, 'value' | 'onChange' | 'today' | 'posting' | 'min' | 'max'> {
+  /** De qué fecha se trata: nombra el grupo y la hoja del calendario. */
+  label: string;
+}
+
+/** La última semana a un toque y, detrás de la última pieza, el calendario: anotar es casi siempre de hoy o de hace nada. */
+export function DayShelf({ value, onChange, today, posting = false, min, max, label }: DayShelfProps) {
+  const t = useT();
+  const { closedThrough, weekStart } = useContext(DateRulesContext);
+  const [open, setOpen] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  const [picks, setPicks] = useState(0);
+  const limits: DateLimits = { min, max, closed: posting ? closedThrough : null };
+  const days = Array.from({ length: 7 }, (_, i) => addDays(today, -i));
+  const away = value !== '' && !days.includes(value);
+  const take = (iso: IsoDate): boolean => {
+    const problem = dayProblem(iso, limits);
+    setNote(problem === null ? null : t(`ui.date.${problem}`, { date: formatShortDate((problem === 'closed' ? closedThrough : problem === 'min' ? min : max) ?? '', today) }));
+    if (problem !== null) return false;
+    setPicks((n) => n + 1);
+    setOpen(false);
+    onChange(iso);
+    return true;
+  };
+  return (
+    <>
+      <Shelf
+        label={label}
+        value={value}
+        onChange={onChange}
+        items={days.map((iso, i) => {
+          const closed = dayProblem(iso, limits) !== null;
+          return {
+            value: iso,
+            label: i === 0 ? t('ui.date.today') : i === 1 ? t('ui.date.yesterday') : capital(formatWeekday(iso)),
+            name: `${i < 2 ? `${t(i === 0 ? 'ui.date.today' : 'ui.date.yesterday')}, ` : ''}${formatLongDay(iso)}${closed ? `, ${t('ui.date.closedDay')}` : ''}`,
+            mark: <span className="ui-shelf__num num">{Number(iso.slice(8))}</span>,
+            off: closed,
+          };
+        })}
+        more={{ label: away ? formatShortDate(value, today) : t('ui.date.another'), icon: CalendarSearch, chosen: away, expanded: open, onPress: () => setOpen(true) }}
+      />
+      {open ? (
+        <OutsideField>
+          <Sheet open onClose={() => setOpen(false)} variant="bottom" height="auto" title={label}>
+            <span className="ui-input ui-cal__typed">
+              <DateText value={value} picks={picks} today={today} name={t('ui.date.type')} control={{ 'data-control': '' }} onTake={(iso) => (iso === value ? true : take(iso))} onEmpty={() => undefined} onUnread={(text) => setNote(t('ui.date.unread', { text }))} onDone={() => setOpen(false)} />
+            </span>
+            {note === null ? null : <FieldNote>{note}</FieldNote>}
+            <Calendar value={value} today={today} limits={limits} weekStart={weekStart} ahead={false} from={today} onPick={(iso) => void take(iso)} />
+          </Sheet>
+        </OutsideField>
+      ) : null}
+    </>
   );
 }
 

@@ -98,7 +98,7 @@ async function taxed(amountMinor: Minor, taxes: Array<{ taxId: Id; baseMinor: Mi
 async function seal(id: Id, steps: Array<{ sql: string; params: Array<string | number> }>): Promise<void> {
   await mutate({ driver: h.driver, clock: h.clock, ids: h.ids, events: createEventBus(), audit: createAuditWriter(h), locale: 'es-DO' }, ws, 'prueba', async (ctx) => {
     for (const s of steps) await ctx.tx.run(s.sql, s.params);
-    ctx.touch('transaction_taxes');
+    ctx.touch('transactions', 'transaction_taxes');
     await ctx.audit.record(ctx.tx, { workspaceId: ws, action: 'edit', entityType: 'transaction', entityId: id, accountId: null, batchId: null, message: 'audit.tx.edit', params: null, changes: [{ entityId: id, path: 'tax', new: true }] });
   });
 }
@@ -258,6 +258,7 @@ describe('anular: lo que solo pasa de uno en uno', () => {
     const m = await made('lote', { amountMinor: 50_000 });
     const [, second] = (await tx().split(m.id, { parts: [{ amountMinor: 30_000 }, { amountMinor: 20_000 }] })).value.parts;
     await tx().unsplit(m.id);
+    expect(await detailsOf(tx().setVoidReason(second!.id, 'x'))).toMatchObject({ code: 'split_mismatch', reason: 'joined' });
     await m.void();
     await m.restore();
     expect(await tx().get(m.id)).toMatchObject({ status: 'active', amountMinor: 50_000 });

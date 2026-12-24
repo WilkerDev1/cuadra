@@ -9,12 +9,13 @@ import { useGo } from '../../../app/registry/navigation';
 import { atLeast, useBreakpoint } from '../../../app/state/breakpoint';
 import { onceOn, type ScheduleView } from '../../../core';
 import { useT } from '../../../i18n';
-import { AmountText, Banner, Button, HeroAmount, List, ListGroup, ListItem, PageHeader, Skeleton, Table, type TableColumn } from '../../../ui';
-import { blockText } from '../../../app/data/blockText';
-import { Ideas, MoreFixed, StartFixed } from '../components/Ideas';
+import { AmountText, Banner, Button, FEW, HeroAmount, List, ListGroup, ListItem, PageHeader, Pieces, Skeleton, Table, type TableColumn } from '../../../ui';
+import { Ideas, MoreFixed, StartFixed, useIdeas } from '../components/Ideas';
+import { FixedPiece } from '../components/FixedPiece';
 import { useRowParts } from '../components/rowParts';
+import { useTrouble } from '../components/trouble';
 import { useWords } from '../components/words';
-import { groupFixed, isMonthly, type FixedGroup } from '../logic/fixed';
+import { groupFixed, isMonthly, resting, type FixedGroup } from '../logic/fixed';
 import { newFixedPath } from '../logic/form';
 import '../upcoming.css';
 
@@ -27,6 +28,7 @@ export function Component() {
   const wide = atLeast(useBreakpoint(), 'expanded');
   const list = useCuadraQuery(queryDefs.schedules(ws));
   const monthly = useCuadraQuery(queryDefs.monthlyFixed(ws));
+  const ideas = useIdeas().data;
   const header = (
     <PageHeader
       title={t('upcoming.fixed')}
@@ -41,23 +43,32 @@ export function Component() {
         <Banner tone="error" action={<Button onClick={() => void failed.refetch()}>{t('upcoming.retry')}</Button>}>{t('upcoming.error')}</Banner>
       </div>
     );
-  if (list.data === undefined || monthly.data === undefined) return <div className="up">{header}<Skeleton rows={7} /></div>;
-  if (list.data.length === 0) return <div className="up">{header}<Subscriptions /><StartFixed /></div>;
+  // Mientras no se sabe si hay algo, sin botón de crear: en blanco no lo lleva, y parpadeaba.
+  if (list.data === undefined || monthly.data === undefined) return <div className="up"><PageHeader title={t('upcoming.fixed')} /><Skeleton rows={7} /></div>;
+  // Sin ninguno, se crea desde las sugerencias: la cabecera no lo repite.
+  if (list.data.length === 0) return <div className="up"><PageHeader title={t('upcoming.fixed')} /><StartFixed /></div>;
 
   const { outMinor, inMinor, netMinor, approximate } = monthly.data;
   const groups = groupFixed(list.data);
+  const few = list.data.length <= FEW;
+  const alone = list.data.length === 1;
+  // Sin ninguna suscripción y proponiendo qué falta, van como una pieza más.
+  const proposing = few && ideas?.length === 0;
   return (
     <div className="up">
       {header}
-      <HeroAmount
+      {/* Con uno solo, la suma es él y ya va grande en su pieza. */}
+      {alone ? null : <HeroAmount
         label={t(approximate ? 'upcoming.monthly.about' : 'upcoming.monthly')}
         minor={outMinor}
         currency={currency}
         {...(inMinor === 0 ? {} : { meta: t(netMinor < 0 ? 'upcoming.monthly.short' : 'upcoming.monthly.left', { in: words.money(inMinor), net: words.money(Math.abs(netMinor)) }) })}
-      />
-      <Subscriptions />
+      />}
+      {few ? null : <Subscriptions />}
       <Ideas />
-      {wide ? groups.map((g) => <Wide key={g.id} group={g} />) : (
+      {few ? (
+        <Pieces label={t('upcoming.fixed')}>{groups.flatMap((g) => g.items).map((s) => <FixedPiece key={s.id} s={s} alone={alone} />)}</Pieces>
+      ) : wide ? groups.map((g) => <Wide key={g.id} group={g} />) : (
         <List label={t('upcoming.fixed')} className="up-groups">
           {groups.map((g) => (
             <ListGroup key={g.id} label={t(`upcoming.group.${g.id}`)}>
@@ -66,20 +77,21 @@ export function Component() {
           ))}
         </List>
       )}
+      {few ? <Subscriptions blank={!proposing} /> : null}
       <MoreFixed names={list.data.map((s) => s.description)} />
     </div>
   );
 }
 
 /** Las suscripciones son fijos: salen en la lista, y aquí se abre su cuenta aparte. */
-function Subscriptions() {
+function Subscriptions({ blank = true }: { /** También sin ninguna. */ blank?: boolean }) {
   const t = useT();
   const go = useGo();
   const ws = useWorkspaceId();
   const currency = useCurrency();
   const on = useModule('subscriptions');
   const data = useCuadraQuery({ ...queryDefs.subscriptions(ws), enabled: on }).data;
-  if (!on || data === undefined) return null;
+  if (!on || data === undefined || (!blank && data.active.length === 0)) return null;
   const to = `/e/${ws}/por-venir/suscripciones`;
   return (
     <List label={t('subscriptions.title')}>
@@ -93,14 +105,6 @@ function Subscriptions() {
       />
     </List>
   );
-}
-
-const resting = (s: ScheduleView) => s.status !== 'active';
-
-/** Qué le pasa a este fijo, si le pasa algo: lo que impide registrarlo o cuántas fechas esperan. */
-function useTrouble(): (s: ScheduleView) => string | null {
-  const t = useT();
-  return (s) => (resting(s) ? null : s.issue !== null ? blockText(t, s.issue) : s.overdueCount > 0 ? t('upcoming.late', { n: s.overdueCount }) : null);
 }
 
 function Row({ s }: { s: ScheduleView }) {

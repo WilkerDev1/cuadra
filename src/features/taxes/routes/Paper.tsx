@@ -12,7 +12,7 @@ import { formatTaxId, isVatWithholding, printedTaxes, type Id, type Minor, type 
 import { useT } from '../../../i18n';
 import { formatPeriod } from '../../../i18n/format';
 import { AmountText, Button, EmptyState, Field, FieldGroup, SheetSave, Skeleton } from '../../../ui';
-import { dots, paperLock } from '../model';
+import { dots, paperLock, paperOver } from '../model';
 import { useFixes, type PaperInput } from '../actions';
 import { Failed, focusBad } from '../components/bits';
 import { BoxField, ForeignFields, useForeign } from '../components/VoucherData';
@@ -29,14 +29,14 @@ export function Component() {
   if (q.isError) return <Failed retry={() => void q.refetch()} />;
   if (data === undefined || data.tx.id !== id) return <Skeleton rows={4} />;
   const { voucher } = data;
-  if (voucher === null || voucher.number === null) return <EmptyState variant="no-results" message={t('taxes.voucher.none')} />;
+  if (voucher === null || voucher.number === null) return <EmptyState message={t('taxes.voucher.none')} />;
   return <Form key={voucher.id} {...data} voucher={voucher} />;
 }
 
 type Amount = { minor: Minor | null; ok: boolean };
 const EXTRAS = [['tipMinor', 'taxes.voucher.tip'], ['selectiveMinor', 'taxes.voucher.selective'], ['otherTaxesMinor', 'taxes.voucher.other']] as const;
 
-function Form({ tx, voucher, taxes, contact, closedThrough }: PaperData & { voucher: Voucher }) {
+function Form({ tx, voucher, taxes, contact, closedThrough, others }: PaperData & { voucher: Voucher }) {
   const t = useT();
   const go = useGo();
   const ws = useWorkspaceId();
@@ -77,8 +77,8 @@ function Form({ tx, voucher, taxes, contact, closedThrough }: PaperData & { vouc
   const locked = why !== null;
   const reason = why === 'paper' ? t('taxes.voucher.closedMonth', { month: formatPeriod(`${voucher.reportMonth}-01`, 'month') }) : t('taxes.voucher.closed');
   const bad = (a: Amount) => !a.ok || (a.minor ?? 0) < 0;
-  const sum = [...Object.values(vat), ...Object.values(extra)].reduce((s, a) => s + (a.minor ?? 0), 0);
-  const over = sum > tx.amountMinor;
+  const sum = (list: Amount[]) => list.reduce((s, a) => s + (a.minor ?? 0), 0);
+  const over = paperOver({ amountMinor: tx.amountMinor, vatMinor: sum(Object.values(vat)) }, sum(Object.values(extra)), others);
   const change = (run: () => void) => {
     run();
     setTouched(true);

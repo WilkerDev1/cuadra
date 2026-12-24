@@ -7,7 +7,8 @@ import type { Account, Id, Workspace } from '../types';
 import { mutate, type CoreDeps } from '../uow';
 import { createEventBus } from '../events';
 import { createAuditWriter } from '../services/audit';
-import { chainHash, currentSeals, type SealPair } from './seal';
+import { sha256Hex } from '../sha256';
+import { chainHash, currentSeals, sealOf, type SealedMovement, type SealPair } from './seal';
 
 let t: TestCuadra;
 let ws: Workspace;
@@ -68,6 +69,27 @@ async function tamper(sql: string, params: Array<string | number> = []): Promise
   }
   await t.driver.run(sql, params);
 }
+
+// El sello ya está guardado en los libros de la gente: su contenido es el JSON de siempre, carácter a carácter. Los ids
+// pueden venir de un respaldo de fuera, así que no se puede dar por hecho que no lleven comillas ni barras.
+describe('el formato del sello', () => {
+  const base: SealedMovement = {
+    id: 'm', workspace_id: 'w', account_id: 'a', seq: 3, kind: 'expense', direction: 'out', amount_minor: 1500, date: '2026-06-01',
+    description: 'Compra', notes: '', status: 'active', void_reason: null, voided_at: null, voided_with_batch: 0, batch_id: null,
+    transfer_group_id: null, recorded_at: '2026-06-01T12:00:00.000Z',
+  };
+  const ODD = 'a"b\\c\nd';
+
+  it.each(['id', 'workspace_id', 'account_id', 'date', 'recorded_at', 'description'] as const)('%s entra escapado', (column) => {
+    const t = { ...base, [column]: ODD };
+    const fields = [['f"1', null, 1.5, null, null, null]];
+    const taxes = [['t\\1', 100, 18]] as const;
+    const json = JSON.stringify([1, t.id, t.workspace_id, t.account_id, t.seq, t.kind, t.direction, t.amount_minor, t.date, t.description, t.notes,
+      t.status, t.void_reason, t.voided_at, t.voided_with_batch, t.batch_id, t.transfer_group_id, t.recorded_at, fields, taxes]);
+    const value = { field_id: 'f"1', value_text: null, value_number: 1.5, value_date: null, value_option_id: null, value_bool: null };
+    expect(sealOf(t, [value], taxes)).toBe(sha256Hex(json).slice(0, 32));
+  });
+});
 
 describe('cadena del historial', () => {
   it('cuadra tras todo tipo de operaciones, con una posición por acción', async () => {

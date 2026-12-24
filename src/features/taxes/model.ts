@@ -146,9 +146,13 @@ export function currentFix(list: readonly Fix[], skipped: ReadonlySet<string>, a
 export const heldIsr = (m: Pick<FiscalMonth, 'withheld'>, f: Pick<FiscalIssue, 'ref' | 'contact'>): boolean =>
   m.withheld.made.isr.some((l) => l.ref.id === f.ref?.id || (f.contact !== null && l.contact?.id === f.contact.id));
 
-/** Lo que cambia un papel, los impuestos de un movimiento o el 608: en un periodo cerrado ya no se puede. */
-const LOCKS: ReadonlySet<Fix['fix']['do']> = new Set(['add_voucher', 'edit_number', 'set_modifies', 'vat_to_cost', 'confirm_estimate', 'set_withholding_box', 'voucher_data', 'edit_tax', 'void_unused']);
+/** Lo que cambia un papel, los impuestos de un movimiento, el 608 o el IT-1: en un periodo cerrado ya no se puede. */
+const LOCKS: ReadonlySet<Fix['fix']['do']> = new Set(['add_voucher', 'edit_number', 'set_modifies', 'vat_to_cost', 'confirm_estimate', 'set_withholding_box', 'voucher_data', 'edit_tax', 'void_unused', 'card_withheld']);
 export const locksWhenClosed = (action: Fix['fix']['do']): boolean => LOCKS.has(action);
+/** Lo escrito en el papel no cabe en lo que se pagó. El ITBIS es de este movimiento; la propina y lo demás, del papel entero. */
+export function paperOver(own: { amountMinor: Minor; vatMinor: Minor }, extrasMinor: Minor, others: { amountMinor: Minor; vatMinor: Minor } | null): boolean {
+  return own.vatMinor > own.amountMinor || (others !== null && own.vatMinor + others.vatMinor + extrasMinor > own.amountMinor + others.amountMinor);
+}
 /** El primer mes declarado ya está cerrado: ni él ni el saldo con el que se empieza se cambian. */
 export const sinceClosed = (since: string | null | undefined, closedThrough: IsoDate | null): boolean => since != null && closedThrough !== null && closedThrough >= `${since}-01`;
 

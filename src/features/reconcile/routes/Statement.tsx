@@ -40,7 +40,6 @@ export function Component() {
       <Head title={account === null || v === undefined ? t('reconciliation.title') : t('reconciliation.titleOf', { name: v.accountName })} to={account ?? `/e/${ws}/cuentas`} />
       {missing ? (
         <EmptyState
-          variant="no-results"
           message={t(account === null ? 'reconciliation.missing' : 'reconciliation.discarded')}
           {...(account === null ? {} : { action: <Button onClick={() => go(`${account}/conciliar`)}>{t('reconciliation.again')}</Button> })}
         />

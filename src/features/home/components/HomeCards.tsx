@@ -3,17 +3,34 @@ import { useWorkspaceId } from '../../../app/data/hooks';
 import { HomeCardView } from '../../../app/registry/homeCard';
 import { useHomeCards } from '../../../app/registry/hooks';
 import type { HomeCardDef, HomeLayout } from '../../../app/registry/types';
+import type { DashboardData } from '../../../core';
 import { useT } from '../../../i18n';
+import { FirstMovements, OpeningSlab } from './Opening';
+
+/** Con el libro empezando, lo que estas cuentan ya está en la pizarra y en la hoja, o necesita más de tres movimientos. */
+const GROWN = new Set(['balance', 'month', 'flow', 'breakdown', 'accounts', 'movements']);
 
 /**
- * En un libro en blanco solo salen las de paso (lo que queda por poner) y Pendientes: un fijo puede vencer antes del primer
- * movimiento.
+ * El principio: la pizarra con sus cuentas y lo que falta por poner. En blanco, además, solo Pendientes: un fijo puede vencer
+ * antes del primer movimiento. Con los primeros, también lo que las demás features ya tengan que decir.
  */
-export function BlankCards() {
+export function StartCards({ d, layout }: { d: DashboardData; layout: HomeLayout }) {
   const workspaceId = useWorkspaceId();
-  return useHomeCards()
-    .filter((c) => c.passing === true || c.id === 'attention')
-    .map((c) => <HomeCardView key={c.id} card={c} workspaceId={workspaceId} layout="narrow" />);
+  const cards = useHomeCards();
+  const stage = d.isEmpty ? 'blank' : 'young';
+  const view = (card: HomeCardDef) => <HomeCardView key={card.id} card={card} workspaceId={workspaceId} layout={layout} stage={stage} />;
+  const rest = cards.filter((c) => c.passing !== true && !GROWN.has(c.id) && (layout === 'wide' || c.wide !== true) && (!d.isEmpty || c.id === 'attention'));
+  return (
+    <>
+      <OpeningSlab d={d} layout={layout} />
+      <div className="home-few">
+        {rest.filter((c) => c.id === 'attention').map(view)}
+        {!d.isEmpty && cards.some((c) => c.id === 'movements') ? <FirstMovements d={d} /> : null}
+        {cards.filter((c) => c.passing === true).map(view)}
+        {rest.filter((c) => c.id !== 'attention').map(view)}
+      </div>
+    </>
+  );
 }
 
 /** Cada tarjeta decide si tiene algo que decir: la que no, no ocupa sitio. En el panel van en dos columnas. */

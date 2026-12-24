@@ -28,11 +28,28 @@ const container = document.getElementById('root');
 if (container === null) throw new Error('Falta #root en index.html');
 const root = createRoot(container);
 
+// En la compilación la hoja va al final de <body> (vite.config) para que la marca se pinte sin esperarla. Un motor que no
+// detenga los módulos por ella montaría la app en crudo: hasta que cargue (o falle) queda la marca.
+const styled = Promise.all(
+  [...document.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]')]
+    .filter((link) => link.sheet === null)
+    .map(
+      (link) =>
+        new Promise((done) => {
+          link.addEventListener('load', done);
+          link.addEventListener('error', done);
+          setTimeout(done, NEVER_READY_MS); // falló antes de poder escucharlo
+        }),
+    ),
+);
+
 function render(state: BootState): void {
-  root.render(
-    <StrictMode>
-      <BootView state={state} />
-    </StrictMode>,
+  void styled.then(() =>
+    root.render(
+      <StrictMode>
+        <BootView state={state} />
+      </StrictMode>,
+    ),
   );
   if (state.status === 'error') console.error('[cuadra] no se pudo abrir el libro', state.error);
   // Con el libro abierto se deja terminar la primera pantalla; en cualquier otra (error, otra pestaña), ya.

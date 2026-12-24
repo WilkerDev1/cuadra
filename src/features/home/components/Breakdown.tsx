@@ -3,9 +3,10 @@
 import { useId, useState, type CSSProperties } from 'react';
 import { Link } from 'react-router';
 import type { Currency, DashboardData } from '../../../core';
+import { useCategories } from '../../../app/data/categories';
 import { useT } from '../../../i18n';
 import { getLocale } from '../../../i18n/format';
-import { AmountText, Button, Segmented, Select, useAmountString, cx, type SelectOption } from '../../../ui';
+import { AmountText, Button, CategoryMark, Segmented, Select, useAmountString, cx, type SelectOption } from '../../../ui';
 import { useCompare, type Against } from './shared';
 
 const VISIBLE = 7;
@@ -27,6 +28,7 @@ export function Breakdown({ breakdown, currency, against, dimension, dimensions,
   const t = useT();
   const compare = useCompare();
   const amountString = useAmountString();
+  const categories = useCategories();
   const selectId = useId();
   const [all, setAll] = useState(false);
   const measure = breakdown.measure === 'in' ? 'in' : 'out';
@@ -69,6 +71,8 @@ export function Breakdown({ breakdown, currency, against, dimension, dimensions,
             const cur = valueOf(g.current);
             const prev = g.previous === null ? null : valueOf(g.previous);
             const label = labelFor?.(g) ?? g.label;
+            // Una lista cualquiera con color también lleva su distintivo; una cuenta o «sin categoría», no.
+            const mark = categories.get(g.key ?? '') ?? (g.color === null ? null : g);
             const cmp = prev === null || against === null ? '' : compare(cur, prev, against);
             const amount = amountString(cur, { locale: getLocale(), currency });
             return (
@@ -79,7 +83,7 @@ export function Breakdown({ breakdown, currency, against, dimension, dimensions,
                   aria-label={t('home.breakdown.row', { label, amount, share: pct(cur), compare: cmp })}
                 >
                   <span className="home-bd__label">
-                    <span className="home-bd__dot" style={g.color === null ? undefined : { background: `var(--${g.color})` }} aria-hidden="true" />
+                    {mark === null ? null : <CategoryMark category={mark} size="sm" />}
                     <span className="truncate">{label}</span>
                   </span>
                   <span className="home-bd__track" aria-hidden="true">

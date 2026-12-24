@@ -1,4 +1,4 @@
-// Lo que decide la zona Personas sin pintar nada: en qué grupo va cada quien, qué dice su fila, y los mensajes que se
+// Lo que decide la zona Personas sin pintar nada: cuántos hay, qué dice cada deuda, y los mensajes que se
 // preparan para enviar. El dinero llega sumado del núcleo; aquí no se suma ni se resta.
 import { addDays, lastDueDate, Money, nextOccurrence, type ContactBalance, type ContactStatementLine, type ContactSummary, type DebtLine, type DebtSide, type DebtStatus, type IsoDate, type Minor, type ScheduleRule, type SideBalance } from '../../../core';
 import type { TFunction } from '../../../i18n';
@@ -23,11 +23,6 @@ export function positionOf(c: ContactBalance, side: DebtSide | null = null): Pos
   return c.owedMinor > 0 ? of('owed') : c.oweMinor > 0 ? of('owe') : null;
 }
 
-export function standingOf(c: ContactBalance): Standing {
-  if (c.owedOverdueMinor > 0 || c.oweOverdueMinor > 0) return 'overdue';
-  return c.owedMinor > 0 || c.oweMinor > 0 ? 'pending' : 'clear';
-}
-
 /** Lo pagado de más, dicho: a favor de quien lo pagó. `amount` llega ya escrito. */
 export const creditText = (side: DebtSide, amount: string, t: TFunction): string => t(side === 'owed' ? 'contacts.credit' : 'contacts.credit.mine', { amount });
 
@@ -45,14 +40,15 @@ export function overdueMeta(b: ContactBalance, money: (minor: Minor) => string, 
   };
 }
 
-export interface PeopleGroup {
-  id: Standing;
-  items: ContactSummary[];
-}
-
-/** En el orden que trae el núcleo (vencido, monto, última vez), partido en grupos. Los vacíos no salen. */
-export function groupPeople(items: readonly ContactSummary[]): PeopleGroup[] {
-  return (['overdue', 'pending', 'clear'] as const).map((id) => ({ id, items: items.filter((c) => standingOf(c) === id) })).filter((g) => g.items.length > 0);
+/**
+ * Cuánto hay en Personas: `blank`, nadie con cuenta ni con nada anotado (las fichas que trae la plantilla no cuentan);
+ * `few`, tan pocos con algo pendiente que cada uno va en su pieza.
+ */
+export function crowdOf(everyone: readonly ContactSummary[], unnamed: ContactBalance, few: number): 'blank' | 'few' | 'many' {
+  const loose = positionOf(unnamed) !== null;
+  const open = everyone.filter((c) => positionOf(c) !== null).length;
+  if (open === 0) return !loose && everyone.every((c) => c.movementCount === 0 && c.owedCreditMinor === 0 && c.oweCreditMinor === 0) ? 'blank' : 'many';
+  return !loose && open <= few ? 'few' : 'many';
 }
 
 /** Lo mismo bajo un título que ya dice «Vence»: solo la fecha, y lo atrasado con sus días. */
@@ -80,6 +76,13 @@ export function debtStanding(d: Pick<DebtStatus, 'settledAt' | 'balanceMinor' | 
   if (d.settledAt !== null) return 'closed';
   if (d.balanceMinor <= 0) return 'clear';
   return d.overdueMinor > 0 ? 'overdue' : 'pending';
+}
+/** Cuándo vence o cómo quedó: lo que dice su fila y su pieza. */
+export function debtWhen(d: Pick<DebtStatus, 'side' | 'settledAt' | 'settledAs' | 'balanceMinor' | 'overdueMinor' | 'nextDueDate' | 'lastEntryDate'>, today: IsoDate, t: TFunction, money: (minor: Minor) => string): string {
+  const standing = debtStanding(d);
+  if (standing === 'closed') return t(`debts.as.${d.settledAs ?? 'paid'}`);
+  if (standing === 'clear') return d.balanceMinor < 0 ? creditText(d.side, money(-d.balanceMinor), t) : t('debts.zero');
+  return dueText(d.nextDueDate, today, t) ?? (d.lastEntryDate === null ? '' : t('contacts.last', { date: formatShortDate(d.lastEntryDate, today) }));
 }
 /** Con alguna línea que cuente. La que se abrió y se deshizo no se enseña. */
 export const isRealDebt = (d: Pick<DebtStatus, 'chargedMinor' | 'paidMinor'>): boolean => d.chargedMinor > 0 || d.paidMinor > 0;

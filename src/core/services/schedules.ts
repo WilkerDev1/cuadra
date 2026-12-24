@@ -71,6 +71,7 @@ import {
   resolveForeignAccounts,
   type WorkspaceContext,
 } from './validation';
+import { ACCOUNT_MOVES } from './movement-guard';
 import { readWsSetting, writeWsSetting } from './settings';
 import { pastAction, voidMovements, type PastAction } from './undo';
 import { requireWorkspace } from './workspaces';
@@ -148,6 +149,9 @@ export interface ScheduleAgendaItem extends AgendaItem {
   values?: FieldValues;
 }
 
+/** Algo de la agenda que ya está resuelto, con el movimiento que lo cumplió. */
+export type SettledItem = Pick<AgendaItem, 'date' | 'description' | 'kind' | 'amountMinor' | 'accountId' | 'toAccountId' | 'scheduleId' | 'debtId' | 'contactId' | 'san'> & { transactionId: Id };
+
 /** Una fecha de un fijo en la agenda. */
 export type LinkableItem = ScheduleAgendaItem & { scheduleId: Id };
 
@@ -203,6 +207,8 @@ export interface SchedulesService {
    * vencimiento. Las atrasadas van primero, y salen siempre que la ventana incluya hoy.
    */
   agenda(workspaceId: Id, range: { from: IsoDate; to: IsoDate }): Promise<ScheduleAgendaItem[]>;
+  /** Lo que ya se pagó o se cobró entre dos fechas, de lo último a lo primero: fechas de fijos, abonos y pagos de tarjeta. */
+  settled(workspaceId: Id, range: { from: IsoDate; to: IsoDate }): Promise<SettledItem[]>;
   /** Registra una fecha: vencida, futura u omitida antes. */
   post(scheduleId: Id, dueDate: IsoDate, overrides?: PostOverrides): Promise<Mutation<PostedOccurrence>>;
   /**
@@ -223,8 +229,9 @@ export interface SchedulesService {
    * Lo registrado se anula; lo enlazado sigue anotado y pierde el abono que se le añadió. Lo que ya cambió se salta.
    * También deshace crear un fijo o una suscripción (termina, sin quedar como cancelada), reanudar y volver a poner
    * (vuelve a su fecha de antes, y lo que se omitió de paso deja de estarlo).
+   * `checked`: quien llama ya comprobó que nadie de fuera tocó esas fechas (deshacer un grupo); solo se mira cómo están.
    */
-  undo(actionId: Id): Promise<Mutation<BulkResult<OccurrenceRef>>>;
+  undo(actionId: Id, opts?: { checked?: boolean }): Promise<Mutation<BulkResult<OccurrenceRef>>>;
   /**
    * Registra los automáticos vencidos y dice qué falta por decidir. Se llama al abrir y al cambiar de día; repetirla
    * o llamarla desde dos pestañas a la vez no duplica nada.
@@ -250,9 +257,7 @@ const UNDO_WHOLE: Record<string, { action: 'end' | 'pause'; message: string }> =
   'audit.schedule.reopen': { action: 'end', message: 'audit.schedule.undo_reopen' },
   'audit.subscription.resume': { action: 'end', message: 'audit.schedule.undo_reopen' },
 };
-const UNDOABLE = ['post', 'auto', 'post_many', 'link', 'skip', 'skip_many'].map((verb) => `audit.schedule.${verb}`);
-/** Cambiar de cuenta sustituye el movimiento por otro, y devolver el primero se lo trae: la fecha sigue cumplida por lo mismo. */
-const ACCOUNT_MOVES = ['audit.tx.move', 'audit.bulk.account', 'audit.bulk.revert'];
+const UNDOABLE = [...['post', 'auto', 'post_many', 'link', 'skip', 'skip_many'].map((verb) => `audit.schedule.${verb}`), 'audit.statement.record'];
 const MAX_DISMISSED = 200;
 /** Más atrás no se busca si algo atrasado ya se anotó. */
 const NOTED_DAYS = 120;
@@ -332,6 +337,13 @@ function reasonOf(st: UpcomingState, s: Schedule, o: RuleOccurrence, row: Occurr
   return null;
 }
 
+/** De quién es, para ponerle cara: el contacto de su deuda, o que es de un san. */
+function whose(st: UpcomingState, it: { debtId: Id | null; accountId: Id | null; toAccountId: Id | null }): Pick<AgendaItem, 'contactId' | 'san'> {
+  const contactId = it.debtId === null ? null : (st.debts.get(it.debtId)?.contactId ?? null);
+  const san = [it.accountId, it.toAccountId].some((id) => id !== null && st.ws.accounts.get(id)?.held_for === 'san');
+  return { ...(contactId === null ? {} : { contactId }), ...(san ? { san } : {}) };
+}
+
 const stateOf = (date: IsoDate, today: IsoDate): AgendaItem['state'] => (date < today ? 'overdue' : date === today ? 'today' : 'upcoming');
 
 const byDate = (a: ScheduleAgendaItem, b: ScheduleAgendaItem): number =>
@@ -362,6 +374,7 @@ export function scheduleItems(st: UpcomingState, to: IsoDate): ScheduleAgendaIte
       state: stateOf(o.date, st.today),
       reason: reasonOf(st, s, o, rows.get(o.dueDate)),
       values: s.values,
+      ...whose(st, s),
     }));
   });
   items.sort(byDate);
@@ -420,6 +433,7 @@ export function debtItems(st: UpcomingState, scheduled: readonly ScheduleAgendaI
         toAccountId: null,
         scheduleId: null,
         debtId: d.id,
+        ...(d.contactId === null ? {} : { contactId: d.contactId }),
         ...(part.invoice === undefined ? {} : { invoice: part.invoice }),
         transactionId: null,
         mode: null,
@@ -446,8 +460,8 @@ type FutureRow = {
 };
 
 /** Movimientos activos ya anotados con fecha posterior a hoy. Una transferencia es una línea, y una compra dividida también. */
-export async function futureMovementItems(tx: SqlExecutor, workspaceId: Id, today: IsoDate, range: { from: IsoDate; to: IsoDate }): Promise<ScheduleAgendaItem[]> {
-  const from = range.from > today ? range.from : addDays(today, 1);
+export async function futureMovementItems(tx: SqlExecutor, st: UpcomingState, range: { from: IsoDate; to: IsoDate }): Promise<ScheduleAgendaItem[]> {
+  const from = range.from > st.today ? range.from : addDays(st.today, 1);
   if (from > range.to) return [];
   const rows = await tx.all<FutureRow>(
     `SELECT t.id, t.kind, t.direction, t.account_id, ${receiptMinorSql('t')} AS amount_minor, t.date, t.description, t2.account_id AS to_account_id,
@@ -458,7 +472,7 @@ export async function futureMovementItems(tx: SqlExecutor, workspaceId: Id, toda
      LEFT JOIN debt_entries e ON e.transaction_id = t.id AND e.voided_at IS NULL
      WHERE t.workspace_id = ? AND t.date BETWEEN ? AND ? AND t.status = 'active'
        AND NOT (t.kind = 'transfer' AND t.direction = 'in') AND ${receiptHeadSql('t')}`,
-    [workspaceId, from, range.to],
+    [st.ws.workspace.id, from, range.to],
   );
   return rows.map((r) => ({
     key: `t:${r.id}`,
@@ -478,6 +492,44 @@ export async function futureMovementItems(tx: SqlExecutor, workspaceId: Id, toda
     mode: null,
     state: 'upcoming',
     reason: null,
+    ...whose(st, { debtId: r.debt_id, accountId: r.account_id, toAccountId: r.to_account_id }),
+  }));
+}
+
+type SettledRow = Omit<FutureRow, 'direction' | 'due_date'> & { contact_id: string | null; san: number };
+
+/** Lo ya resuelto entre dos fechas: lo que cumplió un fijo, abonó una deuda o pagó una tarjeta. Lo demás se anotó sin esperarlo. */
+async function settledItems(tx: SqlExecutor, workspaceId: Id, range: { from: IsoDate; to: IsoDate }): Promise<SettledItem[]> {
+  const rows = await tx.all<SettledRow>(
+    `SELECT t.id, t.kind, t.account_id, ${receiptMinorSql('t')} AS amount_minor, t.date, t.description, t2.account_id AS to_account_id,
+       MIN(o.schedule_id) AS schedule_id, MIN(e.debt_id) AS debt_id, MIN(d.contact_option_id) AS contact_id,
+       COALESCE(a.held_for = 'san', 0) + COALESCE(a2.held_for = 'san', 0) AS san
+     FROM transactions t
+     JOIN accounts a ON a.id = t.account_id
+     LEFT JOIN transactions t2 ON t2.transfer_group_id = t.transfer_group_id AND t2.id <> t.id
+     LEFT JOIN accounts a2 ON a2.id = t2.account_id
+     LEFT JOIN schedule_occurrences o ON o.transaction_id = t.id
+     LEFT JOIN debt_entries e ON e.transaction_id = t.id AND e.voided_at IS NULL AND e.kind = 'payment'
+     LEFT JOIN debts d ON d.id = e.debt_id
+     WHERE t.workspace_id = ? AND t.date BETWEEN ? AND ? AND t.status = 'active'
+       AND NOT (t.kind = 'transfer' AND t.direction = 'in') AND ${receiptHeadSql('t')}
+       AND (o.schedule_id IS NOT NULL OR e.debt_id IS NOT NULL OR a2.type = 'card')
+     GROUP BY t.id
+     ORDER BY t.date DESC, t.seq DESC`,
+    [workspaceId, range.from, range.to],
+  );
+  return rows.map((r) => ({
+    date: r.date,
+    description: r.description,
+    kind: r.kind as SettledItem['kind'],
+    amountMinor: Number(r.amount_minor),
+    accountId: r.account_id,
+    toAccountId: r.to_account_id,
+    scheduleId: r.schedule_id,
+    debtId: r.debt_id,
+    ...(r.contact_id === null ? {} : { contactId: r.contact_id }),
+    ...(Number(r.san) > 0 ? { san: true as const } : {}),
+    transactionId: r.id,
   }));
 }
 
@@ -490,7 +542,7 @@ export async function agendaItems(tx: SqlExecutor, st: UpcomingState, range: { f
   const withOverdue = from <= today && today <= to;
   const inWindow = (it: ScheduleAgendaItem) => it.date <= to && (it.date >= from || (withOverdue && it.state === 'overdue'));
   const items = [...scheduled, ...debtItems(st, scheduled, to)].filter(inWindow);
-  items.push(...(await futureMovementItems(tx, st.ws.workspace.id, today, range)));
+  items.push(...(await futureMovementItems(tx, st, range)));
   const bonus = await bonusItem(tx, st, to);
   items.push(...[...(await cardItems(tx, st, [...scheduled, ...items.filter((it) => it.source === 'transaction')], to)), ...(bonus === null ? [] : [bonus])].filter(inWindow));
   return items.sort(byDate);
@@ -1105,6 +1157,12 @@ export function createSchedulesService(deps: CoreDeps): SchedulesService {
       return readTx(deps, async (tx) => agendaItems(tx, await loadUpcoming(tx, workspaceId, today()), range));
     },
 
+    async settled(workspaceId, range) {
+      assertDate(range.from, { field: 'from' });
+      assertDate(range.to, { field: 'to' });
+      return readTx(deps, (tx) => settledItems(tx, workspaceId, range));
+    },
+
     async post(scheduleId, dueDate, overrides = {}) {
       return postOne({ ...overrides, scheduleId, dueDate }, await workspaceOf(scheduleId));
     },
@@ -1243,7 +1301,7 @@ export function createSchedulesService(deps: CoreDeps): SchedulesService {
       });
     },
 
-    async undo(actionId) {
+    async undo(actionId, opts = {}) {
       const past = await pastAction(deps.driver, actionId, [...UNDOABLE, ...Object.keys(UNDO_WHOLE)]);
       const whole = UNDO_WHOLE[past.message];
       if (whole !== undefined) return mutate(deps, past.workspaceId, 'schedules.undo', (ctx) => undoWhole(ctx, past, whole));
@@ -1262,10 +1320,12 @@ export function createSchedulesService(deps: CoreDeps): SchedulesService {
           for (const x of since.get(`${ref.scheduleId}/${ref.dueDate}`) ?? []) {
             if (x.reverts === actionId) undone = true;
             else if (!linked && x.old === current && (ACCOUNT_MOVES.includes(x.message) || x.message.endsWith('.restore'))) current = x.new;
-            else changed = true;
+            else changed = opts.checked !== true;
           }
           if (undone) continue;
           const row = rowsOf(st.rows, ref.scheduleId).get(ref.dueDate);
+          // Un paso de después del mismo grupo ya la dejó por pedir: no queda nada que quitar.
+          if (opts.checked === true && (row === undefined || row.status === 'pending')) continue;
           // Si desde entonces pasó otra cosa con ella, ya no es esto lo que hay que deshacer.
           const same = !changed && row !== undefined && (current === 'skipped' ? row.status === 'skipped' : row.status === 'posted' && row.transactionId === current);
           if (same) open.push({ ...ref, row });

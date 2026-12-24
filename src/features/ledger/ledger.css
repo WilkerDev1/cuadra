@@ -85,11 +85,26 @@
   .lg-totals__line { flex-direction: column; align-items: flex-start; }
 }
 .lg-more { margin: 0; font: var(--type-body-sm); color: var(--c-on-surface-variant); text-align: center; }
-.lg-first { display: flex; flex-wrap: wrap; align-items: end; gap: var(--s-3); inline-size: min(100%, 28rem); }
-.lg-first > .ui-field { flex: 1 1 12rem; }
+
+/* ── La hoja donde se escribe: los renglones ya escritos son `LeafRows` ── */
+.lg-leaf { display: flex; flex-direction: column; padding: var(--s-3) var(--s-4) var(--s-4); border-radius: var(--shape-xl-inc); background: var(--card); }
+.lg-leaf h3 { font: var(--type-title-md); }
+.lg-leaf__day { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-1); padding-block: var(--s-2) var(--s-3); }
+.lg-leaf__head { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); min-block-size: var(--touch); }
+.lg-leaf__open { container: leaf / inline-size; flex: 1; display: grid; grid-template-columns: minmax(0, 1fr); }
+.lg-leaf__paper {
+  --rule: var(--c-outline-variant); --lh: 3rem;
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(7rem, auto);
+  background: repeating-linear-gradient(transparent 0 calc(var(--lh) - 1px), var(--rule) calc(var(--lh) - 1px) var(--lh));
+}
+.lg-leaf__paper:has(:focus-visible) { --rule: var(--c-primary); }
+.lg-leaf .ui-textarea { --lh: inherit; padding: 0; border-radius: 0; background: none; font: var(--type-title-lg); line-height: var(--lh); min-block-size: calc(var(--lh) * var(--rows)); overflow-block: hidden; resize: none; }
+.lg-leaf__sums { margin: 0; padding: 0 0 0 var(--s-3); border-inline-start: 1px solid var(--c-outline-variant); list-style: none; }
+.lg-leaf__sums > li { display: grid; align-items: center; justify-items: end; block-size: var(--lh); }
+@container leaf (width >= 36rem) { .lg-leaf__paper { --lh: 3.5rem; grid-template-columns: minmax(0, 1fr) minmax(10rem, auto); } .lg-leaf .ui-textarea { font: var(--type-headline-sm); line-height: var(--lh); } }
 
 /* ── Filas por día ─────────────────────────────────────────────── */
-.lg-vlist { position: relative; }
+.lg-vlist { position: relative; container-type: inline-size; }
 .lg-abs { position: absolute; inset-block-start: 0; inset-inline: 0; }
 .lg-day {
   display: flex; align-items: center; justify-content: space-between; gap: var(--s-3);
@@ -99,6 +114,9 @@
 }
 .lg-day h2 { margin: 0; font: inherit; }
 .lg-day .ui-amount { font: var(--type-label-lg); color: var(--c-on-surface-variant); }
+/* Con la letra al doble, el total del día baja a su renglón y la cifra larga encoge antes que salirse */
+.lg-day { flex-wrap: wrap; --room: calc(100cqi - 2 * var(--s-4)); }
+.lg-day .ui-amount__figure { font-size: min(1em, calc(var(--room) / ((var(--chars) + var(--sym, 3)) * 0.6))); }
 .lg-day--stuck { position: sticky; inset-block-start: var(--sticky-top); z-index: 2; }
 .lg-part-row .ui-row__main { padding-inline-start: var(--s-12); }
 .lg-part-row :is(.ui-row__title, .ui-row__trail) { font: var(--type-body-md); }
@@ -133,6 +151,7 @@
 }
 .lg-t__day th > span { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); }
 .lg-t__day .ui-amount { font: var(--type-label-lg); color: var(--c-on-surface-variant); }
+.lg-t__cat { display: flex; align-items: center; gap: var(--s-2); min-inline-size: 0; }
 .lg-t__what { display: flex; align-items: center; gap: var(--s-2); min-inline-size: 0; }
 .lg-t__link { flex: 0 1 auto; min-inline-size: 0; color: inherit; font-weight: var(--w-medium); text-decoration: none; }
 .lg-t__sub { flex: 0 9 auto; min-inline-size: 0; color: var(--c-on-surface-variant); }
@@ -157,6 +176,15 @@
 /* ── Página Lotes ──────────────────────────────────────────────── */
 .lg-batches__ok { color: var(--c-on-surface-variant); font-weight: var(--w-medium); }
 .lg-batches__warn, .lg-batches__warn .ui-amount { color: var(--c-warn); font-weight: var(--w-medium); }
+/* La cinta de sumar: sus renglones, la doble raya y lo que se contó aparte */
+.lg-tape { align-content: stretch; grid-template-rows: 1fr auto; padding-block-end: var(--s-4); }
+.lg-tape .ui-leaf { display: grid; grid-auto-rows: minmax(2.5rem, 1fr); }
+.lg-tape .ui-leaf > li { display: grid; }
+.lg-tape .ui-leaf__row { min-block-size: 0; }
+.lg-tape .ui-leaf > li:last-child > .ui-leaf__row { border-block-end: 0; }
+.lg-tape__control { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-1) var(--s-3); margin: 0; padding-block-start: var(--s-2); }
+.lg-tape__control > :first-child { flex: 1 1 auto; font: var(--type-body-sm); }
+.lg-tape__control > .lg-batches__warn { flex: 1 1 100%; text-align: end; }
 .lg-batches__more {
   display: flex;
   justify-content: center;

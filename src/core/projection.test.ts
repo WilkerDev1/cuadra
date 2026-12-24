@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { MAX_MINOR } from './money';
-import { projectDays, type DayMove } from './projection';
+import { crowdedDay, projectDays, type DayMove } from './projection';
 
 const moves = (...rows: Array<[string, number, number]>): Map<string, DayMove> => new Map(rows.map(([date, i, o]) => [date, { in: i, out: o }]));
 
@@ -35,5 +35,23 @@ describe('projectDays', () => {
 
   it('un monto absurdo se queda en el tope', () => {
     expect(projectDays('2027-01-01', 0, MAX_MINOR, moves(['2027-01-01', MAX_MINOR, 0])).endMinor).toBe(MAX_MINOR);
+  });
+});
+
+describe('crowdedDay', () => {
+  const day = (date: string, ...outs: number[]) => outs.map((amountMinor) => ({ date, amountMinor }));
+
+  it('es el día en que más sale, si se juntan varias cosas y pesa en lo que sale', () => {
+    expect(crowdedDay([...day('2027-01-01', 35_000), ...day('2027-01-02', 38_500), ...day('2027-01-15', 24_500, 45_000), ...day('2027-01-20', 100, 200)])).toEqual({ date: '2027-01-15', outMinor: 69_500, count: 2 });
+  });
+
+  it('una sola cosa grande no es un día cargado, aunque sea lo que más pesa', () => {
+    expect(crowdedDay(day('2027-01-02', 38_500))).toBeNull();
+    expect(crowdedDay([...day('2027-01-02', 90_000), ...day('2027-01-15', 3_000, 4_000)])).toBeNull();
+  });
+
+  it('con empate, el primero; sin nada que salga, ninguno', () => {
+    expect(crowdedDay([...day('2027-01-20', 5, 5), ...day('2027-01-10', 4, 6)])?.date).toBe('2027-01-10');
+    expect(crowdedDay([])).toBeNull();
   });
 });

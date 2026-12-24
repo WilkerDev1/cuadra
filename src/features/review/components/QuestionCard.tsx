@@ -6,7 +6,6 @@ import { useCuadra } from '../../../app/data/CuadraProvider';
 import { errorMessage } from '../../../app/data/errorMessage';
 import { usePushToast, useWorkspaceId } from '../../../app/data/hooks';
 import { prepareAttachment } from '../../../app/data/photo';
-import { TX_TABLES } from '../../../app/data/queryDefs';
 import { useCuadraMutation } from '../../../app/data/useCuadraMutation';
 import { useCuadraQuery } from '../../../app/data/useCuadraQuery';
 import { hrefOf } from '../../../app/registry/links';
@@ -14,7 +13,7 @@ import { useGo } from '../../../app/registry/navigation';
 import { useT } from '../../../i18n';
 import { formatDate } from '../../../i18n/format';
 import { AmountText, Button, Card, Chip, Combobox, Field as FormField, List, ListItem, Textarea } from '../../../ui';
-import type { Book } from '../data';
+import { reviewDefs, type Book } from '../data';
 
 const QUICK = 5;
 const MOVEMENTS = 3;
@@ -26,12 +25,7 @@ function useChoices(field: Field | undefined, q: Question) {
   const plain = q.movements.every((m) => m.kind === 'income' || m.kind === 'expense');
   const direction = plain && directions.size === 1 ? q.movements[0]?.direction : undefined;
   const kind = direction === 'in' ? ('income' as const) : ('expense' as const);
-  const used = useCuadraQuery({
-    key: ['review.usedOptions', ws, field?.id ?? '', kind],
-    tables: TX_TABLES,
-    fn: (c) => c.queries.summarize(ws, { filter: { period: { preset: 'last_12_months' }, kinds: [kind] }, groupBy: { by: 'field', fieldId: field!.id } }),
-    enabled: field !== undefined && direction !== undefined,
-  });
+  const used = useCuadraQuery({ ...reviewDefs.usedOptions(ws, field?.id, kind), enabled: field !== undefined && direction !== undefined });
   return useMemo(() => {
     if (field === undefined || direction === undefined) return [];
     const count = new Map((used.data?.groups ?? []).map((g) => [g.key, g.count]));

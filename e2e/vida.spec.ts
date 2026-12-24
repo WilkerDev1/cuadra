@@ -62,21 +62,22 @@ test('san: poner la cuota baja el banco y sube lo que te deben', async ({ page, 
   const ws = await personal(page);
   await go(page, `/e/${ws}/personas/sanes`);
   await page.getByRole('main').getByRole('link', { name: /San de la oficina/ }).click();
-  const main = page.getByRole('main');
-  await expect(main.getByText('4,000').first()).toBeVisible();
-  await main.getByRole('button', { name: /^Puse/ }).click();
-  await expect(main.getByText('5,000').first()).toBeVisible();
+  // La ficha: al lado en ancho, encima en el teléfono.
+  const san = page.locator('.ui-detail');
+  await expect(san.getByText('4,000').first()).toBeVisible();
+  await san.getByRole('button', { name: /^Puse/ }).click();
+  await expect(san.getByText('5,000').first()).toBeVisible();
   // Deshacer la vuelve a pedir, y se puede poner otra vez.
   await page.getByRole('button', { name: 'Deshacer' }).click();
-  await expect(main.getByText('4,000').first()).toBeVisible();
-  await main.getByRole('button', { name: /^Puse/ }).click();
-  await expect(main.getByText('5,000').first()).toBeVisible();
+  await expect(san.getByText('4,000').first()).toBeVisible();
+  await san.getByRole('button', { name: /^Puse/ }).click();
+  await expect(san.getByText('5,000').first()).toBeVisible();
   // El tablero de una ronda abre encima y Atrás vuelve al san.
-  await main.getByRole('link', { name: /Junior/ }).click();
+  await san.getByRole('link', { name: /Junior/ }).click();
   await expect(page.getByRole('checkbox', { name: /Yohanna/ })).not.toBeChecked();
   await page.getByRole('checkbox', { name: /Yohanna/ }).check();
   await page.goBack();
-  await expect(main.getByRole('link', { name: /Junior/ })).toContainText('2 de 10');
+  await expect(san.getByRole('link', { name: /Junior/ })).toContainText('2 de 10');
 });
 
 test('hasta que cobres: la cuenta se abre y cuadra', async ({ page, colmado: _ }) => {
@@ -85,6 +86,29 @@ test('hasta que cobres: la cuenta se abre y cuadra', async ({ page, colmado: _ }
   await expect(page.getByRole('heading', { name: 'Sale antes de cobrar' })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page).toHaveURL(new RegExp(`/e/${ws}$`));
+});
+
+test('Resumen: leer una barra no mueve la gráfica', async ({ page, colmado }) => {
+  await go(page, `/e/${colmado}/resumen`);
+  const bars = page.locator('.ins-cols a');
+  await expect(bars.first()).toBeVisible();
+  const said = page.locator('.ins-readout [aria-live]');
+  const top = async () => (await page.locator('.ins-plot').boundingBox())!.y - (await page.locator('.ins-readout').boundingBox())!.y;
+  // Sin señalar ninguna se lee el último mes.
+  const last = await said.innerText();
+  const still = await top();
+  await bars.first().hover();
+  await expect(said).not.toHaveText(last, { useInnerText: true });
+  const first = await said.innerText();
+  // Si la gráfica bajara, la barra se iría de debajo del puntero y la lectura se encendería y apagaría sola.
+  for (let i = 0; i < 5; i++) {
+    await page.waitForTimeout(80);
+    expect(await said.innerText()).toBe(first);
+    expect(await top()).toBe(still);
+  }
+  await page.mouse.move(0, 0);
+  await expect(said).toHaveText(last, { useInnerText: true });
+  expect(await top()).toBe(still);
 });
 
 test('gastos hormiga: la sección de Resumen abre el detalle y Atrás vuelve', async ({ page, colmado: _ }) => {

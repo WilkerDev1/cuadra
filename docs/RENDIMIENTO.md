@@ -11,6 +11,7 @@ pnpm bench                               # todo
 pnpm bench --solo nucleo                 # o arranque, o navegador
 pnpm bench --json antes.json             # guarda las cifras
 pnpm bench --contra antes.json           # añade la columna «antes»
+pnpm bench --asistente --filas 50000     # solo ensayar, guardar y deshacer
 ```
 
 `nucleo` usa el SQLite de Node; `navegador`, Chromium con el worker WASM y OPFS reales; `arranque`, la compilación de producción con CPU 4 veces más lenta y red de 1,6 Mbit/s con 150 ms. Respaldo y restauración usan un libro de 20 000. El medidor nació en el commit `a9f1215`, con el código aún sin optimizar.
@@ -88,6 +89,25 @@ El informe detallado de 12 meses de una cuenta con 10 000 movimientos no termina
 
 El tope de la prueba es de 2 s por pantalla. No se ha medido en el navegador, donde las demás lecturas de esta página salen más lentas que en Node.
 
+### Herramientas del asistente (Node, ms de procesador)
+
+El despacho de ejemplo con 50 000 movimientos más en tres años (`src/core/agent/agent.perf.test.ts`). La máquina estaba muy cargada: la cifra es la mejor de catorce vueltas en las lentas y de tres en las demás. No se ha medido con la máquina libre ni en el navegador.
+
+| Llamada | ms |
+| --- | ---: |
+| Contexto, por venir, presupuesto, pendientes, historial del mes | 8 a 40 |
+| Buscar, sin filtro / por texto / por monto | 38 / 61 / 186 |
+| Resumir este mes / este año comparado / todo por categoría / todo por persona | 9 / 105 / 255 / 267 |
+| Gastos pequeños de doce meses | 142 |
+| Personas / una ficha | 39 / 66 |
+| El mes fiscal | 49 |
+| Resultados / balance comparado / balanza de todo / revisión de todo | 40 / 96 / 210 / 228 |
+| Cierre del mes / señales de todo el libro | 299 / 291 |
+
+Los gastos pequeños pasaron de 210–240 a 115–140 ms (mismo equipo, con menos carga que la de la tabla): la mayor parte era decir de qué grupo es cada concepto, probando 150 frases por palabra. El cierre y las señales, en ese equipo, quedan en 205–275 ms. Lo que pesa son dos lecturas del libro entero: ordenar para hallar duplicados y juntar los montos por categoría. No se vio un plan mejor sin otro índice, que se pagaría en cada alta.
+
+Las señales y el cierre pasaban de 550 ms. Buscar duplicados en todo el libro abría cada movimiento; ahora lo que no está dividido sale del índice (de 322 a 184 ms, medidas seguidas).
+
 ### Navegador (WASM y OPFS, ms de reloj)
 
 Una corrida de cada versión, seguidas. La segunda es anterior al último cambio de índices y al del saldo corrido.
@@ -106,6 +126,19 @@ Una corrida de cada versión, seguidas. La segunda es anterior al último cambio
 - **Últimos movimientos del panel, en frío:** de 450-2000 ms a 2-6 ms dentro del worker.
 - **Restaurar:** con 100 000 movimientos, la versión anterior no acabó en más de 6 minutos. La actual restaura 20 000 en 4-7 s. No hay medida de las dos con el mismo tamaño.
 - **Caché de 16 MB** (dos pares con 20 000): restaurar baja de 9,4-11,4 s a 3,9-6,8 s y respaldar de 2,6-3,9 s a 1,3-1,8 s. En las consultas no se nota.
+
+### Ensayar y deshacer (libro de 50 000 movimientos, ms de reloj)
+
+| Operación | Navegador | Hilo parado | Node | Rust |
+| --- | ---: | ---: | ---: | ---: |
+| Anotar uno a mano y anularlo, para comparar | 25 | 0 | 15 | 10 |
+| Ensayar 1 movimiento | 17 | 0 | 9 | 10 |
+| Ensayar 50 movimientos | 784 | 3 | 320 | 399 |
+| Guardar los 50 ensayados | 622 | 0 | 364 | 366 |
+| Historial: lo hecho con un asistente | 27 | 0 | 9 | 10 |
+| Deshacer esos 50 | 464 | 0 | 129 | 155 |
+
+«Hilo parado» es lo más que tardó de más un latido de 5 ms en el hilo de la pantalla: no se congela, porque SQLite va en su worker. Mientras dura, las demás lecturas esperan. «Rust» es `src-tauri/src/db.rs` compilado sin optimizar y hablando JSON por una tubería, sin WebKit: falta medirlo dentro de la aplicación de escritorio, donde cada uno de los 1063 viajes cuesta algo más.
 
 ### Arranque
 
@@ -143,7 +176,7 @@ Con 250 fotos, restaurar pedía antes 1,7 GB. Falta medirlo en un navegador y en
 
 ## Qué lo vigila
 
-`src/core/services/queryPlans.test.ts` comprueba índices y viajes al motor, sin cronómetro. `queries.perf.test.ts` tiene un tope holgado de 1 s con 20 000 movimientos, y `books.perf.test.ts`, de 2 s con 100 000.
+`src/core/services/queryPlans.test.ts` comprueba índices y viajes al motor, sin cronómetro. `queries.perf.test.ts` tiene un tope holgado de 1 s con 20 000 movimientos, `books.perf.test.ts`, de 2 s con 100 000, y `agent.perf.test.ts`, de 300 ms en calma con 50 000.
 
 ## Límites conocidos
 

@@ -25,7 +25,7 @@ export function Component() {
   const accounts = (useAccounts().data ?? []).filter((a) => isOpenAccount(a));
   const [side, setSide] = useState<DebtSide>(params.get('lado') === 'owed' ? 'owed' : 'owe');
   const [who, setWho] = useState<Id | null>(params.get('persona'));
-  const [what, setWhat] = useState('');
+  const [what, setWhat] = useState(params.get('que') ?? '');
   const [amount, setAmount] = useState<Minor | null>(null);
   const [accountId, setAccount] = useState<Id | ''>('');
   const [date, setDate] = useState(today);

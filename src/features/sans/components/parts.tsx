@@ -18,15 +18,10 @@ export function useSanLine(): (san: SanView, today: IsoDate, short?: boolean) =>
   };
 }
 
-/** Las rondas en fila: las pasadas llenas, la mía más alta. La lista de abajo dice lo mismo con palabras. */
-export function Track({ san, today }: { san: SanView; today: IsoDate }) {
-  return (
-    <span className="san-track" aria-hidden="true" style={{ '--n': san.terms.numbers } as CSSProperties}>
-      {san.turns.map((r) => (
-        <span key={r.number} className={cx(r.date < today && 'is-past', r.mine && 'is-mine')} />
-      ))}
-    </span>
-  );
+/** De quién es un número: tú, su nombre o «Número 4». */
+export function useTurnName(): (turn: SanView['turns'][number]) => string {
+  const t = useT();
+  return (r) => (r.mine ? t('sans.turn.you') : r.name || t('sans.turn.number', { n: r.number }));
 }
 
 export function NumberMark({ n, mine, past }: { n: number; mine: boolean; past: boolean }) {
@@ -35,4 +30,10 @@ export function NumberMark({ n, mine, past }: { n: number; mine: boolean; past: 
       {n}
     </span>
   );
+}
+
+/** Un san en su fila: la vuelta que lleva dada y en qué ronda va. */
+export function RoundMark({ san }: { san: SanView }) {
+  const n = roundOf(san);
+  return <span className="san-ring num" aria-hidden="true" style={{ '--done': (n - 1) / san.terms.numbers } as CSSProperties}>{n}</span>;
 }

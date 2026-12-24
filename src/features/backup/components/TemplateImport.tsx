@@ -92,7 +92,7 @@ export function TemplateImport() {
         onChange={(e) => void onFile(e)}
       />
 
-      {view.kind === 'idle' ? <EmptyState message={t('backup.tpl.importEmpty')} rows={3} action={pick(t('backup.tpl.pick'))} /> : null}
+      {view.kind === 'idle' ? <EmptyState message={t('backup.tpl.importEmpty')} action={pick(t('backup.tpl.pick'))} /> : null}
       {view.kind === 'reading' ? (
         <p className="bk-note" role="status">
           {t('backup.tpl.reading')}

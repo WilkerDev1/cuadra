@@ -18,6 +18,8 @@ export interface DetailAction {
 export interface DetailProps {
   /** El distintivo del tipo: `KindBadge iconOnly`, `SpaceMark`, un icono de cuenta. */
   badge?: ReactNode;
+  /** La cara de quien es: `PersonMark size="lg"`. Con ella el nombre va arriba, a su lado, y la cifra debajo. */
+  face?: ReactNode;
   /** «Salida», «Factura», «Persona». */
   kind: ReactNode;
   /** «n.º 1284», «B0100000043». */
@@ -40,12 +42,13 @@ export interface DetailProps {
   children?: ReactNode;
 }
 
-export function Detail({ badge, kind, code, title, amount, stamp, meta, actions = [], more = [], media, children }: DetailProps) {
+export function Detail({ badge, face, kind, code, title, amount, stamp, meta, actions = [], more = [], media, children }: DetailProps) {
   const t = useT();
   const titleId = useId();
   return (
     <article className="ui-detail" aria-labelledby={titleId}>
-      <header className="ui-detail__head">
+      <header className="ui-detail__head" data-face={face !== undefined || undefined}>
+        {face}
         <p className="ui-detail__kind">
           {badge}
           <span>{kind}</span>

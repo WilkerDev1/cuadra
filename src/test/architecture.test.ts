@@ -73,9 +73,9 @@ export function checkInternal(from: Node, to: Node): Verdict {
       return deny('core solo importa core y templates/schema');
     case 'data':
       if (to.layer === 'data') return null;
-      if (['core/ports', 'core/errors', 'core/sha256'].includes(to.path)) return null;
+      if (['core/ports', 'core/errors', 'core/mutex', 'core/sha256'].includes(to.path)) return null;
       if (to.layer === 'data-node') return deny('data/node es solo para pruebas');
-      return deny('data solo importa core/ports, core/errors y core/sha256');
+      return deny('data solo importa core/ports, core/errors, core/mutex y core/sha256');
     case 'data-node':
       if (to.layer === 'data-node' || to.layer === 'data') return null;
       if (to.path === 'core/ports' || to.path === 'core/errors') return null;
@@ -205,6 +205,16 @@ export function findViolations(files: string[]): string[] {
   return violations;
 }
 
+const CLAUSE_RE = /(?:import|export)\s+(?:type\s+)?(\*(?:\s+as\s+\w+)?|\{[^}]*\})\s+from\s+['"](\.[^'"]*)['"]/g;
+
+/**
+ * Las herramientas del asistente (core/agent) solo reciben el `cuadra` que les da `compose`: con el de fuera, lo que
+ * pidieran sin esperarlo se guardaría sin haberse enseñado (ARCHITECTURE.md 3.18).
+ */
+export function takesOutsideCuadra(file: string, code: string): boolean {
+  return [...stripComments(code).matchAll(CLAUSE_RE)].some(([, clause, spec]) => resolveTarget(file, spec!) === join('core', 'index') && /\*|\b(createCuadra|Cuadra)\b/.test(clause!));
+}
+
 /**
  * Navegar desde una feature es `useGo` (transición, relevo de la fila). `onboarding` está en obras en otra rama: su
  * nombre sale de aquí cuando termine.
@@ -245,6 +255,28 @@ describe('navegación', () => {
 describe('reglas de dependencia (ARCHITECTURE.md 1.3)', () => {
   it('el árbol actual no viola ninguna regla', () => {
     expect(findViolations(walk(SRC))).toEqual([]);
+  });
+
+  it('las herramientas del asistente no toman el cuadra de fuera', () => {
+    // `coverage.ts` lo nombra, y nada más: es quien decide qué puede hacer una herramienta con cada método.
+    const coverage = join(SRC, 'core', 'agent', 'coverage.ts');
+    expect(walk(join(SRC, 'core', 'agent')).filter((f) => classify(relative(SRC, f)).layer !== 'test' && takesOutsideCuadra(f, readFileSync(f, 'utf8')))).toEqual([coverage]);
+    expect(stripComments(readFileSync(coverage, 'utf8')).match(/^import .*$/gm)).toEqual(["import type { ComposedCuadra, Cuadra } from '../index';"]);
+    const tool = join(SRC, 'core', 'agent', 'tools.ts');
+    for (const bad of ["import { createCuadra } from '..';", "import type { Cuadra, Services } from '../index';", "import * as core from '..';"]) expect(takesOutsideCuadra(tool, bad)).toBe(true);
+    expect(takesOutsideCuadra(tool, "import type { ComposedCuadra } from '..';\nimport { x } from './cuadra';")).toBe(false);
+  });
+
+  it('una herramienta no puede dar por propio un texto que viene del libro', () => {
+    // `Said` solo se construye en `out.ts`, que marca lo que escribió alguien. `fixed` se salta la marca: es para nombres
+    // que ya son del programa, y ninguna herramienta lo necesita.
+    const using = (what: RegExp) =>
+      walk(join(SRC, 'core', 'agent'))
+        .filter((f) => classify(relative(SRC, f)).layer !== 'test' && what.test(stripComments(readFileSync(f, 'utf8'))))
+        .map((f) => relative(join(SRC, 'core', 'agent'), f))
+        .sort();
+    expect(using(/\bfixed\(/)).toEqual(['names.ts', 'schema.ts', 'session.ts']);
+    expect(using(/\bas (unknown as )?(Said|Count|Out|OutObject)\b(?!\])/)).toEqual(['out.ts', 'refs.ts']);
   });
 
   describe('las reglas detectan violaciones (para que la prueba no sea vacía)', () => {

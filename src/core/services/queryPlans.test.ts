@@ -4,6 +4,8 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { fiscalKit } from '../../test/fiscalKit';
 import { createTestCuadra, type TestCuadra } from '../../test/harness';
+import { CASES, QUESTIONS, QUESTIONS_TODAY } from '../agent/questions.testkit';
+import { strictSession } from '../agent/session.testkit';
 import { createCuadra, type Cuadra } from '../index';
 import type { SqlDriver, SqlExecutor, SqlParams } from '../ports';
 import type { Id, TxFilter } from '../types';
@@ -276,7 +278,13 @@ describe('planes de consulta y viajes al motor', () => {
     const people = await watch(() => cuadra.contacts.list(ws));
     const person = await watch(() => cuadra.contacts.get(field.options[0]!.id));
     const statement = await watch(() => cuadra.contacts.statement(field.options[0]!.id));
+    const outlook = await watch(() => cuadra.contacts.outlook(ws));
+    const waiting = await watch(() => cuadra.invoices.outlook(ws));
+    const habits = await watch(() => cuadra.contacts.habits(field.options[0]!.id));
+    expect(outlook.trips).toBeLessThanOrEqual(6);
+    expect(habits.trips).toBeLessThanOrEqual(6);
     expect(list.trips).toBeLessThanOrEqual(4); // BEGIN, documentos, sus deudas, COMMIT
+    expect(waiting.trips).toBeLessThanOrEqual(4);
     expect(aging.trips).toBeLessThanOrEqual(3);
     expect(detail.trips).toBeLessThanOrEqual(7);
     expect(people.trips).toBeLessThanOrEqual(4);
@@ -284,7 +292,7 @@ describe('planes de consulta y viajes al motor', () => {
     expect(statement.trips).toBeLessThanOrEqual(8);
     expect(issued.trips).toBeLessThanOrEqual(28);
     expect(collected.trips).toBeLessThanOrEqual(34);
-    for (const p of [...list.plans, ...aging.plans, ...detail.plans, ...issued.plans, ...collected.plans, ...people.plans, ...person.plans, ...statement.plans]) expect(p.plan, p.sql).not.toMatch(FULL_SCAN);
+    for (const p of [...list.plans, ...aging.plans, ...detail.plans, ...issued.plans, ...collected.plans, ...people.plans, ...person.plans, ...statement.plans, ...outlook.plans, ...habits.plans, ...waiting.plans]) expect(p.plan, p.sql).not.toMatch(FULL_SCAN);
   });
 
   it('el mes fiscal cuesta lo mismo con una compra que con cuarenta, y no recorre el libro', async () => {
@@ -321,5 +329,53 @@ describe('planes de consulta y viajes al motor', () => {
       const { plans } = await watch(read);
       expect(planOf(plans, 'attachments a')).toMatch(/SEARCH a USING INDEX attachments_tx \(transaction_id=\?\)/);
     }
+  });
+
+  it('quien no usa asistente no paga nada: el historial no pregunta por grupos ni lo anotado los lleva', async () => {
+    const { id } = (await cuadra.transactions.create({ accountId: cash, kind: 'expense', amountMinor: 70, date: '2026-06-11', description: 'Café' })).value;
+    const before = await watch(() => cuadra.audit.list(ws, { limit: 100 }));
+    expect(before.trips).toBe(5); // BEGIN, las acciones, sus líneas, lo ya deshecho y COMMIT
+    expect(seen.some((s) => s.sql.includes('$.deshace') || s.sql.includes('$.via'))).toBe(false);
+    expect(await h.driver.all('SELECT DISTINCT meta FROM audit_log WHERE entity_id = ?', [id])).toEqual([{ meta: null }]);
+
+    // Con uno en la página, una lectura más, y solo una.
+    await cuadra.compose({ via: 'assistant', client: 'Claude', model: null }, (c) => c.transactions.void(id), { workspaceId: ws, mode: 'commit', expect: null });
+    expect((await watch(() => cuadra.audit.list(ws, { limit: 100 }))).trips).toBe(6);
+  });
+
+  it('cuántos cambios hay en el historial se cuenta por el índice del espacio, sin leerlos', async () => {
+    const all = await watch(() => cuadra.audit.count(ws, {}));
+    expect(planOf(all.plans, 'COUNT(*) AS n FROM audit_log')).toMatch(/SEARCH a USING COVERING INDEX \S+ \(workspace_id=\?\)/);
+    const some = await watch(() => cuadra.audit.count(ws, { from: '2026-06-01', actions: ['void'] }));
+    expect(planOf(some.plans, 'COUNT(*) AS n FROM audit_log')).toMatch(/SEARCH a USING (COVERING )?INDEX \S+ \(workspace_id=\? AND action=\? AND at>\?/);
+    expect(all.trips).toBeLessThanOrEqual(3);
+  });
+
+  it('los duplicados de todo el libro salen del índice: solo se abre lo dividido y lo que se parece', async () => {
+    const { plans } = await watch(() => cuadra.signals.list(ws));
+    const plan = planOf(plans, 'one AS MATERIALIZED');
+    expect(plan).toMatch(/SEARCH t USING COVERING INDEX tx_ws_book/);
+    expect(plan).not.toMatch(/SEARCH t USING INDEX tx_ws_status/);
+  });
+
+  it('ninguna herramienta del asistente recorre el libro sin índice, ni hace un viaje por fila', async () => {
+    const own = await createTestCuadra({ today: QUESTIONS_TODAY });
+    const app = createCuadra({ driver: spy(own.driver) as SqlDriver, clock: own.clock, ids: own.ids, locale: 'es-DO' });
+    for (const libro of ['colmado', 'despacho', 'personal', 'iglesia'] as const) {
+      const id = (await own.cuadra.demo.seed(libro)).value.workspace.id;
+      const session = strictSession({ cuadra: app, clock: own.clock }, () => [id]);
+      for (const c of [...QUESTIONS, ...CASES].filter((q) => q.libro === libro)) {
+        const { trips: n, plans } = await watch(() => session.call(c.herramienta, c.entrada), own.driver);
+        const what = `${c.herramienta} ${JSON.stringify(c.entrada)}`;
+        // Con BEGIN y COMMIT de cada lectura. El que más pide es el cierre del mes: junta todo lo que falta.
+        expect(n, what).toBeLessThanOrEqual(50);
+        for (const p of plans) {
+          // En una señal, `x` es una subconsulta ya acotada y no la tabla.
+          if (!p.plan.includes('CO-ROUTINE x')) expect(p.plan, `${what}: ${p.sql}`).not.toMatch(FULL_SCAN);
+          expect(p.plan, `${what}: ${p.sql}`).not.toMatch(/SCAN (t|a|l|v|transactions|audit_log|audit_log_changes|transaction_field_values)\b(?! USING)/);
+        }
+      }
+    }
+    await own.driver.close();
   });
 });

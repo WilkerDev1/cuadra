@@ -51,8 +51,32 @@ export interface InspectorPanelProps {
   /** Altura de la hoja inferior en móvil. Por defecto `tall`. */
   height?: 'half' | 'tall' | 'full';
   headerAction?: ReactNode;
+  /** Un hueco en el sitio del título (`SheetBar`). */
+  slot?: (el: HTMLElement | null) => void;
   footer?: ReactNode;
   children?: ReactNode;
+}
+
+/**
+ * Lo que enseña el sitio del panel cuando no hay ninguna ficha abierta: lo que toca hoy, no un hueco. La página lo pinta y
+ * se aparta solo al abrir una ficha, así que la lista no cambia de ancho. Donde la ficha es una hoja (< 1280 px) no sale:
+ * lo que diga tiene que estar también en la página, o ir en ella misma (`inline`), con la clase que se le dé.
+ */
+export function RestPanel({ title, inline, children }: { title: string; inline?: string; children: ReactNode }) {
+  const { mode, target, claim, open } = useContext(InspectorContext);
+  const titleId = useId();
+  const fits = mode === 'inspector' && target !== null;
+  useEffect(() => (fits ? claim() : undefined), [fits, claim]);
+  if (!fits) return mode === 'inspector' || inline === undefined ? null : <section className={inline} aria-labelledby={titleId}><h2 id={titleId} className="t-title-lg">{title}</h2>{children}</section>;
+  return createPortal(
+    <section className="inspector__panel inspector__rest" aria-labelledby={titleId} hidden={open !== null}>
+      <header className="inspector__bar">
+        <h2 id={titleId} className="inspector__title">{title}</h2>
+      </header>
+      <div className="inspector__body">{children}</div>
+    </section>,
+    target,
+  );
 }
 
 /** Un nodo suelto que cambia de sitio en el documento con lo que lleva dentro. */
@@ -68,7 +92,7 @@ const Seat = ({ node }: { node: HTMLElement }) => <div className="inspector__loo
  * Contenido del inspector: portal al panel fijo si hay sitio; hoja en caso contrario. El contenido vive en su propio nodo y
  * solo cambia de marco: estrechar la ventana o subir el zoom a mitad de un formulario no borra lo escrito.
  */
-export function InspectorPanel({ title, onClose, onBack, step, dirty = false, height = 'tall', headerAction, footer, children }: InspectorPanelProps) {
+export function InspectorPanel({ title, onClose, onBack, step, dirty = false, height = 'tall', headerAction, slot, footer, children }: InspectorPanelProps) {
   const { mode, target, claim } = useContext(InspectorContext);
   const inspector = mode === 'inspector' && target !== null;
   const [node] = useState(looseNode);
@@ -100,6 +124,7 @@ export function InspectorPanel({ title, onClose, onBack, step, dirty = false, he
           {...(onBack === undefined ? {} : { onBack })}
           {...(step === undefined ? {} : { step })}
           {...(headerAction === undefined ? {} : { headerAction })}
+          {...(slot === undefined ? {} : { slot })}
           {...(footer === undefined ? {} : { footer })}
         >
           <Seat node={node} />
@@ -111,7 +136,7 @@ export function InspectorPanel({ title, onClose, onBack, step, dirty = false, he
   return (
     <>
       {createPortal(
-        <InspectorFrame title={title} onClose={onClose} {...(onBack === undefined ? {} : { onBack })} dirty={dirty} headerAction={headerAction} footer={footer} leave={leave}>
+        <InspectorFrame title={title} onClose={onClose} {...(onBack === undefined ? {} : { onBack })} dirty={dirty} headerAction={headerAction} {...(slot === undefined ? {} : { slot })} footer={footer} leave={leave}>
           <Seat node={node} />
         </InspectorFrame>,
         target,
@@ -121,7 +146,7 @@ export function InspectorPanel({ title, onClose, onBack, step, dirty = false, he
   );
 }
 
-function InspectorFrame({ title, onClose, onBack, dirty, headerAction, footer, leave, children }: InspectorPanelProps & { leave: RefObject<(() => void) | null> }) {
+function InspectorFrame({ title, onClose, onBack, dirty, headerAction, slot, footer, leave, children }: InspectorPanelProps & { leave: RefObject<(() => void) | null> }) {
   const t = useT();
   const titleId = useId();
   const titleRef = useRef<HTMLHeadingElement>(null);
@@ -171,6 +196,7 @@ function InspectorFrame({ title, onClose, onBack, dirty, headerAction, footer, l
         <h2 id={titleId} ref={titleRef} tabIndex={-1} className="inspector__title">
           {title}
         </h2>
+        {slot === undefined ? null : <div className="inspector__slot" ref={slot} />}
         {headerAction}
         <IconButton label={t('common.inspector.close')} icon={X} onClick={() => request(onClose)} />
       </header>
