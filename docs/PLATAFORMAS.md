@@ -62,7 +62,7 @@ En escritorio el paquete lleva `cuadra-app`, que es la ventana, y `cuadra`, el a
 
 | Sistema | Dónde queda `cuadra` | Estado |
 |---|---|---|
-| Linux, deb y rpm | `/usr/bin/cuadra`, ya en la ruta | Sin instalar aquí ningún paquete |
+| Linux, deb y rpm | `/usr/bin/cuadra`, ya en la ruta | El deb lleva los dos en `/usr/bin` (mirado por dentro). Sin instalar ninguno |
 | Linux, AppImage | Copia en `~/.local/share/app.cuadra.desktop/puente/bin/`, que se renueva al arrancar | Sin probar |
 | Windows | Copia en `%APPDATA%\app.cuadra.desktop\puente\bin\`. No se pone en el `PATH` | Solo se comprobaron los tipos |
 | macOS | Dentro de `Cuadra.app` | Solo se comprobaron los tipos. Antes de publicar el dmg universal hay que mirar que el ayudante lleve las dos arquitecturas (`lipo -info`) |
