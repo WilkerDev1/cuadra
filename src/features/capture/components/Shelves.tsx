@@ -1,10 +1,11 @@
 // Lo que se pone en el estante (`Shelf`): categorías, cuentas, conceptos de antes y lo de siempre con su monto. Lo comparten
 // Anotar y Transferencia, en el teléfono y en el panel de escritorio.
-import { ClipboardPaste, LayoutGrid, Plus } from 'lucide-react';
+import { ClipboardPaste, LayoutGrid, Plus, Split } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useAuth } from '../../../app/data/hooks';
 import { categoryIn } from '../../../app/data/categories';
 import { useUses } from '../../../app/data/pickers';
+import { restOf, type PartLine } from '../../../app/record/split';
 import type { AccountWithBalance, DescriptionSuggestion, Field, FieldOption, Id, Minor } from '../../../core';
 import { useT } from '../../../i18n';
 import { ACCOUNT_ICON, AmountText, CategoryMark, Shelf, categoryLook } from '../../../ui';
@@ -17,6 +18,8 @@ type ListField = Field & { options: readonly FieldOption[] };
 const TILES = 7;
 /** Tres cuentas y «Todas», cada una con su saldo. */
 const ACCOUNTS = 3;
+/** Partes de un recibo dividido que caben. */
+const PARTS = 3;
 
 export interface CategoryShelfProps {
   field: ListField;
@@ -157,3 +160,35 @@ export function Beside({ onText, tape = [] }: BesideProps) {
 }
 
 const markOf = (s: DescriptionSuggestion, fields: readonly ListField[]): ReactNode => <CategoryMark category={categoryIn(s.lastValues, fields as Field[]) ?? { label: s.description }} size="sm" />;
+
+export interface DividedProps {
+  lines: readonly PartLine[];
+  totalMinor: Minor;
+  category: ListField;
+  onOpen: () => void;
+}
+
+/** Un recibo dividido, en el sitio de las categorías: cada parte con lo suyo. Tocarlo abre el reparto. */
+export function Divided({ lines, totalMinor, category, onOpen }: DividedProps) {
+  const t = useT('capture');
+  const tCommon = useT('common');
+  const currency = useCurrency();
+  const shown = lines.length > PARTS ? lines.slice(0, PARTS - 1) : lines;
+  return (
+    <button type="button" className="cap-divided ui-state" aria-label={t('split.change', { n: lines.length })} onClick={onOpen}>
+      {shown.map((l, i) => {
+        const option = category.options.find((o) => o.id === l.optionId);
+        // La primera parte se queda con lo que no llevan las demás.
+        const minor = i === 0 ? restOf(totalMinor, lines) : l.minor;
+        return (
+          <span key={l.key} className="cap-divided__part">
+            {option === undefined ? <span className="cap-divided__none"><Split aria-hidden="true" /></span> : <CategoryMark category={option} size="sm" />}
+            <span className="cap-divided__name">{option?.label ?? tCommon('split.part', { n: i + 1 })}</span>
+            {minor === null ? null : <AmountText minor={minor} currency={currency} neutral reveal symbol={false} />}
+          </span>
+        );
+      })}
+      {shown.length === lines.length ? null : <span className="cap-divided__more">{t('split.more', { n: lines.length - shown.length })}</span>}
+    </button>
+  );
+}

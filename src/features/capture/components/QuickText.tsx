@@ -142,9 +142,9 @@ export function QuickText({ form, keypad, open, onOpenChange, pending, incoming 
           <div className="cap-read">
             <ClipboardCheck aria-hidden="true" />
             <span>{t('text.done')}</span>
-            <FieldAction aria-label={t('text.edit')} onClick={edit}>
+            <Button variant="secondary" size="sm" aria-label={t('text.edit')} onClick={edit}>
               {t('text.editShort')}
-            </FieldAction>
+            </Button>
             <IconButton label={t('text.remove')} icon={X} onClick={remove} />
           </div>
           {doubtful.length === 0 ? null : (

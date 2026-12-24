@@ -43,7 +43,7 @@ export default {
   'capture.notes.label': 'Notas',
   'capture.split.open': 'Dividir entre categorías',
   'capture.split.short': 'Dividir',
-  'capture.split.count': '{n} categorías',
+  'capture.split.more': 'y {n} más',
   'capture.split.change': 'Dividido en {n} categorías. Cambiar',
   'capture.split.join': 'No dividir',
   'capture.fill.line': 'Como otras veces: {list}.',

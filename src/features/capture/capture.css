@@ -33,8 +33,10 @@
 .cap-form__actions { display: flex; flex-wrap: wrap; gap: var(--s-2); }
 .cap-form__actions > * { flex: 1 1 auto; }
 .cap-receipt { display: grid; gap: var(--s-2); }
-.cap-split { display: grid; gap: var(--s-2); justify-items: start; }
-.cap-split > .rec-split { inline-size: 100%; }
+/* «No dividir» va al otro lado de «Añadir parte», en su mismo renglón. */
+.cap-split { display: grid; }
+.cap-split > * { grid-area: 1 / 1; }
+.cap-split > .ui-btn { place-self: end; }
 
 /* Avisos suaves: línea discreta con icono, nunca una caja de color */
 .cap-warnings { display: grid; gap: var(--s-1); margin: 0; padding: 0; list-style: none; }
@@ -108,13 +110,16 @@
 .cap-start .ui-shelf__item { padding-inline-end: var(--s-1); }
 .cap-start .ui-shelf__label { font: var(--type-label-md); font-stretch: var(--wd-table); line-height: 0.9375rem; hyphens: manual; }
 .cap-start .ui-shelf__detail { font: var(--type-label-sm); line-height: 0.9375rem; }
-/* Un recibo dividido: sus categorías, una junto a otra. */
+/* Un recibo dividido: cada parte con su categoría y su monto. */
 .cap-divided {
-  display: flex; align-items: center; gap: var(--s-4); inline-size: 100%; padding: var(--s-3) var(--s-4); border-radius: var(--shape-xl);
-  background-color: color-mix(in srgb, currentColor var(--state, 0%), var(--field-bg)); color: var(--c-on-surface); font: var(--type-title-sm); text-align: start;
+  display: grid; align-content: center; gap: var(--s-1); inline-size: 100%; padding: var(--s-2) var(--s-4); border-radius: var(--shape-xl);
+  background-color: color-mix(in srgb, currentColor var(--state, 0%), var(--field-bg)); color: var(--c-on-surface); font: var(--type-body-md); text-align: start;
 }
-.cap-divided__marks { display: flex; flex: none; max-inline-size: 60%; overflow: hidden; }
-.cap-divided__marks > * + * { margin-inline-start: -0.5rem; box-shadow: 0 0 0 2px var(--field-bg); }
+.cap-divided__part { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--s-3); min-block-size: 2.25rem; }
+.cap-divided__name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cap-divided__none { display: grid; place-items: center; inline-size: 1.5rem; color: var(--c-on-surface-variant); }
+.cap-divided__none > svg { inline-size: var(--icon-row); block-size: var(--icon-row); }
+.cap-divided__more { font: var(--type-label-md); color: var(--c-on-surface-variant); padding-inline-start: var(--s-8); }
 /* Al otro lado del monto: escribirlo de una vez y lo que va en esta tanda. */
 .cap-beside { display: flex; align-items: center; gap: var(--s-1); padding-block-end: var(--s-4); }
 .cap-paste {
@@ -235,6 +240,10 @@
   .cap-paper > .ui-fields__box > .ui-field { flex-direction: row; align-items: center; gap: var(--s-3); padding-block: 0.375rem; min-block-size: var(--touch); }
   .cap-paper > .ui-fields__box > .ui-field > :not(.ui-field__head) { flex: 1; }
   .cap-side { min-block-size: 4.75rem; padding-block: var(--s-2); }
+}
+/* Con el teclado del sistema abierto, las teclas de montos no se ven enteras: el sitio es del concepto y sus sugerencias. */
+@media (height < 36rem) {
+  .cap-entry--keypad:has([data-part="description"] :focus) .ui-keypad__keys { display: none; }
 }
 /* Más bajas todavía: mientras no hay monto, lo de siempre ocupa una de las dos filas del estante. */
 @media (height < 45rem) {
@@ -365,7 +374,9 @@ tr:focus-within .cap-grid__x .ui-iconbtn, .cap-grid__x .ui-iconbtn:focus-visible
 /* ───────────────────────── Captura por texto ───────────────────────── */
 .cap-quick { display: grid; gap: var(--s-2); min-inline-size: 0; }
 .cap-quick:focus { outline: none; }
-.cap-quick:focus-visible { outline: var(--bw-2) solid var(--c-focus); outline-offset: 0; border-radius: var(--shape-md); }
+.cap-quick:focus-visible { outline: var(--bw-2) solid var(--c-focus); outline-offset: calc(-1 * var(--bw-2)); border-radius: var(--shape-lg); }
+/* En escritorio, lo leído es una pieza más del formulario. */
+.cap-quick:has(> .cap-quick__row) { padding: var(--s-1) var(--s-1) var(--s-2) var(--s-4); border-radius: var(--shape-lg); background: var(--field-bg); }
 /* En escritorio el campo empieza en un renglón y crece con lo escrito */
 .cap-entry--form > .cap-quick .ui-textarea { min-block-size: var(--touch); }
 .cap-quick__row { display: flex; align-items: flex-start; min-inline-size: 0; }

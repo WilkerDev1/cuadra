@@ -2,7 +2,7 @@
 // vista y con cómo quitarlo (`logic/propose`). Móvil: monto, papel, estante y teclas, siempre en el mismo sitio; tocar la
 // cuenta o la fecha cambia lo que ofrece el estante, y solo las listas largas ocupan el de las teclas. Escritorio: una columna
 // de campos, con Ctrl+Enter / Ctrl+Mayús+Enter.
-import { Camera, CalendarDays, CircleDashed, ClipboardPaste, Keyboard, SlidersHorizontal, Split } from 'lucide-react';
+import { Camera, CalendarDays, CircleDashed, ClipboardPaste, Keyboard, SlidersHorizontal } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { flushSync } from 'react-dom';
 import { AccountPicker, OptionPicker } from '../../../app/data/pickers';
@@ -23,7 +23,7 @@ import { useGo } from '../../../app/registry/navigation';
 import { electronicExempts, isOpenAccount, type FieldValue, type Id, type Minor, type SplitDraft, type Transaction, type TxDraft, type TxPatch } from '../../../core';
 import { t as tGlobal, useT } from '../../../i18n';
 import { formatDate } from '../../../i18n/format';
-import { ACCOUNT_ICON, Button, ButtonGroup, CategoryMark, DayShelf, Field, FieldAction, FieldGroup, Input, Textarea, evaluateExpression, type GroupOption } from '../../../ui';
+import { ACCOUNT_ICON, Button, ButtonGroup, DayShelf, Field, FieldAction, FieldGroup, Input, Textarea, evaluateExpression, type GroupOption } from '../../../ui';
 import { useCurrency, useFillContext, useClearToasts, useKeypadMode, useRequiredFields, useSignedAmount, useSoftWarnings, useSuggestions, useToday, useWhenReady } from '../hooks';
 import {
   buildPatch,
@@ -51,7 +51,7 @@ import { FieldsPanel } from './FieldsPanel';
 import { focusPart } from './focusPart';
 import { formatSlotDay, PanelIn, Slot, Slots } from './Paper';
 import { QuickText } from './QuickText';
-import { AccountShelf, Beside, CategoryShelf, ConceptShelf, StartShelf } from './Shelves';
+import { Divided, AccountShelf, Beside, CategoryShelf, ConceptShelf, StartShelf } from './Shelves';
 import { MiniTape, type TapeLine } from './Tape';
 import { SoftWarnings } from './SoftWarnings';
 import { useTransferTax } from './useTransferTax';
@@ -478,22 +478,29 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
     setSaveError(null);
     setPanel(null);
   };
+  const joinButton = (
+    <Button {...(keypad ? { variant: 'secondary' as const, size: 'sm' as const } : { variant: 'ghost' as const })} onClick={join}>
+      {t('split.join')}
+    </Button>
+  );
   const splitView =
     lines === null || editing ? null : (
       <div className="cap-split">
         <SplitParts reveal totalMinor={minor ?? 0} lines={lines} category={category} kind={state.kind} tried={tried} onChange={(next) => { setLines(next); setSaveError(null); }} />
-        <Button variant="ghost" size="sm" onClick={join}>
-          {t('split.join')}
-        </Button>
+        {keypad ? null : joinButton}
       </div>
     );
   // Siempre en su sitio, aunque aún no haya monto: que salga al escribirlo movería las categorías.
   const divide =
-    !editing && category !== undefined && lines === null ? (
+    editing || category === undefined || lines !== null ? null : keypad ? (
+      <Button variant="secondary" size="sm" aria-label={t('split.open')} disabled={!canSplit} onClick={startSplit}>
+        {t('split.short')}
+      </Button>
+    ) : (
       <FieldAction aria-label={t('split.open')} disabled={!canSplit} onClick={startSplit}>
         {t('split.short')}
       </FieldAction>
-    ) : null;
+    );
   const unchanged = original !== undefined && minor === original.amountMinor && (state.taxes ?? []).join() === original.taxes.map((x) => x.taxId).join();
   const taxesView = taxesOn ? (
     <TaxChips
@@ -726,15 +733,7 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
         }}
       />
     ) : category === undefined ? null : lines !== null ? (
-      <button type="button" className="cap-divided ui-state" aria-label={t('split.change', { n: lines.length })} onClick={() => setPanel('split')}>
-        <span className="cap-divided__marks">
-          {lines.map((l) => {
-            const o = category.options.find((x) => x.id === l.optionId);
-            return o === undefined ? <Split key={l.key} aria-hidden="true" /> : <CategoryMark key={l.key} category={o} />;
-          })}
-        </span>
-        <span>{t('split.count', { n: lines.length })}</span>
-      </button>
+      <Divided lines={lines} totalMinor={minor ?? 0} category={category} onOpen={() => setPanel('split')} />
     ) : (
       <div data-part={`field:${category.id}`}>{categoryShelf}</div>
     );
@@ -809,7 +808,7 @@ export function EntryForm({ initial, accountSaid: asked = false, parts, original
         focusSignal={focusSignal}
       >
         {panel !== null ? (
-          <PanelIn key={panel} title={panelTitle} aside={panel === 'category' ? divide : null}>
+          <PanelIn key={panel} title={panelTitle} aside={panel === 'category' ? divide : panel === 'split' ? joinButton : null}>
             {inPanel}
           </PanelIn>
         ) : (
