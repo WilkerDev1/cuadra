@@ -44,6 +44,11 @@ test('con el archivo: se anota lo que falta, se deja fuera lo devuelto, se termi
 
   await expect(page.getByRole('heading', { level: 1, name: 'Conciliar Banco' })).toBeVisible();
   await missing(page, 4);
+  // Atrás desde la mesa vuelve a la cuenta, no a los pasos ya hechos de Traer.
+  await page.goBack();
+  await expect(page.getByRole('heading', { level: 1, name: 'Banco' })).toBeVisible();
+  await page.goForward();
+  await missing(page, 4);
   await expect(main.getByRole('button', { name: 'Terminar' })).toHaveCount(0);
   expect(await overflow(page)).toBeLessThanOrEqual(0);
 
@@ -108,6 +113,13 @@ test('a mano: se escribe lo que dice el banco, se marca lo que pasó y se termin
   await ask.getByRole('button', { name: 'Empezar' }).click();
   await expect(ask.getByRole('textbox', { name: 'Lo que se debe' })).toBeFocused();
   await ask.getByRole('textbox', { name: 'Lo que se debe' }).fill(typed(owed));
+  // Con la cifra puesta se ve hacia qué lado es. Un menos lo cambia a favor, y se vuelve con el botón.
+  const side = ask.getByRole('radiogroup', { name: 'Sentido del saldo' });
+  await expect(side.getByRole('radio', { name: 'Debo' })).toBeChecked();
+  await ask.getByRole('textbox', { name: 'Lo que se debe' }).fill(`-${typed(owed)}`);
+  await expect(side.getByRole('radio', { name: 'Tengo' })).toBeChecked();
+  await expect(ask.getByRole('textbox', { name: 'Saldo' })).toHaveValue(typed(owed));
+  await side.getByRole('radio', { name: 'Debo' }).click();
   await ask.getByRole('button', { name: 'Empezar' }).click();
 
   await expect(page.getByRole('heading', { level: 2, name: '¿Cuáles pasaron por el banco?' })).toBeVisible();
@@ -132,4 +144,71 @@ test('a mano: se escribe lo que dice el banco, se marca lo que pasó y se termin
   await openAccount(page, ws, 'Tarjeta de crédito');
   await main.getByRole('button', { name: 'Conciliar', exact: true }).click();
   await expect(ask.getByRole('button', { name: 'Empezar' })).toBeVisible();
+});
+
+test('lo emparejado a mano entra en la misma cola: Z deshace eso, no lo anterior', async ({ page, colmado: ws, mobile }) => {
+  test.skip(mobile, 'el atajo es de teclado');
+  await openAccount(page, ws, 'Banco');
+  const accountPath = page.url().split('#')[1]!;
+  const main = page.getByRole('main');
+  const day = today();
+  const lines: Array<[string, number]> = [['COMISION POR TRANSFERENCIA ACH', 7_713], ['IMPUESTO 0.15% LEY 288-04', 3_141], ['PAGO SUELTO', 123_456]];
+  const file = test.info().outputPath('estado.csv');
+  let balance = 9_000_000;
+  await writeFile(file, ['Fecha,Descripción,Débito,Crédito,Saldo', ...lines.map(([text, minor]) => [day, text, typed(minor), '', typed((balance -= minor))].join(','))].join('\n'));
+  await main.getByRole('button', { name: 'Seguir conciliando' }).click();
+  await page.getByRole('button', { name: 'Más de esta conciliación' }).click();
+  await chooseItem(page, 'Descartar');
+  await page.getByRole('dialog', { name: '¿Descartar esta conciliación?' }).getByRole('button', { name: 'Descartar' }).click();
+  await main.getByRole('button', { name: 'Conciliar', exact: true }).click();
+  await sheet(page, mobile, '¿Cuánto dice el banco?').getByRole('button', { name: 'Traer el archivo del banco' }).click();
+  const bring = page.getByRole('dialog', { name: 'Traer datos' });
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), bring.getByRole('button', { name: 'Elegir archivo' }).click()]);
+  await chooser.setFiles(file);
+  await bring.getByRole('button', { name: 'Conciliar', exact: true }).click();
+  await missing(page, 3);
+
+  // El movimiento se anota con la conciliación ya abierta: así no entra emparejado solo.
+  const desk = page.url().split('#')[1]!;
+  const account = accountPath.split('/').at(-1)!;
+  await go(page, `/e/${ws}/nuevo?tipo=salida&cuenta=${account}`);
+  const form = sheet(page, mobile, 'Nuevo movimiento');
+  await form.getByRole('textbox', { name: 'Monto' }).fill('1234.56');
+  await form.getByRole('textbox', { name: 'Concepto' }).fill('Pago suelto');
+  await form.getByRole('button', { name: 'Guardar', exact: true }).click();
+  await expect(form).toBeHidden();
+  await go(page, desk);
+  await missing(page, 3);
+
+  await main.getByRole('button', { name: 'Anotar: COMISION POR TRANSFERENCIA ACH' }).click();
+  await missing(page, 2);
+  await main.getByRole('button', { name: 'Más para PAGO SUELTO' }).click();
+  await chooseItem(page, 'Emparejar a mano');
+  const pairing = sheet(page, mobile, 'Emparejar');
+  await pairing.getByRole('checkbox', { name: /Pago suelto/ }).click();
+  await pairing.getByRole('button', { name: 'Emparejar', exact: true }).click();
+  await missing(page, 1);
+  await page.keyboard.press('z');
+  await missing(page, 2);
+  await expect(main.getByRole('button', { name: 'Más para PAGO SUELTO' })).toBeVisible();
+  await expect(main.getByRole('button', { name: 'Más para COMISION POR TRANSFERENCIA ACH' })).toHaveCount(0);
+});
+
+test('un archivo sin saldo: se concilia igual, preguntando cuánto dice el banco', async ({ page, colmado: ws, mobile }) => {
+  await openAccount(page, ws, 'Tarjeta de crédito');
+  await page.getByRole('main').getByRole('button', { name: 'Conciliar', exact: true }).click();
+  await sheet(page, mobile, '¿Cuánto dice el banco?').getByRole('button', { name: 'Traer el archivo del banco' }).click();
+  const file = test.info().outputPath('tarjeta.csv');
+  await writeFile(file, `Fecha,Descripción,Monto\n${today()},CARGO DE PRUEBA,-100.00`);
+  const bring = page.getByRole('dialog', { name: 'Traer datos' });
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), bring.getByRole('button', { name: 'Elegir archivo' }).click()]);
+  await chooser.setFiles(file);
+  // Se vino a conciliar: es el botón principal, y traer el movimiento queda al lado.
+  await expect(bring.getByRole('button', { name: 'Traer 1 movimiento' })).toBeVisible();
+  await bring.getByRole('button', { name: 'Conciliar', exact: true }).click();
+  const ask = page.getByRole('dialog', { name: '¿Cuánto dice el banco?' });
+  await ask.getByRole('textbox', { name: 'Lo que se debe' }).fill('5000');
+  await ask.getByRole('button', { name: 'Empezar' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Conciliar Tarjeta de crédito' })).toBeVisible();
+  await missing(page, 1);
 });
