@@ -82,6 +82,12 @@ export function touchedRoutes({ imports, routes }, changed) {
   return routes.filter((r) => seen.has(r.file) || changed.includes(`src/features/${r.feature}/index.ts`));
 }
 
+const isCode = (file) => file.startsWith('src/') && !/^src\/(test|features\/_gallery)\/|\.test\.tsx?$/.test(file);
+
+/** Lo que cambia para todas las pantallas: lo de EVERYWHERE y el código que ninguna importa, que es el de debajo (el
+ * arranque, el marco, la base y sus workers). */
+export const isForAll = (app, file) => EVERYWHERE.test(file) || (isCode(file) && touchedRoutes(app, [file]).length === 0);
+
 // ── Por dónde pasa cada recorrido ────────────────────────────────────────────────────
 
 /** Rutas escritas en un trozo de prueba: `/e/${ws}/personas/nueva?x=1` → `personas/nueva`. */
@@ -213,14 +219,13 @@ async function main() {
   if (changed.length === 0) return console.log(`Nada cambió desde ${was.said}.`);
 
   const app = readApp();
-  const code = changed.filter((f) => f.startsWith('src/') && !/\.test\.tsx?$/.test(f));
-  const touched = touchedRoutes(app, code);
+  const touched = touchedRoutes(app, changed.filter(isCode));
   const { chosen, shared, left, bare } = pick({
     tests: allTests(),
     routes: app.routes,
     touched,
     editedTests: new Set(Object.keys(now.tests).filter((k) => now.tests[k] !== was.tests[k])),
-    everywhere: changed.some((f) => EVERYWHERE.test(f)),
+    everywhere: changed.some((f) => isForAll(app, f)),
   });
   const both = has('ambos') || changed.some((f) => f.endsWith('.css'));
   const units = [...changed.filter((f) => /^(src|scripts)\//.test(f) && !f.endsWith('.css') && existsSync(join(ROOT, f))), ...WATCHERS];
@@ -236,7 +241,7 @@ async function main() {
   const busy = loadavg()[0] > availableParallelism();
   const web = chosen.length > 0 && !has('sin-navegador');
   // Se compila solo si cambió algo de lo que entra en la app.
-  const built = sha(Object.entries(now.files).filter(([f]) => /^(src|public)\/|^(index\.html|vite\.config\.ts|pnpm-lock\.yaml)$/.test(f) && !/\.test\.tsx?$/.test(f)).join('\n'));
+  const built = sha(Object.entries(now.files).filter(([f]) => /^(src|public)\/|^(index\.html|vite\.config\.ts|package\.json|pnpm-lock\.yaml)$/.test(f) && !/\.test\.tsx?$/.test(f)).join('\n'));
   const mark = join(CACHE, 'compilado');
   const fresh = existsSync(mark) && readFileSync(mark, 'utf8') === built && existsSync(join(ROOT, 'dist/index.html'));
 

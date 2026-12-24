@@ -63,6 +63,18 @@ describe('la app de verdad', () => {
   });
 });
 
+describe('lo que está debajo de todas las pantallas', () => {
+  it('el arranque, la base, una migración o el marco piden un recorrido por zona', () => {
+    for (const file of ['src/app/boot.ts', 'src/data/wasm/workerHost.ts', 'src/main.tsx', 'package.json']) expect(prueba.isForAll(app, file), file).toBe(true);
+    const sql = readdirSync(join(ROOT, 'src/data/migrations')).findLast((f) => f.endsWith('.sql'));
+    expect(prueba.isForAll(app, `src/data/migrations/${sql}`)).toBe(true);
+  });
+
+  it('una pieza de una pantalla, una prueba y sus ayudas, no', () => {
+    for (const file of ['src/features/upcoming/components/budgetPieces.tsx', 'src/core/money.test.ts', 'src/test/harness.ts', 'src/features/_gallery/routes/Gallery.tsx']) expect(prueba.isForAll(app, file), file).toBe(false);
+  });
+});
+
 describe('elegir', () => {
   const routes: Route[] = ['a', 'b', 'c'].map((feature) => ({ feature, path: `${feature}/:id`, file: `src/features/${feature}/routes/X.tsx` }));
   const journeys: Journey[] = prueba.testsIn(
